@@ -36,6 +36,7 @@
 #include "common.h"
 #include "platform/view.h"
 #include "vita.h"
+#include "../../third_party/vita-port-kit/vita/runtime/modmenu/vpk_menu.h"
 
 void kh1_null_hud_wide(s32 margin16); /* host/null/plat_null.c */
 void kh1_vita_audio_volume(int percent); /* audio.c */
@@ -101,43 +102,27 @@ static void value_of(int k, char *b, int n) {
 }
 
 /* config.txt with the menu's keys set: each key's first line rewritten, its later lines dropped, the keys it did
- * not have added at the end; every other line kept as it was.  Written to a new file, then put in its place */
+ * not have added at the end; every other line kept as it was (vita-port-kit's vpk_config_rewrite in place,
+ * docs/vita-port-kit.md).  Written to a new file, then put in its place */
 static void save(void) {
-    char path[128], tmp[128], line[256], val[32];
-    static char out[16384];
-    int len = 0, done[NKEYS], i;
+    static const char *const alias[] = { "widescreen", "wide", NULL };
+    char path[128], tmp[128], vals[NKEYS][32];
+    const char *v[NKEYS];
+    static char in[16384], out[16384];
+    int len = 0, i;
     FILE *f;
     SceUID fd;
-    memset(done, 0, sizeof done);
     snprintf(path, sizeof path, "%s/config.txt", kh1_vita_dir);
     snprintf(tmp, sizeof tmp, "%s/config.tmp", kh1_vita_dir);
+    for (i = 0; i < NKEYS; i++) {
+        value_of(i, vals[i], sizeof vals[i]);
+        v[i] = vals[i];
+    }
     if ((f = fopen(path, "r"))) {
-        while (fgets(line, sizeof line, f) && len < (int)sizeof out - 512) {
-            char key[64];
-            const char *eq = strchr(line, '=');
-            int k = -1;
-            if (line[0] != '#' && eq && eq - line < (int)sizeof key) {
-                memcpy(key, line, eq - line);
-                key[eq - line] = 0;
-                if (strcmp(key, "widescreen") == 0) strcpy(key, "wide");
-                for (i = 0; i < NKEYS; i++)
-                    if (strcmp(key, keys[i]) == 0) k = i;
-            }
-            if (k < 0) {
-                len += snprintf(out + len, sizeof out - len, "%s%s", line, strchr(line, '\n') ? "" : "\n");
-            } else if (!done[k]) {
-                value_of(k, val, sizeof val);
-                len += snprintf(out + len, sizeof out - len, "%s=%s\n", keys[k], val);
-                done[k] = 1;
-            }
-        }
+        len = (int)fread(in, 1, sizeof in - 512, f);
         fclose(f);
     }
-    for (i = 0; i < NKEYS; i++)
-        if (!done[i]) {
-            value_of(i, val, sizeof val);
-            len += snprintf(out + len, sizeof out - len, "%s=%s\n", keys[i], val);
-        }
+    len = (int)vpk_config_rewrite(in, len > 0 ? (size_t)len : 0, keys, v, NKEYS, NULL, NULL, 1, alias, out, sizeof out);
     fd = sceIoOpen(tmp, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (fd < 0) {
         kh1_vita_log("kh1-vita: menu: %s: cannot write (0x%08x)\n", tmp, fd);
