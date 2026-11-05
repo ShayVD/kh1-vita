@@ -191,6 +191,13 @@ void kh1_vita_status(unsigned long frames, unsigned reads) {
     if (tex && !gpu && frames - drawn_at >= 30) draw();
 }
 
+/* 2026-11-05: the GPU done with everything submitted and the display queue's flips shown, before the process ends
+ * (main.c's kh1_vita_quit) */
+void kh1_vita_display_finish(void) {
+    vita2d_wait_rendering_done();
+    sceGxmDisplayQueueFinish();
+}
+
 /* a whole-screen colour (the "no disc" screen) */
 void kh1_vita_fill(u32 abgr) {
     vita2d_set_clear_color(abgr);

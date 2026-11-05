@@ -340,7 +340,8 @@ texture from its upload's source bytes (stage 4) rather than a second unswizzle 
 **Vita A/B (2026-11-02, Shay's Vita, unattended over vitacompanion with tools/vita/hw_run.sh, the merged VPK on main
 45eecda, `renderer=native frames=23000 pad=dive_en.txt`, clutskip=1 then 0)**: both runs reached frame 23,000 and
 stopped cleanly (each left one psp2core dump at the exit: a data abort in the kh1_gpu thread inside SceGxm during
-teardown, the same kind the natvbjoin run left at its frames= exit; not this change's). Frames 18,000-23,000: 25.5 / 25.4
+teardown, the same kind the natvbjoin run left at its frames= exit; not this change's); fixed 2026-11-05 by main.c's kh1_vita_quit: the GS worker, recorder and GPU thread
+finish their queues, then sceGxmFinish and sceGxmDisplayQueueFinish, before sceKernelExitProcess). Frames 18,000-23,000: 25.5 / 25.4
 pictures/s. The last window (frame ~22,900):
 
 | | clutskip=1 | clutskip=0 |

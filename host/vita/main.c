@@ -346,6 +346,19 @@ static void menu_pause(void) {
     kh1_vita_menu_run(kh1_vita_draw);
 }
 
+/* 2026-11-05: the process's end.  sceKernelExitProcess with the GPU frame's thread still in SceGxm (a frame's
+ * present: frames= stops at the vblank while the worker and the GPU thread finish the frame before) took a data
+ * abort there (SceGxm seg1 +0x93f0) and left a ux0:data/psp2core dump after every frames= run.  So the queues are
+ * finished first, as for the menu, then the GPU's work and the display queue; the threads are left asleep on their
+ * semaphores, where the process's end takes them safely */
+void kh1_vita_quit(int code) {
+    if (kh1_gsq_on) kh1_gsq_sync();
+    if (kh1_recq_on) kh1_recq_sync();
+    if (kh1_gpuq_on) kh1_gpuq_wait();
+    kh1_vita_display_finish();
+    if (code >= 0) sceKernelExitProcess(code);
+}
+
 /* config.txt's padlog=LO-HI (2026-11-03): why the command menu's 4th slot shows what it does.  Every 16th frame from
  * LO to HI: how many pad reads the game made since the last line and its decoded pad (padread.nostrict.c's
  * D_002C5BB0: held, pressed, repeat); the player's position, facing and the object it stands on; each command
@@ -427,7 +440,7 @@ void kh1_host_vblank(void) {
     if (max_frames && frames >= max_frames) {
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
-        sceKernelExitProcess(0);
+        kh1_vita_quit(0);
     }
 }
 
@@ -1268,6 +1281,6 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: func_00100558 returned after %lu frames, %u disc reads, %lu overlay calls\n", frames,
            kh1_host_cd_reads, ovl_calls);
     fflush(stdout);
-    sceKernelExitProcess(0);
+    kh1_vita_quit(0);
     return 0;
 }
