@@ -168,3 +168,23 @@ Capturas da 0.0.9, nas janelas com P13 (Sora): `natskin=0` 23,9 contra `natskin=
 - **`pend split`** (medianas): leitura ~1,95 µs, conversão+escrita ~3,7 µs, ~5,4 µs por bloco no flush inteiro (cada amostra inclui ~0,7 µs de leitura do relógio). A leitura era um `memcpy` de 256 bytes da cópia do GS (4 MB), dominado por misses de cache.
 
 0.0.11: o `pend_write` lê o bloco direto na cópia (`kh1_gsmem_snap_block`, sem copiar para a pilha). O flush faz prefetch do bloco dois à frente (`kh1_gsmem_snap_prefetch`). Cada linha de 8 pixels vai para o target em duas escritas NEON de 16 bytes, no lugar de uma chamada `memcpy` de 32 bytes. Continuam as medições `pend split`, `vertex copy` e `P13 split`.
+
+### 0.0.12 no aparelho e 0.0.13: o som no quarto núcleo
+
+Log da 0.0.12 (o merge com a main): mediana de 24,4 imagens/s em 156 janelas 3D. A mediana muda de sessão para sessão conforme as cenas jogadas (a 0.0.11 deu 27,8 em outro trecho). Os ajustes de 5–10% numa thread não aparecem, porque **as três threads estão perto de 100%** e se revezam como gargalo. Nas 155 janelas classificadas:
+
+| Gargalo | Janelas |
+| --- | ---: |
+| thread da GPU | 73 |
+| thread do jogo (P13) | 33 |
+| GS worker | 20 |
+| limite de 30 fps (vblank) | 18 |
+| GPU (hardware) | 11 |
+
+A GPU fica quase sempre ociosa.
+
+O som (ticks ~240, mixer ~420–500, saída ~55 ms a cada 2 s) roda **acima** da prioridade do jogo (`sndprio=-4`) e em qualquer um dos núcleos 0–2. São ~35% de um núcleo tirados das três threads saturadas (200–480 preempções por janela cada).
+
+0.0.13:
+- **`sndcore=3` (novo padrão):** as três threads de som vão para o quarto núcleo (`SCE_KERNEL_CPU_MASK_SYSTEM`, compartilhado com o sistema). Se o sistema recusar a máscara, voltam para os núcleos 0–2 e o log avisa. A linha `threads:` mostra o núcleo em que rodaram, e a linha `sound:` conta os buffers curtos. Se o som falhar, `sndcore=-1` volta ao comportamento anterior.
+- **`pend_write` com NEON:** no formato CT32, cada par de linhas de um bloco são 16 palavras seguidas, então a conversão faz 4 pixels por vez, com o alfa calculado (2a, 2a−1, 255) e sem tabela. Validado no host contra o caminho escalar (200 mil blocos e os 256 alfas). Na inicialização confere o layout e a tabela; se não baterem, usa o caminho anterior. O log diz qual está em uso (`kh1-vgl: target uploads:`).

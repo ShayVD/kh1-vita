@@ -146,8 +146,9 @@
  *       snd=N                 1 (the default) plays the game's sound: the disc's own sound driver (LIBSSL.IRX) in
  *                             host/port/iop.c's IOP and spu2.c's SPU2, out through host/vita/audio.c; 0 keeps the
  *                             null server (silence)
- *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); the default, -1, lets
- *                             them run on any core (at sndprio's priority)
+ *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
+ *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
+ *                             threads on the fourth core (shared with the system), back to 0-2 if it is refused
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
  *                             -4, the default, above them; 16 below them, as before (the sound then breaks up
  *                             when the cores are busy)

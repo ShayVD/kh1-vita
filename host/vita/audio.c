@@ -38,7 +38,12 @@ extern int kh1_snd_wanted;
 #define LEAD 3072        /* how far the mixer runs ahead: 64 ms (the tick thread adds up to 33) */
 
 int kh1_vita_snd = 1;       /* config.txt's snd= (0: the null server, no sound) */
-int kh1_vita_snd_core = -1; /* config.txt's sndcore= (-1: any core; 0, 1 or 2 pins the mixer) */
+/* config.txt's sndcore= (-1: any of cores 0-2; 0, 1 or 2 pins the tick thread and the mixer; 3, the default since
+ * 0.0.13: all three sound threads on the fourth core, SCE_KERNEL_CPU_MASK_SYSTEM, which apps share with the system).
+ * The 0.0.12 logs: the sound took ~700-800 ms of CPU every 2 s above the game's priority on cores 0-2, all three of
+ * them the frame's limit by turns.  When the system refuses the mask the threads go back to cores 0-2 */
+int kh1_vita_snd_core = 3;
+static int snd_on_core3;
 /* 2026-10-31: config.txt's sndprio=, the tick thread's and the mixer's priority against the game's threads
  * (0x10000100): negative above them, positive below.  -4, the default since Shay's Vita run of the Dive with
  * renderer=native: at 16 (below, as before) the three cores were busy and about a third of the buffers came out
@@ -124,12 +129,15 @@ void kh1_vita_audio_volume(int percent) {
 static void start_output(void) {
     static const SceUInt masks[3] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1, SCE_KERNEL_CPU_MASK_USER_2 };
     SceUID t;
-    SceUInt mix_mask = kh1_vita_snd_core >= 0 && kh1_vita_snd_core <= 2 ? masks[kh1_vita_snd_core] : SCE_KERNEL_CPU_MASK_USER_ALL;
+    SceUInt mix_mask = kh1_vita_snd_core >= 0 && kh1_vita_snd_core <= 2 ? masks[kh1_vita_snd_core]
+                       : kh1_vita_snd_core == 3                        ? SCE_KERNEL_CPU_MASK_SYSTEM
+                                                                       : SCE_KERNEL_CPU_MASK_USER_ALL;
     static const VpkAudioRingConfig rc = { RING, 0, 0, 0, 0, 0, 0 };
     /* the output above the game's threads (0x10000100): it only copies and waits */
     VpkAudioOutConfig oc = { SCE_AUDIO_OUT_PORT_TYPE_MAIN, AUDIO_GRAIN, 48000, 0, "kh1_snd_out", 0x10000100 - 16,
                              SCE_KERNEL_CPU_MASK_USER_ALL, 0x4000, out_pulled, 0 };
     oc.volume = kh1_vita_volume;
+    if (kh1_vita_snd_core == 3) oc.cpu_mask = SCE_KERNEL_CPU_MASK_SYSTEM;
     vpk_audio_ring_init(&ring, &rc);
     port = vpk_audio_out_open(&out, &ring, &oc);
     if (port < 0) {
@@ -142,6 +150,13 @@ static void start_output(void) {
     kh1_snd_threads_begin();
     /* the game's threads run at 0x10000100: the tick thread and the mixer below them, the output above */
     t = sceKernelCreateThread("kh1_snd_iop", tick_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);
+    if (t < 0 && mix_mask == SCE_KERNEL_CPU_MASK_SYSTEM) { /* the fourth core refused: cores 0-2 as before */
+        vlog("kh1-vita: sound: core 3 refused (0x%08x), the sound on cores 0-2\n", t);
+        kh1_vita_snd_core = -1;
+        mix_mask = SCE_KERNEL_CPU_MASK_USER_ALL;
+        t = sceKernelCreateThread("kh1_snd_iop", tick_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);
+    }
+    snd_on_core3 = mix_mask == SCE_KERNEL_CPU_MASK_SYSTEM;
     if (t < 0 || sceKernelStartThread(t, 0, 0) < 0) {
         vlog("kh1-vita: sound: no tick thread (0x%08x)\n", t);
         return;
@@ -154,12 +169,20 @@ static void start_output(void) {
     }
     kh1_vita_thread_note(t, "sound mix");
     t = vpk_audio_out_start(&out);
+    if (t < 0 && oc.cpu_mask == SCE_KERNEL_CPU_MASK_SYSTEM) { /* only the output refused core 3 */
+        vlog("kh1-vita: sound: the output refused core 3 (0x%08x), on cores 0-2\n", t);
+        out.cfg.cpu_mask = SCE_KERNEL_CPU_MASK_USER_ALL;
+        t = vpk_audio_out_start(&out);
+    }
     if (t < 0) {
         vlog("kh1-vita: sound: no output thread (0x%08x)\n", t);
         return;
     }
     kh1_vita_thread_note(t, "sound out");
-    if (kh1_vita_snd_core >= 0 && kh1_vita_snd_core <= 2)
+    if (snd_on_core3)
+        vlog("kh1-vita: sound: the disc's driver ticking and mixing on core 3 (the system's, shared; sndcore=3), "
+             "%d ms ahead, 48 kHz\n", LEAD * 1000 / 48000);
+    else if (kh1_vita_snd_core >= 0 && kh1_vita_snd_core <= 2)
         vlog("kh1-vita: sound: the disc's driver ticking and mixing on core %d, %d ms ahead, 48 kHz\n",
              kh1_vita_snd_core, LEAD * 1000 / 48000);
     else

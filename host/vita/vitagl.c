@@ -210,6 +210,10 @@ static void pend_block(u32 t, u32 b, u64 m, int ct24) {
 static u8 a8[256];
 static int a8_made;
 static void pend_blk_table(void); /* pend_write's whole-block table, made with the others */
+static int blk_neon; /* 0.0.13, below */
+static int blk_ok;
+static const u8 pend_col[2][8];
+static u8 blk_word[64];
 static void pend_tables(void) {
     u32 c;
     if (!a8_made) {
@@ -222,6 +226,15 @@ static void pend_tables(void) {
                 inv_y[a] = (u8)y;
             }
         pend_blk_table();
+#if defined(__ARM_NEON__) || defined(__ARM_NEON)
+        blk_neon = blk_ok;
+        for (y = 0; y < 8 && blk_neon; y++)
+            for (x = 0; x < 8; x++)
+                if (blk_word[y * 8 + x] != (y >> 1) * 16 + pend_col[y & 1][x]) { blk_neon = 0; break; }
+        for (c = 0; c < 256 && blk_neon; c++)
+            if (a8[c] != (c >= 128 ? 255 : c > 64 ? 2 * c - 1 : 2 * c)) blk_neon = 0;
+#endif
+        kh1_vita_log("kh1-vgl: target uploads: %s\n", blk_neon ? "NEON rows (CT32 column order)" : "scalar rows");
         a8_made = 1;
     }
 }
@@ -232,8 +245,21 @@ static u32 pend_px(u32 v, int ct24) { return ct24 ? (v & 0xFFFFFF) | 0x80000000u
  * 32-byte run (the fight's frame-start flush: ~620 such blocks a frame into the slot capture and the off-screen buffer,
  * ~0.5 s a 2.2 s window on the Vita's GPU thread as 64 scattered word stores each).  The same pixels and values */
 int kh1_vita_pendfast = 1;
-static u8 blk_word[64]; /* a CT32 block's pixel (y * 8 + x) -> its word; 0xFF until made (pend_tables) */
+static u8 blk_word[64] __attribute__((unused)); /* (declared above) a CT32 block's pixel (y * 8 + x) -> its word; 0xFF until made (pend_tables) */
 static int blk_ok;      /* every block of a page holds its words the same way (else no fast path) */
+/* 0.0.13: CT32's column order (each pair of rows is 16 words: even row 0,1,4,5,8,9,12,13, odd 2,3,6,7,...) and
+ * kh1_blend_store_alpha as 2a (a <= 64), 2a - 1 (a < 128), 255: then a block's rows convert 4 pixels at a time */
+static const u8 pend_col[2][8] = { { 0, 1, 4, 5, 8, 9, 12, 13 }, { 2, 3, 6, 7, 10, 11, 14, 15 } };
+#if defined(__ARM_NEON__) || defined(__ARM_NEON)
+static inline uint32x4_t pend_px4(uint32x4_t v, int ct24) {
+    uint32x4_t rgb = vandq_u32(v, vdupq_n_u32(0xFFFFFF)), a, t;
+    if (ct24) return vorrq_u32(rgb, vdupq_n_u32(0x80000000u));
+    a = vshrq_n_u32(v, 24);
+    t = vaddq_u32(vshlq_n_u32(a, 1), vcgtq_u32(a, vdupq_n_u32(64))); /* 2a, minus 1 above 64 */
+    t = vbslq_u32(vcgeq_u32(a, vdupq_n_u32(128)), vdupq_n_u32(255), t);
+    return vorrq_u32(rgb, vshlq_n_u32(t, 24));
+}
+#endif
 static void pend_blk_table(void) {
     u32 k, c;
     memset(blk_word, 0xFF, sizeof blk_word);
@@ -271,7 +297,23 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
         u32 a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y, row[8];
         if (bx + 8 <= t->w && by + 8 <= t->h) {
             const u8 *wi = blk_word;
-            for (y = 0; y < 8; y++, wi += 8) {
+#if defined(__ARM_NEON__) || defined(__ARM_NEON)
+            if (blk_neon) {
+                u32 cl;
+                for (cl = 0; cl < 4; cl++) {
+                    const u32 *q = src + cl * 16;
+                    uint32x4_t q0 = vld1q_u32(q), q1 = vld1q_u32(q + 4), q2 = vld1q_u32(q + 8), q3 = vld1q_u32(q + 12);
+                    u32 *d = (u32 *)t->mem + (by + cl * 2) * t->stride + bx;
+                    vst1q_u32(d, pend_px4(vcombine_u32(vget_low_u32(q0), vget_low_u32(q1)), ct24));
+                    vst1q_u32(d + 4, pend_px4(vcombine_u32(vget_low_u32(q2), vget_low_u32(q3)), ct24));
+                    d += t->stride;
+                    vst1q_u32(d, pend_px4(vcombine_u32(vget_high_u32(q0), vget_high_u32(q1)), ct24));
+                    vst1q_u32(d + 4, pend_px4(vcombine_u32(vget_high_u32(q2), vget_high_u32(q3)), ct24));
+                }
+                y = 8;
+            }
+#endif
+            for (y = blk_neon ? 8 : 0; y < 8; y++, wi += 8) {
                 u32 *dst = (u32 *)t->mem + (by + y) * t->stride + bx;
                 for (c = 0; c < 8; c++) row[c] = pend_px(src[wi[c]], ct24);
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
