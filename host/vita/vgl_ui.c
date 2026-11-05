@@ -1,0 +1,65 @@
+/* One vitaGL context for presentation, game rendering and the PGF UI atlas. */
+#include "vgl_ui.h"
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/io/stat.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+void kh1_vita_log(const char *,...);
+static SceUID mutex=-1;
+static GLuint ui_program,white;
+static GLint ui_sampler,ui_tint,ui_control;
+static unsigned clear_color=0xff000000u;
+void kh1_vgl_lock(void){if(mutex>=0)sceKernelLockMutex(mutex,1,0);}
+void kh1_vgl_unlock(void){if(mutex>=0)sceKernelUnlockMutex(mutex,1);}
+static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(type);GLint ok;glShaderSource(s,1,&text,0);glCompileShader(s);glGetShaderiv(s,GL_COMPILE_STATUS,&ok);if(!ok){char message[512];glGetShaderInfoLog(s,sizeof message,0,message);kh1_vita_log("kh1-vgl: UI shader failed: %s\n",message);return 0;}return s;}
+int vita2d_init(void){
+    const char *v="void main(float2 pos : POSITION,float2 tc : TEXCOORD0,out float4 p : POSITION,out float2 t : TEXCOORD0){p=float4(pos,0,1);t=tc;}";
+    const char *f="void main(float2 t : TEXCOORD0,uniform sampler2D tex,uniform float4 tint,uniform float4 control,out float4 color : COLOR){color=tex2D(tex,t)*tint;if(control.x>0.5)color.a=1.0;}";
+    GLuint vs,fs;GLint ok;unsigned pixel=0xffffffffu;
+    mutex=sceKernelCreateMutex("kh1_vitagl_context",0,0,0);if(mutex<0)return -1;
+    sceIoMkdir("ux0:data/kh1/shaders-vitagl",0777);
+    vglSetShaderCachePath("ux0:data/kh1/shaders-vitagl");
+    vglSetCircularPoolSize(2<<20);vglUseCachedMem(GL_FALSE);
+    vglSetupRuntimeShaderCompiler(SHARK_OPT_DEFAULT,SHARK_DISABLE,SHARK_DISABLE,SHARK_DISABLE);
+    /* The return value reports a resolution fallback, not initialization success. */
+    if(vglInitWithCustomSizes(0,960,544,48<<20,48<<20,0,0,SCE_GXM_MULTISAMPLE_NONE)){
+        kh1_vita_log("kh1-vgl: 960x544 display mode unavailable\n");return -1;
+    }
+    vglWaitVblankStart(GL_FALSE);
+    vs=ui_shader(GL_CG_VERTEX_SHADER_EXT,v);fs=ui_shader(GL_CG_FRAGMENT_SHADER_EXT,f);if(!vs || !fs)return -1;
+    ui_program=glCreateProgram();glAttachShader(ui_program,vs);glAttachShader(ui_program,fs);
+    glBindAttribLocation(ui_program,0,"pos");glBindAttribLocation(ui_program,1,"tc");glLinkProgram(ui_program);glGetProgramiv(ui_program,GL_LINK_STATUS,&ok);if(!ok)return -1;
+    ui_sampler=glGetUniformLocation(ui_program,"tex");ui_tint=glGetUniformLocation(ui_program,"tint");ui_control=glGetUniformLocation(ui_program,"control");
+    glGenTextures(1,&white);glBindTexture(GL_TEXTURE_2D,white);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,&pixel);
+    kh1_vita_log("kh1-vgl: vitaGL context 960x544, MSAA off, RAM/CDRAM pools 48/48 MiB, independent shader cache\n");return 0;
+}
+void vita2d_set_vblank_wait(int enabled){vglWaitVblankStart(enabled?GL_TRUE:GL_FALSE);}
+void vita2d_set_clear_color(unsigned color){clear_color=color;}
+void vita2d_start_drawing(void){kh1_vgl_lock();glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,960,544);glDepthRangef(0,1);glDisable(GL_SCISSOR_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glColorMask(1,1,1,1);}
+void vita2d_clear_screen(void){glClearColor((clear_color&255)/255.f,(clear_color>>8&255)/255.f,(clear_color>>16&255)/255.f,(clear_color>>24)/255.f);glClear(GL_COLOR_BUFFER_BIT);}
+void vita2d_end_drawing(void){}
+void vita2d_swap_buffers(void){vglSwapBuffers(GL_FALSE);kh1_vgl_unlock();}
+void vita2d_wait_rendering_done(void){kh1_vgl_lock();glFinish();kh1_vgl_unlock();}
+void kh1_vgl_ui_quad(GLuint texture,float x,float y,float w,float h,float u0,float v0,float u1,float v1,unsigned rgba,int opaque){
+    float vertices[16]={x/480-1,1-y/272,u0,v0,(x+w)/480-1,1-y/272,u1,v0,x/480-1,1-(y+h)/272,u0,v1,(x+w)/480-1,1-(y+h)/272,u1,v1};
+    float tint[4]={(rgba&255)/255.f,(rgba>>8&255)/255.f,(rgba>>16&255)/255.f,(rgba>>24)/255.f},control[4]={(float)opaque,0,0,0};unsigned i;
+    glUseProgram(ui_program);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture?texture:white);
+    glUniform1i(ui_sampler,0);glUniform4fv(ui_tint,1,tint);glUniform4fv(ui_control,1,control);
+    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    for(i=0;i<7;i++){if(i<2)glEnableVertexAttribArray(i);else glDisableVertexAttribArray(i);}
+    glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,16,vertices);glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,16,vertices+2);
+    glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glDisable(GL_STENCIL_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);
+    if(opaque)glDisable(GL_BLEND);else{glEnable(GL_BLEND);glBlendEquationSeparate(GL_FUNC_ADD,GL_FUNC_ADD);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);}
+    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+}
+void vita2d_draw_rectangle(float x,float y,float w,float h,unsigned color){kh1_vgl_ui_quad(white,x,y,w,h,0,0,1,1,color,0);}
+vita2d_texture *vita2d_create_empty_texture_format(unsigned w,unsigned h,SceGxmTextureFormat format){vita2d_texture *t=calloc(1,sizeof *t);if(!t)return 0;t->width=w;t->height=h;glGenTextures(1,&t->id);glBindTexture(GL_TEXTURE_2D,t->id);glTexImage2D(GL_TEXTURE_2D,0,format==SCE_GXM_TEXTURE_FORMAT_U8_R111?GL_ALPHA:GL_RGBA,w,h,0,format==SCE_GXM_TEXTURE_FORMAT_U8_R111?GL_ALPHA:GL_RGBA,GL_UNSIGNED_BYTE,0);t->data=vglGetTexDataPointer(GL_TEXTURE_2D);t->stride=vglGetTextureStride(GL_TEXTURE_2D);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);return t;}
+void vita2d_texture_set_filters(vita2d_texture *t,SceGxmTextureFilter min,SceGxmTextureFilter mag){glBindTexture(GL_TEXTURE_2D,t->id);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,min==SCE_GXM_TEXTURE_FILTER_LINEAR?GL_LINEAR:GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,mag==SCE_GXM_TEXTURE_FILTER_LINEAR?GL_LINEAR:GL_NEAREST);}
+void vita2d_free_texture(vita2d_texture *t){if(t){glDeleteTextures(1,&t->id);free(t);}}
+void *vita2d_texture_get_datap(const vita2d_texture *t){return t->data;}
+unsigned vita2d_texture_get_width(const vita2d_texture *t){return t->width;}
+unsigned vita2d_texture_get_height(const vita2d_texture *t){return t->height;}
+unsigned vita2d_texture_get_stride(const vita2d_texture *t){return t->stride;}
+void vita2d_draw_texture_tint_part_scale(const vita2d_texture *t,float x,float y,float tx,float ty,float tw,float th,float sx,float sy,unsigned color){kh1_vgl_ui_quad(t->id,x,y,tw*sx,th*sy,tx/t->width,ty/t->height,(tx+tw)/t->width,(ty+th)/t->height,color,0);}
+void vita2d_draw_texture_part_scale(const vita2d_texture *t,float x,float y,float tx,float ty,float tw,float th,float sx,float sy){vita2d_draw_texture_tint_part_scale(t,x,y,tx,ty,tw,th,sx,sy,0xffffffffu);}

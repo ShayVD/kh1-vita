@@ -1093,7 +1093,7 @@ int main(int argc, char **argv) {
     sceIoMkdir(kh1_vita_dir, 0777);
     snprintf(log, sizeof log, "%s/kh1.log", kh1_vita_dir);
     vpk_log_open(log, "kh1-vita: log open\n");
-    vlog("kh1-vita: build %s, backend GXM + vita2d (vitaGL is not linked)\n", KH1_BUILD_VERSION);
+    vlog("kh1-vita: build %s, backend vitaGL (local library)\n", KH1_BUILD_VERSION);
     vlog("kh1-vita: %u KiB of the main thread's stack for the game's threads and tasks\n", costack_bytes >> 10);
     { /* 2026-11-03: the image's segments where the loader put them (plat_null.c's kh1_null_image: `end` is not
        * moved with the data segment) */
@@ -1160,7 +1160,7 @@ int main(int argc, char **argv) {
      * kick and transfer, gxm.c draws each frame's commands, and the model keeps GS memory but draws no
      * pixels for the picture (no flat sprites); else the software picture as before */
     gpu_on = use_gpu && kh1_vita_gxm_init() == 0;
-    vlog("kh1-vita: picture: %s\n", gpu_on ? "the GPU (gxm.c)" : "the GS model's, by the CPU");
+    vlog("kh1-vita: picture: %s\n", gpu_on ? "the GPU through vitaGL" : "the GS model's, by the CPU");
     /* the wide screen: the 16:9 view needs the GPU's targets (the GS model's buffers stay the PS2's 512), so without
      * the GPU it falls back to the stretch; set before the game's first frame and the GS worker */
     if (wide == 1 && !gpu_on) wide = 2;

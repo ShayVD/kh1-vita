@@ -45,6 +45,7 @@ CFLAGS = [
     "-Wno-error=implicit-function-declaration", "-Wno-error=int-conversion",
     "-Wno-error=incompatible-pointer-types", "-Wno-error=implicit-int",
 ]
+CFLAGS += ["-Ithird_party/vita2d-font", "-mfp16-format=ieee"]
 CFLAGS.append('-DKH1_BUILD_VERSION="' + os.environ.get("KH1_BUILD_VERSION", "development") + '"')
 # The optimisation (`--opt`, or KH1_VITA_OPT): the game's flags, the platform's (host/null, host/port, host/vita:
 # the VU1 programs, the GS worker, the GPU thread) and the link's.  vitasdk's gcc already targets the Vita's A9
@@ -92,14 +93,14 @@ CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protecto
 TARGETS = {
     "vita": dict(
         out="out/vita", prefix="arm-vita-eabi-", defines=["-DKH1_VITA", "-fno-short-enums"],
-        dirs=[("null", ("main.c",)), ("port", ()), ("vita", ()), (census.KIT_COSTACK, ()), (census.KIT + "ucontext", ())]
+        dirs=[("null", ("main.c",)), ("port", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning"],
-        libs=["-lvita2d", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
+        libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lm"]),
     "linux-arm": dict(
         out="out/armlinux", prefix="arm-linux-gnueabihf-", defines=["-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon"],
-        dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c")), ("armlinux", ()),
+        dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "vitagl.c", "vgl_ui.c")), ("armlinux", ()),
               (census.KIT_COSTACK, ()), (census.KIT + "ucontext", ())],
         link=["-no-pie", "-Wl,--no-warn-execstack"], libs=["-lm"]),
 }
@@ -311,6 +312,10 @@ def main():
     if deps and name == "vita":
         CFLAGS.append("-I" + os.path.join(deps, "include"))
         t["link"].append("-L" + os.path.join(deps, "lib"))
+    if name == "vita":
+        vgl = os.environ.get("VITAGL", os.path.abspath(os.path.join(ROOT, "..", "vitaGL")))
+        CFLAGS.append("-I" + os.path.join(vgl, "source"))
+        t["libs"][0] = os.path.join(vgl, "libvitaGL.a")
     census.OUT = out
     census.CFLAGS = CFLAGS + opt_c + t["defines"] + (CFLAGS_GCC14 if gcc_major(cc) >= 14 else [])
     census.NM = b + t["prefix"] + "nm"
@@ -376,7 +381,7 @@ def main():
     # func_00f7ad38's sinf / cosf returning 0 replaced libm's for the whole game, and the 3D went black on the Vita.
     # Weak code left in the link is such a copy (the toolchain's own __aeabi_*div0 aside)
     nms = subprocess.run([census.NM, elf], capture_output=True, text=True).stdout.splitlines()
-    weak = sorted(set(f[2] for f in (l.split() for l in nms) if len(f) == 3 and f[1] == "W" and not f[2].startswith("__aeabi_")))
+    weak = sorted(set(f[2] for f in (l.split() for l in nms) if len(f) == 3 and f[1] == "W" and not f[2].startswith(("__aeabi_", "_Z", "__cxa_", "__gnu_", "_Unwind_"))))
     if weak:
         print("%s: weak code in the link, a CONTEXT_ONLY copy in place of the real definition: %s" % (name, " ".join(weak[:20])))
         print("  (guard the copy with #ifdef KH1_PS2 in its source)")

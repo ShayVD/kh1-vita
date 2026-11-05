@@ -9,8 +9,8 @@ DECOMP := decomp
 all: vita
 
 help:
-	@echo "make vpk RELEASE=0.0.2 - build PT-BR versionado em build/VPK/ (sem sobrescrever)"
-	@echo "make deps             prepara libvita2d local em build/deps/"
+	@echo "make vpk RELEASE=0.0.4 - build PT-BR versionado em build/VPK/ (sem sobrescrever)"
+	@echo "make deps             recompila a vitaGL local, sem commits ou instalacao global"
 	@echo "make import           valida o submodulo e a area build/work/"
 	@echo "make vita             out/vita/kh1-decomp.vpk (needs VITASDK; docs/vita-build.md)"
 	@echo "make host-census      compile the game C with gcc -m32 (KH1_HOST), link out/host/kh1-host"
@@ -47,6 +47,6 @@ check-assets:
 vpk:
 	@"$(PYTHON)" scripts/build_vpk.py $(if $(RELEASE),--version "$(RELEASE)",)
 deps:
-	@"$(PYTHON)" scripts/prepare_deps.py
+	@"$(PYTHON)" scripts/prepare_vitagl.py
 import:
 	@"$(PYTHON)" scripts/import_decomp.py

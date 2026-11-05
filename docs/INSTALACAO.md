@@ -1,6 +1,6 @@
 # Instalação do port kh1-vita PT-BR
 
-O primeiro pacote com a nova base kh1-vita é `build/VPK/KH-Vita-0.0.2.vpk`. O pacote anterior 0.0.1 foi preservado para comparação.
+O primeiro pacote com vitaGL é `build/VPK/KH-Vita-0.0.4.vpk`. Os pacotes anteriores foram preservados para comparação.
 
 1. Copie o VPK da versão desejada para o Vita e instale pelo VitaShell. O identificador é `KHDC00001`.
 2. Copie `runtime/ux0/data/kh1` para `ux0:data/`. A ISO fica em **`ux0:data/kh1/kh1.iso`**, e a configuração, em `ux0:data/kh1/config.txt`.
@@ -10,7 +10,7 @@ O primeiro pacote com a nova base kh1-vita é `build/VPK/KH-Vita-0.0.2.vpk`. O p
 
 O config normal mostra FPS, ativa áudio, tela larga e câmera no analógico direito. O padrão de confirmação é círculo; `swapox=1` troca círculo e cruz.
 
-Para diagnóstico, use `config/debug.txt` no lugar do config do aparelho. Ele ativa `shaderlog=1` e `gputime=1`, com custo de desempenho. Volte a `config/normal.txt` para comparar. Veja [DEBUG.md](DEBUG.md).
+Para diagnóstico, use `config/debug.txt` no lugar do config do aparelho. Ele ativa `shaderlog=1`, com custo de desempenho. O `gputime=1` é reconhecido mas desativado pelo backend vitaGL, que não expõe o polling GXM por cena. Volte a `config/normal.txt` para comparar. Veja [DEBUG.md](DEBUG.md).
 
 A ISO local também pode ser selecionada em um emulador de PS2 no PC. Para testar o próprio port no Vita3K, instale o VPK e copie `runtime/ux0/` para a unidade virtual correspondente. Nenhuma instalação no Vita3K nem teste de hardware foi realizada nesta migração.
 

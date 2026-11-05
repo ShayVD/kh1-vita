@@ -6,6 +6,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
 
+gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
+    "$ROOT/tests/host/vgl_shader_test.c" -o "$W/vgl_shader_test"
+"$W/vgl_shader_test"
+
 # Watchdog reports batch their file writes; other threads keep the immediate path.
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_batch_test.c" "$ROOT/host/vita/log_batch.c" -o "$W/log_batch_test"

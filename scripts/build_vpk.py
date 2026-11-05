@@ -79,6 +79,8 @@ def archive(version, log):
         "vpk": str(destination.relative_to(ROOT)), "size": destination.stat().st_size,
         "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
         "title_id": "KHDC00001", "source_elf_sha256": ELF_SHA,
+        "graphics_backend": "vitaGL (local library; legacy GXM renderer excluded)",
+        "vitagl": json.loads((BUILD / "deps/vitagl.json").read_text()),
         "app_ver": fields["APP_VER"],
         "package_number": int(fields["APP_VER"].split(".")[0]) * 100 + int(fields["APP_VER"].split(".")[1]),
         "decomp_commit": json.loads((BUILD / "import.json").read_text())["commit"],
@@ -108,9 +110,16 @@ def main():
     deps = BUILD / "deps/vita"
     if not (sdk / "bin/arm-vita-eabi-gcc").is_file():
         parser.error(f"VitaSDK ausente: {sdk}")
-    if not (deps / "lib/libvita2d.a").is_file():
-        parser.error("libvita2d ausente: execute make deps primeiro")
-    env = dict(os.environ, VITASDK=str(sdk), KH1_VITA_DEPS=str(deps),
+    vgl = Path(os.environ.get("VITAGL", ROOT.parent / "vitaGL"))
+    library = vgl / "libvitaGL.a"
+    metadata_path = BUILD / "deps/vitagl.json"
+    if not library.is_file() or not metadata_path.is_file():
+        parser.error("vitaGL local ausente: execute make deps primeiro")
+    metadata = json.loads(metadata_path.read_text())
+    if (Path(metadata["source"]).resolve() != vgl.resolve()
+            or hashlib.sha256(library.read_bytes()).hexdigest() != metadata["library_sha256"]):
+        parser.error("A biblioteca local mudou: execute make deps com o mesmo VITAGL")
+    env = dict(os.environ, VITASDK=str(sdk), VITAGL=str(vgl), KH1_VITA_DEPS=str(deps),
                KH1_BUILD_VERSION=version, LC_ALL="C",
                PATH=str(sdk / "bin") + os.pathsep + os.environ.get("PATH", ""))
     # Vita APP_VER has two components; keep semantic versions in filenames

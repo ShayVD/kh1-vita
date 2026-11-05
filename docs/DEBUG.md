@@ -27,19 +27,11 @@ Não há `kh1.sav` único nem autosave novo acrescentado por esta adaptação. P
 
 ## Shaders e pausas
 
-`host/port/shadergen.c` gera Cg para o estado gráfico. `host/vita/gxm.c` busca primeiro o programa compilado em `ux0:data/kh1/shaders/<hash>.gxp`. Em uma falta de cache, o Vita compila com SceShaccCg/vitaShaRK e grava o resultado. Os programas fundamentais são preparados na inicialização; outras variantes são criadas quando o jogo as pede.
+`host/port/shadergen.c` gera Cg; `host/vita/vitagl.c` compila e liga esses programas pela API vitaGL. As 21 variantes de vertex shader são preparadas na inicialização. As variantes de fragmento são criadas conforme o jogo as pede. `shaderlog=1` registra falhas e o tempo de preparação (cache ou compilador). O cache da biblioteca fica em `ux0:data/kh1/shaders-vitagl/`; o cache GXM anterior em `shaders/` é preservado e não é reutilizado.
 
-É necessário `ur0:data/libshacccg.suprx` no aparelho para compilar shaders ainda ausentes. Ele não é incluído no repositório nem no VPK. Não há compilação completa dos shaders do jogo no PC, nem garantia de que todas as variantes já existam antes de jogar. Preserve o cache entre execuções; uma variante nova ainda pode causar uma pausa na primeira compilação.
+É necessário `ur0:data/libshacccg.suprx` no aparelho. Não há pré-compilação completa no PC; novas variantes ainda podem causar pausas. Preserve ambos os caches e `mc0/` ao trocar builds.
 
-A opção local **`shaderlog=1`** acrescenta linhas `kh1-shader:` com:
-
-- hash e tipo (vertex/fragment);
-- obtenção do cache e seu tempo;
-- começo e fim da compilação, tamanho e tempo em microssegundos;
-- totais de compilados, encontrados no cache e falhas;
-- falhas ao gravar o arquivo de cache.
-
-Compare esses eventos com as linhas do watchdog e com o percurso que provocou a pausa. Isso ajuda a separar compilação, I/O, conversão de texturas e esperas de CPU/GPU; não faz uma otimização automática nem elimina todos os travamentos. Não apague saves ou o cache para diagnosticar sem guardar uma cópia.
+O polling por cena de `gputime=1` dependia de notificações GXM diretas e está desativado no backend vitaGL, com uma mensagem explícita no log. `kh1_vita_us_gpu` continua sendo tempo de CPU de submissão; não é tempo exclusivo de GPU. Os contadores de `finish`, esperas e uploads pendentes continuam ativos. Os uploads pendentes usam blocos mapeados sincronizados pela CPU; `pendgpu=1` informa a indisponibilidade desse caminho e usa a implementação CPU. Veja [VITAGL-MIGRATION.md](VITAGL-MIGRATION.md).
 
 ## Verificações locais
 

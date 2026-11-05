@@ -1,0 +1,175 @@
+diff --git a/source/buffers.c b/source/buffers.c
+index 9ef4257..38d2a31 100644
+--- a/source/buffers.c
++++ b/source/buffers.c
+@@ -964,3 +964,9 @@ void vglSetVertexAttribPoolSize(uint32_t main_size, uint32_t aux_size) {
+ 	main_vertex_attrib_pool_size = main_size;
+ 	aux_vertex_attrib_pool_size = aux_size;
+ }
++
++/* Stable mapped storage for engines that manage their own GPU fences. */
++void *vglGetBufferDataPointer(GLenum target) {
++    vbo *b = target == GL_ARRAY_BUFFER ? (vbo *)vertex_array_unit : target == GL_ELEMENT_ARRAY_BUFFER ? (vbo *)cur_vao->index_array_unit : NULL;
++    return b ? b->ptr : NULL;
++}
+diff --git a/source/gxm.c b/source/gxm.c
+index 622c30a..ebe19f1 100644
+--- a/source/gxm.c
++++ b/source/gxm.c
+@@ -66,7 +66,6 @@ GLboolean dirty_framebuffer = GL_FALSE; // Flag whether current in use framebuff
+ GLboolean dirty_query = GL_FALSE; // Flag whether occlusion queries needs results
+ static GLboolean needs_end_scene = GL_FALSE; // Flag for gxm end scene requirement at scene reset
+ static GLboolean needs_scene_reset = GL_TRUE; // Flag for when a scene reset is required
+-static GLboolean scene_not_flushed = GL_FALSE; // Flag for when a scene had been forcibly flushed as last operation
+ 
+ SceGxmContext *gxm_context; // sceGxm context instance
+ GLenum vgl_error = GL_NO_ERROR; // Error returned by glGetError
+@@ -537,6 +536,38 @@ static void init_depth_stencil_buffer(uint32_t w, uint32_t h, SceGxmDepthStencil
+ #endif
+ }
+ 
++/* KH1: depth belongs to a GS buffer, not to one framebuffer's color target. */
++static struct { SceGxmDepthStencilSurface surface; uint32_t w, h; } kh1_depth[3];
++GLboolean vgl_is_shared_depth(const SceGxmDepthStencilSurface *surface) {
++    for (int i = 0; i < 3; i++) if (surface == &kh1_depth[i].surface) return GL_TRUE;
++    return GL_FALSE;
++}
++GLboolean vglBindSharedDepthBuffer(GLuint handle, GLuint group, GLsizei w, GLsizei h) {
++    if (!handle || group >= 3 || w <= 0 || h <= 0) return GL_FALSE;
++    framebuffer *fb = (framebuffer *)handle;
++    if (fb->width > w || fb->height > h) return GL_FALSE;
++    if (kh1_depth[group].w < w || kh1_depth[group].h < h) {
++        SceGxmDepthStencilSurface replacement;
++        glFinish();
++        w = MAX(w, kh1_depth[group].w); h = MAX(h, kh1_depth[group].h);
++        init_depth_stencil_buffer(w, h, &replacement, GL_TRUE, SCE_GXM_MULTISAMPLE_NONE);
++        if (!replacement.depthData || !replacement.stencilData) return GL_FALSE;
++        if (kh1_depth[group].w) {
++            mark_as_dirty(kh1_depth[group].surface.depthData);
++            mark_as_dirty(kh1_depth[group].surface.stencilData);
++        }
++        kh1_depth[group].surface = replacement;
++        kh1_depth[group].w = w; kh1_depth[group].h = h;
++    }
++    if (fb->depthbuffer_ptr && !vgl_is_shared_depth(fb->depthbuffer_ptr)) {
++        glFinish(); mark_depth_stencil_as_dirty(fb->depthbuffer_ptr);
++    }
++    fb->depthbuffer_ptr = &kh1_depth[group].surface;
++    fb->depthbuffer_state = DEPTHBUFFER_READY;
++    dirty_framebuffer = GL_TRUE;
++    return GL_TRUE;
++}
++
+ void init_display_depth_stencil_surfaces(void) {
+ 	init_depth_stencil_buffer(DISPLAY_WIDTH, DISPLAY_HEIGHT, &gxm_depth_stencil_surface, GL_TRUE, msaa_mode);
+ }
+@@ -592,7 +623,6 @@ static inline __attribute__((always_inline)) void scene_end(void) {
+ 
+ void scene_reset(void) {
+ 	if (in_use_framebuffer != active_write_fb || needs_scene_reset || dirty_framebuffer || dirty_query) {
+-		scene_not_flushed = GL_TRUE;
+ 		dirty_framebuffer = GL_FALSE;
+ 		dirty_query = GL_FALSE;
+ 		needs_scene_reset = GL_FALSE;
+@@ -1007,13 +1037,9 @@ void vglSwapBuffers(GLboolean has_commondialog) {
+ void glFinish(void) {
+ 	THREAD_SAFE()
+ 
+-	// Waiting for GPU to finish drawing jobs
+-	if (scene_not_flushed) {
+-		dirty_framebuffer = GL_TRUE;
+-		scene_reset();
+-		sceGxmFinish(gxm_context);
+-		scene_not_flushed = GL_FALSE;
+-	}
++	glFlush();
++	/* Wait even when the scene was submitted by a previous glFlush(). */
++	sceGxmFinish(gxm_context);
+ }
+ 
+ void glReleaseShaderCompiler(void) {
+@@ -1028,10 +1054,10 @@ void glReleaseShaderCompiler(void) {
+ void glFlush(void) {
+ 	THREAD_SAFE()
+ 	
+-	if (scene_not_flushed) {
+-		dirty_framebuffer = GL_TRUE;
+-		scene_reset();
+-		scene_not_flushed = GL_FALSE;
++	if (needs_end_scene) {
++		scene_end();
++		needs_end_scene = GL_FALSE;
++		needs_scene_reset = GL_TRUE;
+ 	}
+ }
+ 
+diff --git a/source/misc.c b/source/misc.c
+index 1cad6a5..3ac0e55 100644
+--- a/source/misc.c
++++ b/source/misc.c
+@@ -327,9 +327,9 @@ void glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
+ 	}
+ #endif
+ 
+-	x_scale = width >> 1;
++	x_scale = width * 0.5f;
+ 	x_port = x + x_scale;
+-	y_scale = -(height >> 1);
++	y_scale = -height * 0.5f;
+ 	y_port = (is_rendering_display ? DISPLAY_HEIGHT : in_use_framebuffer->height) - y + y_scale;
+ #ifndef HAVE_UNFLIPPED_FBOS
+ 	if (!is_rendering_display) {
+diff --git a/source/shared.h b/source/shared.h
+index b7984b0..e0e46a0 100644
+--- a/source/shared.h
++++ b/source/shared.h
+@@ -585,7 +585,9 @@ enum {
+ };
+ 
+ #ifndef DEPTH_STENCIL_HACK
++GLboolean vgl_is_shared_depth(const SceGxmDepthStencilSurface *surface);
+ static inline __attribute__((always_inline)) void mark_depth_stencil_as_dirty(SceGxmDepthStencilSurface *surface) {
++	if (vgl_is_shared_depth(surface)) return;
+ 	mark_as_dirty(surface->depthData);
+ 	if (surface->stencilData) {
+ 		mark_as_dirty(surface->stencilData);
+diff --git a/source/textures.c b/source/textures.c
+index e9d3e60..ad4297e 100644
+--- a/source/textures.c
++++ b/source/textures.c
+@@ -2840,3 +2840,19 @@ SceGxmTexture *vglGetGxmTexture(GLenum target) {
+ 		SET_GL_ERROR_WITH_RET(GL_INVALID_ENUM, NULL)
+ 	}
+ }
++
++/* Borrow a GPU-mapped palette owned by the caller; no ownership transfer. */
++void vglTexturePalettePointer(GLenum target, const void *palette) {
++    texture_unit *tex_unit = &texture_units[server_texture_unit];
++    int texture2d_idx;
++    resolve_tex_target(target, SET_GL_ERROR(GL_INVALID_ENUM));
++    vglSetTexPalette(&texture_slots[texture2d_idx].gxm_tex, (void *)palette);
++}
++GLsizei vglGetTextureStride(GLenum target) {
++    texture_unit *tex_unit = &texture_units[server_texture_unit];
++    int texture2d_idx;
++    resolve_tex_target(target, SET_GL_ERROR_WITH_RET(GL_INVALID_ENUM, 0));
++    texture *tex = &texture_slots[texture2d_idx];
++    uint32_t w, h; vglGetTexSizes(&tex->gxm_tex, &w, &h);
++    return VGL_ALIGN(w, 8) * tex_format_to_bytespp(vglGetTexFormat(&tex->gxm_tex));
++}
+diff --git a/source/vitaGL.h b/source/vitaGL.h
+index ddc7a53..7d68dc2 100644
+--- a/source/vitaGL.h
++++ b/source/vitaGL.h
+@@ -1232,6 +1232,11 @@ size_t vglMemFree(vglMemType type);
+ size_t vglMemTotal(vglMemType type);
+ 
+ // Setups a GL texture with custom internal values.
++/* KH1 local extensions: shared depth, borrowed CLUT and mapped texture row stride. */
++GLboolean vglBindSharedDepthBuffer(GLuint framebuffer, GLuint group, GLsizei width, GLsizei height);
++void vglTexturePalettePointer(GLenum target, const void *palette);
++GLsizei vglGetTextureStride(GLenum target);
++void *vglGetBufferDataPointer(GLenum target);
+ void vglSetupTexture(GLenum target, void *data, SceGxmTextureFormat format, SceGxmTextureType type, GLsizei width, GLsizei height, GLsizei mip_count);
+ 
+ // Replaces original texture data pointer with a new one in a GL texture.

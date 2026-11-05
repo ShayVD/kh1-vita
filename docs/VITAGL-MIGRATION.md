@@ -58,3 +58,34 @@ Branch existente: `feat-vitaGL`. A biblioteca local é `../vitaGL`; não fazer c
 ## Validação exigida
 
 Cobertura das 12 operações; shaders e geometria nativa; transferências/alpha/CLUT; UI; defaults do build; link com vitaGL local; ausência do objeto GXM legado no link; integridade do VPK; saves e dados preservados. As alterações locais da vitaGL devem ser registradas como patch/metadados no port, sem commit na biblioteca.
+
+## Implementação 0.0.4
+
+`host/vita/vitagl.c` executa as 12 operações pela API vitaGL. Os nomes `KH1Gxm*` e `kh1_vita_gxm_*` permanecem como ABI do recorder e dos contadores. `host/vita/gxm.c` é referência histórica e continua disponível para testes antigos, mas é excluído do alvo Vita. A UI em `vgl_ui.c` conserva nomes de funções `vita2d_*` por compatibilidade dos chamadores; são implementações GL próprias. Apenas o rasterizador PGF/atlas CPU de libvita2d foi reaproveitado, em `third_party/vita2d-font`, com licença MIT. Não há link com libvita2d.
+
+A saída permanece 960×544 sem MSAA. Os tamanhos internos continuam definidos pelo recorder (no log de referência: main 678×384 e display 678×448). A migração não reduz a resolução nem altera a lógica de emulação VU1. Há pools vitaGL de 48 MiB de RAM e 48 MiB de CDRAM, ring de vértices mapeado e arena nativa de 16 MiB. O contexto é serializado entre a thread do renderer e a apresentação/UI.
+
+As texturas mantêm RGBA8, 1555, P8/P4 e CLUT nativos. FBOs usam texturas lineares com stride consultado na biblioteca. Cópias, readbacks, snapshots DATE e feedback de target usam sincronização explícita. O adaptador de Cg separa uniforms de vertex/fragment e aplica escala das views sem expandir texturas indexadas. Os shaders conservam `__nativecolor` para blending programável/FBMSK. A correção desses shaders no compilador e GPU do Vita ainda precisa ser observada.
+
+### Alterações locais da biblioteca
+
+Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. O patch versionado no port é `patches/vitagl-kh1.patch`; a biblioteca irmã permanece com alterações **sem commit**.
+
+- `vglBindSharedDepthBuffer`: três grupos de profundidade/stencil compartilhados entre FBOs; evita liberar a memória como se cada FBO a possuísse. Passes de profundidade descartável usam o grupo auxiliar.
+- `vglTexturePalettePointer`: paleta mapeada emprestada, sem transferir sua propriedade ao objeto de textura.
+- `vglGetBufferDataPointer`: acesso CPU ao VBO para o cache nativo, evitando recópia da arena a cada draw.
+- `vglGetTextureStride`: stride real das texturas RGBA/A8 mapeadas.
+- `glFlush`: encerra a cena sem reabrir uma vazia. `glFinish` aguarda também as cenas já submetidas.
+- `glViewport`: preserva os meios pixels em dimensões ímpares.
+
+`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
+
+### Mapeamento completo e verificações
+
+`python3 scripts/audit_vitagl_backend.py --elf out/vita/kh1.elf` inventaria as 41 APIs GXM diretas usadas pelo backend anterior, verifica as 12 operações e as quatro extensões exportadas pela biblioteca local, e identifica a origem dos símbolos gráficos no executável. O relatório detalhado fica em `build/reports/vitagl-audit.json`. Passaram os testes do adaptador de shaders, gerador Cg, formatos de textura, geometria nativa e agrupamento de logs. O teste do adaptador verifica amostragem, nomes de uniforms, preservação de `__nativecolor` e limites de buffer.
+
+### Limites e próximo teste no aparelho
+
+Os uploads pendentes usam o caminho CPU por blocos GS, preservando máscaras e swizzle. O caminho GPU antigo (`pendgpu`) não foi reimplementado nesta etapa. O polling de notificações por cena (`gputime`) foi desativado explicitamente; o log mantém tempos de CPU de submissão/finish e contadores de espera. Isso exige comparação real com 0.0.3 e pode afetar performance.
+
+No Vita: conferir inicialização/UI, ordem e orientação dos targets, texto/CLUT, DATE/transparências, profundidade/sombras e modelos com skinning. Repetir a mesma cena de 0.0.3 com cache frio e aquecido e guardar `kh1.log` antes de reiniciar. Compilar/ligar/empacotar não demonstra aumento de FPS. O hash do overlay PT-BR `wm.x` continua exigindo validação própria.

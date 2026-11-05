@@ -32,12 +32,12 @@ A ISO é `runtime/ux0/data/kh1/kh1.iso`, disponível tanto para o port quanto pa
 make deps
 make vpk
 # ou escolha uma versão ainda não utilizada:
-make vpk RELEASE=0.0.2
+make vpk RELEASE=0.0.4
 ```
 
-O primeiro build desta nova base é **0.0.2**. Depois de gerado, o próximo comando automático escolhe 0.0.3. Nenhum VPK existente é sobrescrito. Os pacotes ficam em `build/VPK/KH-Vita-x.y.z.vpk`; `APP_VER` do Vita usa um contador independente, registrado no relatório.
+O primeiro build com vitaGL é **0.0.4**. A versão automática incrementa o último pacote existente. Nenhum VPK existente é sobrescrito. Os pacotes ficam em `build/VPK/KH-Vita-x.y.z.vpk`; `APP_VER` do Vita usa um contador independente, registrado no relatório.
 
-O Makefile usa o Python 3.12 local encontrado no runtime; também é possível passar `PYTHON=/caminho/python3.11` (3.11 ou superior). `VITASDK` tem padrão `$HOME/vitasdk`. A libvita2d é compilada em `build/deps/`, com commit e hash fixados, sem alterar o SDK global. O renderer atual usa GXM/vita2d e vitashark.
+O Makefile usa o Python 3.12 local encontrado no runtime; também é possível passar `PYTHON=/caminho/python3.11` (3.11 ou superior). `VITASDK` tem padrão `$HOME/vitasdk`. `make deps` compila a biblioteca irmã `../vitaGL`, com as extensões de `patches/vitagl-kh1.patch`, sem instalar no SDK nem fazer commits nela. O port liga diretamente esse `libvitaGL.a`; o backend GXM legado e libvita2d ficam fora do link. As opções de compilação e os hashes da biblioteca ficam em `build/deps/vitagl.json`. Veja o [plano e mapeamento](docs/VITAGL-MIGRATION.md).
 
 `make import` valida o submódulo e organiza os links. `make vpk` extrai o ELF e o driver de áudio da própria ISO, confere o perfil PT-BR e as 52 referências de texto ocidental, gera os dados e compila o port. O mapa de dados é obtido dos objetos ARM reais com verificação de sobreposições, sem exigir o compilador PS2 Linux no Mac. Os dados do jogo não são versionados.
 
@@ -47,8 +47,8 @@ Veja [DEBUG.md](docs/DEBUG.md) para as opções e limitações. Resumo:
 
 - **Log:** `ux0:data/kh1/kh1.log`, criado ao abrir o port e substituído a cada execução.
 - **Save:** `ux0:data/kh1/mc0/BISLPS-25198-NN/`, com os arquivos originais do cartão de PS2; não é um `kh1.sav` único.
-- **Shaders:** compilados no aparelho por SceShaccCg/vitaShaRK e guardados em `ux0:data/kh1/shaders/<hash>.gxp`.
-- **Diagnóstico adicional:** `shaderlog=1` registra cache, hash e tempo de compilação. O perfil debug também ativa `gputime=1`.
+- **Shaders:** compilados no aparelho por SceShaccCg/vitaShaRK e guardados pelo vitaGL em `ux0:data/kh1/shaders-vitagl/`. O cache GXM anterior em `shaders/` é preservado.
+- **Diagnóstico adicional:** `shaderlog=1` registra resultado e tempo de preparação dos shaders. O polling GXM de `gputime=1` está indisponível neste backend; tempos de submissão e `glFinish` continuam registrados.
 
 A compilação do VPK não pré-compila todos os shaders no PC. O port prepara alguns no início e compila novas variantes conforme aparecem; o cache reduz recompilações, mas não garante ausência de pausas. O renderer precisa de `ur0:data/libshacccg.suprx` no aparelho.
 
