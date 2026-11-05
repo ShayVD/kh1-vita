@@ -1,5 +1,5 @@
 /* A decoded-texture cache's key (renderer-spec 4.13 "Session 117", vita-port-plan 5.1be), tested on
- * host/null/gsmem.c's model with made-up texels (no game data): tests/selftest.sh builds it with gcc
+ * host/null/gsmem.c's model with made-up texels (no game data): tests/port_selftest.sh builds it with gcc
  * -m32 when that works.  Three keys for the same cache, each checked against a fresh read at every
  * draw (a stale texture is a failure):
  *

@@ -1,6 +1,6 @@
 /* The alpha test and destination alpha test a port's GPU runs (host/port/atest.c, renderer-spec 4.13
  * "Session 121", vita-port-plan 5.1bi), tested on host/null/gsmem.c's model with made-up colours (no game
- * data): tests/selftest.sh builds it with gcc -m32 when that works.
+ * data): tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   compare  the eight ATST methods for every alpha and AREF.
  *   states   every ATE / ATST / AFAIL / DATE / DATM / ZTE / ZTST with six AREFs, four write masks and

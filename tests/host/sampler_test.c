@@ -1,5 +1,5 @@
 /* The sampler state a port draws a texture with (host/port/sampler.c, renderer-spec 4.13 "Session
- * 120", vita-port-plan 5.1bh), tested with made-up texels (no game data): tests/selftest.sh builds it
+ * 120", vita-port-plan 5.1bh), tested with made-up texels (no game data): tests/port_selftest.sh builds it
  * with gcc -m32 when that works.
  *
  *   decode   CLAMP / TEX1 values the game writes (CLAMP_1 5, the REGION_CLAMP windows 1 .. 255 and

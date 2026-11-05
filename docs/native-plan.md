@@ -174,7 +174,7 @@ KH1_HOST_GSQ_CHECK=50 KH1_HOST_GXM=50 KH1_HOST_GXM_HASH=1 KH1_HOST_GPUQ=1 KH1_HO
 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1`, the gxmcheck binary): all 140 GS digests and 280 GPU target hashes identical
 with `KH1_HOST_NATREF=0`, `=1`, and `=1 KH1_HOST_NATBULK=0 KH1_HOST_NATPOOL=262144` (a 256 KiB pool, so it
 wraps often). After #207 (natskin) the same with `KH1_HOST_NATSKIN=1`: natref 0 and 1
-identical there too. tests/selftest.sh passes. **Worker profile** (callgrind as above, trace 5, frames 7000-7060, thread 3):
+identical there too. tests/port_selftest.sh passes. **Worker profile** (callgrind as above, trace 5, frames 7000-7060, thread 3):
 
 | | natref=0 | natref=1 |
 |---|---|---|
@@ -725,7 +725,7 @@ thread's own expansion. kh1_natvb_check now expands each triangle itself on the 
 and pass; per-batch cached draws would multiply the draws, so it waits for stage 6's object-level hook), P13 (its parse
 reads VU memory), any run natchain does not read from the chain, and runs over 1,024 strip vertices.
 
-**Checked**: tests/host/vu1chain_test.c (in tests/selftest.sh, x86 and qemu-arm with NEON): its six random streams run
+**Checked**: tests/host/vu1chain_test.c (in tests/port_selftest.sh, x86 and qemu-arm with NEON): its six random streams run
 three times with natvb 1, 2 and 3 against natchain=1 without the cache (2 only before the words change), comparing what is drawn (each B payload as its
 header, record headers, matrices and expanded triangles), the registers at each hand-over, the program runs and VU
 memory; then 400 data words flipped and the same again (entries whose words changed are dropped); the last two streams
@@ -887,7 +887,7 @@ would change a picture or a digest), and `=3` parses every held run both ways an
 packets and A batches with every fallback case through the real VIF1 code path (stand-in programs,
 tests/host/vu1chain/vu1_tr.c) with natchain 0-3: the payloads, what each program run reads, the slot registers and
 tpc are the same every way, VU memory too except the poisoned words; it runs on x86 and under qemu-arm with NEON
-(tests/selftest.sh). Mutations (sign of a USN element, a length off by one, the mode test dropped, the flush's CL not
+(tests/port_selftest.sh). Mutations (sign of a USN element, a length off by one, the mode test dropped, the flush's CL not
 restored, the flush before another unpack dropped) each fail it.
 
 **Checked on the host** (en.iso c8ee8c77..., dive_en.txt to frame 7000, the gxmcheck binary, `KH1_HOST_TRACE=5

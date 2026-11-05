@@ -1,5 +1,5 @@
 /* host/null/present.c, the host "present" (KH1_HOST_SHOT, session 94), on made-up pixels in the GS
- * memory model (no game data): tests/selftest.sh builds it with gcc -m32 when that works.  argv[1]:
+ * memory model (no game data): tests/port_selftest.sh builds it with gcc -m32 when that works.  argv[1]:
  * a scratch directory for the one shot it writes. */
 #include "common.h"
 #include "../../host/null/dmawalk.h"

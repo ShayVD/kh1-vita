@@ -5,7 +5,7 @@
  * caller runs the scalar form.  Session 147: also vu_op / vu_opb (the FMACs' usual form) against their
  * session 141 form, kept here verbatim (old_*), bit for bit on every lane (their fin() / fout() clamps
  * changed; vu_opbl takes the broadcast field from the vector), and vu_put against the field copy it replaced.  Session 149:
- * a third of the cases with fields that cancel (b = +-a, c = +-a*b, some one bit off), the exact 0's Z.  Meaningful on ARM with NEON (tests/selftest.sh: arm-linux-gnueabihf-gcc
+ * a third of the cases with fields that cancel (b = +-a, c = +-a*b, some one bit off), the exact 0's Z.  Meaningful on ARM with NEON (tests/port_selftest.sh: arm-linux-gnueabihf-gcc
  * -mfpu=neon under qemu-arm, when both are there); elsewhere vu_ope always answers 0. */
 #include "common.h"
 #include "../../host/port/vu1.c"

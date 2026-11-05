@@ -1,4 +1,4 @@
-/* host/null/gsmem.c on made-up pixels (no game data): tests/selftest.sh builds it with gcc -m32 when
+/* host/null/gsmem.c on made-up pixels (no game data): tests/port_selftest.sh builds it with gcc -m32 when
  * that works, fed through host/null/gsregs.c's registers and host/null/dmawalk.c's IMAGE reader the
  * way the host run feeds it.  The fixed addresses below were checked against PCSX2's swizzle tables
  * (session 80, outside the repo; CT16S and the Z formats in session 82). */

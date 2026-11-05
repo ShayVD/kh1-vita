@@ -41,7 +41,7 @@ VERSION = "00.01"
 # (ARM's is unsigned), no fused multiply-add (portability rule 7)
 CFLAGS = [
     "-std=gnu89", "-g", "-w", "-fsigned-char", "-fno-strict-aliasing", "-ffp-contract=off",
-    "-Iinclude", "-Isrc", "-I" + census.KIT + "ucontext/std", "-Ihost/null", "-Ihost/vita",
+    "-Iinclude", "-Ihost/include", "-Isrc", "-I" + census.KIT + "ucontext/std", "-Ihost/null", "-Ihost/vita",
     "-Wno-error=implicit-function-declaration", "-Wno-error=int-conversion",
     "-Wno-error=incompatible-pointer-types", "-Wno-error=implicit-int",
 ]
@@ -83,7 +83,7 @@ def armlinux_platform_flags(d, f):
     return census_platform_flags(d, f) + platform_opt(d, f)
 
 # --gxm's flags for host/vita/gxm.c and its stand-in (as tools/vita/gxmcheck.sh's, for ARM)
-CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon", "-Iinclude", "-Isrc",
+CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon", "-Iinclude", "-Ihost/include", "-Isrc",
               "-Ihost/null", "-Ihost/vita"]
 
 # the two targets: the Vita, and 32-bit ARM Linux for qemu-arm (the host's null runner as it is,

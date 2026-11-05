@@ -1,6 +1,6 @@
 /* Batches and draw calls (host/port/batch.c, renderer-spec 4.13 "Session 124", vita-port-plan 5.1bl), fed
  * GS writes through host/null/gsregs.c and host/null/pipes.c's kick hook the way a KH1_HOST_TRACE=5 run is,
- * with made-up packets (no game data): tests/selftest.sh builds it with gcc -m32 when that works.
+ * with made-up packets (no game data): tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   glyphs    100 sprites in one state: one batch, one draw call, 600 vertices.
  *   bevel     the window bevel's strip with ALPHA_1 written between pairs of kicks (renderer-spec 4.9):

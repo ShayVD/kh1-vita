@@ -14,7 +14,7 @@ EVERY="${3:-100}"
 OUT=out/gxmcheck
 mkdir -p "$OUT" "$OUT/shots"
 [[ -f out/host/kh1-host ]] || { echo "gxmcheck: make host-census first" >&2; exit 1; }
-CF=(-m32 -malign-double -std=gnu99 -O2 -w -DKH1_HOST -Iinclude -Isrc -Ihost/null -Ihost/vita -I"$VITASDK/arm-vita-eabi/include")
+CF=(-m32 -malign-double -std=gnu99 -O2 -w -DKH1_HOST -Iinclude -Ihost/include -Isrc -Ihost/null -Ihost/vita -I"$VITASDK/arm-vita-eabi/include")
 gcc "${CF[@]}" -c host/vita/gxm.c -o "$OUT/gxm.o"
 gcc "${CF[@]}" -c tests/host/gxm_mock.c -o "$OUT/gxm_mock.o"
 # the host runner's own link (census.py), with the two objects added

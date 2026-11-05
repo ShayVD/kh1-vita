@@ -1,5 +1,5 @@
 /* The other readers of a GS store (session 104, docs/vita-port-plan.md 5.1ar), the way flare_test
- * does the lens flare: tests/selftest.sh links the game's own C (src/menu/menubg.c, src/screen/capture.c,
+ * does the lens flare: tests/port_selftest.sh links the game's own C (src/menu/menubg.c, src/screen/capture.c,
  * src/gfx/sceneeff.c, src/screen/screen.c, with --gc-sections so only the functions below and what
  * they reach need their callees) with the null platform's host/null/gsimage.c / gsmem.c under gcc -m32,
  * and runs each on made-up pixels:

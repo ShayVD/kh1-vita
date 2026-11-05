@@ -1,0 +1,1 @@
+../decomp/tools/elf32.py

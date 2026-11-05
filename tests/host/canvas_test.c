@@ -1,5 +1,5 @@
 /* host/port/canvas.c, the 2D canvas map and the full-screen rules (include/platform/canvas.h,
- * docs/renderer-spec.md 5.3 step 1 and 5.4 "Session 93"), on made-up values: tests/selftest.sh builds
+ * docs/renderer-spec.md 5.3 step 1 and 5.4 "Session 93"), on made-up values: tests/port_selftest.sh builds
  * it with gcc -m32 when that works. */
 #include "common.h"
 #include "platform/canvas.h"

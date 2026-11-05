@@ -253,7 +253,7 @@ def build_host(work: Path) -> Path:
     args = ", ".join("(f32)%.17g" % a for a in ARGS)
     (work / "h.c").write_text(HARNESS % args)
     exe = work / "viewcheck"
-    subprocess.run(["gcc", "-m32", "-O1", "-ffloat-store", "-DKH1_HOST", "-I", str(ROOT / "include"), "-o", str(exe),
+    subprocess.run(["gcc", "-m32", "-O1", "-ffloat-store", "-DKH1_HOST", "-I", str(ROOT / "include"), "-I", str(ROOT / "host/include"), "-o", str(exe),
                     str(work / "h.c"), str(ROOT / "host/port/view.c"), "-w"], check=True)
     return exe
 

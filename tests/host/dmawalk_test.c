@@ -1,4 +1,4 @@
-/* host/null/dmawalk.c on made-up chains (no game data): tests/selftest.sh builds it with
+/* host/null/dmawalk.c on made-up chains (no game data): tests/port_selftest.sh builds it with
  * gcc -m32 when that works.  Each case is a chain, the channel and the problem bits the walk
  * must answer (and, for one, the state values it keeps). */
 #include "common.h"

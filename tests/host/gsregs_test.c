@@ -1,4 +1,4 @@
-/* host/null/gsregs.c on made-up writes and chains (no game data): tests/selftest.sh builds it with
+/* host/null/gsregs.c on made-up writes and chains (no game data): tests/port_selftest.sh builds it with
  * gcc -m32 when that works, with host/null/dmawalk.c feeding it the way the host run does. */
 #include "common.h"
 #include "../../host/null/dmawalk.h"

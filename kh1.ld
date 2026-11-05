@@ -1,0 +1,1 @@
+decomp/kh1.ld

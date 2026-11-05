@@ -1,5 +1,5 @@
 /* The native renderer's CPU side (host/port/natdraw.c, include/platform/natdraw.h, docs/native-renderer.md), with
- * made-up matrices and strips (no game data): tests/selftest.sh builds it with gcc -m32 when that works.
+ * made-up matrices and strips (no game data): tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   fold      F = N x M (kh1_nat_fold) applied as the native vertex shader does (F's row dot (x, y, z, 1), the
  *             divide, the viewport) lands where the GS path puts P18's vertex: kh1_nat_ref_xyz's position to

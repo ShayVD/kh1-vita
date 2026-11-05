@@ -1,4 +1,4 @@
-/* host/null/pad.c, the null pad and its script (KH1_HOST_PAD), on made-up scripts: tests/selftest.sh
+/* host/null/pad.c, the null pad and its script (KH1_HOST_PAD), on made-up scripts: tests/port_selftest.sh
  * builds it with gcc -m32 when that works and passes a scratch directory.  The buffer is checked the
  * way src/pad/padread.nostrict.c func_0011f668 reads it. */
 #include "common.h"

@@ -1,6 +1,6 @@
 /* The lens flare's visibility count (src/ppp/kelnscls.nostrict.c func_00192958, the game's own C)
  * against the null platform's Z store (host/null/gsimage.c, session 102), on a made-up FlareObj
- * (session 103, docs/vita-port-plan.md 5.1ap): tests/selftest.sh links the matched function with
+ * (session 103, docs/vita-port-plan.md 5.1ap): tests/port_selftest.sh links the matched function with
  * gsimage.c, gsmem.c and the host libvu0 under gcc -m32 when that works, its other callees stubbed.
  *
  * func_00192958 stores the Z24 box around the light (ZBP 0x70, from the packet it builds) and counts

@@ -66,7 +66,7 @@ import argcheck  # noqa: E402
 
 ROOT = argcheck.ROOT
 CFLAGS = ["-m32", "-malign-double", "-std=gnu89", "-w", "-fno-strict-aliasing", "-DKH1_HOST",
-          "-Iinclude", "-Isrc", "-Wno-error=implicit-function-declaration", "-Wno-error=int-conversion",
+          "-Iinclude", "-Ihost/include", "-Isrc", "-Wno-error=implicit-function-declaration", "-Wno-error=int-conversion",
           "-Wno-error=incompatible-pointer-types", "-Wno-error=implicit-int", "-Wno-return-type", "-fsyntax-only",
           "-Xclang", "-ast-dump=json"]
 

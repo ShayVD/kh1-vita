@@ -3,7 +3,7 @@
  * STCYCL / STMOD / STMASK / STROW / STCOL / BASE / OFFSET / UNPACK (every format, masks, USN, TOPS-relative,
  * filling and skipping writes) / MPG, the data handed over in random runs.  VU1 memory, micro memory, the row
  * and the counts must come out the same.  No game data.  With an argument N, also times N passes of a
- * mesh-like stream both ways (the speed's yardstick; tests/selftest.sh runs without one). */
+ * mesh-like stream both ways (the speed's yardstick; tests/port_selftest.sh runs without one). */
 #include <time.h>
 #include "common.h"
 #include "../../host/port/vu1.c"

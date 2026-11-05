@@ -1,4 +1,4 @@
-/* host/null/sound.c, the null sound server, on made-up queues (no game data): tests/selftest.sh builds it
+/* host/null/sound.c, the null sound server, on made-up queues (no game data): tests/port_selftest.sh builds it
  * with gcc -m32 when that works.  The status block and the records are laid out as src/sound/snd_rpc.c
  * writes and reads them (docs/sound-spec.md). */
 #include "common.h"

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/host/ps2mc.py on a made-up card image (no game data), then host/port/mc_dir.c on what it
-copied out (tests/host/mc_test.c, gcc -m32 when that works).  tests/selftest.sh runs it.
+copied out (tests/host/mc_test.c, gcc -m32 when that works).  tests/port_selftest.sh runs it.
 
 The card: an 8 MB image with the spare areas (and once without), a root of ".", "..", a save
 directory BISLPS-25198-07 holding a 3,000-byte data file (four clusters, chained out of order) and
@@ -88,7 +88,7 @@ def main():
                 print("ps2mc_test: extract (spare %d) wrong:\n%s%s" % (spare, p.stdout, p.stderr))
                 fails += 1
         exe = os.path.join(w, "mc_test")
-        cc = ["gcc", "-m32", "-std=gnu89", "-O1", "-w", "-DKH1_HOST", "-I" + os.path.join(ROOT, "include"), "-o", exe,
+        cc = ["gcc", "-m32", "-std=gnu89", "-O1", "-w", "-DKH1_HOST", "-I" + os.path.join(ROOT, "include"), "-I" + os.path.join(ROOT, "host", "include"), "-o", exe,
               os.path.join(ROOT, "tests", "host", "mc_test.c"), os.path.join(ROOT, "host", "port", "mc_dir.c")]
         if subprocess.run(cc, capture_output=True).returncode:
             cc = [c for c in cc if c != "-m32"]

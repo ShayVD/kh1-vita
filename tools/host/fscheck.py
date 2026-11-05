@@ -1126,7 +1126,7 @@ def rt_built(img, cc):
     with tempfile.TemporaryDirectory() as tmp:
         exe = os.path.join(tmp, "rtsends")
         cmd = [cc, "-m32", "-malign-double", "-std=gnu89", "-O1", "-w", "-fno-strict-aliasing", "-ffunction-sections",
-               "-fdata-sections", "-DKH1_HOST", "-I" + os.path.join(ROOT, "include"), "-I" + os.path.join(ROOT, "src"),
+               "-fdata-sections", "-DKH1_HOST", "-I" + os.path.join(ROOT, "include"), "-I" + os.path.join(ROOT, "host", "include"), "-I" + os.path.join(ROOT, "src"),
                "-Wl,--gc-sections", "-o", exe] + [os.path.join(ROOT, f) for f in RT_SOURCES] + ["-lm"]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True)

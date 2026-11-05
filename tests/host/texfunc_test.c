@@ -1,6 +1,6 @@
 /* The texture function a port's shader runs (host/port/texfunc.c, renderer-spec 4.13 "Session 120",
  * vita-port-plan 5.1bh), tested on host/null/gsmem.c's model with made-up texels (no game data):
- * tests/selftest.sh builds it with gcc -m32 when that works.
+ * tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   formulas  the GS manual's four TFX forms with TCC 0 / 1 on known values (the 0x80 scale, the clamps);
  *             the shader's exact form (the 8-bit values taken back) equal to them for every pair of

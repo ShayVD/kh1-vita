@@ -1,5 +1,5 @@
 /* The whole draw state a port's GPU needs (host/port/drawstate.c, renderer-spec 4.13 "Session 123",
- * vita-port-plan 5.1bk), tested on made-up register values (no game data): tests/selftest.sh builds it
+ * vita-port-plan 5.1bk), tested on made-up register values (no game data): tests/port_selftest.sh builds it
  * with gcc -m32 when that works.
  *
  *   blend     every ALPHA byte, four FIX values, ABE 0 / 1, CT32 / CT24 frames and four FBMSKs: the blend

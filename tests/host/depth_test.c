@@ -1,5 +1,5 @@
 /* The depth state a port's GPU runs (host/port/depth.c, renderer-spec 4.13 "Session 122", vita-port-plan
- * 5.1bj), tested on host/null/gsmem.c's model with made-up Zs (no game data): tests/selftest.sh builds it
+ * 5.1bj), tested on host/null/gsmem.c's model with made-up Zs (no game data): tests/port_selftest.sh builds it
  * with gcc -m32 when that works.
  *
  *   states   ZBUF / TEST decoded: the game's values (renderer B's GEQUAL, opdma's GREATER, the HUD's

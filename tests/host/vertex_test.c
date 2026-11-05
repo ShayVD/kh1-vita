@@ -1,6 +1,6 @@
 /* The GPU vertex a port draws with (host/port/vertex.c, renderer-spec 4.13 "Session 124", vita-port-plan
  * 5.1bl), tested against host/null/gsmem.c's textured sprite with made-up texels (no game data):
- * tests/selftest.sh builds it with gcc -m32 when that works.
+ * tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   layout    the vertex is 32 bytes; Z through depth.h, ST / Q passed, RGBA and F as bytes, UV divided by
  *             the texture's size.

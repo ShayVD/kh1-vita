@@ -72,7 +72,7 @@ def main():
 
         def one(path):
             p = subprocess.run([args.cc, "-m32", "-malign-double", "-std=gnu89", "-fsyntax-only", "-DKH1_HOST",
-                                "-I" + args.include, "-I" + os.path.join(ROOT, "src"), "-I" + args.src,
+                                "-I" + args.include, "-I" + os.path.join(ROOT, "host", "include"), "-I" + os.path.join(ROOT, "src"), "-I" + args.src,
                                 "-Wno-implicit-function-declaration", "-Wno-int-conversion",
                                 "-Wno-incompatible-pointer-types", "-Wno-implicit-int", path],
                                capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))

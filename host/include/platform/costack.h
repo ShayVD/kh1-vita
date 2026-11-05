@@ -7,7 +7,7 @@
  * system call made with SP outside the calling thread's own stack (C2-12828-1 on hardware; Vita3K does not
  * check), so host/vita/main.c hands the main thread's unused stack to kh1_costack_pool.  Not part of the PS2
  * build. */
-#include "../../third_party/vita-port-kit/vita/runtime/costack/vpk_costack.h"
+#include "../../../third_party/vita-port-kit/vita/runtime/costack/vpk_costack.h"
 
 #define kh1_costack_pool vpk_costack_pool
 #define kh1_costack_alloc vpk_costack_alloc

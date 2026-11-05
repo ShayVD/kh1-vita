@@ -1,6 +1,6 @@
 /* The primitive assembly a port's GIF parser runs (host/port/primasm.c, renderer-spec 4.13 "Session 122",
  * vita-port-plan 5.1bj), tested against host/null/gsregs.c's vertex queue and gsmem.c's sprite fill with
- * made-up vertices (no game data): tests/selftest.sh builds it with gcc -m32 when that works.
+ * made-up vertices (no game data): tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   fan      a TRIFAN of 7 vertices: triangles (v0, v(i-1), vi) from both (gsregs.c kept the fan's
  *            first vertex from session 122 on).

@@ -174,12 +174,12 @@ def build_counter() -> Path:
                                                  "texfmt.c", "primasm.c", "batch.c", "target.c", "canvas.c",
                                                  "vertex.c", "cmdbuf.c", "ring.c", "shadergen.c", "natdraw.c")]
     if exe.exists() and all(exe.stat().st_mtime >= s.stat().st_mtime for s in srcs) and \
-            all(exe.stat().st_mtime >= (ROOT / "include/platform" / h).stat().st_mtime
+            all(exe.stat().st_mtime >= (ROOT / "host/include/platform" / h).stat().st_mtime
                 for h in ("drawstate.h", "batch.h", "vertex.h", "target.h", "cmdbuf.h", "ring.h")):
         return exe
     exe.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["gcc", "-m32", "-malign-double", "-std=gnu89", "-O1", "-w", "-DKH1_HOST",
-                    "-I" + str(ROOT / "include"), "-o", str(exe)] + [str(s) for s in srcs], check=True)
+                    "-I" + str(ROOT / "include"), "-I" + str(ROOT / "host/include"), "-o", str(exe)] + [str(s) for s in srcs], check=True)
     return exe
 
 

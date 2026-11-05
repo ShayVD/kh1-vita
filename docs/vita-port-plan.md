@@ -1317,7 +1317,7 @@ table at +0x16BC00), the memset and the strcat in vmath.c. 0 WALK.
 keeps the SE and stream entries of the status block (`used` set on a play, cleared on a stop, after a
 fade, or by time: 60 frames for an SE, the VAG length for a voice), the transfer count (now with
 command `0x28`, which session 67's answer left out), and prints each command at `KH1_HOST_SND=trace`;
-**tools/host/sndlog.py** sums a run up; tests/host/sound_test.c (18 checks) runs in tests/selftest.sh. The
+**tools/host/sndlog.py** sums a run up; tests/host/sound_test.c (18 checks) runs in tests/port_selftest.sh. The
 fake disc's stub:2 run: 43 commands, then func_00132790 as before; valgrind 0 errors to the overlay fault
 (the plain run, 23 commands).
 
@@ -1369,7 +1369,7 @@ old answer; **`KH1_HOST_PAD=FILE`** plays a script, `FRAME BUTTONS [RX RY LX LY]
 next (`START`, `CIRCLE+UP`, `0x4000`, `-`, `out`), and `KH1_HOST_TRACE=1` prints `kh1-host: pad FRAME
 BUTTONS` at each change. Checked on the fake disc under gdb: START reaches `D_002C5AD0.x4` (the menus'
 `D_00425BC8` pad) at the scripted frame, `out` for 60 frames raises `D_002C5968.b0` after 31 and clears it
-when the pad is back. tests/host/pad_test.c (18 checks) in tests/selftest.sh. The stub:2 run still ends
+when the pad is back. tests/host/pad_test.c (18 checks) in tests/port_selftest.sh. The stub:2 run still ends
 in func_00132790; valgrind 0 errors to the overlay fault. Found on the way: `D_002C5BB0` (the decoded pad)
 is not the PAD_* bits but **actions** through the 30-entry table `D_002C5990` (func_0011f628: circle and
 R3 to 1, cross to 2 and 4, ...); START and SELECT have no action and are read from the raw pad.
@@ -1747,7 +1747,7 @@ the PS2), the shift M0 check as before, so the float ELF is the same (no float-u
   opdma's full-width band build their x from `PLAT_VIEW_W` / `PLAT_VIEW_GX0` / `PLAT_VIEW_GX1` (512 / `0x7000` /
   `0x9000` on the PS2); the static packets (clear, frame copy, fade, letterbox, the copies into the Z area,
   the spin's copy, the scissor columns) are listed for the renderer's stretch.
-- **viewcheck in the self-test** (item 4c): tests/selftest.sh runs `viewcheck.py --round nearest` when the
+- **viewcheck in the self-test** (item 4c): tests/port_selftest.sh runs `viewcheck.py --round nearest` when the
   ELF is in the repo root and requires 0 ulp; it prints "viewcheck skipped" without it (CI's public runs).
 - **Waiting for the Mac** (item 4d): `KH1_HOST_DMAC=defer` as the default (the room run's `--nodes` with it
   first) and argcheck's 3 value uses (dktitle.x's calls).

@@ -204,7 +204,7 @@ KEYWORDS = {"if", "while", "for", "switch", "return", "sizeof", "do", "else", "c
 
 
 def preprocess(path):
-    p = subprocess.run(["gcc", "-m32", "-E", "-P", "-DKH1_HOST", "-Iinclude", "-Isrc", path],
+    p = subprocess.run(["gcc", "-m32", "-E", "-P", "-DKH1_HOST", "-Iinclude", "-Ihost/include", "-Isrc", path],
                        cwd=ROOT, capture_output=True, text=True)
     return path, p.stdout if p.returncode == 0 else ""
 

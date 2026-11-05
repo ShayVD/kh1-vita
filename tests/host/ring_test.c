@@ -1,5 +1,5 @@
 /* The per-frame vertex and uniform rings (host/port/ring.c, renderer-spec 4.13 "Session 125", vita-port-plan
- * 5.1bm), with made-up sizes and the batcher's counts (no game data): tests/selftest.sh builds it with
+ * 5.1bm), with made-up sizes and the batcher's counts (no game data): tests/port_selftest.sh builds it with
  * gcc -m32 when that works.
  *
  *   bump      allocations are aligned, in order, inside the current frame's slot.

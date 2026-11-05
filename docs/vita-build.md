@@ -734,7 +734,7 @@ Checked: tests/host/vu1feed_test.c (the block reader against the old word reader
 the test, 40 random streams with every format, masks, modes, filling and skipping writes, MPG, data
 split at random points) and tests/host/vu1neon_test.c (vu_ope against the scalar form, 2M random
 operand sets weighted to zeros, denormals and the extremes; it runs under qemu-arm when
-arm-linux-gnueabihf-gcc is there, in tests/selftest.sh). Outside the repository, as scratch: the walk
+arm-linux-gnueabihf-gcc is there, in tests/port_selftest.sh). Outside the repository, as scratch: the walk
 with VIF1 / VU1 over random VIF1 chains (UNPACK, PACKED / REGLIST / A+D packets kicked by a small
 program, some wrapping VU1 memory, DIRECT, chains cut at random, TTE on and off) gives the same
 primitives, state values and counts before and after (x86: 8.7G instructions to 2.1G on that mix, the
@@ -967,7 +967,7 @@ frame, most of the ~20 ms.
   and same_pool's runs now start 16-byte aligned (the pool is aligned(16), each run's size rounded up).
   tests/host/bytesame_test.c checks it against memcmp (~200,000 cases: lengths 0-1,300 and ~288 KiB, both
   runs at every alignment mod 16, one byte changed anywhere, at a step's end and in the tail) on the host and,
-  in tests/selftest.sh, under qemu-arm with NEON; reading one 16-byte piece of a step twice instead of the
+  in tests/port_selftest.sh, under qemu-arm with NEON; reading one 16-byte piece of a step twice instead of the
   next is caught. Note that `gcc-multilib` (for the tests' `-m32`) and `gcc-arm-linux-gnueabihf` conflict on
   Ubuntu 24.04; the ARM test can be built with `clang --target=arm-linux-gnueabihf -mcpu=cortex-a9 -mfpu=neon
   -mfloat-abi=hard -fuse-ld=lld -static --sysroot=/usr/arm-linux-gnueabihf` (`libc6-dev-armhf-cross`
@@ -1248,7 +1248,7 @@ KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1`, en.iso, dive_e
 difference of two runs): the worker's kh1_gsmem_image 235M -> 37M instructions, the worker's work ~460M -> ~353M
 (it now idles ~79M); the game thread 610M -> 572M. Checked: tests/host/gsfast_test.c's upload runs now include
 whole-block CT32 / Z32 / T8 rectangles, some off the block edges, in pieces of up to 8 KiB or whole, against the
-model with the fast paths off (and `gsfast_test up` under qemu-arm in tests/selftest.sh for the NEON forms; a
+model with the fast paths off (and `gsfast_test up` under qemu-arm in tests/port_selftest.sh for the NEON forms; a
 wrong VTBL index, a CT32 column swapped or the changed test dropped is caught); the worker-order run on the ARM
 build under qemu to frame 6500 (`KH1_HOST_GSQ_CHECK=50`) gives the same 130 digests as main's; the x86 gxmcheck run
 with the GPU thread (`KH1_HOST_GXM=50 KH1_HOST_GXM_HASH=1`) the same digests and GPU target hashes as main's.
@@ -2023,7 +2023,7 @@ Changes (all exact: VU memory, micro memory and every output the same):
 - **Unpacks from the walk's own words** (host/port/vu1.c `ds`): an UNPACK whose data comes in one piece (renderer A's
   and B's mesh packets always) is unpacked straight from the packet, not copied to `dbuf` first; a V4-32 with CL == WL
   that does not wrap is one memcpy into VU memory. tests/host/vu1feed_test.c's random streams (data in random runs)
-  cover it, now also on ARM under qemu-arm (tests/selftest.sh).
+  cover it, now also on ARM under qemu-arm (tests/port_selftest.sh).
 - **An MPG's words at once**: each object's chain sends its program again; the words are compared with micro memory
   as one memcmp and copied only when they differ (micro_gen still counts each changed word).
 - Host, frames 7000-7060: unpack + the VIF data path 30 M -> 0 + one memcpy; the game thread 489 M -> 465 M (with the

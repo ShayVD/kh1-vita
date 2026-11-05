@@ -4,7 +4,7 @@
  * made-up pixels (no game data): random sprites of the shapes the title draws (its clears, the frame
  * copy's 16 strips, blended art from the texture and palette caches) and of every other shape, each
  * from the same starting memory both ways; the whole 4 MB must come out the same, and the sprite's
- * answer and the counters with it.  tests/selftest.sh builds it with gcc -m32 when that works. */
+ * answer and the counters with it.  tests/port_selftest.sh builds it with gcc -m32 when that works. */
 #include "common.h"
 #include "../../host/null/gsmem.h"
 

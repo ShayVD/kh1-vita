@@ -1,5 +1,5 @@
 /* The fog a port's shader runs (host/port/fog.c, renderer-spec 4.13 "Session 122", vita-port-plan 5.1bj),
- * tested on host/null/gsmem.c's model with made-up texels (no game data): tests/selftest.sh builds it with
+ * tested on host/null/gsmem.c's model with made-up texels (no game data): tests/port_selftest.sh builds it with
  * gcc -m32 when that works.
  *
  *   formulas  the GS's (F x C + (0xFF - F) x FOGCOL) >> 8 on known values (F 0xFF, F 0, A kept); the

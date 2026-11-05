@@ -1,5 +1,5 @@
 /* host/null/counts.c, KH1_HOST_COUNTS's high-water marks (session 96), on made-up counts (no game
- * data): tests/selftest.sh builds it with gcc -m32 when that works.  The game's globals are this
+ * data): tests/port_selftest.sh builds it with gcc -m32 when that works.  The game's globals are this
  * file's own here. */
 #include "common.h"
 #include "vm/vm_mgr.h"

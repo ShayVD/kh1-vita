@@ -1,6 +1,6 @@
 /* Render targets, the viewport and the scissor a port draws with (host/port/target.c, renderer-spec 4.13
  * "Session 123", vita-port-plan 5.1bk), tested on the game's FRAME / ZBUF / SCISSOR / XYOFFSET values (no
- * game data): tests/selftest.sh builds it with gcc -m32 when that works.
+ * game data): tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   targets   the game's render-to-texture sends (the 3D pass, the frame copy into the display, the Z
  *             area as colour, the menu's and the depth blur's captures into the slot, the shadow windows,

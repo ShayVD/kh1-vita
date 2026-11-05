@@ -1,6 +1,6 @@
 /* The command recorder (host/port/cmdbuf.c, renderer-spec 4.13 "Session 126", vita-port-plan 5.1bn), fed GS
  * writes through host/null/gsregs.c and host/null/pipes.c's kick hook the way a KH1_HOST_TRACE=5 run is, with
- * made-up packets and texels (no game data): tests/selftest.sh builds it with gcc -m32 when that works.  A
+ * made-up packets and texels (no game data): tests/port_selftest.sh builds it with gcc -m32 when that works.  A
  * frame's commands are replayed through a GPU-style software rasteriser (pixel centres, the top-left rule,
  * the nearest texel, blend.h's GPU blend) and the pixels compared:
  *

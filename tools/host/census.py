@@ -47,7 +47,7 @@ OUT = os.path.join(ROOT, "out", "host")
 # pointer conversions) that gcc 14 refuses by default.
 CFLAGS = [
     "-m32", "-malign-double", "-std=gnu89", "-O1", "-g", "-w",
-    "-fno-strict-aliasing", "-fno-pic", "-fno-stack-protector", "-DKH1_HOST", "-Iinclude", "-Isrc",
+    "-fno-strict-aliasing", "-fno-pic", "-fno-stack-protector", "-DKH1_HOST", "-Iinclude", "-Ihost/include", "-Isrc",
     # session 145: a struct of up to 8 bytes returned in registers, like an int (and like ARM's
     # AAPCS for up to 4): the game declares one function both ways (util.c's `Col func_001eddc0`,
     # called as returning u32 by choice.nofill.c), and i386's default hidden pointer broke those calls

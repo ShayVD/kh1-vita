@@ -1,5 +1,5 @@
 /* The blend state a port's GPU runs (host/port/blend.c, renderer-spec 4.13 "Session 121", vita-port-plan
- * 5.1bi), tested on host/null/gsmem.c's model with made-up colours (no game data): tests/selftest.sh
+ * 5.1bi), tested on host/null/gsmem.c's model with made-up colours (no game data): tests/port_selftest.sh
  * builds it with gcc -m32 when that works.
  *
  *   formulas  kh1_blend_gs on known values (the floored product, the clamps, FIX, a CT24 frame's Ad);

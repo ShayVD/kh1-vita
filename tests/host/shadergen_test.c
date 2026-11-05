@@ -1,6 +1,6 @@
 /* The shaders as Cg source (host/port/shadergen.c, renderer-spec 4.13 "Session 127", vita-port-plan 5.1bo):
  * every generated shader read back by the CPU interpreter (kh1_shader_run, the same table of statement forms)
- * and run against the models it was written from, with made-up values (no game data): tests/selftest.sh
+ * and run against the models it was written from, with made-up values (no game data): tests/port_selftest.sh
  * builds it with gcc -m32 when that works.
  *
  *   parse     every fragment variant of a sweep over KH1ShaderKey and the 7 vertex variants: each body line

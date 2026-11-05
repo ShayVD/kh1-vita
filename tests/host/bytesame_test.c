@@ -1,6 +1,6 @@
 /* Session 147: host/null/bytesame.h's kh1_bytes_same against memcmp == 0: random lengths (0 to past a few
  * NEON steps, and the title's 288 KiB), every alignment of both runs mod 16, equal runs and runs with one
- * byte changed at a random place, at each end of a step, and in the tail.  On ARM with NEON (tests/selftest.sh
+ * byte changed at a random place, at each end of a step, and in the tail.  On ARM with NEON (tests/port_selftest.sh
  * runs it under qemu-arm) the NEON form; elsewhere the memcmp form. */
 #include <stdio.h>
 #include <stdlib.h>

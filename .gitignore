@@ -1,0 +1,47 @@
+# ---- Game data: NEVER commit any of this. ----
+# Retail executables (the ELF on the disc is named after its serial).
+/SLPS_*
+/SLPM_*
+/SLUS_*
+/SCUS_*
+/SCES_*
+/SLES_*
+/SCAJ_*
+/SLAJ_*
+/SCPS_*
+*.elf
+*.ELF
+# Vita builds hold bytes of the user's ELF (tools/vita/build.py).
+*.vpk
+*.velf
+eboot.bin
+# IOP modules from the disc (LIBSSL.IRX: the sound driver tools/host/iop_translate.py reads at build time).
+*.IRX
+*.irx
+# Disc images and dumped archives / extracted assets.
+*.iso
+*.ISO
+*.bin
+*.BIN
+*.cue
+*.img
+*.IMG
+*.idx
+*.IDX
+*.mdf
+*.nrg
+*.chd
+*.cso
+/dump/
+/extracted/
+/assets/
+/data/
+
+# ---- Build outputs and fetched tools ----
+*.o
+*.tmp
+*.log
+__pycache__/
+*.pyc
+tools/vita/hw.env
+*.x

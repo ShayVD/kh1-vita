@@ -1,6 +1,6 @@
 /* The texture formats a port uploads (host/port/texfmt.c, renderer-spec 4.13 "Session 119",
  * vita-port-plan 5.1bg), tested on host/null/gsmem.c's model with made-up texels (no game data):
- * tests/selftest.sh builds it with gcc -m32 when that works.
+ * tests/port_selftest.sh builds it with gcc -m32 when that works.
  *
  *   formats  each PSM the texture cache keeps: the stored texels (kh1_gsmem_read_pixel's) converted to
  *            the GPU format and sampled the way the shader must (kh1_texfmt_sample) give

@@ -1,0 +1,1 @@
+../decomp/tools/kh1tool.py

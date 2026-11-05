@@ -1,6 +1,6 @@
 /* host/port/palcache.c, the port's palette cache (include/platform/palcache.h), on renderer-spec 4.13
  * "Session 115"'s cases with made-up colours (no game data), the CLUTs uploaded into and loaded from
- * host/null/gsmem.c's model the way the game's packets do: tests/selftest.sh builds it with gcc -m32
+ * host/null/gsmem.c's model the way the game's packets do: tests/port_selftest.sh builds it with gcc -m32
  * when that works. */
 #include "common.h"
 #include "platform/palcache.h"

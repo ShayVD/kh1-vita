@@ -1,5 +1,5 @@
 /* host/null/gsimage.c, the null platform's image loads and stores (session 101, vita-port-plan 5.1an's
- * contract), on made-up pixels in the GS memory model (no game data): tests/selftest.sh builds it with
+ * contract), on made-up pixels in the GS memory model (no game data): tests/port_selftest.sh builds it with
  * gcc -m32 when that works.  Under a wide view (kh1_gs_view, KH1_HOST_WIDE's margin) every store must
  * still hand main memory the PS2's shapes: the target 512 x 384 CT24 is 0x90000 bytes, 0x600 a row;
  * the capture at 0x3600 256 x 192 is 0x24000; and a load of the same bytes puts the pixels back. */
