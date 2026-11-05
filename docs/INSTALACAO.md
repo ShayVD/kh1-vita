@@ -15,3 +15,7 @@ Para diagnóstico, use `config/debug.txt` no lugar do config do aparelho. Ele at
 A ISO local também pode ser selecionada em um emulador de PS2 no PC. Para testar o próprio port no Vita3K, instale o VPK e copie `runtime/ux0/` para a unidade virtual correspondente. Nenhuma instalação no Vita3K nem teste de hardware foi realizada nesta migração.
 
 O port ainda está em desenvolvimento. O overlay PT-BR `wm.x` tem hash não reconhecido e exige validação específica. Desempenho, filmes e progressão completa precisam de testes, conforme as limitações da base descritas em `docs/vita-build.md`.
+
+## Performance build 0.0.3
+
+Use `build/VPK/KH-Vita-0.0.3.vpk` and copy the updated `config/normal.txt` as `ux0:data/kh1/config.txt`. The new profile selects the native renderer, full-word vertex hashing and batched watchdog reports. For comparison, use `config/baseline-gs.txt`. Preserve `mc0/` and `shaders/`. See [PERFORMANCE.md](PERFORMANCE.md).

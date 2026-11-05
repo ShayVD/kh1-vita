@@ -8,3 +8,6 @@ rcam=1
 trace=1
 gputime=0
 shaderlog=0
+renderer=native
+logbatch=1
+natvb=1

@@ -61,3 +61,7 @@ O port está em desenvolvimento. O executável PT-BR fixado é `b447ee707f1f3ad3
 Testes locais de saves passaram com 26 verificações, e os de geração de shaders, com 32. A geração do VPK e esses testes não substituem uma execução no Vita/Vita3K. Os detalhes originais do port estão em `docs/vita-build.md`; a migração está em [ORGANIZACAO.md](docs/ORGANIZACAO.md).
 
 Código sob MIT; dependências mantêm suas licenças. Os builds contêm dados extraídos da ISO local e ficam fora do Git.
+
+## Performance build 0.0.3
+
+[PERFORMANCE.md](docs/PERFORMANCE.md) documents the received Vita log, internal render sizes, SDK/library selection and the optimizations selected from those measurements. The new normal profile enables the existing native renderer and batches watchdog writes. Copy the updated `config/normal.txt` to the device when testing; `config/baseline-gs.txt` provides a comparison profile. No device FPS improvement is claimed until a new capture is available.

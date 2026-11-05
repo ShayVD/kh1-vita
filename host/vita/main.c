@@ -200,6 +200,10 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 #include "gsregs.h"
 #include "gsqueue.h"
 #include "vita.h"
+#include "log_batch.h"
+#ifndef KH1_BUILD_VERSION
+#define KH1_BUILD_VERSION "unknown"
+#endif
 #include "dmawalk.h"
 #include "platform/cmdbuf.h"
 extern int kh1_nat_once; /* natdraw.c: config.txt recfast= (2026-11-01) */
@@ -252,7 +256,8 @@ static int late_wait;    /* session 145: config.txt's latewait= */
 static int use_recq = 1; /* session 146: config.txt's recq= */
 extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's recframe= (host/null/pipes.c) */
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
-static int use_native;      /* config.txt's renderer=native (docs/native-renderer.md) */
+static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
+static int log_batch = 1;   /* Batch only the watchdog; errors from other threads stay immediate. */
 extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
@@ -273,7 +278,7 @@ static volatile u32 us_record, us_frame, us_draw, us_worst;
 void kh1_vita_log(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    vpk_logv(fmt, ap);
+    if (!log_batch || !kh1_log_batch_vwrite(sceKernelGetThreadId(), fmt, ap)) vpk_logv(fmt, ap);
     va_end(ap);
 }
 
@@ -488,6 +493,7 @@ static int watchdog(SceSize args, void *argp) {
     u32 part0[5] = { 0 }, wait0 = 0, present0 = 0, gpu0 = 0, fin0 = 0, nfin0 = 0, rec0 = 0, frame0 = 0, draw0 = 0, vu0 = 0, kick0 = 0;
     (void)args;
     (void)argp;
+    kh1_log_batch_owner(log_batch ? sceKernelGetThreadId() : -1);
     for (;;) {
         sceKernelDelayThread(2000000);
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
@@ -929,6 +935,8 @@ static int watchdog(SceSize args, void *argp) {
         log0 = vpk_log_us;
         logn0 = vpk_log_writes;
         bad0 = kh1_dma_bad_sends;
+        /* This flush's I/O cost is included in the next report's log counters. */
+        kh1_log_batch_flush(sceKernelGetThreadId());
         at0 = (u32)sceKernelGetProcessTimeWide();
         gbusy0 = kh1_gsq_us_busy;
         qbusy0 = kh1_gpuq_us_busy;
@@ -972,6 +980,7 @@ static void config_key(char *line, char *v, void *user) {
     if (strcmp(line, "iso") == 0) snprintf(o->iso, o->n, "%s", v);
     else if (strcmp(line, "title") == 0) title_state = atoi(v);
     else if (strcmp(line, "trace") == 0) kh1_host_trace = atoi(v);
+    else if (strcmp(line, "logbatch") == 0) log_batch = atoi(v) != 0;
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
         padlog_lo = strtoul(v, &e, 0);
@@ -1084,7 +1093,7 @@ int main(int argc, char **argv) {
     sceIoMkdir(kh1_vita_dir, 0777);
     snprintf(log, sizeof log, "%s/kh1.log", kh1_vita_dir);
     vpk_log_open(log, "kh1-vita: log open\n");
-    vlog("kh1-vita: kh1-decomp's first Vita build (docs/vita-build.md)\n");
+    vlog("kh1-vita: build %s, backend GXM + vita2d (vitaGL is not linked)\n", KH1_BUILD_VERSION);
     vlog("kh1-vita: %u KiB of the main thread's stack for the game's threads and tasks\n", costack_bytes >> 10);
     { /* 2026-11-03: the image's segments where the loader put them (plat_null.c's kh1_null_image: `end` is not
        * moved with the data segment) */

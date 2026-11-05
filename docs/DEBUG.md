@@ -48,3 +48,7 @@ Compare esses eventos com as linhas do watchdog e com o percurso que provocou a 
 `build/reports/shader-test.log`: `shadergen_test: PASS (32 checks)`, conferindo a geração de Cg. Isso não executa o compilador Sony nem comprova o comportamento no hardware.
 
 Cada VPK possui relatório próprio em `build/reports/<versão>.json`. Os arquivos de execução do Vita são criados no aparelho; não são logs de hardware já coletados neste computador.
+
+## Build 0.0.3: watchdog I/O and native rendering
+
+The normal/debug profiles now select `renderer=native`, `natvb=1` and `logbatch=1`. Copy the updated external config when installing the new VPK. The watchdog groups its report into fewer writes; other threads still log immediately. Set `logbatch=0` for the old behavior. `config/baseline-gs.txt` restores the GS renderer and unbatched reports for comparison. See [PERFORMANCE.md](PERFORMANCE.md) for the received log's measurements and an A/B procedure.
