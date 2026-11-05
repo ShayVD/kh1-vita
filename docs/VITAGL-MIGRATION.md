@@ -95,3 +95,19 @@ No Vita: conferir inicialização/UI, ordem e orientação dos targets, texto/CL
 `vglSetDisplayCallback` e `display_queue_callback` rodam na thread do sistema `SceGxmDisplayQueue`, que tem só 4 KiB de pilha. A 0.0.5 registrava a amostragem do framebuffer exibido a partir dela. `kh1_vita_log` → `vpk_logv` reserva 4,6 KiB na pilha para a mensagem, e por isso o jogo travava no primeiro quadro. O psp2core mostrou data abort em `vsnprintf` nessa thread, com SP abaixo da base da pilha. Nesses callbacks é proibido fazer log, `printf`, `vsnprintf` ou usar buffers grandes na pilha. O callback só grava o resultado. `kh1_vgl_flush_samples` (chamado em `vita2d_swap_buffers`) publica a amostra. O erro de `sceDisplaySetFrameBuf` é registrado em `vglSwapBuffers`.
 
 Para analisar um `psp2core-*.psp2dmp`: ele é um ELF core em gzip. Na nota `THREAD_INFO`, cada thread usa 0xC8 bytes. O motivo da parada fica em +0x74 (0x30004 = data abort) e o PC em +0x9C. A nota `THREAD_REG_INFO` contém r0–r15. Subtraia do PC/LR a diferença entre a base de código informada no `kh1.log` e 0x81000000, e use `arm-vita-eabi-addr2line` com `build/work/vita/kh1.elf`.
+
+### Performance: fences por cena (0.0.7)
+
+Log da 0.0.6 no aparelho: em cenas 3D, a mediana foi de 21,6 quadros/s (a 0.0.3, com GXM legado, ficava em 16,8). Por janela de 2 s:
+
+| Thread (núcleo) | Ocupada | Esperando |
+| --- | ---: | ---: |
+| jogo (0) | ~1290 ms | ~500 ms pelo GS worker |
+| GS worker (1) | ~1970 ms | ~470 ms pela thread da GPU |
+| GPU / gravação (2) | ~2015 ms (saturada) | — |
+
+Na thread da GPU, `submit` ocupa ~1450 ms. Desses, ~560 ms são esperas por **leitura da CLUT** (uma por quadro, ~12 ms cada). O backend vitaGL usava `glFinish()` em `wait_scene`. Isso esperava todas as cenas 3D enviadas, e não só a cena que desenhou a CLUT. O backend legado esperava apenas aquela cena, por notificação (session 151).
+
+0.0.7: o vitaGL expõe `vglGetSceneFence`/`vglSceneFenceDone`/`vglWaitSceneFence`. Eles usam o `query_fence`, que a própria vitaGL já grava ao fim de cada cena. O backend guarda o fence de cada número de cena em `END_SCENE`. `wait_scene` e `snapshot_of` esperam só a cena necessária (se ela ainda estiver aberta, fazem `glFlush` antes). Os draws DATE agora marcam `snapshot.used`. Antes, o `glFinish` encobria a falta dessa marcação. `gpu parts` agora mede também a montagem da lista de chamadas (part 0) e a cópia do ring de vértices (part 1).
+
+Próximo gargalo esperado: o GS worker (~1500 ms de trabalho real por 2 s: `w_block`, `w_qwords`, `w_load*`, a busca de texturas). Esse trabalho não é da vitaGL.

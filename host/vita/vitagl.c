@@ -56,8 +56,33 @@ static void finish_at(int at) {
     u32 us=(u32)(sceKernelGetProcessTimeWide()-t);
     kh1_vita_us_finish+=us;kh1_vita_finishes++;kh1_vita_us_finish_at[at]+=us;kh1_vita_finishes_at[at]++;
 }
-static int scene_done(u32 n) { return n<=finish_seen; }
-static void wait_scene(u32 n,int at) { if (!scene_done(n)) {kh1_vita_scene_waits++;finish_at(at);} }
+/* Per-scene fences (the legacy backend's session 151 notifications): each backend scene
+ * number maps to the vitaGL scene fence that covers it, so a CLUT readback, blit or
+ * upload waits for the scene that drew its target, not for every 3D scene in flight. */
+#define FENCE_RING 4096u
+static u32 scene_fence[FENCE_RING],fenced_to;
+static void fence_scenes(void) {
+    u32 f=vglGetSceneFence(),n;
+    if(scene_no-fenced_to>=FENCE_RING)fenced_to=scene_no-FENCE_RING+1;
+    for(n=fenced_to+1;(int)(scene_no-n)>=0;n++)scene_fence[n%FENCE_RING]=f;
+    fenced_to=scene_no;
+}
+static int scene_done(u32 n) {
+    if(n<=finish_seen)return 1;
+    if(n>fenced_to || fenced_to-n>=FENCE_RING)return 0;
+    if(!vglSceneFenceDone(scene_fence[n%FENCE_RING]))return 0;
+    return 1;
+}
+static void wait_scene(u32 n,int at) {
+    SceUInt64 t;u32 us;
+    if(scene_done(n))return;
+    kh1_vita_scene_waits++;
+    if(n>fenced_to){glFlush();fence_scenes();}
+    if(fenced_to-n>=FENCE_RING){finish_at(at);return;}
+    t=sceKernelGetProcessTimeWide();vglWaitSceneFence(scene_fence[n%FENCE_RING]);
+    us=(u32)(sceKernelGetProcessTimeWide()-t);
+    kh1_vita_us_finish+=us;kh1_vita_finishes++;kh1_vita_us_finish_at[at]+=us;kh1_vita_finishes_at[at]++;
+}
 static Target *target_make(Target *t,u32 kind,u32 w,u32 h) {
     if (!w || !h || w>2048 || h>2048) return 0;
     if (t->mem && t->fbo && t->w==w && t->h==h) return t;
@@ -410,7 +435,7 @@ static void attributes(u32 vi,u32 offset,GLuint vbo) {
     }
 }
 static int snapshot_of(Target *source) {
-    u32 y;finish_at(2);
+    u32 y;wait_scene(source->used>snapshot.used?source->used:snapshot.used,2);
     if(!target_make(&snapshot,source->rt,source->w,source->h))return 0;
     for(y=0;y<source->h;y++)memcpy(snapshot.mem+y*snapshot.stride*4,source->mem+y*source->stride*4,source->w*4);
     return 1;
@@ -435,12 +460,13 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     if(!ready)return;
     kh1_vgl_lock();started=sceKernelGetProcessTimeWide();
     kh1_gxm_frame(&rec,r);
+    kh1_vita_us_part[0]+=(u32)(sceKernelGetProcessTimeWide()-started);
     if(!rec.n && kh1_vita_present_direct){frames++;kh1_vgl_unlock();return;}
     finish_at(0);shot();
     {static u32 seq;if(seq)kh1_natvb_publish(seq);seq=r->xseq;}
     pend_flush(0);loose_frame++;gxm_frame_no++;
     if(r->vring.head>KH1_RING_VERTEX_BYTES){skip("vertex ring overflow");kh1_vgl_unlock();return;}
-    memcpy(ring_data,vsrc,r->vring.head);
+    {SceUInt64 t=sceKernelGetProcessTimeWide();memcpy(ring_data,vsrc,r->vring.head);kh1_vita_us_part[1]+=(u32)(sceKernelGetProcessTimeWide()-t);}
     for(i=0;i<rec.n;i++){
         const KH1GxmCall *c=&rec.call[i];const KH1Cmd *k=c->cmd<r->ncmd?&r->cmd[c->cmd]:0;
         SceUInt64 t=sceKernelGetProcessTimeWide();u32 part=4;
@@ -461,7 +487,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             xf=(const f32 *)(ub+c->uoff);zbound=c->depth!=KH1_DS_NONE;
             cur->drawn=1;cur->used=++scene_no;if(cur->rt==KH1_RT_DISPLAY)display=c->tgt;scenes++;
             pk=0;prog=0;bound_texture=0;sampled=0;using_pal_rb=0;break;}
-        case KH1_GXM_END_SCENE:part=2;glFlush();cur=0;break;
+        case KH1_GXM_END_SCENE:part=2;glFlush();fence_scenes();cur=0;break;
         case KH1_GXM_TEX_UPLOAD:
             if(c->slot>=0 && c->slot<KH1_TEXCACHE_SLOTS)texture_store(&tex[c->slot],c->tex0_lo,c->tex0_hi,kh1_pipes_frame_texels(c->slot));break;
         case KH1_GXM_PAL_FILL:
@@ -503,6 +529,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             if(k && k->xi32 && (u64)offset+(u64)c->nv*4>r->vring.head){skip("index bounds");break;}
             /* A readback may have ended this pass; subsequent draws need a new fence epoch. */
             if(scene_done(cur->used))cur->used=++scene_no;
+            if(c->stencil==2)snapshot.used=scene_no;
             if(c->stencil!=2 && pk->shader.tex){if(sampled)sampled->used=scene_no;if(using_pal_rb)pal_rb_used=scene_no;}
             glUseProgram(prog->id);pipeline(pk,zbound);stencil(c->stencil);
             if(c->nmat && c->cull){glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(c->cull==KH1_NAT_CULL_CCW?GL_CCW:GL_CW);}else glDisable(GL_CULL_FACE);
@@ -518,7 +545,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         kh1_vita_us_part[part]+=(u32)(sceKernelGetProcessTimeWide()-t);
     }
     if(display>=0 && tgt[display].pend)pend_flush(&tgt[display]);
-    glFlush();frames++;kh1_vita_us_gpu+=(u32)(sceKernelGetProcessTimeWide()-started);kh1_vgl_unlock();
+    glFlush();fence_scenes();frames++;kh1_vita_us_gpu+=(u32)(sceKernelGetProcessTimeWide()-started);kh1_vgl_unlock();
 }
 void kh1_vita_gxm_latch(void) {
     static unsigned picture;

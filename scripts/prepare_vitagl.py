@@ -13,7 +13,7 @@ def main():
     library = Path(os.environ.get("VITAGL", ROOT.parent / "vitaGL"))
     sdk = Path(os.environ.get("VITASDK", Path.home() / "vitasdk"))
     header = library / "source/vitaGL.h"
-    required = ("vglBindSharedDepthBuffer", "vglTexturePalettePointer", "vglGetBufferDataPointer", "vglGetTextureStride", "vglSetLogCallback")
+    required = ("vglBindSharedDepthBuffer", "vglTexturePalettePointer", "vglGetBufferDataPointer", "vglGetTextureStride", "vglSetLogCallback", "vglGetSceneFence")
     if not header.exists() or not all(name in header.read_text() for name in required):
         raise SystemExit("Apply patches/vitagl-kh1.patch to the local vitaGL checkout before building")
     before = subprocess.check_output(["git", "-C", str(library), "rev-parse", "HEAD"], text=True).strip()

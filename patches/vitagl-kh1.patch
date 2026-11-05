@@ -1,8 +1,8 @@
 diff --git a/source/buffers.c b/source/buffers.c
-index 9ef4257..38d2a31 100644
+index 9ef4257..25faee7 100644
 --- a/source/buffers.c
 +++ b/source/buffers.c
-@@ -964,3 +964,9 @@ void vglSetVertexAttribPoolSize(uint32_t main_size, uint32_t aux_size) {
+@@ -964,3 +964,23 @@ void vglSetVertexAttribPoolSize(uint32_t main_size, uint32_t aux_size) {
  	main_vertex_attrib_pool_size = main_size;
  	aux_vertex_attrib_pool_size = aux_size;
  }
@@ -11,6 +11,20 @@ index 9ef4257..38d2a31 100644
 +void *vglGetBufferDataPointer(GLenum target) {
 +    vbo *b = target == GL_ARRAY_BUFFER ? (vbo *)vertex_array_unit : target == GL_ELEMENT_ARRAY_BUFFER ? (vbo *)cur_vao->index_array_unit : NULL;
 +    return b ? b->ptr : NULL;
++}
++
++/* KH1: per-scene GPU fences. Every scene end writes query_fence.value into the
++ * notification word once its fragments are stored, so a caller can wait for one
++ * scene instead of glFinish draining every scene in flight. */
++GLuint vglGetSceneFence(void) {
++	return query_fence.value;
++}
++GLboolean vglSceneFenceDone(GLuint fence) {
++	return (int32_t)(*query_fence.address - fence) >= 0 ? GL_TRUE : GL_FALSE;
++}
++void vglWaitSceneFence(GLuint fence) {
++	while ((int32_t)(*query_fence.address - fence) < 0)
++		sceKernelDelayThread(50);
 +}
 diff --git a/source/custom_shaders.c b/source/custom_shaders.c
 index 08326ae..a2f550a 100644
@@ -305,10 +319,10 @@ index d289d2c..c26b20d 100644
  #define vgl_log(...)
  #endif
 diff --git a/source/vitaGL.h b/source/vitaGL.h
-index ddc7a53..7edf562 100644
+index ddc7a53..4c8de3e 100644
 --- a/source/vitaGL.h
 +++ b/source/vitaGL.h
-@@ -1232,6 +1232,11 @@ size_t vglMemFree(vglMemType type);
+@@ -1232,6 +1232,14 @@ size_t vglMemFree(vglMemType type);
  size_t vglMemTotal(vglMemType type);
  
  // Setups a GL texture with custom internal values.
@@ -317,10 +331,13 @@ index ddc7a53..7edf562 100644
 +void vglTexturePalettePointer(GLenum target, const void *palette);
 +GLsizei vglGetTextureStride(GLenum target);
 +void *vglGetBufferDataPointer(GLenum target);
++GLuint vglGetSceneFence(void);
++GLboolean vglSceneFenceDone(GLuint fence);
++void vglWaitSceneFence(GLuint fence);
  void vglSetupTexture(GLenum target, void *data, SceGxmTextureFormat format, SceGxmTextureType type, GLsizei width, GLsizei height, GLsizei mip_count);
  
  // Replaces original texture data pointer with a new one in a GL texture.
-@@ -1262,6 +1267,7 @@ void vglSetCustomSplashscreenHashColor(float r, float g, float b, float a);
+@@ -1262,6 +1270,7 @@ void vglSetCustomSplashscreenHashColor(float r, float g, float b, float a);
  void vglSetDisplayBufferCount(int count);
  
  // Setup a callback executed everytime a new frame is sent to the display. Useful to setup a CPU rendered overlay on-screen.
