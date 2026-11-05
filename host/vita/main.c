@@ -468,6 +468,7 @@ extern volatile u32 kh1_vita_us_gpu, kh1_vita_us_finish, kh1_vita_finishes, kh1_
 extern volatile u32 kh1_vita_us_finish_at[4], kh1_vita_finishes_at[4]; /* host/vita/gxm.c, session 147d */
 extern volatile u32 kh1_vita_pend_in, kh1_vita_pend_out, kh1_vita_pend_nowait; /* host/vita/gxm.c, session 150 */
 extern volatile u32 kh1_vita_pend_us, kh1_vita_pend_us_start, kh1_vita_pend_rt[8], kh1_vita_pend_full; /* host/vita/gxm.c, 2026-11-02 */
+extern volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns, kh1_vita_pend_smp_write_ns; /* vitagl.c, 0.0.9 */
 extern volatile u32 kh1_vita_scene_waits; /* host/vita/gxm.c, session 151 */
 /* native-plan.md stage 0: the port's threads, each one's CPU time per window (the kernel's run clock, so time
  * another thread took from it is not counted), the core it last ran on, and how often it was preempted */
@@ -549,6 +550,12 @@ static int watchdog(SceSize args, void *argp) {
             vlog("kh1-vita: gpu: %u ms submitting (%u ms of it in %u waits for the GPU); %u frames, %u scenes, %u draws, "
                  "%u skipped\n", (kh1_vita_us_gpu - gpu0) / 1000, (kh1_vita_us_finish - fin0) / 1000,
                  kh1_vita_finishes - nfin0, f, sc, d, sk);
+            { /* 0.0.9: the vertex copy's bytes (vitagl.c) */
+                static u32 kib0;
+                u32 kib = kh1_vita_vcopy_kib, cms = (kh1_vita_us_part[1] - part0[1]) / 1000;
+                vlog("kh1-vita: vertex copy: %u KiB, %u MB/s\n", kib - kib0, cms ? (kib - kib0) / cms * 1000 / 1024 : 0);
+                kib0 = kib;
+            }
             vlog("kh1-vita: gpu parts: %u ms the calls from the commands, %u the vertex copy, %u scenes, %u draws, "
                  "%u transfers\n", (kh1_vita_us_part[0] - part0[0]) / 1000, (kh1_vita_us_part[1] - part0[1]) / 1000,
                  (kh1_vita_us_part[2] - part0[2]) / 1000, (kh1_vita_us_part[3] - part0[3]) / 1000,
@@ -580,6 +587,14 @@ static int watchdog(SceSize args, void *argp) {
                          "left out); blocks by target: display %u, Z as colour %u, movie %u, 3D %u, slot capture %u, "
                          "off-screen %u, CLUT pass %u, other %u; %u whole\n", kh1_vita_pendfast, us / 1000, us0 / 1000, r[0], r[1], r[2],
                          r[3], r[4], r[5], r[6], r[7], full);
+                    { /* 0.0.9 (vitagl.c): pend_write's cost split, 1 whole block in 32 sampled */
+                        u32 n = kh1_vita_pend_smp, rd = kh1_vita_pend_smp_read_ns, wr = kh1_vita_pend_smp_write_ns, all = 0;
+                        kh1_vita_pend_smp -= n; kh1_vita_pend_smp_read_ns -= rd; kh1_vita_pend_smp_write_ns -= wr;
+                        for (k = 0; k < 8; k++) all += r[k];
+                        if (n && all)
+                            vlog("kh1-vita: pend split (%u sampled): read %u ns, convert+store %u ns a block; all of the flush %u ns a block\n",
+                                 n, rd / n, wr / n, (u32)((unsigned long long)us * 1000 / all));
+                    }
                 }
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene

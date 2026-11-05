@@ -132,3 +132,14 @@ Além disso, as threads de som (prioridade 0x9c, acima das do jogo) consomem ~70
 0.0.8 (só o backend): a localização de `u_m[...]` fica em cache por programa (antes era `snprintf` mais uma busca por nome a cada draw nativo). Os estados `glUseProgram`, blend/depth/mask, stencil e cull só são reenviados quando mudam (o cache é zerado a cada quadro, porque a UI/apresentação mexe nesses estados entre quadros).
 
 Ficou de fora: usar memória com cache para o ring de vértices. O SDK não oferece writeback de dcache em modo usuário, e sem isso a GPU pode ler vértices antigos.
+
+### Resultado da 0.0.8 e 0.0.9
+
+0.0.8 no aparelho (294 janelas 3D): mediana de **24,8 imagens/s** (contra 24,4 na 0.0.7). O tempo nos draws caiu de ~200–310 para ~170 ms a cada 2 s. Dois perfis de gargalo:
+
+- **Cena estável (~24,8 fps), limitada pela thread do jogo:** nenhuma thread espera outra, e o jogo passa 1225 ms nos DMA walks mais 774 ms no código do jogo. O P13 (skinning) gasta 758 ms (501 mil vértices, 159 mil somados na CPU). O `natskin` foi desligado quando o GS worker e a thread da GPU eram o gargalo. Com `natref=1` e com essas threads folgadas, vale um novo A/B: `natskin=1` no `config.txt`.
+- **Janelas lentas (20–23 fps):** a parte "scenes" sobe para ~525–585 ms, que são os `pend_flush` no início das cenas. São ~240 ms de escrita no *slot capture* e até ~310 ms esperando a GPU liberar esse target.
+
+0.0.9:
+- O ring de vértices é copiado em blocos NEON de 64 bytes. O log mostra `vertex copy: N KiB, M MB/s`.
+- Amostragem de `pend_write` (1 bloco inteiro a cada 32): `pend split: read / convert+store / all of the flush` por bloco. Ela diz onde estão os ~4,5 µs por bloco antes de mudar o algoritmo.
