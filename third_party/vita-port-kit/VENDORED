@@ -10,3 +10,4 @@ path vita/runtime/procparam
 path vita/runtime/test
 path vita/tools
 path vita/runtime/ring
+path vita/runtime/audioout
