@@ -14,6 +14,7 @@ commit. Do not edit those files here: change the kit, then re-vendor from a kit 
 | `vita/runtime/config` | main.c config()'s line reader | main.c (`config_key` keeps every key) | as above |
 | `vita/runtime/clocks` | main.c's clock block | main.c | as above |
 | `vita/runtime/watchdog` | main.c threads_line, kh1_vita_thread_note's table | main.c (the watchdog loop itself stays: its window is all game counters) | as above |
+| `vita/runtime/discimage` | host/port/cd_image.c's reader (layout probe, 64-bit reads, ISO9660 lookup) | cd_image.c's kh1_cd_image_* on every port platform (straight reads, no windows); `kh1_lang_detect` after an open stays here | tools/host/census.py `KIT_DISC` in `PLATFORM_DIRS`, both tools/vita/build.py targets |
 | `vita/tools` | tools/vita/hw_run.sh, hw_ftp.py (and adds hw_check.sh, hw_mock.py), get_vitasdk.sh | tools/vita/hw_run.sh, hw_check.sh, hw_ftp.py are wrappers with this game's settings in tools/vita/hw.game | the wrappers set HW_GAME |
 
 Visible differences: the line when the stack pool runs out starts `vpk-costack:` (was `kh1-port:`); hardware runs
