@@ -521,9 +521,14 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     glFlush();frames++;kh1_vita_us_gpu+=(u32)(sceKernelGetProcessTimeWide()-started);kh1_vgl_unlock();
 }
 void kh1_vita_gxm_latch(void) {
+    static unsigned picture;
     Target *d;u32 y;
     kh1_vgl_lock();d=display>=0?&tgt[display]:0;
     if(d && d->mem){
+        if (kh1_vgl_should_sample(++picture)) {
+            finish_at(0);
+            kh1_vgl_sample_rgb("game target", picture, d->mem, d->w, d->h, d->stride);
+        }
         if(kh1_vita_present_direct)fresh=1;
         else{finish_at(0);if(target_make(&shown,d->rt,d->w,d->h)){for(y=0;y<d->h;y++)memcpy(shown.mem+y*shown.stride*4,d->mem+y*d->stride*4,d->w*4);fresh=1;}}
     }

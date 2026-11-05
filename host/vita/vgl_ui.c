@@ -10,6 +10,60 @@ static SceUID mutex=-1;
 static GLuint ui_program,white;
 static GLint ui_sampler,ui_tint,ui_control;
 static unsigned clear_color=0xff000000u;
+
+/* Keep the boot diagnostics bounded even if the same draw fails every frame. */
+static void library_log(const char *message) {
+    static unsigned remaining = 32;
+    unsigned count = __atomic_load_n(&remaining, __ATOMIC_RELAXED);
+    while (count) {
+        if (__atomic_compare_exchange_n(&remaining, &count, count - 1, 0,
+                                        __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            kh1_vita_log("kh1-vgl: %s", message);
+            return;
+        }
+    }
+}
+
+int kh1_vgl_should_sample(unsigned frame) {
+    return frame == 1 || frame == 32 || frame == 128 || frame == 512 || frame == 1024;
+}
+
+static unsigned count_nonblack(const void *data, unsigned width, unsigned height, unsigned stride) {
+    const unsigned *pixels = data;
+    unsigned x, y, nonblack = 0;
+    for (y = 0; y < 16; ++y)
+        for (x = 0; x < 16; ++x)
+            nonblack += (pixels[(2 * y + 1) * height / 32 * stride +
+                                (2 * x + 1) * width / 32] & 0xffffffu) != 0;
+    return nonblack;
+}
+
+void kh1_vgl_sample_rgb(const char *stage, unsigned frame, const void *data,
+                        unsigned width, unsigned height, unsigned stride) {
+    kh1_vita_log("kh1-vgl: %s picture %u, %ux%u stride %u, %u/256 nonblack samples\n",
+                 stage, frame, width, height, stride, count_nonblack(data, width, height, stride));
+}
+
+/* Runs on SceGxmDisplayQueue, whose stack is only 4 KiB: never log here (the log
+ * formats into a 4.6 KiB stack buffer). Store the result for kh1_vgl_flush_samples. */
+static volatile unsigned display_sample_frame, display_sample_count;
+static void sample_display(void *data) {
+    static unsigned frame;
+    if (kh1_vgl_should_sample(++frame) && !__atomic_load_n(&display_sample_frame, __ATOMIC_ACQUIRE)) {
+        display_sample_count = count_nonblack(data, 960, 544, 960);
+        __atomic_store_n(&display_sample_frame, frame, __ATOMIC_RELEASE);
+    }
+}
+
+/* Called from the rendering thread to publish what the display callback measured. */
+void kh1_vgl_flush_samples(void) {
+    unsigned frame = __atomic_load_n(&display_sample_frame, __ATOMIC_ACQUIRE);
+    if (!frame) return;
+    kh1_vita_log("kh1-vgl: display buffer picture %u, 960x544 stride 960, %u/256 nonblack samples\n",
+                 frame, display_sample_count);
+    __atomic_store_n(&display_sample_frame, 0, __ATOMIC_RELEASE);
+}
+
 void kh1_vgl_lock(void){if(mutex>=0)sceKernelLockMutex(mutex,1,0);}
 void kh1_vgl_unlock(void){if(mutex>=0)sceKernelUnlockMutex(mutex,1);}
 static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(type);GLint ok;glShaderSource(s,1,&text,0);glCompileShader(s);glGetShaderiv(s,GL_COMPILE_STATUS,&ok);if(!ok){char message[512];glGetShaderInfoLog(s,sizeof message,0,message);kh1_vita_log("kh1-vgl: UI shader failed: %s\n",message);return 0;}return s;}
@@ -18,6 +72,7 @@ int vita2d_init(void){
     const char *f="void main(float2 t : TEXCOORD0,uniform sampler2D tex,uniform float4 tint,uniform float4 control,out float4 color : COLOR){color=tex2D(tex,t)*tint;if(control.x>0.5)color.a=1.0;}";
     GLuint vs,fs;GLint ok;unsigned pixel=0xffffffffu;
     mutex=sceKernelCreateMutex("kh1_vitagl_context",0,0,0);if(mutex<0)return -1;
+    vglSetLogCallback(library_log);
     sceIoMkdir("ux0:data/kh1/shaders-vitagl",0777);
     vglSetShaderCachePath("ux0:data/kh1/shaders-vitagl");
     vglSetCircularPoolSize(2<<20);vglUseCachedMem(GL_FALSE);
@@ -27,6 +82,7 @@ int vita2d_init(void){
         kh1_vita_log("kh1-vgl: 960x544 display mode unavailable\n");return -1;
     }
     vglWaitVblankStart(GL_FALSE);
+    vglSetDisplayCallback(sample_display);
     vs=ui_shader(GL_CG_VERTEX_SHADER_EXT,v);fs=ui_shader(GL_CG_FRAGMENT_SHADER_EXT,f);if(!vs || !fs)return -1;
     ui_program=glCreateProgram();glAttachShader(ui_program,vs);glAttachShader(ui_program,fs);
     glBindAttribLocation(ui_program,0,"pos");glBindAttribLocation(ui_program,1,"tc");glLinkProgram(ui_program);glGetProgramiv(ui_program,GL_LINK_STATUS,&ok);if(!ok)return -1;
@@ -39,7 +95,7 @@ void vita2d_set_clear_color(unsigned color){clear_color=color;}
 void vita2d_start_drawing(void){kh1_vgl_lock();glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,960,544);glDepthRangef(0,1);glDisable(GL_SCISSOR_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glColorMask(1,1,1,1);}
 void vita2d_clear_screen(void){glClearColor((clear_color&255)/255.f,(clear_color>>8&255)/255.f,(clear_color>>16&255)/255.f,(clear_color>>24)/255.f);glClear(GL_COLOR_BUFFER_BIT);}
 void vita2d_end_drawing(void){}
-void vita2d_swap_buffers(void){vglSwapBuffers(GL_FALSE);kh1_vgl_unlock();}
+void vita2d_swap_buffers(void){vglSwapBuffers(GL_FALSE);kh1_vgl_unlock();kh1_vgl_flush_samples();}
 void vita2d_wait_rendering_done(void){kh1_vgl_lock();glFinish();kh1_vgl_unlock();}
 void kh1_vgl_ui_quad(GLuint texture,float x,float y,float w,float h,float u0,float v0,float u1,float v1,unsigned rgba,int opaque){
     float vertices[16]={x/480-1,1-y/272,u0,v0,(x+w)/480-1,1-y/272,u1,v0,x/480-1,1-(y+h)/272,u0,v1,(x+w)/480-1,1-(y+h)/272,u1,v1};

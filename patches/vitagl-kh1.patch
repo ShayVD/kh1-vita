@@ -12,8 +12,109 @@ index 9ef4257..38d2a31 100644
 +    vbo *b = target == GL_ARRAY_BUFFER ? (vbo *)vertex_array_unit : target == GL_ELEMENT_ARRAY_BUFFER ? (vbo *)cur_vao->index_array_unit : NULL;
 +    return b ? b->ptr : NULL;
 +}
+diff --git a/source/custom_shaders.c b/source/custom_shaders.c
+index 08326ae..a2f550a 100644
+--- a/source/custom_shaders.c
++++ b/source/custom_shaders.c
+@@ -511,7 +511,7 @@ static char *shark_log = NULL;
+ #ifdef STRICT_UNIFORMS_COMPLIANCE
+ static inline __attribute__((always_inline)) uniform *get_uniform_from_ptr(GLint ptr, uint32_t *offset) {
+ 	uniform_location u;
+-	u.raw = ptr;
++	u.raw = ptr - 1;
+ 	uniform *ret = u.is_vertex ? &progs[u.program_idx].vert_uniforms[u.uniform_idx] : &progs[u.program_idx].frag_uniforms[u.uniform_idx];
+ 	*offset = u.offset;
+ 	return ret;
+@@ -2798,7 +2798,8 @@ GLint glGetUniformLocation(GLuint prog, const GLchar *name) {
+ 			ret.zero = 0;
+ 			ret.program_idx = prog - 1;
+ 			ret.uniform_idx = i;
+-			return ret.raw;
++			/* Uniform setters reserve zero for an invalid location. */
++			return ret.raw + 1;
+ #else
+ 			return -((GLint)&j[i]);
+ #endif
+diff --git a/source/debug.c b/source/debug.c
+index a3fc760..c2e3456 100644
+--- a/source/debug.c
++++ b/source/debug.c
+@@ -18,6 +18,29 @@
+ 
+ #include "vitaGL.h"
+ #include "shared.h"
++#include <stdarg.h>
++#include <stdio.h>
++
++static void (*vgl_log_callback)(const char *message);
++
++void vglSetLogCallback(void (*callback)(const char *message)) {
++	vgl_log_callback = callback;
++}
++
++#ifdef LOG_ERRORS
++void vgl_log(const char *format, ...) {
++	char message[512];
++	va_list args;
++	va_start(args, format);
++	vsnprintf(message, sizeof(message), format, args);
++	va_end(args);
++	if (vgl_log_callback)
++		vgl_log_callback(message);
++	else
++		sceClibPrintf("%s", message);
++}
++#endif
++
+ #ifdef HAVE_RAZOR
+ extern razor_results razor_metrics;
+ #endif
+diff --git a/source/draw.c b/source/draw.c
+index f1e9964..c36bf6b 100644
+--- a/source/draw.c
++++ b/source/draw.c
+@@ -158,6 +158,13 @@ static inline __attribute__((always_inline)) void convert_16_to_8bit_indices(uin
+ 	}
+ }
+ 
++static inline void submit_draw(SceGxmPrimitiveType primitive, SceGxmIndexFormat format,
++                               const void *indices, GLsizei count) {
++	int result = sceGxmDraw(gxm_context, primitive, format, indices, count);
++	if (result < 0)
++		vgl_log("sceGxmDraw failed: 0x%08X (format %d, %d indices)\n", result, format, count);
++}
++
+ void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+ 	THREAD_SAFE()
+ 
+@@ -217,7 +224,7 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+ 			vgl_log("%s:%d Attempting to draw a model with glDrawArrays which is too big! Consider increasing MAX_IDX_NUMBER value... (Max requested index: %d)\n", __FILE__, __LINE__, count - 1);
+ 		}
+ #endif
+-		sceGxmDraw(gxm_context, gxm_p, SCE_GXM_INDEX_FORMAT_U16, ptr, count);
++		submit_draw(gxm_p, SCE_GXM_INDEX_FORMAT_U16, ptr, count);
+ 	}
+ 	restore_polygon_mode(gxm_p);
+ }
+@@ -381,13 +388,13 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *gl_in
+ 	{
+ 		if (type == GL_UNSIGNED_SHORT) {
+ 			setup_elements_indices(uint16_t);
+-			sceGxmDraw(gxm_context, gxm_p, SCE_GXM_INDEX_FORMAT_U16, ptr, count);
++			submit_draw(gxm_p, SCE_GXM_INDEX_FORMAT_U16, ptr, count);
+ 		} else if (type == GL_UNSIGNED_INT) {
+ 			setup_elements_indices(uint32_t);
+-			sceGxmDraw(gxm_context, gxm_p, SCE_GXM_INDEX_FORMAT_U32, ptr, count);
++			submit_draw(gxm_p, SCE_GXM_INDEX_FORMAT_U32, ptr, count);
+ 		} else {
+ 			setup_8bit_elements_indices();
+-			sceGxmDraw(gxm_context, gxm_p, SCE_GXM_INDEX_FORMAT_U16, ptr, count);
++			submit_draw(gxm_p, SCE_GXM_INDEX_FORMAT_U16, ptr, count);
+ 		}
+ 	}
+ 	restore_polygon_mode(gxm_p);
 diff --git a/source/gxm.c b/source/gxm.c
-index 622c30a..ebe19f1 100644
+index 622c30a..ff9ddb7 100644
 --- a/source/gxm.c
 +++ b/source/gxm.c
 @@ -66,7 +66,6 @@ GLboolean dirty_framebuffer = GL_FALSE; // Flag whether current in use framebuff
@@ -24,7 +125,27 @@ index 622c30a..ebe19f1 100644
  
  SceGxmContext *gxm_context; // sceGxm context instance
  GLenum vgl_error = GL_NO_ERROR; // Error returned by glGetError
-@@ -537,6 +536,38 @@ static void init_depth_stencil_buffer(uint32_t w, uint32_t h, SceGxmDepthStencil
+@@ -252,6 +251,7 @@ static void shader_patcher_host_free_cb(void *user_data, void *mem) {
+ }
+ 
+ // sceDisplay callback
++static volatile int display_error; // Last sceDisplaySetFrameBuf failure, logged off the display thread
+ static void display_queue_callback(const void *callbackData) {
+ 	// Populating sceDisplay framebuffer parameters
+ 	SceDisplayFrameBuf display_fb;
+@@ -273,7 +273,10 @@ static void display_queue_callback(const void *callbackData) {
+ 		vgl_display_cb(cb_data->addr);
+ 
+ 	// Setting sceDisplay framebuffer
+-	sceDisplaySetFrameBuf(&display_fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
++	/* Runs on SceGxmDisplayQueue (4 KiB stack): record the error, log it in vglSwapBuffers. */
++	int result = sceDisplaySetFrameBuf(&display_fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
++	if (result < 0)
++		display_error = result;
+ 
+ 	// Performing VSync if enabled
+ 	if (vsync_interval)
+@@ -537,6 +540,38 @@ static void init_depth_stencil_buffer(uint32_t w, uint32_t h, SceGxmDepthStencil
  #endif
  }
  
@@ -63,7 +184,7 @@ index 622c30a..ebe19f1 100644
  void init_display_depth_stencil_surfaces(void) {
  	init_depth_stencil_buffer(DISPLAY_WIDTH, DISPLAY_HEIGHT, &gxm_depth_stencil_surface, GL_TRUE, msaa_mode);
  }
-@@ -592,7 +623,6 @@ static inline __attribute__((always_inline)) void scene_end(void) {
+@@ -592,7 +627,6 @@ static inline __attribute__((always_inline)) void scene_end(void) {
  
  void scene_reset(void) {
  	if (in_use_framebuffer != active_write_fb || needs_scene_reset || dirty_framebuffer || dirty_query) {
@@ -71,7 +192,20 @@ index 622c30a..ebe19f1 100644
  		dirty_framebuffer = GL_FALSE;
  		dirty_query = GL_FALSE;
  		needs_scene_reset = GL_FALSE;
-@@ -1007,13 +1037,9 @@ void vglSwapBuffers(GLboolean has_commondialog) {
+@@ -782,6 +816,12 @@ void vglSetDisplayBufferCount(int count) {
+ void vglSwapBuffers(GLboolean has_commondialog) {
+ 	THREAD_SAFE()
+ 
++	int failed_display = display_error;
++	if (failed_display < 0) {
++		display_error = 0;
++		vgl_log("sceDisplaySetFrameBuf failed: 0x%08X\n", failed_display);
++	}
++
+ #ifndef SKIP_SPLASHSCREEN
+ 	// Ignore display swaps during splashscreen since we handle them in the splashscreen thread
+ 	if (is_splashscreen_active)
+@@ -1007,13 +1047,9 @@ void vglSwapBuffers(GLboolean has_commondialog) {
  void glFinish(void) {
  	THREAD_SAFE()
  
@@ -88,7 +222,7 @@ index 622c30a..ebe19f1 100644
  }
  
  void glReleaseShaderCompiler(void) {
-@@ -1028,10 +1054,10 @@ void glReleaseShaderCompiler(void) {
+@@ -1028,10 +1064,10 @@ void glReleaseShaderCompiler(void) {
  void glFlush(void) {
  	THREAD_SAFE()
  	
@@ -157,8 +291,21 @@ index e9d3e60..ad4297e 100644
 +    uint32_t w, h; vglGetTexSizes(&tex->gxm_tex, &w, &h);
 +    return VGL_ALIGN(w, 8) * tex_format_to_bytespp(vglGetTexFormat(&tex->gxm_tex));
 +}
+diff --git a/source/utils/debug_utils.h b/source/utils/debug_utils.h
+index d289d2c..c26b20d 100644
+--- a/source/utils/debug_utils.h
++++ b/source/utils/debug_utils.h
+@@ -31,7 +31,7 @@ extern "C" {
+ // Debugging tool
+ char *get_gxm_error_literal(uint32_t code);
+ #ifdef LOG_ERRORS
+-#define vgl_log sceClibPrintf
++void vgl_log(const char *format, ...);
+ #else
+ #define vgl_log(...)
+ #endif
 diff --git a/source/vitaGL.h b/source/vitaGL.h
-index ddc7a53..7d68dc2 100644
+index ddc7a53..7edf562 100644
 --- a/source/vitaGL.h
 +++ b/source/vitaGL.h
 @@ -1232,6 +1232,11 @@ size_t vglMemFree(vglMemType type);
@@ -173,3 +320,11 @@ index ddc7a53..7d68dc2 100644
  void vglSetupTexture(GLenum target, void *data, SceGxmTextureFormat format, SceGxmTextureType type, GLsizei width, GLsizei height, GLsizei mip_count);
  
  // Replaces original texture data pointer with a new one in a GL texture.
+@@ -1262,6 +1267,7 @@ void vglSetCustomSplashscreenHashColor(float r, float g, float b, float a);
+ void vglSetDisplayBufferCount(int count);
+ 
+ // Setup a callback executed everytime a new frame is sent to the display. Useful to setup a CPU rendered overlay on-screen.
++void vglSetLogCallback(void (*callback)(const char *message));
+ void vglSetDisplayCallback(void (*cb)(void *framebuf));
+ 
+ // Setup the fragment ring buffer size of sceGxm. Must be called before vglInit*. Default value: SCE_GXM_DEFAULT_FRAGMENT_RING_BUFFER_SIZE.

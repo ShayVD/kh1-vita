@@ -89,3 +89,9 @@ Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. O patch versionado no port é 
 Os uploads pendentes usam o caminho CPU por blocos GS, preservando máscaras e swizzle. O caminho GPU antigo (`pendgpu`) não foi reimplementado nesta etapa. O polling de notificações por cena (`gputime`) foi desativado explicitamente; o log mantém tempos de CPU de submissão/finish e contadores de espera. Isso exige comparação real com 0.0.3 e pode afetar performance.
 
 No Vita: conferir inicialização/UI, ordem e orientação dos targets, texto/CLUT, DATE/transparências, profundidade/sombras e modelos com skinning. Repetir a mesma cena de 0.0.3 com cache frio e aquecido e guardar `kh1.log` antes de reiniciar. Compilar/ligar/empacotar não demonstra aumento de FPS. O hash do overlay PT-BR `wm.x` continua exigindo validação própria.
+
+### Callbacks da fila de exibição (0.0.6)
+
+`vglSetDisplayCallback` e `display_queue_callback` rodam na thread do sistema `SceGxmDisplayQueue`, que tem só 4 KiB de pilha. A 0.0.5 registrava a amostragem do framebuffer exibido a partir dela. `kh1_vita_log` → `vpk_logv` reserva 4,6 KiB na pilha para a mensagem, e por isso o jogo travava no primeiro quadro. O psp2core mostrou data abort em `vsnprintf` nessa thread, com SP abaixo da base da pilha. Nesses callbacks é proibido fazer log, `printf`, `vsnprintf` ou usar buffers grandes na pilha. O callback só grava o resultado. `kh1_vgl_flush_samples` (chamado em `vita2d_swap_buffers`) publica a amostra. O erro de `sceDisplaySetFrameBuf` é registrado em `vglSwapBuffers`.
+
+Para analisar um `psp2core-*.psp2dmp`: ele é um ELF core em gzip. Na nota `THREAD_INFO`, cada thread usa 0xC8 bytes. O motivo da parada fica em +0x74 (0x30004 = data abort) e o PC em +0x9C. A nota `THREAD_REG_INFO` contém r0–r15. Subtraia do PC/LR a diferença entre a base de código informada no `kh1.log` e 0x81000000, e use `arm-vita-eabi-addr2line` com `build/work/vita/kh1.elf`.

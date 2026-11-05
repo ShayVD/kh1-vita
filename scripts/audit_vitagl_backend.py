@@ -46,7 +46,8 @@ def main():
     assert hashlib.sha256((library/'libvitaGL.a').read_bytes()).hexdigest()==metadata['library_sha256']
     assert hashlib.sha256((ROOT/'patches/vitagl-kh1.patch').read_bytes()).hexdigest()==metadata['local_patch_sha256']
     exports = subprocess.check_output([nm,'-g','--defined-only',str(library/'libvitaGL.a')],text=True)
-    extensions = ['vglBindSharedDepthBuffer','vglTexturePalettePointer','vglGetBufferDataPointer','vglGetTextureStride']
+    extensions = ['vglBindSharedDepthBuffer','vglTexturePalettePointer','vglGetBufferDataPointer',
+                  'vglGetTextureStride','vglSetLogCallback']
     for symbol in extensions:
         assert re.search(r'\bT '+symbol+r'$',exports,re.M), symbol
     assert subprocess.check_output(['git','-C',str(library),'rev-parse','HEAD'],text=True).strip()==metadata['commit']
@@ -60,7 +61,7 @@ def main():
         owners = {'kh1_vita_gxm_init':'host/vita/vitagl.c', 'kh1_vita_gxm_frame':'host/vita/vitagl.c',
                   'vita2d_init':'host/vita/vgl_ui.c', 'vglBindSharedDepthBuffer':'source/gxm.c',
                   'vglTexturePalettePointer':'source/textures.c', 'vglGetTextureStride':'source/textures.c',
-                  'vglGetBufferDataPointer':'source/buffers.c'}
+                  'vglGetBufferDataPointer':'source/buffers.c', 'vglSetLogCallback':'source/debug.c'}
         addr2line = str(sdk/'bin/arm-vita-eabi-addr2line')
         locations = subprocess.check_output([addr2line, '-e', str(elf)] + [addresses[s] for s in owners], text=True).splitlines()
         for (symbol, suffix), location in zip(owners.items(),locations):
