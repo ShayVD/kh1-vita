@@ -42,7 +42,7 @@ int kh1_vita_snd = 1;       /* config.txt's snd= (0: the null server, no sound) 
  * 0.0.13: all three sound threads on the fourth core, SCE_KERNEL_CPU_MASK_SYSTEM, which apps share with the system).
  * The 0.0.12 logs: the sound took ~700-800 ms of CPU every 2 s above the game's priority on cores 0-2, all three of
  * them the frame's limit by turns.  When the system refuses the mask the threads go back to cores 0-2 */
-int kh1_vita_snd_core = 3;
+int kh1_vita_snd_core = -1; /* 0.0.14: back from 3, refused on the Vita (0x80028025) */
 static int snd_on_core3;
 /* 2026-10-31: config.txt's sndprio=, the tick thread's and the mixer's priority against the game's threads
  * (0x10000100): negative above them, positive below.  -4, the default since Shay's Vita run of the Dive with

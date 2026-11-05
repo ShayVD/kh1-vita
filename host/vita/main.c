@@ -680,6 +680,13 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 vlog("%s of them %u ms in %u scenes of 1-2 draws; %u polls\n", line, (kh1_vita_gt_small_us - sus0) / 1000,
                      kh1_vita_gt_small_n - sn0, kh1_vita_gt_polls - polls0);
+                { /* 0.0.14 (vitagl.c): the time the GPU had a scene queued, from its fence */
+                    extern volatile u32 kh1_vita_gpu_busy_us;
+                    static u32 b0;
+                    vlog("kh1-vita: gpu busy: %u ms of the window with work queued (fence poll every 0.5 ms)\n",
+                         (kh1_vita_gpu_busy_us - b0) / 1000);
+                    b0 = kh1_vita_gpu_busy_us;
+                }
                 sus0 = kh1_vita_gt_small_us;
                 sn0 = kh1_vita_gt_small_n;
                 polls0 = kh1_vita_gt_polls;
@@ -1058,6 +1065,11 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);
     else if (strcmp(line, "gputime") == 0) kh1_vita_gputime = atoi(v);
+    else if (strcmp(line, "rscale") == 0) { /* 0.0.14 */
+        extern f32 kh1_render_scale;
+        f32 s = (f32)atof(v);
+        kh1_render_scale = s < 0.25f ? 0.25f : s > 2.0f ? 2.0f : s;
+    }
     else if (strcmp(line, "present") == 0) kh1_vita_present_direct = atoi(v);
     else if (strcmp(line, "pendgpu") == 0) kh1_vita_pendgpu = atoi(v);
     else if (strcmp(line, "shot") == 0) { /* 2026-11-02: FIRST[,STEP[,COUNT]] pictures to PPMs (gxm.c shot) */
@@ -1207,6 +1219,7 @@ int main(int argc, char **argv) {
     }
     kh1_vita_display_mode(wide == 1 || wide == 2 ? wide : 0, strip_always);
     kh1_vita_menu_init(&wide, &late_wait, &use_native, &strip_always, gpu_on);
+    { extern f32 kh1_render_scale; if (kh1_render_scale != 1.0f) vlog("kh1-vita: rscale=%.2f: the 3D, display and Z-as-colour targets at %.0f%% of the PS2's size\n", (double)kh1_render_scale, (double)(kh1_render_scale * 100.0f)); }
     vlog("kh1-vita: screen: %s\n", wide == 1 ? "16:9, the wide view (wide=1)" : wide == 2 ? "4:3 stretched to 16:9 (wide=2)"
                                                                                : "4:3 in black bars (wide=0)");
     if (gpu_on) {

@@ -33,7 +33,6 @@ void kh1_target_of(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 tes
     out->psm = (u8)psm;
     out->fbp = (u16)fbp;
     out->fbw = (u16)fbw;
-    out->scale = scale;
     out->ofx = (s32)(xyoffset_lo & 0xFFFF);
     out->ofy = (s32)(xyoffset_hi & 0xFFFF);
     out->oy = 0.0f;
@@ -48,6 +47,10 @@ void kh1_target_of(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 tes
     case KH1_RT_SLOT: out->wide = 2; rows = 192; break;
     case KH1_RT_OFFSCREEN: gw = 256; rows = 256; break;
     }
+    /* 0.0.14: only the view's targets (wide 1: 3D, display, Z as colour) take the resolution scale; the slot capture,
+     * off-screen, movie and CLUT targets keep the PS2's size (the CPU's uploads and the blits address them by GS pixel) */
+    if (out->wide != 1) scale = 1.0f;
+    out->scale = scale;
     /* a slot draw away from the canvas's origin (the shadow's window copy, XYOFFSET 0x7800) is a buffer of its own,
      * not a capture of the view: no margin */
     if (out->wide == 2 && out->ofx != 0x7000) { vx0 = 0; vw = 8192; }

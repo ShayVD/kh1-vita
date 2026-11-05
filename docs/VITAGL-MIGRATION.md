@@ -188,3 +188,14 @@ O som (ticks ~240, mixer ~420–500, saída ~55 ms a cada 2 s) roda **acima** da
 0.0.13:
 - **`sndcore=3` (novo padrão):** as três threads de som vão para o quarto núcleo (`SCE_KERNEL_CPU_MASK_SYSTEM`, compartilhado com o sistema). Se o sistema recusar a máscara, voltam para os núcleos 0–2 e o log avisa. A linha `threads:` mostra o núcleo em que rodaram, e a linha `sound:` conta os buffers curtos. Se o som falhar, `sndcore=-1` volta ao comportamento anterior.
 - **`pend_write` com NEON:** no formato CT32, cada par de linhas de um bloco são 16 palavras seguidas, então a conversão faz 4 pixels por vez, com o alfa calculado (2a, 2a−1, 255) e sem tabela. Validado no host contra o caminho escalar (200 mil blocos e os 256 alfas). Na inicialização confere o layout e a tabela; se não baterem, usa o caminho anterior. O log diz qual está em uso (`kh1-vgl: target uploads:`).
+
+### 0.0.13 no aparelho e 0.0.14: teste de resolução e tempo de GPU
+
+0.0.13:
+- O núcleo 3 foi **recusado** (`0x80028025`), e o som voltou sozinho para os núcleos 0–2. Na 0.0.14 o padrão volta a ser `sndcore=-1`.
+- A conversão NEON funcionou: conversão+escrita de ~3,7 → ~1,8 µs por bloco, e as escritas de ~300 → ~135 ms a cada 2 s.
+- 200 das 377 janelas ficaram em ~15 imagens/s numa cena. Nela, a thread da GPU espera ~470 ms a cada 2 s para escrever no *slot capture* (61 esperas, ~7,6 ms cada), porque a cena que usou esse target ainda não terminou na GPU.
+
+0.0.14:
+- **`rscale=` no config.txt** (0,25–2,0; padrão 1,0): escala da resolução dos targets da vista (3D, display, Z como cor). O 3D hoje tem ~678×384, a resolução do PS2 com a vista larga. Só a apresentação é escalada para 960×544. O slot capture, o off-screen, o filme e a CLUT mantêm o tamanho do PS2, porque as uploads e os blits da CPU os endereçam por pixel do GS. O backend lê esses targets como textura com a escala (`Target.sc`).
+- **`gputime=1`** passa a funcionar no vitaGL: uma thread consulta o fence a cada 0,5 ms, e o log mostra `gpu busy: N ms of the window with work queued`. Se ficar perto de 2000 ms, a GPU é o gargalo; se ficar bem abaixo, a espera vem da ordem das cenas.

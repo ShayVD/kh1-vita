@@ -55,9 +55,25 @@ volatile u32 kh1_vita_pend_us,kh1_vita_pend_us_start,kh1_vita_pend_rt[8],kh1_vit
 volatile u32 kh1_vita_put_n,kh1_vita_put_blocks;
 int kh1_vita_gputime;
 volatile u32 kh1_vita_gt_us[KH1_GT_KINDS],kh1_vita_gt_n[KH1_GT_KINDS],kh1_vita_gt_small_us,kh1_vita_gt_small_n,kh1_vita_gt_polls;
-int kh1_vita_gputime_thread(unsigned int a,void *p) { (void)a;(void)p;return 0; }
+/* 0.0.14 (gputime=1): the GPU's busy time, polled every 0.5 ms: busy while the last scene submitted has not written
+ * its fence (vitaGL's query_fence), so the time the GPU had work queued.  Into the "?" kind of the gpu time line */
+volatile u32 kh1_vita_gpu_busy_us;
+int kh1_vita_gputime_thread(unsigned int a,void *p) {
+    SceUInt64 last=sceKernelGetProcessTimeWide();
+    (void)a;(void)p;
+    for(;;){
+        SceUInt64 now;
+        sceKernelDelayThread(500);
+        now=sceKernelGetProcessTimeWide();
+        if(ready && !vglSceneFenceDone(vglGetSceneFence()))kh1_vita_gpu_busy_us+=(u32)(now-last);
+        kh1_vita_gt_polls++;last=now;
+    }
+    return 0;
+}
 
-typedef struct { u32 w,h,stride,rt,fbp,fbw,used; u8 *mem; u8 pend,drawn; GLuint texture,fbo; } Target;
+/* sc (0.0.14): the target's resolution scale (rscale= for the view's targets, else 1; 0 read as 1) */
+typedef struct { u32 w,h,stride,rt,fbp,fbw,used; u8 *mem; u8 pend,drawn; GLuint texture,fbo; f32 sc; } Target;
+extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS],snapshot,shown;
 static void finish_at(int at) {
     SceUInt64 t=sceKernelGetProcessTimeWide(); glFinish(); finish_seen=scene_no;
@@ -510,6 +526,7 @@ static void attributes(u32 vi,u32 offset,GLuint vbo) {
 static int snapshot_of(Target *source) {
     u32 y;wait_scene(source->used>snapshot.used?source->used:snapshot.used,2);
     if(!target_make(&snapshot,source->rt,source->w,source->h))return 0;
+    snapshot.sc=source->sc;
     for(y=0;y<source->h;y++)memcpy(snapshot.mem+y*snapshot.stride*4,source->mem+y*source->stride*4,source->w*4);
     return 1;
 }
@@ -549,7 +566,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             for(j=i+1;j<rec.n && rec.call[j].op!=KH1_GXM_END_SCENE;j++);
             /* Disposable depth passes must not overwrite the persistent GS group. */
             if(c->depth!=KH1_DS_NONE && c->dload!=KH1_LOAD_LOAD && j<rec.n && rec.call[j].dstore==KH1_STORE_DISCARD)group=KH1_DS_NONE;
-            cur=target(c->tgt,c->rt,c->w,c->h);if(!cur){skip("target");break;}
+            cur=target(c->tgt,c->rt,c->w,c->h);if(!cur){skip("target");break;}cur->sc=c->rt==KH1_RT_MAIN || c->rt==KH1_RT_DISPLAY || c->rt==KH1_RT_ZCOLOR?kh1_render_scale:1.0f;
             if(cur->pend)need|=1u<<c->tgt;
             for(j=i+1;j<rec.n && rec.call[j].op!=KH1_GXM_END_SCENE;j++)if(rec.call[j].op==KH1_GXM_SET_TEXTURE && rec.call[j].src && rec.call[j].src<=KH1_CMD_TARGETS && tgt[rec.call[j].src-1].pend)need|=1u<<(rec.call[j].src-1);
             if(need){pend_scene_tgt=c->tgt;pend_flush_sel(need,1);pend_scene_tgt=~0u;}
@@ -583,7 +600,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         case KH1_GXM_SET_TEXTURE:{
             u32 w=1u<<(c->tex0_lo>>26&15),h=1u<<((c->tex0_lo>>30|c->tex0_hi<<2)&15);const KH1Sampler *sm=k?&k->d.sampler:0;
             part=3;bound_texture=0;view[0]=view[1]=1;sampled=0;using_pal_rb=0;
-            if(c->src){Target *s=c->src<=KH1_CMD_TARGETS?&tgt[c->src-1]:0;if(!s || !s->mem)break;pend_flush(s);if(c->wtex)w=s->w;if(s==cur){int ok=snapshot_of(s);glBindFramebuffer(GL_FRAMEBUFFER,cur->fbo);if(!ok)break;s=&snapshot;}bound_texture=s->texture;view[0]=(f32)w/s->w;view[1]=(f32)h/s->h;sampled=s;}
+            if(c->src){Target *s=c->src<=KH1_CMD_TARGETS?&tgt[c->src-1]:0;if(!s || !s->mem)break;pend_flush(s);if(c->wtex)w=s->w;if(s==cur){int ok=snapshot_of(s);glBindFramebuffer(GL_FRAMEBUFFER,cur->fbo);if(!ok)break;s=&snapshot;}bound_texture=s->texture;{f32 sc=s->sc>0.0f?s->sc:1.0f;view[0]=c->wtex?1.0f:(f32)w*sc/s->w;view[1]=(f32)h*sc/s->h;}sampled=s;}
             else{Texture *m=c->slot>=0 && c->slot<KH1_TEXCACHE_SLOTS?&tex[c->slot]:loose_texture(c->tex0_lo,c->tex0_hi);if(!m || !m->id || m->lo!=c->tex0_lo || m->w!=w || m->h!=h)break;bound_texture=m->id;glBindTexture(GL_TEXTURE_2D,bound_texture);if(kh1_texfmt_of(m->psm)>=KH1_TEXFMT_P8){void *p=c->pslot>=0 && (u32)c->pslot==pal_rb_slot?pal_rb:c->pslot>=0 && c->pslot<KH1_PALCACHE_SLOTS?pal[c->pslot]:0;if(!p){bound_texture=0;break;}using_pal_rb=p==pal_rb;vglTexturePalettePointer(GL_TEXTURE_2D,p);}}
             glBindTexture(GL_TEXTURE_2D,bound_texture);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,sm && sm->linear?GL_LINEAR:GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,sm && sm->linear?GL_LINEAR:GL_NEAREST);
