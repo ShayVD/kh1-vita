@@ -199,12 +199,13 @@ static void change(int i, int dir) {
     case I_RESTART:
         if (dirty) save();
         kh1_vita_log("kh1-vita: menu: restart\n");
+        kh1_vita_quit(-1);
         sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
         return;
     case I_QUIT:
         if (dirty) save();
         kh1_vita_log("kh1-vita: menu: quit\n");
-        sceKernelExitProcess(0);
+        kh1_vita_quit(0);
         return;
     case I_CLOSE: open_ = 0; return;
     }

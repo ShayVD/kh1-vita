@@ -9,6 +9,10 @@ int kh1_vita_display_init(const void *frame_copy_send);
 void kh1_vita_present_on(void);
 void kh1_vita_status(unsigned long frames, unsigned reads);
 void kh1_vita_fill(unsigned int abgr);
+void kh1_vita_display_finish(void); /* 2026-11-05: sceGxmFinish and sceGxmDisplayQueueFinish */
+/* main.c (2026-11-05): the GS worker, the recorder and the GPU frame's thread idle and the GPU finished, then the
+ * process ends (code) or, with code < 0, the caller goes on (the menu's Restart, before its sceAppMgrLoadExec) */
+void kh1_vita_quit(int code);
 /* session 136: the picture drawn by the GPU (gxm.c) instead of the GS model's buffer */
 void kh1_vita_present_gpu(void);
 void kh1_vita_draw(void);
