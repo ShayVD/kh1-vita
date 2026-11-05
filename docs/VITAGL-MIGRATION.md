@@ -111,3 +111,24 @@ Na thread da GPU, `submit` ocupa ~1450 ms. Desses, ~560 ms são esperas por **le
 0.0.7: o vitaGL expõe `vglGetSceneFence`/`vglSceneFenceDone`/`vglWaitSceneFence`. Eles usam o `query_fence`, que a própria vitaGL já grava ao fim de cada cena. O backend guarda o fence de cada número de cena em `END_SCENE`. `wait_scene` e `snapshot_of` esperam só a cena necessária (se ela ainda estiver aberta, fazem `glFlush` antes). Os draws DATE agora marcam `snapshot.used`. Antes, o `glFinish` encobria a falta dessa marcação. `gpu parts` agora mede também a montagem da lista de chamadas (part 0) e a cópia do ring de vértices (part 1).
 
 Próximo gargalo esperado: o GS worker (~1500 ms de trabalho real por 2 s: `w_block`, `w_qwords`, `w_load*`, a busca de texturas). Esse trabalho não é da vitaGL.
+
+### Resultado da 0.0.7 no aparelho e 0.0.8
+
+Comparação entre a 0.0.6 e a 0.0.7 em cenas 3D (`analyze_vita_log.py`; 130 e 154 janelas): a mediana subiu de **21,6 para 24,4 imagens/s** (+13%), e o mínimo foi de 6,0 para 13,9. As esperas por leitura da CLUT caíram de ~560 ms para 0–100 ms a cada 2 s. Parte delas passou para o início do quadro (0–100 ms), como esperado.
+
+As janelas lentas da 0.0.7 continuam com a thread da GPU (~2000 ms) e o GS worker (~1700–2000 ms) saturados. Por 2 s, na thread da GPU:
+
+| Item | ms |
+| --- | ---: |
+| submit | ~1100–1300 |
+| cópia do ring de vértices (memória sem cache) | 150–240 |
+| draws | 200–400 |
+| cenas | ~100 |
+| transferências | ~200 |
+| escrita das uploads em targets pela CPU (*slot capture*: ~64 mil blocos, o mesmo conteúdo a cada quadro) | ~370 |
+
+Além disso, as threads de som (prioridade 0x9c, acima das do jogo) consomem ~700 ms de CPU a cada 2 s e preemptam a GPU e o GS worker.
+
+0.0.8 (só o backend): a localização de `u_m[...]` fica em cache por programa (antes era `snprintf` mais uma busca por nome a cada draw nativo). Os estados `glUseProgram`, blend/depth/mask, stencil e cull só são reenviados quando mudam (o cache é zerado a cada quadro, porque a UI/apresentação mexe nesses estados entre quadros).
+
+Ficou de fora: usar memória com cache para o ring de vértices. O SDK não oferece writeback de dcache em modo usuário, e sem isso a GPU pode ler vértices antigos.

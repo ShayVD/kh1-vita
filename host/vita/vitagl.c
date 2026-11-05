@@ -375,7 +375,11 @@ static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy, u3
 static GLuint vertex_shader[KH1_VERT_VARIANTS];
 static struct { KH1ShaderKey key;GLuint shader; } fragment_shader[256];
 static u32 fragment_count;
-typedef struct { KH1ShaderKey key;u32 variant;GLuint id;GLint u[4],xf,fxf,view,sampler; } Program;
+/* um: u_m[lo*4]'s location by lo, looked up once (was snprintf + a name lookup every native draw) */
+typedef struct { KH1ShaderKey key;u32 variant;GLuint id;GLint u[4],xf,fxf,view,sampler;GLint um[KH1_NAT_MATS+1];u8 um_ok[KH1_NAT_MATS+1]; } Program;
+/* GL state the last draw left (reset each frame: the UI and presentation change it between frames) */
+static const KH1PipeKey *st_pk;static int st_z,st_cull;static u32 st_stencil;static GLuint st_prog;
+static void state_reset(void){st_pk=0;st_z=-1;st_cull=-1;st_stencil=~0u;st_prog=0;}
 static Program programs[PROGRAMS];
 static u32 program_count;
 static char shader_text[KH1_SHADER_TEXT],adapted_text[KH1_SHADER_TEXT+512];
@@ -462,7 +466,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     kh1_gxm_frame(&rec,r);
     kh1_vita_us_part[0]+=(u32)(sceKernelGetProcessTimeWide()-started);
     if(!rec.n && kh1_vita_present_direct){frames++;kh1_vgl_unlock();return;}
-    finish_at(0);shot();
+    finish_at(0);shot();state_reset();
     {static u32 seq;if(seq)kh1_natvb_publish(seq);seq=r->xseq;}
     pend_flush(0);loose_frame++;gxm_frame_no++;
     if(r->vring.head>KH1_RING_VERTEX_BYTES){skip("vertex ring overflow");kh1_vgl_unlock();return;}
@@ -483,7 +487,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             glBindFramebuffer(GL_FRAMEBUFFER,cur->fbo);
             if(!vglBindSharedDepthBuffer(cur->fbo,group,c->w,c->h)){skip("shared depth allocation");cur=0;break;}
             glViewport(0,0,cur->w,cur->h);glDepthRangef(-1,1); /* Native Cg writes GXM's 0..w clip Z. */
-            glEnable(GL_SCISSOR_TEST);glScissor(0,0,cur->w,cur->h);glDisable(GL_CULL_FACE);
+            glEnable(GL_SCISSOR_TEST);glScissor(0,0,cur->w,cur->h);glDisable(GL_CULL_FACE);st_cull=0;
             xf=(const f32 *)(ub+c->uoff);zbound=c->depth!=KH1_DS_NONE;
             cur->drawn=1;cur->used=++scene_no;if(cur->rt==KH1_RT_DISPLAY)display=c->tgt;scenes++;
             pk=0;prog=0;bound_texture=0;sampled=0;using_pal_rb=0;break;}
@@ -531,12 +535,15 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             if(scene_done(cur->used))cur->used=++scene_no;
             if(c->stencil==2)snapshot.used=scene_no;
             if(c->stencil!=2 && pk->shader.tex){if(sampled)sampled->used=scene_no;if(using_pal_rb)pal_rb_used=scene_no;}
-            glUseProgram(prog->id);pipeline(pk,zbound);stencil(c->stencil);
-            if(c->nmat && c->cull){glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(c->cull==KH1_NAT_CULL_CCW?GL_CCW:GL_CW);}else glDisable(GL_CULL_FACE);
+            if(st_prog!=prog->id){glUseProgram(prog->id);glUniform1i(prog->sampler,0);st_prog=prog->id;}
+            if(st_pk!=pk || st_z!=zbound){pipeline(pk,zbound);st_pk=pk;st_z=zbound;}
+            if(st_stencil!=c->stencil){stencil(c->stencil);st_stencil=c->stencil;}
+            {int cull=c->nmat && c->cull?(c->cull==KH1_NAT_CULL_CCW?1:2):0;
+             if(st_cull!=cull){if(cull){glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(cull==1?GL_CCW:GL_CW);}else glDisable(GL_CULL_FACE);st_cull=cull;}}
             if(texture)glBindTexture(GL_TEXTURE_2D,texture);
-            glUniform1i(prog->sampler,0);glUniform4fv(prog->view,1,texview);glUniform4fv(prog->xf,1,xf);glUniform4fv(prog->fxf,1,xf);
+            glUniform4fv(prog->view,1,texview);glUniform4fv(prog->xf,1,xf);glUniform4fv(prog->fxf,1,xf);
             for(q=0;q<4;q++)glUniform4fv(prog->u[q],1,u+q*4);
-            if(c->nmat){char name[32];u32 lo=k?k->mlo:0;snprintf(name,sizeof name,"u_m[%u]",lo*4);glUniform4fv(glGetUniformLocation(prog->id,name),(c->nmat-lo)*4,(const f32 *)(ub+c->moff));}
+            if(c->nmat){u32 lo=k?k->mlo:0;if(!prog->um_ok[lo]){char name[32];snprintf(name,sizeof name,"u_m[%u]",lo*4);prog->um[lo]=glGetUniformLocation(prog->id,name);prog->um_ok[lo]=1;}glUniform4fv(prog->um[lo],(c->nmat-lo)*4,(const f32 *)(ub+c->moff));}
             if(k && k->xv){attributes(vi,(u32)((const u8 *)k->xv-kh1_natvb_mem),native_vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,k->xi32?ring_vbo:native_vbo);glDrawElements(GL_TRIANGLES,c->nv,k->xi32?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT,(const void *)(k->xi32?offset:(u32)((const u8 *)k->xi-kh1_natvb_mem)));kh1_vita_natvb_draws++;}
             else{attributes(vi,offset,ring_vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glDrawArrays(c->cls==KH1_PA_LINES?GL_LINES:c->cls==KH1_PA_POINTS?GL_POINTS:GL_TRIANGLES,0,c->nv);}
             draws++;break;}
