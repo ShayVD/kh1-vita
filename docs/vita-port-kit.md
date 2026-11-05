@@ -9,13 +9,20 @@ commit. Do not edit those files here: change the kit, then re-vendor from a kit 
 |---|---|---|---|
 | `vita/runtime/ucontext` | host/vita/context.S, host/vita/include/ucontext.h | host/null/threads.c, host/port/tasks.c on the Vita and in `make vita-armcheck` | tools/vita/build.py: `-I.../ucontext/std` (the `<ucontext.h>` those files include) and the directory in both targets' platform dirs |
 | `vita/runtime/costack` | host/port/costack.c | the coroutines' stacks on every port platform (host runner, ARM Linux, Vita) | tools/host/census.py `KIT_COSTACK` in `PLATFORM_DIRS` (a platform dir under third_party/ is built from there); include/platform/costack.h maps the kh1_ names |
+| `vita/runtime/ring` | host/port/ring.c's ring (kh1_ring_init / alloc / frame) | host/port/cmdbuf.c's vertex and uniform rings on every port platform | tools/host/census.py `KIT_RING` in `PLATFORM_DIRS`, tools/vita/build.py's two targets, tests/selftest.sh and tools/host/drawpipes.py; include/platform/ring.h maps the kh1_ names (KH1_RING_FRAMES slots); the sizes and kh1_ring_vertex_bytes stay in host/port/ring.c |
 | `vita/runtime/procparam` | host/vita/main.c's `_newlib_heap_size_user`, `sceUserMainThreadStackSize`, the main stack handed to costack | main.c (`VPK_PROCESS_PARAMS`, `vpk_main_stack_to_costack(MAIN_OWN)`) | tools/vita/build.py: the kit's runtime dirs in the Vita target (compiled like host/vita, with the SDK's short enums) |
 | `vita/runtime/log` | main.c's log_out / log_write / funopen redirect / printf, vprintf, puts | main.c (`vpk_log_open`; `kh1_vita_log` forwards to `vpk_logv`); vpk_log_stdio.c supplies printf / vprintf / puts | as above |
 | `vita/runtime/config` | main.c config()'s line reader | main.c (`config_key` keeps every key) | as above |
 | `vita/runtime/clocks` | main.c's clock block | main.c | as above |
 | `vita/runtime/watchdog` | main.c threads_line, kh1_vita_thread_note's table | main.c (the watchdog loop itself stays: its window is all game counters) | as above |
 | `vita/runtime/discimage` | host/port/cd_image.c's reader (layout probe, 64-bit reads, ISO9660 lookup) | cd_image.c's kh1_cd_image_* on every port platform (straight reads, no windows); `kh1_lang_detect` after an open stays here | tools/host/census.py `KIT_DISC` in `PLATFORM_DIRS`, both tools/vita/build.py targets |
+| `vita/runtime/audioout` | host/vita/audio.c's ring (ring / ring_head / ring_tail) and output thread (out_thread, the port and its volume) | audio.c: the mixer pushes into the plain ring (`rate_control 0`) while its level is under the lead; `vpk_audio_out` runs the output thread with `out_pulled` counting short buffers and waking the mixer | tools/vita/build.py: the kit's runtime dirs in the Vita target (the ARM Linux check has no sceAudio, as before) |
+| `vita/tools/vpk_pack.py` | tools/vita/build.py's package() (vita-elf-create, make-fself, mksfoex with ATTRIBUTE2=12, pack-vpk, the plain LiveArea art) and its process-parameter check | tools/vita/build.py (`vpk_pack.check_procparams`, `vpk_pack.placeholder_livearea`, `vpk_pack.pack`) | imported from third_party/vita-port-kit/vita/tools; the work files (kh1.velf, eboot.bin, param.sfo, sce_sys/) stay in out/vita/ |
 | `vita/tools` | tools/vita/hw_run.sh, hw_ftp.py (and adds hw_check.sh, hw_mock.py), get_vitasdk.sh | tools/vita/hw_run.sh, hw_check.sh, hw_ftp.py are wrappers with this game's settings in tools/vita/hw.game | the wrappers set HW_GAME |
+
+The VPK's param.sfo values and file contents are the same as before the swap (vpk_pack.py `show` on both, same
+ELF; only the zip's timestamps differ). The check now wants the two process parameters defined: a check of the names
+alone took newlib's undefined weak `_newlib_heap_size_user` for the symbol.
 
 Visible differences: the line when the stack pool runs out starts `vpk-costack:` (was `kh1-port:`); hardware runs
 now take a lock in ~/.cache/vita-port-kit (one run at a time across games and clones), fetch any new crash dump into
