@@ -679,6 +679,14 @@ static int watchdog(SceSize args, void *argp) {
                      (kh1_vu1_nd13_hand_us - h13) / 1000, kh1_vu1_nd13_fail - f0, (kh1_vu1_nd13_fail_us - fu0) / 1000,
                      kh1_cmd_natjoin, kh1_cmd_nat_joins - j0);
                 j0 = kh1_cmd_nat_joins;
+                { /* 0.0.10: P13's time split (vu1.c start_run, sampled runs) */
+                    static u32 pf0, pp0;
+                    if (kh1_vu1_p13_flush_us != pf0 || kh1_vu1_p13_parse_us != pp0)
+                        vlog("kh1-vita: P13 split: %u ms writing the held unpacks into VU memory, %u ms nd_13 (its hand-off in it)\n",
+                             (kh1_vu1_p13_flush_us - pf0) / 1000, (kh1_vu1_p13_parse_us - pp0) / 1000);
+                    pf0 = kh1_vu1_p13_flush_us;
+                    pp0 = kh1_vu1_p13_parse_us;
+                }
                 { /* 2026-11-04: the Gummi engine's C0 / C1 runs as native draws (natgummi=) */
                     static u32 gn0, gf0;
                     if (kh1_vu1_nd_gum != gn0 || kh1_vu1_nd_gum_fail != gf0)

@@ -69,6 +69,7 @@ extern u32 kh1_vu1_nd13_gpu2;
 /* microseconds (kh1_vu1_clock's) the game thread spent handing native payloads to the GS worker's queue (the copy and
  * a full ring's wait), all programs' and P13's (vu1_draw.h nd_hand) */
 extern u32 kh1_vu1_nd_hand_us, kh1_vu1_nd13_hand_us;
+extern u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us; /* vu1.c, 0.0.10 */
 /* P13's runs the native renderer handed back to the program (its time: the parse that gave up, then the program) */
 extern u32 kh1_vu1_nd13_fail, kh1_vu1_nd13_fail_us;
 extern int kh1_vu1_natcheck; /* host: KH1_HOST_NATCHECK=1, P0 run and checked against its payload (vu1_draw.h) */

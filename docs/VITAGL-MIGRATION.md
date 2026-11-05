@@ -143,3 +143,19 @@ Ficou de fora: usar memória com cache para o ring de vértices. O SDK não ofer
 0.0.9:
 - O ring de vértices é copiado em blocos NEON de 64 bytes. O log mostra `vertex copy: N KiB, M MB/s`.
 - Amostragem de `pend_write` (1 bloco inteiro a cada 32): `pend split: read / convert+store / all of the flush` por bloco. Ela diz onde estão os ~4,5 µs por bloco antes de mudar o algoritmo.
+
+### A/B do natskin (aparelho, build 0.0.8) e 0.0.10
+
+As duas capturas são da 0.0.8; a 0.0.9 não foi instalada. Comparação só das janelas com P13 ≥ 200 ms (Sora na tela):
+
+| | natskin=0 (63 janelas) | natskin=1 (36 janelas) |
+| --- | ---: | ---: |
+| imagens/s (mediana) | **24,8** | 23,8 |
+| P13 na thread do jogo | 737 ms | 635 ms |
+| cópia de vértices (thread da GPU) | 153 ms | 251 ms |
+| thread da GPU | 1610 ms | 1991 ms |
+| GS worker | 1783 ms | 1981 ms |
+
+Com `natskin=1` o modelo do Sora fica corrompido no backend vitaGL. O trabalho só passa para as outras duas threads, que saturam. **Mantenha `natskin=0`.**
+
+O P13 custa ~1,5 µs por vértice. Ele não é leitor do natchain (`nc_reader`: 18/11/10/0/4), então cada execução grava as unpacks retidas na memória da VU (`nc_flush`) antes do `nd_13`. Depois o `nd_13` relê da memória da VU, monta em `nd_buf` e copia para o GS worker. A 0.0.10 mede essa divisão nas execuções amostradas (`P13 split: N ms writing the held unpacks into VU memory, M ms nd_13`). Se a gravação na VU dominar, o próximo passo é fazer o P13 ler direto do chain, como os outros programas nativos.
