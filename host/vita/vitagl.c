@@ -33,20 +33,7 @@ static void gs_read_block(u32 b, u32 *out) {
  * native-plan.md) in 64-byte NEON runs, and its bytes for the log's MB/s; pend_write's cost split,
  * sampled 1 whole block in 32 (a timer read costs ~0.68 us) */
 volatile u32 kh1_vita_vcopy_kib,kh1_vita_pend_smp,kh1_vita_pend_smp_read_ns,kh1_vita_pend_smp_write_ns;
-static void copy_to_gpu(void *dst,const void *src,u32 n) {
-#if defined(__ARM_NEON__) || defined(__ARM_NEON)
-    u8 *d=(u8 *)dst;const u8 *q=(const u8 *)src;
-    while(n>=64){
-        uint8x16_t a=vld1q_u8(q),b=vld1q_u8(q+16),c=vld1q_u8(q+32),e=vld1q_u8(q+48);
-        __builtin_prefetch(q+256);
-        vst1q_u8(d,a);vst1q_u8(d+16,b);vst1q_u8(d+32,c);vst1q_u8(d+48,e);
-        q+=64;d+=64;n-=64;
-    }
-    if(n)memcpy(d,q,n);
-#else
-    memcpy(dst,src,n);
-#endif
-}
+/* (0.0.9's 64-byte NEON copy measured ~124 MB/s against memcpy's ~210 on the Vita: reverted in 0.0.11) */
 static int gs_read_rect(u32 psm,u32 bp,u32 bw,u32 x,u32 y,u32 w,u32 h,u32 *out,u32 stride) {
     return kh1_pipes_snap ? kh1_gsmem_snap_read_rect(psm,bp,bw,x,y,w,h,out,stride) : kh1_gsmem_read_rect(psm,bp,bw,x,y,w,h,out,stride);
 }
@@ -275,16 +262,24 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     static u32 smp;
     SceUInt64 st0 = 0, st1 = 0;
     int sample = m == ~0ull && !(++smp & 31);
+    const u32 *src = words;
     if (sample) st0 = sceKernelGetProcessTimeWide();
-    gs_read_block(b, words);
+    if (kh1_pipes_snap) src = kh1_gsmem_snap_block(b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
+    else gs_read_block(b, words);
     if (sample) st1 = sceKernelGetProcessTimeWide();
     if (m == ~0ull && kh1_vita_pendfast && blk_ok) {
         u32 a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y, row[8];
         if (bx + 8 <= t->w && by + 8 <= t->h) {
             const u8 *wi = blk_word;
             for (y = 0; y < 8; y++, wi += 8) {
-                for (c = 0; c < 8; c++) row[c] = pend_px(words[wi[c]], ct24);
-                memcpy((u32 *)t->mem + (by + y) * t->stride + bx, row, sizeof row);
+                u32 *dst = (u32 *)t->mem + (by + y) * t->stride + bx;
+                for (c = 0; c < 8; c++) row[c] = pend_px(src[wi[c]], ct24);
+#if defined(__ARM_NEON__) || defined(__ARM_NEON)
+                vst1q_u32(dst, vld1q_u32(row)); /* 0.0.11: two 16-byte stores, not a 32-byte memcpy call */
+                vst1q_u32(dst + 4, vld1q_u32(row + 4));
+#else
+                memcpy(dst, row, sizeof row);
+#endif
             }
             if (sample) {
                 kh1_vita_pend_smp++;
@@ -299,7 +294,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
                 if (chk) {
                     for (c = 0; c < 64; c++) {
                         u32 aa = (rel & 31) * 64 + c, xx = x0 + inv_x[aa], yy = y0 + inv_y[aa];
-                        if (((u32 *)t->mem)[yy * t->stride + xx] != pend_px(words[c], ct24)) nbad++;
+                        if (((u32 *)t->mem)[yy * t->stride + xx] != pend_px(src[c], ct24)) nbad++;
                     }
                     if (++nblk % 50000 == 0 || (nbad && nbad < 65))
                         printf("kh1-gxm-pendcheck: %u whole blocks written, %u pixels differ\n", nblk, nbad);
@@ -310,7 +305,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
         }
     }
     for (c = 0; c < 64; c++) {
-        u32 a = (rel & 31) * 64 + c, x = x0 + inv_x[a], y = y0 + inv_y[a], v = words[c];
+        u32 a = (rel & 31) * 64 + c, x = x0 + inv_x[a], y = y0 + inv_y[a], v = src[c];
         if (!(m >> c & 1) || x >= t->w || y >= t->h) continue;
         ((u32 *)t->mem)[y * t->stride + x] = pend_px(v, ct24);
     }
@@ -330,6 +325,7 @@ static void pend_flush_sel(u32 sel, int at) {
         }
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i], own = pend_own[b] & sel, j;
+        if (kh1_pipes_snap && i + 2 < pend_n) kh1_gsmem_snap_prefetch(pend_list[i + 2]); /* 0.0.11 */
         if (own) {
             if (!any) {
                 if (!scene_done(wait)) {
@@ -501,7 +497,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     {static u32 seq;if(seq)kh1_natvb_publish(seq);seq=r->xseq;}
     pend_flush(0);loose_frame++;gxm_frame_no++;
     if(r->vring.head>KH1_RING_VERTEX_BYTES){skip("vertex ring overflow");kh1_vgl_unlock();return;}
-    {static u32 vbytes;SceUInt64 t=sceKernelGetProcessTimeWide();copy_to_gpu(ring_data,vsrc,r->vring.head);kh1_vita_us_part[1]+=(u32)(sceKernelGetProcessTimeWide()-t);vbytes+=r->vring.head;kh1_vita_vcopy_kib+=vbytes>>10;vbytes&=1023;}
+    {static u32 vbytes;SceUInt64 t=sceKernelGetProcessTimeWide();memcpy(ring_data,vsrc,r->vring.head);kh1_vita_us_part[1]+=(u32)(sceKernelGetProcessTimeWide()-t);vbytes+=r->vring.head;kh1_vita_vcopy_kib+=vbytes>>10;vbytes&=1023;}
     for(i=0;i<rec.n;i++){
         const KH1GxmCall *c=&rec.call[i];const KH1Cmd *k=c->cmd<r->ncmd?&r->cmd[c->cmd]:0;
         SceUInt64 t=sceKernelGetProcessTimeWide();u32 part=4;

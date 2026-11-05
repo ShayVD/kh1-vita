@@ -159,3 +159,12 @@ As duas capturas são da 0.0.8; a 0.0.9 não foi instalada. Comparação só das
 Com `natskin=1` o modelo do Sora fica corrompido no backend vitaGL. O trabalho só passa para as outras duas threads, que saturam. **Mantenha `natskin=0`.**
 
 O P13 custa ~1,5 µs por vértice. Ele não é leitor do natchain (`nc_reader`: 18/11/10/0/4), então cada execução grava as unpacks retidas na memória da VU (`nc_flush`) antes do `nd_13`. Depois o `nd_13` relê da memória da VU, monta em `nd_buf` e copia para o GS worker. A 0.0.10 mede essa divisão nas execuções amostradas (`P13 split: N ms writing the held unpacks into VU memory, M ms nd_13`). Se a gravação na VU dominar, o próximo passo é fazer o P13 ler direto do chain, como os outros programas nativos.
+
+### Medições da 0.0.9 (aparelho) e 0.0.11
+
+Capturas da 0.0.9, nas janelas com P13 (Sora): `natskin=0` 23,9 contra `natskin=1` 22,8 imagens/s. O natskin continua mais lento e corrompe o modelo.
+
+- **A cópia NEON piorou:** ~124 MB/s (~32 MB a cada 2 s, ~250 ms) contra ~153 ms do `memcpy` na 0.0.8. Revertida na 0.0.11.
+- **`pend split`** (medianas): leitura ~1,95 µs, conversão+escrita ~3,7 µs, ~5,4 µs por bloco no flush inteiro (cada amostra inclui ~0,7 µs de leitura do relógio). A leitura era um `memcpy` de 256 bytes da cópia do GS (4 MB), dominado por misses de cache.
+
+0.0.11: o `pend_write` lê o bloco direto na cópia (`kh1_gsmem_snap_block`, sem copiar para a pilha). O flush faz prefetch do bloco dois à frente (`kh1_gsmem_snap_prefetch`). Cada linha de 8 pixels vai para o target em duas escritas NEON de 16 bytes, no lugar de uma chamada `memcpy` de 32 bytes. Continuam as medições `pend split`, `vertex copy` e `P13 split`.

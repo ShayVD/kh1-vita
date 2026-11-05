@@ -2036,6 +2036,12 @@ int kh1_gsmem_snap_same(void) {
 void kh1_gsmem_snap_read_block(u32 b, u32 *out) {
     memcpy(out, snap_vm + (b & 0x3FFF) * 256, 256);
 }
+const u32 *kh1_gsmem_snap_block(u32 b) { return (const u32 *)(snap_vm + (b & 0x3FFF) * 256); }
+void kh1_gsmem_snap_prefetch(u32 b) {
+    const u8 *p = snap_vm + (b & 0x3FFF) * 256;
+    u32 o;
+    for (o = 0; o < 256; o += 32) __builtin_prefetch(p + o);
+}
 
 /* kh1_gsmem_read_rect's answer, from the copy.  Session 146: through read_rect's fast paths (its own split
  * slot and tables: the copy's reader is another thread); pixel by pixel, the title's full-screen CT24 layer
