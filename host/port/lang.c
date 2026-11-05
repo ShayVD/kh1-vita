@@ -26,7 +26,12 @@ void kh1_lang_detect(void) {
     if (!elf) return;
     if (kh1_cd_image_read(lsn, (size + 2047) / 2048, elf)) {
         kh1_sha256_hex(elf, size, hex);
-        if (strcmp(hex, KH1_EN_ELF_SHA256) == 0) {
+        /* This VPK embeds the PT-BR data pieces at build time. Enable the
+         * western font path only for the exact source disc used by this build. */
+        if (strcmp(hex, "b447ee707f1f3ad36d70b4b3c2909632e69b242f6d6fcaabaa0d5a48f1c82485") == 0) {
+            kh1_lang_en = 1;
+            printf("kh1-lang: PT-BR disc detected; western font, embedded PT-BR data\n");
+        } else if (strcmp(hex, KH1_EN_ELF_SHA256) == 0) {
             for (i = 0; i < sizeof kh1_en_runs / sizeof kh1_en_runs[0]; i++) {
                 memcpy(kh1_en_runs[i].piece + kh1_en_runs[i].off, elf + kh1_en_runs[i].at, kh1_en_runs[i].len);
                 n += kh1_en_runs[i].len;

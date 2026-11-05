@@ -1,0 +1,10 @@
+iso=ux0:data/kh1/kh1.iso
+mc=ux0:data/kh1/mc0
+wide=1
+fps=1
+snd=1
+volume=100
+rcam=1
+trace=1
+gputime=1
+shaderlog=1

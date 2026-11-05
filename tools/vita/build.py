@@ -33,9 +33,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools", "host"))
 import census  # noqa: E402
 
-TITLE = "Kingdom Hearts (kh1-decomp)"
+TITLE = "Kingdom Hearts Vita " + os.environ.get("KH1_BUILD_VERSION", "0.0.2")
 TITLE_ID = "KHDC00001"
-VERSION = "00.01"
+VERSION = os.environ.get("KH1_APP_VER", "00.02")
 
 # census.py's host flags for ARM: gnu89 and the gcc 2.96 leniencies, char signed as on the EE
 # (ARM's is unsigned), no fused multiply-add (portability rule 7)
@@ -306,6 +306,10 @@ def main():
         print("vita: " + "!" * 60 + "\nvita: building WITHOUT the translation(s) above (--allow-interpreter)\n"
               "vita: " + "!" * 60)
 
+    deps = os.environ.get("KH1_VITA_DEPS")
+    if deps and name == "vita":
+        CFLAGS.append("-I" + os.path.join(deps, "include"))
+        t["link"].append("-L" + os.path.join(deps, "lib"))
     census.OUT = out
     census.CFLAGS = CFLAGS + opt_c + t["defines"] + (CFLAGS_GCC14 if gcc_major(cc) >= 14 else [])
     census.NM = b + t["prefix"] + "nm"
@@ -326,6 +330,12 @@ def main():
     if bad:
         return 1
 
+    # Generate the native data map without the Linux-only PS2 compiler.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from datamap import write_data_map
+    data_objs = census.assemble_data()
+    write_data_map(ROOT, [os.path.join(out, path + ".o") for path, ok, _ in results if ok] + data_objs)
+    census.assemble_data = lambda: data_objs
     census.link_census(results, cc)
     objs = census.link_census.objs
     extra = [census.link_census.script] if census.link_census.script else []

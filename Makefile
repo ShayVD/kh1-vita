@@ -1,13 +1,17 @@
 # The PS Vita port of Kingdom Hearts Final Mix. The game's C lives in the kh1-decomp submodule (decomp/):
 # src, ovl, nonmatchings, shift, include, out and the .tsv tables at this root are links into it, so the
 # tools see one tree. Put your own SLPS_251.98 and LIBSSL.IRX in decomp/ (they are never committed).
-PY ?= python3
+PYTHON ?= $(shell if test -x "$(HOME)/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3"; then echo "$(HOME)/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3"; else command -v python3; fi)
+PY ?= $(PYTHON)
 DECOMP := decomp
 
 .PHONY: all help decomp-inputs host-census vita vita-armcheck test check-assets
 all: vita
 
 help:
+	@echo "make vpk RELEASE=0.0.2 - build PT-BR versionado em build/VPK/ (sem sobrescrever)"
+	@echo "make deps             prepara libvita2d local em build/deps/"
+	@echo "make import           valida o submodulo e a area build/work/"
 	@echo "make vita             out/vita/kh1-decomp.vpk (needs VITASDK; docs/vita-build.md)"
 	@echo "make host-census      compile the game C with gcc -m32 (KH1_HOST), link out/host/kh1-host"
 	@echo "make vita-armcheck    the same code for ARM Linux, out/armlinux/kh1-arm, for qemu-arm"
@@ -27,8 +31,7 @@ host-census: decomp-inputs
 	@$(PY) -I tools/host/census.py --exe
 
 # The VPK holds bytes of the user's ELF: never share it.
-vita: decomp-inputs
-	@$(PY) -I tools/vita/build.py
+vita: vpk
 
 vita-armcheck: decomp-inputs
 	@$(PY) -I tools/vita/build.py --linux-arm
@@ -39,3 +42,11 @@ test: check-assets
 
 check-assets:
 	@tools/check_no_assets.sh && echo "no-assets check: PASS"
+
+.PHONY: vpk deps import
+vpk:
+	@"$(PYTHON)" scripts/build_vpk.py $(if $(RELEASE),--version "$(RELEASE)",)
+deps:
+	@"$(PYTHON)" scripts/prepare_deps.py
+import:
+	@"$(PYTHON)" scripts/import_decomp.py

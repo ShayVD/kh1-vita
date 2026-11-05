@@ -1032,6 +1032,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "shacc_ext") == 0) kh1_vita_shacc_ext = atoi(v);
     else if (strcmp(line, "mc") == 0) snprintf(mc_dir, sizeof mc_dir, "%s", v);
+    else if (strcmp(line, "shaderlog") == 0) { extern int kh1_vita_shaderlog; kh1_vita_shaderlog = atoi(v); }
     else if (strcmp(line, "shadertest") == 0) kh1_vita_shadertest = atoi(v);
     else if (strcmp(line, "shacc_restart") == 0) kh1_vita_shacc_restart = atoi(v);
     else if (strcmp(line, "gsq") == 0) use_gsq = atoi(v);
