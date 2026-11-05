@@ -20,6 +20,7 @@
 #include <psp2/touch.h>
 #include "common.h"
 #include "platform/pad.h"
+#include "../../third_party/vita-port-kit/vita/runtime/touch/vpk_touch.h"
 #include "vita.h"
 
 static unsigned int cur;
@@ -62,12 +63,13 @@ int PlatCamStick(f32 *yaw, f32 *pitch) {
 
 static void sample(u8 *stick) {
     SceCtrlData c;
-    SceTouchData t;
-    unsigned int b, i;
+    VpkTouchFinger t[SCE_TOUCH_MAX_REPORT];
+    unsigned int b;
+    int n;
     static int ready;
     if (!ready) {
         sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-        sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+        vpk_touch_init(); /* vita-port-kit's touch (docs/vita-port-kit.md): both panels sampled */
         ready = 1;
     }
     if (sceCtrlPeekBufferPositive(0, &c, 1) < 0) {
@@ -79,11 +81,13 @@ static void sample(u8 *stick) {
     if (c.buttons & SCE_CTRL_LTRIGGER) b |= PAD_L1;
     if (c.buttons & SCE_CTRL_RTRIGGER) b |= PAD_R1;
     /* the rear pad: 1920 x 890 or so, its middle at (960, 500) */
-    if (kh1_vita_rear_touch && sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) > 0) /* reartouch=0: off (menu.c) */
-        for (i = 0; i < t.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
-            int left = t.report[i].x < 960, top = t.report[i].y < 500;
-            b |= top ? (left ? PAD_L2 : PAD_R2) : (left ? PAD_L3 : PAD_R3);
-        }
+    if (kh1_vita_rear_touch && (n = vpk_touch_read(VPK_TOUCH_BACK, t, SCE_TOUCH_MAX_REPORT)) > 0) { /* reartouch=0: off (menu.c) */
+        unsigned int q = vpk_touch_quarters(t, n, 960, 500);
+        if (q & VPK_TOUCH_UL) b |= PAD_L2;
+        if (q & VPK_TOUCH_UR) b |= PAD_R2;
+        if (q & VPK_TOUCH_LL) b |= PAD_L3;
+        if (q & VPK_TOUCH_LR) b |= PAD_R3;
+    }
     cur = b;
     if (stick) {
         stick[0] = c.rx;
