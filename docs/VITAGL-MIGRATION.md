@@ -299,3 +299,32 @@ Nas cenas lentas, o thread do jogo divide-se entre ~1140 ms de DMA e programas V
 - Previsão: ~27–30 fps nas cenas com P13. Nas batalhas, ~25–28, porque ali a thread da GPU (~1550–1840 ms) vira o próximo limite.
 
 Observação: `gputime=1` cria uma thread que acorda a cada 0,5 ms acima da prioridade do jogo. É só para medir; nos testes de fps, deixe a opção desligada.
+
+### 0.0.19: DMA assíncrona (`dmaasync=`)
+
+No PS2, a DMA e o VU1 rodam em paralelo com o EE. No port, o percurso das DMAs (VIF1 com os programas VU1, e o GIF) rodava dentro do thread do jogo: ~1100 ms a cada 2 s nas cenas com P13 e de batalha.
+
+**A fila do walker** (`gsqueue.c` `kh1_walkq_*`, um terceiro `KH1Q`):
+- O thread do jogo põe cada envio (`PlatDmaSend`, `PlatDmaPutVif1Chcr`, `PlatDmaPutGifChcr`) como um job (canal, CHCR, TADR, quem enviou, a pilha do jogo). Também põe nessa ordem o seu próprio trabalho de GS: o pacote do `PutDrawEnv` copiado, as uploads pequenas com os bytes copiados, a op da upload grande inalterada e a op do quadro no vblank.
+- O walker roda os jobs em ordem e passa a ser o **único produtor** da fila do GS e do pool. Ele publica a fila do GS antes de mover o fim de cada job, então quem vê o job concluído encontra a fila do GS livre.
+- Os handlers do DMAC continuam imediatos no thread do jogo, como antes. A lista de desenho (`func_0015eb78`/`func_0015efc0`) corre sem esperar o percurso.
+
+**Onde o jogo espera o walker** (`kh1_walk_sync`, contado por motivo na linha `walker` do log):
+- `PlatGsSyncPath(0)`, porque os efeitos `ppp` e o `objdraw` reaproveitam o buffer depois dele;
+- uma cadeia no scratchpad ou numa pilha, que é percorrida na hora pelo thread do jogo;
+- uploads grandes com bytes novos e `StoreImage`;
+- a visão (`hud_wide`), o menu e a saída;
+- leituras do disco e o `sceDmaSync` dos overlays.
+
+**Ritmo dos quadros:**
+- `dmaasync=2` (padrão): no vblank, o jogo espera o walker terminar o quadro **anterior**. Assim, o walker pode percorrer o quadro N enquanto o jogo roda o N+1. As listas de pacotes do modelo são duplas (`D_00351BD0`).
+- `dmaasync=1`: o vblank espera o próprio quadro, e a sobreposição acontece só dentro do quadro.
+- `dmaasync=0`: como antes.
+
+**Núcleo:** com `dmacore=3` (padrão) o walker vai para o núcleo 3, liberado pelo CapUnlocker, e o som para o núcleo 0, salvo `sndcore=` explícito. Se o núcleo for recusado, os envios continuam no thread do jogo.
+
+**Previsão:** o thread do jogo cai de ~1650 para ~600–800 ms a cada 2 s nas cenas com P13/batalha (o código do jogo, mais o som no núcleo 0 a ~730 ms). O walker fica com ~1100 ms no núcleo 3. O limite passa a ser o GS worker (~1350–1500) e a thread da GPU (~1500–1840), o que dá ~27–30 fps nas cenas com P13 e ~25–28 nas batalhas.
+
+**Risco:** um buffer que o jogo reescreve no quadro seguinte sem `SyncPath(0)` (por exemplo, matrizes de ossos atualizadas no lugar) seria lido atrasado. O sintoma seria um modelo tremendo ou vértices fora do lugar. Nesse caso, o teste é `dmaasync=1`.
+
+**Não testado no host:** as filas exigem ponteiros de 32 bits (`q_init`), e o host do Mac é 64-bit.

@@ -153,6 +153,12 @@
  *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
  *                             threads on the fourth core (shared with the system), back to 0-2 if it is refused
+ *       dmaasync=N            0.0.19: 2 (the default) walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
+ *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
+ *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
+ *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
+ *       dmacore=N             the walker's core: 3 (the default; the fourth, with CapUnlocker, and the sound then on
+ *                             core 0 unless sndcore= is set) or 0-2; refused, the sends stay on the game thread
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
  *                             -4, the default, above them; 16 below them, as before (the sound then breaks up
  *                             when the cores are busy)
@@ -341,10 +347,34 @@ static void gpu_frame(int copied) {
  * game wait for the worker's whole frame, so the game's next frame and the worker never overlapped */
 static void w_gpu_frame(const u32 *a, const u32 *d, u32 n) { gpu_frame((int)a[0]); }
 static u32 frame_end[2]; /* the queue's position after the last frame's op [0] and the one before [1] */
+/* the frame's op put on the GS queue, whose producer that is (the game thread, or the walker with dmaasync) */
+static void put_frame(void) {
+    u32 copied = (u32)kh1_vita_frame_copied();
+    kh1_gsq_wait(frame_end[1]);
+    kh1_gsq_put(w_gpu_frame, &copied, 1, 0, 0);
+    frame_end[1] = frame_end[0];
+    frame_end[0] = kh1_gsq_pos();
+    kh1_gsq_flush();
+}
+static void j_frame(const u32 *a, const u32 *d, u32 n) {
+    (void)a;
+    (void)d;
+    (void)n;
+    put_frame();
+}
+/* 0.0.19 (dmaasync=, gsqueue.h kh1_walkq): 2, the default, the walker may still walk a frame's sends while the game
+ * thread runs the next one (the vblank waits for the frame before: the model's packet lists are double-buffered,
+ * mdlgs.nostrict.c D_00351BD0); 1, the vblank waits for the frame's own (the overlap only inside a frame); 0, the
+ * sends walked on the game thread as before.  dmacore=: the walker's core (3, the default, the fourth's with
+ * CapUnlocker, the sound then on the first unless sndcore= says otherwise) */
+int kh1_vita_dmaasync = 2, kh1_vita_dmacore = 3;
+static int snd_core_set;
+static u32 walk_frame_end;
 
 /* the mod menu, the game paused: the GS worker, the recorder and the GPU frame's thread finish their queues
  * first, so the menu's options may change the GS side's parameters and the menu draws the last picture itself */
 static void menu_pause(void) {
+    kh1_walk_sync(KH1_WALK_SYNC_GS);
     if (gpu_on && kh1_gsq_on) kh1_gsq_sync();
     if (kh1_recq_on) kh1_recq_sync();
     if (kh1_gpuq_on) kh1_gpuq_wait();
@@ -357,6 +387,7 @@ static void menu_pause(void) {
  * finished first, as for the menu, then the GPU's work and the display queue; the threads are left asleep on their
  * semaphores, where the process's end takes them safely */
 void kh1_vita_quit(int code) {
+    kh1_walk_sync(KH1_WALK_SYNC_GS);
     if (kh1_gsq_on) kh1_gsq_sync();
     if (kh1_recq_on) kh1_recq_sync();
     if (kh1_gpuq_on) kh1_gpuq_wait();
@@ -409,14 +440,17 @@ void kh1_host_vblank(void) {
     kh1_counts_sample();
     kh1_null_iop_frame();
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
-    if (gpu_on && kh1_gsq_on) { /* session 141: on the worker after the frame's sends */
-        u32 copied = (u32)kh1_vita_frame_copied();
-        kh1_gsq_wait(frame_end[1]);
-        kh1_gsq_put(w_gpu_frame, &copied, 1, 0, 0);
-        frame_end[1] = frame_end[0];
-        frame_end[0] = kh1_gsq_pos();
-        kh1_gsq_flush();
-    } else if (gpu_on) /* session 136: the frame's GS draws on the GPU */
+    if (gpu_on && kh1_gsq_on && kh1_walkq_on) { /* 0.0.19: the frame's op after its sends' walks, on the walker */
+        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        kh1_walkq_wait(walk_frame_end); /* the frame before walked: the game may now reuse its buffers */
+        if (kh1_vu1_clock) kh1_walk_sync_us[KH1_WALK_SYNC_FRAME] += kh1_vu1_clock() - t0;
+        kh1_walk_sync_n[KH1_WALK_SYNC_FRAME]++;
+        kh1_walkq_put(j_frame, 0, 0, 0, 0);
+        walk_frame_end = kh1_walkq_pos();
+        if (kh1_vita_dmaasync == 1) kh1_walk_sync(KH1_WALK_SYNC_FRAME);
+    } else if (gpu_on && kh1_gsq_on) /* session 141: on the worker after the frame's sends */
+        put_frame();
+    else if (gpu_on) /* session 136: the frame's GS draws on the GPU */
         gpu_frame(kh1_vita_frame_copied());
     kh1_vita_status(frames, kh1_host_cd_reads);
     if (kh1_vita_menu_poll()) { /* the mod menu (menu.c): the game waits here until it is closed */
@@ -788,6 +822,25 @@ static int watchdog(SceSize args, void *argp) {
                 d0 = kh1_pipes_nat_draws;
                 t0 = kh1_pipes_nat_tris;
             }
+            if (kh1_walkq_on) { /* 0.0.19: the walker, and the game thread's waits for it by reason */
+                static u32 b0, s0[8], u0[8], h0;
+                static const char *const why[6] = { "SyncPath(0)", "a chain in SPR or on a stack", "the frame before",
+                                                    "the GS side's own work", "disc reads", "overlay DmaSync" };
+                char line[512];
+                int len = snprintf(line, sizeof line, "kh1-vita: walker (dmaasync=%d): %u ms busy; the game waited for it:",
+                                   kh1_vita_dmaasync, (kh1_walkq_us_busy - b0) / 1000);
+                u32 k;
+                for (k = 0; k < 6; k++) {
+                    if (kh1_walk_sync_n[k] != s0[k])
+                        len += snprintf(line + len, sizeof line - len, " %s %u (%u ms),", why[k], kh1_walk_sync_n[k] - s0[k],
+                                        (kh1_walk_sync_us[k] - u0[k]) / 1000);
+                    s0[k] = kh1_walk_sync_n[k];
+                    u0[k] = kh1_walk_sync_us[k];
+                }
+                vlog("%s %u sends walked on the game thread\n", line, kh1_walk_here_n - h0);
+                b0 = kh1_walkq_us_busy;
+                h0 = kh1_walk_here_n;
+            }
             if (kh1_gsq_on) { /* session 141: the GS side's worker (the recording above is its time now) */
                 static u32 pw0, pn0; /* 2026-11-01: natref's pool, its room waited for */
                 vlog("kh1-vita: gs worker: %u ms busy; the game waited %u ms for it (%u waits); native payloads %s, "
@@ -1122,7 +1175,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "recframe") == 0) kh1_pipes_rq_frame = atoi(v);
     else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
-    else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v);
+    else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
+    else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
+    else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
@@ -1275,6 +1330,20 @@ int main(int argc, char **argv) {
                 vlog("kh1-vita: the recording: %s%s%s\n", kh1_recq_on ? "on the GPU frame's thread" : "the GS worker's",
                      kh1_gs_strip_hook ? ", the VU1 strips whole" : "",
                      kh1_recq_on && kh1_pipes_rq_frame ? ", the frame op's passes there too (recframe=1)" : "");
+            }
+            if (r == 0 && kh1_vita_dmaasync) { /* 0.0.19: the DMA sends' walks (VIF1, VU1) on a walker thread */
+                static const u32 masks[4] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1,
+                                              SCE_KERNEL_CPU_MASK_USER_2, SCE_KERNEL_CPU_MASK_SYSTEM };
+                u32 c = kh1_vita_dmacore >= 0 && kh1_vita_dmacore <= 3 ? (u32)kh1_vita_dmacore : 3;
+                int w = kh1_walkq_start(1u << 20, masks[c]);
+                if (w == 0 && c == 3 && !snd_core_set) kh1_vita_snd_core = 0; /* the sound on the game's core */
+                if (w == 0)
+                    vlog("kh1-vita: dmaasync=%d: the sends walked on a thread on core %u%s; sndcore=%d\n", kh1_vita_dmaasync, c,
+                         kh1_vita_dmaasync == 2 ? ", up to a frame behind the game" : ", each frame waited for",
+                         kh1_vita_snd_core);
+                else
+                    vlog("kh1-vita: dmaasync=%d: no walker thread on core %u (0x%08x): the sends walked on the game thread\n",
+                         kh1_vita_dmaasync, c, (u32)w);
             }
         }
         /* the native renderer: P18's runs transformed by the GPU (its vertex variants compiled in gxm.c) */
