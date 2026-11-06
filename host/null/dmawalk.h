@@ -63,6 +63,9 @@ extern int kh1_dma_after_send_reads;
  * send's "dma ch" line, the ~7 lines a frame the Vita wrote through an unbuffered log; 0 (the host's
  * default) prints them.  Levels 3-5's extra lines still print. */
 extern int kh1_dma_quiet;
+/* 2026-11-06: 0 stores PATH2's IMAGE qwords as they come (as before); 1, the default: a whole IMAGE packet there skipped
+ * when it is the same rectangle's same bytes again, as the GIF channel's (dmawalk.c img_piece) */
+extern int kh1_dma_p2same;
 /* Session 143: the sends with a problem (bad chain, data outside, a word that is no VIF code ...), counted.  A quiet
  * walk (the Vita's) prints the tag list and problem lines of the first KH1_DMA_BAD_SHOWN only: the Vita's Dive sent
  * ~8 a second, each ~20 lines through the unbuffered log, from inside the walk's time */

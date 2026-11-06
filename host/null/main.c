@@ -648,6 +648,7 @@ int main(int argc, char **argv) {
         kh1_dma_quiet = getenv("KH1_HOST_QUIET") != 0; /* session 135: no send lines, as on the Vita */
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
+        if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
         if (getenv("KH1_HOST_BIGGEN")) kh1_gsmem_biggen = atoi(getenv("KH1_HOST_BIGGEN")); /* 2026-11-06: config biggen= */
         kh1_dma_vu1 = getenv("KH1_HOST_VU1") && atoi(getenv("KH1_HOST_VU1")); /* session 137v: the 3D */
         kh1_vu1_verbose = kh1_dma_vu1 ? atoi(getenv("KH1_HOST_VU1")) - 1 : 0;

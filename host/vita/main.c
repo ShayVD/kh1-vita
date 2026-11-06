@@ -144,6 +144,8 @@
  *       texblk=0              no stored-block cache (as before 2026-11-04); 1, the default: a whole-block upload's
  *                             blocks kept by a hash of its bytes and copied in when those bytes come again
  *                             (host/null/gsmem.c kb_*: Select World's textures streamed through one slot)
+ *       p2same=0              PATH2's image qwords stored as they come (as before 2026-11-06); 1, the default: a whole
+ *                             IMAGE packet there skipped when it brings the same bytes again (dmawalk.c img_piece)
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
@@ -1233,6 +1235,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "t4band") == 0) kh1_gsmem_t4band = atoi(v);
     else if (strcmp(line, "texblk") == 0) kh1_gsmem_texblk = atoi(v);
     else if (strcmp(line, "biggen") == 0) kh1_gsmem_biggen = atoi(v);
+    else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */
         static char pad[160];
