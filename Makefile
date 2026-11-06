@@ -1,17 +1,16 @@
 # The PS Vita port of Kingdom Hearts Final Mix. The game's C lives in the kh1-decomp submodule (decomp/):
 # src, ovl, nonmatchings, shift, include, out and the .tsv tables at this root are links into it, so the
 # tools see one tree. Put your own SLPS_251.98 and LIBSSL.IRX in decomp/ (they are never committed).
-PYTHON ?= $(shell if test -x "$(HOME)/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3"; then echo "$(HOME)/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3"; else command -v python3; fi)
-PY ?= $(PYTHON)
+PY ?= python3
 DECOMP := decomp
 
 .PHONY: all help decomp-inputs host-census vita vita-armcheck test check-assets
 all: vita
 
 help:
-	@echo "make vpk RELEASE=0.0.4 - build PT-BR versionado em build/VPK/ (sem sobrescrever)"
-	@echo "make deps             recompila a vitaGL local (fork ggdrn/vitaGL-KH1), sem instalacao global"
-	@echo "make import           valida o submodulo e a area build/work/"
+	@echo "make vpk RELEASE=0.0.4 build a versioned VPK into build/VPK/ (never overwrites an existing one)"
+	@echo "make deps             build the local vitaGL (fork ggdrn/vitaGL-KH1) without installing it into the SDK"
+	@echo "make import           check the decomp submodule pin and the build/work/ output area"
 	@echo "make vita             out/vita/kh1-decomp.vpk (needs VITASDK; docs/vita-build.md)"
 	@echo "make host-census      compile the game C with gcc -m32 (KH1_HOST), link out/host/kh1-host"
 	@echo "make vita-armcheck    the same code for ARM Linux, out/armlinux/kh1-arm, for qemu-arm"
@@ -45,8 +44,8 @@ check-assets:
 
 .PHONY: vpk deps import
 vpk:
-	@"$(PYTHON)" scripts/build_vpk.py $(if $(RELEASE),--version "$(RELEASE)",)
+	@$(PY) scripts/build_vpk.py $(if $(RELEASE),--version "$(RELEASE)",)
 deps:
-	@"$(PYTHON)" scripts/prepare_vitagl.py
+	@$(PY) scripts/prepare_vitagl.py
 import:
-	@"$(PYTHON)" scripts/import_decomp.py
+	@$(PY) scripts/import_decomp.py
