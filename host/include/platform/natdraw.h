@@ -136,6 +136,15 @@ u32 kh1_natvb_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, u
  * qwords a matrix record skips after its first (7 P18 / P11, 4 P10), last the slots' last loads, lin or'd into mi */
 void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pay, const s16 *msrc, u32 mbody,
                      const s32 *last, u32 lin);
+/* 2026-11-06 (docs/native-plan.md stage 1, "P13's skinned meshes cached"): a P13 run whose vertices each have one bone
+ * (pay: its natskin=0 payload, P18's records), learned as P18's with the program 13, KH1_NAT_LIN in every vertex, the
+ * hash skipping every matrix record's body (skip: their first qwords, rising, nskip of them; P13's palette entries are
+ * matrix records the run may not read but the game rewrites), and x13 (KH1_NATVB_X13 words) what the run leaves in
+ * the VU's registers, for a hit to set them (vu1_draw.h nd_13) */
+#define KH1_NATVB_X13 6
+void kh1_natvb_learn13(const u32 *src, u32 lim, u32 flags, const u32 *pay, const s16 *msrc, const s16 *skip, u32 nskip,
+                       const s32 *x13);
+const s32 *kh1_natvb_x13(const KH1NatVb *e);
 /* check mode: 1 when the entry's triangles, expanded, are kh1_nat_tris's of the payload pay (lin or'd in) */
 int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin);
 /* 2026-11-06 (docs/native-plan.md "Renderer A's map batches cached"; config natvbmap=, host KH1_HOST_NATVBMAP): P0 / P4

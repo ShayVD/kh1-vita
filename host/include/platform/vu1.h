@@ -73,6 +73,10 @@ extern u32 kh1_vu1_nd13_verts, kh1_vu1_nd13_multi;
  * sums them on the CPU as before; natdraw.h KH1_NAT_SKIN), and how many were handed over so */
 extern int kh1_vu1_nat_skin;
 extern u32 kh1_vu1_nd13_gpu2;
+/* 2026-11-06: P13's one-bone runs cached as P18's (natdraw.h kh1_natvb_learn13; natvb13=1 / KH1_HOST_NATVB13=1, off by
+ * default), the runs handed over from an entry and those that could be learned */
+extern int kh1_vu1_natvb13;
+extern u32 kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable;
 /* microseconds (kh1_vu1_clock's) the game thread spent handing native payloads to the GS worker's queue (the copy and
  * a full ring's wait), all programs' and P13's (vu1_draw.h nd_hand) */
 extern u32 kh1_vu1_nd_hand_us, kh1_vu1_nd13_hand_us;

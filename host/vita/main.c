@@ -108,6 +108,8 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
+ *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
+ *                             0, the default since the 2026-11-06 Vita A/B: no frame-rate gain, draws a window ~1.8x)
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
@@ -832,6 +834,13 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_natvb_hits - a0, kh1_natvb_miss - b0, kh1_natvb_made - c0, kh1_natvb_stale - d0b,
                          kh1_natvb_evict - e0, kh1_natvb_noroom - f0b, kh1_natvb_big - g0b, kh1_vita_natvb_draws - x0,
                          kh1_natvb_used() >> 10, kh1_natvb_bytes >> 10);
+                    { /* 2026-11-06: P13's cached runs (vu1_draw.h natvb13) */
+                        static u32 h13, c13;
+                        vlog("kh1-vita: natvb13=%d: %u P13 runs from an entry, %u cacheable\n", kh1_vu1_natvb13,
+                             kh1_vu1_nd13_hits - h13, kh1_vu1_nd13_cacheable - c13);
+                        h13 = kh1_vu1_nd13_hits;
+                        c13 = kh1_vu1_nd13_cacheable;
+                    }
                     /* 2026-11-02: cached runs joined (cmdbuf.c vb_join) and why the rest were not */
                     {
                         static u32 m0, m1, m2, m3;
@@ -1184,6 +1193,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
     else if (strcmp(line, "natp13w") == 0) kh1_vu1_p13_worker = atoi(v);
     else if (strcmp(line, "natskin") == 0) kh1_vu1_nat_skin = atoi(v);
+    else if (strcmp(line, "natvb13") == 0) kh1_vu1_natvb13 = atoi(v);
     else if (strcmp(line, "natspan") == 0) kh1_pipes_nat_span = atoi(v);
     else if (strcmp(line, "natinplace") == 0) { extern int kh1_pipes_nat_inplace; kh1_pipes_nat_inplace = atoi(v); }
     else if (strcmp(line, "natwhole") == 0) { extern int kh1_pipes_nat_whole; kh1_pipes_nat_whole = atoi(v); }
@@ -1425,6 +1435,8 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natvb=%d (renderer B's runs %s), %u KiB of GPU memory\n", kh1_natvb,
                  kh1_natvb == 2 ? "cached by address, 1 qword in 8 hashed" : kh1_natvb ? "cached by address, every word hashed"
                  : "parsed every frame", kh1_natvb_bytes >> 10);
+            vlog("kh1-vita: natvb13=%d (P13's one-bone runs %s)\n", kh1_vu1_natvb13,
+                 kh1_vu1_natvb13 && kh1_natvb ? "cached as P18's" : "parsed every frame");
             vlog("kh1-vita: natvbmap=%d (renderer A's map batches %s)\n", kh1_natvb_map,
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
