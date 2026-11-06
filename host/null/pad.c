@@ -102,6 +102,7 @@ typedef struct {
     int wait;         /* 2026-11-03: hold the script's clock here while there is no player (1), or
                        * 2026-11-04 until the title menu takes CIRCLE (2), until the load screen's
                        * slot list is open (3), until the load screen sees the card in slot 1 (4) */
+    int summon;       /* 2026-11-06: start summon N once at this line (-1: none) */
 } NullPadLine;
 
 static NullPadLine *null_pad_lines;
@@ -191,12 +192,24 @@ int kh1_null_pad_load(const char *path) {
         L.go = 0;
         L.vm = -1;
         L.wait = 0;
+        L.summon = -1;
         {
             int j = i;
             if (word(s, &j, w, sizeof w) && (strcmp(w, "waitplayer") == 0 || strcmp(w, "waittitle") == 0 ||
                                                       strcmp(w, "waitslots") == 0 || strcmp(w, "waitcard") == 0)) {
                 L.wait = strcmp(w, "waittitle") == 0 ? 2 : strcmp(w, "waitslots") == 0 ? 3 : strcmp(w, "waitcard") == 0 ? 4 : 1;
                 if (word(s, &j, w, sizeof w)) return fclose(f), bad(path, ln, "the wait steps take nothing after them", w) - 1;
+                for (k = 0; k < 4; k++) L.stick[k] = 128;
+                null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
+                null_pad_lines[n++] = L;
+                continue;
+            }
+            j = i;
+            if (word(s, &j, w, sizeof w) && strcmp(w, "summon") == 0) {
+                char *e2;
+                if (!word(s, &j, w, sizeof w)) return fclose(f), bad(path, ln, "summon N", s) - 1;
+                L.summon = (int)strtoul(w, &e2, 0);
+                if (*e2 || L.summon > 5) return fclose(f), bad(path, ln, "summon N: N 0-5", w) - 1;
                 for (k = 0; k < 4; k++) L.stick[k] = 128;
                 null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
                 null_pad_lines[n++] = L;
@@ -273,7 +286,7 @@ static int waited(int kind) {
 
 /* the line that holds at this frame (0: before the first, or no script: connected, nothing) */
 static const NullPadLine *now(void) {
-    static const NullPadLine idle = { 0, 0, 0, { 128, 128, 128, 128 }, 0, 0, 0, 0, 0, 0 };
+    static const NullPadLine idle = { 0, 0, 0, { 128, 128, 128, 128 }, 0, 0, 0, 0, -1, 0, -1 };
     static unsigned long held; /* the frames wait lines held the script's clock */
     static int waiting;        /* the last wait line that held it (1-based), for the trace */
     unsigned long fr = kh1_host_frame();
@@ -478,6 +491,23 @@ static void pos_trace(void) {
     vm_trace(f);
 }
 
+/* FRAME BUTTONS summon N (2026-11-06): starts summon N (0-5: Dumbo, Bambi, Genie, Tinker Bell, Mushu, Simba; the order of D_00304B00's names) the way the
+ * command menu's Summon list does (obj/plctl.nostrict.c func_0013e638's event 6: func_0013bb60 with the
+ * player), once, when the line is reached with a player in the field. It skips the list's own test
+ * (game/summon.c func_0013a910: the summon learnt, MP, battle mode, the party there), whose answer it
+ * prints, so a run can reach a summon's overlay (xs_*.x) without a pad route into a fight */
+s32 func_0013a910(s32 n);
+void func_0013bb60(void *o, s32 n);
+extern s32 D_00304B00[]; /* the summons' names (game/summon.c) */
+static void summon(const NullPadLine *L) {
+    static const NullPadLine *done;
+    if (L == done || !D_002E26A0[0]) return;
+    done = L;
+    printf("kh1-host: pad %lu summon %d (%s): the command menu would %s it\n", kh1_host_frame(), L->summon,
+           (const char *)(unsigned long)D_00304B00[L->summon], func_0013a910(L->summon) ? "allow" : "not allow");
+    func_0013bb60(D_002E26A0[0], L->summon);
+}
+
 int PlatPadRead(int socket, u8 *data) {
     const NullPadLine *L = now();
     pos_trace();
@@ -492,6 +522,7 @@ int PlatPadRead(int socket, u8 *data) {
     data[4] = L->stick[2];
     data[5] = L->stick[3];
     if (L->go) steer(L, data);
+    if (L->summon >= 0) summon(L);
     return 6;
 }
 int PlatVibSetActParam(int socket, int psize, u8 *profile, int dsize, void *data) { return 0; }
