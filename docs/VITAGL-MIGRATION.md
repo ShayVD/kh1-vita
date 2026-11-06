@@ -275,3 +275,27 @@ O motivo: nas cenas com P13, o thread do jogo era o limite (~44 ms por quadro, d
 Outras quedas do mesmo log (independentes do P13):
 - **Batalha (quadros ~10.400–11.950, 20–21 fps):** P0 ~480 ms e P18 ~250 ms no jogo. A thread da GPU fica a ~1550–1840 ms, com 1100–1330 ms nos comandos GL, e o jogo espera o GS worker 160–400 ms. Ali o limite é a submissão GL.
 - **Efeito de quebra no Dive (`xs_dh_break`, 16 fps):** ~83 mil envios GIF PACKED de ~15 qwords a cada 2 s. O GS worker fica a ~1790 ms (`w_block` ~920 ms) e o código do jogo a ~1270 ms.
+
+### 0.0.18 no aparelho: o teto atual e o próximo passo estrutural
+
+Os dois logs enviados rodaram com `natp13w=0`; o A/B do modo no worker não aconteceu. O P13 voltou ao nível da 0.0.16 (`nd_13` ~450–540 ms e escrita das unpacks ~140–175 ms a cada 2 s).
+
+Distribuição (janelas de 2 s):
+
+| Faixa | Janelas | Jogo | GS worker | GPU | Som (núcleo 3) |
+|---|---|---|---|---|---|
+| 20–26 fps | 44 | 1644 ms | 1346 ms | 1476 ms | ~730 ms |
+| 29+ fps | 37 | — | — | — | — |
+
+Nas cenas lentas, o thread do jogo divide-se entre ~1140 ms de DMA e programas VU1 (P13 ~700, P0, P18) e ~730 ms de código do jogo.
+
+**O teto:** os três núcleos de usuário ficam entre 65% e 90%, e o thread do jogo é o primeiro limite. Já foram descartados o fill rate (`rscale`), o compilador (o2; o3lto medido sem ganho), as esperas de GPU (zeradas com `pendgpu`) e o som (já no núcleo 3). O que resta são cortes de alguns por cento em pontos isolados.
+
+**O passo estrutural:** rodar o percurso das DMAs do VIF1 (com os programas VU1) numa thread própria, assíncrona como a DMA real do PS2.
+- O jogo só esperaria quando lê o estado de uma DMA (D_STAT/CHCR) ou ao fim do quadro.
+- Isso tira ~1100 ms a cada 2 s do thread do jogo nas cenas com P13 e de batalha.
+- Exige uma fila única para o GS. Hoje o thread do jogo também põe uploads grandes na fila do GS worker, e a ordem tem de ser mantida.
+- O worker dessa thread caberia no núcleo 3, com o som voltando para o núcleo 0.
+- Previsão: ~27–30 fps nas cenas com P13. Nas batalhas, ~25–28, porque ali a thread da GPU (~1550–1840 ms) vira o próximo limite.
+
+Observação: `gputime=1` cria uma thread que acorda a cada 0,5 ms acima da prioridade do jogo. É só para medir; nos testes de fps, deixe a opção desligada.
