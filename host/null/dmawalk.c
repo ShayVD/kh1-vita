@@ -486,26 +486,51 @@ static int nat_sum(const u32 *d, u32 nqw, u32 *s) {
     s[3] = nrec | (d[0] & 0xFF) << 24;
     return 1;
 }
+/* one pooled payload p of nqw qwords (end: the pool position after it) with its summary s (nat_sum's, or zeros) */
+static void nat_one(const u32 *p, u32 nqw, u32 end, const u32 *s) {
+    if (s[2] >> 17 & 1) {
+        u32 prim = kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
+        path1_packets += s[3] & 0xFFFFFF;
+        kh1_dma_nat_direct_n++;
+        if (!kh1_gs_nat_direct || !kh1_gs_nat_direct(prim, s[3] >> 24, p, nqw, end)) kh1_pool_free(end);
+        return;
+    }
+    kh1_dma_nat_mixed_n++;
+    kh1_gs_nat_pooled = 1;
+    kh1_gs_nat_free = end;
+    native_run(p, nqw, kh1_dma_natbulk);
+    kh1_gs_nat_pooled = 0;
+    if (kh1_gs_nat_done) kh1_gs_nat_done(end);
+    else kh1_pool_free(end);
+}
 /* two qwords a payload: the reference (w_native_ref's) and the summary (nat_sum's, or zeros) */
 static void w_native_dir(const u32 *a, const u32 *d, u32 n) {
     (void)a;
-    for (; n >= 2; n -= 2, d += 8) {
-        const u32 *p = (const u32 *)(unsigned long)d[0], *s = d + 4;
-        if (s[2] >> 17 & 1) {
-            u32 prim = kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
-            path1_packets += s[3] & 0xFFFFFF;
-            kh1_dma_nat_direct_n++;
-            if (!kh1_gs_nat_direct || !kh1_gs_nat_direct(prim, s[3] >> 24, p, d[1], d[2])) kh1_pool_free(d[2]);
-            continue;
-        }
-        kh1_dma_nat_mixed_n++;
-        kh1_gs_nat_pooled = 1;
-        kh1_gs_nat_free = d[2];
-        native_run(p, d[1], kh1_dma_natbulk);
-        kh1_gs_nat_pooled = 0;
-        if (kh1_gs_nat_done) kh1_gs_nat_done(d[2]);
-        else kh1_pool_free(d[2]);
+    for (; n >= 2; n -= 2, d += 8) nat_one((const u32 *)(unsigned long)d[0], d[1], d[2], d + 4);
+}
+/* 0.0.17 (natp13w=1): a P13 run's payload parsed here from the VU qwords the game thread copied after its room
+ * (host/port/vu1_draw.h kh1_vu1_p13_build), then handed on as w_native_dir's; a parse that fails frees its room */
+static void w_p13(const u32 *a, const u32 *d, u32 n) {
+    u32 *p = (u32 *)(unsigned long)d[0], s[4] = { 0, 0, 0, 0 };
+    (void)a;
+    (void)n;
+    if (!kh1_vu1_p13_build(p, d[1])) {
+        kh1_pool_free(d[2]);
+        return;
     }
+    if (kh1_dma_natdirect && !nat_sum(p, d[1], s)) s[0] = s[1] = s[2] = s[3] = 0;
+    nat_one(p, d[1], d[2], s);
+}
+static u32 *p13_get(u32 nqw, u32 *end) {
+    return kh1_dma_natref && kh1_gsq_on && kh1_pool_on ? kh1_pool_get(nqw, end) : 0;
+}
+static void p13_put(u32 *p, u32 outqw, u32 end) {
+    u32 r[4];
+    r[0] = (u32)(unsigned long)p;
+    r[1] = outqw;
+    r[2] = end;
+    r[3] = 0;
+    kh1_gsq_put(w_p13, 0, 0, r, 1);
 }
 static void nat_put(const u32 *p, u32 nqw, u32 end) {
     u32 r[8];
@@ -588,6 +613,8 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_draw = path1_draw;
             kh1_vu1_draw_room = path1_room_at;
             kh1_vu1_draw_take = path1_take;
+            kh1_vu1_p13_get = p13_get;
+            kh1_vu1_p13_put = p13_put;
         }
         if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17) kh1_gsq_put(w_path1, 0, 0, 0, 0);
         kh1_vif1_code(w);

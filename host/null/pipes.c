@@ -75,6 +75,8 @@ static int tex_ok, tex_look = 1; /* tex_look: a transfer since the last lookup *
  * its answer (lt_ok: one since the frame op), and pal_look: a CLUT load since the palette's last check */
 static int lt_ok, pal_look = 1;
 static u32 lt_lo, lt_hi, lt_stamp, lt_tgt;
+/* 0.0.14: config.txt rscale=, the view's targets' (3D, display, Z as colour) resolution scale; 1 the PS2's size */
+f32 kh1_render_scale = 1.0f;
 int kh1_pipes_texskip = 1; /* config.txt texskip=, host KH1_HOST_TEXSKIP: 0 looks every time as before */
 int kh1_pipes_texver = 2; /* 2026-11-03: config.txt texver=, host KH1_HOST_TEXVER: 0 checks a stamp miss's words as before,
                            * 1 adds the content versions, 2 the blocks' content hashes */
@@ -386,7 +388,7 @@ static void r_state(const u32 *a, const u32 *d, u32 nqw) {
     w = d + sizeof rec_r / 4;
     memcpy(&rec_r, d, sizeof rec_r);
     kh1_drawstate_of(&rec_r, &last_d);
-    kh1_target_of(rec_r.frame_lo, rec_r.frame_hi, rec_r.zbuf_lo, rec_r.zbuf_hi, rec_r.test_lo, w[0], w[1], w[2], w[3], &c43, 1.0f,
+    kh1_target_of(rec_r.frame_lo, rec_r.frame_hi, rec_r.zbuf_lo, rec_r.zbuf_hi, rec_r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale,
                   &last_p);
 }
 

@@ -1333,8 +1333,11 @@ static void dump_run(u32 pc) {
     fclose(f);
 }
 
+/* 0.0.10: P13's sampled runs split: the chain written into VU memory, then nd_13's parse (with its hand-off) */
+u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us;
 static void start_run(u32 pc) {
     int prog;
+    u32 p13t;
     top = tops;
     itop = itops;
     if (dbf) { dbf = 0; tops = base; }
@@ -1342,7 +1345,13 @@ static void start_run(u32 pc) {
     settle();
     if (kh1_vu1_dump_dir && kh1_vu1_dump_every) dump_run(pc);
     prog = kh1_vu1_tr && !kh1_vu1_verbose ? tr_find() : -1;
+    p13t = run_timed && kh1_vu1_clock && prog >= 0 && tr_progs[prog].num == 13 ? kh1_vu1_clock() : 0;
     if (nc_n && !(prog >= 0 && kh1_vu1_draw && nc_reader(tr_progs[prog].num))) nc_flush(); /* natchain: VU memory as before */
+    if (p13t) { /* 0.0.10: P13 is no natchain reader: the held unpacks are written into VU memory first */
+        u32 now = kh1_vu1_clock();
+        kh1_vu1_p13_flush_us += (now - p13t) * KH1_TIME_EVERY;
+        p13t = now;
+    }
     if (prog >= 0 && kh1_vu1_tr == 2) {
         tr_check(prog, pc);
         return;
@@ -1360,6 +1369,7 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 4 && kh1_vu1_draw_p0 && nd_0(pc, 1)) ||
                                 (tr_progs[prog].num == 100 && kh1_vu1_draw_gum && nd_gum(pc, 0)) ||
                                 (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)));
+        if (p13t) kh1_vu1_p13_parse_us += (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY; /* nd_13 with its hand-off */
         if (nc_n) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the run */
         if (tr_progs[prog].num == 10 && pc == 0) nd_10_setup(); /* the RGBAQ its kick sets, for nd_10's payload */
         if (!ran && kh1_vu1_natcheck && (tr_progs[prog].num == 0 || tr_progs[prog].num == 4)) { /* KH1_HOST_NATCHECK */

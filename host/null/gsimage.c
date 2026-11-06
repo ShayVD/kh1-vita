@@ -151,15 +151,24 @@ static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
  * copy, waiting only until the worker has run the last op that reads that copy (`pos`, normally long done), not
  * for every op put so far.  The kept copy of the same rectangle, when another, is no longer offered for the
  * compare (`keyed` 0) but stays as it is for the ops that may still read it */
+/* 0.0.19: the op for the same bytes again, put by the walker in order with the sends (kh1_walkq_put) */
+static void j_big(const u32 *b, const u32 *d, u32 n) {
+    (void)d;
+    (void)n;
+    kh1_gsq_put(w_load_big, b, 8, 0, 0);
+    big[b[7]].pos = kh1_gsq_pos();
+}
 static int load_big(const u32 *a, const void *src) {
-    u32 i, k = BIG_KEPT, b[8];
+    u32 i, k = BIG_KEPT, b[8], same = 0;
     for (i = 0; i < BIG_KEPT; i++)
         if (big[i].copy && big[i].keyed && big[i].bytes == a[5] && big[i].k[0] == a[0] && big[i].k[1] == a[1] &&
             big[i].k[2] == a[2] && big[i].k[3] == a[3] && big[i].k[4] == a[4]) k = i;
     if (k < BIG_KEPT && kh1_bytes_same(big[k].copy, src, a[5])) {
         kh1_gs_loads_same++;
+        same = 1;
     } else {
         u32 old = k;
+        kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and big[k].pos the game thread's (the walker done) */
         for (i = k = 0; i < BIG_KEPT; i++)
             if (!big[i].copy || (big[k].copy && big[i].use < big[k].use)) k = i;
         if (big[k].copy) kh1_gsq_wait(big[k].pos); /* no op still reads this copy */
@@ -182,11 +191,20 @@ static int load_big(const u32 *a, const void *src) {
     for (i = 0; i < 6; i++) b[i] = a[i];
     b[6] = big[k].gen;
     b[7] = k;
+    if (same && kh1_walkq_on) {
+        kh1_walkq_put(j_big, b, 8, 0, 0);
+        return 1;
+    }
     kh1_gsq_put(w_load_big, b, 8, 0, 0);
     big[k].pos = kh1_gsq_pos();
     return 1;
 }
 
+/* 0.0.19: a small upload's op, put by the walker with the bytes the game thread copied into the walk queue */
+static void j_load(const u32 *a, const u32 *d, u32 n) {
+    (void)n;
+    kh1_gsq_put_bytes(w_load, a, 6, d, a[5]);
+}
 int PlatGsExecLoadImage(void *lp, void *src) {
     const u32 *q = (const u32 *)lp;
     u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[6];
@@ -209,6 +227,7 @@ int PlatGsExecLoadImage(void *lp, void *src) {
             kh1_gs_load_bytes += a[5];
             return 0;
         }
+        kh1_walk_sync(KH1_WALK_SYNC_GS);
         kh1_gsq_sync();
         kh1_gs_loads_same += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)src, a[5]);
         if (kh1_vu1_clock) kh1_gs_load_us += kh1_vu1_clock() - t0;
@@ -216,7 +235,8 @@ int PlatGsExecLoadImage(void *lp, void *src) {
         kh1_gs_load_bytes += a[5];
         return 0;
     }
-    kh1_gsq_put_bytes(w_load, a, 6, src, a[5]);
+    if (kh1_walkq_on) kh1_walkq_put(j_load, a, 6, src, a[5]); /* 0.0.19: the bytes copied for the walker */
+    else kh1_gsq_put_bytes(w_load, a, 6, src, a[5]);
     return 0;
 }
 
@@ -226,6 +246,7 @@ int PlatGsExecStoreImage(void *sp, void *dst) {
     u32 sx = q[12] & 2047, sy = q[12] >> 16 & 2047, w = q[16] & 0xFFF, h = q[17] & 0xFFF;
     u32 n = psm_size(psm), x, y, i;
     u8 *d = (u8 *)dst;
+    kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: every send walked */
     kh1_gsq_sync(); /* session 141: every send before it drawn into the model */
     if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u) return 0; /* a PSM the model does not have */
     for (y = 0; y < h; y++)

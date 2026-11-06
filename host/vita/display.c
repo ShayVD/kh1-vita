@@ -28,7 +28,7 @@
 #include <psp2/display.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/processmgr.h>
-#include <vita2d.h>
+#include "vgl_ui.h"
 #include "common.h"
 #include "gsregs.h"
 #include "gsmem.h"

@@ -1,0 +1,363 @@
+# Plano de migração GXM → vitaGL
+
+Branch existente: `feat-vitaGL`. A biblioteca é o submódulo `third_party/vitaGL` (fork ggdrn/vitaGL-KH1, fixado no commit `d9bf1b6` da `master`); `VITAGL=` aponta para outro checkout. Não fazer commits nela.
+
+## Sequência
+
+1. Inventariar APIs, recursos e as 12 operações da lista de comandos.
+2. Implementar um backend vitaGL para essa lista, mantendo os modelos testados de geometria, materiais, textura, blending, profundidade e DATE.
+3. Substituir a apresentação e a UI vita2d para usar o mesmo contexto vitaGL.
+4. Compilar a biblioteca local e ligar o port a ela, excluindo o backend GXM anterior do VPK.
+5. Rodar testes, verificar o link e gerar o VPK 0.0.4, preservando 0.0.3 como referência.
+6. Comparar no hardware: cena/save/câmera idênticos, cache aquecido, FPS real, tempos de CPU, waits, memória e regressões visuais.
+
+## Mapeamento das operações
+
+| Operação atual | Implementação vitaGL |
+| --- | --- |
+| BEGIN_SCENE | FBO + textura RGBA8, depth/stencil compartilhado, viewport |
+| END_SCENE | submissão/flush da cena pela biblioteca |
+| TEX_UPLOAD | textura GL, formatos RGBA/1555/indexados e cache |
+| PAL_FILL | paletas das texturas indexadas |
+| PAL_READBACK | sincronização + leitura do target e conversão CLUT |
+| TARGET_UPLOAD | atualização dos blocos GS que pertencem ao target |
+| BLIT | cópia de retângulos entre targets, com sincronização explícita |
+| SET_PROGRAMS | shaders Cg pela vitaGL, programas GL e estados fixos |
+| SET_TEXTURE | texture binding, filtro e endereçamento |
+| SET_REGION | glScissor |
+| SET_UNIFORMS | uniforms de fragmento, transformação e matrizes nativas |
+| DRAW | atributos dos vértices, glDrawArrays/glDrawElements U16/U32 |
+
+## Outros recursos
+
+| GXM/vita2d atual | vitaGL |
+| --- | --- |
+| shader patcher | glCreateShader(Cg), glCompileShader, glLinkProgram |
+| cache GXP do port | cache vitaGL separado, preservando o anterior |
+| blend program variants | glBlendEquationSeparate, glBlendFuncSeparate, glColorMask |
+| depth compare/write | glDepthFunc, glDepthMask |
+| DATE | stencil clear/setup/test e amostragem da cor anterior |
+| GS programmable blend/FBMSK | Cg __nativecolor, preservando semântica; não substituir silenciosamente por blend aproximado |
+| vertex streams | atributos intercalados e buffers GL |
+| 3 buffers de profundidade | renderbuffers compartilhados por grupo de targets |
+| GPU memory/vertex cache | alocadores vitaGL, com fences/finish antes de reutilizar |
+| apresentação/vblank | vglSwapBuffers; pacing do jogo preservado |
+| FPS/menu/textos de UI | primitivas GL e rasterização PGF do SDK |
+| watchdog/screenshots | mesmos contadores; medições não disponíveis devem ser identificadas, nunca inventadas |
+
+## Pontos que exigem cuidado
+
+- vitaGL usa GXM internamente; a migração elimina as chamadas diretas do backend do port, não o driver do console.
+- Só um contexto deve controlar renderer, apresentação e UI. As threads precisam serializar sequências GL inteiras.
+- O eixo Y, o intervalo de Z e WPOS precisam manter o resultado dos shaders e das leituras dos targets.
+- Anexar o mesmo renderbuffer deve compartilhar profundidade de fato. A implementação local atual precisa ser auditada: o descriptor de renderbuffer, por si só, não basta.
+- Texturas indexadas e alpha de PS2 não podem ser expandidos com regras diferentes das do renderer existente.
+- Não habilitar fast-math na lógica do jogo nem speedhacks de descarte de pixels como parte da migração.
+- Um VPK compilado não comprova correção gráfica nem melhora de FPS no aparelho.
+
+## Validação exigida
+
+Cobertura das 12 operações; shaders e geometria nativa; transferências/alpha/CLUT; UI; defaults do build; link com vitaGL local; ausência do objeto GXM legado no link; integridade do VPK; saves e dados preservados. As alterações da vitaGL ficam no fork `ggdrn/vitaGL-KH1` (commitadas em branch própria e integradas na `master` por PR). O commit usado fica em `build/deps/vitagl.json`.
+
+## Implementação 0.0.4
+
+`host/vita/vitagl.c` executa as 12 operações pela API vitaGL. Os nomes `KH1Gxm*` e `kh1_vita_gxm_*` permanecem como ABI do recorder e dos contadores. `host/vita/gxm.c` é referência histórica e continua disponível para testes antigos, mas é excluído do alvo Vita. A UI em `vgl_ui.c` conserva nomes de funções `vita2d_*` por compatibilidade dos chamadores; são implementações GL próprias. Apenas o rasterizador PGF/atlas CPU de libvita2d foi reaproveitado, em `third_party/vita2d-font`, com licença MIT. Não há link com libvita2d.
+
+A saída permanece 960×544 sem MSAA. Os tamanhos internos continuam definidos pelo recorder (no log de referência: main 678×384 e display 678×448). A migração não reduz a resolução nem altera a lógica de emulação VU1. Há pools vitaGL de 48 MiB de RAM e 48 MiB de CDRAM, ring de vértices mapeado e arena nativa de 16 MiB. O contexto é serializado entre a thread do renderer e a apresentação/UI.
+
+As texturas mantêm RGBA8, 1555, P8/P4 e CLUT nativos. FBOs usam texturas lineares com stride consultado na biblioteca. Cópias, readbacks, snapshots DATE e feedback de target usam sincronização explícita. O adaptador de Cg separa uniforms de vertex/fragment e aplica escala das views sem expandir texturas indexadas. Os shaders conservam `__nativecolor` para blending programável/FBMSK. A correção desses shaders no compilador e GPU do Vita ainda precisa ser observada.
+
+### Alterações locais da biblioteca
+
+Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. Até a 0.0.20, estas alterações eram um patch sem commit (`patches/vitagl-kh1.patch`). Agora estão no fork [ggdrn/vitaGL-KH1](https://github.com/ggdrn/vitaGL-KH1), no commit `1b4f1c3` da branch `kh1-port` (PR para a `master`). A `kh1-port` foi mesclada na `master` (`d9bf1b6`), o commit fixado pelo submódulo `third_party/vitaGL`.
+
+- `vglBindSharedDepthBuffer`: três grupos de profundidade/stencil compartilhados entre FBOs; evita liberar a memória como se cada FBO a possuísse. Passes de profundidade descartável usam o grupo auxiliar.
+- `vglTexturePalettePointer`: paleta mapeada emprestada, sem transferir sua propriedade ao objeto de textura.
+- `vglGetBufferDataPointer`: acesso CPU ao VBO para o cache nativo, evitando recópia da arena a cada draw.
+- `vglGetTextureStride`: stride real das texturas RGBA/A8 mapeadas.
+- `glFlush`: encerra a cena sem reabrir uma vazia. `glFinish` aguarda também as cenas já submetidas.
+- `glViewport`: preserva os meios pixels em dimensões ímpares.
+
+`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
+
+### Mapeamento completo e verificações
+
+`python3 scripts/audit_vitagl_backend.py --elf out/vita/kh1.elf` inventaria as 41 APIs GXM diretas usadas pelo backend anterior, verifica as 12 operações e as quatro extensões exportadas pela biblioteca local, e identifica a origem dos símbolos gráficos no executável. O relatório detalhado fica em `build/reports/vitagl-audit.json`. Passaram os testes do adaptador de shaders, gerador Cg, formatos de textura, geometria nativa e agrupamento de logs. O teste do adaptador verifica amostragem, nomes de uniforms, preservação de `__nativecolor` e limites de buffer.
+
+### Limites e próximo teste no aparelho
+
+Os uploads pendentes usam o caminho CPU por blocos GS, preservando máscaras e swizzle. O caminho GPU antigo (`pendgpu`) não foi reimplementado nesta etapa. O polling de notificações por cena (`gputime`) foi desativado explicitamente; o log mantém tempos de CPU de submissão/finish e contadores de espera. Isso exige comparação real com 0.0.3 e pode afetar performance.
+
+No Vita: conferir inicialização/UI, ordem e orientação dos targets, texto/CLUT, DATE/transparências, profundidade/sombras e modelos com skinning. Repetir a mesma cena de 0.0.3 com cache frio e aquecido e guardar `kh1.log` antes de reiniciar. Compilar/ligar/empacotar não demonstra aumento de FPS. O hash do overlay PT-BR `wm.x` continua exigindo validação própria.
+
+### Callbacks da fila de exibição (0.0.6)
+
+`vglSetDisplayCallback` e `display_queue_callback` rodam na thread do sistema `SceGxmDisplayQueue`, que tem só 4 KiB de pilha. A 0.0.5 registrava a amostragem do framebuffer exibido a partir dela. `kh1_vita_log` → `vpk_logv` reserva 4,6 KiB na pilha para a mensagem, e por isso o jogo travava no primeiro quadro. O psp2core mostrou data abort em `vsnprintf` nessa thread, com SP abaixo da base da pilha. Nesses callbacks é proibido fazer log, `printf`, `vsnprintf` ou usar buffers grandes na pilha. O callback só grava o resultado. `kh1_vgl_flush_samples` (chamado em `vita2d_swap_buffers`) publica a amostra. O erro de `sceDisplaySetFrameBuf` é registrado em `vglSwapBuffers`.
+
+Para analisar um `psp2core-*.psp2dmp`: ele é um ELF core em gzip. Na nota `THREAD_INFO`, cada thread usa 0xC8 bytes. O motivo da parada fica em +0x74 (0x30004 = data abort) e o PC em +0x9C. A nota `THREAD_REG_INFO` contém r0–r15. Subtraia do PC/LR a diferença entre a base de código informada no `kh1.log` e 0x81000000, e use `arm-vita-eabi-addr2line` com `build/work/vita/kh1.elf`.
+
+### Performance: fences por cena (0.0.7)
+
+Log da 0.0.6 no aparelho: em cenas 3D, a mediana foi de 21,6 quadros/s (a 0.0.3, com GXM legado, ficava em 16,8). Por janela de 2 s:
+
+| Thread (núcleo) | Ocupada | Esperando |
+| --- | ---: | ---: |
+| jogo (0) | ~1290 ms | ~500 ms pelo GS worker |
+| GS worker (1) | ~1970 ms | ~470 ms pela thread da GPU |
+| GPU / gravação (2) | ~2015 ms (saturada) | — |
+
+Na thread da GPU, `submit` ocupa ~1450 ms. Desses, ~560 ms são esperas por **leitura da CLUT** (uma por quadro, ~12 ms cada). O backend vitaGL usava `glFinish()` em `wait_scene`. Isso esperava todas as cenas 3D enviadas, e não só a cena que desenhou a CLUT. O backend legado esperava apenas aquela cena, por notificação (session 151).
+
+0.0.7: o vitaGL expõe `vglGetSceneFence`/`vglSceneFenceDone`/`vglWaitSceneFence`. Eles usam o `query_fence`, que a própria vitaGL já grava ao fim de cada cena. O backend guarda o fence de cada número de cena em `END_SCENE`. `wait_scene` e `snapshot_of` esperam só a cena necessária (se ela ainda estiver aberta, fazem `glFlush` antes). Os draws DATE agora marcam `snapshot.used`. Antes, o `glFinish` encobria a falta dessa marcação. `gpu parts` agora mede também a montagem da lista de chamadas (part 0) e a cópia do ring de vértices (part 1).
+
+Próximo gargalo esperado: o GS worker (~1500 ms de trabalho real por 2 s: `w_block`, `w_qwords`, `w_load*`, a busca de texturas). Esse trabalho não é da vitaGL.
+
+### Resultado da 0.0.7 no aparelho e 0.0.8
+
+Comparação entre a 0.0.6 e a 0.0.7 em cenas 3D (`analyze_vita_log.py`; 130 e 154 janelas): a mediana subiu de **21,6 para 24,4 imagens/s** (+13%), e o mínimo foi de 6,0 para 13,9. As esperas por leitura da CLUT caíram de ~560 ms para 0–100 ms a cada 2 s. Parte delas passou para o início do quadro (0–100 ms), como esperado.
+
+As janelas lentas da 0.0.7 continuam com a thread da GPU (~2000 ms) e o GS worker (~1700–2000 ms) saturados. Por 2 s, na thread da GPU:
+
+| Item | ms |
+| --- | ---: |
+| submit | ~1100–1300 |
+| cópia do ring de vértices (memória sem cache) | 150–240 |
+| draws | 200–400 |
+| cenas | ~100 |
+| transferências | ~200 |
+| escrita das uploads em targets pela CPU (*slot capture*: ~64 mil blocos, o mesmo conteúdo a cada quadro) | ~370 |
+
+Além disso, as threads de som (prioridade 0x9c, acima das do jogo) consomem ~700 ms de CPU a cada 2 s e preemptam a GPU e o GS worker.
+
+0.0.8 (só o backend): a localização de `u_m[...]` fica em cache por programa (antes era `snprintf` mais uma busca por nome a cada draw nativo). Os estados `glUseProgram`, blend/depth/mask, stencil e cull só são reenviados quando mudam (o cache é zerado a cada quadro, porque a UI/apresentação mexe nesses estados entre quadros).
+
+Ficou de fora: usar memória com cache para o ring de vértices. O SDK não oferece writeback de dcache em modo usuário, e sem isso a GPU pode ler vértices antigos.
+
+### Resultado da 0.0.8 e 0.0.9
+
+0.0.8 no aparelho (294 janelas 3D): mediana de **24,8 imagens/s** (contra 24,4 na 0.0.7). O tempo nos draws caiu de ~200–310 para ~170 ms a cada 2 s. Dois perfis de gargalo:
+
+- **Cena estável (~24,8 fps), limitada pela thread do jogo:** nenhuma thread espera outra, e o jogo passa 1225 ms nos DMA walks mais 774 ms no código do jogo. O P13 (skinning) gasta 758 ms (501 mil vértices, 159 mil somados na CPU). O `natskin` foi desligado quando o GS worker e a thread da GPU eram o gargalo. Com `natref=1` e com essas threads folgadas, vale um novo A/B: `natskin=1` no `config.txt`.
+- **Janelas lentas (20–23 fps):** a parte "scenes" sobe para ~525–585 ms, que são os `pend_flush` no início das cenas. São ~240 ms de escrita no *slot capture* e até ~310 ms esperando a GPU liberar esse target.
+
+0.0.9:
+- O ring de vértices é copiado em blocos NEON de 64 bytes. O log mostra `vertex copy: N KiB, M MB/s`.
+- Amostragem de `pend_write` (1 bloco inteiro a cada 32): `pend split: read / convert+store / all of the flush` por bloco. Ela diz onde estão os ~4,5 µs por bloco antes de mudar o algoritmo.
+
+### A/B do natskin (aparelho, build 0.0.8) e 0.0.10
+
+As duas capturas são da 0.0.8; a 0.0.9 não foi instalada. Comparação só das janelas com P13 ≥ 200 ms (Sora na tela):
+
+| | natskin=0 (63 janelas) | natskin=1 (36 janelas) |
+| --- | ---: | ---: |
+| imagens/s (mediana) | **24,8** | 23,8 |
+| P13 na thread do jogo | 737 ms | 635 ms |
+| cópia de vértices (thread da GPU) | 153 ms | 251 ms |
+| thread da GPU | 1610 ms | 1991 ms |
+| GS worker | 1783 ms | 1981 ms |
+
+Com `natskin=1` o modelo do Sora fica corrompido no backend vitaGL. O trabalho só passa para as outras duas threads, que saturam. **Mantenha `natskin=0`.**
+
+O P13 custa ~1,5 µs por vértice. Ele não é leitor do natchain (`nc_reader`: 18/11/10/0/4), então cada execução grava as unpacks retidas na memória da VU (`nc_flush`) antes do `nd_13`. Depois o `nd_13` relê da memória da VU, monta em `nd_buf` e copia para o GS worker. A 0.0.10 mede essa divisão nas execuções amostradas (`P13 split: N ms writing the held unpacks into VU memory, M ms nd_13`). Se a gravação na VU dominar, o próximo passo é fazer o P13 ler direto do chain, como os outros programas nativos.
+
+### Medições da 0.0.9 (aparelho) e 0.0.11
+
+Capturas da 0.0.9, nas janelas com P13 (Sora): `natskin=0` 23,9 contra `natskin=1` 22,8 imagens/s. O natskin continua mais lento e corrompe o modelo.
+
+- **A cópia NEON piorou:** ~124 MB/s (~32 MB a cada 2 s, ~250 ms) contra ~153 ms do `memcpy` na 0.0.8. Revertida na 0.0.11.
+- **`pend split`** (medianas): leitura ~1,95 µs, conversão+escrita ~3,7 µs, ~5,4 µs por bloco no flush inteiro (cada amostra inclui ~0,7 µs de leitura do relógio). A leitura era um `memcpy` de 256 bytes da cópia do GS (4 MB), dominado por misses de cache.
+
+0.0.11: o `pend_write` lê o bloco direto na cópia (`kh1_gsmem_snap_block`, sem copiar para a pilha). O flush faz prefetch do bloco dois à frente (`kh1_gsmem_snap_prefetch`). Cada linha de 8 pixels vai para o target em duas escritas NEON de 16 bytes, no lugar de uma chamada `memcpy` de 32 bytes. Continuam as medições `pend split`, `vertex copy` e `P13 split`.
+
+### 0.0.12 no aparelho e 0.0.13: o som no quarto núcleo
+
+Log da 0.0.12 (o merge com a main): mediana de 24,4 imagens/s em 156 janelas 3D. A mediana muda de sessão para sessão conforme as cenas jogadas (a 0.0.11 deu 27,8 em outro trecho). Os ajustes de 5–10% numa thread não aparecem, porque **as três threads estão perto de 100%** e se revezam como gargalo. Nas 155 janelas classificadas:
+
+| Gargalo | Janelas |
+| --- | ---: |
+| thread da GPU | 73 |
+| thread do jogo (P13) | 33 |
+| GS worker | 20 |
+| limite de 30 fps (vblank) | 18 |
+| GPU (hardware) | 11 |
+
+A GPU fica quase sempre ociosa.
+
+O som (ticks ~240, mixer ~420–500, saída ~55 ms a cada 2 s) roda **acima** da prioridade do jogo (`sndprio=-4`) e em qualquer um dos núcleos 0–2. São ~35% de um núcleo tirados das três threads saturadas (200–480 preempções por janela cada).
+
+0.0.13:
+- **`sndcore=3` (novo padrão):** as três threads de som vão para o quarto núcleo (`SCE_KERNEL_CPU_MASK_SYSTEM`, compartilhado com o sistema). Se o sistema recusar a máscara, voltam para os núcleos 0–2 e o log avisa. A linha `threads:` mostra o núcleo em que rodaram, e a linha `sound:` conta os buffers curtos. Se o som falhar, `sndcore=-1` volta ao comportamento anterior.
+- **`pend_write` com NEON:** no formato CT32, cada par de linhas de um bloco são 16 palavras seguidas, então a conversão faz 4 pixels por vez, com o alfa calculado (2a, 2a−1, 255) e sem tabela. Validado no host contra o caminho escalar (200 mil blocos e os 256 alfas). Na inicialização confere o layout e a tabela; se não baterem, usa o caminho anterior. O log diz qual está em uso (`kh1-vgl: target uploads:`).
+
+### 0.0.13 no aparelho e 0.0.14: teste de resolução e tempo de GPU
+
+0.0.13:
+- O núcleo 3 foi **recusado** (`0x80028025`), e o som voltou sozinho para os núcleos 0–2. Na 0.0.14 o padrão volta a ser `sndcore=-1`.
+- A conversão NEON funcionou: conversão+escrita de ~3,7 → ~1,8 µs por bloco, e as escritas de ~300 → ~135 ms a cada 2 s.
+- 200 das 377 janelas ficaram em ~15 imagens/s numa cena. Nela, a thread da GPU espera ~470 ms a cada 2 s para escrever no *slot capture* (61 esperas, ~7,6 ms cada), porque a cena que usou esse target ainda não terminou na GPU.
+
+0.0.14:
+- **`rscale=` no config.txt** (0,25–2,0; padrão 1,0): escala da resolução dos targets da vista (3D, display, Z como cor). O 3D hoje tem ~678×384, a resolução do PS2 com a vista larga. Só a apresentação é escalada para 960×544. O slot capture, o off-screen, o filme e a CLUT mantêm o tamanho do PS2, porque as uploads e os blits da CPU os endereçam por pixel do GS. O backend lê esses targets como textura com a escala (`Target.sc`).
+- **`gputime=1`** passa a funcionar no vitaGL: uma thread consulta o fence a cada 0,5 ms, e o log mostra `gpu busy: N ms of the window with work queued`. Se ficar perto de 2000 ms, a GPU é o gargalo; se ficar bem abaixo, a espera vem da ordem das cenas.
+
+### 0.0.14 no aparelho e 0.0.15: a CPU é o gargalo; uploads do slot capture pela GPU
+
+Logs da 0.0.14 com `rscale=1`, `0.5` e `0.25`, no trecho inicial do jogo:
+- **A resolução não muda nada.** Nas três escalas, a mediana de fps e os custos de cada faixa de fps são iguais (por exemplo, 28–29 fps nas janelas boas e 18–21 nas cenas pesadas). A GPU não limita o fill rate. O gargalo é a CPU e a ordem entre as threads.
+- **`gputime=1` não rodou na 0.0.14:** `kh1_vita_gxm_init` zerava a opção. Corrigido na 0.0.15.
+- **Carga por quadro a 30 fps** (trecho de ~29,8 fps):
+
+  | Núcleo | Carga por quadro |
+  |---|---|
+  | 0 | jogo 27,1 + som (tick) 4,1 = 31,2 ms |
+  | 1 | GS worker 26,9 + mixagem do som 6,6 = **33,5 ms** |
+  | 2 | GPU/gravação 25,8 + saída de som 1,0 = 26,8 ms |
+
+  O orçamento é de 33,3 ms por núcleo. O núcleo 1 está no limite, e o total fica em ~98% dos três núcleos.
+- **Cenas a 18–21 fps:** a thread da GPU espera ~11,5 ms por quadro para escrever no slot capture (39 esperas a cada 2 s, 449 ms). O GS worker espera a thread da GPU (674 ms), e o jogo espera o GS worker (645 ms). A espera do slot capture trava as três threads em cadeia.
+
+Previsão (a carga por quadro de cada núcleo, mais as esperas):
+- Sem a espera do slot capture, a cena pesada fica limitada pelo núcleo 1: GS worker 30,8 + mixagem 6,6 = 37,4 ms, ou **~26–27 fps**. O núcleo 0 fica em ~34,6 ms (~29 fps).
+- Para 30 fps estáveis nessa cena, faltam ~4 ms por quadro no núcleo 1. As opções:
+  - mixagem do som no núcleo 3 (−6,6 ms; requer o plugin de kernel CapUnlocker, com `sndcore=3`);
+  - menos trabalho no GS worker (`w_block` 507 ms, peças de imagem dos blocos guardados 243 ms a cada 2 s).
+
+0.0.15:
+- **`pendgpu=1` (padrão) no backend vitaGL:** quando o target ainda está em uso na GPU, os blocos inteiros pendentes são convertidos numa cópia de staging (três por target, reaproveitadas depois do fence) e desenhados no target por uma cena de cópia (`kh1_vgl_copy_tris`, shader de UI sem tint, sem blend). A cópia fica na fila da GPU depois da cena anterior, e a CPU não espera. Isso vale só no início do quadro e no início de uma cena; blocos parciais e targets escalados ficam no caminho da CPU. O log de uploads conta essas cópias em `uploads into targets the GPU wrote (pendgpu=1)`, e `pendgpu=0` volta ao caminho antigo.
+
+### 0.0.15 no aparelho e 0.0.16
+
+Rodada 1 (`pendgpu=1`) e rodada 3 (`pendgpu=1` + `sndcore=3` com o plugin CapUnlocker):
+- **O caminho de upload pela GPU funcionou:** ~260 cópias pela GPU por sessão, **zero esperas** no slot capture e nenhum erro visual relatado.
+- **Núcleo 3 liberado com o CapUnlocker:** as três threads de som rodam no núcleo 3 (`mask 80000`). A mediana de fps sobe de 24,8 (rodada 1) para 26,3, e 50% das janelas ficam em ≥26 fps (antes, 39%). Nas cenas boas, o thread do jogo agora sobra ~400 ms a cada 2 s em espera de vblank.
+- **As janelas lentas restantes (18–24 fps) são as cenas com P13** (personagens com skinning de vários ossos). O limite é o thread do jogo, a ~44 ms por quadro:
+
+  | Parte | Custo a cada 2 s |
+  |---|---|
+  | P13 | ~580–670 ms (escrita das unpacks na memória VU ~150; `nd_13` ~390–470, com ~60 de entrega) |
+  | uploads grandes inalteradas (só a comparação) | ~230 ms |
+  | P0 | ~200 ms |
+  | código do jogo | ~800 ms |
+
+  Nessas cenas, o GS worker (~1350 ms) e a thread da GPU (~1450 ms) ainda têm folga.
+- **Previsão:** para 30 fps, o thread do jogo precisa cair ~11 ms por quadro. Levar o trabalho pesado do `nd_13` (as matrizes, a soma dos ossos e a montagem do payload) para o GS worker tiraria ~10 ms por quadro do jogo e poria ~8 ms no worker, ainda abaixo do limite: **~28–30 fps** nas cenas com P13.
+
+0.0.16:
+- `sndcore=3` volta a ser o padrão. Com o CapUnlocker o sistema aceita; sem ele, as threads voltam sozinhas para os núcleos 0–2.
+- A linha `P13 split` passa a contar execuções, matrizes, inversas e produtos de referência do `nd_13`, para medir o peso da parte de matrizes antes de mover o trabalho para o worker.
+
+### 0.0.17: o parse do P13 no GS worker (`natp13w=1`)
+
+O motivo: nas cenas com P13, o thread do jogo era o limite (~44 ms por quadro, dos quais ~15 ms do P13), enquanto o GS worker e a thread da GPU ficavam ~30% ociosos.
+
+- **Thread do jogo:** passa pelo stream em modo "seco" (`nd13_core` com `dry=1`). Calcula o estado que a execução deixa (os três slots, vi06/vi08/vi09, o tamanho exato do payload, a contagem de matrizes) e as checagens que os próprios bits decidem: contagem de ossos de 0 ou acima de 8, mais de 32 matrizes, peso ≤ 0 e buffer cheio. Ao mesmo tempo, marca num bitmap cada qword da memória VU que o parse completo leria. Depois reserva no pool o payload mais esses qwords (em trechos contíguos com o endereço) e enfileira o op `w_p13`.
+- **GS worker:** `kh1_vu1_p13_build` reconstrói os trechos numa imagem própria da memória VU e roda o parse completo, com workspace próprio para matrizes, inversas e Q. Em seguida entrega o payload pelo caminho natdirect/natref (`nat_one`, o mesmo corpo de `w_native_dir`).
+- **Falhas:** as que só a soma decide (referência sem inversa, v.w não positivo; nenhuma vista até hoje) descartam o desenho daquela execução no worker. O log as conta em `P13 on the GS worker: ... N failed`.
+- **Sem pool**, com `KH1_HOST_NATCHECK` ou com `natp13w=0`, o parse fica no thread do jogo como antes.
+- **Teste:** `tests/host/vu1p13w_test.c`, com 4000 execuções aleatórias (cargas de slot, base da paleta, índices, entradas de paleta, de 1 a 4 ossos e casos que devem falhar). Payload, slots, vi, I, tpc e memória VU ficam idênticos nos dois caminhos, NEON e escalar.
+- **Previsão:** o thread do jogo deve cair ~8–10 ms por quadro nas cenas com P13. O worker ganha o parse (~350–400 ms a cada 2 s) e fica perto de 1750 ms, ainda abaixo do limite. Esperado: ~27–30 fps nessas cenas.
+
+### 0.0.17 no aparelho: regressão, e 0.0.18
+
+- **O erro da 0.0.17:** o lado do thread do jogo custou **~850–1080 ms** a cada 2 s nas cenas com P13, contra ~390–470 do parse inteiro na 0.0.16. O worker ainda gastou ~420–580 ms. Resultado: a cena inicial caiu de ~20 para ~16 fps.
+- **Causas:**
+  1. A maior parte do parse é percorrer o stream (ler ossos e índices, decidir as matrizes), não a matemática. Por execução são ~6 matrizes, ~0,5 inversa e ~3,4 produtos de referência, então mover a matemática para o worker tira pouco do thread do jogo.
+  2. A passada seca marcava um bitmap a cada leitura da memória VU e varria 1024 bits duas vezes por execução.
+  3. O contexto acessado por ponteiro (`x->m`, `x->dry`, `x->sl`) era relido depois de cada escrita no payload, por aliasing.
+  4. Copiava ~30 MB a cada 2 s.
+
+0.0.18:
+- **`natp13w=0` volta a ser o padrão:** o parse fica no thread do jogo como na 0.0.16.
+- **`nd13_core` sem aliasing:** a memória VU e o modo ficam em constantes locais, e os slots num array local copiado no fim.
+- **`natp13w=1` reescrito:** sem bitmap, a passada seca registra três tipos de faixa (o stream de `top` ao registro final, os índices herdados de execuções anteriores e cada entrada de paleta carregada). O log divide o lado do jogo em `walking` e `copying`, para um A/B.
+- **Teste:** `tests/host/vu1p13w_test.c` ganhou o caso dos índices herdados (vi08 = 900, sem stream próprio). Continuam 0 diferenças nos caminhos NEON e escalar.
+
+Outras quedas do mesmo log (independentes do P13):
+- **Batalha (quadros ~10.400–11.950, 20–21 fps):** P0 ~480 ms e P18 ~250 ms no jogo. A thread da GPU fica a ~1550–1840 ms, com 1100–1330 ms nos comandos GL, e o jogo espera o GS worker 160–400 ms. Ali o limite é a submissão GL.
+- **Efeito de quebra no Dive (`xs_dh_break`, 16 fps):** ~83 mil envios GIF PACKED de ~15 qwords a cada 2 s. O GS worker fica a ~1790 ms (`w_block` ~920 ms) e o código do jogo a ~1270 ms.
+
+### 0.0.18 no aparelho: o teto atual e o próximo passo estrutural
+
+Os dois logs enviados rodaram com `natp13w=0`; o A/B do modo no worker não aconteceu. O P13 voltou ao nível da 0.0.16 (`nd_13` ~450–540 ms e escrita das unpacks ~140–175 ms a cada 2 s).
+
+Distribuição (janelas de 2 s):
+
+| Faixa | Janelas | Jogo | GS worker | GPU | Som (núcleo 3) |
+|---|---|---|---|---|---|
+| 20–26 fps | 44 | 1644 ms | 1346 ms | 1476 ms | ~730 ms |
+| 29+ fps | 37 | — | — | — | — |
+
+Nas cenas lentas, o thread do jogo divide-se entre ~1140 ms de DMA e programas VU1 (P13 ~700, P0, P18) e ~730 ms de código do jogo.
+
+**O teto:** os três núcleos de usuário ficam entre 65% e 90%, e o thread do jogo é o primeiro limite. Já foram descartados o fill rate (`rscale`), o compilador (o2; o3lto medido sem ganho), as esperas de GPU (zeradas com `pendgpu`) e o som (já no núcleo 3). O que resta são cortes de alguns por cento em pontos isolados.
+
+**O passo estrutural:** rodar o percurso das DMAs do VIF1 (com os programas VU1) numa thread própria, assíncrona como a DMA real do PS2.
+- O jogo só esperaria quando lê o estado de uma DMA (D_STAT/CHCR) ou ao fim do quadro.
+- Isso tira ~1100 ms a cada 2 s do thread do jogo nas cenas com P13 e de batalha.
+- Exige uma fila única para o GS. Hoje o thread do jogo também põe uploads grandes na fila do GS worker, e a ordem tem de ser mantida.
+- O worker dessa thread caberia no núcleo 3, com o som voltando para o núcleo 0.
+- Previsão: ~27–30 fps nas cenas com P13. Nas batalhas, ~25–28, porque ali a thread da GPU (~1550–1840 ms) vira o próximo limite.
+
+Observação: `gputime=1` cria uma thread que acorda a cada 0,5 ms acima da prioridade do jogo. É só para medir; nos testes de fps, deixe a opção desligada.
+
+### 0.0.19: DMA assíncrona (`dmaasync=`)
+
+No PS2, a DMA e o VU1 rodam em paralelo com o EE. No port, o percurso das DMAs (VIF1 com os programas VU1, e o GIF) rodava dentro do thread do jogo: ~1100 ms a cada 2 s nas cenas com P13 e de batalha.
+
+**A fila do walker** (`gsqueue.c` `kh1_walkq_*`, um terceiro `KH1Q`):
+- O thread do jogo põe cada envio (`PlatDmaSend`, `PlatDmaPutVif1Chcr`, `PlatDmaPutGifChcr`) como um job (canal, CHCR, TADR, quem enviou, a pilha do jogo). Também põe nessa ordem o seu próprio trabalho de GS: o pacote do `PutDrawEnv` copiado, as uploads pequenas com os bytes copiados, a op da upload grande inalterada e a op do quadro no vblank.
+- O walker roda os jobs em ordem e passa a ser o **único produtor** da fila do GS e do pool. Ele publica a fila do GS antes de mover o fim de cada job, então quem vê o job concluído encontra a fila do GS livre.
+- Os handlers do DMAC continuam imediatos no thread do jogo, como antes. A lista de desenho (`func_0015eb78`/`func_0015efc0`) corre sem esperar o percurso.
+
+**Onde o jogo espera o walker** (`kh1_walk_sync`, contado por motivo na linha `walker` do log):
+- `PlatGsSyncPath(0)`, porque os efeitos `ppp` e o `objdraw` reaproveitam o buffer depois dele;
+- uma cadeia no scratchpad ou numa pilha, que é percorrida na hora pelo thread do jogo;
+- uploads grandes com bytes novos e `StoreImage`;
+- a visão (`hud_wide`), o menu e a saída;
+- leituras do disco e o `sceDmaSync` dos overlays.
+
+**Ritmo dos quadros:**
+- `dmaasync=2` (padrão): no vblank, o jogo espera o walker terminar o quadro **anterior**. Assim, o walker pode percorrer o quadro N enquanto o jogo roda o N+1. As listas de pacotes do modelo são duplas (`D_00351BD0`).
+- `dmaasync=1`: o vblank espera o próprio quadro, e a sobreposição acontece só dentro do quadro.
+- `dmaasync=0`: como antes.
+
+**Núcleo:** com `dmacore=3` (padrão) o walker vai para o núcleo 3, liberado pelo CapUnlocker, e o som para o núcleo 0, salvo `sndcore=` explícito. Se o núcleo for recusado, os envios continuam no thread do jogo.
+
+**Previsão:** o thread do jogo cai de ~1650 para ~600–800 ms a cada 2 s nas cenas com P13/batalha (o código do jogo, mais o som no núcleo 0 a ~730 ms). O walker fica com ~1100 ms no núcleo 3. O limite passa a ser o GS worker (~1350–1500) e a thread da GPU (~1500–1840), o que dá ~27–30 fps nas cenas com P13 e ~25–28 nas batalhas.
+
+**Risco:** um buffer que o jogo reescreve no quadro seguinte sem `SyncPath(0)` (por exemplo, matrizes de ossos atualizadas no lugar) seria lido atrasado. O sintoma seria um modelo tremendo ou vértices fora do lugar. Nesse caso, o teste é `dmaasync=1`.
+
+**Não testado no host:** as filas exigem ponteiros de 32 bits (`q_init`), e o host do Mac é 64-bit.
+
+### 0.0.19 no aparelho e 0.0.20
+
+O log da 0.0.19 (`dmaasync=2`) mostrou texturas do Sora e das armas corrompidas no início do jogo e ~18–20 fps. Três causas:
+
+- **`SyncPath(0)` em excesso:** ~1700 chamadas a cada 2 s (~30 por quadro desenhado, nos efeitos `ppp` e no `objdraw`). Cada uma esperou o walker terminar tudo o que havia na fila, inclusive o quadro anterior, e o jogo passou ~1600 ms a cada 2 s nessas esperas. O jogo usou só ~540–710 ms de CPU, e o walker virou o limite (~1800 ms ocupado).
+- **Som no núcleo 3 junto com o walker:** o `sndcore=3` explícito, que sobrou de um teste anterior, deixou o mixer com prioridade acima do walker no mesmo núcleo. Na 0.0.20, o som nunca fica no núcleo do walker.
+- **Texturas:** com um quadro de atraso, algum buffer de textura/CLUT do modelo é reescrito pelo jogo no quadro seguinte sem `SyncPath`. Esse é o risco previsto para `dmaasync=2`.
+
+0.0.20: `dmaasync=0` volta a ser o padrão, com o comportamento da 0.0.18. O código fica disponível para teste.
+
+**Conclusão:** para a DMA assíncrona render, o `SyncPath(0)` teria de deixar de esperar tudo. Isso exige copiar no envio as cadeias que o jogo reaproveita (os buffers de `ppp`/`objdraw`) e saber quais buffers de textura do modelo são simples. É trabalho de várias rodadas, sem garantia de ganho, porque o núcleo 3 é dividido com o sistema.
+
+### 0.0.21 no aparelho: três perfis de queda, e a 0.0.22
+
+O log da 0.0.21 (245 janelas) tem três perfis:
+
+| Perfil | Quadros | fps | Limite | Sinal |
+|---|---|---|---|---|
+| Sora detalhado / P13 | 1700–2500, 5000–5400, 8000–9300, 16600–18100 | 20–25 | thread do jogo, ~1750 ms | P13 ~600 ms, P0 ~200 |
+| Muitos passes e draws | 13000–16200, 18200–23400 | **5–18** | **thread da GPU, ~2000 ms** | 4–8 cenas e 100–460 draws por quadro de GPU; "scenes" 300–600 ms; "transfers" 370–500; o GS worker espera a GPU 650–1080 ms |
+| Leves | – | 29–30 | – | – |
+
+No fim do log, quando cai para 5 fps, aparecem também o programa VU1 P3 (~295 ms, traduzido, sem forma nativa) e um quadro de 254 ms.
+
+O segundo perfil, o pior, é a submissão ao vitaGL: troca de render target (~2 ms por cena), draws (~15–35 µs cada, com 7 `glUniform4fv`) e uploads/conversões de textura. Ainda falta separar quanto disso é a CPU da thread da GPU e quanto é a GPU bloqueando o `sceGxmBeginScene`/`EndScene`.
+
+0.0.22:
+- **`unidedup=1` (padrão):** cada programa guarda os últimos valores de view, xf, fxf e u[0..3]. Um valor igual não chama `glUniform4fv`, e o vitaGL não recopia o buffer de uniforms. Como o GL mantém os uniforms por programa, o resultado é idêntico. Com `unidedup=0`, volta o comportamento anterior.
+- **Log `gpu ops:`** com tempo e quantidade por operação do recorder, os KiB de textura convertidos e os uniforms enviados/mantidos.
+- **Log `gpu passes:`** com o tempo de submissão, as cenas e os draws por tipo de target: display, Z as colour (efeito de ondulação/lente), movie, 3D, slot capture, off-screen (janelas de sombra 256×256), CLUT pass (animações de textura) e other.
+
+Próximo passo, conforme o `gpu passes`: tornar mais leves os passes que pesarem (sombra e Z-as-colour a cada dois quadros ou em resolução menor, animação de CLUT em meia taxa), além de cache de conversão de texturas e uma forma nativa do P3.

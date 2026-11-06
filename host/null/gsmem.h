@@ -142,6 +142,9 @@ int kh1_gsmem_snap_take(void);
 int kh1_gsmem_snap_same(void);
 extern u32 kh1_gsmem_snap_pages;
 void kh1_gsmem_snap_read_block(u32 b, u32 *out);
+/* 0.0.11: block b's 64 words in the copy, read in place (no copy out), and a prefetch of them */
+const u32 *kh1_gsmem_snap_block(u32 b);
+void kh1_gsmem_snap_prefetch(u32 b);
 int kh1_gsmem_snap_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 u32 kh1_gsmem_snap_tex_stamp(u32 tex0_lo, u32 tex0_hi);
 /* session 146: the last take that copied any page the texels lie in (the copy's bytes there unchanged while

@@ -41,6 +41,13 @@ extern u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad;
 #define KH1_TIME_THIS(s) (!kh1_vu1_natchain || ((s) = (s) * 1664525u + 1013904223u) >> 29 == 0)
 extern u32 *(*kh1_vu1_draw_room)(u32 maxqw);
 extern void (*kh1_vu1_draw_take)(u32 nqw);
+/* 0.0.17 (natp13w=, vu1_draw.h): P13's parse on the GS worker: room in the pool for the payload and its input
+ * (kh1_pool_get), the op that parses it there (dmawalk.c w_p13), and that parse (1 when the payload was built) */
+extern int kh1_vu1_p13_worker;
+extern u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
+extern void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
+int kh1_vu1_p13_build(u32 *p, u32 outqw);
+extern u32 kh1_vu1_p13_wruns, kh1_vu1_p13_wfail, kh1_vu1_p13_wqw, kh1_vu1_p13_w_us, kh1_vu1_p13_dry_us, kh1_vu1_p13_copy_us;
 
 /* XGKICK: nqw qwords of whole GIF packets (the last one with EOP) copied out of VU1 memory */
 extern void (*kh1_vu1_kick)(const u32 *q, u32 nqw);
@@ -69,6 +76,8 @@ extern u32 kh1_vu1_nd13_gpu2;
 /* microseconds (kh1_vu1_clock's) the game thread spent handing native payloads to the GS worker's queue (the copy and
  * a full ring's wait), all programs' and P13's (vu1_draw.h nd_hand) */
 extern u32 kh1_vu1_nd_hand_us, kh1_vu1_nd13_hand_us;
+extern u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us; /* vu1.c, 0.0.10 */
+extern u32 kh1_vu1_nd13_runs, kh1_vu1_nd13_mats, kh1_vu1_nd13_invs, kh1_vu1_nd13_qs; /* vu1_draw.h, 0.0.16 */
 /* P13's runs the native renderer handed back to the program (its time: the parse that gave up, then the program) */
 extern u32 kh1_vu1_nd13_fail, kh1_vu1_nd13_fail_us;
 extern int kh1_vu1_natcheck; /* host: KH1_HOST_NATCHECK=1, P0 run and checked against its payload (vu1_draw.h) */

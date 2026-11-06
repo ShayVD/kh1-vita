@@ -33,7 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <vita2d.h>
+#include "vgl_ui.h"
 #include "common.h"
 #include "platform/view.h"
 #include "vita.h"

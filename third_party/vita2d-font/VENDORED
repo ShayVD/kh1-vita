@@ -1,0 +1,2 @@
+xerpi/libvita2d @ a8f15ab09d5233f0a4e4ad0e8f6ade0da888cbed
+Only CPU PGF/font atlas code. GPU primitives are supplied by host/vita/vgl_ui.c.

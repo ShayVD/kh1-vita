@@ -1,3 +1,6 @@
 [submodule "decomp"]
 	path = decomp
 	url = https://github.com/ShayVD/kh1-decomp
+[submodule "third_party/vitaGL"]
+	path = third_party/vitaGL
+	url = https://github.com/ggdrn/vitaGL-KH1

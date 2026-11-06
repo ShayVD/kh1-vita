@@ -69,6 +69,9 @@
  *       natp13=0              with renderer=native, P13 (renderer B's skinned models) on its VU1 program (2026-10-31;
  *                             1, the default, draws it natively: one-bone vertices transformed by the GPU, the others
  *                             summed on the CPU)
+ *       natp13w=0             P13's parse on the game thread, as before 0.0.17; 1, the default: the game thread walks the
+ *                             run for the state it leaves and copies the VU qwords it reads into the pool, and the GS
+ *                             worker parses them (host/port/vu1_draw.h kh1_vu1_p13_build)
  *       natskin=1             with renderer=native, P13's two-bone vertices handed to the GPU's vertex shader, which
  *                             sums them (2026-11-01; 0, the default since the first Vita A/B: summed on the CPU, as
  *                             before; docs/native-renderer.md "P13's two-bone vertices on the GPU")
@@ -130,7 +133,8 @@
  *                             reads no GPU pixels, so they come out black there
  *       pendgpu=0             uploads into a target its last scene still uses are written by the CPU after waiting
  *                             for that scene (as before 2026-11-01); 1, the default: the GPU writes them at the start
- *                             of the target's next scene, with no wait (gxm.c put_fill / put_draw)
+ *                             of the target's next scene, with no wait (gxm.c put_fill / put_draw; vitagl.c since
+ *                             0.0.15: a staging copy drawn into the target, pend_gpu_target)
  *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
  *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       t4band=0              T4 uploads stored a pixel at a time (as before 2026-11-04); 1, the default: whole 32 x 16
@@ -152,8 +156,15 @@
  *       snd=N                 1 (the default) plays the game's sound: the disc's own sound driver (LIBSSL.IRX) in
  *                             host/port/iop.c's IOP and spu2.c's SPU2, out through host/vita/audio.c; 0 keeps the
  *                             null server (silence)
- *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); the default, -1, lets
- *                             them run on any core (at sndprio's priority)
+ *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
+ *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
+ *                             threads on the fourth core (shared with the system), back to 0-2 if it is refused
+ *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
+ *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
+ *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
+ *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
+ *       dmacore=N             the walker's core: 3 (the default; the fourth, with CapUnlocker, and the sound then on
+ *                             core 0 unless sndcore= is set) or 0-2; refused, the sends stay on the game thread
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
  *                             -4, the default, above them; 16 below them, as before (the sound then breaks up
  *                             when the cores are busy)
@@ -205,7 +216,12 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 #include "gsmem.h"
 #include "gsregs.h"
 #include "gsqueue.h"
+#include "platform/gxmrec.h"
 #include "vita.h"
+#include "log_batch.h"
+#ifndef KH1_BUILD_VERSION
+#define KH1_BUILD_VERSION "unknown"
+#endif
 #include "dmawalk.h"
 #include "platform/cmdbuf.h"
 extern int kh1_nat_once; /* natdraw.c: config.txt recfast= (2026-11-01) */
@@ -258,7 +274,8 @@ static int late_wait;    /* session 145: config.txt's latewait= */
 static int use_recq = 1; /* session 146: config.txt's recq= */
 extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's recframe= (host/null/pipes.c) */
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
-static int use_native;      /* config.txt's renderer=native (docs/native-renderer.md) */
+static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
+static int log_batch = 1;   /* Batch only the watchdog; errors from other threads stay immediate. */
 extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
@@ -279,7 +296,7 @@ static volatile u32 us_record, us_frame, us_draw, us_worst;
 void kh1_vita_log(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    vpk_logv(fmt, ap);
+    if (!log_batch || !kh1_log_batch_vwrite(sceKernelGetThreadId(), fmt, ap)) vpk_logv(fmt, ap);
     va_end(ap);
 }
 
@@ -337,10 +354,37 @@ static void gpu_frame(int copied) {
  * game wait for the worker's whole frame, so the game's next frame and the worker never overlapped */
 static void w_gpu_frame(const u32 *a, const u32 *d, u32 n) { gpu_frame((int)a[0]); }
 static u32 frame_end[2]; /* the queue's position after the last frame's op [0] and the one before [1] */
+/* the frame's op put on the GS queue, whose producer that is (the game thread, or the walker with dmaasync) */
+static void put_frame(void) {
+    u32 copied = (u32)kh1_vita_frame_copied();
+    kh1_gsq_wait(frame_end[1]);
+    kh1_gsq_put(w_gpu_frame, &copied, 1, 0, 0);
+    frame_end[1] = frame_end[0];
+    frame_end[0] = kh1_gsq_pos();
+    kh1_gsq_flush();
+}
+static void j_frame(const u32 *a, const u32 *d, u32 n) {
+    (void)a;
+    (void)d;
+    (void)n;
+    put_frame();
+}
+/* 0.0.19 (dmaasync=, gsqueue.h kh1_walkq): 2, the default, the walker may still walk a frame's sends while the game
+ * thread runs the next one (the vblank waits for the frame before: the model's packet lists are double-buffered,
+ * mdlgs.nostrict.c D_00351BD0); 1, the vblank waits for the frame's own (the overlap only inside a frame); 0, the
+ * sends walked on the game thread as before.  dmacore=: the walker's core (3, the default, the fourth's with
+ * CapUnlocker, the sound then on the first unless sndcore= says otherwise) */
+extern int kh1_vita_unidedup; /* vitagl.c, 0.0.22 */
+/* config.txt's shaderlog=1: timing of the shader cache and compiles (gxm.c and vitagl.c read it) */
+int kh1_vita_shaderlog;
+int kh1_vita_dmaasync = 0, kh1_vita_dmacore = 3; /* 0.0.20: 0 by default (the 0.0.19 log below) */
+static int snd_core_set;
+static u32 walk_frame_end;
 
 /* the mod menu, the game paused: the GS worker, the recorder and the GPU frame's thread finish their queues
  * first, so the menu's options may change the GS side's parameters and the menu draws the last picture itself */
 static void menu_pause(void) {
+    kh1_walk_sync(KH1_WALK_SYNC_GS);
     if (gpu_on && kh1_gsq_on) kh1_gsq_sync();
     if (kh1_recq_on) kh1_recq_sync();
     if (kh1_gpuq_on) kh1_gpuq_wait();
@@ -353,6 +397,7 @@ static void menu_pause(void) {
  * finished first, as for the menu, then the GPU's work and the display queue; the threads are left asleep on their
  * semaphores, where the process's end takes them safely */
 void kh1_vita_quit(int code) {
+    kh1_walk_sync(KH1_WALK_SYNC_GS);
     if (kh1_gsq_on) kh1_gsq_sync();
     if (kh1_recq_on) kh1_recq_sync();
     if (kh1_gpuq_on) kh1_gpuq_wait();
@@ -405,14 +450,17 @@ void kh1_host_vblank(void) {
     kh1_counts_sample();
     kh1_null_iop_frame();
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
-    if (gpu_on && kh1_gsq_on) { /* session 141: on the worker after the frame's sends */
-        u32 copied = (u32)kh1_vita_frame_copied();
-        kh1_gsq_wait(frame_end[1]);
-        kh1_gsq_put(w_gpu_frame, &copied, 1, 0, 0);
-        frame_end[1] = frame_end[0];
-        frame_end[0] = kh1_gsq_pos();
-        kh1_gsq_flush();
-    } else if (gpu_on) /* session 136: the frame's GS draws on the GPU */
+    if (gpu_on && kh1_gsq_on && kh1_walkq_on) { /* 0.0.19: the frame's op after its sends' walks, on the walker */
+        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        kh1_walkq_wait(walk_frame_end); /* the frame before walked: the game may now reuse its buffers */
+        if (kh1_vu1_clock) kh1_walk_sync_us[KH1_WALK_SYNC_FRAME] += kh1_vu1_clock() - t0;
+        kh1_walk_sync_n[KH1_WALK_SYNC_FRAME]++;
+        kh1_walkq_put(j_frame, 0, 0, 0, 0);
+        walk_frame_end = kh1_walkq_pos();
+        if (kh1_vita_dmaasync == 1) kh1_walk_sync(KH1_WALK_SYNC_FRAME);
+    } else if (gpu_on && kh1_gsq_on) /* session 141: on the worker after the frame's sends */
+        put_frame();
+    else if (gpu_on) /* session 136: the frame's GS draws on the GPU */
         gpu_frame(kh1_vita_frame_copied());
     kh1_vita_status(frames, kh1_host_cd_reads);
     if (kh1_vita_menu_poll()) { /* the mod menu (menu.c): the game waits here until it is closed */
@@ -482,6 +530,7 @@ extern volatile u32 kh1_vita_us_gpu, kh1_vita_us_finish, kh1_vita_finishes, kh1_
 extern volatile u32 kh1_vita_us_finish_at[4], kh1_vita_finishes_at[4]; /* host/vita/gxm.c, session 147d */
 extern volatile u32 kh1_vita_pend_in, kh1_vita_pend_out, kh1_vita_pend_nowait; /* host/vita/gxm.c, session 150 */
 extern volatile u32 kh1_vita_pend_us, kh1_vita_pend_us_start, kh1_vita_pend_rt[8], kh1_vita_pend_full; /* host/vita/gxm.c, 2026-11-02 */
+extern volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns, kh1_vita_pend_smp_write_ns; /* vitagl.c, 0.0.9 */
 extern volatile u32 kh1_vita_scene_waits; /* host/vita/gxm.c, session 151 */
 /* native-plan.md stage 0: the port's threads, each one's CPU time per window (the kernel's run clock, so time
  * another thread took from it is not counted), the core it last ran on, and how often it was preempted */
@@ -507,6 +556,7 @@ static int watchdog(SceSize args, void *argp) {
     u32 part0[5] = { 0 }, wait0 = 0, present0 = 0, gpu0 = 0, fin0 = 0, nfin0 = 0, rec0 = 0, frame0 = 0, draw0 = 0, vu0 = 0, kick0 = 0;
     (void)args;
     (void)argp;
+    kh1_log_batch_owner(log_batch ? sceKernelGetThreadId() : -1);
     for (;;) {
         sceKernelDelayThread(2000000);
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
@@ -562,10 +612,50 @@ static int watchdog(SceSize args, void *argp) {
             vlog("kh1-vita: gpu: %u ms submitting (%u ms of it in %u waits for the GPU); %u frames, %u scenes, %u draws, "
                  "%u skipped\n", (kh1_vita_us_gpu - gpu0) / 1000, (kh1_vita_us_finish - fin0) / 1000,
                  kh1_vita_finishes - nfin0, f, sc, d, sk);
+            { /* 0.0.9: the vertex copy's bytes (vitagl.c) */
+                static u32 kib0;
+                u32 kib = kh1_vita_vcopy_kib, cms = (kh1_vita_us_part[1] - part0[1]) / 1000;
+                vlog("kh1-vita: vertex copy: %u KiB, %u MB/s\n", kib - kib0, cms ? (kib - kib0) / cms * 1000 / 1024 : 0);
+                kib0 = kib;
+            }
             vlog("kh1-vita: gpu parts: %u ms the calls from the commands, %u the vertex copy, %u scenes, %u draws, "
                  "%u transfers\n", (kh1_vita_us_part[0] - part0[0]) / 1000, (kh1_vita_us_part[1] - part0[1]) / 1000,
                  (kh1_vita_us_part[2] - part0[2]) / 1000, (kh1_vita_us_part[3] - part0[3]) / 1000,
                  (kh1_vita_us_part[4] - part0[4]) / 1000);
+                { /* 0.0.22: the frame's commands by operation, the scenes by target kind, the uniforms kept */
+                    static const char *const on[KH1_GXM_OPS] = { "begin", "end", "tex upload", "pal fill", "pal readback",
+                        "target upload", "blit", "programs", "texture", "region", "uniforms", "draw" };
+                    static const char *const rn[8] = { "display", "Z as colour", "movie", "3D", "slot capture", "off-screen",
+                                                       "CLUT pass", "other" };
+                    extern volatile u32 kh1_vita_op_us[KH1_GXM_OPS], kh1_vita_op_n[KH1_GXM_OPS], kh1_vita_rt_us[8], kh1_vita_rt_n[8],
+                        kh1_vita_rt_draws[8], kh1_vita_tex_kib, kh1_vita_uni_set, kh1_vita_uni_kept;
+                    static u32 ou0[KH1_GXM_OPS], on0[KH1_GXM_OPS], ru0[8], rn0[8], rd0[8], tk0, us0, uk0;
+                    char line[640];
+                    u32 k;
+                    int len = snprintf(line, sizeof line, "kh1-vita: gpu ops:");
+                    for (k = 0; k < KH1_GXM_OPS; k++) {
+                        if (kh1_vita_op_n[k] != on0[k])
+                            len += snprintf(line + len, sizeof line - len, " %s %u ms (%u),", on[k], (kh1_vita_op_us[k] - ou0[k]) / 1000,
+                                            kh1_vita_op_n[k] - on0[k]);
+                        ou0[k] = kh1_vita_op_us[k];
+                        on0[k] = kh1_vita_op_n[k];
+                    }
+                    vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d)\n", line, kh1_vita_tex_kib - tk0,
+                         kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup);
+                    tk0 = kh1_vita_tex_kib;
+                    us0 = kh1_vita_uni_set;
+                    uk0 = kh1_vita_uni_kept;
+                    len = snprintf(line, sizeof line, "kh1-vita: gpu passes (submission, begin to end):");
+                    for (k = 0; k < 8; k++) {
+                        if (kh1_vita_rt_n[k] != rn0[k])
+                            len += snprintf(line + len, sizeof line - len, " %s %u ms (%u scenes, %u draws),", rn[k],
+                                            (kh1_vita_rt_us[k] - ru0[k]) / 1000, kh1_vita_rt_n[k] - rn0[k], kh1_vita_rt_draws[k] - rd0[k]);
+                        ru0[k] = kh1_vita_rt_us[k];
+                        rn0[k] = kh1_vita_rt_n[k];
+                        rd0[k] = kh1_vita_rt_draws[k];
+                    }
+                    vlog("%s\n", line);
+                }
             vlog("kh1-vita: gpu waits: %u ms at the frame's start (%u), %u for uploads into targets (%u), %u for CLUT "
                  "readbacks (%u), %u for blits (%u)\n", (kh1_vita_us_finish_at[0] - fat0[0]) / 1000,
                  kh1_vita_finishes_at[0] - nfat0[0], (kh1_vita_us_finish_at[1] - fat0[1]) / 1000,
@@ -593,6 +683,14 @@ static int watchdog(SceSize args, void *argp) {
                          "left out); blocks by target: display %u, Z as colour %u, movie %u, 3D %u, slot capture %u, "
                          "off-screen %u, CLUT pass %u, other %u; %u whole\n", kh1_vita_pendfast, us / 1000, us0 / 1000, r[0], r[1], r[2],
                          r[3], r[4], r[5], r[6], r[7], full);
+                    { /* 0.0.9 (vitagl.c): pend_write's cost split, 1 whole block in 32 sampled */
+                        u32 n = kh1_vita_pend_smp, rd = kh1_vita_pend_smp_read_ns, wr = kh1_vita_pend_smp_write_ns, all = 0;
+                        kh1_vita_pend_smp -= n; kh1_vita_pend_smp_read_ns -= rd; kh1_vita_pend_smp_write_ns -= wr;
+                        for (k = 0; k < 8; k++) all += r[k];
+                        if (n && all)
+                            vlog("kh1-vita: pend split (%u sampled): read %u ns, convert+store %u ns a block; all of the flush %u ns a block\n",
+                                 n, rd / n, wr / n, (u32)((unsigned long long)us * 1000 / all));
+                    }
                 }
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene
@@ -664,6 +762,13 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 vlog("%s of them %u ms in %u scenes of 1-2 draws; %u polls\n", line, (kh1_vita_gt_small_us - sus0) / 1000,
                      kh1_vita_gt_small_n - sn0, kh1_vita_gt_polls - polls0);
+                { /* 0.0.14 (vitagl.c): the time the GPU had a scene queued, from its fence */
+                    extern volatile u32 kh1_vita_gpu_busy_us;
+                    static u32 b0;
+                    vlog("kh1-vita: gpu busy: %u ms of the window with work queued (fence poll every 0.5 ms)\n",
+                         (kh1_vita_gpu_busy_us - b0) / 1000);
+                    b0 = kh1_vita_gpu_busy_us;
+                }
                 sus0 = kh1_vita_gt_small_us;
                 sn0 = kh1_vita_gt_small_n;
                 polls0 = kh1_vita_gt_polls;
@@ -677,6 +782,31 @@ static int watchdog(SceSize args, void *argp) {
                      (kh1_vu1_nd13_hand_us - h13) / 1000, kh1_vu1_nd13_fail - f0, (kh1_vu1_nd13_fail_us - fu0) / 1000,
                      kh1_cmd_natjoin, kh1_cmd_nat_joins - j0);
                 j0 = kh1_cmd_nat_joins;
+                { /* 0.0.10: P13's time split (vu1.c start_run, sampled runs) */
+                    static u32 pf0, pp0, r0, ma0, i0, q0, wr0, wf0, wq0, wu0, d0, c0;
+                    if (kh1_vu1_p13_wruns != wr0)
+                        vlog("kh1-vita: P13 on the GS worker (natp13w=1): %u runs parsed there in %u ms, %u failed (draw dropped), "
+                             "%u KiB of VU qwords copied for them; the game thread's side %u ms walking, %u ms copying\n",
+                             kh1_vu1_p13_wruns - wr0, (kh1_vu1_p13_w_us - wu0) / 1000, kh1_vu1_p13_wfail - wf0,
+                             (kh1_vu1_p13_wqw - wq0) / 64, (kh1_vu1_p13_dry_us - d0) / 1000, (kh1_vu1_p13_copy_us - c0) / 1000);
+                    d0 = kh1_vu1_p13_dry_us;
+                    c0 = kh1_vu1_p13_copy_us;
+                    wr0 = kh1_vu1_p13_wruns;
+                    wf0 = kh1_vu1_p13_wfail;
+                    wq0 = kh1_vu1_p13_wqw;
+                    wu0 = kh1_vu1_p13_w_us;
+                    if (kh1_vu1_p13_flush_us != pf0 || kh1_vu1_p13_parse_us != pp0)
+                        vlog("kh1-vita: P13 split: %u ms writing the held unpacks into VU memory, %u ms nd_13 (its hand-off in it); "
+                             "%u runs, %u matrices, %u inverses, %u reference products\n",
+                             (kh1_vu1_p13_flush_us - pf0) / 1000, (kh1_vu1_p13_parse_us - pp0) / 1000,
+                             kh1_vu1_nd13_runs - r0, kh1_vu1_nd13_mats - ma0, kh1_vu1_nd13_invs - i0, kh1_vu1_nd13_qs - q0);
+                    r0 = kh1_vu1_nd13_runs;
+                    ma0 = kh1_vu1_nd13_mats;
+                    i0 = kh1_vu1_nd13_invs;
+                    q0 = kh1_vu1_nd13_qs;
+                    pf0 = kh1_vu1_p13_flush_us;
+                    pp0 = kh1_vu1_p13_parse_us;
+                }
                 { /* 2026-11-04: the Gummi engine's C0 / C1 runs as native draws (natgummi=) */
                     static u32 gn0, gf0;
                     if (kh1_vu1_nd_gum != gn0 || kh1_vu1_nd_gum_fail != gf0)
@@ -745,6 +875,25 @@ static int watchdog(SceSize args, void *argp) {
                 n0 = kh1_vu1_drawn;
                 d0 = kh1_pipes_nat_draws;
                 t0 = kh1_pipes_nat_tris;
+            }
+            if (kh1_walkq_on) { /* 0.0.19: the walker, and the game thread's waits for it by reason */
+                static u32 b0, s0[8], u0[8], h0;
+                static const char *const why[6] = { "SyncPath(0)", "a chain in SPR or on a stack", "the frame before",
+                                                    "the GS side's own work", "disc reads", "overlay DmaSync" };
+                char line[512];
+                int len = snprintf(line, sizeof line, "kh1-vita: walker (dmaasync=%d): %u ms busy; the game waited for it:",
+                                   kh1_vita_dmaasync, (kh1_walkq_us_busy - b0) / 1000);
+                u32 k;
+                for (k = 0; k < 6; k++) {
+                    if (kh1_walk_sync_n[k] != s0[k])
+                        len += snprintf(line + len, sizeof line - len, " %s %u (%u ms),", why[k], kh1_walk_sync_n[k] - s0[k],
+                                        (kh1_walk_sync_us[k] - u0[k]) / 1000);
+                    s0[k] = kh1_walk_sync_n[k];
+                    u0[k] = kh1_walk_sync_us[k];
+                }
+                vlog("%s %u sends walked on the game thread\n", line, kh1_walk_here_n - h0);
+                b0 = kh1_walkq_us_busy;
+                h0 = kh1_walk_here_n;
             }
             if (kh1_gsq_on) { /* session 141: the GS side's worker (the recording above is its time now) */
                 static u32 pw0, pn0; /* 2026-11-01: natref's pool, its room waited for */
@@ -968,6 +1117,8 @@ static int watchdog(SceSize args, void *argp) {
         log0 = vpk_log_us;
         logn0 = vpk_log_writes;
         bad0 = kh1_dma_bad_sends;
+        /* This flush's I/O cost is included in the next report's log counters. */
+        kh1_log_batch_flush(sceKernelGetThreadId());
         at0 = (u32)sceKernelGetProcessTimeWide();
         gbusy0 = kh1_gsq_us_busy;
         qbusy0 = kh1_gpuq_us_busy;
@@ -1011,6 +1162,7 @@ static void config_key(char *line, char *v, void *user) {
     if (strcmp(line, "iso") == 0) snprintf(o->iso, o->n, "%s", v);
     else if (strcmp(line, "title") == 0) title_state = atoi(v);
     else if (strcmp(line, "trace") == 0) kh1_host_trace = atoi(v);
+    else if (strcmp(line, "logbatch") == 0) log_batch = atoi(v) != 0;
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
         padlog_lo = strtoul(v, &e, 0);
@@ -1030,6 +1182,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
+    else if (strcmp(line, "natp13w") == 0) kh1_vu1_p13_worker = atoi(v);
     else if (strcmp(line, "natskin") == 0) kh1_vu1_nat_skin = atoi(v);
     else if (strcmp(line, "natspan") == 0) kh1_pipes_nat_span = atoi(v);
     else if (strcmp(line, "natinplace") == 0) { extern int kh1_pipes_nat_inplace; kh1_pipes_nat_inplace = atoi(v); }
@@ -1052,6 +1205,11 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);
     else if (strcmp(line, "gputime") == 0) kh1_vita_gputime = atoi(v);
+    else if (strcmp(line, "rscale") == 0) { /* 0.0.14 */
+        extern f32 kh1_render_scale;
+        f32 s = (f32)atof(v);
+        kh1_render_scale = s < 0.25f ? 0.25f : s > 2.0f ? 2.0f : s;
+    }
     else if (strcmp(line, "present") == 0) kh1_vita_present_direct = atoi(v);
     else if (strcmp(line, "pendgpu") == 0) kh1_vita_pendgpu = atoi(v);
     else if (strcmp(line, "shot") == 0) { /* 2026-11-02: FIRST[,STEP[,COUNT]] pictures to PPMs (gxm.c shot) */
@@ -1073,6 +1231,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "shacc_ext") == 0) kh1_vita_shacc_ext = atoi(v);
     else if (strcmp(line, "mc") == 0) snprintf(mc_dir, sizeof mc_dir, "%s", v);
+    else if (strcmp(line, "shaderlog") == 0) kh1_vita_shaderlog = atoi(v);
     else if (strcmp(line, "shadertest") == 0) kh1_vita_shadertest = atoi(v);
     else if (strcmp(line, "shacc_restart") == 0) kh1_vita_shacc_restart = atoi(v);
     else if (strcmp(line, "gsq") == 0) use_gsq = atoi(v);
@@ -1082,7 +1241,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "recframe") == 0) kh1_pipes_rq_frame = atoi(v);
     else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
-    else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v);
+    else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
+    else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
+    else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
+    else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
@@ -1124,7 +1286,7 @@ int main(int argc, char **argv) {
     sceIoMkdir(kh1_vita_dir, 0777);
     snprintf(log, sizeof log, "%s/kh1.log", kh1_vita_dir);
     vpk_log_open(log, "kh1-vita: log open\n");
-    vlog("kh1-vita: kh1-decomp's first Vita build (docs/vita-build.md)\n");
+    vlog("kh1-vita: build %s, backend vitaGL (local library)\n", KH1_BUILD_VERSION);
     vlog("kh1-vita: %u KiB of the main thread's stack for the game's threads and tasks\n", costack_bytes >> 10);
     { /* 2026-11-03: the image's segments where the loader put them (plat_null.c's kh1_null_image: `end` is not
        * moved with the data segment) */
@@ -1191,7 +1353,7 @@ int main(int argc, char **argv) {
      * kick and transfer, gxm.c draws each frame's commands, and the model keeps GS memory but draws no
      * pixels for the picture (no flat sprites); else the software picture as before */
     gpu_on = use_gpu && kh1_vita_gxm_init() == 0;
-    vlog("kh1-vita: picture: %s\n", gpu_on ? "the GPU (gxm.c)" : "the GS model's, by the CPU");
+    vlog("kh1-vita: picture: %s\n", gpu_on ? "the GPU through vitaGL" : "the GS model's, by the CPU");
     /* the wide screen: the 16:9 view needs the GPU's targets (the GS model's buffers stay the PS2's 512), so without
      * the GPU it falls back to the stretch; set before the game's first frame and the GS worker */
     if (wide == 1 && !gpu_on) wide = 2;
@@ -1201,6 +1363,7 @@ int main(int argc, char **argv) {
     }
     kh1_vita_display_mode(wide == 1 || wide == 2 ? wide : 0, strip_always);
     kh1_vita_menu_init(&wide, &late_wait, &use_native, &strip_always, gpu_on);
+    { extern f32 kh1_render_scale; if (kh1_render_scale != 1.0f) vlog("kh1-vita: rscale=%.2f: the 3D, display and Z-as-colour targets at %.0f%% of the PS2's size\n", (double)kh1_render_scale, (double)(kh1_render_scale * 100.0f)); }
     vlog("kh1-vita: screen: %s\n", wide == 1 ? "16:9, the wide view (wide=1)" : wide == 2 ? "4:3 stretched to 16:9 (wide=2)"
                                                                                : "4:3 in black bars (wide=0)");
     if (gpu_on) {
@@ -1235,6 +1398,23 @@ int main(int argc, char **argv) {
                      kh1_gs_strip_hook ? ", the VU1 strips whole" : "",
                      kh1_recq_on && kh1_pipes_rq_frame ? ", the frame op's passes there too (recframe=1)" : "");
             }
+            if (r == 0 && kh1_vita_dmaasync) { /* 0.0.19: the DMA sends' walks (VIF1, VU1) on a walker thread */
+                static const u32 masks[4] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1,
+                                              SCE_KERNEL_CPU_MASK_USER_2, SCE_KERNEL_CPU_MASK_SYSTEM };
+                u32 c = kh1_vita_dmacore >= 0 && kh1_vita_dmacore <= 3 ? (u32)kh1_vita_dmacore : 3;
+                int w = kh1_walkq_start(1u << 20, masks[c]);
+                /* the sound never shares the walker's core (0.0.19's log: sndcore=3 kept from an earlier test put the
+                 * mixer above the walker on core 3, the walker ~1.8 s busy a window) */
+                if (w == 0 && (int)c == kh1_vita_snd_core) kh1_vita_snd_core = c ? 0 : -1;
+                else if (w == 0 && c == 3 && !snd_core_set) kh1_vita_snd_core = 0;
+                if (w == 0)
+                    vlog("kh1-vita: dmaasync=%d: the sends walked on a thread on core %u%s; sndcore=%d\n", kh1_vita_dmaasync, c,
+                         kh1_vita_dmaasync == 2 ? ", up to a frame behind the game" : ", each frame waited for",
+                         kh1_vita_snd_core);
+                else
+                    vlog("kh1-vita: dmaasync=%d: no walker thread on core %u (0x%08x): the sends walked on the game thread\n",
+                         kh1_vita_dmaasync, c, (u32)w);
+            }
         }
         /* the native renderer: P18's runs transformed by the GPU (its vertex variants compiled in gxm.c) */
         kh1_dma_native = use_native && kh1_vita_gxm_native_ok;
@@ -1249,6 +1429,8 @@ int main(int argc, char **argv) {
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");
+            vlog("kh1-vita: natp13w=%d (P13's parse %s)\n", kh1_vu1_p13_worker,
+                 kh1_vu1_p13_worker ? "on the GS worker, the game thread only walking the run" : "on the game thread");
         }
         vlog("kh1-vita: renderer: %s\n", kh1_dma_native ? "native (P18 drawn by the GPU's transform)"
                                          : use_native ? "the GS path (renderer=native asked, its vertex shaders unavailable)"

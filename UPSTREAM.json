@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/ShayVD/kh1-vita.git",
+  "commit": "514cacae03812d25f72ea148967527529fcf79f4",
+  "decomp_commit": "a5fc8296798743cce6ab46ff95e6de1987b4d645",
+  "previous_port": "build/legacy-port-0.0.1",
+  "vpk_archive": "build/VPK"
+}

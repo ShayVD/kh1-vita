@@ -45,3 +45,9 @@ __pycache__/
 *.pyc
 tools/vita/hw.env
 *.x
+
+# Local builds, runtime ISO and profiles
+/build/
+/runtime/
+.DS_Store
+/env.local.sh

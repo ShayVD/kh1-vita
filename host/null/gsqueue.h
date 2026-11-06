@@ -79,6 +79,26 @@ void kh1_gsq_state(char *b, int n);
  * waits that had to wait */
 extern volatile u32 kh1_recq_us_busy, kh1_recq_us_wait, kh1_recq_waits;
 
+/* 0.0.19 (dmaasync=, docs/VITAGL-MIGRATION.md "DMA assíncrona"): the walk queue.  The game thread puts the DMA
+ * sends' walks (host/null/plat_null.c) and its own GS side work in order here, and a walker thread runs them, so the
+ * VIF1 walk with its VU1 programs runs beside the game's code as the PS2's DMA does.  The walker is then the GS
+ * queue's (and the pool's) only producer: the game thread calls kh1_walkq_sync before it touches either itself.
+ * Off (kh1_walkq_on 0) a put runs fn at once and the rest do nothing.  mask: the walker's CPU affinity (0 any) */
+extern int kh1_walkq_on;
+int kh1_walkq_start(u32 bytes, u32 mask);
+void kh1_walkq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const void *data, u32 bytes);
+u32 kh1_walkq_pos(void);
+void kh1_walkq_wait(u32 pos);
+void kh1_walkq_sync(void);
+/* the walker's time running jobs, the game thread's waits for it (microseconds, count) */
+extern volatile u32 kh1_walkq_us_busy, kh1_walkq_us_wait, kh1_walkq_waits;
+/* 1 on the thread that started the walk queue (its producer, the game thread), or when the queue is off */
+int kh1_walkq_producer(void);
+/* host/null/plat_null.c: kh1_walkq_sync from the game thread, timed by reason (the watchdog's walker line) */
+enum { KH1_WALK_SYNC_PATH, KH1_WALK_SYNC_HERE, KH1_WALK_SYNC_FRAME, KH1_WALK_SYNC_GS, KH1_WALK_SYNC_CD, KH1_WALK_SYNC_OVL };
+void kh1_walk_sync(int why);
+extern u32 kh1_walk_sync_n[8], kh1_walk_sync_us[8], kh1_walk_here_n;
+
 /* 2026-11-01 (docs/native-plan.md "Native payloads by reference", config.txt natref=): a ring of qwords the game thread
  * writes data into that the GS worker hands on to the GPU thread by reference, so neither queue copies it.  One
  * writer (the game thread: kh1_pool_get), one freer (whoever ran the data's last reader: kh1_pool_free, in order).

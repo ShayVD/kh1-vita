@@ -33,9 +33,10 @@ import census  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "third_party", "vita-port-kit", "vita", "tools"))
 import vpk_pack  # noqa: E402
 
-TITLE = "Kingdom Hearts (kh1-decomp)"
+# KH1_TITLE / KH1_APP_VER: scripts/build_vpk.py's versioned archives override them.
+TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts (kh1-decomp)")
 TITLE_ID = "KHDC00001"
-VERSION = "00.01"
+VERSION = os.environ.get("KH1_APP_VER", "00.01")
 
 # census.py's host flags for ARM: gnu89 and the gcc 2.96 leniencies, char signed as on the EE
 # (ARM's is unsigned), no fused multiply-add (portability rule 7)
@@ -45,6 +46,11 @@ CFLAGS = [
     "-Wno-error=implicit-function-declaration", "-Wno-error=int-conversion",
     "-Wno-error=incompatible-pointer-types", "-Wno-error=implicit-int",
 ]
+CFLAGS += ["-Ithird_party/vita2d-font", "-mfp16-format=ieee"]
+CFLAGS.append('-DKH1_BUILD_VERSION="' + os.environ.get("KH1_BUILD_VERSION", "development") + '"')
+# KH1_LANG=ptbr (scripts/build_vpk.py --lang ptbr): the PT-BR disc detection in host/port/lang.c.
+if os.environ.get("KH1_LANG") == "ptbr":
+    CFLAGS.append("-DKH1_LANG_PTBR")
 # The optimisation (`--opt`, or KH1_VITA_OPT): the game's flags, the platform's (host/null, host/port, host/vita:
 # the VU1 programs, the GS worker, the GPU thread) and the link's.  vitasdk's gcc already targets the Vita's A9
 # by default (armv7-a, -mtune=cortex-a9, -mfpu=neon, hard float, Thumb-2: `arm-vita-eabi-gcc -v`), so -mcpu /
@@ -91,14 +97,14 @@ CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protecto
 TARGETS = {
     "vita": dict(
         out="out/vita", prefix="arm-vita-eabi-", defines=["-DKH1_VITA", "-fno-short-enums"],
-        dirs=[("null", ("main.c",)), ("port", ()), ("vita", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
+        dirs=[("null", ("main.c",)), ("port", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning"],
-        libs=["-lvita2d", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
+        libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lm"]),
     "linux-arm": dict(
         out="out/armlinux", prefix="arm-linux-gnueabihf-", defines=["-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon"],
-        dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c")), ("armlinux", ()),
+        dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "vitagl.c", "vgl_ui.c")), ("armlinux", ()),
               (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())],
         link=["-no-pie", "-Wl,--no-warn-execstack"], libs=["-lm"]),
 }
@@ -279,6 +285,14 @@ def main():
         print("vita: " + "!" * 60 + "\nvita: building WITHOUT the translation(s) above (--allow-interpreter)\n"
               "vita: " + "!" * 60)
 
+    deps = os.environ.get("KH1_VITA_DEPS")
+    if deps and name == "vita":
+        CFLAGS.append("-I" + os.path.join(deps, "include"))
+        t["link"].append("-L" + os.path.join(deps, "lib"))
+    if name == "vita":
+        vgl = os.environ.get("VITAGL", os.path.join(ROOT, "third_party", "vitaGL"))  # the pinned submodule
+        CFLAGS.append("-I" + os.path.join(vgl, "source"))
+        t["libs"][0] = os.path.join(vgl, "libvitaGL.a")
     census.OUT = out
     census.CFLAGS = CFLAGS + opt_c + t["defines"] + (CFLAGS_GCC14 if gcc_major(cc) >= 14 else [])
     census.NM = b + t["prefix"] + "nm"
@@ -299,6 +313,12 @@ def main():
     if bad:
         return 1
 
+    # Generate the native data map without the Linux-only PS2 compiler.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from datamap import write_data_map
+    data_objs = census.assemble_data()
+    write_data_map(ROOT, [os.path.join(out, path + ".o") for path, ok, _ in results if ok] + data_objs)
+    census.assemble_data = lambda: data_objs
     census.link_census(results, cc)
     objs = census.link_census.objs
     extra = [census.link_census.script] if census.link_census.script else []
@@ -338,7 +358,7 @@ def main():
     # func_00f7ad38's sinf / cosf returning 0 replaced libm's for the whole game, and the 3D went black on the Vita.
     # Weak code left in the link is such a copy (the toolchain's own __aeabi_*div0 aside)
     nms = subprocess.run([census.NM, elf], capture_output=True, text=True).stdout.splitlines()
-    weak = sorted(set(f[2] for f in (l.split() for l in nms) if len(f) == 3 and f[1] == "W" and not f[2].startswith("__aeabi_")))
+    weak = sorted(set(f[2] for f in (l.split() for l in nms) if len(f) == 3 and f[1] == "W" and not f[2].startswith(("__aeabi_", "_Z", "__cxa_", "__gnu_", "_Unwind_"))))
     if weak:
         print("%s: weak code in the link, a CONTEXT_ONLY copy in place of the real definition: %s" % (name, " ".join(weak[:20])))
         print("  (guard the copy with #ifdef KH1_PS2 in its source)")
