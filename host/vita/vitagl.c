@@ -44,7 +44,9 @@ static KH1GxmRec rec;
 static u32 frames,draws,skipped,scenes,scene_no,finish_seen,gxm_frame_no;
 static int ready,display=-1,fresh;
 int kh1_vita_gxm_native_ok,kh1_vita_gxm_skin_ok;
-int kh1_vita_shaderlog,kh1_vita_shadertest,kh1_vita_shacc_ext=1,kh1_vita_shacc_restart;
+/* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg); vitaGL ignores them */
+int kh1_vita_shadertest,kh1_vita_shacc_ext=1,kh1_vita_shacc_restart;
+extern int kh1_vita_shaderlog; /* main.c */
 int kh1_vita_present_direct=1,kh1_vita_pendgpu=1;
 u32 kh1_vita_natvb_mb=16,kh1_vita_natvb_draws;
 u32 kh1_vita_shot_first,kh1_vita_shot_step=250,kh1_vita_shot_count=1;
@@ -779,11 +781,15 @@ void kh1_vita_gxm_stats(u32 *f,u32 *d,u32 *s,u32 *sc){*f=frames;*d=draws;*s=skip
 int kh1_vita_gxm_init(void){
     u32 i;
     kh1_vita_log("kh1-vgl: backend vitaGL, all 12 recorder operations enabled; legacy GXM renderer excluded\n");
+    if(kh1_vita_shadertest)kh1_vita_log("kh1-vgl: shadertest ignored under vitaGL\n");
+    if(kh1_vita_shacc_ext!=1)kh1_vita_log("kh1-vgl: shacc_ext ignored under vitaGL\n");
+    if(kh1_vita_shacc_restart)kh1_vita_log("kh1-vgl: shacc_restart ignored under vitaGL\n");
     for(i=0;i<KH1_VERT_VARIANTS;i++){if(!kh1_shader_vert_cg(i,shader_text,sizeof shader_text))return -1;vertex_shader[i]=compile_shader(GL_CG_VERTEX_SHADER_EXT,shader_text);if(!vertex_shader[i])return -1;}
     kh1_vita_gxm_native_ok=kh1_vita_gxm_skin_ok=1;
     glGenBuffers(1,&ring_vbo);glBindBuffer(GL_ARRAY_BUFFER,ring_vbo);glBufferData(GL_ARRAY_BUFFER,KH1_RING_VERTEX_BYTES,0,GL_DYNAMIC_DRAW);ring_data=vglGetBufferDataPointer(GL_ARRAY_BUFFER);
     if(kh1_natvb && kh1_vita_natvb_mb){glGenBuffers(1,&native_vbo);glBindBuffer(GL_ARRAY_BUFFER,native_vbo);glBufferData(GL_ARRAY_BUFFER,kh1_vita_natvb_mb<<20,0,GL_DYNAMIC_DRAW);kh1_natvb_mem=vglGetBufferDataPointer(GL_ARRAY_BUFFER);kh1_natvb_bytes=kh1_vita_natvb_mb<<20;kh1_natvb_fenced=1;}
-    if(kh1_natvb && kh1_vita_natvb_mb && !kh1_natvb_mem){kh1_vita_log("kh1-vgl: native vertex arena allocation failed\n");return -1;}
+    /* as gxm.c: no GPU memory for the arena turns natvb off instead of failing the renderer */
+    if(kh1_natvb && kh1_vita_natvb_mb && !kh1_natvb_mem){kh1_vita_log("kh1-vgl: no GPU memory for natvb's %u MiB: natvb is off\n",kh1_vita_natvb_mb);kh1_natvb=0;kh1_natvb_bytes=0;kh1_natvb_fenced=0;}
     for(i=0;i<KH1_PALCACHE_SLOTS;i++){pal[i]=vglForceAllocAligned(64,1024,GL_TRUE);if(!pal[i])return -1;}
     pal_rb=vglForceAllocAligned(64,1024,GL_TRUE);if(!pal_rb || !ring_data)return -1;
     if(kh1_vita_gputime)kh1_vita_log("kh1-vgl: gputime=1: the GPU's busy time from the scene fence, polled (no per-scene times through GL)\n");
