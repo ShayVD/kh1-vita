@@ -835,6 +835,46 @@ In the map stretches the recording fell by ~0.4-0.55 s a window and the game thr
 (see "The GPU thread's recording, split"), so the pictures/s are within the noise. The recording and vu1 drops are
 well outside it.
 
+### P13's one-bone runs cached (2026-11-06, config.txt `natvb13=1`, off by default)
+
+Stage 1's last renderer B part: P13's skinned meshes. A host count (dive_en.txt to frame 8,000, 180 K P13 runs)
+first: **every** P13 run reads its records from one held unpack at TOPS (nc_b's shape), the same EE address frame after
+frame, and sets its palette base (vi06) inside its own words. By the most bones any of its vertices has: 47 % of the
+runs 1 (54 % of the vertices), 14 % 2 (15 %), 27 % 3 (22 %), 10 % 4 (8 %), 2 % 5 (1 %), none more; 6.4 % of all
+vertices have 3 or more bones.
+
+**What is cached** (vu1_draw.h nd_13's natvb13 branch, natdraw.c `kh1_natvb_learn13`): runs whose vertices each have
+one bone, with natskin off, the index stream (op 2) inside the run and every matrix and palette entry they read inside
+their own words. P13 is now an nc_reader so its held unpack's address is the key, but nd_13 writes the unpack into VU
+memory first as before (the palette is read through vi06), so a hit saves the parse, not the unpack. Such a run's
+payload is P18's format, so it is learned as a P18 entry (program 13, KH1_NAT_LIN in every vertex, the matrix plan from
+the stream and the slot registers), with two differences: the hash skips **every** op 0 record's body (P13's palette
+entries are matrix records the game rewrites whether this run reads them or not; KH1NatVb's new skip list, P18's being
+its msrc), and the entry keeps what the run leaves in the VU (each slot's last load as a stream qword, vi06, vi08, vi09;
+`kh1_natvb_x13`), which a hit writes back. A cached P13 payload never joins a P13 op and no P13 run joins it, on the GS
+worker (nat_hook) or the GPU thread (r_nat_dir): a join puts the run's matrices after the op's, while a stub's
+vertices index from its entry's home.
+
+**Checked (host, en.iso, dive_en.txt to frame 7,500, gxmcheck binary, trace 5, GSQ / GPUQ / RECQ / VU1 / NATIVE /
+WIDE / NATCHAIN, KH1_HOST_GXM=250 with hashes)**: `KH1_HOST_NATVB=3` (each cacheable run also checked against its entry:
+matrices, header, triangles, the registers it leaves) reported 0 differences over 89,964 cacheable runs, and its 60
+target hashes equal main's. With the cache drawing (natvb=2, 81,200 P13 runs from an entry) 58 of the 60 are equal; the
+3D target at frame 6,999 drew 15 more pixels of the same 4,969 triangles (and the display at 7,249, a copy of it).
+Not yet explained: the payload handed over is checked equal, so the difference is in how the cached draws are drawn
+(joins, indices); one reason it stays off.
+
+**Vita A/B (2026-11-06, Shay's Vita, hw_run.sh, dive_en.txt to frame 11,600, renderer=native, natvb13=1 then 0)**: both
+runs clean to the end. Over the windows with P13 (Dive 3,200-4,100, 6,700-7,600, the fights 8,900-10,200): 137,524 of
+363,152 P13 runs (38 %) from an entry; P13's game-thread time 19.7 s against 21.6 s (54.3 against 59.5 us a run, ~60 ms
+a window); pictures/s and the GPU thread unchanged (Dive 5k-8k 61 / 60 pictures a window, GPU thread 1,603 / 1,609 ms);
+draws a window ~9,700 against ~5,400, because cached runs no longer join their neighbours. **So off by default**: the
+one-bone runs were already P13's cheap ones, and its cost is the 2-5-bone vertices summed on the CPU.
+
+**Next** (GPU-side, so in the vitaGL renderer, host/vita/vitagl.c, since main 295b74f): skinned entries, the vertices' bones' pre-weighted
+positions and indices kept in GPU memory and summed in the vertex shader (natskin's KH1GpuVertSk for 2 bones, a 4-bone
+form for the 3-4-bone runs, 98 % of the runs with both), so a hit uploads only the bone palette. Their draws should join
+the cached draw before (vb_join with the vertex size) or the draw count rises as above.
+
 ### Stage 2: the rest of renderer B on the GPU (P12, P14, P15-P17, P19, P20)
 
 - **P12 / P14 (lit, rigid / skinned)**: the native vertex shader gains renderer B's lighting: 3 parallel lights +
