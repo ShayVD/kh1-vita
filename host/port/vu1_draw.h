@@ -875,6 +875,8 @@ static void nd13_add(u32 id, const u32 (*m)[4], int skin) {
     if (!skin) nd13_f_of(id); /* as before natskin: every matrix at once */
 }
 static u32 nd13_have_inv;
+/* 0.0.16: what a P13 run's matrix work costs, counted (no clock reads: one is ~0.7 us on a Vita) */
+u32 kh1_vu1_nd13_runs, kh1_vu1_nd13_mats, kh1_vu1_nd13_invs, kh1_vu1_nd13_qs;
 /* 2026-10-31 (the Vita measured nd_13 at ~1.4 us a vertex): a summed vertex goes in one reference matrix's space for
  * the whole run, through Q_i = M_ref^-1 x M_i made once per matrix (in double, kept as floats), so a vertex costs
  * k float matrix products and one reciprocal, and no double arithmetic */
@@ -884,6 +886,7 @@ static s32 nd13_ref;
 static const f32 (*nd13_getq(u32 id))[4] {
     if (!(nd13_have_q >> id & 1)) {
         u32 r, c, k;
+        kh1_vu1_nd13_qs++;
         nd13_f_of(id);
         for (c = 0; c < 4; c++)
             for (r = 0; r < 4; r++) {
@@ -901,6 +904,7 @@ static int nd13_invert(u32 id) {
     double a[4][8];
     u32 r, c, k;
     if (nd13_have_inv >> id & 1) return 1;
+    kh1_vu1_nd13_invs++;
     nd13_f_of(id);
     for (r = 0; r < 4; r++) /* M's row r from its columns: c_r = sum_k M[k][r] x_k */
         for (c = 0; c < 4; c++) {
@@ -1107,6 +1111,8 @@ static int nd_13(u32 pc) {
     nd_buf[1][2] = vi[12] >> 15 & 1;
     nd_buf[1][3] = vi[13] >> 15 & 1;
     nd13_built = 1;
+    kh1_vu1_nd13_runs++;
+    kh1_vu1_nd13_mats += nmat;
     if (!kh1_vu1_draw) return 0;
     memcpy(nd_buf[rq], nd_mat, nmat * 64);
     if (nrec) nd_hand(nd_buf[0], rq + nmat * 4);

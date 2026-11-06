@@ -702,10 +702,16 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_cmd_natjoin, kh1_cmd_nat_joins - j0);
                 j0 = kh1_cmd_nat_joins;
                 { /* 0.0.10: P13's time split (vu1.c start_run, sampled runs) */
-                    static u32 pf0, pp0;
+                    static u32 pf0, pp0, r0, ma0, i0, q0;
                     if (kh1_vu1_p13_flush_us != pf0 || kh1_vu1_p13_parse_us != pp0)
-                        vlog("kh1-vita: P13 split: %u ms writing the held unpacks into VU memory, %u ms nd_13 (its hand-off in it)\n",
-                             (kh1_vu1_p13_flush_us - pf0) / 1000, (kh1_vu1_p13_parse_us - pp0) / 1000);
+                        vlog("kh1-vita: P13 split: %u ms writing the held unpacks into VU memory, %u ms nd_13 (its hand-off in it); "
+                             "%u runs, %u matrices, %u inverses, %u reference products\n",
+                             (kh1_vu1_p13_flush_us - pf0) / 1000, (kh1_vu1_p13_parse_us - pp0) / 1000,
+                             kh1_vu1_nd13_runs - r0, kh1_vu1_nd13_mats - ma0, kh1_vu1_nd13_invs - i0, kh1_vu1_nd13_qs - q0);
+                    r0 = kh1_vu1_nd13_runs;
+                    ma0 = kh1_vu1_nd13_mats;
+                    i0 = kh1_vu1_nd13_invs;
+                    q0 = kh1_vu1_nd13_qs;
                     pf0 = kh1_vu1_p13_flush_us;
                     pp0 = kh1_vu1_p13_parse_us;
                 }

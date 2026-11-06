@@ -70,6 +70,7 @@ extern u32 kh1_vu1_nd13_gpu2;
  * a full ring's wait), all programs' and P13's (vu1_draw.h nd_hand) */
 extern u32 kh1_vu1_nd_hand_us, kh1_vu1_nd13_hand_us;
 extern u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us; /* vu1.c, 0.0.10 */
+extern u32 kh1_vu1_nd13_runs, kh1_vu1_nd13_mats, kh1_vu1_nd13_invs, kh1_vu1_nd13_qs; /* vu1_draw.h, 0.0.16 */
 /* P13's runs the native renderer handed back to the program (its time: the parse that gave up, then the program) */
 extern u32 kh1_vu1_nd13_fail, kh1_vu1_nd13_fail_us;
 extern int kh1_vu1_natcheck; /* host: KH1_HOST_NATCHECK=1, P0 run and checked against its payload (vu1_draw.h) */

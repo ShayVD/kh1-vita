@@ -224,3 +224,24 @@ Previsão (a carga por quadro de cada núcleo, mais as esperas):
 
 0.0.15:
 - **`pendgpu=1` (padrão) no backend vitaGL:** quando o target ainda está em uso na GPU, os blocos inteiros pendentes são convertidos numa cópia de staging (três por target, reaproveitadas depois do fence) e desenhados no target por uma cena de cópia (`kh1_vgl_copy_tris`, shader de UI sem tint, sem blend). A cópia fica na fila da GPU depois da cena anterior, e a CPU não espera. Isso vale só no início do quadro e no início de uma cena; blocos parciais e targets escalados ficam no caminho da CPU. O log de uploads conta essas cópias em `uploads into targets the GPU wrote (pendgpu=1)`, e `pendgpu=0` volta ao caminho antigo.
+
+### 0.0.15 no aparelho e 0.0.16
+
+Rodada 1 (`pendgpu=1`) e rodada 3 (`pendgpu=1` + `sndcore=3` com o plugin CapUnlocker):
+- **O caminho de upload pela GPU funcionou:** ~260 cópias pela GPU por sessão, **zero esperas** no slot capture e nenhum erro visual relatado.
+- **Núcleo 3 liberado com o CapUnlocker:** as três threads de som rodam no núcleo 3 (`mask 80000`). A mediana de fps sobe de 24,8 (rodada 1) para 26,3, e 50% das janelas ficam em ≥26 fps (antes, 39%). Nas cenas boas, o thread do jogo agora sobra ~400 ms a cada 2 s em espera de vblank.
+- **As janelas lentas restantes (18–24 fps) são as cenas com P13** (personagens com skinning de vários ossos). O limite é o thread do jogo, a ~44 ms por quadro:
+
+  | Parte | Custo a cada 2 s |
+  |---|---|
+  | P13 | ~580–670 ms (escrita das unpacks na memória VU ~150; `nd_13` ~390–470, com ~60 de entrega) |
+  | uploads grandes inalteradas (só a comparação) | ~230 ms |
+  | P0 | ~200 ms |
+  | código do jogo | ~800 ms |
+
+  Nessas cenas, o GS worker (~1350 ms) e a thread da GPU (~1450 ms) ainda têm folga.
+- **Previsão:** para 30 fps, o thread do jogo precisa cair ~11 ms por quadro. Levar o trabalho pesado do `nd_13` (as matrizes, a soma dos ossos e a montagem do payload) para o GS worker tiraria ~10 ms por quadro do jogo e poria ~8 ms no worker, ainda abaixo do limite: **~28–30 fps** nas cenas com P13.
+
+0.0.16:
+- `sndcore=3` volta a ser o padrão. Com o CapUnlocker o sistema aceita; sem ele, as threads voltam sozinhas para os núcleos 0–2.
+- A linha `P13 split` passa a contar execuções, matrizes, inversas e produtos de referência do `nd_13`, para medir o peso da parte de matrizes antes de mover o trabalho para o worker.
