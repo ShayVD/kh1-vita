@@ -245,3 +245,14 @@ Rodada 1 (`pendgpu=1`) e rodada 3 (`pendgpu=1` + `sndcore=3` com o plugin CapUnl
 0.0.16:
 - `sndcore=3` volta a ser o padrão. Com o CapUnlocker o sistema aceita; sem ele, as threads voltam sozinhas para os núcleos 0–2.
 - A linha `P13 split` passa a contar execuções, matrizes, inversas e produtos de referência do `nd_13`, para medir o peso da parte de matrizes antes de mover o trabalho para o worker.
+
+### 0.0.17: o parse do P13 no GS worker (`natp13w=1`)
+
+O motivo: nas cenas com P13, o thread do jogo era o limite (~44 ms por quadro, dos quais ~15 ms do P13), enquanto o GS worker e a thread da GPU ficavam ~30% ociosos.
+
+- **Thread do jogo:** passa pelo stream em modo "seco" (`nd13_core` com `dry=1`). Calcula o estado que a execução deixa (os três slots, vi06/vi08/vi09, o tamanho exato do payload, a contagem de matrizes) e as checagens que os próprios bits decidem: contagem de ossos de 0 ou acima de 8, mais de 32 matrizes, peso ≤ 0 e buffer cheio. Ao mesmo tempo, marca num bitmap cada qword da memória VU que o parse completo leria. Depois reserva no pool o payload mais esses qwords (em trechos contíguos com o endereço) e enfileira o op `w_p13`.
+- **GS worker:** `kh1_vu1_p13_build` reconstrói os trechos numa imagem própria da memória VU e roda o parse completo, com workspace próprio para matrizes, inversas e Q. Em seguida entrega o payload pelo caminho natdirect/natref (`nat_one`, o mesmo corpo de `w_native_dir`).
+- **Falhas:** as que só a soma decide (referência sem inversa, v.w não positivo; nenhuma vista até hoje) descartam o desenho daquela execução no worker. O log as conta em `P13 on the GS worker: ... N failed`.
+- **Sem pool**, com `KH1_HOST_NATCHECK` ou com `natp13w=0`, o parse fica no thread do jogo como antes.
+- **Teste:** `tests/host/vu1p13w_test.c`, com 4000 execuções aleatórias (cargas de slot, base da paleta, índices, entradas de paleta, de 1 a 4 ossos e casos que devem falhar). Payload, slots, vi, I, tpc e memória VU ficam idênticos nos dois caminhos, NEON e escalar.
+- **Previsão:** o thread do jogo deve cair ~8–10 ms por quadro nas cenas com P13. O worker ganha o parse (~350–400 ms a cada 2 s) e fica perto de 1750 ms, ainda abaixo do limite. Esperado: ~27–30 fps nessas cenas.

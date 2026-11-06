@@ -41,6 +41,13 @@ extern u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad;
 #define KH1_TIME_THIS(s) (!kh1_vu1_natchain || ((s) = (s) * 1664525u + 1013904223u) >> 29 == 0)
 extern u32 *(*kh1_vu1_draw_room)(u32 maxqw);
 extern void (*kh1_vu1_draw_take)(u32 nqw);
+/* 0.0.17 (natp13w=, vu1_draw.h): P13's parse on the GS worker: room in the pool for the payload and its input
+ * (kh1_pool_get), the op that parses it there (dmawalk.c w_p13), and that parse (1 when the payload was built) */
+extern int kh1_vu1_p13_worker;
+extern u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
+extern void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
+int kh1_vu1_p13_build(u32 *p, u32 outqw);
+extern u32 kh1_vu1_p13_wruns, kh1_vu1_p13_wfail, kh1_vu1_p13_wqw, kh1_vu1_p13_w_us;
 
 /* XGKICK: nqw qwords of whole GIF packets (the last one with EOP) copied out of VU1 memory */
 extern void (*kh1_vu1_kick)(const u32 *q, u32 nqw);

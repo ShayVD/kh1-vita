@@ -852,63 +852,79 @@ static void nd_0_check(void) {
  * be inverted, v.w not positive, a full buffer) returns 0 and the program runs */
 int kh1_vu1_draw_p13 = 1;
 u32 kh1_vu1_nd13_multi, kh1_vu1_nd13_verts, kh1_vu1_nd13_fail, kh1_vu1_nd13_fail_us; /* the vertices summed here, and all of P13's handed over */
-static int nd13_built;
-static double nd13_inv[KH1_NAT_MATS][4][4]; /* M^-1 as rows, for the matrices a summed vertex is put in */
-static f32 nd13_f[KH1_NAT_MATS][4][4];     /* the payload's matrices as floats (fin()'d once), for the sums */
 /* 2026-11-01: GPU skinning (natdraw.h KH1_NAT_SKIN; config natskin=1 / KH1_HOST_NATSKIN=1; 0, the default since the
  * first Vita A/B, sums every vertex with more than one bone here, as before): a two-bone vertex goes over as its two pre-weighted positions and matrices, which
  * the vertex shader sums, so only vertices with 3 or more bones are summed here, and a matrix is fin()'d only when one
  * of those (or the reference) uses it */
 int kh1_vu1_nat_skin = 0; /* 2026-11-01: off by default after the first Vita A/B (docs/native-renderer.md) */
 u32 kh1_vu1_nd13_gpu2; /* the two-bone vertices handed over for the GPU to sum */
-static u32 nd13_have_f;
-static void nd13_f_of(u32 id) {
-    u32 r, c;
-    if (nd13_have_f >> id & 1) return;
-    for (c = 0; c < 4; c++)
-        for (r = 0; r < 4; r++) nd13_f[id][c][r] = fin(nd_mat[id][c][r]);
-    nd13_have_f |= 1u << id;
-}
-static void nd13_add(u32 id, const u32 (*m)[4], int skin) {
-    memcpy(nd_mat[id], m, 64);
-    nd13_have_f &= ~(1u << id);
-    if (!skin) nd13_f_of(id); /* as before natskin: every matrix at once */
-}
-static u32 nd13_have_inv;
 /* 0.0.16: what a P13 run's matrix work costs, counted (no clock reads: one is ~0.7 us on a Vita) */
 u32 kh1_vu1_nd13_runs, kh1_vu1_nd13_mats, kh1_vu1_nd13_invs, kh1_vu1_nd13_qs;
+
+/* 0.0.17: nd_13's matrix work and payload, by workspace (the game thread's, and the GS worker's for natp13w=1) */
+typedef struct {
+    u32 (*mat)[4][4];                  /* the payload's matrices as the VU holds them */
+    f32 f[KH1_NAT_MATS][4][4];         /* fin()'d once, for the sums */
+    double inv[KH1_NAT_MATS][4][4];    /* M^-1 as rows, for the matrices a summed vertex is put in */
+    f32 q[KH1_NAT_MATS][4][4];         /* Q_i = M_ref^-1 x M_i, columns as f */
+    u32 have_f, have_inv, have_q;
+    s32 ref;
+} Nd13Ws;
+/* a run's input: VU data memory, top, vi06 / vi08 / vi09 and the three slots as the run starts; dry: only the state
+ * the run leaves and the payload's size, with every qword the full parse would read marked in touch */
+typedef struct {
+    const u32 (*m)[4];
+    u32 top;
+    u16 i6, i8, i9;
+    u32 sl[3][4][4];
+    int skin, dry;
+    u32 touch[DATA_QW / 32];
+} Nd13Ctx;
+static u32 nd_mat13w[KH1_NAT_MATS][4][4];
+static Nd13Ws nd13_wg = { nd_mat }, nd13_ww = { nd_mat13w };
+
+static void nd13_f_of(Nd13Ws *ws, u32 id) {
+    u32 r, c;
+    if (ws->have_f >> id & 1) return;
+    for (c = 0; c < 4; c++)
+        for (r = 0; r < 4; r++) ws->f[id][c][r] = fin(ws->mat[id][c][r]);
+    ws->have_f |= 1u << id;
+}
+static void nd13_add(Nd13Ws *ws, u32 id, const u32 (*m)[4], int skin, int dry) {
+    if (dry) return;
+    memcpy(ws->mat[id], m, 64);
+    ws->have_f &= ~(1u << id);
+    if (!skin) nd13_f_of(ws, id); /* as before natskin: every matrix at once */
+}
 /* 2026-10-31 (the Vita measured nd_13 at ~1.4 us a vertex): a summed vertex goes in one reference matrix's space for
  * the whole run, through Q_i = M_ref^-1 x M_i made once per matrix (in double, kept as floats), so a vertex costs
  * k float matrix products and one reciprocal, and no double arithmetic */
-static f32 nd13_q[KH1_NAT_MATS][4][4]; /* Q_i, columns as nd13_f */
-static u32 nd13_have_q;
-static s32 nd13_ref;
-static const f32 (*nd13_getq(u32 id))[4] {
-    if (!(nd13_have_q >> id & 1)) {
+static const f32 (*nd13_getq(Nd13Ws *ws, u32 id))[4] {
+    if (!(ws->have_q >> id & 1)) {
         u32 r, c, k;
         kh1_vu1_nd13_qs++;
-        nd13_f_of(id);
+        nd13_f_of(ws, id);
         for (c = 0; c < 4; c++)
             for (r = 0; r < 4; r++) {
                 double a = 0.0;
-                if (id == (u32)nd13_ref) a = r == c;
+                if (id == (u32)ws->ref) a = r == c;
                 else
-                    for (k = 0; k < 4; k++) a += nd13_inv[nd13_ref][r][k] * (double)nd13_f[id][c][k];
-                nd13_q[id][c][r] = (f32)a;
+                    for (k = 0; k < 4; k++) a += ws->inv[ws->ref][r][k] * (double)ws->f[id][c][k];
+                ws->q[id][c][r] = (f32)a;
             }
-        nd13_have_q |= 1u << id;
+        ws->have_q |= 1u << id;
     }
-    return (const f32 (*)[4])nd13_q[id];
+    return (const f32 (*)[4])ws->q[id];
 }
-static int nd13_invert(u32 id) {
+static int nd13_invert(Nd13Ws *ws, u32 id) {
     double a[4][8];
     u32 r, c, k;
-    if (nd13_have_inv >> id & 1) return 1;
+    if (ws->have_inv >> id & 1) return 1;
     kh1_vu1_nd13_invs++;
-    nd13_f_of(id);
+    nd13_f_of(ws, id);
     for (r = 0; r < 4; r++) /* M's row r from its columns: c_r = sum_k M[k][r] x_k */
         for (c = 0; c < 4; c++) {
-            a[r][c] = nd13_f[id][c][r];
+            a[r][c] = ws->f[id][c][r];
             a[r][4 + c] = r == c;
         }
     for (c = 0; c < 4; c++) { /* Gauss-Jordan with partial pivoting */
@@ -928,38 +944,37 @@ static int nd13_invert(u32 id) {
             }
     }
     for (r = 0; r < 4; r++)
-        for (c = 0; c < 4; c++) nd13_inv[id][r][c] = a[r][4 + c];
-    nd13_have_inv |= 1u << id;
+        for (c = 0; c < 4; c++) ws->inv[id][r][c] = a[r][4 + c];
+    ws->have_inv |= 1u << id;
     return 1;
 }
-static int nd_13(u32 pc) {
-    u32 i2 = top, rq = 2, nrec = 0, nmat = 0, k, l9;
-    const int skin = kh1_vu1_nat_skin != 0;
+/* the qword at a of the run's VU memory, marked as read (dry) */
+#define ND13_RD(a) (x->dry ? (x->touch[((a) & (DATA_QW - 1)) >> 5] |= 1u << ((a) & 31)) : 0, x->m[(a) & (DATA_QW - 1)])
+/* the stream's walk (nd_13's, before 0.0.17 the whole of it): 1 with *rqo the payload's qwords before the matrices,
+ * *nmo the matrices, *nro the records, x's slots and vi06 / vi08 / vi09 as the run leaves them; 0 for the program.
+ * Wet, the records go into ob from qword 2 and the matrices into ws->mat */
+static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u32 *nro) {
+    u32 i2 = x->top, rq = 2, nrec = 0, nmat = 0, k;
+    const int skin = x->skin, dry = x->dry;
     const u32 vq = skin ? 3 : 2, cpu = skin ? 2 : 1; /* a vertex's payload qwords; bones above cpu are summed here */
-    u16 i6 = vi[6], i8 = vi[8], i9 = vi[9];
-    u32 sl[3][4][4];               /* the slots as the run's loads leave them (written back on success) */
+    u16 i6 = x->i6, i8 = x->i8, i9 = x->i9;
     s32 cur[3] = { -1, -1, -1 };   /* each slot's matrix in this payload, -1 not listed yet */
     u32 at2 = ~0u;                 /* the palette entry slot 2 holds, ~0 when a stream load (or nothing) put it there */
     u32 pal[KH1_NAT_MATS];         /* a palette entry's address for each matrix listed from one, else ~0 */
-    static const int base[3] = { 5, 12, 19 };
-    nd13_built = 0;
-    if (pc != 6) return 0;
-    l9 = i9 & (MICRO_N - 1);
-    if (l9 != 0x21 && l9 != 0x25 && l9 != 0x29 && l9 != 0x2d) return 0;
-    for (k = 0; k < 3; k++) memcpy(sl[k], vf[base[k]], 64);
-    nd13_have_inv = 0;
-    nd13_have_q = 0;
-    nd13_have_f = 0;
-    nd13_ref = -1;
+    ws->have_inv = 0;
+    ws->have_q = 0;
+    ws->have_f = 0;
+    ws->ref = -1;
+    if (dry) memset(x->touch, 0, sizeof x->touch);
     for (;;) {
-        const u32 *h = mem[i2 & (DATA_QW - 1)];
+        const u32 *h = ND13_RD(i2);
         u32 op = h[0] & 0xFFFF, nv, j;
         if (op == 0 || op > 0x8000) { /* 0 (and above 0x8000, as the program's s16 test reads it): w 0 a matrix into
                                         * slot z; w 1 the palette's base; else nothing */
             u32 w = h[3] & 0xFFFF;
             if (w == 0) {
                 u32 r = (h[2] & 0xFFFF) == 0 ? 0 : (h[2] & 0xFFFF) == 1 ? 1 : 2;
-                for (k = 0; k < 4; k++) memcpy(sl[r][k], mem[(i2 + 1 + k) & (DATA_QW - 1)], 16);
+                for (k = 0; k < 4; k++) memcpy(x->sl[r][k], ND13_RD(i2 + 1 + k), 16);
                 cur[r] = -1;
                 if (r == 2) at2 = ~0u;
             } else if (w == 1)
@@ -977,14 +992,19 @@ static int nd_13(u32 pc) {
         nv = h[2] & 0xFFFF;
         if (!nv) return 0; /* 65536 vertices: none seen */
         if (rq + 1 > ND_QW - KH1_NAT_MATS * 4) return 0;
-        nd_buf[rq][0] = mem[(i2 + 1) & (DATA_QW - 1)][0]; /* the GIF tag's low words */
-        nd_buf[rq][1] = mem[(i2 + 1) & (DATA_QW - 1)][1];
-        nd_buf[rq][2] = nv;
-        nd_buf[rq][3] = (h[3] & 0xFFFF) | (skin ? KH1_NAT_SKIN : 0);
+        {
+            const u32 *g = ND13_RD(i2 + 1);
+            if (!dry) {
+                ob[rq][0] = g[0]; /* the GIF tag's low words */
+                ob[rq][1] = g[1];
+                ob[rq][2] = nv;
+                ob[rq][3] = (h[3] & 0xFFFF) | (skin ? KH1_NAT_SKIN : 0);
+            }
+        }
         rq++;
         i2 += 2;
         for (j = 0; j < nv; j++) {
-            u32 nb = mem[i2 & (DATA_QW - 1)][3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u;
+            u32 nb = ND13_RD(i2)[3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u;
             const u32 *t;
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
             float32x4_t acc = vdupq_n_f32(0.0f);
@@ -994,7 +1014,7 @@ static int nd_13(u32 pc) {
             if (rq + vq > ND_QW - KH1_NAT_MATS * 4) return 0;
             i2++;
             for (b = 0; b < nb; b++, i2++) {
-                const u32 *p = mem[i2 & (DATA_QW - 1)], *w = mem[i8 & (DATA_QW - 1)];
+                const u32 *p = ND13_RD(i2), *w = ND13_RD(i8);
                 u16 ix;
                 u32 r, lane = (i9 & (MICRO_N - 1)) >> 2 & 3;
                 ix = (u16)w[lane];
@@ -1003,7 +1023,7 @@ static int nd_13(u32 pc) {
                 if ((s16)(u16)(ix - 0x100) >= 0) { /* the palette's entry: loaded into slot 2 */
                     u32 at = (u16)((u16)(ix - 0x100) + i6) & (DATA_QW - 1), m;
                     if (at != at2) { /* 2026-10-31: the same entry again (most of a model's runs) is already there */
-                        for (k = 0; k < 4; k++) memcpy(sl[2][k], mem[(at + 1 + k) & (DATA_QW - 1)], 16);
+                        for (k = 0; k < 4; k++) memcpy(x->sl[2][k], ND13_RD(at + 1 + k), 16);
                         at2 = at;
                         cur[2] = -1;
                         for (m = 0; m < nmat; m++)
@@ -1011,7 +1031,7 @@ static int nd_13(u32 pc) {
                     }
                     if (cur[2] < 0) {
                         if (nmat == KH1_NAT_MATS) return 0;
-                        nd13_add(nmat, (const u32 (*)[4])sl[2], skin);
+                        nd13_add(ws, nmat, (const u32 (*)[4])x->sl[2], skin, dry);
                         pal[nmat] = at;
                         cur[2] = (s32)nmat++;
                     }
@@ -1020,19 +1040,22 @@ static int nd_13(u32 pc) {
                     r = ix == 0 ? 0 : ix == 1 ? 1 : 2;
                 if (cur[r] < 0) {
                     if (nmat == KH1_NAT_MATS) return 0;
-                    nd13_add(nmat, (const u32 (*)[4])sl[r], skin);
+                    nd13_add(ws, nmat, (const u32 (*)[4])x->sl[r], skin, dry);
                     pal[nmat] = ~0u;
                     cur[r] = (s32)nmat++;
                 }
                 if (!b) {
                     first = (u32)cur[r];
-                    if (nb > cpu && nd13_ref < 0) { /* the run's reference matrix: the first summed vertex's first */
-                        if (!nd13_invert(first)) return 0;
-                        nd13_ref = (s32)first;
+                    if (nb > cpu && ws->ref < 0) { /* the run's reference matrix: the first summed vertex's first */
+                        if (!dry && !nd13_invert(ws, first)) return 0;
+                        ws->ref = (s32)first;
                     }
                 }
-                if (skin && nb <= 2) { /* 2026-11-01: the bone's pre-weighted position as it is, for the GPU's sum */
-                    u32 *o = b ? nd_buf[rq + 2] : nd_buf[rq];
+                if (dry) {
+                    /* the one check below that the bits decide: fin(w) > 0 (a denormal is 0) */
+                    if (!skin && nb == 1 && p[3] != 0x3F800000u && (p[3] >> 31 || !(p[3] & 0x7F800000u))) return 0;
+                } else if (skin && nb <= 2) { /* 2026-11-01: the bone's pre-weighted position as it is, for the GPU's sum */
+                    u32 *o = b ? ob[rq + 2] : ob[rq];
                     o[0] = p[0];
                     o[1] = p[1];
                     o[2] = p[2];
@@ -1042,17 +1065,17 @@ static int nd_13(u32 pc) {
                     } else
                         w1 = p[3];
                 } else if (nb == 1 && p[3] == 0x3F800000u) { /* weight 1 (most): the position as it is */
-                    nd_buf[rq][0] = p[0];
-                    nd_buf[rq][1] = p[1];
-                    nd_buf[rq][2] = p[2];
+                    ob[rq][0] = p[0];
+                    ob[rq][1] = p[1];
+                    ob[rq][2] = p[2];
                 } else if (nb == 1) {
                     f32 pw = fin(p[3]);
                     if (!(pw > 0.0f)) return 0;
-                    nd_buf[rq][0] = fo(fin(p[0]) / pw);
-                    nd_buf[rq][1] = fo(fin(p[1]) / pw);
-                    nd_buf[rq][2] = fo(fin(p[2]) / pw);
+                    ob[rq][0] = fo(fin(p[0]) / pw);
+                    ob[rq][1] = fo(fin(p[1]) / pw);
+                    ob[rq][2] = fo(fin(p[2]) / pw);
                 } else {
-                    const f32 (*mm)[4] = nd13_getq((u32)cur[r]);
+                    const f32 (*mm)[4] = nd13_getq(ws, (u32)cur[r]);
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
                     /* 2026-10-31: the Vita's VFP is slow at a chain of scalar products; NEON's multiply-accumulate
                      * (not fused: a multiply's rounding, then an add's, as the scalar sum) does a column at once */
@@ -1062,10 +1085,16 @@ static int nd_13(u32 pc) {
                     acc = vmlaq_lane_f32(acc, vld1q_f32(mm[2]), vget_high_f32(v), 0);
                     acc = vmlaq_lane_f32(acc, vld1q_f32(mm[3]), vget_high_f32(v), 1);
 #else
-                    f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), w = fin(p[3]);
-                    for (k = 0; k < 4; k++) c[k] += mm[0][k] * x + mm[1][k] * y + mm[2][k] * z + mm[3][k] * w;
+                    f32 x0 = fin(p[0]), y0 = fin(p[1]), z0 = fin(p[2]), w0 = fin(p[3]);
+                    for (k = 0; k < 4; k++) c[k] += mm[0][k] * x0 + mm[1][k] * y0 + mm[2][k] * z0 + mm[3][k] * w0;
 #endif
                 }
+            }
+            t = ND13_RD(i2);
+            i2++;
+            if (dry) {
+                rq += vq;
+                continue;
             }
             if (nb > cpu) { /* c is already in the reference's space (Q_i): v = c, the position v.xyz / v.w */
                 f32 iw;
@@ -1074,52 +1103,193 @@ static int nd_13(u32 pc) {
 #endif
                 if (!(c[3] > 1e-6f)) return 0;
                 iw = 1.0f / c[3];
-                nd_buf[rq][0] = fo(c[0] * iw);
-                nd_buf[rq][1] = fo(c[1] * iw);
-                nd_buf[rq][2] = fo(c[2] * iw);
-                first = (u32)nd13_ref;
+                ob[rq][0] = fo(c[0] * iw);
+                ob[rq][1] = fo(c[1] * iw);
+                ob[rq][2] = fo(c[2] * iw);
+                first = (u32)ws->ref;
                 kh1_vu1_nd13_multi++;
             }
-            t = mem[i2 & (DATA_QW - 1)];
-            i2++;
-            nd_buf[rq + 1][0] = t[0];
-            nd_buf[rq + 1][1] = t[1];
-            nd_buf[rq + 1][2] = t[2];
+            ob[rq + 1][0] = t[0];
+            ob[rq + 1][1] = t[1];
+            ob[rq + 1][2] = t[2];
             if (skin) { /* natdraw.h KH1_NAT_SKIN: (p1, mi1 | mi2 << 16), (stq, w1), p2 */
                 if (nb == 2) kh1_vu1_nd13_gpu2++;
                 else { /* one bone, or the sum here in the reference's space: no second */
                     second = first;
-                    nd_buf[rq + 2][0] = nd_buf[rq + 2][1] = nd_buf[rq + 2][2] = nd_buf[rq + 2][3] = 0;
+                    ob[rq + 2][0] = ob[rq + 2][1] = ob[rq + 2][2] = ob[rq + 2][3] = 0;
                 }
-                nd_buf[rq][3] = first | second << 16;
-                nd_buf[rq + 1][3] = w1;
+                ob[rq][3] = first | second << 16;
+                ob[rq + 1][3] = w1;
             } else {
-                nd_buf[rq][3] = first;
-                nd_buf[rq + 1][3] = 0;
+                ob[rq][3] = first;
+                ob[rq + 1][3] = 0;
             }
             rq += vq;
         }
-        kh1_vu1_nd13_verts += nv;
+        if (!dry) kh1_vu1_nd13_verts += nv;
         nrec++;
     }
+    x->i6 = i6;
+    x->i8 = i8;
+    x->i9 = i9;
+    *rqo = rq;
+    *nmo = nmat;
+    *nro = nrec;
+    return 1;
+}
+#undef ND13_RD
+
+/* 0.0.17 (natp13w=1, the default; the 0.0.15 logs: where P13 draws, the game thread was the limit at ~44 ms a frame,
+ * P13 ~600 ms of every 2 s of it, while the GS worker had ~600 ms to spare): the game thread walks the run dry (the
+ * state it leaves, the payload's size, the checks the stream's words decide) and copies the VU qwords the parse reads
+ * into the pool, after the payload's room; the GS worker parses them there (kh1_vu1_p13_build) and hands the payload
+ * on as natref / natdirect do.  The checks only the sums decide (a reference with no inverse, v.w not positive: none
+ * seen) drop that run's draw on the worker, counted.  0, or no pool, parses here as before */
+int kh1_vu1_p13_worker = 1;
+u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
+void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
+u32 kh1_vu1_p13_wruns, kh1_vu1_p13_wfail, kh1_vu1_p13_wqw, kh1_vu1_p13_w_us;
+static u32 p13w_smp;
+#define ND13_IN_HEAD 15 /* (top, i6, i8, i9), payload qword 1, the slots (12), (nrec, nmat, rq, runs) */
+
+/* on the GS worker: the payload of outqw qwords built at p from the input after it; 1 when built */
+int kh1_vu1_p13_build(u32 *p, u32 outqw) {
+    static u32 img[DATA_QW][4];
+    static Nd13Ctx x;
+    const u32 (*in)[4] = (const u32 (*)[4])(p + outqw * 4), (*sg)[4];
+    u32 (*ob)[4] = (u32 (*)[4])p, rq, nmat, nrec, i, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(p13w_smp);
+    int ok;
+    if (timed) t0 = kh1_vu1_clock();
+    sg = in + ND13_IN_HEAD;
+    for (i = 0; i < in[14][3]; i++) {
+        u32 a = sg[0][0], n = sg[0][1], k;
+        for (k = 0; k < n; k++) memcpy(img[(a + k) & (DATA_QW - 1)], sg[1 + k], 16);
+        sg += 1 + n;
+    }
+    x.m = (const u32 (*)[4])img;
+    x.top = in[0][0];
+    x.i6 = (u16)in[0][1];
+    x.i8 = (u16)in[0][2];
+    x.i9 = (u16)in[0][3];
+    memcpy(x.sl, in + 2, sizeof x.sl);
+    x.skin = (in[14][0] >> 31) != 0;
+    x.dry = 0;
+    ok = nd13_core(&nd13_ww, &x, ob, &rq, &nmat, &nrec) && nrec == (in[14][0] & 0x7FFFFFFF) && nmat == in[14][1] &&
+         rq == in[14][2] && rq + nmat * 4 == outqw;
+    if (ok) {
+        ob[0][0] = KH1_NAT_MAGIC | 13;
+        ob[0][1] = nrec;
+        ob[0][2] = nmat;
+        ob[0][3] = rq - 2;
+        memcpy(ob[1], in[1], 16);
+        memcpy(ob[rq], nd13_ww.mat, nmat * 64);
+    } else
+        kh1_vu1_p13_wfail++;
+    kh1_vu1_p13_wruns++;
+    if (timed) kh1_vu1_p13_w_us += (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
+    return ok;
+}
+
+static int nd13_built;
+static const int nd13_base[3] = { 5, 12, 19 };
+/* the run handed over (1), or 0 for the program */
+static int nd_13(u32 pc) {
+    static Nd13Ctx x;
+    u32 rq, nmat, nrec, k, l9;
+    u32 head1[4];
+    nd13_built = 0;
+    if (pc != 6) return 0;
+    l9 = vi[9] & (MICRO_N - 1);
+    if (l9 != 0x21 && l9 != 0x25 && l9 != 0x29 && l9 != 0x2d) return 0;
+    x.m = (const u32 (*)[4])mem;
+    x.top = top;
+    x.i6 = vi[6];
+    x.i8 = vi[8];
+    x.i9 = vi[9];
+    for (k = 0; k < 3; k++) memcpy(x.sl[k], vf[nd13_base[k]], 64);
+    x.skin = kh1_vu1_nat_skin != 0;
+    head1[0] = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24;
+    head1[1] = vi[12] >> 4 & 0xFF;
+    head1[2] = vi[12] >> 15 & 1;
+    head1[3] = vi[13] >> 15 & 1;
+    x.dry = kh1_vu1_p13_worker && kh1_vu1_draw && kh1_vu1_p13_get && !kh1_vu1_natcheck;
+    if (x.dry) {
+        u32 runs = 0, inqw = ND13_IN_HEAD, end, *p, (*o)[4], a;
+        u16 i6 = x.i6, i8 = x.i8, i9 = x.i9;
+        if (!nd13_core(&nd13_wg, &x, 0, &rq, &nmat, &nrec)) return 0; /* the program, as a parse that gave up */
+        for (a = 0; a < DATA_QW;) { /* the marked qwords as runs: (address, count) then the qwords */
+            u32 n;
+            if (!(x.touch[a >> 5] >> (a & 31) & 1)) {
+                a++;
+                continue;
+            }
+            for (n = 0; a + n < DATA_QW && x.touch[(a + n) >> 5] >> ((a + n) & 31) & 1; n++);
+            inqw += 1 + n;
+            runs++;
+            a += n;
+        }
+        if (!nrec) p = 0, end = 0;
+        else if ((p = kh1_vu1_p13_get(rq + nmat * 4 + inqw, &end)) == 0) goto here; /* no room: parsed here */
+        if (p) {
+            o = (u32 (*)[4])(p + (rq + nmat * 4) * 4);
+            o[0][0] = x.top;
+            o[0][1] = i6;
+            o[0][2] = i8;
+            o[0][3] = i9;
+            memcpy(o[1], head1, 16);
+            memcpy(o + 2, vf[nd13_base[0]], 64);
+            memcpy(o + 6, vf[nd13_base[1]], 64);
+            memcpy(o + 10, vf[nd13_base[2]], 64);
+            o[14][0] = nrec | (u32)x.skin << 31;
+            o[14][1] = nmat;
+            o[14][2] = rq;
+            o[14][3] = runs;
+            o += ND13_IN_HEAD;
+            for (a = 0; a < DATA_QW;) {
+                u32 n;
+                if (!(x.touch[a >> 5] >> (a & 31) & 1)) {
+                    a++;
+                    continue;
+                }
+                for (n = 0; a + n < DATA_QW && x.touch[(a + n) >> 5] >> ((a + n) & 31) & 1; n++);
+                o[0][0] = a;
+                o[0][1] = n;
+                o[0][2] = o[0][3] = 0;
+                memcpy(o + 1, mem[a], n * 16);
+                o += 1 + n;
+                a += n;
+            }
+            kh1_vu1_p13_wqw += inqw;
+            kh1_vu1_p13_put(p, rq + nmat * 4, end);
+        }
+        kh1_vu1_nd13_runs++;
+        kh1_vu1_nd13_mats += nmat;
+        nd13_built = 1;
+        goto leave;
+    }
+here:
+    x.dry = 0;
+    x.i6 = vi[6];
+    x.i8 = vi[8];
+    x.i9 = vi[9];
+    for (k = 0; k < 3; k++) memcpy(x.sl[k], vf[nd13_base[k]], 64);
+    if (!nd13_core(&nd13_wg, &x, nd_buf, &rq, &nmat, &nrec)) return 0;
     nd_buf[0][0] = KH1_NAT_MAGIC | 13;
     nd_buf[0][1] = nrec;
     nd_buf[0][2] = nmat;
     nd_buf[0][3] = rq - 2;
-    nd_buf[1][0] = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24;
-    nd_buf[1][1] = vi[12] >> 4 & 0xFF;
-    nd_buf[1][2] = vi[12] >> 15 & 1;
-    nd_buf[1][3] = vi[13] >> 15 & 1;
+    memcpy(nd_buf[1], head1, 16);
     nd13_built = 1;
     kh1_vu1_nd13_runs++;
     kh1_vu1_nd13_mats += nmat;
     if (!kh1_vu1_draw) return 0;
     memcpy(nd_buf[rq], nd_mat, nmat * 64);
     if (nrec) nd_hand(nd_buf[0], rq + nmat * 4);
-    for (k = 0; k < 3; k++) memcpy(vf[base[k]], sl[k], 64);
-    vi[6] = i6;
-    vi[8] = i8;
-    vi[9] = i9;
+leave:
+    for (k = 0; k < 3; k++) memcpy(vf[nd13_base[k]], x.sl[k], 64);
+    vi[6] = x.i6;
+    vi[8] = x.i8;
+    vi[9] = x.i9;
     if (nrec) i_reg = 0x44ffc000u; /* 2046, the guard band's (the program's LOI) */
     kh1_vu1_drawn++;
     tpc = 6 & (MICRO_N - 1);

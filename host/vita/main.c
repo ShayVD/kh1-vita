@@ -69,6 +69,9 @@
  *       natp13=0              with renderer=native, P13 (renderer B's skinned models) on its VU1 program (2026-10-31;
  *                             1, the default, draws it natively: one-bone vertices transformed by the GPU, the others
  *                             summed on the CPU)
+ *       natp13w=0             P13's parse on the game thread, as before 0.0.17; 1, the default: the game thread walks the
+ *                             run for the state it leaves and copies the VU qwords it reads into the pool, and the GS
+ *                             worker parses them (host/port/vu1_draw.h kh1_vu1_p13_build)
  *       natskin=1             with renderer=native, P13's two-bone vertices handed to the GPU's vertex shader, which
  *                             sums them (2026-11-01; 0, the default since the first Vita A/B: summed on the CPU, as
  *                             before; docs/native-renderer.md "P13's two-bone vertices on the GPU")
@@ -702,7 +705,15 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_cmd_natjoin, kh1_cmd_nat_joins - j0);
                 j0 = kh1_cmd_nat_joins;
                 { /* 0.0.10: P13's time split (vu1.c start_run, sampled runs) */
-                    static u32 pf0, pp0, r0, ma0, i0, q0;
+                    static u32 pf0, pp0, r0, ma0, i0, q0, wr0, wf0, wq0, wu0;
+                    if (kh1_vu1_p13_wruns != wr0)
+                        vlog("kh1-vita: P13 on the GS worker (natp13w=1): %u runs parsed there in %u ms, %u failed (draw dropped), "
+                             "%u KiB of VU qwords copied for them\n", kh1_vu1_p13_wruns - wr0, (kh1_vu1_p13_w_us - wu0) / 1000,
+                             kh1_vu1_p13_wfail - wf0, (kh1_vu1_p13_wqw - wq0) / 64);
+                    wr0 = kh1_vu1_p13_wruns;
+                    wf0 = kh1_vu1_p13_wfail;
+                    wq0 = kh1_vu1_p13_wqw;
+                    wu0 = kh1_vu1_p13_w_us;
                     if (kh1_vu1_p13_flush_us != pf0 || kh1_vu1_p13_parse_us != pp0)
                         vlog("kh1-vita: P13 split: %u ms writing the held unpacks into VU memory, %u ms nd_13 (its hand-off in it); "
                              "%u runs, %u matrices, %u inverses, %u reference products\n",
@@ -1051,6 +1062,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
+    else if (strcmp(line, "natp13w") == 0) kh1_vu1_p13_worker = atoi(v);
     else if (strcmp(line, "natskin") == 0) kh1_vu1_nat_skin = atoi(v);
     else if (strcmp(line, "natspan") == 0) kh1_pipes_nat_span = atoi(v);
     else if (strcmp(line, "natinplace") == 0) { extern int kh1_pipes_nat_inplace; kh1_pipes_nat_inplace = atoi(v); }
@@ -1273,6 +1285,8 @@ int main(int argc, char **argv) {
                  : "parsed every frame", kh1_natvb_bytes >> 10);
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");
+            vlog("kh1-vita: natp13w=%d (P13's parse %s)\n", kh1_vu1_p13_worker,
+                 kh1_vu1_p13_worker ? "on the GS worker, the game thread only walking the run" : "on the game thread");
         }
         vlog("kh1-vita: renderer: %s\n", kh1_dma_native ? "native (P18 drawn by the GPU's transform)"
                                          : use_native ? "the GS path (renderer=native asked, its vertex shaders unavailable)"

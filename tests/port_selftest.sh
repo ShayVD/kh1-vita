@@ -110,6 +110,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1chain_test" "$ROOT/tests/host/vu1chain_test.c" -lm
   "$W/vu1chain_test" > "$W/vu1chain.log" || { cat "$W/vu1chain.log"; exit 1; }
   tail -n 1 "$W/vu1chain.log"
+  # 0.0.17: P13's parse on the GS worker (natp13w) against the game thread's (host/port/vu1_draw.h)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1p13w_test" "$ROOT/tests/host/vu1p13w_test.c" -lm
+  "$W/vu1p13w_test" > "$W/vu1p13w.log" || { cat "$W/vu1p13w.log"; exit 1; }
+  tail -n 1 "$W/vu1p13w.log"
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
   if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
