@@ -33,9 +33,10 @@ import census  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "third_party", "vita-port-kit", "vita", "tools"))
 import vpk_pack  # noqa: E402
 
-TITLE = "Kingdom Hearts Vita " + os.environ.get("KH1_BUILD_VERSION", "0.0.2")
+# KH1_TITLE / KH1_APP_VER: scripts/build_vpk.py's versioned archives override them.
+TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts (kh1-decomp)")
 TITLE_ID = "KHDC00001"
-VERSION = os.environ.get("KH1_APP_VER", "00.02")
+VERSION = os.environ.get("KH1_APP_VER", "00.01")
 
 # census.py's host flags for ARM: gnu89 and the gcc 2.96 leniencies, char signed as on the EE
 # (ARM's is unsigned), no fused multiply-add (portability rule 7)
@@ -47,6 +48,9 @@ CFLAGS = [
 ]
 CFLAGS += ["-Ithird_party/vita2d-font", "-mfp16-format=ieee"]
 CFLAGS.append('-DKH1_BUILD_VERSION="' + os.environ.get("KH1_BUILD_VERSION", "development") + '"')
+# KH1_LANG=ptbr (scripts/build_vpk.py --lang ptbr): the PT-BR disc detection in host/port/lang.c.
+if os.environ.get("KH1_LANG") == "ptbr":
+    CFLAGS.append("-DKH1_LANG_PTBR")
 # The optimisation (`--opt`, or KH1_VITA_OPT): the game's flags, the platform's (host/null, host/port, host/vita:
 # the VU1 programs, the GS worker, the GPU thread) and the link's.  vitasdk's gcc already targets the Vita's A9
 # by default (armv7-a, -mtune=cortex-a9, -mfpu=neon, hard float, Thumb-2: `arm-vita-eabi-gcc -v`), so -mcpu /
