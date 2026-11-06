@@ -142,6 +142,9 @@ static void host_clock_report(void) {
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
                kh1_natvb_miss, kh1_natvb_made, kh1_natvb_stale, kh1_natvb_evict, kh1_natvb_noroom, kh1_natvb_big,
                kh1_natvb_bad);
+        printf("kh1-host: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words changed, %u "
+               "hits differed from their parse\n", kh1_natvb_map, kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made,
+               kh1_natvb0_stale, kh1_natvb0_bad);
         printf("kh1-host: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u after "
                "another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
                kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins, kh1_cmd_natvb_nojoin[0], kh1_cmd_natvb_nojoin[1],
@@ -669,6 +672,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
+        if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
         if (kh1_natvb && !kh1_natvb_mem) { /* the host's stand-in for GPU memory (gxm.c gives its own) */
             u32 mb = getenv("KH1_HOST_NATVBMB") ? (u32)atoi(getenv("KH1_HOST_NATVBMB")) : 16;
             kh1_natvb_bytes = mb << 20;
