@@ -101,6 +101,9 @@
  *                             indices (natdraw.h natvb), every word hashed; 2, the default: the same, one qword in 8
  *                             hashed (on the Vita, 1's hash costs as much as the parse it saves; a rewrite that misses
  *                             those qwords would go unseen, none seen in the logs)
+ *       natvbmap=0            with natvb on, renderer A's map batches (P0, P4) parsed and converted every frame (as
+ *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
+ *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
@@ -697,6 +700,16 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_natvb_evict - e0, kh1_natvb_noroom - f0b, kh1_natvb_big - g0b, kh1_vita_natvb_draws - x0,
                          kh1_natvb_used() >> 10, kh1_natvb_bytes >> 10);
                     /* 2026-11-02: cached runs joined (cmdbuf.c vb_join) and why the rest were not */
+                    {
+                        static u32 m0, m1, m2, m3;
+                        vlog("kh1-vita: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words "
+                             "changed\n", kh1_natvb_map, kh1_natvb0_hits - m0, kh1_natvb0_miss - m1, kh1_natvb0_made - m2,
+                             kh1_natvb0_stale - m3);
+                        m0 = kh1_natvb0_hits;
+                        m1 = kh1_natvb0_miss;
+                        m2 = kh1_natvb0_made;
+                        m3 = kh1_natvb0_stale;
+                    }
                     vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
                          "after another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
                          kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins - vj0, kh1_cmd_natvb_nojoin[0] - vn0[0],
@@ -1018,6 +1031,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
+    else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
@@ -1217,6 +1231,8 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natvb=%d (renderer B's runs %s), %u KiB of GPU memory\n", kh1_natvb,
                  kh1_natvb == 2 ? "cached by address, 1 qword in 8 hashed" : kh1_natvb ? "cached by address, every word hashed"
                  : "parsed every frame", kh1_natvb_bytes >> 10);
+            vlog("kh1-vita: natvbmap=%d (renderer A's map batches %s)\n", kh1_natvb_map,
+                 kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");
         }

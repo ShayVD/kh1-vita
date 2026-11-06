@@ -571,12 +571,42 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
         kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
         for (pass = 0; pass < 2; pass++) {
-            for (n = s = 0; s < nsg; s++)
-                n += kh1_nat_tris0(sg[s].p, sg[s].nrec, h[4], !pass, nat_v + n, KH1_NAT_VERTS - n, &lost);
+            u32 cull = (!pass ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN, i, after = 0;
+            /* 2026-11-06 (natdraw.h natvbmap): a cached batch's stub draws its list from GPU memory; the op's batches
+             * share its matrix, so a stub joins the draw the one before it made or joined (cmdbuf.c vb_join's same) */
+            for (n = s = 0; s < nsg; s++) {
+                const u32 *q = sg[s].p;
+                for (i = 0; i < sg[s].nrec; i++, q += KH1_NAT_REC_QW(q) * 4) {
+                    u32 cnt, w6;
+                    if (!(q[3] & KH1_NAT_VB)) {
+                        n += kh1_nat_tris0(q, 1, h[4], !pass, nat_v + n, KH1_NAT_VERTS - n, &lost);
+                        continue;
+                    }
+                    w6 = q[6];
+                    cnt = pass ? KH1_NAT_VB0_ND(w6) : KH1_NAT_VB0_NC(w6);
+                    if (n) { /* the uncached batches before it */
+                        nt_mark(1);
+                        kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, nmat, cull);
+                        nt_mark(2);
+                        kh1_pipes_nat_draws++;
+                        kh1_pipes_nat_tris += n / 3;
+                        n = 0;
+                        after = 0;
+                    }
+                    if (!cnt) continue;
+                    rec->in_same = (u8)(after && rec->ncmd == after);
+                    after = kh1_cmd_native_vb(rec, &last_d, &last_p, (const KH1GpuVert *)(unsigned long)q[4],
+                                              (const u16 *)(unsigned long)q[5] + (pass ? KH1_NAT_VB0_NC(w6) : 0), cnt,
+                                              nat_m, 1, 0, cull, q[7]) ? rec->ncmd : 0;
+                    rec->in_same = 0;
+                    nt_mark(2);
+                    kh1_pipes_nat_draws++;
+                    kh1_pipes_nat_tris += cnt / 3;
+                }
+            }
             nt_mark(1);
             if (!n) continue;
-            kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, nmat,
-                           (!pass ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN);
+            kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, nmat, cull);
             nt_mark(2);
             kh1_pipes_nat_draws++;
             kh1_pipes_nat_tris += n / 3;
