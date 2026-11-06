@@ -63,7 +63,7 @@ static void nd_give(u32 (*ob)[4], u32 nqw) {
 }
 
 /* natchain (vu1.c nc_*): the programs whose parse reads held unpacks, and the views they read them by */
-static int nc_reader(int num) { return num == 18 || num == 11 || num == 10 || num == 0 || num == 4; }
+static int nc_reader(int num) { return num == 18 || num == 11 || num == 10 || num == 0 || num == 4 || num == 13; }
 /* renderer B's packets (renderer-spec 2.3: STCYCL 1,1; UNPACK V4-32 n -> 0 +TOPS; MSCNT): the one held unpack, at
  * top, V4-32 with CL == WL, so VU address top + o is its qword o for o < *lim */
 static const u32 (*nc_b(u32 *lim))[4] {
@@ -928,8 +928,40 @@ static int nd13_invert(u32 id) {
     nd13_have_inv |= 1u << id;
     return 1;
 }
+/* 2026-11-06 (docs/native-plan.md stage 1, "P13's skinned meshes cached"; natdraw.h kh1_natvb_learn13): a P13 run whose
+ * records natchain held (nc_b: the stream is the chain's words at s13, lim13 qwords) is keyed by them as P18's.  Its
+ * parse still reads VU memory (the held unpack is written first: the palette is read through vi06), so a hit saves the
+ * parse, not the unpack.  Cached: runs whose vertices each have one bone (47 % of the Dive's P13 runs, 54 % of its
+ * vertices: host count 2026-11-06), with natskin off, the index stream (op 2) and every matrix and palette entry the
+ * run reads inside its own words.  nd13_x: what the run leaves in the slots (their last load's body, a stream qword),
+ * vi06, vi08 and vi09, for a hit.  kh1_vu1_natvb13 0 (config natvb13=0, host KH1_HOST_NATVB13=0) parses every run */
+int kh1_vu1_natvb13 = 1;
+u32 kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable; /* runs handed over from an entry; runs that could be learned */
+static int nd13_hit(KH1NatVb *e, const u32 (*s)[4], u32 *n) {
+    static const int base[3] = { 5, 12, 19 };
+    const u32 *reg[3];
+    const s32 *x = kh1_natvb_x13(e);
+    s32 last[3];
+    u32 nm, k;
+    reg[0] = vf[base[0]];
+    reg[1] = vf[base[1]];
+    reg[2] = vf[base[2]];
+    *n = kh1_natvb_payload(e, (const u32 *)s, reg, nd_buf, nd_mat, &nm, last);
+    for (k = 0; k < 3; k++)
+        if (x[k] >= 0) memcpy(vf[base[k]], s[x[k]], 64);
+    if (x[3] >= 0) vi[6] = (u16)(top + (u32)x[3]);
+    vi[8] = (u16)(top + (u32)x[4]);
+    vi[9] = (u16)x[5];
+    return 1;
+}
 static int nd_13(u32 pc) {
     u32 i2 = top, rq = 2, nrec = 0, nmat = 0, k, l9;
+    const u32 (*s13)[4] = 0;
+    u32 lim13 = 0, maxb = 0, i8set = 0, nsk = 0, ok13;
+    s16 ssrc[3] = { -1, -2, -3 };  /* each slot's matrix: the stream qword of its body, or -1 - the slot (as it was) */
+    s16 msrc[KH1_NAT_MATS], sk[128];
+    s32 x13[KH1_NATVB_X13];
+    KH1NatVb *e = 0;
     const int skin = kh1_vu1_nat_skin != 0;
     const u32 vq = skin ? 3 : 2, cpu = skin ? 2 : 1; /* a vertex's payload qwords; bones above cpu are summed here */
     u16 i6 = vi[6], i8 = vi[8], i9 = vi[9];
@@ -939,7 +971,25 @@ static int nd_13(u32 pc) {
     u32 pal[KH1_NAT_MATS];         /* a palette entry's address for each matrix listed from one, else ~0 */
     static const int base[3] = { 5, 12, 19 };
     nd13_built = 0;
+    if (nc_n) { /* natchain held the run's words: their address is the key; VU memory gets them as before */
+        if (kh1_natvb && kh1_vu1_natvb13 && kh1_vu1_natchain == 1 && pc == 6) s13 = nc_b(&lim13);
+        nc_flush();
+    }
     if (pc != 6) return 0;
+    ok13 = s13 && !skin && kh1_vu1_draw;
+    if (ok13 && kh1_natvb != 3) { /* (check mode parses each hit and compares, below) */
+        u32 rgba = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24, n;
+        u32 fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
+        e = kh1_natvb_find((const u32 *)s13, lim13, 13, rgba, vi[12] >> 4 & 0xFF, fl);
+        if (e && kh1_natvb_same(e, (const u32 *)s13) && nd13_hit(e, s13, &n)) {
+            nd_hand(nd_buf[0], n);
+            i_reg = 0x44ffc000u;
+            kh1_vu1_drawn++;
+            kh1_vu1_nd13_hits++;
+            tpc = 6 & (MICRO_N - 1);
+            return 1;
+        }
+    }
     l9 = i9 & (MICRO_N - 1);
     if (l9 != 0x21 && l9 != 0x25 && l9 != 0x29 && l9 != 0x2d) return 0;
     for (k = 0; k < 3; k++) memcpy(sl[k], vf[base[k]], 64);
@@ -957,13 +1007,17 @@ static int nd_13(u32 pc) {
                 u32 r = (h[2] & 0xFFFF) == 0 ? 0 : (h[2] & 0xFFFF) == 1 ? 1 : 2;
                 for (k = 0; k < 4; k++) memcpy(sl[r][k], mem[(i2 + 1 + k) & (DATA_QW - 1)], 16);
                 cur[r] = -1;
+                ssrc[r] = (s16)(i2 + 1 - top);
                 if (r == 2) at2 = ~0u;
             } else if (w == 1)
                 i6 = (u16)i2;
+            if (nsk < 128) sk[nsk++] = (s16)(i2 + 1 - top); /* (every matrix record's body: the hash skips them) */
+            else ok13 = 0;
             i2 += 8;
             continue;
         }
         if (op == 2) { /* the index stream: z qwords from the next */
+            i8set = 1;
             i8 = (u16)(i2 + 1);
             i9 = 0x21;
             i2 = (u16)(i2 + 1 + (h[2] & 0xFFFF));
@@ -988,6 +1042,8 @@ static int nd_13(u32 pc) {
             f32 c[4] = { 0, 0, 0, 0 };
             if (!nb || nb > 8) return 0;
             if (rq + vq > ND_QW - KH1_NAT_MATS * 4) return 0;
+            if (nb > maxb) maxb = nb;
+            if (!i8set) ok13 = 0; /* (an index stream from before the run) */
             i2++;
             for (b = 0; b < nb; b++, i2++) {
                 const u32 *p = mem[i2 & (DATA_QW - 1)], *w = mem[i8 & (DATA_QW - 1)];
@@ -1000,6 +1056,7 @@ static int nd_13(u32 pc) {
                     u32 at = (u16)((u16)(ix - 0x100) + i6) & (DATA_QW - 1), m;
                     if (at != at2) { /* 2026-10-31: the same entry again (most of a model's runs) is already there */
                         for (k = 0; k < 4; k++) memcpy(sl[2][k], mem[(at + 1 + k) & (DATA_QW - 1)], 16);
+                        ssrc[2] = (s16)((at + 1 - top) & (DATA_QW - 1));
                         at2 = at;
                         cur[2] = -1;
                         for (m = 0; m < nmat; m++)
@@ -1008,6 +1065,7 @@ static int nd_13(u32 pc) {
                     if (cur[2] < 0) {
                         if (nmat == KH1_NAT_MATS) return 0;
                         nd13_add(nmat, (const u32 (*)[4])sl[2], skin);
+                        msrc[nmat] = ssrc[2];
                         pal[nmat] = at;
                         cur[2] = (s32)nmat++;
                     }
@@ -1017,6 +1075,7 @@ static int nd_13(u32 pc) {
                 if (cur[r] < 0) {
                     if (nmat == KH1_NAT_MATS) return 0;
                     nd13_add(nmat, (const u32 (*)[4])sl[r], skin);
+                    msrc[nmat] = ssrc[r];
                     pal[nmat] = ~0u;
                     cur[r] = (s32)nmat++;
                 }
@@ -1109,6 +1168,52 @@ static int nd_13(u32 pc) {
     nd13_built = 1;
     if (!kh1_vu1_draw) return 0;
     memcpy(nd_buf[rq], nd_mat, nmat * 64);
+    if (ok13 && nrec && maxb == 1 && i2 - top <= lim13) { /* 2026-11-06: natvb for P13 (above) */
+        for (k = 0; k < nmat; k++) /* every stream matrix inside the held words */
+            if (msrc[k] >= 0 && (u32)msrc[k] + 4 > lim13) ok13 = 0;
+        for (k = 0; k < 3; k++) {
+            x13[k] = ssrc[k] >= 0 ? ssrc[k] : -1;
+            if (ssrc[k] >= 0 && (u32)ssrc[k] + 4 > lim13) ok13 = 0;
+        }
+        x13[3] = i6 == vi[6] ? -1 : (s32)((i6 - top) & (DATA_QW - 1)); /* (vi06 set in the run, or left) */
+        x13[4] = (s32)((i8 - top) & (DATA_QW - 1));
+        x13[5] = i9;
+        if (ok13) {
+            kh1_vu1_nd13_cacheable++;
+            if (kh1_natvb == 3) { /* check mode: the entry's hand-over against this parse */
+                u32 rgba = nd_buf[1][0], fl = nd_buf[1][2] | nd_buf[1][3] << 1, n2, nm;
+                e = kh1_natvb_find((const u32 *)s13, lim13, 13, rgba, nd_buf[1][1], fl);
+                if (e && kh1_natvb_same(e, (const u32 *)s13)) {
+                    static const int base[3] = { 5, 12, 19 };
+                    static u32 keep[KH1_NAT_MATS][4][4];
+                    const u32 *reg[3];
+                    const s32 *x = kh1_natvb_x13(e);
+                    s32 l2[3];
+                    int bad = 0;
+                    reg[0] = vf[base[0]];
+                    reg[1] = vf[base[1]];
+                    reg[2] = vf[base[2]];
+                    memcpy(keep, nd_mat, nmat * 64);
+                    n2 = kh1_natvb_payload(e, (const u32 *)s13, reg, nd_chk, nd_mat, &nm, l2);
+                    if (nm != nmat || memcmp(nd_chk[2 + nd_chk[0][3]], nd_buf[rq], nmat * 64) || memcmp(nd_chk[1], nd_buf[1], 16) ||
+                        !kh1_natvb_check(e, nd_buf[0], KH1_NAT_LIN))
+                        bad = 1;
+                    for (k = 0; k < 3; k++)
+                        if (x[k] != x13[k] || (x[k] >= 0 && memcmp(s13[x[k]], sl[k], 64))) bad = 1;
+                    if (x[3] != x13[3] || x[4] != x13[4] || x[5] != x13[5]) bad = 1;
+                    if (bad) {
+                        if (!nb_bad_shown++)
+                            printf("kh1-vu1: natvb: a cached P13 run differs from its parse (%u qwords at %08x)\n", lim13,
+                                   (u32)(unsigned long)s13);
+                        kh1_natvb_bad++;
+                    }
+                    memcpy(nd_mat, keep, nmat * 64);
+                    (void)n2;
+                }
+            }
+            if (!e) kh1_natvb_learn13((const u32 *)s13, lim13, nd_buf[1][2] | nd_buf[1][3] << 1, nd_buf[0], msrc, sk, nsk, x13);
+        }
+    }
     if (nrec) nd_hand(nd_buf[0], rq + nmat * 4);
     for (k = 0; k < 3; k++) memcpy(vf[base[k]], sl[k], 64);
     vi[6] = i6;

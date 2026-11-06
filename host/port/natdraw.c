@@ -316,6 +316,11 @@ struct KH1NatVb {
     u32 nv, ni;
     u32 (*stub)[4];              /* nrec x 2 qwords */
     s16 *msrc;                   /* nmat */
+    /* 2026-11-06 (P13, kh1_natvb_learn13): the matrix records' bodies the hash skips (P18 / P11 / P10: msrc), and P13's
+     * registers after the run */
+    s16 *skip;
+    u32 nskip;
+    s32 x13[KH1_NATVB_X13];
 };
 static KH1NatVb vbe[VB_ENTRIES];
 static s32 vb_bucket[VB_BUCKETS];
@@ -440,8 +445,8 @@ static void vb_hash(const KH1NatVb *e, const u32 *src, u32 step, u32 *out) {
     u32 h0 = 0x811C9DC5u, h1 = 0x01000193u, h2 = 0x6A09E667u, h3 = 0xBB67AE85u, o = 0, m = 0, end;
     for (;;) {
         /* the next matrix body at or after o (msrc rises for the stream's matrices) */
-        while (m < e->nmat && (e->msrc[m] < 0 || (u32)e->msrc[m] + e->mbody <= o)) m++;
-        end = m < e->nmat ? (u32)e->msrc[m] : e->lim;
+        while (m < e->nskip && (e->skip[m] < 0 || (u32)e->skip[m] + e->mbody <= o)) m++;
+        end = m < e->nskip ? (u32)e->skip[m] : e->lim;
         if (step > 1) o = (o + step - 1) & ~(step - 1);
         for (; o < end; o += step) {
             const u32 *w = src + o * 4;
@@ -450,8 +455,8 @@ static void vb_hash(const KH1NatVb *e, const u32 *src, u32 step, u32 *out) {
             h2 = (h2 ^ w[2]) * 0x85EBCA6Bu;
             h3 = (h3 ^ w[3]) * 0xC2B2AE35u;
         }
-        if (m >= e->nmat) break;
-        o = (u32)e->msrc[m] + e->mbody;
+        if (m >= e->nskip) break;
+        o = (u32)e->skip[m] + e->mbody;
         m++;
     }
     out[0] = h0 ^ (h2 << 7 | h2 >> 25);
@@ -513,8 +518,8 @@ u32 kh1_natvb_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, u
     return 2 + rq + e->nmat * 4;
 }
 
-void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pay, const s16 *msrc, u32 mbody,
-                     const s32 *last, u32 lin) {
+static void vb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pay, const s16 *msrc, u32 mbody,
+                     const s32 *last, u32 lin, const s16 *skip, u32 nskip, const s32 *x13) {
     u32 nrec = pay[1], nmat = pay[2], rgba = pay[4], f = pay[5], r, j, nv = 0, ni = 0, key, gl, cl, b;
     const u32 *d = pay + 8;
     KH1NatVb *e, tmp;
@@ -525,6 +530,8 @@ void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
     key = vb_key(src, lim, prog, rgba, f, flags);
     tmp.nmat = nmat;
     tmp.msrc = (s16 *)msrc;
+    tmp.skip = (s16 *)skip;
+    tmp.nskip = nskip;
     tmp.mbody = mbody;
     tmp.lim = lim;
     vb_hash(&tmp, src, 1, tmp.hf);
@@ -545,7 +552,7 @@ void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
         return;
     }
     gl = (nv * 32 + ni * 2 + 31) & ~31u;
-    cl = nrec * 2 + (nmat * 2 + 15) / 16; /* the stubs, then the plan (s16s) */
+    cl = nrec * 2 + ((nmat + (skip != msrc ? nskip : 0)) * 2 + 15) / 16; /* the stubs, then the plan (s16s), P13's skips */
     e = vb_alloc(gl, cl);
     if (!e) return;
     e->src = src;
@@ -567,6 +574,13 @@ void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
     e->stub = &vb_cpu[e->cpu_off];
     e->msrc = (s16 *)(void *)&vb_cpu[e->cpu_off + nrec * 2];
     memcpy(e->msrc, msrc, nmat * 2);
+    if (skip == msrc) e->skip = e->msrc;
+    else {
+        e->skip = e->msrc + nmat;
+        memcpy(e->skip, skip, nskip * 2);
+    }
+    e->nskip = nskip;
+    for (j = 0; j < KH1_NATVB_X13; j++) e->x13[j] = x13 ? x13[j] : -1;
     e->hf[0] = tmp.hf[0];
     e->hf[1] = tmp.hf[1];
     vb_hash(e, src, 8, e->hs);
@@ -614,6 +628,16 @@ void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
     e->inmap = 1;
     kh1_natvb_made++;
 }
+void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pay, const s16 *msrc, u32 mbody,
+                     const s32 *last, u32 lin) {
+    vb_learn(src, lim, prog, flags, pay, msrc, mbody, last, lin, msrc, pay[2], 0);
+}
+void kh1_natvb_learn13(const u32 *src, u32 lim, u32 flags, const u32 *pay, const s16 *msrc, const s16 *skip, u32 nskip,
+                       const s32 *x13) {
+    static const s32 none[3] = { -1, -1, -1 };
+    vb_learn(src, lim, 13, flags, pay, msrc, 7, none, KH1_NAT_LIN, skip, nskip, x13);
+}
+const s32 *kh1_natvb_x13(const KH1NatVb *e) { return e->x13; }
 
 /* Runs on the game thread, so not through kh1_nat_tris: its kh1_nat_once scratch (sv) belongs to the GPU thread, and sharing it
  * both failed good runs here and spoilt that thread's triangles (2026-11-02, found by the 7000-frame dive run).  This is

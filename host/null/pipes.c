@@ -534,6 +534,7 @@ static u32 nat_hs[8], nat_ms[KH1_NAT_MATS * 16];
 static u32 nat_rq, nat_nrec, nat_prim, nat_gen;
 static u32 nat_moff; /* 2026-10-31: the open op's matrix index of the current run's first matrix (a joined P13 run's) */
 static int nat_open;
+static int nat_cvb; /* 2026-11-06: the GPU thread's open op is a cached P13 run's (r_nat_dir; nat_hook's note) */
 static KH1GpuVert nat_v[KH1_NAT_VERTS];
 static KH1GpuVertSk nat_vs[KH1_NAT_VERTS]; /* 2026-11-01: P13's skinned draws' (natdraw.h KH1_NAT_SKIN) */
 static f32 nat_m[KH1_NAT_MATS * 16];
@@ -601,7 +602,7 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
         const KH1GpuVert *xv = 0;
         const u16 *xi = 0;
         u32 ni = 0, seq = 0, home = 0;
-        if ((h[0] & 0xFF) == 11) cull |= KH1_NAT_LIN;
+        if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13) cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too) */
         kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
         for (s = 0; s < nsg && !stop; s++) {
@@ -850,12 +851,13 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
     for (; nqw; nqw--, d += 4) {
         const u32 *h = (const u32 *)(unsigned long)d[0], *rec = h + 8, *mats;
         u32 prog = h[0] & 0xFF, nrec = h[1], nmat = h[2], r;
+        int vb = nrec && (rec[3] & KH1_NAT_VB);
         mats = h + (2 + h[3]) * 4;
         /* nat_hook's what 0: the joins */
         if (nat_copen && prog == 0 && (nat_op[0][0] & 0xFF) == 0 && nmat == nat_op[0][2] && !memcmp(h + 4, nat_op[0] + 4, 16) &&
             !memcmp(mats, nat_cms, nmat * 64)) {
         } else if (nat_copen && prog == 13 && h[0] == nat_op[0][0] && !memcmp(h + 4, nat_op[0] + 4, 16) &&
-                   nat_op[0][2] + nmat <= KH1_NAT_MATS) {
+                   nat_op[0][2] + nmat <= KH1_NAT_MATS && !vb && !nat_cvb) {
             memcpy(nat_cms + nat_op[0][2] * 16, mats, nmat * 64);
             nat_cmoff = nat_op[0][2];
             nat_op[0][2] += nmat;
@@ -863,6 +865,7 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
             nat_copen = 0;
             r_nat_dir_end(a);
         }
+        if (!nat_copen) nat_cvb = vb; /* (the op this payload opens) */
         /* 2026-11-04 (natwhole): a payload whose records all fit in the op is one run, its length (h[3], the
          * records' qwords) from its header: the loop below reads each record's first qword for its length, a cache
          * miss each on the GPU thread (~185 ms a fight window; the Vita's assembly 275 -> ~130 ms, though ~80 of it
@@ -985,14 +988,18 @@ static void nat_rec(u32 prim, const u32 *r) {
     nat_nrec++;
 }
 
+/* 2026-11-06 (vu1_draw.h natvb13): a cached P13 run's payload (stubs, natdraw.h KH1_NAT_VB) never joins a P13 op and
+ * no P13 run joins it: a join puts the run's matrices after the op's, and a stub's vertices index from its entry's home */
+static int nat_hvb;
 static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b) {
     if (what == 0) {
+        int vb = a[1] && (a[11] & KH1_NAT_VB);
         /* 2026-10-31: a P0 run with the open op's header and matrix joins it (nat_rec still ends it at a new PRIM or
          * state); anything else ends it */
         if (nat_open && (a[0] & 0xFF) == 0 && (nat_hs[0] & 0xFF) == 0 && a[2] == nat_hs[2] &&
             !memcmp(a + 4, nat_hs + 4, 16) && !memcmp(b, nat_ms, a[2] * 64)) {
         } else if (nat_open && (a[0] & 0xFF) == 13 && a[0] == nat_hs[0] && !memcmp(a + 4, nat_hs + 4, 16) &&
-                   nat_hs[2] + a[2] <= KH1_NAT_MATS) {
+                   nat_hs[2] + a[2] <= KH1_NAT_MATS && !vb && !nat_hvb) {
             /* 2026-10-31: a P13 run with the open P13 op's colour, F and cull joins it, its matrices after the op's
              * (its vertices' indices moved by nat_rec); a new PRIM, state or a full op still ends it (P13 is one
              * run a model part, ~200 a Dive picture) */
@@ -1003,6 +1010,7 @@ static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b) {
             kh1_recq_put(r_nat_mats, &nat_moff, 1, b, a[2] * 4); /* the recorder's side of the join */
         } else {
             nat_flush();
+            nat_hvb = vb;
         }
         nat_hdr = a;
         nat_mats = b;
