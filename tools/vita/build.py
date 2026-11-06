@@ -290,7 +290,7 @@ def main():
         CFLAGS.append("-I" + os.path.join(deps, "include"))
         t["link"].append("-L" + os.path.join(deps, "lib"))
     if name == "vita":
-        vgl = os.environ.get("VITAGL", os.path.abspath(os.path.join(ROOT, "..", "vitaGL")))
+        vgl = os.environ.get("VITAGL", os.path.join(ROOT, "third_party", "vitaGL"))  # the pinned submodule
         CFLAGS.append("-I" + os.path.join(vgl, "source"))
         t["libs"][0] = os.path.join(vgl, "libvitaGL.a")
     census.OUT = out

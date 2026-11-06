@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Build the sibling vitaGL checkout (the fork ggdrn/vitaGL-KH1) without installing it into the SDK."""
+"""Build the vitaGL submodule (third_party/vitaGL, the fork ggdrn/vitaGL-KH1) without installing it into the SDK.
+
+  python3 scripts/prepare_vitagl.py      # make deps; VITAGL=/path/to/vitaGL builds another checkout instead
+"""
 import hashlib
 import json
 import os
@@ -9,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FORK = "ggdrn/vitaGL-KH1"
+SUBMODULE = ROOT / "third_party/vitaGL"
 
 
 def git(library, *args):
@@ -16,20 +20,27 @@ def git(library, *args):
 
 
 def main():
-    library = Path(os.environ.get("VITAGL", ROOT.parent / "vitaGL"))
+    library = Path(os.environ.get("VITAGL", SUBMODULE))
     sdk = Path(os.environ.get("VITASDK", Path.home() / "vitasdk"))
     header = library / "source/vitaGL.h"
     required = ("vglBindSharedDepthBuffer", "vglTexturePalettePointer", "vglGetBufferDataPointer", "vglGetTextureStride", "vglSetLogCallback", "vglGetSceneFence")
     if not header.exists() or not all(name in header.read_text() for name in required):
-        raise SystemExit("../vitaGL lacks the KH1 extensions: check out the master branch of https://github.com/%s" % FORK)
+        raise SystemExit("%s lacks the KH1 extensions (https://github.com/%s): run "
+                         "git submodule update --init third_party/vitaGL" % (library, FORK))
     before = git(library, "rev-parse", "HEAD")
+    if library.resolve() == SUBMODULE.resolve():
+        stage = git(ROOT, "ls-files", "-s", "third_party/vitaGL").split()  # the gitlink: mode, commit, stage, path
+        pinned = stage[1] if stage and stage[0] == "160000" else None
+        if pinned and before != pinned:
+            print("warning: third_party/vitaGL is at %s, not the pinned %s; run "
+                  "git submodule update --init third_party/vitaGL" % (before[:12], pinned[:12]), file=sys.stderr)
     remote = git(library, "remote", "get-url", "origin")
     branch = git(library, "rev-parse", "--abbrev-ref", "HEAD")
     dirty = bool(git(library, "status", "--porcelain", "--untracked-files=no"))
     if FORK not in remote:
-        print("warning: ../vitaGL origin is %s, not the fork %s" % (remote, FORK), file=sys.stderr)
+        print("warning: vitaGL origin is %s, not the fork %s" % (remote, FORK), file=sys.stderr)
     if dirty:
-        print("warning: ../vitaGL has uncommitted changes; commit them on a branch of the fork", file=sys.stderr)
+        print("warning: vitaGL has uncommitted changes; commit them on a branch of the fork", file=sys.stderr)
     env = dict(os.environ, VITASDK=str(sdk), LC_ALL="C",
                PATH=str(sdk / "bin") + os.pathsep + os.environ.get("PATH", ""))
     # All objects must use the same uniform ABI, cache and depth-store options.

@@ -1,6 +1,6 @@
 # Plano de migração GXM → vitaGL
 
-Branch existente: `feat-vitaGL`. A biblioteca local é `../vitaGL`; não fazer commits nela.
+Branch existente: `feat-vitaGL`. A biblioteca é o submódulo `third_party/vitaGL` (fork ggdrn/vitaGL-KH1, fixado no commit `d9bf1b6` da `master`); `VITAGL=` aponta para outro checkout. Não fazer commits nela.
 
 ## Sequência
 
@@ -69,7 +69,7 @@ As texturas mantêm RGBA8, 1555, P8/P4 e CLUT nativos. FBOs usam texturas linear
 
 ### Alterações locais da biblioteca
 
-Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. Até a 0.0.20, estas alterações eram um patch sem commit (`patches/vitagl-kh1.patch`). Agora estão no fork [ggdrn/vitaGL-KH1](https://github.com/ggdrn/vitaGL-KH1), no commit `1b4f1c3` da branch `kh1-port` (PR para a `master`). O `../vitaGL` usa `origin` = fork e `upstream` = Rinnegatamante/vitaGL.
+Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. Até a 0.0.20, estas alterações eram um patch sem commit (`patches/vitagl-kh1.patch`). Agora estão no fork [ggdrn/vitaGL-KH1](https://github.com/ggdrn/vitaGL-KH1), no commit `1b4f1c3` da branch `kh1-port` (PR para a `master`). A `kh1-port` foi mesclada na `master` (`d9bf1b6`), o commit fixado pelo submódulo `third_party/vitaGL`.
 
 - `vglBindSharedDepthBuffer`: três grupos de profundidade/stencil compartilhados entre FBOs; evita liberar a memória como se cada FBO a possuísse. Passes de profundidade descartável usam o grupo auxiliar.
 - `vglTexturePalettePointer`: paleta mapeada emprestada, sem transferir sua propriedade ao objeto de textura.
