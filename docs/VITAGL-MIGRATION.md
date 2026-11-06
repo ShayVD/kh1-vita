@@ -328,3 +328,15 @@ No PS2, a DMA e o VU1 rodam em paralelo com o EE. No port, o percurso das DMAs (
 **Risco:** um buffer que o jogo reescreve no quadro seguinte sem `SyncPath(0)` (por exemplo, matrizes de ossos atualizadas no lugar) seria lido atrasado. O sintoma seria um modelo tremendo ou vértices fora do lugar. Nesse caso, o teste é `dmaasync=1`.
 
 **Não testado no host:** as filas exigem ponteiros de 32 bits (`q_init`), e o host do Mac é 64-bit.
+
+### 0.0.19 no aparelho e 0.0.20
+
+O log da 0.0.19 (`dmaasync=2`) mostrou texturas do Sora e das armas corrompidas no início do jogo e ~18–20 fps. Três causas:
+
+- **`SyncPath(0)` em excesso:** ~1700 chamadas a cada 2 s (~30 por quadro desenhado, nos efeitos `ppp` e no `objdraw`). Cada uma esperou o walker terminar tudo o que havia na fila, inclusive o quadro anterior, e o jogo passou ~1600 ms a cada 2 s nessas esperas. O jogo usou só ~540–710 ms de CPU, e o walker virou o limite (~1800 ms ocupado).
+- **Som no núcleo 3 junto com o walker:** o `sndcore=3` explícito, que sobrou de um teste anterior, deixou o mixer com prioridade acima do walker no mesmo núcleo. Na 0.0.20, o som nunca fica no núcleo do walker.
+- **Texturas:** com um quadro de atraso, algum buffer de textura/CLUT do modelo é reescrito pelo jogo no quadro seguinte sem `SyncPath`. Esse é o risco previsto para `dmaasync=2`.
+
+0.0.20: `dmaasync=0` volta a ser o padrão, com o comportamento da 0.0.18. O código fica disponível para teste.
+
+**Conclusão:** para a DMA assíncrona render, o `SyncPath(0)` teria de deixar de esperar tudo. Isso exige copiar no envio as cadeias que o jogo reaproveita (os buffers de `ppp`/`objdraw`) e saber quais buffers de textura do modelo são simples. É trabalho de várias rodadas, sem garantia de ganho, porque o núcleo 3 é dividido com o sistema.

@@ -153,7 +153,7 @@
  *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
  *                             threads on the fourth core (shared with the system), back to 0-2 if it is refused
- *       dmaasync=N            0.0.19: 2 (the default) walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
+ *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
  *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
@@ -367,7 +367,7 @@ static void j_frame(const u32 *a, const u32 *d, u32 n) {
  * mdlgs.nostrict.c D_00351BD0); 1, the vblank waits for the frame's own (the overlap only inside a frame); 0, the
  * sends walked on the game thread as before.  dmacore=: the walker's core (3, the default, the fourth's with
  * CapUnlocker, the sound then on the first unless sndcore= says otherwise) */
-int kh1_vita_dmaasync = 2, kh1_vita_dmacore = 3;
+int kh1_vita_dmaasync = 0, kh1_vita_dmacore = 3; /* 0.0.20: 0 by default (the 0.0.19 log below) */
 static int snd_core_set;
 static u32 walk_frame_end;
 
@@ -1336,7 +1336,10 @@ int main(int argc, char **argv) {
                                               SCE_KERNEL_CPU_MASK_USER_2, SCE_KERNEL_CPU_MASK_SYSTEM };
                 u32 c = kh1_vita_dmacore >= 0 && kh1_vita_dmacore <= 3 ? (u32)kh1_vita_dmacore : 3;
                 int w = kh1_walkq_start(1u << 20, masks[c]);
-                if (w == 0 && c == 3 && !snd_core_set) kh1_vita_snd_core = 0; /* the sound on the game's core */
+                /* the sound never shares the walker's core (0.0.19's log: sndcore=3 kept from an earlier test put the
+                 * mixer above the walker on core 3, the walker ~1.8 s busy a window) */
+                if (w == 0 && (int)c == kh1_vita_snd_core) kh1_vita_snd_core = c ? 0 : -1;
+                else if (w == 0 && c == 3 && !snd_core_set) kh1_vita_snd_core = 0;
                 if (w == 0)
                     vlog("kh1-vita: dmaasync=%d: the sends walked on a thread on core %u%s; sndcore=%d\n", kh1_vita_dmaasync, c,
                          kh1_vita_dmaasync == 2 ? ", up to a frame behind the game" : ", each frame waited for",
