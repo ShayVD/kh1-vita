@@ -705,11 +705,14 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_cmd_natjoin, kh1_cmd_nat_joins - j0);
                 j0 = kh1_cmd_nat_joins;
                 { /* 0.0.10: P13's time split (vu1.c start_run, sampled runs) */
-                    static u32 pf0, pp0, r0, ma0, i0, q0, wr0, wf0, wq0, wu0;
+                    static u32 pf0, pp0, r0, ma0, i0, q0, wr0, wf0, wq0, wu0, d0, c0;
                     if (kh1_vu1_p13_wruns != wr0)
                         vlog("kh1-vita: P13 on the GS worker (natp13w=1): %u runs parsed there in %u ms, %u failed (draw dropped), "
-                             "%u KiB of VU qwords copied for them\n", kh1_vu1_p13_wruns - wr0, (kh1_vu1_p13_w_us - wu0) / 1000,
-                             kh1_vu1_p13_wfail - wf0, (kh1_vu1_p13_wqw - wq0) / 64);
+                             "%u KiB of VU qwords copied for them; the game thread's side %u ms walking, %u ms copying\n",
+                             kh1_vu1_p13_wruns - wr0, (kh1_vu1_p13_w_us - wu0) / 1000, kh1_vu1_p13_wfail - wf0,
+                             (kh1_vu1_p13_wqw - wq0) / 64, (kh1_vu1_p13_dry_us - d0) / 1000, (kh1_vu1_p13_copy_us - c0) / 1000);
+                    d0 = kh1_vu1_p13_dry_us;
+                    c0 = kh1_vu1_p13_copy_us;
                     wr0 = kh1_vu1_p13_wruns;
                     wf0 = kh1_vu1_p13_wfail;
                     wq0 = kh1_vu1_p13_wqw;

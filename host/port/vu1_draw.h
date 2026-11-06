@@ -871,14 +871,18 @@ typedef struct {
     s32 ref;
 } Nd13Ws;
 /* a run's input: VU data memory, top, vi06 / vi08 / vi09 and the three slots as the run starts; dry: only the state
- * the run leaves and the payload's size, with every qword the full parse would read marked in touch */
+ * the run leaves and the payload's size, with the VU qwords the full parse reads as ranges: the stream from top to
+ * the end record (end), the index qwords read before the run's own index stream (ia to ilast, iany), and each
+ * palette entry loaded (pat; over when more than ND13_PALS) */
+#define ND13_PALS 64
 typedef struct {
     const u32 (*m)[4];
     u32 top;
     u16 i6, i8, i9;
     u32 sl[3][4][4];
     int skin, dry;
-    u32 touch[DATA_QW / 32];
+    u32 end, ia, ilast, iany, npal, over;
+    u16 pat[ND13_PALS];
 } Nd13Ctx;
 static u32 nd_mat13w[KH1_NAT_MATS][4][4];
 static Nd13Ws nd13_wg = { nd_mat }, nd13_ww = { nd_mat13w };
@@ -949,13 +953,15 @@ static int nd13_invert(Nd13Ws *ws, u32 id) {
     return 1;
 }
 /* the qword at a of the run's VU memory, marked as read (dry) */
-#define ND13_RD(a) (x->dry ? (x->touch[((a) & (DATA_QW - 1)) >> 5] |= 1u << ((a) & 31)) : 0, x->m[(a) & (DATA_QW - 1)])
+#define ND13_RD(a) (vm[(a) & (DATA_QW - 1)])
 /* the stream's walk (nd_13's, before 0.0.17 the whole of it): 1 with *rqo the payload's qwords before the matrices,
  * *nmo the matrices, *nro the records, x's slots and vi06 / vi08 / vi09 as the run leaves them; 0 for the program.
  * Wet, the records go into ob from qword 2 and the matrices into ws->mat */
 static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u32 *nro) {
     u32 i2 = x->top, rq = 2, nrec = 0, nmat = 0, k;
     const int skin = x->skin, dry = x->dry;
+    const u32 (*const vm)[4] = x->m;
+    u32 sl[3][4][4], seen2 = 0;    /* 0.0.18: the slots in locals (x through a pointer aliased every payload store) */
     const u32 vq = skin ? 3 : 2, cpu = skin ? 2 : 1; /* a vertex's payload qwords; bones above cpu are summed here */
     u16 i6 = x->i6, i8 = x->i8, i9 = x->i9;
     s32 cur[3] = { -1, -1, -1 };   /* each slot's matrix in this payload, -1 not listed yet */
@@ -965,7 +971,11 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
     ws->have_q = 0;
     ws->have_f = 0;
     ws->ref = -1;
-    if (dry) memset(x->touch, 0, sizeof x->touch);
+    memcpy(sl, x->sl, sizeof sl);
+    if (dry) {
+        x->ia = x->ilast = i8;
+        x->iany = x->npal = x->over = 0;
+    }
     for (;;) {
         const u32 *h = ND13_RD(i2);
         u32 op = h[0] & 0xFFFF, nv, j;
@@ -974,7 +984,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
             u32 w = h[3] & 0xFFFF;
             if (w == 0) {
                 u32 r = (h[2] & 0xFFFF) == 0 ? 0 : (h[2] & 0xFFFF) == 1 ? 1 : 2;
-                for (k = 0; k < 4; k++) memcpy(x->sl[r][k], ND13_RD(i2 + 1 + k), 16);
+                for (k = 0; k < 4; k++) memcpy(sl[r][k], ND13_RD(i2 + 1 + k), 16);
                 cur[r] = -1;
                 if (r == 2) at2 = ~0u;
             } else if (w == 1)
@@ -983,6 +993,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
             continue;
         }
         if (op == 2) { /* the index stream: z qwords from the next */
+            seen2 = 1;
             i8 = (u16)(i2 + 1);
             i9 = 0x21;
             i2 = (u16)(i2 + 1 + (h[2] & 0xFFFF));
@@ -1015,6 +1026,10 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
             i2++;
             for (b = 0; b < nb; b++, i2++) {
                 const u32 *p = ND13_RD(i2), *w = ND13_RD(i8);
+                if (dry && !seen2) { /* an index qword before the run's own stream: kept from an earlier run */
+                    x->ilast = i8;
+                    x->iany = 1;
+                }
                 u16 ix;
                 u32 r, lane = (i9 & (MICRO_N - 1)) >> 2 & 3;
                 ix = (u16)w[lane];
@@ -1023,7 +1038,11 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 if ((s16)(u16)(ix - 0x100) >= 0) { /* the palette's entry: loaded into slot 2 */
                     u32 at = (u16)((u16)(ix - 0x100) + i6) & (DATA_QW - 1), m;
                     if (at != at2) { /* 2026-10-31: the same entry again (most of a model's runs) is already there */
-                        for (k = 0; k < 4; k++) memcpy(x->sl[2][k], ND13_RD(at + 1 + k), 16);
+                        for (k = 0; k < 4; k++) memcpy(sl[2][k], ND13_RD(at + 1 + k), 16);
+                        if (dry) {
+                            if (x->npal < ND13_PALS) x->pat[x->npal++] = (u16)at;
+                            else x->over = 1;
+                        }
                         at2 = at;
                         cur[2] = -1;
                         for (m = 0; m < nmat; m++)
@@ -1031,7 +1050,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                     }
                     if (cur[2] < 0) {
                         if (nmat == KH1_NAT_MATS) return 0;
-                        nd13_add(ws, nmat, (const u32 (*)[4])x->sl[2], skin, dry);
+                        nd13_add(ws, nmat, (const u32 (*)[4])sl[2], skin, dry);
                         pal[nmat] = at;
                         cur[2] = (s32)nmat++;
                     }
@@ -1040,7 +1059,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                     r = ix == 0 ? 0 : ix == 1 ? 1 : 2;
                 if (cur[r] < 0) {
                     if (nmat == KH1_NAT_MATS) return 0;
-                    nd13_add(ws, nmat, (const u32 (*)[4])x->sl[r], skin, dry);
+                    nd13_add(ws, nmat, (const u32 (*)[4])sl[r], skin, dry);
                     pal[nmat] = ~0u;
                     cur[r] = (s32)nmat++;
                 }
@@ -1129,6 +1148,8 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
         if (!dry) kh1_vu1_nd13_verts += nv;
         nrec++;
     }
+    memcpy(x->sl, sl, sizeof sl);
+    x->end = i2;
     x->i6 = i6;
     x->i8 = i8;
     x->i9 = i9;
@@ -1145,11 +1166,12 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
  * into the pool, after the payload's room; the GS worker parses them there (kh1_vu1_p13_build) and hands the payload
  * on as natref / natdirect do.  The checks only the sums decide (a reference with no inverse, v.w not positive: none
  * seen) drop that run's draw on the worker, counted.  0, or no pool, parses here as before */
-int kh1_vu1_p13_worker = 1;
+int kh1_vu1_p13_worker = 0; /* 0.0.18: 0 by default: the 0.0.17 logs had its game-thread side (~850-1000 ms) above the whole parse (~400) */
 u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
 u32 kh1_vu1_p13_wruns, kh1_vu1_p13_wfail, kh1_vu1_p13_wqw, kh1_vu1_p13_w_us;
-static u32 p13w_smp;
+u32 kh1_vu1_p13_dry_us, kh1_vu1_p13_copy_us; /* 0.0.18: the game thread's side: the walk, then the copy and the put */
+static u32 p13w_smp, p13d_smp;
 #define ND13_IN_HEAD 15 /* (top, i6, i8, i9), payload qword 1, the slots (12), (nrec, nmat, rq, runs) */
 
 /* on the GS worker: the payload of outqw qwords built at p from the input after it; 1 when built */
@@ -1214,20 +1236,31 @@ static int nd_13(u32 pc) {
     head1[3] = vi[13] >> 15 & 1;
     x.dry = kh1_vu1_p13_worker && kh1_vu1_draw && kh1_vu1_p13_get && !kh1_vu1_natcheck;
     if (x.dry) {
-        u32 runs = 0, inqw = ND13_IN_HEAD, end, *p, (*o)[4], a;
+        u32 runs, inqw = ND13_IN_HEAD, end, *p, (*o)[4], seg[3 + ND13_PALS][2], i, t0 = 0;
         u16 i6 = x.i6, i8 = x.i8, i9 = x.i9;
+        const int timed = kh1_vu1_clock && KH1_TIME_THIS(p13d_smp);
+        if (timed) t0 = kh1_vu1_clock();
         if (!nd13_core(&nd13_wg, &x, 0, &rq, &nmat, &nrec)) return 0; /* the program, as a parse that gave up */
-        for (a = 0; a < DATA_QW;) { /* the marked qwords as runs: (address, count) then the qwords */
-            u32 n;
-            if (!(x.touch[a >> 5] >> (a & 31) & 1)) {
-                a++;
-                continue;
-            }
-            for (n = 0; a + n < DATA_QW && x.touch[(a + n) >> 5] >> ((a + n) & 31) & 1; n++);
-            inqw += 1 + n;
-            runs++;
-            a += n;
+        if (timed) {
+            u32 t1 = kh1_vu1_clock();
+            kh1_vu1_p13_dry_us += (t1 - t0) * KH1_TIME_EVERY;
+            t0 = t1;
         }
+        if (x.over) goto here;
+        /* the ranges: the stream, the kept index qwords, the palette entries (ranges may overlap: the same words) */
+        seg[0][0] = x.top & (DATA_QW - 1);
+        seg[0][1] = ((x.end - x.top) & (DATA_QW - 1)) + 1;
+        runs = 1;
+        if (x.iany) {
+            seg[1][0] = x.ia & (DATA_QW - 1);
+            seg[1][1] = ((x.ilast - x.ia) & (DATA_QW - 1)) + 1;
+            runs = 2;
+        }
+        for (i = 0; i < x.npal; i++) {
+            seg[runs][0] = (x.pat[i] + 1u) & (DATA_QW - 1);
+            seg[runs++][1] = 4;
+        }
+        for (i = 0; i < runs; i++) inqw += 1 + seg[i][1];
         if (!nrec) p = 0, end = 0;
         else if ((p = kh1_vu1_p13_get(rq + nmat * 4 + inqw, &end)) == 0) goto here; /* no room: parsed here */
         if (p) {
@@ -1245,23 +1278,19 @@ static int nd_13(u32 pc) {
             o[14][2] = rq;
             o[14][3] = runs;
             o += ND13_IN_HEAD;
-            for (a = 0; a < DATA_QW;) {
-                u32 n;
-                if (!(x.touch[a >> 5] >> (a & 31) & 1)) {
-                    a++;
-                    continue;
-                }
-                for (n = 0; a + n < DATA_QW && x.touch[(a + n) >> 5] >> ((a + n) & 31) & 1; n++);
+            for (i = 0; i < runs; i++) {
+                u32 a = seg[i][0], n = seg[i][1], n1 = n < DATA_QW - a ? n : DATA_QW - a;
                 o[0][0] = a;
                 o[0][1] = n;
                 o[0][2] = o[0][3] = 0;
-                memcpy(o + 1, mem[a], n * 16);
+                memcpy(o + 1, mem[a], n1 * 16);
+                if (n1 < n) memcpy(o + 1 + n1, mem[0], (n - n1) * 16);
                 o += 1 + n;
-                a += n;
             }
             kh1_vu1_p13_wqw += inqw;
             kh1_vu1_p13_put(p, rq + nmat * 4, end);
         }
+        if (timed) kh1_vu1_p13_copy_us += (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
         kh1_vu1_nd13_runs++;
         kh1_vu1_nd13_mats += nmat;
         nd13_built = 1;

@@ -68,9 +68,12 @@ static int build(int bad) {
     }
     /* the index stream: written after the records are laid out */
     {
-        u32 hs = a, qws = 40;
-        mem[a][0] = 2; mem[a][2] = qws;
-        a += 1 + qws;
+        u32 hs = a, qws = 40, pre = rnd() % 3 == 0; /* pre: the indices kept from an earlier run, at vi08 = 900 */
+        if (pre) hs = 899;
+        else {
+            mem[a][0] = 2; mem[a][2] = qws;
+            a += 1 + qws;
+        }
         for (r = 0; r < nrec; r++) {
             u32 nv = 3 + rnd() % 12, j;
             mem[a][0] = 1; mem[a][2] = nv; mem[a][3] = rnd() & 0x3F;

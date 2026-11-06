@@ -47,7 +47,7 @@ extern int kh1_vu1_p13_worker;
 extern u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 extern void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
 int kh1_vu1_p13_build(u32 *p, u32 outqw);
-extern u32 kh1_vu1_p13_wruns, kh1_vu1_p13_wfail, kh1_vu1_p13_wqw, kh1_vu1_p13_w_us;
+extern u32 kh1_vu1_p13_wruns, kh1_vu1_p13_wfail, kh1_vu1_p13_wqw, kh1_vu1_p13_w_us, kh1_vu1_p13_dry_us, kh1_vu1_p13_copy_us;
 
 /* XGKICK: nqw qwords of whole GIF packets (the last one with EOP) copied out of VU1 memory */
 extern void (*kh1_vu1_kick)(const u32 *q, u32 nqw);

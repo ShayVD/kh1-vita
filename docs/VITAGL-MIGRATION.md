@@ -256,3 +256,22 @@ O motivo: nas cenas com P13, o thread do jogo era o limite (~44 ms por quadro, d
 - **Sem pool**, com `KH1_HOST_NATCHECK` ou com `natp13w=0`, o parse fica no thread do jogo como antes.
 - **Teste:** `tests/host/vu1p13w_test.c`, com 4000 execuções aleatórias (cargas de slot, base da paleta, índices, entradas de paleta, de 1 a 4 ossos e casos que devem falhar). Payload, slots, vi, I, tpc e memória VU ficam idênticos nos dois caminhos, NEON e escalar.
 - **Previsão:** o thread do jogo deve cair ~8–10 ms por quadro nas cenas com P13. O worker ganha o parse (~350–400 ms a cada 2 s) e fica perto de 1750 ms, ainda abaixo do limite. Esperado: ~27–30 fps nessas cenas.
+
+### 0.0.17 no aparelho: regressão, e 0.0.18
+
+- **O erro da 0.0.17:** o lado do thread do jogo custou **~850–1080 ms** a cada 2 s nas cenas com P13, contra ~390–470 do parse inteiro na 0.0.16. O worker ainda gastou ~420–580 ms. Resultado: a cena inicial caiu de ~20 para ~16 fps.
+- **Causas:**
+  1. A maior parte do parse é percorrer o stream (ler ossos e índices, decidir as matrizes), não a matemática. Por execução são ~6 matrizes, ~0,5 inversa e ~3,4 produtos de referência, então mover a matemática para o worker tira pouco do thread do jogo.
+  2. A passada seca marcava um bitmap a cada leitura da memória VU e varria 1024 bits duas vezes por execução.
+  3. O contexto acessado por ponteiro (`x->m`, `x->dry`, `x->sl`) era relido depois de cada escrita no payload, por aliasing.
+  4. Copiava ~30 MB a cada 2 s.
+
+0.0.18:
+- **`natp13w=0` volta a ser o padrão:** o parse fica no thread do jogo como na 0.0.16.
+- **`nd13_core` sem aliasing:** a memória VU e o modo ficam em constantes locais, e os slots num array local copiado no fim.
+- **`natp13w=1` reescrito:** sem bitmap, a passada seca registra três tipos de faixa (o stream de `top` ao registro final, os índices herdados de execuções anteriores e cada entrada de paleta carregada). O log divide o lado do jogo em `walking` e `copying`, para um A/B.
+- **Teste:** `tests/host/vu1p13w_test.c` ganhou o caso dos índices herdados (vi08 = 900, sem stream próprio). Continuam 0 diferenças nos caminhos NEON e escalar.
+
+Outras quedas do mesmo log (independentes do P13):
+- **Batalha (quadros ~10.400–11.950, 20–21 fps):** P0 ~480 ms e P18 ~250 ms no jogo. A thread da GPU fica a ~1550–1840 ms, com 1100–1330 ms nos comandos GL, e o jogo espera o GS worker 160–400 ms. Ali o limite é a submissão GL.
+- **Efeito de quebra no Dive (`xs_dh_break`, 16 fps):** ~83 mil envios GIF PACKED de ~15 qwords a cada 2 s. O GS worker fica a ~1790 ms (`w_block` ~920 ms) e o código do jogo a ~1270 ms.
