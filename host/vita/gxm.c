@@ -184,7 +184,7 @@ static int shark_ok;
 extern int kh1_vita_shacc_restart;
 static char tex_why[160], pipe_why[200]; /* the last texture binding's / pipeline's failure (the skip log's) */
 static u32 compiled, cached, failed; /* shaders compiled on the device, read from the cache, refused */
-int kh1_vita_shaderlog; /* config.txt: optional timing for shader cache and compilation */
+extern int kh1_vita_shaderlog; /* main.c (tests/host/gxm_mock.c on the host): config.txt's shaderlog= */
 
 static u64 fnv64(const char *s, u32 n) {
     u64 h = 14695981039346656037ull;

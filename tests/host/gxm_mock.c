@@ -41,6 +41,8 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r);
 const void *kh1_vita_gxm_target(u32 rt, u32 *w, u32 *h, u32 *stride);
 extern void (*kh1_pipes_frame_hook)(const KH1CmdRec *r);
 
+int kh1_vita_shaderlog; /* main.c's, for gxm.c */
+
 void kh1_vita_log(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);

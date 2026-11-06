@@ -375,6 +375,8 @@ static void j_frame(const u32 *a, const u32 *d, u32 n) {
  * sends walked on the game thread as before.  dmacore=: the walker's core (3, the default, the fourth's with
  * CapUnlocker, the sound then on the first unless sndcore= says otherwise) */
 extern int kh1_vita_unidedup; /* vitagl.c, 0.0.22 */
+/* config.txt's shaderlog=1: timing of the shader cache and compiles (gxm.c and vitagl.c read it) */
+int kh1_vita_shaderlog;
 int kh1_vita_dmaasync = 0, kh1_vita_dmacore = 3; /* 0.0.20: 0 by default (the 0.0.19 log below) */
 static int snd_core_set;
 static u32 walk_frame_end;
@@ -1229,7 +1231,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "shacc_ext") == 0) kh1_vita_shacc_ext = atoi(v);
     else if (strcmp(line, "mc") == 0) snprintf(mc_dir, sizeof mc_dir, "%s", v);
-    else if (strcmp(line, "shaderlog") == 0) { extern int kh1_vita_shaderlog; kh1_vita_shaderlog = atoi(v); }
+    else if (strcmp(line, "shaderlog") == 0) kh1_vita_shaderlog = atoi(v);
     else if (strcmp(line, "shadertest") == 0) kh1_vita_shadertest = atoi(v);
     else if (strcmp(line, "shacc_restart") == 0) kh1_vita_shacc_restart = atoi(v);
     else if (strcmp(line, "gsq") == 0) use_gsq = atoi(v);

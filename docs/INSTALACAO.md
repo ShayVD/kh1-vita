@@ -1,5 +1,7 @@
 # Instalação do port kh1-vita PT-BR
 
+> Este documento descreve o build PT-BR (`make vita LANG=ptbr`). O build padrão em inglês está no [README](../README.md).
+
 O primeiro pacote com vitaGL é `build/VPK/KH-Vita-0.0.4.vpk`. Os pacotes anteriores foram preservados para comparação.
 
 1. Copie o VPK da versão desejada para o Vita e instale pelo VitaShell. O identificador é `KHDC00001`.
