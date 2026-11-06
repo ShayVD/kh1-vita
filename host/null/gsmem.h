@@ -80,6 +80,11 @@ extern int kh1_gsmem_t4band; /* 2026-11-04: 0 stores T4 uploads a pixel at a tim
  * found nothing (kb_same: of the blocks, those already holding the bytes), the uploads kept and the times its pool started again */
 extern int kh1_gsmem_texblk;
 extern u32 kh1_gsmem_kb_hits, kh1_gsmem_kb_same, kh1_gsmem_kb_blocks, kh1_gsmem_kb_misses, kh1_gsmem_kb_keeps, kh1_gsmem_kb_resets;
+/* 2026-11-06: 0 turns off the large uploads' kept blocks (gsmem.c kh1_gsmem_image_same: an upload matched by its
+ * generation whose pages were stored to since copies its kept blocks in instead of storing those pages' pixels); the
+ * uploads done that way and their blocks, the part stores still made, and the uploads those kept */
+extern int kh1_gsmem_biggen;
+extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the
  * Vita's target uploads (host/vita/gxm.c) take the words an upload wrote, whatever its PSM */
 void kh1_gsmem_read_block(u32 b, u32 *out);

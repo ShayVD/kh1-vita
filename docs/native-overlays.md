@@ -642,3 +642,52 @@ Vita3K, with no crash:
   vmdis.py / gdb for `goto vm K` under qemu-user.
 - `KH1_HOST_COLL=FRAME` writes the room's collision to coll/tris.bin and coll/verts.bin at that frame
   (relative to the run's directory), the files `collmap.py at / path / map` read, without gdb.
+
+## The summons and xl_limit.x native: all 12 overlays (2026-11-06)
+
+Every overlay now runs as native C in the host and Vita builds (`ovl: native overlays linked:` lists all 12).
+The seven that were left (xl_limit.x and the six summons xs_dumbo / xs_bambi / xs_genie / xs_tink / xs_mushu /
+xs_simba) were already matched but for five functions, so they needed the port's preparation only:
+
+- **relocs.tsv** for each (`tools/ovl/relocs.py`). The summons' data parts are mostly models, textures and GS
+  packets, and 105 of their words fall in the overlay range without being pointers (xs_simba.x 79, xs_genie.x 26:
+  pixel runs such as 0x00FDFDFD, TEX0 halves such as 0x00F33980). relocs.py now keeps a data pointer below
+  0x00FE0000 only where its word lies in, or within 4 KiB above, data the overlay's C names, and the header line
+  counts the asset words left out. The five overlays done before regenerate unchanged. Kept: xl_limit.x's 6
+  function pointers, xs_genie.x's 7 function pointers and 4 pointers in its table at D_00FC0D60.
+- **drafts.tsv** for the five unmatched functions (xl_limit func_00f225b0 41, xs_dumbo func_00f222f8 47,
+  xs_genie func_00f218f8 3 / func_00f22078 37, xs_tink func_00f20818 35; scores from `hand.py try`).
+  `valaudit.py` on them shows only address forms and strength reduction, no argument differences.
+- **Rule 11** (`abicheck.py --ovl`): 39 declarations. The one that crashed the host's Dumbo: func_00f22048
+  declared func_00f21ef0 as (vec, f32, f32, s32, s32, f32) for a (vec, s32, s32, f32, f32, f32) definition.
+  Three callers (xs_dumbo func_00f21860, xs_genie func_00f22760, xs_mushu func_00f20550) pass a middle argument
+  the definition never reads (matched C: the register is unused); their host wrapper drops it. The rest were
+  return classes (void for f32 and the reverse), fixed with the usual `#ifdef KH1_PS2` branch.
+- **Rule 10** (`argcheck.py --ovl`): 8 short calls fixed in the C (an object or vector the EE left in a0 / a1 /
+  a2: the class callbacks xl_limit func_00f20ae0 (7th, vector out) and func_00f22d10 (3rd), xs_dumbo
+  func_00f22b28's look-at direction, xs_genie func_00f20c68, xs_tink func_00f200b0), 3 BENIGN rows (values
+  nobody reads, or an argument func_0014a408 ignores).
+
+The PS2 overlays stay byte-identical (`make ovl`), except xs_genie's func_00f21220, which differs the same way on
+kh1-decomp main in the Mac's emulated container: an assembler-under-emulation difference, not these changes.
+
+**Host check** (tests/host/pads/summon_en.txt): the new pad step `FRAME BUTTONS summon N` starts summon N the way
+the command menu's Summon list does (func_0013bb60 with the player), once, and prints whether the list itself would
+allow it (on the user's save 05, End of the World, it says no: there is no fight; the summon runs anyway). With
+KH1_HOST_TRACE=1 the host now prints a line whenever the overlay entry's call or answer changes. Runs to 14,000
+or 30,000 frames, no crash:
+
+| N | Summon | Start (0) | Over (1 returns 0) |
+|---|---|---|---|
+| 0 | Dumbo | 4,120 | 8,214 |
+| 1 | Bambi | 4,508 | 8,592 |
+| 2 | Genie | 4,626 | 11,308 |
+| 3 | Tinker Bell | 4,308 | still running at 30,000 (she stays until her gauge is used up) |
+| 4 | Mushu | 4,610 | 11,322 |
+| 5 | Simba | 4,642 | 11,276 |
+
+xl_limit.x loads natively on every field arrival there (the trinity code's "xl_limit.dat" load, then the overlay);
+its entry is only called for a Trinity mark (trinity.nostrict.c func_00158ec8), which this route does not reach.
+
+Not done: a summon from the real command menu in a fight (needs a pad route into one), the summons' 3D on the
+Vita (the null platform draws no 3D), and the Vita itself (not run: the Vita was busy with other work).

@@ -191,6 +191,10 @@ u32 kh1_nat_tris0(const u32 *data, u32 nrec, u32 f, int culled, KH1GpuVert *out,
     for (r = 0; r < nrec; r++) {
         u32 nv = data[2];
         const u32 *v = data + 4;
+        if (data[3] & KH1_NAT_VB) { /* 2026-11-06: a cached batch's stub (natvbmap): pipes.c draws it from GPU memory */
+            data += KH1_NAT_REC_QW(data) * 4;
+            continue;
+        }
         if (kh1_nat_once && nv <= SV_MAX) { /* each vertex converted once (kh1_nat_tris), only those a triangle uses */
             u32 done = 0; /* sv holds vertices 0 .. done - 1 */
             PF(v);
@@ -293,8 +297,8 @@ void kh1_natvb_publish(u32 seq) {
     }
 }
 
-#define VB_ENTRIES 4096
-#define VB_BUCKETS 4096
+#define VB_ENTRIES 8192 /* 2026-11-06: 4096 before natvbmap (the map's batches: ~600 a Dive picture) */
+#define VB_BUCKETS 8192
 #define VB_CAND 1024
 #define VB_CPU_QW (128u * 1024) /* 2 MiB of stub records and plans */
 #define VB_MAX_V 1024           /* strip vertices an entry holds (a run is at most VU1's 1024 qwords) */
@@ -316,6 +320,10 @@ struct KH1NatVb {
     u32 nv, ni;
     u32 (*stub)[4];              /* nrec x 2 qwords */
     s16 *msrc;                   /* nmat */
+    /* 2026-11-06 (natvbmap): a P0 / P4 entry's own key (src is w[1], lim the vertex count, prog 0x100 | the program,
+     * rgba a hash of sc, flags fmt) */
+    const u32 *w4[4];
+    u32 sc[4];
 };
 static KH1NatVb vbe[VB_ENTRIES];
 static s32 vb_bucket[VB_BUCKETS];
@@ -644,4 +652,210 @@ int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin) {
         data += 4 + nv * 8;
     }
     return n == e->ni;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 2026-11-06 (natdraw.h natvbmap): renderer A's P0 / P4 batches in the same arena.  Game thread only, as above */
+int kh1_natvb_map = 1;
+u32 kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made, kh1_natvb0_stale, kh1_natvb0_bad;
+#define VB0_PROG 0x100u /* or'd into an entry's prog: never a renderer B program's number */
+
+static u32 vb0_sch(const u32 *sc) {
+    return (sc[0] * 0x9E3779B1u) ^ (sc[1] * 0x85EBCA6Bu) ^ (sc[2] * 0xC2B2AE35u) ^ (sc[3] * 0x27D4EB2Fu);
+}
+/* the words of the four unpacks: the tag's 4, the positions' 4 a vertex, the colours' 1, ST's 1 (V2-16) or 2 (V4-16) */
+static void vb0_spans(const u32 *const *w, u32 nv, u32 fmt, u32 *len) {
+    (void)w;
+    len[0] = 4;
+    len[1] = nv * 4;
+    len[2] = nv;
+    len[3] = fmt & 4 ? nv * 2 : nv;
+}
+/* every word (step 1), or the four words of every eighth qword of each unpack (step 8); the tag always whole */
+static void vb0_hash(const u32 *const *w, u32 nv, u32 fmt, u32 step, u32 *out) {
+    u32 h0 = 0x811C9DC5u, h1 = 0x01000193u, h2 = 0x6A09E667u, h3 = 0xBB67AE85u, len[4], k, i, j;
+    vb0_spans(w, nv, fmt, len);
+    for (k = 0; k < 4; k++) {
+        const u32 *p = w[k];
+        u32 st = k && step > 1 ? step * 4 : 4;
+        for (i = 0; i < len[k]; i += st) {
+            u32 n = len[k] - i < 4 ? len[k] - i : 4, x[4] = { 0, 0, 0, 0 };
+            for (j = 0; j < n; j++) x[j] = p[i + j];
+            h0 = (h0 ^ x[0]) * 0x01000193u;
+            h1 = (h1 ^ x[1]) * 0x9E3779B1u;
+            h2 = (h2 ^ x[2]) * 0x85EBCA6Bu;
+            h3 = (h3 ^ x[3]) * 0xC2B2AE35u;
+        }
+        h0 ^= k;
+    }
+    out[0] = h0 ^ (h2 << 7 | h2 >> 25);
+    out[1] = h1 ^ (h3 << 13 | h3 >> 19) ^ nv;
+}
+
+KH1NatVb *kh1_natvb0_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt) {
+    s32 i;
+    u32 sh = vb0_sch(sc), pg = VB0_PROG | prog;
+    if (!vb_ready || vb_mem_was != kh1_natvb_mem) kh1_natvb_reset();
+    if (!vb_ready) return 0;
+    for (i = vb_bucket[vb_key(w[1], nv, pg, sh, f, fmt) & (VB_BUCKETS - 1)]; i >= 0; i = vbe[i].next) {
+        KH1NatVb *e = &vbe[i];
+        if (e->src == w[1] && e->lim == nv && e->prog == pg && e->rgba == sh && e->f == f && e->flags == fmt &&
+            e->w4[0] == w[0] && e->w4[2] == w[2] && e->w4[3] == w[3] && !memcmp(e->sc, sc, 16))
+            return e;
+    }
+    kh1_natvb0_miss++;
+    return 0;
+}
+
+int kh1_natvb0_same(KH1NatVb *e) {
+    u32 h[2];
+    int ok;
+    if (kh1_natvb == 2) {
+        vb0_hash(e->w4, e->lim, e->flags, 8, h);
+        ok = h[0] == e->hs[0] && h[1] == e->hs[1];
+    } else {
+        vb0_hash(e->w4, e->lim, e->flags, 1, h);
+        ok = h[0] == e->hf[0] && h[1] == e->hf[1];
+    }
+    if (!ok) {
+        kh1_natvb0_stale++;
+        vb_unmap(e);
+    }
+    return ok;
+}
+
+u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat) {
+    u32 seq = ++kh1_natvb_seq;
+    if (!seq) seq = ++kh1_natvb_seq;
+    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][1] = 1;
+    ob[0][2] = 1;
+    ob[0][3] = 2;
+    ob[1][0] = e->f;
+    ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    memcpy(ob[2], e->stub, 32);
+    ob[3][3] = seq;
+    memcpy(ob[4], mat, 64);
+    e->seq = seq;
+    kh1_natvb0_hits++;
+    return 8;
+}
+
+/* P0's triangle rule (kh1_nat_tris0): the triangle ending at vertex j of a flag word fl (the vertex's word 3); 0 none, 1 the
+ * culled list (its first two swapped when the flag is positive), 2 the double-sided list */
+static u32 vb0_kind(u32 fw) {
+    u32 fl = fw & 0xFFFF;
+    return !fl ? 0 : fl & 0x20 ? 1 : 2;
+}
+
+void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt, const u32 *pay) {
+    u32 key, gl, b, j, nc = 0, nd = 0, sh = vb0_sch(sc), pg = VB0_PROG | prog, hf[2];
+    const u32 *v = pay + 12;
+    KH1NatVb *e;
+    KH1GpuVert *gv;
+    u16 *ix;
+    if (!vb_ready || pay[1] != 1 || pay[8 + 2] != nv || nv < 3) return;
+    key = vb_key(w[1], nv, pg, sh, f, fmt);
+    vb0_hash(w, nv, fmt, 1, hf);
+    if (vb_cand[key & (VB_CAND - 1)] != (key ^ hf[0] ^ 1)) { /* seen twice first, as kh1_natvb_learn */
+        vb_cand[key & (VB_CAND - 1)] = key ^ hf[0] ^ 1;
+        return;
+    }
+    vb_cand[key & (VB_CAND - 1)] = 0;
+    for (j = 2; j < nv; j++) {
+        u32 k = vb0_kind(v[j * 8 + 3]);
+        nc += k == 1;
+        nd += k == 2;
+    }
+    nc *= 3;
+    nd *= 3;
+    if (nv > VB_MAX_V || nc > 0xFFF || nd > 0xFFF) {
+        kh1_natvb_big++;
+        return;
+    }
+    gl = (nv * 32 + (nc + nd) * 2 + 31) & ~31u;
+    e = vb_alloc(gl, 2);
+    if (!e) return;
+    e->src = w[1];
+    e->lim = nv;
+    e->prog = pg;
+    e->rgba = sh;
+    e->f = f;
+    e->flags = fmt;
+    for (j = 0; j < 4; j++) {
+        e->w4[j] = w[j];
+        e->sc[j] = sc[j];
+    }
+    e->nrec = 1;
+    e->nmat = 1;
+    e->mbody = 0;
+    e->home = 0;
+    e->last[0] = e->last[1] = e->last[2] = -1;
+    e->v = gv = (KH1GpuVert *)(void *)(kh1_natvb_mem + e->gpu_off);
+    e->ix = ix = (u16 *)(void *)(kh1_natvb_mem + e->gpu_off + nv * 32);
+    e->stub = &vb_cpu[e->cpu_off];
+    e->msrc = 0;
+    e->hf[0] = hf[0];
+    e->hf[1] = hf[1];
+    vb0_hash(w, nv, fmt, 8, e->hs);
+    for (j = 0; j < nv; j++) {
+        KH1GpuVert t;
+        put0(&t, v + j * 8, f);
+        memcpy(&gv[j], &t, sizeof t); /* one store pass into GPU memory */
+    }
+    nc = 0;
+    for (j = 2; j < nv; j++) { /* the culled list: kh1_nat_tris0's culled 1, in its order */
+        u32 fw = v[j * 8 + 3];
+        if (vb0_kind(fw) != 1) continue;
+        ix[nc] = (u16)(fw >> 31 ? j - 2 : j - 1);
+        ix[nc + 1] = (u16)(fw >> 31 ? j - 1 : j - 2);
+        ix[nc + 2] = (u16)j;
+        nc += 3;
+    }
+    nd = 0;
+    for (j = 2; j < nv; j++) { /* then the double-sided one */
+        if (vb0_kind(v[j * 8 + 3]) != 2) continue;
+        ix[nc + nd] = (u16)(j - 2);
+        ix[nc + nd + 1] = (u16)(j - 1);
+        ix[nc + nd + 2] = (u16)j;
+        nd += 3;
+    }
+    e->nv = nv;
+    e->ni = nc + nd;
+    e->stub[0][0] = pay[8];
+    e->stub[0][1] = pay[9];
+    e->stub[0][2] = nv;
+    e->stub[0][3] = KH1_NAT_VB;
+    e->stub[1][0] = (u32)(unsigned long)gv;
+    e->stub[1][1] = (u32)(unsigned long)ix;
+    e->stub[1][2] = nc | nd << 12;
+    e->stub[1][3] = 0;
+    b = key & (VB_BUCKETS - 1);
+    e->next = vb_bucket[b];
+    vb_bucket[b] = (s32)(e - vbe);
+    e->inmap = 1;
+    kh1_natvb0_made++;
+}
+
+/* game thread: kh1_nat_tris0's per-triangle path (not its sv scratch, the GPU thread's), each triangle compared */
+int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay) {
+    const u32 *v = pay + 12;
+    u32 nv = pay[10], f = pay[4], pass, j, n = 0, k;
+    if (pay[1] != 1 || nv != e->nv || f != e->f) return 0;
+    for (pass = 0; pass < 2; pass++)
+        for (j = 2; j < nv; j++) {
+            const u32 *a = v + (j - 2) * 8, *b = v + (j - 1) * 8, *c = v + j * 8, *o[3];
+            if (vb0_kind(c[3]) != pass + 1) continue;
+            if (n + 3 > e->ni) return 0;
+            o[0] = !pass && !(c[3] >> 31) ? b : a;
+            o[1] = !pass && !(c[3] >> 31) ? a : b;
+            o[2] = c;
+            for (k = 0; k < 3; k++) {
+                KH1GpuVert t;
+                put0(&t, o[k], f);
+                if (memcmp(&t, &e->v[e->ix[n + k]], sizeof t)) return 0;
+            }
+            n += 3;
+        }
+    return n == e->ni && KH1_NAT_VB0_NC(e->stub[1][2]) + KH1_NAT_VB0_ND(e->stub[1][2]) == n;
 }

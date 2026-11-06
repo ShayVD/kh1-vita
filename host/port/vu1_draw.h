@@ -447,6 +447,15 @@ static __inline__ void nd0_vert(const u32 *c, const u32 *t, float32x4_t scv, con
 }
 #endif
 
+/* P0's one matrix: column k of P x W, P (vf01-04) applied to W's column k (vf13-16) */
+static __inline__ void nd0_mat(f32 (*m)[4]) {
+    u32 k, r;
+    for (k = 0; k < 4; k++) {
+        f32 w0 = fin(vf[13 + k][0]), w1 = fin(vf[13 + k][1]), w2 = fin(vf[13 + k][2]), w3 = fin(vf[13 + k][3]);
+        for (r = 0; r < 4; r++)
+            m[k][r] = fin(vf[1][r]) * w0 + fin(vf[2][r]) * w1 + fin(vf[3][r]) * w2 + fin(vf[4][r]) * w3;
+    }
+}
 /* 2026-11-01: nd_0_build reads the batch from VU memory (e 0) or from the four held unpacks (nc_a): the tag, the
  * positions (V4-32), the colours (V4-8) and ST (V2-16 or V4-16), each element as the unpack would have written it;
  * *tw the tag's w (the clipped fans' template) */
@@ -464,12 +473,7 @@ static __inline__ __attribute__((always_inline)) u32 nd_0_build(int p4, u32 (*ob
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
     scv = vld1q_f32(sc);
 #endif
-    for (k = 0; k < 4; k++) { /* column k of P x W: P (vf01-04) applied to W's column k (vf13-16) */
-        f32 w0 = fin(vf[13 + k][0]), w1 = fin(vf[13 + k][1]), w2 = fin(vf[13 + k][2]), w3 = fin(vf[13 + k][3]);
-        u32 r;
-        for (r = 0; r < 4; r++)
-            m[k][r] = fin(vf[1][r]) * w0 + fin(vf[2][r]) * w1 + fin(vf[3][r]) * w2 + fin(vf[4][r]) * w3;
-    }
+    nd0_mat(m);
     ob[rq][0] = h[0];
     ob[rq][1] = h[1];
     ob[rq][2] = nv;
@@ -522,7 +526,38 @@ static int nd_0(u32 pc, int p4) {
     nd0_p4 = p4;
     if (pc != 0xc && pc != (p4 ? 0x45u : 0x4eu)) return 0;
     ob = kh1_vu1_draw ? nd_out() : nd_buf; /* (KH1_HOST_NATCHECK builds in nd_buf, with nothing held) */
-    if (nc_n && nc_a(e) && (n = nd_0_build(p4, ob, e, &tw)) != 0) {
+    if (kh1_natvb && kh1_natvb_map && kh1_vu1_draw && kh1_vu1_natchain == 1 && nc_n && nc_a(e)) {
+        /* 2026-11-06 (natdraw.h natvbmap): the batch's entry, by its four unpacks' addresses */
+        const u32 *h = e[0]->w, *w[4];
+        u32 nv = h[0] & 0x7FFF, fmt = (e[2]->imm >> 14 & 1) | (e[3]->imm >> 14 & 1) << 1 |
+                                      ((e[3]->cmd & 0x7F) == 0x6D) << 2, f = (u32)(s32)fin(i_reg) & 0xFF;
+        KH1NatVb *ce;
+        u32 k;
+        for (k = 0; k < 4; k++) w[k] = e[k]->w;
+        if (nv && nv <= e[1]->num && nv <= e[2]->num && nv <= e[3]->num &&
+            (ce = kh1_natvb0_find(w, nv, p4 ? 4 : 0, vf[31], f, fmt)) != 0 && kh1_natvb0_same(ce)) {
+            f32 m[4][4];
+            nd0_mat(m);
+            if (kh1_natvb == 3) { /* (host) the batch parsed too, its triangles compared with the entry's */
+                u32 t2;
+                if (nd_0_build(p4, nd_chk, e, &t2) && !kh1_natvb0_check(ce, nd_chk[0]) && !kh1_natvb0_bad++)
+                    printf("kh1-vu1: natvbmap: a cached P%u batch differs from its parse\n", p4 ? 4 : 0);
+            }
+            n = kh1_natvb0_payload(ce, ob, (const u32 *)m);
+            tw = h[3];
+            nc_drop();
+            nd0_built = 1;
+            nd_give(ob, n);
+            if (!p4) mem[48][1] = tw;
+            kh1_vu1_drawn++;
+            tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
+            return 1;
+        }
+        if ((n = nd_0_build(p4, ob, e, &tw)) != 0) {
+            kh1_natvb0_learn(w, nv, p4 ? 4 : 0, vf[31], f, fmt, ob[0]);
+            nc_drop();
+        }
+    } else if (nc_n && nc_a(e) && (n = nd_0_build(p4, ob, e, &tw)) != 0) {
         if (kh1_vu1_natchain == 3) {
             u32 t2 = 0;
             nc_flush();

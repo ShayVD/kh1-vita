@@ -93,15 +93,15 @@ CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protecto
 TARGETS = {
     "vita": dict(
         out="out/vita", prefix="arm-vita-eabi-", defines=["-DKH1_VITA", "-fno-short-enums"],
-        dirs=[("null", ("main.c",)), ("port", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT + "ucontext", ())]
-        + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout")],
+        dirs=[("null", ("main.c",)), ("port", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
+        + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning"],
         libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lm"]),
     "linux-arm": dict(
         out="out/armlinux", prefix="arm-linux-gnueabihf-", defines=["-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon"],
         dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "vitagl.c", "vgl_ui.c")), ("armlinux", ()),
-              (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT + "ucontext", ())],
+              (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())],
         link=["-no-pie", "-Wl,--no-warn-execstack"], libs=["-lm"]),
 }
 

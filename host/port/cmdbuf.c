@@ -416,7 +416,7 @@ void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     kh1_batch_prim_sig(&r->b, d, p, n, sig);
 }
 
-static void native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, const f32 *mats,
+static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, const f32 *mats,
                    u32 nmat, u32 cull, u32 skin);
 
 /* 2026-11-01 (docs/native-plan.md stage 1, "Batching"): a native run joins the draw command before it when that is the
@@ -558,12 +558,21 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
-    if (home < c->nmat || home + nmat > KH1_NAT_MATS) {
+    if (r->in_same) { /* (natvbmap) the draw's own matrices, already in the ring */
+        if (home + nmat != c->nmat) {
+            kh1_cmd_natvb_nojoin[2]++;
+            return 0;
+        }
+        mend = r->uring.head;
+        gap = 0;
+        nmat = 0;
+    } else if (home < c->nmat || home + nmat > KH1_NAT_MATS) {
         kh1_cmd_natvb_nojoin[2]++;
         return 0;
+    } else {
+        mend = c->moff + (c->nmat - c->mlo) * 64u;
+        gap = (home - c->nmat) * 64u;
     }
-    mend = c->moff + (c->nmat - c->mlo) * 64u;
-    gap = (home - c->nmat) * 64u;
     if (r->uring.head != mend || gap + nmat * 64u > r->uring.slot - mend || c->nv + n > VB_JOIN_MAX_I ||
         (c->xi32 ? r->vring.head != c->v0 * 32u + c->nv * 4u || n * 4u > r->vring.slot - r->vring.head
                  : (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head)) {
@@ -587,12 +596,14 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     o = (u32 *)kh1_ring_alloc(&r->vring, n * 4u, 1);
     b = (u32)(xv - all);
     vb_index32(o, xi, n, b);
-    u = (u8 *)kh1_ring_alloc(&r->uring, gap + nmat * 64u, 1);
-    if (gap) memset(u, 0, gap);
-    memcpy(u + gap, mats, nmat * 64u);
+    if (nmat) {
+        u = (u8 *)kh1_ring_alloc(&r->uring, gap + nmat * 64u, 1);
+        if (gap) memset(u, 0, gap);
+        memcpy(u + gap, mats, nmat * 64u);
+        c->nmat = (u8)(home + nmat);
+    }
     c->nv += n;
     c->prims++;
-    c->nmat = (u8)(home + nmat);
     kh1_cmd_natvb_joins++;
     return 1;
 }
@@ -622,29 +633,31 @@ static void vb_check(const KH1GpuVert *xv, const u16 *xi, u32 n, u32 nmat, u32 h
                    c ? c->nmat : 0);
     }
 }
-void kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi,
-                       u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq) {
-    if (!n || !xi || home + nmat > KH1_NAT_MATS) return;
+int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi,
+                      u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq) {
+    int drawn;
+    if (!n || !xi || home + nmat > KH1_NAT_MATS) return 0;
     if (kh1_cmd_natvbcheck) vb_check(xv, xi, n, nmat, home, r);
     if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
     r->in_xi = xi;
     r->in_home = home;
-    native(r, d, p, xv, n, mats, nmat, cull, 0);
+    drawn = native(r, d, p, xv, n, mats, nmat, cull, 0);
     r->in_xi = 0;
     r->in_home = 0;
+    return drawn;
 }
 /* 2026-11-03: the native draw's time by part, when the caller times it (host/null/pipes.c nt_mark: 4 the join tests and
  * joins, 5 the batcher and a new command, 6 the matrices); 0, nothing timed */
 void (*kh1_cmd_mark)(int part);
 #define CMD_MARK(part) (kh1_cmd_mark ? kh1_cmd_mark(part) : (void)0)
-static void native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, const f32 *mats,
+static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, const f32 *mats,
                    u32 nmat, u32 cull, u32 skin) {
     KH1Cmd *c;
     u8 *u;
     u32 bytes = nmat * 64;
     static KH1DrawState nd; /* 2026-10-31: a texture, the shader's lin (drawstate.h): r->in_d here */
     u32 i;
-    if (!n || !nmat || nmat > 255) return;
+    if (!n || !nmat || nmat > 255) return 0;
     /* 2026-10-31: every native textured draw is lin, not only KH1_NAT_LIN's: the native textured vertex shader hands
      * its colour over in a TEXCOORD (shadergen.c; a COLOR varying is clamped on the Vita), which only the lin
      * fragment shader reads.  Without mi's bit 7 its w is 1, so the divide changes nothing */
@@ -656,7 +669,7 @@ static void native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     if (r->in_xi ? kh1_cmd_natvbjoin && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull)
                  : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
         CMD_MARK(4);
-        return;
+        return 1;
     }
     CMD_MARK(4);
     kh1_batch_break(&r->b); /* nothing before joins it */
@@ -669,7 +682,7 @@ static void native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         r->in_skin = 0;
         kh1_batch_break(&r->b);
         CMD_MARK(5);
-        return;
+        return 0;
     }
     CMD_MARK(5);
     r->in_skin = 0;
@@ -687,6 +700,7 @@ static void native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     }
     kh1_batch_break(&r->b); /* nor anything after */
     CMD_MARK(6);
+    return !c->lost;
 }
 
 void kh1_cmd_break(KH1CmdRec *r) { kh1_batch_break(&r->b); }

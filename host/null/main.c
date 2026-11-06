@@ -142,6 +142,9 @@ static void host_clock_report(void) {
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
                kh1_natvb_miss, kh1_natvb_made, kh1_natvb_stale, kh1_natvb_evict, kh1_natvb_noroom, kh1_natvb_big,
                kh1_natvb_bad);
+        printf("kh1-host: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words changed, %u "
+               "hits differed from their parse\n", kh1_natvb_map, kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made,
+               kh1_natvb0_stale, kh1_natvb0_bad);
         printf("kh1-host: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u after "
                "another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
                kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins, kh1_cmd_natvb_nojoin[0], kh1_cmd_natvb_nojoin[1],
@@ -177,6 +180,14 @@ static void host_clock_report(void) {
             printf("kh1-host: texblk=%d: %u uploads from kept blocks (%u blocks), %u not found, %u kept, %u pool resets\n",
                    kh1_gsmem_texblk, kh1_gsmem_kb_hits, kh1_gsmem_kb_blocks, kh1_gsmem_kb_misses, kh1_gsmem_kb_keeps,
                    kh1_gsmem_kb_resets);
+    }
+    { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
+        extern int kh1_gsmem_biggen;
+        extern u32 kh1_gsmem_part_pages, kh1_gsmem_part_skipped;
+        extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
+        printf("kh1-host: biggen=%d: %u large uploads from kept blocks (%u blocks), %u part stores (%u of them kept); "
+               "part stores' pages %u stored, %u left\n", kh1_gsmem_biggen, kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks,
+               kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps, kh1_gsmem_part_pages, kh1_gsmem_part_skipped);
     }
     { /* 2026-11-03: the recorder's texture cache by how each lookup hit (texcache.c, texver) */
         extern int kh1_pipes_texver;
@@ -635,6 +646,7 @@ int main(int argc, char **argv) {
         kh1_dma_quiet = getenv("KH1_HOST_QUIET") != 0; /* session 135: no send lines, as on the Vita */
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
+        if (getenv("KH1_HOST_BIGGEN")) kh1_gsmem_biggen = atoi(getenv("KH1_HOST_BIGGEN")); /* 2026-11-06: config biggen= */
         kh1_dma_vu1 = getenv("KH1_HOST_VU1") && atoi(getenv("KH1_HOST_VU1")); /* session 137v: the 3D */
         kh1_vu1_verbose = kh1_dma_vu1 ? atoi(getenv("KH1_HOST_VU1")) - 1 : 0;
         if (getenv("KH1_HOST_VU1TR")) kh1_vu1_tr = atoi(getenv("KH1_HOST_VU1TR")); /* 0 / 1 / 2: checked */
@@ -669,6 +681,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
+        if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
         if (kh1_natvb && !kh1_natvb_mem) { /* the host's stand-in for GPU memory (gxm.c gives its own) */
             u32 mb = getenv("KH1_HOST_NATVBMB") ? (u32)atoi(getenv("KH1_HOST_NATVBMB")) : 16;
             kh1_natvb_bytes = mb << 20;

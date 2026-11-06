@@ -1,0 +1,26 @@
+# summon_en.txt (2026-11-06): load_en.txt into save 05 (End of the World: the load list opens on it), then
+# start a summon in the field with the `summon N` pad step (host/null/pad.c), so its overlay (xs_*.x)
+# runs as native C without a pad route into a fight:
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/summon_en.txt \
+#   KH1_HOST_FRAMES=14000 KH1_HOST_QUIET=1 KH1_HOST_TRACE=1 out/host/kh1-host
+# N: 0 Dumbo, 1 Bambi, 2 Genie, 3 Tinker Bell, 4 Mushu, 5 Simba (edit the last lines). KH1_HOST_TRACE=1
+# prints the overlay entry's calls: (0, ...) the start, (1, 0) returning 1 while it runs, 0 when it is over.
+# On the user's saves (2026-11-06) the field is up by ~3,400 and the summon's files load ~600 frames later.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3500 - summon 0
+3502 -

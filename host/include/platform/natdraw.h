@@ -138,6 +138,27 @@ void kh1_natvb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
                      const s32 *last, u32 lin);
 /* check mode: 1 when the entry's triangles, expanded, are kh1_nat_tris's of the payload pay (lin or'd in) */
 int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin);
+/* 2026-11-06 (docs/native-plan.md "Renderer A's map batches cached"; config natvbmap=, host KH1_HOST_NATVBMAP): P0 / P4
+ * batches (renderer A's map) whose four unpacks natchain reads from the chain, cached in the same arena.  Key: the four
+ * unpacks' addresses (w[0] the tag, w[1] the positions, w[2] the colours, w[3] ST), the vertex count, the program (0 or 4),
+ * vf31's four words (the colour scale), F and fmt (the colour and ST unpacks' USN bits and ST's V4-16: bits 0, 1, 2).  An
+ * entry keeps the batch's GPU vertices (put0's, each strip vertex once) and both of kh1_nat_tris0's lists as 16-bit
+ * indices into them, the culled ones first.  A hit's payload is P0's header, one stub record (natdraw.h KH1_NAT_VB: its
+ * second qword the vertices, the indices, the culled count | the double-sided count << 12, the sequence number) and the
+ * run's matrix: the GPU thread draws both lists from GPU memory, the stubs of one op joined into one draw a list */
+extern int kh1_natvb_map;
+extern u32 kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made, kh1_natvb0_stale, kh1_natvb0_bad;
+#define KH1_NAT_VB0_NC(w) ((w) & 0xFFFu)
+#define KH1_NAT_VB0_ND(w) ((w) >> 12 & 0xFFFu)
+KH1NatVb *kh1_natvb0_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt);
+/* 1 when the four unpacks' words hash as when the entry was made (natvb 2: one qword in 8; else every word) */
+int kh1_natvb0_same(KH1NatVb *e);
+/* a hit's payload into ob (8 qwords): header, the stub, mat (the folded matrix, the VU's columns as nd_0 makes it) */
+u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat);
+/* after a miss: an entry from the batch's payload pay (nd_0's, natdraw.h P0's format) */
+void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt, const u32 *pay);
+/* check mode: 1 when the entry's two lists, expanded, are kh1_nat_tris0's of pay */
+int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay);
 /* the GPU memory the entries hold now, bytes */
 u32 kh1_natvb_used(void);
 /* forget every entry (the arena's memory gone or the switch changed): only when no record is in flight */
