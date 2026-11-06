@@ -933,9 +933,10 @@ static int nd13_invert(u32 id) {
  * parse still reads VU memory (the held unpack is written first: the palette is read through vi06), so a hit saves the
  * parse, not the unpack.  Cached: runs whose vertices each have one bone (47 % of the Dive's P13 runs, 54 % of its
  * vertices: host count 2026-11-06), with natskin off, the index stream (op 2) and every matrix and palette entry the
- * run reads inside its own words.  nd13_x: what the run leaves in the slots (their last load's body, a stream qword),
- * vi06, vi08 and vi09, for a hit.  kh1_vu1_natvb13 0 (config natvb13=0, host KH1_HOST_NATVB13=0) parses every run */
-int kh1_vu1_natvb13 = 1;
+ * run reads inside its own words.  x13: what the run leaves in the slots (their last load's body, a stream qword),
+ * vi06, vi08 and vi09, for a hit.  Off by default (2026-11-06 Vita A/B: P13's time -9 %, no frame-rate change, draws a
+ * window ~1.8x; docs/native-plan.md): config natvb13=1 / host KH1_HOST_NATVB13=1 turns it on */
+int kh1_vu1_natvb13 = 0;
 u32 kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable; /* runs handed over from an entry; runs that could be learned */
 static int nd13_hit(KH1NatVb *e, const u32 (*s)[4], u32 *n) {
     static const int base[3] = { 5, 12, 19 };

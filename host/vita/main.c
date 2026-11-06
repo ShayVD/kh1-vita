@@ -102,6 +102,8 @@
  *                             hashed (on the Vita, 1's hash costs as much as the parse it saves; a rewrite that misses
  *                             those qwords would go unseen, none seen in the logs)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
+ *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
+ *                             0, the default since the 2026-11-06 Vita A/B: no frame-rate gain, draws a window ~1.8x)
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
