@@ -199,3 +199,28 @@ O som (ticks ~240, mixer ~420–500, saída ~55 ms a cada 2 s) roda **acima** da
 0.0.14:
 - **`rscale=` no config.txt** (0,25–2,0; padrão 1,0): escala da resolução dos targets da vista (3D, display, Z como cor). O 3D hoje tem ~678×384, a resolução do PS2 com a vista larga. Só a apresentação é escalada para 960×544. O slot capture, o off-screen, o filme e a CLUT mantêm o tamanho do PS2, porque as uploads e os blits da CPU os endereçam por pixel do GS. O backend lê esses targets como textura com a escala (`Target.sc`).
 - **`gputime=1`** passa a funcionar no vitaGL: uma thread consulta o fence a cada 0,5 ms, e o log mostra `gpu busy: N ms of the window with work queued`. Se ficar perto de 2000 ms, a GPU é o gargalo; se ficar bem abaixo, a espera vem da ordem das cenas.
+
+### 0.0.14 no aparelho e 0.0.15: a CPU é o gargalo; uploads do slot capture pela GPU
+
+Logs da 0.0.14 com `rscale=1`, `0.5` e `0.25`, no trecho inicial do jogo:
+- **A resolução não muda nada.** Nas três escalas, a mediana de fps e os custos de cada faixa de fps são iguais (por exemplo, 28–29 fps nas janelas boas e 18–21 nas cenas pesadas). A GPU não limita o fill rate. O gargalo é a CPU e a ordem entre as threads.
+- **`gputime=1` não rodou na 0.0.14:** `kh1_vita_gxm_init` zerava a opção. Corrigido na 0.0.15.
+- **Carga por quadro a 30 fps** (trecho de ~29,8 fps):
+
+  | Núcleo | Carga por quadro |
+  |---|---|
+  | 0 | jogo 27,1 + som (tick) 4,1 = 31,2 ms |
+  | 1 | GS worker 26,9 + mixagem do som 6,6 = **33,5 ms** |
+  | 2 | GPU/gravação 25,8 + saída de som 1,0 = 26,8 ms |
+
+  O orçamento é de 33,3 ms por núcleo. O núcleo 1 está no limite, e o total fica em ~98% dos três núcleos.
+- **Cenas a 18–21 fps:** a thread da GPU espera ~11,5 ms por quadro para escrever no slot capture (39 esperas a cada 2 s, 449 ms). O GS worker espera a thread da GPU (674 ms), e o jogo espera o GS worker (645 ms). A espera do slot capture trava as três threads em cadeia.
+
+Previsão (a carga por quadro de cada núcleo, mais as esperas):
+- Sem a espera do slot capture, a cena pesada fica limitada pelo núcleo 1: GS worker 30,8 + mixagem 6,6 = 37,4 ms, ou **~26–27 fps**. O núcleo 0 fica em ~34,6 ms (~29 fps).
+- Para 30 fps estáveis nessa cena, faltam ~4 ms por quadro no núcleo 1. As opções:
+  - mixagem do som no núcleo 3 (−6,6 ms; requer o plugin de kernel CapUnlocker, com `sndcore=3`);
+  - menos trabalho no GS worker (`w_block` 507 ms, peças de imagem dos blocos guardados 243 ms a cada 2 s).
+
+0.0.15:
+- **`pendgpu=1` (padrão) no backend vitaGL:** quando o target ainda está em uso na GPU, os blocos inteiros pendentes são convertidos numa cópia de staging (três por target, reaproveitadas depois do fence) e desenhados no target por uma cena de cópia (`kh1_vgl_copy_tris`, shader de UI sem tint, sem blend). A cópia fica na fila da GPU depois da cena anterior, e a CPU não espera. Isso vale só no início do quadro e no início de uma cena; blocos parciais e targets escalados ficam no caminho da CPU. O log de uploads conta essas cópias em `uploads into targets the GPU wrote (pendgpu=1)`, e `pendgpu=0` volta ao caminho antigo.

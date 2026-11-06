@@ -45,7 +45,7 @@ static u32 frames,draws,skipped,scenes,scene_no,finish_seen,gxm_frame_no;
 static int ready,display=-1,fresh;
 int kh1_vita_gxm_native_ok,kh1_vita_gxm_skin_ok;
 int kh1_vita_shaderlog,kh1_vita_shadertest,kh1_vita_shacc_ext=1,kh1_vita_shacc_restart;
-int kh1_vita_present_direct=1,kh1_vita_pendgpu=0;
+int kh1_vita_present_direct=1,kh1_vita_pendgpu=1;
 u32 kh1_vita_natvb_mb=16,kh1_vita_natvb_draws;
 u32 kh1_vita_shot_first,kh1_vita_shot_step=250,kh1_vita_shot_count=1;
 volatile u32 kh1_vita_us_gpu,kh1_vita_us_part[5],kh1_vita_us_finish,kh1_vita_finishes;
@@ -369,6 +369,106 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     }
 }
 
+/* 0.0.15 (pendgpu=1, the default): a target whose last scene is still on the GPU gets its pending whole blocks
+ * written by the GPU, not by the CPU after a wait.  The blocks are converted as before but into a staging copy of
+ * the target (three a target, each reused once the scene that read it is done), and a copy scene draws them into
+ * the target, ordered after that scene in the GPU's queue.  The 0.0.14 logs: the slot capture's waits were 39 a
+ * window of ~11.5 ms each where the game ran at 18-21 fps, the GPU thread's wait passing to the GS worker and to the
+ * game.  Only from the frame's start and a scene's begin (no scene open); partial blocks keep the CPU's path. */
+static Target pgs[KH1_CMD_TARGETS][3];
+static u8 pgs_next[KH1_CMD_TARGETS];
+static u16 pgq[512][4];
+static float pgv[512 * 24];
+static int pend_gpu_allow;
+static void state_reset(void);
+static void pend_gpu_draw(const Target *t, const Target *s, u32 q) {
+    f32 fw = 2.0f / t->w, fh = 2.0f / t->h, uw = 1.0f / t->w, vh = 1.0f / t->h;
+    u32 i, k;
+    for (i = 0; i < q; i++) {
+        static const u8 cx[6] = { 0, 2, 0, 2, 2, 0 }, cy[6] = { 1, 1, 3, 1, 3, 3 };
+        f32 *v = pgv + i * 24;
+        for (k = 0; k < 6; k++) {
+            f32 x = pgq[i][cx[k]], y = pgq[i][cy[k]];
+            v[k * 4 + 0] = x * fw - 1.0f;
+            v[k * 4 + 1] = y * fh - 1.0f;
+            v[k * 4 + 2] = x * uw;
+            v[k * 4 + 3] = y * vh;
+        }
+    }
+    kh1_vgl_copy_tris(s->texture, pgv, q * 6);
+}
+static int pend_gpu_target(u32 j) {
+    Target *t = &tgt[j], *s, fake;
+    u32 i, k, n = 0, q = 0;
+    SceUInt64 t0;
+    pend_tables();
+    if (!kh1_vita_pendgpu || !kh1_vita_pendfast || !blk_ok || !t->mem || !t->fbo || !t->fbw) return 0;
+    if (t->sc > 0.0f && t->sc != 1.0f) return 0;
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i];
+        if (pend_own[b] >> j & 1) {
+            if (pend_mask[b] != ~0ull) return 0;
+            n++;
+        }
+    }
+    if (!n) return 0;
+    s = &pgs[j][pgs_next[j]];
+    if (!target_make(s, t->rt, t->w, t->h)) return 0;
+    pgs_next[j] = (u8)((pgs_next[j] + 1) % 3);
+    if (s->used && !scene_done(s->used)) wait_scene(s->used, 1);
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    if (!vglBindSharedDepthBuffer(t->fbo, KH1_DS_NONE, t->w, t->h)) return 0;
+    t0 = sceKernelGetProcessTimeWide();
+    glViewport(0, 0, t->w, t->h);
+    fake = *t;
+    fake.mem = s->mem;
+    fake.stride = s->stride;
+    for (i = k = 0; i < pend_n; i++) {
+        u32 b = pend_list[i], rel, pg, x0, y0, a, bx, by, x1, y1;
+        if (pend_own[b] >> j & 1) {
+            pend_write(&fake, b, ~0ull, pend_24[b]);
+            kh1_vita_pend_rt[t->rt < 8 ? t->rt : 7]++;
+            kh1_vita_pend_full++;
+            pend_own[b] &= ~(1u << j);
+            rel = (b - t->fbp * 32) & 0x3FFF;
+            pg = rel >> 5;
+            x0 = pg % t->fbw * 64;
+            y0 = pg / t->fbw * 32;
+            if (x0 < t->w && y0 < t->h) {
+                a = (rel & 31) * 64;
+                bx = x0 + inv_x[a];
+                by = y0 + inv_y[a];
+                x1 = bx + 8 < t->w ? bx + 8 : t->w;
+                y1 = by + 8 < t->h ? by + 8 : t->h;
+                if (bx < x1 && by < y1) {
+                    if (q && pgq[q - 1][1] == by && pgq[q - 1][3] == y1 && pgq[q - 1][2] == bx) pgq[q - 1][2] = (u16)x1;
+                    else {
+                        if (q == 512) {
+                            pend_gpu_draw(t, s, q);
+                            q = 0;
+                        }
+                        pgq[q][0] = (u16)bx;
+                        pgq[q][1] = (u16)by;
+                        pgq[q][2] = (u16)x1;
+                        pgq[q][3] = (u16)y1;
+                        q++;
+                    }
+                }
+            }
+        }
+        if (pend_own[b]) pend_list[k++] = (u16)b;
+    }
+    pend_n = k;
+    if (q) pend_gpu_draw(t, s, q);
+    state_reset();
+    t->used = s->used = ++scene_no;
+    t->pend = 0;
+    kh1_vita_put_n++;
+    kh1_vita_put_blocks += n;
+    kh1_vita_pend_us += (u32)(sceKernelGetProcessTimeWide() - t0);
+    return 1;
+}
+
 /* the pending uploads written for the targets in `sel` (bit i: tgt[i]), the others left pending.  Session 150: a
  * wait for the GPU (one for them all) only when a scene not yet finished drew or sampled one of those targets (the
  * Dive's mid-frame flush is for two targets no scene of the frame had used yet, ~5 ms a frame of waiting) */
@@ -376,6 +476,9 @@ static void pend_flush_sel(u32 sel, int at) {
     u32 i, k = 0, wait = 0, why = 0;
     int any = 0;
     SceUInt64 t1 = 0;
+    if (pend_gpu_allow)
+        for (i = 0; i < KH1_CMD_TARGETS; i++)
+            if (sel >> i & 1 && tgt[i].pend && !scene_done(tgt[i].used) && pend_gpu_target(i)) sel &= ~(1u << i);
     for (i = 0; i < KH1_CMD_TARGETS; i++)
         if (sel >> i & 1 && tgt[i].pend && tgt[i].used > wait) {
             wait = tgt[i].used;
@@ -554,7 +657,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     if(!rec.n && kh1_vita_present_direct){frames++;kh1_vgl_unlock();return;}
     finish_at(0);shot();state_reset();
     {static u32 seq;if(seq)kh1_natvb_publish(seq);seq=r->xseq;}
-    pend_flush(0);loose_frame++;gxm_frame_no++;
+    pend_gpu_allow=1;pend_flush(0);pend_gpu_allow=0;loose_frame++;gxm_frame_no++;
     if(r->vring.head>KH1_RING_VERTEX_BYTES){skip("vertex ring overflow");kh1_vgl_unlock();return;}
     {static u32 vbytes;SceUInt64 t=sceKernelGetProcessTimeWide();memcpy(ring_data,vsrc,r->vring.head);kh1_vita_us_part[1]+=(u32)(sceKernelGetProcessTimeWide()-t);vbytes+=r->vring.head;kh1_vita_vcopy_kib+=vbytes>>10;vbytes&=1023;}
     for(i=0;i<rec.n;i++){
@@ -569,7 +672,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             cur=target(c->tgt,c->rt,c->w,c->h);if(!cur){skip("target");break;}cur->sc=c->rt==KH1_RT_MAIN || c->rt==KH1_RT_DISPLAY || c->rt==KH1_RT_ZCOLOR?kh1_render_scale:1.0f;
             if(cur->pend)need|=1u<<c->tgt;
             for(j=i+1;j<rec.n && rec.call[j].op!=KH1_GXM_END_SCENE;j++)if(rec.call[j].op==KH1_GXM_SET_TEXTURE && rec.call[j].src && rec.call[j].src<=KH1_CMD_TARGETS && tgt[rec.call[j].src-1].pend)need|=1u<<(rec.call[j].src-1);
-            if(need){pend_scene_tgt=c->tgt;pend_flush_sel(need,1);pend_scene_tgt=~0u;}
+            if(need){pend_scene_tgt=c->tgt;pend_gpu_allow=1;pend_flush_sel(need,1);pend_gpu_allow=0;pend_scene_tgt=~0u;}
             glBindFramebuffer(GL_FRAMEBUFFER,cur->fbo);
             if(!vglBindSharedDepthBuffer(cur->fbo,group,c->w,c->h)){skip("shared depth allocation");cur=0;break;}
             glViewport(0,0,cur->w,cur->h);glDepthRangef(-1,1); /* Native Cg writes GXM's 0..w clip Z. */
@@ -669,7 +772,7 @@ int kh1_vita_gxm_init(void){
     if(kh1_natvb && kh1_vita_natvb_mb && !kh1_natvb_mem){kh1_vita_log("kh1-vgl: native vertex arena allocation failed\n");return -1;}
     for(i=0;i<KH1_PALCACHE_SLOTS;i++){pal[i]=vglForceAllocAligned(64,1024,GL_TRUE);if(!pal[i])return -1;}
     pal_rb=vglForceAllocAligned(64,1024,GL_TRUE);if(!pal_rb || !ring_data)return -1;
-    if(kh1_vita_gputime){kh1_vita_log("kh1-vgl: per-scene GPU polling unavailable through GL; CPU submission/finish timings remain active\n");kh1_vita_gputime=0;}
-    if(kh1_vita_pendgpu)kh1_vita_log("kh1-vgl: pending uploads use synchronized mapped target blocks\n");kh1_vita_pendgpu=0;
+    if(kh1_vita_gputime)kh1_vita_log("kh1-vgl: gputime=1: the GPU's busy time from the scene fence, polled (no per-scene times through GL)\n");
+    kh1_vita_log("kh1-vgl: uploads into targets still in use: %s\n",kh1_vita_pendgpu?"drawn by the GPU from a staging copy (pendgpu=1)":"written by the CPU after a wait (pendgpu=0)");
     kh1_gxm_clear(&rec);ready=1;return 0;
 }

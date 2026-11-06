@@ -127,7 +127,8 @@
  *                             reads no GPU pixels, so they come out black there
  *       pendgpu=0             uploads into a target its last scene still uses are written by the CPU after waiting
  *                             for that scene (as before 2026-11-01); 1, the default: the GPU writes them at the start
- *                             of the target's next scene, with no wait (gxm.c put_fill / put_draw)
+ *                             of the target's next scene, with no wait (gxm.c put_fill / put_draw; vitagl.c since
+ *                             0.0.15: a staging copy drawn into the target, pend_gpu_target)
  *       pendfast=0            uploads into targets written by the CPU a word at a time (as before 2026-11-02); 1, the
  *                             default: a whole block inside the target as 8 rows of 8 pixels (gxm.c pend_write)
  *       t4band=0              T4 uploads stored a pixel at a time (as before 2026-11-04); 1, the default: whole 32 x 16
