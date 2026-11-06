@@ -138,6 +138,9 @@
  *       texblk=0              no stored-block cache (as before 2026-11-04); 1, the default: a whole-block upload's
  *                             blocks kept by a hash of its bytes and copied in when those bytes come again
  *                             (host/null/gsmem.c kb_*: Select World's textures streamed through one slot)
+ *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
+ *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
+ *                             Dive's unchanged large uploads into the slot capture's pages)
  *       wdprio=N              the watchdog's priority against the game's threads (2026-11-01): -20, the default, above
  *                             them; 0 theirs, as before (it then waits for the GPU thread on the third core)
  *       gputime=1             log each 2 s how long the GPU spent on each kind of scene (gxm.c; a polling thread, so
@@ -906,6 +909,16 @@ static int watchdog(SceSize args, void *argp) {
             vlog("kh1-vita: large uploads: %u ms on the game thread, %u of them (%u unchanged), %u KiB\n",
                  (kh1_gs_load_us - ld0[0]) / 1000, kh1_gs_loads - ld0[1], kh1_gs_loads_same - ld0[2],
                  (kh1_gs_load_bytes - ld0[3]) >> 10);
+            { /* 2026-11-06: the unchanged ones whose pages were stored to since (gsmem.c, biggen=) */
+                static u32 g0[4];
+                vlog("kh1-vita: biggen=%d: %u large uploads from kept blocks (%u blocks), %u part stores (%u of them kept)\n",
+                     kh1_gsmem_biggen, kh1_gsmem_bg_hits - g0[0], kh1_gsmem_bg_blocks - g0[1], kh1_gsmem_bg_parts - g0[2],
+                     kh1_gsmem_bg_keeps - g0[3]);
+                g0[0] = kh1_gsmem_bg_hits;
+                g0[1] = kh1_gsmem_bg_blocks;
+                g0[2] = kh1_gsmem_bg_parts;
+                g0[3] = kh1_gsmem_bg_keeps;
+            }
             ld0[0] = kh1_gs_load_us;
             ld0[1] = kh1_gs_loads;
             ld0[2] = kh1_gs_loads_same;
@@ -1051,6 +1064,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
     else if (strcmp(line, "t4band") == 0) kh1_gsmem_t4band = atoi(v);
     else if (strcmp(line, "texblk") == 0) kh1_gsmem_texblk = atoi(v);
+    else if (strcmp(line, "biggen") == 0) kh1_gsmem_biggen = atoi(v);
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */
         static char pad[160];
