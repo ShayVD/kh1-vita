@@ -819,9 +819,21 @@ uniform upload, no join without in_same or after another command). Host gxmcheck
 (the natvbjoin run's environment): all 72 GPU target hashes identical with natvbmap 0 and 1; 467,211 cached P0 / P4
 batches, 9,984 misses, 278 entries, none changed; draws a picture 0-9 higher in the map stretches.
 
-**Expected on the Vita** (estimate, from the 2026-11-05 disc log): P0's game-thread time 250-500 ms a map window
-(~30 us a batch) drops to a hash and a fold, and the GPU thread's triangle listing (~150-350 ms a window, mostly P0's
-in the map stretches) to 4 bytes an index.
+**Vita A/B (2026-11-06, Shay's Vita, hw_run.sh, dive_en.txt, `frames=11600`, natvbmap=0 then =1, one run each;
+averages over the watchdog windows, ms a window)**: both runs reached frame 11,600 with 0 bad DMA sends. Over the whole
+run 527 K cached P0 / P4 batches, 20 K misses, 272 entries, none changed; P0's time in the `vu1 programs` lines 14.7 s
+-> 7.9 s for the same ~499 K runs.
+
+| | natvbmap=0 | natvbmap=1 |
+|---|---|---|
+| map 4.2k-6.6k: pictures/s; recording; GPU thread; game thread; vu1 | 24.5; 2,188; 1,649; 1,790; 697 | **25.5; 1,624; 1,473; 1,608; 555** |
+| map 7.7k-9k: pictures/s; recording; GPU thread; game thread; vu1 | 28.5; 1,897; 1,692; 1,910; 760 | **29.8; 1,530; 1,472; 1,692; 561** |
+| fights 10k-11.5k (no P0): pictures/s; recording | 24.2; 1,231 | 24.3; 1,207 |
+
+In the map stretches the recording fell by ~0.4-0.55 s a window and the game thread by ~0.2 s. The frame rate rose only
+~1 picture/s, because the GS worker (~1.7 s a window) and sound are still busy. One run each, and hw runs are bimodal
+(see "The GPU thread's recording, split"), so the pictures/s are within the noise. The recording and vu1 drops are
+well outside it.
 
 ### Stage 2: the rest of renderer B on the GPU (P12, P14, P15-P17, P19, P20)
 
