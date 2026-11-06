@@ -29,6 +29,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/sysmodule.h>
 #include <psp2/touch.h>
+#include "../../third_party/vita-port-kit/vita/runtime/touch/vpk_touch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -226,34 +227,22 @@ static const char *shown_value(int i, char *b, int n) {
 #define ROW 33
 #define RY(i) (TOP + 54 + (i) * ROW)
 
-/* one tap: a touch let go within 0.6 s, moved under 40 px (front touch's 1920 x 1088 halved) */
+/* one tap: a touch let go within 0.6 s, moved under 40 px (front touch's 1920 x 1088 halved); vita-port-kit's tap
+ * detector (docs/vita-port-kit.md), a second finger allowed, as before.  A poll where the panel cannot be read
+ * changes nothing */
 static int tap(int *tx, int *ty) {
-    static int down, x0, y0, moved;
-    static SceUInt64 t0;
+    static VpkTap t = { 600000, 41.0f, 0 };
     static int ready;
-    SceTouchData t;
+    VpkTouchFinger f[1];
+    int n;
     if (!ready) {
-        sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+        vpk_touch_init();
         ready = 1;
     }
-    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) <= 0) return 0;
-    if (t.reportNum > 0) {
-        int x = t.report[0].x / 2, y = t.report[0].y / 2;
-        if (!down) {
-            down = 1;
-            x0 = x;
-            y0 = y;
-            moved = 0;
-            t0 = sceKernelGetProcessTimeWide();
-        } else if (abs(x - x0) > 40 || abs(y - y0) > 40)
-            moved = 1;
-        return 0;
-    }
-    if (!down) return 0;
-    down = 0;
-    if (moved || sceKernelGetProcessTimeWide() - t0 > 600000) return 0;
-    *tx = x0;
-    *ty = y0;
+    if ((n = vpk_touch_read(VPK_TOUCH_FRONT, f, 1)) < 0) return 0;
+    if (!vpk_tap_poll(&t, n, (float)(f[0].x / 2), (float)(f[0].y / 2), f[0].id, sceKernelGetProcessTimeWide())) return 0;
+    *tx = (int)t.x0;
+    *ty = (int)t.y0;
     return 1;
 }
 
