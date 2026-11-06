@@ -35,6 +35,14 @@ CALL_RX = re.compile(r"\b(func_[0-9a-f]{8})\s*\(")
 
 # Hits read by hand and left as they are (file, callee): the reason.
 BENIGN = {
+    # the summons and xl_limit (2026-11-06, --ovl)
+    ("ovl/xl_limit/auto/text_00f20000_3.c", "func_00f20208"):
+        "func_00f211b0 / func_00f21620 return it, but they are a class's 2nd callback (func_0014f830), which "
+        "every class defines void (class15.c func_0014c428): nobody reads the value",
+    ("ovl/xs_dumbo/auto/text_00f20000_3.c", "func_00f20238"):
+        "on the EE a0 is the 1 func_00130340 leaves; func_00f20238 hands it to func_0014a408, which never reads it",
+    ("ovl/xs_genie/auto/text_00f20000.c", "func_0012ccb0"):
+        "func_00f20480 is the command menu's callback D_00524F74, called as void (cmdmenu.nostrict.c)",
     # wm.x (session 142, --ovl wm)
     ("nonmatchings/session141/wm/func_00f6cfa0.c", "func_0011d768"):
         "comma expressions in the draft's loop condition: their value is the 1 / 0 after the call",
