@@ -722,7 +722,7 @@ kh1_nat_tris, whose kh1_nat_once scratch (`sv`) the GPU thread uses at the same 
 thread's own expansion. kh1_natvb_check now expands each triangle itself on the game thread; rerun: 0 hits differed in
 145 K, pictures the same as natvb 0-2 (draw counts as natvb 1).
 
-**Not cached**: P0 / P4 (renderer A's map batches: one record a run, joined on the GPU thread into one draw per object
+**Not cached** (2026-11-06: P0 / P4 now are, see "Renderer A's map batches cached" below): P0 / P4 (renderer A's map batches: one record a run, joined on the GPU thread into one draw per object
 and pass; per-batch cached draws would multiply the draws, so it waits for stage 6's object-level hook), P13 (its parse
 reads VU memory), any run natchain does not read from the chain, and runs over 1,024 strip vertices.
 
@@ -789,6 +789,39 @@ fights), unlike the hand-played fight logs (~1.84 s), so the fights here were li
 pictures/s are ~24 in both. Kept as the default: fewer draws, no cost seen. An earlier natvbjoin=0 attempt stopped at
 frame 3,093 mid disc read with a crash dump (psp2core-1793629546, not analysed); the same build with natvbjoin=1
 and a later =0 attempt both ran to the end, so it is not taken as this change's.
+
+### Renderer A's map batches cached (2026-11-06, config.txt `natvbmap=1`, the default; host `KH1_HOST_NATVBMAP`)
+
+The last renderer A piece of stage 1. P0 / P4 were left out of natvb above because a cached batch was one draw of its
+own and the map has ~600 batches a picture. Now they go into the same arena with the GPU thread joining them.
+
+**Key and entry** (natdraw.c `kh1_natvb0_*`, vu1_draw.h `nd_0`): a batch whose four unpacks natchain holds (nc_a: the
+tag, positions, colours, ST) is keyed by the four unpacks' EE addresses, the vertex count, P0 or P4, vf31's four words
+(the colour scale baked into RGBA), F (the I register) and the colour / ST unpacks' USN bits and ST format. An entry
+holds put0's GPU vertex for every strip vertex once and both of kh1_nat_tris0's lists as 16-bit indices, the culled
+list first. Made at a key's second sighting, as natvb's. A hit hashes the four unpacks (natvb=2: one qword in 8, the
+tag whole; natvb 1 / 3 every word; a changed hash drops the entry), folds the run's one matrix from the registers as
+before, and hands over 8 qwords: P0's header, one stub record (`KH1_NAT_VB`; its second qword the vertices, the
+indices, the culled count | the double-sided count << 12, the sequence number) and the matrix. The idle PC and
+qw48.y are left as the parse leaves them. natvb=3 also parses each hit and compares its expanded lists (host:
+`natvbmap=` line, "hits differed from their parse").
+
+**Draws** (pipes.c `r_native_op`, cmdbuf.c `vb_join`): pipes.c already joins a map object's runs into one op when they
+share the matrix and header. For each of the two lists, the op's stubs go through kh1_cmd_native_vb with home 0, and
+from the second on the caller sets `KH1CmdRec.in_same` (the draw the last stub made or joined is still the list's last
+command): vb_join then appends the stub's indices as 32-bit ones with no matrices of its own. An op's uncached batches
+(the first two sightings) are listed and drawn as before between the stubs, so an object that mixes both kinds makes
+a draw or two more.
+
+**Checked**: vu1chain_test (natvb 1, 2, 3 with P0 / P4 canonicalised as both lists' vertices; flipped words drop
+entries; a swapped-winding mutation in the entry fails it), cmdbuf_test "natvbmap" (a same-matrix join with no
+uniform upload, no join without in_same or after another command). Host gxmcheck, en.iso, dive_en.txt to frame 9,000
+(the natvbjoin run's environment): all 72 GPU target hashes identical with natvbmap 0 and 1; 467,211 cached P0 / P4
+batches, 9,984 misses, 278 entries, none changed; draws a picture 0-9 higher in the map stretches.
+
+**Expected on the Vita** (estimate, from the 2026-11-05 disc log): P0's game-thread time 250-500 ms a map window
+(~30 us a batch) drops to a hash and a fold, and the GPU thread's triangle listing (~150-350 ms a window, mostly P0's
+in the map stretches) to 4 bytes an index.
 
 ### Stage 2: the rest of renderer B on the GPU (P12, P14, P15-P17, P19, P20)
 
