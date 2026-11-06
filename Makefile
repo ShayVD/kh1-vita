@@ -10,7 +10,7 @@ all: vita
 
 help:
 	@echo "make vpk RELEASE=0.0.4 - build PT-BR versionado em build/VPK/ (sem sobrescrever)"
-	@echo "make deps             recompila a vitaGL local, sem commits ou instalacao global"
+	@echo "make deps             recompila a vitaGL local (fork ggdrn/vitaGL-KH1), sem instalacao global"
 	@echo "make import           valida o submodulo e a area build/work/"
 	@echo "make vita             out/vita/kh1-decomp.vpk (needs VITASDK; docs/vita-build.md)"
 	@echo "make host-census      compile the game C with gcc -m32 (KH1_HOST), link out/host/kh1-host"

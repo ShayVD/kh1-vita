@@ -44,14 +44,13 @@ def main():
     sdk = Path(os.environ.get('VITASDK', Path.home()/'vitasdk'))
     nm = str(sdk/'bin/arm-vita-eabi-nm')
     assert hashlib.sha256((library/'libvitaGL.a').read_bytes()).hexdigest()==metadata['library_sha256']
-    assert hashlib.sha256((ROOT/'patches/vitagl-kh1.patch').read_bytes()).hexdigest()==metadata['local_patch_sha256']
     exports = subprocess.check_output([nm,'-g','--defined-only',str(library/'libvitaGL.a')],text=True)
     extensions = ['vglBindSharedDepthBuffer','vglTexturePalettePointer','vglGetBufferDataPointer',
-                  'vglGetTextureStride','vglSetLogCallback']
+                  'vglGetTextureStride','vglSetLogCallback','vglGetSceneFence']
     for symbol in extensions:
         assert re.search(r'\bT '+symbol+r'$',exports,re.M), symbol
     assert subprocess.check_output(['git','-C',str(library),'rev-parse','HEAD'],text=True).strip()==metadata['commit']
-    subprocess.run(['git','-C',str(library),'apply','--reverse','--check',str(ROOT/'patches/vitagl-kh1.patch')],check=True)
+    assert 'ggdrn/vitaGL-KH1' in metadata.get('remote',''), metadata.get('remote')
     report = {'operations':sorted(cases),'legacy_api_mapping':{key:mapping[key] for key in sorted(apis)},
               'local_library':metadata,'extensions':extensions,'runtime_validation':'Hardware testing required'}
     if args.elf:
