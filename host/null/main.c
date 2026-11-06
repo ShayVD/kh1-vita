@@ -181,6 +181,14 @@ static void host_clock_report(void) {
                    kh1_gsmem_texblk, kh1_gsmem_kb_hits, kh1_gsmem_kb_blocks, kh1_gsmem_kb_misses, kh1_gsmem_kb_keeps,
                    kh1_gsmem_kb_resets);
     }
+    { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
+        extern int kh1_gsmem_biggen;
+        extern u32 kh1_gsmem_part_pages, kh1_gsmem_part_skipped;
+        extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
+        printf("kh1-host: biggen=%d: %u large uploads from kept blocks (%u blocks), %u part stores (%u of them kept); "
+               "part stores' pages %u stored, %u left\n", kh1_gsmem_biggen, kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks,
+               kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps, kh1_gsmem_part_pages, kh1_gsmem_part_skipped);
+    }
     { /* 2026-11-03: the recorder's texture cache by how each lookup hit (texcache.c, texver) */
         extern int kh1_pipes_texver;
         u32 kh1_gsmem_sig_lazy(void);
@@ -638,6 +646,7 @@ int main(int argc, char **argv) {
         kh1_dma_quiet = getenv("KH1_HOST_QUIET") != 0; /* session 135: no send lines, as on the Vita */
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
+        if (getenv("KH1_HOST_BIGGEN")) kh1_gsmem_biggen = atoi(getenv("KH1_HOST_BIGGEN")); /* 2026-11-06: config biggen= */
         kh1_dma_vu1 = getenv("KH1_HOST_VU1") && atoi(getenv("KH1_HOST_VU1")); /* session 137v: the 3D */
         kh1_vu1_verbose = kh1_dma_vu1 ? atoi(getenv("KH1_HOST_VU1")) - 1 : 0;
         if (getenv("KH1_HOST_VU1TR")) kh1_vu1_tr = atoi(getenv("KH1_HOST_VU1TR")); /* 0 / 1 / 2: checked */

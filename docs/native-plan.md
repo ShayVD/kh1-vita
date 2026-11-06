@@ -996,6 +996,40 @@ produced.
 - **Tested by**: worker-order digests replaced by recording-order digests over the Dive, the title, the menus
   and Destiny Islands; every gxmcheck picture identical to stage 6's.
 
+### Stage 7, first: the worker's map-stretch time is textures (2026-11-06)
+
+After natvbmap the GS worker is the busiest thread in the Dive's map stretches (~1.67 s a window), but averaging its
+`gs worker ops:` over the natvbmap=1 Vita log (frames 4,200-6,600) puts ~1.5 s of it in texture traffic: w_qwords
+(PATH2 image qwords) 424 ms, w_block 412, w_load 334, w_load_big 321. The rest is w_native_dir 167, w_kick 130,
+w_gpu_frame 64. Retiring the thread now would move those 1.5 s onto the game thread (~1.6 s) or the GPU thread
+(~1.5 s), so the texture side (stage 4's) comes first, on the CPU, with no gxm.c change.
+
+**Large uploads by their generation's kept blocks** (gsmem.c `kh1_gsmem_image_same`, config.txt `biggen=`, host
+`KH1_HOST_BIGGEN`, on by default): the Dive's ~104 large uploads a window are all unchanged (gsimage.c load_big
+matches them by generation), but their pages (the slot capture's, 0x3600) were stored to since, so each one went
+through the part store, pixel by pixel. Now an upload matched by its generation whose rectangle is whole blocks copies
+the blocks kept for that generation (the texblk pool, kb_*) by the source hash recorded when the generation's bytes
+were first stored, so the source is not read again. Blocks still holding their bytes are left alone, as in kb_try.
+With no kept entry it makes the part store as before, then keeps the blocks. The Vita watchdog logs
+`biggen=N: X large uploads from kept blocks (B blocks), P part stores (K of them kept)` a window.
+
+**Checked**: gsfast_test's new section (two whole-block slots sharing pages, uploads by generation and by bytes,
+draws and pixel writes between; biggen 0 and 1 leave the same pixels, marks, stamps, targets and signatures; NEON and
+plain C; a one-byte corruption of a copied block fails it).
+
+**Vita A/B (Shay's Vita, hw_run.sh, dive_en.txt, `frames=11600`, biggen=0 then =1, one run each, ms a window)**: both
+reached 11,600 with 0 bad DMA sends; with biggen=1 every large upload in the map came from kept blocks (0 part
+stores).
+
+| | biggen=0 | biggen=1 |
+|---|---|---|
+| map 4.2k-6.6k: w_load_big; gs worker; pictures/s | 399; 1,717; 29.4 | **210; 1,588**; 29.5 |
+| map 7.7k-9k: w_load_big; gs worker; pictures/s | 396; 1,734; 29.8 | **251; 1,597**; 29.8 |
+| fights 10k-11.5k: w_load_big; gs worker | 200; 1,381 | 124; 1,364 |
+
+The worker lost ~130 ms a window in the map; the frame rate did not move, since the game thread (~1.6 s) and the GPU
+thread (~1.47 s) are close behind. Next on the worker: w_qwords and w_block (~420 ms each in the map).
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
