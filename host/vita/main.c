@@ -163,6 +163,8 @@
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
  *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
+ *       rtscenes=N            0.0.23: scenes (1-8, default 8) a framebuffer's render target takes in a frame before the
+ *                             CPU waits for the GPU (vglSetupRenderTargetScenesNum); 1 is vitaGL's default
  *       dmacore=N             the walker's core: 3 (the default; the fourth, with CapUnlocker, and the sound then on
  *                             core 0 unless sndcore= is set) or 0-2; refused, the sends stay on the game thread
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
@@ -1244,6 +1246,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
+    else if (strcmp(line, "rtscenes") == 0) { } /* read before vitaGL starts (early_key) */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
@@ -1251,6 +1254,11 @@ static void config_key(char *line, char *v, void *user) {
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
 }
 
+extern int kh1_vita_rtscenes; /* vgl_ui.c */
+static void early_key(char *line, char *v, void *user) {
+    (void)user;
+    if (strcmp(line, "rtscenes") == 0) kh1_vita_rtscenes = atoi(v);
+}
 static void config(char *iso, int n) {
     char path[128];
     struct config_out o;
@@ -1309,6 +1317,11 @@ int main(int argc, char **argv) {
         vpk_clocks_set(VPK_CLOCKS_MAX, &c);
         vlog("kh1-vita: clocks: ARM %d MHz (was %d), bus %d, GPU %d, GPU crossbar %d\n", c.arm, c.arm_was, c.bus, c.gpu,
              c.gpu_xbar);
+    }
+    { /* 0.0.23: rtscenes= before vitaGL starts (vgl_ui.c), the rest of config.txt after */
+        char path[128];
+        snprintf(path, sizeof path, "%s/config.txt", kh1_vita_dir);
+        vpk_config_read(path, early_key, 0);
     }
     if (kh1_vita_display_init(D_002A6890)) {
         vlog("kh1-vita: no framebuffer\n");

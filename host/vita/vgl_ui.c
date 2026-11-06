@@ -67,6 +67,7 @@ void kh1_vgl_flush_samples(void) {
 void kh1_vgl_lock(void){if(mutex>=0)sceKernelLockMutex(mutex,1,0);}
 void kh1_vgl_unlock(void){if(mutex>=0)sceKernelUnlockMutex(mutex,1);}
 static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(type);GLint ok;glShaderSource(s,1,&text,0);glCompileShader(s);glGetShaderiv(s,GL_COMPILE_STATUS,&ok);if(!ok){char message[512];glGetShaderInfoLog(s,sizeof message,0,message);kh1_vita_log("kh1-vgl: UI shader failed: %s\n",message);return 0;}return s;}
+int kh1_vita_rtscenes=8;
 int vita2d_init(void){
     const char *v="void main(float2 pos : POSITION,float2 tc : TEXCOORD0,out float4 p : POSITION,out float2 t : TEXCOORD0){p=float4(pos,0,1);t=tc;}";
     const char *f="void main(float2 t : TEXCOORD0,uniform sampler2D tex,uniform float4 tint,uniform float4 control,out float4 color : COLOR){color=tex2D(tex,t)*tint;if(control.x>0.5)color.a=1.0;}";
@@ -77,7 +78,11 @@ int vita2d_init(void){
     vglSetShaderCachePath("ux0:data/kh1/shaders-vitagl");
     vglSetCircularPoolSize(2<<20);vglUseCachedMem(GL_FALSE);
     vglSetupRuntimeShaderCompiler(SHARK_OPT_DEFAULT,SHARK_DISABLE,SHARK_DISABLE,SHARK_DISABLE);
-    /* The return value reports a resolution fallback, not initialization success. */
+    /* 0.0.23 (rtscenes=, main.c): scenes a framebuffer's render target may take in a frame before sceGxm makes the CPU
+     * wait for the GPU to end its last one.  1 (vitaGL's default) made each return to the 3D target after a shadow
+     * window or a slot capture a full wait: the 0.0.22 log's 3D target in ~5 scenes a frame where the party is on
+     * screen, glFlush's sceGxmEndScene ~5 ms a slot capture scene, ~540 ms a window, the game at ~19 fps */
+    if(kh1_vita_rtscenes>=1 && kh1_vita_rtscenes<=8)vglSetupRenderTargetScenesNum(1,(uint8_t)kh1_vita_rtscenes);
     if(vglInitWithCustomSizes(0,960,544,48<<20,48<<20,0,0,SCE_GXM_MULTISAMPLE_NONE)){
         kh1_vita_log("kh1-vgl: 960x544 display mode unavailable\n");return -1;
     }
@@ -88,7 +93,7 @@ int vita2d_init(void){
     glBindAttribLocation(ui_program,0,"pos");glBindAttribLocation(ui_program,1,"tc");glLinkProgram(ui_program);glGetProgramiv(ui_program,GL_LINK_STATUS,&ok);if(!ok)return -1;
     ui_sampler=glGetUniformLocation(ui_program,"tex");ui_tint=glGetUniformLocation(ui_program,"tint");ui_control=glGetUniformLocation(ui_program,"control");
     glGenTextures(1,&white);glBindTexture(GL_TEXTURE_2D,white);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,&pixel);
-    kh1_vita_log("kh1-vgl: vitaGL context 960x544, MSAA off, RAM/CDRAM pools 48/48 MiB, independent shader cache\n");return 0;
+    kh1_vita_log("kh1-vgl: vitaGL context 960x544, MSAA off, RAM/CDRAM pools 48/48 MiB, independent shader cache, %d scenes a frame per framebuffer (rtscenes=)\n",kh1_vita_rtscenes);return 0;
 }
 void vita2d_set_vblank_wait(int enabled){vglWaitVblankStart(enabled?GL_TRUE:GL_FALSE);}
 void vita2d_set_clear_color(unsigned color){clear_color=color;}

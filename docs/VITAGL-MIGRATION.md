@@ -361,3 +361,21 @@ O segundo perfil, o pior, é a submissão ao vitaGL: troca de render target (~2 
 - **Log `gpu passes:`** com o tempo de submissão, as cenas e os draws por tipo de target: display, Z as colour (efeito de ondulação/lente), movie, 3D, slot capture, off-screen (janelas de sombra 256×256), CLUT pass (animações de textura) e other.
 
 Próximo passo, conforme o `gpu passes`: tornar mais leves os passes que pesarem (sombra e Z-as-colour a cada dois quadros ou em resolução menor, animação de CLUT em meia taxa), além de cache de conversão de texturas e uma forma nativa do P3.
+
+### 0.0.22 no aparelho: o render target com uma cena por quadro, e a 0.0.23
+
+O log da 0.0.22 (480 janelas, 219 delas abaixo de 20 fps) separou o custo da thread da GPU:
+
+| Janelas | slot capture | `end` (`glFlush`) | Cenas 3D por quadro | off-screen | Thread da GPU |
+|---|---|---|---|---|---|
+| Lentas (~19 fps) | **~590 ms** (114 cenas de **1 desenho**, ~5 ms cada) | **~545 ms** | ~5 | 3 por quadro | 2000 ms (o GS worker espera 650 ms; o jogo, 490) |
+| Rápidas (~30 fps) | ~44 ms (60 cenas, 0,7 ms cada) | ~30 ms | 1 | 1 por quadro | – |
+
+- `pal readback` custa ~180–280 ms em todas as janelas (600–960 por janela, cada um esperando a GPU) e é um alvo para depois.
+- `unidedup` manteve ~98% dos uniforms (por exemplo, 62 mil mantidos contra 76 enviados) e cortou a parte dos desenhos: `uniforms` 7 ms e `draw` ~210 ms para ~8,9 mil desenhos.
+
+**A causa:** o vitaGL cria o render target de cada FBO com `scenesPerFrame = 1` (`gxm_fbo_rt_size`). Quando o grupo aparece (as janelas de sombra de cada personagem interrompem o 3D), o target 3D volta a ser usado ~5 vezes por quadro e o slot capture ~3. A cada reuso, o `sceGxm` faz a CPU esperar a GPU terminar a cena anterior daquele target. CPU e GPU ficam em série, e essa espera aparece no `sceGxmEndScene` da cena seguinte.
+
+**0.0.23:** `rtscenes=8` (padrão; 1–8) chama `vglSetupRenderTargetScenesNum(1, 8)` antes do `vglInit`, então cada FBO aceita até 8 cenas por quadro sem espera. A chave é lida antes de o vídeo iniciar (`early_key`), e `rtscenes=1` volta ao comportamento anterior. O custo é mais memória de parâmetros por render target. Não há mudança no vitaGL.
+
+**Previsão:** o `end` das janelas lentas cai de ~545 para ~50 ms, a thread da GPU de ~2000 para ~1500 ms, e as esperas do GS worker e do jogo somem. As cenas com o grupo devem ir de ~19 para ~25–30 fps, limitadas pelo jogo (~1300 ms) e pelo GS worker (~1200). Se a GPU estiver de fato ocupada, a espera muda de lugar, e `gputime=1` mostra isso.
