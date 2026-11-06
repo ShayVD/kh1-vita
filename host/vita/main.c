@@ -216,6 +216,7 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 #include "gsmem.h"
 #include "gsregs.h"
 #include "gsqueue.h"
+#include "platform/gxmrec.h"
 #include "vita.h"
 #include "log_batch.h"
 #ifndef KH1_BUILD_VERSION
@@ -373,6 +374,7 @@ static void j_frame(const u32 *a, const u32 *d, u32 n) {
  * mdlgs.nostrict.c D_00351BD0); 1, the vblank waits for the frame's own (the overlap only inside a frame); 0, the
  * sends walked on the game thread as before.  dmacore=: the walker's core (3, the default, the fourth's with
  * CapUnlocker, the sound then on the first unless sndcore= says otherwise) */
+extern int kh1_vita_unidedup; /* vitagl.c, 0.0.22 */
 int kh1_vita_dmaasync = 0, kh1_vita_dmacore = 3; /* 0.0.20: 0 by default (the 0.0.19 log below) */
 static int snd_core_set;
 static u32 walk_frame_end;
@@ -618,6 +620,40 @@ static int watchdog(SceSize args, void *argp) {
                  "%u transfers\n", (kh1_vita_us_part[0] - part0[0]) / 1000, (kh1_vita_us_part[1] - part0[1]) / 1000,
                  (kh1_vita_us_part[2] - part0[2]) / 1000, (kh1_vita_us_part[3] - part0[3]) / 1000,
                  (kh1_vita_us_part[4] - part0[4]) / 1000);
+                { /* 0.0.22: the frame's commands by operation, the scenes by target kind, the uniforms kept */
+                    static const char *const on[KH1_GXM_OPS] = { "begin", "end", "tex upload", "pal fill", "pal readback",
+                        "target upload", "blit", "programs", "texture", "region", "uniforms", "draw" };
+                    static const char *const rn[8] = { "display", "Z as colour", "movie", "3D", "slot capture", "off-screen",
+                                                       "CLUT pass", "other" };
+                    extern volatile u32 kh1_vita_op_us[KH1_GXM_OPS], kh1_vita_op_n[KH1_GXM_OPS], kh1_vita_rt_us[8], kh1_vita_rt_n[8],
+                        kh1_vita_rt_draws[8], kh1_vita_tex_kib, kh1_vita_uni_set, kh1_vita_uni_kept;
+                    static u32 ou0[KH1_GXM_OPS], on0[KH1_GXM_OPS], ru0[8], rn0[8], rd0[8], tk0, us0, uk0;
+                    char line[640];
+                    u32 k;
+                    int len = snprintf(line, sizeof line, "kh1-vita: gpu ops:");
+                    for (k = 0; k < KH1_GXM_OPS; k++) {
+                        if (kh1_vita_op_n[k] != on0[k])
+                            len += snprintf(line + len, sizeof line - len, " %s %u ms (%u),", on[k], (kh1_vita_op_us[k] - ou0[k]) / 1000,
+                                            kh1_vita_op_n[k] - on0[k]);
+                        ou0[k] = kh1_vita_op_us[k];
+                        on0[k] = kh1_vita_op_n[k];
+                    }
+                    vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d)\n", line, kh1_vita_tex_kib - tk0,
+                         kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup);
+                    tk0 = kh1_vita_tex_kib;
+                    us0 = kh1_vita_uni_set;
+                    uk0 = kh1_vita_uni_kept;
+                    len = snprintf(line, sizeof line, "kh1-vita: gpu passes (submission, begin to end):");
+                    for (k = 0; k < 8; k++) {
+                        if (kh1_vita_rt_n[k] != rn0[k])
+                            len += snprintf(line + len, sizeof line - len, " %s %u ms (%u scenes, %u draws),", rn[k],
+                                            (kh1_vita_rt_us[k] - ru0[k]) / 1000, kh1_vita_rt_n[k] - rn0[k], kh1_vita_rt_draws[k] - rd0[k]);
+                        ru0[k] = kh1_vita_rt_us[k];
+                        rn0[k] = kh1_vita_rt_n[k];
+                        rd0[k] = kh1_vita_rt_draws[k];
+                    }
+                    vlog("%s\n", line);
+                }
             vlog("kh1-vita: gpu waits: %u ms at the frame's start (%u), %u for uploads into targets (%u), %u for CLUT "
                  "readbacks (%u), %u for blits (%u)\n", (kh1_vita_us_finish_at[0] - fat0[0]) / 1000,
                  kh1_vita_finishes_at[0] - nfat0[0], (kh1_vita_us_finish_at[1] - fat0[1]) / 1000,
@@ -1205,6 +1241,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
     else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
+    else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);

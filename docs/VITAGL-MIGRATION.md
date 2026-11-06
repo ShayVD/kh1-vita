@@ -340,3 +340,24 @@ O log da 0.0.19 (`dmaasync=2`) mostrou texturas do Sora e das armas corrompidas 
 0.0.20: `dmaasync=0` volta a ser o padrão, com o comportamento da 0.0.18. O código fica disponível para teste.
 
 **Conclusão:** para a DMA assíncrona render, o `SyncPath(0)` teria de deixar de esperar tudo. Isso exige copiar no envio as cadeias que o jogo reaproveita (os buffers de `ppp`/`objdraw`) e saber quais buffers de textura do modelo são simples. É trabalho de várias rodadas, sem garantia de ganho, porque o núcleo 3 é dividido com o sistema.
+
+### 0.0.21 no aparelho: três perfis de queda, e a 0.0.22
+
+O log da 0.0.21 (245 janelas) tem três perfis:
+
+| Perfil | Quadros | fps | Limite | Sinal |
+|---|---|---|---|---|
+| Sora detalhado / P13 | 1700–2500, 5000–5400, 8000–9300, 16600–18100 | 20–25 | thread do jogo, ~1750 ms | P13 ~600 ms, P0 ~200 |
+| Muitos passes e draws | 13000–16200, 18200–23400 | **5–18** | **thread da GPU, ~2000 ms** | 4–8 cenas e 100–460 draws por quadro de GPU; "scenes" 300–600 ms; "transfers" 370–500; o GS worker espera a GPU 650–1080 ms |
+| Leves | – | 29–30 | – | – |
+
+No fim do log, quando cai para 5 fps, aparecem também o programa VU1 P3 (~295 ms, traduzido, sem forma nativa) e um quadro de 254 ms.
+
+O segundo perfil, o pior, é a submissão ao vitaGL: troca de render target (~2 ms por cena), draws (~15–35 µs cada, com 7 `glUniform4fv`) e uploads/conversões de textura. Ainda falta separar quanto disso é a CPU da thread da GPU e quanto é a GPU bloqueando o `sceGxmBeginScene`/`EndScene`.
+
+0.0.22:
+- **`unidedup=1` (padrão):** cada programa guarda os últimos valores de view, xf, fxf e u[0..3]. Um valor igual não chama `glUniform4fv`, e o vitaGL não recopia o buffer de uniforms. Como o GL mantém os uniforms por programa, o resultado é idêntico. Com `unidedup=0`, volta o comportamento anterior.
+- **Log `gpu ops:`** com tempo e quantidade por operação do recorder, os KiB de textura convertidos e os uniforms enviados/mantidos.
+- **Log `gpu passes:`** com o tempo de submissão, as cenas e os draws por tipo de target: display, Z as colour (efeito de ondulação/lente), movie, 3D, slot capture, off-screen (janelas de sombra 256×256), CLUT pass (animações de textura) e other.
+
+Próximo passo, conforme o `gpu passes`: tornar mais leves os passes que pesarem (sombra e Z-as-colour a cada dois quadros ou em resolução menor, animação de CLUT em meia taxa), além de cache de conversão de texturas e uma forma nativa do P3.

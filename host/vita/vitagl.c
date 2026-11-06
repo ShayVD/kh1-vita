@@ -49,6 +49,9 @@ int kh1_vita_present_direct=1,kh1_vita_pendgpu=1;
 u32 kh1_vita_natvb_mb=16,kh1_vita_natvb_draws;
 u32 kh1_vita_shot_first,kh1_vita_shot_step=250,kh1_vita_shot_count=1;
 volatile u32 kh1_vita_us_gpu,kh1_vita_us_part[5],kh1_vita_us_finish,kh1_vita_finishes;
+/* 0.0.22: the frame's commands by recorder operation (time, count), the scenes by target kind (from their begin to
+ * their end on this thread: the submission of that pass), the texture bytes converted */
+volatile u32 kh1_vita_op_us[KH1_GXM_OPS],kh1_vita_op_n[KH1_GXM_OPS],kh1_vita_rt_us[8],kh1_vita_rt_n[8],kh1_vita_rt_draws[8],kh1_vita_tex_kib;
 volatile u32 kh1_vita_us_finish_at[4],kh1_vita_finishes_at[4],kh1_vita_scene_waits;
 volatile u32 kh1_vita_pend_in,kh1_vita_pend_out,kh1_vita_pend_nowait;
 volatile u32 kh1_vita_pend_us,kh1_vita_pend_us_start,kh1_vita_pend_rt[8],kh1_vita_pend_full;
@@ -161,6 +164,7 @@ static int texture_store(Texture *m,u32 lo,u32 hi,const u32 *pixels) {
         vglSetupTexture(GL_TEXTURE_2D,m->mem,fmt,SCE_GXM_TEXTURE_LINEAR,w,h,1);
         m->w=w;m->h=h;m->psm=psm;
     }
+    {static u32 tb;tb+=bytes;kh1_vita_tex_kib+=tb>>10;tb&=1023;}
     kh1_texfmt_convert(psm,pixels,w,h,m->mem);m->lo=lo;m->hi=hi;return 1;
 }
 static Texture *loose_texture(u32 lo,u32 hi) {
@@ -564,7 +568,15 @@ static GLuint vertex_shader[KH1_VERT_VARIANTS];
 static struct { KH1ShaderKey key;GLuint shader; } fragment_shader[256];
 static u32 fragment_count;
 /* um: u_m[lo*4]'s location by lo, looked up once (was snprintf + a name lookup every native draw) */
-typedef struct { KH1ShaderKey key;u32 variant;GLuint id;GLint u[4],xf,fxf,view,sampler;GLint um[KH1_NAT_MATS+1];u8 um_ok[KH1_NAT_MATS+1]; } Program;
+/* uv/uok (0.0.22): the last values set on the program for view, xf, fxf and u[0..3]; GL keeps a program's uniforms, so
+ * the same values again need no glUniform4fv (nor vitaGL's copy of them into the draw's uniform buffer) */
+typedef struct { KH1ShaderKey key;u32 variant;GLuint id;GLint u[4],xf,fxf,view,sampler;GLint um[KH1_NAT_MATS+1];u8 um_ok[KH1_NAT_MATS+1];f32 uv[7][4];u32 uok; } Program;
+int kh1_vita_unidedup=1;
+volatile u32 kh1_vita_uni_set,kh1_vita_uni_kept;
+static void uni4(Program *p,u32 slot,GLint loc,const f32 *v){
+    if(kh1_vita_unidedup && p->uok>>slot&1 && !memcmp(p->uv[slot],v,16)){kh1_vita_uni_kept++;return;}
+    glUniform4fv(loc,1,v);memcpy(p->uv[slot],v,16);p->uok|=1u<<slot;kh1_vita_uni_set++;
+}
 /* GL state the last draw left (reset each frame: the UI and presentation change it between frames) */
 static const KH1PipeKey *st_pk;static int st_z,st_cull;static u32 st_stencil;static GLuint st_prog;
 static void state_reset(void){st_pk=0;st_z=-1;st_cull=-1;st_stencil=~0u;st_prog=0;}
@@ -649,7 +661,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     const f32 *u=0,*xf=0;const KH1PipeKey *pk=0;Program *prog=0;Target *cur=0;
     GLuint bound_texture=0;f32 view[4]={1,1,0,0};u32 i,vi=0,pal_rb_slot=~0u,pal_rb_used=0;
     Target *sampled=0;int zbound=0,using_pal_rb=0;
-    SceUInt64 started;
+    SceUInt64 started,scene_t0=0;u32 scene_rt=7;
     if(!ready)return;
     kh1_vgl_lock();started=sceKernelGetProcessTimeWide();
     kh1_gxm_frame(&rec,r);
@@ -679,8 +691,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             glEnable(GL_SCISSOR_TEST);glScissor(0,0,cur->w,cur->h);glDisable(GL_CULL_FACE);st_cull=0;
             xf=(const f32 *)(ub+c->uoff);zbound=c->depth!=KH1_DS_NONE;
             cur->drawn=1;cur->used=++scene_no;if(cur->rt==KH1_RT_DISPLAY)display=c->tgt;scenes++;
+            scene_t0=t;scene_rt=cur->rt<8?cur->rt:7;kh1_vita_rt_n[scene_rt]++;
             pk=0;prog=0;bound_texture=0;sampled=0;using_pal_rb=0;break;}
-        case KH1_GXM_END_SCENE:part=2;glFlush();fence_scenes();cur=0;break;
+        case KH1_GXM_END_SCENE:part=2;glFlush();fence_scenes();cur=0;
+            if(scene_t0){kh1_vita_rt_us[scene_rt]+=(u32)(sceKernelGetProcessTimeWide()-scene_t0);scene_t0=0;}break;
         case KH1_GXM_TEX_UPLOAD:
             if(c->slot>=0 && c->slot<KH1_TEXCACHE_SLOTS)texture_store(&tex[c->slot],c->tex0_lo,c->tex0_hi,kh1_pipes_frame_texels(c->slot));break;
         case KH1_GXM_PAL_FILL:
@@ -730,15 +744,15 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             {int cull=c->nmat && c->cull?(c->cull==KH1_NAT_CULL_CCW?1:2):0;
              if(st_cull!=cull){if(cull){glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(cull==1?GL_CCW:GL_CW);}else glDisable(GL_CULL_FACE);st_cull=cull;}}
             if(texture)glBindTexture(GL_TEXTURE_2D,texture);
-            glUniform4fv(prog->view,1,texview);glUniform4fv(prog->xf,1,xf);glUniform4fv(prog->fxf,1,xf);
-            for(q=0;q<4;q++)glUniform4fv(prog->u[q],1,u+q*4);
+            uni4(prog,0,prog->view,texview);uni4(prog,1,prog->xf,xf);uni4(prog,2,prog->fxf,xf);
+            for(q=0;q<4;q++)uni4(prog,3+q,prog->u[q],u+q*4);
             if(c->nmat){u32 lo=k?k->mlo:0;if(!prog->um_ok[lo]){char name[32];snprintf(name,sizeof name,"u_m[%u]",lo*4);prog->um[lo]=glGetUniformLocation(prog->id,name);prog->um_ok[lo]=1;}glUniform4fv(prog->um[lo],(c->nmat-lo)*4,(const f32 *)(ub+c->moff));}
             if(k && k->xv){attributes(vi,(u32)((const u8 *)k->xv-kh1_natvb_mem),native_vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,k->xi32?ring_vbo:native_vbo);glDrawElements(GL_TRIANGLES,c->nv,k->xi32?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT,(const void *)(k->xi32?offset:(u32)((const u8 *)k->xi-kh1_natvb_mem)));kh1_vita_natvb_draws++;}
             else{attributes(vi,offset,ring_vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glDrawArrays(c->cls==KH1_PA_LINES?GL_LINES:c->cls==KH1_PA_POINTS?GL_POINTS:GL_TRIANGLES,0,c->nv);}
-            draws++;break;}
+            draws++;kh1_vita_rt_draws[scene_rt]++;break;}
         default:skip("unknown recorder operation");break;
         }
-        kh1_vita_us_part[part]+=(u32)(sceKernelGetProcessTimeWide()-t);
+        {u32 dt=(u32)(sceKernelGetProcessTimeWide()-t);kh1_vita_us_part[part]+=dt;if(c->op<KH1_GXM_OPS){kh1_vita_op_us[c->op]+=dt;kh1_vita_op_n[c->op]++;}}
     }
     if(display>=0 && tgt[display].pend)pend_flush(&tgt[display]);
     glFlush();fence_scenes();frames++;kh1_vita_us_gpu+=(u32)(sceKernelGetProcessTimeWide()-started);kh1_vgl_unlock();
