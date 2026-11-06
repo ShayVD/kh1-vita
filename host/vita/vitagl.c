@@ -1,206 +1,324 @@
 /* vitaGL implementation of the existing command stream. KH1Gxm* names are
  * recorder ABI names; this file submits graphics only through vitaGL APIs. */
-#include <vitaGL.h>
+#include <psp2/io/fcntl.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
-#include <psp2/io/fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vitaGL.h>
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
 #include "common.h"
 #include "gsmem.h"
-#include "platform/gxmrec.h"
-#include "platform/texfmt.h"
-#include "platform/texcache.h"
-#include "platform/palcache.h"
-#include "platform/natdraw.h"
-#include "platform/shadergen.h"
 #include "platform/blend.h"
-#include "vita.h"
-#include "vgl_ui.h"
+#include "platform/gxmrec.h"
+#include "platform/natdraw.h"
+#include "platform/palcache.h"
+#include "platform/shadergen.h"
+#include "platform/texcache.h"
+#include "platform/texfmt.h"
 #include "vgl_shader.h"
+#include "vgl_ui.h"
+#include "vita.h"
 
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
 extern int kh1_pipes_snap;
 static void gs_read_block(u32 b, u32 *out) {
-    if (kh1_pipes_snap) kh1_gsmem_snap_read_block(b, out); else kh1_gsmem_read_block(b, out);
+    if (kh1_pipes_snap)
+        kh1_gsmem_snap_read_block(b, out);
+    else
+        kh1_gsmem_read_block(b, out);
 }
-/* 0.0.9: the vertex ring's copy into GPU memory (uncached LPDDR, ~860 MB/s in 32-byte runs per
- * native-plan.md) in 64-byte NEON runs, and its bytes for the log's MB/s; pend_write's cost split,
- * sampled 1 whole block in 32 (a timer read costs ~0.68 us) */
-volatile u32 kh1_vita_vcopy_kib,kh1_vita_pend_smp,kh1_vita_pend_smp_read_ns,kh1_vita_pend_smp_write_ns;
-/* (0.0.9's 64-byte NEON copy measured ~124 MB/s against memcpy's ~210 on the Vita: reverted in 0.0.11) */
-static int gs_read_rect(u32 psm,u32 bp,u32 bw,u32 x,u32 y,u32 w,u32 h,u32 *out,u32 stride) {
-    return kh1_pipes_snap ? kh1_gsmem_snap_read_rect(psm,bp,bw,x,y,w,h,out,stride) : kh1_gsmem_read_rect(psm,bp,bw,x,y,w,h,out,stride);
+/* 0.0.9: the vertex ring's copy into GPU memory (uncached LPDDR, ~860 MB/s in
+ * 32-byte runs per native-plan.md) in 64-byte NEON runs, and its bytes for the
+ * log's MB/s; pend_write's cost split, sampled 1 whole block in 32 (a timer
+ * read costs ~0.68 us) */
+volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_read_ns,
+    kh1_vita_pend_smp_write_ns;
+/* (0.0.9's 64-byte NEON copy measured ~124 MB/s against memcpy's ~210 on the
+ * Vita: reverted in 0.0.11) */
+static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
+                        u32 *out, u32 stride) {
+    return kh1_pipes_snap
+               ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
+               : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
 }
-static u32 gs_tex_stamp(u32 lo,u32 hi) {
-    return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo,hi) : kh1_gsmem_tex_stamp(lo,hi);
+static u32 gs_tex_stamp(u32 lo, u32 hi) {
+    return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi)
+                          : kh1_gsmem_tex_stamp(lo, hi);
 }
 static KH1GxmRec rec;
-static u32 frames,draws,skipped,scenes,scene_no,finish_seen,gxm_frame_no;
-static int ready,display=-1,fresh;
-int kh1_vita_gxm_native_ok,kh1_vita_gxm_skin_ok;
-/* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg); vitaGL ignores them */
-int kh1_vita_shadertest,kh1_vita_shacc_ext=1,kh1_vita_shacc_restart;
+static u32 frames, draws, skipped, scenes, scene_no, finish_seen, gxm_frame_no;
+static int ready, display = -1, fresh;
+int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
+/* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
+ * vitaGL ignores them */
+int kh1_vita_shadertest, kh1_vita_shacc_ext = 1, kh1_vita_shacc_restart;
 extern int kh1_vita_shaderlog; /* main.c */
-int kh1_vita_present_direct=1,kh1_vita_pendgpu=1;
-u32 kh1_vita_natvb_mb=16,kh1_vita_natvb_draws;
-u32 kh1_vita_shot_first,kh1_vita_shot_step=250,kh1_vita_shot_count=1;
-volatile u32 kh1_vita_us_gpu,kh1_vita_us_part[5],kh1_vita_us_finish,kh1_vita_finishes;
-/* 0.0.22: the frame's commands by recorder operation (time, count), the scenes by target kind (from their begin to
- * their end on this thread: the submission of that pass), the texture bytes converted */
-volatile u32 kh1_vita_op_us[KH1_GXM_OPS],kh1_vita_op_n[KH1_GXM_OPS],kh1_vita_rt_us[8],kh1_vita_rt_n[8],kh1_vita_rt_draws[8],kh1_vita_tex_kib;
-volatile u32 kh1_vita_us_finish_at[4],kh1_vita_finishes_at[4],kh1_vita_scene_waits;
-volatile u32 kh1_vita_pend_in,kh1_vita_pend_out,kh1_vita_pend_nowait;
-volatile u32 kh1_vita_pend_us,kh1_vita_pend_us_start,kh1_vita_pend_rt[8],kh1_vita_pend_full;
-volatile u32 kh1_vita_put_n,kh1_vita_put_blocks;
+int kh1_vita_present_direct = 1, kh1_vita_pendgpu = 1;
+u32 kh1_vita_natvb_mb = 16, kh1_vita_natvb_draws;
+u32 kh1_vita_shot_first, kh1_vita_shot_step = 250, kh1_vita_shot_count = 1;
+volatile u32 kh1_vita_us_gpu, kh1_vita_us_part[5], kh1_vita_us_finish,
+    kh1_vita_finishes;
+/* 0.0.22: the frame's commands by recorder operation (time, count), the scenes
+ * by target kind (from their begin to their end on this thread: the submission
+ * of that pass), the texture bytes converted */
+volatile u32 kh1_vita_op_us[KH1_GXM_OPS], kh1_vita_op_n[KH1_GXM_OPS],
+    kh1_vita_rt_us[8], kh1_vita_rt_n[8], kh1_vita_rt_draws[8], kh1_vita_tex_kib;
+volatile u32 kh1_vita_us_finish_at[4], kh1_vita_finishes_at[4],
+    kh1_vita_scene_waits;
+volatile u32 kh1_vita_pend_in, kh1_vita_pend_out, kh1_vita_pend_nowait;
+volatile u32 kh1_vita_pend_us, kh1_vita_pend_us_start, kh1_vita_pend_rt[8],
+    kh1_vita_pend_full;
+volatile u32 kh1_vita_put_n, kh1_vita_put_blocks;
 int kh1_vita_gputime;
-volatile u32 kh1_vita_gt_us[KH1_GT_KINDS],kh1_vita_gt_n[KH1_GT_KINDS],kh1_vita_gt_small_us,kh1_vita_gt_small_n,kh1_vita_gt_polls;
-/* 0.0.14 (gputime=1): the GPU's busy time, polled every 0.5 ms: busy while the last scene submitted has not written
- * its fence (vitaGL's query_fence), so the time the GPU had work queued.  Into the "?" kind of the gpu time line */
+volatile u32 kh1_vita_gt_us[KH1_GT_KINDS], kh1_vita_gt_n[KH1_GT_KINDS],
+    kh1_vita_gt_small_us, kh1_vita_gt_small_n, kh1_vita_gt_polls;
+/* 0.0.14 (gputime=1): the GPU's busy time, polled every 0.5 ms: busy while the
+ * last scene submitted has not written its fence (vitaGL's query_fence), so the
+ * time the GPU had work queued.  Into the "?" kind of the gpu time line */
 volatile u32 kh1_vita_gpu_busy_us;
-int kh1_vita_gputime_thread(unsigned int a,void *p) {
-    SceUInt64 last=sceKernelGetProcessTimeWide();
-    (void)a;(void)p;
-    for(;;){
+int kh1_vita_gputime_thread(unsigned int a, void *p) {
+    SceUInt64 last = sceKernelGetProcessTimeWide();
+    (void)a;
+    (void)p;
+    for (;;) {
         SceUInt64 now;
         sceKernelDelayThread(500);
-        now=sceKernelGetProcessTimeWide();
-        if(ready && !vglSceneFenceDone(vglGetSceneFence()))kh1_vita_gpu_busy_us+=(u32)(now-last);
-        kh1_vita_gt_polls++;last=now;
+        now = sceKernelGetProcessTimeWide();
+        if (ready && !vglSceneFenceDone(vglGetSceneFence()))
+            kh1_vita_gpu_busy_us += (u32)(now - last);
+        kh1_vita_gt_polls++;
+        last = now;
     }
     return 0;
 }
 
-/* sc (0.0.14): the target's resolution scale (rscale= for the view's targets, else 1; 0 read as 1) */
-typedef struct { u32 w,h,stride,rt,fbp,fbw,used; u8 *mem; u8 pend,drawn; GLuint texture,fbo; f32 sc; } Target;
+/* sc (0.0.14): the target's resolution scale (rscale= for the view's targets,
+ * else 1; 0 read as 1) */
+typedef struct {
+    u32 w, h, stride, rt, fbp, fbw, used;
+    u8 *mem;
+    u8 pend, drawn;
+    GLuint texture, fbo;
+    f32 sc;
+} Target;
 extern f32 kh1_render_scale;
-static Target tgt[KH1_CMD_TARGETS],snapshot,shown;
+static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
 static void finish_at(int at) {
-    SceUInt64 t=sceKernelGetProcessTimeWide(); glFinish(); finish_seen=scene_no;
-    u32 us=(u32)(sceKernelGetProcessTimeWide()-t);
-    kh1_vita_us_finish+=us;kh1_vita_finishes++;kh1_vita_us_finish_at[at]+=us;kh1_vita_finishes_at[at]++;
+    SceUInt64 t = sceKernelGetProcessTimeWide();
+    glFinish();
+    finish_seen = scene_no;
+    u32 us = (u32)(sceKernelGetProcessTimeWide() - t);
+    kh1_vita_us_finish += us;
+    kh1_vita_finishes++;
+    kh1_vita_us_finish_at[at] += us;
+    kh1_vita_finishes_at[at]++;
 }
-/* Per-scene fences (the legacy backend's session 151 notifications): each backend scene
- * number maps to the vitaGL scene fence that covers it, so a CLUT readback, blit or
- * upload waits for the scene that drew its target, not for every 3D scene in flight. */
+/* Per-scene fences (the legacy backend's session 151 notifications): each
+ * backend scene number maps to the vitaGL scene fence that covers it, so a CLUT
+ * readback, blit or upload waits for the scene that drew its target, not for
+ * every 3D scene in flight. */
 #define FENCE_RING 4096u
-static u32 scene_fence[FENCE_RING],fenced_to;
+static u32 scene_fence[FENCE_RING], fenced_to;
 static void fence_scenes(void) {
-    u32 f=vglGetSceneFence(),n;
-    if(scene_no-fenced_to>=FENCE_RING)fenced_to=scene_no-FENCE_RING+1;
-    for(n=fenced_to+1;(int)(scene_no-n)>=0;n++)scene_fence[n%FENCE_RING]=f;
-    fenced_to=scene_no;
+    u32 f = vglGetSceneFence(), n;
+    if (scene_no - fenced_to >= FENCE_RING)
+        fenced_to = scene_no - FENCE_RING + 1;
+    for (n = fenced_to + 1; (int)(scene_no - n) >= 0; n++)
+        scene_fence[n % FENCE_RING] = f;
+    fenced_to = scene_no;
 }
 static int scene_done(u32 n) {
-    if(n<=finish_seen)return 1;
-    if(n>fenced_to || fenced_to-n>=FENCE_RING)return 0;
-    if(!vglSceneFenceDone(scene_fence[n%FENCE_RING]))return 0;
+    if (n <= finish_seen)
+        return 1;
+    if (n > fenced_to || fenced_to - n >= FENCE_RING)
+        return 0;
+    if (!vglSceneFenceDone(scene_fence[n % FENCE_RING]))
+        return 0;
     return 1;
 }
-static void wait_scene(u32 n,int at) {
-    SceUInt64 t;u32 us;
-    if(scene_done(n))return;
+static void wait_scene(u32 n, int at) {
+    SceUInt64 t;
+    u32 us;
+    if (scene_done(n))
+        return;
     kh1_vita_scene_waits++;
-    if(n>fenced_to){glFlush();fence_scenes();}
-    if(fenced_to-n>=FENCE_RING){finish_at(at);return;}
-    t=sceKernelGetProcessTimeWide();vglWaitSceneFence(scene_fence[n%FENCE_RING]);
-    us=(u32)(sceKernelGetProcessTimeWide()-t);
-    kh1_vita_us_finish+=us;kh1_vita_finishes++;kh1_vita_us_finish_at[at]+=us;kh1_vita_finishes_at[at]++;
+    if (n > fenced_to) {
+        glFlush();
+        fence_scenes();
+    }
+    if (fenced_to - n >= FENCE_RING) {
+        finish_at(at);
+        return;
+    }
+    t = sceKernelGetProcessTimeWide();
+    vglWaitSceneFence(scene_fence[n % FENCE_RING]);
+    us = (u32)(sceKernelGetProcessTimeWide() - t);
+    kh1_vita_us_finish += us;
+    kh1_vita_finishes++;
+    kh1_vita_us_finish_at[at] += us;
+    kh1_vita_finishes_at[at]++;
 }
-static Target *target_make(Target *t,u32 kind,u32 w,u32 h) {
-    if (!w || !h || w>2048 || h>2048) return 0;
-    if (t->mem && t->fbo && t->w==w && t->h==h) return t;
+static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
+    if (!w || !h || w > 2048 || h > 2048)
+        return 0;
+    if (t->mem && t->fbo && t->w == w && t->h == h)
+        return t;
     finish_at(1);
-    if (t->fbo) glDeleteFramebuffers(1,&t->fbo);
-    if (t->texture) glDeleteTextures(1,&t->texture);
-    memset(t,0,sizeof *t); t->w=w;t->h=h;t->rt=kind;
-    glGenTextures(1,&t->texture);glBindTexture(GL_TEXTURE_2D,t->texture);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,0);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-    t->mem=vglGetTexDataPointer(GL_TEXTURE_2D);t->stride=vglGetTextureStride(GL_TEXTURE_2D)/4;
-    if(t->mem)memset(t->mem,0,t->stride*4*h);
-    glGenFramebuffers(1,&t->fbo);glBindFramebuffer(GL_FRAMEBUFFER,t->fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t->texture,0);
-    if (!t->mem || glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) {
-        kh1_vita_log("kh1-vgl: target allocation failed (%u x %u)\n",w,h);t->mem=0;return 0;
+    if (t->fbo)
+        glDeleteFramebuffers(1, &t->fbo);
+    if (t->texture)
+        glDeleteTextures(1, &t->texture);
+    memset(t, 0, sizeof *t);
+    t->w = w;
+    t->h = h;
+    t->rt = kind;
+    glGenTextures(1, &t->texture);
+    glBindTexture(GL_TEXTURE_2D, t->texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    t->mem = vglGetTexDataPointer(GL_TEXTURE_2D);
+    t->stride = vglGetTextureStride(GL_TEXTURE_2D) / 4;
+    if (t->mem)
+        memset(t->mem, 0, t->stride * 4 * h);
+    glGenFramebuffers(1, &t->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           t->texture, 0);
+    if (!t->mem ||
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        kh1_vita_log("kh1-vgl: target allocation failed (%u x %u)\n", w, h);
+        t->mem = 0;
+        return 0;
     }
     return t;
 }
-static Target *target(u32 slot,u32 rt,u32 w,u32 h) {
-    return slot<KH1_CMD_TARGETS ? target_make(&tgt[slot],rt,w,h) : 0;
+static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
+    return slot < KH1_CMD_TARGETS ? target_make(&tgt[slot], rt, w, h) : 0;
 }
 static void skip(const char *reason) {
-    if (skipped++<16) kh1_vita_log("kh1-vgl: skipped draw: %s\n",reason);
+    if (skipped++ < 16)
+        kh1_vita_log("kh1-vgl: skipped draw: %s\n", reason);
 }
-/* Texture data stays in its compact native format. vitaGL owns each allocation. */
-typedef struct { GLuint id;u32 w,h,psm,lo,hi,stamp,frame;void *mem; } Texture;
-static Texture tex[KH1_TEXCACHE_SLOTS],loose[32];
-static u32 *pal[KH1_PALCACHE_SLOTS],*pal_rb;
+/* Texture data stays in its compact native format. vitaGL owns each allocation.
+ */
+typedef struct {
+    GLuint id;
+    u32 w, h, psm, lo, hi, stamp, frame;
+    void *mem;
+} Texture;
+static Texture tex[KH1_TEXCACHE_SLOTS], loose[32];
+static u32 *pal[KH1_PALCACHE_SLOTS], *pal_rb;
 static u32 loose_frame;
 static u32 format(u32 psm) {
     switch (kh1_texfmt_of(psm)) {
-    case KH1_TEXFMT_RGBA8:return SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
-    case KH1_TEXFMT_A1B5G5R5:return SCE_GXM_TEXTURE_FORMAT_U1U5U5U5_ABGR;
-    case KH1_TEXFMT_P8:return SCE_GXM_TEXTURE_FORMAT_P8_ABGR;
-    case KH1_TEXFMT_P4:return SCE_GXM_TEXTURE_FORMAT_P4_ABGR;
-    default:return ~0u;
+        case KH1_TEXFMT_RGBA8:
+            return SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+        case KH1_TEXFMT_A1B5G5R5:
+            return SCE_GXM_TEXTURE_FORMAT_U1U5U5U5_ABGR;
+        case KH1_TEXFMT_P8:
+            return SCE_GXM_TEXTURE_FORMAT_P8_ABGR;
+        case KH1_TEXFMT_P4:
+            return SCE_GXM_TEXTURE_FORMAT_P4_ABGR;
+        default:
+            return ~0u;
     }
 }
-static int texture_store(Texture *m,u32 lo,u32 hi,const u32 *pixels) {
-    u32 w=1u<<(lo>>26&15),h=1u<<((lo>>30|hi<<2)&15),psm=lo>>20&63;
-    u32 bytes=kh1_texfmt_stride(psm,w)*h,fmt=format(psm);
-    if (!pixels || !bytes || fmt==~0u) return 0;
-    if (!m->id || m->w!=w || m->h!=h || m->psm!=psm) {
-        if(m->id) glDeleteTextures(1,&m->id);
-        memset(m,0,sizeof *m);m->mem=vglForceAllocAligned(16,bytes,GL_TRUE);
-        if(!m->mem)return 0;
-        glGenTextures(1,&m->id);glBindTexture(GL_TEXTURE_2D,m->id);
-        vglSetupTexture(GL_TEXTURE_2D,m->mem,fmt,SCE_GXM_TEXTURE_LINEAR,w,h,1);
-        m->w=w;m->h=h;m->psm=psm;
+static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
+    u32 w = 1u << (lo >> 26 & 15), h = 1u << ((lo >> 30 | hi << 2) & 15),
+        psm = lo >> 20 & 63;
+    u32 bytes = kh1_texfmt_stride(psm, w) * h, fmt = format(psm);
+    if (!pixels || !bytes || fmt == ~0u)
+        return 0;
+    if (!m->id || m->w != w || m->h != h || m->psm != psm) {
+        if (m->id)
+            glDeleteTextures(1, &m->id);
+        memset(m, 0, sizeof *m);
+        m->mem = vglForceAllocAligned(16, bytes, GL_TRUE);
+        if (!m->mem)
+            return 0;
+        glGenTextures(1, &m->id);
+        glBindTexture(GL_TEXTURE_2D, m->id);
+        vglSetupTexture(GL_TEXTURE_2D, m->mem, fmt, SCE_GXM_TEXTURE_LINEAR, w,
+                        h, 1);
+        m->w = w;
+        m->h = h;
+        m->psm = psm;
     }
-    {static u32 tb;tb+=bytes;kh1_vita_tex_kib+=tb>>10;tb&=1023;}
-    kh1_texfmt_convert(psm,pixels,w,h,m->mem);m->lo=lo;m->hi=hi;return 1;
+    {
+        static u32 tb;
+        tb += bytes;
+        kh1_vita_tex_kib += tb >> 10;
+        tb &= 1023;
+    }
+    kh1_texfmt_convert(psm, pixels, w, h, m->mem);
+    m->lo = lo;
+    m->hi = hi;
+    return 1;
 }
-static Texture *loose_texture(u32 lo,u32 hi) {
-    static u32 pixels[1024*1024];
-    u32 i,stamp=gs_tex_stamp(lo,hi),w=1u<<(lo>>26&15),h=1u<<((lo>>30|hi<<2)&15);
-    Texture *m=0;
-    if(w>1024 || h>1024)return 0;
-    for(i=0;i<32;i++)if(loose[i].id && loose[i].lo==lo && loose[i].hi==hi){m=&loose[i];break;}
-    if(m && m->stamp!=stamp && m->frame==loose_frame)return 0;
-    if(!m)for(i=0;i<32;i++)if(loose[i].frame!=loose_frame && (!m || loose[i].frame<m->frame))m=&loose[i];
-    if(!m)return 0;
-    if(!m->id || m->lo!=lo || m->hi!=hi || m->stamp!=stamp){
-        if(gs_read_rect(lo>>20&63,lo&0x3fff,lo>>14&63,0,0,w,h,pixels,w))return 0;
-        if(!texture_store(m,lo,hi,pixels))return 0;
-        m->stamp=stamp;
+static Texture *loose_texture(u32 lo, u32 hi) {
+    static u32 pixels[1024 * 1024];
+    u32 i, stamp = gs_tex_stamp(lo, hi), w = 1u << (lo >> 26 & 15),
+           h = 1u << ((lo >> 30 | hi << 2) & 15);
+    Texture *m = 0;
+    if (w > 1024 || h > 1024)
+        return 0;
+    for (i = 0; i < 32; i++)
+        if (loose[i].id && loose[i].lo == lo && loose[i].hi == hi) {
+            m = &loose[i];
+            break;
+        }
+    if (m && m->stamp != stamp && m->frame == loose_frame)
+        return 0;
+    if (!m)
+        for (i = 0; i < 32; i++)
+            if (loose[i].frame != loose_frame &&
+                (!m || loose[i].frame < m->frame))
+                m = &loose[i];
+    if (!m)
+        return 0;
+    if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp) {
+        if (gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h,
+                         pixels, w))
+            return 0;
+        if (!texture_store(m, lo, hi, pixels))
+            return 0;
+        m->stamp = stamp;
     }
-    m->frame=loose_frame;return m;
+    m->frame = loose_frame;
+    return m;
 }
 
-volatile u32 kh1_vita_pend_waits[KH1_RT_COUNT], kh1_vita_pend_wait_us[KH1_RT_COUNT];
-static u32 pend_scene_tgt = ~0u; /* the target of the scene whose begin is flushing (pend_wait_note's) */
+volatile u32 kh1_vita_pend_waits[KH1_RT_COUNT],
+    kh1_vita_pend_wait_us[KH1_RT_COUNT];
+static u32 pend_scene_tgt = ~0u; /* the target of the scene whose begin is
+                                    flushing (pend_wait_note's) */
 static void pend_wait_note(u32 why, int at) {
-    kh1_vita_pend_waits[tgt[why].rt < KH1_RT_COUNT ? tgt[why].rt : KH1_RT_OTHER]++;
+    kh1_vita_pend_waits[tgt[why].rt < KH1_RT_COUNT ? tgt[why].rt
+                                                   : KH1_RT_OTHER]++;
 #ifdef KH1_HOST
     {
         static int on = -1;
-        if (on < 0) on = getenv("KH1_HOST_PENDLOG") != 0;
+        if (on < 0)
+            on = getenv("KH1_HOST_PENDLOG") != 0;
         if (on) {
             u32 i;
-            printf("kh1-gxm-pend: frame %u at %d: wait for scene %u (target %u, rt %u%s); scene's target %d; pending:",
-                   gxm_frame_no, at, tgt[why].used, why, tgt[why].rt, why == pend_scene_tgt ? ", its own" : "",
+            printf("kh1-gxm-pend: frame %u at %d: wait for scene %u (target "
+                   "%u, rt %u%s); scene's target %d; pending:",
+                   gxm_frame_no, at, tgt[why].used, why, tgt[why].rt,
+                   why == pend_scene_tgt ? ", its own" : "",
                    (int)pend_scene_tgt);
             for (i = 0; i < KH1_CMD_TARGETS; i++)
-                if (tgt[i].pend) printf(" %u (rt %u, used %u)", i, tgt[i].rt, tgt[i].used);
+                if (tgt[i].pend)
+                    printf(" %u (rt %u, used %u)", i, tgt[i].rt, tgt[i].used);
             printf("; done to %u\n", finish_seen);
         }
     }
@@ -209,14 +327,15 @@ static void pend_wait_note(u32 why, int at) {
 #endif
 }
 static u64 pend_mask[0x4000];
-static u32 pend_own[0x4000];  /* the targets (bit i: tgt[i]) it is pending for */
-static u8 pend_24[0x4000];    /* CT24 wrote it */
+static u32 pend_own[0x4000]; /* the targets (bit i: tgt[i]) it is pending for */
+static u8 pend_24[0x4000];   /* CT24 wrote it */
 static u16 pend_list[0x4000];
 static u32 pend_n;
-static u8 inv_x[2048], inv_y[2048]; /* a CT32 page's word (kh1_gsmem_addr at bp 0) -> its pixel */
+static u8 inv_x[2048],
+    inv_y[2048]; /* a CT32 page's word (kh1_gsmem_addr at bp 0) -> its pixel */
 
-/* a block's words m written for target t (its index); a block two overlapping targets wait for is written to
- * both (the words lie in both one's pages) */
+/* a block's words m written for target t (its index); a block two overlapping
+ * targets wait for is written to both (the words lie in both one's pages) */
 static void pend_block(u32 t, u32 b, u64 m, int ct24) {
     b &= 0x3FFF;
     if (!pend_own[b]) {
@@ -228,11 +347,13 @@ static void pend_block(u32 t, u32 b, u64 m, int ct24) {
     pend_24[b] = (u8)ct24;
 }
 
-/* GS memory's words in the pending blocks into the targets' pixels, the alpha on the 0x80 scale */
+/* GS memory's words in the pending blocks into the targets' pixels, the alpha
+ * on the 0x80 scale */
 static u8 a8[256];
 static int a8_made;
-static void pend_blk_table(void); /* pend_write's whole-block table, made with the others */
-static int blk_neon; /* 0.0.13, below */
+static void
+pend_blk_table(void); /* pend_write's whole-block table, made with the others */
+static int blk_neon;  /* 0.0.13, below */
 static int blk_ok;
 static const u8 pend_col[2][8];
 static u8 blk_word[64];
@@ -240,7 +361,8 @@ static void pend_tables(void) {
     u32 c;
     if (!a8_made) {
         u32 x, y;
-        for (c = 0; c < 256; c++) a8[c] = (u8)kh1_blend_store_alpha(c);
+        for (c = 0; c < 256; c++)
+            a8[c] = (u8)kh1_blend_store_alpha(c);
         for (y = 0; y < 32; y++)
             for (x = 0; x < 64; x++) {
                 u32 a = kh1_gsmem_addr(KH1_PSMCT32, 0, 1, x, y);
@@ -252,32 +374,50 @@ static void pend_tables(void) {
         blk_neon = blk_ok;
         for (y = 0; y < 8 && blk_neon; y++)
             for (x = 0; x < 8; x++)
-                if (blk_word[y * 8 + x] != (y >> 1) * 16 + pend_col[y & 1][x]) { blk_neon = 0; break; }
+                if (blk_word[y * 8 + x] != (y >> 1) * 16 + pend_col[y & 1][x]) {
+                    blk_neon = 0;
+                    break;
+                }
         for (c = 0; c < 256 && blk_neon; c++)
-            if (a8[c] != (c >= 128 ? 255 : c > 64 ? 2 * c - 1 : 2 * c)) blk_neon = 0;
+            if (a8[c] != (c >= 128 ? 255 : c > 64 ? 2 * c - 1 : 2 * c))
+                blk_neon = 0;
 #endif
-        kh1_vita_log("kh1-vgl: target uploads: %s\n", blk_neon ? "NEON rows (CT32 column order)" : "scalar rows");
+        kh1_vita_log("kh1-vgl: target uploads: %s\n",
+                     blk_neon ? "NEON rows (CT32 column order)"
+                              : "scalar rows");
         a8_made = 1;
     }
 }
 /* the value a target pixel holds for GS word v */
-static u32 pend_px(u32 v, int ct24) { return ct24 ? (v & 0xFFFFFF) | 0x80000000u : (v & 0xFFFFFF) | (u32)a8[v >> 24] << 24; }
-/* 2026-11-02 (pendfast=1, the default; 0 the word-by-word writes below for every block): a block with all 64 words
- * written and wholly inside the target goes in as 8 rows of 8 pixels, each row put together first and stored as one
- * 32-byte run (the fight's frame-start flush: ~620 such blocks a frame into the slot capture and the off-screen buffer,
- * ~0.5 s a 2.2 s window on the Vita's GPU thread as 64 scattered word stores each).  The same pixels and values */
+static u32 pend_px(u32 v, int ct24) {
+    return ct24 ? (v & 0xFFFFFF) | 0x80000000u
+                : (v & 0xFFFFFF) | (u32)a8[v >> 24] << 24;
+}
+/* 2026-11-02 (pendfast=1, the default; 0 the word-by-word writes below for
+ * every block): a block with all 64 words written and wholly inside the target
+ * goes in as 8 rows of 8 pixels, each row put together first and stored as one
+ * 32-byte run (the fight's frame-start flush: ~620 such blocks a frame into the
+ * slot capture and the off-screen buffer, ~0.5 s a 2.2 s window on the Vita's
+ * GPU thread as 64 scattered word stores each).  The same pixels and values */
 int kh1_vita_pendfast = 1;
-static u8 blk_word[64] __attribute__((unused)); /* (declared above) a CT32 block's pixel (y * 8 + x) -> its word; 0xFF until made (pend_tables) */
-static int blk_ok;      /* every block of a page holds its words the same way (else no fast path) */
-/* 0.0.13: CT32's column order (each pair of rows is 16 words: even row 0,1,4,5,8,9,12,13, odd 2,3,6,7,...) and
- * kh1_blend_store_alpha as 2a (a <= 64), 2a - 1 (a < 128), 255: then a block's rows convert 4 pixels at a time */
-static const u8 pend_col[2][8] = { { 0, 1, 4, 5, 8, 9, 12, 13 }, { 2, 3, 6, 7, 10, 11, 14, 15 } };
+static u8 blk_word[64]
+    __attribute__((unused)); /* (declared above) a CT32 block's pixel (y * 8 +
+                                x) -> its word; 0xFF until made (pend_tables) */
+static int blk_ok; /* every block of a page holds its words the same way (else
+                      no fast path) */
+/* 0.0.13: CT32's column order (each pair of rows is 16 words: even row
+ * 0,1,4,5,8,9,12,13, odd 2,3,6,7,...) and kh1_blend_store_alpha as 2a (a <=
+ * 64), 2a - 1 (a < 128), 255: then a block's rows convert 4 pixels at a time */
+static const u8 pend_col[2][8] = { { 0, 1, 4, 5, 8, 9, 12, 13 },
+                                   { 2, 3, 6, 7, 10, 11, 14, 15 } };
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
 static inline uint32x4_t pend_px4(uint32x4_t v, int ct24) {
     uint32x4_t rgb = vandq_u32(v, vdupq_n_u32(0xFFFFFF)), a, t;
-    if (ct24) return vorrq_u32(rgb, vdupq_n_u32(0x80000000u));
+    if (ct24)
+        return vorrq_u32(rgb, vdupq_n_u32(0x80000000u));
     a = vshrq_n_u32(v, 24);
-    t = vaddq_u32(vshlq_n_u32(a, 1), vcgtq_u32(a, vdupq_n_u32(64))); /* 2a, minus 1 above 64 */
+    t = vaddq_u32(vshlq_n_u32(a, 1),
+                  vcgtq_u32(a, vdupq_n_u32(64))); /* 2a, minus 1 above 64 */
     t = vbslq_u32(vcgeq_u32(a, vdupq_n_u32(128)), vdupq_n_u32(255), t);
     return vorrq_u32(rgb, vshlq_n_u32(t, 24));
 }
@@ -290,33 +430,44 @@ static void pend_blk_table(void) {
         u32 bx = inv_x[k * 64], by = inv_y[k * 64];
         for (c = 0; c < 64; c++) {
             u32 a = k * 64 + c, lx = inv_x[a] - bx, ly = inv_y[a] - by;
-            if (lx >= 8 || ly >= 8 || (k ? blk_word[ly * 8 + lx] != c : blk_word[ly * 8 + lx] != 0xFF)) {
+            if (lx >= 8 || ly >= 8 ||
+                (k ? blk_word[ly * 8 + lx] != c
+                   : blk_word[ly * 8 + lx] != 0xFF)) {
                 blk_ok = 0;
                 break;
             }
-            if (!k) blk_word[ly * 8 + lx] = (u8)c;
+            if (!k)
+                blk_word[ly * 8 + lx] = (u8)c;
         }
     }
 }
 static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     u32 words[64], rel, pg, x0, y0, c;
     pend_tables();
-    if (!t->mem || !t->fbw) return;
+    if (!t->mem || !t->fbw)
+        return;
     rel = (b - t->fbp * 32) & 0x3FFF;
     pg = rel >> 5;
     x0 = pg % t->fbw * 64;
     y0 = pg / t->fbw * 32;
-    if (x0 >= t->w || y0 >= t->h) return;
+    if (x0 >= t->w || y0 >= t->h)
+        return;
     static u32 smp;
     SceUInt64 st0 = 0, st1 = 0;
     int sample = m == ~0ull && !(++smp & 31);
     const u32 *src = words;
-    if (sample) st0 = sceKernelGetProcessTimeWide();
-    if (kh1_pipes_snap) src = kh1_gsmem_snap_block(b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
-    else gs_read_block(b, words);
-    if (sample) st1 = sceKernelGetProcessTimeWide();
+    if (sample)
+        st0 = sceKernelGetProcessTimeWide();
+    if (kh1_pipes_snap)
+        src = kh1_gsmem_snap_block(
+            b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
+    else
+        gs_read_block(b, words);
+    if (sample)
+        st1 = sceKernelGetProcessTimeWide();
     if (m == ~0ull && kh1_vita_pendfast && blk_ok) {
-        u32 a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y, row[8];
+        u32 a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y,
+            row[8];
         if (bx + 8 <= t->w && by + 8 <= t->h) {
             const u8 *wi = blk_word;
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
@@ -324,22 +475,33 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
                 u32 cl;
                 for (cl = 0; cl < 4; cl++) {
                     const u32 *q = src + cl * 16;
-                    uint32x4_t q0 = vld1q_u32(q), q1 = vld1q_u32(q + 4), q2 = vld1q_u32(q + 8), q3 = vld1q_u32(q + 12);
+                    uint32x4_t q0 = vld1q_u32(q), q1 = vld1q_u32(q + 4),
+                               q2 = vld1q_u32(q + 8), q3 = vld1q_u32(q + 12);
                     u32 *d = (u32 *)t->mem + (by + cl * 2) * t->stride + bx;
-                    vst1q_u32(d, pend_px4(vcombine_u32(vget_low_u32(q0), vget_low_u32(q1)), ct24));
-                    vst1q_u32(d + 4, pend_px4(vcombine_u32(vget_low_u32(q2), vget_low_u32(q3)), ct24));
+                    vst1q_u32(d, pend_px4(vcombine_u32(vget_low_u32(q0),
+                                                       vget_low_u32(q1)),
+                                          ct24));
+                    vst1q_u32(d + 4, pend_px4(vcombine_u32(vget_low_u32(q2),
+                                                           vget_low_u32(q3)),
+                                              ct24));
                     d += t->stride;
-                    vst1q_u32(d, pend_px4(vcombine_u32(vget_high_u32(q0), vget_high_u32(q1)), ct24));
-                    vst1q_u32(d + 4, pend_px4(vcombine_u32(vget_high_u32(q2), vget_high_u32(q3)), ct24));
+                    vst1q_u32(d, pend_px4(vcombine_u32(vget_high_u32(q0),
+                                                       vget_high_u32(q1)),
+                                          ct24));
+                    vst1q_u32(d + 4, pend_px4(vcombine_u32(vget_high_u32(q2),
+                                                           vget_high_u32(q3)),
+                                              ct24));
                 }
                 y = 8;
             }
 #endif
             for (y = blk_neon ? 8 : 0; y < 8; y++, wi += 8) {
                 u32 *dst = (u32 *)t->mem + (by + y) * t->stride + bx;
-                for (c = 0; c < 8; c++) row[c] = pend_px(src[wi[c]], ct24);
+                for (c = 0; c < 8; c++)
+                    row[c] = pend_px(src[wi[c]], ct24);
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
-                vst1q_u32(dst, vld1q_u32(row)); /* 0.0.11: two 16-byte stores, not a 32-byte memcpy call */
+                vst1q_u32(dst, vld1q_u32(row)); /* 0.0.11: two 16-byte stores,
+                                                   not a 32-byte memcpy call */
                 vst1q_u32(dst + 4, vld1q_u32(row + 4));
 #else
                 memcpy(dst, row, sizeof row);
@@ -348,20 +510,28 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
             if (sample) {
                 kh1_vita_pend_smp++;
                 kh1_vita_pend_smp_read_ns += (u32)(st1 - st0) * 1000;
-                kh1_vita_pend_smp_write_ns += (u32)(sceKernelGetProcessTimeWide() - st1) * 1000;
+                kh1_vita_pend_smp_write_ns +=
+                    (u32)(sceKernelGetProcessTimeWide() - st1) * 1000;
             }
 #ifdef KH1_HOST
-            { /* KH1_HOST_PENDCHECK=1: each word's pixel as the word-by-word path places it, compared */
+            { /* KH1_HOST_PENDCHECK=1: each word's pixel as the word-by-word
+                 path places it, compared */
                 static int chk = -1;
                 static u32 nblk, nbad;
-                if (chk < 0) chk = getenv("KH1_HOST_PENDCHECK") != 0;
+                if (chk < 0)
+                    chk = getenv("KH1_HOST_PENDCHECK") != 0;
                 if (chk) {
                     for (c = 0; c < 64; c++) {
-                        u32 aa = (rel & 31) * 64 + c, xx = x0 + inv_x[aa], yy = y0 + inv_y[aa];
-                        if (((u32 *)t->mem)[yy * t->stride + xx] != pend_px(src[c], ct24)) nbad++;
+                        u32 aa = (rel & 31) * 64 + c, xx = x0 + inv_x[aa],
+                            yy = y0 + inv_y[aa];
+                        if (((u32 *)t->mem)[yy * t->stride + xx] !=
+                            pend_px(src[c], ct24))
+                            nbad++;
                     }
                     if (++nblk % 50000 == 0 || (nbad && nbad < 65))
-                        printf("kh1-gxm-pendcheck: %u whole blocks written, %u pixels differ\n", nblk, nbad);
+                        printf("kh1-gxm-pendcheck: %u whole blocks written, %u "
+                               "pixels differ\n",
+                               nblk, nbad);
                 }
             }
 #endif
@@ -369,18 +539,23 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
         }
     }
     for (c = 0; c < 64; c++) {
-        u32 a = (rel & 31) * 64 + c, x = x0 + inv_x[a], y = y0 + inv_y[a], v = src[c];
-        if (!(m >> c & 1) || x >= t->w || y >= t->h) continue;
+        u32 a = (rel & 31) * 64 + c, x = x0 + inv_x[a], y = y0 + inv_y[a],
+            v = src[c];
+        if (!(m >> c & 1) || x >= t->w || y >= t->h)
+            continue;
         ((u32 *)t->mem)[y * t->stride + x] = pend_px(v, ct24);
     }
 }
 
-/* 0.0.15 (pendgpu=1, the default): a target whose last scene is still on the GPU gets its pending whole blocks
- * written by the GPU, not by the CPU after a wait.  The blocks are converted as before but into a staging copy of
- * the target (three a target, each reused once the scene that read it is done), and a copy scene draws them into
- * the target, ordered after that scene in the GPU's queue.  The 0.0.14 logs: the slot capture's waits were 39 a
- * window of ~11.5 ms each where the game ran at 18-21 fps, the GPU thread's wait passing to the GS worker and to the
- * game.  Only from the frame's start and a scene's begin (no scene open); partial blocks keep the CPU's path. */
+/* 0.0.15 (pendgpu=1, the default): a target whose last scene is still on the
+ * GPU gets its pending whole blocks written by the GPU, not by the CPU after a
+ * wait.  The blocks are converted as before but into a staging copy of the
+ * target (three a target, each reused once the scene that read it is done), and
+ * a copy scene draws them into the target, ordered after that scene in the
+ * GPU's queue.  The 0.0.14 logs: the slot capture's waits were 39 a window of
+ * ~11.5 ms each where the game ran at 18-21 fps, the GPU thread's wait passing
+ * to the GS worker and to the game.  Only from the frame's start and a scene's
+ * begin (no scene open); partial blocks keep the CPU's path. */
 static Target pgs[KH1_CMD_TARGETS][3];
 static u8 pgs_next[KH1_CMD_TARGETS];
 static u16 pgq[512][4];
@@ -391,7 +566,8 @@ static void pend_gpu_draw(const Target *t, const Target *s, u32 q) {
     f32 fw = 2.0f / t->w, fh = 2.0f / t->h, uw = 1.0f / t->w, vh = 1.0f / t->h;
     u32 i, k;
     for (i = 0; i < q; i++) {
-        static const u8 cx[6] = { 0, 2, 0, 2, 2, 0 }, cy[6] = { 1, 1, 3, 1, 3, 3 };
+        static const u8 cx[6] = { 0, 2, 0, 2, 2, 0 },
+                        cy[6] = { 1, 1, 3, 1, 3, 3 };
         f32 *v = pgv + i * 24;
         for (k = 0; k < 6; k++) {
             f32 x = pgq[i][cx[k]], y = pgq[i][cy[k]];
@@ -408,22 +584,30 @@ static int pend_gpu_target(u32 j) {
     u32 i, k, n = 0, q = 0;
     SceUInt64 t0;
     pend_tables();
-    if (!kh1_vita_pendgpu || !kh1_vita_pendfast || !blk_ok || !t->mem || !t->fbo || !t->fbw) return 0;
-    if (t->sc > 0.0f && t->sc != 1.0f) return 0;
+    if (!kh1_vita_pendgpu || !kh1_vita_pendfast || !blk_ok || !t->mem ||
+        !t->fbo || !t->fbw)
+        return 0;
+    if (t->sc > 0.0f && t->sc != 1.0f)
+        return 0;
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i];
         if (pend_own[b] >> j & 1) {
-            if (pend_mask[b] != ~0ull) return 0;
+            if (pend_mask[b] != ~0ull)
+                return 0;
             n++;
         }
     }
-    if (!n) return 0;
+    if (!n)
+        return 0;
     s = &pgs[j][pgs_next[j]];
-    if (!target_make(s, t->rt, t->w, t->h)) return 0;
+    if (!target_make(s, t->rt, t->w, t->h))
+        return 0;
     pgs_next[j] = (u8)((pgs_next[j] + 1) % 3);
-    if (s->used && !scene_done(s->used)) wait_scene(s->used, 1);
+    if (s->used && !scene_done(s->used))
+        wait_scene(s->used, 1);
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
-    if (!vglBindSharedDepthBuffer(t->fbo, KH1_DS_NONE, t->w, t->h)) return 0;
+    if (!vglBindSharedDepthBuffer(t->fbo, KH1_DS_NONE, t->w, t->h))
+        return 0;
     t0 = sceKernelGetProcessTimeWide();
     glViewport(0, 0, t->w, t->h);
     fake = *t;
@@ -447,7 +631,9 @@ static int pend_gpu_target(u32 j) {
                 x1 = bx + 8 < t->w ? bx + 8 : t->w;
                 y1 = by + 8 < t->h ? by + 8 : t->h;
                 if (bx < x1 && by < y1) {
-                    if (q && pgq[q - 1][1] == by && pgq[q - 1][3] == y1 && pgq[q - 1][2] == bx) pgq[q - 1][2] = (u16)x1;
+                    if (q && pgq[q - 1][1] == by && pgq[q - 1][3] == y1 &&
+                        pgq[q - 1][2] == bx)
+                        pgq[q - 1][2] = (u16)x1;
                     else {
                         if (q == 512) {
                             pend_gpu_draw(t, s, q);
@@ -462,10 +648,12 @@ static int pend_gpu_target(u32 j) {
                 }
             }
         }
-        if (pend_own[b]) pend_list[k++] = (u16)b;
+        if (pend_own[b])
+            pend_list[k++] = (u16)b;
     }
     pend_n = k;
-    if (q) pend_gpu_draw(t, s, q);
+    if (q)
+        pend_gpu_draw(t, s, q);
     state_reset();
     t->used = s->used = ++scene_no;
     t->pend = 0;
@@ -475,16 +663,20 @@ static int pend_gpu_target(u32 j) {
     return 1;
 }
 
-/* the pending uploads written for the targets in `sel` (bit i: tgt[i]), the others left pending.  Session 150: a
- * wait for the GPU (one for them all) only when a scene not yet finished drew or sampled one of those targets (the
- * Dive's mid-frame flush is for two targets no scene of the frame had used yet, ~5 ms a frame of waiting) */
+/* the pending uploads written for the targets in `sel` (bit i: tgt[i]), the
+ * others left pending.  Session 150: a wait for the GPU (one for them all) only
+ * when a scene not yet finished drew or sampled one of those targets (the
+ * Dive's mid-frame flush is for two targets no scene of the frame had used yet,
+ * ~5 ms a frame of waiting) */
 static void pend_flush_sel(u32 sel, int at) {
     u32 i, k = 0, wait = 0, why = 0;
     int any = 0;
     SceUInt64 t1 = 0;
     if (pend_gpu_allow)
         for (i = 0; i < KH1_CMD_TARGETS; i++)
-            if (sel >> i & 1 && tgt[i].pend && !scene_done(tgt[i].used) && pend_gpu_target(i)) sel &= ~(1u << i);
+            if (sel >> i & 1 && tgt[i].pend && !scene_done(tgt[i].used) &&
+                pend_gpu_target(i))
+                sel &= ~(1u << i);
     for (i = 0; i < KH1_CMD_TARGETS; i++)
         if (sel >> i & 1 && tgt[i].pend && tgt[i].used > wait) {
             wait = tgt[i].used;
@@ -492,57 +684,79 @@ static void pend_flush_sel(u32 sel, int at) {
         }
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i], own = pend_own[b] & sel, j;
-        if (kh1_pipes_snap && i + 2 < pend_n) kh1_gsmem_snap_prefetch(pend_list[i + 2]); /* 0.0.11 */
+        if (kh1_pipes_snap && i + 2 < pend_n)
+            kh1_gsmem_snap_prefetch(pend_list[i + 2]); /* 0.0.11 */
         if (own) {
             if (!any) {
                 if (!scene_done(wait)) {
                     SceUInt64 t0 = sceKernelGetProcessTimeWide();
                     pend_wait_note(why, at);
                     wait_scene(wait, at);
-                    kh1_vita_pend_wait_us[tgt[why].rt < KH1_RT_COUNT ? tgt[why].rt : KH1_RT_OTHER] +=
+                    kh1_vita_pend_wait_us[tgt[why].rt < KH1_RT_COUNT
+                                              ? tgt[why].rt
+                                              : KH1_RT_OTHER] +=
                         (u32)(sceKernelGetProcessTimeWide() - t0);
-                } else kh1_vita_pend_nowait++;
-                t1 = sceKernelGetProcessTimeWide(); /* 2026-11-04: the writes timed once a flush, not each block's */
+                } else
+                    kh1_vita_pend_nowait++;
+                t1 = sceKernelGetProcessTimeWide(); /* 2026-11-04: the writes
+                                                       timed once a flush, not
+                                                       each block's */
             }
             any = 1;
             for (j = 0; j < KH1_CMD_TARGETS; j++)
                 if (own >> j & 1) {
                     pend_write(&tgt[j], b, pend_mask[b], pend_24[b]);
                     kh1_vita_pend_rt[tgt[j].rt < 8 ? tgt[j].rt : 7]++;
-                    if (pend_mask[b] == ~0ull) kh1_vita_pend_full++;
+                    if (pend_mask[b] == ~0ull)
+                        kh1_vita_pend_full++;
                 }
             pend_own[b] &= ~own;
         }
-        if (pend_own[b]) pend_list[k++] = (u16)b;
+        if (pend_own[b])
+            pend_list[k++] = (u16)b;
     }
-    if (any) kh1_vita_pend_us += (u32)(sceKernelGetProcessTimeWide() - t1);
+    if (any)
+        kh1_vita_pend_us += (u32)(sceKernelGetProcessTimeWide() - t1);
     pend_n = k;
     for (i = 0; i < KH1_CMD_TARGETS; i++)
-        if (sel >> i & 1) tgt[i].pend = 0;
+        if (sel >> i & 1)
+            tgt[i].pend = 0;
 }
-static void pend_flush(Target *only) { pend_flush_sel(only ? 1u << (u32)(only - tgt) : ~0u, 1); }
+static void pend_flush(Target *only) {
+    pend_flush_sel(only ? 1u << (u32)(only - tgt) : ~0u, 1);
+}
 
 static int pend_outside(const Target *t, u32 b) {
     u32 pg = ((b & 0x3FFF) - t->fbp * 32) >> 5 & 511;
     return !t->fbw || pg % t->fbw * 64 >= t->w || pg / t->fbw * 32 >= t->h;
 }
 
-/* an upload's (BITBLTBUF's destination) w x h at (dx, dy), or a copy's from GS memory: the words it wrote.
- * Session 150: only the blocks that land in the target's pixels, and the target pending only when one does:
- * a wait for the GPU for words pend_write would drop was the Dive's ~7 ms a frame there */
-static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy, u32 w, u32 h) {
-    u32 psm = x->bb_hi >> 24 & 63, bp = x->bb_hi & 0x3FFF, bw = x->bb_hi >> 16 & 63, ti = (u32)(t - tgt);
+/* an upload's (BITBLTBUF's destination) w x h at (dx, dy), or a copy's from GS
+ * memory: the words it wrote. Session 150: only the blocks that land in the
+ * target's pixels, and the target pending only when one does: a wait for the
+ * GPU for words pend_write would drop was the Dive's ~7 ms a frame there */
+static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy,
+                     u32 w, u32 h) {
+    u32 psm = x->bb_hi >> 24 & 63, bp = x->bb_hi & 0x3FFF,
+        bw = x->bb_hi >> 16 & 63, ti = (u32)(t - tgt);
     u32 bwid, bhgt, sh, bx, by, xx, yy;
     int ct24 = psm == KH1_PSMCT24;
-    if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u || !w || !h) return;
+    if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u || !w || !h)
+        return;
     t->fbp = key >> 8 & 0xFFF;
     t->fbw = key >> 20 & 63;
-    bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || (psm & 0xF) == 2 || (psm & 0xF) == 0xA ? 16 : 8;
+    bwid = psm == KH1_PSMT4                                             ? 32
+           : psm == KH1_PSMT8 || (psm & 0xF) == 2 || (psm & 0xF) == 0xA ? 16
+                                                                        : 8;
     bhgt = psm == KH1_PSMT8 || psm == KH1_PSMT4 ? 16 : 8;
-    sh = psm == KH1_PSMT4 ? 3 : psm == KH1_PSMT8 ? 2 : bwid == 16 ? 1 : 0; /* kh1_gsmem_addr's units to words */
+    sh = psm == KH1_PSMT4   ? 3
+         : psm == KH1_PSMT8 ? 2
+         : bwid == 16       ? 1
+                            : 0; /* kh1_gsmem_addr's units to words */
     for (by = dy / bhgt; by <= (dy + h - 1) / bhgt; by++)
         for (bx = dx / bwid; bx <= (dx + w - 1) / bwid; bx++) {
-            u32 x0 = bx * bwid, y0 = by * bhgt, b = kh1_gsmem_addr(psm, bp, bw, x0, y0) >> sh >> 6;
+            u32 x0 = bx * bwid, y0 = by * bhgt,
+                b = kh1_gsmem_addr(psm, bp, bw, x0, y0) >> sh >> 6;
             u64 m = 0;
             if (pend_outside(t, b)) {
                 kh1_vita_pend_out++;
@@ -550,249 +764,808 @@ static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy, u3
             }
             kh1_vita_pend_in++;
             t->pend = 1;
-            if (x0 >= dx && y0 >= dy && x0 + bwid <= dx + w && y0 + bhgt <= dy + h) { /* a whole block */
+            if (x0 >= dx && y0 >= dy && x0 + bwid <= dx + w &&
+                y0 + bhgt <= dy + h) { /* a whole block */
                 pend_block(ti, b, ~0ull, ct24);
                 continue;
             }
             for (yy = y0 < dy ? dy : y0; yy < y0 + bhgt && yy < dy + h; yy++)
-                for (xx = x0 < dx ? dx : x0; xx < x0 + bwid && xx < dx + w; xx++)
-                    m |= 1ull << (kh1_gsmem_addr(psm, bp, bw, xx, yy) >> sh & 63);
+                for (xx = x0 < dx ? dx : x0; xx < x0 + bwid && xx < dx + w;
+                     xx++)
+                    m |= 1ull
+                         << (kh1_gsmem_addr(psm, bp, bw, xx, yy) >> sh & 63);
             pend_block(ti, b, m, ct24);
         }
 }
-
-
 
 /* The shader generator is unchanged; only texture views and duplicate uniform
  * names are adapted for GL's combined vertex/fragment program namespace. */
 #define PROGRAMS 768
 static GLuint vertex_shader[KH1_VERT_VARIANTS];
-static struct { KH1ShaderKey key;GLuint shader; } fragment_shader[256];
+static struct {
+    KH1ShaderKey key;
+    GLuint shader;
+} fragment_shader[256];
 static u32 fragment_count;
-/* um: u_m[lo*4]'s location by lo, looked up once (was snprintf + a name lookup every native draw) */
-/* uv/uok (0.0.22): the last values set on the program for view, xf, fxf and u[0..3]; GL keeps a program's uniforms, so
- * the same values again need no glUniform4fv (nor vitaGL's copy of them into the draw's uniform buffer) */
-typedef struct { KH1ShaderKey key;u32 variant;GLuint id;GLint u[4],xf,fxf,view,sampler;GLint um[KH1_NAT_MATS+1];u8 um_ok[KH1_NAT_MATS+1];f32 uv[7][4];u32 uok; } Program;
-int kh1_vita_unidedup=1;
-volatile u32 kh1_vita_uni_set,kh1_vita_uni_kept;
-static void uni4(Program *p,u32 slot,GLint loc,const f32 *v){
-    if(kh1_vita_unidedup && p->uok>>slot&1 && !memcmp(p->uv[slot],v,16)){kh1_vita_uni_kept++;return;}
-    glUniform4fv(loc,1,v);memcpy(p->uv[slot],v,16);p->uok|=1u<<slot;kh1_vita_uni_set++;
+/* um: u_m[lo*4]'s location by lo, looked up once (was snprintf + a name lookup
+ * every native draw) */
+/* uv/uok (0.0.22): the last values set on the program for view, xf, fxf and
+ * u[0..3]; GL keeps a program's uniforms, so the same values again need no
+ * glUniform4fv (nor vitaGL's copy of them into the draw's uniform buffer) */
+typedef struct {
+    KH1ShaderKey key;
+    u32 variant;
+    GLuint id;
+    GLint u[4], xf, fxf, view, sampler;
+    GLint um[KH1_NAT_MATS + 1];
+    u8 um_ok[KH1_NAT_MATS + 1];
+    f32 uv[7][4];
+    u32 uok;
+} Program;
+int kh1_vita_unidedup = 1;
+volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
+static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
+    if (kh1_vita_unidedup && p->uok >> slot & 1 &&
+        !memcmp(p->uv[slot], v, 16)) {
+        kh1_vita_uni_kept++;
+        return;
+    }
+    glUniform4fv(loc, 1, v);
+    memcpy(p->uv[slot], v, 16);
+    p->uok |= 1u << slot;
+    kh1_vita_uni_set++;
 }
-/* GL state the last draw left (reset each frame: the UI and presentation change it between frames) */
-static const KH1PipeKey *st_pk;static int st_z,st_cull;static u32 st_stencil;static GLuint st_prog;
-static void state_reset(void){st_pk=0;st_z=-1;st_cull=-1;st_stencil=~0u;st_prog=0;}
+/* GL state the last draw left (reset each frame: the UI and presentation change
+ * it between frames) */
+static const KH1PipeKey *st_pk;
+static int st_z, st_cull;
+static u32 st_stencil;
+static GLuint st_prog;
+static void state_reset(void) {
+    st_pk = 0;
+    st_z = -1;
+    st_cull = -1;
+    st_stencil = ~0u;
+    st_prog = 0;
+}
 static Program programs[PROGRAMS];
 static u32 program_count;
-static char shader_text[KH1_SHADER_TEXT],adapted_text[KH1_SHADER_TEXT+512];
-static GLuint ring_vbo,native_vbo;
+static char shader_text[KH1_SHADER_TEXT], adapted_text[KH1_SHADER_TEXT + 512];
+static GLuint ring_vbo, native_vbo;
 static u8 *ring_data;
-static GLuint compile_shader(GLenum type,const char *source) {
-    GLuint id=glCreateShader(type);GLint ok=0;SceUInt64 start=sceKernelGetProcessTimeWide();
-    if(!id)return 0;
-    glShaderSource(id,1,&source,0);glCompileShader(id);glGetShaderiv(id,GL_COMPILE_STATUS,&ok);
-    if(!ok){char error[1024];glGetShaderInfoLog(id,sizeof error,0,error);kh1_vita_log("kh1-vgl: shader compile failed: %s\n%s\n",error,source);glDeleteShader(id);return 0;}
-    if(kh1_vita_shaderlog)kh1_vita_log("kh1-vgl: shader ready type %x in %llu us (vitaGL cache/compiler)\n",type,(unsigned long long)(sceKernelGetProcessTimeWide()-start));
+static GLuint compile_shader(GLenum type, const char *source) {
+    GLuint id = glCreateShader(type);
+    GLint ok = 0;
+    SceUInt64 start = sceKernelGetProcessTimeWide();
+    if (!id)
+        return 0;
+    glShaderSource(id, 1, &source, 0);
+    glCompileShader(id);
+    glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char error[1024];
+        glGetShaderInfoLog(id, sizeof error, 0, error);
+        kh1_vita_log("kh1-vgl: shader compile failed: %s\n%s\n", error, source);
+        glDeleteShader(id);
+        return 0;
+    }
+    if (kh1_vita_shaderlog)
+        kh1_vita_log(
+            "kh1-vgl: shader ready type %x in %llu us (vitaGL "
+            "cache/compiler)\n",
+            type, (unsigned long long)(sceKernelGetProcessTimeWide() - start));
     return id;
 }
-static Program *program_of(const KH1PipeKey *key,u32 vi) {
-    u32 i,j;GLuint fs=0;Program *p;KH1VtxAttr attrs[KH1_VTX_ATTRS];GLint ok;
-    if(vi>=KH1_VERT_VARIANTS || !vertex_shader[vi])return 0;
-    for(i=0;i<program_count;i++)if(programs[i].variant==vi && !memcmp(&programs[i].key,&key->shader,sizeof key->shader))return programs[i].id?&programs[i]:0;
-    if(program_count==PROGRAMS)return 0;
-    p=&programs[program_count++];memset(p,0,sizeof *p);p->key=key->shader;p->variant=vi;
-    for(i=0;i<fragment_count;i++)if(!memcmp(&fragment_shader[i].key,&key->shader,sizeof key->shader)){fs=fragment_shader[i].shader;break;}
-    if(i==fragment_count){
-        if(fragment_count==256 || !kh1_shader_frag_cg(&key->shader,shader_text,sizeof shader_text))return 0;
-        if(!kh1_vgl_fragment_source(shader_text,adapted_text,sizeof adapted_text)){kh1_vita_log("kh1-vgl: fragment adapter overflow\n");return 0;}
-        fs=compile_shader(GL_CG_FRAGMENT_SHADER_EXT,adapted_text);
-        fragment_shader[i].key=key->shader;fragment_shader[i].shader=fs;fragment_count++;
+static Program *program_of(const KH1PipeKey *key, u32 vi) {
+    u32 i, j;
+    GLuint fs = 0;
+    Program *p;
+    KH1VtxAttr attrs[KH1_VTX_ATTRS];
+    GLint ok;
+    if (vi >= KH1_VERT_VARIANTS || !vertex_shader[vi])
+        return 0;
+    for (i = 0; i < program_count; i++)
+        if (programs[i].variant == vi &&
+            !memcmp(&programs[i].key, &key->shader, sizeof key->shader))
+            return programs[i].id ? &programs[i] : 0;
+    if (program_count == PROGRAMS)
+        return 0;
+    p = &programs[program_count++];
+    memset(p, 0, sizeof *p);
+    p->key = key->shader;
+    p->variant = vi;
+    for (i = 0; i < fragment_count; i++)
+        if (!memcmp(&fragment_shader[i].key, &key->shader,
+                    sizeof key->shader)) {
+            fs = fragment_shader[i].shader;
+            break;
+        }
+    if (i == fragment_count) {
+        if (fragment_count == 256 ||
+            !kh1_shader_frag_cg(&key->shader, shader_text, sizeof shader_text))
+            return 0;
+        if (!kh1_vgl_fragment_source(shader_text, adapted_text,
+                                     sizeof adapted_text)) {
+            kh1_vita_log("kh1-vgl: fragment adapter overflow\n");
+            return 0;
+        }
+        fs = compile_shader(GL_CG_FRAGMENT_SHADER_EXT, adapted_text);
+        fragment_shader[i].key = key->shader;
+        fragment_shader[i].shader = fs;
+        fragment_count++;
     }
-    if(!fs)return 0;
-    p->id=glCreateProgram();glAttachShader(p->id,vertex_shader[vi]);glAttachShader(p->id,fs);
-    j=kh1_vertex_attrs(vi,attrs);
-    for(i=0;i<j;i++)glBindAttribLocation(p->id,i,attrs[i].name);
-    glLinkProgram(p->id);glGetProgramiv(p->id,GL_LINK_STATUS,&ok);
-    if(!ok){char error[512];glGetProgramInfoLog(p->id,sizeof error,0,error);kh1_vita_log("kh1-vgl: link failed: %s\n",error);glDeleteProgram(p->id);p->id=0;return 0;}
-    {const char *names[]={"u_a","u_b","u_r","u_c"};for(i=0;i<4;i++)p->u[i]=glGetUniformLocation(p->id,names[i]);}
-    p->xf=glGetUniformLocation(p->id,"u_xf");p->fxf=glGetUniformLocation(p->id,"u_fxf");p->view=glGetUniformLocation(p->id,"u_gltex");p->sampler=glGetUniformLocation(p->id,"tex");return p;
+    if (!fs)
+        return 0;
+    p->id = glCreateProgram();
+    glAttachShader(p->id, vertex_shader[vi]);
+    glAttachShader(p->id, fs);
+    j = kh1_vertex_attrs(vi, attrs);
+    for (i = 0; i < j; i++)
+        glBindAttribLocation(p->id, i, attrs[i].name);
+    glLinkProgram(p->id);
+    glGetProgramiv(p->id, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char error[512];
+        glGetProgramInfoLog(p->id, sizeof error, 0, error);
+        kh1_vita_log("kh1-vgl: link failed: %s\n", error);
+        glDeleteProgram(p->id);
+        p->id = 0;
+        return 0;
+    }
+    {
+        const char *names[] = { "u_a", "u_b", "u_r", "u_c" };
+        for (i = 0; i < 4; i++)
+            p->u[i] = glGetUniformLocation(p->id, names[i]);
+    }
+    p->xf = glGetUniformLocation(p->id, "u_xf");
+    p->fxf = glGetUniformLocation(p->id, "u_fxf");
+    p->view = glGetUniformLocation(p->id, "u_gltex");
+    p->sampler = glGetUniformLocation(p->id, "tex");
+    return p;
 }
 static GLenum factor(u32 f) {
-    const GLenum values[]={GL_ZERO,GL_ONE,GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_DST_ALPHA,GL_ONE_MINUS_DST_ALPHA};
-    return f<6?values[f]:GL_ONE;
+    const GLenum values[] = { GL_ZERO,      GL_ONE,
+                              GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+                              GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA };
+    return f < 6 ? values[f] : GL_ONE;
 }
-static void pipeline(const KH1PipeKey *p,int depth) {
-    if(p->blend){glEnable(GL_BLEND);glBlendEquationSeparate(p->eq==KH1_BEQ_SUBTRACT?GL_FUNC_SUBTRACT:p->eq==KH1_BEQ_REVERSE_SUBTRACT?GL_FUNC_REVERSE_SUBTRACT:GL_FUNC_ADD,GL_FUNC_ADD);glBlendFuncSeparate(factor(p->fs),factor(p->fd),GL_ONE,GL_ZERO);}else glDisable(GL_BLEND);
-    glColorMask(p->mask&1,p->mask&2,p->mask&4,p->mask&8);
-    glEnable(GL_DEPTH_TEST);glDepthFunc(!depth || p->ztest==KH1_ZTST_ALWAYS?GL_ALWAYS:p->ztest==KH1_ZTST_GEQUAL?GL_GEQUAL:p->ztest==KH1_ZTST_GREATER?GL_GREATER:GL_NEVER);
+static void pipeline(const KH1PipeKey *p, int depth) {
+    if (p->blend) {
+        glEnable(GL_BLEND);
+        glBlendEquationSeparate(p->eq == KH1_BEQ_SUBTRACT ? GL_FUNC_SUBTRACT
+                                : p->eq == KH1_BEQ_REVERSE_SUBTRACT
+                                    ? GL_FUNC_REVERSE_SUBTRACT
+                                    : GL_FUNC_ADD,
+                                GL_FUNC_ADD);
+        glBlendFuncSeparate(factor(p->fs), factor(p->fd), GL_ONE, GL_ZERO);
+    } else
+        glDisable(GL_BLEND);
+    glColorMask(p->mask & 1, p->mask & 2, p->mask & 4, p->mask & 8);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(!depth || p->ztest == KH1_ZTST_ALWAYS ? GL_ALWAYS
+                : p->ztest == KH1_ZTST_GEQUAL         ? GL_GEQUAL
+                : p->ztest == KH1_ZTST_GREATER        ? GL_GREATER
+                                                      : GL_NEVER);
     glDepthMask(depth && p->zwrite);
 }
 static void stencil(u32 mode) {
-    if(mode==1){glEnable(GL_STENCIL_TEST);glStencilFunc(GL_EQUAL,1,255);glStencilMask(0);glStencilOp(GL_KEEP,GL_KEEP,GL_KEEP);}
-    else if(mode==2 || mode==3){glEnable(GL_STENCIL_TEST);glStencilFunc(GL_ALWAYS,mode==2?1:0,255);glStencilMask(255);glStencilOp(GL_KEEP,GL_REPLACE,GL_REPLACE);}
-    else glDisable(GL_STENCIL_TEST);
+    if (mode == 1) {
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_EQUAL, 1, 255);
+        glStencilMask(0);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    } else if (mode == 2 || mode == 3) {
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, mode == 2 ? 1 : 0, 255);
+        glStencilMask(255);
+        glStencilOp(GL_KEEP, GL_REPLACE, GL_REPLACE);
+    } else
+        glDisable(GL_STENCIL_TEST);
 }
-static void attributes(u32 vi,u32 offset,GLuint vbo) {
-    KH1VtxAttr a[KH1_VTX_ATTRS];u32 i,n=kh1_vertex_attrs(vi,a),stride=vi>=KH1_VERT_SKIN?KH1_VTX_SKIN_STRIDE:KH1_VTX_STRIDE;
-    glBindBuffer(GL_ARRAY_BUFFER,vbo);
-    for(i=0;i<KH1_VTX_ATTRS;i++){
-        if(i<n){glEnableVertexAttribArray(i);glVertexAttribPointer(i,a[i].count,a[i].format==KH1_VFMT_F32?GL_FLOAT:GL_UNSIGNED_BYTE,a[i].format==KH1_VFMT_U8N,stride,(const void *)(offset+a[i].offset));}
-        else glDisableVertexAttribArray(i);
+static void attributes(u32 vi, u32 offset, GLuint vbo) {
+    KH1VtxAttr a[KH1_VTX_ATTRS];
+    u32 i, n = kh1_vertex_attrs(vi, a),
+           stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    for (i = 0; i < KH1_VTX_ATTRS; i++) {
+        if (i < n) {
+            glEnableVertexAttribArray(i);
+            glVertexAttribPointer(
+                i, a[i].count,
+                a[i].format == KH1_VFMT_F32 ? GL_FLOAT : GL_UNSIGNED_BYTE,
+                a[i].format == KH1_VFMT_U8N, stride,
+                (const void *)(offset + a[i].offset));
+        } else
+            glDisableVertexAttribArray(i);
     }
 }
 static int snapshot_of(Target *source) {
-    u32 y;wait_scene(source->used>snapshot.used?source->used:snapshot.used,2);
-    if(!target_make(&snapshot,source->rt,source->w,source->h))return 0;
-    snapshot.sc=source->sc;
-    for(y=0;y<source->h;y++)memcpy(snapshot.mem+y*snapshot.stride*4,source->mem+y*source->stride*4,source->w*4);
+    u32 y;
+    wait_scene(source->used > snapshot.used ? source->used : snapshot.used, 2);
+    if (!target_make(&snapshot, source->rt, source->w, source->h))
+        return 0;
+    snapshot.sc = source->sc;
+    for (y = 0; y < source->h; y++)
+        memcpy(snapshot.mem + y * snapshot.stride * 4,
+               source->mem + y * source->stride * 4, source->w * 4);
     return 1;
 }
 static void shot(void) {
-    static u32 taken;u32 i,y,x;
-    if(!kh1_vita_shot_first || taken>=kh1_vita_shot_count || frames<kh1_vita_shot_first+taken*kh1_vita_shot_step)return;
-    taken++;finish_at(2);
-    for(i=0;i<KH1_CMD_TARGETS;i++)if(tgt[i].drawn && (tgt[i].rt==KH1_RT_DISPLAY || tgt[i].rt==KH1_RT_MAIN)){
-        char path[128],header[64];u8 *row=malloc(tgt[i].w*3);SceUID fd;
-        snprintf(path,sizeof path,"ux0:data/kh1/vgl-shot-%u-%u.ppm",frames,tgt[i].rt);fd=sceIoOpen(path,0x602,0666);
-        if(fd>=0 && row){int n=snprintf(header,sizeof header,"P6\n%u %u\n255\n",tgt[i].w,tgt[i].h);sceIoWrite(fd,header,n);for(y=0;y<tgt[i].h;y++){for(x=0;x<tgt[i].w;x++)memcpy(row+x*3,tgt[i].mem+(y*tgt[i].stride+x)*4,3);sceIoWrite(fd,row,tgt[i].w*3);}}
-        if(fd>=0)sceIoClose(fd);free(row);
-    }
+    static u32 taken;
+    u32 i, y, x;
+    if (!kh1_vita_shot_first || taken >= kh1_vita_shot_count ||
+        frames < kh1_vita_shot_first + taken * kh1_vita_shot_step)
+        return;
+    taken++;
+    finish_at(2);
+    for (i = 0; i < KH1_CMD_TARGETS; i++)
+        if (tgt[i].drawn &&
+            (tgt[i].rt == KH1_RT_DISPLAY || tgt[i].rt == KH1_RT_MAIN)) {
+            char path[128], header[64];
+            u8 *row = malloc(tgt[i].w * 3);
+            SceUID fd;
+            snprintf(path, sizeof path, "ux0:data/kh1/vgl-shot-%u-%u.ppm",
+                     frames, tgt[i].rt);
+            fd = sceIoOpen(path, 0x602, 0666);
+            if (fd >= 0 && row) {
+                int n = snprintf(header, sizeof header, "P6\n%u %u\n255\n",
+                                 tgt[i].w, tgt[i].h);
+                sceIoWrite(fd, header, n);
+                for (y = 0; y < tgt[i].h; y++) {
+                    for (x = 0; x < tgt[i].w; x++)
+                        memcpy(row + x * 3,
+                               tgt[i].mem + (y * tgt[i].stride + x) * 4, 3);
+                    sceIoWrite(fd, row, tgt[i].w * 3);
+                }
+            }
+            if (fd >= 0)
+                sceIoClose(fd);
+            free(row);
+        }
 }
 void kh1_vita_gxm_frame(const KH1CmdRec *r) {
-    const u8 *ub=r->uring.base+r->uring.cur*r->uring.slot,*vsrc=r->vring.base+r->vring.cur*r->vring.slot;
-    const f32 *u=0,*xf=0;const KH1PipeKey *pk=0;Program *prog=0;Target *cur=0;
-    GLuint bound_texture=0;f32 view[4]={1,1,0,0};u32 i,vi=0,pal_rb_slot=~0u,pal_rb_used=0;
-    Target *sampled=0;int zbound=0,using_pal_rb=0;
-    SceUInt64 started,scene_t0=0;u32 scene_rt=7;
-    if(!ready)return;
-    kh1_vgl_lock();started=sceKernelGetProcessTimeWide();
-    kh1_gxm_frame(&rec,r);
-    kh1_vita_us_part[0]+=(u32)(sceKernelGetProcessTimeWide()-started);
-    if(!rec.n && kh1_vita_present_direct){frames++;kh1_vgl_unlock();return;}
-    finish_at(0);shot();state_reset();
-    {static u32 seq;if(seq)kh1_natvb_publish(seq);seq=r->xseq;}
-    pend_gpu_allow=1;pend_flush(0);pend_gpu_allow=0;loose_frame++;gxm_frame_no++;
-    if(r->vring.head>KH1_RING_VERTEX_BYTES){skip("vertex ring overflow");kh1_vgl_unlock();return;}
-    {static u32 vbytes;SceUInt64 t=sceKernelGetProcessTimeWide();memcpy(ring_data,vsrc,r->vring.head);kh1_vita_us_part[1]+=(u32)(sceKernelGetProcessTimeWide()-t);vbytes+=r->vring.head;kh1_vita_vcopy_kib+=vbytes>>10;vbytes&=1023;}
-    for(i=0;i<rec.n;i++){
-        const KH1GxmCall *c=&rec.call[i];const KH1Cmd *k=c->cmd<r->ncmd?&r->cmd[c->cmd]:0;
-        SceUInt64 t=sceKernelGetProcessTimeWide();u32 part=4;
-        switch(c->op){
-        case KH1_GXM_BEGIN_SCENE:{
-            u32 j,need=0,group=c->depth<KH1_DS_SHADOW+1?c->depth:0;part=2;
-            for(j=i+1;j<rec.n && rec.call[j].op!=KH1_GXM_END_SCENE;j++);
-            /* Disposable depth passes must not overwrite the persistent GS group. */
-            if(c->depth!=KH1_DS_NONE && c->dload!=KH1_LOAD_LOAD && j<rec.n && rec.call[j].dstore==KH1_STORE_DISCARD)group=KH1_DS_NONE;
-            cur=target(c->tgt,c->rt,c->w,c->h);if(!cur){skip("target");break;}cur->sc=c->rt==KH1_RT_MAIN || c->rt==KH1_RT_DISPLAY || c->rt==KH1_RT_ZCOLOR?kh1_render_scale:1.0f;
-            if(cur->pend)need|=1u<<c->tgt;
-            for(j=i+1;j<rec.n && rec.call[j].op!=KH1_GXM_END_SCENE;j++)if(rec.call[j].op==KH1_GXM_SET_TEXTURE && rec.call[j].src && rec.call[j].src<=KH1_CMD_TARGETS && tgt[rec.call[j].src-1].pend)need|=1u<<(rec.call[j].src-1);
-            if(need){pend_scene_tgt=c->tgt;pend_gpu_allow=1;pend_flush_sel(need,1);pend_gpu_allow=0;pend_scene_tgt=~0u;}
-            glBindFramebuffer(GL_FRAMEBUFFER,cur->fbo);
-            if(!vglBindSharedDepthBuffer(cur->fbo,group,c->w,c->h)){skip("shared depth allocation");cur=0;break;}
-            glViewport(0,0,cur->w,cur->h);glDepthRangef(-1,1); /* Native Cg writes GXM's 0..w clip Z. */
-            glEnable(GL_SCISSOR_TEST);glScissor(0,0,cur->w,cur->h);glDisable(GL_CULL_FACE);st_cull=0;
-            xf=(const f32 *)(ub+c->uoff);zbound=c->depth!=KH1_DS_NONE;
-            cur->drawn=1;cur->used=++scene_no;if(cur->rt==KH1_RT_DISPLAY)display=c->tgt;scenes++;
-            scene_t0=t;scene_rt=cur->rt<8?cur->rt:7;kh1_vita_rt_n[scene_rt]++;
-            pk=0;prog=0;bound_texture=0;sampled=0;using_pal_rb=0;break;}
-        case KH1_GXM_END_SCENE:part=2;glFlush();fence_scenes();cur=0;
-            if(scene_t0){kh1_vita_rt_us[scene_rt]+=(u32)(sceKernelGetProcessTimeWide()-scene_t0);scene_t0=0;}break;
-        case KH1_GXM_TEX_UPLOAD:
-            if(c->slot>=0 && c->slot<KH1_TEXCACHE_SLOTS)texture_store(&tex[c->slot],c->tex0_lo,c->tex0_hi,kh1_pipes_frame_texels(c->slot));break;
-        case KH1_GXM_PAL_FILL:
-            if(c->slot>=0 && c->slot<KH1_PALCACHE_SLOTS && kh1_pipes_frame_pal(c->slot))memcpy(pal[c->slot],kh1_pipes_frame_pal(c->slot),1024);break;
-        case KH1_GXM_PAL_READBACK:{
-            Target *s=c->src && c->src<=KH1_CMD_TARGETS?&tgt[c->src-1]:0;u32 e;
-            if(!s || !s->mem)break;pend_flush(s);wait_scene(s->used>pal_rb_used?s->used:pal_rb_used,2);
-            for(e=0;e<256;e++){u32 p=(e&0xe7)|(e&8)<<1|(e&16)>>1,g=0;if((p>>4)<s->h && (p&15)<s->w)g=((u32 *)s->mem)[(p>>4)*s->stride+(p&15)];pal_rb[e]=(g&0xffffff)|kh1_blend_load_alpha(g>>24)<<24;}
-            pal_rb_slot=c->slot;break;}
-        case KH1_GXM_TARGET_UPLOAD:
-            if(c->tgt && c->tgt<=KH1_CMD_TARGETS && k && tgt[c->tgt-1].mem)pend_add(&tgt[c->tgt-1],r->tgt[c->tgt-1],&k->x,c->dx,c->dy,c->w,c->h);break;
-        case KH1_GXM_BLIT:{
-            Target *s=c->src && c->src<=KH1_CMD_TARGETS?&tgt[c->src-1]:0,*d=c->tgt && c->tgt<=KH1_CMD_TARGETS?&tgt[c->tgt-1]:0;u32 y,w;
-            if(!d || !d->mem || !k)break;
-            if(!s || !s->mem){pend_add(d,r->tgt[c->tgt-1],&k->x,c->dx,c->dy,c->w,c->h);break;}
-            pend_flush(0);wait_scene(s->used>d->used?s->used:d->used,3);
-            for(y=0;y<c->h;y++){u32 sx=k->x.sx,sy=k->x.sy+y;if(sy>=s->h || c->dy+y>=d->h || sx>=s->w || c->dx>=d->w)continue;w=c->w;if(sx+w>s->w)w=s->w-sx;if(c->dx+w>d->w)w=d->w-c->dx;memmove((u32 *)d->mem+(c->dy+y)*d->stride+c->dx,(u32 *)s->mem+sy*s->stride+sx,w*4);}break;}
-        case KH1_GXM_SET_PROGRAMS:
-            part=3;pk=c->pipe<rec.npipe?&rec.pipe[c->pipe]:0;vi=c->vert;prog=pk?program_of(pk,vi):0;break;
-        case KH1_GXM_SET_TEXTURE:{
-            u32 w=1u<<(c->tex0_lo>>26&15),h=1u<<((c->tex0_lo>>30|c->tex0_hi<<2)&15);const KH1Sampler *sm=k?&k->d.sampler:0;
-            part=3;bound_texture=0;view[0]=view[1]=1;sampled=0;using_pal_rb=0;
-            if(c->src){Target *s=c->src<=KH1_CMD_TARGETS?&tgt[c->src-1]:0;if(!s || !s->mem)break;pend_flush(s);if(c->wtex)w=s->w;if(s==cur){int ok=snapshot_of(s);glBindFramebuffer(GL_FRAMEBUFFER,cur->fbo);if(!ok)break;s=&snapshot;}bound_texture=s->texture;{f32 sc=s->sc>0.0f?s->sc:1.0f;view[0]=c->wtex?1.0f:(f32)w*sc/s->w;view[1]=(f32)h*sc/s->h;}sampled=s;}
-            else{Texture *m=c->slot>=0 && c->slot<KH1_TEXCACHE_SLOTS?&tex[c->slot]:loose_texture(c->tex0_lo,c->tex0_hi);if(!m || !m->id || m->lo!=c->tex0_lo || m->w!=w || m->h!=h)break;bound_texture=m->id;glBindTexture(GL_TEXTURE_2D,bound_texture);if(kh1_texfmt_of(m->psm)>=KH1_TEXFMT_P8){void *p=c->pslot>=0 && (u32)c->pslot==pal_rb_slot?pal_rb:c->pslot>=0 && c->pslot<KH1_PALCACHE_SLOTS?pal[c->pslot]:0;if(!p){bound_texture=0;break;}using_pal_rb=p==pal_rb;vglTexturePalettePointer(GL_TEXTURE_2D,p);}}
-            glBindTexture(GL_TEXTURE_2D,bound_texture);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,sm && sm->linear?GL_LINEAR:GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,sm && sm->linear?GL_LINEAR:GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,sm && sm->u.addr!=KH1_ADDR_CLAMP?GL_REPEAT:GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,sm && sm->v.addr!=KH1_ADDR_CLAMP?GL_REPEAT:GL_CLAMP_TO_EDGE);break;}
-        case KH1_GXM_SET_REGION:if(cur)glScissor(c->sx0,c->sy0,c->sx1-c->sx0,c->sy1-c->sy0);break;
-        case KH1_GXM_SET_UNIFORMS:u=(const f32 *)(ub+c->uoff);break;
-        case KH1_GXM_DRAW:{
-            GLuint texture=bound_texture;u32 stride=vi>=KH1_VERT_SKIN?KH1_VTX_SKIN_STRIDE:32,offset=c->v0*32,q;f32 texview[4];part=3;
-            if(!cur || !pk || !prog || !u || !xf){skip("draw state or shader");break;}
-            if(!c->nv || c->cls==KH1_PA_NONE)break;
-            if(c->nmat>KH1_NAT_MATS || (!!c->nmat)!=(vi>=KH1_VERT_NAT) || (k && k->mlo>c->nmat)){skip("matrix bounds");break;}
-            memcpy(texview,view,sizeof view);
-            if(c->stencil==2){int ok=snapshot_of(cur);glBindFramebuffer(GL_FRAMEBUFFER,cur->fbo);if(!ok){skip("DATE snapshot");break;}texture=snapshot.texture;texview[0]=texview[1]=1;}
-            if(pk->shader.tex && !texture){skip("texture");break;}
-            if(!(k && k->xv) && (u64)offset+(u64)c->nv*stride>r->vring.head){skip("vertex bounds");break;}
-            if(k && k->xi32 && (u64)offset+(u64)c->nv*4>r->vring.head){skip("index bounds");break;}
-            /* A readback may have ended this pass; subsequent draws need a new fence epoch. */
-            if(scene_done(cur->used))cur->used=++scene_no;
-            if(c->stencil==2)snapshot.used=scene_no;
-            if(c->stencil!=2 && pk->shader.tex){if(sampled)sampled->used=scene_no;if(using_pal_rb)pal_rb_used=scene_no;}
-            if(st_prog!=prog->id){glUseProgram(prog->id);glUniform1i(prog->sampler,0);st_prog=prog->id;}
-            if(st_pk!=pk || st_z!=zbound){pipeline(pk,zbound);st_pk=pk;st_z=zbound;}
-            if(st_stencil!=c->stencil){stencil(c->stencil);st_stencil=c->stencil;}
-            {int cull=c->nmat && c->cull?(c->cull==KH1_NAT_CULL_CCW?1:2):0;
-             if(st_cull!=cull){if(cull){glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(cull==1?GL_CCW:GL_CW);}else glDisable(GL_CULL_FACE);st_cull=cull;}}
-            if(texture)glBindTexture(GL_TEXTURE_2D,texture);
-            uni4(prog,0,prog->view,texview);uni4(prog,1,prog->xf,xf);uni4(prog,2,prog->fxf,xf);
-            for(q=0;q<4;q++)uni4(prog,3+q,prog->u[q],u+q*4);
-            if(c->nmat){u32 lo=k?k->mlo:0;if(!prog->um_ok[lo]){char name[32];snprintf(name,sizeof name,"u_m[%u]",lo*4);prog->um[lo]=glGetUniformLocation(prog->id,name);prog->um_ok[lo]=1;}glUniform4fv(prog->um[lo],(c->nmat-lo)*4,(const f32 *)(ub+c->moff));}
-            if(k && k->xv){attributes(vi,(u32)((const u8 *)k->xv-kh1_natvb_mem),native_vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,k->xi32?ring_vbo:native_vbo);glDrawElements(GL_TRIANGLES,c->nv,k->xi32?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT,(const void *)(k->xi32?offset:(u32)((const u8 *)k->xi-kh1_natvb_mem)));kh1_vita_natvb_draws++;}
-            else{attributes(vi,offset,ring_vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glDrawArrays(c->cls==KH1_PA_LINES?GL_LINES:c->cls==KH1_PA_POINTS?GL_POINTS:GL_TRIANGLES,0,c->nv);}
-            draws++;kh1_vita_rt_draws[scene_rt]++;break;}
-        default:skip("unknown recorder operation");break;
-        }
-        {u32 dt=(u32)(sceKernelGetProcessTimeWide()-t);kh1_vita_us_part[part]+=dt;if(c->op<KH1_GXM_OPS){kh1_vita_op_us[c->op]+=dt;kh1_vita_op_n[c->op]++;}}
+    const u8 *ub = r->uring.base + r->uring.cur * r->uring.slot,
+             *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
+    const f32 *u = 0, *xf = 0;
+    const KH1PipeKey *pk = 0;
+    Program *prog = 0;
+    Target *cur = 0;
+    GLuint bound_texture = 0;
+    f32 view[4] = { 1, 1, 0, 0 };
+    u32 i, vi = 0, pal_rb_slot = ~0u, pal_rb_used = 0;
+    Target *sampled = 0;
+    int zbound = 0, using_pal_rb = 0;
+    SceUInt64 started, scene_t0 = 0;
+    u32 scene_rt = 7;
+    if (!ready)
+        return;
+    kh1_vgl_lock();
+    started = sceKernelGetProcessTimeWide();
+    kh1_gxm_frame(&rec, r);
+    kh1_vita_us_part[0] += (u32)(sceKernelGetProcessTimeWide() - started);
+    if (!rec.n && kh1_vita_present_direct) {
+        frames++;
+        kh1_vgl_unlock();
+        return;
     }
-    if(display>=0 && tgt[display].pend)pend_flush(&tgt[display]);
-    glFlush();fence_scenes();frames++;kh1_vita_us_gpu+=(u32)(sceKernelGetProcessTimeWide()-started);kh1_vgl_unlock();
+    finish_at(0);
+    shot();
+    state_reset();
+    {
+        static u32 seq;
+        if (seq)
+            kh1_natvb_publish(seq);
+        seq = r->xseq;
+    }
+    pend_gpu_allow = 1;
+    pend_flush(0);
+    pend_gpu_allow = 0;
+    loose_frame++;
+    gxm_frame_no++;
+    if (r->vring.head > KH1_RING_VERTEX_BYTES) {
+        skip("vertex ring overflow");
+        kh1_vgl_unlock();
+        return;
+    }
+    {
+        static u32 vbytes;
+        SceUInt64 t = sceKernelGetProcessTimeWide();
+        memcpy(ring_data, vsrc, r->vring.head);
+        kh1_vita_us_part[1] += (u32)(sceKernelGetProcessTimeWide() - t);
+        vbytes += r->vring.head;
+        kh1_vita_vcopy_kib += vbytes >> 10;
+        vbytes &= 1023;
+    }
+    for (i = 0; i < rec.n; i++) {
+        const KH1GxmCall *c = &rec.call[i];
+        const KH1Cmd *k = c->cmd < r->ncmd ? &r->cmd[c->cmd] : 0;
+        SceUInt64 t = sceKernelGetProcessTimeWide();
+        u32 part = 4;
+        switch (c->op) {
+            case KH1_GXM_BEGIN_SCENE: {
+                u32 j, need = 0,
+                       group = c->depth < KH1_DS_SHADOW + 1 ? c->depth : 0;
+                part = 2;
+                for (j = i + 1;
+                     j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
+                    ;
+                /* Disposable depth passes must not overwrite the persistent GS
+                 * group. */
+                if (c->depth != KH1_DS_NONE && c->dload != KH1_LOAD_LOAD &&
+                    j < rec.n && rec.call[j].dstore == KH1_STORE_DISCARD)
+                    group = KH1_DS_NONE;
+                cur = target(c->tgt, c->rt, c->w, c->h);
+                if (!cur) {
+                    skip("target");
+                    break;
+                }
+                cur->sc = c->rt == KH1_RT_MAIN || c->rt == KH1_RT_DISPLAY ||
+                                  c->rt == KH1_RT_ZCOLOR
+                              ? kh1_render_scale
+                              : 1.0f;
+                if (cur->pend)
+                    need |= 1u << c->tgt;
+                for (j = i + 1;
+                     j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
+                    if (rec.call[j].op == KH1_GXM_SET_TEXTURE &&
+                        rec.call[j].src && rec.call[j].src <= KH1_CMD_TARGETS &&
+                        tgt[rec.call[j].src - 1].pend)
+                        need |= 1u << (rec.call[j].src - 1);
+                if (need) {
+                    pend_scene_tgt = c->tgt;
+                    pend_gpu_allow = 1;
+                    pend_flush_sel(need, 1);
+                    pend_gpu_allow = 0;
+                    pend_scene_tgt = ~0u;
+                }
+                glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+                if (!vglBindSharedDepthBuffer(cur->fbo, group, c->w, c->h)) {
+                    skip("shared depth allocation");
+                    cur = 0;
+                    break;
+                }
+                glViewport(0, 0, cur->w, cur->h);
+                glDepthRangef(-1, 1); /* Native Cg writes GXM's 0..w clip Z. */
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(0, 0, cur->w, cur->h);
+                glDisable(GL_CULL_FACE);
+                st_cull = 0;
+                xf = (const f32 *)(ub + c->uoff);
+                zbound = c->depth != KH1_DS_NONE;
+                cur->drawn = 1;
+                cur->used = ++scene_no;
+                if (cur->rt == KH1_RT_DISPLAY)
+                    display = c->tgt;
+                scenes++;
+                scene_t0 = t;
+                scene_rt = cur->rt < 8 ? cur->rt : 7;
+                kh1_vita_rt_n[scene_rt]++;
+                pk = 0;
+                prog = 0;
+                bound_texture = 0;
+                sampled = 0;
+                using_pal_rb = 0;
+                break;
+            }
+            case KH1_GXM_END_SCENE:
+                part = 2;
+                glFlush();
+                fence_scenes();
+                cur = 0;
+                if (scene_t0) {
+                    kh1_vita_rt_us[scene_rt] +=
+                        (u32)(sceKernelGetProcessTimeWide() - scene_t0);
+                    scene_t0 = 0;
+                }
+                break;
+            case KH1_GXM_TEX_UPLOAD:
+                if (c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS)
+                    texture_store(&tex[c->slot], c->tex0_lo, c->tex0_hi,
+                                  kh1_pipes_frame_texels(c->slot));
+                break;
+            case KH1_GXM_PAL_FILL:
+                if (c->slot >= 0 && c->slot < KH1_PALCACHE_SLOTS &&
+                    kh1_pipes_frame_pal(c->slot))
+                    memcpy(pal[c->slot], kh1_pipes_frame_pal(c->slot), 1024);
+                break;
+            case KH1_GXM_PAL_READBACK: {
+                Target *s =
+                    c->src && c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
+                u32 e;
+                if (!s || !s->mem)
+                    break;
+                pend_flush(s);
+                wait_scene(s->used > pal_rb_used ? s->used : pal_rb_used, 2);
+                for (e = 0; e < 256; e++) {
+                    u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1, g = 0;
+                    if ((p >> 4) < s->h && (p & 15) < s->w)
+                        g = ((u32 *)s->mem)[(p >> 4) * s->stride + (p & 15)];
+                    pal_rb[e] = (g & 0xffffff) | kh1_blend_load_alpha(g >> 24)
+                                                     << 24;
+                }
+                pal_rb_slot = c->slot;
+                break;
+            }
+            case KH1_GXM_TARGET_UPLOAD:
+                if (c->tgt && c->tgt <= KH1_CMD_TARGETS && k &&
+                    tgt[c->tgt - 1].mem)
+                    pend_add(&tgt[c->tgt - 1], r->tgt[c->tgt - 1], &k->x, c->dx,
+                             c->dy, c->w, c->h);
+                break;
+            case KH1_GXM_BLIT: {
+                Target *s = c->src && c->src <= KH1_CMD_TARGETS
+                                ? &tgt[c->src - 1]
+                                : 0,
+                       *d = c->tgt && c->tgt <= KH1_CMD_TARGETS
+                                ? &tgt[c->tgt - 1]
+                                : 0;
+                u32 y, w;
+                if (!d || !d->mem || !k)
+                    break;
+                if (!s || !s->mem) {
+                    pend_add(d, r->tgt[c->tgt - 1], &k->x, c->dx, c->dy, c->w,
+                             c->h);
+                    break;
+                }
+                pend_flush(0);
+                wait_scene(s->used > d->used ? s->used : d->used, 3);
+                for (y = 0; y < c->h; y++) {
+                    u32 sx = k->x.sx, sy = k->x.sy + y;
+                    if (sy >= s->h || c->dy + y >= d->h || sx >= s->w ||
+                        c->dx >= d->w)
+                        continue;
+                    w = c->w;
+                    if (sx + w > s->w)
+                        w = s->w - sx;
+                    if (c->dx + w > d->w)
+                        w = d->w - c->dx;
+                    memmove((u32 *)d->mem + (c->dy + y) * d->stride + c->dx,
+                            (u32 *)s->mem + sy * s->stride + sx, w * 4);
+                }
+                break;
+            }
+            case KH1_GXM_SET_PROGRAMS:
+                part = 3;
+                pk = c->pipe < rec.npipe ? &rec.pipe[c->pipe] : 0;
+                vi = c->vert;
+                prog = pk ? program_of(pk, vi) : 0;
+                break;
+            case KH1_GXM_SET_TEXTURE: {
+                u32 w = 1u << (c->tex0_lo >> 26 & 15),
+                    h = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
+                const KH1Sampler *sm = k ? &k->d.sampler : 0;
+                part = 3;
+                bound_texture = 0;
+                view[0] = view[1] = 1;
+                sampled = 0;
+                using_pal_rb = 0;
+                if (c->src) {
+                    Target *s =
+                        c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
+                    if (!s || !s->mem)
+                        break;
+                    pend_flush(s);
+                    if (c->wtex)
+                        w = s->w;
+                    if (s == cur) {
+                        int ok = snapshot_of(s);
+                        glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+                        if (!ok)
+                            break;
+                        s = &snapshot;
+                    }
+                    bound_texture = s->texture;
+                    {
+                        f32 sc = s->sc > 0.0f ? s->sc : 1.0f;
+                        view[0] = c->wtex ? 1.0f : (f32)w * sc / s->w;
+                        view[1] = (f32)h * sc / s->h;
+                    }
+                    sampled = s;
+                } else {
+                    Texture *m = c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS
+                                     ? &tex[c->slot]
+                                     : loose_texture(c->tex0_lo, c->tex0_hi);
+                    if (!m || !m->id || m->lo != c->tex0_lo || m->w != w ||
+                        m->h != h)
+                        break;
+                    bound_texture = m->id;
+                    glBindTexture(GL_TEXTURE_2D, bound_texture);
+                    if (kh1_texfmt_of(m->psm) >= KH1_TEXFMT_P8) {
+                        void *p =
+                            c->pslot >= 0 && (u32)c->pslot == pal_rb_slot
+                                ? pal_rb
+                            : c->pslot >= 0 && c->pslot < KH1_PALCACHE_SLOTS
+                                ? pal[c->pslot]
+                                : 0;
+                        if (!p) {
+                            bound_texture = 0;
+                            break;
+                        }
+                        using_pal_rb = p == pal_rb;
+                        vglTexturePalettePointer(GL_TEXTURE_2D, p);
+                    }
+                }
+                glBindTexture(GL_TEXTURE_2D, bound_texture);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                                sm && sm->linear ? GL_LINEAR : GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                                sm && sm->linear ? GL_LINEAR : GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+                                sm && sm->u.addr != KH1_ADDR_CLAMP
+                                    ? GL_REPEAT
+                                    : GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+                                sm && sm->v.addr != KH1_ADDR_CLAMP
+                                    ? GL_REPEAT
+                                    : GL_CLAMP_TO_EDGE);
+                break;
+            }
+            case KH1_GXM_SET_REGION:
+                if (cur)
+                    glScissor(c->sx0, c->sy0, c->sx1 - c->sx0, c->sy1 - c->sy0);
+                break;
+            case KH1_GXM_SET_UNIFORMS:
+                u = (const f32 *)(ub + c->uoff);
+                break;
+            case KH1_GXM_DRAW: {
+                GLuint texture = bound_texture;
+                u32 stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : 32,
+                    offset = c->v0 * 32, q;
+                f32 texview[4];
+                part = 3;
+                if (!cur || !pk || !prog || !u || !xf) {
+                    skip("draw state or shader");
+                    break;
+                }
+                if (!c->nv || c->cls == KH1_PA_NONE)
+                    break;
+                if (c->nmat > KH1_NAT_MATS ||
+                    (!!c->nmat) != (vi >= KH1_VERT_NAT) ||
+                    (k && k->mlo > c->nmat)) {
+                    skip("matrix bounds");
+                    break;
+                }
+                memcpy(texview, view, sizeof view);
+                if (c->stencil == 2) {
+                    int ok = snapshot_of(cur);
+                    glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+                    if (!ok) {
+                        skip("DATE snapshot");
+                        break;
+                    }
+                    texture = snapshot.texture;
+                    texview[0] = texview[1] = 1;
+                }
+                if (pk->shader.tex && !texture) {
+                    skip("texture");
+                    break;
+                }
+                if (!(k && k->xv) &&
+                    (u64)offset + (u64)c->nv * stride > r->vring.head) {
+                    skip("vertex bounds");
+                    break;
+                }
+                if (k && k->xi32 &&
+                    (u64)offset + (u64)c->nv * 4 > r->vring.head) {
+                    skip("index bounds");
+                    break;
+                }
+                /* A readback may have ended this pass; subsequent draws need a
+                 * new fence epoch. */
+                if (scene_done(cur->used))
+                    cur->used = ++scene_no;
+                if (c->stencil == 2)
+                    snapshot.used = scene_no;
+                if (c->stencil != 2 && pk->shader.tex) {
+                    if (sampled)
+                        sampled->used = scene_no;
+                    if (using_pal_rb)
+                        pal_rb_used = scene_no;
+                }
+                if (st_prog != prog->id) {
+                    glUseProgram(prog->id);
+                    glUniform1i(prog->sampler, 0);
+                    st_prog = prog->id;
+                }
+                if (st_pk != pk || st_z != zbound) {
+                    pipeline(pk, zbound);
+                    st_pk = pk;
+                    st_z = zbound;
+                }
+                if (st_stencil != c->stencil) {
+                    stencil(c->stencil);
+                    st_stencil = c->stencil;
+                }
+                {
+                    int cull = c->nmat && c->cull
+                                   ? (c->cull == KH1_NAT_CULL_CCW ? 1 : 2)
+                                   : 0;
+                    if (st_cull != cull) {
+                        if (cull) {
+                            glEnable(GL_CULL_FACE);
+                            glCullFace(GL_BACK);
+                            glFrontFace(cull == 1 ? GL_CCW : GL_CW);
+                        } else
+                            glDisable(GL_CULL_FACE);
+                        st_cull = cull;
+                    }
+                }
+                if (texture)
+                    glBindTexture(GL_TEXTURE_2D, texture);
+                uni4(prog, 0, prog->view, texview);
+                uni4(prog, 1, prog->xf, xf);
+                uni4(prog, 2, prog->fxf, xf);
+                for (q = 0; q < 4; q++)
+                    uni4(prog, 3 + q, prog->u[q], u + q * 4);
+                if (c->nmat) {
+                    u32 lo = k ? k->mlo : 0;
+                    if (!prog->um_ok[lo]) {
+                        char name[32];
+                        snprintf(name, sizeof name, "u_m[%u]", lo * 4);
+                        prog->um[lo] = glGetUniformLocation(prog->id, name);
+                        prog->um_ok[lo] = 1;
+                    }
+                    glUniform4fv(prog->um[lo], (c->nmat - lo) * 4,
+                                 (const f32 *)(ub + c->moff));
+                }
+                if (k && k->xv) {
+                    attributes(vi, (u32)((const u8 *)k->xv - kh1_natvb_mem),
+                               native_vbo);
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
+                                 k->xi32 ? ring_vbo : native_vbo);
+                    glDrawElements(
+                        GL_TRIANGLES, c->nv,
+                        k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                        (const void *)(k->xi32 ? offset
+                                               : (u32)((const u8 *)k->xi -
+                                                       kh1_natvb_mem)));
+                    kh1_vita_natvb_draws++;
+                } else {
+                    attributes(vi, offset, ring_vbo);
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+                    glDrawArrays(c->cls == KH1_PA_LINES    ? GL_LINES
+                                 : c->cls == KH1_PA_POINTS ? GL_POINTS
+                                                           : GL_TRIANGLES,
+                                 0, c->nv);
+                }
+                draws++;
+                kh1_vita_rt_draws[scene_rt]++;
+                break;
+            }
+            default:
+                skip("unknown recorder operation");
+                break;
+        }
+        {
+            u32 dt = (u32)(sceKernelGetProcessTimeWide() - t);
+            kh1_vita_us_part[part] += dt;
+            if (c->op < KH1_GXM_OPS) {
+                kh1_vita_op_us[c->op] += dt;
+                kh1_vita_op_n[c->op]++;
+            }
+        }
+    }
+    if (display >= 0 && tgt[display].pend)
+        pend_flush(&tgt[display]);
+    glFlush();
+    fence_scenes();
+    frames++;
+    kh1_vita_us_gpu += (u32)(sceKernelGetProcessTimeWide() - started);
+    kh1_vgl_unlock();
 }
 void kh1_vita_gxm_latch(void) {
     static unsigned picture;
-    Target *d;u32 y;
-    kh1_vgl_lock();d=display>=0?&tgt[display]:0;
-    if(d && d->mem){
+    Target *d;
+    u32 y;
+    kh1_vgl_lock();
+    d = display >= 0 ? &tgt[display] : 0;
+    if (d && d->mem) {
         if (kh1_vgl_should_sample(++picture)) {
             finish_at(0);
-            kh1_vgl_sample_rgb("game target", picture, d->mem, d->w, d->h, d->stride);
+            kh1_vgl_sample_rgb("game target", picture, d->mem, d->w, d->h,
+                               d->stride);
         }
-        if(kh1_vita_present_direct)fresh=1;
-        else{finish_at(0);if(target_make(&shown,d->rt,d->w,d->h)){for(y=0;y<d->h;y++)memcpy(shown.mem+y*shown.stride*4,d->mem+y*d->stride*4,d->w*4);fresh=1;}}
+        if (kh1_vita_present_direct)
+            fresh = 1;
+        else {
+            finish_at(0);
+            if (target_make(&shown, d->rt, d->w, d->h)) {
+                for (y = 0; y < d->h; y++)
+                    memcpy(shown.mem + y * shown.stride * 4,
+                           d->mem + y * d->stride * 4, d->w * 4);
+                fresh = 1;
+            }
+        }
     }
     kh1_vgl_unlock();
 }
-int kh1_vita_gxm_fresh(void){return fresh || display<0;}
-int kh1_vita_gxm_present(f32 x,f32 y,f32 w,f32 h){Target *d=!kh1_vita_present_direct && shown.mem?&shown:display>=0?&tgt[display]:0;if(!ready || !d || !d->mem)return 0;kh1_vgl_ui_quad(d->texture,x,y,w,h,0,0,1,1,0xffffffffu,1);fresh=0;return 1;}
-int kh1_vita_gxm_ready(void){return ready;}
-const void *kh1_vita_gxm_target(u32 rt,u32 *w,u32 *h,u32 *stride){s32 i;for(i=KH1_CMD_TARGETS-1;i>=0;i--)if(tgt[i].mem && tgt[i].drawn && tgt[i].rt==rt){finish_at(2);*w=tgt[i].w;*h=tgt[i].h;*stride=tgt[i].stride;return tgt[i].mem;}return 0;}
-void kh1_vita_gxm_stats(u32 *f,u32 *d,u32 *s,u32 *sc){*f=frames;*d=draws;*s=skipped;*sc=scenes;}
-int kh1_vita_gxm_init(void){
+int kh1_vita_gxm_fresh(void) { return fresh || display < 0; }
+int kh1_vita_gxm_present(f32 x, f32 y, f32 w, f32 h) {
+    Target *d = !kh1_vita_present_direct && shown.mem ? &shown
+                : display >= 0                        ? &tgt[display]
+                                                      : 0;
+    if (!ready || !d || !d->mem)
+        return 0;
+    kh1_vgl_ui_quad(d->texture, x, y, w, h, 0, 0, 1, 1, 0xffffffffu, 1);
+    fresh = 0;
+    return 1;
+}
+int kh1_vita_gxm_ready(void) { return ready; }
+const void *kh1_vita_gxm_target(u32 rt, u32 *w, u32 *h, u32 *stride) {
+    s32 i;
+    for (i = KH1_CMD_TARGETS - 1; i >= 0; i--)
+        if (tgt[i].mem && tgt[i].drawn && tgt[i].rt == rt) {
+            finish_at(2);
+            *w = tgt[i].w;
+            *h = tgt[i].h;
+            *stride = tgt[i].stride;
+            return tgt[i].mem;
+        }
+    return 0;
+}
+void kh1_vita_gxm_stats(u32 *f, u32 *d, u32 *s, u32 *sc) {
+    *f = frames;
+    *d = draws;
+    *s = skipped;
+    *sc = scenes;
+}
+int kh1_vita_gxm_init(void) {
     u32 i;
-    kh1_vita_log("kh1-vgl: backend vitaGL, all 12 recorder operations enabled; legacy GXM renderer excluded\n");
-    if(kh1_vita_shadertest)kh1_vita_log("kh1-vgl: shadertest ignored under vitaGL\n");
-    if(kh1_vita_shacc_ext!=1)kh1_vita_log("kh1-vgl: shacc_ext ignored under vitaGL\n");
-    if(kh1_vita_shacc_restart)kh1_vita_log("kh1-vgl: shacc_restart ignored under vitaGL\n");
-    for(i=0;i<KH1_VERT_VARIANTS;i++){if(!kh1_shader_vert_cg(i,shader_text,sizeof shader_text))return -1;vertex_shader[i]=compile_shader(GL_CG_VERTEX_SHADER_EXT,shader_text);if(!vertex_shader[i])return -1;}
-    kh1_vita_gxm_native_ok=kh1_vita_gxm_skin_ok=1;
-    glGenBuffers(1,&ring_vbo);glBindBuffer(GL_ARRAY_BUFFER,ring_vbo);glBufferData(GL_ARRAY_BUFFER,KH1_RING_VERTEX_BYTES,0,GL_DYNAMIC_DRAW);ring_data=vglGetBufferDataPointer(GL_ARRAY_BUFFER);
-    if(kh1_natvb && kh1_vita_natvb_mb){glGenBuffers(1,&native_vbo);glBindBuffer(GL_ARRAY_BUFFER,native_vbo);glBufferData(GL_ARRAY_BUFFER,kh1_vita_natvb_mb<<20,0,GL_DYNAMIC_DRAW);kh1_natvb_mem=vglGetBufferDataPointer(GL_ARRAY_BUFFER);kh1_natvb_bytes=kh1_vita_natvb_mb<<20;kh1_natvb_fenced=1;}
-    /* as gxm.c: no GPU memory for the arena turns natvb off instead of failing the renderer */
-    if(kh1_natvb && kh1_vita_natvb_mb && !kh1_natvb_mem){kh1_vita_log("kh1-vgl: no GPU memory for natvb's %u MiB: natvb is off\n",kh1_vita_natvb_mb);kh1_natvb=0;kh1_natvb_bytes=0;kh1_natvb_fenced=0;}
-    for(i=0;i<KH1_PALCACHE_SLOTS;i++){pal[i]=vglForceAllocAligned(64,1024,GL_TRUE);if(!pal[i])return -1;}
-    pal_rb=vglForceAllocAligned(64,1024,GL_TRUE);if(!pal_rb || !ring_data)return -1;
-    if(kh1_vita_gputime)kh1_vita_log("kh1-vgl: gputime=1: the GPU's busy time from the scene fence, polled (no per-scene times through GL)\n");
-    kh1_vita_log("kh1-vgl: uploads into targets still in use: %s\n",kh1_vita_pendgpu?"drawn by the GPU from a staging copy (pendgpu=1)":"written by the CPU after a wait (pendgpu=0)");
-    kh1_gxm_clear(&rec);ready=1;return 0;
+    kh1_vita_log("kh1-vgl: backend vitaGL, all 12 recorder operations enabled; "
+                 "legacy GXM renderer excluded\n");
+    if (kh1_vita_shadertest)
+        kh1_vita_log("kh1-vgl: shadertest ignored under vitaGL\n");
+    if (kh1_vita_shacc_ext != 1)
+        kh1_vita_log("kh1-vgl: shacc_ext ignored under vitaGL\n");
+    if (kh1_vita_shacc_restart)
+        kh1_vita_log("kh1-vgl: shacc_restart ignored under vitaGL\n");
+    for (i = 0; i < KH1_VERT_VARIANTS; i++) {
+        if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text))
+            return -1;
+        vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text);
+        if (!vertex_shader[i])
+            return -1;
+    }
+    kh1_vita_gxm_native_ok = kh1_vita_gxm_skin_ok = 1;
+    glGenBuffers(1, &ring_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);
+    glBufferData(GL_ARRAY_BUFFER, KH1_RING_VERTEX_BYTES, 0, GL_DYNAMIC_DRAW);
+    ring_data = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
+    if (kh1_natvb && kh1_vita_natvb_mb) {
+        glGenBuffers(1, &native_vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, native_vbo);
+        glBufferData(GL_ARRAY_BUFFER, kh1_vita_natvb_mb << 20, 0,
+                     GL_DYNAMIC_DRAW);
+        kh1_natvb_mem = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
+        kh1_natvb_bytes = kh1_vita_natvb_mb << 20;
+        kh1_natvb_fenced = 1;
+    }
+    /* as gxm.c: no GPU memory for the arena turns natvb off instead of failing
+     * the renderer */
+    if (kh1_natvb && kh1_vita_natvb_mb && !kh1_natvb_mem) {
+        kh1_vita_log(
+            "kh1-vgl: no GPU memory for natvb's %u MiB: natvb is off\n",
+            kh1_vita_natvb_mb);
+        kh1_natvb = 0;
+        kh1_natvb_bytes = 0;
+        kh1_natvb_fenced = 0;
+    }
+    for (i = 0; i < KH1_PALCACHE_SLOTS; i++) {
+        pal[i] = vglForceAllocAligned(64, 1024, GL_TRUE);
+        if (!pal[i])
+            return -1;
+    }
+    pal_rb = vglForceAllocAligned(64, 1024, GL_TRUE);
+    if (!pal_rb || !ring_data)
+        return -1;
+    if (kh1_vita_gputime)
+        kh1_vita_log("kh1-vgl: gputime=1: the GPU's busy time from the scene "
+                     "fence, polled (no per-scene times through GL)\n");
+    kh1_vita_log("kh1-vgl: uploads into targets still in use: %s\n",
+                 kh1_vita_pendgpu
+                     ? "drawn by the GPU from a staging copy (pendgpu=1)"
+                     : "written by the CPU after a wait (pendgpu=0)");
+    kh1_gxm_clear(&rec);
+    ready = 1;
+    return 0;
 }
