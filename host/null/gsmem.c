@@ -108,7 +108,9 @@ static u32 only_pg[16];
 static u32 at_pool[AT_POOL], at_used, at_n;
 /* session 137: with each, the bytes the last whole upload there brought (dlen 0: none) at doff in
  * same_pool, seq when it ended and the pages the rectangle spans (kh1_gsmem_image_same) */
-static struct { u32 psm, bp, bw, x, y, w, h, off, doff, dlen, stamp, plo, phi, pg[16], gen, nob, hk, hs[2], kb; } at_key[AT_KEYS];
+static struct { u32 psm, bp, bw, x, y, w, h, off, doff, dlen, stamp, plo, phi, pg[16], gen, nob, hk, hs[2], kb, gh[2], ghok; } at_key[AT_KEYS];
+/* 2026-11-06: gh, the source hash of the bytes generation gen brought (ghok 1 when known), so a large upload matched by
+ * its generation finds its kept blocks (kb_*) without reading its source (kh1_gsmem_biggen) */
 /* 2026-11-04: hk 1 when the entry's bytes are known by their hash hs (src_hash) instead of a copy in same_pool; kb,
  * whether the rectangle's pixels fill whole blocks (0 not known yet, 1 yes, 2 no: the stored-block cache, kb_*) */
 /* 2026-10-31: nob 1 when the entry's bytes are not in same_pool (a large upload's, matched by gen alone) */
@@ -628,6 +630,13 @@ static const u32 *src_hash(const void *src, u32 bytes);
 static int kb_ok(u32 bytes);
 static int kb_try(const void *src, u32 bytes);
 static void kb_keep(const u32 *hs);
+static int kb_find(const u32 *hs);
+static void kb_apply(int e, const u32 *hs, u32 bytes);
+int kh1_gsmem_biggen = 1;
+u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
+
+static int bg_keep; /* the part store below ends by keeping its blocks */
+static u32 kb_e_n(int e);
 
 int kh1_gsmem_image_same(const void *src, u32 bytes) {
     u32 p, bits, k, newer = 0, kept;
@@ -651,6 +660,22 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
             page_drawn[p] &= ~bits;
             marks++;
         }
+    if (newer && kh1_gsmem_biggen && kh1_gsmem_image_gen && at_key[k].ghok && !only_on && kb_ok(bytes)) {
+        /* 2026-11-06 (the Dive's large uploads into the slot capture's pages, ~0.3 s of the GS worker a window on a
+         * Vita, every one unchanged but its pages stored to since): the kept blocks by the generation's hash, the
+         * blocks still holding their bytes left alone, as kb_try; else the part store below, then its blocks kept */
+        u32 gh[2];
+        int e;
+        gh[0] = at_key[k].gh[0];
+        gh[1] = at_key[k].gh[1];
+        if ((e = kb_find(gh)) >= 0) {
+            kh1_gsmem_bg_hits++;
+            kh1_gsmem_bg_blocks += kb_e_n(e);
+            kb_apply(e, gh, bytes);
+            return 1;
+        }
+        bg_keep = 1;
+    }
     if (newer) {
         /* the pixels as kh1_gsmem_image takes them (load_image's pieces: the whole words, then the tail) */
         u32 words = bytes / 4, tail = 0;
@@ -666,6 +691,18 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
         }
         only_on = 0;
         if (trx.active) return 1; /* never: the rectangle's bytes are all there */
+        if (bg_keep) { /* the rectangle holds generation gen's bytes whole again: its blocks kept by gh */
+            u32 gh[2];
+            gh[0] = at_key[k].gh[0];
+            gh[1] = at_key[k].gh[1];
+            bg_keep = 0;
+            kh1_gsmem_bg_parts++;
+            if (kb_find(gh) < 0) {
+                u32 was = kh1_gsmem_kb_keeps;
+                kb_keep(gh);
+                kh1_gsmem_bg_keeps += kh1_gsmem_kb_keeps - was;
+            }
+        }
         at_key[k].stamp = seq; /* the rectangle holds the bytes again, as kh1_gsmem_image_kept leaves it */
         seq++;
         trx.key = -1;
@@ -719,7 +756,14 @@ void kh1_gsmem_image_kept(const void *src, u32 bytes) {
         }
         memcpy(same_pool + at_key[trx.key].doff, src, bytes);
     }
-    if (kb_ok(bytes)) kb_keep(src_hash(src, bytes)); /* 2026-11-04: the blocks it stored, kept by its hash */
+    at_key[trx.key].ghok = 0;
+    if (kb_ok(bytes)) {
+        const u32 *hs = src_hash(src, bytes);
+        kb_keep(hs); /* 2026-11-04: the blocks it stored, kept by its hash */
+        at_key[trx.key].gh[0] = hs[0]; /* 2026-11-06: and the generation's bytes known by it (kh1_gsmem_biggen) */
+        at_key[trx.key].gh[1] = hs[1];
+        at_key[trx.key].ghok = 1;
+    }
     at_key[trx.key].gen = kh1_gsmem_image_gen;
     at_key[trx.key].stamp = seq;
     seq++; /* session 146: a later store's wr_pg is newer than the stamp, whatever op makes it */
@@ -1166,7 +1210,6 @@ static u32 kb_put(u8 *d, const u8 *s) {
  * position and at_key entry as kh1_gsmem_image then kh1_gsmem_image_kept leave them; 0 to store it */
 static int kb_try(const void *src, u32 bytes) {
     const u32 *hs;
-    u32 i, k = (u32)trx.key, moved = 0;
     int e;
     if (only_on || !kb_ok(bytes)) return 0;
     hs = src_hash(src, bytes);
@@ -1174,6 +1217,17 @@ static int kb_try(const void *src, u32 bytes) {
         kh1_gsmem_kb_misses++;
         return 0;
     }
+    kb_apply(e, hs, bytes);
+    kh1_gsmem_kb_hits++;
+    kh1_gsmem_kb_blocks += kb_e[e].n;
+    return 1;
+}
+static u32 kb_e_n(int e) { return kb_e[e].n; }
+
+/* kept entry e (the upload in progress's rectangle, source hash hs) copied in: the counts, position and at_key entry
+ * as kh1_gsmem_image then kh1_gsmem_image_kept leave them */
+static void kb_apply(int e, const u32 *hs, u32 bytes) {
+    u32 i, k = (u32)trx.key, moved = 0;
     seq++; /* the upload's one piece (kh1_gsmem_image's) */
     for (i = 0; i < kb_e[e].n; i++) {
         u32 s = kb_e[e].first + i, b = kb_b[s], pg = b >> 5 & 511, ch;
@@ -1211,13 +1265,13 @@ static int kb_try(const void *src, u32 bytes) {
     at_key[k].hk = 1;
     at_key[k].hs[0] = hs[0];
     at_key[k].hs[1] = hs[1];
+    at_key[k].gh[0] = hs[0];
+    at_key[k].gh[1] = hs[1];
+    at_key[k].ghok = 1;
     at_key[k].gen = kh1_gsmem_image_gen;
     at_key[k].stamp = seq;
     seq++;
     trx.key = -1;
-    kh1_gsmem_kb_hits++;
-    kh1_gsmem_kb_blocks += kb_e[e].n;
-    return 1;
 }
 
 /* each block of the band from at on starts a block (2^lg units) and ends in it (b x bh pixels a block) */
@@ -2035,6 +2089,12 @@ int kh1_gsmem_snap_same(void) {
 
 void kh1_gsmem_snap_read_block(u32 b, u32 *out) {
     memcpy(out, snap_vm + (b & 0x3FFF) * 256, 256);
+}
+const u32 *kh1_gsmem_snap_block(u32 b) { return (const u32 *)(snap_vm + (b & 0x3FFF) * 256); }
+void kh1_gsmem_snap_prefetch(u32 b) {
+    const u8 *p = snap_vm + (b & 0x3FFF) * 256;
+    u32 o;
+    for (o = 0; o < 256; o += 32) __builtin_prefetch(p + o);
 }
 
 /* kh1_gsmem_read_rect's answer, from the copy.  Session 146: through read_rect's fast paths (its own split

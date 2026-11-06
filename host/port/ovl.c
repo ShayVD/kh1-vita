@@ -116,9 +116,24 @@ void PlatOvlLoaded(const char *name, void *buf, s32 size) {
         printf("kh1-ovl: %s loaded (%d bytes): no native C\n", name, (int)size);
 }
 
+/* KH1_HOST_TRACE >= 1 (2026-11-06): a line whenever the overlay entry's call or answer changes, so a run
+ * shows a summon's states (xs_*.x: 0 start, 1 still running?, 2 end) without a line every frame */
+extern int kh1_host_trace;
+unsigned long kh1_host_frame(void);
 int PlatOvlCall(int cmd, int arg, int *ret) {
+    static const void *lm;
+    static int lc = -1, lr;
     if (!current) return 0;
     *ret = current->entry(cmd, arg);
+#ifndef KH1_VITA /* the Vita's main.c logs its entry calls itself */
+    if (kh1_host_trace >= 1 && (lm != current || lc != cmd || lr != *ret)) {
+        printf("kh1-ovl: frame %lu: %s entry (%d, 0x%x) returned %d\n", kh1_host_frame(), current->file, cmd,
+               (unsigned)arg, *ret);
+        lm = current;
+        lc = cmd;
+        lr = *ret;
+    }
+#endif
     return 1;
 }
 

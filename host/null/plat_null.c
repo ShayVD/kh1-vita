@@ -17,6 +17,8 @@
 #include "platform/vu.h"
 #include "dmawalk.h"
 #include "gsregs.h"
+#include "gsqueue.h"
+#include "platform/vu1.h"
 
 /* the 16 KiB scratchpad (dma.h: PLAT_SPR_BASE / PLAT_SPR_END) */
 u8 PlatSpr[0x4000] ALIGNED(16);
@@ -65,6 +67,7 @@ int PlatCdMmode(int media) { return 0; }
 extern int kh1_host_stop_at_cdread;
 unsigned long kh1_host_frame(void);
 int PlatCdRead(unsigned int lsn, unsigned int sectors, void *buf, void *mode) {
+    kh1_walk_sync(KH1_WALK_SYNC_CD); /* 0.0.19: no walk still reads what the read may overwrite */
     if (kh1_cd_image_is_open()) {
         if (kh1_host_trace) printf("kh1-host: PlatCdRead lsn %u, %u sectors, frame %lu\n", lsn, sectors, kh1_host_frame());
         kh1_host_cd_reads++;
@@ -103,11 +106,25 @@ void PlatDmaSend(PlatDmaChan *ch, void *tag) {
     if (kh1_host_trace >= 2) null_dma_walk(n, ch->words[0], (u32)(unsigned long)tag);
     null_dmac_done(n);
 }
-/* include/platform/ovlsdk.h: the overlays' sceDmaSync(chan, mode, timeout); nothing is ever in flight */
+/* 0.0.19: the waits for the walker (kh1_walkq_sync) by reason, for the Vita's watchdog: a PlatGsSyncPath(0), a
+ * chain in the scratchpad or on a stack (walked here), the frame's pacing at the vblank, the GS side's own work on
+ * the game thread (image loads and stores, the view, the menu), a disc read, an overlay's sceDmaSync */
+u32 kh1_walk_sync_n[8], kh1_walk_sync_us[8];
+void kh1_walk_sync(int why) {
+    u32 t0;
+    if (!kh1_walkq_on || !kh1_walkq_producer()) return; /* (another thread: a disc read off the game thread) */
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    kh1_walkq_sync();
+    kh1_walk_sync_n[why & 7]++;
+    if (kh1_vu1_clock) kh1_walk_sync_us[why & 7] += kh1_vu1_clock() - t0;
+}
+/* include/platform/ovlsdk.h: the overlays' sceDmaSync(chan, mode, timeout); nothing is in flight once the walker is
+ * done */
 int PlatOvlDmaSync(void *ch, int mode, int timeout) {
     (void)ch;
     (void)mode;
     (void)timeout;
+    kh1_walk_sync(KH1_WALK_SYNC_OVL);
     return 0;
 }
 void PlatDmaPutStat(u32 v);
@@ -146,6 +163,8 @@ void kh1_null_image(int seg, unsigned long lo, u32 size) {
     img_lo[seg] = lo;
     img_hi[seg] = lo + size;
 }
+/* 0.0.19: on the walker, the stack test is against the game thread's stack where it put the walk */
+static unsigned long null_walk_sp;
 static const char *null_dma_where(u32 a, u32 n) {
     char local;
     unsigned long p = a, e = (unsigned long)a + n;
@@ -156,13 +175,45 @@ static const char *null_dma_where(u32 a, u32 n) {
     } else if (p >= (unsigned long)__executable_start && e <= (unsigned long)end)
         return "image";
     if (p >= (unsigned long)PlatSpr && e <= (unsigned long)PlatSpr + sizeof PlatSpr) return "spr";
-    if (p - (unsigned long)&local < 0x1000000) return "stack";
+    if (p - (null_walk_sp ? null_walk_sp : (unsigned long)&local) < 0x1000000) return "stack";
     /* session 147: any coroutine's stack in the Vita's pool, not only the walking one's part above its frame
      * (from 3d-zh on a Vita a title chain at 0x84620c40 sat below it, ~1 send a frame dropped) */
     if (kh1_costack_owns(p, n)) return "stack";
     return 0;
 }
-static void null_dma_walk(int ch, u32 chcr, u32 tadr) { kh1_dma_walk(ch, chcr, tadr, null_dma_where); }
+static void w_walk(const u32 *a, const u32 *d, u32 n) {
+    (void)d;
+    (void)n;
+    kh1_dma_sender = a[3];
+    null_walk_sp = a[4];
+    kh1_dma_walk((int)a[0], a[1], a[2], null_dma_where);
+    null_walk_sp = 0;
+}
+u32 kh1_walk_here_n; /* the sends walked on the game thread (a chain in the scratchpad or on a stack) */
+static void null_dma_walk(int ch, u32 chcr, u32 tadr) {
+    char local;
+    u32 a[5];
+    unsigned long p = tadr;
+    if (!kh1_walkq_on) {
+        kh1_dma_walk(ch, chcr, tadr, null_dma_where);
+        return;
+    }
+    /* a chain the game rewrites at once (the scratchpad) or that a return pops (a stack): walked now, the walker
+     * done first */
+    if ((p >= (unsigned long)PlatSpr && p < (unsigned long)PlatSpr + sizeof PlatSpr) ||
+        p - (unsigned long)&local < 0x1000000 || kh1_costack_owns(p, 16)) {
+        kh1_walk_sync(KH1_WALK_SYNC_HERE);
+        kh1_walk_here_n++;
+        kh1_dma_walk(ch, chcr, tadr, null_dma_where);
+        return;
+    }
+    a[0] = (u32)ch;
+    a[1] = chcr;
+    a[2] = tadr;
+    a[3] = kh1_dma_sender;
+    a[4] = (u32)(unsigned long)&local;
+    kh1_walkq_put(w_walk, a, 5, 0, 0);
+}
 void PlatVifPutErr(int n, u32 v) {}
 u32 PlatVif1GetStat(void) { return 0; }
 
@@ -198,7 +249,10 @@ int PlatGsSyncV(int mode) {
 }
 /* mode 1 is only the draw list's own wait (func_0015ea98, func_0015eb78), not a main-thread sync */
 int PlatGsSyncPath(int mode, unsigned short timeout) {
-    if (mode == 0) null_gs_send("PlatGsSyncPath(0)", 0);
+    if (mode == 0) {
+        null_gs_send("PlatGsSyncPath(0)", 0);
+        kh1_walk_sync(KH1_WALK_SYNC_PATH); /* 0.0.19: the paths idle: the walker done with every send so far */
+    }
     return 0;
 }
 /* the image loads and stores: host/null/gsimage.c (session 101) */
@@ -206,9 +260,14 @@ void PlatGsDefDispEnv(void *disp, short psm, short w, short h, short dx, short d
 void PlatGsPutDispEnv(void *disp) {}
 /* the draw environment's GIF packet (tag + NLOOP qwords), read like a chain's data under
  * KH1_HOST_TRACE >= 2 (session 80: the boot environment sets both contexts, renderer-spec 4.11) */
+static void w_drawenv(const u32 *a, const u32 *d, u32 n) {
+    (void)a;
+    kh1_dma_gif_direct(d, n);
+}
 void PlatGsPutDrawEnv(void *giftag) {
     null_gs_send("PlatGsPutDrawEnv", 1);
-    if (kh1_host_trace >= 2) kh1_dma_gif_direct((const u32 *)giftag, (((const u32 *)giftag)[0] & 0x7FFF) + 1);
+    if (kh1_host_trace >= 2) /* 0.0.19: the packet copied for the walker, in order with the sends */
+        kh1_walkq_put(w_drawenv, 0, 0, giftag, ((((const u32 *)giftag)[0] & 0x7FFF) + 1) * 16);
 }
 void PlatGsPutPmode(u64 v) {}
 void PlatGsPutDispfb1(u64 v) {}
@@ -407,6 +466,7 @@ void PlatGsListWait(void) {
 void kh1_gsq_sync(void);
 void kh1_pipes_view(s32 side16); /* host/null/pipes.c: the GPU recorder's targets take the view's width */
 void kh1_null_hud_wide(s32 m) { /* the margin in canvas sixteenths, kh1_view_side16 (session 95) */
+    kh1_walk_sync(KH1_WALK_SYNC_GS);
     kh1_gsq_sync(); /* session 141: kh1_gs_view writes the register file (host/null/gsqueue.h) */
     kh1_dma_hud_anchors(kh1_hud_anchors, kh1_hud_nanchors, (u32)(unsigned long)kh1_hud_staging,
                         kh1_hud_staging_size, m);

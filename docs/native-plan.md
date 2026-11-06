@@ -722,7 +722,7 @@ kh1_nat_tris, whose kh1_nat_once scratch (`sv`) the GPU thread uses at the same 
 thread's own expansion. kh1_natvb_check now expands each triangle itself on the game thread; rerun: 0 hits differed in
 145 K, pictures the same as natvb 0-2 (draw counts as natvb 1).
 
-**Not cached**: P0 / P4 (renderer A's map batches: one record a run, joined on the GPU thread into one draw per object
+**Not cached** (2026-11-06: P0 / P4 now are, see "Renderer A's map batches cached" below): P0 / P4 (renderer A's map batches: one record a run, joined on the GPU thread into one draw per object
 and pass; per-batch cached draws would multiply the draws, so it waits for stage 6's object-level hook), P13 (its parse
 reads VU memory), any run natchain does not read from the chain, and runs over 1,024 strip vertices.
 
@@ -790,6 +790,51 @@ pictures/s are ~24 in both. Kept as the default: fewer draws, no cost seen. An e
 frame 3,093 mid disc read with a crash dump (psp2core-1793629546, not analysed); the same build with natvbjoin=1
 and a later =0 attempt both ran to the end, so it is not taken as this change's.
 
+### Renderer A's map batches cached (2026-11-06, config.txt `natvbmap=1`, the default; host `KH1_HOST_NATVBMAP`)
+
+The last renderer A piece of stage 1. P0 / P4 were left out of natvb above because a cached batch was one draw of its
+own and the map has ~600 batches a picture. Now they go into the same arena with the GPU thread joining them.
+
+**Key and entry** (natdraw.c `kh1_natvb0_*`, vu1_draw.h `nd_0`): a batch whose four unpacks natchain holds (nc_a: the
+tag, positions, colours, ST) is keyed by the four unpacks' EE addresses, the vertex count, P0 or P4, vf31's four words
+(the colour scale baked into RGBA), F (the I register) and the colour / ST unpacks' USN bits and ST format. An entry
+holds put0's GPU vertex for every strip vertex once and both of kh1_nat_tris0's lists as 16-bit indices, the culled
+list first. Made at a key's second sighting, as natvb's. A hit hashes the four unpacks (natvb=2: one qword in 8, the
+tag whole; natvb 1 / 3 every word; a changed hash drops the entry), folds the run's one matrix from the registers as
+before, and hands over 8 qwords: P0's header, one stub record (`KH1_NAT_VB`; its second qword the vertices, the
+indices, the culled count | the double-sided count << 12, the sequence number) and the matrix. The idle PC and
+qw48.y are left as the parse leaves them. natvb=3 also parses each hit and compares its expanded lists (host:
+`natvbmap=` line, "hits differed from their parse").
+
+**Draws** (pipes.c `r_native_op`, cmdbuf.c `vb_join`): pipes.c already joins a map object's runs into one op when they
+share the matrix and header. For each of the two lists, the op's stubs go through kh1_cmd_native_vb with home 0, and
+from the second on the caller sets `KH1CmdRec.in_same` (the draw the last stub made or joined is still the list's last
+command): vb_join then appends the stub's indices as 32-bit ones with no matrices of its own. An op's uncached batches
+(the first two sightings) are listed and drawn as before between the stubs, so an object that mixes both kinds makes
+a draw or two more.
+
+**Checked**: vu1chain_test (natvb 1, 2, 3 with P0 / P4 canonicalised as both lists' vertices; flipped words drop
+entries; a swapped-winding mutation in the entry fails it), cmdbuf_test "natvbmap" (a same-matrix join with no
+uniform upload, no join without in_same or after another command). Host gxmcheck, en.iso, dive_en.txt to frame 9,000
+(the natvbjoin run's environment): all 72 GPU target hashes identical with natvbmap 0 and 1; 467,211 cached P0 / P4
+batches, 9,984 misses, 278 entries, none changed; draws a picture 0-9 higher in the map stretches.
+
+**Vita A/B (2026-11-06, Shay's Vita, hw_run.sh, dive_en.txt, `frames=11600`, natvbmap=0 then =1, one run each;
+averages over the watchdog windows, ms a window)**: both runs reached frame 11,600 with 0 bad DMA sends. Over the whole
+run 527 K cached P0 / P4 batches, 20 K misses, 272 entries, none changed; P0's time in the `vu1 programs` lines 14.7 s
+-> 7.9 s for the same ~499 K runs.
+
+| | natvbmap=0 | natvbmap=1 |
+|---|---|---|
+| map 4.2k-6.6k: pictures/s; recording; GPU thread; game thread; vu1 | 24.5; 2,188; 1,649; 1,790; 697 | **25.5; 1,624; 1,473; 1,608; 555** |
+| map 7.7k-9k: pictures/s; recording; GPU thread; game thread; vu1 | 28.5; 1,897; 1,692; 1,910; 760 | **29.8; 1,530; 1,472; 1,692; 561** |
+| fights 10k-11.5k (no P0): pictures/s; recording | 24.2; 1,231 | 24.3; 1,207 |
+
+In the map stretches the recording fell by ~0.4-0.55 s a window and the game thread by ~0.2 s. The frame rate rose only
+~1 picture/s, because the GS worker (~1.7 s a window) and sound are still busy. One run each, and hw runs are bimodal
+(see "The GPU thread's recording, split"), so the pictures/s are within the noise. The recording and vu1 drops are
+well outside it.
+
 ### P13's one-bone runs cached (2026-11-06, config.txt `natvb13=1`, off by default)
 
 Stage 1's last renderer B part: P13's skinned meshes. A host count (dive_en.txt to frame 8,000, 180 K P13 runs)
@@ -825,7 +870,7 @@ a window); pictures/s and the GPU thread unchanged (Dive 5k-8k 61 / 60 pictures 
 draws a window ~9,700 against ~5,400, because cached runs no longer join their neighbours. **So off by default**: the
 one-bone runs were already P13's cheap ones, and its cost is the 2-5-bone vertices summed on the CPU.
 
-**Next** (waits for the vitaGL renderer, since it is GPU-side): skinned entries, the vertices' bones' pre-weighted
+**Next** (GPU-side, so in the vitaGL renderer, host/vita/vitagl.c, since main 295b74f): skinned entries, the vertices' bones' pre-weighted
 positions and indices kept in GPU memory and summed in the vertex shader (natskin's KH1GpuVertSk for 2 bones, a 4-bone
 form for the 3-4-bone runs, 98 % of the runs with both), so a hit uploads only the bone palette. Their draws should join
 the cached draw before (vb_join with the vertex size) or the draw count rises as above.
@@ -990,6 +1035,40 @@ produced.
 - **Gain**: the game thread's ~0.4 s of waiting for the worker; one whole core for sound and headroom.
 - **Tested by**: worker-order digests replaced by recording-order digests over the Dive, the title, the menus
   and Destiny Islands; every gxmcheck picture identical to stage 6's.
+
+### Stage 7, first: the worker's map-stretch time is textures (2026-11-06)
+
+After natvbmap the GS worker is the busiest thread in the Dive's map stretches (~1.67 s a window), but averaging its
+`gs worker ops:` over the natvbmap=1 Vita log (frames 4,200-6,600) puts ~1.5 s of it in texture traffic: w_qwords
+(PATH2 image qwords) 424 ms, w_block 412, w_load 334, w_load_big 321. The rest is w_native_dir 167, w_kick 130,
+w_gpu_frame 64. Retiring the thread now would move those 1.5 s onto the game thread (~1.6 s) or the GPU thread
+(~1.5 s), so the texture side (stage 4's) comes first, on the CPU, with no gxm.c change.
+
+**Large uploads by their generation's kept blocks** (gsmem.c `kh1_gsmem_image_same`, config.txt `biggen=`, host
+`KH1_HOST_BIGGEN`, on by default): the Dive's ~104 large uploads a window are all unchanged (gsimage.c load_big
+matches them by generation), but their pages (the slot capture's, 0x3600) were stored to since, so each one went
+through the part store, pixel by pixel. Now an upload matched by its generation whose rectangle is whole blocks copies
+the blocks kept for that generation (the texblk pool, kb_*) by the source hash recorded when the generation's bytes
+were first stored, so the source is not read again. Blocks still holding their bytes are left alone, as in kb_try.
+With no kept entry it makes the part store as before, then keeps the blocks. The Vita watchdog logs
+`biggen=N: X large uploads from kept blocks (B blocks), P part stores (K of them kept)` a window.
+
+**Checked**: gsfast_test's new section (two whole-block slots sharing pages, uploads by generation and by bytes,
+draws and pixel writes between; biggen 0 and 1 leave the same pixels, marks, stamps, targets and signatures; NEON and
+plain C; a one-byte corruption of a copied block fails it).
+
+**Vita A/B (Shay's Vita, hw_run.sh, dive_en.txt, `frames=11600`, biggen=0 then =1, one run each, ms a window)**: both
+reached 11,600 with 0 bad DMA sends; with biggen=1 every large upload in the map came from kept blocks (0 part
+stores).
+
+| | biggen=0 | biggen=1 |
+|---|---|---|
+| map 4.2k-6.6k: w_load_big; gs worker; pictures/s | 399; 1,717; 29.4 | **210; 1,588**; 29.5 |
+| map 7.7k-9k: w_load_big; gs worker; pictures/s | 396; 1,734; 29.8 | **251; 1,597**; 29.8 |
+| fights 10k-11.5k: w_load_big; gs worker | 200; 1,381 | 124; 1,364 |
+
+The worker lost ~130 ms a window in the map; the frame rate did not move, since the game thread (~1.6 s) and the GPU
+thread (~1.47 s) are close behind. Next on the worker: w_qwords and w_block (~420 ms each in the map).
 
 ### Stage 8: sound on the Vita natively
 

@@ -184,6 +184,7 @@ static int shark_ok;
 extern int kh1_vita_shacc_restart;
 static char tex_why[160], pipe_why[200]; /* the last texture binding's / pipeline's failure (the skip log's) */
 static u32 compiled, cached, failed; /* shaders compiled on the device, read from the cache, refused */
+extern int kh1_vita_shaderlog; /* main.c (tests/host/gxm_mock.c on the host): config.txt's shaderlog= */
 
 static u64 fnv64(const char *s, u32 n) {
     u64 h = 14695981039346656037ull;
@@ -195,6 +196,7 @@ static u64 fnv64(const char *s, u32 n) {
 /* the program for the text: from the cache, else compiled and kept there; malloc'd, 0 when neither */
 static SceGxmProgram *program_of(const char *text, u32 len, int frag) {
     char path[96];
+    SceUInt64 started = sceKernelGetProcessTimeWide();
     SceUID fd;
     SceGxmProgram *p = 0;
     u32 size = 0;
@@ -210,9 +212,17 @@ static SceGxmProgram *program_of(const char *text, u32 len, int frag) {
             p = 0;
         }
         sceIoClose(fd);
-        if (p) { cached++; return p; }
+        if (p) {
+            cached++;
+            if (kh1_vita_shaderlog)
+                kh1_vita_log("kh1-shader: cache %s %08x%08x in %llu us\n", frag ? "fragment" : "vertex",
+                             (u32)(h >> 32), (u32)h, (unsigned long long)(sceKernelGetProcessTimeWide() - started));
+            return p;
+        }
     }
     if (!shark_ok) { failed++; return 0; }
+    if (kh1_vita_shaderlog)
+        kh1_vita_log("kh1-shader: compile begin %s %08x%08x\n", frag ? "fragment" : "vertex", (u32)(h >> 32), (u32)h);
     {
         SceGxmProgram *c;
         static const int opts[4] = { SHARK_OPT_DEFAULT, SHARK_OPT_DEFAULT, SHARK_OPT_SAFE, SHARK_OPT_SLOW };
@@ -257,9 +267,16 @@ static SceGxmProgram *program_of(const char *text, u32 len, int frag) {
     compiled++;
     fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
     if (fd >= 0) {
-        sceIoWrite(fd, p, size);
+        int written = sceIoWrite(fd, p, size);
+        if (written != (int)size)
+            kh1_vita_log("kh1-shader: cache write incomplete %s (%d / %u)\n", path, written, size);
         sceIoClose(fd);
-    }
+    } else if (kh1_vita_shaderlog)
+        kh1_vita_log("kh1-shader: cannot save cache %s (%08x)\n", path, fd);
+    if (kh1_vita_shaderlog)
+        kh1_vita_log("kh1-shader: compile end %s %08x%08x, %u bytes in %llu us; totals %u compiled %u cached %u failed\n",
+                     frag ? "fragment" : "vertex", (u32)(h >> 32), (u32)h, size,
+                     (unsigned long long)(sceKernelGetProcessTimeWide() - started), compiled, cached, failed);
     return p;
 }
 

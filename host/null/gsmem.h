@@ -80,6 +80,11 @@ extern int kh1_gsmem_t4band; /* 2026-11-04: 0 stores T4 uploads a pixel at a tim
  * found nothing (kb_same: of the blocks, those already holding the bytes), the uploads kept and the times its pool started again */
 extern int kh1_gsmem_texblk;
 extern u32 kh1_gsmem_kb_hits, kh1_gsmem_kb_same, kh1_gsmem_kb_blocks, kh1_gsmem_kb_misses, kh1_gsmem_kb_keeps, kh1_gsmem_kb_resets;
+/* 2026-11-06: 0 turns off the large uploads' kept blocks (gsmem.c kh1_gsmem_image_same: an upload matched by its
+ * generation whose pages were stored to since copies its kept blocks in instead of storing those pages' pixels); the
+ * uploads done that way and their blocks, the part stores still made, and the uploads those kept */
+extern int kh1_gsmem_biggen;
+extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the
  * Vita's target uploads (host/vita/gxm.c) take the words an upload wrote, whatever its PSM */
 void kh1_gsmem_read_block(u32 b, u32 *out);
@@ -137,6 +142,9 @@ int kh1_gsmem_snap_take(void);
 int kh1_gsmem_snap_same(void);
 extern u32 kh1_gsmem_snap_pages;
 void kh1_gsmem_snap_read_block(u32 b, u32 *out);
+/* 0.0.11: block b's 64 words in the copy, read in place (no copy out), and a prefetch of them */
+const u32 *kh1_gsmem_snap_block(u32 b);
+void kh1_gsmem_snap_prefetch(u32 b);
 int kh1_gsmem_snap_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 u32 kh1_gsmem_snap_tex_stamp(u32 tex0_lo, u32 tex0_hi);
 /* session 146: the last take that copied any page the texels lie in (the copy's bytes there unchanged while

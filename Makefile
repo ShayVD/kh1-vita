@@ -3,12 +3,19 @@
 # tools see one tree. Put your own SLPS_251.98 and LIBSSL.IRX in decomp/ (they are never committed).
 PY ?= python3
 DECOMP := decomp
+# The build's language: `make vita` (English, the default) or `make vita LANG=ptbr`. LANG is usually the
+# shell's locale (en_US.UTF-8 and so on), so anything but ptbr means en.
+KH1_LANG := $(if $(filter ptbr,$(LANG)),ptbr,en)
 
 .PHONY: all help decomp-inputs host-census vita vita-armcheck test check-assets
 all: vita
 
 help:
-	@echo "make vita             out/vita/kh1-decomp.vpk (needs VITASDK; docs/vita-build.md)"
+	@echo "make vpk RELEASE=0.0.4 build a versioned VPK into build/VPK/ (never overwrites an existing one)"
+	@echo "make deps             build the local vitaGL (fork ggdrn/vitaGL-KH1) without installing it into the SDK"
+	@echo "make import           check the decomp submodule pin and the build/work/ output area"
+	@echo "make vita             out/vita/kh1-decomp.vpk, English (needs VITASDK and make deps; docs/vita-build.md)"
+	@echo "make vita LANG=ptbr   the PT-BR build (reads runtime/ux0/data/kh1/kh1.iso)"
 	@echo "make host-census      compile the game C with gcc -m32 (KH1_HOST), link out/host/kh1-host"
 	@echo "make vita-armcheck    the same code for ARM Linux, out/armlinux/kh1-arm, for qemu-arm"
 	@echo "make test             the port's self-tests (no game data needed)"
@@ -27,8 +34,7 @@ host-census: decomp-inputs
 	@$(PY) -I tools/host/census.py --exe
 
 # The VPK holds bytes of the user's ELF: never share it.
-vita: decomp-inputs
-	@$(PY) -I tools/vita/build.py
+vita: vpk
 
 vita-armcheck: decomp-inputs
 	@$(PY) -I tools/vita/build.py --linux-arm
@@ -39,3 +45,11 @@ test: check-assets
 
 check-assets:
 	@tools/check_no_assets.sh && echo "no-assets check: PASS"
+
+.PHONY: vpk deps import
+vpk:
+	@$(PY) scripts/build_vpk.py --lang $(KH1_LANG) $(if $(RELEASE),--version "$(RELEASE)",)
+deps:
+	@$(PY) scripts/prepare_vitagl.py
+import:
+	@$(PY) scripts/import_decomp.py

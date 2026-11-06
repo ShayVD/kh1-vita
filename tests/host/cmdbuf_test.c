@@ -1147,6 +1147,46 @@ static void natvbjoin(void) {
     kh1_natvb_mem = mem_save;
 }
 
+/* ---- 2026-11-06 (natvbmap): an op's P0 batches, each a cached run with home 0 and the op's one matrix (pipes.c's P0
+ * branch): the second joins the first's draw with no matrices of its own when the caller says they are the same ---- */
+static void natvbmap(void) {
+    static const u16 xa[6] = { 0, 1, 2, 2, 1, 3 }, xb[3] = { 0, 2, 1 };
+    static const u32 want[9] = { 10, 11, 12, 12, 11, 13, 20, 22, 21 };
+    KH1DrawState d;
+    KH1RenderPass p;
+    const KH1Cmd *c;
+    const u32 *ix;
+    u32 i, ok = 1, uh, save = kh1_cmd_natvbjoin;
+    int drawn;
+    u8 *mem_save = kh1_natvb_mem;
+    nstate(&d, &p);
+    kh1_natvb_mem = (u8 *)vb_arena;
+    kh1_cmd_natvbjoin = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 1, 0, 1);
+    uh = pr.uring.head;
+    pr.in_same = 1;
+    drawn = kh1_cmd_native_vb(&pr, &d, &p, &vb_arena[20], xb, 3, (const f32 *)vb_arena, 1, 0, KH1_NAT_CULL_CCW, 2);
+    pr.in_same = 0;
+    c = &pr.cmd[0];
+    ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
+    for (i = 0; i < 9; i++) ok &= ix[i] == want[i];
+    CHECK("natvbmap: a batch with the draw's matrix joins it, no matrices of its own", drawn && pr.ncmd == 1 &&
+          c->xi32 && c->nv == 9 && c->nmat == 1 && c->prims == 2 && pr.uring.head == uh && ok);
+    vbrun(&d, &p, 30, xb, 3, 1, 0, 3); /* not the same: home 0 is before the draw's end, a draw of its own */
+    CHECK("natvbmap: without the caller's word, a draw of its own", pr.ncmd == 2 && pr.cmd[1].xv == &vb_arena[30]);
+    kh1_cmd_upload(&pr, 0, 0, 0x3A00 | 4 << 16, 0, 0, 8, 8);
+    pr.in_same = 1;
+    drawn = kh1_cmd_native_vb(&pr, &d, &p, &vb_arena[40], xb, 3, (const f32 *)vb_arena, 1, 0, KH1_NAT_CULL_CCW, 4);
+    pr.in_same = 0;
+    CHECK("natvbmap: after another command, a draw of its own with its matrix", drawn && pr.ncmd == 4 &&
+          pr.cmd[3].nmat == 1 && pr.cmd[3].xv == &vb_arena[40]);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvbjoin = (int)save;
+    kh1_natvb_mem = mem_save;
+}
+
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -1163,6 +1203,7 @@ int main(void) {
     date();
     natjoin();
     natvbjoin();
+    natvbmap();
     printf("cmdbuf_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
 }

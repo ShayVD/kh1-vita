@@ -88,6 +88,30 @@ static int gq_thread_start(void) {
     kh1_vita_thread_note(t, "gpu");
     return sceKernelStartThread(t, 0, 0) < 0 ? -1 : 0;
 }
+static SceUID wk_sem[2];
+static SceUID wk_producer;
+static void wk_note_producer(void) { wk_producer = sceKernelGetThreadId(); }
+static int wk_is_producer(void) { return sceKernelGetThreadId() == wk_producer; }
+static void wk_sem_wait(int i) { sceKernelWaitSema(wk_sem[i], 1, 0); }
+static void wk_sem_post(int i) { sceKernelSignalSema(wk_sem[i], 1); }
+static void walker(void);
+static int walker_entry(SceSize n, void *p) {
+    (void)n;
+    (void)p;
+    walker();
+    return 0;
+}
+/* 0.0.19: the walker, on mask's cores (the fourth's with CapUnlocker, SCE_KERNEL_CPU_MASK_SYSTEM); 1 MiB of stack */
+static int wk_thread_start(u32 mask) {
+    SceUID t;
+    int i;
+    for (i = 0; i < 2; i++)
+        if ((wk_sem[i] = sceKernelCreateSema(i ? "kh1_walk_done" : "kh1_walk_work", 0, 0, 0x7FFFFFFF, 0)) < 0) return -1;
+    t = sceKernelCreateThread("kh1_walk", walker_entry, 0x10000100, 0x100000, 0, mask, 0);
+    if (t < 0) return t;
+    kh1_vita_thread_note(t, "walker");
+    return sceKernelStartThread(t, 0, 0) < 0 ? -1 : 0;
+}
 static int thread_start(void) {
     SceUID t;
     int i;
@@ -125,6 +149,26 @@ static int gq_thread_start(void) {
     pthread_t t;
     if (sem_init(&gq_sem[0], 0, 0) || sem_init(&gq_sem[1], 0, 0) || sem_init(&gq_sem[2], 0, 0)) return -1;
     return pthread_create(&t, 0, gq_entry, 0) ? -1 : 0;
+}
+static sem_t wk_sem[2];
+static pthread_t wk_producer;
+static void wk_note_producer(void) { wk_producer = pthread_self(); }
+static int wk_is_producer(void) { return pthread_equal(pthread_self(), wk_producer); }
+static void wk_sem_wait(int i) {
+    while (sem_wait(&wk_sem[i])) ; /* EINTR */
+}
+static void wk_sem_post(int i) { sem_post(&wk_sem[i]); }
+static void walker(void);
+static void *walker_entry(void *p) {
+    (void)p;
+    walker();
+    return 0;
+}
+static int wk_thread_start(u32 mask) {
+    pthread_t t;
+    (void)mask;
+    if (sem_init(&wk_sem[0], 0, 0) || sem_init(&wk_sem[1], 0, 0)) return -1;
+    return pthread_create(&t, 0, walker_entry, 0) ? -1 : 0;
 }
 #define sem_wait sem_wait_
 #define sem_post sem_post_
@@ -387,6 +431,91 @@ int kh1_gsq_start(u32 bytes) {
     if (thread_start()) return -1;
     kh1_gsq_on = 1;
     return 0;
+}
+
+/* ---- 0.0.19: the walk queue (gsqueue.h's kh1_walkq_*): the game thread puts, the walker runs ---- */
+int kh1_walkq_on;
+volatile u32 kh1_walkq_us_busy, kh1_walkq_us_wait, kh1_walkq_waits;
+static KH1Q walkq = { 0, 0, 0, ~0u };
+static volatile int walker_sleeps;
+/* the walker's jobs from *t up to h: q_run's, with the GS queue published before each job's tail moves, so a game
+ * thread that has seen the tail reach its put (kh1_walkq_sync) finds the GS queue all its own: the walker touches it
+ * no more until the next job */
+static void wk_run(u32 *t, u32 h) {
+    while (*t != h) {
+        const u32 *op = walkq.ring + (*t & walkq.mask);
+        if (!op[0]) *t += walkq.mask + 1 - (*t & walkq.mask);
+        else {
+            u32 nqw = op[1], pa = (op[2] + 3) & ~3u;
+            ((KH1GsqFn)(unsigned long)op[0])(op + 4, op + 4 + pa, nqw);
+            *t += 4 + pa + nqw * 4;
+        }
+        if (kh1_gsq_on) q_publish(&gsq);
+        STORE(walkq.tail, *t);
+        q_wake_producer(&walkq);
+    }
+}
+static void walker(void) {
+    u32 t = LOAD(walkq.tail);
+    for (;;) {
+        u32 h = LOAD(walkq.head), spin, t0;
+        if (t == h) {
+            for (spin = 0; spin < SPINS && (h = LOAD(walkq.head)) == t; spin++) ;
+            if (h == t) {
+                STORE(walker_sleeps, 1);
+                if (LOAD(walkq.head) == t) wk_sem_wait(0);
+                STORE(walker_sleeps, 0);
+                continue;
+            }
+        }
+        t0 = clock_us();
+        wk_run(&t, h);
+        kh1_walkq_us_busy += clock_us() - t0;
+    }
+}
+static void walkq_cwake(void) { wk_sem_post(0); }
+static void walkq_pwait(void) { wk_sem_wait(1); }
+static void walkq_pwake(void) { wk_sem_post(1); }
+
+int kh1_walkq_start(u32 bytes, u32 mask) {
+    int r;
+    if (kh1_walkq_on) return 0;
+    if (!kh1_gsq_on) return -1;
+    walkq.csleeps = &walker_sleeps;
+    walkq.cwake = walkq_cwake;
+    walkq.pwait = walkq_pwait;
+    walkq.pwake = walkq_pwake;
+    walkq.us_wait = &kh1_walkq_us_wait;
+    walkq.waits = &kh1_walkq_waits;
+    if (q_init(&walkq, bytes)) return -1;
+    wk_note_producer();
+    if ((r = wk_thread_start(mask)) != 0) return r;
+    STORE(kh1_walkq_on, 1);
+    return 0;
+}
+
+/* each job published at once: a walk is the walker's work for a while, so it starts on it now */
+void kh1_walkq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const void *data, u32 bytes) {
+    if (!kh1_walkq_on) {
+        fn(args, (const u32 *)data, (bytes + 15) / 16);
+        return;
+    }
+    q_put(&walkq, fn, args, nargs, data, bytes, 0);
+    q_publish(&walkq);
+}
+
+u32 kh1_walkq_pos(void) { return walkq.wpos; }
+
+int kh1_walkq_producer(void) { return !kh1_walkq_on || wk_is_producer(); }
+
+void kh1_walkq_wait(u32 pos) {
+    if (kh1_walkq_on) q_wait_tail(&walkq, pos);
+}
+
+/* every job put so far run, and what they put published to the GS worker: the GS queue and the pool are then the
+ * game thread's to put into until the next walkq put */
+void kh1_walkq_sync(void) {
+    if (kh1_walkq_on) q_wait_tail(&walkq, walkq.wpos);
 }
 
 /* ---- session 142: the GPU frame's thread (gsqueue.h's kh1_gpuq_*); session 145: two jobs may wait; session 146:

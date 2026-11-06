@@ -257,6 +257,26 @@ static KH1GpuVert canon_v[16384];
 static void canon(const u32 *q, u32 nqw) {
     u32 prog = q[0] & 0xFF, nrec = q[1], nmat = q[2], r, i, n = 0, lost;
     const u32 *d = q + 8;
+    if (prog == 0 && nrec == 1 && nmat == 1) { /* 2026-11-06 (natvbmap): a P0 / P4 batch as both its lists' vertices */
+        u32 pass, c[2];
+        ev(q, 12);
+        ev(q + 4, 16);
+        ev(q + (2 + q[3]) * 4, 64);
+        c[0] = d[0];
+        c[1] = d[2];
+        ev(c, 8);
+        for (pass = 0; pass < 2; pass++) {
+            if (d[3] & KH1_NAT_VB) {
+                const KH1GpuVert *v = (const KH1GpuVert *)(unsigned long)d[4];
+                const u16 *x = (const u16 *)(unsigned long)d[5] + (pass ? KH1_NAT_VB0_NC(d[6]) : 0);
+                n = pass ? KH1_NAT_VB0_ND(d[6]) : KH1_NAT_VB0_NC(d[6]);
+                for (i = 0; i < n; i++) canon_v[i] = v[x[i]];
+            } else n = kh1_nat_tris0(d, 1, q[4], !pass, canon_v, 16384, &lost);
+            ev(&n, 4);
+            ev(canon_v, n * sizeof canon_v[0]);
+        }
+        return;
+    }
     if (prog != 18 && prog != 11 && prog != 10) {
         ev(q, nqw * 16);
         return;
@@ -429,7 +449,7 @@ int main(void) {
                 rn = ev_runs;
                 memcpy(mref, mem_out, sizeof mref);
                 for (mode = 1; mode <= 3; mode++) {
-                    u32 t, h3 = 0, b0 = kh1_natvb_bad, k0 = kh1_natvb_hits;
+                    u32 t, h3 = 0, b0 = kh1_natvb_bad + kh1_natvb0_bad, k0 = kh1_natvb_hits, z0 = kh1_natvb0_hits;
                     if (mode == 2 && round) continue; /* 2 (the default) hashes 1 qword in 8: a flip elsewhere goes unseen */
                     kh1_natvb = (int)mode;
                     kh1_natvb_bytes = pass >= 4 ? 48u << 10 : 16u << 20; /* the last two streams in a small arena: room made */
@@ -443,13 +463,14 @@ int main(void) {
                             fails++;
                         }
                     }
-                    if (kh1_natvb_bad != b0) {
+                    if (kh1_natvb_bad + kh1_natvb0_bad != b0) {
                         printf("vu1chain_test: pass %u natvb=3 round %u: %u hits differ from their parse\n", pass, round,
-                               kh1_natvb_bad - b0);
+                               kh1_natvb_bad + kh1_natvb0_bad - b0);
                         fails++;
                     }
-                    if (kh1_natvb_hits == k0) {
-                        printf("vu1chain_test: pass %u natvb=%u round %u: no hits\n", pass, mode, round);
+                    if (kh1_natvb_hits == k0 || kh1_natvb0_hits == z0) {
+                        printf("vu1chain_test: pass %u natvb=%u round %u: no hits (B %u, A %u)\n", pass, mode, round,
+                               kh1_natvb_hits - k0, kh1_natvb0_hits - z0);
                         fails++;
                     }
                 }
@@ -466,6 +487,13 @@ int main(void) {
         }
         printf("vu1chain_test: natvb: %u hits, %u entries made, %u whose words changed, %u dropped for room, %u without room\n",
                hits, made, stale, kh1_natvb_evict, kh1_natvb_noroom);
+        if (!kh1_natvb0_made || !kh1_natvb0_stale) {
+            printf("vu1chain_test: natvbmap: the cases did not happen (%u entries, %u changed)\n", kh1_natvb0_made,
+                   kh1_natvb0_stale);
+            fails++;
+        }
+        printf("vu1chain_test: natvbmap: %u P0 / P4 hits, %u entries made, %u whose words changed\n", kh1_natvb0_hits,
+               kh1_natvb0_made, kh1_natvb0_stale);
     }
     if (fails) {
         printf("vu1chain_test: FAILED (%u)\n", fails);
