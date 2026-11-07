@@ -58,6 +58,19 @@ static u32 blk_h0[16384], blk_h1[16384];
 static u8 blk_hok[16384];
 #define TOUCHED(pg) (dirty_pg[(pg) & 511] = 1, wr_pg[(pg) & 511] = seq)
 #define STORED(b) (TOUCHED((b) >> 5), page_ver[(b) >> 5 & 511] = blk_ver[(b) & 16383] = ver_now, blk_hok[(b) & 16383] = 0)
+/* 2026-11-07 (docs/native-plan.md "Kept blocks copied when read"): blocks whose bytes are a kept block's not yet copied
+ * in (kb_apply with kh1_gsmem_kblazy): lz_s[b] is 1 + the kb_pool slot, 0 when vm holds the block's bytes.  Every
+ * other piece of state (stamps, versions, drawn bits, content hashes) is already as the copy leaves it; whatever
+ * reads or stores a block's bytes copies it in first (lz_block, lz_range, lz_all) */
+static u16 lz_s[16384], lz_list[16384];
+static u32 lz_n;
+int kh1_gsmem_kblazy = 1; /* config kblazy=, host KH1_HOST_KBLAZY; 0: kb_apply copies at once (as before) */
+u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes; /* blocks left to copy, copied, whole flushes */
+static void lz_block(u32 b);
+static void lz_range(u32 b0, u32 b1);
+static void lz_all(void);
+static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h);
+#define LZ_BLOCK(b) do { if (lz_n) lz_block((b) & 16383); } while (0)
 static u16 clut[512];
 /* session 147c: the kept entries (clut_kept) the last load wrote into the CLUT buffer and how (CPSM, 8-bit, CSA): a
  * load that finds the same entries kept and loads them the same way would store what the buffer already holds */
@@ -130,6 +143,8 @@ void kh1_gsmem_reset(void) {
     for (i = 0; i < 512; i++) page_ver[i] = ver_now; /* every page's bytes are new */
     for (i = 0; i < 16384; i++) blk_ver[i] = ver_now;
     memset(blk_hok, 0, sizeof blk_hok);
+    memset(lz_s, 0, sizeof lz_s); /* 2026-11-07: no kept block waits to be copied into the cleared memory */
+    lz_n = 0;
     ver_now++;
     memset(&st, 0, sizeof st);
     memset(&trx, 0, sizeof trx);
@@ -277,8 +292,11 @@ static u32 at_in(const u8 *m, u32 psm, u32 a) {
 }
 static u32 read_at(u32 psm, u32 a) { return at_in(vm, psm, a); }
 
+static u32 blk_of(u32 psm, u32 a);
 u32 kh1_gsmem_read_pixel(u32 psm, u32 bp, u32 bw, u32 x, u32 y) {
-    return read_at(psm, kh1_gsmem_addr(psm, bp, bw, x, y));
+    u32 a = kh1_gsmem_addr(psm, bp, bw, x, y);
+    if (lz_n && a != ~0u) lz_block(blk_of(psm, a));
+    return read_at(psm, a);
 }
 
 static void put_at(u32 psm, u32 a, u32 v) {
@@ -438,15 +456,18 @@ static int rect_in(const u8 *m, int slot, u32 *cx, u32 *ry, u32 psm, u32 bp, u32
 
 int kh1_gsmem_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride) {
     static u32 cx[2048], ry[2048];
+    if (lz_n) lz_rect(psm, bp, bw, x0, y0, w, h);
     return rect_in(vm, SPLIT_RECT, cx, ry, psm, bp, bw, x0, y0, w, h, out, stride);
 }
 
 void kh1_gsmem_read_block(u32 b, u32 *out) {
     u32 i;
+    LZ_BLOCK(b);
     for (i = 0; i < 64; i++) out[i] = ld32((b & 0x3FFF) * 64 + i);
 }
 
 void kh1_gsmem_write_pixel(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 v) {
+    if (lz_n) lz_all();
     seq++;
     useq++;
     put(psm, bp, bw, x, y, v);
@@ -511,6 +532,7 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
         u32 spsm = bb_lo >> 24 & 63, sbp = bb_lo & 0x3FFF, sbw = bb_lo >> 16 & 63;
         u32 sx = pos_lo & 2047, sy = pos_lo >> 16 & 2047, order = pos_hi >> 27 & 3, i, j;
         st.copies++;
+        if (lz_n) lz_all(); /* 2026-11-07: both rectangles' bytes as they are */
         if (!known(spsm) || !known(dpsm)) {
             if (known(dpsm)) st.unsupported++;
             if (kh1_gsmem_xfer_hook) kh1_gsmem_xfer_hook(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi);
@@ -1044,8 +1066,10 @@ static int band_mark(u32 b, u32 changed) {
  * KH1_HOST_TEXBLK=0) turns it off, the bytes then kept and compared as before */
 int kh1_gsmem_texblk = 1;
 u32 kh1_gsmem_kb_hits, kh1_gsmem_kb_same, kh1_gsmem_kb_blocks, kh1_gsmem_kb_misses, kh1_gsmem_kb_keeps, kh1_gsmem_kb_resets;
+#ifndef KB_BLKS /* 2026-11-07: tests/host/gsfast_test.c `lz` builds a small pool */
 #define KB_BLKS 8192 /* 2 MiB of blocks */
 #define KB_ENTS 1024
+#endif
 #define KB_SEEN 4096
 static u8 kb_pool[KB_BLKS][256] __attribute__((aligned(16)));
 static u16 kb_b[KB_BLKS];     /* each kept block's number */
@@ -1053,6 +1077,49 @@ static u32 kb_bh[KB_BLKS][2]; /* and its content hash (blk_h0 / blk_h1's) */
 static struct { u32 psm, bp, bw, x, y, w, h, hs[2], first, n, next; } kb_e[KB_ENTS];
 static u32 kb_head[KB_ENTS], kb_n, kb_used; /* kb_head: 1 + the first entry of hs[0]'s chain */
 static u32 kb_seen[KB_SEEN];
+
+/* 2026-11-07: the waiting kept blocks (lz_s) copied in: one, those in [b0, b1), all */
+static void lz_block(u32 b) {
+    if (lz_s[b]) {
+        memcpy(vm + b * 256, kb_pool[lz_s[b] - 1], 256);
+        lz_s[b] = 0;
+        kh1_gsmem_lz_copied++;
+    }
+}
+static void lz_range(u32 b0, u32 b1) {
+    u32 i;
+    for (i = 0; i < lz_n; i++)
+        if (lz_list[i] >= b0 && lz_list[i] < b1) lz_block(lz_list[i]);
+}
+static void lz_all(void) {
+    u32 i;
+    for (i = 0; i < lz_n; i++) lz_block(lz_list[i]);
+    lz_n = 0;
+    kh1_gsmem_lz_flushes++;
+}
+/* gsmem.h: every waiting block copied in, and none left to wait from now on */
+void kh1_gsmem_lz_off(void) {
+    if (lz_n) lz_all();
+    kh1_gsmem_kblazy = 0;
+}
+/* the blocks of the pages a rectangle's corners lie between (a rectangle's pages are among those: pages go row by
+ * row); all of them when that is more than 64 pages or a PSM the model has not */
+static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
+    u32 i, a, p, lo = ~0u, hi = 0;
+    if (!w || !h) return;
+    for (i = 0; i < 4; i++) {
+        a = kh1_gsmem_addr(psm, bp, bw, i & 1 ? x0 + w - 1 : x0, i & 2 ? y0 + h - 1 : y0);
+        if (a == ~0u) {
+            lz_all();
+            return;
+        }
+        p = page_of(psm, a);
+        if (p < lo) lo = p;
+        if (p > hi) hi = p;
+    }
+    if (hi - lo > 64) lz_all();
+    else lz_range(lo * 32, hi * 32 + 32);
+}
 
 /* the source's hash: its words in eight lanes (word i into lane i & 7, as bh_words' four), so NEON takes 32 bytes a
  * step; the tail's last word padded with zeros, the byte count folded in */
@@ -1152,6 +1219,7 @@ static void kb_keep(const u32 *hs) {
     }
     if (n > KB_BLKS || kb_find(hs) >= 0) return;
     if (kb_n == KB_ENTS || kb_used + n > KB_BLKS) {
+        if (lz_n) lz_all(); /* 2026-11-07: the waiting blocks' kept bytes are about to go */
         kb_n = kb_used = 0;
         memset(kb_head, 0, sizeof kb_head);
         kh1_gsmem_kb_resets++;
@@ -1160,6 +1228,7 @@ static void kb_keep(const u32 *hs) {
     for (by = 0; by < trx.h; by += bh)
         for (bx = 0; bx < trx.w; bx += bw, s++) {
             u32 b = trx.at[by * trx.w + bx] >> lg & 16383;
+            LZ_BLOCK(b);
             kb_b[s] = (u16)b;
             memcpy(kb_pool[s], vm + b * 256, 256);
             if (!blk_hok[b]) {
@@ -1227,10 +1296,35 @@ static u32 kb_e_n(int e) { return kb_e[e].n; }
 /* kept entry e (the upload in progress's rectangle, source hash hs) copied in: the counts, position and at_key entry
  * as kh1_gsmem_image then kh1_gsmem_image_kept leave them */
 static void kb_apply(int e, const u32 *hs, u32 bytes) {
-    u32 i, k = (u32)trx.key, moved = 0;
+    u32 i, k = (u32)trx.key, moved = 0, lazy = kh1_gsmem_kblazy;
     seq++; /* the upload's one piece (kh1_gsmem_image's) */
+    if (lazy && lz_n + kb_e[e].n > 16384) lz_all();
     for (i = 0; i < kb_e[e].n; i++) {
         u32 s = kb_e[e].first + i, b = kb_b[s], pg = b >> 5 & 511, ch;
+        if (lazy) {
+            /* 2026-11-07 (kblazy=1): everything as the copy below leaves it but the bytes, which wait in lz_s
+             * until something reads or stores them.  Changed as kb_put finds it: by the hashes when the block's is
+             * known, else by its bytes (the waiting kept block's, or memory's), read but not stored */
+            if (blk_hok[b]) ch = blk_h0[b] != kb_bh[s][0] || blk_h1[b] != kb_bh[s][1];
+            else ch = !kh1_bytes_same(lz_s[b] ? kb_pool[lz_s[b] - 1] : vm + b * 256, kb_pool[s], 256);
+            if (ch) {
+                if (!lz_s[b]) lz_list[lz_n++] = (u16)b;
+                lz_s[b] = (u16)(s + 1);
+                kh1_gsmem_lz_blocks++;
+                page_seq[pg] = seq;
+                STORED(b);
+            } else {
+                kh1_gsmem_kb_same++;
+            }
+            blk_h0[b] = kb_bh[s][0];
+            blk_h1[b] = kb_bh[s][1];
+            blk_hok[b] = 1;
+            if (ch || page_drawn[pg]) {
+                page_drawn[pg] = 0;
+                moved = 1;
+            }
+            continue;
+        }
         if (i + 2 < kb_e[e].n) { /* two blocks ahead: the kept bytes and where they go */
             __builtin_prefetch(kb_pool[s + 2]);
             __builtin_prefetch(kb_pool[s + 2] + 128);
@@ -1497,6 +1591,10 @@ static void trx_bulk24(const u32 *w, u32 n) {
 void kh1_gsmem_image(const u32 *w, u32 n) {
     u32 i, b;
     if (!trx.active) { st.extra += (n + 3) / 4; return; } /* qwords (a HWREG write: one) */
+    if (lz_n) { /* 2026-11-07: the stores land on the bytes their blocks hold */
+        if (trx.key >= 0 && trx.at) lz_range(at_key[trx.key].plo * 32, at_key[trx.key].phi * 32 + 32);
+        else lz_all();
+    }
     seq++; /* session 118: each piece of an upload a write of its own (a texture read between two is a miss) */
     if (trx.at && !trx.nacc && !flat_raw && trx_bulk(w, n)) return;
     if (trx.at && trx.bytes == 3 && !flat_raw) {
@@ -1572,6 +1670,7 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
     clut_k_at = -1;
     if (!fast_on) return 0;
     clut_blocks(cpsm, cbp, b8, b, &nb);
+    for (j = 0; lz_n && j < nb; j++) lz_block(b[j]); /* 2026-11-07 */
     clut_k_at = (int)i;
     if (clut_k[i].key != key || clut_k[i].nb != nb) {
         clut_k[i].key = key;
@@ -1759,6 +1858,7 @@ int kh1_gsmem_read_tex(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
     }
     w = 1u << tw;
     h = 1u << th;
+    if (lz_n) lz_all();
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++) out[y * w + x] = texel_rgba(psm, tbp, tbw, cpsm, csa, x, y, texa_lo, texa_hi);
     return 0;
@@ -1990,7 +2090,10 @@ u32 kh1_gsmem_tex_raw(u32 lo, u32 hi, u32 *out, u32 max) {
     const u16 *b = tex_blocks(lo, hi, &n);
     if (b) { /* 2026-11-03: a texture over few blocks keeps those blocks' words, in its list's order */
         if (n * 64 > max) return 0;
-        for (i = 0; i < n; i++) memcpy(out + i * 64, vm + b[i] * 256, 256);
+        for (i = 0; i < n; i++) {
+            LZ_BLOCK(b[i]);
+            memcpy(out + i * 64, vm + b[i] * 256, 256);
+        }
         return n * 64;
     }
     n = tex_seen(lo, hi, seen);
@@ -1998,6 +2101,7 @@ u32 kh1_gsmem_tex_raw(u32 lo, u32 hi, u32 *out, u32 max) {
     n = 0;
     for (p = 0; p < 512; p++)
         if (seen[p >> 5] >> (p & 31) & 1) {
+            if (lz_n) lz_range(p * 32, p * 32 + 32);
             memcpy(out + n, vm + p * 8192, 8192);
             n += 2048;
         }
@@ -2011,14 +2115,17 @@ int kh1_gsmem_tex_raw_same(u32 lo, u32 hi, const u32 *raw, u32 n) {
     const u16 *b = tex_blocks(lo, hi, &k);
     if (b) {
         if (k * 64 != n) return 0;
-        for (i = 0; i < k; i++)
+        for (i = 0; i < k; i++) {
+            LZ_BLOCK(b[i]);
             if (!kh1_bytes_same(vm + b[i] * 256, raw + i * 64, 256)) return 0;
+        }
         return 1;
     }
     k = tex_seen(lo, hi, seen);
     if (!k || k * 2048 != n) return 0;
     for (p = 0, k = 0; p < 512; p++)
         if (seen[p >> 5] >> (p & 31) & 1) {
+            if (lz_n) lz_range(p * 32, p * 32 + 32);
             if (!kh1_bytes_same(vm + p * 8192, raw + k, 8192)) return 0;
             k += 2048;
         }
@@ -2031,10 +2138,32 @@ int kh1_gsmem_tex_raw_same(u32 lo, u32 hi, const u32 *raw, u32 n) {
 int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
     u32 n, i, k, a = 0x6A09E667u, c = 0xBB67AE85u, h[4];
     const u16 *b = tex_blocks(lo, hi, &n);
-    if (!b) return 0;
+    if (!b) {
+        /* 2026-11-07 (kh1_gsmem_kblazy): a texture over TB_MAX blocks fills whole pages (tex_blocks), so its
+         * signature is every block's of its pages (up to TP_MAX), in page order: the streamed 256 x 256 T8
+         * textures then hit by their kept blocks' hashes without their bytes copied in (lz_s) */
+        u32 seen[512 / 32], p, m;
+        if (!kh1_gsmem_kblazy || !(m = tex_seen(lo, hi, seen)) || m > TP_MAX) return 0;
+        for (p = 0, n = 0; p < 512; p++)
+            if (seen[p >> 5] >> (p & 31) & 1)
+                for (k = p * 32; k < p * 32 + 32; k++, n++) {
+                    if (!blk_hok[k]) {
+                        LZ_BLOCK(k);
+                        bh_words(vm + k * 256, h);
+                        bh_keep(k, h);
+                        sig_lazy++;
+                    }
+                    a = fmix(a ^ blk_h0[k]);
+                    c = fmix(c ^ blk_h1[k] ^ a);
+                }
+        sig[0] = fmix(a ^ n ^ 0x80000000u);
+        sig[1] = fmix(c ^ sig[0]);
+        return 1;
+    }
     for (i = 0; i < n; i++) {
         k = b[i];
         if (!blk_hok[k]) {
+            LZ_BLOCK(k);
             bh_words(vm + k * 256, h);
             bh_keep(k, h);
             sig_lazy++;
@@ -2065,6 +2194,7 @@ int kh1_gsmem_snap_take(void) {
         memset(dirty_pg, 1, sizeof dirty_pg);
     }
     in_tables(); /* the copy's read_rect uses them on the GPU thread */
+    if (lz_n) lz_all(); /* 2026-11-07: the copy holds every block's bytes */
     snap_takes++;
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) {
@@ -2303,7 +2433,12 @@ static void quad_cv(const KH1GsSprite *s, s32 fx, s32 fy, s32 *cv) {
     }
 }
 
+static int sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_sprite(const KH1GsSprite *s) {
+    if (lz_n) lz_all(); /* 2026-11-07: the sprite reads and stores bytes */
+    return sprite_in(s);
+}
+static int sprite_in(const KH1GsSprite *s) {
     static u32 tex[64 * 64];
     u32 p = s->prim, fpsm = s->frame_lo >> 24 & 63, fbp = (s->frame_lo & 0x1FF) * 32, fbw = s->frame_lo >> 16 & 63;
     u32 tw = s->tex0_lo >> 26 & 15, th = (s->tex0_lo >> 30 | s->tex0_hi << 2) & 15, tfx = s->tex0_hi >> 3 & 3;
@@ -2465,7 +2600,12 @@ static int atst(u32 m, u32 a, u32 ref) {
     return a != ref;
 }
 
+static int flat_sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_flat_sprite(const KH1GsSprite *s) {
+    if (lz_n) lz_all();
+    return flat_sprite_in(s);
+}
+static int flat_sprite_in(const KH1GsSprite *s) {
     u32 p = s->prim, fpsm = s->frame_lo >> 24 & 63, fbp = (s->frame_lo & 0x1FF) * 32, fbw = s->frame_lo >> 16 & 63;
     u32 ztst = s->test_lo >> 17 & 3, n = 0, i, d, cd[4], fbmsk = s->frame_hi, v, c16; /* FBMSK: CT32's bits */
     u32 tme = p >> 4 & 1, tfx = s->tex0_hi >> 3 & 3, tcc = s->tex0_hi >> 2 & 1, wms = s->clamp_lo & 3;

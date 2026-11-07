@@ -185,6 +185,46 @@ static int img_log = -1; /* 2026-11-04: KH1_HOST_IMGLOG set: a line per IMAGE pi
 void kh1_gsmem_trx_desc(u32 *o);
 char *getenv(const char *);
 unsigned long kh1_host_frame(void);
+/* an IMAGE packet's k qwords at q (session 137v): skipped whole when it is the same rectangle's same bytes again
+ * (host/null/gsmem.c), else stored and, when whole, kept for the next.  same 0: stored only (PATH2 before 2026-11-06) */
+static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
+    u32 whole = try_same && g->left == g->nloop && k == g->left;
+    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, kb0 = kh1_gsmem_kb_hits;
+    int same = 0;
+    u32 dsc[10];
+    if (img_log < 0) img_log = getenv("KH1_HOST_IMGLOG") != 0;
+    if (img_log) kh1_gsmem_trx_desc(dsc);
+    if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
+        kh1_gsmem_image(q, k * 4);
+        if (whole) kh1_gsmem_image_kept(q, k * 16);
+    } else {
+        kh1_dma_img_same++;
+    }
+    if (img_log) {
+        u32 h = 2166136261u, j;
+        for (j = 0; j < k * 4; j++) h = (h ^ q[j]) * 16777619u;
+        printf("kh1-host: img f%lu snd %08x psm %02x bp %04x bw %u at %u,%u %ux%u key %d dlen %u act %u: "
+               "%u qw of %u left (nloop %u) whole %d same %d hash %08x\n", kh1_host_frame(), cs->who ? cs->who : kh1_dma_sender,
+               dsc[0], dsc[1], dsc[2], dsc[3], dsc[4], dsc[5], dsc[6], (int)dsc[7], dsc[8], dsc[9], k, g->left,
+               g->nloop, whole, same, h);
+    }
+    if (kh1_vu1_clock) {
+        u32 dt = kh1_vu1_clock() - t0;
+        kh1_dma_img_us += dt;
+        if (kh1_gsmem_kb_hits != kb0) {
+            kh1_dma_img_kb_us += dt;
+            kh1_dma_img_kb_qw += k;
+        } else if (same) {
+            kh1_dma_img_same_us += dt;
+            kh1_dma_img_same_qw += k;
+        }
+    }
+    kh1_dma_img_n++;
+    kh1_dma_img_qw += k;
+    cs->img += k;
+    g->left -= k;
+}
+
 static void gif_block(GifStream *g, const u32 *q, u32 n) {
     u32 i;
     if (!n) return;
@@ -194,41 +234,8 @@ static void gif_block(GifStream *g, const u32 *q, u32 n) {
         /* session 137v (the Dive's speed on a Vita): an IMAGE packet's qwords in this block at once, and
          * skipped whole when it is the same rectangle's same bytes again (host/null/gsmem.c) */
         if (g->left && g->flg >= 2) {
-            u32 k = n - i < g->left ? n - i : g->left, whole = g->left == g->nloop && k == g->left;
-            u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, kb0 = kh1_gsmem_kb_hits;
-            int same = 0;
-            u32 dsc[10];
-            if (img_log < 0) img_log = getenv("KH1_HOST_IMGLOG") != 0;
-            if (img_log) kh1_gsmem_trx_desc(dsc);
-            if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
-                kh1_gsmem_image(q, k * 4);
-                if (whole) kh1_gsmem_image_kept(q, k * 16);
-            } else {
-                kh1_dma_img_same++;
-            }
-            if (img_log) {
-                u32 h = 2166136261u, j;
-                for (j = 0; j < k * 4; j++) h = (h ^ q[j]) * 16777619u;
-                printf("kh1-host: img f%lu snd %08x psm %02x bp %04x bw %u at %u,%u %ux%u key %d dlen %u act %u: "
-                       "%u qw of %u left (nloop %u) whole %d same %d hash %08x\n", kh1_host_frame(), cs->who ? cs->who : kh1_dma_sender,
-                       dsc[0], dsc[1], dsc[2], dsc[3], dsc[4], dsc[5], dsc[6], (int)dsc[7], dsc[8], dsc[9], k, g->left,
-                       g->nloop, whole, same, h);
-            }
-            if (kh1_vu1_clock) {
-                u32 dt = kh1_vu1_clock() - t0;
-                kh1_dma_img_us += dt;
-                if (kh1_gsmem_kb_hits != kb0) {
-                    kh1_dma_img_kb_us += dt;
-                    kh1_dma_img_kb_qw += k;
-                } else if (same) {
-                    kh1_dma_img_same_us += dt;
-                    kh1_dma_img_same_qw += k;
-                }
-            }
-            kh1_dma_img_n++;
-            kh1_dma_img_qw += k;
-            cs->img += k;
-            g->left -= k;
+            u32 k = n - i < g->left ? n - i : g->left;
+            img_piece(g, q, k, 1);
             i += k - 1;
             q += (k - 1) * 4;
             continue;
@@ -292,6 +299,9 @@ static void skim_block(GifStream *g, const u32 *q, u32 n) {
 
 /* the worker's streams: 0 a walk's GIF channel or PATH2 (DIRECT) data, or a direct packet; 1 an XGKICK's */
 static GifStream ws[2];
+int kh1_dma_p2same = 1; /* 2026-11-06: config p2same=, host KH1_HOST_P2SAME */
+int kh1_dma_p2join = 1; /* 2026-11-07: config p2join=, host KH1_HOST_P2JOIN */
+#define P2JOIN_QW 16384u /* 256 KiB */
 static u32 path1_packets, block_seq;
 static void w_block(const u32 *a, const u32 *d, u32 n) { /* a[0]: never joined; a[1] the sender */
     u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
@@ -312,8 +322,14 @@ static void w_qwords(const u32 *a, const u32 *d, u32 n) { /* PATH2 qwords: joine
          * streams come this way: a call a qword was ~a tenth of the GS worker on a Vita) */
         if (g->left && g->flg >= 2) {
             k = n - i < g->left ? n - i : g->left;
-            kh1_gsmem_image(d + i * 4, k * 4);
-            g->left -= k;
+            if (kh1_dma_p2same) {
+                /* 2026-11-06 (the Dive's map stretches: ~420 ms of the worker a window here on a Vita, its images
+                 * never checked for the same bytes): a whole IMAGE packet as gif_block takes one */
+                img_piece(g, d + i * 4, k, 1);
+            } else {
+                kh1_gsmem_image(d + i * 4, k * 4);
+                g->left -= k;
+            }
             i += k - 1;
             continue;
         }
@@ -586,7 +602,12 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
         return;
     }
     for (i = 0; i < n; i++) skim_qword(&v->gif, q + i * 4);
+    /* 2026-11-07 (docs/native-plan.md "PATH2's split images joined"): while an IMAGE packet of up to P2JOIN_QW is
+     * still coming, the op is kept open (not published every 16 KiB), so the worker takes the packet whole and
+     * img_piece's same-bytes and kept-block paths apply.  p2join=0: published as before, in 1,024-qword pieces */
+    kh1_gsq_hold = kh1_dma_p2join && v->gif.left && v->gif.flg >= 2 && v->gif.nloop <= P2JOIN_QW;
     kh1_gsq_put(w_qwords, 0, 0, q, n); /* joined with the last op either way: one stream (w_qwords) */
+    kh1_gsq_hold = 0;
 }
 
 static void vif_word(VifStream *v, u32 w, u32 addr) {

@@ -187,6 +187,17 @@ static void host_clock_report(void) {
                    kh1_gsmem_texblk, kh1_gsmem_kb_hits, kh1_gsmem_kb_blocks, kh1_gsmem_kb_misses, kh1_gsmem_kb_keeps,
                    kh1_gsmem_kb_resets);
     }
+    { /* 2026-11-07: kept blocks copied when read (gsmem.c lz_*), PATH2 packets whole, the texture check */
+        extern int kh1_pipes_texcheck;
+        extern u32 kh1_pipes_tc_n, kh1_pipes_tc_bad, kh1_pipes_tc_texels;
+        extern int kh1_gsmem_kblazy, kh1_dma_p2join;
+        extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
+        printf("kh1-host: kblazy=%d p2join=%d: %u kept blocks left to copy, %u copied when read, %u flushes of all\n",
+               kh1_gsmem_kblazy, kh1_dma_p2join, kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes);
+        if (kh1_pipes_texcheck)
+            printf("kh1-host: texcheck: %u textures checked (%u texels), %u differ from GS memory's decode\n",
+                   kh1_pipes_tc_n, kh1_pipes_tc_texels, kh1_pipes_tc_bad);
+    }
     { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
         extern int kh1_gsmem_biggen;
         extern u32 kh1_gsmem_part_pages, kh1_gsmem_part_skipped;
@@ -652,6 +663,13 @@ int main(int argc, char **argv) {
         kh1_dma_quiet = getenv("KH1_HOST_QUIET") != 0; /* session 135: no send lines, as on the Vita */
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
+        if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
+        if (getenv("KH1_HOST_P2JOIN")) kh1_dma_p2join = atoi(getenv("KH1_HOST_P2JOIN")); /* 2026-11-07: config p2join= */
+        if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
+        if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
+            extern int kh1_pipes_texcheck;
+            kh1_pipes_texcheck = atoi(getenv("KH1_HOST_TEXCHECK"));
+        }
         if (getenv("KH1_HOST_BIGGEN")) kh1_gsmem_biggen = atoi(getenv("KH1_HOST_BIGGEN")); /* 2026-11-06: config biggen= */
         kh1_dma_vu1 = getenv("KH1_HOST_VU1") && atoi(getenv("KH1_HOST_VU1")); /* session 137v: the 3D */
         kh1_vu1_verbose = kh1_dma_vu1 ? atoi(getenv("KH1_HOST_VU1")) - 1 : 0;
