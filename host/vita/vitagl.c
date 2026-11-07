@@ -105,6 +105,10 @@ typedef struct {
     u8 pend, drawn;
     GLuint texture, fbo;
     f32 sc;
+    u32 wver; /* 0.0.23: bumped by every write into its pixels (a scene, an
+                 upload, a blit): rbcache's key */
+    u32 wused; /* 0.0.23: the last scene that drew into it (used also counts the
+                  scenes that sampled it) */
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
@@ -173,7 +177,11 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
         glDeleteFramebuffers(1, &t->fbo);
     if (t->texture)
         glDeleteTextures(1, &t->texture);
-    memset(t, 0, sizeof *t);
+    {
+        u32 v = t->wver + 1;
+        memset(t, 0, sizeof *t);
+        t->wver = v;
+    }
     t->w = w;
     t->h = h;
     t->rt = kind;
@@ -217,6 +225,11 @@ typedef struct {
 } Texture;
 static Texture tex[KH1_TEXCACHE_SLOTS], loose[32];
 static u32 *pal[KH1_PALCACHE_SLOTS], *pal_rb;
+/* 0.0.23 (rbjoin=1): CLUT readbacks into a ring of palette buffers, each kept
+ * until the last scene whose draws used it is done (a readback no longer ends
+ * the scene, so its earlier draws still read the buffer they bound) */
+#define RB_RING 8
+static u32 *pal_rbs[RB_RING], rb_used_g[RB_RING], rb_idx;
 static u32 loose_frame;
 static u32 format(u32 psm) {
     switch (kh1_texfmt_of(psm)) {
@@ -452,6 +465,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     y0 = pg / t->fbw * 32;
     if (x0 >= t->w || y0 >= t->h)
         return;
+    t->wver++;
     static u32 smp;
     SceUInt64 st0 = 0, st1 = 0;
     int sample = m == ~0ull && !(++smp & 31);
@@ -656,6 +670,8 @@ static int pend_gpu_target(u32 j) {
         pend_gpu_draw(t, s, q);
     state_reset();
     t->used = s->used = ++scene_no;
+    t->wused = t->used;
+    t->wver++;
     t->pend = 0;
     kh1_vita_put_n++;
     kh1_vita_put_blocks += n;
@@ -1023,6 +1039,114 @@ static void shot(void) {
             free(row);
         }
 }
+/* 0.0.23 (rbcache=1, the default): CLUT readbacks from a target read its
+ * 16 x 16 entries a row at a time, and are left out when the same target was
+ * read last and nothing wrote it since (pal_rb still holds its entries).
+ * rbcache=0: each entry read on its own, every time */
+int kh1_vita_rbcache = 1;
+volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept;
+static const Target *rb_src;
+static u32 rb_ver, rb_w, rb_h;
+/* 0.0.23 (offrate= zcolrate= slotrate= clutrate=, 1 by default): a pass on the
+ * off-screen buffer (the shadow windows), the Z area as colour, the slot
+ * capture or a CLUT target drawn only every Nth GPU frame, its target keeping
+ * the last picture in between.  Only a target this frame draws in one scene and
+ * uploads or copies nothing into, whose size has not changed and which has no
+ * upload pending, is left alone; any other case draws as before.  rate_skip[]
+ * by target kind: the scenes and draws left out */
+u32 kh1_vita_rate[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+volatile u32 kh1_vita_rate_scenes[8], kh1_vita_rate_draws[8];
+static u8 rate_begins[KH1_CMD_TARGETS], rate_writes[KH1_CMD_TARGETS];
+static u32 rate_last[KH1_CMD_TARGETS];
+static int rate_any(void) {
+    u32 k;
+    for (k = 0; k < 8; k++)
+        if (kh1_vita_rate[k] > 1)
+            return 1;
+    return 0;
+}
+static void rate_frame(void) {
+    u32 i;
+    memset(rate_begins, 0, sizeof rate_begins);
+    memset(rate_writes, 0, sizeof rate_writes);
+    for (i = 0; i < rec.n; i++) {
+        const KH1GxmCall *c = &rec.call[i];
+        if (c->op == KH1_GXM_BEGIN_SCENE && c->tgt < KH1_CMD_TARGETS &&
+            rate_begins[c->tgt] < 255)
+            rate_begins[c->tgt]++;
+        else if ((c->op == KH1_GXM_TARGET_UPLOAD || c->op == KH1_GXM_BLIT) &&
+                 c->tgt && c->tgt <= KH1_CMD_TARGETS)
+            rate_writes[c->tgt - 1] = 1;
+    }
+}
+/* the END_SCENE's index when the scene beginning at call i is left out */
+static u32 rate_skip(u32 i) {
+    const KH1GxmCall *c = &rec.call[i];
+    u32 rt = c->rt < 8 ? c->rt : 7, j, nd = 0;
+    Target *t;
+    if (kh1_vita_rate[rt] <= 1 || c->tgt >= KH1_CMD_TARGETS)
+        return 0;
+    t = &tgt[c->tgt];
+    if (rate_begins[c->tgt] != 1 || rate_writes[c->tgt] || !t->drawn ||
+        !t->mem || t->pend || t->w != c->w || t->h != c->h ||
+        gxm_frame_no - rate_last[c->tgt] >= kh1_vita_rate[rt]) {
+        rate_last[c->tgt] = gxm_frame_no;
+        return 0;
+    }
+    for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
+        nd += rec.call[j].op == KH1_GXM_DRAW;
+    if (j == rec.n)
+        return 0;
+    kh1_vita_rate_scenes[rt]++;
+    kh1_vita_rate_draws[rt] += nd;
+    return j;
+}
+/* 0.0.23 (config fdump=FIRST[,STEP[,COUNT]]): a GPU frame's structure into the
+ * log: each scene's target, size, loads and draws, and the transfers between
+ * them (draws, uniforms, textures and regions only counted).  Also the first
+ * draw of each scene timed (vitaGL's scene_reset runs there: sceGxmBeginScene
+ * and the render target's set-up) */
+u32 kh1_vita_fdump_first, kh1_vita_fdump_step = 1, kh1_vita_fdump_count = 1;
+volatile u32 kh1_vita_rt_first_us[8];
+extern volatile u32 kh1_vita_game_frame; /* main.c */
+static int fdump_on(void) {
+    static u32 done;
+    if (!kh1_vita_fdump_first || done >= kh1_vita_fdump_count ||
+        kh1_vita_game_frame < kh1_vita_fdump_first + done * kh1_vita_fdump_step)
+        return 0;
+    done++;
+    return 1;
+}
+static void fdump_frame(const KH1CmdRec *r) {
+    u32 i, nd = 0, ni = 0;
+    kh1_vita_log("kh1-vgl: frame dump at game frame %u, GPU frame %u (%u "
+                 "calls, %u commands):\n",
+                 kh1_vita_game_frame, gxm_frame_no, rec.n, r->ncmd);
+    for (i = 0; i < rec.n; i++) {
+        const KH1GxmCall *c = &rec.call[i];
+        switch (c->op) {
+            case KH1_GXM_DRAW:
+                nd++;
+                ni += c->nmat ? 1 : 0;
+                break;
+            case KH1_GXM_SET_PROGRAMS:
+            case KH1_GXM_SET_TEXTURE:
+            case KH1_GXM_SET_REGION:
+            case KH1_GXM_SET_UNIFORMS:
+                if (c->op == KH1_GXM_SET_TEXTURE && c->src)
+                    kh1_vita_log("kh1-vgl:   %s\n", kh1_gxm_call_str(c));
+                break;
+            case KH1_GXM_END_SCENE:
+                kh1_vita_log("kh1-vgl:   %s (%u draws, %u native)\n",
+                             kh1_gxm_call_str(c), nd, ni);
+                nd = ni = 0;
+                break;
+            default:
+                kh1_vita_log("kh1-vgl:   %s\n", kh1_gxm_call_str(c));
+                break;
+        }
+    }
+}
 void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     const u8 *ub = r->uring.base + r->uring.cur * r->uring.slot,
              *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
@@ -1035,8 +1159,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     u32 i, vi = 0, pal_rb_slot = ~0u, pal_rb_used = 0;
     Target *sampled = 0;
     int zbound = 0, using_pal_rb = 0;
+    u32 bound_rb = 0;
     SceUInt64 started, scene_t0 = 0;
     u32 scene_rt = 7;
+    int first_draw = 0, drew, rates;
     if (!ready)
         return;
     kh1_vgl_lock();
@@ -1062,6 +1188,11 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     pend_gpu_allow = 0;
     loose_frame++;
     gxm_frame_no++;
+    if (fdump_on())
+        fdump_frame(r);
+    rates = rate_any();
+    if (rates)
+        rate_frame();
     if (r->vring.head > KH1_RING_VERTEX_BYTES) {
         skip("vertex ring overflow");
         kh1_vgl_unlock();
@@ -1081,11 +1212,17 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         const KH1Cmd *k = c->cmd < r->ncmd ? &r->cmd[c->cmd] : 0;
         SceUInt64 t = sceKernelGetProcessTimeWide();
         u32 part = 4;
+        drew = 0;
         switch (c->op) {
             case KH1_GXM_BEGIN_SCENE: {
                 u32 j, need = 0,
                        group = c->depth < KH1_DS_SHADOW + 1 ? c->depth : 0;
                 part = 2;
+                if (rates && (j = rate_skip(i)) != 0) {
+                    i = j; /* the loop's i++ goes on after its END_SCENE */
+                    cur = 0;
+                    break;
+                }
                 for (j = i + 1;
                      j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
                     ;
@@ -1133,11 +1270,14 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 xf = (const f32 *)(ub + c->uoff);
                 zbound = c->depth != KH1_DS_NONE;
                 cur->drawn = 1;
+                cur->wver++;
                 cur->used = ++scene_no;
+                cur->wused = cur->used;
                 if (cur->rt == KH1_RT_DISPLAY)
                     display = c->tgt;
                 scenes++;
                 scene_t0 = t;
+                first_draw = 1;
                 scene_rt = cur->rt < 8 ? cur->rt : 7;
                 kh1_vita_rt_n[scene_rt]++;
                 pk = 0;
@@ -1175,15 +1315,55 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 if (!s || !s->mem)
                     break;
                 pend_flush(s);
-                wait_scene(s->used > pal_rb_used ? s->used : pal_rb_used, 2);
-                for (e = 0; e < 256; e++) {
-                    u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1, g = 0;
-                    if ((p >> 4) < s->h && (p & 15) < s->w)
-                        g = ((u32 *)s->mem)[(p >> 4) * s->stride + (p & 15)];
-                    pal_rb[e] = (g & 0xffffff) | kh1_blend_load_alpha(g >> 24)
-                                                     << 24;
-                }
                 pal_rb_slot = c->slot;
+                /* 0.0.23 (rbcache=1): pal_rb already holds this target's
+                 * entries when nothing wrote it since they were read */
+                if (kh1_vita_rbcache && rb_src == s && rb_ver == s->wver &&
+                    rb_w == s->w && rb_h == s->h) {
+                    kh1_vita_rb_kept++;
+                    break;
+                }
+                if (kh1_cmd_rbjoin) {
+                    /* the next buffer of the ring, once its draws are done;
+                     * the target as its last scene drew it (a scene that
+                     * samples it may still be open) */
+                    u32 k = (rb_idx + 1) % RB_RING;
+                    wait_scene(s->wused > rb_used_g[k] ? s->wused
+                                                       : rb_used_g[k],
+                               2);
+                    rb_idx = k;
+                    pal_rb = pal_rbs[k];
+                } else
+                    wait_scene(s->used > pal_rb_used ? s->used : pal_rb_used,
+                               2);
+                if (kh1_vita_rbcache && s->w >= 16 && s->h >= 16) {
+                    /* the 16 x 16 entries' rows copied out whole first (the
+                     * target is GPU memory, uncached for the CPU: one bus read
+                     * a word in the loop below) */
+                    u32 blk[256], y;
+                    for (y = 0; y < 16; y++)
+                        memcpy(blk + y * 16, (u32 *)s->mem + y * s->stride, 64);
+                    for (e = 0; e < 256; e++) {
+                        u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1,
+                            g = blk[p];
+                        pal_rb[e] = (g & 0xffffff) |
+                                    kh1_blend_load_alpha(g >> 24) << 24;
+                    }
+                } else
+                    for (e = 0; e < 256; e++) {
+                        u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1,
+                            g = 0;
+                        if ((p >> 4) < s->h && (p & 15) < s->w)
+                            g = ((u32 *)s->mem)[(p >> 4) * s->stride +
+                                                (p & 15)];
+                        pal_rb[e] = (g & 0xffffff) |
+                                    kh1_blend_load_alpha(g >> 24) << 24;
+                    }
+                rb_src = s;
+                rb_ver = s->wver;
+                rb_w = s->w;
+                rb_h = s->h;
+                kh1_vita_rb_read++;
                 break;
             }
             case KH1_GXM_TARGET_UPLOAD:
@@ -1209,6 +1389,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 pend_flush(0);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
+                d->wver++;
                 for (y = 0; y < c->h; y++) {
                     u32 sx = k->x.sx, sy = k->x.sy + y;
                     if (sy >= s->h || c->dy + y >= d->h || sx >= s->w ||
@@ -1282,6 +1463,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                             break;
                         }
                         using_pal_rb = p == pal_rb;
+                        bound_rb = rb_idx;
                         vglTexturePalettePointer(GL_TEXTURE_2D, p);
                     }
                 }
@@ -1354,13 +1536,16 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                  * new fence epoch. */
                 if (scene_done(cur->used))
                     cur->used = ++scene_no;
+                cur->wused = cur->used;
                 if (c->stencil == 2)
                     snapshot.used = scene_no;
                 if (c->stencil != 2 && pk->shader.tex) {
                     if (sampled)
                         sampled->used = scene_no;
-                    if (using_pal_rb)
+                    if (using_pal_rb) {
                         pal_rb_used = scene_no;
+                        rb_used_g[bound_rb] = scene_no;
+                    }
                 }
                 if (st_prog != prog->id) {
                     glUseProgram(prog->id);
@@ -1429,6 +1614,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                                  0, c->nv);
                 }
                 draws++;
+                drew = 1;
                 kh1_vita_rt_draws[scene_rt]++;
                 break;
             }
@@ -1439,6 +1625,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         {
             u32 dt = (u32)(sceKernelGetProcessTimeWide() - t);
             kh1_vita_us_part[part] += dt;
+            if (drew && first_draw) {
+                kh1_vita_rt_first_us[scene_rt] += dt;
+                first_draw = 0;
+            }
             if (c->op < KH1_GXM_OPS) {
                 kh1_vita_op_us[c->op] += dt;
                 kh1_vita_op_n[c->op]++;
@@ -1555,7 +1745,12 @@ int kh1_vita_gxm_init(void) {
         if (!pal[i])
             return -1;
     }
-    pal_rb = vglForceAllocAligned(64, 1024, GL_TRUE);
+    for (i = 0; i < RB_RING; i++) {
+        pal_rbs[i] = vglForceAllocAligned(64, 1024, GL_TRUE);
+        if (!pal_rbs[i])
+            return -1;
+    }
+    pal_rb = pal_rbs[0];
     if (!pal_rb || !ring_data)
         return -1;
     if (kh1_vita_gputime)

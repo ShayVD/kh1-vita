@@ -762,7 +762,10 @@ static void clut_cmd(KH1CmdRec *r, u32 tex0_lo, u32 tex0_hi, s32 slot, int fill,
     if (!load) return;
     if (cpu_pages(r, tex0_hi >> 5 & 0x3FFF, 1, 0, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2, 2)) return; /* session 137v: GS memory's */
     c->x.src = tgt_at(r, tex0_hi >> 5 & 0x3FFF, 1, 0, 0, bits8 ? 16 : 8, bits8 ? 16 : 2);
-    if (c->x.src) r->split = 1;
+    if (c->x.src) {
+        if (!kh1_cmd_rbjoin || !r->npass || r->pass[r->npass - 1].tgt == c->x.src - 1u) r->split = 1;
+        else r->frame.xfer_joins++;
+    }
 }
 
 void kh1_cmd_clut(KH1CmdRec *r, u32 tex0_lo, u32 tex0_hi, s32 slot, int fill) {
@@ -883,6 +886,7 @@ static void xfer_walk(KH1CmdRec *r, const KH1Cmd *c, const s32 *w, u8 *xw) {
 }
 
 int kh1_cmd_hoist = 1;
+int kh1_cmd_rbjoin; /* 0.0.23 (cmdbuf.h) */
 
 /* 2026-10-31: kh1_cmd_hoist.  A pass on target T, then passes on other targets (the group G), then T again with the
  * same depth buffer: the GPU ends T's scene for G and loads T's colour and depth again after it (the Dive: the
