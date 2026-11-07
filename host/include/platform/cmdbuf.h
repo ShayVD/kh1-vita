@@ -220,6 +220,12 @@ typedef struct {
 /* 2026-10-31: 1 (the default): passes that split a scene on one target are drawn ahead of it when they do not touch
  * it, and its two parts joined (cmdbuf.c hoist); config.txt hoist=0 / KH1_HOST_HOIST=0 keeps the game's order */
 extern int kh1_cmd_hoist;
+/* 0.0.23: 1 a CLUT load from another target than the open pass's (the Dive's CLUTs at the display's pages, read back
+ * ~14 times a picture) neither splits the pass (cmdbuf.c clut_cmd) nor ends its scene (gxmrec.c): the readback reads
+ * a target none of the pass's draws write, and the next textured draw binds its palette again.  0 (the default, the
+ * host's and gxm.c's) every such load splits as before.  config.txt rbjoin= (vitagl.c gives each readback its own
+ * palette buffer, so the scene's earlier draws keep theirs) */
+extern int kh1_cmd_rbjoin;
 extern int kh1_cmd_fastrot;
 extern int kh1_cmd_natvbbulk; /* 2026-11-03: 1 (the default) vb_join reads natvb's indices in bulk (cmdbuf.c) */
 extern void (*kh1_cmd_mark)(int part); /* 2026-11-03: native()'s parts timed by the caller (cmdbuf.c), 0 none */
