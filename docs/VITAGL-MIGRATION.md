@@ -559,3 +559,22 @@ Não há um único culpado: Destiny Islands precisa de várias reduções de cus
 - GPU: −~170 ms de `r_strip`, mas com mais draws nativos.
 
 Com as três threads mais leves, as janelas de 9–10 fps devem subir. As de 16 fps continuam limitadas pelo P0 e pela gravação dos draws na thread da GPU, que são os próximos alvos.
+
+### 0.0.28: a 0.0.27 com o skinning do P13 na GPU (merge de `feat/p13-gpu-skin`)
+
+A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) com as entradas de cache do P13 da Shay, somadas pela GPU. A chave é `natvb13=2/3`, detalhada em `docs/native-plan.md` "P13's skinned runs on the GPU".
+
+**O que mudou:** nenhum padrão. O `natvb13` continua 0. O plano pede uma conferência jogando antes de ligá-lo por padrão.
+
+**Os números:**
+- **Medição da Shay no aparelho,** num build que ela também chamou de "0.0.27" (outro build, não o nosso), com `natvb13=2`: +13% de imagens/s onde o P13 desenha, P13 −40% na thread do jogo, thread da GPU +10%.
+- **No tutorial, no nosso log da 0.0.25,** o P13 consumia ~730 ms por janela e derrubava o jogo de 30 para 22 fps.
+
+**Testes no host (Mac, arm64):**
+- `natdraw_test`, `cmdbuf_test`, `shadergen_test` e `vu1p13w_test` passam no código mesclado.
+- O `vu1p13vb_test` só vale em 32 bits (`gcc -m32`, como no `port_selftest.sh`): os payloads guardam ponteiros em palavras de 32 bits. Aqui ele acusa todos os 1532 acertos, também com o produto Q antigo.
+
+**A/B no aparelho:** alternar `natvb13=0` e `natvb13=2` no tutorial (`dh01`), na luta com o Darkside e em Destiny Islands. Comparar:
+- fps e a thread do jogo;
+- o P13 em `vu1 programs` e a linha `natvb13=`;
+- a thread da GPU e os draws, porque nas lutas e nas Ilhas a GPU já está no limite.
