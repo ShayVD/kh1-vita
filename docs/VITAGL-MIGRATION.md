@@ -539,3 +539,23 @@ Não há um único culpado: Destiny Islands precisa de várias reduções de cus
 3. **Custo fixo por lote P0:** medir e cortar o caminho do lote em cache (despacho, walk do VIF, entrega do payload). Hoje são ~13 µs por lote para ~1–2 µs de trabalho útil.
 4. **P13:** o resto dos ~1,3 µs por vértice. Precisa de uma medição por parte no aparelho (o Mac não roda o jogo em `-m32`).
 5. **Código do jogo** (estágio 9).
+
+### 0.0.26 no aparelho e a 0.0.27: P2 e P3 nativos
+
+**O log da 0.0.26:**
+- **`matdedup`:** reaproveita 40–55% das matrizes em Destiny Islands (por exemplo, 7.247 mantidas e 8.643 enviadas). Mesmo assim, ~80% dos draws ainda copiam uniforms, e o `draw` continua em ~21 µs por chamada (385 ms em 18 mil draws). A cópia de uniforms não era o grosso do custo por draw, e o UBO deixa de ser prioridade.
+- **Destiny Islands:** segue em 9–16 fps. O P3 consome 203–405 ms por janela na thread do jogo, e o P2 até 104 ms.
+
+**0.0.27 (`natp23=1`, padrão):**
+- O P2 (mapa com névoa) e o P3 (a camada translúcida das células: água, vidro, UV rolando) passam a ir como payload do P0, desenhados pela GPU.
+- O F de cada vértice é calculado na thread do jogo com o próprio `w` do VU, e a rolagem de UV do P3 entra no ST.
+- Lotes com vértice fora dos planos z do VU, ou com o mapa de reflexo do P3, voltam para o programa.
+- Num teste no host contra os programas traduzidos (6.000 lotes, 118 mil vértices), posição, **névoa**, cor e ST deram iguais aos do programa; os detalhes estão em `docs/native-renderer.md` "P2 / P3".
+- O log ganha a linha `natp23=`, com os lotes desenhados e os devolvidos.
+
+**Previsão para Destiny Islands:**
+- thread do jogo: −200 a −350 ms por janela (sai o P3 emulado, entram ~10–20 µs por lote nativo);
+- GS worker: −~270 ms (os kicks do P3);
+- GPU: −~170 ms de `r_strip`, mas com mais draws nativos.
+
+Com as três threads mais leves, as janelas de 9–10 fps devem subir. As de 16 fps continuam limitadas pelo P0 e pela gravação dos draws na thread da GPU, que são os próximos alvos.

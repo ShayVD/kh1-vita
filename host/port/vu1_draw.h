@@ -13,6 +13,8 @@ int kh1_vu1_draw_p0 = 1;
 int kh1_vu1_draw_p11 = 1;
 /* 0.0.24: P15 (P11's records with the VU's polygon clipper, renderer-spec 2.3) handed over as P11's payload (natp15=) */
 int kh1_vu1_draw_p15 = 1;
+/* 0.0.27: P2 / P3 (the fogged map, the cells' translucent layer) handed over as P0's payload with F per vertex (natp23=) */
+int kh1_vu1_draw_p23 = 1;
 int kh1_vu1_draw_p10 = 1;
 
 /* 2026-10-31: the time the game thread spends handing payloads over (dmawalk.c's queue put: the copy, and a full
@@ -66,7 +68,8 @@ static void nd_give(u32 (*ob)[4], u32 nqw) {
 
 /* natchain (vu1.c nc_*): the programs whose parse reads held unpacks, and the views they read them by */
 static int nc_reader(int num) {
-    return num == 18 || num == 11 || num == 10 || num == 0 || num == 4 || num == 13 || (num == 15 && kh1_vu1_draw_p15);
+    return num == 18 || num == 11 || num == 10 || num == 0 || num == 4 || num == 13 || (num == 15 && kh1_vu1_draw_p15) ||
+           ((num == 2 || num == 3) && kh1_vu1_draw_p23);
 }
 /* renderer B's packets (renderer-spec 2.3: STCYCL 1,1; UNPACK V4-32 n -> 0 +TOPS; MSCNT): the one held unpack, at
  * top, V4-32 with CL == WL, so VU address top + o is its qword o for o < *lim */
@@ -589,6 +592,139 @@ static int nd_0(u32 pc, int p4) {
     if (!p4) mem[48][1] = tw; /* P4 leaves the template as it is */
     kh1_vu1_drawn++;
     tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
+    return 1;
+}
+/* 0.0.27 (docs/native-renderer.md "P2 / P3"): renderer A's fogged map strips (P2) and the cells' translucent second
+ * layer (P3: water, glass, scrolling overlays; renderer-spec 2.2.1 / 4.14) as P0's payload.  Both are P0 with the GS's
+ * fog per vertex, F = clamp(A + B x Q, 0, 255) with Q = 1 / w the VU divides by (A = qw4.w, B = qw5.w as the MSCAL 0
+ * set-up loaded them: P2's vf12.w / vf31.w, P3's vf30.w / vf31.w), FTOI4 then the GS's bits 4-11 (floor F), and the
+ * colour scaled by qw6 (vf27).  P3's ST qword is V4-16, its w a flag: 0 the ST as it is, 1 .. 0x10 the ST plus the
+ * UV scroll at qw(15 + flag).xy, 0x11 the sphere map from the normal (one room on the disc: handed back to the
+ * program).  w is summed here as the VU does (the clip matrix vf13-16 times the position, then vf01-04's w row) for
+ * F; the GPU transforms the position with P0's folded matrix.  The header's F word is 0x100 (natdraw.c put0: each
+ * vertex's F in its q word, q 1), so these ops join only each other.  A batch with a vertex behind the camera or
+ * outside the VU's z planes (|z| > w) goes to the program: the GPU's clipper would interpolate F to a point the VU
+ * computes from its own w there.  What the run leaves: P2 the clipped fans' template (qw48.y, as P0); both the idle
+ * PC; not the ST P3 writes back into its input, the kick's output, Q or the flags (P0's note) */
+u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2]; /* by program (P2, P3): runs drawn; handed back (z planes, env map) */
+static u32 nd23_built;
+static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*ob)[4], const NcUp *const *e, u32 *tw,
+                                                                 u32 *why) {
+    const u32 *h = e ? e[0]->w : mem[top & (DATA_QW - 1)];
+    u32 nv = h[0] & 0x7FFF, rq = 2, j, k, i2 = top + 1;
+    u32 cu = e ? e[2]->imm >> 14 & 1 : 0, tu = e ? e[3]->imm >> 14 & 1 : 0, ts = e && (e[3]->cmd & 0x7F) == 0x6D ? 4 : 2;
+    f32 sc[4], m[4][4], cm[4][4], sw[4], fa, fb;
+#if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
+    float32x4_t scv;
+#endif
+    if (!nv || 3 + nv * 2 + 4 > ND_QW || nv * 7u + 8 > DATA_QW) return 0;
+    if (e && (nv > e[1]->num || nv > e[2]->num || nv > e[3]->num)) return 0;
+    for (k = 0; k < 4; k++) {
+        sc[k] = fin(vf[27][k]);
+        sw[k] = fin(vf[1 + k][3]);
+        for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
+    }
+    fa = fin(vf[p3 ? 30 : 12][3]);
+    fb = fin(vf[31][3]);
+#if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
+    scv = vld1q_f32(sc);
+#endif
+    nd0_mat(m);
+    ob[rq][0] = h[0];
+    ob[rq][1] = h[1];
+    ob[rq][2] = nv;
+    ob[rq][3] = 0;
+    rq++;
+    for (j = 0; j < nv; j++, i2 += 3) {
+        const u32 *p, *c, *t;
+        u32 rgba, cv[4], tv[4], fl;
+        f32 x, y, z, cx, cy, cz, cw, ws, f;
+        if (e) { /* the unpack's elements: V4-8 and V2-16 / V4-16 sign-extended unless USN */
+            const u8 *cb = (const u8 *)e[2]->w + j * 4;
+            const u16 *th = (const u16 *)e[3]->w + j * ts;
+            p = e[1]->w + j * 4;
+            for (k = 0; k < 4; k++) cv[k] = cu ? cb[k] : (u32)(s32)(s8)cb[k];
+            tv[0] = tu ? th[0] : (u32)(s32)(s16)th[0];
+            tv[1] = tu ? th[1] : (u32)(s32)(s16)th[1];
+            tv[3] = ts == 4 ? th[3] : th[1]; /* (V2-16's w repeats t) */
+            c = cv;
+            t = tv;
+        } else {
+            p = mem[i2 & (DATA_QW - 1)];
+            c = mem[(i2 + 1) & (DATA_QW - 1)];
+            t = mem[(i2 + 2) & (DATA_QW - 1)];
+        }
+        /* w as the VU sums it: vf19 = vf13 x + vf14 y + vf15 z + vf16, then vf01-04's w row */
+        x = fin(p[0]);
+        y = fin(p[1]);
+        z = fin(p[2]);
+        cx = ((cm[0][0] * x + cm[1][0] * y) + cm[2][0] * z) + cm[3][0];
+        cy = ((cm[0][1] * x + cm[1][1] * y) + cm[2][1] * z) + cm[3][1];
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        ws = ((sw[0] * cx + sw[1] * cy) + sw[2] * cz) + sw[3] * cw;
+        if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) {
+            *why = 1;
+            return 0;
+        }
+        f = fa + fb * (1.0f / ws);
+        if (f > 255.0f) f = 255.0f;
+        if (!(f >= 0.0f)) f = 0.0f;
+#if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
+        nd0_vert(c, t, scv, sc, ob[rq + 1], &rgba);
+#else
+        nd0_vert_c(c, t, sc, ob[rq + 1], &rgba);
+#endif
+        if (p3 && (fl = t[3] & 0xFFFF) != 0) {
+            const u32 *uv;
+            if (fl == 0x11) {
+                *why = 2;
+                return 0;
+            }
+            uv = mem[(15 + fl) & (DATA_QW - 1)]; /* lq.xy vf19, 15(vi08); add.xy vf09, vf09, vf19 */
+            ob[rq + 1][0] = fo(fin(ob[rq + 1][0]) + fin(uv[0]));
+            ob[rq + 1][1] = fo(fin(ob[rq + 1][1]) + fin(uv[1]));
+        }
+        ob[rq][0] = p[0];
+        ob[rq][1] = p[1];
+        ob[rq][2] = p[2];
+        ob[rq][3] = p[3]; /* the strip flag word, as P0's */
+        ob[rq + 1][2] = (u32)(s32)(f * 16.0f) >> 4; /* FTOI4, the GS's F bits */
+        ob[rq + 1][3] = rgba;
+        rq += 2;
+    }
+    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][1] = 1;
+    ob[0][2] = 1;
+    ob[0][3] = rq - 2;
+    ob[1][0] = KH1_NAT_FOGV; /* each vertex's own F (natdraw.c put0) */
+    ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    for (k = 0; k < 4; k++) memcpy(ob[rq + k], m[k], 16);
+    *tw = h[3];
+    return rq + 4;
+}
+static int nd_23(u32 pc, int p3) {
+    const NcUp *e[4];
+    u32 (*ob)[4], n = 0, tw = 0, why = 0, idle = p3 ? 0x83 : 0x51;
+    nd23_built = 0;
+    if (pc != 0xd && pc != idle) return 0;
+    ob = kh1_vu1_draw ? nd_out() : nd_buf;
+    if (nc_n && nc_a(e) && (n = nd_23_build(p3, ob, e, &tw, &why)) != 0) nc_drop();
+    if (!n && !why) {
+        if (nc_n) nc_flush();
+        n = nd_23_build(p3, ob, 0, &tw, &why);
+    }
+    if (!n) {
+        if (why) kh1_vu1_nd23_back[p3][why - 1]++;
+        return 0;
+    }
+    nd23_built = 1;
+    if (!kh1_vu1_draw) return 0;
+    nd_give(ob, n);
+    if (!p3) mem[48][1] = tw; /* P2 keeps P0's template (P3's fans keep chain 3's) */
+    kh1_vu1_drawn++;
+    kh1_vu1_nd23_runs[p3]++;
+    tpc = idle & (MICRO_N - 1);
     return 1;
 }
 #undef NQ

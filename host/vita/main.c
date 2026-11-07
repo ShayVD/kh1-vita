@@ -67,6 +67,8 @@
  *       natp15=0              with renderer=native, P15 (P11's records with the VU's polygon clipper: the Darkside and
  *                             other big models crossing the screen's edge) on its VU1 program (0.0.24; 1, the default,
  *                             draws it as P11's payload, the GPU clipping it)
+ *       natp23=0              0.0.27: P2 / P3 (the fogged map strips and the cells' translucent layer: water, glass) back on
+ *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
  *                             (2026-10-31; 1, the default, draws it natively)
  *       natp13=0              with renderer=native, P13 (renderer B's skinned models) on its VU1 program (2026-10-31;
@@ -881,6 +883,19 @@ static int watchdog(SceSize args, void *argp) {
                         m2 = kh1_natvb0_made;
                         m3 = kh1_natvb0_stale;
                     }
+                    { /* 0.0.27: P2 / P3 as P0's payload (vu1_draw.h nd_23) and the batches handed back to the program */
+                        static u32 r0[2], b0[2][2];
+                        u32 q;
+                        vlog("kh1-vita: natp23=%d: P2 %u batches drawn, %u handed back (a vertex outside the z planes); P3 %u "
+                             "drawn, %u handed back (z planes), %u (sphere map)\n", kh1_vu1_draw_p23, kh1_vu1_nd23_runs[0] - r0[0],
+                             kh1_vu1_nd23_back[0][0] - b0[0][0], kh1_vu1_nd23_runs[1] - r0[1], kh1_vu1_nd23_back[1][0] - b0[1][0],
+                             kh1_vu1_nd23_back[1][1] - b0[1][1]);
+                        for (q = 0; q < 2; q++) {
+                            r0[q] = kh1_vu1_nd23_runs[q];
+                            b0[q][0] = kh1_vu1_nd23_back[q][0];
+                            b0[q][1] = kh1_vu1_nd23_back[q][1];
+                        }
+                    }
                     vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
                          "after another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
                          kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins - vj0, kh1_cmd_natvb_nojoin[0] - vn0[0],
@@ -1218,6 +1233,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
+    else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
@@ -1484,6 +1500,8 @@ int main(int argc, char **argv) {
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
             vlog("kh1-vita: natp15=%d (P15, the clipped models, %s)\n", kh1_vu1_draw_p15,
                  kh1_vu1_draw_p15 ? "drawn as P11's payload, the GPU clipping it" : "on its VU1 program");
+            vlog("kh1-vita: natp23=%d (P2 / P3, the fogged map and its translucent layer, %s)\n", kh1_vu1_draw_p23,
+                 kh1_vu1_draw_p23 ? "drawn as P0's payload with F per vertex" : "on their VU1 programs");
             { /* 0.0.23: the GPU thread's pass switches (vitagl.c, cmdbuf.h) */
                 extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup;
                 vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); attrcache=%d; matdedup=%d\n", kh1_vita_rbcache,

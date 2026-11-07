@@ -44,6 +44,9 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
 /* 2026-10-31: or'd into kh1_cmd_native's cull: the vertices carry mi's bit 7 (P0's): colour and fog straight across
  * the screen (drawstate.h lin) and z not clamped */
 #define KH1_NAT_LIN 0x80u
+/* 0.0.27: a P0 payload's F word (header qword 1, x) when each vertex carries its own F (P2 / P3, vu1_draw.h nd_23):
+ * the vertex's q word holds F (0-255) and q is 1 (natdraw.c put0) */
+#define KH1_NAT_FOGV 0x100u
 
 /* 2026-11-01: GPU skinning (docs/native-renderer.md "P13's two-bone vertices on the GPU", config natskin): a record
  * whose word 3 has KH1_NAT_SKIN (P13's, with natskin on) has 3 qwords a vertex: (x1, y1, z1, mi1 | mi2 << 16),

@@ -899,6 +899,10 @@ the cached draw before (vb_join with the vertex size) or the draw count rises as
 - **P2 / P7** (P0 + per-vertex fog): F = clamp(A + B / w) in the vertex shader (renderer-spec 5, within 2 levels
   of the GS's step; the exact form in 4.13 "Session 122").
 - **P3** (env map, UV scroll): the scroll table and env matrix as uniforms.
+- **Done for P2 and P3 (0.0.27, `natp23=1`)**: both handed over as P0's payload with each vertex's F computed on the
+  game thread (the VU's own w, two steps), F carried in the vertex's q word (`KH1_NAT_FOGV`), P3's UV scroll added to
+  ST there; a batch with a vertex outside the VU's z planes or with P3's sphere map (one room) goes to the program.
+  docs/native-renderer.md "P2 / P3".
 - **P1** (float STQ, no cull; the projected-shadow receivers) and **P6** (point light), **P5** (single-colour
   silhouettes), **P8** (the lens grid, smallest of all).
 - **Gain**: like stage 2, mostly outside the Dive; it finishes the list so no 3D draw needs the translated VU1

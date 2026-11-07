@@ -66,6 +66,10 @@ extern int kh1_vu1_draw_p11;
 /* 0.0.24: P15 (P11's records with the VU's polygon clipper) as P11's payload, the GPU clipping it (1, the default;
  * natp15=0 / KH1_HOST_NATP15=0) */
 extern int kh1_vu1_draw_p15;
+/* 0.0.27: P2 / P3 as P0's payload with F per vertex (config natp23=, host KH1_HOST_NATP23); their runs drawn and handed
+ * back (by program, P2 then P3: [0] a vertex outside the VU's z planes, [1] P3's sphere map) */
+extern int kh1_vu1_draw_p23;
+extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
 /* 2026-10-31: P13 (renderer B's skinned models) too (1, the default; natp13=0 / KH1_HOST_NATP13=0); the vertices it

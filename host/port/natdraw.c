@@ -162,14 +162,18 @@ u32 kh1_nat_tris_skin_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba,
     return n;
 }
 
-/* P0's vertex: (x, y, z, flags), (s, t, 1, rgba) */
+/* P0's vertex: (x, y, z, flags), (s, t, 1, rgba); with f KH1_NAT_FOGV (P2 / P3) (s, t, F, rgba) */
 static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     o->x = nf(v[0]);
     o->y = nf(v[1]);
     o->z = nf(v[2]);
     o->s = nf(v[4]);
     o->t = nf(v[5]);
-    o->q = nf(v[6]);
+    if (f & KH1_NAT_FOGV) {
+        o->q = 1.0f;
+        f = v[6];
+    } else
+        o->q = nf(v[6]);
     o->rgba[0] = (u8)v[7];
     o->rgba[1] = (u8)(v[7] >> 8);
     o->rgba[2] = (u8)(v[7] >> 16);
