@@ -380,6 +380,40 @@ O log da 0.0.22 (480 janelas, 219 delas abaixo de 20 fps) separou o custo da thr
 
 **Previsão:** o `end` das janelas lentas cai de ~545 para ~50 ms, a thread da GPU de ~2000 para ~1500 ms, e as esperas do GS worker e do jogo somem. As cenas com o grupo devem ir de ~19 para ~25–30 fps, limitadas pelo jogo (~1300 ms) e pelo GS worker (~1200). Se a GPU estiver de fato ocupada, a espera muda de lugar, e `gputime=1` mostra isso.
 
+### 0.0.22 no aparelho e 0.0.23: os readbacks de CLUT e as cenas do 3D
+
+O log da 0.0.22 no aparelho (jogo manual, não o `dive_en.txt`) já tem as linhas `gpu ops:` e `gpu passes:`. A thread da GPU não passa de ~1.640 ms por janela; de 18300 a 19450 (15 fps) quem limita é a thread do jogo (P15 ~1.060 ms). Na thread da GPU, o que mais pesa:
+
+| Operação | ms por janela | Por chamada |
+|---|---|---|
+| `end` (fim de cena: `glFlush` → `sceGxmEndScene`) | 93–366 | 0,4–1,15 ms |
+| `pal readback` (CLUT lida de um target) | 150–290 | ~0,32 ms, 450–930 por janela |
+| uploads em targets escritos pela CPU | 130–143 | — |
+| `programs` (compilação/link de shader, janelas 5822, 6086, 11718) | 500–900 | — |
+
+`fdump=` (abaixo) mostra a estrutura de um quadro de GPU no Vita3K (`dive_en.txt`): nas lutas, três cadeias de sombra por quadro (off-screen 256×256 → slot capture → 1 draw na cauda do 3D), e **14 readbacks de CLUT por quadro, todos do target do display** (o CBP cai nas páginas do display). Cada readback dividia o passe e encerrava a cena do 3D, que recomeçava com LOAD de cor e profundidade: até 4 cenas extras de 678×384 por quadro. Os 14 readbacks liam o mesmo target, sem nada escrito nele entre eles, e cada um lia 256 entradas uma a uma da memória da GPU (sem cache para a CPU).
+
+0.0.23 (cada item com a sua chave no `config.txt`; o caminho anterior continua disponível):
+- **`rbcache=1` (padrão):** o readback copia as 16 linhas de 16 entradas inteiras antes de permutá-las e é pulado quando o mesmo target foi lido por último e nada o escreveu desde então (`Target.wver`, incrementado por cena, upload, blit ou cópia da GPU). Vita3K, frames 18000–20800: 1 leitura e 13 repetições por quadro (40 lidos, 520 mantidos por janela). `rbcache=0`: entrada por entrada, sempre.
+- **`rbjoin=1` (padrão no Vita; `kh1_cmd_rbjoin` em cmdbuf.h, 0 no host e no gxm.c):** um readback de outro target que não o do passe aberto não divide o passe (cmdbuf.c) nem encerra a cena (gxmrec.c); o próximo draw com textura volta a ligar a textura e a paleta. O vitagl.c dá a cada readback um buffer de um anel de 8 (as draws já gravadas na cena continuam com o seu) e espera pela última cena que **desenhou** o target (`Target.wused`), não pela última que o amostrou. Vita3K, frames 18000–20800: cenas do 3D 7.050 → 3.231; o quadro 18500 passa de 14 para 10 cenas. `rbjoin=0`: cada readback encerra a cena, como antes.
+- **`attrcache=1` (padrão):** os ponteiros dos 7 atributos de vértice e o buffer de índices só são passados ao vitaGL quando mudam; um draw do anel de vértices passa o seu deslocamento como o `first` do `glDrawArrays`, então draws seguidos da mesma variante não refazem os ponteiros. Vita3K, frame 19000: 1.674 de 3.870 draws por janela mantêm os atributos. `attrcache=0`: tudo a cada draw.
+- **`rtscenes=N` (1 a 8; padrão 8 desde o merge com a 0.0.24, pelo log da 0.0.23 no aparelho, acima; 1 é o do vitaGL):** cenas por quadro do render target GXM de cada FBO (`vglSetupRenderTargetScenesNum`). O 3D é desenhado em 3–6 cenas por quadro nas lutas e a off-screen e o slot capture em 3; passando de `scenesPerFrame`, a GXM faz a cena seguinte esperar pela GPU, o que explicaria o custo variável do `end`. Para A/B no aparelho.
+- **`gxmrings=N` (1 a 8; padrão 1) e `parambuf=MB` (padrão 16):** os ring buffers VDM, de vértices e de fragmentos N vezes o padrão da GXM, e o parameter buffer. Um ring cheio faz `sceGxmDraw`/`sceGxmEndScene` esperarem pela GPU. Lidos pelo vgl_ui.c antes de o vitaGL iniciar. Para A/B no aparelho.
+- **`fdump=PRIMEIRO[,PASSO[,QUANTOS]]`:** a estrutura de quadros de GPU no log (cenas com target, tamanho, loads/stores e draws; transferências e readbacks entre elas), pelos frames do jogo.
+- **`gpu passes:`** passa a mostrar também o tempo do primeiro draw de cada cena (`first draws`): é onde o vitaGL chama `sceGxmBeginScene`.
+
+Conferido no Vita3K (`dive_en.txt` até 20800): sem quedas; as capturas do display e do 3D (`shot=17000,1000,4`) são idênticas byte a byte entre `rbjoin=0 rbcache=0` e os padrões novos (com `attrcache=1`), e também com `rtscenes=8 gxmrings=4`. O tempo no Vita3K não serve para medir (a GPU emulada limita, ~1,7 s de espera por janela, e a velocidade varia 14–26 s por 1.000 frames entre execuções iguais).
+
+Descartado: **sombra, Z-as-colour, slot capture e CLUT em meia taxa.** Foi implementado (pular a cena e manter a imagem anterior do target quando ele tem uma só cena no quadro e nada foi enviado a ele) e não pulou nenhuma cena em 0–20800: a off-screen e o slot capture são desenhados três vezes por quadro (uma cadeia por personagem), a off-screen recebe uploads 16×16 todo quadro, e o Z-as-colour e o CLUT pass não aparecem nessa rota. Pular uma cadeia exigiria uma cópia do slot por cadeia, uma cena a mais cada. **Cache de conversão de texturas:** `0 KiB of textures converted` nas lutas; o texcache já evita reenviar texturas iguais. **Forma nativa do P3:** fica para depois.
+
+A/B no aparelho, `dive_en.txt` ou `fight_en.txt`, frames 13000–16200 e 18200–23400, alternando as execuções (0, 1, 0, 1):
+1. `rbjoin=0 rbcache=0` contra os padrões: `pal readback` e `end` em `gpu ops:`, cenas do 3D em `gpu passes:`, ms da thread da GPU, quadros/s.
+2. `rtscenes=8`: `end` e `first draws`.
+3. `gxmrings=4`: `end` e `draw`.
+4. `attrcache=0` contra o padrão: `draw` em `gpu ops:`.
+
+No merge desta branch com a 0.0.24, as duas implementações se juntaram: o `rtscenes=` passou a ser lido só pelo `ring_config` do `vgl_ui.c` (junto com `gxmrings=` e `parambuf=`), com padrão 8, e o `early_key` do `main.c` saiu. O `pal readback` NEON da 0.0.24 (abaixo) deu lugar ao `rbcache`/`rbjoin`, que já copia as linhas inteiras, pula as repetições e não encerra a cena.
+
 ### 0.0.23 no aparelho: a GPU deixou de esperar; o gargalo passou para o P15 e as texturas, e a 0.0.24
 
 O log da 0.0.23 (683 janelas) confirma o `rtscenes`. Nos trechos com o grupo, o `end` caiu para ~30 ms, e a thread da GPU fica em ~1650 ms com 93 cenas por janela a 29,8 fps. Restaram três perfis lentos:
@@ -403,3 +437,51 @@ No log inteiro, o P15 somou **257 s** de thread do jogo, mais que P18 (110), P0 
 - **Darkside:** o P15 cai de ~1,3 s para ~0,15–0,25 s por janela (o parse do P11 custa ~25–30 µs por execução). A thread do jogo vai de ~1850 para ~800–1000 ms, e a cena deve sair de 11–20 para ~25–30 fps, agora limitada pela GPU e pelo GS worker.
 - **`pal readback`:** de ~0,33 para ~0,08 ms por leitura, cerca de −170 ms por janela na thread da GPU nas lutas.
 - **`tex upload`:** de ~150 ms para menos de 2 ms por textura de 128 KiB; os travamentos ao trocar de área devem sumir.
+
+### 0.0.24 no aparelho: o P15 saiu do caminho, a thread da GPU voltou a ser o limite, e a 0.0.25 (merge com `feat/gpu-passes`)
+
+O log da 0.0.24 (369 janelas, do título à cena `xa_di_1030_E` depois do Dive) mostra `natp15=1` funcionando: o P15 não aparece mais em `vu1 programs`, e nenhum modelo cortado foi relatado. Medianas por área, 0.0.23 → 0.0.24 (janelas com o jogo rodando):
+
+| Área | fps | Thread do jogo | Thread da GPU | `pal readback` |
+|---|---|---|---|---|
+| `dh01_t011` (Dive, caminhada) | 25,8 → **29,1** | 1662 → 1571 | 1490 → 1390 | 242 → 186 |
+| `eventse/dh_003` (luta com o Darkside) | 19,9 → **25,6** | 1779 → 1614 | 1539 → **1793** | 208 → 159 |
+| `dh03_n011` | 22,4 → 23,4 | 1653 → 1701 | 2000 → 1737 | 230 → 149 |
+| `xa_di_1030_E` (Ilhas, depois do Dive) | 15,9 → 16,4 | 1745 → 1792 | 1871 → 1873 | 115 → 84 |
+
+- **Darkside:** a luta sai de 11–20 para 22–30 fps. Agora a thread da GPU fica saturada (1990–2000 ms por janela). Na janela do quadro 34677:
+  - `r_nat_dir` 699 ms, dos quais 340 ms são "the joins": 21.224 runs do natvb juntados, cada um reescrevendo seus índices de 16 bits como 32 bits;
+  - `r_frame` (submissão) 433 ms: `draw` 318, `pal readback` 148 (699 leituras), `begin`+`end` 164 (659 cenas), escritas da CPU no slot capture 181 ms (60.832 blocos);
+  - na thread do jogo, o P18 consome 692 ms em 25.908 runs (21.402 deles vindos do cache).
+- **Travadas de 7–8 fps** (janelas 326–327 e 352–354): `gpu waits: 865 ms for CLUT readbacks (50)`. Cada leitura de paleta espera ~17 ms pelo fim da GPU, porque o buffer da leitura anterior ainda está em uso (`pal_rb_used`).
+- **`tex upload`:** caiu de 0,3–1,1 s para 25–160 ms por janela na `xa_di_1030_E`. Restam ~7 ms por textura de 64 KiB, que são a própria conversão (um `switch` e escritas de byte por texel).
+- **`xa_di_1030_E`:** ~16 fps estáveis, com as duas threads cheias.
+  - Thread do jogo, ~1800 ms: walk 1242 (P18 370, P3 191, P0 154, P11 92, P10 58) e código do jogo ~760.
+  - Thread da GPU, ~1850 ms: submissão 824 ms (3D com ~480 draws por quadro), `r_nat_dir` 396, `nt_mark` 165.
+
+**0.0.25:**
+- **Merge de `feat/gpu-passes` (a Shay):**
+  - `rbcache` pula as leituras de paleta repetidas (13 de 14 por quadro nas lutas, no Vita3K);
+  - `rbjoin` dá a cada leitura um buffer de um anel de 8 e espera só pela última cena que **escreveu** o target (as esperas de 865 ms acima), sem dividir o passe nem encerrar a cena (3D: 7050 → 3231 cenas no Vita3K);
+  - `attrcache` só passa os ponteiros de atributo quando eles mudam.
+- **`rtscenes`:** fica só no `ring_config` do `vgl_ui.c`, com padrão 8, e o `early_key` do `main.c` sai.
+- **Leitura de paleta:** o readback do `rbcache` usa as leituras NEON de 16 bytes da 0.0.24.
+- **`kh1_texfmt_convert`:** um laço por formato, com escritas de palavra ou meia palavra e só o padding das linhas zerado.
+  - 5.600 casos (14 PSMs, 16 larguras, 5 alturas, 5 alinhamentos) dão bytes idênticos ao conversor antigo, e o `texfmt_test` passa.
+  - No host, ficou 8–13× mais rápido.
+
+**Previsão:**
+- **Lutas:** a thread da GPU cai ~200–300 ms por janela (`pal readback` −130, `begin`/`end` −80, esperas de CLUT eliminadas).
+- **Travadas:** as quedas para 7–8 fps nas cenas com readback somem.
+- **`tex upload`:** por volta de 1 ms por textura.
+- **`xa_di_1030_E`:** continua limitada pelas duas threads (alvos abaixo).
+
+**Próximos alvos, em ordem de ganho estimado:**
+1. **Joins sem reescrever índices (thread da GPU, −250 a −300 ms nas lutas).**
+   - Hoje, cada run juntado lê os índices de 16 bits na memória sem cache do natvb e grava índices de 32 bits no anel.
+   - A proposta é gravar, já na criação da entrada (`kh1_natvb_learn`), os índices de 32 bits absolutos numa arena de índices contígua, na ordem em que as entradas são feitas, que é a ordem do desenho.
+   - Assim, um run cuja entrada vem logo depois da do draw anterior só soma `nv`, e os outros copiam sem somar.
+2. **P18 na thread do jogo (~690 ms nas lutas, 27 µs por run, mesmo com 83% vindo do cache).** Medir quanto do run em cache ainda é hash, `natchain` e entrega ao worker, e cortar o caminho de acerto.
+3. **Escritas da CPU no slot capture (~180 ms nas lutas).** Pular os blocos inalterados (docs/native-plan.md, "The stores are not the price").
+4. **P3 nativo (estágio 3, ~190 ms na `xa_di_1030_E`) e P0 (~150 ms).**
+5. **Código do jogo (~600–760 ms; estágio 9: NEON nas funções quentes).**

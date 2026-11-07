@@ -38,11 +38,14 @@ u32 kh1_texfmt_stride(u32 psm, u32 w) {
     return 0;
 }
 
-u32 kh1_texfmt_convert(u32 psm, const u32 *t, u32 w, u32 h, void *out) {
-    u32 fmt = kh1_texfmt_of(psm), stride = kh1_texfmt_stride(psm, w), x, y, v;
-    u8 *row = out;
-    if (fmt == KH1_TEXFMT_NONE) return 0;
-    memset(out, 0, stride * h);
+/* 0.0.25: a loop of its own for each format, whole words and halfwords stored where the output is aligned, and only
+ * the rows' padding zeroed: the one loop with a switch, byte stores and P4's read-modify-write over a memset was
+ * ~7 ms a 64 KiB texture on the Vita's GPU thread (the 0.0.24 log's xa_di_1030_E: 16 uploads, 1024 KiB, 117 ms a
+ * window).  The bytes written are the same (texfmt_test, and the old loop kept below as the reference for
+ * unaligned output) */
+static void convert_bytes(u32 fmt, u32 psm, const u32 *t, u32 w, u32 h, u32 stride, u8 *row) {
+    u32 x, y, v;
+    memset(row, 0, stride * h);
     for (y = 0; y < h; y++, row += stride, t += w)
         for (x = 0; x < w; x++) {
             v = t[x];
@@ -56,6 +59,39 @@ u32 kh1_texfmt_convert(u32 psm, const u32 *t, u32 w, u32 h, void *out) {
             case KH1_TEXFMT_P4: row[x / 2] |= (v & 15) << (x & 1) * 4; break;
             }
         }
+}
+
+u32 kh1_texfmt_convert(u32 psm, const u32 *t, u32 w, u32 h, void *out) {
+    u32 fmt = kh1_texfmt_of(psm), stride = kh1_texfmt_stride(psm, w), used, x, y;
+    u8 *row = out;
+    if (fmt == KH1_TEXFMT_NONE) return 0;
+    if ((unsigned long)out & 3) {
+        convert_bytes(fmt, psm, t, w, h, stride, row);
+        return stride * h;
+    }
+    used = fmt == KH1_TEXFMT_RGBA8 ? w * 4 : fmt == KH1_TEXFMT_A1B5G5R5 ? w * 2 : fmt == KH1_TEXFMT_P8 ? w : (w + 1) / 2;
+    for (y = 0; y < h; y++, row += stride, t += w) {
+        switch (fmt) {
+        case KH1_TEXFMT_RGBA8: {
+            u32 *o = (u32 *)(void *)row, m = psm == CT24 || psm == Z24 ? 0xFFFFFF : 0xFFFFFFFF;
+            for (x = 0; x < w; x++) o[x] = t[x] & m;
+            break;
+        }
+        case KH1_TEXFMT_A1B5G5R5: {
+            u16 *o = (u16 *)(void *)row;
+            for (x = 0; x < w; x++) o[x] = (u16)t[x];
+            break;
+        }
+        case KH1_TEXFMT_P8:
+            for (x = 0; x < w; x++) row[x] = (u8)t[x];
+            break;
+        case KH1_TEXFMT_P4:
+            for (x = 0; x + 1 < w; x += 2) row[x / 2] = (u8)((t[x] & 15) | (t[x + 1] & 15) << 4);
+            if (x < w) row[x / 2] = (u8)(t[x] & 15);
+            break;
+        }
+        if (used < stride) memset(row + used, 0, stride - used);
+    }
     return stride * h;
 }
 
