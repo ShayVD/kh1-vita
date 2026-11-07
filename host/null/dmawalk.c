@@ -904,6 +904,177 @@ static void hud_send(u32 tadr) {
     gs_xshift(hud_env_shift);
 }
 
+/* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host
+ * KH1_HOST_NATCALL; the VU1 side is host/port/vu1.c's natcall).  A renderer B draw sends three VIF1 chains (renderer-spec
+ * 4.3): the header (func_0015f798), the program (func_0015fc00: MPG, MSCAL 0, BASE, OFFSET) and the part's mesh chain
+ * (func_0015ff78's step 4), DMA CNT packets with TTE, the last one END, each `STCYCL 1,1; UNPACK V4-32 n -> 0 +TOPS`
+ * in the tag's upper words, the n qwords of records (the matrices func_0015fd20 wrote this frame among them), then
+ * the packet's last words: NOPs and one MSCNT (structs.md "Mesh chain", tools/vu/rb_stream.py).  natcall=1 recognises
+ * that shape from the tags the walk has read and hands each packet to VIF1 / VU1 directly: the STCYCL and the UNPACK
+ * (held for the native parse, natchain), the records' words in one piece, the MSCNT with its PATH1 op, in the chain's
+ * order, as the walk would but without its VIF code reader.  Any other chain, or one that differs in a word, is walked
+ * as before.  natcall=0 walks every chain (the old path); natcall=2 (the check mode) runs each recognised chain natively
+ * first as a dry pass (nothing handed on: its payloads and kicks kept, natvb's cache left as it was, VIF1 / VU1 put back
+ * after it), then walks it for real, and compares the payloads, kicks and the VIF1 / VU1 state each leaves */
+#define BC_PACKETS 512
+u32 kh1_dma_nc_chains, kh1_dma_nc_packets; /* the log's: mesh chains handed over natively, their packets */
+u32 kh1_dma_nc_checked, kh1_dma_nc_bad, kh1_dma_nc_big; /* natcall=2: chains compared, that differed, too big to keep */
+/* the profile (kh1_dma_walk): renderer B's VIF1 sends by kind (0 the header, 1 the program, 2 the mesh chain), their
+ * count, walk time and the VU1 programs' time inside it (kh1_vu1_us; with natchain 1 run in 8 timed) */
+u32 kh1_dma_b_n[3], kh1_dma_b_us[3], kh1_dma_b_vu[3];
+static u32 b_hdr, b_prog[32], b_nprog;
+void kh1_dma_b_sends(u32 header, const u32 *progs, u32 nprog) {
+    u32 i;
+    b_hdr = header;
+    for (i = 0; i < nprog && i < 32; i++) b_prog[i] = progs[i];
+    b_nprog = i;
+}
+/* a mesh chain's first tag: TTE, STCYCL 1,1 and UNPACK V4-32 +TOPS in its upper words */
+static int bc_head(const u32 *t) {
+    return t[2] == 0x01000101u && (t[3] >> 24) == 0x6C && (t[3] & 0x8000);
+}
+static int b_kind(u32 chcr, u32 tadr, KH1DmaWhere where) {
+    u32 i;
+    if (!b_hdr) return -1;
+    if (tadr == b_hdr) return 0;
+    for (i = 0; i < b_nprog; i++)
+        if (tadr == b_prog[i]) return 1;
+    if ((chcr & 0x40) && where(tadr, 16) && bc_head((const u32 *)(unsigned long)tadr)) return 2;
+    return -1;
+}
+/* 1 when every tag of the walk's list (tags, n) is a mesh chain packet as above: CNT, the last END; the upper words;
+ * n records' qwords that fit in the packet; after them only NOPs and exactly one MSCNT */
+static int bc_shape(u32 (*tags)[2], u32 n) {
+    u32 i, j;
+    if (!n || n > BC_PACKETS) return 0;
+    for (i = 0; i < n; i++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
+        u32 id = tags[i][1], qwc = t[0] & 0xFFFF, num, ms = 0;
+        if (id != (i + 1 == n ? 7u : 1u) || !bc_head(t)) return 0;
+        num = t[3] >> 16 & 0xFF;
+        if (!num) num = 256;
+        if (num >= qwc) return 0;
+        for (j = num * 4; j < qwc * 4; j++) {
+            if (d[j] == 0x17000000u) ms++;
+            else if (d[j]) return 0;
+        }
+        if (ms != 1) return 0;
+    }
+    return 1;
+}
+/* the packets handed to VIF1 / VU1 (dry: no PATH1 op on the GS queue, the check mode's first pass); v's counts as the
+ * walk's (its send line) */
+static void w_path1(const u32 *a, const u32 *d, u32 n);
+static void bc_send(u32 (*tags)[2], u32 n, VifStream *v, int dry) {
+    u32 i, j;
+    for (i = 0; i < n; i++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
+        u32 qwc = t[0] & 0xFFFF, num = t[3] >> 16 & 0xFF;
+        if (!num) num = 256;
+        kh1_vif1_code(t[2]);
+        kh1_vif1_code(t[3]);
+        kh1_dma_feed_words += num * 4;
+        kh1_vif1_data_n(d, num * 4);
+        for (j = num * 4; j < qwc * 4; j++) {
+            if (d[j] && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCNT: a VU1 program that may XGKICK) */
+            kh1_vif1_code(d[j]);
+        }
+        v->codes += 2 + (qwc - num) * 4;
+        v->unpacks++;
+        v->blocks++;
+    }
+    if (!dry) {
+        kh1_dma_nc_chains++;
+        kh1_dma_nc_packets += n;
+    }
+}
+/* natcall=2: what each pass hands on, a record { kind (1 a payload, 2 a kick), qwords, 0, 0 } and the qwords each */
+#define BC_CAP_QW 65536
+static u32 bc_cap[2][BC_CAP_QW][4], bc_capn[2], bc_capbig[2];
+static int bc_side;
+static void (*bc_draw)(const u32 *q, u32 nqw), (*bc_kick)(const u32 *q, u32 nqw);
+static u32 *(*bc_room)(u32 maxqw);
+static u32 *(*bc_p13get)(u32 nqw, u32 *end);
+static void bc_keep(u32 kind, const u32 *q, u32 nqw) {
+    u32 *n = &bc_capn[bc_side];
+    if (*n + 1 + nqw > BC_CAP_QW) {
+        bc_capbig[bc_side] = 1;
+        return;
+    }
+    bc_cap[bc_side][*n][0] = kind;
+    bc_cap[bc_side][*n][1] = nqw;
+    bc_cap[bc_side][*n][2] = bc_cap[bc_side][*n][3] = 0;
+    memcpy(bc_cap[bc_side][*n + 1], q, nqw * 16);
+    *n += 1 + nqw;
+}
+static void bc_draw_a(const u32 *q, u32 nqw) { bc_keep(1, q, nqw); }
+static void bc_kick_a(const u32 *q, u32 nqw) { bc_keep(2, q, nqw); }
+static void bc_draw_b(const u32 *q, u32 nqw) {
+    bc_keep(1, q, nqw);
+    bc_draw(q, nqw);
+}
+static void bc_kick_b(const u32 *q, u32 nqw) {
+    bc_keep(2, q, nqw);
+    bc_kick(q, nqw);
+}
+void kh1_vif1_keep(int slot);
+void kh1_vif1_back(int slot);
+const char *kh1_vif1_differs(int slot);
+extern int kh1_natvb_dry;
+static u32 bc_seq0;
+/* the dry native pass, then the hooks set for the walk's pass (natcall 0 for it: the old path is the reference) */
+static void bc_check_pre(u32 (*tags)[2], u32 n) {
+    VifStream dv = { 0 };
+    bc_draw = kh1_vu1_draw;
+    bc_kick = kh1_vu1_kick;
+    bc_room = kh1_vu1_draw_room;
+    bc_p13get = kh1_vu1_p13_get;
+    bc_capn[0] = bc_capn[1] = bc_capbig[0] = bc_capbig[1] = 0;
+    kh1_vif1_keep(0);
+    bc_seq0 = kh1_natvb_seq;
+    kh1_natvb_dry = 1;
+    kh1_vu1_natcall = 1;
+    bc_side = 0;
+    kh1_vu1_draw = bc_draw_a;
+    kh1_vu1_kick = bc_kick_a;
+    kh1_vu1_draw_room = 0;
+    kh1_vu1_p13_get = 0;
+    bc_send(tags, n, &dv, 1);
+    kh1_vif1_end();
+    kh1_vif1_keep(1);
+    kh1_vif1_back(0);
+    kh1_natvb_seq = bc_seq0;
+    kh1_natvb_dry = 0;
+    kh1_vu1_natcall = 0;
+    bc_side = 1;
+    kh1_vu1_draw = bc_draw_b;
+    kh1_vu1_kick = bc_kick_b;
+}
+static void bc_check_post(u32 tadr) {
+    const char *st = kh1_vif1_differs(1);
+    u32 i = 0;
+    kh1_vu1_draw = bc_draw;
+    kh1_vu1_kick = bc_kick;
+    kh1_vu1_draw_room = bc_room;
+    kh1_vu1_p13_get = bc_p13get;
+    kh1_vu1_natcall = 2;
+    if (bc_capbig[0] || bc_capbig[1]) {
+        kh1_dma_nc_big++;
+        return;
+    }
+    kh1_dma_nc_checked++;
+    if (!st && bc_capn[0] == bc_capn[1] && !memcmp(bc_cap[0], bc_cap[1], bc_capn[0] * 16)) return;
+    if (!kh1_dma_nc_bad++ || kh1_dma_nc_bad <= 8) {
+        while (i < bc_capn[0] && i < bc_capn[1] && !memcmp(bc_cap[0][i], bc_cap[1][i], 16) &&
+               !memcmp(bc_cap[0][i + 1], bc_cap[1][i + 1], bc_cap[0][i][1] * 16))
+            i += 1 + bc_cap[0][i][1];
+        printf("kh1-host: natcall: the chain at %08x differs: %s; %u / %u qwords handed on, the first record that differs "
+               "at qword %u (kind %u / %u, %u / %u qwords)\n", tadr, st ? st : "same state after it", bc_capn[0], bc_capn[1],
+               i, i < bc_capn[0] ? bc_cap[0][i][0] : 0, i < bc_capn[1] ? bc_cap[1][i][0] : 0,
+               i < bc_capn[0] ? bc_cap[0][i][1] : 0, i < bc_capn[1] ? bc_cap[1][i][1] : 0);
+    }
+}
+
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     static const char *const ids[8] = { "refe", "cnt", "next", "ref", "refs", "call", "ret", "end" };
     static u32 tags[4096][2];
@@ -963,8 +1134,15 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     v.vif0 = ch == 0;
     regs[0] = 0;
     if (!bad && ch <= 2) {
+        int nat = ch == 1 && tte && kh1_dma_vu1 && kh1_vu1_natcall && kh1_vu1_draw && bc_shape(tags, ntags);
+        if (nat && kh1_vu1_natcall == 1) { /* stage 5: renderer B's mesh chain handed over without the walk */
+            bc_send(tags, ntags, &v, 0);
+            tte_hi = ntags;
+            i = (int)ntags;
+        } else if (nat) bc_check_pre(tags, ntags);
+        if (!nat || kh1_vu1_natcall != 1) i = 0;
         /* the receiver's stream: each tag's data in chain order */
-        for (i = 0; i < (int)ntags; i++) {
+        for (; i < (int)ntags; i++) {
             u32 *t = (u32 *)(unsigned long)tags[i][0];
             u32 id = tags[i][1], qwc = t[0] & 0xFFFF;
             u32 data = (id == 0 || id == 3 || id == 4) ? t[1] : tags[i][0] + 16;
@@ -982,6 +1160,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             }
         }
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
+        if (nat && kh1_vu1_natcall == 2) bc_check_post(tadr);
         gs_send_done(ch == 2 ? &g : &v.gif);
         if (ch == 2) {
             if (g.left) bad |= KH1_DMA_GIF_SHORT;
@@ -1073,11 +1252,20 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     u32 t0, d, w0;
     int r;
     if (ch >= 0 && ch <= 2) kh1_dma_ch_sends[ch]++;
+    int kind;
+    u32 vu0;
     if (!kh1_vu1_clock) return dma_walk(ch, chcr, tadr, where);
+    kind = ch == 1 ? b_kind(chcr, tadr, where) : -1; /* 2026-11-07: renderer B's sends, by kind */
+    vu0 = kh1_vu1_us;
     w0 = kh1_gsq_us_wait;
     t0 = kh1_vu1_clock();
     r = dma_walk(ch, chcr, tadr, where);
     d = kh1_vu1_clock() - t0;
+    if (kind >= 0) {
+        kh1_dma_b_n[kind]++;
+        kh1_dma_b_us[kind] += d;
+        kh1_dma_b_vu[kind] += kh1_vu1_us - vu0;
+    }
     kh1_dma_walk_ring_us += kh1_gsq_us_wait - w0;
     kh1_dma_walk_us += d;
     if (ch >= 0 && ch <= 2) kh1_dma_ch_us[ch] += d;

@@ -98,6 +98,13 @@
  *                             every feed / hand-off timed (as before 2026-11-01); 1, the default: those parses read the
  *                             records from the DMA chain's own words (the unpack into VU memory skipped) and write the
  *                             payload straight into the pool (docs/native-plan.md "Records straight from the chain")
+ *       natcall=0             with renderer=native, renderer B's mesh chains walked as every other VIF1 send, a cached
+ *                             P13 run's unpack written into VU memory and its payload copied into the pool (as before
+ *                             2026-11-07); 1, the default: those chains handed to VIF1 / VU1 packet by packet without
+ *                             the walk, a cached P13 run's unpack written only if something later reads that VU memory,
+ *                             the cached runs' payloads written straight into the pool (docs/native-plan.md "Stage 5");
+ *                             2: the check mode, each such chain run natively as a dry pass, then walked, the payloads
+ *                             and the VU1 state compared (the log's natcall= line counts the chains that differ)
  *       natvb=0               with renderer=native and natchain=1, renderer B's runs (P18, P11, P10) parsed and
  *                             converted every frame (as before 2026-11-02); 1: cached by their records' address, a run
  *                             whose words hash the same hands over only its matrices and is drawn from GPU memory with
@@ -856,6 +863,33 @@ static int watchdog(SceSize args, void *argp) {
                     cq0 = kh1_vu1_nc_qw;
                     cf0 = kh1_vu1_nc_flushed;
                 }
+                { /* 2026-11-07: stage 5 (docs/native-plan.md "Stage 5"): the mesh chains without the walk, P13's owed unpacks,
+                   * the check mode; and renderer B's VIF1 sends by kind, their walk and the VU1 programs' time in it */
+                    extern u32 kh1_dma_nc_chains, kh1_dma_nc_packets, kh1_dma_nc_checked, kh1_dma_nc_bad, kh1_dma_nc_big;
+                    extern u32 kh1_dma_b_n[3], kh1_dma_b_us[3], kh1_dma_b_vu[3];
+                    static u32 n0, p0, o0, s0, q0, k0, d0, g0, bn0[3], bu0[3], bv0[3];
+                    vlog("kh1-vita: natcall=%d: %u mesh chains (%u packets) handed to VU1 without the walk; %u P13 unpacks owed, "
+                         "%u of them never written (%u K qwords); check mode: %u chains compared, %u differed, %u too big\n",
+                         kh1_vu1_natcall, kh1_dma_nc_chains - n0, kh1_dma_nc_packets - p0, kh1_vu1_nc_owed - o0,
+                         kh1_vu1_nc_saved - s0, (kh1_vu1_nc_saved_qw - q0) / 1000, kh1_dma_nc_checked - k0,
+                         kh1_dma_nc_bad - d0, kh1_dma_nc_big - g0);
+                    vlog("kh1-vita: renderer B's VIF1 sends: header %u (%u ms, %u of it VU1), program %u (%u ms, %u VU1), mesh "
+                         "%u (%u ms, %u of it VU1 programs and their hand-off)\n", kh1_dma_b_n[0] - bn0[0],
+                         (kh1_dma_b_us[0] - bu0[0]) / 1000, (kh1_dma_b_vu[0] - bv0[0]) / 1000, kh1_dma_b_n[1] - bn0[1],
+                         (kh1_dma_b_us[1] - bu0[1]) / 1000, (kh1_dma_b_vu[1] - bv0[1]) / 1000, kh1_dma_b_n[2] - bn0[2],
+                         (kh1_dma_b_us[2] - bu0[2]) / 1000, (kh1_dma_b_vu[2] - bv0[2]) / 1000);
+                    n0 = kh1_dma_nc_chains;
+                    p0 = kh1_dma_nc_packets;
+                    o0 = kh1_vu1_nc_owed;
+                    s0 = kh1_vu1_nc_saved;
+                    q0 = kh1_vu1_nc_saved_qw;
+                    k0 = kh1_dma_nc_checked;
+                    d0 = kh1_dma_nc_bad;
+                    g0 = kh1_dma_nc_big;
+                    memcpy(bn0, kh1_dma_b_n, sizeof bn0);
+                    memcpy(bu0, kh1_dma_b_us, sizeof bu0);
+                    memcpy(bv0, kh1_dma_b_vu, sizeof bv0);
+                }
                 { /* 2026-11-02: natvb's cache (natdraw.h) */
                     static u32 a0, b0, c0, d0b, e0, f0b, g0b, x0, vj0, vn0[4];
                     vlog("kh1-vita: natvb=%d: %u cached runs, %u misses, %u entries made, %u whose words changed, %u dropped "
@@ -1237,6 +1271,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
+    else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
     else if (strcmp(line, "natp13w") == 0) kh1_vu1_p13_worker = atoi(v);
     else if (strcmp(line, "natskin") == 0) kh1_vu1_nat_skin = atoi(v);
@@ -1496,6 +1531,9 @@ int main(int argc, char **argv) {
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,
                  kh1_vu1_natchain ? "read from the chain, payloads written into the pool" : "read VU memory, as before");
+            vlog("kh1-vita: natcall=%d (renderer B's mesh chains %s)\n", kh1_vu1_natcall,
+                 kh1_vu1_natcall == 2 ? "run natively and walked, compared (check mode)"
+                 : kh1_vu1_natcall ? "handed to VU1 without the walk" : "walked, as before");
             vlog("kh1-vita: natvb=%d (renderer B's runs %s), %u KiB of GPU memory\n", kh1_natvb,
                  kh1_natvb == 2 ? "cached by address, 1 qword in 8 hashed" : kh1_natvb ? "cached by address, every word hashed"
                  : "parsed every frame", kh1_natvb_bytes >> 10);
