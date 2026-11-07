@@ -87,6 +87,19 @@ VPK:
 O build PT-BR está em desenvolvimento; o `wm.x` da tradução ainda exige validação própria. Notas de instalação:
 [docs/INSTALACAO.md](docs/INSTALACAO.md), [docs/DEBUG.md](docs/DEBUG.md).
 
+## Vídeos
+
+Os vídeos do jogo (abertura, finais, demo da tela de título e trailer de FFX-2) ficam dentro do `KINGDOM.IMG`
+do disco, no formato do player do PS2. O Vita os toca com o decodificador H.264 de hardware (sceAvPlayer); por
+isso, converta-os uma vez no computador, a partir da sua própria ISO (precisa de ffmpeg com libx264):
+
+```bash
+python3 tools/vita/movies.py caminho/para/kh1.iso --out movies/
+```
+
+Copie os arquivos `.mp4` gerados para `ux0:data/kh1/movies/` no Vita. `movies=1` no `config.txt` (o padrão) os
+toca; sem o arquivo, o vídeo termina na hora, como antes. Detalhes em inglês no [README](README.md#movies).
+
 ## Logs, saves e shaders
 
 - **Log:** `ux0:data/kh1/kh1.log`, substituído a cada execução.

@@ -51,3 +51,9 @@ tools/vita/hw.env
 /runtime/
 .DS_Store
 /env.local.sh
+
+# Movies converted from the disc (tools/vita/movies.py): never commit.
+*.mp4
+*.ipu
+*.pcm
+/movies/

@@ -82,6 +82,26 @@ the VPK:
 The PT-BR build is in development; `wm.x` from the translation still needs its own validation. Install notes in
 Portuguese: [docs/INSTALACAO.md](docs/INSTALACAO.md), [docs/DEBUG.md](docs/DEBUG.md).
 
+## Movies
+
+The game's movies (the opening, the endings, the title's attract demo and the FFX-2 trailer) are six files
+inside the disc's `KINGDOM.IMG`, in the PS2 player's own format (IPU pictures and packed PCM). The Vita plays
+them with the system's hardware H.264 player (sceAvPlayer), so you convert them once, on your computer, from your
+own disc image:
+
+```bash
+python3 tools/vita/movies.py path/to/kh1.iso --out movies/
+```
+
+It needs Python 3.10+ and ffmpeg 4.4 or later with libx264 (`brew install ffmpeg`, your distribution's
+`ffmpeg`, or `pip install imageio-ffmpeg`; `--ffmpeg PATH` picks one). It writes `opn.mp4`, `end.mp4`,
+`end2.mp4`, `demo.mp4`, `end3.mp4` and `ffx2.mp4` (about 470 MB, 10-15 minutes). Copy them to the Vita's
+`ux0:data/kh1/movies/`. `--only opn` converts one movie, `--seconds 20` only its start (a quick test), `--crf N`
+trades size for quality (20 by default).
+
+`movies=1` in `config.txt` (the default) plays them; a movie whose file is missing ends at once, as before, and
+`movies=0` turns the player off. The movies' files are made from your disc and must not be shared.
+
 ## Logs, saves and shaders
 
 - **Log:** `ux0:data/kh1/kh1.log`, rewritten on every run.
