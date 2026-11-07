@@ -142,8 +142,12 @@ static void host_clock_report(void) {
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
                kh1_natvb_miss, kh1_natvb_made, kh1_natvb_stale, kh1_natvb_evict, kh1_natvb_noroom, kh1_natvb_big,
                kh1_natvb_bad);
-        printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (one bone a vertex)\n", kh1_vu1_natvb13,
-               kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
+        printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (1: one bone a vertex; 2 / 3: at most "
+               "4)\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
+        printf("kh1-host: natvb13 GPU-skinned: hits by form %u / %u / %u, entries made by form %u / %u; check mode's clip "
+               "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
+               kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
+               (double)kh1_vu1_nd13_clip_worst);
         printf("kh1-host: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words changed, %u "
                "hits differed from their parse\n", kh1_natvb_map, kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made,
                kh1_natvb0_stale, kh1_natvb0_bad);

@@ -84,6 +84,10 @@ extern u32 kh1_vu1_nd13_gpu2;
  * default), the runs handed over from an entry and those that could be learned */
 extern int kh1_vu1_natvb13;
 extern u32 kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable;
+/* 2026-11-07 (natvb13=2 / 3): hits by the entry's vertex form (natdraw.h KH1_NAT_VB_SK); check mode's clip comparison of
+ * the all-bones walk with the CPU's sums: vertices off, compared, the worst relative difference */
+extern u32 kh1_vu1_nd13_hits_sk[3], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n;
+extern f32 kh1_vu1_nd13_clip_worst;
 /* microseconds (kh1_vu1_clock's) the game thread spent handing native payloads to the GS worker's queue (the copy and
  * a full ring's wait), all programs' and P13's (vu1_draw.h nd_hand) */
 extern u32 kh1_vu1_nd_hand_us, kh1_vu1_nd13_hand_us;

@@ -835,7 +835,7 @@ In the map stretches the recording fell by ~0.4-0.55 s a window and the game thr
 (see "The GPU thread's recording, split"), so the pictures/s are within the noise. The recording and vu1 drops are
 well outside it.
 
-### P13's one-bone runs cached (2026-11-06, config.txt `natvb13=1`, off by default)
+### P13's one-bone runs cached (2026-11-06, config.txt `natvb13=1`, off by default; 2026-11-07: see "P13's skinned runs on the GPU" below)
 
 Stage 1's last renderer B part: P13's skinned meshes. A host count (dive_en.txt to frame 8,000, 180 K P13 runs)
 first: **every** P13 run reads its records from one held unpack at TOPS (nc_b's shape), the same EE address frame after
@@ -874,6 +874,124 @@ one-bone runs were already P13's cheap ones, and its cost is the 2-5-bone vertic
 positions and indices kept in GPU memory and summed in the vertex shader (natskin's KH1GpuVertSk for 2 bones, a 4-bone
 form for the 3-4-bone runs, 98 % of the runs with both), so a hit uploads only the bone palette. Their draws should join
 the cached draw before (vb_join with the vertex size) or the draw count rises as above.
+
+### P13's skinned runs on the GPU (2026-11-07, config.txt `natvb13=2` / `3`, off by default; host `KH1_HOST_NATVB13`)
+
+The **Next** above. Code: vu1_draw.h `nd13_core`'s skin 4, `nd13_allb`, `nd13_learn`, `nd13_clip_check`; natdraw.c
+`kh1_natvb_cand13` / `kh1_natvb_learn13sk` / `kh1_natvb_check13sk`; cmdbuf.c `kh1_cmd_native_vbs` and `vb_join`'s vertex
+kind; shadergen.c / vertex.c the four-bone variants (`KH1_VERT_SKIN4`, vertex.h `KH1GpuVertSk4`); pipes.c's cached-stub
+branch; gxm.c / vitagl.c / gxm_mock.c the per-variant strides.
+
+**What is cached.** natvb13=2: every P13 run whose vertices have at most 4 bones (98 % of the runs), with the index
+stream and every matrix and palette entry it reads inside its own words, as natvb13=1's (same key, hash, skip list,
+`x13`). The entry keeps each strip vertex once in GPU memory with **each bone's pre-weighted position (w its weight) and
+matrix index** (plus home, KH1_NAT_LIN on the first): runs of at most 2 bones in natskin's 52-byte KH1GpuVertSk (form 1),
+runs of 3-4 in a new 88-byte KH1GpuVertSk4 (form 2: KH1GpuVertSk's bytes, mi3 in its pad byte, then pos3, pos4, mi4). An
+unused bone has position 0 and the first bone's index; a lone bone of weight w != 1 is divided by w (w 1), exactly as
+nd_13 hands it over. natvb13=3 puts every run in form 2 (one vertex size, so all of a model's cached runs can join).
+The entry is made at the run's second sighting from a second walk of the run, the **all-bones payload** (nd13_core with
+skin 4: 5 qwords a vertex, the bones' indices a byte each, none summed); `kh1_natvb_cand13` decides the second sighting
+before that walk, so it runs once per entry. The vertices start at a multiple of their size from the arena's base.
+
+**A hit** is natvb13=1's: the stubs (word 3 also carries the form, natdraw.h `KH1_NAT_VB_SK`) and the run's matrices
+from the stream and the slot registers, the registers the run leaves written back. No bone is summed on the CPU: the
+vertex shader computes `u_m[mi] x pos + u_m[mi2] x pos2 (+ u_m[mi3] x pos3 + u_m[mi4] x pos4)`, which is P13's sum
+before its divide (the CPU path puts the sum in its reference matrix's space divided by the weights' sum, 1: the same
+place on the screen, rounded differently).
+
+**Draws.** On the GPU thread a stub's draw has the entry's vertex kind (`KH1Cmd.skin` 1 or 2, so gxmrec.c picks
+KH1_VERT_SKIN or KH1_VERT_SKIN4) and joins the cached draw before it on vb_join's rules when that one has the same
+vertex size; the joined draw's 32-bit indices count vertices of that size from natvb's memory (gxm.c now makes the 32-bit
+index vertex programs for the skinned variants too). A cached P13 run still never joins an uncached P13 op.
+
+**Check mode** (natvb=3 with natvb13=2 / 3; host `kh1-host: natvb13 GPU-skinned:` line): each cacheable run is also
+walked for its bones and (a) an entry it has is compared with that walk vertex by vertex and index by index
+(`kh1_natvb_check13sk`, counted in natvb's "hits differed from their parse"), and (b) every vertex's clip position from
+the walk (each bone's matrix times its position, summed) is compared with the CPU-summed payload's (the vertex through
+its one matrix), after the divide, to 2e-5 relative (`clip positions: N of M off`).
+
+**Checked (tests)**: tests/host/vu1p13vb_test.c (new, in port_selftest.sh; x86 and qemu-arm with NEON): 3,000 random P13
+runs (vu1p13w_test's shapes with up to 5 bones, palette entries inside and outside the run's words, kept index
+streams) read from a held unpack, through nd_13 with natvb13=0 (the reference) and natvb13=2, 3 and 2 in check mode,
+three times each: every run leaves the registers as the reference does; exactly the cacheable runs (at most 4 bones,
+their own index stream and palette) hit the third time (766 runs, 1,532 hits), in the form natvb13 picks; each hit's
+header and matrices are the reference's, and its stubs' triangles, read from the entry's GPU vertices with each bone
+summed as the shader does, land where the reference's land; check mode finds nothing (23,569 clip positions); a bit
+flipped in an entry's vertices is caught by check mode (192 mutations). cmdbuf_test "natvbsk" (two-bone runs joined
+with indices in 52-byte vertices, four-bone ones apart in 88-byte vertices, a KH1GpuVert run joining neither, the
+recorder picking the skinned, four-bone and native shaders), shadergen_test (KH1GpuVertSk4's layout and stride, every
+variant's attributes, the four-bone shader's sum through the interpreter). vu1p13w_test, vu1chain_test, natdraw_test,
+batch_test, vertex_test pass unchanged.
+
+**Vita3K (2026-11-07, the 0.0.24 code, `renderer=native wide=1 pad=dive_en.txt frames=7600`, natvb13 0 / 2 / 3, one
+run each; Vita3K's times are not the Vita's)**: all three clean to frame 7,600 with 0 bad DMA sends, the four-bone
+shaders compiled by vitaGL.
+
+| | natvb13=0 | natvb13=2 | natvb13=3 |
+|---|---|---|---|
+| P13 runs from an entry | 0 | 164,491 | 162,553 |
+| P13 runs parsed (nd_13) | 197,802 | 33,864 | 33,524 |
+| P13 vertices summed on the CPU | 2.77 M | 0.50 M | 0.49 M |
+| P13's game-thread time (the `vu1 programs` lines) | 5,988 ms | 2,533 ms | 2,421 ms |
+| draws over the run | 538,487 | 679,339 | 669,602 |
+| cached runs joined / not: after another command, another state, home before the end | 341 K / 81 K, 0, 40 K | 432 K / 118 K, 5.8 K, 71 K | 430 K / 116 K, 0, 72 K |
+
+So the parse and the CPU's sums mostly go: P13's game-thread time falls by ~58 % (Vita3K's clock). Draws rise ~25 %
+(natvb13=1's rose ~80 %): the cached runs join each other, but a model's runs get new draws where their homes wrap past
+32 matrices (+31 K) and where a cached run follows an uncached one (+37 K); the two forms cost only 5.8 K joins, and
+natvb13=3 gains nothing over 2 for its bigger vertices. Vita3K's screenshots (shot=) read back black in every mode, so
+pictures come from the host's mock below.
+
+**Host (gxmcheck, 2026-11-07, `KH1_HOST_GXM=250 GXM_HASH=1`, dive_en.txt to frame 7,500, the 60 targets every 250
+frames; base = this branch's parent)**:
+
+| run | targets differing from base | notes |
+|---|---|---|
+| natvb13=0 | 0 of 60 | the new code off changes nothing |
+| natvb13=1, natvb=1 (every word hashed) | 2: frame 6,999 3D (+15 pixels drawn), 7,249 display | same as natvb13=1 with natvb=2 |
+| natvb13=2 (and 3: the same 13) | 13 (3D at 3,499-3,999 and 6,749-7,499; display at 3,749-4,249 and 6,999-7,499) | pixels drawn as base except 6,999's +15; 6,749 draws one triangle more (4,754) |
+| natvb13=2, natvb=3 (check mode) | 0 of 60 | 0 cached hits differed from their walk; clip positions 0 of 8,424,854 off |
+
+natvb13=2's targets differ from base where the GPU sums the bones (float order: the shader sums `u_m[mi]·pos` per
+bone where the CPU summed the positions in the reference matrix's space and drew through one matrix), with the same
+pixels drawn everywhere but 6,999, and its draws rise as on Vita3K (e.g. frame 3,249 151 -> 217).
+
+**The 15 pixels at frame 6,999**: not the sampling hash. With natvb=1 (every word of a cached run hashed, so an
+in-place rewrite of a P13 run is always seen) natvb13=1 still draws 15 pixels more at 6,999 and differs at 7,249's
+display, the same as with natvb=2; natvb13=2 shows the same +15 there. So it comes from drawing a cached P13 run
+rather than from a stale entry. At 6,999 the display target (the picture shown) hashes the same as base in the
+natvb13=1 run; only the 3D target differs, so the 15 pixels lie in a part of it the display does not show at that
+frame (its alpha or the rows outside the copy). 7,249's display differs with its 3D target the same, which fits an
+effect reading that earlier target back. Next step if it matters: `KH1_HOST_GXM_PPM` (gxm_mock now dumps the hashed
+targets) at frame 6,999 in base and natvb13=1, then diff the two pictures pixel by pixel.
+
+Counters (second runs with `KH1_HOST_CLOCK=1`, same hashes): natvb13=2 takes 169,641 of P13's 207,270 runs from an
+entry (103,139 two-bone, 66,502 four-bone; 242 / 143 entries) and leaves 19,418 parsed; natvb13=3 the same hits, all
+four-bone (385 entries). Joins: 431 K joined / 112 K after another command, 10 K another state, 67 K a home before the
+end (natvb13=3: 438 K / 112 K, 0, 70 K). Check mode: 188,946 cacheable runs walked, 0 differed, 0 clip positions off.
+
+**Vita (2026-11-07, VPK 0.0.27 = this branch merged with main, hw_run.sh `renderer=native pad=dive_en.txt
+frames=11600`, natvb13 0 / 2 / 0 / 2 alternating)**: all four runs reach frame 11,600, 0 bad DMA sends, the picture
+samples (non-black counts) the same in all four. Per 2-second window (the two runs of each setting averaged):
+
+| frames | natvb13=0 pictures / game thread / P13 / GPU thread | natvb13=2 | draws for the range |
+|---|---|---|---|
+| Dive 3,200-4,100 | 48.9 / 1,786 ms / 834 ms / 1,349 ms | 55.9 / 1,654 / 516 / 1,522 | 50.3 K -> 75.6 K |
+| Dive 6,700-7,600 | 51.0 / 1,796 / 807 / 1,335 | 57.6 / 1,688 / 524 / 1,486 | 44.1 K -> 65.1 K (a2) |
+| fights 8,900-10,200 | 50.1 / 1,800 / 798 / 1,355 | 56.9 / 1,666 / 467 / 1,483 | 69.0 K -> 98.3 K |
+| whole run (11,600 frames) | 109 windows | 105.5 windows | 537 K -> 614 K |
+
+So natvb13=2 gives ~13 % more pictures a second where P13 draws (the range takes 8 windows instead of 9, 12 instead
+of 13.5), P13's game-thread time falls ~40 %, and the GPU thread takes ~10 % more (draws +45-50 % in those ranges;
+it stays under the game thread). The two runs of each setting agree within ~2 %. Next: make natvb13=2 the default
+after a manual play check; natvb13=3 not run.
+
+**To A/B on the Vita** (hw_run.sh, `renderer=native pad=dive_en.txt frames=11600`, `natvb13=0` then `natvb13=2`; then
+`natvb13=3` if 2 gains): the windows with P13, Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200. Read the
+`vu1 programs` P13 time and the game thread's line (expected: P13 ~600 ms a 2 s window -> ~250, the game thread
+~1,750 -> ~1,400 if the rest stays), pictures/s, the GPU thread / recording and the GPU's own time (the four-bone
+vertices are 88 bytes and four matrix products), draws a window, and the `natvb13=` line (hits by form, entries by
+form). natskin should stay 0 (with natvb13=2 a miss hands over natskin's payload if it is 1).
 
 ### Stage 2: the rest of renderer B on the GPU (P12, P14, P15-P17, P19, P20)
 

@@ -633,7 +633,7 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
         u32 i, cull = h[7] ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE, stop = 0;
         const KH1GpuVert *xv = 0;
         const u16 *xi = 0;
-        u32 ni = 0, seq = 0, home = 0;
+        u32 ni = 0, seq = 0, home = 0, sk = 0; /* sk: 2026-11-07, the entry's vertex form (natdraw.h KH1_NAT_VB_SK) */
         if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13) cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too) */
         kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
@@ -647,7 +647,7 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
                     break;
                 }
                 if (ni && (v != xv || x != xi + ni)) {
-                    kh1_cmd_native_vb(rec, &last_d, &last_p, xv, xi, ni, nat_m, nmat, home, cull, seq);
+                    kh1_cmd_native_vbs(rec, &last_d, &last_p, xv, xi, ni, nat_m, nmat, home, cull, seq, sk);
                     nt_mark(2);
                     kh1_pipes_nat_draws++;
                     kh1_pipes_nat_tris += ni / 3;
@@ -656,14 +656,15 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
                 if (!ni) {
                     xv = v;
                     xi = x;
-                    home = KH1_NAT_VB_HOME(q[6]); /* (one entry's records share it) */
+                    home = KH1_NAT_VB_HOME(q[6]); /* (one entry's records share it, and its form) */
+                    sk = KH1_NAT_VB_SK(q[3]);
                 }
                 ni += KH1_NAT_VB_COUNT(q[6]);
                 if ((s32)(q[7] - seq) > 0) seq = q[7];
             }
         }
         if (ni && !stop) {
-            kh1_cmd_native_vb(rec, &last_d, &last_p, xv, xi, ni, nat_m, nmat, home, cull, seq);
+            kh1_cmd_native_vbs(rec, &last_d, &last_p, xv, xi, ni, nat_m, nmat, home, cull, seq, sk);
             nt_mark(2);
             kh1_pipes_nat_draws++;
             kh1_pipes_nat_tris += ni / 3;

@@ -1164,10 +1164,12 @@ static int nd13_invert(Nd13Ws *ws, u32 id) {
  * Wet, the records go into ob from qword 2 and the matrices into ws->mat */
 static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u32 *nro) {
     u32 i2 = x->top, rq = 2, nrec = 0, nmat = 0, k;
-    const int skin = x->skin, dry = x->dry;
+    /* 2026-11-07 (natvb13=2 / 3, natdraw.h "GPU-skinned P13 entries"): skin 4, the "all bones" payload: every bone's
+     * position and index, none summed (at most 4 bones a vertex, else 0) */
+    const int all = x->skin == 4, skin = x->skin && !all, dry = x->dry;
     const u32 (*const vm)[4] = x->m;
     u32 sl[3][4][4], seen2 = 0;    /* 0.0.18: the slots in locals (x through a pointer aliased every payload store) */
-    const u32 vq = skin ? 3 : 2, cpu = skin ? 2 : 1; /* a vertex's payload qwords; bones above cpu are summed here */
+    const u32 vq = all ? KH1_NAT_ALLB_VQ : skin ? 3 : 2, cpu = all ? 8 : skin ? 2 : 1; /* a vertex's payload qwords; bones above cpu are summed here */
     u16 i6 = x->i6, i8 = x->i8, i9 = x->i9;
     s32 cur[3] = { -1, -1, -1 };   /* each slot's matrix in this payload, -1 not listed yet */
     u32 at2 = ~0u;                 /* the palette entry slot 2 holds, ~0 when a stream load (or nothing) put it there */
@@ -1225,13 +1227,13 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
         rq++;
         i2 += 2;
         for (j = 0; j < nv; j++) {
-            u32 nb = ND13_RD(i2)[3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u;
+            u32 nb = ND13_RD(i2)[3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u, mib = ~0u;
             const u32 *t;
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
             float32x4_t acc = vdupq_n_f32(0.0f);
 #endif
             f32 c[4] = { 0, 0, 0, 0 };
-            if (!nb || nb > 8) return 0;
+            if (!nb || nb > 8 || (all && nb > 4)) return 0;
             if (rq + vq > ND_QW - KH1_NAT_MATS * 4) return 0;
             if (nb > maxb) maxb = nb;
             if (!seen2) tok = 0; /* (natvb13: an index stream from before the run) */
@@ -1263,7 +1265,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                     }
                     if (cur[2] < 0) {
                         if (nmat == KH1_NAT_MATS) return 0;
-                        nd13_add(ws, nmat, (const u32 (*)[4])sl[2], skin, dry);
+                        nd13_add(ws, nmat, (const u32 (*)[4])sl[2], skin || all, dry);
                         x->msrc[nmat] = ssrc[2];
                         pal[nmat] = at;
                         cur[2] = (s32)nmat++;
@@ -1273,7 +1275,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                     r = ix == 0 ? 0 : ix == 1 ? 1 : 2;
                 if (cur[r] < 0) {
                     if (nmat == KH1_NAT_MATS) return 0;
-                    nd13_add(ws, nmat, (const u32 (*)[4])sl[r], skin, dry);
+                    nd13_add(ws, nmat, (const u32 (*)[4])sl[r], skin || all, dry);
                     x->msrc[nmat] = ssrc[r];
                     pal[nmat] = ~0u;
                     cur[r] = (s32)nmat++;
@@ -1285,7 +1287,23 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                         ws->ref = (s32)first;
                     }
                 }
-                if (dry) {
+                if (all) { /* 2026-11-07: the bone as it is (a lone bone of weight w != 1 divided by it, as below) */
+                    u32 *o = ob[rq + 1 + b];
+                    mib = (mib & ~(0xFFu << b * 8)) | (u32)cur[r] << b * 8;
+                    if (nb == 1 && p[3] != 0x3F800000u) {
+                        f32 pw = fin(p[3]);
+                        if (!(pw > 0.0f)) return 0;
+                        o[0] = fo(fin(p[0]) / pw);
+                        o[1] = fo(fin(p[1]) / pw);
+                        o[2] = fo(fin(p[2]) / pw);
+                        o[3] = 0x3F800000u;
+                    } else {
+                        o[0] = p[0];
+                        o[1] = p[1];
+                        o[2] = p[2];
+                        o[3] = p[3];
+                    }
+                } else if (dry) {
                     /* the one check below that the bits decide: fin(w) > 0 (a denormal is 0) */
                     if (!skin && nb == 1 && p[3] != 0x3F800000u && (p[3] >> 31 || !(p[3] & 0x7F800000u))) return 0;
                 } else if (skin && nb <= 2) { /* 2026-11-01: the bone's pre-weighted position as it is, for the GPU's sum */
@@ -1330,6 +1348,15 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 rq += vq;
                 continue;
             }
+            if (all) {
+                ob[rq][0] = t[0];
+                ob[rq][1] = t[1];
+                ob[rq][2] = t[2];
+                ob[rq][3] = mib;
+                for (b = nb; b < 4; b++) ob[rq + 1 + b][0] = ob[rq + 1 + b][1] = ob[rq + 1 + b][2] = ob[rq + 1 + b][3] = 0;
+                rq += vq;
+                continue;
+            }
             if (nb > cpu) { /* c is already in the reference's space (Q_i): v = c, the position v.xyz / v.w */
                 f32 iw;
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
@@ -1360,7 +1387,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
             }
             rq += vq;
         }
-        if (!dry) kh1_vu1_nd13_verts += nv;
+        if (!dry && !all) kh1_vu1_nd13_verts += nv;
         nrec++;
     }
     memcpy(x->sl, sl, sizeof sl);
@@ -1442,6 +1469,82 @@ static const int nd13_base[3] = { 5, 12, 19 };
  * no frame-rate change, draws a window ~1.8x): config natvb13=1 / host KH1_HOST_NATVB13=1 turns it on */
 int kh1_vu1_natvb13 = 0;
 u32 kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable; /* runs handed over from an entry; runs that could be learned */
+/* 2026-11-07 (docs/native-plan.md "P13's skinned runs on the GPU"; natdraw.h "GPU-skinned P13 entries"): natvb13=2 caches
+ * the runs whose vertices have at most 4 bones (98 % of P13's) as GPU-skinned entries, form 1 (KH1GpuVertSk) for runs of
+ * at most 2 bones and form 2 (KH1GpuVertSk4) for 3-4; natvb13=3 every one in form 2 (one vertex size, so all of a model's
+ * cached runs can join one draw).  The entry is made from a second walk of the run, the "all bones" payload (nd13_core's
+ * skin 4), at the run's second sighting.  A hit is natvb13=1's: the stubs and the matrices, the registers the run leaves.
+ * Check mode (natvb=3) also compares each cacheable run's all-bones walk with its CPU-summed payload (every vertex's clip
+ * position, the bones summed in float against the summed vertex through its matrix: kh1_vu1_nd13_clip_off) and the
+ * entry's vertices with that walk (kh1_natvb_check13sk) */
+u32 kh1_vu1_nd13_hits_sk[3], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n;
+f32 kh1_vu1_nd13_clip_worst;
+static u32 nd_allb[ND_QW][4];
+static u32 nd_mat13l[KH1_NAT_MATS][4][4];
+static Nd13Ws nd13_wl = { nd_mat13l };
+/* the run walked again from the state it found (x0: its context as nd_13 set it up) into nd_allb with skin 4: its
+ * qwords, 0 when it cannot be (a vertex of more than 4 bones) */
+static u32 nd13_allb(const Nd13Ctx *x0, const u32 *head1) {
+    static Nd13Ctx y;
+    u32 rq, nm, nr, k;
+    y.m = x0->m;
+    y.top = x0->top;
+    y.i6 = vi[6];
+    y.i8 = vi[8];
+    y.i9 = vi[9];
+    for (k = 0; k < 3; k++) memcpy(y.sl[k], vf[nd13_base[k]], 64);
+    y.skin = 4;
+    y.dry = 0;
+    if (!nd13_core(&nd13_wl, &y, nd_allb, &rq, &nm, &nr)) return 0;
+    nd_allb[0][0] = KH1_NAT_MAGIC | 13;
+    nd_allb[0][1] = nr;
+    nd_allb[0][2] = nm;
+    nd_allb[0][3] = rq - 2;
+    memcpy(nd_allb[1], head1, 16);
+    return rq;
+}
+/* check mode: each vertex's clip position from the all-bones walk (the bones' matrices times their positions, summed)
+ * against the CPU-summed payload's (pay, natskin off: the vertex through its one matrix); mats the run's matrices */
+static void nd13_clip_check(const u32 *pay, const u32 *all, const u32 (*mats)[4][4]) {
+    const u32 *d = pay + 8, *w = all + 8;
+    u32 r, j, b, k;
+    for (r = 0; r < pay[1]; r++) {
+        u32 nv = d[2];
+        if (d[3] & KH1_NAT_SKIN || w[2] != nv) return;
+        for (j = 0; j < nv; j++) {
+            const u32 *v = d + 4 + j * 8, *a = w + 4 + j * KH1_NAT_ALLB_VQ * 4;
+            f32 c1[4] = { 0, 0, 0, 0 }, c2[4] = { 0, 0, 0, 0 }, big = 0, off = 0;
+            const u32(*m)[4] = mats[v[3] & 0xFF];
+            for (k = 0; k < 4; k++)
+                c1[k] = fin(m[0][k]) * fin(v[0]) + fin(m[1][k]) * fin(v[1]) + fin(m[2][k]) * fin(v[2]) + fin(m[3][k]);
+            for (b = 0; b < 4; b++) {
+                u32 mi = a[3] >> b * 8 & 0xFF;
+                const u32 *p = a + 4 + b * 4;
+                if (mi == 0xFF) continue;
+                m = mats[mi];
+                for (k = 0; k < 4; k++)
+                    c2[k] += fin(m[0][k]) * fin(p[0]) + fin(m[1][k]) * fin(p[1]) + fin(m[2][k]) * fin(p[2]) +
+                             fin(m[3][k]) * fin(p[3]);
+            }
+            /* the CPU path puts the sum in its reference's space divided by its w (the weights' sum, 1 for P13's
+             * models): the same place on the screen, so the two are compared after the divide (x, y, z over w) */
+            if (!(c1[3] > 0.0f) || !(c2[3] > 0.0f)) continue; /* (behind the eye: the GPU clips both) */
+            for (k = 0; k < 3; k++) {
+                f32 a1 = c1[k] / c1[3], a2 = c2[k] / c2[3], t = a1 < 0 ? -a1 : a1, dd = a1 - a2;
+                if (t > big) big = t;
+                if (dd < 0) dd = -dd;
+                if (dd > off) off = dd;
+            }
+            kh1_vu1_nd13_clip_n++;
+            if (off > big * 2e-5f + 1e-4f) {
+                kh1_vu1_nd13_clip_off++;
+                if (off / (big + 1e-6f) > kh1_vu1_nd13_clip_worst) kh1_vu1_nd13_clip_worst = off / (big + 1e-6f);
+            }
+        }
+        d += 4 + nv * 8;
+        w += 4 + nv * KH1_NAT_ALLB_VQ * 4;
+    }
+}
 static void nd13_hit(KH1NatVb *e, const u32 (*s)[4], u32 *n) {
     const u32 *reg[3];
     const s32 *x = kh1_natvb_x13(e);
@@ -1459,8 +1562,9 @@ static void nd13_hit(KH1NatVb *e, const u32 (*s)[4], u32 *n) {
 static void nd13_learn(const Nd13Ctx *x, const u32 (*s13)[4], u32 lim13, u32 rq, u32 nmat, u16 i6_was) {
     s32 x13[KH1_NATVB_X13];
     KH1NatVb *e;
-    u32 k, fl = nd_buf[1][2] | nd_buf[1][3] << 1;
-    if (x->maxb != 1 || !x->tok || ((x->end - top) & 0xFFFF) >= lim13) return;
+    u32 k, fl = nd_buf[1][2] | nd_buf[1][3] << 1, sk = kh1_vu1_natvb13 >= 2, fm = 0;
+    if (x->maxb > (sk ? 4u : 1u) || !x->tok || ((x->end - top) & 0xFFFF) >= lim13) return;
+    if (sk) fm = kh1_vu1_natvb13 == 2 && x->maxb <= 2 ? 1 : 2; /* (the form: natdraw.h) */
     for (k = 0; k < nmat; k++) /* every stream matrix inside the held words */
         if (x->msrc[k] >= 0 && (u32)x->msrc[k] + 4 > lim13) return;
     for (k = 0; k < 3; k++) {
@@ -1482,8 +1586,11 @@ static void nd13_learn(const Nd13Ctx *x, const u32 (*s13)[4], u32 lim13, u32 rq,
         for (k = 0; k < 3; k++) reg[k] = vf[nd13_base[k]]; /* (the slots as the run found them: not written back yet) */
         memcpy(keep, nd_mat, nmat * 64);
         kh1_natvb_payload(e, (const u32 *)s13, reg, nd_chk, nd_mat, &nm, l2);
-        if (nm != nmat || memcmp(nd_chk[2 + nd_chk[0][3]], nd_buf[rq], nmat * 64) || memcmp(nd_chk[1], nd_buf[1], 16) ||
-            !kh1_natvb_check(e, nd_buf[0], KH1_NAT_LIN))
+        if (nm != nmat || memcmp(nd_chk[2 + nd_chk[0][3]], nd_buf[rq], nmat * 64) || memcmp(nd_chk[1], nd_buf[1], 16))
+            bad = 1;
+        else if (kh1_natvb_sk(e)) { /* 2026-11-07: a GPU-skinned entry against this run's all-bones walk */
+            if (kh1_natvb_sk(e) != fm || !nd13_allb(x, nd_buf[1]) || !kh1_natvb_check13sk(e, nd_allb[0])) bad = 1;
+        } else if (!kh1_natvb_check(e, nd_buf[0], KH1_NAT_LIN))
             bad = 1;
         for (k = 0; k < 3; k++)
             if (xe[k] != x13[k] || (xe[k] >= 0 && memcmp(s13[xe[k]], x->sl[k], 64))) bad = 1;
@@ -1496,7 +1603,13 @@ static void nd13_learn(const Nd13Ctx *x, const u32 (*s13)[4], u32 lim13, u32 rq,
         }
         memcpy(nd_mat, keep, nmat * 64);
     }
-    if (!e) kh1_natvb_learn13((const u32 *)s13, lim13, fl, nd_buf[0], x->msrc, x->sk, x->nsk, x13);
+    if (sk && kh1_natvb == 3 && !kh1_vu1_nat_skin && nd13_allb(x, nd_buf[1])) /* the walk's sums against the CPU's */
+        nd13_clip_check(nd_buf[0], nd_allb[0], (const u32 (*)[4][4])nd_mat);
+    if (e) return;
+    if (!sk) kh1_natvb_learn13((const u32 *)s13, lim13, fl, nd_buf[0], x->msrc, x->sk, x->nsk, x13);
+    else if (kh1_natvb_cand13((const u32 *)s13, lim13, nd_buf[1][0], nd_buf[1][1], fl, x->sk, x->nsk) &&
+             nd13_allb(x, nd_buf[1]))
+        kh1_natvb_learn13sk((const u32 *)s13, lim13, fl, nd_allb[0], x->msrc, x->sk, x->nsk, x13, fm);
 }
 /* the run handed over (1), or 0 for the program */
 static int nd_13(u32 pc) {
@@ -1506,7 +1619,8 @@ static int nd_13(u32 pc) {
     const u32 (*s13)[4] = 0;
     nd13_built = 0;
     if (nc_n) { /* natchain held the run's words (natvb13): their address is the key; VU memory gets them as before */
-        if (kh1_natvb && kh1_vu1_natvb13 && kh1_vu1_natchain == 1 && pc == 6 && !kh1_vu1_nat_skin && kh1_vu1_draw)
+        if (kh1_natvb && kh1_vu1_natvb13 && kh1_vu1_natchain == 1 && pc == 6 && (kh1_vu1_natvb13 >= 2 || !kh1_vu1_nat_skin) &&
+            kh1_vu1_draw) /* (2026-11-07: natvb13=2 / 3 with natskin too: a miss hands over natskin's payload) */
             s13 = nc_b(&lim13);
         nc_flush();
     }
@@ -1521,6 +1635,7 @@ static int nd_13(u32 pc) {
             i_reg = 0x44ffc000u;
             kh1_vu1_drawn++;
             kh1_vu1_nd13_hits++;
+            kh1_vu1_nd13_hits_sk[kh1_natvb_sk(e)]++;
             tpc = 6 & (MICRO_N - 1);
             return 1;
         }
