@@ -43,6 +43,8 @@ int kh1_vita_movies = 1; /* config.txt's movies= */
 static SceAvPlayerHandle player;
 static SceKernelLwMutexWork lock;
 static volatile int open_now, playing, paused, ready_ev, failed, quit, seen_frame;
+static volatile u32 n_pictures, n_draws, n_sound; /* the close's log line */
+static uint64_t last_ts;
 static volatile u32 fade_frames, fade_start;
 static int polls;
 static u32 started_us;
@@ -135,6 +137,7 @@ static int audio_main(SceSize args, void *argp) {
         if (gain < 32768u)
             for (i = 0; i < n; i++) buf[i] = (s16)((s32)buf[i] * (s32)gain >> 15);
         sceAudioOutOutput(audio_port, buf);
+        n_sound += n / ch;
     }
     return 0;
 }
@@ -165,7 +168,9 @@ static void mv_close(void) {
     player = 0;
     tex_cur = -1;
     open_now = 0;
-    vlog("kh1-movie: closed\n");
+    vlog("kh1-movie: closed after %u ms: %u pictures decoded, %u screens drawn, %u sound samples (%u ms) played\n",
+         (unsigned)((now_us() - started_us) / 1000), (unsigned)n_pictures, (unsigned)n_draws, (unsigned)n_sound,
+         (unsigned)((unsigned long long)n_sound * 1000 / 48000));
 }
 
 static int mv_open(const char *name) {
@@ -192,6 +197,7 @@ static int mv_open(const char *name) {
     init.numOutputVideoFrameBuffers = 3;
     init.autoStart = 0;
     ready_ev = failed = quit = paused = seen_frame = 0;
+    n_pictures = n_draws = n_sound = 0;
     fade_frames = 0;
     polls = 0;
     length_ms = 0;
@@ -301,8 +307,9 @@ int kh1_vita_movie_draw(void) {
     if (playing) {
         if (!tex_made) {
             static const u32 black = 0;
+            int i;
             glGenTextures(TEXTURES, tex);
-            for (int i = 0; i < TEXTURES; i++) {
+            for (i = 0; i < TEXTURES; i++) {
                 glBindTexture(GL_TEXTURE_2D, tex[i]);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &black);
             }
@@ -322,6 +329,8 @@ int kh1_vita_movie_draw(void) {
             sceGxmTextureSetVAddrMode(g, SCE_GXM_TEXTURE_ADDR_CLAMP);
             if (!seen_frame) vlog("kh1-movie: first picture %ux%u\n", (unsigned)tex_w, (unsigned)tex_h);
             seen_frame = 1;
+            if (f.timeStamp != last_ts || n_pictures == 0) n_pictures++; /* Vita3K hands the last frame again */
+            last_ts = f.timeStamp;
         }
         vita2d_clear_screen(); /* the letterbox's black */
         if (tex_cur >= 0) {
@@ -333,6 +342,7 @@ int kh1_vita_movie_draw(void) {
             kh1_vgl_ui_quad(tex[tex_cur], (960.0f - w) * 0.5f, (544.0f - h) * 0.5f, w, h, 0, 0, 1, 1, 0xFFFFFFFFu, 1);
         }
         drawn = 1;
+        n_draws++;
     }
     sceKernelUnlockLwMutex(&lock, 1);
     return drawn;

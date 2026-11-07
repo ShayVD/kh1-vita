@@ -117,8 +117,8 @@ What a run can show, at best:
   shown as one GXM textured quad through vita2d, "Speed" below). The port code from sessions 116 to 122 (palette and texture
   caches, texture formats, TFX, sampler, blend, alpha / destination-alpha tests, depth, fog, primitive
   assembly) is linked and feeds the model's present, but nothing draws with GXM yet.
-- **Sound since 2026-10-29** ("Sound" below; before it the null server kept the status the game polls), **no movies**
-  (dkmovie.x is an overlay too). **Saves** (session 140): memory card 1 is the folder
+- **Sound since 2026-10-29** ("Sound" below; before it the null server kept the status the game polls), **movies since
+  0.0.30** (sceAvPlayer on MP4s the user makes from their disc: README "Movies", native-plan.md "Track B"). **Saves** (session 140): memory card 1 is the folder
   `ux0:data/kh1/mc0` when it exists ("Memory card" below); card 2 is always empty.
 - gumisave.c's func_001b9c60 keeps the overlay entry as a pointer and calls it later: on the Vita
   that jumps into data (the Gummi ship editor; not reachable before the world map anyway).
@@ -1695,7 +1695,8 @@ a FIFO; the RPCs whose answer the game reads wait on the tick thread's lock.
   the title music started: it needed about 80% of core 2 (sound-spec 6). Builds b and c (one mixer
   thread below the game's) stopped the lag but still fell short on the title's music and the New Game
   load; build d splits the ticks and the mix onto two threads.
-- Movies have no sound (the core PCM input is not modelled). The real driver also changes timing where
+- The SPU2 model has no core PCM input (BlockTrans); since 0.0.30 the movies' sound is the MP4's, played by
+  sceAvPlayer on its own audio port (native-plan.md "Track B"). The real driver also changes timing where
   an event waits for a voice line, so host pad scripts drift when run with sound (sound-spec 6).
 - 2026-10-30 (build snd-f): most of the room's and the events' sound effects were silent after the first
   room change, and the battle track never loaded: the IOP model's memory pool allowed only 64 blocks
