@@ -70,11 +70,12 @@ static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(ty
 /* 0.0.23: config.txt's gxmrings=N (the GXM VDM, vertex and fragment ring buffers N times their defaults, 1 to 8)
  * and parambuf=MB (the parameter buffer, 16 MiB by default), read here since vitaGL starts before main.c reads
  * config.txt.  A full ring makes sceGxmDraw / sceGxmEndScene wait for the GPU */
-/* rtscenes=N (1 to 8, 1 by default): the scenes a frame each FBO's GXM render target is made for (vitaGL's
+/* rtscenes=N (1 to 8; 8 by default since 0.0.26, rtscenes=1 is vitaGL's own default): the scenes a frame each FBO's GXM render target is made for (vitaGL's
  * vglSetupRenderTargetScenesNum; its default is 1).  The 3D target is drawn in 3-6 scenes a picture in the Dive's
  * fights, the off-screen buffer and the slot capture in 3: past scenesPerFrame GXM makes the next scene on the target
- * wait for the GPU */
-static int gxm_rings = 1, gxm_parambuf = 16, gxm_rtscenes = 1;
+ * wait for the GPU.  On the Vita (0.0.23, dive_en.txt, 3 runs each) rtscenes=8 took the scene ends' time in the Dive's
+ * slow fights from ~480 ms a 2 s window to 40-60 ms: 21.4-23.9 pictures/s against 16.8-20.7 */
+static int gxm_rings = 1, gxm_parambuf = 16, gxm_rtscenes = 8;
 static void ring_config(void){
     FILE *f=fopen("ux0:data/kh1/config.txt","r");char line[160];
     if(!f)return;
