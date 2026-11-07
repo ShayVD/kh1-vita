@@ -221,7 +221,10 @@ void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
             break;
         case KH1_CMD_CLUT:
             if (x->src) {
-                end_scene(g, r, &b);
+                /* 0.0.23 (cmdbuf.h kh1_cmd_rbjoin): a readback from another target leaves the scene open; the next
+                 * textured draw binds its texture and palette again */
+                if (kh1_cmd_rbjoin && b.open && r->pass[b.open - 1].tgt != x->src - 1u) b.tex = 0;
+                else end_scene(g, r, &b);
                 if ((c = emit(g, KH1_GXM_PAL_READBACK, i)) != 0) {
                     c->src = x->src;
                     c->slot = x->slot;

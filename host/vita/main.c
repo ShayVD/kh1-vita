@@ -268,6 +268,7 @@ int kh1_host_stop_at_cdread = 0;
 int kh1_host_trace = 1;
 unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;
 static unsigned long frames, max_frames;
+volatile u32 kh1_vita_game_frame; /* 0.0.23: frames for vitagl.c (fdump=, the pass rates) */
 static volatile u32 kh1_vita_us_wait; /* session 135: microseconds in the vblank wait (the watchdog's) */
 extern volatile u32 kh1_vita_us_present; /* display.c */
 static int title_state = 2;
@@ -452,6 +453,7 @@ void kh1_host_vblank(void) {
     if (in_vblank) return;
     in_vblank = 1;
     frames++;
+    kh1_vita_game_frame = (u32)frames;
     if (frames % 60 == 0) vlog("kh1-vita: frame %lu, %u disc reads\n", frames, kh1_host_cd_reads);
     if (padlog_lo && frames >= padlog_lo && frames <= padlog_hi && (frames & 15) == 0) padlog();
     kh1_counts_sample();
@@ -635,9 +637,9 @@ static int watchdog(SceSize args, void *argp) {
                     static const char *const rn[8] = { "display", "Z as colour", "movie", "3D", "slot capture", "off-screen",
                                                        "CLUT pass", "other" };
                     extern volatile u32 kh1_vita_op_us[KH1_GXM_OPS], kh1_vita_op_n[KH1_GXM_OPS], kh1_vita_rt_us[8], kh1_vita_rt_n[8],
-                        kh1_vita_rt_draws[8], kh1_vita_tex_kib, kh1_vita_uni_set, kh1_vita_uni_kept;
-                    static u32 ou0[KH1_GXM_OPS], on0[KH1_GXM_OPS], ru0[8], rn0[8], rd0[8], tk0, us0, uk0;
-                    char line[640];
+                        kh1_vita_rt_draws[8], kh1_vita_tex_kib, kh1_vita_uni_set, kh1_vita_uni_kept, kh1_vita_rt_first_us[8];
+                    static u32 ou0[KH1_GXM_OPS], on0[KH1_GXM_OPS], ru0[8], rn0[8], rd0[8], rf0[8], tk0, us0, uk0;
+                    char line[1024];
                     u32 k;
                     int len = snprintf(line, sizeof line, "kh1-vita: gpu ops:");
                     for (k = 0; k < KH1_GXM_OPS; k++) {
@@ -647,16 +649,30 @@ static int watchdog(SceSize args, void *argp) {
                         ou0[k] = kh1_vita_op_us[k];
                         on0[k] = kh1_vita_op_n[k];
                     }
-                    vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d)\n", line, kh1_vita_tex_kib - tk0,
-                         kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup);
+                    {
+                        extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept, kh1_vita_attr_set, kh1_vita_attr_kept;
+                        extern int kh1_vita_rbcache, kh1_vita_attrcache;
+                        static u32 rr0, rk0, as0, ak0;
+                        vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d); CLUT readbacks %u read, "
+                             "%u kept (rbcache=%d); vertex attributes %u set, %u kept (attrcache=%d)\n", line, kh1_vita_tex_kib - tk0,
+                             kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
+                             kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_kept - ak0,
+                             kh1_vita_attrcache);
+                        rr0 = kh1_vita_rb_read;
+                        rk0 = kh1_vita_rb_kept;
+                        as0 = kh1_vita_attr_set;
+                        ak0 = kh1_vita_attr_kept;
+                    }
                     tk0 = kh1_vita_tex_kib;
                     us0 = kh1_vita_uni_set;
                     uk0 = kh1_vita_uni_kept;
                     len = snprintf(line, sizeof line, "kh1-vita: gpu passes (submission, begin to end):");
                     for (k = 0; k < 8; k++) {
                         if (kh1_vita_rt_n[k] != rn0[k])
-                            len += snprintf(line + len, sizeof line - len, " %s %u ms (%u scenes, %u draws),", rn[k],
-                                            (kh1_vita_rt_us[k] - ru0[k]) / 1000, kh1_vita_rt_n[k] - rn0[k], kh1_vita_rt_draws[k] - rd0[k]);
+                            len += snprintf(line + len, sizeof line - len, " %s %u ms (%u scenes, %u draws, first draws %u ms),", rn[k],
+                                            (kh1_vita_rt_us[k] - ru0[k]) / 1000, kh1_vita_rt_n[k] - rn0[k], kh1_vita_rt_draws[k] - rd0[k],
+                                            (kh1_vita_rt_first_us[k] - rf0[k]) / 1000);
+                        rf0[k] = kh1_vita_rt_first_us[k];
                         ru0[k] = kh1_vita_rt_us[k];
                         rn0[k] = kh1_vita_rt_n[k];
                         rd0[k] = kh1_vita_rt_draws[k];
@@ -1237,6 +1253,13 @@ static void config_key(char *line, char *v, void *user) {
         if (c && *c == ',') kh1_vita_shot_step = strtoul(c + 1, &c, 0);
         if (c && *c == ',') kh1_vita_shot_count = strtoul(c + 1, &c, 0);
     }
+    else if (strcmp(line, "fdump") == 0) { /* 0.0.23: FIRST[,STEP[,COUNT]] GPU frames' structure into the log (vitagl.c) */
+        extern u32 kh1_vita_fdump_first, kh1_vita_fdump_step, kh1_vita_fdump_count;
+        char *c = 0;
+        kh1_vita_fdump_first = strtoul(v, &c, 0);
+        if (c && *c == ',') kh1_vita_fdump_step = strtoul(c + 1, &c, 0);
+        if (c && *c == ',') kh1_vita_fdump_count = strtoul(c + 1, &c, 0);
+    }
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
     else if (strcmp(line, "t4band") == 0) kh1_gsmem_t4band = atoi(v);
     else if (strcmp(line, "texblk") == 0) kh1_gsmem_texblk = atoi(v);
@@ -1262,6 +1285,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
+    else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
+    else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
+    else if (strcmp(line, "rbjoin") == 0) kh1_cmd_rbjoin = atoi(v); /* 0.0.23: cmdbuf.h */
+    else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
@@ -1335,6 +1362,7 @@ int main(int argc, char **argv) {
     snprintf(iso, sizeof iso, "%s/kh1.iso", kh1_vita_dir);
     snprintf(mc_dir, sizeof mc_dir, "%s/mc0", kh1_vita_dir);
     kh1_dma_vu1 = 1; /* the 3D (config.txt's vu1=) */
+    kh1_cmd_rbjoin = 1; /* 0.0.23: config.txt rbjoin=0 for the old scene splits (cmdbuf.h) */
     kh1_vu1_clock = vita_us;
     config(iso, sizeof iso);
     kh1_mc_root[0] = mc_dir;
@@ -1449,6 +1477,12 @@ int main(int argc, char **argv) {
                  : kh1_vu1_natvb13 && kh1_natvb ? "cached as P18's" : "parsed every frame");
             vlog("kh1-vita: natvbmap=%d (renderer A's map batches %s)\n", kh1_natvb_map,
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
+            { /* 0.0.23: the GPU thread's pass switches (vitagl.c, cmdbuf.h) */
+                extern int kh1_vita_rbcache, kh1_vita_attrcache;
+                vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); attrcache=%d\n", kh1_vita_rbcache,
+                     kh1_vita_rbcache ? "rows read whole, a repeat left out" : "entry by entry", kh1_cmd_rbjoin,
+                     kh1_cmd_rbjoin ? "one from another target leaves the scene open" : "each ends the scene", kh1_vita_attrcache);
+            }
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");
             vlog("kh1-vita: natp13w=%d (P13's parse %s)\n", kh1_vu1_p13_worker,

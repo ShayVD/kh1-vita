@@ -67,6 +67,30 @@ void kh1_vgl_flush_samples(void) {
 void kh1_vgl_lock(void){if(mutex>=0)sceKernelLockMutex(mutex,1,0);}
 void kh1_vgl_unlock(void){if(mutex>=0)sceKernelUnlockMutex(mutex,1);}
 static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(type);GLint ok;glShaderSource(s,1,&text,0);glCompileShader(s);glGetShaderiv(s,GL_COMPILE_STATUS,&ok);if(!ok){char message[512];glGetShaderInfoLog(s,sizeof message,0,message);kh1_vita_log("kh1-vgl: UI shader failed: %s\n",message);return 0;}return s;}
+/* 0.0.23: config.txt's gxmrings=N (the GXM VDM, vertex and fragment ring buffers N times their defaults, 1 to 8)
+ * and parambuf=MB (the parameter buffer, 16 MiB by default), read here since vitaGL starts before main.c reads
+ * config.txt.  A full ring makes sceGxmDraw / sceGxmEndScene wait for the GPU */
+/* rtscenes=N (1 to 8, 1 by default): the scenes a frame each FBO's GXM render target is made for (vitaGL's
+ * vglSetupRenderTargetScenesNum; its default is 1).  The 3D target is drawn in 3-6 scenes a picture in the Dive's
+ * fights, the off-screen buffer and the slot capture in 3: past scenesPerFrame GXM makes the next scene on the target
+ * wait for the GPU */
+static int gxm_rings = 1, gxm_parambuf = 16, gxm_rtscenes = 1;
+static void ring_config(void){
+    FILE *f=fopen("ux0:data/kh1/config.txt","r");char line[160];
+    if(!f)return;
+    while(fgets(line,sizeof line,f)){
+        if(!strncmp(line,"gxmrings=",9))gxm_rings=atoi(line+9);
+        else if(!strncmp(line,"parambuf=",9))gxm_parambuf=atoi(line+9);
+        else if(!strncmp(line,"rtscenes=",9))gxm_rtscenes=atoi(line+9);
+    }
+    fclose(f);
+    if(gxm_rings<1)gxm_rings=1;
+    if(gxm_rings>8)gxm_rings=8;
+    if(gxm_rtscenes<1)gxm_rtscenes=1;
+    if(gxm_rtscenes>8)gxm_rtscenes=8;
+    if(gxm_parambuf<8)gxm_parambuf=8;
+    if(gxm_parambuf>64)gxm_parambuf=64;
+}
 int vita2d_init(void){
     const char *v="void main(float2 pos : POSITION,float2 tc : TEXCOORD0,out float4 p : POSITION,out float2 t : TEXCOORD0){p=float4(pos,0,1);t=tc;}";
     const char *f="void main(float2 t : TEXCOORD0,uniform sampler2D tex,uniform float4 tint,uniform float4 control,out float4 color : COLOR){color=tex2D(tex,t)*tint;if(control.x>0.5)color.a=1.0;}";
@@ -77,6 +101,14 @@ int vita2d_init(void){
     vglSetShaderCachePath("ux0:data/kh1/shaders-vitagl");
     vglSetCircularPoolSize(2<<20);vglUseCachedMem(GL_FALSE);
     vglSetupRuntimeShaderCompiler(SHARK_OPT_DEFAULT,SHARK_DISABLE,SHARK_DISABLE,SHARK_DISABLE);
+    ring_config();
+    if(gxm_rings!=1){
+        vglSetVDMBufferSize(SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE*gxm_rings);
+        vglSetVertexBufferSize(SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE*gxm_rings);
+        vglSetFragmentBufferSize(SCE_GXM_DEFAULT_FRAGMENT_RING_BUFFER_SIZE*gxm_rings);
+    }
+    if(gxm_parambuf!=16)vglSetParamBufferSize((unsigned)gxm_parambuf<<20);
+    if(gxm_rtscenes!=1)vglSetupRenderTargetScenesNum(1,(uint8_t)gxm_rtscenes);
     /* The return value reports a resolution fallback, not initialization success. */
     if(vglInitWithCustomSizes(0,960,544,48<<20,48<<20,0,0,SCE_GXM_MULTISAMPLE_NONE)){
         kh1_vita_log("kh1-vgl: 960x544 display mode unavailable\n");return -1;
@@ -88,7 +120,9 @@ int vita2d_init(void){
     glBindAttribLocation(ui_program,0,"pos");glBindAttribLocation(ui_program,1,"tc");glLinkProgram(ui_program);glGetProgramiv(ui_program,GL_LINK_STATUS,&ok);if(!ok)return -1;
     ui_sampler=glGetUniformLocation(ui_program,"tex");ui_tint=glGetUniformLocation(ui_program,"tint");ui_control=glGetUniformLocation(ui_program,"control");
     glGenTextures(1,&white);glBindTexture(GL_TEXTURE_2D,white);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,&pixel);
-    kh1_vita_log("kh1-vgl: vitaGL context 960x544, MSAA off, RAM/CDRAM pools 48/48 MiB, independent shader cache\n");return 0;
+    kh1_vita_log("kh1-vgl: vitaGL context 960x544, MSAA off, RAM/CDRAM pools 48/48 MiB, independent shader cache; "
+                 "GXM rings x%d (gxmrings=), parameter buffer %d MiB (parambuf=), %d scenes a frame for each target's "
+                 "render target (rtscenes=)\n",gxm_rings,gxm_parambuf,gxm_rtscenes);return 0;
 }
 void vita2d_set_vblank_wait(int enabled){vglWaitVblankStart(enabled?GL_TRUE:GL_FALSE);}
 void vita2d_set_clear_color(unsigned color){clear_color=color;}

@@ -361,3 +361,35 @@ O segundo perfil, o pior, é a submissão ao vitaGL: troca de render target (~2 
 - **Log `gpu passes:`** com o tempo de submissão, as cenas e os draws por tipo de target: display, Z as colour (efeito de ondulação/lente), movie, 3D, slot capture, off-screen (janelas de sombra 256×256), CLUT pass (animações de textura) e other.
 
 Próximo passo, conforme o `gpu passes`: tornar mais leves os passes que pesarem (sombra e Z-as-colour a cada dois quadros ou em resolução menor, animação de CLUT em meia taxa), além de cache de conversão de texturas e uma forma nativa do P3.
+
+### 0.0.22 no aparelho e 0.0.23: os readbacks de CLUT e as cenas do 3D
+
+O log da 0.0.22 no aparelho (jogo manual, não o `dive_en.txt`) já tem as linhas `gpu ops:` e `gpu passes:`. A thread da GPU não passa de ~1.640 ms por janela; de 18300 a 19450 (15 fps) quem limita é a thread do jogo (P15 ~1.060 ms). Na thread da GPU, o que mais pesa:
+
+| Operação | ms por janela | Por chamada |
+|---|---|---|
+| `end` (fim de cena: `glFlush` → `sceGxmEndScene`) | 93–366 | 0,4–1,15 ms |
+| `pal readback` (CLUT lida de um target) | 150–290 | ~0,32 ms, 450–930 por janela |
+| uploads em targets escritos pela CPU | 130–143 | — |
+| `programs` (compilação/link de shader, janelas 5822, 6086, 11718) | 500–900 | — |
+
+`fdump=` (abaixo) mostra a estrutura de um quadro de GPU no Vita3K (`dive_en.txt`): nas lutas, três cadeias de sombra por quadro (off-screen 256×256 → slot capture → 1 draw na cauda do 3D), e **14 readbacks de CLUT por quadro, todos do target do display** (o CBP cai nas páginas do display). Cada readback dividia o passe e encerrava a cena do 3D, que recomeçava com LOAD de cor e profundidade: até 4 cenas extras de 678×384 por quadro. Os 14 readbacks liam o mesmo target, sem nada escrito nele entre eles, e cada um lia 256 entradas uma a uma da memória da GPU (sem cache para a CPU).
+
+0.0.23 (cada item com a sua chave no `config.txt`; o caminho anterior continua disponível):
+- **`rbcache=1` (padrão):** o readback copia as 16 linhas de 16 entradas inteiras antes de permutá-las e é pulado quando o mesmo target foi lido por último e nada o escreveu desde então (`Target.wver`, incrementado por cena, upload, blit ou cópia da GPU). Vita3K, frames 18000–20800: 1 leitura e 13 repetições por quadro (40 lidos, 520 mantidos por janela). `rbcache=0`: entrada por entrada, sempre.
+- **`rbjoin=1` (padrão no Vita; `kh1_cmd_rbjoin` em cmdbuf.h, 0 no host e no gxm.c):** um readback de outro target que não o do passe aberto não divide o passe (cmdbuf.c) nem encerra a cena (gxmrec.c); o próximo draw com textura volta a ligar a textura e a paleta. O vitagl.c dá a cada readback um buffer de um anel de 8 (as draws já gravadas na cena continuam com o seu) e espera pela última cena que **desenhou** o target (`Target.wused`), não pela última que o amostrou. Vita3K, frames 18000–20800: cenas do 3D 7.050 → 3.231; o quadro 18500 passa de 14 para 10 cenas. `rbjoin=0`: cada readback encerra a cena, como antes.
+- **`attrcache=1` (padrão):** os ponteiros dos 7 atributos de vértice e o buffer de índices só são passados ao vitaGL quando mudam; um draw do anel de vértices passa o seu deslocamento como o `first` do `glDrawArrays`, então draws seguidos da mesma variante não refazem os ponteiros. Vita3K, frame 19000: 1.674 de 3.870 draws por janela mantêm os atributos. `attrcache=0`: tudo a cada draw.
+- **`rtscenes=N` (1 a 8; padrão 1, o do vitaGL):** cenas por quadro do render target GXM de cada FBO (`vglSetupRenderTargetScenesNum`). O 3D é desenhado em 3–6 cenas por quadro nas lutas e a off-screen e o slot capture em 3; passando de `scenesPerFrame`, a GXM faz a cena seguinte esperar pela GPU, o que explicaria o custo variável do `end`. Para A/B no aparelho.
+- **`gxmrings=N` (1 a 8; padrão 1) e `parambuf=MB` (padrão 16):** os ring buffers VDM, de vértices e de fragmentos N vezes o padrão da GXM, e o parameter buffer. Um ring cheio faz `sceGxmDraw`/`sceGxmEndScene` esperarem pela GPU. Lidos pelo vgl_ui.c antes de o vitaGL iniciar. Para A/B no aparelho.
+- **`fdump=PRIMEIRO[,PASSO[,QUANTOS]]`:** a estrutura de quadros de GPU no log (cenas com target, tamanho, loads/stores e draws; transferências e readbacks entre elas), pelos frames do jogo.
+- **`gpu passes:`** passa a mostrar também o tempo do primeiro draw de cada cena (`first draws`): é onde o vitaGL chama `sceGxmBeginScene`.
+
+Conferido no Vita3K (`dive_en.txt` até 20800): sem quedas; as capturas do display e do 3D (`shot=17000,1000,4`) são idênticas byte a byte entre `rbjoin=0 rbcache=0` e os padrões novos (com `attrcache=1`), e também com `rtscenes=8 gxmrings=4`. O tempo no Vita3K não serve para medir (a GPU emulada limita, ~1,7 s de espera por janela, e a velocidade varia 14–26 s por 1.000 frames entre execuções iguais).
+
+Descartado: **sombra, Z-as-colour, slot capture e CLUT em meia taxa.** Foi implementado (pular a cena e manter a imagem anterior do target quando ele tem uma só cena no quadro e nada foi enviado a ele) e não pulou nenhuma cena em 0–20800: a off-screen e o slot capture são desenhados três vezes por quadro (uma cadeia por personagem), a off-screen recebe uploads 16×16 todo quadro, e o Z-as-colour e o CLUT pass não aparecem nessa rota. Pular uma cadeia exigiria uma cópia do slot por cadeia, uma cena a mais cada. **Cache de conversão de texturas:** `0 KiB of textures converted` nas lutas; o texcache já evita reenviar texturas iguais. **Forma nativa do P3:** fica para depois.
+
+A/B no aparelho, `dive_en.txt` ou `fight_en.txt`, frames 13000–16200 e 18200–23400, alternando as execuções (0, 1, 0, 1):
+1. `rbjoin=0 rbcache=0` contra os padrões: `pal readback` e `end` em `gpu ops:`, cenas do 3D em `gpu passes:`, ms da thread da GPU, quadros/s.
+2. `rtscenes=8`: `end` e `first draws`.
+3. `gxmrings=4`: `end` e `draw`.
+4. `attrcache=0` contra o padrão: `draw` em `gpu ops:`.
