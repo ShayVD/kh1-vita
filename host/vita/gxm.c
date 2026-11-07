@@ -319,7 +319,7 @@ static int vert_load(u32 i) {
     if (!n || sceGxmShaderPatcherCreateVertexProgram(patcher, v->id, (const SceGxmVertexAttribute *)a, n,
                                                      (const SceGxmVertexStream *)&s, 1, &v->vp) < 0)
         return -1;
-    if (i >= KH1_VERT_NAT && i < KH1_VERT_SKIN) {
+    if (i >= KH1_VERT_NAT) { /* (2026-11-07: the skinned ones too: natvb13=2's joined GPU-skinned entries) */
         s.indexSource = SCE_GXM_INDEX_SOURCE_INDEX_32BIT;
         if (sceGxmShaderPatcherCreateVertexProgram(patcher, v->id, (const SceGxmVertexAttribute *)a, n,
                                                    (const SceGxmVertexStream *)&s, 1, &v->vp32) < 0)
@@ -1626,7 +1626,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                                                          SCE_GXM_PRIMITIVE_LINES, SCE_GXM_PRIMITIVE_TRIANGLES };
             u32 per = c->cls == KH1_PA_TRIANGLES ? 3 : c->cls == KH1_PA_LINES ? 2 : 1, left = c->nv;
             /* 2026-11-01: a skinned native draw's (vertex.h KH1GpuVertSk) vertices are bigger, from v0 x 32 bytes */
-            u32 vstride = vi >= KH1_VERT_SKIN && vi < KH1_VERT_VARIANTS ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+            u32 vstride = vi < KH1_VERT_VARIANTS ? kh1_vertex_stride(vi) : KH1_VTX_STRIDE; /* (2026-11-07: four-bone, 88) */
             u64 vat = (u64)c->v0 * 32;
             void *vb, *fb;
             if (!cur) { skip(W_NOSCENE, 0); break; }
@@ -1659,7 +1659,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     if (fs->u[4]) sceGxmSetUniformDataF(fb, fs->u[4], 0, 4, xf);
                 }
                 sceGxmSetVertexStream(ctx, 0, k->xv);
-                if (k->xi32 && kh1_cmd_natvbcheck) { /* 2026-11-03: each index's vertex against the matrices the draw sets */
+                if (k->xi32 && kh1_cmd_natvbcheck && !k->skin) { /* (2026-11-07: KH1GpuVert only) */ /* 2026-11-03: each index's vertex against the matrices the draw sets */
                     const u32 *ix = (const u32 *)(const void *)(vbuf + vat);
                     const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
                     u32 q, bad = 0, why = 0, at = 0, mi = 0;

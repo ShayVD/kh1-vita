@@ -121,7 +121,8 @@ typedef struct {
     u8 nmat;           /* the native renderer (natdraw.h): the draw's matrices (0 an ordinary draw), at moff in the
                         * frame's uniform slot (4 rows of 4 floats each, the native vertex shader's u_m) */
     u8 cull;           /* and its cull mode (natdraw.h's KH1_NAT_CULL_*) */
-    u8 skin;           /* 2026-11-01: its vertices are KH1GpuVertSk (KH1_VTX_SKIN_STRIDE), from v0 x 32 bytes */
+    u8 skin;           /* 2026-11-01: its vertices are KH1GpuVertSk (KH1_VTX_SKIN_STRIDE), from v0 x 32 bytes; 2026-11-07: 2
+                        * KH1GpuVertSk4 (KH1_VTX_SKIN4_STRIDE: natvb's four-bone P13 entries) */
     u8 mlo;            /* 2026-11-02 (natvbjoin): the first matrix it reads: moff holds u_m[mlo .. nmat - 1] (0 but for
                         * a cached draw whose entry's home is past 0) */
     u8 xi32;           /* 2026-11-02 (natvbjoin): cached runs joined: nv 32-bit indices in the frame's vertex slot from
@@ -188,7 +189,7 @@ typedef struct {
     const KH1RenderPass *in_p;
     const KH1GpuVert *in_v;
     u32 in_n;
-    u32 in_skin;       /* 2026-11-01: in_v is KH1GpuVertSk's (kh1_cmd_native_skin) */
+    u32 in_skin;       /* 2026-11-01: in_v is KH1GpuVertSk's (kh1_cmd_native_skin); 2026-11-07: 2 KH1GpuVertSk4's */
     const u16 *in_xi;  /* 2026-11-02: in_v is natvb's, these in_n indices into it (kh1_cmd_native_vb) */
     u32 in_home;       /* 2026-11-02: and its matrices go at u_m[in_home ..] (the entry's home) */
     u8 in_same;        /* 2026-11-06 (natvbmap): the caller's word that this cached run's matrices are those of the draw its
@@ -247,6 +248,12 @@ void kh1_cmd_native_skin(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPas
 /* 2026-11-06: 1 when the run was drawn (joined, or a command of its own made), 0 when nothing was recorded */
 int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi,
                       u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq);
+/* 2026-11-07 (natdraw.h "GPU-skinned P13 entries"): the same for an entry whose vertices are skin 1 KH1GpuVertSk or 2
+ * KH1GpuVertSk4 (0 KH1GpuVert, kh1_cmd_native_vb): the draw's KH1Cmd.skin, so gxmrec.c picks the skinned variants.  It
+ * joins only a cached draw of the same vertex size, its 32-bit indices counting vertices of that size from natvb's memory
+ * (natdraw.c puts such an entry's vertices at a multiple of it) */
+int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
+                       const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin);
 extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join as above; 0 a draw each */
 extern u32 kh1_cmd_natvb_joins; /* cached runs joined so far */
 extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw just before; another cull mode, state,

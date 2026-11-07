@@ -281,6 +281,10 @@ static void clears(const KH1CmdRec *r, KH1CmdPass *p) {
     }
 }
 
+/* 2026-11-07: a native draw's vertex size by its kind (KH1Cmd.skin): KH1GpuVert, KH1GpuVertSk, KH1GpuVertSk4 */
+static u32 sk_stride(u32 skin) {
+    return skin == 2 ? (u32)sizeof(KH1GpuVertSk4) : skin ? (u32)sizeof(KH1GpuVertSk) : (u32)sizeof(KH1GpuVert);
+}
 static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     const KH1DrawState *d = r->in_d;
     const KH1RenderPass *rp = r->in_p;
@@ -315,6 +319,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     /* 2026-11-02: a cached native draw (kh1_cmd_native_vb, a command of its own) reads natvb's memory, unless the wide
      * view's s must be scaled (wtex): then its triangles are copied into the ring as an uncached run's */
     if (src == KH1_BEV_NEW && r->in_xi && !c->prims) {
+        const u32 vs = sk_stride(r->in_skin); /* (2026-11-07: a GPU-skinned entry's vertices are bigger) */
         if (!c->wtex) {
             c->xv = v;
             c->xi = r->in_xi;
@@ -323,16 +328,17 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             c->prims = 1;
             return;
         }
-        at = (u8 *)kh1_ring_alloc(&r->vring, n * (u32)sizeof(KH1GpuVert), (u32)sizeof(KH1GpuVert));
+        at = (u8 *)kh1_ring_alloc(&r->vring, n * vs, (u32)sizeof(KH1GpuVert));
         if (!at) {
             c->lost = 1;
         } else {
             u32 lw = d->tex0_lo >> 26 & 15, i;
             f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
-            KH1GpuVert *o = (KH1GpuVert *)(void *)at;
-            for (i = 0; i < n; i++) {
-                o[i] = v[r->in_xi[i]];
-                o[i].s *= kk;
+            for (i = 0; i < n; i++) { /* (s is at 16 in a skinned vertex, 12 in KH1GpuVert) */
+                u8 *o = at + i * vs;
+                f32 *sp = (f32 *)(void *)(o + (vs == (u32)sizeof(KH1GpuVert) ? 12 : 16));
+                memcpy(o, (const u8 *)v + r->in_xi[i] * vs, vs);
+                *sp *= kk;
             }
             c->hasv = 1;
             c->v0 = (u32)(at - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
@@ -342,7 +348,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         return;
     }
     /* 2026-11-01: a skinned native draw's vertices are bigger (KH1GpuVertSk), still from a 32-byte boundary */
-    stride = src == KH1_BEV_NEW && r->in_skin ? (u32)sizeof(KH1GpuVertSk) : (u32)sizeof(KH1GpuVert);
+    stride = src == KH1_BEV_NEW ? sk_stride(r->in_skin) : (u32)sizeof(KH1GpuVert);
     at = (u8 *)kh1_ring_alloc(&r->vring, n * stride, (u32)sizeof(KH1GpuVert));
     if (!at) {
         c->lost = 1;
@@ -435,7 +441,7 @@ static int nat_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p,
                     u32 nmat, u32 cull, u32 skin) {
     KH1Cmd *c;
     KH1BatchKey k;
-    u32 stride = skin ? (u32)sizeof(KH1GpuVertSk) : (u32)sizeof(KH1GpuVert), vend, mend, i, off;
+    u32 stride = sk_stride(skin), vend, mend, i, off;
     u8 *at, *u;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
         kh1_cmd_nat_nojoin[0]++;
@@ -538,11 +544,11 @@ static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
     }
 }
 static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi, u32 n,
-                   const f32 *mats, u32 nmat, u32 home, u32 cull) {
+                   const f32 *mats, u32 nmat, u32 home, u32 cull, u32 skin) {
     KH1Cmd *c;
     KH1BatchKey k;
-    const KH1GpuVert *all = (const KH1GpuVert *)(const void *)kh1_natvb_mem;
-    u32 mend, gap, b;
+    const u8 *all = kh1_natvb_mem;
+    u32 mend, gap, b, vs = sk_stride(skin);
     u8 *u;
     u32 *o;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
@@ -554,7 +560,8 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         kh1_cmd_natvb_nojoin[0]++;
         return 0;
     }
-    if (c->cull != (cull & ~KH1_NAT_LIN) || (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot))) {
+    if (c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
+        (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot))) { /* (2026-11-07: or its vertex size) */
         kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
@@ -586,15 +593,16 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     }
     if (!c->xi32) { /* the draw's own indices, now 32-bit ones into natvb's memory, at a vertex boundary of the ring */
         o = (u32 *)kh1_ring_alloc(&r->vring, c->nv * 4u, (u32)sizeof(KH1GpuVert));
-        b = (u32)(c->xv - all);
+        b = (u32)((const u8 *)c->xv - all) / vs; /* (2026-11-07: in vertices of its size: natdraw.c puts a skinned
+                                                    * entry's vertices at a multiple of it) */
         vb_index32(o, c->xi, c->nv, b);
         c->v0 = (u32)((u8 *)o - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
-        c->xv = all;
+        c->xv = (const KH1GpuVert *)(const void *)all;
         c->xi = 0;
         c->xi32 = 1;
     }
     o = (u32 *)kh1_ring_alloc(&r->vring, n * 4u, 1);
-    b = (u32)(xv - all);
+    b = (u32)((const u8 *)xv - all) / vs;
     vb_index32(o, xi, n, b);
     if (nmat) {
         u = (u8 *)kh1_ring_alloc(&r->uring, gap + nmat * 64u, 1);
@@ -635,13 +643,17 @@ static void vb_check(const KH1GpuVert *xv, const u16 *xi, u32 n, u32 nmat, u32 h
 }
 int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi,
                       u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq) {
+    return kh1_cmd_native_vbs(r, d, p, xv, xi, n, mats, nmat, home, cull, seq, 0);
+}
+int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
+                       const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
     int drawn;
-    if (!n || !xi || home + nmat > KH1_NAT_MATS) return 0;
-    if (kh1_cmd_natvbcheck) vb_check(xv, xi, n, nmat, home, r);
+    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 2) return 0;
+    if (kh1_cmd_natvbcheck && !skin) vb_check((const KH1GpuVert *)xv, xi, n, nmat, home, r);
     if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
     r->in_xi = xi;
     r->in_home = home;
-    drawn = native(r, d, p, xv, n, mats, nmat, cull, 0);
+    drawn = native(r, d, p, (const KH1GpuVert *)xv, n, mats, nmat, cull, skin);
     r->in_xi = 0;
     r->in_home = 0;
     return drawn;
@@ -666,7 +678,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
         for (i = 0; i < 2; i++) nd.pipe[i].shader.lin = 1;
         d = &nd;
     }
-    if (r->in_xi ? kh1_cmd_natvbjoin && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull)
+    if (r->in_xi ? kh1_cmd_natvbjoin && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
                  : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
         CMD_MARK(4);
         return 1;

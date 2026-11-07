@@ -1187,6 +1187,65 @@ static void natvbmap(void) {
     kh1_natvb_mem = mem_save;
 }
 
+
+/* ---- 2026-11-07 (natvb13=2 / 3): GPU-skinned cached runs (kh1_cmd_native_vbs): a draw's vertex kind from the entry's
+ * form, joins only within one vertex size, the joined draw's 32-bit indices counting vertices of that size ---- */
+static u8 sk_arena[64 * 88];
+static void skrun(const KH1DrawState *d, const KH1RenderPass *p, u32 vs, u32 at, const u16 *xi, u32 n, u32 nmat, u32 home,
+                  u32 seed, u32 skin) {
+    f32 m[4 * 16];
+    u32 i;
+    for (i = 0; i < nmat * 16; i++) m[i] = (f32)(seed * 100 + i);
+    kh1_cmd_native_vbs(&pr, d, p, sk_arena + at * vs, xi, n, m, nmat, home, KH1_NAT_CULL_CCW, seed, skin);
+}
+static void natvbsk(void) {
+    static const u16 xa[6] = { 0, 1, 2, 2, 1, 3 }, xb[3] = { 0, 2, 1 };
+    static const u32 want[9] = { 10, 11, 12, 12, 11, 13, 20, 22, 21 }, want4[6] = { 30, 32, 31, 40, 42, 41 };
+    KH1DrawState d;
+    KH1RenderPass p;
+    const KH1Cmd *c;
+    const u32 *ix;
+    u32 i, ok = 1, save = kh1_cmd_natvbjoin;
+    u8 *mem_save = kh1_natvb_mem;
+    nstate(&d, &p);
+    kh1_natvb_mem = sk_arena;
+    kh1_cmd_natvbjoin = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    skrun(&d, &p, 52, 10, xa, 6, 2, 0, 1, 1);
+    CHECK("natvbsk: a two-bone entry's run is a cached draw of skin 1", pr.ncmd == 1 && pr.cmd[0].skin == 1 &&
+          pr.cmd[0].xv == (const KH1GpuVert *)(const void *)(sk_arena + 10 * 52) && pr.cmd[0].xi == xa);
+    skrun(&d, &p, 52, 20, xb, 3, 1, 2, 2, 1); /* the same form, home after: joined */
+    skrun(&d, &p, 88, 30, xb, 3, 1, 3, 3, 2); /* the four-bone form: a draw of its own */
+    skrun(&d, &p, 88, 40, xb, 3, 1, 4, 4, 2); /* joins that one */
+    vbrun(&d, &p, 50, xb, 3, 1, 5, 5);        /* a KH1GpuVert entry: its own again */
+    c = &pr.cmd[0];
+    ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
+    for (i = 0; i < 9; i++) ok &= ix[i] == want[i];
+    CHECK("natvbsk: two-bone runs joined, indices in 52-byte vertices from natvb's memory", pr.ncmd == 3 && c->xi32 &&
+          c->skin == 1 && c->nv == 9 && c->nmat == 3 && (const u8 *)c->xv == sk_arena && ok);
+    c = &pr.cmd[1];
+    ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
+    for (ok = 1, i = 0; i < 6; i++) ok &= ix[i] == want4[i];
+    CHECK("natvbsk: four-bone runs joined apart, indices in 88-byte vertices", c->xi32 && c->skin == 2 && c->nv == 6 &&
+          c->mlo == 3 && c->nmat == 5 && ok);
+    CHECK("natvbsk: a plain cached run after them joins neither", pr.cmd[2].skin == 0 && !pr.cmd[2].xi32 &&
+          pr.cmd[2].xv == &vb_arena[50]);
+    kh1_cmd_frame(&pr);
+    kh1_gxm_clear(&gxp);
+    kh1_gxm_frame(&gxp, &pr);
+    {
+        u32 v[3] = { 99, 99, 99 }, nd = 0;
+        for (i = 0; i < gxp.n; i++)
+            if (gxp.call[i].op == KH1_GXM_SET_PROGRAMS && nd < 3) v[nd++] = gxp.call[i].vert;
+        CHECK("natvbsk: the recorder picks the skinned, four-bone and native vertex shaders", nd == 3 &&
+              v[0] >= KH1_VERT_SKIN && v[0] < KH1_VERT_SKIN4 && v[1] >= KH1_VERT_SKIN4 && v[1] < KH1_VERT_VARIANTS &&
+              v[2] >= KH1_VERT_NAT && v[2] < KH1_VERT_SKIN);
+    }
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvbjoin = (int)save;
+    kh1_natvb_mem = mem_save;
+}
+
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -1204,6 +1263,7 @@ int main(void) {
     natjoin();
     natvbjoin();
     natvbmap();
+    natvbsk();
     printf("cmdbuf_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
 }

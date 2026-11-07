@@ -965,7 +965,7 @@ static void stencil(u32 mode) {
 static void attributes(u32 vi, u32 offset, GLuint vbo) {
     KH1VtxAttr a[KH1_VTX_ATTRS];
     u32 i, n = kh1_vertex_attrs(vi, a),
-           stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+           stride = kh1_vertex_stride(vi);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
     for (i = 0; i < KH1_VTX_ATTRS; i++) {
         if (i < n) {
@@ -1309,7 +1309,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 break;
             case KH1_GXM_DRAW: {
                 GLuint texture = bound_texture;
-                u32 stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : 32,
+                u32 stride = kh1_vertex_stride(vi),
                     offset = c->v0 * 32, q;
                 f32 texview[4];
                 part = 3;

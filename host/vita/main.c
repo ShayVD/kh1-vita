@@ -110,6 +110,11 @@
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
  *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
  *                             0, the default since the 2026-11-06 Vita A/B: no frame-rate gain, draws a window ~1.8x)
+ *       natvb13=2             (2026-11-07) with natvb on, P13's runs of at most 4 bones a vertex cached GPU-skinned: each
+ *                             bone's pre-weighted position and index in GPU memory, summed by the vertex shader, so a
+ *                             hit hands over only the matrices (natdraw.h "GPU-skinned P13 entries"; runs of at most 2
+ *                             bones in the 52-byte form, 3-4 in the 88-byte one; cached runs of one form join a draw)
+ *       natvb13=3             as 2 with every cached run in the 88-byte four-bone form (all of them can join)
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
@@ -835,11 +840,14 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_natvb_evict - e0, kh1_natvb_noroom - f0b, kh1_natvb_big - g0b, kh1_vita_natvb_draws - x0,
                          kh1_natvb_used() >> 10, kh1_natvb_bytes >> 10);
                     { /* 2026-11-06: P13's cached runs (vu1_draw.h natvb13) */
-                        static u32 h13, c13;
-                        vlog("kh1-vita: natvb13=%d: %u P13 runs from an entry, %u cacheable\n", kh1_vu1_natvb13,
-                             kh1_vu1_nd13_hits - h13, kh1_vu1_nd13_cacheable - c13);
+                        static u32 h13, c13, hs[3];
+                        vlog("kh1-vita: natvb13=%d: %u P13 runs from an entry (by form %u / %u / %u), %u cacheable; entries "
+                             "by form %u / %u\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits - h13, kh1_vu1_nd13_hits_sk[0] - hs[0],
+                             kh1_vu1_nd13_hits_sk[1] - hs[1], kh1_vu1_nd13_hits_sk[2] - hs[2], kh1_vu1_nd13_cacheable - c13,
+                             kh1_natvb_sk_made[1], kh1_natvb_sk_made[2]);
                         h13 = kh1_vu1_nd13_hits;
                         c13 = kh1_vu1_nd13_cacheable;
+                        memcpy(hs, kh1_vu1_nd13_hits_sk, sizeof hs);
                     }
                     /* 2026-11-02: cached runs joined (cmdbuf.c vb_join) and why the rest were not */
                     {
@@ -1429,14 +1437,16 @@ int main(int argc, char **argv) {
         /* the native renderer: P18's runs transformed by the GPU (its vertex variants compiled in gxm.c) */
         kh1_dma_native = use_native && kh1_vita_gxm_native_ok;
         if (!kh1_vita_gxm_skin_ok) kh1_vu1_nat_skin = 0; /* 2026-11-01: without the skinned shaders, the CPU's sums */
+        if (!kh1_vita_gxm_skin_ok && kh1_vu1_natvb13 >= 2) kh1_vu1_natvb13 = 0; /* 2026-11-07: nor GPU-skinned entries */
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,
                  kh1_vu1_natchain ? "read from the chain, payloads written into the pool" : "read VU memory, as before");
             vlog("kh1-vita: natvb=%d (renderer B's runs %s), %u KiB of GPU memory\n", kh1_natvb,
                  kh1_natvb == 2 ? "cached by address, 1 qword in 8 hashed" : kh1_natvb ? "cached by address, every word hashed"
                  : "parsed every frame", kh1_natvb_bytes >> 10);
-            vlog("kh1-vita: natvb13=%d (P13's one-bone runs %s)\n", kh1_vu1_natvb13,
-                 kh1_vu1_natvb13 && kh1_natvb ? "cached as P18's" : "parsed every frame");
+            vlog("kh1-vita: natvb13=%d (P13's runs %s)\n", kh1_vu1_natvb13,
+                 kh1_vu1_natvb13 >= 2 && kh1_natvb ? "cached GPU-skinned (at most 4 bones)"
+                 : kh1_vu1_natvb13 && kh1_natvb ? "cached as P18's" : "parsed every frame");
             vlog("kh1-vita: natvbmap=%d (renderer A's map batches %s)\n", kh1_natvb_map,
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,

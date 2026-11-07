@@ -45,8 +45,11 @@ u32 kh1_shader_forms(const char ***f, const u32 **uses) {
 }
 
 static const char *names[KH1_SV_COUNT] = { "col", "tc", "fog", "pos", "dst", "u_a", "u_b", "u_r", "u_c", "u_xf", "r0", "r1", "r2",
-                                           "r3", "r4", "r5", "r6", "r7", "ocolor", "opos", "ocol", "otc", "ofog", "mi", "mi2", "pos2" };
-static int scalar_var(u32 i) { return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2; }
+                                           "r3", "r4", "r5", "r6", "r7", "ocolor", "opos", "ocol", "otc", "ofog", "mi", "mi2", "pos2",
+                                           "mi3", "pos3", "mi4", "pos4" };
+static int scalar_var(u32 i) {
+    return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2 || i == KH1_SV_MI3 || i == KH1_SV_MI4;
+}
 
 /* ---- the writer ---- */
 typedef struct {
@@ -397,7 +400,7 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
 
 u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     Gen g;
-    u32 nat = index >= KH1_VERT_NAT, skin = index >= KH1_VERT_SKIN, tex, fog;
+    u32 nat = index >= KH1_VERT_NAT, skin = index >= KH1_VERT_SKIN, skin4 = index >= KH1_VERT_SKIN4, tex, fog, b;
     g.buf = buf;
     g.cap = cap;
     g.n = g.over = 0;
@@ -405,7 +408,8 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     if (index >= KH1_VERT_VARIANTS) return 0;
     put(&g, "// kh1-decomp vertex shader: ");
     put(&g, kh1_vertkey_str(index));
-    if (skin) index -= KH1_VERT_SKIN;
+    if (skin4) index -= KH1_VERT_SKIN4;
+    else if (skin) index -= KH1_VERT_SKIN;
     else if (nat) index -= KH1_VERT_NAT;
     tex = index >= 5 ? KH1_VTX_STQ : index >= 3 ? KH1_VTX_UV : KH1_VTX_NONE;
     fog = index && !(index & 1) ? 1 : 0;
@@ -416,6 +420,8 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     if (fog) put(&g, "    float fog : TEXCOORD1,\n");
     if (nat) put(&g, "    float mi : TEXCOORD2,\n");
     if (skin) put(&g, "    float mi2 : TEXCOORD4,\n    float4 pos2 : TEXCOORD5,\n");
+    if (skin4)
+        put(&g, "    float mi3 : TEXCOORD6,\n    float4 pos3 : TEXCOORD7,\n    float mi4 : TEXCOORD8,\n    float4 pos4 : TEXCOORD9,\n");
     if (nat) put(&g, "    uniform float4 u_m[128],\n    out float4 opos : POSITION");
     else put(&g, "    uniform float4 u_xf,\n    out float4 opos : POSITION");
     /* 2026-10-31: a native textured variant's colour is col x w (with mi's bit 7), and its fragment shader is always
@@ -446,17 +452,20 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
         st(&g, "r2.y", F_DOTM, "r1.y", "r0", 0);
         st(&g, "r2.z", F_DOTM, "r1.z", "r0", 0);
         st(&g, "r2.w", F_DOTM, "r1.w", "r0", 0);
-        if (skin) { /* 2026-11-01 (natdraw.h "GPU skinning"): the second bone's matrix times its pre-weighted position,
-                     * added: the sum P13 forms before its divide (0 for a one-bone vertex: pos2 is 0) */
-            st(&g, "r4.x", F_ROUND, "mi2", "255.0", "0.5");
+        /* 2026-11-01 (natdraw.h "GPU skinning"): the second bone's matrix times its pre-weighted position, added: the
+         * sum P13 forms before its divide (0 for a one-bone vertex: pos2 is 0); 2026-11-07: the four-bone variants the
+         * third's and fourth's too (KH1GpuVertSk4: an unused bone's position 0) */
+        for (b = 0; skin && b < (skin4 ? 3u : 1u); b++) {
+            static const char *mis[3] = { "mi2", "mi3", "mi4" }, *ps[3] = { "pos2", "pos3", "pos4" };
+            st(&g, "r4.x", F_ROUND, mis[b], "255.0", "0.5");
             st(&g, "r4.x", F_MUL, "r4.x", "4.0", 0);
             st(&g, "r4.y", F_ADD, "r4.x", "1.0", 0);
             st(&g, "r4.z", F_ADD, "r4.x", "2.0", 0);
             st(&g, "r4.w", F_ADD, "r4.x", "3.0", 0);
-            st(&g, "r5.x", F_DOTM, "r4.x", "pos2", 0);
-            st(&g, "r5.y", F_DOTM, "r4.y", "pos2", 0);
-            st(&g, "r5.z", F_DOTM, "r4.z", "pos2", 0);
-            st(&g, "r5.w", F_DOTM, "r4.w", "pos2", 0);
+            st(&g, "r5.x", F_DOTM, "r4.x", ps[b], 0);
+            st(&g, "r5.y", F_DOTM, "r4.y", ps[b], 0);
+            st(&g, "r5.z", F_DOTM, "r4.z", ps[b], 0);
+            st(&g, "r5.w", F_DOTM, "r4.w", ps[b], 0);
             st(&g, "r2", F_ADD, "r2", "r5", 0);
         }
         st(&g, "opos.xy", F_MOV, "r2.xy", 0, 0);

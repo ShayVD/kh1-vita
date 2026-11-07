@@ -66,8 +66,12 @@ void kh1_vertex_of(const KH1VertCtx *c, const KH1PaVert *in, u32 n, KH1GpuVert *
  * native variant's inputs from KH1GpuVertSk plus a second matrix index (mi2) and pre-weighted position (pos2), pos a
  * float4 (its w the first bone's weight): clip = u_m[mi] x pos + u_m[mi2] x pos2 */
 #define KH1_VERT_SKIN 14
-#define KH1_VERT_VARIANTS 21
-#define KH1_VTX_ATTRS 7
+/* 2026-11-07 (natdraw.h "GPU-skinned P13 entries", config natvb13=2 / 3): the four-bone skinned variants, KH1_VERT_SKIN4 +
+ * the index: the skinned variant's inputs from KH1GpuVertSk4 plus mi3 / pos3 and mi4 / pos4, clip = the four bones'
+ * u_m[mi_k] x pos_k summed */
+#define KH1_VERT_SKIN4 21
+#define KH1_VERT_VARIANTS 28
+#define KH1_VTX_ATTRS 11
 /* the vertex shader a pipeline's draws use */
 void kh1_vertkey_of(const KH1PipeKey *p, KH1VertKey *out);
 /* the variant's number, 0 .. 6 (0 the set-up's), and its name ("pos", "pos col uv fog", ..., "native pos ...") */
@@ -102,6 +106,22 @@ typedef struct {
     u8 f, mi, mi2, pad;
     f32 x2, y2, z2, w2;
 } KH1GpuVertSk;
+/* 2026-11-07: the four-bone skinned variants' vertex (KH1_VERT_SKIN4), 88 bytes: KH1GpuVertSk's first 52 bytes (its pad
+ * byte the third bone's matrix index mi3), then the third and fourth bones' pre-weighted positions and the fourth's index
+ * mi4 (an unused bone: its position 0, its index the first's).  Only natvb's GPU-skinned P13 entries use it (natdraw.c) */
+#define KH1_VTX_SKIN4_STRIDE 88
+typedef struct {
+    f32 x, y, z, w;
+    f32 s, t, q;
+    u8 rgba[4];
+    u8 f, mi, mi2, mi3;
+    f32 x2, y2, z2, w2;
+    f32 x3, y3, z3, w3;
+    f32 x4, y4, z4, w4;
+    u8 mi4, pad[3];
+} KH1GpuVertSk4;
+/* 2026-11-07: a variant's vertex stride in bytes (KH1_VTX_STRIDE, KH1_VTX_SKIN_STRIDE or KH1_VTX_SKIN4_STRIDE) */
+u32 kh1_vertex_stride(u32 index);
 enum { KH1_VFMT_U8N, KH1_VFMT_F32 };
 typedef struct {
     const char *name; /* the vertex shader's input */

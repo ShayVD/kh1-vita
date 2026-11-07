@@ -115,6 +115,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p13w_test" "$ROOT/tests/host/vu1p13w_test.c" -lm
   "$W/vu1p13w_test" > "$W/vu1p13w.log" || { cat "$W/vu1p13w.log"; exit 1; }
   tail -n 1 "$W/vu1p13w.log"
+  # 2026-11-07: P13's GPU-skinned cache (natvb13=2 / 3, vu1_draw.h nd_13, natdraw.c) against the CPU's sums
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
+  "$W/vu1p13vb_test" > "$W/vu1p13vb.log" || { cat "$W/vu1p13vb.log"; exit 1; }
+  tail -n 1 "$W/vu1p13vb.log"
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
   if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then

@@ -80,7 +80,7 @@ typedef struct {
     char magic[4];
     int frag, kh1;            /* kh1: shadergen's text (the interpreter runs it) */
     int nparam;
-    struct SceGxmProgramParameter param[16];
+    struct SceGxmProgramParameter param[24]; /* 2026-11-07: 16 -> 24 (the four-bone skinned shaders' 11 inputs) */
     char text[];
 } MockProg;
 
@@ -90,7 +90,7 @@ static void parse_params(MockProg *p) {
     if (!s) return;
     s += 5;
     e = strchr(s, ')');
-    while (s && s < e && p->nparam < 16) {
+    while (s && s < e && p->nparam < 24) {
         const char *c = memchr(s, ',', (size_t)(e - s)), *end = c ? c : e, *colon, *q;
         char buf[128];
         struct SceGxmProgramParameter *pp = &p->param[p->nparam];
@@ -151,7 +151,7 @@ const SceGxmProgramParameter *sceGxmProgramFindParameterByName(const SceGxmProgr
 unsigned int sceGxmProgramParameterGetResourceIndex(const SceGxmProgramParameter *p) { return (unsigned)p->index; }
 
 typedef struct {
-    MockProg *p; int nattr; SceGxmVertexAttribute a[8]; u32 stride; int colclamp;
+    MockProg *p; int nattr; SceGxmVertexAttribute a[KH1_VTX_ATTRS]; u32 stride; int colclamp;
     int ix16; /* 2026-11-03: SCE_GXM_INDEX_SOURCE_INDEX_16BIT: the Vita fetches an index's low 16 bits only */
 } MockVP;
 typedef struct { MockProg *p; int blend; SceGxmBlendInfo bi; int fetch; } MockFP;
@@ -505,7 +505,9 @@ typedef struct {
 static int sv_of(const char *name) {
     return !strcmp(name, "pos") ? KH1_SV_POS : !strcmp(name, "col") ? KH1_SV_COL : !strcmp(name, "tc") ? KH1_SV_TC
            : !strcmp(name, "fog") ? KH1_SV_FOG : !strcmp(name, "mi") ? KH1_SV_MI
-           : !strcmp(name, "mi2") ? KH1_SV_MI2 : !strcmp(name, "pos2") ? KH1_SV_POS2 : -1;
+           : !strcmp(name, "mi2") ? KH1_SV_MI2 : !strcmp(name, "pos2") ? KH1_SV_POS2
+           : !strcmp(name, "mi3") ? KH1_SV_MI3 : !strcmp(name, "pos3") ? KH1_SV_POS3 /* 2026-11-07: the four-bone shaders' */
+           : !strcmp(name, "mi4") ? KH1_SV_MI4 : !strcmp(name, "pos4") ? KH1_SV_POS4 : -1;
 }
 
 static const struct SceGxmProgramParameter *param(const MockProg *p, int kind, int index) {
