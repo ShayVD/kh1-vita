@@ -63,6 +63,9 @@ extern int kh1_vu1_draw_gum; /* 2026-11-04: C0 / C1 (the Gummi engine) as native
 extern u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum_fail;
 /* 2026-10-31: P11 (renderer B's unlit models with the near-plane cull) too (1, the default; natp11=0 / KH1_HOST_NATP11=0) */
 extern int kh1_vu1_draw_p11;
+/* 0.0.24: P15 (P11's records with the VU's polygon clipper) as P11's payload, the GPU clipping it (1, the default;
+ * natp15=0 / KH1_HOST_NATP15=0) */
+extern int kh1_vu1_draw_p15;
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
 /* 2026-10-31: P13 (renderer B's skinned models) too (1, the default; natp13=0 / KH1_HOST_NATP13=0); the vertices it

@@ -379,3 +379,27 @@ O log da 0.0.22 (480 janelas, 219 delas abaixo de 20 fps) separou o custo da thr
 **0.0.23:** `rtscenes=8` (padrão; 1–8) chama `vglSetupRenderTargetScenesNum(1, 8)` antes do `vglInit`, então cada FBO aceita até 8 cenas por quadro sem espera. A chave é lida antes de o vídeo iniciar (`early_key`), e `rtscenes=1` volta ao comportamento anterior. O custo é mais memória de parâmetros por render target. Não há mudança no vitaGL.
 
 **Previsão:** o `end` das janelas lentas cai de ~545 para ~50 ms, a thread da GPU de ~2000 para ~1500 ms, e as esperas do GS worker e do jogo somem. As cenas com o grupo devem ir de ~19 para ~25–30 fps, limitadas pelo jogo (~1300 ms) e pelo GS worker (~1200). Se a GPU estiver de fato ocupada, a espera muda de lugar, e `gputime=1` mostra isso.
+
+### 0.0.23 no aparelho: a GPU deixou de esperar; o gargalo passou para o P15 e as texturas, e a 0.0.24
+
+O log da 0.0.23 (683 janelas) confirma o `rtscenes`. Nos trechos com o grupo, o `end` caiu para ~30 ms, e a thread da GPU fica em ~1650 ms com 93 cenas por janela a 29,8 fps. Restaram três perfis lentos:
+
+| Perfil | Quadros | fps | Limite | Sinal |
+|---|---|---|---|---|
+| Darkside (`dh03`, `xa_ex_7010`) | 31600–39200, 56500–59200 | **11–20** | thread do jogo, ~1850 ms | **P15 1,2–1,6 s por janela** (5–8,6 mil execuções, 29–35 M pares de instruções VU), o walk em ~1750 ms |
+| Muitos passes | 30250–31300, 55450, 60200–61000 | 21–23 | thread da GPU, ~2000 ms | `r_frame` ~460 ms, `r_nat_dir` ~570, `pal readback` ~230 ms (704) |
+| Texturas novas (`dh06`, título) | 62000–63100 e quadros isolados | 4–16 | thread da GPU | **`tex upload` 0,3–1,1 s por janela**: 150 ms para uma textura de 128 KiB |
+
+No log inteiro, o P15 somou **257 s** de thread do jogo, mais que P18 (110), P0 (70) e P13 (66) juntos.
+
+0.0.24:
+- **`natp15=1` (padrão):** o P15 é o P11 com o recortador de polígonos do VU (renderer-spec 2.3: bit 3, `Prm.x0 & 0x200`, para modelos grandes que cruzam a borda da tela). O microcódigo lê os mesmos registros (matrizes de 8 qwords, vértices de 3 qwords, `vf01` com a cor, `vi12` com a névoa), faz o mesmo teste de face traseira e só difere ao recortar contra a guard band e `w = 1`. Entra no pc 8 e termina no pc 8. O `nd_18` agora o entrega como payload do P11: o recorte fica com a GPU, como já acontece com o P11 (z sem clamp), e o descarte de face traseira fica ligado (o `vi13` com ADC, como no P11). O `nc_reader` mantém as unpacks do P15 retidas. Com `natp15=0`, volta o programa do VU.
+  - **Conferido (teste local com o microcódigo do próprio usuário, sem dados do jogo no repositório):** em 1.500 execuções sem recorte, a saída GIF do P15 é idêntica byte a byte à do P11, inclusive as faces traseiras (ADC). O payload do `nd_18` para o P15 também é idêntico ao do P11, com tpc 8. Nas 500 execuções largas, o P15 recortou (mais kicks), que é a parte que a GPU assume.
+- **`pal readback`:** o canto 16×16 do target é copiado com leituras NEON de 16 bytes e permutado na RAM. Antes eram 256 leituras de 32 bits, ~1,3 µs cada, na memória da GPU sem cache (~0,33 ms por leitura de paleta).
+- **`tex upload`:** a conversão do `texture_store` passa a ser feita em faixas de linhas num buffer de 64 KiB em RAM com cache, e cada faixa é copiada inteira para a textura. Antes, o `memset`, as escritas byte a byte e a leitura-modificação-escrita do P4 iam direto para a memória da GPU. O resultado é o mesmo.
+- O vitaGL passa a ser o submódulo `third_party/vitaGL` fixado em `d9bf1b6`, o merge do PR `kh1-port` no `master` do fork, com a mesma árvore do `1b4f1c3` usado na 0.0.23.
+
+**Previsão:**
+- **Darkside:** o P15 cai de ~1,3 s para ~0,15–0,25 s por janela (o parse do P11 custa ~25–30 µs por execução). A thread do jogo vai de ~1850 para ~800–1000 ms, e a cena deve sair de 11–20 para ~25–30 fps, agora limitada pela GPU e pelo GS worker.
+- **`pal readback`:** de ~0,33 para ~0,08 ms por leitura, cerca de −170 ms por janela na thread da GPU nas lutas.
+- **`tex upload`:** de ~150 ms para menos de 2 ms por textura de 128 KiB; os travamentos ao trocar de área devem sumir.

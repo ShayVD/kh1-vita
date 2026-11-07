@@ -11,6 +11,8 @@ void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
 u32 kh1_vu1_drawn; /* runs handed over so far */
 int kh1_vu1_draw_p0 = 1;
 int kh1_vu1_draw_p11 = 1;
+/* 0.0.24: P15 (P11's records with the VU's polygon clipper, renderer-spec 2.3) handed over as P11's payload (natp15=) */
+int kh1_vu1_draw_p15 = 1;
 int kh1_vu1_draw_p10 = 1;
 
 /* 2026-10-31: the time the game thread spends handing payloads over (dmawalk.c's queue put: the copy, and a full
@@ -63,7 +65,9 @@ static void nd_give(u32 (*ob)[4], u32 nqw) {
 }
 
 /* natchain (vu1.c nc_*): the programs whose parse reads held unpacks, and the views they read them by */
-static int nc_reader(int num) { return num == 18 || num == 11 || num == 10 || num == 0 || num == 4 || num == 13; }
+static int nc_reader(int num) {
+    return num == 18 || num == 11 || num == 10 || num == 0 || num == 4 || num == 13 || (num == 15 && kh1_vu1_draw_p15);
+}
 /* renderer B's packets (renderer-spec 2.3: STCYCL 1,1; UNPACK V4-32 n -> 0 +TOPS; MSCNT): the one held unpack, at
  * top, V4-32 with CL == WL, so VU address top + o is its qword o for o < *lim */
 static const u32 (*nc_b(u32 *lim))[4] {
@@ -227,13 +231,22 @@ static __inline__ int nb_hit(u32 num, u32 (*ob)[4], const u32 (*s)[4], u32 lim, 
     }
     return 1;
 }
+/* 0.0.24: P15 too (num 15): P11's stream (3-qword vertices, 8-qword matrix records, vf01 the colour and vi12 the fog
+ * word from its set-up run at 000), entered at 008 and ending at 008, with P11's back-face cull (it tests the same cross
+ * product, in its main loop and its clipper) and a polygon clipper against the guard band and w = 1 where P11 drops the
+ * triangle.  The GPU's own clipping replaces that clipper (P11's payload: z not clamped), so the run is handed over as
+ * P11's, culled (vi13's ADC, which P15 sets per vertex, as P11's constant 0x8000) */
 static int nd_18(u32 pc, u32 num) {
-    u32 (*ob)[4], n = 0, nrec = 0, k, lim;
+    u32 (*ob)[4], n = 0, nrec = 0, k, lim, entry = num == 15 ? 8 : 7;
     s32 last[3] = { -1, -1, -1 }; /* the last matrix each slot loaded */
     static const int base[3] = { 5, 12, 19 };
     const u32 (*s)[4];
     KH1NatVb *e = 0;
-    if (pc != 7 || !kh1_vu1_draw) return 0;
+    if (pc != entry || !kh1_vu1_draw) return 0;
+    if (num == 15) {
+        num = 11;
+        vi[13] = 0x8000;
+    }
     ob = nd_out();
     if (nc_n && (s = nc_b(&lim)) != 0 && kh1_natvb) {
         u32 rgba = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24;
@@ -244,7 +257,7 @@ static int nd_18(u32 pc, u32 num) {
             for (k = 0; k < 3; k++)
                 if (last[k] >= 0) memcpy(vf[base[k]], nd_mat[last[k]], 64);
             kh1_vu1_drawn++;
-            tpc = 7 & (MICRO_N - 1);
+            tpc = entry & (MICRO_N - 1);
             return 1;
         }
         if ((n = nd_18_build(num, ob, s, lim, &nrec, last)) != 0 && kh1_vu1_natchain == 1 && nrec)
@@ -275,7 +288,7 @@ static int nd_18(u32 pc, u32 num) {
     for (k = 0; k < 3; k++) /* the slots as the program's loads leave them */
         if (last[k] >= 0) memcpy(vf[base[k]], nd_mat[last[k]], 64);
     kh1_vu1_drawn++;
-    tpc = 7 & (MICRO_N - 1);
+    tpc = entry & (MICRO_N - 1);
     return 1;
 }
 

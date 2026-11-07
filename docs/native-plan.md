@@ -882,6 +882,10 @@ the cached draw before (vb_join with the vertex size) or the draw count rises as
   weights. P12's hand-written NEON form stays as the CPU fallback.
 - **P15-P17 (full clipping)**: the same records as P11 / P12 / P13 with the VU's clipper; the GPU's clipping
   replaces it, as it did for P0.
+  *P15 done (0.0.24, config `natp15=1`, host `KH1_HOST_NATP15`)*: nd_18 hands it over as P11's payload (entered and
+  ending at 008, culled as P11). Its unclipped GIF output was checked byte for byte equal to P11's on 1,500 random runs
+  of the user's own translated programs (a local test, not committed: it needs out/gen/vu1_tr.c). It was the Darkside
+  fight's cost on the Vita (dh03: 1.2-1.6 s of the game thread a 2 s window, 11-20 fps; 257 s over the 0.0.23 log).
 - **P19 / P20 (special)**: census first (renderer-spec 2.3); native only if they show up in the logs.
 - **Gain**: small in the Dive (most of its B models are P11 / P13 / P18); the main gain is in lit rooms (Destiny
   Islands and later: P12 was 140 M of the game thread's ~800 M instructions under qemu in session 147). Expect

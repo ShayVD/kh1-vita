@@ -259,7 +259,21 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
         kh1_vita_tex_kib += tb >> 10;
         tb &= 1023;
     }
-    kh1_texfmt_convert(psm, pixels, w, h, m->mem);
+    /* 0.0.24: converted a band of rows at a time into cached RAM, each band then copied whole: the converter's
+     * memset, byte stores and P4's read-modify-write straight into GPU memory (the CPU's uncached view of it) took
+     * ~150 ms for a 128 KiB texture on the Vita (the 0.0.23 log's 0.5-1.1 s windows of tex upload) */
+    {
+        static u8 stage[64 * 1024] __attribute__((aligned(16)));
+        u32 stride = kh1_texfmt_stride(psm, w), band = stride ? sizeof stage / stride : 0, y, n;
+        if (!band) {
+            kh1_texfmt_convert(psm, pixels, w, h, m->mem);
+        } else
+            for (y = 0; y < h; y += n) {
+                n = h - y < band ? h - y : band;
+                kh1_texfmt_convert(psm, pixels + y * w, w, n, stage);
+                memcpy((u8 *)m->mem + y * stride, stage, n * stride);
+            }
+    }
     m->lo = lo;
     m->hi = hi;
     return 1;
@@ -1176,12 +1190,31 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     break;
                 pend_flush(s);
                 wait_scene(s->used > pal_rb_used ? s->used : pal_rb_used, 2);
-                for (e = 0; e < 256; e++) {
-                    u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1, g = 0;
-                    if ((p >> 4) < s->h && (p & 15) < s->w)
-                        g = ((u32 *)s->mem)[(p >> 4) * s->stride + (p & 15)];
-                    pal_rb[e] = (g & 0xffffff) | kh1_blend_load_alpha(g >> 24)
-                                                     << 24;
+                /* 0.0.24: the target's 16 x 16 corner copied first, a row as four 16-byte loads (the target is GPU
+                 * memory the CPU reads uncached: ~1.3 us a load, 256 single words were ~0.33 ms a readback, 16-24
+                 * a frame in the fights), then the CSM1 order and the alpha from the copy */
+                {
+                    static u32 blk[16 * 16] __attribute__((aligned(16)));
+                    u32 y, rows = s->h < 16 ? s->h : 16, cols = s->w < 16 ? s->w : 16;
+                    if (cols == 16 && !(s->stride & 3) && !((unsigned long)s->mem & 15)) {
+                        for (y = 0; y < rows; y++) {
+                            const u32 *r = (const u32 *)s->mem + y * s->stride;
+                            uint32x4_t a0 = vld1q_u32(r), a1 = vld1q_u32(r + 4), a2 = vld1q_u32(r + 8),
+                                       a3 = vld1q_u32(r + 12);
+                            vst1q_u32(blk + y * 16, a0);
+                            vst1q_u32(blk + y * 16 + 4, a1);
+                            vst1q_u32(blk + y * 16 + 8, a2);
+                            vst1q_u32(blk + y * 16 + 12, a3);
+                        }
+                    } else
+                        for (y = 0; y < rows; y++) memcpy(blk + y * 16, (const u32 *)s->mem + y * s->stride, cols * 4);
+                    for (e = 0; e < 256; e++) {
+                        u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1, g = 0;
+                        if ((p >> 4) < rows && (p & 15) < cols)
+                            g = blk[p];
+                        pal_rb[e] = (g & 0xffffff) | kh1_blend_load_alpha(g >> 24)
+                                                         << 24;
+                    }
                 }
                 pal_rb_slot = c->slot;
                 break;

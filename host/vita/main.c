@@ -64,6 +64,9 @@
  *                             (2026-10-31; 1, the default, draws them natively too)
  *       natp11=0              with renderer=native, P11 (renderer B's unlit models with a near-plane cull) on its VU1
  *                             program as before (2026-10-31; 1, the default, draws it natively, the GPU clipping it)
+ *       natp15=0              with renderer=native, P15 (P11's records with the VU's polygon clipper: the Darkside and
+ *                             other big models crossing the screen's edge) on its VU1 program (0.0.24; 1, the default,
+ *                             draws it as P11's payload, the GPU clipping it)
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
  *                             (2026-10-31; 1, the default, draws it natively)
  *       natp13=0              with renderer=native, P13 (renderer B's skinned models) on its VU1 program (2026-10-31;
@@ -1190,6 +1193,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp0") == 0) kh1_vu1_draw_p0 = atoi(v);
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
+    else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
@@ -1452,6 +1456,8 @@ int main(int argc, char **argv) {
                  kh1_vu1_natvb13 && kh1_natvb ? "cached as P18's" : "parsed every frame");
             vlog("kh1-vita: natvbmap=%d (renderer A's map batches %s)\n", kh1_natvb_map,
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
+            vlog("kh1-vita: natp15=%d (P15, the clipped models, %s)\n", kh1_vu1_draw_p15,
+                 kh1_vu1_draw_p15 ? "drawn as P11's payload, the GPU clipping it" : "on its VU1 program");
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");
             vlog("kh1-vita: natp13w=%d (P13's parse %s)\n", kh1_vu1_p13_worker,
