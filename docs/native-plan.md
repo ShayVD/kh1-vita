@@ -942,7 +942,33 @@ So the parse and the CPU's sums mostly go: P13's game-thread time falls by ~58 %
 natvb13=3 gains nothing over 2 for its bigger vertices. Vita3K's screenshots (shot=) read back black in every mode, so
 pictures come from the host's mock below.
 
-HOSTCHECK
+**Host (gxmcheck, 2026-11-07, `KH1_HOST_GXM=250 GXM_HASH=1`, dive_en.txt to frame 7,500, the 60 targets every 250
+frames; base = this branch's parent)**:
+
+| run | targets differing from base | notes |
+|---|---|---|
+| natvb13=0 | 0 of 60 | the new code off changes nothing |
+| natvb13=1, natvb=1 (every word hashed) | 2: frame 6,999 3D (+15 pixels drawn), 7,249 display | same as natvb13=1 with natvb=2 |
+| natvb13=2 (and 3: the same 13) | 13 (3D at 3,499-3,999 and 6,749-7,499; display at 3,749-4,249 and 6,999-7,499) | pixels drawn as base except 6,999's +15; 6,749 draws one triangle more (4,754) |
+| natvb13=2, natvb=3 (check mode) | 0 of 60 | 0 cached hits differed from their walk; clip positions 0 of 8,424,854 off |
+
+natvb13=2's targets differ from base where the GPU sums the bones (float order: the shader sums `u_m[mi]·pos` per
+bone where the CPU summed the positions in the reference matrix's space and drew through one matrix), with the same
+pixels drawn everywhere but 6,999, and its draws rise as on Vita3K (e.g. frame 3,249 151 -> 217).
+
+**The 15 pixels at frame 6,999**: not the sampling hash. With natvb=1 (every word of a cached run hashed, so an
+in-place rewrite of a P13 run is always seen) natvb13=1 still draws 15 pixels more at 6,999 and differs at 7,249's
+display, the same as with natvb=2; natvb13=2 shows the same +15 there. So it comes from drawing a cached P13 run
+rather than from a stale entry. At 6,999 the display target (the picture shown) hashes the same as base in the
+natvb13=1 run; only the 3D target differs, so the 15 pixels lie in a part of it the display does not show at that
+frame (its alpha or the rows outside the copy). 7,249's display differs with its 3D target the same, which fits an
+effect reading that earlier target back. Next step if it matters: `KH1_HOST_GXM_PPM` (gxm_mock now dumps the hashed
+targets) at frame 6,999 in base and natvb13=1, then diff the two pictures pixel by pixel.
+
+Counters (second runs with `KH1_HOST_CLOCK=1`, same hashes): natvb13=2 takes 169,641 of P13's 207,270 runs from an
+entry (103,139 two-bone, 66,502 four-bone; 242 / 143 entries) and leaves 19,418 parsed; natvb13=3 the same hits, all
+four-bone (385 entries). Joins: 431 K joined / 112 K after another command, 10 K another state, 67 K a home before the
+end (natvb13=3: 438 K / 112 K, 0, 70 K). Check mode: 188,946 cacheable runs walked, 0 differed, 0 clip positions off.
 
 **To A/B on the Vita** (hw_run.sh, `renderer=native pad=dive_en.txt frames=11600`, `natvb13=0` then `natvb13=2`; then
 `natvb13=3` if 2 gains): the windows with P13, Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200. Read the
