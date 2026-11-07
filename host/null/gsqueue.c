@@ -346,7 +346,7 @@ static void q_put(KH1Q *q, KH1GsqFn fn, const u32 *args, u32 nargs, const void *
     }
     q->last_op = join ? q->wpos : ~0u;
     q->wpos += n;
-    if (q->wpos - LOAD(q->head) >= PUBLISH) q_publish(q);
+    if (q->wpos - LOAD(q->head) >= (kh1_gsq_hold && join && q == &gsq ? (q->mask + 1) / 4 : PUBLISH)) q_publish(q);
 }
 
 static int q_init(KH1Q *q, u32 bytes) {
