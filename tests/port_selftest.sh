@@ -164,6 +164,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/gsfast_test.c" "$ROOT/host/null/gsmem.c"
   "$W/gsfast_test" > "$W/gsfast.log" || { cat "$W/gsfast.log"; exit 1; }
   tail -n 1 "$W/gsfast.log"
+  # 2026-11-07: kept blocks copied when read (gsmem.c lz_*) with a small kept pool, so it starts again often
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKB_BLKS=1024 -DKB_ENTS=128 -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/gsfast_lz" "$ROOT/tests/host/gsfast_test.c" "$ROOT/host/null/gsmem.c"
+  "$W/gsfast_lz" lz > "$W/gsfast_lz.log" || { cat "$W/gsfast_lz.log"; exit 1; }
+  tail -n 1 "$W/gsfast_lz.log"
   # the 2D canvas map and the full-screen rules (host/port/canvas.c, session 93)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/canvas_test" \
       "$ROOT/tests/host/canvas_test.c" "$ROOT/host/port/canvas.c" "$ROOT/host/port/view.c"

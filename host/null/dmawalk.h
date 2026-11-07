@@ -66,6 +66,7 @@ extern int kh1_dma_quiet;
 /* 2026-11-06: 0 stores PATH2's IMAGE qwords as they come (as before); 1, the default: a whole IMAGE packet there skipped
  * when it is the same rectangle's same bytes again, as the GIF channel's (dmawalk.c img_piece) */
 extern int kh1_dma_p2same;
+extern int kh1_dma_p2join; /* 2026-11-07: PATH2's IMAGE packets reach the worker whole (gsqueue.h kh1_gsq_hold) */
 /* Session 143: the sends with a problem (bad chain, data outside, a word that is no VIF code ...), counted.  A quiet
  * walk (the Vita's) prints the tag list and problem lines of the first KH1_DMA_BAD_SHOWN only: the Vita's Dive sent
  * ~8 a second, each ~20 lines through the unbuffered log, from inside the walk's time */

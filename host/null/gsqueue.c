@@ -321,7 +321,9 @@ static void q_put(KH1Q *q, KH1GsqFn fn, const u32 *args, u32 nargs, const void *
                 memcpy(q->ring + (q->wpos & q->mask), data, nqw * 16);
                 op[1] += nqw;
                 q->wpos += nqw * 4;
-                if (q->wpos - LOAD(q->head) >= PUBLISH) q_publish(q);
+                /* 2026-11-07: kh1_gsq_hold (a PATH2 IMAGE packet still coming) keeps the op open past PUBLISH, so
+                 * the worker gets the packet whole; never past a quarter of the ring */
+                if (q->wpos - LOAD(q->head) >= (kh1_gsq_hold && q == &gsq ? (q->mask + 1) / 4 : PUBLISH)) q_publish(q);
                 return;
             }
         }
@@ -400,6 +402,7 @@ void kh1_gsq_wait(u32 pos) {
     if (kh1_gsq_on) q_wait_tail(&gsq, pos);
 }
 
+int kh1_gsq_hold; /* 2026-11-07 (gsqueue.h) */
 u32 kh1_gsq_puts, kh1_gsq_put_bytes_n; /* native-plan.md stage 0: ops and bytes the game thread copied into the ring */
 void kh1_gsq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 nqw) {
     if (!kh1_gsq_on) fn(args, data, nqw);

@@ -249,10 +249,132 @@ static u32 state_hash(void) {
     return h;
 }
 
+/* 2026-11-07: kept blocks copied when read (gsmem.c lz_*, kblazy=): textures streamed through slots that share
+ * pages (whole blocks, CT32 / Z32 / T8 / T4), enough of them that the kept pool starts again, with draws, pixel
+ * writes, reads of single pixels and blocks, CLUT loads from a slot, the textures' raw words, signatures and the
+ * frame copy between: kblazy 0 and 1 give the same answers at every read, and the same pixels, marks, stamps,
+ * targets and signatures after every few ops; blocks were left to copy and copied when read */
+/* small: a build with a small kept pool (KB_BLKS), where it starts again often (`gsfast_test lz`) */
+static void lz_test(int small) {
+        static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
+    static u8 tbytes[40][128 * 64 * 4];
+    static u32 raw[2][64 * 1024];
+    static u32 lz_stamp;
+    u32 run, op, lz0 = kh1_gsmem_lz_blocks, lc0 = kh1_gsmem_lz_copied, r0 = kh1_gsmem_kb_resets;
+    for (run = 0; run < 10; run++) {
+        u32 ha[300], hb[300], k, sl[3][7], cs[300];
+        for (k = 0; k < 3; k++) { /* psm, bp, bw, x, y, w, h: slots 0 and 1 share pages in most runs */
+            sl[k][0] = tps[R() % 4]; sl[k][1] = k == 1 && run % 3 ? sl[0][1] : (R() % 0x3000) & ~31u; sl[k][2] = 4;
+            sl[k][3] = R() % 3 * 64; sl[k][4] = R() % 2 * 32; sl[k][5] = 64 << R() % 2; sl[k][6] = 32 << R() % 2;
+            if (k == 2) { sl[k][0] = KH1_PSMCT32; sl[k][5] = sl[k][6] = 16; sl[k][3] = 0; } /* a CLUT */
+        }
+        for (k = 0; k < 2; k++) {
+            u32 j, n;
+            rs = run * 15485863u + 3;
+            kh1_gsmem_kblazy = k;
+            kh1_gsmem_reset();
+            kh1_gsmem_fast(1);
+            memset(stamp_was, 0, sizeof stamp_was);
+            lz_stamp = 0;
+            state_hash();
+            for (j = 0; j < 40; j++)
+                for (n = 0; n < sizeof tbytes[j]; n++) tbytes[j][n] = (u8)R();
+            for (op = 0; op < 300; op++) {
+                u32 c = R() % 20, j = R() % 40, h = 0, *q = sl[j % 3 == 2 ? 2 : j & 1], psm = q[0];
+                u32 nb = psm == KH1_PSMT4 ? q[5] * q[6] / 2 : psm == KH1_PSMT8 ? q[5] * q[6] : q[5] * q[6] * 4;
+                u32 lo = q[1] | q[2] << 14 | q[0] << 20 | 7u << 26 | 6u << 30;
+                if (c < 9) { /* mostly the slot's few textures again, so they are kept */
+                    if (c < 7) j = (j & 7) | (j % 3 == 2 ? 2 : 0);
+                    up(1, psm, q[1], q[2], q[3], q[4], q[5], q[6], tbytes[j], nb);
+                } else if (c < 10 && op % 2 == 0) { /* all 40 through slot j & 1, twice: kept, so the pool starts again */
+                    q = sl[j & 1];
+                    psm = q[0];
+                    nb = psm == KH1_PSMT4 ? q[5] * q[6] / 2 : psm == KH1_PSMT8 ? q[5] * q[6] : q[5] * q[6] * 4;
+                    for (n = 0; n < 80; n++) up(1, psm, q[1], q[2], q[3], q[4], q[5], q[6], tbytes[(n + op) % 40], nb);
+                } else if (c < 10) {
+                    h = kh1_gsmem_read_pixel(psm, q[1], q[2], q[3], q[4]);
+                } else if (c < 11) /* a draw (and its Z) over some pages */
+                    kh1_gsmem_draw((q[1] >> 5) | q[2] << 16 | (R() % 2 ? 1u : 0) << 24, 0, (sl[R() % 2][1] >> 5) | 1u << 24,
+                                   0, (R() % 256) << 16, (R() % 128) << 16, R() % 2 ? 0x10000 : 0);
+                else if (c < 12) kh1_gsmem_write_pixel(psm, q[1], q[2], q[3] + R() % q[5], q[4] + R() % q[6], R());
+                else if (c < 13) tbytes[j][R() % nb] ^= 1 + R() % 255; /* new bytes for its next upload */
+                else if (c < 14) h = kh1_gsmem_read_pixel(psm, q[1], q[2], q[3] + R() % q[5], q[4] + R() % q[6]);
+                else if (c < 15) { /* a block's words */
+                    u32 w[64], i;
+                    kh1_gsmem_read_block(q[1] + R() % 64, w);
+                    for (i = 0; i < 64; i++) h = (h ^ w[i]) * 16777619u;
+                } else if (c < 16) { /* a CLUT load from the CLUT slot, its palette */
+                    u32 pal[256], i, cl = KH1_PSMT8 << 20 | 4u << 26 | 4u << 30, ch = 1u << 29 | sl[2][1] << 5;
+                    kh1_gsmem_tex0(cl, ch);
+                    n = (u32)kh1_gsmem_clut(cl, ch & ~(7u << 29), 0, 0, pal);
+                    for (i = 0; i < n; i++) h = (h ^ pal[i]) * 16777619u;
+                } else if (c < 17) { /* the texture's raw words, compared where they lie */
+                    u32 i;
+                    n = kh1_gsmem_tex_raw(lo, 1, raw[k], 64 * 1024);
+                    for (i = 0; i < n; i++) h = (h ^ raw[k][i]) * 16777619u;
+                    h ^= (u32)kh1_gsmem_tex_raw_same(lo, 1, raw[k], n) << 31;
+                } else if (c < 18) { /* a whole-page texture's signature and a smaller one's */
+                    u32 sg[2] = { 0, 0 };
+                    /* (a whole-page texture has a signature only with kblazy=1: called, not compared) */
+                    (void)kh1_gsmem_tex_sig(q[1] | 4u << 14 | KH1_PSMT8 << 20 | 8u << 26 | 0u << 30, 2, sg);
+                    if (kh1_gsmem_tex_sig(lo, 1, sg)) h = (h ^ sg[0] ^ sg[1] * 3) * 16777619u;
+                    n = kh1_gsmem_tex_stamp(lo, 1);
+                    h = (h ^ (n != lz_stamp)) * 16777619u; /* whether it moved since the last asked */
+                    lz_stamp = n;
+                } else if (c < 19) {
+                    kh1_gsmem_snap_take(); /* the frame copy: every block's bytes, as the GPU frame reads them */
+                    kh1_gsmem_snap_read_block(q[1] + R() % 64, raw[k]);
+                    for (n = 0; n < 64; n++) h = (h ^ raw[k][n]) * 16777619u;
+                } else { /* the texture's texels decoded from memory */
+                    static u32 tx[128 * 64];
+                    memset(tx, 0, sizeof tx);
+                    if (!kh1_gsmem_read_rect(psm, q[1], q[2], q[3], q[4], q[5] < 128 ? q[5] : 128, 64, tx, 128))
+                        for (n = 0; n < 128 * 64; n++) h = (h ^ tx[n]) * 16777619u;
+                }
+                if (op % 10 == 9 || op == 299) h ^= state_hash();
+                (k ? hb : ha)[op] = h;
+                cs[op] = c | psm << 8;
+            }
+        }
+        kh1_gsmem_kblazy = 1;
+        for (op = 0; op < 300; op++)
+            if (ha[op] != hb[op]) {
+                printf("gsfast_test: kept blocks copied when read: run %u differs after op %u (op kind %u, psm %x)\n", run, op, cs[op] & 255, cs[op] >> 8);
+                fails++;
+                break;
+            }
+    }
+    { /* a CLUT's kept blocks left waiting while other uploads start the pool again (several times in the `lz` build):
+       * read back, they are still its bytes */
+        u32 got[256], n, r1 = kh1_gsmem_kb_resets, w0 = kh1_gsmem_lz_blocks, bad = 0;
+        kh1_gsmem_reset();
+        kh1_gsmem_fast(1);
+        for (n = 0; n < 5; n++) /* A, B, A, B, A: the last two from kept blocks, A's blocks waiting */
+            up(1, KH1_PSMCT32, 0x3A00, 1, 0, 0, 16, 16, tbytes[n & 1 ? 1 : 0], 1024);
+        CHECK("the CLUT's blocks wait", kh1_gsmem_lz_blocks - w0 >= 4);
+        for (n = 0; n < 160; n++) /* 40 textures twice (kept the second time) into a slot of their own */
+            up(1, KH1_PSMCT32, 0x1000, 4, 0, 0, 128, 64, tbytes[n % 40], 128 * 64 * 4);
+        if (small) CHECK("the pool started again meanwhile", kh1_gsmem_kb_resets > r1);
+        kh1_gsmem_read_rect(KH1_PSMCT32, 0x3A00, 1, 0, 0, 16, 16, got, 16);
+        for (n = 0; n < 256; n++) bad += got[n] != ((const u32 *)tbytes[0])[n];
+        CHECK("the waiting CLUT still holds its bytes", bad == 0);
+    }
+    CHECK("kept blocks were left to copy", kh1_gsmem_lz_blocks - lz0 > 1000);
+    CHECK("and copied when read", kh1_gsmem_lz_copied - lc0 > 100);
+    CHECK("with the kept pool started again", kh1_gsmem_kb_resets > r0 + (small ? 20 : 0));
+    printf("gsfast_test: kblazy: %u kept blocks left to copy, %u copied when read, %u pool resets\n",
+           kh1_gsmem_lz_blocks - lz0, kh1_gsmem_lz_copied - lc0, kh1_gsmem_kb_resets - r0);
+}
+
 int main(int argc, char **argv) {
     u32 it, h0, h1, drawn = 0, x, y, hits = 0;
     KH1GsMemStats s0, s1;
     static u32 rect[256 * 256];
+    if (argc > 1 && argv[1][0] == 'l' && argv[1][1] == 'z') { /* 2026-11-07: kblazy only, with a small kept pool */
+        lz_test(1);
+        printf("gsfast_test: %s (lz: kept blocks copied when read)\n", fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
     for (it = 0; it < (argc > 1 ? 0u : 600u); it++) {
         int flat = it % 4 != 3, cached = it % 3 != 0, shape = it % 2, r0, r1;
         r0 = run(it * 7919u + 1, 0, cached, flat, &h0, &s0, shape);
@@ -542,6 +664,7 @@ int main(int argc, char **argv) {
         printf("gsfast_test: %u large uploads from kept blocks (%u blocks), %u part stores (%u kept)\n",
                kh1_gsmem_bg_hits - h0v, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts - p0, kh1_gsmem_bg_keeps);
     }
+    lz_test(0);
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
     {

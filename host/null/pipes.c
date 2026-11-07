@@ -81,6 +81,28 @@ int kh1_pipes_texskip = 1; /* config.txt texskip=, host KH1_HOST_TEXSKIP: 0 look
 int kh1_pipes_texver = 2; /* 2026-11-03: config.txt texver=, host KH1_HOST_TEXVER: 0 checks a stamp miss's words as before,
                            * 1 adds the content versions, 2 the blocks' content hashes */
 u32 kh1_pipes_tex_same; /* the lookups that found the last one's texture (the watchdog's) */
+/* 2026-11-07 (docs/native-plan.md "Kept blocks copied when read"): config.txt texcheck=1, host KH1_HOST_TEXCHECK=1:
+ * every texture a lookup hands the GPU (the cache's answer, or the last one's again) compared with gsmem's decode of
+ * the same TEX0 (tex_read, which copies any waiting kept block in first): textures checked, texels that differ */
+int kh1_pipes_texcheck;
+u32 kh1_pipes_tc_n, kh1_pipes_tc_bad, kh1_pipes_tc_texels;
+static const u32 *lt_tex;
+static void tex_read(u32 lo, u32 hi, u32 *out, void *ctx);
+static void tex_check(u32 lo, u32 hi, const u32 *t) {
+    static u32 *buf;
+    u32 n = 1u << (lo >> 26 & 15) << ((lo >> 30 | hi << 2) & 15), i, bad = 0;
+    if (!t || (lo >> 26 & 15) > 10 || ((lo >> 30 | hi << 2) & 15) > 10) return;
+    if (!buf && !(buf = (u32 *)malloc((1u << 20) * 4))) return;
+    tex_read(lo, hi, buf, 0);
+    for (i = 0; i < n; i++) bad += buf[i] != t[i];
+    kh1_pipes_tc_n++;
+    kh1_pipes_tc_texels += n;
+    if (bad) {
+        if (kh1_pipes_tc_bad < 16)
+            printf("kh1-host: texcheck: TEX0 %08x %08x: %u of %u texels differ from GS memory's\n", lo, hi, bad, n);
+        kh1_pipes_tc_bad++;
+    }
+}
 static int oc_ok; /* the last clut op's TEX0, TEXA, id and slot (on_clut's oc_*) are what the recorder holds */
 /* 2026-11-02: the GS worker's CLUT loads and texture lookups on kh1_vu1_clock (the Vita's watchdog prints them): calls,
  * microseconds, and the lookups that decoded the texture */
@@ -241,11 +263,14 @@ static void tex_lookup(u32 lo, u32 hi) {
     target = kh1_gsmem_tex_target(lo, hi);
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
         kh1_pipes_tex_same++;
+        if (kh1_pipes_texcheck) tex_check(lo, hi, lt_tex);
         if (!pal_look) return;
         a[0] = lo;
         a[1] = hi;
     } else {
         if (tex_ok) t = kh1_texcache_get(tex, lo, hi, stamp, target, tex_read, 0, &decoded);
+        if (kh1_pipes_texcheck) tex_check(lo, hi, t);
+        lt_tex = t;
         for (i = 0; t && i < KH1_TEXCACHE_SLOTS; i++)
             if (tex->slot[i].tex == t) {
                 slot = i;
@@ -1324,6 +1349,7 @@ static int rq_frame(void) {
         if (snap_marked()) {
             printf("kh1-host: pipes: the frame's copy failed (no memory): the GPU frame on the GS worker from now\n");
             kh1_pipes_snap = 0;
+            kh1_gsmem_lz_off(); /* 2026-11-07: the GPU frame reads GS memory itself now: every block's bytes there */
             return -1;
         }
         pf_mark(4);
@@ -1377,6 +1403,7 @@ void kh1_pipes_frame(void) {
         if (snap_frame()) {
             printf("kh1-host: pipes: the frame's copy failed (no memory): the GPU frame on this thread from now\n");
             kh1_pipes_snap = 0;
+            kh1_gsmem_lz_off();
             kh1_pipes_job_arg = a;
             kh1_pipes_frame_hook(rec);
         } else if (kh1_pipes_gpu_put) {
