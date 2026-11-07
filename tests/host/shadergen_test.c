@@ -800,6 +800,37 @@ static void vertex(void) {
             if (run.bad) sb++;
         }
         CHECK("vertex: a skinned shader sums its two bones' matrices times their pre-weighted positions", !sb);
+        /* 2026-11-07: a four-bone variant (natvb13's KH1GpuVertSk4) sums all four */
+        {
+            const f32 p3[4] = { 11.0f, 0.5f, -6.0f, 0.25f }, p4[4] = { -2.5f, -9.0f, 3.0f, 0.125f };
+            sb = 0;
+            for (i = KH1_VERT_SKIN4; i < KH1_VERT_VARIANTS; i++) {
+                f32 e[4];
+                kh1_shader_vert_cg(i, text, sizeof text);
+                memset(&run, 0, sizeof run);
+                set4(run.v[KH1_SV_POS], p1[0], p1[1], p1[2], p1[3]);
+                set4(run.v[KH1_SV_POS2], p2[0], p2[1], p2[2], p2[3]);
+                set4(run.v[KH1_SV_POS3], p3[0], p3[1], p3[2], p3[3]);
+                set4(run.v[KH1_SV_POS4], p4[0], p4[1], p4[2], p4[3]);
+                run.v[KH1_SV_MI][0] = 129.0f / 255.0f;
+                run.v[KH1_SV_MI2][0] = 2.0f / 255.0f;
+                run.v[KH1_SV_MI3][0] = 1.0f / 255.0f;
+                run.v[KH1_SV_MI4][0] = 2.0f / 255.0f;
+                run.um = um2;
+                run.um_rows = 12;
+                exec(text);
+                for (k = 0; k < 4; k++) {
+                    const f32 *r1 = um2 + 16 + k * 4, *r2 = um2 + 32 + k * 4;
+                    e[k] = r1[0] * p1[0] + r1[1] * p1[1] + r1[2] * p1[2] + r1[3] * p1[3] + r2[0] * p2[0] + r2[1] * p2[1] +
+                           r2[2] * p2[2] + r2[3] * p2[3] + r1[0] * p3[0] + r1[1] * p3[1] + r1[2] * p3[2] + r1[3] * p3[3] +
+                           r2[0] * p4[0] + r2[1] * p4[1] + r2[2] * p4[2] + r2[3] * p4[3];
+                }
+                for (k = 0; k < 4; k++)
+                    if (run.v[KH1_SV_OPOS][k] - e[k] < -1e-3f || run.v[KH1_SV_OPOS][k] - e[k] > 1e-3f) sb++;
+                if (run.bad) sb++;
+            }
+            CHECK("vertex: a four-bone skinned shader sums its four bones' matrices times their positions", !sb);
+        }
     }
 }
 
@@ -810,7 +841,11 @@ static int same(const char *a, const char *b, u32 n) {
         if (a[i] != b[i]) return 0;
     return b[n] == 0;
 }
-static u32 field_off_sk(const char *name) { /* 2026-11-01: the same in KH1GpuVertSk */
+static u32 field_off_sk(const char *name) { /* 2026-11-01: the same in KH1GpuVertSk (2026-11-07: and KH1GpuVertSk4) */
+    if (!strcmp(name, "pos3")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x3;
+    if (!strcmp(name, "pos4")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x4;
+    if (!strcmp(name, "mi3")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi3;
+    if (!strcmp(name, "mi4")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi4;
     if (!strcmp(name, "pos2")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->x2;
     if (!strcmp(name, "mi2")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->mi2;
     if (name[0] == 'p') return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->x;
@@ -820,6 +855,7 @@ static u32 field_off_sk(const char *name) { /* 2026-11-01: the same in KH1GpuVer
     return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->f;
 }
 static int lay_skin; /* layout_diff reads KH1GpuVertSk's offsets and stride */
+static u32 lay_stride = KH1_VTX_STRIDE; /* 2026-11-07: the variant's (vertex.c kh1_vertex_stride) */
 static u32 field_off(const char *name) { /* where vertex.h's comment puts each input, by offsetof */
     if (lay_skin) return field_off_sk(name);
     if (name[0] == 'p') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->x;
@@ -850,7 +886,7 @@ static u32 layout_diff(const char *cg, const KH1VtxAttr *a, u32 na) {
         if (n >= na) { bad++; break; }
         size = a[n].format == KH1_VFMT_F32 ? 4 : 1;
         if (!same(nm, a[n].name, len) || comps != a[n].count || a[n].offset != field_off(a[n].name) ||
-            a[n].offset + comps * size > (lay_skin ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE))
+            a[n].offset + comps * size > lay_stride)
             bad++;
         /* the formats vertex.h gives: position and texcoords F32, colour and F U8N */
         if ((a[n].name[0] == 'p' || a[n].name[0] == 't') != (a[n].format == KH1_VFMT_F32)) bad++;
@@ -863,12 +899,19 @@ static void layout(void) {
     KH1VtxAttr a[KH1_VTX_ATTRS];
     CHECK("layout: KH1GpuVert is the stream's 32-byte stride", sizeof(KH1GpuVert) == KH1_VTX_STRIDE);
     CHECK("layout: KH1GpuVertSk is the skinned stream's 52-byte stride", sizeof(KH1GpuVertSk) == KH1_VTX_SKIN_STRIDE);
+    CHECK("layout: KH1GpuVertSk4 is the four-bone stream's 88-byte stride, KH1GpuVertSk's fields where they are there",
+          sizeof(KH1GpuVertSk4) == KH1_VTX_SKIN4_STRIDE && kh1_vertex_stride(KH1_VERT_SKIN4) == 88 &&
+              kh1_vertex_stride(KH1_VERT_SKIN) == 52 && kh1_vertex_stride(KH1_VERT_NAT) == 32 &&
+              (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x2 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->x2 &&
+              (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi2 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->mi2);
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
         u32 n = kh1_vertex_attrs(i, a);
         kh1_shader_vert_cg(i, text, sizeof text);
         lay_skin = i >= KH1_VERT_SKIN;
+        lay_stride = kh1_vertex_stride(i);
         if (!n || layout_diff(text, a, n)) bad++, printf("shadergen_test: layout: variant %u (%s)\n", i, kh1_vertkey_str(i));
         lay_skin = 0;
+        lay_stride = KH1_VTX_STRIDE;
     }
     CHECK("layout: each vertex shader's inputs are vertex.h's attributes (names, components, offsets)", !bad);
     /* the comparison sees a wrong offset and a wrong component count */
@@ -887,8 +930,8 @@ static void layout(void) {
 /* A stand-in for a compiled vertex program: its inputs in the generated Cg's order, each given the next free
  * 4-register slot (the real resource indices come from psp2cgc's output; only the lookup by name matters). */
 typedef struct {
-    const char *name[8];
-    u32 len[8], n;
+    const char *name[KH1_VTX_ATTRS];
+    u32 len[KH1_VTX_ATTRS], n;
 } FakeProg;
 static void fake_prog(FakeProg *f, const char *cg) {
     const char *p = cg;
@@ -898,7 +941,7 @@ static void fake_prog(FakeProg *f, const char *cg) {
     p += 2;
     for (;;) {
         while (*p == ' ') p++;
-        if (p[0] != 'f' || p[1] != 'l' || f->n == 8) break;
+        if (p[0] != 'f' || p[1] != 'l' || f->n == KH1_VTX_ATTRS) break;
         p += 5;
         if (*p >= '1' && *p <= '4') p++;
         f->name[f->n] = ++p;
@@ -923,8 +966,9 @@ static void gxmattr(void) {
     FakeProg f;
     CHECK("gxmattr: SceGxmVertexAttribute is 8 bytes, SceGxmVertexStream 4", sizeof(KH1GxmVtxAttr) == 8 && sizeof(KH1GxmVtxStream) == 4);
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
-        u32 n = kh1_vertex_attrs(i, a), stride = i >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
-        unsigned long long used = 0;
+        u32 n = kh1_vertex_attrs(i, a), stride = kh1_vertex_stride(i);
+        u8 used[128];
+        memset(used, 0, sizeof used);
         kh1_shader_vert_cg(i, text, sizeof text);
         fake_prog(&f, text);
         memset(&st, 0, sizeof st);
@@ -932,15 +976,14 @@ static void gxmattr(void) {
         if (st.stride != stride || st.indexSource != KH1_GXM_INDEX_16BIT) bad++;
         for (j = 0; j < n; j++) {
             u32 size = g[j].format == KH1_GXM_ATTR_F32 ? 4 : 1, k;
-            unsigned long long bytes = 0;
             if (g[j].streamIndex || g[j].offset != a[j].offset || g[j].componentCount != a[j].count ||
                 g[j].format != (a[j].format == KH1_VFMT_F32 ? KH1_GXM_ATTR_F32 : KH1_GXM_ATTR_U8N) ||
                 g[j].regIndex != fake_reg_of(&f, a[j].name))
                 bad++;
             /* the attributes' bytes inside the stride never overlap */
-            for (k = 0; k < g[j].componentCount * size; k++) bytes |= 1ull << (g[j].offset + k);
-            if (g[j].offset + g[j].componentCount * size > stride || (used & bytes)) bad++;
-            used |= bytes;
+            if (g[j].offset + g[j].componentCount * size > stride) bad++;
+            else
+                for (k = 0; k < g[j].componentCount * size; k++) bad += used[g[j].offset + k]++ != 0;
         }
     }
     CHECK("gxmattr: each variant's attribute array and stream, regIndex looked up by name", !bad);

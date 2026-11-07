@@ -992,7 +992,7 @@ static void stencil(u32 mode) {
 }
 static void attributes(u32 vi, u32 offset, GLuint vbo) {
     KH1VtxAttr a[KH1_VTX_ATTRS];
-    u32 i, n, stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+    u32 i, n, stride = kh1_vertex_stride(vi);
     if (kh1_vita_attrcache) {
         if (vi == st_avi && offset == st_aoff && vbo == st_avbo) {
             kh1_vita_attr_kept++;
@@ -1451,7 +1451,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 break;
             case KH1_GXM_DRAW: {
                 GLuint texture = bound_texture;
-                u32 stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : 32,
+                u32 stride = kh1_vertex_stride(vi),
                     offset = c->v0 * 32, q;
                 f32 texview[4];
                 part = 3;

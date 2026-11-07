@@ -64,6 +64,7 @@ enum {
     KH1_SV_OCOLOR, KH1_SV_OPOS, KH1_SV_OCOL, KH1_SV_OTC, KH1_SV_OFOG, /* outputs */
     KH1_SV_MI,                                           /* a native vertex shader's matrix index input (natdraw.h) */
     KH1_SV_MI2, KH1_SV_POS2,                             /* 2026-11-01: a skinned one's second index and position */
+    KH1_SV_MI3, KH1_SV_POS3, KH1_SV_MI4, KH1_SV_POS4,     /* 2026-11-07: a four-bone one's third and fourth */
     KH1_SV_COUNT
 };
 typedef struct {

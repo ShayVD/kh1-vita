@@ -63,7 +63,9 @@ const char *kh1_vertkey_str(u32 index) {
                                    "pos col stq fog", "native pos", "native pos col", "native pos col fog", "native pos col uv",
                                    "native pos col uv fog", "native pos col stq", "native pos col stq fog",
                                    "skin pos", "skin pos col", "skin pos col fog", "skin pos col uv", "skin pos col uv fog",
-                                   "skin pos col stq", "skin pos col stq fog" };
+                                   "skin pos col stq", "skin pos col stq fog", "skin4 pos", "skin4 pos col",
+                                   "skin4 pos col fog", "skin4 pos col uv", "skin4 pos col uv fog", "skin4 pos col stq",
+                                   "skin4 pos col stq fog" };
     return index < KH1_VERT_VARIANTS ? names[index] : "?";
 }
 
@@ -79,10 +81,15 @@ u32 kh1_vertex_variants(const KH1PipeSet *s, u32 *mask) {
     return n;
 }
 
+u32 kh1_vertex_stride(u32 index) {
+    return index >= KH1_VERT_SKIN4 ? KH1_VTX_SKIN4_STRIDE : index >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+}
+
 u32 kh1_vertex_attrs(u32 index, KH1VtxAttr out[KH1_VTX_ATTRS]) {
-    u32 nat = index >= KH1_VERT_NAT, skin = index >= KH1_VERT_SKIN, tex, fog, n = 0;
+    u32 nat = index >= KH1_VERT_NAT, skin = index >= KH1_VERT_SKIN, skin4 = index >= KH1_VERT_SKIN4, tex, fog, n = 0;
     if (index >= KH1_VERT_VARIANTS) return 0;
-    if (skin) index -= KH1_VERT_SKIN;
+    if (skin4) index -= KH1_VERT_SKIN4;
+    else if (skin) index -= KH1_VERT_SKIN;
     else if (nat) index -= KH1_VERT_NAT;
     tex = index >= 5 ? KH1_VTX_STQ : index >= 3 ? KH1_VTX_UV : KH1_VTX_NONE;
     fog = index && !(index & 1);
@@ -98,6 +105,12 @@ u32 kh1_vertex_attrs(u32 index, KH1VtxAttr out[KH1_VTX_ATTRS]) {
         out[n].name = "mi", out[n].offset = 33, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
         out[n].name = "mi2", out[n].offset = 34, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
         out[n].name = "pos2", out[n].offset = 36, out[n].format = KH1_VFMT_F32, out[n++].count = 4;
+        if (skin4) { /* 2026-11-07: KH1GpuVertSk4's third and fourth bones */
+            out[n].name = "mi3", out[n].offset = 35, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
+            out[n].name = "pos3", out[n].offset = 52, out[n].format = KH1_VFMT_F32, out[n++].count = 4;
+            out[n].name = "mi4", out[n].offset = 84, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
+            out[n].name = "pos4", out[n].offset = 68, out[n].format = KH1_VFMT_F32, out[n++].count = 4;
+        }
     } else if (nat)
         out[n].name = "mi", out[n].offset = 29, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
     return n;
@@ -117,7 +130,7 @@ u32 kh1_vertex_gxm_attrs(u32 index, KH1GxmRegOf reg_of, void *prog, KH1GxmVtxAtt
         out[i].componentCount = a[i].count;
         out[i].regIndex = (u16)reg;
     }
-    stream->stride = index >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+    stream->stride = (u16)kh1_vertex_stride(index);
     stream->indexSource = KH1_GXM_INDEX_16BIT;
     return n;
 }
