@@ -651,3 +651,16 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - **Snapshot reaproveitado (`snapreuse=1`, padrão):** o snapshot só é copiado de novo quando o target recebeu algum desenho, limpeza, upload ou blit desde a cópia anterior (`ndraw` e `wver`). O resultado é o mesmo. A linha `gpu ops:` passa a contar os snapshots copiados, o tempo e os reaproveitados, o que mostra se a porta precisa de mais.
 
 **Se o glitch da abertura continuar,** testar `natgrid=0` e depois `natvb13=0`, para isolar a causa.
+
+### 0.0.32 no aparelho e a 0.0.33: a porta e o Shadow pela GPU, e as contas do VU0 em NEON
+
+**O que o log da 0.0.32 mostrou:**
+- **Abertura (Sora absorvido):** normal. A validação rigorosa do `natgrid` resolveu.
+- **Vitral (`xs_dh_break`), 17 → 22 fps:** o walk caiu para ~300 ms com o lote. O que sobrou é o **código do próprio efeito**, ~1.650 ms por janela: para cada um dos 2.500 cacos, três rotações (seno e cosseno da libm), quatro produtos de matriz 4×4 e quatro pontos projetados, em ponto flutuante escalar.
+- **A porta (janelas ~175–176) e o Shadow aparecendo no tutorial do R1 (~197–200, 20–22 fps):** são o mesmo tipo de efeito, que amostra o próprio target em que desenha. São **33–41 snapshots por janela, nenhum reaproveitado** (o efeito desenha entre um e outro), ~30 ms cada: ~1 s da thread da GPU por janela.
+- **Shadow no início (janelas ~90–92):** o **P12**, renderer B com iluminação, ainda emulado, chega a 637 ms por janela. É o estágio 2 do plano.
+- **Destiny Islands:** o mapa P0 na thread do jogo caiu para ~300 ms (era ~500), mas o **GS worker chegou ao limite** (~2.000 ms) e a GPU está em ~1.900 ms. A parte 2 da fase 2 (um op por célula no worker) e a fase 3 (P3 em cache) são as próximas.
+
+**0.0.33:**
+- **`snapgpu=1` (padrão):** sem cópia. Quando o efeito amostra o target em que desenha, a cena é encerrada (`glFlush`) e os draws seguintes amostram o próprio target. A GPU do Vita é tile-based e só escreve a memória do target quando os tiles de uma cena são gravados, então lê o target como a cena anterior o deixou, o mesmo conteúdo da cópia, sem espera e sem cópia pela CPU. `snapgpu=0` volta à cópia (com `snapreuse`). O log conta os snapshots feitos por quebra de cena.
+- **`libvu0` em NEON (estágio 9):** `sceVu0ApplyMatrix`, `sceVu0MulMatrix` e as rotações calculam 4 componentes por instrução, mantendo a ordem das somas (`((m0·x + m1·y) + m2·z) + m3·w`, multiplicação e soma arredondadas separadamente). O resultado tem os mesmos bits, salvo denormais. As rotações guardam seno e cosseno por ângulo exato numa tabela de 4.096 posições (mesmo argumento, mesmo resultado da libm). Teste no host: 2,4 milhões de casos, 0 diferenças. Vale para todo o código do jogo que usa essas funções, não só para o vitral.

@@ -1052,6 +1052,14 @@ static void attributes(u32 vi, u32 offset, GLuint vbo) {
  * snapreuse=0 copies every time.  The 0.0.31 Vita log had the door's frames at ~820 ms a window in the texture op */
 int kh1_vita_snapreuse = 1;
 volatile u32 kh1_vita_snap_n, kh1_vita_snap_kept, kh1_vita_snap_us;
+/* 0.0.33 (snapgpu=1, the default): no copy at all.  The scene drawing into the target is ended (glFlush: its tiles are
+ * stored) and the draws after it (a new scene on the same target, which GXM loads) sample the target itself: the Vita's
+ * GPU writes a target's memory only when a scene's tiles are stored, so what they read is the target as the ended scene
+ * left it, the copy's pixels, with no wait for the GPU and no CPU copy.  The 0.0.32 log: the door and the Shadow's
+ * entrance at 33-41 snapshots a window, none kept (the effect draws between them), ~30 ms each.  snapgpu=0 copies
+ * (snapshot_of, with snapreuse) */
+int kh1_vita_snapgpu = 1;
+volatile u32 kh1_vita_snap_gpu;
 static const Target *snap_src;
 static const void *snap_mem;
 static u32 snap_wver, snap_ndraw, snap_w, snap_h;
@@ -1455,7 +1463,13 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     pend_flush(s);
                     if (c->wtex)
                         w = s->w;
-                    if (s == cur) {
+                    if (s == cur && kh1_vita_snapgpu) {
+                        glFlush(); /* the scene's draws stored before the next ones read them */
+                        fence_scenes();
+                        cur->used = ++scene_no;
+                        cur->wused = cur->used;
+                        kh1_vita_snap_gpu++;
+                    } else if (s == cur) {
                         int ok = snapshot_of(s);
                         glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
                         if (!ok)
