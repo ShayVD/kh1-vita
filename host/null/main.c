@@ -654,6 +654,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
         if (getenv("KH1_HOST_BIGGEN")) kh1_gsmem_biggen = atoi(getenv("KH1_HOST_BIGGEN")); /* 2026-11-06: config biggen= */
         kh1_dma_vu1 = getenv("KH1_HOST_VU1") && atoi(getenv("KH1_HOST_VU1")); /* session 137v: the 3D */
+        KH1_DMA_GRID_CHAINS(); /* 0.0.29: the map grid's chains, counted (dmawalk.h) */
         kh1_vu1_verbose = kh1_dma_vu1 ? atoi(getenv("KH1_HOST_VU1")) - 1 : 0;
         if (getenv("KH1_HOST_VU1TR")) kh1_vu1_tr = atoi(getenv("KH1_HOST_VU1TR")); /* 0 / 1 / 2: checked */
         if (getenv("KH1_HOST_VU1NAT")) kh1_vu1_native = atoi(getenv("KH1_HOST_VU1NAT")); /* session 150: vu1_nat.h */

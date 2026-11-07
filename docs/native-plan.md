@@ -1147,6 +1147,76 @@ follow-up for the worker's thread.
 - **Tested by**: as stage 5, plus the menus and the title (dktitle.x) run with the hooks on, since their chains
   are the ones that must still fall through.
 
+### Stage 6, first: the map's grid natively (design, 2026-11-07; counters in 0.0.29)
+
+**Why now.** The 0.0.27 / 0.0.28 Vita logs:
+- P2 / P3 are native (0.0.27, `natp23`), and P13 is GPU-skinned (0.0.28, `natvb13=2`, the Vita default from 0.0.29).
+- Even so, the Dive's last room with the Destiny Islands characters (`xa_di_1030_E` on map `dh00_03`) runs 9-17
+  pictures/s with all three threads full: the GPU thread ~2.0 s, the GS worker 1.7-1.95 s, the game thread ~1.7 s a
+  2 s window.
+- In a 9-picture window, 29.5 K of the 38.5 K native runs are the map's batches (P0 21.4 K, P3 7.4 K, P2 0.8 K).
+- Each batch, cached or not, still crosses the whole PS2 path:
+  - the VIF decode of its unpacks, the VU dispatch and its parse or cache check: P0 + P2 + P3 ~530 ms of the game
+    thread;
+  - a payload the GS worker passes on: `w_native_dir` ~350 ms;
+  - its assembly and recording on the GPU thread: `r_nat_dir` + `r_nat_dend` ~740 ms;
+  - one of ~960 GPU draws a picture, at ~20 us each in vitaGL.
+
+**What a room's grid is**, from `dh00_03.bin` (tools/vu/amesh_survey.py on the user's disc, counts only):
+
+| | mesh A (opaque, P0 / P2) | mesh B (translucent, P3) |
+|---|---|---|
+| cells | 260 | 535 |
+| batches | 1,547 (~6 a cell) | 634 |
+| vertices | 52,276 | 6,763 |
+| texture packets (DIRECT: TEX0_2 + CLAMP_2) | 740 | 606 |
+| distinct TBP0 | 7 | 6 |
+| TEX0 otherwise | PSMT4 / PSMT8 / PSMT8H, CBP 0x3E00, CLD 1, MODULATE | the same |
+
+So the whole map is drawn from about 13 texture pages, but a picture switches texture ~1,300 times, since every cell
+re-sends its own. The cell data is static (map section 1, relocated at load by `func_00106ed0`). Per frame,
+`func_00107548` / `func_00107c48` (grideff.c) only pick the visible cells and copy their REF tags into the six chains
+`func_00107d30` queues (renderer-spec 4.14). `func_00106db0` sends each of them on VIF1 with `PlatDmaSend`, so the port
+sees exactly those six addresses at `kh1_dma_walk`, without touching src/.
+
+**The design, in phases** (each behind a config switch, the chain walk kept as the fallback and the reference):
+
+1. **Cell entries (game thread).**
+   - **Interception:** at a grid chain's send, the three set-up tags go through the VIF as now (VU 0-47, `MSCAL 0`,
+     the qw48 template). Each cell REF is then looked up by its address and length instead of being walked.
+   - **The entry:** made from the cell's first walk. It holds the cell's batches as natvbmap entries (GPU memory, P0's
+     triangle rule) and its texture packets, in order.
+   - **Kept in step with the data:** a sampled hash of the cell's words, as natvb's, checked per frame. A changed
+     cell, a cell with a vertex outside the VU's z planes (P2 / P3), or a sphere-map batch is walked as now.
+   - **Gain:** the VIF decode, the VU dispatch and the per-batch cache checks go: most of the game thread's ~530 ms
+     in that room.
+2. **One op a cell, and a draw per texture run (GS worker, GPU thread).**
+   - **The worker** applies the cell's texture packets to the GS model (texture lookups as now) and hands the GPU
+     thread one op for the cell: its stubs grouped by texture run.
+   - **The GPU thread** records one draw per run from GPU memory, joined across cells when the state carries on.
+   - **Gain:** the per-batch payloads, `w_native_dir` and `r_nat_dir` / `r_nat_dend` go, and draws fall to about one
+     per texture run.
+3. **Fog and UV scroll in the vertex shader (P2 / P3 cached).**
+   - **Fog:** `F = clamp(A + B / w)` from the clip w with A / B as uniforms, so P2 / P3 cells can be cached as P0's
+     are.
+   - **UV scroll:** the P3 flag rides in a spare vertex byte, and the scroll table (qw16-31) is a uniform.
+   - **Near the camera:** cells whose box crosses the near plane keep the CPU path (0.0.27's hand-back rule).
+4. **Opaque cells sorted by texture (measured, optional).**
+   - Mesh A has no blending (ALPHA_2 0x44 with ABE off) and depth-tests GEQUAL with Z writes, so its order only
+     matters for coplanar overlaps.
+   - A stable sort by texture state within the P0 / P2 chains would take the map's ~700 opaque draws a picture to a
+     few dozen.
+   - It is checked against the host's GXM hashes and kept behind its own switch. Mesh B stays in the game's order
+     (translucent, no Z writes).
+
+**0.0.29's counters (no behaviour change)** measure what each phase would take over on the Vita:
+- **Where:** dmawalk.c `grid_of` knows the six chains by address. `kh1_dma_grid_chain`, set by both mains through
+  dmawalk.h `KH1_DMA_GRID_CHAINS()`, leaves the tests' builds untouched.
+- **What:** per kind (P0, P2, P3), the sends, the cells (REFs after the three set-up tags), their KiB, the batches
+  (MSCNT, the chain's own set-up one included) and texture packets (DIRECT) in them, and the walk's time (VU1
+  included: the game thread's).
+- **The log line:** `grid chains (native-plan stage 6):` in the Vita's watchdog window.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

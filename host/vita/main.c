@@ -113,9 +113,10 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
+ *       natvb13=0             P13's runs parsed every frame (the host's default; the Vita's until 0.0.28)
  *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
- *                             0, the default since the 2026-11-06 Vita A/B: no frame-rate gain, draws a window ~1.8x)
- *       natvb13=2             (2026-11-07) with natvb on, P13's runs of at most 4 bones a vertex cached GPU-skinned: each
+ *                             no frame-rate gain in the 2026-11-06 Vita A/B, draws a window ~1.8x)
+ *       natvb13=2             (2026-11-07; the Vita's default since 0.0.29) with natvb on, P13's runs of at most 4 bones a vertex cached GPU-skinned: each
  *                             bone's pre-weighted position and index in GPU memory, summed by the vertex shader, so a
  *                             hit hands over only the matrices (natdraw.h "GPU-skinned P13 entries"; runs of at most 2
  *                             bones in the 52-byte form, 3-4 in the 88-byte one; cached runs of one form join a draw)
@@ -782,6 +783,27 @@ static int watchdog(SceSize args, void *argp) {
                 for (i = 0; i < KH1_VU1_PROGS; i++)
                     if (kh1_vu1_prog_stats(i, &num, &us, &runs, &pairs)) { p_us[i] = us; p_runs[i] = runs; p_pairs[i] = pairs; }
             }
+            { /* 0.0.29 (dmawalk.c grid_of): the map grid's chains, what the native grid would take over */
+                extern u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3],
+                    kh1_grid_us[3];
+                static const char *const gn[3] = { "P0 (unfogged mesh A)", "P2 (fogged mesh A)", "P3 (mesh B)" };
+                static u32 s0[3], c0[3], q0[3], b0[3], t0[3], u0[3];
+                char line[512];
+                int len = snprintf(line, sizeof line, "kh1-vita: grid chains (native-plan stage 6):"), g;
+                for (g = 0; g < 3; g++) {
+                    len += snprintf(line + len, sizeof line - len, "%s %s %u ms, %u sends, %u cells, %u batches, %u textures, "
+                                    "%u KiB", g ? ";" : "", gn[g], (kh1_grid_us[g] - u0[g]) / 1000, kh1_grid_sends[g] - s0[g],
+                                    kh1_grid_cells[g] - c0[g], kh1_grid_batches[g] - b0[g], kh1_grid_tex[g] - t0[g],
+                                    (kh1_grid_qw[g] - q0[g]) >> 6);
+                    s0[g] = kh1_grid_sends[g];
+                    c0[g] = kh1_grid_cells[g];
+                    q0[g] = kh1_grid_qw[g];
+                    b0[g] = kh1_grid_batches[g];
+                    t0[g] = kh1_grid_tex[g];
+                    u0[g] = kh1_grid_us[g];
+                }
+                vlog("%s\n", line);
+            }
             if (kh1_vita_gputime) { /* 2026-10-31: the scenes' GPU time (gxm.c), by target kind */
                 static const char *const kn[KH1_GT_KINDS] = { "display", "Z as colour", "movie", "3D target", "slot capture",
                                                               "off-screen", "CLUT pass", "other", "?" };
@@ -1393,7 +1415,10 @@ int main(int argc, char **argv) {
     snprintf(iso, sizeof iso, "%s/kh1.iso", kh1_vita_dir);
     snprintf(mc_dir, sizeof mc_dir, "%s/mc0", kh1_vita_dir);
     kh1_dma_vu1 = 1; /* the 3D (config.txt's vu1=) */
+    KH1_DMA_GRID_CHAINS(); /* 0.0.29: the map grid's chains, counted (dmawalk.h) */
     kh1_cmd_rbjoin = 1; /* 0.0.23: config.txt rbjoin=0 for the old scene splits (cmdbuf.h) */
+    kh1_vu1_natvb13 = 2; /* 0.0.29: P13 GPU-skinned (0.0.27 / 0.0.28 A/B on the Vita: the Dive's P13 stretches ~24 -> ~27.5
+                          * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
     config(iso, sizeof iso);
     kh1_mc_root[0] = mc_dir;

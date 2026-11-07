@@ -72,6 +72,22 @@ extern u32 kh1_dma_bad_sends;
  * their XGKICK output as GIF packets, so renderer A / B's meshes reach the register file, the GS model and the GPU
  * recorder; 0 (the default) only counts the program starts (kh1_gs_path1).  KH1_HOST_VU1=1, the Vita's vu1=1. */
 extern int kh1_dma_vu1;
+/* 0.0.29: the map grid's six chains (renderer-spec 4.14: grideff.c's D_004761A0 / D_0047A1E0 P0, D_0046E120 /
+ * D_00472160 P2, D_0047E220 / D_00482260 P3, in that order), set by a main that links the game; their sends are counted
+ * by kind (kh1_grid_*: sends, cells, qwords, batches, texture packets, us) */
+extern u32 kh1_dma_grid_chain[6];
+extern u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3], kh1_grid_us[3];
+/* the game's chains, for a main that links it */
+#define KH1_DMA_GRID_CHAINS()                                                                                          \
+    do {                                                                                                               \
+        extern u8 D_004761A0[], D_0047A1E0[], D_0046E120[], D_00472160[], D_0047E220[], D_00482260[];                   \
+        kh1_dma_grid_chain[0] = (u32)(unsigned long)D_004761A0;                                                        \
+        kh1_dma_grid_chain[1] = (u32)(unsigned long)D_0047A1E0;                                                        \
+        kh1_dma_grid_chain[2] = (u32)(unsigned long)D_0046E120;                                                        \
+        kh1_dma_grid_chain[3] = (u32)(unsigned long)D_00472160;                                                        \
+        kh1_dma_grid_chain[4] = (u32)(unsigned long)D_0047E220;                                                        \
+        kh1_dma_grid_chain[5] = (u32)(unsigned long)D_00482260;                                                        \
+    } while (0)
 /* the native renderer (include/platform/natdraw.h): 1 hands P18's runs to the GPU's transform (host/port/vu1_draw.h) */
 extern int kh1_dma_native;
 

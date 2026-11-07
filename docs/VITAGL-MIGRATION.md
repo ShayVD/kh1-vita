@@ -578,3 +578,22 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - fps e a thread do jogo;
 - o P13 em `vu1 programs` e a linha `natvb13=`;
 - a thread da GPU e os draws, porque nas lutas e nas Ilhas a GPU já está no limite.
+
+### 0.0.27 contra 0.0.28 no aparelho, e a 0.0.29: o início do mapa nativo
+
+**A/B do usuário** (A = 0.0.27 com `natvb13=0`, C = 0.0.28 com `natvb13=2`; medianas por janela):
+- **Trechos com P13 no tutorial:**
+  - `dh02_t011`: 24,4 → 27,8 fps, P13 606 → 418 ms;
+  - `dh03_n011`: 23,6 → 27,1 fps, P13 547 → 152 ms;
+  - `dh01_t011`: janelas ≥ 28 fps de 17/39 para 39/51;
+  - custo: thread da GPU +100–180 ms, draws +40–50%.
+- **Luta com o Darkside:** o P13 quase não aparece. A diferença (25,8 → 23,4) é conteúdo: a partida C teve 21,7 mil runs do P18 contra 19 mil, e mais draws, com a GPU no limite nas duas.
+- **`dh00_03` (personagens das Ilhas):**
+  - P3 ~97% nativo (por exemplo 7.380 desenhados, 180 devolvidos), P2 100%, nenhum mapa de reflexo;
+  - o custo do P3 caiu para 150–187 ms nos trechos piores (0.0.26: 360–405);
+  - o fps ficou igual (~17 estável, 8–10 no pior): GPU ~2000 ms e GS worker 1700–1950.
+
+**0.0.29:**
+- **`natvb13=2` é o padrão no Vita** (`main.c`; o host continua 0). `natvb13=0` volta ao parse a cada quadro.
+- **Contadores das seis cadeias da grade do mapa** (`dmawalk.c`), na linha `grid chains (native-plan stage 6):`. Por tipo (P0, P2, P3), eles medem envios, células, lotes, pacotes de textura, KiB e o tempo do walk na thread do jogo.
+- **Nenhuma mudança de desenho.** O projeto do renderer nativo do mapa está em `docs/native-plan.md`, "Stage 6, first: the map's grid natively". A sala `dh00_03` usa ~13 páginas de textura, mas troca de textura ~1.300 vezes por quadro.

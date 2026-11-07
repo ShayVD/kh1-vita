@@ -589,6 +589,22 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
     kh1_gsq_put(w_qwords, 0, 0, q, n); /* joined with the last op either way: one stream (w_qwords) */
 }
 
+/* 0.0.29 (docs/native-plan.md "Stage 6, first: the map's grid"): the grid's six chains (renderer-spec 4.14, grideff.c
+ * func_00107d30: case 0 the unfogged cells' mesh A on P0 or P6, case 1 the fogged ones on P2, case 3 every visible
+ * cell's mesh B on P3; one of each per frame parity), told apart by their address when they are sent, and what they
+ * cost: the sends, the cells (the REFs after the chain's three set-up tags), their qwords, the batches (MSCNT, the
+ * chain's own set-up MSCNT included) and texture packets (DIRECT) in them, and the walk's time (VU1 included: the
+ * game thread's).  Counted only, nothing changes */
+u32 kh1_dma_grid_chain[6]; /* the chains' addresses (P0's two, P2's, P3's), set by a main that links the game (dmawalk.h) */
+u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3], kh1_grid_us[3];
+static int grid_kind = -1;
+static int grid_of(u32 tadr) {
+    int i;
+    if (!tadr) return -1;
+    for (i = 0; i < 6; i++)
+        if (tadr == kh1_dma_grid_chain[i]) return i >> 1;
+    return -1;
+}
 static void vif_word(VifStream *v, u32 w, u32 addr) {
     u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF;
     v->pos = (v->pos + 1) & 3;
@@ -620,6 +636,10 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
         kh1_vif1_code(w);
     }
     if (v->vif0 && (cmd == 0x02 || cmd == 0x03 || cmd == 0x06 || cmd == 0x50 || cmd == 0x51)) cmd = 0x7F;
+    if (grid_kind >= 0) { /* 0.0.29: the grid's batches (MSCNT) and texture packets (DIRECT), counted */
+        if (cmd == 0x17) kh1_grid_batches[grid_kind]++;
+        else if (cmd == 0x50) kh1_grid_tex[grid_kind]++;
+    }
     switch (cmd) {
     case 0x14: case 0x15: case 0x17: /* MSCAL / MSCALF / MSCNT: on VIF1 a VU1 program that may XGKICK */
         if (!v->vif0 && !kh1_dma_vu1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
@@ -940,6 +960,15 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     }
     if (!done && !bad) bad = KH1_DMA_NO_END;
     v.vif0 = ch == 0;
+    grid_kind = ch == 1 && !bad ? grid_of(tadr) : -1;
+    if (grid_kind >= 0) {
+        kh1_grid_sends[grid_kind]++;
+        for (i = 3; i < (int)ntags; i++)
+            if (tags[i][1] == 3) {
+                kh1_grid_cells[grid_kind]++;
+                kh1_grid_qw[grid_kind] += ((u32 *)(unsigned long)tags[i][0])[0] & 0xFFFF;
+            }
+    }
     regs[0] = 0;
     if (!bad && ch <= 2) {
         /* the receiver's stream: each tag's data in chain order */
@@ -961,6 +990,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             }
         }
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
+        grid_kind = -1;
         gs_send_done(ch == 2 ? &g : &v.gif);
         if (ch == 2) {
             if (g.left) bad |= KH1_DMA_GIF_SHORT;
@@ -1057,6 +1087,10 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     t0 = kh1_vu1_clock();
     r = dma_walk(ch, chcr, tadr, where);
     d = kh1_vu1_clock() - t0;
+    if (ch == 1) { /* 0.0.29: the grid's chains' share */
+        int g = grid_of(tadr);
+        if (g >= 0) kh1_grid_us[g] += d;
+    }
     kh1_dma_walk_ring_us += kh1_gsq_us_wait - w0;
     kh1_dma_walk_us += d;
     if (ch >= 0 && ch <= 2) kh1_dma_ch_us[ch] += d;
