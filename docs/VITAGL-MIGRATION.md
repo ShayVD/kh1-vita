@@ -597,3 +597,16 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - **`natvb13=2` é o padrão no Vita** (`main.c`; o host continua 0). `natvb13=0` volta ao parse a cada quadro.
 - **Contadores das seis cadeias da grade do mapa** (`dmawalk.c`), na linha `grid chains (native-plan stage 6):`. Por tipo (P0, P2, P3), eles medem envios, células, lotes, pacotes de textura, KiB e o tempo do walk na thread do jogo.
 - **Nenhuma mudança de desenho.** O projeto do renderer nativo do mapa está em `docs/native-plan.md`, "Stage 6, first: the map's grid natively". A sala `dh00_03` usa ~13 páginas de textura, mas troca de textura ~1.300 vezes por quadro.
+
+### 0.0.29 no aparelho e a 0.0.30: fase 1 do mapa nativo (células reproduzidas)
+
+**O que a linha `grid chains` da 0.0.29 mostrou:** em `dh00_03` a 9 fps, o mapa custa à thread do jogo ~500 ms por janela nas células P0 (21–23 mil lotes) e ~233 ms nas P3. São ~750 ms dos ~1.700 da thread, ~23 µs por lote. Nas salas do Dive, o mapa custa 135–230 ms.
+
+**0.0.30 (`natgrid=1`, padrão), em `host/port/natgrid.c`:**
+- **Gravação:** uma célula do mapa (cadeia P0) cujos lotes acertam o cache do natvbmap é gravada durante o walk, com os pacotes de textura e, por lote, o que o acerto leu.
+- **Reprodução:** nos quadros seguintes, se o hash amostrado da célula bater, a célula é reproduzida inteira sem ler o VIF nem despachar o VU. Os pacotes de textura, os marcadores PATH1, os payloads e o estado do VU/VIF que ela deixa são os mesmos do walk.
+- **Volta ao walk:** qualquer outra coisa (célula alterada, entrada sumida, lote sem acerto) percorre a célula como antes.
+- **No log:** a linha `natgrid=` mostra células reproduzidas, percorridas, guardadas e não guardadas, e o motivo.
+- **Teste no host** com o P0 real e as 260 células do `dh00_03.bin`: a reprodução de cada célula dá um fluxo **idêntico byte a byte** ao do walk a partir do mesmo estado (38 células), e uma célula alterada volta ao walk. Detalhes em `docs/native-plan.md` "Stage 6, phase 1".
+
+**Previsão:** as células P0 do mapa de `dh00_03` caem de ~500 para ~150–200 ms por janela na thread do jogo, se a maioria for guardada. O GS worker e a GPU recebem os mesmos ops; essa é a fase 2.

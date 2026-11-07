@@ -1,0 +1,217 @@
+/* The map's cells replayed (include/platform/natgrid.h, docs/native-plan.md "Stage 6, phase 1: the map's cells
+ * replayed").  Not part of the PS2 build (it lives outside src/). */
+#include "common.h"
+#include "platform/natgrid.h"
+#include "platform/vu1.h"
+
+void *memset(void *, int, __SIZE_TYPE__);
+void *memcpy(void *, const void *, __SIZE_TYPE__);
+
+int kh1_natgrid = 1;
+u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_recorded, kh1_natgrid_unkept,
+    kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_notready, kh1_natgrid_resets;
+
+#define NG_SLOTS 8192u  /* cells (a room has up to 1024, renderer-spec 4.14; a few rooms' worth before a reset) */
+#define NG_PROBE 16u
+#define NG_ITEMS 32768u /* DIRECTs and batches, in order */
+#define NG_QW 16384u    /* the DIRECTs' qwords */
+#define NG_BATCHES 256u /* the most a kept cell has (dh00_03's cells: 6 a cell, at most a few dozen) */
+
+typedef struct {
+    const u32 *data;
+    u32 qwc, hash, it, nit;
+    u8 cl, wl, nb, nd;
+} NgCell;
+typedef struct {
+    u32 kind; /* 0 a DIRECT's qwords (n at qw[off]), 1 a batch */
+    u32 n, off, nv, fmt, tw;
+    const u32 *w[4];
+} NgItem;
+
+static NgCell cells[NG_SLOTS];
+static NgItem items[NG_ITEMS];
+static u32 qws[NG_QW][4];
+static u32 nitem, nqw, ncell;
+
+void kh1_natgrid_reset(void) {
+    memset(cells, 0, sizeof cells);
+    nitem = nqw = ncell = 0;
+    kh1_natgrid_resets++;
+}
+
+static u32 slot_of(const u32 *data) {
+    u32 a = (u32)(unsigned long)data;
+    return (a >> 4) * 2654435761u >> 19 & (NG_SLOTS - 1);
+}
+static NgCell *find(const u32 *data, u32 qwc) {
+    u32 s = slot_of(data), k;
+    for (k = 0; k < NG_PROBE; k++) {
+        NgCell *c = &cells[(s + k) & (NG_SLOTS - 1)];
+        if (!c->data) return 0;
+        if (c->data == data && c->qwc == qwc) return c;
+    }
+    return 0;
+}
+/* one qword in eight (and the last), as natvb's sampled hash (natdraw.c vb_hash): a cell's words are static map data */
+static u32 hash_of(const u32 *d, u32 qwc) {
+    u32 h0 = 0x811C9DC5u ^ qwc, h1 = 0x6A09E667u, i;
+    for (i = 0; i < qwc; i += 8) {
+        const u32 *q = d + i * 4;
+        h0 = (h0 ^ q[0]) * 0x01000193u;
+        h1 = (h1 ^ q[1]) * 0x9E3779B1u;
+        h0 = (h0 ^ q[2]) * 0x85EBCA6Bu;
+        h1 = (h1 ^ q[3]) * 0xC2B2AE35u;
+    }
+    if (qwc) {
+        const u32 *q = d + (qwc - 1) * 4;
+        h0 = (h0 ^ q[0] ^ q[2]) * 0x01000193u;
+        h1 = (h1 ^ q[1] ^ q[3]) * 0x9E3779B1u;
+    }
+    return h0 ^ (h1 << 13 | h1 >> 19);
+}
+
+int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) {
+    const void *e[NG_BATCHES];
+    NgCell *c;
+    u32 i, k;
+    if (!kh1_natgrid || !(c = find(data, qwc))) return 0;
+    if (c->hash != hash_of(data, qwc)) {
+        kh1_natgrid_changed++;
+        return 0;
+    }
+    if (!kh1_vu1_grid_ready()) {
+        kh1_natgrid_notready++;
+        return 0;
+    }
+    for (i = k = 0; i < c->nit; i++) { /* every batch's entry first: a cell is replayed whole or walked */
+        const NgItem *t = &items[c->it + i];
+        if (t->kind != 1) continue;
+        if (!(e[k++] = kh1_vu1_grid_find(t->w, t->nv, t->fmt))) {
+            kh1_natgrid_gone++;
+            return 0;
+        }
+    }
+    for (i = k = 0; i < c->nit; i++) {
+        const NgItem *t = &items[c->it + i];
+        if (!t->kind) {
+            o->direct(o->ctx, qws[t->off], t->n);
+            continue;
+        }
+        o->path1(o->ctx);
+        kh1_vu1_grid_draw(e[k++], t->tw);
+    }
+    kh1_vif1_code(0x01000000u | (u32)c->wl << 8 | c->cl); /* STCYCL as the cell's words leave it */
+    *cl = c->cl;
+    *wl = c->wl;
+    *nb = c->nb;
+    *nd = c->nd;
+    kh1_natgrid_replayed++;
+    kh1_natgrid_rbatches += c->nb;
+    return 1;
+}
+
+/* recording */
+static int rec_on, rec_bad;
+static const u32 *rec_data;
+static u32 rec_qwc, rec_it, rec_q, rec_nb, rec_nd;
+
+int kh1_natgrid_rec_begin(const u32 *data, u32 qwc) {
+    kh1_natgrid_walked++;
+    rec_on = 0;
+    if (!kh1_natgrid || !qwc || !kh1_vu1_grid_ready()) return 0;
+    if (nitem + 2 * NG_BATCHES > NG_ITEMS || nqw + qwc > NG_QW || ncell >= NG_SLOTS * 3 / 4) kh1_natgrid_reset();
+    rec_on = 1;
+    rec_bad = 0;
+    rec_data = data;
+    rec_qwc = qwc;
+    rec_it = nitem;
+    rec_q = nqw;
+    rec_nb = rec_nd = 0;
+    kh1_vu1_grid_rec = 1;
+    return 1;
+}
+
+void kh1_natgrid_rec_code(u32 cmd) {
+    if (!rec_on) return;
+    switch (cmd) {
+    case 0x00: case 0x01: case 0x10: case 0x11: case 0x13: /* NOP, STCYCL, FLUSHE / FLUSH / FLUSHA */
+        return;
+    case 0x17: /* MSCNT: the run says whether it was a natvbmap hit */
+        kh1_vu1_grid_hit = 0;
+        return;
+    case 0x50: case 0x51:
+        rec_nd++;
+        return;
+    }
+    if ((cmd & 0x60) == 0x60 && !(cmd & 0x10)) return; /* UNPACK, not masked */
+    rec_bad = 1; /* a code whose effect a replay does not make (MSCAL, BASE / OFFSET, MPG, STMASK / STROW ...) */
+}
+
+void kh1_natgrid_rec_mscnt(void) {
+    NgItem *t;
+    u32 k;
+    if (!rec_on || rec_bad) return;
+    if (!kh1_vu1_grid_hit || rec_nb >= NG_BATCHES - 1 || nitem >= NG_ITEMS) {
+        rec_bad = 1;
+        return;
+    }
+    t = &items[nitem++];
+    t->kind = 1;
+    t->n = t->off = 0;
+    for (k = 0; k < 4; k++) t->w[k] = kh1_vu1_grid_w[k];
+    t->nv = kh1_vu1_grid_nv;
+    t->fmt = kh1_vu1_grid_fmt;
+    t->tw = kh1_vu1_grid_tw;
+    rec_nb++;
+}
+
+void kh1_natgrid_rec_direct(const u32 *q, u32 n) {
+    NgItem *t;
+    if (!rec_on || rec_bad || !n) return;
+    if (nitem >= NG_ITEMS || nqw + n > NG_QW) {
+        rec_bad = 1;
+        return;
+    }
+    t = &items[nitem++];
+    t->kind = 0;
+    t->n = n;
+    t->off = nqw;
+    memcpy(qws[nqw], q, n * 16);
+    nqw += n;
+}
+
+void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {
+    u32 s, k;
+    NgCell *c;
+    kh1_vu1_grid_rec = 0;
+    if (!rec_on) return;
+    rec_on = 0;
+    if (!clean || rec_bad || !rec_nb || cl > 255 || wl > 255) {
+        kh1_natgrid_unkept++;
+        nitem = rec_it; /* what it put is not kept */
+        nqw = rec_q;
+        return;
+    }
+    if (!(c = find(rec_data, rec_qwc))) { /* a new slot (a kept one whose words changed is written over) */
+        s = slot_of(rec_data);
+        for (k = 0; k < NG_PROBE; k++) {
+            c = &cells[(s + k) & (NG_SLOTS - 1)];
+            if (!c->data) break;
+        }
+        if (k == NG_PROBE) { /* a full run of slots: forget the run's first */
+            c = &cells[s];
+            ncell--;
+        }
+        ncell++;
+    }
+    c->data = rec_data;
+    c->qwc = rec_qwc;
+    c->hash = hash_of(rec_data, rec_qwc);
+    c->it = rec_it;
+    c->nit = nitem - rec_it;
+    c->cl = (u8)cl;
+    c->wl = (u8)wl;
+    c->nb = (u8)rec_nb;
+    c->nd = (u8)(rec_nd > 255 ? 255 : rec_nd);
+    kh1_natgrid_recorded++;
+}

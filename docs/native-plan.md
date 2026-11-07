@@ -1217,6 +1217,62 @@ sees exactly those six addresses at `kh1_dma_walk`, without touching src/.
   included: the game thread's).
 - **The log line:** `grid chains (native-plan stage 6):` in the Vita's watchdog window.
 
+### Stage 6, phase 1: the map's cells replayed (0.0.30, config.txt `natgrid=1`, host `KH1_HOST_NATGRID`)
+
+**The 0.0.29 counters on the Vita** (the user's run, `grid chains` line, ms a 2 s window of the game thread, VU1
+included):
+
+| stretch | P0 cells (unfogged mesh A) | P3 cells (mesh B) |
+|---|---|---|
+| the Dive's rooms | 135-230 ms, ~1,000 cells, 7-9 K batches, 1.6-2 K texture packets | 0 (no B layer) |
+| `dh00_03` at 9 pictures/s (16-17 frames a window) | **499-525 ms**, 2.8-3 K cells, 21-23 K batches, 9.4-10 K texture packets | **~233 ms**, 5.2-5.5 K cells, ~7 K batches |
+
+P2 (fogged mesh A) sent nothing on this route. So the map is ~750 ms of the game thread's ~1,700 there: ~23 us a
+batch, every batch a natvbmap hit or a P2 / P3 parse.
+
+**Phase 1 (`host/port/natgrid.c`, include/platform/natgrid.h)** takes the P0 chain's cells:
+- **Recording.** dmawalk.c records a cell while it walks it. It keeps every DIRECT's qwords (copied, in order) and,
+  for every MSCNT, what nd_0's natvbmap hit read (vu1_draw.h: the four unpacks' words, vertices, formats, the tag's w).
+- **Keeping.** A cell is kept when the walk ended between codes and every batch was a hit. Its key is its address and
+  length, with a hash of one qword in eight and the last.
+- **Replaying.** The next time its REF comes with the same hash, and P0 is the program at its main or idle PC with
+  natvbmap and natchain on (vu1.c `kh1_vu1_grid_ready`), every batch's entry is looked up first. The cell is replayed
+  whole or walked.
+  - **What is handed on:** the same DIRECT qwords (`direct_qwords`, so the PATH2 stream and the GS worker's ops are
+    the walk's) and, for each batch, the PATH1 mark and nd_0's hit payload (the entry's stub, the chain's matrix and
+    F).
+  - **The state left:** start_run's TOPS swap and settle, qw48.y, the idle PC (vu1.c `kh1_vu1_grid_draw`), and the
+    STCYCL the cell's words leave (VIF and VU).
+  - **What is not read:** the VIF words, the VU's dispatch and the per-batch hash checks.
+- **What still walks a cell:**
+  - a code a replay does not make (MSCAL, BASE / OFFSET, MPG, STMASK / STROW, masked UNPACK);
+  - a batch that was not a hit;
+  - changed words;
+  - an entry gone from natvbmap;
+  - P0 not ready;
+  - the full cache (8,192 slots; 32 K items; 16 K DIRECT qwords) resets.
+- **The watchdog line:** `natgrid=` counts replayed cells and batches, walked cells, kept / not kept, and why kept
+  cells were walked.
+
+**Checked (host, scratch test, never committed: the user's translated P0 and `dh00_03.bin`'s 260 mesh A cells).**
+- **The setup:** the cells fed through a copy of dmawalk.c's VIF1 handling (vif_block / vif_word / direct_qwords) with
+  natchain 1 and natvbmap on, 30 frames, each frame's chain set-up (VU 0-47, MSCAL 0, BASE 168, OFFSET 400, the
+  map's template). In the last frame, each replayable cell is replayed, then the state is put back (VU memory and
+  registers, TOPS / DBF / TPC, STCYCL, natvb's sequence) and the same cell is walked.
+- **Results:**
+  - over 38 cells (all their batches and texture packets), the two streams (DIRECT qwords, PATH1 marks, payloads)
+    are byte-identical, and so are the states after;
+  - a kept cell whose sampled qword changed was walked.
+- **Two notes from the host:**
+  - The host's natvbmap learns slowly there: its candidate table (1,024) thrashes on 1,547 batches a frame with the
+    host's pointer hashes, so only ~40 cells end with every batch a hit. The Vita's logs show ~96 % of the map's
+    batches as hits.
+  - vu1p13w_test and the P2 / P3 scratch test are unchanged.
+
+**Expected on the Vita.** The P0 grid's ~23 us a batch falls to the replay's lookup, payload and hand-off (a few us):
+`dh00_03`'s 500 ms to perhaps 150-200 ms if most cells are kept (the `natgrid=` line says how many are not, and
+why). The GS worker and the GPU thread get the same ops as before (phase 2's work).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

@@ -1423,6 +1423,54 @@ static void start_run(u32 pc) {
     run(pc);
 }
 
+/* 0.0.30 (host/port/natgrid.c, docs/native-plan.md "Stage 6, phase 1: the map's cells replayed"): a map cell whose every
+ * batch was a natvbmap hit is drawn again from those entries without its VIF words or the VU's dispatch.  ready: P0 is
+ * the program, at its main or idle PC, with the native renderer, natchain 1 and natvbmap as nd_0's hit path needs them
+ * and nothing held; it folds the chain's matrix and takes F (both the set-up's, the same for every batch) */
+static int grid_prog;
+static f32 grid_m[4][4];
+static u32 grid_f;
+int kh1_vu1_grid_ready(void) {
+    int prog;
+    if (!kh1_vu1_draw || !kh1_vu1_draw_p0 || kh1_vu1_natchain != 1 || kh1_vu1_tr != 1 || kh1_vu1_verbose ||
+        kh1_vu1_natcheck || kh1_vu1_native == 2 || kh1_vu1_dump_dir || !kh1_natvb || !kh1_natvb_map || kh1_natvb == 3 ||
+        nc_n || (tpc != 0xc && tpc != 0x4e))
+        return 0;
+    prog = tr_find();
+    if (prog < 0 || tr_progs[prog].num != 0) return 0;
+    grid_prog = prog;
+    nd0_mat(grid_m);
+    grid_f = (u32)(s32)fin(i_reg) & 0xFF;
+    return 1;
+}
+/* a batch's entry as nd_0 finds it (after ready), 0 when it has none now */
+const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
+    return kh1_natvb0_find(w, nv, 0, vf[31], grid_f, fmt);
+}
+/* one batch drawn from its entry as an MSCNT into nd_0's hit draws it: start_run's TOPS swap and settle, the payload
+ * (header, the entry's stub, the chain's matrix) handed over, and what the run leaves: qw48.y (the clipped fans'
+ * template, the tag's w) and the idle PC */
+void kh1_vu1_grid_draw(const void *e, u32 tw) {
+    u32 (*ob)[4], n;
+    top = tops;
+    itop = itops;
+    if (dbf) { dbf = 0; tops = base; }
+    else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    settle();
+    ob = nd_out();
+    n = kh1_natvb0_payload((KH1NatVb *)e, ob, (const u32 *)grid_m);
+    nd0_built = 1;
+    nd0_p4 = 0;
+    nd_give(ob, n);
+    mem[48][1] = tw;
+    kh1_vu1_drawn++;
+    tpc = 0x4e & (MICRO_N - 1);
+    st.runs++;
+    st_runs_all++;
+    st.tr_runs++;
+    if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog]++;
+}
+
 /* ------------------------------------------------------------------ VIF1 codes */
 
 static u32 unpack_data_words(u32 cmd, u32 num) {

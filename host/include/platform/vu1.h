@@ -69,6 +69,15 @@ extern int kh1_vu1_draw_p15;
 /* 0.0.27: P2 / P3 as P0's payload with F per vertex (config natp23=, host KH1_HOST_NATP23); their runs drawn and handed
  * back (by program, P2 then P3: [0] a vertex outside the VU's z planes, [1] P3's sphere map) */
 extern int kh1_vu1_draw_p23;
+/* 0.0.30 (host/port/natgrid.c): the map cells replayed.  While kh1_vu1_grid_rec is set, a run that is nd_0's natvbmap hit
+ * sets kh1_vu1_grid_hit and what it read; kh1_vu1_grid_ready (P0 can replay now, its matrix and F taken), _find (a
+ * batch's entry, 0 when none), _draw (that batch drawn as an MSCNT into nd_0's hit draws it) */
+extern int kh1_vu1_grid_rec, kh1_vu1_grid_hit;
+extern const u32 *kh1_vu1_grid_w[4];
+extern u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
+int kh1_vu1_grid_ready(void);
+const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt);
+void kh1_vu1_grid_draw(const void *e, u32 tw);
 extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;

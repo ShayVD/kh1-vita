@@ -1,0 +1,47 @@
+/* The map's cells replayed (0.0.30, docs/native-plan.md "Stage 6, phase 1: the map's cells replayed"; host/port/natgrid.c).
+ *
+ * A room's grid (renderer-spec 4.14) reaches VIF1 every frame as chains of REFs, one a visible cell, into the map file's
+ * section 1: static words, each cell a run of batches (UNPACKs, MSCNT) with texture packets (DIRECT) between them.  The
+ * DMA walk (host/null/dmawalk.c) records a cell of the unfogged chain (P0) while it walks it: every DIRECT's qwords and,
+ * for every MSCNT, what nd_0's natvbmap hit read (vu1.h kh1_vu1_grid_*).  A cell walked with every batch a hit is kept,
+ * by its address and length, with a hash of one qword in eight.  The next time its REF comes with the same hash, it is
+ * replayed: the same DIRECT qwords handed on, and for each batch the same PATH1 mark and the payload nd_0's hit makes,
+ * from the same natvbmap entry, with the same VU state left (vu1.h kh1_vu1_grid_draw) and the VIF's STCYCL as the
+ * cell's words leave it.  The VIF words and the VU's dispatch are not read.  Anything else walks the cell as before.
+ * Not part of the PS2 build. */
+#ifndef KH1_PLATFORM_NATGRID_H
+#define KH1_PLATFORM_NATGRID_H
+
+#include "common.h"
+
+#ifndef KH1_PS2
+/* config natgrid= (host KH1_HOST_NATGRID): 1 (the default) replays the cells it can, 0 walks every cell */
+extern int kh1_natgrid;
+/* the watchdog's: cells replayed and their batches; cells walked, of them recorded (kept), not kept (a batch that was not
+ * a natvbmap hit, a VIF code a replay does not make, the cell too long), and why a kept cell was walked (its words
+ * changed, an entry gone, P0 not ready); the cache's resets */
+extern u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_recorded, kh1_natgrid_unkept,
+    kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_notready, kh1_natgrid_resets;
+
+/* what a replay hands on: a DIRECT's qwords, as the walk would (its PATH2 stream), and the PATH1 mark an MSCNT puts */
+typedef struct {
+    void *ctx;
+    void (*direct)(void *ctx, const u32 *q, u32 nqw);
+    void (*path1)(void *ctx);
+} KH1NatGridOut;
+
+/* the cell at data (qwc qwords) replayed through o: 1 with *cl / *wl the STCYCL its words leave (the VU's set too) and
+ * *nb / *nd its batches and DIRECTs; 0 when it must be walked */
+int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd);
+/* recording: begin (1 when this cell is being recorded), each VIF code before the VU sees it, each MSCNT after its
+ * run, each DIRECT's qwords as handed on, and the end (clean: the walk ended between codes; cl / wl its STCYCL) */
+int kh1_natgrid_rec_begin(const u32 *data, u32 qwc);
+void kh1_natgrid_rec_code(u32 cmd);
+void kh1_natgrid_rec_mscnt(void);
+void kh1_natgrid_rec_direct(const u32 *q, u32 nqw);
+void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl);
+/* forget every cell (a switch changed, or the tests) */
+void kh1_natgrid_reset(void);
+#endif
+
+#endif

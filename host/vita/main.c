@@ -67,6 +67,8 @@
  *       natp15=0              with renderer=native, P15 (P11's records with the VU's polygon clipper: the Darkside and
  *                             other big models crossing the screen's edge) on its VU1 program (0.0.24; 1, the default,
  *                             draws it as P11's payload, the GPU clipping it)
+ *       natgrid=0             0.0.30: every map cell walked as before; 1 (the default) replays an unfogged cell whose
+ *                             batches were all natvbmap hits from what its last walk handed on (natgrid.h)
  *       natp23=0              0.0.27: P2 / P3 (the fogged map strips and the cells' translucent layer: water, glass) back on
  *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
@@ -804,6 +806,28 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 vlog("%s\n", line);
             }
+            { /* 0.0.30 (natgrid.h): the cells replayed */
+                extern int kh1_natgrid;
+                extern u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_recorded,
+                    kh1_natgrid_unkept, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_notready, kh1_natgrid_resets;
+                static u32 g0[9];
+                u32 g[9];
+                int q;
+                g[0] = kh1_natgrid_replayed;
+                g[1] = kh1_natgrid_rbatches;
+                g[2] = kh1_natgrid_walked;
+                g[3] = kh1_natgrid_recorded;
+                g[4] = kh1_natgrid_unkept;
+                g[5] = kh1_natgrid_changed;
+                g[6] = kh1_natgrid_gone;
+                g[7] = kh1_natgrid_notready;
+                g[8] = kh1_natgrid_resets;
+                vlog("kh1-vita: natgrid=%d: %u map cells replayed (%u batches); %u walked, %u of them kept, %u not; kept cells "
+                     "walked: %u changed, %u an entry gone, %u P0 not ready; %u resets\n", kh1_natgrid, g[0] - g0[0],
+                     g[1] - g0[1], g[2] - g0[2], g[3] - g0[3], g[4] - g0[4], g[5] - g0[5], g[6] - g0[6], g[7] - g0[7],
+                     g[8] - g0[8]);
+                for (q = 0; q < 9; q++) g0[q] = g[q];
+            }
             if (kh1_vita_gputime) { /* 2026-10-31: the scenes' GPU time (gxm.c), by target kind */
                 static const char *const kn[KH1_GT_KINDS] = { "display", "Z as colour", "movie", "3D target", "slot capture",
                                                               "off-screen", "CLUT pass", "other", "?" };
@@ -1264,6 +1288,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
+    else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);

@@ -10,6 +10,12 @@
 void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
 u32 kh1_vu1_drawn; /* runs handed over so far */
 int kh1_vu1_draw_p0 = 1;
+/* 0.0.30 (host/port/natgrid.c, docs/native-plan.md "Stage 6, phase 1"): while natgrid records a map cell, nd_0's natvbmap
+ * hits say what they read (the four unpacks' words, the vertices, the formats, the tag's w), and kh1_vu1_grid_hit that
+ * the last run was one */
+int kh1_vu1_grid_rec, kh1_vu1_grid_hit;
+const u32 *kh1_vu1_grid_w[4];
+u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
 int kh1_vu1_draw_p11 = 1;
 /* 0.0.24: P15 (P11's records with the VU's polygon clipper, renderer-spec 2.3) handed over as P11's payload (natp15=) */
 int kh1_vu1_draw_p15 = 1;
@@ -561,6 +567,13 @@ static int nd_0(u32 pc, int p4) {
             }
             n = kh1_natvb0_payload(ce, ob, (const u32 *)m);
             tw = h[3];
+            if (kh1_vu1_grid_rec && !p4) { /* 0.0.30 (natgrid.c): what this hit read, for the cell being recorded */
+                for (k = 0; k < 4; k++) kh1_vu1_grid_w[k] = w[k];
+                kh1_vu1_grid_nv = nv;
+                kh1_vu1_grid_fmt = fmt;
+                kh1_vu1_grid_tw = tw;
+                kh1_vu1_grid_hit = 1;
+            }
             nc_drop();
             nd0_built = 1;
             nd_give(ob, n);
