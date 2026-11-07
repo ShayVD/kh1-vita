@@ -645,14 +645,18 @@ static int watchdog(SceSize args, void *argp) {
                         on0[k] = kh1_vita_op_n[k];
                     }
                     {
-                        extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept;
-                        extern int kh1_vita_rbcache;
-                        static u32 rr0, rk0;
+                        extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept, kh1_vita_attr_set, kh1_vita_attr_kept;
+                        extern int kh1_vita_rbcache, kh1_vita_attrcache;
+                        static u32 rr0, rk0, as0, ak0;
                         vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d); CLUT readbacks %u read, "
-                             "%u kept (rbcache=%d)\n", line, kh1_vita_tex_kib - tk0, kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0,
-                             kh1_vita_unidedup, kh1_vita_rb_read - rr0, kh1_vita_rb_kept - rk0, kh1_vita_rbcache);
+                             "%u kept (rbcache=%d); vertex attributes %u set, %u kept (attrcache=%d)\n", line, kh1_vita_tex_kib - tk0,
+                             kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
+                             kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_kept - ak0,
+                             kh1_vita_attrcache);
                         rr0 = kh1_vita_rb_read;
                         rk0 = kh1_vita_rb_kept;
+                        as0 = kh1_vita_attr_set;
+                        ak0 = kh1_vita_attr_kept;
                     }
                     tk0 = kh1_vita_tex_kib;
                     us0 = kh1_vita_uni_set;
@@ -669,24 +673,6 @@ static int watchdog(SceSize args, void *argp) {
                         rd0[k] = kh1_vita_rt_draws[k];
                     }
                     vlog("%s\n", line);
-                    { /* 0.0.23: the passes left out by offrate= zcolrate= slotrate= clutrate= */
-                        extern u32 kh1_vita_rate[8];
-                        extern volatile u32 kh1_vita_rate_scenes[8], kh1_vita_rate_draws[8];
-                        static u32 rs0[8], rd1[8];
-                        if (kh1_vita_rate[1] > 1 || kh1_vita_rate[4] > 1 || kh1_vita_rate[5] > 1 || kh1_vita_rate[6] > 1) {
-                            len = snprintf(line, sizeof line, "kh1-vita: pass rates (zcolrate=%u slotrate=%u offrate=%u clutrate=%u): "
-                                           "left out", kh1_vita_rate[1], kh1_vita_rate[4], kh1_vita_rate[5], kh1_vita_rate[6]);
-                            for (k = 0; k < 8; k++)
-                                if (kh1_vita_rate_scenes[k] != rs0[k])
-                                    len += snprintf(line + len, sizeof line - len, " %s %u scenes (%u draws),", rn[k],
-                                                    kh1_vita_rate_scenes[k] - rs0[k], kh1_vita_rate_draws[k] - rd1[k]);
-                            vlog("%s\n", line);
-                        }
-                        for (k = 0; k < 8; k++) {
-                            rs0[k] = kh1_vita_rate_scenes[k];
-                            rd1[k] = kh1_vita_rate_draws[k];
-                        }
-                    }
                 }
             vlog("kh1-vita: gpu waits: %u ms at the frame's start (%u), %u for uploads into targets (%u), %u for CLUT "
                  "readbacks (%u), %u for blits (%u)\n", (kh1_vita_us_finish_at[0] - fat0[0]) / 1000,
@@ -1291,13 +1277,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
-    else if (strcmp(line, "offrate") == 0 || strcmp(line, "zcolrate") == 0 || strcmp(line, "slotrate") == 0 ||
-             strcmp(line, "clutrate") == 0) { /* 0.0.23: a pass kind drawn every Nth GPU frame (vitagl.c rate_skip) */
-        extern u32 kh1_vita_rate[8];
-        int n = atoi(v);
-        kh1_vita_rate[line[0] == 'o' ? 5 : line[0] == 'z' ? 1 : line[0] == 's' ? 4 : 6] = n < 1 ? 1 : n > 8 ? 8 : (u32)n;
-    }
     else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
+    else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
     else if (strcmp(line, "rbjoin") == 0) kh1_cmd_rbjoin = atoi(v); /* 0.0.23: cmdbuf.h */
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
@@ -1487,12 +1468,10 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natvbmap=%d (renderer A's map batches %s)\n", kh1_natvb_map,
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
             { /* 0.0.23: the GPU thread's pass switches (vitagl.c, cmdbuf.h) */
-                extern int kh1_vita_rbcache;
-                extern u32 kh1_vita_rate[8];
-                vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); pass rates: offrate=%u zcolrate=%u "
-                     "slotrate=%u clutrate=%u\n", kh1_vita_rbcache, kh1_vita_rbcache ? "rows read whole, a repeat left out" : "entry by entry",
-                     kh1_cmd_rbjoin, kh1_cmd_rbjoin ? "one from another target leaves the scene open" : "each ends the scene",
-                     kh1_vita_rate[5], kh1_vita_rate[1], kh1_vita_rate[4], kh1_vita_rate[6]);
+                extern int kh1_vita_rbcache, kh1_vita_attrcache;
+                vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); attrcache=%d\n", kh1_vita_rbcache,
+                     kh1_vita_rbcache ? "rows read whole, a repeat left out" : "entry by entry", kh1_cmd_rbjoin,
+                     kh1_cmd_rbjoin ? "one from another target leaves the scene open" : "each ends the scene", kh1_vita_attrcache);
             }
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");

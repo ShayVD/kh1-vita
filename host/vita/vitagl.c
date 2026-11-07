@@ -837,7 +837,19 @@ static const KH1PipeKey *st_pk;
 static int st_z, st_cull;
 static u32 st_stencil;
 static GLuint st_prog;
+/* 0.0.23 (attrcache=1, the default): the vertex attributes last set (variant,
+ * buffer, offset) and the index buffer bound; a ring draw's offset passed as
+ * glDrawArrays' first vertex, so consecutive ring draws of a variant set their
+ * seven pointers once.  attrcache=0: set for every draw, as before */
+int kh1_vita_attrcache = 1;
+volatile u32 kh1_vita_attr_set, kh1_vita_attr_kept;
+static u32 st_avi, st_aoff;
+static GLuint st_avbo, st_ebo;
 static void state_reset(void) {
+    st_avi = ~0u;
+    st_aoff = ~0u;
+    st_avbo = 0;
+    st_ebo = ~0u;
     st_pk = 0;
     st_z = -1;
     st_cull = -1;
@@ -980,8 +992,18 @@ static void stencil(u32 mode) {
 }
 static void attributes(u32 vi, u32 offset, GLuint vbo) {
     KH1VtxAttr a[KH1_VTX_ATTRS];
-    u32 i, n = kh1_vertex_attrs(vi, a),
-           stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+    u32 i, n, stride = vi >= KH1_VERT_SKIN ? KH1_VTX_SKIN_STRIDE : KH1_VTX_STRIDE;
+    if (kh1_vita_attrcache) {
+        if (vi == st_avi && offset == st_aoff && vbo == st_avbo) {
+            kh1_vita_attr_kept++;
+            return;
+        }
+        st_avi = vi;
+        st_aoff = offset;
+        st_avbo = vbo;
+        kh1_vita_attr_set++;
+    }
+    n = kh1_vertex_attrs(vi, a);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
     for (i = 0; i < KH1_VTX_ATTRS; i++) {
         if (i < n) {
@@ -1047,60 +1069,6 @@ int kh1_vita_rbcache = 1;
 volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept;
 static const Target *rb_src;
 static u32 rb_ver, rb_w, rb_h;
-/* 0.0.23 (offrate= zcolrate= slotrate= clutrate=, 1 by default): a pass on the
- * off-screen buffer (the shadow windows), the Z area as colour, the slot
- * capture or a CLUT target drawn only every Nth GPU frame, its target keeping
- * the last picture in between.  Only a target this frame draws in one scene and
- * uploads or copies nothing into, whose size has not changed and which has no
- * upload pending, is left alone; any other case draws as before.  rate_skip[]
- * by target kind: the scenes and draws left out */
-u32 kh1_vita_rate[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
-volatile u32 kh1_vita_rate_scenes[8], kh1_vita_rate_draws[8];
-static u8 rate_begins[KH1_CMD_TARGETS], rate_writes[KH1_CMD_TARGETS];
-static u32 rate_last[KH1_CMD_TARGETS];
-static int rate_any(void) {
-    u32 k;
-    for (k = 0; k < 8; k++)
-        if (kh1_vita_rate[k] > 1)
-            return 1;
-    return 0;
-}
-static void rate_frame(void) {
-    u32 i;
-    memset(rate_begins, 0, sizeof rate_begins);
-    memset(rate_writes, 0, sizeof rate_writes);
-    for (i = 0; i < rec.n; i++) {
-        const KH1GxmCall *c = &rec.call[i];
-        if (c->op == KH1_GXM_BEGIN_SCENE && c->tgt < KH1_CMD_TARGETS &&
-            rate_begins[c->tgt] < 255)
-            rate_begins[c->tgt]++;
-        else if ((c->op == KH1_GXM_TARGET_UPLOAD || c->op == KH1_GXM_BLIT) &&
-                 c->tgt && c->tgt <= KH1_CMD_TARGETS)
-            rate_writes[c->tgt - 1] = 1;
-    }
-}
-/* the END_SCENE's index when the scene beginning at call i is left out */
-static u32 rate_skip(u32 i) {
-    const KH1GxmCall *c = &rec.call[i];
-    u32 rt = c->rt < 8 ? c->rt : 7, j, nd = 0;
-    Target *t;
-    if (kh1_vita_rate[rt] <= 1 || c->tgt >= KH1_CMD_TARGETS)
-        return 0;
-    t = &tgt[c->tgt];
-    if (rate_begins[c->tgt] != 1 || rate_writes[c->tgt] || !t->drawn ||
-        !t->mem || t->pend || t->w != c->w || t->h != c->h ||
-        gxm_frame_no - rate_last[c->tgt] >= kh1_vita_rate[rt]) {
-        rate_last[c->tgt] = gxm_frame_no;
-        return 0;
-    }
-    for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
-        nd += rec.call[j].op == KH1_GXM_DRAW;
-    if (j == rec.n)
-        return 0;
-    kh1_vita_rate_scenes[rt]++;
-    kh1_vita_rate_draws[rt] += nd;
-    return j;
-}
 /* 0.0.23 (config fdump=FIRST[,STEP[,COUNT]]): a GPU frame's structure into the
  * log: each scene's target, size, loads and draws, and the transfers between
  * them (draws, uniforms, textures and regions only counted).  Also the first
@@ -1162,7 +1130,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     u32 bound_rb = 0;
     SceUInt64 started, scene_t0 = 0;
     u32 scene_rt = 7;
-    int first_draw = 0, drew, rates;
+    int first_draw = 0, drew;
     if (!ready)
         return;
     kh1_vgl_lock();
@@ -1190,9 +1158,6 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     gxm_frame_no++;
     if (fdump_on())
         fdump_frame(r);
-    rates = rate_any();
-    if (rates)
-        rate_frame();
     if (r->vring.head > KH1_RING_VERTEX_BYTES) {
         skip("vertex ring overflow");
         kh1_vgl_unlock();
@@ -1218,11 +1183,6 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 u32 j, need = 0,
                        group = c->depth < KH1_DS_SHADOW + 1 ? c->depth : 0;
                 part = 2;
-                if (rates && (j = rate_skip(i)) != 0) {
-                    i = j; /* the loop's i++ goes on after its END_SCENE */
-                    cur = 0;
-                    break;
-                }
                 for (j = i + 1;
                      j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
                     ;
@@ -1594,10 +1554,13 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                                  (const f32 *)(ub + c->moff));
                 }
                 if (k && k->xv) {
+                    GLuint ebo = k->xi32 ? ring_vbo : native_vbo;
                     attributes(vi, (u32)((const u8 *)k->xv - kh1_natvb_mem),
                                native_vbo);
-                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,
-                                 k->xi32 ? ring_vbo : native_vbo);
+                    if (!kh1_vita_attrcache || st_ebo != ebo) {
+                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+                        st_ebo = ebo;
+                    }
                     glDrawElements(
                         GL_TRIANGLES, c->nv,
                         k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
@@ -1606,12 +1569,17 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                                                        kh1_natvb_mem)));
                     kh1_vita_natvb_draws++;
                 } else {
-                    attributes(vi, offset, ring_vbo);
-                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+                    /* a 32-byte vertex's ring offset is its first vertex */
+                    int first = kh1_vita_attrcache && stride == 32;
+                    attributes(vi, first ? 0 : offset, ring_vbo);
+                    if (!kh1_vita_attrcache || st_ebo != 0) {
+                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+                        st_ebo = 0;
+                    }
                     glDrawArrays(c->cls == KH1_PA_LINES    ? GL_LINES
                                  : c->cls == KH1_PA_POINTS ? GL_POINTS
                                                            : GL_TRIANGLES,
-                                 0, c->nv);
+                                 first ? (GLint)c->v0 : 0, c->nv);
                 }
                 draws++;
                 drew = 1;
