@@ -1470,6 +1470,40 @@ void kh1_vu1_grid_draw(const void *e, u32 tw) {
     st.tr_runs++;
     if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog]++;
 }
+void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
+    u32 (*ob)[4], i;
+    if (!n) return;
+    if (2 + 2 * n + 4 > ND_QW) { /* (a kept cell has at most 255 batches: never) */
+        for (i = 0; i < n; i++) kh1_vu1_grid_draw(e[i], tw[i]);
+        return;
+    }
+    for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    settle();
+    ob = nd_out();
+    kh1_natvb0_payload((KH1NatVb *)e[0], ob, (const u32 *)grid_m); /* the header, F and the first stub, as one batch's */
+    for (i = 1; i < n; i++) { /* the others' stubs after it, each with its own sequence number (natdraw.c) */
+        kh1_natvb0_payload((KH1NatVb *)e[i], nd_chk, (const u32 *)grid_m);
+        memcpy(ob[2 + 2 * i], nd_chk[2], 32);
+    }
+    ob[0][1] = n;
+    ob[0][3] = 2 * n;
+    memcpy(ob[2 + 2 * n], grid_m, 64);
+    nd0_built = 1;
+    nd0_p4 = 0;
+    nd_give(ob, 2 + 2 * n + 4);
+    mem[48][1] = tw[n - 1];
+    kh1_vu1_drawn += n;
+    tpc = 0x4e & (MICRO_N - 1);
+    st.runs += n;
+    st_runs_all += n;
+    st.tr_runs += n;
+    if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog] += n;
+}
 
 /* ------------------------------------------------------------------ VIF1 codes */
 

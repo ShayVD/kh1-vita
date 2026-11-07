@@ -1273,6 +1273,53 @@ batch, every batch a natvbmap hit or a P2 / P3 parse.
 `dh00_03`'s 500 ms to perhaps 150-200 ms if most cells are kept (the `natgrid=` line says how many are not, and
 why). The GS worker and the GPU thread get the same ops as before (phase 2's work).
 
+### Stage 6: phase 1 on the Vita, natvb's candidates, and phase 2's first part (0.0.31)
+
+**The 0.0.30 Vita log.**
+- **No glitches, and no frame-rate change.**
+- **Where phase 1 worked:** in the Dive's rooms nearly every P0 cell was replayed. The P0 grid's game-thread time fell
+  135-230 -> 13-140 ms a window (tutorial `dh01`: ~95 ms, then 13 ms where 60 cells draw; the Darkside fight 50-90
+  ms). But those stretches were already at ~30 pictures/s, or held by the GPU thread.
+- **Where it did not:** in `dh00_03` only ~20 % of the batches were replayed (e.g. 5.7 K of 24.8 K). natvbmap missed
+  the same ~2.3-2.9 K batches every window, and a cell is kept only when every batch is a hit, so the big cells were
+  always walked: the P0 grid stayed at 450-575 ms.
+- **Why natvbmap missed:** its second-sighting table had one slot a key (1,024 of them), and two runs whose keys
+  share a slot overwrote each other every frame, so neither was ever learned. The scratch test showed the same on the
+  host (~345 of dh00_03's 1,547 batches learned in 30 frames).
+- **And the threads:** even a free game thread would not have moved those windows, with the GPU thread at ~2.0 s and
+  the GS worker at 1.7-1.9 s.
+
+**0.0.31:**
+- **natdraw.c's candidates.** The table is now 2,048 sets of 4 ways (`vb_seen`: a match is consumed, a new candidate
+  takes a free way, then the ways in turn). It serves natvb (renderer B), the P13 entries and natvbmap. Scratch test
+  (dh00_03's 260 cells, 30 frames): 1,532 of the 1,547 batches learned (was ~345), 246-251 cells kept and replayed
+  (was ~40).
+- **Phase 2's first part, `natgrid=2` (the default; 1 is 0.0.30's).**
+  - **One payload a run.** A replayed cell's run of batches between two texture packets is handed on as one P0
+    payload: nrec = the run's stubs, each with its own sequence number (`kh1_natvb0_payload` for each), the header and
+    F row as one batch's, the chain's matrix once (vu1.c `kh1_vu1_grid_draw_run`).
+  - **One PATH1 mark a run,** counting the run: gsregs.c `kh1_gs_path1_n` does what n `kh1_gs_path1` calls do
+    (`kh1_gsmem_draw_n`).
+  - **What the GS worker's model gets:** the same. `gs_native_n` adds kicks and draws, and the PRIM write repeats
+    one value.
+  - **What the GPU thread's ops get:** the same. Consecutive P0 payloads with one header and matrix already joined one
+    op there (pipes.c r_nat_dir), and one payload of n records is that op.
+  - **The cost saved:** with ~1.8 batches a run in dh00_03 (16.2 K payloads for 29.7 K replayed batches in the scratch
+    run), the per-payload work goes on ~45 % fewer payloads: the game thread's hand-off, the worker's `nat_one`, the
+    GPU thread's payload walk.
+- **Checked (scratch test).**
+  - **The comparison:** each replayed cell against walking it from the same state, in a canonical form (DIRECT qwords
+    as they are; between two of them the PATH1 marks summed and every P0 stub batch, i.e. F row, stub and matrix, one
+    by one).
+  - **Results:** natgrid 1 and 2 both 0 differences over ~250 cells, the same VU / VIF state after, and a changed
+    cell walked.
+  - **Other tests:** natdraw_test and vu1p13w_test pass.
+
+**Phase 2's other parts,** next and measured on the Vita first:
+- **One worker op a cell.** The cell's DIRECTs and payloads in one queue op, so the GS worker's texture lookups and
+  CLUT loads for the cell's TEX0 values can be skipped when they repeat what the cell set last time.
+- **Draws per texture run.** Drawn from GPU memory, which is where the GPU thread's ~20 us a draw goes.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

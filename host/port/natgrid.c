@@ -7,7 +7,8 @@
 void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 
-int kh1_natgrid = 1;
+int kh1_natgrid = 2;
+u32 kh1_natgrid_runs;
 u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_recorded, kh1_natgrid_unkept,
     kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_notready, kh1_natgrid_resets;
 
@@ -91,14 +92,25 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
             return 0;
         }
     }
-    for (i = k = 0; i < c->nit; i++) {
+    for (i = k = 0; i < c->nit;) {
         const NgItem *t = &items[c->it + i];
+        u32 n, tw[NG_BATCHES];
         if (!t->kind) {
             o->direct(o->ctx, qws[t->off], t->n);
+            i++;
             continue;
         }
-        o->path1(o->ctx);
-        kh1_vu1_grid_draw(e[k++], t->tw);
+        if (kh1_natgrid < 2) {
+            o->path1(o->ctx, 1);
+            kh1_vu1_grid_draw(e[k++], t->tw);
+            i++;
+            continue;
+        }
+        for (n = 0; i < c->nit && items[c->it + i].kind; i++, n++) tw[n] = items[c->it + i].tw; /* the run */
+        o->path1(o->ctx, n);
+        kh1_vu1_grid_draw_run(e + k, tw, n);
+        k += n;
+        kh1_natgrid_runs++;
     }
     kh1_vif1_code(0x01000000u | (u32)c->wl << 8 | c->cl); /* STCYCL as the cell's words leave it */
     *cl = c->cl;

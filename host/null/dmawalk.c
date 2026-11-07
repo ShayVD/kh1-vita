@@ -352,6 +352,7 @@ static void w_native(const u32 *a, const u32 *d, u32 n) {
 static void w_xshift(const u32 *a, const u32 *d, u32 n) { kh1_gs_xshift((s32)a[0]); }
 static void w_xstretch(const u32 *a, const u32 *d, u32 n) { kh1_gs_xstretch((s32)a[0], (s32)a[1], a[2]); }
 static void w_path1(const u32 *a, const u32 *d, u32 n) { kh1_gs_path1(); }
+static void w_path1n(const u32 *a, const u32 *d, u32 n) { kh1_gs_path1_n(a[0]); } /* 0.0.31: natgrid=2's runs */
 
 static void gs_xshift(s32 x) {
     u32 a = (u32)x;
@@ -910,9 +911,10 @@ static void hud_send(u32 tadr) {
 
 /* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
 static void ng_direct(void *ctx, const u32 *q, u32 n) { direct_qwords((VifStream *)ctx, q, n); }
-static void ng_path1(void *ctx) {
+static void ng_path1(void *ctx, u32 n) {
     (void)ctx;
-    kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    else if (n) kh1_gsq_put(w_path1n, &n, 1, 0, 0);
 }
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     static const char *const ids[8] = { "refe", "cnt", "next", "ref", "refs", "call", "ret", "end" };

@@ -15,19 +15,24 @@
 #include "common.h"
 
 #ifndef KH1_PS2
-/* config natgrid= (host KH1_HOST_NATGRID): 1 (the default) replays the cells it can, 0 walks every cell */
+/* config natgrid= (host KH1_HOST_NATGRID): 0 walks every cell; 1 replays the cells it can, a payload a batch, as the walk
+ * hands them on; 2 (the default since 0.0.31) as 1 with each run of batches between two DIRECTs handed on as one payload
+ * (their stubs as its records, the chain's matrix once) and one PATH1 mark counting them: what the GS worker's model and
+ * the GPU thread's ops get is the same (consecutive P0 payloads with one header and matrix join one op there), with one
+ * payload a run to read instead of one a batch (natgrid.h's notes, docs/native-plan.md "Stage 6, phase 2") */
 extern int kh1_natgrid;
 /* the watchdog's: cells replayed and their batches; cells walked, of them recorded (kept), not kept (a batch that was not
  * a natvbmap hit, a VIF code a replay does not make, the cell too long), and why a kept cell was walked (its words
  * changed, an entry gone, P0 not ready); the cache's resets */
+extern u32 kh1_natgrid_runs; /* natgrid=2: the payloads its replays handed on */
 extern u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_recorded, kh1_natgrid_unkept,
     kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_notready, kh1_natgrid_resets;
 
-/* what a replay hands on: a DIRECT's qwords, as the walk would (its PATH2 stream), and the PATH1 mark an MSCNT puts */
+/* what a replay hands on: a DIRECT's qwords, as the walk would (its PATH2 stream), and the PATH1 marks n MSCNTs put */
 typedef struct {
     void *ctx;
     void (*direct)(void *ctx, const u32 *q, u32 nqw);
-    void (*path1)(void *ctx);
+    void (*path1)(void *ctx, u32 n);
 } KH1NatGridOut;
 
 /* the cell at data (qwc qwords) replayed through o: 1 with *cl / *wl the STCYCL its words leave (the VU's set too) and

@@ -67,8 +67,9 @@
  *       natp15=0              with renderer=native, P15 (P11's records with the VU's polygon clipper: the Darkside and
  *                             other big models crossing the screen's edge) on its VU1 program (0.0.24; 1, the default,
  *                             draws it as P11's payload, the GPU clipping it)
- *       natgrid=0             0.0.30: every map cell walked as before; 1 (the default) replays an unfogged cell whose
- *                             batches were all natvbmap hits from what its last walk handed on (natgrid.h)
+ *       natgrid=0             0.0.30: every map cell walked as before; 1 replays an unfogged cell whose batches were all
+ *                             natvbmap hits from what its last walk handed on, a payload a batch; 2 (the default since
+ *                             0.0.31) a payload for each run of batches between two texture packets (natgrid.h)
  *       natp23=0              0.0.27: P2 / P3 (the fogged map strips and the cells' translucent layer: water, glass) back on
  *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
@@ -822,11 +823,14 @@ static int watchdog(SceSize args, void *argp) {
                 g[6] = kh1_natgrid_gone;
                 g[7] = kh1_natgrid_notready;
                 g[8] = kh1_natgrid_resets;
-                vlog("kh1-vita: natgrid=%d: %u map cells replayed (%u batches); %u walked, %u of them kept, %u not; kept cells "
+                extern u32 kh1_natgrid_runs;
+                static u32 r0;
+                vlog("kh1-vita: natgrid=%d: %u map cells replayed (%u batches, %u payloads); %u walked, %u of them kept, %u not; kept cells "
                      "walked: %u changed, %u an entry gone, %u P0 not ready; %u resets\n", kh1_natgrid, g[0] - g0[0],
-                     g[1] - g0[1], g[2] - g0[2], g[3] - g0[3], g[4] - g0[4], g[5] - g0[5], g[6] - g0[6], g[7] - g0[7],
+                     g[1] - g0[1], kh1_natgrid_runs - r0, g[2] - g0[2], g[3] - g0[3], g[4] - g0[4], g[5] - g0[5], g[6] - g0[6], g[7] - g0[7],
                      g[8] - g0[8]);
                 for (q = 0; q < 9; q++) g0[q] = g[q];
+                r0 = kh1_natgrid_runs;
             }
             if (kh1_vita_gputime) { /* 2026-10-31: the scenes' GPU time (gxm.c), by target kind */
                 static const char *const kn[KH1_GT_KINDS] = { "display", "Z as colour", "movie", "3D target", "slot capture",

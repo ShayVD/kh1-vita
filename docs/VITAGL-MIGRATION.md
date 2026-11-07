@@ -610,3 +610,21 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - **Teste no host** com o P0 real e as 260 células do `dh00_03.bin`: a reprodução de cada célula dá um fluxo **idêntico byte a byte** ao do walk a partir do mesmo estado (38 células), e uma célula alterada volta ao walk. Detalhes em `docs/native-plan.md` "Stage 6, phase 1".
 
 **Previsão:** as células P0 do mapa de `dh00_03` caem de ~500 para ~150–200 ms por janela na thread do jogo, se a maioria for guardada. O GS worker e a GPU recebem os mesmos ops; essa é a fase 2.
+
+### 0.0.30 no aparelho e a 0.0.31: o cache do natvb consertado e a fase 2 começando
+
+**O que o log da 0.0.30 mostrou:**
+- **Sem glitches.**
+- **No Dive,** quase todas as células do mapa foram reproduzidas, e o custo do mapa na thread do jogo caiu de 135–230 para 13–140 ms por janela. Mas esses trechos já estavam perto de 30 fps.
+- **Em `dh00_03`,** só ~20% dos lotes foram reproduzidos. O natvbmap errava sempre os mesmos ~2.300–2.900 lotes por janela, então as células grandes nunca eram guardadas.
+- **E as threads:** a GPU segue em ~2000 ms e o GS worker em 1700–1900 ms.
+
+**0.0.31:**
+- **A tabela de "segunda vista" do natvb,** que serve ao renderer B, ao P13 e ao natvbmap, passou de 1 posição por chave para 4 vias. No teste com o mapa `dh00_03`: 1.532 de 1.547 lotes aprendidos (antes ~345), e 246–251 de 260 células guardadas e reproduzidas.
+- **`natgrid=2` (padrão), a primeira parte da fase 2:** numa célula reproduzida, os lotes entre dois pacotes de textura viram um único payload e uma única marcação PATH1 com contagem. O GS worker e a thread da GPU chegam ao mesmo resultado, com ~45% menos payloads para processar nesse mapa. `natgrid=1` volta ao comportamento da 0.0.30.
+- **Teste no host:** a reprodução, comparada ao walk numa forma canônica, deu 0 diferenças em ~250 células, com o mesmo estado final.
+
+**Previsão para `dh00_03`:**
+- **thread do jogo:** o mapa P0 cai de ~500 para ~100–150 ms por janela;
+- **GS worker e GPU:** alívio menor, pelos payloads a menos;
+- **fps:** o ganho maior deve vir das próximas partes da fase 2 (um op por célula no worker, draws por sequência de textura).

@@ -78,6 +78,9 @@ extern u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
 int kh1_vu1_grid_ready(void);
 const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt);
 void kh1_vu1_grid_draw(const void *e, u32 tw);
+/* 0.0.31 (natgrid=2): n batches with nothing between, as n kh1_vu1_grid_draw calls leave the VU, handed over as one
+ * payload: their stubs as its records (each its own sequence number), the chain's matrix once */
+void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n);
 extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
