@@ -485,3 +485,57 @@ O log da 0.0.24 (369 janelas, do título à cena `xa_di_1030_E` depois do Dive) 
 3. **Escritas da CPU no slot capture (~180 ms nas lutas).** Pular os blocos inalterados (docs/native-plan.md, "The stores are not the price").
 4. **P3 nativo (estágio 3, ~190 ms na `xa_di_1030_E`) e P0 (~150 ms).**
 5. **Código do jogo (~600–760 ms; estágio 9: NEON nas funções quentes).**
+
+### Como o port transforma o jogo em quadros, e por que o fps cai (log da 0.0.25 no aparelho, e a 0.0.26)
+
+**A arquitetura.** No PS2, cada quadro do KH1 passa por três chips. O EE roda o jogo e monta listas de DMA. O VU1 transforma os vértices com microprogramas (P0, P3, P13, P18…). O GS rasteriza. No Vita, essas etapas viram três threads em linha de montagem, e a GPU do Vita faz o papel do GS:
+
+| Thread (núcleo) | O que faz por quadro | Custo cresce com |
+|---|---|---|
+| **Jogo** (0) | O código C do jogo (lógica, câmera, esqueletos ~500–800 ms a cada 2 s), o walk das listas de DMA (VIF1/GIF) e, no lugar do VU1, os programas: nativos (P0/P4, P11/P15, P18, P13 em C, que entregam um payload para a GPU transformar) ou ainda emulados (P1, P2, P3, P10, traduzidos instrução por instrução, ~60–90 ns por par de instruções VU). | lotes de malha (cada run de programa), vértices skinned (P13) |
+| **GS worker** (1) | Recebe o que o walk produz: pacotes GIF dos programas emulados (decodificados registro a registro), uploads de imagem (texturas que o jogo reenvia todo quadro, ~1 MB por quadro nas Ilhas), CLUTs e buscas de textura, e repassa os payloads nativos. | pacotes, imagens, texturas |
+| **GPU** (2) | Grava os comandos (`r_nat_dir`/`r_nat_dend` montam e juntam os draws nativos, `r_strip` os do caminho GS) e os submete ao vitaGL: cenas, texturas, uniforms e `glDraw*` (~20 µs por draw). | draws, trocas de textura e estado, cenas |
+
+Cada thread trabalha no quadro seguinte enquanto a próxima termina o anterior. O quadro sai no ritmo da **mais lenta**. Para 30 fps, cada uma tem ~33 ms por quadro, ou seja ~2000 ms numa janela de 2 s menos a margem. Acima disso o jogo perde a vez do vblank. Quando uma thread enche, as outras passam a esperá-la (`waiting for the GS worker`, `waiting for the GPU thread`).
+
+**Por que cai "sem muitos detalhes" (tutorial, `dh01`).** As janelas a 30 fps e as a 22–24 fps têm o mesmo cenário. A diferença é o **P13**, o modelo detalhado e skinned do Sora que o jogo usa com a câmera perto:
+
+| Janela | fps | Thread do jogo | P13 | Outros programas |
+|---|---|---|---|---|
+| quadro 4608 | 29,8 | 1583 ms | 0 | P0 260, P18 154 |
+| quadro 6692 | 22,4 | 1741 ms | **730 ms** (10.250 runs, 455 mil vértices, 143 mil somados na CPU) | P0 62 |
+
+O P13 sozinho leva ~37% da thread do jogo. O mesmo quadro passa a custar ~39 ms nessa thread, e o resto espera. O custo é do personagem, não do cenário.
+
+**Por que Destiny Islands despenca (`xa_di_1030_E`).** As três threads ficam cheias ao mesmo tempo:
+- jogo ~1800 ms;
+- GS worker 1500–2000 ms;
+- GPU 1800–2000 ms.
+
+O que derruba de 16 para 9 fps é o volume. Quando a câmera enquadra mais da ilha, os lotes do mapa por quadro vão de ~290 para ~1350. Cada lote paga um custo fixo em todas as threads:
+
+| Por janela de 2 s (quadro 31218, 9 fps, 19 quadros) | |
+|---|---|
+| Thread do jogo | P3 360 ms (o mar/reflexo, 4,2 M pares VU emulados), P0 328 ms (25.573 lotes, ~13 µs cada mesmo vindo do cache), walk do VIF ~370, código do jogo 462 |
+| GS worker | blocos 446, buscas de textura 352 (13.579), payloads nativos 288, kicks do P3 272, espera pela GPU 141 |
+| GPU | ~18.300 draws (~960 por quadro, 21 µs cada no vitaGL: 382 ms), gravação dos nativos ~650 ms, `r_strip` 170 (a saída do P3 emulado), trocas de textura/estado ~13 mil de cada |
+
+Não há um único culpado: Destiny Islands precisa de várias reduções de custo por lote e por draw. Elas estão na ordem abaixo.
+
+**0.0.26:**
+- **`matdedup=1` (padrão; `vitagl.c`):**
+  - **O problema:** todo draw nativo chamava `glUniform4fv` com as matrizes, e qualquer `glUniform` faz o vitaGL copiar o bloco **inteiro** de uniforms do programa (~2,2 KiB, quase todo `u_m[128]`) para a memória da GPU no draw seguinte.
+  - **A mudança:** cada programa agora guarda as matrizes que já tem por slot e não as envia de novo. Draws seguidos de um mesmo objeto do mapa (a mesma matriz, só a textura muda) deixam de copiar o bloco.
+  - **O log ganha** `native matrices N set, N kept (matdedup=1); N draws with a uniform upload` na linha `gpu ops:`. Esse contador mostra quantos draws ainda pagam a cópia.
+  - **Uniform buffers (UBO)** tirariam a cópia de vez. Hoje eles derrubariam o segundo boot: o cache de shaders do vitaGL (`unserialize_shader`) não restaura a lista de blocos de uniform, e o link desreferencia um ponteiro nulo. Por isso ficam para uma correção no fork do vitaGL.
+- **P13, `nd13_getq`:** o produto `Q = M_ref⁻¹ × M_i`, em double, ~34 mil por janela no tutorial, passa a somar as quatro linhas de uma coluna lado a lado. Antes era uma cadeia de 16 multiplicações-somas dependentes, e o VFP do A9 espera a latência de cada uma. A ordem das somas em cada elemento é a mesma: 2 milhões de produtos aleatórios deram bits idênticos com `-ffp-contract=off`, e `vu1p13w_test` passa (4000 runs, 0 diferenças).
+- **`glUniform1i` do sampler:** passa a ser chamado uma vez por programa, não a cada troca de programa.
+
+**Próximos alvos, por ganho estimado:**
+1. **Destiny Islands, thread da GPU:**
+   - **UBO para as matrizes:** corrigir `serialize_shader`/`unserialize_shader` no fork do vitaGL para guardar os blocos, e trocar `u_m` por `uniform KH1Mats { float4 u_m[128]; } : BUFFER[0]`, com o anel de uniforms copiado uma vez por quadro e `glBindBufferRange` por draw.
+   - **Agrupar os lotes opacos do mapa por textura** dentro de um passe com Z, para cortar draws e trocas de estado.
+2. **Destiny Islands, P3 nativo (estágio 3):** o P2 com névoa por vértice (`F = clamp(A + B/w)`) e os três modos de UV (fixo, rolagem por `qw(15+n)`, mapa de reflexo `0x11`). Tira ~300 ms da thread do jogo, ~270 do worker (kicks) e ~170 da GPU (`r_strip`) nas janelas de 9 fps.
+3. **Custo fixo por lote P0:** medir e cortar o caminho do lote em cache (despacho, walk do VIF, entrega do payload). Hoje são ~13 µs por lote para ~1–2 µs de trabalho útil.
+4. **P13:** o resto dos ~1,3 µs por vértice. Precisa de uma medição por parte no aparelho (o Mac não roda o jogo em `-m32`).
+5. **Código do jogo** (estágio 9).

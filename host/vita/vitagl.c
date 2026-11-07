@@ -831,15 +831,28 @@ typedef struct {
     u8 um_ok[KH1_NAT_MATS + 1];
     f32 uv[7][4];
     u32 uok;
+    /* 0.0.26 (matdedup): the native matrices this program holds (u_m by slot), mvalid the slots set */
+    f32 (*mlast)[16];
+    u32 mvalid;
+    u8 samp_set;
 } Program;
 int kh1_vita_unidedup = 1;
 volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
+/* 0.0.26 (matdedup=1, the default): a native draw's matrices left out when the program already holds the same ones in
+ * those u_m slots (GL keeps a program's uniforms).  vitaGL copies a program's whole default uniform buffer (~2.2 KiB with
+ * u_m[128]) into GPU memory at each draw after any glUniform, so a draw that sets nothing copies nothing: the 0.0.25 log's
+ * Destiny Islands had ~18,000 draws a window at ~21 us each, a map object's batches drawn one texture at a time with the
+ * same matrix.  uni_draws counts the draws that still made vitaGL copy it (a uniform set, or a program switch) */
+int kh1_vita_matdedup = 1;
+volatile u32 kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws;
+static int uni_dirty;
 static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
     if (kh1_vita_unidedup && p->uok >> slot & 1 &&
         !memcmp(p->uv[slot], v, 16)) {
         kh1_vita_uni_kept++;
         return;
     }
+    uni_dirty = 1;
     glUniform4fv(loc, 1, v);
     memcpy(p->uv[slot], v, 16);
     p->uok |= 1u << slot;
@@ -1536,8 +1549,12 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 if (st_prog != prog->id) {
                     glUseProgram(prog->id);
-                    glUniform1i(prog->sampler, 0);
+                    if (!prog->samp_set) { /* GL keeps it: once a program */
+                        glUniform1i(prog->sampler, 0);
+                        prog->samp_set = 1;
+                    }
                     st_prog = prog->id;
+                    uni_dirty = 1; /* vitaGL copies the new program's uniforms at its first draw */
                 }
                 if (st_pk != pk || st_z != zbound) {
                     pipeline(pk, zbound);
@@ -1570,15 +1587,35 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 for (q = 0; q < 4; q++)
                     uni4(prog, 3 + q, prog->u[q], u + q * 4);
                 if (c->nmat) {
-                    u32 lo = k ? k->mlo : 0;
-                    if (!prog->um_ok[lo]) {
-                        char name[32];
-                        snprintf(name, sizeof name, "u_m[%u]", lo * 4);
-                        prog->um[lo] = glGetUniformLocation(prog->id, name);
-                        prog->um_ok[lo] = 1;
+                    u32 lo = k ? k->mlo : 0, nm = c->nmat > lo ? c->nmat - lo : 0,
+                        want = nm >= 32 ? ~0u : ((1u << nm) - 1u) << lo;
+                    const f32 *src = (const f32 *)(ub + c->moff);
+                    if (kh1_vita_matdedup && prog->mlast && nm && lo + nm <= KH1_NAT_MATS &&
+                        (prog->mvalid & want) == want && !memcmp(prog->mlast[lo], src, nm * 64u))
+                        kh1_vita_mat_kept++;
+                    else {
+                        if (!prog->um_ok[lo]) {
+                            char name[32];
+                            snprintf(name, sizeof name, "u_m[%u]", lo * 4);
+                            prog->um[lo] = glGetUniformLocation(prog->id, name);
+                            prog->um_ok[lo] = 1;
+                        }
+                        glUniform4fv(prog->um[lo], nm * 4, src);
+                        uni_dirty = 1;
+                        kh1_vita_mat_set++;
+                        if (kh1_vita_matdedup && nm && lo + nm <= KH1_NAT_MATS) {
+                            if (!prog->mlast)
+                                prog->mlast = (f32 (*)[16])malloc(KH1_NAT_MATS * 64u);
+                            if (prog->mlast) {
+                                memcpy(prog->mlast[lo], src, nm * 64u);
+                                prog->mvalid |= want;
+                            }
+                        }
                     }
-                    glUniform4fv(prog->um[lo], (c->nmat - lo) * 4,
-                                 (const f32 *)(ub + c->moff));
+                }
+                if (uni_dirty) {
+                    kh1_vita_uni_draws++;
+                    uni_dirty = 0;
                 }
                 if (k && k->xv) {
                     GLuint ebo = k->xi32 ? ring_vbo : native_vbo;

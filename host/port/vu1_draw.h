@@ -962,14 +962,29 @@ static const f32 (*nd13_getq(Nd13Ws *ws, u32 id))[4] {
         u32 r, c, k;
         kh1_vu1_nd13_qs++;
         nd13_f_of(ws, id);
-        for (c = 0; c < 4; c++)
-            for (r = 0; r < 4; r++) {
-                double a = 0.0;
-                if (id == (u32)ws->ref) a = r == c;
-                else
-                    for (k = 0; k < 4; k++) a += ws->inv[ws->ref][r][k] * (double)ws->f[id][c][k];
-                ws->q[id][c][r] = (f32)a;
+        if (id == (u32)ws->ref) {
+            for (c = 0; c < 4; c++)
+                for (r = 0; r < 4; r++) ws->q[id][c][r] = r == c ? 1.0f : 0.0f;
+        } else {
+            /* 0.0.26: the four rows of a column summed side by side (four chains of double multiply-adds, not one
+             * chain of sixteen: the A9's VFP waits out each one's latency), each element still 0 + p0 + p1 + p2 + p3
+             * in that order, so the same bits as before (the tutorial's P13 runs: ~34,000 of these a window) */
+            const double (*iv)[4] = (const double (*)[4])ws->inv[ws->ref];
+            for (c = 0; c < 4; c++) {
+                double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
+                for (k = 0; k < 4; k++) {
+                    const double fk = (double)ws->f[id][c][k];
+                    a0 += iv[0][k] * fk;
+                    a1 += iv[1][k] * fk;
+                    a2 += iv[2][k] * fk;
+                    a3 += iv[3][k] * fk;
+                }
+                ws->q[id][c][0] = (f32)a0;
+                ws->q[id][c][1] = (f32)a1;
+                ws->q[id][c][2] = (f32)a2;
+                ws->q[id][c][3] = (f32)a3;
             }
+        }
         ws->have_q |= 1u << id;
     }
     return (const f32 (*)[4])ws->q[id];
