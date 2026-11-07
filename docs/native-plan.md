@@ -1139,6 +1139,22 @@ and w_load_big less; the `texblk=` line's "stored" KiB should be near 0 in the m
 copies avoided. Then `texcheck=1` once for correctness (differ 0). If the worker drops well below the game thread
 (~1.6 s) the frame rate will still not move: the step after this is stage 7 itself.
 
+**Measured on the Vita** (2026-11-07, VPK 0.0.25, dive_en.txt, `vu1=1 renderer=native wide=1 frames=23600`, as
+0.0.26's a1-default; runtime/hw-0.0.25). GS worker busy, ms a 2 s window, off -> `p2join=1` only -> both (the defaults):
+
+| Frames | Worker | w_qwords | w_load_big | w_block |
+|---|---|---|---|---|
+| map 4.2k-6.6k | 1514 -> 1400 -> 1171 (-23 %) | 442 -> 285 -> 201 | 205 -> 185 -> 32 | 406 -> 418 -> 325 |
+| map 7.7k-9k | 1502 -> 1387 -> 1185 (-21 %) | 443 -> 285 -> 191 | 234 -> 190 -> 29 | 400 -> 377 -> 255 |
+| fights 10k-11.5k | 1234 -> 1197 -> 1116 (-10 %) | 132 -> 117 -> 87 | 129 -> 134 -> 13 | 705 -> 688 -> 657 |
+
+The game thread's wait for the worker in the first map window: 117 -> 62 -> 35 ms a window (the others were already
+~0-20). The game thread itself (~1.5 s) and the vblank wait barely move: the frame rate is not the worker's yet, as
+expected. The off run was cut at frame 21,660 by a hand on the Vita, after every window above. `texcheck=1` on the
+Vita runs at ~3 fps (every texture decoded again on the worker; the game thread waits 1,986 ms of 2,000): stopped at
+frame 2,160 with 45,294 textures checked, 0 differ. Vita3K's texcheck (to 9,000) and the host's (to 11,600) cover
+the rest.
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
