@@ -970,6 +970,22 @@ entry (103,139 two-bone, 66,502 four-bone; 242 / 143 entries) and leaves 19,418 
 four-bone (385 entries). Joins: 431 K joined / 112 K after another command, 10 K another state, 67 K a home before the
 end (natvb13=3: 438 K / 112 K, 0, 70 K). Check mode: 188,946 cacheable runs walked, 0 differed, 0 clip positions off.
 
+**Vita (2026-11-07, VPK 0.0.27 = this branch merged with main, hw_run.sh `renderer=native pad=dive_en.txt
+frames=11600`, natvb13 0 / 2 / 0 / 2 alternating)**: all four runs reach frame 11,600, 0 bad DMA sends, the picture
+samples (non-black counts) the same in all four. Per 2-second window (the two runs of each setting averaged):
+
+| frames | natvb13=0 pictures / game thread / P13 / GPU thread | natvb13=2 | draws for the range |
+|---|---|---|---|
+| Dive 3,200-4,100 | 48.9 / 1,786 ms / 834 ms / 1,349 ms | 55.9 / 1,654 / 516 / 1,522 | 50.3 K -> 75.6 K |
+| Dive 6,700-7,600 | 51.0 / 1,796 / 807 / 1,335 | 57.6 / 1,688 / 524 / 1,486 | 44.1 K -> 65.1 K (a2) |
+| fights 8,900-10,200 | 50.1 / 1,800 / 798 / 1,355 | 56.9 / 1,666 / 467 / 1,483 | 69.0 K -> 98.3 K |
+| whole run (11,600 frames) | 109 windows | 105.5 windows | 537 K -> 614 K |
+
+So natvb13=2 gives ~13 % more pictures a second where P13 draws (the range takes 8 windows instead of 9, 12 instead
+of 13.5), P13's game-thread time falls ~40 %, and the GPU thread takes ~10 % more (draws +45-50 % in those ranges;
+it stays under the game thread). The two runs of each setting agree within ~2 %. Next: make natvb13=2 the default
+after a manual play check; natvb13=3 not run.
+
 **To A/B on the Vita** (hw_run.sh, `renderer=native pad=dive_en.txt frames=11600`, `natvb13=0` then `natvb13=2`; then
 `natvb13=3` if 2 gains): the windows with P13, Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200. Read the
 `vu1 programs` P13 time and the game thread's line (expected: P13 ~600 ms a 2 s window -> ~250, the game thread
