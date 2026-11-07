@@ -1369,6 +1369,91 @@ stores).
 The worker lost ~130 ms a window in the map; the frame rate did not move, since the game thread (~1.6 s) and the GPU
 thread (~1.47 s) are close behind. Next on the worker: w_qwords and w_block (~420 ms each in the map).
 
+### PATH2's split images joined, and kept blocks copied when read (2026-11-07, config.txt `p2join=1`, `kblazy=1`)
+
+**Where w_qwords and w_block went.** The p2same build's hardware A/B (branch claude/path2-image-same, Dive to 11,600,
+p2same=0 then 1, unmerged) showed no change: w_qwords 439 / 440 ms a window in the map. Its `texblk=` lines say why:
+with p2same=0 the map's GIF images are all kept-block or same-bytes hits (0 KiB stored), and with p2same=1 the
+**~13 MB a window still stored are PATH2's** (w_qwords), at ~50 MB/s, with 0 kept-block misses and 0 kept: the PATH2
+images never reach the whole-packet paths. The host's `KH1_HOST_IMGLOG=1` (en.iso, dive_en.txt, frames 4,500-4,700)
+shows them: CT32 64 x 128, 128 x 128 and 128 x 64 at 0x3600, each with its 16 x 16 CLUT at 0x3A00, the same few
+textures several times a picture (one 128 x 128 three times in frame 4,601), and **every one in pieces of 1,023, 1,024,
+..., 1 qwords**. The pieces are the GS queue's: a joined op is published every 16 KiB (gsqueue.c `PUBLISH`), and after
+a publish the next DIRECT chunk starts a new op. So img_piece saw `whole` 0 and stored every byte. The GIF channel's
+images (w_block) were already hits, at ~52 MB/s: their remaining cost is the kept blocks' copy into GS memory (and the
+source hash), not a store.
+
+**p2join** (dmawalk.c `direct_qwords`, gsqueue.h `kh1_gsq_hold`): while the walker's own count of the PATH2 stream says
+an IMAGE packet of up to 256 KiB is still coming, the put holds the publish (up to a quarter of the ring), so the
+packet reaches the worker as one op and img_piece takes it whole: the same-bytes skip, the kept blocks and
+kh1_gsmem_image_kept now apply to PATH2. No copy is added. `p2join=0` (host `KH1_HOST_P2JOIN=0`) publishes as before.
+
+**kblazy** (gsmem.c `lz_*`): a kept-block hit (kb_apply, also biggen's) sets each block's page stamp, version, drawn
+bits and content hash as the copy would, but leaves its 256 bytes waiting (`lz_s[b]`: the kb_pool slot). Whatever
+reads or stores those bytes copies them in first: a store into the upload's pages (kh1_gsmem_image), a pixel, block or
+rectangle read (so tex_read's decodes and the 8-bit CLUT load), clut_kept's compare, the raw words and their in-place
+compare, a block hashed for a signature, a local copy, a sprite, kh1_gsmem_read_tex, the kept pool's restart and the
+frame copy (kh1_gsmem_snap_take, so the GPU thread always reads every byte). A block streamed over again before then
+(the slot at 0x3600's A, B, A) is never copied. "Changed" is decided as kb_put decides it (the hashes when the block's
+is known, else its bytes compared, not stored), so stamps and versions move exactly as before. Textures over TB_MAX
+blocks (the 256 x 256 T8 over the PATH2 uploads' pages) get a signature from all the blocks of their pages, so their
+stamp misses hit by hashes instead of a raw compare that would copy the blocks in. `kblazy=0` (host
+`KH1_HOST_KBLAZY=0`) copies at once; the GPU frame on the worker (the frame copy failed) turns it off.
+
+**texcheck** (pipes.c `tex_check`, config.txt `texcheck=1`, host `KH1_HOST_TEXCHECK=1`): every texture a lookup hands
+the GPU (the cache's answer, or the last lookup's again under texskip) is compared with gsmem's decode of the same
+TEX0 (tex_read, which copies any waiting block in first). The Vita prints `kblazy=N p2join=N: K kept blocks left to
+copy, C copied when read, F flushes of all; texcheck=N: T textures checked, D differ` a window; the host the same at
+the end. It is slow (a decode a lookup), and it copies waiting blocks in, so measure with it off.
+
+**Checked**:
+- tests/host/gsfast_test.c: textures streamed through slots that share pages (CT32 / Z32 / T8 / T4) with draws, pixel
+  writes, single-pixel and block reads, CLUT loads, raw words, signatures, rectangle reads and the frame copy between:
+  kblazy 0 and 1 give the same answer at every read and the same pixels, marks, stamps, targets and signatures; a
+  directed case leaves a CLUT's blocks waiting through several pool restarts. A second build with a small kept pool
+  (`-DKB_BLKS=1024`, `gsfast_test lz`, 38 restarts) runs it too. Each of these fails when its flush is removed: the
+  rectangle read's, the CLUT load's, the frame copy's, the pool restart's. NEON and plain C (arm64 clang, x86).
+- Host (en.iso, dive_en.txt, the gxmcheck binary in the Vita's order: `KH1_HOST_TRACE=2 KH1_HOST_GSQ=1
+  KH1_HOST_GSQ_CHECK=50 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1`, to frame
+  11,600: the title, the menus, the Dive's map stretches and its first fights), `KH1_HOST_P2JOIN=0 KH1_HOST_KBLAZY=0`
+  against the defaults: **all 232 GS worker digests (state and memory) identical**, the same 361,960 texture lookups and
+  227 decodes. With the switches on: 123,555 uploads from kept blocks (118,612 off), 8.6 M blocks left to copy and
+  5.3 M copied when read (38 % never), the texture cache's 7,778 raw hits all signature hits (52,479 -> 60,257), and
+  blocks hashed at a lookup 192,626 -> 11,511. With `KH1_HOST_TEXCHECK=1 KH1_HOST_TEXVERCHECK=1` on top: the same 232
+  digests, **329,597 textures checked against GS memory's decode, 0 differ**, and every signature hit's words compared
+  with the entry's, 0 wrong. The GPU pictures (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same
+  order with `KH1_HOST_GSQ_CHECK=250`, to 11,600): **all 92 target hashes (display and 3D, 46 checkpoints) identical**,
+  and that run's 46 digests too. (The 32-bit host binary runs under qemu-i386 in the kh1fast colima VM; with the GPU
+  stand-in it is ~5-20x slower than the digest runs, so those cover the long ranges.)
+- Vita3K (one build, dive_en.txt, renderer=native): `texcheck=1` to frame 9,000: every window 0 textures differ
+  (~2,100-2,700 checked a window). Without it, to 11,600 with the switches on and off: both reach the end; in the map
+  (frame ~5,000) PATH2's stores fall from ~14.5 MB a window to 5-130 KiB (all kept-block or same-bytes hits now), and
+  ~113,000 blocks a window are left waiting, of which ~75,000 are copied in later (a third never are). Vita3K's times
+  are not the Vita's.
+
+**To measure on the Vita** (VPK 0.0.25, `hw_run.sh` dive_en.txt `frames=11600`, one run each of `p2join=0 kblazy=0`,
+`p2join=1 kblazy=0`, and the defaults; windows map 4.2k-6.6k and 7.7k-9k, fights 10k-11.5k): w_qwords (~440 ms now)
+should drop most (its stores become a source hash and metadata), w_block's images (~170 ms of kept-block copies)
+and w_load_big less; the `texblk=` line's "stored" KiB should be near 0 in the map, and the kblazy line gives the
+copies avoided. Then `texcheck=1` once for correctness (differ 0). If the worker drops well below the game thread
+(~1.6 s) the frame rate will still not move: the step after this is stage 7 itself.
+
+**Measured on the Vita** (2026-11-07, VPK 0.0.25, dive_en.txt, `vu1=1 renderer=native wide=1 frames=23600`, as
+0.0.26's a1-default; runtime/hw-0.0.25). GS worker busy, ms a 2 s window, off -> `p2join=1` only -> both (the defaults):
+
+| Frames | Worker | w_qwords | w_load_big | w_block |
+|---|---|---|---|---|
+| map 4.2k-6.6k | 1514 -> 1400 -> 1171 (-23 %) | 442 -> 285 -> 201 | 205 -> 185 -> 32 | 406 -> 418 -> 325 |
+| map 7.7k-9k | 1502 -> 1387 -> 1185 (-21 %) | 443 -> 285 -> 191 | 234 -> 190 -> 29 | 400 -> 377 -> 255 |
+| fights 10k-11.5k | 1234 -> 1197 -> 1116 (-10 %) | 132 -> 117 -> 87 | 129 -> 134 -> 13 | 705 -> 688 -> 657 |
+
+The game thread's wait for the worker in the first map window: 117 -> 62 -> 35 ms a window (the others were already
+~0-20). The game thread itself (~1.5 s) and the vblank wait barely move: the frame rate is not the worker's yet, as
+expected. The off run was cut at frame 21,660 by a hand on the Vita, after every window above. `texcheck=1` on the
+Vita runs at ~3 fps (every texture decoded again on the worker; the game thread waits 1,986 ms of 2,000): stopped at
+frame 2,160 with 45,294 textures checked, 0 differ. Vita3K's texcheck (to 9,000) and the host's (to 11,600) cover
+the rest.
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is

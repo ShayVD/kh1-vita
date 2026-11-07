@@ -84,6 +84,14 @@ extern u32 kh1_gsmem_kb_hits, kh1_gsmem_kb_same, kh1_gsmem_kb_blocks, kh1_gsmem_
  * generation whose pages were stored to since copies its kept blocks in instead of storing those pages' pixels); the
  * uploads done that way and their blocks, the part stores still made, and the uploads those kept */
 extern int kh1_gsmem_biggen;
+/* 2026-11-07 (docs/native-plan.md "Kept blocks copied when read"): 0 (config kblazy=0, host KH1_HOST_KBLAZY=0) copies a
+ * kept-block upload's blocks at once, as before; 1, the default: each block's stamp, version and hash are set at once
+ * and its bytes copied in only when something reads or stores them (the next frame's copy at the latest), so a block
+ * streamed over again before that is never copied.  Counts: blocks left to copy, blocks copied, flushes of all.
+ * kh1_gsmem_lz_off copies every waiting block in and turns it off (the GPU frame then reads GS memory itself) */
+extern int kh1_gsmem_kblazy;
+extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
+void kh1_gsmem_lz_off(void);
 extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the
  * Vita's target uploads (host/vita/gxm.c) take the words an upload wrote, whatever its PSM */

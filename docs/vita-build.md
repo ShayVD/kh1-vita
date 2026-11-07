@@ -2397,3 +2397,7 @@ texture data, sent by reference) on the worker's core. Worth checking next: whet
 memory (a larger or earlier prefetch, or hashing on the game thread at send time, where the bytes were just read or
 written, and passing the hash with the op as gsimage.c's large uploads pass a generation), and the worker's
 preemptions by the sound threads on core 1 (~300 a window), which the per-piece clock counts as image time.
+
+**2026-11-07**: the kept blocks' copies now wait until something reads or stores those bytes (`kblazy=1`), and PATH2's
+IMAGE packets reach the worker whole so these paths apply to them too (`p2join=1`); see docs/native-plan.md "PATH2's
+split images joined, and kept blocks copied when read".

@@ -158,6 +158,14 @@
  *       texblk=0              no stored-block cache (as before 2026-11-04); 1, the default: a whole-block upload's
  *                             blocks kept by a hash of its bytes and copied in when those bytes come again
  *                             (host/null/gsmem.c kb_*: Select World's textures streamed through one slot)
+ *       p2same=0              PATH2's image qwords stored as they come (as before 2026-11-06); 1, the default: a whole
+ *                             IMAGE packet there skipped when it brings the same bytes again (dmawalk.c img_piece)
+ *       p2join=0              PATH2's IMAGE packets reach the GS worker in 1,024-qword pieces (as before 2026-11-07); 1,
+ *                             the default: whole (gsqueue.h kh1_gsq_hold), so p2same and the kept blocks apply to them
+ *       kblazy=0              an upload from kept blocks copies them at once (as before 2026-11-07); 1, the default:
+ *                             their bytes are copied only when something reads or stores them (gsmem.c lz_*)
+ *       texcheck=1            debug: every texture handed to the GPU compared with GS memory's decode (slow; the
+ *                             watchdog's kblazy line counts the textures that differ); 0, the default: none
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
@@ -1068,6 +1076,21 @@ static int watchdog(SceSize args, void *argp) {
                         tk0 = kh1_gsmem_kb_keeps;
                         tr0 = kh1_gsmem_kb_resets;
                     }
+                    { /* 2026-11-07: kept blocks copied when read (gsmem.c lz_*, kblazy=), PATH2 packets whole (p2join=),
+                       * and the texture check (pipes.c tex_check, texcheck=) */
+                        extern int kh1_pipes_texcheck;
+                        extern u32 kh1_pipes_tc_n, kh1_pipes_tc_bad;
+                        static u32 lb0, lc0, lf0, cn0, cb0;
+                        vlog("kh1-vita: kblazy=%d p2join=%d: %u kept blocks left to copy, %u copied when read, %u flushes "
+                             "of all; texcheck=%d: %u textures checked, %u differ\n", kh1_gsmem_kblazy, kh1_dma_p2join,
+                             kh1_gsmem_lz_blocks - lb0, kh1_gsmem_lz_copied - lc0, kh1_gsmem_lz_flushes - lf0,
+                             kh1_pipes_texcheck, kh1_pipes_tc_n - cn0, kh1_pipes_tc_bad - cb0);
+                        lb0 = kh1_gsmem_lz_blocks;
+                        lc0 = kh1_gsmem_lz_copied;
+                        lf0 = kh1_gsmem_lz_flushes;
+                        cn0 = kh1_pipes_tc_n;
+                        cb0 = kh1_pipes_tc_bad;
+                    }
                     bn0 = kh1_dma_blk_n;
                     bq0 = kh1_dma_blk_qw;
                     in0 = kh1_dma_img_n;
@@ -1356,6 +1379,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "t4band") == 0) kh1_gsmem_t4band = atoi(v);
     else if (strcmp(line, "texblk") == 0) kh1_gsmem_texblk = atoi(v);
     else if (strcmp(line, "biggen") == 0) kh1_gsmem_biggen = atoi(v);
+    else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
+    else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
+    else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
+    else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */
         static char pad[160];

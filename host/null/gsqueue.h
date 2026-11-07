@@ -19,6 +19,10 @@ int kh1_gsq_start(u32 bytes);
  * caller may change it at once.  An op put right after one of the same fn and args, still unpublished,
  * joins it (fn then sees both ops' data as one).  Runs fn at once when the queue is off. */
 void kh1_gsq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 nqw);
+/* 2026-11-07 (docs/native-plan.md "PATH2's split images joined"): set by the producer while a joined op's data is a
+ * GIF IMAGE packet still coming (dmawalk.c direct_qwords, config p2join=): the op is not published every few KiB, so
+ * it reaches the worker whole (up to a quarter of the ring) */
+extern int kh1_gsq_hold;
 /* the same with data of any length (copied, then padded with zeros to whole qwords; never joined): fn
  * reads the length from its arguments */
 void kh1_gsq_put_bytes(KH1GsqFn fn, const u32 *args, u32 nargs, const void *data, u32 bytes);

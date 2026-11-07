@@ -412,6 +412,26 @@ A/B no aparelho, `dive_en.txt` ou `fight_en.txt`, frames 13000–16200 e 18200�
 3. `gxmrings=4`: `end` e `draw`.
 4. `attrcache=0` contra o padrão: `draw` em `gpu ops:`.
 
+### 0.0.23 no aparelho e 0.0.26: `rtscenes=8` passa a ser o padrão
+
+Execuções sem ninguém no Vita (`tools/vita/hw_run.sh`, VPK 0.0.23, `dive_en.txt` até o frame 23600, `vu1=1 renderer=native wide=1`), 11 no total, alternando os pares. A rota do `dive_en.txt` não se repete exatamente no aparelho: em algumas execuções a luta perto do frame 19800 acaba antes e o jogo fica a 30 quadros/s até ~22600. Por isso as médias de 18200–23400 enganam; a tabela usa os trechos em que todas as execuções estão na mesma luta lenta. Médias por janela de 2 s:
+
+| Execução | 13000–16200 | 18200–19250 | 22650–23300 | `end` nas lutas lentas (ms por janela) | Thread do jogo |
+|---|---|---|---|---|---|
+| `rbjoin=0 rbcache=0` (caminho anterior), 2× | 25,7 / 25,7 | 16,7 / 16,7 | 16,2 / 17,0 | ~480–520 | ~1.180 ms |
+| padrões 0.0.23, 3× | 27,0 / 27,7 / 27,7 | 19,0 / 17,6 / 20,7 | 17,8 / 16,8 / 17,9 | ~270–500 | ~1.230–1.490 ms |
+| `gxmrings=4` | 27,4 | 17,1 | 17,5 | ~490 | ~1.240 ms |
+| `attrcache=0` | 27,5 | 17,3 | 17,4 | ~490 | ~1.250 ms |
+| **`rtscenes=8`**, 3× | 27,7 / 27,7 / 27,7 | **23,9 / 21,9 / 23,6** | **21,5 / 21,4 / 22,1** | **38–66** | ~1.550–1.750 ms |
+
+- **Padrões da 0.0.23 contra o caminho anterior:** ganham em todas as comparações, mas pouco: +1,6 quadros/s em 13000–16200 (tempo de `pal readback` ~35% menor, metade das cenas do 3D, ~10% menos tempo submetendo na thread da GPU) e +0,5–1 nas lutas lentas.
+- **`rtscenes=8`:** o tempo de `end` (`sceGxmEndScene`) nas lutas lentas cai de ~480 ms por janela para 40–60 ms, e os quadros/s sobem ~5. O fim de cena esperava pela GPU porque o render target do 3D (e da off-screen e do slot capture) tinha `scenesPerFrame` 1. Com isso a thread do jogo passa a ser a mais ocupada (~1.550–1.750 ms por janela) e a thread da GPU sobe para ~1.400–1.780 ms (mais quadros). **Passa a ser o padrão na 0.0.26**; `rtscenes=1` volta ao padrão do vitaGL.
+- **`gxmrings=4` e `attrcache=0`:** sem diferença mensurável. `attrcache` continua ligado e `gxmrings` continua 1.
+- A execução `rtscenes=8 gxmrings=4` chegou ao frame 23340 (21,8 e 21,7 quadros/s nos dois trechos) e então o Vita parou de responder na rede; não dá para dizer se foi o jogo ou o vitacompanion (que já travou antes com consultas por FTP durante o jogo).
+- Sem capturas no aparelho: a conferência de imagem do `rtscenes=8` é a do Vita3K (idêntica byte a byte, acima).
+
+Logs: `runtime/hw-0.0.23/` (fora do Git).
+
 No merge desta branch com a 0.0.24, as duas implementações se juntaram: o `rtscenes=` passou a ser lido só pelo `ring_config` do `vgl_ui.c` (junto com `gxmrings=` e `parambuf=`), com padrão 8, e o `early_key` do `main.c` saiu. O `pal readback` NEON da 0.0.24 (abaixo) deu lugar ao `rbcache`/`rbjoin`, que já copia as linhas inteiras, pula as repetições e não encerra a cena.
 
 ### 0.0.23 no aparelho: a GPU deixou de esperar; o gargalo passou para o P15 e as texturas, e a 0.0.24
