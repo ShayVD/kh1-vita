@@ -684,3 +684,15 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 **0.0.33:**
 - **`snapgpu=1` (padrão):** sem cópia. Quando o efeito amostra o target em que desenha, a cena é encerrada (`glFlush`) e os draws seguintes amostram o próprio target. A GPU do Vita é tile-based e só escreve a memória do target quando os tiles de uma cena são gravados, então lê o target como a cena anterior o deixou, o mesmo conteúdo da cópia, sem espera e sem cópia pela CPU. `snapgpu=0` volta à cópia (com `snapreuse`). O log conta os snapshots feitos por quebra de cena.
 - **`libvu0` em NEON (estágio 9):** `sceVu0ApplyMatrix`, `sceVu0MulMatrix` e as rotações calculam 4 componentes por instrução, mantendo a ordem das somas (`((m0·x + m1·y) + m2·z) + m3·w`, multiplicação e soma arredondadas separadamente). O resultado tem os mesmos bits, salvo denormais. As rotações guardam seno e cosseno por ângulo exato numa tabela de 4.096 posições (mesmo argumento, mesmo resultado da libm). Teste no host: 2,4 milhões de casos, 0 diferenças. Vale para todo o código do jogo que usa essas funções, não só para o vitral.
+
+### 0.0.34: o P12 nativo (os modelos com iluminação)
+
+**O que é o P12:** o programa VU1 do renderer B para modelos rígidos **com iluminação**: objetos, inimigos e o primeiro Shadow do tutorial. Até a 0.0.33 ele rodava emulado na thread do jogo (até ~640 ms por janela quando o Shadow aparece). Ele é o P18 (matriz por slot, posição, STQ) com duas coisas a mais:
+- **Iluminação por vértice:** cada slot carrega, junto com a matriz, 3 linhas de luz. A normal passa por elas, cada componente é limitada a ≥ 0, e o resultado combina as 3 cores das luzes mais a ambiente (`vf01`–`vf04`). Depois limita em 255 e converte para inteiro (`FTOI0`). O alfa é o `w` da ambiente.
+- **Guard band (`CLIPW`), como o P11:** triângulos fora da faixa são descartados pelo VU. No caminho nativo, a GPU recorta.
+
+**0.0.34 (`natp12=1`, padrão; host `KH1_HOST_NATP12`):**
+- **`nd_12` (`host/port/vu1_draw.h`):** lê o stream (da memória do VU ou direto do unpack retido do `natchain`), calcula a cor de cada vértice com as mesmas operações e na mesma ordem do microcódigo, e entrega o payload do P11 (GPU recorta, z sem clamp). Cada registro leva a flag `KH1_NAT_VCOL` e a cor do vértice no lugar da cor do cabeçalho (`natdraw.c kh1_nat_tris_at`). A transformação, o culling e o fog seguem o caminho do P11, já validado.
+- **Sem cache `natvb`:** a cor depende das luzes, que mudam a cada quadro, então esses runs são analisados todo quadro (o custo é o parse com 3 produtos escalares por vértice, em vez da emulação do programa inteiro).
+- **Teste no host contra o programa traduzido do disco (`tr_12`):** 8.000 runs aleatórios, 352.976 vértices. As cores saíram **idênticas bit a bit**, assim como os registradores dos slots e o PC ao final, tanto pela memória do VU quanto pelo unpack retido.
+- **No log:** a linha `natp12=` mostra os runs desenhados e os devolvidos ao programa por janela. `natp12=0` volta ao programa do VU.

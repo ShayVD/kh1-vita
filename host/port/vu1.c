@@ -1370,6 +1370,7 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 4 && kh1_vu1_draw_p0 && nd_0(pc, 1)) ||
                                 (tr_progs[prog].num == 2 && kh1_vu1_draw_p23 && nd_23(pc, 0)) ||
                                 (tr_progs[prog].num == 3 && kh1_vu1_draw_p23 && nd_23(pc, 1)) ||
+                                (tr_progs[prog].num == 12 && kh1_vu1_draw_p12 && nd_12(pc)) ||
                                 (tr_progs[prog].num == 100 && kh1_vu1_draw_gum && nd_gum(pc, 0)) ||
                                 (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)));
         if (p13t) kh1_vu1_p13_parse_us += (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY; /* nd_13 with its hand-off */

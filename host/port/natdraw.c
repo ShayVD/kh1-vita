@@ -55,7 +55,7 @@ u32 kh1_nat_tris_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba, u32 
     u32 r, j, n = 0;
     *lost = 0;
     for (r = 0; r < nrec; r++) {
-        u32 nv = data[2], par = data[3];
+        u32 nv = data[2], par = data[3], vc = par & KH1_NAT_VCOL; /* 0.0.34: P12's own colours */
         const u32 *v = data + 4;
         if (par & (KH1_NAT_SKIN | KH1_NAT_VB)) { /* 2026-11-01: kh1_nat_tris_skin's; 2026-11-02: a cached record's */
             data += KH1_NAT_REC_QW(data) * 4;
@@ -65,7 +65,7 @@ u32 kh1_nat_tris_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba, u32 
             u32 bad = 0; /* bit k of the last 3: vertex j - 2 + k's matrix index past the run's */
             for (j = 0; j < nv; j++) {
                 PF(v + j * 8);
-                put(&sv[j], v + j * 8, add, rgba, f);
+                put(&sv[j], v + j * 8, add, vc ? v[j * 8 + 7] : rgba, f);
             }
             for (j = 0; j < nv; j++) {
                 bad = (bad >> 1) | (v[j * 8 + 3] + add >= nmat) << 2;
@@ -89,13 +89,13 @@ u32 kh1_nat_tris_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba, u32 
             if (a[3] + add >= nmat || b[3] + add >= nmat || c[3] + add >= nmat) continue;
             if (n + 3 > max) { (*lost)++; continue; }
             if ((par + j) & 1) { /* odd: kept as it is when its area >= 0 */
-                put(&out[n], a, add, rgba, f);
-                put(&out[n + 1], b, add, rgba, f);
+                put(&out[n], a, add, vc ? a[7] : rgba, f);
+                put(&out[n + 1], b, add, vc ? b[7] : rgba, f);
             } else { /* even: P18's operands swapped, so its mirror */
-                put(&out[n], b, add, rgba, f);
-                put(&out[n + 1], a, add, rgba, f);
+                put(&out[n], b, add, vc ? b[7] : rgba, f);
+                put(&out[n + 1], a, add, vc ? a[7] : rgba, f);
             }
-            put(&out[n + 2], c, add, rgba, f);
+            put(&out[n + 2], c, add, vc ? c[7] : rgba, f);
             n += 3;
         }
         data += 4 + nv * 8;

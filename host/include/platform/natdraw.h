@@ -69,6 +69,10 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
  * kh1_cmd_native_vbs) */
 #define KH1_NAT_VB_SK_SHIFT 18
 #define KH1_NAT_VB_SK(w3) ((w3) >> KH1_NAT_VB_SK_SHIFT & 3u)
+/* 0.0.34 (P12, renderer B's lit program: vu1_draw.h nd_12): a P18-format record whose word 3 has KH1_NAT_VCOL carries
+ * each vertex's own colour in its second qword's word 3 (the lit colour the program computes, RGBA bytes as FTOI0
+ * leaves them), drawn in place of the header's colour (natdraw.c kh1_nat_tris_at) */
+#define KH1_NAT_VCOL 0x100000u
 
 /* the GPU vertices of a run's records (data: the records as above, nrec of them; mats: the run's matrix count, a
  * record's index past it is dropped as ADC), with the run's rgba / f: the number written (at most max), and the

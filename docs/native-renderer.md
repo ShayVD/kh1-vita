@@ -373,8 +373,8 @@ indexed (one vertex a strip vertex, not three a triangle), when the bigger verte
    its clipping becomes the GPU's. Over half of the Dive's VU1 time. The map's chains do not change between
    frames; once the CPU side parses a chain the triangle list can be cached by the chain's address and the
    matrices' change alone uploaded, which removes most of the game thread's work for it.
-4. **P12**: P11, P10 and P4 are done (above); P12 the lit variant (3 lights and ambient in the shader with the same
-   clamps).
+4. **P12**: done in 0.0.34 (below, "P12"), with the lighting computed on the CPU per vertex; moving it into the
+   shader (3 lights and ambient with the same clamps) would let these runs be cached.
 5. **Batching and threads**: native runs of one pipeline and texture joined into one draw (the matrices
    indexed per vertex already allow it), and `nd_*`'s parse moved off the game thread to the GS worker (the
    payload would then be the VU memory image).
@@ -526,3 +526,37 @@ Not checked on the Vita yet. The P3 layer (water) is the place to look for diffe
 - seams where batches go back to the program.
 
 `natp23=0` puts both programs back on the VU.
+
+## P12: the lit rigid models (0.0.34, `natp12`)
+
+P12 is renderer B's lit program for rigid models (renderer-spec 2.3): objects, enemies, and the Dive's first Shadow. It
+was the last of renderer B's common programs still run on the VU (up to ~640 ms of the game thread in a 2 s window
+when the Shadow first appears). Read from the user's disc (`find_vu1.py --disasm 12`), it is P18 with two additions.
+
+- **Slot loads.** An op-0 record loads slot z with its matrix and also the slot's three light rows (`vf09-11`,
+  `vf16-18`, `vf23-25`): an 8-qword record, which P18 also skips by 8.
+- **Lit colour per vertex.**
+  - `n' = max((L0 n.x + L1 n.y) + L2 n.z, 0)`, with `n'.w = max(vf04.w, 0)`.
+  - `c = ((C0 n'.x + C1 n'.y) + C2 n'.z) + A`, where `vf01-03` are the light colours and `vf04` the ambient.
+  - `RGBA = FTOI0(min(c, 255))`.
+- **CLIPW against a 2048 guard band, as P11 and P13.** A triangle with a vertex outside it gets the ADC.
+
+`nd_12` hands a run over as **P11's payload**: the GPU clips, and z is not clamped, as for P11, P13 and P15. Each record
+has `KH1_NAT_VCOL` (natdraw.h). Each vertex's computed colour is in its second qword's w, and `kh1_nat_tris_at` draws it
+in place of the header's colour. The colour comes from the slot's lights, which change every frame, so these runs get
+no natvb entry; they are parsed every frame.
+
+The run leaves:
+- the slots' matrices and light rows as its loads leave them;
+- the idle PC, 007.
+
+**Checked against `tr_12`** (the translated program of the user's disc; a local test, not committed). The test covered
+8,000 random runs and 352,976 vertices, with up to six records, zero to two slot loads each (slot 3 counts as 2), a
+denormal normal in one vertex in 16, and an ambient alpha past 255. The paths were VU memory and the held unpack, with
+VU memory poisoned:
+- every colour is bit for bit the kick's RGBAQ low bytes;
+- the GIF tags are the same;
+- the slot registers `vf05-25` are the same;
+- the PC is 007.
+
+The geometry is P11's path, already checked.
