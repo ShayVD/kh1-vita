@@ -628,3 +628,26 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - **thread do jogo:** o mapa P0 cai de ~500 para ~100–150 ms por janela;
 - **GS worker e GPU:** alívio menor, pelos payloads a menos;
 - **fps:** o ganho maior deve vir das próximas partes da fase 2 (um op por célula no worker, draws por sequência de textura).
+
+### 0.0.31 no aparelho e a 0.0.32: o Sora no chão, o vitral e a porta
+
+**O que o log da 0.0.31 mostrou:**
+- **Tutorial `dh01` perto de 30 fps,** com espera de vblank sobrando em várias janelas: o ganho real das fases 1 e 2.
+- **Glitch na abertura** (o Sora "absorvido" pelo chão, `dkmovie`): texturas erradas e um pedaço do braço sumindo. A suspeita principal é o `natgrid`. Com a correção da tabela de candidatos, muito mais células passaram a ser reproduzidas, e a validação da célula (1 qword em cada 8 da célula inteira) pode deixar de fora os arrays pequenos e os pacotes de textura (DIRECT). Um chão animado seria então reproduzido com dados velhos.
+- **Vitral quebrando (`xs_dh_break`, quadros ~7000–7400), ~16 fps:** quase nada na tela (~45 draws por quadro), mas o rascunho do overlay manda os **2.500 cacos como 2.500 envios de DMA por quadro**, cada um com um `PlatGsSyncPath`. Por janela, isso dá:
+  - walk do GIF: 634 ms, com 84,7 mil envios;
+  - GS worker: ~920 ms em `w_block`;
+  - thread da GPU: ~680 ms;
+  - código do jogo: ~1.270 ms, a matemática de cada caco.
+- **A porta translúcida (`eventse/dh_002`, quadros ~10800–11100), 20–25 fps:** a operação `texture` da thread da GPU leva **822 ms por janela**. A porta usa como textura o próprio target em que está desenhando, e cada uso fazia um snapshot inteiro, com uma espera pela GPU e uma cópia de todas as linhas pela CPU a partir da memória da GPU.
+
+**0.0.32:**
+- **`natgrid`, validação tão rigorosa quanto o walk:** antes de reproduzir uma célula, cada lote passa pela mesma checagem de hash do natvbmap (`kh1_natvb0_same`, amostrando cada array), e cada pacote DIRECT é comparado **byte a byte** com a cópia gravada. Teste no host com as 260 células de `dh00_03`:
+  - um qword amostrado alterado, uma palavra de DIRECT alterada e um vértice fora da amostra da célula alterado foram todos detectados, e a célula voltou ao walk;
+  - as ~250 reproduções seguem idênticas ao walk.
+- **Vitral em lote:** uma cópia do rascunho `xs_dh_break` no port (`host/ovl/xs_dh_break/func_00f20288.c`) grava os cacos um depois do outro num buffer e envia 128 por vez. Os pacotes e a ordem são os mesmos: de 2.500 para ~20 envios por quadro.
+  - O `decomp` (submódulo da Shay) não é alterado: o `tools/host/ovlnative.py` passou a aceitar `host/ovl/<overlay>/<arquivo>.c` no lugar do fonte de mesmo nome.
+  - `DH_BREAK_BATCH=0` na compilação volta a um envio por caco.
+- **Snapshot reaproveitado (`snapreuse=1`, padrão):** o snapshot só é copiado de novo quando o target recebeu algum desenho, limpeza, upload ou blit desde a cópia anterior (`ndraw` e `wver`). O resultado é o mesmo. A linha `gpu ops:` passa a contar os snapshots copiados, o tempo e os reaproveitados, o que mostra se a porta precisa de mais.
+
+**Se o glitch da abertura continuar,** testar `natgrid=0` e depois `natvb13=0`, para isolar a causa.

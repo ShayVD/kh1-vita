@@ -109,6 +109,8 @@ typedef struct {
                  upload, a blit): rbcache's key */
     u32 wused; /* 0.0.23: the last scene that drew into it (used also counts the
                   scenes that sampled it) */
+    u32 ndraw; /* 0.0.32: the draws into it (snapshot reuse: with wver, nothing
+                  wrote it since) */
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
@@ -1044,8 +1046,25 @@ static void attributes(u32 vi, u32 offset, GLuint vbo) {
             glDisableVertexAttribArray(i);
     }
 }
+/* 0.0.32: a target sampled while it is drawn (an effect reading the picture behind it: the Dive's door) is copied whole
+ * each time (snapshot_of: a wait for its scene, then its rows by the CPU from uncached GPU memory); the copy is kept for
+ * the next sample when nothing drew, cleared, uploaded or blitted into that target since (the same pixels: exact).
+ * snapreuse=0 copies every time.  The 0.0.31 Vita log had the door's frames at ~820 ms a window in the texture op */
+int kh1_vita_snapreuse = 1;
+volatile u32 kh1_vita_snap_n, kh1_vita_snap_kept, kh1_vita_snap_us;
+static const Target *snap_src;
+static const void *snap_mem;
+static u32 snap_wver, snap_ndraw, snap_w, snap_h;
 static int snapshot_of(Target *source) {
     u32 y;
+    SceUInt64 t0;
+    if (kh1_vita_snapreuse && snap_src == source && snap_mem == source->mem && snap_wver == source->wver && snap_ndraw == source->ndraw &&
+        snap_w == source->w && snap_h == source->h) {
+        kh1_vita_snap_kept++;
+        return 1;
+    }
+    t0 = sceKernelGetProcessTimeWide();
+    snap_src = 0;
     wait_scene(source->used > snapshot.used ? source->used : snapshot.used, 2);
     if (!target_make(&snapshot, source->rt, source->w, source->h))
         return 0;
@@ -1053,6 +1072,14 @@ static int snapshot_of(Target *source) {
     for (y = 0; y < source->h; y++)
         memcpy(snapshot.mem + y * snapshot.stride * 4,
                source->mem + y * source->stride * 4, source->w * 4);
+    snap_src = source;
+    snap_mem = source->mem;
+    snap_wver = source->wver;
+    snap_ndraw = source->ndraw;
+    snap_w = source->w;
+    snap_h = source->h;
+    kh1_vita_snap_n++;
+    kh1_vita_snap_us += (u32)(sceKernelGetProcessTimeWide() - t0);
     return 1;
 }
 static void shot(void) {
@@ -1647,6 +1674,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 draws++;
                 drew = 1;
+                cur->ndraw++;
                 kh1_vita_rt_draws[scene_rt]++;
                 break;
             }

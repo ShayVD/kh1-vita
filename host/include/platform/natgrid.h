@@ -44,6 +44,8 @@ int kh1_natgrid_rec_begin(const u32 *data, u32 qwc);
 void kh1_natgrid_rec_code(u32 cmd);
 void kh1_natgrid_rec_mscnt(void);
 void kh1_natgrid_rec_direct(const u32 *q, u32 nqw);
+/* 0.0.32: a DIRECT's n data words at src in the cell, before its qwords (a replay compares them exactly) */
+void kh1_natgrid_rec_direct_src(const u32 *src, u32 n);
 void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl);
 /* forget every cell (a switch changed, or the tests) */
 void kh1_natgrid_reset(void);

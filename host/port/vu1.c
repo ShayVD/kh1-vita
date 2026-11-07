@@ -1447,6 +1447,7 @@ int kh1_vu1_grid_ready(void) {
 const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
     return kh1_natvb0_find(w, nv, 0, vf[31], grid_f, fmt);
 }
+int kh1_vu1_grid_same(const void *e) { return kh1_natvb0_same((KH1NatVb *)e); }
 /* one batch drawn from its entry as an MSCNT into nd_0's hit draws it: start_run's TOPS swap and settle, the payload
  * (header, the entry's stub, the chain's matrix) handed over, and what the run leaves: qw48.y (the clipped fans'
  * template, the tag's w) and the idle PC */

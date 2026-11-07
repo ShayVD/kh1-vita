@@ -179,6 +179,8 @@
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
  *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
+ *       snapreuse=0           0.0.32: a target sampled while drawn copied every time; 1 (the default) keeps the copy
+ *                             when nothing wrote that target since (vitagl.c snapshot_of)
  *       matdedup=N            0.0.26: 1 (the default) leaves out a native draw's matrices when its program already holds
  *                             them (vitaGL then copies no uniform buffer for that draw); 0 sets them every draw
  *       rtscenes=N            0.0.23: scenes (1-8, default 8) a framebuffer's render target takes in a frame before the
@@ -664,16 +666,22 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     {
                         extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept, kh1_vita_attr_set, kh1_vita_attr_kept,
-                            kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws;
-                        extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup;
-                        static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0;
+                            kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws, kh1_vita_snap_n, kh1_vita_snap_kept,
+                            kh1_vita_snap_us;
+                        extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup, kh1_vita_snapreuse;
+                        static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0, sn0, sk0, su0;
                         vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d); CLUT readbacks %u read, "
                              "%u kept (rbcache=%d); vertex attributes %u set, %u kept (attrcache=%d); native matrices %u set, "
-                             "%u kept (matdedup=%d); %u draws with a uniform upload\n", line, kh1_vita_tex_kib - tk0,
+                             "%u kept (matdedup=%d); %u draws with a uniform upload; target snapshots %u copied (%u ms), %u kept "
+                             "(snapreuse=%d)\n", line, kh1_vita_tex_kib - tk0,
                              kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
                              kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_kept - ak0,
                              kh1_vita_attrcache, kh1_vita_mat_set - ms0, kh1_vita_mat_kept - mk0, kh1_vita_matdedup,
-                             kh1_vita_uni_draws - ud0);
+                             kh1_vita_uni_draws - ud0, kh1_vita_snap_n - sn0, (kh1_vita_snap_us - su0) / 1000,
+                             kh1_vita_snap_kept - sk0, kh1_vita_snapreuse);
+                        sn0 = kh1_vita_snap_n;
+                        sk0 = kh1_vita_snap_kept;
+                        su0 = kh1_vita_snap_us;
                         rr0 = kh1_vita_rb_read;
                         rk0 = kh1_vita_rb_kept;
                         as0 = kh1_vita_attr_set;
@@ -1369,6 +1377,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
     else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
     else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
+    else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
     else if (strcmp(line, "rbjoin") == 0) kh1_cmd_rbjoin = atoi(v); /* 0.0.23: cmdbuf.h */
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);

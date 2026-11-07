@@ -77,6 +77,8 @@ extern const u32 *kh1_vu1_grid_w[4];
 extern u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
 int kh1_vu1_grid_ready(void);
 const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt);
+/* 0.0.32: 1 when that entry's words hash as when it was made (nd_0's hit check, natdraw.c kh1_natvb0_same) */
+int kh1_vu1_grid_same(const void *e);
 void kh1_vu1_grid_draw(const void *e, u32 tw);
 /* 0.0.31 (natgrid=2): n batches with nothing between, as n kh1_vu1_grid_draw calls leave the VU, handed over as one
  * payload: their stubs as its records (each its own sequence number), the chain's matrix once */

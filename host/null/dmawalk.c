@@ -637,7 +637,10 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_p13_put = p13_put;
         }
         if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17) kh1_gsq_put(w_path1, 0, 0, 0, 0);
-        if (ng_rec) kh1_natgrid_rec_code(cmd);
+        if (ng_rec) {
+            kh1_natgrid_rec_code(cmd);
+            if (cmd == 0x50 || cmd == 0x51) kh1_natgrid_rec_direct_src((const u32 *)(unsigned long)(addr + 4), (imm ? imm : 0x10000) * 4);
+        }
         kh1_vif1_code(w);
         if (ng_rec && cmd == 0x17) kh1_natgrid_rec_mscnt();
     }

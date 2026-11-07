@@ -6,6 +6,7 @@
 
 void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
+int memcmp(const void *, const void *, __SIZE_TYPE__);
 
 int kh1_natgrid = 2;
 u32 kh1_natgrid_runs;
@@ -24,7 +25,8 @@ typedef struct {
     u8 cl, wl, nb, nd;
 } NgCell;
 typedef struct {
-    u32 kind; /* 0 a DIRECT's qwords (n at qw[off]), 1 a batch */
+    u32 kind; /* 0 a DIRECT's qwords (n at qw[off]), 1 a batch, 2 a DIRECT's check (0.0.32: its n words at the cell's word
+               * off must be the qwords copied from qw[nv]) */
     u32 n, off, nv, fmt, tw;
     const u32 *w[4];
 } NgItem;
@@ -86,15 +88,31 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
     }
     for (i = k = 0; i < c->nit; i++) { /* every batch's entry first: a cell is replayed whole or walked */
         const NgItem *t = &items[c->it + i];
+        if (t->kind == 2) { /* 0.0.32: a texture packet's words exactly as recorded (the sampled hash can miss them) */
+            if (memcmp(data + t->off, qws[t->nv], t->n * 4)) {
+                kh1_natgrid_changed++;
+                return 0;
+            }
+            continue;
+        }
         if (t->kind != 1) continue;
-        if (!(e[k++] = kh1_vu1_grid_find(t->w, t->nv, t->fmt))) {
+        if (!(e[k] = kh1_vu1_grid_find(t->w, t->nv, t->fmt))) {
             kh1_natgrid_gone++;
             return 0;
         }
+        if (!kh1_vu1_grid_same(e[k])) { /* 0.0.32: the batch's words checked as the walk's hit checks them */
+            kh1_natgrid_changed++;
+            return 0;
+        }
+        k++;
     }
     for (i = k = 0; i < c->nit;) {
         const NgItem *t = &items[c->it + i];
         u32 n, tw[NG_BATCHES];
+        if (t->kind == 2) {
+            i++;
+            continue;
+        }
         if (!t->kind) {
             o->direct(o->ctx, qws[t->off], t->n);
             i++;
@@ -106,7 +124,7 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
             i++;
             continue;
         }
-        for (n = 0; i < c->nit && items[c->it + i].kind; i++, n++) tw[n] = items[c->it + i].tw; /* the run */
+        for (n = 0; i < c->nit && items[c->it + i].kind == 1; i++, n++) tw[n] = items[c->it + i].tw; /* the run */
         o->path1(o->ctx, n);
         kh1_vu1_grid_draw_run(e + k, tw, n);
         k += n;
@@ -175,6 +193,21 @@ void kh1_natgrid_rec_mscnt(void) {
     t->fmt = kh1_vu1_grid_fmt;
     t->tw = kh1_vu1_grid_tw;
     rec_nb++;
+}
+
+/* 0.0.32: a DIRECT's data words, where they are in the cell (n words at src), before its qwords are handed on */
+void kh1_natgrid_rec_direct_src(const u32 *src, u32 n) {
+    NgItem *t;
+    if (!rec_on || rec_bad) return;
+    if (src < rec_data || (u32)(src - rec_data) + n > rec_qwc * 4 || nitem >= NG_ITEMS || (n & 3)) {
+        rec_bad = 1;
+        return;
+    }
+    t = &items[nitem++];
+    t->kind = 2;
+    t->off = (u32)(src - rec_data);
+    t->n = n;
+    t->nv = nqw; /* its qwords are copied from here on */
 }
 
 void kh1_natgrid_rec_direct(const u32 *q, u32 n) {
