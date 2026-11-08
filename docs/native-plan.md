@@ -986,6 +986,40 @@ of 13.5), P13's game-thread time falls ~40 %, and the GPU thread takes ~10 % mor
 it stays under the game thread). The two runs of each setting agree within ~2 %. Next: make natvb13=2 the default
 after a manual play check; natvb13=3 not run.
 
+**The picture check (2026-11-08): not the default yet.** Vita3K, VPK 0.0.28 (main 62770d1 with the default flipped,
+not shipped) and 0.0.27, `vu1=1 renderer=native wide=1 pad=dive_en.txt`, screen captures of the Vita3K window at
+frames ~3,500-10,200 (vitaGL's `shot=` PPMs still read back black in Vita3K). With natvb13=0 Sora and the Dive look
+right. With natvb13=2 the 3D picture is wrecked wherever P13 draws, from the first P13 scene on (~3,500, Sora's
+close-up: screen-sized stray triangles in flat colours, Sora gone; the same at 3,750-3,950, 6,800-7,500 and the
+fights); dialogue-only scenes without P13 (9,400) are clean. Five-way bisect at frame ~3,780 (one run each):
+
+| run | picture |
+|---|---|
+| natvb13=0 (and with natskin=1, the ring's GPU skinning) | right |
+| natvb13=1 (one-bone runs as plain 32-byte P18 entries) | wrecked |
+| natvb13=2, natvb13=3, 0.0.27 with natvb13=2 | wrecked |
+| natvb13=2 with **natvbjoin=0** | **right** |
+| natvb13=2 with attrcache=0, or natvbbulk=0 | wrecked |
+
+So the fault is in **joined cached P13 draws** as the vitaGL renderer (host/vita/vitagl.c) draws them, not in the
+four-bone shader or the skinned vertex forms (natvb13=1 has neither and breaks the same way), and not new since 0.0.27.
+The host's gxmcheck pictures (gxm.c + gxm_mock, above) never showed it: that path draws the same joined commands
+correctly, so whatever differs is on the vitaGL side or in timing the host does not have (e.g. a joined draw's 32-bit
+indices are made from the entry's 16-bit ones on the GPU thread while P13 entries are still being made and evicted
+every window; P18's joins, whose entries settle early, look right). natvbcheck=1 checked 0 indices here (its check
+does not reach this path). The 0.0.27 hardware A/B compared only non-black pixel counts, which garbage triangles also
+pass, so whether the Vita shows the same is **not known**: two hardware runs with `shot=` were tried (VPK 0.0.28,
+natvb13=2 then 0); the app launched both times, then the Vita stopped answering vitacompanion and no log came back
+(hw_run put the files back), so the Vita needs a look / restart before the next run.
+
+**Next**: (1) a Vita run with natvb13=2 watched by eye (or `shot=` if it reads back on hardware) to see whether the
+hardware shows the stray triangles; (2) find why vitagl.c's joined cached draws go wrong for P13 (dump one joined P13
+draw's indices, matrix range and the entry offsets it reads on the GPU thread and compare with what the entries hold
+when the GPU draws it; try a joined draw of P13 entries that were made a frame or more earlier only); (3) only then
+make natvb13=2 the default. natvb13=2 with natvbjoin=0 draws right but gives up every cached join (P18's too, and
+P13's draw count rises as natvb13=1's did, ~1.8x), so it is not a substitute. The 15 pixels at 6,999 (host, above)
+were not looked at again: they may be the same join fault in a milder form, and should be rechecked after it is fixed.
+
 **To A/B on the Vita** (hw_run.sh, `renderer=native pad=dive_en.txt frames=11600`, `natvb13=0` then `natvb13=2`; then
 `natvb13=3` if 2 gains): the windows with P13, Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200. Read the
 `vu1 programs` P13 time and the game thread's line (expected: P13 ~600 ms a 2 s window -> ~250, the game thread
