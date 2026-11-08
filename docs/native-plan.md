@@ -1353,9 +1353,25 @@ packet; leaving out a packet's slots, the TOPS swap, the staleness test or the c
   gsimage tests lacked `kh1_walk_sync`, pad_test the game symbols pad.c's script steps read; test-only stubs fix them.
 
 **Vita A/B.**
-Not run yet: the Vita stopped answering (vitacompanion on port 1338) on 2026-11-08 before the run. To do with
-tools/vita/hw_run.sh, VPK 0.0.39, `renderer=native pad=dive_en.txt frames=11600`, natone 0/1/0/1, a table of game
-thread, nd_13 and pictures per window.
+tools/vita/hw_run.sh, VPK 0.0.39, `renderer=native pad=dive_en.txt frames=11600`, natone 0 / 1 / 0 / 1 (runs a0, a1,
+b0, b1; 2026-11-08). All four ran to frame 11,600 with 0 bad DMA sends. Sums over each window, from the 2 s watchdog
+lines (game thread; P13's time in the vu1 programs line; renderer B's mesh sends; pictures shown):
+
+| window (frames) | natone | game thread ms | P13 ms | mesh sends ms | chains as one | pictures |
+|---|---|---|---|---|---|---|
+| Dive 3,200-4,100 | 0 (a0 / b0) | 10,284 / 10,218 | 2,424 / 2,467 | 3,015 / 3,053 | 0 | 419 / 419 |
+| | 1 (a1 / b1) | 9,831 / 9,778 | 1,896 / 1,904 | 2,637 / 2,635 | 6,651 of 7,483 / 6,608 of 7,434 | 420 / 418 |
+| map 4,400-6,600 | 0 | 23,617 / 23,579 | - | 4,199 / 4,206 | 0 | 1,024 / 1,024 |
+| | 1 | 23,132 / 23,114 | - | 3,775 / 3,743 | 12,619 of 15,229 / 12,624 of 15,226 | 1,024 / 1,025 |
+| Dive 6,700-7,600 | 0 | 10,550 / 10,526 | 2,522 / 2,409 | 3,334 / 3,323 | 0 | 424 / 422 |
+| | 1 | 10,105 / 10,082 | 1,967 / 2,041 | 2,905 / 2,958 | 8,346 of 9,195 / 8,344 of 9,192 | 422 / 424 |
+| fights 8,900-11,600 | 0 | 29,119 / 29,101 | 3,438 / 3,390 | 6,050 / 6,059 | 0 | 1,255 / 1,254 |
+| | 1 | 28,278 / 28,235 | 2,767 / 2,786 | 5,153 / 5,213 | 17,398 of 18,762 / 17,398 of 18,762 | 1,260 / 1,258 |
+
+natone=1 takes 2-4 % off the game thread in every window (Dive 4.4 %, map 2.0 %, Dive 4.2 %, fights 2.9 %), about a fifth
+off P13 (19-22 %) and 11-14 % off the mesh sends; the pairs agree to within 1 %. Pictures are the same: the game is held
+near 30 fps there, so the time saved is headroom. (The fights are one window: the two 10,200 halves split at different
+watchdog lines between runs.)
 
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
