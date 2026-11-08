@@ -40,6 +40,7 @@ static u32 nitem, nqw, ncell;
 u32 kh1_natgrid_gen = 1;
 void (*kh1_natgrid_before_reset)(void);
 void kh1_natgrid_reset(void) {
+    kh1_natgrid_flush(); /* (0.0.44: what is held reads the recorded words) */
     if (kh1_natgrid_before_reset) kh1_natgrid_before_reset();
     kh1_natgrid_gen++;
     if (!kh1_natgrid_gen) kh1_natgrid_gen = 1;
@@ -79,6 +80,105 @@ static u32 hash_of(const u32 *d, u32 qwc) {
     return h0 ^ (h1 << 13 | h1 >> 19);
 }
 
+/* 0.0.44 (natgrid.h kh1_natgrid_sort): the held batches and texture packets of the chain so far */
+int kh1_natgrid_sort = 1;
+u32 kh1_natgrid_sflush, kh1_natgrid_sgroups, kh1_natgrid_sbatches, kh1_natgrid_sdirects;
+#define SP_B 4096u /* batches held (a Destiny Islands picture: ~1,350 in the opaque chain) */
+#define SP_D 2048u /* DIRECTs held */
+typedef struct {
+    const void *e;
+    u32 tw;
+    s32 d; /* the DIRECT whose state it is drawn in (an index into sp_d), -1 the chain's state before any */
+} SpB;
+typedef struct {
+    const u32 *q;
+    u32 n, h;
+    s32 g; /* its group: the first DIRECT held with the same words */
+} SpD;
+static SpB sp_b[SP_B];
+static SpD sp_d[SP_D];
+static u32 sp_nb, sp_nd;
+static s32 sp_cur = -1;
+static KH1NatGridOut sp_o;
+
+static u32 sp_hash(const u32 *q, u32 n) {
+    u32 h = 0x811C9DC5u ^ n, i;
+    for (i = 0; i < n * 4; i++) h = (h ^ q[i]) * 0x01000193u;
+    return h;
+}
+static void sp_direct(const u32 *q, u32 n) {
+    SpD *d = &sp_d[sp_nd];
+    u32 i;
+    d->q = q;
+    d->n = n;
+    d->h = sp_hash(q, n);
+    d->g = (s32)sp_nd;
+    for (i = 0; i < sp_nd; i++) /* (a few dozen distinct a room: the first with the same words) */
+        if (sp_d[i].g == (s32)i && sp_d[i].h == d->h && sp_d[i].n == n && kh1_bytes_same(sp_d[i].q, q, n * 16)) {
+            d->g = (s32)i;
+            break;
+        }
+    sp_cur = (s32)sp_nd++;
+    kh1_natgrid_sdirects++;
+}
+
+void kh1_natgrid_flush(void) {
+    static const void *e[SP_B];
+    static u32 tw[SP_B];
+    static s32 grp[SP_B], order[SP_D + 1];
+    static u8 seen[SP_D + 1];
+    s32 lastg;
+    u32 i, j, n, k, ng = 0, last_tw;
+    if (!sp_nb && !sp_nd) return;
+    kh1_natgrid_sflush++;
+    lastg = sp_nb ? (sp_b[sp_nb - 1].d < 0 ? -1 : sp_d[sp_b[sp_nb - 1].d].g) : -2;
+    last_tw = sp_nb ? sp_b[sp_nb - 1].tw : 0;
+    /* the groups (-1: the state before the chain's first DIRECT) in the order their first batch came, the last batch's
+     * group moved last */
+    memset(seen, 0, sp_nd + 1);
+    for (i = 0; i < sp_nb; i++) {
+        s32 g = grp[i] = sp_b[i].d < 0 ? -1 : sp_d[sp_b[i].d].g;
+        if (!seen[g + 1] && g != lastg) {
+            seen[g + 1] = 1;
+            order[ng++] = g;
+        }
+    }
+    if (sp_nb) order[ng++] = lastg;
+    for (k = 0; k < ng; k++) {
+        s32 g = order[k];
+        for (n = 0, i = 0; i < sp_nb; i++)
+            if (grp[i] == g) {
+                e[n] = sp_b[i].e;
+                tw[n++] = sp_b[i].tw;
+            }
+        /* by their entries' addresses (an insertion sort: a state's batches are mostly in order already) */
+        for (i = 1; i < n; i++) {
+            const void *ke = e[i];
+            u32 kt = tw[i];
+            for (j = i; j > 0 && (const u8 *)e[j - 1] > (const u8 *)ke; j--) {
+                e[j] = e[j - 1];
+                tw[j] = tw[j - 1];
+            }
+            e[j] = ke;
+            tw[j] = kt;
+        }
+        if (g >= 0) sp_o.direct(sp_o.ctx, sp_d[g].q, sp_d[g].n);
+        if (g == lastg) tw[n - 1] = last_tw; /* (the VU's qw48.y after the chain: the last batch's) */
+        for (i = 0; i < n; i += 2000) { /* (kh1_vu1_grid_draw_run: one payload up to ~2,045 batches) */
+            u32 m = n - i < 2000 ? n - i : 2000;
+            sp_o.path1(sp_o.ctx, m);
+            kh1_vu1_grid_draw_run(e + i, tw + i, m);
+            kh1_natgrid_runs++;
+        }
+        kh1_natgrid_sgroups++;
+        kh1_natgrid_sbatches += n;
+    }
+    /* the GS state the chain leaves is its last DIRECT's: handed on again unless the last group's is the same */
+    if (sp_nd && sp_d[sp_nd - 1].g != lastg) sp_o.direct(sp_o.ctx, sp_d[sp_nd - 1].q, sp_d[sp_nd - 1].n);
+    sp_nb = sp_nd = 0;
+    sp_cur = -1;
+}
+
 int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) {
     const void *e[NG_BATCHES];
     NgCell *c;
@@ -112,6 +212,21 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
         }
         k++;
     }
+    if (kh1_natgrid >= 2 && kh1_natgrid_sort) { /* 0.0.44: held, to be handed on grouped (kh1_natgrid_flush) */
+        u32 nd2 = 0, nb2 = 0;
+        for (i = 0; i < c->nit; i++) nd2 += items[c->it + i].kind == 0, nb2 += items[c->it + i].kind == 1;
+        if (sp_nb + nb2 > SP_B || sp_nd + nd2 > SP_D) kh1_natgrid_flush();
+        sp_o = *o;
+        for (i = k = 0; i < c->nit; i++) {
+            const NgItem *t = &items[c->it + i];
+            if (t->kind == 0) sp_direct(qws[t->off], t->n);
+            else if (t->kind == 1) {
+                sp_b[sp_nb].e = e[k++];
+                sp_b[sp_nb].tw = t->tw;
+                sp_b[sp_nb++].d = sp_cur;
+            }
+        }
+    } else
     for (i = k = 0; i < c->nit;) {
         const NgItem *t = &items[c->it + i];
         u32 n, tw[NG_BATCHES];

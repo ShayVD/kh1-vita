@@ -1246,6 +1246,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             if (ch == 2) {
                 gs_block(&g, (u32 *)(unsigned long)data, qwc);
             } else {
+                if (tte && grid_kind == 0) kh1_natgrid_flush(); /* (0.0.44: the held cells before any other word) */
                 if (tte) {
                     v.pos = 2;
                     vif_word(&v, t[2], tags[i][0] + 8);
@@ -1267,8 +1268,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                         kh1_grid_tex[0] += nd;
                         continue;
                     }
+                    kh1_natgrid_flush(); /* (0.0.44: before the recording starts, which would take its DIRECTs) */
                     ng_rec = kh1_natgrid_rec_begin((const u32 *)(unsigned long)data, qwc);
                 }
+                /* 0.0.44 (natgrid.h kh1_natgrid_sort): the replayed cells held so far go before anything walked */
+                if (grid_kind == 0) kh1_natgrid_flush();
                 v.pos = 0;
                 vif_block(&v, (u32 *)(unsigned long)data, qwc, data);
                 if (ng_rec) {
@@ -1277,6 +1281,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 }
             }
         }
+        if (grid_kind == 0) kh1_natgrid_flush(); /* 0.0.44: the chain's held cells, grouped by texture state */
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
         grid_kind = -1;
         if (chk) bc_check_post(tadr);

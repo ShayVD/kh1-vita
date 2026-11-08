@@ -107,6 +107,7 @@
 #include "platform/vu1.h"
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
+#include "platform/natgrid.h"
 #include "platform/texcache.h"
 const KH1TexCache *kh1_pipes_texcache_if(void);
 #include <time.h>
@@ -723,6 +724,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
+        if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */

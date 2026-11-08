@@ -70,6 +70,10 @@
  *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
  *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
+ *       natgridsort=0         0.0.44: the replayed opaque map cells handed on in the game's order (as 0.0.43); 1, the
+ *                             default: grouped by texture state, a DIRECT and one run of batches a state (natgrid.h;
+ *                             docs/native-plan.md "Stage 6, phase 4").  If a floor or wall decal flickers or vanishes,
+ *                             natgridsort=0 is the switch to try
  *       natgrid=0             0.0.30: every map cell walked as before; 1 replays an unfogged cell whose batches were all
  *                             natvbmap hits from what its last walk handed on, a payload a batch; 2 (the default since
  *                             0.0.31) a payload for each run of batches between two texture packets (natgrid.h)
@@ -284,6 +288,7 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 extern int kh1_nat_once; /* natdraw.c: config.txt recfast= (2026-11-01) */
 #include "platform/vu1.h"
 #include "platform/natdraw.h"
+#include "platform/natgrid.h"
 #include "platform/costack.h"
 #include "platform/view.h"
 void kh1_null_hud_wide(s32 margin16); /* host/null/plat_null.c: the HUD anchors, full-screen stretch, scissor rule */
@@ -875,6 +880,16 @@ static int watchdog(SceSize args, void *argp) {
                      g[8] - g0[8]);
                 for (q = 0; q < 9; q++) g0[q] = g[q];
                 r0 = kh1_natgrid_runs;
+                { /* 0.0.44 (natgrid.h kh1_natgrid_sort): the opaque chain's replayed batches grouped by texture state */
+                    static u32 f0, gr0, b0, d0;
+                    vlog("kh1-vita: natgridsort=%d: %u flushes, %u batches handed on in %u texture states (the cells had %u "
+                         "texture packets)\n", kh1_natgrid_sort, kh1_natgrid_sflush - f0, kh1_natgrid_sbatches - b0,
+                         kh1_natgrid_sgroups - gr0, kh1_natgrid_sdirects - d0);
+                    f0 = kh1_natgrid_sflush;
+                    gr0 = kh1_natgrid_sgroups;
+                    b0 = kh1_natgrid_sbatches;
+                    d0 = kh1_natgrid_sdirects;
+                }
                 { /* 0.0.37 (dmawalk.c natgridref): the replays' DIRECT qwords by reference, and the worker's uploads of them */
                     extern int kh1_dma_natgridref;
                     extern u32 kh1_dma_ngref_ops, kh1_dma_ngref_qw, kh1_gsmem_stable_n, kh1_gsmem_stable_new,
@@ -1461,6 +1476,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
     else if (strcmp(line, "natp1") == 0) kh1_vu1_draw_p1 = atoi(v); /* 0.0.38 */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
+    else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
     else if (strcmp(line, "natgridref") == 0) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(v); } /* 0.0.37 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;

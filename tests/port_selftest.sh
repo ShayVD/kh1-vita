@@ -120,6 +120,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
   "$W/vu1p13vb_test" > "$W/vu1p13vb.log" || { cat "$W/vu1p13vb.log"; exit 1; }
   tail -n 1 "$W/vu1p13vb.log"
+  # 0.0.44: the opaque map cells' replay grouped by texture state (natgridsort, host/port/natgrid.c) against the game's order
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/natgrid_test" "$ROOT/tests/host/natgrid_test.c"
+  "$W/natgrid_test" > "$W/natgrid.log" || { cat "$W/natgrid.log"; exit 1; }
+  tail -n 2 "$W/natgrid.log" | head -n 1
   # 0.0.42: P12's lit cache (natvb12, vu1_draw.h nd_12, natdraw.c) against the CPU's lighting
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p12vb_test" "$ROOT/tests/host/vu1p12vb_test.c" -lm

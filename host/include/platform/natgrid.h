@@ -49,6 +49,19 @@ void kh1_natgrid_rec_direct_src(const u32 *src, u32 n);
 void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl);
 /* forget every cell (a switch changed, or the tests) */
 void kh1_natgrid_reset(void);
+/* 0.0.44 (docs/native-plan.md "Stage 6, phase 4"; config natgridsort=, host KH1_HOST_NATGRIDSORT): with natgrid=2, the
+ * replayed cells of the opaque chain are not handed on as they come but held, each batch with the texture packet
+ * (DIRECT: TEX0_2 + CLAMP_2 in the map's cells, no image) whose state it is drawn in, and handed on by
+ * kh1_natgrid_flush grouped by that state: each distinct DIRECT once, then all its batches as one run (by their
+ * entries' addresses, so the GPU thread's joins can take them as one draw).  Mesh A is opaque, depth-tested GEQUAL with
+ * Z writes: only coplanar overlaps can show the new order.  What the chain leaves is as before: the last DIRECT is
+ * handed on again last, the VU's qw48.y is the last batch's, the TOPS parity is the batches' count's.  The walk calls
+ * kh1_natgrid_flush before it walks anything of the chain (a cell not replayed) and at the chain's end.  0 hands each
+ * cell on as it is replayed (0.0.43) */
+extern int kh1_natgrid_sort;
+/* the watchdog's: flushes, texture states (groups) handed on, batches handed on sorted, DIRECTs the cells had */
+extern u32 kh1_natgrid_sflush, kh1_natgrid_sgroups, kh1_natgrid_sbatches, kh1_natgrid_sdirects;
+void kh1_natgrid_flush(void);
 /* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
  * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
  * written over (the GS worker, which reads them by reference, done with them) */

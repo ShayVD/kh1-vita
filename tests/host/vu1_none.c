@@ -47,3 +47,4 @@ void kh1_natgrid_rec_mscnt(void) {}
 void kh1_natgrid_rec_direct(const u32 *q, u32 nqw) {}
 void kh1_natgrid_rec_direct_src(const u32 *src, u32 n) {}
 void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {}
+void kh1_natgrid_flush(void) {} /* (0.0.44) */

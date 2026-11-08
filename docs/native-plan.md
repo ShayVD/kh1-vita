@@ -1510,6 +1510,74 @@ why). The GS worker and the GPU thread get the same ops as before (phase 2's wor
   CLUT loads for the cell's TEX0 values can be skipped when they repeat what the cell set last time.
 - **Draws per texture run.** Drawn from GPU memory, which is where the GPU thread's ~20 us a draw goes.
 
+### Stage 6, phase 4: the opaque cells grouped by texture state (0.0.44, config.txt `natgridsort=1`, host `KH1_HOST_NATGRIDSORT`)
+
+**Why.** The 0.0.43 Vita log, Destiny Islands (`dh00_03`), a 2 s window at 9.4 pictures/s (19 pictures):
+- the GPU thread was busy 1,997 ms (the recording 1,966);
+- the GS worker was busy 1,752 ms;
+- the game thread was busy 1,654 ms;
+- the GPU itself waited 0 ms: the limit is the CPU's recording and submission, not the GPU.
+
+Per picture the map sends ~1,350 opaque batches, ~390 translucent ones and ~950 texture packets, so vitaGL gets ~900
+draws a picture at ~21 us of CPU each. No VU1 program is translated there: P0, P1, P2, P3, P4, P10, P11 and P18 are
+all native.
+
+`tools/vu/amesh_survey.py --regs` on the user's `dh00_03.bin` (counts only):
+- mesh A's 740 texture packets are only `TEX0_2` + `CLAMP_2`: no image, no other register;
+- they hold 45 distinct TEX0_2 values (24 CLAMP_2);
+- the map's images come from elsewhere (the far meshes' packets and the room's upload).
+
+So the order of the opaque batches decides only which TEX0 / CLAMP each is drawn in, and how many draws that takes.
+
+**What it does** (host/port/natgrid.c `kh1_natgrid_flush`; natgrid.h):
+- **Holding.** With natgrid=2 and natgridsort=1, a replayed cell of the opaque chain (P0's) is not handed on but held.
+  Each batch is held with the texture packet whose state it is drawn in: the last DIRECT before it, or the chain's
+  state before any.
+- **When it is handed on.** dmawalk.c calls the flush:
+  - at the chain's end;
+  - before it walks anything else of the chain: a cell not replayed (before its recording starts, which would take
+    the flush's DIRECTs), or a TTE tag's words;
+  - also on a cache reset.
+- **How it is handed on.** One group per distinct DIRECT (the same words), in the order of each group's first batch,
+  with the last batch's group last. For each group:
+  - its DIRECT once (none for the state-before group);
+  - its batches as one run (`kh1_vu1_grid_draw_run`: one payload, one PATH1 mark), ordered by their natvbmap entries'
+    addresses, so the GPU thread's joins (vb_join with natvbrel: no entry before the draw's first) can take them as
+    one draw.
+- **What the chain leaves is as before:**
+  - the last DIRECT is handed on again if the last group's was another, so the GS state is the same;
+  - qw48.y is the last batch's tw;
+  - the TOPS parity is the same, from the same number of batches.
+
+**Why the picture should not change.** Mesh A is opaque (ALPHA_2 with ABE off), depth-tested GEQUAL with Z writes, and
+each batch keeps its own TEX0 / CLAMP. Only two surfaces at the same depth (a decal laid on a floor or wall within the
+same opaque layer) can show the new order: GEQUAL lets the later one win a tie. The game itself reorders these cells
+front to back when `D_002BC0A8.flags_3.b2` (renderer-spec 4.14), which suggests the maps do not rely on the cells'
+order, but the batch order inside a cell can change here too. `natgridsort=0` puts the game's order back.
+
+**Checked** (host): tests/host/natgrid_test.c, 600 random chains (2-39 cells, 1-6 states, cells starting with batches
+in the state before them), recorded through natgrid's recording calls and replayed with natgridsort 0 and 1 (also with
+a flush half-way):
+- every batch is handed on once, in the reference's GS state;
+- the state the chain leaves and qw48.y are the reference's;
+- PATH1's marks match the runs;
+- each group's batches are in address order;
+- a state's DIRECT is handed on once a flush: 21,643 of 23,629 DIRECTs left out;
+- two deliberate breaks (no final DIRECT; two different DIRECTs grouped) both fail it.
+
+**Not checked:**
+- the host's GPU picture hashes on the Dive route (`KH1_HOST_GXM_HASH=1`, natgridsort 0 against 1), which would show a
+  coplanar tie: not run (hours on the host);
+- the Vita.
+
+**What to look at in the 0.0.44 log.** The `natgridsort=` line: flushes, batches handed on and texture states. In
+Destiny Islands expect ~1,350 batches a picture in a few dozen states, against ~950 texture packets before. Then
+compare with 0.0.43:
+- the `gpu ops: ... draw N ms (M)` count and the 3D pass's draws;
+- `recording: N ms on the gpu thread`, its `joins`, `batcher and new commands`;
+- the `natvbjoin=` line's joins;
+- the pictures a window.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
