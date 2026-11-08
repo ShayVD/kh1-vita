@@ -1474,6 +1474,11 @@ user's computer for sceAvPlayer; dropped, as it asked the player for ffmpeg, a c
   ffmpeg was not used: vitasdk's package builds none of its MPEG decoders, libmpeg2 is GPL, and pl_mpeg is
   MPEG-1 only. tools/vita/mvdtest.c runs it on the desktop (a .dat from tools/shift/extract_kingdom.py).
   Cost on an M-series Mac: ~1.0 ms a picture for the opening (9 coefficients a block), ~0.5 ms for the demo.
+- **On the Vita** (2026-11-08, this build, the user's config): the opening (640 x 368) 26 ms a picture on each
+  decoder thread (30 at most), 5,516 of 5,740 pictures shown, all 191.6 s of sound, then the Dive; the attract
+  demo (640 x 448, sparser) 29 ms (34 at most), 6,329 of 6,540 shown, all 218 s of sound, then the title. Two
+  threads give ~70 pictures a second against the 30 needed; the ~4 % not shown are pictures a decoder took
+  late or the screen passed over. Vita3K (JIT, no NEON timing) also plays them, with Vita3K's default modules.
 - **The player** (host/vita/movie.c): the file found through the game's KINGDOM.IDX (func_00120190) and read
   through a second reader of the image (host/port/cd_image.c, its own file handle); a reader thread (chunks in
   order: sound to a 1.4 s ring, pictures to a queue), two decoder threads on alternate pictures into six
