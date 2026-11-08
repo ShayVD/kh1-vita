@@ -156,6 +156,8 @@ static void host_clock_report(void) {
                kh1_natvb_bad);
         printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (1: one bone a vertex; 2 / 3: at most "
                "4)\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
+        printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour\n",
+               kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg);
         printf("kh1-host: natvb13 GPU-skinned: hits by form %u / %u / %u, entries made by form %u / %u; check mode's clip "
                "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
                kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
@@ -724,6 +726,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */
         if (getenv("KH1_HOST_NATVB13")) kh1_vu1_natvb13 = atoi(getenv("KH1_HOST_NATVB13")); /* 2026-11-06: 0 P13 uncached */
+        if (getenv("KH1_HOST_NATVB12")) kh1_natvb12 = atoi(getenv("KH1_HOST_NATVB12")); /* 0.0.42: 0 P12 lit on the CPU */
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */

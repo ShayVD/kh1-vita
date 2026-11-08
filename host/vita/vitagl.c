@@ -54,6 +54,7 @@ static KH1GxmRec rec;
 static u32 frames, draws, skipped, scenes, scene_no, finish_seen, gxm_frame_no;
 static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
+int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 /* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
  * vitaGL ignores them */
 int kh1_vita_shadertest, kh1_vita_shacc_ext = 1, kh1_vita_shacc_restart;
@@ -1822,7 +1823,7 @@ int kh1_vita_gxm_init(void) {
         kh1_vita_log("kh1-vgl: shacc_ext ignored under vitaGL\n");
     if (kh1_vita_shacc_restart)
         kh1_vita_log("kh1-vgl: shacc_restart ignored under vitaGL\n");
-    for (i = 0; i < KH1_VERT_VARIANTS; i++) {
+    for (i = 0; i < KH1_VERT_LIT; i++) {
         if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text))
             return -1;
         vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text);
@@ -1830,6 +1831,14 @@ int kh1_vita_gxm_init(void) {
             return -1;
     }
     kh1_vita_gxm_native_ok = kh1_vita_gxm_skin_ok = 1;
+    /* 0.0.42: the lit variants (natvb12) on their own: one that does not compile turns natvb12 off, not the renderer */
+    kh1_vita_gxm_lit_ok = 1;
+    for (i = KH1_VERT_LIT; i < KH1_VERT_VARIANTS && kh1_vita_gxm_lit_ok; i++)
+        if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text) ||
+            !(vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text))) {
+            kh1_vita_log("kh1-vgl: lit vertex shader %u (%s) unavailable: natvb12 is off\n", i, kh1_vertkey_str(i));
+            kh1_vita_gxm_lit_ok = 0;
+        }
     glGenBuffers(1, &ring_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);
     glBufferData(GL_ARRAY_BUFFER, KH1_RING_VERTEX_BYTES, 0, GL_DYNAMIC_DRAW);

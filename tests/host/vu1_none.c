@@ -25,8 +25,9 @@ void kh1_vif1_end(void) { none("kh1_vif1_end"); }
 /* 2026-11-07 (natcall, dmawalk.c): never reached with the VU1 path off */
 int kh1_vu1_natcall;
 u32 kh1_vu1_us;
-int kh1_natvb_dry;
-u32 kh1_natvb_seq;
+/* (weak: the tests that also link natdraw.c take its definitions) */
+__attribute__((weak)) int kh1_natvb_dry;
+__attribute__((weak)) u32 kh1_natvb_seq;
 void kh1_vif1_keep(int slot) { none("kh1_vif1_keep"); }
 void kh1_vif1_back(int slot) { none("kh1_vif1_back"); }
 const char *kh1_vif1_differs(int slot) { none("kh1_vif1_differs"); return 0; }
@@ -34,7 +35,7 @@ const char *kh1_vif1_differs(int slot) { none("kh1_vif1_differs"); return 0; }
 u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
 int kh1_vu1_p13_build(u32 *p, u32 outqw) { none("kh1_vu1_p13_build"); return 0; }
-unsigned long kh1_host_frame(void) { return 0; }
+__attribute__((weak)) unsigned long kh1_host_frame(void) { return 0; } /* (weak: present_test has its own) */
 /* 0.0.30 / 0.0.37 (dmawalk.c's natgrid hooks): never reached with the VU1 path off (kh1_vu1_grid_ready is never asked) */
 #include "platform/natgrid.h"
 u32 kh1_natgrid_gen = 1;

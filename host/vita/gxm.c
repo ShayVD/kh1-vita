@@ -300,6 +300,7 @@ static VertProg vert[KH1_VERT_VARIANTS];
  * renderer=native off without them) */
 int kh1_vita_gxm_native_ok;
 int kh1_vita_gxm_skin_ok; /* 2026-11-01: and its skinned variants (KH1_VERT_SKIN) */
+int kh1_vita_gxm_lit_ok; /* 0.0.42: and its lit variants (KH1_VERT_LIT) */
 /* 2026-11-02 (natdraw.h natvb): the MiB of GPU memory natvb's entries get (config.txt natvbmb=), and its draws so far */
 u32 kh1_vita_natvb_mb = 16, kh1_vita_natvb_draws;
 
@@ -1991,7 +1992,7 @@ int kh1_vita_gxm_init(void) {
         }
     /* 2026-11-01: the skinned ones (natdraw.h KH1_NAT_SKIN): all or none, natskin off without them */
     kh1_vita_gxm_skin_ok = kh1_vita_gxm_native_ok;
-    for (i = KH1_VERT_SKIN; i < KH1_VERT_VARIANTS && kh1_vita_gxm_skin_ok; i++)
+    for (i = KH1_VERT_SKIN; i < KH1_VERT_LIT && kh1_vita_gxm_skin_ok; i++)
         if (vert_load(i)) {
             kh1_vita_log("kh1-gxm: skinned vertex shader %u (%s) unavailable: natskin is off\n", i, kh1_vertkey_str(i));
             kh1_vita_gxm_skin_ok = 0;

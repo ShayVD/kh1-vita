@@ -907,6 +907,220 @@ int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin) {
 }
 
 /* ------------------------------------------------------------------------------------------------------------------
+ * 0.0.42 (natdraw.h "P12's lit entries"; config natvb12).  Game thread only, as above, but kh1_nat_fold3 (the GPU
+ * thread's) */
+int kh1_natvb12 = 1;
+u32 kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg;
+
+void kh1_nat_fold3(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+    u32 i;
+    for (i = 0; i < nmat; i++, mats += 16, out += 16) {
+        if (i % 3 == 0) kh1_nat_fold(p, zbuf_lo, xshift16, mats, 1, out);
+        else memcpy(out, mats, 64); /* (the light rows and colours: the shader reads them as they are) */
+    }
+}
+
+KH1NatVb *kh1_natvb12_find(const u32 *src, u32 lim, u32 f, u32 flags) {
+    return kh1_natvb_find(src, lim, KH1_NAT_LIT_PROG, 0, f, flags);
+}
+
+/* a P12 payload vertex (P11's record format: 8 words) and its normal as the entry's vertex: the matrix index i becomes
+ * 3 i + home (an ADC index, past the run's m, as it is), KH1_NAT_LIN or'd in */
+static void put_lit(KH1GpuVertLit *o, const u32 *w, const u32 *n, u32 m, u32 home, u32 f) {
+    KH1GpuVert t;
+    put(&t, w, 0, 0x80808080u, f);
+    memcpy(o, &t, sizeof t);
+    o->pad[0] = (u8)((w[3] < m ? w[3] * 3 + home : w[3]) | KH1_NAT_LIN);
+    o->nx = nf(n[0]);
+    o->ny = nf(n[1]);
+    o->nz = nf(n[2]);
+}
+
+void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const u32 (*nrm)[3], const s16 *msrc,
+                       const s32 *last) {
+    u32 nrec = pay[1], m = pay[2], f = pay[5], r, j, nv = 0, ni = 0, key, gl, cl, b, vs = (u32)sizeof(KH1GpuVertLit), voff;
+    const u32 *d = pay + 8;
+    KH1NatVb *e, tmp;
+    u16 *ix;
+    u8 *v;
+    if (!vb_ready || !nrec || !m || kh1_natvb_dry) return;
+    if (m * 3 > KH1_NAT_MATS) { /* (the three matrices a slot load takes would not fit u_m) */
+        kh1_natvb_big++;
+        return;
+    }
+    key = vb_key(src, lim, KH1_NAT_LIT_PROG, 0, f, flags);
+    tmp.nmat = m;
+    tmp.msrc = (s16 *)msrc;
+    tmp.skip = (s16 *)msrc;
+    tmp.nskip = m;
+    tmp.mbody = 7;
+    tmp.lim = lim;
+    vb_hash(&tmp, src, 1, tmp.hf);
+    if (!vb_seen(key, key ^ tmp.hf[0] ^ 1)) return;
+    for (r = 0; r < nrec; r++) {
+        u32 n = d[2];
+        if (d[3] & (KH1_NAT_SKIN | KH1_NAT_VB) || !(d[3] & KH1_NAT_VCOL)) return;
+        nv += n;
+        ni += n > 2 ? (n - 2) * 3 : 0;
+        d += 4 + n * 8;
+    }
+    if (nv > VB_MAX_V || ni > VB_MAX_I || nv > 0xFFFF) {
+        kh1_natvb_big++;
+        return;
+    }
+    gl = (vs + nv * vs + ni * 2 + 31) & ~31u; /* (room to start the vertices at a multiple of vs) */
+    cl = nrec * 2 + (m * 2 + 15) / 16;
+    e = vb_alloc(gl, cl);
+    if (!e) return;
+    e->src = src;
+    e->lim = lim;
+    e->prog = KH1_NAT_LIT_PROG;
+    e->rgba = 0;
+    e->f = f;
+    e->flags = flags;
+    e->nrec = nrec;
+    e->nmat = m; /* (the run's matrices: a hit hands over 3 each) */
+    e->mbody = 7;
+    e->sk = 3;
+    e->home = kh1_natvb_home && vb_home_next + m * 3 <= KH1_NAT_MATS ? vb_home_next : 0;
+    vb_home_next = e->home + m * 3;
+    for (j = 0; j < 3; j++) e->last[j] = last[j];
+    voff = (e->gpu_off + vs - 1) / vs * vs;
+    e->v = (KH1GpuVert *)(void *)(v = kh1_natvb_mem + voff);
+    e->ix = ix = (u16 *)(void *)(kh1_natvb_mem + voff + nv * vs);
+    e->stub = &vb_cpu[e->cpu_off];
+    e->msrc = (s16 *)(void *)&vb_cpu[e->cpu_off + nrec * 2];
+    memcpy(e->msrc, msrc, m * 2);
+    e->skip = e->msrc;
+    e->nskip = m;
+    for (j = 0; j < KH1_NATVB_X13; j++) e->x13[j] = -1;
+    e->hf[0] = tmp.hf[0];
+    e->hf[1] = tmp.hf[1];
+    vb_hash(e, src, 8, e->hs);
+    d = pay + 8;
+    nv = ni = 0;
+    for (r = 0; r < nrec; r++) {
+        u32 n = d[2], par = d[3], i0 = ni, bad = 0;
+        const u32 *w = d + 4;
+        for (j = 0; j < n; j++) {
+            KH1GpuVertLit t;
+            put_lit(&t, w + j * 8, nrm[nv + j], m, e->home, f);
+            memcpy(v + (nv + j) * vs, &t, vs); /* one store pass into GPU memory */
+        }
+        for (j = 0; j < n; j++) {
+            bad = (bad >> 1) | (w[j * 8 + 3] >= m) << 2;
+            if (j < 2 || bad) continue;
+            if ((par + j) & 1) {
+                ix[ni] = (u16)(nv + j - 2);
+                ix[ni + 1] = (u16)(nv + j - 1);
+            } else {
+                ix[ni] = (u16)(nv + j - 1);
+                ix[ni + 1] = (u16)(nv + j - 2);
+            }
+            ix[ni + 2] = (u16)(nv + j);
+            ni += 3;
+        }
+        e->stub[r * 2][0] = d[0];
+        e->stub[r * 2][1] = d[1];
+        e->stub[r * 2][2] = n;
+        e->stub[r * 2][3] = (par & 0xFFFF) | KH1_NAT_VB | 3u << KH1_NAT_VB_SK_SHIFT;
+        e->stub[r * 2 + 1][0] = (u32)(unsigned long)v; /* (the entry's vertices: its indices count from them) */
+        e->stub[r * 2 + 1][1] = (u32)(unsigned long)(ix + i0);
+        e->stub[r * 2 + 1][2] = (ni - i0) | e->home << 24;
+        e->stub[r * 2 + 1][3] = 0;
+        nv += n;
+        d += 4 + n * 8;
+    }
+    e->nv = nv;
+    e->ni = ni;
+    b = key & (VB_BUCKETS - 1);
+    e->next = vb_bucket[b];
+    vb_bucket[b] = (s32)(e - vbe);
+    e->inmap = 1;
+    kh1_natvb_made++;
+    kh1_natvb12_made++;
+}
+
+const s16 *kh1_natvb12_msrc(const KH1NatVb *e, u32 *nmat) {
+    *nmat = e->nmat;
+    return e->msrc;
+}
+
+u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, const u32 (*col)[4], u32 (*ob)[4],
+                        s32 *last) {
+    u32 i, k, rq = e->nrec * 2, seq = ++kh1_natvb_seq, (*mo)[4], cb[4][4];
+    if (!seq) seq = ++kh1_natvb_seq;
+    memcpy(ob[2], e->stub, rq * 16);
+    for (i = 0; i < e->nrec; i++) ob[3 + i * 2][3] = seq;
+    /* the colours and ambient, transposed: c = C x (n', 1); row 3 gives max(A.w, 0) (P12's n'.w) */
+    for (k = 0; k < 3; k++) {
+        cb[k][0] = col[0][k];
+        cb[k][1] = col[1][k];
+        cb[k][2] = col[2][k];
+        cb[k][3] = col[3][k];
+    }
+    cb[3][0] = cb[3][1] = cb[3][2] = 0;
+    cb[3][3] = nf(col[3][3]) > 0.0f ? col[3][3] : 0;
+    mo = ob + 2 + rq;
+    for (i = 0; i < e->nmat; i++, mo += 12) {
+        const u32 *m = e->msrc[i] >= 0 ? src + e->msrc[i] * 4 : mats_reg[-1 - e->msrc[i]]; /* 7 qwords: matrix, lights */
+        memcpy(mo, m, 64);
+        for (k = 0; k < 3; k++) {
+            mo[4 + k][0] = m[16 + k];
+            mo[4 + k][1] = m[20 + k];
+            mo[4 + k][2] = m[24 + k];
+            mo[4 + k][3] = 0;
+        }
+        mo[7][0] = mo[7][1] = mo[7][2] = mo[7][3] = 0;
+        memcpy(mo[8], cb, 64);
+    }
+    ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_LIT_PROG;
+    ob[0][1] = e->nrec;
+    ob[0][2] = e->nmat * 3;
+    ob[0][3] = rq;
+    ob[1][0] = 0x80808080u;
+    ob[1][1] = e->f;
+    ob[1][2] = e->flags & 1;
+    ob[1][3] = e->flags >> 1 & 1;
+    for (i = 0; i < 3; i++) last[i] = e->last[i];
+    if (kh1_natvb_dry) return 2 + rq + e->nmat * 12;
+    e->seq = seq;
+    kh1_natvb_hits++;
+    kh1_natvb12_hits++;
+    return 2 + rq + e->nmat * 12;
+}
+
+int kh1_natvb12_check(const KH1NatVb *e, const u32 *pay, const u32 (*nrm)[3]) {
+    const u32 *data = pay + 8;
+    u32 m = pay[2], r, j, n = 0, k, nv = 0;
+    const KH1GpuVertLit *v = (const KH1GpuVertLit *)(const void *)e->v;
+    if (e->sk != 3 || pay[1] != e->nrec || m != e->nmat || pay[5] != e->f) return 0;
+    for (r = 0; r < pay[1]; r++) {
+        u32 cnt = data[2], par = data[3];
+        const u32 *w = data + 4;
+        if (e->stub[r * 2][2] != cnt || (e->stub[r * 2][3] & 0xFFFF) != (par & 0xFFFF)) return 0;
+        for (j = 2; j < cnt; j++) {
+            u32 o[3];
+            if (w[(j - 2) * 8 + 3] >= m || w[(j - 1) * 8 + 3] >= m || w[j * 8 + 3] >= m) continue;
+            o[0] = (par + j) & 1 ? j - 2 : j - 1;
+            o[1] = (par + j) & 1 ? j - 1 : j - 2;
+            o[2] = j;
+            if (n + 3 > e->ni) return 0;
+            for (k = 0; k < 3; k++) {
+                KH1GpuVertLit t;
+                if (e->ix[n + k] != nv + o[k]) return 0;
+                put_lit(&t, w + o[k] * 8, nrm[nv + o[k]], m, e->home, e->f);
+                if (memcmp(&t, &v[e->ix[n + k]], sizeof t)) return 0;
+            }
+            n += 3;
+        }
+        nv += cnt;
+        data += 4 + cnt * 8;
+    }
+    return n == e->ni;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
  * 2026-11-06 (natdraw.h natvbmap): renderer A's P0 / P4 batches in the same arena.  Game thread only, as above */
 int kh1_natvb_map = 1;
 u32 kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made, kh1_natvb0_stale, kh1_natvb0_bad;

@@ -1238,7 +1238,7 @@ static void natvbsk(void) {
         for (i = 0; i < gxp.n; i++)
             if (gxp.call[i].op == KH1_GXM_SET_PROGRAMS && nd < 3) v[nd++] = gxp.call[i].vert;
         CHECK("natvbsk: the recorder picks the skinned, four-bone and native vertex shaders", nd == 3 &&
-              v[0] >= KH1_VERT_SKIN && v[0] < KH1_VERT_SKIN4 && v[1] >= KH1_VERT_SKIN4 && v[1] < KH1_VERT_VARIANTS &&
+              v[0] >= KH1_VERT_SKIN && v[0] < KH1_VERT_SKIN4 && v[1] >= KH1_VERT_SKIN4 && v[1] < KH1_VERT_LIT &&
               v[2] >= KH1_VERT_NAT && v[2] < KH1_VERT_SKIN);
     }
     kh1_cmd_reset_frame(&pr);

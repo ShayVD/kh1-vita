@@ -133,6 +133,10 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
+ *       natvb12=0             0.0.42: P12's runs parsed every frame, each vertex's colour lit on the CPU (as before); 1, the
+ *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
+ *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
+ *                             colours.  A draw with a negative light colour is parsed as before
  *       natvb13=0             P13's runs parsed every frame (the host's default; the Vita's until 0.0.28)
  *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
  *                             no frame-rate gain in the 2026-11-06 Vita A/B, draws a window ~1.8x)
@@ -328,7 +332,7 @@ extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's 
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
 static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
 static int log_batch = 1;   /* Batch only the watchdog; errors from other threads stay immediate. */
-extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
+extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
 extern int kh1_pipes_nat_span; /* pipes.c: config.txt natspan= (2026-11-01) */
@@ -1066,12 +1070,17 @@ static int watchdog(SceSize args, void *argp) {
                         b1 = kh1_vu1_nd1_back;
                         for (pq = 0; pq < 9; pq++) pk0[pq] = kh1_vu1_nd1_prim[pq];
                     }
-                    { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12) */
-                        static u32 r12, b12;
-                        vlog("kh1-vita: natp12=%d: P12 %u runs drawn, %u given to the program\n", kh1_vu1_draw_p12,
-                             kh1_vu1_nd12_runs - r12, kh1_vu1_nd12_back - b12);
+                    { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12); 0.0.42: natvb12's lit entries */
+                        static u32 r12, b12, h12, m12, g12;
+                        vlog("kh1-vita: natp12=%d natvb12=%d: P12 %u runs drawn (%u from lit entries, %u entries made, %u "
+                             "with a negative light colour parsed), %u given to the program\n", kh1_vu1_draw_p12, kh1_natvb12,
+                             kh1_vu1_nd12_runs - r12, kh1_natvb12_hits - h12, kh1_natvb12_made - m12, kh1_natvb12_neg - g12,
+                             kh1_vu1_nd12_back - b12);
                         r12 = kh1_vu1_nd12_runs;
                         b12 = kh1_vu1_nd12_back;
+                        h12 = kh1_natvb12_hits;
+                        m12 = kh1_natvb12_made;
+                        g12 = kh1_natvb12_neg;
                     }
                     vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
                          "after another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
@@ -1466,6 +1475,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
+    else if (strcmp(line, "natvb12") == 0) kh1_natvb12 = atoi(v); /* 0.0.42 */
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
@@ -1711,6 +1721,7 @@ int main(int argc, char **argv) {
         kh1_dma_native = use_native && kh1_vita_gxm_native_ok;
         if (!kh1_vita_gxm_skin_ok) kh1_vu1_nat_skin = 0; /* 2026-11-01: without the skinned shaders, the CPU's sums */
         if (!kh1_vita_gxm_skin_ok && kh1_vu1_natvb13 >= 2) kh1_vu1_natvb13 = 0; /* 2026-11-07: nor GPU-skinned entries */
+        if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0; /* 0.0.42: without the lit shaders, P12's colours on the CPU */
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,
                  kh1_vu1_natchain ? "read from the chain, payloads written into the pool" : "read VU memory, as before");

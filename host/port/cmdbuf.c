@@ -286,7 +286,10 @@ static void clears(const KH1CmdRec *r, KH1CmdPass *p) {
 
 /* 2026-11-07: a native draw's vertex size by its kind (KH1Cmd.skin): KH1GpuVert, KH1GpuVertSk, KH1GpuVertSk4 */
 static u32 sk_stride(u32 skin) {
-    return skin == 2 ? (u32)sizeof(KH1GpuVertSk4) : skin ? (u32)sizeof(KH1GpuVertSk) : (u32)sizeof(KH1GpuVert);
+    return skin == 3   ? (u32)sizeof(KH1GpuVertLit) /* (0.0.42: natvb12's lit entries) */
+           : skin == 2 ? (u32)sizeof(KH1GpuVertSk4)
+           : skin      ? (u32)sizeof(KH1GpuVertSk)
+                       : (u32)sizeof(KH1GpuVert);
 }
 static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     const KH1DrawState *d = r->in_d;
@@ -339,7 +342,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
             for (i = 0; i < n; i++) { /* (s is at 16 in a skinned vertex, 12 in KH1GpuVert) */
                 u8 *o = at + i * vs;
-                f32 *sp = (f32 *)(void *)(o + (vs == (u32)sizeof(KH1GpuVert) ? 12 : 16));
+                f32 *sp = (f32 *)(void *)(o + (r->in_skin == 0 || r->in_skin == 3 ? 12 : 16)); /* (KH1GpuVertLit: 12) */
                 memcpy(o, (const u8 *)v + r->in_xi[i] * vs, vs);
                 *sp *= kk;
             }
@@ -662,7 +665,7 @@ int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
 int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
                        const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
     int drawn;
-    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 2) return 0;
+    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 3) return 0;
     if (kh1_cmd_natvbcheck && !skin) vb_check((const KH1GpuVert *)xv, xi, n, nmat, home, r);
     if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
     r->in_xi = xi;

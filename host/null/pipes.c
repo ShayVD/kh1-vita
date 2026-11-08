@@ -669,8 +669,12 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
         const KH1GpuVert *xv = 0;
         const u16 *xi = 0;
         u32 ni = 0, seq = 0, home = 0, sk = 0; /* sk: 2026-11-07, the entry's vertex form (natdraw.h KH1_NAT_VB_SK) */
-        if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13) cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too) */
-        kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+        if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13 || (h[0] & 0xFF) == KH1_NAT_LIT_PROG)
+            cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too; 0.0.42: P12's lit ones) */
+        if ((h[0] & 0xFF) == KH1_NAT_LIT_PROG) /* 0.0.42 (natdraw.h "P12's lit entries"): lights and colours as they are */
+            kh1_nat_fold3(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+        else
+            kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
         for (s = 0; s < nsg && !stop; s++) {
             const u32 *q = sg[s].p;

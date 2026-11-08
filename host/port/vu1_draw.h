@@ -329,11 +329,15 @@ static int nd_18(u32 pc, u32 num) {
  * the position through the slot's matrix, the divide, ST x Q, the guard band's CLIPW and the back-face test (FMAND 0x20,
  * the winding by the record's parity) as P11, the w word's ADC and vi12's F as P18.  Handed over as P11's payload (the
  * GPU clips, z not clamped) whose records carry KH1_NAT_VCOL and each vertex's colour (natdraw.h).  The colour depends
- * on the slot's lights, so these runs are parsed every frame (no natvb entry).  What the run leaves: the slots'
+ * on the slot's lights, so these runs are parsed every frame; 0.0.42 (natvb12): unless the run is a natvb entry whose
+ * vertices carry their normals, lit by the vertex shader (nd_12_hit, natdraw.h "P12's lit entries").  What the run leaves: the slots'
  * matrices and light rows as its loads leave them, the idle PC (007); not the output, vf26-31, Q, the flags */
 int kh1_vu1_draw_p12 = 1;
 u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back; /* runs handed over; runs given to the program */
 static u32 nd_lit[KH1_NAT_MATS][3][4]; /* each payload matrix's light rows, as the VU holds them */
+/* 0.0.42 (natvb12, natdraw.h "P12's lit entries"): each payload vertex's normal, in the records' order, for an entry */
+#define ND12_NV (ND_QW / 2)
+static u32 nd_nrm[ND12_NV][3];
 static __inline__ u32 nd12_colour(const u32 (*l)[4], const u32 *n) {
     f32 nx = fin(n[0]), ny = fin(n[1]), nz = fin(n[2]), m[4], c[4];
     u32 k, r = 0;
@@ -355,7 +359,7 @@ static __inline__ u32 nd12_colour(const u32 (*l)[4], const u32 *n) {
 }
 static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], const u32 (*s)[4], u32 lim, u32 *nrec_o,
                                                                  s32 *last) {
-    u32 o = 0, rq = 2, nrec = 0, nmat = 0, k;
+    u32 o = 0, rq = 2, nrec = 0, nmat = 0, k, pv = 0;
     s32 cur[3] = { -1, -1, -1 };
     static const int base[3] = { 5, 12, 19 };
     for (;;) {
@@ -369,6 +373,7 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
             if (nmat == KH1_NAT_MATS || (s && o + 8 > lim)) return 0;
             for (k = 0; k < 4; k++) memcpy(nd_mat[nmat][k], NQ(o + 1 + k), 16);
             for (k = 0; k < 3; k++) memcpy(nd_lit[nmat][k], NQ(o + 5 + k), 16);
+            nb_msrc[nmat] = (s16)(o + 1); /* (0.0.42: natvb12's matrix plan, as nd_18_build's) */
             cur[sl] = last[sl] = (s32)nmat++;
             o += 8;
             continue;
@@ -379,6 +384,7 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
         if (!nv) nv = 0x10000;
         if (rq + 1 + nv * 2 + 2 > ND_QW - KH1_NAT_MATS * 4) return 0;
         if (s && o + 2 + nv * 3 > lim) return 0;
+        if (pv + nv > ND12_NV) return 0;
         ob[rq][0] = NQ(o + 1)[0];
         ob[rq][1] = NQ(o + 1)[1];
         ob[rq][2] = nv;
@@ -393,8 +399,10 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
                 if (nmat == KH1_NAT_MATS) return 0;
                 for (k = 0; k < 4; k++) memcpy(nd_mat[nmat][k], vf[base[sl] + k], 16);
                 for (k = 0; k < 3; k++) memcpy(nd_lit[nmat][k], vf[base[sl] + 4 + k], 16);
+                nb_msrc[nmat] = (s16)(-1 - (s32)sl);
                 cur[sl] = (s32)nmat++;
             }
+            memcpy(nd_nrm[pv++], n, 12);
             ob[rq][0] = p[0];
             ob[rq][1] = p[1];
             ob[rq][2] = p[2];
@@ -419,14 +427,69 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
     *nrec_o = nrec;
     return rq + nmat * 4;
 }
+/* 0.0.42 (natvb12, natdraw.h "P12's lit entries"): 1 when the draw's light colours and ambient (vf01-04's xyz) are
+ * finite and none negative, so P12's colour is the shader's clamp(C x (n', 1), 0, 255) (a negative one would wrap in
+ * FTOI0's low byte, which the shader does not do): only such runs use an entry */
+static int nd12_cols_ok(void) {
+    u32 k, j;
+    for (k = 1; k <= 4; k++)
+        for (j = 0; j < 3; j++) {
+            u32 w = vf[k][j];
+            if ((w >> 23 & 0xFF) == 0xFF || ((w & 0x80000000u) && (w & 0x7F800000u))) return 0;
+        }
+    return 1;
+}
+static u32 nb12_bad_shown;
+/* a P12 run that finds its entry with the same words: its payload handed over, the slots its loads leave set from the
+ * stream (a slot's last load is always a stream record); 1 when handed over */
+static int nd_12_hit(u32 (*ob)[4], const u32 (*s)[4], u32 lim, u32 f, u32 fl) {
+    static const int base[3] = { 5, 12, 19 };
+    const u32 *reg[3];
+    const s16 *ms;
+    s32 last[3];
+    u32 n, k, nm;
+    KH1NatVb *e = kh1_natvb12_find((const u32 *)s, lim, f, fl);
+    if (!e || !kh1_natvb_same(e, (const u32 *)s)) return 0;
+    for (k = 0; k < 3; k++) reg[k] = vf[base[k]];
+    n = kh1_natvb12_payload(e, (const u32 *)s, reg, (const u32 (*)[4])vf[1], ob, last);
+    if (kh1_natvb == 3) { /* check mode: the same run parsed, its vertices against the entry's */
+        u32 r2;
+        s32 l2[3] = { -1, -1, -1 };
+        if (!nd_12_build(nd_chk, s, lim, &r2, l2) || !kh1_natvb12_check(e, nd_chk[0], (const u32 (*)[3])nd_nrm) ||
+            l2[0] != last[0] || l2[1] != last[1] || l2[2] != last[2]) {
+            if (!nb12_bad_shown++) printf("kh1-vu1: natvb12: a cached P12 run differs from its parse (%u qwords at %08x)\n",
+                                          lim, (u32)(unsigned long)s);
+            kh1_natvb_bad++;
+        }
+    }
+    nc_drop();
+    nd_give(ob, n);
+    ms = kh1_natvb12_msrc(e, &nm);
+    for (k = 0; k < 3; k++) /* the slots (matrix and lights) as the program's loads leave them */
+        if (last[k] >= 0 && (u32)last[k] < nm && ms[last[k]] >= 0) memcpy(vf[base[k]], s[ms[last[k]]], 112);
+    return 1;
+}
 static int nd_12(u32 pc) {
-    u32 (*ob)[4], n = 0, nrec = 0, k, lim = 0;
+    u32 (*ob)[4], n = 0, nrec = 0, k, lim = 0, f = vi[12] >> 4 & 0xFF, fl = (vi[12] >> 15 & 1) | 2;
     s32 last[3] = { -1, -1, -1 };
     const u32 (*s)[4];
     static const int base[3] = { 5, 12, 19 };
+    int vb;
     if (pc != 7 || !kh1_vu1_draw) return 0;
     ob = nd_out();
+    vb = kh1_natvb12 && kh1_natvb && kh1_vu1_natchain == 1 && nc_n && nc_b(&lim) != 0;
+    if (vb && !nd12_cols_ok()) {
+        kh1_natvb12_neg++;
+        vb = 0;
+    }
+    if (vb && nd_12_hit(ob, nc_b(&lim), lim, f, fl)) {
+        kh1_vu1_drawn++;
+        kh1_vu1_nd12_runs++;
+        tpc = 7 & (MICRO_N - 1);
+        return 1;
+    }
     if (nc_n && (s = nc_b(&lim)) != 0 && (n = nd_12_build(ob, s, lim, &nrec, last)) != 0) {
+        if (vb && nrec) kh1_natvb12_learn((const u32 *)s, lim, fl, ob[0], (const u32 (*)[3])nd_nrm, nb_msrc, last);
         if (kh1_vu1_natchain == 3) {
             u32 r2;
             s32 l2[3] = { -1, -1, -1 };

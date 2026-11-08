@@ -70,7 +70,12 @@ void kh1_vertex_of(const KH1VertCtx *c, const KH1PaVert *in, u32 n, KH1GpuVert *
  * the index: the skinned variant's inputs from KH1GpuVertSk4 plus mi3 / pos3 and mi4 / pos4, clip = the four bones'
  * u_m[mi_k] x pos_k summed */
 #define KH1_VERT_SKIN4 21
-#define KH1_VERT_VARIANTS 28
+/* 0.0.42 (natdraw.h "P12's lit entries", config natvb12): the lit native variants, KH1_VERT_LIT + the index: the native
+ * variant's inputs from KH1GpuVertLit without the colour, plus the vertex's normal (nrm); the colour is P12's lighting
+ * computed from u_m: the vertex's matrix at u_m[4 mi], its slot's light rows (transposed) at u_m[4 mi + 4 ..], the light
+ * colours and ambient (transposed) at u_m[4 mi + 8 ..] */
+#define KH1_VERT_LIT 28
+#define KH1_VERT_VARIANTS 35
 #define KH1_VTX_ATTRS 11
 /* the vertex shader a pipeline's draws use */
 void kh1_vertkey_of(const KH1PipeKey *p, KH1VertKey *out);
@@ -120,7 +125,18 @@ typedef struct {
     f32 x4, y4, z4, w4;
     u8 mi4, pad[3];
 } KH1GpuVertSk4;
-/* 2026-11-07: a variant's vertex stride in bytes (KH1_VTX_STRIDE, KH1_VTX_SKIN_STRIDE or KH1_VTX_SKIN4_STRIDE) */
+/* 0.0.42: the lit variants' vertex (KH1_VERT_LIT), 44 bytes: KH1GpuVert (its rgba unused: the shader lights the vertex),
+ * then the normal as P12 reads it.  Only natvb's P12 entries use it (natdraw.c) */
+#define KH1_VTX_LIT_STRIDE 44
+typedef struct {
+    f32 x, y, z;
+    f32 s, t, q;
+    u8 rgba[4];
+    u8 f, pad[3];
+    f32 nx, ny, nz;
+} KH1GpuVertLit;
+/* 2026-11-07: a variant's vertex stride in bytes (KH1_VTX_STRIDE, KH1_VTX_SKIN_STRIDE, KH1_VTX_SKIN4_STRIDE; 0.0.42:
+ * KH1_VTX_LIT_STRIDE) */
 u32 kh1_vertex_stride(u32 index);
 enum { KH1_VFMT_U8N, KH1_VFMT_F32 };
 typedef struct {

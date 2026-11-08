@@ -1035,7 +1035,8 @@ form). natskin should stay 0 (with natvb13=2 a miss hands over natskin's payload
   *P12 done (0.0.34, config `natp12=1`, host `KH1_HOST_NATP12`)*: `nd_12` computes each vertex's lit colour on the CPU
   in the program's own order, bit-exact against `tr_12` over 352,976 vertices. It hands the run over as P11's payload,
   with that colour per vertex (`KH1_NAT_VCOL`), and the GPU clips the guard band P12 culls (docs/native-renderer.md
-  "P12"). The lighting has not moved into the shader yet: these runs are parsed every frame, with no natvb entry.
+  "P12"). *0.0.42 (`natvb12=1`)*: the lighting is in the vertex shader and P12's runs are natvb entries
+  (docs/native-renderer.md "P12's lit entries"); a draw with a negative light colour is still parsed every frame.
 - **P15-P17 (full clipping)**: the same records as P11 / P12 / P13 with the VU's clipper; the GPU's clipping
   replaces it, as it did for P0.
   *P15 done (0.0.24, config `natp15=1`, host `KH1_HOST_NATP15`)*: nd_18 hands it over as P11's payload (entered and

@@ -120,6 +120,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
   "$W/vu1p13vb_test" > "$W/vu1p13vb.log" || { cat "$W/vu1p13vb.log"; exit 1; }
   tail -n 1 "$W/vu1p13vb.log"
+  # 0.0.42: P12's lit cache (natvb12, vu1_draw.h nd_12, natdraw.c) against the CPU's lighting
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1p12vb_test" "$ROOT/tests/host/vu1p12vb_test.c" -lm
+  "$W/vu1p12vb_test" > "$W/vu1p12vb.log" || { cat "$W/vu1p12vb.log"; exit 1; }
+  tail -n 1 "$W/vu1p12vb.log"
   # 2026-11-07: natcall's owed unpacks (vu1.c nc_owe / nc_flush) against writing every unpack at once
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1owe_test" "$ROOT/tests/host/vu1owe_test.c" -lm
