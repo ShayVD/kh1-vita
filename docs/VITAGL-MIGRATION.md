@@ -78,7 +78,7 @@ Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. Até a 0.0.20, estas alteraç�
 - `glFlush`: encerra a cena sem reabrir uma vazia. `glFinish` aguarda também as cenas já submetidas.
 - `glViewport`: preserva os meios pixels em dimensões ímpares.
 
-`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
+`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. Desde a 0.0.40, a biblioteca é compilada com `SAFE_DRAW=0` e `HAVE_VERTEX_LAYOUT_CACHE=1` (`KH1_VGL_SAFE_DRAW=1 make deps` volta a `SAFE_DRAW=1`, sem o cache de layout). `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
 
 ### Mapeamento completo e verificações
 
@@ -794,3 +794,14 @@ Não há mais parte emulada que valha trocar.
   - a tira dá os mesmos triângulos de antes (2 só do programa, como no baseline).
 - **Limite do teste:** a leitura dos leques de 4 vértices do programa não ficou confiável, o que gerou áreas "enormes" ou zero nas comparações. Além do plano distante, a saída do próprio programa é degenerada.
 - **No log:** a linha `natp23clip=` mostra os lotes recortados e os triângulos gerados. `natp23clip=0` volta ao comportamento anterior.
+
+### 0.0.40: o custo por draw na vitaGL
+
+Em Destiny Islands, na visão aberta, a thread da GPU é a que limita: ~17 mil draws por janela de 2 s, a ~20 µs cada só na chamada da vitaGL.
+
+- **vitaGL com `SAFE_DRAW=0` e `HAVE_VERTEX_LAYOUT_CACHE=1`** (`scripts/prepare_vitagl.py`; só a configuração de compilação muda, o commit do fork é o mesmo).
+  - **Antes:** o `SAFE_DRAW=1` (`STRICT_DRAW_COMPLIANCE`) desligava o cache de layout de vértices. A cada draw, a biblioteca realinhava os atributos, um stream por atributo, e procurava o programa de vértice já preparado.
+  - **Agora:** os vértices do port ficam intercalados num VBO por draw, então um draw usa um único stream, e o layout fica em cache por programa e VAO (versionado: muda quando o port troca os atributos).
+  - **Se aparecer glitch de geometria,** recompilar com `KH1_VGL_SAFE_DRAW=1 make deps` e gerar o VPK de novo volta à configuração anterior.
+- **Junções do `natvb`:** a conversão dos índices de 16 para 32 bits soma em NEON, oito por vez, com os mesmos valores (teste no host: 20 mil casos, 0 diferenças).
+- **Para comparar com a 0.0.39 em Destiny Islands:** `gpu ops` (o `draw` em ms e por chamada), `recording`, a thread da GPU em `threads:` e o fps na visão aberta.

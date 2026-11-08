@@ -8,6 +8,9 @@
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
 #include "platform/shadergen.h"
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
@@ -540,7 +543,18 @@ static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
     for (i = 0; i < n; i += k) {
         k = n - i < VB_BULK ? n - i : VB_BULK;
         memcpy(t, xi + i, k * 2);
-        for (j = 0; j < k; j++) o[i + j] = b + t[j];
+        j = 0;
+#if defined(__ARM_NEON)
+        { /* 0.0.40: eight a step, widened and added (the same values) */
+            uint32x4_t bv = vdupq_n_u32(b);
+            for (; j + 8 <= k; j += 8) {
+                uint16x8_t h = vld1q_u16(t + j);
+                vst1q_u32(o + i + j, vaddw_u16(bv, vget_low_u16(h)));
+                vst1q_u32(o + i + j + 4, vaddw_u16(bv, vget_high_u16(h)));
+            }
+        }
+#endif
+        for (; j < k; j++) o[i + j] = b + t[j];
     }
 }
 static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi, u32 n,
