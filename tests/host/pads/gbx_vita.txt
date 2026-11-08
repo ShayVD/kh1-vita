@@ -1,0 +1,83 @@
+# gbx_vita.txt (2026-11-08, playthrough sweep): gbx_en.txt for the Vita's own card, which has saves 04-07
+# (07 is the newest, Traverse Town's Accessory Shop, so the load list opens on it and one UP reaches save 04 where
+# the 04-06 card takes two DOWNs). Everything else as in gbx_en.txt; on the Vita:
+#   VITA_IP=... PAD=tests/host/pads/gbx_vita.txt tools/vita/hw_run.sh OUT 1800 frames=N renderer=native fps=1
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 UP
+2342 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto -456 282 12
+4400 -
+4600 UP
+4610 -
+4800 CIRCLE
+4810 -
+5300 DOWN
+5310 -
+5500 DOWN
+5510 -
+5800 CIRCLE
+5810 -
+6300 CIRCLE
+6310 -
+6700 - 128 128 128 0
+6740 -
+6800 - 128 128 0 128
+6812 -
+7000 CIRCLE
+7010 -
+7400 CIRCLE
+7410 -
+7800 CIRCLE
+7810 -
+8000 - waitplayer
+8100 - goto 121 -119 20
+8880 - goto 432 -133 20
+8982 - goto 609 -88 20
+9058 - goto 960 190 20
+9187 - goto 1150 515 20
+9302 - goto 917 832 20
+9420 - goto 800 890 20
+9486 - goto 800 1090 20
+9566 - goto 700 1292 20
+9651 - goto 600 1292 20
+9711 - goto 462 1640 20
+9825 - goto 262 1640 20
+9905 - goto 167 1640 20
+9964 - goto 100 1490 20
+10036 - goto vm 4 60
+10500 CIRCLE
+10504 -
+10590 DOWN
+10594 -
+10650 CIRCLE
+10654 -
+12000 CIRCLE
+12004 -
+12120 CROSS
+12124 -
+12240 CROSS
+12244 -
+12360 UP
+12364 -
+12480 CIRCLE
+12484 -
+12600 CIRCLE
+12604 -
+12720 CIRCLE
+12724 -
+12800 - waitplayer
