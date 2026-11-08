@@ -33,6 +33,15 @@ void kh1_vif1_end(void);
  * natchain=3's payloads that differed */
 extern int kh1_vu1_natchain;
 extern u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad;
+/* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host KH1_HOST_NATCALL):
+ * 1 (the default) hands renderer B's mesh chains to VIF1 / VU1 packet by packet without the walk's VIF reader
+ * (host/null/dmawalk.c), lets a P13 run that finds its natvb13 entry leave its unpack owed (written only before something
+ * reads or writes VU memory, or at the send's end; an owed one a later one covers is never written) and writes the hits'
+ * payloads straight into the pool, their matrices copied once; 0 the old path; 2 the check mode (each recognised chain
+ * run natively as a dry pass, then walked, the payloads and the VIF1 / VU1 state compared).  Counts: unpacks owed, of them
+ * never written and their qwords */
+extern int kh1_vu1_natcall;
+extern u32 kh1_vu1_nc_owed, kh1_vu1_nc_saved, kh1_vu1_nc_saved_qw;
 /* with natchain=1 the timers of the game thread's hot calls (a VU1 run, an XGKICK, a feed into VU memory, a hand-off)
  * read the clock on 1 call in 8, picked at random so that no repeating pattern of calls is always or never timed, and
  * count that call's time 8 times: the Vita's clock is a system call (~0.7 us a read) and a fight's window makes a few
@@ -63,6 +72,31 @@ extern int kh1_vu1_draw_gum; /* 2026-11-04: C0 / C1 (the Gummi engine) as native
 extern u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum_fail;
 /* 2026-10-31: P11 (renderer B's unlit models with the near-plane cull) too (1, the default; natp11=0 / KH1_HOST_NATP11=0) */
 extern int kh1_vu1_draw_p11;
+/* 0.0.24: P15 (P11's records with the VU's polygon clipper) as P11's payload, the GPU clipping it (1, the default;
+ * natp15=0 / KH1_HOST_NATP15=0) */
+extern int kh1_vu1_draw_p15;
+/* 0.0.27: P2 / P3 as P0's payload with F per vertex (config natp23=, host KH1_HOST_NATP23); their runs drawn and handed
+ * back (by program, P2 then P3: [0] a vertex outside the VU's z planes, [1] P3's sphere map) */
+extern int kh1_vu1_draw_p23;
+/* 0.0.34: P12 (renderer B's lit rigid models) as P11's payload with each vertex's lit colour (config natp12=, host
+ * KH1_HOST_NATP12); its runs handed over, and those given back to the program */
+extern int kh1_vu1_draw_p12;
+extern u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back;
+/* 0.0.30 (host/port/natgrid.c): the map cells replayed.  While kh1_vu1_grid_rec is set, a run that is nd_0's natvbmap hit
+ * sets kh1_vu1_grid_hit and what it read; kh1_vu1_grid_ready (P0 can replay now, its matrix and F taken), _find (a
+ * batch's entry, 0 when none), _draw (that batch drawn as an MSCNT into nd_0's hit draws it) */
+extern int kh1_vu1_grid_rec, kh1_vu1_grid_hit;
+extern const u32 *kh1_vu1_grid_w[4];
+extern u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
+int kh1_vu1_grid_ready(void);
+const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt);
+/* 0.0.32: 1 when that entry's words hash as when it was made (nd_0's hit check, natdraw.c kh1_natvb0_same) */
+int kh1_vu1_grid_same(const void *e);
+void kh1_vu1_grid_draw(const void *e, u32 tw);
+/* 0.0.31 (natgrid=2): n batches with nothing between, as n kh1_vu1_grid_draw calls leave the VU, handed over as one
+ * payload: their stubs as its records (each its own sequence number), the chain's matrix once */
+void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n);
+extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
 /* 2026-10-31: P13 (renderer B's skinned models) too (1, the default; natp13=0 / KH1_HOST_NATP13=0); the vertices it

@@ -15,19 +15,88 @@ f32 sinf(f32);
 
 typedef f32 Mtx[4][4];
 
+/* 0.0.33: the rotations' cosf / sinf remembered by the angle's bits (the same argument, the same results: libm's own), a
+ * direct-mapped table of 4096; the Dive's stained glass takes three angles a shard, 2,500 shards a frame, most of them
+ * the same as the frame before until the shard falls.  The game thread is the only caller (the port's other threads do
+ * not use libvu0).  KH1_VU0_NOMEMO calls libm every time */
+#ifndef KH1_VU0_NOMEMO
+static struct {
+    u32 key, ok;
+    f32 c, s;
+} vu0_cs[4096];
+#endif
+static void vu0_cossin(f32 a, f32 *c, f32 *s) {
+#ifndef KH1_VU0_NOMEMO
+    union { f32 f; u32 u; } k;
+    u32 i;
+    k.f = a;
+    i = (k.u * 2654435761u) >> 20;
+    if (vu0_cs[i].ok && vu0_cs[i].key == k.u) {
+        *c = vu0_cs[i].c;
+        *s = vu0_cs[i].s;
+        return;
+    }
+    *c = cosf(a);
+    *s = sinf(a);
+    vu0_cs[i].key = k.u;
+    vu0_cs[i].c = *c;
+    vu0_cs[i].s = *s;
+    vu0_cs[i].ok = 1;
+#else
+    *c = cosf(a);
+    *s = sinf(a);
+#endif
+}
+
+/* 0.0.33 (docs/native-plan.md stage 9): the matrix products four lanes at once on NEON.  Each lane is still
+ * ((m[0] x + m[1] y) + m[2] z) + m[3] w, a multiply rounded then an add rounded (NEON's VMLA is not fused, as
+ * -ffp-contract=off keeps the scalar form's), so the same bits but for denormals (NEON flushes them).  The 0.0.32
+ * Vita log: the Dive's stained glass (xs_dh_break, 2,500 shards a frame, each a rotation, four matrix products and
+ * four points through a matrix) at ~1.65 s of the game's own code a 2 s window.  KH1_VU0_SCALAR builds the scalar
+ * form */
+#if defined(__ARM_NEON) && !defined(KH1_VU0_SCALAR)
+#include <arm_neon.h>
+#define VU0_NEON 1
+static __inline__ __attribute__((always_inline)) float32x4_t vu0_apply(float32x4_t m0, float32x4_t m1, float32x4_t m2,
+                                                                       float32x4_t m3, const f32 *v) {
+    float32x4_t a = vmulq_n_f32(m0, v[0]);
+    a = vmlaq_n_f32(a, m1, v[1]);
+    a = vmlaq_n_f32(a, m2, v[2]);
+    return vmlaq_n_f32(a, m3, v[3]);
+}
+/* d's rows = each row of b through the matrix (r0 .. r3); d may be b */
+static __inline__ __attribute__((always_inline)) void vu0_rows(float (*d)[4], float32x4_t r0, float32x4_t r1,
+                                                               float32x4_t r2, float32x4_t r3, float (*b)[4]) {
+    float32x4_t o0 = vu0_apply(r0, r1, r2, r3, b[0]), o1 = vu0_apply(r0, r1, r2, r3, b[1]),
+                o2 = vu0_apply(r0, r1, r2, r3, b[2]), o3 = vu0_apply(r0, r1, r2, r3, b[3]);
+    vst1q_f32(d[0], o0);
+    vst1q_f32(d[1], o1);
+    vst1q_f32(d[2], o2);
+    vst1q_f32(d[3], o3);
+}
+#endif
+
 /* v0 = m0[0] v1.x + m0[1] v1.y + m0[2] v1.z + m0[3] v1.w */
 void sceVu0ApplyMatrix(float *v0, float (*m0)[4], float *v1) {
+#ifdef VU0_NEON
+    vst1q_f32(v0, vu0_apply(vld1q_f32(m0[0]), vld1q_f32(m0[1]), vld1q_f32(m0[2]), vld1q_f32(m0[3]), v1));
+#else
     PlatVu0Apply(v0, m0, v1);
+#endif
 }
 
 /* row i of m0 = row i of m2 by m1 (m0 may be m1 or m2) */
 void sceVu0MulMatrix(float (*m0)[4], float (*m1)[4], float (*m2)[4]) {
+#ifdef VU0_NEON
+    vu0_rows(m0, vld1q_f32(m1[0]), vld1q_f32(m1[1]), vld1q_f32(m1[2]), vld1q_f32(m1[3]), m2);
+#else
     Mtx a, r;
     int i;
     __builtin_memcpy(a, m1, sizeof(a));
     for (i = 0; i < 4; i++)
         PlatVu0Apply(r[i], a, m2[i]);
     __builtin_memcpy(m0, r, sizeof(r));
+#endif
 }
 
 void sceVu0OuterProduct(float *v0, float *v1, float *v2) {
@@ -186,10 +255,25 @@ static void rot_rows(float (*m0)[4], float (*m1)[4], Mtx r) {
     sceVu0MulMatrix(m0, r, m1);
 }
 
+#ifdef VU0_NEON
+/* the rotation's rows as vectors (the unit matrix's zeros and ones where the scalar form leaves them) */
+static __inline__ __attribute__((always_inline)) float32x4_t vu0_row(f32 a, f32 b, f32 c, f32 d) {
+    const f32 t[4] = { a, b, c, d };
+    return vld1q_f32(t);
+}
+#endif
 /* rows (c, s, 0, 0) (-s, c, 0, 0) (0, 0, 1, 0) (0, 0, 0, 1) */
 void sceVu0RotMatrixZ(float (*m0)[4], float (*m1)[4], float rz) {
     Mtx r;
-    f32 c = cosf(rz), s = sinf(rz);
+    f32 c, s;
+    vu0_cossin(rz, &c, &s);
+#ifdef VU0_NEON
+    { /* row i of m0 = row i of m1 by r */
+        vu0_rows(m0, vu0_row(c, s, 0.0f, 0.0f), vu0_row(-s, c, 0.0f, 0.0f), vu0_row(0.0f, 0.0f, 1.0f, 0.0f),
+                 vu0_row(0.0f, 0.0f, 0.0f, 1.0f), m1);
+        return;
+    }
+#endif
     sceVu0UnitMatrix(r);
     r[0][0] = c;
     r[0][1] = s;
@@ -201,7 +285,15 @@ void sceVu0RotMatrixZ(float (*m0)[4], float (*m1)[4], float rz) {
 /* rows (1, 0, 0, 0) (0, c, s, 0) (0, -s, c, 0) (0, 0, 0, 1) */
 void sceVu0RotMatrixX(float (*m0)[4], float (*m1)[4], float rx) {
     Mtx r;
-    f32 c = cosf(rx), s = sinf(rx);
+    f32 c, s;
+    vu0_cossin(rx, &c, &s);
+#ifdef VU0_NEON
+    {
+        vu0_rows(m0, vu0_row(1.0f, 0.0f, 0.0f, 0.0f), vu0_row(0.0f, c, s, 0.0f), vu0_row(0.0f, -s, c, 0.0f),
+                 vu0_row(0.0f, 0.0f, 0.0f, 1.0f), m1);
+        return;
+    }
+#endif
     sceVu0UnitMatrix(r);
     r[1][1] = c;
     r[1][2] = s;
@@ -213,7 +305,15 @@ void sceVu0RotMatrixX(float (*m0)[4], float (*m1)[4], float rx) {
 /* rows (c, 0, -s, 0) (0, 1, 0, 0) (s, 0, c, 0) (0, 0, 0, 1) */
 void sceVu0RotMatrixY(float (*m0)[4], float (*m1)[4], float ry) {
     Mtx r;
-    f32 c = cosf(ry), s = sinf(ry);
+    f32 c, s;
+    vu0_cossin(ry, &c, &s);
+#ifdef VU0_NEON
+    {
+        vu0_rows(m0, vu0_row(c, 0.0f, -s, 0.0f), vu0_row(0.0f, 1.0f, 0.0f, 0.0f), vu0_row(s, 0.0f, c, 0.0f),
+                 vu0_row(0.0f, 0.0f, 0.0f, 1.0f), m1);
+        return;
+    }
+#endif
     sceVu0UnitMatrix(r);
     r[0][0] = c;
     r[0][2] = -s;

@@ -109,6 +109,8 @@ typedef struct {
                  upload, a blit): rbcache's key */
     u32 wused; /* 0.0.23: the last scene that drew into it (used also counts the
                   scenes that sampled it) */
+    u32 ndraw; /* 0.0.32: the draws into it (snapshot reuse: with wver, nothing
+                  wrote it since) */
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
@@ -272,7 +274,21 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
         kh1_vita_tex_kib += tb >> 10;
         tb &= 1023;
     }
-    kh1_texfmt_convert(psm, pixels, w, h, m->mem);
+    /* 0.0.24: converted a band of rows at a time into cached RAM, each band then copied whole: the converter's
+     * memset, byte stores and P4's read-modify-write straight into GPU memory (the CPU's uncached view of it) took
+     * ~150 ms for a 128 KiB texture on the Vita (the 0.0.23 log's 0.5-1.1 s windows of tex upload) */
+    {
+        static u8 stage[64 * 1024] __attribute__((aligned(16)));
+        u32 stride = kh1_texfmt_stride(psm, w), band = stride ? sizeof stage / stride : 0, y, n;
+        if (!band) {
+            kh1_texfmt_convert(psm, pixels, w, h, m->mem);
+        } else
+            for (y = 0; y < h; y += n) {
+                n = h - y < band ? h - y : band;
+                kh1_texfmt_convert(psm, pixels + y * w, w, n, stage);
+                memcpy((u8 *)m->mem + y * stride, stage, n * stride);
+            }
+    }
     m->lo = lo;
     m->hi = hi;
     return 1;
@@ -817,15 +833,28 @@ typedef struct {
     u8 um_ok[KH1_NAT_MATS + 1];
     f32 uv[7][4];
     u32 uok;
+    /* 0.0.26 (matdedup): the native matrices this program holds (u_m by slot), mvalid the slots set */
+    f32 (*mlast)[16];
+    u32 mvalid;
+    u8 samp_set;
 } Program;
 int kh1_vita_unidedup = 1;
 volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
+/* 0.0.26 (matdedup=1, the default): a native draw's matrices left out when the program already holds the same ones in
+ * those u_m slots (GL keeps a program's uniforms).  vitaGL copies a program's whole default uniform buffer (~2.2 KiB with
+ * u_m[128]) into GPU memory at each draw after any glUniform, so a draw that sets nothing copies nothing: the 0.0.25 log's
+ * Destiny Islands had ~18,000 draws a window at ~21 us each, a map object's batches drawn one texture at a time with the
+ * same matrix.  uni_draws counts the draws that still made vitaGL copy it (a uniform set, or a program switch) */
+int kh1_vita_matdedup = 1;
+volatile u32 kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws;
+static int uni_dirty;
 static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
     if (kh1_vita_unidedup && p->uok >> slot & 1 &&
         !memcmp(p->uv[slot], v, 16)) {
         kh1_vita_uni_kept++;
         return;
     }
+    uni_dirty = 1;
     glUniform4fv(loc, 1, v);
     memcpy(p->uv[slot], v, 16);
     p->uok |= 1u << slot;
@@ -1017,8 +1046,33 @@ static void attributes(u32 vi, u32 offset, GLuint vbo) {
             glDisableVertexAttribArray(i);
     }
 }
+/* 0.0.32: a target sampled while it is drawn (an effect reading the picture behind it: the Dive's door) is copied whole
+ * each time (snapshot_of: a wait for its scene, then its rows by the CPU from uncached GPU memory); the copy is kept for
+ * the next sample when nothing drew, cleared, uploaded or blitted into that target since (the same pixels: exact).
+ * snapreuse=0 copies every time.  The 0.0.31 Vita log had the door's frames at ~820 ms a window in the texture op */
+int kh1_vita_snapreuse = 1;
+volatile u32 kh1_vita_snap_n, kh1_vita_snap_kept, kh1_vita_snap_us;
+/* 0.0.33 (snapgpu=1, the default): no copy at all.  The scene drawing into the target is ended (glFlush: its tiles are
+ * stored) and the draws after it (a new scene on the same target, which GXM loads) sample the target itself: the Vita's
+ * GPU writes a target's memory only when a scene's tiles are stored, so what they read is the target as the ended scene
+ * left it, the copy's pixels, with no wait for the GPU and no CPU copy.  The 0.0.32 log: the door and the Shadow's
+ * entrance at 33-41 snapshots a window, none kept (the effect draws between them), ~30 ms each.  snapgpu=0 copies
+ * (snapshot_of, with snapreuse) */
+int kh1_vita_snapgpu = 1;
+volatile u32 kh1_vita_snap_gpu;
+static const Target *snap_src;
+static const void *snap_mem;
+static u32 snap_wver, snap_ndraw, snap_w, snap_h;
 static int snapshot_of(Target *source) {
     u32 y;
+    SceUInt64 t0;
+    if (kh1_vita_snapreuse && snap_src == source && snap_mem == source->mem && snap_wver == source->wver && snap_ndraw == source->ndraw &&
+        snap_w == source->w && snap_h == source->h) {
+        kh1_vita_snap_kept++;
+        return 1;
+    }
+    t0 = sceKernelGetProcessTimeWide();
+    snap_src = 0;
     wait_scene(source->used > snapshot.used ? source->used : snapshot.used, 2);
     if (!target_make(&snapshot, source->rt, source->w, source->h))
         return 0;
@@ -1026,6 +1080,14 @@ static int snapshot_of(Target *source) {
     for (y = 0; y < source->h; y++)
         memcpy(snapshot.mem + y * snapshot.stride * 4,
                source->mem + y * source->stride * 4, source->w * 4);
+    snap_src = source;
+    snap_mem = source->mem;
+    snap_wver = source->wver;
+    snap_ndraw = source->ndraw;
+    snap_w = source->w;
+    snap_h = source->h;
+    kh1_vita_snap_n++;
+    kh1_vita_snap_us += (u32)(sceKernelGetProcessTimeWide() - t0);
     return 1;
 }
 static void shot(void) {
@@ -1300,9 +1362,22 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     /* the 16 x 16 entries' rows copied out whole first (the
                      * target is GPU memory, uncached for the CPU: one bus read
                      * a word in the loop below) */
-                    u32 blk[256], y;
-                    for (y = 0; y < 16; y++)
-                        memcpy(blk + y * 16, (u32 *)s->mem + y * s->stride, 64);
+                    u32 blk[256] __attribute__((aligned(16))), y;
+                    /* 0.0.25 (from 0.0.24): a row as four 16-byte NEON loads where the target allows them
+                     * (0.0.24 on the Vita: ~0.33 -> ~0.21 ms a readback against 256 single words) */
+                    if (!(s->stride & 3) && !((unsigned long)s->mem & 15))
+                        for (y = 0; y < 16; y++) {
+                            const u32 *rw = (const u32 *)s->mem + y * s->stride;
+                            uint32x4_t a0 = vld1q_u32(rw), a1 = vld1q_u32(rw + 4), a2 = vld1q_u32(rw + 8),
+                                       a3 = vld1q_u32(rw + 12);
+                            vst1q_u32(blk + y * 16, a0);
+                            vst1q_u32(blk + y * 16 + 4, a1);
+                            vst1q_u32(blk + y * 16 + 8, a2);
+                            vst1q_u32(blk + y * 16 + 12, a3);
+                        }
+                    else
+                        for (y = 0; y < 16; y++)
+                            memcpy(blk + y * 16, (u32 *)s->mem + y * s->stride, 64);
                     for (e = 0; e < 256; e++) {
                         u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1,
                             g = blk[p];
@@ -1388,7 +1463,13 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     pend_flush(s);
                     if (c->wtex)
                         w = s->w;
-                    if (s == cur) {
+                    if (s == cur && kh1_vita_snapgpu) {
+                        glFlush(); /* the scene's draws stored before the next ones read them */
+                        fence_scenes();
+                        cur->used = ++scene_no;
+                        cur->wused = cur->used;
+                        kh1_vita_snap_gpu++;
+                    } else if (s == cur) {
                         int ok = snapshot_of(s);
                         glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
                         if (!ok)
@@ -1509,8 +1590,12 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 if (st_prog != prog->id) {
                     glUseProgram(prog->id);
-                    glUniform1i(prog->sampler, 0);
+                    if (!prog->samp_set) { /* GL keeps it: once a program */
+                        glUniform1i(prog->sampler, 0);
+                        prog->samp_set = 1;
+                    }
                     st_prog = prog->id;
+                    uni_dirty = 1; /* vitaGL copies the new program's uniforms at its first draw */
                 }
                 if (st_pk != pk || st_z != zbound) {
                     pipeline(pk, zbound);
@@ -1543,15 +1628,35 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 for (q = 0; q < 4; q++)
                     uni4(prog, 3 + q, prog->u[q], u + q * 4);
                 if (c->nmat) {
-                    u32 lo = k ? k->mlo : 0;
-                    if (!prog->um_ok[lo]) {
-                        char name[32];
-                        snprintf(name, sizeof name, "u_m[%u]", lo * 4);
-                        prog->um[lo] = glGetUniformLocation(prog->id, name);
-                        prog->um_ok[lo] = 1;
+                    u32 lo = k ? k->mlo : 0, nm = c->nmat > lo ? c->nmat - lo : 0,
+                        want = nm >= 32 ? ~0u : ((1u << nm) - 1u) << lo;
+                    const f32 *src = (const f32 *)(ub + c->moff);
+                    if (kh1_vita_matdedup && prog->mlast && nm && lo + nm <= KH1_NAT_MATS &&
+                        (prog->mvalid & want) == want && !memcmp(prog->mlast[lo], src, nm * 64u))
+                        kh1_vita_mat_kept++;
+                    else {
+                        if (!prog->um_ok[lo]) {
+                            char name[32];
+                            snprintf(name, sizeof name, "u_m[%u]", lo * 4);
+                            prog->um[lo] = glGetUniformLocation(prog->id, name);
+                            prog->um_ok[lo] = 1;
+                        }
+                        glUniform4fv(prog->um[lo], nm * 4, src);
+                        uni_dirty = 1;
+                        kh1_vita_mat_set++;
+                        if (kh1_vita_matdedup && nm && lo + nm <= KH1_NAT_MATS) {
+                            if (!prog->mlast)
+                                prog->mlast = (f32 (*)[16])malloc(KH1_NAT_MATS * 64u);
+                            if (prog->mlast) {
+                                memcpy(prog->mlast[lo], src, nm * 64u);
+                                prog->mvalid |= want;
+                            }
+                        }
                     }
-                    glUniform4fv(prog->um[lo], (c->nmat - lo) * 4,
-                                 (const f32 *)(ub + c->moff));
+                }
+                if (uni_dirty) {
+                    kh1_vita_uni_draws++;
+                    uni_dirty = 0;
                 }
                 if (k && k->xv) {
                     GLuint ebo = k->xi32 ? ring_vbo : native_vbo;
@@ -1583,6 +1688,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 draws++;
                 drew = 1;
+                cur->ndraw++;
                 kh1_vita_rt_draws[scene_rt]++;
                 break;
             }

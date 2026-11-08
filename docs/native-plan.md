@@ -998,8 +998,16 @@ form). natskin should stay 0 (with natvb13=2 a miss hands over natskin's payload
 - **P12 / P14 (lit, rigid / skinned)**: the native vertex shader gains renderer B's lighting: 3 parallel lights +
   ambient with the same clamps (saturate before scaling, renderer-spec 5). P14 reuses P13's bone palette and
   weights. P12's hand-written NEON form stays as the CPU fallback.
+  *P12 done (0.0.34, config `natp12=1`, host `KH1_HOST_NATP12`)*: `nd_12` computes each vertex's lit colour on the CPU
+  in the program's own order, bit-exact against `tr_12` over 352,976 vertices. It hands the run over as P11's payload,
+  with that colour per vertex (`KH1_NAT_VCOL`), and the GPU clips the guard band P12 culls (docs/native-renderer.md
+  "P12"). The lighting has not moved into the shader yet: these runs are parsed every frame, with no natvb entry.
 - **P15-P17 (full clipping)**: the same records as P11 / P12 / P13 with the VU's clipper; the GPU's clipping
   replaces it, as it did for P0.
+  *P15 done (0.0.24, config `natp15=1`, host `KH1_HOST_NATP15`)*: nd_18 hands it over as P11's payload (entered and
+  ending at 008, culled as P11). Its unclipped GIF output was checked byte for byte equal to P11's on 1,500 random runs
+  of the user's own translated programs (a local test, not committed: it needs out/gen/vu1_tr.c). It was the Darkside
+  fight's cost on the Vita (dh03: 1.2-1.6 s of the game thread a 2 s window, 11-20 fps; 257 s over the 0.0.23 log).
 - **P19 / P20 (special)**: census first (renderer-spec 2.3); native only if they show up in the logs.
 - **Gain**: small in the Dive (most of its B models are P11 / P13 / P18); the main gain is in lit rooms (Destiny
   Islands and later: P12 was 140 M of the game thread's ~800 M instructions under qemu in session 147). Expect
@@ -1013,6 +1021,10 @@ form). natskin should stay 0 (with natvb13=2 a miss hands over natskin's payload
 - **P2 / P7** (P0 + per-vertex fog): F = clamp(A + B / w) in the vertex shader (renderer-spec 5, within 2 levels
   of the GS's step; the exact form in 4.13 "Session 122").
 - **P3** (env map, UV scroll): the scroll table and env matrix as uniforms.
+- **Done for P2 and P3 (0.0.27, `natp23=1`)**: both handed over as P0's payload with each vertex's F computed on the
+  game thread (the VU's own w, two steps), F carried in the vertex's q word (`KH1_NAT_FOGV`), P3's UV scroll added to
+  ST there; a batch with a vertex outside the VU's z planes or with P3's sphere map (one room) goes to the program.
+  docs/native-renderer.md "P2 / P3".
 - **P1** (float STQ, no cull; the projected-shadow receivers) and **P6** (point light), **P5** (single-colour
   silhouettes), **P8** (the lens grid, smallest of all).
 - **Gain**: like stage 2, mostly outside the Dive; it finishes the list so no 3D draw needs the translated VU1
@@ -1127,6 +1139,106 @@ trace mode (nothing is held in them). The GS worker's per-op profile (gsqueue.c 
 ops a fight window) still reads the clock every op: on the worker, ~0.35 s a window at 683 ns a read, a cheap
 follow-up for the worker's thread.
 
+### Stage 5: renderer B's mesh chains as native calls (2026-11-07, config.txt `natcall=1`, the default; host `KH1_HOST_NATCALL`)
+
+Built on natchain (above) and natvb / natvb13 (stage 1). Code: host/null/dmawalk.c (`bc_shape`, `bc_send`, the check
+mode `bc_check_pre` / `bc_check_post`, the profile in `kh1_dma_walk`), host/port/vu1.c (`nc_owe`, `nc_flush`'s owed
+unpacks, `kh1_vif1_keep` / `back` / `differs`), vu1_draw.h (nd_13's hit, `nb_once`), natdraw.c (`kh1_natvb_payload`
+with no staging matrices, `kh1_natvb_dry`).
+
+**The chains as they really are.** The plan above pictured one chain a draw (MPG, a REF to the model's packet, the
+matrix and palette uploads). The game sends three VIF1 chains for each renderer B draw (renderer-spec 4.3,
+mdlgs.nostrict.c): the header (func_0015f798: `UNPACK V4-32 9 -> @0` of the colour, light block and fog word), the program
+(func_0015fc00: `MPG; MSCAL 0; BASE; OFFSET`), and the part's mesh chain (func_0015ff78's step 4), with the GIF sends
+for the GS state in between. The mesh chain is the model's packet itself: DMA CNT packets with TTE, the last one END,
+each with `STCYCL 1,1; UNPACK V4-32 n -> 0 +TOPS` in its tag's upper words, n qwords of records, then NOPs and one
+MSCNT (structs.md "Mesh chain"). The matrices and the bone palette are not separate uploads: func_0015fd20 writes them
+into the packet's own op 0 records every frame, so the records' address is already the model's EE pointer, and
+natvb / natvb13 already key on it.
+
+**Profile first (Vita3K, 0.0.290, Dive to frame 7,600, natcall=0, natvb13=2; the new `renderer B's VIF1 sends` line).**
+Over the run: 35,513 draws. Header sends 177 ms, program sends 233 ms (69 of it the MSCAL 0 set-up runs), mesh sends
+3,590 ms, of which 3,485 ms is inside the VU1 runs (the native parses, natvb hits and hand-offs). VIF1's walks took
+9,019 ms in all. So renderer B's chains are ~45 % of VIF1's walk, and **the walk itself (tags, VIF codes, the feed)
+is ~3 % of their time**: what costs is the per-run work inside the programs' line, mostly P13. On the Vita (0.0.27's
+natvb13=2 logs) a P13 run that hits its entry still took ~34 us: the held unpack written into VU memory (~240 qwords,
+which the hit never reads), the payload built in nd_buf and copied into the pool, each matrix copied twice.
+
+**What natcall=1 does.**
+- **No walk for a mesh chain.** From the tag list the walk has read, a chain whose every tag has the shape above (CNT
+  and END, those upper words, the records inside the packet, then only NOPs and one MSCNT) goes to VIF1 / VU1 packet
+  by packet: the STCYCL and UNPACK codes, the records' words in one piece (held by natchain), the MSCNT with its PATH1
+  op, in the chain's order. It is the walk's own sequence of calls without its VIF code reader, so draw order, every
+  VU1 run and every hand-off are what the walk gives. Anything else is walked as before, and the log counts chains that
+  start like a mesh chain but are walked, by reason (none in the runs below).
+- **A cached P13 run's unpack is owed, not written.** nd_13 now looks up its natvb13 entry before writing the held
+  unpack. On a hit the unpack is moved to an owed list (`nc_owe`). The owed unpacks are written, in order and before
+  anything newer, by whatever reads or writes VU memory next: any other unpack, any run that is not a hit (start_run,
+  a parse that falls back to VU memory, nd_13's miss), and the send's end. An owed unpack that a later one of the same
+  start and at least its length covers, with nothing reading VU memory in between, is never written. So **VU memory
+  after every send is exactly what it was**, and a P13 chain's packets write only their last two buffers.
+- **Hits write straight into the pool.** P13's hits use natref's pool room (nd_out / nd_give) like P18's, and P18 /
+  P11 / P10 / P13 hits copy each matrix once, straight into the payload (`kh1_natvb_payload` with no staging array),
+  setting the slots from there.
+
+**Later readers of VU memory and registers (the plan's "hard part").** Nothing is left unwritten at a send's end, so
+no later send can tell. Inside a send the only readers of an owed buffer are later P13 parses through vi06 (palette) and
+vi08 (index stream) and the programs themselves; each flushes first. A hit restores vi06 / vi08 / vi09, the slots and
+I as before (`kh1_natvb_x13`). The check mode below compares the whole VIF1 / VU1 state after each chain, so a reader
+missed here would show as a difference.
+
+**Check mode (`natcall=2`, config and host).** Each recognised chain first runs natively as a dry pass: its payloads
+and kicks kept, nothing put on the GS queue, natvb's cache left untouched (`kh1_natvb_dry`: no entry made, dropped or
+marked, the sequence numbers given back). VIF1 / VU1's whole state is then put back, the chain is walked for real with
+natcall's other changes off (the reference), and the two passes' payloads, kicks and the VIF1 / VU1 state after
+them (VU memory, VF / VI, ACC, ROW / COL, every VIF register, the held and owed unpacks) must be equal.
+P13's parse stays on the game thread in this mode (natp13w's worker payloads cannot be kept).
+
+**Checked.**
+- Host (gxmcheck binary, en.iso, dive_en.txt to frame 11,600, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE,
+  `KH1_HOST_NATVB13=2` so the owed path runs): `KH1_HOST_NATCALL=2` compared **65,822 chains, 0 differed**. In those
+  runs 272,916 P13 unpacks were owed and 96,856 of them (22 M qwords) never written.
+- Host picture hashes (`KH1_HOST_GXM=250 GXM_HASH=1`, the same route and natvb13=2), natcall=0 against natcall=1: **all 92
+  GPU target hashes identical** (to frame 11,499). natcall=1 handed 65,822 mesh chains (691,330 packets) over without the
+  walk. (These host runs and the check mode used the build before the last fix, which only moves P18 / P10 hits'
+  slot writes after the hand-over again; nothing reads the VU registers at a hand-over.)
+- Vita3K, VPK 0.0.29 with the defaults (natcall=1, natvb13=0) to frame 7,600: 35,497 chains (379,753 packets) handed over,
+  none refused, 0 bad DMA sends.
+- Vita3K (0.0.291 / 0.0.292, `renderer=native wide=1 pad=dive_en.txt frames=7600 natvb13=2`): natcall=1 handed
+  **35,097 mesh chains (375,489 packets)** to VU1 without the walk, **none refused**. 161,425 P13 unpacks were owed and
+  61,660 never written. Clean to frame 7,600 with 0 bad DMA sends. natcall=2 compared 35,274 chains, 0 differed.
+- tests/host/vu1owe_test.c (in port_selftest.sh): 20,000 random sequences of owed, written and paired unpacks (starts
+  that wrap, lengths 1-256) with reads and send ends. At every read and end VU memory is what writing each unpack at
+  once gives. A wrong cover rule and a flush that writes the owed ones after the held ones each fail it.
+
+**Expected on the Vita (estimate, not measured).** Not the plan's -0.3 to -0.5 s from the walk: the walk is too small a
+part (above). The gain is in P13's hits where P13 draws (natvb13=2). About 38 % of the hits' unpacks are never written
+(the rest are written at the send's end or before a miss), and every hit saves one payload copy: maybe ~3-6 us of the
+~34 us a hit, ~30-50 ms of game thread a 2 s window at ~9,000 hits a window. With
+natvb13=0 (this branch's default) only the walk's share and P18's single matrix copy remain: a few ms a window.
+
+**Vita A/B (2026-11-08, Shay's Vita, hw_run.sh, VPK 0.0.35 = this branch merged with main (natvb13=2 the Vita default,
+natgrid, natp12), `renderer=native pad=dive_en.txt frames=11600`, natcall=0, 1, 0, 1).** All four runs reached frame
+11,600 with 0 bad DMA sends. natcall=1 handed **66,186 / 66,151 mesh chains (~694,000 packets)** to VU1 without the walk,
+**none refused**; 331,780 P13 unpacks were owed and 192,548 (58 %) never written. Game thread, ms a 2 s window, the two
+runs of each averaged (the runs of the same setting differ by up to ~40 ms with natcall=0, ~20 ms with natcall=1):
+
+| window | natcall=0 | natcall=1 | change | P13 runs' ms (0 -> 1) | mesh sends' ms (0 -> 1) |
+|---|---|---|---|---|---|
+| Dive 3,200-4,100 (P13) | 1,564 | 1,483 | **-81 (-5.2 %)** | 477 -> 354 | 514 -> 438 |
+| map 4,400-6,600 | 1,396 | 1,377 | -20 (-1.4 %) | - | 264 -> 245 |
+| Dive 6,700-7,600 (P13) | 1,575 | 1,493 | **-81 (-5.2 %)** | 459 -> 318 | 548 -> 458 |
+| fights 8,900-10,200 (P13) | 1,573 | 1,512 | **-61 (-3.9 %)** | 445 -> 352 | 527 -> 454 |
+| fights 10,200-11,600 | 1,190 | 1,173 | -18 (-1.5 %) | - | 143 -> 132 |
+
+So the gain is where P13 draws, and it is bigger than the estimate above: nd_13's time drops ~120 ms a window (~425 ->
+~290), the owed unpacks that are never written and the hits' single copy straight into the pool. Where P13 does not draw
+(the map, the late fights) only the walk's share is left: ~20 ms a window, as estimated.
+
+**Next** (what would cut renderer B's game-thread time further): one payload a draw instead of one a packet (a mesh
+chain's packets as one natvb entry keyed by the chain's address: one lookup, one hash, one hand-off and one GS queue op
+a draw); the program send's MPG compared once per program, not once per draw.
+
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
 - The same for renderer A: per-object chains start with the program's REF (renderer-spec 2.1) and REF the map's
@@ -1138,6 +1250,179 @@ follow-up for the worker's thread.
 - **Gain**: game thread −0.3 to −0.5 s (the remaining walk is mostly 2D); GS worker −0.1 s.
 - **Tested by**: as stage 5, plus the menus and the title (dktitle.x) run with the hooks on, since their chains
   are the ones that must still fall through.
+
+### Stage 6, first: the map's grid natively (design, 2026-11-07; counters in 0.0.29)
+
+**Why now.** The 0.0.27 / 0.0.28 Vita logs:
+- P2 / P3 are native (0.0.27, `natp23`), and P13 is GPU-skinned (0.0.28, `natvb13=2`, the Vita default from 0.0.29).
+- Even so, the Dive's last room with the Destiny Islands characters (`xa_di_1030_E` on map `dh00_03`) runs 9-17
+  pictures/s with all three threads full: the GPU thread ~2.0 s, the GS worker 1.7-1.95 s, the game thread ~1.7 s a
+  2 s window.
+- In a 9-picture window, 29.5 K of the 38.5 K native runs are the map's batches (P0 21.4 K, P3 7.4 K, P2 0.8 K).
+- Each batch, cached or not, still crosses the whole PS2 path:
+  - the VIF decode of its unpacks, the VU dispatch and its parse or cache check: P0 + P2 + P3 ~530 ms of the game
+    thread;
+  - a payload the GS worker passes on: `w_native_dir` ~350 ms;
+  - its assembly and recording on the GPU thread: `r_nat_dir` + `r_nat_dend` ~740 ms;
+  - one of ~960 GPU draws a picture, at ~20 us each in vitaGL.
+
+**What a room's grid is**, from `dh00_03.bin` (tools/vu/amesh_survey.py on the user's disc, counts only):
+
+| | mesh A (opaque, P0 / P2) | mesh B (translucent, P3) |
+|---|---|---|
+| cells | 260 | 535 |
+| batches | 1,547 (~6 a cell) | 634 |
+| vertices | 52,276 | 6,763 |
+| texture packets (DIRECT: TEX0_2 + CLAMP_2) | 740 | 606 |
+| distinct TBP0 | 7 | 6 |
+| TEX0 otherwise | PSMT4 / PSMT8 / PSMT8H, CBP 0x3E00, CLD 1, MODULATE | the same |
+
+So the whole map is drawn from about 13 texture pages, but a picture switches texture ~1,300 times, since every cell
+re-sends its own. The cell data is static (map section 1, relocated at load by `func_00106ed0`). Per frame,
+`func_00107548` / `func_00107c48` (grideff.c) only pick the visible cells and copy their REF tags into the six chains
+`func_00107d30` queues (renderer-spec 4.14). `func_00106db0` sends each of them on VIF1 with `PlatDmaSend`, so the port
+sees exactly those six addresses at `kh1_dma_walk`, without touching src/.
+
+**The design, in phases** (each behind a config switch, the chain walk kept as the fallback and the reference):
+
+1. **Cell entries (game thread).**
+   - **Interception:** at a grid chain's send, the three set-up tags go through the VIF as now (VU 0-47, `MSCAL 0`,
+     the qw48 template). Each cell REF is then looked up by its address and length instead of being walked.
+   - **The entry:** made from the cell's first walk. It holds the cell's batches as natvbmap entries (GPU memory, P0's
+     triangle rule) and its texture packets, in order.
+   - **Kept in step with the data:** a sampled hash of the cell's words, as natvb's, checked per frame. A changed
+     cell, a cell with a vertex outside the VU's z planes (P2 / P3), or a sphere-map batch is walked as now.
+   - **Gain:** the VIF decode, the VU dispatch and the per-batch cache checks go: most of the game thread's ~530 ms
+     in that room.
+2. **One op a cell, and a draw per texture run (GS worker, GPU thread).**
+   - **The worker** applies the cell's texture packets to the GS model (texture lookups as now) and hands the GPU
+     thread one op for the cell: its stubs grouped by texture run.
+   - **The GPU thread** records one draw per run from GPU memory, joined across cells when the state carries on.
+   - **Gain:** the per-batch payloads, `w_native_dir` and `r_nat_dir` / `r_nat_dend` go, and draws fall to about one
+     per texture run.
+3. **Fog and UV scroll in the vertex shader (P2 / P3 cached).**
+   - **Fog:** `F = clamp(A + B / w)` from the clip w with A / B as uniforms, so P2 / P3 cells can be cached as P0's
+     are.
+   - **UV scroll:** the P3 flag rides in a spare vertex byte, and the scroll table (qw16-31) is a uniform.
+   - **Near the camera:** cells whose box crosses the near plane keep the CPU path (0.0.27's hand-back rule).
+4. **Opaque cells sorted by texture (measured, optional).**
+   - Mesh A has no blending (ALPHA_2 0x44 with ABE off) and depth-tests GEQUAL with Z writes, so its order only
+     matters for coplanar overlaps.
+   - A stable sort by texture state within the P0 / P2 chains would take the map's ~700 opaque draws a picture to a
+     few dozen.
+   - It is checked against the host's GXM hashes and kept behind its own switch. Mesh B stays in the game's order
+     (translucent, no Z writes).
+
+**0.0.29's counters (no behaviour change)** measure what each phase would take over on the Vita:
+- **Where:** dmawalk.c `grid_of` knows the six chains by address. `kh1_dma_grid_chain`, set by both mains through
+  dmawalk.h `KH1_DMA_GRID_CHAINS()`, leaves the tests' builds untouched.
+- **What:** per kind (P0, P2, P3), the sends, the cells (REFs after the three set-up tags), their KiB, the batches
+  (MSCNT, the chain's own set-up one included) and texture packets (DIRECT) in them, and the walk's time (VU1
+  included: the game thread's).
+- **The log line:** `grid chains (native-plan stage 6):` in the Vita's watchdog window.
+
+### Stage 6, phase 1: the map's cells replayed (0.0.30, config.txt `natgrid=1`, host `KH1_HOST_NATGRID`)
+
+**The 0.0.29 counters on the Vita** (the user's run, `grid chains` line, ms a 2 s window of the game thread, VU1
+included):
+
+| stretch | P0 cells (unfogged mesh A) | P3 cells (mesh B) |
+|---|---|---|
+| the Dive's rooms | 135-230 ms, ~1,000 cells, 7-9 K batches, 1.6-2 K texture packets | 0 (no B layer) |
+| `dh00_03` at 9 pictures/s (16-17 frames a window) | **499-525 ms**, 2.8-3 K cells, 21-23 K batches, 9.4-10 K texture packets | **~233 ms**, 5.2-5.5 K cells, ~7 K batches |
+
+P2 (fogged mesh A) sent nothing on this route. So the map is ~750 ms of the game thread's ~1,700 there: ~23 us a
+batch, every batch a natvbmap hit or a P2 / P3 parse.
+
+**Phase 1 (`host/port/natgrid.c`, include/platform/natgrid.h)** takes the P0 chain's cells:
+- **Recording.** dmawalk.c records a cell while it walks it. It keeps every DIRECT's qwords (copied, in order) and,
+  for every MSCNT, what nd_0's natvbmap hit read (vu1_draw.h: the four unpacks' words, vertices, formats, the tag's w).
+- **Keeping.** A cell is kept when the walk ended between codes and every batch was a hit. Its key is its address and
+  length, with a hash of one qword in eight and the last.
+- **Replaying.** The next time its REF comes with the same hash, and P0 is the program at its main or idle PC with
+  natvbmap and natchain on (vu1.c `kh1_vu1_grid_ready`), every batch's entry is looked up first. The cell is replayed
+  whole or walked.
+  - **What is handed on:** the same DIRECT qwords (`direct_qwords`, so the PATH2 stream and the GS worker's ops are
+    the walk's) and, for each batch, the PATH1 mark and nd_0's hit payload (the entry's stub, the chain's matrix and
+    F).
+  - **The state left:** start_run's TOPS swap and settle, qw48.y, the idle PC (vu1.c `kh1_vu1_grid_draw`), and the
+    STCYCL the cell's words leave (VIF and VU).
+  - **What is not read:** the VIF words, the VU's dispatch and the per-batch hash checks.
+- **What still walks a cell:**
+  - a code a replay does not make (MSCAL, BASE / OFFSET, MPG, STMASK / STROW, masked UNPACK);
+  - a batch that was not a hit;
+  - changed words;
+  - an entry gone from natvbmap;
+  - P0 not ready;
+  - the full cache (8,192 slots; 32 K items; 16 K DIRECT qwords) resets.
+- **The watchdog line:** `natgrid=` counts replayed cells and batches, walked cells, kept / not kept, and why kept
+  cells were walked.
+
+**Checked (host, scratch test, never committed: the user's translated P0 and `dh00_03.bin`'s 260 mesh A cells).**
+- **The setup:** the cells fed through a copy of dmawalk.c's VIF1 handling (vif_block / vif_word / direct_qwords) with
+  natchain 1 and natvbmap on, 30 frames, each frame's chain set-up (VU 0-47, MSCAL 0, BASE 168, OFFSET 400, the
+  map's template). In the last frame, each replayable cell is replayed, then the state is put back (VU memory and
+  registers, TOPS / DBF / TPC, STCYCL, natvb's sequence) and the same cell is walked.
+- **Results:**
+  - over 38 cells (all their batches and texture packets), the two streams (DIRECT qwords, PATH1 marks, payloads)
+    are byte-identical, and so are the states after;
+  - a kept cell whose sampled qword changed was walked.
+- **Two notes from the host:**
+  - The host's natvbmap learns slowly there: its candidate table (1,024) thrashes on 1,547 batches a frame with the
+    host's pointer hashes, so only ~40 cells end with every batch a hit. The Vita's logs show ~96 % of the map's
+    batches as hits.
+  - vu1p13w_test and the P2 / P3 scratch test are unchanged.
+
+**Expected on the Vita.** The P0 grid's ~23 us a batch falls to the replay's lookup, payload and hand-off (a few us):
+`dh00_03`'s 500 ms to perhaps 150-200 ms if most cells are kept (the `natgrid=` line says how many are not, and
+why). The GS worker and the GPU thread get the same ops as before (phase 2's work).
+
+### Stage 6: phase 1 on the Vita, natvb's candidates, and phase 2's first part (0.0.31)
+
+**The 0.0.30 Vita log.**
+- **No glitches, and no frame-rate change.**
+- **Where phase 1 worked:** in the Dive's rooms nearly every P0 cell was replayed. The P0 grid's game-thread time fell
+  135-230 -> 13-140 ms a window (tutorial `dh01`: ~95 ms, then 13 ms where 60 cells draw; the Darkside fight 50-90
+  ms). But those stretches were already at ~30 pictures/s, or held by the GPU thread.
+- **Where it did not:** in `dh00_03` only ~20 % of the batches were replayed (e.g. 5.7 K of 24.8 K). natvbmap missed
+  the same ~2.3-2.9 K batches every window, and a cell is kept only when every batch is a hit, so the big cells were
+  always walked: the P0 grid stayed at 450-575 ms.
+- **Why natvbmap missed:** its second-sighting table had one slot a key (1,024 of them), and two runs whose keys
+  share a slot overwrote each other every frame, so neither was ever learned. The scratch test showed the same on the
+  host (~345 of dh00_03's 1,547 batches learned in 30 frames).
+- **And the threads:** even a free game thread would not have moved those windows, with the GPU thread at ~2.0 s and
+  the GS worker at 1.7-1.9 s.
+
+**0.0.31:**
+- **natdraw.c's candidates.** The table is now 2,048 sets of 4 ways (`vb_seen`: a match is consumed, a new candidate
+  takes a free way, then the ways in turn). It serves natvb (renderer B), the P13 entries and natvbmap. Scratch test
+  (dh00_03's 260 cells, 30 frames): 1,532 of the 1,547 batches learned (was ~345), 246-251 cells kept and replayed
+  (was ~40).
+- **Phase 2's first part, `natgrid=2` (the default; 1 is 0.0.30's).**
+  - **One payload a run.** A replayed cell's run of batches between two texture packets is handed on as one P0
+    payload: nrec = the run's stubs, each with its own sequence number (`kh1_natvb0_payload` for each), the header and
+    F row as one batch's, the chain's matrix once (vu1.c `kh1_vu1_grid_draw_run`).
+  - **One PATH1 mark a run,** counting the run: gsregs.c `kh1_gs_path1_n` does what n `kh1_gs_path1` calls do
+    (`kh1_gsmem_draw_n`).
+  - **What the GS worker's model gets:** the same. `gs_native_n` adds kicks and draws, and the PRIM write repeats
+    one value.
+  - **What the GPU thread's ops get:** the same. Consecutive P0 payloads with one header and matrix already joined one
+    op there (pipes.c r_nat_dir), and one payload of n records is that op.
+  - **The cost saved:** with ~1.8 batches a run in dh00_03 (16.2 K payloads for 29.7 K replayed batches in the scratch
+    run), the per-payload work goes on ~45 % fewer payloads: the game thread's hand-off, the worker's `nat_one`, the
+    GPU thread's payload walk.
+- **Checked (scratch test).**
+  - **The comparison:** each replayed cell against walking it from the same state, in a canonical form (DIRECT qwords
+    as they are; between two of them the PATH1 marks summed and every P0 stub batch, i.e. F row, stub and matrix, one
+    by one).
+  - **Results:** natgrid 1 and 2 both 0 differences over ~250 cells, the same VU / VIF state after, and a changed
+    cell walked.
+  - **Other tests:** natdraw_test and vu1p13w_test pass.
+
+**Phase 2's other parts,** next and measured on the Vita first:
+- **One worker op a cell.** The cell's DIRECTs and payloads in one queue op, so the GS worker's texture lookups and
+  CLUT loads for the cell's TEX0 values can be skipped when they repeat what the cell set last time.
+- **Draws per texture run.** Drawn from GPU memory, which is where the GPU thread's ~20 us a draw goes.
 
 ### Stage 7: the GS worker retired
 
