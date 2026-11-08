@@ -100,7 +100,9 @@ It needs Python 3.10+ and ffmpeg 4.4 or later with libx264 (`brew install ffmpeg
 trades size for quality (20 by default).
 
 `movies=1` in `config.txt` (the default) plays them; a movie whose file is missing ends at once, as before, and
-`movies=0` turns the player off. The movies' files are made from your disc and must not be shared.
+`movies=0` turns the player off. The pad scripts in `tests/host/pads/` count frames as if each movie ended at
+once: run them with `movies=0` (or without the files). The movies' files are made from your disc and must not be
+shared.
 
 ## Logs, saves and shaders
 
