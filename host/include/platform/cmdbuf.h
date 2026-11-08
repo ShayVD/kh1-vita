@@ -126,7 +126,7 @@ typedef struct {
     u8 mlo;            /* 2026-11-02 (natvbjoin): the first matrix it reads: moff holds u_m[mlo .. nmat - 1] (0 but for
                         * a cached draw whose entry's home is past 0) */
     u8 xi32;           /* 2026-11-02 (natvbjoin): cached runs joined: nv 32-bit indices in the frame's vertex slot from
-                        * v0 x 32 bytes, into the vertices from xv (natvb's whole memory) */
+                        * v0 x 32 bytes, into the vertices from xv (the first run's entry; natvbrel=0: natvb's start) */
     u32 moff;
     /* 2026-11-02 (natdraw.h natvb): a cached native draw's vertices and nv 16-bit indices in natvb's GPU memory (xv 0:
      * the ring's, from v0); with xi32, xi is 0 and the indices are in the ring */
@@ -264,6 +264,8 @@ extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join 
 extern u32 kh1_cmd_natvb_joins; /* cached runs joined so far */
 extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw just before; another cull mode, state,
                                       * texture or palette; a home before the draw's matrices' end; no room */
+extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
+extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
 /* a transfer or CLUT load, not recorded (batch.h's break only) */
 void kh1_cmd_break(KH1CmdRec *r);
 /* session 127: TRXDIR dir (0 an upload, 2 a copy) with BITBLTBUF, TRXPOS and TRXREG: an UPLOAD or COPY command

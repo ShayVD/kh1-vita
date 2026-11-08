@@ -983,8 +983,59 @@ samples (non-black counts) the same in all four. Per 2-second window (the two ru
 
 So natvb13=2 gives ~13 % more pictures a second where P13 draws (the range takes 8 windows instead of 9, 12 instead
 of 13.5), P13's game-thread time falls ~40 %, and the GPU thread takes ~10 % more (draws +45-50 % in those ranges;
-it stays under the game thread). The two runs of each setting agree within ~2 %. Next: make natvb13=2 the default
-after a manual play check; natvb13=3 not run.
+it stays under the game thread). The two runs of each setting agree within ~2 %. natvb13=3 not run; the picture check
+and the fix the default needed are below.
+
+**The picture check (2026-11-08) and the joined draws' fix (VPK 0.0.36, config.txt `natvbrel=1`, the default).**
+Vita3K, `vu1=1 renderer=native wide=1 pad=dive_en.txt`, screen captures of the Vita3K window (vitaGL's `shot=` PPMs
+still read back black in Vita3K). Before the fix (0.0.27, 0.0.28, 0.0.30), natvb13=2 wrecked the 3D picture wherever P13
+draws, from the first P13 scene on (~3,500, Sora's close-up: screen-sized stray triangles in flat colours and long
+spikes, Sora gone; the same through 7,500 and the fights), while natvb13=0 drew right. At frame ~3,780, one run each:
+
+| run | picture |
+|---|---|
+| natvb13=0 (and with natskin=1, the ring's GPU skinning) | right |
+| natvb13=1 (one-bone runs as plain 32-byte P18 entries), 2, 3; 0.0.27 with natvb13=2 | wrecked |
+| natvb13=2 with natvbjoin=0 | right |
+| natvb13=2 with attrcache=0, natvbbulk=0 or matdedup=0 | wrecked |
+| natvb13=2 with natvbmb=2 (every index of a joined draw below 65536) | wrecked |
+| 0.0.36, natvb13=2 (natvbrel=1) | **right** |
+| 0.0.36, natvb13=2 with natvbrel=0 | wrecked |
+
+**Cause.** A joined draw (natvbjoin, "Cached runs joined" above) used to count its 32-bit indices from the start of
+natvb's memory, so its vertex stream started at the arena's start and each run's vertices were reached through a large
+index; a single cached draw's stream starts at its own entry. P13's entries are made all through the Dive (P18's, the
+map's, settle early), so P13 is what joined runs that the GPU read wrong. The size of the indices is not it (natvbmb=2
+keeps them all below 65536 and still breaks), nor the matrices: a check of every joined draw as vitagl.c draws it
+(`natvbcheck=1`, now in vitagl.c as in gxm.c, for every vertex form) found every vertex's matrix indices inside the
+matrices the draw sets and none of those zeroed. What changes the picture is only where the stream starts, so the
+GPU read stale vertex data through the arena-start stream: most likely Vita3K uploading or caching a stream's data by
+its address, which an arena-start stream shared by every joined draw defeats when entries are written into it later.
+The Vita's own GPU never showed it (below): the fault was Vita3K's.
+
+**Fix** (host/port/cmdbuf.c `vb_join`, shared by vitagl.c and gxm.c, which both already take a cached draw's stream
+from its `xv`): a joined draw keeps its first run's entry as `xv` and counts every index from it. A run whose entry is
+before that one (the arena wrapped) or more than `VB_JOIN_SPAN` (64,512) vertices after it does not join (a draw of
+its own; with an entry's at most 1,024 vertices every joined index stays below 65536); the Vita log's `natvbjoin=` line
+counts those in its `no room (N of them ...)`. `natvbrel=0` (host `KH1_HOST_NATVBREL=0`) is the old base. Vita3K,
+VPK 0.0.36, the Dive to frame 10,300, natvb13=2 against natvb13=0 at 3,750, 4,000, 6,800, 6,999, 7,250, 7,500, 9,000,
+9,400, 9,800 and 10,100: the same pictures (Sora, the Keyblade and the weapons' close-ups, Snow White's and the door's
+platforms; only the dialogue text's timing differs). The joins stay: 854 K cached runs joined over the run with
+natvb13=2 (634 K with 0, P18's and the map's), 0.2 % refused for distance. (Checked first on a build of
+main 222ad610, then again as 0.0.36 on main 715f438b, after stage 5 merged: the same.) The 15 pixels at 6,999 (host, above) were
+not reproduced in Vita3K: 6,999 looks the same in both. Host tests: tests/host/cmdbuf_test.c `natvbfar` (entries past
+65,535 vertices into the arena, an entry before the draw's, one too far after it), and the earlier join tests now
+expect indices from the first entry. The host's gxmcheck mock never showed the fault (it does not read vertex data
+the way the GPU does), so it cannot catch it; its hashes were not rerun (hours under qemu).
+
+With the fix natvb13=2 is the Vita default (host/vita/main.c, from PR #18). **On the Vita (2026-11-08, VPK 0.0.36)**:
+hw_run.sh, `renderer=native natvb13=2 frames=11600 pad=dive_en.txt shot=3750,250,32`, once with natvbrel=1 and once
+with natvbrel=0; both ran to frame 11,600. The pictures (the display's PPM at 3,751, 4,001, ... 11,501) are right with
+natvbrel=1: Sora's close-up, the Keyblade's, the platforms and the door's choice, no stray triangles. With natvbrel=0
+they are **byte for byte the same** at 31 of the 32 pictures (the 32nd, 11,501, is the same scene a frame of camera
+motion apart), so the old base was never wrong on the Vita's GPU: the stray triangles were Vita3K's, and natvbrel=1
+is kept because it draws right in both (and keeps the indices small). The joins: 927 K joined runs over the run with
+natvbrel=1 (2,004 refused for distance), 931 K with natvbrel=0.
 
 **To A/B on the Vita** (hw_run.sh, `renderer=native pad=dive_en.txt frames=11600`, `natvb13=0` then `natvb13=2`; then
 `natvb13=3` if 2 gains): the windows with P13, Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200. Read the
