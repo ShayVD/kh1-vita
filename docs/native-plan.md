@@ -1839,6 +1839,62 @@ From vita-build.md: loading a save, the HUD's party portraits and panels are gar
 Menu's windows and text do not draw (the GPU path's 2D). These are renderer bugs, not missing code, but a
 playable port needs them fixed; they go to whichever thread has the 2D path at the time.
 
+*2026-11-08:* under vitaGL neither reproduces: the Load Menu's windows, text and slot list draw, and the HUD's
+portraits and panels are right (Vita3K, main 901f85fa). What the route sweep below found instead is in
+"Playthrough status".
+
+### Playthrough status (2026-11-08)
+
+A route sweep past the Dive, each route a pad script from the title (tests/host/pads/; the `_vita` ones for the
+Vita's own card, which has save 07 too). Vita3K v0.2.1 on an M3 Mac, `renderer=native fps=1`, the user's saves;
+pictures from Vita3K window captures. Vita3K caps at 30 pictures/s in the field and is not a hardware proxy; the
+"pictures/s" column is pictures shown a second over the route's part, from kh1.log's watchdog lines.
+
+| Route (pad script) | Reaches its end | Pictures/s in Vita3K (main / this branch's build) | Open issues |
+| --- | --- | --- | --- |
+| Load a save from the title (load_en, tt_vita) | yes | title 52, Load Menu 40, field 24-29 | save names in kanji draw as blocks (below) |
+| Walk Traverse Town (tt_vita: save 07; gbx_en: the First District from the world map) | yes | 17 / 24-28 | after gb.x, back in tw01: 13 |
+| World map and Depart (wm_en, gbx_en) | yes | Select World **9 / 30**; Depart's load 1.5 / 28-30 | none seen |
+| Gummi flight (gummi_en) | yes, back in Agrabah | flight 20 (10-30), after it 29 | none seen |
+| Gummi editor, gb.x (gbx_en) | yes, Garage / Exit back to tw01 | menu **2.6 / 43** | none seen |
+| Summon (summon_en, Dumbo) | yes | 30 | none seen |
+| Shop and field menu (shop_en, shop_vita) | yes | shop 28; field menu 27-45 | **field menu background is noise** (below) |
+| Hardware (the Vita) | not run | - | the Vita stopped answering (no ping) before the first hardware route; to do |
+
+**Fixed: the Gummi programs ran on the interpreter in every vitaGL-era VPK.** census.py translates wm.x / gb.x's
+C0-C4 (P100-P104, vita-build.md "The world map's Gummi programs as C") only when it finds the two overlays in
+`$KH1_OVERLAYS` or out/overlays, and scripts/build_vpk.py's en flow never put them there (none of the worktrees'
+builds had them). The world map, Depart's load, the flights and the Gummi editor were VU1-bound again (the
+watchdog's `vu1:` 0.9-2.2 s a 2 s window with an empty `vu1 programs:` list). build_vpk.py now extracts only wm.x
+and gb.x from `--iso`, `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso into build/overlays-en and passes
+`KH1_OVERLAYS`; nothing from the disc goes into the VPK. Without an image it warns and builds as before, and
+build/reports/VERSION.json says which (`gummi_vu1_programs`). Not a renderer path, so no switch (`vu1trovl=0`
+still sends them to the interpreter).
+
+**Open: the field menu's background is noise (GS worker's code; for ggdrn).** shop_en.txt / shop_vita.txt at
+~12,600-13,100, or any save and START in the field (~3,900 with load_en + START at 3,500). On PS2 the menu shows the
+field shrunk behind it. Cause: opening the menu, src/screen/capture.c func_0010a3e8 draws the field into the slot
+capture (GS 0x3600, 256 x 192 CT24, packet D_002B6760) and reads it back with `PlatGsExecStoreImage` into
+D_002B6778; func_0010a470 loads it back into 0x3600 every menu frame (fdump=: `target_upload 256 x 192 ... into
+target 3`). host/null/gsimage.c's store reads the GS model, which the GPU renderer never writes, so it keeps stale
+memory, and every menu frame uploads that. The same store is in func_0010a058 (a 512 x 384 frame at 0x1A00, the
+fade's capture, loaded back by func_00109f88) and menubg.c func_0020a8f0 (two pixels for the gradient's colours),
+so those read stale bytes too. **Suggested fix**, in gsimage.c with a hook into the GPU thread: a store whose
+rectangle lies in a GPU target's pages either (a) flushes the frame's recording up to the store, waits for the GPU
+and reads the target back (vglGetTexDataPointer, resampled from the target's scale into the PS2 layout), or (b)
+cheaper for the two captures: records a GPU copy of the rectangle into a kept texture keyed by the store's
+destination, and a later `PlatGsExecLoadImage` from that same buffer and rectangle becomes a GPU copy into the
+target in place of the bytes' upload. (b) leaves func_0020a8f0's two pixels stale; (a) covers all three.
+
+**Open, small:**
+- The Load Menu's save names: saves 04-06 were written by the Japanese disc and carry kanji names in system.bin
+  (save 04 "最後の休息 [ショップ]"); the English patch's font draws the kanji as orange blocks (の, which it has, draws). Save 07, written by
+  the English run on the Vita, is "Accessory Shop". Probably the PS2 with the patch does the same: not checked.
+- tw01 after the Gummi editor ran at 13 pictures/s in Vita3K where the same room before it ran at 27; not looked into.
+
+Hardware: to do with tests/host/pads/tt_vita.txt, wm_vita.txt, gummi_vita.txt, gbx_vita.txt, shop_vita.txt and
+summon_en.txt (`PAD=... tools/vita/hw_run.sh OUT 1800 frames=N renderer=native fps=1 shot=...`), one route at a time.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
