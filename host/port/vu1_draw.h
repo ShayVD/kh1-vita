@@ -194,7 +194,8 @@ static __inline__ __attribute__((always_inline)) u32 nd_18_build(u32 num, u32 (*
  * last the slots' loads.  Check mode (natvb=3) also parses the run and compares */
 static u32 nb_bad_shown;
 /* 2026-11-07 (natcall=1): a hit's matrices copied once, straight into the payload (not through nd_mat), and the slots
- * set from there before it is handed over */
+ * set from there once it is handed over (the pool is written by this thread only, so its words stay put until the next
+ * room is taken) */
 static __inline__ int nb_once(void) { return kh1_vu1_natcall == 1 && kh1_natvb != 3; }
 static void nb_slots(u32 (*ob)[4], const s32 *last) {
     static const int base[3] = { 5, 12, 19 };
@@ -249,9 +250,9 @@ static int nd_18(u32 pc, u32 num) {
         u32 fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
         if (nb_hit(num, ob, s, lim, rgba, vi[12] >> 4 & 0xFF, fl, last, &n, &e)) {
             nc_drop();
-            if (nb_once()) {
-                nb_slots(ob, last);
+            if (nb_once()) { /* (the slots after the hand-over, as before: only this thread writes the pool) */
                 nd_give(ob, n);
+                nb_slots(ob, last);
             } else {
                 nd_give(ob, n);
                 for (k = 0; k < 3; k++)
@@ -376,9 +377,9 @@ static int nd_10(u32 pc) {
     if (nc_n && (s = nc_b(&lim)) != 0 && kh1_natvb) { /* 2026-11-02: natvb, as nd_18 */
         if (nb_hit(10, ob, s, lim, nd10_rgba, 0, 0, last, &n, &e)) {
             nc_drop();
-            if (nb_once()) {
-                nb_slots(ob, last);
+            if (nb_once()) { /* (the slots after the hand-over, as before: only this thread writes the pool) */
                 nd_give(ob, n);
+                nb_slots(ob, last);
             } else {
                 nd_give(ob, n);
                 for (k = 0; k < 3; k++)
