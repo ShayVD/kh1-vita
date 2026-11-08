@@ -22,3 +22,16 @@ void kh1_vif1_code(u32 w) { none("kh1_vif1_code"); }
 void kh1_vif1_data(u32 w) { none("kh1_vif1_data"); }
 void kh1_vif1_data_n(const u32 *w, u32 n) { none("kh1_vif1_data_n"); }
 void kh1_vif1_end(void) { none("kh1_vif1_end"); }
+/* 2026-11-07 (natcall, dmawalk.c): never reached with the VU1 path off */
+int kh1_vu1_natcall;
+u32 kh1_vu1_us;
+int kh1_natvb_dry;
+u32 kh1_natvb_seq;
+void kh1_vif1_keep(int slot) { none("kh1_vif1_keep"); }
+void kh1_vif1_back(int slot) { none("kh1_vif1_back"); }
+const char *kh1_vif1_differs(int slot) { none("kh1_vif1_differs"); return 0; }
+/* (dmawalk.c's other references, missing here since natp13w and p2same: the tests link no host main or P13 worker) */
+u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
+void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
+int kh1_vu1_p13_build(u32 *p, u32 outqw) { none("kh1_vu1_p13_build"); return 0; }
+unsigned long kh1_host_frame(void) { return 0; }

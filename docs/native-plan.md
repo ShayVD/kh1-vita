@@ -1173,6 +1173,85 @@ trace mode (nothing is held in them). The GS worker's per-op profile (gsqueue.c 
 ops a fight window) still reads the clock every op: on the worker, ~0.35 s a window at 683 ns a read, a cheap
 follow-up for the worker's thread.
 
+### Stage 5: renderer B's mesh chains as native calls (2026-11-07, config.txt `natcall=1`, the default; host `KH1_HOST_NATCALL`)
+
+Built on natchain (above) and natvb / natvb13 (stage 1). Code: host/null/dmawalk.c (`bc_shape`, `bc_send`, the check
+mode `bc_check_pre` / `bc_check_post`, the profile in `kh1_dma_walk`), host/port/vu1.c (`nc_owe`, `nc_flush`'s owed
+unpacks, `kh1_vif1_keep` / `back` / `differs`), vu1_draw.h (nd_13's hit, `nb_once`), natdraw.c (`kh1_natvb_payload`
+with no staging matrices, `kh1_natvb_dry`).
+
+**The chains as they really are.** The plan above pictured one chain a draw (MPG, a REF to the model's packet, the
+matrix and palette uploads). The game sends three VIF1 chains for each renderer B draw (renderer-spec 4.3,
+mdlgs.nostrict.c): the header (func_0015f798: `UNPACK V4-32 9 -> @0` of the colour, light block and fog word), the program
+(func_0015fc00: `MPG; MSCAL 0; BASE; OFFSET`), and the part's mesh chain (func_0015ff78's step 4), with the GIF sends
+for the GS state in between. The mesh chain is the model's packet itself: DMA CNT packets with TTE, the last one END,
+each with `STCYCL 1,1; UNPACK V4-32 n -> 0 +TOPS` in its tag's upper words, n qwords of records, then NOPs and one
+MSCNT (structs.md "Mesh chain"). The matrices and the bone palette are not separate uploads: func_0015fd20 writes them
+into the packet's own op 0 records every frame, so the records' address is already the model's EE pointer, and
+natvb / natvb13 already key on it.
+
+**Profile first (Vita3K, 0.0.290, Dive to frame 7,600, natcall=0, natvb13=2; the new `renderer B's VIF1 sends` line).**
+Over the run: 35,513 draws. Header sends 177 ms, program sends 233 ms (69 of it the MSCAL 0 set-up runs), mesh sends
+3,590 ms, of which 3,485 ms is inside the VU1 runs (the native parses, natvb hits and hand-offs). VIF1's walks took
+9,019 ms in all. So renderer B's chains are ~45 % of VIF1's walk, and **the walk itself (tags, VIF codes, the feed)
+is ~3 % of their time**: what costs is the per-run work inside the programs' line, mostly P13. On the Vita (0.0.27's
+natvb13=2 logs) a P13 run that hits its entry still took ~34 us: the held unpack written into VU memory (~240 qwords,
+which the hit never reads), the payload built in nd_buf and copied into the pool, each matrix copied twice.
+
+**What natcall=1 does.**
+- **No walk for a mesh chain.** From the tag list the walk has read, a chain whose every tag has the shape above (CNT
+  and END, those upper words, the records inside the packet, then only NOPs and one MSCNT) goes to VIF1 / VU1 packet
+  by packet: the STCYCL and UNPACK codes, the records' words in one piece (held by natchain), the MSCNT with its PATH1
+  op, in the chain's order. It is the walk's own sequence of calls without its VIF code reader, so draw order, every
+  VU1 run and every hand-off are what the walk gives. Anything else is walked as before, and the log counts chains that
+  start like a mesh chain but are walked, by reason (none in the runs below).
+- **A cached P13 run's unpack is owed, not written.** nd_13 now looks up its natvb13 entry before writing the held
+  unpack. On a hit the unpack is moved to an owed list (`nc_owe`). The owed unpacks are written, in order and before
+  anything newer, by whatever reads or writes VU memory next: any other unpack, any run that is not a hit (start_run,
+  a parse that falls back to VU memory, nd_13's miss), and the send's end. An owed unpack that a later one of the same
+  start and at least its length covers, with nothing reading VU memory in between, is never written. So **VU memory
+  after every send is exactly what it was**, and a P13 chain's packets write only their last two buffers.
+- **Hits write straight into the pool.** P13's hits use natref's pool room (nd_out / nd_give) like P18's, and P18 /
+  P11 / P10 / P13 hits copy each matrix once, straight into the payload (`kh1_natvb_payload` with no staging array),
+  setting the slots from there.
+
+**Later readers of VU memory and registers (the plan's "hard part").** Nothing is left unwritten at a send's end, so
+no later send can tell. Inside a send the only readers of an owed buffer are later P13 parses through vi06 (palette) and
+vi08 (index stream) and the programs themselves; each flushes first. A hit restores vi06 / vi08 / vi09, the slots and
+I as before (`kh1_natvb_x13`). The check mode below compares the whole VIF1 / VU1 state after each chain, so a reader
+missed here would show as a difference.
+
+**Check mode (`natcall=2`, config and host).** Each recognised chain first runs natively as a dry pass: its payloads
+and kicks kept, nothing put on the GS queue, natvb's cache left untouched (`kh1_natvb_dry`: no entry made, dropped or
+marked, the sequence numbers given back). VIF1 / VU1's whole state is then put back, the chain is walked for real with
+natcall's other changes off (the reference), and the two passes' payloads, kicks and the VIF1 / VU1 state after
+them (VU memory, VF / VI, ACC, ROW / COL, every VIF register, the held and owed unpacks) must be equal.
+P13's parse stays on the game thread in this mode (natp13w's worker payloads cannot be kept).
+
+**Checked.**
+- Host (gxmcheck binary, en.iso, dive_en.txt to frame 11,600, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE,
+  `KH1_HOST_NATVB13=2` so the owed path runs): `KH1_HOST_NATCALL=2` compared **65,822 chains, 0 differed**. In those
+  runs 272,916 P13 unpacks were owed and 96,856 of them (22 M qwords) never written.
+- Host picture hashes (`KH1_HOST_GXM=250 GXM_HASH=1`, the same route), natcall=0 against natcall=1: HASHES_TBD.
+- Vita3K (0.0.291 / 0.0.292, `renderer=native wide=1 pad=dive_en.txt frames=7600 natvb13=2`): natcall=1 handed
+  **35,097 mesh chains (375,489 packets)** to VU1 without the walk, **none refused**. 161,425 P13 unpacks were owed and
+  61,660 never written. Clean to frame 7,600 with 0 bad DMA sends. natcall=2 compared 35,274 chains, 0 differed.
+- tests/host/vu1owe_test.c (in port_selftest.sh): 20,000 random sequences of owed, written and paired unpacks (starts
+  that wrap, lengths 1-256) with reads and send ends. At every read and end VU memory is what writing each unpack at
+  once gives. A wrong cover rule and a flush that writes the owed ones after the held ones each fail it.
+
+**Expected on the Vita (estimate, not measured).** Not the plan's -0.3 to -0.5 s from the walk: the walk is too small a
+part (above). The gain is in P13's hits where P13 draws (natvb13=2). About 38 % of the hits' unpacks are never written
+(the rest are written at the send's end or before a miss), and every hit saves one payload copy: maybe ~3-6 us of the
+~34 us a hit, ~30-50 ms of game thread a 2 s window at ~9,000 hits a window. With
+natvb13=0 (this branch's default) only the walk's share and P18's single matrix copy remain: a few ms a window.
+
+**Vita A/B.** HW_TBD
+
+**Next** (what would cut renderer B's game-thread time further): one payload a draw instead of one a packet (a mesh
+chain's packets as one natvb entry keyed by the chain's address: one lookup, one hash, one hand-off and one GS queue op
+a draw); the program send's MPG compared once per program, not once per draw.
+
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
 - The same for renderer A: per-object chains start with the program's REF (renderer-spec 2.1) and REF the map's

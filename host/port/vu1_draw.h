@@ -206,6 +206,16 @@ static __inline__ __attribute__((always_inline)) u32 nd_18_build(u32 num, u32 (*
  * the entry's payload (its matrices from the stream and the slot registers, a stub a strip): 1, with *n its qwords and
  * last the slots' loads.  Check mode (natvb=3) also parses the run and compares */
 static u32 nb_bad_shown;
+/* 2026-11-07 (natcall=1): a hit's matrices copied once, straight into the payload (not through nd_mat), and the slots
+ * set from there once it is handed over (the pool is written by this thread only, so its words stay put until the next
+ * room is taken) */
+static __inline__ int nb_once(void) { return kh1_vu1_natcall == 1 && kh1_natvb != 3; }
+static void nb_slots(u32 (*ob)[4], const s32 *last) {
+    static const int base[3] = { 5, 12, 19 };
+    u32 k;
+    for (k = 0; k < 3; k++)
+        if (last[k] >= 0) memcpy(vf[base[k]], ob[2 + ob[0][3] + (u32)last[k] * 4], 64);
+}
 static __inline__ __attribute__((always_inline)) u32 nd_10_build(u32 (*ob)[4], const u32 (*s)[4], u32 lim, u32 *nrec_o,
                                                                  s32 *last);
 static __inline__ int nb_hit(u32 num, u32 (*ob)[4], const u32 (*s)[4], u32 lim, u32 rgba, u32 f, u32 flags, s32 *last,
@@ -222,7 +232,7 @@ static __inline__ int nb_hit(u32 num, u32 (*ob)[4], const u32 (*s)[4], u32 lim, 
     reg[0] = vf[base[0]];
     reg[1] = vf[base[1]];
     reg[2] = vf[base[2]];
-    *n = kh1_natvb_payload(e, (const u32 *)s, reg, ob, nd_mat, &nmat, last);
+    *n = kh1_natvb_payload(e, (const u32 *)s, reg, ob, nb_once() ? 0 : nd_mat, &nmat, last);
     if (kh1_natvb == 3) { /* the same run parsed: its matrices, slots and triangles */
         u32 r2, n2, rq = ob[0][3];
         s32 l2[3] = { -1, -1, -1 };
@@ -262,9 +272,14 @@ static int nd_18(u32 pc, u32 num) {
         u32 fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
         if (nb_hit(num, ob, s, lim, rgba, vi[12] >> 4 & 0xFF, fl, last, &n, &e)) {
             nc_drop();
-            nd_give(ob, n);
-            for (k = 0; k < 3; k++)
-                if (last[k] >= 0) memcpy(vf[base[k]], nd_mat[last[k]], 64);
+            if (nb_once()) { /* (the slots after the hand-over, as before: only this thread writes the pool) */
+                nd_give(ob, n);
+                nb_slots(ob, last);
+            } else {
+                nd_give(ob, n);
+                for (k = 0; k < 3; k++)
+                    if (last[k] >= 0) memcpy(vf[base[k]], nd_mat[last[k]], 64);
+            }
             kh1_vu1_drawn++;
             tpc = entry & (MICRO_N - 1);
             return 1;
@@ -288,7 +303,7 @@ static int nd_18(u32 pc, u32 num) {
         } else nc_drop();
     }
     if (!n) {
-        if (nc_n) nc_flush();
+        if (NC_ANY) nc_flush();
         last[0] = last[1] = last[2] = -1;
         n = nd_18_build(num, ob, 0, 0, &nrec, last);
         if (!n) return 0;
@@ -420,7 +435,7 @@ static int nd_12(u32 pc) {
         } else nc_drop();
     }
     if (!n) {
-        if (nc_n) nc_flush();
+        if (NC_ANY) nc_flush();
         last[0] = last[1] = last[2] = -1;
         n = nd_12_build(ob, 0, 0, &nrec, last);
         if (!n) {
@@ -523,9 +538,14 @@ static int nd_10(u32 pc) {
     if (nc_n && (s = nc_b(&lim)) != 0 && kh1_natvb) { /* 2026-11-02: natvb, as nd_18 */
         if (nb_hit(10, ob, s, lim, nd10_rgba, 0, 0, last, &n, &e)) {
             nc_drop();
-            nd_give(ob, n);
-            for (k = 0; k < 3; k++)
-                if (last[k] >= 0) memcpy(vf[base[k]], nd_mat[last[k]], 64);
+            if (nb_once()) { /* (the slots after the hand-over, as before: only this thread writes the pool) */
+                nd_give(ob, n);
+                nb_slots(ob, last);
+            } else {
+                nd_give(ob, n);
+                for (k = 0; k < 3; k++)
+                    if (last[k] >= 0) memcpy(vf[base[k]], nd_mat[last[k]], 64);
+            }
             kh1_vu1_drawn++;
             tpc = 6 & (MICRO_N - 1);
             return 1;
@@ -549,7 +569,7 @@ static int nd_10(u32 pc) {
         } else nc_drop();
     }
     if (!n) {
-        if (nc_n) nc_flush();
+        if (NC_ANY) nc_flush();
         last[0] = last[1] = last[2] = -1;
         n = nd_10_build(ob, 0, 0, &nrec, last);
         if (!n) return 0;
@@ -734,7 +754,7 @@ static int nd_0(u32 pc, int p4) {
         } else nc_drop();
     }
     if (!n) {
-        if (nc_n) nc_flush();
+        if (NC_ANY) nc_flush();
         n = nd_0_build(p4, ob, 0, &tw);
         if (!n) return 0;
     }
@@ -863,7 +883,7 @@ static int nd_23(u32 pc, int p3) {
     ob = kh1_vu1_draw ? nd_out() : nd_buf;
     if (nc_n && nc_a(e) && (n = nd_23_build(p3, ob, e, &tw, &why)) != 0) nc_drop();
     if (!n && !why) {
-        if (nc_n) nc_flush();
+        if (NC_ANY) nc_flush();
         n = nd_23_build(p3, ob, 0, &tw, &why);
     }
     if (!n) {
@@ -1697,13 +1717,14 @@ static void nd13_clip_check(const u32 *pay, const u32 *all, const u32 (*mats)[4]
         w += 4 + nv * KH1_NAT_ALLB_VQ * 4;
     }
 }
-static void nd13_hit(KH1NatVb *e, const u32 (*s)[4], u32 *n) {
+/* (ob: the payload's room; 2026-11-07 natcall: the pool's, and the matrices copied once, straight into it) */
+static void nd13_hit(KH1NatVb *e, const u32 (*s)[4], u32 *n, u32 (*ob)[4]) {
     const u32 *reg[3];
     const s32 *x = kh1_natvb_x13(e);
     s32 last[3];
     u32 nm, k;
     for (k = 0; k < 3; k++) reg[k] = vf[nd13_base[k]];
-    *n = kh1_natvb_payload(e, (const u32 *)s, reg, nd_buf, nd_mat, &nm, last);
+    *n = kh1_natvb_payload(e, (const u32 *)s, reg, ob, ob == nd_buf ? nd_mat : 0, &nm, last);
     for (k = 0; k < 3; k++)
         if (x[k] >= 0) memcpy(vf[nd13_base[k]], s[x[k]], 64);
     if (x[3] >= 0) vi[6] = (u16)(top + (u32)x[3]);
@@ -1774,7 +1795,8 @@ static int nd_13(u32 pc) {
         if (kh1_natvb && kh1_vu1_natvb13 && kh1_vu1_natchain == 1 && pc == 6 && (kh1_vu1_natvb13 >= 2 || !kh1_vu1_nat_skin) &&
             kh1_vu1_draw) /* (2026-11-07: natvb13=2 / 3 with natskin too: a miss hands over natskin's payload) */
             s13 = nc_b(&lim13);
-        nc_flush();
+        /* 2026-11-07 (natcall=1): a hit needs no VU memory, so the unpack waits until the lookup has missed (nc_owe) */
+        if (!s13 || kh1_vu1_natcall != 1 || kh1_natvb == 3) nc_flush();
     }
     if (pc != 6) return 0;
     if (s13 && kh1_natvb != 3) { /* (check mode parses each run and compares, nd13_learn) */
@@ -1782,8 +1804,16 @@ static int nd_13(u32 pc) {
         u32 fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
         KH1NatVb *e = kh1_natvb_find((const u32 *)s13, lim13, 13, rgba, vi[12] >> 4 & 0xFF, fl);
         if (e && kh1_natvb_same(e, (const u32 *)s13)) {
-            nd13_hit(e, s13, &n);
-            nd_hand(nd_buf[0], n);
+            if (nc_n) { /* natcall: the unpack owed, the payload written into the pool */
+                u32 (*ob)[4];
+                nc_owe();
+                ob = nd_out();
+                nd13_hit(e, s13, &n, ob);
+                nd_give(ob, n);
+            } else {
+                nd13_hit(e, s13, &n, nd_buf);
+                nd_hand(nd_buf[0], n);
+            }
             i_reg = 0x44ffc000u;
             kh1_vu1_drawn++;
             kh1_vu1_nd13_hits++;
@@ -1792,6 +1822,7 @@ static int nd_13(u32 pc) {
             return 1;
         }
     }
+    if (NC_ANY) nc_flush(); /* natcall: a miss reads VU memory as before */
     l9 = vi[9] & (MICRO_N - 1);
     if (l9 != 0x21 && l9 != 0x25 && l9 != 0x29 && l9 != 0x2d) return 0;
     x.m = (const u32 (*)[4])mem;

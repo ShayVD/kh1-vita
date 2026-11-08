@@ -502,6 +502,9 @@ static void vb_hash(const KH1NatVb *e, const u32 *src, u32 step, u32 *out) {
     out[1] = h1 ^ (h3 << 13 | h3 >> 19) ^ e->lim;
 }
 
+/* 2026-11-07 (natcall=2, host/null/dmawalk.c's check mode): 1 during a dry pass, which must leave the cache as it found it
+ * (no entry made, dropped or marked, no count) */
+int kh1_natvb_dry;
 KH1NatVb *kh1_natvb_find(const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
     s32 i;
     if (!vb_ready || vb_mem_was != kh1_natvb_mem) kh1_natvb_reset();
@@ -510,7 +513,7 @@ KH1NatVb *kh1_natvb_find(const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32
         KH1NatVb *e = &vbe[i];
         if (e->src == src && e->lim == lim && e->prog == prog && e->rgba == rgba && e->f == f && e->flags == flags) return e;
     }
-    kh1_natvb_miss++;
+    if (!kh1_natvb_dry) kh1_natvb_miss++;
     return 0;
 }
 
@@ -524,7 +527,7 @@ int kh1_natvb_same(KH1NatVb *e, const u32 *src) {
         vb_hash(e, src, 1, h);
         ok = h[0] == e->hf[0] && h[1] == e->hf[1];
     }
-    if (!ok) {
+    if (!ok && !kh1_natvb_dry) {
         kh1_natvb_stale++;
         vb_unmap(e);
     }
@@ -539,9 +542,9 @@ u32 kh1_natvb_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, u
     for (i = 0; i < e->nrec; i++) ob[3 + i * 2][3] = seq;
     for (i = 0; i < e->nmat; i++) {
         const u32 *m = e->msrc[i] >= 0 ? src + e->msrc[i] * 4 : mats_reg[-1 - e->msrc[i]];
-        memcpy(mats[i], m, 64);
+        memcpy(mats ? mats[i] : ob[2 + rq + i * 4], m, 64); /* (2026-11-07: no mats, straight into the payload) */
     }
-    memcpy(ob[2 + rq], mats, e->nmat * 64);
+    if (mats) memcpy(ob[2 + rq], mats, e->nmat * 64);
     ob[0][0] = KH1_NAT_MAGIC | e->prog;
     ob[0][1] = e->nrec;
     ob[0][2] = e->nmat;
@@ -552,6 +555,7 @@ u32 kh1_natvb_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, u
     ob[1][3] = e->flags >> 1 & 1;
     for (i = 0; i < 3; i++) last[i] = e->last[i];
     *nmat = e->nmat;
+    if (kh1_natvb_dry) return 2 + rq + e->nmat * 4;
     e->seq = seq;
     kh1_natvb_hits++;
     return 2 + rq + e->nmat * 4;
@@ -564,7 +568,7 @@ static void vb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
     KH1NatVb *e, tmp;
     u16 *ix;
     KH1GpuVert *v;
-    if (!vb_ready || !nrec || !nmat) return;
+    if (!vb_ready || !nrec || !nmat || kh1_natvb_dry) return;
     /* seen twice (the same key and words) before an entry is made: a colour that changes every frame makes none */
     key = vb_key(src, lim, prog, rgba, f, flags);
     tmp.nmat = nmat;
@@ -681,7 +685,7 @@ u32 kh1_natvb_sk_made[3];
 int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const s16 *skip, u32 nskip) {
     u32 key;
     KH1NatVb tmp;
-    if (!vb_ready) return 0;
+    if (!vb_ready || kh1_natvb_dry) return 0;
     key = vb_key(src, lim, 13, rgba, f, flags);
     tmp.skip = (s16 *)skip;
     tmp.nskip = nskip;

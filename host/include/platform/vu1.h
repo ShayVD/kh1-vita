@@ -33,6 +33,15 @@ void kh1_vif1_end(void);
  * natchain=3's payloads that differed */
 extern int kh1_vu1_natchain;
 extern u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad;
+/* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host KH1_HOST_NATCALL):
+ * 1 (the default) hands renderer B's mesh chains to VIF1 / VU1 packet by packet without the walk's VIF reader
+ * (host/null/dmawalk.c), lets a P13 run that finds its natvb13 entry leave its unpack owed (written only before something
+ * reads or writes VU memory, or at the send's end; an owed one a later one covers is never written) and writes the hits'
+ * payloads straight into the pool, their matrices copied once; 0 the old path; 2 the check mode (each recognised chain
+ * run natively as a dry pass, then walked, the payloads and the VIF1 / VU1 state compared).  Counts: unpacks owed, of them
+ * never written and their qwords */
+extern int kh1_vu1_natcall;
+extern u32 kh1_vu1_nc_owed, kh1_vu1_nc_saved, kh1_vu1_nc_saved_qw;
 /* with natchain=1 the timers of the game thread's hot calls (a VU1 run, an XGKICK, a feed into VU memory, a hand-off)
  * read the clock on 1 call in 8, picked at random so that no repeating pattern of calls is always or never timed, and
  * count that call's time 8 times: the Vita's clock is a system call (~0.7 us a read) and a fight's window makes a few

@@ -120,6 +120,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
   "$W/vu1p13vb_test" > "$W/vu1p13vb.log" || { cat "$W/vu1p13vb.log"; exit 1; }
   tail -n 1 "$W/vu1p13vb.log"
+  # 2026-11-07: natcall's owed unpacks (vu1.c nc_owe / nc_flush) against writing every unpack at once
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1owe_test" "$ROOT/tests/host/vu1owe_test.c" -lm
+  "$W/vu1owe_test" > "$W/vu1owe.log" || { cat "$W/vu1owe.log"; exit 1; }
+  tail -n 1 "$W/vu1owe.log"
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
   if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
