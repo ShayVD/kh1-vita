@@ -327,7 +327,9 @@ static void vu1_line(void) {
 #include <valgrind/callgrind.h>
 #endif
 #endif
+void kh1_pcprof_frame(unsigned long frame); /* host/null/pcprof.c (stage 9) */
 static void prof_frame(void) {
+    kh1_pcprof_frame(frames);
 #ifdef CALLGRIND_START_INSTRUMENTATION
     static long from = -2, n;
     if (from == -2) {
@@ -672,6 +674,10 @@ int main(int argc, char **argv) {
         const char *tr = getenv("KH1_HOST_TRACE");
         kh1_host_trace = tr ? (atoi(tr) > 1 ? atoi(tr) : 1) : 0;
         kh1_host_texdump = getenv("KH1_HOST_TEXDUMP"); /* needs KH1_HOST_TRACE >= 2 (the chain walk) */
+        { /* stage 9: the override table's KH1_HOST_NEON / KH1_HOST_NEONPROF (host/ovr, in the ARM build only) */
+            extern void kh1_ovr_env(void) __attribute__((weak));
+            if (kh1_ovr_env) kh1_ovr_env();
+        }
         kh1_dma_quiet = getenv("KH1_HOST_QUIET") != 0; /* session 135: no send lines, as on the Vita */
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
