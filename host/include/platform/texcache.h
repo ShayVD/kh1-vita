@@ -81,6 +81,9 @@ typedef struct {
     s32 last;       /* 0.0.37: the slot the last kh1_texcache_get answered from (-1 for none): no scan for it */
     u8 hint[256];   /* 0.0.38: by a hash of TEX0's layout, 1 + the slot a lookup of it last answered from (0 none) */
     u32 hint_hits;  /* 0.0.38: stamp hits answered from the hint, no scan */
+    /* 0.0.41: each slot's layout as a compact key (TEX0's lo, and hi | 1 << 31 while the slot holds a texture, else 0),
+     * which the scans read instead of the slots (128 slots' keys in 32 cache lines, not ~8 KiB) */
+    u32 klo[KH1_TEXCACHE_SLOTS], khi[KH1_TEXCACHE_SLOTS];
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */

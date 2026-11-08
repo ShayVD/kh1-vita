@@ -78,7 +78,7 @@ Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. Até a 0.0.20, estas alteraç�
 - `glFlush`: encerra a cena sem reabrir uma vazia. `glFinish` aguarda também as cenas já submetidas.
 - `glViewport`: preserva os meios pixels em dimensões ímpares.
 
-`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. Desde a 0.0.40, a biblioteca é compilada com `SAFE_DRAW=0` e `HAVE_VERTEX_LAYOUT_CACHE=1` (`KH1_VGL_SAFE_DRAW=1 make deps` volta a `SAFE_DRAW=1`, sem o cache de layout). `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
+`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. A 0.0.40 compilou a biblioteca com `SAFE_DRAW=0` e `HAVE_VERTEX_LAYOUT_CACHE=1`. No aparelho, cada draw ficou mais lento e o Dive mostrou triângulos esticados. A 0.0.41 voltou a `SAFE_DRAW=1`; `KH1_VGL_SAFE_DRAW=0 make deps` só para experimentos. `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
 
 ### Mapeamento completo e verificações
 
@@ -805,3 +805,21 @@ Em Destiny Islands, na visão aberta, a thread da GPU é a que limita: ~17 mil d
   - **Se aparecer glitch de geometria,** recompilar com `KH1_VGL_SAFE_DRAW=1 make deps` e gerar o VPK de novo volta à configuração anterior.
 - **Junções do `natvb`:** a conversão dos índices de 16 para 32 bits soma em NEON, oito por vez, com os mesmos valores (teste no host: 20 mil casos, 0 diferenças).
 - **Para comparar com a 0.0.39 em Destiny Islands:** `gpu ops` (o `draw` em ms e por chamada), `recording`, a thread da GPU em `threads:` e o fps na visão aberta.
+
+### 0.0.40 no aparelho e a 0.0.41: os gráficos quebrados e o cache de texturas
+
+**O que a 0.0.40 mostrou** (log e prints):
+- **Dive:** triângulos enormes, sem textura e com cores saturadas, em várias cenas.
+- **Destiny Islands:**
+  - a água ficou com um padrão em xadrez;
+  - o desempenho não mudou (~10 fps na visão aberta);
+  - cada draw passou de ~20,5 µs (0.0.37) para **~29 µs** (452 ms em 15.503 draws).
+- **Causas e correções:**
+  - **vitaGL com `SAFE_DRAW=0` e cache de layout:** mais lenta e a suspeita principal do lixo geométrico, por ser a única mudança que mexe em todos os draws. Voltou para `SAFE_DRAW=1` (`scripts/prepare_vitagl.py`).
+  - **P2/P3 além do plano distante (0.0.39):** desenhados nativamente, eram cortados pela GPU no plano distante, que o programa não recorta. Os triângulos cortados viravam o xadrez da água. Esses lotes voltam ao programa. Só o plano próximo é recortado nativamente.
+  - **P1 (0.0.38):** por precaução, só tiras (PRIM do tag igual a 4, com PRE) são desenhadas nativamente; o resto volta ao programa. O log conta os lotes por tipo de primitiva.
+- **Busca de textura:** os ~1.300 misses de stamp por janela custavam ~290 µs cada, varrendo os 128 slots (~8 KB frios) até três vezes. Agora:
+  - as varreduras leem um vetor compacto de chaves (2 × 128 palavras), e o slot só é lido quando a chave bate;
+  - todas começam pelo slot que o índice do layout indica.
+
+  A resposta é a mesma: um layout só tem um slot que bate por stamp, versão ou assinatura. A linha `texture cache` mostra os acertos pelo índice.

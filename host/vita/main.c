@@ -1054,10 +1054,17 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     { /* 0.0.38: P1 as P0's payload (vu1_draw.h nd_1) */
                         static u32 r1, b1;
-                        vlog("kh1-vita: natp1=%d: P1 %u runs drawn, %u given to the program (a position's w not 1)\n",
-                             kh1_vu1_draw_p1, kh1_vu1_nd1_runs - r1, kh1_vu1_nd1_back - b1);
+                        static u32 pk0[9];
+                        u32 pq;
+                        vlog("kh1-vita: natp1=%d: P1 %u runs drawn, %u given to the program (a position's w not 1, or not a "
+                             "strip); by the tag's primitive: point %u, line %u, line strip %u, triangle %u, strip %u, fan %u, "
+                             "sprite %u, no PRE %u\n", kh1_vu1_draw_p1, kh1_vu1_nd1_runs - r1, kh1_vu1_nd1_back - b1,
+                             kh1_vu1_nd1_prim[0] - pk0[0], kh1_vu1_nd1_prim[1] - pk0[1], kh1_vu1_nd1_prim[2] - pk0[2],
+                             kh1_vu1_nd1_prim[3] - pk0[3], kh1_vu1_nd1_prim[4] - pk0[4], kh1_vu1_nd1_prim[5] - pk0[5],
+                             kh1_vu1_nd1_prim[6] - pk0[6], kh1_vu1_nd1_prim[8] - pk0[8]);
                         r1 = kh1_vu1_nd1_runs;
                         b1 = kh1_vu1_nd1_back;
+                        for (pq = 0; pq < 9; pq++) pk0[pq] = kh1_vu1_nd1_prim[pq];
                     }
                     { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12) */
                         static u32 r12, b12;
@@ -1239,10 +1246,13 @@ static int watchdog(SceSize args, void *argp) {
                         static u32 q[8];
                         if (tc) {
                             u32 hh = tc->hash_hits - tc->ver_hits - tc->sig_hits - tc->raw_hits, lz = kh1_gsmem_sig_lazy();
-                            vlog("kh1-vita: texture cache (texver=%d): %u lookups, %u stamp hits, %u version hits, %u "
-                                 "signature hits, %u raw hits, %u hashed hits, %u decodes; %u blocks hashed at a lookup\n",
-                                 kh1_pipes_texver, tc->draws - q[0], tc->stamp_hits - q[1], tc->ver_hits - q[2],
-                                 tc->sig_hits - q[6], tc->raw_hits - q[3], hh - q[4], tc->decodes - q[5], lz - q[7]);
+                            static u32 qh;
+                            vlog("kh1-vita: texture cache (texver=%d): %u lookups, %u stamp hits (%u by the layout hint), %u "
+                                 "version hits, %u signature hits, %u raw hits, %u hashed hits, %u decodes; %u blocks hashed at a "
+                                 "lookup\n", kh1_pipes_texver, tc->draws - q[0], tc->stamp_hits - q[1], tc->hint_hits - qh,
+                                 tc->ver_hits - q[2], tc->sig_hits - q[6], tc->raw_hits - q[3], hh - q[4], tc->decodes - q[5],
+                                 lz - q[7]);
+                            qh = tc->hint_hits;
                             q[0] = tc->draws; q[1] = tc->stamp_hits; q[2] = tc->ver_hits; q[3] = tc->raw_hits;
                             q[4] = hh; q[5] = tc->decodes; q[6] = tc->sig_hits; q[7] = lz;
                         }

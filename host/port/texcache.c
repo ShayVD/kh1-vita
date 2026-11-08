@@ -47,6 +47,7 @@ static void drop(KH1TexCache *c, KH1TexSlot *s) {
     free(s->tex);
     free(s->raw);
     memset(s, 0, sizeof *s);
+    c->khi[s - c->slot] = 0;
 }
 
 /* the least recently drawn entry no draw of this frame reads, 0 for none */
@@ -128,11 +129,14 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
 }
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                                int *decoded) {
-    u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, nraw, ver, sig[2], has_sig = 0;
+    u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, j, k0, kh, nraw, ver, sig[2], has_sig = 0;
     KH1TexSlot *s;
     *decoded = 0;
     c->last = -1;
     hi &= 3; /* lo is TBP0, TBW, PSM, TW and TH's low bits; hi's low 2 are TH's high ones */
+    kh = hi | 0x80000000u;
+    k0 = c->hint[hint_of(lo, hi)]; /* 0.0.41: the layout's last slot first (the same answer: one slot a layout matches) */
+    k0 = k0 ? k0 - 1 : 0;
     c->draws++;
     c->use++;
     if (target) {
@@ -144,8 +148,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
         return 0;
     }
     n = 1u << tw << th;
-    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++) {
-        s = &c->slot[i];
+    for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
+        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+        if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->stamp == stamp) {
             s->frame = c->frame;
             s->use = c->use;
@@ -156,8 +161,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     }
     /* 2026-11-03: no store has reached the pages since an entry of this layout was seen: its bytes are theirs */
     ver = c->ver ? c->ver(lo, hi) : 0;
-    for (i = 0; ver && i < KH1_TEXCACHE_SLOTS; i++) {
-        s = &c->slot[i];
+    for (j = 0; ver && j < KH1_TEXCACHE_SLOTS; j++) {
+        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+        if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->ver == ver) {
             if (c->ver_check && s->nraw && c->raw && (c->rawbuf || (c->rawbuf = malloc(KH1_TEXCACHE_RAW * 4)) != 0) &&
                 (c->raw(lo, hi, c->rawbuf, KH1_TEXCACHE_RAW) != s->nraw || !kh1_bytes_same(s->raw, c->rawbuf, s->nraw * 4)))
@@ -173,8 +179,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     }
     /* 2026-11-03: the blocks' hashes, when an entry of this layout last saw the same ones */
     if (c->sig && (has_sig = c->sig(lo, hi, sig)) != 0)
-        for (i = 0; i < KH1_TEXCACHE_SLOTS; i++) {
-            s = &c->slot[i];
+        for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
+            s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+            if (c->klo[i] != lo || c->khi[i] != kh) continue;
             if (s->n && s->lo == lo && s->hi == hi && s->has_sig && s->sig[0] == sig[0] && s->sig[1] == sig[1]) {
                 if (c->ver_check && s->nraw && c->raw && (c->rawbuf || (c->rawbuf = malloc(KH1_TEXCACHE_RAW * 4)) != 0) &&
                     (c->raw(lo, hi, c->rawbuf, KH1_TEXCACHE_RAW) != s->nraw ||
@@ -193,8 +200,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     /* session 142: the pages' raw words, when an entry of this layout last saw the same ones; 2026-11-03: compared
      * where they lie when the caller can (c->same), copied only for an entry that keeps them */
     nraw = 0;
-    for (i = 0; c->same && i < KH1_TEXCACHE_SLOTS; i++) {
-        s = &c->slot[i];
+    for (j = 0; c->same && j < KH1_TEXCACHE_SLOTS; j++) {
+        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+        if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->nraw && c->same(lo, hi, s->raw, s->nraw)) {
             s->stamp = stamp;
             s->ver = ver;
@@ -209,8 +217,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     }
     if (c->raw && (c->rawbuf || (c->rawbuf = malloc(KH1_TEXCACHE_RAW * 4)) != 0))
         nraw = c->raw(lo, hi, c->rawbuf, KH1_TEXCACHE_RAW);
-    for (i = 0; !c->same && nraw && i < KH1_TEXCACHE_SLOTS; i++) {
-        s = &c->slot[i];
+    for (j = 0; !c->same && nraw && j < KH1_TEXCACHE_SLOTS; j++) {
+        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+        if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->nraw == nraw && kh1_bytes_same(s->raw, c->rawbuf, nraw * 4)) {
             s->stamp = stamp;
             s->ver = ver;
@@ -226,8 +235,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     read(lo, hi, c->scratch, ctx);
     h = fnv(c->scratch, n);
     c->hashed += n;
-    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++) {
-        s = &c->slot[i];
+    for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
+        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+        if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->hash == h && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
             s->stamp = stamp; /* the bytes are back: the new stamp is this entry's */
             s->ver = ver;
@@ -247,6 +257,8 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     }
     s->lo = lo;
     s->hi = hi;
+    c->klo[s - c->slot] = lo;
+    c->khi[s - c->slot] = hi | 0x80000000u;
     s->stamp = stamp;
     s->ver = ver;
     keep_sig(s, has_sig, sig);

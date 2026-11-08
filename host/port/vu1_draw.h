@@ -780,10 +780,15 @@ static int nd_0(u32 pc, int p4) {
  * 0f0 (after a clipped kick), left at 03b; the registers it changes are its own scratch (vi14's clip stack balanced) */
 int kh1_vu1_draw_p1 = 1;
 u32 kh1_vu1_nd1_runs, kh1_vu1_nd1_back; /* runs drawn, batches given to the program (a position's w not 1) */
+/* 0.0.41: the tags' primitive kinds (PRE set: PRIM's low 3 bits; 8: no PRE, the GS's own PRIM), for the log; only a
+ * strip (4) is drawn here, the strips P0's payload lists (the program's clipper also takes the vertices as a strip) */
+u32 kh1_vu1_nd1_prim[9];
 static u32 nd_1_build(u32 (*ob)[4]) {
     const u32 *h = mem[top & (DATA_QW - 1)];
-    u32 nv = h[0] & 0x7FFF, rq = 2, j, k, i2 = top + 1;
+    u32 nv = h[0] & 0x7FFF, rq = 2, j, k, i2 = top + 1, pk = h[1] >> 14 & 1 ? h[1] >> 15 & 7 : 8;
     f32 m[4][4];
+    kh1_vu1_nd1_prim[pk]++;
+    if (pk != 4) return 0;
     if (!nv || 3 + nv * 2 + 4 > ND_QW || nv * 6u + 2 > DATA_QW) return 0;
     ob[rq][0] = h[0];
     ob[rq][1] = h[1];
@@ -955,7 +960,7 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
     u32 cu = e ? e[2]->imm >> 14 & 1 : 0, tu = e ? e[3]->imm >> 14 & 1 : 0, ts = e && (e[3]->cmd & 0x7F) == 0x6D ? 4 : 2;
     f32 sc[4], m[4][4], cm[4][4], sw[4], fa, fb;
     u8 zo[Z23_MAX];
-    int zc = 0;
+    int zc = 0, far_seen = 0;
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
     float32x4_t scv;
 #endif
@@ -1016,11 +1021,14 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
             z23[j].t[3] = t[3];
         }
         if (j < Z23_MAX) zo[j] = 0;
-        if (!(cw > 0.0f) || ((cz > cw || cz < -cw) && !kh1_vu1_nd23_zclip) || cz < -cw || !(ws > 0.0f)) {
+        if (cz > cw) far_seen = 1;
+        if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) {
             /* only a point in front of the eye (w > 0) past the near plane is clipped here (the program's clipper has
              * five planes: z >= -w, x and y; past the far one it draws as the GPU does with P0's); behind the eye the
              * VU's CLIPW (|w|) and clipper do what the GS then shows, which the program does as before */
-            if (!kh1_vu1_nd23_zclip || nv > Z23_MAX || !(cw > 0.0f) || cz >= -cw) { /* (inside with w <= 0 at the screen too) */
+            /* 0.0.41: past the far plane (cz > cw) the program's again: drawn natively the GPU cut those triangles at
+             * the far plane, which the program does not (the 0.0.40 log's Destiny Islands water: holes in a checker) */
+            if (!kh1_vu1_nd23_zclip || nv > Z23_MAX || !(cw > 0.0f) || cz >= -cw || far_seen) {
                 *why = 1;
                 return 0;
             }

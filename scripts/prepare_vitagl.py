@@ -44,12 +44,10 @@ def main():
     env = dict(os.environ, VITASDK=str(sdk), LC_ALL="C",
                PATH=str(sdk / "bin") + os.pathsep + os.environ.get("PATH", ""))
     # All objects must use the same uniform ABI, cache and depth-store options.
-    # 0.0.40: SAFE_DRAW=0 with HAVE_VERTEX_LAYOUT_CACHE=1 (the default): STRICT_DRAW_COMPLIANCE turned the layout cache off,
-    # so every draw re-aligned its attributes (one stream each) and looked its patched vertex program up; the port's
-    # vertices are interleaved in one VBO a draw (vitagl.c), the case the packed path and the cache take.  The 0.0.37 log's
-    # Destiny Islands had ~17,000 draws a 2 s window at ~20 us each on the GPU thread.  KH1_VGL_SAFE_DRAW=1 builds as
-    # before (SAFE_DRAW=1, no layout cache)
-    safe_draw = os.environ.get("KH1_VGL_SAFE_DRAW", "0") == "1"
+    # 0.0.40 tried SAFE_DRAW=0 with HAVE_VERTEX_LAYOUT_CACHE=1: on the Vita a draw took ~29 us instead of ~20.5 (Destiny
+    # Islands, the 0.0.40 log) and the Dive showed stretched untextured triangles.  0.0.41: SAFE_DRAW=1 again, the
+    # default; KH1_VGL_SAFE_DRAW=0 builds the 0.0.40 way (experiments only)
+    safe_draw = os.environ.get("KH1_VGL_SAFE_DRAW", "1") == "1"
     flags = ["HAVE_SHADER_CACHE=1", "STORE_DEPTH_STENCIL=1", "NO_SPLASHSCREEN=1",
              "SAFE_UNIFORMS=1", "SAFE_DRAW=1" if safe_draw else "SAFE_DRAW=0", "LOG_ERRORS=1", "HAVE_CUSTOM_HEAP=1",
              "HAVE_UNFLIPPED_FBOS=0", "DEPTH_STENCIL_HACK=0", "HAVE_ACCURATE_MSAA=0", "DEBUG_THREAD_SAFENESS=0"]
