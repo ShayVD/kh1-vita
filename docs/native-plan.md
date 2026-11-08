@@ -1340,7 +1340,10 @@ packet; leaving out a packet's slots, the TOPS swap, the staleness test or the c
 - Host picture hashes (gxmcheck binary, en.iso, dive_en.txt to frame 11,600, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE
   / WIDE, `KH1_HOST_GXM=250 GXM_HASH=1`, `KH1_HOST_NATVB13=2`): **all 92 GPU target hashes identical** for natone=0, 1
   and 2 (to frame 11,499).
-@@HOSTCOUNTS@@
+- Host counts over the same run (`KH1_HOST_CLOCK=1`): natone=1 handed **54,070 of 65,822 mesh chains** (519,339
+  packets) over as one (82 %), 4,937 chains kept; sent per packet: 10,009 with no run kept, 354 with an entry gone or
+  changed, 1,389 for the VU's state, none for want of pool room. MPG compares: 63,161 skipped, 39,996 made. natone=2
+  compared **54,070 chains, 0 differed**, none too big.
 - Vita3K (VPK 0.0.390, this code, `renderer=native wide=1 pad=dive_en.txt frames=7600`, natvb13=2 the default):
   natone=1 handed **30,024 of 34,716 mesh chains** over as one (86 %); the rest have a run that is not a hit (~100-120
   chains a window, never kept). 0 bad DMA sends, clean to frame 7,600. natone=2 compared **30,483 chains, 0 differed**.
@@ -1350,7 +1353,9 @@ packet; leaving out a packet's slots, the TOPS swap, the staleness test or the c
   gsimage tests lacked `kh1_walk_sync`, pad_test the game symbols pad.c's script steps read; test-only stubs fix them.
 
 **Vita A/B.**
-@@AB@@
+Not run yet: the Vita stopped answering (vitacompanion on port 1338) on 2026-11-08 before the run. To do with
+tools/vita/hw_run.sh, VPK 0.0.39, `renderer=native pad=dive_en.txt frames=11600`, natone 0/1/0/1, a table of game
+thread, nd_13 and pictures per window.
 
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
