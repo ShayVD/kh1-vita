@@ -1208,6 +1208,58 @@ static void fdump_frame(const KH1CmdRec *r) {
         }
     }
 }
+/* 2026-11-08 (natvbcheck=1): gxm.c's check of a cached draw as drawn, here for every form: each index's vertex, its
+ * matrix indices (mi, and the skinned forms' mi2 .. mi4) inside the matrices the draw sets (mlo .. nmat - 1) and none of
+ * those matrices all zeros (a joined draw's unread gap).  Bad ones counted (kh1_cmd_natvb_gxmbad) and the first few
+ * printed */
+extern int kh1_cmd_natvbcheck;
+extern u32 kh1_cmd_natvb_gxmbad;
+static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32 vi, const u8 *ub) {
+    static u32 said;
+    static const u8 off_nat[1] = { 29 }, off_sk[2] = { 33, 34 }, off_sk4[4] = { 33, 34, 35, 84 }, off_lit[2] = { 29, 30 };
+    u32 vs = kh1_vertex_stride(vi), lit = vi >= KH1_VERT_LIT,
+        nb = lit ? 2 : vi >= KH1_VERT_SKIN4 ? 4 : vi >= KH1_VERT_SKIN ? 2 : 1;
+    /* (0.0.43: a lit vertex's matrix index and its colour block's, vertex.h KH1GpuVertLit) */
+    const u8 *mo = lit ? off_lit : nb == 4 ? off_sk4 : nb == 2 ? off_sk : off_nat;
+    const u8 *base = (const u8 *)k->xv;
+    const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
+    u32 q, b, bad = 0, why = 0, at = 0, ix = 0, mi = 0, maxix = 0;
+    for (q = 0; q < c->nv; q++) {
+        u32 x = k->xi32 ? ((const u32 *)(const void *)(ring_data + offset))[q] : k->xi[q], w = 0;
+        if (x > maxix) maxix = x;
+        if ((u64)(base - kh1_natvb_mem) + (u64)(x + 1) * vs > kh1_natvb_bytes)
+            w = 1;
+        else
+            for (b = 0; b < nb && !w; b++) {
+                u32 m = base[x * vs + mo[b]] & 0x7F, e;
+                if (m < k->mlo || m >= c->nmat)
+                    w = 2;
+                else {
+                    const f32 *f = mm + (m - k->mlo) * 16;
+                    for (e = 0; e < 16 && f[e] == 0.0f; e++)
+                        ;
+                    if (e == 16)
+                        w = 3;
+                }
+                if (w)
+                    mi = m;
+            }
+        if (w && !bad++) {
+            why = w;
+            at = q;
+            ix = x;
+        }
+    }
+    if (!bad)
+        return;
+    kh1_cmd_natvb_gxmbad += bad;
+    if (said++ < 24)
+        kh1_vita_log("kh1-natvbcheck: %s draw (vertex kind %u, %u runs), %u of %u indices bad (first at %u: %s, index %u, "
+                     "matrix %u; mlo %u, nmat %u, largest index %u)\n",
+                     k->xi32 ? "joined" : "cached", vi, k->prims, bad, c->nv, at,
+                     why == 1 ? "past natvb's memory" : why == 2 ? "matrix outside the draw's" : "zeroed matrix", ix, mi,
+                     k->mlo, c->nmat, maxix);
+}
 void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     const u8 *ub = r->uring.base + r->uring.cur * r->uring.slot,
              *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
@@ -1698,6 +1750,8 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     kh1_vita_uni_draws++;
                     uni_dirty = 0;
                 }
+                if (k && k->xv && kh1_cmd_natvbcheck)
+                    vgl_natvbcheck(k, c, offset, vi, ub);
                 if (k && k->xv) {
                     GLuint ebo = k->xi32 ? ring_vbo : native_vbo;
                     attributes(vi, (u32)((const u8 *)k->xv - kh1_natvb_mem),

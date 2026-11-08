@@ -1098,7 +1098,7 @@ static void vbrun(const KH1DrawState *d, const KH1RenderPass *p, u32 at, const u
 
 static void natvbjoin(void) {
     static const u16 xa[6] = { 0, 1, 2, 2, 1, 3 }, xb[3] = { 0, 2, 1 };
-    static const u32 want[12] = { 10, 11, 12, 12, 11, 13, 20, 22, 21, 30, 32, 31 };
+    static const u32 want[12] = { 0, 1, 2, 2, 1, 3, 10, 12, 11, 20, 22, 21 }; /* (2026-11-08: from the first run's entry) */
     KH1DrawState d;
     KH1RenderPass p;
     const KH1Cmd *c;
@@ -1118,14 +1118,14 @@ static void natvbjoin(void) {
     vbrun(&d, &p, 40, xb, 3, 1, 0, 4);  /* home 0: before the draw's end, a draw of its own */
     c = &pr.cmd[0];
     CHECK("natvbjoin: runs whose homes follow in one draw, an earlier home in its own", pr.ncmd == 2 && c->xi32 &&
-          !c->xi && c->xv == vb_arena && c->nv == 12 && c->nmat == 7 && c->mlo == 0 && c->prims == 3 &&
+          !c->xi && c->xv == &vb_arena[10] && c->nv == 12 && c->nmat == 7 && c->mlo == 0 && c->prims == 3 &&
           pr.cmd[1].nmat == 1 && pr.cmd[1].xv == &vb_arena[40]);
     ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
     m = (const f32 *)(pr.uring.base + pr.uring.cur * pr.uring.slot + c->moff);
     for (i = 0; i < 12; i++) ok &= ix[i] == want[i];
     for (i = 0; i < 7 * 16; i++)
         ok &= m[i] == (i < 32 ? (f32)(100 + i) : i < 48 ? (f32)(200 + i - 32) : i < 80 ? 0.0f : (f32)(300 + i - 80));
-    CHECK("natvbjoin: 32-bit indices into natvb's memory, each run's matrices at its home", ok);
+    CHECK("natvbjoin: 32-bit indices from the first run's entry, each run's matrices at its home", ok);
     kh1_cmd_upload(&pr, 0, 0, 0x3A00 | 4 << 16, 0, 0, 8, 8);
     vbrun(&d, &p, 50, xb, 3, 2, 30, 5);
     c = &pr.cmd[3];
@@ -1147,11 +1147,57 @@ static void natvbjoin(void) {
     kh1_natvb_mem = mem_save;
 }
 
+/* ---- 2026-11-08: a joined draw's indices count from its first run's entry, so entries high in natvb's 16 MiB arena
+ * (P13's, made after the map's) still give indices below 65536: from the arena's start they were over 65535 and the
+ * joined P13 draws drew screen-wide triangles under vitaGL.  A run whose entry is before the draw's (the arena wrapped),
+ * or more than VB_JOIN_SPAN vertices after it, makes a draw of its own ---- */
+static KH1GpuVert vb_big[140000]; /* (only the addresses are used: no vertex is read) */
+static void farrun(const KH1DrawState *d, const KH1RenderPass *p, u32 at, const u16 *xi, u32 n, u32 home, u32 seed) {
+    f32 m[16];
+    u32 i;
+    for (i = 0; i < 16; i++) m[i] = (f32)(seed * 100 + i);
+    kh1_cmd_native_vb(&pr, d, p, &vb_big[at], xi, n, m, 1, home, KH1_NAT_CULL_CCW, seed);
+}
+static void natvbfar(void) {
+    static const u16 xa[6] = { 0, 1, 2, 2, 1, 3 }, xb[3] = { 0, 2, 1 };
+    static const u32 want[9] = { 0, 1, 2, 2, 1, 3, 40, 42, 41 };
+    KH1DrawState d;
+    KH1RenderPass p;
+    const KH1Cmd *c;
+    const u32 *ix;
+    u32 i, ok = 1, mx = 0, save = kh1_cmd_natvbjoin, far0 = kh1_cmd_natvb_far;
+    u8 *mem_save = kh1_natvb_mem;
+    nstate(&d, &p);
+    kh1_natvb_mem = (u8 *)vb_big;
+    kh1_cmd_natvbjoin = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    farrun(&d, &p, 70000, xa, 6, 0, 1);  /* past 65535 vertices into the arena */
+    farrun(&d, &p, 70040, xb, 3, 1, 2);  /* joins it */
+    c = &pr.cmd[0];
+    ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
+    for (i = 0; i < 9; i++) {
+        ok &= ix[i] == want[i];
+        if (ix[i] > mx) mx = ix[i];
+    }
+    CHECK("natvbfar: runs high in the arena joined, their indices from the first entry, below 65536",
+          pr.ncmd == 1 && c->xi32 && c->nv == 9 && c->xv == &vb_big[70000] && ok && mx < 65536);
+    farrun(&d, &p, 69000, xb, 3, 2, 3);  /* an entry before the draw's: its own draw */
+    CHECK("natvbfar: an entry before the draw's first one is a draw of its own",
+          pr.ncmd == 2 && pr.cmd[1].xv == &vb_big[69000] && !pr.cmd[1].xi32 && kh1_cmd_natvb_far == far0 + 1);
+    farrun(&d, &p, 69000 + 65000, xb, 3, 3, 4); /* 65000 vertices on: past VB_JOIN_SPAN */
+    CHECK("natvbfar: an entry too far after the draw's is a draw of its own",
+          pr.ncmd == 3 && pr.cmd[2].xv == &vb_big[69000 + 65000] && kh1_cmd_natvb_far == far0 + 2);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvbjoin = (int)save;
+    kh1_natvb_mem = mem_save;
+}
+
 /* ---- 2026-11-06 (natvbmap): an op's P0 batches, each a cached run with home 0 and the op's one matrix (pipes.c's P0
  * branch): the second joins the first's draw with no matrices of its own when the caller says they are the same ---- */
 static void natvbmap(void) {
     static const u16 xa[6] = { 0, 1, 2, 2, 1, 3 }, xb[3] = { 0, 2, 1 };
-    static const u32 want[9] = { 10, 11, 12, 12, 11, 13, 20, 22, 21 };
+    static const u32 want[9] = { 0, 1, 2, 2, 1, 3, 10, 12, 11 };
     KH1DrawState d;
     KH1RenderPass p;
     const KH1Cmd *c;
@@ -1200,7 +1246,7 @@ static void skrun(const KH1DrawState *d, const KH1RenderPass *p, u32 vs, u32 at,
 }
 static void natvbsk(void) {
     static const u16 xa[6] = { 0, 1, 2, 2, 1, 3 }, xb[3] = { 0, 2, 1 };
-    static const u32 want[9] = { 10, 11, 12, 12, 11, 13, 20, 22, 21 }, want4[6] = { 30, 32, 31, 40, 42, 41 };
+    static const u32 want[9] = { 0, 1, 2, 2, 1, 3, 10, 12, 11 }, want4[6] = { 0, 2, 1, 10, 12, 11 };
     KH1DrawState d;
     KH1RenderPass p;
     const KH1Cmd *c;
@@ -1221,8 +1267,8 @@ static void natvbsk(void) {
     c = &pr.cmd[0];
     ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
     for (i = 0; i < 9; i++) ok &= ix[i] == want[i];
-    CHECK("natvbsk: two-bone runs joined, indices in 52-byte vertices from natvb's memory", pr.ncmd == 3 && c->xi32 &&
-          c->skin == 1 && c->nv == 9 && c->nmat == 3 && (const u8 *)c->xv == sk_arena && ok);
+    CHECK("natvbsk: two-bone runs joined, indices in 52-byte vertices from the first entry", pr.ncmd == 3 && c->xi32 &&
+          c->skin == 1 && c->nv == 9 && c->nmat == 3 && (const u8 *)c->xv == sk_arena + 10 * 52 && ok);
     c = &pr.cmd[1];
     ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
     for (ok = 1, i = 0; i < 6; i++) ok &= ix[i] == want4[i];
@@ -1262,6 +1308,7 @@ int main(void) {
     date();
     natjoin();
     natvbjoin();
+    natvbfar();
     natvbmap();
     natvbsk();
     printf("cmdbuf_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);

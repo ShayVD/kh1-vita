@@ -148,6 +148,8 @@
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
+ *       natvbrel=0            with natvbjoin on, a joined draw's indices from natvb's memory's start (as before 0.0.36:
+ *                             natvb13's joined P13 draws wrecked under Vita3K); 1, the default: from its first run's entry
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
  *                             memory (as before 2026-11-03); 1, the default: copied out in blocks first (cmdbuf.c)
  *       natinplace=0          with natdirect on, the GPU thread copies each payload's records into its op before
@@ -1001,7 +1003,7 @@ static int watchdog(SceSize args, void *argp) {
                     memcpy(bv0, kh1_dma_b_vu, sizeof bv0);
                 }
                 { /* 2026-11-02: natvb's cache (natdraw.h) */
-                    static u32 a0, b0, c0, d0b, e0, f0b, g0b, x0, vj0, vn0[4], nw0[4];
+                    static u32 a0, b0, c0, d0b, e0, f0b, g0b, x0, vj0, vn0[4], nw0[4], vf0;
                     vlog("kh1-vita: natvb=%d: %u cached runs, %u misses, %u entries made, %u whose words changed, %u dropped "
                          "for room, %u found no room (lacking GPU %u, CPU %u, entries %u; oldest in flight %u), %u too big; "
                          "%u draws from GPU memory; %u KiB of %u in use, CPU %u KiB of %u, %u entries of %u\n", kh1_natvb,
@@ -1085,10 +1087,13 @@ static int watchdog(SceSize args, void *argp) {
                         g12 = kh1_natvb12_neg;
                     }
                     vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
-                         "after another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
+                         "after another command, %u another state, %u a home before the draw's matrices' end, %u no room (%u of "
+                         "them an entry before the draw's or too far after it)\n",
                          kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins - vj0, kh1_cmd_natvb_nojoin[0] - vn0[0],
-                         kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2], kh1_cmd_natvb_nojoin[3] - vn0[3]);
+                         kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2], kh1_cmd_natvb_nojoin[3] - vn0[3],
+                         kh1_cmd_natvb_far - vf0);
                     vj0 = kh1_cmd_natvb_joins;
+                    vf0 = kh1_cmd_natvb_far;
                     {
                         extern int kh1_cmd_natvbcheck;
                         extern u32 kh1_cmd_natvb_bad, kh1_cmd_natvb_checked, kh1_cmd_natvb_gxmbad;
@@ -1481,6 +1486,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
+    else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
@@ -1533,6 +1539,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "recframe") == 0) kh1_pipes_rq_frame = atoi(v);
     else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
+    else if (strcmp(line, "movies") == 0) kh1_vita_movies = atoi(v); /* movie.c: the movies from the disc image, 0 the stub */
     else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
@@ -1781,6 +1788,7 @@ int main(int argc, char **argv) {
         vlog("kh1-vita: gputime=1: each scene's GPU time polled (the frame rate is lower for it)\n");
     }
     kh1_vita_audio_init();
+    kh1_vita_movie_init(); /* track B: the movies from the disc image (movie.c), movies=0 the stub */
     vlog("kh1-vita: func_00100558 (the game's main)\n");
     func_00100558(argc, argv);
     vlog("kh1-vita: func_00100558 returned after %lu frames, %u disc reads, %lu overlay calls\n", frames,

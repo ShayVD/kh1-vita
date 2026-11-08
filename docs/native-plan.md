@@ -983,8 +983,59 @@ samples (non-black counts) the same in all four. Per 2-second window (the two ru
 
 So natvb13=2 gives ~13 % more pictures a second where P13 draws (the range takes 8 windows instead of 9, 12 instead
 of 13.5), P13's game-thread time falls ~40 %, and the GPU thread takes ~10 % more (draws +45-50 % in those ranges;
-it stays under the game thread). The two runs of each setting agree within ~2 %. Next: make natvb13=2 the default
-after a manual play check; natvb13=3 not run.
+it stays under the game thread). The two runs of each setting agree within ~2 %. natvb13=3 not run; the picture check
+and the fix the default needed are below.
+
+**The picture check (2026-11-08) and the joined draws' fix (VPK 0.0.36, config.txt `natvbrel=1`, the default).**
+Vita3K, `vu1=1 renderer=native wide=1 pad=dive_en.txt`, screen captures of the Vita3K window (vitaGL's `shot=` PPMs
+still read back black in Vita3K). Before the fix (0.0.27, 0.0.28, 0.0.30), natvb13=2 wrecked the 3D picture wherever P13
+draws, from the first P13 scene on (~3,500, Sora's close-up: screen-sized stray triangles in flat colours and long
+spikes, Sora gone; the same through 7,500 and the fights), while natvb13=0 drew right. At frame ~3,780, one run each:
+
+| run | picture |
+|---|---|
+| natvb13=0 (and with natskin=1, the ring's GPU skinning) | right |
+| natvb13=1 (one-bone runs as plain 32-byte P18 entries), 2, 3; 0.0.27 with natvb13=2 | wrecked |
+| natvb13=2 with natvbjoin=0 | right |
+| natvb13=2 with attrcache=0, natvbbulk=0 or matdedup=0 | wrecked |
+| natvb13=2 with natvbmb=2 (every index of a joined draw below 65536) | wrecked |
+| 0.0.36, natvb13=2 (natvbrel=1) | **right** |
+| 0.0.36, natvb13=2 with natvbrel=0 | wrecked |
+
+**Cause.** A joined draw (natvbjoin, "Cached runs joined" above) used to count its 32-bit indices from the start of
+natvb's memory, so its vertex stream started at the arena's start and each run's vertices were reached through a large
+index; a single cached draw's stream starts at its own entry. P13's entries are made all through the Dive (P18's, the
+map's, settle early), so P13 is what joined runs that the GPU read wrong. The size of the indices is not it (natvbmb=2
+keeps them all below 65536 and still breaks), nor the matrices: a check of every joined draw as vitagl.c draws it
+(`natvbcheck=1`, now in vitagl.c as in gxm.c, for every vertex form) found every vertex's matrix indices inside the
+matrices the draw sets and none of those zeroed. What changes the picture is only where the stream starts, so the
+GPU read stale vertex data through the arena-start stream: most likely Vita3K uploading or caching a stream's data by
+its address, which an arena-start stream shared by every joined draw defeats when entries are written into it later.
+The Vita's own GPU never showed it (below): the fault was Vita3K's.
+
+**Fix** (host/port/cmdbuf.c `vb_join`, shared by vitagl.c and gxm.c, which both already take a cached draw's stream
+from its `xv`): a joined draw keeps its first run's entry as `xv` and counts every index from it. A run whose entry is
+before that one (the arena wrapped) or more than `VB_JOIN_SPAN` (64,512) vertices after it does not join (a draw of
+its own; with an entry's at most 1,024 vertices every joined index stays below 65536); the Vita log's `natvbjoin=` line
+counts those in its `no room (N of them ...)`. `natvbrel=0` (host `KH1_HOST_NATVBREL=0`) is the old base. Vita3K,
+VPK 0.0.36, the Dive to frame 10,300, natvb13=2 against natvb13=0 at 3,750, 4,000, 6,800, 6,999, 7,250, 7,500, 9,000,
+9,400, 9,800 and 10,100: the same pictures (Sora, the Keyblade and the weapons' close-ups, Snow White's and the door's
+platforms; only the dialogue text's timing differs). The joins stay: 854 K cached runs joined over the run with
+natvb13=2 (634 K with 0, P18's and the map's), 0.2 % refused for distance. (Checked first on a build of
+main 222ad610, then again as 0.0.36 on main 715f438b, after stage 5 merged: the same.) The 15 pixels at 6,999 (host, above) were
+not reproduced in Vita3K: 6,999 looks the same in both. Host tests: tests/host/cmdbuf_test.c `natvbfar` (entries past
+65,535 vertices into the arena, an entry before the draw's, one too far after it), and the earlier join tests now
+expect indices from the first entry. The host's gxmcheck mock never showed the fault (it does not read vertex data
+the way the GPU does), so it cannot catch it; its hashes were not rerun (hours under qemu).
+
+With the fix natvb13=2 is the Vita default (host/vita/main.c, from PR #18). **On the Vita (2026-11-08, VPK 0.0.36)**:
+hw_run.sh, `renderer=native natvb13=2 frames=11600 pad=dive_en.txt shot=3750,250,32`, once with natvbrel=1 and once
+with natvbrel=0; both ran to frame 11,600. The pictures (the display's PPM at 3,751, 4,001, ... 11,501) are right with
+natvbrel=1: Sora's close-up, the Keyblade's, the platforms and the door's choice, no stray triangles. With natvbrel=0
+they are **byte for byte the same** at 31 of the 32 pictures (the 32nd, 11,501, is the same scene a frame of camera
+motion apart), so the old base was never wrong on the Vita's GPU: the stray triangles were Vita3K's, and natvbrel=1
+is kept because it draws right in both (and keeps the indices small). The joins: 927 K joined runs over the run with
+natvbrel=1 (2,004 refused for distance), 931 K with natvbrel=0.
 
 **The picture check (2026-11-08): not the default yet.** Vita3K, VPK 0.0.28 (main 62770d1 with the default flipped,
 not shipped) and 0.0.27, `vu1=1 renderer=native wide=1 pad=dive_en.txt`, screen captures of the Vita3K window at
@@ -1233,7 +1284,12 @@ P13's parse stays on the game thread in this mode (natp13w's worker payloads can
 - Host (gxmcheck binary, en.iso, dive_en.txt to frame 11,600, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE,
   `KH1_HOST_NATVB13=2` so the owed path runs): `KH1_HOST_NATCALL=2` compared **65,822 chains, 0 differed**. In those
   runs 272,916 P13 unpacks were owed and 96,856 of them (22 M qwords) never written.
-- Host picture hashes (`KH1_HOST_GXM=250 GXM_HASH=1`, the same route), natcall=0 against natcall=1: HASHES_TBD.
+- Host picture hashes (`KH1_HOST_GXM=250 GXM_HASH=1`, the same route and natvb13=2), natcall=0 against natcall=1: **all 92
+  GPU target hashes identical** (to frame 11,499). natcall=1 handed 65,822 mesh chains (691,330 packets) over without the
+  walk. (These host runs and the check mode used the build before the last fix, which only moves P18 / P10 hits'
+  slot writes after the hand-over again; nothing reads the VU registers at a hand-over.)
+- Vita3K, VPK 0.0.29 with the defaults (natcall=1, natvb13=0) to frame 7,600: 35,497 chains (379,753 packets) handed over,
+  none refused, 0 bad DMA sends.
 - Vita3K (0.0.291 / 0.0.292, `renderer=native wide=1 pad=dive_en.txt frames=7600 natvb13=2`): natcall=1 handed
   **35,097 mesh chains (375,489 packets)** to VU1 without the walk, **none refused**. 161,425 P13 unpacks were owed and
   61,660 never written. Clean to frame 7,600 with 0 bad DMA sends. natcall=2 compared 35,274 chains, 0 differed.
@@ -1247,7 +1303,23 @@ part (above). The gain is in P13's hits where P13 draws (natvb13=2). About 38 % 
 ~34 us a hit, ~30-50 ms of game thread a 2 s window at ~9,000 hits a window. With
 natvb13=0 (this branch's default) only the walk's share and P18's single matrix copy remain: a few ms a window.
 
-**Vita A/B.** HW_TBD
+**Vita A/B (2026-11-08, Shay's Vita, hw_run.sh, VPK 0.0.35 = this branch merged with main (natvb13=2 the Vita default,
+natgrid, natp12), `renderer=native pad=dive_en.txt frames=11600`, natcall=0, 1, 0, 1).** All four runs reached frame
+11,600 with 0 bad DMA sends. natcall=1 handed **66,186 / 66,151 mesh chains (~694,000 packets)** to VU1 without the walk,
+**none refused**; 331,780 P13 unpacks were owed and 192,548 (58 %) never written. Game thread, ms a 2 s window, the two
+runs of each averaged (the runs of the same setting differ by up to ~40 ms with natcall=0, ~20 ms with natcall=1):
+
+| window | natcall=0 | natcall=1 | change | P13 runs' ms (0 -> 1) | mesh sends' ms (0 -> 1) |
+|---|---|---|---|---|---|
+| Dive 3,200-4,100 (P13) | 1,564 | 1,483 | **-81 (-5.2 %)** | 477 -> 354 | 514 -> 438 |
+| map 4,400-6,600 | 1,396 | 1,377 | -20 (-1.4 %) | - | 264 -> 245 |
+| Dive 6,700-7,600 (P13) | 1,575 | 1,493 | **-81 (-5.2 %)** | 459 -> 318 | 548 -> 458 |
+| fights 8,900-10,200 (P13) | 1,573 | 1,512 | **-61 (-3.9 %)** | 445 -> 352 | 527 -> 454 |
+| fights 10,200-11,600 | 1,190 | 1,173 | -18 (-1.5 %) | - | 143 -> 132 |
+
+So the gain is where P13 draws, and it is bigger than the estimate above: nd_13's time drops ~120 ms a window (~425 ->
+~290), the owed unpacks that are never written and the hits' single copy straight into the pool. Where P13 does not draw
+(the map, the late fights) only the walk's share is left: ~20 ms a window, as estimated.
 
 **Next** (what would cut renderer B's game-thread time further): one payload a draw instead of one a packet (a mesh
 chain's packets as one natvb entry keyed by the chain's address: one lookup, one hash, one hand-off and one GS queue op
@@ -1753,18 +1825,48 @@ and C for every function its entry and data reach.
 
 ### Track B: movies
 
-dkmovie.x's player is behind `PlatMovie*` but has no decoder: every movie ends at once (opening, world
-intros, ending). The PSS files are MPEG-2 video for the IPU, with PCM sound the SPU2 model does not take
-yet (vita-build.md, "Sound").
+**Done** (branch feat/movies). The choice: decode the PS2's own files on the Vita, from the disc image the
+player already installs, so the ISO is all they need. (A first version, 0.0.30, transcoded them to H.264 on the
+user's computer for sceAvPlayer; dropped, as it asked the player for ffmpeg, a conversion and 470 MB more.)
 
-- **The choice** (vita-port-plan 3, still open): transcode the user's PSS files to H.264 MP4 once, at
-  install time on their computer (needs ffmpeg there; plays with sceAvPlayer on the Vita's hardware
-  decoder), or link a software MPEG-2 decoder (libmpeg2 is GPL: check against the repo's licence first;
-  costs CPU on the A9). Transcoding is the likely pick: no decode cost on the Vita and no licence question.
-- The movies' sound: either part of the transcode (one audio track in the MP4) or the core PCM input
-  (BlockTrans) added to the SPU2 model.
-- **Tested by**: the opening and one world intro playing with sound, and the game's own timing (it waits for
-  the player's end) unchanged.
+- **The files** (read from dkmovie.x's player, ovl/dkmovie/hand and nonmatchings/session141/dkmovie): the six
+  movies are files in KINGDOM.IMG under movies.c's names (0 `opn.dat` 191 s, 1 `end.dat` 750 s, 2 `end2.dat`
+  85 s, 3 `demo.dat` 218 s, 4 `end3.dat` 188 s, 5 `ffx2.dat` 185 s), uncompressed, not PSS: a header (picture
+  size, frame count, data offset), a table of each picture's chunk offset, and chunks of packets. Type 3 is a
+  picture, the IPU's intra stream (IDEC, 640 x 368 / 272 / 448 / 352 / 416 by movie, the front end's +0x1C is its
+  y in the 448-line frame) with IPU_CTRL in its header: the same stream as Sony's `.ipu` files. All six use
+  intra_dc_precision 2, intra_vlc_format 1 (table B.15), the non-linear quantiser scale and zigzag scan. Type 4 is sound, every 4
+  pictures: 6,400 stereo samples at 48 kHz in 25 pairs of 256-sample L / R blocks, mode 2 packed per block
+  (func_00f21a20 / func_00f21998: a start value and 7- or 15-bit deltas). So 30 pictures a second.
+- **The decoder** (host/port/moviedec.c, portable C, MIT): the container, the sound (bit-identical to the
+  PS2 player's unpacking) and the pictures: MPEG-2 intra macroblocks as 13818-2 codes them, the standard's VLC
+  tables, an LLM inverse DCT in 13-bit fixed point (NEON on ARM, 4 lanes of 32 bits; C elsewhere). Checked
+  against ffmpeg's `ipu` decoder on 600 pictures of opn.dat and demo.dat: 66 / 75 dB PSNR (rounding only).
+  ffmpeg was not used: vitasdk's package builds none of its MPEG decoders, libmpeg2 is GPL, and pl_mpeg is
+  MPEG-1 only. tools/vita/mvdtest.c runs it on the desktop (a .dat from tools/shift/extract_kingdom.py).
+  Cost on an M-series Mac: ~1.0 ms a picture for the opening (9 coefficients a block), ~0.5 ms for the demo.
+- **On the Vita** (2026-11-08, this build, the user's config): the opening (640 x 368) 26 ms a picture on each
+  decoder thread (30 at most), 5,516 of 5,740 pictures shown, all 191.6 s of sound, then the Dive; the attract
+  demo (640 x 448, sparser) 29 ms (34 at most), 6,329 of 6,540 shown, all 218 s of sound, then the title. Two
+  threads give ~70 pictures a second against the 30 needed; the ~4 % not shown are pictures a decoder took
+  late or the screen passed over. Vita3K (JIT, no NEON timing) also plays them, with Vita3K's default modules.
+- **The player** (host/vita/movie.c): the file found through the game's KINGDOM.IDX (func_00120190) and read
+  through a second reader of the image (host/port/cd_image.c, its own file handle); a reader thread (chunks in
+  order: sound to a 1.4 s ring, pictures to a queue), two decoder threads on alternate pictures into six
+  GPU-mapped frames (YUV420P3, BT.601), the sound thread on the BGM port (mixed by the hardware with the game's,
+  which the game pauses during a movie) as the clock: the picture shown is the one its samples have reached,
+  and a picture already late is dropped, never the sound. display.c's draw shows it over the whole screen,
+  letterboxed (the PS2 display's pixel, 448 / 480). kh1.log's close line gives the decode time a picture (mean
+  and worst), the pictures dropped and shown. host/port/movie.c keeps the PS2 player's status flow on any back
+  end (host/include/platform/movieplay.h): 2 once open, 3 / 1 while playing, 4 at the end, 5 a step later; the
+  table's frame count and current picture; entry 5 (the title's skip) fades the sound and stops 11 calls later,
+  as func_00f27a78 does. The game decides every skip (title states 13 / 18); the script's movies have none.
+  `movies=0`, a pad script without `movies=1`, or a host build keep the stub (each movie ends at once).
+- **Not done**: the game's own drawing into the movie picture (`D_002BBE18`, objwin's FRAME_1 = the movie
+  buffer): not seen used; the credits are in the movie pictures. The sound command 0x32 the PS2 player sends
+  (0x50 at a skip, 0xEF 30 pictures before the end) fades its stream voice, which the port does not have, so it
+  is not sent. dkmovie.x plays only these six (movies.c's names): the worlds' arrivals are not among them (event scenes, not
+  movies).
 
 ### Track C: the gaps the Vita runs still show
 

@@ -51,3 +51,9 @@ tools/vita/hw.env
 /runtime/
 .DS_Store
 /env.local.sh
+
+# Movie pictures / sound decoded from the disc (tools/vita/mvdtest.c): never commit.
+*.y4m
+*.dat
+*.ipu
+*.pcm
