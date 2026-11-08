@@ -96,8 +96,38 @@ static void keep_sig(KH1TexSlot *s, u32 has, const u32 *sig) {
         s->sig[1] = sig[1];
     }
 }
+/* 0.0.38: the 0.0.37 log's Destiny Islands had kh1_texcache_get at ~35 us a lookup on the Vita's GS worker (472 ms a
+ * window), nearly all stamp hits: the scan reads every slot's key, ~256 cache lines its image streams have evicted.
+ * A layout's last slot is kept by a hash of its TEX0 and tried first, each path's own test on it; the scans stay
+ * for the rest.  The answer is the scan's: at most one slot holds a layout's stamp (a hit would have found it) */
+static u32 hint_of(u32 lo, u32 hi) { return (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 24; }
+static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
+                               int *decoded);
 const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                             int *decoded) {
+    u32 h = hint_of(lo, hi & 3), e = c->hint[h];
+    const u32 *t;
+    if (e && !target) { /* the stamp hit, tried on the hinted slot */
+        KH1TexSlot *s = &c->slot[e - 1];
+        u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+        if (tw <= 10 && th <= 10 && s->n && s->lo == lo && s->hi == (hi & 3) && s->stamp == stamp) {
+            *decoded = 0;
+            c->draws++;
+            c->use++;
+            s->frame = c->frame;
+            s->use = c->use;
+            c->stamp_hits++;
+            c->hint_hits++;
+            c->last = (s32)(e - 1);
+            return s->tex;
+        }
+    }
+    t = texcache_get(c, lo, hi, stamp, target, read, ctx, decoded);
+    if (t && c->last >= 0) c->hint[h] = (u8)(c->last + 1);
+    return t;
+}
+static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
+                               int *decoded) {
     u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, nraw, ver, sig[2], has_sig = 0;
     KH1TexSlot *s;
     *decoded = 0;

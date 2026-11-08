@@ -717,6 +717,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
         if (getenv("KH1_HOST_NATP23")) kh1_vu1_draw_p23 = atoi(getenv("KH1_HOST_NATP23")); /* 0.0.27: 0 P2 / P3 on the VU */
         if (getenv("KH1_HOST_NATP12")) kh1_vu1_draw_p12 = atoi(getenv("KH1_HOST_NATP12")); /* 0.0.34: 0 P12 on the VU */
+        if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */

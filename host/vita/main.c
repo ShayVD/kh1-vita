@@ -75,6 +75,8 @@
  *                             0.0.31) a payload for each run of batches between two texture packets (natgrid.h)
  *       natp23=0              0.0.27: P2 / P3 (the fogged map strips and the cells' translucent layer: water, glass) back on
  *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
+ *       natp1=0               0.0.38: P1 (renderer A's float-STQ draws: the projected-shadow receivers) back on its
+ *                             VU1 program; 1 (the default) hands it over as P0's payload
  *       natp12=0              0.0.34: P12 (renderer B's lit rigid models: objects, the first Shadow) back on its VU1
  *                             program; 1 (the default) hands it over as P11's payload with each vertex's lit colour
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
@@ -1037,6 +1039,13 @@ static int watchdog(SceSize args, void *argp) {
                             b0[q][1] = kh1_vu1_nd23_back[q][1];
                         }
                     }
+                    { /* 0.0.38: P1 as P0's payload (vu1_draw.h nd_1) */
+                        static u32 r1, b1;
+                        vlog("kh1-vita: natp1=%d: P1 %u runs drawn, %u given to the program (a position's w not 1)\n",
+                             kh1_vu1_draw_p1, kh1_vu1_nd1_runs - r1, kh1_vu1_nd1_back - b1);
+                        r1 = kh1_vu1_nd1_runs;
+                        b1 = kh1_vu1_nd1_back;
+                    }
                     { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12) */
                         static u32 r12, b12;
                         vlog("kh1-vita: natp12=%d: P12 %u runs drawn, %u given to the program\n", kh1_vu1_draw_p12,
@@ -1410,6 +1419,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
+    else if (strcmp(line, "natp1") == 0) kh1_vu1_draw_p1 = atoi(v); /* 0.0.38 */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridref") == 0) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(v); } /* 0.0.37 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
@@ -1695,6 +1705,8 @@ int main(int argc, char **argv) {
                  kh1_vu1_draw_p15 ? "drawn as P11's payload, the GPU clipping it" : "on its VU1 program");
             vlog("kh1-vita: natp23=%d (P2 / P3, the fogged map and its translucent layer, %s)\n", kh1_vu1_draw_p23,
                  kh1_vu1_draw_p23 ? "drawn as P0's payload with F per vertex" : "on their VU1 programs");
+            vlog("kh1-vita: natp1=%d (P1, renderer A's float-STQ draws, %s)\n", kh1_vu1_draw_p1,
+                 kh1_vu1_draw_p1 ? "drawn as P0's payload" : "on its VU1 program");
             vlog("kh1-vita: natp12=%d (P12, the lit models, %s)\n", kh1_vu1_draw_p12,
                  kh1_vu1_draw_p12 ? "drawn as P11's payload with each vertex's lit colour" : "on its VU1 program");
             { /* 0.0.23: the GPU thread's pass switches (vitagl.c, cmdbuf.h) */

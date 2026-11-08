@@ -746,3 +746,28 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - **No log:**
   - a linha `natgridref=` mostra os DIRECTs por referência, os KiB não copiados e os uploads (bytes novos e com hash);
   - a linha `texture lookups' parts` mostra as partes da busca de textura.
+
+### 0.0.37 no aparelho e a 0.0.38: o P1 nativo e o cache de texturas do GS worker
+
+**O que o log da 0.0.37 mostrou:**
+- **`natgridref` quase não pegou:** só 535 KiB por janela passaram por referência. As texturas de Destiny Islands (~31 MB por janela) não vêm nos pacotes das células, e sim de envios diretos do jogo pelo canal GIF (PATH3). A mudança fica, mas o ganho esperado não veio dela.
+- **A busca de textura gasta 472 ms no `get` do cache** (~35 µs cada), contra 14 ms no stamp das páginas. Quase tudo são acertos por stamp, mas cada um varre as chaves dos 128 slots: ~256 linhas de cache que os ~30 MB de imagens por janela tiram do cache.
+- **Programas VU1 ainda emulados, somando o log inteiro:**
+
+  | Programa | Pares VU executados | Tempo |
+  |---|---|---|
+  | **P1** | 128,9 milhões (todos) | 7,5 s |
+  | P3 (lotes devolvidos) | 22,8 milhões | — |
+  | P10 (em parte) | 21,6 milhões | — |
+
+  P18 (38,9 s) já é nativo; o custo dele é o parse e o hit por run.
+
+**0.0.38:**
+- **P1 nativo (`natp1=1`, padrão; host `KH1_HOST_NATP1`):** o P1 é o programa do renderer A com STQ em float (os receptores de sombra projetada). Pelo microcódigo do disco, ele é o P0 com quatro diferenças:
+  - a posição traz w;
+  - a cor vem em float (`FTOI0` direto);
+  - o STQ vem em float, com a flag de kick no w;
+  - não há teste de face traseira.
+
+  O `nd_1` (`vu1_draw.h`) entrega o payload do P0 (a matriz P × W, a GPU recorta a guard band), com o q real no vértice (o shader divide ST por q) e a flag como "desenha pelos dois lados". Um lote com w ≠ 1 volta ao programa. Teste no host contra o `tr_1`: 5.647 runs e 146.933 vértices, com cor exata, S/Q e T/Q, posição na tela dentro de 1/8 de pixel e ADC iguais, além do PC e das devoluções corretos.
+- **Cache de texturas:** um índice por layout (TEX0) guarda o último slot usado e é testado primeiro, com o mesmo teste da varredura. A varredura fica para o resto. Teste no host: 400 mil buscas com as mesmas respostas da varredura, e 86% dos acertos atendidos pelo índice. `texcache_test` passa.

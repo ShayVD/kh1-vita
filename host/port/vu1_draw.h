@@ -766,6 +766,75 @@ static int nd_0(u32 pc, int p4) {
     tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
     return 1;
 }
+/* 0.0.38 (docs/native-renderer.md "P1"): P1, renderer A's float-STQ program (the projected-shadow receivers; native-plan
+ * stage 3), as P0's payload.  Read from the user's disc (find_vu1.py --disasm 1), it is P0 (the same MSCAL 0 set-up:
+ * vf13-16 to clip space, vf01-04 to the screen; the same guard-band clipper and kick) with, per vertex of the batch at
+ * TOP (the tag, then 3 qwords a vertex):
+ *   the position's w read (P0 sets 1): w 1 here, else the batch goes to the program;
+ *   the colour a float qword, FTOI0 (no ITOF0 or scale), the low bytes;
+ *   STQ three floats (x Q at the end, as P18's), its w the kick flag (MTIR: 0 sets the ADC, the triangle not drawn);
+ *   no back-face test (P0's FMAND 0x20).
+ * Handed over as P0's payload: the vertex (x, y, z, 1 or 0: drawn by both sides, natdraw.h) and (s, t, q, RGBA); P0's
+ * folded matrix (P x W); F 1 (the FTOI4 of w x Q, which the program leaves at about 1; these draws do not fog).  The
+ * GPU clips what crossed the guard band.  Entered at 009 (after the template's run), 03b (the idle after a kick) or
+ * 0f0 (after a clipped kick), left at 03b; the registers it changes are its own scratch (vi14's clip stack balanced) */
+int kh1_vu1_draw_p1 = 1;
+u32 kh1_vu1_nd1_runs, kh1_vu1_nd1_back; /* runs drawn, batches given to the program (a position's w not 1) */
+static u32 nd_1_build(u32 (*ob)[4]) {
+    const u32 *h = mem[top & (DATA_QW - 1)];
+    u32 nv = h[0] & 0x7FFF, rq = 2, j, k, i2 = top + 1;
+    f32 m[4][4];
+    if (!nv || 3 + nv * 2 + 4 > ND_QW || nv * 6u + 2 > DATA_QW) return 0;
+    ob[rq][0] = h[0];
+    ob[rq][1] = h[1];
+    ob[rq][2] = nv;
+    ob[rq][3] = 0;
+    rq++;
+    for (j = 0; j < nv; j++, i2 += 3) {
+        const u32 *p = mem[i2 & (DATA_QW - 1)], *c = mem[(i2 + 1) & (DATA_QW - 1)], *t = mem[(i2 + 2) & (DATA_QW - 1)];
+        u32 r = 0;
+        if (p[3] != 0x3F800000u) return 0;
+        for (k = 0; k < 4; k++) {
+            f32 v = fin(c[k]);
+            s32 iv = v >= 2147483647.0f ? 0x7FFFFFFF : v <= -2147483648.0f ? (s32)0x80000000u : (s32)v;
+            r |= ((u32)iv & 0xFF) << (k * 8);
+        }
+        ob[rq][0] = p[0];
+        ob[rq][1] = p[1];
+        ob[rq][2] = p[2];
+        ob[rq][3] = (t[3] & 0xFFFF) ? 1 : 0;
+        ob[rq + 1][0] = fo(fin(t[0]));
+        ob[rq + 1][1] = fo(fin(t[1]));
+        ob[rq + 1][2] = fo(fin(t[2]));
+        ob[rq + 1][3] = r;
+        rq += 2;
+    }
+    nd0_mat(m);
+    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][1] = 1;
+    ob[0][2] = 1;
+    ob[0][3] = rq - 2;
+    ob[1][0] = 1;
+    ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    for (k = 0; k < 4; k++) memcpy(ob[rq + k], m[k], 16);
+    return rq + 4;
+}
+static int nd_1(u32 pc) {
+    u32 (*ob)[4], n;
+    if ((pc != 0x9 && pc != 0x3b && pc != 0xf0) || !kh1_vu1_draw) return 0;
+    if (NC_ANY) nc_flush(); /* (P1 reads VU memory: nothing held) */
+    ob = nd_out();
+    if (!(n = nd_1_build(ob))) {
+        kh1_vu1_nd1_back++;
+        return 0;
+    }
+    nd_give(ob, n);
+    kh1_vu1_drawn++;
+    kh1_vu1_nd1_runs++;
+    tpc = 0x3b & (MICRO_N - 1);
+    return 1;
+}
+
 /* 0.0.27 (docs/native-renderer.md "P2 / P3"): renderer A's fogged map strips (P2) and the cells' translucent second
  * layer (P3: water, glass, scrolling overlays; renderer-spec 2.2.1 / 4.14) as P0's payload.  Both are P0 with the GS's
  * fog per vertex, F = clamp(A + B x Q, 0, 255) with Q = 1 / w the VU divides by (A = qw4.w, B = qw5.w as the MSCAL 0

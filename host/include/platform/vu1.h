@@ -81,6 +81,10 @@ extern int kh1_vu1_draw_p23;
 /* 0.0.34: P12 (renderer B's lit rigid models) as P11's payload with each vertex's lit colour (config natp12=, host
  * KH1_HOST_NATP12); its runs handed over, and those given back to the program */
 extern int kh1_vu1_draw_p12;
+/* 0.0.38: P1 (renderer A's float-STQ program) as P0's payload (config natp1=, host KH1_HOST_NATP1); its runs drawn, and
+ * the batches given to the program (a position's w not 1) */
+extern int kh1_vu1_draw_p1;
+extern u32 kh1_vu1_nd1_runs, kh1_vu1_nd1_back;
 extern u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back;
 /* 0.0.30 (host/port/natgrid.c): the map cells replayed.  While kh1_vu1_grid_rec is set, a run that is nd_0's natvbmap hit
  * sets kh1_vu1_grid_hit and what it read; kh1_vu1_grid_ready (P0 can replay now, its matrix and F taken), _find (a
