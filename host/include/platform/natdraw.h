@@ -139,8 +139,8 @@ extern int kh1_natvb_home;
 /* 1 when the stream's words other than the matrices hash as when the entry was made (else the entry is dropped) */
 int kh1_natvb_same(KH1NatVb *e, const u32 *src);
 /* a hit's payload into ob: header, the stub records, the matrices (from the stream, or mats_reg[slot] for those the run
- * read from the slot registers); its matrix count in *nmat, the slots' last loads (payload indices, -1 none) in last;
- * returns the payload's qwords */
+ * read from the slot registers; also into mats unless it is 0); its matrix count in *nmat, the slots' last loads
+ * (payload indices, -1 none) in last; returns the payload's qwords */
 u32 kh1_natvb_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, u32 (*ob)[4], u32 (*mats)[4][4], u32 *nmat,
                       s32 *last);
 /* after a miss whose run read its records from src: an entry made from its payload (pay, natdraw.h's format: P18's

@@ -190,10 +190,27 @@ static void w_walk(const u32 *a, const u32 *d, u32 n) {
     null_walk_sp = 0;
 }
 u32 kh1_walk_here_n; /* the sends walked on the game thread (a chain in the scratchpad or on a stack) */
+/* 2026-11-07 (dmawalk.c kh1_dma_b_sends): renderer B's header and program chains (mdlgs.nostrict.c func_0015f798,
+ * func_0015fc00), for the walk's profile by kind */
+extern u32 D_00272CF0[];
+extern void *D_00351BE0[0x18];
+extern u8 D_00277E40[], D_00278210[];
+void kh1_dma_b_sends(u32 header, const u32 *progs, u32 nprog);
+static void null_b_sends(void) {
+    static int done;
+    u32 p[0x18 + 2], i;
+    if (done) return;
+    done = 1;
+    for (i = 0; i < 0x18; i++) p[i] = (u32)(unsigned long)D_00351BE0[i];
+    p[0x18] = (u32)(unsigned long)D_00277E40;
+    p[0x19] = (u32)(unsigned long)D_00278210;
+    kh1_dma_b_sends((u32)(unsigned long)D_00272CF0, p, 0x18 + 2);
+}
 static void null_dma_walk(int ch, u32 chcr, u32 tadr) {
     char local;
     u32 a[5];
     unsigned long p = tadr;
+    null_b_sends();
     if (!kh1_walkq_on) {
         kh1_dma_walk(ch, chcr, tadr, null_dma_where);
         return;

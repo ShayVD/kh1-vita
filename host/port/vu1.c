@@ -104,23 +104,40 @@ u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad; /* the l
                                                                          * written late, qwords never written, check
                                                                          * mode's payloads that differed */
 static void unpack(void);
+/* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host KH1_HOST_NATCALL):
+ * 1 (the default) lets a P13 run that finds its natvb13 entry leave its held unpack unwritten for now: the hit reads only
+ * the chain's words and the registers, so the unpack is owed (nc_lz) instead, and written in order before anything that
+ * reads or writes VU memory (nc_flush: any other unpack, any run that is not a hit, a parse that reads VU memory) and at
+ * the send's end, as natchain's held ones are.  An owed unpack that a later one of the same start and at least its length
+ * covers before anything read VU memory is never written (the later one's words land there either way).  So VU memory
+ * after each send is what it was, and a send's P13 runs write two unpacks (the last packets' two buffers) instead of one
+ * each.  The rest of natcall is the walk's (host/null/dmawalk.c): renderer B's mesh chains dispatched packet by packet
+ * without the VIF walk, and the hits' payloads written straight into the pool.  0 is the old path; 2 the check mode */
+int kh1_vu1_natcall = 1;
+static NcUp nc_lz[NC_MAX];
+static u32 nc_lzn;
+u32 kh1_vu1_nc_owed, kh1_vu1_nc_saved, kh1_vu1_nc_saved_qw; /* the log's: unpacks owed, of them never written (qwords) */
+#define NC_ANY (nc_n || nc_lzn)
+static void nc_write(const NcUp *e) {
+    cur = e->cmd;
+    cur_imm = (e->imm & 0x4000) | (e->addr & 0x3FF); /* the address as it was, TOPS added then */
+    cur_num = e->num & 0xFF;
+    cl = e->cl;
+    wl = e->wl;
+    mode = 0;
+    ds = e->w;
+    got = e->words;
+    unpack();
+}
 static void nc_flush(void) {
-    u32 i, n = nc_n, s_cur = cur, s_imm = cur_imm, s_num = cur_num, s_cl = cl, s_wl = wl, s_got = got, s_mode = mode;
+    u32 i, n = nc_n, nl = nc_lzn, s_cur = cur, s_imm = cur_imm, s_num = cur_num, s_cl = cl, s_wl = wl, s_got = got,
+           s_mode = mode;
     const u32 *s_ds = ds;
     nc_n = 0;
-    for (i = 0; i < n; i++) {
-        const NcUp *e = &nc_q[i];
-        cur = e->cmd;
-        cur_imm = (e->imm & 0x4000) | (e->addr & 0x3FF); /* the address as it was, TOPS added then */
-        cur_num = e->num & 0xFF;
-        cl = e->cl;
-        wl = e->wl;
-        mode = 0;
-        ds = e->w;
-        got = e->words;
-        unpack();
-    }
-    kh1_vu1_nc_flushed += n;
+    nc_lzn = 0;
+    for (i = 0; i < nl; i++) nc_write(&nc_lz[i]); /* natcall: the owed ones first, they came before */
+    for (i = 0; i < n; i++) nc_write(&nc_q[i]);
+    kh1_vu1_nc_flushed += n + nl;
     cur = s_cur;
     cur_imm = s_imm;
     cur_num = s_num;
@@ -130,9 +147,38 @@ static void nc_flush(void) {
     mode = s_mode;
     ds = s_ds;
 }
+/* natcall: the held unpacks owed (a P13 hit read them from the chain): an owed one that the new one covers (the same
+ * start, CL == WL both, at least as long) goes unwritten.  Full: the owed ones are written first */
+static void nc_owe(void) {
+    u32 i, j, k;
+    if (nc_lzn + nc_n > NC_MAX) {
+        const NcUp keep = nc_q[0];
+        u32 n = nc_n;
+        nc_n = 0;
+        nc_flush(); /* (the owed ones only) */
+        nc_q[0] = keep;
+        nc_n = n;
+    }
+    for (i = 0; i < nc_n; i++) {
+        const NcUp *x = &nc_q[i];
+        for (j = k = 0; j < nc_lzn; j++) {
+            const NcUp *l = &nc_lz[j];
+            if (l->addr == x->addr && l->cl == l->wl && x->cl == x->wl && l->num <= x->num) {
+                kh1_vu1_nc_saved++;
+                kh1_vu1_nc_saved_qw += l->num;
+                continue;
+            }
+            nc_lz[k++] = *l;
+        }
+        nc_lzn = k;
+        nc_lz[nc_lzn++] = *x;
+        kh1_vu1_nc_owed++;
+    }
+    nc_n = 0;
+}
 /* the send ends: its words may change after it (host/null/dmawalk.c) */
 void kh1_vif1_end(void) {
-    if (nc_n) nc_flush();
+    if (NC_ANY) nc_flush();
 }
 
 void kh1_vu1_stats(KH1Vu1Stats *out) {
@@ -170,6 +216,7 @@ void kh1_vif1_reset(void) {
     base = ofst = tops = top = itops = itop = dbf = tpc = 0;
     cur = need = got = 0;
     nc_n = 0;
+    nc_lzn = 0;
 }
 
 /* ------------------------------------------------------------------ floats */
@@ -1346,7 +1393,7 @@ static void start_run(u32 pc) {
     if (kh1_vu1_dump_dir && kh1_vu1_dump_every) dump_run(pc);
     prog = kh1_vu1_tr && !kh1_vu1_verbose ? tr_find() : -1;
     p13t = run_timed && kh1_vu1_clock && prog >= 0 && tr_progs[prog].num == 13 ? kh1_vu1_clock() : 0;
-    if (nc_n && !(prog >= 0 && kh1_vu1_draw && nc_reader(tr_progs[prog].num))) nc_flush(); /* natchain: VU memory as before */
+    if (NC_ANY && !(prog >= 0 && kh1_vu1_draw && nc_reader(tr_progs[prog].num))) nc_flush(); /* natchain: VU memory as before */
     if (p13t) { /* 0.0.10: P13 is no natchain reader: the held unpacks are written into VU memory first */
         u32 now = kh1_vu1_clock();
         kh1_vu1_p13_flush_us += (now - p13t) * KH1_TIME_EVERY;
@@ -1374,7 +1421,8 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 100 && kh1_vu1_draw_gum && nd_gum(pc, 0)) ||
                                 (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)));
         if (p13t) kh1_vu1_p13_parse_us += (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY; /* nd_13 with its hand-off */
-        if (nc_n) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the run */
+        if (ran ? nc_n : NC_ANY) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the
+                                              * run (natcall: what a hit left owed stays owed) */
         if (tr_progs[prog].num == 10 && pc == 0) nd_10_setup(); /* the RGBAQ its kick sets, for nd_10's payload */
         if (!ran && kh1_vu1_natcheck && (tr_progs[prog].num == 0 || tr_progs[prog].num == 4)) { /* KH1_HOST_NATCHECK */
             void (*sv)(const u32 *, u32) = kh1_vu1_draw;
@@ -1672,7 +1720,7 @@ static void unpack(void) {
     u32 num = cur_num ? cur_num : 256, usn = cur_imm >> 14 & 1;
     u32 addr = (cur_imm & 0x3FF) + (cur_imm & 0x8000 ? tops : 0);
     u32 ebits = vl == 3 ? 16 : 32 >> vl, nel = vl == 3 ? 1 : vn + 1, cycle = 0, di = 0, i, f;
-    if (nc_n) nc_flush(); /* what is held first, in order (natchain) */
+    if (NC_ANY) nc_flush(); /* what is held first, in order (natchain) */
     st.unpacks++;
     if (!m && unpack_fast(vn, vl, num, usn, addr)) return;
     for (i = 0; i < num; i++) {
@@ -1842,4 +1890,92 @@ void kh1_vif1_data(u32 w) {
         got++;
         if (!need) unpack();
     }
+}
+
+/* 2026-11-07 (natcall=2, host/null/dmawalk.c's check mode): VIF1 and VU1's whole state kept, put back, and compared with
+ * what was kept, around a dry native pass of a send that the walk then sends for real */
+typedef struct {
+    u32 mem[DATA_QW][4], vf[32][4], acc[4], vf_ready[32][4], row[4], col[4];
+    u16 vi[16], vib_old;
+    u32 r[40];
+    int vib_reg, vib_left, tr_cur;
+    struct { u32 t, mac, clip, has; } fq[FLAG_Q];
+    NcUp q[NC_MAX], lz[NC_MAX];
+    u32 nq, nlz;
+    const u32 *ds;
+} VuKeep;
+static VuKeep vk[2];
+#define VK_REGS(X) X(q_reg) X(q_next) X(q_ready) X(q_busy) X(p_reg) X(p_next) X(p_ready) X(p_busy) X(i_reg) X(r_reg) \
+    X(mac_now) X(clip_now) X(clip_last) X(stat_now) X(stat_sticky) X(cyc) X(fq_head) X(fq_n) X(mask) X(mode) X(cl) X(wl) \
+    X(base) X(ofst) X(tops) X(top) X(itops) X(itop) X(dbf) X(tpc) X(cur) X(cur_imm) X(cur_num) X(need) X(got) \
+    X(mpg_changed) X(micro_gen) X(tr_gen)
+static const char *const vk_names[] = {
+#define VK_NAME(x) #x,
+    VK_REGS(VK_NAME)
+#undef VK_NAME
+};
+void kh1_vif1_keep(int slot) {
+    VuKeep *k = &vk[slot & 1];
+    u32 i = 0;
+    memcpy(k->mem, mem, sizeof mem);
+    memcpy(k->vf, vf, sizeof vf);
+    memcpy(k->acc, acc, sizeof acc);
+    memcpy(k->vf_ready, vf_ready, sizeof vf_ready);
+    memcpy(k->row, row, sizeof row);
+    memcpy(k->col, col, sizeof col);
+    memcpy(k->vi, vi, sizeof vi);
+    memcpy(k->fq, fq, sizeof fq);
+    memcpy(k->q, nc_q, sizeof nc_q);
+    memcpy(k->lz, nc_lz, sizeof nc_lz);
+    k->vib_old = vib_old;
+    k->vib_reg = vib_reg;
+    k->vib_left = vib_left;
+    k->tr_cur = tr_cur;
+    k->nq = nc_n;
+    k->nlz = nc_lzn;
+    k->ds = ds;
+#define VK_PUT(x) k->r[i++] = (u32)(x);
+    VK_REGS(VK_PUT)
+#undef VK_PUT
+}
+void kh1_vif1_back(int slot) {
+    const VuKeep *k = &vk[slot & 1];
+    u32 i = 0;
+    memcpy(mem, k->mem, sizeof mem);
+    memcpy(vf, k->vf, sizeof vf);
+    memcpy(acc, k->acc, sizeof acc);
+    memcpy(vf_ready, k->vf_ready, sizeof vf_ready);
+    memcpy(row, k->row, sizeof row);
+    memcpy(col, k->col, sizeof col);
+    memcpy(vi, k->vi, sizeof vi);
+    memcpy(fq, k->fq, sizeof fq);
+    memcpy(nc_q, k->q, sizeof nc_q);
+    memcpy(nc_lz, k->lz, sizeof nc_lz);
+    vib_old = k->vib_old;
+    vib_reg = k->vib_reg;
+    vib_left = k->vib_left;
+    tr_cur = k->tr_cur;
+    nc_n = k->nq;
+    nc_lzn = k->nlz;
+    ds = k->ds;
+#define VK_GET(x) x = k->r[i++];
+    VK_REGS(VK_GET)
+#undef VK_GET
+}
+/* 0 when the state now is the one kept in slot, else the first part that differs */
+const char *kh1_vif1_differs(int slot) {
+    const VuKeep *k = &vk[slot & 1];
+    u32 i = 0, r[40];
+    if (memcmp(k->mem, mem, sizeof mem)) return "VU memory";
+    if (memcmp(k->vf, vf, sizeof vf)) return "VF registers";
+    if (memcmp(k->vi, vi, sizeof vi)) return "VI registers";
+    if (memcmp(k->acc, acc, sizeof acc)) return "ACC";
+    if (memcmp(k->row, row, sizeof row) || memcmp(k->col, col, sizeof col)) return "ROW / COL";
+    if (k->nq != nc_n || k->nlz != nc_lzn) return "held or owed unpacks";
+#define VK_PUT(x) r[i++] = (u32)(x);
+    VK_REGS(VK_PUT)
+#undef VK_PUT
+    for (i = 0; i < sizeof vk_names / sizeof vk_names[0]; i++)
+        if (r[i] != k->r[i] && i != 15 /* cyc: a native run keeps no time */) return vk_names[i];
+    return 0;
 }
