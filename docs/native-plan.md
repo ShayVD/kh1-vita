@@ -1578,6 +1578,62 @@ compare with 0.0.43:
 - the `natvbjoin=` line's joins;
 - the pictures a window.
 
+### Stage 6, phase 3: P2 / P3 cached, fog and scroll in the vertex shader (0.0.45, config.txt `natvb3=1`, host `KH1_HOST_NATVB3`)
+
+**The 0.0.44 log** (the user's run, title to the Dive's door and the Destiny Islands room `dh00_03`).
+- **Phase 4 worked, with no glitches.** In the Dive's rooms the opaque chain went from 2,400 texture packets a window to
+  420 texture states (60 flushes, ~7 states a picture), and those rooms hold 30 pictures/s.
+- **Destiny Islands still runs 11-16 pictures/s** (~32 pictures a 2 s window), with all three threads full:
+
+| thread | busy | where |
+|---|---|---|
+| game (core 0) | ~1.75 s | DMA walks ~1.13 s (renderer B's mesh 310 ms, P3's grid 283 ms of which P3's parse 250, P0's grid 193), the game's code ~0.82 s |
+| GS worker (core 1) | ~1.92 s | texture lookups ~0.70 s (the cache's get 671 ms, ~140 us a lookup), `w_block` 582 ms (~2.1 M image qwords, nearly all the same bytes), `w_native_dir` 551 ms (~24 K payloads, ~10 K of them P3's), `w_gpu_frame` 307 ms |
+| GPU thread (core 2) | ~1.6 s | `r_frame` 1,120 ms (the submit: draws 238, transfers 366 of which 37 texture uploads 184 ms), `r_nat_dir` 329, `nt_mark` 227 |
+
+- **Thirty pictures a second needs every thread under ~1 s a window:** about 45 % off each. No single change does that.
+  This phase takes P3's part of all three; the GS worker's texture lookups and image stream are next.
+- **The hitch after the console's sleep** (at the Dive's door) was the log: after the resume each write to ux0: took
+  0.13-0.75 s (`log: 3 writes, 406 / 891 / 1,167 / 2,238 ms`), and the game thread's own line every 60 frames waited
+  behind the watchdog's on the same file (slowest frames 385-528 ms). 0.0.45 writes the log from a thread of its own
+  (host/vita/log_async.c, `logasync=1`).
+- natvb's arena was full in that room (8,192 of 8,192 entries, 16.3 of 16 MiB): 0.0.45 allows 12,288 entries
+  (`natvbmb=` still sets the GPU memory).
+
+**What 0.0.45 does** (natdraw.h "P2 / P3 entries", vu1_draw.h nd_23, natdraw.c `kh1_natvb3_*`):
+- **Why P2 / P3 were parsed every frame.** Their vertices change with the camera: F = A + B / w per vertex (A vf12.w
+  for P2, vf30.w for P3; B vf31.w), and P3 adds a row of its scroll table (qw 16-31, the game's per-frame UV offsets)
+  to ST by a flag in ST's fourth half-word. natvbmap's P0 entries keep F and ST fixed, so P2 / P3 had none.
+- **The map form.** An entry keeps P0's vertex (KH1GpuVert: position, colour scaled by vf27, ST before the scroll, q 1)
+  with the scroll index in `pad[1]` and no F, its two triangle lists (P0's rule) and its positions' bounds. A hit's
+  payload is program `KH1_NAT_MAP_PROG` (3) with 6 matrices: u_m[0-3] the batch's matrix (P0's), u_m[4] (A, B, 0, 0),
+  u_m[5] 0, u_m[5 + k] the scroll table's row k. The map vertex shaders (vertex.h `KH1_VERT_MAP`, 7 variants, compiled
+  on their own: natvb3 is off without them) make F = floor(clamp(A + B / w, 0, 255)) from the clip w and add
+  u_m[5 + si].xy to ST. The GPU thread folds only the first matrix (`kh1_nat_fold_map`); the stubs go through P0's
+  path as cmdbuf.c's vertex kind 4 (skin 4), so an op's batches join one draw a list, and consecutive P2 / P3 payloads
+  with the same rows join one op.
+- **What still takes the CPU's path:** a batch whose bounds are not wholly inside the program's z planes with w > 0
+  this frame (`nd3_box_in`, the corners with a 1 / 4096 margin: nd_23_build's clipper or the program's hand-back then
+  does what it did), a batch with a scroll flag past 16 (never kept; 0x11 is the program's own hand-back), and the
+  first two sightings.
+
+**Checked (host).**
+- `tests/host/vu1p23vb_test.c`: 3,000 random P2 / P3 batches (3-40 vertices, every flag-word kind, V2-16 / V4-16 ST,
+  USN or not, scroll flags 0-16 and a few past, positions some of whose batches cross a z plane), the CPU's path
+  against natvb3's three passes (the fog and scroll changed before the third). Every batch whose bounds are inside hits
+  and every other does not; a hit's triangles, read from the entry with the shader's arithmetic, have the reference's
+  positions, colours and ST bit for bit and its F (0 one level off); registers, qw48 and tpc as the reference left
+  them; check mode finds nothing, and finds each of 420 flipped entry vertices.
+- `shadergen_test`: the map variants run in the interpreter (1,800 cases) give the same F and scrolled ST and read no
+  fog input; the generator with the scroll row one off (a planted break) fails it.
+- The rest of the suite passes but the five tests that already failed before (vu1feed, gsimage, flare, storeread, pad).
+
+**What to look at in the 0.0.45 log** (Destiny Islands against 0.0.44): the `natvb3=` line (batches from entries,
+entries made, batches outside the z planes); `vu1 programs: P3` and `grid chains ... P3` on the game thread;
+`w_native_dir` on the GS worker; `r_nat_dir`, `nt_mark` and the 3D pass's draws on the GPU thread; the pictures a
+window. If anything on the map's translucent layer (water, foliage, fog) looks wrong, `natvb3=0` puts the CPU's path
+back.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

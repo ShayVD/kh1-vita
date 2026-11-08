@@ -730,6 +730,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */
         if (getenv("KH1_HOST_NATVB13")) kh1_vu1_natvb13 = atoi(getenv("KH1_HOST_NATVB13")); /* 2026-11-06: 0 P13 uncached */
         if (getenv("KH1_HOST_NATVB12")) kh1_natvb12 = atoi(getenv("KH1_HOST_NATVB12")); /* 0.0.42: 0 P12 lit on the CPU */
+        if (getenv("KH1_HOST_NATVB3")) kh1_natvb3 = atoi(getenv("KH1_HOST_NATVB3")); /* 0.0.45: 0 P2 / P3's fog and scroll on the CPU */
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */

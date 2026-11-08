@@ -708,7 +708,7 @@ static void lit(void) {
             ref[3] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
             for (k = 0; k < 4; k++) wantb[k] = (u32)(s32)(ref[k] < 255.0f ? ref[k] : 255.0f);
         }
-        for (i = KH1_VERT_LIT + 1; i < KH1_VERT_VARIANTS; i++) {
+        for (i = KH1_VERT_LIT + 1; i < KH1_VERT_MAP; i++) {
             u32 b = i - KH1_VERT_LIT, tex = b >= 3;
             f32 w = 1.0f, e[4];
             kh1_shader_vert_cg(i, text, sizeof text);
@@ -736,6 +736,57 @@ static void lit(void) {
     printf("shadergen_test: lit: %u cases, %u channels one level off\n", cases, off);
     CHECK("vertex: a lit shader colours its vertex as P12 does (light rows, colours and ambient from u_m), no colour input",
           !bad && cases);
+}
+
+/* 0.0.45 (natdraw.h "P2 / P3 entries"): a map variant (KH1_VERT_MAP) transforms as a native one, its F is
+ * floor(clamp(A + B / w, 0, 255)) from u_m[4 mi + 4] = (A, B, 0, 0) (no fog input) and its ST is the input's plus
+ * u_m[4 mi + 5 + si].xy, handed on as a native variant's (F / 255 and colour times w with mi's bit 7 and a texture) */
+static void map(void) {
+    static f32 um[24 * 4];
+    u32 i, c, k, bad = 0, cases = 0;
+    for (c = 0; c < 300; c++) {
+        u32 lin = c & 1, si = c % 17;
+        f32 e[4], A = 50.0f + (c % 200), B = -400.0f - c * 7.0f, F, want_s, want_t;
+        memset(um, 0, sizeof um);
+        for (k = 0; k < 16; k++) um[k] = sg_rf() * 2.0f;  /* matrix 0 (already folded) */
+        um[15] = 3.0f + sg_rf();                             /* (w > 0) */
+        um[16] = A, um[17] = B, um[18] = sg_rf(), um[19] = sg_rf(); /* (A, B, junk the shader must not read) */
+        for (k = 1; k <= 16; k++) um[20 + k * 4] = sg_rf(), um[20 + k * 4 + 1] = sg_rf(), um[20 + k * 4 + 2] = 9.0f;
+        for (k = 0; k < 4; k++) e[k] = um[k * 4] * 3.0f + um[k * 4 + 1] * -2.0f + um[k * 4 + 2] * 0.5f + um[k * 4 + 3];
+        F = A + B * (1.0f / e[3]);
+        F = F < 0.0f ? 0.0f : F > 255.0f ? 255.0f : F;
+        F = (f32)(s32)F;
+        want_s = 0.25f + um[20 + si * 4];
+        want_t = 0.5f + um[20 + si * 4 + 1];
+        if (!si) want_s = 0.25f, want_t = 0.5f;
+        for (i = KH1_VERT_MAP + 1; i < KH1_VERT_VARIANTS; i++) {
+            u32 b = i - KH1_VERT_MAP, tex = b >= 3, fog = !(b & 1);
+            f32 w = lin && tex ? e[3] : 1.0f;
+            kh1_shader_vert_cg(i, text, sizeof text);
+            memset(&run, 0, sizeof run);
+            set4(run.v[KH1_SV_POS], 3.0f, -2.0f, 0.5f, 0.0f);
+            set4(run.v[KH1_SV_COL], 0.5f, 0.25f, 1.0f, 0.75f);
+            set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
+            run.v[KH1_SV_FOG][0] = 0.5f; /* (no fog input: not read) */
+            run.v[KH1_SV_MI][0] = (lin ? 128.0f : 0.0f) / 255.0f;
+            run.v[KH1_SV_SI][0] = (f32)si / 255.0f;
+            run.um = um;
+            run.um_rows = 24;
+            exec(text);
+            for (k = 0; k < 4; k++) { /* (z clamped to 0 .. w without mi's bit 7, as every native variant's) */
+                f32 ek = k == 2 && !lin ? e[2] < 0.0f ? 0.0f : e[2] > e[3] ? e[3] : e[2] : e[k];
+                if (run.v[KH1_SV_OPOS][k] - ek < -1e-3f || run.v[KH1_SV_OPOS][k] - ek > 1e-3f) bad++;
+            }
+            if (fog && run.v[KH1_SV_OFOG][0] / w * 255.0f - F < -0.01f) bad++;
+            if (fog && run.v[KH1_SV_OFOG][0] / w * 255.0f - F > 0.01f) bad++;
+            if (tex && (run.v[KH1_SV_OTC][0] != want_s || run.v[KH1_SV_OTC][1] != want_t)) bad++;
+            if (run.v[KH1_SV_OCOL][0] / w != 0.5f) bad++;
+            if (run.bad || strstr(text, "float fog : TEXCOORD1") || !strstr(text, "float si : TEXCOORD4")) bad++;
+            cases++;
+        }
+    }
+    printf("shadergen_test: map: %u cases\n", cases);
+    CHECK("vertex: a map shader makes P2 / P3's F from w and u_m (no fog input) and adds the scroll row to ST", !bad && cases);
 }
 
 /* ---- vertex shaders ---- */
@@ -903,6 +954,7 @@ static void vertex(void) {
         }
     }
     lit();
+    map();
 }
 
 /* ---- the GXM vertex stream (vertex.h kh1_vertex_attrs) ---- */
@@ -930,6 +982,7 @@ static u32 lay_stride = KH1_VTX_STRIDE; /* 2026-11-07: the variant's (vertex.c k
 static u32 field_off(const char *name) { /* where vertex.h's comment puts each input, by offsetof */
     if (lay_skin) return field_off_sk(name);
     if (!strcmp(name, "ci")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->pad[1]; /* 0.0.43: its colour block */
+    if (!strcmp(name, "si")) return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->pad[1];    /* 0.0.45: a map one's scroll */
     if (name[0] == 'p') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->x;
     if (name[0] == 'c') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->rgba;
     if (name[0] == 't') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->s;

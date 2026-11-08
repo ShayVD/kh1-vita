@@ -36,6 +36,7 @@ extern u8 kh1_memmap[];     /* host/port/memmap.c: the overlay area at 0xF20000 
 #define TABLE_S32(off) (*(s32 *)&kh1_memmap[0xF28478 - 0x6A0000 + (off)])
 
 const KH1MoviePlayer *kh1_movie_player;
+int kh1_movie_skip;
 
 #define F_SHOWN 0x4      /* a picture shown */
 #define F_STOP 0x8       /* stop asked (a skip) */
@@ -55,6 +56,11 @@ static s32 frames_of(unsigned ms) { return (s32)((unsigned long long)ms * 30 / 1
 s32 PlatMovieOpen(s32 n) {
     const char *name = n >= 0 && n < 6 ? func_0024b9a8(n) : "?";
     play = 0;
+    if (kh1_movie_skip) {
+        printf("kh1-movie: open %d (%s): skipped (skipmovies=1), reported as ended\n", (int)n, name);
+        status = 2;
+        return 0;
+    }
     if (kh1_movie_player && n >= 0 && n < 6 && kh1_movie_player->open(name) == 0) {
         play = kh1_movie_player;
         flags = F_HOLD;
@@ -163,6 +169,16 @@ void PlatMoviePause(s32 on) {
         flags &= ~F_PAUSE;
         play->pause(0);
     }
+}
+
+/* 0.0.45: the playing movie ended now, as one played to its end (the front end then puts the display back and goes
+ * on: the opening's script to the Dive); from the menu, in the game thread's vblank between two frames */
+void kh1_movie_skip_now(void) {
+    if (!play || (flags & F_ENDED)) return;
+    if (!(flags & F_READY)) flags |= F_READY;
+    flags &= ~(F_HOLD | F_PAUSE);
+    flags |= F_STOP;
+    ended();
 }
 
 /* entry 5: the title's skip (func_00f27a78) */

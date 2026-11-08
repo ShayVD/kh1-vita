@@ -11,8 +11,13 @@
 /* (re)creates the file at path (removed first: Vita3K's open kept the last run's tail past the new lines
  * without truncating), points stdout / stderr at it and writes first_line as is (0: nothing); the fd, or < 0 */
 int vpk_log_open(const char *path, const char *first_line);
-/* n bytes to the log (nothing before vpk_log_open) */
+/* n bytes to the log (nothing before vpk_log_open); through vpk_log_sink when one is set */
 void vpk_log_write(const void *buf, int n);
+/* the write itself, sceIoWrite on the caller's thread (a sink's writer calls this) */
+void vpk_log_write_now(const void *buf, int n);
+/* 0 (the default): each write is the caller's sceIoWrite.  An app can set a sink that queues the bytes and writes
+ * them from a thread of its own (kh1-decomp host/vita/log_batch.c), so no thread waits on the memory card */
+extern void (*vpk_log_sink)(const void *buf, int n);
 /* a formatted line (up to 4,607 bytes; longer is cut) */
 void vpk_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vpk_logv(const char *fmt, va_list ap);

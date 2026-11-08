@@ -301,6 +301,7 @@ static VertProg vert[KH1_VERT_VARIANTS];
 int kh1_vita_gxm_native_ok;
 int kh1_vita_gxm_skin_ok; /* 2026-11-01: and its skinned variants (KH1_VERT_SKIN) */
 int kh1_vita_gxm_lit_ok; /* 0.0.42: and its lit variants (KH1_VERT_LIT) */
+int kh1_vita_gxm_map_ok; /* 0.0.45: and its map variants (KH1_VERT_MAP): not loaded here, natvb3 off */
 /* 2026-11-02 (natdraw.h natvb): the MiB of GPU memory natvb's entries get (config.txt natvbmb=), and its draws so far */
 u32 kh1_vita_natvb_mb = 16, kh1_vita_natvb_draws;
 

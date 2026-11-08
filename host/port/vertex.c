@@ -66,7 +66,9 @@ const char *kh1_vertkey_str(u32 index) {
                                    "skin pos col stq", "skin pos col stq fog", "skin4 pos", "skin4 pos col",
                                    "skin4 pos col fog", "skin4 pos col uv", "skin4 pos col uv fog", "skin4 pos col stq",
                                    "skin4 pos col stq fog", "lit pos", "lit pos col", "lit pos col fog", "lit pos col uv",
-                                   "lit pos col uv fog", "lit pos col stq", "lit pos col stq fog" };
+                                   "lit pos col uv fog", "lit pos col stq", "lit pos col stq fog", "map pos", "map pos col",
+                                   "map pos col fog", "map pos col uv", "map pos col uv fog", "map pos col stq",
+                                   "map pos col stq fog" };
     return index < KH1_VERT_VARIANTS ? names[index] : "?";
 }
 
@@ -83,17 +85,20 @@ u32 kh1_vertex_variants(const KH1PipeSet *s, u32 *mask) {
 }
 
 u32 kh1_vertex_stride(u32 index) {
-    return index >= KH1_VERT_LIT    ? KH1_VTX_LIT_STRIDE
+    return index >= KH1_VERT_MAP    ? KH1_VTX_STRIDE /* (0.0.45: KH1GpuVert) */
+           : index >= KH1_VERT_LIT  ? KH1_VTX_LIT_STRIDE
            : index >= KH1_VERT_SKIN4 ? KH1_VTX_SKIN4_STRIDE
            : index >= KH1_VERT_SKIN  ? KH1_VTX_SKIN_STRIDE
                                      : KH1_VTX_STRIDE;
 }
 
 u32 kh1_vertex_attrs(u32 index, KH1VtxAttr out[KH1_VTX_ATTRS]) {
-    u32 nat = index >= KH1_VERT_NAT, lit = index >= KH1_VERT_LIT, skin = index >= KH1_VERT_SKIN && !lit,
-        skin4 = index >= KH1_VERT_SKIN4 && !lit, tex, fog, n = 0;
+    u32 map = index >= KH1_VERT_MAP, nat = index >= KH1_VERT_NAT, lit = index >= KH1_VERT_LIT && !map,
+        skin = index >= KH1_VERT_SKIN && index < KH1_VERT_LIT, skin4 = index >= KH1_VERT_SKIN4 && index < KH1_VERT_LIT, tex, fog,
+        n = 0;
     if (index >= KH1_VERT_VARIANTS) return 0;
-    if (lit) index -= KH1_VERT_LIT;
+    if (map) index -= KH1_VERT_MAP;
+    else if (lit) index -= KH1_VERT_LIT;
     else if (skin4) index -= KH1_VERT_SKIN4;
     else if (skin) index -= KH1_VERT_SKIN;
     else if (nat) index -= KH1_VERT_NAT;
@@ -103,7 +108,7 @@ u32 kh1_vertex_attrs(u32 index, KH1VtxAttr out[KH1_VTX_ATTRS]) {
     out[n].name = "pos", out[n].offset = 0, out[n].format = KH1_VFMT_F32, out[n++].count = 3;
     if (index && !lit) out[n].name = "col", out[n].offset = 24, out[n].format = KH1_VFMT_U8N, out[n++].count = 4;
     if (tex) out[n].name = "tc", out[n].offset = 12, out[n].format = KH1_VFMT_F32, out[n++].count = tex == KH1_VTX_STQ ? 3 : 2;
-    if (fog) out[n].name = "fog", out[n].offset = 28, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
+    if (fog && !map) out[n].name = "fog", out[n].offset = 28, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
     if (skin) { /* 2026-11-01: KH1GpuVertSk's offsets */
         u32 i;
         out[0].count = 4;
@@ -123,6 +128,8 @@ u32 kh1_vertex_attrs(u32 index, KH1VtxAttr out[KH1_VTX_ATTRS]) {
             out[n].name = "nrm", out[n].offset = 32, out[n].format = KH1_VFMT_F32, out[n++].count = 3;
             out[n].name = "ci", out[n].offset = 30, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
         }
+        if (map) /* 0.0.45: the scroll index (the shader computes F) */
+            out[n].name = "si", out[n].offset = 30, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
     }
     return n;
 }

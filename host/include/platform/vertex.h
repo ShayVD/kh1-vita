@@ -75,7 +75,11 @@ void kh1_vertex_of(const KH1VertCtx *c, const KH1PaVert *in, u32 n, KH1GpuVert *
  * (ci, pad[1]); the colour is P12's lighting computed from u_m: the vertex's matrix at u_m[4 mi], its slot's light rows
  * (transposed) at u_m[4 mi + 4 ..], the light colours and ambient (transposed) at u_m[4 ci ..] (0.0.43) */
 #define KH1_VERT_LIT 28
-#define KH1_VERT_VARIANTS 35
+/* 0.0.45 (natdraw.h "P2 / P3 entries", config natvb3): the map variants, KH1_VERT_MAP + the index: the native variant's
+ * inputs from KH1GpuVert without its F, plus the scroll index (si, pad[1]); F = floor(clamp(A + B / w, 0, 255)) from
+ * u_m[4 mi + 4] = (A, B, 0, 0) and the clip w, and ST plus u_m[4 mi + 5 + si].xy (natdraw.h KH1_NAT_MAP_PROG) */
+#define KH1_VERT_MAP 35
+#define KH1_VERT_VARIANTS 42
 #define KH1_VTX_ATTRS 11
 /* the vertex shader a pipeline's draws use */
 void kh1_vertkey_of(const KH1PipeKey *p, KH1VertKey *out);

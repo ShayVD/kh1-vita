@@ -141,6 +141,14 @@
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
  *                             colours.  A draw with a negative light colour is parsed as before
+ *       natvb3=0              0.0.45: P2 / P3's batches (the fogged map, the cells' translucent layer) parsed every frame,
+ *                             their fog and UV scroll on the CPU (as before); 1, the default: with natvb and natvbmap on,
+ *                             cached as P0's and drawn by the map vertex shader, which makes F from w and adds the scroll
+ *                             row (natdraw.h "P2 / P3 entries"); a batch not wholly inside the z planes is parsed as before
+ *       logasync=0            0.0.45: each log line written by the thread that prints it (as before); 1, the default: a
+ *                             thread of its own on core 3 writes them (log_async.c: after the console's sleep a write took
+ *                             ~0.4 s and the game thread's lines hitched it)
+ *       skipmovies=1          0.0.45 (the menu's Debug tab): every movie ends as it opens (movies=0's stub, live)
  *       natvb13=0             P13's runs parsed every frame (the host's default; the Vita's until 0.0.28)
  *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
  *                             no frame-rate gain in the 2026-11-06 Vita A/B, draws a window ~1.8x)
@@ -280,6 +288,7 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 #include "platform/gxmrec.h"
 #include "vita.h"
 #include "log_batch.h"
+#include "log_async.h"
 #ifndef KH1_BUILD_VERSION
 #define KH1_BUILD_VERSION "unknown"
 #endif
@@ -339,7 +348,8 @@ extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's 
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
 static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
 static int log_batch = 1;   /* Batch only the watchdog; errors from other threads stay immediate. */
-extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok;
+static int log_async = 1;   /* 0.0.45 (log_async.c): every log write from a thread of its own on core 3 */
+extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok, kh1_vita_gxm_map_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
 extern int kh1_pipes_nat_span; /* pipes.c: config.txt natspan= (2026-11-01) */
@@ -460,6 +470,7 @@ static void menu_pause(void) {
  * finished first, as for the menu, then the GPU's work and the display queue; the threads are left asleep on their
  * semaphores, where the process's end takes them safely */
 void kh1_vita_quit(int code) {
+    kh1_log_async_sync(); /* 0.0.45: the log's queued lines written */
     kh1_walk_sync(KH1_WALK_SYNC_GS);
     if (kh1_gsq_on) kh1_gsq_sync();
     if (kh1_recq_on) kh1_recq_sync();
@@ -1087,6 +1098,17 @@ static int watchdog(SceSize args, void *argp) {
                         b1 = kh1_vu1_nd1_back;
                         for (pq = 0; pq < 9; pq++) pk0[pq] = kh1_vu1_nd1_prim[pq];
                     }
+                    { /* 0.0.45 (natdraw.h "P2 / P3 entries"): P2 / P3's batches from the map form's entries */
+                        static u32 h3, m3, x3, n3;
+                        vlog("kh1-vita: natvb3=%d: %u P2 / P3 batches from entries (fog and scroll on the GPU), %u entries made, "
+                             "%u found but drawn by the CPU (not wholly inside the z planes), %u never kept (a scroll flag past "
+                             "16)\n", kh1_natvb3, kh1_natvb3_hits - h3, kh1_natvb3_made - m3, kh1_natvb3_box - x3,
+                             kh1_natvb3_not - n3);
+                        h3 = kh1_natvb3_hits;
+                        m3 = kh1_natvb3_made;
+                        x3 = kh1_natvb3_box;
+                        n3 = kh1_natvb3_not;
+                    }
                     { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12); 0.0.42: natvb12's lit entries */
                         static u32 r12, b12, h12, m12, g12, z12;
                         vlog("kh1-vita: natp12=%d natvb12=%d: P12 %u runs drawn (%u from lit entries, %u entries made, %u "
@@ -1454,6 +1476,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "title") == 0) title_state = atoi(v);
     else if (strcmp(line, "trace") == 0) kh1_host_trace = atoi(v);
     else if (strcmp(line, "logbatch") == 0) log_batch = atoi(v) != 0;
+    else if (strcmp(line, "logasync") == 0) log_async = atoi(v) != 0; /* 0.0.45: log_async.c */
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
         padlog_lo = strtoul(v, &e, 0);
@@ -1499,6 +1522,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
     else if (strcmp(line, "natvb12") == 0) kh1_natvb12 = atoi(v); /* 0.0.42 */
+    else if (strcmp(line, "natvb3") == 0) kh1_natvb3 = atoi(v);   /* 0.0.45: natdraw.h "P2 / P3 entries" */
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
@@ -1747,6 +1771,7 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_skin_ok) kh1_vu1_nat_skin = 0; /* 2026-11-01: without the skinned shaders, the CPU's sums */
         if (!kh1_vita_gxm_skin_ok && kh1_vu1_natvb13 >= 2) kh1_vu1_natvb13 = 0; /* 2026-11-07: nor GPU-skinned entries */
         if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0; /* 0.0.42: without the lit shaders, P12's colours on the CPU */
+        if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0;  /* 0.0.45: without the map shaders, P2 / P3's fog and scroll on the CPU */
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,
                  kh1_vu1_natchain ? "read from the chain, payloads written into the pool" : "read VU memory, as before");
@@ -1789,6 +1814,14 @@ int main(int argc, char **argv) {
         kh1_present_pal(1); /* the indexed decodes through the port's palette cache */
         kh1_present_tex(1); /* the textured sprites through the port's texture cache */
         kh1_vita_present_on();
+    }
+    /* 0.0.45 (log_async.c): the log's writes on core 3 below the sound's priority, so no game thread waits on the
+     * card (after the console's sleep each write took ~0.4 s, and the game thread's line every 60 frames hitched) */
+    if (log_async) {
+        /* (the fourth core is SCE_KERNEL_CPU_MASK_SYSTEM, as audio.c's sound threads; refused, any user core) */
+        int ok = kh1_log_async_start(0x10000100 + 0xB0, SCE_KERNEL_CPU_MASK_SYSTEM) ||
+                 kh1_log_async_start(0x10000100 + 0xB0, SCE_KERNEL_CPU_MASK_USER_ALL);
+        vlog("kh1-vita: logasync=1: %s\n", ok ? "the log written by its own thread (core 3)" : "no writer thread, each caller writes");
     }
     {
         /* session 141: on the third core, out of the game's and the GS worker's way.  2026-11-01: above the GPU

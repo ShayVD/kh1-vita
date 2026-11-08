@@ -66,6 +66,7 @@ enum {
     KH1_SV_MI2, KH1_SV_POS2,                             /* 2026-11-01: a skinned one's second index and position */
     KH1_SV_MI3, KH1_SV_POS3, KH1_SV_MI4, KH1_SV_POS4,     /* 2026-11-07: a four-bone one's third and fourth */
     KH1_SV_NRM, KH1_SV_CI,                               /* 0.0.42: a lit one's normal; 0.0.43: its colour block */
+    KH1_SV_SI,                                           /* 0.0.45: a map one's scroll index (vertex.h KH1_VERT_MAP) */
     KH1_SV_COUNT
 };
 typedef struct {

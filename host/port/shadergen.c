@@ -46,10 +46,10 @@ u32 kh1_shader_forms(const char ***f, const u32 **uses) {
 
 static const char *names[KH1_SV_COUNT] = { "col", "tc", "fog", "pos", "dst", "u_a", "u_b", "u_r", "u_c", "u_xf", "r0", "r1", "r2",
                                            "r3", "r4", "r5", "r6", "r7", "ocolor", "opos", "ocol", "otc", "ofog", "mi", "mi2", "pos2",
-                                           "mi3", "pos3", "mi4", "pos4", "nrm", "ci" };
+                                           "mi3", "pos3", "mi4", "pos4", "nrm", "ci", "si" };
 static int scalar_var(u32 i) {
     return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2 || i == KH1_SV_MI3 || i == KH1_SV_MI4 ||
-           i == KH1_SV_CI;
+           i == KH1_SV_CI || i == KH1_SV_SI;
 }
 
 /* ---- the writer ---- */
@@ -401,9 +401,10 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
 
 u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     Gen g;
-    u32 nat = index >= KH1_VERT_NAT, lit = index >= KH1_VERT_LIT, skin = index >= KH1_VERT_SKIN && !lit,
-        skin4 = index >= KH1_VERT_SKIN4 && !lit, tex, fog, b;
-    const char *col = "col";
+    u32 map = index >= KH1_VERT_MAP, nat = index >= KH1_VERT_NAT, lit = index >= KH1_VERT_LIT && !map,
+        skin = index >= KH1_VERT_SKIN && index < KH1_VERT_LIT, skin4 = index >= KH1_VERT_SKIN4 && index < KH1_VERT_LIT, tex,
+        fog, b;
+    const char *col = "col", *fogv = "fog", *tcv = "tc.xy";
     g.buf = buf;
     g.cap = cap;
     g.n = g.over = 0;
@@ -411,7 +412,8 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     if (index >= KH1_VERT_VARIANTS) return 0;
     put(&g, "// kh1-decomp vertex shader: ");
     put(&g, kh1_vertkey_str(index));
-    if (lit) index -= KH1_VERT_LIT;
+    if (map) index -= KH1_VERT_MAP;
+    else if (lit) index -= KH1_VERT_LIT;
     else if (skin4) index -= KH1_VERT_SKIN4;
     else if (skin) index -= KH1_VERT_SKIN;
     else if (nat) index -= KH1_VERT_NAT;
@@ -421,8 +423,9 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     put(&g, skin ? "    float4 pos : POSITION,\n" : "    float3 pos : POSITION,\n");
     if (index && !lit) put(&g, "    float4 col : COLOR0,\n"); /* (0.0.42: a lit variant computes its colour) */
     if (tex) put(&g, tex == KH1_VTX_STQ ? "    float3 tc : TEXCOORD0,\n" : "    float2 tc : TEXCOORD0,\n"); /* vertex.h kh1_vertex_attrs */
-    if (fog) put(&g, "    float fog : TEXCOORD1,\n");
+    if (fog && !map) put(&g, "    float fog : TEXCOORD1,\n"); /* (0.0.45: a map variant computes its F) */
     if (nat) put(&g, "    float mi : TEXCOORD2,\n");
+    if (map) put(&g, "    float si : TEXCOORD4,\n");
     if (lit) put(&g, "    float3 nrm : TEXCOORD4,\n    float ci : TEXCOORD5,\n");
     if (skin) put(&g, "    float mi2 : TEXCOORD4,\n    float4 pos2 : TEXCOORD5,\n");
     if (skin4)
@@ -503,6 +506,31 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r7", F_DIV, "r7", "255.0", 0);
             col = "r7";
         }
+        if (map && fog) {
+            /* 0.0.45 (natdraw.h "P2 / P3 entries"): P2 / P3's F as nd_23_build makes it, A + B / w clamped to 0 .. 255
+             * and its integer part (FTOI4, the GS's 8 bits), from u_m[4 mi + 4] = (A, B, 0, 0): (A, B) . (1, 1 / w) */
+            st(&g, "r5.x", F_MOV, "1.0", 0, 0);
+            st(&g, "r5.y", F_DIV, "1.0", "r2.w", 0);
+            st(&g, "r4.x", F_ADD, "r1.x", "4.0", 0);
+            st(&g, "r6.x", F_DOTM, "r4.x", "r5", 0);
+            st(&g, "r6.x", F_CLAMP, "r6.x", "0.0", "255.0");
+            st(&g, "r6.x", F_FLOORMUL, "r6.x", "1.0", 0);
+            st(&g, "r6.x", F_DIV, "r6.x", "255.0", 0);
+            fogv = "r6.x";
+        }
+        if (map && tex) {
+            /* 0.0.45: P3's UV scroll, ST plus u_m[4 mi + 5 + si].xy (u_m[4 mi + 5] is 0: si 0, none) */
+            st(&g, "r4.y", F_ROUND, "si", "255.0", "0.5");
+            st(&g, "r4.y", F_ADD, "r4.y", "r1.x", 0);
+            st(&g, "r4.y", F_ADD, "r4.y", "5.0", 0);
+            st(&g, "r7.x", F_MOV, "1.0", 0, 0);
+            st(&g, "r6.z", F_DOTM, "r4.y", "r7", 0);
+            st(&g, "r7.x", F_MOV, "0.0", 0, 0);
+            st(&g, "r7.y", F_MOV, "1.0", 0, 0);
+            st(&g, "r6.w", F_DOTM, "r4.y", "r7", 0);
+            st(&g, "r6.zw", F_ADD, "tc.xy", "r6.zw", 0);
+            tcv = "r6.zw";
+        }
         st(&g, "opos.xy", F_MOV, "r2.xy", 0, 0);
         st(&g, "r3.x", F_CLAMP, "r2.z", "0.0", "r2.w");
         st(&g, "r3.z", F_SUB, "r2.z", "r3.x", 0);
@@ -519,18 +547,18 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
         st(&g, "r3.w", F_SUB, "r2.w", "1.0", 0);
         st(&g, "r3.w", F_MAD, "r3.y", "r3.w", "1.0");
         if (index) st(&g, "ocol", F_MUL, col, "r3.wwww", 0);
-        st(&g, "otc.xy", F_MOV, "tc.xy", 0, 0);
+        st(&g, "otc.xy", F_MOV, tcv, 0, 0);
         st(&g, "otc.z", F_MOV, tex == KH1_VTX_STQ ? "tc.z" : "1.0", 0, 0);
         st(&g, "otc.w", F_MOV, "r3.w", 0, 0);
-        if (fog) st(&g, "ofog", F_MUL, "fog", "r3.w", 0);
+        if (fog) st(&g, "ofog", F_MUL, fogv, "r3.w", 0);
     } else {
         if (index) st(&g, "ocol", F_MOV, col, 0, 0);
         if (tex) {
-            st(&g, "otc.xy", F_MOV, "tc.xy", 0, 0);
+            st(&g, "otc.xy", F_MOV, tcv, 0, 0);
             st(&g, "otc.z", F_MOV, tex == KH1_VTX_STQ ? "tc.z" : "1.0", 0, 0);
             st(&g, "otc.w", F_MOV, "1.0", 0, 0);
         }
-        if (fog) st(&g, "ofog", F_MOV, "fog", 0, 0);
+        if (fog) st(&g, "ofog", F_MOV, fogv, 0, 0);
     }
     put(&g, "}\n");
     return g.over ? 0 : g.n;

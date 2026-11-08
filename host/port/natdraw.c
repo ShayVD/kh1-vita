@@ -302,7 +302,8 @@ void kh1_natvb_publish(u32 seq) {
     }
 }
 
-#define VB_ENTRIES 8192 /* 2026-11-06: 4096 before natvbmap (the map's batches: ~600 a Dive picture) */
+#define VB_ENTRIES 12288 /* 2026-11-06: 4096 before natvbmap (the map's batches: ~600 a Dive picture); 0.0.45: 8192 was full in the
+                         * 0.0.44 log's Destiny Islands (8192 of 8192, ~160 dropped a window) before natvb3's P2 / P3 entries */
 #define VB_BUCKETS 8192
 /* 0.0.31: the second sighting's candidates, a set of 4 ways a key (was one slot a key, 1,024 of them: two runs whose
  * keys share a slot overwrote each other every frame and neither was ever learned; the 0.0.30 Vita log had ~2,300-2,900
@@ -341,6 +342,7 @@ struct KH1NatVb {
      * rgba a hash of sc, flags fmt) */
     const u32 *w4[4];
     u32 sc[4];
+    f32 box[6]; /* 0.0.45 (natvb3): a P2 / P3 entry's positions' bounds (min x y z, max x y z) */
 };
 static KH1NatVb vbe[VB_ENTRIES];
 static s32 vb_bucket[VB_BUCKETS];
@@ -1329,3 +1331,186 @@ int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay) {
         }
     return n == e->ni && KH1_NAT_VB0_NC(e->stub[1][2]) + KH1_NAT_VB0_ND(e->stub[1][2]) == n;
 }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 0.0.45 (natdraw.h "P2 / P3 entries", config natvb3): the fogged map (P2) and the cells' translucent layer (P3) in the
+ * natvbmap arena, their fog and UV scroll left to the vertex shader (vertex.h KH1_VERT_MAP).  Game thread only, as
+ * above, but kh1_nat_fold_map (the GPU thread's) */
+int kh1_natvb3 = 1;
+u32 kh1_natvb3_hits, kh1_natvb3_made, kh1_natvb3_box, kh1_natvb3_not, kh1_natvb3_bad;
+
+void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+    if (!nmat) return;
+    kh1_nat_fold(p, zbuf_lo, xshift16, mats, 1, out);
+    memcpy(out + 16, mats + 16, (nmat - 1) * 64); /* (the fog row and the scroll table: the shader reads them as they are) */
+}
+
+KH1NatVb *kh1_natvb3_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt) {
+    return kh1_natvb0_find(w, nv, prog, sc, 0, fmt);
+}
+
+/* the map form's vertex: P0's (put0) with ST before the scroll, q 1, no F (the shader's), the scroll index in pad[1] */
+static void put3(KH1GpuVert *o, const u32 *v, const u32 *st, u32 fl) {
+    o->x = nf(v[0]);
+    o->y = nf(v[1]);
+    o->z = nf(v[2]);
+    o->s = nf(st[0]);
+    o->t = nf(st[1]);
+    o->q = 1.0f;
+    o->rgba[0] = (u8)v[7];
+    o->rgba[1] = (u8)(v[7] >> 8);
+    o->rgba[2] = (u8)(v[7] >> 16);
+    o->rgba[3] = (u8)(v[7] >> 24);
+    o->f = 0;
+    o->pad[0] = 0x80; /* matrix 0, z not clamped (as P0's) */
+    o->pad[1] = (u8)fl;
+    o->pad[2] = 0;
+}
+
+void kh1_natvb3_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt, const u32 *pay, const u32 (*st)[2],
+                      const u8 *fl) {
+    u32 key, gl, b, j, nc = 0, nd = 0, sh = vb0_sch(sc), pg = VB0_PROG | prog, hf[2];
+    const u32 *v = pay + 12;
+    KH1NatVb *e;
+    KH1GpuVert *gv;
+    u16 *ix;
+    if (!vb_ready || pay[1] != 1 || pay[8 + 2] != nv || nv < 3) return;
+    key = vb_key(w[1], nv, pg, sh, 0, fmt);
+    vb0_hash(w, nv, fmt, 1, hf);
+    if (!vb_seen(key, key ^ hf[0] ^ 3)) return; /* seen twice first, as kh1_natvb0_learn */
+    for (j = 0; j < nv; j++)
+        if (fl[j] > KH1_NAT_MAP_SCROLLS) {
+            kh1_natvb3_not++;
+            return;
+        }
+    for (j = 2; j < nv; j++) {
+        u32 k = vb0_kind(v[j * 8 + 3]);
+        nc += k == 1;
+        nd += k == 2;
+    }
+    nc *= 3;
+    nd *= 3;
+    if (nv > VB_MAX_V || nc > 0xFFF || nd > 0xFFF) {
+        kh1_natvb_big++;
+        return;
+    }
+    gl = (nv * 32 + (nc + nd) * 2 + 31) & ~31u;
+    e = vb_alloc(gl, 2);
+    if (!e) return;
+    e->src = w[1];
+    e->lim = nv;
+    e->prog = pg;
+    e->rgba = sh;
+    e->f = 0;
+    e->flags = fmt;
+    for (j = 0; j < 4; j++) {
+        e->w4[j] = w[j];
+        e->sc[j] = sc[j];
+    }
+    e->nrec = 1;
+    e->nmat = KH1_NAT_MAP_MATS;
+    e->mbody = 0;
+    e->home = 0;
+    e->sk = 4;
+    e->last[0] = e->last[1] = e->last[2] = -1;
+    e->v = gv = (KH1GpuVert *)(void *)(kh1_natvb_mem + e->gpu_off);
+    e->ix = ix = (u16 *)(void *)(kh1_natvb_mem + e->gpu_off + nv * 32);
+    e->stub = &vb_cpu[e->cpu_off];
+    e->msrc = 0;
+    e->skip = 0;
+    e->nskip = 0;
+    e->hf[0] = hf[0];
+    e->hf[1] = hf[1];
+    vb0_hash(w, nv, fmt, 8, e->hs);
+    for (j = 0; j < nv; j++) {
+        KH1GpuVert t;
+        f32 x = nf(v[j * 8]), y = nf(v[j * 8 + 1]), z = nf(v[j * 8 + 2]);
+        put3(&t, v + j * 8, st[j], fl[j]);
+        memcpy(&gv[j], &t, sizeof t); /* one store pass into GPU memory */
+        if (!j || x < e->box[0]) e->box[0] = x;
+        if (!j || y < e->box[1]) e->box[1] = y;
+        if (!j || z < e->box[2]) e->box[2] = z;
+        if (!j || x > e->box[3]) e->box[3] = x;
+        if (!j || y > e->box[4]) e->box[4] = y;
+        if (!j || z > e->box[5]) e->box[5] = z;
+    }
+    nc = 0;
+    for (j = 2; j < nv; j++) { /* the culled list, then the double-sided one: kh1_natvb0_learn's */
+        u32 fw = v[j * 8 + 3];
+        if (vb0_kind(fw) != 1) continue;
+        ix[nc] = (u16)(fw >> 31 ? j - 2 : j - 1);
+        ix[nc + 1] = (u16)(fw >> 31 ? j - 1 : j - 2);
+        ix[nc + 2] = (u16)j;
+        nc += 3;
+    }
+    nd = 0;
+    for (j = 2; j < nv; j++) {
+        if (vb0_kind(v[j * 8 + 3]) != 2) continue;
+        ix[nc + nd] = (u16)(j - 2);
+        ix[nc + nd + 1] = (u16)(j - 1);
+        ix[nc + nd + 2] = (u16)j;
+        nd += 3;
+    }
+    e->nv = nv;
+    e->ni = nc + nd;
+    e->stub[0][0] = pay[8];
+    e->stub[0][1] = pay[9];
+    e->stub[0][2] = nv;
+    e->stub[0][3] = KH1_NAT_VB | 0u << KH1_NAT_VB_SK_SHIFT; /* (the form is the payload's program: KH1_NAT_MAP_PROG) */
+    e->stub[1][0] = (u32)(unsigned long)gv;
+    e->stub[1][1] = (u32)(unsigned long)ix;
+    e->stub[1][2] = nc | nd << 12;
+    e->stub[1][3] = 0;
+    b = key & (VB_BUCKETS - 1);
+    e->next = vb_bucket[b];
+    vb_bucket[b] = (s32)(e - vbe);
+    e->inmap = 1;
+    kh1_natvb3_made++;
+}
+
+u32 kh1_natvb3_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat, const u32 *fog, const u32 (*scroll)[4]) {
+    u32 seq = ++kh1_natvb_seq, k;
+    if (!seq) seq = ++kh1_natvb_seq;
+    ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_MAP_PROG;
+    ob[0][1] = 1;
+    ob[0][2] = KH1_NAT_MAP_MATS;
+    ob[0][3] = 2;
+    memset(ob[1], 0, 16);
+    memcpy(ob[2], e->stub, 32);
+    ob[3][3] = seq;
+    memcpy(ob[4], mat, 64);  /* u_m[0 .. 3] */
+    memcpy(ob[8], fog, 16);  /* u_m[4]: (fa, fb, 0, 0) */
+    memset(ob[9], 0, 16);    /* u_m[5]: scroll index 0, none */
+    for (k = 1; k <= KH1_NAT_MAP_SCROLLS; k++) /* u_m[5 + k]: P3's table at qw 15 + k (P2: none) */
+        if (scroll) memcpy(ob[9 + k], scroll[k - 1], 16);
+        else memset(ob[9 + k], 0, 16);
+    for (k = 10 + KH1_NAT_MAP_SCROLLS; k < 4 + KH1_NAT_MAP_MATS * 4; k++) memset(ob[k], 0, 16);
+    e->seq = seq;
+    kh1_natvb3_hits++;
+    return 4 + KH1_NAT_MAP_MATS * 4;
+}
+
+/* check mode: the entry's vertices through its two lists against pay's (nd_23's, ST before the scroll st, scroll
+ * indices fl) in kh1_nat_tris0's order */
+int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], const u8 *fl) {
+    const u32 *v = pay + 12;
+    u32 nv = pay[10], pass, j, n = 0, k;
+    if (pay[1] != 1 || nv != e->nv) return 0;
+    for (pass = 0; pass < 2; pass++)
+        for (j = 2; j < nv; j++) {
+            u32 c = v[j * 8 + 3], o[3];
+            if (vb0_kind(c) != pass + 1) continue;
+            if (n + 3 > e->ni) return 0;
+            o[0] = !pass && !(c >> 31) ? j - 1 : j - 2;
+            o[1] = !pass && !(c >> 31) ? j - 2 : j - 1;
+            o[2] = j;
+            for (k = 0; k < 3; k++) {
+                KH1GpuVert t;
+                put3(&t, v + o[k] * 8, st[o[k]], fl[o[k]]);
+                if (memcmp(&t, &e->v[e->ix[n + k]], sizeof t)) return 0;
+            }
+            n += 3;
+        }
+    return n == e->ni;
+}
+const f32 *kh1_natvb3_box_of(const KH1NatVb *e) { return e->box; }

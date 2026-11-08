@@ -17,6 +17,11 @@
  *   Status strip        strip=1; live
  *   Restart / Quit      sceAppMgrLoadExec of the app's own eboot / sceKernelExitProcess (unsaved progress is lost)
  *
+ * 0.0.45: two tabs, Main (the list above) and Debug, L / R (or a tap on a tab's name) to go from one to the other:
+ *   Skip movies         skipmovies=1: every movie (the opening, the title's demo, the endings) ends as it opens, as
+ *                       movies=0's stub does, so a new game goes from the title straight to the Dive's first room;
+ *                       live, and turned on while a movie plays it ends that one (host/port/movie.c)
+ *
  * While it is open the game thread waits here, inside its vblank (main.c), after the GS worker and the GPU
  * frame's thread have finished their queues, so the options can change the GS side's parameters and the menu
  * draws the last picture itself.  The sound's threads go on.  Its buttons are kept from the game until all are
@@ -36,6 +41,7 @@
 #include "vgl_ui.h"
 #include "common.h"
 #include "platform/view.h"
+#include "platform/movieplay.h"
 #include "vita.h"
 #include "../../third_party/vita-port-kit/vita/runtime/modmenu/vpk_menu.h"
 
@@ -54,13 +60,30 @@ static volatile int open_; /* the menu is up (display.c draws it) */
 static int sel, dirty, swallow;
 static vita2d_pgf *font;
 
-enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_RESTART, I_QUIT, I_CLOSE, I_N };
+enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_SKIPMOV, I_RESTART, I_QUIT, I_CLOSE, I_N };
 static const char *const names[I_N] = { "Widescreen", "Right stick camera", "Camera up / down", "FPS counter", "Swap circle / cross",
                                         "Rear touch as L2 / R2 / L3 / R3", "Volume", "Frame catch-up", "Renderer",
-                                        "Status strip", "Restart game", "Quit game", "Close" };
+                                        "Status strip", "Skip movies (CGs)", "Restart game", "Quit game", "Close" };
+/* an item's value changes with left / right (the rest are actions) */
+#define I_VALUE(i) ((i) < I_RESTART)
+
+/* 0.0.45: the tabs and their rows, L / R between them */
+enum { T_MAIN, T_DEBUG, T_N };
+static const char *const tab_names[T_N] = { "Main", "Debug" };
+static const signed char tab_rows[T_N][I_N + 1] = {
+    { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_RESTART, I_QUIT, I_CLOSE, -1 },
+    { I_SKIPMOV, I_CLOSE, -1 },
+};
+static int tab, tab_sel[T_N];
+static int rows_of(int t) {
+    int n = 0;
+    while (tab_rows[t][n] >= 0) n++;
+    return n;
+}
 
 /* config.txt's keys the menu writes (the menu's own and main.c's it changes); widescreen= is wide='s other name */
-static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "renderer", "strip" };
+static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "renderer", "strip",
+                                    "skipmovies" };
 #define NKEYS (int)(sizeof keys / sizeof keys[0])
 
 void kh1_vita_menu_init(int *wide, int *late_wait, int *native, int *strip, int gpu_on) {
@@ -79,6 +102,7 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     else if (strcmp(k, "rcaminv") == 0) kh1_vita_rcam_inv = atoi(v);
     else if (strcmp(k, "swapox") == 0) kh1_vita_swap_ox = atoi(v);
     else if (strcmp(k, "reartouch") == 0) kh1_vita_rear_touch = atoi(v);
+    else if (strcmp(k, "skipmovies") == 0) kh1_movie_skip = atoi(v) != 0;
     else if (strcmp(k, "volume") == 0) {
         kh1_vita_volume = atoi(v);
         if (kh1_vita_volume < 0) kh1_vita_volume = 0;
@@ -98,7 +122,8 @@ static void value_of(int k, char *b, int n) {
     case 6: snprintf(b, n, "%d", kh1_vita_volume); break;
     case 7: snprintf(b, n, "%d", *p_late); break;
     case 8: snprintf(b, n, "%s", *p_native ? "native" : "gs"); break;
-    default: snprintf(b, n, "%d", *p_strip); break;
+    case 9: snprintf(b, n, "%d", *p_strip); break;
+    default: snprintf(b, n, "%d", kh1_movie_skip); break;
     }
 }
 
@@ -182,6 +207,10 @@ static void change(int i, int dir) {
         *p_strip = !*p_strip;
         kh1_vita_display_mode(*p_wide, *p_strip);
         break;
+    case I_SKIPMOV:
+        kh1_movie_skip = !kh1_movie_skip;
+        kh1_vita_log("kh1-vita: menu: skipmovies=%d\n", kh1_movie_skip);
+        break;
     case I_RESTART:
         if (dirty) save();
         kh1_vita_log("kh1-vita: menu: restart\n");
@@ -214,6 +243,7 @@ static const char *shown_value(int i, char *b, int n) {
         snprintf(b, n, "%s%s", *p_native ? "Native" : "GS path", *p_native != native_at_start ? " (after restart)" : "");
         return b;
     case I_STRIP: return *p_strip ? "On" : "Off";
+    case I_SKIPMOV: return kh1_movie_skip ? "On" : "Off";
     case I_RESTART: return *p_native != native_at_start ? "Applies the renderer" : "Unsaved progress is lost";
     case I_QUIT: return "Unsaved progress is lost";
     default: return "Start / Triangle";
@@ -225,7 +255,10 @@ static const char *shown_value(int i, char *b, int n) {
 #define PW 660
 #define TOP 16
 #define ROW 33
-#define RY(i) (TOP + 54 + (i) * ROW)
+#define TABH 34 /* 0.0.45: the tabs' strip under the title */
+#define RY(i) (TOP + 54 + TABH + (i) * ROW)
+#define TABW 140
+#define TABX(t) (PX + 20 + (t) * (TABW + 8))
 
 /* one tap: a touch let go within 0.6 s, moved under 40 px (front touch's 1920 x 1088 halved); vita-port-kit's tap
  * detector (docs/vita-port-kit.md), a second finger allowed, as before.  A poll where the panel cannot be read
@@ -268,6 +301,7 @@ void kh1_vita_menu_run(void (*redraw)(void)) {
     open_ = 1;
     while (open_) {
         unsigned int b, press;
+        int nr = rows_of(tab), it;
         if (sceCtrlPeekBufferPositive(0, &c, 1) < 0) c.buttons = 0;
         b = c.buttons;
         press = b & ~old;
@@ -279,24 +313,40 @@ void kh1_vita_menu_run(void (*redraw)(void)) {
             held_for = 0;
         }
         old = b;
-        if (press & SCE_CTRL_UP) sel = (sel + I_N - 1) % I_N;
-        if (press & SCE_CTRL_DOWN) sel = (sel + 1) % I_N;
-        if (press & SCE_CTRL_LEFT && sel < I_RESTART) change(sel, -1);
-        if (press & SCE_CTRL_RIGHT && sel < I_RESTART) change(sel, 1);
-        if (press & (SCE_CTRL_CIRCLE | SCE_CTRL_CROSS)) change(sel, 1);
+        if (press & (SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER)) { /* 0.0.45: the tabs, each keeping its row */
+            tab_sel[tab] = sel;
+            tab = (tab + (press & SCE_CTRL_LTRIGGER ? T_N - 1 : 1)) % T_N;
+            sel = tab_sel[tab];
+            nr = rows_of(tab);
+        }
+        if (press & SCE_CTRL_UP) sel = (sel + nr - 1) % nr;
+        if (press & SCE_CTRL_DOWN) sel = (sel + 1) % nr;
+        it = tab_rows[tab][sel];
+        if (press & SCE_CTRL_LEFT && I_VALUE(it)) change(it, -1);
+        if (press & SCE_CTRL_RIGHT && I_VALUE(it)) change(it, 1);
+        if (press & (SCE_CTRL_CIRCLE | SCE_CTRL_CROSS)) change(it, 1);
         if (press & (SCE_CTRL_START | SCE_CTRL_TRIANGLE)) open_ = 0;
         if (tap(&x, &y)) {
-            int i = (y - RY(0) + 8) / ROW;
-            if (x < PX || x >= PX + PW || y < TOP || y >= RY(I_N) + 8) open_ = 0;
-            else if (y >= RY(0) - 8 && i >= 0 && i < I_N) {
+            int i = (y - RY(0) + 8) / ROW, t;
+            if (x < PX || x >= PX + PW || y < TOP || y >= RY(nr) + 8) open_ = 0;
+            else if (y >= TOP + 54 && y < TOP + 54 + TABH) { /* a tab's name */
+                for (t = 0; t < T_N; t++)
+                    if (x >= TABX(t) && x < TABX(t) + TABW && t != tab) {
+                        tab_sel[tab] = sel;
+                        tab = t;
+                        sel = tab_sel[tab];
+                    }
+            } else if (y >= RY(0) - 8 && i >= 0 && i < nr) {
                 sel = i;
-                change(i, x < PX + PW / 3 && i < I_RESTART ? -1 : 2);
+                it = tab_rows[tab][i];
+                change(it, x < PX + PW / 3 && I_VALUE(it) ? -1 : 2);
             }
         }
         redraw();
         sceDisplayWaitVblankStart();
     }
     if (dirty) save();
+    if (kh1_movie_skip) kh1_movie_skip_now(); /* 0.0.45: a movie playing under the menu ends as it closes */
     swallow = 1;
     kh1_vita_log("kh1-vita: menu: closed\n");
 }
@@ -328,7 +378,7 @@ static void fps_osd(void) {
 /* display.c's draw, inside vita2d's open scene after the picture: the FPS counter, and the menu while it is up */
 void kh1_vita_menu_draw(void) {
     char b[64];
-    int i;
+    int i, t, nr = rows_of(tab);
     if (!kh1_vita_fps_osd && !open_) return;
     if (!font) { /* the system font (ScePgf) */
         static int tried;
@@ -343,16 +393,25 @@ void kh1_vita_menu_draw(void) {
     if (kh1_vita_fps_osd) fps_osd();
     if (!open_) return;
     vita2d_draw_rectangle(0.0f, 0.0f, 960.0f, 544.0f, RGBA8(0, 0, 0, 110));
-    vita2d_draw_rectangle((float)PX, (float)TOP, (float)PW, (float)(RY(I_N) - TOP + 8), RGBA8(16, 20, 40, 235));
+    vita2d_draw_rectangle((float)PX, (float)TOP, (float)PW, (float)(RY(nr) - TOP + 8), RGBA8(16, 20, 40, 235));
     vita2d_draw_rectangle((float)PX, (float)TOP, (float)PW, 3.0f, RGBA8(250, 200, 60, 255));
     vita2d_pgf_draw_text(font, PX + 20, TOP + 34, RGBA8(250, 210, 90, 255), 1.1f, "kh1-decomp options");
     vita2d_pgf_draw_text(font, PX + PW - 190, TOP + 32, RGBA8(150, 150, 170, 255), 0.75f, "game paused");
-    for (i = 0; i < I_N; i++) {
-        const char *v = shown_value(i, b, sizeof b);
-        unsigned int col = i >= I_RESTART ? RGBA8(200, 200, 215, 255) : RGBA8(235, 235, 245, 255);
+    for (t = 0; t < T_N; t++) { /* 0.0.45: the tabs, L / R */
+        int w = vita2d_pgf_text_width(font, 0.95f, tab_names[t]);
+        vita2d_draw_rectangle((float)TABX(t), (float)(TOP + 56), (float)TABW, (float)(TABH - 6),
+                              t == tab ? RGBA8(250, 200, 60, 255) : RGBA8(40, 48, 80, 255));
+        vita2d_pgf_draw_text(font, TABX(t) + (TABW - w) / 2, TOP + 56 + 21, t == tab ? RGBA8(20, 20, 30, 255) : RGBA8(200, 205, 225, 255),
+                             0.95f, tab_names[t]);
+    }
+    vita2d_pgf_draw_text(font, PX + PW - 150, TOP + 56 + 21, RGBA8(150, 150, 170, 255), 0.75f, "L / R: tabs");
+    for (i = 0; i < nr; i++) {
+        int it = tab_rows[tab][i];
+        const char *v = shown_value(it, b, sizeof b);
+        unsigned int col = !I_VALUE(it) ? RGBA8(200, 200, 215, 255) : RGBA8(235, 235, 245, 255);
         int w, y = RY(i);
         if (i == sel) vita2d_draw_rectangle((float)PX + 8, (float)(y - 8), (float)PW - 16, (float)ROW - 2, RGBA8(60, 80, 150, 255));
-        vita2d_pgf_draw_text(font, PX + 24, y + 18, col, 1.0f, names[i]);
+        vita2d_pgf_draw_text(font, PX + 24, y + 18, col, 1.0f, names[it]);
         w = vita2d_pgf_text_width(font, 0.9f, v);
         vita2d_pgf_draw_text(font, PX + PW - 24 - w, y + 18, i == sel ? RGBA8(255, 225, 120, 255) : RGBA8(160, 190, 255, 255), 0.9f, v);
     }
