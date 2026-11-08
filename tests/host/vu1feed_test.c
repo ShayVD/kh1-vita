@@ -7,6 +7,15 @@
 #include <time.h>
 #include "common.h"
 #include "../../host/port/vu1.c"
+/* 2026-11-08: natdraw.c's natvb names vu1.c's native paths use (natgrid's natvbmap since 0.0.30, natone's gate): the
+ * cache off here, never reached (kh1_vu1_draw is not set) */
+int kh1_natvb, kh1_natvb_map;
+u32 kh1_natvb0_bad;
+KH1NatVb *kh1_natvb0_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt) { return 0; }
+int kh1_natvb0_same(KH1NatVb *e) { return 0; }
+u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat) { return 0; }
+void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt, const u32 *pay) {}
+int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay) { return 1; }
 
 int atoi(const char *);
 

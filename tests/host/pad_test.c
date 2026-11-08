@@ -30,6 +30,16 @@ VmRec D_0038D170[2];
 s32 D_0039A570 = 2;
 static unsigned long frame;
 unsigned long kh1_host_frame(void) { return frame; }
+/* 2026-11-08: the game's state pad.c's script steps read (waitcard / waitslots / waittitle, the collision dump, the
+ * summon step): none of those steps is in this test's scripts, so a card port never seen, no screen and no summon */
+struct { s32 x0; u8 pad[12]; } D_00425C28[1] = { { 3 } };
+s32 D_006437DC, D_002BC07C, D_002A6258;
+u8 kh1_memmap[0x900000];
+u8 *D_002A6238, *D_002A624C;
+s32 D_00304B00[6];
+const char *PlatOvlCurrent(void) { return 0; }
+s32 func_0013a910(s32 n) { (void)n; return 0; }
+void func_0013bb60(void *o, s32 n) { (void)o; (void)n; }
 
 static int fails, checks;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("pad_test: %s\n", name); fails++; } } while (0)

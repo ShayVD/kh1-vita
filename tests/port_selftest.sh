@@ -135,6 +135,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1owe_test" "$ROOT/tests/host/vu1owe_test.c" -lm
   "$W/vu1owe_test" > "$W/vu1owe.log" || { cat "$W/vu1owe.log"; exit 1; }
   tail -n 1 "$W/vu1owe.log"
+  # 2026-11-08: natone's chains handed over as one (vu1.c kh1_vu1_bdraw) against the same chains packet by packet
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_VU1_TR -I"$ROOT/tests/host/vu1chain" -I"$ROOT/include" \
+      -I"$ROOT/host/include" -o "$W/vu1one_test" "$ROOT/tests/host/vu1one_test.c" -lm
+  "$W/vu1one_test" > "$W/vu1one.log" || { cat "$W/vu1one.log"; exit 1; }
+  tail -n 1 "$W/vu1one.log"
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
   if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
