@@ -309,7 +309,9 @@ void kh1_natvb_publish(u32 seq) {
  * of dh00_03's map batches a 2 s window missing that way, every frame the same ones) */
 #define VB_CSETS 2048u
 #define VB_CWAYS 4u
-#define VB_CPU_QW (128u * 1024) /* 2 MiB of stub records and plans */
+#define VB_CPU_QW (256u * 1024) /* 4 MiB of stub records and plans.  0.0.37: 2 MiB was the limit in the 0.0.36 log (every
+                                 * failed allocation lacked CPU room, at 7.5-11.5 of the 16 MiB of GPU room in use; the
+                                 * Dive event eventse/dh_003 ~7,000 misses a window, none made); 2 MiB served ~7.5 */
 #define VB_MAX_V 1024           /* strip vertices an entry holds (a run is at most VU1's 1024 qwords) */
 #define VB_MAX_I 3072
 
