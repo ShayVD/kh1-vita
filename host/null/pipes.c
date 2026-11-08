@@ -346,6 +346,7 @@ static KH1CmdRec *recorder(void) {
         tex->ver = kh1_pipes_texver ? kh1_gsmem_tex_ver : 0; /* 2026-11-03: nor one on the same pages' version */
         tex->same = kh1_pipes_texver ? kh1_gsmem_tex_raw_same : 0; /* and the words compared where they lie */
         tex->sig = kh1_pipes_texver >= 2 ? kh1_gsmem_tex_sig : 0; /* and texver=2: the blocks' content hashes */
+        kh1_texcache_clock = kh1_vu1_clock; /* 0.0.46: the lookups' time by path (the watchdog's) */
         tex->ver_check = getenv("KH1_HOST_TEXVERCHECK") != 0; /* the host's check of each version hit */
         kh1_gsmem_xfer_hook = on_xfer;
         kh1_gsmem_clut_hook = on_clut;

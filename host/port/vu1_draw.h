@@ -1174,6 +1174,28 @@ static int nd3_box_in(const f32 *bx) {
     }
     return 1;
 }
+/* 0.0.46: 1 when every one of the batch's nv positions (V4-32 at p) passes nd_23_build's own test (w > 0, inside both
+ * z planes, the screen w > 0), the same arithmetic: the 0.0.45 log's Destiny Islands had ~35 % of the found entries
+ * drawn by the CPU for their box, whose corners were outside where no vertex was */
+static int nd3_verts_in(const u32 *p, u32 nv) {
+    f32 cm[4][4], sw[4];
+    u32 k, j;
+    for (k = 0; k < 4; k++) {
+        sw[k] = fin(vf[1 + k][3]);
+        for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
+    }
+    for (j = 0; j < nv; j++, p += 4) {
+        f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), cx, cy, cz, cw, ws;
+        cx = ((cm[0][0] * x + cm[1][0] * y) + cm[2][0] * z) + cm[3][0];
+        cy = ((cm[0][1] * x + cm[1][1] * y) + cm[2][1] * z) + cm[3][1];
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        ws = ((sw[0] * cx + sw[1] * cy) + sw[2] * cz) + sw[3] * cw;
+        if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) return 0;
+    }
+    return 1;
+}
+u32 kh1_natvb3_vert; /* 0.0.46: hits whose box failed but whose vertices passed */
 static int nd_23(u32 pc, int p3) {
     const NcUp *e[4];
     u32 (*ob)[4], n = 0, tw = 0, why = 0, idle = p3 ? 0x83 : 0x51;
@@ -1190,7 +1212,7 @@ static int nd_23(u32 pc, int p3) {
         if (nv && nv <= e[1]->num && nv <= e[2]->num && nv <= e[3]->num &&
             (ce = kh1_natvb3_find(w, nv, p3 ? 3 : 2, vf[27], fmt)) != 0 && kh1_natvb0_same(ce)) {
             learn = 0;
-            if (nd3_box_in(kh1_natvb3_box_of(ce))) {
+            if (nd3_box_in(kh1_natvb3_box_of(ce)) || (nd3_verts_in(w[1], nv) && ++kh1_natvb3_vert)) {
                 f32 m[4][4];
                 u32 fog[4];
                 fog[0] = fo(fin(vf[p3 ? 30 : 12][3]));

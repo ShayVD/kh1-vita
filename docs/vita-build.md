@@ -175,7 +175,7 @@ A tap in the middle of the front touch screen (the middle third each way, let go
 opens the port's options (host/vita/menu.c). The PS2 had no touch screen, so the game never reads the front one.
 D-pad up / down picks a row, left / right / circle / cross change it, Start or Triangle closes; on the screen a tap
 on a row changes it (its left third steps back) and a tap outside the panel closes. Closing writes config.txt: each
-key the menu owns (`wide rcam rcaminv fps swapox reartouch volume latewait renderer strip skipmovies`) is rewritten in
+key the menu owns (`wide rcam rcaminv fps swapox reartouch volume latewait renderer strip skipmovies distart`) is rewritten in
 place, every other line (comments included) kept as it was.
 
 0.0.45: the menu has two tabs, **Main** (the rows below but the last) and **Debug**, and L / R (or a tap on a tab's
@@ -195,6 +195,7 @@ name) go from one to the other; each tab keeps its selected row.
 | Status strip | `strip=1` | yes |
 | Restart game / Quit game | | sceAppMgrLoadExec("app0:eboot.bin") / exit; unsaved progress is lost |
 | Debug tab: Skip movies (CGs) | `skipmovies=1` | yes: every movie (the opening, the title's demo, the endings) ends as it opens, as `movies=0`'s stub does, so a new game goes from the title straight to the Dive's first room; turned on while a movie plays, that movie ends when the menu closes (host/port/movie.c `kh1_movie_skip_now`) |
+| Debug tab: Destiny Islands: debug choice scenario | `distart=1` | from the next boot (the tab's Restart game applies it): the game plays itself from the title through the Dive (sword kept, shield given up) into the Destiny Islands room, ~15 minutes, then hands over the controls (main.c `di_start`, tests/host/pads/di_start.txt) |
 
 How the pause works: main.c's vblank (`kh1_host_vblank`) polls the tap once a frame; on one it waits for the GS
 worker, the recorder and the GPU frame's thread to finish their queues (`menu_pause`), then the game thread stays in

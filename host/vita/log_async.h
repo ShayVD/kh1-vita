@@ -6,4 +6,5 @@ int kh1_log_async_start(int prio, int cpu_mask); /* 1 once the writer runs */
 void kh1_log_async_sync(void);                  /* what is queued, written */
 int kh1_log_async_drain(void);
 unsigned kh1_log_async_queued(void);
+int kh1_log_async_thread(void); /* the writer's thread id, -1 none */
 #endif

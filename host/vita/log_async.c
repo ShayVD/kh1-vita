@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "log_async.h"
+#ifndef KH1_LOG_ASYNC_TEST
+#include "../../third_party/vita-port-kit/vita/runtime/log/vpk_log.h"
+#endif
 
 void vpk_log_write_now(const void *buf, int n);
 
@@ -21,6 +24,8 @@ static char ring[RING];
 static volatile unsigned head, tail; /* bytes put and written so far (head under the lock, tail the writer's) */
 static volatile unsigned dropped, dropped_lines;
 static int on;
+static int writer_id = -1;
+int kh1_log_async_thread(void) { return writer_id; }
 
 #ifdef KH1_LOG_ASYNC_TEST
 void kh1_log_async_test_lock(int on);
@@ -110,7 +115,11 @@ int kh1_log_async_start(int prio, int cpu_mask) {
         made = 1;
     }
     t = sceKernelCreateThread("kh1_log", writer, prio, 0x4000, 0, cpu_mask, 0);
-    if (t < 0) return 0;
+    if (t < 0) {
+        vpk_log("kh1-vita: logasync: no writer thread (0x%08x, priority 0x%x, cores 0x%x)\n", (unsigned)t, prio, cpu_mask);
+        return 0;
+    }
+    writer_id = t;
     if (sceKernelStartThread(t, 0, 0) < 0) return 0;
     on = 1;
     vpk_log_sink = sink;

@@ -14,6 +14,8 @@ gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_batch_test.c" "$ROOT/host/vita/log_batch.c" -o "$W/log_batch_test"
 "$W/log_batch_test"
+# 0.0.46: the menu's Destiny Islands start: its C string (host/vita/di_start.h) is tests/host/pads/di_start.txt
+python3 -I "$ROOT/tools/vita/embed_pad.py" --check
 # 0.0.45: the log's ring (host/vita/log_async.c): lines in order, written by the drain only, a full ring's drops counted.
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_async_test.c" "$ROOT/host/vita/log_async.c" -o "$W/log_async_test"

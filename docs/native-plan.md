@@ -1634,6 +1634,44 @@ entries made, batches outside the z planes); `vu1 programs: P3` and `grid chains
 window. If anything on the map's translucent layer (water, foliage, fog) looks wrong, `natvb3=0` puts the CPU's path
 back.
 
+### The 0.0.45 log, and 0.0.46: fixes, the Destiny Islands start, the next targets measured
+
+**The 0.0.45 log.**
+- **natvb3 works:** in the Dive's rooms and `dh00_03` P2 / P3 batches come from entries (6,222 in a Destiny Islands
+  window), P3's game-thread time per batch fell ~25 -> ~18 us, and no glitches were seen.
+- **Bug 1, `logasync=1: no writer thread`:** the thread's priority was `0x10000100 + 0xB0`, but that base is the default
+  priority (0xA0) and the offset relative, so 0x150 was out of range. The hitch after the console's sleep came back
+  (two windows at 4-7 pictures/s, the log 1.2-3.1 s a window). 0.0.46 uses `+ 0x10` (0xB0) and logs a failure's code.
+- **Bug 2 (a limit, not wrong output):** 3,301 of ~9,500 found P2 / P3 entries a window were drawn by the CPU because
+  their box failed the z planes' test even where no vertex did. 0.0.46 tests the batch's own positions then
+  (`nd3_verts_in`, nd_23_build's arithmetic exactly) before giving it back; the `natvb3=` line counts those hits.
+- **Destiny Islands still 10-21 pictures/s,** but the windows are not comparable run to run: the user stood elsewhere
+  (P0's grid 1,209 batches a picture against 418 in the 0.0.44 run). Hence the start below.
+- **The next targets, what the log shows:**
+  - GS worker: texture lookups 382 ms a window (the cache's get 344, ~45 us a lookup that misses the hint, against
+    ~140 us in 0.0.44); the image stream `w_block` ~570 ms (2.3 M image qwords, nearly all the same bytes:
+    "other same bytes" ~20 MB in 249 ms, from kept blocks ~19 MB in 98 ms).
+  - GPU thread: ~14,200 draws a window at ~24 us each in vitaGL (`draw 300 ms`, the parts' `draws 337`). ~360 a picture
+    are P3's: the layer's texture alternates between cells and it is translucent, so it cannot be grouped as phase 4
+    did. vitaGL patches the vertex program and rebuilds the attribute descriptors on every draw (built without
+    `HAVE_VERTEX_LAYOUT_CACHE`), copies the whole uniform buffer (u_m[128], ~2 KiB) on each draw with a changed
+    uniform (~8,000 a window), and its `glDrawElementsBaseVertex` does not apply the base, so a stream cannot be
+    moved without a fork change.
+
+**0.0.46.**
+- The two fixes above.
+- **The menu's Debug tab, "Destiny Islands: debug choice scenario"** (`distart=1`, from the next boot; the tab's
+  Restart game applies it): the boot plays `tests/host/pads/di_start.txt` (embedded as host/vita/di_start.h,
+  tools/vita/embed_pad.py; the selftest checks they agree): `dive_en.txt`'s route with waittitle / waitplayer, the
+  SHIELD given up instead of the staff (its pedestal at (-500, -300), the staff's mirrored), up to the islanders' room
+  (~29,000 frames, real time), then pad.c's new `end` line gives the Vita's controls back. The same route each run, so
+  the room's windows compare. Not checked on a disc: the host has no PT-BR build, and the PT-BR disc is the English
+  one with its text changed, so the route's places are dive_en.txt's.
+- **attrfast=1:** when only a cached draw's vertex offset changes (same variant and buffer), only the attribute
+  pointers are set, not the 11 enables / disables (~12,800 sets a window); the `vertex attributes` line counts them.
+- **The texture cache's get timed by path** (texcache.c `kh1_texcache_us`): the log's `texture cache's get by path:`
+  line says which path (hinted stamp hit, stamp scan, version, signature, raw words, decode) the ~45 us go to.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

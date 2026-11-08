@@ -220,7 +220,7 @@ int main(void) {
         tpc1 = tpc;
         q48 = mem[48][1];
         runs++;
-        inside = box_inside();
+        inside = box_inside() || nd3_verts_in(pos[0], nv); /* (0.0.46: the vertices' own test when the box fails) */
         elig = ref[0][1] == 1 && maxfl <= KH1_NAT_MAP_SCROLLS && inside;
         eligible += elig;
         crossing += ref[0][1] != 1;
@@ -277,7 +277,8 @@ int main(void) {
             }
         }
     }
-    printf("vu1p23vb: %u batches, %u cacheable, %u hits, %u clipped at a z plane, %u never kept (a scroll flag past 16), "
-           "%u mutations, %u F one level off, %u differ\n", runs, eligible, hit, crossing, kh1_natvb3_not, mut, off1, bad);
+    printf("vu1p23vb: %u batches, %u cacheable (%u by their vertices, the box outside), %u hits, %u clipped at a z plane, %u "
+           "never kept (a scroll flag past 16), %u mutations, %u F one level off, %u differ\n", runs, eligible, kh1_natvb3_vert,
+           hit, crossing, kh1_natvb3_not, mut, off1, bad);
     return bad != 0 || !hit || hit != eligible || !crossing || !mut;
 }

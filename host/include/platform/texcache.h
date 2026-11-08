@@ -19,6 +19,12 @@
  * the target and gets 0 back (counted in targets).  Not part of the PS2 build. */
 #ifndef KH1_PS2
 #define KH1_TEXCACHE_SLOTS  128
+/* 0.0.46: kh1_texcache_get's time by the path that answered (when kh1_texcache_clock is set, microseconds): 0 the hinted
+ * stamp hit, 1 the stamp scan (and targets / too big), 2 the content version, 3 the blocks' signature, 4 the raw words
+ * (read and compared), 5 the decode (the texels read, hashed, compared or stored) */
+#define KH1_TEXCACHE_PATHS 6
+extern u32 (*kh1_texcache_clock)(void);
+extern u32 kh1_texcache_us[KH1_TEXCACHE_PATHS];
 #define KH1_TEXCACHE_TEXELS (4u << 20) /* texels kept at most (16 MB); a 1024 x 1024 texture is 1M */
 
 typedef struct {

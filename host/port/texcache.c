@@ -101,6 +101,19 @@ static void keep_sig(KH1TexSlot *s, u32 has, const u32 *sig) {
  * window), nearly all stamp hits: the scan reads every slot's key, ~256 cache lines its image streams have evicted.
  * A layout's last slot is kept by a hash of its TEX0 and tried first, each path's own test on it; the scans stay
  * for the rest.  The answer is the scan's: at most one slot holds a layout's stamp (a hit would have found it) */
+/* 0.0.46: the lookups' time by the path that answered them (texcache.h kh1_texcache_us), when the caller gives a clock */
+u32 (*kh1_texcache_clock)(void);
+u32 kh1_texcache_us[KH1_TEXCACHE_PATHS];
+static u32 tc_t;
+#define TC_START() (tc_t = kh1_texcache_clock ? kh1_texcache_clock() : 0)
+#define TC_CHARGE(k)                                                                                                     \
+    do {                                                                                                                 \
+        if (kh1_texcache_clock) {                                                                                        \
+            u32 t_ = kh1_texcache_clock();                                                                               \
+            kh1_texcache_us[k] += t_ - tc_t;                                                                             \
+            tc_t = t_;                                                                                                   \
+        }                                                                                                                \
+    } while (0)
 static u32 hint_of(u32 lo, u32 hi) { return (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 24; }
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                                int *decoded);
@@ -108,6 +121,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
                             int *decoded) {
     u32 h = hint_of(lo, hi & 3), e = c->hint[h];
     const u32 *t;
+    TC_START();
     if (e && !target) { /* the stamp hit, tried on the hinted slot */
         KH1TexSlot *s = &c->slot[e - 1];
         u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
@@ -120,6 +134,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             c->stamp_hits++;
             c->hint_hits++;
             c->last = (s32)(e - 1);
+            TC_CHARGE(0);
             return s->tex;
         }
     }
@@ -141,10 +156,12 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     c->use++;
     if (target) {
         c->targets++;
+        TC_CHARGE(1);
         return 0;
     }
     if (tw > 10 || th > 10) {
         c->full++;
+        TC_CHARGE(1);
         return 0;
     }
     n = 1u << tw << th;
@@ -156,9 +173,11 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->use = c->use;
             c->stamp_hits++;
             c->last = (s32)(s - c->slot);
+            TC_CHARGE(1);
             return s->tex;
         }
     }
+    TC_CHARGE(1);
     /* 2026-11-03: no store has reached the pages since an entry of this layout was seen: its bytes are theirs */
     ver = c->ver ? c->ver(lo, hi) : 0;
     for (j = 0; ver && j < KH1_TEXCACHE_SLOTS; j++) {
@@ -174,9 +193,11 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             c->hash_hits++;
             c->ver_hits++;
             c->last = (s32)(s - c->slot);
+            TC_CHARGE(2);
             return s->tex;
         }
     }
+    TC_CHARGE(2);
     /* 2026-11-03: the blocks' hashes, when an entry of this layout last saw the same ones */
     if (c->sig && (has_sig = c->sig(lo, hi, sig)) != 0)
         for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
@@ -194,9 +215,11 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 c->hash_hits++;
                 c->sig_hits++;
                 c->last = (s32)(s - c->slot);
-            return s->tex;
+                TC_CHARGE(3);
+                return s->tex;
             }
         }
+    TC_CHARGE(3);
     /* session 142: the pages' raw words, when an entry of this layout last saw the same ones; 2026-11-03: compared
      * where they lie when the caller can (c->same), copied only for an entry that keeps them */
     nraw = 0;
@@ -212,6 +235,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             c->hash_hits++;
             c->raw_hits++;
             c->last = (s32)(s - c->slot);
+            TC_CHARGE(4);
             return s->tex;
         }
     }
@@ -229,9 +253,11 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             c->hash_hits++;
             c->raw_hits++;
             c->last = (s32)(s - c->slot);
+            TC_CHARGE(4);
             return s->tex;
         }
     }
+    TC_CHARGE(4);
     read(lo, hi, c->scratch, ctx);
     h = fnv(c->scratch, n);
     c->hashed += n;
@@ -247,12 +273,14 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             c->hash_hits++;
             keep_raw(s, c->rawbuf, nraw);
             c->last = (s32)(s - c->slot);
+            TC_CHARGE(5);
             return s->tex;
         }
     }
     s = take(c, n);
     if (!s) {
         c->full++;
+        TC_CHARGE(5);
         return 0;
     }
     s->lo = lo;
@@ -273,5 +301,6 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     c->decoded += n;
     *decoded = 1;
     c->last = (s32)(s - c->slot);
+    TC_CHARGE(5);
     return s->tex;
 }

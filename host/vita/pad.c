@@ -103,6 +103,18 @@ unsigned int kh1_vita_buttons(void) {
 }
 
 extern const char *kh1_vita_pad_script; /* host/null/pad.c */
+int kh1_null_pad_ended(void);           /* host/null/pad.c: the script reached its end line */
+void kh1_vita_log(const char *fmt, ...);
+unsigned long kh1_host_frame(void);
+/* 0.0.46: a script that reached its end line hands the controls to the Vita's own */
+static int script_on(void) {
+    if (kh1_vita_pad_script && kh1_null_pad_ended()) {
+        kh1_vita_log("kh1-vita: pad script %s ended at frame %lu: the Vita's controls from here\n", kh1_vita_pad_script,
+                     kh1_host_frame());
+        kh1_vita_pad_script = 0;
+    }
+    return kh1_vita_pad_script != 0;
+}
 int kh1_script_PadGetState(int socket);
 int kh1_script_PadGetButtonProfile(int socket, void *profile);
 int kh1_script_PadRead(int socket, u8 *data);
@@ -111,11 +123,11 @@ int PlatDbcInit(void) { return 0; }
 int PlatPadInit(int mode) { return 0; }
 int PlatPadCreateSocket(void *param, void *addr) { return 0; }
 /* the Vita's own controls are always in: stable */
-int PlatPadGetState(int socket) { return kh1_vita_pad_script ? kh1_script_PadGetState(socket) : 1; }
+int PlatPadGetState(int socket) { return script_on() ? kh1_script_PadGetState(socket) : 1; }
 /* a DualShock 2's: every digital button and both sticks */
 int PlatPadGetButtonProfile(int socket, void *profile) {
     u8 *p = profile;
-    if (kh1_vita_pad_script) return kh1_script_PadGetButtonProfile(socket, profile);
+    if (script_on()) return kh1_script_PadGetButtonProfile(socket, profile);
     p[0] = p[1] = p[2] = p[3] = 0xFF;
     return 4;
 }
@@ -124,7 +136,7 @@ int PlatPadRead(int socket, u8 *data) {
     u8 stick[4];
     unsigned int b;
     kh1_vita_pad_reads++;
-    if (kh1_vita_pad_script) {
+    if (script_on()) {
         free_x = free_y = 0;
         return kh1_script_PadRead(socket, data);
     }

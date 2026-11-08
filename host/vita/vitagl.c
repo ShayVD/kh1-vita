@@ -1021,12 +1021,28 @@ static void stencil(u32 mode) {
     } else
         glDisable(GL_STENCIL_TEST);
 }
+int kh1_vita_attrfast = 1; /* 0.0.46: config.txt attrfast=0 sets every array again on an offset change */
+u32 kh1_vita_attr_fast;
 static void attributes(u32 vi, u32 offset, GLuint vbo) {
     KH1VtxAttr a[KH1_VTX_ATTRS];
     u32 i, n, stride = kh1_vertex_stride(vi);
     if (kh1_vita_attrcache) {
         if (vi == st_avi && offset == st_aoff && vbo == st_avbo) {
             kh1_vita_attr_kept++;
+            return;
+        }
+        if (vi == st_avi && vbo == st_avbo && kh1_vita_attrfast) {
+            /* 0.0.46: only the offset moved (a cached run's entry elsewhere in natvb's memory): the same arrays stay
+             * enabled, so only their pointers are set (the 0.0.45 log: ~12,800 sets a Destiny Islands window, each with
+             * 11 enables / disables before) */
+            st_aoff = offset;
+            kh1_vita_attr_set++;
+            kh1_vita_attr_fast++;
+            n = kh1_vertex_attrs(vi, a);
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            for (i = 0; i < n; i++)
+                glVertexAttribPointer(i, a[i].count, a[i].format == KH1_VFMT_F32 ? GL_FLOAT : GL_UNSIGNED_BYTE,
+                                      a[i].format == KH1_VFMT_U8N, stride, (const void *)(offset + a[i].offset));
             return;
         }
         st_avi = vi;

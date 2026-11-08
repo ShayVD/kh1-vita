@@ -149,6 +149,8 @@
  *                             thread of its own on core 3 writes them (log_async.c: after the console's sleep a write took
  *                             ~0.4 s and the game thread's lines hitched it)
  *       skipmovies=1          0.0.45 (the menu's Debug tab): every movie ends as it opens (movies=0's stub, live)
+ *       distart=1             0.0.46 (the menu's Debug tab): the boot plays di_start.txt into the Destiny Islands room
+ *                             (sword kept, shield given up), then hands over the controls (pad.c's end line)
  *       natvb13=0             P13's runs parsed every frame (the host's default; the Vita's until 0.0.28)
  *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
  *                             no frame-rate gain in the 2026-11-06 Vita A/B, draws a window ~1.8x)
@@ -720,13 +722,17 @@ static int watchdog(SceSize args, void *argp) {
                             kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws, kh1_vita_snap_n, kh1_vita_snap_kept,
                             kh1_vita_snap_us, kh1_vita_snap_gpu;
                         extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup, kh1_vita_snapreuse, kh1_vita_snapgpu;
-                        static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0, sn0, sk0, su0, sg0;
+                        static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0, sn0, sk0, su0, sg0, af0;
+                        extern u32 kh1_vita_attr_fast; /* 0.0.46: of the sets, only the pointers (attrfast=1) */
+                        extern int kh1_vita_attrfast;
                         vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d); CLUT readbacks %u read, "
-                             "%u kept (rbcache=%d); vertex attributes %u set, %u kept (attrcache=%d); native matrices %u set, "
+                             "%u kept (rbcache=%d); vertex attributes %u set (%u only their pointers, attrfast=%d), %u kept "
+                             "(attrcache=%d); native matrices %u set, "
                              "%u kept (matdedup=%d); %u draws with a uniform upload; target snapshots %u copied (%u ms), %u kept "
                              "(snapreuse=%d), %u by a scene break (snapgpu=%d: 2 copied by the GPU)\n", line, kh1_vita_tex_kib - tk0,
                              kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
-                             kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_kept - ak0,
+                             kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_fast - af0,
+                             kh1_vita_attrfast, kh1_vita_attr_kept - ak0,
                              kh1_vita_attrcache, kh1_vita_mat_set - ms0, kh1_vita_mat_kept - mk0, kh1_vita_matdedup,
                              kh1_vita_uni_draws - ud0, kh1_vita_snap_n - sn0, (kh1_vita_snap_us - su0) / 1000,
                              kh1_vita_snap_kept - sk0, kh1_vita_snapreuse, kh1_vita_snap_gpu - sg0, kh1_vita_snapgpu);
@@ -737,6 +743,7 @@ static int watchdog(SceSize args, void *argp) {
                         rr0 = kh1_vita_rb_read;
                         rk0 = kh1_vita_rb_kept;
                         as0 = kh1_vita_attr_set;
+                        af0 = kh1_vita_attr_fast;
                         ak0 = kh1_vita_attr_kept;
                         ms0 = kh1_vita_mat_set;
                         mk0 = kh1_vita_mat_kept;
@@ -1099,11 +1106,12 @@ static int watchdog(SceSize args, void *argp) {
                         for (pq = 0; pq < 9; pq++) pk0[pq] = kh1_vu1_nd1_prim[pq];
                     }
                     { /* 0.0.45 (natdraw.h "P2 / P3 entries"): P2 / P3's batches from the map form's entries */
-                        static u32 h3, m3, x3, n3;
-                        vlog("kh1-vita: natvb3=%d: %u P2 / P3 batches from entries (fog and scroll on the GPU), %u entries made, "
-                             "%u found but drawn by the CPU (not wholly inside the z planes), %u never kept (a scroll flag past "
-                             "16)\n", kh1_natvb3, kh1_natvb3_hits - h3, kh1_natvb3_made - m3, kh1_natvb3_box - x3,
-                             kh1_natvb3_not - n3);
+                        static u32 h3, m3, x3, n3, v3;
+                        vlog("kh1-vita: natvb3=%d: %u P2 / P3 batches from entries (fog and scroll on the GPU; %u of them by "
+                             "their vertices, the box outside), %u entries made, %u found but drawn by the CPU (a vertex outside "
+                             "the z planes), %u never kept (a scroll flag past 16)\n", kh1_natvb3, kh1_natvb3_hits - h3,
+                             kh1_natvb3_vert - v3, kh1_natvb3_made - m3, kh1_natvb3_box - x3, kh1_natvb3_not - n3);
+                        v3 = kh1_natvb3_vert;
                         h3 = kh1_natvb3_hits;
                         m3 = kh1_natvb3_made;
                         x3 = kh1_natvb3_box;
@@ -1292,6 +1300,17 @@ static int watchdog(SceSize args, void *argp) {
                         p0[1] = kh1_pipes_tex_part_us[1];
                         tp0 = kh1_gsmem_tp_built;
                         tb0 = kh1_gsmem_tb_built;
+                    }
+                    { /* 0.0.46: the cache's get by the path that answered (texcache.c kh1_texcache_us) */
+                        static u32 tp0[KH1_TEXCACHE_PATHS];
+                        u32 d[KH1_TEXCACHE_PATHS], j;
+                        for (j = 0; j < KH1_TEXCACHE_PATHS; j++) {
+                            d[j] = kh1_texcache_us[j] - tp0[j];
+                            tp0[j] = kh1_texcache_us[j];
+                        }
+                        vlog("kh1-vita: texture cache's get by path: %u ms hinted stamp hits, %u the stamp scan, %u content "
+                             "versions, %u block signatures, %u raw words, %u decodes\n", d[0] / 1000, d[1] / 1000,
+                             d[2] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000);
                     }
                     { /* 2026-11-03: the cache's lookups by how they hit (texcache.c, texver=) */
                         extern int kh1_pipes_texver;
@@ -1585,6 +1604,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
     else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
     else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
+    else if (strcmp(line, "attrfast") == 0) { extern int kh1_vita_attrfast; kh1_vita_attrfast = atoi(v); } /* 0.0.46 */
     else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
     else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
     else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
@@ -1597,6 +1617,34 @@ static void config_key(char *line, char *v, void *user) {
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
 }
 
+/* 0.0.46 (the menu's Debug tab, config.txt distart=1, menu.c kh1_vita_di_start): with no pad= of its own, the boot plays
+ * tests/host/pads/di_start.txt (di_start.h, written to ux0:data/kh1/di_start.txt): New Game, the Dive with the sword
+ * kept and the shield given up, the tutorial, the door and into the Destiny Islands room (dh00_03), ~29,000 frames in
+ * real time, then its end line gives the controls back (pad.c).  The same route each time: the logs' windows there
+ * compare run to run */
+#include "di_start.h"
+extern int kh1_vita_di_start; /* menu.c */
+static void di_start(void) {
+    static char path[160];
+    SceUID fd;
+    int len = (int)sizeof kh1_di_start_script - 1;
+    if (!kh1_vita_di_start) return;
+    if (kh1_vita_pad_script) {
+        vlog("kh1-vita: distart=1: pad=%s given, played instead\n", kh1_vita_pad_script);
+        return;
+    }
+    snprintf(path, sizeof path, "%s/di_start.txt", kh1_vita_dir);
+    fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+    if (fd < 0 || sceIoWrite(fd, kh1_di_start_script, len) != len) {
+        vlog("kh1-vita: distart=1: cannot write %s (0x%08x): the Vita's controls\n", path, (u32)fd);
+        if (fd >= 0) sceIoClose(fd);
+        return;
+    }
+    sceIoClose(fd);
+    kh1_vita_pad_script = path;
+    vlog("kh1-vita: distart=1: playing %s to the Destiny Islands room (sword kept, shield given up), then your controls\n",
+         path);
+}
 static void config(char *iso, int n) {
     char path[128];
     struct config_out o;
@@ -1669,6 +1717,7 @@ int main(int argc, char **argv) {
                           * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
     config(iso, sizeof iso);
+    di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
     kh1_mc_root[0] = mc_dir;
     {
         SceIoStat st;
@@ -1819,8 +1868,12 @@ int main(int argc, char **argv) {
      * card (after the console's sleep each write took ~0.4 s, and the game thread's line every 60 frames hitched) */
     if (log_async) {
         /* (the fourth core is SCE_KERNEL_CPU_MASK_SYSTEM, as audio.c's sound threads; refused, any user core) */
-        int ok = kh1_log_async_start(0x10000100 + 0xB0, SCE_KERNEL_CPU_MASK_SYSTEM) ||
-                 kh1_log_async_start(0x10000100 + 0xB0, SCE_KERNEL_CPU_MASK_USER_ALL);
+        /* 0.0.46: the priority is relative to the default (0x10000100 is 0xA0, the log's "prio a0"): 0.0.45's + 0xB0
+         * (0x150) was out of range and the thread never started (`logasync=1: no writer thread`); + 0x10 is 0xB0,
+         * below the game's threads and the sound's */
+        int ok = kh1_log_async_start(0x10000100 + 0x10, SCE_KERNEL_CPU_MASK_SYSTEM) ||
+                 kh1_log_async_start(0x10000100 + 0x10, SCE_KERNEL_CPU_MASK_USER_ALL);
+        if (kh1_log_async_thread() >= 0) kh1_vita_thread_note(kh1_log_async_thread(), "log");
         vlog("kh1-vita: logasync=1: %s\n", ok ? "the log written by its own thread (core 3)" : "no writer thread, each caller writes");
     }
     {

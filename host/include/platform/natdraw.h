@@ -254,6 +254,7 @@ extern int kh1_natvb3;
 /* hits, entries made, entries found but drawn by the CPU (bounds outside the z planes), runs never kept (a scroll flag
  * too big), check mode's differences */
 extern u32 kh1_natvb3_hits, kh1_natvb3_made, kh1_natvb3_box, kh1_natvb3_not, kh1_natvb3_bad;
+extern u32 kh1_natvb3_vert; /* 0.0.46 (vu1_draw.h): hits whose box failed but whose every vertex passed */
 KH1NatVb *kh1_natvb3_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt);
 /* after a miss: an entry from nd_23's payload pay (one record, P0's format), st each vertex's ST before the scroll, fl
  * its scroll index (0 none) */
