@@ -77,6 +77,9 @@
  *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
  *       natp1=0               0.0.38: P1 (renderer A's float-STQ draws: the projected-shadow receivers) back on its
  *                             VU1 program; 1 (the default) hands it over as P0's payload
+ *       natp23clip=0          0.0.39: a P2 / P3 batch crossing the VU's z planes back on the program; 1 (the default)
+ *                             clips its triangles at the near plane here (F from each new point's own w) and lets the
+ *                             far plane be the GPU's, as P0's (vu1_draw.h z23_clip)
  *       natp12=0              0.0.34: P12 (renderer B's lit rigid models: objects, the first Shadow) back on its VU1
  *                             program; 1 (the default) hands it over as P11's payload with each vertex's lit colour
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
@@ -1033,6 +1036,16 @@ static int watchdog(SceSize args, void *argp) {
                              "drawn, %u handed back (z planes), %u (sphere map)\n", kh1_vu1_draw_p23, kh1_vu1_nd23_runs[0] - r0[0],
                              kh1_vu1_nd23_back[0][0] - b0[0][0], kh1_vu1_nd23_runs[1] - r0[1], kh1_vu1_nd23_back[1][0] - b0[1][0],
                              kh1_vu1_nd23_back[1][1] - b0[1][1]);
+                        { /* 0.0.39: the near plane clipped natively (vu1_draw.h z23_clip) */
+                            static u32 c0[2], t0[2];
+                            vlog("kh1-vita: natp23clip=%d: P2 %u batches clipped at the near plane (%u triangles), P3 %u (%u)\n",
+                                 kh1_vu1_nd23_zclip, kh1_vu1_nd23_clipped[0] - c0[0], kh1_vu1_nd23_cliptris[0] - t0[0],
+                                 kh1_vu1_nd23_clipped[1] - c0[1], kh1_vu1_nd23_cliptris[1] - t0[1]);
+                            for (q = 0; q < 2; q++) {
+                                c0[q] = kh1_vu1_nd23_clipped[q];
+                                t0[q] = kh1_vu1_nd23_cliptris[q];
+                            }
+                        }
                         for (q = 0; q < 2; q++) {
                             r0[q] = kh1_vu1_nd23_runs[q];
                             b0[q][0] = kh1_vu1_nd23_back[q][0];
@@ -1418,6 +1431,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
+    else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
     else if (strcmp(line, "natp1") == 0) kh1_vu1_draw_p1 = atoi(v); /* 0.0.38 */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */

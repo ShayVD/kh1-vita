@@ -101,6 +101,10 @@ void kh1_vu1_grid_draw(const void *e, u32 tw);
  * payload: their stubs as its records (each its own sequence number), the chain's matrix once */
 void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n);
 extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
+/* 0.0.39: P2 / P3 batches past the near plane clipped natively (config natp23clip=, host KH1_HOST_NATP23CLIP): the
+ * switch, and by program the batches clipped and the triangles they gave */
+extern int kh1_vu1_nd23_zclip;
+extern u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
 /* 2026-10-31: P13 (renderer B's skinned models) too (1, the default; natp13=0 / KH1_HOST_NATP13=0); the vertices it

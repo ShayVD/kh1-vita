@@ -849,12 +849,113 @@ static int nd_1(u32 pc) {
  * PC; not the ST P3 writes back into its input, the kick's output, Q or the flags (P0's note) */
 u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2]; /* by program (P2, P3): runs drawn; handed back (z planes, env map) */
 static u32 nd23_built;
+/* 0.0.39 (docs/native-renderer.md "P2 / P3 clipped at the z planes"; config natp23clip=, host KH1_HOST_NATP23CLIP): a
+ * batch with a vertex behind the camera or past the VU's z planes (|z| > w in its clip space) was the program's (the
+ * GPU's clipper would interpolate F where the VU computes it from the new point's own w): 22.8 M VU pairs over the 0.0.37
+ * log, all on Destiny Islands.  The program's clipper (find_vu1.py --disasm 3: five calls) clips at z >= -w, x and y,
+ * not at the far plane.  Now a vertex past the far plane is drawn as P0's are (the GPU clips there), and each drawn
+ * triangle that has a vertex in front of the eye (w > 0) past the near plane (a vertex behind the eye is still the
+ * program's: the VU's CLIPW compares with |w|) is clipped here at z >= -w in that clip space (Sutherland-Hodgman, the
+ * program's plane; x and y are the GPU's as for every native batch), its new points' position, colour and ST
+ * interpolated and their F from their own w as the VU's output stage does, and handed over as extra 3-vertex records
+ * of the same payload (a fan's triangles, the original's flag on each third vertex: the same winding and cull); the
+ * strip keeps the rest with that triangle's flag cleared.  0 hands such batches to the program as before */
+int kh1_vu1_nd23_zclip = 1;
+u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2]; /* by program: batches clipped here, triangles they gave */
+#define Z23_MAX 160
+static struct { f32 cl[4]; u32 p[4], c[4], t[4]; } z23[Z23_MAX];
+typedef struct { f32 cl[4], x[3], col[4], st[2]; } Z23V;
+static void z23_vert(Z23V *o, u32 j, const f32 *sc, int p3) {
+    u32 k;
+    for (k = 0; k < 4; k++) o->cl[k] = z23[j].cl[k];
+    for (k = 0; k < 3; k++) o->x[k] = fin(z23[j].p[k]);
+    for (k = 0; k < 4; k++) o->col[k] = (f32)(s32)z23[j].c[k] * sc[k];
+    o->st[0] = (f32)(s32)z23[j].t[0] * (1.0f / 4096.0f);
+    o->st[1] = (f32)(s32)z23[j].t[1] * (1.0f / 4096.0f);
+    if (p3 && (z23[j].t[3] & 0xFFFF) && (z23[j].t[3] & 0xFFFF) < 0x11) {
+        const u32 *uv = mem[(15 + (z23[j].t[3] & 0xFFFF)) & (DATA_QW - 1)];
+        o->st[0] = fin(fo(o->st[0])) + fin(uv[0]);
+        o->st[1] = fin(fo(o->st[1])) + fin(uv[1]);
+    }
+}
+static void z23_lerp(Z23V *o, const Z23V *a, const Z23V *b, f32 t) {
+    u32 k;
+    for (k = 0; k < 4; k++) o->cl[k] = a->cl[k] + (b->cl[k] - a->cl[k]) * t;
+    for (k = 0; k < 3; k++) o->x[k] = a->x[k] + (b->x[k] - a->x[k]) * t;
+    for (k = 0; k < 4; k++) o->col[k] = a->col[k] + (b->col[k] - a->col[k]) * t;
+    for (k = 0; k < 2; k++) o->st[k] = a->st[k] + (b->st[k] - a->st[k]) * t;
+}
+/* the polygon in (n points) clipped by the plane d(v) = cl.w + s cl.z >= 0 (s -1: z <= w, 1: z >= -w) into out */
+static u32 z23_plane(const Z23V *in, u32 n, Z23V *out, f32 s) {
+    u32 i, m = 0;
+    for (i = 0; i < n; i++) {
+        const Z23V *a = &in[i], *b = &in[(i + 1) % n];
+        f32 da = a->cl[3] + s * a->cl[2], db = b->cl[3] + s * b->cl[2];
+        if (da >= 0.0f) out[m++] = *a;
+        if ((da >= 0.0f) != (db >= 0.0f)) z23_lerp(&out[m++], a, b, da / (da - db));
+    }
+    return m;
+}
+/* one payload vertex (P0's form, F in the q word) from a clipped point */
+static void z23_put(u32 (*ob)[4], const Z23V *v, u32 flag, const f32 *sw, f32 fa, f32 fb) {
+    f32 ws = ((sw[0] * v->cl[0] + sw[1] * v->cl[1]) + sw[2] * v->cl[2]) + sw[3] * v->cl[3], f;
+    u32 k, r = 0;
+    f = fa + fb * (1.0f / ws);
+    if (f > 255.0f) f = 255.0f;
+    if (!(f >= 0.0f)) f = 0.0f;
+    for (k = 0; k < 4; k++) {
+        f32 c = v->col[k];
+        s32 iv = c >= 2147483520.0f ? 0x7FFFFFFF : c <= -2147483648.0f ? (s32)0x80000000u : (s32)c;
+        r |= ((u32)iv & 0xFF) << (k * 8);
+    }
+    ob[0][0] = fo(v->x[0]);
+    ob[0][1] = fo(v->x[1]);
+    ob[0][2] = fo(v->x[2]);
+    ob[0][3] = flag;
+    ob[1][0] = fo(v->st[0]);
+    ob[1][1] = fo(v->st[1]);
+    ob[1][2] = (u32)(s32)(f * 16.0f) >> 4;
+    ob[1][3] = r;
+}
+/* the batch's triangles with a vertex outside the z planes (out[j] set): cleared from the strip at ob[2] and clipped
+ * into records from rq on; the new rq, or 0 when they do not fit */
+static u32 z23_clip(int p3, u32 (*ob)[4], u32 rq, u32 nv, const u8 *out, const f32 *sc, const f32 *sw, f32 fa, f32 fb,
+                    const u32 *tag) {
+    u32 j, i;
+    for (j = 2; j < nv; j++) {
+        u32 *fw = &ob[3 + 2 * j][3], n;
+        Z23V a[8], b[8];
+        if (!(*fw & 0xFFFF) || !(out[j - 2] | out[j - 1] | out[j])) continue;
+        z23_vert(&a[0], j - 2, sc, p3);
+        z23_vert(&a[1], j - 1, sc, p3);
+        z23_vert(&a[2], j, sc, p3);
+        n = z23_plane(a, 3, b, 1.0f); /* z >= -w, the program's near plane */
+        memcpy(a, b, n * sizeof *a);
+        for (i = 1; i + 1 < n; i++) {
+            if (rq + 7 + 4 > ND_QW) return 0;
+            ob[rq][0] = tag[0];
+            ob[rq][1] = tag[1];
+            ob[rq][2] = 3;
+            ob[rq][3] = 0;
+            z23_put(ob + rq + 1, &a[0], 0, sw, fa, fb);
+            z23_put(ob + rq + 3, &a[i], 0, sw, fa, fb);
+            z23_put(ob + rq + 5, &a[i + 1], *fw, sw, fa, fb);
+            rq += 7;
+            ob[0][1]++;
+            kh1_vu1_nd23_cliptris[p3]++;
+        }
+        *fw &= ~0xFFFFu; /* the strip's copy not drawn */
+    }
+    return rq;
+}
 static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*ob)[4], const NcUp *const *e, u32 *tw,
                                                                  u32 *why) {
     const u32 *h = e ? e[0]->w : mem[top & (DATA_QW - 1)];
     u32 nv = h[0] & 0x7FFF, rq = 2, j, k, i2 = top + 1;
     u32 cu = e ? e[2]->imm >> 14 & 1 : 0, tu = e ? e[3]->imm >> 14 & 1 : 0, ts = e && (e[3]->cmd & 0x7F) == 0x6D ? 4 : 2;
     f32 sc[4], m[4][4], cm[4][4], sw[4], fa, fb;
+    u8 zo[Z23_MAX];
+    int zc = 0;
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
     float32x4_t scv;
 #endif
@@ -904,9 +1005,28 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
         cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
         cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
         ws = ((sw[0] * cx + sw[1] * cy) + sw[2] * cz) + sw[3] * cw;
-        if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) {
-            *why = 1;
-            return 0;
+        if (j < Z23_MAX) { /* 0.0.39: what the z planes' clipper reads */
+            z23[j].cl[0] = cx;
+            z23[j].cl[1] = cy;
+            z23[j].cl[2] = cz;
+            z23[j].cl[3] = cw;
+            for (k = 0; k < 4; k++) z23[j].p[k] = p[k], z23[j].c[k] = c[k];
+            z23[j].t[0] = t[0];
+            z23[j].t[1] = t[1];
+            z23[j].t[3] = t[3];
+        }
+        if (j < Z23_MAX) zo[j] = 0;
+        if (!(cw > 0.0f) || ((cz > cw || cz < -cw) && !kh1_vu1_nd23_zclip) || cz < -cw || !(ws > 0.0f)) {
+            /* only a point in front of the eye (w > 0) past the near plane is clipped here (the program's clipper has
+             * five planes: z >= -w, x and y; past the far one it draws as the GPU does with P0's); behind the eye the
+             * VU's CLIPW (|w|) and clipper do what the GS then shows, which the program does as before */
+            if (!kh1_vu1_nd23_zclip || nv > Z23_MAX || !(cw > 0.0f) || cz >= -cw) { /* (inside with w <= 0 at the screen too) */
+                *why = 1;
+                return 0;
+            }
+            zo[j] = 1;
+            zc = 1;
+            ws = 1.0f; /* (its F is never drawn: every triangle with it is clipped) */
         }
         f = fa + fb * (1.0f / ws);
         if (f > 255.0f) f = 255.0f;
@@ -934,8 +1054,15 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
         ob[rq + 1][3] = rgba;
         rq += 2;
     }
-    ob[0][0] = KH1_NAT_MAGIC | 0;
     ob[0][1] = 1;
+    if (zc) { /* 0.0.39: the triangles with a vertex outside the z planes, clipped here */
+        if (!(rq = z23_clip(p3, ob, rq, nv, zo, sc, sw, fa, fb, h))) {
+            *why = 1;
+            return 0;
+        }
+        kh1_vu1_nd23_clipped[p3]++;
+    }
+    ob[0][0] = KH1_NAT_MAGIC | 0;
     ob[0][2] = 1;
     ob[0][3] = rq - 2;
     ob[1][0] = KH1_NAT_FOGV; /* each vertex's own F (natdraw.c put0) */

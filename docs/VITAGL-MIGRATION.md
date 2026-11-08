@@ -771,3 +771,26 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 
   O `nd_1` (`vu1_draw.h`) entrega o payload do P0 (a matriz P × W, a GPU recorta a guard band), com o q real no vértice (o shader divide ST por q) e a flag como "desenha pelos dois lados". Um lote com w ≠ 1 volta ao programa. Teste no host contra o `tr_1`: 5.647 runs e 146.933 vértices, com cor exata, S/Q e T/Q, posição na tela dentro de 1/8 de pixel e ADC iguais, além do PC e das devoluções corretos.
 - **Cache de texturas:** um índice por layout (TEX0) guarda o último slot usado e é testado primeiro, com o mesmo teste da varredura. A varredura fica para o resto. Teste no host: 400 mil buscas com as mesmas respostas da varredura, e 86% dos acertos atendidos pelo índice. `texcache_test` passa.
+
+### 0.0.39: o P3/P2 que cruzam os planos z, nativos; o P10
+
+**P10:** o desenho já era nativo (`nd_10`). Os "pares" que o log atribui a ele vêm de duas fontes:
+- **Registros com menos de 3 vértices:** o contador do laço dá a volta e o programa faz 65.536 iterações. Isso roda no `nat_10`, o port em C escrito à mão e bit-exato do programa (`vu1_nat.h`), que soma pares só como estatística.
+- **O setup de 5 instruções em `pc 0`,** que faz o kick do RGBAQ.
+
+Não há mais parte emulada que valha trocar.
+
+**P3/P2 nos planos z (`natp23clip=1`, padrão; host `KH1_HOST_NATP23CLIP`):**
+- **O problema:** um lote com vértice fora dos planos z do VU voltava inteiro ao programa traduzido. No log da 0.0.37 foram 22,8 milhões de pares, todos em Destiny Islands.
+- **O que o microcódigo mostra** (`find_vu1.py --disasm 3`): o recortador do programa usa cinco planos (próximo z ≥ −w, x± e y±) e **não recorta no plano distante**.
+- **Agora:**
+  - um vértice além do plano distante é desenhado como no P0 nativo (a GPU recorta ali);
+  - cada triângulo desenhado com um vértice à frente da câmera (w > 0) mas antes do plano próximo é recortado em C nesse plano, no espaço de clip do VU. Nos pontos novos, posição, cor e ST são interpolados, e o F é calculado pelo w do próprio ponto, como faz o estágio de saída do programa. Os triângulos resultantes vão como registros extras de 3 vértices no mesmo payload, e o triângulo original sai da tira com a flag zerada.
+  - Um vértice atrás da câmera (w ≤ 0) continua indo ao programa: o `CLIPW` do VU compara com |w|, e o PS2 desenha esse caso do jeito dele.
+- **Teste no host contra o `tr_2`/`tr_3`:**
+  - os lotes antes do plano próximo agora são nativos;
+  - F e cor são idênticos em todos os pontos que o programa também gera (3.099);
+  - a área desenhada é igual em 244 lotes;
+  - a tira dá os mesmos triângulos de antes (2 só do programa, como no baseline).
+- **Limite do teste:** a leitura dos leques de 4 vértices do programa não ficou confiável, o que gerou áreas "enormes" ou zero nas comparações. Além do plano distante, a saída do próprio programa é degenerada.
+- **No log:** a linha `natp23clip=` mostra os lotes recortados e os triângulos gerados. `natp23clip=0` volta ao comportamento anterior.
