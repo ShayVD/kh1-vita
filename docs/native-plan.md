@@ -1217,11 +1217,23 @@ part (above). The gain is in P13's hits where P13 draws (natvb13=2). About 38 % 
 ~34 us a hit, ~30-50 ms of game thread a 2 s window at ~9,000 hits a window. With
 natvb13=0 (this branch's default) only the walk's share and P18's single matrix copy remain: a few ms a window.
 
-**Vita A/B: not run.** From about 00:00 on 2026-11-08 the Vita answered ping, but every hw_run.sh run (this branch's
-natcall=0 and 1, and the movies session's own build) got "no answer from the Vita for 180s" and no kh1.log. To run:
-hw_run.sh with VPK 0.0.29, `renderer=native pad=dive_en.txt frames=11600`, natcall=0 then 1, and both again with
-natvb13=2. Compare the game thread and pictures per window, `vu1 programs` P13 / P18 and `renderer B's VIF1 sends` mesh ms
-over Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200.
+**Vita A/B (2026-11-08, Shay's Vita, hw_run.sh, VPK 0.0.35 = this branch merged with main (natvb13=2 the Vita default,
+natgrid, natp12), `renderer=native pad=dive_en.txt frames=11600`, natcall=0, 1, 0, 1).** All four runs reached frame
+11,600 with 0 bad DMA sends. natcall=1 handed **66,186 / 66,151 mesh chains (~694,000 packets)** to VU1 without the walk,
+**none refused**; 331,780 P13 unpacks were owed and 192,548 (58 %) never written. Game thread, ms a 2 s window, the two
+runs of each averaged (the runs of the same setting differ by up to ~40 ms with natcall=0, ~20 ms with natcall=1):
+
+| window | natcall=0 | natcall=1 | change | P13 runs' ms (0 -> 1) | mesh sends' ms (0 -> 1) |
+|---|---|---|---|---|---|
+| Dive 3,200-4,100 (P13) | 1,564 | 1,483 | **-81 (-5.2 %)** | 477 -> 354 | 514 -> 438 |
+| map 4,400-6,600 | 1,396 | 1,377 | -20 (-1.4 %) | - | 264 -> 245 |
+| Dive 6,700-7,600 (P13) | 1,575 | 1,493 | **-81 (-5.2 %)** | 459 -> 318 | 548 -> 458 |
+| fights 8,900-10,200 (P13) | 1,573 | 1,512 | **-61 (-3.9 %)** | 445 -> 352 | 527 -> 454 |
+| fights 10,200-11,600 | 1,190 | 1,173 | -18 (-1.5 %) | - | 143 -> 132 |
+
+So the gain is where P13 draws, and it is bigger than the estimate above: nd_13's time drops ~120 ms a window (~425 ->
+~290), the owed unpacks that are never written and the hits' single copy straight into the pool. Where P13 does not draw
+(the map, the late fights) only the walk's share is left: ~20 ms a window, as estimated.
 
 **Next** (what would cut renderer B's game-thread time further): one payload a draw instead of one a packet (a mesh
 chain's packets as one natvb entry keyed by the chain's address: one lookup, one hash, one hand-off and one GS queue op
