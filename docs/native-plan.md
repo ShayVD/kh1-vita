@@ -1186,7 +1186,12 @@ P13's parse stays on the game thread in this mode (natp13w's worker payloads can
 - Host (gxmcheck binary, en.iso, dive_en.txt to frame 11,600, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE,
   `KH1_HOST_NATVB13=2` so the owed path runs): `KH1_HOST_NATCALL=2` compared **65,822 chains, 0 differed**. In those
   runs 272,916 P13 unpacks were owed and 96,856 of them (22 M qwords) never written.
-- Host picture hashes (`KH1_HOST_GXM=250 GXM_HASH=1`, the same route), natcall=0 against natcall=1: HASHES_TBD.
+- Host picture hashes (`KH1_HOST_GXM=250 GXM_HASH=1`, the same route and natvb13=2), natcall=0 against natcall=1: **all 92
+  GPU target hashes identical** (to frame 11,499). natcall=1 handed 65,822 mesh chains (691,330 packets) over without the
+  walk. (These host runs and the check mode used the build before the last fix, which only moves P18 / P10 hits'
+  slot writes after the hand-over again; nothing reads the VU registers at a hand-over.)
+- Vita3K, VPK 0.0.29 with the defaults (natcall=1, natvb13=0) to frame 7,600: 35,497 chains (379,753 packets) handed over,
+  none refused, 0 bad DMA sends.
 - Vita3K (0.0.291 / 0.0.292, `renderer=native wide=1 pad=dive_en.txt frames=7600 natvb13=2`): natcall=1 handed
   **35,097 mesh chains (375,489 packets)** to VU1 without the walk, **none refused**. 161,425 P13 unpacks were owed and
   61,660 never written. Clean to frame 7,600 with 0 bad DMA sends. natcall=2 compared 35,274 chains, 0 differed.
@@ -1200,7 +1205,11 @@ part (above). The gain is in P13's hits where P13 draws (natvb13=2). About 38 % 
 ~34 us a hit, ~30-50 ms of game thread a 2 s window at ~9,000 hits a window. With
 natvb13=0 (this branch's default) only the walk's share and P18's single matrix copy remain: a few ms a window.
 
-**Vita A/B.** HW_TBD
+**Vita A/B: not run.** From about 00:00 on 2026-11-08 the Vita answered ping, but every hw_run.sh run (this branch's
+natcall=0 and 1, and the movies session's own build) got "no answer from the Vita for 180s" and no kh1.log. To run:
+hw_run.sh with VPK 0.0.29, `renderer=native pad=dive_en.txt frames=11600`, natcall=0 then 1, and both again with
+natvb13=2. Compare the game thread and pictures per window, `vu1 programs` P13 / P18 and `renderer B's VIF1 sends` mesh ms
+over Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200.
 
 **Next** (what would cut renderer B's game-thread time further): one payload a draw instead of one a packet (a mesh
 chain's packets as one natvb entry keyed by the chain's address: one lookup, one hash, one hand-off and one GS queue op
