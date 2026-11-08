@@ -104,7 +104,7 @@ TARGETS = {
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lm"]),
     "linux-arm": dict(
         out="out/armlinux", prefix="arm-linux-gnueabihf-", defines=["-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon"],
-        dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "vitagl.c", "vgl_ui.c")), ("armlinux", ()),
+        dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "vitagl.c", "vgl_ui.c", "movie.c")), ("armlinux", ()),
               (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())],
         link=["-no-pie", "-Wl,--no-warn-execstack"], libs=["-lm"]),
 }

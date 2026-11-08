@@ -87,6 +87,13 @@ VPK:
 O build PT-BR está em desenvolvimento; o `wm.x` da tradução ainda exige validação própria. Notas de instalação:
 [docs/INSTALACAO.md](docs/INSTALACAO.md), [docs/DEBUG.md](docs/DEBUG.md).
 
+## Vídeos
+
+Os vídeos do jogo (abertura, finais, demo da tela de título e trailer de FFX-2) tocam direto da sua ISO: não é
+preciso converter nem copiar nada. O port decodifica no Vita os arquivos do `KINGDOM.IMG`, no formato do player
+do PS2. `movies=1` no `config.txt` (o padrão) os toca; `movies=0` faz cada vídeo terminar na hora, como antes.
+Detalhes em inglês no [README](README.md#movies).
+
 ## Logs, saves e shaders
 
 - **Log:** `ux0:data/kh1/kh1.log`, substituído a cada execução.

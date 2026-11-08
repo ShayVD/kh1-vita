@@ -1450,6 +1450,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "recframe") == 0) kh1_pipes_rq_frame = atoi(v);
     else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
+    else if (strcmp(line, "movies") == 0) kh1_vita_movies = atoi(v); /* movie.c: the movies from the disc image, 0 the stub */
     else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
@@ -1695,6 +1696,7 @@ int main(int argc, char **argv) {
         vlog("kh1-vita: gputime=1: each scene's GPU time polled (the frame rate is lower for it)\n");
     }
     kh1_vita_audio_init();
+    kh1_vita_movie_init(); /* track B: the movies from the disc image (movie.c), movies=0 the stub */
     vlog("kh1-vita: func_00100558 (the game's main)\n");
     func_00100558(argc, argv);
     vlog("kh1-vita: func_00100558 returned after %lu frames, %u disc reads, %lu overlay calls\n", frames,

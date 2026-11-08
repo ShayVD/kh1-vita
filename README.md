@@ -82,6 +82,18 @@ the VPK:
 The PT-BR build is in development; `wm.x` from the translation still needs its own validation. Install notes in
 Portuguese: [docs/INSTALACAO.md](docs/INSTALACAO.md), [docs/DEBUG.md](docs/DEBUG.md).
 
+## Movies
+
+The game's movies (the opening, the endings, the title's attract demo and the FFX-2 trailer) play straight from
+your disc image: nothing to convert or copy. They are six files inside the disc's `KINGDOM.IMG`, in the PS2
+player's own format (the IPU's MPEG-2 intra pictures and packed PCM), and the port decodes them on the Vita as
+the PS2 did (`host/port/moviedec.c`, on two CPU cores with a NEON transform), with the sound as the clock: if the
+decoder ever falls behind, it drops a picture, never the sound or the sync.
+
+`movies=1` in `config.txt` (the default) plays them, `movies=0` makes each movie end at once (the old behaviour).
+The pad scripts in `tests/host/pads/` count frames as if each movie ended at once, so a run with `pad=` leaves the
+movies off unless `config.txt` also says `movies=1`.
+
 ## Logs, saves and shaders
 
 - **Log:** `ux0:data/kh1/kh1.log`, rewritten on every run.
