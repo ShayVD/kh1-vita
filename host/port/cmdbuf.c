@@ -514,13 +514,19 @@ void kh1_cmd_native_skin(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPas
  * conditions as nat_join (the list's last command, the same batch key, texture entry, palette slot and cull mode, both
  * rings' heads still right after its matrices and indices) and one more: the run's home (natdraw.h KH1_NAT_VB_HOME, where
  * its vertices' matrix indices start) at or after the draw's last matrix, so its matrices go after the draw's ones (the
- * slots between left unread).  Its vertices stay in natvb's memory; the draw's indices become 32-bit ones into all of
- * natvb's memory in the ring (the first run's converted when the second joins), so one GPU draw reads every run's
- * vertices where they are.  kh1_cmd_natvbjoin 0 (config natvbjoin=0, host KH1_HOST_NATVBJOIN=0): a draw a cached run */
+ * slots between left unread).  Its vertices stay in natvb's memory; the draw's indices become 32-bit ones in the ring
+ * (the first run's converted when the second joins), counted from the draw's first entry (natvbrel=1, 2026-11-08; from
+ * natvb's memory's start before), so one GPU draw reads every run's vertices where they are.  kh1_cmd_natvbjoin 0
+ * (config natvbjoin=0, host KH1_HOST_NATVBJOIN=0): a draw a cached run */
 int kh1_cmd_natvbjoin = 1;
 u32 kh1_cmd_natvb_joins;
 u32 kh1_cmd_natvb_nojoin[4];
 #define VB_JOIN_MAX_I (1u << 20) /* indices a joined draw holds at most */
+/* 2026-11-08: a joined run's entry at most this many vertices (of its size) after the draw's first entry: with an
+ * entry's at most 1024 (natdraw.c VB_MAX_V), every index of a joined draw is below 65536 */
+#define VB_JOIN_SPAN (65536u - 1024u)
+int kh1_cmd_natvbrel = 1; /* config natvbrel, host KH1_HOST_NATVBREL (vb_join) */
+u32 kh1_cmd_natvb_far; /* runs not joined for that, or for an entry before the draw's (also in nojoin[3]) */
 
 /* 2026-11-03 (the Vita's fights: the joins ~0.3 s of the GPU thread's 2.2 s window, 2026-11-03 hw timing run): a cached
  * run's 16-bit indices are in natvb's memory, uncached for the CPU on the Vita (gxm.c), and the joins read every one of
@@ -591,18 +597,28 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
-    if (!c->xi32) { /* the draw's own indices, now 32-bit ones into natvb's memory, at a vertex boundary of the ring */
+    /* 2026-11-08 (natvbrel=1, the default): the indices count from the draw's first run's entry (xv stays it), not
+     * from natvb's memory's start (natvbrel=0, as before).  A run whose entry is before the draw's (the arena wrapped),
+     * or past what VB_JOIN_SPAN vertices reach, does not join */
+    if (kh1_cmd_natvbrel) {
+        b = (u32)((const u8 *)xv - (const u8 *)c->xv) / vs; /* (in vertices of its size: natdraw.c puts a skinned
+                                                              * entry's vertices at a multiple of it, so the gap is too) */
+        if ((const u8 *)xv < (const u8 *)c->xv || b >= VB_JOIN_SPAN) {
+            kh1_cmd_natvb_nojoin[3]++;
+            kh1_cmd_natvb_far++;
+            return 0;
+        }
+    } else
+        b = (u32)((const u8 *)xv - all) / vs;
+    if (!c->xi32) { /* the draw's own indices, now 32-bit ones in the ring, at a vertex boundary of it */
         o = (u32 *)kh1_ring_alloc(&r->vring, c->nv * 4u, (u32)sizeof(KH1GpuVert));
-        b = (u32)((const u8 *)c->xv - all) / vs; /* (2026-11-07: in vertices of its size: natdraw.c puts a skinned
-                                                    * entry's vertices at a multiple of it) */
-        vb_index32(o, c->xi, c->nv, b);
+        vb_index32(o, c->xi, c->nv, kh1_cmd_natvbrel ? 0 : (u32)((const u8 *)c->xv - all) / vs);
         c->v0 = (u32)((u8 *)o - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
-        c->xv = (const KH1GpuVert *)(const void *)all;
+        if (!kh1_cmd_natvbrel) c->xv = (const KH1GpuVert *)(const void *)all;
         c->xi = 0;
         c->xi32 = 1;
     }
     o = (u32 *)kh1_ring_alloc(&r->vring, n * 4u, 1);
-    b = (u32)((const u8 *)xv - all) / vs;
     vb_index32(o, xi, n, b);
     if (nmat) {
         u = (u8 *)kh1_ring_alloc(&r->uring, gap + nmat * 64u, 1);

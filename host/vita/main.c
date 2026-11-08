@@ -136,6 +136,8 @@
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
+ *       natvbrel=0            with natvbjoin on, a joined draw's indices from natvb's memory's start (as before 0.0.36:
+ *                             natvb13's joined P13 draws wrecked under Vita3K); 1, the default: from its first run's entry
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
  *                             memory (as before 2026-11-03); 1, the default: copied out in blocks first (cmdbuf.c)
  *       natinplace=0          with natdirect on, the GPU thread copies each payload's records into its op before
@@ -973,7 +975,7 @@ static int watchdog(SceSize args, void *argp) {
                     memcpy(bv0, kh1_dma_b_vu, sizeof bv0);
                 }
                 { /* 2026-11-02: natvb's cache (natdraw.h) */
-                    static u32 a0, b0, c0, d0b, e0, f0b, g0b, x0, vj0, vn0[4];
+                    static u32 a0, b0, c0, d0b, e0, f0b, g0b, x0, vj0, vn0[4], vf0;
                     vlog("kh1-vita: natvb=%d: %u cached runs, %u misses, %u entries made, %u whose words changed, %u dropped "
                          "for room, %u found no room, %u too big; %u draws from GPU memory; %u KiB of %u in use\n", kh1_natvb,
                          kh1_natvb_hits - a0, kh1_natvb_miss - b0, kh1_natvb_made - c0, kh1_natvb_stale - d0b,
@@ -1021,10 +1023,13 @@ static int watchdog(SceSize args, void *argp) {
                         b12 = kh1_vu1_nd12_back;
                     }
                     vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
-                         "after another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
+                         "after another command, %u another state, %u a home before the draw's matrices' end, %u no room (%u of "
+                         "them an entry before the draw's or too far after it)\n",
                          kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins - vj0, kh1_cmd_natvb_nojoin[0] - vn0[0],
-                         kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2], kh1_cmd_natvb_nojoin[3] - vn0[3]);
+                         kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2], kh1_cmd_natvb_nojoin[3] - vn0[3],
+                         kh1_cmd_natvb_far - vf0);
                     vj0 = kh1_cmd_natvb_joins;
+                    vf0 = kh1_cmd_natvb_far;
                     {
                         extern int kh1_cmd_natvbcheck;
                         extern u32 kh1_cmd_natvb_bad, kh1_cmd_natvb_checked, kh1_cmd_natvb_gxmbad;
@@ -1398,6 +1403,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
+    else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
