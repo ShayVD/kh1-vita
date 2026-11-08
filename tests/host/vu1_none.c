@@ -30,6 +30,14 @@ u32 kh1_natvb_seq;
 void kh1_vif1_keep(int slot) { none("kh1_vif1_keep"); }
 void kh1_vif1_back(int slot) { none("kh1_vif1_back"); }
 const char *kh1_vif1_differs(int slot) { none("kh1_vif1_differs"); return 0; }
+/* 2026-11-08 (natone, dmawalk.c): never reached with the VU1 path off */
+int kh1_vu1_natone;
+u32 *(*kh1_vu1_bd_room)(u32 maxqw);
+void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n);
+void (*kh1_vu1_bd_mark)(void);
+int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { none("kh1_vu1_bdraw"); return 0; }
+void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_rec_begin"); }
+void kh1_vu1_bdraw_rec_end(void) { none("kh1_vu1_bdraw_rec_end"); }
 /* (dmawalk.c's other references, missing here since natp13w and p2same: the tests link no host main or P13 worker) */
 u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
