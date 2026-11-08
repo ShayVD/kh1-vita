@@ -1289,6 +1289,68 @@ So the gain is where P13 draws, and it is bigger than the estimate above: nd_13'
 **Next** (what would cut renderer B's game-thread time further): one payload a draw instead of one a packet (a mesh
 chain's packets as one natvb entry keyed by the chain's address: one lookup, one hash, one hand-off and one GS queue op
 a draw); the program send's MPG compared once per program, not once per draw.
+Done: natone (next section).
+
+### Stage 5, one hand-off a draw (2026-11-08, config.txt `natone=1`, the default; host `KH1_HOST_NATONE`)
+
+The **Next** above. Code: host/port/vu1.c (`kh1_vu1_bdraw`, `kh1_vu1_bdraw_rec_*`, the MPG slots `mpg_*`), vu1_draw.h
+(`bd_note` in the hit paths), natdraw.c (`kh1_natvb_still`, `kh1_natvb_qw`), host/null/dmawalk.c (`bd_room`, `bd_hand`,
+the op `w_bdraw`, the check mode `bd_check_pre`), tests/host/vu1one_test.c.
+
+**What a packet still cost with natcall=1.** Each packet of a cached part is an STCYCL, a held UNPACK, an MSCNT and one
+VU1 run: the TOPS swap and settle, the program found, the dispatch, the natvb key computed and looked up, the sampled hash,
+the payload written into its own pool room (`kh1_pool_room` of 4,096 qwords, which may wait), `nat_sum` over its records
+and its own GS queue op, plus a `w_path1` op for the MSCNT. A renderer B draw is ~10 packets (66,151 chains, ~694,000
+packets on the Dive to 11,600), so a P13 window of ~15,000 runs made ~30,000 queue ops and ~15,000 lookups for ~1,500 draws.
+
+**What natone=1 does.**
+- **A chain is kept** when it was sent packet by packet (natcall=1) and every run was a natvb hit (P18, P11, P15, P10,
+  P13 with natvb13): its packets' entries, by the chain's address and packet count (1,024 slots, chains of up to 64
+  packets). Kept only from a state where every packet takes natcall=1's hit path: natchain 1, natvb 1 / 2, no check, trace
+  or interpreter mode, STMOD 0, nothing held or owed, and tpc at the program's entry.
+- **Next time** the same chain comes (the walk's tag list, `bc_shape` as before), it is handed over as one when the
+  program in micro memory is the kept one at its entry and each packet's entry is still the one `kh1_natvb_find` would
+  return for that packet's key (address, length, program, colour, F, flags) with its words hashing as `kh1_natvb_same`
+  needs (`kh1_natvb_still`: no side effect, so a stale entry is left for the per-packet path to drop as before). One
+  lookup a draw instead of one a packet; the hashes are still each packet's (the same words, one pass).
+- **The payloads** are written exactly as the hits write them (the stubs, the same sequence numbers, the matrices copied
+  once), one after another into **one pool room**, and put on the GS queue as **one op** (`w_bdraw`): for each packet the
+  worker does what the per-packet ops did, the PATH1 mark (`kh1_gs_path1`) and then the payload (`nat_one`, with the
+  summary `nat_sum` made on the game thread as before). Without a pool (natref or natdirect off, or a room too big) each
+  payload goes through `kh1_vu1_draw` after its PATH1 mark, as the per-packet path's.
+- **VIF1 / VU1 are left as the packets leave them** (vu1owe_test's rules): CYCLE from each STCYCL; per packet the TOPS
+  swap, TOP / ITOP; P18 / P11 / P10 hits' held unpack dropped (`nc_drop`) and their slots set from the payload; P13 hits'
+  unpack owed (`nc_owe`, the same cover rule, written at the send's end as before), the slots, vi06 / vi08 / vi09 and I as
+  `nd13_hit` sets them; tpc; the code registers as the packet's last word leaves them (MSCNT or NOP).
+- **The program send's MPG compared once.** Every draw's program send carries its program's MPG words, nearly always what
+  micro memory holds. An MPG's words compared equal or written at a place are remembered (a slot a 256-instruction part of
+  micro memory) until anything writes micro memory over that range (another MPG that changes it, the word path, a reset);
+  the same words at the same place again skip the compare (a hash of one word in 64 and the last guards against an
+  overlay loaded over them). Consecutive draws of one program (most of a model's parts) compare once.
+
+**Check mode (`natone=2`, config and host).** Each chain that has a kept entry is first handed over as one in a dry pass
+(payloads kept, nothing on the GS queue, natvb untouched, `kh1_vif1_keep` / `back` around it), then sent packet by packet
+for real (natcall=1's path, the reference), and the two passes' payloads and the VIF1 / VU1 state after them (as natcall=2
+compares them) must be equal. tests/host/vu1one_test.c (in port_selftest.sh): 6 passes of 120 random P18 / P11 / P10
+draws of 1-12 packets over 4-6 frames, matrices rewritten every frame and vertex words changed from the fourth, pooled and
+not, two in a small arena (entries evicted): the payload bytes and the state after every chain the same as packet by
+packet; leaving out a packet's slots, the TOPS swap, the staleness test or the code registers each fails it.
+
+**Checked.**
+- Host picture hashes (gxmcheck binary, en.iso, dive_en.txt to frame 11,600, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE
+  / WIDE, `KH1_HOST_GXM=250 GXM_HASH=1`, `KH1_HOST_NATVB13=2`): **all 92 GPU target hashes identical** for natone=0, 1
+  and 2 (to frame 11,499).
+@@HOSTCOUNTS@@
+- Vita3K (VPK 0.0.390, this code, `renderer=native wide=1 pad=dive_en.txt frames=7600`, natvb13=2 the default):
+  natone=1 handed **30,024 of 34,716 mesh chains** over as one (86 %); the rest have a run that is not a hit (~100-120
+  chains a window, never kept). 0 bad DMA sends, clean to frame 7,600. natone=2 compared **30,483 chains, 0 differed**.
+  VPK 0.0.39 to frame 4,000: clean.
+- tests/port_selftest.sh passes (with vu1one_test; ps2mc_test run on the Mac, the rest in the x86 container). It no longer
+  linked on main: vu1feed_test lacked natvbmap's names, batch_test / present_test clashed with vu1_none.c's stubs, the
+  gsimage tests lacked `kh1_walk_sync`, pad_test the game symbols pad.c's script steps read; test-only stubs fix them.
+
+**Vita A/B.**
+@@AB@@
 
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
