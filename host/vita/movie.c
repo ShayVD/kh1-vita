@@ -201,10 +201,9 @@ static int mv_open(const char *name) {
     fade_frames = 0;
     polls = 0;
     length_ms = 0;
-    player = sceAvPlayerInit(&init);
-    if (player <= 0) {
-        vlog("kh1-movie: sceAvPlayerInit failed (0x%08x)\n", player);
-        player = 0;
+    player = sceAvPlayerInit(&init); /* a pointer (0x8xxxxxxx too): 0 is the only failure */
+    if (!player) {
+        vlog("kh1-movie: sceAvPlayerInit failed\n");
         return -1;
     }
     i = sceAvPlayerAddSource(player, path);
