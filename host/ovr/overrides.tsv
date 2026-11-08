@@ -1,0 +1,12 @@
+# Stage 9 (docs/native-plan.md): the port override table.  The game functions a port build (the Vita, and the ARM
+# Linux build tools/vita/build.py --linux-arm) replaces with a hand-written form, by name.  The matching C stays in
+# src/, compiled as always: tools/vita/build.py makes the name weak in its object and gives the same code the name
+# kh1c_<function>, which host/ovr's strong definition calls when its bit of the mask is 0 (config neon=MASK, host
+# KH1_HOST_NEON=MASK; every bit by default).  Host tests: tests/host/ovr_test.c on calls recorded from a Dive run.
+#
+# function	bit	override	what (game thread share in the qemu-arm profile of dive_en.txt 4,000-18,000)
+func_00162cd0	0	host/ovr/skel.c	P21: a bone's Euler angles to its matrix (~0.9 %, with libm's sinf / cosf)
+func_00162848	2	host/ovr/skel.c	a bone's point through its parent's matrix (0.46 %)
+func_00115940	3	host/ovr/coll.c	mapcoll: a map triangle against the query box (0.76 %)
+# Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
+#   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)

@@ -45,8 +45,12 @@ void func_00121fc4(f32 *d, const f32 *s) {
     d[3] = l;
 }
 
-/* func_00162c5c (d, a, b): row i of d = a applied to row i of b (all loads before the stores) */
-void func_00162c5c(f32 (*d)[4], f32 (*a)[4], f32 (*b)[4]) {
+/* func_00162c5c (d, a, b): row i of d = a applied to row i of b (all loads before the stores).  Stage 9: named
+ * kh1c_func_00162c5c, with func_00162c5c a weak alias, so the ARM builds' host/ovr/skel.c can take the name
+ * (its NEON form, config neon= bit 1) and still call this */
+void kh1c_func_00162c5c(f32 (*d)[4], f32 (*a)[4], f32 (*b)[4]);
+void func_00162c5c(f32 (*d)[4], f32 (*a)[4], f32 (*b)[4]) __attribute__((weak, alias("kh1c_func_00162c5c")));
+void kh1c_func_00162c5c(f32 (*d)[4], f32 (*a)[4], f32 (*b)[4]) {
     f32 ma[4][4], r[4][4];
     s32 i;
     __builtin_memcpy(ma, a, sizeof(ma));
