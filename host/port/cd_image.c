@@ -13,15 +13,19 @@
  * The reader is vita-port-kit's discimage (third_party/vita-port-kit/vita/runtime/discimage, vendored:
  * docs/vita-port-kit.md), reading straight from the file (no windows); what stays here is this port's names and the
  * English patch's check after an open. */
+#include <stdlib.h>
+#include <string.h>
 #include "common.h"
 #include "../../third_party/vita-port-kit/vita/runtime/discimage/vpk_discimage.h"
 
 void kh1_lang_detect(void);
 
 static VpkDisc disc;
+static char disc_path[256];
 
 int kh1_cd_image_open(const char *path) {
     if (vpk_disc_open_any(&disc, path, 0) != 0) return 0;
+    strncpy(disc_path, path, sizeof disc_path - 1);
     kh1_lang_detect(); /* lang.c: the English patch's disc */
     return 1;
 }
@@ -33,3 +37,31 @@ int kh1_cd_image_read(u32 lsn, u32 n, void *buf) { return vpk_disc_read(&disc, (
 
 /* name as libcdvd takes it: "\DIR\FILE.EXT;1" (a leading '\' or '/', either separator) */
 int kh1_cd_image_search(const char *name, u32 *lsn, u32 *size) { return vpk_disc_find(&disc, name, lsn, size) == 0; }
+
+/* A second reader of the same image for another thread (the movie player, host/vita/movie.c, which streams
+ * a movie while the game may read): its own file handle, read through vita-port-kit's two 32-sector
+ * windows (a movie's chunks are read in order).  0 if the image is not open or cannot be opened again. */
+void *kh1_cd_image_reader_open(void) {
+    VpkDisc *d;
+    if (!vpk_disc_is_open(&disc)) return 0;
+    d = (VpkDisc *)calloc(1, sizeof *d);
+    if (!d) return 0;
+    if (vpk_disc_open(d, disc_path, &disc.l, 1) != 0) {
+        free(d);
+        return 0;
+    }
+    return d;
+}
+
+int kh1_cd_image_reader_read(void *r, u32 lsn, u32 n, void *buf) {
+    return vpk_disc_read((VpkDisc *)r, (int)lsn, (int)n, buf) == 0;
+}
+
+void kh1_cd_image_reader_close(void *r) {
+    VpkDisc *d = (VpkDisc *)r;
+    int i;
+    if (!d) return;
+    vpk_disc_close(d);
+    for (i = 0; i < 2; i++) free(d->win[i].buf);
+    free(d);
+}

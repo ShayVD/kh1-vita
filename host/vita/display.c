@@ -85,10 +85,16 @@ static void draw(void) {
      * picture is presented, and the opaque present needs no clear under it */
     /* the mod menu (menu.c) is redrawn every vblank while it is up, the game paused: no skip then */
     int full = gpu && mode && strip_on <= 1 && kh1_vita_present_direct && !kh1_vita_menu_overlay();
-    if (full && !kh1_vita_gxm_fresh()) return;
+    int movie;
+    if (full && !kh1_vita_gxm_fresh() && !kh1_vita_movies_on()) return;
     vita2d_start_drawing();
-    if (!full) vita2d_clear_screen();
-    if (gpu) {
+    /* 0.0.30: a movie's picture (movie.c) in place of the game's, which then only shows the frame copy of the
+     * PS2's movie buffer */
+    movie = kh1_vita_movie_draw();
+    if (!full && !movie) vita2d_clear_screen();
+    if (movie) {
+        pic = 1;
+    } else if (gpu) {
         if (mode ? kh1_vita_gxm_present(0.0f, 0.0f, (f32)FB_W, (f32)FB_H)
                  : kh1_vita_gxm_present(canvas.ox, canvas.oy, 512.0f * canvas.s, 384.0f * canvas.s)) {
             shown++;
@@ -106,7 +112,7 @@ static void draw(void) {
                                            canvas.s * 384.0f / (float)pic_lines);
         pic = 1;
     }
-    if (!mode || !pic || strip_on > 1) strip();
+    if (!movie && (!mode || !pic || strip_on > 1)) strip();
     kh1_vita_menu_draw(); /* the FPS counter, the mod menu (menu.c) */
     vita2d_end_drawing();
     vita2d_swap_buffers();
