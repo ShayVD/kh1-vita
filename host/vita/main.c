@@ -64,6 +64,16 @@
  *                             (2026-10-31; 1, the default, draws them natively too)
  *       natp11=0              with renderer=native, P11 (renderer B's unlit models with a near-plane cull) on its VU1
  *                             program as before (2026-10-31; 1, the default, draws it natively, the GPU clipping it)
+ *       natp15=0              with renderer=native, P15 (P11's records with the VU's polygon clipper: the Darkside and
+ *                             other big models crossing the screen's edge) on its VU1 program (0.0.24; 1, the default,
+ *                             draws it as P11's payload, the GPU clipping it)
+ *       natgrid=0             0.0.30: every map cell walked as before; 1 replays an unfogged cell whose batches were all
+ *                             natvbmap hits from what its last walk handed on, a payload a batch; 2 (the default since
+ *                             0.0.31) a payload for each run of batches between two texture packets (natgrid.h)
+ *       natp23=0              0.0.27: P2 / P3 (the fogged map strips and the cells' translucent layer: water, glass) back on
+ *                             their VU1 programs; 1 (the default) hands them over as P0's payload with F per vertex
+ *       natp12=0              0.0.34: P12 (renderer B's lit rigid models: objects, the first Shadow) back on its VU1
+ *                             program; 1 (the default) hands it over as P11's payload with each vertex's lit colour
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
  *                             (2026-10-31; 1, the default, draws it natively)
  *       natp13=0              with renderer=native, P13 (renderer B's skinned models) on its VU1 program (2026-10-31;
@@ -115,9 +125,10 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
+ *       natvb13=0             P13's runs parsed every frame (the host's default; the Vita's until 0.0.28)
  *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
- *                             0, the default since the 2026-11-06 Vita A/B: no frame-rate gain, draws a window ~1.8x)
- *       natvb13=2             (2026-11-07) with natvb on, P13's runs of at most 4 bones a vertex cached GPU-skinned: each
+ *                             no frame-rate gain in the 2026-11-06 Vita A/B, draws a window ~1.8x)
+ *       natvb13=2             (2026-11-07; the Vita's default since 0.0.29) with natvb on, P13's runs of at most 4 bones a vertex cached GPU-skinned: each
  *                             bone's pre-weighted position and index in GPU memory, summed by the vertex shader, so a
  *                             hit hands over only the matrices (natdraw.h "GPU-skinned P13 entries"; runs of at most 2
  *                             bones in the 52-byte form, 3-4 in the 88-byte one; cached runs of one form join a draw)
@@ -185,6 +196,14 @@
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
  *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
+ *       snapgpu=0             0.0.33: a target sampled while drawn copied by the CPU (snapreuse below); 1 (the default)
+ *                             ends its scene and samples the target itself (the GPU stores a scene's tiles at its end)
+ *       snapreuse=0           0.0.32: a target sampled while drawn copied every time; 1 (the default) keeps the copy
+ *                             when nothing wrote that target since (vitagl.c snapshot_of)
+ *       matdedup=N            0.0.26: 1 (the default) leaves out a native draw's matrices when its program already holds
+ *                             them (vitaGL then copies no uniform buffer for that draw); 0 sets them every draw
+ *       rtscenes=N            0.0.23: scenes (1-8, default 8) a framebuffer's render target takes in a frame before the
+ *                             CPU waits for the GPU (vglSetupRenderTargetScenesNum); 1 is vitaGL's default
  *       dmacore=N             the walker's core: 3 (the default; the fourth, with CapUnlocker, and the sound then on
  *                             core 0 unless sndcore= is set) or 0-2; refused, the sends stay on the game thread
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
@@ -665,18 +684,31 @@ static int watchdog(SceSize args, void *argp) {
                         on0[k] = kh1_vita_op_n[k];
                     }
                     {
-                        extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept, kh1_vita_attr_set, kh1_vita_attr_kept;
-                        extern int kh1_vita_rbcache, kh1_vita_attrcache;
-                        static u32 rr0, rk0, as0, ak0;
+                        extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept, kh1_vita_attr_set, kh1_vita_attr_kept,
+                            kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws, kh1_vita_snap_n, kh1_vita_snap_kept,
+                            kh1_vita_snap_us, kh1_vita_snap_gpu;
+                        extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup, kh1_vita_snapreuse, kh1_vita_snapgpu;
+                        static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0, sn0, sk0, su0, sg0;
                         vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d); CLUT readbacks %u read, "
-                             "%u kept (rbcache=%d); vertex attributes %u set, %u kept (attrcache=%d)\n", line, kh1_vita_tex_kib - tk0,
+                             "%u kept (rbcache=%d); vertex attributes %u set, %u kept (attrcache=%d); native matrices %u set, "
+                             "%u kept (matdedup=%d); %u draws with a uniform upload; target snapshots %u copied (%u ms), %u kept "
+                             "(snapreuse=%d), %u by a scene break (snapgpu=%d)\n", line, kh1_vita_tex_kib - tk0,
                              kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
                              kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_kept - ak0,
-                             kh1_vita_attrcache);
+                             kh1_vita_attrcache, kh1_vita_mat_set - ms0, kh1_vita_mat_kept - mk0, kh1_vita_matdedup,
+                             kh1_vita_uni_draws - ud0, kh1_vita_snap_n - sn0, (kh1_vita_snap_us - su0) / 1000,
+                             kh1_vita_snap_kept - sk0, kh1_vita_snapreuse, kh1_vita_snap_gpu - sg0, kh1_vita_snapgpu);
+                        sg0 = kh1_vita_snap_gpu;
+                        sn0 = kh1_vita_snap_n;
+                        sk0 = kh1_vita_snap_kept;
+                        su0 = kh1_vita_snap_us;
                         rr0 = kh1_vita_rb_read;
                         rk0 = kh1_vita_rb_kept;
                         as0 = kh1_vita_attr_set;
                         ak0 = kh1_vita_attr_kept;
+                        ms0 = kh1_vita_mat_set;
+                        mk0 = kh1_vita_mat_kept;
+                        ud0 = kh1_vita_uni_draws;
                     }
                     tk0 = kh1_vita_tex_kib;
                     us0 = kh1_vita_uni_set;
@@ -781,6 +813,52 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("%s\n", line);
                 for (i = 0; i < KH1_VU1_PROGS; i++)
                     if (kh1_vu1_prog_stats(i, &num, &us, &runs, &pairs)) { p_us[i] = us; p_runs[i] = runs; p_pairs[i] = pairs; }
+            }
+            { /* 0.0.29 (dmawalk.c grid_of): the map grid's chains, what the native grid would take over */
+                extern u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3],
+                    kh1_grid_us[3];
+                static const char *const gn[3] = { "P0 (unfogged mesh A)", "P2 (fogged mesh A)", "P3 (mesh B)" };
+                static u32 s0[3], c0[3], q0[3], b0[3], t0[3], u0[3];
+                char line[512];
+                int len = snprintf(line, sizeof line, "kh1-vita: grid chains (native-plan stage 6):"), g;
+                for (g = 0; g < 3; g++) {
+                    len += snprintf(line + len, sizeof line - len, "%s %s %u ms, %u sends, %u cells, %u batches, %u textures, "
+                                    "%u KiB", g ? ";" : "", gn[g], (kh1_grid_us[g] - u0[g]) / 1000, kh1_grid_sends[g] - s0[g],
+                                    kh1_grid_cells[g] - c0[g], kh1_grid_batches[g] - b0[g], kh1_grid_tex[g] - t0[g],
+                                    (kh1_grid_qw[g] - q0[g]) >> 6);
+                    s0[g] = kh1_grid_sends[g];
+                    c0[g] = kh1_grid_cells[g];
+                    q0[g] = kh1_grid_qw[g];
+                    b0[g] = kh1_grid_batches[g];
+                    t0[g] = kh1_grid_tex[g];
+                    u0[g] = kh1_grid_us[g];
+                }
+                vlog("%s\n", line);
+            }
+            { /* 0.0.30 (natgrid.h): the cells replayed */
+                extern int kh1_natgrid;
+                extern u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_recorded,
+                    kh1_natgrid_unkept, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_notready, kh1_natgrid_resets;
+                static u32 g0[9];
+                u32 g[9];
+                int q;
+                g[0] = kh1_natgrid_replayed;
+                g[1] = kh1_natgrid_rbatches;
+                g[2] = kh1_natgrid_walked;
+                g[3] = kh1_natgrid_recorded;
+                g[4] = kh1_natgrid_unkept;
+                g[5] = kh1_natgrid_changed;
+                g[6] = kh1_natgrid_gone;
+                g[7] = kh1_natgrid_notready;
+                g[8] = kh1_natgrid_resets;
+                extern u32 kh1_natgrid_runs;
+                static u32 r0;
+                vlog("kh1-vita: natgrid=%d: %u map cells replayed (%u batches, %u payloads); %u walked, %u of them kept, %u not; kept cells "
+                     "walked: %u changed, %u an entry gone, %u P0 not ready; %u resets\n", kh1_natgrid, g[0] - g0[0],
+                     g[1] - g0[1], kh1_natgrid_runs - r0, g[2] - g0[2], g[3] - g0[3], g[4] - g0[4], g[5] - g0[5], g[6] - g0[6], g[7] - g0[7],
+                     g[8] - g0[8]);
+                for (q = 0; q < 9; q++) g0[q] = g[q];
+                r0 = kh1_natgrid_runs;
             }
             if (kh1_vita_gputime) { /* 2026-10-31: the scenes' GPU time (gxm.c), by target kind */
                 static const char *const kn[KH1_GT_KINDS] = { "display", "Z as colour", "movie", "3D target", "slot capture",
@@ -921,6 +999,26 @@ static int watchdog(SceSize args, void *argp) {
                         m1 = kh1_natvb0_miss;
                         m2 = kh1_natvb0_made;
                         m3 = kh1_natvb0_stale;
+                    }
+                    { /* 0.0.27: P2 / P3 as P0's payload (vu1_draw.h nd_23) and the batches handed back to the program */
+                        static u32 r0[2], b0[2][2];
+                        u32 q;
+                        vlog("kh1-vita: natp23=%d: P2 %u batches drawn, %u handed back (a vertex outside the z planes); P3 %u "
+                             "drawn, %u handed back (z planes), %u (sphere map)\n", kh1_vu1_draw_p23, kh1_vu1_nd23_runs[0] - r0[0],
+                             kh1_vu1_nd23_back[0][0] - b0[0][0], kh1_vu1_nd23_runs[1] - r0[1], kh1_vu1_nd23_back[1][0] - b0[1][0],
+                             kh1_vu1_nd23_back[1][1] - b0[1][1]);
+                        for (q = 0; q < 2; q++) {
+                            r0[q] = kh1_vu1_nd23_runs[q];
+                            b0[q][0] = kh1_vu1_nd23_back[q][0];
+                            b0[q][1] = kh1_vu1_nd23_back[q][1];
+                        }
+                    }
+                    { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12) */
+                        static u32 r12, b12;
+                        vlog("kh1-vita: natp12=%d: P12 %u runs drawn, %u given to the program\n", kh1_vu1_draw_p12,
+                             kh1_vu1_nd12_runs - r12, kh1_vu1_nd12_back - b12);
+                        r12 = kh1_vu1_nd12_runs;
+                        b12 = kh1_vu1_nd12_back;
                     }
                     vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
                          "after another command, %u another state, %u a home before the draw's matrices' end, %u no room\n",
@@ -1273,6 +1371,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp0") == 0) kh1_vu1_draw_p0 = atoi(v);
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
+    else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
+    else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
+    else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
+    else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
@@ -1353,6 +1455,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
     else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
     else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
+    else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
+    else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
+    else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
     else if (strcmp(line, "rbjoin") == 0) kh1_cmd_rbjoin = atoi(v); /* 0.0.23: cmdbuf.h */
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
@@ -1428,7 +1533,10 @@ int main(int argc, char **argv) {
     snprintf(iso, sizeof iso, "%s/kh1.iso", kh1_vita_dir);
     snprintf(mc_dir, sizeof mc_dir, "%s/mc0", kh1_vita_dir);
     kh1_dma_vu1 = 1; /* the 3D (config.txt's vu1=) */
+    KH1_DMA_GRID_CHAINS(); /* 0.0.29: the map grid's chains, counted (dmawalk.h) */
     kh1_cmd_rbjoin = 1; /* 0.0.23: config.txt rbjoin=0 for the old scene splits (cmdbuf.h) */
+    kh1_vu1_natvb13 = 2; /* 0.0.29: P13 GPU-skinned (0.0.27 / 0.0.28 A/B on the Vita: the Dive's P13 stretches ~24 -> ~27.5
+                          * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
     config(iso, sizeof iso);
     kh1_mc_root[0] = mc_dir;
@@ -1546,11 +1654,18 @@ int main(int argc, char **argv) {
                  : kh1_vu1_natvb13 && kh1_natvb ? "cached as P18's" : "parsed every frame");
             vlog("kh1-vita: natvbmap=%d (renderer A's map batches %s)\n", kh1_natvb_map,
                  kh1_natvb && kh1_natvb_map ? "cached by address too" : "parsed every frame");
+            vlog("kh1-vita: natp15=%d (P15, the clipped models, %s)\n", kh1_vu1_draw_p15,
+                 kh1_vu1_draw_p15 ? "drawn as P11's payload, the GPU clipping it" : "on its VU1 program");
+            vlog("kh1-vita: natp23=%d (P2 / P3, the fogged map and its translucent layer, %s)\n", kh1_vu1_draw_p23,
+                 kh1_vu1_draw_p23 ? "drawn as P0's payload with F per vertex" : "on their VU1 programs");
+            vlog("kh1-vita: natp12=%d (P12, the lit models, %s)\n", kh1_vu1_draw_p12,
+                 kh1_vu1_draw_p12 ? "drawn as P11's payload with each vertex's lit colour" : "on its VU1 program");
             { /* 0.0.23: the GPU thread's pass switches (vitagl.c, cmdbuf.h) */
-                extern int kh1_vita_rbcache, kh1_vita_attrcache;
-                vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); attrcache=%d\n", kh1_vita_rbcache,
+                extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup;
+                vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); attrcache=%d; matdedup=%d\n", kh1_vita_rbcache,
                      kh1_vita_rbcache ? "rows read whole, a repeat left out" : "entry by entry", kh1_cmd_rbjoin,
-                     kh1_cmd_rbjoin ? "one from another target leaves the scene open" : "each ends the scene", kh1_vita_attrcache);
+                     kh1_cmd_rbjoin ? "one from another target leaves the scene open" : "each ends the scene", kh1_vita_attrcache,
+                     kh1_vita_matdedup);
             }
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");

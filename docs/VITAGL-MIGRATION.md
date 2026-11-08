@@ -362,6 +362,24 @@ O segundo perfil, o pior, é a submissão ao vitaGL: troca de render target (~2 
 
 Próximo passo, conforme o `gpu passes`: tornar mais leves os passes que pesarem (sombra e Z-as-colour a cada dois quadros ou em resolução menor, animação de CLUT em meia taxa), além de cache de conversão de texturas e uma forma nativa do P3.
 
+### 0.0.22 no aparelho: o render target com uma cena por quadro, e a 0.0.23
+
+O log da 0.0.22 (480 janelas, 219 delas abaixo de 20 fps) separou o custo da thread da GPU:
+
+| Janelas | slot capture | `end` (`glFlush`) | Cenas 3D por quadro | off-screen | Thread da GPU |
+|---|---|---|---|---|---|
+| Lentas (~19 fps) | **~590 ms** (114 cenas de **1 desenho**, ~5 ms cada) | **~545 ms** | ~5 | 3 por quadro | 2000 ms (o GS worker espera 650 ms; o jogo, 490) |
+| Rápidas (~30 fps) | ~44 ms (60 cenas, 0,7 ms cada) | ~30 ms | 1 | 1 por quadro | – |
+
+- `pal readback` custa ~180–280 ms em todas as janelas (600–960 por janela, cada um esperando a GPU) e é um alvo para depois.
+- `unidedup` manteve ~98% dos uniforms (por exemplo, 62 mil mantidos contra 76 enviados) e cortou a parte dos desenhos: `uniforms` 7 ms e `draw` ~210 ms para ~8,9 mil desenhos.
+
+**A causa:** o vitaGL cria o render target de cada FBO com `scenesPerFrame = 1` (`gxm_fbo_rt_size`). Quando o grupo aparece (as janelas de sombra de cada personagem interrompem o 3D), o target 3D volta a ser usado ~5 vezes por quadro e o slot capture ~3. A cada reuso, o `sceGxm` faz a CPU esperar a GPU terminar a cena anterior daquele target. CPU e GPU ficam em série, e essa espera aparece no `sceGxmEndScene` da cena seguinte.
+
+**0.0.23:** `rtscenes=8` (padrão; 1–8) chama `vglSetupRenderTargetScenesNum(1, 8)` antes do `vglInit`, então cada FBO aceita até 8 cenas por quadro sem espera. A chave é lida antes de o vídeo iniciar (`early_key`), e `rtscenes=1` volta ao comportamento anterior. O custo é mais memória de parâmetros por render target. Não há mudança no vitaGL.
+
+**Previsão:** o `end` das janelas lentas cai de ~545 para ~50 ms, a thread da GPU de ~2000 para ~1500 ms, e as esperas do GS worker e do jogo somem. As cenas com o grupo devem ir de ~19 para ~25–30 fps, limitadas pelo jogo (~1300 ms) e pelo GS worker (~1200). Se a GPU estiver de fato ocupada, a espera muda de lugar, e `gputime=1` mostra isso.
+
 ### 0.0.22 no aparelho e 0.0.23: os readbacks de CLUT e as cenas do 3D
 
 O log da 0.0.22 no aparelho (jogo manual, não o `dive_en.txt`) já tem as linhas `gpu ops:` e `gpu passes:`. A thread da GPU não passa de ~1.640 ms por janela; de 18300 a 19450 (15 fps) quem limita é a thread do jogo (P15 ~1.060 ms). Na thread da GPU, o que mais pesa:
@@ -379,7 +397,7 @@ O log da 0.0.22 no aparelho (jogo manual, não o `dive_en.txt`) já tem as linha
 - **`rbcache=1` (padrão):** o readback copia as 16 linhas de 16 entradas inteiras antes de permutá-las e é pulado quando o mesmo target foi lido por último e nada o escreveu desde então (`Target.wver`, incrementado por cena, upload, blit ou cópia da GPU). Vita3K, frames 18000–20800: 1 leitura e 13 repetições por quadro (40 lidos, 520 mantidos por janela). `rbcache=0`: entrada por entrada, sempre.
 - **`rbjoin=1` (padrão no Vita; `kh1_cmd_rbjoin` em cmdbuf.h, 0 no host e no gxm.c):** um readback de outro target que não o do passe aberto não divide o passe (cmdbuf.c) nem encerra a cena (gxmrec.c); o próximo draw com textura volta a ligar a textura e a paleta. O vitagl.c dá a cada readback um buffer de um anel de 8 (as draws já gravadas na cena continuam com o seu) e espera pela última cena que **desenhou** o target (`Target.wused`), não pela última que o amostrou. Vita3K, frames 18000–20800: cenas do 3D 7.050 → 3.231; o quadro 18500 passa de 14 para 10 cenas. `rbjoin=0`: cada readback encerra a cena, como antes.
 - **`attrcache=1` (padrão):** os ponteiros dos 7 atributos de vértice e o buffer de índices só são passados ao vitaGL quando mudam; um draw do anel de vértices passa o seu deslocamento como o `first` do `glDrawArrays`, então draws seguidos da mesma variante não refazem os ponteiros. Vita3K, frame 19000: 1.674 de 3.870 draws por janela mantêm os atributos. `attrcache=0`: tudo a cada draw.
-- **`rtscenes=N` (1 a 8; padrão 1, o do vitaGL):** cenas por quadro do render target GXM de cada FBO (`vglSetupRenderTargetScenesNum`). O 3D é desenhado em 3–6 cenas por quadro nas lutas e a off-screen e o slot capture em 3; passando de `scenesPerFrame`, a GXM faz a cena seguinte esperar pela GPU, o que explicaria o custo variável do `end`. Para A/B no aparelho.
+- **`rtscenes=N` (1 a 8; padrão 8 desde o merge com a 0.0.24, pelo log da 0.0.23 no aparelho, acima; 1 é o do vitaGL):** cenas por quadro do render target GXM de cada FBO (`vglSetupRenderTargetScenesNum`). O 3D é desenhado em 3–6 cenas por quadro nas lutas e a off-screen e o slot capture em 3; passando de `scenesPerFrame`, a GXM faz a cena seguinte esperar pela GPU, o que explicaria o custo variável do `end`. Para A/B no aparelho.
 - **`gxmrings=N` (1 a 8; padrão 1) e `parambuf=MB` (padrão 16):** os ring buffers VDM, de vértices e de fragmentos N vezes o padrão da GXM, e o parameter buffer. Um ring cheio faz `sceGxmDraw`/`sceGxmEndScene` esperarem pela GPU. Lidos pelo vgl_ui.c antes de o vitaGL iniciar. Para A/B no aparelho.
 - **`fdump=PRIMEIRO[,PASSO[,QUANTOS]]`:** a estrutura de quadros de GPU no log (cenas com target, tamanho, loads/stores e draws; transferências e readbacks entre elas), pelos frames do jogo.
 - **`gpu passes:`** passa a mostrar também o tempo do primeiro draw de cada cena (`first draws`): é onde o vitaGL chama `sceGxmBeginScene`.
@@ -413,3 +431,268 @@ Execuções sem ninguém no Vita (`tools/vita/hw_run.sh`, VPK 0.0.23, `dive_en.t
 - Sem capturas no aparelho: a conferência de imagem do `rtscenes=8` é a do Vita3K (idêntica byte a byte, acima).
 
 Logs: `runtime/hw-0.0.23/` (fora do Git).
+
+No merge desta branch com a 0.0.24, as duas implementações se juntaram: o `rtscenes=` passou a ser lido só pelo `ring_config` do `vgl_ui.c` (junto com `gxmrings=` e `parambuf=`), com padrão 8, e o `early_key` do `main.c` saiu. O `pal readback` NEON da 0.0.24 (abaixo) deu lugar ao `rbcache`/`rbjoin`, que já copia as linhas inteiras, pula as repetições e não encerra a cena.
+
+### 0.0.23 no aparelho: a GPU deixou de esperar; o gargalo passou para o P15 e as texturas, e a 0.0.24
+
+O log da 0.0.23 (683 janelas) confirma o `rtscenes`. Nos trechos com o grupo, o `end` caiu para ~30 ms, e a thread da GPU fica em ~1650 ms com 93 cenas por janela a 29,8 fps. Restaram três perfis lentos:
+
+| Perfil | Quadros | fps | Limite | Sinal |
+|---|---|---|---|---|
+| Darkside (`dh03`, `xa_ex_7010`) | 31600–39200, 56500–59200 | **11–20** | thread do jogo, ~1850 ms | **P15 1,2–1,6 s por janela** (5–8,6 mil execuções, 29–35 M pares de instruções VU), o walk em ~1750 ms |
+| Muitos passes | 30250–31300, 55450, 60200–61000 | 21–23 | thread da GPU, ~2000 ms | `r_frame` ~460 ms, `r_nat_dir` ~570, `pal readback` ~230 ms (704) |
+| Texturas novas (`dh06`, título) | 62000–63100 e quadros isolados | 4–16 | thread da GPU | **`tex upload` 0,3–1,1 s por janela**: 150 ms para uma textura de 128 KiB |
+
+No log inteiro, o P15 somou **257 s** de thread do jogo, mais que P18 (110), P0 (70) e P13 (66) juntos.
+
+0.0.24:
+- **`natp15=1` (padrão):** o P15 é o P11 com o recortador de polígonos do VU (renderer-spec 2.3: bit 3, `Prm.x0 & 0x200`, para modelos grandes que cruzam a borda da tela). O microcódigo lê os mesmos registros (matrizes de 8 qwords, vértices de 3 qwords, `vf01` com a cor, `vi12` com a névoa), faz o mesmo teste de face traseira e só difere ao recortar contra a guard band e `w = 1`. Entra no pc 8 e termina no pc 8. O `nd_18` agora o entrega como payload do P11: o recorte fica com a GPU, como já acontece com o P11 (z sem clamp), e o descarte de face traseira fica ligado (o `vi13` com ADC, como no P11). O `nc_reader` mantém as unpacks do P15 retidas. Com `natp15=0`, volta o programa do VU.
+  - **Conferido (teste local com o microcódigo do próprio usuário, sem dados do jogo no repositório):** em 1.500 execuções sem recorte, a saída GIF do P15 é idêntica byte a byte à do P11, inclusive as faces traseiras (ADC). O payload do `nd_18` para o P15 também é idêntico ao do P11, com tpc 8. Nas 500 execuções largas, o P15 recortou (mais kicks), que é a parte que a GPU assume.
+- **`pal readback`:** o canto 16×16 do target é copiado com leituras NEON de 16 bytes e permutado na RAM. Antes eram 256 leituras de 32 bits, ~1,3 µs cada, na memória da GPU sem cache (~0,33 ms por leitura de paleta).
+- **`tex upload`:** a conversão do `texture_store` passa a ser feita em faixas de linhas num buffer de 64 KiB em RAM com cache, e cada faixa é copiada inteira para a textura. Antes, o `memset`, as escritas byte a byte e a leitura-modificação-escrita do P4 iam direto para a memória da GPU. O resultado é o mesmo.
+- O vitaGL passa a ser o submódulo `third_party/vitaGL` fixado em `d9bf1b6`, o merge do PR `kh1-port` no `master` do fork, com a mesma árvore do `1b4f1c3` usado na 0.0.23.
+
+**Previsão:**
+- **Darkside:** o P15 cai de ~1,3 s para ~0,15–0,25 s por janela (o parse do P11 custa ~25–30 µs por execução). A thread do jogo vai de ~1850 para ~800–1000 ms, e a cena deve sair de 11–20 para ~25–30 fps, agora limitada pela GPU e pelo GS worker.
+- **`pal readback`:** de ~0,33 para ~0,08 ms por leitura, cerca de −170 ms por janela na thread da GPU nas lutas.
+- **`tex upload`:** de ~150 ms para menos de 2 ms por textura de 128 KiB; os travamentos ao trocar de área devem sumir.
+
+### 0.0.24 no aparelho: o P15 saiu do caminho, a thread da GPU voltou a ser o limite, e a 0.0.25 (merge com `feat/gpu-passes`)
+
+O log da 0.0.24 (369 janelas, do título à cena `xa_di_1030_E` depois do Dive) mostra `natp15=1` funcionando: o P15 não aparece mais em `vu1 programs`, e nenhum modelo cortado foi relatado. Medianas por área, 0.0.23 → 0.0.24 (janelas com o jogo rodando):
+
+| Área | fps | Thread do jogo | Thread da GPU | `pal readback` |
+|---|---|---|---|---|
+| `dh01_t011` (Dive, caminhada) | 25,8 → **29,1** | 1662 → 1571 | 1490 → 1390 | 242 → 186 |
+| `eventse/dh_003` (luta com o Darkside) | 19,9 → **25,6** | 1779 → 1614 | 1539 → **1793** | 208 → 159 |
+| `dh03_n011` | 22,4 → 23,4 | 1653 → 1701 | 2000 → 1737 | 230 → 149 |
+| `xa_di_1030_E` (Ilhas, depois do Dive) | 15,9 → 16,4 | 1745 → 1792 | 1871 → 1873 | 115 → 84 |
+
+- **Darkside:** a luta sai de 11–20 para 22–30 fps. Agora a thread da GPU fica saturada (1990–2000 ms por janela). Na janela do quadro 34677:
+  - `r_nat_dir` 699 ms, dos quais 340 ms são "the joins": 21.224 runs do natvb juntados, cada um reescrevendo seus índices de 16 bits como 32 bits;
+  - `r_frame` (submissão) 433 ms: `draw` 318, `pal readback` 148 (699 leituras), `begin`+`end` 164 (659 cenas), escritas da CPU no slot capture 181 ms (60.832 blocos);
+  - na thread do jogo, o P18 consome 692 ms em 25.908 runs (21.402 deles vindos do cache).
+- **Travadas de 7–8 fps** (janelas 326–327 e 352–354): `gpu waits: 865 ms for CLUT readbacks (50)`. Cada leitura de paleta espera ~17 ms pelo fim da GPU, porque o buffer da leitura anterior ainda está em uso (`pal_rb_used`).
+- **`tex upload`:** caiu de 0,3–1,1 s para 25–160 ms por janela na `xa_di_1030_E`. Restam ~7 ms por textura de 64 KiB, que são a própria conversão (um `switch` e escritas de byte por texel).
+- **`xa_di_1030_E`:** ~16 fps estáveis, com as duas threads cheias.
+  - Thread do jogo, ~1800 ms: walk 1242 (P18 370, P3 191, P0 154, P11 92, P10 58) e código do jogo ~760.
+  - Thread da GPU, ~1850 ms: submissão 824 ms (3D com ~480 draws por quadro), `r_nat_dir` 396, `nt_mark` 165.
+
+**0.0.25:**
+- **Merge de `feat/gpu-passes` (a Shay):**
+  - `rbcache` pula as leituras de paleta repetidas (13 de 14 por quadro nas lutas, no Vita3K);
+  - `rbjoin` dá a cada leitura um buffer de um anel de 8 e espera só pela última cena que **escreveu** o target (as esperas de 865 ms acima), sem dividir o passe nem encerrar a cena (3D: 7050 → 3231 cenas no Vita3K);
+  - `attrcache` só passa os ponteiros de atributo quando eles mudam.
+- **`rtscenes`:** fica só no `ring_config` do `vgl_ui.c`, com padrão 8, e o `early_key` do `main.c` sai.
+- **Leitura de paleta:** o readback do `rbcache` usa as leituras NEON de 16 bytes da 0.0.24.
+- **`kh1_texfmt_convert`:** um laço por formato, com escritas de palavra ou meia palavra e só o padding das linhas zerado.
+  - 5.600 casos (14 PSMs, 16 larguras, 5 alturas, 5 alinhamentos) dão bytes idênticos ao conversor antigo, e o `texfmt_test` passa.
+  - No host, ficou 8–13× mais rápido.
+
+**Previsão:**
+- **Lutas:** a thread da GPU cai ~200–300 ms por janela (`pal readback` −130, `begin`/`end` −80, esperas de CLUT eliminadas).
+- **Travadas:** as quedas para 7–8 fps nas cenas com readback somem.
+- **`tex upload`:** por volta de 1 ms por textura.
+- **`xa_di_1030_E`:** continua limitada pelas duas threads (alvos abaixo).
+
+**Próximos alvos, em ordem de ganho estimado:**
+1. **Joins sem reescrever índices (thread da GPU, −250 a −300 ms nas lutas).**
+   - Hoje, cada run juntado lê os índices de 16 bits na memória sem cache do natvb e grava índices de 32 bits no anel.
+   - A proposta é gravar, já na criação da entrada (`kh1_natvb_learn`), os índices de 32 bits absolutos numa arena de índices contígua, na ordem em que as entradas são feitas, que é a ordem do desenho.
+   - Assim, um run cuja entrada vem logo depois da do draw anterior só soma `nv`, e os outros copiam sem somar.
+2. **P18 na thread do jogo (~690 ms nas lutas, 27 µs por run, mesmo com 83% vindo do cache).** Medir quanto do run em cache ainda é hash, `natchain` e entrega ao worker, e cortar o caminho de acerto.
+3. **Escritas da CPU no slot capture (~180 ms nas lutas).** Pular os blocos inalterados (docs/native-plan.md, "The stores are not the price").
+4. **P3 nativo (estágio 3, ~190 ms na `xa_di_1030_E`) e P0 (~150 ms).**
+5. **Código do jogo (~600–760 ms; estágio 9: NEON nas funções quentes).**
+
+### Como o port transforma o jogo em quadros, e por que o fps cai (log da 0.0.25 no aparelho, e a 0.0.26)
+
+**A arquitetura.** No PS2, cada quadro do KH1 passa por três chips. O EE roda o jogo e monta listas de DMA. O VU1 transforma os vértices com microprogramas (P0, P3, P13, P18…). O GS rasteriza. No Vita, essas etapas viram três threads em linha de montagem, e a GPU do Vita faz o papel do GS:
+
+| Thread (núcleo) | O que faz por quadro | Custo cresce com |
+|---|---|---|
+| **Jogo** (0) | O código C do jogo (lógica, câmera, esqueletos ~500–800 ms a cada 2 s), o walk das listas de DMA (VIF1/GIF) e, no lugar do VU1, os programas: nativos (P0/P4, P11/P15, P18, P13 em C, que entregam um payload para a GPU transformar) ou ainda emulados (P1, P2, P3, P10, traduzidos instrução por instrução, ~60–90 ns por par de instruções VU). | lotes de malha (cada run de programa), vértices skinned (P13) |
+| **GS worker** (1) | Recebe o que o walk produz: pacotes GIF dos programas emulados (decodificados registro a registro), uploads de imagem (texturas que o jogo reenvia todo quadro, ~1 MB por quadro nas Ilhas), CLUTs e buscas de textura, e repassa os payloads nativos. | pacotes, imagens, texturas |
+| **GPU** (2) | Grava os comandos (`r_nat_dir`/`r_nat_dend` montam e juntam os draws nativos, `r_strip` os do caminho GS) e os submete ao vitaGL: cenas, texturas, uniforms e `glDraw*` (~20 µs por draw). | draws, trocas de textura e estado, cenas |
+
+Cada thread trabalha no quadro seguinte enquanto a próxima termina o anterior. O quadro sai no ritmo da **mais lenta**. Para 30 fps, cada uma tem ~33 ms por quadro, ou seja ~2000 ms numa janela de 2 s menos a margem. Acima disso o jogo perde a vez do vblank. Quando uma thread enche, as outras passam a esperá-la (`waiting for the GS worker`, `waiting for the GPU thread`).
+
+**Por que cai "sem muitos detalhes" (tutorial, `dh01`).** As janelas a 30 fps e as a 22–24 fps têm o mesmo cenário. A diferença é o **P13**, o modelo detalhado e skinned do Sora que o jogo usa com a câmera perto:
+
+| Janela | fps | Thread do jogo | P13 | Outros programas |
+|---|---|---|---|---|
+| quadro 4608 | 29,8 | 1583 ms | 0 | P0 260, P18 154 |
+| quadro 6692 | 22,4 | 1741 ms | **730 ms** (10.250 runs, 455 mil vértices, 143 mil somados na CPU) | P0 62 |
+
+O P13 sozinho leva ~37% da thread do jogo. O mesmo quadro passa a custar ~39 ms nessa thread, e o resto espera. O custo é do personagem, não do cenário.
+
+**Por que Destiny Islands despenca (`xa_di_1030_E`).** As três threads ficam cheias ao mesmo tempo:
+- jogo ~1800 ms;
+- GS worker 1500–2000 ms;
+- GPU 1800–2000 ms.
+
+O que derruba de 16 para 9 fps é o volume. Quando a câmera enquadra mais da ilha, os lotes do mapa por quadro vão de ~290 para ~1350. Cada lote paga um custo fixo em todas as threads:
+
+| Por janela de 2 s (quadro 31218, 9 fps, 19 quadros) | |
+|---|---|
+| Thread do jogo | P3 360 ms (o mar/reflexo, 4,2 M pares VU emulados), P0 328 ms (25.573 lotes, ~13 µs cada mesmo vindo do cache), walk do VIF ~370, código do jogo 462 |
+| GS worker | blocos 446, buscas de textura 352 (13.579), payloads nativos 288, kicks do P3 272, espera pela GPU 141 |
+| GPU | ~18.300 draws (~960 por quadro, 21 µs cada no vitaGL: 382 ms), gravação dos nativos ~650 ms, `r_strip` 170 (a saída do P3 emulado), trocas de textura/estado ~13 mil de cada |
+
+Não há um único culpado: Destiny Islands precisa de várias reduções de custo por lote e por draw. Elas estão na ordem abaixo.
+
+**0.0.26:**
+- **`matdedup=1` (padrão; `vitagl.c`):**
+  - **O problema:** todo draw nativo chamava `glUniform4fv` com as matrizes, e qualquer `glUniform` faz o vitaGL copiar o bloco **inteiro** de uniforms do programa (~2,2 KiB, quase todo `u_m[128]`) para a memória da GPU no draw seguinte.
+  - **A mudança:** cada programa agora guarda as matrizes que já tem por slot e não as envia de novo. Draws seguidos de um mesmo objeto do mapa (a mesma matriz, só a textura muda) deixam de copiar o bloco.
+  - **O log ganha** `native matrices N set, N kept (matdedup=1); N draws with a uniform upload` na linha `gpu ops:`. Esse contador mostra quantos draws ainda pagam a cópia.
+  - **Uniform buffers (UBO)** tirariam a cópia de vez. Hoje eles derrubariam o segundo boot: o cache de shaders do vitaGL (`unserialize_shader`) não restaura a lista de blocos de uniform, e o link desreferencia um ponteiro nulo. Por isso ficam para uma correção no fork do vitaGL.
+- **P13, `nd13_getq`:** o produto `Q = M_ref⁻¹ × M_i`, em double, ~34 mil por janela no tutorial, passa a somar as quatro linhas de uma coluna lado a lado. Antes era uma cadeia de 16 multiplicações-somas dependentes, e o VFP do A9 espera a latência de cada uma. A ordem das somas em cada elemento é a mesma: 2 milhões de produtos aleatórios deram bits idênticos com `-ffp-contract=off`, e `vu1p13w_test` passa (4000 runs, 0 diferenças).
+- **`glUniform1i` do sampler:** passa a ser chamado uma vez por programa, não a cada troca de programa.
+
+**Próximos alvos, por ganho estimado:**
+1. **Destiny Islands, thread da GPU:**
+   - **UBO para as matrizes:** corrigir `serialize_shader`/`unserialize_shader` no fork do vitaGL para guardar os blocos, e trocar `u_m` por `uniform KH1Mats { float4 u_m[128]; } : BUFFER[0]`, com o anel de uniforms copiado uma vez por quadro e `glBindBufferRange` por draw.
+   - **Agrupar os lotes opacos do mapa por textura** dentro de um passe com Z, para cortar draws e trocas de estado.
+2. **Destiny Islands, P3 nativo (estágio 3):** o P2 com névoa por vértice (`F = clamp(A + B/w)`) e os três modos de UV (fixo, rolagem por `qw(15+n)`, mapa de reflexo `0x11`). Tira ~300 ms da thread do jogo, ~270 do worker (kicks) e ~170 da GPU (`r_strip`) nas janelas de 9 fps.
+3. **Custo fixo por lote P0:** medir e cortar o caminho do lote em cache (despacho, walk do VIF, entrega do payload). Hoje são ~13 µs por lote para ~1–2 µs de trabalho útil.
+4. **P13:** o resto dos ~1,3 µs por vértice. Precisa de uma medição por parte no aparelho (o Mac não roda o jogo em `-m32`).
+5. **Código do jogo** (estágio 9).
+
+### 0.0.26 no aparelho e a 0.0.27: P2 e P3 nativos
+
+**O log da 0.0.26:**
+- **`matdedup`:** reaproveita 40–55% das matrizes em Destiny Islands (por exemplo, 7.247 mantidas e 8.643 enviadas). Mesmo assim, ~80% dos draws ainda copiam uniforms, e o `draw` continua em ~21 µs por chamada (385 ms em 18 mil draws). A cópia de uniforms não era o grosso do custo por draw, e o UBO deixa de ser prioridade.
+- **Destiny Islands:** segue em 9–16 fps. O P3 consome 203–405 ms por janela na thread do jogo, e o P2 até 104 ms.
+
+**0.0.27 (`natp23=1`, padrão):**
+- O P2 (mapa com névoa) e o P3 (a camada translúcida das células: água, vidro, UV rolando) passam a ir como payload do P0, desenhados pela GPU.
+- O F de cada vértice é calculado na thread do jogo com o próprio `w` do VU, e a rolagem de UV do P3 entra no ST.
+- Lotes com vértice fora dos planos z do VU, ou com o mapa de reflexo do P3, voltam para o programa.
+- Num teste no host contra os programas traduzidos (6.000 lotes, 118 mil vértices), posição, **névoa**, cor e ST deram iguais aos do programa; os detalhes estão em `docs/native-renderer.md` "P2 / P3".
+- O log ganha a linha `natp23=`, com os lotes desenhados e os devolvidos.
+
+**Previsão para Destiny Islands:**
+- thread do jogo: −200 a −350 ms por janela (sai o P3 emulado, entram ~10–20 µs por lote nativo);
+- GS worker: −~270 ms (os kicks do P3);
+- GPU: −~170 ms de `r_strip`, mas com mais draws nativos.
+
+Com as três threads mais leves, as janelas de 9–10 fps devem subir. As de 16 fps continuam limitadas pelo P0 e pela gravação dos draws na thread da GPU, que são os próximos alvos.
+
+### 0.0.28: a 0.0.27 com o skinning do P13 na GPU (merge de `feat/p13-gpu-skin`)
+
+A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) com as entradas de cache do P13 da Shay, somadas pela GPU. A chave é `natvb13=2/3`, detalhada em `docs/native-plan.md` "P13's skinned runs on the GPU".
+
+**O que mudou:** nenhum padrão. O `natvb13` continua 0. O plano pede uma conferência jogando antes de ligá-lo por padrão.
+
+**Os números:**
+- **Medição da Shay no aparelho,** num build que ela também chamou de "0.0.27" (outro build, não o nosso), com `natvb13=2`: +13% de imagens/s onde o P13 desenha, P13 −40% na thread do jogo, thread da GPU +10%.
+- **No tutorial, no nosso log da 0.0.25,** o P13 consumia ~730 ms por janela e derrubava o jogo de 30 para 22 fps.
+
+**Testes no host (Mac, arm64):**
+- `natdraw_test`, `cmdbuf_test`, `shadergen_test` e `vu1p13w_test` passam no código mesclado.
+- O `vu1p13vb_test` só vale em 32 bits (`gcc -m32`, como no `port_selftest.sh`): os payloads guardam ponteiros em palavras de 32 bits. Aqui ele acusa todos os 1532 acertos, também com o produto Q antigo.
+
+**A/B no aparelho:** alternar `natvb13=0` e `natvb13=2` no tutorial (`dh01`), na luta com o Darkside e em Destiny Islands. Comparar:
+- fps e a thread do jogo;
+- o P13 em `vu1 programs` e a linha `natvb13=`;
+- a thread da GPU e os draws, porque nas lutas e nas Ilhas a GPU já está no limite.
+
+### 0.0.27 contra 0.0.28 no aparelho, e a 0.0.29: o início do mapa nativo
+
+**A/B do usuário** (A = 0.0.27 com `natvb13=0`, C = 0.0.28 com `natvb13=2`; medianas por janela):
+- **Trechos com P13 no tutorial:**
+  - `dh02_t011`: 24,4 → 27,8 fps, P13 606 → 418 ms;
+  - `dh03_n011`: 23,6 → 27,1 fps, P13 547 → 152 ms;
+  - `dh01_t011`: janelas ≥ 28 fps de 17/39 para 39/51;
+  - custo: thread da GPU +100–180 ms, draws +40–50%.
+- **Luta com o Darkside:** o P13 quase não aparece. A diferença (25,8 → 23,4) é conteúdo: a partida C teve 21,7 mil runs do P18 contra 19 mil, e mais draws, com a GPU no limite nas duas.
+- **`dh00_03` (personagens das Ilhas):**
+  - P3 ~97% nativo (por exemplo 7.380 desenhados, 180 devolvidos), P2 100%, nenhum mapa de reflexo;
+  - o custo do P3 caiu para 150–187 ms nos trechos piores (0.0.26: 360–405);
+  - o fps ficou igual (~17 estável, 8–10 no pior): GPU ~2000 ms e GS worker 1700–1950.
+
+**0.0.29:**
+- **`natvb13=2` é o padrão no Vita** (`main.c`; o host continua 0). `natvb13=0` volta ao parse a cada quadro.
+- **Contadores das seis cadeias da grade do mapa** (`dmawalk.c`), na linha `grid chains (native-plan stage 6):`. Por tipo (P0, P2, P3), eles medem envios, células, lotes, pacotes de textura, KiB e o tempo do walk na thread do jogo.
+- **Nenhuma mudança de desenho.** O projeto do renderer nativo do mapa está em `docs/native-plan.md`, "Stage 6, first: the map's grid natively". A sala `dh00_03` usa ~13 páginas de textura, mas troca de textura ~1.300 vezes por quadro.
+
+### 0.0.29 no aparelho e a 0.0.30: fase 1 do mapa nativo (células reproduzidas)
+
+**O que a linha `grid chains` da 0.0.29 mostrou:** em `dh00_03` a 9 fps, o mapa custa à thread do jogo ~500 ms por janela nas células P0 (21–23 mil lotes) e ~233 ms nas P3. São ~750 ms dos ~1.700 da thread, ~23 µs por lote. Nas salas do Dive, o mapa custa 135–230 ms.
+
+**0.0.30 (`natgrid=1`, padrão), em `host/port/natgrid.c`:**
+- **Gravação:** uma célula do mapa (cadeia P0) cujos lotes acertam o cache do natvbmap é gravada durante o walk, com os pacotes de textura e, por lote, o que o acerto leu.
+- **Reprodução:** nos quadros seguintes, se o hash amostrado da célula bater, a célula é reproduzida inteira sem ler o VIF nem despachar o VU. Os pacotes de textura, os marcadores PATH1, os payloads e o estado do VU/VIF que ela deixa são os mesmos do walk.
+- **Volta ao walk:** qualquer outra coisa (célula alterada, entrada sumida, lote sem acerto) percorre a célula como antes.
+- **No log:** a linha `natgrid=` mostra células reproduzidas, percorridas, guardadas e não guardadas, e o motivo.
+- **Teste no host** com o P0 real e as 260 células do `dh00_03.bin`: a reprodução de cada célula dá um fluxo **idêntico byte a byte** ao do walk a partir do mesmo estado (38 células), e uma célula alterada volta ao walk. Detalhes em `docs/native-plan.md` "Stage 6, phase 1".
+
+**Previsão:** as células P0 do mapa de `dh00_03` caem de ~500 para ~150–200 ms por janela na thread do jogo, se a maioria for guardada. O GS worker e a GPU recebem os mesmos ops; essa é a fase 2.
+
+### 0.0.30 no aparelho e a 0.0.31: o cache do natvb consertado e a fase 2 começando
+
+**O que o log da 0.0.30 mostrou:**
+- **Sem glitches.**
+- **No Dive,** quase todas as células do mapa foram reproduzidas, e o custo do mapa na thread do jogo caiu de 135–230 para 13–140 ms por janela. Mas esses trechos já estavam perto de 30 fps.
+- **Em `dh00_03`,** só ~20% dos lotes foram reproduzidos. O natvbmap errava sempre os mesmos ~2.300–2.900 lotes por janela, então as células grandes nunca eram guardadas.
+- **E as threads:** a GPU segue em ~2000 ms e o GS worker em 1700–1900 ms.
+
+**0.0.31:**
+- **A tabela de "segunda vista" do natvb,** que serve ao renderer B, ao P13 e ao natvbmap, passou de 1 posição por chave para 4 vias. No teste com o mapa `dh00_03`: 1.532 de 1.547 lotes aprendidos (antes ~345), e 246–251 de 260 células guardadas e reproduzidas.
+- **`natgrid=2` (padrão), a primeira parte da fase 2:** numa célula reproduzida, os lotes entre dois pacotes de textura viram um único payload e uma única marcação PATH1 com contagem. O GS worker e a thread da GPU chegam ao mesmo resultado, com ~45% menos payloads para processar nesse mapa. `natgrid=1` volta ao comportamento da 0.0.30.
+- **Teste no host:** a reprodução, comparada ao walk numa forma canônica, deu 0 diferenças em ~250 células, com o mesmo estado final.
+
+**Previsão para `dh00_03`:**
+- **thread do jogo:** o mapa P0 cai de ~500 para ~100–150 ms por janela;
+- **GS worker e GPU:** alívio menor, pelos payloads a menos;
+- **fps:** o ganho maior deve vir das próximas partes da fase 2 (um op por célula no worker, draws por sequência de textura).
+
+### 0.0.31 no aparelho e a 0.0.32: o Sora no chão, o vitral e a porta
+
+**O que o log da 0.0.31 mostrou:**
+- **Tutorial `dh01` perto de 30 fps,** com espera de vblank sobrando em várias janelas: o ganho real das fases 1 e 2.
+- **Glitch na abertura** (o Sora "absorvido" pelo chão, `dkmovie`): texturas erradas e um pedaço do braço sumindo. A suspeita principal é o `natgrid`. Com a correção da tabela de candidatos, muito mais células passaram a ser reproduzidas, e a validação da célula (1 qword em cada 8 da célula inteira) pode deixar de fora os arrays pequenos e os pacotes de textura (DIRECT). Um chão animado seria então reproduzido com dados velhos.
+- **Vitral quebrando (`xs_dh_break`, quadros ~7000–7400), ~16 fps:** quase nada na tela (~45 draws por quadro), mas o rascunho do overlay manda os **2.500 cacos como 2.500 envios de DMA por quadro**, cada um com um `PlatGsSyncPath`. Por janela, isso dá:
+  - walk do GIF: 634 ms, com 84,7 mil envios;
+  - GS worker: ~920 ms em `w_block`;
+  - thread da GPU: ~680 ms;
+  - código do jogo: ~1.270 ms, a matemática de cada caco.
+- **A porta translúcida (`eventse/dh_002`, quadros ~10800–11100), 20–25 fps:** a operação `texture` da thread da GPU leva **822 ms por janela**. A porta usa como textura o próprio target em que está desenhando, e cada uso fazia um snapshot inteiro, com uma espera pela GPU e uma cópia de todas as linhas pela CPU a partir da memória da GPU.
+
+**0.0.32:**
+- **`natgrid`, validação tão rigorosa quanto o walk:** antes de reproduzir uma célula, cada lote passa pela mesma checagem de hash do natvbmap (`kh1_natvb0_same`, amostrando cada array), e cada pacote DIRECT é comparado **byte a byte** com a cópia gravada. Teste no host com as 260 células de `dh00_03`:
+  - um qword amostrado alterado, uma palavra de DIRECT alterada e um vértice fora da amostra da célula alterado foram todos detectados, e a célula voltou ao walk;
+  - as ~250 reproduções seguem idênticas ao walk.
+- **Vitral em lote:** uma cópia do rascunho `xs_dh_break` no port (`host/ovl/xs_dh_break/func_00f20288.c`) grava os cacos um depois do outro num buffer e envia 128 por vez. Os pacotes e a ordem são os mesmos: de 2.500 para ~20 envios por quadro.
+  - O `decomp` (submódulo da Shay) não é alterado: o `tools/host/ovlnative.py` passou a aceitar `host/ovl/<overlay>/<arquivo>.c` no lugar do fonte de mesmo nome.
+  - `DH_BREAK_BATCH=0` na compilação volta a um envio por caco.
+- **Snapshot reaproveitado (`snapreuse=1`, padrão):** o snapshot só é copiado de novo quando o target recebeu algum desenho, limpeza, upload ou blit desde a cópia anterior (`ndraw` e `wver`). O resultado é o mesmo. A linha `gpu ops:` passa a contar os snapshots copiados, o tempo e os reaproveitados, o que mostra se a porta precisa de mais.
+
+**Se o glitch da abertura continuar,** testar `natgrid=0` e depois `natvb13=0`, para isolar a causa.
+
+### 0.0.32 no aparelho e a 0.0.33: a porta e o Shadow pela GPU, e as contas do VU0 em NEON
+
+**O que o log da 0.0.32 mostrou:**
+- **Abertura (Sora absorvido):** normal. A validação rigorosa do `natgrid` resolveu.
+- **Vitral (`xs_dh_break`), 17 → 22 fps:** o walk caiu para ~300 ms com o lote. O que sobrou é o **código do próprio efeito**, ~1.650 ms por janela: para cada um dos 2.500 cacos, três rotações (seno e cosseno da libm), quatro produtos de matriz 4×4 e quatro pontos projetados, em ponto flutuante escalar.
+- **A porta (janelas ~175–176) e o Shadow aparecendo no tutorial do R1 (~197–200, 20–22 fps):** são o mesmo tipo de efeito, que amostra o próprio target em que desenha. São **33–41 snapshots por janela, nenhum reaproveitado** (o efeito desenha entre um e outro), ~30 ms cada: ~1 s da thread da GPU por janela.
+- **Shadow no início (janelas ~90–92):** o **P12**, renderer B com iluminação, ainda emulado, chega a 637 ms por janela. É o estágio 2 do plano.
+- **Destiny Islands:** o mapa P0 na thread do jogo caiu para ~300 ms (era ~500), mas o **GS worker chegou ao limite** (~2.000 ms) e a GPU está em ~1.900 ms. A parte 2 da fase 2 (um op por célula no worker) e a fase 3 (P3 em cache) são as próximas.
+
+**0.0.33:**
+- **`snapgpu=1` (padrão):** sem cópia. Quando o efeito amostra o target em que desenha, a cena é encerrada (`glFlush`) e os draws seguintes amostram o próprio target. A GPU do Vita é tile-based e só escreve a memória do target quando os tiles de uma cena são gravados, então lê o target como a cena anterior o deixou, o mesmo conteúdo da cópia, sem espera e sem cópia pela CPU. `snapgpu=0` volta à cópia (com `snapreuse`). O log conta os snapshots feitos por quebra de cena.
+- **`libvu0` em NEON (estágio 9):** `sceVu0ApplyMatrix`, `sceVu0MulMatrix` e as rotações calculam 4 componentes por instrução, mantendo a ordem das somas (`((m0·x + m1·y) + m2·z) + m3·w`, multiplicação e soma arredondadas separadamente). O resultado tem os mesmos bits, salvo denormais. As rotações guardam seno e cosseno por ângulo exato numa tabela de 4.096 posições (mesmo argumento, mesmo resultado da libm). Teste no host: 2,4 milhões de casos, 0 diferenças. Vale para todo o código do jogo que usa essas funções, não só para o vitral.
+
+### 0.0.34: o P12 nativo (os modelos com iluminação)
+
+**O que é o P12:** o programa VU1 do renderer B para modelos rígidos **com iluminação**: objetos, inimigos e o primeiro Shadow do tutorial. Até a 0.0.33 ele rodava emulado na thread do jogo (até ~640 ms por janela quando o Shadow aparece). Ele é o P18 (matriz por slot, posição, STQ) com duas coisas a mais:
+- **Iluminação por vértice:** cada slot carrega, junto com a matriz, 3 linhas de luz. A normal passa por elas, cada componente é limitada a ≥ 0, e o resultado combina as 3 cores das luzes mais a ambiente (`vf01`–`vf04`). Depois limita em 255 e converte para inteiro (`FTOI0`). O alfa é o `w` da ambiente.
+- **Guard band (`CLIPW`), como o P11:** triângulos fora da faixa são descartados pelo VU. No caminho nativo, a GPU recorta.
+
+**0.0.34 (`natp12=1`, padrão; host `KH1_HOST_NATP12`):**
+- **`nd_12` (`host/port/vu1_draw.h`):** lê o stream (da memória do VU ou direto do unpack retido do `natchain`), calcula a cor de cada vértice com as mesmas operações e na mesma ordem do microcódigo, e entrega o payload do P11 (GPU recorta, z sem clamp). Cada registro leva a flag `KH1_NAT_VCOL` e a cor do vértice no lugar da cor do cabeçalho (`natdraw.c kh1_nat_tris_at`). A transformação, o culling e o fog seguem o caminho do P11, já validado.
+- **Sem cache `natvb`:** a cor depende das luzes, que mudam a cada quadro, então esses runs são analisados todo quadro (o custo é o parse com 3 produtos escalares por vértice, em vez da emulação do programa inteiro).
+- **Teste no host contra o programa traduzido do disco (`tr_12`):** 8.000 runs aleatórios, 352.976 vértices. As cores saíram **idênticas bit a bit**, assim como os registradores dos slots e o PC ao final, tanto pela memória do VU quanto pelo unpack retido.
+- **No log:** a linha `natp12=` mostra os runs desenhados e os devolvidos ao programa por janela. `natp12=0` volta ao programa do VU.

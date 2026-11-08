@@ -89,6 +89,13 @@ def sources(name):
             parts = line.rstrip("\n").split("\t")
             if len(parts) >= 2 and parts[0].startswith("func_"):
                 out.append(parts[1])
+    # 0.0.32: host/ovl/NAME/FILE.c, the port's own copy of one of these files (the same name), is taken in its place
+    # (a port-only change to a draft the decomp keeps as it is: xs_dh_break's shards sent in batches)
+    ov = os.path.join(ROOT, "host", "ovl", name)
+    if os.path.isdir(ov):
+        mine = {f for f in os.listdir(ov) if f.endswith(".c")}
+        out = [os.path.relpath(os.path.join(ov, os.path.basename(p)), ROOT) if os.path.basename(p) in mine else p
+               for p in out]
     return sorted(out)
 
 
