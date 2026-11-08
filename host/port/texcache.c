@@ -101,6 +101,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
     u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, nraw, ver, sig[2], has_sig = 0;
     KH1TexSlot *s;
     *decoded = 0;
+    c->last = -1;
     hi &= 3; /* lo is TBP0, TBW, PSM, TW and TH's low bits; hi's low 2 are TH's high ones */
     c->draws++;
     c->use++;
@@ -119,6 +120,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             s->frame = c->frame;
             s->use = c->use;
             c->stamp_hits++;
+            c->last = (s32)(s - c->slot);
             return s->tex;
         }
     }
@@ -135,6 +137,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             s->use = c->use;
             c->hash_hits++;
             c->ver_hits++;
+            c->last = (s32)(s - c->slot);
             return s->tex;
         }
     }
@@ -153,7 +156,8 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
                 s->use = c->use;
                 c->hash_hits++;
                 c->sig_hits++;
-                return s->tex;
+                c->last = (s32)(s - c->slot);
+            return s->tex;
             }
         }
     /* session 142: the pages' raw words, when an entry of this layout last saw the same ones; 2026-11-03: compared
@@ -169,6 +173,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
+            c->last = (s32)(s - c->slot);
             return s->tex;
         }
     }
@@ -184,6 +189,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             s->use = c->use;
             c->hash_hits++;
             c->raw_hits++;
+            c->last = (s32)(s - c->slot);
             return s->tex;
         }
     }
@@ -200,6 +206,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             s->use = c->use;
             c->hash_hits++;
             keep_raw(s, c->rawbuf, nraw);
+            c->last = (s32)(s - c->slot);
             return s->tex;
         }
     }
@@ -223,5 +230,6 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
     c->decodes++;
     c->decoded += n;
     *decoded = 1;
+    c->last = (s32)(s - c->slot);
     return s->tex;
 }

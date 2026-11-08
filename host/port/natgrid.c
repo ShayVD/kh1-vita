@@ -3,6 +3,7 @@
 #include "common.h"
 #include "platform/natgrid.h"
 #include "platform/vu1.h"
+#include "../null/bytesame.h" /* 0.0.37: the DIRECTs' exact checks (newlib's memcmp is a C loop on the Vita) */
 
 void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
@@ -36,7 +37,12 @@ static NgItem items[NG_ITEMS];
 static u32 qws[NG_QW][4];
 static u32 nitem, nqw, ncell;
 
+u32 kh1_natgrid_gen = 1;
+void (*kh1_natgrid_before_reset)(void);
 void kh1_natgrid_reset(void) {
+    if (kh1_natgrid_before_reset) kh1_natgrid_before_reset();
+    kh1_natgrid_gen++;
+    if (!kh1_natgrid_gen) kh1_natgrid_gen = 1;
     memset(cells, 0, sizeof cells);
     nitem = nqw = ncell = 0;
     kh1_natgrid_resets++;
@@ -89,7 +95,7 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
     for (i = k = 0; i < c->nit; i++) { /* every batch's entry first: a cell is replayed whole or walked */
         const NgItem *t = &items[c->it + i];
         if (t->kind == 2) { /* 0.0.32: a texture packet's words exactly as recorded (the sampled hash can miss them) */
-            if (memcmp(data + t->off, qws[t->nv], t->n * 4)) {
+            if (!kh1_bytes_same(data + t->off, qws[t->nv], t->n * 4)) {
                 kh1_natgrid_changed++;
                 return 0;
             }

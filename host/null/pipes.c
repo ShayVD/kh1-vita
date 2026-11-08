@@ -254,11 +254,16 @@ static void tex_read(u32 lo, u32 hi, u32 *out, void *ctx) {
  * lookup this frame, the cache would hit that entry again and the texture op would bind the slot the recorder has
  * (cmdbuf.c kh1_cmd_texture: no decode, no break): neither is done, nor the palette's check without a CLUT load or
  * a state change since (the CLUT buffer and the bound slot are as it left them) */
+/* 0.0.37: the lookups' time in parts (the pages' stamp and target, the texture cache's get; the rest is the palette
+ * and the ops put), for the log */
+u32 kh1_pipes_tex_part_us[2];
+static u32 tl_t0;
 static void tex_lookup(u32 lo, u32 hi) {
     const u32 *t = 0;
     int decoded = 0;
     s32 slot = -1, i;
     u32 a[5], stamp, target;
+    tl_t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     stamp = kh1_gsmem_tex_stamp(lo, hi);
     target = kh1_gsmem_tex_target(lo, hi);
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
@@ -268,14 +273,19 @@ static void tex_lookup(u32 lo, u32 hi) {
         a[0] = lo;
         a[1] = hi;
     } else {
+        u32 c1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        if (kh1_vu1_clock) kh1_pipes_tex_part_us[0] += c1 - tl_t0;
         if (tex_ok) t = kh1_texcache_get(tex, lo, hi, stamp, target, tex_read, 0, &decoded);
+        if (kh1_vu1_clock) kh1_pipes_tex_part_us[1] += kh1_vu1_clock() - c1;
         if (kh1_pipes_texcheck) tex_check(lo, hi, t);
         lt_tex = t;
-        for (i = 0; t && i < KH1_TEXCACHE_SLOTS; i++)
-            if (tex->slot[i].tex == t) {
-                slot = i;
-                break;
-            }
+        if (t && tex->last >= 0 && tex->slot[tex->last].tex == t) slot = tex->last; /* 0.0.37: no scan */
+        else
+            for (i = 0; t && i < KH1_TEXCACHE_SLOTS; i++)
+                if (tex->slot[i].tex == t) {
+                    slot = i;
+                    break;
+                }
         a[0] = lo;
         a[1] = hi;
         a[2] = (u32)slot;

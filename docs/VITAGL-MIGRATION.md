@@ -714,3 +714,35 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 **0.0.36:**
 - **`snapgpu=2` (padrão):** a mesma quebra de cena, mas o target é copiado pela GPU para a textura do snapshot (`glBlitNamedFramebuffer`, uma cena de um draw, sem espera nem cópia pela CPU). O efeito amostra a cópia, não o target que está sendo escrito. `snapgpu=1` volta ao comportamento da 0.0.33/0.0.34, e `snapgpu=0` à cópia pela CPU.
 - **Diagnóstico do `natvb`:** a linha `natvb=` mostra o que faltou em cada alocação sem espaço (memória da GPU, anel da CPU, entradas, entrada mais antiga ainda em uso), além do uso do anel da CPU e o número de entradas. Uma tentativa de liberar entradas antigas em bloco foi testada no host e piorou quando o conjunto em uso excede a capacidade (30 mil remoções, menos reproduções), então não entrou.
+
+### 0.0.36 no aparelho e a 0.0.37: o GS worker de Destiny Islands
+
+**O que o log da 0.0.36 mostrou:**
+- **`snapgpu=2` funcionando:** 3 a 58 cópias pela GPU por janela nas transições, sem draws extras pulados.
+- **`natvb`:** toda alocação sem espaço faltou no anel da CPU (2 MiB, sempre cheio), com 7,5 a 11,5 dos 16 MB de GPU em uso. O anel passou para 4 MiB.
+- **Destiny Islands na visão aberta (10 fps):**
+  - **GPU:** 2.004 ms. ~430 draws por quadro, e a execução da lista do quadro leva 1.890 ms.
+  - **GS worker:** 1.890 ms, sendo 167 ms esperando a GPU.
+  - **Jogo:** 1.699 ms, sendo 322 ms esperando o worker.
+- **O maior custo do worker é a textura que o mapa reenvia todo quadro.** Cada célula traz os pacotes de textura (DIRECT) junto, ~27 MB por janela. Esses bytes são:
+  1. comparados exatamente com a cópia do natgrid na thread do jogo, com o `memcmp` da newlib;
+  2. copiados para o ring do worker;
+  3. comparados byte a byte (238 ms) ou passados por hash de bloco (93 ms) no worker, para saber se são os mesmos de antes.
+- **Buscas de textura:** 398 ms (26 µs cada) na visão aberta, contra 126 ms (15 µs) na fechada.
+
+**0.0.37:**
+- **`natgridref=1` (padrão):** no replay, os pacotes de textura vão ao worker por referência, apontando para a cópia gravada do natgrid, sem cópia no ring. Essa cópia não muda enquanto a geração do natgrid (`kh1_natgrid_gen`) se mantém, e o reset do natgrid espera o worker (`kh1_gsq_sync`) antes de reaproveitar a memória.
+  - No worker, cada upload desses bytes recebe uma identidade: endereço, tamanho e geração (`kh1_gsmem_stable_id`). Com ela, "os mesmos bytes no mesmo retângulo" vira uma comparação de inteiros, e o hash de bloco é calculado uma vez por imagem.
+  - `natgridref=0` volta ao caminho anterior.
+- **A checagem exata do natgrid** usa a comparação NEON (`kh1_bytes_same`) no lugar do `memcmp`.
+- **Buscas de textura:**
+  - as listas de páginas e blocos por layout passam de 64 para 1.024 entradas;
+  - o slot da textura vem direto do cache, sem a segunda varredura de 128 posições;
+  - o log divide o tempo das buscas em partes (stamp das páginas, `get` do cache, resto) e conta as listas refeitas.
+- **Testes no host:**
+  - **Uploads A, B, A no `gsmem`:** 3.000 passos, com escritas no meio e resets do natgrid com bytes trocados. A memória GS ficou idêntica ao caminho de comparação em todos os passos, com cada imagem passando pelo hash uma única vez.
+  - **Replay do natgrid:** idêntico ao walk, e as três mutações (palavra amostrada, palavra de DIRECT e palavra fora da amostra) foram detectadas.
+  - **`texcache_test`:** passou.
+- **No log:**
+  - a linha `natgridref=` mostra os DIRECTs por referência, os KiB não copiados e os uploads (bytes novos e com hash);
+  - a linha `texture lookups' parts` mostra as partes da busca de textura.

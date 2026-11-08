@@ -193,14 +193,17 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
     u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, kb0 = kh1_gsmem_kb_hits;
     int same = 0;
     u32 dsc[10];
+    u32 gen0 = kh1_gsmem_image_gen;
     if (img_log < 0) img_log = getenv("KH1_HOST_IMGLOG") != 0;
     if (img_log) kh1_gsmem_trx_desc(dsc);
+    if (whole && kh1_gsmem_stable_gen && !gen0) kh1_gsmem_image_gen = kh1_gsmem_stable_id(q, k * 16); /* 0.0.37 */
     if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
         kh1_gsmem_image(q, k * 4);
         if (whole) kh1_gsmem_image_kept(q, k * 16);
     } else {
         kh1_dma_img_same++;
     }
+    kh1_gsmem_image_gen = gen0;
     if (img_log) {
         u32 h = 2166136261u, j;
         for (j = 0; j < k * 4; j++) h = (h ^ q[j]) * 16777619u;
@@ -336,6 +339,16 @@ static void w_qwords(const u32 *a, const u32 *d, u32 n) { /* PATH2 qwords: joine
         }
         gif_qword(g, d + i * 4);
     }
+}
+/* 0.0.37 (natgridref): a replayed cell's DIRECT qwords read where natgrid.c keeps them (a[0], a[1] qwords), which
+ * stay as they are while kh1_natgrid_gen is a[2] (its reset waits for this worker first): the same stream as
+ * w_qwords, with its uploads' bytes named by their address (gsmem.h kh1_gsmem_stable_gen) */
+static void w_qwords_ref(const u32 *a, const u32 *d, u32 n) {
+    (void)d;
+    (void)n;
+    kh1_gsmem_stable_gen = a[2];
+    w_qwords(0, (const u32 *)(unsigned long)a[0], a[1]);
+    kh1_gsmem_stable_gen = 0;
 }
 static void w_kick(const u32 *a, const u32 *d, u32 n) {
     memset(&ws[1], 0, sizeof ws[1]);
@@ -934,7 +947,29 @@ static void hud_send(u32 tadr) {
 }
 
 /* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
-static void ng_direct(void *ctx, const u32 *q, u32 n) { direct_qwords((VifStream *)ctx, q, n); }
+/* 0.0.37 (config natgridref=, host KH1_HOST_NATGRIDREF; 1 the default): the replay's DIRECT qwords go to the worker
+ * by reference (w_qwords_ref), not copied into its ring: ~27 MB a window on Destiny Islands, whose cells bring their
+ * textures every frame, and the worker then knows them as the same bytes without comparing or hashing them.  0
+ * copies them as the walk does */
+int kh1_dma_natgridref = 1;
+u32 kh1_dma_ngref_ops, kh1_dma_ngref_qw;
+static void ng_sync(void) { kh1_gsq_sync(); } /* (natgrid.c's reset: no op still reads its words) */
+static void ng_direct(void *ctx, const u32 *q, u32 n) {
+    VifStream *v = (VifStream *)ctx;
+    u32 i, a[3];
+    if (!kh1_dma_natgridref || !kh1_gsq_on || !n) {
+        direct_qwords(v, q, n);
+        return;
+    }
+    kh1_natgrid_before_reset = ng_sync;
+    for (i = 0; i < n; i++) skim_qword(&v->gif, q + i * 4);
+    a[0] = (u32)(unsigned long)q;
+    a[1] = n;
+    a[2] = kh1_natgrid_gen;
+    kh1_gsq_put(w_qwords_ref, a, 3, 0, 0);
+    kh1_dma_ngref_ops++;
+    kh1_dma_ngref_qw += n;
+}
 static void ng_path1(void *ctx, u32 n) {
     (void)ctx;
     if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);

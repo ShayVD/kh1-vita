@@ -78,6 +78,7 @@ typedef struct {
     u32 ver_bad;
     KH1TexSig sig;  /* 2026-11-03: set by the caller after kh1_texcache_init, or 0 */
     u32 sig_hits;   /* of hash_hits: the signature held, nothing compared (ver_check: compared, into ver_bad) */
+    s32 last;       /* 0.0.37: the slot the last kh1_texcache_get answered from (-1 for none): no scan for it */
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */

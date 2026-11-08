@@ -49,6 +49,11 @@ void kh1_natgrid_rec_direct_src(const u32 *src, u32 n);
 void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl);
 /* forget every cell (a switch changed, or the tests) */
 void kh1_natgrid_reset(void);
+/* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
+ * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
+ * written over (the GS worker, which reads them by reference, done with them) */
+extern u32 kh1_natgrid_gen;
+extern void (*kh1_natgrid_before_reset)(void);
 #endif
 
 #endif

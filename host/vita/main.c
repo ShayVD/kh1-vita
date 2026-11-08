@@ -67,6 +67,9 @@
  *       natp15=0              with renderer=native, P15 (P11's records with the VU's polygon clipper: the Darkside and
  *                             other big models crossing the screen's edge) on its VU1 program (0.0.24; 1, the default,
  *                             draws it as P11's payload, the GPU clipping it)
+ *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
+ *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
+ *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
  *       natgrid=0             0.0.30: every map cell walked as before; 1 replays an unfogged cell whose batches were all
  *                             natvbmap hits from what its last walk handed on, a payload a batch; 2 (the default since
  *                             0.0.31) a payload for each run of batches between two texture packets (natgrid.h)
@@ -861,6 +864,20 @@ static int watchdog(SceSize args, void *argp) {
                      g[8] - g0[8]);
                 for (q = 0; q < 9; q++) g0[q] = g[q];
                 r0 = kh1_natgrid_runs;
+                { /* 0.0.37 (dmawalk.c natgridref): the replays' DIRECT qwords by reference, and the worker's uploads of them */
+                    extern int kh1_dma_natgridref;
+                    extern u32 kh1_dma_ngref_ops, kh1_dma_ngref_qw, kh1_gsmem_stable_n, kh1_gsmem_stable_new,
+                        kh1_gsmem_stable_hashes;
+                    static u32 o0, w0, n0, e0, h0;
+                    vlog("kh1-vita: natgridref=%d: %u DIRECTs by reference (%u KiB not copied); their uploads %u, %u of them new "
+                         "bytes, %u hashed\n", kh1_dma_natgridref, kh1_dma_ngref_ops - o0, (kh1_dma_ngref_qw - w0) / 64,
+                         kh1_gsmem_stable_n - n0, kh1_gsmem_stable_new - e0, kh1_gsmem_stable_hashes - h0);
+                    o0 = kh1_dma_ngref_ops;
+                    w0 = kh1_dma_ngref_qw;
+                    n0 = kh1_gsmem_stable_n;
+                    e0 = kh1_gsmem_stable_new;
+                    h0 = kh1_gsmem_stable_hashes;
+                }
             }
             if (kh1_vita_gputime) { /* 2026-10-31: the scenes' GPU time (gxm.c), by target kind */
                 static const char *const kn[KH1_GT_KINDS] = { "display", "Z as colour", "movie", "3D target", "slot capture",
@@ -1182,6 +1199,18 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_pipes_texskip, kh1_pipes_tex_n - tn0, kh1_pipes_tex_same - ts0, kh1_pipes_tex_dec - td0,
                          (kh1_pipes_tex_us - tu0) / 1000);
                     ts0 = kh1_pipes_tex_same;
+                    { /* 0.0.37: the lookups' parts (pipes.c tex_lookup) and the page / block lists made (gsmem.c) */
+                        extern u32 kh1_pipes_tex_part_us[2], kh1_gsmem_tp_built, kh1_gsmem_tb_built;
+                        static u32 p0[2], tp0, tb0;
+                        vlog("kh1-vita: texture lookups' parts: %u ms the pages' stamp, %u the cache's get, the rest the "
+                             "palette and the ops; %u page lists and %u block lists made\n",
+                             (kh1_pipes_tex_part_us[0] - p0[0]) / 1000, (kh1_pipes_tex_part_us[1] - p0[1]) / 1000,
+                             kh1_gsmem_tp_built - tp0, kh1_gsmem_tb_built - tb0);
+                        p0[0] = kh1_pipes_tex_part_us[0];
+                        p0[1] = kh1_pipes_tex_part_us[1];
+                        tp0 = kh1_gsmem_tp_built;
+                        tb0 = kh1_gsmem_tb_built;
+                    }
                     { /* 2026-11-03: the cache's lookups by how they hit (texcache.c, texver=) */
                         extern int kh1_pipes_texver;
                         const KH1TexCache *tc = kh1_pipes_texcache_if();
@@ -1382,6 +1411,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
+    else if (strcmp(line, "natgridref") == 0) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(v); } /* 0.0.37 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */

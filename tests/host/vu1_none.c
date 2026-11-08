@@ -35,3 +35,14 @@ u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
 int kh1_vu1_p13_build(u32 *p, u32 outqw) { none("kh1_vu1_p13_build"); return 0; }
 unsigned long kh1_host_frame(void) { return 0; }
+/* 0.0.30 / 0.0.37 (dmawalk.c's natgrid hooks): never reached with the VU1 path off (kh1_vu1_grid_ready is never asked) */
+#include "platform/natgrid.h"
+u32 kh1_natgrid_gen = 1;
+void (*kh1_natgrid_before_reset)(void);
+int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) { return 0; }
+int kh1_natgrid_rec_begin(const u32 *data, u32 qwc) { return 0; }
+void kh1_natgrid_rec_code(u32 cmd) {}
+void kh1_natgrid_rec_mscnt(void) {}
+void kh1_natgrid_rec_direct(const u32 *q, u32 nqw) {}
+void kh1_natgrid_rec_direct_src(const u32 *src, u32 n) {}
+void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {}

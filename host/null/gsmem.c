@@ -1160,10 +1160,45 @@ static void kb_hash(const void *src, u32 bytes, u32 *o) {
     o[1] = fmix(l[1] + fmix(l[3] ^ fmix(l[5] + fmix(l[7] ^ o[0]))));
 }
 
+/* 0.0.37 (gsmem.h kh1_gsmem_stable_gen): the bytes at an address that stay as they are while the number holds,
+ * each kept with an id and, once asked, its block hash.  A slot written over gives its bytes a new id later: the
+ * rectangle that kept the old one then compares by the hash as before */
+u32 kh1_gsmem_stable_gen, kh1_gsmem_stable_n, kh1_gsmem_stable_new, kh1_gsmem_stable_hashes;
+#define STABLE_N 4096u
+static struct { const void *p; u32 bytes, gen, id, hok, h[2]; } stable[STABLE_N];
+static u32 stable_ids;
+static u32 stable_at(const void *p) { return ((u32)(unsigned long)p >> 4) * 2654435761u >> 20 & (STABLE_N - 1); }
+u32 kh1_gsmem_stable_id(const void *src, u32 bytes) {
+    u32 k = stable_at(src);
+    kh1_gsmem_stable_n++;
+    if (!kh1_gsmem_stable_gen) return 0;
+    if (stable[k].p != src || stable[k].bytes != bytes || stable[k].gen != kh1_gsmem_stable_gen) {
+        stable[k].p = src;
+        stable[k].bytes = bytes;
+        stable[k].gen = kh1_gsmem_stable_gen;
+        stable[k].hok = 0;
+        stable_ids = (stable_ids + 1) & 0x7FFFFFFFu;
+        stable[k].id = 0x80000000u | stable_ids;
+        kh1_gsmem_stable_new++;
+    }
+    return stable[k].id;
+}
+
 /* the upload in progress's source hash, computed once however many times it is asked (useq moves at each TRXDIR) */
 static u32 hs_now[2], hs_useq = ~0u, hs_bytes;
 static const void *hs_src;
 static const u32 *src_hash(const void *src, u32 bytes) {
+    if (kh1_gsmem_stable_gen) { /* 0.0.37: stable bytes hashed once */
+        u32 k = stable_at(src);
+        if (stable[k].p == src && stable[k].bytes == bytes && stable[k].gen == kh1_gsmem_stable_gen) {
+            if (!stable[k].hok) {
+                kb_hash(src, bytes, stable[k].h);
+                stable[k].hok = 1;
+                kh1_gsmem_stable_hashes++;
+            }
+            return stable[k].h;
+        }
+    }
     if (hs_useq != useq || hs_src != src || hs_bytes != bytes) {
         kb_hash(src, bytes, hs_now);
         hs_useq = useq;
@@ -1910,16 +1945,17 @@ static int scan_pages(u32 psm, u32 bp, u32 bw, u32 w, u32 h, u32 bits, u32 *s, u
  * stamp is the largest of theirs and the target the first drawn page's in that order, which is the walk's answer
  * (the first block in a drawn page lies in the first drawn page of the list), from a few words instead of a
  * kh1_gsmem_addr a block.  The pages hang on the layout only, so a list never goes stale */
-#define TP_KEYS 64
+#define TP_KEYS 1024 /* 0.0.37: 64 before (Destiny Islands' wide view draws hundreds of layouts a frame) */
 #define TP_MAX 64
 static struct { u32 lo, hi, n; u16 pg[TP_MAX]; } tp[TP_KEYS];
 static u32 tp_ok[TP_KEYS / 32];
+u32 kh1_gsmem_tp_built, kh1_gsmem_tb_built; /* 0.0.37: page and block lists made (the log's: a list's key taken over) */
 
 /* the list for TEX0 (lo, hi), made the first time: 0 for a texture over TP_MAX pages (the walk then) */
 static const u16 *tex_pages(u32 lo, u32 hi, u32 psm, u32 bwid, u32 bhgt, u32 *n) {
     u32 k, seen[512 / 32], x, y, p, m = 0;
     hi &= 3;
-    k = (lo ^ lo >> 14 ^ lo >> 20 ^ lo >> 26 ^ hi << 6) % TP_KEYS;
+    k = (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 22 & (TP_KEYS - 1);
     if (tp_ok[k >> 5] >> (k & 31) & 1 && tp[k].lo == lo && tp[k].hi == hi) {
         *n = tp[k].n;
         return tp[k].n <= TP_MAX ? tp[k].pg : 0;
@@ -1937,6 +1973,7 @@ static const u16 *tex_pages(u32 lo, u32 hi, u32 psm, u32 bwid, u32 bhgt, u32 *n)
     tp[k].hi = hi;
     tp[k].n = m;
     tp_ok[k >> 5] |= 1u << (k & 31);
+    kh1_gsmem_tp_built++;
     *n = m;
     return m <= TP_MAX ? tp[k].pg : 0;
 }
@@ -1944,7 +1981,7 @@ static const u16 *tex_pages(u32 lo, u32 hi, u32 psm, u32 bwid, u32 bhgt, u32 *n)
 /* 2026-11-03: the 256-byte blocks (blk_ver's numbers) TEX0 (lo, hi)'s texels lie in, a list made the first time; 0
  * for a texture over TB_MAX blocks (kh1_gsmem_tex_ver and the raw words then go by pages: such a texture fills
  * whole pages) or a format the model does not keep */
-#define TB_KEYS 64
+#define TB_KEYS 1024 /* 0.0.37: 64 before */
 #define TB_MAX 128
 static struct { u32 lo, hi, n; u16 b[TB_MAX]; } tb[TB_KEYS];
 static u32 tb_ok[TB_KEYS / 32];
@@ -1957,7 +1994,7 @@ static const u16 *tex_blocks(u32 lo, u32 hi, u32 *n) {
     th = (lo >> 30 | hi << 2) & 15;
     *n = 0;
     if (!known(psm) || tw > 10 || th > 10) return 0;
-    k = (lo ^ lo >> 14 ^ lo >> 20 ^ lo >> 26 ^ hi << 6) % TB_KEYS;
+    k = (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 22 & (TB_KEYS - 1);
     if (tb_ok[k >> 5] >> (k & 31) & 1 && tb[k].lo == lo && tb[k].hi == hi) {
         *n = tb[k].n;
         return tb[k].n <= TB_MAX ? tb[k].b : 0;
@@ -1974,6 +2011,7 @@ static const u16 *tex_blocks(u32 lo, u32 hi, u32 *n) {
     tb[k].hi = hi;
     tb[k].n = m;
     tb_ok[k >> 5] |= 1u << (k & 31);
+    kh1_gsmem_tb_built++;
     *n = m;
     return m <= TB_MAX ? tb[k].b : 0;
 }
