@@ -866,13 +866,17 @@ static int watchdog(SceSize args, void *argp) {
                 { /* 2026-11-07: stage 5 (docs/native-plan.md "Stage 5"): the mesh chains without the walk, P13's owed unpacks,
                    * the check mode; and renderer B's VIF1 sends by kind, their walk and the VU1 programs' time in it */
                     extern u32 kh1_dma_nc_chains, kh1_dma_nc_packets, kh1_dma_nc_checked, kh1_dma_nc_bad, kh1_dma_nc_big;
-                    extern u32 kh1_dma_b_n[3], kh1_dma_b_us[3], kh1_dma_b_vu[3];
-                    static u32 n0, p0, o0, s0, q0, k0, d0, g0, bn0[3], bu0[3], bv0[3];
-                    vlog("kh1-vita: natcall=%d: %u mesh chains (%u packets) handed to VU1 without the walk; %u P13 unpacks owed, "
-                         "%u of them never written (%u K qwords); check mode: %u chains compared, %u differed, %u too big\n",
-                         kh1_vu1_natcall, kh1_dma_nc_chains - n0, kh1_dma_nc_packets - p0, kh1_vu1_nc_owed - o0,
+                    extern u32 kh1_dma_b_n[3], kh1_dma_b_us[3], kh1_dma_b_vu[3], kh1_dma_nc_refused[5];
+                    static u32 n0, p0, o0, s0, q0, k0, d0, g0, bn0[3], bu0[3], bv0[3], r0[5];
+                    vlog("kh1-vita: natcall=%d: %u mesh chains (%u packets) handed to VU1 without the walk (walked: %u / %u / %u / "
+                         "%u / %u by reason); %u P13 unpacks owed, %u of them never written (%u K qwords); check mode: %u chains "
+                         "compared, %u differed, %u too big\n",
+                         kh1_vu1_natcall, kh1_dma_nc_chains - n0, kh1_dma_nc_packets - p0, kh1_dma_nc_refused[0] - r0[0],
+                         kh1_dma_nc_refused[1] - r0[1], kh1_dma_nc_refused[2] - r0[2], kh1_dma_nc_refused[3] - r0[3],
+                         kh1_dma_nc_refused[4] - r0[4], kh1_vu1_nc_owed - o0,
                          kh1_vu1_nc_saved - s0, (kh1_vu1_nc_saved_qw - q0) / 1000, kh1_dma_nc_checked - k0,
                          kh1_dma_nc_bad - d0, kh1_dma_nc_big - g0);
+                    memcpy(r0, kh1_dma_nc_refused, sizeof r0);
                     vlog("kh1-vita: renderer B's VIF1 sends: header %u (%u ms, %u of it VU1), program %u (%u ms, %u VU1), mesh "
                          "%u (%u ms, %u of it VU1 programs and their hand-off)\n", kh1_dma_b_n[0] - bn0[0],
                          (kh1_dma_b_us[0] - bu0[0]) / 1000, (kh1_dma_b_vu[0] - bv0[0]) / 1000, kh1_dma_b_n[1] - bn0[1],

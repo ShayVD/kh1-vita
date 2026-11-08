@@ -944,21 +944,35 @@ static int b_kind(u32 chcr, u32 tadr, KH1DmaWhere where) {
 }
 /* 1 when every tag of the walk's list (tags, n) is a mesh chain packet as above: CNT, the last END; the upper words;
  * n records' qwords that fit in the packet; after them only NOPs and exactly one MSCNT */
+u32 kh1_dma_nc_refused[5]; /* chains that start as a mesh chain but are walked: too many tags, a tag's id, its upper
+                            * words, the records past the packet, the words after them */
+static int bc_no(u32 why, const u32 *t) {
+    if (!kh1_dma_nc_refused[0] && !kh1_dma_nc_refused[1] && !kh1_dma_nc_refused[2] && !kh1_dma_nc_refused[3] &&
+        !kh1_dma_nc_refused[4] && t) {
+        const u32 *d = t + 4;
+        u32 q = t[0] & 0xFFFF, k = q ? q - 1 : 0;
+        printf("kh1-host: natcall: the first chain walked (reason %u): tag %08x %08x %08x %08x, last qword %08x %08x %08x "
+               "%08x\n", why, t[0], t[1], t[2], t[3], d[k * 4], d[k * 4 + 1], d[k * 4 + 2], d[k * 4 + 3]);
+    }
+    kh1_dma_nc_refused[why]++;
+    return 0;
+}
 static int bc_shape(u32 (*tags)[2], u32 n) {
     u32 i, j;
-    if (!n || n > BC_PACKETS) return 0;
+    if (!n || n > BC_PACKETS) return bc_no(0, 0);
     for (i = 0; i < n; i++) {
         const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
         u32 id = tags[i][1], qwc = t[0] & 0xFFFF, num, ms = 0;
-        if (id != (i + 1 == n ? 7u : 1u) || !bc_head(t)) return 0;
+        if (id != (i + 1 == n ? 7u : 1u)) return bc_no(1, t);
+        if (!bc_head(t)) return bc_no(2, t);
         num = t[3] >> 16 & 0xFF;
         if (!num) num = 256;
-        if (num >= qwc) return 0;
+        if (num >= qwc) return bc_no(3, t);
         for (j = num * 4; j < qwc * 4; j++) {
             if (d[j] == 0x17000000u) ms++;
-            else if (d[j]) return 0;
+            else if (d[j]) return bc_no(4, t);
         }
-        if (ms != 1) return 0;
+        if (ms != 1) return bc_no(4, t);
     }
     return 1;
 }
@@ -1134,13 +1148,15 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     v.vif0 = ch == 0;
     regs[0] = 0;
     if (!bad && ch <= 2) {
-        int nat = ch == 1 && tte && kh1_dma_vu1 && kh1_vu1_natcall && kh1_vu1_draw && bc_shape(tags, ntags);
+        int nat = ch == 1 && tte && kh1_dma_vu1 && kh1_vu1_natcall && kh1_vu1_draw && ntags &&
+                  bc_head((const u32 *)(unsigned long)tags[0][0]) && bc_shape(tags, ntags);
+        int chk = nat && kh1_vu1_natcall == 2; /* (the passes change kh1_vu1_natcall) */
         if (nat && kh1_vu1_natcall == 1) { /* stage 5: renderer B's mesh chain handed over without the walk */
             bc_send(tags, ntags, &v, 0);
             tte_hi = ntags;
             i = (int)ntags;
-        } else if (nat) bc_check_pre(tags, ntags);
-        if (!nat || kh1_vu1_natcall != 1) i = 0;
+        } else if (chk) bc_check_pre(tags, ntags);
+        if (!nat || chk) i = 0;
         /* the receiver's stream: each tag's data in chain order */
         for (; i < (int)ntags; i++) {
             u32 *t = (u32 *)(unsigned long)tags[i][0];
@@ -1160,7 +1176,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             }
         }
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
-        if (nat && kh1_vu1_natcall == 2) bc_check_post(tadr);
+        if (chk) bc_check_post(tadr);
         gs_send_done(ch == 2 ? &g : &v.gif);
         if (ch == 2) {
             if (g.left) bad |= KH1_DMA_GIF_SHORT;
