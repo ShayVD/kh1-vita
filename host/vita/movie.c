@@ -46,7 +46,7 @@ static volatile int open_now, playing, paused, ready_ev, failed, quit, seen_fram
 static volatile u32 n_pictures, n_draws, n_sound; /* the close's log line */
 static uint64_t last_ts;
 static volatile u32 fade_frames, fade_start;
-static int polls;
+static int polls, info_tries;
 static u32 started_us;
 static unsigned length_ms;
 static SceUID audio_thread = -1;
@@ -199,7 +199,7 @@ static int mv_open(const char *name) {
     ready_ev = failed = quit = paused = seen_frame = 0;
     n_pictures = n_draws = n_sound = 0;
     fade_frames = 0;
-    polls = 0;
+    polls = info_tries = 0;
     length_ms = 0;
     player = sceAvPlayerInit(&init); /* a pointer (0x8xxxxxxx too): 0 is the only failure */
     if (!player) {
@@ -259,13 +259,20 @@ static void mv_fade(int frames) {
 
 static int mv_poll(unsigned *ms, unsigned *len) {
     if (!open_now) return 1;
-    if (!length_ms) {
+    /* the length, from the video stream's info: asked until the video stream answers (30 frames at most), and
+     * never again after, as asking for the sound stream's makes Vita3K's player take a sound frame on this
+     * thread while the sound thread decodes (its AAC decoder then failed an assertion ~60 s in) */
+    if (info_tries < 30) {
         u32 i;
+        info_tries++;
         for (i = 0; i < 2; i++) {
             SceAvPlayerStreamInfo si;
             memset(&si, 0, sizeof si);
-            if (sceAvPlayerGetStreamInfo(player, i, &si) == 0 && si.type == SCE_AVPLAYER_VIDEO && si.duration)
-                length_ms = (unsigned)si.duration;
+            if (sceAvPlayerGetStreamInfo(player, i, &si) == 0 && si.type == SCE_AVPLAYER_VIDEO) {
+                length_ms = (unsigned)si.duration; /* 0 when the player does not say (Vita3K) */
+                info_tries = 30;
+                break;
+            }
         }
     }
     *len = length_ms;
