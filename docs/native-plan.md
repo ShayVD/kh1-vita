@@ -1734,11 +1734,26 @@ to a signed zero, as for libvu0.c's 0.0.33 forms.
   glibc's clock_gettime replaced by the raw system call. A run slowed another way (the capture's writes) does not
   crash, but its digests leave the others' at frame 13,500 (the fights). So the host has a path that depends on
   wall-clock time. It is not the overrides'. `KH1_HOST_SEGVPC=1` (pcprof.c) prints a fault's pc / lr.
-- **Not yet measured on a Vita**: the hardware stopped answering (no route to 192.168.1.4) before the A/B. The plan:
-  tools/vita/hw_run.sh, dive_en.txt to 11,600, `neon=0` / default / `neon=0` / default, then the `split:` line's
-  "the rest (the game's code)" ms a window, and one run with `neonprof=1` for each override's ms. From qemu's
-  shares, the four should save on the order of 2-4 % of the game thread, not the stage's whole −0.1 to −0.2 s.
-  Next candidates by the profile: func_001606d0's matrix products (VU_MUL_MTX), sceVu0FTOI4Vector and the
+- **Vita A/B (2026-11-08, Shay's Vita, hw_run.sh, VPK 0.0.40, dive_en.txt to 11,600, `vu1=1 renderer=native
+  wide=1`, off / on / off / on, one run each)**: every run reached `frames: stop`. The `split:` line's "the rest
+  (the game's code)", ms a 2 s window:
+
+  | run | neon | all 101 windows | windows 31+ (the map on) |
+  |---|---|---|---|
+  | 1 | 0 | 778.9 | 811.4 |
+  | 2 | default | 740.2 | 752.3 |
+  | 3 | 0 | 770.4 | 795.9 |
+  | 4 | default | 749.9 | 773.4 |
+
+  Off 774.6 against on 745.0: −30 ms a window, 3.8 % of the game's code (windows 31+: −41 ms, 5.1 %), a little more
+  than qemu's shares suggested (the A9's scalar VFP is slower against NEON than qemu's). About 0.015 s of game
+  thread a second, so well short of the stage's −0.1 to −0.2 s.
+- `neonprof=1` (run 5, windows 31+): a window holds about 8.1 K P21 calls, 37.7 K products, 33.3 K points and
+  19.4 K box tests. Its ms (24 / 46 / 35 / 26 a window, 1-3 µs a call) are mostly the timer: each timed call reads
+  sceKernelGetProcessTimeWide twice, a system call of about a µs, so they are an upper bound, good for the counts
+  and for spotting a function gone slow, not for the saving. The run's game code was 766.8 ms a window, between the
+  off and on runs'.
+- Next candidates by the profile: func_001606d0's matrix products (VU_MUL_MTX), sceVu0FTOI4Vector and the
   remaining libvu0 calls (port code: NEON in libvu0.c directly), func_00107ab8.
 
 ### The GPU thread's recording, split (2026-11-03)
