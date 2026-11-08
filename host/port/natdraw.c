@@ -910,13 +910,13 @@ int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin) {
  * 0.0.42 (natdraw.h "P12's lit entries"; config natvb12).  Game thread only, as above, but kh1_nat_fold3 (the GPU
  * thread's) */
 int kh1_natvb12 = 1;
-u32 kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg;
+u32 kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big, kh1_natvb12_bigm;
 
-void kh1_nat_fold3(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+void kh1_nat_fold_lit(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
     u32 i;
     for (i = 0; i < nmat; i++, mats += 16, out += 16) {
-        if (i % 3 == 0) kh1_nat_fold(p, zbuf_lo, xshift16, mats, 1, out);
-        else memcpy(out, mats, 64); /* (the light rows and colours: the shader reads them as they are) */
+        if (i & 1) kh1_nat_fold(p, zbuf_lo, xshift16, mats, 1, out);
+        else memcpy(out, mats, 64); /* (the colours and the light rows: the shader reads them as they are) */
     }
 }
 
@@ -925,12 +925,14 @@ KH1NatVb *kh1_natvb12_find(const u32 *src, u32 lim, u32 f, u32 flags) {
 }
 
 /* a P12 payload vertex (P11's record format: 8 words) and its normal as the entry's vertex: the matrix index i becomes
- * 3 i + home (an ADC index, past the run's m, as it is), KH1_NAT_LIN or'd in */
+ * 1 + 2 i + home (an ADC index, past the run's m, as it is), KH1_NAT_LIN or'd in; the colour block's index (home) in
+ * pad[1] */
 static void put_lit(KH1GpuVertLit *o, const u32 *w, const u32 *n, u32 m, u32 home, u32 f) {
     KH1GpuVert t;
     put(&t, w, 0, 0x80808080u, f);
     memcpy(o, &t, sizeof t);
-    o->pad[0] = (u8)((w[3] < m ? w[3] * 3 + home : w[3]) | KH1_NAT_LIN);
+    o->pad[0] = (u8)((w[3] < m ? 1 + w[3] * 2 + home : w[3]) | KH1_NAT_LIN);
+    o->pad[1] = (u8)home;
     o->nx = nf(n[0]);
     o->ny = nf(n[1]);
     o->nz = nf(n[2]);
@@ -944,8 +946,10 @@ void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const
     u16 *ix;
     u8 *v;
     if (!vb_ready || !nrec || !m || kh1_natvb_dry) return;
-    if (m * 3 > KH1_NAT_MATS) { /* (the three matrices a slot load takes would not fit u_m) */
+    if (1 + m * 2 > KH1_NAT_MATS) { /* (the colour block and two matrices a slot load would not fit u_m) */
         kh1_natvb_big++;
+        kh1_natvb12_big++;
+        if (m > kh1_natvb12_bigm) kh1_natvb12_bigm = m;
         return;
     }
     key = vb_key(src, lim, KH1_NAT_LIT_PROG, 0, f, flags);
@@ -966,6 +970,7 @@ void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const
     }
     if (nv > VB_MAX_V || ni > VB_MAX_I || nv > 0xFFFF) {
         kh1_natvb_big++;
+        kh1_natvb12_big++;
         return;
     }
     gl = (vs + nv * vs + ni * 2 + 31) & ~31u; /* (room to start the vertices at a multiple of vs) */
@@ -979,11 +984,11 @@ void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const
     e->f = f;
     e->flags = flags;
     e->nrec = nrec;
-    e->nmat = m; /* (the run's matrices: a hit hands over 3 each) */
+    e->nmat = m; /* (the run's matrices: a hit hands over the colour block and 2 each) */
     e->mbody = 7;
     e->sk = 3;
-    e->home = kh1_natvb_home && vb_home_next + m * 3 <= KH1_NAT_MATS ? vb_home_next : 0;
-    vb_home_next = e->home + m * 3;
+    e->home = kh1_natvb_home && vb_home_next + 1 + m * 2 <= KH1_NAT_MATS ? vb_home_next : 0;
+    vb_home_next = e->home + 1 + m * 2;
     for (j = 0; j < 3; j++) e->last[j] = last[j];
     voff = (e->gpu_off + vs - 1) / vs * vs;
     e->v = (KH1GpuVert *)(void *)(v = kh1_natvb_mem + voff);
@@ -1062,7 +1067,9 @@ u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg,
     cb[3][0] = cb[3][1] = cb[3][2] = 0;
     cb[3][3] = nf(col[3][3]) > 0.0f ? col[3][3] : 0;
     mo = ob + 2 + rq;
-    for (i = 0; i < e->nmat; i++, mo += 12) {
+    memcpy(mo, cb, 64); /* (the run's colour block first: its vertices' pad[1]) */
+    mo += 4;
+    for (i = 0; i < e->nmat; i++, mo += 8) {
         const u32 *m = e->msrc[i] >= 0 ? src + e->msrc[i] * 4 : mats_reg[-1 - e->msrc[i]]; /* 7 qwords: matrix, lights */
         memcpy(mo, m, 64);
         for (k = 0; k < 3; k++) {
@@ -1072,22 +1079,21 @@ u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg,
             mo[4 + k][3] = 0;
         }
         mo[7][0] = mo[7][1] = mo[7][2] = mo[7][3] = 0;
-        memcpy(mo[8], cb, 64);
     }
     ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_LIT_PROG;
     ob[0][1] = e->nrec;
-    ob[0][2] = e->nmat * 3;
+    ob[0][2] = 1 + e->nmat * 2;
     ob[0][3] = rq;
     ob[1][0] = 0x80808080u;
     ob[1][1] = e->f;
     ob[1][2] = e->flags & 1;
     ob[1][3] = e->flags >> 1 & 1;
     for (i = 0; i < 3; i++) last[i] = e->last[i];
-    if (kh1_natvb_dry) return 2 + rq + e->nmat * 12;
+    if (kh1_natvb_dry) return 2 + rq + (1 + e->nmat * 2) * 4;
     e->seq = seq;
     kh1_natvb_hits++;
     kh1_natvb12_hits++;
-    return 2 + rq + e->nmat * 12;
+    return 2 + rq + (1 + e->nmat * 2) * 4;
 }
 
 int kh1_natvb12_check(const KH1NatVb *e, const u32 *pay, const u32 (*nrm)[3]) {

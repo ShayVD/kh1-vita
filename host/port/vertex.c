@@ -119,8 +119,10 @@ u32 kh1_vertex_attrs(u32 index, KH1VtxAttr out[KH1_VTX_ATTRS]) {
         }
     } else if (nat) {
         out[n].name = "mi", out[n].offset = 29, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
-        if (lit) /* 0.0.42: KH1GpuVertLit's normal (no colour input: the shader lights the vertex) */
+        if (lit) { /* 0.0.42: KH1GpuVertLit's normal (no colour input: the shader lights the vertex); 0.0.43: ci */
             out[n].name = "nrm", out[n].offset = 32, out[n].format = KH1_VFMT_F32, out[n++].count = 3;
+            out[n].name = "ci", out[n].offset = 30, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
+        }
     }
     return n;
 }

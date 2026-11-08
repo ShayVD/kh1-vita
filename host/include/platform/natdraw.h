@@ -207,31 +207,35 @@ int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay);
  * P12 colours each vertex from its normal, its slot's 3 light rows (which the slot's load brings with the matrix) and the
  * draw's light colours and ambient (vf01-04), all of which the game rewrites every frame, so P12's parsed payload
  * (KH1_NAT_VCOL) changes every frame.  An entry keeps instead each strip vertex's position, ST, matrix index and normal
- * (vertex.h KH1GpuVertLit, form 3: KH1_NAT_VB_SK 3), and a hit's payload, program KH1_NAT_LIT_PROG, holds three
- * matrices for each of the run's: the slot's matrix (VU columns, folded as any), its light rows transposed (row k: the
- * k-th components of L0, L1, L2, then 0) and the light colours and ambient transposed (row k: C0[k], C1[k], C2[k], A[k];
- * row 3: 0, 0, 0, max(A.w, 0)); the last two are not folded (kh1_nat_fold3).  A vertex's matrix index is its matrix's
- * first, so the vertex shader (KH1_VERT_LIT) reads the three at u_m[4 mi ..].  Key: the records' address and length,
- * program 12, F and the flags (not the colours) */
+ * (vertex.h KH1GpuVertLit, form 3: KH1_NAT_VB_SK 3), and a hit's payload, program KH1_NAT_LIT_PROG, holds the run's
+ * colour block first (the light colours and ambient transposed: row k C0[k], C1[k], C2[k], A[k]; row 3 0, 0, 0,
+ * max(A.w, 0)), then two matrices for each of the run's: the slot's matrix (VU columns, folded as any) and its light
+ * rows transposed (row k: the k-th components of L0, L1, L2, then 0).  Only the odd ones are folded (kh1_nat_fold_lit).
+ * A vertex's matrix index is its matrix's (1 + 2 i, plus the home) and its pad[1] the colour block's (the home), so the
+ * vertex shader (KH1_VERT_LIT) reads u_m[4 mi ..], u_m[4 mi + 4 ..] and u_m[4 ci ..].  0.0.43: was three matrices a
+ * load (the colours repeated), so runs of more than 10 loads did not fit u_m (~16% of P12's runs in the 0.0.42 log);
+ * now up to 15.  Key: the records' address and length, program 12, F and the flags (not the colours) */
 #define KH1_NAT_LIT_PROG 12
 extern int kh1_natvb12;
-extern u32 kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg;
+/* hits, entries made, draws with a negative light colour, runs too big to cache (and the most loads among them) */
+extern u32 kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big, kh1_natvb12_bigm;
 /* the entry of a P12 run or 0 (kh1_natvb_find with program 12 and no colour) */
 KH1NatVb *kh1_natvb12_find(const u32 *src, u32 lim, u32 f, u32 flags);
 /* after a miss: an entry from P12's parsed payload pay (P11's records with KH1_NAT_VCOL), nrm each payload vertex's
  * normal (3 words, in the records' order), msrc / last as kh1_natvb_learn's (mbody 7) */
 void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const u32 (*nrm)[3], const s16 *msrc,
                        const s32 *last);
-/* a hit's payload into ob: the stubs and 3 matrices for each of the entry's (mats_reg[slot]: the slot's matrix and light
- * rows, vf05-11 ...; col: vf01-04, the light colours and ambient); the qwords; the slots' last loads in last */
+/* a hit's payload into ob: the stubs, the colour block and 2 matrices for each of the entry's (mats_reg[slot]: the slot's
+ * matrix and light rows, vf05-11 ...; col: vf01-04, the light colours and ambient); the qwords; the slots' last loads in
+ * last */
 u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, const u32 (*col)[4], u32 (*ob)[4],
                         s32 *last);
 /* the entry's matrix sources (msrc: a stream qword, or -1 - slot), for the slots a hit leaves */
 const s16 *kh1_natvb12_msrc(const KH1NatVb *e, u32 *nmat);
 /* check mode: 1 when the entry's vertices and triangles are those of the parsed payload pay with normals nrm */
 int kh1_natvb12_check(const KH1NatVb *e, const u32 *pay, const u32 (*nrm)[3]);
-/* kh1_nat_fold for a KH1_NAT_LIT_PROG payload: every third matrix folded, the other two copied as they are */
-void kh1_nat_fold3(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+/* kh1_nat_fold for a KH1_NAT_LIT_PROG payload: the odd matrices folded, the others (colours, light rows) copied */
+void kh1_nat_fold_lit(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
 /* the GPU memory the entries hold now, bytes */
 u32 kh1_natvb_used(void);
 /* 0.0.36: the CPU ring's bytes in use, the live entries, and why allocations found no room (GPU room, CPU room, the

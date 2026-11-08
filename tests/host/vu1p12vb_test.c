@@ -5,8 +5,9 @@
  * times (missed, learned, hit), each from the same state but the light colours, which the third pass changes:
  *   - every run leaves the slots (matrix and light rows), the other registers and tpc as the reference does;
  *   - a run whose light colours are none negative hits the third time (none with a negative one does);
- *   - a hit's payload is program 12 with 3 matrices for each of the reference's: its matrix, its light rows transposed,
- *     the light colours and ambient transposed; its stubs' triangles, read from the entry's GPU vertices (vertex.h
+ *   - a hit's payload is program 12 with the light colours and ambient transposed first, then 2 matrices for each of
+ *     the reference's: its matrix and its light rows transposed (0.0.43); runs of up to 15 loads hit, more do not; its
+ *     stubs' triangles, read from the entry's GPU vertices (vertex.h
  *     KH1GpuVertLit), have the reference's positions and ST, and the colour the lit vertex shader computes from those
  *     matrices (the shadergen.c variant's arithmetic, in plain float) is the reference's colour, lit on the CPU with
  *     the third pass's light colours, to 1 level a channel (the GPU's order of sums may differ from the VU's);
@@ -65,6 +66,17 @@ static u32 build(void) {
     nmats = 0;
     for (i = 0; i < 3; i++) mat(vf[5 + i * 7]); /* the slots as earlier runs left them */
     vi[12] = (rnd() & 0xFF) << 4 | (rnd() % 4 == 0 ? 0x8000 : 0);
+    if (rnd() % 4 == 0) { /* 0.0.43: many loads in a row (10 .. 17: around the 15 that fit u_m) */
+        u32 nl = 10 + rnd() % 8;
+        for (i = 0; i < nl; i++) {
+            mem[a][0] = 0;
+            mem[a][2] = rnd() % 3;
+            mat(mem[a + 1]);
+            a += 8;
+            nmats++;
+        }
+        nrec = 1;
+    }
     for (r = 0; r < nrec; r++) {
         u32 nv = 3 + rnd() % 8, j;
         if (rnd() % 3) { /* a slot load (op 0): z the slot, then the matrix and 3 light rows */
@@ -143,10 +155,11 @@ static u32 compare(const u32 (*ref)[4]) {
     u32 nmat = rh[2], r, j, k, i, nt = 0;
     const u32 *rm = &ref[2 + rh[3]][0], *m = &cap[2 + h[3]][0];
     const u32 *d = &ref[2][0];
-    if (h[0] != (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) || h[1] != rh[1] || h[2] != nmat * 3 || memcmp(cap[1] + 1, ref[1] + 1, 12))
+    if (h[0] != (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) || h[1] != rh[1] || h[2] != 1 + nmat * 2 ||
+        memcmp(cap[1] + 1, ref[1] + 1, 12))
         return 1;
     for (i = 0; i < nmat; i++)
-        if (memcmp(m + i * 48, rm + i * 16, 64)) return 2;
+        if (memcmp(m + (1 + i * 2) * 16, rm + i * 16, 64)) return 2;
     for (r = 0; r < rh[1]; r++) {
         const u32 *q = cap[2 + r * 2];
         u32 nv = d[2], par = d[3] & 0xFFFF, home = KH1_NAT_VB_HOME(q[6]), cnt = KH1_NAT_VB_COUNT(q[6]), vs = 44;
@@ -164,13 +177,13 @@ static u32 compare(const u32 (*ref)[4]) {
             for (k = 0; k < 3; k++, nt++) {
                 const u32 *rv = d + 4 + o[k] * 8;
                 const KH1GpuVertLit *g = (const KH1GpuVertLit *)(const void *)(v + ix[nt] * vs);
-                u32 mi = (g->pad[0] & 0x7F) - home;
+                u32 mi = (g->pad[0] & 0x7F) - home, ci = g->pad[1] - home;
                 f32 n[3];
                 if (!(g->pad[0] & KH1_NAT_LIN)) return 6;
-                if (mi != rv[3] * 3 || mi + 2 >= nmat * 3) return 7;
+                if (mi != 1 + rv[3] * 2 || mi + 1 >= 1 + nmat * 2 || ci != 0) return 7;
                 if (memcmp(&g->x, rv, 12) || memcmp(&g->s, rv + 4, 12)) return 8;
                 n[0] = g->nx, n[1] = g->ny, n[2] = g->nz;
-                if (!close_rgba(shade(m + mi * 16 + 16, m + mi * 16 + 32, n), rv[7])) return 9;
+                if (!close_rgba(shade(m + mi * 16 + 16, m + ci * 16, n), rv[7])) return 9;
             }
         }
         d += 4 + nv * 8;
@@ -180,7 +193,7 @@ static u32 compare(const u32 (*ref)[4]) {
 
 int main(void) {
     static u32 m0[DATA_QW][4], vfs[32][4], vis[16], ref[ND_QW + 64][4], st1[32][4], si1[16], cols[2][5][4];
-    u32 bad = 0, runs = 0, cacheable = 0, hit = 0, it, mode, lim, tpc1, mut = 0, negs = 0;
+    u32 bad = 0, runs = 0, cacheable = 0, hit = 0, it, mode, lim, tpc1, mut = 0, negs = 0, many = 0;
     kh1_vu1_draw = draw;
     kh1_vu1_natchain = 1;
     kh1_natvb_bytes = 4u << 20;
@@ -208,7 +221,8 @@ int main(void) {
         tpc1 = tpc;
         runs++;
         negs += neg;
-        if (!neg && ref[0][2] * 3 <= KH1_NAT_MATS) cacheable++;
+        if (!neg && 1 + ref[0][2] * 2 <= KH1_NAT_MATS) cacheable++;
+        if (ref[0][2] > 10 && 1 + ref[0][2] * 2 <= KH1_NAT_MATS) many++;
         for (mode = 2; mode <= 3; mode++) { /* natvb 2, then 3 (check mode) */
             u32 pass, got = 0, e0 = kh1_natvb_bad;
             kh1_natvb_reset();
@@ -236,7 +250,7 @@ int main(void) {
                     printf("run %u (%u qwords, %u matrices, neg %u) natvb %u pass %u: differs %x\n", it, lim, ref[0][2], neg,
                            mode, pass, n);
             }
-            if (got != (!neg && ref[0][2] * 3 <= KH1_NAT_MATS)) {
+            if (got != (!neg && 1 + ref[0][2] * 2 <= KH1_NAT_MATS)) {
                 if (bad++ < 12) printf("run %u (neg %u, %u matrices) natvb %u: hit %u\n", it, neg, ref[0][2], mode, got);
             }
             if (mode == 2) hit += got;
@@ -261,7 +275,8 @@ int main(void) {
             }
         }
     }
-    printf("vu1p12vb: %u runs, %u cacheable, %u hits, %u with a negative light colour, %u mutations, %u vertex colours one "
-           "level off, %u differ\n", runs, cacheable, hit, negs, mut, off1, bad);
-    return bad != 0 || !hit || hit != cacheable;
+    printf("vu1p12vb: %u runs, %u cacheable (%u of 11-15 loads), %u hits, %u too big, %u with a negative light colour, %u "
+           "mutations, %u vertex colours one level off, %u differ\n", runs, cacheable, many, hit, kh1_natvb12_big, negs, mut,
+           off1, bad);
+    return bad != 0 || !hit || hit != cacheable || !many || !kh1_natvb12_big;
 }

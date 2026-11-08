@@ -71,9 +71,9 @@ void kh1_vertex_of(const KH1VertCtx *c, const KH1PaVert *in, u32 n, KH1GpuVert *
  * u_m[mi_k] x pos_k summed */
 #define KH1_VERT_SKIN4 21
 /* 0.0.42 (natdraw.h "P12's lit entries", config natvb12): the lit native variants, KH1_VERT_LIT + the index: the native
- * variant's inputs from KH1GpuVertLit without the colour, plus the vertex's normal (nrm); the colour is P12's lighting
- * computed from u_m: the vertex's matrix at u_m[4 mi], its slot's light rows (transposed) at u_m[4 mi + 4 ..], the light
- * colours and ambient (transposed) at u_m[4 mi + 8 ..] */
+ * variant's inputs from KH1GpuVertLit without the colour, plus the vertex's normal (nrm) and its colour block's index
+ * (ci, pad[1]); the colour is P12's lighting computed from u_m: the vertex's matrix at u_m[4 mi], its slot's light rows
+ * (transposed) at u_m[4 mi + 4 ..], the light colours and ambient (transposed) at u_m[4 ci ..] (0.0.43) */
 #define KH1_VERT_LIT 28
 #define KH1_VERT_VARIANTS 35
 #define KH1_VTX_ATTRS 11

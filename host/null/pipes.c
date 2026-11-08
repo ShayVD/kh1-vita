@@ -672,7 +672,7 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
         if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13 || (h[0] & 0xFF) == KH1_NAT_LIT_PROG)
             cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too; 0.0.42: P12's lit ones) */
         if ((h[0] & 0xFF) == KH1_NAT_LIT_PROG) /* 0.0.42 (natdraw.h "P12's lit entries"): lights and colours as they are */
-            kh1_nat_fold3(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+            kh1_nat_fold_lit(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         else
             kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);

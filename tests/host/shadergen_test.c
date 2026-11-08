@@ -717,6 +717,7 @@ static void lit(void) {
             set4(run.v[KH1_SV_NRM], n[0], n[1], n[2], 0.0f);
             set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
             run.v[KH1_SV_MI][0] = (lin ? 129.0f : 1.0f) / 255.0f;
+            run.v[KH1_SV_CI][0] = 3.0f / 255.0f; /* (0.0.43: the colour block at u_m[12 ..]) */
             run.um = um;
             run.um_rows = 24;
             exec(text);
@@ -928,6 +929,7 @@ static int lay_skin; /* layout_diff reads KH1GpuVertSk's offsets and stride */
 static u32 lay_stride = KH1_VTX_STRIDE; /* 2026-11-07: the variant's (vertex.c kh1_vertex_stride) */
 static u32 field_off(const char *name) { /* where vertex.h's comment puts each input, by offsetof */
     if (lay_skin) return field_off_sk(name);
+    if (!strcmp(name, "ci")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->pad[1]; /* 0.0.43: its colour block */
     if (name[0] == 'p') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->x;
     if (name[0] == 'c') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->rgba;
     if (name[0] == 't') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->s;

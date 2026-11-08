@@ -1071,11 +1071,13 @@ static int watchdog(SceSize args, void *argp) {
                         for (pq = 0; pq < 9; pq++) pk0[pq] = kh1_vu1_nd1_prim[pq];
                     }
                     { /* 0.0.34: P12 as P11's payload (vu1_draw.h nd_12); 0.0.42: natvb12's lit entries */
-                        static u32 r12, b12, h12, m12, g12;
+                        static u32 r12, b12, h12, m12, g12, z12;
                         vlog("kh1-vita: natp12=%d natvb12=%d: P12 %u runs drawn (%u from lit entries, %u entries made, %u "
-                             "with a negative light colour parsed), %u given to the program\n", kh1_vu1_draw_p12, kh1_natvb12,
-                             kh1_vu1_nd12_runs - r12, kh1_natvb12_hits - h12, kh1_natvb12_made - m12, kh1_natvb12_neg - g12,
+                             "with a negative light colour parsed, %u too big to cache, at most %u loads so far), %u given to "
+                             "the program\n", kh1_vu1_draw_p12, kh1_natvb12, kh1_vu1_nd12_runs - r12, kh1_natvb12_hits - h12,
+                             kh1_natvb12_made - m12, kh1_natvb12_neg - g12, kh1_natvb12_big - z12, kh1_natvb12_bigm,
                              kh1_vu1_nd12_back - b12);
+                        z12 = kh1_natvb12_big;
                         r12 = kh1_vu1_nd12_runs;
                         b12 = kh1_vu1_nd12_back;
                         h12 = kh1_natvb12_hits;

@@ -46,9 +46,10 @@ u32 kh1_shader_forms(const char ***f, const u32 **uses) {
 
 static const char *names[KH1_SV_COUNT] = { "col", "tc", "fog", "pos", "dst", "u_a", "u_b", "u_r", "u_c", "u_xf", "r0", "r1", "r2",
                                            "r3", "r4", "r5", "r6", "r7", "ocolor", "opos", "ocol", "otc", "ofog", "mi", "mi2", "pos2",
-                                           "mi3", "pos3", "mi4", "pos4", "nrm" };
+                                           "mi3", "pos3", "mi4", "pos4", "nrm", "ci" };
 static int scalar_var(u32 i) {
-    return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2 || i == KH1_SV_MI3 || i == KH1_SV_MI4;
+    return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2 || i == KH1_SV_MI3 || i == KH1_SV_MI4 ||
+           i == KH1_SV_CI;
 }
 
 /* ---- the writer ---- */
@@ -422,7 +423,7 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     if (tex) put(&g, tex == KH1_VTX_STQ ? "    float3 tc : TEXCOORD0,\n" : "    float2 tc : TEXCOORD0,\n"); /* vertex.h kh1_vertex_attrs */
     if (fog) put(&g, "    float fog : TEXCOORD1,\n");
     if (nat) put(&g, "    float mi : TEXCOORD2,\n");
-    if (lit) put(&g, "    float3 nrm : TEXCOORD4,\n");
+    if (lit) put(&g, "    float3 nrm : TEXCOORD4,\n    float ci : TEXCOORD5,\n");
     if (skin) put(&g, "    float mi2 : TEXCOORD4,\n    float4 pos2 : TEXCOORD5,\n");
     if (skin4)
         put(&g, "    float mi3 : TEXCOORD6,\n    float4 pos3 : TEXCOORD7,\n    float mi4 : TEXCOORD8,\n    float4 pos4 : TEXCOORD9,\n");
@@ -475,8 +476,9 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
         if (lit && index) {
             /* 0.0.42 (natdraw.h "P12's lit entries"): P12's colour (vu1_draw.h nd12_colour).  The vertex's slot lights at
              * u_m[4 mi + 4 ..] (row k: the k-th components of its 3 light rows), so n' = max(L x n, 0); the light colours
-             * and ambient at u_m[4 mi + 8 ..] (row k: the 3 colours' k-th components and the ambient's; row 3 (0, 0, 0,
-             * max(A.w, 0))), so c = C x (n', 1); RGBA = FTOI0(min(c, 255)) as bytes, here UNORM as the colour input */
+             * and ambient at u_m[4 ci ..] (0.0.43: the run's colour block; row k: the 3 colours' k-th components and the
+             * ambient's; row 3 (0, 0, 0, max(A.w, 0))), so c = C x (n', 1); RGBA = FTOI0(min(c, 255)) as bytes, here
+             * UNORM as the colour input */
             st(&g, "r5.xyz", F_MOV, "nrm.xyz", 0, 0);
             st(&g, "r5.w", F_MOV, "0.0", 0, 0);
             st(&g, "r4.x", F_ADD, "r1.x", "4.0", 0);
@@ -487,10 +489,11 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r6.z", F_DOTM, "r4.z", "r5", 0);
             st(&g, "r6.xyz", F_CLAMP, "r6.xyz", "0.0", "1000000.0");
             st(&g, "r6.w", F_MOV, "1.0", 0, 0);
-            st(&g, "r4.x", F_ADD, "r1.x", "8.0", 0);
-            st(&g, "r4.y", F_ADD, "r1.x", "9.0", 0);
-            st(&g, "r4.z", F_ADD, "r1.x", "10.0", 0);
-            st(&g, "r4.w", F_ADD, "r1.x", "11.0", 0);
+            st(&g, "r4.x", F_ROUND, "ci", "255.0", "0.5");
+            st(&g, "r4.x", F_MUL, "r4.x", "4.0", 0);
+            st(&g, "r4.y", F_ADD, "r4.x", "1.0", 0);
+            st(&g, "r4.z", F_ADD, "r4.x", "2.0", 0);
+            st(&g, "r4.w", F_ADD, "r4.x", "3.0", 0);
             st(&g, "r7.x", F_DOTM, "r4.x", "r6", 0);
             st(&g, "r7.y", F_DOTM, "r4.y", "r6", 0);
             st(&g, "r7.z", F_DOTM, "r4.z", "r6", 0);
