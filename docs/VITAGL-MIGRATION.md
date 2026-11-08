@@ -696,3 +696,21 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - **Sem cache `natvb`:** a cor depende das luzes, que mudam a cada quadro, então esses runs são analisados todo quadro (o custo é o parse com 3 produtos escalares por vértice, em vez da emulação do programa inteiro).
 - **Teste no host contra o programa traduzido do disco (`tr_12`):** 8.000 runs aleatórios, 352.976 vértices. As cores saíram **idênticas bit a bit**, assim como os registradores dos slots e o PC ao final, tanto pela memória do VU quanto pelo unpack retido.
 - **No log:** a linha `natp12=` mostra os runs desenhados e os devolvidos ao programa por janela. `natp12=0` volta ao programa do VU.
+
+### 0.0.34 no aparelho, a 0.0.35 (merge do natcall) e a 0.0.36: listras nas transições e o diagnóstico de Destiny Islands
+
+**O que o log da 0.0.34 mostrou:**
+- **P12 nativo funcionando:** 1.485 a 5.940 runs por janela desenhados pelo caminho nativo, nenhum devolvido ao programa. O tutorial com o Shadow ficou em 28–31 fps. O parse custa ~74 µs por run (o P18 em cache, ~18 µs), porque a cor depende das luzes e o run é lido todo quadro. Levar a iluminação para o shader permitiria o cache.
+- **Listras pretas finas nas transições:** as quebras de cena do `snapgpu=1` (0.0.33) aparecem em rajadas de 7 a 60 por janela exatamente nos cortes de câmera e na entrada do Shadow. Com `snapgpu=1`, o efeito amostra o target que a própria cena está escrevendo. A GPU grava cada tile quando termina, então um draw que lê pixels de outro tile (imagem deslocada ou escalada, filtro na borda do tile) pode ler pixels já redesenhados.
+- **`eventse/dh_003` (24–26 fps):** o cache `natvb` passou ~18 s quase sem criar entradas. Foram ~8.000 misses por janela e até 4.909 alocações sem espaço, com só 6,8 de 16 MB da memória da GPU em uso. Com isso, o P18 sobe para 500–780 ms por janela. O limite foi o anel da CPU ou o número de entradas; o log da 0.0.36 diz qual.
+- **Destiny Islands (`xa_di_1030_E`), 19–20 fps e 10–11 fps no fim:** as três threads estão no limite ao mesmo tempo (~1,8–1,9 s de 2 s cada).
+  - Na janela de 10 fps, a câmera mostra 133 células P0 e 285 P3 por quadro (eram 29 e 77 na de 19 fps).
+  - **GS worker:** `w_native_dir` leva ~1 s por janela (31.520 payloads), sendo 524 ms de buscas de textura (~45 µs cada).
+  - **GPU:** `r_frame` (o submit da vitaGL, ~470 draws por quadro) leva ~920 ms, e a montagem dos registros nativos (`r_nat_dir` + `r_nat_dend`) ~700 ms.
+  - **Jogo:** walk de 1.235 ms (P18 em cache 281 ms, P3 211 ms, grid P0 254 ms e P3 304 ms) mais 765 ms do código do jogo.
+
+**0.0.35:** merge de `feat/stage5-native-calls` (natcall: as mesh chains do renderer B enviadas ao VIF1/VU1 sem o walk). Os parses `nd_12`/`nd_23` e o grid também passam a considerar os unpacks devidos do natcall (`NC_ANY`).
+
+**0.0.36:**
+- **`snapgpu=2` (padrão):** a mesma quebra de cena, mas o target é copiado pela GPU para a textura do snapshot (`glBlitNamedFramebuffer`, uma cena de um draw, sem espera nem cópia pela CPU). O efeito amostra a cópia, não o target que está sendo escrito. `snapgpu=1` volta ao comportamento da 0.0.33/0.0.34, e `snapgpu=0` à cópia pela CPU.
+- **Diagnóstico do `natvb`:** a linha `natvb=` mostra o que faltou em cada alocação sem espaço (memória da GPU, anel da CPU, entradas, entrada mais antiga ainda em uso), além do uso do anel da CPU e o número de entradas. Uma tentativa de liberar entradas antigas em bloco foi testada no host e piorou quando o conjunto em uso excede a capacidade (30 mil remoções, menos reproduções), então não entrou.

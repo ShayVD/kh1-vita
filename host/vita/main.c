@@ -196,8 +196,10 @@
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
  *                             waits for the walker at SyncPath(0), image loads and stores, disc reads (gsqueue.h)
- *       snapgpu=0             0.0.33: a target sampled while drawn copied by the CPU (snapreuse below); 1 (the default)
- *                             ends its scene and samples the target itself (the GPU stores a scene's tiles at its end)
+ *       snapgpu=0             0.0.33: a target sampled while drawn copied by the CPU (snapreuse below); 1 ends its scene
+ *                             and samples the target itself (the GPU stores a scene's tiles at its end); 2 (the default
+ *                             since 0.0.35) ends its scene and has the GPU copy it into the snapshot, which is sampled
+ *                             (1 let an effect read tiles already redrawn: thin black lines at camera cuts)
  *       snapreuse=0           0.0.32: a target sampled while drawn copied every time; 1 (the default) keeps the copy
  *                             when nothing wrote that target since (vitagl.c snapshot_of)
  *       matdedup=N            0.0.26: 1 (the default) leaves out a native draw's matrices when its program already holds
@@ -692,7 +694,7 @@ static int watchdog(SceSize args, void *argp) {
                         vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d); CLUT readbacks %u read, "
                              "%u kept (rbcache=%d); vertex attributes %u set, %u kept (attrcache=%d); native matrices %u set, "
                              "%u kept (matdedup=%d); %u draws with a uniform upload; target snapshots %u copied (%u ms), %u kept "
-                             "(snapreuse=%d), %u by a scene break (snapgpu=%d)\n", line, kh1_vita_tex_kib - tk0,
+                             "(snapreuse=%d), %u by a scene break (snapgpu=%d: 2 copied by the GPU)\n", line, kh1_vita_tex_kib - tk0,
                              kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
                              kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_kept - ak0,
                              kh1_vita_attrcache, kh1_vita_mat_set - ms0, kh1_vita_mat_kept - mk0, kh1_vita_matdedup,
@@ -973,12 +975,17 @@ static int watchdog(SceSize args, void *argp) {
                     memcpy(bv0, kh1_dma_b_vu, sizeof bv0);
                 }
                 { /* 2026-11-02: natvb's cache (natdraw.h) */
-                    static u32 a0, b0, c0, d0b, e0, f0b, g0b, x0, vj0, vn0[4];
+                    static u32 a0, b0, c0, d0b, e0, f0b, g0b, x0, vj0, vn0[4], nw0[4];
                     vlog("kh1-vita: natvb=%d: %u cached runs, %u misses, %u entries made, %u whose words changed, %u dropped "
-                         "for room, %u found no room, %u too big; %u draws from GPU memory; %u KiB of %u in use\n", kh1_natvb,
+                         "for room, %u found no room (lacking GPU %u, CPU %u, entries %u; oldest in flight %u), %u too big; "
+                         "%u draws from GPU memory; %u KiB of %u in use, CPU %u KiB of %u, %u entries of %u\n", kh1_natvb,
                          kh1_natvb_hits - a0, kh1_natvb_miss - b0, kh1_natvb_made - c0, kh1_natvb_stale - d0b,
-                         kh1_natvb_evict - e0, kh1_natvb_noroom - f0b, kh1_natvb_big - g0b, kh1_vita_natvb_draws - x0,
-                         kh1_natvb_used() >> 10, kh1_natvb_bytes >> 10);
+                         kh1_natvb_evict - e0, kh1_natvb_noroom - f0b, kh1_natvb_noroom_why[0] - nw0[0],
+                         kh1_natvb_noroom_why[1] - nw0[1], kh1_natvb_noroom_why[2] - nw0[2], kh1_natvb_noroom_why[3] - nw0[3],
+                         kh1_natvb_big - g0b, kh1_vita_natvb_draws - x0, kh1_natvb_used() >> 10, kh1_natvb_bytes >> 10,
+                         kh1_natvb_cpu_used() >> 10, kh1_natvb_cpu_cap() >> 10, kh1_natvb_entries(),
+                         kh1_natvb_entries_cap());
+                    memcpy(nw0, kh1_natvb_noroom_why, sizeof nw0);
                     { /* 2026-11-06: P13's cached runs (vu1_draw.h natvb13) */
                         static u32 h13, c13, hs[3];
                         vlog("kh1-vita: natvb13=%d: %u P13 runs from an entry (by form %u / %u / %u), %u cacheable; entries "

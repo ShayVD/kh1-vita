@@ -370,6 +370,13 @@ static int vb_ready;
 static u8 *vb_mem_was;
 
 u32 kh1_natvb_used(void) { return vr_gpu.used; }
+u32 kh1_natvb_cpu_used(void) { return vr_cpu.used * 16; }
+u32 kh1_natvb_entries(void) { return vb_n; }
+u32 kh1_natvb_cpu_cap(void) { return VB_CPU_QW * 16; }
+u32 kh1_natvb_entries_cap(void) { return VB_ENTRIES; }
+/* 0.0.36: what each failed allocation lacked (several may count): GPU room, CPU room, an entry; and the oldest entry
+ * still in flight (it blocks the rings: they free in order) */
+u32 kh1_natvb_noroom_why[4];
 
 static u32 vb_key(const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
     u32 h = (u32)(unsigned long)src * 0x9E3779B1u;
@@ -451,6 +458,10 @@ static KH1NatVb *vb_alloc(u32 gpu_len, u32 cpu_len) {
         c = ring_at(&vr_cpu, cpu_len);
         if (g != ~0u && c != ~0u && vb_n < VB_ENTRIES) break;
         if (!vb_n || !vb_free_oldest()) {
+            kh1_natvb_noroom_why[0] += g == ~0u;
+            kh1_natvb_noroom_why[1] += c == ~0u;
+            kh1_natvb_noroom_why[2] += vb_n >= VB_ENTRIES;
+            kh1_natvb_noroom_why[3] += vb_n != 0;
             kh1_natvb_noroom++;
             return 0;
         }

@@ -205,6 +205,13 @@ void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 
 int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay);
 /* the GPU memory the entries hold now, bytes */
 u32 kh1_natvb_used(void);
+/* 0.0.36: the CPU ring's bytes in use, the live entries, and why allocations found no room (GPU room, CPU room, the
+ * entries, the oldest in flight) */
+u32 kh1_natvb_cpu_used(void);
+u32 kh1_natvb_entries(void);
+u32 kh1_natvb_cpu_cap(void);
+u32 kh1_natvb_entries_cap(void);
+extern u32 kh1_natvb_noroom_why[4];
 /* forget every entry (the arena's memory gone or the switch changed): only when no record is in flight */
 void kh1_natvb_reset(void);
 

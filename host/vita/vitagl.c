@@ -1057,8 +1057,14 @@ volatile u32 kh1_vita_snap_n, kh1_vita_snap_kept, kh1_vita_snap_us;
  * GPU writes a target's memory only when a scene's tiles are stored, so what they read is the target as the ended scene
  * left it, the copy's pixels, with no wait for the GPU and no CPU copy.  The 0.0.32 log: the door and the Shadow's
  * entrance at 33-41 snapshots a window, none kept (the effect draws between them), ~30 ms each.  snapgpu=0 copies
- * (snapshot_of, with snapreuse) */
-int kh1_vita_snapgpu = 1;
+ * (snapshot_of, with snapreuse).
+ * 0.0.35 (snapgpu=2, the default): the same scene break, then the target copied into the snapshot texture by the GPU
+ * (vitaGL's glBlitNamedFramebuffer: a scene of one draw, no CPU wait or copy) and the effect samples the copy.  With 1 the
+ * effect's draws sample the target their own scene writes: the GPU stores each tile as it finishes, so a draw that
+ * reads pixels another tile holds (a shifted or scaled picture, filtering at a tile's edge) can read them already
+ * redrawn.  The 0.0.34 log's scene breaks came in bursts of 7-60 a window at the camera cuts and the Shadow's
+ * entrance, where thin black lines flashed.  snapreuse keeps the copy as for 0 */
+int kh1_vita_snapgpu = 2;
 volatile u32 kh1_vita_snap_gpu;
 static const Target *snap_src;
 static const void *snap_mem;
@@ -1088,6 +1094,30 @@ static int snapshot_of(Target *source) {
     snap_h = source->h;
     kh1_vita_snap_n++;
     kh1_vita_snap_us += (u32)(sceKernelGetProcessTimeWide() - t0);
+    return 1;
+}
+/* snapgpu=2: the copy by the GPU, in its queue's order (after the scenes that drew the target, before those that sample
+ * it); its scene's draw re-sets nothing the port's own draws rely on (vitaGL re-sets programs and textures each draw) */
+static int snapshot_gpu(Target *source) {
+    if (kh1_vita_snapreuse && snap_src == source && snap_mem == source->mem && snap_wver == source->wver && snap_ndraw == source->ndraw &&
+        snap_w == source->w && snap_h == source->h) {
+        kh1_vita_snap_kept++;
+        return 1;
+    }
+    snap_src = 0;
+    if (!target_make(&snapshot, source->rt, source->w, source->h))
+        return 0;
+    snapshot.sc = source->sc;
+    glBlitNamedFramebuffer(source->fbo, snapshot.fbo, 0, 0, (GLint)source->w, (GLint)source->h, 0, 0, (GLint)source->w,
+                           (GLint)source->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    snapshot.wver++;
+    snap_src = source;
+    snap_mem = source->mem;
+    snap_wver = source->wver;
+    snap_ndraw = source->ndraw;
+    snap_w = source->w;
+    snap_h = source->h;
+    kh1_vita_snap_gpu++;
     return 1;
 }
 static void shot(void) {
@@ -1463,7 +1493,16 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     pend_flush(s);
                     if (c->wtex)
                         w = s->w;
-                    if (s == cur && kh1_vita_snapgpu) {
+                    if (s == cur && kh1_vita_snapgpu == 2) {
+                        int ok = snapshot_gpu(s);
+                        glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+                        fence_scenes();
+                        cur->used = ++scene_no; /* (the copy's scene ended cur's; the draws after it are a new one) */
+                        cur->wused = cur->used;
+                        if (!ok)
+                            break;
+                        s = &snapshot;
+                    } else if (s == cur && kh1_vita_snapgpu) {
                         glFlush(); /* the scene's draws stored before the next ones read them */
                         fence_scenes();
                         cur->used = ++scene_no;
