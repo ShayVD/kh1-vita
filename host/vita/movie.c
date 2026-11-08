@@ -113,13 +113,22 @@ static int audio_main(SceSize args, void *argp) {
     while (!quit) {
         SceAvPlayerFrameInfo f;
         u32 n, i, ch, gain;
-        if (paused || !sceAvPlayerGetAudioData(player, &f)) {
+        int got;
+        /* the player's calls one at a time (the lock display.c's draw takes for the pictures): Vita3K's player
+         * decodes the sound and the pictures from one demuxer and failed when both ran at once */
+        sceKernelLockLwMutex(&lock, 1, 0);
+        got = !paused && sceAvPlayerGetAudioData(player, &f);
+        if (got) {
+            ch = f.details.audio.channelCount ? f.details.audio.channelCount : 2;
+            n = f.details.audio.size / (2 * ch);
+            if (!n || n * ch > sizeof buf / 2 || !f.pData) got = 0;
+            else memcpy(buf, f.pData, n * ch * 2);
+        }
+        sceKernelUnlockLwMutex(&lock, 1);
+        if (!got) {
             sceKernelDelayThread(2000);
             continue;
         }
-        ch = f.details.audio.channelCount ? f.details.audio.channelCount : 2;
-        n = f.details.audio.size / (2 * ch);
-        if (!n || n * ch > sizeof buf / 2 || !f.pData) continue;
         if (n != grain || f.details.audio.sampleRate != rate || (ch == 1) != (mode == SCE_AUDIO_OUT_MODE_MONO)) {
             grain = n;
             rate = f.details.audio.sampleRate ? f.details.audio.sampleRate : 48000;
@@ -133,7 +142,6 @@ static int audio_main(SceSize args, void *argp) {
             gain = t >= len ? 0 : (u32)((unsigned long long)gain * (len - t) / len);
         }
         n *= ch;
-        memcpy(buf, f.pData, n * 2);
         if (gain < 32768u)
             for (i = 0; i < n; i++) buf[i] = (s16)((s32)buf[i] * (s32)gain >> 15);
         sceAudioOutOutput(audio_port, buf);
@@ -243,13 +251,17 @@ static void mv_start(void) {
     playing = 1;
     sceKernelUnlockLwMutex(&lock, 1);
     started_us = now_us();
+    sceKernelLockLwMutex(&lock, 1, 0);
     sceAvPlayerStart(player);
+    sceKernelUnlockLwMutex(&lock, 1);
 }
 
 static void mv_pause(int on) {
+    sceKernelLockLwMutex(&lock, 1, 0);
     paused = on;
     if (on) sceAvPlayerPause(player);
     else sceAvPlayerResume(player);
+    sceKernelUnlockLwMutex(&lock, 1);
 }
 
 static void mv_fade(int frames) {
@@ -258,6 +270,7 @@ static void mv_fade(int frames) {
 }
 
 static int mv_poll(unsigned *ms, unsigned *len) {
+    int active;
     if (!open_now) return 1;
     /* the length, from the video stream's info: asked until the video stream answers (30 frames at most), and
      * never again after, as asking for the sound stream's makes Vita3K's player take a sound frame on this
@@ -267,8 +280,12 @@ static int mv_poll(unsigned *ms, unsigned *len) {
         info_tries++;
         for (i = 0; i < 2; i++) {
             SceAvPlayerStreamInfo si;
+            int r;
             memset(&si, 0, sizeof si);
-            if (sceAvPlayerGetStreamInfo(player, i, &si) == 0 && si.type == SCE_AVPLAYER_VIDEO) {
+            sceKernelLockLwMutex(&lock, 1, 0);
+            r = sceAvPlayerGetStreamInfo(player, i, &si);
+            sceKernelUnlockLwMutex(&lock, 1);
+            if (r == 0 && si.type == SCE_AVPLAYER_VIDEO) {
                 length_ms = (unsigned)si.duration; /* 0 when the player does not say (Vita3K) */
                 info_tries = 30;
                 break;
@@ -276,9 +293,12 @@ static int mv_poll(unsigned *ms, unsigned *len) {
         }
     }
     *len = length_ms;
+    sceKernelLockLwMutex(&lock, 1, 0);
     *ms = (unsigned)sceAvPlayerCurrentTime(player);
+    active = sceAvPlayerIsActive(player);
+    sceKernelUnlockLwMutex(&lock, 1);
     /* the end: the player no longer active once it has shown a picture (or never, after 5 s) */
-    if (!paused && !sceAvPlayerIsActive(player) && (seen_frame || now_us() - started_us > 5000000u)) return 1;
+    if (!paused && !active && (seen_frame || now_us() - started_us > 5000000u)) return 1;
     return 0;
 }
 
