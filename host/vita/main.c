@@ -156,6 +156,9 @@
  *                             header (pipes.c r_nat_dir, the same ops and draws)
  *       natpf=0               the native triangles' listing without its prefetch of the records ahead (natdraw.c;
  *                             1, the default)
+ *       neon=MASK             stage 9's port override table (host/ovr/overrides.tsv): the game functions run as hand-written
+ *                             NEON where their bit is set (every bit, the default); 0 runs the game's matching C for all
+ *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
  *       natvbhome=0           every natvb entry's matrices at u_m[0], so cached runs never join (1, the default: each
  *                             new entry's after the last one's, natdraw.c)
  *       hoist=0               keep the game's pass order (2026-10-31; 1, the default: passes that split a scene and
@@ -588,6 +591,25 @@ extern volatile u32 kh1_vita_scene_waits; /* host/vita/gxm.c, session 151 */
 /* native-plan.md stage 0: the port's threads, each one's CPU time per window (the kernel's run clock, so time
  * another thread took from it is not counted), the core it last ran on, and how often it was preempted */
 void kh1_vita_thread_note(int uid, const char *name) { vpk_thread_note(uid, name); } /* the kit's watchdog module */
+/* stage 9: the port override table's mask, and with neonprof=1 each override's calls and est. ms (host/ovr/ovr.h) */
+#include "../ovr/ovr.h"
+static void neon_line(void) {
+    static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
+    char b[512];
+    int i, n = 0;
+    if (!kh1_ovr_prof) return;
+    for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
+        u32 c = kh1_ovr_calls[i] - c0[i], u = kh1_ovr_us[i] - u0[i], t = kh1_ovr_timed[i] - t0[i];
+        /* the timed calls' us scaled to every call */
+        u32 est = t ? (u32)((unsigned long long)u * c / t / 1000) : 0;
+        n += snprintf(b + n, sizeof b - n, " %s%s %u calls %u ms;", kh1_ovr_names[i], OVR_ON(i) ? "" : "(C)", c, est);
+        c0[i] = kh1_ovr_calls[i];
+        u0[i] = kh1_ovr_us[i];
+        t0[i] = kh1_ovr_timed[i];
+    }
+    vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
+}
+
 static void threads_line(void) {
     char line[640];
     vpk_threads_line(line, sizeof line, "kh1-vita: threads:");
@@ -1337,6 +1359,7 @@ static int watchdog(SceSize args, void *argp) {
         /* session 143: the log's own cost (each line an sceIoWrite on the thread that prints it) and the sends
          * with a problem, whose tag lists only the first few print (dmawalk.h) */
         threads_line();
+        neon_line();
         vlog("kh1-vita: log: %u writes, %u ms in them; %u bad DMA sends (%u so far, the first %d printed)\n",
              vpk_log_writes - logn0, (vpk_log_us - log0) / 1000, kh1_dma_bad_sends - bad0, kh1_dma_bad_sends, KH1_DMA_BAD_SHOWN);
         log0 = vpk_log_us;
@@ -1434,6 +1457,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
+    else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
+    else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);

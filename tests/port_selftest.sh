@@ -97,6 +97,16 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
   tail -n 1 "$W/dmawalk.log"
+  # stage 9: the port override table's forms (host/ovr/forms.h) against the matching C; the x86 host runs their
+  # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..4) must fail
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_test" "$ROOT/tests/host/ovr_test.c" -lm
+  "$W/ovr_test" 200000 > "$W/ovr.log" || { cat "$W/ovr.log"; exit 1; }
+  tail -n 1 "$W/ovr.log"
+  for k in 1 2 3 4; do
+    gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_break" "$ROOT/tests/host/ovr_test.c" -lm
+    if "$W/ovr_break" 50000 > "$W/ovr_break.log"; then echo "ovr_test: KH1_OVR_BREAK=$k not caught"; exit 1; fi
+  done
+  echo "ovr_test: the 4 deliberate breaks caught"
   # session 147: kh1_bytes_same (host/null/bytesame.h) against memcmp, the host's form
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_test" "$ROOT/tests/host/bytesame_test.c"
   "$W/bytesame_test" > "$W/bytesame.log" || { cat "$W/bytesame.log"; exit 1; }
@@ -137,6 +147,16 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1neon_test" "$ROOT/tests/host/vu1neon_test.c" -lm
     qemu-arm "$W/vu1neon_test" 300000 > "$W/vu1neon.log" || { cat "$W/vu1neon.log"; exit 1; }
     tail -n 1 "$W/vu1neon.log"
+    # stage 9: the override table's NEON forms, and their deliberate breaks caught
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+        -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm" "$ROOT/tests/host/ovr_test.c" -lm
+    qemu-arm "$W/ovr_arm" 300000 > "$W/ovr_arm.log" || { cat "$W/ovr_arm.log"; exit 1; }
+    tail -n 1 "$W/ovr_arm.log"
+    for k in 1 2 3 4; do
+      arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+          -mfloat-abi=hard -static -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm_break" "$ROOT/tests/host/ovr_test.c" -lm
+      if qemu-arm "$W/ovr_arm_break" 50000 > "$W/ovr_arm_break.log"; then echo "ovr_test (ARM): KH1_OVR_BREAK=$k not caught"; exit 1; fi
+    done
     # 2026-11-01: the VIF1 data path's NEON unpacks (from the walk's own words, renderer B's and A's formats) too
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1feed_arm" "$ROOT/tests/host/vu1feed_test.c" -lm
