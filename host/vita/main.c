@@ -220,6 +220,8 @@
  *                             off
  *       swapox=1              swaps circle and cross (cross confirms); reartouch=0 turns the rear pad's L2 / R2 /
  *                             L3 / R3 off; volume=N the sound's level, 0-100 (all three: the mod menu's, menu.c)
+ *       skipscenes=1          START skips an event scene or a script movie (host/port/sceneskip.c; the mod menu's);
+ *                             0 (the default) off
  *       strip=1               keeps the status strip (the alive square, the read / frame bars) over a full-screen
  *                             picture; by default it shows there only while no picture is
  *   ux0:data/kh1/kh1.log      stdout and stderr
