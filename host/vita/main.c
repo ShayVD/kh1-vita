@@ -1451,6 +1451,15 @@ static int watchdog(SceSize args, void *argp) {
         bad0 = kh1_dma_bad_sends;
         /* This flush's I/O cost is included in the next report's log counters. */
         kh1_log_batch_flush(sceKernelGetThreadId());
+        { /* 0.0.47: a writer that wrote nothing in a whole window while lines wait: the watchdog writes them */
+            static unsigned prog0;
+            unsigned p = kh1_log_async_progress();
+            if (kh1_log_async_queued() && p == prog0) {
+                vpk_log_write_now("kh1-vita: log: the writer thread made no progress in 2 s: the watchdog writes the lines\n", 88);
+                kh1_log_async_drain();
+            }
+            prog0 = kh1_log_async_progress();
+        }
         at0 = (u32)sceKernelGetProcessTimeWide();
         gbusy0 = kh1_gsq_us_busy;
         qbusy0 = kh1_gpuq_us_busy;
@@ -1617,33 +1626,57 @@ static void config_key(char *line, char *v, void *user) {
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
 }
 
-/* 0.0.46 (the menu's Debug tab, config.txt distart=1, menu.c kh1_vita_di_start): with no pad= of its own, the boot plays
- * tests/host/pads/di_start.txt (di_start.h, written to ux0:data/kh1/di_start.txt): New Game, the Dive with the sword
- * kept and the shield given up, the tutorial, the door and into the Destiny Islands room (dh00_03), ~29,000 frames in
- * real time, then its end line gives the controls back (pad.c).  The same route each time: the logs' windows there
- * compare run to run */
+/* 0.0.46 / 0.0.47 (the menu's Debug tab, config.txt distart=1, menu.c kh1_vita_di_start): with no pad= of its own, the
+ * boot goes to the Dive's Destiny Islands room (dh00_03) with the sword kept and the shield given up.
+ * 0.0.47: with the door's save image (app0:data/di_start.sav, packed from runtime/di_start.sav, or
+ * ux0:data/kh1/di_start.sav; made by a host run, host/null/room.c), it plays tests/host/pads/di_jump.txt (the title and
+ * New Game only) and host/null/room.c puts the image back in the Dive's first room and asks for the door's entrance:
+ * ~2 minutes from the boot.  Without it, di_start.txt plays the whole route (~29,000 frames).  Then the controls are
+ * yours (pad.c's end line) */
+#include "platform/room.h"
 #include "di_start.h"
 extern int kh1_vita_di_start; /* menu.c */
+static int di_read(const char *path, u8 *buf, u32 n) {
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    int r;
+    if (fd < 0) return 0;
+    r = sceIoRead(fd, buf, n);
+    sceIoClose(fd);
+    return r == (int)n;
+}
 static void di_start(void) {
-    static char path[160];
+    static char path[160], sav[160];
+    static u8 img[KH1_ROOM_SAVE_BYTES];
+    const char *script = kh1_di_start_script;
+    int len, jump = 0;
     SceUID fd;
-    int len = (int)sizeof kh1_di_start_script - 1;
     if (!kh1_vita_di_start) return;
     if (kh1_vita_pad_script) {
         vlog("kh1-vita: distart=1: pad=%s given, played instead\n", kh1_vita_pad_script);
         return;
     }
-    snprintf(path, sizeof path, "%s/di_start.txt", kh1_vita_dir);
+    snprintf(sav, sizeof sav, "%s/di_start.sav", kh1_vita_dir);
+    if (di_read("app0:data/di_start.sav", img, sizeof img) || di_read(sav, img, sizeof img)) {
+        script = kh1_di_jump_script;
+        jump = 1;
+    }
+    len = (int)strlen(script);
+    snprintf(path, sizeof path, "%s/%s", kh1_vita_dir, jump ? "di_jump.txt" : "di_start.txt");
     fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
-    if (fd < 0 || sceIoWrite(fd, kh1_di_start_script, len) != len) {
+    if (fd < 0 || sceIoWrite(fd, script, len) != len) {
         vlog("kh1-vita: distart=1: cannot write %s (0x%08x): the Vita's controls\n", path, (u32)fd);
         if (fd >= 0) sceIoClose(fd);
         return;
     }
     sceIoClose(fd);
     kh1_vita_pad_script = path;
-    vlog("kh1-vita: distart=1: playing %s to the Destiny Islands room (sword kept, shield given up), then your controls\n",
-         path);
+    if (jump) {
+        kh1_room_warp_arm(img);
+        vlog("kh1-vita: distart=1: %s (title, New Game), then the door's save image and entrance %d: straight into the "
+             "Destiny Islands room (sword kept, shield given up), then your controls\n", path, KH1_ROOM_WARP_ENTRANCE);
+    } else
+        vlog("kh1-vita: distart=1: no di_start.sav: playing %s, the whole route to the Destiny Islands room (sword kept, "
+             "shield given up), then your controls\n", path);
 }
 static void config(char *iso, int n) {
     char path[128];
@@ -1871,8 +1904,11 @@ int main(int argc, char **argv) {
         /* 0.0.46: the priority is relative to the default (0x10000100 is 0xA0, the log's "prio a0"): 0.0.45's + 0xB0
          * (0x150) was out of range and the thread never started (`logasync=1: no writer thread`); + 0x10 is 0xB0,
          * below the game's threads and the sound's */
-        int ok = kh1_log_async_start(0x10000100 + 0x10, SCE_KERNEL_CPU_MASK_SYSTEM) ||
-                 kh1_log_async_start(0x10000100 + 0x10, SCE_KERNEL_CPU_MASK_USER_ALL);
+        /* 0.0.47: above the sound's priority (0x9C) on that core: it sleeps in the card's writes, so it takes little,
+         * and below the sound in 0.0.46 a busy core 3 could leave it unrun (the 0.0.46 run's log ended for every thread
+         * at once); the watchdog drains it itself when it stops (watchdog below) */
+        int ok = kh1_log_async_start(0x10000100 - 8, SCE_KERNEL_CPU_MASK_SYSTEM) ||
+                 kh1_log_async_start(0x10000100 - 8, SCE_KERNEL_CPU_MASK_USER_ALL);
         if (kh1_log_async_thread() >= 0) kh1_vita_thread_note(kh1_log_async_thread(), "log");
         vlog("kh1-vita: logasync=1: %s\n", ok ? "the log written by its own thread (core 3)" : "no writer thread, each caller writes");
     }

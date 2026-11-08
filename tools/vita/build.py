@@ -230,7 +230,13 @@ def package(b, out, elf):
     mksfoex with ATTRIBUTE2=12, pack-vpk) with its plain placeholder art; the work files stay in out/."""
     vpk = os.path.join(out, "kh1-decomp.vpk")
     try:
-        art = vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys"))
+        art = list(vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys")))
+        # 0.0.47: the Destiny Islands start's save image (host/null/room.c), made from the user's own disc by a host run
+        # (KH1_HOST_SAVEDUMP): packed when present, never committed (runtime/ stays out of git, as the ISO)
+        di = os.path.join(ROOT, "runtime", "di_start.sav")
+        if os.path.isfile(di):
+            art.append((di, "data/di_start.sav"))
+            print("vita: packing runtime/di_start.sav as app0:data/di_start.sav (the Destiny Islands start)")
         return vpk_pack.pack(elf, vpk, TITLE_ID, VERSION, TITLE, art, work=out, b=b)
     except vpk_pack.PackError as e:
         print("vita: %s" % e)

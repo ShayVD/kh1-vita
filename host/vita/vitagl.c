@@ -1021,7 +1021,8 @@ static void stencil(u32 mode) {
     } else
         glDisable(GL_STENCIL_TEST);
 }
-int kh1_vita_attrfast = 1; /* 0.0.46: config.txt attrfast=0 sets every array again on an offset change */
+int kh1_vita_attrfast = 0; /* 0.0.46 (config.txt attrfast=1): only the pointers on an offset change; 0.0.47: off by default
+                            * until a run on the Vita without it shows whether the 0.0.46 run's freeze was its */
 u32 kh1_vita_attr_fast;
 static void attributes(u32 vi, u32 offset, GLuint vbo) {
     KH1VtxAttr a[KH1_VTX_ATTRS];

@@ -64,14 +64,21 @@ static void sink(const void *buf, int n) {
 }
 
 /* what is queued, written (the writer thread's; the test's); 1 when anything was */
+static int draining; /* 0.0.47: one drainer at a time (the writer, or the watchdog when the writer is stuck) */
+static volatile unsigned drained;
+unsigned kh1_log_async_progress(void) { return drained; }
 int kh1_log_async_drain(void) {
-    unsigned h = __atomic_load_n(&head, __ATOMIC_ACQUIRE), t = tail, any = 0, d;
+    unsigned h, t, any = 0, d;
+    if (__atomic_exchange_n(&draining, 1, __ATOMIC_ACQUIRE)) return 0;
+    h = __atomic_load_n(&head, __ATOMIC_ACQUIRE);
+    t = tail;
     while (t != h) {
         unsigned k = RING - (t & (RING - 1));
         if (k > h - t) k = h - t;
         vpk_log_write_now(ring + (t & (RING - 1)), (int)k);
         t += k;
         __atomic_store_n(&tail, t, __ATOMIC_RELEASE);
+        drained += k;
         any = 1;
         h = __atomic_load_n(&head, __ATOMIC_ACQUIRE);
     }
@@ -82,6 +89,7 @@ int kh1_log_async_drain(void) {
         vpk_log_write_now(m, n);
         any = 1;
     }
+    __atomic_store_n(&draining, 0, __ATOMIC_RELEASE);
     return (int)any;
 }
 

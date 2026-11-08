@@ -195,7 +195,7 @@ name) go from one to the other; each tab keeps its selected row.
 | Status strip | `strip=1` | yes |
 | Restart game / Quit game | | sceAppMgrLoadExec("app0:eboot.bin") / exit; unsaved progress is lost |
 | Debug tab: Skip movies (CGs) | `skipmovies=1` | yes: every movie (the opening, the title's demo, the endings) ends as it opens, as `movies=0`'s stub does, so a new game goes from the title straight to the Dive's first room; turned on while a movie plays, that movie ends when the menu closes (host/port/movie.c `kh1_movie_skip_now`) |
-| Debug tab: Destiny Islands: debug choice scenario | `distart=1` | from the next boot (the tab's Restart game applies it): the game plays itself from the title through the Dive (sword kept, shield given up) into the Destiny Islands room, ~15 minutes, then hands over the controls (main.c `di_start`, tests/host/pads/di_start.txt) |
+| Debug tab: Destiny Islands: debug choice scenario | `distart=1` | from the next boot (the tab's Restart game applies it): title and New Game by themselves, then (0.0.47) a jump straight into the Dive's Destiny Islands room after the door, sword kept and shield given up, ~2 minutes from the boot, then your controls (main.c `di_start`, host/null/room.c, the save image `app0:data/di_start.sav`; without it the whole route, ~15 minutes) |
 
 How the pause works: main.c's vblank (`kh1_host_vblank`) polls the tap once a frame; on one it waits for the GS
 worker, the recorder and the GPU frame's thread to finish their queues (`menu_pause`), then the game thread stays in

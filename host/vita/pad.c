@@ -20,6 +20,7 @@
 #include <psp2/touch.h>
 #include "common.h"
 #include "platform/pad.h"
+#include "platform/room.h"
 #include "../../third_party/vita-port-kit/vita/runtime/touch/vpk_touch.h"
 #include "vita.h"
 
@@ -140,6 +141,7 @@ int PlatPadRead(int socket, u8 *data) {
         free_x = free_y = 0;
         return kh1_script_PadRead(socket, data);
     }
+    kh1_room_warp_poll(); /* 0.0.47: the Destiny Islands start (host/null/room.c; a script's read polls it itself) */
     sample(stick);
     b = cur | rcam(stick);
     free_cam(stick);

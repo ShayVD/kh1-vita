@@ -7,4 +7,5 @@ void kh1_log_async_sync(void);                  /* what is queued, written */
 int kh1_log_async_drain(void);
 unsigned kh1_log_async_queued(void);
 int kh1_log_async_thread(void); /* the writer's thread id, -1 none */
+unsigned kh1_log_async_progress(void); /* 0.0.47: bytes written so far by the drains */
 #endif

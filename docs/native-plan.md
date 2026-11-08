@@ -1672,6 +1672,33 @@ back.
 - **The texture cache's get timed by path** (texcache.c `kh1_texcache_us`): the log's `texture cache's get by path:`
   line says which path (hinted stamp hit, stamp scan, version, signature, raw words, decode) the ~45 us go to.
 
+### 0.0.47: the Destiny Islands start as a jump
+
+**The 0.0.46 run on the Vita** (`distart=1`, the whole route): the log ends at frame 3,603, in the Dive's first room's
+intro, for every thread at once (the watchdog's last report at 71 s, frame 3,583; the game thread's `frame 3600` line
+after it): a freeze the user could not leave. The log does not say where: a whole-process freeze, or the new log
+thread no longer writing. The route itself is right: the host (now built with the PT-BR data, `census.py --exe
+--cflags=-DKH1_LANG_PTBR`) plays tests/host/pads/di_start.txt on the user's PT-BR disc through all three stations,
+Sora on the shield's pedestal at (-500, -300), the floor breaking at frame 11,291 and the door at 28,121.
+
+**What 0.0.47 does.**
+- **The jump** (host/null/room.c, platform/room.h): the port reads roomload.c's world, room and entrance
+  (`D_002BC128`, `D_002BC130`, `D_002BCDA8`) once a frame from the pad's read and logs each change (`kh1-host: room
+  change K at frame F: world W room R area A entrance E`; src/ is the decomp submodule's, so it is not hooked there).
+  The Dive's door into `dh00_03` is `func_00112bb8(7)` in world 0. A host run with `KH1_HOST_SAVEDUMP=runtime/di_start.sav`
+  writes the save image `D_003F8380` (0x16c00 bytes: progress, flags, the script's variables, the party; sword kept,
+  shield given up) at that change. The Vita's start (`distart=1`) then plays tests/host/pads/di_jump.txt (the title and
+  New Game only, ending at frame 3,100) and room.c, once the player has stood 90 frames in world 0, puts the image back
+  and calls `func_00112bb8(7)`: the room loads as through the door. On the host (`KH1_HOST_WARP=runtime/di_start.sav`)
+  that is frame 3,311, with the three islanders at their places (VM 2 (-1412, -2900), VM 3 (-1489, -2333), VM 4
+  (-2080, -2800)) and Sora at (-1700, -2630). The image comes from the user's own disc, so it lives in runtime/ (out of
+  git, as the ISO) and tools/vita/build.py packs it as `app0:data/di_start.sav` when present (`ux0:data/kh1/di_start.sav`
+  is read too); without it the start plays the whole route as 0.0.46 did.
+- **The log thread** at a priority above the sound's on core 3 (`0x10000100 - 8`), and the watchdog writes the queued
+  lines itself when the writer made no progress in a window, so a freeze leaves its trace.
+- **attrfast off by default** (`attrfast=1` turns it on): the one 0.0.46 change to vitaGL's state not yet run on the
+  Vita, until a run without it shows whether the freeze was its.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

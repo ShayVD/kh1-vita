@@ -47,6 +47,7 @@
  * part of the PS2 build. */
 #include "common.h"
 #include "platform/pad.h"
+#include "platform/room.h"
 #include "data/types/vm_rec.h"
 #include "platform/ovl.h"
 
@@ -528,6 +529,7 @@ static void summon(const NullPadLine *L) {
 
 int PlatPadRead(int socket, u8 *data) {
     const NullPadLine *L = now();
+    kh1_room_warp_poll(); /* 0.0.47: the Destiny Islands start (host/null/room.c) */
     pos_trace();
     if (null_pad_none || L->out) {
         data[0] = data[1] = 0xFF;

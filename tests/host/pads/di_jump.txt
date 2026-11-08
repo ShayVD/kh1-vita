@@ -1,0 +1,20 @@
+# di_jump.txt (0.0.47; the Vita menu's "Destiny Islands: debug choice scenario" with its save image): the title and
+# New Game only (di_start.txt's first lines: waittitle, the CIRCLEs of 2,000-3,000), then the end line, so no CIRCLE
+# reaches an islander after the jump.  host/null/room.c puts back the save image captured at the Dive's door (the sword
+# kept, the shield given up) once the player has stood 90 frames in world 0, and asks for the door's entrance 7: the
+# Destiny Islands room (dh00_03) loads as through the door (the PT-BR disc's host run: at frame 3,311, the three islanders
+# at their places).  Without the image the start plays di_start.txt instead.  host/vita/di_start.h holds both files.
+1250 - waittitle
+2000 CIRCLE
+2002 -
+2200 CIRCLE
+2202 -
+2400 CIRCLE
+2402 -
+2600 CIRCLE
+2602 -
+2800 CIRCLE
+2802 -
+3000 CIRCLE
+3002 -
+3100 end
