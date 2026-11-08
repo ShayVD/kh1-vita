@@ -59,7 +59,7 @@ extern int kh1_vita_swap_ox, kh1_vita_rear_touch;  /* config.txt's swapox= / rea
 extern int kh1_vita_volume;                       /* config.txt's volume= (audio.c) */
 extern volatile u32 kh1_vita_pictures;            /* whole pictures made (the FPS counter's) */
 
-/* movie.c (0.0.30, track B): the movies on sceAvPlayer.  init: movie.c's back end (host/port/movie.c), after
+/* movie.c (track B): the movies, decoded from the disc image.  init: movie.c's back end (host/port/movie.c), after
  * config.txt's movies=; draw: from display.c's draw in the vitaGL scene, 1 when it drew the movie's picture */
 extern int kh1_vita_movies;
 void kh1_vita_movie_init(void);

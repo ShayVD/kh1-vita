@@ -52,8 +52,8 @@ tools/vita/hw.env
 .DS_Store
 /env.local.sh
 
-# Movies converted from the disc (tools/vita/movies.py): never commit.
-*.mp4
+# Movie pictures / sound decoded from the disc (tools/vita/mvdtest.c): never commit.
+*.y4m
+*.dat
 *.ipu
 *.pcm
-/movies/

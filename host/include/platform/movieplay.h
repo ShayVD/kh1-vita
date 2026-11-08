@@ -1,6 +1,6 @@
 /* The movie player's back end (host/port/movie.c): a port that can play the movie files gives
- * these (host/vita/movie.c: sceAvPlayer on the MP4s tools/vita/movies.py makes).  With none, or
- * when open fails (no file), movie.c keeps its stub: each movie ends on its first frame.
+ * these (host/vita/movie.c: the movie files decoded from the disc image by host/port/moviedec.c).
+ * With none, or when open fails, movie.c keeps its stub: each movie ends on its first frame.
  * movie.c keeps the PS2 player's status flow (include/platform/movie.h); the back end only plays.
  * Not part of the PS2 build. */
 #ifndef KH1_PLATFORM_MOVIEPLAY_H

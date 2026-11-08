@@ -1,8 +1,8 @@
 /* The movie player for every port (include/platform/movie.h): dkmovie.x's front end calls
  * these through its table D_00F28478 (ovl/dkmovie/platform.tsv).
  *
- * With a back end (host/include/platform/movieplay.h: the Vita's sceAvPlayer, host/vita/movie.c)
- * and the movie's file, the movie plays with the PS2 player's status flow, read from its table
+ * With a back end (host/include/platform/movieplay.h: the Vita's, host/vita/movie.c, which decodes
+ * the movie files from the disc image), the movie plays with the PS2 player's status flow, read from its table
  * functions (ovl/dkmovie/hand func_00f27680 ... func_00f27a78; the decode task func_00f23ae8):
  *   - open: the table's frame count (+0x28) 0x7FFFFFFF until the length is known, status 0 until
  *     the stream is buffered (flag 0x200), then 2;
@@ -66,7 +66,7 @@ s32 PlatMovieOpen(s32 n) {
         return 0;
     }
     printf("kh1-movie: open %d (%s): %s, reported as ended\n", (int)n, name,
-           kh1_movie_player ? "no movie file" : "no movie player in this port");
+           kh1_movie_player ? "the player could not open it" : "no movie player in this port");
     status = 2;
     return 0;
 }

@@ -68,7 +68,7 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    - `fps=1` shows the FPS counter, `swapox=1` swaps circle and cross,
      `reartouch=0` turns the rear pad's L2 / R2 / L3 / R3 off, `volume=N` sets the sound's level (0-100). All four
      are the mod menu's ("The mod menu" below), which also writes the keys above it changes.
-   - `pad=ux0:data/kh1/dive.txt` replays a host pad script (the format of `tests/host/pads/*.txt`, frame numbers counted the same way) in place of the Vita buttons, so an unattended run gets past the title into Dive to the Heart (0.0.30: with the movie files in `ux0:data/kh1/movies/` the opening plays for 3 minutes and the scripts' frames no longer line up: add `movies=0`). A file that fails to load leaves the real pad in charge. Its `waitplayer` / `waittitle` / `waitcard` / `waitslots` lines (2026-11-03 / 11-04) hold the script's clock until the field has a player / the title menu takes CIRCLE / the load screen has seen the card / its slot list is open, so a script's later lines count from those points whatever the Vita's load times (tests/host/pads/gbx_en.txt reaches gb.x in Vita3K that way).
+   - `pad=ux0:data/kh1/dive.txt` replays a host pad script (the format of `tests/host/pads/*.txt`, frame numbers counted the same way) in place of the Vita buttons, so an unattended run gets past the title into Dive to the Heart (the movies play from the disc image, which would put the scripts' frames out of line: with `pad=` they stay off unless `movies=1` is given). A file that fails to load leaves the real pad in charge. Its `waitplayer` / `waittitle` / `waitcard` / `waitslots` lines (2026-11-03 / 11-04) hold the script's clock until the field has a player / the title menu takes CIRCLE / the load screen has seen the card / its slot list is open, so a script's later lines count from those points whatever the Vita's load times (tests/host/pads/gbx_en.txt reaches gb.x in Vita3K that way).
    - `padlog=LO-HI` (2026-11-03) logs every 16th frame from LO to HI: the game's pad reads and decoded buttons, the player's position and facing, each command object's range test (cmdmenu.nostrict.c func_0012cd10) and the command menu's top list (the 4th slot's id: 0x36 Save, 0 "?"). For a pad script that goes wrong on the Vita but not on the host (docs/native-overlays.md "The Vita's save-point route").
 4. `ux0:data/kh1/kh1.log` gets what the host runner prints, a line every 60 frames and, from a
    watchdog thread, a line every 2 s of wall time (frame, disc reads, DMA sends, frames shown). It is
@@ -117,8 +117,8 @@ What a run can show, at best:
   shown as one GXM textured quad through vita2d, "Speed" below). The port code from sessions 116 to 122 (palette and texture
   caches, texture formats, TFX, sampler, blend, alpha / destination-alpha tests, depth, fog, primitive
   assembly) is linked and feeds the model's present, but nothing draws with GXM yet.
-- **Sound since 2026-10-29** ("Sound" below; before it the null server kept the status the game polls), **movies since
-  0.0.30** (sceAvPlayer on MP4s the user makes from their disc: README "Movies", native-plan.md "Track B"). **Saves** (session 140): memory card 1 is the folder
+- **Sound since 2026-10-29** ("Sound" below; before it the null server kept the status the game polls), **movies**
+  (decoded on the Vita from the disc image's own files: README "Movies", native-plan.md "Track B"). **Saves** (session 140): memory card 1 is the folder
   `ux0:data/kh1/mc0` when it exists ("Memory card" below); card 2 is always empty.
 - gumisave.c's func_001b9c60 keeps the overlay entry as a pointer and calls it later: on the Vita
   that jumps into data (the Gummi ship editor; not reachable before the world map anyway).
@@ -1695,8 +1695,8 @@ a FIFO; the RPCs whose answer the game reads wait on the tick thread's lock.
   the title music started: it needed about 80% of core 2 (sound-spec 6). Builds b and c (one mixer
   thread below the game's) stopped the lag but still fell short on the title's music and the New Game
   load; build d splits the ticks and the mix onto two threads.
-- The SPU2 model has no core PCM input (BlockTrans); since 0.0.30 the movies' sound is the MP4's, played by
-  sceAvPlayer on its own audio port (native-plan.md "Track B"). The real driver also changes timing where
+- The SPU2 model has no core PCM input (BlockTrans); the movies' sound is the movie files' own, decoded and played by
+  host/vita/movie.c on its own audio port (native-plan.md "Track B"). The real driver also changes timing where
   an event waits for a voice line, so host pad scripts drift when run with sound (sound-spec 6).
 - 2026-10-30 (build snd-f): most of the room's and the events' sound effects were silent after the first
   room change, and the battle track never loaded: the IOP model's memory pool allowed only 64 blocks

@@ -1454,29 +1454,38 @@ and C for every function its entry and data reach.
 
 ### Track B: movies
 
-**Done in 0.0.30** (branch feat/movies). The choice: transcode once on the user's computer, play with sceAvPlayer.
+**Done** (branch feat/movies). The choice: decode the PS2's own files on the Vita, from the disc image the
+player already installs, so the ISO is all they need. (A first version, 0.0.30, transcoded them to H.264 on the
+user's computer for sceAvPlayer; dropped, as it asked the player for ffmpeg, a conversion and 470 MB more.)
 
 - **The files** (read from dkmovie.x's player, ovl/dkmovie/hand and nonmatchings/session141/dkmovie): the six
   movies are files in KINGDOM.IMG under movies.c's names (0 `opn.dat` 191 s, 1 `end.dat` 750 s, 2 `end2.dat`
   85 s, 3 `demo.dat` 218 s, 4 `end3.dat` 188 s, 5 `ffx2.dat` 185 s), uncompressed, not PSS: a header (picture
   size, frame count, data offset), a table of each picture's chunk offset, and chunks of packets. Type 3 is a
   picture, the IPU's intra stream (IDEC, 640 x 368 / 272 / 448 / 352 / 416 by movie, the front end's +0x1C is its
-  y in the 448-line frame) with IPU_CTRL in its header: the same stream as Sony's `.ipu` files, which ffmpeg's
-  `ipu` decoder takes once the flags byte is made from IPU_CTRL and IDEC's DTD. Type 4 is sound, every 4
+  y in the 448-line frame) with IPU_CTRL in its header: the same stream as Sony's `.ipu` files. All six use
+  intra_dc_precision 2, intra_vlc_format 1 (table B.15), the non-linear quantiser scale and zigzag scan. Type 4 is sound, every 4
   pictures: 6,400 stereo samples at 48 kHz in 25 pairs of 256-sample L / R blocks, mode 2 packed per block
   (func_00f21a20 / func_00f21998: a start value and 7- or 15-bit deltas). So 30 pictures a second.
-- **tools/vita/movies.py** reads the user's ISO (tools/shift/extract_kingdom.py's index), writes each movie's
-  pictures as an .ipu stream and its sound as PCM, and has ffmpeg make H.264 (Main 3.1, SAR 14:15, the PS2
-  display's pixel) + AAC MP4s: ~470 MB for the six, 10-15 minutes on an M-series Mac. No libmpeg2 or decoder
-  in the port, nothing from the disc in the repo.
-- **The player** (host/vita/movie.c): sceAvPlayer on `ux0:data/kh1/movies/NAME.mp4`, its NV12 frames drawn by
-  display.c's draw over the whole screen, letterboxed (one of four GL textures' GXM descriptors pointed at each
-  frame, YUV420P2 BT.601), the sound on the BGM port mixed by the hardware with the game's (which the game pauses
-  during a movie). host/port/movie.c keeps the PS2 player's status flow on any back end
-  (host/include/platform/movieplay.h): 0 until buffered, 2, 3 / 1 while playing, 4 at the end, 5 a step later;
-  the table's frame count and current picture; entry 5 (the title's skip) fades the sound and stops 11 calls
-  later, as func_00f27a78 does. The game decides every skip (title states 13 / 18); the script's movies have
-  none. A missing file, `movies=0` or a host build keep the stub (each movie ends at once).
+- **The decoder** (host/port/moviedec.c, portable C, MIT): the container, the sound (bit-identical to the
+  PS2 player's unpacking) and the pictures: MPEG-2 intra macroblocks as 13818-2 codes them, the standard's VLC
+  tables, an LLM inverse DCT in 13-bit fixed point (NEON on ARM, 4 lanes of 32 bits; C elsewhere). Checked
+  against ffmpeg's `ipu` decoder on 600 pictures of opn.dat and demo.dat: 66 / 75 dB PSNR (rounding only).
+  ffmpeg was not used: vitasdk's package builds none of its MPEG decoders, libmpeg2 is GPL, and pl_mpeg is
+  MPEG-1 only. tools/vita/mvdtest.c runs it on the desktop (a .dat from tools/shift/extract_kingdom.py).
+  Cost on an M-series Mac: ~1.0 ms a picture for the opening (9 coefficients a block), ~0.5 ms for the demo.
+- **The player** (host/vita/movie.c): the file found through the game's KINGDOM.IDX (func_00120190) and read
+  through a second reader of the image (host/port/cd_image.c, its own file handle); a reader thread (chunks in
+  order: sound to a 1.4 s ring, pictures to a queue), two decoder threads on alternate pictures into six
+  GPU-mapped frames (YUV420P3, BT.601), the sound thread on the BGM port (mixed by the hardware with the game's,
+  which the game pauses during a movie) as the clock: the picture shown is the one its samples have reached,
+  and a picture already late is dropped, never the sound. display.c's draw shows it over the whole screen,
+  letterboxed (the PS2 display's pixel, 448 / 480). kh1.log's close line gives the decode time a picture (mean
+  and worst), the pictures dropped and shown. host/port/movie.c keeps the PS2 player's status flow on any back
+  end (host/include/platform/movieplay.h): 2 once open, 3 / 1 while playing, 4 at the end, 5 a step later; the
+  table's frame count and current picture; entry 5 (the title's skip) fades the sound and stops 11 calls later,
+  as func_00f27a78 does. The game decides every skip (title states 13 / 18); the script's movies have none.
+  `movies=0`, a pad script without `movies=1`, or a host build keep the stub (each movie ends at once).
 - **Not done**: the game's own drawing into the movie picture (`D_002BBE18`, objwin's FRAME_1 = the movie
   buffer): not seen used; the credits are in the movie pictures. The sound command 0x32 the PS2 player sends
   (0x50 at a skip, 0xEF 30 pictures before the end) fades its stream voice, which the port does not have, so it

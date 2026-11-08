@@ -84,25 +84,15 @@ Portuguese: [docs/INSTALACAO.md](docs/INSTALACAO.md), [docs/DEBUG.md](docs/DEBUG
 
 ## Movies
 
-The game's movies (the opening, the endings, the title's attract demo and the FFX-2 trailer) are six files
-inside the disc's `KINGDOM.IMG`, in the PS2 player's own format (IPU pictures and packed PCM). The Vita plays
-them with the system's hardware H.264 player (sceAvPlayer), so you convert them once, on your computer, from your
-own disc image:
+The game's movies (the opening, the endings, the title's attract demo and the FFX-2 trailer) play straight from
+your disc image: nothing to convert or copy. They are six files inside the disc's `KINGDOM.IMG`, in the PS2
+player's own format (the IPU's MPEG-2 intra pictures and packed PCM), and the port decodes them on the Vita as
+the PS2 did (`host/port/moviedec.c`, on two CPU cores with a NEON transform), with the sound as the clock: if the
+decoder ever falls behind, it drops a picture, never the sound or the sync.
 
-```bash
-python3 tools/vita/movies.py path/to/kh1.iso --out movies/
-```
-
-It needs Python 3.10+ and ffmpeg 4.4 or later with libx264 (`brew install ffmpeg`, your distribution's
-`ffmpeg`, or `pip install imageio-ffmpeg`; `--ffmpeg PATH` picks one). It writes `opn.mp4`, `end.mp4`,
-`end2.mp4`, `demo.mp4`, `end3.mp4` and `ffx2.mp4` (about 470 MB, 10-15 minutes). Copy them to the Vita's
-`ux0:data/kh1/movies/`. `--only opn` converts one movie, `--seconds 20` only its start (a quick test), `--crf N`
-trades size for quality (20 by default).
-
-`movies=1` in `config.txt` (the default) plays them; a movie whose file is missing ends at once, as before, and
-`movies=0` turns the player off. The pad scripts in `tests/host/pads/` count frames as if each movie ended at
-once: run them with `movies=0` (or without the files). The movies' files are made from your disc and must not be
-shared.
+`movies=1` in `config.txt` (the default) plays them, `movies=0` makes each movie end at once (the old behaviour).
+The pad scripts in `tests/host/pads/` count frames as if each movie ended at once, so a run with `pad=` leaves the
+movies off unless `config.txt` also says `movies=1`.
 
 ## Logs, saves and shaders
 
