@@ -6,6 +6,7 @@
 #include "platform/depth.h"
 
 void *memcpy(void *, const void *, __SIZE_TYPE__);
+void *memset(void *, int, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
 
 static f32 nf(u32 v) {
@@ -54,7 +55,7 @@ u32 kh1_nat_tris_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba, u32 
     u32 r, j, n = 0;
     *lost = 0;
     for (r = 0; r < nrec; r++) {
-        u32 nv = data[2], par = data[3];
+        u32 nv = data[2], par = data[3], vc = par & KH1_NAT_VCOL; /* 0.0.34: P12's own colours */
         const u32 *v = data + 4;
         if (par & (KH1_NAT_SKIN | KH1_NAT_VB)) { /* 2026-11-01: kh1_nat_tris_skin's; 2026-11-02: a cached record's */
             data += KH1_NAT_REC_QW(data) * 4;
@@ -64,7 +65,7 @@ u32 kh1_nat_tris_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba, u32 
             u32 bad = 0; /* bit k of the last 3: vertex j - 2 + k's matrix index past the run's */
             for (j = 0; j < nv; j++) {
                 PF(v + j * 8);
-                put(&sv[j], v + j * 8, add, rgba, f);
+                put(&sv[j], v + j * 8, add, vc ? v[j * 8 + 7] : rgba, f);
             }
             for (j = 0; j < nv; j++) {
                 bad = (bad >> 1) | (v[j * 8 + 3] + add >= nmat) << 2;
@@ -88,13 +89,13 @@ u32 kh1_nat_tris_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba, u32 
             if (a[3] + add >= nmat || b[3] + add >= nmat || c[3] + add >= nmat) continue;
             if (n + 3 > max) { (*lost)++; continue; }
             if ((par + j) & 1) { /* odd: kept as it is when its area >= 0 */
-                put(&out[n], a, add, rgba, f);
-                put(&out[n + 1], b, add, rgba, f);
+                put(&out[n], a, add, vc ? a[7] : rgba, f);
+                put(&out[n + 1], b, add, vc ? b[7] : rgba, f);
             } else { /* even: P18's operands swapped, so its mirror */
-                put(&out[n], b, add, rgba, f);
-                put(&out[n + 1], a, add, rgba, f);
+                put(&out[n], b, add, vc ? b[7] : rgba, f);
+                put(&out[n + 1], a, add, vc ? a[7] : rgba, f);
             }
-            put(&out[n + 2], c, add, rgba, f);
+            put(&out[n + 2], c, add, vc ? c[7] : rgba, f);
             n += 3;
         }
         data += 4 + nv * 8;
@@ -162,14 +163,18 @@ u32 kh1_nat_tris_skin_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba,
     return n;
 }
 
-/* P0's vertex: (x, y, z, flags), (s, t, 1, rgba) */
+/* P0's vertex: (x, y, z, flags), (s, t, 1, rgba); with f KH1_NAT_FOGV (P2 / P3) (s, t, F, rgba) */
 static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     o->x = nf(v[0]);
     o->y = nf(v[1]);
     o->z = nf(v[2]);
     o->s = nf(v[4]);
     o->t = nf(v[5]);
-    o->q = nf(v[6]);
+    if (f & KH1_NAT_FOGV) {
+        o->q = 1.0f;
+        f = v[6];
+    } else
+        o->q = nf(v[6]);
     o->rgba[0] = (u8)v[7];
     o->rgba[1] = (u8)(v[7] >> 8);
     o->rgba[2] = (u8)(v[7] >> 16);
@@ -299,7 +304,11 @@ void kh1_natvb_publish(u32 seq) {
 
 #define VB_ENTRIES 8192 /* 2026-11-06: 4096 before natvbmap (the map's batches: ~600 a Dive picture) */
 #define VB_BUCKETS 8192
-#define VB_CAND 1024
+/* 0.0.31: the second sighting's candidates, a set of 4 ways a key (was one slot a key, 1,024 of them: two runs whose
+ * keys share a slot overwrote each other every frame and neither was ever learned; the 0.0.30 Vita log had ~2,300-2,900
+ * of dh00_03's map batches a 2 s window missing that way, every frame the same ones) */
+#define VB_CSETS 2048u
+#define VB_CWAYS 4u
 #define VB_CPU_QW (128u * 1024) /* 2 MiB of stub records and plans */
 #define VB_MAX_V 1024           /* strip vertices an entry holds (a run is at most VU1's 1024 qwords) */
 #define VB_MAX_I 3072
@@ -334,7 +343,26 @@ struct KH1NatVb {
 static KH1NatVb vbe[VB_ENTRIES];
 static s32 vb_bucket[VB_BUCKETS];
 static u32 vb_head_e, vb_n;              /* the ring of entries: the oldest at vb_head_e, vb_n of them */
-static u32 vb_cand[VB_CAND];
+static u32 vb_cand[VB_CSETS][VB_CWAYS];
+static u8 vb_cnext[VB_CSETS];
+/* 1 when v (a candidate's key and hash, never 0) was seen before under key, which then forgets it; else it is kept (a
+ * free way first, then the set's ways in turn) and 0 */
+static int vb_seen(u32 key, u32 v) {
+    u32 *s = vb_cand[key & (VB_CSETS - 1)], k;
+    if (!v) v = 1;
+    for (k = 0; k < VB_CWAYS; k++)
+        if (s[k] == v) {
+            s[k] = 0;
+            return 1;
+        }
+    for (k = 0; k < VB_CWAYS; k++)
+        if (!s[k]) {
+            s[k] = v;
+            return 0;
+        }
+    s[vb_cnext[key & (VB_CSETS - 1)]++ & (VB_CWAYS - 1)] = v;
+    return 0;
+}
 static u32 vb_cpu[VB_CPU_QW][4];
 typedef struct { u32 size, head, tail, used; } VbRing;
 static VbRing vr_gpu, vr_cpu;
@@ -359,7 +387,8 @@ void kh1_natvb_reset(void) {
     vb_home_next = 0;
     for (i = 0; i < VB_BUCKETS; i++) vb_bucket[i] = -1;
     for (i = 0; i < VB_ENTRIES; i++) vbe[i].live = vbe[i].inmap = 0;
-    for (i = 0; i < VB_CAND; i++) vb_cand[i] = 0;
+    memset(vb_cand, 0, sizeof vb_cand);
+    memset(vb_cnext, 0, sizeof vb_cnext);
     vb_head_e = vb_n = 0;
     vr_gpu.size = kh1_natvb_bytes & ~31u;
     vr_cpu.size = VB_CPU_QW;
@@ -545,11 +574,7 @@ static void vb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
     tmp.mbody = mbody;
     tmp.lim = lim;
     vb_hash(&tmp, src, 1, tmp.hf);
-    if (vb_cand[key & (VB_CAND - 1)] != (key ^ tmp.hf[0] ^ 1)) {
-        vb_cand[key & (VB_CAND - 1)] = key ^ tmp.hf[0] ^ 1;
-        return;
-    }
-    vb_cand[key & (VB_CAND - 1)] = 0;
+    if (!vb_seen(key, key ^ tmp.hf[0] ^ 1)) return;
     for (r = 0; r < nrec; r++) {
         u32 n = d[2];
         if (d[3] & (KH1_NAT_SKIN | KH1_NAT_VB)) return;
@@ -654,7 +679,7 @@ const s32 *kh1_natvb_x13(const KH1NatVb *e) { return e->x13; }
 u32 kh1_natvb_sk_made[3];
 
 int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const s16 *skip, u32 nskip) {
-    u32 key, *c;
+    u32 key;
     KH1NatVb tmp;
     if (!vb_ready) return 0;
     key = vb_key(src, lim, 13, rgba, f, flags);
@@ -663,13 +688,7 @@ int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const 
     tmp.mbody = 7;
     tmp.lim = lim;
     vb_hash(&tmp, src, 1, tmp.hf);
-    c = &vb_cand[key & (VB_CAND - 1)];
-    if (*c != (key ^ tmp.hf[0] ^ 1)) {
-        *c = key ^ tmp.hf[0] ^ 1;
-        return 0;
-    }
-    *c = 0;
-    return 1;
+    return vb_seen(key, key ^ tmp.hf[0] ^ 1);
 }
 
 /* an "all bones" vertex (natdraw.h KH1_NAT_ALLB_VQ qwords at w) as form fm's GPU vertex at o; matrix indices plus home,
@@ -973,11 +992,7 @@ void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 
     if (!vb_ready || pay[1] != 1 || pay[8 + 2] != nv || nv < 3) return;
     key = vb_key(w[1], nv, pg, sh, f, fmt);
     vb0_hash(w, nv, fmt, 1, hf);
-    if (vb_cand[key & (VB_CAND - 1)] != (key ^ hf[0] ^ 1)) { /* seen twice first, as kh1_natvb_learn */
-        vb_cand[key & (VB_CAND - 1)] = key ^ hf[0] ^ 1;
-        return;
-    }
-    vb_cand[key & (VB_CAND - 1)] = 0;
+    if (!vb_seen(key, key ^ hf[0] ^ 1)) return; /* seen twice first, as kh1_natvb_learn */
     for (j = 2; j < nv; j++) {
         u32 k = vb0_kind(v[j * 8 + 3]);
         nc += k == 1;

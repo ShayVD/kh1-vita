@@ -373,8 +373,8 @@ indexed (one vertex a strip vertex, not three a triangle), when the bigger verte
    its clipping becomes the GPU's. Over half of the Dive's VU1 time. The map's chains do not change between
    frames; once the CPU side parses a chain the triangle list can be cached by the chain's address and the
    matrices' change alone uploaded, which removes most of the game thread's work for it.
-4. **P12**: P11, P10 and P4 are done (above); P12 the lit variant (3 lights and ambient in the shader with the same
-   clamps).
+4. **P12**: done in 0.0.34 (below, "P12"), with the lighting computed on the CPU per vertex; moving it into the
+   shader (3 lights and ambient with the same clamps) would let these runs be cached.
 5. **Batching and threads**: native runs of one pipeline and texture joined into one draw (the matrices
    indexed per vertex already allow it), and `nd_*`'s parse moved off the game thread to the GS worker (the
    payload would then be the VU memory image).
@@ -462,3 +462,101 @@ a natgummi=1 and a natgummi=0 child, the GPU's pictures every 25 frames from 6,4
 the 84 pictures are identical (Select World and the take-off); the 23 in the flight (7,124-7,399) differ in 10-25% of
 their pixels, ~98% of those by 1-3 levels (the GPU's interpolation and clipping against the GS's), ~1% by more than 32
 (edges); side by side the pictures look the same.
+
+## P2 / P3: the fogged map and its translucent layer (0.0.27, `natp23`)
+
+P2 is P0 with the GS's fog per vertex, and P3 is P2 for mesh B: the translucent second layer of the map's cells
+(water, glass, scrolling overlays; renderer-spec 2.2.1, 4.14). P3's ST qword is V4-16, and its w is a flag:
+- 0: the ST as it is;
+- 1 .. 0x10: the ST plus the UV scroll at qw(15 + flag).xy;
+- 0x11: the sphere map from the normal, through qw36-39.
+
+The 0.0.25 / 0.0.26 Vita logs had P3 at 200-405 ms of the game thread a 2 s window in Destiny Islands
+(`xa_di_1030_E`, 3-7 k runs, 61-83 ns a VU instruction pair), plus its kicks on the GS worker (`w_kick` ~270 ms) and its
+strips on the GPU thread (`r_strip` ~170 ms). P2 reached 100-136 ms.
+
+What the microcode does, read from the user's disc (`tools/vu/find_vu1.py --disasm 2 / 3`, never committed):
+- **The same set-up as P0.** vf13-16 are qw8-11 x qw0-3 and vf01-04 are qw12-15.
+- **The same loop as P0, with three changes:**
+  - **Fog:** `F = clamp(A + B x Q, 0, 255)`, with `Q = 1 / w`.
+    - A is qw4.w and B is qw5.w, as the MSCAL 0 set-up loaded them: P2's vf12 / vf31, P3's vf30 / vf31.
+    - `ftoi4` then puts F in the GS's bits 4-11, so the GS sees floor(F).
+  - **Colour:** the colour scale is qw6 (vf27).
+  - **ST (P3 only):** the flag's ST mode, above.
+- **The same strip flags, back-face test and clipper structure.** The clipper computes F and ST again at each clipped
+  vertex. The idle PCs are 0x51 (P2) and 0x83 (P3), entered at 0x0d.
+- **One side effect kept.** P2 keeps P0's qw48.y (the tag's w); P3 leaves qw48 alone.
+
+`nd_23` (host/port/vu1_draw.h) builds P0's payload from the VU memory or natchain's four held unpacks (`nc_reader` takes
+2 and 3):
+- **Per vertex:** it sums w as the VU does (vf19 = vf13 x + vf14 y + vf15 z + vf16, then vf01-04's w row) and computes F
+  from it. On P3 it adds the scroll to ST.
+- **The payload:** the header's F word is `KH1_NAT_FOGV` (0x100), and each vertex's q word holds its F.
+  natdraw.c `put0` then gives each GPU vertex its own F with q 1. These ops join only each other, since the header
+  differs from P0's.
+- **Hand-backs to the program:**
+  - A batch with a vertex outside the VU's z planes (w <= 0 or |z| > w). Here the GPU's clipper would interpolate F to
+    a point the VU computes from its own w, and a vertex behind the camera has a meaningless 1 / w.
+  - A P3 batch with the sphere map.
+  - The watchdog line `natp23=` counts batches drawn and handed back.
+
+**Checked (host, scratch test against `tr_2` / `tr_3` from the same VU state, never committed: the translated programs
+are the user's).** 6,000 synthetic batches of 3-42 vertices (random strip flags, colours, ST, UV-scroll flags, fog
+coefficients; 1 in 7 past the guard band, 1 in 11 with a vertex behind the camera, 1 in 13 P3 with a sphere-map
+vertex):
+- **Per vertex, against the program's own kick, over 118,802 vertices:**
+  - every screen position is within 1/8 pixel;
+  - **F is identical**;
+  - colour and ST (S / Q, T / Q against the payload's ST) are identical.
+- **The other paths:**
+  - the held unpacks' payload is byte-identical to the VU memory's;
+  - every hand-back is the expected one;
+  - the idle PC is right;
+  - the listing gives each of 243,024 listed vertices its F with q 1.
+- **Triangles:** 45,840 drawn by both, 54,194 by neither, 8,126 natively only (the guard-band clips the GPU does
+  itself), and 2 by the program only.
+  - **The 2 program-only triangles** follow a triangle the program clipped.
+  - **P0 does the same.** It shows the same thing on the same batches (1), so it is the accepted P0 behaviour, not
+    P3's.
+- **Other tests:** natdraw_test and vu1p13w_test pass.
+
+Not checked on the Vita yet. The P3 layer (water) is the place to look for differences:
+- fog that looks different near the camera;
+- scrolling UVs;
+- seams where batches go back to the program.
+
+`natp23=0` puts both programs back on the VU.
+
+## P12: the lit rigid models (0.0.34, `natp12`)
+
+P12 is renderer B's lit program for rigid models (renderer-spec 2.3): objects, enemies, and the Dive's first Shadow. It
+was the last of renderer B's common programs still run on the VU (up to ~640 ms of the game thread in a 2 s window
+when the Shadow first appears). Read from the user's disc (`find_vu1.py --disasm 12`), it is P18 with two additions.
+
+- **Slot loads.** An op-0 record loads slot z with its matrix and also the slot's three light rows (`vf09-11`,
+  `vf16-18`, `vf23-25`): an 8-qword record, which P18 also skips by 8.
+- **Lit colour per vertex.**
+  - `n' = max((L0 n.x + L1 n.y) + L2 n.z, 0)`, with `n'.w = max(vf04.w, 0)`.
+  - `c = ((C0 n'.x + C1 n'.y) + C2 n'.z) + A`, where `vf01-03` are the light colours and `vf04` the ambient.
+  - `RGBA = FTOI0(min(c, 255))`.
+- **CLIPW against a 2048 guard band, as P11 and P13.** A triangle with a vertex outside it gets the ADC.
+
+`nd_12` hands a run over as **P11's payload**: the GPU clips, and z is not clamped, as for P11, P13 and P15. Each record
+has `KH1_NAT_VCOL` (natdraw.h). Each vertex's computed colour is in its second qword's w, and `kh1_nat_tris_at` draws it
+in place of the header's colour. The colour comes from the slot's lights, which change every frame, so these runs get
+no natvb entry; they are parsed every frame.
+
+The run leaves:
+- the slots' matrices and light rows as its loads leave them;
+- the idle PC, 007.
+
+**Checked against `tr_12`** (the translated program of the user's disc; a local test, not committed). The test covered
+8,000 random runs and 352,976 vertices, with up to six records, zero to two slot loads each (slot 3 counts as 2), a
+denormal normal in one vertex in 16, and an ambient alpha past 255. The paths were VU memory and the held unpack, with
+VU memory poisoned:
+- every colour is bit for bit the kick's RGBAQ low bytes;
+- the GIF tags are the same;
+- the slot registers `vf05-25` are the same;
+- the PC is 007.
+
+The geometry is P11's path, already checked.

@@ -613,6 +613,13 @@ void kh1_gs_path1(void) {
     gs.path1++;
     kh1_gsmem_draw(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo);
 }
+/* 0.0.31 (natgrid.h natgrid=2): n PATH1 kicks with nothing between, as n calls of kh1_gs_path1 leave the model */
+void kh1_gs_path1_n(u32 n) {
+    KH1GsContext *c = &gs.ctx[1];
+    if (!n) return;
+    gs.path1 += n;
+    kh1_gsmem_draw_n(c->frame.lo, c->frame.hi, c->zbuf.lo, c->zbuf.hi, c->scissor.lo, c->scissor.hi, c->test.lo, n);
+}
 
 void kh1_gs_giftag(int pre, u32 prim) {
     gs_q = 0x3F800000;
