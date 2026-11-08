@@ -15,6 +15,9 @@ u32 kh1_ovr_now_us(void) { return (u32)sceKernelGetProcessTimeWide(); }
 void kh1_ovr_env(void) {}
 #else
 #include <time.h>
+/* (the host's neonprof=1 slows each timed call by a clock read, a system call under qemu: there the Dive's run
+ * crashes in mapcoll at frame 4,741 whichever form runs, KH1_HOST_NEON=0 too, as it does not with the clock reads
+ * replaced by a count; a timing-dependent path of the host's, not the overrides': docs/native-plan.md stage 9) */
 u32 kh1_ovr_now_us(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);

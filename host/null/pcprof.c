@@ -57,8 +57,33 @@ static void pp_sig(int sig, siginfo_t *si, void *ctx) {
     }
 }
 
+/* KH1_HOST_SEGVPC=1: a fault prints the thread's pc, lr, sp and the address, then exits */
+static void pp_segv(int sig, siginfo_t *si, void *ctx) {
+    ucontext_t *uc = (ucontext_t *)ctx;
+    char b[160];
+    int n;
+#if defined(__arm__)
+    n = snprintf(b, sizeof b, "kh1-pcprof: signal %d at pc %08lx lr %08lx sp %08lx, address %p, frame %lu\n", sig,
+                 (unsigned long)uc->uc_mcontext.arm_pc, (unsigned long)uc->uc_mcontext.arm_lr,
+                 (unsigned long)uc->uc_mcontext.arm_sp, si->si_addr, pp_frame);
+#else
+    n = snprintf(b, sizeof b, "kh1-pcprof: signal %d, address %p, frame %lu\n", sig, si->si_addr, pp_frame);
+    (void)uc;
+#endif
+    write(2, b, n);
+    _exit(139);
+}
+
 void kh1_pcprof_frame(unsigned long frame) {
     pp_frame = frame;
+    if (pp_state == 0 && getenv("KH1_HOST_SEGVPC")) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_sigaction = pp_segv;
+        sa.sa_flags = SA_SIGINFO;
+        sigaction(SIGSEGV, &sa, 0);
+        sigaction(SIGBUS, &sa, 0);
+    }
     if (pp_state == 0) {
         const char *p = getenv("KH1_HOST_PCPROF"), *c;
         pp_state = 3;
