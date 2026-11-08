@@ -1011,7 +1011,7 @@ keeps them all below 65536 and still breaks), nor the matrices: a check of every
 matrices the draw sets and none of those zeroed. What changes the picture is only where the stream starts, so the
 GPU read stale vertex data through the arena-start stream: most likely Vita3K uploading or caching a stream's data by
 its address, which an arena-start stream shared by every joined draw defeats when entries are written into it later.
-Whether the Vita's own GPU showed the fault is still not known (below).
+The Vita's own GPU never showed it (below): the fault was Vita3K's.
 
 **Fix** (host/port/cmdbuf.c `vb_join`, shared by vitagl.c and gxm.c, which both already take a cached draw's stream
 from its `xv`): a joined draw keeps its first run's entry as `xv` and counts every index from it. A run whose entry is
@@ -1028,9 +1028,14 @@ not reproduced in Vita3K: 6,999 looks the same in both. Host tests: tests/host/c
 expect indices from the first entry. The host's gxmcheck mock never showed the fault (it does not read vertex data
 the way the GPU does), so it cannot catch it; its hashes were not rerun (hours under qemu).
 
-With the fix natvb13=2 is the Vita default (host/vita/main.c, from PR #18). **Still to do on hardware**: a Vita run
-with natvb13=2 through the Dive (Sora's close-up ~3,500-4,000, the Keyblade at ~6,800-7,000, the fights) watched by
-eye, with `natvbrel=0` once to see whether the hardware ever showed the stray triangles.
+With the fix natvb13=2 is the Vita default (host/vita/main.c, from PR #18). **On the Vita (2026-11-08, VPK 0.0.36)**:
+hw_run.sh, `renderer=native natvb13=2 frames=11600 pad=dive_en.txt shot=3750,250,32`, once with natvbrel=1 and once
+with natvbrel=0; both ran to frame 11,600. The pictures (the display's PPM at 3,751, 4,001, ... 11,501) are right with
+natvbrel=1: Sora's close-up, the Keyblade's, the platforms and the door's choice, no stray triangles. With natvbrel=0
+they are **byte for byte the same** at 31 of the 32 pictures (the 32nd, 11,501, is the same scene a frame of camera
+motion apart), so the old base was never wrong on the Vita's GPU: the stray triangles were Vita3K's, and natvbrel=1
+is kept because it draws right in both (and keeps the indices small). The joins: 927 K joined runs over the run with
+natvbrel=1 (2,004 refused for distance), 931 K with natvbrel=0.
 
 **To A/B on the Vita** (hw_run.sh, `renderer=native pad=dive_en.txt frames=11600`, `natvb13=0` then `natvb13=2`; then
 `natvb13=3` if 2 gains): the windows with P13, Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200. Read the
