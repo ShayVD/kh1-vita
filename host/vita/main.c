@@ -191,6 +191,10 @@
  *                             it is (dmawalk.c gs_block_ref); 2: check mode, hashed when put and when read
  *       natvbpld=0            natvb's sampled hash without prefetches (as before 2026-11-09); 1, the default: its
  *                             words and natone's entries fetched ahead (natdraw.c kh1_natvb_pld)
+ *       vu0r=0xff             the hand-written VU0 packet builders (magic, particles, trails: host/port/vu0r.c),
+ *                             one bit each: 1 ab0e0, 2 ae010, 4 afac0, 8 b1ab8, 0x10 b3870, 0x20 b6910, 0x40 b8198
+ *                             (the trails), 0x80 func_001aa1f8 (16 x 16 image loads); a bit off is the old stub,
+ *                             nothing drawn (as before 2026-11-09)
  *       natbjoin=0            the GPU thread takes natone's chains a packet at a time (as before 2026-11-09); 1, the
  *                             default: a chain at a time, its packets' indices joined once and kept (pipes.c
  *                             r_nat_chain); 2: check mode, both ways expanded and compared, drawn the old way
@@ -1447,6 +1451,12 @@ static int watchdog(SceSize args, void *argp) {
                      (kh1_dma_ph_us[2] - p0[2]) / 1000, (kh1_dma_ph_us[3] - p0[3]) / 1000, (kh1_dma_ph_us[4] - p0[4]) / 1000);
                 memcpy(p0, kh1_dma_ph_us, sizeof p0);
             }
+            { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls and packet KiB (host/port/vu0r.c) */
+                int kh1_vu0r_line(char *buf, int n);
+                char b[320];
+                kh1_vu0r_line(b, sizeof b);
+                vlog("kh1-vita: %s\n", b);
+            }
             { /* 2026-11-09 (tt-perf): the GIF channel's texture pixels by reference (dmawalk.c gs_block_ref) */
                 extern int kh1_dma_gifref;
                 extern u32 kh1_dma_gifref_n, kh1_dma_gifref_qw, kh1_dma_gifref_checked, kh1_dma_gifref_bad;
@@ -1625,6 +1635,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
     else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
     else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
+    else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);
