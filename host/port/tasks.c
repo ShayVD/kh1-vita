@@ -13,20 +13,51 @@
 #include "util/task.h"
 #include "data/pieces/D_0037A170.h"
 
+/* The host stacks of the tasks.  The EE gives an sa_task context 0x10000 bytes, task.c's slots 1-15 0x81b0 and
+ * slots 16-399 0x9b0 (func_001bfcd8); the host's frames are larger, and a task may call into the port (the DMA
+ * walk, file reads, the log), so each gets far more.  They come from the main thread's stack (platform/costack.h:
+ * on the Vita a system call from a malloc'd stack stops the app), 12 MiB in all.  2026-11-09: a Gummi flight runs
+ * up to ~140 task.c tasks at once (its enemies and shots, all in small slots), which at 0x40000 each used up the
+ * pool ~40 in, and the kernel stopped the app on hardware.  Painted stacks over gummi_en (title, Agrabah, the world
+ * map, the flight) went no deeper than 4.6 KiB in any task, so the small slots get 16 KiB: all 384 fit in 6 MiB. */
 #define TASK_STACK 0x40000
+#define TASK_STACK_SMALL 0x4000
+#define TK_SMALL 16 /* task.c's first small slot */
 
 #define W(p, off) (*(s32 *)((u8 *)(p) + (off)))
 
-static void *task_stack(void **slot) {
+/* The lowest 64 bytes of every task stack hold a known pattern: a task that runs past its stack's end overwrites
+ * them (and below them the next stack's top) before it can do more harm, and each yield and end checks them */
+#define CANARY_W 16
+#define CANARY 0x6B683173u /* "kh1s" */
+
+static void *task_stack(void **slot, u32 size, const char *what, s32 which) {
     static s32 made;
+    static u32 bytes;
     if (*slot == 0) {
-        *slot = kh1_costack_alloc(TASK_STACK);
-        /* one line a stack: the pool (main.c, 12 MiB) holds 48 with the threads' */
-        printf("kh1-port: task stack %d made\n", ++made);
+        u32 k;
+        *slot = kh1_costack_alloc(size);
+        if (*slot == 0)
+            abort();
+        for (k = 0; k < CANARY_W; k++) ((u32 *)*slot)[k] = CANARY;
+        bytes += size;
+        /* one line a stack: the pool (host/vita/main.c, 12 MiB) */
+        printf("kh1-port: task stack %d made (%s %d, %u KiB; %u KiB of task stacks)\n", ++made, what, which,
+               size >> 10, bytes >> 10);
     }
-    if (*slot == 0)
-        abort();
     return *slot;
+}
+
+static void stack_check(const void *stack, const char *what, s32 which) {
+    u32 k;
+    if (stack == 0)
+        return;
+    for (k = 0; k < CANARY_W; k++)
+        if (((const u32 *)stack)[k] != CANARY) {
+            printf("kh1-port: %s %d ran past the end of its stack (%p): stopping\n", what, which, stack);
+            fflush(stdout);
+            abort();
+        }
 }
 
 /* --- src/util/sa_task.c's tasks (src/asm/text_0024e0a4.s) ---
@@ -151,6 +182,7 @@ static void sa_entry(void) {
     c = (u8 *)W(D_0046A040, 720);
     W(c, 176) = 0;
     co = sa_find(c);
+    stack_check(co->stack, "sa context", (s32)(co - sa_co));
     setcontext(co->back);
 }
 
@@ -161,6 +193,7 @@ void func_0024e468(s32 frames) {
     SaCo *co = sa_find(c);
     W(c, 768) = 0;
     W(c, 784) = frames;
+    stack_check(co->stack, "sa context", (s32)(co - sa_co));
     swapcontext(&co->uc, co->back);
 }
 
@@ -203,7 +236,7 @@ s32 func_0024e1d0(void) {
             co->back = &back;
             if (W(c, 768)) {
                 getcontext(&co->uc);
-                co->uc.uc_stack.ss_sp = task_stack(&co->stack);
+                co->uc.uc_stack.ss_sp = task_stack(&co->stack, TASK_STACK, "sa context", (s32)(co - sa_co));
                 co->uc.uc_stack.ss_size = TASK_STACK;
                 co->uc.uc_link = 0;
                 makecontext(&co->uc, sa_entry, 0);
@@ -248,13 +281,15 @@ static s32 tk_next(void) {
 
 static void tk_entry(void);
 
+static u32 tk_size(s32 s) { return s >= TK_SMALL ? TASK_STACK_SMALL : TASK_STACK; }
+
 /* into slot s: a saved one resumes, a new one starts at its entry */
 static void tk_enter(s32 s, ucontext_t *save) {
     TaskCtx *c = D_0037A16C[s].ctx;
     if (c->ra.w[0] != TK_SAVED) {
         getcontext(&tk_uc[s]);
-        tk_uc[s].uc_stack.ss_sp = task_stack(&tk_stack[s]);
-        tk_uc[s].uc_stack.ss_size = TASK_STACK;
+        tk_uc[s].uc_stack.ss_sp = task_stack(&tk_stack[s], tk_size(s), "task.c slot", s);
+        tk_uc[s].uc_stack.ss_size = tk_size(s);
         tk_uc[s].uc_link = 0;
         makecontext(&tk_uc[s], tk_entry, 0);
     }
@@ -266,6 +301,7 @@ static void tk_enter(s32 s, ucontext_t *save) {
 
 /* after a task returns, off its stack (a new task may take the same slot) */
 static void tk_finish(void) {
+    stack_check(tk_stack[D_0037A168], "task.c slot", D_0037A168);
     func_001bffa0(D_0037A168);
     tk_enter(tk_next(), 0);
 }
@@ -277,7 +313,7 @@ static void tk_entry(void) {
         c->a[0].w[0], c->a[1].w[0], c->a[2].w[0], c->a[3].w[0],
         c->a[4].w[0], c->a[5].w[0], c->a[6].w[0], c->a[7].w[0]);
     getcontext(&tk_fin_uc);
-    tk_fin_uc.uc_stack.ss_sp = task_stack(&tk_fin_stack);
+    tk_fin_uc.uc_stack.ss_sp = task_stack(&tk_fin_stack, TASK_STACK, "task.c's end", 0);
     tk_fin_uc.uc_stack.ss_size = TASK_STACK;
     tk_fin_uc.uc_link = 0;
     makecontext(&tk_fin_uc, tk_finish, 0);
@@ -289,6 +325,7 @@ void func_001bfac8(void) {
     s32 cur = D_0037A170[D_0037A164].arg;
     s32 s;
     D_0037A16C[cur].ctx->ra.w[0] = TK_SAVED;
+    stack_check(tk_stack[cur], "task.c slot", cur);
     s = tk_next();
     if (s == cur)
         return;
