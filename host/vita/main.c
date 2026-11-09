@@ -1447,9 +1447,12 @@ static int watchdog(SceSize args, void *argp) {
                                      (kh1_vu1_upk_words[bk][3] - w0[bk][3]) >> 10);
                     if (used >= sizeof buf) break;
                 }
+                static u32 mn0;
                 if (used)
-                    vlog("kh1-vita: VIF1 data by code (1 in 8 timed): %s; held unpacks written late %u ms (%u K words)\n", buf,
-                         (kh1_vu1_upk_fl_us - flu0) / 1000, (kh1_vu1_upk_fl_words - flw0) >> 10);
+                    vlog("kh1-vita: VIF1 data by code (1 in 8 timed): %s; held unpacks written late %u ms (%u K words); upkmask=%d: %u "
+                         "masked unpacks a qword at a time\n", buf, (kh1_vu1_upk_fl_us - flu0) / 1000, (kh1_vu1_upk_fl_words - flw0) >> 10,
+                         kh1_vu1_upkmask, kh1_vu1_upkmask_n - mn0);
+                mn0 = kh1_vu1_upkmask_n;
                 memcpy(w0, kh1_vu1_upk_words, sizeof w0);
                 memcpy(u0, kh1_vu1_upk_us, sizeof u0);
                 flw0 = kh1_vu1_upk_fl_words;
@@ -1576,6 +1579,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp0") == 0) kh1_vu1_draw_p0 = atoi(v);
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
     else if (strcmp(line, "natgummi3") == 0) kh1_vu1_draw_gum3 = atoi(v); /* 2026-11-09: C3 as native draws */
+    else if (strcmp(line, "upkmask") == 0) kh1_vu1_upkmask = atoi(v); /* 2026-11-09: masked 32-bit unpacks fast */
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */

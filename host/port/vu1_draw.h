@@ -1270,6 +1270,11 @@ typedef struct {
 #define G3C_TRI 8192
 static G3Tri g3c_nt[G3C_TRI], g3c_pt[G3C_TRI];
 static u32 g3c_runs, g3c_back, g3c_both, g3c_nat, g3c_natz, g3c_prog, g3c_attr, g3c_texk, g3c_texbad, g3c_bad, g3c_shown;
+static u32 g3c_prog_big, g3c_attr_big; /* of them, triangles of a pixel or more (|cross| >= 512 in 12.4) */
+static int g3c_big(const G3Tri *t) {
+    long long cr = (long long)(t->x[1] - t->x[0]) * (t->y[2] - t->y[0]) - (long long)(t->y[1] - t->y[0]) * (t->x[2] - t->x[0]);
+    return cr >= 512 || cr <= -512;
+}
 static u32 g3c_types[8];
 static f32 g3c_f(u32 w) {
     f32 f;
@@ -1292,6 +1297,15 @@ static int g3c_close(f32 a, f32 b) {
     f32 d = a - b, m = (a < 0 ? -a : a) + (b < 0 ? -b : b);
     return (d < 0 ? -d : d) <= 1e-4f * (m > 1e-6f ? m : 1e-6f);
 }
+static int g3c_same(const G3Tri *p, const G3Tri *n, int r) {
+    u32 i;
+    for (i = 0; i < 3; i++) {
+        u32 j = r < 3 ? (i + (u32)r) % 3 : ((u32)r - i) % 3;
+        if (p->rgba[i] != n->rgba[j]) return 0;
+        if (p->tme && (!g3c_close(p->s[i], n->s[j]) || !g3c_close(p->t[i], n->t[j]))) return 0;
+    }
+    return 1;
+}
 static void g3c_attrs(const G3Tri *p, const G3Tri *n, int r) {
     u32 i, bad = 0;
     for (i = 0; i < 3; i++) {
@@ -1306,6 +1320,7 @@ static void g3c_attrs(const G3Tri *p, const G3Tri *n, int r) {
         }
     }
     g3c_attr += bad;
+    if (bad && g3c_big(p)) g3c_attr_big++;
 }
 static u32 g3c_native(u32 *ntex) { /* the payloads' triangles; the texture kicks counted */
     u32 sg, n = 0;
@@ -1377,7 +1392,7 @@ static u32 g3c_program(u32 *ntex, u32 *texbad) { /* the program's triangles; its
             const u32 (*v)[4] = q + at + 1;
             u32 size = flg == 0 ? nloop * (nreg ? nreg : 16) : flg == 1 ? (nloop * (nreg ? nreg : 16) + 1) / 2 : nloop;
             if (!nreg) nreg = 16;
-            if (flg == 0 && nreg == 3 && (q[at][2] & 0xFFF) == 0x512) { /* ST, RGBAQ, XYZ2: a run's fan */
+            if (flg == 0 && nreg == 3 && ((q[at][2] & 0xFF0) == 0x410 || (q[at][2] & 0xFF0) == 0x510)) { /* ST / NOP, RGBAQ, XYZF2 */
                 g3c_types[type]++;
                 for (j = 2; j < nloop; j++) {
                     u32 c[3], i;
@@ -1415,7 +1430,13 @@ static u32 g3c_program(u32 *ntex, u32 *texbad) { /* the program's triangles; its
                     }
                 }
                 tk++;
-                if (!found) (*texbad)++;
+                if (!found) {
+                    static u32 shown;
+                    (*texbad)++;
+                    if (shown++ < 6)
+                        printf("kh1-vu1: natcheck C3: texture packet %u: tag %08x %08x %08x %08x, data %08x %08x %08x %08x; kicks "
+                               "caught %u\n", tk - 1, q[at][0], q[at][1], q[at][2], q[at][3], v[0][0], v[0][1], v[0][2], v[0][3], k);
+                }
             }
             at += 1 + size;
             if (eop) break;
@@ -1446,33 +1467,45 @@ static int nd_gum3_check(int prog, u32 pc) {
     np = g3c_program(&ptex, &pbad);
     g3c_texk += ptex;
     g3c_texbad += pbad + (ptex != ntex);
-    for (i = 0, k = 0; i < np || k < nn;) {
-        int r;
-        if (i < np && k < nn && (r = g3c_rot(&g3c_pt[i], &g3c_nt[k])) >= 0) {
-            g3c_attrs(&g3c_pt[i], &g3c_nt[k], r);
-            g3c_both++;
-            i++;
-            k++;
-        } else if (k < nn && (i >= np || (k + 1 < nn && g3c_rot(&g3c_pt[i], &g3c_nt[k + 1]) >= 0) ||
-                              (k + 2 < nn && g3c_rot(&g3c_pt[i], &g3c_nt[k + 2]) >= 0))) {
-            g3c_nat++; /* drawn natively only (the GPU culls per triangle, the program per fan) */
-            g3c_natz += g3c_nt[k].fl;
-            k++;
-        } else if (i < np) {
-            if (g3c_prog++ < 12)
-                printf("kh1-vu1: natcheck C3: program only: %d,%d %d,%d %d,%d (12.4); next native %d,%d %d,%d %d,%d\n",
-                       g3c_pt[i].x[0], g3c_pt[i].y[0], g3c_pt[i].x[1], g3c_pt[i].y[1], g3c_pt[i].x[2], g3c_pt[i].y[2],
-                       k < nn ? g3c_nt[k].x[0] : 0, k < nn ? g3c_nt[k].y[0] : 0, k < nn ? g3c_nt[k].x[1] : 0,
-                       k < nn ? g3c_nt[k].y[1] : 0, k < nn ? g3c_nt[k].x[2] : 0, k < nn ? g3c_nt[k].y[2] : 0);
-            i++;
+    { /* each program triangle against the run's native ones not yet taken: the same corners and attributes first */
+        static u8 used[G3C_TRI];
+        memset(used, 0, nn);
+        for (i = 0; i < np; i++) {
+            int r = -1, best = -1;
+            for (k = 0; k < nn; k++) {
+                int rr;
+                if (used[k] || (rr = g3c_rot(&g3c_pt[i], &g3c_nt[k])) < 0) continue;
+                if (best < 0) {
+                    best = (int)k;
+                    r = rr;
+                }
+                if (g3c_same(&g3c_pt[i], &g3c_nt[k], rr)) {
+                    best = (int)k;
+                    r = rr;
+                    break;
+                }
+            }
+            if (best >= 0) {
+                used[best] = 1;
+                g3c_attrs(&g3c_pt[i], &g3c_nt[best], r);
+                g3c_both++;
+            } else if ((g3c_big(&g3c_pt[i]) ? g3c_prog_big++ : 0), g3c_prog++ < 12)
+                printf("kh1-vu1: natcheck C3: program only: %d,%d %d,%d %d,%d (12.4), run %u, %u program / %u native triangles\n",
+                       g3c_pt[i].x[0], g3c_pt[i].y[0], g3c_pt[i].x[1], g3c_pt[i].y[1], g3c_pt[i].x[2], g3c_pt[i].y[2], g3c_runs, np,
+                       nn);
         }
+        for (k = 0; k < nn; k++)
+            if (!used[k]) { /* drawn natively only (the GPU culls per triangle, the program per fan) */
+                g3c_nat++;
+                g3c_natz += g3c_nt[k].fl;
+            }
     }
     if (g3c_lost != l0) g3c_bad++;
     if (!(g3c_runs % 20000))
-        printf("kh1-vu1: natcheck C3: %u runs (%u given back); triangles drawn by both %u, the program only %u, native only %u "
-               "(%u with no area); %u with another colour / ST; texture kicks %u, %u differ; %u runs too big to compare; "
-               "the program's primitives: %u lists, %u strips, %u fans, %u other\n",
-               g3c_runs, g3c_back, g3c_both, g3c_prog, g3c_nat, g3c_natz, g3c_attr, g3c_texk, g3c_texbad, g3c_bad,
+        printf("kh1-vu1: natcheck C3: %u runs (%u given back); triangles drawn by both %u, the program only %u (%u of a pixel or "
+               "more), native only %u (%u with no area); %u with another colour / ST (%u of a pixel or more); texture kicks %u, %u "
+               "differ; %u runs too big to compare; the program's primitives: %u lists, %u strips, %u fans, %u other\n",
+               g3c_runs, g3c_back, g3c_both, g3c_prog, g3c_prog_big, g3c_nat, g3c_natz, g3c_attr, g3c_attr_big, g3c_texk, g3c_texbad, g3c_bad,
                g3c_types[3], g3c_types[4], g3c_types[5], g3c_types[0] + g3c_types[1] + g3c_types[2] + g3c_types[6] + g3c_types[7]);
     return 1;
 }

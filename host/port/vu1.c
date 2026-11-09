@@ -1952,14 +1952,80 @@ static int unpack_fast(u32 vn, u32 vl, u32 num, u32 usn, u32 addr) {
     return 1;
 }
 
+/* 2026-11-09 (docs/native-plan.md "The Gummi flight on the Vita"): a masked UNPACK of 32-bit elements (V1 / V2 / V3 /
+ * V4-32 with the mask bit, MODE 0, no filling: CL >= WL) with all its words here, the way the loop below writes it, a
+ * qword at a time with each field's mask (STMASK, per row of the cycle) picked once per row: 0 the element, 1 the row
+ * (STROW), 2 the column (STCOL) of the row, 3 left as it is.  The Gummi flight's positions come as V3-32 with w from
+ * STROW (code 0x78): ~3 M words a 2 s window on the Vita, ~600 ns a qword through elem().  config upkmask=0 (host
+ * KH1_HOST_UPKMASK=0) leaves them to the loop; 2 runs both from the same VU memory and counts the unpacks that differ */
+int kh1_vu1_upkmask = 1;
+u32 kh1_vu1_upkmask_n, kh1_vu1_upkmask_bad, kh1_vu1_upkmask_m;
+static int unpack_mfast(u32 vn, u32 vl, u32 num, u32 addr) {
+    u32 nel = vn + 1, i, f, r, cycle = 0, sel[4][4], e0 = 0;
+    if (vl != 0 || mode != 0 || wl > cl || !wl) return 0;
+    if (num * nel > got) return 0; /* (V3: the last w, the stream's next word, is 0 past its end, as elem() reads it) */
+    for (r = 0; r < 4; r++)
+        for (f = 0; f < 4; f++) sel[r][f] = mask >> (r * 8 + f * 2) & 3;
+    for (i = 0; i < num; i++, e0 += nel) {
+        u32 *d = mem[addr & (DATA_QW - 1)], v[4];
+        const u32 *sr;
+        r = cycle < 3 ? cycle : 3;
+        sr = sel[r];
+        if (vn == 0) v[0] = v[1] = v[2] = v[3] = ds[e0];
+        else if (vn == 1) {
+            v[0] = v[2] = ds[e0];
+            v[1] = v[3] = ds[e0 + 1];
+        } else {
+            v[0] = ds[e0];
+            v[1] = ds[e0 + 1];
+            v[2] = ds[e0 + 2];
+            v[3] = vn == 3 || e0 + 3 < got ? ds[e0 + 3] : 0; /* V3: w is the next element in the stream */
+        }
+        for (f = 0; f < 4; f++) {
+            u32 s = sr[f];
+            if (s == 0) d[f] = v[f];
+            else if (s == 1) d[f] = row[f];
+            else if (s == 2) d[f] = col[r];
+        }
+        addr++;
+        cycle++;
+        if (cycle == wl) {
+            addr += cl - wl;
+            cycle = 0;
+        }
+    }
+    kh1_vu1_upkmask_n++;
+    return 1;
+}
+static void unpack_slow(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 addr);
 static void unpack(void) {
     u32 cmd = cur, vn = cmd >> 2 & 3, vl = cmd & 3, m = cmd & 0x10;
     u32 num = cur_num ? cur_num : 256, usn = cur_imm >> 14 & 1;
     u32 addr = (cur_imm & 0x3FF) + (cur_imm & 0x8000 ? tops : 0);
-    u32 ebits = vl == 3 ? 16 : 32 >> vl, nel = vl == 3 ? 1 : vn + 1, cycle = 0, di = 0, i, f;
     if (NC_ANY) nc_flush(); /* what is held first, in order (natchain) */
     st.unpacks++;
     if (!m && unpack_fast(vn, vl, num, usn, addr)) return;
+    if (m && kh1_vu1_upkmask == 2 && !(++kh1_vu1_upkmask_m % 20000))
+        printf("kh1-vu1: upkmask check: %u masked unpacks, %u compared, %u differ\n", kh1_vu1_upkmask_m, kh1_vu1_upkmask_n,
+               kh1_vu1_upkmask_bad);
+    if (m && kh1_vu1_upkmask == 2) { /* check mode: both from the same VU memory */
+        static u32 a[DATA_QW][4], b[DATA_QW][4];
+        memcpy(a, mem, sizeof mem);
+        if (unpack_mfast(vn, vl, num, addr)) {
+            memcpy(b, mem, sizeof mem);
+            memcpy(mem, a, sizeof mem);
+            unpack_slow(cmd, vn, vl, m, num, usn, addr);
+            if (memcmp(b, mem, sizeof mem) && kh1_vu1_upkmask_bad++ < 8)
+                printf("kh1-vu1: upkmask check: unpack %02x num %u at %03x (mask %08x, CL %u WL %u) differs\n", cmd, num, addr, mask,
+                       cl, wl);
+            return;
+        }
+    } else if (m && kh1_vu1_upkmask && unpack_mfast(vn, vl, num, addr)) return;
+    unpack_slow(cmd, vn, vl, m, num, usn, addr);
+}
+static void unpack_slow(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 addr) {
+    u32 ebits = vl == 3 ? 16 : 32 >> vl, nel = vl == 3 ? 1 : vn + 1, cycle = 0, di = 0, i, f;
+    (void)cmd;
     for (i = 0; i < num; i++) {
         u32 v[4], r = cycle < 3 ? cycle : 3;
         int fill = wl > cl && cycle >= cl;
