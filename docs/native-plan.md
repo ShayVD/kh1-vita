@@ -2617,7 +2617,9 @@ The builders cost the game thread ~430 ms a window there (func_001b3870 ~970 cal
 ~3,000 scratchpad blocks sent on channel 2 by register), which makes the game thread the limit (the GS worker's wait drops
 from 199 ms to 0): -15 % pictures a second in that scene. 0 bad DMA sends, no `kh1-vu0r:` warning, both runs to
 frame 7,000. The Dive on the Vita (dive_en.txt, 0.0.51) to frame 17,000: 0 bad DMA sends, no warnings,
-func_001b8198 ~108,000 calls, func_001b6910 ~20,000, func_001b3870 ~18,000.
+func_001b8198 ~108,000 calls, func_001b6910 ~20,000, func_001b3870 ~18,000. The other routes on the Vita (0.0.51), each to its
+end with 0 bad DMA sends and no warnings: tt_vita.txt to 7,000 (func_001b8198 ~131,000, func_001b3870 ~48,000),
+summon_vita.txt to 5,600 (~149,000 / ~60,000), shop_vita.txt to 9,000 (~109,000 / ~27,000).
 
 **The host** (out/host/kh1-host, magic_en.txt to 5,200 with `KH1_HOST_VU0R=0xff` and `0`): the same builders run
 (func_001b8198 ~52,000 calls / 300 frames, ~7,000 GIF sends by register), no warnings, no bad sends. Its GS-model
