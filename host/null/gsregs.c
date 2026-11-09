@@ -497,6 +497,7 @@ int kh1_gs_nat_pooled;
 u32 kh1_gs_nat_free;
 void (*kh1_gs_nat_done)(u32 free);
 int (*kh1_gs_nat_direct)(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free);
+int (*kh1_gs_nat_chain)(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 slot, u32 id);
 
 u32 kh1_gs_native_run(const u32 *d, int bulk) {
     u32 nrec = d[1], r;

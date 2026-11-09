@@ -1520,6 +1520,8 @@ The GPU thread (~1.75-1.78 s) is unchanged and still the limit. Every run reache
     - Doing that a chain at a time would take most of this off the GPU thread. The design would be one natvb-style entry
       for a kept chain, with its indices already joined, drawn as one vb_join.
     - It needs its own check mode and host hashes.
+    - **Done in 0.0.48: `natbjoin` ("Renderer B's chains joined on the GPU thread" below).** r_nat_dir 435 -> ~310 ms
+      a window, GPU thread ms a picture -4.5 %, pictures/s +3.6 %.
 - **Game thread, ours, left:**
   - renderer B's mesh hand-overs (~330 ms; P18's per-packet payloads and the staleness tests);
   - chains whose colour key alternates (400 a window sent per packet);
@@ -1614,6 +1616,90 @@ the held unpacks written late (~220 ms; nd_gum as a natchain reader would drop t
 so it needs a map from a VU address to its held unpack). On the GPU thread: C3's fans as one draw a batch (their
 records joined). **Nothing here is ggdrn's**: the GS worker is ~0.8 s a window in the flight and the game never waits
 for it there.
+
+### Renderer B's chains joined on the GPU thread: natbjoin (2026-11-09, 0.0.48)
+
+"Renderer B's share" above: natone hands a kept mesh chain over as one GS queue op, but the GPU thread still took its
+packets one recording op each (r_nat_dir). For every packet it ran a fold, a draw-state copy, vb_join's batch key and
+tests, and the 16-to-32-bit copy of the packet's indices out of natvb's (uncached) memory. In Traverse Town that is ~13,600
+renderer B ops a 2 s window and r_nat_dir's ~435 ms.
+
+**What it does (config.txt `natbjoin=`, host `KH1_HOST_NATBJOIN`; default 1).**
+- **The worker (dmawalk.c w_bdraw).** natone's hand-off now carries the chain's slot in natone's table and an id
+  (vu1.c `BdChain.id`). The id is a new number each time a chain is kept with other entries; kept again with the same
+  entries, it keeps its id. When every packet is drawn in the same one PRIM (nat_sum's), the worker does each packet's
+  PATH1 mark and GS bookkeeping as before. It then puts the chain on the recording queue as **one op**
+  (pipes.c `nat_chain` / `r_nat_chain`): the state op as nat_direct's for the first packet, then the packets'
+  references. Otherwise each packet goes on as before.
+- **The GPU thread (pipes.c `bj_*`).** It keeps one entry per natone slot. The first time a chain comes with a given id,
+  `bj_make` checks every packet: all stubs of one entry, indices one after another, one vertex form. It then joins the
+  packets' indices once, as 32-bit ones counted from the first entry's vertices (natvbrel=1's rule), into a 4 MiB CPU
+  arena. It splits into parts where vb_join would not join: another vertex form, a home before the last packet's
+  matrices' end, an entry before the first or too far after it.
+- **A repeat hit** checks the id and each packet's header and first stub against the entry (with prefetches; another
+  core wrote them). It folds each packet's matrices into the part's u_m at the packet's home (the gaps zero, as
+  vb_join's), and draws each part with one `kh1_cmd_native_bj`. That is one batch key, one state copy, and one memcpy of
+  the indices into the ring as a joined draw's (`KH1Cmd.xi32`). No per-packet fold set-up, vb_join or index conversion.
+- **The same triangles, in the same order, with the same matrices**, so the same picture. The draws are ordinary joined
+  cached draws to gxm.c and vitagl.c: neither renderer changed.
+- `natbjoin=0`: the old path (the worker puts each packet on its own). `natbjoin=2`: check mode. Each chain the entry
+  would draw is expanded both ways and compared: every index's vertex address in order, each packet's folded matrices
+  where the joined draw reads them, the cull mode. The chain is then drawn the old way. The watchdog's `natbjoin=` line
+  counts the chains compared and those that differed (the first few are printed).
+
+**Shared code touched (for ggdrn's review).**
+- cmdbuf.h / cmdbuf.c: `KH1CmdRec.in_xj` and `kh1_cmd_native_bj`.
+- native(): a chain's draw never joins the draw before it.
+- prim(): a new command from `in_xj` copies the given 32-bit indices into the ring, as vb_join's first conversion does.
+
+vb_join, nat_join, natvb's entries, renderer A, P0 / natgrid and the GS worker files are unchanged.
+
+**Checked.**
+- **Vita check mode** (0.0.48, `natbjoin=2`, the same route as the A/B below): **93,007 chains compared, 0 differed**;
+  0 bad DMA sends, frame 10,100 reached.
+- **Host check mode** (gxmcheck binary, en.iso, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE, natvb13=2;
+  `KH1_HOST_NATBJOIN=2`), dive_en.txt to 11,600 and shop_en.txt (Traverse Town from ~7,820) to 14,000: running.
+- **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same set-up), natbjoin 0 against 1: dive_en.txt
+  to 4,000 and shop_en.txt to 9,600: running.
+- **port_selftest.sh:** passes (dmawalk_test, vu1one_test, cmdbuf_test). Its memory-card step (ps2mc_test / mc_test)
+  fails on main as well and was left out of that run.
+
+**Vita A/B** (hw_run.sh, `renderer=native fps=1 pad=shop_vita.txt frames=10100`, natbjoin 0 / 1 / 0 / 1). Averages a
+2 s window over frames 8,100-10,100 (36-37 windows); GPU thread ms a picture = GPU thread ms a window / pictures a
+window:
+
+| build, run | natbjoin | pictures/s | GPU thread ms a window | GPU thread ms a picture | r_nat_dir | r_nat_chain | renderer B native ops (ms) |
+|---|---|---|---|---|---|---|---|
+| 0.0.481 d0 | 0 | 13.61 | 1,850 | 136.0 | 439 | - | 13,580 (312) |
+| 0.0.481 d1 | 1 | 14.06 | 1,825 | 129.8 | 158 | 156 | 4,624 (241) |
+| 0.0.481 e0 | 0 | 13.57 | 1,843 | 135.8 | 430 | - | 13,532 (302) |
+| 0.0.481 e1 | 1 | 14.12 | 1,832 | 129.7 | 155 | 149 | 4,640 (233) |
+| 0.0.480 a0 / b0 | 0 | 13.67 / 13.74 | 1,848 / 1,838 | 135.2 / 133.8 | 435 / 425 | - | 13,663 (307) / 13,669 (299) |
+| 0.0.480 a1 / b1 | 1 | 14.11 / 14.12 | 1,840 / 1,832 | 130.4 / 129.7 | 182 / 153 | 164 / 177 | 5,107 (268) / 4,635 (259) |
+
+- **The cut, on the GPU thread:**
+  - r_nat_dir (+ r_nat_chain) 435 -> ~310 ms a window (-29 %);
+  - the recording's native draws 650 -> 530 ms. By part (d0 -> d1): the joins 197 -> 87, the records' assembly
+    149 -> 77, the fold 55 -> 88 (the payloads' cache misses now land there), the batcher and new commands 167 -> 203
+    (the indices' memcpy into the ring);
+  - **GPU thread ms a picture -4.5 %** (135.9 -> 129.8).
+- **Pictures/s +3.6 %** (13.59 -> 14.09; both pairs agree, and 0.0.480's pair the same).
+- **The GPU thread stays ~92 % busy** (1,825-1,850 ms a window either way): it is still the limit. The time saved
+  becomes more pictures, not idle time.
+- With natbjoin=1, ~1,220 chains (10,600 packets) a window are drawn joined, in ~3,220 draws. ~170 entries are made a
+  window (chains kept anew after natone refused them); none was refused for room or form.
+- Every run reached frame 10,100 with 0 bad DMA sends.
+- 0.0.480 is the first build. 0.0.481 adds the id kept across same-entry keeps and the prefetches: r_nat_chain
+  164-177 -> 149-156 ms. 0.0.48 is 0.0.481's code; one run of it with no config.txt (natbjoin=1 by default): 14.11
+  pictures/s, GPU thread 1,830 ms a window (129.7 a picture), r_nat_dir 162 + r_nat_chain 156 ms, 0 bad DMA sends.
+
+**Left (renderer B on the GPU thread).**
+- r_nat_chain's ~150 ms a window: the fold (each packet's matrices read where another core wrote them) and the indices'
+  memcpy into the ring. Drawing the indices straight from GPU memory would take the memcpy away, but it needs a
+  32-bit-index form in gxm.c / vitagl.c and a fence for the arena.
+- The packets natone still sends one by one (~470 a window: an entry gone or changed, the VU's state) still go through
+  r_nat_dir.
+- The rest of the GPU thread is the frame's vitaGL calls (r_frame) and the map's P0 ops (r_nat_dend ~270 ms, ggdrn's).
 
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
@@ -2424,7 +2510,7 @@ watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write hol
 | --- | --- | --- | --- |
 | Load a save and walk (tt_vita: save 01, Destiny Islands) | yes, frame 7,000 | title 57, Load Menu 29, field 10-19 (walking 14), field menu 20 | none seen; the pictures right |
 | World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
-| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
+| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3; 0.0.48 (natbjoin): 14.1 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
 | Gummi flight (gummi_vita) | 0.0.41: no, the app died; **0.0.45: yes**, the flight and back in Agrabah to 16,200 | world map 21-31, Select World 18, the flight 6.5 (0-30), Agrabah after it 14; **0.0.49: the flight 11.0** | fixed: the coroutine stacks (below); the flight: C3 native and masked unpacks ("The Gummi flight on the Vita") |
 | Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below) |
 | Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |
@@ -2475,6 +2561,166 @@ natp0=0 11-13 (right picture); the Vita (0.0.45, gbx_vita) 5 with natp0=1 and 4-
 send in both). The extra cells are the game's, so the fix (ggdrn's) brings back the picture at about this view's
 real cost, not the 12-14 of the walk: what this view needs is the map grid's cost per cell (stage 6), as any wide
 view of the district does.
+
+### Playthrough status: Wonderland, Deep Jungle, Olympus Coliseum, Agrabah (2026-11-09)
+
+The sweep above, carried on to the next worlds. Routes in tests/host/pads/ (aw_, dj_, he_, al_; `_en` for the
+Vita3K card, `_vita` for the Vita's card), each from the title through a save; run with 0.0.47 (main) in Vita3K and
+on the Vita, then the fix below in 0.0.50.
+
+**The saves, and the worlds they reach.** Every save on both cards is the user's late game except the Vita's 01:
+
+| Save | Where (system.bin's name) | Card |
+| --- | --- | --- |
+| 01 | Destiny Islands, Seaside Shack (a new game, ~1 h) | the Vita's only; the newest there, so its load list opens on it |
+| 04 | End of the World, 最後の休息 (Final Rest) | both; the Vita3K load list opens on it |
+| 05 | End of the World, 闇への入口 | both |
+| 06 | Agrabah, 物置部屋 (Storage) | both |
+| 07 | Traverse Town, Accessory Shop | the Vita's only |
+
+So no save stands in Wonderland, Deep Jungle or Olympus, but the late-game saves have every world visited and the
+Warp Drive: all four routes start from 06 (Agrabah) and warp from the Save Menu's Gummi Ship, as gummi_en.txt does;
+Agrabah's own field is 06's. On the Vita's card 06 is five DOWNs from 01 (past the empty 02 / 03), two in Vita3K.
+
+**Select World by pad.** The destination moves along wm.x's node table, not by screen direction: func_00f7d0a8
+(nonmatchings/session141/wm) reads the pad's direction bits (the left stick sets them), func_00f7c220 makes a
+direction 0-7 of them, and func_00f7c078 walks `D_00FB6168[node]` (24 bytes a node: the next node, and two
+route ids that must be open, for each direction), through warp holes 21-27 that are not stops, to the next node
+whose `D_00FB64AC` byte has bit 4. The table, read from wm.x at file offset 0x96168: Agrabah (8) up 22, down 24,
+up-right 17; warp hole 22 up 21; 21 left 3 (Traverse Town), right 4 (Wonderland); 4 down 5 (Deep Jungle); 5 down
+23; 23 left 11 (Olympus Coliseum). A 3-frame stick tap is one step; the first tap is lost before the map's
+fly-in ends (D_0108F6D4), so the routes tap from 7,000, 250 frames apart. A visited world offers only Warp Drive.
+
+**Planning a route on the host.** A host run (out/host/kh1-host in the kh1fast colima VM) reaches frame 12,000
+in about two minutes; `KH1_HOST_COLL=FRAME` dumps the room's collision and tools/host/collmap.py `map` draws it,
+`KH1_HOST_POS=64` gives the positions and room arrivals. Exits are not marked in the collision: they were found
+by a fan of straight `goto` runs from the arrival point (8 at once). Vita3K window captures (the scratch runner's
+`screencapture` of its window) showed who is who; `shot=` gives black pictures in Vita3K.
+
+| Route | Rooms and what it does | Reaches its end: Vita3K / the Vita | Pictures/s in Vita3K | Pictures/s on the Vita (0.0.47) | Limiting thread (the Vita) | Rendering |
+| --- | --- | --- | --- | --- | --- | --- |
+| aw (Wonderland) | aw01 Rabbit Hole (the save point, the round room, the corridor) to aw03 Bizarre Room at ~10,840 and back to aw01 | yes / yes | 6-14 | aw01 18 (11-27), aw03 9 (5 windows), aw01 again 14 | gpu (1.9 s of 2) | right |
+| dj (Deep Jungle) | tz15 (the Camp's tent) to tz13 Camp at ~10,300, up the north-east trail to tz03 Bamboo Thicket at ~11,700; a fight there (two large flying Heartless; the command menu offers Counter) | yes / yes | 4.5-9 | tz15 12, tz13 16, tz03 20 (the fight) | gpu (1.6-1.9 s) | right |
+| he (Olympus) | he01 Coliseum Gates to he02 Lobby at ~10,700, Talk to Phil, a cup's "Enter together", the arena he03 at ~12,800: seeds of Yellow Operas / Black Ballades, then a Large Body with Red Nocturnes, to 16,950 | yes / yes | 10-22 | he01 20, he02 20, he03 16 (to 27) | gpu (1.7-1.8 s) | **the arena he03 has a green cast on the Vita** (right in Vita3K; below) |
+| al (Agrabah's field) | al08 Storage north through its door to al03 Main Street at ~4,100 (attacks there break pots; no Heartless seen), south to al06 at ~6,450 | yes / **0.0.47 first run: no, a data abort at frame ~4,830 (fixed below)**; 0.0.47 second run and 0.0.50: yes | 9-12 | al08 17, al03 10 (0.0.50: 7.5), al06 10-11 | gpu (1.6-1.9 s) | right |
+
+The Vita3K numbers were taken with the Mac's CPU shared (another session's VPK build and two colima jobs): read
+them as "it runs", not as speed. The Vita's are the watchdog's pictures shown a second per window, median over the
+room, leaving out the windows a `shot=` stalls. In every room of these worlds the GPU thread is the limit, as in
+Traverse Town ("Traverse Town on the Vita"); Agrabah's field (10) is the slowest seen yet outside the Gummi flight.
+
+**Fixed (0.0.50): the game died in a fight in Agrabah's Main Street (a game-code issue off the EE).** al_vita on
+0.0.47, its first run: a psp2core dump at frame ~4,830, CIRCLE pressed every 40 frames among the street's pots, Donald and Goofy following (no Heartless in the pictures). The
+main thread stopped with a data abort (0x30004) in obj/objmotion.nostrict.c func_00130398, at
+`ldr r0, [r2, r3, lsl #2]` with r2 = the object's motion table (`o->f1d4`, 0x84584340) and r3 = 0x08000002.
+func_00130398 is the motion change with the walk / run blend: for an object of kind 3 (`o->f6`; which object it was is not known) changing between motions
+1, 2, 172 and 173 it reads the new motion's entry `o->f1d4[r]`, where r is func_00130190's answer with its tags
+still on (func_00130070 tags a type-0 table entry with 0x08000000). On the EE, r * 4 turns bit 27 into +0x20000000,
+the uncached mirror of the same RAM (and bit 29, a raw motion, into kseg0), so the PS2 reads the right entry; on
+the Vita it reads 512 MiB past the table. Vita3K does not fault there, and the same route on 0.0.47 ran clean a
+second time (the fight's timing decides whether that blend happens). The fix (kh1-decomp, src/obj/objmotion.nostrict.c,
+kh1-decomp PR 250, merged; the EE build unchanged under KH1_PS2) drops the two mirror bits off the EE, which
+reads what the EE reads. Its siblings (objbone.c func_001301d8 / the f1d4 reads in objmotion.c) already mask the
+answer with 0xffff. Not a renderer path, so no switch.
+
+**0.0.50 on the Vita** (the fix's build): al, dj and he run to their ends with the same numbers as 0.0.47 (al08
+17, al03 7.5, al06 11; tz15 12, tz13 16, tz03 20; he01 19, he02 20, he03 16). aw was not rerun on 0.0.50: the Vita
+was held by other sessions' runs and then its vitacompanion stopped answering FTP (`hw_ftp: ls ux0:data/kh1: timed
+out`); it needs a restart before the next hardware run.
+
+**Open: the Olympus arena (he03) is tinted green on the Vita (natgrid; for ggdrn).** he_vita, frame ~14,000 (the
+first round's seeds): the arena's floor, walls and stands are drawn olive green instead of sandstone, on 0.0.47 and
+0.0.50 alike; the characters and the HUD are right. Vita3K draws the same frame in the right colours, and the gates
+he01 and the Lobby he02 are right on the Vita. With `natgrid=0` (0.0.50, he_vita to 14,100, `shot=13990,1,1`) the
+arena's stone is its right colour, so the map cells' native path is what tints it. That same picture had no HUD and
+faint vertical lines every ~64 pixels, which may be the GS path's own (not looked into). Not done, because the Vita
+stopped answering: `natp0=0`, `natp23=0` and `renderer=gs` runs of the same frame. he03 is the first room in these
+routes that runs P2 and P3 (the VU1 programs' list there: P18, P2 at 184 µs a pair, P10, P3, P0, P1, P11, P4; the
+Lobby runs P18, P11, P10, P1, P4, P0). Likely cause, not proved: the cells' colour or fog for this room (its lights
+are outdoors, the gates' and Lobby's are not) or a texture's CLUT read as another one's on the Vita only. To
+reproduce: `PAD=tests/host/pads/he_vita.txt`, `frames=14100 renderer=native fps=1 shot=13990,1,1`, then the same
+with `natgrid=0`.
+
+**Not reached, and why.** Wonderland's first two rooms have no Heartless on these saves (the bigger part of the
+Bizarre Room needs the shrinking bottle, which these routes do not drink), so aw has no fight. Agrabah's Storage
+door opens only near x = 0 (further west the door frame holds Sora). Apart from the arena's tint, no picture of
+the four routes showed a fault in the GS worker's paths, the VU1 programs or the map cells.
+
+### The VU0 effect builders (2026-11-09, `vu0-effects`, config.txt `vu0r=`)
+
+Why magic and particles were missing: seven routines of the original are hand-written VU0 macro-mode assembly
+(src/asm/vu0_render_1.s / _2.s, ~14,900 instructions) with no C. Session 62's first link made them stubs that
+returned the packet pointer unchanged (vita-port-plan.md 5.1b), so everything drawn through them drew nothing: the
+trails and particles of pppKeShpTail (func_001b8198), and the ppp models that opdma.c's func_001aaf88 sends to one
+of six model builders by their flags (bit 2: func_001b3870 / func_001b6910, which send to the GS themselves; else
+func_001ab0e0 / func_001ae010 / func_001afac0 / func_001b1ab8 by bits 7 and 8-9).
+
+**What changed.** tools/host/vu0r_translate.py writes the seven as C at build time, instruction by instruction from
+their disassembly, into out/gen/vu0r_tr.c (never committed, as iop_rec.c and vu1_tr.c), which host/port/vu0r.c
+includes in place of the stubs. Being a translation, each writes exactly the original's packets, so the DMA walk,
+renderer B and the GS worker take them unchanged:
+
+- the EE's registers are 128 bits (two u64 locals; non-MMI instructions write the low half), the VU0 registers are
+  vu.h's PlatVu0 (the same file the vu2c-translated asm of src/ppp/ uses), memory is the host's (32-bit addresses
+  on every port platform); delay slots and likely branches in place; the four `jr` jump tables become switches
+  over the targets src/data/data_0048.s names;
+- **two pipeline details** the code relies on: a vdiv / vsqrt's result reaches Q at vwaitq or 7 instructions later
+  (func_001b8198 reads the *old* Q one instruction after a vdiv, at 0x001B83B4 and 0x001B91DC: the fog of the
+  vertex before); the MAC flags a `cfc2 $vi17` reads are always those of the FMAC just before it (macro mode
+  interlocks on the data hazard), so only those 2-15 FMACs a builder compute flags;
+- **the builders drive DMA by register**: func_001b3870 / func_001b6910 / func_001b8198 kick channel 2 (TADR = the
+  scratchpad block | 0x80000000, QWC 0, CHCR 0x105) after polling it idle; the model builders copy each finished
+  scratchpad block to the packet buffer with channel 8 (SADR, MADR, QWC, CHCR). Loads and stores whose base can
+  hold a 0x1000xxxx address go through kh1_vu0r_hw_rd / _wr: the channels always read idle, channel 8 copies at
+  once, channel 2 is PlatDmaPutGifTadr / PlatDmaPutGifChcr (the overlays' path in plat_null.c, a scratchpad chain
+  walked synchronously);
+- one EE-ism patched: `(p + 63) & 0x0FFFFFC0` on the packet pointer (four builders) keeps the high bits on the
+  port (a Vita pointer is 0x8xxxxxxx).
+
+func_001aa1f8 (16 x 16 image loads, ~100 instructions, text_001aa1f8.s) is written by hand in vu0r.c; its only
+caller, opimage.c's func_001aa420, has no caller in the main executable's C, so it may never run (the log counts it).
+
+**Switches.** `vu0r=` (host `KH1_HOST_VU0R`) is a bit mask, default 0xff: 1 ab0e0, 2 ae010, 4 afac0, 8 b1ab8, 0x10
+b3870, 0x20 b6910, 0x40 b8198, 0x80 func_001aa1f8; a bit off is the old stub. The log's `vu0r=` line (each 2 s
+window on the Vita, every 300 frames on the host) gives each builder's calls, the GIF sends by register and the
+channel-8 copies.
+
+**Checks.** tests/host/vu0r_test.c runs the translator on a hand-written fixture (delay slots, a likely branch, a
+jump table, the Q latency, the MMI shuffles, the MAC and clip flags; port_selftest.sh). Which builders run (Vita3K,
+0.0.510): in the Dive's fights (fight_en.txt to 17,000) func_001b8198 ~105,000 calls, func_001b3870 / func_001b6910
+~21,000 each; at End of the World's save point (magic_en.txt) func_001b8198 ~12,000 a window (the save point's
+sparkles and the smoke over the pool) and func_001b3870 ~250 a window. The four flag-0 model builders did not run
+on these routes. Vita3K pictures, the same route and frame with `vu0r=0` and `vu0r=0xff`: the save point's ring,
+the smoke column and Fire's fireball draw only with the builders on (before, nothing at all).
+
+**On the Vita** (VPK 0.0.511 = 0.0.51's code, tests/host/pads/magic_vita.txt into the card's save 05, End of the World,
+Fire from the command menu; frames 3,800-7,000, pictures a second from the watchdog's `shown`, two runs each,
+alternated):
+
+| `vu0r=` | pictures/s, the field | during the casts (4,300-5,200) | game thread's own code (split's "the rest") |
+| --- | --- | --- | --- |
+| 0 (the stubs: no effects) | 21.9, 21.7 | 21.7, 21.5 | 768 ms a 2 s window |
+| 0xff (the default) | 18.5, 18.5 | 18.3, 18.3 | 1,202 ms |
+
+The builders cost the game thread ~430 ms a window there (func_001b3870 ~970 calls a window, func_001b8198 ~120,
+~3,000 scratchpad blocks sent on channel 2 by register), which makes the game thread the limit (the GS worker's wait drops
+from 199 ms to 0): -15 % pictures a second in that scene. 0 bad DMA sends, no `kh1-vu0r:` warning, both runs to
+frame 7,000. The Dive on the Vita (dive_en.txt, 0.0.51) to frame 17,000: 0 bad DMA sends, no warnings,
+func_001b8198 ~108,000 calls, func_001b6910 ~20,000, func_001b3870 ~18,000. The other routes on the Vita (0.0.51), each to its
+end with 0 bad DMA sends and no warnings: tt_vita.txt to 7,000 (func_001b8198 ~131,000, func_001b3870 ~48,000),
+summon_vita.txt to 5,600 (~149,000 / ~60,000), shop_vita.txt to 9,000 (~109,000 / ~27,000).
+
+**The host** (out/host/kh1-host, magic_en.txt to 5,200 with `KH1_HOST_VU0R=0xff` and `0`): the same builders run
+(func_001b8198 ~52,000 calls / 300 frames, ~7,000 GIF sends by register), no warnings, no bad sends. Its GS-model
+shots (`KH1_HOST_SHOT`) draw only sprites, not the effects' triangle strips, so on / off pictures are the same there:
+the pictures are Vita3K's.
+
+**Next** (not done here): the cost. The translation runs every VU0 instruction on the global PlatVu0 and every EE
+instruction on 64-bit halves; a local copy of the VU0 file per call (written back at calls and the return) or a
+hand-written C func_001b3870 / func_001b8198 (the two that run in every scene seen) should take most of the 430 ms.
+The four flag-0 model builders (ab0e0, ae010, afac0, b1ab8) only ran in the Dive (func_001b3870-family scenes aside:
+func_001ab0e0 8 calls a window in a fight there, its blocks copied out by channel 8); a route that uses them more
+(ryjmbmodel, ryjmplace) would check them further.
 
 ### What is already native and needs no track
 
