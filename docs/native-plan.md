@@ -2150,6 +2150,23 @@ so item B alone moves the frame rate little (the plan's "halving one thread gain
 A. Watch `rec/submit`'s waits: a large "recording waited" means the submit is the limit (item D), a large "GS worker
 waited" that the copies' wait should move a frame later (double the copies).
 
+### A and B together (0.0.57)
+
+feat-rec-core3 merged into feat-DI-improvements (3b6ef9b): VPK 0.0.57 has natjc=1 (item A's first part) and
+recthread=1 (item B). The two meet in the KH1Cmd copy the frame op hands the submit (B's `sub`, which carries
+xi32 / xoff) and in natjc's JC_KEEP of 4 frames: recording N + 1 waits for submit N - 1, which waited for the GPU's
+frame N - 3, so a list last read 4 frames ago is no longer read.
+
+**Host (the Destiny Islands jump, 7,000 frames, `KH1_HOST_SUBHASH=1`).** natjc=0 recthread=0, natjc=1 recthread=1 and
+natjc=2 recthread=1: the same 25,376 passes, 1,161,882 commands (513,975 draws), 1,069,481 native runs, 28,314,316
+triangles and 13,966,787 texels. The submit hash differs with natjc on, as it must: the joined indices are no longer in
+the frame's vertex ring (347,074 KiB of ring bytes against 450,325); natjc=1 and natjc=2 hash the same (db1aff19), and
+check mode finds 0 lists differing. Recording thread 10.8 s of 7,000 frames (1.3 s of it waiting for the submit before),
+the submits 1.8 s.
+
+On the Vita: the `natjc=` and `rec/submit` lines of each window; `natjc=0` / `recthread=0` in config.txt turn either
+off.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
