@@ -663,6 +663,7 @@ static int grid_of(u32 tadr) {
         if (tadr == kh1_dma_grid_chain[i]) return i >> 1;
     return -1;
 }
+static u32 walk_qw, walk_dqw; /* tt-perf: the last walk's qwords, and the DIRECT qwords in it (kh1_dma_walk's profile) */
 static void vif_word(VifStream *v, u32 w, u32 addr) {
     u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF;
     v->pos = (v->pos + 1) & 3;
@@ -727,6 +728,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
          * word of a qword (the "aligned" rule is the programmer's, the VIF reads the next words; the game
          * pads with NOPs where it aligns, so the old reading only differed on these) */
         v->direct++;
+        walk_dqw += imm ? imm : 0x10000;
         v->need = (imm ? imm : 0x10000) * 4;
         v->in_direct = 1;
         v->nq = 0;
@@ -1265,6 +1267,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         tag = next;
     }
     if (!done && !bad) bad = KH1_DMA_NO_END;
+    walk_qw = qwords;
     v.vif0 = ch == 0;
     grid_kind = ch == 1 && !bad ? grid_of(tadr) : -1;
     if (grid_kind >= 0) {
@@ -1421,6 +1424,31 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc) {
     if (kh1_dma_after_send) kh1_dma_after_send((u32)(unsigned long)q);
 }
 
+/* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"): the walk's time by kind (dmawalk.h KH1_WK_*): renderer B's
+ * header / program / mesh sends, the grid's P0 / P2 / P3 chains, the other VIF1 sends (renderer A's objects, 2D on
+ * PATH2, the overlays' programs), the GIF channel's and VIF0's; the sends, the walk's microseconds, the VU1 programs' in
+ * them, the chains' qwords and their DIRECT qwords.  The other VIF1 and GIF sends also by sender (kh1_dma_sender: the
+ * code that called PlatDmaSend), the watchdog's `walk senders` line */
+KH1WalkKind kh1_dma_wk[KH1_WK_KINDS];
+static KH1WalkKind wk_snd[KH1_WK_SENDERS];
+static KH1WalkKind *wk_slot(u32 who, int k) {
+    u32 i, key = who ^ (u32)k << 30;
+    for (i = 0; i < KH1_WK_SENDERS - 1 && wk_snd[i].who && (wk_snd[i].who ^ (u32)wk_snd[i].kind << 30) != key; i++) ;
+    if (!wk_snd[i].who) {
+        wk_snd[i].who = who ? who : 1;
+        wk_snd[i].kind = (u32)k;
+    }
+    return &wk_snd[i];
+}
+int kh1_dma_wk_take(KH1WalkKind *out, int max) {
+    int i, k = 0;
+    for (i = 0; i < KH1_WK_SENDERS && wk_snd[i].who; i++) {
+        if (k < max) out[k++] = wk_snd[i];
+        memset(&wk_snd[i], 0, sizeof wk_snd[i]);
+    }
+    return k;
+}
+
 /* session 137v: the walks' time on a clock the platform gives (the Vita's watchdog: what a frame's
  * CPU time goes to); the VU1 programs and the recorder's work run inside it */
 u32 kh1_dma_walk_us;
@@ -1436,6 +1464,7 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (!kh1_vu1_clock) return dma_walk(ch, chcr, tadr, where);
     kind = ch == 1 ? b_kind(chcr, tadr, where) : -1; /* 2026-11-07: renderer B's sends, by kind */
     vu0 = kh1_vu1_us;
+    walk_dqw = 0;
     w0 = kh1_gsq_us_wait;
     t0 = kh1_vu1_clock();
     r = dma_walk(ch, chcr, tadr, where);
@@ -1448,6 +1477,23 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (ch == 1) { /* 0.0.29: the grid's chains' share */
         int g = grid_of(tadr);
         if (g >= 0) kh1_grid_us[g] += d;
+    }
+    { /* 2026-11-09 (tt-perf): the walk's time by kind, and the rest's by sender */
+        int k = kind >= 0 ? kind : ch == 1 ? (grid_of(tadr) >= 0 ? 3 + grid_of(tadr) : 6) : ch == 2 ? 7 : 8;
+        KH1WalkKind *c = &kh1_dma_wk[k];
+        c->n++;
+        c->us += d;
+        c->vu += kh1_vu1_us - vu0;
+        c->qw += walk_qw;
+        c->dqw += walk_dqw;
+        if (k >= 6) {
+            KH1WalkKind *s = wk_slot(kh1_dma_sender, k);
+            s->n++;
+            s->us += d;
+            s->vu += kh1_vu1_us - vu0;
+            s->qw += walk_qw;
+            s->dqw += walk_dqw;
+        }
     }
     kh1_dma_walk_ring_us += kh1_gsq_us_wait - w0;
     kh1_dma_walk_us += d;

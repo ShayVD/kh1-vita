@@ -110,6 +110,8 @@
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
 #include "platform/texcache.h"
+#include "common.h"
+#include "dmawalk.h" /* 2026-11-09: the walk by kind (host_clock_report) */
 const KH1TexCache *kh1_pipes_texcache_if(void);
 #include <time.h>
 extern u32 (*kh1_vu1_clock)(void);
@@ -158,6 +160,17 @@ static void host_clock_report(void) {
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
                    kh1_dma_b_n[0], kh1_dma_b_us[0] / 1000, kh1_dma_b_vu[0] / 1000, kh1_dma_b_n[1], kh1_dma_b_us[1] / 1000,
                    kh1_dma_b_vu[1] / 1000, kh1_dma_b_n[2], kh1_dma_b_us[2] / 1000, kh1_dma_b_vu[2] / 1000);
+            { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind */
+                static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
+                                                              "grid P3", "other VIF1", "GIF", "VIF0" };
+                int k;
+                printf("kh1-host: walk by kind (ms, VU1 ms in it, sends, KiB, DIRECT KiB):");
+                for (k = 0; k < KH1_WK_KINDS; k++)
+                    if (kh1_dma_wk[k].n)
+                        printf(" %s %u / %u / %u / %u / %u;", wn[k], kh1_dma_wk[k].us / 1000, kh1_dma_wk[k].vu / 1000,
+                               kh1_dma_wk[k].n, kh1_dma_wk[k].qw >> 6, kh1_dma_wk[k].dqw >> 6);
+                printf("\n");
+            }
         }
     }
     { /* 2026-11-02: natvb's cache (natdraw.h) */

@@ -1357,6 +1357,35 @@ static int watchdog(SceSize args, void *argp) {
                 gp0 = kh1_gsq_puts;
                 gb0 = kh1_gsq_put_bytes_n;
             }
+            { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind, then the other VIF1 and GIF sends by sender */
+                static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
+                                                              "grid P3", "other VIF1", "GIF", "VIF0" };
+                static KH1WalkKind w0[KH1_WK_KINDS];
+                KH1WalkKind t[KH1_WK_SENDERS];
+                char line[1400];
+                int len = snprintf(line, sizeof line, "kh1-vita: walk by kind (ms, VU1 ms in it, sends, KiB, DIRECT KiB):"), i, j, n;
+                for (i = 0; i < KH1_WK_KINDS; i++) {
+                    const KH1WalkKind *c = &kh1_dma_wk[i], *o = &w0[i];
+                    if (c->n != o->n)
+                        len += snprintf(line + len, sizeof line - len, " %s %u / %u / %u / %u / %u;", wn[i], (c->us - o->us) / 1000,
+                                        (c->vu - o->vu) / 1000, c->n - o->n, (c->qw - o->qw) >> 6, (c->dqw - o->dqw) >> 6);
+                    w0[i] = *c;
+                }
+                vlog("%s\n", line);
+                n = kh1_dma_wk_take(t, KH1_WK_SENDERS);
+                for (i = 1; i < n; i++) /* by time, the largest first */
+                    for (j = i; j > 0 && t[j].us > t[j - 1].us; j--) {
+                        KH1WalkKind x = t[j];
+                        t[j] = t[j - 1];
+                        t[j - 1] = x;
+                    }
+                len = snprintf(line, sizeof line, "kh1-vita: walk senders (other VIF1 / GIF; ms, VU1 ms, sends, KiB, DIRECT KiB):");
+                for (i = 0; i < n && i < 12 && len < (int)sizeof line - 100; i++)
+                    len += snprintf(line + len, sizeof line - len, " %08x %s %u / %u / %u / %u / %u;", t[i].who,
+                                    t[i].kind == KH1_WK_GIF ? "GIF" : "VIF1", t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6,
+                                    t[i].dqw >> 6);
+                vlog("%s\n", line);
+            }
         }
         /* session 143: the log's own cost (each line an sceIoWrite on the thread that prints it) and the sends
          * with a problem, whose tag lists only the first few print (dmawalk.h) */
