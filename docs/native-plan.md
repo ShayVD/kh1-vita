@@ -2494,6 +2494,92 @@ From vita-build.md: loading a save, the HUD's party portraits and panels are gar
 Menu's windows and text do not draw (the GPU path's 2D). These are renderer bugs, not missing code, but a
 playable port needs them fixed; they go to whichever thread has the 2D path at the time.
 
+*2026-11-08:* under vitaGL neither reproduces: the Load Menu's windows, text and slot list draw, and the HUD's
+portraits and panels are right (Vita3K, main 901f85fa). What the route sweep below found instead is in
+"Playthrough status".
+
+### Playthrough status (2026-11-08)
+
+A route sweep past the Dive, each route a pad script from the title (tests/host/pads/; the `_vita` ones for the
+Vita's own card, which has saves 01 and 07 too: the load list opens on the newest, 01 since the evening of
+2026-11-08, so they count DOWNs from there). Vita3K v0.2.1 on an M3 Mac, `renderer=native fps=1`, the user's saves;
+pictures from Vita3K window captures. Vita3K caps at 30 pictures/s in the field and is not a hardware proxy; the
+"pictures/s" column is pictures shown a second over the route's part, from kh1.log's watchdog lines.
+
+| Route (pad script) | Reaches its end | Pictures/s in Vita3K (main / this branch's build) | Open issues |
+| --- | --- | --- | --- |
+| Load a save from the title (load_en, tt_vita) | yes | title 52, Load Menu 40, field 24-29 | save names in kanji draw as blocks (below) |
+| Walk Traverse Town (tt_vita: save 07; gbx_en: the First District from the world map) | yes | 17 / 24-28 | after gb.x, back in tw01: 13 |
+| World map and Depart (wm_en, gbx_en) | yes | Select World **9 / 30**; Depart's load 1.5 / 28-30 | none seen |
+| Gummi flight (gummi_en) | yes, back in Agrabah | flight 20 (10-30), after it 29 | none seen |
+| Gummi editor, gb.x (gbx_en) | yes, Garage / Exit back to tw01 | menu **2.6 / 43** | none seen |
+| Summon (summon_en, Dumbo) | yes | 30 | none seen |
+| Shop and field menu (shop_en, shop_vita) | yes | shop 28; field menu 27-45 | **field menu background is noise** (below) |
+
+**Fixed: the Gummi programs ran on the interpreter in every vitaGL-era VPK.** census.py translates wm.x / gb.x's
+C0-C4 (P100-P104, vita-build.md "The world map's Gummi programs as C") only when it finds the two overlays in
+`$KH1_OVERLAYS` or out/overlays, and scripts/build_vpk.py's en flow never put them there (none of the worktrees'
+builds had them). The world map, Depart's load, the flights and the Gummi editor were VU1-bound again (the
+watchdog's `vu1:` 0.9-2.2 s a 2 s window with an empty `vu1 programs:` list). build_vpk.py now extracts only wm.x
+and gb.x from `--iso`, `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso into build/overlays-en and passes
+`KH1_OVERLAYS`; nothing from the disc goes into the VPK. Without an image it warns and builds as before, and
+build/reports/VERSION.json says which (`gummi_vu1_programs`). Not a renderer path, so no switch (`vu1trovl=0`
+still sends them to the interpreter).
+
+**Open: the field menu's background is noise (GS worker's code; for ggdrn).** shop_en.txt / shop_vita.txt at
+~12,600-13,100, or any save and START in the field (~3,900 with load_en + START at 3,500). On PS2 the menu shows the
+field shrunk behind it. Cause: opening the menu, src/screen/capture.c func_0010a3e8 draws the field into the slot
+capture (GS 0x3600, 256 x 192 CT24, packet D_002B6760) and reads it back with `PlatGsExecStoreImage` into
+D_002B6778; func_0010a470 loads it back into 0x3600 every menu frame (fdump=: `target_upload 256 x 192 ... into
+target 3`). host/null/gsimage.c's store reads the GS model, which the GPU renderer never writes, so it keeps stale
+memory, and every menu frame uploads that. The same store is in func_0010a058 (a 512 x 384 frame at 0x1A00, the
+fade's capture, loaded back by func_00109f88) and menubg.c func_0020a8f0 (two pixels for the gradient's colours),
+so those read stale bytes too. **Suggested fix**, in gsimage.c with a hook into the GPU thread: a store whose
+rectangle lies in a GPU target's pages either (a) flushes the frame's recording up to the store, waits for the GPU
+and reads the target back (vglGetTexDataPointer, resampled from the target's scale into the PS2 layout), or (b)
+cheaper for the two captures: records a GPU copy of the rectangle into a kept texture keyed by the store's
+destination, and a later `PlatGsExecLoadImage` from that same buffer and rectangle becomes a GPU copy into the
+target in place of the bytes' upload. (b) leaves func_0020a8f0's two pixels stale; (a) covers all three.
+
+**Open, small:**
+- The Load Menu's save names: saves 04-06 were written by the Japanese disc and carry kanji names in system.bin
+  (save 04 "最後の休息 [ショップ]"); the English patch's font draws the kanji as orange blocks (の, which it has, draws). Save 07, written by
+  the English run on the Vita, is "Accessory Shop". Probably the PS2 with the patch does the same: not checked.
+- tw01 after the Gummi editor ran at 13 pictures/s in Vita3K where the same room before it ran at 27; not looked into.
+
+**Hardware (PS Vita, 0.0.41, `renderer=native fps=1`, 2026-11-08 evening).** One route at a time with
+tools/vita/hw_run.sh, each `_vita` script first run in Vita3K on a copy of the Vita's card. Pictures/s from the
+watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write holds the game 4-6 s).
+
+| Route (pad script) | Reaches its end | Pictures/s on the Vita | Open issues |
+| --- | --- | --- | --- |
+| Load a save and walk (tt_vita: save 01, Destiny Islands) | yes, frame 7,000 | title 57, Load Menu 29, field 10-19 (walking 14), field menu 20 | none seen; the pictures right |
+| World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
+| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16) | slow: the field is CPU-bound (the `split:` lines, ~1.8 s of 2 s in the DMA walks) |
+| **Gummi flight (gummi_vita)** | **no: the app dies** | world map 21, Select World 18 | **crash after Depart into a flight** (below) |
+| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K) |
+| Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |
+| Shop and field menu (shop_vita) | yes | shop 12, field menu 18 | field menu background is noise, as in Vita3K |
+
+**Open: the app dies after Depart into a Gummi flight on the Vita (not in Vita3K).** gummi_vita.txt (save 06,
+Agrabah; the Save Menu's Gummi Ship; Select World "Warp Hole"; Normal Drive, Depart) three times, each with a
+psp2core dump: twice with the translated programs (last log lines at frames 7,409 and 7,672) and once with
+`vu1trovl=0` (frame 7,313, at the interpreter's ~1 frame/s), so P100-P104's translation is not the cause. Each time
+the last file loaded is worldmap/test/dc_6101.knm after gumi_manual_1.ev, wld_arrow.ev and music123.dat, and the
+log stops a few seconds later (the main thread's `frame N` lines are written at once, and no more come). Departing
+to Traverse Town (gbx_vita, shop_vita) passes through the same Select World and Depart without it. In every dump
+the main thread (KHDC00001) is stopped with reason 0x10006, not a data abort, at a different place each time:
+wm_00f3ba08 (nonmatchings/session141/wm/func_00f3ba08.c:23, just after a call returned), tr_100 (out/gen/vu1_tr.c),
+func_001d3710 (src/vm/vm_lib.c:2047); the port's other threads all sit in kernel waits, the game's threads 1 and 2
+on semaphores 2 and 3 as in every window before. So the process is killed while running ordinary code, not by a
+fault of its own; GPU_ACT_INFO is empty. Not yet known: what kills it (a GPU fault in the flight's first scenes
+the dump does not show, memory, or the system), and whether the flight's first frames ever draw. After the third crash
+every launch stopped at frame ~180 (the Disney logo) with no dump, the summon route that had passed included, so
+the Vita needs a restart before more runs; the two runs in that state (`natgummi=0`, one with `logbatch=0`) say
+nothing. Next steps, after a restart: the flight's first draws (the `natgummi=1` path, C0 / C1 runs drawn natively)
+with `natgummi=0`; a `shot=` at ~7,200 to see the last picture. Dumps: psp2core-1794178984, -1794180759 and
+-1794181442 (left in ux0:data on the Vita).
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
