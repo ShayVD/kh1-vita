@@ -1,7 +1,7 @@
 /* C for the hand-written assembly of src/asm/ (docs/vita-port-plan.md sections 2 and 5.1b), for
  * every port platform: functional versions read from the disassembly, not matching code.  The
  * two task switchers are in tasks.c; the VU0 packet builders of vu0_render_*.s and the GS upload
- * func_001aa1f8 are stubs that draw nothing until the renderer (section 2) takes their packets.
+ * func_001aa1f8 are in vu0r.c (2026-11-09).
  * Not part of the PS2 build (it lives outside src/). */
 #include "common.h"
 #include "platform/vu.h"
@@ -147,16 +147,6 @@ void func_0024ef88(void) {
     }
 }
 
-/* Stubs until the renderer (section 2).  func_001aa1f8 (rows, dbw, dbp, sync) uploads 16x16
- * images to GS memory through the scratchpad and DMA channel 2; the six model packet builders
- * opdma.c's func_001aaf88 picks and keshptail's func_001b8198 return the new packet end, so
- * returning the current one (D_00616224) draws nothing. */
-extern u8 *D_00616224;
-s32 func_001aa1f8(s32 rows, u8 dbw, u16 dbp, s32 sync) { return 0; }
-u8 *func_001ab0e0(void *m, void *p) { return D_00616224; }
-u8 *func_001ae010(void *m, void *p) { return D_00616224; }
-u8 *func_001afac0(void *m, void *p) { return D_00616224; }
-u8 *func_001b1ab8(void *m, void *p) { return D_00616224; }
-u8 *func_001b3870(void *m, void *p) { return D_00616224; }
-u8 *func_001b6910(void *m, void *p) { return D_00616224; }
-u8 *func_001b8198(void *src, void *p, s32 n) { return D_00616224; }
+/* func_001aa1f8 (the 16 x 16 image loads), the six model packet builders opdma.c's func_001aaf88 picks and
+ * keshptail's func_001b8198 are in host/port/vu0r.c (2026-11-09; the builders' C is their translation,
+ * out/gen/vu0r_tr.c). */

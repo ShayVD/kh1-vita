@@ -205,6 +205,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
     qemu-arm "$W/gsfast_arm" up > "$W/gsfast_arm.log" || { cat "$W/gsfast_arm.log"; exit 1; }
     tail -n 1 "$W/gsfast_arm.log"
   fi
+  # 2026-11-09: the VU0 packet builders' translator (tools/host/vu0r_translate.py) on its hand-written fixture
+  python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/fixture_tr.c" --func func_00100000 \
+      "$ROOT/tests/host/vu0r/fixture.s" 2 "$ROOT/tests/host/vu0r/data.s" > /dev/null
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -I"$ROOT/host/port" -I"$W" -o "$W/vu0r_test" "$ROOT/tests/host/vu0r_test.c" "$ROOT/host/port/vu0.c" -lm
+  "$W/vu0r_test" > "$W/vu0r.log" || { cat "$W/vu0r.log"; exit 1; }
+  tail -n 1 "$W/vu0r.log"
   # the GS register file it feeds (host/null/gsregs.c, session 79)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsregs_test" \
       "$ROOT/tests/host/gsregs_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"

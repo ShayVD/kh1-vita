@@ -193,6 +193,7 @@ typedef struct {
     u32 in_skin;       /* 2026-11-01: in_v is KH1GpuVertSk's (kh1_cmd_native_skin); 2026-11-07: 2 KH1GpuVertSk4's */
     const u16 *in_xi;  /* 2026-11-02: in_v is natvb's, these in_n indices into it (kh1_cmd_native_vb) */
     u32 in_home;       /* 2026-11-02: and its matrices go at u_m[in_home ..] (the entry's home) */
+    const u32 *in_xj;  /* 2026-11-09 (natbjoin): in_v is natvb's, these in_n 32-bit indices into it (kh1_cmd_native_bj) */
     u8 in_same;        /* 2026-11-06 (natvbmap): the caller's word that this cached run's matrices are those of the draw its
                         * last kh1_cmd_native_vb made or joined, which is still the list's last command: it joins with no
                         * matrices of its own (pipes.c, P0's batches of one op) */
@@ -284,6 +285,12 @@ extern u32 kh1_cmd_natjcb_hits, kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cm
     kh1_cmd_natjcb_bad, kh1_cmd_natjcb_noroom;
 int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const u32 *const *sp, const u32 *sn,
                       u32 nsg, const f32 *mats, u32 nmat, u32 cull0, u32 cull1, u32 skin, u32 *draws, u32 *tris);
+/* 2026-11-09 (natbjoin, host/null/pipes.c r_nat_chain): a renderer B chain's cached runs joined ahead of time: n 32-bit
+ * indices xj (CPU memory, counting vertices of the entry's size from xv, as a joined draw's with natvbrel=1) copied into
+ * the ring as one joined draw's (KH1Cmd.xi32), the chain's matrices at u_m[home ..] (nmat of them, unread slots zero).
+ * It never joins the draw before it, and later cached runs may join it as they join a joined draw.  1 when drawn */
+int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u32 *xj, u32 n,
+                      const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin);
 extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join as above; 0 a draw each */
 extern u32 kh1_cmd_natvb_joins; /* cached runs joined so far */
 extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw just before; another cull mode, state,

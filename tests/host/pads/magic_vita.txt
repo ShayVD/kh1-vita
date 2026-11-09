@@ -1,0 +1,60 @@
+# magic_vita.txt (2026-11-09, vu0-effects): summon_vita.txt's way into End of the World (the Vita card's save 05),
+# then magic from the command menu, so the VU0 packet builders' effects (host/port/vu0r.c) are seen: DOWN to
+# Magic, CIRCLE opens it, CIRCLE casts the first spell (Fire); then DOWN once more in the list for the second
+# (Blizzard).  Each cast is followed by the camera turned toward it (L2).  On the Vita / Vita3K:
+#   VITA_IP=... PAD=tests/host/pads/magic_vita.txt tools/vita/hw_run.sh OUT 1800 frames=6000 renderer=native fps=1
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2450 DOWN
+2452 -
+2600 DOWN
+2602 -
+2750 DOWN
+2752 -
+2900 CIRCLE
+2902 -
+3200 CIRCLE
+3202 -
+3300 - 128 128 128 0
+3500 -
+3800 DOWN
+3806 -
+3860 CIRCLE
+3866 -
+3920 CIRCLE
+3926 -
+3990 - 128 128 255 128
+4010 -
+4300 DOWN
+4306 -
+4360 CIRCLE
+4366 -
+4420 CIRCLE
+4426 -
+4800 DOWN
+4806 -
+4860 CIRCLE
+4866 -
+4920 DOWN
+4926 -
+4980 CIRCLE
+4986 -
+5040 - 128 128 0 128
+5060 -
+5400 DOWN
+5406 -
+5460 CIRCLE
+5466 -
+5520 DOWN
+5526 -
+5580 CIRCLE
+5586 -

@@ -334,6 +334,43 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     if (c->samples && c->samples - 1 == p->tgt) p->feedback = 1;
     /* 2026-11-02: a cached native draw (kh1_cmd_native_vb, a command of its own) reads natvb's memory, unless the wide
      * view's s must be scaled (wtex): then its triangles are copied into the ring as an uncached run's */
+    if (src == KH1_BEV_NEW && r->in_xj && !c->prims) { /* 2026-11-09 (natbjoin): a chain's joined indices, as vb_join's */
+        const u32 vs = sk_stride(r->in_skin);
+        if (!c->wtex) {
+            u32 *o = (u32 *)kh1_ring_alloc(&r->vring, n * 4u, (u32)sizeof(KH1GpuVert));
+            c->xv = v;
+            c->xi = 0;
+            if (!o) {
+                c->lost = 1;
+            } else {
+                memcpy(o, r->in_xj, n * 4u);
+                c->v0 = (u32)((u8 *)o - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
+                c->xi32 = 1;
+            }
+            c->hasv = 1;
+            c->nv = n;
+            c->prims = 1;
+            return;
+        }
+        at = (u8 *)kh1_ring_alloc(&r->vring, n * vs, (u32)sizeof(KH1GpuVert));
+        if (!at) {
+            c->lost = 1;
+        } else {
+            u32 lw = d->tex0_lo >> 26 & 15, i;
+            f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
+            for (i = 0; i < n; i++) {
+                u8 *o = at + i * vs;
+                f32 *sp = (f32 *)(void *)(o + (vs == (u32)sizeof(KH1GpuVert) ? 12 : 16));
+                memcpy(o, (const u8 *)v + r->in_xj[i] * vs, vs);
+                *sp *= kk;
+            }
+            c->hasv = 1;
+            c->v0 = (u32)(at - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
+        }
+        c->nv = n;
+        c->prims = 1;
+        return;
+    }
     if (src == KH1_BEV_NEW && r->in_xi && !c->prims) {
         const u32 vs = sk_stride(r->in_skin); /* (2026-11-07: a GPU-skinned entry's vertices are bigger) */
         if (!c->wtex) {
@@ -1263,6 +1300,18 @@ static void jb_close(KH1CmdRec *r) {
     kh1_cmd_natjc_entries = jc_n;
 }
 
+int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u32 *xj, u32 n,
+                      const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
+    int drawn;
+    if (!n || !xj || home + nmat > KH1_NAT_MATS || skin > 2) return 0;
+    if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
+    r->in_xj = xj;
+    r->in_home = home;
+    drawn = native(r, d, p, (const KH1GpuVert *)xv, n, mats, nmat, cull, skin);
+    r->in_xj = 0;
+    r->in_home = 0;
+    return drawn;
+}
 /* 2026-11-03: the native draw's time by part, when the caller times it (host/null/pipes.c nt_mark: 4 the join tests and
  * joins, 5 the batcher and a new command, 6 the matrices); 0, nothing timed */
 void (*kh1_cmd_mark)(int part);
@@ -1283,8 +1332,9 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
         for (i = 0; i < 2; i++) nd.pipe[i].shader.lin = 1;
         d = &nd;
     }
-    if (r->in_xi ? kh1_cmd_natvbjoin && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
-                 : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
+    if (r->in_xj ? 0 /* (natbjoin: a chain's draw is a command of its own) */
+        : r->in_xi ? kh1_cmd_natvbjoin && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
+                   : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
         CMD_MARK(4);
         return 1;
     }
