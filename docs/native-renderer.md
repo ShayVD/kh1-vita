@@ -463,6 +463,16 @@ the 84 pictures are identical (Select World and the take-off); the 23 in the fli
 their pixels, ~98% of those by 1-3 levels (the GPU's interpolation and clipping against the GS's), ~1% by more than 32
 (edges); side by side the pictures look the same.
 
+## C3 as native draws (2026-11-09, `natgummi3`)
+
+C3 (P103, wm.x's program 3) is C0 without the clipper: the same batch layout, lighting and facing test on a fan's first
+triangle, with every position projected on the CPU (no guard box) and the batch kicked once with its textures' qwords
+inline. `nd_gum(pc, 3)` (host/port/vu1_draw.h) hands it over as C0's P0 payloads: routines a2 / 105 (untextured) and
+b8 / 10d (textured, q the ST's z), the run's GIF tag giving a fan, strip or list (natdraw.h's flags); runs from 02c or
+the idle PC 0a0, the set-up from 000 stays translated. config `natgummi3=0` (host `KH1_HOST_NATGUMMI3=0`) runs the
+program. `KH1_HOST_NATCHECK=1` compares each run's payload triangles with the program's own kick (`nd_gum3_check`).
+Numbers, the check's and the Vita's: native-plan.md "The Gummi flight on the Vita".
+
 ## P2 / P3: the fogged map and its translucent layer (0.0.27, `natp23`)
 
 P2 is P0 with the GS's fog per vertex, and P3 is P2 for mesh B: the translucent second layer of the map's cells
