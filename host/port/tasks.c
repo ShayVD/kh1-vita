@@ -5,6 +5,7 @@
  * The Vita has no ucontext: there the same four calls (save / switch / make / jump) become
  * a small ARM switch or kernel threads.  Not part of the PS2 build (it lives outside src/). */
 #define _GNU_SOURCE
+#include <stdio.h>
 #include <stdlib.h>
 #include <ucontext.h>
 #include "common.h"
@@ -17,8 +18,12 @@
 #define W(p, off) (*(s32 *)((u8 *)(p) + (off)))
 
 static void *task_stack(void **slot) {
-    if (*slot == 0)
+    static s32 made;
+    if (*slot == 0) {
         *slot = kh1_costack_alloc(TASK_STACK);
+        /* one line a stack: the pool (main.c, 12 MiB) holds 48 with the threads' */
+        printf("kh1-port: task stack %d made\n", ++made);
+    }
     if (*slot == 0)
         abort();
     return *slot;
@@ -47,16 +52,61 @@ typedef struct {
 } SaCo;
 static SaCo sa_co[SA_MAX];
 
+/* The live groups: sa_task.c's D_00669A18 (src/data/bss_0066.c), each a Task block whose +0xC is its first
+ * context and +0x18 its count; func_0024b5c8 frees a block and clears its entry. */
+extern s32 D_00669A18[8];
+
+static s32 sa_ctx_live(const u8 *ctx) {
+    s32 g;
+    for (g = 0; g < 8; g++) {
+        const u8 *t = (const u8 *)D_00669A18[g], *lo;
+        if (t == 0) continue;
+        lo = (const u8 *)W(t, 0xC);
+        if (ctx >= lo && ctx < lo + W(t, 0x18) * SA_STRIDE) return 1;
+    }
+    return 0;
+}
+
+/* 2026-11-09 (the Gummi flight's crash on the Vita): sa_task.c mallocs a group's block for each scene
+ * (func_0024b958) and frees it after, so the next group's contexts sit at new addresses.  Keyed by address,
+ * every one took a new SaCo and a new TASK_STACK, never given back: the world map, Depart and the flight
+ * used up the main stack's 12 MiB pool (48 stacks), the next stack was malloc'd and the kernel stopped the
+ * app at its first system call from it (stop reason 0x10006, no log; Vita3K does not check).  A context
+ * whose group is gone gives its SaCo, stack included, to the next new context. */
+static s32 sa_reclaim(void) {
+    s32 i, n = 0;
+    const u8 *sp = (const u8 *)&n;
+    for (i = 0; i < SA_MAX; i++)
+        if (sa_co[i].ctx != 0 && !sa_ctx_live(sa_co[i].ctx) &&
+            !(sa_co[i].stack && sp >= (const u8 *)sa_co[i].stack && sp < (const u8 *)sa_co[i].stack + TASK_STACK)) {
+            sa_co[i].ctx = 0;
+            n++;
+        }
+    return n;
+}
+
+static SaCo *sa_take(u8 *ctx) {
+    s32 i, k = -1;
+    for (i = 0; i < SA_MAX; i++)
+        if (sa_co[i].ctx == 0) {
+            if (sa_co[i].stack != 0) { k = i; break; } /* a free one that has a stack first */
+            if (k < 0) k = i;
+        }
+    if (k < 0) return 0;
+    sa_co[k].ctx = ctx;
+    sa_co[k].back = 0;
+    return &sa_co[k];
+}
+
 static SaCo *sa_find(u8 *ctx) {
     s32 i;
+    SaCo *co;
     for (i = 0; i < SA_MAX; i++)
         if (sa_co[i].ctx == ctx)
             return &sa_co[i];
-    for (i = 0; i < SA_MAX; i++)
-        if (sa_co[i].ctx == 0) {
-            sa_co[i].ctx = ctx;
-            return &sa_co[i];
-        }
+    sa_reclaim();
+    if ((co = sa_take(ctx)) != 0)
+        return co;
     abort();
     return 0;
 }

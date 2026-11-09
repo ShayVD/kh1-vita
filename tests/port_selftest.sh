@@ -111,6 +111,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_test" "$ROOT/tests/host/bytesame_test.c"
   "$W/bytesame_test" > "$W/bytesame.log" || { cat "$W/bytesame.log"; exit 1; }
   tail -n 1 "$W/bytesame.log"
+  # 2026-11-09: sa_task contexts give their stacks back when their group is freed (host/port/tasks.c; the Gummi
+  # flight's crash on the Vita)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/satask_test" "$ROOT/tests/host/satask_test.c"
+  "$W/satask_test" > "$W/satask.log" || { cat "$W/satask.log"; exit 1; }
+  tail -n 1 "$W/satask.log"
   # session 141: VIF1's data path in blocks (host/port/vu1.c) against the word-at-a-time reader it replaced
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1feed_test" "$ROOT/tests/host/vu1feed_test.c" -lm
   "$W/vu1feed_test" > "$W/vu1feed.log" || { cat "$W/vu1feed.log"; exit 1; }
