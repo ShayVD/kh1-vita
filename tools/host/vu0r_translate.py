@@ -737,13 +737,16 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--root", default=".")
     ap.add_argument("--stats", action="store_true")
+    ap.add_argument("--func", nargs=4, metavar=("NAME", "ASM", "NARGS", "DATA"),
+                    help="translate this one function instead (tests/host/vu0r_test.c's fixture)")
     a = ap.parse_args()
     asm = os.path.join(a.root, "src", "asm")
-    jtabs = load_jtables(os.path.join(a.root, "src", "data", "data_0048.s"))
+    jtabs = load_jtables(os.path.join(a.root, "src", "data", "data_0048.s") if not a.func else a.func[3])
+    funcs = FUNCS if not a.func else [(a.func[0], os.path.abspath(a.func[1]), int(a.func[2]))]
     syms = set()
     parts = []
     total = 0
-    for name, f, nargs in FUNCS:
+    for name, f, nargs in funcs:
         insns = load_func(os.path.join(asm, f), name)
         fn = Fn(name, insns, nargs, jtabs, syms)
         try:
@@ -766,7 +769,7 @@ def main():
     text = "\n".join(hdr + [""] + ["\n".join(p) + "\n" for p in parts])
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     open(a.out, "w").write(text)
-    print("vu0r_translate: %d functions, %d instructions -> %s" % (len(FUNCS), total, a.out))
+    print("vu0r_translate: %d functions, %d instructions -> %s" % (len(funcs), total, a.out))
 
 
 if __name__ == "__main__":
