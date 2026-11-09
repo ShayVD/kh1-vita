@@ -1805,6 +1805,66 @@ Sora on the shield's pedestal at (-500, -300), the floor breaking at frame 11,29
 - Merged origin/main (PR #24, stage 5 per-draw): dmawalk.c's `bc_check_post(tadr, 0/1)`, tests/host/vu1_none.c's
   natgrid stubs with `none()`, tools/vita/build.py's `ovr` directory.
 
+### Destiny Islands at 30: the plan revised (2026-11-08, after 0.0.50 and the merge of stage 5's natone and stage 9)
+
+**Where the room stands.** The Destiny Islands room (`dh00_03`) runs 11-16 pictures/s; 30 needs every thread under
+~33 ms a picture. Per picture, from the 0.0.45-0.0.48 windows (the view the 0.0.50 start gives is the heavy one, ~1,380
+map batches a picture):
+
+| thread | ms a picture now | where (ms a 2 s window, ~22-32 pictures) |
+|---|---|---|
+| game | 55-80 | DMA walks 1,130-1,235 (P0 grid 440-476, P3 grid 177-283, renderer B mesh ~250, the rest), the game's code 630-820 |
+| GPU | 50-75 | recording 1,500-1,700 (r_nat_dir ~370, r_nat_dend ~250, joins ~270, batcher ~130), the submit ~880 (13,700-14,200 draws at ~24 us in vitaGL, transfers ~260) |
+| GS worker | 45-60 | texture lookups ~380 (280 of it 15 decodes), w_block ~570 (2.3 M image qwords, nearly all the same bytes), w_native_dir ~190, w_load ~150 |
+
+So the game and GPU threads need about half off and the worker about a third; no one stage does that. What the
+merged stages give: natone (renderer B's mesh chains as one hand-off: -2 to -4 % game thread, -20 % P13 on the Vita)
+and stage 9's overrides (-30 ms a window of game code) apply to the room as they are; neither touches its biggest
+items, the map and the draws.
+
+**What came from main and is reused.**
+- **natone's pattern** (stage 5, vu1.c `kh1_vu1_bdraw`): a whole chain checked once and handed over as one op, with a
+  check mode (`natone=2`) that compares it against the per-packet path. The map's cells are the same problem one level
+  down: the plan below does to a cell what natone did to a chain, with the same kind of check mode.
+- **stage 9's tools**: pcprof (`KH1_HOST_PCPROF`) now runs on the room itself, through the host's Destiny Islands jump
+  (`KH1_HOST_WARP=runtime/di_start.sav` with tests/host/pads/di_jump.txt, the PT-BR build `--cflags=-DKH1_LANG_PTBR`),
+  and the override table (host/ovr) takes what it finds.
+- **The MPG compare skipped** (natone) and natone's counters: already on; the 0.0.50 log shows their share in the room.
+
+**The plan, in order** (each behind a switch with the old path as the reference, each with a host test that compares):
+
+1. **Measure the fixed scenario (0.0.50, the user's run now).** The same start every time: the room's windows after the
+   jump are the baseline for every step below. Read: the decodes' count and texels (`texture cache's get by path`),
+   natone's chains, the grid lines, the threads.
+2. **Game thread, the map's cells as units (stage 6 phase 2b).** A replayed cell still pays, per batch, natvbmap's
+   lookup, its sampled hash of four unpacks and a payload of its own: ~15 us x ~1,400 batches a picture. The cell's own
+   hash already covers its words, so a kept cell holds its batches' entries directly (pinned with their generation, as
+   natone holds a chain's), checks the cell once, and writes one payload a texture run from that list. Expected: the
+   P0 grid 440-476 -> ~120-150 ms a window, and fewer payloads for the worker and the GPU thread. Check mode as natone=2.
+3. **Game thread, P3's cells replayed too.** natvb3 makes P3's batches entries, so the P3 chain can be replayed as P0's
+   is (natgrid kind 2), the near-plane test per cell box first, per batch box second (natvb3's own). Expected: 177-283
+   -> ~60 ms.
+4. **GPU thread, the native draws straight to GXM (stage 1b, a vitaGL fork branch).** vitaGL spends ~24 us a draw:
+   the vertex program patched again, the attribute descriptors rebuilt, the whole u_m[128] copied on every uniform
+   change (it is built without `HAVE_VERTEX_LAYOUT_CACHE`, and its `glDrawElementsBaseVertex` does not apply the base).
+   A small fork API for the cached draws (a pre-patched vertex program per variant, the stream base per draw, the index
+   buffer, a uniform block of the draw's own nmat rows, then sceGxmDraw) inside vitaGL's scene, its state marked dirty
+   after. Expected: ~-250 ms a window of submit, and attrfast's question goes away. Tested by the host's GXM hashes and
+   natvbcheck.
+5. **GS worker, the decodes.** From the 0.0.50 numbers: large textures (decode straight into the slot, no scratch copy
+   and second pass) or textures that change (the water's animation: only the changed blocks converted). Expected: most
+   of the 280 ms.
+6. **GS worker, the image stream (stage 4).** ~2.3 M image qwords a window are the same bytes sent again; textures keyed
+   by their source in EE memory stop the compares. Expected: -300 to -400 ms a window.
+7. **Game code (stage 9 continued).** pcprof on the room (step 1's host run) ranks the room's own functions (the grid's
+   visibility, func_00107548 / func_00107c48; the models' draw lists; the islanders' skeletons) for overrides.
+8. **Then stage 7** (the worker retired), once 4-6 leave it little.
+
+**What to expect, plainly.** Steps 2-6 together are estimated at about -0.6 s a window on the game thread, -0.5 s on the
+GPU thread and -0.6 s on the worker: the heavy view from ~11-14 to ~20 pictures/s, the room's lighter views near 30. The
+heavy view at a steady 30 needs step 7 and stage 7 too. Steps 2 and 4 are the largest and independent (game thread,
+GPU thread), so they go first, 5 as soon as the 0.0.50 log gives the decodes' sizes.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
