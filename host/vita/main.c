@@ -305,7 +305,8 @@ void kh1_null_image(int seg, unsigned long lo, u32 size); /* host/null/plat_null
  * 2026-11-04: 16 MiB (was 8): every thread and task slot keeps a 0x40000 stack, and by gb.x (the Gummi
  * editor) the route from a save had taken 17 (2 threads, wm.x's 10 task contexts, gb.x's 5), past the
  * 4 MiB pool; the next was malloc'd and the kernel stopped the app on hardware ~700 frames into gb.x
- * (stop reason 0x10006, Vita3K ran on).  12 MiB holds 48 */
+ * (stop reason 0x10006, Vita3K ran on).  12 MiB holds 48.  2026-11-09: a Gummi flight runs ~140 task.c tasks
+ * at once, so task.c's small slots now take 16 KiB each and sa_task contexts give theirs back (host/port/tasks.c) */
 #define MAIN_OWN (4 * 1024 * 1024)
 VPK_PROCESS_PARAMS(160 * 1024 * 1024, 16 * 1024 * 1024); /* newlib's heap, the main thread's stack */
 static u32 costack_bytes;
