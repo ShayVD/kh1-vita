@@ -2314,7 +2314,8 @@ the set-up runs from 000); every 31st run from Select World to frame 7,450: P100
 a Vita (P18 was 67% under qemu, -36% on hardware).
 
 On the map ~30-40% of C0's pairs are batches that reach the polygon clipper, so the clipping path is worth having
-native; C3 (P103) is rare on this route and stays translated.
+native; C3 (P103) is rare on this route and stays translated. (2026-11-09: in the Warp Hole flight C3 is most of the 3D;
+it is a native draw now too, native-renderer.md "C3 as native draws".)
 
 **Hardware** (the user's hand-played run, 2026-11-04, this branch's VPK, the user's config with `renderer=native`; save
 point, Gummi Ship, Select World, the flight to Traverse Town; windows ~2.15 s):

@@ -1639,6 +1639,95 @@ The GPU thread (~1.75-1.78 s) is unchanged and still the limit. Every run reache
   - the draw list's PATH2 images (func_00106b98, 3.4 MB of DIRECT a window, 41 ms), which a DIRECT form of gifref could
     take.
 
+### The Gummi flight on the Vita: C3 native, masked unpacks (2026-11-09, 0.0.49)
+
+After PR #28 the flight ran to its end on the Vita at a median 6.5 pictures/s (Vita3K ~20). This section is the
+profile, the two changes on our side and the A/B. Route: tests/host/pads/gummi_vita.txt (save 06, Agrabah, the Gummi
+Ship, Warp Hole, Normal Drive, Depart), `renderer=native fps=1`, through tools/vita/hw_run.sh. Figures are medians of
+the 2 s windows over the flight, frames 7,150-10,000.
+
+**The limit is the game thread, and in it the Gummi program C3 (P103).** The 0.0.45 run (natgummi3 did not exist) and
+the same windows on 0.0.49 with `natgummi3=0`:
+
+| ms a 2 s window | 0.0.49, natgummi3=0 |
+| --- | --- |
+| game thread | 1,793 (of it the DMA walks 1,865: VU1 programs 1,163, the walk's feed 557) |
+| P103 (C3, translated) | 1,007: ~10,300 runs, ~24.6 M pairs, ~40 ns a pair |
+| P100 / P101 (C0 / C1, natgummi since 0.0.2x) | ~50 / ~90 (their parse) |
+| GPU thread | 1,369 |
+| GS worker | 1,122 (none of it waiting on the game) |
+
+C3 is the flight's unclipped program: natgummi (native-renderer.md "The Gummi engine") had made C0 / C1 native draws,
+and vita-build.md noted C3 as "rare on this route" (the world map's); in the Warp Hole it is most of the 3D. Not
+ggdrn's (no GS worker or P0 / P2 / P3 / P4 / P12 / P14 time in it).
+
+**Change 1: C3 as native draws (`natgummi3=1`, the default; host `KH1_HOST_NATGUMMI3`).** C3's microcode (wm.x's
+program 3, 278 pairs) is C0 without the clipper: the same batch (header, groups, the UV slot, a texture's two qwords
+inline, runs with their GIF tag, index qwords for position / normal / ST / multiplier), the same lighting and the
+same facing test on each fan's first triangle; it projects every position on the CPU with no guard box and kicks the
+batch once. vu1_draw.h `nd_gum(pc, 3)` hands it over as P0 payloads exactly as C0's: routines a2 / 105 (untextured,
+tags with regs NOP, RGBAQ, XYZF2) and b8 / 10d (textured; q is the ST's z, which the program multiplies by Q too); the
+run's tag gives the primitive (fans on this route; strips and lists are handled, anything else is given back). The
+set-up run from 000 stays translated. Watchdog line `natgummi3=`: runs drawn, given back by reason. On the Vita every
+batch run was drawn natively (0 given back).
+
+**Check (host).** `KH1_HOST_NATCHECK=1` now covers C3 (vu1_draw.h `nd_gum3_check`): nd_gum's payloads and texture
+kicks are caught, the program runs from the same state with its kick caught (and passed on: the picture is the
+program's), and each run's triangles are compared: the program's fans from its GIF packets, the payload's by
+natdraw.c's rule through its matrix; matched in any order within the run (the same corners within 1/8 pixel and the
+same attributes first), then colour and, with TME, S / Q and T / Q within 1 in 10^4. gummi_en.txt to frame 8,400
+(`KH1_HOST_TRACE=2 KH1_HOST_VU1=1`): 360,000 C3 runs (76,884 of them the set-up runs from 000), **texture kicks
+134,172, 0 differ; triangles drawn by both 4,638,422**; the program only 37,545 (one of them a pixel or more) and another colour / ST 1,285 (none a pixel or
+more): slivers whose facing or corner pairing comes down to rounding; native only 151,568 (118,747 with no area; the rest the second triangles of fans the program
+drops on the first one's facing, which the GPU culls per triangle).
+
+**Change 2: masked 32-bit unpacks a qword at a time (`upkmask=1`, the default; host `KH1_HOST_UPKMASK`).** With C3
+native the game thread was still full (1,752 ms). A new watchdog line, `VIF1 data by code`, splits VIF1's data words by
+the VIF code they belong to and the way they went in (held for a native parse, unpacked at once, gathered in pieces,
+word by word; 1 in 8 timed), and the held unpacks written late. In the flight (0.0.491):
+
+| VIF1 data | ms a window |
+| --- | --- |
+| code 0x78 (UNPACK V3-32 with the mask bit: the positions, w from STROW), ~3 M words at once | **~580** |
+| held unpacks written late (V4-32 / V4-8 for the Gummi programs, which are no natchain readers) | ~190 |
+| 0x6c / 0x6e / MPG / STROW | ~150 |
+
+A masked unpack skipped unpack_fast and went element by element through elem(): ~600 ns a qword. vu1.c
+`unpack_mfast` takes V1-V4-32 with the mask bit, MODE 0 and no filling (CL >= WL), all its words there, and writes a
+qword at a time with each field's mask picked once per cycle row (the element, STROW, STCOL or left); a V3's last w,
+the stream's next word, reads 0 past its end as elem() does. `upkmask=2` runs both from the same VU memory and compares
+all of it: gummi_en.txt to frame 8,400, **520,000 masked unpacks, 0 differ**. So the VU memory, the runs and the
+pictures are those of the old path.
+
+**The A/B on the Vita** (one VPK, config.txt only; gummi_vita.txt to frame 11,200; the flight and back in Agrabah, P18
+and the field again from frame ~10,860, in every run):
+
+All on the final 0.0.49, config.txt only, one run each but the defaults (three runs, the same medians):
+
+| ms a 2 s window (medians) | natgummi3=0 upkmask=0 (as 0.0.47) | natgummi3=1 upkmask=0 | **natgummi3=1 upkmask=1 (the defaults)** |
+| --- | --- | --- | --- |
+| **pictures/s** | **6.5** (mean 7.2) | **9.0** (mean 9.9) | **11.0** (mean 12.1; 11.0 / 11.0 / 11.0) |
+| game thread | 1,785 | 1,770 | 1,806-1,822 |
+| DMA walks (VU1 in them) | 1,865 | 1,796 | 1,737-1,749 |
+| VU1 programs | 1,125 | 725 | 869-897 |
+| P103 | 994 (10,000 runs, 24.3 M pairs) | 505 (14,050 runs drawn natively: the parse) | 595-624 (17,000-17,400 runs) |
+| VIF1 code 0x78 (masked V3-32) | 423 | 625 | 325 |
+| held unpacks written late | 125 | 187 | 216-221 |
+| GPU thread | 1,388 | 1,255 | 1,450-1,458 |
+| GS worker | 1,106 | 702 | 804-810 |
+
+The game thread stays full because each faster frame asks for its batches again: C3 runs went from 10,000 to ~17,200
+a window, the time per picture from ~275 ms to ~165 ms of the game thread. The flight reaches its end and returns to
+Agrabah (P18 and the field from frame ~10,860) in every run; no "ran past the end of its stack" or stack-pool line.
+
+**Left, for later (ours):** the game thread is still the limit (~1.8 s), the GPU thread next (~1.45 s, ~1.85 s of
+recording wall time). On the game thread: the C3 / C0 / C1 parse (~35 us a run, ~0.6 s a window at ~17,000 C3 runs);
+code 0x78 still ~325 ms (the fast path is scalar C: a NEON form, or the parse reading the positions from the chain);
+the held unpacks written late (~220 ms; nd_gum as a natchain reader would drop them, but it reads VU memory at random,
+so it needs a map from a VU address to its held unpack). On the GPU thread: C3's fans as one draw a batch (their
+records joined). **Nothing here is ggdrn's**: the GS worker is ~0.8 s a window in the flight and the game never waits
+for it there.
+
 ### Renderer B's chains joined on the GPU thread: natbjoin (2026-11-09, 0.0.48)
 
 "Renderer B's share" above: natone hands a kept mesh chain over as one GS queue op, but the GPU thread still took its
@@ -2533,7 +2622,7 @@ watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write hol
 | Load a save and walk (tt_vita: save 01, Destiny Islands) | yes, frame 7,000 | title 57, Load Menu 29, field 10-19 (walking 14), field menu 20 | none seen; the pictures right |
 | World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
 | Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3; 0.0.48 (natbjoin): 14.1 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
-| Gummi flight (gummi_vita) | 0.0.41: no, the app died; **0.0.45: yes**, the flight and back in Agrabah to 16,200 | world map 21-31, Select World 18, the flight 6.5 (0-30), Agrabah after it 14 | fixed: the coroutine stacks (below); the flight is slow |
+| Gummi flight (gummi_vita) | 0.0.41: no, the app died; **0.0.45: yes**, the flight and back in Agrabah to 16,200 | world map 21-31, Select World 18, the flight 6.5 (0-30), Agrabah after it 14; **0.0.49: the flight 11.0** | fixed: the coroutine stacks (below); the flight: C3 native and masked unpacks ("The Gummi flight on the Vita") |
 | Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below) |
 | Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |
 | Shop and field menu (shop_vita) | yes | shop 12, field menu 18 | field menu background is noise, as in Vita3K |
@@ -2561,7 +2650,7 @@ Painted stacks (a Vita3K run of gummi_en) went no deeper than 4.6 KiB in any tas
   the old code aborts out of SaCo slots).
 On the Vita (0.0.45, gummi_vita, `renderer=native fps=1`): title, Agrabah, the world map, the flight (frames
 ~7,100-10,600) and back in Agrabah (al08.ard at 10,668), to 16,200 with no dump; 146 task stacks, 4,256 KiB in all.
-The flight runs at a median 6.5 pictures/s there (Vita3K ~20): not looked into. After a crash like these the Vita
+The flight ran at a median 6.5 pictures/s there (Vita3K ~20); 0.0.49: 11.0 ("The Gummi flight on the Vita"). After a crash like these the Vita
 stopped every launch at frame ~180 (the Disney logo) until it was restarted (seen twice).
 
 **Open: tw01 after gb.x is native P0 / P4 drawing one view wrong (stage 3; for ggdrn).** The "5 on the Vita, 13 in
@@ -2728,7 +2817,9 @@ The builders cost the game thread ~430 ms a window there (func_001b3870 ~970 cal
 ~3,000 scratchpad blocks sent on channel 2 by register), which makes the game thread the limit (the GS worker's wait drops
 from 199 ms to 0): -15 % pictures a second in that scene. 0 bad DMA sends, no `kh1-vu0r:` warning, both runs to
 frame 7,000. The Dive on the Vita (dive_en.txt, 0.0.51) to frame 17,000: 0 bad DMA sends, no warnings,
-func_001b8198 ~108,000 calls, func_001b6910 ~20,000, func_001b3870 ~18,000.
+func_001b8198 ~108,000 calls, func_001b6910 ~20,000, func_001b3870 ~18,000. The other routes on the Vita (0.0.51), each to its
+end with 0 bad DMA sends and no warnings: tt_vita.txt to 7,000 (func_001b8198 ~131,000, func_001b3870 ~48,000),
+summon_vita.txt to 5,600 (~149,000 / ~60,000), shop_vita.txt to 9,000 (~109,000 / ~27,000).
 
 **The host** (out/host/kh1-host, magic_en.txt to 5,200 with `KH1_HOST_VU0R=0xff` and `0`): the same builders run
 (func_001b8198 ~52,000 calls / 300 frames, ~7,000 GIF sends by register), no warnings, no bad sends. Its GS-model

@@ -1012,6 +1012,18 @@ static int watchdog(SceSize args, void *argp) {
                     gn0 = kh1_vu1_nd_gum;
                     gf0 = kh1_vu1_nd_gum_fail;
                 }
+                { /* 2026-11-09: C3 (P103) as native draws (natgummi3=) */
+                    static u32 g3n0, g3b0[4];
+                    u32 i, back = 0;
+                    for (i = 0; i < 4; i++) back += kh1_vu1_nd_gum3_back[i] - g3b0[i];
+                    if (kh1_vu1_nd_gum3 != g3n0 || back)
+                        vlog("kh1-vita: natgummi3=%d: %u C3 runs drawn natively, %u given back to the program (routines %u, counts or "
+                             "primitive %u, room %u, entry %u)\n", kh1_vu1_draw_gum3, kh1_vu1_nd_gum3 - g3n0, back,
+                             kh1_vu1_nd_gum3_back[0] - g3b0[0], kh1_vu1_nd_gum3_back[1] - g3b0[1], kh1_vu1_nd_gum3_back[2] - g3b0[2],
+                             kh1_vu1_nd_gum3_back[3] - g3b0[3]);
+                    g3n0 = kh1_vu1_nd_gum3;
+                    for (i = 0; i < 4; i++) g3b0[i] = kh1_vu1_nd_gum3_back[i];
+                }
                 { /* 2026-11-01: natchain's reads (docs/native-plan.md "Records straight from the chain") */
                     static u32 cr0, cq0, cf0;
                     vlog("kh1-vita: natchain=%d: %u runs read from the chain (%u K qwords not unpacked into VU memory), "
@@ -1461,6 +1473,38 @@ static int watchdog(SceSize args, void *argp) {
                 gp0 = kh1_gsq_puts;
                 gb0 = kh1_gsq_put_bytes_n;
             }
+            { /* 2026-11-09 (gummi-perf): VIF1's data words by code and path, the five costliest (vu1.c kh1_vu1_upk_*) */
+                extern u32 kh1_vu1_upk_words[128][4], kh1_vu1_upk_us[128], kh1_vu1_upk_fl_words, kh1_vu1_upk_fl_us;
+                static u32 w0[128][4], u0[128], flw0, flu0;
+                char buf[640];
+                u32 used = 0, k, j, top[5] = { 0, 0, 0, 0, 0 }, du[128];
+                for (k = 0; k < 128; k++) du[k] = kh1_vu1_upk_us[k] - u0[k];
+                for (j = 0; j < 5; j++) {
+                    u32 best = 0, bk = 0;
+                    for (k = 1; k < 128; k++)
+                        if (du[k] > best && (j == 0 || (k != top[0] && k != top[1] && k != top[2] && k != top[3]))) {
+                            best = du[k];
+                            bk = k;
+                        }
+                    top[j] = bk;
+                    if (!best) break;
+                    used += snprintf(buf + used, sizeof buf - used, "%s%02x %u ms (held %u K, at once %u K, pieces %u K, word by word %u K words)",
+                                     j ? ", " : "", bk, best / 1000, (kh1_vu1_upk_words[bk][0] - w0[bk][0]) >> 10,
+                                     (kh1_vu1_upk_words[bk][1] - w0[bk][1]) >> 10, (kh1_vu1_upk_words[bk][2] - w0[bk][2]) >> 10,
+                                     (kh1_vu1_upk_words[bk][3] - w0[bk][3]) >> 10);
+                    if (used >= sizeof buf) break;
+                }
+                static u32 mn0;
+                if (used)
+                    vlog("kh1-vita: VIF1 data by code (1 in 8 timed): %s; held unpacks written late %u ms (%u K words); upkmask=%d: %u "
+                         "masked unpacks a qword at a time\n", buf, (kh1_vu1_upk_fl_us - flu0) / 1000, (kh1_vu1_upk_fl_words - flw0) >> 10,
+                         kh1_vu1_upkmask, kh1_vu1_upkmask_n - mn0);
+                mn0 = kh1_vu1_upkmask_n;
+                memcpy(w0, kh1_vu1_upk_words, sizeof w0);
+                memcpy(u0, kh1_vu1_upk_us, sizeof u0);
+                flw0 = kh1_vu1_upk_fl_words;
+                flu0 = kh1_vu1_upk_fl_us;
+            }
             { /* 2026-11-09 (tt-perf): the sends' phases, 1 in 8 timed (dmawalk.c ph_mark) */
                 extern u32 kh1_dma_ph_us[5];
                 static u32 p0[5];
@@ -1587,6 +1631,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
     else if (strcmp(line, "natp0") == 0) kh1_vu1_draw_p0 = atoi(v);
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
+    else if (strcmp(line, "natgummi3") == 0) kh1_vu1_draw_gum3 = atoi(v); /* 2026-11-09: C3 as native draws */
+    else if (strcmp(line, "upkmask") == 0) kh1_vu1_upkmask = atoi(v); /* 2026-11-09: masked 32-bit unpacks fast */
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
