@@ -1979,6 +1979,49 @@ ones, from natvb's memory, which the CPU reads uncached (~9 us a join).
 - (0.0.40 had tried vitaGL's own layout cache, `HAVE_VERTEX_LAYOUT_CACHE`: the draws got slower, ~29 us against ~20.5,
   with stretched triangles; vitaGL's per-draw cost needs its own path, step 4's next part.)
 
+### The plan redone for the Destiny Islands landscape (2026-11-09, after 0.0.54)
+
+**Where 0.0.54 leaves it.** The landscape view holds 12-14 pictures/s (27 a 2 s window). The texture cache is solved (0
+decodes, 8.2 of 12.3 M texels, the heap 107 of 160 MiB); the joins fell 405 -> 315-354 ms. But the three threads are all
+about twice what 30 needs, at once:
+
+| thread | ms a window | ms a picture | 30/s needs |
+|---|---|---|---|
+| GPU | 1,995 (all of it) | 74 | 33 |
+| game | 1,811-1,834 (92 %) | 68 | 33 |
+| GS worker | 1,534-1,589 | 58 | 33 |
+
+So halving any one thread alone gains ~1 picture/s: the game thread would hold the view at ~15/s.
+
+**Why steps 2-5 could not get there.** Each picture is ~1,750 map batches (P0 ~1,360 from ~180 cells, P3 ~410 from ~310
+cells) and ~610 renderer B runs. The map is ~74 % of every per-batch cost and that cost is paid on every thread: the game
+thread replays the cell and writes a stub per batch, the GS worker hands each payload on, the GPU thread records each stub
+and joins it, and vitaGL draws. Steps 2-5 made each batch cheaper (10-20 % a thread); the count stayed.
+
+**The redone plan, by what each takes off the per-picture work:**
+
+A. **The map as a native renderer: cells, not batches (stage 6 completed).** A room's map is static between loads, and
+   phase 2b already pins each cell's entries. A pinned cell also keeps its batches' indices as absolute 32-bit lists in
+   the cached index copy (0.0.54's mirror), one per texture state. Each frame the grid chain's REF list says which cells
+   are visible; per texture state (P0's ~45, grouped as 0.0.44 does) the visible cells' lists are copied into one index
+   buffer and drawn as one op: per cell work instead of per batch on the game thread (no stub per batch), one GS op per
+   state (the texture lookup once, the GS model's draw marks in bulk), one GPU draw per state with no joins. P3 keeps the
+   game's cell order (translucent), its consecutive same-state runs joined, the near-plane box test per cell first.
+   Expected: game thread -300 to -450 ms a window (the grids' ~625 ms), GPU thread recording -400 to -600, worker -150.
+B. **The recording on its own core.** The GPU thread does two things in series: recording (~1,000 ms) and vitaGL's
+   submit (~980). Recording frame N+1 while frame N is submitted, on core 3 (the sound's ~730 ms there, at a higher
+   priority, the log's few), halves that thread's critical path.
+C. **The image stream (stage 4).** The worker's `gs blocks` 475 ms (2.85 M image qwords a window, 23 MB of it the same
+   bytes compared, 322 ms): textures keyed by their source in EE memory.
+D. **vitaGL's per-draw cost (step 4's next part).** ~680 draws a picture at ~1.4 ms per thousand of submit; a fork API
+   for the cached draws (a pre-patched vertex program per variant, the stream and index pointers, only the draw's uniform
+   rows, sceGxmDraw), as a branch of the fork for a PR.
+E. **The game's own code (stage 9 continued)**: ~630 ms a window; pcprof on the room through the host's jump.
+
+**Order and expectation.** A first (it is the one that cuts all three threads), then B (structural, small), then C and D,
+E alongside. A + B: the landscape from ~13 to ~20-24 pictures/s; with C and D, 27-30. The lighter views (22-25/s now) reach
+30 with A alone.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
