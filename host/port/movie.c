@@ -18,7 +18,8 @@
  *     stream voice; the port's movie sound is the back end's, so it fades that instead.
  *   - pause (entry 6, the system-message band): flag 0x40 (status 3), the stream paused.
  * The game decides every skip (title states 13 / 18: the attract demo on any button, the FFX-2
- * trailer on START); the script's movies (the opening and endings) have none, as on the PS2.
+ * trailer on START); the script's movies (the opening and endings) have none on the PS2, the port's
+ * skipscenes=1 gives them START (kh1_movie_skip, host/port/sceneskip.c).
  * The table's width (+0x18) stays 0: the back end draws the picture itself, over the frame copy
  * of the PS2's 0x118000 buffer (brightfade.c case 2), which then draws nothing.
  *
@@ -49,6 +50,7 @@ static s32 status; /* the stub's: 2 ready, 3 playing, 4 ended, 5 done */
 static const KH1MoviePlayer *play; /* the back end, while a movie is open in it */
 static u32 flags;
 static s32 count, cur, stop_calls, faded;
+static s32 movie_n, skip_frames; /* the open movie; the port's skip (kh1_movie_skip): frames since, 0 none */
 
 static s32 frames_of(unsigned ms) { return (s32)((unsigned long long)ms * 30 / 1000); }
 
@@ -59,7 +61,8 @@ s32 PlatMovieOpen(s32 n) {
         play = kh1_movie_player;
         flags = F_HOLD;
         count = 0x7FFFFFFF;
-        cur = stop_calls = faded = 0;
+        cur = stop_calls = faded = skip_frames = 0;
+        movie_n = n;
         TABLE_S32(0x28) = count;
         TABLE_S32(0x14) = 0;
         printf("kh1-movie: open %d (%s): playing the file\n", (int)n, name);
@@ -137,6 +140,11 @@ s32 PlatMovieFrame(void) {
         return 0;
     }
     if (flags & F_HOLD) return 0;
+    if (skip_frames && ++skip_frames > 11) { /* the port's skip: the sound faded over 10 frames, now the end */
+        flags |= F_STOP;
+        ended();
+        return 0;
+    }
     r = play->poll(&ms, &len);
     if (len && count == 0x7FFFFFFF) {
         count = frames_of(len);
@@ -163,6 +171,19 @@ void PlatMoviePause(s32 on) {
         flags &= ~F_PAUSE;
         play->pause(0);
     }
+}
+
+/* the port's skip (host/port/sceneskip.c, skipscenes=1): START during a movie the event script plays (the
+ * opening, the endings; the title's 3 / 5 have the game's own skip) fades its sound out and ends it at the 11th
+ * frame, as the title's skip does; the script then goes on as after a full play (status 4, then 5).  1 when it
+ * took the press */
+unsigned long kh1_host_frame(void);
+int kh1_movie_skip(void) {
+    if (!play || movie_n == 3 || movie_n == 5 || (flags & (F_HOLD | F_ENDED)) || skip_frames) return 0;
+    printf("kh1-movie: skipped at picture %d (START, skipscenes=1), frame %lu\n", (int)cur, kh1_host_frame());
+    skip_frames = 1;
+    play->fade(10);
+    return 1;
 }
 
 /* entry 5: the title's skip (func_00f27a78) */

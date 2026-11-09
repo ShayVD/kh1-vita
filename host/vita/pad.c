@@ -13,8 +13,8 @@
  * up / down) and kept from the game; rcam=-1 the same with left / right the other way.  rcam=2, the older way:
  * the x past half way sent as R2 (right) or L2 (left), held, never pulsed (each press also steps the lock-on
  * target), the y left as it was.  rcam=0 sends the stick as it is.  The mod menu (menu.c) adds
- * swapox=1 (circle and cross swapped) and reartouch=0 (the rear pad's quarters off), and keeps its own presses
- * from the game.  Not part of the PS2
+ * swapox=1 (circle and cross swapped), reartouch=0 (the rear pad's quarters off) and skipscenes=1 (START skips a
+ * cutscene: host/port/sceneskip.c), and keeps its own presses from the game.  Not part of the PS2
  * build. */
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
@@ -120,13 +120,17 @@ int PlatPadGetButtonProfile(int socket, void *profile) {
     return 4;
 }
 volatile u32 kh1_vita_pad_reads; /* main.c's padlog= */
+void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c: skipscenes=1's START */
 int PlatPadRead(int socket, u8 *data) {
     u8 stick[4];
     unsigned int b;
     kh1_vita_pad_reads++;
     if (kh1_vita_pad_script) {
+        int r;
         free_x = free_y = 0;
-        return kh1_script_PadRead(socket, data);
+        r = kh1_script_PadRead(socket, data);
+        if (r == 6) kh1_sceneskip_pad(data);
+        return r;
     }
     sample(stick);
     b = cur | rcam(stick);
@@ -144,6 +148,7 @@ int PlatPadRead(int socket, u8 *data) {
     data[3] = stick[1];
     data[4] = stick[2];
     data[5] = stick[3];
+    kh1_sceneskip_pad(data);
     return 6;
 }
 int PlatVibSetActParam(int socket, int psize, u8 *profile, int dsize, void *data) { return 0; }
