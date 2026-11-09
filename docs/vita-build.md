@@ -1745,6 +1745,14 @@ passes with NEON for the volumes and sums. Output byte-identical on the host; ab
 the two sound threads together (sound-spec 6, "The driver as C and the mix in passes"). Watch the sound line's
 `ms ticking` and `ms mixing` (before: ~800 and ~630 per window in the Dive).
 
+**0.0.47 (2026-11-09): measured, and cut by a third** (native-plan.md "Stage 8 on the Vita"). The log now says `263
+functions translated` (the driver's table-called callbacks too); the mix's interpolation, reverb and master volumes run
+in NEON. In the Dive the two threads took ~240 + ~450 ms a window before and ~165 + ~270 after; no short buffers either
+way. Switches: `sndneon=0` (the plain C mix), `iopcb=0` (the callbacks on the interpreter), and `sndneonab=1` /
+`iopcbab=1` to alternate each with its default every watchdog window (an A/B in one run; tools/vita/sndab.py reads it).
+The sound line adds the interpreted instructions, the switches, and the tick thread's time waiting for the lock and in
+the queued sends.
+
 **The build now refuses to package without it (2026-11-01).** The natchain, pendgpu and main 9a95cf9 VPKs were
 built without LIBSSL.IRX in the repo root, and their sound ran on the interpreter (~780 ms of ticks a 2.1 s window,
 the log's `kh1-iop: 4 of the driver's functions run as C`); nobody noticed until a Vita log was read. tools/vita/build.py
