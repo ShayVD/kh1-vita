@@ -2426,8 +2426,8 @@ by a fan of straight `goto` runs from the arrival point (8 at once). Vita3K wind
 | --- | --- | --- | --- | --- | --- | --- |
 | aw (Wonderland) | aw01 Rabbit Hole (the save point, the round room, the corridor) to aw03 Bizarre Room at ~10,840 and back to aw01 | yes / yes | 6-14 | aw01 18 (11-27), aw03 9 (5 windows), aw01 again 14 | gpu (1.9 s of 2) | right |
 | dj (Deep Jungle) | tz15 (the Camp's tent) to tz13 Camp at ~10,300, up the north-east trail to tz03 Bamboo Thicket at ~11,700; a fight there (two large flying Heartless; the command menu offers Counter) | yes / yes | 4.5-9 | tz15 12, tz13 16, tz03 20 (the fight) | gpu (1.6-1.9 s) | right |
-| he (Olympus) | he01 Coliseum Gates to he02 Lobby at ~10,700, Talk to Phil, a cup's "Enter together", the arena he03 at ~12,800: seeds of Yellow Operas / Black Ballades, then a Large Body with Red Nocturnes, to 16,950 | yes / yes | 10-22 | he01 20, he02 20, he03 16 (to 27) | gpu (1.7-1.8 s) | right |
-| al (Agrabah's field) | al08 Storage north through its door to al03 Main Street at ~4,100 (attacks there break pots; no Heartless seen), south to al06 at ~6,450 | yes / **first run: no, a data abort at frame ~4,830 (fixed below)**; second run yes | 9-12 | al08 17, al03 10, al06 10 | gpu (1.7-1.9 s) | right |
+| he (Olympus) | he01 Coliseum Gates to he02 Lobby at ~10,700, Talk to Phil, a cup's "Enter together", the arena he03 at ~12,800: seeds of Yellow Operas / Black Ballades, then a Large Body with Red Nocturnes, to 16,950 | yes / yes | 10-22 | he01 20, he02 20, he03 16 (to 27) | gpu (1.7-1.8 s) | **the arena he03 has a green cast on the Vita** (right in Vita3K; below) |
+| al (Agrabah's field) | al08 Storage north through its door to al03 Main Street at ~4,100 (attacks there break pots; no Heartless seen), south to al06 at ~6,450 | yes / **0.0.47 first run: no, a data abort at frame ~4,830 (fixed below)**; 0.0.47 second run and 0.0.50: yes | 9-12 | al08 17, al03 10 (0.0.50: 7.5), al06 10-11 | gpu (1.6-1.9 s) | right |
 
 The Vita3K numbers were taken with the Mac's CPU shared (another session's VPK build and two colima jobs): read
 them as "it runs", not as speed. The Vita's are the watchdog's pictures shown a second per window, median over the
@@ -2448,10 +2448,28 @@ branch feat/vita-motion-entry; the EE build unchanged under KH1_PS2) drops the t
 reads what the EE reads. Its siblings (objbone.c func_001301d8 / the f1d4 reads in objmotion.c) already mask the
 answer with 0xffff. Not a renderer path, so no switch.
 
+**0.0.50 on the Vita** (the fix's build): al, dj and he run to their ends with the same numbers as 0.0.47 (al08
+17, al03 7.5, al06 11; tz15 12, tz13 16, tz03 20; he01 19, he02 20, he03 16). aw was not rerun on 0.0.50: the Vita
+was held by other sessions' runs and then its vitacompanion stopped answering FTP (`hw_ftp: ls ux0:data/kh1: timed
+out`); it needs a restart before the next hardware run.
+
+**Open: the Olympus arena (he03) is tinted green on the Vita (natgrid; for ggdrn).** he_vita, frame ~14,000 (the
+first round's seeds): the arena's floor, walls and stands are drawn olive green instead of sandstone, on 0.0.47 and
+0.0.50 alike; the characters and the HUD are right. Vita3K draws the same frame in the right colours, and the gates
+he01 and the Lobby he02 are right on the Vita. With `natgrid=0` (0.0.50, he_vita to 14,100, `shot=13990,1,1`) the
+arena's stone is its right colour, so the map cells' native path is what tints it. That same picture had no HUD and
+faint vertical lines every ~64 pixels, which may be the GS path's own (not looked into). Not done, because the Vita
+stopped answering: `natp0=0`, `natp23=0` and `renderer=gs` runs of the same frame. he03 is the first room in these
+routes that runs P2 and P3 (the VU1 programs' list there: P18, P2 at 184 µs a pair, P10, P3, P0, P1, P11, P4; the
+Lobby runs P18, P11, P10, P1, P4, P0). Likely cause, not proved: the cells' colour or fog for this room (its lights
+are outdoors, the gates' and Lobby's are not) or a texture's CLUT read as another one's on the Vita only. To
+reproduce: `PAD=tests/host/pads/he_vita.txt`, `frames=14100 renderer=native fps=1 shot=13990,1,1`, then the same
+with `natgrid=0`.
+
 **Not reached, and why.** Wonderland's first two rooms have no Heartless on these saves (the bigger part of the
 Bizarre Room needs the shrinking bottle, which these routes do not drink), so aw has no fight. Agrabah's Storage
-door opens only near x = 0 (further west the door frame holds Sora). Nothing in these worlds is for ggdrn: no
-picture of the four routes showed a fault in the GS worker's paths, the VU1 programs or the map cells.
+door opens only near x = 0 (further west the door frame holds Sora). Apart from the arena's tint, no picture of
+the four routes showed a fault in the GS worker's paths, the VU1 programs or the map cells.
 
 ### What is already native and needs no track
 
