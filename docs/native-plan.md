@@ -2544,8 +2544,9 @@ first round's seeds): the arena's floor, walls and stands are drawn olive green 
 0.0.50 alike; the characters and the HUD are right. Vita3K draws the same frame in the right colours, and the gates
 he01 and the Lobby he02 are right on the Vita. With `natgrid=0` (0.0.50, he_vita to 14,100, `shot=13990,1,1`) the
 arena's stone is its right colour, so the map cells' native path is what tints it. That same picture had no HUD and
-faint vertical lines every ~64 pixels, which may be the GS path's own (not looked into). Not done, because the Vita
-stopped answering: `natp0=0`, `natp23=0` and `renderer=gs` runs of the same frame. he03 is the first room in these
+faint vertical lines every ~64 pixels, which may be the GS path's own (not looked into). Not done, left for ggdrn: `natp0=0`,
+`natp23=0` and `renderer=gs` runs of the same frame. They need the Vita (Vita3K draws the arena right, so it cannot
+bisect it), and the Vita is the user's for now. he03 is the first room in these
 routes that runs P2 and P3 (the VU1 programs' list there: P18, P2 at 184 µs a pair, P10, P3, P0, P1, P11, P4; the
 Lobby runs P18, P11, P10, P1, P4, P0). Likely cause, not proved: the cells' colour or fog for this room (its lights
 are outdoors, the gates' and Lobby's are not) or a texture's CLUT read as another one's on the Vita only. To
