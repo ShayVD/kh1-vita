@@ -201,7 +201,12 @@ run: the frame's time is 128 instead of at most 5, so the script's waits, moves 
 windows, voices, sounds and effects are left out and the screen stays black; the script still runs every
 instruction, so the flags, items, party, room and positions are those a full play leaves. The script's lib 477
 (`func_001d87d8`) or the next room's script load ends the skip run; if the event ends with it still on, the port
-clears it. A choice inside a skipped scene is not asked (the script keeps the answer it holds). START during a movie
+clears it. When the skip run ends the port also resets the message windows' bookkeeping (`func_001caae0`): a skip run
+takes windows down without their close callbacks, so a window open at the START would otherwise block the next event
+that uses its template (in Vita3K the Dive's sword pedestal hung). START is not taken while a choice waits for its
+answer; a later choice inside a skipped scene keeps the answer the script holds. Checked in Vita3K on the Dive route
+(tests/host/pads/dive_en.txt to frame 34,000): the intro and the second station's landing skipped, every later event
+and the room change to dh00_03 as in a full play. START during a movie
 the event script plays (the opening, the endings) fades it out and ends it as the stub's movie ends; the title's
 attract demo and FFX-2 trailer keep the game's own skip. A START that skips is kept from the game until let go;
 in the event pause, menus, battles and choice screens START is the game's as before.

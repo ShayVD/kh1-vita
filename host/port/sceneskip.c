@@ -12,8 +12,12 @@
  *     itself runs every instruction to its end, so its flags, items, party, room and positions are the ones
  *     a full play leaves.  The script's own end of a skip (lib 477, func_001d87d8) clears the bit, as does a
  *     new room's script (func_001c2ec8); if the event ends with it still set, it is cleared here, so the
- *     field never runs at the skip's speed.  A scene's choice (a message window that asks) is not asked in a
- *     skip run: the script takes the answer it already holds, so START is best kept for scenes without one.
+ *     field never runs at the skip's speed.  Nothing in Final Mix's main ELF sets the bit any more, and what
+ *     set it also freed the message windows' bookkeeping: in a skip run a window's task drops it without its
+ *     close callback (objwin.c), so a window open at the START would hold its template for ever and the next
+ *     event to use it would wait on it (Vita3K: the Dive's sword pedestal hung).  The skip run's end here
+ *     resets it with the game's func_001caae0.  A choice waiting for its answer is never skipped (a skip run
+ *     would not answer it); a later choice inside a skipped scene takes the answer the script already holds.
  *   - A movie the event script plays (the opening and the endings, movie.c's open 0 / 1 / 2 / 4): START
  *     ends it as the stub's movie of no frames ends, after the sound's fade (kh1_movie_skip); the script's
  *     wait then goes on as after a full play.  The title's attract demo and FFX-2 trailer (3 / 5) are the
@@ -39,22 +43,36 @@ extern s32 D_004D9340;          /* pause.c / fade.c: the event pause up */
 
 #define PAD_START_BIT 0x08 /* libpad2's byte 0, active low */
 
+extern u8 D_00389C90[];        /* the script manager (include/vm/vm_mgr.h) */
+void func_001caae0(void);       /* msgwin.c: the message windows' bookkeeping reset */
+
 static int armed, hiding, old_start;
 
+/* an event, in the field, no menu or pause up, and no choice waiting for its answer (D_00389C90.f3070 bit 32,
+ * func_001cac98 / func_001cac60): a skip run would never answer it */
 static int event_skippable(void) {
     return (D_0037A378 & 2) && !(D_0037A378 & (1 | 8)) && D_002BBDE0 == 3 && !D_002C1308 && !D_002C130C &&
-           !D_004D9330 && !D_004D9340;
+           !D_004D9330 && !D_004D9340 && !((*(u64 *)(D_00389C90 + 0x3070) >> 32) & 1);
+}
+
+/* the skip run is over (the script's lib 477, a room's script load, or here at the event's end): the message
+ * windows it ended were taken down by their tasks without their close callbacks (objwin.c's func_0010ba98 under
+ * D_002BC740), so the windows' bookkeeping (wst / tst / cnt) still holds them and the next event that opens one of
+ * those templates would wait for ever.  func_001caae0, the game's own reset of it, frees them */
+static void skip_over(void) {
+    func_001caae0();
+    armed = 0;
 }
 
 void kh1_sceneskip_pad(u8 *data) {
     int start;
-    if (armed && !(D_0037A378 & 2)) { /* the event is over */
-        if (D_0037A378 & 1) {
-            D_0037A378 &= ~1;
-            printf("kh1-skip: frame %lu: the event ended in its skip run: skip run off\n", kh1_host_frame());
-        } else
-            printf("kh1-skip: frame %lu: the event's skip run is over\n", kh1_host_frame());
-        armed = 0;
+    if (armed && !(D_0037A378 & 1)) { /* the script (or a room load) ended the skip run */
+        printf("kh1-skip: frame %lu: the event's skip run is over\n", kh1_host_frame());
+        skip_over();
+    } else if (armed && !(D_0037A378 & 2)) { /* the event is over with the skip run still on */
+        D_0037A378 &= ~1;
+        printf("kh1-skip: frame %lu: the event ended in its skip run: skip run off\n", kh1_host_frame());
+        skip_over();
     }
     if (kh1_skip_scenes) { /* the log's trace of the events START could skip */
         static int was;
