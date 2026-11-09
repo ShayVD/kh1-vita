@@ -1535,6 +1535,14 @@ const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
     return kh1_natvb0_find(w, nv, 0, vf[31], grid_f, fmt);
 }
 int kh1_vu1_grid_same(const void *e) { return kh1_natvb0_same((KH1NatVb *)e); }
+/* 0.0.51 (natgrid.c's pinned cells): what a batch's lookup is keyed on besides its words (vf31's colour scale and F, the
+ * chain's), and an entry kept by pointer */
+void kh1_vu1_grid_key(u32 *k) {
+    memcpy(k, vf[31], 16);
+    k[4] = grid_f;
+}
+u32 kh1_vu1_grid_gen(const void *e) { return kh1_natvb0_gen((const KH1NatVb *)e); }
+int kh1_vu1_grid_pinned(const void *e, u32 gen) { return kh1_natvb0_pinned((const KH1NatVb *)e, gen); }
 /* one batch drawn from its entry as an MSCNT into nd_0's hit draws it: start_run's TOPS swap and settle, the payload
  * (header, the entry's stub, the chain's matrix) handed over, and what the run leaves: qw48.y (the clipped fans'
  * template, the tag's w) and the idle PC */
@@ -1574,10 +1582,9 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
     settle();
     ob = nd_out();
     kh1_natvb0_payload((KH1NatVb *)e[0], ob, (const u32 *)grid_m); /* the header, F and the first stub, as one batch's */
-    for (i = 1; i < n; i++) { /* the others' stubs after it, each with its own sequence number (natdraw.c) */
-        kh1_natvb0_payload((KH1NatVb *)e[i], nd_chk, (const u32 *)grid_m);
-        memcpy(ob[2 + 2 * i], nd_chk[2], 32);
-    }
+    for (i = 1; i < n; i++) /* the others' stubs after it, each with its own sequence number (natdraw.c; 0.0.51: the stub
+                              * alone, not a whole payload with its matrix copied out of it) */
+        kh1_natvb0_stub((KH1NatVb *)e[i], ob + 2 + 2 * i);
     ob[0][1] = n;
     ob[0][3] = 2 * n;
     memcpy(ob[2 + 2 * n], grid_m, 64);

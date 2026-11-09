@@ -208,6 +208,11 @@ u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat);
 void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt, const u32 *pay);
 /* check mode: 1 when the entry's two lists, expanded, are kh1_nat_tris0's of pay */
 int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay);
+/* 0.0.51: an entry's allocation number; 1 while a pointer kept with that number is still the findable entry */
+u32 kh1_natvb0_gen(const KH1NatVb *e);
+int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen);
+/* a hit's stub alone (2 qwords, its own sequence number), as kh1_natvb0_payload's ob[2..3] */
+void kh1_natvb0_stub(KH1NatVb *e, u32 (*dst)[4]);
 /* 0.0.42 (docs/native-renderer.md "P12's lit entries", config natvb12): P12's runs cached with the lighting on the GPU.
  * P12 colours each vertex from its normal, its slot's 3 light rows (which the slot's load brings with the matrix) and the
  * draw's light colours and ambient (vf01-04), all of which the game rewrites every frame, so P12's parsed payload

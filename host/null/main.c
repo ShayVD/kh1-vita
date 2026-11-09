@@ -159,6 +159,14 @@ static void host_clock_report(void) {
                    kh1_dma_b_vu[1] / 1000, kh1_dma_b_n[2], kh1_dma_b_us[2] / 1000, kh1_dma_b_vu[2] / 1000);
         }
     }
+    { /* 0.0.30 / 0.0.51: the map's cells replayed (natgrid.c), and from their pinned entries */
+        extern int kh1_natgrid;
+        extern u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_changed, kh1_natgrid_gone;
+        printf("kh1-host: natgrid=%d: %u cells replayed (%u batches), %u changed, %u an entry gone; natgridpin=%d: %u from "
+               "their pins, %u pinned, %u differing in check mode\n", kh1_natgrid, kh1_natgrid_replayed, kh1_natgrid_rbatches,
+               kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin, kh1_natgrid_pinhits, kh1_natgrid_pinmade,
+               kh1_natgrid_pinbad);
+    }
     { /* 2026-11-02: natvb's cache (natdraw.h) */
         printf("kh1-host: natvb=%d: %u hits, %u misses, %u entries made, %u whose words changed, %u dropped for room, "
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
@@ -740,6 +748,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
+        if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */

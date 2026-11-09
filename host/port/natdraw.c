@@ -343,7 +343,9 @@ struct KH1NatVb {
     const u32 *w4[4];
     u32 sc[4];
     f32 box[6]; /* 0.0.45 (natvb3): a P2 / P3 entry's positions' bounds (min x y z, max x y z) */
+    u32 gen;    /* 0.0.51: its allocation's number (never 0): a pointer kept elsewhere is this entry while it matches */
 };
+static u32 vb_gen; /* 0.0.51: the last allocation's number */
 static KH1NatVb vbe[VB_ENTRIES];
 static s32 vb_bucket[VB_BUCKETS];
 static u32 vb_head_e, vb_n;              /* the ring of entries: the oldest at vb_head_e, vb_n of them */
@@ -490,6 +492,8 @@ static KH1NatVb *vb_alloc(u32 gpu_len, u32 cpu_len) {
     e->inmap = 0;
     e->seq = 0;
     e->sk = 0;
+    if (!++vb_gen) vb_gen = 1;
+    e->gen = vb_gen;
     return e;
 }
 
@@ -1227,6 +1231,21 @@ u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat) {
     e->seq = seq;
     kh1_natvb0_hits++;
     return 8;
+}
+
+/* 0.0.51 (docs/native-plan.md "Stage 6, phase 2b"): an entry kept by pointer elsewhere (natgrid's pinned cells) is still
+ * that entry, findable, while its number is the one kept: an entry dropped (room, stale words) or its slot reused has
+ * another or is out of the map */
+u32 kh1_natvb0_gen(const KH1NatVb *e) { return e->gen; }
+int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen) { return e->gen == gen && e->live && e->inmap; }
+/* a hit's stub alone (2 qwords at dst, its own sequence number), as kh1_natvb0_payload writes it at ob[2] */
+void kh1_natvb0_stub(KH1NatVb *e, u32 (*dst)[4]) {
+    u32 seq = ++kh1_natvb_seq;
+    if (!seq) seq = ++kh1_natvb_seq;
+    memcpy(dst, e->stub, 32);
+    dst[1][3] = seq;
+    e->seq = seq;
+    kh1_natvb0_hits++;
 }
 
 /* P0's triangle rule (kh1_nat_tris0): the triangle ending at vertex j of a flag word fl (the vertex's word 3); 0 none, 1 the

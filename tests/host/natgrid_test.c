@@ -20,10 +20,28 @@ int printf(const char *, ...);
 int kh1_vu1_grid_rec, kh1_vu1_grid_hit;
 const u32 *kh1_vu1_grid_w[4];
 u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
-static u32 ents[4096]; /* a batch's entry: ents[id], found by w[0] = &ents[id] */
+static u32 ents[4096]; /* a batch's key: ents[id] (w[0] = &ents[id]) */
+/* 0.0.51 (natgridpin): each batch's entry is ents[id] or alt[id], by its number (egen: bumped when the entry is dropped and
+ * made again) and the chain's key (gkey: vf31 and F, which a lookup is keyed on): a pinned pointer kept past either is
+ * another entry than the one the lookup gives now, and the draw sees it (kh1_vu1_grid_draw_run) */
+static u32 alt[4096], egen[4096], finds, gkey[5], stale;
+static u32 id_of(const void *e) {
+    const u32 *p = (const u32 *)e;
+    return p >= ents && p < ents + 4096 ? (u32)(p - ents) : (u32)(p - alt);
+}
+static const u32 *current(u32 id) {
+    u32 k = egen[id] + gkey[0] + gkey[1] + gkey[2] + gkey[3] + gkey[4];
+    return k & 1 ? &alt[id] : &ents[id];
+}
 int kh1_vu1_grid_ready(void) { return 1; }
-const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) { return w[0]; }
+const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
+    finds++;
+    return current((u32)(w[0] - ents));
+}
 int kh1_vu1_grid_same(const void *e) { return 1; }
+void kh1_vu1_grid_key(u32 *k) { memcpy(k, gkey, sizeof gkey); }
+u32 kh1_vu1_grid_gen(const void *e) { return egen[id_of(e)] * 2 + ((const u32 *)e >= alt && (const u32 *)e < alt + 4096); }
+int kh1_vu1_grid_pinned(const void *e, u32 gen) { return kh1_vu1_grid_gen(e) == gen && egen[id_of(e)] * 2 + (gen & 1) == gen; }
 
 /* what is handed on, in order: a DIRECT (its state id: its first word) or a batch (its id, the state it is drawn in) */
 typedef struct {
@@ -54,7 +72,8 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
     path1_left = 0;
     for (i = 0; i < n; i++) {
         ev[nev].kind = 1;
-        ev[nev].id = (u32)((const u32 *)e[i] - ents);
+        ev[nev].id = id_of(e[i]);
+        if ((const u32 *)e[i] != current(ev[nev].id)) stale++; /* (0.0.51: not the entry the lookup gives now) */
         ev[nev].state = cur_state;
         ev[nev++].tw = tw[i];
         if (i && (const u8 *)e[i] < (const u8 *)e[i - 1] && kh1_natgrid_sort) path1_bad += 1000; /* (sorted by address) */
@@ -133,12 +152,13 @@ static u32 replay(u32 ncell, u32 mid) {
 int main(void) {
     static Ev ref[16384];
     static u32 seen[4096], ref_state[4096];
-    u32 it, bad = 0, nref, chains = 0, saved = 0, total = 0;
+    u32 it, bad = 0, nref, chains = 0, saved = 0, total = 0, pin_finds = 0;
     kh1_natgrid = 2;
     for (it = 0; it < 600; it++) {
         u32 ncell = 2 + rnd() % (CELLS - 2), nstate = 1 + rnd() % 6, mode, i, nb_ref = 0, ref_last = 0, ref_tw = 0, drefs = 0;
         record(ncell, nstate);
         kh1_natgrid_sort = 0;
+        kh1_natgrid_pin = 0;
         if (replay(ncell, 0) != ncell) { bad++; printf("natgrid_test: chain %u: not every cell replayed\n", it); continue; }
         nref = nev;
         memcpy(ref, ev, nev * sizeof *ev);
@@ -149,11 +169,22 @@ int main(void) {
         }
         if (path1_bad) { bad++; path1_bad = 0; }
         chains++;
-        for (mode = 0; mode < 2; mode++) { /* sorted; sorted with a flush half-way */
+        for (mode = 0; mode < 5; mode++) { /* sorted; sorted with a flush half-way; 0.0.51: pinned (2 first replay, 3 from the
+                                            * pins, 4 from the pins with some entries made again and the key changed) */
             u32 st_last = 0, nb = 0, nd = 0;
             kh1_natgrid_sort = 1;
+            kh1_natgrid_pin = mode >= 2;
+            if (mode == 4) {
+                for (i = 0; i < 4096; i++)
+                    if (rnd() % 7 == 0) egen[i]++;
+                if (rnd() & 1) gkey[rnd() % 5]++;
+            }
             memset(seen, 0, sizeof seen);
-            replay(ncell, mode ? ncell / 2 : 0);
+            finds = 0;
+            replay(ncell, mode == 1 ? ncell / 2 : 0);
+            if (mode == 3 && finds) bad++, printf("natgrid_test: chain %u: %u lookups replaying from the pins\n", it, finds);
+            if (mode == 2 && !finds) bad++, printf("natgrid_test: chain %u: no lookups to pin\n", it);
+            pin_finds += mode == 4 ? finds : 0;
             for (i = 0; i < nev; i++) {
                 if (ev[i].kind == 0) { st_last = ev[i].state; nd++; continue; }
                 nb++;
@@ -166,6 +197,7 @@ int main(void) {
             if (st_last != ref_last) bad++, printf("natgrid_test: chain %u mode %u: left state %u, the game's %u\n", it, mode, st_last, ref_last);
             if (nb_ref && last_tw != ref_tw) bad++, printf("natgrid_test: chain %u: qw48.y %x, the game's %x\n", it, last_tw, ref_tw);
             if (path1_bad) { bad++; printf("natgrid_test: chain %u: PATH1 marks or order %u\n", it, path1_bad); path1_bad = 0; }
+            if (stale) { bad++; printf("natgrid_test: chain %u mode %u: %u batches drawn from a stale pinned entry\n", it, mode, stale); stale = 0; }
             if (!mode) {
                 /* each state's DIRECT once (and the last one again at most), so at most states + 1 */
                 if (nd > nstate + 1) bad++, printf("natgrid_test: chain %u: %u DIRECTs for %u states\n", it, nd, nstate);
@@ -175,7 +207,11 @@ int main(void) {
         }
     }
     kh1_natgrid_sort = 0;
-    printf("natgrid_test: %u chains, %u of %u DIRECTs left out by the grouping, %u differ\n", chains, saved, total, bad);
+    kh1_natgrid_pin = 0;
+    printf("natgrid_test: %u chains, %u of %u DIRECTs left out by the grouping, %u differ; pins: %u cells from them, %u "
+           "pinned, %u lookups again after entries were made again or the key changed\n", chains, saved, total, bad,
+           kh1_natgrid_pinhits, kh1_natgrid_pinmade, pin_finds);
+    if (!pin_finds || !kh1_natgrid_pinhits) bad++;
     printf("natgrid_test: %s\n", bad ? "FAIL" : "PASS");
     return bad != 0;
 }

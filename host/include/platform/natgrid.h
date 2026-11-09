@@ -62,6 +62,11 @@ extern int kh1_natgrid_sort;
 /* the watchdog's: flushes, texture states (groups) handed on, batches handed on sorted, DIRECTs the cells had */
 extern u32 kh1_natgrid_sflush, kh1_natgrid_sgroups, kh1_natgrid_sbatches, kh1_natgrid_sdirects;
 void kh1_natgrid_flush(void);
+/* 0.0.51 (natgrid.c "a cell checked once"; config natgridpin=, host KH1_HOST_NATGRIDPIN): 1 a replayed cell keeps its
+ * batches' entries by pointer and the next replays check them with no lookup or hash; 2 also looks them up and counts the
+ * pinned answers that differ; 0 as before.  Cells replayed from the pins, cells pinned, check mode's differences */
+extern int kh1_natgrid_pin;
+extern u32 kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad;
 /* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
  * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
  * written over (the GS worker, which reads them by reference, done with them) */

@@ -1865,6 +1865,42 @@ GPU thread and -0.6 s on the worker: the heavy view from ~11-14 to ~20 pictures/
 heavy view at a steady 30 needs step 7 and stage 7 too. Steps 2 and 4 are the largest and independent (game thread,
 GPU thread), so they go first, 5 as soon as the 0.0.50 log gives the decodes' sizes.
 
+### Stage 6, phase 2b: a map cell checked once (0.0.51, config.txt `natgridpin=1`, host `KH1_HOST_NATGRIDPIN`)
+
+**The baseline (the 0.0.50 log, the Destiny Islands start).** The room's first view, Sora standing, holds 24 pictures/s
+window after window (48 pictures a 2 s window). The game thread is the limit there: 1,714-1,733 ms busy, no vblank wait
+(~36 ms a picture against ~33 for 30); the GPU thread 1,535-1,541 (~32 ms a picture, at the edge); the GS worker ~1,140.
+Of the game thread: the walks ~1,124-1,149 ms (P0's grid 335 ms for 13,200 replayed batches and 1,824 cells; P3's grid
+149; renderer B's mesh sends 318, natone handing 1,540 of ~1,680 chains over as one), the game's code 851-876. No
+decodes in that view. So in this view 30 needs ~10-15 % off the game thread and a little headroom on the GPU thread.
+
+**What a replayed cell still paid.** Per batch: natvbmap's lookup (`kh1_vu1_grid_find`: the key and a bucket walk), a
+sampled hash of its four unpacks (`kh1_vu1_grid_same`), and for each batch after a run's first a whole payload written
+into a scratch buffer (the matrix copied in) only to copy its stub out. The cell's own hash, of the words those unpacks
+are in, had just been checked.
+
+**What 0.0.51 does** (natgrid.c `replay_pinned`, natdraw.c `kh1_natvb0_gen` / `_pinned` / `_stub`, vu1.c `kh1_vu1_grid_key`
+/ `_gen` / `_pinned`):
+- An entry gets a number when it is allocated (`gen`, never 0). A cell whose batches were all found and checked keeps
+  their entries by pointer with their numbers, and the chain's key (vf31 and F, what a lookup is keyed on besides the
+  words).
+- The next replay, with the cell's hash, its texture packets' words and the key the same, takes each kept entry while it
+  is still the findable one with that number (`live`, in the map, the same `gen`): no lookup, no per-batch hash. Anything
+  else (an entry dropped or made again, the key changed) falls back to the lookups, which pin the cell again.
+- A run's stubs are written straight into the payload (`kh1_natvb0_stub`), not through a scratch payload each.
+- `natgridpin=2` (check mode): both paths, the pinned answer counted against the lookups' (`natgridpin=` line,
+  "differing in check mode").
+
+**Checked.** tests/host/natgrid_test.c: 600 random chains replayed sorted, sorted with a mid-chain flush, and pinned
+(first replay, from the pins, and from the pins after one entry in seven was made again and the key sometimes changed);
+a batch's entry there is one of two by its number and the key, and the draw checks it got the current one. Every mode
+hands on what the game's order does; 17,055 cells came from the pins with no lookup, 23,491 lookups were made again
+after the changes. Two planted breaks (the key not compared; the number not checked) each fail it.
+- The host in the room itself (the PT-BR build, the Destiny Islands jump, `KH1_HOST_TRACE=5` with GSQ / GPUQ / RECQ /
+  VU1 / NATIVE / WIDE, natvb13=2, frames to 7,500, `KH1_HOST_NATGRIDPIN=2`): 49,998 cells replayed (477,520 batches),
+  0 changed, 0 an entry gone, **0 pinned answers differing from the lookups**. (That run's "from their pins" read 0: check
+  mode counted only mode 1's hits; fixed after 0.0.51's VPK, which differs from the commit in that count only.)
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

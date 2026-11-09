@@ -120,6 +120,11 @@ int kh1_vu1_grid_ready(void);
 const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt);
 /* 0.0.32: 1 when that entry's words hash as when it was made (nd_0's hit check, natdraw.c kh1_natvb0_same) */
 int kh1_vu1_grid_same(const void *e);
+/* 0.0.51 (natgrid.c's pinned cells): the lookup's key besides the words (vf31, F: 5 words), an entry's number, and 1 while
+ * an entry kept by pointer with that number is still the one the lookup finds */
+void kh1_vu1_grid_key(u32 *k);
+u32 kh1_vu1_grid_gen(const void *e);
+int kh1_vu1_grid_pinned(const void *e, u32 gen);
 void kh1_vu1_grid_draw(const void *e, u32 tw);
 /* 0.0.31 (natgrid=2): n batches with nothing between, as n kh1_vu1_grid_draw calls leave the VU, handed over as one
  * payload: their stubs as its records (each its own sequence number), the chain's matrix once */

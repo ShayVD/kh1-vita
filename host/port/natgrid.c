@@ -24,12 +24,16 @@ typedef struct {
     const u32 *data;
     u32 qwc, hash, it, nit;
     u8 cl, wl, nb, nd;
+    u8 pinned;  /* 0.0.51: its batches' entries kept by pointer (items' pe / pgen), for the lookup key below */
+    u32 key[5]; /* the chain's vf31 and F when they were pinned (kh1_vu1_grid_key) */
 } NgCell;
 typedef struct {
     u32 kind; /* 0 a DIRECT's qwords (n at qw[off]), 1 a batch, 2 a DIRECT's check (0.0.32: its n words at the cell's word
                * off must be the qwords copied from qw[nv]) */
     u32 n, off, nv, fmt, tw;
     const u32 *w[4];
+    const void *pe; /* 0.0.51: a batch's entry when its cell was pinned, and that entry's number */
+    u32 pgen;
 } NgItem;
 
 static NgCell cells[NG_SLOTS];
@@ -179,19 +183,18 @@ void kh1_natgrid_flush(void) {
     sp_cur = -1;
 }
 
-int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) {
-    const void *e[NG_BATCHES];
-    NgCell *c;
+/* 0.0.51 (docs/native-plan.md "Stage 6, phase 2b"; config natgridpin=, host KH1_HOST_NATGRIDPIN): a cell checked once.
+ * Each replay looked every batch up in natvbmap (kh1_vu1_grid_find: the key, a bucket walk) and hashed its four unpacks
+ * again (kh1_vu1_grid_same), ~1,400 batches a Destiny Islands picture, though the cell's own hash (one qword in eight of
+ * its words, which hold those unpacks) was just checked.  A cell whose batches all were found and checked keeps their
+ * entries by pointer with their numbers (natdraw.c kh1_natvb0_gen); the next time, with its hash, its texture packets'
+ * words and the chain's key (vf31, F) the same, each kept entry still the findable one with that number is its batch's
+ * entry, with no lookup or hash.  Any of them not so: the lookups as before, which pin it again.  2: both, and the pinned
+ * answer counted against them (kh1_natgrid_pinbad) */
+int kh1_natgrid_pin = 1;
+u32 kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad;
+static int replay_find(NgCell *c, const u32 *data, const void **e) {
     u32 i, k;
-    if (!kh1_natgrid || !(c = find(data, qwc))) return 0;
-    if (c->hash != hash_of(data, qwc)) {
-        kh1_natgrid_changed++;
-        return 0;
-    }
-    if (!kh1_vu1_grid_ready()) {
-        kh1_natgrid_notready++;
-        return 0;
-    }
     for (i = k = 0; i < c->nit; i++) { /* every batch's entry first: a cell is replayed whole or walked */
         const NgItem *t = &items[c->it + i];
         if (t->kind == 2) { /* 0.0.32: a texture packet's words exactly as recorded (the sampled hash can miss them) */
@@ -211,6 +214,66 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
             return 0;
         }
         k++;
+    }
+    return 1;
+}
+static int replay_pinned(const NgCell *c, const u32 *data, const u32 *key, const void **e) {
+    u32 i, k;
+    if (!c->pinned || memcmp(key, c->key, sizeof c->key)) return 0;
+    for (i = k = 0; i < c->nit; i++) {
+        const NgItem *t = &items[c->it + i];
+        if (t->kind == 2) {
+            if (!kh1_bytes_same(data + t->off, qws[t->nv], t->n * 4)) return 0;
+            continue;
+        }
+        if (t->kind != 1) continue;
+        if (!t->pe || !kh1_vu1_grid_pinned(t->pe, t->pgen)) return 0;
+        e[k++] = t->pe;
+    }
+    return 1;
+}
+int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) {
+    const void *e[NG_BATCHES], *e2[NG_BATCHES];
+    u32 key[5];
+    NgCell *c;
+    u32 i, k;
+    int pinned;
+    if (!kh1_natgrid || !(c = find(data, qwc))) return 0;
+    if (c->hash != hash_of(data, qwc)) {
+        kh1_natgrid_changed++;
+        return 0;
+    }
+    if (!kh1_vu1_grid_ready()) {
+        kh1_natgrid_notready++;
+        return 0;
+    }
+    kh1_vu1_grid_key(key);
+    pinned = kh1_natgrid_pin && replay_pinned(c, data, key, e);
+    if (pinned) kh1_natgrid_pinhits++; /* (check mode too: the pinned answers it compares) */
+    if (!pinned || kh1_natgrid_pin == 2) {
+        if (!replay_find(c, data, e2)) {
+            if (pinned) kh1_natgrid_pinbad++; /* (check mode: the pinned answer would have replayed it) */
+            c->pinned = 0;
+            return 0;
+        }
+        for (i = k = 0; i < c->nit; i++)
+            if (items[c->it + i].kind == 1) {
+                if (pinned && e[k] != e2[k]) kh1_natgrid_pinbad++;
+                e[k] = e2[k];
+                k++;
+            }
+        if (kh1_natgrid_pin && !c->pinned) { /* the lookups' answers kept for the next time */
+            for (i = k = 0; i < c->nit; i++) {
+                NgItem *t = &items[c->it + i];
+                if (t->kind != 1) continue;
+                t->pe = e[k];
+                t->pgen = kh1_vu1_grid_gen(e[k]);
+                k++;
+            }
+            memcpy(c->key, key, sizeof c->key);
+            c->pinned = 1;
+            kh1_natgrid_pinmade++;
+        }
     }
     if (kh1_natgrid >= 2 && kh1_natgrid_sort) { /* 0.0.44: held, to be handed on grouped (kh1_natgrid_flush) */
         u32 nd2 = 0, nb2 = 0;
@@ -313,6 +376,8 @@ void kh1_natgrid_rec_mscnt(void) {
     t->nv = kh1_vu1_grid_nv;
     t->fmt = kh1_vu1_grid_fmt;
     t->tw = kh1_vu1_grid_tw;
+    t->pe = 0; /* (0.0.51: pinned at its cell's first replay) */
+    t->pgen = 0;
     rec_nb++;
 }
 
@@ -379,5 +444,6 @@ void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {
     c->wl = (u8)wl;
     c->nb = (u8)rec_nb;
     c->nd = (u8)(rec_nd > 255 ? 255 : rec_nd);
+    c->pinned = 0;
     kh1_natgrid_recorded++;
 }

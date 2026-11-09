@@ -70,6 +70,9 @@
  *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
  *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
+ *       natgridpin=0          0.0.51: every replayed map cell's batches looked up and hashed each time (as before); 1, the
+ *                             default: a cell's entries kept by pointer and checked by their numbers (natgrid.c); 2
+ *                             both, the pinned answers counted against the lookups (check mode)
  *       natgridsort=0         0.0.44: the replayed opaque map cells handed on in the game's order (as 0.0.43); 1, the
  *                             default: grouped by texture state, a DIRECT and one run of batches a state (natgrid.h;
  *                             docs/native-plan.md "Stage 6, phase 4").  If a floor or wall decal flickers or vanishes,
@@ -938,6 +941,15 @@ static int watchdog(SceSize args, void *argp) {
                     b0 = kh1_natgrid_sbatches;
                     d0 = kh1_natgrid_sdirects;
                 }
+                { /* 0.0.51 (natgrid.c "a cell checked once"): replays from the pinned entries */
+                    static u32 ph0, pm0, pb0;
+                    vlog("kh1-vita: natgridpin=%d: %u cells replayed from their pinned entries (no lookup or hash a batch), "
+                         "%u pinned after the lookups, %u differing in check mode\n", kh1_natgrid_pin,
+                         kh1_natgrid_pinhits - ph0, kh1_natgrid_pinmade - pm0, kh1_natgrid_pinbad - pb0);
+                    ph0 = kh1_natgrid_pinhits;
+                    pm0 = kh1_natgrid_pinmade;
+                    pb0 = kh1_natgrid_pinbad;
+                }
                 { /* 0.0.37 (dmawalk.c natgridref): the replays' DIRECT qwords by reference, and the worker's uploads of them */
                     extern int kh1_dma_natgridref;
                     extern u32 kh1_dma_ngref_ops, kh1_dma_ngref_qw, kh1_gsmem_stable_n, kh1_gsmem_stable_new,
@@ -1583,6 +1595,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp1") == 0) kh1_vu1_draw_p1 = atoi(v); /* 0.0.38 */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
+    else if (strcmp(line, "natgridpin") == 0) kh1_natgrid_pin = atoi(v);   /* 0.0.51, natgrid.h */
     else if (strcmp(line, "natgridref") == 0) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(v); } /* 0.0.37 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
