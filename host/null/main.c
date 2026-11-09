@@ -552,6 +552,12 @@ void kh1_host_vblank(void) {
     kh1_counts_sample();
     if (kh1_host_trace >= 5) printf("kh1-host: vblank %lu\n", frames); /* gsstate.py --nodes' frames */
     if (kh1_dma_vu1 && frames % 300 == 0) vu1_line();
+    if (frames % 300 == 0) { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls (host/port/vu0r.c) */
+        int kh1_vu0r_line(char *buf, int n);
+        char b[320];
+        kh1_vu0r_line(b, sizeof b);
+        printf("kh1-host: frame %lu: %s\n", frames, b);
+    }
     if (snd_to && (frames == snd_from || frames == snd_to)) snd_report();
     if (kh1_host_trace >= 5) {
         kh1_gsq_sync(); /* session 141: the GS side's worker done with the frame's sends (gsqueue.h) */
@@ -719,6 +725,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
         if (getenv("KH1_HOST_P2JOIN")) kh1_dma_p2join = atoi(getenv("KH1_HOST_P2JOIN")); /* 2026-11-07: config p2join= */
         if (getenv("KH1_HOST_NATVBPLD")) kh1_natvb_pld = atoi(getenv("KH1_HOST_NATVBPLD")); /* 2026-11-09: config natvbpld= */
+        if (getenv("KH1_HOST_VU0R")) { /* 2026-11-09: config vu0r= (host/port/vu0r.c) */
+            extern int kh1_vu0r_on;
+            kh1_vu0r_on = (int)strtol(getenv("KH1_HOST_VU0R"), 0, 0);
+        }
         if (getenv("KH1_HOST_GIFREF")) { /* 2026-11-09: config gifref= */
             extern int kh1_dma_gifref;
             kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));
