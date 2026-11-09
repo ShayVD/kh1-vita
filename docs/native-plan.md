@@ -1373,6 +1373,159 @@ off P13 (19-22 %) and 11-14 % off the mesh sends; the pairs agree to within 1 %.
 near 30 fps there, so the time saved is headroom. (The fights are one window: the two 10,200 halves split at different
 watchdog lines between runs.)
 
+### Traverse Town on the Vita: the profile, gifref, natvbpld (2026-11-09, 0.0.46)
+
+The hardware table below ("Playthrough status") had Traverse Town at 12 pictures/s (9-16) with ~1.8 s of each 2 s
+window in the DMA walks. This section splits that time, cuts the walk's renderer B share that was ours, and says where
+the rest is.
+
+**Counters added (no behaviour change).**
+- `walk by kind`: the walk's ms, the VU1 programs' ms inside it, the sends, KiB and DIRECT KiB, by kind: renderer B's
+  header, program and mesh sends; the grid's P0 / P2 / P3 chains; other VIF1; GIF; VIF0. Code: dmawalk.h `KH1_WK_*`,
+  `kh1_dma_wk`.
+- `walk senders`: the other VIF1 and the GIF sends by the code that called PlatDmaSend (out/vita/kh1.elf names it).
+- `walk phases`: one send in 8 timed by phase: set-up and tags, data, VIF1's end, the publish, the line and hook.
+- `natone's time`: kh1_vu1_bdraw split into its staleness tests, the runs and the hand-off.
+- `native ops on the gpu thread`: the recording's native ops by program kind (P0 / P4, renderer B's P10 / P11 / P15 / P18,
+  P13, other), counted and timed one recording op in 8 (pipes.c `kh1_pipes_op_*`).
+- The host's clock report (`KH1_HOST_CLOCK=1`) prints `walk by kind` and `gifref=` too.
+
+**The profile (Shay's Vita, VPK 0.0.460, `renderer=native fps=1 pad=shop_vita.txt frames=10100`).** These are averages
+over the walk through the First District, frames 8,100-10,100: 39 windows, 12.7 pictures/s. All figures are ms a 2 s
+window.
+
+| thread | ms a window |
+|---|---|
+| game | 1,379 busy, plus 438 waiting for the GS worker |
+| GS worker | 1,208 |
+| GPU thread | 1,743 |
+
+The slow stretch (8,550-8,930, 9.4 pictures/s) and the fast one (9,160-9,900, 14.6) differ in the game thread's wait,
+not in the GPU thread:
+
+| stretch | pictures/s | game busy | game's wait for the worker | GPU thread | GPU thread a picture |
+|---|---|---|---|---|---|
+| slow (8,550-8,930) | 9.4 | 1,246 | 637 | 1,783 | ~95 ms |
+| fast (9,160-9,900) | 14.6 | 1,439 | 344 | 1,751 | ~60 ms |
+
+**So the GPU thread sets Traverse Town's frame rate, not the game thread.** It is 87-89 % busy in every window. The GS
+worker waits for its recording, and the game thread waits for the worker. The `split:` line's "DMA walks" is ~0.85 s,
+not 1.8: the rest of the earlier reading was the wait for the GS worker.
+
+The walk by kind (0.0.460, the same 39 windows; ms, VU1 ms in it, sends, KiB, DIRECT KiB):
+
+| kind | ms | VU1 ms | sends | KiB | DIRECT KiB | whose |
+|---|---|---|---|---|---|---|
+| renderer B header | 32 | 0 | 1,651 | 464 | 0 | ours |
+| renderer B program | 33 | 12 | 1,651 | 1,482 | 0 | ours |
+| renderer B mesh | 329 | 297 | 1,651 | 43,903 | 0 | ours |
+| grid P0 (natgrid=2 replays) | 176 | 6 | 25 | 6,092 | 5 | ggdrn |
+| grid P3 | 35 | 21 | 25 | 337 | 61 | ggdrn (P3) |
+| other VIF1 | 93 | 31 | 327 | 6,671 | 5,485 | see below |
+| GIF | 171 | 0 | 4,029 | 23,809 | 0 | ours (walk side) |
+
+- **GIF (171 ms) is renderer B's texture uploads.** func_0015ff78 (mdlgs, the mesh part's draw) sends 1,167 a window,
+  20 MB, 129 ms of it. The walk copied every qword into the GS worker's ring. This is `gifref` below.
+- **Other VIF1 (93 ms).** The largest senders:
+  - func_00106b98 (dmapool.c, the draw list's node send): 41 ms, 77 sends, 3.4 MB of DIRECT (PATH2 images);
+  - func_00127500 / func_001274c8 (shadow.c): 17 + 14 ms, 19 of it in VU1;
+  - the HUD (gauge.c, dmgnum.c): a few ms.
+- **Renderer B mesh (329 ms)** is natcall / natone's hand-overs. natcall took all 1,515 chains (none walked). natone took
+  ~1,080 a window as one; sent per packet: 82 with no run kept, 400 with an entry gone or changed (a chain whose colour
+  key alternates finds the other entry), 0 for the VU's state.
+  - In 0.0.461, natone's own time was 104 ms in the staleness tests (~11 us a packet), 63 ms in the runs and 15 ms in
+    the hand-off. The staleness tests hash one qword in 8, 128 bytes apart, each a cache miss.
+  - This is `natvbpld` below.
+- **The walk's fixed cost a send is small:** 52 ms set-up and tags, 10 VIF1's end, 13 the publish and 10 the line over
+  ~8,000 sends a window. There is no gain in a cheaper send.
+
+On the GPU thread (0.0.462, the same stretch, gifref 0 and 1 alike):
+- **Native ops:** renderer B 12,700-13,100 ops (~300-315 ms), P0 / P4 (the map) 8,750-9,000 ops (~235 ms).
+- **Recording ops:**
+  - r_frame (the frame's vitaGL calls): ~1,250-1,500 ms of wall time;
+  - r_nat_dir (renderer B's payloads, one op a packet): ~430 ms;
+  - r_nat_dend (the map's P0 ops ended): ~270 ms.
+- **vitaGL:** ~17,500 draws a window (~670 a picture), 10,800 texture binds, 8,100 program changes. `draw` is 365 ms,
+  `texture` 42 and `target upload` 73.
+
+**gifref (config.txt `gifref=`, host `KH1_HOST_GIFREF`; default 1).**
+- **What it hands over.** A GIF channel block that is only an IMAGE packet's pixels, from a REF / REFE tag into the
+  game's image, goes to the GS worker by where it is and how long. It is no longer copied into the ring. This covers
+  renderer B's texture uploads.
+- **Code:** dmawalk.c `gs_block_ref`, `w_block_ref`. The worker's op runs gif_block on the same words, as w_block does on
+  the copy, so the worker's work and the GS model are the same. No GS worker code changed.
+- **What it needs.** The words must not change before the worker reads them. The vblank keeps at most the frame before
+  in flight (vita/main.c put_frame), and a model's texture pixels change only when a load replaces the model.
+- **What it leaves out.** Blocks under 16 qwords, the scratchpad and stacks, and anything but IMAGE pixels (so GIF tags
+  and register data a frame builds are still copied).
+- `gifref=0`: the old copy. `gifref=2`: check mode. Each block is hashed when put and again by the worker before it reads
+  it, and the watchdog's `gifref=` line counts the differences.
+
+**natvbpld (config.txt `natvbpld=`, host `KH1_HOST_NATVBPLD`; default 1).** A prefetch hint only:
+- natvb's sampled hash fetches its words four samples ahead (natdraw.c vb_hash);
+- natone fetches every packet's entry and first words before its tests (vu1.c kh1_vu1_bdraw).
+The words read and the hashes are unchanged. `natvbpld=0` turns it off.
+
+**Checked.**
+- **Host check mode** (gxmcheck binary, en.iso, dive_en.txt to frame 7,600; GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE,
+  natvb13=2): `KH1_HOST_GIFREF=2` handed **69,567 GIF blocks (691 MB) by reference, 0 changed** before the worker read
+  them.
+- **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same route), gifref 0 against 1: **all 28 GPU target hashes identical** (to frame 3499; the TRACE=5 runs reach ~1,100 frames an hour under qemu, so the rest of the route was not compared). The check mode above covers the whole route.
+- **Vita, every run:** 0 bad DMA sends. The pictures are right in the runs' shot-free logs (no glitch reported). The
+  route reached frame 10,100 each time.
+
+**Vita A/B, gifref** (VPK 0.0.462, hw_run.sh, `renderer=native fps=1 pad=shop_vita.txt frames=10100`, gifref 0 / 1 / 0 /
+1, runs a0 a1 b0 b1). Averages a window over frames 8,100-10,100:
+
+| gifref | pictures/s | game busy | game's wait for the worker | walk | GIF walk | GPU thread |
+|---|---|---|---|---|---|---|
+| 0 (a0 / b0) | 12.76 / 12.74 | 1,394 / 1,395 | 430 / 422 | 877 / 884 | 175 / 176 | 1,740 / 1,744 |
+| 1 (a1 / b1) | 13.17 / 13.10 | 1,338 / 1,340 | 493 / 508 | 782 / 774 | 52 / 51 | 1,760 / 1,752 |
+
+- gifref=1 hands ~2,730 blocks (22.9 MB) a window over by reference.
+- **The game thread drops 55 ms a window (-4 %)** and the walk ~100 ms. Pictures/s rise ~3 % (12.75 -> 13.1), and the two
+  pairs agree.
+- Most of the time saved becomes the game thread's wait for the GS worker (+70 ms), since the GPU thread did not change.
+  By stretch, slow 9.3 / 9.5 -> 9.75 / 9.75 and fast 14.7 / 14.6 -> 15.2 / 14.9.
+
+**Vita A/B, natvbpld** (VPK 0.0.463 with gifref=1, the same route, natvbpld 0 / 1 / 0 / 1, runs c0 c1 d0 d1):
+
+| natvbpld | pictures/s | game busy | walk | renderer B mesh walk | natone's staleness tests | GPU thread |
+|---|---|---|---|---|---|---|
+| 0 (c0 / d0) | 13.17 / 13.14 | 1,350 / 1,349 | 780 / 779 | 340 / 338 | 106 / 105 | 1,764 / 1,765 |
+| 1 (c1 / d1) | 13.20 / 13.32 | 1,314 / 1,330 | 726 / 733 | 283 / 284 | 58 / 55 | 1,771 / 1,785 |
+
+The prefetches halve natone's staleness tests and take ~55 ms off renderer B's mesh walk (the per-packet path's hash is
+the same vb_hash) and ~28 ms (-2 %) off the game thread. Pictures/s are within the runs' spread.
+
+**Both together** (0.0.462 gifref=0 against 0.0.463's defaults, the same route and stretch):
+- game thread busy 1,395 -> ~1,322 ms a window (**-5 %**);
+- the walk 880 -> ~730 ms (**-17 %**);
+- pictures/s 12.75 -> ~13.26 (**+4 %**).
+The GPU thread (~1.75-1.78 s) is unchanged and still the limit. Every run reached frame 10,100 with 0 bad DMA sends.
+
+**Where the rest of Traverse Town's time is, and whose it is.**
+- **The GPU thread is the limit** (~1.75 s a window). Its work is the frame's vitaGL calls (~670 draws and ~420 texture
+  binds a picture) plus the recording.
+  - **The map's share (ggdrn, stage 6 natgrid phases 2 and 4).** The map's P0 ops are ~8,900 a window, and natvbjoin
+    leaves ~12,600 runs a window unjoined "after another command": the cells' texture packets between batches.
+    - Phase 2 (one op a cell, a draw per texture run) and phase 4 (opaque cells sorted by texture) are what would take
+      the draw and texture-bind counts down.
+    - Recording: P0 ops ~235 ms, r_nat_dend ~270 ms.
+    - On the game thread, the grid's P0 chains (natgrid=2's replays) are ~176 ms a window and its P3 chains ~35.
+  - **Renderer B's share (ours, the next step).** Renderer B's ops are ~13,000 a window, one a packet, ~300 ms of
+    recording and r_nat_dir's ~430 ms of wall time.
+    - natone hands a chain over as one op on the GS queue, but the GPU thread still folds and joins each packet's
+      payload on its own: a fold, vb_join's state key and tests, and the 16-to-32-bit index copy, a packet each.
+    - Doing that a chain at a time would take most of this off the GPU thread. The design would be one natvb-style entry
+      for a kept chain, with its indices already joined, drawn as one vb_join.
+    - It needs its own check mode and host hashes.
+- **Game thread, ours, left:**
+  - renderer B's mesh hand-overs (~330 ms; P18's per-packet payloads and the staleness tests);
+  - chains whose colour key alternates (400 a window sent per packet);
+  - the draw list's PATH2 images (func_00106b98, 3.4 MB of DIRECT a window, 41 ms), which a DIRECT form of gifref could
+    take.
+
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
 - The same for renderer A: per-object chains start with the program's REF (renderer-spec 2.1) and REF the map's
@@ -2091,7 +2244,7 @@ watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write hol
 | --- | --- | --- | --- |
 | Load a save and walk (tt_vita: save 01, Destiny Islands) | yes, frame 7,000 | title 57, Load Menu 29, field 10-19 (walking 14), field menu 20 | none seen; the pictures right |
 | World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
-| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16) | slow: the field is CPU-bound (the `split:` lines, ~1.8 s of 2 s in the DMA walks) |
+| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
 | **Gummi flight (gummi_vita)** | **no: the app dies** | world map 21, Select World 18 | **crash after Depart into a flight** (below) |
 | Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K) |
 | Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |

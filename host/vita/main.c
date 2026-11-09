@@ -186,6 +186,11 @@
  *                             the default: whole (gsqueue.h kh1_gsq_hold), so p2same and the kept blocks apply to them
  *       kblazy=0              an upload from kept blocks copies them at once (as before 2026-11-07); 1, the default:
  *                             their bytes are copied only when something reads or stores them (gsmem.c lz_*)
+ *       gifref=0              the GIF channel's texture pixels copied into the GS worker's ring (as before 2026-11-09);
+ *                             1, the default: a block of only IMAGE pixels from the game's image handed over by where
+ *                             it is (dmawalk.c gs_block_ref); 2: check mode, hashed when put and when read
+ *       natvbpld=0            natvb's sampled hash without prefetches (as before 2026-11-09); 1, the default: its
+ *                             words and natone's entries fetched ahead (natdraw.c kh1_natvb_pld)
  *       texcheck=1            debug: every texture handed to the GPU compared with GS memory's decode (slow; the
  *                             watchdog's kblazy line counts the textures that differ); 0, the default: none
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
@@ -999,6 +1004,14 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vu1_bd_no[0] - q0[0], kh1_vu1_bd_no[1] - q0[1], kh1_vu1_bd_no[2] - q0[2],
                              kh1_vu1_bd_no[3] - q0[3], kh1_vu1_bd_mpg_skip - m0, kh1_vu1_bd_mpg_cmp - mc0,
                              kh1_dma_one_checked - oc0, kh1_dma_one_bad - ob0, kh1_dma_one_big - og0);
+                        { /* 2026-11-09 (tt-perf) */
+                            extern u32 kh1_vu1_bd_us[3];
+                            static u32 u0[3];
+                            vlog("kh1-vita: natone's time: %u ms the staleness tests, %u ms the runs, %u ms the hand-off\n",
+                                 (kh1_vu1_bd_us[0] - u0[0]) / 1000, (kh1_vu1_bd_us[1] - u0[1]) / 1000,
+                                 (kh1_vu1_bd_us[2] - u0[2]) / 1000);
+                            memcpy(u0, kh1_vu1_bd_us, sizeof u0);
+                        }
                         c0 = kh1_vu1_bd_chains;
                         p0 = kh1_vu1_bd_packets;
                         k0 = kh1_vu1_bd_kept;
@@ -1281,6 +1294,16 @@ static int watchdog(SceSize args, void *argp) {
                          "matrices, %u the rest\n", d[0] / 1000, d[1] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000,
                          d[6] / 1000, d[2] / 1000);
                 }
+                { /* 2026-11-09 (tt-perf, pipes.c kh1_pipes_op_*): the native ops by program kind */
+                    extern u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
+                    static u32 n0[4], u0[4];
+                    vlog("kh1-vita: native ops on the gpu thread (1 in 8 timed): P0 / P4 %u (%u ms), renderer B %u (%u ms), P13 %u "
+                         "(%u ms), other %u (%u ms)\n", kh1_pipes_op_n[0] - n0[0], (kh1_pipes_op_us[0] - u0[0]) / 1000,
+                         kh1_pipes_op_n[1] - n0[1], (kh1_pipes_op_us[1] - u0[1]) / 1000, kh1_pipes_op_n[2] - n0[2],
+                         (kh1_pipes_op_us[2] - u0[2]) / 1000, kh1_pipes_op_n[3] - n0[3], (kh1_pipes_op_us[3] - u0[3]) / 1000);
+                    memcpy(n0, kh1_pipes_op_n, sizeof n0);
+                    memcpy(u0, kh1_pipes_op_us, sizeof u0);
+                }
             }
             if (kh1_gsq_on) { /* session 147b: the worker's busy time by op function (addresses: out/vita/kh1.elf) */
                 u32 fn[KH1_GSQ_OPS], us[KH1_GSQ_OPS], nn[KH1_GSQ_OPS];
@@ -1356,6 +1379,55 @@ static int watchdog(SceSize args, void *argp) {
                 fw0 = kh1_dma_feed_words;
                 gp0 = kh1_gsq_puts;
                 gb0 = kh1_gsq_put_bytes_n;
+            }
+            { /* 2026-11-09 (tt-perf): the sends' phases, 1 in 8 timed (dmawalk.c ph_mark) */
+                extern u32 kh1_dma_ph_us[5];
+                static u32 p0[5];
+                vlog("kh1-vita: walk phases (1 send in 8 timed): %u ms set-up and tags, %u ms the data, %u ms VIF1's end, %u ms "
+                     "the publish, %u ms the line and hook\n", (kh1_dma_ph_us[0] - p0[0]) / 1000, (kh1_dma_ph_us[1] - p0[1]) / 1000,
+                     (kh1_dma_ph_us[2] - p0[2]) / 1000, (kh1_dma_ph_us[3] - p0[3]) / 1000, (kh1_dma_ph_us[4] - p0[4]) / 1000);
+                memcpy(p0, kh1_dma_ph_us, sizeof p0);
+            }
+            { /* 2026-11-09 (tt-perf): the GIF channel's texture pixels by reference (dmawalk.c gs_block_ref) */
+                extern int kh1_dma_gifref;
+                extern u32 kh1_dma_gifref_n, kh1_dma_gifref_qw, kh1_dma_gifref_checked, kh1_dma_gifref_bad;
+                static u32 r0, q0, c0, b0;
+                vlog("kh1-vita: gifref=%d: %u GIF blocks (%u KiB) handed over by reference; check mode: %u compared, %u "
+                     "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n - r0,
+                     (kh1_dma_gifref_qw - q0) >> 6, kh1_dma_gifref_checked - c0, kh1_dma_gifref_bad - b0);
+                r0 = kh1_dma_gifref_n;
+                q0 = kh1_dma_gifref_qw;
+                c0 = kh1_dma_gifref_checked;
+                b0 = kh1_dma_gifref_bad;
+            }
+            { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind, then the other VIF1 and GIF sends by sender */
+                static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
+                                                              "grid P3", "other VIF1", "GIF", "VIF0" };
+                static KH1WalkKind w0[KH1_WK_KINDS];
+                KH1WalkKind t[KH1_WK_SENDERS];
+                char line[1400];
+                int len = snprintf(line, sizeof line, "kh1-vita: walk by kind (ms, VU1 ms in it, sends, KiB, DIRECT KiB):"), i, j, n;
+                for (i = 0; i < KH1_WK_KINDS; i++) {
+                    const KH1WalkKind *c = &kh1_dma_wk[i], *o = &w0[i];
+                    if (c->n != o->n)
+                        len += snprintf(line + len, sizeof line - len, " %s %u / %u / %u / %u / %u;", wn[i], (c->us - o->us) / 1000,
+                                        (c->vu - o->vu) / 1000, c->n - o->n, (c->qw - o->qw) >> 6, (c->dqw - o->dqw) >> 6);
+                    w0[i] = *c;
+                }
+                vlog("%s\n", line);
+                n = kh1_dma_wk_take(t, KH1_WK_SENDERS);
+                for (i = 1; i < n; i++) /* by time, the largest first */
+                    for (j = i; j > 0 && t[j].us > t[j - 1].us; j--) {
+                        KH1WalkKind x = t[j];
+                        t[j] = t[j - 1];
+                        t[j - 1] = x;
+                    }
+                len = snprintf(line, sizeof line, "kh1-vita: walk senders (other VIF1 / GIF; ms, VU1 ms, sends, KiB, DIRECT KiB):");
+                for (i = 0; i < n && i < 12 && len < (int)sizeof line - 100; i++)
+                    len += snprintf(line + len, sizeof line - len, " %08x %s %u / %u / %u / %u / %u;", t[i].who,
+                                    t[i].kind == KH1_WK_GIF ? "GIF" : "VIF1", t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6,
+                                    t[i].dqw >> 6);
+                vlog("%s\n", line);
             }
         }
         /* session 143: the log's own cost (each line an sceIoWrite on the thread that prints it) and the sends
@@ -1492,6 +1564,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "biggen") == 0) kh1_gsmem_biggen = atoi(v);
     else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
+    else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
+    else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);

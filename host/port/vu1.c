@@ -185,6 +185,7 @@ static void nc_owe(void) {
  * the hash is only there for an overlay loaded over them) */
 int kh1_vu1_natone = 1;
 u32 kh1_vu1_bd_chains, kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[4], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp;
+u32 kh1_vu1_bd_us[3]; /* 2026-11-09 (tt-perf): kh1_vu1_bdraw's time: the staleness tests, the runs, the hand-off */
 #define MPG_SLOTS 8
 static struct { const u32 *w; u32 at, n, h; } mpg_s[MPG_SLOTS];
 static u32 mpg_hash(const u32 *w, u32 n) {
@@ -1675,7 +1676,7 @@ void kh1_vu1_bdraw_rec_end(void) {
 int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
     static u32 nqw[BD_MAX];
     BdChain *c;
-    u32 num, ep, epc, rgba, f, fl, i, total = 0, off = 0, t0 = 0, last = 0;
+    u32 num, ep, epc, rgba, f, fl, i, total = 0, off = 0, t0 = 0, t1 = 0, t2 = 0, last = 0;
     u32 (*room)[4] = 0;
     int prog;
     if (!bd_gate(n)) return 0;
@@ -1689,6 +1690,8 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         return 0;
     }
     if (kh1_vu1_clock) t0 = kh1_vu1_clock();
+    if (kh1_natvb_pld) /* 2026-11-09 (tt-perf): every packet's entry and first words on their way (natdraw.h) */
+        for (i = 0; i < n; i++) kh1_natvb_pld_entry(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
     bd_key(num, &rgba, &f, &fl);
     for (i = 0; i < n; i++) { /* every packet's entry the one its lookup would find, its words as they were */
         const u32 *t = (const u32 *)(unsigned long)tags[i][0];
@@ -1699,6 +1702,7 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         }
         total += kh1_natvb_qw(c->e[i]);
     }
+    if (t0) t1 = kh1_vu1_clock();
     if (!dry && kh1_vu1_bd_room && kh1_vu1_bd_hand) room = (u32 (*)[4])kh1_vu1_bd_room(total);
     if (!room && !dry) kh1_vu1_bd_no[3]++; /* (no room: each payload through kh1_vu1_draw, as the per-packet path's) */
     settle(); /* (the first run's; nothing between the runs leaves anything to settle) */
@@ -1760,6 +1764,7 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         }
         if (i + 1 == n) last = t[4 + qwc * 4 - 1]; /* the packet's last word: the MSCNT, or a NOP after it */
     }
+    if (t0) t2 = kh1_vu1_clock();
     if (room) kh1_vu1_bd_hand(nqw, n);
     cur = last == 0x17000000u ? 0x17 : 0; /* the code registers as the last word leaves them */
     cur_imm = cur_num = need = got = 0;
@@ -1767,10 +1772,13 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         kh1_vu1_bd_chains++;
         kh1_vu1_bd_packets += n;
         if (kh1_vu1_clock) { /* (each chain timed: a few thousand a window) */
-            u32 dt = kh1_vu1_clock() - t0;
+            u32 t3 = kh1_vu1_clock(), dt = t3 - t0;
             kh1_vu1_us += dt;
             if (prog < KH1_VU1_PROGS) tr_us[prog] += dt;
             if (num == 13) kh1_vu1_p13_parse_us += dt;
+            kh1_vu1_bd_us[0] += t1 - t0; /* 2026-11-09 (tt-perf): the staleness tests, the runs, the hand-off */
+            kh1_vu1_bd_us[1] += t2 - t1;
+            kh1_vu1_bd_us[2] += t3 - t2;
         }
     }
     return 1;
