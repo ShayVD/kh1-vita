@@ -115,6 +115,14 @@
  *                             the cached runs' payloads written straight into the pool (docs/native-plan.md "Stage 5");
  *                             2: the check mode, each such chain run natively as a dry pass, then walked, the payloads
  *                             and the VU1 state compared (the log's natcall= line counts the chains that differ)
+ *       natone=0              with natcall=1, every packet of renderer B's mesh chains handed to VIF1 / VU1 on its own, its
+ *                             payload its own pool room and GS queue op, and each program send's MPG compared with micro
+ *                             memory (as before 2026-11-08); 1, the default: a chain whose every packet was a cached run
+ *                             is kept by its address and next time handed over as one (one lookup, one pool room and
+ *                             one GS queue op a draw, VU1 left as the packets leave it), and an MPG already compared
+ *                             there not compared again (docs/native-plan.md "Stage 5, one hand-off a draw"); 2: the
+ *                             check mode, each kept chain handed over as one in a dry pass, then packet by packet, the
+ *                             payloads and the VU1 state compared (the log's natone= line counts the chains that differ)
  *       natvb=0               with renderer=native and natchain=1, renderer B's runs (P18, P11, P10) parsed and
  *                             converted every frame (as before 2026-11-02); 1: cached by their records' address, a run
  *                             whose words hash the same hands over only its matrices and is drawn from GPU memory with
@@ -148,6 +156,9 @@
  *                             header (pipes.c r_nat_dir, the same ops and draws)
  *       natpf=0               the native triangles' listing without its prefetch of the records ahead (natdraw.c;
  *                             1, the default)
+ *       neon=MASK             stage 9's port override table (host/ovr/overrides.tsv): the game functions run as hand-written
+ *                             NEON where their bit is set (every bit, the default); 0 runs the game's matching C for all
+ *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
  *       natvbhome=0           every natvb entry's matrices at u_m[0], so cached runs never join (1, the default: each
  *                             new entry's after the last one's, natdraw.c)
  *       hoist=0               keep the game's pass order (2026-10-31; 1, the default: passes that split a scene and
@@ -582,6 +593,25 @@ extern volatile u32 kh1_vita_scene_waits; /* host/vita/gxm.c, session 151 */
 /* native-plan.md stage 0: the port's threads, each one's CPU time per window (the kernel's run clock, so time
  * another thread took from it is not counted), the core it last ran on, and how often it was preempted */
 void kh1_vita_thread_note(int uid, const char *name) { vpk_thread_note(uid, name); } /* the kit's watchdog module */
+/* stage 9: the port override table's mask, and with neonprof=1 each override's calls and est. ms (host/ovr/ovr.h) */
+#include "../ovr/ovr.h"
+static void neon_line(void) {
+    static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
+    char b[512];
+    int i, n = 0;
+    if (!kh1_ovr_prof) return;
+    for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
+        u32 c = kh1_ovr_calls[i] - c0[i], u = kh1_ovr_us[i] - u0[i], t = kh1_ovr_timed[i] - t0[i];
+        /* the timed calls' us scaled to every call */
+        u32 est = t ? (u32)((unsigned long long)u * c / t / 1000) : 0;
+        n += snprintf(b + n, sizeof b - n, " %s%s %u calls %u ms;", kh1_ovr_names[i], OVR_ON(i) ? "" : "(C)", c, est);
+        c0[i] = kh1_ovr_calls[i];
+        u0[i] = kh1_ovr_us[i];
+        t0[i] = kh1_ovr_timed[i];
+    }
+    vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
+}
+
 static void threads_line(void) {
     char line[640];
     vpk_threads_line(line, sizeof line, "kh1-vita: threads:");
@@ -959,6 +989,26 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_vu1_nc_saved - s0, (kh1_vu1_nc_saved_qw - q0) / 1000, kh1_dma_nc_checked - k0,
                          kh1_dma_nc_bad - d0, kh1_dma_nc_big - g0);
                     memcpy(r0, kh1_dma_nc_refused, sizeof r0);
+                    { /* 2026-11-08: natone (vu1.c kh1_vu1_bdraw) */
+                        extern u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big;
+                        static u32 c0, k0, p0, q0[4], m0, mc0, oc0, ob0, og0;
+                        vlog("kh1-vita: natone=%d: %u mesh chains (%u packets) handed over as one, %u kept; sent per packet: "
+                             "%u none kept, %u an entry gone or changed, %u the VU's state; %u with no pool room; MPG compares "
+                             "%u skipped, %u made; check mode: %u chains compared, %u differed, %u too big\n", kh1_vu1_natone,
+                             kh1_vu1_bd_chains - c0, kh1_vu1_bd_packets - p0, kh1_vu1_bd_kept - k0,
+                             kh1_vu1_bd_no[0] - q0[0], kh1_vu1_bd_no[1] - q0[1], kh1_vu1_bd_no[2] - q0[2],
+                             kh1_vu1_bd_no[3] - q0[3], kh1_vu1_bd_mpg_skip - m0, kh1_vu1_bd_mpg_cmp - mc0,
+                             kh1_dma_one_checked - oc0, kh1_dma_one_bad - ob0, kh1_dma_one_big - og0);
+                        c0 = kh1_vu1_bd_chains;
+                        p0 = kh1_vu1_bd_packets;
+                        k0 = kh1_vu1_bd_kept;
+                        memcpy(q0, kh1_vu1_bd_no, sizeof q0);
+                        m0 = kh1_vu1_bd_mpg_skip;
+                        mc0 = kh1_vu1_bd_mpg_cmp;
+                        oc0 = kh1_dma_one_checked;
+                        ob0 = kh1_dma_one_bad;
+                        og0 = kh1_dma_one_big;
+                    }
                     vlog("kh1-vita: renderer B's VIF1 sends: header %u (%u ms, %u of it VU1), program %u (%u ms, %u VU1), mesh "
                          "%u (%u ms, %u of it VU1 programs and their hand-off)\n", kh1_dma_b_n[0] - bn0[0],
                          (kh1_dma_b_us[0] - bu0[0]) / 1000, (kh1_dma_b_vu[0] - bv0[0]) / 1000, kh1_dma_b_n[1] - bn0[1],
@@ -1311,6 +1361,7 @@ static int watchdog(SceSize args, void *argp) {
         /* session 143: the log's own cost (each line an sceIoWrite on the thread that prints it) and the sends
          * with a problem, whose tag lists only the first few print (dmawalk.h) */
         threads_line();
+        neon_line();
         vlog("kh1-vita: log: %u writes, %u ms in them; %u bad DMA sends (%u so far, the first %d printed)\n",
              vpk_log_writes - logn0, (vpk_log_us - log0) / 1000, kh1_dma_bad_sends - bad0, kh1_dma_bad_sends, KH1_DMA_BAD_SHOWN);
         log0 = vpk_log_us;
@@ -1385,6 +1436,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
+    else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
     else if (strcmp(line, "natp13w") == 0) kh1_vu1_p13_worker = atoi(v);
     else if (strcmp(line, "natskin") == 0) kh1_vu1_nat_skin = atoi(v);
@@ -1407,6 +1459,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
+    else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
+    else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);
@@ -1655,6 +1709,9 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natcall=%d (renderer B's mesh chains %s)\n", kh1_vu1_natcall,
                  kh1_vu1_natcall == 2 ? "run natively and walked, compared (check mode)"
                  : kh1_vu1_natcall ? "handed to VU1 without the walk" : "walked, as before");
+            vlog("kh1-vita: natone=%d (renderer B's cached mesh chains %s)\n", kh1_vu1_natone,
+                 kh1_vu1_natone == 2 ? "handed over as one (dry) and per packet, compared (check mode)"
+                 : kh1_vu1_natone ? "handed over as one, MPGs compared once" : "per packet, as before");
             vlog("kh1-vita: natvb=%d (renderer B's runs %s), %u KiB of GPU memory\n", kh1_natvb,
                  kh1_natvb == 2 ? "cached by address, 1 qword in 8 hashed" : kh1_natvb ? "cached by address, every word hashed"
                  : "parsed every frame", kh1_natvb_bytes >> 10);

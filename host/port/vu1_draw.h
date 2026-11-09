@@ -7,6 +7,15 @@
  * program of the Dive reads them before writing them (P18 itself starts each strip's ADC from its third vertex), and
  * kh1_vu1_draw unset (the default) runs the program as before. */
 #include "platform/natdraw.h"
+/* 2026-11-08 (natone, vu1.c kh1_vu1_bdraw): while a mesh chain is sent packet by packet to be kept, each run's natvb
+ * hit notes its entry here (bd_rec set by kh1_vu1_bdraw_rec_begin; a run that is not a hit leaves bd_rn behind the runs) */
+#define BD_MAX 64
+static int bd_rec;
+static u32 bd_rn, bd_runs; /* hits noted, runs started */
+static KH1NatVb *bd_re[BD_MAX];
+static __inline__ void bd_note(KH1NatVb *e) {
+    if (bd_rec && bd_rn < BD_MAX) bd_re[bd_rn++] = e;
+}
 void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
 u32 kh1_vu1_drawn; /* runs handed over so far */
 int kh1_vu1_draw_p0 = 1;
@@ -272,6 +281,7 @@ static int nd_18(u32 pc, u32 num) {
         u32 fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
         if (nb_hit(num, ob, s, lim, rgba, vi[12] >> 4 & 0xFF, fl, last, &n, &e)) {
             nc_drop();
+            bd_note(e);
             if (nb_once()) { /* (the slots after the hand-over, as before: only this thread writes the pool) */
                 nd_give(ob, n);
                 nb_slots(ob, last);
@@ -538,6 +548,7 @@ static int nd_10(u32 pc) {
     if (nc_n && (s = nc_b(&lim)) != 0 && kh1_natvb) { /* 2026-11-02: natvb, as nd_18 */
         if (nb_hit(10, ob, s, lim, nd10_rgba, 0, 0, last, &n, &e)) {
             nc_drop();
+            bd_note(e);
             if (nb_once()) { /* (the slots after the hand-over, as before: only this thread writes the pool) */
                 nd_give(ob, n);
                 nb_slots(ob, last);
@@ -1804,6 +1815,7 @@ static int nd_13(u32 pc) {
         u32 fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
         KH1NatVb *e = kh1_natvb_find((const u32 *)s13, lim13, 13, rgba, vi[12] >> 4 & 0xFF, fl);
         if (e && kh1_natvb_same(e, (const u32 *)s13)) {
+            bd_note(e);
             if (nc_n) { /* natcall: the unpack owed, the payload written into the pool */
                 u32 (*ob)[4];
                 nc_owe();
