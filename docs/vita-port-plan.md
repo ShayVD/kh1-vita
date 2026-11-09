@@ -79,7 +79,10 @@ from its disassembly (not matching: a functional C version for the port only, in
 src/asm/text_0024e0a4.s (sq context save, lq / VU0 code, decoders, the 0x00121F6C block copy, the 0x00121FC4
 normalize, the 0x00162C5C matrix multiply) and src/asm/text_001aa1f8.s (128-bit clears and the func_001bfac8
 context switch, which becomes a Vita thread or a ucontext switch). Session 62: host/port/asm_c.c and
-tasks.c have C for every one the link needs, the seven packet builders and func_001aa1f8 as stubs (5.1b). The 116 game files with `__asm__`
+tasks.c have C for every one the link needs, the seven packet builders and func_001aa1f8 as stubs (5.1b);
+2026-11-09: the seven are C again, translated at build time from their disassembly (tools/host/vu0r_translate.py,
+host/port/vu0r.c, config.txt `vu0r=`), and func_001aa1f8 is written by hand (native-plan.md "The VU0 effect
+builders"). The 116 game files with `__asm__`
 (mostly `sync`, `sync.l`, `mfc0` and VU0 macros) need a `KH1_PS2` guard or a C equivalent each: a script can
 list them (`grep -rln __asm__ src --include=*.c | grep -v ^src/sdk`).
 
@@ -323,6 +326,11 @@ What closed the 109 undefined of 5.1a:
 - Stubs: func_001aa1f8 (16x16 GS image uploads through the scratchpad), the six model packet builders of
   opdma.c's func_001aaf88 and keshptail's func_001b8198 (they return the packet end: the stubs return the
   current one, D_00616224, so nothing is drawn).
+  *2026-11-09 (vu0-effects):* no longer stubs. The seven builders are translated instruction by instruction from
+  src/asm/vu0_render_*.s at build time (out/gen/vu0r_tr.c, tools/host/vu0r_translate.py), with the DMA channel 2
+  and 8 registers they write by address taken as the platform's GIF send and an immediate scratchpad copy;
+  func_001aa1f8 is hand-written C in host/port/vu0r.c. The magic, particles and trails draw again (native-plan.md
+  "The VU0 effect builders").
 
 **The two task systems** (host/port/tasks.c, POSIX ucontext; the Vita needs its own switch, it has no
 ucontext): every task gets a 256 KiB host stack (task.c's small slots have 0x9b0 bytes, sized for EE code)

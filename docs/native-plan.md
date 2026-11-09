@@ -2387,6 +2387,79 @@ send in both). The extra cells are the game's, so the fix (ggdrn's) brings back 
 real cost, not the 12-14 of the walk: what this view needs is the map grid's cost per cell (stage 6), as any wide
 view of the district does.
 
+### The VU0 effect builders (2026-11-09, `vu0-effects`, config.txt `vu0r=`)
+
+Why magic and particles were missing: seven routines of the original are hand-written VU0 macro-mode assembly
+(src/asm/vu0_render_1.s / _2.s, ~14,900 instructions) with no C. Session 62's first link made them stubs that
+returned the packet pointer unchanged (vita-port-plan.md 5.1b), so everything drawn through them drew nothing: the
+trails and particles of pppKeShpTail (func_001b8198), and the ppp models that opdma.c's func_001aaf88 sends to one
+of six model builders by their flags (bit 2: func_001b3870 / func_001b6910, which send to the GS themselves; else
+func_001ab0e0 / func_001ae010 / func_001afac0 / func_001b1ab8 by bits 7 and 8-9).
+
+**What changed.** tools/host/vu0r_translate.py writes the seven as C at build time, instruction by instruction from
+their disassembly, into out/gen/vu0r_tr.c (never committed, as iop_rec.c and vu1_tr.c), which host/port/vu0r.c
+includes in place of the stubs. Being a translation, each writes exactly the original's packets, so the DMA walk,
+renderer B and the GS worker take them unchanged:
+
+- the EE's registers are 128 bits (two u64 locals; non-MMI instructions write the low half), the VU0 registers are
+  vu.h's PlatVu0 (the same file the vu2c-translated asm of src/ppp/ uses), memory is the host's (32-bit addresses
+  on every port platform); delay slots and likely branches in place; the four `jr` jump tables become switches
+  over the targets src/data/data_0048.s names;
+- **two pipeline details** the code relies on: a vdiv / vsqrt's result reaches Q at vwaitq or 7 instructions later
+  (func_001b8198 reads the *old* Q one instruction after a vdiv, at 0x001B83B4 and 0x001B91DC: the fog of the
+  vertex before); the MAC flags a `cfc2 $vi17` reads are always those of the FMAC just before it (macro mode
+  interlocks on the data hazard), so only those 2-15 FMACs a builder compute flags;
+- **the builders drive DMA by register**: func_001b3870 / func_001b6910 / func_001b8198 kick channel 2 (TADR = the
+  scratchpad block | 0x80000000, QWC 0, CHCR 0x105) after polling it idle; the model builders copy each finished
+  scratchpad block to the packet buffer with channel 8 (SADR, MADR, QWC, CHCR). Loads and stores whose base can
+  hold a 0x1000xxxx address go through kh1_vu0r_hw_rd / _wr: the channels always read idle, channel 8 copies at
+  once, channel 2 is PlatDmaPutGifTadr / PlatDmaPutGifChcr (the overlays' path in plat_null.c, a scratchpad chain
+  walked synchronously);
+- one EE-ism patched: `(p + 63) & 0x0FFFFFC0` on the packet pointer (four builders) keeps the high bits on the
+  port (a Vita pointer is 0x8xxxxxxx).
+
+func_001aa1f8 (16 x 16 image loads, ~100 instructions, text_001aa1f8.s) is written by hand in vu0r.c; its only
+caller, opimage.c's func_001aa420, has no caller in the main executable's C, so it may never run (the log counts it).
+
+**Switches.** `vu0r=` (host `KH1_HOST_VU0R`) is a bit mask, default 0xff: 1 ab0e0, 2 ae010, 4 afac0, 8 b1ab8, 0x10
+b3870, 0x20 b6910, 0x40 b8198, 0x80 func_001aa1f8; a bit off is the old stub. The log's `vu0r=` line (each 2 s
+window on the Vita, every 300 frames on the host) gives each builder's calls, the GIF sends by register and the
+channel-8 copies.
+
+**Checks.** tests/host/vu0r_test.c runs the translator on a hand-written fixture (delay slots, a likely branch, a
+jump table, the Q latency, the MMI shuffles, the MAC and clip flags; port_selftest.sh). Which builders run (Vita3K,
+0.0.510): in the Dive's fights (fight_en.txt to 17,000) func_001b8198 ~105,000 calls, func_001b3870 / func_001b6910
+~21,000 each; at End of the World's save point (magic_en.txt) func_001b8198 ~12,000 a window (the save point's
+sparkles and the smoke over the pool) and func_001b3870 ~250 a window. The four flag-0 model builders did not run
+on these routes. Vita3K pictures, the same route and frame with `vu0r=0` and `vu0r=0xff`: the save point's ring,
+the smoke column and Fire's fireball draw only with the builders on (before, nothing at all).
+
+**On the Vita** (VPK 0.0.511 = 0.0.51's code, tests/host/pads/magic_vita.txt into the card's save 05, End of the World,
+Fire from the command menu; frames 3,800-7,000, pictures a second from the watchdog's `shown`, two runs each,
+alternated):
+
+| `vu0r=` | pictures/s, the field | during the casts (4,300-5,200) | game thread's own code (split's "the rest") |
+| --- | --- | --- | --- |
+| 0 (the stubs: no effects) | 21.9, 21.7 | 21.7, 21.5 | 768 ms a 2 s window |
+| 0xff (the default) | 18.5, 18.5 | 18.3, 18.3 | 1,202 ms |
+
+The builders cost the game thread ~430 ms a window there (func_001b3870 ~970 calls a window, func_001b8198 ~120,
+~3,000 scratchpad blocks sent on channel 2 by register), which makes the game thread the limit (the GS worker's wait drops
+from 199 ms to 0): -15 % pictures a second in that scene. 0 bad DMA sends, no `kh1-vu0r:` warning, both runs to
+frame 7,000.
+
+**The host** (out/host/kh1-host, magic_en.txt to 5,200 with `KH1_HOST_VU0R=0xff` and `0`): the same builders run
+(func_001b8198 ~52,000 calls / 300 frames, ~7,000 GIF sends by register), no warnings, no bad sends. Its GS-model
+shots (`KH1_HOST_SHOT`) draw only sprites, not the effects' triangle strips, so on / off pictures are the same there:
+the pictures are Vita3K's.
+
+**Next** (not done here): the cost. The translation runs every VU0 instruction on the global PlatVu0 and every EE
+instruction on 64-bit halves; a local copy of the VU0 file per call (written back at calls and the return) or a
+hand-written C func_001b3870 / func_001b8198 (the two that run in every scene seen) should take most of the 430 ms.
+The four flag-0 model builders (ab0e0, ae010, afac0, b1ab8) only ran in the Dive (func_001b3870-family scenes aside:
+func_001ab0e0 8 calls a window in a fight there, its blocks copied out by channel 8); a route that uses them more
+(ryjmbmodel, ryjmplace) would check them further.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
