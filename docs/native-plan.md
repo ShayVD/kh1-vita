@@ -2638,6 +2638,52 @@ that shape. vitagl.c (config `vgldirect=`, default 1) sets the attributes once a
 draws each native run with it, falling back to glDrawElements. The `vgldirect=` line counts both. Not checkable on the
 host (the host has no vitaGL): the Vita run decides; `vgldirect=0` is 0.0.65's path.
 
+### The plan for 30 in the Destiny Islands landscape, revised after main's merge (0.0.67)
+
+**What merged (0.0.67).** origin/main to fdd634d: natbjoin (renderer B's natone chains drawn a chain at a time on
+the GPU thread; Traverse Town GPU thread -4.5 % a picture, +3.6 % pictures/s), the VU0 effect builders as C (vu0r),
+the worlds sweep and the motion-index fix (decomp pinned at kh1-decomp PR 250). Conflicts only in cmdbuf.h / cmdbuf.c
+(main's kh1_cmd_native_bj beside natjc / natjcb; natbjoin's draws take the in_xj path, which natjcb does not follow).
+vitaGL: the fork's master 0a7602f (our vglDrawElementsPackedKH1, PR #2, and upstream's NPOT YUV fix).
+
+**Where the landscape stands** (0.0.64-0.0.65 on the Vita, ms a picture at ~17.5 pictures/s; 33 needed for 30):
+
+| thread | ms a picture | its largest parts (ms a 2 s window) |
+|---|---|---|
+| GPU | ~52 | the frame's submit ~1,380 (of it ~300 waiting for the GPU; vitaGL's draws ~314 for ~14,500; transfers ~220; target uploads ~110; CLUT readbacks ~100), renderer B's recording ~630 |
+| game | ~48 | the game's own code ~850-960, the walks ~850 (grid ~400, renderer B mesh ~230-290, other VIF1 ~100, GIF ~50) |
+| GS worker | ~48 | same-bytes image checks ~520 (imgtrust: 0.0.65), w_block_ref ~500, w_block ~370, w_kick ~270, w_load ~190 |
+
+**What this says about the plan.** It does not need to start over, but two things changed it:
+1. **The game's own code is the game thread's floor.** ~850-960 ms a window is ~25 ms a picture of game logic (not the
+   walks). With every walk at zero the game thread would still be ~25 ms; with the walks as they are it is ~48. So
+   30 needs both: the walks halved (grid, renderer B mesh) and the game code itself cut (stage 9: NEON / C overrides of
+   its hottest functions, ranked with pcprof on the Destiny Islands jump).
+2. **The GPU itself shows up.** ~300 ms a window waiting at the frame's start (15 %): the GPU's own work (the map's
+   translucent layers' overdraw, the slot capture and off-screen passes, the CPU-written target uploads) now bounds the
+   GPU thread too. The internal resolution (Debug tab) is worth measuring again from 0.0.66 on.
+
+**The order from here** (each with its own switch and a host check where the host can):
+1. **GPU thread** (~52 -> ~40): vgldirect (0.0.66: no attribute calls a native draw, one stream); natbjoin's lists kept
+   in natjc's GPU memory (xi32 2: no memcpy into the ring, r_nat_chain ~150 ms a window); vitaGL's uniform upload
+   (the whole ~2 KB default buffer copied on every changed draw, ~8,800 a window): a fork call that writes only the
+   rows a draw changed.
+2. **GS worker** (~48 -> ~35): imgtrust (0.0.65); then the w_block_ref / w_block blocks of the same texture uploads
+   (texture by source, not by bytes).
+3. **Game thread** (~48 -> ~33): the walks (grid chain-level replay of the whole chain when its REF list repeats;
+   renderer B's mesh walk); the game code (stage 9 with pcprof).
+4. **GPU** (the ~300 ms of waits): resolution A/B, the slot capture / off-screen passes' cost, P3's overdraw.
+5. **Item B again** once the three threads are near 35 ms (three ring slots, doubled frame copies, a core away from the
+   sound).
+
+Expected: 1 + 2 ~22-24 pictures/s in the landscape; 30 needs 3 and 4 as well.
+
+**Open, ours (from main's worlds sweep): the Olympus arena he03 is tinted green on the Vita with natgrid on** (right
+with natgrid=0 and in Vita3K; he03 is the first room in those routes with P2 / P3). To look at: the cells' F / fog for
+an outdoor room (grid_f is the chain's, the cells' own I may differ), natvb3's fog row, a CLUT read as another's.
+Reproduce: `PAD=tests/host/pads/he_vita.txt frames=14100 renderer=native fps=1 shot=13990,1,1`, then natgrid=0, and
+natgrid3=0 / natgridmerge=0 / natgridchain=0 one at a time.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
