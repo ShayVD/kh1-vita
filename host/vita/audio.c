@@ -64,6 +64,8 @@ static VpkAudioRing ring;   /* the plain ring (no rate control): RING frames */
 static VpkAudioOut out;     /* the port and the output thread */
 
 static void snd_lock(void) { sceKernelLockLwMutex(&snd_mutex, 1, 0); }
+static u32 snd_clock(void) { return (u32)sceKernelGetProcessTimeWide(); }
+extern u32 (*kh1_snd_clock_us)(void);
 static void snd_unlock(void) { sceKernelUnlockLwMutex(&snd_mutex, 1); }
 
 static int tick_thread(SceSize args, void *argp) {
@@ -199,6 +201,7 @@ void kh1_vita_audio_init(void) {
     }
     sceKernelCreateLwMutex(&snd_mutex, "kh1_snd", 0, 0, 0);
     kh1_snd_set_lock(snd_lock, snd_unlock);
+    kh1_snd_clock_us = snd_clock;
     kh1_snd_started = start_output;
     kh1_snd_wanted = 1;
 }

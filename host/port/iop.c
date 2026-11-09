@@ -29,10 +29,13 @@ u8 kh1_iop_ram[KH1_IOP_RAM] __attribute__((aligned(16)));
 u32 kh1_iop_insns;
 u32 kh1_iop_interp; /* 2026-11-09: of them, run on the interpreter (the rest the driver's translated C) */
 #ifdef KH1_IOP_PROF
-/* tools/host/sndplay.c built with -DKH1_IOP_PROF: the interpreter's instructions by word address in the module */
+#include <stdio.h>
+#include <stdlib.h>
+/* a host build with -DKH1_IOP_PROF (sndplay, or iop.c's object in out/host/kh1-host): the interpreter's instructions by word address in the module */
 u32 kh1_iop_prof[KH1_IOP_RAM / 4];
 #define IOP_PROF(pc) kh1_iop_prof[((pc) & (KH1_IOP_RAM - 4)) >> 2]++
 #define IOP_UNPROF(pc) kh1_iop_prof[((pc) & (KH1_IOP_RAM - 4)) >> 2]--
+
 #else
 #define IOP_PROF(pc) ((void)0)
 #define IOP_UNPROF(pc) ((void)0)
@@ -1121,11 +1124,30 @@ static int relocate(const u8 *f, u32 size, u32 shoff, u32 shnum, u32 base) {
 
 int kh1_iop_loaded(void) { return iop_ok; }
 
+#ifdef KH1_IOP_PROF
+/* at exit, into $KH1_HOST_IOPPROF: "offset-in-module count" for every word the interpreter ran */
+static void iop_prof_dump(void) {
+    const char *path = getenv("KH1_HOST_IOPPROF");
+    FILE *f = path ? fopen(path, "w") : 0;
+    u32 i;
+    if (!f) return;
+    for (i = 0; i < KH1_IOP_RAM / 4; i++)
+        if (kh1_iop_prof[i] && i * 4 >= KH1_IOP_BASE) fprintf(f, "%05x %u\n", i * 4 - KH1_IOP_BASE, kh1_iop_prof[i]);
+    fclose(f);
+}
+#endif
+
 int kh1_iop_load(const u8 *f, u32 size) {
     u32 shoff, shnum, i, entry = 0, gp = 0, text = 0, text_size = 0, ret;
     if (size < 0x34 || memcmp(f, "\177ELF", 4) != 0) return -1;
     memset(kh1_iop_ram, 0, sizeof kh1_iop_ram);
     memset(iop_th, 0, sizeof iop_th);
+#ifdef KH1_IOP_PROF
+    {
+        static int once;
+        if (!once++) atexit(iop_prof_dump);
+    }
+#endif
     memset(iop_sema, 0, sizeof iop_sema);
     memset(iop_vpl, 0, sizeof iop_vpl);
     rpc_sid = (u32)-1;

@@ -12,7 +12,9 @@ What it does:
   * loads and relocates the IRX at host/port/iop.c's base, as iop.c's loader does, and finds its import
     stubs (the library and number of each);
   * finds the functions: every `jal` target, plus code pointers built with lui / addiu (the timer
-    handler, the threads, the RPC function) that start right after a `jr ra`'s delay slot;
+    handler, the threads, the RPC function) that start right after a `jr ra`'s delay slot, plus (2026-11-09)
+    the code pointers in its data that start right after one and no function found so far reaches (the
+    callbacks it calls through tables with jalr: the sequencer's event handlers);
   * follows each one's branches (and its jump tables: the code pointers in the module's data that fall
     inside the function) and writes it as one C function over the interpreter's state: the registers it
     uses in locals, the delay slots in place, the same memory helpers (rd32 ... wr8: the same bounds
@@ -258,9 +260,10 @@ def discover(ram, text, size, stubs, code_ptrs):
     return sorted(starts)
 
 
-def follow(ram, text, size, stubs, starts_sorted, start_set, code_ptrs, f: Func):
-    nxt = [s for s in starts_sorted if s > f.start]
-    end_guess = nxt[0] if nxt else text + size
+def follow(ram, text, size, stubs, starts_sorted, start_set, code_ptrs, f: Func, end_guess=None):
+    if end_guess is None:
+        nxt = [s for s in starts_sorted if s > f.start]
+        end_guess = nxt[0] if nxt else text + size
     work = [f.start]
     seen = set()
     while work:
@@ -558,19 +561,50 @@ def main():
     h = fnv1a(bytes(ram[text:text + size]))
     stubs = find_imports(ram, text, size)
     starts = discover(ram, text, size, stubs, code_ptrs)
+    # each function's jump tables are the code pointers between its start and the next start found above
+    ends = {s: (starts[k + 1] if k + 1 < len(starts) else text + size) for k, s in enumerate(starts)}
+
+    def follow_all(starts, start_set):
+        funcs = {}
+        for s in starts:
+            f = Func(s)
+            try:
+                follow(ram, text, size, stubs, starts, start_set, code_ptrs, f, ends[s])
+                # a leader past a slot must exist as an instruction
+                for l in list(f.leaders):
+                    if l not in f.ins:
+                        f.leaders.discard(l)
+            except Unsupported as e:
+                f.why = str(e)
+            funcs[s] = f
+        return funcs
+
+    funcs = follow_all(starts, set(starts))
+    # 2026-11-09: callbacks the driver keeps in tables in its data and calls with jalr (the sequencer's event
+    # handlers at +0x2a10...): a code pointer in the data right after a `jr ra`'s slot that no function found
+    # above reaches is a function of its own.  Before this they ran on the interpreter (in the Dive ~97% of
+    # the instructions it still ran)
+    covered = set()
+    for f in funcs.values():
+        covered.update(f.ins)
+    extra = sorted({t for t in code_ptrs if t not in covered and t not in stubs and text < t < text + size and
+                    t % 4 == 0 and le32(ram, t - 8) == 0x03E00008})
+    if extra:
+        allst = sorted(set(starts) | set(extra))
+        for k, s in enumerate(allst):
+            if s in extra:
+                ends[s] = allst[k + 1] if k + 1 < len(allst) else text + size
+        starts = allst
+        funcs = follow_all(starts, set(starts))
+        # the ones found before must come out the same (a new start must not cut one short)
+        old_cover = covered
+        covered = set()
+        for s, f in funcs.items():
+            if s not in extra:
+                covered.update(f.ins)
+        if covered != old_cover:
+            raise SystemExit("iop_translate: the data's callbacks changed the functions found before")
     start_set = set(starts)
-    funcs = {}
-    for s in starts:
-        f = Func(s)
-        try:
-            follow(ram, text, size, stubs, starts, start_set, code_ptrs, f)
-            # a leader past a slot must exist as an instruction
-            for l in list(f.leaders):
-                if l not in f.ins:
-                    f.leaders.discard(l)
-        except Unsupported as e:
-            f.why = str(e)
-        funcs[s] = f
     # blocking, through calls (a call to a function we do not know is taken as not blocking)
     for f in funcs.values():
         if any(stubs[t] in BLOCKING for t in f.imports):

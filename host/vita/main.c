@@ -271,6 +271,7 @@ void kh1_vita_audio_init(void);
 int kh1_snd_active(void);
 extern u32 kh1_snd_ticks, kh1_snd_rpcs, kh1_snd_fifo_full, kh1_iop_insns, kh1_iop_interp;
 extern int kh1_spu2_neon; /* spu2.c: config.txt sndneon= (2026-11-09) */
+extern u32 kh1_snd_lock_us, kh1_snd_drain_us, kh1_snd_drain_insns; /* snd.c: the tick thread's time, split */
 static int snd_neon_ab;    /* config.txt sndneonab=1: sndneon= and 0 by turns, a 2 s window each (2026-11-09) */
 int kh1_spu2_voices_on(void);
 #include "platform/ovl.h"
@@ -652,13 +653,19 @@ static int watchdog(SceSize args, void *argp) {
              (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
         if (kh1_snd_active()) { /* the sound threads (host/vita/audio.c): the mixer's share of the 2 s, the driver's work */
             static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0, snd_interp0;
+            static u32 snd_lock0, snd_drain0, snd_dins0;
             vlog("kh1-vita: sound: %u ms ticking, %u ms mixing, %u buffers played (%u short), %u frames queued, %u ticks, "
-                 "%u IOP instructions (%u interpreted), %d voices on, %u RPCs (%u FIFO full), sndneon=%d\n",
+                 "%u IOP instructions (%u interpreted), %d voices on, %u RPCs (%u FIFO full), sndneon=%d; "
+                 "ticking: %u ms waiting for the lock, %u ms in the queued sends (%u IOP instructions)\n",
                  (kh1_vita_snd_tick_us - snd_tick_us0) / 1000,
                  (kh1_vita_snd_us - snd_us0) / 1000, kh1_vita_snd_bufs - snd_bufs0, kh1_vita_snd_under - snd_under0,
                  kh1_vita_snd_queued, kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_iop_interp - snd_interp0,
-                 kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full, kh1_spu2_neon);
+                 kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full, kh1_spu2_neon, (kh1_snd_lock_us - snd_lock0) / 1000,
+                 (kh1_snd_drain_us - snd_drain0) / 1000, kh1_snd_drain_insns - snd_dins0);
             snd_interp0 = kh1_iop_interp;
+            snd_lock0 = kh1_snd_lock_us;
+            snd_drain0 = kh1_snd_drain_us;
+            snd_dins0 = kh1_snd_drain_insns;
             if (snd_neon_ab) { /* config.txt sndneonab=1: the next window with the other form (an A/B in one run) */
                 static int on_mask;
                 if (kh1_spu2_neon) on_mask = kh1_spu2_neon, kh1_spu2_neon = 0;

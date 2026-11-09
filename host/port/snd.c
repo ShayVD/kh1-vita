@@ -148,10 +148,26 @@ void kh1_snd_threads_begin(void) {
 }
 
 /* the tick thread: 1 when it ran a tick, 0 when it is far enough ahead (or the log is full) */
+/* 2026-11-09: where the tick thread's time goes (the Vita's sound line): waiting for the lock (the game thread holds
+ * it while it runs an RPC whose answer it reads), running the queued sends, and the ticks; the clock is audio.c's */
+u32 (*kh1_snd_clock_us)(void);
+u32 kh1_snd_lock_us, kh1_snd_drain_us, kh1_snd_drain_insns;
+
 int kh1_snd_tick_step(void) {
+    u32 t0 = 0, t1, t2, i0;
     if (ticks_run - ticks_mixed >= SND_AHEAD || kh1_spu2_log_room() < 4096) return 0;
+    if (kh1_snd_clock_us) t0 = kh1_snd_clock_us();
     lock();
-    drain();
+    i0 = kh1_iop_insns;
+    if (kh1_snd_clock_us) {
+        t1 = kh1_snd_clock_us();
+        drain();
+        t2 = kh1_snd_clock_us();
+        kh1_snd_lock_us += t1 - t0;
+        kh1_snd_drain_us += t2 - t1;
+    } else
+        drain();
+    kh1_snd_drain_insns += kh1_iop_insns - i0;
     kh1_iop_tick();
     kh1_snd_ticks++;
     kh1_spu2_tick_mark();
