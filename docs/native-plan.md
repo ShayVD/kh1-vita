@@ -1933,6 +1933,30 @@ lookups). Breaks planted: the pinned path's visibility test left out, and P3 gro
   1,161,862), the same P3 batches drawn (76,077) and from entries (81,125). The host's P3 time 2,447 -> 1,964 ms with check
   mode's lookups still made.
 
+### Step 5, first: the texture cache's evictions (0.0.53, config.txt `texcachemb=`)
+
+**The 0.0.52 log.** Step 3 worked as built: 4,537 cells from their pins, 0 differing, 361 P3 cells walked for a batch
+outside the z planes, no glitch. The landscape view stayed at 12-14 pictures/s because the game thread is not its limit:
+its windows (24-29 pictures) have the GPU thread at 1,800-1,950 ms and the GS worker at 1,700-1,800, the game thread at
+1,590-1,700 with waits; the lighter views (44-50 pictures, 22-25/s) are the game thread's (~1,720). In the landscape the
+worker decodes 22-31 textures a window (2-3.6 M texels, ~100 K each, ~18 ms each) with the view standing still: textures
+the cache held should not decode again, so the 4 M-texel budget (16 MiB) is the suspect.
+
+**What 0.0.53 does** (texcache.c, texcache.h):
+- Entries dropped are counted by why (`evict_budget`, `evict_slots`) and kept in a history (512: layout and texels'
+  hash). A decode is then told apart: the bytes of an entry dropped before (`redecodes`: the cache too small), a layout an
+  entry holds with other bytes (`changed`: an animation or a stream), or new.
+- The budget is `kh1_texcache_budget` (texels); the Vita sets 24 MiB (6 M texels) by default, `texcachemb=4..96`.
+- The log line `texture cache (texcachemb=N)`: texels held of the budget, the drops, the decodes by kind, and newlib's
+  heap in use (`mallinfo`) against its arena (the heap is 160 MiB).
+
+**Checked.** texcache_test: a budget of three textures, four kept a frame apart (one dropped for the budget), the dropped
+one asked again (a redecode), a held layout with new bytes (a change), a new one (neither).
+
+**What to read in the 0.0.53 log, the landscape**: if most decodes are `decoded again` and the drops are the budget's,
+the bigger budget should take them away (and the GPU thread's texture uploads with them); if they are `changed`, the
+textures really change (then the fix is converting only what changed, step 5's second part).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

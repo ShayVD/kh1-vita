@@ -26,6 +26,12 @@
 extern u32 (*kh1_texcache_clock)(void);
 extern u32 kh1_texcache_us[KH1_TEXCACHE_PATHS];
 #define KH1_TEXCACHE_TEXELS (4u << 20) /* texels kept at most (16 MB); a 1024 x 1024 texture is 1M */
+/* 0.0.53 (docs/native-plan.md "Stage 7, the texture cache's evictions"): the budget the cache keeps to, texels (the Vita:
+ * config.txt texcachemb=, 4 bytes a texel; KH1_TEXCACHE_TEXELS unless a port sets it); and a short history of the
+ * entries dropped (their layout and texels' hash), so a decode of bytes an entry held until it was dropped is told from
+ * new bytes: the counts in KH1TexCache (evict_budget, evict_slots, redecodes, changed) */
+extern u32 kh1_texcache_budget;
+#define KH1_TEXCACHE_GONE 512
 
 typedef struct {
     u32 lo, hi;  /* the key: TEX0 with TBP0, TBW, PSM, TW (lo) and TH (lo bits 30-31, hi bits 0-1) only */
@@ -90,6 +96,11 @@ typedef struct {
     /* 0.0.41: each slot's layout as a compact key (TEX0's lo, and hi | 1 << 31 while the slot holds a texture, else 0),
      * which the scans read instead of the slots (128 slots' keys in 32 cache lines, not ~8 KiB) */
     u32 klo[KH1_TEXCACHE_SLOTS], khi[KH1_TEXCACHE_SLOTS];
+    /* 0.0.53: entries dropped for the budget and for want of a slot; decodes of bytes a dropped entry held (the cache
+     * too small: the same texture decoded again), of a layout an entry holds other bytes for (the texture changed:
+     * an animation, a stream), and the history behind them */
+    u32 evict_budget, evict_slots, redecodes, changed;
+    u32 gone[KH1_TEXCACHE_GONE][3], ngone;
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */

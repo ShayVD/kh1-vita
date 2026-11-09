@@ -42,6 +42,16 @@ void kh1_texcache_free(KH1TexCache *c) {
 
 void kh1_texcache_frame(KH1TexCache *c) { c->frame++; }
 
+u32 kh1_texcache_budget = KH1_TEXCACHE_TEXELS;
+/* 0.0.53: an entry dropped to make room, into the history (its layout and texels' hash) */
+static void gone(KH1TexCache *c, const KH1TexSlot *s, int for_slot) {
+    u32 *g = c->gone[c->ngone++ % KH1_TEXCACHE_GONE];
+    g[0] = s->lo;
+    g[1] = s->hi;
+    g[2] = s->hash;
+    if (for_slot) c->evict_slots++;
+    else c->evict_budget++;
+}
 static void drop(KH1TexCache *c, KH1TexSlot *s) {
     c->texels -= s->n;
     free(s->tex);
@@ -66,15 +76,18 @@ static KH1TexSlot *lru(KH1TexCache *c) {
 static KH1TexSlot *take(KH1TexCache *c, u32 n) {
     KH1TexSlot *s = 0;
     u32 i;
-    if (n > KH1_TEXCACHE_TEXELS) return 0;
-    while (c->texels + n > KH1_TEXCACHE_TEXELS) {
+    if (n > kh1_texcache_budget) return 0;
+    while (c->texels + n > kh1_texcache_budget) {
         if (!(s = lru(c))) return 0;
+        gone(c, s, 0);
         drop(c, s);
     }
     for (i = 0; i < KH1_TEXCACHE_SLOTS && c->slot[i].n; i++) ;
     if (i < KH1_TEXCACHE_SLOTS) s = &c->slot[i];
-    else if ((s = lru(c)) != 0) drop(c, s);
-    else return 0;
+    else if ((s = lru(c)) != 0) {
+        gone(c, s, 1);
+        drop(c, s);
+    } else return 0;
     s->tex = malloc(n * 4);
     return s->tex ? s : 0;
 }
@@ -276,6 +289,18 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             TC_CHARGE(5);
             return s->tex;
         }
+    }
+    { /* 0.0.53: what this decode is: bytes a dropped entry held (the history), or a layout held with other bytes */
+        u32 g, ng = c->ngone < KH1_TEXCACHE_GONE ? c->ngone : KH1_TEXCACHE_GONE;
+        for (g = 0; g < ng; g++)
+            if (c->gone[g][2] == h && c->gone[g][0] == lo && c->gone[g][1] == hi) break;
+        if (g < ng) c->redecodes++;
+        else
+            for (j = 0; j < KH1_TEXCACHE_SLOTS; j++)
+                if (c->klo[j] == lo && c->khi[j] == kh) {
+                    c->changed++;
+                    break;
+                }
     }
     s = take(c, n);
     if (!s) {

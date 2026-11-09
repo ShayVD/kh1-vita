@@ -70,6 +70,8 @@
  *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
  *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
+ *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 24; 16 before): the
+ *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
  *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
  *                             fogged map and the translucent layer, natvb3's entries; a cell with a batch outside the z
  *                             planes this frame walked)
@@ -283,6 +285,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <malloc.h>
 #include "common.h"
 #include "platform/target.h"
 /* vita-port-kit (docs/vita-port-kit.md) */
@@ -1385,6 +1388,24 @@ static int watchdog(SceSize args, void *argp) {
                         dc0 = dc;
                         dt0 = dt;
                     }
+                    { /* 0.0.53: the cache's evictions and what its decodes were (texcache.c), and newlib's heap in use */
+                        const KH1TexCache *tc = kh1_pipes_texcache_if();
+                        static u32 eb0, es0, rd0, ch0, dc0;
+                        struct mallinfo mi = mallinfo();
+                        if (tc) {
+                            vlog("kh1-vita: texture cache (texcachemb=%u): %u K of %u K texels held; %u entries dropped for the "
+                                 "budget, %u for a slot; of %u decodes %u the bytes of an entry dropped before (decoded again), "
+                                 "%u a layout held with other bytes (changed), the rest new; heap %u KiB in use of %u\n",
+                                 kh1_texcache_budget >> 18, tc->texels >> 10, kh1_texcache_budget >> 10,
+                                 tc->evict_budget - eb0, tc->evict_slots - es0, tc->decodes - dc0, tc->redecodes - rd0,
+                                 tc->changed - ch0, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10);
+                            eb0 = tc->evict_budget;
+                            es0 = tc->evict_slots;
+                            rd0 = tc->redecodes;
+                            ch0 = tc->changed;
+                            dc0 = tc->decodes;
+                        }
+                    }
                     { /* 2026-11-03: the cache's lookups by how they hit (texcache.c, texver=) */
                         extern int kh1_pipes_texver;
                         const KH1TexCache *tc = kh1_pipes_texcache_if();
@@ -1603,6 +1624,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
     else if (strcmp(line, "natgridpin") == 0) kh1_natgrid_pin = atoi(v);   /* 0.0.51, natgrid.h */
+    else if (strcmp(line, "texcachemb") == 0) { /* 0.0.53: the texture cache's budget, MiB (4 bytes a texel) */
+        int mb = atoi(v);
+        if (mb >= 4 && mb <= 96) kh1_texcache_budget = (u32)mb << 18;
+    }
     else if (strcmp(line, "natgrid3") == 0) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(v); } /* 0.0.52 */
     else if (strcmp(line, "natgridref") == 0) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(v); } /* 0.0.37 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
@@ -1828,6 +1853,7 @@ int main(int argc, char **argv) {
     kh1_vu1_natvb13 = 2; /* 0.0.29: P13 GPU-skinned (0.0.27 / 0.0.28 A/B on the Vita: the Dive's P13 stretches ~24 -> ~27.5
                           * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
+    kh1_texcache_budget = 6u << 20; /* 0.0.53: 24 MiB of texels (config texcachemb=; 16 before) */
     config(iso, sizeof iso);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
     kh1_mc_root[0] = mc_dir;
