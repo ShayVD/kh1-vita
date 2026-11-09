@@ -42,6 +42,9 @@ typedef struct {
 static KH1Q gsq = { 0, 0, 0, ~0u };
 static volatile int worker_sleeps;
 static KH1Q recq = { 0, 0, 0, ~0u }; /* session 146: the recording queue (below) */
+/* 2026-11-09 (item B): the recording queue's ops run on the GPU frame's thread (between its jobs), not on a thread of
+ * their own (kh1_recq_thread) */
+static volatile int recq_gq;
 int kh1_recq_on;
 int kh1_pool_on;
 void (*kh1_gsq_idle_hook)(void);
@@ -87,6 +90,29 @@ static int gq_thread_start(void) {
     if (t < 0) return -1;
     kh1_vita_thread_note(t, "gpu");
     return sceKernelStartThread(t, 0, 0) < 0 ? -1 : 0;
+}
+/* 2026-11-09 (item B): the recording queue's own thread, on mask's cores (the fourth's: SCE_KERNEL_CPU_MASK_SYSTEM);
+ * the recording reads no shader compiler, 512 KiB of stack */
+static SceUID rt_sem;
+static void rt_sem_wait(void) { sceKernelWaitSema(rt_sem, 1, 0); }
+static void rt_sem_post(void) { sceKernelSignalSema(rt_sem, 1); }
+static void rt_worker(void);
+static int rt_entry(SceSize n, void *p) {
+    (void)n;
+    (void)p;
+    rt_worker();
+    return 0;
+}
+static int rt_sem_make(void) { return (rt_sem = sceKernelCreateSema("kh1_rec_work", 0, 0, 0x7FFFFFFF, 0)) < 0 ? -1 : 0; }
+static int rt_thread_start(u32 mask) {
+    SceUID t = sceKernelCreateThread("kh1_rec", rt_entry, 0x10000100, 0x80000, 0, mask, 0);
+    if (t < 0) return -1;
+    if (sceKernelStartThread(t, 0, 0) < 0) {
+        sceKernelDeleteThread(t);
+        return -1;
+    }
+    kh1_vita_thread_note(t, "rec");
+    return 0;
 }
 static SceUID wk_sem[2];
 static SceUID wk_producer;
@@ -149,6 +175,23 @@ static int gq_thread_start(void) {
     pthread_t t;
     if (sem_init(&gq_sem[0], 0, 0) || sem_init(&gq_sem[1], 0, 0) || sem_init(&gq_sem[2], 0, 0)) return -1;
     return pthread_create(&t, 0, gq_entry, 0) ? -1 : 0;
+}
+static sem_t rt_sem; /* 2026-11-09 (item B): the recording queue's own thread */
+static void rt_sem_wait(void) {
+    while (sem_wait(&rt_sem)) ; /* EINTR */
+}
+static void rt_sem_post(void) { sem_post(&rt_sem); }
+static void rt_worker(void);
+static void *rt_entry(void *p) {
+    (void)p;
+    rt_worker();
+    return 0;
+}
+static int rt_sem_make(void) { return sem_init(&rt_sem, 0, 0) ? -1 : 0; }
+static int rt_thread_start(u32 mask) {
+    pthread_t t;
+    (void)mask;
+    return pthread_create(&t, 0, rt_entry, 0) ? -1 : 0;
 }
 static sem_t wk_sem[2];
 static pthread_t wk_producer;
@@ -536,7 +579,7 @@ static void gq_worker(void) {
     u32 seen = 0, rt = 0, lcg = 1;
     for (;;) {
         u32 spin, t0, h;
-        for (spin = 0; spin < SPINS && LOAD(gq_posted) == seen && (!LOAD(kh1_recq_on) || LOAD(recq.head) == rt); spin++) ;
+        for (spin = 0; spin < SPINS && LOAD(gq_posted) == seen && (!LOAD(recq_gq) || LOAD(recq.head) == rt); spin++) ;
         if (LOAD(gq_posted) != seen) {
             t0 = clock_us();
             gq_fn[seen & 1](gq_args[seen & 1], 0, 0);
@@ -549,14 +592,14 @@ static void gq_worker(void) {
             }
             continue;
         }
-        if (LOAD(kh1_recq_on) && (h = LOAD(recq.head)) != rt) {
+        if (LOAD(recq_gq) && (h = LOAD(recq.head)) != rt) {
             t0 = clock_us();
             q_run(&recq, &rt, h, kh1_vu1_clock ? rops : 0, &lcg); /* 2026-11-03: timed by op too */
             kh1_recq_us_busy += clock_us() - t0;
             continue;
         }
         STORE(gq_worker_sleeps, 1);
-        if (LOAD(gq_posted) == seen && (!LOAD(kh1_recq_on) || LOAD(recq.head) == rt)) gq_sem_wait(0);
+        if (LOAD(gq_posted) == seen && (!LOAD(recq_gq) || LOAD(recq.head) == rt)) gq_sem_wait(0);
         STORE(gq_worker_sleeps, 0);
     }
 }
@@ -612,18 +655,82 @@ static void recq_cwake(void) { gq_sem_post(0); }
 static void recq_pwait(void) { gq_sem_wait(2); }
 static void recq_pwake(void) { gq_sem_post(2); }
 
-int kh1_recq_start(u32 bytes) {
-    if (kh1_recq_on) return 0;
-    if (!kh1_gpuq_on) return -1;
+/* 2026-11-09 (docs/native-plan.md "Item B"): the recording queue on a thread of its own (kh1_recq_start_thread), so
+ * the GPU frame's thread is left the frame's submit (pipes.c's frame op posts it there as a job).  The same loop as the
+ * GPU thread's recording part, timed into the same counts */
+int kh1_recq_thread;
+u32 kh1_recq_mask;
+static volatile int rt_sleeps;
+static void rt_worker(void) {
+    u32 rt = LOAD(recq.tail), lcg = 1;
+    for (;;) {
+        u32 spin, t0, h = LOAD(recq.head);
+        for (spin = 0; spin < SPINS && h == rt; spin++) h = LOAD(recq.head);
+        if (h != rt) {
+            t0 = clock_us();
+            q_run(&recq, &rt, h, kh1_vu1_clock ? rops : 0, &lcg);
+            kh1_recq_us_busy += clock_us() - t0;
+            continue;
+        }
+        STORE(rt_sleeps, 1);
+        if (LOAD(recq.head) == rt) rt_sem_wait();
+        STORE(rt_sleeps, 0);
+    }
+}
+static void rt_cwake(void) { rt_sem_post(); }
+
+static int recq_init(u32 bytes) {
     recq.csleeps = &gq_worker_sleeps;
     recq.cwake = recq_cwake;
     recq.pwait = recq_pwait;
     recq.pwake = recq_pwake;
     recq.us_wait = &kh1_recq_us_wait;
     recq.waits = &kh1_recq_waits;
-    if (q_init(&recq, bytes)) return -1;
+    return q_init(&recq, bytes);
+}
+
+int kh1_recq_start(u32 bytes) {
+    if (kh1_recq_on) return 0;
+    if (!kh1_gpuq_on) return -1;
+    if (recq_init(bytes)) return -1;
+    STORE(recq_gq, 1);
     STORE(kh1_recq_on, 1);
     return 0;
+}
+
+int kh1_recq_start_thread(u32 bytes, u32 mask) {
+    if (kh1_recq_on) return 0;
+    if (!kh1_gpuq_on) return -1;
+    if (recq_init(bytes)) return -1;
+    recq.csleeps = &rt_sleeps;
+    recq.cwake = rt_cwake;
+    if (rt_sem_make() == 0 && (rt_thread_start(mask) == 0 || (mask && rt_thread_start(mask = 0) == 0))) {
+        kh1_recq_mask = mask; /* 0 when the cores asked for refused the thread and any core took it */
+        STORE(kh1_recq_thread, 1);
+    } else { /* no thread: the GPU frame's thread runs the ops, as kh1_recq_start */
+        recq.csleeps = &gq_worker_sleeps;
+        recq.cwake = recq_cwake;
+        STORE(recq_gq, 1);
+    }
+    STORE(kh1_recq_on, 1);
+    return 0;
+}
+
+/* every op put so far recorded and every frame submit posted so far ended (the producer's call, or any thread's while the
+ * producer puts nothing) */
+void kh1_recq_drain(void) {
+    kh1_recq_sync();
+    if (kh1_gpuq_on) gq_wait_left(0);
+}
+
+/* waits until *c has reached want (a count another thread moves up: pipes.c's submits ended), naps between polls */
+void kh1_q_wait_count(volatile u32 *c, u32 want) {
+    u32 spin;
+    for (;;) {
+        for (spin = 0; spin < SPINS && (s32)(LOAD(*c) - want) < 0; spin++) ;
+        if ((s32)(LOAD(*c) - want) >= 0) return;
+        nap();
+    }
 }
 
 void kh1_recq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 nqw) {
@@ -652,11 +759,12 @@ void kh1_recq_flush(void) {
 int snprintf(char *, __SIZE_TYPE__, const char *, ...);
 void kh1_gsq_state(char *b, int n) {
     snprintf(b, (__SIZE_TYPE__)n, "gsq head %x tail %x wpos %x%s%x, worker %s; gpu jobs %u posted %u ended%s, "
-             "thread %s; recq head %x tail %x wpos %x%s%x",
+             "thread %s; recq head %x tail %x wpos %x%s%x%s",
              LOAD(gsq.head), LOAD(gsq.tail), gsq.wpos, gsq.waiting ? ", waited for until " : " ", gsq.waiting ? gsq.want : 0,
              LOAD(worker_sleeps) ? "asleep" : "awake", LOAD(gq_posted), LOAD(gq_done), gq_waiting ? " (waited for)" : "",
              LOAD(gq_worker_sleeps) ? "asleep" : "awake", LOAD(recq.head), LOAD(recq.tail), recq.wpos,
-             recq.waiting ? ", waited for until " : " ", recq.waiting ? recq.want : 0);
+             recq.waiting ? ", waited for until " : " ", recq.waiting ? recq.want : 0,
+             !kh1_recq_thread ? "" : LOAD(rt_sleeps) ? ", rec thread asleep" : ", rec thread awake");
 }
 
 /* ---- 2026-11-01: the pool for data handed on by reference (gsqueue.h's kh1_pool_*) ---- */

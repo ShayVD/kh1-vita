@@ -2086,6 +2086,70 @@ window and natvb drops ~110 for room (15.9 of 16 MiB): map cells whose entries w
 again (680 walked a window, not kept). A bigger arena needs more than `natvbmb=`: 0.0.54's index copy (natvbixm)
 mirrors the whole arena in the heap (88 of 96 MiB in use), so it would mirror only the indices first.
 
+### Item B: the recording on its own core (2026-11-09, branch feat-rec-core3, VPK 0.0.56)
+
+**What changed.** Until now the GPU frame's thread (core 2) ran both stages of a frame in series: the recording ops
+(gsqueue.c's kh1_recq, put by the GS worker) and, inside the frame op `r_frame`, the hook (vitaGL's submit and the
+present). With `recthread=1` (config.txt, the default; host `KH1_HOST_RECTHREAD=1`):
+
+- **The recording queue has a consumer thread of its own** (gsqueue.c `kh1_recq_start_thread`, thread `kh1_rec`, on
+  core `reccore=` (3, the fourth core's SCE_KERNEL_CPU_MASK_SYSTEM, the default; any core when it is refused). It runs
+  at the GS worker's priority, so the sound threads (core 3, `0x10000100 - 16` / sndprio) and the async log
+  (`0x10000100 - 8`) keep theirs and preempt it. The walker (`dmaasync=`, off by default, dmacore 3) logs when it
+  shares the core.
+- **The frame op posts the submit** (pipes.c `r_frame` / `w_submit`): after the passes it waits for the submit before
+  (the job left on the GPU thread), copies what the hook reads of the recorder (`sub`: the commands, passes and
+  targets, the two rings' slot descriptors, the frame's natvb number; ~524 bytes a command) and posts the hook to the
+  GPU frame's thread with kh1_gpuq_put, then resets the recorder and records the next frame. GL is still called on
+  core 2 only. The rings keep their two slots: frame N + 1 writes the slot frame N - 1 was submitted from, which is
+  why the op waits for submit N - 1 before it resets (recording N + 1 runs beside submit N).
+- **The GS worker's frame copies** (GS memory's snapshot, the decoded texels and palettes the frame names: rq_frame /
+  snap_marked) are read by the submit now, so before it changes them the worker waits for the submits of every frame
+  op put so far (`sub_done`, counted for each frame op whether its hook ran inline or was posted), not only for the
+  ops (`kh1_q_wait_count`). With no GPU renderer fencing natvb (the host), the submit publishes the frame's natvb
+  number after its hook, as vb_frame_done did.
+- **Flush to here** (gsqueue.h `kh1_recq_drain`): every recording op put so far run and every submit posted so far
+  ended, for the GS store from a GPU target (the field menu's background) and the host's end; the menu's pause and
+  kh1_vita_quit already sync the recording before they wait for the GPU thread.
+- `recthread=0` (or no thread made) is the old path: the hook inline in the frame op on the GPU thread.
+
+**What the log shows.** Startup: `recthread=1: the recording on its own thread (reccore=3), the frame's submit on the
+third core`. Each window: `rec/submit (recthread=N): recording R ms on its own thread (C of it copying the frame for
+the submit), submit S ms (F frames) on the gpu thread; the recording waited W ms for the submit before, the GS worker
+V ms for the submits (its frame copies)`; with recthread=0 R is the GPU thread's recording less the hooks. The
+`threads:` line names the new thread `rec`.
+
+**Checked on the host** (PT-BR build, the Destiny Islands jump: `KH1_HOST_WARP=runtime/di_start.sav`, di_jump.txt
+without its end plus `5600 -`, 5,800 frames, `KH1_HOST_TRACE=5 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1
+KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2 KH1_HOST_CLOCK=1`). The host
+has no frame hook of its own, so `KH1_HOST_SUBHASH=1` adds a stand-in for the submit: every frame as the hook is
+handed it counted and hashed (passes, every command's fields, the ring slots' vertex and uniform bytes, the texels
+and palettes its uploads read from the frame copy, its natvb number).
+
+| run | commands summary | subhash (frames handed to the hook) |
+|---|---|---|
+| 0.0.54's binary (no hook) | 16,793 passes, 862,564 commands | - |
+| recthread=0, no hook / recthread=1, no hook | the same | - |
+| recthread=0 + SUBHASH | the same | 5,800 (4,413 drawn), 340,321 draws, 9.13 M texels, 270 MiB of vertices, `a7a0793c` |
+| recthread=1 + SUBHASH, three runs | the same | the same, `a7a0793c` each time |
+| recframe=0, recthread 0 and 1 + SUBHASH | the same | the same counts, `304b45d9` both |
+
+(recframe=0's hash differs only because its frame copy, snap_frame, does not carry the natvb number: on the Vita
+vitagl.c then never publishes natvb's done from that path; a pre-existing gap of the old path, left as it was.) In
+the split runs the recording thread waited 1.5-2.2 s of ~16-20 s for the submit before (the host's stand-in hashes
+~270 MiB of ring bytes), copied the frames in 121-164 ms, and the GS worker waited 47-76 ms for the submits before
+changing its copies. tests/port_selftest.sh passes, with `gsqueue_test thread` added: the recording queue on its own
+thread, its ops waiting for the job before and posting one as the frame op does, and kh1_recq_drain returning only
+once every op and job has run. (At 3f0ea30 the suite stops at dmawalk_test's link: tests/host/vu1_none.c lacks
+`kh1_vu1_grid_kind`; the run above used a stub for it, outside the commit.)
+
+**What to expect on the Vita.** In the landscape the GPU thread was 100 % busy: ~1,000 ms recording + ~977 ms
+submit a 2 s window. Split, the GPU thread keeps the submit (~980 ms) and the recording thread ~1,000 ms plus the
+copies, so neither is the limit at 13 pictures/s; the game thread (68 ms a picture) and the GS worker (58) still are,
+so item B alone moves the frame rate little (the plan's "halving one thread gains ~1 picture/s"); it makes room for
+A. Watch `rec/submit`'s waits: a large "recording waited" means the submit is the limit (item D), a large "GS worker
+waited" that the copies' wait should move a frame later (double the copies).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

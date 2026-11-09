@@ -1329,15 +1329,85 @@ int kh1_pipes_rq_frame = 1;
 static u32 rq_pos;   /* the queue's position after the last frame op put */
 static int rq_posted;
 
+
+/* 2026-11-09 (docs/native-plan.md "Item B", config.txt recthread=1, host KH1_HOST_RECTHREAD=1): with the recording
+ * queue on a thread of its own (gsqueue.h kh1_recq_thread) the frame op no longer runs the hook itself.  It copies
+ * what the hook reads of the recorder (the commands, passes and targets, the rings' slots and the frame's natvb number:
+ * sub) and posts the hook to the GPU frame's thread as a job (w_submit), so the next frame is recorded while this one
+ * is submitted; GL is still called on that thread only.  The rings have two slots: the next frame writes the slot the
+ * frame before this one was submitted from, so the op first waits for that submit (which also frees sub).  The GS
+ * worker's copies (GS memory, texels, palettes) are now read by the submit, so before it changes them the worker waits
+ * for the submits of the frame ops put so far (sub_done), not for the ops alone.  Every frame op, its hook run here or
+ * posted, counts one submit ended in sub_done. */
+static KH1CmdRec *sub;
+static volatile u32 sub_done; /* frame ops whose hook has ended */
+static u32 rq_n;              /* frame ops put (the GS worker's count) */
+/* the split's times on kh1_vu1_clock (the Vita's watchdog, the host's clock report): the hook (posted or not), the
+ * hooks run, the recording thread's waits for the submit before, the worker's waits for the submits before it changes
+ * the copies, the recording thread's copies of the frame for the submit (sub_take: ~524 bytes a command) */
+volatile u32 kh1_pipes_sub_us, kh1_pipes_sub_n, kh1_pipes_sub_wait_us, kh1_pipes_cp_wait_us, kh1_pipes_sub_copy_us;
+static u32 clk(void) { return kh1_vu1_clock ? kh1_vu1_clock() : 0; }
+
+static void sub_ended(u32 t0) {
+    kh1_pipes_sub_us += clk() - t0;
+    kh1_pipes_sub_n++;
+    __atomic_store_n(&sub_done, sub_done + 1, __ATOMIC_SEQ_CST); /* the hook's reads before the count */
+}
+
+static int sub_take(void) {
+    if (!sub && !(sub = (KH1CmdRec *)calloc(1, sizeof *sub))) return -1;
+    sub->vring = rec->vring;
+    sub->uring = rec->uring;
+    sub->ncmd = rec->ncmd;
+    sub->npass = rec->npass;
+    sub->ntgt = rec->ntgt;
+    sub->xseq = rec->xseq;
+    sub->b.frames = rec->b.frames;
+    sub->frame = rec->frame;
+    memcpy(sub->cmd, rec->cmd, rec->ncmd * sizeof rec->cmd[0]);
+    memcpy(sub->pass, rec->pass, rec->npass * sizeof rec->pass[0]);
+    memcpy(sub->tgt, rec->tgt, sizeof rec->tgt);
+    memcpy(sub->tdrawn, rec->tdrawn, sizeof rec->tdrawn);
+    memcpy(sub->tpages, rec->tpages, sizeof rec->tpages);
+    memcpy(sub->tsw, rec->tsw, sizeof rec->tsw);
+    return 0;
+}
+
+/* the submit on the GPU frame's thread: the hook on the copy, then (with no GPU renderer fencing them) the frame's
+ * cached runs' entries free to go, as vb_frame_done */
+static void w_submit(const u32 *a, const u32 *d, u32 n) {
+    u32 t0 = clk();
+    (void)d;
+    (void)n;
+    kh1_pipes_job_arg = a[0];
+    kh1_pipes_frame_hook(sub);
+    if (!kh1_natvb_fenced && sub->xseq) kh1_natvb_publish(sub->xseq);
+    sub_ended(t0);
+}
+
 static void r_frame(const u32 *a, const u32 *d, u32 n) {
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    u32 t0 = clk();
     (void)d;
     (void)n;
     frame_begin();
     if (kh1_vu1_clock) kh1_pipes_frame_us[6] += kh1_vu1_clock() - t0;
+    if (kh1_recq_thread && kh1_pipes_gpu_put && kh1_pipes_gpu_wait) {
+        t0 = clk();
+        kh1_pipes_gpu_wait(); /* the submit before is done with sub and with the ring slots the next frame writes */
+        kh1_pipes_sub_wait_us += clk() - t0;
+        t0 = clk();
+        if (!sub_take()) {
+            kh1_pipes_sub_copy_us += clk() - t0;
+            kh1_pipes_gpu_put(w_submit, a, 1);
+            kh1_cmd_reset_frame(rec);
+            return;
+        }
+    }
+    t0 = clk();
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(rec);
     vb_frame_done();
+    sub_ended(t0);
     kh1_cmd_reset_frame(rec);
 }
 
@@ -1380,6 +1450,11 @@ static int rq_frame(void) {
     if (fr_marks || !kh1_gsmem_snap_same()) {
         pf_mark(2);
         if (rq_posted) kh1_recq_wait(rq_pos); /* the last frame op is done with the copies */
+        if (rq_posted && kh1_recq_thread) { /* item B: and its submit, posted to the GPU thread */
+            u32 t0 = clk();
+            kh1_q_wait_count(&sub_done, rq_n);
+            kh1_pipes_cp_wait_us += clk() - t0;
+        }
         pf_mark(3);
         if (snap_marked()) {
             printf("kh1-host: pipes: the frame's copy failed (no memory): the GPU frame on the GS worker from now\n");
@@ -1395,6 +1470,7 @@ static int rq_frame(void) {
     kh1_recq_put(r_frame, &a, 1, 0, 0);
     rq_pos = kh1_recq_pos();
     rq_posted = 1;
+    rq_n++;
     kh1_recq_flush(); /* to the thread now (and the next frame op never joins this one) */
     /* frame_end's worker side: the caches are the worker's */
     kh1_palcache_frame(pal);
@@ -1415,6 +1491,7 @@ void kh1_pipes_frame(void) {
     memset(fr_pal, 0, sizeof fr_pal);
     fr_marks = 0;
     kh1_recq_sync(); /* session 146: the frame's recording done */
+    if (kh1_recq_thread && kh1_pipes_gpu_wait) kh1_pipes_gpu_wait(); /* item B: and a submit it posted (the hook below) */
     pf_mark(1);
     frame_begin();
     pf_mark(2);
