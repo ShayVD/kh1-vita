@@ -128,14 +128,41 @@ static void sp_direct(const u32 *q, u32 n) {
     kh1_natgrid_sdirects++;
 }
 
+/* 0.0.59 (natgrid.h kh1_natgrid_merge): the P2 / P3 run being held, the DIRECT it is drawn after */
+int kh1_natgrid_merge = 1;
+u32 kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns, kh1_natgrid_us[3];
+#define M_MAX 240u /* (grid_draw_run23's payload: 2 + 2n + 24 qwords) */
+static const void *m_e[M_MAX];
+static u32 m_tw[M_MAX], m_n, m_dn;
+static const u32 *m_dq; /* the last DIRECT handed in this chain (its qwords in qws), 0 none */
+static KH1NatGridOut m_o;
+static int m_kind = -1;
+static void m_flush(void) {
+    int k = kh1_vu1_grid_kind;
+    u32 t0;
+    if (!m_n) return;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    kh1_vu1_grid_kind = m_kind;
+    m_o.path1(m_o.ctx, m_n);
+    kh1_vu1_grid_draw_run(m_e, m_tw, m_n);
+    kh1_vu1_grid_kind = k;
+    kh1_natgrid_runs++;
+    kh1_natgrid_mruns++;
+    m_n = 0;
+    if (kh1_vu1_clock) kh1_natgrid_us[2] += kh1_vu1_clock() - t0;
+}
+
 void kh1_natgrid_flush(void) {
     static const void *e[SP_B];
     static u32 tw[SP_B];
     static s32 grp[SP_B], order[SP_D + 1];
     static u8 seen[SP_D + 1];
     s32 lastg;
-    u32 i, j, n, k, ng = 0, last_tw;
+    u32 i, j, n, k, ng = 0, last_tw, t0;
+    m_flush(); /* (0.0.59: the held P2 / P3 run first; what comes next may change the GS state) */
+    m_dq = 0;
     if (!sp_nb && !sp_nd) return;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     kh1_natgrid_sflush++;
     lastg = sp_nb ? (sp_b[sp_nb - 1].d < 0 ? -1 : sp_d[sp_b[sp_nb - 1].d].g) : -2;
     last_tw = sp_nb ? sp_b[sp_nb - 1].tw : 0;
@@ -183,6 +210,7 @@ void kh1_natgrid_flush(void) {
     if (sp_nd && sp_d[sp_nd - 1].g != lastg) sp_o.direct(sp_o.ctx, sp_d[sp_nd - 1].q, sp_d[sp_nd - 1].n);
     sp_nb = sp_nd = 0;
     sp_cur = -1;
+    if (kh1_vu1_clock) kh1_natgrid_us[2] += kh1_vu1_clock() - t0;
 }
 
 /* 0.0.51 (docs/native-plan.md "Stage 6, phase 2b"; config natgridpin=, host KH1_HOST_NATGRIDPIN): a cell checked once.
@@ -243,9 +271,12 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
     const void *e[NG_BATCHES], *e2[NG_BATCHES];
     u32 key[5];
     NgCell *c;
-    u32 i, k;
-    int pinned;
+    u32 i, k, t0 = 0, t1 = 0;
+    int pinned, timed;
+    static u32 tick;
     if (!kh1_natgrid || !(c = find(data, qwc))) return 0;
+    timed = kh1_vu1_clock && !(tick++ & 3);
+    if (timed) t0 = kh1_vu1_clock();
     if (c->kind != (u8)kh1_vu1_grid_kind) return 0; /* (0.0.52: recorded on another chain) */
     if (c->hash != hash_of(data, qwc)) {
         kh1_natgrid_changed++;
@@ -282,6 +313,40 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
             kh1_natgrid_pinmade++;
         }
     }
+    if (timed) {
+        t1 = kh1_vu1_clock();
+        kh1_natgrid_us[0] += t1 - t0;
+    }
+    if (kh1_natgrid >= 2 && kh1_natgrid_merge && c->kind) { /* 0.0.59: P2 / P3 joined to the run before when they can */
+        int joined = 0;
+        if (m_n && m_kind != c->kind) m_flush();
+        for (i = k = 0; i < c->nit; i++) {
+            const NgItem *t = &items[c->it + i];
+            if (t->kind == 2) continue;
+            if (!t->kind) {
+                const u32 *q = qws[t->off];
+                if (m_dq && m_kind == c->kind && m_dn == t->n && kh1_bytes_same(m_dq, q, t->n * 16)) {
+                    kh1_natgrid_mdirects++; /* (the GS state is these words already: the run goes on) */
+                    continue;
+                }
+                m_flush();
+                o->direct(o->ctx, q, t->n);
+                m_dq = q;
+                m_dn = t->n;
+                m_kind = c->kind;
+                continue;
+            }
+            if (m_n == M_MAX) m_flush();
+            if (!k && m_n) joined = 1; /* (the cell's first batch after an earlier cell's: one payload for both) */
+            if (!m_n) {
+                m_o = *o;
+                m_kind = c->kind;
+            }
+            m_e[m_n] = e[k++];
+            m_tw[m_n++] = t->tw;
+        }
+        kh1_natgrid_mcells += joined;
+    } else
     if (kh1_natgrid >= 2 && kh1_natgrid_sort && !c->kind) { /* 0.0.44: held, to be handed on grouped (kh1_natgrid_flush;
                                                             * P0's opaque cells only: P2 / P3 keep the game's order) */
         u32 nd2 = 0, nb2 = 0;
@@ -322,6 +387,7 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
         k += n;
         kh1_natgrid_runs++;
     }
+    if (timed) kh1_natgrid_us[1] += kh1_vu1_clock() - t1;
     kh1_vif1_code(0x01000000u | (u32)c->wl << 8 | c->cl); /* STCYCL as the cell's words leave it */
     *cl = c->cl;
     *wl = c->wl;

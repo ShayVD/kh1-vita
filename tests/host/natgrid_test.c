@@ -18,6 +18,7 @@ int printf(const char *, ...);
 
 /* the VU1 side natgrid.c calls */
 int kh1_vu1_grid_rec, kh1_vu1_grid_hit;
+u32 (*kh1_vu1_clock)(void); /* (0.0.59: the replay's timers; none here) */
 const u32 *kh1_vu1_grid_w[4];
 u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
 static u32 ents[4096]; /* a batch's key: ents[id] (w[0] = &ents[id]) */
@@ -157,7 +158,7 @@ static u32 replay(u32 ncell, u32 mid) {
 int main(void) {
     static Ev ref[16384];
     static u32 seen[4096], ref_state[4096];
-    u32 it, bad = 0, nref, chains = 0, saved = 0, total = 0, pin_finds = 0, hidden_cells = 0;
+    u32 it, bad = 0, nref, chains = 0, saved = 0, total = 0, pin_finds = 0, hidden_cells = 0, merged_out = 0;
     kh1_natgrid = 2;
     for (it = 0; it < 600; it++) {
         u32 ncell = 2 + rnd() % (CELLS - 2), nstate = 1 + rnd() % 6, mode, i, nb_ref = 0, ref_last = 0, ref_tw = 0, drefs = 0;
@@ -167,6 +168,7 @@ int main(void) {
         record(ncell, nstate);
         kh1_natgrid_sort = 0;
         kh1_natgrid_pin = 0;
+        kh1_natgrid_merge = 0; /* (0.0.59: the reference is each cell handed on as the walk would) */
         if (replay(ncell, 0) != ncell) { bad++; printf("natgrid_test: chain %u: not every cell replayed\n", it); continue; }
         nref = nev;
         memcpy(ref, ev, nev * sizeof *ev);
@@ -187,6 +189,7 @@ int main(void) {
                 for (i = 0; i < 4096; i++) hidden[i] = rnd() % 9 == 0;
             if (mode == 6) memset(hidden, 0, sizeof hidden);
             kh1_natgrid_sort = 1;
+            kh1_natgrid_merge = 1;
             kh1_natgrid_pin = mode >= 2;
             if (mode == 4) {
                 for (i = 0; i < 4096; i++)
@@ -203,8 +206,21 @@ int main(void) {
             }
             if (ok != ncell) bad++, printf("natgrid_test: chain %u mode %u: %u of %u cells replayed\n", it, mode, ok, ncell);
             if (mode == 6 && finds) bad++, printf("natgrid_test: chain %u: %u lookups after the hidden frame (pins lost)\n", it, finds);
-            if (p3 && (nev != nref || memcmp(ev, ref, nev * sizeof *ev)))
-                bad++, printf("natgrid_test: chain %u mode %u: a P3 chain not handed on in the game's order\n", it, mode);
+            if (p3) { /* 0.0.59 (natgridmerge): the batches in the game's order, a texture packet the same as the one
+                       * before left out; every batch's state is checked below */
+                u32 j, k2, nd3 = 0;
+                for (i = j = 0; i < nev; i++) {
+                    if (ev[i].kind == 0) { nd3++; continue; }
+                    while (j < nref && ref[j].kind == 0) j++;
+                    if (j >= nref || ref[j].id != ev[i].id || ref[j].tw != ev[i].tw) break;
+                    j++;
+                }
+                for (k2 = j; k2 < nref && ref[k2].kind == 0; k2++) {}
+                if (i < nev || k2 < nref)
+                    bad++, printf("natgrid_test: chain %u mode %u: a P3 chain's batches not in the game's order\n", it, mode);
+                merged_out += drefs - nd3;
+                if (nd3 > drefs) bad++, printf("natgrid_test: chain %u mode %u: %u texture packets, the game's %u\n", it, mode, nd3, drefs);
+            }
             if (mode == 3 && finds) bad++, printf("natgrid_test: chain %u: %u lookups replaying from the pins\n", it, finds);
             if (mode == 2 && !finds) bad++, printf("natgrid_test: chain %u: no lookups to pin\n", it);
             pin_finds += mode == 4 ? finds : 0;
@@ -240,7 +256,9 @@ int main(void) {
            "pinned, %u lookups again after entries were made again or the key changed\n", chains, saved, total, bad,
            kh1_natgrid_pinhits, kh1_natgrid_pinmade, pin_finds);
     printf("natgrid_test: P3 chains: %u cells walked for a hidden batch (natgrid counted %u)\n", hidden_cells, kh1_natgrid_hidden);
-    if (!pin_finds || !kh1_natgrid_pinhits || !hidden_cells) bad++;
+    printf("natgrid_test: P3 chains merged (natgridmerge): %u texture packets left out, %u cells joined to the run before\n",
+           merged_out, kh1_natgrid_mcells);
+    if (!pin_finds || !kh1_natgrid_pinhits || !hidden_cells || !merged_out || !kh1_natgrid_mcells) bad++;
     printf("natgrid_test: %s\n", bad ? "FAIL" : "PASS");
     return bad != 0;
 }

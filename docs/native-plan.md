@@ -2206,6 +2206,32 @@ N - 1), the GS worker's frame copies doubled (it waits for frame op N - 2), and 
 threads leave it most of the time (the sound moved, or the recording above it in priority with the sound's latency
 checked). Until the game thread is cut, B's best case is ~+1.7 pictures/s (0.0.55's game thread 57 ms a picture).
 
+### Item A, second: P2 / P3 cells in one run (0.0.59)
+
+**Why.** 0.0.55's landscape window hands on ~10,080 P3 cells (the map's translucent layer), each as its own texture
+packet (a DIRECT: the GS worker's register writes, CLUT load and texture lookup) and its own payload (grid_draw_run23:
+the matrix and the fog / scroll rows, ~24 qwords, a GS ring op, the GPU thread's r_nat_dir and its map op). The grid
+chains cost the game thread ~530 ms a window (P0 ~300, P3 ~230), and the payloads ~380 ms of the worker's (w_bdraw,
+w_native_dir). P3 is drawn in the game's order (translucent), so 0.0.44's grouping does not apply; but a cell's
+texture packet is very often the one the cell before it ended with.
+
+**What 0.0.59 does (natgrid.c, config `natgridmerge=`, host `KH1_HOST_NATGRIDMERGE`).** A replayed P2 / P3 cell's
+batches are held as a run; its DIRECTs are compared with the last one handed on in the chain (the GS state the run is
+drawn in): the same words are not handed on again and the batches join the run; other words hand the run on first.
+The run also goes at kh1_natgrid_flush, which the walk now calls for every grid chain (before anything it walks, and at
+the chain's end), and at 240 batches. The order of the batches and the state each is drawn in are the game's.
+
+**Host (the Destiny Islands jump, 7,000 frames).** natgridmerge=0 / 1: the same 1,069,481 native runs and 28,314,316
+triangles; 62,054 of 79,330 P3 cells joined to the run before (62,054 texture packets not handed again), 13,531 runs
+where there were ~79,000; commands 1,161,882 -> 1,102,827; the GPU thread's map ops 117,309 -> 55,255.
+natgrid_test checks P3 chains against the unmerged reference (the batches in the game's order, each in the
+reference's state, the state left the same) and that packets are left out.
+
+**The replay's parts, timed** (the `natgridmerge=` line: checks and hand-offs 1 cell in 4, x4; flushes and runs all).
+On the host the checks (find, the cell's hash, ready, the key, the pinned entries, the texture packets' words, P3's
+z-plane test) are the largest: ~533 ms against ~112 ms of hand-offs and ~150 ms of flushes and runs for 7,000 frames.
+The Vita's numbers decide the next part (the checks once a chain instead of once a cell, where they can be).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

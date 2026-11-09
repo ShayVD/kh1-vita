@@ -69,6 +69,17 @@ extern int kh1_natgrid_pin;
 extern u32 kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad;
 /* 0.0.52: P2 / P3 cells walked for a batch outside the z planes this frame (natgrid.c, kh1_vu1_grid_visible) */
 extern u32 kh1_natgrid_hidden;
+/* 0.0.59 (docs/native-plan.md "Item A, second: P2 / P3 cells in one run"; config natgridmerge=, host
+ * KH1_HOST_NATGRIDMERGE): 1 (the default) a replayed P2 / P3 cell whose texture packets are the words the run before it
+ * was drawn with joins that run: its DIRECTs are not handed on again and its batches go in the same payload, in the
+ * game's order (P3 is translucent: the order stays).  The run is handed on at the next other DIRECT, at kh1_natgrid_flush
+ * (the walk calls it before anything it walks and at the chain's end) or when it is full.  0 a cell's DIRECTs and runs
+ * as before.  Cells joined to the run before, DIRECTs not handed again, runs handed */
+extern int kh1_natgrid_merge;
+extern u32 kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns;
+/* 0.0.59: the replay's time by part, kh1_vu1_clock's microseconds: 0 a cell's checks (1 cell in 4 timed), 1 its
+ * hand-offs (P0: held; P2 / P3: DIRECTs and runs; 1 in 4), 2 P0's flushes and the P2 / P3 runs' (all) */
+extern u32 kh1_natgrid_us[3];
 /* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
  * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
  * written over (the GS worker, which reads them by reference, done with them) */
