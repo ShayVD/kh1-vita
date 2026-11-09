@@ -119,6 +119,9 @@ void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *
  * kh1_cmd_native_vb).  kh1_natvb: 0 off, 1 every word but the matrices hashed on each hit, 2 one qword in 8 hashed, 3
  * (host) as 1 and each hit also parsed and its triangles compared */
 typedef struct KH1NatVb KH1NatVb;
+/* 2026-11-09 (tt-perf): prefetches in the sampled hash and before natone's tests (natdraw.c); 0 none */
+extern int kh1_natvb_pld;
+void kh1_natvb_pld_entry(const KH1NatVb *e, const u32 *src);
 extern int kh1_natvb;
 extern u8 *kh1_natvb_mem;           /* the entries' vertices and indices: GPU-visible memory (the platform's) */
 extern u32 kh1_natvb_bytes;

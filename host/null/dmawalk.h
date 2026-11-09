@@ -49,6 +49,16 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc);
 typedef struct { u32 who, blocks, qw, us, tags, pk, ad, rl, img; } KH1DmaSender;
 extern u32 kh1_dma_sender;
 int kh1_dma_senders_take(KH1DmaSender *out, int max);
+/* 2026-11-09 (tt-perf): the walk's time by kind (renderer B's header / program / mesh sends, the grid's P0 / P2 / P3
+ * chains, the other VIF1 sends, the GIF channel's, VIF0's): sends, microseconds, the VU1 programs' microseconds in them,
+ * qwords and DIRECT qwords; running sums.  kh1_dma_wk_take: the other VIF1 and GIF sends by sender (who; kind
+ * KH1_WK_VIF1 or KH1_WK_GIF) since the last take, each zeroed (the last slot takes any beyond) */
+enum { KH1_WK_BHDR, KH1_WK_BPROG, KH1_WK_BMESH, KH1_WK_GRID0, KH1_WK_GRID2, KH1_WK_GRID3, KH1_WK_VIF1, KH1_WK_GIF,
+       KH1_WK_VIF0, KH1_WK_KINDS };
+#define KH1_WK_SENDERS 48
+typedef struct { u32 who, kind, n, us, vu, qw, dqw; } KH1WalkKind;
+extern KH1WalkKind kh1_dma_wk[KH1_WK_KINDS];
+int kh1_dma_wk_take(KH1WalkKind *out, int max);
 
 extern int kh1_host_trace;
 extern const char *kh1_host_texdump;
