@@ -7,13 +7,14 @@
 #ifndef KH1_OVR_FORMS_H
 #define KH1_OVR_FORMS_H
 #include "common.h"
+#include "platform/vu.h"
 
 f32 cosf(f32);
 f32 sinf(f32);
 
 /* KH1_OVR_BREAK=n (tests/host/ovr_test.c only): a deliberate fault in one form, which the test must catch:
  * 1 mtxmul's sum reassociated, 2 apply1's last two terms swapped, 3 p21's cosf / sinf memo trusting a slot without
- * its angle's bits, 4 aabb's triangles test their unused fourth lane.  (A -0 in place of p21's 0 to start its sums
+ * its angle's bits, 4 aabb's triangles test their unused fourth lane, 5 clip8 counting the eighth corner's +z.  (A -0 in place of p21's 0 to start its sums
  * was tried: no result can differ, as each sum adds a +0 or a nonzero term after the first.) */
 #ifndef KH1_OVR_BREAK
 #define KH1_OVR_BREAK 0
@@ -223,6 +224,65 @@ OVR_INLINE s32 ovr_aabb_keep(const f32 *p0, const f32 *p1, const f32 *p2, const 
         if (a || b) return 0;
     }
     return 1;
+#endif
+}
+
+/* ---- func_00107ab8 (src/hand/vu0.c) and func_0024edf0 (host/port/asm_c.c): eight points p[0..7] (a box's
+ * corners) through m, as PlatVu0Apply ((m[0] x + m[1] y) + m[2] z) + m[3] w, and each one's vclipw.xyz flags against
+ * its |w| (PlatVu0ClipW: +x > |w| 1, x < -|w| 2, y 4 / 8, z 0x10 / 0x20).  Answers the AND of the eight's flags (63
+ * to start) and, in *z, the OR of the first seven's 0x10 (func_00107ab8 does not count the eighth corner's +z).
+ * The NEON form takes four points a pass: their products in four registers, transposed to x, y, z and w of the four,
+ * then the six compares lane-wise, with no VFP compare and its vmrs a test (48 a call in the C).  |w| as vabs: where
+ * the C keeps a -0 (or NaN) w, the compares come out the same.  KH1_OVR_BREAK 5 counts the eighth corner's +z. */
+OVR_INLINE u32 ovr_clip8(f32 (*m)[4], f32 (*p)[4], u32 *z) {
+#ifdef OVR_NEON
+    float32x4_t m0 = vld1q_f32(m[0]), m1 = vld1q_f32(m[1]), m2 = vld1q_f32(m[2]), m3 = vld1q_f32(m[3]);
+    uint32x4_t all = vdupq_n_u32(63), zz = vdupq_n_u32(0);
+    static const u32 zmask[2][4] = { { 0x10, 0x10, 0x10, 0x10 }, { 0x10, 0x10, 0x10, KH1_OVR_BREAK == 5 ? 0x10 : 0 } };
+    s32 k;
+    uint32x2_t h;
+    for (k = 0; k < 2; k++) {
+        float32x4_t r[4], x, y, zv, w, aw, nw;
+        float32x4x2_t t01, t23;
+        uint32x4_t f;
+        s32 j;
+        for (j = 0; j < 4; j++) {
+            float32x4_t v = vld1q_f32(p[k * 4 + j]);
+            r[j] = vmlaq_lane_f32(vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(m0, vget_low_f32(v), 0), m1, vget_low_f32(v), 1),
+                                                 m2, vget_high_f32(v), 0),
+                                  m3, vget_high_f32(v), 1);
+        }
+        t01 = vtrnq_f32(r[0], r[1]); /* (x0 x1 z0 z1) (y0 y1 w0 w1) */
+        t23 = vtrnq_f32(r[2], r[3]);
+        x = vcombine_f32(vget_low_f32(t01.val[0]), vget_low_f32(t23.val[0]));
+        y = vcombine_f32(vget_low_f32(t01.val[1]), vget_low_f32(t23.val[1]));
+        zv = vcombine_f32(vget_high_f32(t01.val[0]), vget_high_f32(t23.val[0]));
+        w = vcombine_f32(vget_high_f32(t01.val[1]), vget_high_f32(t23.val[1]));
+        aw = vabsq_f32(w);
+        nw = vnegq_f32(aw);
+        f = vorrq_u32(vandq_u32(vcgtq_f32(x, aw), vdupq_n_u32(1)), vandq_u32(vcltq_f32(x, nw), vdupq_n_u32(2)));
+        f = vorrq_u32(f, vorrq_u32(vandq_u32(vcgtq_f32(y, aw), vdupq_n_u32(4)), vandq_u32(vcltq_f32(y, nw), vdupq_n_u32(8))));
+        f = vorrq_u32(f, vorrq_u32(vandq_u32(vcgtq_f32(zv, aw), vdupq_n_u32(0x10)),
+                                   vandq_u32(vcltq_f32(zv, nw), vdupq_n_u32(0x20))));
+        all = vandq_u32(all, f);
+        zz = vorrq_u32(zz, vandq_u32(f, vld1q_u32(zmask[k])));
+    }
+    h = vorr_u32(vget_low_u32(zz), vget_high_u32(zz));
+    *z = vget_lane_u32(vorr_u32(h, vrev64_u32(h)), 0);
+    return vget_lane_u32(ovr_and4(all), 0);
+#else
+    u32 all = 63, zs = 0, f;
+    s32 i;
+    for (i = 0; i < 8; i++) {
+        f32 v[4];
+        PlatVu0Apply(v, m, p[i]);
+        f = PlatVu0ClipW(v);
+        all &= f;
+        if (i < 7 || KH1_OVR_BREAK == 5)
+            zs |= f & 0x10;
+    }
+    *z = zs;
+    return all;
 #endif
 }
 

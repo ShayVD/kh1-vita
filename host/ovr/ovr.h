@@ -16,6 +16,9 @@ enum {
     OVR_MTXMUL,    /* func_00162c5c: a 4x4 product (the bone's local by its parent's) */
     OVR_APPLY1,    /* func_00162848: a point (w 1) through a matrix */
     OVR_AABB,      /* func_00115940: a map collision triangle against the query box */
+    OVR_CLIP8,     /* func_00107ab8: a box's eight corners through a matrix, clipped (round 2) */
+    OVR_CULL8,     /* func_0024edf0: the same test, all eight outside one plane (host/port/asm_c.c) */
+    OVR_MDLDRAW,   /* func_001606d0: a model's draw, its bone matrices through the camera (mdldraw) */
     OVR_COUNT
 };
 

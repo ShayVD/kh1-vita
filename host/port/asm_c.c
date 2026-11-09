@@ -116,7 +116,10 @@ s32 func_0024e8d4(u8 *src, u8 *dst, s32 *size) { return kh1_decode(src, dst, siz
 /* func_0024edf0 (m, p[8]): 255 when D_002BBDE0 is 3 and all eight points m p[i] lie outside one
  * clip plane (x > w, x < -w, y > w, y < -w or z < -w: vclipw, the far plane not counted), else 0 */
 extern s32 D_002BBDE0;
-s32 func_0024edf0(f32 (*m)[4], f32 (*p)[4]) {
+/* stage 9 round 2: host/ovr/clip.c's func_0024edf0 (NEON, config neon= bit 5) takes the name in the ARM builds */
+s32 kh1c_func_0024edf0(f32 (*m)[4], f32 (*p)[4]);
+s32 func_0024edf0(f32 (*m)[4], f32 (*p)[4]) __attribute__((weak, alias("kh1c_func_0024edf0")));
+s32 kh1c_func_0024edf0(f32 (*m)[4], f32 (*p)[4]) {
     u32 all = 63;
     s32 i;
     f32 v[4];
