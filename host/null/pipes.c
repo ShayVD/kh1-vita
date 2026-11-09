@@ -1185,11 +1185,21 @@ static BjSlot *bj_get(u32 slot, u32 id, const u32 *refs, u32 n) {
     BjSlot *t = &bj_tab[slot];
     const BjPk *pk;
     u32 i;
+    for (i = 0; i < n; i++) { /* every packet's header and first stub on their way (each a miss: another core wrote them) */
+        const char *h = (const char *)(unsigned long)refs[i * 8];
+        __builtin_prefetch(h);
+        __builtin_prefetch(h + 32);
+    }
     if (!bj_arena || t->epoch != bj_epoch || t->id != id || t->n != n) return bj_make(slot, id, refs, n);
     if (t->bad) return 0;
     pk = bj_pk(t);
     for (i = 0; i < n; i++) {
         const u32 *h = (const u32 *)(unsigned long)refs[i * 8];
+        { /* and its matrices, for the fold (bj_mats) */
+            const char *m = (const char *)(h + (2 + h[3]) * 4);
+            u32 b;
+            for (b = 0; b < h[2] * 64u && b < KH1_NAT_MATS * 64u; b += 32) __builtin_prefetch(m + b); /* (the A9's 32-byte lines) */
+        }
         if (h[12] != pk[i].xv || h[13] != pk[i].xi || h[14] != pk[i].cw || bj_hw(h) != pk[i].hw) {
             kh1_pipes_bj_remade++;
             return bj_make(slot, id, refs, n);

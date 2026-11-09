@@ -1668,6 +1668,12 @@ void kh1_vu1_bdraw_rec_end(void) {
     bd_rec = 0;
     if (bd_rn != bd_rpk || bd_runs != bd_rpk) return; /* a run that was not a hit, or one more run than packets */
     c = bd_at(bd_raddr);
+    /* (natbjoin: kept again with the same entries, e.g. after a refusal for the VU's state, it keeps its id, so the GPU
+     * thread keeps what it made of it) */
+    if (c->id && c->addr == bd_raddr && c->n == bd_rpk && c->num == bd_rnum && !memcmp(c->e, bd_re, bd_rpk * sizeof bd_re[0])) {
+        kh1_vu1_bd_kept++;
+        return;
+    }
     c->addr = bd_raddr;
     c->n = bd_rpk;
     c->num = bd_rnum;
