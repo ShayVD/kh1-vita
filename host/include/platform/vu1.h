@@ -61,9 +61,13 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry);
 void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n);
 void kh1_vu1_bdraw_rec_end(void);
 /* set by the walk (dmawalk.c): room in the pool for a chain's payloads (0: none, each payload goes through kh1_vu1_draw
- * after a PATH1 mark, bd_mark), and the payloads written there (nqw[i] qwords each, in order) handed on as one op */
+ * after a PATH1 mark, bd_mark), and the payloads written there (nqw[i] qwords each, in order) handed on as one op.
+ * 2026-11-09 (natbjoin, docs/native-plan.md "Renderer B's chains joined on the GPU thread"): with the chain's slot in the
+ * kept chains' table (0 .. KH1_VU1_BD_SLOTS - 1) and its id, a new number each time a chain is kept there (never 0), so
+ * the GPU thread can keep what it made of the chain's packets by that slot */
+#define KH1_VU1_BD_SLOTS 1024
 extern u32 *(*kh1_vu1_bd_room)(u32 maxqw);
-extern void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n);
+extern void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
 extern void (*kh1_vu1_bd_mark)(void);
 /* with natchain=1 the timers of the game thread's hot calls (a VU1 run, an XGKICK, a feed into VU memory, a hand-off)
  * read the clock on 1 call in 8, picked at random so that no repeating pattern of calls is always or never timed, and

@@ -60,8 +60,10 @@ static void take(u32 nqw) {
 }
 static u32 *bd_p;
 static u32 *bdroom(u32 maxqw) { return bd_p = room(maxqw); }
-static void bdhand(const u32 *nqw, u32 n) {
+static void bdhand(const u32 *nqw, u32 n, u32 slot, u32 id) {
     u32 i;
+    (void)slot;
+    (void)id;
     for (i = 0; i < n; i++) {
         draw(bd_p, nqw[i]);
         bd_p += nqw[i] * 4;
