@@ -2,8 +2,10 @@
 """Build the Vita VPK and archive each version under build/VPK/ without overwriting it.
 
   --lang en   (default) the retail SLPS_251.98 and LIBSSL.IRX from decomp/, checked against
-              decomp/kh1.toml's [target] sha256. No ISO is read at build time: English text comes
-              at runtime from the user's English-patched disc image (host/port/lang.c).
+              decomp/kh1.toml's [target] sha256. English text comes at runtime from the user's
+              English-patched disc image (host/port/lang.c). When a disc image is at hand (--iso, $KH1_ISO,
+              runtime/ux0/data/kh1/kh1.iso or out/en.iso) only wm.x and gb.x are read from it, for the
+              Gummi engine's VU1 programs as C (P100-P104); nothing from it goes into the VPK.
   --lang ptbr the PT-BR flow: SLPS_251.98 and LIBSSL.IRX taken from runtime/ux0/data/kh1/kh1.iso,
               which must be the pinned PT-BR ELF; its data pieces and overlays are embedded.
 """
@@ -65,7 +67,20 @@ def next_version(requested=None):
     return version
 
 
-def archive(version, log, lang, title, elf_sha):
+def gummi_overlays(requested):
+    """The disc image to read wm.x / gb.x from for the en build, or None.
+
+    tools/host/census.py translates the Gummi engine's VU1 programs (wm.x / gb.x's C0-C4 as P100-P104,
+    docs/vita-build.md "The world map's Gummi programs as C") only when it finds those two overlays in
+    $KH1_OVERLAYS or out/overlays; without them the world map, the Gummi flights and the Gummi editor run
+    those programs on the VU1 interpreter (2-9 pictures/s in Vita3K, 2026-11-08 playthrough sweep)."""
+    for candidate in (requested, os.environ.get("KH1_ISO"), ISO, ROOT / "out/en.iso"):
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    return None
+
+
+def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
     vpk = SOURCE / "out/vita/kh1-decomp.vpk"
     with zipfile.ZipFile(vpk) as package:
         if package.testzip():
@@ -113,6 +128,7 @@ def archive(version, log, lang, title, elf_sha):
         "log": str(Path(log).relative_to(ROOT)),
         "validation": "ZIP CRC, required files, SELF magic, title ID and version checked",
         "runtime_validation": "Not tested on hardware or Vita3K",
+        "gummi_vu1_programs": gummi,
         "translation": ("en-runtime: retail Japanese data embedded; English text is taken at runtime from an "
                         "English-patched disc image (host/port/lang.c)" if lang == "en" else
                         "ptbr-embedded: PT-BR data pieces and overlays embedded, western-font C path; "
@@ -127,6 +143,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version")
     parser.add_argument("--source", type=Path, default=ROOT / "decomp")
+    parser.add_argument("--iso", type=Path, help="en: the disc image to read wm.x / gb.x from at build time "
+                        "(default $KH1_ISO, runtime/ux0/data/kh1/kh1.iso, out/en.iso)")
     parser.add_argument("--lang", choices=("en", "ptbr"), default="en",
                         help="en (default): retail ELF from decomp/, English at runtime; "
                              "ptbr: PT-BR ELF and data from runtime/ux0/data/kh1/kh1.iso")
@@ -177,6 +195,7 @@ def main():
     if package_number > 9999:
         parser.error("APP_VER limit of 9999 packages reached")
     env["KH1_APP_VER"] = f"{package_number // 100:02d}.{package_number % 100:02d}"
+    gummi = "interpreter" if args.lang == "en" else "translated (the ptbr overlays in out/overlays)"
     with log.open("w") as stream:
         def run(command, cwd=SOURCE):
             shown = [Path(c).name if os.sep in c else c for c in command[1:5]]
@@ -193,6 +212,26 @@ def main():
             # Not the decomp-inputs target itself: it requires out/gen/data.tsv from a Linux PS2 build,
             # which tools/vita/build.py now writes from the ARM objects (tools/vita/datamap.py).
             run(["make", "--no-print-directory", "-C", "decomp", "port-inputs"], ROOT)
+            # The Gummi engine's VU1 programs as C need wm.x / gb.x at build time (census.py reads
+            # $KH1_OVERLAYS); the ptbr flow below has them in out/overlays already.
+            disc = gummi_overlays(args.iso)
+            if disc:
+                overlays = BUILD / "overlays-en"
+                shutil.rmtree(overlays, ignore_errors=True)
+                overlays.mkdir(parents=True)
+                run([sys.executable, "-I", str(ROOT / "tools/shift/extract_kingdom.py"), str(disc.resolve()),
+                     "--overlays", "--out", str(overlays)], ROOT)
+                for item in overlays.glob("*.x"):
+                    if item.name not in ("wm.x", "gb.x"):
+                        item.unlink()
+                if {p.name for p in overlays.glob("*.x")} == {"wm.x", "gb.x"}:
+                    env["KH1_OVERLAYS"] = str(overlays)
+                    gummi = f"translated (wm.x / gb.x from {disc.name})"
+                    print(f"Gummi VU1 programs: from {disc}'s wm.x / gb.x", flush=True)
+            if gummi == "interpreter":
+                print("Warning: no disc image for wm.x / gb.x (--iso, $KH1_ISO, runtime/ux0/data/kh1/kh1.iso, "
+                      "out/en.iso): the Gummi engine's VU1 programs run on the interpreter (the world map, "
+                      "Gummi flights and editor are several times slower)", flush=True)
         else:
             sys.path.insert(0, str(SOURCE / "tools/shift"))
             from extract_kingdom import Image
@@ -222,7 +261,7 @@ def main():
                     if not output.exists() or output.read_bytes() != item.read_bytes():
                         shutil.copy2(item, output)
         run([sys.executable, "-u", "-I", "tools/vita/build.py"])
-    archive(version, log, args.lang, title, elf_sha)
+    archive(version, log, args.lang, title, elf_sha, gummi)
 
 
 if __name__ == "__main__":

@@ -40,6 +40,8 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    About a minute on 4 cores. Prints `vita: out/vita/kh1-decomp.vpk (... KiB)`.
    For the world map's speed, put your disc's `wm.x` and `gb.x` in out/overlays/ (or `$KH1_OVERLAYS`) first:
    without them the Gummi programs run on the interpreter ("The world map's Gummi programs as C" below).
+   `make vpk` (scripts/build_vpk.py) does this itself since 2026-11-08 when it finds a disc image (`--iso`,
+   `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso): only wm.x and gb.x are read, into build/overlays-en.
 
 ## Run (on a Vita with HENkaku / Ensō, or Vita3K)
 
@@ -266,7 +268,7 @@ main install, the saves in ux0:data/kh1/mc0, the Japanese ISO): kh1.log says `me
 ux0:data/kh1/mc0 (found)`; at the title DOWN, CIRCLE (LOAD), CIRCLE (slot 1), CIRCLE (the newest save)
 loads into the field at 27-60 fps: the command menu (Attack / Magic / Items / Save) draws, the party's
 portraits and the HUD panels are garbled textures, and the Load Menu's windows and text do not draw
-(the GPU path's 2D, not the card). The world map (wm.x) and the gummi ship (gb.x), the summons (xs_*.x)
+(the GPU path's 2D, not the card). *2026-11-08, vitaGL:* both draw right now (native-plan.md "Playthrough status"). The world map (wm.x) and the gummi ship (gb.x), the summons (xs_*.x)
 and limits (xl_limit.x) are overlays with no native C yet, so a save there or a call into one still
 stops the port.
 

@@ -1,0 +1,95 @@
+# shop_en.txt (2026-11-08, playthrough sweep): gbx_en.txt's route to the First District's counter (save 04,
+# Agrabah -> world map -> Traverse Town, the walk up to script VM 4), then the counter's FIRST answer, the shop
+# (library calls 100 / 101), instead of the Gummi menu; browse it and leave, then open the field's pause menu.
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/shop_en.txt \
+#   KH1_HOST_FRAMES=14000 KH1_HOST_QUIET=1 KH1_HOST_TRACE=1 out/host/kh1-host
+# On the Vita / Vita3K: config.txt pad=ux0:data/kh1/shop_en.txt.  Up to 10504 (talk) this is gbx_en.txt.
+#   10650       CIRCLE: answer 1, the shop (Buy / Sell / ...)
+#   11100-11800 CIRCLE (Buy), DOWN twice through the list, CROSS twice (back out of the shop)
+#   12200       CIRCLE on "Never mind" (where the cursor is after the CROSSes): the shop's talk ends
+#   12600       START: the field menu (START during the shop's talk is the game's pause, the picture held);
+#   12800-13100 DOWN, then CROSS closes it
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto -456 282 12
+4400 -
+4600 UP
+4610 -
+4800 CIRCLE
+4810 -
+5300 DOWN
+5310 -
+5500 DOWN
+5510 -
+5800 CIRCLE
+5810 -
+6300 CIRCLE
+6310 -
+6700 - 128 128 128 0
+6740 -
+6800 - 128 128 0 128
+6812 -
+7000 CIRCLE
+7010 -
+7400 CIRCLE
+7410 -
+7800 CIRCLE
+7810 -
+8000 - waitplayer
+8100 - goto 121 -119 20
+8880 - goto 432 -133 20
+8982 - goto 609 -88 20
+9058 - goto 960 190 20
+9187 - goto 1150 515 20
+9302 - goto 917 832 20
+9420 - goto 800 890 20
+9486 - goto 800 1090 20
+9566 - goto 700 1292 20
+9651 - goto 600 1292 20
+9711 - goto 462 1640 20
+9825 - goto 262 1640 20
+9905 - goto 167 1640 20
+9964 - goto 100 1490 20
+10036 - goto vm 4 60
+10500 CIRCLE
+10504 -
+10650 CIRCLE
+10654 -
+11100 CIRCLE
+11104 -
+11300 DOWN
+11304 -
+11400 DOWN
+11404 -
+11600 CROSS
+11604 -
+11800 CROSS
+11804 -
+12000 CROSS
+12004 -
+12200 CIRCLE
+12204 -
+12600 START
+12604 -
+12800 DOWN
+12804 -
+13100 CROSS
+13104 -

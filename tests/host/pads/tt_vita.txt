@@ -1,0 +1,40 @@
+# tt_vita.txt (2026-11-08, playthrough sweep): the Vita card's newest save (07, Traverse Town's
+# Accessory Shop, when written; 01, Destiny Islands' Seaside Shack, from the evening of 2026-11-08),
+# loaded as load_en.txt does, then walked about with the left stick (FRAME - RX RY LX LY) and the camera turned
+# (the right stick's x, rcam=1: L2 / R2), so the field, its HUD and the room's 3D are seen moving.
+#   VITA_IP=... PAD=tests/host/pads/tt_vita.txt tools/vita/hw_run.sh OUT 1800 frames=7000 renderer=native fps=1
+# On a card whose newest save is elsewhere it walks that room instead.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - 128 128 128 0
+3700 - 128 128 255 128
+3900 - 128 128 128 255
+4200 - 128 128 0 128
+4400 -
+4500 - 255 128 128 128
+4700 -
+4800 - 128 128 128 0
+5300 - 128 128 255 0
+5600 -
+5700 START
+5704 -
+5900 DOWN
+5904 -
+6100 CROSS
+6104 -
+6300 - 128 128 128 255
+6800 -

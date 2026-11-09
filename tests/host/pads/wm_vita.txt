@@ -1,0 +1,51 @@
+# wm_vita.txt (2026-11-08, playthrough sweep): wm_en.txt for the Vita's own card (saves 01 and 04-07;
+# 06 is the Agrabah save the 04-06 card reaches with two DOWNs). 01, the newest, opens the load list, and five DOWNs
+# (past the empty 02 / 03) reach 06; edit them if the card's newest save changes. Everything else as in wm_en.txt;
+# on the Vita:
+#   VITA_IP=... PAD=tests/host/pads/wm_vita.txt tools/vita/hw_run.sh OUT 1800 frames=N renderer=native fps=1
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto -456 282 12
+4400 -
+4600 UP
+4610 -
+4800 CIRCLE
+4810 -
+5300 DOWN
+5310 -
+5500 DOWN
+5510 -
+5800 CIRCLE
+5810 -
+6300 CIRCLE
+6310 -
+7000 CIRCLE
+7010 -
+7400 CIRCLE
+7410 -
+7800 CIRCLE
+7810 -
