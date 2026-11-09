@@ -1696,7 +1696,9 @@ the rest.
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
 translated to C at build time rather than function by function, and the mix runs in passes with NEON sums; host
-output byte-identical, ~2.5x fewer ARM instructions. Waiting on a Vita log for the real numbers.
+output byte-identical, ~2.5x fewer ARM instructions. **Measured on the Vita and cut further 2026-11-09 (0.0.47)**:
+see "Stage 8 on the Vita" below. No short buffers anywhere; the sound threads' time down by a third; step 3 not
+needed.
 
 Three steps, cheapest first; each stops if the sound line shows no short buffers and its threads' time is small:
 
@@ -1715,6 +1717,95 @@ Three steps, cheapest first; each stops if the sound line shows no short buffers
   planned (sound-spec 6 explains why the port runs it).
 - **Tested by**: tools/host/sndplay.c's WAV over music110 and the Dive run's WAV byte-identical for steps 1-2 (a
   NEON mix may differ by rounding: then within one LSB, checked by a sample compare); the Vita's sound line.
+
+#### Stage 8 on the Vita (0.0.47, 2026-11-09): the first numbers, the callbacks as C, the mix in NEON
+
+**How it was measured.** One VPK (0.0.47) with every change behind a switch, and the switch flipped every watchdog
+window inside one run (`sndneonab=1`, `iopcbab=1`, below), so "off" and "on" see the same scenes a window apart.
+Two pad scripts on Shay's Vita (renderer=native, the sound on cores 0-2 above the game's threads, sndprio=-4: core 3
+was refused, no CapUnlocker): dive_en.txt to frame 11,600 (the title and its music, New Game, the Dive) and
+shop_vita.txt to 10,100 (the title, a save, the world map, Depart, a Traverse Town walk). Every number is a mean of
+the 2 s windows in a stretch; "ms" is the thread's wall time in the driver or the mix per 2 s window (preemption
+included); "pics" the pictures shown in the window.
+
+**The first numbers (everything off, as main 0.0.44 ran).**
+
+| stretch | voices | tick ms | mix ms | short buffers | IOP instructions (interpreted) |
+| --- | --- | --- | --- | --- | --- |
+| title, idle (dive_en 0-1,000) | 0 | 28 | 158 | 0 | 2.1 M (0) |
+| title music (dive_en 1,800-3,000) | 23 | 152 | 660 | 0 | 10.5 M (15 K) |
+| the Dive (dive_en 8,000-11,600) | 14 | 240 | 453 | 0 | 9.1 M (0.98 M) |
+| world map, Depart (shop_vita 4,400-8,000) | 15 | 173 | 533 | 0 | 9.3 M (0.61 M) |
+| Traverse Town walk (shop_vita 8,000-10,100) | 21 | 190 | 626 | 0 | 9.7 M (0.44 M) |
+
+No buffer came out short in any window of any run, at sndprio=-4. The two threads took ~700-820 ms of the 2 s in
+the busy stretches (the mixer about two thirds of it), on the same cores as the game, the GS worker and the GPU
+thread. The tick thread never waited for the lock (0-1 ms a window: the game's own RPCs are short).
+
+**Step 1: the driver's callbacks as C** (tools/host/iop_translate.py). The sound line's new count of the
+instructions the interpreter still ran (0.98 M a window in the Dive) pointed at the translator, not at the driver's
+hot functions: a profile (iop.c built with `-DKH1_IOP_PROF`, the host runner over the Dive, `KH1_HOST_IOPPROF=FILE`)
+put 97% of them in +0x2a10 ... +0x2fb8, a dozen functions the driver keeps in a table in its data (+0xecc8) and calls
+with jalr: the sequencer's event handlers. The translator only took `jal` targets and lui / addiu pointers, so these
+ran on the interpreter, nested, at every queued send. It now also takes every code pointer in the data that starts
+right after a `jr ra` and that no function found before reaches: 263 of 269 functions as C (was 93 of 98; 170 of
+them callbacks; the 6 left can block). The functions found before are checked to come out the same, and the
+translation marks the callbacks so they can be switched: config.txt `iopcb=0` (host `KH1_HOST_IOP=nocb`) leaves them
+to the interpreter, `iopcbab=1` switches them every window (iop.c `kh1_iop_set_callbacks`, under the sound lock).
+
+**Step 2: the mix in NEON** (host/port/spu2.c, config.txt `sndneon=MASK`, host `KH1_HOST_SNDNEON`, 7 by default;
+`sndneonab=1` alternates it with 0 every window):
+- bit 0, the interpolation (wave_pass_lin): the samples a voice's stretch steps into are first copied out of the
+  ADPCM blocks into one line (block ends, loops and a stop at the same points as before), then four outputs at a
+  time take their four inputs from the line and their weights from the table; the sum in 32 bits and the
+  saturating narrow are the C's clamp exactly. The copy works a block's run at a time.
+- bit 1, the reverb (reverb_run4): both cores' left and right as four lanes (each lane its side's taps and
+  coefficients, loads and stores per lane), the C's arithmetic in the C's order. A core's two sides share a work
+  area and the lanes read a stage's taps for both before storing either, so the preset's offsets are checked once a
+  stretch for a store that lands on a tap the other side reads in the same stage; then (or when the cores' reverbs
+  are not both on and in step) the C runs.
+- bit 2, the master volumes and core 0 into core 1, four samples at a time.
+- Not done: the ADPCM decode. Each sample depends on the two before it (the filter), so only the nibble's shift
+  could go four wide; the decode is ~15 ARM instructions a sample and 14% of what is left of the mix.
+- qemu-arm instruction counts (3 s of music110): interpolation pass 94.5 M -> 33.7 M, reverb 54 M -> 30 M, the
+  volumes 14.9 M -> 1.5 M; the whole sndplay run 306 M -> 183 M.
+
+**The A/B on the Vita** (same runs, all off = `sndneon=0 iopcb=0`, all on = the defaults):
+
+| stretch | tick ms off -> on | mix ms off -> on | both threads | pics / 2 s off -> on |
+| --- | --- | --- | --- | --- |
+| title, idle | 28 -> 30 | 158 -> 77 | 186 -> 107 | 121 -> 113 (the logos; noise) |
+| title music | 152 -> 147 | 660 -> 374 | 812 -> 521 (-36%) | 139 -> 146 |
+| the Dive | 240 -> 167 | 453 -> 270 | 693 -> 437 (-37%) | 57.1 -> 62.8 |
+| world map, Depart | 173 -> 125 | 533 -> 311 | 706 -> 436 (-38%) | 43.2 -> 45.6 |
+| Traverse Town walk | 190 -> 157 | 626 -> 379 | 816 -> 536 (-34%) | 25.9 -> 27.1 |
+
+Each switch alone (dive2 / tt2 for iopcb, dive / tt for sndneon): the callbacks take the tick thread's queued sends
+from ~88 to ~19 ms a window in the Dive (the interpreted instructions from ~1 M to ~2 K) and leave the mix alone; the
+NEON passes take the mix from 461 to 258 (Dive), 661 to 376 (title music), 629 to 381 (TT walk) and leave the ticks
+alone. The frame rate gains are a few percent and noisy (the windows alternate, and a stretch's scenes are not all
+alike), but the sound now takes ~0.25 s less of the three cores every 2 s.
+
+**Checked.**
+- tools/host/sndplay.c, 30 s of music110: the same WAV (SHA-1 970a4d9b...) from main's code and from every mask and
+  iopcb setting, on x86 (`-m32`) and on ARM (cortex-a9 NEON, `-mfpu=neon`, under qemu-arm); the same IOP instruction
+  count (110,962,475). All 38 music .dat files on the disc, 20 s each, ARM NEON, masks 7 and 1 against main's code:
+  identical (the NEON mix is exact, no 1-LSB slack needed).
+- The host runner over dive_en.txt to frame 91,000 (`KH1_HOST_SND=wav:`): the 291 MB WAV (SHA-1 d7f5d0ef...) and the
+  log the same for sndneon 0 and 7 with the 93-function translation, and for the 263-function one with and without
+  `KH1_HOST_IOP=nocb`; the same 2,013,470,563 IOP instructions. The x86 host has no NEON, so this run checks the
+  passes' C forms and the callbacks; the NEON forms are checked by sndplay on ARM.
+- The Vita: no short buffers in any window of the six runs. Nobody has listened to 0.0.47 yet: the samples are the
+  host's, the Vita's ears are still to come.
+
+**What is left.** Per 2 s in the busy rooms: ~150-170 ms of ticks (the driver's own C now: its memory helpers check
+bounds and alignment on every access) and ~270-380 ms of mixing (what is left: the wave pass ~33%, the reverb ~30%,
+the ADPCM decode ~25%). Step 3 (sceNgs) is not needed for the sound to play clean; it would only give back that
+time, at the cost of the SPU2's exact behaviour.
+
+**The tools.** The sound line now reads `... I IOP instructions (J interpreted) ..., sndneon=M; ticking: L ms waiting
+for the lock, D ms in the queued sends (Q IOP instructions), iopcb=C`. tools/vita/sndab.py averages a run's windows by form and stretch
+(`python3 tools/vita/sndab.py kh1.log 0,1800,3000,8000,11700 --cb`).
 
 ### Stage 9: NEON in the game's hot math
 

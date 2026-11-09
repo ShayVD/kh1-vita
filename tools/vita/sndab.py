@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""The sound line's A/B from one Vita log (docs/native-plan.md "Stage 8 on the Vita"): with config.txt sndneonab=1
+and / or iopcbab=1 the windows alternate the switch, and this averages each stretch's windows by form.
+  python3 tools/vita/sndab.py kh1.log [F0,F1,F2...] [--cb]
+F0,F1,... split the run by frame into stretches; --cb groups by iopcb= (default: by sndneon=). Columns: the tick
+thread's and the mixer's ms per window, short buffers, the game's frames and the pictures shown per window, voices,
+IOP instructions (M) and of them interpreted, the tick thread's ms waiting for the lock and in the queued sends."""
+import re, sys
+rows = []
+frame = prev_frame = None
+for line in open(sys.argv[1], errors='replace'):
+    m = re.match(r'kh1-vita: watchdog (\d+) ms: frame (\d+).*? (\d+) shown', line)
+    if m:
+        prev_frame, frame = frame, int(m.group(2))
+        prev_shown, shown = (shown if 'shown' in dir() else None), int(m.group(3)); continue
+    m = re.match(r'kh1-vita: sound: (\d+) ms ticking, (\d+) ms mixing, (\d+) buffers played \((\d+) short\).*?(\d+) IOP instructions \((\d+) interpreted\), (\d+) voices on.*sndneon=(\d+)', line)
+    if m and frame is not None:
+        t, mx, b, s, ins, interp, v, nm = map(int, m.groups())
+        m2 = re.search(r'ticking: (\d+) ms waiting for the lock, (\d+) ms in the queued sends \((\d+) IOP instructions\), iopcb=(\d+)', line)
+        lk, dr, dins, cb = map(int, m2.groups()) if m2 else (0, 0, 0, 1)
+        rows.append(dict(lock=lk, drain=dr, dins=dins, cb=cb, f=frame, df=frame - (prev_frame or 0), ds=shown - (prev_shown or 0), tick=t, mix=mx, bufs=b, short=s, ins=ins, interp=interp, v=v, neon=nm))
+args=[a for a in sys.argv[2:] if not a.startswith('-')]
+edges = [int(x) for x in args[0].split(',')] if args else [0, 10**9]
+print(f"{'frames':>14} {'form':>6} {'n':>3} {'tick ms':>8} {'mix ms':>8} {'short':>6} {'frames/2s':>9} {'pics/2s':>7} {'voices':>6} {'IOP M':>6} {'interp':>9} {'lock':>5} {'drain':>5}")
+for a, b in zip(edges, edges[1:]):
+    for nz in (0, 1):
+        key = 'cb' if '--cb' in sys.argv else 'neon'
+        r = [x for x in rows if a <= x['f'] < b and (x[key] != 0) == bool(nz) and x['df'] > 0]
+        if not r: continue
+        avg = lambda k: sum(x[k] for x in r) / len(r)
+        print(f"{a:>6}-{b:<7} {('on' if nz else 'off'):>6} {len(r):>3} {avg('tick'):8.0f} {avg('mix'):8.0f} {sum(x['short'] for x in r):6d} {avg('df'):9.1f} {avg('ds'):7.1f} {avg('v'):6.1f} {avg('ins')/1e6:6.2f} {avg('interp'):9.0f} {avg('lock'):5.0f} {avg('drain'):5.0f}")
+if '-v' in sys.argv:
+    for x in rows: print(x)
