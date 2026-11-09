@@ -12,9 +12,10 @@
  *
  * The builders of models with flag 4 (func_001b3870, func_001b6910) and the trail draw send what they built in
  * the scratchpad to the GS themselves, by writing DMA channel 2's registers (TADR, QWC, CHCR) after waiting for
- * it to be idle; the others wait for channel 8 (from the scratchpad) the same way.  kh1_vu0r_hw_rd / _wr take
- * those accesses: the channels are always idle (the port's sends are done when they return) and a CHCR write
- * that starts channel 2 is the platform's GIF send (PlatDmaPutGifTadr / PlatDmaPutGifChcr, as the overlays'
+ * it to be idle; the others copy each block they built in the scratchpad out to the packet buffer with channel 8
+ * (from the scratchpad: SADR, MADR, QWC, CHCR).  kh1_vu0r_hw_rd / _wr take
+ * those accesses: the channels are always idle (the port's sends are done when they return), a CHCR write that
+ * starts channel 8 copies the block at once, and one that starts channel 2 is the platform's GIF send (PlatDmaPutGifTadr / PlatDmaPutGifChcr, as the overlays'
  * draw-list nodes are sent: plat_null.c).  Not part of the PS2 build. */
 #include "common.h"
 #include "platform/vu.h"
@@ -58,12 +59,35 @@ static u32 spr_addr(u32 v) {
 }
 
 static u32 gif_regs[4]; /* CHCR, MADR, QWC, TADR as last written */
+static u32 spr_regs[4]; /* channel 8 (from the scratchpad): CHCR, MADR, QWC, SADR */
+u32 kh1_vu0r_fromspr, kh1_vu0r_fromspr_qw;
+
+/* channel 8 started: QWC quadwords from the scratchpad at SADR to main memory at MADR, at once (normal mode, what
+ * the model builders use: each block they built in the scratchpad goes out to the packet buffer that way) */
+static void fromspr(void) {
+    u32 lo = (u32)(kh1_uptr)PlatSpr, sadr = spr_regs[3], n = spr_regs[2] * 16;
+    u8 *src;
+    if (sadr - lo < sizeof PlatSpr)
+        sadr -= lo;
+    sadr &= 0x3ff0;
+    if (sadr + n > sizeof PlatSpr) {
+        if (hw_unknown++ < 8)
+            printf("kh1-vu0r: channel 8: %u bytes from scratchpad offset 0x%x run past its end\n", n, sadr);
+        n = sizeof PlatSpr - sadr;
+    }
+    src = PlatSpr + sadr;
+    __builtin_memcpy(VR_P(spr_regs[1]), src, n);
+    kh1_vu0r_fromspr++;
+    kh1_vu0r_fromspr_qw += n >> 4;
+}
 
 u32 kh1_vu0r_hw_rd(u32 a) {
     if (a == 0x1000A000u || a == 0x1000D000u)
-        return a == 0x1000A000u ? gif_regs[0] & ~0x100u : 0; /* idle: STR clear */
+        return a == 0x1000A000u ? gif_regs[0] & ~0x100u : spr_regs[0]; /* idle: STR clear */
     if (a == 0x1000A030u)
         return gif_regs[3];
+    if (a == 0x1000D010u || a == 0x1000D020u || a == 0x1000D080u)
+        return spr_regs[a == 0x1000D010u ? 1 : a == 0x1000D020u ? 2 : 3];
     if (hw_unknown++ < 8)
         printf("kh1-vu0r: read of 0x%08X not modelled (0)\n", a);
     return 0;
@@ -81,6 +105,23 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
         return;
     case 0x1000A010u:
         gif_regs[1] = v;
+        return;
+    case 0x1000D010u:
+        spr_regs[1] = v;
+        return;
+    case 0x1000D020u:
+        spr_regs[2] = v & 0xffff;
+        return;
+    case 0x1000D080u:
+        spr_regs[3] = v;
+        return;
+    case 0x1000D000u:
+        spr_regs[0] = v & ~0x100u;
+        if (v & 0x100) {
+            if ((v >> 2 & 3) != 0 && hw_unknown++ < 8)
+                printf("kh1-vu0r: channel 8 started in mode %u (only normal mode is modelled)\n", v >> 2 & 3);
+            fromspr();
+        }
         return;
     case 0x1000A000u:
         gif_regs[0] = v;
@@ -182,7 +223,7 @@ s32 func_001aa1f8(s32 src, u8 n, u16 dbp, s32 sync) {
 
 /* The log's line: each builder's calls and packet KiB since the last line ("-" when switched off). */
 int kh1_vu0r_line(char *buf, int n) {
-    static u32 c0[7], b0[7], g0, i0, n0;
+    static u32 c0[7], b0[7], g0, i0, n0, f0, q0;
     int i, k;
     k = snprintf(buf, n, "vu0r=0x%02x%s:", kh1_vu0r_on,
 #ifdef KH1_VU0R_TR
@@ -198,8 +239,11 @@ int kh1_vu0r_line(char *buf, int n) {
         b0[i] = kh1_vu0r_bytes[i];
     }
     if (k < n)
-        k += snprintf(buf + k, n - k, ", %u GIF sends by register, %u image loads (%u images)", kh1_vu0r_gif - g0,
+        k += snprintf(buf + k, n - k, ", %u GIF sends by register, %u copies out of the scratchpad (%u KiB), %u image "
+                      "loads (%u images)", kh1_vu0r_gif - g0, kh1_vu0r_fromspr - f0, (kh1_vu0r_fromspr_qw - q0) >> 6,
                       kh1_vu0r_img_calls - i0, kh1_vu0r_img_n - n0);
+    f0 = kh1_vu0r_fromspr;
+    q0 = kh1_vu0r_fromspr_qw;
     g0 = kh1_vu0r_gif;
     i0 = kh1_vu0r_img_calls;
     n0 = kh1_vu0r_img_n;
