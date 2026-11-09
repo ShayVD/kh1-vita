@@ -1237,6 +1237,7 @@ static int tr_go(int prog, u32 pc) {
     if (f && f(pc)) return 1;
     return tr_progs[prog].run(pc);
 }
+#include "vu1_draw_rest.h" /* 2026-11-09: P5-P8, P16 (natp-rest) */
 static u32 tr_us[KH1_VU1_PROGS], tr_runs[KH1_VU1_PROGS], tr_pairs[KH1_VU1_PROGS];
 int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *runs, u32 *pairs) {
     if (i < 0 || i >= TR_PROGS || i >= KH1_VU1_PROGS) return 0;
@@ -1456,8 +1457,10 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 2 && kh1_vu1_draw_p23 && nd_23(pc, 0)) ||
                                 (tr_progs[prog].num == 3 && kh1_vu1_draw_p23 && nd_23(pc, 1)) ||
                                 (tr_progs[prog].num == 12 && kh1_vu1_draw_p12 && nd_12(pc)) ||
+                                (kh1_vu1_draw_rest && nd_rest((u32)tr_progs[prog].num, pc, prog)) ||
                                 (tr_progs[prog].num == 100 && kh1_vu1_draw_gum && nd_gum(pc, 0)) ||
                                 (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)));
+        if (!ran && !kh1_vu1_draw && kh1_vu1_natpcheck) ran = nd_rest((u32)tr_progs[prog].num, pc, prog); /* (host check) */
         if (p13t) kh1_vu1_p13_parse_us += (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY; /* nd_13 with its hand-off */
         if (ran ? nc_n : NC_ANY) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the
                                               * run (natcall: what a hit left owed stays owed) */

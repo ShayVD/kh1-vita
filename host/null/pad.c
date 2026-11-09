@@ -103,6 +103,8 @@ typedef struct {
                        * 2026-11-04 until the title menu takes CIRCLE (2), until the load screen's
                        * slot list is open (3), until the load screen sees the card in slot 1 (4) */
     int summon;       /* 2026-11-06: start summon N once at this line (-1: none) */
+    int fx;           /* 2026-11-09 (natp-rest): start an effect once at this line: 1 pointlight, 2 grid, 3 lens (0 none) */
+    float fa, fb;
 } NullPadLine;
 
 static NullPadLine *null_pad_lines;
@@ -193,6 +195,7 @@ int kh1_null_pad_load(const char *path) {
         L.vm = -1;
         L.wait = 0;
         L.summon = -1;
+        L.fx = 0;
         {
             int j = i;
             if (word(s, &j, w, sizeof w) && (strcmp(w, "waitplayer") == 0 || strcmp(w, "waittitle") == 0 ||
@@ -210,6 +213,20 @@ int kh1_null_pad_load(const char *path) {
                 if (!word(s, &j, w, sizeof w)) return fclose(f), bad(path, ln, "summon N", s) - 1;
                 L.summon = (int)strtoul(w, &e2, 0);
                 if (*e2 || L.summon > 5) return fclose(f), bad(path, ln, "summon N: N 0-5", w) - 1;
+                for (k = 0; k < 4; k++) L.stick[k] = 128;
+                null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
+                null_pad_lines[n++] = L;
+                continue;
+            }
+            j = i;
+            if (word(s, &j, w, sizeof w) && strcmp(w, "fx") == 0) { /* fx pointlight R | fx grid I N | fx lens A B */
+                char w2[32], w3[32];
+                if (!word(s, &j, w, sizeof w) || !word(s, &j, w2, sizeof w2))
+                    return fclose(f), bad(path, ln, "fx pointlight R | fx grid I N | fx lens A B", s) - 1;
+                L.fx = strcmp(w, "pointlight") == 0 ? 1 : strcmp(w, "grid") == 0 ? 2 : strcmp(w, "lens") == 0 ? 3 : 0;
+                if (!L.fx) return fclose(f), bad(path, ln, "fx: pointlight, grid or lens", w) - 1;
+                L.fa = (float)strtod(w2, 0);
+                L.fb = word(s, &j, w3, sizeof w3) ? (float)strtod(w3, 0) : 0.0f;
                 for (k = 0; k < 4; k++) L.stick[k] = 128;
                 null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
                 null_pad_lines[n++] = L;
@@ -508,6 +525,47 @@ static void summon(const NullPadLine *L) {
     func_0013bb60(D_002E26A0[0], L->summon);
 }
 
+/* FRAME BUTTONS fx ... (2026-11-09, natp-rest: docs/native-plan.md "Stages 2 and 3: the rest"): the effects that select
+ * renderer A's rare VU1 programs, started once the way the field VM's library calls start them, so a run can check
+ * those programs without a route to the event that uses them:
+ *   fx pointlight R  a light record of kind 3 (gfx/light.c func_001226f0, as vm_lib.c func_001ce9b0 / func_001ceac0
+ *                    make one) at the player, radius R, colour (128, 96, 64, 1): while it lives the map draws with P6
+ *   fx grid I N      map layer I faded in over N frames (gfx/grideff.c func_00108650, vm_lib.c func_001d9880): its
+ *                    batches draw with P7 meanwhile
+ *   fx lens A B      the lens bulge (gfx/sceneeff.c func_00104268, vm_lib.nofill.c): P8 every frame after */
+typedef struct { s32 kind; u32 flags; s32 c; f32 radius; f32 pos[4], dir[4], col[4]; } NullLight;
+NullLight *func_001226f0(s32 a, s32 b, s32 c);
+void func_00108650(s32 i, s32 n);
+void func_00104268(f32 a, f32 b);
+static void fx(const NullPadLine *L) {
+    static const NullPadLine *done;
+    if (L == done || !D_002E26A0[0]) return;
+    done = L;
+    if (L->fx == 1) {
+        NullLight *e = func_001226f0(3, 0, 0);
+        const float *p = (const float *)(D_002E26A0[0] + 0x10);
+        if (e) {
+            e->pos[0] = p[0];
+            e->pos[1] = p[1] - 100.0f;
+            e->pos[2] = p[2];
+            e->pos[3] = 1.0f;
+            e->radius = L->fa;
+            e->col[0] = 128.0f;
+            e->col[1] = 96.0f;
+            e->col[2] = 64.0f;
+            e->col[3] = 1.0f; /* (as the VM's: func_001ce9b0 sets all four to 1; P6 reads w, vu1_draw_rest.h) */
+        }
+        printf("kh1-host: pad %lu fx pointlight %.0f at %.1f %.1f %.1f: %s\n", kh1_host_frame(), L->fa, p[0], p[1], p[2],
+               e ? "made" : "no free light record");
+    } else if (L->fx == 2) {
+        func_00108650((s32)L->fa, (s32)L->fb);
+        printf("kh1-host: pad %lu fx grid %d %d\n", kh1_host_frame(), (int)L->fa, (int)L->fb);
+    } else {
+        func_00104268(L->fa, L->fb);
+        printf("kh1-host: pad %lu fx lens %g %g\n", kh1_host_frame(), L->fa, L->fb);
+    }
+}
+
 void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c */
 int PlatPadRead(int socket, u8 *data) {
     const NullPadLine *L = now();
@@ -524,6 +582,7 @@ int PlatPadRead(int socket, u8 *data) {
     data[5] = L->stick[3];
     if (L->go) steer(L, data);
     if (L->summon >= 0) summon(L);
+    if (L->fx) fx(L);
 #ifndef KH1_VITA
     kh1_sceneskip_pad(data); /* KH1_HOST_SKIPSCENES=1: START skips a cutscene (host/port/sceneskip.c; the Vita's pad.c
                               * calls it after this) */

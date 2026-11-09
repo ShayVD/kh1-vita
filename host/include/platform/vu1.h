@@ -109,6 +109,12 @@ extern int kh1_vu1_draw_p23;
  * KH1_HOST_NATP12); its runs handed over, and those given back to the program */
 extern int kh1_vu1_draw_p12;
 extern u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back;
+/* 2026-11-09 (natp-rest, host/port/vu1_draw_rest.h): P5, P6, P7, P8, P16 handed over in P0's / P11's payloads; bit N
+ * for PN (config natpN=, host KH1_HOST_NATPN); by program the runs handed over and those given to the program.
+ * kh1_vu1_natpcheck (host KH1_HOST_NATPCHECK=1): each batch's payload compared with the program's kicks instead */
+extern int kh1_vu1_draw_rest, kh1_vu1_natpcheck;
+extern u32 kh1_vu1_ndr_runs[17], kh1_vu1_ndr_back[17];
+void kh1_vu1_natpcheck_report(void);
 /* 0.0.30 (host/port/natgrid.c): the map cells replayed.  While kh1_vu1_grid_rec is set, a run that is nd_0's natvbmap hit
  * sets kh1_vu1_grid_hit and what it read; kh1_vu1_grid_ready (P0 can replay now, its matrix and F taken), _find (a
  * batch's entry, 0 when none), _draw (that batch drawn as an MSCNT into nd_0's hit draws it) */

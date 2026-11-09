@@ -1,0 +1,36 @@
+# natp_fx_en.txt (2026-11-09, natp-rest; docs/native-plan.md "Stages 2 and 3: the rest"): summon_en.txt's load into
+# save 05 (End of the World), then the effects that select renderer A's rare programs, started with the `fx` pad
+# steps (host/null/pad.c) the way the field VM's library calls start them: a point light at the player (the map
+# drawn with P6 while it lives), map layers faded in (their batches drawn with P7), the lens bulge (P8).  No census
+# route reached any of them (2026-11-09); this one exists to check them:
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/natp_fx_en.txt \
+#   KH1_HOST_FRAMES=5200 KH1_HOST_QUIET=1 KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 \
+#   KH1_HOST_NATPCHECK=1 out/host/kh1-host
+# (KH1_HOST_NATPCHECK=1: each batch's payload compared with the program's kicks; KH1_HOST_CLOCK=1
+# KH1_HOST_VU1CENSUS=100 for the census lines.)  In Vita3K / on the Vita the same steps run from config.txt's pad=.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3500 - fx pointlight 600
+3502 -
+3900 - fx grid 0 300
+3902 -
+3904 - fx grid 1 300
+3906 -
+3908 - fx grid 2 300
+3910 -
+4400 - fx lens 1 0.5
+4402 -

@@ -130,6 +130,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p13w_test" "$ROOT/tests/host/vu1p13w_test.c" -lm
   "$W/vu1p13w_test" > "$W/vu1p13w.log" || { cat "$W/vu1p13w.log"; exit 1; }
   tail -n 1 "$W/vu1p13w.log"
+  # 2026-11-09 (natp-rest): P5, P6, P7, P8, P16 handed over in P0's / P11's payloads (host/port/vu1_draw_rest.h)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1rest_test" "$ROOT/tests/host/vu1rest_test.c" -lm
+  "$W/vu1rest_test" > "$W/vu1rest.log" || { cat "$W/vu1rest.log"; exit 1; }
+  tail -n 1 "$W/vu1rest.log"
   # 2026-11-07: P13's GPU-skinned cache (natvb13=2 / 3, vu1_draw.h nd_13, natdraw.c) against the CPU's sums
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
