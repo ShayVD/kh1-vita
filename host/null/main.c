@@ -759,6 +759,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATCHECK")) kh1_vu1_natcheck = atoi(getenv("KH1_HOST_NATCHECK")); /* vu1_draw.h */
         if (getenv("KH1_HOST_NATP0")) kh1_vu1_draw_p0 = atoi(getenv("KH1_HOST_NATP0")); /* 2026-10-31: 0 P0 / P4 on the VU */
         if (getenv("KH1_HOST_NATGUMMI")) kh1_vu1_draw_gum = atoi(getenv("KH1_HOST_NATGUMMI")); /* 2026-11-04: 0 C0 / C1 on the VU */
+        if (getenv("KH1_HOST_NATGUMMI3")) kh1_vu1_draw_gum3 = atoi(getenv("KH1_HOST_NATGUMMI3")); /* 2026-11-09: 0 C3 on the VU */
         if (getenv("KH1_HOST_NATP11")) kh1_vu1_draw_p11 = atoi(getenv("KH1_HOST_NATP11")); /* 2026-10-31: 0 P11 on the VU */
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
         if (getenv("KH1_HOST_NATP23")) kh1_vu1_draw_p23 = atoi(getenv("KH1_HOST_NATP23")); /* 0.0.27: 0 P2 / P3 on the VU */

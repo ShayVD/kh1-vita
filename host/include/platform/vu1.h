@@ -93,6 +93,8 @@ extern u32 kh1_vu1_drawn;
 extern int kh1_vu1_draw_p0;
 extern int kh1_vu1_draw_gum; /* 2026-11-04: C0 / C1 (the Gummi engine) as native draws (config natgummi=) */
 extern u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum_fail;
+extern int kh1_vu1_draw_gum3; /* 2026-11-09: C3 (P103, the Gummi flight's unclipped program) as native draws (natgummi3=) */
+extern u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* C3 runs drawn; given back: routines, counts / primitive, room, entry */
 /* 2026-10-31: P11 (renderer B's unlit models with the near-plane cull) too (1, the default; natp11=0 / KH1_HOST_NATP11=0) */
 extern int kh1_vu1_draw_p11;
 /* 0.0.24: P15 (P11's records with the VU's polygon clipper) as P11's payload, the GPU clipping it (1, the default;
