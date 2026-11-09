@@ -3,7 +3,7 @@
 # (past the empty 02 / 03) reach 06, Agrabah. Edit them if the card's newest save changes. On the Vita:
 #   VITA_IP=... PAD=tests/host/pads/al_vita.txt tools/vita/hw_run.sh OUT 1800 frames=8600 renderer=native fps=1
 # al08 (Storage) north through its door (only near x = 0: further west the frame holds Sora) to al03
-# (Main Street) at ~4,100; attacks there from 4,500 (a Bandit comes; pots break), then a walk south along
+# (Main Street) at ~4,100; attacks there from 4,500 (pots break; no Heartless came in the runs), then a walk south along
 # the street (it ends in an alley at about (340, -2460)) and more attacks.
 1250 - waittitle
 1600 DOWN

@@ -3,7 +3,7 @@
 #   PADSRC=tests/host/pads/al_en.txt ... config.txt: pad=ux0:data/kh1/pt_pad.txt frames=8600 renderer=native fps=1
 # or on the host (KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=... KH1_HOST_FRAMES=8600).
 # al08 (Storage) north through its door (only near x = 0: further west the frame holds Sora) to al03
-# (Main Street) at ~4,100; attacks there from 4,500 (a Bandit comes; pots break), then a walk south along
+# (Main Street) at ~4,100; attacks there from 4,500 (pots break; no Heartless came in the runs), then a walk south along
 # the street (it ends in an alley at about (340, -2460)) and more attacks.
 1250 - waittitle
 1600 DOWN
