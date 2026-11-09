@@ -2138,8 +2138,10 @@ the shop) is right too (no run has reached this view without gb.x). Likely: P0's
 guard box and the GS clamps Z. In this view the sky dome (P4) ends up in front of everything the map and models
 draw, or they are clipped away. To reproduce: `PADSRC=tests/host/pads/gbx_en.txt`, frames=12,960, a window capture at
 12,900; on the Vita gbx_vita's `shot=` near 12,900. Frame rates there: Vita3K natp0=1 13-24 (wrong picture),
-natp0=0 11-13 (right picture); the Vita 5. The extra cells are the game's, so the fix (ggdrn's) brings back the
-picture and the real cost of this view, not the 12-14 of the walk.
+natp0=0 11-13 (right picture); the Vita (0.0.45, gbx_vita) 5 with natp0=1 and 4-4.5 with natp0=0 (535 cells a
+send in both). The extra cells are the game's, so the fix (ggdrn's) brings back the picture at about this view's
+real cost, not the 12-14 of the walk: what this view needs is the map grid's cost per cell (stage 6), as any wide
+view of the district does.
 
 ### What is already native and needs no track
 
