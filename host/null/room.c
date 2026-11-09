@@ -7,9 +7,9 @@
  *
  * The jump (kh1_room_warp_arm): the game's save image D_003F8380 (saveimage.c, 0x16c00 bytes: the progress, the
  * flags, the script's variables, the party; the sword kept and the shield given up) as it was at that door, captured
- * once from a host run (KH1_HOST_SAVEDUMP=FILE writes it there), is put back once the player has stood
- * KH1_ROOM_WARP_WAIT frames in world 0 (the Dive's first room, after a New Game), and the door's own change is asked
- * for: the room loads as it does through the door.  Host: KH1_HOST_WARP=FILE.  Not part of the PS2 build. */
+ * once from a host run (KH1_HOST_SAVEDUMP=FILE writes it there), is put back once the player walks in world 0 by
+ * the stick (the Dive's first room after a New Game, its opening event over: kh1_room_warp_poll below), and the door's
+ * own change is asked for: the room loads as it does through the door.  Host: KH1_HOST_WARP=FILE.  Not part of the PS2 build. */
 #include "common.h"
 #include "platform/room.h"
 
@@ -69,6 +69,19 @@ void PlatRoomChange(s32 kind, s32 world, s32 room, s32 area, s32 entrance) {
 static const u8 *warp_img;
 static int warp_armed;
 static u32 warp_stood;
+static u32 warp_push;      /* frames in a row the stick has been pushed */
+static f32 warp_px, warp_pz; /* the player's place when the push began */
+void kh1_room_warp_stick(int pushed) {
+    if (!pushed || !D_002E26A0[0]) {
+        warp_push = 0;
+        return;
+    }
+    if (!warp_push++) {
+        const f32 *p = (const f32 *)(D_002E26A0[0] + 0x10);
+        warp_px = p[0];
+        warp_pz = p[2];
+    }
+}
 void kh1_room_warp_arm(const u8 *image) {
     warp_img = image;
     warp_armed = image != 0;
@@ -107,7 +120,18 @@ void kh1_room_warp_poll(void) {
         warp_stood = 0;
         return;
     }
-    if (++warp_stood < KH1_ROOM_WARP_WAIT) return;
+    /* 0.0.49: only once the player walks by the stick: the pad's read says each frame whether the stick is pushed
+     * (kh1_room_warp_stick), and the jump waits until it has been pushed KH1_ROOM_WARP_PUSH frames in a row and the
+     * player has walked KH1_ROOM_WARP_WALK from where he stood when the push began: the field is his, no event runs.
+     * 0.0.48 jumped KH1_ROOM_WARP_WAIT frames after he appeared, inside the Dive's opening event, and the Destiny Islands
+     * room kept its event mode (the black bars, the player held); a test on his position alone was fooled by the event
+     * moving him */
+    if (++warp_stood < KH1_ROOM_WARP_WAIT || warp_push < KH1_ROOM_WARP_PUSH) return;
+    {
+        const f32 *p = (const f32 *)(D_002E26A0[0] + 0x10);
+        f32 dx = p[0] - warp_px, dz = p[2] - warp_pz;
+        if (dx * dx + dz * dz < KH1_ROOM_WARP_WALK * KH1_ROOM_WARP_WALK) return;
+    }
     warp_armed = 0;
     memcpy(D_003F8380, warp_img, KH1_ROOM_SAVE_BYTES);
     printf("kh1-host: Destiny Islands start: the door's save image put back (hash %08x) and its entrance %d asked for at "

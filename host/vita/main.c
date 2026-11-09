@@ -1352,15 +1352,19 @@ static int watchdog(SceSize args, void *argp) {
                         tb0 = kh1_gsmem_tb_built;
                     }
                     { /* 0.0.46: the cache's get by the path that answered (texcache.c kh1_texcache_us) */
-                        static u32 tp0[KH1_TEXCACHE_PATHS];
-                        u32 d[KH1_TEXCACHE_PATHS], j;
+                        static u32 tp0[KH1_TEXCACHE_PATHS], dc0, dt0;
+                        const KH1TexCache *tc = kh1_pipes_texcache_if();
+                        u32 d[KH1_TEXCACHE_PATHS], j, dc = tc ? tc->decodes : 0, dt = tc ? tc->decoded : 0;
                         for (j = 0; j < KH1_TEXCACHE_PATHS; j++) {
                             d[j] = kh1_texcache_us[j] - tp0[j];
                             tp0[j] = kh1_texcache_us[j];
                         }
                         vlog("kh1-vita: texture cache's get by path: %u ms hinted stamp hits, %u the stamp scan, %u content "
-                             "versions, %u block signatures, %u raw words, %u decodes\n", d[0] / 1000, d[1] / 1000,
-                             d[2] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000);
+                             "versions, %u block signatures, %u raw words, %u decodes (0.0.49: %u of them, %u K texels)\n",
+                             d[0] / 1000, d[1] / 1000, d[2] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000, dc - dc0,
+                             (dt - dt0) >> 10);
+                        dc0 = dc;
+                        dt0 = dt;
                     }
                     { /* 2026-11-03: the cache's lookups by how they hit (texcache.c, texver=) */
                         extern int kh1_pipes_texver;

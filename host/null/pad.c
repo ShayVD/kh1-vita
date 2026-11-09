@@ -543,6 +543,10 @@ int PlatPadRead(int socket, u8 *data) {
     data[5] = L->stick[3];
     if (L->go) steer(L, data);
     if (L->summon >= 0) summon(L);
+    { /* 0.0.49 (host/null/room.c): the left stick pushed, for the Destiny Islands start's jump */
+        int dx = (int)data[4] - 128, dy = (int)data[5] - 128;
+        kh1_room_warp_stick(dx * dx + dy * dy > 40 * 40);
+    }
     return 6;
 }
 int PlatVibSetActParam(int socket, int psize, u8 *profile, int dsize, void *data) { return 0; }

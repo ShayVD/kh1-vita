@@ -1782,6 +1782,29 @@ Sora on the shield's pedestal at (-500, -300), the floor breaking at frame 11,29
 - **attrfast off by default** (`attrfast=1` turns it on): the one 0.0.46 change to vitaGL's state not yet run on the
   Vita, until a run without it shows whether the freeze was its.
 
+### 0.0.49 / 0.0.50: the jump once the player walks by the stick; the decodes measured
+
+**The 0.0.47 and 0.0.48 logs.**
+- 0.0.47 (played by hand through the door at frame 32,018) had no freeze; Destiny Islands 11-14 pictures/s.
+- 0.0.48's jump worked (frame 3,323, `dh00_03` loaded, the islanders in place) but the room kept the event mode: the
+  black bars, Sora and the islanders held, no control, though the game ran. The jump came 90 frames after the player
+  first appeared, still inside the Dive's opening event, and that event state went into the new room. The host run
+  showed it too (a goto after the jump did not move Sora).
+- natvb3's vertex test (0.0.46) at work: 2,332 hits a window by the vertices, none of the found entries back on the CPU.
+- **The texture lookups' cost is the decodes:** `texture cache's get by path` gave 280 of the cache's 342 ms to 15
+  decodes a window (~19 ms each); the stamp, version and signature paths together ~40 ms. The next target.
+
+**0.0.49 / 0.0.50.**
+- The jump only once the script has pushed the stick 45 frames in a row and the player has walked 60 units since the
+  push began (his control, no event running; 0.0.49 tested his position alone, which the opening event's own moves
+  fooled: the host still jumped at frame 3,311). On the host with the PT-BR disc: the jump at frame 4,891 after Sora
+  walked from (0, 0, 0) to (0, 0, -670), and after the room's intro (CIRCLEs) a goto moves him toward the islander, which
+  0.0.48's did not: tests/host/pads/di_jump.txt plays the opening's CIRCLEs (2,000-4,600) and the stick up from 4,800 as
+  the whole route does, and the Vita's script ends at the jump (host/vita/pad.c), the controls the player's.
+- `texture cache's get by path` adds the decodes' count and texels, to tell large textures from changing ones.
+- Merged origin/main (PR #24, stage 5 per-draw): dmawalk.c's `bc_check_post(tadr, 0/1)`, tests/host/vu1_none.c's
+  natgrid stubs with `none()`, tools/vita/build.py's `ovr` directory.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

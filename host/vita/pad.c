@@ -109,7 +109,7 @@ void kh1_vita_log(const char *fmt, ...);
 unsigned long kh1_host_frame(void);
 /* 0.0.46: a script that reached its end line hands the controls to the Vita's own */
 static int script_on(void) {
-    if (kh1_vita_pad_script && kh1_null_pad_ended()) {
+    if (kh1_vita_pad_script && (kh1_null_pad_ended() || kh1_room_warp_done)) { /* (0.0.49: or the jump made) */
         kh1_vita_log("kh1-vita: pad script %s ended at frame %lu: the Vita's controls from here\n", kh1_vita_pad_script,
                      kh1_host_frame());
         kh1_vita_pad_script = 0;
