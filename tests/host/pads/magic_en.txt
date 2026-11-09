@@ -1,0 +1,50 @@
+# magic_en.txt (2026-11-09, vu0-effects): summon_en.txt's load into save 05 (End of the World: the load list opens
+# on it, on the host's mc0 card and on Vita3K's), then magic from the command menu, so the VU0 packet builders'
+# effects (host/port/vu0r.c) are seen: DOWN to Magic, CIRCLE opens it, CIRCLE casts the first spell (Fire); DOWN
+# once more in the list for the second (Blizzard).
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/magic_en.txt \
+#   KH1_HOST_FRAMES=6000 KH1_HOST_QUIET=1 KH1_HOST_TRACE=1 out/host/kh1-host
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3800 DOWN
+3802 -
+3860 CIRCLE
+3862 -
+3920 CIRCLE
+3922 -
+4300 DOWN
+4302 -
+4360 CIRCLE
+4362 -
+4420 CIRCLE
+4422 -
+4800 DOWN
+4802 -
+4860 CIRCLE
+4862 -
+4920 DOWN
+4922 -
+4980 CIRCLE
+4982 -
+5400 DOWN
+5402 -
+5460 CIRCLE
+5462 -
+5520 DOWN
+5522 -
+5580 CIRCLE
+5582 -

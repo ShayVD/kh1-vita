@@ -191,9 +191,10 @@
  *                             it is (dmawalk.c gs_block_ref); 2: check mode, hashed when put and when read
  *       natvbpld=0            natvb's sampled hash without prefetches (as before 2026-11-09); 1, the default: its
  *                             words and natone's entries fetched ahead (natdraw.c kh1_natvb_pld)
- *       vu0r=0x7f             the hand-written VU0 packet builders (magic, particles, trails: host/port/vu0r.c),
+ *       vu0r=0xff             the hand-written VU0 packet builders (magic, particles, trails: host/port/vu0r.c),
  *                             one bit each: 1 ab0e0, 2 ae010, 4 afac0, 8 b1ab8, 0x10 b3870, 0x20 b6910, 0x40 b8198
- *                             (the trails); a bit off is the old stub, nothing drawn (as before 2026-11-09)
+ *                             (the trails), 0x80 func_001aa1f8 (16 x 16 image loads); a bit off is the old stub,
+ *                             nothing drawn (as before 2026-11-09)
  *       texcheck=1            debug: every texture handed to the GPU compared with GS memory's decode (slow; the
  *                             watchdog's kblazy line counts the textures that differ); 0, the default: none
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel

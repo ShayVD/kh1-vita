@@ -57,6 +57,11 @@ HWSYMS = {"D_1000A000": 0x1000A000, "D_1000D000": 0x1000D000}
 # calls to functions the port has as C: how many argument registers each takes
 CALLS = {"func_001b99b8": 3}
 FAIL_CALLS = {"printf", "exit"}
+# vdiv / vsqrt in macro mode: Q takes the result ~7 cycles later, and an instruction that reads Q before (with no
+# vwaitq) reads the old one.  func_001b8198 relies on it: `vdiv Q, vf0w, vf24w; vmaddq.w vf4w, vf4w, Q` (0x001B83B4)
+# is the fog of the vertex before, whose 1 / w the vdiv before that left in Q; elsewhere the reads are 9 or more
+# instructions after their vdiv.  An instruction is counted as a cycle.
+QLAT = 7
 
 
 class Unsupported(Exception):
@@ -197,6 +202,8 @@ class Fn:
                     self.hwregs.add(reg(x.args[0]))
         self.out = []
         self.nhw = 0
+        self.qwait = 0
+        self.qdivs = 0
         self.masks = 0
 
     # ---- operands ----
@@ -506,10 +513,10 @@ class Fn:
         if op == "vdiv":
             s, sf = vf(a[1])
             t, tf = vf(a[2])
-            return "vu_div(%d, %d, %d, %d);" % (s, BC[sf], t, BC[tf])
+            return "qp_ = vu_div(%d, %d, %d, %d);" % (s, BC[sf], t, BC[tf])
         if op == "vsqrt":
             t, tf = vf(a[1])
-            return "vu_sqrt(%d, %d);" % (t, BC[tf])
+            return "qp_ = vu_sqrt(%d, %d);" % (t, BC[tf])
         if op == "vopmula.xyz":
             return "vu_opmula(%d, %d, %d);" % (vf(a[1])[0], vf(a[2])[0], fl)
         if op == "vopmsub.xyz":
@@ -555,6 +562,7 @@ class Fn:
         while i < n:
             x = ins[i]
             if x.addr in self.labels:
+                self.qcommit(body)
                 body.append("L_%08X:;" % x.addr)
             br = None
             if x.op not in ("jal", "jr", "jalr"):
@@ -565,6 +573,9 @@ class Fn:
                 slot = ins[i + 1]
                 if self.branch(slot) or slot.op in ("jal", "jr", "jalr"):
                     raise Unsupported("branch in a delay slot at %08X" % slot.addr)
+                if slot.op in ("vdiv", "vsqrt"):
+                    raise Unsupported("a divide in a delay slot at %08X" % slot.addr)
+                self.qcommit(body)
                 sc = self.insn(slot)
                 slot_is_target = slot.addr in self.labels
                 if x.op == "jal":
@@ -619,11 +630,31 @@ class Fn:
                     body += self.insn(slot)
                 i += 2
                 continue
-            body += self.insn(x)
+            if x.op in ("vdiv", "vsqrt"):
+                self.qcommit(body)
+                body += self.insn(x)
+                self.qwait = QLAT
+            elif x.op == "vwaitq":
+                self.qcommit(body)
+            else:
+                body += self.insn(x)
+                if self.qwait:
+                    self.qwait -= 1
+                    if not self.qwait:
+                        self.qcommit(body, 1)
             i += 1
+        self.qcommit(body)
         # labels added late (after a slot that is a target) need their definition: they are the next address,
         # emitted in the loop above only if already known; add the missing ones by re-emitting
         return body
+
+    def qcommit(self, body, waited=0):
+        """the divider's result reaches Q: at vwaitq, QLAT instructions after the vdiv / vsqrt, or before a branch
+        or a label (so every path into a label has it)"""
+        if self.qwait or waited:
+            body.append("PlatVu0.q = qp_;")
+            self.qwait = 0
+            self.qdivs += 1
 
     def jtswitch(self, x, rr):
         # the jump table this register was loaded from: the nearest earlier %lo of a table
@@ -667,6 +698,7 @@ class Fn:
         out = pre + ["u32 kh1_vu0r_%s(%s) {" % (self.name, params)]
         out.append("    u64 %s;" % ", ".join("r%d = 0, h%d = 0" % (k, k) for k in range(1, 32)))
         out.append("    u64 lo0 = 0, hi0 = 0, lo1 = 0, hi1 = 0;")
+        out.append("    f32 qp_ = 0.0f; /* the divider's result until it reaches Q */")
         out.append("    u8 stack_[0x400] __attribute__((aligned(16)));")
         out.append("    r29 = (u32)(kh1_uptr)(stack_ + sizeof stack_);")
         for k in range(self.nargs):

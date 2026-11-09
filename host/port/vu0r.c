@@ -19,6 +19,7 @@
 #include "common.h"
 #include "platform/vu.h"
 #include "platform/dma.h"
+#include "platform/gs.h"
 #include "vu0r_ops.h"
 #include <stdio.h>
 
@@ -29,7 +30,7 @@ void PlatDmaPutGifTadr(u32 v);
 
 /* the builders, in kh1_vu0r_on's bit order */
 static const char *const vu0r_names[7] = {"ab0e0", "ae010", "afac0", "b1ab8", "b3870", "b6910", "b8198"};
-int kh1_vu0r_on = 0x7f;
+int kh1_vu0r_on = 0xff; /* bit 7: func_001aa1f8, the 16 x 16 image loads */
 u32 kh1_vu0r_calls[7];
 u32 kh1_vu0r_bytes[7]; /* the packet bytes each one wrote */
 u32 kh1_vu0r_gif;      /* channel 2 sends started by register */
@@ -126,9 +127,62 @@ u8 *func_001b8198(void *src, void *p, s32 n) {
     VU0R_CALL(6, kh1_vu0r_func_001b8198((u32)(kh1_uptr)src, (u32)(kh1_uptr)p, (u32)n));
 }
 
+/* func_001aa1f8 (src, n, dbp, sync), written by hand from text_001aa1f8.s (~100 instructions): n (at most 16)
+ * 16 x 16 PSMCT32 images, 1 KiB each one after another from src, to GS memory at dbp, dbp + 4, ... (DBW 1), as one
+ * chain built in the scratchpad (func_001aa950(2048)) and sent on channel 2: a REF to the first five quadwords of
+ * a LoadImage packet (the A+D GIF tag, BITBLTBUF, TRXPOS, TRXREG, TRXDIR), then per image a CNT of a one-register
+ * A+D GIF tag with BITBLTBUF's DBP replaced and the LoadImage's IMAGE GIF tag, and a REF to the image's 64
+ * quadwords; an END.  sync: wait for the path.  The original sends with bit 31 on the scratchpad addresses; the
+ * port's tags hold plain pointers (PLAT_DMA_SPR_ADDR).  Bit 7 of kh1_vu0r_on (0x80); off: nothing loaded. */
+s32 func_001aa950(s32 n);
+void func_001aa9d0(void);
+u32 kh1_vu0r_img_calls, kh1_vu0r_img_n;
+s32 func_001aa1f8(s32 src, u8 n, u16 dbp, s32 sync) {
+    u32 *lp, *t;
+    u32 i;
+    kh1_vu0r_img_calls++;
+    if (n >= 17 || !(kh1_vu0r_on & 0x80))
+        return 0;
+    kh1_vu0r_img_n += n;
+    lp = (u32 *)(kh1_uptr)(u32)func_001aa950(2048);
+    PlatGsSetDefLoadImage(lp, (s16)dbp, 1, 0, 0, 0, 16, 16);
+    /* the IMAGE tag: libgraph's sceGsSetDefLoadImage sets its NLOOP (here 64: 16 x 16 x 4 bytes) and EOP; the
+     * port's sets them in PlatGsExecLoadImage, which is not called here */
+    lp[20] = 64 | 1u << 15;
+    lp[21] = 2u << 26;
+    t = lp + 64; /* +256 */
+    t[0] = 0x30000005;
+    t[1] = PLAT_DMA_SPR_ADDR(lp);
+    t[2] = t[3] = 0;
+    t += 4;
+    for (i = 0; i < n; i++, t += 20) {
+        t[0] = 0x10000003;
+        t[1] = t[2] = t[3] = 0;
+        t[4] = 0x8001;
+        t[5] = 0x10000000;
+        t[6] = 14;
+        t[7] = 0;
+        __builtin_memcpy(t + 8, lp + 4, 16);
+        *(u16 *)(t + 9) = (u16)(dbp + 4 * i);
+        __builtin_memcpy(t + 12, lp + 20, 16);
+        t[16] = 0x30000040;
+        t[17] = (u32)src + 1024 * i;
+        t[18] = t[19] = 0;
+    }
+    t[0] = 0x70000000;
+    t[1] = t[2] = t[3] = 0;
+    kh1_vu0r_hw_wr(0x1000A020u, 0);
+    kh1_vu0r_hw_wr(0x1000A030u, PLAT_DMA_SPR_ADDR(lp + 64));
+    kh1_vu0r_hw_wr(0x1000A000u, 0x105);
+    if (sync)
+        PlatGsSyncPath(0, 0);
+    func_001aa9d0();
+    return 0;
+}
+
 /* The log's line: each builder's calls and packet KiB since the last line ("-" when switched off). */
 int kh1_vu0r_line(char *buf, int n) {
-    static u32 c0[7], b0[7], g0;
+    static u32 c0[7], b0[7], g0, i0, n0;
     int i, k;
     k = snprintf(buf, n, "vu0r=0x%02x%s:", kh1_vu0r_on,
 #ifdef KH1_VU0R_TR
@@ -144,7 +198,10 @@ int kh1_vu0r_line(char *buf, int n) {
         b0[i] = kh1_vu0r_bytes[i];
     }
     if (k < n)
-        k += snprintf(buf + k, n - k, ", %u GIF sends by register", kh1_vu0r_gif - g0);
+        k += snprintf(buf + k, n - k, ", %u GIF sends by register, %u image loads (%u images)", kh1_vu0r_gif - g0,
+                      kh1_vu0r_img_calls - i0, kh1_vu0r_img_n - n0);
     g0 = kh1_vu0r_gif;
+    i0 = kh1_vu0r_img_calls;
+    n0 = kh1_vu0r_img_n;
     return k;
 }

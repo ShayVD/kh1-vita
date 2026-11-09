@@ -193,16 +193,16 @@ static __inline__ void vu_itof(int d, int mask, int s, int frac) {
             if (mask & (8 >> i))
                 VF(d)[i] = r[i];
 }
-/* vdiv / vsqrt: the VU has no infinity: x / 0 is the largest float with the quotient's sign */
-static __inline__ void vu_div(int s, int sf, int t, int tf) {
+/* vdiv / vsqrt (the result, which the translation puts in Q when the divider is done): the VU has no infinity: x / 0 is the largest float with the quotient's sign */
+static __inline__ f32 vu_div(int s, int sf, int t, int tf) {
     f32 a = VF(s)[sf], b = VF(t)[tf];
     if (b == 0.0f) {
         u32 sg = (PlatVu0Bits(a) ^ PlatVu0Bits(b)) & 0x80000000;
-        PlatVu0.q = PlatVu0Float(sg | 0x7F7FFFFF);
-    } else
-        PlatVu0.q = a / b;
+        return PlatVu0Float(sg | 0x7F7FFFFF);
+    }
+    return a / b;
 }
-static __inline__ void vu_sqrt(int t, int tf) { PlatVu0.q = PlatVu0Sqrt(VF(t)[tf]); }
+static __inline__ f32 vu_sqrt(int t, int tf) { return PlatVu0Sqrt(VF(t)[tf]); }
 /* vclipw.xyz fs, ft.w: the clip flag register shifts six bits up and takes the judgments of fs.xyz against
  * |ft.w| (+x 1, -x 2, +y 4, -y 8, +z 0x10, -z 0x20); 24 bits are kept */
 static __inline__ void vu_clipw(int s, int t) {
