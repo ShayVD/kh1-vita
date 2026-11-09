@@ -27,6 +27,7 @@ void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 
 int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay) { return 1; }
 u32 kh1_natvb0_gen(const KH1NatVb *e) { return 0; }              /* (0.0.51: natgrid's pinned cells) */
 int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen) { return 0; }
+void kh1_natvb0_prefetch(const KH1NatVb *e) { (void)e; }
 void kh1_natvb0_stub(KH1NatVb *e, u32 (*dst)[4]) {}
 
 int atoi(const char *);

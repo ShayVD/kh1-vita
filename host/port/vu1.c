@@ -1569,6 +1569,7 @@ void kh1_vu1_grid_key(u32 *k) {
 }
 u32 kh1_vu1_grid_gen(const void *e) { return kh1_natvb0_gen((const KH1NatVb *)e); }
 int kh1_vu1_grid_pinned(const void *e, u32 gen) { return kh1_natvb0_pinned((const KH1NatVb *)e, gen); }
+void kh1_vu1_grid_prefetch(const void *e) { kh1_natvb0_prefetch((const KH1NatVb *)e); } /* (0.0.61, natgridpld) */
 /* one batch drawn from its entry as an MSCNT into nd_0's hit draws it: start_run's TOPS swap and settle, the payload
  * (header, the entry's stub, the chain's matrix) handed over, and what the run leaves: qw48.y (the clipped fans'
  * template, the tag's w) and the idle PC */

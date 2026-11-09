@@ -68,11 +68,19 @@ static NgCell *find(const u32 *data, u32 qwc) {
     }
     return 0;
 }
+/* 0.0.61 (config natgridpld=, host KH1_HOST_NATGRIDPLD; docs/native-plan.md "Item A, third"): prefetch hints only, as
+ * main's natvbpld: the cell's sampled words four samples ahead, and before the pinned checks every batch's entry and
+ * texture packet's words.  0.0.59's Vita log: the checks ~311 ms a landscape window, each sample 128 bytes from the
+ * last, a cache miss of its own */
+int kh1_natgrid_pld = 1;
 /* one qword in eight (and the last), as natvb's sampled hash (natdraw.c vb_hash): a cell's words are static map data */
 static u32 hash_of(const u32 *d, u32 qwc) {
     u32 h0 = 0x811C9DC5u ^ qwc, h1 = 0x6A09E667u, i;
+    if (kh1_natgrid_pld)
+        for (i = 0; i < qwc && i < 32; i += 8) __builtin_prefetch(d + i * 4);
     for (i = 0; i < qwc; i += 8) {
         const u32 *q = d + i * 4;
+        if (kh1_natgrid_pld && i + 32 < qwc) __builtin_prefetch(q + 128); /* (4 samples ahead) */
         h0 = (h0 ^ q[0]) * 0x01000193u;
         h1 = (h1 ^ q[1]) * 0x9E3779B1u;
         h0 = (h0 ^ q[2]) * 0x85EBCA6Bu;
@@ -254,6 +262,12 @@ static int replay_find(NgCell *c, const u32 *data, const void **e) {
 static int replay_pinned(const NgCell *c, const u32 *data, const u32 *key, const void **e) {
     u32 i, k;
     if (!c->pinned || memcmp(key, c->key, sizeof c->key)) return 0;
+    if (kh1_natgrid_pld) /* (0.0.61: the entries and the texture packets' words on their way first) */
+        for (i = 0; i < c->nit; i++) {
+            const NgItem *t = &items[c->it + i];
+            if (t->kind == 2) __builtin_prefetch(data + t->off);
+            else if (t->kind == 1 && t->pe) kh1_vu1_grid_prefetch(t->pe);
+        }
     for (i = k = 0; i < c->nit; i++) {
         const NgItem *t = &items[c->it + i];
         if (t->kind == 2) {

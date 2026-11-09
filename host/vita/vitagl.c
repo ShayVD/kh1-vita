@@ -891,7 +891,7 @@ static Program programs[PROGRAMS];
 static u32 program_count;
 static char shader_text[KH1_SHADER_TEXT], adapted_text[KH1_SHADER_TEXT + 512];
 static GLuint ring_vbo, native_vbo, join_vbo; /* (0.0.55: join_vbo the kept joined lists, cmdbuf.c natjc) */
-u32 kh1_vita_natjc_mb = 4;
+u32 kh1_vita_natjc_mb = 8; /* (0.0.61: 4 was full in 0.0.59's landscape, ~130 ops a window found no room) */
 static u8 *ring_data;
 static GLuint compile_shader(GLenum type, const char *source) {
     GLuint id = glCreateShader(type);

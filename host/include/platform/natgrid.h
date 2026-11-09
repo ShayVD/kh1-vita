@@ -80,6 +80,8 @@ extern u32 kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns;
 /* 0.0.59: the replay's time by part, kh1_vu1_clock's microseconds: 0 a cell's checks (1 cell in 4 timed), 1 its
  * hand-offs (P0: held; P2 / P3: DIRECTs and runs; 1 in 4), 2 P0's flushes and the P2 / P3 runs' (all) */
 extern u32 kh1_natgrid_us[3];
+/* 0.0.61 (natgrid.c; config natgridpld=, host KH1_HOST_NATGRIDPLD): 1 (the default) prefetch hints in a cell's checks */
+extern int kh1_natgrid_pld;
 /* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
  * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
  * written over (the GS worker, which reads them by reference, done with them) */

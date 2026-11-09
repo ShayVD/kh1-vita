@@ -2385,6 +2385,52 @@ On the host the checks (find, the cell's hash, ready, the key, the pinned entrie
 z-plane test) are the largest: ~533 ms against ~112 ms of hand-offs and ~150 ms of flushes and runs for 7,000 frames.
 The Vita's numbers decide the next part (the checks once a chain instead of once a cell, where they can be).
 
+### 0.0.59 on the Vita, main merged (0.0.60), the grid's checks prefetched (0.0.61)
+
+**0.0.59 on the Vita** (the user's run, the same route; per picture in the landscape bins, as above):
+
+| build | heavy windows | 280-400 P3 cells a picture | game | GS worker | GPU thread | recording |
+|---|---|---|---|---|---|---|
+| 0.0.55 | 15.7 pictures/s (27) | 15.8 | 57.3 | 49.9 | 61.9 | 61.4 |
+| 0.0.59 | 16.6 pictures/s (35) | 15.4 | 58.8 | 50.6 | 55.4 | 54.0 |
+
+- natgridmerge joins ~6,400-7,000 P3 cells a window to the run before (~3,100-3,400 runs where there were ~10,000):
+  the GPU thread fell ~6 ms a picture. The game thread did not: it is the limit now (~59 ms a picture).
+- The replay's parts on the Vita, a landscape window: **checks ~311 ms**, hand-offs ~86-89, flushes and runs 122-140;
+  the grid chains P0 ~390-420 ms, P3 ~200. The checks are the cells' sampled hash (one qword in 8, 128 bytes apart),
+  the texture packets' words and each batch's pinned entry (its number, live / inmap; P3's bounds): cache misses.
+- natjc's 4 MiB was full in the larger views (4,087 KiB in use, ~130 ops a window with no room, drawn by the joins).
+
+**What main brought (merged as 0.0.60, 11358c8)** and what it does for this plan:
+- **gifref** (default on): GIF image blocks (renderer B's texture uploads, func_0015ff78) handed to the GS worker by
+  reference, not copied into its ring. Destiny Islands' GIF walk is ~240 ms a window (2.9 M image qwords from that
+  sender), so this is the game thread's share of item C, done. Traverse Town: game thread -55 ms a window, walk -100.
+- **natvbpld** (default on): natvb's sampled hash and natone's entries prefetched. Traverse Town: renderer B's mesh
+  walk -55 ms a window. Destiny Islands' renderer B mesh walk is ~270-290 ms a window, the same path.
+- **Stage 8's sound** (sndneon, translated callbacks): the sound threads' time down by a third, on core 3: what item B's
+  recording thread lost there.
+- **The walk's counters** (`walk by kind`, `walk senders`, `walk phases`, `native ops on the gpu thread`): the next log
+  splits the game thread and the GPU thread by kind without more code.
+- The cutscene skip (Debug tab: Skip cutscenes) and the Gummi crash fix. Main's note on Traverse Town names the next
+  GPU-thread step for renderer B: a kept chain's indices joined once (natjc's idea for renderer B's ops).
+- Conflicts: dmawalk.c (our natgridref ng_direct kept, main's counters kept, the grid's time counted once), the
+  movie skips (ours is `kh1_movie_skipall`; main's START skip is `kh1_movie_skip`), the menu (both in the Debug tab),
+  the pads. Host: the same triangles; the selftest passes.
+
+**0.0.61: the grid's checks prefetched** (natgrid.c, config `natgridpld=`, host `KH1_HOST_NATGRIDPLD`; default 1). As
+natvbpld: the cell's sampled words four samples ahead (the first four at once), and before a pinned cell's checks every
+batch entry's checked fields (natdraw.c `kh1_natvb0_prefetch`: live / inmap, the number, P3's bounds) and every texture
+packet's words. Hints only: the words read and the answers are the same. natjc's memory is 8 MiB by default
+(`natjcmb=`).
+
+**The plan from here** (the three threads at ~51-59 ms a picture, 33 needed):
+1. Game thread: the grid's checks (0.0.61), gifref and natvbpld (0.0.60); next, the checks once a chain where the
+   chain did not change (a P0 chain is ~170 cells, the same ones while the camera holds), and renderer B's mesh walk.
+2. GPU thread: renderer B's ops joined once (natjc for P18 / P11 runs: their matrices are per run, so the kept lists
+   need their homes) and vitaGL's per-draw cost (item D).
+3. GS worker: the image stream (item C's worker side: `gs blocks` ~480 ms, 3,800 of 3,900 pieces the same bytes).
+4. Item B again once the three are near 33 ms, with the fixes listed under "A and B on the Vita".
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

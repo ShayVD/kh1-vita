@@ -46,6 +46,7 @@ const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
 int kh1_vu1_grid_same(const void *e) { return 1; }
 void kh1_vu1_grid_key(u32 *k) { memcpy(k, gkey, sizeof gkey); }
 u32 kh1_vu1_grid_gen(const void *e) { return egen[id_of(e)] * 2 + ((const u32 *)e >= alt && (const u32 *)e < alt + 4096); }
+void kh1_vu1_grid_prefetch(const void *e) { (void)e; }
 int kh1_vu1_grid_pinned(const void *e, u32 gen) { return kh1_vu1_grid_gen(e) == gen && egen[id_of(e)] * 2 + (gen & 1) == gen; }
 
 /* what is handed on, in order: a DIRECT (its state id: its first word) or a batch (its id, the state it is drawn in) */
