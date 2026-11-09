@@ -1605,15 +1605,16 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
  * buffer and TOP / ITOP, the slots, vi06 / vi08 / vi09, I, tpc, the held unpacks dropped (P18 / P11 / P10) or owed
  * (P13, nc_owe) in order, the code registers as the packet's last word leaves them.  A chain that fails any test is sent
  * packet by packet with nothing changed (and kept again if its runs all hit) */
-#define BD_SLOTS 1024
+#define BD_SLOTS KH1_VU1_BD_SLOTS
 typedef struct {
     u32 addr, n, num;
+    u32 id; /* 2026-11-09 (natbjoin): a new number each time the chain is kept (vu1.h kh1_vu1_bd_hand) */
     KH1NatVb *e[BD_MAX];
 } BdChain;
 static BdChain bd_tab[BD_SLOTS];
-static u32 bd_raddr, bd_rpk, bd_rnum, bd_smp;
+static u32 bd_raddr, bd_rpk, bd_rnum, bd_smp, bd_ids;
 u32 *(*kh1_vu1_bd_room)(u32 maxqw);
-void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n);
+void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
 void (*kh1_vu1_bd_mark)(void);
 static BdChain *bd_at(u32 addr) { return &bd_tab[(addr * 0x9E3779B1u) >> 22 & (BD_SLOTS - 1)]; }
 /* the modes in which every packet's run takes natcall=1's hit path (no check, trace or interpreter mode; nothing held
@@ -1667,9 +1668,17 @@ void kh1_vu1_bdraw_rec_end(void) {
     bd_rec = 0;
     if (bd_rn != bd_rpk || bd_runs != bd_rpk) return; /* a run that was not a hit, or one more run than packets */
     c = bd_at(bd_raddr);
+    /* (natbjoin: kept again with the same entries, e.g. after a refusal for the VU's state, it keeps its id, so the GPU
+     * thread keeps what it made of it) */
+    if (c->id && c->addr == bd_raddr && c->n == bd_rpk && c->num == bd_rnum && !memcmp(c->e, bd_re, bd_rpk * sizeof bd_re[0])) {
+        kh1_vu1_bd_kept++;
+        return;
+    }
     c->addr = bd_raddr;
     c->n = bd_rpk;
     c->num = bd_rnum;
+    if (!++bd_ids) ++bd_ids;
+    c->id = bd_ids;
     memcpy(c->e, bd_re, bd_rpk * sizeof bd_re[0]);
     kh1_vu1_bd_kept++;
 }
@@ -1765,7 +1774,7 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         if (i + 1 == n) last = t[4 + qwc * 4 - 1]; /* the packet's last word: the MSCNT, or a NOP after it */
     }
     if (t0) t2 = kh1_vu1_clock();
-    if (room) kh1_vu1_bd_hand(nqw, n);
+    if (room) kh1_vu1_bd_hand(nqw, n, (u32)(c - bd_tab), c->id);
     cur = last == 0x17000000u ? 0x17 : 0; /* the code registers as the last word leaves them */
     cur_imm = cur_num = need = got = 0;
     if (!dry) {

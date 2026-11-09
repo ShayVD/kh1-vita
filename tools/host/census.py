@@ -335,11 +335,33 @@ def iop_flags():
     return ["-DKH1_IOP_REC", "-I" + os.path.join(ROOT, "out", "gen")]
 
 
+def vu0r_flags():
+    """host/port/vu0r.c: the hand-written VU0 packet builders as C (2026-11-09, tools/host/vu0r_translate.py), made
+    from src/asm/vu0_render_*.s into out/gen/vu0r_tr.c (never committed); without it they are stubs that draw
+    nothing (docs/vita-port-plan.md 5.1b)."""
+    gen = os.path.join(ROOT, "out", "gen", "vu0r_tr.c")
+    tool = os.path.join(ROOT, "tools", "host", "vu0r_translate.py")
+    srcs = [os.path.join(ROOT, "src", "asm", n) for n in ("vu0_render_1.s", "vu0_render_2.s")] + \
+        [os.path.join(ROOT, "src", "data", "data_0048.s")]
+    if not all(os.path.exists(s) for s in srcs):
+        return []
+    if not os.path.exists(gen) or os.path.getmtime(gen) < max(os.path.getmtime(p) for p in srcs + [tool]):
+        os.makedirs(os.path.dirname(gen), exist_ok=True)
+        p = subprocess.run([sys.executable, "-I", tool, gen, "--root", ROOT], cwd=ROOT, capture_output=True, text=True)
+        if p.returncode:
+            print("vu0r_translate failed, the VU0 packet builders stay stubs:\n" + p.stderr)
+            return []
+        print(p.stdout.strip())
+    return ["-DKH1_VU0R_TR", "-I" + os.path.join(ROOT, "out", "gen"), "-I" + os.path.join(ROOT, "host", "port")]
+
+
 def platform_flags(d, f):
     """host/port/vu1.c: the user's VU1 programs as C (session 137v, tools/vu/vu1_translate.py), made from
     the ELF into out/gen/vu1_tr.c (never committed); without the ELF the interpreter runs them all."""
     if (d, f) == ("port", "iop.c"):
         return iop_flags()
+    if (d, f) == ("port", "vu0r.c"):
+        return vu0r_flags()
     if (d, f) != ("port", "vu1.c"):
         return []
     elf = os.path.join(ROOT, "SLPS_251.98")

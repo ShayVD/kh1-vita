@@ -318,6 +318,7 @@ static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b);
 static void nat_idle(void);
 static void nat_done(u32 free);
 static int nat_direct(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free);
+static int nat_chain(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 slot, u32 id);
 static KH1CmdRec *recorder(void) {
     if (!rec) {
         /* calloc: kh1_texcache_init frees what a used cache holds, so a block that is not zeroed
@@ -343,6 +344,7 @@ static KH1CmdRec *recorder(void) {
         kh1_gsq_idle_hook = nat_idle;
         kh1_gs_nat_done = nat_done;
         kh1_gs_nat_direct = nat_direct;
+        kh1_gs_nat_chain = nat_chain;
     }
     return rec;
 }
@@ -1008,6 +1010,366 @@ static int nat_direct(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free) {
     dir_open = prog == 0 || prog == 13;
     dir_prim = prim;
     dir_gen = kh1_gs_gen;
+    return 1;
+}
+
+/* 2026-11-09 (natbjoin; docs/native-plan.md "Renderer B's chains joined on the GPU thread"; config.txt natbjoin=, host
+ * KH1_HOST_NATBJOIN).  natone (host/port/vu1.c kh1_vu1_bdraw) hands a kept renderer B mesh chain over as one GS queue op,
+ * but the GPU thread still took its packets one op each (r_nat_dir): per packet a fold, a draw's state copy, vb_join's
+ * batch key and tests, and its 16-bit indices read from natvb's memory (uncached on the Vita) and written as 32-bit ones
+ * into the ring, ~13,000 packets and ~430 ms a 2 s window in Traverse Town.  Now the worker hands such a chain on as one
+ * recording op (dmawalk.c w_bdraw, nat_chain below), and the GPU thread keeps, by the chain's slot in natone's table, its
+ * packets' stubs joined ahead of time: the 32-bit indices of every packet's runs counted from the first entry's vertices
+ * (natvbrel=1's rule), in CPU memory, split where vb_join would not join (another vertex form, a home before the last
+ * packet's matrices' end, an entry before the first or too far after it).  A hit folds each packet's matrices into the
+ * chain's u_m at the packet's home and draws each part with one kh1_cmd_native_bj: one batch key, one state copy, one
+ * memcpy of the indices into the ring.  The same triangles in the same order with the same matrices, so the same picture.
+ *
+ * The entry is the chain's while natone's id for it is the same (a new id each time a chain is kept) and every packet's
+ * first stub (its entry's vertices, indices, home and count), records and matrices are as when it was made: natvb never
+ * changes an entry's words while it is live, and one learned again at the same place from the same words is the same.
+ * 0: the old path (the worker puts each packet on its own); 2: check mode, each chain the entry would draw expanded both
+ * ways (every index's vertex address, every packet's folded matrices where the draw would read them, the cull mode) and
+ * compared, then drawn the old way */
+int kh1_pipes_natbjoin = 1;
+/* the log's counts: chains drawn joined, their packets and draws; entries made, made again (a packet changed); chains
+ * not joined: a packet that is not all stubs of one entry, no room in the arena, no room in the ring, natvbrel=0 or
+ * too many packets; arena resets; check mode: chains compared, that differed */
+u32 kh1_pipes_bj_chains, kh1_pipes_bj_packets, kh1_pipes_bj_draws, kh1_pipes_bj_made, kh1_pipes_bj_remade,
+    kh1_pipes_bj_no[4], kh1_pipes_bj_resets, kh1_pipes_bj_checked, kh1_pipes_bj_bad;
+#define BJ_SLOTS 1024u /* (vu1.h KH1_VU1_BD_SLOTS) */
+#define BJ_PK 64u      /* (vu1.c BD_MAX) */
+#define BJ_WORDS (1u << 20) /* the arena: 4 MiB of entries (their packets, parts and indices) */
+#define BJ_SPAN (65536u - 1024u) /* (cmdbuf.c VB_JOIN_SPAN) */
+#define BJ_MAX_I (1u << 20)      /* (cmdbuf.c VB_JOIN_MAX_I) */
+typedef struct {
+    u32 xv, xi, cw, hw; /* the first stub's vertices, indices and count | home, and the header's words (bj_hw) */
+    u32 cnt, part;      /* its indices; its part (~0u: none, no indices) */
+} BjPk;
+typedef struct {
+    u32 xv, i0, ni;     /* the part's first entry's vertices, its indices in the entry's */
+    u32 lo, hi, sk;     /* the matrices it reads: u_m[lo .. hi - 1]; the vertex form */
+} BjPart;
+typedef struct {
+    u32 id, epoch, n, nparts, bad, cull, ni;
+    u32 pk, pt, ix; /* the entry's packets, parts and indices: word offsets in the arena */
+} BjSlot;
+static BjSlot bj_tab[BJ_SLOTS];
+static u32 *bj_arena, bj_head, bj_epoch = 1;
+static f32 bj_m[KH1_NAT_MATS * 16], bj_m2[KH1_NAT_MATS * 16];
+static u32 bj_hw(const u32 *h) {
+    return (h[1] & 0xFFFF) | (h[2] & 0x3F) << 16 | (h[0] & 0x1F) << 22 | (h[7] & 1) << 27 | (h[6] & 1) << 28 |
+           (u32)(h[3] == h[1] * 2) << 29 | (u32)(h[2] <= KH1_NAT_MATS) << 30 | (u32)(h[1] <= 0xFFFF) << 31;
+}
+static BjPk *bj_pk(const BjSlot *t) { return (BjPk *)(void *)(bj_arena + t->pk); }
+static BjPart *bj_parts(const BjSlot *t) { return (BjPart *)(void *)(bj_arena + t->pt); }
+static u32 *bj_ix(const BjSlot *t) { return bj_arena + t->ix; }
+static u32 bj_vs(u32 sk) {
+    return sk == 2 ? (u32)sizeof(KH1GpuVertSk4) : sk ? (u32)sizeof(KH1GpuVertSk) : (u32)sizeof(KH1GpuVert);
+}
+/* a cached op's cull mode, as r_native_op_in's */
+static u32 bj_cull(const u32 *h) {
+    u32 p = h[0] & 0xFF;
+    return (h[7] ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | (p == 11 || p == 13 ? KH1_NAT_LIN : 0);
+}
+/* n 16-bit indices from natvb's memory (bulk: cmdbuf.c vb_index32's reason) as 32-bit ones plus b */
+static void bj_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
+    u16 t[512];
+    u32 i, k, j;
+    for (i = 0; i < n; i += k) {
+        k = n - i < 512 ? n - i : 512;
+        memcpy(t, xi + i, k * 2);
+        for (j = 0; j < k; j++) o[i + j] = b + t[j];
+    }
+}
+/* the chain's packets checked (every record a stub of one entry, its indices following on), its entry made; 0 when it
+ * cannot be (the slot then says so for this id) */
+static BjSlot *bj_make(u32 slot, u32 id, const u32 *refs, u32 n) {
+    BjSlot *t = &bj_tab[slot];
+    BjPk *pk;
+    BjPart *pt = 0;
+    u32 i, r, total = 0, nparts = 0, words, *ix, cull = 0;
+    t->id = id;
+    t->epoch = bj_epoch;
+    t->n = n;
+    t->bad = 1;
+    if (!kh1_cmd_natvbrel || n > BJ_PK || !kh1_natvb_mem) {
+        kh1_pipes_bj_no[3]++;
+        return 0;
+    }
+    if (!bj_arena && !(bj_arena = (u32 *)malloc(BJ_WORDS * 4u))) {
+        kh1_pipes_bj_no[1]++;
+        return 0;
+    }
+    for (i = 0; i < n; i++) { /* the packets: all stubs, one entry's, its indices one after another */
+        const u32 *h = (const u32 *)(unsigned long)refs[i * 8], *q = h + 8;
+        u32 nrec = h[1], nmat = h[2], cnt = 0;
+        if (h[6] && (h[0] & 0xFFFFFF00u) == KH1_NAT_MAGIC) continue; /* (every vertex ADC: r_native_op_in draws none) */
+        if (!nrec || !nmat || nmat > KH1_NAT_MATS || h[3] != nrec * 2 || (h[0] & 0xFFFFFF00u) != KH1_NAT_MAGIC ||
+            (cull && bj_cull(h) != (cull & ~0x80000000u)) || (h[0] & 0xFF) != (((const u32 *)(unsigned long)refs[0])[0] & 0xFF)) {
+            kh1_pipes_bj_no[0]++;
+            return 0;
+        }
+        cull = bj_cull(h) | 0x80000000u; /* (the bit: a packet drawn seen) */
+        for (r = 0; r < nrec; r++, q += 8) {
+            if (!(q[3] & KH1_NAT_VB) || q[4] != h[12] || q[5] != h[13] + cnt * 2 || KH1_NAT_VB_SK(q[3]) != KH1_NAT_VB_SK(h[11]) ||
+                KH1_NAT_VB_HOME(q[6]) != KH1_NAT_VB_HOME(h[14])) {
+                kh1_pipes_bj_no[0]++;
+                return 0;
+            }
+            cnt += KH1_NAT_VB_COUNT(q[6]);
+        }
+        if (KH1_NAT_VB_HOME(h[14]) + nmat > KH1_NAT_MATS || KH1_NAT_VB_SK(h[11]) > 2) {
+            kh1_pipes_bj_no[0]++;
+            return 0;
+        }
+        total += cnt;
+    }
+    words = n * (u32)(sizeof(BjPk) / 4) + n * (u32)(sizeof(BjPart) / 4) + total;
+    if (words > BJ_WORDS / 4) {
+        kh1_pipes_bj_no[1]++;
+        return 0;
+    }
+    if (bj_head + words > BJ_WORDS) { /* the arena full: every entry made again as its chain comes */
+        bj_epoch++;
+        bj_head = 0;
+        kh1_pipes_bj_resets++;
+        t->epoch = bj_epoch;
+    }
+    t->pk = bj_head; /* (room for a part a packet, at most) */
+    t->pt = t->pk + n * (u32)(sizeof(BjPk) / 4);
+    t->ix = t->pt + n * (u32)(sizeof(BjPart) / 4);
+    pk = bj_pk(t);
+    pt = bj_parts(t);
+    ix = bj_ix(t);
+    total = 0;
+    for (i = 0; i < n; i++) {
+        const u32 *h = (const u32 *)(unsigned long)refs[i * 8], *q = h + 8;
+        u32 xv = h[12], sk = KH1_NAT_VB_SK(h[11]), home = KH1_NAT_VB_HOME(h[14]), nmat = h[2], cnt = 0, vs = bj_vs(sk);
+        BjPart *g = nparts ? &pt[nparts - 1] : 0;
+        for (r = 0; r < h[1] && !h[6]; r++, q += 8) cnt += KH1_NAT_VB_COUNT(q[6]);
+        pk[i].xv = xv;
+        pk[i].xi = h[13];
+        pk[i].cw = h[14];
+        pk[i].hw = bj_hw(h);
+        pk[i].cnt = cnt;
+        pk[i].part = ~0u;
+        if (!cnt) continue; /* (nothing drawn: no draw reads its matrices) */
+        if (!g || g->sk != sk || home < g->hi || xv < g->xv || (xv - g->xv) / vs >= BJ_SPAN || g->ni + cnt > BJ_MAX_I) {
+            g = &pt[nparts++];
+            g->xv = xv;
+            g->i0 = total;
+            g->ni = 0;
+            g->lo = home;
+            g->hi = home;
+            g->sk = sk;
+        }
+        pk[i].part = (u32)(g - pt);
+        bj_index32(ix + total, (const u16 *)(unsigned long)h[13], cnt, (xv - g->xv) / vs);
+        g->ni += cnt;
+        g->hi = home + nmat;
+        total += cnt;
+    }
+    t->nparts = nparts;
+    t->ni = total;
+    t->cull = cull & ~0x80000000u;
+    t->bad = 0;
+    bj_head += words;
+    kh1_pipes_bj_made++;
+    return t;
+}
+
+/* the slot's entry for this chain: the one kept when the id and every packet's words are as when it was made, else made
+ * (again); 0 when the chain cannot be joined */
+static BjSlot *bj_get(u32 slot, u32 id, const u32 *refs, u32 n) {
+    BjSlot *t = &bj_tab[slot];
+    const BjPk *pk;
+    u32 i;
+    for (i = 0; i < n; i++) { /* every packet's header and first stub on their way (each a miss: another core wrote them) */
+        const char *h = (const char *)(unsigned long)refs[i * 8];
+        __builtin_prefetch(h);
+        __builtin_prefetch(h + 32);
+    }
+    if (!bj_arena || t->epoch != bj_epoch || t->id != id || t->n != n) return bj_make(slot, id, refs, n);
+    if (t->bad) return 0;
+    pk = bj_pk(t);
+    for (i = 0; i < n; i++) {
+        const u32 *h = (const u32 *)(unsigned long)refs[i * 8];
+        { /* and its matrices, for the fold (bj_mats) */
+            const char *m = (const char *)(h + (2 + h[3]) * 4);
+            u32 b;
+            for (b = 0; b < h[2] * 64u && b < KH1_NAT_MATS * 64u; b += 32) __builtin_prefetch(m + b); /* (the A9's 32-byte lines) */
+        }
+        if (h[12] != pk[i].xv || h[13] != pk[i].xi || h[14] != pk[i].cw || bj_hw(h) != pk[i].hw) {
+            kh1_pipes_bj_remade++;
+            return bj_make(slot, id, refs, n);
+        }
+    }
+    return t;
+}
+/* part s's matrices into m: zero where no packet's are (vb_join's gap), each packet's folded at its home */
+static void bj_mats(const u32 *a, const BjSlot *t, const u32 *refs, u32 s, f32 *m) {
+    const BjPk *pk = bj_pk(t);
+    const BjPart *g = &bj_parts(t)[s];
+    u32 i;
+    memset(m + g->lo * 16, 0, (g->hi - g->lo) * 64);
+    for (i = 0; i < t->n; i++) {
+        const u32 *h = (const u32 *)(unsigned long)refs[i * 8];
+        if (pk[i].part != s) continue;
+        kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], h + (2 + h[3]) * 4, h[2], m + KH1_NAT_VB_HOME(pk[i].cw) * 16);
+    }
+}
+/* the chain drawn from its entry; 0 (nothing drawn) when the ring has no room for its indices */
+static int bj_draw(const u32 *a, const BjSlot *t, const u32 *refs) {
+    const BjPart *pt = bj_parts(t);
+    const u32 *ix = bj_ix(t);
+    u32 i, s, seq = 0, need = 0;
+    for (s = 0; s < t->nparts; s++) need += pt[s].ni * 4 + 32;
+    if (rec->vring.head > rec->vring.slot || need > rec->vring.slot - rec->vring.head) {
+        kh1_pipes_bj_no[2]++;
+        return 0;
+    }
+    for (i = 0; i < t->n; i++) { /* (the draws' highest hand-over number, as each stub's) */
+        u32 q = ((const u32 *)(unsigned long)refs[i * 8])[15];
+        if ((s32)(q - seq) > 0) seq = q;
+    }
+    for (s = 0; s < t->nparts; s++) {
+        const BjPart *g = &pt[s];
+        bj_mats(a, t, refs, s, bj_m);
+        nt_mark(0);
+        kh1_cmd_native_bj(rec, &last_d, &last_p, (const void *)(unsigned long)g->xv, ix + g->i0, g->ni, bj_m + g->lo * 16,
+                          g->hi - g->lo, g->lo, t->cull, seq, g->sk);
+        nt_mark(2);
+        kh1_pipes_nat_draws++;
+        kh1_pipes_nat_tris += g->ni / 3;
+        kh1_pipes_bj_draws++;
+    }
+    return 1;
+}
+/* check mode: what the entry would draw against what the packets drawn one by one would (r_native_op_in's cached
+ * branch): every index's vertex address in order, each packet's matrices where its draw reads them, the cull mode */
+static void bj_check(const u32 *a, const BjSlot *t, const u32 *refs) {
+    const BjPk *pk = bj_pk(t);
+    const BjPart *pt = bj_parts(t);
+    const u32 *ix = bj_ix(t);
+    u32 i, r, k, s, bad = 0, why = 0, at = 0, *pos;
+    static u32 said, used[BJ_PK];
+    pos = used;
+    for (s = 0; s < t->nparts && s < BJ_PK; s++) pos[s] = 0;
+    for (i = 0; i < t->n && !bad; i++) {
+        const u32 *h = (const u32 *)(unsigned long)refs[i * 8], *q = h + 8;
+        const BjPart *g;
+        u32 vs, cnt = 0;
+        if (h[6]) continue; /* (drawn by neither) */
+        for (r = 0; r < h[1]; r++) cnt += KH1_NAT_VB_COUNT(q[r * 8 + 6]);
+        if (bj_cull(h) != t->cull) bad = 1, why = 1, at = i;
+        if (!cnt) continue;
+        if (pk[i].part >= t->nparts) {
+            bad = 1, why = 2, at = i;
+            break;
+        }
+        g = &pt[pk[i].part];
+        vs = bj_vs(g->sk);
+        if (KH1_NAT_VB_SK(q[3]) != g->sk) bad = 1, why = 3, at = i;
+        for (r = 0; r < h[1] && !bad; r++, q += 8) { /* each stub's triangles, as its draw lists them */
+            const u8 *xv = (const u8 *)(unsigned long)q[4];
+            const u16 *xi = (const u16 *)(unsigned long)q[5];
+            for (k = 0; k < KH1_NAT_VB_COUNT(q[6]); k++) {
+                u32 j = pos[pk[i].part]++;
+                if (j >= g->ni || (const u8 *)(unsigned long)g->xv + ix[g->i0 + j] * vs != xv + xi[k] * vs) {
+                    bad = 1, why = 4, at = i;
+                    break;
+                }
+            }
+        }
+    }
+    for (s = 0; s < t->nparts && !bad; s++) {
+        if (pos[s] != pt[s].ni) bad = 1, why = 5, at = s;
+        bj_mats(a, t, refs, s, bj_m);
+        for (i = 0; i < t->n && !bad; i++) { /* each packet's matrices as its own draw folds them */
+            const u32 *h = (const u32 *)(unsigned long)refs[i * 8];
+            if (pk[i].part != s) continue;
+            kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], h + (2 + h[3]) * 4, h[2], bj_m2);
+            if (memcmp(bj_m2, bj_m + KH1_NAT_VB_HOME(h[14]) * 16, h[2] * 64)) bad = 1, why = 6, at = i;
+        }
+    }
+    kh1_pipes_bj_checked++;
+    if (!bad) return;
+    kh1_pipes_bj_bad++;
+    if (said++ < 12)
+        printf("kh1-natbjoin: chain (%u packets, %u parts, %u indices) differs: %s at %u\n", t->n, t->nparts, t->ni,
+               why == 1 ? "cull mode" : why == 2 ? "a packet with no part" : why == 3 ? "vertex form" :
+               why == 4 ? "an index's vertex" : why == 5 ? "a part's index count" : "a packet's matrices", at);
+}
+/* the recorder's side: data one or more chains (a qword: the packets, the slot, the id; then two a packet, the first as
+ * r_nat_dir's reference) */
+static void r_nat_chain(const u32 *a, const u32 *d, u32 nqw) {
+    nt_mark(-1);
+    while (nqw >= 1) {
+        u32 n = d[0], i, t0 = 0, k;
+        const u32 *refs = d + 4;
+        BjSlot *t;
+        if (n > BJ_PK || nqw < 1 + 2 * n) break;
+        if (nat_copen) { /* (nat_flush's r_nat_dend, which the worker leaves to this op) */
+            nat_copen = 0;
+            r_nat_dir_end(a);
+        }
+        if (kh1_recq_timed && kh1_vu1_clock) t0 = kh1_vu1_clock();
+        t = n && kh1_pipes_natbjoin ? bj_get(d[1] & (BJ_SLOTS - 1), d[2], refs, n) : 0;
+        if (t && kh1_pipes_natbjoin == 2) {
+            bj_check(a, t, refs);
+            t = 0;
+        }
+        if (t && bj_draw(a, t, refs)) {
+            for (i = 0; i < n; i++) kh1_pool_free(refs[i * 8 + 2]);
+            kh1_pipes_bj_chains++;
+            kh1_pipes_bj_packets += n;
+            k = (((const u32 *)(unsigned long)refs[0])[0] & 0xFF) == 13 ? 2 : 1;
+            kh1_pipes_op_n[k]++;
+            if (t0) kh1_pipes_op_us[k] += (kh1_vu1_clock() - t0) * 8;
+        } else { /* each packet as the per-packet ops had it, the last op ended (nothing joins a cached op) */
+            for (i = 0; i < n; i++) r_nat_dir(a, refs + i * 8, 1);
+            if (nat_copen) {
+                nat_copen = 0;
+                r_nat_dir_end(a);
+            }
+        }
+        nt_mark(3);
+        d += (1 + 2 * n) * 4;
+        nqw -= 1 + 2 * n;
+    }
+}
+/* the worker's side (gsregs.h kh1_gs_nat_chain, dmawalk.c w_bdraw) */
+static int nat_chain(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 slot, u32 id) {
+    u32 a, i, *r;
+    static u32 w[1 + 2 * BJ_PK][4];
+    if (what == 0) return kh1_pipes_natbjoin != 0;
+    if (what == 1) { /* nat_direct's, for the first packet */
+        recorder();
+        if (nat_open || !dir_open || prim != dir_prim || kh1_gs_gen != dir_gen) nat_flush();
+        nat_pend_on = 0;
+        if (!have_last || kh1_gs_gen != last_gen || prim != last_prim || (tex_look && prim >> 4 & 1)) prim_state(prim);
+        dir_prim = prim;
+        dir_gen = kh1_gs_gen;
+        return 1;
+    }
+    if (n > BJ_PK || prim != dir_prim || kh1_gs_gen != dir_gen) { /* (never: the packets' PRIM is the first's) */
+        for (i = 0; i < n; i++)
+            if (!nat_direct(prim, prog, (const u32 *)(unsigned long)refs[i * 8], refs[i * 8 + 1], refs[i * 8 + 2]))
+                kh1_pool_free(refs[i * 8 + 2]);
+        return 1;
+    }
+    w[0][0] = n;
+    w[0][1] = slot;
+    w[0][2] = id;
+    w[0][3] = 0;
+    for (i = 0; i < n; i++) {
+        r = w[1 + 2 * i];
+        memcpy(r, refs + i * 8, 32);
+    }
+    a = (u32)kh1_gs_xshift_of();
+    kh1_recq_put(r_nat_chain, &a, 1, w[0], 1 + 2 * n);
+    dir_open = 0; /* (the GPU thread leaves no op open after a chain) */
     return 1;
 }
 

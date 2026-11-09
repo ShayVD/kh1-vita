@@ -125,6 +125,12 @@ u32 kh1_gs_native_sum(int pre, u32 prim, u32 kicks, u32 nd, u32 nrec);
 /* and the recorder's side of it (pipes.c): the payload of program prog at p (nqw qwords, the pool freed to free once it is read),
  * drawn in prim; 0 when there is no recorder (the caller frees the pool) */
 extern int (*kh1_gs_nat_direct)(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free);
+/* 2026-11-09 (natbjoin, pipes.c nat_chain): a renderer B chain handed over whole (dmawalk.c w_bdraw).  what 0: 1 when
+ * the recorder takes chains whole; 1, after the first packet's GS bookkeeping: its state op, as kh1_gs_nat_direct's;
+ * 2, after every packet's: the chain's n payloads (refs: 2 qwords each, the first as w_native_dir's reference) of
+ * program prog drawn in prim, its slot and id (vu1.h kh1_vu1_bd_hand) put as one recording op, 0 when not (the caller
+ * frees the pool) */
+extern int (*kh1_gs_nat_chain)(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 slot, u32 id);
 /* 2026-11-01 (natref, host/null/dmawalk.c w_native_ref): set while a payload in the pool runs (its records stay where
  * they are until the pool is freed to kh1_gs_nat_free), and the recorder's hook told after it (pipes.c: the free goes
  * on the recording queue after the records' last reader) */
