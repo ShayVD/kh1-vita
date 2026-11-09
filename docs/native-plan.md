@@ -1470,7 +1470,7 @@ The words read and the hashes are unchanged. `natvbpld=0` turns it off.
 - **Host check mode** (gxmcheck binary, en.iso, dive_en.txt to frame 7,600; GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE,
   natvb13=2): `KH1_HOST_GIFREF=2` handed **69,567 GIF blocks (691 MB) by reference, 0 changed** before the worker read
   them.
-- **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same route), gifref 0 against 1: **all 28 GPU target hashes identical** (to frame 3499; the TRACE=5 runs reach ~1,100 frames an hour under qemu, so the rest of the route was not compared). The check mode above covers the whole route.
+- **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same route), gifref 0 against 1: **all 60 GPU target hashes identical** (to frame 7,499); gifref=1 handed the same 69,567 blocks over by reference in that run.
 - **Vita, every run:** 0 bad DMA sends. The pictures are right in the runs' shot-free logs (no glitch reported). The
   route reached frame 10,100 each time.
 
