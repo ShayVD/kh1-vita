@@ -590,8 +590,24 @@ typedef struct {
     u32 nrec, nq, add; /* nq: the records' qwords */
 } NatSeg;
 
-/* one op: h its header (2 qwords, h[1] the records), mats its matrices, sg its records */
+static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg);
+/* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"): the native ops drawn on the GPU thread by program kind
+ * (0 P0 / P4, the map; 1 renderer B's P10 / P11 / P15 / P18; 2 P13; 3 the rest), counted, and their time in the timed
+ * recording ops (1 in 8, x8) */
+u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
 static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
+    u32 p = h[0] & 0xFF, k = p == 0 || p == 4 ? 0 : p == 10 || p == 11 || p == 15 || p == 18 ? 1 : p == 13 ? 2 : 3, t0;
+    kh1_pipes_op_n[k]++;
+    if (!kh1_recq_timed || !kh1_vu1_clock) {
+        r_native_op_in(a, h, mats, sg, nsg);
+        return;
+    }
+    t0 = kh1_vu1_clock();
+    r_native_op_in(a, h, mats, sg, nsg);
+    kh1_pipes_op_us[k] += (kh1_vu1_clock() - t0) * 8;
+}
+/* one op: h its header (2 qwords, h[1] the records), mats its matrices, sg its records */
+static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
     u32 nrec = h[1], nmat = h[2], n, lost, s, w3 = nrec && nsg ? sg[0].p[3] : 0;
     nt_mark(3);
     if ((h[0] & 0xFF) == 0) { /* 2026-10-31: P0 (natdraw.h): the culled triangles, then the double-sided ones */

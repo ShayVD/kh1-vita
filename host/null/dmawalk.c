@@ -397,6 +397,58 @@ static void gs_block(GifStream *g, const u32 *q, u32 n) {
     kh1_gsq_put(w_block, a, 2, q, n);
 }
 
+/* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"; config.txt gifref=, host KH1_HOST_GIFREF): the GIF channel's
+ * blocks that are only an IMAGE packet's pixels, from the game's own image (a REF / REFE tag's data, not the scratchpad
+ * or a stack), handed to the GS worker by where they are and how long, not copied into the ring: renderer B's texture
+ * uploads (func_0015ff78's GIF sends, ~20 MB a 2 s window in Traverse Town).  The worker's op is w_block's on those
+ * words, so its work is the same.  The words must not change before the worker reads them: the vblank keeps at most
+ * the frame before in flight (vita/main.c put_frame), and a model's texture pixels change only when a load replaces
+ * it.  2: check mode, each block's words hashed when put and again by the worker, the differences counted (and the
+ * worker hashes what it reads either way) */
+int kh1_dma_gifref = 1;
+#define GIFREF_MIN 16u /* qwords: smaller blocks are copied (a copy costs less than the worker's cache misses) */
+u32 kh1_dma_gifref_n, kh1_dma_gifref_qw, kh1_dma_gifref_checked, kh1_dma_gifref_bad;
+static u32 ref_hash(const u32 *q, u32 n) {
+    u32 h = 2166136261u, i;
+    for (i = 0; i < n * 4; i++) h = (h ^ q[i]) * 16777619u;
+    return h;
+}
+static void w_block_ref(const u32 *a, const u32 *d, u32 n) { /* a[0] never joined, a[1] the sender, a[2] where, a[3] qwords */
+    const u32 *q = (const u32 *)(unsigned long)a[2];
+    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    (void)d;
+    (void)n;
+    if (kh1_dma_gifref == 2) {
+        kh1_dma_gifref_checked++;
+        if (ref_hash(q, a[3]) != a[4]) kh1_dma_gifref_bad++;
+    }
+    kh1_dma_blk_n++;
+    kh1_dma_blk_qw += a[3];
+    cs = snd_slot(a[1]);
+    cs->blocks++;
+    cs->qw += a[3];
+    gif_block(&ws[0], q, a[3]);
+    if (kh1_vu1_clock) cs->us += kh1_vu1_clock() - t0;
+    cs = &snd_none;
+}
+/* gs_block, or the block by reference when it qualifies (ok: the data is the game image's, from a REF / REFE tag) */
+static void gs_block_ref(GifStream *g, const u32 *q, u32 n, int ok) {
+    u32 a[5];
+    if (!ok || !kh1_dma_gifref || !kh1_gsq_on || n < GIFREF_MIN || !g->left || g->flg < 2 || n > g->left) {
+        gs_block(g, q, n);
+        return;
+    }
+    skim_block(g, q, n);
+    a[0] = block_seq++;
+    a[1] = kh1_dma_sender;
+    a[2] = (u32)(unsigned long)q;
+    a[3] = n;
+    a[4] = kh1_dma_gifref == 2 ? ref_hash(q, n) : 0;
+    kh1_dma_gifref_n++;
+    kh1_dma_gifref_qw += n;
+    kh1_gsq_put(w_block_ref, a, 5, 0, 0);
+}
+
 /* after a send's data: when the line or a hook reads the model the walk waits for the worker and takes its
  * stream 0's registers as g's; else the ops are handed on and the walk goes on */
 static void gs_send_done(GifStream *g) {
@@ -1211,6 +1263,18 @@ static void ng_path1(void *ctx, u32 n) {
     if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
     else if (n) kh1_gsq_put(w_path1n, &n, 1, 0, 0);
 }
+/* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /
+ * natone hand-overs and the VU1 programs in it), 2 VIF1's end, 3 the GS queue's publish, 4 the send's line and hook */
+u32 kh1_dma_ph_us[5];
+static u32 ph_smp, ph_t;
+static int ph_on;
+static void ph_mark(int k) {
+    u32 t;
+    if (!ph_on) return;
+    t = kh1_vu1_clock();
+    kh1_dma_ph_us[k] += (t - ph_t) * 8;
+    ph_t = t;
+}
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     static const char *const ids[8] = { "refe", "cnt", "next", "ref", "refs", "call", "ret", "end" };
     static u32 tags[4096][2];
@@ -1221,6 +1285,8 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     VifStream v = { 0 };
     char extra[160], regs[400];
     extra[0] = 0;
+    ph_on = kh1_vu1_clock && !(++ph_smp & 7);
+    if (ph_on) ph_t = kh1_vu1_clock();
     hud_send(tadr);
     kh1_gsq_put(w_send, 0, 0, 0, 0); /* session 141: on the GS side's worker when it runs (gsqueue.h) */
     while (!done && !bad && ntags < 4096) {
@@ -1268,6 +1334,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     }
     if (!done && !bad) bad = KH1_DMA_NO_END;
     walk_qw = qwords;
+    ph_mark(0);
     v.vif0 = ch == 0;
     grid_kind = ch == 1 && !bad ? grid_of(tadr) : -1;
     if (grid_kind >= 0) {
@@ -1306,7 +1373,8 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             u32 data = (id == 0 || id == 3 || id == 4) ? t[1] : tags[i][0] + 16;
             if (tte && (t[2] || t[3])) tte_hi++;
             if (ch == 2) {
-                gs_block(&g, (u32 *)(unsigned long)data, qwc);
+                const char *wh = id == 0 || id == 3 || id == 4 ? where(data, qwc * 16) : 0;
+                gs_block_ref(&g, (u32 *)(unsigned long)data, qwc, wh && wh[0] == 'i');
             } else {
                 if (tte) {
                     v.pos = 2;
@@ -1339,11 +1407,14 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 }
             }
         }
+        ph_mark(1);
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
         if (chk) bc_check_post(tadr, 0);
         if (one_chk) bc_check_post(tadr, 1);
         grid_kind = -1;
+        ph_mark(2);
         gs_send_done(ch == 2 ? &g : &v.gif);
+        ph_mark(3);
         if (ch == 2) {
             if (g.left) bad |= KH1_DMA_GIF_SHORT;
             if (!kh1_dma_quiet) sprintf(extra, "; gif %u packets (%u eop, %u image), %u of %u blocks inside one%s", g.packets,
@@ -1393,6 +1464,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (show && bad & KH1_DMA_VIF_BAD) printf("kh1-host:   %u words no VIF code, the first %08x at %08x\n", v.bad,
                                      v.bad_word, v.bad_addr);
     if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+    ph_mark(4);
     return bad;
 }
 

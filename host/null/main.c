@@ -160,6 +160,13 @@ static void host_clock_report(void) {
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
                    kh1_dma_b_n[0], kh1_dma_b_us[0] / 1000, kh1_dma_b_vu[0] / 1000, kh1_dma_b_n[1], kh1_dma_b_us[1] / 1000,
                    kh1_dma_b_vu[1] / 1000, kh1_dma_b_n[2], kh1_dma_b_us[2] / 1000, kh1_dma_b_vu[2] / 1000);
+            { /* 2026-11-09 (tt-perf): gifref */
+                extern int kh1_dma_gifref;
+                extern u32 kh1_dma_gifref_n, kh1_dma_gifref_qw, kh1_dma_gifref_checked, kh1_dma_gifref_bad;
+                printf("kh1-host: gifref=%d: %u GIF blocks (%u KiB) handed over by reference; check mode: %u compared, %u "
+                       "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n, kh1_dma_gifref_qw >> 6,
+                       kh1_dma_gifref_checked, kh1_dma_gifref_bad);
+            }
             { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind */
                 static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
                                                               "grid P3", "other VIF1", "GIF", "VIF0" };
@@ -711,6 +718,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
         if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
         if (getenv("KH1_HOST_P2JOIN")) kh1_dma_p2join = atoi(getenv("KH1_HOST_P2JOIN")); /* 2026-11-07: config p2join= */
+        if (getenv("KH1_HOST_GIFREF")) { /* 2026-11-09: config gifref= */
+            extern int kh1_dma_gifref;
+            kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));
+        }
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
             extern int kh1_pipes_texcheck;
