@@ -1819,6 +1819,43 @@ const void *kh1_vita_gxm_target(u32 rt, u32 *w, u32 *h, u32 *stride) {
         }
     return 0;
 }
+/* 0.0.72 (main.c's gs_store, the field menu's background): a GS store's w x h
+ * at (x, y) of target ti (the recorder's index; x, y relative to its first
+ * page) read back from the target's pixels into dst in the PS2's packed CT32
+ * (4 bytes a pixel) or CT24 (3) layout, the GPU done with every scene first.
+ * The pixel a GS word lands on is pend_write's (the uploads'), times the
+ * target's scale, so a store loaded back puts the same pixels where they were.
+ * 1 when read; 0 (dst untouched) when the target holds no drawn pixels */
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, u8 *dst) {
+    Target *t;
+    u32 i, j, n = psm == KH1_PSMCT24 ? 3 : 4;
+    f32 sc;
+    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
+        return 0;
+    kh1_vgl_lock();
+    t = &tgt[ti];
+    if (!t->mem || !t->drawn) {
+        kh1_vgl_unlock();
+        return 0;
+    }
+    if (t->pend)
+        pend_flush(t);
+    finish_at(2);
+    sc = t->sc > 0.0f ? t->sc : 1.0f;
+    for (j = 0; j < h; j++) {
+        u32 ty = (u32)((y + j) * sc);
+        for (i = 0; i < w; i++) {
+            u32 tx = (u32)((x + i) * sc), g = 0, v, k;
+            if (tx < t->w && ty < t->h)
+                g = ((const u32 *)t->mem)[ty * t->stride + tx];
+            v = (g & 0xFFFFFF) | kh1_blend_load_alpha(g >> 24) << 24;
+            for (k = 0; k < n; k++)
+                *dst++ = (u8)(v >> k * 8);
+        }
+    }
+    kh1_vgl_unlock();
+    return 1;
+}
 void kh1_vita_gxm_stats(u32 *f, u32 *d, u32 *s, u32 *sc) {
     *f = frames;
     *d = draws;

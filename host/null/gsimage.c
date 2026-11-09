@@ -240,6 +240,12 @@ int PlatGsExecLoadImage(void *lp, void *src) {
     return 0;
 }
 
+/* 0.0.72 (the field menu's background, native-plan.md "Playthrough status"): with the GPU renderer the model never holds
+ * the draws' pixels, so a store from a GPU target read stale bytes.  Set by the Vita's GPU renderer (main.c); called
+ * after the model's bytes went into dst, it may overwrite them with the target's own pixels (0: none, the model's
+ * bytes as before) */
+void (*kh1_gs_store_hook)(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst);
+
 int PlatGsExecStoreImage(void *sp, void *dst) {
     const u32 *q = (const u32 *)sp;
     u32 bb = q[8], sbp = bb & 0x3FFF, sbw = bb >> 16 & 63, psm = bb >> 24 & 63;
@@ -261,5 +267,6 @@ int PlatGsExecStoreImage(void *sp, void *dst) {
             }
             for (i = 0; i < n; i++) *d++ = (u8)(v >> i * 8);
         }
+    if (kh1_gs_store_hook) kh1_gs_store_hook(psm, sbp, sbw, sx, sy, w, h, dst);
     return 0;
 }
