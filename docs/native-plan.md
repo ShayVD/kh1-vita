@@ -2167,6 +2167,45 @@ the submits 1.8 s.
 On the Vita: the `natjc=` and `rec/submit` lines of each window; `natjc=0` / `recthread=0` in config.txt turn either
 off.
 
+### A and B on the Vita: A kept, B off by default (0.0.58)
+
+The user's runs of 0.0.55 (A), 0.0.56 (B) and 0.0.57 (A + B), the same Destiny Islands route. By window, from the
+watchdog lines (scripts in the session; "heavy" = 280-400 P3 cells a picture, ~170 P0 cells, the landscape walked):
+
+| build | heavy pictures/s | game ms a picture | GS worker | GPU thread | recording thread | joins |
+|---|---|---|---|---|---|---|
+| 0.0.54 | 13.9 | 65.0 | 55.9 | 71.9 | - | 13.0 |
+| 0.0.55 (A) | 15.8 | 57.3 | 49.9 | 61.9 | - | 6.5 |
+| 0.0.57 (A + B) | 10.2 | 53.3 | 47.7 | 29.9 | 30.9 | - |
+
+All windows: heavy 14.9 / 15.7 / 9.3 / 10.2 pictures/s (0.0.54 / 55 / 56 / 57), middle 20.8 / 21.1 / 17.2 / 16.3,
+light ~30 in each (0.0.56's 28).
+
+**A works.** natjc's hits are every map op in every window (e.g. 14,368 of 14,368), 0 dropped; the GPU thread's joins
+halved (the rest are renderer B's P18 / P11 runs), the thread ~10 ms a picture cheaper, +1.9 pictures/s.
+
+**B does not, and it is not a fault in its work.** The CPU time is the same (recording ~31 + submit ~30 ms a picture,
+0.0.55's GPU thread ~62), and the frame's commands are the same (host: subhash). The wall time is what grew:
+
+- **Core 3 is shared with the sound.** The recording thread (`rec`, priority 0xA0) runs ~630 ms of CPU a window but
+  takes ~1,400 ms; it is preempted ~380 times a window by the sound threads (0x9C / 0x90, ~650-700 ms of core 3).
+  The stage timers inside it are wall clock, so they all read higher (joins 14.4 ms a picture there against 6.5).
+- **The one-frame overlap is lost.** There are two frame ops a picture (42 submits for 21 pictures). The second one
+  reaches r_frame right after the first posted its submit, so it waits for that submit whole: the recording waited
+  ~606 ms a window for submits of ~594 ms. With the rings' two slots the recording can only be one frame op ahead.
+- **The GS worker waits for the recording.** Its frame copies (GS memory's snapshot, texels, palettes) are single:
+  before frame N's copy it waits for frame op N - 1 to be recorded (`gs worker's frame op: ... waiting for the GPU
+  thread` ~1,070 ms a window, once a picture), and the game waits for the worker (~810 ms).
+
+So the stages that ran beside each other became a chain, and the landscape fell to ~10 pictures/s. 0.0.58 sets
+`recthread=0` by default (0.0.55's path, A kept); `recthread=1` still turns it on.
+
+**What B needs before it is tried again** (and it will be needed: once the game thread and the GS worker are under
+~33 ms a picture, the GPU thread's ~62 is the limit): three ring slots (the recording waits for submit N - 2, not
+N - 1), the GS worker's frame copies doubled (it waits for frame op N - 2), and the recording on a core whose other
+threads leave it most of the time (the sound moved, or the recording above it in priority with the sound's latency
+checked). Until the game thread is cut, B's best case is ~+1.7 pictures/s (0.0.55's game thread 57 ms a picture).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

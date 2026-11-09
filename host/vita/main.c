@@ -52,7 +52,8 @@
  *                             work as one more recording op on the GPU frame's thread; the GS worker only copies GS
  *                             memory and the frame's texels for it (host/null/pipes.c kh1_pipes_rq_frame); 0 keeps
  *                             the passes on the worker, as before
- *       recthread=N           2026-11-09 (docs/native-plan.md "Item B"): 1 (the default, with recq=1) runs the recording
+ *       recthread=N           2026-11-09 (docs/native-plan.md "Item B"; off by default since 0.0.58: 0.0.56 / 0.0.57 ran the
+ *                             landscape at ~10 pictures/s against 0.0.55's ~16, "Item B on the Vita"): 1 runs the recording
  *                             queue on a thread of its own on core reccore=, and the frame op posts the frame's submit
  *                             (vitaGL, the GPU frame's work) to the GPU frame's thread on the third core, so the next
  *                             frame is recorded while this one is submitted; 0 both in series on the third core, as
@@ -379,11 +380,11 @@ static int use_gpuq = 1; /* session 142: config.txt's gpuq= */
 static int late_wait;    /* session 145: config.txt's latewait= */
 #define CATCH_UP 4 /* session 149: the vblanks late frames may still make up (kh1_host_vblank) */
 static int use_recq = 1; /* session 146: config.txt's recq= */
-/* 2026-11-09 (docs/native-plan.md "Item B"): config.txt's recthread=1 (the default) runs the recording queue on a thread
+/* 2026-11-09 (docs/native-plan.md "Item B"): config.txt's recthread=1 (0.0.58: 0, the default) runs the recording queue on a thread
  * of its own, on core reccore= (3, the default: the fourth core's SCE_KERNEL_CPU_MASK_SYSTEM, below the sound threads'
  * and the log's priorities), the GPU frame's thread on the third core left the submits; 0 the recording and the
  * submits on the third core in series, as before */
-static int use_recthread = 1, rec_core = 3;
+static int use_recthread = 0, rec_core = 3;
 extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's recframe= (host/null/pipes.c) */
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
 static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
