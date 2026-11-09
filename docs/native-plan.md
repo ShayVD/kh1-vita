@@ -1520,11 +1520,97 @@ The GPU thread (~1.75-1.78 s) is unchanged and still the limit. Every run reache
     - Doing that a chain at a time would take most of this off the GPU thread. The design would be one natvb-style entry
       for a kept chain, with its indices already joined, drawn as one vb_join.
     - It needs its own check mode and host hashes.
+    - **Done in 0.0.48: `natbjoin` ("Renderer B's chains joined on the GPU thread" below).** r_nat_dir 435 -> ~310 ms
+      a window, GPU thread ms a picture -4.5 %, pictures/s +3.6 %.
 - **Game thread, ours, left:**
   - renderer B's mesh hand-overs (~330 ms; P18's per-packet payloads and the staleness tests);
   - chains whose colour key alternates (400 a window sent per packet);
   - the draw list's PATH2 images (func_00106b98, 3.4 MB of DIRECT a window, 41 ms), which a DIRECT form of gifref could
     take.
+
+### Renderer B's chains joined on the GPU thread: natbjoin (2026-11-09, 0.0.48)
+
+"Renderer B's share" above: natone hands a kept mesh chain over as one GS queue op, but the GPU thread still took its
+packets one recording op each (r_nat_dir). For every packet it ran a fold, a draw-state copy, vb_join's batch key and
+tests, and the 16-to-32-bit copy of the packet's indices out of natvb's (uncached) memory. In Traverse Town that is ~13,600
+renderer B ops a 2 s window and r_nat_dir's ~435 ms.
+
+**What it does (config.txt `natbjoin=`, host `KH1_HOST_NATBJOIN`; default 1).**
+- **The worker (dmawalk.c w_bdraw).** natone's hand-off now carries the chain's slot in natone's table and an id
+  (vu1.c `BdChain.id`). The id is a new number each time a chain is kept with other entries; kept again with the same
+  entries, it keeps its id. When every packet is drawn in the same one PRIM (nat_sum's), the worker does each packet's
+  PATH1 mark and GS bookkeeping as before. It then puts the chain on the recording queue as **one op**
+  (pipes.c `nat_chain` / `r_nat_chain`): the state op as nat_direct's for the first packet, then the packets'
+  references. Otherwise each packet goes on as before.
+- **The GPU thread (pipes.c `bj_*`).** It keeps one entry per natone slot. The first time a chain comes with a given id,
+  `bj_make` checks every packet: all stubs of one entry, indices one after another, one vertex form. It then joins the
+  packets' indices once, as 32-bit ones counted from the first entry's vertices (natvbrel=1's rule), into a 4 MiB CPU
+  arena. It splits into parts where vb_join would not join: another vertex form, a home before the last packet's
+  matrices' end, an entry before the first or too far after it.
+- **A repeat hit** checks the id and each packet's header and first stub against the entry (with prefetches; another
+  core wrote them). It folds each packet's matrices into the part's u_m at the packet's home (the gaps zero, as
+  vb_join's), and draws each part with one `kh1_cmd_native_bj`. That is one batch key, one state copy, and one memcpy of
+  the indices into the ring as a joined draw's (`KH1Cmd.xi32`). No per-packet fold set-up, vb_join or index conversion.
+- **The same triangles, in the same order, with the same matrices**, so the same picture. The draws are ordinary joined
+  cached draws to gxm.c and vitagl.c: neither renderer changed.
+- `natbjoin=0`: the old path (the worker puts each packet on its own). `natbjoin=2`: check mode. Each chain the entry
+  would draw is expanded both ways and compared: every index's vertex address in order, each packet's folded matrices
+  where the joined draw reads them, the cull mode. The chain is then drawn the old way. The watchdog's `natbjoin=` line
+  counts the chains compared and those that differed (the first few are printed).
+
+**Shared code touched (for ggdrn's review).**
+- cmdbuf.h / cmdbuf.c: `KH1CmdRec.in_xj` and `kh1_cmd_native_bj`.
+- native(): a chain's draw never joins the draw before it.
+- prim(): a new command from `in_xj` copies the given 32-bit indices into the ring, as vb_join's first conversion does.
+
+vb_join, nat_join, natvb's entries, renderer A, P0 / natgrid and the GS worker files are unchanged.
+
+**Checked.**
+- **Vita check mode** (0.0.48, `natbjoin=2`, the same route as the A/B below): **93,007 chains compared, 0 differed**;
+  0 bad DMA sends, frame 10,100 reached.
+- **Host check mode** (gxmcheck binary, en.iso, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE, natvb13=2;
+  `KH1_HOST_NATBJOIN=2`), dive_en.txt to 11,600 and shop_en.txt (Traverse Town from ~7,820) to 14,000: running.
+- **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same set-up), natbjoin 0 against 1: dive_en.txt
+  to 4,000 and shop_en.txt to 9,600: running.
+- **port_selftest.sh:** passes (dmawalk_test, vu1one_test, cmdbuf_test). Its memory-card step (ps2mc_test / mc_test)
+  fails on main as well and was left out of that run.
+
+**Vita A/B** (hw_run.sh, `renderer=native fps=1 pad=shop_vita.txt frames=10100`, natbjoin 0 / 1 / 0 / 1). Averages a
+2 s window over frames 8,100-10,100 (36-37 windows); GPU thread ms a picture = GPU thread ms a window / pictures a
+window:
+
+| build, run | natbjoin | pictures/s | GPU thread ms a window | GPU thread ms a picture | r_nat_dir | r_nat_chain | renderer B native ops (ms) |
+|---|---|---|---|---|---|---|---|
+| 0.0.481 d0 | 0 | 13.61 | 1,850 | 136.0 | 439 | - | 13,580 (312) |
+| 0.0.481 d1 | 1 | 14.06 | 1,825 | 129.8 | 158 | 156 | 4,624 (241) |
+| 0.0.481 e0 | 0 | 13.57 | 1,843 | 135.8 | 430 | - | 13,532 (302) |
+| 0.0.481 e1 | 1 | 14.12 | 1,832 | 129.7 | 155 | 149 | 4,640 (233) |
+| 0.0.480 a0 / b0 | 0 | 13.67 / 13.74 | 1,848 / 1,838 | 135.2 / 133.8 | 435 / 425 | - | 13,663 (307) / 13,669 (299) |
+| 0.0.480 a1 / b1 | 1 | 14.11 / 14.12 | 1,840 / 1,832 | 130.4 / 129.7 | 182 / 153 | 164 / 177 | 5,107 (268) / 4,635 (259) |
+
+- **The cut, on the GPU thread:**
+  - r_nat_dir (+ r_nat_chain) 435 -> ~310 ms a window (-29 %);
+  - the recording's native draws 650 -> 530 ms. By part (d0 -> d1): the joins 197 -> 87, the records' assembly
+    149 -> 77, the fold 55 -> 88 (the payloads' cache misses now land there), the batcher and new commands 167 -> 203
+    (the indices' memcpy into the ring);
+  - **GPU thread ms a picture -4.5 %** (135.9 -> 129.8).
+- **Pictures/s +3.6 %** (13.59 -> 14.09; both pairs agree, and 0.0.480's pair the same).
+- **The GPU thread stays ~92 % busy** (1,825-1,850 ms a window either way): it is still the limit. The time saved
+  becomes more pictures, not idle time.
+- With natbjoin=1, ~1,220 chains (10,600 packets) a window are drawn joined, in ~3,220 draws. ~170 entries are made a
+  window (chains kept anew after natone refused them); none was refused for room or form.
+- Every run reached frame 10,100 with 0 bad DMA sends.
+- 0.0.480 is the first build. 0.0.481 adds the id kept across same-entry keeps and the prefetches: r_nat_chain
+  164-177 -> 149-156 ms. 0.0.48 is 0.0.481's code; one run of it with no config.txt (natbjoin=1 by default): 14.11
+  pictures/s, GPU thread 1,830 ms a window (129.7 a picture), r_nat_dir 162 + r_nat_chain 156 ms, 0 bad DMA sends.
+
+**Left (renderer B on the GPU thread).**
+- r_nat_chain's ~150 ms a window: the fold (each packet's matrices read where another core wrote them) and the indices'
+  memcpy into the ring. Drawing the indices straight from GPU memory would take the memcpy away, but it needs a
+  32-bit-index form in gxm.c / vitagl.c and a fence for the arena.
+- The packets natone still sends one by one (~470 a window: an entry gone or changed, the VU's state) still go through
+  r_nat_dir.
+- The rest of the GPU thread is the frame's vitaGL calls (r_frame) and the map's P0 ops (r_nat_dend ~270 ms, ggdrn's).
 
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
@@ -2335,7 +2421,7 @@ watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write hol
 | --- | --- | --- | --- |
 | Load a save and walk (tt_vita: save 01, Destiny Islands) | yes, frame 7,000 | title 57, Load Menu 29, field 10-19 (walking 14), field menu 20 | none seen; the pictures right |
 | World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
-| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
+| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3; 0.0.48 (natbjoin): 14.1 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
 | Gummi flight (gummi_vita) | 0.0.41: no, the app died; **0.0.45: yes**, the flight and back in Agrabah to 16,200 | world map 21-31, Select World 18, the flight 6.5 (0-30), Agrabah after it 14 | fixed: the coroutine stacks (below); the flight is slow |
 | Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below) |
 | Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |

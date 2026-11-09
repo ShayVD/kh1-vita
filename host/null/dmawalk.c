@@ -645,27 +645,63 @@ static u32 *bd_p;
 static u32 *bd_room(u32 maxqw) {
     return bd_p = kh1_dma_natref && kh1_dma_natdirect && kh1_gsq_on && kh1_pool_on ? kh1_pool_room(maxqw) : 0;
 }
+/* 2026-11-09 (natbjoin, docs/native-plan.md "Renderer B's chains joined on the GPU thread"): the op's first qword is the
+ * chain's (its packets, its slot and id, vu1.h kh1_vu1_bd_hand).  When the recorder takes chains whole (gsregs.h
+ * kh1_gs_nat_chain) and every packet is drawn in the same one PRIM (nat_sum's), the worker does each packet's PATH1
+ * mark and GS bookkeeping as before but hands the chain to the GPU thread as one recording op, not one a packet: the
+ * PRIM written by the first packet is the one in force for all, so the GS state (kh1_gs_gen) the first packet's
+ * payload would be drawn in is every packet's.  Otherwise each packet goes on as before (nat_one) */
 static void w_bdraw(const u32 *a, const u32 *d, u32 n) {
     (void)a;
-    for (; n >= 2; n -= 2, d += 8) {
-        kh1_gs_path1();
-        nat_one((const u32 *)(unsigned long)d[0], d[1], d[2], d + 4);
+    while (n >= 1) {
+        u32 np = d[0], i, ok = n >= 1 + 2 * np && np > 0 && kh1_gs_nat_chain && kh1_gs_nat_chain(0, 0, 0, 0, 0, 0, 0);
+        const u32 *r = d + 4;
+        if (n < 1 + 2 * np) return;
+        for (i = 0; ok && i < np; i++)
+            if (!(r[i * 8 + 6] >> 17 & 1) || (r[i * 8 + 6] & 0x1FFFF) != (r[6] & 0x1FFFF) ||
+                r[i * 8 + 7] >> 24 != r[7] >> 24)
+                ok = 0;
+        if (!ok) {
+            for (i = 0; i < np; i++) {
+                kh1_gs_path1();
+                nat_one((const u32 *)(unsigned long)r[i * 8], r[i * 8 + 1], r[i * 8 + 2], r + i * 8 + 4);
+            }
+        } else {
+            u32 prim = 0;
+            for (i = 0; i < np; i++) {
+                const u32 *s = r + i * 8 + 4;
+                kh1_gs_path1();
+                prim = kh1_gs_native_sum(s[2] >> 16 & 1, s[2] & 0x7FF, s[0], s[1], s[3] & 0xFFFFFF);
+                path1_packets += s[3] & 0xFFFFFF;
+                kh1_dma_nat_direct_n++;
+                if (!i) kh1_gs_nat_chain(1, prim, 0, 0, 0, 0, 0); /* the state op, as nat_direct's for the first */
+            }
+            if (!kh1_gs_nat_chain(2, prim, r[7] >> 24, r, np, d[1], d[2]))
+                for (i = 0; i < np; i++) kh1_pool_free(r[i * 8 + 2]);
+        }
+        d += (1 + 2 * np) * 4;
+        n -= 1 + 2 * np;
     }
 }
-static void bd_hand(const u32 *nqw, u32 n) {
-    static u32 r[BD_OPS][8];
+static void bd_hand(const u32 *nqw, u32 n, u32 slot, u32 id) {
+    static u32 r[1 + 2 * BD_OPS][4];
     const u32 *p = bd_p;
     u32 i;
     if (n > BD_OPS) n = BD_OPS; /* (never: vu1.c keeps no longer chain) */
+    r[0][0] = n;
+    r[0][1] = slot;
+    r[0][2] = id;
+    r[0][3] = 0;
     for (i = 0; i < n; i++) {
-        r[i][0] = (u32)(unsigned long)p;
-        r[i][1] = nqw[i];
-        r[i][2] = kh1_pool_take(nqw[i]);
-        r[i][3] = 0;
-        if (!nat_sum(p, nqw[i], r[i] + 4)) r[i][4] = r[i][5] = r[i][6] = r[i][7] = 0;
+        u32 *q = r[1 + 2 * i];
+        q[0] = (u32)(unsigned long)p;
+        q[1] = nqw[i];
+        q[2] = kh1_pool_take(nqw[i]);
+        q[3] = 0;
+        if (!nat_sum(p, nqw[i], q + 4)) q[4] = q[5] = q[6] = q[7] = 0;
         p += nqw[i] * 4;
     }
-    kh1_gsq_put(w_bdraw, 0, 0, r[0], 2 * n);
+    kh1_gsq_put(w_bdraw, 0, 0, r[0], 1 + 2 * n);
 }
 static void bd_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); }
 
