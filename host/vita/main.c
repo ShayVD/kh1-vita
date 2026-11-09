@@ -83,6 +83,9 @@
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
  *                             kept across frames in GPU memory of their own and drawn from there while the op's records
  *                             are the same (cmdbuf.c natjc); 2 also checks each kept list against the joins' (counted)
+ *       vgldirect=0           0.0.66: the native draws through glDrawElements, their attributes set a draw (as before);
+ *                             1, the default: through the vitaGL fork's vglDrawElementsPackedKH1 (one stream, the
+ *                             attributes set once, the entry's place passed with the draw)
  *       imgtrust=N            0.0.64: the GS worker's same-bytes check of an upload from the source last found the
  *                             same: a sampled check, the whole one 1 frame in N (default 8; whole for 60 frames after a
  *                             room change, a disc read or a GS store); 1 the whole check every time (gsmem.c)
@@ -1367,6 +1370,16 @@ static int watchdog(SceSize args, void *argp) {
                     f0b = kh1_natvb_noroom;
                     g0b = kh1_natvb_big;
                     x0 = kh1_vita_natvb_draws;
+                    { /* 0.0.66 (vitagl.c vgldirect) */
+                        extern int kh1_vita_vgldirect;
+                        extern u32 kh1_vita_direct_draws, kh1_vita_direct_fall;
+                        static u32 d0, f0;
+                        vlog("kh1-vita: vgldirect=%d: %u native draws by vglDrawElementsPackedKH1, %u through glDrawElements "
+                             "(the state not one stream)\n", kh1_vita_vgldirect, kh1_vita_direct_draws - d0,
+                             kh1_vita_direct_fall - f0);
+                        d0 = kh1_vita_direct_draws;
+                        f0 = kh1_vita_direct_fall;
+                    }
                 }
                 f0 = kh1_vu1_nd13_fail;
                 fu0 = kh1_vu1_nd13_fail_us;
@@ -1893,6 +1906,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
     else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */
+    else if (strcmp(line, "vgldirect") == 0) { /* 0.0.66: vitagl.c, the fork's vglDrawElementsPackedKH1 */
+        extern int kh1_vita_vgldirect;
+        kh1_vita_vgldirect = atoi(v);
+    }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);

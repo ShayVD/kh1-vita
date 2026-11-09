@@ -2533,6 +2533,25 @@ readbacks ~99; renderer B's payloads (r_nat_dir) ~630 ms. So:
 - **The GPU itself** now holds the thread ~15 % of the window: the internal resolution (Debug tab) is worth
   measuring again from this build on.
 
+### Item D, first: the native draws through the fork's packed draw (0.0.66)
+
+**What a native draw cost** (0.0.64's landscape window: vitaGL's `draw` ~314 ms for ~14,560 draws, ~22 us each, and
+the GPU thread the limit). With natvb each native draw's vertices start at another place in the arena, so:
+- vitagl.c's `attributes()` set them again for nearly every draw (`vertex attributes 12,580 set, 1,984 kept`): up to
+  11 glEnable / glDisableVertexAttribArray and 5 glVertexAttribPointer calls, each through vitaGL's checks;
+- vitaGL (SAFE_DRAW=1, STRICT_DRAW_COMPLIANCE) then took each VBO attribute as a stream of its own: one
+  sceGxmSetVertexStream an attribute, and the vertex program patched for that many streams.
+SAFE_DRAW=0 with the layout cache was tried in 0.0.40 (slower, stretched triangles) and is not used.
+
+**0.0.66.** The vitaGL fork has `vglDrawElementsPackedKH1(mode, count, type, index_offset, vertex_base)` (branch
+`kh1-fastdraw`, b583a08, on d9bf1b6): the bound program's enabled attributes from one interleaved VBO, their offsets
+inside the vertex as set with base 0; the draw passes the first vertex's byte offset and the indices' offset into the
+bound element buffer. One stream, the vertex program by its layout (the patcher cache's MRU while the layout holds),
+the fragment program, textures and uniforms as glDrawElements sets them; GL_FALSE (nothing drawn) when the state is not
+that shape. vitagl.c (config `vgldirect=`, default 1) sets the attributes once at base 0 (attrcache keeps them) and
+draws each native run with it, falling back to glDrawElements. The `vgldirect=` line counts both. Not checkable on the
+host (the host has no vitaGL): the Vita run decides; `vgldirect=0` is 0.0.65's path.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

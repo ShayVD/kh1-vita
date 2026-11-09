@@ -891,6 +891,8 @@ static Program programs[PROGRAMS];
 static u32 program_count;
 static char shader_text[KH1_SHADER_TEXT], adapted_text[KH1_SHADER_TEXT + 512];
 static GLuint ring_vbo, native_vbo, join_vbo; /* (0.0.55: join_vbo the kept joined lists, cmdbuf.c natjc) */
+int kh1_vita_vgldirect = 1;                   /* 0.0.66: config vgldirect= (the native draws by vglDrawElementsPackedKH1) */
+u32 kh1_vita_direct_draws, kh1_vita_direct_fall;
 u32 kh1_vita_natjc_mb = 8; /* (0.0.61: 4 was full in 0.0.59's landscape, ~130 ops a window found no room) */
 static u8 *ring_data;
 static GLuint compile_shader(GLenum type, const char *source) {
@@ -1778,19 +1780,32 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     vgl_natvbcheck(k, c, offset, vi, ub);
                 if (k && k->xv) {
                     GLuint ebo = k->xi32 == 2 ? join_vbo : k->xi32 ? ring_vbo : native_vbo;
-                    attributes(vi, (u32)((const u8 *)k->xv - kh1_natvb_mem),
-                               native_vbo);
-                    if (!kh1_vita_attrcache || st_ebo != ebo) {
-                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
-                        st_ebo = ebo;
+                    u32 base = (u32)((const u8 *)k->xv - kh1_natvb_mem),
+                        ioff = k->xi32 == 2 ? k->xoff : k->xi32 ? offset : (u32)((const u8 *)k->xi - kh1_natvb_mem);
+                    GLenum itype = k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
+                    int done = 0;
+                    if (kh1_vita_vgldirect) {
+                        /* 0.0.66 (the fork's vglDrawElementsPackedKH1): the attributes set once at base 0, the entry's
+                         * place passed with the draw: one stream, no attribute call a draw */
+                        attributes(vi, 0, native_vbo);
+                        if (!kh1_vita_attrcache || st_ebo != ebo) {
+                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+                            st_ebo = ebo;
+                        }
+                        done = vglDrawElementsPackedKH1(GL_TRIANGLES, c->nv, itype, ioff, base);
+                        if (done)
+                            kh1_vita_direct_draws++;
+                        else
+                            kh1_vita_direct_fall++;
                     }
-                    glDrawElements(
-                        GL_TRIANGLES, c->nv,
-                        k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
-                        (const void *)(k->xi32 == 2 ? k->xoff
-                                       : k->xi32 ? offset
-                                                 : (u32)((const u8 *)k->xi -
-                                                         kh1_natvb_mem)));
+                    if (!done) {
+                        attributes(vi, base, native_vbo);
+                        if (!kh1_vita_attrcache || st_ebo != ebo) {
+                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+                            st_ebo = ebo;
+                        }
+                        glDrawElements(GL_TRIANGLES, c->nv, itype, (const void *)ioff);
+                    }
                     kh1_vita_natvb_draws++;
                 } else {
                     /* a 32-byte vertex's ring offset is its first vertex */
