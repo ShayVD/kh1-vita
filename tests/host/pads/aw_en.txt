@@ -1,0 +1,76 @@
+# aw_en.txt (2026-11-09, playthrough sweep, worlds): Wonderland's first rooms.
+# The user's Vita3K card (saves 04-06): the load list opens on 04, two DOWNs reach 06. Run in Vita3K:
+#   PADSRC=tests/host/pads/aw_en.txt ... config.txt: pad=ux0:data/kh1/pt_pad.txt frames=12800 renderer=native fps=1
+# or on the host (KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=... KH1_HOST_FRAMES=12800).
+# aw01 (Rabbit Hole: the save point, the round room, the corridor east then north) to aw03 (Bizarre Room)
+# at ~10,690, a few steps in it, back to aw01 at ~11,400 and a walk across it. No fight: the user's
+# late-game save has no Heartless in these two rooms (the bigger part of the Bizarre Room needs the
+# shrinking bottle, which a pad route does not reach). Walk points from the host's collision dump
+# (tools/host/collmap.py; KH1_HOST_COLL).
+# From save 06 (Agrabah: Storage) as gummi_en.txt: the walk back onto the save point, the command menu's Save, the
+# Save Menu's Gummi Ship, "Board the gummi ship?" yes (to 6310). Select World opens on Agrabah (destination 8).
+# The left stick moves the destination along wm.x's node table (D_00FB6168, func_00f7c078: per node and direction
+# the next node, warp holes 21-27 included; func_00f7d0a8 reads the pad's direction bits): from Agrabah
+# up -> warp hole 22, up -> warp hole 21, right -> 4 Wonderland, down -> 5 Deep Jungle, down -> warp hole 23,
+# left -> 11 Olympus Coliseum. A visited world offers only Warp Drive: CIRCLE four times departs (the later
+# presses land in the field as attacks), and waitplayer holds the clock until the world's field has a player.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto -456 282 12
+4400 -
+4600 UP
+4610 -
+4800 CIRCLE
+4810 -
+5300 DOWN
+5310 -
+5500 DOWN
+5510 -
+5800 CIRCLE
+5810 -
+6300 CIRCLE
+6310 -
+7000 - 128 128 128 0
+7003 -
+7250 - 128 128 128 0
+7253 -
+7500 - 128 128 255 128
+7503 -
+8050 CIRCLE
+8060 -
+8350 CIRCLE
+8360 -
+8650 CIRCLE
+8660 -
+8950 CIRCLE
+8960 -
+9350 - waitplayer
+9450 - goto 700 0
+9850 - goto 1250 -100
+10250 - goto 1350 -700
+10750 - goto 1300 -1850
+10900 -
+11050 - goto 2000 0
+11250 -
+11450 - goto 1950 -250
+11850 -
+12150 - goto 700 0
+12650 -

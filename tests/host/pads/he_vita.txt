@@ -1,0 +1,142 @@
+# he_vita.txt (2026-11-09, playthrough sweep, worlds): Olympus Coliseum: the gates, the Lobby, a Coliseum match.
+# he_en.txt for the Vita's own card (saves 01, 04-07): 01, the newest, opens the load list and five DOWNs
+# (past the empty 02 / 03) reach 06, Agrabah. Edit them if the card's newest save changes. On the Vita:
+#   VITA_IP=... PAD=tests/host/pads/he_vita.txt tools/vita/hw_run.sh OUT 1800 frames=16800 renderer=native fps=1
+# he01 (Coliseum Gates; north is the world's exit to the Gummi Ship) south to he02 (Lobby) at ~10,530,
+# on to Phil (the talk object at (157, 3445), range 200: the command menu's first slot reads Talk), then
+# CIRCLE every 150 frames: Phil's cup list (its first cup), "How do you wanna go about it?" Enter
+# together, the arena he03 at ~12,300 and its seeds (Yellow Operas, Black Ballades, then Large Bodies
+# and Red Nocturnes; the presses are attacks there).
+# From save 06 (Agrabah: Storage) as gummi_en.txt: the walk back onto the save point, the command menu's Save, the
+# Save Menu's Gummi Ship, "Board the gummi ship?" yes (to 6310). Select World opens on Agrabah (destination 8).
+# The left stick moves the destination along wm.x's node table (D_00FB6168, func_00f7c078: per node and direction
+# the next node, warp holes 21-27 included; func_00f7d0a8 reads the pad's direction bits): from Agrabah
+# up -> warp hole 22, up -> warp hole 21, right -> 4 Wonderland, down -> 5 Deep Jungle, down -> warp hole 23,
+# left -> 11 Olympus Coliseum. A visited world offers only Warp Drive: CIRCLE four times departs (the later
+# presses land in the field as attacks), and waitplayer holds the clock until the world's field has a player.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto -456 282 12
+4400 -
+4600 UP
+4610 -
+4800 CIRCLE
+4810 -
+5300 DOWN
+5310 -
+5500 DOWN
+5510 -
+5800 CIRCLE
+5810 -
+6300 CIRCLE
+6310 -
+7000 - 128 128 128 0
+7003 -
+7250 - 128 128 128 0
+7253 -
+7500 - 128 128 255 128
+7503 -
+7750 - 128 128 128 255
+7753 -
+8000 - 128 128 128 255
+8003 -
+8250 - 128 128 0 128
+8253 -
+8800 CIRCLE
+8810 -
+9100 CIRCLE
+9110 -
+9400 CIRCLE
+9410 -
+9700 CIRCLE
+9710 -
+10100 - waitplayer
+10200 - goto 0 3200
+11500 - goto 157 3330
+12000 -
+12200 CIRCLE
+12204 -
+12350 CIRCLE
+12354 -
+12500 CIRCLE
+12504 -
+12650 CIRCLE
+12654 -
+12800 CIRCLE
+12804 -
+12950 CIRCLE
+12954 -
+13100 CIRCLE
+13104 -
+13250 CIRCLE
+13254 -
+13400 CIRCLE
+13404 -
+13550 CIRCLE
+13554 -
+13700 CIRCLE
+13704 -
+13850 CIRCLE
+13854 -
+14000 CIRCLE
+14004 -
+14150 CIRCLE
+14154 -
+14300 CIRCLE
+14304 -
+14450 CIRCLE
+14454 -
+14600 CIRCLE
+14604 -
+14750 CIRCLE
+14754 -
+14900 CIRCLE
+14904 -
+15050 CIRCLE
+15054 -
+15200 CIRCLE
+15204 -
+15350 CIRCLE
+15354 -
+15500 CIRCLE
+15504 -
+15650 CIRCLE
+15654 -
+15800 CIRCLE
+15804 -
+15950 CIRCLE
+15954 -
+16100 CIRCLE
+16104 -
+16250 CIRCLE
+16254 -
+16400 CIRCLE
+16404 -
+16550 CIRCLE
+16554 -
+16700 CIRCLE
+16704 -
