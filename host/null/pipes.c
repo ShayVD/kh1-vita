@@ -1104,12 +1104,13 @@ static BjSlot *bj_make(u32 slot, u32 id, const u32 *refs, u32 n) {
     for (i = 0; i < n; i++) { /* the packets: all stubs, one entry's, its indices one after another */
         const u32 *h = (const u32 *)(unsigned long)refs[i * 8], *q = h + 8;
         u32 nrec = h[1], nmat = h[2], cnt = 0;
-        if (!nrec || !nmat || nmat > KH1_NAT_MATS || h[3] != nrec * 2 || h[6] || (h[0] & 0xFFFFFF00u) != KH1_NAT_MAGIC ||
-            (i && (bj_cull(h) != cull || (h[0] & 0xFF) != (((const u32 *)(unsigned long)refs[0])[0] & 0xFF)))) {
+        if (h[6] && (h[0] & 0xFFFFFF00u) == KH1_NAT_MAGIC) continue; /* (every vertex ADC: r_native_op_in draws none) */
+        if (!nrec || !nmat || nmat > KH1_NAT_MATS || h[3] != nrec * 2 || (h[0] & 0xFFFFFF00u) != KH1_NAT_MAGIC ||
+            (cull && bj_cull(h) != (cull & ~0x80000000u)) || (h[0] & 0xFF) != (((const u32 *)(unsigned long)refs[0])[0] & 0xFF)) {
             kh1_pipes_bj_no[0]++;
             return 0;
         }
-        cull = bj_cull(h);
+        cull = bj_cull(h) | 0x80000000u; /* (the bit: a packet drawn seen) */
         for (r = 0; r < nrec; r++, q += 8) {
             if (!(q[3] & KH1_NAT_VB) || q[4] != h[12] || q[5] != h[13] + cnt * 2 || KH1_NAT_VB_SK(q[3]) != KH1_NAT_VB_SK(h[11]) ||
                 KH1_NAT_VB_HOME(q[6]) != KH1_NAT_VB_HOME(h[14])) {
@@ -1146,7 +1147,7 @@ static BjSlot *bj_make(u32 slot, u32 id, const u32 *refs, u32 n) {
         const u32 *h = (const u32 *)(unsigned long)refs[i * 8], *q = h + 8;
         u32 xv = h[12], sk = KH1_NAT_VB_SK(h[11]), home = KH1_NAT_VB_HOME(h[14]), nmat = h[2], cnt = 0, vs = bj_vs(sk);
         BjPart *g = nparts ? &pt[nparts - 1] : 0;
-        for (r = 0; r < h[1]; r++, q += 8) cnt += KH1_NAT_VB_COUNT(q[6]);
+        for (r = 0; r < h[1] && !h[6]; r++, q += 8) cnt += KH1_NAT_VB_COUNT(q[6]);
         pk[i].xv = xv;
         pk[i].xi = h[13];
         pk[i].cw = h[14];
@@ -1171,7 +1172,7 @@ static BjSlot *bj_make(u32 slot, u32 id, const u32 *refs, u32 n) {
     }
     t->nparts = nparts;
     t->ni = total;
-    t->cull = cull;
+    t->cull = cull & ~0x80000000u;
     t->bad = 0;
     bj_head += words;
     kh1_pipes_bj_made++;
@@ -1249,6 +1250,7 @@ static void bj_check(const u32 *a, const BjSlot *t, const u32 *refs) {
         const u32 *h = (const u32 *)(unsigned long)refs[i * 8], *q = h + 8;
         const BjPart *g;
         u32 vs, cnt = 0;
+        if (h[6]) continue; /* (drawn by neither) */
         for (r = 0; r < h[1]; r++) cnt += KH1_NAT_VB_COUNT(q[r * 8 + 6]);
         if (bj_cull(h) != t->cull) bad = 1, why = 1, at = i;
         if (!cnt) continue;
