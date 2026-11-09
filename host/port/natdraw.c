@@ -8,6 +8,8 @@
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 void *memset(void *, int, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
+void *malloc(__SIZE_TYPE__); /* (0.0.54: the indices' cached copy) */
+void free(void *);
 
 static f32 nf(u32 v) {
     union { u32 u; f32 f; } x;
@@ -395,8 +397,25 @@ static u32 vb_key(const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags)
 int kh1_natvb_home = 1;
 static u32 vb_home_next; /* the next entry's home: right after the last entry's matrices */
 
+/* 0.0.54 (docs/native-plan.md "Step 4, first: the joins' indices from a cached copy"; config natvbixm=): the GPU thread's
+ * joins (cmdbuf.c vb_join) read every joined run's indices to write the joined draw's 32-bit ones, and natvb's memory is
+ * uncached for the CPU: 43,000 joins a Destiny Islands landscape window cost ~405 ms of that thread.  A copy of the
+ * arena's index bytes in cached memory, at the same offsets, written as an entry is made (its indices read back once from
+ * GPU memory then: entries are made rarely, the joins every frame), lets the joins read them from there */
+int kh1_natvb_mirror = 1;
+u8 *kh1_natvb_ixm;
+static u32 ixm_bytes;
+static void vb_mirror(const KH1NatVb *e) {
+    if (!kh1_natvb_ixm || !e->ni || (u32)((const u8 *)e->ix - kh1_natvb_mem) + e->ni * 2 > ixm_bytes) return;
+    memcpy(kh1_natvb_ixm + ((const u8 *)e->ix - kh1_natvb_mem), e->ix, e->ni * 2);
+}
 void kh1_natvb_reset(void) {
     u32 i;
+    if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
+        free(kh1_natvb_ixm);
+        kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
+        ixm_bytes = kh1_natvb_ixm ? kh1_natvb_bytes : 0;
+    }
     vb_home_next = 0;
     for (i = 0; i < VB_BUCKETS; i++) vb_bucket[i] = -1;
     for (i = 0; i < VB_ENTRIES; i++) vbe[i].live = vbe[i].inmap = 0;
@@ -697,6 +716,7 @@ static void vb_learn(const u32 *src, u32 lim, u32 prog, u32 flags, const u32 *pa
     b = key & (VB_BUCKETS - 1);
     e->next = vb_bucket[b];
     vb_bucket[b] = (s32)(e - vbe);
+    vb_mirror(e); /* (0.0.54: the indices' cached copy for the GPU thread's joins) */
     e->inmap = 1;
     kh1_natvb_made++;
 }
@@ -859,6 +879,7 @@ void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, con
     b = key & (VB_BUCKETS - 1);
     e->next = vb_bucket[b];
     vb_bucket[b] = (s32)(e - vbe);
+    vb_mirror(e); /* (0.0.54: the indices' cached copy for the GPU thread's joins) */
     e->inmap = 1;
     kh1_natvb_made++;
     kh1_natvb_sk_made[fm]++;
@@ -1061,6 +1082,7 @@ void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const
     b = key & (VB_BUCKETS - 1);
     e->next = vb_bucket[b];
     vb_bucket[b] = (s32)(e - vbe);
+    vb_mirror(e); /* (0.0.54: the indices' cached copy for the GPU thread's joins) */
     e->inmap = 1;
     kh1_natvb_made++;
     kh1_natvb12_made++;
@@ -1338,6 +1360,7 @@ void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 
     b = key & (VB_BUCKETS - 1);
     e->next = vb_bucket[b];
     vb_bucket[b] = (s32)(e - vbe);
+    vb_mirror(e); /* (0.0.54: the indices' cached copy for the GPU thread's joins) */
     e->inmap = 1;
     kh1_natvb0_made++;
 }
@@ -1497,6 +1520,7 @@ void kh1_natvb3_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 
     b = key & (VB_BUCKETS - 1);
     e->next = vb_bucket[b];
     vb_bucket[b] = (s32)(e - vbe);
+    vb_mirror(e); /* (0.0.54: the indices' cached copy for the GPU thread's joins) */
     e->inmap = 1;
     kh1_natvb3_made++;
 }

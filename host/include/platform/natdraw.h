@@ -277,6 +277,10 @@ const f32 *kh1_natvb3_box_of(const KH1NatVb *e);
 int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], const u8 *fl);
 /* kh1_nat_fold for a KH1_NAT_MAP_PROG payload: the first matrix folded, the rest (fog, scroll) copied */
 void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+/* 0.0.54 (natdraw.c vb_mirror; config natvbixm=): a cached copy of the arena's index bytes at the same offsets (0 when
+ * off or not had), which the GPU thread's joins read instead of natvb's uncached memory */
+extern int kh1_natvb_mirror;
+extern u8 *kh1_natvb_ixm;
 /* the GPU memory the entries hold now, bytes */
 u32 kh1_natvb_used(void);
 /* 0.0.36: the CPU ring's bytes in use, the live entries, and why allocations found no room (GPU room, CPU room, the

@@ -70,7 +70,9 @@
  *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
  *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
- *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 24; 16 before): the
+ *       natvbixm=0            0.0.54: the GPU thread's joins read each run's indices from natvb's (uncached) memory; 1, the
+ *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror, ~16 MiB of heap)
+ *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
  *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
  *                             fogged map and the translucent layer, natvb3's entries; a cell with a batch outside the z
@@ -1211,6 +1213,13 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_cmd_natvb_far - vf0);
                     vj0 = kh1_cmd_natvb_joins;
                     vf0 = kh1_cmd_natvb_far;
+                    { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */
+                        extern u32 kh1_cmd_natvb_ixm;
+                        static u32 x0;
+                        vlog("kh1-vita: natvbixm=%d: %u index lists widened from the cached copy (%s)\n", kh1_natvb_mirror,
+                             kh1_cmd_natvb_ixm - x0, kh1_natvb_ixm ? "allocated" : "not allocated: from GPU memory");
+                        x0 = kh1_cmd_natvb_ixm;
+                    }
                     {
                         extern int kh1_cmd_natvbcheck;
                         extern u32 kh1_cmd_natvb_bad, kh1_cmd_natvb_checked, kh1_cmd_natvb_gxmbad;
@@ -1656,6 +1665,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
+    else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
@@ -1853,7 +1863,8 @@ int main(int argc, char **argv) {
     kh1_vu1_natvb13 = 2; /* 0.0.29: P13 GPU-skinned (0.0.27 / 0.0.28 A/B on the Vita: the Dive's P13 stretches ~24 -> ~27.5
                           * fps, P13 -30 to -70 %); config.txt natvb13=0 for the parse every frame */
     kh1_vu1_clock = vita_us;
-    kh1_texcache_budget = 6u << 20; /* 0.0.53: 24 MiB of texels (config texcachemb=; 16 before) */
+    kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
+                                      * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
     kh1_mc_root[0] = mc_dir;

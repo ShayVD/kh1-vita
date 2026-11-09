@@ -174,6 +174,11 @@ static void host_clock_report(void) {
                kh1_natvb3_made, kh1_grid_batches[0], kh1_grid_batches[1], kh1_grid_batches[2], kh1_grid_cells[0],
                kh1_grid_cells[1], kh1_grid_cells[2]);
     }
+    { /* 0.0.54: the joins' index lists from the cached copy (natdraw.c vb_mirror), check mode's differences */
+        extern u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad;
+        printf("kh1-host: natvbixm=%d: %u index lists from the cached copy, %u differing from GPU memory's\n", kh1_natvb_mirror,
+               kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad);
+    }
     { /* 2026-11-02: natvb's cache (natdraw.h) */
         printf("kh1-host: natvb=%d: %u hits, %u misses, %u entries made, %u whose words changed, %u dropped for room, "
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
@@ -756,6 +761,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
+        if (getenv("KH1_HOST_NATVBIXM")) kh1_natvb_mirror = atoi(getenv("KH1_HOST_NATVBIXM")); /* 0.0.54 */
         if (getenv("KH1_HOST_NATGRID3")) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(getenv("KH1_HOST_NATGRID3")); } /* 0.0.52 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */

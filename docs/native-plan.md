@@ -1957,6 +1957,28 @@ one asked again (a redecode), a held layout with new bytes (a change), a new one
 the bigger budget should take them away (and the GPU thread's texture uploads with them); if they are `changed`, the
 textures really change (then the fix is converting only what changed, step 5's second part).
 
+### Step 4, first: the joins' indices from a cached copy (0.0.54, config.txt `natvbixm=1`); the texture budget 48 MiB
+
+**The 0.0.53 log.** The landscape gained 1-2 pictures/s. Every decode there was an entry dropped for the budget
+(`decoded again`: 3-34 a window, none changed or new), the cache full at 6.0-6.1 of 6.1 M texels, newlib's heap ~80 of its
+160 MiB. The landscape's limit is now the GPU thread: 1,860-1,995 ms a window (24-30 pictures), the GS worker
+1,600-1,820, the game thread 1,630-1,790 of which 110-370 ms waiting for the worker. Of the GPU thread's ~2,000 ms, ~1,000
+are the frame's commands (vitaGL: 18,400 draws, the draw calls alone 364 ms) and ~1,000 the recording, of which **405 ms
+the joins**: 43,160 cached runs joined into the draw before, each one's indices read to write the joined draw's 32-bit
+ones, from natvb's memory, which the CPU reads uncached (~9 us a join).
+
+**What 0.0.54 does.**
+- natdraw.c `vb_mirror`: a copy of the arena's index bytes in cached memory (malloc'd at the arena's size, the same
+  offsets), written when an entry is made (its indices read back once: entries are made rarely, joined every frame).
+  cmdbuf.c `vb_index32` widens a joined run's indices from that copy (NEON, eight at a time) when it has them.
+  `natvbixm=2` (check mode) also reads GPU memory's and counts any difference.
+- The texture cache's budget 48 MiB (12 M texels); `texcachemb=` as before.
+- Checked on the host in the room (the jump, `KH1_HOST_TRACE=5` with the native renderer, `KH1_HOST_NATVBIXM=2`, to frame
+  7,000): 924,305 index lists widened from the copy, 0 differing from GPU memory's; the same render passes and commands
+  as before (25,376 / 1,161,862).
+- (0.0.40 had tried vitaGL's own layout cache, `HAVE_VERTEX_LAYOUT_CACHE`: the draws got slower, ~29 us against ~20.5,
+  with stretched triangles; vitaGL's per-draw cost needs its own path, step 4's next part.)
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

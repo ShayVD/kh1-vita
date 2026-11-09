@@ -543,9 +543,34 @@ u32 kh1_cmd_natvb_far; /* runs not joined for that, or for an entry before the d
  * indices */
 int kh1_cmd_natvbbulk = 1;
 #define VB_BULK 512
+u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad; /* 0.0.54: index lists from the cached copy; check mode's differing */
 static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
     u16 t[VB_BULK];
     u32 i, k, j;
+    /* 0.0.54 (natdraw.c vb_mirror): the indices from their cached copy when there is one, widened where they are */
+    if (kh1_natvb_ixm && (const u8 *)xi >= kh1_natvb_mem && (const u8 *)xi < kh1_natvb_mem + kh1_natvb_bytes) {
+        const u16 *m = (const u16 *)(const void *)(kh1_natvb_ixm + ((const u8 *)xi - kh1_natvb_mem));
+        i = 0;
+#if defined(__ARM_NEON)
+        {
+            uint32x4_t bv = vdupq_n_u32(b);
+            for (; i + 8 <= n; i += 8) {
+                uint16x8_t h = vld1q_u16(m + i);
+                vst1q_u32(o + i, vaddw_u16(bv, vget_low_u16(h)));
+                vst1q_u32(o + i + 4, vaddw_u16(bv, vget_high_u16(h)));
+            }
+        }
+#endif
+        for (; i < n; i++) o[i] = b + m[i];
+        kh1_cmd_natvb_ixm++;
+        if (kh1_natvb_mirror == 2) /* (check mode: the copy against GPU memory's indices) */
+            for (i = 0; i < n; i++)
+                if (o[i] != b + xi[i]) {
+                    kh1_cmd_natvb_ixm_bad++;
+                    break;
+                }
+        return;
+    }
     if (!kh1_cmd_natvbbulk) {
         for (i = 0; i < n; i++) o[i] = b + xi[i];
         return;
