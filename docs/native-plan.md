@@ -2022,6 +2022,34 @@ E. **The game's own code (stage 9 continued)**: ~630 ms a window; pcprof on the 
 E alongside. A + B: the landscape from ~13 to ~20-24 pictures/s; with C and D, 27-30. The lighter views (22-25/s now) reach
 30 with A alone.
 
+### The landscape plan against what was merged (2026-11-09, eb6d9be and feat/cutscene-skip)
+
+**eb6d9be (feat/playthrough-trackc into this branch)** adds no renderer or game-thread code: build_vpk.py reads wm.x /
+gb.x for the en flow's Gummi programs (the ptbr flow had them already), pad routes for the Vita's card and the
+playthrough tables. Nothing in it makes the landscape cheaper, so A-E above stand. What it adds to the plan:
+
+- **Evidence that A is not a Destiny Islands fix only.** The 0.0.41 hardware sweep has Traverse Town's field at 12
+  pictures/s with ~1.8 s of each 2 s window in the DMA walks, the same game-thread shape as the landscape (its grids
+  and renderer B). A's per-cell draw goes to every room's map; it stays first.
+- **A save-loaded measuring route.** tt_vita.txt loads the card's save 01 (Destiny Islands' Seaside Shack) and walks
+  with the camera turned: a second Destiny Islands measurement through the game's own load, beside the Dive's room
+  through the jump (0.0.41: field 10-19, walking 14).
+- **A constraint on B.** The field menu's noise fix it proposes (a GS store from a GPU target flushes the frame's
+  recording to the store and reads the target back) needs to drain both of B's stages, recording and submit; B
+  keeps a "flush to here" call for it.
+
+**feat/cutscene-skip (4 commits, not merged here yet)**: START in an event sets D_0037A378 bit 0, Final Mix's own skip
+run (the script runs to its end at a frame time of 128, its windows, voices and effects left out), and frees the
+message windows' bookkeeping (func_001caae0) when the run ends. No speed for the landscape, but:
+
+- **The Destiny Islands start.** The jump (0.0.48-0.0.50) restores a saved image inside the opening event and leaves
+  the event mode on (black bars, no control). With the skip run, the debug start can be di_start.txt from New Game
+  with the events skipped: the game's own state, the room reached in seconds, no image restore. That replaces the
+  jump once merged (the jump's fix is set aside until then).
+- **Merge cost.** Both branches touch host/vita/menu.c, pad.c, main.c and host/port/movie.c, and both define
+  `kh1_movie_skip` (here an int switch with kh1_movie_skip_now(); there a function ending a script movie): one name
+  goes when the two meet. Its "Skip cutscenes" row and this branch's "Skip movies" row become one Debug-tab row.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
