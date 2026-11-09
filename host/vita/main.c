@@ -52,7 +52,14 @@
  *                             work as one more recording op on the GPU frame's thread; the GS worker only copies GS
  *                             memory and the frame's texels for it (host/null/pipes.c kh1_pipes_rq_frame); 0 keeps
  *                             the passes on the worker, as before
- *       gsstrip=N             session 151: 1 (the default, with recq=1) hands the VU1 programs' strips to the recorder
+ *       recthread=N           2026-11-09 (docs/native-plan.md "Item B"): 1 (the default, with recq=1) runs the recording
+ *                             queue on a thread of its own on core reccore=, and the frame op posts the frame's submit
+ *                             (vitaGL, the GPU frame's work) to the GPU frame's thread on the third core, so the next
+ *                             frame is recorded while this one is submitted; 0 both in series on the third core, as
+ *                             before.  The watchdog's `rec/submit` line gives each stage's ms a window
+ *       reccore=N             2026-11-09: the recording thread's core, 3 (the default: the fourth core, which the sound
+ *                             and the log's threads share at higher priorities; any core when it is refused) or 0-2
+ *       gsstrip=N           session 151: 1 (the default, with recq=1) hands the VU1 programs' strips to the recorder
  *                             whole (host/null/gsregs.c's kh1_gs_strip_hook): one op a strip, each vertex turned
  *                             into the GPU's form once; 0 one op a triangle, as before
  *       renderer=native       the native renderer (docs/native-renderer.md): P18's runs (Sora) are not run on the CPU
@@ -368,6 +375,11 @@ static int use_gpuq = 1; /* session 142: config.txt's gpuq= */
 static int late_wait;    /* session 145: config.txt's latewait= */
 #define CATCH_UP 4 /* session 149: the vblanks late frames may still make up (kh1_host_vblank) */
 static int use_recq = 1; /* session 146: config.txt's recq= */
+/* 2026-11-09 (docs/native-plan.md "Item B"): config.txt's recthread=1 (the default) runs the recording queue on a thread
+ * of its own, on core reccore= (3, the default: the fourth core's SCE_KERNEL_CPU_MASK_SYSTEM, below the sound threads'
+ * and the log's priorities), the GPU frame's thread on the third core left the submits; 0 the recording and the
+ * submits on the third core in series, as before */
+static int use_recthread = 1, rec_core = 3;
 extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's recframe= (host/null/pipes.c) */
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
 static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
@@ -1445,8 +1457,28 @@ static int watchdog(SceSize args, void *argp) {
                      "copied\n", (kh1_gpuq_us_busy - qbusy0) / 1000, (kh1_gpuq_us_wait - qwait0) / 1000,
                      kh1_gpuq_waits - qwaits0, kh1_gsmem_snap_pages - qpages0);
             if (kh1_recq_on) /* session 146: the recording on the GPU frame's thread (the `cpu:` line's is then 0) */
-                vlog("kh1-vita: recording: %u ms on the gpu thread; the GS worker waited %u ms for it (%u waits)\n",
-                     (kh1_recq_us_busy - rbusy0) / 1000, (kh1_recq_us_wait - rwait0) / 1000, kh1_recq_waits - rwaits0);
+                vlog("kh1-vita: recording: %u ms on the %s thread; the GS worker waited %u ms for it (%u waits)\n",
+                     (kh1_recq_us_busy - rbusy0) / 1000, kh1_recq_thread ? "rec" : "gpu", (kh1_recq_us_wait - rwait0) / 1000, kh1_recq_waits - rwaits0);
+            if (kh1_recq_on) { /* 2026-11-09 (item B): the GPU frame's two stages, recording and submit, a window */
+                extern volatile u32 kh1_pipes_sub_us, kh1_pipes_sub_n, kh1_pipes_sub_wait_us, kh1_pipes_cp_wait_us,
+                    kh1_pipes_sub_copy_us;
+                static u32 s0[5];
+                u32 su = kh1_pipes_sub_us - s0[0], sn = kh1_pipes_sub_n - s0[1], sw = kh1_pipes_sub_wait_us - s0[2],
+                    cw = kh1_pipes_cp_wait_us - s0[3], sc = kh1_pipes_sub_copy_us - s0[4], rb = kh1_recq_us_busy - rbusy0;
+                /* the recording thread's busy time holds its waits for the submit (recthread=1) or the submits
+                 * themselves (recthread=0: the hook runs inside the frame op) */
+                u32 rr = kh1_recq_thread ? (rb > sw ? rb - sw : 0) : (rb > su ? rb - su : 0);
+                s0[0] += su;
+                s0[1] += sn;
+                s0[2] += sw;
+                s0[3] += cw;
+                s0[4] += sc;
+                vlog("kh1-vita: rec/submit (recthread=%d): recording %u ms%s (%u of it copying the frame for the submit), "
+                     "submit %u ms (%u frames) on the gpu thread; the recording waited %u ms for the submit before, the GS "
+                     "worker %u ms for the submits (its frame copies)\n", kh1_recq_thread, rr / 1000,
+                     kh1_recq_thread ? " on its own thread" : " on the gpu thread", sc / 1000, su / 1000, sn, sw / 1000,
+                     cw / 1000);
+            }
             if (kh1_recq_on) { /* 2026-11-03: that recording by op function (1 op in 8 timed, as the gs worker ops) */
                 u32 fn[KH1_GSQ_OPS], us[KH1_GSQ_OPS], nn[KH1_GSQ_OPS];
                 char ob[400];
@@ -1719,6 +1751,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "latewait") == 0) late_wait = atoi(v);
     else if (strcmp(line, "recq") == 0) use_recq = atoi(v);
     else if (strcmp(line, "recframe") == 0) kh1_pipes_rq_frame = atoi(v);
+    else if (strcmp(line, "recthread") == 0) use_recthread = atoi(v);
+    else if (strcmp(line, "reccore") == 0) rec_core = atoi(v);
     else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
     else if (strcmp(line, "movies") == 0) kh1_vita_movies = atoi(v); /* movie.c: the movies from the disc image, 0 the stub */
@@ -1938,13 +1972,24 @@ int main(int argc, char **argv) {
                 vlog("kh1-vita: the frame's GPU work: %s\n", kh1_pipes_snap ? "a thread on the third core" : "the GS worker (no thread)");
                 /* session 146: the recording on that thread too (a kick's own time is then not timed: two clock
                  * reads a kick, ~3,000 kicks a drawn frame in the Dive, were a share of the worker's time) */
-                if (kh1_pipes_snap && use_recq && kh1_recq_start(2u << 20) == 0) {
-                    kh1_gs_prim_hook = kh1_pipes_prim;
-                    if (use_gsstrip) kh1_gs_strip_hook = kh1_pipes_strip;
+                if (kh1_pipes_snap && use_recq) {
+                    static const u32 rmasks[4] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1,
+                                                   SCE_KERNEL_CPU_MASK_USER_2, SCE_KERNEL_CPU_MASK_SYSTEM };
+                    u32 rm = rmasks[rec_core >= 0 && rec_core <= 3 ? rec_core : 3];
+                    if ((use_recthread ? kh1_recq_start_thread(2u << 20, rm) : kh1_recq_start(2u << 20)) == 0) {
+                        kh1_gs_prim_hook = kh1_pipes_prim;
+                        if (use_gsstrip) kh1_gs_strip_hook = kh1_pipes_strip;
+                    }
                 }
-                vlog("kh1-vita: the recording: %s%s%s\n", kh1_recq_on ? "on the GPU frame's thread" : "the GS worker's",
-                     kh1_gs_strip_hook ? ", the VU1 strips whole" : "",
+                vlog("kh1-vita: the recording: %s%s%s\n", kh1_recq_thread ? "a thread of its own" : kh1_recq_on ? "on the GPU frame's thread"
+                     : "the GS worker's", kh1_gs_strip_hook ? ", the VU1 strips whole" : "",
                      kh1_recq_on && kh1_pipes_rq_frame ? ", the frame op's passes there too (recframe=1)" : "");
+                if (kh1_recq_on && !kh1_recq_thread)
+                    vlog("kh1-vita: recthread=%d: the recording and the frame's submit in series on the third core%s\n",
+                         use_recthread, use_recthread ? " (no recording thread could be made)" : "");
+                else if (kh1_recq_on)
+                    vlog("kh1-vita: recthread=1: the recording on its own thread (%s%d), the frame's submit on the third "
+                         "core\n", kh1_recq_mask ? "reccore=" : "any core, refused by core ", rec_core);
             }
             if (r == 0 && kh1_vita_dmaasync) { /* 0.0.19: the DMA sends' walks (VIF1, VU1) on a walker thread */
                 static const u32 masks[4] = { SCE_KERNEL_CPU_MASK_USER_0, SCE_KERNEL_CPU_MASK_USER_1,
@@ -1955,6 +2000,8 @@ int main(int argc, char **argv) {
                  * mixer above the walker on core 3, the walker ~1.8 s busy a window) */
                 if (w == 0 && (int)c == kh1_vita_snd_core) kh1_vita_snd_core = c ? 0 : -1;
                 else if (w == 0 && c == 3 && !snd_core_set) kh1_vita_snd_core = 0;
+                if (w == 0 && kh1_recq_thread && kh1_recq_mask && (int)c == rec_core) /* item B */
+                    vlog("kh1-vita: dmaasync: the walker shares core %u with the recording thread (reccore=%d)\n", c, rec_core);
                 if (w == 0)
                     vlog("kh1-vita: dmaasync=%d: the sends walked on a thread on core %u%s; sndcore=%d\n", kh1_vita_dmaasync, c,
                          kh1_vita_dmaasync == 2 ? ", up to a frame behind the game" : ", each frame waited for",

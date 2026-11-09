@@ -5,7 +5,8 @@
  * return only once everything put has run.  2026-11-01: the pool (kh1_pool_*, natref) in the native payloads' pipeline:
  * the producer writes payloads into a small pool and puts references to the worker, the worker hands each on to the
  * recording queue, whose op checks the payload in place and frees the pool to its end (so the producer's waits for
- * room depend on the worker publishing the recording queue before it sleeps).  Not part of the PS2 build. */
+ * room depend on the worker publishing the recording queue before it sleeps).  `gsqueue_test thread`: the same with the
+ * recording queue on its own thread (item B), its ops posting the jobs.  Not part of the PS2 build. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -46,6 +47,21 @@ static void job(const u32 *a, const u32 *d, u32 nqw) {
     jobs_run++;
 }
 
+/* 2026-11-09 (item B, `gsqueue_test thread`): the recording queue on its own thread (kh1_recq_start_thread), which
+ * posts the jobs itself as pipes.c's frame op posts the frame's submit: a recording op waits for the jobs before (as the
+ * frame op waits for the submit before), then posts one; kh1_recq_drain must return only once every op put and every
+ * job they posted has run */
+static int thread_mode;
+static volatile u32 jobs_posted, job_overlap;
+static void post(const u32 *a, const u32 *d, u32 nqw) {
+    (void)d;
+    (void)nqw;
+    kh1_gpuq_wait();
+    if (jobs_run != jobs_posted) job_overlap++; /* the wait returned with a job still to run */
+    jobs_posted++;
+    kh1_gpuq_put(job, a, 1);
+}
+
 static u32 buf[1 << 16];
 
 /* 2026-11-02: a wait that never returns ends the test (the stale-position waits below) */
@@ -69,7 +85,10 @@ static void put_ops(int q, u32 n, u32 *words) {
             else kh1_gsq_put(op, args, 2, buf, nq);
             *words += nq * 4;
         }
-        if (q && rnd() % 16 == 0) kh1_gpuq_put(job, args, 1);
+        if (q && rnd() % 16 == 0) {
+            if (thread_mode) kh1_recq_put(post, args, 1, 0, 0);
+            else kh1_gpuq_put(job, args, 1);
+        }
         seq++;
     }
 }
@@ -109,15 +128,25 @@ static u32 put_pool(u32 n) {
     return qw;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     u32 w0 = 0, w1 = 0, fails = 0;
-    if (kh1_gsq_start(1u << 16) || kh1_gpuq_start() || kh1_recq_start(1u << 16)) {
+    thread_mode = argc > 1 && argv[1][0] == 't';
+    if (kh1_gsq_start(1u << 16) || kh1_gpuq_start() ||
+        (thread_mode ? kh1_recq_start_thread(1u << 16, 0) : kh1_recq_start(1u << 16)) || thread_mode != kh1_recq_thread) {
         printf("gsqueue_test: no threads\n");
         return 1;
     }
     put_ops(0, 20000, &w0);
     kh1_gsq_sync();
     put_ops(1, 20000, &w1);
+    if (thread_mode) {
+        kh1_recq_drain();
+        if (jobs_run != jobs_posted || !jobs_posted || job_overlap) {
+            printf("gsqueue_test: the recording thread's jobs: %u run of %u posted after the drain, %u waits returned early\n",
+                   jobs_run, jobs_posted, job_overlap);
+            fails++;
+        }
+    }
     kh1_recq_sync();
     kh1_gpuq_wait();
     if (seen[0].bad || seen[0].words != w0 || seen[0].next != 20000) {
@@ -165,7 +194,7 @@ int main(void) {
             fails++;
         }
     }
-    printf("gsqueue_test: %s (%u + %u words through the two queues, %u jobs between)\n", fails ? "FAILED" : "ok", w0, w1,
-           jobs_run);
+    printf("gsqueue_test: %s (%u + %u words through the two queues, %u jobs between%s)\n", fails ? "FAILED" : "ok", w0, w1,
+           jobs_run, thread_mode ? ", the recording queue on its own thread posting them" : "");
     return fails != 0;
 }
