@@ -508,6 +508,7 @@ static void summon(const NullPadLine *L) {
     func_0013bb60(D_002E26A0[0], L->summon);
 }
 
+void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c */
 int PlatPadRead(int socket, u8 *data) {
     const NullPadLine *L = now();
     pos_trace();
@@ -523,6 +524,10 @@ int PlatPadRead(int socket, u8 *data) {
     data[5] = L->stick[3];
     if (L->go) steer(L, data);
     if (L->summon >= 0) summon(L);
+#ifndef KH1_VITA
+    kh1_sceneskip_pad(data); /* KH1_HOST_SKIPSCENES=1: START skips a cutscene (host/port/sceneskip.c; the Vita's pad.c
+                              * calls it after this) */
+#endif
     return 6;
 }
 int PlatVibSetActParam(int socket, int psize, u8 *profile, int dsize, void *data) { return 0; }

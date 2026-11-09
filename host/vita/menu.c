@@ -15,6 +15,8 @@
  *   Frame catch-up      latewait=: on (0, frames after a late one run without waiting) or off (1); live
  *   Renderer            renderer=native or gs: needs a restart (its shaders and the recorder are set up at start)
  *   Status strip        strip=1; live
+ *   Skip cutscenes      skipscenes=1: START skips an event scene (the game's own skip run) or a script movie
+ *                       (host/port/sceneskip.c); off (0) by default; live
  *   Restart / Quit      sceAppMgrLoadExec of the app's own eboot / sceKernelExitProcess (unsaved progress is lost)
  *
  * While it is open the game thread waits here, inside its vblank (main.c), after the GS worker and the GPU
@@ -46,6 +48,7 @@ unsigned long kh1_host_frame(void);     /* main.c */
 int kh1_vita_fps_osd;         /* config.txt's fps= */
 int kh1_vita_swap_ox;         /* config.txt's swapox= (pad.c) */
 int kh1_vita_rear_touch = 1;  /* config.txt's reartouch= (pad.c) */
+extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c) */
 volatile u32 kh1_vita_pictures; /* whole pictures made (main.c's GPU frame, display.c's software present) */
 
 static int *p_wide, *p_late, *p_native, *p_strip; /* main.c's own (kh1_vita_menu_init) */
@@ -54,13 +57,14 @@ static volatile int open_; /* the menu is up (display.c draws it) */
 static int sel, dirty, swallow;
 static vita2d_pgf *font;
 
-enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_RESTART, I_QUIT, I_CLOSE, I_N };
+enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_SKIP, I_RESTART, I_QUIT, I_CLOSE, I_N };
 static const char *const names[I_N] = { "Widescreen", "Right stick camera", "Camera up / down", "FPS counter", "Swap circle / cross",
                                         "Rear touch as L2 / R2 / L3 / R3", "Volume", "Frame catch-up", "Renderer",
-                                        "Status strip", "Restart game", "Quit game", "Close" };
+                                        "Status strip", "Skip cutscenes", "Restart game", "Quit game", "Close" };
 
 /* config.txt's keys the menu writes (the menu's own and main.c's it changes); widescreen= is wide='s other name */
-static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "renderer", "strip" };
+static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "renderer", "strip",
+                                    "skipscenes" };
 #define NKEYS (int)(sizeof keys / sizeof keys[0])
 
 void kh1_vita_menu_init(int *wide, int *late_wait, int *native, int *strip, int gpu_on) {
@@ -79,6 +83,7 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     else if (strcmp(k, "rcaminv") == 0) kh1_vita_rcam_inv = atoi(v);
     else if (strcmp(k, "swapox") == 0) kh1_vita_swap_ox = atoi(v);
     else if (strcmp(k, "reartouch") == 0) kh1_vita_rear_touch = atoi(v);
+    else if (strcmp(k, "skipscenes") == 0) kh1_skip_scenes = atoi(v) != 0;
     else if (strcmp(k, "volume") == 0) {
         kh1_vita_volume = atoi(v);
         if (kh1_vita_volume < 0) kh1_vita_volume = 0;
@@ -98,7 +103,8 @@ static void value_of(int k, char *b, int n) {
     case 6: snprintf(b, n, "%d", kh1_vita_volume); break;
     case 7: snprintf(b, n, "%d", *p_late); break;
     case 8: snprintf(b, n, "%s", *p_native ? "native" : "gs"); break;
-    default: snprintf(b, n, "%d", *p_strip); break;
+    case 9: snprintf(b, n, "%d", *p_strip); break;
+    default: snprintf(b, n, "%d", kh1_skip_scenes); break;
     }
 }
 
@@ -182,6 +188,7 @@ static void change(int i, int dir) {
         *p_strip = !*p_strip;
         kh1_vita_display_mode(*p_wide, *p_strip);
         break;
+    case I_SKIP: kh1_skip_scenes = !kh1_skip_scenes; break;
     case I_RESTART:
         if (dirty) save();
         kh1_vita_log("kh1-vita: menu: restart\n");
@@ -214,6 +221,7 @@ static const char *shown_value(int i, char *b, int n) {
         snprintf(b, n, "%s%s", *p_native ? "Native" : "GS path", *p_native != native_at_start ? " (after restart)" : "");
         return b;
     case I_STRIP: return *p_strip ? "On" : "Off";
+    case I_SKIP: return kh1_skip_scenes ? "START skips" : "Off";
     case I_RESTART: return *p_native != native_at_start ? "Applies the renderer" : "Unsaved progress is lost";
     case I_QUIT: return "Unsaved progress is lost";
     default: return "Start / Triangle";
