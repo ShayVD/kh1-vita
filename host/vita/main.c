@@ -91,6 +91,8 @@
  *                             planes this frame walked)
  *       natgridmerge=0        0.0.59: each replayed P2 / P3 map cell hands its texture packets and its run on (as before);
  *                             1, the default: a cell whose texture packets are the run before's joins that run (natgrid.c)
+ *       natgridhash=N         0.0.62: a replayed map cell's sampled hash one frame in N (default 8; every frame for 60
+ *                             frames after a room change or a disc read); 1 every frame, as before (natgrid.c)
  *       natgridpld=0          0.0.61: no prefetch hints in a replayed map cell's checks (natgrid.c); 1 the default
  *       natgridpin=0          0.0.51: every replayed map cell's batches looked up and hashed each time (as before); 1, the
  *                             default: a cell's entries kept by pointer and checked by their numbers (natgrid.c); 2
@@ -1021,7 +1023,11 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_natgrid_pinmade - pm0, kh1_natgrid_pinbad - pb0, kh1_natgrid_hidden - hd0);
                     hd0 = kh1_natgrid_hidden;
                     { /* 0.0.59 (natgrid.c natgridmerge, the replay's parts) */
-                        static u32 mc0, md0, mr0, u0[3];
+                        static u32 mc0, md0, mr0, u0[3], hd0, hs0;
+                        vlog("kh1-vita: natgridhash=%d: %u cell hashes taken, %u left out\n", kh1_natgrid_hashn,
+                             kh1_natgrid_hashdone - hd0, kh1_natgrid_hashskip - hs0);
+                        hd0 = kh1_natgrid_hashdone;
+                        hs0 = kh1_natgrid_hashskip;
                         vlog("kh1-vita: natgridpld=%d natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not "
                              "handed again, %u runs; the replay's parts: checks ~%u ms, hand-offs ~%u ms (1 cell in 4 timed, "
                              "x4), flushes and runs %u ms\n", kh1_natgrid_pld, kh1_natgrid_merge, kh1_natgrid_mcells - mc0,
@@ -1812,6 +1818,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natgridpin") == 0) kh1_natgrid_pin = atoi(v);   /* 0.0.51, natgrid.h */
     else if (strcmp(line, "natgridmerge") == 0) kh1_natgrid_merge = atoi(v); /* 0.0.59, natgrid.h */
     else if (strcmp(line, "natgridpld") == 0) kh1_natgrid_pld = atoi(v);     /* 0.0.61, natgrid.h */
+    else if (strcmp(line, "natgridhash") == 0) kh1_natgrid_hashn = atoi(v);  /* 0.0.62, natgrid.h */
     else if (strcmp(line, "texcachemb") == 0) { /* 0.0.53: the texture cache's budget, MiB (4 bytes a texel) */
         int mb = atoi(v);
         if (mb >= 4 && mb <= 96) kh1_texcache_budget = (u32)mb << 18;

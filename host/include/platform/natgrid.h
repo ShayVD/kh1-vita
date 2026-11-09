@@ -82,6 +82,11 @@ extern u32 kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns;
 extern u32 kh1_natgrid_us[3];
 /* 0.0.61 (natgrid.c; config natgridpld=, host KH1_HOST_NATGRIDPLD): 1 (the default) prefetch hints in a cell's checks */
 extern int kh1_natgrid_pld;
+/* 0.0.62 (natgrid.c; config natgridhash=N, host KH1_HOST_NATGRIDHASH): a replayed cell's sampled hash one frame in N
+ * (8 by default; every frame for 60 frames after a room change or a disc read, and until a cell has been hashed once);
+ * 1 every frame.  Hashes taken, hashes left out */
+extern int kh1_natgrid_hashn;
+extern u32 kh1_natgrid_hashdone, kh1_natgrid_hashskip;
 /* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
  * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
  * written over (the GS worker, which reads them by reference, done with them) */

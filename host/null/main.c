@@ -296,6 +296,8 @@ static void host_clock_report(void) {
                "their pins, %u pinned, %u differing in check mode; %u P2 / P3 cells walked for the z planes\n", kh1_natgrid,
                kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin,
                kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad, kh1_natgrid_hidden);
+        printf("kh1-host: natgridhash=%d: %u cell hashes taken, %u left out\n", kh1_natgrid_hashn, kh1_natgrid_hashdone,
+               kh1_natgrid_hashskip);
         printf("kh1-host: natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not handed again, "
                "%u runs; the replay's parts: checks ~%u ms, hand-offs ~%u ms (x4), flushes and runs %u ms\n", kh1_natgrid_merge,
                kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns, kh1_natgrid_us[0] * 4 / 1000,
@@ -911,6 +913,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
         if (getenv("KH1_HOST_NATGRIDMERGE")) kh1_natgrid_merge = atoi(getenv("KH1_HOST_NATGRIDMERGE")); /* 0.0.59 */
         if (getenv("KH1_HOST_NATGRIDPLD")) kh1_natgrid_pld = atoi(getenv("KH1_HOST_NATGRIDPLD")); /* 0.0.61 */
+        if (getenv("KH1_HOST_NATGRIDHASH")) kh1_natgrid_hashn = atoi(getenv("KH1_HOST_NATGRIDHASH")); /* 0.0.62 */
         if (getenv("KH1_HOST_NATVBIXM")) kh1_natvb_mirror = atoi(getenv("KH1_HOST_NATVBIXM")); /* 0.0.54 */
         if (getenv("KH1_HOST_NATGRID3")) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(getenv("KH1_HOST_NATGRID3")); } /* 0.0.52 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */

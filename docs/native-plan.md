@@ -2431,6 +2431,29 @@ packet's words. Hints only: the words read and the answers are the same. natjc's
 3. GS worker: the image stream (item C's worker side: `gs blocks` ~480 ms, 3,800 of 3,900 pieces the same bytes).
 4. Item B again once the three are near 33 ms, with the fixes listed under "A and B on the Vita".
 
+### Item A, fourth: the cells' hash one frame in eight (0.0.62)
+
+**0.0.60 / 0.0.61 on the Vita** (the user's runs; landscape bin 280-400 P3 cells a picture, ms a picture):
+
+| build | heavy windows | game | GS worker | GPU thread | walks | grid P0 / P3 |
+|---|---|---|---|---|---|---|
+| 0.0.60 (main merged) | 16.5 pictures/s | 55.0 | 49.0 | 57.3 | 34.6 | 11.8 / 7.2 |
+| 0.0.61 (natgridpld) | 17.7 pictures/s | 51.1 | 49.2 | 54.6 | 29.4 | 8.4 / 6.7 |
+
+natgridpld took the grid's P0 ~3.4 ms a picture down; the checks' worst windows ~390 -> ~300 ms. The three threads are
+at ~49-55 ms a picture; the GPU thread is the highest again.
+
+**0.0.62 (natgrid.c, config `natgridhash=N`, host `KH1_HOST_NATGRIDHASH`; default 8).** A replayed cell's sampled hash
+(the only check of the cell's words: its batches' entries are pinned and not hashed again) is taken one frame in N, the
+cells in turn ((frame + the cell's slot) % N). Every frame, as before, for 60 frames after a room change
+(host/null/room.c's count) or a disc read (main.c's count), and for a cell not yet found as recorded. The texture
+packets' words and the pinned entries are still checked every replay. The risk: map words changed in place while the
+game reads nothing and stays in its room would draw as they were for up to N - 1 frames; `natgridhash=1` is the old
+rule. The `natgridhash=` line counts the hashes taken and left out.
+
+**Also in 0.0.62:** the Debug tab's "3D internal resolution" (config.txt `rscale=`, from the next boot): Current, SD
+448p (the PS2's rows, rscale 1), qHD 544p (the Vita's screen), HD 720p. docs/vita-build.md has the row.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

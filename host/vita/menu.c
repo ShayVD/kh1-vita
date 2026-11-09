@@ -57,6 +57,16 @@ unsigned long kh1_host_frame(void);     /* main.c */
 int kh1_vita_fps_osd;         /* config.txt's fps= */
 int kh1_vita_di_start;        /* 0.0.46: config.txt's distart= (main.c di_start) */
 static int di_start_at_boot = -1;
+/* 0.0.62: the Debug tab's 3D internal resolution, config.txt's rscale= (main.c; pipes.c kh1_render_scale: the 3D, display
+ * and Z-as-colour targets' size against the PS2's 448 rows), from the next boot: the targets are made at the boot's.
+ * 0 keeps the boot's value; SD the PS2's 448 rows (rscale 1), qHD the Vita screen's 544, HD 720 */
+extern f32 kh1_render_scale;
+#define RES_N 4
+static const char *const res_names[RES_N] = { "Current", "SD 448p (PS2)", "qHD 544p (Vita screen)", "HD 720p" };
+static const f32 res_vals[RES_N] = { 0.0f, 1.0f, 544.0f / 448.0f, 720.0f / 448.0f };
+static int res_pick;
+static f32 res_boot = 1.0f;
+static f32 res_scale(void) { return res_pick ? res_vals[res_pick] : res_boot; }
 int kh1_vita_swap_ox;         /* config.txt's swapox= (pad.c) */
 int kh1_vita_rear_touch = 1;  /* config.txt's reartouch= (pad.c) */
 extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c) */
@@ -68,12 +78,13 @@ static volatile int open_; /* the menu is up (display.c draws it) */
 static int sel, dirty, swallow;
 static vita2d_pgf *font;
 
-enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_SKIPMOV, I_SKIP, I_DISTART, I_RESTART,
-       I_QUIT, I_CLOSE, I_N };
+enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_SKIPMOV, I_SKIP, I_DISTART, I_RES,
+       I_RESTART, I_QUIT, I_CLOSE, I_N };
 static const char *const names[I_N] = { "Widescreen", "Right stick camera", "Camera up / down", "FPS counter", "Swap circle / cross",
                                         "Rear touch as L2 / R2 / L3 / R3", "Volume", "Frame catch-up", "Renderer",
                                         "Status strip", "Skip movies (CGs)", "Skip cutscenes (START)",
-                                        "Destiny Islands: debug choice scenario", "Restart game", "Quit game", "Close" };
+                                        "Destiny Islands: debug choice scenario", "3D internal resolution", "Restart game",
+                                        "Quit game", "Close" };
 /* an item's value changes with left / right (the rest are actions) */
 #define I_VALUE(i) ((i) < I_RESTART)
 
@@ -82,7 +93,7 @@ enum { T_MAIN, T_DEBUG, T_N };
 static const char *const tab_names[T_N] = { "Main", "Debug" };
 static const signed char tab_rows[T_N][I_N + 1] = {
     { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_RESTART, I_QUIT, I_CLOSE, -1 },
-    { I_SKIPMOV, I_SKIP, I_DISTART, I_RESTART, I_CLOSE, -1 },
+    { I_SKIPMOV, I_SKIP, I_DISTART, I_RES, I_RESTART, I_CLOSE, -1 },
 };
 static int tab, tab_sel[T_N];
 static int rows_of(int t) {
@@ -93,7 +104,7 @@ static int rows_of(int t) {
 
 /* config.txt's keys the menu writes (the menu's own and main.c's it changes); widescreen= is wide='s other name */
 static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "renderer", "strip",
-                                    "skipmovies", "distart", "skipscenes" };
+                                    "skipmovies", "distart", "skipscenes", "rscale" };
 #define NKEYS (int)(sizeof keys / sizeof keys[0])
 
 void kh1_vita_menu_init(int *wide, int *late_wait, int *native, int *strip, int gpu_on) {
@@ -103,6 +114,7 @@ void kh1_vita_menu_init(int *wide, int *late_wait, int *native, int *strip, int 
     p_strip = strip;
     gpu = gpu_on;
     native_at_start = *native;
+    res_boot = kh1_render_scale; /* (0.0.62: main.c read rscale= before this) */
     if (kh1_vita_volume != 100) kh1_vita_audio_volume(kh1_vita_volume);
 }
 
@@ -137,7 +149,8 @@ static void value_of(int k, char *b, int n) {
     case 9: snprintf(b, n, "%d", *p_strip); break;
     case 10: snprintf(b, n, "%d", kh1_movie_skipall); break;
     case 11: snprintf(b, n, "%d", kh1_vita_di_start); break;
-    default: snprintf(b, n, "%d", kh1_skip_scenes); break;
+    case 12: snprintf(b, n, "%d", kh1_skip_scenes); break;
+    default: snprintf(b, n, "%.4f", (double)res_scale()); break;
     }
 }
 
@@ -229,6 +242,10 @@ static void change(int i, int dir) {
         kh1_movie_skipall = !kh1_movie_skipall;
         kh1_vita_log("kh1-vita: menu: skipmovies=%d\n", kh1_movie_skipall);
         break;
+    case I_RES:
+        res_pick = (res_pick + (dir < 0 ? RES_N - 1 : 1)) % RES_N;
+        kh1_vita_log("kh1-vita: menu: rscale=%.4f (%s, from the next boot)\n", (double)res_scale(), res_names[res_pick]);
+        break;
     case I_SKIP:
         kh1_skip_scenes = !kh1_skip_scenes;
         kh1_vita_log("kh1-vita: menu: skipscenes=%d\n", kh1_skip_scenes);
@@ -267,11 +284,18 @@ static const char *shown_value(int i, char *b, int n) {
     case I_STRIP: return *p_strip ? "On" : "Off";
     case I_SKIPMOV: return kh1_movie_skipall ? "On" : "Off";
     case I_SKIP: return kh1_skip_scenes ? "START skips" : "Off";
+    case I_RES:
+        if (!res_pick)
+            snprintf(b, n, "Current: %dp (rscale %.2f)", (int)(448.0f * res_boot + 0.5f), (double)res_boot);
+        else
+            snprintf(b, n, "%s%s", res_names[res_pick], res_scale() != res_boot ? " (after restart)" : "");
+        return b;
     case I_DISTART:
         if (di_start_at_boot < 0) di_start_at_boot = kh1_vita_di_start;
         return kh1_vita_di_start ? kh1_vita_di_start != di_start_at_boot ? "On (after restart)" : "On" : "Off";
     case I_RESTART:
         return *p_native != native_at_start ? "Applies the renderer"
+               : res_scale() != res_boot ? "Applies the resolution"
                : di_start_at_boot >= 0 && kh1_vita_di_start != di_start_at_boot ? "Applies the start"
                                                                                  : "Unsaved progress is lost";
     case I_QUIT: return "Unsaved progress is lost";

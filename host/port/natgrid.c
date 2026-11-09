@@ -27,6 +27,7 @@ typedef struct {
     u8 cl, wl, nb, nd;
     u8 pinned;  /* 0.0.51: its batches' entries kept by pointer (items' pe / pgen), for the lookup key below */
     u8 kind;    /* 0.0.52: its chain's (kh1_vu1_grid_kind: 0 P0's, 1 P2's, 2 P3's) */
+    u8 hok;     /* 0.0.62: its words hashed as recorded at least once since it was recorded */
     u32 key[5]; /* the chain's vf31 and F when they were pinned (kh1_vu1_grid_key) */
 } NgCell;
 typedef struct {
@@ -73,6 +74,17 @@ static NgCell *find(const u32 *data, u32 qwc) {
  * texture packet's words.  0.0.59's Vita log: the checks ~311 ms a landscape window, each sample 128 bytes from the
  * last, a cache miss of its own */
 int kh1_natgrid_pld = 1;
+/* 0.0.62 (config natgridhash=, host KH1_HOST_NATGRIDHASH; docs/native-plan.md "Item A, fourth"): a cell's words are
+ * static map data while no room changes and nothing is read from the disc.  Then each cell's sampled hash is taken one
+ * frame in N (the cells in turn: (frame + its slot) % N), not every frame; for NG_QUIET frames after a room change or a
+ * disc read, and for a cell not yet hashed since it was recorded, every frame as before.  1: every frame (0.0.61).  The
+ * texture packets' words and the pinned entries are still checked every replay */
+int kh1_natgrid_hashn = 8;
+u32 kh1_natgrid_hashdone, kh1_natgrid_hashskip;
+#define NG_QUIET 60u
+unsigned long kh1_host_frame(void);
+extern u32 kh1_room_changes;               /* host/null/room.c */
+extern unsigned int kh1_host_cd_reads;     /* main.c */
 /* one qword in eight (and the last), as natvb's sampled hash (natdraw.c vb_hash): a cell's words are static map data */
 static u32 hash_of(const u32 *d, u32 qwc) {
     u32 h0 = 0x811C9DC5u ^ qwc, h1 = 0x6A09E667u, i;
@@ -292,9 +304,24 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
     timed = kh1_vu1_clock && !(tick++ & 3);
     if (timed) t0 = kh1_vu1_clock();
     if (c->kind != (u8)kh1_vu1_grid_kind) return 0; /* (0.0.52: recorded on another chain) */
-    if (c->hash != hash_of(data, qwc)) {
-        kh1_natgrid_changed++;
-        return 0;
+    { /* 0.0.62 (natgridhash): the hash one frame in N while the game loads nothing */
+        static u32 stamp_was = ~0u, stamp_fr;
+        u32 fr = (u32)kh1_host_frame(), st = kh1_room_changes + kh1_host_cd_reads;
+        if (st != stamp_was) {
+            stamp_was = st;
+            stamp_fr = fr;
+        }
+        if (kh1_natgrid_hashn <= 1 || !c->hok || fr - stamp_fr < NG_QUIET ||
+            (fr + (u32)(c - cells)) % (u32)kh1_natgrid_hashn == 0) {
+            if (c->hash != hash_of(data, qwc)) {
+                kh1_natgrid_changed++;
+                c->hok = 0;
+                return 0;
+            }
+            c->hok = 1;
+            kh1_natgrid_hashdone++;
+        } else
+            kh1_natgrid_hashskip++;
     }
     if (!kh1_vu1_grid_ready()) {
         kh1_natgrid_notready++;
@@ -533,6 +560,7 @@ void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {
     c->nb = (u8)rec_nb;
     c->nd = (u8)(rec_nd > 255 ? 255 : rec_nd);
     c->pinned = 0;
+    c->hok = 0; /* (0.0.62: hashed every frame until a replay finds its words as recorded) */
     c->kind = (u8)kh1_vu1_grid_kind;
     kh1_natgrid_recorded++;
 }

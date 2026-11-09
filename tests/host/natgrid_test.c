@@ -19,6 +19,9 @@ int printf(const char *, ...);
 /* the VU1 side natgrid.c calls */
 int kh1_vu1_grid_rec, kh1_vu1_grid_hit;
 u32 (*kh1_vu1_clock)(void); /* (0.0.59: the replay's timers; none here) */
+unsigned long kh1_host_frame(void) { return 0; } /* (0.0.62: natgridhash: frame 0 always, so every replay hashes) */
+u32 kh1_room_changes;
+unsigned int kh1_host_cd_reads;
 const u32 *kh1_vu1_grid_w[4];
 u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
 static u32 ents[4096]; /* a batch's key: ents[id] (w[0] = &ents[id]) */
