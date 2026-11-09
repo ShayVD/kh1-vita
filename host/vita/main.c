@@ -72,6 +72,10 @@
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
  *       natvbixm=0            0.0.54: the GPU thread's joins read each run's indices from natvb's (uncached) memory; 1, the
  *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror, ~16 MiB of heap)
+ *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
+ *                             kept across frames in GPU memory of their own and drawn from there while the op's records
+ *                             are the same (cmdbuf.c natjc); 2 also checks each kept list against the joins' (counted)
+ *       natjcmb=N             0.0.55: that memory in MiB (default 4)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
  *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
@@ -375,6 +379,7 @@ static int log_batch = 1;   /* Batch only the watchdog; errors from other thread
 static int log_async = 1;   /* 0.0.45 (log_async.c): every log write from a thread of its own on core 3 */
 extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok, kh1_vita_gxm_map_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
+extern u32 kh1_vita_natjc_mb; /* 0.0.55: vitagl.c (cmdbuf.c natjc) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
 extern int kh1_pipes_nat_span; /* pipes.c: config.txt natspan= (2026-11-01) */
 extern int kh1_dma_natref, kh1_dma_natbulk; /* dmawalk.c: config.txt natref=, natbulk= (2026-11-01) */
@@ -1220,6 +1225,22 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_natvb_ixm - x0, kh1_natvb_ixm ? "allocated" : "not allocated: from GPU memory");
                         x0 = kh1_cmd_natvb_ixm;
                     }
+                    { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
+                        static u32 o0, h0, m0, s0, n0, r0, b0;
+                        vlog("kh1-vita: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u "
+                             "dropped (an entry they name freed), %u no room; %u KiB of %u in use, %u entries; check mode "
+                             "%u differing\n", kh1_cmd_natjc, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
+                             kh1_cmd_natjc_runs - r0, kh1_cmd_natjc_made - m0, kh1_cmd_natjc_stale - s0,
+                             kh1_cmd_natjc_noroom - n0, kh1_cmd_natjc_used >> 10, kh1_natjc_bytes >> 10,
+                             kh1_cmd_natjc_entries, kh1_cmd_natjc_bad - b0);
+                        o0 = kh1_cmd_natjc_ops;
+                        h0 = kh1_cmd_natjc_hits;
+                        m0 = kh1_cmd_natjc_made;
+                        s0 = kh1_cmd_natjc_stale;
+                        n0 = kh1_cmd_natjc_noroom;
+                        r0 = kh1_cmd_natjc_runs;
+                        b0 = kh1_cmd_natjc_bad;
+                    }
                     {
                         extern int kh1_cmd_natvbcheck;
                         extern u32 kh1_cmd_natvb_bad, kh1_cmd_natvb_checked, kh1_cmd_natvb_gxmbad;
@@ -1666,6 +1687,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
+    else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
+    else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */

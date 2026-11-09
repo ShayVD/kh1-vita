@@ -2050,6 +2050,42 @@ message windows' bookkeeping (func_001caae0) when the run ends. No speed for the
   `kh1_movie_skip` (here an int switch with kh1_movie_skip_now(); there a function ending a script movie): one name
   goes when the two meet. Its "Skip cutscenes" row and this branch's "Skip movies" row become one Debug-tab row.
 
+### Item A, first: the map's joined lists kept (0.0.55)
+
+Item A (the map drawn per cell, not per batch) has three parts, one a thread. This is the GPU thread's.
+
+**What it costs now.** 0.0.54's landscape window: the GPU thread's recording ~1,000 ms of its 2 s (`recording ops:`
+r_nat_dir 485 ms, r_nat_dend 246; the native draws' parts: joins 256-271, batcher 117-153, assembly 114-119). Every
+frame each map op (P0's per texture state after natgridsort, and the map form's P2 / P3 runs) is ~10-1,000 stubs, and
+each stub is a `kh1_cmd_native_vbs` call: the join tests (the batch key compared), its indices widened into the ring.
+Twice (the culled list, then the double-sided one). The same stubs, in the same order, frame after frame.
+
+**What 0.0.55 does (cmdbuf.c `kh1_cmd_native_jc`, config `natjc=`, host `KH1_HOST_NATJC`).** An op whose records are
+all stubs is looked up by its records' words (each stub's flag word, vertices, indices and counts; not its sequence
+number). On a miss the draws the record loop would make are worked out (a run joins the draw before unless its entry
+lies before the draw's first or past VB_JOIN_SPAN, as vb_join's natvbrel rule) and their 32-bit index lists written
+once into GPU memory of their own (vitagl.c's `join_vbo`, `natjcmb=` MiB, default 4). On a hit each draw is one command:
+its first stub's command as before (matrices, state, batch key), then its indices pointed at the kept list
+(KH1Cmd.xi32 2, xoff), with no join a run. The sequence numbers are still read from every stub (r->xseq: natvb's
+entries in use). A kept list is valid only while none of the natvb memory its stubs name was freed: natdraw.c counts
+frees in 64 pages of the arena (`kh1_natvb_page_epoch`) and an entry keeps the sum of its pages' counts. Entries and
+lists are rings; the oldest goes once 4 frames have passed since a draw read it. A draw that cannot take the kept list
+(the wide view's sampled target copies its vertices) goes on as before. `natjc=2` checks each kept list against the
+list the joins write.
+
+**Host (the Destiny Islands jump, 7,000 frames, native renderer).** natjc=0 and natjc=2: the same 1,161,882 commands,
+1,069,481 native runs and 28,314,316 triangles. 117,309 map ops, 116,745 from kept lists (514,452 runs drawn with no
+join), 564 lists made, 0 dropped, 0 no room, 1,464 KiB in use; check mode 0 differing.
+
+**Expected on the Vita:** most of the joins' ~260 ms and part of the batcher's and assembly's ~250 ms a window, on the
+GPU thread. The `natjc=` line in kh1.log's windows gives the hits. Not yet done (item A's other parts): the game
+thread's per-batch replay (grids ~426 ms a window) and the GS worker's per-op work.
+
+**Seen in the 0.0.54 log for the next parts.** In windows where the camera moves, natvbmap makes ~1,000 P0 entries a
+window and natvb drops ~110 for room (15.9 of 16 MiB): map cells whose entries were dropped are walked and learned
+again (680 walked a window, not kept). A bigger arena needs more than `natvbmb=`: 0.0.54's index copy (natvbixm)
+mirrors the whole arena in the heap (88 of 96 MiB in use), so it would mirror only the indices first.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

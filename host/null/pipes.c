@@ -612,6 +612,22 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
         if (map) kh1_nat_fold_map(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         else kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
+        if (kh1_cmd_natjc && nsg <= 1024) { /* 0.0.55 (cmdbuf.c natjc): an op of stubs drawn from its kept joined lists */
+            static const u32 *jp[1024];
+            static u32 jn[1024];
+            u32 dr = 0, tr = 0;
+            for (n = 0; n < nsg; n++) {
+                jp[n] = sg[n].p;
+                jn[n] = sg[n].nrec;
+            }
+            if (kh1_cmd_native_jc(rec, &last_d, &last_p, jp, jn, nsg, nat_m, map ? nmat : 1, kh1_pipes_nat_cull | KH1_NAT_LIN,
+                                  KH1_NAT_CULL_NONE | KH1_NAT_LIN, map ? 4 : 0, &dr, &tr)) {
+                nt_mark(2);
+                kh1_pipes_nat_draws += dr;
+                kh1_pipes_nat_tris += tr;
+                return;
+            }
+        }
         for (pass = 0; pass < 2; pass++) {
             u32 cull = (!pass ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN, i, after = 0;
             /* 2026-11-06 (natdraw.h natvbmap): a cached batch's stub draws its list from GPU memory; the op's batches

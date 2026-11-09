@@ -409,8 +409,20 @@ static void vb_mirror(const KH1NatVb *e) {
     if (!kh1_natvb_ixm || !e->ni || (u32)((const u8 *)e->ix - kh1_natvb_mem) + e->ni * 2 > ixm_bytes) return;
     memcpy(kh1_natvb_ixm + ((const u8 *)e->ix - kh1_natvb_mem), e->ix, e->ni * 2);
 }
+/* 0.0.55 (cmdbuf.c's join cache, natjc): each 1/64 of the arena's GPU memory counts the times memory in it was freed
+ * (its entries' bytes may then be another entry's).  The GPU thread keeps joined index lists across frames; a list
+ * whose runs' memory lies in pages none of whose counts moved since it was made still reads the same entries */
+volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
+static void vb_pages_freed(u32 off, u32 len) {
+    u32 p, q, sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
+    if (!sz || !len) return;
+    q = (off + len - 1) / sz;
+    for (p = off / sz; p <= q && p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
+    __sync_synchronize();
+}
 void kh1_natvb_reset(void) {
     u32 i;
+    for (i = 0; i < KH1_NATVB_PAGES; i++) kh1_natvb_page_epoch[i]++; /* (0.0.55: every page's memory is free again) */
     if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
         free(kh1_natvb_ixm);
         kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
@@ -463,6 +475,7 @@ static int vb_free_oldest(void) {
     }
     vb_unmap(e);
     e->live = 0;
+    vb_pages_freed(e->gpu_off, e->gpu_len);
     vb_head_e = (vb_head_e + 1) % VB_ENTRIES;
     vb_n--;
     vr_gpu.used -= e->gpu_len;

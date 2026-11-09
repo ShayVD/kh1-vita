@@ -281,6 +281,9 @@ void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u
  * off or not had), which the GPU thread's joins read instead of natvb's uncached memory */
 extern int kh1_natvb_mirror;
 extern u8 *kh1_natvb_ixm;
+/* 0.0.55 (cmdbuf.c natjc): the arena in 64 pages, each with a count of the frees of memory in it (natdraw.c) */
+#define KH1_NATVB_PAGES 64
+extern volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
 /* the GPU memory the entries hold now, bytes */
 u32 kh1_natvb_used(void);
 /* 0.0.36: the CPU ring's bytes in use, the live entries, and why allocations found no room (GPU room, CPU room, the

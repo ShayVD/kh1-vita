@@ -47,6 +47,7 @@ __attribute__((weak)) unsigned long kh1_host_frame(void) { return 0; } /* (weak:
 /* (natgrid's, since 0.0.30: only reached with the VU1 path on) */
 #include "platform/natgrid.h"
 u32 kh1_natgrid_gen = 1;
+int kh1_vu1_grid_kind; /* (0.0.52: the chain dmawalk.c replays or records, vu1.c's) */
 void (*kh1_natgrid_before_reset)(void);
 int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) {
     none("kh1_natgrid_replay");

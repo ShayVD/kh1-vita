@@ -890,7 +890,8 @@ static void state_reset(void) {
 static Program programs[PROGRAMS];
 static u32 program_count;
 static char shader_text[KH1_SHADER_TEXT], adapted_text[KH1_SHADER_TEXT + 512];
-static GLuint ring_vbo, native_vbo;
+static GLuint ring_vbo, native_vbo, join_vbo; /* (0.0.55: join_vbo the kept joined lists, cmdbuf.c natjc) */
+u32 kh1_vita_natjc_mb = 4;
 static u8 *ring_data;
 static GLuint compile_shader(GLenum type, const char *source) {
     GLuint id = glCreateShader(type);
@@ -1243,7 +1244,8 @@ static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32
     const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
     u32 q, b, bad = 0, why = 0, at = 0, ix = 0, mi = 0, maxix = 0;
     for (q = 0; q < c->nv; q++) {
-        u32 x = k->xi32 ? ((const u32 *)(const void *)(ring_data + offset))[q] : k->xi[q], w = 0;
+        u32 x = k->xi32 == 2 ? ((const u32 *)(const void *)(kh1_natjc_mem + k->xoff))[q]
+                : k->xi32 ? ((const u32 *)(const void *)(ring_data + offset))[q] : k->xi[q], w = 0;
         if (x > maxix) maxix = x;
         if ((u64)(base - kh1_natvb_mem) + (u64)(x + 1) * vs > kh1_natvb_bytes)
             w = 1;
@@ -1678,7 +1680,11 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     skip("vertex bounds");
                     break;
                 }
-                if (k && k->xi32 &&
+                if (k && k->xi32 == 2 && (u64)k->xoff + (u64)c->nv * 4 > kh1_natjc_bytes) {
+                    skip("index bounds");
+                    break;
+                }
+                if (k && k->xi32 == 1 &&
                     (u64)offset + (u64)c->nv * 4 > r->vring.head) {
                     skip("index bounds");
                     break;
@@ -1771,7 +1777,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 if (k && k->xv && kh1_cmd_natvbcheck)
                     vgl_natvbcheck(k, c, offset, vi, ub);
                 if (k && k->xv) {
-                    GLuint ebo = k->xi32 ? ring_vbo : native_vbo;
+                    GLuint ebo = k->xi32 == 2 ? join_vbo : k->xi32 ? ring_vbo : native_vbo;
                     attributes(vi, (u32)((const u8 *)k->xv - kh1_natvb_mem),
                                native_vbo);
                     if (!kh1_vita_attrcache || st_ebo != ebo) {
@@ -1781,9 +1787,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     glDrawElements(
                         GL_TRIANGLES, c->nv,
                         k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
-                        (const void *)(k->xi32 ? offset
-                                               : (u32)((const u8 *)k->xi -
-                                                       kh1_natvb_mem)));
+                        (const void *)(k->xi32 == 2 ? k->xoff
+                                       : k->xi32 ? offset
+                                                 : (u32)((const u8 *)k->xi -
+                                                         kh1_natvb_mem)));
                     kh1_vita_natvb_draws++;
                 } else {
                     /* a 32-byte vertex's ring offset is its first vertex */
@@ -1931,6 +1938,16 @@ int kh1_vita_gxm_init(void) {
         kh1_natvb_mem = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
         kh1_natvb_bytes = kh1_vita_natvb_mb << 20;
         kh1_natvb_fenced = 1;
+        /* 0.0.55 (cmdbuf.c natjc): the map ops' joined index lists, kept across frames */
+        if (kh1_natvb_mem && kh1_cmd_natjc && kh1_vita_natjc_mb) {
+            glGenBuffers(1, &join_vbo);
+            glBindBuffer(GL_ARRAY_BUFFER, join_vbo);
+            glBufferData(GL_ARRAY_BUFFER, kh1_vita_natjc_mb << 20, 0, GL_DYNAMIC_DRAW);
+            kh1_natjc_mem = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
+            kh1_natjc_bytes = kh1_natjc_mem ? kh1_vita_natjc_mb << 20 : 0;
+            if (!kh1_natjc_mem)
+                kh1_vita_log("kh1-vgl: no GPU memory for natjc's %u MiB: natjc is off\n", kh1_vita_natjc_mb);
+        }
     }
     /* as gxm.c: no GPU memory for the arena turns natvb off instead of failing
      * the renderer */

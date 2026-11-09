@@ -179,6 +179,10 @@ static void host_clock_report(void) {
         printf("kh1-host: natvbixm=%d: %u index lists from the cached copy, %u differing from GPU memory's\n", kh1_natvb_mirror,
                kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad);
     }
+    printf("kh1-host: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u dropped (an entry "
+           "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing\n", kh1_cmd_natjc,
+           kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
+           kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad);
     { /* 2026-11-02: natvb's cache (natdraw.h) */
         printf("kh1-host: natvb=%d: %u hits, %u misses, %u entries made, %u whose words changed, %u dropped for room, "
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
@@ -779,6 +783,12 @@ int main(int argc, char **argv) {
             kh1_natvb_bytes = mb << 20;
             kh1_natvb_mem = (u8 *)malloc(kh1_natvb_bytes);
             if (!kh1_natvb_mem) kh1_natvb = 0;
+        }
+        if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
+        if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
+            kh1_natjc_bytes = 4u << 20;
+            kh1_natjc_mem = (u8 *)malloc(kh1_natjc_bytes);
+            if (!kh1_natjc_mem) kh1_natjc_bytes = 0;
         }
         if (getenv("KH1_HOST_NATP10")) kh1_vu1_draw_p10 = atoi(getenv("KH1_HOST_NATP10")); /* 2026-10-31: 0 P10 on the VU */
         if (getenv("KH1_HOST_RECFRAME")) { /* 2026-10-31: pipes.c's frame op on the GPU thread (the Vita's recframe=) */

@@ -132,6 +132,7 @@ typedef struct {
      * the ring's, from v0); with xi32, xi is 0 and the indices are in the ring */
     const KH1GpuVert *xv;
     const u16 *xi;
+    u32 xoff;          /* 0.0.55 (xi32 2, cmdbuf.c natjc): the nv 32-bit indices at this byte offset in kh1_natjc_mem */
 } KH1Cmd;
 
 typedef struct {
@@ -260,6 +261,22 @@ int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
  * (natdraw.c puts such an entry's vertices at a multiple of it) */
 int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
                        const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin);
+/* 0.0.55 (docs/native-plan.md "Item A, first: the map's joined lists kept"; config natjc=, host KH1_HOST_NATJC): a map op
+ * (P0's or the map form's, KH1_NAT_MAP_PROG) whose records are all cached batches' stubs is drawn as the record loop of
+ * host/null/pipes.c r_native_op draws it (its culled lists, then its double-sided ones, each pass's stubs joined into
+ * one draw while their entries are close enough), but the joined 32-bit index lists are kept across frames in GPU memory
+ * of their own (kh1_natjc_mem, the vitaGL backend's), keyed by the records' words.  The next frame the same records (and
+ * none of natvb's memory they name freed since: natdraw.h kh1_natvb_page_epoch) draw from the kept lists, with no join
+ * a run.  The records are the op's segments (sp[i] the first record's words, sn[i] the records, 2 qwords each).
+ * 1 when drawn so (*draws / *tris counted), 0 when the caller must draw it as before (nothing recorded then).
+ * 2: check mode, each kept list compared with the one the joins write (kh1_cmd_natjc_bad) */
+extern int kh1_cmd_natjc;
+extern u8 *kh1_natjc_mem;   /* the kept lists' memory (0: natjc off), read by the GPU as an index buffer */
+extern u32 kh1_natjc_bytes;
+extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
+    kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
+int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const u32 *const *sp, const u32 *sn,
+                      u32 nsg, const f32 *mats, u32 nmat, u32 cull0, u32 cull1, u32 skin, u32 *draws, u32 *tris);
 extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join as above; 0 a draw each */
 extern u32 kh1_cmd_natvb_joins; /* cached runs joined so far */
 extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw just before; another cull mode, state,
