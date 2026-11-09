@@ -25,26 +25,39 @@ void kh1_vif1_end(void) { none("kh1_vif1_end"); }
 /* 2026-11-07 (natcall, dmawalk.c): never reached with the VU1 path off */
 int kh1_vu1_natcall;
 u32 kh1_vu1_us;
-/* (weak: the tests that also link natdraw.c take its definitions) */
-__attribute__((weak)) int kh1_natvb_dry;
-__attribute__((weak)) u32 kh1_natvb_seq;
+/* (weak: the tests that link natdraw.c too take its own) */
+int kh1_natvb_dry __attribute__((weak));
+u32 kh1_natvb_seq __attribute__((weak));
 void kh1_vif1_keep(int slot) { none("kh1_vif1_keep"); }
 void kh1_vif1_back(int slot) { none("kh1_vif1_back"); }
 const char *kh1_vif1_differs(int slot) { none("kh1_vif1_differs"); return 0; }
+/* 2026-11-08 (natone, dmawalk.c): never reached with the VU1 path off */
+int kh1_vu1_natone;
+u32 *(*kh1_vu1_bd_room)(u32 maxqw);
+void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n);
+void (*kh1_vu1_bd_mark)(void);
+int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { none("kh1_vu1_bdraw"); return 0; }
+void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_rec_begin"); }
+void kh1_vu1_bdraw_rec_end(void) { none("kh1_vu1_bdraw_rec_end"); }
 /* (dmawalk.c's other references, missing here since natp13w and p2same: the tests link no host main or P13 worker) */
 u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
 int kh1_vu1_p13_build(u32 *p, u32 outqw) { none("kh1_vu1_p13_build"); return 0; }
 __attribute__((weak)) unsigned long kh1_host_frame(void) { return 0; } /* (weak: present_test has its own) */
-/* 0.0.30 / 0.0.37 (dmawalk.c's natgrid hooks): never reached with the VU1 path off (kh1_vu1_grid_ready is never asked) */
+/* (natgrid's, since 0.0.30: only reached with the VU1 path on) */
 #include "platform/natgrid.h"
 u32 kh1_natgrid_gen = 1;
 void (*kh1_natgrid_before_reset)(void);
-int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) { return 0; }
-int kh1_natgrid_rec_begin(const u32 *data, u32 qwc) { return 0; }
-void kh1_natgrid_rec_code(u32 cmd) {}
-void kh1_natgrid_rec_mscnt(void) {}
-void kh1_natgrid_rec_direct(const u32 *q, u32 nqw) {}
-void kh1_natgrid_rec_direct_src(const u32 *src, u32 n) {}
-void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {}
-void kh1_natgrid_flush(void) {} /* (0.0.44) */
+int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) {
+    none("kh1_natgrid_replay");
+    return 0;
+}
+int kh1_natgrid_rec_begin(const u32 *data, u32 qwc) { none("kh1_natgrid_rec_begin"); return 0; }
+void kh1_natgrid_rec_code(u32 cmd) { none("kh1_natgrid_rec_code"); }
+void kh1_natgrid_rec_mscnt(void) { none("kh1_natgrid_rec_mscnt"); }
+void kh1_natgrid_rec_direct(const u32 *q, u32 nqw) { none("kh1_natgrid_rec_direct"); }
+void kh1_natgrid_rec_direct_src(const u32 *src, u32 n) { none("kh1_natgrid_rec_direct_src"); }
+void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) { none("kh1_natgrid_rec_end"); }
+void kh1_natgrid_flush(void) {} /* (0.0.44: nothing held without the VU1 path) */
+/* (gsimage.c's wait for the walker, host/null/plat_null.c's since 0.0.19: no walker in the tests) */
+__attribute__((weak)) void kh1_walk_sync(int why) { (void)why; }

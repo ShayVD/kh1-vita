@@ -596,6 +596,39 @@ static void path1_take(u32 nqw) {
     u32 end = kh1_pool_take(nqw);
     nat_put(path1_at, nqw, end);
 }
+/* 2026-11-08 (natone=1, host/port/vu1.c kh1_vu1_bdraw): a mesh chain handed over as one.  Its payloads are written into
+ * one pool room (natref and natdirect on, else 0: each goes through path1_draw after its PATH1 mark, bd_mark) and put on
+ * the GS queue as one op: per packet the reference and nat_sum's summary, as w_native_dir's, and the worker gives each
+ * packet its PATH1 mark (the MSCNT's w_path1) and then its payload (nat_one), in the chain's order, as the per-packet
+ * ops did */
+#define BD_OPS 64 /* (vu1.c BD_MAX) */
+static u32 *bd_p;
+static u32 *bd_room(u32 maxqw) {
+    return bd_p = kh1_dma_natref && kh1_dma_natdirect && kh1_gsq_on && kh1_pool_on ? kh1_pool_room(maxqw) : 0;
+}
+static void w_bdraw(const u32 *a, const u32 *d, u32 n) {
+    (void)a;
+    for (; n >= 2; n -= 2, d += 8) {
+        kh1_gs_path1();
+        nat_one((const u32 *)(unsigned long)d[0], d[1], d[2], d + 4);
+    }
+}
+static void bd_hand(const u32 *nqw, u32 n) {
+    static u32 r[BD_OPS][8];
+    const u32 *p = bd_p;
+    u32 i;
+    if (n > BD_OPS) n = BD_OPS; /* (never: vu1.c keeps no longer chain) */
+    for (i = 0; i < n; i++) {
+        r[i][0] = (u32)(unsigned long)p;
+        r[i][1] = nqw[i];
+        r[i][2] = kh1_pool_take(nqw[i]);
+        r[i][3] = 0;
+        if (!nat_sum(p, nqw[i], r[i] + 4)) r[i][4] = r[i][5] = r[i][6] = r[i][7] = 0;
+        p += nqw[i] * 4;
+    }
+    kh1_gsq_put(w_bdraw, 0, 0, r[0], 2 * n);
+}
+static void bd_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); }
 
 /* the words an UNPACK reads: num vectors written, CL of each WL read when WL > CL */
 static u32 vif_unpack_words(VifStream *v, u32 cmd, u32 num) {
@@ -669,6 +702,9 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_draw_take = path1_take;
             kh1_vu1_p13_get = p13_get;
             kh1_vu1_p13_put = p13_put;
+            kh1_vu1_bd_room = bd_room;
+            kh1_vu1_bd_hand = bd_hand;
+            kh1_vu1_bd_mark = bd_mark;
         }
         if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17) kh1_gsq_put(w_path1, 0, 0, 0, 0);
         if (ng_rec) {
@@ -1050,20 +1086,14 @@ static int bc_shape(u32 (*tags)[2], u32 n) {
 /* the packets handed to VIF1 / VU1 (dry: no PATH1 op on the GS queue, the check mode's first pass); v's counts as the
  * walk's (its send line) */
 static void w_path1(const u32 *a, const u32 *d, u32 n);
-static void bc_send(u32 (*tags)[2], u32 n, VifStream *v, int dry) {
-    u32 i, j;
+/* the counts of a chain's packets as the walk's (its send line) and the log's */
+static void bc_count(u32 (*tags)[2], u32 n, VifStream *v, int dry) {
+    u32 i;
     for (i = 0; i < n; i++) {
-        const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0];
         u32 qwc = t[0] & 0xFFFF, num = t[3] >> 16 & 0xFF;
         if (!num) num = 256;
-        kh1_vif1_code(t[2]);
-        kh1_vif1_code(t[3]);
         kh1_dma_feed_words += num * 4;
-        kh1_vif1_data_n(d, num * 4);
-        for (j = num * 4; j < qwc * 4; j++) {
-            if (d[j] && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCNT: a VU1 program that may XGKICK) */
-            kh1_vif1_code(d[j]);
-        }
         v->codes += 2 + (qwc - num) * 4;
         v->unpacks++;
         v->blocks++;
@@ -1072,6 +1102,22 @@ static void bc_send(u32 (*tags)[2], u32 n, VifStream *v, int dry) {
         kh1_dma_nc_chains++;
         kh1_dma_nc_packets += n;
     }
+}
+static void bc_send(u32 (*tags)[2], u32 n, VifStream *v, int dry) {
+    u32 i, j;
+    for (i = 0; i < n; i++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
+        u32 qwc = t[0] & 0xFFFF, num = t[3] >> 16 & 0xFF;
+        if (!num) num = 256;
+        kh1_vif1_code(t[2]);
+        kh1_vif1_code(t[3]);
+        kh1_vif1_data_n(d, num * 4);
+        for (j = num * 4; j < qwc * 4; j++) {
+            if (d[j] && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCNT: a VU1 program that may XGKICK) */
+            kh1_vif1_code(d[j]);
+        }
+    }
+    bc_count(tags, n, v, dry);
 }
 /* natcall=2: what each pass hands on, a record { kind (1 a payload, 2 a kick), qwords, 0, 0 } and the qwords each */
 #define BC_CAP_QW 65536
@@ -1135,26 +1181,64 @@ static void bc_check_pre(u32 (*tags)[2], u32 n) {
     kh1_vu1_draw = bc_draw_b;
     kh1_vu1_kick = bc_kick_b;
 }
-static void bc_check_post(u32 tadr) {
+/* natone=2: the chain handed over as one in a dry pass (vu1.c kh1_vu1_bdraw), VIF1 / VU1 put back, then (1) the hooks set
+ * for the per-packet pass for real (natcall=1's path: the reference); 0 when it has no kept chain to hand over */
+static int bd_check_pre(u32 (*tags)[2], u32 n) {
+    int r;
+    bc_draw = kh1_vu1_draw;
+    bc_kick = kh1_vu1_kick;
+    bc_room = kh1_vu1_draw_room;
+    bc_p13get = kh1_vu1_p13_get;
+    bc_capn[0] = bc_capn[1] = bc_capbig[0] = bc_capbig[1] = 0;
+    kh1_vif1_keep(0);
+    bc_seq0 = kh1_natvb_seq;
+    kh1_natvb_dry = 1;
+    bc_side = 0;
+    kh1_vu1_draw = bc_draw_a;
+    kh1_vu1_kick = bc_kick_a;
+    kh1_vu1_draw_room = 0;
+    kh1_vu1_p13_get = 0;
+    r = kh1_vu1_bdraw(tags, n, 1);
+    kh1_vif1_end();
+    kh1_vif1_keep(1);
+    kh1_vif1_back(0);
+    kh1_natvb_seq = bc_seq0;
+    kh1_natvb_dry = 0;
+    if (!r) {
+        kh1_vu1_draw = bc_draw;
+        kh1_vu1_kick = bc_kick;
+        kh1_vu1_draw_room = bc_room;
+        kh1_vu1_p13_get = bc_p13get;
+        return 0;
+    }
+    bc_side = 1;
+    kh1_vu1_draw = bc_draw_b;
+    kh1_vu1_kick = bc_kick_b;
+    return 1;
+}
+/* natcall=2 (one 0) and natone=2 (one 1): the second pass's state and payloads against the first's */
+u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big; /* natone=2: chains compared, that differed, too big */
+static void bc_check_post(u32 tadr, int one) {
     const char *st = kh1_vif1_differs(1);
-    u32 i = 0;
+    u32 i = 0, *nbig = one ? &kh1_dma_one_big : &kh1_dma_nc_big, *nchk = one ? &kh1_dma_one_checked : &kh1_dma_nc_checked,
+        *nbad = one ? &kh1_dma_one_bad : &kh1_dma_nc_bad;
     kh1_vu1_draw = bc_draw;
     kh1_vu1_kick = bc_kick;
     kh1_vu1_draw_room = bc_room;
     kh1_vu1_p13_get = bc_p13get;
-    kh1_vu1_natcall = 2;
+    if (!one) kh1_vu1_natcall = 2;
     if (bc_capbig[0] || bc_capbig[1]) {
-        kh1_dma_nc_big++;
+        (*nbig)++;
         return;
     }
-    kh1_dma_nc_checked++;
+    (*nchk)++;
     if (!st && bc_capn[0] == bc_capn[1] && !memcmp(bc_cap[0], bc_cap[1], bc_capn[0] * 16)) return;
-    if (!kh1_dma_nc_bad++ || kh1_dma_nc_bad <= 8) {
+    if (!(*nbad)++ || *nbad <= 8) {
         while (i < bc_capn[0] && i < bc_capn[1] && !memcmp(bc_cap[0][i], bc_cap[1][i], 16) &&
                !memcmp(bc_cap[0][i + 1], bc_cap[1][i + 1], bc_cap[0][i][1] * 16))
             i += 1 + bc_cap[0][i][1];
-        printf("kh1-host: natcall: the chain at %08x differs: %s; %u / %u qwords handed on, the first record that differs "
-               "at qword %u (kind %u / %u, %u / %u qwords)\n", tadr, st ? st : "same state after it", bc_capn[0], bc_capn[1],
+        printf("kh1-host: %s: the chain at %08x differs: %s; %u / %u qwords handed on, the first record that differs "
+               "at qword %u (kind %u / %u, %u / %u qwords)\n", one ? "natone" : "natcall", tadr, st ? st : "same state after it", bc_capn[0], bc_capn[1],
                i, i < bc_capn[0] ? bc_cap[0][i][0] : 0, i < bc_capn[1] ? bc_cap[1][i][0] : 0,
                i < bc_capn[0] ? bc_cap[0][i][1] : 0, i < bc_capn[1] ? bc_cap[1][i][1] : 0);
     }
@@ -1231,8 +1315,18 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         int nat = ch == 1 && tte && kh1_dma_vu1 && kh1_vu1_natcall && kh1_vu1_draw && ntags &&
                   bc_head((const u32 *)(unsigned long)tags[0][0]) && bc_shape(tags, ntags);
         int chk = nat && kh1_vu1_natcall == 2; /* (the passes change kh1_vu1_natcall) */
+        int one_chk = 0;
         if (nat && kh1_vu1_natcall == 1) { /* stage 5: renderer B's mesh chain handed over without the walk */
-            bc_send(tags, ntags, &v, 0);
+            if (kh1_vu1_natone == 2 && bd_check_pre(tags, ntags)) { /* natone's check mode: as one (dry), then per packet */
+                bc_send(tags, ntags, &v, 0);
+                one_chk = 1;
+            } else if (kh1_vu1_natone == 1 && kh1_vu1_bdraw(tags, ntags, 0)) { /* 2026-11-08: as one (natone) */
+                bc_count(tags, ntags, &v, 0);
+            } else { /* packet by packet, the chain kept for natone when every run was a hit */
+                kh1_vu1_bdraw_rec_begin(tags, ntags);
+                bc_send(tags, ntags, &v, 0);
+                kh1_vu1_bdraw_rec_end();
+            }
             tte_hi = ntags;
             i = (int)ntags;
         } else if (chk) bc_check_pre(tags, ntags);
@@ -1283,8 +1377,9 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         }
         if (grid_kind == 0) kh1_natgrid_flush(); /* 0.0.44: the chain's held cells, grouped by texture state */
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
+        if (chk) bc_check_post(tadr, 0);
+        if (one_chk) bc_check_post(tadr, 1);
         grid_kind = -1;
-        if (chk) bc_check_post(tadr);
         gs_send_done(ch == 2 ? &g : &v.gif);
         if (ch == 2) {
             if (g.left) bad |= KH1_DMA_GIF_SHORT;

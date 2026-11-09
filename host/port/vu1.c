@@ -176,6 +176,41 @@ static void nc_owe(void) {
     }
     nc_n = 0;
 }
+/* 2026-11-08 (natone=1, docs/native-plan.md "Stage 5, one hand-off a draw"): every renderer B draw's program send carries
+ * its program's MPG words, almost always the program micro memory already holds, so each draw compared them all.  An
+ * MPG's words (w, n of them at micro word at) that were compared equal or written there are remembered, a slot a
+ * 256-instruction part of micro memory, until anything writes micro memory over that range (mpg_wrote: an MPG that
+ * changed it, the word-by-word path, a reset).  The same words at the same place again are not compared: a hash of
+ * one word in 64 and the last (the program's words in EE memory are the game's own data, never rewritten in place;
+ * the hash is only there for an overlay loaded over them) */
+int kh1_vu1_natone = 1;
+u32 kh1_vu1_bd_chains, kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[4], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp;
+#define MPG_SLOTS 8
+static struct { const u32 *w; u32 at, n, h; } mpg_s[MPG_SLOTS];
+static u32 mpg_hash(const u32 *w, u32 n) {
+    u32 h = 0x811C9DC5u ^ n, i;
+    for (i = 0; i < n; i += 64) h = (h ^ w[i]) * 0x01000193u;
+    return (h ^ w[n - 1]) * 0x9E3779B1u;
+}
+static int mpg_same(const u32 *w, u32 at, u32 n) {
+    const u32 k = at >> 9 & (MPG_SLOTS - 1);
+    return mpg_s[k].w == w && mpg_s[k].at == at && mpg_s[k].n == n && n && mpg_s[k].h == mpg_hash(w, n);
+}
+static void mpg_wrote(u32 at, u32 n) {
+    u32 k;
+    for (k = 0; k < MPG_SLOTS; k++)
+        if (mpg_s[k].w && mpg_s[k].at < at + n && at < mpg_s[k].at + mpg_s[k].n) mpg_s[k].w = 0;
+}
+static void mpg_keep(const u32 *w, u32 at, u32 n) {
+    const u32 k = at >> 9 & (MPG_SLOTS - 1);
+    if (!kh1_vu1_natone || !n) return;
+    mpg_wrote(at, n); /* (an older one over the same words: this one now) */
+    mpg_s[k].w = w;
+    mpg_s[k].at = at;
+    mpg_s[k].n = n;
+    mpg_s[k].h = mpg_hash(w, n);
+}
+
 /* the send ends: its words may change after it (host/null/dmawalk.c) */
 void kh1_vif1_end(void) {
     if (NC_ANY) nc_flush();
@@ -195,6 +230,7 @@ void kh1_vu1_first_unknown(u32 *hi, u32 *lo, u32 *pc) {
 void kh1_vif1_reset(void) {
     memset(mem, 0, sizeof mem);
     memset(micro, 0, sizeof micro);
+    mpg_wrote(0, 2 * MICRO_N);
     memset(vf, 0, sizeof vf);
     vf[0][3] = 0x3F800000;
     memset(acc, 0, sizeof acc);
@@ -1385,6 +1421,7 @@ u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us;
 static void start_run(u32 pc) {
     int prog;
     u32 p13t;
+    if (bd_rec) bd_runs++; /* natone: a chain being kept counts its runs */
     top = tops;
     itop = itops;
     if (dbf) { dbf = 0; tops = base; }
@@ -1554,6 +1591,190 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
     st_runs_all += n;
     st.tr_runs += n;
     if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog] += n;
+}
+
+/* 2026-11-08 (natone=1; docs/native-plan.md "Stage 5, one hand-off a draw"; dmawalk.c bc_*): a renderer B mesh chain handed
+ * over as one.  With natcall=1 each packet of a mesh chain is its STCYCL, its UNPACK held (natchain), its MSCNT and one run
+ * of the part's program, which for a cached part is a natvb hit: a lookup, a hash, the payload into its own pool room
+ * and its own GS queue op.  A chain whose every run was a hit is kept here by the chain's address (its packets'
+ * entries: kh1_vu1_bdraw_rec_*).  When it comes again with the same program at its entry, the same colour / F / flags
+ * and each entry still the one the lookup would find with its words hashing as before (natdraw.c kh1_natvb_still), its
+ * packets are handed over in one go: each packet's payload written as its hit writes it (the same words, the same
+ * sequence numbers) into one pool room, and the lot put on the GS queue as one op (dmawalk.c w_bdraw: each packet's
+ * PATH1 mark, then its payload, as before).  VIF1 / VU1 are left as the packets leave them: CYCLE, the TOPS double
+ * buffer and TOP / ITOP, the slots, vi06 / vi08 / vi09, I, tpc, the held unpacks dropped (P18 / P11 / P10) or owed
+ * (P13, nc_owe) in order, the code registers as the packet's last word leaves them.  A chain that fails any test is sent
+ * packet by packet with nothing changed (and kept again if its runs all hit) */
+#define BD_SLOTS 1024
+typedef struct {
+    u32 addr, n, num;
+    KH1NatVb *e[BD_MAX];
+} BdChain;
+static BdChain bd_tab[BD_SLOTS];
+static u32 bd_raddr, bd_rpk, bd_rnum, bd_smp;
+u32 *(*kh1_vu1_bd_room)(u32 maxqw);
+void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n);
+void (*kh1_vu1_bd_mark)(void);
+static BdChain *bd_at(u32 addr) { return &bd_tab[(addr * 0x9E3779B1u) >> 22 & (BD_SLOTS - 1)]; }
+/* the modes in which every packet's run takes natcall=1's hit path (no check, trace or interpreter mode; nothing held
+ * or owed, as at a send's start; STMOD 0, which holding needs) */
+static int bd_gate(u32 n) {
+    return kh1_vu1_natone && kh1_vu1_natcall == 1 && kh1_vu1_natchain == 1 && kh1_natvb && kh1_natvb != 3 && kh1_vu1_draw &&
+           kh1_vu1_tr == 1 && !kh1_vu1_verbose && !kh1_vu1_natcheck && kh1_vu1_native != 2 && !kh1_vu1_dump_dir && !mode &&
+           !nc_n && !nc_lzn && n && n <= BD_MAX;
+}
+/* the program in micro memory (its tr_progs index), when it is one whose hit path natone replays and tpc is its entry:
+ * its number, the entries' program and its entry pc; else -1 */
+static int bd_prog(u32 *num_o, u32 *eprog, u32 *epc) {
+    int prog = tr_find();
+    u32 num;
+    if (prog < 0) return -1;
+    num = (u32)tr_progs[prog].num;
+    *num_o = num;
+    *eprog = num == 15 ? 11 : num;
+    *epc = num == 15 ? 8 : (num == 10 || num == 13) ? 6 : 7;
+    if (num == 11 && !kh1_vu1_draw_p11) return -1;
+    if (num == 15 && !kh1_vu1_draw_p15) return -1;
+    if (num == 10 && !kh1_vu1_draw_p10) return -1;
+    if (num == 13 && (!kh1_vu1_draw_p13 || !kh1_vu1_natvb13 || (kh1_vu1_natvb13 < 2 && kh1_vu1_nat_skin))) return -1;
+    if (num != 18 && num != 11 && num != 15 && num != 10 && num != 13) return -1;
+    return tpc == *epc ? prog : -1;
+}
+/* the key the hit path looks its entry up by (vu1_draw.h nd_18 / nd_10 / nd_13) */
+static void bd_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
+    if (num == 10) {
+        *rgba = nd10_rgba;
+        *f = *fl = 0;
+        return;
+    }
+    *rgba = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24;
+    *f = vi[12] >> 4 & 0xFF;
+    *fl = (vi[12] >> 15 & 1) | ((num == 15 ? 0x8000u : vi[13]) >> 15 & 1) << 1; /* (P15's run sets vi13 first) */
+}
+void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) {
+    u32 num, ep, pc;
+    bd_rec = 0;
+    if (!bd_gate(n) || bd_prog(&num, &ep, &pc) < 0) return;
+    bd_rec = 1;
+    bd_rn = bd_runs = 0;
+    bd_raddr = tags[0][0];
+    bd_rpk = n;
+    bd_rnum = num;
+}
+void kh1_vu1_bdraw_rec_end(void) {
+    BdChain *c;
+    if (!bd_rec) return;
+    bd_rec = 0;
+    if (bd_rn != bd_rpk || bd_runs != bd_rpk) return; /* a run that was not a hit, or one more run than packets */
+    c = bd_at(bd_raddr);
+    c->addr = bd_raddr;
+    c->n = bd_rpk;
+    c->num = bd_rnum;
+    memcpy(c->e, bd_re, bd_rpk * sizeof bd_re[0]);
+    kh1_vu1_bd_kept++;
+}
+int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
+    static u32 nqw[BD_MAX];
+    BdChain *c;
+    u32 num, ep, epc, rgba, f, fl, i, total = 0, off = 0, t0 = 0, last = 0;
+    u32 (*room)[4] = 0;
+    int prog;
+    if (!bd_gate(n)) return 0;
+    c = bd_at(tags[0][0]);
+    if (c->addr != tags[0][0] || c->n != n) {
+        if (!dry) kh1_vu1_bd_no[0]++;
+        return 0;
+    }
+    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != c->num) {
+        if (!dry) kh1_vu1_bd_no[2]++;
+        return 0;
+    }
+    if (kh1_vu1_clock) t0 = kh1_vu1_clock();
+    bd_key(num, &rgba, &f, &fl);
+    for (i = 0; i < n; i++) { /* every packet's entry the one its lookup would find, its words as they were */
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+        u32 k = t[3] >> 16 & 0xFF;
+        if ((t[3] & 0x3FF) || !kh1_natvb_still(c->e[i], t + 4, k ? k : 256, ep, rgba, f, fl)) {
+            if (!dry) kh1_vu1_bd_no[1]++;
+            return 0;
+        }
+        total += kh1_natvb_qw(c->e[i]);
+    }
+    if (!dry && kh1_vu1_bd_room && kh1_vu1_bd_hand) room = (u32 (*)[4])kh1_vu1_bd_room(total);
+    if (!room && !dry) kh1_vu1_bd_no[3]++; /* (no room: each payload through kh1_vu1_draw, as the per-packet path's) */
+    settle(); /* (the first run's; nothing between the runs leaves anything to settle) */
+    for (i = 0; i < n; i++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
+        u32 k = t[3] >> 16 & 0xFF, qwc = t[0] & 0xFFFF, q;
+        KH1NatVb *e = c->e[i];
+        NcUp *h = &nc_q[0];
+        u32 (*ob)[4] = room ? room + off : nd_buf;
+        if (!k) k = 256;
+        cl = t[2] & 0xFF; /* STCYCL */
+        wl = t[2] >> 8 & 0xFF;
+        h->w = d; /* the UNPACK, held */
+        h->cmd = t[3] >> 24 & 0x7F;
+        h->imm = t[3] & 0xFFFF;
+        h->num = k;
+        h->words = k * 4;
+        h->cl = cl;
+        h->wl = wl;
+        h->addr = ((h->imm & 0x3FF) + tops) & (DATA_QW - 1);
+        nc_n = 1;
+        if (!room && !dry && kh1_vu1_bd_mark) kh1_vu1_bd_mark(); /* (the MSCNT's PATH1 mark, before its run) */
+        top = tops; /* the MSCNT's run (start_run) */
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+        if (num == 13) { /* nd_13's hit */
+            nc_owe();
+            nd13_hit(e, (const u32 (*)[4])d, &q, ob);
+            i_reg = 0x44ffc000u;
+            if (!dry) {
+                kh1_vu1_nd13_hits++;
+                kh1_vu1_nd13_hits_sk[kh1_natvb_sk(e)]++;
+                kh1_vu1_nd13_fail++; /* (as start_run counts a hit: nd13_built is a parse's) */
+            }
+        } else { /* nd_18's / nd_10's */
+            const u32 *reg[3];
+            s32 lst[3];
+            u32 nm;
+            if (num == 15) vi[13] = 0x8000;
+            reg[0] = vf[5];
+            reg[1] = vf[12];
+            reg[2] = vf[19];
+            q = kh1_natvb_payload(e, d, reg, ob, 0, &nm, lst);
+            nc_drop();
+            nb_slots(ob, lst);
+        }
+        tpc = epc & (MICRO_N - 1);
+        if (room) {
+            nqw[i] = q;
+            off += q;
+        } else nd_hand(ob[0], q);
+        if (!dry) {
+            kh1_vu1_drawn++;
+            st.runs++;
+            st_runs_all++;
+            st.tr_runs++;
+            if (prog < KH1_VU1_PROGS) tr_runs[prog]++;
+        }
+        if (i + 1 == n) last = t[4 + qwc * 4 - 1]; /* the packet's last word: the MSCNT, or a NOP after it */
+    }
+    if (room) kh1_vu1_bd_hand(nqw, n);
+    cur = last == 0x17000000u ? 0x17 : 0; /* the code registers as the last word leaves them */
+    cur_imm = cur_num = need = got = 0;
+    if (!dry) {
+        kh1_vu1_bd_chains++;
+        kh1_vu1_bd_packets += n;
+        if (kh1_vu1_clock) { /* (each chain timed: a few thousand a window) */
+            u32 dt = kh1_vu1_clock() - t0;
+            kh1_vu1_us += dt;
+            if (prog < KH1_VU1_PROGS) tr_us[prog] += dt;
+            if (num == 13) kh1_vu1_p13_parse_us += dt;
+        }
+    }
+    return 1;
 }
 
 /* ------------------------------------------------------------------ VIF1 codes */
@@ -1819,7 +2040,9 @@ void kh1_vif1_data_n(const u32 *w, u32 n) {
     if (cur == 0x4A && n <= need) { /* 2026-11-01: an MPG's words at once: the same program again (most) only compared */
         u32 *flat = &micro[0][0], at = (2 * cur_imm + got) & (2 * MICRO_N - 1);
         if (at + n <= 2 * MICRO_N) {
-            if (memcmp(flat + at, w, n * 4)) { /* a new program: word by word, micro_gen counting each change */
+            if (kh1_vu1_natone && mpg_same(w, at, n)) /* natone: these words were compared there, and nothing wrote it since */
+                kh1_vu1_bd_mpg_skip++;
+            else if (memcmp(flat + at, w, n * 4)) { /* a new program: word by word, micro_gen counting each change */
                 u32 i;
                 for (i = 0; i < n; i++)
                     if (flat[at + i] != w[i]) {
@@ -1827,6 +2050,12 @@ void kh1_vif1_data_n(const u32 *w, u32 n) {
                         micro_gen++;
                     }
                 mpg_changed = 1;
+                mpg_wrote(at, n);
+                mpg_keep(w, at, n);
+                if (kh1_vu1_natone) kh1_vu1_bd_mpg_cmp++;
+            } else {
+                if (kh1_vu1_natone) kh1_vu1_bd_mpg_cmp++;
+                mpg_keep(w, at, n);
             }
             got += n;
             need -= n;
@@ -1880,6 +2109,7 @@ void kh1_vif1_data(u32 w) {
             micro[a][k & 1] = w;
             mpg_changed = 1;
             micro_gen++;
+            mpg_wrote(2 * a + (k & 1), 1);
         }
         if (!need && mpg_changed) { st.mpg++; mpg_changed = 0; }
         return;

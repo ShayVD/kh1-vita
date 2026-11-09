@@ -144,6 +144,15 @@ static void host_clock_report(void) {
                    "of them never written (%u K qwords); check mode: %u chains compared, %u differed, %u too big\n",
                    kh1_vu1_natcall, kh1_dma_nc_chains, kh1_dma_nc_packets, kh1_vu1_nc_owed, kh1_vu1_nc_saved,
                    kh1_vu1_nc_saved_qw / 1000, kh1_dma_nc_checked, kh1_dma_nc_bad, kh1_dma_nc_big);
+            { /* 2026-11-08 (natone, vu1.c kh1_vu1_bdraw) */
+                extern u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big;
+                printf("kh1-host: natone=%d: %u mesh chains (%u packets) handed over as one, %u kept; sent per packet: %u none "
+                       "kept, %u an entry gone or changed, %u the VU's state; %u with no pool room; MPG compares %u skipped, "
+                       "%u made; check mode: %u chains compared, %u differed, %u too big\n", kh1_vu1_natone, kh1_vu1_bd_chains,
+                       kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[0], kh1_vu1_bd_no[1], kh1_vu1_bd_no[2],
+                       kh1_vu1_bd_no[3], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp, kh1_dma_one_checked, kh1_dma_one_bad,
+                       kh1_dma_one_big);
+            }
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
                    kh1_dma_b_n[0], kh1_dma_b_us[0] / 1000, kh1_dma_b_vu[0] / 1000, kh1_dma_b_n[1], kh1_dma_b_us[1] / 1000,
@@ -331,7 +340,9 @@ static void vu1_line(void) {
 #include <valgrind/callgrind.h>
 #endif
 #endif
+void kh1_pcprof_frame(unsigned long frame); /* host/null/pcprof.c (stage 9) */
 static void prof_frame(void) {
+    kh1_pcprof_frame(frames);
 #ifdef CALLGRIND_START_INSTRUMENTATION
     static long from = -2, n;
     if (from == -2) {
@@ -676,6 +687,10 @@ int main(int argc, char **argv) {
         const char *tr = getenv("KH1_HOST_TRACE");
         kh1_host_trace = tr ? (atoi(tr) > 1 ? atoi(tr) : 1) : 0;
         kh1_host_texdump = getenv("KH1_HOST_TEXDUMP"); /* needs KH1_HOST_TRACE >= 2 (the chain walk) */
+        { /* stage 9: the override table's KH1_HOST_NEON / KH1_HOST_NEONPROF (host/ovr, in the ARM build only) */
+            extern void kh1_ovr_env(void) __attribute__((weak));
+            if (kh1_ovr_env) kh1_ovr_env();
+        }
         kh1_dma_quiet = getenv("KH1_HOST_QUIET") != 0; /* session 135: no send lines, as on the Vita */
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
@@ -733,6 +748,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATVB3")) kh1_natvb3 = atoi(getenv("KH1_HOST_NATVB3")); /* 0.0.45: 0 P2 / P3's fog and scroll on the CPU */
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
+        if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
         if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
         if (kh1_natvb && !kh1_natvb_mem) { /* the host's stand-in for GPU memory (gxm.c gives its own) */

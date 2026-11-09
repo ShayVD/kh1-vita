@@ -1324,6 +1324,89 @@ So the gain is where P13 draws, and it is bigger than the estimate above: nd_13'
 **Next** (what would cut renderer B's game-thread time further): one payload a draw instead of one a packet (a mesh
 chain's packets as one natvb entry keyed by the chain's address: one lookup, one hash, one hand-off and one GS queue op
 a draw); the program send's MPG compared once per program, not once per draw.
+Done: natone (next section).
+
+### Stage 5, one hand-off a draw (2026-11-08, config.txt `natone=1`, the default; host `KH1_HOST_NATONE`)
+
+The **Next** above. Code: host/port/vu1.c (`kh1_vu1_bdraw`, `kh1_vu1_bdraw_rec_*`, the MPG slots `mpg_*`), vu1_draw.h
+(`bd_note` in the hit paths), natdraw.c (`kh1_natvb_still`, `kh1_natvb_qw`), host/null/dmawalk.c (`bd_room`, `bd_hand`,
+the op `w_bdraw`, the check mode `bd_check_pre`), tests/host/vu1one_test.c.
+
+**What a packet still cost with natcall=1.** Each packet of a cached part is an STCYCL, a held UNPACK, an MSCNT and one
+VU1 run: the TOPS swap and settle, the program found, the dispatch, the natvb key computed and looked up, the sampled hash,
+the payload written into its own pool room (`kh1_pool_room` of 4,096 qwords, which may wait), `nat_sum` over its records
+and its own GS queue op, plus a `w_path1` op for the MSCNT. A renderer B draw is ~10 packets (66,151 chains, ~694,000
+packets on the Dive to 11,600), so a P13 window of ~15,000 runs made ~30,000 queue ops and ~15,000 lookups for ~1,500 draws.
+
+**What natone=1 does.**
+- **A chain is kept** when it was sent packet by packet (natcall=1) and every run was a natvb hit (P18, P11, P15, P10,
+  P13 with natvb13): its packets' entries, by the chain's address and packet count (1,024 slots, chains of up to 64
+  packets). Kept only from a state where every packet takes natcall=1's hit path: natchain 1, natvb 1 / 2, no check, trace
+  or interpreter mode, STMOD 0, nothing held or owed, and tpc at the program's entry.
+- **Next time** the same chain comes (the walk's tag list, `bc_shape` as before), it is handed over as one when the
+  program in micro memory is the kept one at its entry and each packet's entry is still the one `kh1_natvb_find` would
+  return for that packet's key (address, length, program, colour, F, flags) with its words hashing as `kh1_natvb_same`
+  needs (`kh1_natvb_still`: no side effect, so a stale entry is left for the per-packet path to drop as before). One
+  lookup a draw instead of one a packet; the hashes are still each packet's (the same words, one pass).
+- **The payloads** are written exactly as the hits write them (the stubs, the same sequence numbers, the matrices copied
+  once), one after another into **one pool room**, and put on the GS queue as **one op** (`w_bdraw`): for each packet the
+  worker does what the per-packet ops did, the PATH1 mark (`kh1_gs_path1`) and then the payload (`nat_one`, with the
+  summary `nat_sum` made on the game thread as before). Without a pool (natref or natdirect off, or a room too big) each
+  payload goes through `kh1_vu1_draw` after its PATH1 mark, as the per-packet path's.
+- **VIF1 / VU1 are left as the packets leave them** (vu1owe_test's rules): CYCLE from each STCYCL; per packet the TOPS
+  swap, TOP / ITOP; P18 / P11 / P10 hits' held unpack dropped (`nc_drop`) and their slots set from the payload; P13 hits'
+  unpack owed (`nc_owe`, the same cover rule, written at the send's end as before), the slots, vi06 / vi08 / vi09 and I as
+  `nd13_hit` sets them; tpc; the code registers as the packet's last word leaves them (MSCNT or NOP).
+- **The program send's MPG compared once.** Every draw's program send carries its program's MPG words, nearly always what
+  micro memory holds. An MPG's words compared equal or written at a place are remembered (a slot a 256-instruction part of
+  micro memory) until anything writes micro memory over that range (another MPG that changes it, the word path, a reset);
+  the same words at the same place again skip the compare (a hash of one word in 64 and the last guards against an
+  overlay loaded over them). Consecutive draws of one program (most of a model's parts) compare once.
+
+**Check mode (`natone=2`, config and host).** Each chain that has a kept entry is first handed over as one in a dry pass
+(payloads kept, nothing on the GS queue, natvb untouched, `kh1_vif1_keep` / `back` around it), then sent packet by packet
+for real (natcall=1's path, the reference), and the two passes' payloads and the VIF1 / VU1 state after them (as natcall=2
+compares them) must be equal. tests/host/vu1one_test.c (in port_selftest.sh): 6 passes of 120 random P18 / P11 / P10
+draws of 1-12 packets over 4-6 frames, matrices rewritten every frame and vertex words changed from the fourth, pooled and
+not, two in a small arena (entries evicted): the payload bytes and the state after every chain the same as packet by
+packet; leaving out a packet's slots, the TOPS swap, the staleness test or the code registers each fails it.
+
+**Checked.**
+- Host picture hashes (gxmcheck binary, en.iso, dive_en.txt to frame 11,600, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE
+  / WIDE, `KH1_HOST_GXM=250 GXM_HASH=1`, `KH1_HOST_NATVB13=2`): **all 92 GPU target hashes identical** for natone=0, 1
+  and 2 (to frame 11,499).
+- Host counts over the same run (`KH1_HOST_CLOCK=1`): natone=1 handed **54,070 of 65,822 mesh chains** (519,339
+  packets) over as one (82 %), 4,937 chains kept; sent per packet: 10,009 with no run kept, 354 with an entry gone or
+  changed, 1,389 for the VU's state, none for want of pool room. MPG compares: 63,161 skipped, 39,996 made. natone=2
+  compared **54,070 chains, 0 differed**, none too big.
+- Vita3K (VPK 0.0.390, this code, `renderer=native wide=1 pad=dive_en.txt frames=7600`, natvb13=2 the default):
+  natone=1 handed **30,024 of 34,716 mesh chains** over as one (86 %); the rest have a run that is not a hit (~100-120
+  chains a window, never kept). 0 bad DMA sends, clean to frame 7,600. natone=2 compared **30,483 chains, 0 differed**.
+  VPK 0.0.39 to frame 4,000: clean.
+- tests/port_selftest.sh passes (with vu1one_test; ps2mc_test run on the Mac, the rest in the x86 container). It no longer
+  linked on main: vu1feed_test lacked natvbmap's names, batch_test / present_test clashed with vu1_none.c's stubs, the
+  gsimage tests lacked `kh1_walk_sync`, pad_test the game symbols pad.c's script steps read; test-only stubs fix them.
+
+**Vita A/B.**
+tools/vita/hw_run.sh, VPK 0.0.39, `renderer=native pad=dive_en.txt frames=11600`, natone 0 / 1 / 0 / 1 (runs a0, a1,
+b0, b1; 2026-11-08). All four ran to frame 11,600 with 0 bad DMA sends. Sums over each window, from the 2 s watchdog
+lines (game thread; P13's time in the vu1 programs line; renderer B's mesh sends; pictures shown):
+
+| window (frames) | natone | game thread ms | P13 ms | mesh sends ms | chains as one | pictures |
+|---|---|---|---|---|---|---|
+| Dive 3,200-4,100 | 0 (a0 / b0) | 10,284 / 10,218 | 2,424 / 2,467 | 3,015 / 3,053 | 0 | 419 / 419 |
+| | 1 (a1 / b1) | 9,831 / 9,778 | 1,896 / 1,904 | 2,637 / 2,635 | 6,651 of 7,483 / 6,608 of 7,434 | 420 / 418 |
+| map 4,400-6,600 | 0 | 23,617 / 23,579 | - | 4,199 / 4,206 | 0 | 1,024 / 1,024 |
+| | 1 | 23,132 / 23,114 | - | 3,775 / 3,743 | 12,619 of 15,229 / 12,624 of 15,226 | 1,024 / 1,025 |
+| Dive 6,700-7,600 | 0 | 10,550 / 10,526 | 2,522 / 2,409 | 3,334 / 3,323 | 0 | 424 / 422 |
+| | 1 | 10,105 / 10,082 | 1,967 / 2,041 | 2,905 / 2,958 | 8,346 of 9,195 / 8,344 of 9,192 | 422 / 424 |
+| fights 8,900-11,600 | 0 | 29,119 / 29,101 | 3,438 / 3,390 | 6,050 / 6,059 | 0 | 1,255 / 1,254 |
+| | 1 | 28,278 / 28,235 | 2,767 / 2,786 | 5,153 / 5,213 | 17,398 of 18,762 / 17,398 of 18,762 | 1,260 / 1,258 |
+
+natone=1 takes 2-4 % off the game thread in every window (Dive 4.4 %, map 2.0 %, Dive 4.2 %, fights 2.9 %), about a fifth
+off P13 (19-22 %) and 11-14 % off the mesh sends; the pairs agree to within 1 %. Pictures are the same: the game is held
+near 30 fps there, so the time saved is headroom. (The fights are one window: the two 10,200 halves split at different
+watchdog lines between runs.)
 
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
@@ -1871,6 +1954,114 @@ Last, because it only matters once the game thread's own code (~0.66 s per 2.4 s
 - **Gain**: game thread −0.1 to −0.2 s; more in busy rooms with many skeletons.
 - **Tested by**: per-function differential tests on inputs captured from a Dive run; the census and pad
   scripts reaching the same frames with the same positions (dive_en.txt to 91,000).
+
+#### Stage 9, first part (0.0.40, 2026-11-08): the profile, the override table, four NEON overrides
+
+**The profile.** host/null/pcprof.c (`KH1_HOST_PCPROF=F:N:FILE`, Linux only) samples the game thread's pc and lr
+every millisecond of that thread's CPU time (a CLOCK_THREAD_CPUTIME_ID timer aimed at the thread). tools/host/pcprof.py
+maps the samples to functions with nm: self time, plus the leaf helpers (libvu0, PlatVu0, libm) under their callers.
+The ARM build under qemu-arm (`KH1_HOST_GSQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1`, dive_en.txt, frames 4,000-18,000:
+the Dive's map, the floor breaking, the fights) gave 232,966 samples. qemu's time is not the A9's (its VFP and NEON
+are emulated, so float code weighs more than it does on the Vita), so take it as a ranking only. The VU1 programs
+(`nat_*`, `tr_*`), the walk, the GS model and the ring copies are other stages' areas. Of the rest, the game's own
+math:
+
+| function | what | share | |
+| --- | --- | --- | --- |
+| func_00162c5c | a 4x4 product (the game's asm; port C in asm_c.c), mostly the skeleton build's | 2.43 % | override |
+| func_001606d0 | mdldraw: a model's draw lists (the bone matrices into its packets) | 1.18 % | too big |
+| func_001636d0 | the skeleton's IK pass (unmatched, shift/unmatched) | 0.96 % | asm |
+| PlatVu0RotRows + libm | P21 (func_00162cd0): a bone's Euler angles to its matrix, six sinf / cosf a call | ~0.9 % | override |
+| func_00115940 | mapcoll: a map triangle against the query box | 0.76 % | override |
+| func_0015fd20 | mdlgs: a model's GS packets | 0.71 % | |
+| sceVu0RotMatrix | libvu0 (already NEON, #18), xs_dh_break's shards | 0.62 % | |
+| func_001655e0 | objmotion | 0.48 % | |
+| func_00162848 | a point (w 1) through a matrix (the bone's position) | 0.46 % | override |
+| func_00107ab8 | three points' clip test (VU0 asm) | 0.43 % | |
+| sceVu0FTOI4Vector | libvu0, xs_dh_break's shard corners | 0.38 % | |
+| func_00183be0, func_0011ab88 (colobj), func_00120ef0 | ppp's world matrices, object collision, vecutil | 0.35-0.38 % each | |
+
+By stretch: the Dive's map (4,000-9,000) and the fights (12,700-18,000) look alike (func_00162c5c 3.0 % / 2.2 %);
+the floor breaking (10,000-12,600) adds xs_dh_break's own code (4.0 %), sceVu0RotMatrix (3.8 %) and
+sceVu0FTOI4Vector (2.5 %). The particles (ppp*) are each under 0.2 %.
+
+**The port override table** (host/ovr/overrides.tsv): the game functions an ARM build (the Vita, and
+`tools/vita/build.py --linux-arm`) replaces by name. The game's object is compiled as always; then
+tools/vita/build.py runs objcopy on it: `--weaken-symbol=func_X` and `--add-symbol kh1c_func_X=<the same
+code>`. host/ovr's strong func_X then takes every call (those from the game's own file too: their relocations name
+func_X), and calls kh1c_func_X when its bit of `kh1_ovr_mask` is 0. func_00162c5c is port code, so asm_c.c names
+its C kh1c_func_00162c5c and makes func_00162c5c a weak alias. src/ and kh1.elf are untouched. The x86 host links no
+host/ovr, so it runs the matching C as before.
+
+- config `neon=MASK` (host `KH1_HOST_NEON`): bit 0 P21, 1 the 4x4 product, 2 the point, 3 the box test; every bit
+  by default, `neon=0` runs the matching C for all.
+- config `neonprof=1` (host `KH1_HOST_NEONPROF`): times 1 call in 16 of each, either form, and adds a watchdog line:
+  `neon=0x...: p21 N calls M ms; mtxmul ...` (M estimated for every call).
+- host `KH1_HOST_NEONCAP=DIR[:N]`: each override runs the matching C and records its inputs and results
+  (host/ovr/capture.h) for tests/host/ovr_test.c.
+
+**The forms** (host/ovr/forms.h) are pure functions, shared by the overrides and the test. Each lane does the C's
+operations in the C's order: a multiply rounded, then an add rounded. VMLA is not fused, and -ffp-contract=off keeps
+the C unfused too. So the bits are the C's except where an operand or a result is denormal: ARMv7's NEON flushes those
+to a signed zero, as for libvu0.c's 0.0.33 forms.
+
+- func_00162c5c: four rows of vmul / vmla by lane, every load before the stores (d may be a or b).
+- func_00162848: the same, with the C's `m[3] * 1.0` as an add of m[3] (exact).
+- func_00162cd0: PlatVu0RotRows's two 3x3 products as three-term sums from 0 over the whole factors (zeros and
+  ones included, so even zero signs match). The six cosf / sinf are remembered by the angle's bits: a direct-mapped
+  table of 4,096, the same arguments and libm's same results, as libvu0's memo. A skeleton keeps most of its angles
+  from one frame to the next.
+- func_00115940: the C's six sign-flag tests (box max − the vertices, the vertices − box min, per axis) have no side
+  effects, so they are taken at once. A triangle's unused fourth lane is forced set, as the C's 0xe0 mask leaves it.
+
+**Checked.**
+- tests/host/ovr_test.c compares each form with the port's matching C (PlatVu0RotRows from vu0.c, src/hand/vu0.c's
+  bodies, asm_c.c's, mapcoll.c's tests through PlatVu0SubFlags) bit for bit, on random cases (signed zeros, ones,
+  cancellations, 2^-20 to 2^20, faces of the box) and on 1.46 M calls recorded in a Dive run (`KH1_HOST_NEONCAP`,
+  frames 0-18,000).
+  - The x86 host (`-m32 -msse2 -mfpmath=sse`, as census.py builds the game): 0 differences.
+  - arm-linux-gnueabihf (Cortex-A9 NEON) under qemu-arm: 0 differences, 7 product cases that differ only by a
+    denormal.
+  - aarch64 (macOS arm64): 0 differences.
+  - The recorded ARM results equal the x86 C's too, P21 included (glibc's sinf / cosf on both).
+  - Four deliberate breaks (`-DKH1_OVR_BREAK=1..4`: the product's sum reassociated, the point's last two terms
+    swapped, the memo trusting a slot without its angle, the box test reading a triangle's unused lane) are each
+    caught on all three. tests/port_selftest.sh runs the x86 and qemu-arm sets and fails if a break passes.
+    (A −0 start to P21's sums was tried as a break first: no output can differ, since each sum adds a +0 or a
+    nonzero term after the first.)
+- The ARM build under qemu-arm, dive_en.txt to frame 18,000 with GS digests every 50 frames
+  (`KH1_HOST_GSQ_CHECK=50`): all 360 digests identical with every override on and with `KH1_HOST_NEON=0`, and with
+  each bit alone to 5,200. Two runs with the overrides off agree with each other too.
+- Vita3K (0.0.40, dive_en.txt to 11,600): runs clean to `frames: stop`, 0 bad DMA sends, the default and
+  `neonprof=1` alike. With neonprof, a 2 s window holds about 5-15 K P21 calls, 42 K products, 38 K points and
+  16-24 K box tests (Vita3K's ms are its JIT's, not the A9's).
+- **A host-only finding**: under qemu-arm with `KH1_HOST_NEONPROF=1`, the run crashes at frame 4,741 in mapcoll
+  (func_00119128 -> func_00104eb0 reads a triangle index far out of range). It crashes with `KH1_HOST_NEON=0` too
+  (the matching C, only the timing added), and it does not crash with the clock reads replaced by a count, or with
+  glibc's clock_gettime replaced by the raw system call. A run slowed another way (the capture's writes) does not
+  crash, but its digests leave the others' at frame 13,500 (the fights). So the host has a path that depends on
+  wall-clock time. It is not the overrides'. `KH1_HOST_SEGVPC=1` (pcprof.c) prints a fault's pc / lr.
+- **Vita A/B (2026-11-08, Shay's Vita, hw_run.sh, VPK 0.0.40, dive_en.txt to 11,600, `vu1=1 renderer=native
+  wide=1`, off / on / off / on, one run each)**: every run reached `frames: stop`. The `split:` line's "the rest
+  (the game's code)", ms a 2 s window:
+
+  | run | neon | all 101 windows | windows 31+ (the map on) |
+  |---|---|---|---|
+  | 1 | 0 | 778.9 | 811.4 |
+  | 2 | default | 740.2 | 752.3 |
+  | 3 | 0 | 770.4 | 795.9 |
+  | 4 | default | 749.9 | 773.4 |
+
+  Off 774.6 against on 745.0: −30 ms a window, 3.8 % of the game's code (windows 31+: −41 ms, 5.1 %), a little more
+  than qemu's shares suggested (the A9's scalar VFP is slower against NEON than qemu's). About 0.015 s of game
+  thread a second, so well short of the stage's −0.1 to −0.2 s.
+- `neonprof=1` (run 5, windows 31+): a window holds about 8.1 K P21 calls, 37.7 K products, 33.3 K points and
+  19.4 K box tests. Its ms (24 / 46 / 35 / 26 a window, 1-3 µs a call) are mostly the timer: each timed call reads
+  sceKernelGetProcessTimeWide twice, a system call of about a µs, so they are an upper bound, good for the counts
+  and for spotting a function gone slow, not for the saving. The run's game code was 766.8 ms a window, between the
+  off and on runs'.
+- Next candidates by the profile: func_001606d0's matrix products (VU_MUL_MTX), sceVu0FTOI4Vector and the
+  remaining libvu0 calls (port code: NEON in libvu0.c directly), func_00107ab8.
 
 ### The GPU thread's recording, split (2026-11-03)
 

@@ -42,6 +42,29 @@ extern u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad;
  * never written and their qwords */
 extern int kh1_vu1_natcall;
 extern u32 kh1_vu1_nc_owed, kh1_vu1_nc_saved, kh1_vu1_nc_saved_qw;
+/* 2026-11-08 (docs/native-plan.md "Stage 5, one hand-off a draw"; config.txt natone=, host KH1_HOST_NATONE): with natcall=1,
+ * a mesh chain whose every packet was a natvb hit is kept (its packets' entries, by the chain's address); the next time
+ * the same chain comes with every entry still there and its words hashing as before, it is handed over as one: no VIF
+ * code or VU1 run a packet, the payloads written into one pool room and put on the GS queue as one op, and VIF1 / VU1
+ * left exactly as the packets' hits leave them (kh1_vu1_bdraw).  It also compares a program send's MPG words with micro
+ * memory once, not once a draw, while that range of micro memory is unchanged.  0 the old path; 2 the check mode (each
+ * kept chain handed over as one in a dry pass, then sent packet by packet for real, the payloads and the VIF1 / VU1
+ * state compared).  Counts: chains handed over as one, their packets, chains kept, chains sent packet by packet by
+ * reason (none kept, an entry gone or changed, the VU's state, no pool room), MPG compares skipped */
+extern int kh1_vu1_natone;
+extern u32 kh1_vu1_bd_chains, kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[4], kh1_vu1_bd_mpg_skip,
+    kh1_vu1_bd_mpg_cmp;
+/* tags: the walk's list of the chain's (tag address, id) pairs, every one a mesh chain packet (dmawalk.c bc_shape);
+ * dry: the check mode's pass (payloads through kh1_vu1_draw, no GS op).  1 when handed over as one, else 0 with nothing
+ * changed.  rec_begin / rec_end around a chain sent packet by packet keep it when every packet was a hit */
+int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry);
+void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n);
+void kh1_vu1_bdraw_rec_end(void);
+/* set by the walk (dmawalk.c): room in the pool for a chain's payloads (0: none, each payload goes through kh1_vu1_draw
+ * after a PATH1 mark, bd_mark), and the payloads written there (nqw[i] qwords each, in order) handed on as one op */
+extern u32 *(*kh1_vu1_bd_room)(u32 maxqw);
+extern void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n);
+extern void (*kh1_vu1_bd_mark)(void);
 /* with natchain=1 the timers of the game thread's hot calls (a VU1 run, an XGKICK, a feed into VU memory, a hand-off)
  * read the clock on 1 call in 8, picked at random so that no repeating pattern of calls is always or never timed, and
  * count that call's time 8 times: the Vita's clock is a system call (~0.7 us a read) and a fight's window makes a few

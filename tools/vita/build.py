@@ -97,14 +97,14 @@ CFLAGS_GXM = ["-std=gnu99", "-w", "-DKH1_HOST", "-fno-pic", "-fno-stack-protecto
 TARGETS = {
     "vita": dict(
         out="out/vita", prefix="arm-vita-eabi-", defines=["-DKH1_VITA", "-fno-short-enums"],
-        dirs=[("null", ("main.c",)), ("port", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
+        dirs=[("null", ("main.c",)), ("port", ()), ("ovr", ()), ("vita", ("gxm.c",)), ("third_party/vita2d-font", ()), (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())]
         + [(census.KIT + m, ()) for m in ("config", "log", "clocks", "watchdog", "procparam", "audioout", "touch", "modmenu")],
         link=["-Wl,-q", "-Wl,--no-warn-rwx-segments", "-Wl,--no-enum-size-warning"],
         libs=["-lvitaGL", "-lstdc++", "-lmathneon", "-lSceAppUtil_stub", "-lvitashark", "-lSceShaccCgExt", "-lSceShaccCg_stub", "-ltaihen_stub", "-lSceKernelDmacMgr_stub", "-lSceDisplay_stub", "-lSceGxm_stub", "-lSceSysmodule_stub", "-lSceCommonDialog_stub",
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lm"]),
     "linux-arm": dict(
         out="out/armlinux", prefix="arm-linux-gnueabihf-", defines=["-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon"],
-        dirs=[("null", ()), ("port", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "log_async.c", "vitagl.c", "vgl_ui.c", "movie.c")), ("armlinux", ()),
+        dirs=[("null", ()), ("port", ()), ("ovr", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "log_async.c", "vitagl.c", "vgl_ui.c", "movie.c")), ("armlinux", ()),
               (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())],
         link=["-no-pie", "-Wl,--no-warn-execstack"], libs=["-lm"]),
 }
@@ -185,6 +185,56 @@ def compile_game(cc, files, ovl, out):
         res = list(ex.map(one, files))
     compile_game.calls = calls
     return res
+
+
+# Stage 9 (docs/native-plan.md, host/ovr/overrides.tsv): the port override table.  Each listed game function keeps its
+# matching C, compiled as always, but the name is made weak in the game's object and the same code gets a second,
+# global name kh1c_<name>; host/ovr's strong definition (the NEON form) then takes every call, those in the game's
+# own file included, and calls kh1c_<name> when its bit of the override mask (config neon=, host KH1_HOST_NEON) is 0.
+def override_table():
+    rows = []
+    for l in open(os.path.join(ROOT, "host", "ovr", "overrides.tsv")):
+        if l.strip() and not l.startswith("#"):
+            rows.append(l.rstrip("\n").split("\t")[0])
+    return rows
+
+
+def apply_overrides(b, prefix, results, out):
+    names = override_table()
+    if not names:
+        return
+    objs = [os.path.join(out, p + ".o") for p, ok, _ in results if ok]
+    found = {}
+    for chunk in range(0, len(objs), 200):
+        p = run([b + prefix + "readelf", "-sW"] + objs[chunk:chunk + 200], "readelf")
+        cur = None
+        for l in p.stdout.splitlines():
+            if l.startswith("File: "):
+                cur = l[6:].strip()
+                continue
+            f = l.split()
+            # Num: Value Size Type Bind Vis Ndx Name
+            if len(f) == 8 and f[3] == "FUNC" and f[4] == "GLOBAL" and f[6].isdigit() and f[7] in names:
+                found.setdefault(f[7], []).append((cur, int(f[1], 16), int(f[6])))
+    for n in names:
+        if len(found.get(n, [])) != 1:
+            sys.exit("vita: override %s: defined in %d game objects (host/ovr/overrides.tsv)" % (n, len(found.get(n, []))))
+    by_obj = {}
+    for n in names:
+        obj, value, ndx = found[n][0]
+        by_obj.setdefault(obj, []).append((n, value, ndx))
+    for obj, rows in by_obj.items():
+        secs = {}
+        for l in run([b + prefix + "readelf", "-SW", obj], "readelf").stdout.splitlines():
+            m = re.match(r"\s*\[\s*(\d+)\]\s+(\S+)", l)
+            if m:
+                secs[int(m.group(1))] = m.group(2)
+        args = []
+        for n, value, ndx in rows:
+            # the value keeps the Thumb bit, as readelf shows it
+            args += ["--weaken-symbol=" + n, "--add-symbol", "kh1c_%s=%s:0x%x,global,function" % (n, secs[ndx], value)]
+        run([b + prefix + "objcopy"] + args + [obj], "objcopy " + obj)
+    print("overrides: %d game functions weakened for host/ovr (%s)" % (len(names), " ".join(names)))
 
 
 def run(args, what):
@@ -318,6 +368,7 @@ def main():
         print("  %s: %s" % (path, (errs or ["?"])[0]))
     if bad:
         return 1
+    apply_overrides(b, t["prefix"], results, out)
 
     # Generate the native data map without the Linux-only PS2 compiler.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

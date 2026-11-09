@@ -549,6 +549,20 @@ int kh1_natvb_same(KH1NatVb *e, const u32 *src) {
     return ok;
 }
 
+int kh1_natvb_still(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
+    u32 h[2];
+    if (!vb_ready || vb_mem_was != kh1_natvb_mem || !e->live || !e->inmap || e->src != src || e->lim != lim ||
+        e->prog != prog || e->rgba != rgba || e->f != f || e->flags != flags)
+        return 0;
+    if (kh1_natvb == 2) {
+        vb_hash(e, src, 8, h);
+        return h[0] == e->hs[0] && h[1] == e->hs[1];
+    }
+    vb_hash(e, src, 1, h);
+    return h[0] == e->hf[0] && h[1] == e->hf[1];
+}
+u32 kh1_natvb_qw(const KH1NatVb *e) { return 2 + e->nrec * 2 + e->nmat * 4; }
+
 u32 kh1_natvb_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, u32 (*ob)[4], u32 (*mats)[4][4], u32 *nmat,
                       s32 *last) {
     u32 i, rq = e->nrec * 2, seq = ++kh1_natvb_seq;
