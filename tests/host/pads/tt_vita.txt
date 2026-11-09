@@ -1,4 +1,5 @@
-# tt_vita.txt (2026-11-08, playthrough sweep): the Vita card's newest save, 07 (Traverse Town, the Accessory Shop),
+# tt_vita.txt (2026-11-08, playthrough sweep): the Vita card's newest save (07, Traverse Town's
+# Accessory Shop, when written; 01, Destiny Islands' Seaside Shack, from the evening of 2026-11-08),
 # loaded as load_en.txt does, then walked about with the left stick (FRAME - RX RY LX LY) and the camera turned
 # (the right stick's x, rcam=1: L2 / R2), so the field, its HUD and the room's 3D are seen moving.
 #   VITA_IP=... PAD=tests/host/pads/tt_vita.txt tools/vita/hw_run.sh OUT 1800 frames=7000 renderer=native fps=1

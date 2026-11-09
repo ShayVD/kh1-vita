@@ -1,0 +1,31 @@
+# summon_vita.txt (2026-11-08, playthrough sweep): summon_en.txt for the Vita's own card (saves 01 and 04-07).
+# 01, the newest, opens the load list; four DOWNs (past the empty 02 / 03) reach 05, End of the World, which
+# summon_en.txt's card opens on. Edit them if the card's newest save changes. On the Vita:
+#   VITA_IP=... PAD=tests/host/pads/summon_vita.txt tools/vita/hw_run.sh OUT 1800 frames=5000 renderer=native fps=1
+# N: 0 Dumbo, 1 Bambi, 2 Genie, 3 Tinker Bell, 4 Mushu, 5 Simba (edit the last lines).
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2450 DOWN
+2452 -
+2600 DOWN
+2602 -
+2750 DOWN
+2752 -
+2900 CIRCLE
+2902 -
+3200 CIRCLE
+3202 -
+3500 CIRCLE
+3502 -
+3600 - waitplayer
+3900 - summon 0
+3902 -

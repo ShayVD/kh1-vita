@@ -1846,7 +1846,8 @@ portraits and panels are right (Vita3K, main 901f85fa). What the route sweep bel
 ### Playthrough status (2026-11-08)
 
 A route sweep past the Dive, each route a pad script from the title (tests/host/pads/; the `_vita` ones for the
-Vita's own card, which has save 07 too). Vita3K v0.2.1 on an M3 Mac, `renderer=native fps=1`, the user's saves;
+Vita's own card, which has saves 01 and 07 too: the load list opens on the newest, 01 since the evening of
+2026-11-08, so they count DOWNs from there). Vita3K v0.2.1 on an M3 Mac, `renderer=native fps=1`, the user's saves;
 pictures from Vita3K window captures. Vita3K caps at 30 pictures/s in the field and is not a hardware proxy; the
 "pictures/s" column is pictures shown a second over the route's part, from kh1.log's watchdog lines.
 
@@ -1859,7 +1860,6 @@ pictures from Vita3K window captures. Vita3K caps at 30 pictures/s in the field 
 | Gummi editor, gb.x (gbx_en) | yes, Garage / Exit back to tw01 | menu **2.6 / 43** | none seen |
 | Summon (summon_en, Dumbo) | yes | 30 | none seen |
 | Shop and field menu (shop_en, shop_vita) | yes | shop 28; field menu 27-45 | **field menu background is noise** (below) |
-| Hardware (the Vita) | not run | - | the Vita stopped answering (no ping) before the first hardware route; to do |
 
 **Fixed: the Gummi programs ran on the interpreter in every vitaGL-era VPK.** census.py translates wm.x / gb.x's
 C0-C4 (P100-P104, vita-build.md "The world map's Gummi programs as C") only when it finds the two overlays in
@@ -1892,8 +1892,38 @@ target in place of the bytes' upload. (b) leaves func_0020a8f0's two pixels stal
   the English run on the Vita, is "Accessory Shop". Probably the PS2 with the patch does the same: not checked.
 - tw01 after the Gummi editor ran at 13 pictures/s in Vita3K where the same room before it ran at 27; not looked into.
 
-Hardware: to do with tests/host/pads/tt_vita.txt, wm_vita.txt, gummi_vita.txt, gbx_vita.txt, shop_vita.txt and
-summon_en.txt (`PAD=... tools/vita/hw_run.sh OUT 1800 frames=N renderer=native fps=1 shot=...`), one route at a time.
+**Hardware (PS Vita, 0.0.41, `renderer=native fps=1`, 2026-11-08 evening).** One route at a time with
+tools/vita/hw_run.sh, each `_vita` script first run in Vita3K on a copy of the Vita's card. Pictures/s from the
+watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write holds the game 4-6 s).
+
+| Route (pad script) | Reaches its end | Pictures/s on the Vita | Open issues |
+| --- | --- | --- | --- |
+| Load a save and walk (tt_vita: save 01, Destiny Islands) | yes, frame 7,000 | title 57, Load Menu 29, field 10-19 (walking 14), field menu 20 | none seen; the pictures right |
+| World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
+| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16) | slow: the field is CPU-bound (the `split:` lines, ~1.8 s of 2 s in the DMA walks) |
+| **Gummi flight (gummi_vita)** | **no: the app dies** | world map 21, Select World 18 | **crash after Depart into a flight** (below) |
+| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K) |
+| Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |
+| Shop and field menu (shop_vita) | yes | shop 12, field menu 18 | field menu background is noise, as in Vita3K |
+
+**Open: the app dies after Depart into a Gummi flight on the Vita (not in Vita3K).** gummi_vita.txt (save 06,
+Agrabah; the Save Menu's Gummi Ship; Select World "Warp Hole"; Normal Drive, Depart) three times, each with a
+psp2core dump: twice with the translated programs (last log lines at frames 7,409 and 7,672) and once with
+`vu1trovl=0` (frame 7,313, at the interpreter's ~1 frame/s), so P100-P104's translation is not the cause. Each time
+the last file loaded is worldmap/test/dc_6101.knm after gumi_manual_1.ev, wld_arrow.ev and music123.dat, and the
+log stops a few seconds later (the main thread's `frame N` lines are written at once, and no more come). Departing
+to Traverse Town (gbx_vita, shop_vita) passes through the same Select World and Depart without it. In every dump
+the main thread (KHDC00001) is stopped with reason 0x10006, not a data abort, at a different place each time:
+wm_00f3ba08 (nonmatchings/session141/wm/func_00f3ba08.c:23, just after a call returned), tr_100 (out/gen/vu1_tr.c),
+func_001d3710 (src/vm/vm_lib.c:2047); the port's other threads all sit in kernel waits, the game's threads 1 and 2
+on semaphores 2 and 3 as in every window before. So the process is killed while running ordinary code, not by a
+fault of its own; GPU_ACT_INFO is empty. Not yet known: what kills it (a GPU fault in the flight's first scenes
+the dump does not show, memory, or the system), and whether the flight's first frames ever draw. After the third crash
+every launch stopped at frame ~180 (the Disney logo) with no dump, the summon route that had passed included, so
+the Vita needs a restart before more runs; the two runs in that state (`natgummi=0`, one with `logbatch=0`) say
+nothing. Next steps, after a restart: the flight's first draws (the `natgummi=1` path, C0 / C1 runs drawn natively)
+with `natgummi=0`; a `shot=` at ~7,200 to see the last picture. Dumps: psp2core-1794178984, -1794180759 and
+-1794181442 (left in ux0:data on the Vita).
 
 ### What is already native and needs no track
 
