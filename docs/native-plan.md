@@ -2510,7 +2510,7 @@ by a fan of straight `goto` runs from the arrival point (8 at once). Vita3K wind
 
 | Route | Rooms and what it does | Reaches its end: Vita3K / the Vita | Pictures/s in Vita3K | Pictures/s on the Vita (0.0.47) | Limiting thread (the Vita) | Rendering |
 | --- | --- | --- | --- | --- | --- | --- |
-| aw (Wonderland) | aw01 Rabbit Hole (the save point, the round room, the corridor) to aw03 Bizarre Room at ~10,840 and back to aw01 | yes / yes | 6-14 | aw01 18 (11-27), aw03 9 (5 windows), aw01 again 14 | gpu (1.9 s of 2) | right |
+| aw (Wonderland) | aw01 Rabbit Hole (the save point, the round room, the corridor) to aw03 Bizarre Room at ~10,840 and back to aw01 | yes / yes (0.0.47 and 0.0.50) | 6-14 | aw01 18 (11-27), aw03 9 (5 windows), aw01 again 14 | gpu (1.9 s of 2) | right |
 | dj (Deep Jungle) | tz15 (the Camp's tent) to tz13 Camp at ~10,300, up the north-east trail to tz03 Bamboo Thicket at ~11,700; a fight there (two large flying Heartless; the command menu offers Counter) | yes / yes | 4.5-9 | tz15 12, tz13 16, tz03 20 (the fight) | gpu (1.6-1.9 s) | right |
 | he (Olympus) | he01 Coliseum Gates to he02 Lobby at ~10,700, Talk to Phil, a cup's "Enter together", the arena he03 at ~12,800: seeds of Yellow Operas / Black Ballades, then a Large Body with Red Nocturnes, to 16,950 | yes / yes | 10-22 | he01 20, he02 20, he03 16 (to 27) | gpu (1.7-1.8 s) | **the arena he03 has a green cast on the Vita** (right in Vita3K; below) |
 | al (Agrabah's field) | al08 Storage north through its door to al03 Main Street at ~4,100 (attacks there break pots; no Heartless seen), south to al06 at ~6,450 | yes / **0.0.47 first run: no, a data abort at frame ~4,830 (fixed below)**; 0.0.47 second run and 0.0.50: yes | 9-12 | al08 17, al03 10 (0.0.50: 7.5), al06 10-11 | gpu (1.6-1.9 s) | right |
@@ -2534,10 +2534,10 @@ kh1-decomp PR 250, merged; the EE build unchanged under KH1_PS2) drops the two m
 reads what the EE reads. Its siblings (objbone.c func_001301d8 / the f1d4 reads in objmotion.c) already mask the
 answer with 0xffff. Not a renderer path, so no switch.
 
-**0.0.50 on the Vita** (the fix's build): al, dj and he run to their ends with the same numbers as 0.0.47 (al08
-17, al03 7.5, al06 11; tz15 12, tz13 16, tz03 20; he01 19, he02 20, he03 16). aw was not rerun on 0.0.50: the Vita
-was held by other sessions' runs and then its vitacompanion stopped answering FTP (`hw_ftp: ls ux0:data/kh1: timed
-out`); it needs a restart before the next hardware run.
+**0.0.50 on the Vita** (the fix's build): all four routes run to their ends with the same numbers as 0.0.47 (al08
+17, al03 7.5, al06 11; tz15 12, tz13 16, tz03 20; he01 19, he02 20, he03 16; aw01 18, aw03 8.5, aw01 again 14, gpu
+1.9 s of 2 in aw01). aw ran last, after the Vita's vitacompanion was restarted: 13,000 frames in 390 s, aw01 ->
+aw03 -> aw01 loaded, and the shots at 10,901 (aw01) and 12,301 (aw03 -> aw01 corridor) are drawn right.
 
 **Open: the Olympus arena (he03) is tinted green on the Vita (natgrid; for ggdrn).** he_vita, frame ~14,000 (the
 first round's seeds): the arena's floor, walls and stands are drawn olive green instead of sandstone, on 0.0.47 and
