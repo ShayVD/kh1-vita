@@ -15,6 +15,8 @@
  *   Frame catch-up      latewait=: on (0, frames after a late one run without waiting) or off (1); live
  *   Renderer            renderer=native or gs: needs a restart (its shaders and the recorder are set up at start)
  *   Status strip        strip=1; live
+ *   Skip cutscenes      skipscenes=1: START skips an event scene (the game's own skip run) or a script movie
+ *                       (host/port/sceneskip.c); off (0) by default; live
  *   Restart / Quit      sceAppMgrLoadExec of the app's own eboot / sceKernelExitProcess (unsaved progress is lost)
  *
  * 0.0.45: two tabs, Main (the list above) and Debug, L / R (or a tap on a tab's name) to go from one to the other:
@@ -57,6 +59,7 @@ int kh1_vita_di_start;        /* 0.0.46: config.txt's distart= (main.c di_start)
 static int di_start_at_boot = -1;
 int kh1_vita_swap_ox;         /* config.txt's swapox= (pad.c) */
 int kh1_vita_rear_touch = 1;  /* config.txt's reartouch= (pad.c) */
+extern int kh1_skip_scenes;   /* config.txt's skipscenes= (host/port/sceneskip.c) */
 volatile u32 kh1_vita_pictures; /* whole pictures made (main.c's GPU frame, display.c's software present) */
 
 static int *p_wide, *p_late, *p_native, *p_strip; /* main.c's own (kh1_vita_menu_init) */
@@ -65,12 +68,12 @@ static volatile int open_; /* the menu is up (display.c draws it) */
 static int sel, dirty, swallow;
 static vita2d_pgf *font;
 
-enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_SKIPMOV, I_DISTART, I_RESTART, I_QUIT, I_CLOSE,
-       I_N };
+enum { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_SKIPMOV, I_SKIP, I_DISTART, I_RESTART,
+       I_QUIT, I_CLOSE, I_N };
 static const char *const names[I_N] = { "Widescreen", "Right stick camera", "Camera up / down", "FPS counter", "Swap circle / cross",
                                         "Rear touch as L2 / R2 / L3 / R3", "Volume", "Frame catch-up", "Renderer",
-                                        "Status strip", "Skip movies (CGs)", "Destiny Islands: debug choice scenario", "Restart game", "Quit game",
-                                        "Close" };
+                                        "Status strip", "Skip movies (CGs)", "Skip cutscenes (START)",
+                                        "Destiny Islands: debug choice scenario", "Restart game", "Quit game", "Close" };
 /* an item's value changes with left / right (the rest are actions) */
 #define I_VALUE(i) ((i) < I_RESTART)
 
@@ -79,7 +82,7 @@ enum { T_MAIN, T_DEBUG, T_N };
 static const char *const tab_names[T_N] = { "Main", "Debug" };
 static const signed char tab_rows[T_N][I_N + 1] = {
     { I_WIDE, I_RCAM, I_RINV, I_FPS, I_SWAP, I_REAR, I_VOL, I_PACE, I_REND, I_STRIP, I_RESTART, I_QUIT, I_CLOSE, -1 },
-    { I_SKIPMOV, I_DISTART, I_RESTART, I_CLOSE, -1 },
+    { I_SKIPMOV, I_SKIP, I_DISTART, I_RESTART, I_CLOSE, -1 },
 };
 static int tab, tab_sel[T_N];
 static int rows_of(int t) {
@@ -90,7 +93,7 @@ static int rows_of(int t) {
 
 /* config.txt's keys the menu writes (the menu's own and main.c's it changes); widescreen= is wide='s other name */
 static const char *const keys[] = { "wide", "rcam", "rcaminv", "fps", "swapox", "reartouch", "volume", "latewait", "renderer", "strip",
-                                    "skipmovies", "distart" };
+                                    "skipmovies", "distart", "skipscenes" };
 #define NKEYS (int)(sizeof keys / sizeof keys[0])
 
 void kh1_vita_menu_init(int *wide, int *late_wait, int *native, int *strip, int gpu_on) {
@@ -109,8 +112,9 @@ int kh1_vita_menu_config(const char *k, const char *v) {
     else if (strcmp(k, "rcaminv") == 0) kh1_vita_rcam_inv = atoi(v);
     else if (strcmp(k, "swapox") == 0) kh1_vita_swap_ox = atoi(v);
     else if (strcmp(k, "reartouch") == 0) kh1_vita_rear_touch = atoi(v);
-    else if (strcmp(k, "skipmovies") == 0) kh1_movie_skip = atoi(v) != 0;
+    else if (strcmp(k, "skipmovies") == 0) kh1_movie_skipall = atoi(v) != 0;
     else if (strcmp(k, "distart") == 0) kh1_vita_di_start = atoi(v) != 0;
+    else if (strcmp(k, "skipscenes") == 0) kh1_skip_scenes = atoi(v) != 0;
     else if (strcmp(k, "volume") == 0) {
         kh1_vita_volume = atoi(v);
         if (kh1_vita_volume < 0) kh1_vita_volume = 0;
@@ -131,8 +135,9 @@ static void value_of(int k, char *b, int n) {
     case 7: snprintf(b, n, "%d", *p_late); break;
     case 8: snprintf(b, n, "%s", *p_native ? "native" : "gs"); break;
     case 9: snprintf(b, n, "%d", *p_strip); break;
-    case 10: snprintf(b, n, "%d", kh1_movie_skip); break;
-    default: snprintf(b, n, "%d", kh1_vita_di_start); break;
+    case 10: snprintf(b, n, "%d", kh1_movie_skipall); break;
+    case 11: snprintf(b, n, "%d", kh1_vita_di_start); break;
+    default: snprintf(b, n, "%d", kh1_skip_scenes); break;
     }
 }
 
@@ -221,8 +226,12 @@ static void change(int i, int dir) {
         kh1_vita_log("kh1-vita: menu: distart=%d (from the next boot)\n", kh1_vita_di_start);
         break;
     case I_SKIPMOV:
-        kh1_movie_skip = !kh1_movie_skip;
-        kh1_vita_log("kh1-vita: menu: skipmovies=%d\n", kh1_movie_skip);
+        kh1_movie_skipall = !kh1_movie_skipall;
+        kh1_vita_log("kh1-vita: menu: skipmovies=%d\n", kh1_movie_skipall);
+        break;
+    case I_SKIP:
+        kh1_skip_scenes = !kh1_skip_scenes;
+        kh1_vita_log("kh1-vita: menu: skipscenes=%d\n", kh1_skip_scenes);
         break;
     case I_RESTART:
         if (dirty) save();
@@ -256,7 +265,8 @@ static const char *shown_value(int i, char *b, int n) {
         snprintf(b, n, "%s%s", *p_native ? "Native" : "GS path", *p_native != native_at_start ? " (after restart)" : "");
         return b;
     case I_STRIP: return *p_strip ? "On" : "Off";
-    case I_SKIPMOV: return kh1_movie_skip ? "On" : "Off";
+    case I_SKIPMOV: return kh1_movie_skipall ? "On" : "Off";
+    case I_SKIP: return kh1_skip_scenes ? "START skips" : "Off";
     case I_DISTART:
         if (di_start_at_boot < 0) di_start_at_boot = kh1_vita_di_start;
         return kh1_vita_di_start ? kh1_vita_di_start != di_start_at_boot ? "On (after restart)" : "On" : "Off";
@@ -365,7 +375,7 @@ void kh1_vita_menu_run(void (*redraw)(void)) {
         sceDisplayWaitVblankStart();
     }
     if (dirty) save();
-    if (kh1_movie_skip) kh1_movie_skip_now(); /* 0.0.45: a movie playing under the menu ends as it closes */
+    if (kh1_movie_skipall) kh1_movie_skip_now(); /* 0.0.45: a movie playing under the menu ends as it closes */
     swallow = 1;
     kh1_vita_log("kh1-vita: menu: closed\n");
 }

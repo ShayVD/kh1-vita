@@ -43,6 +43,8 @@ s32 D_00304B00[6];
 const char *PlatOvlCurrent(void) { return 0; }
 s32 func_0013a910(s32 n) { (void)n; return 0; }
 void func_0013bb60(void *o, s32 n) { (void)o; (void)n; }
+/* host/port/sceneskip.c's START hook (KH1_HOST_SKIPSCENES): off here, so the pad's bytes go to the game as they are */
+void kh1_sceneskip_pad(u8 *data) { (void)data; }
 
 static int fails, checks;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("pad_test: %s\n", name); fails++; } } while (0)

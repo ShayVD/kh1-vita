@@ -531,6 +531,16 @@ static KH1NatVb *vb_alloc(u32 gpu_len, u32 cpu_len) {
 
 /* the stream's words but the matrix records' bodies: every qword (step 1) or the qwords at multiples of 8 (step 8),
  * four lanes */
+/* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"; config.txt natvbpld=, host KH1_HOST_NATVBPLD): the sampled
+ * hash's words fetched four samples ahead (and natone's entries before its tests, vu1.c kh1_vu1_bdraw): its qwords are
+ * 128 bytes apart, each a cache miss on the Vita (natone's staleness tests ~11 us a packet in Traverse Town).  Only a
+ * hint: the words read and the hash are the same.  0: no prefetch */
+int kh1_natvb_pld = 1;
+void kh1_natvb_pld_entry(const KH1NatVb *e, const u32 *src) {
+    __builtin_prefetch(e);
+    __builtin_prefetch((const char *)e + 32);
+    __builtin_prefetch(src);
+}
 static void vb_hash(const KH1NatVb *e, const u32 *src, u32 step, u32 *out) {
     u32 h0 = 0x811C9DC5u, h1 = 0x01000193u, h2 = 0x6A09E667u, h3 = 0xBB67AE85u, o = 0, m = 0, end;
     for (;;) {
@@ -540,6 +550,7 @@ static void vb_hash(const KH1NatVb *e, const u32 *src, u32 step, u32 *out) {
         if (step > 1) o = (o + step - 1) & ~(step - 1);
         for (; o < end; o += step) {
             const u32 *w = src + o * 4;
+            if (kh1_natvb_pld && o + 4 * step < end) __builtin_prefetch(w + 16 * step); /* 4 samples ahead */
             h0 = (h0 ^ w[0]) * 0x01000193u;
             h1 = (h1 ^ w[1]) * 0x9E3779B1u;
             h2 = (h2 ^ w[2]) * 0x85EBCA6Bu;

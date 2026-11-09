@@ -1408,6 +1408,159 @@ off P13 (19-22 %) and 11-14 % off the mesh sends; the pairs agree to within 1 %.
 near 30 fps there, so the time saved is headroom. (The fights are one window: the two 10,200 halves split at different
 watchdog lines between runs.)
 
+### Traverse Town on the Vita: the profile, gifref, natvbpld (2026-11-09, 0.0.46)
+
+The hardware table below ("Playthrough status") had Traverse Town at 12 pictures/s (9-16) with ~1.8 s of each 2 s
+window in the DMA walks. This section splits that time, cuts the walk's renderer B share that was ours, and says where
+the rest is.
+
+**Counters added (no behaviour change).**
+- `walk by kind`: the walk's ms, the VU1 programs' ms inside it, the sends, KiB and DIRECT KiB, by kind: renderer B's
+  header, program and mesh sends; the grid's P0 / P2 / P3 chains; other VIF1; GIF; VIF0. Code: dmawalk.h `KH1_WK_*`,
+  `kh1_dma_wk`.
+- `walk senders`: the other VIF1 and the GIF sends by the code that called PlatDmaSend (out/vita/kh1.elf names it).
+- `walk phases`: one send in 8 timed by phase: set-up and tags, data, VIF1's end, the publish, the line and hook.
+- `natone's time`: kh1_vu1_bdraw split into its staleness tests, the runs and the hand-off.
+- `native ops on the gpu thread`: the recording's native ops by program kind (P0 / P4, renderer B's P10 / P11 / P15 / P18,
+  P13, other), counted and timed one recording op in 8 (pipes.c `kh1_pipes_op_*`).
+- The host's clock report (`KH1_HOST_CLOCK=1`) prints `walk by kind` and `gifref=` too.
+
+**The profile (Shay's Vita, VPK 0.0.460, `renderer=native fps=1 pad=shop_vita.txt frames=10100`).** These are averages
+over the walk through the First District, frames 8,100-10,100: 39 windows, 12.7 pictures/s. All figures are ms a 2 s
+window.
+
+| thread | ms a window |
+|---|---|
+| game | 1,379 busy, plus 438 waiting for the GS worker |
+| GS worker | 1,208 |
+| GPU thread | 1,743 |
+
+The slow stretch (8,550-8,930, 9.4 pictures/s) and the fast one (9,160-9,900, 14.6) differ in the game thread's wait,
+not in the GPU thread:
+
+| stretch | pictures/s | game busy | game's wait for the worker | GPU thread | GPU thread a picture |
+|---|---|---|---|---|---|
+| slow (8,550-8,930) | 9.4 | 1,246 | 637 | 1,783 | ~95 ms |
+| fast (9,160-9,900) | 14.6 | 1,439 | 344 | 1,751 | ~60 ms |
+
+**So the GPU thread sets Traverse Town's frame rate, not the game thread.** It is 87-89 % busy in every window. The GS
+worker waits for its recording, and the game thread waits for the worker. The `split:` line's "DMA walks" is ~0.85 s,
+not 1.8: the rest of the earlier reading was the wait for the GS worker.
+
+The walk by kind (0.0.460, the same 39 windows; ms, VU1 ms in it, sends, KiB, DIRECT KiB):
+
+| kind | ms | VU1 ms | sends | KiB | DIRECT KiB | whose |
+|---|---|---|---|---|---|---|
+| renderer B header | 32 | 0 | 1,651 | 464 | 0 | ours |
+| renderer B program | 33 | 12 | 1,651 | 1,482 | 0 | ours |
+| renderer B mesh | 329 | 297 | 1,651 | 43,903 | 0 | ours |
+| grid P0 (natgrid=2 replays) | 176 | 6 | 25 | 6,092 | 5 | ggdrn |
+| grid P3 | 35 | 21 | 25 | 337 | 61 | ggdrn (P3) |
+| other VIF1 | 93 | 31 | 327 | 6,671 | 5,485 | see below |
+| GIF | 171 | 0 | 4,029 | 23,809 | 0 | ours (walk side) |
+
+- **GIF (171 ms) is renderer B's texture uploads.** func_0015ff78 (mdlgs, the mesh part's draw) sends 1,167 a window,
+  20 MB, 129 ms of it. The walk copied every qword into the GS worker's ring. This is `gifref` below.
+- **Other VIF1 (93 ms).** The largest senders:
+  - func_00106b98 (dmapool.c, the draw list's node send): 41 ms, 77 sends, 3.4 MB of DIRECT (PATH2 images);
+  - func_00127500 / func_001274c8 (shadow.c): 17 + 14 ms, 19 of it in VU1;
+  - the HUD (gauge.c, dmgnum.c): a few ms.
+- **Renderer B mesh (329 ms)** is natcall / natone's hand-overs. natcall took all 1,515 chains (none walked). natone took
+  ~1,080 a window as one; sent per packet: 82 with no run kept, 400 with an entry gone or changed (a chain whose colour
+  key alternates finds the other entry), 0 for the VU's state.
+  - In 0.0.461, natone's own time was 104 ms in the staleness tests (~11 us a packet), 63 ms in the runs and 15 ms in
+    the hand-off. The staleness tests hash one qword in 8, 128 bytes apart, each a cache miss.
+  - This is `natvbpld` below.
+- **The walk's fixed cost a send is small:** 52 ms set-up and tags, 10 VIF1's end, 13 the publish and 10 the line over
+  ~8,000 sends a window. There is no gain in a cheaper send.
+
+On the GPU thread (0.0.462, the same stretch, gifref 0 and 1 alike):
+- **Native ops:** renderer B 12,700-13,100 ops (~300-315 ms), P0 / P4 (the map) 8,750-9,000 ops (~235 ms).
+- **Recording ops:**
+  - r_frame (the frame's vitaGL calls): ~1,250-1,500 ms of wall time;
+  - r_nat_dir (renderer B's payloads, one op a packet): ~430 ms;
+  - r_nat_dend (the map's P0 ops ended): ~270 ms.
+- **vitaGL:** ~17,500 draws a window (~670 a picture), 10,800 texture binds, 8,100 program changes. `draw` is 365 ms,
+  `texture` 42 and `target upload` 73.
+
+**gifref (config.txt `gifref=`, host `KH1_HOST_GIFREF`; default 1).**
+- **What it hands over.** A GIF channel block that is only an IMAGE packet's pixels, from a REF / REFE tag into the
+  game's image, goes to the GS worker by where it is and how long. It is no longer copied into the ring. This covers
+  renderer B's texture uploads.
+- **Code:** dmawalk.c `gs_block_ref`, `w_block_ref`. The worker's op runs gif_block on the same words, as w_block does on
+  the copy, so the worker's work and the GS model are the same. No GS worker code changed.
+- **What it needs.** The words must not change before the worker reads them. The vblank keeps at most the frame before
+  in flight (vita/main.c put_frame), and a model's texture pixels change only when a load replaces the model.
+- **What it leaves out.** Blocks under 16 qwords, the scratchpad and stacks, and anything but IMAGE pixels (so GIF tags
+  and register data a frame builds are still copied).
+- `gifref=0`: the old copy. `gifref=2`: check mode. Each block is hashed when put and again by the worker before it reads
+  it, and the watchdog's `gifref=` line counts the differences.
+
+**natvbpld (config.txt `natvbpld=`, host `KH1_HOST_NATVBPLD`; default 1).** A prefetch hint only:
+- natvb's sampled hash fetches its words four samples ahead (natdraw.c vb_hash);
+- natone fetches every packet's entry and first words before its tests (vu1.c kh1_vu1_bdraw).
+The words read and the hashes are unchanged. `natvbpld=0` turns it off.
+
+**Checked.**
+- **Host check mode** (gxmcheck binary, en.iso, dive_en.txt to frame 7,600; GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE,
+  natvb13=2): `KH1_HOST_GIFREF=2` handed **69,567 GIF blocks (691 MB) by reference, 0 changed** before the worker read
+  them.
+- **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same route), gifref 0 against 1: **all 28 GPU target hashes identical** (to frame 3499; the TRACE=5 runs reach ~1,100 frames an hour under qemu, so the rest of the route was not compared). The check mode above covers the whole route.
+- **Vita, every run:** 0 bad DMA sends. The pictures are right in the runs' shot-free logs (no glitch reported). The
+  route reached frame 10,100 each time.
+
+**Vita A/B, gifref** (VPK 0.0.462, hw_run.sh, `renderer=native fps=1 pad=shop_vita.txt frames=10100`, gifref 0 / 1 / 0 /
+1, runs a0 a1 b0 b1). Averages a window over frames 8,100-10,100:
+
+| gifref | pictures/s | game busy | game's wait for the worker | walk | GIF walk | GPU thread |
+|---|---|---|---|---|---|---|
+| 0 (a0 / b0) | 12.76 / 12.74 | 1,394 / 1,395 | 430 / 422 | 877 / 884 | 175 / 176 | 1,740 / 1,744 |
+| 1 (a1 / b1) | 13.17 / 13.10 | 1,338 / 1,340 | 493 / 508 | 782 / 774 | 52 / 51 | 1,760 / 1,752 |
+
+- gifref=1 hands ~2,730 blocks (22.9 MB) a window over by reference.
+- **The game thread drops 55 ms a window (-4 %)** and the walk ~100 ms. Pictures/s rise ~3 % (12.75 -> 13.1), and the two
+  pairs agree.
+- Most of the time saved becomes the game thread's wait for the GS worker (+70 ms), since the GPU thread did not change.
+  By stretch, slow 9.3 / 9.5 -> 9.75 / 9.75 and fast 14.7 / 14.6 -> 15.2 / 14.9.
+
+**Vita A/B, natvbpld** (VPK 0.0.463 with gifref=1, the same route, natvbpld 0 / 1 / 0 / 1, runs c0 c1 d0 d1):
+
+| natvbpld | pictures/s | game busy | walk | renderer B mesh walk | natone's staleness tests | GPU thread |
+|---|---|---|---|---|---|---|
+| 0 (c0 / d0) | 13.17 / 13.14 | 1,350 / 1,349 | 780 / 779 | 340 / 338 | 106 / 105 | 1,764 / 1,765 |
+| 1 (c1 / d1) | 13.20 / 13.32 | 1,314 / 1,330 | 726 / 733 | 283 / 284 | 58 / 55 | 1,771 / 1,785 |
+
+The prefetches halve natone's staleness tests and take ~55 ms off renderer B's mesh walk (the per-packet path's hash is
+the same vb_hash) and ~28 ms (-2 %) off the game thread. Pictures/s are within the runs' spread.
+
+**Both together** (0.0.462 gifref=0 against 0.0.463's defaults, the same route and stretch):
+- game thread busy 1,395 -> ~1,322 ms a window (**-5 %**);
+- the walk 880 -> ~730 ms (**-17 %**);
+- pictures/s 12.75 -> ~13.26 (**+4 %**).
+The GPU thread (~1.75-1.78 s) is unchanged and still the limit. Every run reached frame 10,100 with 0 bad DMA sends.
+
+**Where the rest of Traverse Town's time is, and whose it is.**
+- **The GPU thread is the limit** (~1.75 s a window). Its work is the frame's vitaGL calls (~670 draws and ~420 texture
+  binds a picture) plus the recording.
+  - **The map's share (ggdrn, stage 6 natgrid phases 2 and 4).** The map's P0 ops are ~8,900 a window, and natvbjoin
+    leaves ~12,600 runs a window unjoined "after another command": the cells' texture packets between batches.
+    - Phase 2 (one op a cell, a draw per texture run) and phase 4 (opaque cells sorted by texture) are what would take
+      the draw and texture-bind counts down.
+    - Recording: P0 ops ~235 ms, r_nat_dend ~270 ms.
+    - On the game thread, the grid's P0 chains (natgrid=2's replays) are ~176 ms a window and its P3 chains ~35.
+  - **Renderer B's share (ours, the next step).** Renderer B's ops are ~13,000 a window, one a packet, ~300 ms of
+    recording and r_nat_dir's ~430 ms of wall time.
+    - natone hands a chain over as one op on the GS queue, but the GPU thread still folds and joins each packet's
+      payload on its own: a fold, vb_join's state key and tests, and the 16-to-32-bit index copy, a packet each.
+    - Doing that a chain at a time would take most of this off the GPU thread. The design would be one natvb-style entry
+      for a kept chain, with its indices already joined, drawn as one vb_join.
+    - It needs its own check mode and host hashes.
+- **Game thread, ours, left:**
+  - renderer B's mesh hand-overs (~330 ms; P18's per-packet payloads and the staleness tests);
+  - chains whose colour key alternates (400 a window sent per packet);
+  - the draw list's PATH2 images (func_00106b98, 3.4 MB of DIRECT a window, 41 ms), which a DIRECT form of gifref could
+    take.
+
 ### Stage 6: renderer A's object chains as native calls, and the walk's fast path for the rest
 
 - The same for renderer A: per-object chains start with the program's REF (renderer-spec 2.1) and REF the map's
@@ -2370,7 +2523,9 @@ the rest.
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
 translated to C at build time rather than function by function, and the mix runs in passes with NEON sums; host
-output byte-identical, ~2.5x fewer ARM instructions. Waiting on a Vita log for the real numbers.
+output byte-identical, ~2.5x fewer ARM instructions. **Measured on the Vita and cut further 2026-11-09 (0.0.47)**:
+see "Stage 8 on the Vita" below. No short buffers anywhere; the sound threads' time down by a third; step 3 not
+needed.
 
 Three steps, cheapest first; each stops if the sound line shows no short buffers and its threads' time is small:
 
@@ -2389,6 +2544,95 @@ Three steps, cheapest first; each stops if the sound line shows no short buffers
   planned (sound-spec 6 explains why the port runs it).
 - **Tested by**: tools/host/sndplay.c's WAV over music110 and the Dive run's WAV byte-identical for steps 1-2 (a
   NEON mix may differ by rounding: then within one LSB, checked by a sample compare); the Vita's sound line.
+
+#### Stage 8 on the Vita (0.0.47, 2026-11-09): the first numbers, the callbacks as C, the mix in NEON
+
+**How it was measured.** One VPK (0.0.47) with every change behind a switch, and the switch flipped every watchdog
+window inside one run (`sndneonab=1`, `iopcbab=1`, below), so "off" and "on" see the same scenes a window apart.
+Two pad scripts on Shay's Vita (renderer=native, the sound on cores 0-2 above the game's threads, sndprio=-4: core 3
+was refused, no CapUnlocker): dive_en.txt to frame 11,600 (the title and its music, New Game, the Dive) and
+shop_vita.txt to 10,100 (the title, a save, the world map, Depart, a Traverse Town walk). Every number is a mean of
+the 2 s windows in a stretch; "ms" is the thread's wall time in the driver or the mix per 2 s window (preemption
+included); "pics" the pictures shown in the window.
+
+**The first numbers (everything off, as main 0.0.44 ran).**
+
+| stretch | voices | tick ms | mix ms | short buffers | IOP instructions (interpreted) |
+| --- | --- | --- | --- | --- | --- |
+| title, idle (dive_en 0-1,000) | 0 | 28 | 158 | 0 | 2.1 M (0) |
+| title music (dive_en 1,800-3,000) | 23 | 152 | 660 | 0 | 10.5 M (15 K) |
+| the Dive (dive_en 8,000-11,600) | 14 | 240 | 453 | 0 | 9.1 M (0.98 M) |
+| world map, Depart (shop_vita 4,400-8,000) | 15 | 173 | 533 | 0 | 9.3 M (0.61 M) |
+| Traverse Town walk (shop_vita 8,000-10,100) | 21 | 190 | 626 | 0 | 9.7 M (0.44 M) |
+
+No buffer came out short in any window of any run, at sndprio=-4. The two threads took ~700-820 ms of the 2 s in
+the busy stretches (the mixer about two thirds of it), on the same cores as the game, the GS worker and the GPU
+thread. The tick thread never waited for the lock (0-1 ms a window: the game's own RPCs are short).
+
+**Step 1: the driver's callbacks as C** (tools/host/iop_translate.py). The sound line's new count of the
+instructions the interpreter still ran (0.98 M a window in the Dive) pointed at the translator, not at the driver's
+hot functions: a profile (iop.c built with `-DKH1_IOP_PROF`, the host runner over the Dive, `KH1_HOST_IOPPROF=FILE`)
+put 97% of them in +0x2a10 ... +0x2fb8, a dozen functions the driver keeps in a table in its data (+0xecc8) and calls
+with jalr: the sequencer's event handlers. The translator only took `jal` targets and lui / addiu pointers, so these
+ran on the interpreter, nested, at every queued send. It now also takes every code pointer in the data that starts
+right after a `jr ra` and that no function found before reaches: 263 of 269 functions as C (was 93 of 98; 170 of
+them callbacks; the 6 left can block). The functions found before are checked to come out the same, and the
+translation marks the callbacks so they can be switched: config.txt `iopcb=0` (host `KH1_HOST_IOP=nocb`) leaves them
+to the interpreter, `iopcbab=1` switches them every window (iop.c `kh1_iop_set_callbacks`, under the sound lock).
+
+**Step 2: the mix in NEON** (host/port/spu2.c, config.txt `sndneon=MASK`, host `KH1_HOST_SNDNEON`, 7 by default;
+`sndneonab=1` alternates it with 0 every window):
+- bit 0, the interpolation (wave_pass_lin): the samples a voice's stretch steps into are first copied out of the
+  ADPCM blocks into one line (block ends, loops and a stop at the same points as before), then four outputs at a
+  time take their four inputs from the line and their weights from the table; the sum in 32 bits and the
+  saturating narrow are the C's clamp exactly. The copy works a block's run at a time.
+- bit 1, the reverb (reverb_run4): both cores' left and right as four lanes (each lane its side's taps and
+  coefficients, loads and stores per lane), the C's arithmetic in the C's order. A core's two sides share a work
+  area and the lanes read a stage's taps for both before storing either, so the preset's offsets are checked once a
+  stretch for a store that lands on a tap the other side reads in the same stage; then (or when the cores' reverbs
+  are not both on and in step) the C runs.
+- bit 2, the master volumes and core 0 into core 1, four samples at a time.
+- Not done: the ADPCM decode. Each sample depends on the two before it (the filter), so only the nibble's shift
+  could go four wide; the decode is ~15 ARM instructions a sample and 14% of what is left of the mix.
+- qemu-arm instruction counts (3 s of music110): interpolation pass 94.5 M -> 33.7 M, reverb 54 M -> 30 M, the
+  volumes 14.9 M -> 1.5 M; the whole sndplay run 306 M -> 183 M.
+
+**The A/B on the Vita** (same runs, all off = `sndneon=0 iopcb=0`, all on = the defaults):
+
+| stretch | tick ms off -> on | mix ms off -> on | both threads | pics / 2 s off -> on |
+| --- | --- | --- | --- | --- |
+| title, idle | 28 -> 30 | 158 -> 77 | 186 -> 107 | 121 -> 113 (the logos; noise) |
+| title music | 152 -> 147 | 660 -> 374 | 812 -> 521 (-36%) | 139 -> 146 |
+| the Dive | 240 -> 167 | 453 -> 270 | 693 -> 437 (-37%) | 57.1 -> 62.8 |
+| world map, Depart | 173 -> 125 | 533 -> 311 | 706 -> 436 (-38%) | 43.2 -> 45.6 |
+| Traverse Town walk | 190 -> 157 | 626 -> 379 | 816 -> 536 (-34%) | 25.9 -> 27.1 |
+
+Each switch alone (dive2 / tt2 for iopcb, dive / tt for sndneon): the callbacks take the tick thread's queued sends
+from ~88 to ~19 ms a window in the Dive (the interpreted instructions from ~1 M to ~2 K) and leave the mix alone; the
+NEON passes take the mix from 461 to 258 (Dive), 661 to 376 (title music), 629 to 381 (TT walk) and leave the ticks
+alone. The frame rate gains are a few percent and noisy (the windows alternate, and a stretch's scenes are not all
+alike), but the sound now takes ~0.25 s less of the three cores every 2 s.
+
+**Checked.**
+- tools/host/sndplay.c, 30 s of music110: the same WAV (SHA-1 970a4d9b...) from main's code and from every mask and
+  iopcb setting, on x86 (`-m32`) and on ARM (cortex-a9 NEON, `-mfpu=neon`, under qemu-arm); the same IOP instruction
+  count (110,962,475). All 38 music .dat files on the disc, 20 s each, ARM NEON, masks 7 and 1 against main's code:
+  identical (the NEON mix is exact, no 1-LSB slack needed).
+- The host runner over dive_en.txt to frame 91,000 (`KH1_HOST_SND=wav:`): the 291 MB WAV (SHA-1 d7f5d0ef...) and the
+  log the same for sndneon 0 and 7 with the 93-function translation, and for the 263-function one with and without
+  `KH1_HOST_IOP=nocb`; the same 2,013,470,563 IOP instructions. The x86 host has no NEON, so this run checks the
+  passes' C forms and the callbacks; the NEON forms are checked by sndplay on ARM.
+- The Vita: no short buffers in any window of the six runs. Nobody has listened to 0.0.47 yet: the samples are the
+  host's, the Vita's ears are still to come.
+
+**What is left.** Per 2 s in the busy rooms: ~150-170 ms of ticks (the driver's own C now: its memory helpers check
+bounds and alignment on every access) and ~270-380 ms of mixing (what is left: the wave pass ~33%, the reverb ~30%,
+the ADPCM decode ~25%). Step 3 (sceNgs) is not needed for the sound to play clean; it would only give back that
+time, at the cost of the SPU2's exact behaviour.
+
+**The tools.** The sound line now reads `... I IOP instructions (J interpreted) ..., sndneon=M; ticking: L ms waiting
+for the lock, D ms in the queued sends (Q IOP instructions), iopcb=C`. tools/vita/sndab.py averages a run's windows by form and stretch
+(`python3 tools/vita/sndab.py kh1.log 0,1800,3000,8000,11700 --cb`).
 
 ### Stage 9: NEON in the game's hot math
 
@@ -2719,7 +2963,7 @@ pictures from Vita3K window captures. Vita3K caps at 30 pictures/s in the field 
 | Route (pad script) | Reaches its end | Pictures/s in Vita3K (main / this branch's build) | Open issues |
 | --- | --- | --- | --- |
 | Load a save from the title (load_en, tt_vita) | yes | title 52, Load Menu 40, field 24-29 | save names in kanji draw as blocks (below) |
-| Walk Traverse Town (tt_vita: save 07; gbx_en: the First District from the world map) | yes | 17 / 24-28 | after gb.x, back in tw01: 13 |
+| Walk Traverse Town (tt_vita: save 07; gbx_en: the First District from the world map) | yes | 17 / 24-28 | after gb.x, back in tw01: 13, Cid's menu in a view native P0 / P4 draws wrong (below) |
 | World map and Depart (wm_en, gbx_en) | yes | Select World **9 / 30**; Depart's load 1.5 / 28-30 | none seen |
 | Gummi flight (gummi_en) | yes, back in Agrabah | flight 20 (10-30), after it 29 | none seen |
 | Gummi editor, gb.x (gbx_en) | yes, Garage / Exit back to tw01 | menu **2.6 / 43** | none seen |
@@ -2755,9 +2999,9 @@ target in place of the bytes' upload. (b) leaves func_0020a8f0's two pixels stal
 - The Load Menu's save names: saves 04-06 were written by the Japanese disc and carry kanji names in system.bin
   (save 04 "最後の休息 [ショップ]"); the English patch's font draws the kanji as orange blocks (の, which it has, draws). Save 07, written by
   the English run on the Vita, is "Accessory Shop". Probably the PS2 with the patch does the same: not checked.
-- tw01 after the Gummi editor ran at 13 pictures/s in Vita3K where the same room before it ran at 27; not looked into.
+- tw01 after the Gummi editor: see "Open: tw01 after gb.x" below (not gb.x's doing: native P0 / P4 in one view).
 
-**Hardware (PS Vita, 0.0.41, `renderer=native fps=1`, 2026-11-08 evening).** One route at a time with
+**Hardware (PS Vita, 0.0.41, `renderer=native fps=1`, 2026-11-08 evening; the Gummi rows again on 0.0.45, 2026-11-09).** One route at a time with
 tools/vita/hw_run.sh, each `_vita` script first run in Vita3K on a copy of the Vita's card. Pictures/s from the
 watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write holds the game 4-6 s).
 
@@ -2765,30 +3009,57 @@ watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write hol
 | --- | --- | --- | --- |
 | Load a save and walk (tt_vita: save 01, Destiny Islands) | yes, frame 7,000 | title 57, Load Menu 29, field 10-19 (walking 14), field menu 20 | none seen; the pictures right |
 | World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
-| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16) | slow: the field is CPU-bound (the `split:` lines, ~1.8 s of 2 s in the DMA walks) |
-| **Gummi flight (gummi_vita)** | **no: the app dies** | world map 21, Select World 18 | **crash after Depart into a flight** (below) |
-| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K) |
+| Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
+| Gummi flight (gummi_vita) | 0.0.41: no, the app died; **0.0.45: yes**, the flight and back in Agrabah to 16,200 | world map 21-31, Select World 18, the flight 6.5 (0-30), Agrabah after it 14 | fixed: the coroutine stacks (below); the flight is slow |
+| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below) |
 | Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |
 | Shop and field menu (shop_vita) | yes | shop 12, field menu 18 | field menu background is noise, as in Vita3K |
 
-**Open: the app dies after Depart into a Gummi flight on the Vita (not in Vita3K).** gummi_vita.txt (save 06,
-Agrabah; the Save Menu's Gummi Ship; Select World "Warp Hole"; Normal Drive, Depart) three times, each with a
-psp2core dump: twice with the translated programs (last log lines at frames 7,409 and 7,672) and once with
-`vu1trovl=0` (frame 7,313, at the interpreter's ~1 frame/s), so P100-P104's translation is not the cause. Each time
-the last file loaded is worldmap/test/dc_6101.knm after gumi_manual_1.ev, wld_arrow.ev and music123.dat, and the
-log stops a few seconds later (the main thread's `frame N` lines are written at once, and no more come). Departing
-to Traverse Town (gbx_vita, shop_vita) passes through the same Select World and Depart without it. In every dump
-the main thread (KHDC00001) is stopped with reason 0x10006, not a data abort, at a different place each time:
-wm_00f3ba08 (nonmatchings/session141/wm/func_00f3ba08.c:23, just after a call returned), tr_100 (out/gen/vu1_tr.c),
-func_001d3710 (src/vm/vm_lib.c:2047); the port's other threads all sit in kernel waits, the game's threads 1 and 2
-on semaphores 2 and 3 as in every window before. So the process is killed while running ordinary code, not by a
-fault of its own; GPU_ACT_INFO is empty. Not yet known: what kills it (a GPU fault in the flight's first scenes
-the dump does not show, memory, or the system), and whether the flight's first frames ever draw. After the third crash
-every launch stopped at frame ~180 (the Disney logo) with no dump, the summon route that had passed included, so
-the Vita needs a restart before more runs; the two runs in that state (`natgummi=0`, one with `logbatch=0`) say
-nothing. Next steps, after a restart: the flight's first draws (the `natgummi=1` path, C0 / C1 runs drawn natively)
-with `natgummi=0`; a `shot=` at ~7,200 to see the last picture. Dumps: psp2core-1794178984, -1794180759 and
--1794181442 (left in ux0:data on the Vita).
+**Fixed (0.0.45): the app died after Depart into a Gummi flight on the Vita (not in Vita3K): the coroutine stacks.**
+gummi_vita.txt (save 06, Agrabah; the Save Menu's Gummi Ship; Select World "Warp Hole"; Normal Drive, Depart) died
+three times on 0.0.41, each time ~3 s into the flight (frames 7,313-7,672; worldmap/test/dc_6101.knm the last file
+loaded), with a psp2core dump whose main thread (KHDC00001) was stopped with reason 0x10006 at a random place in
+ordinary code (wm_00f3ba08, tr_100, func_001d3710), every other thread in a kernel wait, GPU_ACT_INFO empty. Each
+log has, a few lines before its end, `vpk-costack: the coroutines' stack pool is used up (12287 KiB): malloc'd
+stacks from here on`. That is the known way the Vita stops an app (the kit's costack README, native-overlays.md
+"The route into gb.x"): the game's threads and tasks run as coroutines on stacks cut from the main thread's own
+stack, because the kernel stops an app that makes a system call with SP outside its thread's stack; when the
+12 MiB pool runs out a stack is malloc'd, and the first system call from it stops the app (Vita3K does not check).
+Why the pool ran out (host/port/tasks.c, counted with a new log line per stack, `kh1-port: task stack N made (...)`):
+every task slot kept a 0x40000 stack, and a flight runs up to ~140 task.c tasks at once (its enemies and shots, all
+in slots 16-399, which the EE gives 0x9b0 bytes): 40 were made in the flight's first 3 s, 138 small ones by its end.
+Painted stacks (a Vita3K run of gummi_en) went no deeper than 4.6 KiB in any task. Two changes:
+- task.c's small slots (16-399) get 16 KiB stacks (all 384 fit in 6 MiB of the pool); sa_task contexts and slots
+  0-15 keep 0x40000. The lowest 64 bytes of each task stack hold a pattern every yield and task end checks: an
+  overflow stops with `kh1-port: ... ran past the end of its stack` instead of corrupting the stack below it.
+- sa_task contexts give their stacks back when their group is freed: sa_task.c mallocs a group's block per scene
+  (func_0024b958) and frees it after (func_0024b5c8), and tasks.c kept a SaCo and a stack per context address, so
+  each new group at a new address took new ones (tests/host/satask_test.c: 200 groups at new addresses, 11 stacks;
+  the old code aborts out of SaCo slots).
+On the Vita (0.0.45, gummi_vita, `renderer=native fps=1`): title, Agrabah, the world map, the flight (frames
+~7,100-10,600) and back in Agrabah (al08.ard at 10,668), to 16,200 with no dump; 146 task stacks, 4,256 KiB in all.
+The flight runs at a median 6.5 pictures/s there (Vita3K ~20): not looked into. After a crash like these the Vita
+stopped every launch at frame ~180 (the Disney logo) until it was restarted (seen twice).
+
+**Open: tw01 after gb.x is native P0 / P4 drawing one view wrong (stage 3; for ggdrn).** The "5 on the Vita, 13 in
+Vita3K" was never the room as such: when gb.x's Exit returns to the First District, the game reopens Cid's menu
+("What do you need?") with a camera behind his counter looking out across the town, and gbx_en / gbx_vita end there
+(their `waitplayer` never returns while the menu is open). In that view the game sends ~540 map cells a frame (P0:
+538-549 cells a send, on the GS path too, so that is the view, not a leak), against 21-232 on the walk before; and
+with `renderer=native` the picture is wrong: the night sky over everything, a few stray map pieces, no Cid, Sora or
+Goofy (Vita3K captures, 0.0.44 main). Bisected in Vita3K (gbx_en to frame 12,900): `renderer=gs` right; `natgrid=0`
+still wrong (and the replays are not it); `natp0=0 natp10=0 natp23=0` right; **`natp0=0` alone right**. So nd_0 (host/port/vu1_draw.h, P0 / P4 as native
+payloads) draws this view wrong; the sky dome is P4. Most likely not state gb.x leaves: after the same return, the Gummi shop's
+close-up of Cid draws right at 24-27 pictures/s, and the first talk to Cid before gb.x (camera behind Sora, into
+the shop) is right too (no run has reached this view without gb.x). Likely: P0's vertices go to the GPU with z unclamped for it to clip at 0 and w
+(natdraw.c put0's mi bit 7, shadergen.c "z not clamped"), where the VU's P0 clips only triangles that cross its
+guard box and the GS clamps Z. In this view the sky dome (P4) ends up in front of everything the map and models
+draw, or they are clipped away. To reproduce: `PADSRC=tests/host/pads/gbx_en.txt`, frames=12,960, a window capture at
+12,900; on the Vita gbx_vita's `shot=` near 12,900. Frame rates there: Vita3K natp0=1 13-24 (wrong picture),
+natp0=0 11-13 (right picture); the Vita (0.0.45, gbx_vita) 5 with natp0=1 and 4-4.5 with natp0=0 (535 cells a
+send in both). The extra cells are the game's, so the fix (ggdrn's) brings back the picture at about this view's
+real cost, not the 12-14 of the walk: what this view needs is the map grid's cost per cell (stage 6), as any wide
+view of the district does.
 
 ### What is already native and needs no track
 

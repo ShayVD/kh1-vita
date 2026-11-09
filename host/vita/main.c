@@ -236,6 +236,11 @@
  *                             the default: whole (gsqueue.h kh1_gsq_hold), so p2same and the kept blocks apply to them
  *       kblazy=0              an upload from kept blocks copies them at once (as before 2026-11-07); 1, the default:
  *                             their bytes are copied only when something reads or stores them (gsmem.c lz_*)
+ *       gifref=0              the GIF channel's texture pixels copied into the GS worker's ring (as before 2026-11-09);
+ *                             1, the default: a block of only IMAGE pixels from the game's image handed over by where
+ *                             it is (dmawalk.c gs_block_ref); 2: check mode, hashed when put and when read
+ *       natvbpld=0            natvb's sampled hash without prefetches (as before 2026-11-09); 1, the default: its
+ *                             words and natone's entries fetched ahead (natdraw.c kh1_natvb_pld)
  *       texcheck=1            debug: every texture handed to the GPU compared with GS memory's decode (slow; the
  *                             watchdog's kblazy line counts the textures that differ); 0, the default: none
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
@@ -274,6 +279,14 @@
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
  *                             -4, the default, above them; 16 below them, as before (the sound then breaks up
  *                             when the cores are busy)
+ *       sndneon=MASK          2026-11-09, spu2.c's mix passes in NEON (native-plan stage 8 step 2): bit 0 the
+ *                             interpolation, bit 1 the reverb (both cores in four lanes), bit 2 the master volumes;
+ *                             7 (the default) all, 0 the plain C.  The same samples either way
+ *       iopcb=N               2026-11-09: 1 (the default) the sound driver's callbacks (the ones it calls through
+ *                             tables in its data) run as the build's C; 0 leaves them to the IOP interpreter
+ *       iopcbab=1             2026-11-09: iopcb 1 and 0 by turns, a watchdog window each (an A/B in one run)
+ *       sndneonab=1           2026-11-09: sndneon= and 0 by turns, each for one watchdog window (an A/B in one run;
+ *                             the sound line says which one the window had)
  *       wide=N                how the picture fills the 960 x 544 screen (docs/vita-build.md "Wide screen"): 1 (the
  *                             default) a 16:9 view, hor+ (the 3D sees more at the sides, host/port/view.c), the HUD's
  *                             gauges and command menu at the screen's edges, menus and text in the centred 4:3
@@ -283,6 +296,8 @@
  *                             off
  *       swapox=1              swaps circle and cross (cross confirms); reartouch=0 turns the rear pad's L2 / R2 /
  *                             L3 / R3 off; volume=N the sound's level, 0-100 (all three: the mod menu's, menu.c)
+ *       skipscenes=1          START skips an event scene or a script movie (host/port/sceneskip.c; the mod menu's);
+ *                             0 (the default) off
  *       strip=1               keeps the status strip (the alive square, the read / frame bars) over a full-screen
  *                             picture; by default it shows there only while no picture is
  *   ux0:data/kh1/kh1.log      stdout and stderr
@@ -315,7 +330,13 @@ extern int kh1_vita_snd, kh1_vita_snd_core, kh1_vita_snd_prio;
 extern u32 kh1_vita_snd_us, kh1_vita_snd_tick_us, kh1_vita_snd_bufs, kh1_vita_snd_under, kh1_vita_snd_queued;
 void kh1_vita_audio_init(void);
 int kh1_snd_active(void);
-extern u32 kh1_snd_ticks, kh1_snd_rpcs, kh1_snd_fifo_full, kh1_iop_insns;
+extern u32 kh1_snd_ticks, kh1_snd_rpcs, kh1_snd_fifo_full, kh1_iop_insns, kh1_iop_interp;
+extern int kh1_spu2_neon; /* spu2.c: config.txt sndneon= (2026-11-09) */
+extern u32 kh1_snd_lock_us, kh1_snd_drain_us, kh1_snd_drain_insns; /* snd.c: the tick thread's time, split */
+extern int kh1_iop_cb;     /* iop.c: config.txt iopcb= (2026-11-09) */
+void kh1_iop_set_callbacks(int on);
+static int iop_cb_ab;      /* config.txt iopcbab=1: iopcb 1 and 0 by turns, a 2 s window each (2026-11-09) */
+static int snd_neon_ab;    /* config.txt sndneonab=1: sndneon= and 0 by turns, a 2 s window each (2026-11-09) */
 int kh1_spu2_voices_on(void);
 #include "platform/ovl.h"
 #include "present.h"
@@ -353,7 +374,8 @@ void kh1_null_image(int seg, unsigned long lo, u32 size); /* host/null/plat_null
  * 2026-11-04: 16 MiB (was 8): every thread and task slot keeps a 0x40000 stack, and by gb.x (the Gummi
  * editor) the route from a save had taken 17 (2 threads, wm.x's 10 task contexts, gb.x's 5), past the
  * 4 MiB pool; the next was malloc'd and the kernel stopped the app on hardware ~700 frames into gb.x
- * (stop reason 0x10006, Vita3K ran on).  12 MiB holds 48 */
+ * (stop reason 0x10006, Vita3K ran on).  12 MiB holds 48.  2026-11-09: a Gummi flight runs ~140 task.c tasks
+ * at once, so task.c's small slots now take 16 KiB each and sa_task contexts give theirs back (host/port/tasks.c) */
 #define MAIN_OWN (4 * 1024 * 1024)
 VPK_PROCESS_PARAMS(160 * 1024 * 1024, 16 * 1024 * 1024); /* newlib's heap, the main thread's stack */
 static u32 costack_bytes;
@@ -705,12 +727,31 @@ static int watchdog(SceSize args, void *argp) {
              kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
              (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
         if (kh1_snd_active()) { /* the sound threads (host/vita/audio.c): the mixer's share of the 2 s, the driver's work */
-            static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0;
+            static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0, snd_interp0;
+            static u32 snd_lock0, snd_drain0, snd_dins0;
             vlog("kh1-vita: sound: %u ms ticking, %u ms mixing, %u buffers played (%u short), %u frames queued, %u ticks, "
-                 "%u IOP instructions, %d voices on, %u RPCs (%u FIFO full)\n", (kh1_vita_snd_tick_us - snd_tick_us0) / 1000,
+                 "%u IOP instructions (%u interpreted), %d voices on, %u RPCs (%u FIFO full), sndneon=%d; "
+                 "ticking: %u ms waiting for the lock, %u ms in the queued sends (%u IOP instructions), iopcb=%d\n",
+                 (kh1_vita_snd_tick_us - snd_tick_us0) / 1000,
                  (kh1_vita_snd_us - snd_us0) / 1000, kh1_vita_snd_bufs - snd_bufs0, kh1_vita_snd_under - snd_under0,
-                 kh1_vita_snd_queued,
-                 kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full);
+                 kh1_vita_snd_queued, kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_iop_interp - snd_interp0,
+                 kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full, kh1_spu2_neon, (kh1_snd_lock_us - snd_lock0) / 1000,
+                 (kh1_snd_drain_us - snd_drain0) / 1000, kh1_snd_drain_insns - snd_dins0, kh1_iop_cb);
+            snd_interp0 = kh1_iop_interp;
+            snd_lock0 = kh1_snd_lock_us;
+            snd_drain0 = kh1_snd_drain_us;
+            snd_dins0 = kh1_snd_drain_insns;
+            if (iop_cb_ab) { /* config.txt iopcbab=1: the driver's callbacks as C and interpreted by turns */
+                extern void kh1_snd_lock_driver(int on);
+                kh1_snd_lock_driver(1);
+                kh1_iop_set_callbacks(!kh1_iop_cb);
+                kh1_snd_lock_driver(0);
+            }
+            if (snd_neon_ab) { /* config.txt sndneonab=1: the next window with the other form (an A/B in one run) */
+                static int on_mask;
+                if (kh1_spu2_neon) on_mask = kh1_spu2_neon, kh1_spu2_neon = 0;
+                else kh1_spu2_neon = on_mask ? on_mask : 7;
+            }
             snd_us0 = kh1_vita_snd_us;
             snd_tick_us0 = kh1_vita_snd_tick_us;
             snd_bufs0 = kh1_vita_snd_bufs;
@@ -1114,6 +1155,14 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vu1_bd_no[0] - q0[0], kh1_vu1_bd_no[1] - q0[1], kh1_vu1_bd_no[2] - q0[2],
                              kh1_vu1_bd_no[3] - q0[3], kh1_vu1_bd_mpg_skip - m0, kh1_vu1_bd_mpg_cmp - mc0,
                              kh1_dma_one_checked - oc0, kh1_dma_one_bad - ob0, kh1_dma_one_big - og0);
+                        { /* 2026-11-09 (tt-perf) */
+                            extern u32 kh1_vu1_bd_us[3];
+                            static u32 u0[3];
+                            vlog("kh1-vita: natone's time: %u ms the staleness tests, %u ms the runs, %u ms the hand-off\n",
+                                 (kh1_vu1_bd_us[0] - u0[0]) / 1000, (kh1_vu1_bd_us[1] - u0[1]) / 1000,
+                                 (kh1_vu1_bd_us[2] - u0[2]) / 1000);
+                            memcpy(u0, kh1_vu1_bd_us, sizeof u0);
+                        }
                         c0 = kh1_vu1_bd_chains;
                         p0 = kh1_vu1_bd_packets;
                         k0 = kh1_vu1_bd_kept;
@@ -1535,6 +1584,16 @@ static int watchdog(SceSize args, void *argp) {
                          "matrices, %u the rest\n", d[0] / 1000, d[1] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000,
                          d[6] / 1000, d[2] / 1000);
                 }
+                { /* 2026-11-09 (tt-perf, pipes.c kh1_pipes_op_*): the native ops by program kind */
+                    extern u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
+                    static u32 n0[4], u0[4];
+                    vlog("kh1-vita: native ops on the gpu thread (1 in 8 timed): P0 / P4 %u (%u ms), renderer B %u (%u ms), P13 %u "
+                         "(%u ms), other %u (%u ms)\n", kh1_pipes_op_n[0] - n0[0], (kh1_pipes_op_us[0] - u0[0]) / 1000,
+                         kh1_pipes_op_n[1] - n0[1], (kh1_pipes_op_us[1] - u0[1]) / 1000, kh1_pipes_op_n[2] - n0[2],
+                         (kh1_pipes_op_us[2] - u0[2]) / 1000, kh1_pipes_op_n[3] - n0[3], (kh1_pipes_op_us[3] - u0[3]) / 1000);
+                    memcpy(n0, kh1_pipes_op_n, sizeof n0);
+                    memcpy(u0, kh1_pipes_op_us, sizeof u0);
+                }
             }
             if (kh1_gsq_on) { /* session 147b: the worker's busy time by op function (addresses: out/vita/kh1.elf) */
                 u32 fn[KH1_GSQ_OPS], us[KH1_GSQ_OPS], nn[KH1_GSQ_OPS];
@@ -1610,6 +1669,55 @@ static int watchdog(SceSize args, void *argp) {
                 fw0 = kh1_dma_feed_words;
                 gp0 = kh1_gsq_puts;
                 gb0 = kh1_gsq_put_bytes_n;
+            }
+            { /* 2026-11-09 (tt-perf): the sends' phases, 1 in 8 timed (dmawalk.c ph_mark) */
+                extern u32 kh1_dma_ph_us[5];
+                static u32 p0[5];
+                vlog("kh1-vita: walk phases (1 send in 8 timed): %u ms set-up and tags, %u ms the data, %u ms VIF1's end, %u ms "
+                     "the publish, %u ms the line and hook\n", (kh1_dma_ph_us[0] - p0[0]) / 1000, (kh1_dma_ph_us[1] - p0[1]) / 1000,
+                     (kh1_dma_ph_us[2] - p0[2]) / 1000, (kh1_dma_ph_us[3] - p0[3]) / 1000, (kh1_dma_ph_us[4] - p0[4]) / 1000);
+                memcpy(p0, kh1_dma_ph_us, sizeof p0);
+            }
+            { /* 2026-11-09 (tt-perf): the GIF channel's texture pixels by reference (dmawalk.c gs_block_ref) */
+                extern int kh1_dma_gifref;
+                extern u32 kh1_dma_gifref_n, kh1_dma_gifref_qw, kh1_dma_gifref_checked, kh1_dma_gifref_bad;
+                static u32 r0, q0, c0, b0;
+                vlog("kh1-vita: gifref=%d: %u GIF blocks (%u KiB) handed over by reference; check mode: %u compared, %u "
+                     "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n - r0,
+                     (kh1_dma_gifref_qw - q0) >> 6, kh1_dma_gifref_checked - c0, kh1_dma_gifref_bad - b0);
+                r0 = kh1_dma_gifref_n;
+                q0 = kh1_dma_gifref_qw;
+                c0 = kh1_dma_gifref_checked;
+                b0 = kh1_dma_gifref_bad;
+            }
+            { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind, then the other VIF1 and GIF sends by sender */
+                static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
+                                                              "grid P3", "other VIF1", "GIF", "VIF0" };
+                static KH1WalkKind w0[KH1_WK_KINDS];
+                KH1WalkKind t[KH1_WK_SENDERS];
+                char line[1400];
+                int len = snprintf(line, sizeof line, "kh1-vita: walk by kind (ms, VU1 ms in it, sends, KiB, DIRECT KiB):"), i, j, n;
+                for (i = 0; i < KH1_WK_KINDS; i++) {
+                    const KH1WalkKind *c = &kh1_dma_wk[i], *o = &w0[i];
+                    if (c->n != o->n)
+                        len += snprintf(line + len, sizeof line - len, " %s %u / %u / %u / %u / %u;", wn[i], (c->us - o->us) / 1000,
+                                        (c->vu - o->vu) / 1000, c->n - o->n, (c->qw - o->qw) >> 6, (c->dqw - o->dqw) >> 6);
+                    w0[i] = *c;
+                }
+                vlog("%s\n", line);
+                n = kh1_dma_wk_take(t, KH1_WK_SENDERS);
+                for (i = 1; i < n; i++) /* by time, the largest first */
+                    for (j = i; j > 0 && t[j].us > t[j - 1].us; j--) {
+                        KH1WalkKind x = t[j];
+                        t[j] = t[j - 1];
+                        t[j - 1] = x;
+                    }
+                len = snprintf(line, sizeof line, "kh1-vita: walk senders (other VIF1 / GIF; ms, VU1 ms, sends, KiB, DIRECT KiB):");
+                for (i = 0; i < n && i < 12 && len < (int)sizeof line - 100; i++)
+                    len += snprintf(line + len, sizeof line - len, " %08x %s %u / %u / %u / %u / %u;", t[i].who,
+                                    t[i].kind == KH1_WK_GIF ? "GIF" : "VIF1", t[i].us / 1000, t[i].vu / 1000, t[i].n, t[i].qw >> 6,
+                                    t[i].dqw >> 6);
+                vlog("%s\n", line);
             }
         }
         /* session 143: the log's own cost (each line an sceIoWrite on the thread that prints it) and the sends
@@ -1772,6 +1880,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "biggen") == 0) kh1_gsmem_biggen = atoi(v);
     else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
+    else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
+    else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
@@ -1808,6 +1918,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
+    else if (strcmp(line, "sndneon") == 0) kh1_spu2_neon = (int)strtol(v, 0, 0); /* 2026-11-09: spu2.c's NEON passes */
+    else if (strcmp(line, "sndneonab") == 0) snd_neon_ab = atoi(v);
+    else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
+    else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */

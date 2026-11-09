@@ -26,7 +26,7 @@ extern const KH1MoviePlayer *kh1_movie_player;
 
 /* 0.0.45 (the Vita's menu, Debug tab; config.txt skipmovies=1): every movie opened ends at once, as the stub's,
  * with the back end left set up; kh1_movie_skip_now ends the one playing (the game thread's, between frames) */
-extern int kh1_movie_skip;
+extern int kh1_movie_skipall;
 void kh1_movie_skip_now(void);
 
 #endif

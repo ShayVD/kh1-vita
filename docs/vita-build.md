@@ -70,6 +70,8 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    - `fps=1` shows the FPS counter, `swapox=1` swaps circle and cross,
      `reartouch=0` turns the rear pad's L2 / R2 / L3 / R3 off, `volume=N` sets the sound's level (0-100). All four
      are the mod menu's ("The mod menu" below), which also writes the keys above it changes.
+   - `skipscenes=1` (off by default, the mod menu's "Skip cutscenes"): START during an event scene or a movie the
+     event script plays skips it ("Skipping cutscenes" below).
    - `pad=ux0:data/kh1/dive.txt` replays a host pad script (the format of `tests/host/pads/*.txt`, frame numbers counted the same way) in place of the Vita buttons, so an unattended run gets past the title into Dive to the Heart (the movies play from the disc image, which would put the scripts' frames out of line: with `pad=` they stay off unless `movies=1` is given). A file that fails to load leaves the real pad in charge. Its `waitplayer` / `waittitle` / `waitcard` / `waitslots` lines (2026-11-03 / 11-04) hold the script's clock until the field has a player / the title menu takes CIRCLE / the load screen has seen the card / its slot list is open, so a script's later lines count from those points whatever the Vita's load times (tests/host/pads/gbx_en.txt reaches gb.x in Vita3K that way).
    - `padlog=LO-HI` (2026-11-03) logs every 16th frame from LO to HI: the game's pad reads and decoded buttons, the player's position and facing, each command object's range test (cmdmenu.nostrict.c func_0012cd10) and the command menu's top list (the 4th slot's id: 0x36 Save, 0 "?"). For a pad script that goes wrong on the Vita but not on the host (docs/native-overlays.md "The Vita's save-point route").
 4. `ux0:data/kh1/kh1.log` gets what the host runner prints, a line every 60 frames and, from a
@@ -177,11 +179,11 @@ A tap in the middle of the front touch screen (the middle third each way, let go
 opens the port's options (host/vita/menu.c). The PS2 had no touch screen, so the game never reads the front one.
 D-pad up / down picks a row, left / right / circle / cross change it, Start or Triangle closes; on the screen a tap
 on a row changes it (its left third steps back) and a tap outside the panel closes. Closing writes config.txt: each
-key the menu owns (`wide rcam rcaminv fps swapox reartouch volume latewait renderer strip skipmovies distart`) is rewritten in
-place, every other line (comments included) kept as it was.
+key the menu owns (`wide rcam rcaminv fps swapox reartouch volume latewait renderer strip skipmovies distart skipscenes`) is
+rewritten in place, every other line (comments included) kept as it was.
 
 0.0.45: the menu has two tabs, **Main** (the rows below but the last) and **Debug**, and L / R (or a tap on a tab's
-name) go from one to the other; each tab keeps its selected row.
+name) go from one to the other; each tab keeps its selected row. Since 0.0.60 "Skip cutscenes" is in the Debug tab.
 
 | Row | config.txt | Live? |
 | --- | --- | --- |
@@ -195,9 +197,26 @@ name) go from one to the other; each tab keeps its selected row.
 | Frame catch-up | `latewait=1` turns it off | yes |
 | Renderer: GS path / native | `renderer=gs/native` | after a restart |
 | Status strip | `strip=1` | yes |
+| Debug tab: Skip cutscenes: off / START skips | `skipscenes=1` (host: `KH1_HOST_SKIPSCENES=1`) | yes |
 | Restart game / Quit game | | sceAppMgrLoadExec("app0:eboot.bin") / exit; unsaved progress is lost |
-| Debug tab: Skip movies (CGs) | `skipmovies=1` | yes: every movie (the opening, the title's demo, the endings) ends as it opens, as `movies=0`'s stub does, so a new game goes from the title straight to the Dive's first room; turned on while a movie plays, that movie ends when the menu closes (host/port/movie.c `kh1_movie_skip_now`) |
+| Debug tab: Skip movies (CGs) | `skipmovies=1` | yes: every movie (the opening, the title's demo, the endings) ends as it opens, as `movies=0`'s stub does, so a new game goes from the title straight to the Dive's first room; turned on while a movie plays, that movie ends when the menu closes (host/port/movie.c `kh1_movie_skipall`, `kh1_movie_skip_now`) |
 | Debug tab: Destiny Islands: debug choice scenario | `distart=1` | from the next boot (the tab's Restart game applies it): title and New Game by themselves, then (0.0.47) a jump straight into the Dive's Destiny Islands room after the door, sword kept and shield given up, ~2 minutes from the boot, then your controls (main.c `di_start`, host/null/room.c, the save image `app0:data/di_start.sav`; without it the whole route, ~15 minutes) |
+
+Skipping cutscenes (`skipscenes=1`, host/port/sceneskip.c): START during an event scene (the script VM's event,
+`D_0037A378` bit 1, which also gives the game's tinted event pause) sets bit 0 of `D_0037A378`, Final Mix's own skip
+run: the frame's time is 128 instead of at most 5, so the script's waits, moves and tweens end at once, its message
+windows, voices, sounds and effects are left out and the screen stays black; the script still runs every
+instruction, so the flags, items, party, room and positions are those a full play leaves. The script's lib 477
+(`func_001d87d8`) or the next room's script load ends the skip run; if the event ends with it still on, the port
+clears it. When the skip run ends the port also resets the message windows' bookkeeping (`func_001caae0`): a skip run
+takes windows down without their close callbacks, so a window open at the START would otherwise block the next event
+that uses its template (in Vita3K the Dive's sword pedestal hung). START is not taken while a choice waits for its
+answer; a later choice inside a skipped scene keeps the answer the script holds. Checked in Vita3K on the Dive route
+(tests/host/pads/dive_en.txt to frame 34,000): the intro and the second station's landing skipped, every later event
+and the room change to dh00_03 as in a full play. START during a movie
+the event script plays (the opening, the endings) fades it out and ends it as the stub's movie ends; the title's
+attract demo and FFX-2 trailer keep the game's own skip. A START that skips is kept from the game until let go;
+in the event pause, menus, battles and choice screens START is the game's as before.
 
 How the pause works: main.c's vblank (`kh1_host_vblank`) polls the tap once a frame; on one it waits for the GS
 worker, the recorder and the GPU frame's thread to finish their queues (`menu_pause`), then the game thread stays in
@@ -1730,6 +1749,14 @@ functions translated at build time)`; without the file it runs on the interprete
 passes with NEON for the volumes and sums. Output byte-identical on the host; about 2.5x fewer ARM instructions for
 the two sound threads together (sound-spec 6, "The driver as C and the mix in passes"). Watch the sound line's
 `ms ticking` and `ms mixing` (before: ~800 and ~630 per window in the Dive).
+
+**0.0.47 (2026-11-09): measured, and cut by a third** (native-plan.md "Stage 8 on the Vita"). The log now says `263
+functions translated` (the driver's table-called callbacks too); the mix's interpolation, reverb and master volumes run
+in NEON. In the Dive the two threads took ~240 + ~450 ms a window before and ~165 + ~270 after; no short buffers either
+way. Switches: `sndneon=0` (the plain C mix), `iopcb=0` (the callbacks on the interpreter), and `sndneonab=1` /
+`iopcbab=1` to alternate each with its default every watchdog window (an A/B in one run; tools/vita/sndab.py reads it).
+The sound line adds the interpreted instructions, the switches, and the tick thread's time waiting for the lock and in
+the queued sends.
 
 **The build now refuses to package without it (2026-11-01).** The natchain, pendgpu and main 9a95cf9 VPKs were
 built without LIBSSL.IRX in the repo root, and their sound ran on the interpreter (~780 ms of ticks a 2.1 s window,

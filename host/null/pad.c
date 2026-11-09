@@ -527,6 +527,7 @@ static void summon(const NullPadLine *L) {
     func_0013bb60(D_002E26A0[0], L->summon);
 }
 
+void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c */
 int PlatPadRead(int socket, u8 *data) {
     const NullPadLine *L = now();
     kh1_room_warp_poll(); /* 0.0.47: the Destiny Islands start (host/null/room.c) */
@@ -547,6 +548,10 @@ int PlatPadRead(int socket, u8 *data) {
         int dx = (int)data[4] - 128, dy = (int)data[5] - 128;
         kh1_room_warp_stick(dx * dx + dy * dy > 40 * 40);
     }
+#ifndef KH1_VITA
+    kh1_sceneskip_pad(data); /* KH1_HOST_SKIPSCENES=1: START skips a cutscene (host/port/sceneskip.c; the Vita's pad.c
+                              * calls it after this) */
+#endif
     return 6;
 }
 int PlatVibSetActParam(int socket, int psize, u8 *profile, int dsize, void *data) { return 0; }
