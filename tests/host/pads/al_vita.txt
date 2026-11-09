@@ -1,0 +1,148 @@
+# al_vita.txt (2026-11-09, playthrough sweep, worlds): Agrabah's field from save 06.
+# al_en.txt for the Vita's own card (saves 01, 04-07): 01, the newest, opens the load list and five DOWNs
+# (past the empty 02 / 03) reach 06, Agrabah. Edit them if the card's newest save changes. On the Vita:
+#   VITA_IP=... PAD=tests/host/pads/al_vita.txt tools/vita/hw_run.sh OUT 1800 frames=8600 renderer=native fps=1
+# al08 (Storage) north through its door (only near x = 0: further west the frame holds Sora) to al03
+# (Main Street) at ~4,100; attacks there from 4,500 (a Bandit comes; pots break), then a walk south along
+# the street (it ends in an alley at about (340, -2460)) and more attacks.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto 0 150
+3900 - goto 0 -3300
+4400 - goto 0 -3300
+4500 CIRCLE goto 0 -3300
+4504 - goto 0 -3300
+4540 CIRCLE goto 0 -3300
+4544 - goto 0 -3300
+4580 CIRCLE goto 0 -3300
+4584 - goto 0 -3300
+4620 CIRCLE goto 0 -3300
+4624 - goto 0 -3300
+4660 CIRCLE goto 0 -3300
+4664 - goto 0 -3300
+4700 CIRCLE goto 0 -3300
+4704 - goto 0 -3300
+4740 CIRCLE goto 0 -3300
+4744 - goto 0 -3300
+4780 CIRCLE goto 0 -3300
+4784 - goto 0 -3300
+4820 CIRCLE goto 0 -3300
+4824 - goto 0 -3300
+4860 CIRCLE goto 0 -3300
+4864 - goto 0 -3300
+4900 CIRCLE goto 0 -3300
+4904 - goto 0 -3300
+4940 CIRCLE goto 0 -3300
+4944 - goto 0 -3300
+4980 CIRCLE goto 0 -3300
+4984 - goto 0 -3300
+5020 CIRCLE goto 0 -3300
+5024 - goto 0 -3300
+5060 CIRCLE goto 0 -3300
+5064 - goto 0 -3300
+5100 CIRCLE goto 0 -3300
+5104 - goto 0 -3300
+5140 CIRCLE goto 0 -3300
+5144 - goto 0 -3300
+5180 CIRCLE goto 0 -3300
+5184 - goto 0 -3300
+5220 CIRCLE goto 0 -3300
+5224 - goto 0 -3300
+5260 CIRCLE goto 0 -3300
+5264 - goto 0 -3300
+5300 CIRCLE goto 0 -3300
+5304 - goto 0 -3300
+5340 CIRCLE goto 0 -3300
+5344 - goto 0 -3300
+5380 CIRCLE goto 0 -3300
+5384 - goto 0 -3300
+5420 CIRCLE goto 0 -3300
+5424 - goto 0 -3300
+5460 CIRCLE goto 0 -3300
+5464 - goto 0 -3300
+5500 CIRCLE goto 0 -3300
+5504 - goto 0 -3300
+5540 CIRCLE goto 0 -3300
+5544 - goto 0 -3300
+5580 CIRCLE goto 0 -3300
+5584 - goto 0 -3300
+5700 - goto 0 -2300
+6200 - goto 0 -1200
+6700 - goto 0 -300
+7300 -
+7400 CIRCLE
+7404 -
+7440 CIRCLE
+7444 -
+7480 CIRCLE
+7484 -
+7520 CIRCLE
+7524 -
+7560 CIRCLE
+7564 -
+7600 CIRCLE
+7604 -
+7640 CIRCLE
+7644 -
+7680 CIRCLE
+7684 -
+7720 CIRCLE
+7724 -
+7760 CIRCLE
+7764 -
+7800 CIRCLE
+7804 -
+7840 CIRCLE
+7844 -
+7880 CIRCLE
+7884 -
+7920 CIRCLE
+7924 -
+7960 CIRCLE
+7964 -
+8000 CIRCLE
+8004 -
+8040 CIRCLE
+8044 -
+8080 CIRCLE
+8084 -
+8120 CIRCLE
+8124 -
+8160 CIRCLE
+8164 -
+8200 CIRCLE
+8204 -
+8240 CIRCLE
+8244 -
+8280 CIRCLE
+8284 -
+8320 CIRCLE
+8324 -
+8360 CIRCLE
+8364 -
+8400 CIRCLE
+8404 -

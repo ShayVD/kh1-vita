@@ -1,0 +1,185 @@
+# dj_en.txt (2026-11-09, playthrough sweep, worlds): Deep Jungle's first rooms and a fight.
+# The user's Vita3K card (saves 04-06): the load list opens on 04, two DOWNs reach 06. Run in Vita3K:
+#   PADSRC=tests/host/pads/dj_en.txt ... config.txt: pad=ux0:data/kh1/pt_pad.txt frames=15800 renderer=native fps=1
+# or on the host (KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=... KH1_HOST_FRAMES=15800).
+# tz15 (the Camp's tent, its save point) east out of the tent to tz13 (Camp) at ~10,260, across the camp
+# and up its north-east trail to tz03 (Bamboo Thicket) at ~12,400 (the host; Vita3K ~12,000), where
+# Powerwilds come: CIRCLE every 40 frames from 13,000 (attacks, Counter when offered). The goto legs
+# switch while a room loads (a goto stands still with no player), so a slower load only delays a leg.
+# From save 06 (Agrabah: Storage) as gummi_en.txt: the walk back onto the save point, the command menu's Save, the
+# Save Menu's Gummi Ship, "Board the gummi ship?" yes (to 6310). Select World opens on Agrabah (destination 8).
+# The left stick moves the destination along wm.x's node table (D_00FB6168, func_00f7c078: per node and direction
+# the next node, warp holes 21-27 included; func_00f7d0a8 reads the pad's direction bits): from Agrabah
+# up -> warp hole 22, up -> warp hole 21, right -> 4 Wonderland, down -> 5 Deep Jungle, down -> warp hole 23,
+# left -> 11 Olympus Coliseum. A visited world offers only Warp Drive: CIRCLE four times departs (the later
+# presses land in the field as attacks), and waitplayer holds the clock until the world's field has a player.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto -456 282 12
+4400 -
+4600 UP
+4610 -
+4800 CIRCLE
+4810 -
+5300 DOWN
+5310 -
+5500 DOWN
+5510 -
+5800 CIRCLE
+5810 -
+6300 CIRCLE
+6310 -
+7000 - 128 128 128 0
+7003 -
+7250 - 128 128 128 0
+7253 -
+7500 - 128 128 255 128
+7503 -
+7750 - 128 128 128 255
+7753 -
+8300 CIRCLE
+8310 -
+8600 CIRCLE
+8610 -
+8900 CIRCLE
+8910 -
+9200 CIRCLE
+9210 -
+9600 - waitplayer
+10000 - goto 0 591
+10300 - goto 600 -900
+11100 - goto 950 -1500
+11600 - goto 1200 -2100
+12000 - goto 1900 -2000
+12400 - goto 2300 -1300
+13000 -
+13200 CIRCLE
+13204 -
+13240 CIRCLE
+13244 -
+13280 CIRCLE
+13284 -
+13320 CIRCLE
+13324 -
+13360 CIRCLE
+13364 -
+13400 CIRCLE
+13404 -
+13440 CIRCLE
+13444 -
+13480 CIRCLE
+13484 -
+13520 CIRCLE
+13524 -
+13560 CIRCLE
+13564 -
+13600 CIRCLE
+13604 -
+13640 CIRCLE
+13644 -
+13680 CIRCLE
+13684 -
+13720 CIRCLE
+13724 -
+13760 CIRCLE
+13764 -
+13800 CIRCLE
+13804 -
+13840 CIRCLE
+13844 -
+13880 CIRCLE
+13884 -
+13920 CIRCLE
+13924 -
+13960 CIRCLE
+13964 -
+14000 CIRCLE
+14004 -
+14040 CIRCLE
+14044 -
+14080 CIRCLE
+14084 -
+14120 CIRCLE
+14124 -
+14160 CIRCLE
+14164 -
+14200 CIRCLE
+14204 -
+14240 CIRCLE
+14244 -
+14280 CIRCLE
+14284 -
+14320 CIRCLE
+14324 -
+14360 CIRCLE
+14364 -
+14400 CIRCLE
+14404 -
+14440 CIRCLE
+14444 -
+14480 CIRCLE
+14484 -
+14520 CIRCLE
+14524 -
+14560 CIRCLE
+14564 -
+14600 CIRCLE
+14604 -
+14640 CIRCLE
+14644 -
+14680 CIRCLE
+14684 -
+14720 CIRCLE
+14724 -
+14760 CIRCLE
+14764 -
+14800 CIRCLE
+14804 -
+14840 CIRCLE
+14844 -
+14880 CIRCLE
+14884 -
+14920 CIRCLE
+14924 -
+14960 CIRCLE
+14964 -
+15000 CIRCLE
+15004 -
+15040 CIRCLE
+15044 -
+15080 CIRCLE
+15084 -
+15120 CIRCLE
+15124 -
+15160 CIRCLE
+15164 -
+15200 CIRCLE
+15204 -
+15240 CIRCLE
+15244 -
+15280 CIRCLE
+15284 -
+15320 CIRCLE
+15324 -
+15360 CIRCLE
+15364 -
+15400 CIRCLE
+15404 -
