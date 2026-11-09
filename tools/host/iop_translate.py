@@ -652,6 +652,8 @@ def main():
     for s in rec:
         out.append("    { 0x%xu, rec_%05x }," % (s, s - BASE))
     out.append("    { 0, 0 } };")
+    out.append("#define REC_HAVE_CB 1 /* 1: a callback from the data's tables (iop.c's iopcb= switch) */")
+    out.append("static const u8 rec_cb[REC_N + 1] = { %s0 };" % "".join("%d, " % (s in extra) for s in rec))
     with open(a.out, "w") as fo:
         fo.write("\n".join(out) + "\n")
     left = [f for f in funcs.values() if f.why]

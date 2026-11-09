@@ -153,6 +153,12 @@ void kh1_snd_threads_begin(void) {
 u32 (*kh1_snd_clock_us)(void);
 u32 kh1_snd_lock_us, kh1_snd_drain_us, kh1_snd_drain_insns;
 
+/* the Vita's watchdog: hold the driver still (iopcbab=1 switches its callbacks between two calls) */
+void kh1_snd_lock_driver(int on) {
+    if (on) lock();
+    else unlock();
+}
+
 int kh1_snd_tick_step(void) {
     u32 t0 = 0, t1, t2, i0;
     if (ticks_run - ticks_mixed >= SND_AHEAD || kh1_spu2_log_room() < 4096) return 0;

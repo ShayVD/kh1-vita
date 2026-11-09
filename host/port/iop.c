@@ -109,6 +109,7 @@ static int iop_ok;
 static u32 iop_mod_end;
 static int iop_log_on = -1;
 static int iop_natives_on = 1; /* 0: interpret every driver function (KH1_HOST_IOP=nonative) */
+int kh1_iop_cb = 1;            /* 0: the data's callbacks on the interpreter (KH1_HOST_IOP=nocb, config.txt iopcb=0) */
 static int iop_rec_on = 1;     /* 0: leave the build's translation unused (KH1_HOST_IOP=norec) */
 
 /* the RPC server (one is enough for the sound driver) */
@@ -134,6 +135,7 @@ static int iop_log(void) {
         iop_log_on = s && *s && *s != '0';
         if (s && !strcmp(s, "nonative")) { iop_natives_on = 0; iop_rec_on = 0; iop_log_on = 0; }
         if (s && !strcmp(s, "norec")) { iop_rec_on = 0; iop_log_on = 0; }
+        if (s && !strcmp(s, "nocb")) { kh1_iop_cb = 0; iop_log_on = 0; }
     }
     return iop_log_on;
 }
@@ -614,6 +616,12 @@ static void rec_call_ind(IopCtx *c, u32 t) {
 static const u32 rec_stub_addr[1] = { 0 };
 static const struct { u32 addr; void (*fn)(IopCtx *c); } rec_table[1] = { { 0, 0 } };
 #endif
+#ifndef REC_HAVE_CB
+static const u8 rec_cb[1] = { 0 }; /* an older translation: no callbacks marked */
+#endif
+
+static u32 rec_orig[REC_N + 1];
+#define REC_IS_CB(i) (sizeof rec_cb > 1 && rec_cb[i])
 
 static void rec_dispatch(IopCtx *c, u32 k) {
     if (k < REC_N) rec_table[k].fn(c);
@@ -636,9 +644,23 @@ static int rec_patch(void) {
             if (iop_stub[j].addr == rec_stub_addr[i]) rec_stub_ptr[i] = &iop_stub[j];
         if (!rec_stub_ptr[i]) return 0;
     }
-    for (i = 0; i < REC_N; i++) *(u32 *)RAM(rec_table[i].addr) = OP_REC | (u32)i;
+    for (i = 0; i < REC_N; i++) {
+        rec_orig[i] = *(u32 *)RAM(rec_table[i].addr);
+        if (!REC_IS_CB(i) || kh1_iop_cb) *(u32 *)RAM(rec_table[i].addr) = OP_REC | (u32)i;
+    }
     rec_live = 1;
     return REC_N;
+}
+
+/* 2026-11-09: the callbacks the driver calls through its data's tables (iop_translate.py) as C (1) or on the
+ * interpreter (0), at any time between two driver calls (the caller holds the sound lock): the same instructions
+ * and results either way.  config.txt iopcb= / iopcbab=, host KH1_HOST_IOP=nocb */
+void kh1_iop_set_callbacks(int on) {
+    int i;
+    kh1_iop_cb = on;
+    if (!rec_live) return;
+    for (i = 0; i < REC_N; i++)
+        if (REC_IS_CB(i)) *(u32 *)RAM(rec_table[i].addr) = on ? OP_REC | (u32)i : rec_orig[i];
 }
 
 /* one call from C into IOP code, on the interrupt stack (an interrupt handler, the module's start) */
