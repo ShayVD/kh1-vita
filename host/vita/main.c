@@ -83,6 +83,8 @@
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
  *                             kept across frames in GPU memory of their own and drawn from there while the op's records
  *                             are the same (cmdbuf.c natjc); 2 also checks each kept list against the joins' (counted)
+ *       natbjk=0              0.0.68: natbjoin's chains copy their joined indices into the ring every frame (as 0.0.67);
+ *                             1, the default: drawn from a copy kept in natjc's GPU memory (cmdbuf.c natbjk)
  *       vgldirect=0           0.0.66: the native draws through glDrawElements, their attributes set a draw (as before);
  *                             1, the default: through the vitaGL fork's vglDrawElementsPackedKH1 (one stream, the
  *                             attributes set once, the entry's place passed with the draw)
@@ -1671,6 +1673,28 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_pipes_bj_remade - r0, kh1_pipes_bj_no[0] - q0[0], kh1_pipes_bj_no[1] - q0[1],
                          kh1_pipes_bj_no[2] - q0[2], kh1_pipes_bj_no[3] - q0[3], kh1_pipes_bj_resets - z0,
                          kh1_pipes_bj_checked - k0, kh1_pipes_bj_bad - b0);
+                    { /* 0.0.68 (cmdbuf.c natbjk) */
+                        static u32 kp0, kh0, kg0, kn0;
+                        vlog("kh1-vita: natbjk=%d: %u chain parts drawn from natjc's memory (no ring copy), %u chain "
+                             "lists written there, %u found taken back, %u no room\n", kh1_cmd_natbjk,
+                             kh1_cmd_natbjk_hits - kh0, kh1_cmd_natbjk_put - kp0, kh1_cmd_natbjk_gone - kg0,
+                             kh1_cmd_natbjk_noroom - kn0);
+                        { /* 0.0.68 (cmdbuf.c fillstat) */
+                            extern int kh1_cmd_fillstat;
+                            extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
+                            static u32 fk0, fb0, fp0;
+                            vlog("kh1-vita: fillstat=%d: the GS path's draws cover ~%u M pixels a window (%u M blended) in %u "
+                                 "primitive groups (bounding boxes)\n", kh1_cmd_fillstat, (kh1_cmd_fill_kpx - fk0) >> 10,
+                                 (kh1_cmd_fill_bkpx - fb0) >> 10, kh1_cmd_fill_prims - fp0);
+                            fk0 = kh1_cmd_fill_kpx;
+                            fb0 = kh1_cmd_fill_bkpx;
+                            fp0 = kh1_cmd_fill_prims;
+                        }
+                        kp0 = kh1_cmd_natbjk_put;
+                        kh0 = kh1_cmd_natbjk_hits;
+                        kg0 = kh1_cmd_natbjk_gone;
+                        kn0 = kh1_cmd_natbjk_noroom;
+                    }
                     c0 = kh1_pipes_bj_chains;
                     p0 = kh1_pipes_bj_packets;
                     d0 = kh1_pipes_bj_draws;
@@ -1988,6 +2012,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
     else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
     else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
+    else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
+    else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);

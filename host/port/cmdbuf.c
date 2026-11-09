@@ -16,6 +16,8 @@ static void jb_note(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, c
 static void jb_open(KH1CmdRec *r, const KH1Cmd *c, u32 home, u32 skin);
 static void jb_close(KH1CmdRec *r);
 static void jb_drop(const KH1CmdRec *r);
+extern int kh1_cmd_fillstat;
+extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -336,6 +338,16 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
      * view's s must be scaled (wtex): then its triangles are copied into the ring as an uncached run's */
     if (src == KH1_BEV_NEW && r->in_xj && !c->prims) { /* 2026-11-09 (natbjoin): a chain's joined indices, as vb_join's */
         const u32 vs = sk_stride(r->in_skin);
+        if (!c->wtex && r->in_xoff) { /* 0.0.68 (natbjk): the chain's indices kept in natjc's memory */
+            c->xv = v;
+            c->xi = 0;
+            c->xi32 = 2;
+            c->xoff = r->in_xoff - 1;
+            c->hasv = 1;
+            c->nv = n;
+            c->prims = 1;
+            return;
+        }
         if (!c->wtex) {
             u32 *o = (u32 *)kh1_ring_alloc(&r->vring, n * 4u, (u32)sizeof(KH1GpuVert));
             c->xv = v;
@@ -408,6 +420,24 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         c->lost = 1;
     } else {
         if (v) memcpy(at, v, n * stride);
+        if (v && stride == (u32)sizeof(KH1GpuVert) && kh1_cmd_fillstat) { /* 0.0.68: the screen the GS path's draws cover */
+            const KH1GpuVert *w = (const KH1GpuVert *)v;
+            f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
+            u32 i;
+            for (i = 1; i < n; i++) {
+                if (w[i].x < x0) x0 = w[i].x;
+                if (w[i].x > x1) x1 = w[i].x;
+                if (w[i].y < y0) y0 = w[i].y;
+                if (w[i].y > y1) y1 = w[i].y;
+            }
+            ar = (x1 - x0) * (y1 - y0);
+            if (ar > 0.0f && ar < 1.0e7f) {
+                u32 k = (u32)(ar * (1.0f / 1024.0f));
+                kh1_cmd_fill_kpx += k;
+                if (d->pipe[0].blend) kh1_cmd_fill_bkpx += k;
+            }
+            kh1_cmd_fill_prims++;
+        }
         if (v && c->wtex && stride == (u32)sizeof(KH1GpuVert)) { /* wide screen: s (over TW's 2^n texels) over the target's whole width, the same texels: a
                              * full-screen pass's u, stretched to the view, runs past 512 (the frame copy's 0 .. 678) */
             u32 lw = d->tex0_lo >> 26 & 15, i;
@@ -807,12 +837,14 @@ typedef struct {
     u32 last;                   /* the frame a draw last read it */
     s32 next;
     u8 live, inmap;
-    u8 kind;                    /* 0.0.63: 0 a map op's (natjc), 1 a joined draw's runs (natjcb) */
+    u8 kind;                    /* 0.0.63: 0 a map op's (natjc), 1 a joined draw's runs (natjcb); 0.0.68: 2 a renderer
+                                 * B chain's joined indices (natbjoin's, kh1_cmd_jc_put), out of the lookup */
+    u32 gen;                    /* 0.0.68: its allocation's number (never 0) */
 } JcEnt;
 typedef struct { u32 size, head, tail, used; } JcRing;
 static JcEnt jce[JC_ENTRIES];
 static s32 jc_bucket[JC_BUCKETS];
-static u32 jc_head_e, jc_n, jc_frame = 1;
+static u32 jc_head_e, jc_n, jc_frame = 1, jc_gen;
 static u32 jc_cpu[JC_CPU_QW][4];
 static JcRing jr_gpu, jr_cpu;
 static u8 *jc_mem_was;
@@ -887,6 +919,8 @@ static JcEnt *jc_alloc(u32 glen, u32 clen) {
     }
     e->live = 1;
     e->inmap = 0;
+    if (!++jc_gen) jc_gen = 1;
+    e->gen = jc_gen;
     return e;
 }
 static u32 jc_psum(u64 pages) {
@@ -1312,6 +1346,60 @@ int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
     r->in_home = 0;
     return drawn;
 }
+/* ---- 0.0.68 (natbjk; cmdbuf.h kh1_cmd_jc_put): natbjoin's chain entries' joined indices kept in natjc's GPU memory, so
+ * a chain is drawn from them (KH1Cmd.xi32 2) instead of its indices copied into the ring every frame.  An entry of kind
+ * 2 is out of the lookup: its owner (pipes.c's chain slot) keeps its number and place; it lives while a draw read it
+ * within JC_KEEP frames and the rings did not take it back */
+/* 0.0.68 (config fillstat=): the GS path's draws' bounding boxes, in K pixels of the target (blended ones apart), and the
+ * primitive groups measured: an estimate of the GPU's fill (the 0.0.67 Dive's effects: the GPU ~1.4 s a window busy) */
+int kh1_cmd_fillstat = 1;
+u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
+int kh1_cmd_natbjk = 1;
+u32 kh1_cmd_natbjk_put, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom;
+int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
+    JcEnt *e;
+    if (!kh1_cmd_natbjk || !kh1_natjc_mem || !kh1_natjc_bytes || !n) return 0;
+    if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
+    if (!(e = jc_alloc((n * 4 + 15) & ~15u, 1))) {
+        kh1_cmd_natbjk_noroom++;
+        return 0;
+    }
+    e->hash = 0;
+    e->kind = 2;
+    e->nrec = 0;
+    e->pages = 0;
+    e->psum = 0;
+    e->last = jc_frame;
+    memcpy(kh1_natjc_mem + e->goff, ix, n * 4); /* (once a chain entry: the GPU memory written, never read back) */
+    *ent = (u32)(e - jce);
+    *gen = e->gen;
+    *goff = e->goff;
+    kh1_cmd_natbjk_put++;
+    kh1_cmd_natjc_used = jr_gpu.used;
+    kh1_cmd_natjc_entries = jc_n;
+    return 1;
+}
+int kh1_cmd_jc_live(u32 ent, u32 gen) {
+    JcEnt *e;
+    if (!kh1_cmd_natbjk || ent >= JC_ENTRIES || jc_mem_was != kh1_natjc_mem) return 0;
+    e = &jce[ent];
+    if (!e->live || e->gen != gen || e->kind != 2) {
+        kh1_cmd_natbjk_gone++;
+        return 0;
+    }
+    e->last = jc_frame; /* (read by this frame's draw: not taken back for JC_KEEP frames) */
+    return 1;
+}
+int kh1_cmd_native_bjk(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u32 *xj, u32 xoff,
+                       u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
+    int drawn;
+    r->in_xoff = xoff + 1;
+    drawn = kh1_cmd_native_bj(r, d, p, xv, xj, n, mats, nmat, home, cull, seq, skin);
+    r->in_xoff = 0;
+    if (drawn) kh1_cmd_natbjk_hits++;
+    return drawn;
+}
+
 /* 2026-11-03: the native draw's time by part, when the caller times it (host/null/pipes.c nt_mark: 4 the join tests and
  * joins, 5 the batcher and a new command, 6 the matrices); 0, nothing timed */
 void (*kh1_cmd_mark)(int part);
