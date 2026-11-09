@@ -718,6 +718,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
         if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
         if (getenv("KH1_HOST_P2JOIN")) kh1_dma_p2join = atoi(getenv("KH1_HOST_P2JOIN")); /* 2026-11-07: config p2join= */
+        if (getenv("KH1_HOST_NATVBPLD")) kh1_natvb_pld = atoi(getenv("KH1_HOST_NATVBPLD")); /* 2026-11-09: config natvbpld= */
         if (getenv("KH1_HOST_GIFREF")) { /* 2026-11-09: config gifref= */
             extern int kh1_dma_gifref;
             kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));

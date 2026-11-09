@@ -1690,6 +1690,8 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         return 0;
     }
     if (kh1_vu1_clock) t0 = kh1_vu1_clock();
+    if (kh1_natvb_pld) /* 2026-11-09 (tt-perf): every packet's entry and first words on their way (natdraw.h) */
+        for (i = 0; i < n; i++) kh1_natvb_pld_entry(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
     bd_key(num, &rgba, &f, &fl);
     for (i = 0; i < n; i++) { /* every packet's entry the one its lookup would find, its words as they were */
         const u32 *t = (const u32 *)(unsigned long)tags[i][0];

@@ -189,6 +189,8 @@
  *       gifref=0              the GIF channel's texture pixels copied into the GS worker's ring (as before 2026-11-09);
  *                             1, the default: a block of only IMAGE pixels from the game's image handed over by where
  *                             it is (dmawalk.c gs_block_ref); 2: check mode, hashed when put and when read
+ *       natvbpld=0            natvb's sampled hash without prefetches (as before 2026-11-09); 1, the default: its
+ *                             words and natone's entries fetched ahead (natdraw.c kh1_natvb_pld)
  *       texcheck=1            debug: every texture handed to the GPU compared with GS memory's decode (slow; the
  *                             watchdog's kblazy line counts the textures that differ); 0, the default: none
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
@@ -1563,6 +1565,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
     else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
+    else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
