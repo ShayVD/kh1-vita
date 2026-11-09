@@ -222,6 +222,11 @@
  *       sndprio=N             the sound's tick thread and mixer's priority against the game's threads (2026-10-31):
  *                             -4, the default, above them; 16 below them, as before (the sound then breaks up
  *                             when the cores are busy)
+ *       sndneon=MASK          2026-11-09, spu2.c's mix passes in NEON (native-plan stage 8 step 2): bit 0 the
+ *                             interpolation, bit 1 the reverb (both cores in four lanes), bit 2 the master volumes;
+ *                             7 (the default) all, 0 the plain C.  The same samples either way
+ *       sndneonab=1           2026-11-09: sndneon= and 0 by turns, each for one watchdog window (an A/B in one run;
+ *                             the sound line says which one the window had)
  *       wide=N                how the picture fills the 960 x 544 screen (docs/vita-build.md "Wide screen"): 1 (the
  *                             default) a 16:9 view, hor+ (the 3D sees more at the sides, host/port/view.c), the HUD's
  *                             gauges and command menu at the screen's edges, menus and text in the centred 4:3
@@ -264,7 +269,9 @@ extern int kh1_vita_snd, kh1_vita_snd_core, kh1_vita_snd_prio;
 extern u32 kh1_vita_snd_us, kh1_vita_snd_tick_us, kh1_vita_snd_bufs, kh1_vita_snd_under, kh1_vita_snd_queued;
 void kh1_vita_audio_init(void);
 int kh1_snd_active(void);
-extern u32 kh1_snd_ticks, kh1_snd_rpcs, kh1_snd_fifo_full, kh1_iop_insns;
+extern u32 kh1_snd_ticks, kh1_snd_rpcs, kh1_snd_fifo_full, kh1_iop_insns, kh1_iop_interp;
+extern int kh1_spu2_neon; /* spu2.c: config.txt sndneon= (2026-11-09) */
+static int snd_neon_ab;    /* config.txt sndneonab=1: sndneon= and 0 by turns, a 2 s window each (2026-11-09) */
 int kh1_spu2_voices_on(void);
 #include "platform/ovl.h"
 #include "present.h"
@@ -644,12 +651,19 @@ static int watchdog(SceSize args, void *argp) {
              kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
              (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
         if (kh1_snd_active()) { /* the sound threads (host/vita/audio.c): the mixer's share of the 2 s, the driver's work */
-            static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0;
+            static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0, snd_interp0;
             vlog("kh1-vita: sound: %u ms ticking, %u ms mixing, %u buffers played (%u short), %u frames queued, %u ticks, "
-                 "%u IOP instructions, %d voices on, %u RPCs (%u FIFO full)\n", (kh1_vita_snd_tick_us - snd_tick_us0) / 1000,
+                 "%u IOP instructions (%u interpreted), %d voices on, %u RPCs (%u FIFO full), sndneon=%d\n",
+                 (kh1_vita_snd_tick_us - snd_tick_us0) / 1000,
                  (kh1_vita_snd_us - snd_us0) / 1000, kh1_vita_snd_bufs - snd_bufs0, kh1_vita_snd_under - snd_under0,
-                 kh1_vita_snd_queued,
-                 kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full);
+                 kh1_vita_snd_queued, kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_iop_interp - snd_interp0,
+                 kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full, kh1_spu2_neon);
+            snd_interp0 = kh1_iop_interp;
+            if (snd_neon_ab) { /* config.txt sndneonab=1: the next window with the other form (an A/B in one run) */
+                static int on_mask;
+                if (kh1_spu2_neon) on_mask = kh1_spu2_neon, kh1_spu2_neon = 0;
+                else kh1_spu2_neon = on_mask ? on_mask : 7;
+            }
             snd_us0 = kh1_vita_snd_us;
             snd_tick_us0 = kh1_vita_snd_tick_us;
             snd_bufs0 = kh1_vita_snd_bufs;
@@ -1525,6 +1539,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "rbcache") == 0) { extern int kh1_vita_rbcache; kh1_vita_rbcache = atoi(v); } /* 0.0.23, vitagl.c */
     else if (strcmp(line, "dmacore") == 0) kh1_vita_dmacore = atoi(v);
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
+    else if (strcmp(line, "sndneon") == 0) kh1_spu2_neon = (int)strtol(v, 0, 0); /* 2026-11-09: spu2.c's NEON passes */
+    else if (strcmp(line, "sndneonab") == 0) snd_neon_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */

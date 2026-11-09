@@ -27,6 +27,16 @@ int memcmp(const void *, const void *, unsigned int);
 
 u8 kh1_iop_ram[KH1_IOP_RAM] __attribute__((aligned(16)));
 u32 kh1_iop_insns;
+u32 kh1_iop_interp; /* 2026-11-09: of them, run on the interpreter (the rest the driver's translated C) */
+#ifdef KH1_IOP_PROF
+/* tools/host/sndplay.c built with -DKH1_IOP_PROF: the interpreter's instructions by word address in the module */
+u32 kh1_iop_prof[KH1_IOP_RAM / 4];
+#define IOP_PROF(pc) kh1_iop_prof[((pc) & (KH1_IOP_RAM - 4)) >> 2]++
+#define IOP_UNPROF(pc) kh1_iop_prof[((pc) & (KH1_IOP_RAM - 4)) >> 2]--
+#else
+#define IOP_PROF(pc) ((void)0)
+#define IOP_UNPROF(pc) ((void)0)
+#endif
 
 /* where the module goes, the heap for thread stacks and pools, the interrupt stack, and the return
  * address that ends a call from C (never code) */
@@ -366,6 +376,7 @@ static __attribute__((optimize("no-gcse", "no-crossjumping"))) int run(IopCtx *c
         xpc = npc;                                               \
         npc += 4;                                                \
         n++;                                                     \
+        IOP_PROF(pc);                                            \
         goto *main_tbl[op >> 26];                                \
     } while (0)
 #define NEXT_B goto next_b
@@ -377,6 +388,7 @@ op_magic: /* the return address of a call from C: the call is over */
     xpc = pc;
     npc = pc + 4;
     n--;
+    IOP_UNPROF(pc);
     k = RUN_RET;
     goto out;
 op_native: /* the function's C, then its jr ra (natives[]: leaf functions, nothing in a delay slot) */
@@ -386,6 +398,7 @@ op_native: /* the function's C, then its jr ra (natives[]: leaf functions, nothi
     NEXT_B;
 op_rec: /* the function as C (it counts its own instructions, this one included), then its jr ra */
     n--;
+    IOP_UNPROF(pc);
     rec_dispatch(c, op & 0xFFFF);
     xpc = r[31];
     npc = xpc + 4;
@@ -396,7 +409,7 @@ op_stub: {
     c->npc = pc + 4;
     k = hle(c, s);
     r[0] = 0;
-    if (k != RUN_RET) { kh1_iop_insns += n; return k; } /* blocked: c->pc already points past the call */
+    if (k != RUN_RET) { kh1_iop_insns += n; kh1_iop_interp += n; return k; } /* blocked: c->pc already points past the call */
     xpc = r[31];
     npc = xpc + 4;
     NEXT_B;
@@ -524,6 +537,7 @@ out:
     c->pc = xpc;
     c->npc = npc;
     kh1_iop_insns += n;
+    kh1_iop_interp += n;
     return k;
 }
 
