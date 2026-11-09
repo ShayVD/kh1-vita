@@ -125,6 +125,10 @@ int kh1_vu1_grid_same(const void *e);
 void kh1_vu1_grid_key(u32 *k);
 u32 kh1_vu1_grid_gen(const void *e);
 int kh1_vu1_grid_pinned(const void *e, u32 gen);
+/* 0.0.52 (natgrid.c's P2 / P3 cells): the chain replayed or recorded (0 P0's, 1 P2's, 2 P3's; dmawalk.c sets it), and 1
+ * when a P2 / P3 batch's entry draws this frame (inside the z planes: its box, or its positions pos, nv of them) */
+extern int kh1_vu1_grid_kind;
+int kh1_vu1_grid_visible(const void *e, const u32 *pos, u32 nv);
 void kh1_vu1_grid_draw(const void *e, u32 tw);
 /* 0.0.31 (natgrid=2): n batches with nothing between, as n kh1_vu1_grid_draw calls leave the VU, handed over as one
  * payload: their stubs as its records (each its own sequence number), the chain's matrix once */

@@ -11,6 +11,7 @@ int memcmp(const void *, const void *, __SIZE_TYPE__);
 
 int kh1_natgrid = 2;
 u32 kh1_natgrid_runs;
+u32 kh1_natgrid_hidden; /* 0.0.52: P2 / P3 cells walked for a batch outside the z planes this frame */
 u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_recorded, kh1_natgrid_unkept,
     kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_notready, kh1_natgrid_resets;
 
@@ -25,6 +26,7 @@ typedef struct {
     u32 qwc, hash, it, nit;
     u8 cl, wl, nb, nd;
     u8 pinned;  /* 0.0.51: its batches' entries kept by pointer (items' pe / pgen), for the lookup key below */
+    u8 kind;    /* 0.0.52: its chain's (kh1_vu1_grid_kind: 0 P0's, 1 P2's, 2 P3's) */
     u32 key[5]; /* the chain's vf31 and F when they were pinned (kh1_vu1_grid_key) */
 } NgCell;
 typedef struct {
@@ -213,6 +215,10 @@ static int replay_find(NgCell *c, const u32 *data, const void **e) {
             kh1_natgrid_changed++;
             return 0;
         }
+        if (c->kind && !kh1_vu1_grid_visible(e[k], t->w[1], t->nv)) { /* 0.0.52: P2 / P3 outside the z planes now */
+            kh1_natgrid_hidden++;
+            return 0;
+        }
         k++;
     }
     return 1;
@@ -228,6 +234,7 @@ static int replay_pinned(const NgCell *c, const u32 *data, const u32 *key, const
         }
         if (t->kind != 1) continue;
         if (!t->pe || !kh1_vu1_grid_pinned(t->pe, t->pgen)) return 0;
+        if (c->kind && !kh1_vu1_grid_visible(t->pe, t->w[1], t->nv)) return 0; /* (0.0.52: P2 / P3, this frame's view) */
         e[k++] = t->pe;
     }
     return 1;
@@ -239,6 +246,7 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
     u32 i, k;
     int pinned;
     if (!kh1_natgrid || !(c = find(data, qwc))) return 0;
+    if (c->kind != (u8)kh1_vu1_grid_kind) return 0; /* (0.0.52: recorded on another chain) */
     if (c->hash != hash_of(data, qwc)) {
         kh1_natgrid_changed++;
         return 0;
@@ -251,9 +259,8 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
     pinned = kh1_natgrid_pin && replay_pinned(c, data, key, e);
     if (pinned) kh1_natgrid_pinhits++; /* (check mode too: the pinned answers it compares) */
     if (!pinned || kh1_natgrid_pin == 2) {
-        if (!replay_find(c, data, e2)) {
+        if (!replay_find(c, data, e2)) { /* (its pins stay: a P3 batch outside the view now may be back next frame) */
             if (pinned) kh1_natgrid_pinbad++; /* (check mode: the pinned answer would have replayed it) */
-            c->pinned = 0;
             return 0;
         }
         for (i = k = 0; i < c->nit; i++)
@@ -262,7 +269,7 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
                 e[k] = e2[k];
                 k++;
             }
-        if (kh1_natgrid_pin && !c->pinned) { /* the lookups' answers kept for the next time */
+        if (kh1_natgrid_pin && !pinned) { /* the lookups' answers kept for the next time */
             for (i = k = 0; i < c->nit; i++) {
                 NgItem *t = &items[c->it + i];
                 if (t->kind != 1) continue;
@@ -275,7 +282,8 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
             kh1_natgrid_pinmade++;
         }
     }
-    if (kh1_natgrid >= 2 && kh1_natgrid_sort) { /* 0.0.44: held, to be handed on grouped (kh1_natgrid_flush) */
+    if (kh1_natgrid >= 2 && kh1_natgrid_sort && !c->kind) { /* 0.0.44: held, to be handed on grouped (kh1_natgrid_flush;
+                                                            * P0's opaque cells only: P2 / P3 keep the game's order) */
         u32 nd2 = 0, nb2 = 0;
         for (i = 0; i < c->nit; i++) nd2 += items[c->it + i].kind == 0, nb2 += items[c->it + i].kind == 1;
         if (sp_nb + nb2 > SP_B || sp_nd + nd2 > SP_D) kh1_natgrid_flush();
@@ -445,5 +453,6 @@ void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {
     c->nb = (u8)rec_nb;
     c->nd = (u8)(rec_nd > 255 ? 255 : rec_nd);
     c->pinned = 0;
+    c->kind = (u8)kh1_vu1_grid_kind;
     kh1_natgrid_recorded++;
 }

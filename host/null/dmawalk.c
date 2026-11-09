@@ -669,6 +669,7 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
 u32 kh1_dma_grid_chain[6]; /* the chains' addresses (P0's two, P2's, P3's), set by a main that links the game (dmawalk.h) */
 u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3], kh1_grid_us[3];
 static int grid_kind = -1;
+int kh1_dma_natgrid3 = 1; /* 0.0.52: config natgrid3=, host KH1_HOST_NATGRID3: P2 / P3's cells replayed too (0: P0's only) */
 static int grid_of(u32 tadr) {
     int i;
     if (!tadr) return -1;
@@ -1348,18 +1349,20 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 }
                 /* 0.0.30 (natgrid.h): an unfogged map cell (P0's grid chain, a REF after its three set-up tags) replayed
                  * when natgrid kept it, else walked and recorded */
-                if (grid_kind == 0 && i >= 3 && id == 3 && qwc && kh1_dma_vu1 && !tte && !v.need && !v.pad && !v.nq &&
-                    !v.in_direct) {
+                /* 0.0.52 (natgrid3=1): P2's and P3's cells too, their batches natvb3's entries (vu1.c kh1_vu1_grid_kind) */
+                if ((grid_kind == 0 || (grid_kind > 0 && kh1_dma_natgrid3)) && i >= 3 && id == 3 && qwc && kh1_dma_vu1 &&
+                    !tte && !v.need && !v.pad && !v.nq && !v.in_direct) {
                     KH1NatGridOut o;
                     u32 cl, wl, nb, nd;
                     o.ctx = &v;
                     o.direct = ng_direct;
                     o.path1 = ng_path1;
+                    kh1_vu1_grid_kind = grid_kind;
                     if (kh1_natgrid_replay((const u32 *)(unsigned long)data, qwc, &o, &cl, &wl, &nb, &nd)) {
                         v.cl = cl;
                         v.wl = wl;
-                        kh1_grid_batches[0] += nb;
-                        kh1_grid_tex[0] += nd;
+                        kh1_grid_batches[grid_kind] += nb;
+                        kh1_grid_tex[grid_kind] += nd;
                         continue;
                     }
                     kh1_natgrid_flush(); /* (0.0.44: before the recording starts, which would take its DIRECTs) */

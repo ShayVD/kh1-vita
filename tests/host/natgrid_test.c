@@ -34,6 +34,10 @@ static const u32 *current(u32 id) {
     return k & 1 ? &alt[id] : &ents[id];
 }
 int kh1_vu1_grid_ready(void) { return 1; }
+/* 0.0.52: the chain's kind (0 P0's, 2 P3's) and the batches outside the z planes this frame (hidden[id]) */
+int kh1_vu1_grid_kind;
+static u8 hidden[4096];
+int kh1_vu1_grid_visible(const void *e, const u32 *pos, u32 nv) { return !hidden[id_of(e)]; }
 const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
     finds++;
     return current((u32)(w[0] - ents));
@@ -51,6 +55,7 @@ static Ev ev[16384];
 static u32 nev, cur_state, path1_left, path1_bad, runs_out;
 static void o_direct(void *ctx, const u32 *q, u32 n) {
     ev[nev].kind = 0;
+    ev[nev].tw = 0; /* (0.0.52: compared whole for P3 chains) */
     ev[nev].id = q[0];
     ev[nev++].state = q[0];
     cur_state = q[0];
@@ -76,7 +81,7 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
         if ((const u32 *)e[i] != current(ev[nev].id)) stale++; /* (0.0.51: not the entry the lookup gives now) */
         ev[nev].state = cur_state;
         ev[nev++].tw = tw[i];
-        if (i && (const u8 *)e[i] < (const u8 *)e[i - 1] && kh1_natgrid_sort) path1_bad += 1000; /* (sorted by address) */
+        if (i && (const u8 *)e[i] < (const u8 *)e[i - 1] && kh1_natgrid_sort && !kh1_vu1_grid_kind) path1_bad += 1000; /* (sorted by address) */
     }
     last_tw = tw[n - 1];
     runs_out++;
@@ -152,10 +157,13 @@ static u32 replay(u32 ncell, u32 mid) {
 int main(void) {
     static Ev ref[16384];
     static u32 seen[4096], ref_state[4096];
-    u32 it, bad = 0, nref, chains = 0, saved = 0, total = 0, pin_finds = 0;
+    u32 it, bad = 0, nref, chains = 0, saved = 0, total = 0, pin_finds = 0, hidden_cells = 0;
     kh1_natgrid = 2;
     for (it = 0; it < 600; it++) {
         u32 ncell = 2 + rnd() % (CELLS - 2), nstate = 1 + rnd() % 6, mode, i, nb_ref = 0, ref_last = 0, ref_tw = 0, drefs = 0;
+        int p3 = it % 3 == 2; /* 0.0.52: a P3 chain (translucent: the game's order, no grouping; batches may be hidden) */
+        kh1_vu1_grid_kind = p3 ? 2 : 0;
+        memset(hidden, 0, sizeof hidden);
         record(ncell, nstate);
         kh1_natgrid_sort = 0;
         kh1_natgrid_pin = 0;
@@ -169,9 +177,15 @@ int main(void) {
         }
         if (path1_bad) { bad++; path1_bad = 0; }
         chains++;
-        for (mode = 0; mode < 5; mode++) { /* sorted; sorted with a flush half-way; 0.0.51: pinned (2 first replay, 3 from the
-                                            * pins, 4 from the pins with some entries made again and the key changed) */
-            u32 st_last = 0, nb = 0, nd = 0;
+        for (mode = 0; mode < 7; mode++) { /* sorted; sorted with a flush half-way; 0.0.51: pinned (2 first replay, 3 from the
+                                            * pins, 4 from the pins with some entries made again and the key changed);
+                                            * 0.0.52, P3 chains: 5 some batches hidden (their cells walked), 6 shown again
+                                            * (from the pins kept) */
+            u32 st_last = 0, nb = 0, nd = 0, ok, hid = 0;
+            if (mode >= 5 && !p3) break;
+            if (mode == 5)
+                for (i = 0; i < 4096; i++) hidden[i] = rnd() % 9 == 0;
+            if (mode == 6) memset(hidden, 0, sizeof hidden);
             kh1_natgrid_sort = 1;
             kh1_natgrid_pin = mode >= 2;
             if (mode == 4) {
@@ -181,7 +195,16 @@ int main(void) {
             }
             memset(seen, 0, sizeof seen);
             finds = 0;
-            replay(ncell, mode == 1 ? ncell / 2 : 0);
+            ok = replay(ncell, mode == 1 ? ncell / 2 : 0);
+            if (mode == 5) { /* the cells with a hidden batch walked: what was replayed is checked below, the rest not */
+                hid = ncell - ok;
+                hidden_cells += hid;
+                goto next_mode;
+            }
+            if (ok != ncell) bad++, printf("natgrid_test: chain %u mode %u: %u of %u cells replayed\n", it, mode, ok, ncell);
+            if (mode == 6 && finds) bad++, printf("natgrid_test: chain %u: %u lookups after the hidden frame (pins lost)\n", it, finds);
+            if (p3 && (nev != nref || memcmp(ev, ref, nev * sizeof *ev)))
+                bad++, printf("natgrid_test: chain %u mode %u: a P3 chain not handed on in the game's order\n", it, mode);
             if (mode == 3 && finds) bad++, printf("natgrid_test: chain %u: %u lookups replaying from the pins\n", it, finds);
             if (mode == 2 && !finds) bad++, printf("natgrid_test: chain %u: no lookups to pin\n", it);
             pin_finds += mode == 4 ? finds : 0;
@@ -198,11 +221,16 @@ int main(void) {
             if (nb_ref && last_tw != ref_tw) bad++, printf("natgrid_test: chain %u: qw48.y %x, the game's %x\n", it, last_tw, ref_tw);
             if (path1_bad) { bad++; printf("natgrid_test: chain %u: PATH1 marks or order %u\n", it, path1_bad); path1_bad = 0; }
             if (stale) { bad++; printf("natgrid_test: chain %u mode %u: %u batches drawn from a stale pinned entry\n", it, mode, stale); stale = 0; }
-            if (!mode) {
+            if (!mode && !p3) {
                 /* each state's DIRECT once (and the last one again at most), so at most states + 1 */
                 if (nd > nstate + 1) bad++, printf("natgrid_test: chain %u: %u DIRECTs for %u states\n", it, nd, nstate);
                 saved += drefs - (nd < drefs ? nd : drefs);
                 total += drefs;
+            }
+        next_mode:
+            if (mode == 5) {
+                path1_bad = 0;
+                stale = 0;
             }
         }
     }
@@ -211,7 +239,8 @@ int main(void) {
     printf("natgrid_test: %u chains, %u of %u DIRECTs left out by the grouping, %u differ; pins: %u cells from them, %u "
            "pinned, %u lookups again after entries were made again or the key changed\n", chains, saved, total, bad,
            kh1_natgrid_pinhits, kh1_natgrid_pinmade, pin_finds);
-    if (!pin_finds || !kh1_natgrid_pinhits) bad++;
+    printf("natgrid_test: P3 chains: %u cells walked for a hidden batch (natgrid counted %u)\n", hidden_cells, kh1_natgrid_hidden);
+    if (!pin_finds || !kh1_natgrid_pinhits || !hidden_cells) bad++;
     printf("natgrid_test: %s\n", bad ? "FAIL" : "PASS");
     return bad != 0;
 }

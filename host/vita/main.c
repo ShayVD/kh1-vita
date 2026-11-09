@@ -70,6 +70,9 @@
  *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
  *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
+ *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
+ *                             fogged map and the translucent layer, natvb3's entries; a cell with a batch outside the z
+ *                             planes this frame walked)
  *       natgridpin=0          0.0.51: every replayed map cell's batches looked up and hashed each time (as before); 1, the
  *                             default: a cell's entries kept by pointer and checked by their numbers (natgrid.c); 2
  *                             both, the pinned answers counted against the lookups (check mode)
@@ -943,9 +946,13 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 { /* 0.0.51 (natgrid.c "a cell checked once"): replays from the pinned entries */
                     static u32 ph0, pm0, pb0;
-                    vlog("kh1-vita: natgridpin=%d: %u cells replayed from their pinned entries (no lookup or hash a batch), "
-                         "%u pinned after the lookups, %u differing in check mode\n", kh1_natgrid_pin,
-                         kh1_natgrid_pinhits - ph0, kh1_natgrid_pinmade - pm0, kh1_natgrid_pinbad - pb0);
+                    extern int kh1_dma_natgrid3;
+                    static u32 hd0;
+                    vlog("kh1-vita: natgridpin=%d natgrid3=%d: %u cells replayed from their pinned entries (no lookup or hash a "
+                         "batch), %u pinned after the lookups, %u differing in check mode; %u P2 / P3 cells walked for a batch "
+                         "outside the z planes\n", kh1_natgrid_pin, kh1_dma_natgrid3, kh1_natgrid_pinhits - ph0,
+                         kh1_natgrid_pinmade - pm0, kh1_natgrid_pinbad - pb0, kh1_natgrid_hidden - hd0);
+                    hd0 = kh1_natgrid_hidden;
                     ph0 = kh1_natgrid_pinhits;
                     pm0 = kh1_natgrid_pinmade;
                     pb0 = kh1_natgrid_pinbad;
@@ -1596,6 +1603,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
     else if (strcmp(line, "natgridpin") == 0) kh1_natgrid_pin = atoi(v);   /* 0.0.51, natgrid.h */
+    else if (strcmp(line, "natgrid3") == 0) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(v); } /* 0.0.52 */
     else if (strcmp(line, "natgridref") == 0) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(v); } /* 0.0.37 */
     else if (strcmp(line, "natp10") == 0) kh1_vu1_draw_p10 = atoi(v);
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;

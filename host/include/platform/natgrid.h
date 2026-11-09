@@ -67,6 +67,8 @@ void kh1_natgrid_flush(void);
  * pinned answers that differ; 0 as before.  Cells replayed from the pins, cells pinned, check mode's differences */
 extern int kh1_natgrid_pin;
 extern u32 kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad;
+/* 0.0.52: P2 / P3 cells walked for a batch outside the z planes this frame (natgrid.c, kh1_vu1_grid_visible) */
+extern u32 kh1_natgrid_hidden;
 /* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
  * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
  * written over (the GS worker, which reads them by reference, done with them) */

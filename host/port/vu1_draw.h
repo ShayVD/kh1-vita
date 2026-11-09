@@ -1240,6 +1240,13 @@ static int nd_23(u32 pc, int p3) {
                 nd0_mat(m);
                 n = kh1_natvb3_payload(ce, ob, (const u32 *)m, fog, p3 ? (const u32 (*)[4])mem[16] : 0);
                 tw = h[3];
+                if (kh1_vu1_grid_rec) { /* 0.0.52 (natgrid.c, P2 / P3 cells): what this hit read, for the cell recorded */
+                    for (k = 0; k < 4; k++) kh1_vu1_grid_w[k] = w[k];
+                    kh1_vu1_grid_nv = nv;
+                    kh1_vu1_grid_fmt = fmt;
+                    kh1_vu1_grid_tw = tw;
+                    kh1_vu1_grid_hit = 1;
+                }
                 nc_drop();
                 nd23_built = 1;
                 nd_give(ob, n);

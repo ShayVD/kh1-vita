@@ -1901,6 +1901,38 @@ after the changes. Two planted breaks (the key not compared; the number not chec
   0 changed, 0 an entry gone, **0 pinned answers differing from the lookups**. (That run's "from their pins" read 0: check
   mode counted only mode 1's hits; fixed after 0.0.51's VPK, which differs from the commit in that count only.)
 
+### Stage 6, step 3: P2 / P3's cells replayed too (0.0.52, config.txt `natgrid3=1`, host `KH1_HOST_NATGRID3`)
+
+**The 0.0.51 logs.** Phase 2b halved P0's grid in the room's first view (335 -> 170 ms a window; every cell from its
+pins), but the game thread fell only ~20 ms (1,714-1,733 -> 1,703-1,705) and the view went from 24 to 24-25 pictures/s.
+P18's time per run moves 22-37 us between windows doing the same work (the per-program times are sampled: the thread's
+total is the measure). The 24 / 25 alternation is the vblank: a frame takes ~34.8 ms, just past 33.3, so frames take two
+or three vblanks; ~5 % off the game thread makes that view a steady 30. The heavy views (11-15 pictures/s, walking the
+room) are held by the GPU thread (~1,940 ms, ~810 draws a picture) and the GS worker (~1,760: 25 decodes of ~110 K texels,
+446 ms; the image stream 402 ms), the game thread waiting 150-340 ms for the worker.
+
+**What 0.0.52 does.** The P2 and P3 grid chains' cells are recorded and replayed as P0's (natgrid.c, dmawalk.c):
+- vu1.c `kh1_vu1_grid_kind` (0 P0, 1 P2, 2 P3), set by dmawalk.c for the chain being walked; a cell keeps its kind and
+  replays only on its own chain. `kh1_vu1_grid_ready` checks the kind's program at its entry or idle PC (P2 0xd / 0x51,
+  P3 0xd / 0x83) and builds the chain's rows once (the fog (A, B), P3's scroll table qw 16-31).
+- nd_23's natvb3 hit reports what it read while a cell is recorded, as nd_0's does; a P2 / P3 cell is kept when every
+  batch was such a hit. The lookup is natvb3's (vf27's key), the pins as phase 2b's.
+- Each replay also checks each batch is drawn this frame as nd_23's hit would draw it (`kh1_vu1_grid_visible`: its box,
+  else its positions, inside the z planes); a cell with one that is not is walked (nd_23's clipping or hand-back), its
+  pins kept for the next frame.
+- No grouping (P3 is translucent, P2 kept as the game orders it): the cell's DIRECTs and runs as they come, each run one
+  map-form payload (its stubs, the matrix and the chain's rows once), VU state as nd_23's hits leave it (TOPS swaps, P2's
+  qw48.y, the idle PC).
+
+**Checked.** natgrid_test: a third of the 600 chains are P3 chains, handed on exactly in the game's order in every mode;
+with one batch in nine hidden their cells are walked (961, counted), and shown again they replay from the pins kept (no
+lookups). Breaks planted: the pinned path's visibility test left out, and P3 grouped as P0 is: each fails it.
+- The host in the room (PT-BR build, the jump, `KH1_HOST_TRACE=5` with the native renderer, natvb13=2, natgridpin=2, frames
+  to 7,000), natgrid3 0 against 1: 42,748 -> 113,748 cells replayed (71,000 of the 79,330 P3 cells; 3,785 walked for a batch
+  outside the z planes), 0 pinned answers differing from the lookups, and the same render passes and commands (25,376 /
+  1,161,862), the same P3 batches drawn (76,077) and from entries (81,125). The host's P3 time 2,447 -> 1,964 ms with check
+  mode's lookups still made.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

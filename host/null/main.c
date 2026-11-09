@@ -163,9 +163,16 @@ static void host_clock_report(void) {
         extern int kh1_natgrid;
         extern u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_changed, kh1_natgrid_gone;
         printf("kh1-host: natgrid=%d: %u cells replayed (%u batches), %u changed, %u an entry gone; natgridpin=%d: %u from "
-               "their pins, %u pinned, %u differing in check mode\n", kh1_natgrid, kh1_natgrid_replayed, kh1_natgrid_rbatches,
-               kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin, kh1_natgrid_pinhits, kh1_natgrid_pinmade,
-               kh1_natgrid_pinbad);
+               "their pins, %u pinned, %u differing in check mode; %u P2 / P3 cells walked for the z planes\n", kh1_natgrid,
+               kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin,
+               kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad, kh1_natgrid_hidden);
+    }
+    { /* 0.0.52: P2 / P3's batches (vu1_draw.h nd_23, natvb3) and the grid's sends by chain */
+        extern u32 kh1_vu1_nd23_runs[2], kh1_grid_batches[3], kh1_grid_cells[3];
+        printf("kh1-host: natvb3=%d: P2 %u / P3 %u batches drawn natively, %u from entries, %u made; grid batches P0 %u, P2 %u, "
+               "P3 %u in %u / %u / %u cells\n", kh1_natvb3, kh1_vu1_nd23_runs[0], kh1_vu1_nd23_runs[1], kh1_natvb3_hits,
+               kh1_natvb3_made, kh1_grid_batches[0], kh1_grid_batches[1], kh1_grid_batches[2], kh1_grid_cells[0],
+               kh1_grid_cells[1], kh1_grid_cells[2]);
     }
     { /* 2026-11-02: natvb's cache (natdraw.h) */
         printf("kh1-host: natvb=%d: %u hits, %u misses, %u entries made, %u whose words changed, %u dropped for room, "
@@ -749,6 +756,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
+        if (getenv("KH1_HOST_NATGRID3")) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(getenv("KH1_HOST_NATGRID3")); } /* 0.0.52 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */
