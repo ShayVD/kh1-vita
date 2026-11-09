@@ -323,6 +323,13 @@ static void host_clock_report(void) {
            "%u stopped short, %u lost for ring room; check mode %u differing\n", kh1_cmd_natjcb, kh1_cmd_natjcb_hits,
            kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cmd_natjcb_diverged, kh1_cmd_natjcb_short, kh1_cmd_natjcb_noroom,
            kh1_cmd_natjcb_bad);
+    { /* 0.0.64: gsmem.c imgtrust */
+        extern int kh1_gsmem_imgtrust;
+        extern u32 kh1_gsmem_trust_hits, kh1_gsmem_trust_full, kh1_gsmem_trust_bad, kh1_dma_img_same, kh1_dma_img_n;
+        printf("kh1-host: imgtrust=%d: %u uploads taken as the same by a sample, %u checked whole; %u trusted ones changed "
+               "when checked whole; image pieces %u, %u of them the same bytes\n", kh1_gsmem_imgtrust, kh1_gsmem_trust_hits,
+               kh1_gsmem_trust_full, kh1_gsmem_trust_bad, kh1_dma_img_n, kh1_dma_img_same);
+    }
     { /* 2026-11-02: natvb's cache (natdraw.h) */
         printf("kh1-host: natvb=%d: %u hits, %u misses, %u entries made, %u whose words changed, %u dropped for room, "
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
@@ -863,6 +870,10 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
+        if (getenv("KH1_HOST_IMGTRUST")) { /* 0.0.64: gsmem.c imgtrust */
+            extern int kh1_gsmem_imgtrust;
+            kh1_gsmem_imgtrust = atoi(getenv("KH1_HOST_IMGTRUST"));
+        }
         if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
         if (getenv("KH1_HOST_P2JOIN")) kh1_dma_p2join = atoi(getenv("KH1_HOST_P2JOIN")); /* 2026-11-07: config p2join= */
         if (getenv("KH1_HOST_NATVBPLD")) kh1_natvb_pld = atoi(getenv("KH1_HOST_NATVBPLD")); /* 2026-11-09: config natvbpld= */

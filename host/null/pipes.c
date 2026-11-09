@@ -1498,6 +1498,10 @@ static int rq_frame(void) {
 }
 
 void kh1_pipes_frame(void) {
+    { /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
+        extern volatile u32 kh1_gsmem_frames;
+        kh1_gsmem_frames++;
+    }
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
     pf_mark(-1);
     nat_flush();

@@ -83,6 +83,9 @@
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
  *                             kept across frames in GPU memory of their own and drawn from there while the op's records
  *                             are the same (cmdbuf.c natjc); 2 also checks each kept list against the joins' (counted)
+ *       imgtrust=N            0.0.64: the GS worker's same-bytes check of an upload from the source last found the
+ *                             same: a sampled check, the whole one 1 frame in N (default 8; whole for 60 frames after a
+ *                             room change, a disc read or a GS store); 1 the whole check every time (gsmem.c)
  *       natjcb=0              0.0.63: renderer B's joined draws' indices written into the ring every frame (as before);
  *                             1, the default: kept in natjc's memory and drawn from there while the same runs join
  *                             (cmdbuf.c natjcb); 2 also checks each kept list against the runs' indices (counted)
@@ -1435,6 +1438,17 @@ static int watchdog(SceSize args, void *argp) {
                              (kh1_dma_img_same_us - su0) / 1000,
                              (kh1_dma_img_qw - iq0 - (kh1_dma_img_kb_qw - kq0) - (kh1_dma_img_same_qw - sq0)) / 64,
                              (kh1_dma_img_us - iu0 - (kh1_dma_img_kb_us - ku0) - (kh1_dma_img_same_us - su0)) / 1000);
+                        { /* 0.0.64 (gsmem.c imgtrust) */
+                            extern int kh1_gsmem_imgtrust;
+                            extern u32 kh1_gsmem_trust_hits, kh1_gsmem_trust_full, kh1_gsmem_trust_bad;
+                            static u32 h0, f0, b0;
+                            vlog("kh1-vita: imgtrust=%d: %u uploads taken as the same by a sample, %u checked whole; %u "
+                                 "trusted ones changed when checked whole\n", kh1_gsmem_imgtrust, kh1_gsmem_trust_hits - h0,
+                                 kh1_gsmem_trust_full - f0, kh1_gsmem_trust_bad - b0);
+                            h0 = kh1_gsmem_trust_hits;
+                            f0 = kh1_gsmem_trust_full;
+                            b0 = kh1_gsmem_trust_bad;
+                        }
                         kq0 = kh1_dma_img_kb_qw;
                         ku0 = kh1_dma_img_kb_us;
                         sq0 = kh1_dma_img_same_qw;
@@ -1912,6 +1926,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendfast") == 0) kh1_vita_pendfast = atoi(v);
     else if (strcmp(line, "t4band") == 0) kh1_gsmem_t4band = atoi(v);
     else if (strcmp(line, "texblk") == 0) kh1_gsmem_texblk = atoi(v);
+    else if (strcmp(line, "imgtrust") == 0) { /* 0.0.64: gsmem.c's uploads taken as the same by a sample */
+        extern int kh1_gsmem_imgtrust;
+        kh1_gsmem_imgtrust = atoi(v);
+    }
     else if (strcmp(line, "biggen") == 0) kh1_gsmem_biggen = atoi(v);
     else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);

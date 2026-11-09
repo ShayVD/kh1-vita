@@ -2487,6 +2487,52 @@ texels. natgridchain: 113,418 of 113,747 cells replayed with no entry check. nat
 lists (497,434 runs with no index written), 323 lists kept, 0 diverged, 1 stopped short, check mode 0 differing; the
 frame's vertex-ring bytes 347,074 -> 143,309 KiB (the submit hash differs for that, and is the same for natjcb 1 and 2).
 
+### Step 4: the GS worker's same-bytes checks (0.0.64)
+
+**0.0.63 on the Vita** (landscape bin 280-400 P3 cells a picture, ms a picture; 0.0.62 in brackets): 17.4 pictures/s
+(17.2); GPU thread 52.9 (54.6), game 49.5 (51.2), GS worker 49.1 (48.8); walks 26.1 (30.4); grid P0 5.2 (7.7), P3 5.9
+(7.4). The user reports 18-19 pictures/s in the landscape and the rest of the tutorial much lighter. A landscape
+window: the grid's checks ~146-173 ms (~236), 15,800 of 16,100 cells with no entry check; natjcb 3,607 draws from kept
+lists (16,321 runs), 80 diverged; the joins' time still ~235 ms (the vertex ring's index bytes were not most of it: the
+tests, the batch key and each run's matrices into the uniform ring are); natjc 254 no room in 8 MiB.
+
+**Where the GS worker's time is** (a landscape window, ~1,700 ms busy): `gs blocks` ~523 ms, of which IMAGE pieces
+taken again as the same bytes ~4,500 of ~4,530: "other same bytes" ~33 MB in ~374 ms (kh1_gsmem_image_same: the source
+compared with its copy, or hashed whole) and "from kept blocks" ~28 MB in ~143 ms (kb_try). The compare is NEON with
+prefetches already (bytesame.h); it is memory bound (~64 MB read a window).
+
+**0.0.64 (gsmem.c, config `imgtrust=N`, host `KH1_HOST_IMGTRUST`; default 8).** An upload into the same rectangle from
+the same source (address and size) as the last one found the same whole is taken as the same with a sampled check
+(one word in 64, its own hash) instead of the whole compare / hash; the whole check is made one frame in N (the
+rectangles in turn), and every time for 60 frames after a room change, a disc read or a GS store into main memory
+(gsimage.c: a capture's buffer is written then). New bytes (kh1_gsmem_image_kept) are checked whole once before they
+are trusted. `kh1_gsmem_trust_bad` counts trusted uploads that the whole check then found changed: the log's
+`imgtrust=` line shows whether any source changes in place without a load.
+
+### Step 4 on the Vita: never taken in 0.0.64, fixed in 0.0.65; where the GPU thread's time is
+
+**0.0.64 on the Vita** (two builds, the user's runs): `imgtrust=8: 0 uploads taken as the same by a sample, ~3,300 /
+~10,000 checked whole` in every landscape window. The rule that every GS store into main memory restarts the 60 quiet
+frames kept the trust off: Destiny Islands' sun (the lens flare reads the GS back, gsimage.c PlatGsExecStoreImage) stores
+every frame. The host's jump has no such store, so the host took 96,706 uploads by trust (subhash the same). So the
+GS worker's same-bytes work stayed ~510-550 ms a window, and the landscape bin stayed ~17.6 pictures/s (game 48.2, GS
+worker 47.9, GPU thread 51.9 ms a picture).
+
+**0.0.65.** A GS store records the main-memory range it wrote (gsmem.c `kh1_gsmem_stored`, a ring of 64); an upload
+is not trusted when a store since its last whole check wrote any of its source (`stored_since`), and the stores no
+longer touch the quiet frames. A source whose whole check finds it changed while nothing was loaded is never trusted
+again (`tvol`). `kh1_gsmem_trust_bad` counts trusted sources the next whole check found changed (the host: 52 before
+tvol, with the subhash the same in both runs).
+
+**The GPU thread is the limit** (0.0.64, a landscape window, ~2,010 ms of recording ops on the thread): the frame's
+submit (r_frame) ~1,380 ms, of it ~307 ms waiting at the frame's start for the GPU (37 waits), vitaGL's `draw` ~314 ms
+for ~14,560 draws (~22 us a draw), transfers ~219, scenes ~76, the target uploads written by the CPU ~112, the CLUT
+readbacks ~99; renderer B's payloads (r_nat_dir) ~630 ms. So:
+- **vitaGL's per-draw cost (item D)**: ~430 draws a picture at ~22 us; renderer B's runs not joined "after another
+  command" ~10,000 a window (a texture or state command between two parts).
+- **The GPU itself** now holds the thread ~15 % of the window: the internal resolution (Debug tab) is worth
+  measuring again from this build on.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
