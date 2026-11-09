@@ -2530,7 +2530,7 @@ still on (func_00130070 tags a type-0 table entry with 0x08000000). On the EE, r
 the uncached mirror of the same RAM (and bit 29, a raw motion, into kseg0), so the PS2 reads the right entry; on
 the Vita it reads 512 MiB past the table. Vita3K does not fault there, and the same route on 0.0.47 ran clean a
 second time (the fight's timing decides whether that blend happens). The fix (kh1-decomp, src/obj/objmotion.nostrict.c,
-branch feat/vita-motion-entry; the EE build unchanged under KH1_PS2) drops the two mirror bits off the EE, which
+kh1-decomp PR 250, merged; the EE build unchanged under KH1_PS2) drops the two mirror bits off the EE, which
 reads what the EE reads. Its siblings (objbone.c func_001301d8 / the f1d4 reads in objmotion.c) already mask the
 answer with 0xffff. Not a renderer path, so no switch.
 
