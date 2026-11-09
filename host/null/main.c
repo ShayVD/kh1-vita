@@ -156,6 +156,17 @@ static void host_clock_report(void) {
                        kh1_vu1_bd_no[3], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp, kh1_dma_one_checked, kh1_dma_one_bad,
                        kh1_dma_one_big);
             }
+            { /* 2026-11-09 (natbjoin, pipes.c r_nat_chain) */
+                extern int kh1_pipes_natbjoin;
+                extern u32 kh1_pipes_bj_chains, kh1_pipes_bj_packets, kh1_pipes_bj_draws, kh1_pipes_bj_made,
+                    kh1_pipes_bj_remade, kh1_pipes_bj_no[4], kh1_pipes_bj_resets, kh1_pipes_bj_checked, kh1_pipes_bj_bad;
+                printf("kh1-host: natbjoin=%d: %u chains (%u packets) drawn joined in %u draws; entries %u made, %u made again; "
+                       "not joined: %u not all stubs, %u no arena room, %u no ring room, %u other; %u arena resets; check "
+                       "mode: %u chains compared, %u differed\n", kh1_pipes_natbjoin, kh1_pipes_bj_chains,
+                       kh1_pipes_bj_packets, kh1_pipes_bj_draws, kh1_pipes_bj_made, kh1_pipes_bj_remade, kh1_pipes_bj_no[0],
+                       kh1_pipes_bj_no[1], kh1_pipes_bj_no[2], kh1_pipes_bj_no[3], kh1_pipes_bj_resets,
+                       kh1_pipes_bj_checked, kh1_pipes_bj_bad);
+            }
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
                    kh1_dma_b_n[0], kh1_dma_b_us[0] / 1000, kh1_dma_b_vu[0] / 1000, kh1_dma_b_n[1], kh1_dma_b_us[1] / 1000,
@@ -719,6 +730,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
         if (getenv("KH1_HOST_P2JOIN")) kh1_dma_p2join = atoi(getenv("KH1_HOST_P2JOIN")); /* 2026-11-07: config p2join= */
         if (getenv("KH1_HOST_NATVBPLD")) kh1_natvb_pld = atoi(getenv("KH1_HOST_NATVBPLD")); /* 2026-11-09: config natvbpld= */
+        if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
+            extern int kh1_pipes_natbjoin;
+            kh1_pipes_natbjoin = atoi(getenv("KH1_HOST_NATBJOIN"));
+        }
         if (getenv("KH1_HOST_GIFREF")) { /* 2026-11-09: config gifref= */
             extern int kh1_dma_gifref;
             kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));
