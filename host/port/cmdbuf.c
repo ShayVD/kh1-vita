@@ -8,6 +8,14 @@
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
 #include "platform/shadergen.h"
+/* 0.0.63 (natjcb, below): a joined draw's runs followed against a kept list */
+static int jb_next(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, const u16 *xi, u32 n, u32 home, u32 skin);
+static int jb_virtual(const KH1CmdRec *r, const KH1Cmd *c);
+static void jb_materialize(KH1CmdRec *r, KH1Cmd *c);
+static void jb_note(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, const u16 *xi, u32 n, u32 home, u32 skin);
+static void jb_open(KH1CmdRec *r, const KH1Cmd *c, u32 home, u32 skin);
+static void jb_close(KH1CmdRec *r);
+static void jb_drop(const KH1CmdRec *r);
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -152,6 +160,7 @@ static void new_cmd(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d, c
         r->frame.depth_joins++;
     }
     r->split = 0;
+    jb_close(r); /* (0.0.63, natjcb: the draw before is done) */
     if (r->ncmd == KH1_CMD_MAX || !r->npass) { r->dropped++; r->cur = -1; return; }
     r->cur = (s32)r->ncmd;
     c = &r->cmd[r->ncmd++];
@@ -333,6 +342,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             c->hasv = 1;
             c->nv = n;
             c->prims = 1;
+            jb_open(r, c, r->in_home, r->in_skin); /* (0.0.63, natjcb) */
             return;
         }
         at = (u8 *)kh1_ring_alloc(&r->vring, n * vs, (u32)sizeof(KH1GpuVert));
@@ -630,9 +640,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         mend = c->moff + (c->nmat - c->mlo) * 64u;
         gap = (home - c->nmat) * 64u;
     }
-    if (r->uring.head != mend || gap + nmat * 64u > r->uring.slot - mend || c->nv + n > VB_JOIN_MAX_I ||
-        (c->xi32 ? r->vring.head != c->v0 * 32u + c->nv * 4u || n * 4u > r->vring.slot - r->vring.head
-                 : (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head)) {
+    if (r->uring.head != mend || gap + nmat * 64u > r->uring.slot - mend || c->nv + n > VB_JOIN_MAX_I) {
         kh1_cmd_natvb_nojoin[3]++;
         return 0;
     }
@@ -654,6 +662,26 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         }
     } else
         b = (u32)((const u8 *)xv - all) / vs;
+    /* 0.0.63 (natjcb): the run is the next one of the kept list the draw has followed so far: its indices are in that
+     * list already, so none is written; else the runs so far go into the ring (the joins' way) and it goes on as before */
+    if (jb_next(r, c, xv, xi, n, home, skin)) {
+        if (nmat) {
+            u = (u8 *)kh1_ring_alloc(&r->uring, gap + nmat * 64u, 1);
+            if (gap) memset(u, 0, gap);
+            memcpy(u + gap, mats, nmat * 64u);
+            c->nmat = (u8)(home + nmat);
+        }
+        c->nv += n;
+        c->prims++;
+        kh1_cmd_natvb_joins++;
+        return 1;
+    }
+    if (jb_virtual(r, c)) jb_materialize(r, c);
+    if (c->lost || (c->xi32 ? r->vring.head != c->v0 * 32u + c->nv * 4u || n * 4u > r->vring.slot - r->vring.head
+                            : (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head)) {
+        kh1_cmd_natvb_nojoin[3]++;
+        return 0;
+    }
     if (!c->xi32) { /* the draw's own indices, now 32-bit ones in the ring, at a vertex boundary of it */
         o = (u32 *)kh1_ring_alloc(&r->vring, c->nv * 4u, (u32)sizeof(KH1GpuVert));
         vb_index32(o, c->xi, c->nv, kh1_cmd_natvbrel ? 0 : (u32)((const u8 *)c->xv - all) / vs);
@@ -673,6 +701,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     c->nv += n;
     c->prims++;
     kh1_cmd_natvb_joins++;
+    jb_note(r, c, xv, xi, n, home, skin);
     return 1;
 }
 /* 2026-11-03 (Sora's stray triangles with natvbjoin=1 on the Vita): config natvbcheck=1 / host KH1_HOST_NATVBCHECK=1 checks
@@ -741,6 +770,7 @@ typedef struct {
     u32 last;                   /* the frame a draw last read it */
     s32 next;
     u8 live, inmap;
+    u8 kind;                    /* 0.0.63: 0 a map op's (natjc), 1 a joined draw's runs (natjcb) */
 } JcEnt;
 typedef struct { u32 size, head, tail, used; } JcRing;
 static JcEnt jce[JC_ENTRIES];
@@ -876,7 +906,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
     for (x = jc_bucket[h & (JC_BUCKETS - 1)]; x >= 0; x = jce[x].next) {
         JcEnt *c = &jce[x];
         const u32(*w)[4] = jc_cpu + c->coff;
-        if (c->hash != h || c->nrec != n) continue;
+        if (c->hash != h || c->nrec != n || c->kind) continue;
         for (i = 0; i < n; i++)
             if (w[i][0] != rec[i][3] || w[i][1] != rec[i][4] || w[i][2] != rec[i][5] || w[i][3] != rec[i][6]) break;
         if (i == n) {
@@ -938,6 +968,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
             return 0;
         }
         e->hash = h;
+        e->kind = 0;
         e->nrec = n;
         e->nch[0] = nch[0];
         e->nch[1] = nch[1];
@@ -1022,6 +1053,216 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
     return 1;
 }
 
+/* ---- 0.0.63: renderer B's joined draws kept (natjcb; config natjcb=, host KH1_HOST_NATJCB; docs/native-plan.md
+ * "Item A, fifth").  0.0.62's landscape: the GPU thread's joins ~250 ms a window, nearly all renderer B's runs now (the
+ * map's ops draw from natjc's lists): each joined run's indices widened into the ring, ~25 MB a window written into GPU
+ * memory at ~200 MB/s.  A draw that starts with a cached run looks up a kept list of runs that started with it; while
+ * the runs that join it are that list's next ones, nothing is written (their matrices go into the uniform ring as
+ * before); at the draw's end (the next command, the frame's end) a whole match draws from the list, anything else has
+ * its indices written into the ring as the joins would have, and a draw of 2 runs or more not kept is kept for the next
+ * frame.  The lists live in natjc's memory and rings, entries of kind 1, and go stale the same way (natvb's pages) */
+int kh1_cmd_natjcb = 1;
+u32 kh1_cmd_natjcb_hits, kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cmd_natjcb_diverged, kh1_cmd_natjcb_short,
+    kh1_cmd_natjcb_bad, kh1_cmd_natjcb_noroom;
+#define JB_RUNS 512u
+typedef struct {
+    const u8 *xv;
+    const u16 *xi;
+    u32 n, hs; /* hs: home | skin << 8 */
+} JbRun;
+static struct {
+    const KH1CmdRec *r;
+    s32 cmd;        /* the draw followed (its index in r->cmd), -1 none */
+    u32 nr, full;   /* its runs so far (full: more than JB_RUNS) */
+    JbRun run[JB_RUNS];
+    JcEnt *cand;    /* the kept list it matches so far, 0 none */
+    u32 pos;        /* runs of it matched */
+    int virt;       /* 1: runs past the first joined with no indices written (the candidate's) */
+} jb = { 0, -1 };
+static u32 jb_hash(const JbRun *u) {
+    u32 h = 0x9E3779B1u ^ u->hs;
+    h = (h ^ (u32)(unsigned long)u->xv) * 0x01000193u;
+    h = (h ^ (u32)(unsigned long)u->xi) * 0x85EBCA6Bu;
+    h = (h ^ u->n) * 0xC2B2AE35u;
+    return (h ^ h >> 15) ^ 0x5A5A0001u;
+}
+static int jb_same(const u32 *q, const JbRun *u) {
+    return q[0] == (u32)(unsigned long)u->xv && q[1] == (u32)(unsigned long)u->xi && q[2] == u->n && q[3] == u->hs;
+}
+static void jb_drop(const KH1CmdRec *r) {
+    if (jb.r == r) jb.cmd = -1;
+}
+static void jb_open(KH1CmdRec *r, const KH1Cmd *c, u32 home, u32 skin) {
+    JbRun *u = &jb.run[0];
+    s32 x;
+    u32 h;
+    jb.cmd = -1;
+    if (!kh1_cmd_natjcb || !kh1_natjc_mem || !kh1_natjc_bytes || !kh1_cmd_natvbrel || !kh1_natvb_mem) return;
+    if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
+    jb.r = r;
+    jb.cmd = (s32)(c - r->cmd);
+    jb.nr = 1;
+    jb.full = 0;
+    jb.cand = 0;
+    jb.pos = 1;
+    jb.virt = 0;
+    u->xv = (const u8 *)c->xv;
+    u->xi = c->xi;
+    u->n = c->nv;
+    u->hs = home | skin << 8;
+    h = jb_hash(u);
+    for (x = jc_bucket[h & (JC_BUCKETS - 1)]; x >= 0; x = jce[x].next) {
+        JcEnt *e = &jce[x];
+        if (e->hash != h || e->kind != 1 || !jb_same(jc_cpu[e->coff], u)) continue;
+        if (jc_psum(e->pages) != e->psum) { /* an entry its runs name was freed since */
+            jc_unmap(e);
+            kh1_cmd_natjc_stale++;
+            break;
+        }
+        jb.cand = e;
+        e->last = jc_frame; /* (not freed while the draw follows it: a list is freed 4 frames after its last use) */
+        break;
+    }
+}
+static int jb_next(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, const u16 *xi, u32 n, u32 home, u32 skin) {
+    JbRun u;
+    if (jb.cmd < 0 || jb.r != r || &r->cmd[jb.cmd] != c || !jb.cand || jb.pos != jb.nr || jb.pos >= jb.cand->nrec ||
+        (c->xi32 && !jb.virt))
+        return 0;
+    u.xv = (const u8 *)xv;
+    u.xi = xi;
+    u.n = n;
+    u.hs = home | skin << 8;
+    if (!jb_same(jc_cpu[jb.cand->coff + jb.pos], &u)) {
+        kh1_cmd_natjcb_diverged++;
+        jb.cand = 0;
+        return 0;
+    }
+    jb.run[jb.nr++] = u; /* (pos < nrec <= JB_RUNS) */
+    jb.pos++;
+    jb.virt = 1;
+    return 1;
+}
+static int jb_virtual(const KH1CmdRec *r, const KH1Cmd *c) {
+    return jb.cmd >= 0 && jb.r == r && &r->cmd[jb.cmd] == c && jb.virt;
+}
+/* the runs followed so far written into the ring as the joins write them (contiguous, at a vertex boundary) */
+static void jb_materialize(KH1CmdRec *r, KH1Cmd *c) {
+    u32 i, at = 0, vs, *o;
+    jb.virt = 0;
+    jb.cand = 0;
+    if (c->nv * 4u + 32u > r->vring.slot - r->vring.head ||
+        !(o = (u32 *)kh1_ring_alloc(&r->vring, c->nv * 4u, (u32)sizeof(KH1GpuVert)))) {
+        c->lost = 1;
+        kh1_cmd_natjcb_noroom++;
+        return;
+    }
+    vs = sk_stride(jb.run[0].hs >> 8);
+    for (i = 0; i < jb.nr; i++) {
+        vb_index32(o + at, jb.run[i].xi, jb.run[i].n, (u32)(jb.run[i].xv - jb.run[0].xv) / vs);
+        at += jb.run[i].n;
+    }
+    c->v0 = (u32)((u8 *)o - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
+    c->xi = 0;
+    c->xi32 = 1;
+}
+static void jb_note(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, const u16 *xi, u32 n, u32 home, u32 skin) {
+    JbRun *u;
+    if (jb.cmd < 0 || jb.r != r || &r->cmd[jb.cmd] != c) return;
+    if (jb.nr == JB_RUNS) {
+        jb.full = 1;
+        return;
+    }
+    u = &jb.run[jb.nr++];
+    u->xv = (const u8 *)xv;
+    u->xi = xi;
+    u->n = n;
+    u->hs = home | skin << 8;
+}
+/* the followed draw is done: a whole match draws from its list; a partial one is written as the joins would; a joined
+ * draw not kept is kept */
+static void jb_close(KH1CmdRec *r) {
+    KH1Cmd *c;
+    JcEnt *e;
+    u32 i, total = 0, psz, vs, at, h, *o;
+    u64 pages = 0;
+    const u8 *mem = kh1_natvb_mem;
+    if (jb.cmd < 0 || jb.r != r) return;
+    c = &r->cmd[jb.cmd];
+    jb.cmd = -1;
+    if (c->kind != KH1_CMD_DRAW || c->xi32 == 2) return; /* (natjc's map op took it) */
+    if (jb.virt) {
+        if (jb.cand && jb.pos == jb.cand->nrec) {
+            c->xi32 = 2;
+            c->xi = 0;
+            c->xoff = jb.cand->goff;
+            jb.cand->last = jc_frame;
+            kh1_cmd_natjcb_hits++;
+            kh1_cmd_natjcb_runs += jb.nr;
+            if (kh1_cmd_natjcb == 2) { /* check mode: the list against the runs' indices widened now */
+                static u32 tmp[3072];
+                vs = sk_stride(jb.run[0].hs >> 8);
+                for (i = at = 0; i < jb.nr; at += jb.run[i++].n) {
+                    if (jb.run[i].n > 3072) continue;
+                    vb_index32(tmp, jb.run[i].xi, jb.run[i].n, (u32)(jb.run[i].xv - jb.run[0].xv) / vs);
+                    if (memcmp(tmp, kh1_natjc_mem + jb.cand->goff + at * 4, jb.run[i].n * 4)) {
+                        kh1_cmd_natjcb_bad++;
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+        kh1_cmd_natjcb_short++;
+        jb_materialize(r, c);
+        if (c->lost) return;
+    }
+    if (c->xi32 != 1 || jb.nr < 2 || jb.full || c->lost || !mem) return;
+    /* kept for the next frame */
+    psz = kh1_natvb_bytes / KH1_NATVB_PAGES;
+    if (!psz) return;
+    for (i = 0; i < jb.nr; i++) {
+        const JbRun *u = &jb.run[i];
+        u32 lo, hi;
+        if (u->xv < mem || (const u8 *)u->xi < u->xv) return;
+        lo = (u32)(u->xv - mem) / psz;
+        hi = (u32)((const u8 *)(u->xi + u->n) - 1 - mem) / psz;
+        if (hi >= KH1_NATVB_PAGES) return;
+        for (; lo <= hi; lo++) pages |= 1ull << lo;
+        total += u->n;
+    }
+    if (total != c->nv) return;
+    if (!(e = jc_alloc((total * 4 + 15) & ~15u, jb.nr))) {
+        kh1_cmd_natjc_noroom++;
+        return;
+    }
+    h = jb_hash(&jb.run[0]);
+    e->hash = h;
+    e->kind = 1;
+    e->nrec = jb.nr;
+    e->nch[0] = e->nch[1] = 0;
+    e->pages = pages;
+    e->psum = jc_psum(pages);
+    e->last = jc_frame;
+    vs = sk_stride(jb.run[0].hs >> 8);
+    o = (u32 *)(void *)(kh1_natjc_mem + e->goff);
+    for (i = at = 0; i < jb.nr; i++) {
+        const JbRun *u = &jb.run[i];
+        jc_cpu[e->coff + i][0] = (u32)(unsigned long)u->xv;
+        jc_cpu[e->coff + i][1] = (u32)(unsigned long)u->xi;
+        jc_cpu[e->coff + i][2] = u->n;
+        jc_cpu[e->coff + i][3] = u->hs;
+        vb_index32(o + at, u->xi, u->n, (u32)(u->xv - jb.run[0].xv) / vs);
+        at += u->n;
+    }
+    e->next = jc_bucket[h & (JC_BUCKETS - 1)];
+    jc_bucket[h & (JC_BUCKETS - 1)] = (s32)(e - jce);
+    e->inmap = 1;
+    kh1_cmd_natjcb_made++;
+    kh1_cmd_natjc_used = jr_gpu.used;
+    kh1_cmd_natjc_entries = jc_n;
+}
+
 /* 2026-11-03: the native draw's time by part, when the caller times it (host/null/pipes.c nt_mark: 4 the join tests and
  * joins, 5 the batcher and a new command, 6 the matrices); 0, nothing timed */
 void (*kh1_cmd_mark)(int part);
@@ -1084,6 +1325,7 @@ void kh1_cmd_break(KH1CmdRec *r) { kh1_batch_break(&r->b); }
 /* session 127: a transfer command at the end of the list (0 when the table is full) */
 static KH1Cmd *xfer_cmd(KH1CmdRec *r, u32 kind) {
     KH1Cmd *c;
+    jb_close(r); /* (0.0.63, natjcb) */
     if (r->ncmd == KH1_CMD_MAX) { r->dropped++; return 0; }
     c = &r->cmd[r->ncmd++];
     memset(c, 0, sizeof *c);
@@ -1423,6 +1665,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
     u32 i, j, *f, *t, next = 0;
     u8 xw[KH1_CMD_TARGETS];
     KH1CmdCount *fc = &r->frame;
+    jb_close(r); /* (0.0.63, natjcb: the frame's last draw) */
     kh1_batch_frame(&r->b); /* a repeat cut short is replayed first */
     r->held = -1;
     if (kh1_cmd_hoist) hoist(r);
@@ -1505,6 +1748,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
 }
 
 void kh1_cmd_reset_frame(KH1CmdRec *r) {
+    jb_drop(r); /* (0.0.63: kh1_cmd_frame closed the frame's last draw) */
     r->ncmd = 0;
     r->npass = 0;
     r->dropped = 0;

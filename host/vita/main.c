@@ -83,6 +83,9 @@
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
  *                             kept across frames in GPU memory of their own and drawn from there while the op's records
  *                             are the same (cmdbuf.c natjc); 2 also checks each kept list against the joins' (counted)
+ *       natjcb=0              0.0.63: renderer B's joined draws' indices written into the ring every frame (as before);
+ *                             1, the default: kept in natjc's memory and drawn from there while the same runs join
+ *                             (cmdbuf.c natjcb); 2 also checks each kept list against the runs' indices (counted)
  *       natjcmb=N             0.0.55: that memory in MiB (default 8 since 0.0.61; 4 before)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
@@ -91,6 +94,9 @@
  *                             planes this frame walked)
  *       natgridmerge=0        0.0.59: each replayed P2 / P3 map cell hands its texture packets and its run on (as before);
  *                             1, the default: a cell whose texture packets are the run before's joins that run (natgrid.c)
+ *       natgridchain=0        0.0.63: each replayed map cell's pinned entries checked every frame, ready worked out a
+ *                             cell, P0's groups found by a walk over the DIRECTs (0.0.62); 1, the default: a cell found
+ *                             whole once is trusted while no map entry is dropped, ready once a chain, the groups by hash
  *       natgridhash=N         0.0.62: a replayed map cell's sampled hash one frame in N (default 8; every frame for 60
  *                             frames after a room change or a disc read); 1 every frame, as before (natgrid.c)
  *       natgridpld=0          0.0.61: no prefetch hints in a replayed map cell's checks (natgrid.c); 1 the default
@@ -1024,8 +1030,11 @@ static int watchdog(SceSize args, void *argp) {
                     hd0 = kh1_natgrid_hidden;
                     { /* 0.0.59 (natgrid.c natgridmerge, the replay's parts) */
                         static u32 mc0, md0, mr0, u0[3], hd0, hs0;
-                        vlog("kh1-vita: natgridhash=%d: %u cell hashes taken, %u left out\n", kh1_natgrid_hashn,
-                             kh1_natgrid_hashdone - hd0, kh1_natgrid_hashskip - hs0);
+                        static u32 ps0;
+                        vlog("kh1-vita: natgridhash=%d: %u cell hashes taken, %u left out; natgridchain=%d: %u cells with "
+                             "no entry check\n", kh1_natgrid_hashn, kh1_natgrid_hashdone - hd0, kh1_natgrid_hashskip - hs0,
+                             kh1_natgrid_chain, kh1_natgrid_pinskip - ps0);
+                        ps0 = kh1_natgrid_pinskip;
                         hd0 = kh1_natgrid_hashdone;
                         hs0 = kh1_natgrid_hashskip;
                         vlog("kh1-vita: natgridpld=%d natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not "
@@ -1317,6 +1326,21 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_natjc_noroom - n0, kh1_cmd_natjc_used >> 10, kh1_natjc_bytes >> 10,
                              kh1_cmd_natjc_entries, kh1_cmd_natjc_bad - b0);
                         o0 = kh1_cmd_natjc_ops;
+                        { /* 0.0.63 (cmdbuf.c natjcb) */
+                            static u32 bh0, br0, bm0, bd0, bs0, bb0, bn0;
+                            vlog("kh1-vita: natjcb=%d: %u joined draws from kept lists (%u runs, no index written), %u "
+                                 "lists kept, %u diverged, %u stopped short, %u lost for ring room; check mode %u "
+                                 "differing\n", kh1_cmd_natjcb, kh1_cmd_natjcb_hits - bh0, kh1_cmd_natjcb_runs - br0,
+                                 kh1_cmd_natjcb_made - bm0, kh1_cmd_natjcb_diverged - bd0, kh1_cmd_natjcb_short - bs0,
+                                 kh1_cmd_natjcb_noroom - bn0, kh1_cmd_natjcb_bad - bb0);
+                            bh0 = kh1_cmd_natjcb_hits;
+                            br0 = kh1_cmd_natjcb_runs;
+                            bm0 = kh1_cmd_natjcb_made;
+                            bd0 = kh1_cmd_natjcb_diverged;
+                            bs0 = kh1_cmd_natjcb_short;
+                            bb0 = kh1_cmd_natjcb_bad;
+                            bn0 = kh1_cmd_natjcb_noroom;
+                        }
                         h0 = kh1_cmd_natjc_hits;
                         m0 = kh1_cmd_natjc_made;
                         s0 = kh1_cmd_natjc_stale;
@@ -1819,6 +1843,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natgridmerge") == 0) kh1_natgrid_merge = atoi(v); /* 0.0.59, natgrid.h */
     else if (strcmp(line, "natgridpld") == 0) kh1_natgrid_pld = atoi(v);     /* 0.0.61, natgrid.h */
     else if (strcmp(line, "natgridhash") == 0) kh1_natgrid_hashn = atoi(v);  /* 0.0.62, natgrid.h */
+    else if (strcmp(line, "natgridchain") == 0) kh1_natgrid_chain = kh1_vu1_grid_once = atoi(v); /* 0.0.63 */
     else if (strcmp(line, "texcachemb") == 0) { /* 0.0.53: the texture cache's budget, MiB (4 bytes a texel) */
         int mb = atoi(v);
         if (mb >= 4 && mb <= 96) kh1_texcache_budget = (u32)mb << 18;
@@ -1853,6 +1878,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
+    else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);

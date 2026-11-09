@@ -296,8 +296,8 @@ static void host_clock_report(void) {
                "their pins, %u pinned, %u differing in check mode; %u P2 / P3 cells walked for the z planes\n", kh1_natgrid,
                kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin,
                kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad, kh1_natgrid_hidden);
-        printf("kh1-host: natgridhash=%d: %u cell hashes taken, %u left out\n", kh1_natgrid_hashn, kh1_natgrid_hashdone,
-               kh1_natgrid_hashskip);
+        printf("kh1-host: natgridhash=%d: %u cell hashes taken, %u left out; natgridchain=%d: %u cells with no entry check\n",
+               kh1_natgrid_hashn, kh1_natgrid_hashdone, kh1_natgrid_hashskip, kh1_natgrid_chain, kh1_natgrid_pinskip);
         printf("kh1-host: natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not handed again, "
                "%u runs; the replay's parts: checks ~%u ms, hand-offs ~%u ms (x4), flushes and runs %u ms\n", kh1_natgrid_merge,
                kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns, kh1_natgrid_us[0] * 4 / 1000,
@@ -319,6 +319,10 @@ static void host_clock_report(void) {
            "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing\n", kh1_cmd_natjc,
            kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
            kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad);
+    printf("kh1-host: natjcb=%d: %u joined draws from kept lists (%u runs, no index written), %u lists kept, %u diverged, "
+           "%u stopped short, %u lost for ring room; check mode %u differing\n", kh1_cmd_natjcb, kh1_cmd_natjcb_hits,
+           kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cmd_natjcb_diverged, kh1_cmd_natjcb_short, kh1_cmd_natjcb_noroom,
+           kh1_cmd_natjcb_bad);
     { /* 2026-11-02: natvb's cache (natdraw.h) */
         printf("kh1-host: natvb=%d: %u hits, %u misses, %u entries made, %u whose words changed, %u dropped for room, "
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
@@ -914,6 +918,8 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRIDMERGE")) kh1_natgrid_merge = atoi(getenv("KH1_HOST_NATGRIDMERGE")); /* 0.0.59 */
         if (getenv("KH1_HOST_NATGRIDPLD")) kh1_natgrid_pld = atoi(getenv("KH1_HOST_NATGRIDPLD")); /* 0.0.61 */
         if (getenv("KH1_HOST_NATGRIDHASH")) kh1_natgrid_hashn = atoi(getenv("KH1_HOST_NATGRIDHASH")); /* 0.0.62 */
+        if (getenv("KH1_HOST_NATGRIDCHAIN")) /* 0.0.63 */
+            kh1_natgrid_chain = kh1_vu1_grid_once = atoi(getenv("KH1_HOST_NATGRIDCHAIN"));
         if (getenv("KH1_HOST_NATVBIXM")) kh1_natvb_mirror = atoi(getenv("KH1_HOST_NATVBIXM")); /* 0.0.54 */
         if (getenv("KH1_HOST_NATGRID3")) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(getenv("KH1_HOST_NATGRID3")); } /* 0.0.52 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
@@ -934,6 +940,7 @@ int main(int argc, char **argv) {
             if (!kh1_natvb_mem) kh1_natvb = 0;
         }
         if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
+        if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
         if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
             kh1_natjc_bytes = 4u << 20;
             kh1_natjc_mem = (u8 *)malloc(kh1_natjc_bytes);

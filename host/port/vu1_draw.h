@@ -1166,13 +1166,16 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
 /* 0.0.45 (natdraw.h "P2 / P3 entries"): 1 when the entry's bounds are wholly inside the program's z planes with w > 0
  * (nd_23_build's test, on the box's corners: each is linear in the position, so the box's corners bound every vertex),
  * with a margin for the corners' and the vertices' rounding */
-static int nd3_box_in(const f32 *bx) {
-    f32 cm[4][4], sw[4];
-    u32 k, j, i;
+/* 0.0.63: the test's matrix and screen w row, as the box test reads them from the VU's registers */
+static void nd3_box_mat(f32 (*cm)[4], f32 *sw) {
+    u32 k, j;
     for (k = 0; k < 4; k++) {
         sw[k] = fin(vf[1 + k][3]);
         for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
     }
+}
+static int nd3_box_in_m(const f32 *bx, const f32 (*cm)[4], const f32 *sw) {
+    u32 i;
     for (i = 0; i < 8; i++) {
         f32 x = bx[i & 1 ? 3 : 0], y = bx[i & 2 ? 4 : 1], z = bx[i & 4 ? 5 : 2], cz, cw, ws, mg;
         cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
@@ -1184,6 +1187,11 @@ static int nd3_box_in(const f32 *bx) {
         if (!(cw > 0.0f) || !(cz <= cw - mg) || !(cz >= mg - cw) || !(ws > 0.0f)) return 0;
     }
     return 1;
+}
+static int nd3_box_in(const f32 *bx) {
+    f32 cm[4][4], sw[4];
+    nd3_box_mat(cm, sw);
+    return nd3_box_in_m(bx, (const f32(*)[4])cm, sw);
 }
 /* 0.0.46: 1 when every one of the batch's nv positions (V4-32 at p) passes nd_23_build's own test (w > 0, inside both
  * z planes, the screen w > 0), the same arithmetic: the 0.0.45 log's Destiny Islands had ~35 % of the found entries

@@ -22,6 +22,8 @@ u32 (*kh1_vu1_clock)(void); /* (0.0.59: the replay's timers; none here) */
 unsigned long kh1_host_frame(void) { return 0; } /* (0.0.62: natgridhash: frame 0 always, so every replay hashes) */
 u32 kh1_room_changes;
 unsigned int kh1_host_cd_reads;
+volatile u32 kh1_natvb_map_drops; /* (0.0.63: natdraw.c's count, bumped below when entries are made again) */
+void kh1_vu1_grid_unready(void) {}
 const u32 *kh1_vu1_grid_w[4];
 u32 kh1_vu1_grid_nv, kh1_vu1_grid_fmt, kh1_vu1_grid_tw;
 static u32 ents[4096]; /* a batch's key: ents[id] (w[0] = &ents[id]) */
@@ -198,6 +200,7 @@ int main(void) {
             if (mode == 4) {
                 for (i = 0; i < 4096; i++)
                     if (rnd() % 7 == 0) egen[i]++;
+                kh1_natvb_map_drops++; /* (an entry made again was taken out of the lookup first) */
                 if (rnd() & 1) gkey[rnd() % 5]++;
             }
             memset(seen, 0, sizeof seen);
@@ -262,7 +265,9 @@ int main(void) {
     printf("natgrid_test: P3 chains: %u cells walked for a hidden batch (natgrid counted %u)\n", hidden_cells, kh1_natgrid_hidden);
     printf("natgrid_test: P3 chains merged (natgridmerge): %u texture packets left out, %u cells joined to the run before\n",
            merged_out, kh1_natgrid_mcells);
-    if (!pin_finds || !kh1_natgrid_pinhits || !hidden_cells || !merged_out || !kh1_natgrid_mcells) bad++;
+    printf("natgrid_test: natgridchain: %u pinned cells replayed with no entry check (no map entry dropped since)\n",
+           kh1_natgrid_pinskip);
+    if (!pin_finds || !kh1_natgrid_pinhits || !hidden_cells || !merged_out || !kh1_natgrid_mcells || !kh1_natgrid_pinskip) bad++;
     printf("natgrid_test: %s\n", bad ? "FAIL" : "PASS");
     return bad != 0;
 }

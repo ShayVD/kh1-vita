@@ -2454,6 +2454,39 @@ rule. The `natgridhash=` line counts the hashes taken and left out.
 **Also in 0.0.62:** the Debug tab's "3D internal resolution" (config.txt `rscale=`, from the next boot): Current, SD
 448p (the PS2's rows, rscale 1), qHD 544p (the Vita's screen), HD 720p. docs/vita-build.md has the row.
 
+### Item A, fifth: the grid checked once a chain, renderer B's joined draws kept (0.0.63)
+
+**0.0.62 on the Vita.** Heavy windows 18.6 pictures/s (0.0.61: 17.7). The cells' hash left out 88 % of the time (e.g.
+14,785 of 16,755 a window), but the grid's checks were still ~236 ms a landscape window, hand-offs ~106, flushes and
+runs ~142; per picture the GPU thread ~55 ms, the game thread ~51, the GS worker ~49. The GPU thread's joins ~247 ms a
+window, nearly all renderer B's runs now. The internal resolution (the Debug tab) changed nothing: the CPU threads are
+the limit, not the GPU.
+
+**Step 1 (natgrid.c, vu1.c; config `natgridchain=`, host `KH1_HOST_NATGRIDCHAIN`; default 1).**
+- ready's work out of the VU's state (the matrix fold, F, the fog and scroll rows, and now P3's box-test matrix) once a
+  chain: kh1_natgrid_flush, which the walk calls before anything it walks and at each chain's end, calls
+  kh1_vu1_grid_unready.
+- A pinned cell found whole (every entry live and findable) is trusted while natdraw.c's count of map entries taken out
+  of the lookup (`kh1_natvb_map_drops`: vb_unmap of a VB0_PROG entry, every reset) is what it was: no entry check a
+  batch. The texture packets' words and P2 / P3's z planes are still checked every replay.
+
+**Step 2 (natgrid.c, same switch).** P0's flush: the DIRECTs' groups found by an open hash table stamped a flush (was a
+walk over every DIRECT held, ~500 a landscape flush), and the batches put in their groups by counts in one pass (was a
+pass over all of them a group).
+
+**Step 3 (cmdbuf.c; config `natjcb=`, host `KH1_HOST_NATJCB`; default 1, 2 check mode).** A draw that starts with a
+cached run looks up a kept list of runs that started with the same run (natjc's memory and rings, entries of kind 1).
+While the runs that join it are the list's next ones, vb_join writes no index (the matrices still go into the uniform
+ring). When the draw ends (the next command, kh1_cmd_frame): a whole match draws from the list (KH1Cmd.xi32 2, as
+natjc's); a divergence or a shorter draw has the runs so far written into the ring as the joins would; a joined draw
+not kept is kept. A list in use is not freed (its last frame is set when a draw starts following it).
+
+**Host (the Destiny Islands jump, 7,000 frames, `KH1_HOST_SUBHASH=1`).** natgridchain / natjcb 0 / 0, 1 / 1 and 1 / 2:
+the same 25,376 passes, 1,102,805 commands (454,908 draws), 1,069,480 native runs, 28,314,316 triangles and 13,966,787
+texels. natgridchain: 113,418 of 113,747 cells replayed with no entry check. natjcb: 125,567 joined draws from kept
+lists (497,434 runs with no index written), 323 lists kept, 0 diverged, 1 stopped short, check mode 0 differing; the
+frame's vertex-ring bytes 347,074 -> 143,309 KiB (the submit hash differs for that, and is the same for natjcb 1 and 2).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping

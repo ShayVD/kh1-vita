@@ -275,6 +275,13 @@ extern u8 *kh1_natjc_mem;   /* the kept lists' memory (0: natjc off), read by th
 extern u32 kh1_natjc_bytes;
 extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
     kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
+/* 0.0.63 (cmdbuf.c natjcb; config natjcb=, host KH1_HOST_NATJCB): renderer B's joined draws kept the same way: a draw
+ * of cached runs that are a kept list's runs draws from the list with no index written; 2 checks each list used against
+ * the runs' indices.  Draws from kept lists (their runs), lists kept, follows that diverged or stopped short, check
+ * mode's differences, draws lost for ring room */
+extern int kh1_cmd_natjcb;
+extern u32 kh1_cmd_natjcb_hits, kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cmd_natjcb_diverged, kh1_cmd_natjcb_short,
+    kh1_cmd_natjcb_bad, kh1_cmd_natjcb_noroom;
 int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const u32 *const *sp, const u32 *sn,
                       u32 nsg, const f32 *mats, u32 nmat, u32 cull0, u32 cull1, u32 skin, u32 *draws, u32 *tris);
 extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join as above; 0 a draw each */

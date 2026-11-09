@@ -87,6 +87,11 @@ extern int kh1_natgrid_pld;
  * 1 every frame.  Hashes taken, hashes left out */
 extern int kh1_natgrid_hashn;
 extern u32 kh1_natgrid_hashdone, kh1_natgrid_hashskip;
+/* 0.0.63 (natgrid.c; config natgridchain=, host KH1_HOST_NATGRIDCHAIN): 1 (the default) a pinned cell found whole
+ * once is trusted while natdraw.c's count of map entries dropped holds (no entry check a batch), and ready's work
+ * (vu1.c) is done once a chain; 0 as 0.0.62.  Cells replayed so */
+extern int kh1_natgrid_chain;
+extern u32 kh1_natgrid_pinskip;
 /* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
  * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
  * written over (the GS worker, which reads them by reference, done with them) */

@@ -288,6 +288,8 @@ extern u8 *kh1_natvb_ixm;
 /* 0.0.55 (cmdbuf.c natjc): the arena in 64 pages, each with a count of the frees of memory in it (natdraw.c) */
 #define KH1_NATVB_PAGES 64
 extern volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
+/* 0.0.63 (natgrid.c natgridchain): map entries taken out of the lookup so far (and every reset) */
+extern volatile u32 kh1_natvb_map_drops;
 /* the GPU memory the entries hold now, bytes */
 u32 kh1_natvb_used(void);
 /* 0.0.36: the CPU ring's bytes in use, the live entries, and why allocations found no room (GPU room, CPU room, the

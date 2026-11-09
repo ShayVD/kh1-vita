@@ -1524,6 +1524,13 @@ static u32 grid_f;
  * (natdraw.h "P2 / P3 entries"); grid_rows holds those rows for the chain (u_m[4 ..]) */
 int kh1_vu1_grid_kind;
 static u32 grid_rows[KH1_NAT_MAP_MATS * 4 - 4][4];
+/* 0.0.63 (natgrid.c natgridchain): what ready works out from the VU's state (the matrix, F, the fog and scroll rows, the
+ * P3 box test's matrix) once a chain: the replays between two walks change none of it (natgrid.c calls
+ * kh1_vu1_grid_unready from kh1_natgrid_flush, which the walk calls before anything it walks and at each chain's end) */
+int kh1_vu1_grid_once = 1;
+static int grid_rdy = -1; /* the kind it was worked out for, -1 none */
+static f32 grid_cm[4][4], grid_sw[4];
+void kh1_vu1_grid_unready(void) { grid_rdy = -1; }
 int kh1_vu1_grid_ready(void) {
     int prog, kind = kh1_vu1_grid_kind;
     static const u32 idle[3] = { 0x4e, 0x51, 0x83 }, entry[3] = { 0xc, 0xd, 0xd }, num[3] = { 0, 2, 3 };
@@ -1534,14 +1541,18 @@ int kh1_vu1_grid_ready(void) {
         (tpc != entry[kind] && tpc != idle[kind]))
         return 0;
     if (kind == 0 ? !kh1_vu1_draw_p0 : !kh1_vu1_draw_p23 || !kh1_natvb3) return 0;
+    if (kh1_vu1_grid_once && grid_rdy == kind) return 1;
+    grid_rdy = -1;
     prog = tr_find();
     if (prog < 0 || (u32)tr_progs[prog].num != num[kind]) return 0;
     grid_prog = prog;
     nd0_mat(grid_m);
+    grid_rdy = kind;
     if (!kind) {
         grid_f = (u32)(s32)fin(i_reg) & 0xFF;
         return 1;
     }
+    nd3_box_mat(grid_cm, grid_sw);
     grid_f = 0;
     memset(grid_rows, 0, sizeof grid_rows);
     grid_rows[0][0] = fo(fin(vf[kind == 2 ? 30 : 12][3])); /* u_m[4]: (A, B, 0, 0), nd_23's fog */
@@ -1558,6 +1569,9 @@ const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
  * inside the z planes with w > 0); P0's always */
 int kh1_vu1_grid_visible(const void *e, const u32 *pos, u32 nv) {
     if (!kh1_vu1_grid_kind) return 1;
+    if (kh1_vu1_grid_once && grid_rdy == kh1_vu1_grid_kind) /* (0.0.63: the chain's matrix, worked out once) */
+        return nd3_box_in_m(kh1_natvb3_box_of((const KH1NatVb *)e), (const f32(*)[4])grid_cm, grid_sw) ||
+               nd3_verts_in(pos, nv);
     return nd3_box_in(kh1_natvb3_box_of((const KH1NatVb *)e)) || nd3_verts_in(pos, nv);
 }
 int kh1_vu1_grid_same(const void *e) { return kh1_natvb0_same((KH1NatVb *)e); }

@@ -125,7 +125,11 @@ int kh1_vu1_grid_same(const void *e);
 void kh1_vu1_grid_key(u32 *k);
 u32 kh1_vu1_grid_gen(const void *e);
 int kh1_vu1_grid_pinned(const void *e, u32 gen);
-void kh1_vu1_grid_prefetch(const void *e); /* 0.0.61: a prefetch hint for a pinned entry (natgrid.c natgridpld) */
+void kh1_vu1_grid_prefetch(const void *e);
+/* 0.0.63 (natgrid.c natgridchain; config natgridchain=): 1 ready's work out of the VU's state once a chain, until
+ * kh1_vu1_grid_unready (natgrid.c's flush) */
+extern int kh1_vu1_grid_once;
+void kh1_vu1_grid_unready(void); /* 0.0.61: a prefetch hint for a pinned entry (natgrid.c natgridpld) */
 /* 0.0.52 (natgrid.c's P2 / P3 cells): the chain replayed or recorded (0 P0's, 1 P2's, 2 P3's; dmawalk.c sets it), and 1
  * when a P2 / P3 batch's entry draws this frame (inside the z planes: its box, or its positions pos, nv of them) */
 extern int kh1_vu1_grid_kind;

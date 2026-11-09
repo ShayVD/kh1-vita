@@ -423,6 +423,7 @@ static void vb_pages_freed(u32 off, u32 len) {
 void kh1_natvb_reset(void) {
     u32 i;
     for (i = 0; i < KH1_NATVB_PAGES; i++) kh1_natvb_page_epoch[i]++; /* (0.0.55: every page's memory is free again) */
+    kh1_natvb_map_drops++; /* (0.0.63) */
     if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
         free(kh1_natvb_ixm);
         kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
@@ -442,10 +443,14 @@ void kh1_natvb_reset(void) {
     vb_ready = kh1_natvb_mem && vr_gpu.size;
 }
 
+/* 0.0.63 (natgrid.c natgridchain): every map entry (P0 / P4, P2 / P3: VB0_PROG in prog) taken out of the lookup, so a
+ * pinned cell checked at one count still names live, findable entries while the count is the same */
+volatile u32 kh1_natvb_map_drops;
 static void vb_unmap(KH1NatVb *e) {
     s32 *p;
     u32 b;
     if (!e->inmap) return;
+    if (e->prog & 0x100u) kh1_natvb_map_drops++; /* (VB0_PROG, below) */
     b = vb_key(e->src, e->lim, e->prog, e->rgba, e->f, e->flags) & (VB_BUCKETS - 1);
     for (p = &vb_bucket[b]; *p >= 0; p = &vbe[*p].next)
         if (&vbe[*p] == e) {
