@@ -296,6 +296,8 @@
  *                             the GS's colour steps on the 0..1 scale without their rounding (a colour within a few
  *                             steps of 255) and the texel read straight from the interpolated coordinate where it can;
  *                             1 the fast form with every texel read as before; 0 the exact GS steps (as before 0.0.97)
+ *       hold=F1,F2,...        0.0.972: the game thread stops 8 s at each of these frames (up to 8, in order), the
+ *                             picture left on the screen: for comparing window captures in Vita3K (docs/gpu-fill.md)
  *       gputime=1             log each 2 s how long the GPU spent on each kind of scene (gxm.c; a polling thread, so
  *                             the frame rate of such a run is a little lower: for the split, not the speed)
  *       rcam=N                1 (the default) a free camera on the right stick, left / right and up / down (host/vita/
@@ -452,6 +454,8 @@ static int gpu_on;      /* the GPU renderer runs (gxm.c) */
 static int use_gsq = 1; /* session 141: config.txt's gsq= */
 static int use_gpuq = 1; /* session 142: config.txt's gpuq= */
 static int late_wait;    /* session 145: config.txt's latewait= */
+static unsigned long hold_at[8]; /* 0.0.972: config.txt's hold= */
+static unsigned hold_n, hold_i;
 #define CATCH_UP 4 /* session 149: the vblanks late frames may still make up (kh1_host_vblank) */
 static int use_recq = 1; /* session 146: config.txt's recq= */
 /* 2026-11-09 (docs/native-plan.md "Item B"): config.txt's recthread=1 (0.0.58: 0, the default) runs the recording queue on a thread
@@ -740,6 +744,12 @@ void kh1_host_vblank(void) {
         kh1_vita_us_wait += (u32)(woke - t0);
     }
     in_vblank = 0;
+    if (hold_n && hold_i < hold_n && frames >= hold_at[hold_i]) { /* 0.0.972 (config hold=): a still picture to capture */
+        vlog("kh1-vita: hold at frame %lu (%u of %u)\n", frames, hold_i + 1, hold_n);
+        fflush(stdout);
+        hold_i++;
+        sceKernelDelayThread(8 * 1000 * 1000);
+    }
     if (max_frames && frames >= max_frames) {
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
@@ -2292,6 +2302,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gsq") == 0) use_gsq = atoi(v);
     else if (strcmp(line, "gpuq") == 0) use_gpuq = atoi(v);
     else if (strcmp(line, "latewait") == 0) late_wait = atoi(v);
+    else if (strcmp(line, "hold") == 0) { /* 0.0.972: hold=F1,F2,... */
+        char *q = v;
+        hold_n = 0;
+        while (*q && hold_n < 8) {
+            hold_at[hold_n++] = strtoul(q, &q, 10);
+            while (*q == ',' || *q == ' ') q++;
+        }
+    }
     else if (strcmp(line, "recq") == 0) use_recq = atoi(v);
     else if (strcmp(line, "recframe") == 0) kh1_pipes_rq_frame = atoi(v);
     else if (strcmp(line, "recthread") == 0) use_recthread = atoi(v);
