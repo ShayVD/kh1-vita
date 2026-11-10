@@ -2919,6 +2919,99 @@ an outdoor room (grid_f is the chain's, the cells' own I may differ), natvb3's f
 Reproduce: `PAD=tests/host/pads/he_vita.txt frames=14100 renderer=native fps=1 shot=13990,1,1`, then natgrid=0, and
 natgrid3=0 / natgridmerge=0 / natgridchain=0 one at a time.
 
+### 0.0.67 on the Vita: the Dive door's crash, the effects' cost; 0.0.68
+
+**The crash (fixed in 0.0.68).** At the Dive's door (eventse/dh_003.dat loaded, frame ~17,580) the main thread
+stopped with a data abort (0x30004) at pc 0x811b8e08: `vr_sd64` (host/port/vu0r_ops.h) in `kh1_vu0r_func_001afac0`,
+the translated VU0 builder (main's vu0r, 0.0.51), storing to 0xa1812cb0. The builder ORs 0x20000000 into a game
+pointer for the EE's uncached mirror of the same RAM (`r2 = 0x20000000; r4 = r3 | r2`, then stores at r4); on the
+Vita the game's memory is the user range below 0xA0000000, so 0x81812cb0 became the unmapped 0xa1812cb0. The same
+class of fault as kh1-decomp PR 250's motion tables. 0.0.68: on the Vita (KH1_VITA) `VR_P` takes bit 29 off a pointer
+in 0xA0000000 - 0xBFFFFFFF (the mirror of the game's 0x81-0x9F range); the host is unchanged. The constant is not
+dropped in the translator: elsewhere 0x20000000 is a DMA tag or a value's high word. (Read from the psp2core dump: a
+gzip'd ELF core, THREAD_INFO / THREAD_REG_INFO notes; the runtime pc was 0x3c000 above build/work/vita/kh1.elf's.)
+
+**The effects' cost (main's VU0 builders draw what the stubs did not).** The same Dive frames (12,700-13,700) on
+0.0.64 (stubs) and 0.0.67 (vu0r=0xff): 30 pictures/s against 14-17, and **the GPU thread waiting for the GPU itself
+~1,100-1,500 ms a window** (0.0.64: ~0-75) with ~70-110 draws a picture and fewer triangles. func_001ab0e0 (a ppp
+model builder) runs ~1,300-1,800 times a window there, with ~4,000 scratchpad copies (~7 MB). So the effects are the
+GPU's fill (large blended sprites drawn over each other through the GS path), not the CPU: the game thread is
+~1.0-1.7 s, the GS worker ~0.6-0.9, the GPU thread ~0.5-1.0 of each window.
+
+0.0.68 measures it: `fillstat=` (cmdbuf.c) adds up the GS path's draws' bounding boxes a window (blended apart).
+What to do with that number, in order:
+1. A/B on the Vita: `vu0r=` bits (0x01 ab0e0 off, the rest on) and the internal resolution (rscale 0.75 / 1): if the
+   GPU waits scale with the pixels, the effects are fill-bound.
+2. Fill-bound effects: draw them in a smaller off-screen target (half resolution) and composite once; or merge the
+   sprites of one emitter into one draw with additive blending kept; or cap overlapping full-screen layers. Each is a
+   look change to check against Vita3K's picture.
+3. CPU side, if the game thread grows with them: the translated builders' VU0 ops (vu_* on the PlatVu0 register file,
+   one call an op) inlined and in NEON, and the scratchpad copies by reference (as gifref does for GIF images).
+
+**natbjk (0.0.68, cmdbuf.c / pipes.c; config `natbjk=`, host `KH1_HOST_NATBJK`; default 1).** natbjoin's chain entry
+also writes its joined 32-bit indices once into natjc's GPU memory (`kh1_cmd_jc_put`, entries of kind 2, out of the
+lookup); each repeat draws the chain's parts from there (KH1Cmd.xi32 2, `kh1_cmd_native_bjk`) instead of copying them
+into the ring. The copy lives while a draw read it within 4 frames (`kh1_cmd_jc_live`); when it was taken back it is
+written again, and the ring copy stays the fallback. 0.0.67's host jump had the vertex ring at 350 MB over 7,000 frames
+again (natbjoin's memcpy), against natjcb's 143 MB in 0.0.66.
+
+### The hardware-level performance plan (after 0.0.68's Vita run)
+
+**0.0.68 on the Vita, Destiny Islands' landscape** (the user's run, 589 windows; ms a picture). With the effects main's
+VU0 builders now draw, the landscape fell from 0.0.64's ~17.6 to ~13-15 pictures/s:
+
+| landscape windows | pictures/s | game's own code | game thread | GS worker | GPU thread | b8198 calls | fill (M px a window) |
+|---|---|---|---|---|---|---|---|
+| few effects (44) | 22.4 | 26.0 | 36.7 | 26.8 | 29.9 | ~0 | 131 |
+| many effects (50) | 15.0 | 41.6 | 63.0 | 59.9 | 57.3 | ~108 | 69 |
+
+The particles and trails (src/ppp: pppKeShpTail's func_001b8198, the model builder func_001b3870) nearly double every
+thread, and not by fill (the GPU waits ~34 ms a window there). The path is the emulated one, paid per particle object:
+- **game thread:** the builders, translated VU0 macro code (one C call an op on the PlatVu0 register file), then
+  func_00181b30 sends **one GIF DMA a particle object** (~6,400 a window, ~250 a picture, ~0.8 KB each);
+- **GS worker:** each send parsed register by register (func_00181b30's blocks ~305 ms a window);
+- **GPU thread:** the GS path's primitives recorded and batched (r_prim ~250 ms a window).
+Beside them, the texture stream is still the worker's largest item: renderer B's uploads (func_0015ff78, ~2.6 M image
+qwords a window) ~463 ms of w_block, of it ~240 ms comparing bytes that did not change. In every world the same
+paths run (main's sweep: the GPU thread the limit everywhere), so what follows is not an island fix.
+
+**How the hardware should be used** (what every step below follows):
+- **CPU (4 Cortex-A9, NEON):** no per-item emulation on the hot paths: a draw, a particle or a texture costs one
+  native operation with its data already in the GPU's form; vector math in NEON registers, not a register file in
+  memory; per-frame work replaced by "kept from last frame, checked cheaply" (natvb, natgrid, natjc, imgtrust).
+- **Memory:** GPU-visible memory is uncached for the CPU: write it in long sequential runs (one copy, NEON-wide),
+  never read it back on a hot path (natvbixm's mirror); keep the hot tables compact and prefetched (natgridpld,
+  natvbpld); GPU-read buffers that do not change (natvb's arena, natjc's lists, textures) are the ones worth placing in
+  CDRAM, the per-frame rings stay where the CPU writes fastest.
+- **GPU (tile-based):** few draws with few state changes (vitaGL's per-draw cost is CPU), few scene breaks (each loads
+  and stores the tiles), overdraw of blended layers kept in check.
+- **Cores:** the game, the GS worker and the GPU thread each on a core; the fourth (the sound's, ~25 % busy) takes
+  work that is independent of the frame's order.
+
+**The plan, in order of what it takes off the three threads:**
+1. **The ppp particles native.** (a) One DMA send for all of a frame's particle packets (func_00181b30 sends each
+   object's; the chain kept in order), so the walk, the worker op and the sync are paid once; (b) the GS worker reads
+   those packets' PACKED vertex streams in bulk (as the VU1 kicks' fast path) or, better, the particles become a
+   native op: their vertices converted once into the GPU's form and drawn per texture / blend state; (c) the builders'
+   VU0 ops inlined and in NEON (vu0r_ops.h: a float32x4 per VF register, no call an op), their scratchpad copies by
+   reference. Expected in effect-heavy windows: game -10 to -15 ms, worker -10 to -15, GPU thread -10 to -15.
+2. **The texture stream by source (item C).** Renderer B's textures uploaded every frame from the same EE memory:
+   a texture kept by its source (address, size, imgtrust's sample) and its GS destination, uploaded to the GPU once;
+   the GS memory model written only when something reads it back. The worker's ~460 ms a window is the target.
+3. **The GPU thread's submit (item D continued, in the vitaGL fork).** Only the uniform rows a draw changed (the
+   default buffer is copied whole, ~2 KB, on ~7,700 draws a window), the GS path's primitives batched before the
+   recorder, fewer texture / program switches; then a native submit of a command segment in one fork call.
+4. **The game's own code (stage 9).** ~26 ms a picture without effects is the game thread's floor: pcprof on the
+   Destiny Islands jump, the hottest functions as NEON / C overrides (matrix and vector math first), compiler flags
+   per unit (the game's optimisation level, inlining).
+5. **The fourth core and item B.** Once 1-3 bring the threads near 35 ms: item B (recording beside the submit) with
+   its fixes, or the worker's image checks moved to the fourth core.
+6. **The GPU's own time** (the Dive's effect scenes, ~1.4 s a window waiting for the GPU): fillstat's numbers, the
+   resolution A/B, and if fill-bound, the effects drawn at half resolution or merged per emitter.
+
+Expected: 1 + 2 bring the landscape with effects from ~15 to ~20-22 pictures/s; 3 + 4 to ~25-27; 5 + 6 toward 30.
+Each step keeps its own switch and its host check (the same triangles / submit hash) before it reaches the Vita.
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
