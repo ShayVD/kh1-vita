@@ -82,6 +82,9 @@ def gummi_overlays(requested):
 
 def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
     vpk = SOURCE / "out/vita/kh1-decomp.vpk"
+    vita_elf = SOURCE / "out/vita/kh1.elf"
+    if not vita_elf.is_file():
+        raise RuntimeError("The matching Vita ELF is missing")
     with zipfile.ZipFile(vpk) as package:
         if package.testzip():
             raise RuntimeError("VPK has a CRC error")
@@ -109,9 +112,19 @@ def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
     folder = BUILD / "VPK"
     folder.mkdir(parents=True, exist_ok=True)
     destination = folder / f"KH-Vita-{version}.vpk"
+    symbols = BUILD / "symbols" / version
+    if destination.exists() or symbols.exists():
+        raise FileExistsError(f"Archive for version {version} already exists")
+    symbols.mkdir(parents=True)
     # Exclusive creation protects older packages from accidental overwrites.
     with destination.open("xb") as output, vpk.open("rb") as original:
         shutil.copyfileobj(original, output)
+    archived_elf = symbols / "kh1.elf"
+    shutil.copy2(vita_elf, archived_elf)
+    vita_elf_sha = sha256_file(archived_elf)
+    source_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, check=True,
+        capture_output=True, text=True).stdout.strip()
     reports = BUILD / "reports"
     reports.mkdir(exist_ok=True)
     manifest = {
@@ -119,6 +132,8 @@ def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
         "vpk": str(destination.relative_to(ROOT)), "size": destination.stat().st_size,
         "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
         "title_id": "KHDC00001", "title": title, "lang": lang, "source_elf_sha256": elf_sha,
+        "source_commit": source_commit,
+        "symbols": str(archived_elf.relative_to(ROOT)), "vita_elf_sha256": vita_elf_sha,
         "graphics_backend": "vitaGL (local library; legacy GXM renderer excluded)",
         "vitagl": json.loads((BUILD / "deps/vitagl.json").read_text()),
         "app_ver": fields["APP_VER"],
