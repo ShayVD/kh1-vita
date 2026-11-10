@@ -130,3 +130,8 @@ are the targeted checks; PPP scope and 2,100-send renderer equivalence checks
 also passed after instrumentation was added. The deep profiling source passed
 strict VitaSDK warnings. These local checks do not replace the pending
 on-console save-load test.
+
+The subsequent [user-guided 0.0.75 session](destiny-islands-deep-profile-0.0.75.md)
+successfully loaded the save and completed CPU, builder and manually triggered
+GPU collection in the heavy view. That report records results and cleanup
+status; this earlier preparation section is retained as implementation history.

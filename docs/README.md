@@ -18,6 +18,7 @@ and the tools evaluated for this port.
 | Measuring the next 10–20 FPS scene | [User-guided 3D measurement protocol](3d-measurement-protocol.md) |
 | Destiny Islands broad-view/ground measurements | [10.22 versus 29.10 FPS and optimization candidates](destiny-islands-heavy-view-0.0.73.md) |
 | Manual deep capture and corrected diagnostic VPK | [0.0.75 and the save-load alignment regression](profiling-manual-0.0.75.md) |
+| Completed Destiny Islands PMU/builder/GPU capture | [0.0.75 measurements and next priorities](destiny-islands-deep-profile-0.0.75.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
