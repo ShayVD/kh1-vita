@@ -22,6 +22,7 @@ and the tools evaluated for this port.
 | First cache optimization after the deep capture | [0.0.76 texture layout index and slot capacity](texture-cache-0.0.76.md) |
 | User-supplied cache-build hardware session | [0.0.76 results and next implementation](log-review-0.0.76.md) |
 | Bounded native arithmetic in the model builder | [0.0.77 b3870 matrix kernels](vu0r-matrix-0.0.77.md) |
+| Live user-guided test of 0.0.77 in the heavy view | [10.087 FPS and no execution of the migrated sites](destiny-islands-heavy-view-0.0.77.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

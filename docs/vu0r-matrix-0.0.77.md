@@ -1,5 +1,10 @@
 # b3870 native matrix kernels — 0.0.77
 
+Hardware follow-up: the [user-guided heavy-view capture](destiny-islands-heavy-view-0.0.77.md)
+runs at 10.087 FPS but reports zero executions of these nine kernel sites,
+despite 6,862 b3870 calls. This build does not demonstrate a speedup in that
+scene. Broader coverage of the executed builder paths is required next.
+
 The [0.0.76 hardware log](log-review-0.0.76.md) confirms texture retention above
 128 entries with no eviction in its stable heavy interval, but approximately
 10 FPS remains. The preceding deep capture identifies `func_001b3870` as a
@@ -89,7 +94,8 @@ ARM test also run separately in the ARM-enabled container. The repository's
 `tools/check_no_assets.sh` passes under Linux. VPK CRC, SELF magic, required
 files, title/version and SHA-256 checks pass; the archived ELF contains the new
 controls and counters. No profiler modules are bundled. Hardware gameplay and
-performance validation of 0.0.77 remain pending.
+performance validation of the new kernel paths remain pending; the measured
+heavy scene bypasses them, as documented in the follow-up above.
 
 ## User-guided hardware check
 

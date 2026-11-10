@@ -4,7 +4,9 @@ Current follow-up (2026-11-10): [0.0.76](texture-cache-0.0.76.md) adds indexed
 texture layouts and 256 slots. Its [hardware log](log-review-0.0.76.md) confirms
 retention above the old limit but a sustained approximately 10 FPS workload.
 [0.0.77](vu0r-matrix-0.0.77.md) begins native b3870 arithmetic with nine bounded
-matrix kernels; hardware performance is pending. The historical stage estimates
+matrix kernels; the [heavy-view follow-up](destiny-islands-heavy-view-0.0.77.md)
+shows 10.087 FPS and zero executions of those sites, so the next step is
+coverage of the builder paths actually used in that scene. The historical stage estimates
 below are not a promise of current performance.
 
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
