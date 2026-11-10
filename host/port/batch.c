@@ -127,49 +127,56 @@ static void absorb(KH1Batcher *b, u32 nv) {
     b->gstate = KH1_GRP_DONE;
 }
 
-int kh1_batch_prim_sig(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p, u32 nv, u32 sig) {
-    KH1BatchKey k;
+int kh1_batch_prim_key_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,
+                         const KH1BatchKey *k,u32 nv,u32 sig) {
     int opened;
     if (!d->n) return 0;
-    kh1_batch_key(d, p, &k);
     if (b->gstate == KH1_GRP_REPEAT) {
-        if (k.sx0 == b->cx0 && k.sx1 == b->cx1 && matches(&b->grp[b->rep], &k, nv, sig)) {
+        if (k->sx0 == b->cx0 && k->sx1 == b->cx1 && matches(&b->grp[b->rep], k, nv, sig)) {
             absorb(b, nv);
             return 0;
         }
         replay(b);
     }
     if ((b->gstate == KH1_GRP_DONE || b->gstate == KH1_GRP_RECORD) && !b->gfull && b->ngrp &&
-        k.sx0 == b->ux1 && k.sx1 > k.sx0 && k.sy0 == b->grp[0].k.sy0 && k.sy1 == b->grp[0].k.sy1 &&
-        matches(&b->grp[0], &k, nv, sig)) {
+        k->sx0 == b->ux1 && k->sx1 > k->sx0 && k->sy0 == b->grp[0].k.sy0 && k->sy1 == b->grp[0].k.sy1 &&
+        matches(&b->grp[0], k, nv, sig)) {
         b->gstate = KH1_GRP_REPEAT;
         b->rep = 0;
-        b->cx0 = k.sx0;
-        b->cx1 = k.sx1;
+        b->cx0 = k->sx0;
+        b->cx1 = k->sx1;
         absorb(b, nv);
         return 0;
     }
-    opened = plain(b, &k, nv, KH1_BEV_NEW);
-    if (b->gstate != KH1_GRP_RECORD || !b->ngrp || k.sx0 != b->ux0 || k.sx1 != b->ux1 || k.sy0 != b->grp[0].k.sy0 ||
-        k.sy1 != b->grp[0].k.sy1) {
+    opened = plain(b, k, nv, KH1_BEV_NEW);
+    if (b->gstate != KH1_GRP_RECORD || !b->ngrp || k->sx0 != b->ux0 || k->sx1 != b->ux1 || k->sy0 != b->grp[0].k.sy0 ||
+        k->sy1 != b->grp[0].k.sy1) {
         b->gstate = KH1_GRP_RECORD;
         b->ngrp = 0;
-        b->ux0 = k.sx0;
-        b->ux1 = k.sx1;
+        b->ux0 = k->sx0;
+        b->ux1 = k->sx1;
         b->gfull = !opened; /* a group shares no batch with what came before it (its batches get widened) */
-        ev(b, KH1_BEV_GROUP, &k, !b->gfull);
+        ev(b, KH1_BEV_GROUP, k, !b->gfull);
     }
     if (b->ngrp < KH1_BATCH_GROUP && !feedback(d, p)) {
-        b->grp[b->ngrp].k = k;
+        b->grp[b->ngrp].k = *k;
         b->grp[b->ngrp].nv = nv;
         b->grp[b->ngrp].sig = sig;
-        ev(b, KH1_BEV_REC, &k, b->ngrp);
+        ev(b, KH1_BEV_REC, k, b->ngrp);
         b->ngrp++;
     } else {
         if (!b->gfull) ev(b, KH1_BEV_END, 0, 0);
         b->gfull = 1;
     }
     return opened;
+}
+
+
+int kh1_batch_prim_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,u32 nv,u32 sig) {
+    KH1BatchKey k;
+    if(!d->n)return 0;
+    kh1_batch_key(d,p,&k);
+    return kh1_batch_prim_key_sig(b,d,p,&k,nv,sig);
 }
 
 int kh1_batch_prim(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p, u32 nv) {

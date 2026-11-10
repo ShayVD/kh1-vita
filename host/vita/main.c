@@ -347,6 +347,7 @@
 #include "../../third_party/vita-port-kit/vita/runtime/config/vpk_config.h"
 #include "platform/deep_profile.h"
 #include "platform/vu0r_native.h"
+#include "platform/primprep.h"
 #include "../port/ppp_batch.h"
 #include "../../third_party/vita-port-kit/vita/runtime/log/vpk_log.h"
 #include "../../third_party/vita-port-kit/vita/runtime/clocks/vpk_clocks.h"
@@ -1814,6 +1815,8 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: %s\n", b);
                 { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
                   vlog("kh1-vita: %s\n",coverage); }
+                { char prep[320];kh1_primprep_line(prep,sizeof prep);
+                  vlog("kh1-vita: %s\n",prep); }
             }
             { /* 2026-11-09 (tt-perf): the GIF channel's texture pixels by reference (dmawalk.c gs_block_ref) */
                 extern int kh1_dma_gifref;
@@ -2046,6 +2049,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
     else if (strcmp(line, "vu0rmat") == 0) kh1_vu0r_mat=atoi(v)!=0;
     else if (strcmp(line, "vu0rcover") == 0) kh1_vu0r_cover=atoi(v)!=0;
+    else if (strcmp(line, "primprep") == 0) kh1_pipes_primprep=atoi(v)!=0;
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
@@ -2226,6 +2230,7 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
+    vlog("kh1-vita: primprep=%d (reuse primitive preparation, default 1)\n",kh1_pipes_primprep);
     vlog("kh1-vita: texslots=%u texindex=%d (defaults 256/1; texture byte budget unchanged)\n",
          kh1_texcache_capacity,kh1_texcache_indexed);
     /* Initialize PMU process defaults before creating the worker threads. */

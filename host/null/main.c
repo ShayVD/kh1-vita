@@ -112,6 +112,7 @@
 #include "platform/natgrid.h"
 #include "platform/texcache.h"
 #include "platform/vu0r_native.h"
+#include "platform/primprep.h"
 #include "common.h"
 #include "dmawalk.h" /* 2026-11-09: the walk by kind (host_clock_report) */
 const KH1TexCache *kh1_pipes_texcache_if(void);
@@ -731,6 +732,8 @@ void kh1_host_vblank(void) {
         printf("kh1-host: frame %lu: %s\n", frames, b);
         { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
           printf("kh1-host: frame %lu: %s\n",frames,coverage); }
+        { char prep[320];kh1_primprep_line(prep,sizeof prep);
+          printf("kh1-host: frame %lu: %s\n",frames,prep); }
     }
     if (snd_to && (frames == snd_from || frames == snd_to)) snd_report();
     if (kh1_host_trace >= 5) {
@@ -900,6 +903,8 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_VU0RMAT"))kh1_vu0r_mat=atoi(getenv("KH1_HOST_VU0RMAT"))!=0;
         printf("kh1-host: vu0rmat=%d\n",kh1_vu0r_mat);
         if(getenv("KH1_HOST_VU0RCOVER"))kh1_vu0r_cover=atoi(getenv("KH1_HOST_VU0RCOVER"))!=0;
+        if(getenv("KH1_HOST_PRIMPREP"))kh1_pipes_primprep=atoi(getenv("KH1_HOST_PRIMPREP"))!=0;
+        printf("kh1-host: primprep=%d\n",kh1_pipes_primprep);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
             extern int kh1_skip_scenes;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));

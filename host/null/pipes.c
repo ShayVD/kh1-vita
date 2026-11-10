@@ -30,6 +30,7 @@
 #include "platform/cmdbuf.h"
 #include "platform/gxmrec.h"
 #include "platform/primasm.h"
+#include "platform/primprep.h"
 #include "platform/palcache.h"
 #include "platform/texcache.h"
 #include "platform/shadergen.h"
@@ -37,6 +38,20 @@
 #include "gsqueue.h"
 
 int printf(const char *, ...);
+int snprintf(char *,__SIZE_TYPE__,const char *,...);
+int kh1_pipes_primprep=1;
+u32 kh1_pipes_prep_stats[KH1_PREP_COUNT];
+int kh1_primprep_line(char *buf,int n) {
+    static u32 previous[KH1_PREP_COUNT];
+    u32 delta[KH1_PREP_COUNT],i;
+    for(i=0;i<KH1_PREP_COUNT;i++) {
+        u32 now=kh1_pipes_prep_stats[i];delta[i]=now-previous[i];previous[i]=now;
+    }
+    return snprintf(buf,n,"primitive preparation (primprep=%d): %u ops, %u primitives, %u direct lists, "
+                    "%u vertex contexts and %u batch keys reused; %u strip triangles",
+                    kh1_pipes_primprep,delta[KH1_PREP_OPS],delta[KH1_PREP_PRIMS],delta[KH1_PREP_LISTS],
+                    delta[KH1_PREP_CTX_SAVED],delta[KH1_PREP_KEYS_SAVED],delta[KH1_PREP_STRIP_TRIS]);
+}
 void *memset(void *, int, __SIZE_TYPE__);
 
 static KH1PipeSet set;
@@ -438,18 +453,39 @@ static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
     KH1PaVert out[6];
     KH1GpuVert gv[6];
     KH1VertCtx vc;
+    KH1BatchKey key;
+    int prepared=kh1_pipes_primprep;
+    u32 count=0;
+    if(prepared) {
+        kh1_vertex_ctx(&vc,&last_p,rec_r.zbuf_lo,prim,rec_r.tex0_lo,rec_r.tex0_hi);
+        kh1_batch_key(&last_d,&last_p,&key);
+    }
     do {
         const KH1GsVert *v = (const KH1GsVert *)(d + q * 4);
         /* session 126: the primitive's GPU vertices: a fresh list of its type (a strip's or fan's kick is one triangle
          * of the vertices the hook gives) through primasm.h and vertex.h */
-        nv = 0;
-        memset(&pa, 0, sizeof pa);
-        kh1_pa_prim(&pa, (prim & ~7u) | (t == 2 ? 1 : t == 4 || t == 5 ? 3 : t));
-        for (i = 0; i < n; i++) nv = kh1_pa_vertex(&pa, (const KH1PaVert *)&v[i], 1, out);
-        kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
+        if(prepared)nv=kh1_primprep_vertices(prim,(const KH1PaVert *)v,n,out);
+        else {
+            nv = 0;
+            memset(&pa, 0, sizeof pa);
+            kh1_pa_prim(&pa, (prim & ~7u) | (t == 2 ? 1 : t == 4 || t == 5 ? 3 : t));
+            for (i = 0; i < n; i++) nv = kh1_pa_vertex(&pa, (const KH1PaVert *)&v[i], 1, out);
+            kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
+        }
         kh1_vertex_of(&vc, out, nv, gv);
-        kh1_cmd_prim(rec, &last_d, &last_p, gv, t == 6 ? 6 : n, prim_sig(prim, v, n));
+        if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,gv,t==6?6:n,prim_sig(prim,v,n),&key);
+        else kh1_cmd_prim(rec, &last_d, &last_p, gv, t == 6 ? 6 : n, prim_sig(prim, v, n));
+        count++;
     } while (step && (q += step) < nqw);
+    kh1_pipes_prep_stats[KH1_PREP_OPS]++;
+    kh1_pipes_prep_stats[KH1_PREP_PRIMS]+=count;
+    if(prepared) {
+        if(kh1_primprep_list(prim,n))kh1_pipes_prep_stats[KH1_PREP_LISTS]+=count;
+        if(count>1) {
+            kh1_pipes_prep_stats[KH1_PREP_CTX_SAVED]+=count-1;
+            if(last_d.n)kh1_pipes_prep_stats[KH1_PREP_KEYS_SAVED]+=count-1;
+        }
+    }
 }
 
 /* session 151: a strip's op (kh1_gs_strip_hook): arguments PRIM, the vertex count n and the queued count nq, data the
@@ -460,6 +496,10 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
     u32 prim = a[0], n = a[1], step = KH1_GS_STRIP_MASK / 4 + n * (u32)(sizeof(KH1GsVert) / 16), q = 0, j;
     KH1GpuVert gv[KH1_GS_STRIP_MAX], tri[3];
     KH1VertCtx vc;
+    KH1BatchKey key;
+    int prepared=kh1_pipes_primprep;
+    u32 count=0;
+    if(prepared)kh1_batch_key(&last_d,&last_p,&key);
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
     do {
         const u32 *m = d + q * 4;
@@ -474,9 +514,14 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
                 memcpy(tri[0].rgba, gv[j].rgba, sizeof tri[0].rgba);
                 memcpy(tri[1].rgba, gv[j].rgba, sizeof tri[1].rgba);
             }
-            kh1_cmd_prim(rec, &last_d, &last_p, tri, 3, prim_sig(prim, v + j - 2, 3));
+            if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,tri,3,prim_sig(prim,v+j-2,3),&key);
+            else kh1_cmd_prim(rec, &last_d, &last_p, tri, 3, prim_sig(prim, v + j - 2, 3));
+            count++;
         }
     } while ((q += step) < nqw);
+    kh1_pipes_prep_stats[KH1_PREP_OPS]++;
+    kh1_pipes_prep_stats[KH1_PREP_STRIP_TRIS]+=count;
+    if(prepared && count>1 && last_d.n)kh1_pipes_prep_stats[KH1_PREP_KEYS_SAVED]+=count-1;
 }
 
 /* the GS worker's side: the registers compared with the last kick's, a new state op when they moved; the texture

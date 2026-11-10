@@ -15,6 +15,11 @@ the local replay. The [hardware follow-up](destiny-islands-heavy-view-0.0.78.md)
 confirms native execution without scalar fallback, with approximately
 10.29 FPS remaining. Recording, batching and submission are the next targets.
 
+[0.0.79](primitive-preparation-0.0.79.md) begins that recording work by reusing
+primitive-conversion contexts and batch keys within queued operations, with
+a direct path for completed point/line/triangle lists. Submission order is
+preserved; hardware performance remains to be measured.
+
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and
 the GS memory model's upload work cut). Every figure below is an estimate from the Vita logs and host counts

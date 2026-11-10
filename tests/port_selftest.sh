@@ -116,6 +116,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -msse2 -mfpmath=sse -std=gnu89 -O2 -fno-tree-vectorize -ffp-contract=off -Wall -Wextra -Werror \
       -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_test"
   "$W/vu0r_mat_test"
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O2 -ffp-contract=off -fno-strict-aliasing \
+      -ffunction-sections -fdata-sections -Wl,--gc-sections -DKH1_HOST -Wall -Wextra -Werror \
+      -I"$ROOT/include" -I"$ROOT/host/include" "$ROOT/tests/host/primprep_test.c" \
+      "$ROOT/host/port/primasm.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/depth.c" \
+      "$ROOT/host/port/batch.c" "$ROOT/host/port/target.c" -o "$W/primprep_test"
+  "$W/primprep_test"
   # PPP snapshots must own reused buffers and preserve the old decoder's vertices/state.
   gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       "$ROOT/tests/host/ppp_batch_test.c" "$ROOT/host/port/ppp_batch.c" -o "$W/ppp_batch_test"
@@ -198,6 +204,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
         "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_arm"
     qemu-arm "$W/vu0r_mat_arm"
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -ffp-contract=off -fno-strict-aliasing \
+        -ffunction-sections -fdata-sections -Wl,--gc-sections -mcpu=cortex-a9 -mfpu=neon \
+        -mfloat-abi=hard -static -DKH1_HOST -Wall -Wextra -Werror -I"$ROOT/include" -I"$ROOT/host/include" \
+        "$ROOT/tests/host/primprep_test.c" "$ROOT/host/port/primasm.c" "$ROOT/host/port/vertex.c" \
+        "$ROOT/host/port/depth.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/target.c" -o "$W/primprep_arm"
+    qemu-arm "$W/primprep_arm"
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1neon_test" "$ROOT/tests/host/vu1neon_test.c" -lm
     qemu-arm "$W/vu1neon_test" 300000 > "$W/vu1neon.log" || { cat "$W/vu1neon.log"; exit 1; }

@@ -506,6 +506,12 @@ void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     kh1_batch_prim_sig(&r->b, d, p, n, sig);
 }
 
+void kh1_cmd_prim_key(KH1CmdRec *r,const KH1DrawState *d,const KH1RenderPass *p,
+                      const KH1GpuVert *v,u32 n,u32 sig,const KH1BatchKey *prepared) {
+    r->in_d=d;r->in_p=p;r->in_v=v;r->in_n=n;
+    kh1_batch_prim_key_sig(&r->b,d,p,prepared,n,sig);
+}
+
 static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, const f32 *mats,
                    u32 nmat, u32 cull, u32 skin);
 

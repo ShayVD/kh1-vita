@@ -25,6 +25,7 @@ and the tools evaluated for this port.
 | Live user-guided test of 0.0.77 in the heavy view | [10.087 FPS and no execution of the migrated sites](destiny-islands-heavy-view-0.0.77.md) |
 | MAC-producing projections and internal builder coverage | [0.0.78 implementation and validation](b3870-mac-projection-0.0.78.md) |
 | User-guided hardware test of the MAC projections | [0.0.78: native coverage confirmed, 10.287 FPS](destiny-islands-heavy-view-0.0.78.md) |
+| Reuse conversion context and batch keys while recording | [0.0.79 primitive preparation](primitive-preparation-0.0.79.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
