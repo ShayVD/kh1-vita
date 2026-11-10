@@ -2253,7 +2253,8 @@ code (wm_00f65480, wm_00f5dd78, wm_00f3be50) under 1.4 % each: their time is lib
   - The fights: −4 ms (1072.6 → 1069.0), inside the runs' spread (the second pair went the other way). Both "every
     bit" runs took one 2 s window more for the stretch (pictures/s −0.6); the GS digests say the frames are the same,
     and the game thread's CPU time moved by less than its spread (1,254 / 1,241 ms a window against
-    1,258 / 1,271), so I read it as noise but did not settle it: a third pair hung at boot (below).
+    1,258 / 1,271), so I read it as noise but did not settle it. A third fight pair: not run yet (the first attempt hung at boot,
+    below; the Vita is the user's again, further checks in Vita3K and on the host).
   - The Gummi flight: noise (+2 ms). It runs 8.6-8.7 pictures/s with only ~280 ms of game code a window: the flight
     is not held by the game thread (gummi-perf's area), so no game-math change can move it.
 - Calls a window (Vita3K, `neonprof=1`, fight_en.txt to 14,000, the fights): clip8 2.0-2.4 K, cull8 0.4-0.5 K,
