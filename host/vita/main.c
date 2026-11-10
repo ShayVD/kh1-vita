@@ -292,6 +292,10 @@
  *                             Dive's unchanged large uploads into the slot capture's pages)
  *       wdprio=N              the watchdog's priority against the game's threads (2026-11-01): -20, the default, above
  *                             them; 0 theirs, as before (it then waits for the GPU thread on the third core)
+ *       fastfs=N              0.0.97 (vitagl.c, docs/gpu-fill.md): the fragment shaders' fast form: 2, the default,
+ *                             the GS's colour steps on the 0..1 scale without their rounding (a colour within a few
+ *                             steps of 255) and the texel read straight from the interpolated coordinate where it can;
+ *                             1 the fast form with every texel read as before; 0 the exact GS steps (as before 0.0.97)
  *       gputime=1             log each 2 s how long the GPU spent on each kind of scene (gxm.c; a polling thread, so
  *                             the frame rate of such a run is a little lower: for the split, not the speed)
  *       rcam=N                1 (the default) a free camera on the right stick, left / right and up / down (host/vita/
@@ -1875,6 +1879,18 @@ static int watchdog(SceSize args, void *argp) {
                             vlog("kh1-vita: fillstat=%d: the GS path's draws cover ~%u M pixels a window (%u M blended) in %u "
                                  "primitive groups (bounding boxes)\n", kh1_cmd_fillstat, (kh1_cmd_fill_kpx - fk0) >> 10,
                                  (kh1_cmd_fill_bkpx - fb0) >> 10, kh1_cmd_fill_prims - fp0);
+                            { /* 0.0.97 (vitagl.c fastfs, docs/gpu-fill.md) */
+                                extern int kh1_vita_fastfs;
+                                extern u32 kh1_vita_fastfs_draws[3], kh1_vita_fastfs_scaled;
+                                static u32 fd0[3], fs0;
+                                vlog("kh1-vita: fastfs=%d: draws with the exact fragment form %u, the fast form %u, the fast "
+                                     "form reading its texel direct %u (%u of a target at another scale read through the "
+                                     "view)\n", kh1_vita_fastfs, kh1_vita_fastfs_draws[0] - fd0[0],
+                                     kh1_vita_fastfs_draws[1] - fd0[1], kh1_vita_fastfs_draws[2] - fd0[2],
+                                     kh1_vita_fastfs_scaled - fs0);
+                                memcpy(fd0, kh1_vita_fastfs_draws, sizeof fd0);
+                                fs0 = kh1_vita_fastfs_scaled;
+                            }
                             fk0 = kh1_cmd_fill_kpx;
                             fb0 = kh1_cmd_fill_bkpx;
                             fp0 = kh1_cmd_fill_prims;
@@ -2254,6 +2270,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rfast") == 0) { extern int kh1_vu0r_fast; kh1_vu0r_fast = atoi(v); } /* ppp-native (c) */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
+    else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);

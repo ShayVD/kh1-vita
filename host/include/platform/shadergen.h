@@ -50,6 +50,10 @@
 
 /* the fragment shader for a key into buf; its length, 0 when the key is not generated (or buf too small) */
 u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap);
+/* 0.0.97 (the fast form, docs/gpu-fill.md): which form a key's k->fast gets: 0 the exact one (also for the keys the
+ * fast form does not take), 1 the fast form, 2 the fast form reading its texel straight from the interpolated
+ * coordinate (a non-dependent read: the draw's texture at its own size, no clamp or region) */
+u32 kh1_shader_fast(const KH1ShaderKey *k);
 /* the vertex shader variant `index` (vertex.h kh1_vertkey_index; KH1_VERT_NAT + it the native renderer's, natdraw.h) */
 u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap);
 /* the uniforms a draw's shader reads */
