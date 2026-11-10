@@ -259,6 +259,9 @@
  *       gifref=0              the GIF channel's texture pixels copied into the GS worker's ring (as before 2026-11-09);
  *                             1, the default: a block of only IMAGE pixels from the game's image handed over by where
  *                             it is (dmawalk.c gs_block_ref); 2: check mode, hashed when put and when read
+ *       p2ref=0               a DIRECT's texture pixels copied into the GS worker's ring (as before stage 6); 1, the
+ *                             default: IMAGE pixels from the game's image under a REF tag handed over by where they
+ *                             are (dmawalk.c direct_run); 2: check mode, hashed when put and when read
  *       natvbpld=0            natvb's sampled hash without prefetches (as before 2026-11-09); 1, the default: its
  *                             words and natone's entries fetched ahead (natdraw.c kh1_natvb_pld)
  *       vu0r=0xff             the hand-written VU0 packet builders (magic, particles, trails: host/port/vu0r.c),
@@ -1952,6 +1955,18 @@ static int watchdog(SceSize args, void *argp) {
                 c0 = kh1_dma_gifref_checked;
                 b0 = kh1_dma_gifref_bad;
             }
+            { /* stage 6: a DIRECT's texture pixels by reference (dmawalk.c direct_run) */
+                extern int kh1_dma_p2ref;
+                extern u32 kh1_dma_p2ref_n, kh1_dma_p2ref_qw, kh1_dma_p2ref_checked, kh1_dma_p2ref_bad;
+                static u32 r0, q0, c0, b0;
+                vlog("kh1-vita: p2ref=%d: %u PATH2 pixel runs (%u KiB) handed over by reference; check mode: %u compared, %u "
+                     "changed before the worker read them\n", kh1_dma_p2ref, kh1_dma_p2ref_n - r0,
+                     (kh1_dma_p2ref_qw - q0) >> 6, kh1_dma_p2ref_checked - c0, kh1_dma_p2ref_bad - b0);
+                r0 = kh1_dma_p2ref_n;
+                q0 = kh1_dma_p2ref_qw;
+                c0 = kh1_dma_p2ref_checked;
+                b0 = kh1_dma_p2ref_bad;
+            }
             { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind, then the other VIF1 and GIF sends by sender */
                 static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
                                                               "grid P3", "other VIF1", "GIF", "VIF0" };
@@ -2169,6 +2184,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
     else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
+    else if (strcmp(line, "p2ref") == 0) { extern int kh1_dma_p2ref; kh1_dma_p2ref = atoi(v); }
     else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
     else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
