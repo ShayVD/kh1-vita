@@ -9,6 +9,11 @@ shows 10.087 FPS and zero executions of those sites, so the next step is
 coverage of the builder paths actually used in that scene. The historical stage estimates
 below are not a promise of current performance.
 
+[0.0.78](b3870-mac-projection-0.0.78.md) adds 28 path counters and four
+MAC-producing projection kernels after packed-vertex paths were observed in
+the local replay. Hardware coverage and FPS results for the user's heavy
+view remain to be measured.
+
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and
 the GS memory model's upload work cut). Every figure below is an estimate from the Vita logs and host counts

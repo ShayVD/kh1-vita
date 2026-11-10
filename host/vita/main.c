@@ -2319,6 +2319,8 @@ static int watchdog(SceSize args, void *argp) {
                 char b[512];
                 kh1_vu0r_line(b, sizeof b);
                 vlog("kh1-vita: %s\n", b);
+                { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
+                  vlog("kh1-vita: %s\n",coverage); }
             }
             { /* 2026-11-09 (tt-perf): the GIF channel's texture pixels by reference (dmawalk.c gs_block_ref) */
                 extern int kh1_dma_gifref;
@@ -2600,6 +2602,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
     else if (strcmp(line, "vu0rfast") == 0) { extern int kh1_vu0r_fast; kh1_vu0r_fast = atoi(v); } /* ppp-native (c) */
     else if (strcmp(line, "vu0rmat") == 0) kh1_vu0r_mat=atoi(v)!=0;
+    else if (strcmp(line, "vu0rcover") == 0) kh1_vu0r_cover=atoi(v)!=0;
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
@@ -2803,6 +2806,7 @@ int main(int argc, char **argv) {
     config(iso, sizeof iso);
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
+    vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     vlog("kh1-vita: texslots=%u texindex=%d (defaults 256/1; texture byte budget unchanged)\n",
          kh1_texcache_capacity,kh1_texcache_indexed);
     /* Initialize PMU process defaults before creating the worker threads. */

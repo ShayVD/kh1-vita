@@ -6,13 +6,14 @@
 PlatVu0Regs PlatVu0;
 int kh1_vu0r_mat=1;
 u32 kh1_vu0r_mat_native,kh1_vu0r_mat_fallback;
+u32 kh1_vu0r_mat_mac_native,kh1_vu0r_mat_mac_fallback;
 static u32 seed=0x123457;
 static u32 rnd(void) { seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed; }
-static __attribute__((noinline)) void original(int n,int d,int x,int a,int b,int c,int e) {
+static __attribute__((noinline)) void original(int n,int d,int x,int a,int b,int c,int e,int flags) {
     vu_fmac(PLAT_VU0_MUL,-1,15,a,x,0,0);
     vu_fmac(PLAT_VU0_MADD,-1,15,b,x,1,0);
-    vu_fmac(PLAT_VU0_MADD,n==4?-1:d,15,c,x,2,0);
-    if(n==4)vu_fmac(PLAT_VU0_MADD,d,15,e,x,3,0);
+    vu_fmac(PLAT_VU0_MADD,n==4?-1:d,15,c,x,2,n==4?0:flags);
+    if(n==4)vu_fmac(PLAT_VU0_MADD,d,15,e,x,3,flags);
 }
 int main(void) {
     static const u32 edge[]={0,0x80000000u,1,0x80000001u,0x007fffff,0x00800000,
@@ -44,9 +45,9 @@ int main(void) {
         fpscr=(saved&~((3u<<22)|(1u<<24)|(1u<<25)))|((mode==4?(i/8)%4:0)<<22)|((mode&1)<<24);
         __asm__ volatile("vmsr fpscr, %0" : : "r"(fpscr));
 #endif
-        PlatVu0=start;original(n,d,x,a,b,c,e);expected=PlatVu0;
+        PlatVu0=start;original(n,d,x,a,b,c,e,(i/8)&1);expected=PlatVu0;
         PlatVu0=start;kh1_vu0r_mat=mode!=5;
-        vu_mat(n,d,x,a,b,c,e);
+        vu_mat_flags(n,d,x,a,b,c,e,(i/8)&1);
         if(memcmp(&PlatVu0,&expected,sizeof expected)) {
             printf("vu0r_mat_test: mismatch at %u mode %u n %d d/x/a/b/c/e %d/%d/%d/%d/%d/%d\n",i,mode,n,d,x,a,b,c,e);
             return 1;
@@ -54,11 +55,14 @@ int main(void) {
     }
 #if defined(__ARM_NEON) && !defined(KH1_VU0R_SCALAR)
     __asm__ volatile("vmsr fpscr, %0" : : "r"(saved));
-    if(!kh1_vu0r_mat_native || !kh1_vu0r_mat_fallback)return 1;
+    if(!kh1_vu0r_mat_native || !kh1_vu0r_mat_fallback || !kh1_vu0r_mat_mac_native || !kh1_vu0r_mat_mac_fallback)return 1;
 #else
     if(kh1_vu0r_mat_native || kh1_vu0r_mat_fallback!=60000)return 1;
 #endif
+    if(kh1_vu0r_mat_native+kh1_vu0r_mat_fallback!=60000 ||
+       kh1_vu0r_mat_mac_native+kh1_vu0r_mat_mac_fallback!=30000)return 1;
     printf("vu0r_mat_test: 60000 complete states match; %u NEON, %u scalar; aliases, ACC, flags, Q and rounding preserved\n",
         kh1_vu0r_mat_native,kh1_vu0r_mat_fallback);
+    printf("vu0r_mat_test: MAC subset %u NEON/%u scalar\n",kh1_vu0r_mat_mac_native,kh1_vu0r_mat_mac_fallback);
     return 0;
 }

@@ -347,7 +347,8 @@ def vu0r_flags():
     gen = os.path.join(ROOT, "out", "gen", "vu0r_tr.c")
     tool = os.path.join(ROOT, "tools", "host", "vu0r_translate.py")
     srcs = [os.path.join(ROOT, "src", "asm", n) for n in ("vu0_render_1.s", "vu0_render_2.s")] + \
-        [os.path.join(ROOT, "src", "data", "data_0048.s")]
+        [os.path.join(ROOT, "src", "data", "data_0048.s"),
+         os.path.join(ROOT, "host", "port", "vu0r_cover.def")]
     if not all(os.path.exists(s) for s in srcs):
         return []
     if not os.path.exists(gen) or os.path.getmtime(gen) < max(os.path.getmtime(p) for p in srcs + [tool]):

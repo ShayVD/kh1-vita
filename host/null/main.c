@@ -956,6 +956,8 @@ void kh1_host_vblank(void) {
         char b[512];
         kh1_vu0r_line(b, sizeof b);
         printf("kh1-host: frame %lu: %s\n", frames, b);
+        { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
+          printf("kh1-host: frame %lu: %s\n",frames,coverage); }
     }
     if (snd_to && (frames == snd_from || frames == snd_to)) snd_report();
     if (kh1_host_trace >= 5) {
@@ -1131,6 +1133,7 @@ int main(int argc, char **argv) {
         printf("kh1-host: texslots=%u texindex=%d\n",kh1_texcache_capacity,kh1_texcache_indexed);
         if(getenv("KH1_HOST_VU0RMAT"))kh1_vu0r_mat=atoi(getenv("KH1_HOST_VU0RMAT"))!=0;
         printf("kh1-host: vu0rmat=%d\n",kh1_vu0r_mat);
+        if(getenv("KH1_HOST_VU0RCOVER"))kh1_vu0r_cover=atoi(getenv("KH1_HOST_VU0RCOVER"))!=0;
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
             extern int kh1_skip_scenes;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));

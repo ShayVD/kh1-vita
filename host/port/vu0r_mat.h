@@ -14,18 +14,19 @@ static __inline__ uint32x4_t vr_mat_bad(float32x4_t x) {
         vcgtq_u32(vsubq_u32(a,vdupq_n_u32(0x30800000u)),vdupq_n_u32(0x1e000000u)));
 }
 #endif
-static __inline__ void vu_mat(int n,int d,int x,int a,int b,int c,int e) {
+static __inline__ void vu_mat_flags(int n,int d,int x,int a,int b,int c,int e,int flags) {
 #if defined(__ARM_NEON) && !defined(KH1_VU0R_SCALAR)
     if(kh1_vu0r_mat) {
         unsigned int fpscr;
         float32x4_t v=vld1q_f32(VF(x)),m0=vld1q_f32(VF(a)),m1=vld1q_f32(VF(b)),m2=vld1q_f32(VF(c));
         float32x4_t m3=n==4?vld1q_f32(VF(e)):vdupq_n_f32(0.0f),sum,out;
         uint32x4_t bad=vorrq_u32(vr_mat_bad(v),vorrq_u32(vr_mat_bad(m0),vr_mat_bad(m1)));
-        uint64x2_t bits;
+        uint32x2_t bits;
         bad=vorrq_u32(bad,vorrq_u32(vr_mat_bad(m2),vr_mat_bad(m3)));
-        bits=vreinterpretq_u64_u32(bad);
+        bits=vorr_u32(vget_low_u32(bad),vget_high_u32(bad));
+        bits=vpmax_u32(bits,bits); /* each bad lane is zero or all ones */
         __asm__ volatile("vmrs %0, fpscr" : "=r"(fpscr));
-        if(!(vgetq_lane_u64(bits,0)|vgetq_lane_u64(bits,1)) && !(fpscr&(3u<<22))) {
+        if(!vget_lane_u32(bits,0) && !(fpscr&(3u<<22))) {
             sum=vmulq_n_f32(m0,vgetq_lane_f32(v,0));
             sum=vaddq_f32(sum,vmulq_n_f32(m1,vgetq_lane_f32(v,1)));
             if(n==4) {
@@ -33,6 +34,12 @@ static __inline__ void vu_mat(int n,int d,int x,int a,int b,int c,int e) {
                 out=vaddq_f32(sum,vmulq_n_f32(m3,vgetq_lane_f32(v,3)));
             } else out=vaddq_f32(sum,vmulq_n_f32(m2,vgetq_lane_f32(v,2)));
             vst1q_f32(PlatVu0.acc,sum);
+            if(flags) {
+                f32 result[4];
+                vst1q_f32(result,out);
+                vu_flags(15,result);
+                kh1_vu0r_mat_mac_native++;
+            }
             if(d>0)vst1q_f32(VF(d),out);
             kh1_vu0r_mat_native++;
             return;
@@ -40,9 +47,16 @@ static __inline__ void vu_mat(int n,int d,int x,int a,int b,int c,int e) {
     }
 #endif
     kh1_vu0r_mat_fallback++;
+    if(flags)kh1_vu0r_mat_mac_fallback++;
     vu_fmac(PLAT_VU0_MUL,-1,15,a,x,0,0);
     vu_fmac(PLAT_VU0_MADD,-1,15,b,x,1,0);
-    vu_fmac(PLAT_VU0_MADD,n==4?-1:d,15,c,x,2,0);
-    if(n==4)vu_fmac(PLAT_VU0_MADD,d,15,e,x,3,0);
+    vu_fmac(PLAT_VU0_MADD,n==4?-1:d,15,c,x,2,n==4?0:flags);
+    if(n==4)vu_fmac(PLAT_VU0_MADD,d,15,e,x,3,flags);
+}
+static __inline__ void vu_mat(int n,int d,int x,int a,int b,int c,int e) {
+    vu_mat_flags(n,d,x,a,b,c,e,0);
+}
+static __inline__ void vu_mat_mac(int d,int x,int a,int b,int c,int e) {
+    vu_mat_flags(4,d,x,a,b,c,e,1);
 }
 #endif
