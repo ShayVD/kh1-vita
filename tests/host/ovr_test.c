@@ -6,11 +6,12 @@
  * then, with CAPDIR, every call recorded from a run (KH1_HOST_NEONCAP=CAPDIR on the ARM build: the inputs and the
  * matching C's results, host/ovr/capture.h).  The references are the port's own C: PlatVu0RotRows (host/port/vu0.c)
  * and src/hand/vu0.c's func_00162cd0 / func_00162848 bodies, host/port/asm_c.c's kh1c_func_00162c5c body, mapcoll.c's
- * func_00115940 tests through PlatVu0SubFlags.  A difference where an operand or a result is denormal is counted
+ * func_00115940 tests through PlatVu0SubFlags; round 2: src/hand/vu0.c's func_00107ab8 body and asm_c.c's
+ * func_0024edf0 (the eight-corner clips, PlatVu0Apply / PlatVu0ClipW).  A difference where an operand or a result is denormal is counted
  * apart (ARMv7 NEON flushes those; forms.h) and allowed; any other fails.
  *
  * Built three ways (tests/port_selftest.sh): the x86 host (the forms' scalar code), arm-linux-gnueabihf under
- * qemu-arm with NEON (the Vita's forms), and aarch64 when there.  -DKH1_OVR_BREAK=1..4 builds one deliberately
+ * qemu-arm with NEON (the Vita's forms), and aarch64 when there.  -DKH1_OVR_BREAK=1..5 builds one deliberately
  * broken form: the test must then fail (the script checks it does). */
 #include "common.h"
 #include "../../host/port/vu0.c"
@@ -59,6 +60,49 @@ static s32 ref_aabb(const f32 (*p)[3], s32 quad, f32 (*mn)[4], f32 (*mx)[4]) {
     return 1;
 }
 
+/* src/hand/vu0.c func_00107ab8 (#ifndef KH1_PS2) */
+static s32 ref_clip8(f32 (*m)[4], f32 (*v)[4]) {
+    f32 p[4];
+    u32 all = 63, z = 0, f;
+    int i;
+    for (i = 0; i < 8; i++) {
+        PlatVu0Apply(p, m, v[i]);
+        f = PlatVu0ClipW(p);
+        all &= f;
+        if (i < 7)
+            z += f & 0x10;
+    }
+    if (z == 0)
+        all |= 0x80;
+    if (all & 0x2f)
+        return 2;
+    return !(all & 0x80);
+}
+/* host/port/asm_c.c kh1c_func_0024edf0, D_002BBDE0 3 */
+static s32 ref_cull8(f32 (*m)[4], f32 (*p)[4]) {
+    u32 all = 63;
+    s32 i;
+    f32 v[4];
+    for (i = 0; i < 8; i++) {
+        PlatVu0Apply(v, m, p[i]);
+        all &= PlatVu0ClipW(v);
+    }
+    return (all & 0x2F) ? 255 : 0;
+}
+/* the forms' answers, as host/ovr/clip.c makes them */
+static s32 got_clip8(f32 (*m)[4], f32 (*p)[4]) {
+    u32 z, all = ovr_clip8(m, p, &z);
+    if (z == 0)
+        all |= 0x80;
+    if (all & 0x2f)
+        return 2;
+    return !(all & 0x80);
+}
+static s32 got_cull8(f32 (*m)[4], f32 (*p)[4]) {
+    u32 z;
+    return ovr_clip8(m, p, &z) & 0x2f ? 255 : 0;
+}
+
 /* ---- inputs */
 static u32 rs = 12345;
 static u32 rnd(void) {
@@ -103,8 +147,9 @@ static f32 angle(void) {
     }
 }
 
-static unsigned long bad[4], tol[4], runs[4], libm_apart;
-static const char *const nm[4] = { "p21", "mtxmul", "apply1", "aabb" };
+#define NF 6 /* the forms tested: overrides.tsv's bits 0-5 (bit 6, mdldraw, is mtxmul's form in a copy of the C) */
+static unsigned long bad[NF], tol[NF], runs[NF], libm_apart;
+static const char *const nm[NF] = { "p21", "mtxmul", "apply1", "aabb", "clip8", "cull8" };
 static int same(const f32 *a, const f32 *b, int n) {
     int i;
     for (i = 0; i < n; i++)
@@ -178,6 +223,57 @@ static void case_aabb(const f32 (*p)[3], s32 quad, f32 (*mn)[4], f32 (*mx)[4], c
     note(3, want == got, den, what, &w, &g, 1);
 }
 
+/* id 4 clip8 / 5 cull8; den: a product of a corner denormal (where NEON and VFP may differ) */
+static void case_clip(int id, f32 (*m)[4], f32 (*p)[4], const s32 *rec, const char *what) {
+    s32 want = id == 4 ? ref_clip8(m, p) : ref_cull8(m, p), got = id == 4 ? got_clip8(m, p) : got_cull8(m, p);
+    f32 w = (f32)want, g = (f32)got, v[4];
+    int den = any_denorm(&m[0][0], 16) || any_denorm(&p[0][0], 32), i;
+    for (i = 0; i < 8; i++) {
+        /* each partial sum of the C's, as PlatVu0Apply rounds them */
+        f32 x = p[i][0], y = p[i][1], z = p[i][2], ww = p[i][3];
+        int j;
+        for (j = 0; j < 4; j++) {
+            f32 a = m[0][j] * x, b = a + m[1][j] * y, c = b + m[2][j] * z;
+            den |= denorm(a) || denorm(m[1][j] * y) || denorm(b) || denorm(m[2][j] * z) || denorm(c) || denorm(m[3][j] * ww);
+        }
+        PlatVu0Apply(v, m, p[i]);
+        den |= any_denorm(v, 4);
+    }
+    if (rec && *rec != want) {
+        f32 r = (f32)*rec;
+        note(id, 0, den, "(the recorded C against this C)", &r, &w, 1);
+    }
+    note(id, want == got, den, what, &w, &g, 1);
+}
+/* a box's eight corners about a centre, w 1 (as the game's), sometimes other w; the matrix random, or a scaled
+ * identity so that the products are the corners and a corner can sit exactly on a plane (x == |w|), with w's
+ * sign and zero varied */
+static void clip_case(void) {
+    f32 m[4][4], p[8][4], c[3], h[3];
+    int i, j, exact = rnd() % 3 == 0;
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 4; j++)
+            m[i][j] = exact ? (i == j ? (f32)(1 << rnd() % 3) : 0.0f) : val();
+    for (j = 0; j < 3; j++) {
+        c[j] = val();
+        h[j] = rnd() % 4 ? fbits(bits(val()) & 0x7FFFFFFF) : 0.0f;
+    }
+    for (i = 0; i < 8; i++) {
+        for (j = 0; j < 3; j++)
+            p[i][j] = i >> j & 1 ? c[j] + h[j] : c[j] - h[j];
+        switch (rnd() % 8) {
+        case 0: p[i][3] = val(); break;
+        case 1: p[i][3] = exact ? (rnd() & 1 ? p[i][0] : -p[i][1]) : -1.0f; break;
+        case 2: p[i][3] = rnd() & 1 ? 0.0f : -0.0f; break;
+        default: p[i][3] = 1.0f;
+        }
+        if (exact && rnd() % 4 == 0)
+            p[i][rnd() % 3] = rnd() & 1 ? p[i][3] : -p[i][3];
+    }
+    case_clip(4, m, p, 0, "(random)");
+    case_clip(5, m, p, 0, "(random)");
+}
+
 static void randoms(unsigned long n) {
     unsigned long c;
     for (c = 0; c < n; c++) {
@@ -213,6 +309,7 @@ static void randoms(unsigned long n) {
                 p[i][j] = k == 0 ? mn[j][0] : k == 1 ? mx[j][0] : mn[j][0] + ((f32)(s32)(rnd() % 1400) - 450.0f);
             }
         case_aabb((const f32 (*)[3])p, rnd() & 1, mn, mx, 0, "(random)");
+        clip_case();
     }
 }
 
@@ -243,6 +340,18 @@ static void captured(const char *dir) {
         while (fread(&r, sizeof r, 1, f) == 1) case_aabb((const f32 (*)[3])r.p, r.quad, r.mn, r.mx, &r.keep, "(recorded)");
         fclose(f);
     }
+    {
+        static const char *const cn[2] = { "clip8", "cull8" };
+        int k;
+        for (k = 0; k < 2; k++) {
+            snprintf(path, sizeof path, "%s/%s.cap", dir, cn[k]);
+            if ((f = fopen(path, "rb"))) {
+                OvrCapClip8 r;
+                while (fread(&r, sizeof r, 1, f) == 1) case_clip(4 + k, r.m, r.p, &r.ret, "(recorded)");
+                fclose(f);
+            }
+        }
+    }
 }
 
 int main(int argc, char **argv) {
@@ -250,7 +359,7 @@ int main(int argc, char **argv) {
     int i, fail = 0;
     randoms(n);
     if (argc > 2) captured(argv[2]);
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < NF; i++) {
         printf("ovr_test: %-6s %lu cases, %lu differ, %lu differ only by denormals\n", nm[i], runs[i], bad[i], tol[i]);
         fail |= bad[i] != 0;
     }

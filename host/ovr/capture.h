@@ -9,6 +9,7 @@ typedef struct { u32 alias; f32 a[4][4], b[4][4], d[4][4]; } OvrCapMtxmul; /* al
 typedef struct { u32 alias; f32 m[4][4], v[4], d[4]; } OvrCapApply1;        /* alias: 1 d == v */
 typedef struct { f32 rot[3], t[4], m[4][4]; } OvrCapP21;
 typedef struct { s32 quad, keep; f32 p[4][3], mn[3][4], mx[3][4]; } OvrCapAabb; /* p[3] = p[0] when not quad */
+typedef struct { s32 ret, pad[3]; f32 m[4][4], p[8][4]; } OvrCapClip8; /* clip8.cap and cull8.cap: the C's answer */
 
 #ifdef KH1_VITA
 #define kh1_ovr_cap_on(id) 0
