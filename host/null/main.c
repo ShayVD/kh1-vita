@@ -951,7 +951,10 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_VU0RCHECK")) { /* 2026-11-10: the builders' output digest every N frames (vu0r.c) */
             extern int kh1_vu0r_check;
+            extern void (*kh1_ppp_hash)(const void *p, u32 n);
+            void kh1_vu0r_hash(const void *p, u32 n);
             kh1_vu0r_check = atoi(getenv("KH1_HOST_VU0RCHECK"));
+            if (kh1_vu0r_check) kh1_ppp_hash = kh1_vu0r_hash;
         }
         if (getenv("KH1_HOST_VU0RFAST")) { /* 2026-11-10: config vu0rfast= (host/port/vu0r_fast.c) */
             extern int kh1_vu0r_fast;
