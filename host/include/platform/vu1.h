@@ -118,6 +118,10 @@ extern int kh1_vu1_draw_p1;
 extern u32 kh1_vu1_nd1_runs, kh1_vu1_nd1_back;
 extern u32 kh1_vu1_nd1_prim[9]; /* 0.0.41: P1 batches by the tag's primitive kind (8: no PRE) */
 extern u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back;
+/* 2026-11-10: P14 (renderer B's lit skinned models) as P11's payload with each vertex's lit colour (config natp14=, host
+ * KH1_HOST_NATP14); its runs handed over, those given back to the program, and the vertices handed over */
+extern int kh1_vu1_draw_p14;
+extern u32 kh1_vu1_nd14_runs, kh1_vu1_nd14_back, kh1_vu1_nd14_verts;
 /* 2026-11-09 (natp-rest, host/port/vu1_draw_rest.h): P5, P6, P7, P8, P16 handed over in P0's / P11's payloads; bit N
  * for PN (config natpN=, host KH1_HOST_NATPN); by program the runs handed over and those given to the program.
  * kh1_vu1_natpcheck (host KH1_HOST_NATPCHECK=1): each batch's payload compared with the program's kicks instead */

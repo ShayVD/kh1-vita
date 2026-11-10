@@ -1997,6 +1997,10 @@ typedef struct {
      * (an index stream from before it, too many matrix records) */
     s16 ssrc[3], msrc[KH1_NAT_MATS], sk[128];
     u32 nsk, maxb, tok;
+    /* 2026-11-10 (P14, nd_14 below): lit, P14's walk: each slot's 3 light rows (ll) with its matrix, each vertex's
+     * colour from its normal and its first bone's light rows (KH1_NAT_VCOL), the lane routines from 0x25 */
+    int lit;
+    u32 ll[3][3][4];
 } Nd13Ctx;
 static u32 nd_mat13w[KH1_NAT_MATS][4][4];
 static Nd13Ws nd13_wg = { nd_mat }, nd13_ww = { nd_mat13w };
@@ -2094,6 +2098,9 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
     const u32 (*const vm)[4] = x->m;
     u32 sl[3][4][4], seen2 = 0;    /* 0.0.18: the slots in locals (x through a pointer aliased every payload store) */
     const u32 vq = all ? KH1_NAT_ALLB_VQ : skin ? 3 : 2, cpu = all ? 8 : skin ? 2 : 1; /* a vertex's payload qwords; bones above cpu are summed here */
+    const int lit = x->lit;        /* (P14: never with skin or all) */
+    const u32 lb = lit ? 0x25 : 0x21; /* the first lane routine's PC */
+    u32 ll[3][3][4];
     u16 i6 = x->i6, i8 = x->i8, i9 = x->i9;
     s32 cur[3] = { -1, -1, -1 };   /* each slot's matrix in this payload, -1 not listed yet */
     u32 at2 = ~0u;                 /* the palette entry slot 2 holds, ~0 when a stream load (or nothing) put it there */
@@ -2103,6 +2110,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
     ws->have_f = 0;
     ws->ref = -1;
     memcpy(sl, x->sl, sizeof sl);
+    if (lit) memcpy(ll, x->ll, sizeof ll);
     s16 ssrc[3] = { -1, -2, -3 };
     u32 maxb = 0, nsk = 0, tok = 1;
     if (dry) {
@@ -2118,6 +2126,8 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
             if (w == 0) {
                 u32 r = (h[2] & 0xFFFF) == 0 ? 0 : (h[2] & 0xFFFF) == 1 ? 1 : 2;
                 for (k = 0; k < 4; k++) memcpy(sl[r][k], ND13_RD(i2 + 1 + k), 16);
+                if (lit)
+                    for (k = 0; k < 3; k++) memcpy(ll[r][k], ND13_RD(i2 + 5 + k), 16);
                 cur[r] = -1;
                 ssrc[r] = (s16)(i2 + 1 - x->top);
                 if (r == 2) at2 = ~0u;
@@ -2131,7 +2141,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
         if (op == 2) { /* the index stream: z qwords from the next */
             seen2 = 1;
             i8 = (u16)(i2 + 1);
-            i9 = 0x21;
+            i9 = (u16)lb;
             i2 = (u16)(i2 + 1 + (h[2] & 0xFFFF));
             continue;
         }
@@ -2145,14 +2155,14 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 ob[rq][0] = g[0]; /* the GIF tag's low words */
                 ob[rq][1] = g[1];
                 ob[rq][2] = nv;
-                ob[rq][3] = (h[3] & 0xFFFF) | (skin ? KH1_NAT_SKIN : 0);
+                ob[rq][3] = (h[3] & 0xFFFF) | (skin ? KH1_NAT_SKIN : 0) | (lit ? KH1_NAT_VCOL : 0);
             }
         }
         rq++;
         i2 += 2;
         for (j = 0; j < nv; j++) {
-            u32 nb = ND13_RD(i2)[3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u, mib = ~0u;
-            const u32 *t;
+            u32 nb = ND13_RD(i2)[3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u, mib = ~0u, col = 0;
+            const u32 *t, *nq = ND13_RD(i2); /* (P14: the normal, xyz) */
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
             float32x4_t acc = vdupq_n_f32(0.0f);
 #endif
@@ -2169,14 +2179,16 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                     x->iany = 1;
                 }
                 u16 ix;
-                u32 r, lane = (i9 & (MICRO_N - 1)) >> 2 & 3;
+                u32 r, lane = ((i9 & (MICRO_N - 1)) - lb) >> 2 & 3;
                 ix = (u16)w[lane];
-                if (lane == 3) { i8 = (u16)(i8 + 1); i9 = 0x21; }
-                else i9 = (u16)(0x21 + 4 * (lane + 1));
+                if (lane == 3) { i8 = (u16)(i8 + 1); i9 = (u16)lb; }
+                else i9 = (u16)(lb + 4 * (lane + 1));
                 if ((s16)(u16)(ix - 0x100) >= 0) { /* the palette's entry: loaded into slot 2 */
                     u32 at = (u16)((u16)(ix - 0x100) + i6) & (DATA_QW - 1), m;
                     if (at != at2) { /* 2026-10-31: the same entry again (most of a model's runs) is already there */
                         for (k = 0; k < 4; k++) memcpy(sl[2][k], ND13_RD(at + 1 + k), 16);
+                        if (lit)
+                            for (k = 0; k < 3; k++) memcpy(ll[2][k], ND13_RD(at + 5 + k), 16);
                         ssrc[2] = (s16)((at + 1 - x->top) & (DATA_QW - 1));
                         if (dry) {
                             if (x->npal < ND13_PALS) x->pat[x->npal++] = (u16)at;
@@ -2206,6 +2218,8 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 }
                 if (!b) {
                     first = (u32)cur[r];
+                    /* P14: the normal through the first bone's light rows as its load leaves them (0075-0077) */
+                    if (lit && !dry) col = nd12_colour((const u32 (*)[4])ll[r], nq);
                     if (nb > cpu && ws->ref < 0) { /* the run's reference matrix: the first summed vertex's first */
                         if (!dry && !nd13_invert(ws, first)) return 0;
                         ws->ref = (s32)first;
@@ -2307,14 +2321,15 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 ob[rq + 1][3] = w1;
             } else {
                 ob[rq][3] = first;
-                ob[rq + 1][3] = 0;
+                ob[rq + 1][3] = col; /* (0 but P14's) */
             }
             rq += vq;
         }
-        if (!dry && !all) kh1_vu1_nd13_verts += nv;
+        if (!dry && !all && !lit) kh1_vu1_nd13_verts += nv;
         nrec++;
     }
     memcpy(x->sl, sl, sizeof sl);
+    if (lit) memcpy(x->ll, ll, sizeof ll);
     for (k = 0; k < 3; k++) x->ssrc[k] = ssrc[k];
     x->nsk = nsk;
     x->maxb = maxb;
@@ -2752,4 +2767,139 @@ static void nd_13_check(void) {
                "sixteenths), %u z off; triangles drawn by both %u, by neither %u, the program only %u, native only %u\n",
                n13_runs, n13_verts, kh1_vu1_nd13_multi, kh1_vu1_nd13_gpu2, n13_far, n13_worst, n13_zfar, n13_both, n13_none, n13_vu, n13_nat);
     (void)n13_multi_far;
+}
+
+/* 2026-11-10 (docs/native-plan.md stage 2, "P14 native"): P14, renderer B's lit skinned program (skinned + lit actors,
+ * renderer-spec 2.3's table), from 00a (its set-up, 000-009, loads vf01-04 from qw2-5, vi12, vi13 and runs on the VU as
+ * before).  Its listing is P13's with P12's lighting: the same records (op 0 matrix records of 1 + 7 qwords, the palette
+ * base and entries; op 2 the index stream; op 1 the vertices: a qword whose w is the bone count, the bones' pre-weighted
+ * positions, STQ), with these differences:
+ *   - a slot's load (vf05-11 / vf12-18 / vf19-25) and a palette entry's take the record's 3 light rows with its matrix;
+ *   - the bone count's qword is the vertex's normal (xyz), lit by the first bone's light rows as its load leaves them
+ *     (0075-0077: the later bones' are not read), then P12's colour: n' = max(L x n, 0), c = C x n' + A, min 255, FTOI0,
+ *     alpha max(A.w, 0) (nd12_colour, bit-exact against tr_12);
+ *   - the lane routines are at 025 / 029 / 02d / 031 (P13: 021 ..), the idle PC 00a (P13: 006).
+ * So nd13_core walks it with lit set (natskin off: each vertex's colour takes the second qword's word 3, KH1_NAT_VCOL),
+ * and the run goes over as P11's payload, as P12's does: the GPU clips the guard band P14 culls, z not clamped
+ * (KH1_NAT_LIN), the back faces culled (vi13 0x8000).  What the run leaves: the slots' matrices and light rows, vi06,
+ * vi08, vi09 and I (2046) as P13's; not the output, vf26-31, Q, the flags.  Parsed every frame (no natvb entry: the colour
+ * changes with the lights).  config natp14=0 / host KH1_HOST_NATP14=0 puts P14 back on the VU */
+int kh1_vu1_draw_p14 = 1;
+u32 kh1_vu1_nd14_runs, kh1_vu1_nd14_back, kh1_vu1_nd14_verts; /* runs handed over; runs given to the program; vertices */
+static int nd14_built;
+static int nd_14(u32 pc) {
+    static Nd13Ctx x;
+    u32 rq, nmat, nrec, k, l9, r, q;
+    nd14_built = 0;
+    if (NC_ANY) nc_flush(); /* (no natchain reader: the held unpacks into VU memory first) */
+    if (pc != 0xa) return 0;
+    l9 = vi[9] & (MICRO_N - 1);
+    if (l9 != 0x25 && l9 != 0x29 && l9 != 0x2d && l9 != 0x31) return 0;
+    x.m = (const u32 (*)[4])mem;
+    x.top = top;
+    x.i6 = vi[6];
+    x.i8 = vi[8];
+    x.i9 = vi[9];
+    for (k = 0; k < 3; k++) {
+        memcpy(x.sl[k], vf[nd13_base[k]], 64);
+        memcpy(x.ll[k], vf[nd13_base[k] + 4], 48);
+    }
+    x.skin = 0;
+    x.dry = 0;
+    x.lit = 1;
+    if (!nd13_core(&nd13_wg, &x, nd_buf, &rq, &nmat, &nrec)) {
+        kh1_vu1_nd14_back++;
+        return 0;
+    }
+    nd_buf[0][0] = KH1_NAT_MAGIC | 11; /* P11's: the GPU's clipping, z not clamped */
+    nd_buf[0][1] = nrec;
+    nd_buf[0][2] = nmat;
+    nd_buf[0][3] = rq - 2;
+    nd_buf[1][0] = 0x80808080u; /* (each record's vertices carry their colour) */
+    nd_buf[1][1] = vi[12] >> 4 & 0xFF;
+    nd_buf[1][2] = vi[12] >> 15 & 1;
+    nd_buf[1][3] = vi[13] >> 15 & 1;
+    nd14_built = 1;
+    for (r = 0, q = 2; r < nrec; r++) {
+        kh1_vu1_nd14_verts += nd_buf[q][2];
+        q += 1 + nd_buf[q][2] * 2;
+    }
+    if (!kh1_vu1_draw) return 0; /* (KH1_HOST_NATCHECK: built, the program runs) */
+    memcpy(nd_buf[rq], nd_mat, nmat * 64);
+    if (nrec) nd_hand(nd_buf[0], rq + nmat * 4);
+    for (k = 0; k < 3; k++) {
+        memcpy(vf[nd13_base[k]], x.sl[k], 64);
+        memcpy(vf[nd13_base[k] + 4], x.ll[k], 48);
+    }
+    vi[6] = x.i6;
+    vi[8] = x.i8;
+    vi[9] = x.i9;
+    if (nrec) i_reg = 0x44ffc000u; /* 2046, the guard band's (the program's LOI) */
+    kh1_vu1_drawn++;
+    kh1_vu1_nd14_runs++;
+    tpc = 0xa & (MICRO_N - 1);
+    return 1;
+}
+/* KH1_HOST_NATCHECK=1 for P14: the program runs and its output (from top + 0x1E0, as P13's) is compared with nd_14's
+ * payload: each vertex's screen position as nd_13_check does (within 1/8 pixel where drawn), its colour exactly (the
+ * RGBAQ qword's four low bytes, what the GS reads, on every vertex), and each triangle's ADC against the cull rule */
+static u32 n14_runs, n14_verts, n14_far, n14_col, n14_both, n14_none, n14_vu, n14_nat;
+static f32 n14_worst;
+static void nd_14_check(void) {
+    u32 o = top + 0x1E0, r, j, q = 2, nrec = nd_buf[0][1], cull = nd_buf[1][3];
+    if (!nd14_built) return;
+    for (r = 0; r < nrec; r++) {
+        u32 nv = nd_buf[q][2], par = nd_buf[q][3] & 0xFFFF;
+        q++;
+        o++; /* the tag */
+        for (j = 0; j < nv; j++, q += 2, o += 3) {
+            const u32 *x = mem[(o + 2) & (DATA_QW - 1)], *c = mem[(o + 1) & (DATA_QW - 1)], *v = nd_buf[q];
+            u32 col = nd_buf[q + 1][3], k;
+            f32 pos[3], ref[3], dx, dy;
+            pos[0] = fin(v[0]);
+            pos[1] = fin(v[1]);
+            pos[2] = fin(v[2]);
+            kh1_nat_ref_xyz(nd_mat[v[3]][0], pos, ref);
+            dx = ref[0] * 16.0f - (f32)(s32)x[0];
+            dy = ref[1] * 16.0f - (f32)(s32)x[1];
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            n14_verts++;
+            for (k = 0; k < 4; k++)
+                if ((c[k] & 0xFF) != (col >> k * 8 & 0xFF)) break;
+            if (k < 4) {
+                static u32 shown;
+                n14_col++;
+                if (shown++ < 8)
+                    printf("kh1-vu1: natcheck P14: vertex %u of record %u: program colour %02x %02x %02x %02x, payload %08x\n", j, r,
+                           c[0] & 0xFF, c[1] & 0xFF, c[2] & 0xFF, c[3] & 0xFF, col);
+            }
+            if (!(x[3] & 0x8000) && (dx > 2.0f || dy > 2.0f)) {
+                static u32 shown;
+                n14_far++;
+                if (shown++ < 8)
+                    printf("kh1-vu1: natcheck P14: vertex %u of record %u: program %d,%d (12.4), payload %.2f,%.2f, matrix %u\n", j,
+                           r, (s32)x[0], (s32)x[1], ref[0] * 16.0f, ref[1] * 16.0f, v[3]);
+            }
+            if (!(x[3] & 0x8000) && (dx > n14_worst || dy > n14_worst)) n14_worst = dx > dy ? dx : dy;
+            if (j >= 2) {
+                const u32 *a = mem[(o - 6 + 2) & (DATA_QW - 1)], *b = mem[(o - 3 + 2) & (DATA_QW - 1)];
+                int vu = !(x[3] & 0x8000), nat;
+                long long cr = (long long)((s32)b[0] - (s32)a[0]) * ((s32)x[1] - (s32)a[1]) -
+                               (long long)((s32)b[1] - (s32)a[1]) * ((s32)x[0] - (s32)a[0]);
+                nat = !cull || ((par + j) & 1 ? cr >= 0 : cr <= 0);
+                if (vu && nat) n14_both++;
+                else if (!vu && !nat) n14_none++;
+                else if (vu) {
+                    if (n14_vu++ < 12)
+                        printf("kh1-vu1: natcheck P14: program only: parity %u cross %lld, xy %d,%d %d,%d %d,%d\n", (par + j) & 1,
+                               cr, (s32)a[0], (s32)a[1], (s32)b[0], (s32)b[1], (s32)x[0], (s32)x[1]);
+                } else n14_nat++;
+            }
+        }
+    }
+    if (!(++n14_runs % 500))
+        printf("kh1-vu1: natcheck P14: %u runs, %u vertices, %u colours differ, %u drawn ones over 1/8 pixel off (worst %.2f "
+               "sixteenths); triangles drawn by both %u, by neither %u, the program only %u, native only %u\n",
+               n14_runs, n14_verts, n14_col, n14_far, n14_worst, n14_both, n14_none, n14_vu, n14_nat);
 }

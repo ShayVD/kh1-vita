@@ -369,6 +369,8 @@ static void host_clock_report(void) {
                kh1_natvb_bad);
         printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (1: one bone a vertex; 2 / 3: at most "
                "4)\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
+        printf("kh1-host: natp14=%d: %u P14 runs drawn (%u vertices), %u given to the program\n", kh1_vu1_draw_p14,
+               kh1_vu1_nd14_runs, kh1_vu1_nd14_verts, kh1_vu1_nd14_back);
         printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
                "big (at most %u loads)\n", kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big,
                kh1_natvb12_bigm);
@@ -970,6 +972,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
         if (getenv("KH1_HOST_NATP23")) kh1_vu1_draw_p23 = atoi(getenv("KH1_HOST_NATP23")); /* 0.0.27: 0 P2 / P3 on the VU */
         if (getenv("KH1_HOST_NATP12")) kh1_vu1_draw_p12 = atoi(getenv("KH1_HOST_NATP12")); /* 0.0.34: 0 P12 on the VU */
+        if (getenv("KH1_HOST_NATP14")) kh1_vu1_draw_p14 = atoi(getenv("KH1_HOST_NATP14")); /* 2026-11-10: 0 P14 on the VU */
         { /* 2026-11-09 (natp-rest, vu1_draw_rest.h): KH1_HOST_NATP5 / 6 / 7 / 8 / 16 = 0 puts that program back on the VU */
             static const int nums[5] = { 5, 6, 7, 8, 16 };
             char nm[32];
