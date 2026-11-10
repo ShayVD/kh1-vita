@@ -129,3 +129,18 @@ This sequence provides enough precision to choose structural work. Deep
 profiling is not required before the 0.0.94 baseline; it becomes useful only
 when the grouped A/B and resolution test still cannot identify the limiting
 stage.
+
+## First integrated baseline result
+
+The [live 0.0.94 heavy-view capture](destiny-islands-heavy-view-0.0.94.md)
+presents 383 pictures in 30.043 seconds (**12.748 pictures/s**), versus 11.418
+in the separate 0.0.79 session. Geometry is comparable and slightly higher in
+native-source triangles. The game and GS threads fall by approximately 10%,
+while the graphics thread remains approximately 71 ms/picture and submission
+remains approximately 35.5 ms/picture.
+
+`gifbulk` and `vu0rfast` have strong coverage; `texsrc` and `primprep` are also
+active. `pppstrip`, `upkmask`, `natp0near` and the newly native P5/P6/P7/P8/P14/
+P16 paths have no observed coverage in this view. The next measurement is the
+same-build particle/builder grouped A/B, not another implementation or a broad
+profile.
