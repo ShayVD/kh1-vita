@@ -296,6 +296,9 @@ static void host_clock_report(void) {
                        kh1_pipes_bj_packets, kh1_pipes_bj_draws, kh1_pipes_bj_made, kh1_pipes_bj_remade, kh1_pipes_bj_no[0],
                        kh1_pipes_bj_no[1], kh1_pipes_bj_no[2], kh1_pipes_bj_no[3], kh1_pipes_bj_resets,
                        kh1_pipes_bj_checked, kh1_pipes_bj_bad);
+                printf("kh1-host: natbjk=%d: %u chain parts drawn from natjc's memory (no ring copy), %u chain lists written "
+                       "there, %u found taken back, %u no room\n", kh1_cmd_natbjk, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_put,
+                       kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom);
             }
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
@@ -378,6 +381,10 @@ static void host_clock_report(void) {
                "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
                kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
                (double)kh1_vu1_nd13_clip_worst);
+        printf("kh1-host: natp0near=%d: batches across the near plane clipped P0 %u (%u triangles) P4 %u (%u), wholly behind "
+               "it dropped P0 %u P4 %u, given to the program P0 %u P4 %u\n", kh1_vu1_nd0_near, kh1_vu1_nd0_clipped[0],
+               kh1_vu1_nd0_cliptris[0], kh1_vu1_nd0_clipped[1], kh1_vu1_nd0_cliptris[1], kh1_vu1_nd0_cull[0],
+               kh1_vu1_nd0_cull[1], kh1_vu1_nd0_back[0], kh1_vu1_nd0_back[1]);
         printf("kh1-host: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words changed, %u "
                "hits differed from their parse\n", kh1_natvb_map, kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made,
                kh1_natvb0_stale, kh1_natvb0_bad);
@@ -428,6 +435,28 @@ static void host_clock_report(void) {
             printf("kh1-host: texcheck: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tc_n, kh1_pipes_tc_texels, kh1_pipes_tc_bad);
     }
+    { /* 2026-11-10 (stage 4): uploads bound to their source (gsmem.c texsrc), the texture cache's source path, check mode */
+        extern u32 kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad, kh1_dma_img_src, kh1_dma_img_src_qw;
+        extern u32 kh1_dma_img_src_us, kh1_dma_img_us, kh1_dma_img_qw, kh1_dma_img_kb_us, kh1_dma_img_same_us;
+        extern volatile u32 kh1_gsq_us_busy;
+        extern int kh1_gsmem_texsrc;
+        extern u32 kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_blocks, kh1_gsmem_src_stored, kh1_gsmem_src_moved;
+        extern u32 kh1_gsmem_src_reused, kh1_gsmem_src_reads;
+        printf("kh1-host: texsrc=%d: %u uploads bound to their source (%u qwords, %u blocks), %u the same binding again; "
+               "%u blocks stored from a source when read, %u sources changed by then; %u bindings' blocks stored to free "
+               "their slot; %u textures decoded from a source\n", kh1_gsmem_texsrc, kh1_gsmem_src_binds + kh1_gsmem_src_repeats,
+               kh1_dma_img_src_qw, kh1_gsmem_src_blocks, kh1_gsmem_src_repeats, kh1_gsmem_src_stored, kh1_gsmem_src_moved,
+               kh1_gsmem_src_reused, kh1_gsmem_src_reads);
+        if (kh1_gsmem_texsrc == 2)
+            printf("kh1-host: texsrc check: %u textures checked (%u texels), %u differ from GS memory's decode\n",
+                   kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad);
+        extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
+        printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
+               "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",
+               kh1_gsq_us_busy / 1000, kh1_dma_img_qw,
+               kh1_dma_img_us / 1000, kh1_dma_img_src_us / 1000, kh1_dma_img_kb_us / 1000, kh1_dma_img_same_us / 1000,
+               kh1_pipes_tex_us / 1000, kh1_pipes_clut_us / 1000, kh1_gsmem_src_put_us / 1000);
+    }
     { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
         extern int kh1_gsmem_biggen;
         extern u32 kh1_gsmem_part_pages, kh1_gsmem_part_skipped;
@@ -444,13 +473,18 @@ static void host_clock_report(void) {
             printf("kh1-host: texver=%d: %u cache lookups, %u stamp hits, %u version hits, %u signature hits (%u checked "
                    "wrong), %u raw hits, %u hashed hits, %u decodes, %u targets; %u blocks hashed at a lookup\n",
                    kh1_pipes_texver, c->draws, c->stamp_hits, c->ver_hits, c->sig_hits, c->ver_bad, c->raw_hits,
-                   c->hash_hits - c->ver_hits - c->sig_hits - c->raw_hits, c->decodes, c->targets, kh1_gsmem_sig_lazy());
+                   c->hash_hits - c->ver_hits - c->sig_hits - c->raw_hits - c->src_hits, c->decodes, c->targets,
+                   kh1_gsmem_sig_lazy());
+        if (c && c->draws)
+            printf("kh1-host: texsrc: %u cache lookups answered by a source's entry, %u decoded from a source\n",
+                   c->src_hits, c->src_decodes);
     }
 }
 #include "gsregs.h"
 #include "gsmem.h"
 #include "gsqueue.h"
 #include "dmawalk.h"
+#include "../port/ppp_batch.h"
 extern u32 kh1_vu1_snap_kicks;
 extern unsigned long kh1_vu1_dump_frame;
 
@@ -502,6 +536,15 @@ void kh1_pipes_frame(void);
 const KH1CmdRec *kh1_pipes_recorder(void);
 static void summary(void) {
     kh1_gsq_sync(); /* session 141: the GS side's worker done */
+    if(kh1_pppnative) {
+        extern int kh1_gs_pppstrip;
+        extern u32 kh1_gs_pppstrip_v, kh1_gs_pppkick_v, kh1_dma_gifbulk_v;
+        extern int kh1_dma_gifbulk;
+        fprintf(stderr,"kh1-host: PPP native: %u sends, %u batches, %u qwords, %u fallbacks; gifbulk=%d: %u vertices of "
+                "several a loop; pppstrip=%d: %u XYZ2 vertices in strips, %u a kick each\n", kh1_ppp_sends,
+                kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks,kh1_dma_gifbulk,kh1_dma_gifbulk_v,
+                kh1_gs_pppstrip, kh1_gs_pppstrip_v, kh1_gs_pppkick_v);
+    }
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
     if (kh1_host_trace >= 5 || kh1_gs_pending_sends || kh1_gs_list_waits)
@@ -758,6 +801,12 @@ void kh1_host_vblank(void) {
         kh1_gsq_flush();
     } else if (gsq_check)
         gsq_frame(frames);
+    {
+        extern int kh1_vu0r_check;
+        extern u32 kh1_vu0r_digest;
+        if (kh1_vu0r_check && frames % kh1_vu0r_check == 0)
+            printf("kh1-host: vu0r digest frame %lu: %08x\n", (unsigned long)frames, kh1_vu0r_digest);
+    }
     prof_frame();
     vu1_census(frames);
     kh1_null_iop_frame();
@@ -922,6 +971,26 @@ int main(int argc, char **argv) {
             extern int kh1_vu0r_on;
             kh1_vu0r_on = (int)strtol(getenv("KH1_HOST_VU0R"), 0, 0);
         }
+        if (getenv("KH1_HOST_GIFBULK")) { /* 2026-11-10: config gifbulk= (dmawalk.c) */
+            extern int kh1_dma_gifbulk;
+            kh1_dma_gifbulk = atoi(getenv("KH1_HOST_GIFBULK"));
+        }
+        if (getenv("KH1_HOST_PPPSTRIP")) { /* 2026-11-10: config pppstrip= (gsregs.c) */
+            extern int kh1_gs_pppstrip;
+            kh1_gs_pppstrip = atoi(getenv("KH1_HOST_PPPSTRIP"));
+        }
+        if (getenv("KH1_HOST_VU0RCHECK")) { /* 2026-11-10: the builders' output digest every N frames (vu0r.c) */
+            extern int kh1_vu0r_check;
+            extern void (*kh1_ppp_hash)(const void *p, u32 n);
+            void kh1_vu0r_hash(const void *p, u32 n);
+            kh1_vu0r_check = atoi(getenv("KH1_HOST_VU0RCHECK"));
+            if (kh1_vu0r_check) kh1_ppp_hash = kh1_vu0r_hash;
+        }
+        if (getenv("KH1_HOST_VU0RFAST")) { /* 2026-11-10: config vu0rfast= (host/port/vu0r_fast.c) */
+            extern int kh1_vu0r_fast;
+            kh1_vu0r_fast = atoi(getenv("KH1_HOST_VU0RFAST"));
+        }
+        if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;
             kh1_pipes_natbjoin = atoi(getenv("KH1_HOST_NATBJOIN"));
@@ -931,6 +1000,7 @@ int main(int argc, char **argv) {
             kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));
         }
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
+        if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
         if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
             extern int kh1_pipes_texcheck;
             kh1_pipes_texcheck = atoi(getenv("KH1_HOST_TEXCHECK"));
@@ -987,6 +1057,8 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
+        if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
+        if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */

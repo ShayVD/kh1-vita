@@ -276,7 +276,7 @@ void kh1_natvb3_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 
                       const u8 *fl);
 /* a hit's payload into ob (28 qwords): mat P0's matrix (VU columns), fog (A, B, 0, 0), scroll qw 16 .. 31 (0: P2) */
 u32 kh1_natvb3_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat, const u32 *fog, const u32 (*scroll)[4]);
-/* the entry's bounds (min x, y, z, max x, y, z) */
+/* the entry's bounds (min x, y, z, max x, y, z); 2026-11-10: P0 / P4 entries (kh1_natvb0_learn) have them too */
 const f32 *kh1_natvb3_box_of(const KH1NatVb *e);
 int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], const u8 *fl);
 /* kh1_nat_fold for a KH1_NAT_MAP_PROG payload: the first matrix folded, the rest (fog, scroll) copied */

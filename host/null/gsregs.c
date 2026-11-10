@@ -390,7 +390,7 @@ void kh1_gs_packed(u32 desc, const u32 *q) {
 void (*kh1_gs_strip_hook)(u32 prim, const u32 *d, u32 n, u32 nq);
 static u32 strip_buf[KH1_GS_STRIP_MASK + KH1_GS_STRIP_MAX * 8];
 
-static u32 gs_strip(const u32 *q, u32 n, u32 p) {
+static u32 gs_strip(const u32 *q, u32 n, u32 p, int xyz2) {
     KH1GsDraw *k = &draws[cur];
     KH1GsContext *c = &gs.ctx[p >> 9 & 1];
     KH1GsVert *v = (KH1GsVert *)(strip_buf + KH1_GS_STRIP_MASK);
@@ -417,8 +417,13 @@ static u32 gs_strip(const u32 *q, u32 n, u32 p) {
         if (y > y1) y1 = y;
         rgba = (q[4] & 0xFF) | (q[5] & 0xFF) << 8 | (q[6] & 0xFF) << 16 | (q[7] & 0xFF) << 24;
         o->xy = xy;
-        o->z = q[10] >> 4 & 0xFFFFFF;
-        o->f = q[11] >> 4 & 0xFF;
+        if (xyz2) { /* 2026-11-10 (pppstrip): PACKED XYZ2, kh1_gs_write's 0x05: the full 32-bit Z, FOG's */
+            o->z = q[10];
+            o->f = gs.fog.hi >> 24;
+        } else {
+            o->z = q[10] >> 4 & 0xFFFFFF;
+            o->f = q[11] >> 4 & 0xFF;
+        }
         o->uv = gs.uv.lo;
         o->rgba = rgba;
         o->s = q[0];
@@ -560,7 +565,7 @@ void kh1_gs_packed_stq_xyzf(const u32 *q, u32 n) {
     while (n) {
         p = gs_prim();
         if (kh1_gs_strip_hook && cur < DRAWS && (p & 7) == 4) {
-            u32 m = gs_strip(q, n, p);
+            u32 m = gs_strip(q, n, p, 0);
             n -= m;
             q += m * 12;
             continue;
@@ -606,6 +611,34 @@ void kh1_gs_packed_stq_xyzf(const u32 *q, u32 n) {
         }
         gs_kick(draw, xy, q[10] >> 4 & 0xFFFFFF, q[11] >> 4 & 0xFF);
         q += 12;
+    }
+}
+
+/* PPP PACKED [ST, RGBAQ, XYZ2]: native vertex decode, with the same full
+ * 32-bit Z, current FOG, ADC and kick semantics as three packed writes. */
+/* 2026-11-10 (config pppstrip=, host KH1_HOST_PPPSTRIP; default 1): a TRISTRIP's vertices with the draw state found go
+ * through gs_strip as the VU1 kicks' XYZF2 do (session 151), one strip op to the GPU thread instead of gs_kick and a
+ * primitive op a vertex */
+int kh1_gs_pppstrip = 1;
+u32 kh1_gs_pppstrip_v, kh1_gs_pppkick_v;
+void kh1_gs_packed_stq_xyz2(const u32 *q, u32 n) {
+    while(n) {
+        u32 xy, p = gs_prim();
+        if (kh1_gs_pppstrip && kh1_gs_strip_hook && cur < DRAWS && (p & 7) == 4) {
+            u32 m = gs_strip(q, n, p, 1);
+            kh1_gs_pppstrip_v += m;
+            n -= m;
+            q += m * 12;
+            continue;
+        }
+        n--;
+        kh1_gs_pppkick_v++;
+        gs_q=q[2];gs.st.lo=q[0];gs.st.hi=q[1];
+        gs.rgbaq.lo=(q[4]&255)|(q[5]&255)<<8|(q[6]&255)<<16|(q[7]&255)<<24;
+        gs.rgbaq.hi=gs_q;
+        xy=gs_xs((q[8]&0xffff)|(q[9]&0xffff)<<16);
+        gs_kick(!(q[11]>>15&1),xy,q[10],gs.fog.hi>>24);
+        q+=12;
     }
 }
 

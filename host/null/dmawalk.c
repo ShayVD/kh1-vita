@@ -31,6 +31,7 @@
 #include "platform/vu1.h"
 #include "platform/natdraw.h"
 #include "platform/natgrid.h"
+#include "../port/ppp_batch.h"
 
 int printf(const char *, ...);
 int sprintf(char *, const char *, ...);
@@ -46,6 +47,14 @@ const char *kh1_host_texdump; /* KH1_HOST_TEXDUMP: a directory for the decoded t
 void (*kh1_dma_after_send)(u32 tadr); /* session 94: KH1_HOST_SHOT's present (host/null/present.c) */
 int kh1_dma_after_send_reads = 1; /* session 141: it reads the GS model (dmawalk.h) */
 int kh1_dma_quiet; /* session 135: no send line (the Vita, dmawalk.h) */
+static int ppp_bulk;
+/* 2026-11-10 (ppp-native (b); config gifbulk=, host KH1_HOST_GIFBULK; default 1): the bulk vertex decoders below take
+ * a PACKED tag of any number of [ST, RGBAQ, XYZF2] (or, in PPP's batches, XYZ2) triples a loop, after any registers
+ * (A+D, TEX0: one by one), not only a loop of one triple: the particle builders' packets are 3 (TRIANGLE) or 4
+ * (TRISTRIP) vertices a loop, some after three A+D, and went register by register through gif_qword.  0: a loop of
+ * one triple only (as 0.0.73) */
+int kh1_dma_gifbulk = 1;
+u32 kh1_dma_gifbulk_v;
 u32 kh1_dma_bad_sends; /* session 143: and only the first KH1_DMA_BAD_SHOWN bad sends' tag lists (dmawalk.h) */
 int kh1_dma_vu1; /* session 137v: VIF1's codes run on host/port/vu1.c, its XGKICKs drawn (dmawalk.h) */
 void (*kh1_dma_draw_state)(const KH1GsDraw *d); /* session 123: each send's draw states (KH1_HOST_TRACE=5) */
@@ -53,6 +62,8 @@ void (*kh1_dma_draw_state)(const KH1GsDraw *d); /* session 123: each send's draw
 typedef struct {
     u32 left;    /* qwords (REGLIST: 64-bit words) of the current packet still to come */
     u32 flg, nreg, k;
+    u32 tri;     /* 2026-11-10 (gifbulk): a PACKED tag whose registers end in [ST, RGBAQ, XYZF2] (4) or XYZ2 (5) triples */
+    u32 t0;      /* (gifbulk) the first triple's place in the loop: the registers before it (A+D, TEX0) one by one */
     u32 nloop;   /* an IMAGE packet's qwords in all */
     u32 regs[16];
     u32 packets, eop, image, blocks, mid;
@@ -112,6 +123,7 @@ u32 kh1_dma_img_n, kh1_dma_img_qw, kh1_dma_img_same, kh1_dma_img_us, kh1_dma_blk
 /* 2026-11-04: of those, the pieces done from the stored-block cache (gsmem.c kb_try) and the other same-bytes skips:
  * their qwords and microseconds (the rest stored) */
 u32 kh1_dma_img_kb_qw, kh1_dma_img_kb_us, kh1_dma_img_same_qw, kh1_dma_img_same_us;
+u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to their source (gsmem.c texsrc) */
 
 /* 2026-11-02 (the 18,000-23,000 fights: w_block ~1,000 ms a window, its IMAGE pieces ~180): w_block's work by sender,
  * the code that started the send (kh1_dma_sender: PlatDmaSend's or kh1_dma_gif_direct's return address; out/vita/kh1.elf's
@@ -170,6 +182,16 @@ static void gif_qword(GifStream *g, const u32 *q) {
     cs->tags++;
     for (h = 0; h < g->nreg; h++) g->regs[h] = q[2 + h / 8] >> (h % 8 * 4) & 15;
     g->k = 0;
+    g->tri = 0;
+    if ((q[1] >> 26 & 3) == 0 && g->nreg >= 3 && (g->regs[g->nreg - 1] == 4 || g->regs[g->nreg - 1] == 5)) { /* (gifbulk) */
+        u32 x = g->regs[g->nreg - 1];
+        for (h = g->nreg; h >= 3 && g->regs[h - 3] == 2 && g->regs[h - 2] == 1 && g->regs[h - 1] == x; h -= 3)
+            ;
+        if (h < g->nreg) {
+            g->tri = x;
+            g->t0 = h;
+        }
+    }
     g->packets++;
     if (q[0] & 0x8000) g->eop++;
     if (g->flg == 0 && q[1] >> 14 & 1) { /* PRE: PRIM from the tag */
@@ -183,6 +205,10 @@ static void gif_qword(GifStream *g, const u32 *q) {
 }
 
 static int img_log = -1; /* 2026-11-04: KH1_HOST_IMGLOG set: a line per IMAGE piece */
+/* 2026-11-10 (stage 4, gsmem.c texsrc): gif_block runs on a block given by reference (w_block_ref: the game's own
+ * memory, which stays as it is), so a whole IMAGE packet there can be bound to its source; the uploads bound */
+static int blk_by_ref;
+u32 kh1_dma_img_src;
 void kh1_gsmem_trx_desc(u32 *o);
 char *getenv(const char *);
 unsigned long kh1_host_frame(void);
@@ -196,12 +222,19 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
     u32 gen0 = kh1_gsmem_image_gen;
     if (img_log < 0) img_log = getenv("KH1_HOST_IMGLOG") != 0;
     if (img_log) kh1_gsmem_trx_desc(dsc);
-    if (whole && kh1_gsmem_stable_gen && !gen0) kh1_gsmem_image_gen = kh1_gsmem_stable_id(q, k * 16); /* 0.0.37 */
-    if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
-        kh1_gsmem_image(q, k * 4);
-        if (whole) kh1_gsmem_image_kept(q, k * 16);
+    if (whole && blk_by_ref && kh1_gsmem_texsrc == 1 && !gen0 && kh1_gsmem_image_src(q, k * 16)) {
+        kh1_dma_img_src++; /* 2026-11-10: bound to its source, nothing stored (gsmem.c texsrc) */
+        same = 2;
     } else {
-        kh1_dma_img_same++;
+        int note = whole && blk_by_ref && kh1_gsmem_texsrc == 2 && !gen0 && kh1_gsmem_src_note(q, k * 16);
+        if (whole && kh1_gsmem_stable_gen && !gen0) kh1_gsmem_image_gen = kh1_gsmem_stable_id(q, k * 16); /* 0.0.37 */
+        if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
+            kh1_gsmem_image(q, k * 4);
+            if (whole) kh1_gsmem_image_kept(q, k * 16);
+        } else {
+            kh1_dma_img_same++;
+        }
+        if (note) kh1_gsmem_src_after(q, k * 16); /* texsrc=2: noted as a binding, for the texture check */
     }
     kh1_gsmem_image_gen = gen0;
     if (img_log) {
@@ -215,7 +248,10 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
     if (kh1_vu1_clock) {
         u32 dt = kh1_vu1_clock() - t0;
         kh1_dma_img_us += dt;
-        if (kh1_gsmem_kb_hits != kb0) {
+        if (same == 2) {
+            kh1_dma_img_src_us += dt;
+            kh1_dma_img_src_qw += k;
+        } else if (kh1_gsmem_kb_hits != kb0) {
             kh1_dma_img_kb_us += dt;
             kh1_dma_img_kb_qw += k;
         } else if (same) {
@@ -246,13 +282,22 @@ static void gif_block(GifStream *g, const u32 *q, u32 n) {
         }
         /* session 147: a PACKED [ST, RGBAQ, XYZF2] packet's whole vertices in this block at once (the VU1
          * programs' kicks: the GS worker's largest share on a Vita); a quiet walk keeps no values to list */
-        if (g->left >= 3 && g->flg == 0 && !g->k && g->nreg == 3 && g->regs[0] == 2 && g->regs[1] == 1 &&
-            g->regs[2] == 4 && !gs_keep && n - i >= 3) {
-            u32 v = (n - i < g->left ? n - i : g->left) / 3;
+        /* 0.0.73 (ppp-native stage 1): XYZ2 too, in PPP's batches.  2026-11-10 (gifbulk): any number of triples a loop,
+         * from any vertex of it (k a multiple of 3) */
+        if (g->tri && g->left >= 3 && g->flg == 0 && !gs_keep && n - i >= 3 && (g->tri == 4 || ppp_bulk) &&
+            (g->nreg == 3 ? !g->k : kh1_dma_gifbulk && g->k >= g->t0 && (g->k - g->t0) % 3 == 0)) {
+            u32 v = n - i < g->left ? n - i : g->left;
+            if (g->t0 && v > g->nreg - g->k) v = g->nreg - g->k; /* to the loop's end: the next loop's first registers */
+            v /= 3;
             gif_set(g, 2);
             gif_set(g, 1);
-            gif_set(g, 4);
-            kh1_gs_packed_stq_xyzf(q, v);
+            gif_set(g, g->tri);
+            if (g->tri == 4) kh1_gs_packed_stq_xyzf(q, v);
+            else kh1_gs_packed_stq_xyz2(q, v);
+            if (g->nreg != 3) {
+                kh1_dma_gifbulk_v += v;
+                g->k = (g->k + v * 3) % g->nreg;
+            }
             cs->pk += v * 3;
             g->left -= v * 3;
             i += v * 3 - 1;
@@ -440,7 +485,9 @@ static void w_block_ref(const u32 *a, const u32 *d, u32 n) { /* a[0] never joine
     cs = snd_slot(a[1]);
     cs->blocks++;
     cs->qw += a[3];
+    blk_by_ref = 1;
     gif_block(&ws[0], q, a[3]);
+    blk_by_ref = 0;
     if (kh1_vu1_clock) cs->us += kh1_vu1_clock() - t0;
     cs = &snd_none;
 }
@@ -1073,6 +1120,37 @@ static void hud_send(u32 tadr) {
     gs_xshift(hud_env_shift);
 }
 
+int kh1_dma_ppp_eligible(u32 tadr) {
+    int i;
+    if(!kh1_dma_quiet || kh1_host_trace>=4 || kh1_host_texdump ||
+       (kh1_dma_after_send && kh1_dma_after_send_reads))return 0;
+    if(hud_n && tadr-hud_via<hud_via_n)return 0;
+    for(i=0;i<hud_n;i++)if((u32)(unsigned long)hud_tab[i].env==tadr)return 0;
+    for(i=0;i<fs_n;i++)if((u32)(unsigned long)fs_tab[i].send==tadr)return 0;
+    return 1;
+}
+static void w_ppp(const u32 *a,const u32 *d,u32 n) {
+    (void)a;
+    ppp_bulk=1;
+    while(n) {
+        u32 count=d[0];
+        if(count>=n)break;
+        w_send(0,0,0);
+        cs=snd_slot(d[1]);
+        cs->blocks++;cs->qw+=count;
+        kh1_dma_blk_n++;kh1_dma_blk_qw+=count;
+        gif_block(&ws[0],d+4,count);
+        d+=(count+1)*4;n-=count+1;
+    }
+    cs=&snd_none;ppp_bulk=0;
+}
+void kh1_dma_ppp_submit(const u32 *records,u32 nqw) {
+    if(!nqw)return;
+    hud_send(records[2]);
+    kh1_gsq_put(w_ppp,0,0,records,nqw);
+    kh1_gsq_flush();
+}
+
 /* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
 /* 0.0.37 (config natgridref=, host KH1_HOST_NATGRIDREF; 1 the default): the replay's DIRECT qwords go to the worker
  * by reference (w_qwords_ref), not copied into its ring: ~27 MB a window on Destiny Islands, whose cells bring their
@@ -1554,6 +1632,7 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc) {
     GifStream g = { 0 };
     char regs[400];
     int i;
+    if(kh1_pppnative)kh1_ppp_barrier();
     kh1_dma_sender = (u32)(unsigned long)__builtin_return_address(0);
     hud_send((u32)(unsigned long)q);
     kh1_gsq_put(w_send, 0, 0, 0, 0);

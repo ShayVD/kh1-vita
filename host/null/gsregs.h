@@ -2,6 +2,8 @@
 #ifndef KH1_HOST_GSREGS_H
 #define KH1_HOST_GSREGS_H
 
+void kh1_gs_packed_stq_xyz2(const u32 *q, u32 n);
+
 typedef struct {
     u32 lo, hi;
 } KH1GsReg;

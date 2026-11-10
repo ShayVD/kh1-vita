@@ -11,3 +11,4 @@ shaderlog=0
 renderer=native
 logbatch=1
 natvb=1
+pppnative=1

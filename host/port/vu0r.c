@@ -22,6 +22,8 @@
 #include "platform/dma.h"
 #include "platform/gs.h"
 #include "vu0r_ops.h"
+#include "platform/deep_profile.h"
+#include "vu0r_params.h"
 #include <stdio.h>
 
 extern u8 *D_00616224;
@@ -40,7 +42,29 @@ static u32 hw_unknown;
 
 #ifdef KH1_VU0R_TR
 #include "vu0r_tr.c"
+/* host/port/vu0r_fast.c: the same translation with the ops inline and in NEON; kh1_vu0r_fast (config vu0rfast=,
+ * host KH1_HOST_VU0RFAST; default 1) picks it */
+u32 kh1_vu0rf_func_001ab0e0(u32, u32);
+u32 kh1_vu0rf_func_001ae010(u32, u32);
+u32 kh1_vu0rf_func_001afac0(u32, u32);
+u32 kh1_vu0rf_func_001b1ab8(u32, u32);
+u32 kh1_vu0rf_func_001b3870(u32, u32);
+u32 kh1_vu0rf_func_001b6910(u32, u32);
+u32 kh1_vu0rf_func_001b8198(u32, u32, u32);
 #endif
+int kh1_vu0r_fast = 1;
+/* host check (KH1_HOST_VU0RCHECK=N, host/null/main.c): a running FNV-1a of every builder's packet bytes and the VU0
+ * registers it leaves, and of the PPP batches' GIF streams (host/port/ppp.c), printed every N frames, so vu0rfast=0
+ * and 1 (or any later change to the builders) can be compared output for output.  The packets' DMA tags hold
+ * addresses: compare runs of one binary (the GS digests compare across builds) */
+int kh1_vu0r_check;
+u32 kh1_vu0r_digest = 2166136261u;
+void kh1_vu0r_hash(const void *p, u32 n) {
+    const u8 *b = (const u8 *)p;
+    u32 h = kh1_vu0r_digest;
+    while (n--) h = (h ^ *b++) * 16777619u;
+    kh1_vu0r_digest = h;
+}
 
 void kh1_vu0r_fail(const char *fn, u32 pc) {
     if (kh1_vu0r_fails++ < 8)
@@ -142,12 +166,22 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
 #define VU0R_CALL(i, call)                                                                                            \
     do {                                                                                                              \
         u8 *p0_ = D_00616224, *r_;                                                                                    \
+        Kh1ProfileScope timer_;                                                                                       \
+        u8 aligned_params_[KH1_VU0R_PARAM_BYTES] ALIGNED(16);                                                           \
         kh1_vu0r_calls[i]++;                                                                                          \
         if (!(kh1_vu0r_on >> (i) & 1))                                                                                \
             return D_00616224;                                                                                        \
+        timer_ = kh1_profile_scope_begin();                                                                            \
+        if((i)<6) p=kh1_vu0r_align_params(p,aligned_params_);                                                           \
         r_ = (u8 *)(kh1_uptr)(call);                                                                                  \
+        kh1_profile_scope_end(i,timer_);                                                                               \
         if (r_ > p0_)                                                                                                 \
             kh1_vu0r_bytes[i] += r_ - p0_;                                                                            \
+        if (kh1_vu0r_check) {                                                                                         \
+            if (r_ > p0_ && r_ - p0_ < (1 << 20))                                                                     \
+                kh1_vu0r_hash(p0_, (u32)(r_ - p0_));                                                                  \
+            kh1_vu0r_hash(&PlatVu0, sizeof PlatVu0);                                                                  \
+        }                                                                                                             \
         return r_;                                                                                                    \
     } while (0)
 #else
@@ -158,14 +192,14 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
     } while (0)
 #endif
 
-u8 *func_001ab0e0(void *m, void *p) { VU0R_CALL(0, kh1_vu0r_func_001ab0e0((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
-u8 *func_001ae010(void *m, void *p) { VU0R_CALL(1, kh1_vu0r_func_001ae010((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
-u8 *func_001afac0(void *m, void *p) { VU0R_CALL(2, kh1_vu0r_func_001afac0((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
-u8 *func_001b1ab8(void *m, void *p) { VU0R_CALL(3, kh1_vu0r_func_001b1ab8((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
-u8 *func_001b3870(void *m, void *p) { VU0R_CALL(4, kh1_vu0r_func_001b3870((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
-u8 *func_001b6910(void *m, void *p) { VU0R_CALL(5, kh1_vu0r_func_001b6910((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001ab0e0(void *m, void *p) { VU0R_CALL(0, (kh1_vu0r_fast ? kh1_vu0rf_func_001ab0e0 : kh1_vu0r_func_001ab0e0)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001ae010(void *m, void *p) { VU0R_CALL(1, (kh1_vu0r_fast ? kh1_vu0rf_func_001ae010 : kh1_vu0r_func_001ae010)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001afac0(void *m, void *p) { VU0R_CALL(2, (kh1_vu0r_fast ? kh1_vu0rf_func_001afac0 : kh1_vu0r_func_001afac0)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001b1ab8(void *m, void *p) { VU0R_CALL(3, (kh1_vu0r_fast ? kh1_vu0rf_func_001b1ab8 : kh1_vu0r_func_001b1ab8)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001b3870(void *m, void *p) { VU0R_CALL(4, (kh1_vu0r_fast ? kh1_vu0rf_func_001b3870 : kh1_vu0r_func_001b3870)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001b6910(void *m, void *p) { VU0R_CALL(5, (kh1_vu0r_fast ? kh1_vu0rf_func_001b6910 : kh1_vu0r_func_001b6910)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001b8198(void *src, void *p, s32 n) {
-    VU0R_CALL(6, kh1_vu0r_func_001b8198((u32)(kh1_uptr)src, (u32)(kh1_uptr)p, (u32)n));
+    VU0R_CALL(6, (kh1_vu0r_fast ? kh1_vu0rf_func_001b8198 : kh1_vu0r_func_001b8198)((u32)(kh1_uptr)src, (u32)(kh1_uptr)p, (u32)n));
 }
 
 /* func_001aa1f8 (src, n, dbp, sync), written by hand from text_001aa1f8.s (~100 instructions): n (at most 16)
@@ -225,7 +259,7 @@ s32 func_001aa1f8(s32 src, u8 n, u16 dbp, s32 sync) {
 int kh1_vu0r_line(char *buf, int n) {
     static u32 c0[7], b0[7], g0, i0, n0, f0, q0;
     int i, k;
-    k = snprintf(buf, n, "vu0r=0x%02x%s:", kh1_vu0r_on,
+    k = snprintf(buf, n, "vu0r=0x%02x%s%s:", kh1_vu0r_on, kh1_vu0r_fast ? " fast" : "",
 #ifdef KH1_VU0R_TR
                  ""
 #else

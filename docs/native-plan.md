@@ -1386,6 +1386,129 @@ The upload half of retiring the GS memory model (the third current step starts t
 - **Tested by**: gxmcheck pictures with `gsstore=lazy` and `gsstore=all` identical over the Dive and the menus;
   a debug mode that does both and compares every texture the GPU reads against gsmem's decode.
 
+### Stage 4, first part: renderer B's uploads bound to their source (2026-11-10, config.txt `texsrc=`, host `KH1_HOST_TEXSRC`)
+
+Built on ggdrn's feat/NEON_WORKER_GS (0.0.68) and aimed at item 2 of its hardware-level plan: renderer B's
+per-frame texture uploads (func_0015ff78, ~2.6 M image qwords a 2 s window on the Vita, ~463 ms of w_block, ~240 ms
+of it comparing bytes that did not change). **On by default from 0.0.922** (`texsrc=1`; `texsrc=0` gives the old path back). 0.0.921 had it off by default and is the one
+measured below (0.0.92: the same without the block lists and the store timer).
+
+**What the uploads are.** func_0015ff78's GIF sends reach the GS worker by reference (gifref, 0.0.46: w_block_ref
+hands the worker the address of the game's own texture data); each is a whole IMAGE packet, almost always a
+rectangle of whole blocks (CT32, T8, T4) streamed through a few slots (A, B, A ...). Before, every one went through
+kh1_gsmem_image_same (imgtrust's sample, else the whole hash or compare), then kept blocks (kb_try / kb_apply, the
+bytes waiting under kblazy), and every texture lookup after it missed its stamp and was found again by the blocks'
+hashes. On the host's Dive (title to 11,600) imgtrust took 120,623 uploads by sample and checked 457,336 whole.
+
+**texsrc=1** (gsmem.c `kh1_gsmem_image_src`, dmawalk.c img_piece for w_block_ref's blocks only):
+- **The upload is bound, not stored or compared.** Its blocks take the stamps, versions and drawn bits a store that
+  changed them would leave; their bytes wait in the source (`sb_of[b]`, in kblazy's `lz_list`). Every lz_* hook
+  (whatever reads or stores those bytes: CLUT loads, pixel / block / rectangle reads, raw words, signatures, local
+  copies, sprites, the frame copy for the GPU thread) stores the block from the source first (`sb_put`, through
+  band_*'s block stores, so the block's content hash comes for free). The same source over the same rectangle
+  again, every block still waiting or stored from it and untouched since (its version still the binding's), and the
+  source's sample the same, changes nothing at all (`the same binding again`).
+- **The texture cache keys such a texture by its source** (texcache.c, `KH1TexSrc` / `KH1TexSrcRead`): on a stamp
+  miss for a TEX0 that is exactly a binding's rectangle (at 0, 0, TW x TH, its DBW the TBW), the entry decoded from
+  that source (address, size, sample) is the answer, without the versions, signatures or GS memory; else the
+  texture is decoded from the source (only while every block still waits there: the frame it was bound in, gifref's
+  rule) and kept as any decode. Indexed textures stay indices with their palette from the CLUT as before, so the
+  CLUT cross-fades are still palette textures with a palette per frame.
+- **GS memory gets the bytes only when something reads it**: what reads GS memory back (a target read as a texture,
+  a local copy, the font in Z's top byte, a CLUT load from an uploaded region, the store path menu-bg-fix made read
+  GPU targets) goes through the same hooks. The frame copy for the GPU thread still takes every block (the GPU
+  thread's target uploads and loose textures read it), so a slot's last texture of the frame is stored once.
+- **Safety**: a source is the game's own data (gifref's rule: a model's texture bytes change only when a load
+  replaces them). A binding's source sampled again when its first block is stored, and before any decode from it,
+  counts `sources changed by then` (0 everywhere below); a decode from a changed source falls back to GS memory.
+
+**texsrc=2 is the check mode**: every upload stored as before, then noted as a binding whose blocks stop counting
+when anything would have stored them; each texture lookup that a binding answers decodes it from the source and
+compares it with gsmem's decode (pipes.c src_check; host `texsrc check:`, Vita `texsrc=` line's `check:`).
+
+**Checked on the host** (x86 `-m32` under qemu, `KH1_HOST_TRACE=2 GSQ=1 GPUQ=1 RECQ=1 VU1=1 NATIVE=1 WIDE=1 NATVB13=2
+CLOCK=1 GSQ_CHECK=250`):
+- **Check mode, 0 differences**: dive_en.txt (title, menus, the Dive to 11,600): 127,093 uploads bindable (5.0 M blocks),
+  54,864 textures (1.05 G texels) read from a binding, 0 differ; shop_en.txt (Traverse Town to 14,000): 24,399 uploads,
+  12,198 textures (799 M texels), 0 differ; di_start.txt (to the Dive's Destiny Islands room, 26,000 frames): 391,249 uploads, 180,974
+  textures (3.45 G texels), 0 differ. (At ~26,200 the host run stops in vu0r's vr_sd64 at eventse/dh_003, a store to a
+  pointer with the EE's uncached-mirror bit: the host side of 0.0.68's Vita fix; main's di_start run does the same.)
+- **GS digests the same**: texsrc=0 and 1 over dive_en.txt give the same state and memory digests at every 250th frame
+  (KH1_HOST_GSQ_CHECK), so GS memory ends up byte for byte the same once the waiting blocks are stored.
+- **tests/host/gsfast_test.c `src_test`**: texsrc 0, 1 and 2 over random streams through slots that share pages, with
+  draws, pixel writes and reads, block reads, CLUT loads, raw words, signatures, frame copies and rectangle decodes
+  between: the same answer at every read (texsrc=1: the stamps' moves left out), and every texture a binding answers
+  decodes from its source as GS memory reads it. Mutations caught: a wrong block offset, a wrong T4 decode, a missing
+  frame-copy page mark. Passes on arm64 NEON (macOS) and in the small-pool `lz` build.
+- **Vita3K** (0.0.92, dive_en.txt, `vu1=1 renderer=native wide=1`): texsrc=0 and 1 both reach 11,588; window captures
+  at ten frames from the title to the Dive's end show the same pictures (renderer B's characters at the weapon
+  choice, the Dive's rooms); texsrc=1's log: 127,511 uploads bound, 18,116 of them the same binding again, 0 sources
+  changed. (Vita3K's captures land a few frames apart, so they are compared by eye; picture hashes are the host's.)
+  0.0.921 with texsrc=1 to 6,000: the same, its uploads now mostly `the same binding again` (240 of 240 a window).
+
+**Host GS worker time** (the Dive, title to 11,600, same load, ms; qemu's times, not the A9's):
+
+| the Dive, title to 11,600 | texsrc=0 | texsrc=1 |
+|---|---|---|
+| GS worker busy (three pairs, each pair run side by side) | 587,554 / 512,333 / 186,375 | 592,754 / 518,875 / 186,167 |
+| image pieces (130 M qwords), last pair | 14,219 | **11,046** (-22 %) |
+| of them: bound / kept blocks / other same bytes | 0 / 3,506 / 10,433 | 1,779 / 3,158 / 5,889 |
+| texture lookups / CLUT loads | 6,981 / 5,361 | 6,094 / 5,115 |
+| blocks stored from a source when read (1.05 M blocks, sampled 1 in 16) | - | ~7,895 |
+| imgtrust: by sample / checked whole | 125,590 / 452,369 | 16,029 / 418,788 |
+| texture cache: signature hits / a source's entry / decodes | 67,281 / 0 / 260 | 19,955 / 47,767 / 260 (50 from a source) |
+
+So on the host the worker's time does not move: what binding takes off the uploads and the lookups (~4.3 s here)
+comes back in storing the waiting blocks (1.05 M of the 4.3 M bound, nearly all at the frame copy: each slot's last
+texture of the frame), which on x86 go through band_*'s plain C loops where kblazy copied kept blocks with memcpy
+(5.33 M copies before, 4.58 M after). The Vita's block stores are NEON (the hash in the same registers), and its
+cost was the other way round: the same-bytes checks are memory bound there (~33 MB a window, ~240-374 ms), which is
+what binding removes; so the host says the path is right and cheap per upload, not what the Vita gains.
+Remaining "other same bytes" with texsrc=1 are PATH2's streams (see below). The picture hashes
+(`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the display and 3D targets) are identical for texsrc=0 and 1 through frame
+5,749 (23 frames; the stand-in rasterises slowly; the runs go on).
+
+**Vita (2026-11-10, Shay's Vita, VPK 0.0.921, tools/vita/hw_run.sh `renderer=native fps=1`, dive_en.txt to
+`frames=11600`).** Four runs, alternated: texsrc 0 / 1 / 0 / 1 (a0, a1, b0, b1). Every run reached `frames: stop`
+and hw_run put the Vita's files back. Sums over the run's 2 s windows (106-107 of them), ms:
+
+| the Dive on the Vita, title to 11,600 | texsrc=0 (a0 / b0) | texsrc=1 (a1 / b1) |
+|---|---|---|
+| pictures a second (`shown`) | 33.69 / 33.75 | 33.75 / 33.75 |
+| GS worker busy | 154,099 / 153,280 | 152,947 / 152,907 (-0.5 %) |
+| GS worker thread time (`threads:`) | 94,873 / 94,539 | 94,197 / 94,214 |
+| the game waiting for the GS worker | 38,787 / 39,299 | 39,408 / 39,371 |
+| image pieces (`gs blocks:`) | 13,883 / 13,776 | **11,875 / 11,858** (-14 %) |
+| of them: kept blocks / other same bytes | 4,108 / 9,534 (812 MiB); 4,091 / 9,444 | 2,806 / 6,569 (428 MiB); 2,831 / 6,541 |
+| uploads bound (count / ms) | - | 127,809 / 2,266; 127,765 / 2,276 |
+| blocks stored from a source when read (sampled 1 in 16) | - | ~6,234 / ~6,203 |
+| sources changed before their blocks were stored | - | 0 / 0 |
+| texture lookups / CLUT loads | 5,862 / 4,771; 5,913 / 4,710 | 5,015 / 4,810; 5,031 / 4,770 |
+| the GS worker waiting for the GPU thread (frame op) | 60,907 / 60,355 | 60,381 / 60,454 |
+| the game's own code (`split:`) | 101,492 / 99,081 | 98,991 / 99,329 |
+
+- **What binding was meant to take off, it does**: image pieces -2.0 s a run (-14 %): the same-bytes compare
+  -2.9 s (812 → 428 MiB compared) and kept blocks -1.3 s, less the 2.3 s the bindings take; texture lookups -0.85 s (-15 %). The two pairs agree to
+  within ~30 ms on each of these.
+- **The worker's total moves ~0.8 s of ~153 s (-0.5 %)**, and pictures a second and the game's wait for the worker
+  do not move. Part of the saving comes back as the waiting blocks' stores (the ~6.2 s figure is sampled 1 in 16 and
+  overlaps the ops it runs in, the frame copy and the lookups, so it overstates). And on this route the worker is not
+  what holds the frame: ~60 s of its 153 s "busy" is the frame op waiting for the GPU thread.
+- So on the Vita texsrc=1 is correct and a little cheaper, not a gain in pictures. It is the default from 0.0.922
+  (Shay's call, 2026-11-10): the next parts build on it, and being on gets it run on every route. The gain has to
+  come from those parts (the stores at the frame copy, PATH2's streams), or from a route where the GS worker is what
+  the game waits on. Routes not yet checked with texsrc=2: the worlds after Traverse Town, the Gummi flights and the
+  cutscenes; a source rewritten before its blocks were stored would most likely show as `N sources changed` (a sample, not every byte) on the watchdog's `texsrc=` line, and
+  `texsrc=0` is the way back.
+- Pictures: hw_run takes no captures, so the textures are checked by check mode instead: a fifth run with
+  `texsrc=2` (c2, the same route) compared **62,152 textures decoded from their source with GS memory's decode,
+  0 differ**, and reached `frames: stop`.
+
+**What is left of stage 4**: PATH2's texture streams (w_qwords, p2join: the Dive's map at 0x3600, ~18.8 s of the host
+run's remaining "other same bytes") come copied into the GS queue's ring, so they cannot be bound yet: the walker
+would hand them by reference as gifref does. gsimage.c's load paths (w_load, w_load_big) likewise. And the frame copy
+still stores a slot's last texture each frame: the GPU thread's target uploads could decode from the source too.
+
 ### Stage 5: renderer B's draws as native calls (no chain, no walk)
 
 The biggest structural step: the game's draw list hands its renderer B nodes to the native renderer directly.
@@ -3028,7 +3151,210 @@ Expected: 1 + 2 ~22-24 pictures/s in the landscape; 30 needs 3 and 4 as well.
 with natgrid=0 and in Vita3K; he03 is the first room in those routes with P2 / P3). To look at: the cells' F / fog for
 an outdoor room (grid_f is the chain's, the cells' own I may differ), natvb3's fog row, a CLUT read as another's.
 Reproduce: `PAD=tests/host/pads/he_vita.txt frames=14100 renderer=native fps=1 shot=13990,1,1`, then natgrid=0, and
-natgrid3=0 / natgridmerge=0 / natgridchain=0 one at a time.
+natgrid3=0 / natgridmerge=0 / natgridchain=0 one at a time. 2026-11-10: looked at again ("he03, looked at again"
+under "Playthrough status: Wonderland, ..."): the tint is a blend like fog, not a CLUT; the old natgrid=0 picture is
+of another moment; 0.0.917 logs the fog inputs; the A/B commands are there (not run yet).
+
+### 0.0.67 on the Vita: the Dive door's crash, the effects' cost; 0.0.68
+
+**The crash (fixed in 0.0.68).** At the Dive's door (eventse/dh_003.dat loaded, frame ~17,580) the main thread
+stopped with a data abort (0x30004) at pc 0x811b8e08: `vr_sd64` (host/port/vu0r_ops.h) in `kh1_vu0r_func_001afac0`,
+the translated VU0 builder (main's vu0r, 0.0.51), storing to 0xa1812cb0. The builder ORs 0x20000000 into a game
+pointer for the EE's uncached mirror of the same RAM (`r2 = 0x20000000; r4 = r3 | r2`, then stores at r4); on the
+Vita the game's memory is the user range below 0xA0000000, so 0x81812cb0 became the unmapped 0xa1812cb0. The same
+class of fault as kh1-decomp PR 250's motion tables. 0.0.68: on the Vita (KH1_VITA) `VR_P` takes bit 29 off a pointer
+in 0xA0000000 - 0xBFFFFFFF (the mirror of the game's 0x81-0x9F range); the host is unchanged. The constant is not
+dropped in the translator: elsewhere 0x20000000 is a DMA tag or a value's high word. (Read from the psp2core dump: a
+gzip'd ELF core, THREAD_INFO / THREAD_REG_INFO notes; the runtime pc was 0x3c000 above build/work/vita/kh1.elf's.)
+
+**The effects' cost (main's VU0 builders draw what the stubs did not).** The same Dive frames (12,700-13,700) on
+0.0.64 (stubs) and 0.0.67 (vu0r=0xff): 30 pictures/s against 14-17, and **the GPU thread waiting for the GPU itself
+~1,100-1,500 ms a window** (0.0.64: ~0-75) with ~70-110 draws a picture and fewer triangles. func_001ab0e0 (a ppp
+model builder) runs ~1,300-1,800 times a window there, with ~4,000 scratchpad copies (~7 MB). So the effects are the
+GPU's fill (large blended sprites drawn over each other through the GS path), not the CPU: the game thread is
+~1.0-1.7 s, the GS worker ~0.6-0.9, the GPU thread ~0.5-1.0 of each window.
+
+0.0.68 measures it: `fillstat=` (cmdbuf.c) adds up the GS path's draws' bounding boxes a window (blended apart).
+What to do with that number, in order:
+1. A/B on the Vita: `vu0r=` bits (0x01 ab0e0 off, the rest on) and the internal resolution (rscale 0.75 / 1): if the
+   GPU waits scale with the pixels, the effects are fill-bound.
+2. Fill-bound effects: draw them in a smaller off-screen target (half resolution) and composite once; or merge the
+   sprites of one emitter into one draw with additive blending kept; or cap overlapping full-screen layers. Each is a
+   look change to check against Vita3K's picture.
+3. CPU side, if the game thread grows with them: the translated builders' VU0 ops (vu_* on the PlatVu0 register file,
+   one call an op) inlined and in NEON, and the scratchpad copies by reference (as gifref does for GIF images).
+
+**natbjk (0.0.68, cmdbuf.c / pipes.c; config `natbjk=`, host `KH1_HOST_NATBJK`; default 1).** natbjoin's chain entry
+also writes its joined 32-bit indices once into natjc's GPU memory (`kh1_cmd_jc_put`, entries of kind 2, out of the
+lookup); each repeat draws the chain's parts from there (KH1Cmd.xi32 2, `kh1_cmd_native_bjk`) instead of copying them
+into the ring. The copy lives while a draw read it within 4 frames (`kh1_cmd_jc_live`); when it was taken back it is
+written again, and the ring copy stays the fallback. 0.0.67's host jump had the vertex ring at 350 MB over 7,000 frames
+again (natbjoin's memcpy), against natjcb's 143 MB in 0.0.66.
+
+### The hardware-level performance plan (after 0.0.68's Vita run)
+
+**0.0.68 on the Vita, Destiny Islands' landscape** (the user's run, 589 windows; ms a picture). With the effects main's
+VU0 builders now draw, the landscape fell from 0.0.64's ~17.6 to ~13-15 pictures/s:
+
+| landscape windows | pictures/s | game's own code | game thread | GS worker | GPU thread | b8198 calls | fill (M px a window) |
+|---|---|---|---|---|---|---|---|
+| few effects (44) | 22.4 | 26.0 | 36.7 | 26.8 | 29.9 | ~0 | 131 |
+| many effects (50) | 15.0 | 41.6 | 63.0 | 59.9 | 57.3 | ~108 | 69 |
+
+The particles and trails (src/ppp: pppKeShpTail's func_001b8198, the model builder func_001b3870) nearly double every
+thread, and not by fill (the GPU waits ~34 ms a window there). The path is the emulated one, paid per particle object:
+- **game thread:** the builders, translated VU0 macro code (one C call an op on the PlatVu0 register file), then
+  func_00181b30 sends **one GIF DMA a particle object** (~6,400 a window, ~250 a picture, ~0.8 KB each);
+- **GS worker:** each send parsed register by register (func_00181b30's blocks ~305 ms a window);
+- **GPU thread:** the GS path's primitives recorded and batched (r_prim ~250 ms a window).
+Beside them, the texture stream is still the worker's largest item: renderer B's uploads (func_0015ff78, ~2.6 M image
+qwords a window) ~463 ms of w_block, of it ~240 ms comparing bytes that did not change. In every world the same
+paths run (main's sweep: the GPU thread the limit everywhere), so what follows is not an island fix.
+
+**How the hardware should be used** (what every step below follows):
+- **CPU (4 Cortex-A9, NEON):** no per-item emulation on the hot paths: a draw, a particle or a texture costs one
+  native operation with its data already in the GPU's form; vector math in NEON registers, not a register file in
+  memory; per-frame work replaced by "kept from last frame, checked cheaply" (natvb, natgrid, natjc, imgtrust).
+- **Memory:** GPU-visible memory is uncached for the CPU: write it in long sequential runs (one copy, NEON-wide),
+  never read it back on a hot path (natvbixm's mirror); keep the hot tables compact and prefetched (natgridpld,
+  natvbpld); GPU-read buffers that do not change (natvb's arena, natjc's lists, textures) are the ones worth placing in
+  CDRAM, the per-frame rings stay where the CPU writes fastest.
+- **GPU (tile-based):** few draws with few state changes (vitaGL's per-draw cost is CPU), few scene breaks (each loads
+  and stores the tiles), overdraw of blended layers kept in check.
+- **Cores:** the game, the GS worker and the GPU thread each on a core; the fourth (the sound's, ~25 % busy) takes
+  work that is independent of the frame's order.
+
+**The plan, in order of what it takes off the three threads:**
+1. **The ppp particles native.** (a) One DMA send for all of a frame's particle packets (func_00181b30 sends each
+   object's; the chain kept in order), so the walk, the worker op and the sync are paid once; (b) the GS worker reads
+   those packets' PACKED vertex streams in bulk (as the VU1 kicks' fast path) or, better, the particles become a
+   native op: their vertices converted once into the GPU's form and drawn per texture / blend state; (c) the builders'
+   VU0 ops inlined and in NEON (vu0r_ops.h: a float32x4 per VF register, no call an op), their scratchpad copies by
+   reference. Expected in effect-heavy windows: game -10 to -15 ms, worker -10 to -15, GPU thread -10 to -15.
+   **0.0.71, experimental:** ordered owned GIF batches scoped to `func_00181b30`, plus bulk PACKED
+   ST/RGBAQ/XYZ2 decode. Default 0 in 0.0.71; **default 1 from 0.0.72**, with `pppnative=0` for comparisons.
+   The original builders remain; native GPU vertex storage and NEON builder math are pending.
+   See [implementation and validation](ppp-native.md).
+   The estimates above have not been measured for this implementation.
+   **0.0.93 (`ppp-native`, below):** the particles' vertices of several a GIF loop in bulk (`gifbulk=`), the
+   builders' VU0 ops inline and in NEON (`vu0rfast=`), the host's uncached-mirror stop fixed.
+2. **The texture stream by source (item C).** Renderer B's textures uploaded every frame from the same EE memory:
+   a texture kept by its source (address, size, imgtrust's sample) and its GS destination, uploaded to the GPU once;
+   the GS memory model written only when something reads it back. The worker's ~460 ms a window is the target.
+3. **The GPU thread's submit (item D continued, in the vitaGL fork).** Only the uniform rows a draw changed (the
+   default buffer is copied whole, ~2 KB, on ~7,700 draws a window), the GS path's primitives batched before the
+   recorder, fewer texture / program switches; then a native submit of a command segment in one fork call.
+4. **The game's own code (stage 9).** ~26 ms a picture without effects is the game thread's floor: pcprof on the
+   Destiny Islands jump, the hottest functions as NEON / C overrides (matrix and vector math first), compiler flags
+   per unit (the game's optimisation level, inlining).
+5. **The fourth core and item B.** Once 1-3 bring the threads near 35 ms: item B (recording beside the submit) with
+   its fixes, or the worker's image checks moved to the fourth core.
+6. **The GPU's own time** (the Dive's effect scenes, ~1.4 s a window waiting for the GPU): fillstat's numbers, the
+   resolution A/B, and if fill-bound, the effects drawn at half resolution or merged per emitter.
+
+Expected: 1 + 2 bring the landscape with effects from ~15 to ~20-22 pictures/s; 3 + 4 to ~25-27; 5 + 6 toward 30.
+Each step keeps its own switch and its host check (the same triangles / submit hash) before it reaches the Vita.
+
+### Plan item 1 continued: the particles' vertices in bulk, the builders' VU0 ops in NEON (0.0.93, `ppp-native`)
+
+Built on ggdrn's `feat/NEON_WORKER_GS` (0.0.73-0.0.75: PPP's ordered batches, `pppnative=`, and the bulk decoder of
+PACKED `[ST, RGBAQ, XYZ2]`); merges after his PR. Three switches, each off giving the 0.0.75 path:
+
+| config (host env) | default | what |
+|---|---|---|
+| `gifbulk=` (`KH1_HOST_GIFBULK`) | 1 | the GS worker's bulk vertex decoders take PACKED tags of any number of `[ST, RGBAQ, XYZF2]` (or, in PPP's batches, XYZ2) triples a loop, after any registers (A+D, TEX0) taken one by one; before, only a loop of exactly one triple |
+| `vu0rfast=` (`KH1_HOST_VU0RFAST`) | 1 | the seven VU0 builders' translation a second time (host/port/vu0r_fast.c) with vu0r_ops.h's ops forced inline and, on ARM, the FMAC / FTOI / ITOF / CLIPW / MOVE ops as NEON on PlatVu0's registers |
+| `pppstrip=` (`KH1_HOST_PPPSTRIP`) | 1 | PACKED XYZ2 TRISTRIPs through the worker's strip path (gs_strip, one op a strip, as the VU1 kicks' XYZF2 since session 151); no route here sends any (below) |
+
+**(b) What the particles' packets are.** 0.0.75's bulk XYZ2 decoder never ran: a census of the GIF tags in PPP's batches
+(the Dive's fights, fight_en.txt to 18,000, ARM build) shows the builders write `[ST, RGBAQ, XYZF2]`, three a loop
+(TRIANGLE, nreg 9) or four (TRISTRIP, nreg 12), often after three A+D or a TEX0 (nreg 15, 12, 14), up to ~7 loops a
+tag, while both bulk decoders (session 147's XYZF2 and 0.0.75's XYZ2) took only a loop of one triple. So every particle
+vertex went through gif_qword register by register (a switch, the value list, kh1_gs_packed a register). With
+`gifbulk=1` a tag whose loop ends in triples of one kind is decoded a vertex run at a time by kh1_gs_packed_stq_xyzf,
+which already hands a TRISTRIP's vertices to the GPU thread as one strip op (gs_strip) and a TRIANGLE's through the
+per-kick fast path; the registers before the first triple, and a block that ends inside a vertex, still go one by one.
+Fights to 18,000: 4.37 M particle vertices in bulk (none before): 3.35 M of tags made only of triples, 1.02 M after a
+prefix. That is the "read in bulk" half of (b); the "native op" half (vertices converted once into KH1GpuVert by the
+game thread and drawn per texture / blend) is not done: the strip op is already one conversion of a strip's
+vertices on the GPU thread, and how much of the worker / GPU thread's time is left there is for the Vita to say.
+
+**(c) The builders' ops.** The Vita's ELF had vu_fmac (1.2 KB, a switch and two four-lane loops), vu_ftoi, vu_itof,
+vu_clipw and vu_move out of line: each of the ~1,600 FMACs, ~600 FTOI / ITOF and ~230 CLIPW in the builders a call
+with constant arguments. vu0r_fast.c compiles the same translation with `KH1_VU0R_FAST`: every op `always_inline`
+(the switches fold), and on ARM four NEON lanes: vaddq / vsubq / vmulq (MADD / MSUB as a multiply then an add, two
+roundings, as the scalar form), MAX / MINI as a compare and select (the scalar form's choice on equal or unordered
+operands, not vmax / vmin, which differ on ±0), FTOI / ITOF by vcvtq (saturating, NaN to 0, as the VFP's), CLIPW's
+six judgments as two compares; the registers read and written as plain 4-byte-aligned vectors (not vld1q / vst1q,
+which gcc's alias analysis does not see through: ~25 % fewer reloads), MAC flags (the few FMACs a cfc2 reads) through
+the scalar vu_flags. Two things found on the way:
+- **gcc 15 does `vcgtq_f32` / `vcltq_f32` as four scalar compares** (vcmpe + vmrs + a mask through the stack) unless
+  -funsafe-math-optimizations is on (NEON's flush to zero is not IEEE); vaddq / vmulq / vcvtq / vbslq stay NEON. The
+  ops use `vcgt.f32` by inline asm. host/ovr/forms.h (the clip codes) and host/port/vu1.c use vcgtq_f32 too: told to
+  the stage 9 round 3 session.
+- **Exactness rests on the Vita's flush-to-zero** (FPSCR.FZ, host/vita/main.c): NEON always flushes, and with FZ the
+  VFP does the same. tests/host/vu0r_ops_test.c (port_selftest.sh, x86 and qemu-arm) runs every FMAC op, field mask,
+  broadcast and destination, the MAC flags, OPMULA / OPMSUB, MOVE / MR32, FTOI / ITOF at the four scales and CLIPW on
+  random register files (±0, denormals, the largest floats, overflowing sums, signed integers for ITOF): 1,148,000
+  checks, 0 bits differ; without FZ 107,771 differ, with vmaxq for MAX 26,475. NaN operands are left out: NEON's
+  result is the default NaN where the VFP passes the operand's (the VU makes none; the builders do arithmetic only on
+  converted values).
+
+Code: b3870 52 KB inline (31 KB plus the calls before), the seven ~240 KB together; vu0r_fast.c takes ~4 minutes to
+compile. The scratchpad copies (channel 8) are not by reference yet: in the fights and the Destiny Islands jump the
+builders that use them (ab0e0 / ae010 / afac0 / b1ab8) hardly run; b3870 / b6910 / b8198, the ones that do, send
+from the scratchpad, and 0.0.75's batches already own that data with one copy.
+
+**The host faults.** Both were the uncached-mirror class or already gone:
+- *The x86 host's di_start stop at ~26,200 (vr_sd64)*: afac0 / b1ab8's `lw +820; lui 0x2000; or; sq (r4)` writes
+  through the EE's uncached mirror of the same RAM. 0.0.68 took bit 29 off such pointers on the Vita only (VR_P); the
+  host's game memory can sit anywhere, so the address with the bit was unmapped. The translator now marks exactly
+  those ORs (a `lui 0x2000` feeding an `or` whose result is a load / store base within a few instructions: 4 sites,
+  afac0 and b1ab8 twice each; the other 0x20000000s are DMA tags) as `VR_UNC(bit)`: the bit on the Vita (VR_P still
+  strips it, the same output as 0.0.68), nothing on the host. The ARM build runs di_start.txt to 27,000 clean;
+  afac0's first calls on that route are in the window ending at 26,400.
+- *The ARM build's fault in b3870 (vu_lq reading 0xa69c880, gbx_en 2,638 / fight_en 5,225)*: gone with ggdrn's
+  descriptor alignment (1988e7b4, vu0r_params.h: the five LQ copies of the model descriptor read 16-byte-rounded
+  addresses of an 8-byte-aligned C struct). Fights to 18,000 and Traverse Town to 10,100 with b3870 on: clean.
+
+**Host checks** (the ARM build under qemu-arm, `KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=50
+KH1_HOST_QUIET=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1`, plus the new `KH1_HOST_VU0RCHECK=50`: an FNV of every builder's
+packet bytes and the VU0 registers it leaves, and of PPP's batches' GIF streams, every 50 frames; the packets' DMA
+tags hold addresses, so it compares runs of one binary). All three switches 0 against the defaults:
+
+| route | frames | GS digests | builder digests |
+|---|---|---|---|
+| fight_en.txt (the Dive's fights) | 18,000 | 360 / 360 the same (and against the final build's) | 360 / 360 the same (one binary) |
+| gbx_en.txt (Traverse Town) | 10,100 | 202 / 202 the same | 202 / 202 the same |
+| di_start.txt (to the Destiny Islands room) | 27,000 | clean (defaults only) | |
+
+tests/host/ppp_render_test.c (port_selftest.sh) now also sends packets of three and four vertices a loop, with one
+to three A+D before them, some split into two DMA blocks inside a loop and a vertex, and PPP's XYZ2 strips through
+a strip hook: the walk with `gifbulk` 0 against 1, and against the batches, vertex for vertex. Broken on purpose
+(no stop at the loop's end, bulk from inside a vertex, the XYZ2 strip's fog): each caught.
+
+tests/port_selftest.sh passes in the kh1-host-tc image (its ps2mc_test fails there before and after these changes,
+on files they do not touch; that image has no ARM tools, so the NEON half of vu0r_ops_test was run in kh1-armx).
+
+**VPK 0.0.93** (build/VPK/KH-Vita-0.0.93.vpk, vitaGL 0a7602f, the branch's pin). Its link first failed on this
+worktree's older vitaGL checkout (no vglDrawElementsPackedKH1); after `make deps` at the pin the package was linked
+from that build's objects with only host/port/ppp.c recompiled (a host-only change), not a second 42-minute build.
+
+**Vita3K** (0.0.93, magic_vita.txt to 6,000 in End of the World, `renderer=native fps=1`, the defaults against
+`vu0rfast=0 gifbulk=0 pppstrip=0`): both reach `6000 frames: stop` with 0 bad DMA sends; the trails, smoke and
+sparkles look the same; with the defaults ~93,000 particle vertices a window go in bulk, b8198 ~20,500 calls and b3870
+~420 a window. Vita3K's milliseconds are its JIT's, not the A9's, so no speed is read from them.
+
+**On the Vita: not run yet.** The measurement this item asks for (`fillstat=` and the window lines: game thread, GS
+worker, GPU thread, b3870 / b8198 scopes, in the Dive's fights, Traverse Town and the Destiny Islands jump) is pairs
+of 0.0.93 runs with `vu0rfast=0 gifbulk=0 pppstrip=0` and with the defaults, on the same view. Expected where the
+effects are dense: the game thread's builder scopes (0.0.75: b3870 ~17 ms, b8198 ~5 ms a picture) well down, the GS
+worker's PPP blocks down (no register-by-register decode of the particles), the GPU thread's r_prim down for the
+TRISTRIPs (strip ops). Not measured.
+
+Next, if the Vita shows the builders still heavy: the VF registers as locals of the translated functions (now each op
+stores its result to PlatVu0 and the next reloads it), then the game thread's integer side (each EE register a u64
+pair). If the GPU thread's particle draws are: the native vertex arena (part (b)'s second half).
 
 ### Stage 7: the GS worker retired
 
@@ -3876,7 +4202,8 @@ user's own use).
 - The Load Menu's save names: saves 04-06 were written by the Japanese disc and carry kanji names in system.bin
   (save 04 "最後の休息 [ショップ]"); the English patch's font draws the kanji as orange blocks (の, which it has, draws). Save 07, written by
   the English run on the Vita, is "Accessory Shop". Probably the PS2 with the patch does the same: not checked.
-- tw01 after the Gummi editor: see "Open: tw01 after gb.x" below (not gb.x's doing: native P0 / P4 in one view).
+- tw01 after the Gummi editor: see "Open: tw01 after gb.x" below (not gb.x's doing: native P0 / P4 in one view; 2026-11-10:
+  "tw01 after gb.x: P0 / P4 and the near plane", P0's part fixed, P4's sky open).
 
 **Hardware (PS Vita, 0.0.41, `renderer=native fps=1`, 2026-11-08 evening; the Gummi rows again on 0.0.45, 2026-11-09).** One route at a time with
 tools/vita/hw_run.sh, each `_vita` script first run in Vita3K on a copy of the Vita's card. Pictures/s from the
@@ -3888,7 +4215,7 @@ watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write hol
 | World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
 | Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3; 0.0.48 (natbjoin): 14.1 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
 | Gummi flight (gummi_vita) | 0.0.41: no, the app died; **0.0.45: yes**, the flight and back in Agrabah to 16,200 | world map 21-31, Select World 18, the flight 6.5 (0-30), Agrabah after it 14; **0.0.49: the flight 11.0** | fixed: the coroutine stacks (below); the flight: C3 native and masked unpacks ("The Gummi flight on the Vita") |
-| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below) |
+| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below; 2026-11-10: P0's near plane fixed, P4's sky open) |
 | Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |
 | Shop and field menu (shop_vita) | yes | shop 12, field menu 18 | field menu background is noise, as in Vita3K |
 
@@ -3937,6 +4264,96 @@ natp0=0 11-13 (right picture); the Vita (0.0.45, gbx_vita) 5 with natp0=1 and 4-
 send in both). The extra cells are the game's, so the fix (ggdrn's) brings back the picture at about this view's
 real cost, not the 12-14 of the walk: what this view needs is the map grid's cost per cell (stage 6), as any wide
 view of the district does.
+
+**tw01 after gb.x: P0 / P4 and the near plane (2026-11-10, stage3-pictures; config `natp0near=`, host
+`KH1_HOST_NATP0NEAR`; a Vita3K fault: the Vita draws this view right).** Three faults in this one view, found apart
+in Vita3K; the first is fixed there. **On the Vita none of the three shows** (the Vita A/B below: the default and
+`natp0near=0` give the same picture pixel for pixel, with Cid, Sora and Goofy right and the sky behind the town), so
+`natp0near` is 0 in the Vita build from 0.0.918 (Vita3K runs it too: set `natp0near=7` there) and 7 on the host.
+
+*How it was looked at.* Vita3K, gbx_en, window captures. **Frame 12,900 is not one moment:** the pad's waits follow
+the loads, so at 12,900 one run has Cid's menu up and another is still opening it (the bubbles without their
+backgrounds, the field's command menu up). The comparisons below are at 13,250 (`frames=13400`, shots 13,100 /
+13,250), when the menu has stood still for a while. Reference: 0.0.702 `natp0=0` (right). Captures in the side-session
+notes, `stage3-pictures-shots/`.
+
+*What the diag found (0.0.910, a temporary per-vertex count over frames 12,898-12,901 with natgrid=0).* P0's screen
+matrix gives GS Z = 2^23 (w - z) / w (vf01-04's z row (0, 0, -2^23, 2^23), w row (0, 0, 0, 1)), and its clip matrix
+vf13-16 gives z = w - 2. So the VU's near plane (z = -w) is w = 1, its far plane is never reached, and **every vertex
+inside the VU's box has a GS Z inside Z24** (2,706 .. 160,951): the GS's Z clamp against the GPU's clip, the lead
+above, is not it, the two planes are the same. What stands out: 1,499 of 36,144 P0 vertices (and 184 of P4's 354)
+behind the eye, in batches that cross the near plane next to the camera. On the GPU the folded z is the constant 1
+(2^24 x 2^-24 for Z24), so the VU's near plane is the GPU's z = w plane, and **the GPU does not clip there** (vitaGL /
+GXM clamp the depth; Vita3K draws it the same way): a triangle with a vertex behind that plane is drawn whole, its
+far side folded across the screen at the nearest depth. Native's notes (native-renderer.md "No z clamp for P0") had
+taken the GPU to clip at 0 <= z <= w.
+
+*Fault 1, fixed: P0 / P4 batches against the near plane* (vu1_draw.h `nd_0`, `nd0_clip`; natdraw.c keeps a P0 entry's
+bounds; vu1.c / natgrid.c for the replays). Each batch is placed against the VU's near plane in its own clip space
+(a cached batch by its entry's bounds, one corner a plane, then by its vertices):
+- wholly in front: drawn on the GPU as before;
+- wholly behind (or behind the eye): **dropped**, as the program draws none of it (each triangle has all three vertices
+  outside that plane), the run left as the program leaves it (qw48.y, the idle PC);
+- across: built and **clipped at the plane here**, as natp23clip clips P2 / P3's (Sutherland-Hodgman in the clip
+  space, colour and ST interpolated; extra 3-vertex records, the original's flag on each third vertex); not kept in
+  natvbmap;
+- natgrid replays a P0 cell only when each of its batches is wholly in front (kh1_vu1_grid_visible), else walks it.
+Switch bits: 1 P0, 2 P4, 4 natgrid; default 7; 0 is the old behaviour. The log's line: `natp0near=7: batches across
+the near plane clipped P0 n (t triangles) P4 n (t), wholly behind it dropped P0 n P4 n, given to the program P0 n P4
+n` (the last only when a clipped batch does not fit the payload). Pictures (13,250): with natp4=0 (below), natp0near=0
+has the counter's near part over the left half; natp0near=7 has the counter gone and Cid, Sora and Goofy back
+(`tw01-13250-0.0.916-*`). **Not the whole fix**: with P4 native the picture stays wrong (fault 2).
+First tries, for the record: handing every batch with a vertex outside the plane to the program (0.0.911) also sent
+the cells behind the camera there (400-800 batches a window on the Traverse Town walk, thousands in the Dive);
+leaving the wholly-behind ones on the GPU (0.0.913) put the sky back over the picture (the GPU draws a triangle wholly
+behind the eye too); handing the across ones to the program (0.0.914) cost ~4,500 VU pairs a sky batch, ~540 sky
+batches a window on the walk (~100-250 ms a window at the Vita's 30-70 ns a pair), hence the clipping here.
+
+*Fault 2, open: P4 (the sky dome) drawn natively covers the view.* 0.0.915 / 0.0.916 with natp0near=7: the night sky
+over the picture (with natgrid=0: the stars over everything, the map gone, even the bubbles' backgrounds; only the 2D
+text on top). New config `natp4=0` (host `KH1_HOST_NATP4=0`) puts P4 alone back on its program: the sky is gone from
+the picture. P4's in-box vertices have a GS Z of 2,434 .. 9,251, nearer than the town's far part (from 2,706): on the
+GS the sky can only stay behind the town if it is drawn first without a Z write, so a native sky that writes depth, or
+is drawn later than the program's, would do this in a wide view only (in the walk the visible map is nearer than the
+sky). Not looked at further: the sky's ZBUF / TEST / PRIM as the native op records them against the GS path's.
+`natp4=0` is not a default: on the walk ~840 P4 runs a window at ~4,500 pairs each.
+
+*Fault 3, open: with P0 native (natp0near=7, natp4=0) a few things are still wrong at 13,250*: a green / yellow beam
+from the top left, Goofy's and Cid's textures partly wrong, the speech bubbles drawn three times offset. Not in the
+`natp0=0` reference; not looked into.
+
+*Elsewhere, unchanged* (Vita3K, 0.0.915 against 0.0.702): the Traverse Town walk (gbx_en 9,000 / 9,600), the Dive
+(di_start 5,200, 7,600, 11,000, 20,000) and the Dive's Destiny Islands room (29,000): the same pictures (the frames'
+timing aside). What it costs (Vita3K's counts, the walk 8,300-9,500): P0 clipped 130-780 batches a window (0.8-5.5 K
+triangles), P4 ~540 (~3.4 K triangles), P0 dropped 110-1,700; natgrid walks 380-710 cells a window against 120-290 on
+0.0.702 (a cell with a batch across the plane or behind it is walked).
+
+**Vita A/B (2026-11-10, Shay's Vita, tools/vita/hw_run.sh, VPK 0.0.917, gbx_vita.txt, `renderer=native fps=1
+frames=13400 shot=13250,1,1`).** Pictures a second from the watchdog's `shown`, each run alone:
+
+| Frames | natp0near=7 (tw-a, tw-a2) | natp0near=0 (tw-b, tw-b2) | natp4=0 (tw-c) |
+| --- | --- | --- | --- |
+| 4,000-8,000 | 21.4, 21.5 | 21.5, 21.5 | 21.4 |
+| 8,000-10,000, the walk | **18.4, 18.3** | **19.0, 19.0** | 18.2 |
+| 10,000-12,000 | 23.0, 23.1 | 23.2, 23.2 | 22.9 |
+| 12,000-13,400, Cid's menu | 15.6, 15.4 | 15.7, 15.8 | 15.4 |
+
+- The walk is ~3.5% slower with 7, the same in both pairs; the rest is within a run's spread. On the walk natgrid
+  walks ~2x the cells (e.g. 283 against 140 a window), P0 clips 40-490 batches a window, P4 280-420, P0 drops up to 630.
+- **Pictures at 13,250** (tw-a3 the default, tw-b3 natp0near=0, tw-c natp4=0; one run each, the shots fetched after
+  each run as they share a name): all three right, tw-a3 and tw-b3 the same pixel for pixel. No counter, no sky over
+  the view, no beam, Goofy's and Cid's textures right, one set of bubbles. Faults 1-3 are Vita3K's here (its depth
+  clamp and the GPU's own differ; not looked into further), so the Vita build's default is `natp0near=0` (0.0.918); in Vita3K,
+  set `natp0near=7` to get the right picture.
+- **0.0.918 on the Vita** (after a Vita restart; the runs before it stalled at frame 4 with 0.0.917 too): to 10,500
+  with the default, the log's `natp0near=0`, the walk (8,000-10,000) 18.8 pictures a second (one run).
+
+*Checked on the host:* vu1chain_test places 20,000 random boxes (0 wrong) and clips 5,000 random strips with nd0_clip
+(each new record's vertices in front of the plane, the strip's flags cleared exactly where a vertex is behind, the
+matrix kept: 0 wrong); its natchain passes run with natp0near=0 (their made-up batches are mostly across the plane).
+natgrid_test's hidden-batch modes now run on P0 chains too (3,080 cells walked, all accounted). vu1feed, vu1p13w,
+vu1rest, vu1p13vb, vu1p23vb, vu1p12vb, vu1owe, vu1one and natdraw tests pass (the selftest script stops earlier at
+mc_test / ps2mc_test in the kh1fast container, as on main).
 
 ### Playthrough status: Wonderland, Deep Jungle, Olympus Coliseum, Agrabah (2026-11-09)
 
@@ -4016,6 +4433,57 @@ Lobby runs P18, P11, P10, P1, P4, P0). Likely cause, not proved: the cells' colo
 are outdoors, the gates' and Lobby's are not) or a texture's CLUT read as another one's on the Vita only. To
 reproduce: `PAD=tests/host/pads/he_vita.txt`, `frames=14100 renderer=native fps=1 shot=13990,1,1`, then the same
 with `natgrid=0`.
+
+**he03, looked at again from the code and the host (2026-11-10, stage3-pictures; still open, the Vita A/B not run
+yet).** No Vita run was made: the Vita is the user's. What the old pictures and logs say (playthrough-worlds'
+`h50-he` = 0.0.50 natgrid on, `ab-natgrid-0` = natgrid=0):
+- **The two pictures are not the same moment.** The green one (frame 14,000) and the right one (13,990) have the
+  camera in different places and the fight in a different state: the runs had diverged (the pad's waits follow the
+  Vita's loads). "natgrid=0 removes it" rests on one run each; the A/B below repeats each setting.
+- **The tint is a blend, not a CLUT.** Sampled: a wall at (91, 71, 43) right is (99, 110, 55) green; the floor (98,
+  114, 62); the stands (58, 64, 31). Every map surface moves the same way, about half way toward an olive colour,
+  whatever its texture or distance; the characters, their shadows and the HUD do not. A CLUT read as another one's
+  changes texels unevenly. The shape fits fog (the GS's F x C + (255 - F) x FOGCOL with F ~ 128 everywhere and an
+  olive fog colour; he03 is outdoors) or a colour applied to every map batch.
+- **What natgrid replayed there in 0.0.50: P0's cells only** (`natgrid=2: 400 map cells replayed (2025 batches)`,
+  P2 / P3 not yet: they came in 0.0.52). The map is mostly P2 (the fogged mesh A: 4,400 batches a window against P0's
+  2,050). he00_03's mesh A batches (tools/vu/amesh_survey.py --regs on the disc's file) all have FGE on, with TEX0_2
+  PSMT4 / PSMT8 and CLD 1: P0's F is the I register's low byte (MULI.w, FTOI4), and P0's MSCAL 0 set-up loads
+  `loi 255`; P2's set-up loads its A / B (vf12.w, vf31.w) from qw 4 / 5. So a fog-like tint from natgrid would have
+  to come through P0's F or the state P0's replays leave for P2.
+- **Ruled out from the code:** the memory the GPU reads is uncached on the Vita (natvb, tram); the shader's
+  registers are zeroed (shadergen.c regs); bytesame.h's NEON compare matches memcmp; no `KH1_VITA` branch in
+  natgrid.c / natdraw.c's P0 / P2 / P3 paths; natvb's lookups compare the colour scale (vf31 / vf27) and F exactly.
+  Vita3K replays the same P0 cells there (`v3k-xhe4`, 683 cells, 0 walked) and is right.
+- **Not related, found on the way:** tw01's near-plane fault (below) is a GPU-against-VU difference that Vita3K
+  reproduces, so it does not by itself explain a Vita-only colour.
+
+**What 0.0.917 adds for the A/B:** a log line each window, `kh1-vita: fog inputs: P0 F walked a-b (n) replayed a-b
+(n); P2 A .. B .. (n) replayed ...; P3 ...`: the range of P0's F (the I register's low byte) and of P2 / P3's A and B
+each path drew with (vu1_draw.h `kh1_vu1_fogseen`). If the green run's replayed P0 F (or P2's A) differs from the
+walked one, or from the right run's, that is the cause; if they match, the fog is ruled out and the CLUT / colour
+leads stay.
+
+**Vita A/B (2026-11-10, Shay's Vita, VPK 0.0.917, he_vita.txt, `frames=14100 renderer=native fps=1
+shot=13990,1,1`; he-a1 / he-a2 the default, he-b1 natgrid=0).**
+- **The fog inputs match.** The default run's `fog inputs` lines: P0's F 255 walked and 255 replayed; P2 / P3 A 179.05,
+  B 189,873 replayed. natgrid=0's: P0 F 255, P2 / P3 the same A and B, walked. So the cast does not come through P0's
+  F or P2 / P3's A / B: the fog inputs are ruled out.
+- **Pictures (the shot lands at 13,991):** natgrid=0 (he-b1) has the fight in the arena, colours right. The default
+  (he-a2) is a different moment (a close-up of Goofy, the runs diverged again) and the whole map is washed toward a
+  flat brown, the statue at the left see-through: the cast is still there with natgrid on, but the two shots are not
+  the same moment, so this is one more pair, not a proof.
+- **Still to run:** the other four natgrid switches from the list below, each twice, and if the cast follows natgrid
+  alone, `natp0=0`, `natp23=0` and `renderer=gs`. The lead now is the state a replay leaves (blend / alpha / texture
+  function) rather than the fog's inputs.
+
+```
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-c1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgrid3=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-d1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridmerge=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-e1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridchain=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-f1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridsort=0
+```
+The shots share one name (`vgl-shot-13991-*.ppm`): fetch each run's before the next.
 
 **Not reached, and why.** Wonderland's first two rooms have no Heartless on these saves (the bigger part of the
 Bizarre Room needs the shrinking bottle, which these routes do not drink), so aw has no fight. Agrabah's Storage

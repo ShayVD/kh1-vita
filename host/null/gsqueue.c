@@ -14,6 +14,7 @@
 #include "common.h"
 #include "gsqueue.h"
 #include "platform/vu1.h"
+#include "platform/deep_profile.h"
 
 void *malloc(__SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
@@ -405,6 +406,7 @@ static int q_init(KH1Q *q, u32 bytes) {
 static void worker(void) {
     u32 t = LOAD(gsq.tail), lcg = 1;
     for (;;) {
+        kh1_profile_cpu_tick(1);
         u32 h = LOAD(gsq.head), spin, t0;
         if (t == h) {
             for (spin = 0; spin < SPINS && (h = LOAD(gsq.head)) == t; spin++) ;
@@ -578,6 +580,7 @@ volatile u32 kh1_recq_us_busy, kh1_recq_us_wait, kh1_recq_waits;
 static void gq_worker(void) {
     u32 seen = 0, rt = 0, lcg = 1;
     for (;;) {
+        kh1_profile_cpu_tick(2);
         u32 spin, t0, h;
         for (spin = 0; spin < SPINS && LOAD(gq_posted) == seen && (!LOAD(recq_gq) || LOAD(recq.head) == rt); spin++) ;
         if (LOAD(gq_posted) != seen) {
