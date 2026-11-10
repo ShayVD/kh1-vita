@@ -506,9 +506,15 @@ void kh1_pipes_frame(void);
 const KH1CmdRec *kh1_pipes_recorder(void);
 static void summary(void) {
     kh1_gsq_sync(); /* session 141: the GS side's worker done */
-    if(kh1_pppnative)
-        fprintf(stderr,"kh1-host: PPP native: %u sends, %u batches, %u qwords, %u fallbacks\n",
-                kh1_ppp_sends,kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks);
+    if(kh1_pppnative) {
+        extern int kh1_gs_pppstrip;
+        extern u32 kh1_gs_pppstrip_v, kh1_gs_pppkick_v, kh1_dma_gifbulk_v;
+        extern int kh1_dma_gifbulk;
+        fprintf(stderr,"kh1-host: PPP native: %u sends, %u batches, %u qwords, %u fallbacks; gifbulk=%d: %u vertices of "
+                "several a loop; pppstrip=%d: %u XYZ2 vertices in strips, %u a kick each\n", kh1_ppp_sends,
+                kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks,kh1_dma_gifbulk,kh1_dma_gifbulk_v,
+                kh1_gs_pppstrip, kh1_gs_pppstrip_v, kh1_gs_pppkick_v);
+    }
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
     if (kh1_host_trace >= 5 || kh1_gs_pending_sends || kh1_gs_list_waits)
@@ -765,6 +771,12 @@ void kh1_host_vblank(void) {
         kh1_gsq_flush();
     } else if (gsq_check)
         gsq_frame(frames);
+    {
+        extern int kh1_vu0r_check;
+        extern u32 kh1_vu0r_digest;
+        if (kh1_vu0r_check && frames % kh1_vu0r_check == 0)
+            printf("kh1-host: vu0r digest frame %lu: %08x\n", (unsigned long)frames, kh1_vu0r_digest);
+    }
     prof_frame();
     vu1_census(frames);
     kh1_null_iop_frame();
@@ -928,6 +940,22 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_VU0R")) { /* 2026-11-09: config vu0r= (host/port/vu0r.c) */
             extern int kh1_vu0r_on;
             kh1_vu0r_on = (int)strtol(getenv("KH1_HOST_VU0R"), 0, 0);
+        }
+        if (getenv("KH1_HOST_GIFBULK")) { /* 2026-11-10: config gifbulk= (dmawalk.c) */
+            extern int kh1_dma_gifbulk;
+            kh1_dma_gifbulk = atoi(getenv("KH1_HOST_GIFBULK"));
+        }
+        if (getenv("KH1_HOST_PPPSTRIP")) { /* 2026-11-10: config pppstrip= (gsregs.c) */
+            extern int kh1_gs_pppstrip;
+            kh1_gs_pppstrip = atoi(getenv("KH1_HOST_PPPSTRIP"));
+        }
+        if (getenv("KH1_HOST_VU0RCHECK")) { /* 2026-11-10: the builders' output digest every N frames (vu0r.c) */
+            extern int kh1_vu0r_check;
+            kh1_vu0r_check = atoi(getenv("KH1_HOST_VU0RCHECK"));
+        }
+        if (getenv("KH1_HOST_VU0RFAST")) { /* 2026-11-10: config vu0rfast= (host/port/vu0r_fast.c) */
+            extern int kh1_vu0r_fast;
+            kh1_vu0r_fast = atoi(getenv("KH1_HOST_VU0RFAST"));
         }
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */

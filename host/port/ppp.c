@@ -28,7 +28,13 @@ static int depth,flushing;
 static int owner_bound;
 #define BATCH_QW 16384u
 #define SEND_QW 4096u
+extern int kh1_vu0r_check;
+void kh1_vu0r_hash(const void *p,u32 n);
 static void emit(const u32 *q,u32 n) {
+    if(kh1_vu0r_check) { /* (vu0r.c's host check: each record's GIF stream; not its header, which holds addresses) */
+        const u32 *r=q;u32 left=n;
+        while(left && r[0]<left) {kh1_vu0r_hash(r+4,r[0]*16);left-=r[0]+1;r+=(r[0]+1)*4;}
+    }
     /* An earlier VIF/walker job must publish its GS operations first. */
     kh1_walk_sync(KH1_WALK_SYNC_PATH);
     kh1_dma_ppp_submit(q,n);
