@@ -175,8 +175,11 @@ static u32 big_gen, big_use;
 static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
     (void)d;
     (void)nqw;
+    unsigned long long p = (unsigned long long)a[10] << 32 | a[9];
     kh1_gsmem_image_gen = a[6];
-    (void)load_image(a[0], a[1], a[2], a[3], a[4], big[a[7]].copy, a[5], a[8] ? a[6] : 0);
+    /* (stage 4 part 2: the copy this op was put for, by its address: with ldsrc a slot's copy is replaced without a
+     * wait, and the old one stays until w_big_drop, which runs after every op put before it) */
+    (void)load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)(unsigned long)p, a[5], a[8] ? a[6] : 0);
     kh1_gsmem_image_gen = 0;
 }
 /* stage 4 part 2: a kept copy replaced (ldsrc): its bindings given up, the buffer freed after the next frame copy */
@@ -197,11 +200,11 @@ static void w_big_drop(const u32 *a, const u32 *d, u32 nqw) {
 static void j_big(const u32 *b, const u32 *d, u32 n) {
     (void)d;
     (void)n;
-    kh1_gsq_put(w_load_big, b, 9, 0, 0);
+    kh1_gsq_put(w_load_big, b, 11, 0, 0);
     big[b[7]].pos = kh1_gsq_pos();
 }
 static int load_big(const u32 *a, const void *src) {
-    u32 i, k = BIG_KEPT, b[9], same = 0;
+    u32 i, k = BIG_KEPT, b[11], same = 0;
     for (i = 0; i < BIG_KEPT; i++)
         if (big[i].copy && big[i].keyed && big[i].bytes == a[5] && big[i].k[0] == a[0] && big[i].k[1] == a[1] &&
             big[i].k[2] == a[2] && big[i].k[3] == a[3] && big[i].k[4] == a[4]) k = i;
@@ -245,11 +248,16 @@ static int load_big(const u32 *a, const void *src) {
     b[6] = big[k].gen;
     b[7] = k;
     b[8] = big[k].own;
+    {
+        unsigned long long p = (unsigned long)big[k].copy;
+        b[9] = (u32)p;
+        b[10] = (u32)(p >> 32);
+    }
     if (same && kh1_walkq_on) {
-        kh1_walkq_put(j_big, b, 9, 0, 0);
+        kh1_walkq_put(j_big, b, 11, 0, 0);
         return 1;
     }
-    kh1_gsq_put(w_load_big, b, 9, 0, 0);
+    kh1_gsq_put(w_load_big, b, 11, 0, 0);
     big[k].pos = kh1_gsq_pos();
     return 1;
 }

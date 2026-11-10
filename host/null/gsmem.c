@@ -1893,25 +1893,6 @@ int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
     }
     return 1;
 }
-/* a view's byte: offset off (0-255) of block b, waiting in binding i, from its source through the binding PSM's block
- * layout (band_init's tables read backwards) */
-static u32 sb_byte(u32 i, u32 b, u32 off) {
-    u32 st, p, q;
-    const u8 *s = sb_at(b, &st);
-    switch (sbd[i].psm) {
-    case KH1_PSMT8:
-        p = t8_src[off >> 6 & 1][off & 63];
-        return s[((off >> 6) * 4 + (p >> 4)) * st + (p & 15)];
-    case KH1_PSMT4:
-        p = t4_src[2 * off];
-        q = t4_src[2 * off + 1];
-        return (s[(p >> 5) * st + (p & 31) / 2] >> (p & 1) * 4 & 15) |
-               (s[(q >> 5) * st + (q & 31) / 2] >> (q & 1) * 4 & 15) << 4;
-    default:
-        p = c32_src[off >> 2 & 15];
-        return s[((off >> 6) * 2 + (p >> 3)) * st + (p & 7) * 4 + (off & 3)];
-    }
-}
 /* texcache.h's KH1TexSrcRead: its texels decoded from the source, as kh1_gsmem_read_rect gives GS memory's (the
  * stored bits: CT32's word, T8 / T4's index).  -1 when no binding is the texture, when some of its blocks were stored
  * since (the source is read only while every block still waits in it: the frame it was bound in, gifref's rule), or
@@ -1929,23 +1910,12 @@ int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out) {
         return -1;
     }
     kh1_gsmem_src_reads++;
-    if (view) {
+    if (view) { /* (its blocks stored from the source, then read as GS memory reads them: read_rect's tables; a texel
+                 * at a time through the binding's layout, sb_byte, took ~75 s of the host's Dive) */
         u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = 1u << (lo >> 26 & 15);
-        u32 th = 1u << ((lo >> 30 | hi << 2) & 15), x, y, a;
+        u32 th = 1u << ((lo >> 30 | hi << 2) & 15);
         kh1_gsmem_src_view_reads++;
-        for (y = 0; y < th; y++)
-            for (x = 0; x < tw; x++, out++) {
-                a = kh1_gsmem_addr(psm, tbp, tbw, x, y);
-                if (psm == KH1_PSMT8) *out = sb_byte((u32)i, a >> 8 & 16383, a & 255);
-                else if (psm == KH1_PSMT4)
-                    *out = sb_byte((u32)i, a >> 9 & 16383, a >> 1 & 255) >> (a & 1) * 4 & 15;
-                else {
-                    u32 b = a >> 6 & 16383, o = (a & 63) * 4;
-                    *out = sb_byte((u32)i, b, o) | sb_byte((u32)i, b, o + 1) << 8 | sb_byte((u32)i, b, o + 2) << 16 |
-                           sb_byte((u32)i, b, o + 3) << 24;
-                }
-            }
-        return 0;
+        return kh1_gsmem_read_rect(psm, tbp, tbw, 0, 0, tw, th, out, tw);
     }
     switch (sbd[i].psm) {
     case KH1_PSMT8:
@@ -3276,29 +3246,14 @@ static void quad_cv(const KH1GsSprite *s, s32 fx, s32 fy, s32 *cv) {
     }
 }
 
-/* stage 4 part 2: the waiting blocks a sprite may read or store: those of its frame rectangle (the scissor's part of its
- * vertices' box), of Z's when it tests or writes Z, and of its texture.  (They were all stored for each sprite: with
- * snapsrc, blocks bound to a source wait past the frame copy, so the Dive's sprites stored about half of them) */
-int kh1_gsmem_sprite_lz = 1; /* 0: every waiting block stored for a sprite, as before */
-static void sprite_lz(const KH1GsSprite *s) {
+/* stage 4 part 2: the waiting blocks a sprite reads or stores, once the model has taken it (a sprite it refuses reads
+ * and stores nothing): its frame rectangle's, Z's when it tests Z, and (flat sprites, whose texels it reads in place)
+ * its texture's.  They were all stored for each sprite; with snapsrc blocks bound to a source wait past the frame copy,
+ * and the Dive's sprites stored about half of them.  kh1_gsmem_sprite_lz 0 (or snapsrc 0): all, as before */
+int kh1_gsmem_sprite_lz = 1;
+static int spr_lz_on(void) { return kh1_gsmem_sprite_lz && kh1_gsmem_snapsrc == 1; }
+static void spr_lz(const KH1GsSprite *s, s32 px0, s32 px1, s32 py0, s32 py1, int tex) {
     u32 fpsm = s->frame_lo >> 24 & 63, fbp = (s->frame_lo & 0x1FF) * 32, fbw = s->frame_lo >> 16 & 63;
-    s32 x0, y0, x1, y1, k, px0, px1, py0, py1;
-    if (!kh1_gsmem_sprite_lz || kh1_gsmem_snapsrc != 1) {
-        lz_all();
-        return;
-    }
-    x0 = (s32)(s->xy[0] & 0xFFFF) - (s32)(s->xyoffset_lo & 0xFFFF);
-    y0 = (s32)(s->xy[0] >> 16) - (s32)(s->xyoffset_hi & 0xFFFF);
-    x1 = (s32)(s->xy[1] & 0xFFFF) - (s32)(s->xyoffset_lo & 0xFFFF);
-    y1 = (s32)(s->xy[1] >> 16) - (s32)(s->xyoffset_hi & 0xFFFF);
-    if (x1 < x0) { k = x0; x0 = x1; x1 = k; }
-    if (y1 < y0) { k = y0; y0 = y1; y1 = k; }
-    px0 = (x0 + 15) >> 4; px1 = (x1 + 15) >> 4;
-    py0 = (y0 + 15) >> 4; py1 = (y1 + 15) >> 4;
-    if (px0 < (s32)(s->scissor_lo & 0x7FF)) px0 = s->scissor_lo & 0x7FF;
-    if (px1 > (s32)(s->scissor_lo >> 16 & 0x7FF) + 1) px1 = (s->scissor_lo >> 16 & 0x7FF) + 1;
-    if (py0 < (s32)(s->scissor_hi & 0x7FF)) py0 = s->scissor_hi & 0x7FF;
-    if (py1 > (s32)(s->scissor_hi >> 16 & 0x7FF) + 1) py1 = (s->scissor_hi >> 16 & 0x7FF) + 1;
     if (px0 < 0 || py0 < 0) {
         lz_all();
         return;
@@ -3309,13 +3264,13 @@ static void sprite_lz(const KH1GsSprite *s) {
             lz_rect(0x30 | (s->zbuf_lo >> 24 & 15), (s->zbuf_lo & 0x1FF) * 32, fbw, (u32)px0, (u32)py0,
                     (u32)(px1 - px0), (u32)(py1 - py0));
     }
-    if (lz_n && s->prim >> 4 & 1)
+    if (lz_n && tex)
         lz_rect(s->tex0_lo >> 20 & 63, s->tex0_lo & 0x3FFF, s->tex0_lo >> 14 & 63, 0, 0, 1u << (s->tex0_lo >> 26 & 15),
                 1u << ((s->tex0_lo >> 30 | s->tex0_hi << 2) & 15));
 }
 static int sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_sprite(const KH1GsSprite *s) {
-    if (lz_n) sprite_lz(s); /* 2026-11-07: the sprite reads and stores bytes */
+    if (lz_n && !spr_lz_on()) lz_all(); /* 2026-11-07: the sprite reads and stores bytes (stage 4 part 2: spr_lz) */
     return sprite_in(s);
 }
 static int sprite_in(const KH1GsSprite *s) {
@@ -3375,6 +3330,7 @@ static int sprite_in(const KH1GsSprite *s) {
     if (py0 < (s32)(s->scissor_hi & 0x7FF)) py0 = s->scissor_hi & 0x7FF;
     if (py1 > (s32)(s->scissor_hi >> 16 & 0x7FF) + 1) py1 = (s->scissor_hi >> 16 & 0x7FF) + 1;
     if (px1 > px0 && py1 > py0 && (px1 - px0) * (py1 - py0) > 4096) return 0;
+    if (lz_n && spr_lz_on()) spr_lz(s, px0, px1, py0, py1, 0); /* (its texels were read through the hooks above) */
     for (i = 0; i < 4; i++) cv[i] = s->rgba >> i * 8 & 0xFF;
     seq++;
     useq++;
@@ -3482,7 +3438,7 @@ static int atst(u32 m, u32 a, u32 ref) {
 
 static int flat_sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_flat_sprite(const KH1GsSprite *s) {
-    if (lz_n) sprite_lz(s); /* (stage 4 part 2: its rectangles' waiting blocks, not all) */
+    if (lz_n && !spr_lz_on()) lz_all(); /* (stage 4 part 2: else its rectangles' waiting blocks, spr_lz) */
     return flat_sprite_in(s);
 }
 static int flat_sprite_in(const KH1GsSprite *s) {
@@ -3540,6 +3496,7 @@ static int flat_sprite_in(const KH1GsSprite *s) {
     /* session 118: the stored texels from the present's texture cache; 0 (a render target's texture,
      * the frame copy's 3D target, or not kept) reads GS memory */
     if (tme && kh1_gsmem_texels) tt = kh1_gsmem_texels(s->tex0_lo, s->tex0_hi);
+    if (lz_n && spr_lz_on()) spr_lz(s, px0, px1, py0, py1, tme && !tt); /* stage 4 part 2 */
     /* session 135: the frame's addresses and each column's / row's texel as tables (addr_split) */
     if (px1 > px0 && py1 > py0) {
         fsplit = addr_split(SPLIT_FRAME, fpsm, fbp, fbw, px0, px1, py0, py1, sp_cx, sp_ry);
