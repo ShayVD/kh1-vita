@@ -381,6 +381,10 @@ static void host_clock_report(void) {
                "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
                kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
                (double)kh1_vu1_nd13_clip_worst);
+        printf("kh1-host: natp0near=%d: batches across the near plane clipped P0 %u (%u triangles) P4 %u (%u), wholly behind "
+               "it dropped P0 %u P4 %u, given to the program P0 %u P4 %u\n", kh1_vu1_nd0_near, kh1_vu1_nd0_clipped[0],
+               kh1_vu1_nd0_cliptris[0], kh1_vu1_nd0_clipped[1], kh1_vu1_nd0_cliptris[1], kh1_vu1_nd0_cull[0],
+               kh1_vu1_nd0_cull[1], kh1_vu1_nd0_back[0], kh1_vu1_nd0_back[1]);
         printf("kh1-host: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words changed, %u "
                "hits differed from their parse\n", kh1_natvb_map, kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made,
                kh1_natvb0_stale, kh1_natvb0_bad);
@@ -1018,6 +1022,8 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
+        if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
+        if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */

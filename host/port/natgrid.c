@@ -313,7 +313,8 @@ static int replay_find(NgCell *c, const u32 *data, const void **e) {
             kh1_natgrid_changed++;
             return 0;
         }
-        if (c->kind && !kh1_vu1_grid_visible(e[k], t->w[1], t->nv)) { /* 0.0.52: P2 / P3 outside the z planes now */
+        if (!kh1_vu1_grid_visible(e[k], t->w[1], t->nv)) { /* 0.0.52: P2 / P3 outside the z planes now (2026-11-10: P0 across
+                                                             * the near plane, natp0near) */
             kh1_natgrid_hidden++;
             return 0;
         }
@@ -338,7 +339,7 @@ static int replay_pinned(NgCell *c, const u32 *data, const u32 *key, const void 
                 continue;
             }
             if (t->kind != 1) continue;
-            if (c->kind && !kh1_vu1_grid_visible(t->pe, t->w[1], t->nv)) return 0;
+            if (!kh1_vu1_grid_visible(t->pe, t->w[1], t->nv)) return 0; /* (2026-11-10: P0's too) */
             e[k++] = t->pe;
         }
         kh1_natgrid_pinskip++;
@@ -361,7 +362,7 @@ static int replay_pinned(NgCell *c, const u32 *data, const u32 *key, const void 
             c->pok = 0;
             return 0;
         }
-        if (c->kind && !kh1_vu1_grid_visible(t->pe, t->w[1], t->nv)) { /* (0.0.52: P2 / P3, this frame's view) */
+        if (!kh1_vu1_grid_visible(t->pe, t->w[1], t->nv)) { /* (0.0.52: P2 / P3, this frame's view; 2026-11-10: P0's) */
             for (i++; i < c->nit; i++) { /* (0.0.63: the rest's entries checked too, so the pins' state is known) */
                 const NgItem *u = &items[c->it + i];
                 if (u->kind == 1 && (!u->pe || !kh1_vu1_grid_pinned(u->pe, u->pgen))) {

@@ -3151,7 +3151,9 @@ Expected: 1 + 2 ~22-24 pictures/s in the landscape; 30 needs 3 and 4 as well.
 with natgrid=0 and in Vita3K; he03 is the first room in those routes with P2 / P3). To look at: the cells' F / fog for
 an outdoor room (grid_f is the chain's, the cells' own I may differ), natvb3's fog row, a CLUT read as another's.
 Reproduce: `PAD=tests/host/pads/he_vita.txt frames=14100 renderer=native fps=1 shot=13990,1,1`, then natgrid=0, and
-natgrid3=0 / natgridmerge=0 / natgridchain=0 one at a time.
+natgrid3=0 / natgridmerge=0 / natgridchain=0 one at a time. 2026-11-10: looked at again ("he03, looked at again"
+under "Playthrough status: Wonderland, ..."): the tint is a blend like fog, not a CLUT; the old natgrid=0 picture is
+of another moment; 0.0.917 logs the fog inputs; the A/B commands are there (not run yet).
 
 ### 0.0.67 on the Vita: the Dive door's crash, the effects' cost; 0.0.68
 
@@ -3974,7 +3976,8 @@ user's own use).
 - The Load Menu's save names: saves 04-06 were written by the Japanese disc and carry kanji names in system.bin
   (save 04 "最後の休息 [ショップ]"); the English patch's font draws the kanji as orange blocks (の, which it has, draws). Save 07, written by
   the English run on the Vita, is "Accessory Shop". Probably the PS2 with the patch does the same: not checked.
-- tw01 after the Gummi editor: see "Open: tw01 after gb.x" below (not gb.x's doing: native P0 / P4 in one view).
+- tw01 after the Gummi editor: see "Open: tw01 after gb.x" below (not gb.x's doing: native P0 / P4 in one view; 2026-11-10:
+  "tw01 after gb.x: P0 / P4 and the near plane", P0's part fixed, P4's sky open).
 
 **Hardware (PS Vita, 0.0.41, `renderer=native fps=1`, 2026-11-08 evening; the Gummi rows again on 0.0.45, 2026-11-09).** One route at a time with
 tools/vita/hw_run.sh, each `_vita` script first run in Vita3K on a copy of the Vita's card. Pictures/s from the
@@ -3986,7 +3989,7 @@ watchdog lines, leaving out the 2 s windows a `shot=` stalls (each PPM write hol
 | World map and Depart to Traverse Town (gbx_vita / shop_vita up to ~8,200) | yes | world map 21, Select World 18-27, Depart's load 15 | none seen |
 | Walk Traverse Town (gbx_vita, shop_vita) | yes | 12 (9-16); 0.0.46: 13.3; 0.0.48 (natbjoin): 14.1 | slow: the GPU thread is the limit, not the walk ("Traverse Town on the Vita" above, 2026-11-09) |
 | Gummi flight (gummi_vita) | 0.0.41: no, the app died; **0.0.45: yes**, the flight and back in Agrabah to 16,200 | world map 21-31, Select World 18, the flight 6.5 (0-30), Agrabah after it 14; **0.0.49: the flight 11.0** | fixed: the coroutine stacks (below); the flight: C3 native and masked unpacks ("The Gummi flight on the Vita") |
-| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below) |
+| Gummi editor, gb.x (gbx_vita) | yes, Garage / Exit back to tw01 | menu 19, Garage 17 | **tw01 after gb.x: 5** (13 in Vita3K): Cid's menu in a view native P0 / P4 draws wrong (below; 2026-11-10: P0's near plane fixed, P4's sky open) |
 | Summon (summon_vita, Dumbo in End of the World) | yes | field 19, the summon 21-30 | none seen |
 | Shop and field menu (shop_vita) | yes | shop 12, field menu 18 | field menu background is noise, as in Vita3K |
 
@@ -4035,6 +4038,96 @@ natp0=0 11-13 (right picture); the Vita (0.0.45, gbx_vita) 5 with natp0=1 and 4-
 send in both). The extra cells are the game's, so the fix (ggdrn's) brings back the picture at about this view's
 real cost, not the 12-14 of the walk: what this view needs is the map grid's cost per cell (stage 6), as any wide
 view of the district does.
+
+**tw01 after gb.x: P0 / P4 and the near plane (2026-11-10, stage3-pictures; config `natp0near=`, host
+`KH1_HOST_NATP0NEAR`; a Vita3K fault: the Vita draws this view right).** Three faults in this one view, found apart
+in Vita3K; the first is fixed there. **On the Vita none of the three shows** (the Vita A/B below: the default and
+`natp0near=0` give the same picture pixel for pixel, with Cid, Sora and Goofy right and the sky behind the town), so
+`natp0near` is 0 in the Vita build from 0.0.918 (Vita3K runs it too: set `natp0near=7` there) and 7 on the host.
+
+*How it was looked at.* Vita3K, gbx_en, window captures. **Frame 12,900 is not one moment:** the pad's waits follow
+the loads, so at 12,900 one run has Cid's menu up and another is still opening it (the bubbles without their
+backgrounds, the field's command menu up). The comparisons below are at 13,250 (`frames=13400`, shots 13,100 /
+13,250), when the menu has stood still for a while. Reference: 0.0.702 `natp0=0` (right). Captures in the side-session
+notes, `stage3-pictures-shots/`.
+
+*What the diag found (0.0.910, a temporary per-vertex count over frames 12,898-12,901 with natgrid=0).* P0's screen
+matrix gives GS Z = 2^23 (w - z) / w (vf01-04's z row (0, 0, -2^23, 2^23), w row (0, 0, 0, 1)), and its clip matrix
+vf13-16 gives z = w - 2. So the VU's near plane (z = -w) is w = 1, its far plane is never reached, and **every vertex
+inside the VU's box has a GS Z inside Z24** (2,706 .. 160,951): the GS's Z clamp against the GPU's clip, the lead
+above, is not it, the two planes are the same. What stands out: 1,499 of 36,144 P0 vertices (and 184 of P4's 354)
+behind the eye, in batches that cross the near plane next to the camera. On the GPU the folded z is the constant 1
+(2^24 x 2^-24 for Z24), so the VU's near plane is the GPU's z = w plane, and **the GPU does not clip there** (vitaGL /
+GXM clamp the depth; Vita3K draws it the same way): a triangle with a vertex behind that plane is drawn whole, its
+far side folded across the screen at the nearest depth. Native's notes (native-renderer.md "No z clamp for P0") had
+taken the GPU to clip at 0 <= z <= w.
+
+*Fault 1, fixed: P0 / P4 batches against the near plane* (vu1_draw.h `nd_0`, `nd0_clip`; natdraw.c keeps a P0 entry's
+bounds; vu1.c / natgrid.c for the replays). Each batch is placed against the VU's near plane in its own clip space
+(a cached batch by its entry's bounds, one corner a plane, then by its vertices):
+- wholly in front: drawn on the GPU as before;
+- wholly behind (or behind the eye): **dropped**, as the program draws none of it (each triangle has all three vertices
+  outside that plane), the run left as the program leaves it (qw48.y, the idle PC);
+- across: built and **clipped at the plane here**, as natp23clip clips P2 / P3's (Sutherland-Hodgman in the clip
+  space, colour and ST interpolated; extra 3-vertex records, the original's flag on each third vertex); not kept in
+  natvbmap;
+- natgrid replays a P0 cell only when each of its batches is wholly in front (kh1_vu1_grid_visible), else walks it.
+Switch bits: 1 P0, 2 P4, 4 natgrid; default 7; 0 is the old behaviour. The log's line: `natp0near=7: batches across
+the near plane clipped P0 n (t triangles) P4 n (t), wholly behind it dropped P0 n P4 n, given to the program P0 n P4
+n` (the last only when a clipped batch does not fit the payload). Pictures (13,250): with natp4=0 (below), natp0near=0
+has the counter's near part over the left half; natp0near=7 has the counter gone and Cid, Sora and Goofy back
+(`tw01-13250-0.0.916-*`). **Not the whole fix**: with P4 native the picture stays wrong (fault 2).
+First tries, for the record: handing every batch with a vertex outside the plane to the program (0.0.911) also sent
+the cells behind the camera there (400-800 batches a window on the Traverse Town walk, thousands in the Dive);
+leaving the wholly-behind ones on the GPU (0.0.913) put the sky back over the picture (the GPU draws a triangle wholly
+behind the eye too); handing the across ones to the program (0.0.914) cost ~4,500 VU pairs a sky batch, ~540 sky
+batches a window on the walk (~100-250 ms a window at the Vita's 30-70 ns a pair), hence the clipping here.
+
+*Fault 2, open: P4 (the sky dome) drawn natively covers the view.* 0.0.915 / 0.0.916 with natp0near=7: the night sky
+over the picture (with natgrid=0: the stars over everything, the map gone, even the bubbles' backgrounds; only the 2D
+text on top). New config `natp4=0` (host `KH1_HOST_NATP4=0`) puts P4 alone back on its program: the sky is gone from
+the picture. P4's in-box vertices have a GS Z of 2,434 .. 9,251, nearer than the town's far part (from 2,706): on the
+GS the sky can only stay behind the town if it is drawn first without a Z write, so a native sky that writes depth, or
+is drawn later than the program's, would do this in a wide view only (in the walk the visible map is nearer than the
+sky). Not looked at further: the sky's ZBUF / TEST / PRIM as the native op records them against the GS path's.
+`natp4=0` is not a default: on the walk ~840 P4 runs a window at ~4,500 pairs each.
+
+*Fault 3, open: with P0 native (natp0near=7, natp4=0) a few things are still wrong at 13,250*: a green / yellow beam
+from the top left, Goofy's and Cid's textures partly wrong, the speech bubbles drawn three times offset. Not in the
+`natp0=0` reference; not looked into.
+
+*Elsewhere, unchanged* (Vita3K, 0.0.915 against 0.0.702): the Traverse Town walk (gbx_en 9,000 / 9,600), the Dive
+(di_start 5,200, 7,600, 11,000, 20,000) and the Dive's Destiny Islands room (29,000): the same pictures (the frames'
+timing aside). What it costs (Vita3K's counts, the walk 8,300-9,500): P0 clipped 130-780 batches a window (0.8-5.5 K
+triangles), P4 ~540 (~3.4 K triangles), P0 dropped 110-1,700; natgrid walks 380-710 cells a window against 120-290 on
+0.0.702 (a cell with a batch across the plane or behind it is walked).
+
+**Vita A/B (2026-11-10, Shay's Vita, tools/vita/hw_run.sh, VPK 0.0.917, gbx_vita.txt, `renderer=native fps=1
+frames=13400 shot=13250,1,1`).** Pictures a second from the watchdog's `shown`, each run alone:
+
+| Frames | natp0near=7 (tw-a, tw-a2) | natp0near=0 (tw-b, tw-b2) | natp4=0 (tw-c) |
+| --- | --- | --- | --- |
+| 4,000-8,000 | 21.4, 21.5 | 21.5, 21.5 | 21.4 |
+| 8,000-10,000, the walk | **18.4, 18.3** | **19.0, 19.0** | 18.2 |
+| 10,000-12,000 | 23.0, 23.1 | 23.2, 23.2 | 22.9 |
+| 12,000-13,400, Cid's menu | 15.6, 15.4 | 15.7, 15.8 | 15.4 |
+
+- The walk is ~3.5% slower with 7, the same in both pairs; the rest is within a run's spread. On the walk natgrid
+  walks ~2x the cells (e.g. 283 against 140 a window), P0 clips 40-490 batches a window, P4 280-420, P0 drops up to 630.
+- **Pictures at 13,250** (tw-a3 the default, tw-b3 natp0near=0, tw-c natp4=0; one run each, the shots fetched after
+  each run as they share a name): all three right, tw-a3 and tw-b3 the same pixel for pixel. No counter, no sky over
+  the view, no beam, Goofy's and Cid's textures right, one set of bubbles. Faults 1-3 are Vita3K's here (its depth
+  clamp and the GPU's own differ; not looked into further), so the Vita build's default is `natp0near=0` (0.0.918); in Vita3K,
+  set `natp0near=7` to get the right picture.
+- **0.0.918 on the Vita** (after a Vita restart; the runs before it stalled at frame 4 with 0.0.917 too): to 10,500
+  with the default, the log's `natp0near=0`, the walk (8,000-10,000) 18.8 pictures a second (one run).
+
+*Checked on the host:* vu1chain_test places 20,000 random boxes (0 wrong) and clips 5,000 random strips with nd0_clip
+(each new record's vertices in front of the plane, the strip's flags cleared exactly where a vertex is behind, the
+matrix kept: 0 wrong); its natchain passes run with natp0near=0 (their made-up batches are mostly across the plane).
+natgrid_test's hidden-batch modes now run on P0 chains too (3,080 cells walked, all accounted). vu1feed, vu1p13w,
+vu1rest, vu1p13vb, vu1p23vb, vu1p12vb, vu1owe, vu1one and natdraw tests pass (the selftest script stops earlier at
+mc_test / ps2mc_test in the kh1fast container, as on main).
 
 ### Playthrough status: Wonderland, Deep Jungle, Olympus Coliseum, Agrabah (2026-11-09)
 
@@ -4114,6 +4207,57 @@ Lobby runs P18, P11, P10, P1, P4, P0). Likely cause, not proved: the cells' colo
 are outdoors, the gates' and Lobby's are not) or a texture's CLUT read as another one's on the Vita only. To
 reproduce: `PAD=tests/host/pads/he_vita.txt`, `frames=14100 renderer=native fps=1 shot=13990,1,1`, then the same
 with `natgrid=0`.
+
+**he03, looked at again from the code and the host (2026-11-10, stage3-pictures; still open, the Vita A/B not run
+yet).** No Vita run was made: the Vita is the user's. What the old pictures and logs say (playthrough-worlds'
+`h50-he` = 0.0.50 natgrid on, `ab-natgrid-0` = natgrid=0):
+- **The two pictures are not the same moment.** The green one (frame 14,000) and the right one (13,990) have the
+  camera in different places and the fight in a different state: the runs had diverged (the pad's waits follow the
+  Vita's loads). "natgrid=0 removes it" rests on one run each; the A/B below repeats each setting.
+- **The tint is a blend, not a CLUT.** Sampled: a wall at (91, 71, 43) right is (99, 110, 55) green; the floor (98,
+  114, 62); the stands (58, 64, 31). Every map surface moves the same way, about half way toward an olive colour,
+  whatever its texture or distance; the characters, their shadows and the HUD do not. A CLUT read as another one's
+  changes texels unevenly. The shape fits fog (the GS's F x C + (255 - F) x FOGCOL with F ~ 128 everywhere and an
+  olive fog colour; he03 is outdoors) or a colour applied to every map batch.
+- **What natgrid replayed there in 0.0.50: P0's cells only** (`natgrid=2: 400 map cells replayed (2025 batches)`,
+  P2 / P3 not yet: they came in 0.0.52). The map is mostly P2 (the fogged mesh A: 4,400 batches a window against P0's
+  2,050). he00_03's mesh A batches (tools/vu/amesh_survey.py --regs on the disc's file) all have FGE on, with TEX0_2
+  PSMT4 / PSMT8 and CLD 1: P0's F is the I register's low byte (MULI.w, FTOI4), and P0's MSCAL 0 set-up loads
+  `loi 255`; P2's set-up loads its A / B (vf12.w, vf31.w) from qw 4 / 5. So a fog-like tint from natgrid would have
+  to come through P0's F or the state P0's replays leave for P2.
+- **Ruled out from the code:** the memory the GPU reads is uncached on the Vita (natvb, tram); the shader's
+  registers are zeroed (shadergen.c regs); bytesame.h's NEON compare matches memcmp; no `KH1_VITA` branch in
+  natgrid.c / natdraw.c's P0 / P2 / P3 paths; natvb's lookups compare the colour scale (vf31 / vf27) and F exactly.
+  Vita3K replays the same P0 cells there (`v3k-xhe4`, 683 cells, 0 walked) and is right.
+- **Not related, found on the way:** tw01's near-plane fault (below) is a GPU-against-VU difference that Vita3K
+  reproduces, so it does not by itself explain a Vita-only colour.
+
+**What 0.0.917 adds for the A/B:** a log line each window, `kh1-vita: fog inputs: P0 F walked a-b (n) replayed a-b
+(n); P2 A .. B .. (n) replayed ...; P3 ...`: the range of P0's F (the I register's low byte) and of P2 / P3's A and B
+each path drew with (vu1_draw.h `kh1_vu1_fogseen`). If the green run's replayed P0 F (or P2's A) differs from the
+walked one, or from the right run's, that is the cause; if they match, the fog is ruled out and the CLUT / colour
+leads stay.
+
+**Vita A/B (2026-11-10, Shay's Vita, VPK 0.0.917, he_vita.txt, `frames=14100 renderer=native fps=1
+shot=13990,1,1`; he-a1 / he-a2 the default, he-b1 natgrid=0).**
+- **The fog inputs match.** The default run's `fog inputs` lines: P0's F 255 walked and 255 replayed; P2 / P3 A 179.05,
+  B 189,873 replayed. natgrid=0's: P0 F 255, P2 / P3 the same A and B, walked. So the cast does not come through P0's
+  F or P2 / P3's A / B: the fog inputs are ruled out.
+- **Pictures (the shot lands at 13,991):** natgrid=0 (he-b1) has the fight in the arena, colours right. The default
+  (he-a2) is a different moment (a close-up of Goofy, the runs diverged again) and the whole map is washed toward a
+  flat brown, the statue at the left see-through: the cast is still there with natgrid on, but the two shots are not
+  the same moment, so this is one more pair, not a proof.
+- **Still to run:** the other four natgrid switches from the list below, each twice, and if the cast follows natgrid
+  alone, `natp0=0`, `natp23=0` and `renderer=gs`. The lead now is the state a replay leaves (blend / alpha / texture
+  function) rather than the fog's inputs.
+
+```
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-c1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgrid3=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-d1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridmerge=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-e1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridchain=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-f1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridsort=0
+```
+The shots share one name (`vgl-shot-13991-*.ppm`): fetch each run's before the next.
 
 **Not reached, and why.** Wonderland's first two rooms have no Heartless on these saves (the bigger part of the
 Bizarre Room needs the shrinking bottle, which these routes do not drink), so aw has no fight. Agrabah's Storage

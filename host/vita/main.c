@@ -126,6 +126,11 @@
  *       natp23clip=0          0.0.39: a P2 / P3 batch crossing the VU's z planes back on the program; 1 (the default)
  *                             clips its triangles at the near plane here (F from each new point's own w) and lets the
  *                             far plane be the GPU's, as P0's (vu1_draw.h z23_clip)
+ *       natp0near=7           2026-11-10: a P0 / P4 batch across the VU's near plane clipped here, one wholly behind it
+ *                             dropped, as the program would (bits: 1 P0, 2 P4, 4 natgrid's P0 cells; vu1_draw.h nd_0);
+ *                             0 (the Vita's default) draws every one on the GPU: tw01's view behind Cid's counter is
+ *                             wrong that way in Vita3K only (the Vita's picture the same both ways; the walk ~3.5% slower
+ *                             with 7)
  *       natp12=0              0.0.34: P12 (renderer B's lit rigid models: objects, the first Shadow) back on its VU1
  *                             program; 1 (the default) hands it over as P11's payload with each vertex's lit colour
  *       natp14=0              2026-11-10: P14 (renderer B's lit skinned models) back on its VU1 program; 1 (the
@@ -1340,6 +1345,32 @@ static int watchdog(SceSize args, void *argp) {
                         m2 = kh1_natvb0_made;
                         m3 = kh1_natvb0_stale;
                     }
+                    { /* 2026-11-10: P0 / P4 batches across the near plane handed to the program (vu1_draw.h natp0near) */
+                        static u32 nb0[2], nc0[2], nk0[2], nt0[2];
+                        u32 q;
+                        vlog("kh1-vita: natp0near=%d: batches across the near plane clipped P0 %u (%u triangles) P4 %u (%u), "
+                             "wholly behind it dropped P0 %u P4 %u, given to the program P0 %u P4 %u\n", kh1_vu1_nd0_near,
+                             kh1_vu1_nd0_clipped[0] - nk0[0], kh1_vu1_nd0_cliptris[0] - nt0[0], kh1_vu1_nd0_clipped[1] - nk0[1],
+                             kh1_vu1_nd0_cliptris[1] - nt0[1], kh1_vu1_nd0_cull[0] - nc0[0], kh1_vu1_nd0_cull[1] - nc0[1],
+                             kh1_vu1_nd0_back[0] - nb0[0], kh1_vu1_nd0_back[1] - nb0[1]);
+                        for (q = 0; q < 2; q++) {
+                            nb0[q] = kh1_vu1_nd0_back[q];
+                            nc0[q] = kh1_vu1_nd0_cull[q];
+                            nk0[q] = kh1_vu1_nd0_clipped[q];
+                            nt0[q] = kh1_vu1_nd0_cliptris[q];
+                        }
+                    }
+                    { /* 2026-11-10: the map's fog inputs, walked and replayed (vu1_draw.h kh1_vu1_fogseen; he03's A/B) */
+                        const KH1Vu1FogSeen *fs = kh1_vu1_fogseen;
+                        vlog("kh1-vita: fog inputs: P0 F walked %g-%g (%u) replayed %g-%g (%u); P2 A %g-%g B %g-%g (%u) replayed "
+                             "A %g-%g B %g-%g (%u); P3 A %g-%g B %g-%g (%u) replayed A %g-%g B %g-%g (%u)\n",
+                             (double)fs[0].lo, (double)fs[0].hi, fs[0].n, (double)fs[1].lo, (double)fs[1].hi, fs[1].n,
+                             (double)fs[2].lo, (double)fs[2].hi, (double)fs[3].lo, (double)fs[3].hi, fs[2].n,
+                             (double)fs[6].lo, (double)fs[6].hi, (double)fs[7].lo, (double)fs[7].hi, fs[6].n,
+                             (double)fs[4].lo, (double)fs[4].hi, (double)fs[5].lo, (double)fs[5].hi, fs[4].n,
+                             (double)fs[8].lo, (double)fs[8].hi, (double)fs[9].lo, (double)fs[9].hi, fs[8].n);
+                        memset(kh1_vu1_fogseen, 0, sizeof kh1_vu1_fogseen);
+                    }
                     { /* 0.0.27: P2 / P3 as P0's payload (vu1_draw.h nd_23) and the batches handed back to the program */
                         static u32 r0[2], b0[2][2];
                         u32 q;
@@ -2088,6 +2119,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "renderer") == 0) use_native = strcmp(v, "native") == 0;
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
     else if (strcmp(line, "natp0") == 0) kh1_vu1_draw_p0 = atoi(v);
+    else if (strcmp(line, "natp4") == 0) kh1_vu1_draw_p4 = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
     else if (strcmp(line, "natgummi3") == 0) kh1_vu1_draw_gum3 = atoi(v); /* 2026-11-09: C3 as native draws */
     else if (strcmp(line, "upkmask") == 0) kh1_vu1_upkmask = atoi(v); /* 2026-11-09: masked 32-bit unpacks fast */
@@ -2095,6 +2127,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
     else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
+    else if (strcmp(line, "natp0near") == 0) kh1_vu1_nd0_near = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
     else if (strcmp(line, "natp14") == 0) kh1_vu1_draw_p14 = atoi(v); /* 2026-11-10 */
     else if (strncmp(line, "natp", 4) == 0 && (atoi(line + 4) == 5 || atoi(line + 4) == 6 || atoi(line + 4) == 7 ||

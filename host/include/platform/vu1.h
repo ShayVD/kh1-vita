@@ -95,6 +95,7 @@ extern u32 kh1_vu1_drawn;
 /* 2026-10-31: P0 and P4 (the map's strips) drawn that way too (1, the default; config.txt natp0=0 / KH1_HOST_NATP0=0 keeps
  * them on the VU1 programs with the rest native) */
 extern int kh1_vu1_draw_p0;
+extern int kh1_vu1_draw_p4; /* 2026-11-10: 0 P4 (the sky, the double-sided map) alone on its VU1 program */
 extern int kh1_vu1_draw_gum; /* 2026-11-04: C0 / C1 (the Gummi engine) as native draws (config natgummi=) */
 extern u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum_fail;
 extern int kh1_vu1_upkmask; /* 2026-11-09: masked 32-bit UNPACKs a qword at a time (config upkmask=; 2 the check mode) */
@@ -161,6 +162,14 @@ extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
  * switch, and by program the batches clipped and the triangles they gave */
 extern int kh1_vu1_nd23_zclip;
 extern u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2];
+/* 2026-11-10: P0 / P4 batches against the VU's near plane (config natp0near=, host KH1_HOST_NATP0NEAR; vu1_draw.h): the
+ * switch's bits; by P0 and P4 the batches clipped at it and the triangles that gave, those dropped (wholly behind it)
+ * and those given to the program (too big to clip) */
+extern int kh1_vu1_nd0_near;
+extern u32 kh1_vu1_nd0_back[2], kh1_vu1_nd0_cull[2], kh1_vu1_nd0_clipped[2], kh1_vu1_nd0_cliptris[2];
+/* 2026-11-10: the fog inputs the map's draws used since the log last cleared them (vu1_draw.h kh1_vu1_fogseen) */
+typedef struct { f32 lo, hi; u32 n; } KH1Vu1FogSeen;
+extern KH1Vu1FogSeen kh1_vu1_fogseen[10];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
 /* 2026-10-31: P13 (renderer B's skinned models) too (1, the default; natp13=0 / KH1_HOST_NATP13=0); the vertices it
