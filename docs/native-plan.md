@@ -1356,10 +1356,38 @@ Remaining "other same bytes" with texsrc=1 are PATH2's streams (see below). The 
 (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the display and 3D targets) are identical for texsrc=0 and 1 through frame
 5,749 (23 frames; the stand-in rasterises slowly; the runs go on).
 
-**Vita: not run yet** (the Vita is the user's today). To measure: 0.0.92 with `texsrc=0` then `texsrc=1`, the
-landscape and the Dive's map; the watchdog's `texsrc=` line (uploads bound, their KiB and ms, the same binding again,
-blocks stored when read, sources changed, check) beside `texblk=` (`other same bytes ... ms`), `imgtrust=` and
-`gs worker ops:` (w_block). One `texsrc=2` run should show `check: N textures, 0 differ`.
+**Vita (2026-11-10, Shay's Vita, VPK 0.0.921, tools/vita/hw_run.sh `renderer=native fps=1`, dive_en.txt to
+`frames=11600`).** Four runs, alternated: texsrc 0 / 1 / 0 / 1 (a0, a1, b0, b1). Every run reached `frames: stop`
+and hw_run put the Vita's files back. Sums over the run's 2 s windows (106-107 of them), ms:
+
+| the Dive on the Vita, title to 11,600 | texsrc=0 (a0 / b0) | texsrc=1 (a1 / b1) |
+|---|---|---|
+| pictures a second (`shown`) | 33.69 / 33.75 | 33.75 / 33.75 |
+| GS worker busy | 154,099 / 153,280 | 152,947 / 152,907 (-0.5 %) |
+| GS worker thread time (`threads:`) | 94,873 / 94,539 | 94,197 / 94,214 |
+| the game waiting for the GS worker | 38,787 / 39,299 | 39,408 / 39,371 |
+| image pieces (`gs blocks:`) | 13,883 / 13,776 | **11,875 / 11,858** (-14 %) |
+| of them: kept blocks / other same bytes | 4,108 / 9,534 (812 MiB); 4,091 / 9,444 | 2,806 / 6,569 (428 MiB); 2,831 / 6,541 |
+| uploads bound (count / ms) | - | 127,809 / 2,266; 127,765 / 2,276 |
+| blocks stored from a source when read (sampled 1 in 16) | - | ~6,234 / ~6,203 |
+| sources changed before their blocks were stored | - | 0 / 0 |
+| texture lookups / CLUT loads | 5,862 / 4,771; 5,913 / 4,710 | 5,015 / 4,810; 5,031 / 4,770 |
+| the GS worker waiting for the GPU thread (frame op) | 60,907 / 60,355 | 60,381 / 60,454 |
+| the game's own code (`split:`) | 101,492 / 99,081 | 98,991 / 99,329 |
+
+- **What binding was meant to take off, it does**: image pieces -2.0 s a run (-14 %): the same-bytes compare
+  -2.9 s (812 → 428 MiB compared) and kept blocks -1.3 s, less the 2.3 s the bindings take; texture lookups -0.85 s (-15 %). The two pairs agree to
+  within ~30 ms on each of these.
+- **The worker's total moves ~0.8 s of ~153 s (-0.5 %)**, and pictures a second and the game's wait for the worker
+  do not move. Part of the saving comes back as the waiting blocks' stores (the ~6.2 s figure is sampled 1 in 16 and
+  overlaps the ops it runs in, the frame copy and the lookups, so it overstates). And on this route the worker is not
+  what holds the frame: ~60 s of its 153 s "busy" is the frame op waiting for the GPU thread.
+- So on the Vita texsrc=1 is correct and a little cheaper, not a gain in pictures. It stays off by default here; the
+  gain has to come from the parts below (the stores at the frame copy, PATH2's streams), or from a route where the
+  GS worker is what the game waits on.
+- Pictures: hw_run takes no captures, so the textures are checked by check mode instead: a fifth run with
+  `texsrc=2` (c2, the same route) compared **62,152 textures decoded from their source with GS memory's decode,
+  0 differ**, and reached `frames: stop`.
 
 **What is left of stage 4**: PATH2's texture streams (w_qwords, p2join: the Dive's map at 0x3600, ~18.8 s of the host
 run's remaining "other same bytes") come copied into the GS queue's ring, so they cannot be bound yet: the walker
