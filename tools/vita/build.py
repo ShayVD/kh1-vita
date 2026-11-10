@@ -281,6 +281,12 @@ def package(b, out, elf):
     vpk = os.path.join(out, "kh1-decomp.vpk")
     try:
         art = list(vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys")))
+        if os.environ.get("KH1_DEEP_PROFILE") == "1":
+            cpu_build = os.environ["KH1_LIBPERF_BUILD"]
+            gpu_build = os.environ["KH1_GPUPROF_BUILD"]
+            art += [(os.path.join(cpu_build, "user/libperf.suprx"), "libperf.suprx"),
+                    (os.path.join(cpu_build, "libperf.skprx"), "libperf.skprx"),
+                    (os.path.join(gpu_build, "psp2_gpuprof.skprx"), "psp2_gpuprof.skprx")]
         # 0.0.47: the Destiny Islands start's save image (host/null/room.c), made from the user's own disc by a host run
         # (KH1_HOST_SAVEDUMP): packed when present, never committed (runtime/ stays out of git, as the ISO)
         di = os.path.join(ROOT, "runtime", "di_start.sav")
@@ -349,6 +355,21 @@ def main():
         vgl = os.environ.get("VITAGL", os.path.join(ROOT, "third_party", "vitaGL"))  # the pinned submodule
         CFLAGS.append("-I" + os.path.join(vgl, "source"))
         t["libs"][0] = os.path.join(vgl, "libvitaGL.a")
+        if os.environ.get("KH1_DEEP_PROFILE") == "1":
+            required = ("KH1_LIBPERF_ROOT", "KH1_LIBPERF_BUILD", "KH1_GPUPROF_ROOT", "KH1_GPUPROF_BUILD")
+            if any(not os.environ.get(key) for key in required):
+                sys.exit("vita: profiling needs " + ", ".join(required))
+            cpu_root, cpu_build, gpu_root, gpu_build = (os.environ[key] for key in required)
+            inputs = [os.path.join(cpu_build, "user/user_stubs/libScePerf_stub_weak.a"),
+                      os.path.join(gpu_build, "stubs/libpsp2_gpuprof_stub_weak.a"),
+                      os.path.join(cpu_build, "user/libperf.suprx"),
+                      os.path.join(cpu_build, "libperf.skprx"),
+                      os.path.join(gpu_build, "psp2_gpuprof.skprx")]
+            if any(not os.path.isfile(path) for path in inputs):
+                sys.exit("vita: build both profiling libraries before the diagnostic VPK")
+            CFLAGS.extend(["-DKH1_DEEP_PROFILE", "-I" + os.path.join(cpu_root, "include"),
+                           "-I" + os.path.join(gpu_root, "include")])
+            t["libs"] = inputs[:2] + t["libs"]
     census.OUT = out
     census.CFLAGS = CFLAGS + opt_c + t["defines"] + (CFLAGS_GCC14 if gcc_major(cc) >= 14 else [])
     census.NM = b + t["prefix"] + "nm"
