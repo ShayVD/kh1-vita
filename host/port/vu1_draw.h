@@ -19,6 +19,7 @@ static __inline__ void bd_note(KH1NatVb *e) {
 void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
 u32 kh1_vu1_drawn; /* runs handed over so far */
 int kh1_vu1_draw_p0 = 1;
+int kh1_vu1_draw_p4 = 1; /* 2026-11-10: 0 P4 alone back on its VU1 program (config natp4=, host KH1_HOST_NATP4) */
 /* 0.0.30 (host/port/natgrid.c, docs/native-plan.md "Stage 6, phase 1"): while natgrid records a map cell, nd_0's natvbmap
  * hits say what they read (the four unpacks' words, the vertices, the formats, the tag's w), and kh1_vu1_grid_hit that
  * the last run was one */
@@ -774,12 +775,98 @@ static __inline__ __attribute__((always_inline)) u32 nd_0_build(int p4, u32 (*ob
     *tw = h[3];
     return rq + 4;
 }
+/* 2026-11-10 (docs/native-plan.md "he03's green cast"): the fog inputs the map's draws used in the log's window, walked
+ * and replayed (natgrid), for the Vita A/B: [0] P0's F (the I register's low byte) walked, [1] replayed; [2] / [3] P2's A
+ * (vf12.w) / B (vf31.w) walked, [4] / [5] P3's (vf30.w / vf31.w); [6 .. 9] the same two programs' replayed.  Read only by
+ * the log */
+KH1Vu1FogSeen kh1_vu1_fogseen[10];
+static __inline__ void fs_note(u32 k, f32 v) {
+    KH1Vu1FogSeen *s = &kh1_vu1_fogseen[k];
+    if (!s->n || v < s->lo) s->lo = v;
+    if (!s->n || v > s->hi) s->hi = v;
+    s->n++;
+}
+/* 2026-11-10 (docs/native-plan.md "tw01 after gb.x: P0 / P4 and the near plane"; config natp0near=, host
+ * KH1_HOST_NATP0NEAR): each P0 / P4 batch is placed against the VU's near plane (z = -w in its clip space vf13-16; a
+ * vertex with w <= 0, behind the eye, is behind it too).  The GPU does not clip there: P0's GS Z is 2^23 (w - z) / w, so
+ * that plane is the GPU's z = w, which it does not clip at (depth is clamped), and a triangle with a vertex behind it is
+ * drawn whole, its far side folded over the screen.  Out of the way that lands off the screen or behind the map; in
+ * tw01's view behind Cid's counter it covered the picture (the counter's and the sky dome's batches).  The VU's own
+ * rules instead: a batch wholly in front of the plane is drawn on the GPU as before; one wholly behind it is drawn by
+ * nobody (the program culls each of its triangles: all three vertices outside that plane), so it is dropped here, the
+ * run left as the program leaves it; one across it is built and clipped at the plane here (nd0_clip, as natp23clip's
+ * for P2 / P3: handing those to the program cost ~4,500 VU pairs a sky batch, ~840 a window on the Traverse Town
+ * walk).  Cached batches are placed by their entry's bounds first (natdraw.c, one corner a plane), then by their
+ * vertices.  natgrid replays a P0 cell only when each of its batches is wholly in front (else the cell is walked).  0
+ * draws every batch on the GPU as before; bits: 1 P0's, 2 P4's, 4 natgrid's P0 cells.  The Vita's default is 0: its
+ * GPU draws tw01's view right without it (Vita A/B, 0.0.917: the same picture pixel for pixel at 13,250) and the walk
+ * is ~3.5% slower with 7; the fault is Vita3K's, which runs this build: natp0near=7 in its config.txt; 7 on the host */
+#ifdef KH1_VITA
+int kh1_vu1_nd0_near = 0;
+#else
+int kh1_vu1_nd0_near = 7;
+#endif
+u32 kh1_vu1_nd0_back[2], kh1_vu1_nd0_cull[2]; /* P0, P4: given to the program (no room to clip); dropped (wholly behind) */
+/* the clip matrix vf13-16 as nd3_box_mat reads it (cm[k][j]: column k, component j) */
+static void nd0_cm(f32 (*cm)[4]) {
+    u32 k, j;
+    for (k = 0; k < 4; k++)
+        for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
+}
+/* the box (min x y z, max x y z) against the plane: 1 wholly in front (w > 0 and z + w >= 0 at the lowest corner for
+ * each: both are linear in the position), -1 wholly behind (z + w < 0 at its highest corner, or w <= 0 there), else 0 */
+static int nd0_box_side(const f32 *bx, const f32 (*cm)[4]) {
+    f32 zw = cm[3][2] + cm[3][3], w = cm[3][3], zwh = zw, wh = w;
+    u32 k;
+    for (k = 0; k < 3; k++) {
+        f32 a = cm[k][2] + cm[k][3], b = cm[k][3];
+        zw += a * (a >= 0.0f ? bx[k] : bx[3 + k]);
+        w += b * (b >= 0.0f ? bx[k] : bx[3 + k]);
+        zwh += a * (a >= 0.0f ? bx[3 + k] : bx[k]);
+        wh += b * (b >= 0.0f ? bx[3 + k] : bx[k]);
+    }
+    return zw >= 0.0f && w > 0.0f ? 1 : !(zwh >= 0.0f) || !(wh > 0.0f) ? -1 : 0;
+}
+/* the vertices against the plane (the VU's own sums, nd_23_build's): 1 all in front, -1 none, 0 some; nv vertices at p,
+ * stride words apart (the VU's CLIPW: z < -w, or w <= 0, is behind) */
+static int nd0_verts_side(const u32 *p, u32 nv, u32 stride, const f32 (*cm)[4]) {
+    u32 j, in = 0;
+    for (j = 0; j < nv; j++, p += stride) {
+        f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), cz, cw;
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        in += cw > 0.0f && cz >= -cw;
+    }
+    return in == nv ? 1 : !in ? -1 : 0;
+}
+/* the batch at TOP in VU memory (3 qwords a vertex) */
+static int nd0_mem_side(u32 nv, const f32 (*cm)[4]) {
+    u32 j, in = 0;
+    for (j = 0; j < nv; j++) in += nd0_verts_side(mem[(top + 1 + j * 3) & (DATA_QW - 1)], 1, 4, cm) == 1;
+    return in == nv ? 1 : !in ? -1 : 0;
+}
+/* a batch wholly behind the plane: nobody draws it, so what the program's run leaves (qw48.y from the tag's w tw, the idle
+ * PC), the held unpacks dropped; 1, the run done */
+static int nd0_drop(int p4, u32 tw) {
+    nc_drop();
+    nd0_built = 0;
+    if (!p4) mem[48][1] = tw;
+    kh1_vu1_nd0_cull[p4 != 0]++;
+    tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
+    return 1;
+}
+static u32 nd0_clip(u32 (*ob)[4], u32 n, const f32 (*cm)[4]); /* (below, with nd_23's clipper) */
 static int nd_0(u32 pc, int p4) {
     const NcUp *e[4];
     u32 (*ob)[4], n = 0, tw = 0;
+    f32 cm[4][4];
+    int near, clip = 0; /* clip: the batch is across the near plane, built and clipped here (nd0_clip) */
     nd0_built = 0;
     nd0_p4 = p4;
     if (pc != 0xc && pc != (p4 ? 0x45u : 0x4eu)) return 0;
+    if (!p4) fs_note(0, (f32)((u32)(s32)fin(i_reg) & 0xFF));
+    near = kh1_vu1_nd0_near & (p4 ? 2 : 1);
+    if (near) nd0_cm(cm);
     ob = kh1_vu1_draw ? nd_out() : nd_buf; /* (KH1_HOST_NATCHECK builds in nd_buf, with nothing held) */
     if (kh1_natvb && kh1_natvb_map && kh1_vu1_draw && kh1_vu1_natchain == 1 && nc_n && nc_a(e)) {
         /* 2026-11-06 (natdraw.h natvbmap): the batch's entry, by its four unpacks' addresses */
@@ -792,45 +879,76 @@ static int nd_0(u32 pc, int p4) {
         if (nv && nv <= e[1]->num && nv <= e[2]->num && nv <= e[3]->num &&
             (ce = kh1_natvb0_find(w, nv, p4 ? 4 : 0, vf[31], f, fmt)) != 0 && kh1_natvb0_same(ce)) {
             f32 m[4][4];
-            nd0_mat(m);
-            if (kh1_natvb == 3) { /* (host) the batch parsed too, its triangles compared with the entry's */
-                u32 t2;
-                if (nd_0_build(p4, nd_chk, e, &t2) && !kh1_natvb0_check(ce, nd_chk[0]) && !kh1_natvb0_bad++)
-                    printf("kh1-vu1: natvbmap: a cached P%u batch differs from its parse\n", p4 ? 4 : 0);
+            if (near) { /* (2026-11-10: the near plane this frame) */
+                int sd = nd0_box_side(kh1_natvb3_box_of(ce), (const f32(*)[4])cm);
+                if (!sd) sd = nd0_verts_side(w[1], nv, 4, (const f32(*)[4])cm);
+                if (sd < 0) return nd0_drop(p4, h[3]);
+                clip = !sd;
             }
-            n = kh1_natvb0_payload(ce, ob, (const u32 *)m);
-            tw = h[3];
-            if (kh1_vu1_grid_rec && !p4) { /* 0.0.30 (natgrid.c): what this hit read, for the cell being recorded */
-                for (k = 0; k < 4; k++) kh1_vu1_grid_w[k] = w[k];
-                kh1_vu1_grid_nv = nv;
-                kh1_vu1_grid_fmt = fmt;
-                kh1_vu1_grid_tw = tw;
-                kh1_vu1_grid_hit = 1;
+            if (!clip) {
+                nd0_mat(m);
+                if (kh1_natvb == 3) { /* (host) the batch parsed too, its triangles compared with the entry's */
+                    u32 t2;
+                    if (nd_0_build(p4, nd_chk, e, &t2) && !kh1_natvb0_check(ce, nd_chk[0]) && !kh1_natvb0_bad++)
+                        printf("kh1-vu1: natvbmap: a cached P%u batch differs from its parse\n", p4 ? 4 : 0);
+                }
+                n = kh1_natvb0_payload(ce, ob, (const u32 *)m);
+                tw = h[3];
+                if (kh1_vu1_grid_rec && !p4) { /* 0.0.30 (natgrid.c): what this hit read, for the cell being recorded */
+                    for (k = 0; k < 4; k++) kh1_vu1_grid_w[k] = w[k];
+                    kh1_vu1_grid_nv = nv;
+                    kh1_vu1_grid_fmt = fmt;
+                    kh1_vu1_grid_tw = tw;
+                    kh1_vu1_grid_hit = 1;
+                }
+                nc_drop();
+                nd0_built = 1;
+                nd_give(ob, n);
+                if (!p4) mem[48][1] = tw;
+                kh1_vu1_drawn++;
+                tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
+                return 1;
             }
-            nc_drop();
-            nd0_built = 1;
-            nd_give(ob, n);
-            if (!p4) mem[48][1] = tw;
-            kh1_vu1_drawn++;
-            tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
-            return 1;
+        } else if (near && nv && nv <= e[1]->num) {
+            int sd = nd0_verts_side(w[1], nv, 4, (const f32(*)[4])cm);
+            if (sd < 0) return nd0_drop(p4, h[3]);
+            clip = !sd;
         }
         if ((n = nd_0_build(p4, ob, e, &tw)) != 0) {
-            kh1_natvb0_learn(w, nv, p4 ? 4 : 0, vf[31], f, fmt, ob[0]);
+            if (!clip) kh1_natvb0_learn(w, nv, p4 ? 4 : 0, vf[31], f, fmt, ob[0]); /* (a clipped batch is not kept) */
             nc_drop();
         }
-    } else if (nc_n && nc_a(e) && (n = nd_0_build(p4, ob, e, &tw)) != 0) {
-        if (kh1_vu1_natchain == 3) {
-            u32 t2 = 0;
-            nc_flush();
-            nc_compare((const u32 (*)[4])ob, n, (const u32 (*)[4])nd_chk, nd_0_build(p4, nd_chk, 0, &t2));
-            if (t2 != tw && !kh1_vu1_nc_bad++) printf("kh1-vu1: natchain: P0's template differs\n");
-        } else nc_drop();
+    } else if (nc_n && nc_a(e)) {
+        u32 nv = e[0]->w[0] & 0x7FFF;
+        if (near && nv && nv <= e[1]->num) {
+            int sd = nd0_verts_side(e[1]->w, nv, 4, (const f32(*)[4])cm);
+            if (sd < 0) return nd0_drop(p4, e[0]->w[3]);
+            clip = !sd;
+        }
+        if ((n = nd_0_build(p4, ob, e, &tw)) != 0) {
+            if (kh1_vu1_natchain == 3) {
+                u32 t2 = 0;
+                nc_flush();
+                nc_compare((const u32 (*)[4])ob, n, (const u32 (*)[4])nd_chk, nd_0_build(p4, nd_chk, 0, &t2));
+                if (t2 != tw && !kh1_vu1_nc_bad++) printf("kh1-vu1: natchain: P0's template differs\n");
+            } else nc_drop();
+        }
     }
     if (!n) {
         if (NC_ANY) nc_flush();
+        if (near) {
+            u32 nv = mem[top & (DATA_QW - 1)][0] & 0x7FFF;
+            int sd = nv && nv * 3u + 1 <= DATA_QW ? nd0_mem_side(nv, (const f32(*)[4])cm) : 1;
+            if (sd < 0) return nd0_drop(p4, mem[top & (DATA_QW - 1)][3]);
+            clip = !sd;
+        }
         n = nd_0_build(p4, ob, 0, &tw);
         if (!n) return 0;
+    }
+    if (clip && !(n = nd0_clip(ob, n, (const f32(*)[4])cm))) { /* (no room: the program's, as before) */
+        if (NC_ANY) nc_flush();
+        kh1_vu1_nd0_back[p4 != 0]++;
+        return 0;
     }
     nd0_built = 1;
     if (!kh1_vu1_draw) return 0;
@@ -1027,6 +1145,77 @@ static u32 z23_clip(int p3, u32 (*ob)[4], u32 rq, u32 nv, const u8 *out, const f
     }
     return rq;
 }
+/* 2026-11-10 (natp0near): a P0 / P4 batch across the near plane, its payload built (n qwords: header, one record, the
+ * matrix), clipped here as natp23clip clips P2 / P3's: each triangle with a vertex behind the plane (z < -w in the clip
+ * space vf13-16; behind the eye too) cleared from the strip and, for its part in front, Sutherland-Hodgman at z >= -w,
+ * the new points' position, colour and ST interpolated in that space, handed over as 3-vertex records (a fan's triangles,
+ * the original's flag on each third vertex: the same winding and cull), the matrix after them.  The program's clipper
+ * clips at that plane too (its x and y are the GPU's, as for every native batch); its far plane is the GPU's z = 0.  The
+ * new size, or 0 when it does not fit */
+u32 kh1_vu1_nd0_clipped[2], kh1_vu1_nd0_cliptris[2];
+static u32 nd0_clip(u32 (*ob)[4], u32 n, const f32 (*cm)[4]) {
+    static u8 out[ND_QW / 2];
+    u32 nv = ob[2][2], rq = 3 + 2 * nv, j, i, k, mat[4][4], p4 = nd0_p4 != 0;
+    if (n != rq + 4 || nv > ND_QW / 2) return 0;
+    memcpy(mat, ob[rq], 64);
+    for (j = 0; j < nv; j++) {
+        const u32 *p = ob[3 + 2 * j];
+        f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), cz, cw;
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        out[j] = !(cw > 0.0f) || cz < -cw;
+    }
+    for (j = 2; j < nv; j++) {
+        u32 *fw = &ob[3 + 2 * j][3], m;
+        Z23V a[8], b[8];
+        if (!(*fw & 0xFFFF) || !(out[j - 2] | out[j - 1] | out[j])) continue;
+        for (k = 0; k < 3; k++) {
+            const u32 *p = ob[3 + 2 * (j - 2 + k)], *q = p + 4;
+            u32 c;
+            for (i = 0; i < 3; i++) a[k].x[i] = fin(p[i]);
+            for (c = 0; c < 4; c++)
+                a[k].cl[c] = ((cm[0][c] * a[k].x[0] + cm[1][c] * a[k].x[1]) + cm[2][c] * a[k].x[2]) + cm[3][c];
+            for (c = 0; c < 4; c++) a[k].col[c] = (f32)(q[3] >> (c * 8) & 0xFF);
+            a[k].st[0] = fin(q[0]);
+            a[k].st[1] = fin(q[1]);
+        }
+        m = z23_plane(a, 3, b, 1.0f); /* z >= -w, the program's near plane */
+        for (i = 1; i + 1 < m; i++) {
+            const Z23V *v[3];
+            if (rq + 7 + 4 > ND_QW) return 0;
+            v[0] = &b[0];
+            v[1] = &b[i];
+            v[2] = &b[i + 1];
+            ob[rq][0] = ob[2][0];
+            ob[rq][1] = ob[2][1];
+            ob[rq][2] = 3;
+            ob[rq][3] = 0;
+            for (k = 0; k < 3; k++) {
+                u32 (*o)[4] = ob + rq + 1 + 2 * k, c, r = 0;
+                for (c = 0; c < 4; c++) {
+                    f32 cv = v[k]->col[c];
+                    r |= ((u32)(cv >= 255.0f ? 255 : cv <= 0.0f ? 0 : (s32)cv) & 0xFF) << (c * 8);
+                }
+                o[0][0] = fo(v[k]->x[0]);
+                o[0][1] = fo(v[k]->x[1]);
+                o[0][2] = fo(v[k]->x[2]);
+                o[0][3] = k == 2 ? *fw : 0;
+                o[1][0] = fo(v[k]->st[0]);
+                o[1][1] = fo(v[k]->st[1]);
+                o[1][2] = 0x3F800000u;
+                o[1][3] = r;
+            }
+            rq += 7;
+            ob[0][1]++;
+            kh1_vu1_nd0_cliptris[p4]++;
+        }
+        *fw &= ~0xFFFFu; /* the strip's copy not drawn */
+    }
+    memcpy(ob[rq], mat, 64);
+    ob[0][3] = rq - 2;
+    kh1_vu1_nd0_clipped[p4]++;
+    return rq + 4;
+}
 /* 0.0.45 (natvb3): while nd3_rec is set, nd_23_build keeps each vertex's ST before the scroll and its scroll index (P3's
  * flag; 0 for P2), for kh1_natvb3_learn */
 static int nd3_rec;
@@ -1220,6 +1409,8 @@ static int nd_23(u32 pc, int p3) {
     u32 (*ob)[4], n = 0, tw = 0, why = 0, idle = p3 ? 0x83 : 0x51;
     nd23_built = 0;
     if (pc != 0xd && pc != idle) return 0;
+    fs_note(2 + 2 * (u32)p3, fin(vf[p3 ? 30 : 12][3]));
+    fs_note(3 + 2 * (u32)p3, fin(vf[31][3]));
     ob = kh1_vu1_draw ? nd_out() : nd_buf;
     if (kh1_natvb3 && kh1_natvb && kh1_natvb_map && kh1_vu1_draw && kh1_vu1_natchain == 1 && nc_n && nc_a(e)) {
         /* 0.0.45 (natdraw.h "P2 / P3 entries"): the batch's entry, by its four unpacks' addresses */

@@ -1,0 +1,68 @@
+# di_prof.txt (stage 9 round 3): the Destiny Islands jump for a profile of the room (dh00_03) on the host:
+# KH1_HOST_WARP=runtime/di_start.sav (a save image written by KH1_HOST_SAVEDUMP=runtime/di_start.sav on di_start.txt's
+# whole route).  di_jump.txt's lines to 4,800 (the title, New Game, the Dive's first room, the stick up: room.c
+# jumps once the player walks), then five CIRCLEs (the intro) and gotos round the three islanders
+# (VM 2 (-1412, -2900), VM 3 (-1489, -2333), VM 4 (-2080, -2800); Sora arrives at (-1700, -2630)) to 12,000: he walks
+# from 5,750 to about 6,550 and then stands at (-2092, -2654) to the end (the later gotos no longer move him).
+1250 - waittitle
+2000 CIRCLE
+2002 -
+2200 CIRCLE
+2202 -
+2400 CIRCLE
+2402 -
+2600 CIRCLE
+2602 -
+2800 CIRCLE
+2802 -
+3000 CIRCLE
+3002 -
+3200 CIRCLE
+3202 -
+3400 CIRCLE
+3402 -
+3600 CIRCLE
+3602 -
+3800 CIRCLE
+3802 -
+4000 CIRCLE
+4002 -
+4200 CIRCLE
+4202 -
+4400 CIRCLE
+4402 -
+4600 CIRCLE
+4700 - waitplayer
+4800 - 128 128 128 0
+5300 CIRCLE
+5302 -
+5400 CIRCLE
+5402 -
+5500 CIRCLE
+5502 -
+5600 CIRCLE
+5602 -
+5700 CIRCLE
+5702 -
+5900 - goto -1700 -1900 40
+6200 - goto -2500 -2300 40
+6500 - goto -2600 -3400 40
+6800 - goto -1100 -3400 40
+7100 - goto -900 -2300 40
+7400 - goto -1700 -1900 40
+7700 - goto -2500 -2300 40
+8000 - goto -2600 -3400 40
+8300 - goto -1100 -3400 40
+8600 - goto -900 -2300 40
+8900 - goto -1700 -1900 40
+9200 - goto -2500 -2300 40
+9500 - goto -2600 -3400 40
+9800 - goto -1100 -3400 40
+10100 - goto -900 -2300 40
+10400 - goto -1700 -1900 40
+10700 - goto -2500 -2300 40
+11000 - goto -2600 -3400 40
+11300 - goto -1100 -3400 40
+11600 - goto -900 -2300 40
+11900 - goto -1700 -1900 40
+12000 -

@@ -121,17 +121,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -pthread -o "$W/ppp_render_test"
   "$W/ppp_render_test"
   # stage 9: the port override table's forms (host/ovr/forms.h) against the matching C; the x86 host runs their
-  # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..5) must fail
+  # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..8) must fail
   gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_test" "$ROOT/tests/host/ovr_test.c" -lm
   "$W/ovr_test" 200000 > "$W/ovr.log" || { cat "$W/ovr.log"; exit 1; }
   tail -n 1 "$W/ovr.log"
-  for k in 1 2 3 4 5; do
+  for k in 1 2 3 4 5 6 7 8; do
     gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_break" "$ROOT/tests/host/ovr_test.c" -lm
     if "$W/ovr_break" 50000 > "$W/ovr_break.log"; then echo "ovr_test: KH1_OVR_BREAK=$k not caught"; exit 1; fi
   done
-  echo "ovr_test: the 5 deliberate breaks caught"
+  echo "ovr_test: the 8 deliberate breaks caught"
   # stage 9 round 2: an override that is a copy of the game's C (host/ovr/mdl.c) still has the source's text
-  python3 -I "$ROOT/tools/host/ovrcopy.py" "$ROOT/host/ovr/mdl.c" || exit 1
+  python3 -I "$ROOT/tools/host/ovrcopy.py" "$ROOT/host/ovr/mdl.c" "$ROOT/host/ovr/coll.c" || exit 1
   # session 147: kh1_bytes_same (host/null/bytesame.h) against memcmp, the host's form
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_test" "$ROOT/tests/host/bytesame_test.c"
   "$W/bytesame_test" > "$W/bytesame.log" || { cat "$W/bytesame.log"; exit 1; }
@@ -207,7 +207,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm" "$ROOT/tests/host/ovr_test.c" -lm
     qemu-arm "$W/ovr_arm" 300000 > "$W/ovr_arm.log" || { cat "$W/ovr_arm.log"; exit 1; }
     tail -n 1 "$W/ovr_arm.log"
-    for k in 1 2 3 4 5; do
+    for k in 1 2 3 4 5 6 7 8; do
       arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
           -mfloat-abi=hard -static -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm_break" "$ROOT/tests/host/ovr_test.c" -lm
       if qemu-arm "$W/ovr_arm_break" 50000 > "$W/ovr_arm_break.log"; then echo "ovr_test (ARM): KH1_OVR_BREAK=$k not caught"; exit 1; fi
@@ -223,6 +223,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -o "$W/vu1chain_arm" "$ROOT/tests/host/vu1chain_test.c" -lm
     qemu-arm "$W/vu1chain_arm" > "$W/vu1chain_arm.log" || { cat "$W/vu1chain_arm.log"; exit 1; }
     tail -n 1 "$W/vu1chain_arm.log"
+    # 2026-11-10 (ppp-native): the VU0 builders' ops in NEON (host/port/vu0r_ops.h, vu0r_fast.c) against their plain
+    # form, bit for bit with the Vita's flush-to-zero; without it they must differ
+    for nofz in "" -DKH1_VU0R_OPS_NOFZ; do
+      arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+          -mfloat-abi=hard -static -DKH1_HOST $nofz -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/port" \
+          -o "$W/vu0r_ops_arm" "$ROOT/tests/host/vu0r_ops_test.c" "$ROOT/tests/host/vu0r_ops_fast.c" "$ROOT/host/port/vu0.c" -lm
+      if [ -z "$nofz" ]; then
+        qemu-arm "$W/vu0r_ops_arm" > "$W/vu0r_ops_arm.log" || { cat "$W/vu0r_ops_arm.log"; exit 1; }
+        tail -n 1 "$W/vu0r_ops_arm.log"
+      elif qemu-arm "$W/vu0r_ops_arm" > /dev/null; then echo "vu0r_ops_test (ARM): no flush-to-zero not caught"; exit 1; fi
+    done
     # session 147: the large uploads' NEON compare (host/null/bytesame.h) against memcmp
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST \
         -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_arm" "$ROOT/tests/host/bytesame_test.c"
@@ -241,6 +252,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -I"$ROOT/host/port" -I"$W" -o "$W/vu0r_test" "$ROOT/tests/host/vu0r_test.c" "$ROOT/host/port/vu0.c" -lm
   "$W/vu0r_test" > "$W/vu0r.log" || { cat "$W/vu0r.log"; exit 1; }
   tail -n 1 "$W/vu0r.log"
+  # 2026-11-10 (ppp-native): its ops forced inline (host/port/vu0r_fast.c) against the plain ones
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST \
+      -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/port" -o "$W/vu0r_ops_test" "$ROOT/tests/host/vu0r_ops_test.c" \
+      "$ROOT/tests/host/vu0r_ops_fast.c" "$ROOT/host/port/vu0.c" -lm
+  "$W/vu0r_ops_test" > "$W/vu0r_ops.log" || { cat "$W/vu0r_ops.log"; exit 1; }
+  tail -n 1 "$W/vu0r_ops.log"
   # the GS register file it feeds (host/null/gsregs.c, session 79)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsregs_test" \
       "$ROOT/tests/host/gsregs_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"

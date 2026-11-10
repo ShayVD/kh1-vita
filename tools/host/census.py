@@ -365,7 +365,7 @@ def platform_flags(d, f):
     the ELF into out/gen/vu1_tr.c (never committed); without the ELF the interpreter runs them all."""
     if (d, f) == ("port", "iop.c"):
         return iop_flags()
-    if (d, f) == ("port", "vu0r.c"):
+    if (d, f) in (("port", "vu0r.c"), ("port", "vu0r_fast.c")):
         return vu0r_flags()
     if (d, f) != ("port", "vu1.c"):
         return []

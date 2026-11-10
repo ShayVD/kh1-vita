@@ -388,6 +388,10 @@ static void host_clock_report(void) {
                "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
                kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
                (double)kh1_vu1_nd13_clip_worst);
+        printf("kh1-host: natp0near=%d: batches across the near plane clipped P0 %u (%u triangles) P4 %u (%u), wholly behind "
+               "it dropped P0 %u P4 %u, given to the program P0 %u P4 %u\n", kh1_vu1_nd0_near, kh1_vu1_nd0_clipped[0],
+               kh1_vu1_nd0_cliptris[0], kh1_vu1_nd0_clipped[1], kh1_vu1_nd0_cliptris[1], kh1_vu1_nd0_cull[0],
+               kh1_vu1_nd0_cull[1], kh1_vu1_nd0_back[0], kh1_vu1_nd0_back[1]);
         printf("kh1-host: natvbmap=%d: %u cached P0 / P4 batches, %u misses, %u entries made, %u whose words changed, %u "
                "hits differed from their parse\n", kh1_natvb_map, kh1_natvb0_hits, kh1_natvb0_miss, kh1_natvb0_made,
                kh1_natvb0_stale, kh1_natvb0_bad);
@@ -539,9 +543,15 @@ void kh1_pipes_frame(void);
 const KH1CmdRec *kh1_pipes_recorder(void);
 static void summary(void) {
     kh1_gsq_sync(); /* session 141: the GS side's worker done */
-    if(kh1_pppnative)
-        fprintf(stderr,"kh1-host: PPP native: %u sends, %u batches, %u qwords, %u fallbacks\n",
-                kh1_ppp_sends,kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks);
+    if(kh1_pppnative) {
+        extern int kh1_gs_pppstrip;
+        extern u32 kh1_gs_pppstrip_v, kh1_gs_pppkick_v, kh1_dma_gifbulk_v;
+        extern int kh1_dma_gifbulk;
+        fprintf(stderr,"kh1-host: PPP native: %u sends, %u batches, %u qwords, %u fallbacks; gifbulk=%d: %u vertices of "
+                "several a loop; pppstrip=%d: %u XYZ2 vertices in strips, %u a kick each\n", kh1_ppp_sends,
+                kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks,kh1_dma_gifbulk,kh1_dma_gifbulk_v,
+                kh1_gs_pppstrip, kh1_gs_pppstrip_v, kh1_gs_pppkick_v);
+    }
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
     if (kh1_host_trace >= 5 || kh1_gs_pending_sends || kh1_gs_list_waits)
@@ -798,6 +808,12 @@ void kh1_host_vblank(void) {
         kh1_gsq_flush();
     } else if (gsq_check)
         gsq_frame(frames);
+    {
+        extern int kh1_vu0r_check;
+        extern u32 kh1_vu0r_digest;
+        if (kh1_vu0r_check && frames % kh1_vu0r_check == 0)
+            printf("kh1-host: vu0r digest frame %lu: %08x\n", (unsigned long)frames, kh1_vu0r_digest);
+    }
     prof_frame();
     vu1_census(frames);
     kh1_null_iop_frame();
@@ -962,6 +978,25 @@ int main(int argc, char **argv) {
             extern int kh1_vu0r_on;
             kh1_vu0r_on = (int)strtol(getenv("KH1_HOST_VU0R"), 0, 0);
         }
+        if (getenv("KH1_HOST_GIFBULK")) { /* 2026-11-10: config gifbulk= (dmawalk.c) */
+            extern int kh1_dma_gifbulk;
+            kh1_dma_gifbulk = atoi(getenv("KH1_HOST_GIFBULK"));
+        }
+        if (getenv("KH1_HOST_PPPSTRIP")) { /* 2026-11-10: config pppstrip= (gsregs.c) */
+            extern int kh1_gs_pppstrip;
+            kh1_gs_pppstrip = atoi(getenv("KH1_HOST_PPPSTRIP"));
+        }
+        if (getenv("KH1_HOST_VU0RCHECK")) { /* 2026-11-10: the builders' output digest every N frames (vu0r.c) */
+            extern int kh1_vu0r_check;
+            extern void (*kh1_ppp_hash)(const void *p, u32 n);
+            void kh1_vu0r_hash(const void *p, u32 n);
+            kh1_vu0r_check = atoi(getenv("KH1_HOST_VU0RCHECK"));
+            if (kh1_vu0r_check) kh1_ppp_hash = kh1_vu0r_hash;
+        }
+        if (getenv("KH1_HOST_VU0RFAST")) { /* 2026-11-10: config vu0rfast= (host/port/vu0r_fast.c) */
+            extern int kh1_vu0r_fast;
+            kh1_vu0r_fast = atoi(getenv("KH1_HOST_VU0RFAST"));
+        }
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;
@@ -1033,6 +1068,8 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
+        if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
+        if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
