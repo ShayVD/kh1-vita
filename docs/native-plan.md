@@ -3792,6 +3792,8 @@ frames=13400 shot=13250,1,1`).** Pictures a second from the watchdog's `shown`, 
   the view, no beam, Goofy's and Cid's textures right, one set of bubbles. Faults 1-3 are Vita3K's here (its depth
   clamp and the GPU's own differ; not looked into further), so the Vita build's default is `natp0near=0` (0.0.918); in Vita3K,
   set `natp0near=7` to get the right picture.
+- **0.0.918 on the Vita** (after a Vita restart; the runs before it stalled at frame 4 with 0.0.917 too): to 10,500
+  with the default, the log's `natp0near=0`, the walk (8,000-10,000) 18.8 pictures a second (one run).
 
 *Checked on the host:* vu1chain_test places 20,000 random boxes (0 wrong) and clips 5,000 random strips with nd0_clip
 (each new record's vertices in front of the plane, the strip's flags cleared exactly where a vertex is behind, the
