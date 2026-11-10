@@ -247,4 +247,5 @@ static __inline__ void vu_qmfc2(u64 *lo, u64 *hi, int n) {
     *hi = WQ(PlatVu0Bits(VF(n)[2]), PlatVu0Bits(VF(n)[3]));
 }
 
+#include "vu0r_mat.h"
 #endif

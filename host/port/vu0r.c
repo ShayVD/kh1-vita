@@ -34,6 +34,8 @@ void PlatDmaPutGifTadr(u32 v);
 /* the builders, in kh1_vu0r_on's bit order */
 static const char *const vu0r_names[7] = {"ab0e0", "ae010", "afac0", "b1ab8", "b3870", "b6910", "b8198"};
 int kh1_vu0r_on = 0xff; /* bit 7: func_001aa1f8, the 16 x 16 image loads */
+int kh1_vu0r_mat = 1;
+u32 kh1_vu0r_mat_native, kh1_vu0r_mat_fallback;
 u32 kh1_vu0r_calls[7];
 u32 kh1_vu0r_bytes[7]; /* the packet bytes each one wrote */
 u32 kh1_vu0r_gif;      /* channel 2 sends started by register */
@@ -230,7 +232,7 @@ s32 func_001aa1f8(s32 src, u8 n, u16 dbp, s32 sync) {
 
 /* The log's line: each builder's calls and packet KiB since the last line ("-" when switched off). */
 int kh1_vu0r_line(char *buf, int n) {
-    static u32 c0[7], b0[7], g0, i0, n0, f0, q0;
+    static u32 c0[7], b0[7], g0, i0, n0, f0, q0, mn0, mf0;
     int i, k;
     k = snprintf(buf, n, "vu0r=0x%02x%s:", kh1_vu0r_on,
 #ifdef KH1_VU0R_TR
@@ -254,5 +256,10 @@ int kh1_vu0r_line(char *buf, int n) {
     g0 = kh1_vu0r_gif;
     i0 = kh1_vu0r_img_calls;
     n0 = kh1_vu0r_img_n;
+    if (k < n)
+        k += snprintf(buf + k, n - k, "; vu0rmat=%d: %u NEON transforms, %u scalar transforms",
+                      kh1_vu0r_mat,kh1_vu0r_mat_native-mn0,kh1_vu0r_mat_fallback-mf0);
+    mn0=kh1_vu0r_mat_native;
+    mf0=kh1_vu0r_mat_fallback;
     return k;
 }

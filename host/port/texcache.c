@@ -13,6 +13,56 @@ void *malloc(__SIZE_TYPE__);
 void free(void *);
 
 #define SCRATCH (1u << 20)
+u32 kh1_texcache_capacity=256;
+int kh1_texcache_indexed=1;
+static u32 hint_of(u32 lo,u32 hi) { return (lo*2654435761u ^ hi*0x85EBCA6Bu)>>24; }
+
+static void index_remove(KH1TexCache *c,KH1TexSlot *s) {
+    u32 i=(u32)(s-c->slot);
+    u16 *link=&c->layout_head[hint_of(s->lo,s->hi)];
+    while(*link && *link!=i+1)link=&c->layout_next[*link-1];
+    if(*link)*link=c->layout_next[i];
+    c->layout_next[i]=0;
+}
+static void index_insert(KH1TexCache *c,KH1TexSlot *s) {
+    u32 i=(u32)(s-c->slot);
+    u16 *link=&c->layout_head[hint_of(s->lo,s->hi)];
+    while(*link && *link<i+1)link=&c->layout_next[*link-1];
+    c->layout_next[i]=*link;*link=(u16)(i+1);
+}
+typedef struct {
+    u16 slots[KH1_TEXCACHE_SLOTS];
+    u32 n,pivot,start,limit;
+    int indexed;
+} Layout;
+static void layout_find(KH1TexCache *c,u32 lo,u32 hi,u32 start,Layout *out) {
+    u32 node,visits=0,kh=hi|0x80000000u;
+    int pivot_found=0;
+    out->indexed=kh1_texcache_indexed;out->n=0;out->pivot=0;
+    out->start=start;out->limit=c->capacity;
+    if(!out->indexed)return;
+    for(node=c->layout_head[hint_of(lo,hi)];node;node=c->layout_next[node-1]) {
+        u32 i=node-1;
+        visits++;
+        if(c->klo[i]!=lo || c->khi[i]!=kh)continue;
+        if(!pivot_found && i>=start) {out->pivot=out->n;pivot_found=1;}
+        out->slots[out->n++]=(u16)i;
+    }
+    c->index_searches++;c->index_visits+=visits;c->index_candidates+=out->n;
+    if(visits>c->index_max_chain)c->index_max_chain=visits;
+}
+/* Indexed candidates are the same slot sequence as the legacy circular scan,
+ * filtered by layout. Reusing it must not merge animated versions or change
+ * stamp/version/signature/raw/texel validation precedence. */
+static __inline__ u32 layout_count(const Layout *l) { return l->indexed?l->n:l->limit; }
+static __inline__ u32 layout_slot(const Layout *l,u32 j) {
+    if(l->indexed) {
+        u32 k=j+l->pivot;
+        if(k>=l->n)k-=l->n;
+        return l->slots[k];
+    }
+    return (j+l->start)&(l->limit-1);
+}
 
 static u32 fnv(const u32 *t, u32 n) {
     u32 h = 2166136261u, i;
@@ -26,6 +76,7 @@ int kh1_texcache_init(KH1TexCache *c) {
     memset(c, 0, sizeof *c);
     c->scratch = malloc(SCRATCH * 4);
     c->frame = 1;
+    c->capacity=kh1_texcache_capacity==128?128:256;
     return c->scratch ? 0 : -1;
 }
 
@@ -53,7 +104,9 @@ static void gone(KH1TexCache *c, const KH1TexSlot *s, int for_slot) {
     else c->evict_budget++;
 }
 static void drop(KH1TexCache *c, KH1TexSlot *s) {
+    index_remove(c,s);
     c->texels -= s->n;
+    c->entries--;
     free(s->tex);
     free(s->raw);
     memset(s, 0, sizeof *s);
@@ -64,7 +117,7 @@ static void drop(KH1TexCache *c, KH1TexSlot *s) {
 static KH1TexSlot *lru(KH1TexCache *c) {
     KH1TexSlot *best = 0;
     u32 i;
-    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++) {
+    for (i = 0; i < c->capacity; i++) {
         KH1TexSlot *s = &c->slot[i];
         if (s->n && s->frame != c->frame && (!best || s->use < best->use)) best = s;
     }
@@ -82,8 +135,8 @@ static KH1TexSlot *take(KH1TexCache *c, u32 n) {
         gone(c, s, 0);
         drop(c, s);
     }
-    for (i = 0; i < KH1_TEXCACHE_SLOTS && c->slot[i].n; i++) ;
-    if (i < KH1_TEXCACHE_SLOTS) s = &c->slot[i];
+    for (i = 0; i < c->capacity && c->slot[i].n; i++) ;
+    if (i < c->capacity) s = &c->slot[i];
     else if ((s = lru(c)) != 0) {
         gone(c, s, 1);
         drop(c, s);
@@ -127,7 +180,6 @@ static u32 tc_t;
             tc_t = t_;                                                                                                   \
         }                                                                                                                \
     } while (0)
-static u32 hint_of(u32 lo, u32 hi) { return (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 24; }
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                                int *decoded);
 const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
@@ -152,13 +204,14 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
         }
     }
     t = texcache_get(c, lo, hi, stamp, target, read, ctx, decoded);
-    if (t && c->last >= 0) c->hint[h] = (u8)(c->last + 1);
+    if (t && c->last >= 0) c->hint[h] = (u16)(c->last + 1);
     return t;
 }
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                                int *decoded) {
     u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, j, k0, kh, nraw, ver, sig[2], has_sig = 0;
     KH1TexSlot *s;
+    Layout layout;
     *decoded = 0;
     c->last = -1;
     hi &= 3; /* lo is TBP0, TBW, PSM, TW and TH's low bits; hi's low 2 are TH's high ones */
@@ -178,8 +231,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
         return 0;
     }
     n = 1u << tw << th;
-    for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
-        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+    layout_find(c,lo,hi,k0,&layout);
+    for (j = 0; j < layout_count(&layout); j++) {
+        s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->stamp == stamp) {
             s->frame = c->frame;
@@ -193,8 +247,8 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     TC_CHARGE(1);
     /* 2026-11-03: no store has reached the pages since an entry of this layout was seen: its bytes are theirs */
     ver = c->ver ? c->ver(lo, hi) : 0;
-    for (j = 0; ver && j < KH1_TEXCACHE_SLOTS; j++) {
-        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+    for (j = 0; ver && j < layout_count(&layout); j++) {
+        s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->ver == ver) {
             if (c->ver_check && s->nraw && c->raw && (c->rawbuf || (c->rawbuf = malloc(KH1_TEXCACHE_RAW * 4)) != 0) &&
@@ -213,8 +267,8 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     TC_CHARGE(2);
     /* 2026-11-03: the blocks' hashes, when an entry of this layout last saw the same ones */
     if (c->sig && (has_sig = c->sig(lo, hi, sig)) != 0)
-        for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
-            s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+        for (j = 0; j < layout_count(&layout); j++) {
+            s = &c->slot[i = layout_slot(&layout,j)];
             if (c->klo[i] != lo || c->khi[i] != kh) continue;
             if (s->n && s->lo == lo && s->hi == hi && s->has_sig && s->sig[0] == sig[0] && s->sig[1] == sig[1]) {
                 if (c->ver_check && s->nraw && c->raw && (c->rawbuf || (c->rawbuf = malloc(KH1_TEXCACHE_RAW * 4)) != 0) &&
@@ -236,8 +290,8 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     /* session 142: the pages' raw words, when an entry of this layout last saw the same ones; 2026-11-03: compared
      * where they lie when the caller can (c->same), copied only for an entry that keeps them */
     nraw = 0;
-    for (j = 0; c->same && j < KH1_TEXCACHE_SLOTS; j++) {
-        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+    for (j = 0; c->same && j < layout_count(&layout); j++) {
+        s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->nraw && c->same(lo, hi, s->raw, s->nraw)) {
             s->stamp = stamp;
@@ -254,8 +308,8 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     }
     if (c->raw && (c->rawbuf || (c->rawbuf = malloc(KH1_TEXCACHE_RAW * 4)) != 0))
         nraw = c->raw(lo, hi, c->rawbuf, KH1_TEXCACHE_RAW);
-    for (j = 0; !c->same && nraw && j < KH1_TEXCACHE_SLOTS; j++) {
-        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+    for (j = 0; !c->same && nraw && j < layout_count(&layout); j++) {
+        s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->nraw == nraw && kh1_bytes_same(s->raw, c->rawbuf, nraw * 4)) {
             s->stamp = stamp;
@@ -274,8 +328,8 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     read(lo, hi, c->scratch, ctx);
     h = fnv(c->scratch, n);
     c->hashed += n;
-    for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
-        s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+    for (j = 0; j < layout_count(&layout); j++) {
+        s = &c->slot[i = layout_slot(&layout,j)];
         if (c->klo[i] != lo || c->khi[i] != kh) continue;
         if (s->n && s->lo == lo && s->hi == hi && s->hash == h && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
             s->stamp = stamp; /* the bytes are back: the new stamp is this entry's */
@@ -296,11 +350,13 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             if (c->gone[g][2] == h && c->gone[g][0] == lo && c->gone[g][1] == hi) break;
         if (g < ng) c->redecodes++;
         else
-            for (j = 0; j < KH1_TEXCACHE_SLOTS; j++)
-                if (c->klo[j] == lo && c->khi[j] == kh) {
+            for (j = 0; j < layout_count(&layout); j++) {
+                i=layout_slot(&layout,j);
+                if (c->klo[i] == lo && c->khi[i] == kh) {
                     c->changed++;
                     break;
                 }
+            }
     }
     s = take(c, n);
     if (!s) {
@@ -322,6 +378,9 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     memcpy(s->tex, c->scratch, n * 4);
     keep_raw(s, c->rawbuf, nraw);
     c->texels += n;
+    c->entries++;
+    if(c->entries>c->peak_entries)c->peak_entries=c->entries;
+    index_insert(c,s);
     c->decodes++;
     c->decoded += n;
     *decoded = 1;

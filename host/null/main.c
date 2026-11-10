@@ -111,6 +111,7 @@
 #include "platform/natdraw.h"
 #include "platform/natgrid.h"
 #include "platform/texcache.h"
+#include "platform/vu0r_native.h"
 #include "common.h"
 #include "dmawalk.h" /* 2026-11-09: the walk by kind (host_clock_report) */
 const KH1TexCache *kh1_pipes_texcache_if(void);
@@ -725,7 +726,7 @@ void kh1_host_vblank(void) {
     if (kh1_dma_vu1 && frames % 300 == 0) vu1_line();
     if (frames % 300 == 0) { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls (host/port/vu0r.c) */
         int kh1_vu0r_line(char *buf, int n);
-        char b[320];
+        char b[512];
         kh1_vu0r_line(b, sizeof b);
         printf("kh1-host: frame %lu: %s\n", frames, b);
     }
@@ -888,6 +889,14 @@ int main(int argc, char **argv) {
             if (kh1_ovr_env) kh1_ovr_env();
         }
         kh1_dma_quiet = getenv("KH1_HOST_QUIET") != 0; /* session 135: no send lines, as on the Vita */
+        if(getenv("KH1_HOST_TEXSLOTS")) {
+            u32 count=strtoul(getenv("KH1_HOST_TEXSLOTS"),0,0);
+            if(count==128 || count==256)kh1_texcache_capacity=count;
+        }
+        if(getenv("KH1_HOST_TEXINDEX"))kh1_texcache_indexed=atoi(getenv("KH1_HOST_TEXINDEX"))!=0;
+        printf("kh1-host: texslots=%u texindex=%d\n",kh1_texcache_capacity,kh1_texcache_indexed);
+        if(getenv("KH1_HOST_VU0RMAT"))kh1_vu0r_mat=atoi(getenv("KH1_HOST_VU0RMAT"))!=0;
+        printf("kh1-host: vu0rmat=%d\n",kh1_vu0r_mat);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
             extern int kh1_skip_scenes;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
