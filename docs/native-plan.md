@@ -1037,6 +1037,40 @@ motion apart), so the old base was never wrong on the Vita's GPU: the stray tria
 is kept because it draws right in both (and keeps the indices small). The joins: 927 K joined runs over the run with
 natvbrel=1 (2,004 refused for distance), 931 K with natvbrel=0.
 
+**The picture check (2026-11-08): not the default yet.** Vita3K, VPK 0.0.28 (main 62770d1 with the default flipped,
+not shipped) and 0.0.27, `vu1=1 renderer=native wide=1 pad=dive_en.txt`, screen captures of the Vita3K window at
+frames ~3,500-10,200 (vitaGL's `shot=` PPMs still read back black in Vita3K). With natvb13=0 Sora and the Dive look
+right. With natvb13=2 the 3D picture is wrecked wherever P13 draws, from the first P13 scene on (~3,500, Sora's
+close-up: screen-sized stray triangles in flat colours, Sora gone; the same at 3,750-3,950, 6,800-7,500 and the
+fights); dialogue-only scenes without P13 (9,400) are clean. Five-way bisect at frame ~3,780 (one run each):
+
+| run | picture |
+|---|---|
+| natvb13=0 (and with natskin=1, the ring's GPU skinning) | right |
+| natvb13=1 (one-bone runs as plain 32-byte P18 entries) | wrecked |
+| natvb13=2, natvb13=3, 0.0.27 with natvb13=2 | wrecked |
+| natvb13=2 with **natvbjoin=0** | **right** |
+| natvb13=2 with attrcache=0, or natvbbulk=0 | wrecked |
+
+So the fault is in **joined cached P13 draws** as the vitaGL renderer (host/vita/vitagl.c) draws them, not in the
+four-bone shader or the skinned vertex forms (natvb13=1 has neither and breaks the same way), and not new since 0.0.27.
+The host's gxmcheck pictures (gxm.c + gxm_mock, above) never showed it: that path draws the same joined commands
+correctly, so whatever differs is on the vitaGL side or in timing the host does not have (e.g. a joined draw's 32-bit
+indices are made from the entry's 16-bit ones on the GPU thread while P13 entries are still being made and evicted
+every window; P18's joins, whose entries settle early, look right). natvbcheck=1 checked 0 indices here (its check
+does not reach this path). The 0.0.27 hardware A/B compared only non-black pixel counts, which garbage triangles also
+pass, so whether the Vita shows the same is **not known**: two hardware runs with `shot=` were tried (VPK 0.0.28,
+natvb13=2 then 0); the app launched both times, then the Vita stopped answering vitacompanion and no log came back
+(hw_run put the files back), so the Vita needs a look / restart before the next run.
+
+**Next**: (1) a Vita run with natvb13=2 watched by eye (or `shot=` if it reads back on hardware) to see whether the
+hardware shows the stray triangles; (2) find why vitagl.c's joined cached draws go wrong for P13 (dump one joined P13
+draw's indices, matrix range and the entry offsets it reads on the GPU thread and compare with what the entries hold
+when the GPU draws it; try a joined draw of P13 entries that were made a frame or more earlier only); (3) only then
+make natvb13=2 the default. natvb13=2 with natvbjoin=0 draws right but gives up every cached join (P18's too, and
+P13's draw count rises as natvb13=1's did, ~1.8x), so it is not a substitute. The 15 pixels at 6,999 (host, above)
+were not looked at again: they may be the same join fault in a milder form, and should be rechecked after it is fixed.
+
 **To A/B on the Vita** (hw_run.sh, `renderer=native pad=dive_en.txt frames=11600`, `natvb13=0` then `natvb13=2`; then
 `natvb13=3` if 2 gains): the windows with P13, Dive 3,200-4,100 and 6,700-7,600 and the fights 8,900-10,200. Read the
 `vu1 programs` P13 time and the game thread's line (expected: P13 ~600 ms a 2 s window -> ~250, the game thread
@@ -1052,7 +1086,8 @@ form). natskin should stay 0 (with natvb13=2 a miss hands over natskin's payload
   *P12 done (0.0.34, config `natp12=1`, host `KH1_HOST_NATP12`)*: `nd_12` computes each vertex's lit colour on the CPU
   in the program's own order, bit-exact against `tr_12` over 352,976 vertices. It hands the run over as P11's payload,
   with that colour per vertex (`KH1_NAT_VCOL`), and the GPU clips the guard band P12 culls (docs/native-renderer.md
-  "P12"). The lighting has not moved into the shader yet: these runs are parsed every frame, with no natvb entry.
+  "P12"). *0.0.42 (`natvb12=1`)*: the lighting is in the vertex shader and P12's runs are natvb entries
+  (docs/native-renderer.md "P12's lit entries"); a draw with a negative light colour is still parsed every frame.
 - **P15-P17 (full clipping)**: the same records as P11 / P12 / P13 with the VU's clipper; the GPU's clipping
   replaces it, as it did for P0.
   *P15 done (0.0.24, config `natp15=1`, host `KH1_HOST_NATP15`)*: nd_18 hands it over as P11's payload (entered and
@@ -1769,9 +1804,13 @@ vb_join, nat_join, natvb's entries, renderer A, P0 / natgrid and the GS worker f
 - **Vita check mode** (0.0.48, `natbjoin=2`, the same route as the A/B below): **93,007 chains compared, 0 differed**;
   0 bad DMA sends, frame 10,100 reached.
 - **Host check mode** (gxmcheck binary, en.iso, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE, natvb13=2;
-  `KH1_HOST_NATBJOIN=2`), dive_en.txt to 11,600 and shop_en.txt (Traverse Town from ~7,820) to 14,000: running.
+  `KH1_HOST_NATBJOIN=2`), dive_en.txt to 11,600 and shop_en.txt (Traverse Town from ~7,820) to 14,000: **54,070 and 156,517 chains compared, 0
+  differed** (the counts print only with `KH1_HOST_CLOCK=1`).
 - **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same set-up), natbjoin 0 against 1: dive_en.txt
-  to 4,000 and shop_en.txt to 9,600: running.
+  to 4,000 and shop_en.txt to 9,600: **identical**, 16 and 38 frames (display and 3D target each). With natbjoin=1
+  the TT run drew 80,257 chains (658,804 packets) in 194,997 draws, 13,527 entries made. A first natbjoin=1 TT run went
+  off the route in the menus at frame ~2,249 (before any natone chain; the check run with natbjoin=2 kept to it) and was
+  run again: the host is not always the same from run to run there.
 - **port_selftest.sh:** passes (dmawalk_test, vu1one_test, cmdbuf_test). Its memory-card step (ps2mc_test / mc_test)
   fails on main as well and was left out of that run.
 
@@ -1996,6 +2035,858 @@ why). The GS worker and the GPU thread get the same ops as before (phase 2's wor
 - **One worker op a cell.** The cell's DIRECTs and payloads in one queue op, so the GS worker's texture lookups and
   CLUT loads for the cell's TEX0 values can be skipped when they repeat what the cell set last time.
 - **Draws per texture run.** Drawn from GPU memory, which is where the GPU thread's ~20 us a draw goes.
+
+### Stage 6, phase 4: the opaque cells grouped by texture state (0.0.44, config.txt `natgridsort=1`, host `KH1_HOST_NATGRIDSORT`)
+
+**Why.** The 0.0.43 Vita log, Destiny Islands (`dh00_03`), a 2 s window at 9.4 pictures/s (19 pictures):
+- the GPU thread was busy 1,997 ms (the recording 1,966);
+- the GS worker was busy 1,752 ms;
+- the game thread was busy 1,654 ms;
+- the GPU itself waited 0 ms: the limit is the CPU's recording and submission, not the GPU.
+
+Per picture the map sends ~1,350 opaque batches, ~390 translucent ones and ~950 texture packets, so vitaGL gets ~900
+draws a picture at ~21 us of CPU each. No VU1 program is translated there: P0, P1, P2, P3, P4, P10, P11 and P18 are
+all native.
+
+`tools/vu/amesh_survey.py --regs` on the user's `dh00_03.bin` (counts only):
+- mesh A's 740 texture packets are only `TEX0_2` + `CLAMP_2`: no image, no other register;
+- they hold 45 distinct TEX0_2 values (24 CLAMP_2);
+- the map's images come from elsewhere (the far meshes' packets and the room's upload).
+
+So the order of the opaque batches decides only which TEX0 / CLAMP each is drawn in, and how many draws that takes.
+
+**What it does** (host/port/natgrid.c `kh1_natgrid_flush`; natgrid.h):
+- **Holding.** With natgrid=2 and natgridsort=1, a replayed cell of the opaque chain (P0's) is not handed on but held.
+  Each batch is held with the texture packet whose state it is drawn in: the last DIRECT before it, or the chain's
+  state before any.
+- **When it is handed on.** dmawalk.c calls the flush:
+  - at the chain's end;
+  - before it walks anything else of the chain: a cell not replayed (before its recording starts, which would take
+    the flush's DIRECTs), or a TTE tag's words;
+  - also on a cache reset.
+- **How it is handed on.** One group per distinct DIRECT (the same words), in the order of each group's first batch,
+  with the last batch's group last. For each group:
+  - its DIRECT once (none for the state-before group);
+  - its batches as one run (`kh1_vu1_grid_draw_run`: one payload, one PATH1 mark), ordered by their natvbmap entries'
+    addresses, so the GPU thread's joins (vb_join with natvbrel: no entry before the draw's first) can take them as
+    one draw.
+- **What the chain leaves is as before:**
+  - the last DIRECT is handed on again if the last group's was another, so the GS state is the same;
+  - qw48.y is the last batch's tw;
+  - the TOPS parity is the same, from the same number of batches.
+
+**Why the picture should not change.** Mesh A is opaque (ALPHA_2 with ABE off), depth-tested GEQUAL with Z writes, and
+each batch keeps its own TEX0 / CLAMP. Only two surfaces at the same depth (a decal laid on a floor or wall within the
+same opaque layer) can show the new order: GEQUAL lets the later one win a tie. The game itself reorders these cells
+front to back when `D_002BC0A8.flags_3.b2` (renderer-spec 4.14), which suggests the maps do not rely on the cells'
+order, but the batch order inside a cell can change here too. `natgridsort=0` puts the game's order back.
+
+**Checked** (host): tests/host/natgrid_test.c, 600 random chains (2-39 cells, 1-6 states, cells starting with batches
+in the state before them), recorded through natgrid's recording calls and replayed with natgridsort 0 and 1 (also with
+a flush half-way):
+- every batch is handed on once, in the reference's GS state;
+- the state the chain leaves and qw48.y are the reference's;
+- PATH1's marks match the runs;
+- each group's batches are in address order;
+- a state's DIRECT is handed on once a flush: 21,643 of 23,629 DIRECTs left out;
+- two deliberate breaks (no final DIRECT; two different DIRECTs grouped) both fail it.
+
+**Not checked:**
+- the host's GPU picture hashes on the Dive route (`KH1_HOST_GXM_HASH=1`, natgridsort 0 against 1), which would show a
+  coplanar tie: not run (hours on the host);
+- the Vita.
+
+**What to look at in the 0.0.44 log.** The `natgridsort=` line: flushes, batches handed on and texture states. In
+Destiny Islands expect ~1,350 batches a picture in a few dozen states, against ~950 texture packets before. Then
+compare with 0.0.43:
+- the `gpu ops: ... draw N ms (M)` count and the 3D pass's draws;
+- `recording: N ms on the gpu thread`, its `joins`, `batcher and new commands`;
+- the `natvbjoin=` line's joins;
+- the pictures a window.
+
+### Stage 6, phase 3: P2 / P3 cached, fog and scroll in the vertex shader (0.0.45, config.txt `natvb3=1`, host `KH1_HOST_NATVB3`)
+
+**The 0.0.44 log** (the user's run, title to the Dive's door and the Destiny Islands room `dh00_03`).
+- **Phase 4 worked, with no glitches.** In the Dive's rooms the opaque chain went from 2,400 texture packets a window to
+  420 texture states (60 flushes, ~7 states a picture), and those rooms hold 30 pictures/s.
+- **Destiny Islands still runs 11-16 pictures/s** (~32 pictures a 2 s window), with all three threads full:
+
+| thread | busy | where |
+|---|---|---|
+| game (core 0) | ~1.75 s | DMA walks ~1.13 s (renderer B's mesh 310 ms, P3's grid 283 ms of which P3's parse 250, P0's grid 193), the game's code ~0.82 s |
+| GS worker (core 1) | ~1.92 s | texture lookups ~0.70 s (the cache's get 671 ms, ~140 us a lookup), `w_block` 582 ms (~2.1 M image qwords, nearly all the same bytes), `w_native_dir` 551 ms (~24 K payloads, ~10 K of them P3's), `w_gpu_frame` 307 ms |
+| GPU thread (core 2) | ~1.6 s | `r_frame` 1,120 ms (the submit: draws 238, transfers 366 of which 37 texture uploads 184 ms), `r_nat_dir` 329, `nt_mark` 227 |
+
+- **Thirty pictures a second needs every thread under ~1 s a window:** about 45 % off each. No single change does that.
+  This phase takes P3's part of all three; the GS worker's texture lookups and image stream are next.
+- **The hitch after the console's sleep** (at the Dive's door) was the log: after the resume each write to ux0: took
+  0.13-0.75 s (`log: 3 writes, 406 / 891 / 1,167 / 2,238 ms`), and the game thread's own line every 60 frames waited
+  behind the watchdog's on the same file (slowest frames 385-528 ms). 0.0.45 writes the log from a thread of its own
+  (host/vita/log_async.c, `logasync=1`).
+- natvb's arena was full in that room (8,192 of 8,192 entries, 16.3 of 16 MiB): 0.0.45 allows 12,288 entries
+  (`natvbmb=` still sets the GPU memory).
+
+**What 0.0.45 does** (natdraw.h "P2 / P3 entries", vu1_draw.h nd_23, natdraw.c `kh1_natvb3_*`):
+- **Why P2 / P3 were parsed every frame.** Their vertices change with the camera: F = A + B / w per vertex (A vf12.w
+  for P2, vf30.w for P3; B vf31.w), and P3 adds a row of its scroll table (qw 16-31, the game's per-frame UV offsets)
+  to ST by a flag in ST's fourth half-word. natvbmap's P0 entries keep F and ST fixed, so P2 / P3 had none.
+- **The map form.** An entry keeps P0's vertex (KH1GpuVert: position, colour scaled by vf27, ST before the scroll, q 1)
+  with the scroll index in `pad[1]` and no F, its two triangle lists (P0's rule) and its positions' bounds. A hit's
+  payload is program `KH1_NAT_MAP_PROG` (3) with 6 matrices: u_m[0-3] the batch's matrix (P0's), u_m[4] (A, B, 0, 0),
+  u_m[5] 0, u_m[5 + k] the scroll table's row k. The map vertex shaders (vertex.h `KH1_VERT_MAP`, 7 variants, compiled
+  on their own: natvb3 is off without them) make F = floor(clamp(A + B / w, 0, 255)) from the clip w and add
+  u_m[5 + si].xy to ST. The GPU thread folds only the first matrix (`kh1_nat_fold_map`); the stubs go through P0's
+  path as cmdbuf.c's vertex kind 4 (skin 4), so an op's batches join one draw a list, and consecutive P2 / P3 payloads
+  with the same rows join one op.
+- **What still takes the CPU's path:** a batch whose bounds are not wholly inside the program's z planes with w > 0
+  this frame (`nd3_box_in`, the corners with a 1 / 4096 margin: nd_23_build's clipper or the program's hand-back then
+  does what it did), a batch with a scroll flag past 16 (never kept; 0x11 is the program's own hand-back), and the
+  first two sightings.
+
+**Checked (host).**
+- `tests/host/vu1p23vb_test.c`: 3,000 random P2 / P3 batches (3-40 vertices, every flag-word kind, V2-16 / V4-16 ST,
+  USN or not, scroll flags 0-16 and a few past, positions some of whose batches cross a z plane), the CPU's path
+  against natvb3's three passes (the fog and scroll changed before the third). Every batch whose bounds are inside hits
+  and every other does not; a hit's triangles, read from the entry with the shader's arithmetic, have the reference's
+  positions, colours and ST bit for bit and its F (0 one level off); registers, qw48 and tpc as the reference left
+  them; check mode finds nothing, and finds each of 420 flipped entry vertices.
+- `shadergen_test`: the map variants run in the interpreter (1,800 cases) give the same F and scrolled ST and read no
+  fog input; the generator with the scroll row one off (a planted break) fails it.
+- The rest of the suite passes but the five tests that already failed before (vu1feed, gsimage, flare, storeread, pad).
+
+**What to look at in the 0.0.45 log** (Destiny Islands against 0.0.44): the `natvb3=` line (batches from entries,
+entries made, batches outside the z planes); `vu1 programs: P3` and `grid chains ... P3` on the game thread;
+`w_native_dir` on the GS worker; `r_nat_dir`, `nt_mark` and the 3D pass's draws on the GPU thread; the pictures a
+window. If anything on the map's translucent layer (water, foliage, fog) looks wrong, `natvb3=0` puts the CPU's path
+back.
+
+### The 0.0.45 log, and 0.0.46: fixes, the Destiny Islands start, the next targets measured
+
+**The 0.0.45 log.**
+- **natvb3 works:** in the Dive's rooms and `dh00_03` P2 / P3 batches come from entries (6,222 in a Destiny Islands
+  window), P3's game-thread time per batch fell ~25 -> ~18 us, and no glitches were seen.
+- **Bug 1, `logasync=1: no writer thread`:** the thread's priority was `0x10000100 + 0xB0`, but that base is the default
+  priority (0xA0) and the offset relative, so 0x150 was out of range. The hitch after the console's sleep came back
+  (two windows at 4-7 pictures/s, the log 1.2-3.1 s a window). 0.0.46 uses `+ 0x10` (0xB0) and logs a failure's code.
+- **Bug 2 (a limit, not wrong output):** 3,301 of ~9,500 found P2 / P3 entries a window were drawn by the CPU because
+  their box failed the z planes' test even where no vertex did. 0.0.46 tests the batch's own positions then
+  (`nd3_verts_in`, nd_23_build's arithmetic exactly) before giving it back; the `natvb3=` line counts those hits.
+- **Destiny Islands still 10-21 pictures/s,** but the windows are not comparable run to run: the user stood elsewhere
+  (P0's grid 1,209 batches a picture against 418 in the 0.0.44 run). Hence the start below.
+- **The next targets, what the log shows:**
+  - GS worker: texture lookups 382 ms a window (the cache's get 344, ~45 us a lookup that misses the hint, against
+    ~140 us in 0.0.44); the image stream `w_block` ~570 ms (2.3 M image qwords, nearly all the same bytes:
+    "other same bytes" ~20 MB in 249 ms, from kept blocks ~19 MB in 98 ms).
+  - GPU thread: ~14,200 draws a window at ~24 us each in vitaGL (`draw 300 ms`, the parts' `draws 337`). ~360 a picture
+    are P3's: the layer's texture alternates between cells and it is translucent, so it cannot be grouped as phase 4
+    did. vitaGL patches the vertex program and rebuilds the attribute descriptors on every draw (built without
+    `HAVE_VERTEX_LAYOUT_CACHE`), copies the whole uniform buffer (u_m[128], ~2 KiB) on each draw with a changed
+    uniform (~8,000 a window), and its `glDrawElementsBaseVertex` does not apply the base, so a stream cannot be
+    moved without a fork change.
+
+**0.0.46.**
+- The two fixes above.
+- **The menu's Debug tab, "Destiny Islands: debug choice scenario"** (`distart=1`, from the next boot; the tab's
+  Restart game applies it): the boot plays `tests/host/pads/di_start.txt` (embedded as host/vita/di_start.h,
+  tools/vita/embed_pad.py; the selftest checks they agree): `dive_en.txt`'s route with waittitle / waitplayer, the
+  SHIELD given up instead of the staff (its pedestal at (-500, -300), the staff's mirrored), up to the islanders' room
+  (~29,000 frames, real time), then pad.c's new `end` line gives the Vita's controls back. The same route each run, so
+  the room's windows compare. Not checked on a disc: the host has no PT-BR build, and the PT-BR disc is the English
+  one with its text changed, so the route's places are dive_en.txt's.
+- **attrfast=1:** when only a cached draw's vertex offset changes (same variant and buffer), only the attribute
+  pointers are set, not the 11 enables / disables (~12,800 sets a window); the `vertex attributes` line counts them.
+- **The texture cache's get timed by path** (texcache.c `kh1_texcache_us`): the log's `texture cache's get by path:`
+  line says which path (hinted stamp hit, stamp scan, version, signature, raw words, decode) the ~45 us go to.
+
+### 0.0.47: the Destiny Islands start as a jump
+
+**The 0.0.46 run on the Vita** (`distart=1`, the whole route): the log ends at frame 3,603, in the Dive's first room's
+intro, for every thread at once (the watchdog's last report at 71 s, frame 3,583; the game thread's `frame 3600` line
+after it): a freeze the user could not leave. The log does not say where: a whole-process freeze, or the new log
+thread no longer writing. The route itself is right: the host (now built with the PT-BR data, `census.py --exe
+--cflags=-DKH1_LANG_PTBR`) plays tests/host/pads/di_start.txt on the user's PT-BR disc through all three stations,
+Sora on the shield's pedestal at (-500, -300), the floor breaking at frame 11,291 and the door at 28,121.
+
+**What 0.0.47 does.**
+- **The jump** (host/null/room.c, platform/room.h): the port reads roomload.c's world, room and entrance
+  (`D_002BC128`, `D_002BC130`, `D_002BCDA8`) once a frame from the pad's read and logs each change (`kh1-host: room
+  change K at frame F: world W room R area A entrance E`; src/ is the decomp submodule's, so it is not hooked there).
+  The Dive's door into `dh00_03` is `func_00112bb8(7)` in world 0. A host run with `KH1_HOST_SAVEDUMP=runtime/di_start.sav`
+  writes the save image `D_003F8380` (0x16c00 bytes: progress, flags, the script's variables, the party; sword kept,
+  shield given up) at that change. The Vita's start (`distart=1`) then plays tests/host/pads/di_jump.txt (the title and
+  New Game only, ending at frame 3,100) and room.c, once the player has stood 90 frames in world 0, puts the image back
+  and calls `func_00112bb8(7)`: the room loads as through the door. On the host (`KH1_HOST_WARP=runtime/di_start.sav`)
+  that is frame 3,311, with the three islanders at their places (VM 2 (-1412, -2900), VM 3 (-1489, -2333), VM 4
+  (-2080, -2800)) and Sora at (-1700, -2630). The image comes from the user's own disc, so it lives in runtime/ (out of
+  git, as the ISO) and tools/vita/build.py packs it as `app0:data/di_start.sav` when present (`ux0:data/kh1/di_start.sav`
+  is read too); without it the start plays the whole route as 0.0.46 did.
+- **The log thread** at a priority above the sound's on core 3 (`0x10000100 - 8`), and the watchdog writes the queued
+  lines itself when the writer made no progress in a window, so a freeze leaves its trace.
+- **attrfast off by default** (`attrfast=1` turns it on): the one 0.0.46 change to vitaGL's state not yet run on the
+  Vita, until a run without it shows whether the freeze was its.
+
+### 0.0.49 / 0.0.50: the jump once the player walks by the stick; the decodes measured
+
+**The 0.0.47 and 0.0.48 logs.**
+- 0.0.47 (played by hand through the door at frame 32,018) had no freeze; Destiny Islands 11-14 pictures/s.
+- 0.0.48's jump worked (frame 3,323, `dh00_03` loaded, the islanders in place) but the room kept the event mode: the
+  black bars, Sora and the islanders held, no control, though the game ran. The jump came 90 frames after the player
+  first appeared, still inside the Dive's opening event, and that event state went into the new room. The host run
+  showed it too (a goto after the jump did not move Sora).
+- natvb3's vertex test (0.0.46) at work: 2,332 hits a window by the vertices, none of the found entries back on the CPU.
+- **The texture lookups' cost is the decodes:** `texture cache's get by path` gave 280 of the cache's 342 ms to 15
+  decodes a window (~19 ms each); the stamp, version and signature paths together ~40 ms. The next target.
+
+**0.0.49 / 0.0.50.**
+- The jump only once the script has pushed the stick 45 frames in a row and the player has walked 60 units since the
+  push began (his control, no event running; 0.0.49 tested his position alone, which the opening event's own moves
+  fooled: the host still jumped at frame 3,311). On the host with the PT-BR disc: the jump at frame 4,891 after Sora
+  walked from (0, 0, 0) to (0, 0, -670), and after the room's intro (CIRCLEs) a goto moves him toward the islander, which
+  0.0.48's did not: tests/host/pads/di_jump.txt plays the opening's CIRCLEs (2,000-4,600) and the stick up from 4,800 as
+  the whole route does, and the Vita's script ends at the jump (host/vita/pad.c), the controls the player's.
+- `texture cache's get by path` adds the decodes' count and texels, to tell large textures from changing ones.
+- Merged origin/main (PR #24, stage 5 per-draw): dmawalk.c's `bc_check_post(tadr, 0/1)`, tests/host/vu1_none.c's
+  natgrid stubs with `none()`, tools/vita/build.py's `ovr` directory.
+
+### Destiny Islands at 30: the plan revised (2026-11-08, after 0.0.50 and the merge of stage 5's natone and stage 9)
+
+**Where the room stands.** The Destiny Islands room (`dh00_03`) runs 11-16 pictures/s; 30 needs every thread under
+~33 ms a picture. Per picture, from the 0.0.45-0.0.48 windows (the view the 0.0.50 start gives is the heavy one, ~1,380
+map batches a picture):
+
+| thread | ms a picture now | where (ms a 2 s window, ~22-32 pictures) |
+|---|---|---|
+| game | 55-80 | DMA walks 1,130-1,235 (P0 grid 440-476, P3 grid 177-283, renderer B mesh ~250, the rest), the game's code 630-820 |
+| GPU | 50-75 | recording 1,500-1,700 (r_nat_dir ~370, r_nat_dend ~250, joins ~270, batcher ~130), the submit ~880 (13,700-14,200 draws at ~24 us in vitaGL, transfers ~260) |
+| GS worker | 45-60 | texture lookups ~380 (280 of it 15 decodes), w_block ~570 (2.3 M image qwords, nearly all the same bytes), w_native_dir ~190, w_load ~150 |
+
+So the game and GPU threads need about half off and the worker about a third; no one stage does that. What the
+merged stages give: natone (renderer B's mesh chains as one hand-off: -2 to -4 % game thread, -20 % P13 on the Vita)
+and stage 9's overrides (-30 ms a window of game code) apply to the room as they are; neither touches its biggest
+items, the map and the draws.
+
+**What came from main and is reused.**
+- **natone's pattern** (stage 5, vu1.c `kh1_vu1_bdraw`): a whole chain checked once and handed over as one op, with a
+  check mode (`natone=2`) that compares it against the per-packet path. The map's cells are the same problem one level
+  down: the plan below does to a cell what natone did to a chain, with the same kind of check mode.
+- **stage 9's tools**: pcprof (`KH1_HOST_PCPROF`) now runs on the room itself, through the host's Destiny Islands jump
+  (`KH1_HOST_WARP=runtime/di_start.sav` with tests/host/pads/di_jump.txt, the PT-BR build `--cflags=-DKH1_LANG_PTBR`),
+  and the override table (host/ovr) takes what it finds.
+- **The MPG compare skipped** (natone) and natone's counters: already on; the 0.0.50 log shows their share in the room.
+
+**The plan, in order** (each behind a switch with the old path as the reference, each with a host test that compares):
+
+1. **Measure the fixed scenario (0.0.50, the user's run now).** The same start every time: the room's windows after the
+   jump are the baseline for every step below. Read: the decodes' count and texels (`texture cache's get by path`),
+   natone's chains, the grid lines, the threads.
+2. **Game thread, the map's cells as units (stage 6 phase 2b).** A replayed cell still pays, per batch, natvbmap's
+   lookup, its sampled hash of four unpacks and a payload of its own: ~15 us x ~1,400 batches a picture. The cell's own
+   hash already covers its words, so a kept cell holds its batches' entries directly (pinned with their generation, as
+   natone holds a chain's), checks the cell once, and writes one payload a texture run from that list. Expected: the
+   P0 grid 440-476 -> ~120-150 ms a window, and fewer payloads for the worker and the GPU thread. Check mode as natone=2.
+3. **Game thread, P3's cells replayed too.** natvb3 makes P3's batches entries, so the P3 chain can be replayed as P0's
+   is (natgrid kind 2), the near-plane test per cell box first, per batch box second (natvb3's own). Expected: 177-283
+   -> ~60 ms.
+4. **GPU thread, the native draws straight to GXM (stage 1b, a vitaGL fork branch).** vitaGL spends ~24 us a draw:
+   the vertex program patched again, the attribute descriptors rebuilt, the whole u_m[128] copied on every uniform
+   change (it is built without `HAVE_VERTEX_LAYOUT_CACHE`, and its `glDrawElementsBaseVertex` does not apply the base).
+   A small fork API for the cached draws (a pre-patched vertex program per variant, the stream base per draw, the index
+   buffer, a uniform block of the draw's own nmat rows, then sceGxmDraw) inside vitaGL's scene, its state marked dirty
+   after. Expected: ~-250 ms a window of submit, and attrfast's question goes away. Tested by the host's GXM hashes and
+   natvbcheck.
+5. **GS worker, the decodes.** From the 0.0.50 numbers: large textures (decode straight into the slot, no scratch copy
+   and second pass) or textures that change (the water's animation: only the changed blocks converted). Expected: most
+   of the 280 ms.
+6. **GS worker, the image stream (stage 4).** ~2.3 M image qwords a window are the same bytes sent again; textures keyed
+   by their source in EE memory stop the compares. Expected: -300 to -400 ms a window.
+7. **Game code (stage 9 continued).** pcprof on the room (step 1's host run) ranks the room's own functions (the grid's
+   visibility, func_00107548 / func_00107c48; the models' draw lists; the islanders' skeletons) for overrides.
+8. **Then stage 7** (the worker retired), once 4-6 leave it little.
+
+**What to expect, plainly.** Steps 2-6 together are estimated at about -0.6 s a window on the game thread, -0.5 s on the
+GPU thread and -0.6 s on the worker: the heavy view from ~11-14 to ~20 pictures/s, the room's lighter views near 30. The
+heavy view at a steady 30 needs step 7 and stage 7 too. Steps 2 and 4 are the largest and independent (game thread,
+GPU thread), so they go first, 5 as soon as the 0.0.50 log gives the decodes' sizes.
+
+### Stage 6, phase 2b: a map cell checked once (0.0.51, config.txt `natgridpin=1`, host `KH1_HOST_NATGRIDPIN`)
+
+**The baseline (the 0.0.50 log, the Destiny Islands start).** The room's first view, Sora standing, holds 24 pictures/s
+window after window (48 pictures a 2 s window). The game thread is the limit there: 1,714-1,733 ms busy, no vblank wait
+(~36 ms a picture against ~33 for 30); the GPU thread 1,535-1,541 (~32 ms a picture, at the edge); the GS worker ~1,140.
+Of the game thread: the walks ~1,124-1,149 ms (P0's grid 335 ms for 13,200 replayed batches and 1,824 cells; P3's grid
+149; renderer B's mesh sends 318, natone handing 1,540 of ~1,680 chains over as one), the game's code 851-876. No
+decodes in that view. So in this view 30 needs ~10-15 % off the game thread and a little headroom on the GPU thread.
+
+**What a replayed cell still paid.** Per batch: natvbmap's lookup (`kh1_vu1_grid_find`: the key and a bucket walk), a
+sampled hash of its four unpacks (`kh1_vu1_grid_same`), and for each batch after a run's first a whole payload written
+into a scratch buffer (the matrix copied in) only to copy its stub out. The cell's own hash, of the words those unpacks
+are in, had just been checked.
+
+**What 0.0.51 does** (natgrid.c `replay_pinned`, natdraw.c `kh1_natvb0_gen` / `_pinned` / `_stub`, vu1.c `kh1_vu1_grid_key`
+/ `_gen` / `_pinned`):
+- An entry gets a number when it is allocated (`gen`, never 0). A cell whose batches were all found and checked keeps
+  their entries by pointer with their numbers, and the chain's key (vf31 and F, what a lookup is keyed on besides the
+  words).
+- The next replay, with the cell's hash, its texture packets' words and the key the same, takes each kept entry while it
+  is still the findable one with that number (`live`, in the map, the same `gen`): no lookup, no per-batch hash. Anything
+  else (an entry dropped or made again, the key changed) falls back to the lookups, which pin the cell again.
+- A run's stubs are written straight into the payload (`kh1_natvb0_stub`), not through a scratch payload each.
+- `natgridpin=2` (check mode): both paths, the pinned answer counted against the lookups' (`natgridpin=` line,
+  "differing in check mode").
+
+**Checked.** tests/host/natgrid_test.c: 600 random chains replayed sorted, sorted with a mid-chain flush, and pinned
+(first replay, from the pins, and from the pins after one entry in seven was made again and the key sometimes changed);
+a batch's entry there is one of two by its number and the key, and the draw checks it got the current one. Every mode
+hands on what the game's order does; 17,055 cells came from the pins with no lookup, 23,491 lookups were made again
+after the changes. Two planted breaks (the key not compared; the number not checked) each fail it.
+- The host in the room itself (the PT-BR build, the Destiny Islands jump, `KH1_HOST_TRACE=5` with GSQ / GPUQ / RECQ /
+  VU1 / NATIVE / WIDE, natvb13=2, frames to 7,500, `KH1_HOST_NATGRIDPIN=2`): 49,998 cells replayed (477,520 batches),
+  0 changed, 0 an entry gone, **0 pinned answers differing from the lookups**. (That run's "from their pins" read 0: check
+  mode counted only mode 1's hits; fixed after 0.0.51's VPK, which differs from the commit in that count only.)
+
+### Stage 6, step 3: P2 / P3's cells replayed too (0.0.52, config.txt `natgrid3=1`, host `KH1_HOST_NATGRID3`)
+
+**The 0.0.51 logs.** Phase 2b halved P0's grid in the room's first view (335 -> 170 ms a window; every cell from its
+pins), but the game thread fell only ~20 ms (1,714-1,733 -> 1,703-1,705) and the view went from 24 to 24-25 pictures/s.
+P18's time per run moves 22-37 us between windows doing the same work (the per-program times are sampled: the thread's
+total is the measure). The 24 / 25 alternation is the vblank: a frame takes ~34.8 ms, just past 33.3, so frames take two
+or three vblanks; ~5 % off the game thread makes that view a steady 30. The heavy views (11-15 pictures/s, walking the
+room) are held by the GPU thread (~1,940 ms, ~810 draws a picture) and the GS worker (~1,760: 25 decodes of ~110 K texels,
+446 ms; the image stream 402 ms), the game thread waiting 150-340 ms for the worker.
+
+**What 0.0.52 does.** The P2 and P3 grid chains' cells are recorded and replayed as P0's (natgrid.c, dmawalk.c):
+- vu1.c `kh1_vu1_grid_kind` (0 P0, 1 P2, 2 P3), set by dmawalk.c for the chain being walked; a cell keeps its kind and
+  replays only on its own chain. `kh1_vu1_grid_ready` checks the kind's program at its entry or idle PC (P2 0xd / 0x51,
+  P3 0xd / 0x83) and builds the chain's rows once (the fog (A, B), P3's scroll table qw 16-31).
+- nd_23's natvb3 hit reports what it read while a cell is recorded, as nd_0's does; a P2 / P3 cell is kept when every
+  batch was such a hit. The lookup is natvb3's (vf27's key), the pins as phase 2b's.
+- Each replay also checks each batch is drawn this frame as nd_23's hit would draw it (`kh1_vu1_grid_visible`: its box,
+  else its positions, inside the z planes); a cell with one that is not is walked (nd_23's clipping or hand-back), its
+  pins kept for the next frame.
+- No grouping (P3 is translucent, P2 kept as the game orders it): the cell's DIRECTs and runs as they come, each run one
+  map-form payload (its stubs, the matrix and the chain's rows once), VU state as nd_23's hits leave it (TOPS swaps, P2's
+  qw48.y, the idle PC).
+
+**Checked.** natgrid_test: a third of the 600 chains are P3 chains, handed on exactly in the game's order in every mode;
+with one batch in nine hidden their cells are walked (961, counted), and shown again they replay from the pins kept (no
+lookups). Breaks planted: the pinned path's visibility test left out, and P3 grouped as P0 is: each fails it.
+- The host in the room (PT-BR build, the jump, `KH1_HOST_TRACE=5` with the native renderer, natvb13=2, natgridpin=2, frames
+  to 7,000), natgrid3 0 against 1: 42,748 -> 113,748 cells replayed (71,000 of the 79,330 P3 cells; 3,785 walked for a batch
+  outside the z planes), 0 pinned answers differing from the lookups, and the same render passes and commands (25,376 /
+  1,161,862), the same P3 batches drawn (76,077) and from entries (81,125). The host's P3 time 2,447 -> 1,964 ms with check
+  mode's lookups still made.
+
+### Step 5, first: the texture cache's evictions (0.0.53, config.txt `texcachemb=`)
+
+**The 0.0.52 log.** Step 3 worked as built: 4,537 cells from their pins, 0 differing, 361 P3 cells walked for a batch
+outside the z planes, no glitch. The landscape view stayed at 12-14 pictures/s because the game thread is not its limit:
+its windows (24-29 pictures) have the GPU thread at 1,800-1,950 ms and the GS worker at 1,700-1,800, the game thread at
+1,590-1,700 with waits; the lighter views (44-50 pictures, 22-25/s) are the game thread's (~1,720). In the landscape the
+worker decodes 22-31 textures a window (2-3.6 M texels, ~100 K each, ~18 ms each) with the view standing still: textures
+the cache held should not decode again, so the 4 M-texel budget (16 MiB) is the suspect.
+
+**What 0.0.53 does** (texcache.c, texcache.h):
+- Entries dropped are counted by why (`evict_budget`, `evict_slots`) and kept in a history (512: layout and texels'
+  hash). A decode is then told apart: the bytes of an entry dropped before (`redecodes`: the cache too small), a layout an
+  entry holds with other bytes (`changed`: an animation or a stream), or new.
+- The budget is `kh1_texcache_budget` (texels); the Vita sets 24 MiB (6 M texels) by default, `texcachemb=4..96`.
+- The log line `texture cache (texcachemb=N)`: texels held of the budget, the drops, the decodes by kind, and newlib's
+  heap in use (`mallinfo`) against its arena (the heap is 160 MiB).
+
+**Checked.** texcache_test: a budget of three textures, four kept a frame apart (one dropped for the budget), the dropped
+one asked again (a redecode), a held layout with new bytes (a change), a new one (neither).
+
+**What to read in the 0.0.53 log, the landscape**: if most decodes are `decoded again` and the drops are the budget's,
+the bigger budget should take them away (and the GPU thread's texture uploads with them); if they are `changed`, the
+textures really change (then the fix is converting only what changed, step 5's second part).
+
+### Step 4, first: the joins' indices from a cached copy (0.0.54, config.txt `natvbixm=1`); the texture budget 48 MiB
+
+**The 0.0.53 log.** The landscape gained 1-2 pictures/s. Every decode there was an entry dropped for the budget
+(`decoded again`: 3-34 a window, none changed or new), the cache full at 6.0-6.1 of 6.1 M texels, newlib's heap ~80 of its
+160 MiB. The landscape's limit is now the GPU thread: 1,860-1,995 ms a window (24-30 pictures), the GS worker
+1,600-1,820, the game thread 1,630-1,790 of which 110-370 ms waiting for the worker. Of the GPU thread's ~2,000 ms, ~1,000
+are the frame's commands (vitaGL: 18,400 draws, the draw calls alone 364 ms) and ~1,000 the recording, of which **405 ms
+the joins**: 43,160 cached runs joined into the draw before, each one's indices read to write the joined draw's 32-bit
+ones, from natvb's memory, which the CPU reads uncached (~9 us a join).
+
+**What 0.0.54 does.**
+- natdraw.c `vb_mirror`: a copy of the arena's index bytes in cached memory (malloc'd at the arena's size, the same
+  offsets), written when an entry is made (its indices read back once: entries are made rarely, joined every frame).
+  cmdbuf.c `vb_index32` widens a joined run's indices from that copy (NEON, eight at a time) when it has them.
+  `natvbixm=2` (check mode) also reads GPU memory's and counts any difference.
+- The texture cache's budget 48 MiB (12 M texels); `texcachemb=` as before.
+- Checked on the host in the room (the jump, `KH1_HOST_TRACE=5` with the native renderer, `KH1_HOST_NATVBIXM=2`, to frame
+  7,000): 924,305 index lists widened from the copy, 0 differing from GPU memory's; the same render passes and commands
+  as before (25,376 / 1,161,862).
+- (0.0.40 had tried vitaGL's own layout cache, `HAVE_VERTEX_LAYOUT_CACHE`: the draws got slower, ~29 us against ~20.5,
+  with stretched triangles; vitaGL's per-draw cost needs its own path, step 4's next part.)
+
+### The plan redone for the Destiny Islands landscape (2026-11-09, after 0.0.54)
+
+**Where 0.0.54 leaves it.** The landscape view holds 12-14 pictures/s (27 a 2 s window). The texture cache is solved (0
+decodes, 8.2 of 12.3 M texels, the heap 107 of 160 MiB); the joins fell 405 -> 315-354 ms. But the three threads are all
+about twice what 30 needs, at once:
+
+| thread | ms a window | ms a picture | 30/s needs |
+|---|---|---|---|
+| GPU | 1,995 (all of it) | 74 | 33 |
+| game | 1,811-1,834 (92 %) | 68 | 33 |
+| GS worker | 1,534-1,589 | 58 | 33 |
+
+So halving any one thread alone gains ~1 picture/s: the game thread would hold the view at ~15/s.
+
+**Why steps 2-5 could not get there.** Each picture is ~1,750 map batches (P0 ~1,360 from ~180 cells, P3 ~410 from ~310
+cells) and ~610 renderer B runs. The map is ~74 % of every per-batch cost and that cost is paid on every thread: the game
+thread replays the cell and writes a stub per batch, the GS worker hands each payload on, the GPU thread records each stub
+and joins it, and vitaGL draws. Steps 2-5 made each batch cheaper (10-20 % a thread); the count stayed.
+
+**The redone plan, by what each takes off the per-picture work:**
+
+A. **The map as a native renderer: cells, not batches (stage 6 completed).** A room's map is static between loads, and
+   phase 2b already pins each cell's entries. A pinned cell also keeps its batches' indices as absolute 32-bit lists in
+   the cached index copy (0.0.54's mirror), one per texture state. Each frame the grid chain's REF list says which cells
+   are visible; per texture state (P0's ~45, grouped as 0.0.44 does) the visible cells' lists are copied into one index
+   buffer and drawn as one op: per cell work instead of per batch on the game thread (no stub per batch), one GS op per
+   state (the texture lookup once, the GS model's draw marks in bulk), one GPU draw per state with no joins. P3 keeps the
+   game's cell order (translucent), its consecutive same-state runs joined, the near-plane box test per cell first.
+   Expected: game thread -300 to -450 ms a window (the grids' ~625 ms), GPU thread recording -400 to -600, worker -150.
+B. **The recording on its own core.** The GPU thread does two things in series: recording (~1,000 ms) and vitaGL's
+   submit (~980). Recording frame N+1 while frame N is submitted, on core 3 (the sound's ~730 ms there, at a higher
+   priority, the log's few), halves that thread's critical path.
+C. **The image stream (stage 4).** The worker's `gs blocks` 475 ms (2.85 M image qwords a window, 23 MB of it the same
+   bytes compared, 322 ms): textures keyed by their source in EE memory.
+D. **vitaGL's per-draw cost (step 4's next part).** ~680 draws a picture at ~1.4 ms per thousand of submit; a fork API
+   for the cached draws (a pre-patched vertex program per variant, the stream and index pointers, only the draw's uniform
+   rows, sceGxmDraw), as a branch of the fork for a PR.
+E. **The game's own code (stage 9 continued)**: ~630 ms a window; pcprof on the room through the host's jump.
+
+**Order and expectation.** A first (it is the one that cuts all three threads), then B (structural, small), then C and D,
+E alongside. A + B: the landscape from ~13 to ~20-24 pictures/s; with C and D, 27-30. The lighter views (22-25/s now) reach
+30 with A alone.
+
+### The landscape plan against what was merged (2026-11-09, eb6d9be and feat/cutscene-skip)
+
+**eb6d9be (feat/playthrough-trackc into this branch)** adds no renderer or game-thread code: build_vpk.py reads wm.x /
+gb.x for the en flow's Gummi programs (the ptbr flow had them already), pad routes for the Vita's card and the
+playthrough tables. Nothing in it makes the landscape cheaper, so A-E above stand. What it adds to the plan:
+
+- **Evidence that A is not a Destiny Islands fix only.** The 0.0.41 hardware sweep has Traverse Town's field at 12
+  pictures/s with ~1.8 s of each 2 s window in the DMA walks, the same game-thread shape as the landscape (its grids
+  and renderer B). A's per-cell draw goes to every room's map; it stays first.
+- **A save-loaded measuring route.** tt_vita.txt loads the card's save 01 (Destiny Islands' Seaside Shack) and walks
+  with the camera turned: a second Destiny Islands measurement through the game's own load, beside the Dive's room
+  through the jump (0.0.41: field 10-19, walking 14).
+- **A constraint on B.** The field menu's noise fix it proposes (a GS store from a GPU target flushes the frame's
+  recording to the store and reads the target back) needs to drain both of B's stages, recording and submit; B
+  keeps a "flush to here" call for it.
+
+**feat/cutscene-skip (4 commits, not merged here yet)**: START in an event sets D_0037A378 bit 0, Final Mix's own skip
+run (the script runs to its end at a frame time of 128, its windows, voices and effects left out), and frees the
+message windows' bookkeeping (func_001caae0) when the run ends. No speed for the landscape, but:
+
+- **The Destiny Islands start.** The jump (0.0.48-0.0.50) restores a saved image inside the opening event and leaves
+  the event mode on (black bars, no control). With the skip run, the debug start can be di_start.txt from New Game
+  with the events skipped: the game's own state, the room reached in seconds, no image restore. That replaces the
+  jump once merged (the jump's fix is set aside until then).
+- **Merge cost.** Both branches touch host/vita/menu.c, pad.c, main.c and host/port/movie.c, and both define
+  `kh1_movie_skip` (here an int switch with kh1_movie_skip_now(); there a function ending a script movie): one name
+  goes when the two meet. Its "Skip cutscenes" row and this branch's "Skip movies" row become one Debug-tab row.
+
+### Item A, first: the map's joined lists kept (0.0.55)
+
+Item A (the map drawn per cell, not per batch) has three parts, one a thread. This is the GPU thread's.
+
+**What it costs now.** 0.0.54's landscape window: the GPU thread's recording ~1,000 ms of its 2 s (`recording ops:`
+r_nat_dir 485 ms, r_nat_dend 246; the native draws' parts: joins 256-271, batcher 117-153, assembly 114-119). Every
+frame each map op (P0's per texture state after natgridsort, and the map form's P2 / P3 runs) is ~10-1,000 stubs, and
+each stub is a `kh1_cmd_native_vbs` call: the join tests (the batch key compared), its indices widened into the ring.
+Twice (the culled list, then the double-sided one). The same stubs, in the same order, frame after frame.
+
+**What 0.0.55 does (cmdbuf.c `kh1_cmd_native_jc`, config `natjc=`, host `KH1_HOST_NATJC`).** An op whose records are
+all stubs is looked up by its records' words (each stub's flag word, vertices, indices and counts; not its sequence
+number). On a miss the draws the record loop would make are worked out (a run joins the draw before unless its entry
+lies before the draw's first or past VB_JOIN_SPAN, as vb_join's natvbrel rule) and their 32-bit index lists written
+once into GPU memory of their own (vitagl.c's `join_vbo`, `natjcmb=` MiB, default 4). On a hit each draw is one command:
+its first stub's command as before (matrices, state, batch key), then its indices pointed at the kept list
+(KH1Cmd.xi32 2, xoff), with no join a run. The sequence numbers are still read from every stub (r->xseq: natvb's
+entries in use). A kept list is valid only while none of the natvb memory its stubs name was freed: natdraw.c counts
+frees in 64 pages of the arena (`kh1_natvb_page_epoch`) and an entry keeps the sum of its pages' counts. Entries and
+lists are rings; the oldest goes once 4 frames have passed since a draw read it. A draw that cannot take the kept list
+(the wide view's sampled target copies its vertices) goes on as before. `natjc=2` checks each kept list against the
+list the joins write.
+
+**Host (the Destiny Islands jump, 7,000 frames, native renderer).** natjc=0 and natjc=2: the same 1,161,882 commands,
+1,069,481 native runs and 28,314,316 triangles. 117,309 map ops, 116,745 from kept lists (514,452 runs drawn with no
+join), 564 lists made, 0 dropped, 0 no room, 1,464 KiB in use; check mode 0 differing.
+
+**Expected on the Vita:** most of the joins' ~260 ms and part of the batcher's and assembly's ~250 ms a window, on the
+GPU thread. The `natjc=` line in kh1.log's windows gives the hits. Not yet done (item A's other parts): the game
+thread's per-batch replay (grids ~426 ms a window) and the GS worker's per-op work.
+
+**Seen in the 0.0.54 log for the next parts.** In windows where the camera moves, natvbmap makes ~1,000 P0 entries a
+window and natvb drops ~110 for room (15.9 of 16 MiB): map cells whose entries were dropped are walked and learned
+again (680 walked a window, not kept). A bigger arena needs more than `natvbmb=`: 0.0.54's index copy (natvbixm)
+mirrors the whole arena in the heap (88 of 96 MiB in use), so it would mirror only the indices first.
+
+### Item B: the recording on its own core (2026-11-09, branch feat-rec-core3, VPK 0.0.56)
+
+**What changed.** Until now the GPU frame's thread (core 2) ran both stages of a frame in series: the recording ops
+(gsqueue.c's kh1_recq, put by the GS worker) and, inside the frame op `r_frame`, the hook (vitaGL's submit and the
+present). With `recthread=1` (config.txt, the default; host `KH1_HOST_RECTHREAD=1`):
+
+- **The recording queue has a consumer thread of its own** (gsqueue.c `kh1_recq_start_thread`, thread `kh1_rec`, on
+  core `reccore=` (3, the fourth core's SCE_KERNEL_CPU_MASK_SYSTEM, the default; any core when it is refused). It runs
+  at the GS worker's priority, so the sound threads (core 3, `0x10000100 - 16` / sndprio) and the async log
+  (`0x10000100 - 8`) keep theirs and preempt it. The walker (`dmaasync=`, off by default, dmacore 3) logs when it
+  shares the core.
+- **The frame op posts the submit** (pipes.c `r_frame` / `w_submit`): after the passes it waits for the submit before
+  (the job left on the GPU thread), copies what the hook reads of the recorder (`sub`: the commands, passes and
+  targets, the two rings' slot descriptors, the frame's natvb number; ~524 bytes a command) and posts the hook to the
+  GPU frame's thread with kh1_gpuq_put, then resets the recorder and records the next frame. GL is still called on
+  core 2 only. The rings keep their two slots: frame N + 1 writes the slot frame N - 1 was submitted from, which is
+  why the op waits for submit N - 1 before it resets (recording N + 1 runs beside submit N).
+- **The GS worker's frame copies** (GS memory's snapshot, the decoded texels and palettes the frame names: rq_frame /
+  snap_marked) are read by the submit now, so before it changes them the worker waits for the submits of every frame
+  op put so far (`sub_done`, counted for each frame op whether its hook ran inline or was posted), not only for the
+  ops (`kh1_q_wait_count`). With no GPU renderer fencing natvb (the host), the submit publishes the frame's natvb
+  number after its hook, as vb_frame_done did.
+- **Flush to here** (gsqueue.h `kh1_recq_drain`): every recording op put so far run and every submit posted so far
+  ended, for the GS store from a GPU target (the field menu's background) and the host's end; the menu's pause and
+  kh1_vita_quit already sync the recording before they wait for the GPU thread.
+- `recthread=0` (or no thread made) is the old path: the hook inline in the frame op on the GPU thread.
+
+**What the log shows.** Startup: `recthread=1: the recording on its own thread (reccore=3), the frame's submit on the
+third core`. Each window: `rec/submit (recthread=N): recording R ms on its own thread (C of it copying the frame for
+the submit), submit S ms (F frames) on the gpu thread; the recording waited W ms for the submit before, the GS worker
+V ms for the submits (its frame copies)`; with recthread=0 R is the GPU thread's recording less the hooks. The
+`threads:` line names the new thread `rec`.
+
+**Checked on the host** (PT-BR build, the Destiny Islands jump: `KH1_HOST_WARP=runtime/di_start.sav`, di_jump.txt
+without its end plus `5600 -`, 5,800 frames, `KH1_HOST_TRACE=5 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1
+KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2 KH1_HOST_CLOCK=1`). The host
+has no frame hook of its own, so `KH1_HOST_SUBHASH=1` adds a stand-in for the submit: every frame as the hook is
+handed it counted and hashed (passes, every command's fields, the ring slots' vertex and uniform bytes, the texels
+and palettes its uploads read from the frame copy, its natvb number).
+
+| run | commands summary | subhash (frames handed to the hook) |
+|---|---|---|
+| 0.0.54's binary (no hook) | 16,793 passes, 862,564 commands | - |
+| recthread=0, no hook / recthread=1, no hook | the same | - |
+| recthread=0 + SUBHASH | the same | 5,800 (4,413 drawn), 340,321 draws, 9.13 M texels, 270 MiB of vertices, `a7a0793c` |
+| recthread=1 + SUBHASH, three runs | the same | the same, `a7a0793c` each time |
+| recframe=0, recthread 0 and 1 + SUBHASH | the same | the same counts, `304b45d9` both |
+
+(recframe=0's hash differs only because its frame copy, snap_frame, does not carry the natvb number: on the Vita
+vitagl.c then never publishes natvb's done from that path; a pre-existing gap of the old path, left as it was.) In
+the split runs the recording thread waited 1.5-2.2 s of ~16-20 s for the submit before (the host's stand-in hashes
+~270 MiB of ring bytes), copied the frames in 121-164 ms, and the GS worker waited 47-76 ms for the submits before
+changing its copies. tests/port_selftest.sh passes, with `gsqueue_test thread` added: the recording queue on its own
+thread, its ops waiting for the job before and posting one as the frame op does, and kh1_recq_drain returning only
+once every op and job has run. (At 3f0ea30 the suite stops at dmawalk_test's link: tests/host/vu1_none.c lacks
+`kh1_vu1_grid_kind`; the run above used a stub for it, outside the commit.)
+
+**What to expect on the Vita.** In the landscape the GPU thread was 100 % busy: ~1,000 ms recording + ~977 ms
+submit a 2 s window. Split, the GPU thread keeps the submit (~980 ms) and the recording thread ~1,000 ms plus the
+copies, so neither is the limit at 13 pictures/s; the game thread (68 ms a picture) and the GS worker (58) still are,
+so item B alone moves the frame rate little (the plan's "halving one thread gains ~1 picture/s"); it makes room for
+A. Watch `rec/submit`'s waits: a large "recording waited" means the submit is the limit (item D), a large "GS worker
+waited" that the copies' wait should move a frame later (double the copies).
+
+### A and B together (0.0.57)
+
+feat-rec-core3 merged into feat-DI-improvements (3b6ef9b): VPK 0.0.57 has natjc=1 (item A's first part) and
+recthread=1 (item B). The two meet in the KH1Cmd copy the frame op hands the submit (B's `sub`, which carries
+xi32 / xoff) and in natjc's JC_KEEP of 4 frames: recording N + 1 waits for submit N - 1, which waited for the GPU's
+frame N - 3, so a list last read 4 frames ago is no longer read.
+
+**Host (the Destiny Islands jump, 7,000 frames, `KH1_HOST_SUBHASH=1`).** natjc=0 recthread=0, natjc=1 recthread=1 and
+natjc=2 recthread=1: the same 25,376 passes, 1,161,882 commands (513,975 draws), 1,069,481 native runs, 28,314,316
+triangles and 13,966,787 texels. The submit hash differs with natjc on, as it must: the joined indices are no longer in
+the frame's vertex ring (347,074 KiB of ring bytes against 450,325); natjc=1 and natjc=2 hash the same (db1aff19), and
+check mode finds 0 lists differing. Recording thread 10.8 s of 7,000 frames (1.3 s of it waiting for the submit before),
+the submits 1.8 s.
+
+On the Vita: the `natjc=` and `rec/submit` lines of each window; `natjc=0` / `recthread=0` in config.txt turn either
+off.
+
+### A and B on the Vita: A kept, B off by default (0.0.58)
+
+The user's runs of 0.0.55 (A), 0.0.56 (B) and 0.0.57 (A + B), the same Destiny Islands route. By window, from the
+watchdog lines (scripts in the session; "heavy" = 280-400 P3 cells a picture, ~170 P0 cells, the landscape walked):
+
+| build | heavy pictures/s | game ms a picture | GS worker | GPU thread | recording thread | joins |
+|---|---|---|---|---|---|---|
+| 0.0.54 | 13.9 | 65.0 | 55.9 | 71.9 | - | 13.0 |
+| 0.0.55 (A) | 15.8 | 57.3 | 49.9 | 61.9 | - | 6.5 |
+| 0.0.57 (A + B) | 10.2 | 53.3 | 47.7 | 29.9 | 30.9 | - |
+
+All windows: heavy 14.9 / 15.7 / 9.3 / 10.2 pictures/s (0.0.54 / 55 / 56 / 57), middle 20.8 / 21.1 / 17.2 / 16.3,
+light ~30 in each (0.0.56's 28).
+
+**A works.** natjc's hits are every map op in every window (e.g. 14,368 of 14,368), 0 dropped; the GPU thread's joins
+halved (the rest are renderer B's P18 / P11 runs), the thread ~10 ms a picture cheaper, +1.9 pictures/s.
+
+**B does not, and it is not a fault in its work.** The CPU time is the same (recording ~31 + submit ~30 ms a picture,
+0.0.55's GPU thread ~62), and the frame's commands are the same (host: subhash). The wall time is what grew:
+
+- **Core 3 is shared with the sound.** The recording thread (`rec`, priority 0xA0) runs ~630 ms of CPU a window but
+  takes ~1,400 ms; it is preempted ~380 times a window by the sound threads (0x9C / 0x90, ~650-700 ms of core 3).
+  The stage timers inside it are wall clock, so they all read higher (joins 14.4 ms a picture there against 6.5).
+- **The one-frame overlap is lost.** There are two frame ops a picture (42 submits for 21 pictures). The second one
+  reaches r_frame right after the first posted its submit, so it waits for that submit whole: the recording waited
+  ~606 ms a window for submits of ~594 ms. With the rings' two slots the recording can only be one frame op ahead.
+- **The GS worker waits for the recording.** Its frame copies (GS memory's snapshot, texels, palettes) are single:
+  before frame N's copy it waits for frame op N - 1 to be recorded (`gs worker's frame op: ... waiting for the GPU
+  thread` ~1,070 ms a window, once a picture), and the game waits for the worker (~810 ms).
+
+So the stages that ran beside each other became a chain, and the landscape fell to ~10 pictures/s. 0.0.58 sets
+`recthread=0` by default (0.0.55's path, A kept); `recthread=1` still turns it on.
+
+**What B needs before it is tried again** (and it will be needed: once the game thread and the GS worker are under
+~33 ms a picture, the GPU thread's ~62 is the limit): three ring slots (the recording waits for submit N - 2, not
+N - 1), the GS worker's frame copies doubled (it waits for frame op N - 2), and the recording on a core whose other
+threads leave it most of the time (the sound moved, or the recording above it in priority with the sound's latency
+checked). Until the game thread is cut, B's best case is ~+1.7 pictures/s (0.0.55's game thread 57 ms a picture).
+
+### Item A, second: P2 / P3 cells in one run (0.0.59)
+
+**Why.** 0.0.55's landscape window hands on ~10,080 P3 cells (the map's translucent layer), each as its own texture
+packet (a DIRECT: the GS worker's register writes, CLUT load and texture lookup) and its own payload (grid_draw_run23:
+the matrix and the fog / scroll rows, ~24 qwords, a GS ring op, the GPU thread's r_nat_dir and its map op). The grid
+chains cost the game thread ~530 ms a window (P0 ~300, P3 ~230), and the payloads ~380 ms of the worker's (w_bdraw,
+w_native_dir). P3 is drawn in the game's order (translucent), so 0.0.44's grouping does not apply; but a cell's
+texture packet is very often the one the cell before it ended with.
+
+**What 0.0.59 does (natgrid.c, config `natgridmerge=`, host `KH1_HOST_NATGRIDMERGE`).** A replayed P2 / P3 cell's
+batches are held as a run; its DIRECTs are compared with the last one handed on in the chain (the GS state the run is
+drawn in): the same words are not handed on again and the batches join the run; other words hand the run on first.
+The run also goes at kh1_natgrid_flush, which the walk now calls for every grid chain (before anything it walks, and at
+the chain's end), and at 240 batches. The order of the batches and the state each is drawn in are the game's.
+
+**Host (the Destiny Islands jump, 7,000 frames).** natgridmerge=0 / 1: the same 1,069,481 native runs and 28,314,316
+triangles; 62,054 of 79,330 P3 cells joined to the run before (62,054 texture packets not handed again), 13,531 runs
+where there were ~79,000; commands 1,161,882 -> 1,102,827; the GPU thread's map ops 117,309 -> 55,255.
+natgrid_test checks P3 chains against the unmerged reference (the batches in the game's order, each in the
+reference's state, the state left the same) and that packets are left out.
+
+**The replay's parts, timed** (the `natgridmerge=` line: checks and hand-offs 1 cell in 4, x4; flushes and runs all).
+On the host the checks (find, the cell's hash, ready, the key, the pinned entries, the texture packets' words, P3's
+z-plane test) are the largest: ~533 ms against ~112 ms of hand-offs and ~150 ms of flushes and runs for 7,000 frames.
+The Vita's numbers decide the next part (the checks once a chain instead of once a cell, where they can be).
+
+### 0.0.59 on the Vita, main merged (0.0.60), the grid's checks prefetched (0.0.61)
+
+**0.0.59 on the Vita** (the user's run, the same route; per picture in the landscape bins, as above):
+
+| build | heavy windows | 280-400 P3 cells a picture | game | GS worker | GPU thread | recording |
+|---|---|---|---|---|---|---|
+| 0.0.55 | 15.7 pictures/s (27) | 15.8 | 57.3 | 49.9 | 61.9 | 61.4 |
+| 0.0.59 | 16.6 pictures/s (35) | 15.4 | 58.8 | 50.6 | 55.4 | 54.0 |
+
+- natgridmerge joins ~6,400-7,000 P3 cells a window to the run before (~3,100-3,400 runs where there were ~10,000):
+  the GPU thread fell ~6 ms a picture. The game thread did not: it is the limit now (~59 ms a picture).
+- The replay's parts on the Vita, a landscape window: **checks ~311 ms**, hand-offs ~86-89, flushes and runs 122-140;
+  the grid chains P0 ~390-420 ms, P3 ~200. The checks are the cells' sampled hash (one qword in 8, 128 bytes apart),
+  the texture packets' words and each batch's pinned entry (its number, live / inmap; P3's bounds): cache misses.
+- natjc's 4 MiB was full in the larger views (4,087 KiB in use, ~130 ops a window with no room, drawn by the joins).
+
+**What main brought (merged as 0.0.60, 11358c8)** and what it does for this plan:
+- **gifref** (default on): GIF image blocks (renderer B's texture uploads, func_0015ff78) handed to the GS worker by
+  reference, not copied into its ring. Destiny Islands' GIF walk is ~240 ms a window (2.9 M image qwords from that
+  sender), so this is the game thread's share of item C, done. Traverse Town: game thread -55 ms a window, walk -100.
+- **natvbpld** (default on): natvb's sampled hash and natone's entries prefetched. Traverse Town: renderer B's mesh
+  walk -55 ms a window. Destiny Islands' renderer B mesh walk is ~270-290 ms a window, the same path.
+- **Stage 8's sound** (sndneon, translated callbacks): the sound threads' time down by a third, on core 3: what item B's
+  recording thread lost there.
+- **The walk's counters** (`walk by kind`, `walk senders`, `walk phases`, `native ops on the gpu thread`): the next log
+  splits the game thread and the GPU thread by kind without more code.
+- The cutscene skip (Debug tab: Skip cutscenes) and the Gummi crash fix. Main's note on Traverse Town names the next
+  GPU-thread step for renderer B: a kept chain's indices joined once (natjc's idea for renderer B's ops).
+- Conflicts: dmawalk.c (our natgridref ng_direct kept, main's counters kept, the grid's time counted once), the
+  movie skips (ours is `kh1_movie_skipall`; main's START skip is `kh1_movie_skip`), the menu (both in the Debug tab),
+  the pads. Host: the same triangles; the selftest passes.
+
+**0.0.61: the grid's checks prefetched** (natgrid.c, config `natgridpld=`, host `KH1_HOST_NATGRIDPLD`; default 1). As
+natvbpld: the cell's sampled words four samples ahead (the first four at once), and before a pinned cell's checks every
+batch entry's checked fields (natdraw.c `kh1_natvb0_prefetch`: live / inmap, the number, P3's bounds) and every texture
+packet's words. Hints only: the words read and the answers are the same. natjc's memory is 8 MiB by default
+(`natjcmb=`).
+
+**The plan from here** (the three threads at ~51-59 ms a picture, 33 needed):
+1. Game thread: the grid's checks (0.0.61), gifref and natvbpld (0.0.60); next, the checks once a chain where the
+   chain did not change (a P0 chain is ~170 cells, the same ones while the camera holds), and renderer B's mesh walk.
+2. GPU thread: renderer B's ops joined once (natjc for P18 / P11 runs: their matrices are per run, so the kept lists
+   need their homes) and vitaGL's per-draw cost (item D).
+3. GS worker: the image stream (item C's worker side: `gs blocks` ~480 ms, 3,800 of 3,900 pieces the same bytes).
+4. Item B again once the three are near 33 ms, with the fixes listed under "A and B on the Vita".
+
+### Item A, fourth: the cells' hash one frame in eight (0.0.62)
+
+**0.0.60 / 0.0.61 on the Vita** (the user's runs; landscape bin 280-400 P3 cells a picture, ms a picture):
+
+| build | heavy windows | game | GS worker | GPU thread | walks | grid P0 / P3 |
+|---|---|---|---|---|---|---|
+| 0.0.60 (main merged) | 16.5 pictures/s | 55.0 | 49.0 | 57.3 | 34.6 | 11.8 / 7.2 |
+| 0.0.61 (natgridpld) | 17.7 pictures/s | 51.1 | 49.2 | 54.6 | 29.4 | 8.4 / 6.7 |
+
+natgridpld took the grid's P0 ~3.4 ms a picture down; the checks' worst windows ~390 -> ~300 ms. The three threads are
+at ~49-55 ms a picture; the GPU thread is the highest again.
+
+**0.0.62 (natgrid.c, config `natgridhash=N`, host `KH1_HOST_NATGRIDHASH`; default 8).** A replayed cell's sampled hash
+(the only check of the cell's words: its batches' entries are pinned and not hashed again) is taken one frame in N, the
+cells in turn ((frame + the cell's slot) % N). Every frame, as before, for 60 frames after a room change
+(host/null/room.c's count) or a disc read (main.c's count), and for a cell not yet found as recorded. The texture
+packets' words and the pinned entries are still checked every replay. The risk: map words changed in place while the
+game reads nothing and stays in its room would draw as they were for up to N - 1 frames; `natgridhash=1` is the old
+rule. The `natgridhash=` line counts the hashes taken and left out.
+
+**Also in 0.0.62:** the Debug tab's "3D internal resolution" (config.txt `rscale=`, from the next boot): Current, SD
+448p (the PS2's rows, rscale 1), qHD 544p (the Vita's screen), HD 720p. docs/vita-build.md has the row.
+
+### Item A, fifth: the grid checked once a chain, renderer B's joined draws kept (0.0.63)
+
+**0.0.62 on the Vita.** Heavy windows 18.6 pictures/s (0.0.61: 17.7). The cells' hash left out 88 % of the time (e.g.
+14,785 of 16,755 a window), but the grid's checks were still ~236 ms a landscape window, hand-offs ~106, flushes and
+runs ~142; per picture the GPU thread ~55 ms, the game thread ~51, the GS worker ~49. The GPU thread's joins ~247 ms a
+window, nearly all renderer B's runs now. The internal resolution (the Debug tab) changed nothing: the CPU threads are
+the limit, not the GPU.
+
+**Step 1 (natgrid.c, vu1.c; config `natgridchain=`, host `KH1_HOST_NATGRIDCHAIN`; default 1).**
+- ready's work out of the VU's state (the matrix fold, F, the fog and scroll rows, and now P3's box-test matrix) once a
+  chain: kh1_natgrid_flush, which the walk calls before anything it walks and at each chain's end, calls
+  kh1_vu1_grid_unready.
+- A pinned cell found whole (every entry live and findable) is trusted while natdraw.c's count of map entries taken out
+  of the lookup (`kh1_natvb_map_drops`: vb_unmap of a VB0_PROG entry, every reset) is what it was: no entry check a
+  batch. The texture packets' words and P2 / P3's z planes are still checked every replay.
+
+**Step 2 (natgrid.c, same switch).** P0's flush: the DIRECTs' groups found by an open hash table stamped a flush (was a
+walk over every DIRECT held, ~500 a landscape flush), and the batches put in their groups by counts in one pass (was a
+pass over all of them a group).
+
+**Step 3 (cmdbuf.c; config `natjcb=`, host `KH1_HOST_NATJCB`; default 1, 2 check mode).** A draw that starts with a
+cached run looks up a kept list of runs that started with the same run (natjc's memory and rings, entries of kind 1).
+While the runs that join it are the list's next ones, vb_join writes no index (the matrices still go into the uniform
+ring). When the draw ends (the next command, kh1_cmd_frame): a whole match draws from the list (KH1Cmd.xi32 2, as
+natjc's); a divergence or a shorter draw has the runs so far written into the ring as the joins would; a joined draw
+not kept is kept. A list in use is not freed (its last frame is set when a draw starts following it).
+
+**Host (the Destiny Islands jump, 7,000 frames, `KH1_HOST_SUBHASH=1`).** natgridchain / natjcb 0 / 0, 1 / 1 and 1 / 2:
+the same 25,376 passes, 1,102,805 commands (454,908 draws), 1,069,480 native runs, 28,314,316 triangles and 13,966,787
+texels. natgridchain: 113,418 of 113,747 cells replayed with no entry check. natjcb: 125,567 joined draws from kept
+lists (497,434 runs with no index written), 323 lists kept, 0 diverged, 1 stopped short, check mode 0 differing; the
+frame's vertex-ring bytes 347,074 -> 143,309 KiB (the submit hash differs for that, and is the same for natjcb 1 and 2).
+
+### Step 4: the GS worker's same-bytes checks (0.0.64)
+
+**0.0.63 on the Vita** (landscape bin 280-400 P3 cells a picture, ms a picture; 0.0.62 in brackets): 17.4 pictures/s
+(17.2); GPU thread 52.9 (54.6), game 49.5 (51.2), GS worker 49.1 (48.8); walks 26.1 (30.4); grid P0 5.2 (7.7), P3 5.9
+(7.4). The user reports 18-19 pictures/s in the landscape and the rest of the tutorial much lighter. A landscape
+window: the grid's checks ~146-173 ms (~236), 15,800 of 16,100 cells with no entry check; natjcb 3,607 draws from kept
+lists (16,321 runs), 80 diverged; the joins' time still ~235 ms (the vertex ring's index bytes were not most of it: the
+tests, the batch key and each run's matrices into the uniform ring are); natjc 254 no room in 8 MiB.
+
+**Where the GS worker's time is** (a landscape window, ~1,700 ms busy): `gs blocks` ~523 ms, of which IMAGE pieces
+taken again as the same bytes ~4,500 of ~4,530: "other same bytes" ~33 MB in ~374 ms (kh1_gsmem_image_same: the source
+compared with its copy, or hashed whole) and "from kept blocks" ~28 MB in ~143 ms (kb_try). The compare is NEON with
+prefetches already (bytesame.h); it is memory bound (~64 MB read a window).
+
+**0.0.64 (gsmem.c, config `imgtrust=N`, host `KH1_HOST_IMGTRUST`; default 8).** An upload into the same rectangle from
+the same source (address and size) as the last one found the same whole is taken as the same with a sampled check
+(one word in 64, its own hash) instead of the whole compare / hash; the whole check is made one frame in N (the
+rectangles in turn), and every time for 60 frames after a room change, a disc read or a GS store into main memory
+(gsimage.c: a capture's buffer is written then). New bytes (kh1_gsmem_image_kept) are checked whole once before they
+are trusted. `kh1_gsmem_trust_bad` counts trusted uploads that the whole check then found changed: the log's
+`imgtrust=` line shows whether any source changes in place without a load.
+
+### Step 4 on the Vita: never taken in 0.0.64, fixed in 0.0.65; where the GPU thread's time is
+
+**0.0.64 on the Vita** (two builds, the user's runs): `imgtrust=8: 0 uploads taken as the same by a sample, ~3,300 /
+~10,000 checked whole` in every landscape window. The rule that every GS store into main memory restarts the 60 quiet
+frames kept the trust off: Destiny Islands' sun (the lens flare reads the GS back, gsimage.c PlatGsExecStoreImage) stores
+every frame. The host's jump has no such store, so the host took 96,706 uploads by trust (subhash the same). So the
+GS worker's same-bytes work stayed ~510-550 ms a window, and the landscape bin stayed ~17.6 pictures/s (game 48.2, GS
+worker 47.9, GPU thread 51.9 ms a picture).
+
+**0.0.65.** A GS store records the main-memory range it wrote (gsmem.c `kh1_gsmem_stored`, a ring of 64); an upload
+is not trusted when a store since its last whole check wrote any of its source (`stored_since`), and the stores no
+longer touch the quiet frames. A source whose whole check finds it changed while nothing was loaded is never trusted
+again (`tvol`). `kh1_gsmem_trust_bad` counts trusted sources the next whole check found changed (the host: 52 before
+tvol, with the subhash the same in both runs).
+
+**The GPU thread is the limit** (0.0.64, a landscape window, ~2,010 ms of recording ops on the thread): the frame's
+submit (r_frame) ~1,380 ms, of it ~307 ms waiting at the frame's start for the GPU (37 waits), vitaGL's `draw` ~314 ms
+for ~14,560 draws (~22 us a draw), transfers ~219, scenes ~76, the target uploads written by the CPU ~112, the CLUT
+readbacks ~99; renderer B's payloads (r_nat_dir) ~630 ms. So:
+- **vitaGL's per-draw cost (item D)**: ~430 draws a picture at ~22 us; renderer B's runs not joined "after another
+  command" ~10,000 a window (a texture or state command between two parts).
+- **The GPU itself** now holds the thread ~15 % of the window: the internal resolution (Debug tab) is worth
+  measuring again from this build on.
+
+### Item D, first: the native draws through the fork's packed draw (0.0.66)
+
+**What a native draw cost** (0.0.64's landscape window: vitaGL's `draw` ~314 ms for ~14,560 draws, ~22 us each, and
+the GPU thread the limit). With natvb each native draw's vertices start at another place in the arena, so:
+- vitagl.c's `attributes()` set them again for nearly every draw (`vertex attributes 12,580 set, 1,984 kept`): up to
+  11 glEnable / glDisableVertexAttribArray and 5 glVertexAttribPointer calls, each through vitaGL's checks;
+- vitaGL (SAFE_DRAW=1, STRICT_DRAW_COMPLIANCE) then took each VBO attribute as a stream of its own: one
+  sceGxmSetVertexStream an attribute, and the vertex program patched for that many streams.
+SAFE_DRAW=0 with the layout cache was tried in 0.0.40 (slower, stretched triangles) and is not used.
+
+**0.0.66.** The vitaGL fork has `vglDrawElementsPackedKH1(mode, count, type, index_offset, vertex_base)` (branch
+`kh1-fastdraw`, b583a08, on d9bf1b6): the bound program's enabled attributes from one interleaved VBO, their offsets
+inside the vertex as set with base 0; the draw passes the first vertex's byte offset and the indices' offset into the
+bound element buffer. One stream, the vertex program by its layout (the patcher cache's MRU while the layout holds),
+the fragment program, textures and uniforms as glDrawElements sets them; GL_FALSE (nothing drawn) when the state is not
+that shape. vitagl.c (config `vgldirect=`, default 1) sets the attributes once at base 0 (attrcache keeps them) and
+draws each native run with it, falling back to glDrawElements. The `vgldirect=` line counts both. Not checkable on the
+host (the host has no vitaGL): the Vita run decides; `vgldirect=0` is 0.0.65's path.
+
+### The plan for 30 in the Destiny Islands landscape, revised after main's merge (0.0.67)
+
+**What merged (0.0.67).** origin/main to fdd634d: natbjoin (renderer B's natone chains drawn a chain at a time on
+the GPU thread; Traverse Town GPU thread -4.5 % a picture, +3.6 % pictures/s), the VU0 effect builders as C (vu0r),
+the worlds sweep and the motion-index fix (decomp pinned at kh1-decomp PR 250). Conflicts only in cmdbuf.h / cmdbuf.c
+(main's kh1_cmd_native_bj beside natjc / natjcb; natbjoin's draws take the in_xj path, which natjcb does not follow).
+vitaGL: the fork's master 0a7602f (our vglDrawElementsPackedKH1, PR #2, and upstream's NPOT YUV fix).
+
+**Where the landscape stands** (0.0.64-0.0.65 on the Vita, ms a picture at ~17.5 pictures/s; 33 needed for 30):
+
+| thread | ms a picture | its largest parts (ms a 2 s window) |
+|---|---|---|
+| GPU | ~52 | the frame's submit ~1,380 (of it ~300 waiting for the GPU; vitaGL's draws ~314 for ~14,500; transfers ~220; target uploads ~110; CLUT readbacks ~100), renderer B's recording ~630 |
+| game | ~48 | the game's own code ~850-960, the walks ~850 (grid ~400, renderer B mesh ~230-290, other VIF1 ~100, GIF ~50) |
+| GS worker | ~48 | same-bytes image checks ~520 (imgtrust: 0.0.65), w_block_ref ~500, w_block ~370, w_kick ~270, w_load ~190 |
+
+**What this says about the plan.** It does not need to start over, but two things changed it:
+1. **The game's own code is the game thread's floor.** ~850-960 ms a window is ~25 ms a picture of game logic (not the
+   walks). With every walk at zero the game thread would still be ~25 ms; with the walks as they are it is ~48. So
+   30 needs both: the walks halved (grid, renderer B mesh) and the game code itself cut (stage 9: NEON / C overrides of
+   its hottest functions, ranked with pcprof on the Destiny Islands jump).
+2. **The GPU itself shows up.** ~300 ms a window waiting at the frame's start (15 %): the GPU's own work (the map's
+   translucent layers' overdraw, the slot capture and off-screen passes, the CPU-written target uploads) now bounds the
+   GPU thread too. The internal resolution (Debug tab) is worth measuring again from 0.0.66 on.
+
+**The order from here** (each with its own switch and a host check where the host can):
+1. **GPU thread** (~52 -> ~40): vgldirect (0.0.66: no attribute calls a native draw, one stream); natbjoin's lists kept
+   in natjc's GPU memory (xi32 2: no memcpy into the ring, r_nat_chain ~150 ms a window); vitaGL's uniform upload
+   (the whole ~2 KB default buffer copied on every changed draw, ~8,800 a window): a fork call that writes only the
+   rows a draw changed.
+2. **GS worker** (~48 -> ~35): imgtrust (0.0.65); then the w_block_ref / w_block blocks of the same texture uploads
+   (texture by source, not by bytes).
+3. **Game thread** (~48 -> ~33): the walks (grid chain-level replay of the whole chain when its REF list repeats;
+   renderer B's mesh walk); the game code (stage 9 with pcprof).
+4. **GPU** (the ~300 ms of waits): resolution A/B, the slot capture / off-screen passes' cost, P3's overdraw.
+5. **Item B again** once the three threads are near 35 ms (three ring slots, doubled frame copies, a core away from the
+   sound).
+
+Expected: 1 + 2 ~22-24 pictures/s in the landscape; 30 needs 3 and 4 as well.
+
+**Open, ours (from main's worlds sweep): the Olympus arena he03 is tinted green on the Vita with natgrid on** (right
+with natgrid=0 and in Vita3K; he03 is the first room in those routes with P2 / P3). To look at: the cells' F / fog for
+an outdoor room (grid_f is the chain's, the cells' own I may differ), natvb3's fog row, a CLUT read as another's.
+Reproduce: `PAD=tests/host/pads/he_vita.txt frames=14100 renderer=native fps=1 shot=13990,1,1`, then natgrid=0, and
+natgrid3=0 / natgridmerge=0 / natgridchain=0 one at a time.
 
 ### Stage 7: the GS worker retired
 
@@ -2369,6 +3260,109 @@ to a signed zero, as for libvu0.c's 0.0.33 forms.
 - Next candidates by the profile: func_001606d0's matrix products (VU_MUL_MTX), sceVu0FTOI4Vector and the
   remaining libvu0 calls (port code: NEON in libvu0.c directly), func_00107ab8.
 
+#### Stage 9, round 2 (0.0.71, 2026-11-09): Traverse Town, the Gummi flight, the fights; three more overrides
+
+**The profiles.** The ARM build under qemu-arm (`KH1_HOST_GSQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1`, pcprof as in the
+first part) over three routes: Traverse Town's First District walk (gbx_en.txt, frames 8,000-10,050, 15,771
+samples), the Gummi flight (gummi_en.txt, 8,400-11,000, 7,682) and the Dive's fights (fight_en.txt, 12,700-18,000,
+15,973). Two things about this host first:
+
+- qemu-arm now runs in the kh1fast VM on an aarch64 host. It emulates each NEON instruction by a helper and delivers
+  the profile's signal only at the end of a translation block, so a NEON callee's time lands on its caller's return
+  address: func_001636d0 (the IK pass) showed 15.9 % "self" in Traverse Town, 2,307 of its 2,504 samples on the
+  instruction after a call, most of them after `bl func_00162c5c` (the round 1 product). Counting return-address
+  samples as the callee's: func_00162c5c 12.3 % / 1.2 % / 9.3 % (TT / Gummi / fights), sceVu0MulMatrix 5.4 / 24.6 /
+  2.7 %, sceVu0RotMatrixX/Y/Z 2.8 / 20.7 / 1.7 %. Those are NEON already (round 1, libvu0's 0.0.33 forms) and far
+  heavier under qemu than on the A9; the ranking below is of the scalar code only.
+- With vu0r on (the VU0 packet builders, default 0xff) the ARM build faults at gbx_en.txt's frame 2,638 and
+  fight_en.txt's 5,225 in kh1_vu0r_func_001b3870 (vu_lq reading 0xa69c880): reported to the vu0-effects session;
+  these runs use `KH1_HOST_VU0R=0xef` (that one builder off).
+
+Self time, return-address samples apart, of the game's own scalar code (the vu0r builders' translated ops, vu_fmac /
+vu_clipw / vu_ftoi / vu0_set, are another stage's: 14.8 % + 3.7 % + 3.0 % + 1.7 % in the fights):
+
+| function | what | TT | Gummi | fights | |
+| --- | --- | --- | --- | --- | --- |
+| func_00107ab8 | grideff: a map grid cell's box, eight corners through the camera and clipped (VU0 asm, port C) | 18.5 % | 2.3 % | 1.8 % | override |
+| func_001606d0 | mdldraw: a model's bone matrices through the camera (VU_MUL_MTX, four PlatVu0Apply a bone) | 4.4 % | 0.8 % | 4.2 % | override |
+| func_00162cd0 | P21 (round 1's override, its cosf / sinf) | 3.7 % | 0.5 % | 4.1 % | done |
+| func_0015fd20 | mdlgs: the bone matrices copied into the GS packets (memcpy) | 2.3 % | 0.4 % | 2.0 % | a copy |
+| aabb | mapcoll's box test (round 1's override) | 1.7 % | 0.2 % | 1.1 % | done |
+| func_0024edf0 | the same eight-corner test for objvis / ppp / the shadows / the rooms (port C, asm_c.c) | 1.2 % | | 0.3 % | override |
+| func_00164768, func_001627d0 | a motion curve's value, a vector helper | 0.5 % each | | 0.7 / 0.3 % | |
+
+func_001636d0 (the IK pass) keeps 1.2 % / 0.8 % of its own once its callees' samples move to them, the Gummi's wm.x
+code (wm_00f65480, wm_00f5dd78, wm_00f3be50) under 1.4 % each: their time is libvu0's. The gummi-perf branch
+(feat/gummi-perf, not merged) changes VU1 draws only, none of these.
+
+**The overrides** (host/ovr/overrides.tsv, bits 4-6; `neon=0xf` runs round 1's alone, `neon=0` none):
+
+- **bit 4, func_00107ab8** (src/hand/vu0.c, weakened by the table; host/ovr/clip.c) and **bit 5, func_0024edf0**
+  (host/port/asm_c.c, now kh1c_func_0024edf0 with a weak alias, as func_00162c5c): forms.h's ovr_clip8. The C runs
+  eight PlatVu0Apply and PlatVu0ClipW, six VFP compares a point, each a vcmpe and a vmrs into the flags (48 a call).
+  The NEON form takes four points a pass: the four products as round 1's rows (a multiply, then three
+  multiply-adds by lane: the C's order, VMLA unfused), a vtrn to x, y, z and w of the four, then the six tests as
+  lane compares against vabs(w) and its negation, ANDed and ORed across the lanes. The C's w (|w| but a −0 or NaN
+  kept) and vabs's give the same compares. func_00107ab8 counts the first seven corners' +z only: the second pass
+  masks the eighth lane.
+- **bit 6, func_001606d0** (host/ovr/mdl.c): the function's C copied from src/model/mdldraw.nostrict.c with only
+  VU_LOAD_MTX / VU_MUL_MTX changed: the product is ovr_mtxmul (row i of d = vu_mtx applied to row i of s, the
+  macro's four PlatVu0Apply). tools/host/ovrcopy.py (in port_selftest.sh) checks that every other line of the copy is
+  still the source's text; a change to the source's function fails it until mdl.c follows (a deliberately changed
+  line was caught). mdldraw's own time is nearly all in that loop (about 1,280 of its 1,374 TT and fight samples, on vu.h's
+  PlatVu0Apply lines and the loop's).
+- Not taken: func_0015fd20 (the matrices' copy is a memcpy into uncached packets: no arithmetic), the IK pass (its
+  time is its callees', overridden in round 1), libvu0's MulMatrix / Rot* (NEON since 0.0.33), wm.x's callers of them.
+
+**Checked.**
+- tests/host/ovr_test.c: clip8 / cull8 against src/hand/vu0.c's func_00107ab8 body and asm_c.c's func_0024edf0 on
+  random boxes (a random matrix, or a scaled identity so that corners sit exactly on ±|w|; w 1, random, ±0; the
+  answers 0 / 1 / 2 a third each) and on 284,622 + 73,915 calls recorded from gbx_en.txt to 10,100
+  (`KH1_HOST_NEONCAP`): 0 differences on the x86 host (`-m32 -msse2`), arm-linux-gnueabihf NEON under qemu-arm (and
+  176 product cases that differ only by a denormal, round 1's tolerance) and aarch64. Break 5 (the eighth corner's
+  +z counted) is caught on all three; port_selftest.sh runs breaks 1-5.
+- The ARM build under qemu-arm with GS digests every 50 frames (`KH1_HOST_TRACE=2 KH1_HOST_GSQ_CHECK=50`),
+  `KH1_HOST_NEON=0xf` against every bit: gbx_en.txt to 10,100 (202 digests), gummi_en.txt to 11,000 (220) and
+  fight_en.txt to 18,000 (360) all identical, and the runs' logs (Sora's positions on the pad's goto lines) the same.
+- **Vita A/B** (Shay's Vita, hw_run.sh, VPK 0.0.71, `renderer=native fps=1`, `neon=0xf` (round 1) against the
+  default (every bit), the pad scripts tt_vita.txt to 7,000 (the walk 3,400-5,600), gummi_vita.txt to 11,500 (the
+  flight 8,400-11,000) and fight_en.txt to 18,000 (the fights 12,700-18,000)). Every run reached `frames: stop`. The
+  split's "the rest (the game's code)" in ms a 2 s window and pictures a second, averaged over the stretch's windows:
+
+  | route (stretch) | run | game code, neon=0xf | every bit | pictures/s, 0xf | every bit |
+  | --- | --- | --- | --- | --- | --- |
+  | Traverse Town walk (3,400-5,600, 38 windows) | 1 | 1056.1 | 1047.0 | 14.40 | 14.44 |
+  | | 2 | 1058.0 | 1041.0 | 14.40 | 14.40 |
+  | the Dive's fights (12,700-18,000, 50-51 windows) | 1 | 1076.6 | 1053.8 | 26.58 | 26.00 |
+  | | 2 | 1068.6 | 1084.2 | 26.50 | 25.92 |
+  | the Gummi flight (8,400-11,000, 74-75 windows) | 1 | 280.4 | 273.6 | 8.69 | 8.59 |
+  | | 2 | 271.3 | 283.0 | 8.59 | 8.70 |
+
+  - Traverse Town: −13 ms a window (1057.1 → 1044.0, −1.2 %), the same in both pairs. Pictures/s do not move: the
+    walk is held by the GPU thread (tt-perf's finding), and in a sample window of the stretch the game thread's 2 s
+    were ~635 ms of DMA walks, ~780 ms of the frame's commands, the game's own code most of the rest.
+  - The fights: −4 ms (1072.6 → 1069.0), inside the runs' spread (the second pair went the other way). Both "every
+    bit" runs took one 2 s window more for the stretch (pictures/s −0.6); the GS digests say the frames are the same,
+    and the game thread's CPU time moved by less than its spread (1,254 / 1,241 ms a window against
+    1,258 / 1,271), so I read it as noise but did not settle it. A third fight pair: not run yet (the first attempt hung at boot,
+    below; the Vita is the user's again, further checks in Vita3K and on the host).
+  - The Gummi flight: noise (+2 ms). It runs 8.6-8.7 pictures/s with only ~280 ms of game code a window: the flight
+    is not held by the game thread (gummi-perf's area), so no game-math change can move it.
+- Calls a window (Vita3K, `neonprof=1`, fight_en.txt to 14,000, the fights): clip8 2.0-2.4 K, cull8 0.4-0.5 K,
+  mdldraw 0.2-0.36 K (a model each, its bones' products inside), against round 1's 39-45 K products and 29-37 K
+  points. The hardware's `neonprof=1` runs (TT and the fights) both stopped with the Vita not answering FTP for
+  180 s and no log, while the plain runs before and after (and another session's in between) were clean; one more
+  plain run then hung at boot (frame 4, 23 min), so the Vita itself needed a restart. Vita3K runs the same build
+  with `neonprof=1` to `frames: stop`.
+- **Gain**: about 1 % of Traverse Town's game code, nothing measurable in the fights or the Gummi flight. qemu's
+  18 % for func_00107ab8 was mostly its emulation of VFP compares and vmrs, as round 1's shares overweighted the
+  float code: on the A9 a few thousand eight-corner tests a window (2.0-2.4 K in the fights) are
+  a few ms whichever form runs. With rounds 1 and 2 the game's math
+  is no longer where the game thread's time goes on these routes; what is left on it is the DMA walks, the frame's
+  commands and (in effects) the vu0r builders' translated VU0 ops, each another stage's.
+- Next, if stage 9 goes on: a NEON pass over host/port/vu0r_ops.h's vu_fmac / vu_clipw / vu_ftoi (with vu0-effects:
+  ~23 % of the fights' qemu samples, scalar code); otherwise stage 9 is done for the game's own math.
+
 ### The GPU thread's recording, split (2026-11-03)
 
 Fights in the Dive (dive_en.txt, frames 18k-23k) run ~22-23 pictures/s on the Vita with the GPU frame's thread the
@@ -2580,7 +3574,7 @@ pictures from Vita3K window captures. Vita3K caps at 30 pictures/s in the field 
 | Gummi flight (gummi_en) | yes, back in Agrabah | flight 20 (10-30), after it 29 | none seen |
 | Gummi editor, gb.x (gbx_en) | yes, Garage / Exit back to tw01 | menu **2.6 / 43** | none seen |
 | Summon (summon_en, Dumbo) | yes | 30 | none seen |
-| Shop and field menu (shop_en, shop_vita) | yes | shop 28; field menu 27-45 | **field menu background is noise** (below) |
+| Shop and field menu (shop_en, shop_vita) | yes | shop 28; field menu 27-45 | field menu background was noise: fixed in 0.0.72-0.0.723 (below) |
 
 **Fixed: the Gummi programs ran on the interpreter in every vitaGL-era VPK.** census.py translates wm.x / gb.x's
 C0-C4 (P100-P104, vita-build.md "The world map's Gummi programs as C") only when it finds the two overlays in
@@ -2592,20 +3586,31 @@ and gb.x from `--iso`, `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso in
 build/reports/VERSION.json says which (`gummi_vu1_programs`). Not a renderer path, so no switch (`vu1trovl=0`
 still sends them to the interpreter).
 
-**Open: the field menu's background is noise (GS worker's code; for ggdrn).** shop_en.txt / shop_vita.txt at
-~12,600-13,100, or any save and START in the field (~3,900 with load_en + START at 3,500). On PS2 the menu shows the
-field shrunk behind it. Cause: opening the menu, src/screen/capture.c func_0010a3e8 draws the field into the slot
-capture (GS 0x3600, 256 x 192 CT24, packet D_002B6760) and reads it back with `PlatGsExecStoreImage` into
-D_002B6778; func_0010a470 loads it back into 0x3600 every menu frame (fdump=: `target_upload 256 x 192 ... into
-target 3`). host/null/gsimage.c's store reads the GS model, which the GPU renderer never writes, so it keeps stale
-memory, and every menu frame uploads that. The same store is in func_0010a058 (a 512 x 384 frame at 0x1A00, the
-fade's capture, loaded back by func_00109f88) and menubg.c func_0020a8f0 (two pixels for the gradient's colours),
-so those read stale bytes too. **Suggested fix**, in gsimage.c with a hook into the GPU thread: a store whose
-rectangle lies in a GPU target's pages either (a) flushes the frame's recording up to the store, waits for the GPU
-and reads the target back (vglGetTexDataPointer, resampled from the target's scale into the PS2 layout), or (b)
-cheaper for the two captures: records a GPU copy of the rectangle into a kept texture keyed by the store's
-destination, and a later `PlatGsExecLoadImage` from that same buffer and rectangle becomes a GPU copy into the
-target in place of the bytes' upload. (b) leaves func_0020a8f0's two pixels stale; (a) covers all three.
+**Fixed (0.0.72-0.0.723, branch feat/menu-bg-fix): the field menu's background was noise.** shop_en.txt /
+shop_vita.txt at ~12,600-13,100, or any save and START in the field (~3,900 with load_en + START at 3,500). Opening
+the menu, src/screen/capture.c func_0010a3e8 draws the display shrunk into the slot capture (GS 0x3600, 256 x 192,
+packet D_002B6760 -> D_002B66C0: a sprite texturing from block 0 as CT32, 512 x 448 -> 256 x 192) and reads it back
+with `PlatGsExecStoreImage` into D_002B6778; func_0010a470 loads it back into 0x3600 every menu frame. The same store
+is in func_0010a058 (512 x 384 at 0x1A00, the fade's capture, loaded back by func_00109f88) and menubg.c
+func_0020a8f0 (two pixels of the display for the gradient's colours). Two bugs:
+- host/null/gsimage.c's store read the GS model, which the GPU renderer never writes. Now gsimage.c calls
+  `kh1_gs_store_hook` after the model's bytes; the Vita's (host/vita/main.c gs_store) takes CT32 / CT24 stores whose
+  first page and width are a GPU target's, ends the frame's recording so far as a frame op that shows no picture,
+  waits for the GS worker, the recording and the GPU thread, and reads the target on the GPU thread
+  (vitagl.c kh1_vita_gxm_store) with the uploads' pixel mapping (pend_write's), so a store loaded back lands where it
+  was drawn. Option (a) of the earlier plan; the null host leaves the hook unset (its output unchanged).
+- The capture sprite reads the display as CT32, but the display target is keyed CT24 (FRAME's PSM), so
+  host/port/cmdbuf.c sampled() missed it and the draw textured from GS memory (zeros): the slot came out black even
+  with the store fixed (a fdump= scene with a draw and no `set_texture target N` is the sign). A CT32 texture at a
+  CT24 target's address now finds that target.
+After the capture the game clears the 3D target, so the display (and the gradient's two pixels) read black from then
+on; on the Vita (0.0.722) the fade capture read the field (mean colour 47 / 36 / 25).
+**Vita3K cannot show this fix:** it does not write GPU render targets back to guest memory, so every CPU read of a
+vitaGL target is zeros there (the readback, and also `shot=` PPMs). In Vita3K the menu goes from noise (0.0.50) to
+black (0.0.723); with `renderer=gs` the field draws as on 0.0.50 and the stores read the targets the same way. **Stall** (the game thread's wait per store, Vita, 0.0.72, before the capture fix): menu open
+(256 x 192) 274 ms, the fade's capture 152 ms (at room transitions), the gradient's pixels 19 ms + 0.2 ms. Vita
+screenshots of 0.0.723 (the shrunk field behind the menu) and its stall: **not run yet** (the Vita was taken for the
+user's own use).
 
 **Open, small:**
 - The Load Menu's save names: saves 04-06 were written by the Japanese disc and carry kanji names in system.bin

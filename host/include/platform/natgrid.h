@@ -49,6 +49,54 @@ void kh1_natgrid_rec_direct_src(const u32 *src, u32 n);
 void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl);
 /* forget every cell (a switch changed, or the tests) */
 void kh1_natgrid_reset(void);
+/* 0.0.44 (docs/native-plan.md "Stage 6, phase 4"; config natgridsort=, host KH1_HOST_NATGRIDSORT): with natgrid=2, the
+ * replayed cells of the opaque chain are not handed on as they come but held, each batch with the texture packet
+ * (DIRECT: TEX0_2 + CLAMP_2 in the map's cells, no image) whose state it is drawn in, and handed on by
+ * kh1_natgrid_flush grouped by that state: each distinct DIRECT once, then all its batches as one run (by their
+ * entries' addresses, so the GPU thread's joins can take them as one draw).  Mesh A is opaque, depth-tested GEQUAL with
+ * Z writes: only coplanar overlaps can show the new order.  What the chain leaves is as before: the last DIRECT is
+ * handed on again last, the VU's qw48.y is the last batch's, the TOPS parity is the batches' count's.  The walk calls
+ * kh1_natgrid_flush before it walks anything of the chain (a cell not replayed) and at the chain's end.  0 hands each
+ * cell on as it is replayed (0.0.43) */
+extern int kh1_natgrid_sort;
+/* the watchdog's: flushes, texture states (groups) handed on, batches handed on sorted, DIRECTs the cells had */
+extern u32 kh1_natgrid_sflush, kh1_natgrid_sgroups, kh1_natgrid_sbatches, kh1_natgrid_sdirects;
+void kh1_natgrid_flush(void);
+/* 0.0.51 (natgrid.c "a cell checked once"; config natgridpin=, host KH1_HOST_NATGRIDPIN): 1 a replayed cell keeps its
+ * batches' entries by pointer and the next replays check them with no lookup or hash; 2 also looks them up and counts the
+ * pinned answers that differ; 0 as before.  Cells replayed from the pins, cells pinned, check mode's differences */
+extern int kh1_natgrid_pin;
+extern u32 kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad;
+/* 0.0.52: P2 / P3 cells walked for a batch outside the z planes this frame (natgrid.c, kh1_vu1_grid_visible) */
+extern u32 kh1_natgrid_hidden;
+/* 0.0.59 (docs/native-plan.md "Item A, second: P2 / P3 cells in one run"; config natgridmerge=, host
+ * KH1_HOST_NATGRIDMERGE): 1 (the default) a replayed P2 / P3 cell whose texture packets are the words the run before it
+ * was drawn with joins that run: its DIRECTs are not handed on again and its batches go in the same payload, in the
+ * game's order (P3 is translucent: the order stays).  The run is handed on at the next other DIRECT, at kh1_natgrid_flush
+ * (the walk calls it before anything it walks and at the chain's end) or when it is full.  0 a cell's DIRECTs and runs
+ * as before.  Cells joined to the run before, DIRECTs not handed again, runs handed */
+extern int kh1_natgrid_merge;
+extern u32 kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns;
+/* 0.0.59: the replay's time by part, kh1_vu1_clock's microseconds: 0 a cell's checks (1 cell in 4 timed), 1 its
+ * hand-offs (P0: held; P2 / P3: DIRECTs and runs; 1 in 4), 2 P0's flushes and the P2 / P3 runs' (all) */
+extern u32 kh1_natgrid_us[3];
+/* 0.0.61 (natgrid.c; config natgridpld=, host KH1_HOST_NATGRIDPLD): 1 (the default) prefetch hints in a cell's checks */
+extern int kh1_natgrid_pld;
+/* 0.0.62 (natgrid.c; config natgridhash=N, host KH1_HOST_NATGRIDHASH): a replayed cell's sampled hash one frame in N
+ * (8 by default; every frame for 60 frames after a room change or a disc read, and until a cell has been hashed once);
+ * 1 every frame.  Hashes taken, hashes left out */
+extern int kh1_natgrid_hashn;
+extern u32 kh1_natgrid_hashdone, kh1_natgrid_hashskip;
+/* 0.0.63 (natgrid.c; config natgridchain=, host KH1_HOST_NATGRIDCHAIN): 1 (the default) a pinned cell found whole
+ * once is trusted while natdraw.c's count of map entries dropped holds (no entry check a batch), and ready's work
+ * (vu1.c) is done once a chain; 0 as 0.0.62.  Cells replayed so */
+extern int kh1_natgrid_chain;
+extern u32 kh1_natgrid_pinskip;
+/* 0.0.37 (dmawalk.c natgridref): the recorded DIRECT qwords a replay hands on stay where they are, unchanged, while
+ * kh1_natgrid_gen holds (a reset changes it); kh1_natgrid_before_reset, when set, runs before a reset lets them be
+ * written over (the GS worker, which reads them by reference, done with them) */
+extern u32 kh1_natgrid_gen;
+extern void (*kh1_natgrid_before_reset)(void);
 #endif
 
 #endif

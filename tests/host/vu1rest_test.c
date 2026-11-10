@@ -153,6 +153,7 @@ static void p6(void) {
     CHECK(nd_rest(6, 0x66, 0) == 0, "P6 with the light colour's w 0 handed over");
 }
 
+static u32 p7clip;
 static void p7(void) {
     u32 nv = batch_a(3 + rnd() % 40, 4, 0), j, k, n2;
     static u32 p2[ND_QW][4];
@@ -173,6 +174,24 @@ static void p7(void) {
     p2[2][1] = 0x313E4000u;
     CHECK(ncap == n2 && !memcmp(cap, p2, n2 * 16), "P7 payload not P2's");
     CHECK(cap[1][0] == KH1_NAT_FOGV, "P7 F word");
+    { /* past the near plane in front of the eye (x < -0.2 here): nd_23's z23_clip adds records after the strip, each
+       * with the batch's tag, and P7's PRIM goes on every one */
+        u32 c0 = kh1_vu1_nd23_clipped[0], r, q;
+        vf[13][2] = ff(0.5f);
+        vf[14][2] = vf[15][2] = ff(0.0f);
+        vf[16][2] = ff(-0.9f);
+        for (r = 0; r < 4; r++) vf[13 + r][3] = ff(r == 3 ? 1.0f : 0.0f); /* clip w 1 */
+        n2 = nd_23_build(0, p2, 0, &j, &k);
+        if (n2 && kh1_vu1_nd23_clipped[0] != c0) {
+            p7clip += p2[0][1] > 1; /* (records after the strip: a clipped triangle that kept some area) */
+            CHECK(nd_rest(7, 0xd, 0) == 1 && ncap == n2, "P7 clipped batch not handed over");
+            for (r = 0, q = 2; r < p2[0][1]; r++, q += 1 + 2 * p2[q][2]) {
+                CHECK(cap[q][1] == 0x313E4000u, "P7 clip record %u PRIM %08x", r, cap[q][1]);
+                p2[q][1] = 0x313E4000u;
+            }
+            CHECK(q == 2 + p2[0][3] && !memcmp(cap, p2, n2 * 16), "P7 clipped payload not P2's");
+        }
+    }
     /* a vertex behind the camera: the program */
     mem[top + 1][0] = ff(0.0f);
     for (k = 0; k < 4; k++) vf[13 + k][3] = ff(k == 3 ? -1.0f : 0.0f);
@@ -265,9 +284,10 @@ int main(void) {
     CHECK(nd_rest(6, 0xc, 0) == 0 && hands == h, "natp6=0 handed over");
     kh1_vu1_draw_rest |= 1 << 6;
     CHECK(nd_rest(6, 0x20, 0) == 0, "P6 not at an entry");
-    printf("vu1rest_test: %u checks, %u failed; drawn P5 %u P6 %u P7 %u P8 %u P16 %u, given back P5 %u P7 %u P8 %u\n",
+    CHECK(p7clip > 100, "P7: only %u batches with records from the near-plane clip", p7clip);
+    printf("vu1rest_test: %u checks, %u failed; drawn P5 %u P6 %u P7 %u P8 %u P16 %u, given back P5 %u P7 %u P8 %u; P7 clipped %u\n",
            checks, fails, kh1_vu1_ndr_runs[5], kh1_vu1_ndr_runs[6], kh1_vu1_ndr_runs[7], kh1_vu1_ndr_runs[8],
-           kh1_vu1_ndr_runs[16], kh1_vu1_ndr_back[5], kh1_vu1_ndr_back[7], kh1_vu1_ndr_back[8]);
+           kh1_vu1_ndr_runs[16], kh1_vu1_ndr_back[5], kh1_vu1_ndr_back[7], kh1_vu1_ndr_back[8], p7clip);
     printf(fails ? "vu1rest_test: FAIL\n" : "vu1rest_test: PASS\n");
     return fails != 0;
 }

@@ -39,12 +39,15 @@
  *                        (NEW GAME / LOAD shown, its fade done), as waitplayer does for the field, and
  *                        FRAME BUTTONS waitcard until the load screen sees the card in slot 1, and
  *                        FRAME BUTTONS waitslots until its slot list is open.
+ *                        0.0.46: FRAME end ends the script there (nothing pressed); on the Vita its own
+ *                        controls take over (host/vita/pad.c, the menu's Destiny Islands start).
  *                        KH1_HOST_POS=N prints the player's position every N frames (at pad reads).
  *
  * KH1_HOST_TRACE >= 1 prints "kh1-host: pad FRAME BUTTONS" when what the game reads changes.  Not
  * part of the PS2 build. */
 #include "common.h"
 #include "platform/pad.h"
+#include "platform/room.h"
 #include "data/types/vm_rec.h"
 #include "platform/ovl.h"
 
@@ -105,6 +108,7 @@ typedef struct {
     int summon;       /* 2026-11-06: start summon N once at this line (-1: none) */
     int fx;           /* 2026-11-09 (natp-rest): start an effect once at this line: 1 pointlight, 2 grid, 3 lens (0 none) */
     float fa, fb;
+    int end;          /* 0.0.46: the script ends here: the Vita's own controls from this line on */
 } NullPadLine;
 
 static NullPadLine *null_pad_lines;
@@ -190,6 +194,18 @@ int kh1_null_pad_load(const char *path) {
         if (n && L.frame < null_pad_lines[n - 1].frame)
             return fclose(f), bad(path, ln, "lines out of frame order", w) - 1;
         if (!word(s, &i, w, sizeof w)) return fclose(f), bad(path, ln, "no buttons", s) - 1;
+        L.end = 0;
+        if (strcmp(w, "end") == 0) { /* 0.0.46 */
+            if (word(s, &i, w, sizeof w)) return fclose(f), bad(path, ln, "end takes nothing after it", w) - 1;
+            L.buttons = 0;
+            L.out = L.go = L.wait = 0;
+            L.vm = L.summon = -1;
+            L.end = 1;
+            for (k = 0; k < 4; k++) L.stick[k] = 128;
+            null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
+            null_pad_lines[n++] = L;
+            continue;
+        }
         if (!buttons(w, &L.buttons, &L.out)) return fclose(f), bad(path, ln, "not a button", w) - 1;
         L.go = 0;
         L.vm = -1;
@@ -345,6 +361,9 @@ static const NullPadLine *now(void) {
     }
     return lo ? &null_pad_lines[lo - 1] : &idle;
 }
+
+/* 0.0.46: 1 once the script has reached an end line */
+int kh1_null_pad_ended(void) { return now()->end; }
 
 static void trace(const NullPadLine *L) {
     unsigned i;
@@ -569,6 +588,7 @@ static void fx(const NullPadLine *L) {
 void kh1_sceneskip_pad(u8 *data); /* host/port/sceneskip.c */
 int PlatPadRead(int socket, u8 *data) {
     const NullPadLine *L = now();
+    kh1_room_warp_poll(); /* 0.0.47: the Destiny Islands start (host/null/room.c) */
     pos_trace();
     if (null_pad_none || L->out) {
         data[0] = data[1] = 0xFF;
@@ -583,6 +603,10 @@ int PlatPadRead(int socket, u8 *data) {
     if (L->go) steer(L, data);
     if (L->summon >= 0) summon(L);
     if (L->fx) fx(L);
+    { /* 0.0.49 (host/null/room.c): the left stick pushed, for the Destiny Islands start's jump */
+        int dx = (int)data[4] - 128, dy = (int)data[5] - 128;
+        kh1_room_warp_stick(dx * dx + dy * dy > 40 * 40);
+    }
 #ifndef KH1_VITA
     kh1_sceneskip_pad(data); /* KH1_HOST_SKIPSCENES=1: START skips a cutscene (host/port/sceneskip.c; the Vita's pad.c
                               * calls it after this) */

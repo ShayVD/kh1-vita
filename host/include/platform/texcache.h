@@ -19,7 +19,19 @@
  * the target and gets 0 back (counted in targets).  Not part of the PS2 build. */
 #ifndef KH1_PS2
 #define KH1_TEXCACHE_SLOTS  128
+/* 0.0.46: kh1_texcache_get's time by the path that answered (when kh1_texcache_clock is set, microseconds): 0 the hinted
+ * stamp hit, 1 the stamp scan (and targets / too big), 2 the content version, 3 the blocks' signature, 4 the raw words
+ * (read and compared), 5 the decode (the texels read, hashed, compared or stored) */
+#define KH1_TEXCACHE_PATHS 6
+extern u32 (*kh1_texcache_clock)(void);
+extern u32 kh1_texcache_us[KH1_TEXCACHE_PATHS];
 #define KH1_TEXCACHE_TEXELS (4u << 20) /* texels kept at most (16 MB); a 1024 x 1024 texture is 1M */
+/* 0.0.53 (docs/native-plan.md "Stage 7, the texture cache's evictions"): the budget the cache keeps to, texels (the Vita:
+ * config.txt texcachemb=, 4 bytes a texel; KH1_TEXCACHE_TEXELS unless a port sets it); and a short history of the
+ * entries dropped (their layout and texels' hash), so a decode of bytes an entry held until it was dropped is told from
+ * new bytes: the counts in KH1TexCache (evict_budget, evict_slots, redecodes, changed) */
+extern u32 kh1_texcache_budget;
+#define KH1_TEXCACHE_GONE 512
 
 typedef struct {
     u32 lo, hi;  /* the key: TEX0 with TBP0, TBW, PSM, TW (lo) and TH (lo bits 30-31, hi bits 0-1) only */
@@ -78,6 +90,17 @@ typedef struct {
     u32 ver_bad;
     KH1TexSig sig;  /* 2026-11-03: set by the caller after kh1_texcache_init, or 0 */
     u32 sig_hits;   /* of hash_hits: the signature held, nothing compared (ver_check: compared, into ver_bad) */
+    s32 last;       /* 0.0.37: the slot the last kh1_texcache_get answered from (-1 for none): no scan for it */
+    u8 hint[256];   /* 0.0.38: by a hash of TEX0's layout, 1 + the slot a lookup of it last answered from (0 none) */
+    u32 hint_hits;  /* 0.0.38: stamp hits answered from the hint, no scan */
+    /* 0.0.41: each slot's layout as a compact key (TEX0's lo, and hi | 1 << 31 while the slot holds a texture, else 0),
+     * which the scans read instead of the slots (128 slots' keys in 32 cache lines, not ~8 KiB) */
+    u32 klo[KH1_TEXCACHE_SLOTS], khi[KH1_TEXCACHE_SLOTS];
+    /* 0.0.53: entries dropped for the budget and for want of a slot; decodes of bytes a dropped entry held (the cache
+     * too small: the same texture decoded again), of a layout an entry holds other bytes for (the texture changed:
+     * an animation, a stream), and the history behind them */
+    u32 evict_budget, evict_slots, redecodes, changed;
+    u32 gone[KH1_TEXCACHE_GONE][3], ngone;
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */

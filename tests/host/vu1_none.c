@@ -43,9 +43,12 @@ void kh1_vu1_bdraw_rec_end(void) { none("kh1_vu1_bdraw_rec_end"); }
 u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
 int kh1_vu1_p13_build(u32 *p, u32 outqw) { none("kh1_vu1_p13_build"); return 0; }
-__attribute__((weak)) unsigned long kh1_host_frame(void) { return 0; }
+__attribute__((weak)) unsigned long kh1_host_frame(void) { return 0; } /* (weak: present_test has its own) */
 /* (natgrid's, since 0.0.30: only reached with the VU1 path on) */
-typedef struct KH1NatGridOut KH1NatGridOut;
+#include "platform/natgrid.h"
+u32 kh1_natgrid_gen = 1;
+int kh1_vu1_grid_kind; /* (0.0.52: the chain dmawalk.c replays or records, vu1.c's) */
+void (*kh1_natgrid_before_reset)(void);
 int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb, u32 *nd) {
     none("kh1_natgrid_replay");
     return 0;
@@ -56,5 +59,6 @@ void kh1_natgrid_rec_mscnt(void) { none("kh1_natgrid_rec_mscnt"); }
 void kh1_natgrid_rec_direct(const u32 *q, u32 nqw) { none("kh1_natgrid_rec_direct"); }
 void kh1_natgrid_rec_direct_src(const u32 *src, u32 n) { none("kh1_natgrid_rec_direct_src"); }
 void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) { none("kh1_natgrid_rec_end"); }
+void kh1_natgrid_flush(void) {} /* (0.0.44: nothing held without the VU1 path) */
 /* (gsimage.c's wait for the walker, host/null/plat_null.c's since 0.0.19: no walker in the tests) */
 __attribute__((weak)) void kh1_walk_sync(int why) { (void)why; }

@@ -339,11 +339,15 @@ static int nd_18(u32 pc, u32 num) {
  * the position through the slot's matrix, the divide, ST x Q, the guard band's CLIPW and the back-face test (FMAND 0x20,
  * the winding by the record's parity) as P11, the w word's ADC and vi12's F as P18.  Handed over as P11's payload (the
  * GPU clips, z not clamped) whose records carry KH1_NAT_VCOL and each vertex's colour (natdraw.h).  The colour depends
- * on the slot's lights, so these runs are parsed every frame (no natvb entry).  What the run leaves: the slots'
+ * on the slot's lights, so these runs are parsed every frame; 0.0.42 (natvb12): unless the run is a natvb entry whose
+ * vertices carry their normals, lit by the vertex shader (nd_12_hit, natdraw.h "P12's lit entries").  What the run leaves: the slots'
  * matrices and light rows as its loads leave them, the idle PC (007); not the output, vf26-31, Q, the flags */
 int kh1_vu1_draw_p12 = 1;
 u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back; /* runs handed over; runs given to the program */
 static u32 nd_lit[KH1_NAT_MATS][3][4]; /* each payload matrix's light rows, as the VU holds them */
+/* 0.0.42 (natvb12, natdraw.h "P12's lit entries"): each payload vertex's normal, in the records' order, for an entry */
+#define ND12_NV (ND_QW / 2)
+static u32 nd_nrm[ND12_NV][3];
 static __inline__ u32 nd12_colour(const u32 (*l)[4], const u32 *n) {
     f32 nx = fin(n[0]), ny = fin(n[1]), nz = fin(n[2]), m[4], c[4];
     u32 k, r = 0;
@@ -365,7 +369,7 @@ static __inline__ u32 nd12_colour(const u32 (*l)[4], const u32 *n) {
 }
 static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], const u32 (*s)[4], u32 lim, u32 *nrec_o,
                                                                  s32 *last) {
-    u32 o = 0, rq = 2, nrec = 0, nmat = 0, k;
+    u32 o = 0, rq = 2, nrec = 0, nmat = 0, k, pv = 0;
     s32 cur[3] = { -1, -1, -1 };
     static const int base[3] = { 5, 12, 19 };
     for (;;) {
@@ -379,6 +383,7 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
             if (nmat == KH1_NAT_MATS || (s && o + 8 > lim)) return 0;
             for (k = 0; k < 4; k++) memcpy(nd_mat[nmat][k], NQ(o + 1 + k), 16);
             for (k = 0; k < 3; k++) memcpy(nd_lit[nmat][k], NQ(o + 5 + k), 16);
+            nb_msrc[nmat] = (s16)(o + 1); /* (0.0.42: natvb12's matrix plan, as nd_18_build's) */
             cur[sl] = last[sl] = (s32)nmat++;
             o += 8;
             continue;
@@ -389,6 +394,7 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
         if (!nv) nv = 0x10000;
         if (rq + 1 + nv * 2 + 2 > ND_QW - KH1_NAT_MATS * 4) return 0;
         if (s && o + 2 + nv * 3 > lim) return 0;
+        if (pv + nv > ND12_NV) return 0;
         ob[rq][0] = NQ(o + 1)[0];
         ob[rq][1] = NQ(o + 1)[1];
         ob[rq][2] = nv;
@@ -403,8 +409,10 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
                 if (nmat == KH1_NAT_MATS) return 0;
                 for (k = 0; k < 4; k++) memcpy(nd_mat[nmat][k], vf[base[sl] + k], 16);
                 for (k = 0; k < 3; k++) memcpy(nd_lit[nmat][k], vf[base[sl] + 4 + k], 16);
+                nb_msrc[nmat] = (s16)(-1 - (s32)sl);
                 cur[sl] = (s32)nmat++;
             }
+            memcpy(nd_nrm[pv++], n, 12);
             ob[rq][0] = p[0];
             ob[rq][1] = p[1];
             ob[rq][2] = p[2];
@@ -429,14 +437,69 @@ static __inline__ __attribute__((always_inline)) u32 nd_12_build(u32 (*ob)[4], c
     *nrec_o = nrec;
     return rq + nmat * 4;
 }
+/* 0.0.42 (natvb12, natdraw.h "P12's lit entries"): 1 when the draw's light colours and ambient (vf01-04's xyz) are
+ * finite and none negative, so P12's colour is the shader's clamp(C x (n', 1), 0, 255) (a negative one would wrap in
+ * FTOI0's low byte, which the shader does not do): only such runs use an entry */
+static int nd12_cols_ok(void) {
+    u32 k, j;
+    for (k = 1; k <= 4; k++)
+        for (j = 0; j < 3; j++) {
+            u32 w = vf[k][j];
+            if ((w >> 23 & 0xFF) == 0xFF || ((w & 0x80000000u) && (w & 0x7F800000u))) return 0;
+        }
+    return 1;
+}
+static u32 nb12_bad_shown;
+/* a P12 run that finds its entry with the same words: its payload handed over, the slots its loads leave set from the
+ * stream (a slot's last load is always a stream record); 1 when handed over */
+static int nd_12_hit(u32 (*ob)[4], const u32 (*s)[4], u32 lim, u32 f, u32 fl) {
+    static const int base[3] = { 5, 12, 19 };
+    const u32 *reg[3];
+    const s16 *ms;
+    s32 last[3];
+    u32 n, k, nm;
+    KH1NatVb *e = kh1_natvb12_find((const u32 *)s, lim, f, fl);
+    if (!e || !kh1_natvb_same(e, (const u32 *)s)) return 0;
+    for (k = 0; k < 3; k++) reg[k] = vf[base[k]];
+    n = kh1_natvb12_payload(e, (const u32 *)s, reg, (const u32 (*)[4])vf[1], ob, last);
+    if (kh1_natvb == 3) { /* check mode: the same run parsed, its vertices against the entry's */
+        u32 r2;
+        s32 l2[3] = { -1, -1, -1 };
+        if (!nd_12_build(nd_chk, s, lim, &r2, l2) || !kh1_natvb12_check(e, nd_chk[0], (const u32 (*)[3])nd_nrm) ||
+            l2[0] != last[0] || l2[1] != last[1] || l2[2] != last[2]) {
+            if (!nb12_bad_shown++) printf("kh1-vu1: natvb12: a cached P12 run differs from its parse (%u qwords at %08x)\n",
+                                          lim, (u32)(unsigned long)s);
+            kh1_natvb_bad++;
+        }
+    }
+    nc_drop();
+    nd_give(ob, n);
+    ms = kh1_natvb12_msrc(e, &nm);
+    for (k = 0; k < 3; k++) /* the slots (matrix and lights) as the program's loads leave them */
+        if (last[k] >= 0 && (u32)last[k] < nm && ms[last[k]] >= 0) memcpy(vf[base[k]], s[ms[last[k]]], 112);
+    return 1;
+}
 static int nd_12(u32 pc) {
-    u32 (*ob)[4], n = 0, nrec = 0, k, lim = 0;
+    u32 (*ob)[4], n = 0, nrec = 0, k, lim = 0, f = vi[12] >> 4 & 0xFF, fl = (vi[12] >> 15 & 1) | 2;
     s32 last[3] = { -1, -1, -1 };
     const u32 (*s)[4];
     static const int base[3] = { 5, 12, 19 };
+    int vb;
     if (pc != 7 || !kh1_vu1_draw) return 0;
     ob = nd_out();
+    vb = kh1_natvb12 && kh1_natvb && kh1_vu1_natchain == 1 && nc_n && nc_b(&lim) != 0;
+    if (vb && !nd12_cols_ok()) {
+        kh1_natvb12_neg++;
+        vb = 0;
+    }
+    if (vb && nd_12_hit(ob, nc_b(&lim), lim, f, fl)) {
+        kh1_vu1_drawn++;
+        kh1_vu1_nd12_runs++;
+        tpc = 7 & (MICRO_N - 1);
+        return 1;
+    }
     if (nc_n && (s = nc_b(&lim)) != 0 && (n = nd_12_build(ob, s, lim, &nrec, last)) != 0) {
+        if (vb && nrec) kh1_natvb12_learn((const u32 *)s, lim, fl, ob[0], (const u32 (*)[3])nd_nrm, nb_msrc, last);
         if (kh1_vu1_natchain == 3) {
             u32 r2;
             s32 l2[3] = { -1, -1, -1 };
@@ -445,7 +508,7 @@ static int nd_12(u32 pc) {
         } else nc_drop();
     }
     if (!n) {
-        if (nc_n) nc_flush();
+        if (NC_ANY) nc_flush();
         last[0] = last[1] = last[2] = -1;
         n = nd_12_build(ob, 0, 0, &nrec, last);
         if (!n) {
@@ -777,6 +840,80 @@ static int nd_0(u32 pc, int p4) {
     tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
     return 1;
 }
+/* 0.0.38 (docs/native-renderer.md "P1"): P1, renderer A's float-STQ program (the projected-shadow receivers; native-plan
+ * stage 3), as P0's payload.  Read from the user's disc (find_vu1.py --disasm 1), it is P0 (the same MSCAL 0 set-up:
+ * vf13-16 to clip space, vf01-04 to the screen; the same guard-band clipper and kick) with, per vertex of the batch at
+ * TOP (the tag, then 3 qwords a vertex):
+ *   the position's w read (P0 sets 1): w 1 here, else the batch goes to the program;
+ *   the colour a float qword, FTOI0 (no ITOF0 or scale), the low bytes;
+ *   STQ three floats (x Q at the end, as P18's), its w the kick flag (MTIR: 0 sets the ADC, the triangle not drawn);
+ *   no back-face test (P0's FMAND 0x20).
+ * Handed over as P0's payload: the vertex (x, y, z, 1 or 0: drawn by both sides, natdraw.h) and (s, t, q, RGBA); P0's
+ * folded matrix (P x W); F 1 (the FTOI4 of w x Q, which the program leaves at about 1; these draws do not fog).  The
+ * GPU clips what crossed the guard band.  Entered at 009 (after the template's run), 03b (the idle after a kick) or
+ * 0f0 (after a clipped kick), left at 03b; the registers it changes are its own scratch (vi14's clip stack balanced) */
+int kh1_vu1_draw_p1 = 1;
+u32 kh1_vu1_nd1_runs, kh1_vu1_nd1_back; /* runs drawn, batches given to the program (a position's w not 1) */
+/* 0.0.41: the tags' primitive kinds (PRE set: PRIM's low 3 bits; 8: no PRE, the GS's own PRIM), for the log; only a
+ * strip (4) is drawn here, the strips P0's payload lists (the program's clipper also takes the vertices as a strip) */
+u32 kh1_vu1_nd1_prim[9];
+static u32 nd_1_build(u32 (*ob)[4]) {
+    const u32 *h = mem[top & (DATA_QW - 1)];
+    u32 nv = h[0] & 0x7FFF, rq = 2, j, k, i2 = top + 1, pk = h[1] >> 14 & 1 ? h[1] >> 15 & 7 : 8;
+    f32 m[4][4];
+    kh1_vu1_nd1_prim[pk]++;
+    if (pk != 4) return 0;
+    if (!nv || 3 + nv * 2 + 4 > ND_QW || nv * 6u + 2 > DATA_QW) return 0;
+    ob[rq][0] = h[0];
+    ob[rq][1] = h[1];
+    ob[rq][2] = nv;
+    ob[rq][3] = 0;
+    rq++;
+    for (j = 0; j < nv; j++, i2 += 3) {
+        const u32 *p = mem[i2 & (DATA_QW - 1)], *c = mem[(i2 + 1) & (DATA_QW - 1)], *t = mem[(i2 + 2) & (DATA_QW - 1)];
+        u32 r = 0;
+        if (p[3] != 0x3F800000u) return 0;
+        for (k = 0; k < 4; k++) {
+            f32 v = fin(c[k]);
+            s32 iv = v >= 2147483647.0f ? 0x7FFFFFFF : v <= -2147483648.0f ? (s32)0x80000000u : (s32)v;
+            r |= ((u32)iv & 0xFF) << (k * 8);
+        }
+        ob[rq][0] = p[0];
+        ob[rq][1] = p[1];
+        ob[rq][2] = p[2];
+        ob[rq][3] = (t[3] & 0xFFFF) ? 1 : 0;
+        ob[rq + 1][0] = fo(fin(t[0]));
+        ob[rq + 1][1] = fo(fin(t[1]));
+        ob[rq + 1][2] = fo(fin(t[2]));
+        ob[rq + 1][3] = r;
+        rq += 2;
+    }
+    nd0_mat(m);
+    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][1] = 1;
+    ob[0][2] = 1;
+    ob[0][3] = rq - 2;
+    ob[1][0] = 1;
+    ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    for (k = 0; k < 4; k++) memcpy(ob[rq + k], m[k], 16);
+    return rq + 4;
+}
+static int nd_1(u32 pc) {
+    u32 (*ob)[4], n;
+    if ((pc != 0x9 && pc != 0x3b && pc != 0xf0) || !kh1_vu1_draw) return 0;
+    if (NC_ANY) nc_flush(); /* (P1 reads VU memory: nothing held) */
+    ob = nd_out();
+    if (!(n = nd_1_build(ob))) {
+        kh1_vu1_nd1_back++;
+        return 0;
+    }
+    nd_give(ob, n);
+    kh1_vu1_drawn++;
+    kh1_vu1_nd1_runs++;
+    tpc = 0x3b & (MICRO_N - 1);
+    return 1;
+}
+
 /* 0.0.27 (docs/native-renderer.md "P2 / P3"): renderer A's fogged map strips (P2) and the cells' translucent second
  * layer (P3: water, glass, scrolling overlays; renderer-spec 2.2.1 / 4.14) as P0's payload.  Both are P0 with the GS's
  * fog per vertex, F = clamp(A + B x Q, 0, 255) with Q = 1 / w the VU divides by (A = qw4.w, B = qw5.w as the MSCAL 0
@@ -791,12 +928,118 @@ static int nd_0(u32 pc, int p4) {
  * PC; not the ST P3 writes back into its input, the kick's output, Q or the flags (P0's note) */
 u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2]; /* by program (P2, P3): runs drawn; handed back (z planes, env map) */
 static u32 nd23_built;
+/* 0.0.39 (docs/native-renderer.md "P2 / P3 clipped at the z planes"; config natp23clip=, host KH1_HOST_NATP23CLIP): a
+ * batch with a vertex behind the camera or past the VU's z planes (|z| > w in its clip space) was the program's (the
+ * GPU's clipper would interpolate F where the VU computes it from the new point's own w): 22.8 M VU pairs over the 0.0.37
+ * log, all on Destiny Islands.  The program's clipper (find_vu1.py --disasm 3: five calls) clips at z >= -w, x and y,
+ * not at the far plane.  Now a vertex past the far plane is drawn as P0's are (the GPU clips there), and each drawn
+ * triangle that has a vertex in front of the eye (w > 0) past the near plane (a vertex behind the eye is still the
+ * program's: the VU's CLIPW compares with |w|) is clipped here at z >= -w in that clip space (Sutherland-Hodgman, the
+ * program's plane; x and y are the GPU's as for every native batch), its new points' position, colour and ST
+ * interpolated and their F from their own w as the VU's output stage does, and handed over as extra 3-vertex records
+ * of the same payload (a fan's triangles, the original's flag on each third vertex: the same winding and cull); the
+ * strip keeps the rest with that triangle's flag cleared.  0 hands such batches to the program as before */
+int kh1_vu1_nd23_zclip = 1;
+u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2]; /* by program: batches clipped here, triangles they gave */
+#define Z23_MAX 160
+static struct { f32 cl[4]; u32 p[4], c[4], t[4]; } z23[Z23_MAX];
+typedef struct { f32 cl[4], x[3], col[4], st[2]; } Z23V;
+static void z23_vert(Z23V *o, u32 j, const f32 *sc, int p3) {
+    u32 k;
+    for (k = 0; k < 4; k++) o->cl[k] = z23[j].cl[k];
+    for (k = 0; k < 3; k++) o->x[k] = fin(z23[j].p[k]);
+    for (k = 0; k < 4; k++) o->col[k] = (f32)(s32)z23[j].c[k] * sc[k];
+    o->st[0] = (f32)(s32)z23[j].t[0] * (1.0f / 4096.0f);
+    o->st[1] = (f32)(s32)z23[j].t[1] * (1.0f / 4096.0f);
+    if (p3 && (z23[j].t[3] & 0xFFFF) && (z23[j].t[3] & 0xFFFF) < 0x11) {
+        const u32 *uv = mem[(15 + (z23[j].t[3] & 0xFFFF)) & (DATA_QW - 1)];
+        o->st[0] = fin(fo(o->st[0])) + fin(uv[0]);
+        o->st[1] = fin(fo(o->st[1])) + fin(uv[1]);
+    }
+}
+static void z23_lerp(Z23V *o, const Z23V *a, const Z23V *b, f32 t) {
+    u32 k;
+    for (k = 0; k < 4; k++) o->cl[k] = a->cl[k] + (b->cl[k] - a->cl[k]) * t;
+    for (k = 0; k < 3; k++) o->x[k] = a->x[k] + (b->x[k] - a->x[k]) * t;
+    for (k = 0; k < 4; k++) o->col[k] = a->col[k] + (b->col[k] - a->col[k]) * t;
+    for (k = 0; k < 2; k++) o->st[k] = a->st[k] + (b->st[k] - a->st[k]) * t;
+}
+/* the polygon in (n points) clipped by the plane d(v) = cl.w + s cl.z >= 0 (s -1: z <= w, 1: z >= -w) into out */
+static u32 z23_plane(const Z23V *in, u32 n, Z23V *out, f32 s) {
+    u32 i, m = 0;
+    for (i = 0; i < n; i++) {
+        const Z23V *a = &in[i], *b = &in[(i + 1) % n];
+        f32 da = a->cl[3] + s * a->cl[2], db = b->cl[3] + s * b->cl[2];
+        if (da >= 0.0f) out[m++] = *a;
+        if ((da >= 0.0f) != (db >= 0.0f)) z23_lerp(&out[m++], a, b, da / (da - db));
+    }
+    return m;
+}
+/* one payload vertex (P0's form, F in the q word) from a clipped point */
+static void z23_put(u32 (*ob)[4], const Z23V *v, u32 flag, const f32 *sw, f32 fa, f32 fb) {
+    f32 ws = ((sw[0] * v->cl[0] + sw[1] * v->cl[1]) + sw[2] * v->cl[2]) + sw[3] * v->cl[3], f;
+    u32 k, r = 0;
+    f = fa + fb * (1.0f / ws);
+    if (f > 255.0f) f = 255.0f;
+    if (!(f >= 0.0f)) f = 0.0f;
+    for (k = 0; k < 4; k++) {
+        f32 c = v->col[k];
+        s32 iv = c >= 2147483520.0f ? 0x7FFFFFFF : c <= -2147483648.0f ? (s32)0x80000000u : (s32)c;
+        r |= ((u32)iv & 0xFF) << (k * 8);
+    }
+    ob[0][0] = fo(v->x[0]);
+    ob[0][1] = fo(v->x[1]);
+    ob[0][2] = fo(v->x[2]);
+    ob[0][3] = flag;
+    ob[1][0] = fo(v->st[0]);
+    ob[1][1] = fo(v->st[1]);
+    ob[1][2] = (u32)(s32)(f * 16.0f) >> 4;
+    ob[1][3] = r;
+}
+/* the batch's triangles with a vertex outside the z planes (out[j] set): cleared from the strip at ob[2] and clipped
+ * into records from rq on; the new rq, or 0 when they do not fit */
+static u32 z23_clip(int p3, u32 (*ob)[4], u32 rq, u32 nv, const u8 *out, const f32 *sc, const f32 *sw, f32 fa, f32 fb,
+                    const u32 *tag) {
+    u32 j, i;
+    for (j = 2; j < nv; j++) {
+        u32 *fw = &ob[3 + 2 * j][3], n;
+        Z23V a[8], b[8];
+        if (!(*fw & 0xFFFF) || !(out[j - 2] | out[j - 1] | out[j])) continue;
+        z23_vert(&a[0], j - 2, sc, p3);
+        z23_vert(&a[1], j - 1, sc, p3);
+        z23_vert(&a[2], j, sc, p3);
+        n = z23_plane(a, 3, b, 1.0f); /* z >= -w, the program's near plane */
+        memcpy(a, b, n * sizeof *a);
+        for (i = 1; i + 1 < n; i++) {
+            if (rq + 7 + 4 > ND_QW) return 0;
+            ob[rq][0] = tag[0];
+            ob[rq][1] = tag[1];
+            ob[rq][2] = 3;
+            ob[rq][3] = 0;
+            z23_put(ob + rq + 1, &a[0], 0, sw, fa, fb);
+            z23_put(ob + rq + 3, &a[i], 0, sw, fa, fb);
+            z23_put(ob + rq + 5, &a[i + 1], *fw, sw, fa, fb);
+            rq += 7;
+            ob[0][1]++;
+            kh1_vu1_nd23_cliptris[p3]++;
+        }
+        *fw &= ~0xFFFFu; /* the strip's copy not drawn */
+    }
+    return rq;
+}
+/* 0.0.45 (natvb3): while nd3_rec is set, nd_23_build keeps each vertex's ST before the scroll and its scroll index (P3's
+ * flag; 0 for P2), for kh1_natvb3_learn */
+static int nd3_rec;
+static u32 nd3_st[Z23_MAX][2];
+static u8 nd3_fl[Z23_MAX];
 static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*ob)[4], const NcUp *const *e, u32 *tw,
                                                                  u32 *why) {
     const u32 *h = e ? e[0]->w : mem[top & (DATA_QW - 1)];
     u32 nv = h[0] & 0x7FFF, rq = 2, j, k, i2 = top + 1;
     u32 cu = e ? e[2]->imm >> 14 & 1 : 0, tu = e ? e[3]->imm >> 14 & 1 : 0, ts = e && (e[3]->cmd & 0x7F) == 0x6D ? 4 : 2;
     f32 sc[4], m[4][4], cm[4][4], sw[4], fa, fb;
+    u8 zo[Z23_MAX];
+    int zc = 0, far_seen = 0;
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
     float32x4_t scv;
 #endif
@@ -846,9 +1089,31 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
         cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
         cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
         ws = ((sw[0] * cx + sw[1] * cy) + sw[2] * cz) + sw[3] * cw;
+        if (j < Z23_MAX) { /* 0.0.39: what the z planes' clipper reads */
+            z23[j].cl[0] = cx;
+            z23[j].cl[1] = cy;
+            z23[j].cl[2] = cz;
+            z23[j].cl[3] = cw;
+            for (k = 0; k < 4; k++) z23[j].p[k] = p[k], z23[j].c[k] = c[k];
+            z23[j].t[0] = t[0];
+            z23[j].t[1] = t[1];
+            z23[j].t[3] = t[3];
+        }
+        if (j < Z23_MAX) zo[j] = 0;
+        if (cz > cw) far_seen = 1;
         if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) {
-            *why = 1;
-            return 0;
+            /* only a point in front of the eye (w > 0) past the near plane is clipped here (the program's clipper has
+             * five planes: z >= -w, x and y; past the far one it draws as the GPU does with P0's); behind the eye the
+             * VU's CLIPW (|w|) and clipper do what the GS then shows, which the program does as before */
+            /* 0.0.41: past the far plane (cz > cw) the program's again: drawn natively the GPU cut those triangles at
+             * the far plane, which the program does not (the 0.0.40 log's Destiny Islands water: holes in a checker) */
+            if (!kh1_vu1_nd23_zclip || nv > Z23_MAX || !(cw > 0.0f) || cz >= -cw || far_seen) {
+                *why = 1;
+                return 0;
+            }
+            zo[j] = 1;
+            zc = 1;
+            ws = 1.0f; /* (its F is never drawn: every triangle with it is clipped) */
         }
         f = fa + fb * (1.0f / ws);
         if (f > 255.0f) f = 255.0f;
@@ -858,6 +1123,11 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
 #else
         nd0_vert_c(c, t, sc, ob[rq + 1], &rgba);
 #endif
+        if (nd3_rec && j < Z23_MAX) {
+            nd3_st[j][0] = ob[rq + 1][0];
+            nd3_st[j][1] = ob[rq + 1][1];
+            nd3_fl[j] = p3 ? (t[3] & 0xFFFF) > 255 ? 255 : (u8)(t[3] & 0xFFFF) : 0;
+        }
         if (p3 && (fl = t[3] & 0xFFFF) != 0) {
             const u32 *uv;
             if (fl == 0x11) {
@@ -876,8 +1146,15 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
         ob[rq + 1][3] = rgba;
         rq += 2;
     }
-    ob[0][0] = KH1_NAT_MAGIC | 0;
     ob[0][1] = 1;
+    if (zc) { /* 0.0.39: the triangles with a vertex outside the z planes, clipped here */
+        if (!(rq = z23_clip(p3, ob, rq, nv, zo, sc, sw, fa, fb, h))) {
+            *why = 1;
+            return 0;
+        }
+        kh1_vu1_nd23_clipped[p3]++;
+    }
+    ob[0][0] = KH1_NAT_MAGIC | 0;
     ob[0][2] = 1;
     ob[0][3] = rq - 2;
     ob[1][0] = KH1_NAT_FOGV; /* each vertex's own F (natdraw.c put0) */
@@ -886,15 +1163,118 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
     *tw = h[3];
     return rq + 4;
 }
+/* 0.0.45 (natdraw.h "P2 / P3 entries"): 1 when the entry's bounds are wholly inside the program's z planes with w > 0
+ * (nd_23_build's test, on the box's corners: each is linear in the position, so the box's corners bound every vertex),
+ * with a margin for the corners' and the vertices' rounding */
+/* 0.0.63: the test's matrix and screen w row, as the box test reads them from the VU's registers */
+static void nd3_box_mat(f32 (*cm)[4], f32 *sw) {
+    u32 k, j;
+    for (k = 0; k < 4; k++) {
+        sw[k] = fin(vf[1 + k][3]);
+        for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
+    }
+}
+static int nd3_box_in_m(const f32 *bx, const f32 (*cm)[4], const f32 *sw) {
+    u32 i;
+    for (i = 0; i < 8; i++) {
+        f32 x = bx[i & 1 ? 3 : 0], y = bx[i & 2 ? 4 : 1], z = bx[i & 4 ? 5 : 2], cz, cw, ws, mg;
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        ws = ((sw[0] * (((cm[0][0] * x + cm[1][0] * y) + cm[2][0] * z) + cm[3][0]) +
+               sw[1] * (((cm[0][1] * x + cm[1][1] * y) + cm[2][1] * z) + cm[3][1])) +
+              sw[2] * cz) + sw[3] * cw;
+        mg = cw * (1.0f / 4096.0f);
+        if (!(cw > 0.0f) || !(cz <= cw - mg) || !(cz >= mg - cw) || !(ws > 0.0f)) return 0;
+    }
+    return 1;
+}
+static int nd3_box_in(const f32 *bx) {
+    f32 cm[4][4], sw[4];
+    nd3_box_mat(cm, sw);
+    return nd3_box_in_m(bx, (const f32(*)[4])cm, sw);
+}
+/* 0.0.46: 1 when every one of the batch's nv positions (V4-32 at p) passes nd_23_build's own test (w > 0, inside both
+ * z planes, the screen w > 0), the same arithmetic: the 0.0.45 log's Destiny Islands had ~35 % of the found entries
+ * drawn by the CPU for their box, whose corners were outside where no vertex was */
+static int nd3_verts_in(const u32 *p, u32 nv) {
+    f32 cm[4][4], sw[4];
+    u32 k, j;
+    for (k = 0; k < 4; k++) {
+        sw[k] = fin(vf[1 + k][3]);
+        for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
+    }
+    for (j = 0; j < nv; j++, p += 4) {
+        f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), cx, cy, cz, cw, ws;
+        cx = ((cm[0][0] * x + cm[1][0] * y) + cm[2][0] * z) + cm[3][0];
+        cy = ((cm[0][1] * x + cm[1][1] * y) + cm[2][1] * z) + cm[3][1];
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        ws = ((sw[0] * cx + sw[1] * cy) + sw[2] * cz) + sw[3] * cw;
+        if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) return 0;
+    }
+    return 1;
+}
+u32 kh1_natvb3_vert; /* 0.0.46: hits whose box failed but whose vertices passed */
 static int nd_23(u32 pc, int p3) {
     const NcUp *e[4];
     u32 (*ob)[4], n = 0, tw = 0, why = 0, idle = p3 ? 0x83 : 0x51;
     nd23_built = 0;
     if (pc != 0xd && pc != idle) return 0;
     ob = kh1_vu1_draw ? nd_out() : nd_buf;
-    if (nc_n && nc_a(e) && (n = nd_23_build(p3, ob, e, &tw, &why)) != 0) nc_drop();
+    if (kh1_natvb3 && kh1_natvb && kh1_natvb_map && kh1_vu1_draw && kh1_vu1_natchain == 1 && nc_n && nc_a(e)) {
+        /* 0.0.45 (natdraw.h "P2 / P3 entries"): the batch's entry, by its four unpacks' addresses */
+        const u32 *h = e[0]->w, *w[4];
+        u32 nv = h[0] & 0x7FFF, fmt = (e[2]->imm >> 14 & 1) | (e[3]->imm >> 14 & 1) << 1 | ((e[3]->cmd & 0x7F) == 0x6D) << 2,
+            k, learn = 1;
+        KH1NatVb *ce;
+        for (k = 0; k < 4; k++) w[k] = e[k]->w;
+        if (nv && nv <= e[1]->num && nv <= e[2]->num && nv <= e[3]->num &&
+            (ce = kh1_natvb3_find(w, nv, p3 ? 3 : 2, vf[27], fmt)) != 0 && kh1_natvb0_same(ce)) {
+            learn = 0;
+            if (nd3_box_in(kh1_natvb3_box_of(ce)) || (nd3_verts_in(w[1], nv) && ++kh1_natvb3_vert)) {
+                f32 m[4][4];
+                u32 fog[4];
+                fog[0] = fo(fin(vf[p3 ? 30 : 12][3]));
+                fog[1] = fo(fin(vf[31][3]));
+                fog[2] = fog[3] = 0;
+                if (kh1_natvb == 3) { /* (host) the batch parsed too, the entry's vertices compared with it */
+                    u32 t2, w2 = 0;
+                    nd3_rec = 1;
+                    if (nd_23_build(p3, nd_chk, e, &t2, &w2) && nd_chk[0][1] == 1 &&
+                        !kh1_natvb3_check(ce, nd_chk[0], (const u32 (*)[2])nd3_st, nd3_fl) && !kh1_natvb3_bad++)
+                        printf("kh1-vu1: natvb3: a cached P%u batch differs from its parse\n", p3 ? 3 : 2);
+                    nd3_rec = 0;
+                }
+                nd0_mat(m);
+                n = kh1_natvb3_payload(ce, ob, (const u32 *)m, fog, p3 ? (const u32 (*)[4])mem[16] : 0);
+                tw = h[3];
+                if (kh1_vu1_grid_rec) { /* 0.0.52 (natgrid.c, P2 / P3 cells): what this hit read, for the cell recorded */
+                    for (k = 0; k < 4; k++) kh1_vu1_grid_w[k] = w[k];
+                    kh1_vu1_grid_nv = nv;
+                    kh1_vu1_grid_fmt = fmt;
+                    kh1_vu1_grid_tw = tw;
+                    kh1_vu1_grid_hit = 1;
+                }
+                nc_drop();
+                nd23_built = 1;
+                nd_give(ob, n);
+                if (!p3) mem[48][1] = tw;
+                kh1_vu1_drawn++;
+                kh1_vu1_nd23_runs[p3]++;
+                tpc = idle & (MICRO_N - 1);
+                return 1;
+            }
+            kh1_natvb3_box++; /* (the CPU's path this frame: its clipping or the program's) */
+        } /* (a stale entry is dropped by kh1_natvb0_same and learned again) */
+        nd3_rec = learn && nv <= Z23_MAX;
+        if ((n = nd_23_build(p3, ob, e, &tw, &why)) != 0) {
+            if (nd3_rec && ob[0][1] == 1) kh1_natvb3_learn(w, nv, p3 ? 3 : 2, vf[27], fmt, ob[0], (const u32 (*)[2])nd3_st, nd3_fl);
+            nc_drop();
+        }
+        nd3_rec = 0;
+    } else if (nc_n && nc_a(e) && (n = nd_23_build(p3, ob, e, &tw, &why)) != 0) nc_drop();
     if (!n && !why) {
-        if (nc_n) nc_flush();
+        if (NC_ANY) nc_flush();
         n = nd_23_build(p3, ob, 0, &tw, &why);
     }
     if (!n) {

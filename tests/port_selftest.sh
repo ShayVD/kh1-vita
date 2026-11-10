@@ -14,6 +14,12 @@ gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_batch_test.c" "$ROOT/host/vita/log_batch.c" -o "$W/log_batch_test"
 "$W/log_batch_test"
+# 0.0.46: the menu's Destiny Islands start: its C string (host/vita/di_start.h) is tests/host/pads/di_start.txt
+python3 -I "$ROOT/tools/vita/embed_pad.py" --check
+# 0.0.45: the log's ring (host/vita/log_async.c): lines in order, written by the drain only, a full ring's drops counted.
+gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
+    "$ROOT/tests/host/log_async_test.c" "$ROOT/host/vita/log_async.c" -o "$W/log_async_test"
+"$W/log_async_test"
 
 # The HUD's anchor table against the C (tools/host/hudcheck.py, session 93): every environment src/hud
 # sends is an anchor or a marker, and a table missing one fails.
@@ -98,15 +104,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
   tail -n 1 "$W/dmawalk.log"
   # stage 9: the port override table's forms (host/ovr/forms.h) against the matching C; the x86 host runs their
-  # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..4) must fail
+  # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..5) must fail
   gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_test" "$ROOT/tests/host/ovr_test.c" -lm
   "$W/ovr_test" 200000 > "$W/ovr.log" || { cat "$W/ovr.log"; exit 1; }
   tail -n 1 "$W/ovr.log"
-  for k in 1 2 3 4; do
+  for k in 1 2 3 4 5; do
     gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_break" "$ROOT/tests/host/ovr_test.c" -lm
     if "$W/ovr_break" 50000 > "$W/ovr_break.log"; then echo "ovr_test: KH1_OVR_BREAK=$k not caught"; exit 1; fi
   done
-  echo "ovr_test: the 4 deliberate breaks caught"
+  echo "ovr_test: the 5 deliberate breaks caught"
+  # stage 9 round 2: an override that is a copy of the game's C (host/ovr/mdl.c) still has the source's text
+  python3 -I "$ROOT/tools/host/ovrcopy.py" "$ROOT/host/ovr/mdl.c" || exit 1
   # session 147: kh1_bytes_same (host/null/bytesame.h) against memcmp, the host's form
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_test" "$ROOT/tests/host/bytesame_test.c"
   "$W/bytesame_test" > "$W/bytesame.log" || { cat "$W/bytesame.log"; exit 1; }
@@ -140,6 +148,21 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
   "$W/vu1p13vb_test" > "$W/vu1p13vb.log" || { cat "$W/vu1p13vb.log"; exit 1; }
   tail -n 1 "$W/vu1p13vb.log"
+  # 0.0.44: the opaque map cells' replay grouped by texture state (natgridsort, host/port/natgrid.c) against the game's order
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/natgrid_test" "$ROOT/tests/host/natgrid_test.c"
+  "$W/natgrid_test" > "$W/natgrid.log" || { cat "$W/natgrid.log"; exit 1; }
+  tail -n 2 "$W/natgrid.log" | head -n 1
+  # 0.0.45: P2 / P3's map-form cache (natvb3, vu1_draw.h nd_23, natdraw.c) against the CPU's fog and scroll
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1p23vb_test" "$ROOT/tests/host/vu1p23vb_test.c" -lm
+  "$W/vu1p23vb_test" > "$W/vu1p23vb.log" || { cat "$W/vu1p23vb.log"; exit 1; }
+  tail -n 1 "$W/vu1p23vb.log"
+  # 0.0.42: P12's lit cache (natvb12, vu1_draw.h nd_12, natdraw.c) against the CPU's lighting
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1p12vb_test" "$ROOT/tests/host/vu1p12vb_test.c" -lm
+  "$W/vu1p12vb_test" > "$W/vu1p12vb.log" || { cat "$W/vu1p12vb.log"; exit 1; }
+  tail -n 1 "$W/vu1p12vb.log"
   # 2026-11-07: natcall's owed unpacks (vu1.c nc_owe / nc_flush) against writing every unpack at once
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1owe_test" "$ROOT/tests/host/vu1owe_test.c" -lm
@@ -162,7 +185,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm" "$ROOT/tests/host/ovr_test.c" -lm
     qemu-arm "$W/ovr_arm" 300000 > "$W/ovr_arm.log" || { cat "$W/ovr_arm.log"; exit 1; }
     tail -n 1 "$W/ovr_arm.log"
-    for k in 1 2 3 4; do
+    for k in 1 2 3 4 5; do
       arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
           -mfloat-abi=hard -static -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm_break" "$ROOT/tests/host/ovr_test.c" -lm
       if qemu-arm "$W/ovr_arm_break" 50000 > "$W/ovr_arm_break.log"; then echo "ovr_test (ARM): KH1_OVR_BREAK=$k not caught"; exit 1; fi
@@ -206,6 +229,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/gsqueue_test.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c"
   "$W/gsqueue_test" > "$W/gsqueue.log" || { cat "$W/gsqueue.log"; exit 1; }
   tail -n 1 "$W/gsqueue.log"
+  # 2026-11-09 (item B): the recording queue on a thread of its own, posting the GPU thread's jobs (recthread=1)
+  "$W/gsqueue_test" thread > "$W/gsqueue_thread.log" || { cat "$W/gsqueue_thread.log"; exit 1; }
+  tail -n 1 "$W/gsqueue_thread.log"
   # the GS memory it feeds (host/null/gsmem.c, session 80)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsmem_test" \
       "$ROOT/tests/host/gsmem_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"

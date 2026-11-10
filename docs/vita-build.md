@@ -179,8 +179,11 @@ A tap in the middle of the front touch screen (the middle third each way, let go
 opens the port's options (host/vita/menu.c). The PS2 had no touch screen, so the game never reads the front one.
 D-pad up / down picks a row, left / right / circle / cross change it, Start or Triangle closes; on the screen a tap
 on a row changes it (its left third steps back) and a tap outside the panel closes. Closing writes config.txt: each
-key the menu owns (`wide rcam rcaminv fps swapox reartouch volume latewait renderer strip skipscenes`) is rewritten in place, every
-other line (comments included) kept as it was.
+key the menu owns (`wide rcam rcaminv fps swapox reartouch volume latewait renderer strip skipmovies distart skipscenes rscale`) is
+rewritten in place, every other line (comments included) kept as it was.
+
+0.0.45: the menu has two tabs, **Main** (the rows below but the last) and **Debug**, and L / R (or a tap on a tab's
+name) go from one to the other; each tab keeps its selected row. Since 0.0.60 "Skip cutscenes" is in the Debug tab.
 
 | Row | config.txt | Live? |
 | --- | --- | --- |
@@ -194,8 +197,11 @@ other line (comments included) kept as it was.
 | Frame catch-up | `latewait=1` turns it off | yes |
 | Renderer: GS path / native | `renderer=gs/native` | after a restart |
 | Status strip | `strip=1` | yes |
-| Skip cutscenes: off / START skips | `skipscenes=1` (host: `KH1_HOST_SKIPSCENES=1`) | yes |
+| Debug tab: Skip cutscenes: off / START skips | `skipscenes=1` (host: `KH1_HOST_SKIPSCENES=1`) | yes |
 | Restart game / Quit game | | sceAppMgrLoadExec("app0:eboot.bin") / exit; unsaved progress is lost |
+| Debug tab: Skip movies (CGs) | `skipmovies=1` | yes: every movie (the opening, the title's demo, the endings) ends as it opens, as `movies=0`'s stub does, so a new game goes from the title straight to the Dive's first room; turned on while a movie plays, that movie ends when the menu closes (host/port/movie.c `kh1_movie_skipall`, `kh1_movie_skip_now`) |
+| Debug tab: Destiny Islands: debug choice scenario | `distart=1` | from the next boot (the tab's Restart game applies it): title and New Game by themselves, then (0.0.47) a jump straight into the Dive's Destiny Islands room after the door, sword kept and shield given up, ~2 minutes from the boot, then your controls (main.c `di_start`, host/null/room.c, the save image `app0:data/di_start.sav`; without it the whole route, ~15 minutes) |
+| Debug tab: 3D internal resolution: Current / SD 448p (PS2) / qHD 544p (Vita screen) / HD 720p | `rscale=` (1, 1.2143, 1.6071; 0.25-2) | from the next boot (the tab's Restart game applies it): the 3D, display and Z-as-colour targets are made at that size against the PS2's 448 rows (pipes.c `kh1_render_scale`, target.c); "Current" keeps the boot's value. Above 1 the targets take more GPU memory and the GPU more time a pixel; the CPU threads' work is the same |
 
 Skipping cutscenes (`skipscenes=1`, host/port/sceneskip.c): START during an event scene (the script VM's event,
 `D_0037A378` bit 1, which also gives the game's tinted event pause) sets bit 0 of `D_0037A378`, Final Mix's own skip

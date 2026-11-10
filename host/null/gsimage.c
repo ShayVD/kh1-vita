@@ -240,6 +240,12 @@ int PlatGsExecLoadImage(void *lp, void *src) {
     return 0;
 }
 
+/* 0.0.72 (the field menu's background, native-plan.md "Playthrough status"): with the GPU renderer the model never holds
+ * the draws' pixels, so a store from a GPU target read stale bytes.  Set by the Vita's GPU renderer (main.c); called
+ * after the model's bytes went into dst, it may overwrite them with the target's own pixels (0: none, the model's
+ * bytes as before) */
+void (*kh1_gs_store_hook)(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst);
+
 int PlatGsExecStoreImage(void *sp, void *dst) {
     const u32 *q = (const u32 *)sp;
     u32 bb = q[8], sbp = bb & 0x3FFF, sbw = bb >> 16 & 63, psm = bb >> 24 & 63;
@@ -248,6 +254,11 @@ int PlatGsExecStoreImage(void *sp, void *dst) {
     u8 *d = (u8 *)dst;
     kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: every send walked */
     kh1_gsq_sync(); /* session 141: every send before it drawn into the model */
+    { /* 0.0.65 (gsmem.c imgtrust): the bytes main memory gets here, so an upload from them is checked whole again (the
+       * 0.0.64 Vita logs: Destiny Islands' sun stores every frame, and any store kept every upload from being trusted) */
+        void kh1_gsmem_stored(const void *dst, u32 bytes);
+        kh1_gsmem_stored(dst, n ? w * h * n : (w * h + 1) / 2);
+    }
     if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u) return 0; /* a PSM the model does not have */
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++) {
@@ -261,5 +272,6 @@ int PlatGsExecStoreImage(void *sp, void *dst) {
             }
             for (i = 0; i < n; i++) *d++ = (u8)(v >> i * 8);
         }
+    if (kh1_gs_store_hook) kh1_gs_store_hook(psm, sbp, sbw, sx, sy, w, h, dst);
     return 0;
 }

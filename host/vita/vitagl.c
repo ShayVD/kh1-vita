@@ -54,6 +54,8 @@ static KH1GxmRec rec;
 static u32 frames, draws, skipped, scenes, scene_no, finish_seen, gxm_frame_no;
 static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
+int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
+int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
 /* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
  * vitaGL ignores them */
 int kh1_vita_shadertest, kh1_vita_shacc_ext = 1, kh1_vita_shacc_restart;
@@ -888,7 +890,10 @@ static void state_reset(void) {
 static Program programs[PROGRAMS];
 static u32 program_count;
 static char shader_text[KH1_SHADER_TEXT], adapted_text[KH1_SHADER_TEXT + 512];
-static GLuint ring_vbo, native_vbo;
+static GLuint ring_vbo, native_vbo, join_vbo; /* (0.0.55: join_vbo the kept joined lists, cmdbuf.c natjc) */
+int kh1_vita_vgldirect = 1;                   /* 0.0.66: config vgldirect= (the native draws by vglDrawElementsPackedKH1) */
+u32 kh1_vita_direct_draws, kh1_vita_direct_fall;
+u32 kh1_vita_natjc_mb = 8; /* (0.0.61: 4 was full in 0.0.59's landscape, ~130 ops a window found no room) */
 static u8 *ring_data;
 static GLuint compile_shader(GLenum type, const char *source) {
     GLuint id = glCreateShader(type);
@@ -1019,12 +1024,29 @@ static void stencil(u32 mode) {
     } else
         glDisable(GL_STENCIL_TEST);
 }
+int kh1_vita_attrfast = 0; /* 0.0.46 (config.txt attrfast=1): only the pointers on an offset change; 0.0.47: off by default
+                            * until a run on the Vita without it shows whether the 0.0.46 run's freeze was its */
+u32 kh1_vita_attr_fast;
 static void attributes(u32 vi, u32 offset, GLuint vbo) {
     KH1VtxAttr a[KH1_VTX_ATTRS];
     u32 i, n, stride = kh1_vertex_stride(vi);
     if (kh1_vita_attrcache) {
         if (vi == st_avi && offset == st_aoff && vbo == st_avbo) {
             kh1_vita_attr_kept++;
+            return;
+        }
+        if (vi == st_avi && vbo == st_avbo && kh1_vita_attrfast) {
+            /* 0.0.46: only the offset moved (a cached run's entry elsewhere in natvb's memory): the same arrays stay
+             * enabled, so only their pointers are set (the 0.0.45 log: ~12,800 sets a Destiny Islands window, each with
+             * 11 enables / disables before) */
+            st_aoff = offset;
+            kh1_vita_attr_set++;
+            kh1_vita_attr_fast++;
+            n = kh1_vertex_attrs(vi, a);
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            for (i = 0; i < n; i++)
+                glVertexAttribPointer(i, a[i].count, a[i].format == KH1_VFMT_F32 ? GL_FLOAT : GL_UNSIGNED_BYTE,
+                                      a[i].format == KH1_VFMT_U8N, stride, (const void *)(offset + a[i].offset));
             return;
         }
         st_avi = vi;
@@ -1057,8 +1079,14 @@ volatile u32 kh1_vita_snap_n, kh1_vita_snap_kept, kh1_vita_snap_us;
  * GPU writes a target's memory only when a scene's tiles are stored, so what they read is the target as the ended scene
  * left it, the copy's pixels, with no wait for the GPU and no CPU copy.  The 0.0.32 log: the door and the Shadow's
  * entrance at 33-41 snapshots a window, none kept (the effect draws between them), ~30 ms each.  snapgpu=0 copies
- * (snapshot_of, with snapreuse) */
-int kh1_vita_snapgpu = 1;
+ * (snapshot_of, with snapreuse).
+ * 0.0.35 (snapgpu=2, the default): the same scene break, then the target copied into the snapshot texture by the GPU
+ * (vitaGL's glBlitNamedFramebuffer: a scene of one draw, no CPU wait or copy) and the effect samples the copy.  With 1 the
+ * effect's draws sample the target their own scene writes: the GPU stores each tile as it finishes, so a draw that
+ * reads pixels another tile holds (a shifted or scaled picture, filtering at a tile's edge) can read them already
+ * redrawn.  The 0.0.34 log's scene breaks came in bursts of 7-60 a window at the camera cuts and the Shadow's
+ * entrance, where thin black lines flashed.  snapreuse keeps the copy as for 0 */
+int kh1_vita_snapgpu = 2;
 volatile u32 kh1_vita_snap_gpu;
 static const Target *snap_src;
 static const void *snap_mem;
@@ -1088,6 +1116,30 @@ static int snapshot_of(Target *source) {
     snap_h = source->h;
     kh1_vita_snap_n++;
     kh1_vita_snap_us += (u32)(sceKernelGetProcessTimeWide() - t0);
+    return 1;
+}
+/* snapgpu=2: the copy by the GPU, in its queue's order (after the scenes that drew the target, before those that sample
+ * it); its scene's draw re-sets nothing the port's own draws rely on (vitaGL re-sets programs and textures each draw) */
+static int snapshot_gpu(Target *source) {
+    if (kh1_vita_snapreuse && snap_src == source && snap_mem == source->mem && snap_wver == source->wver && snap_ndraw == source->ndraw &&
+        snap_w == source->w && snap_h == source->h) {
+        kh1_vita_snap_kept++;
+        return 1;
+    }
+    snap_src = 0;
+    if (!target_make(&snapshot, source->rt, source->w, source->h))
+        return 0;
+    snapshot.sc = source->sc;
+    glBlitNamedFramebuffer(source->fbo, snapshot.fbo, 0, 0, (GLint)source->w, (GLint)source->h, 0, 0, (GLint)source->w,
+                           (GLint)source->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    snapshot.wver++;
+    snap_src = source;
+    snap_mem = source->mem;
+    snap_wver = source->wver;
+    snap_ndraw = source->ndraw;
+    snap_w = source->w;
+    snap_h = source->h;
+    kh1_vita_snap_gpu++;
     return 1;
 }
 static void shot(void) {
@@ -1185,14 +1237,17 @@ extern int kh1_cmd_natvbcheck;
 extern u32 kh1_cmd_natvb_gxmbad;
 static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32 vi, const u8 *ub) {
     static u32 said;
-    static const u8 off_nat[1] = { 29 }, off_sk[2] = { 33, 34 }, off_sk4[4] = { 33, 34, 35, 84 };
-    u32 vs = kh1_vertex_stride(vi), nb = vi >= KH1_VERT_SKIN4 ? 4 : vi >= KH1_VERT_SKIN ? 2 : 1;
-    const u8 *mo = nb == 4 ? off_sk4 : nb == 2 ? off_sk : off_nat;
+    static const u8 off_nat[1] = { 29 }, off_sk[2] = { 33, 34 }, off_sk4[4] = { 33, 34, 35, 84 }, off_lit[2] = { 29, 30 };
+    u32 vs = kh1_vertex_stride(vi), map = vi >= KH1_VERT_MAP, lit = vi >= KH1_VERT_LIT && !map,
+        nb = map ? 1 : lit ? 2 : vi >= KH1_VERT_SKIN4 ? 4 : vi >= KH1_VERT_SKIN ? 2 : 1; /* (0.0.45: a map vertex is KH1GpuVert) */
+    /* (0.0.43: a lit vertex's matrix index and its colour block's, vertex.h KH1GpuVertLit) */
+    const u8 *mo = lit ? off_lit : nb == 4 ? off_sk4 : nb == 2 ? off_sk : off_nat;
     const u8 *base = (const u8 *)k->xv;
     const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
     u32 q, b, bad = 0, why = 0, at = 0, ix = 0, mi = 0, maxix = 0;
     for (q = 0; q < c->nv; q++) {
-        u32 x = k->xi32 ? ((const u32 *)(const void *)(ring_data + offset))[q] : k->xi[q], w = 0;
+        u32 x = k->xi32 == 2 ? ((const u32 *)(const void *)(kh1_natjc_mem + k->xoff))[q]
+                : k->xi32 ? ((const u32 *)(const void *)(ring_data + offset))[q] : k->xi[q], w = 0;
         if (x > maxix) maxix = x;
         if ((u64)(base - kh1_natvb_mem) + (u64)(x + 1) * vs > kh1_natvb_bytes)
             w = 1;
@@ -1513,7 +1568,16 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     pend_flush(s);
                     if (c->wtex)
                         w = s->w;
-                    if (s == cur && kh1_vita_snapgpu) {
+                    if (s == cur && kh1_vita_snapgpu == 2) {
+                        int ok = snapshot_gpu(s);
+                        glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+                        fence_scenes();
+                        cur->used = ++scene_no; /* (the copy's scene ended cur's; the draws after it are a new one) */
+                        cur->wused = cur->used;
+                        if (!ok)
+                            break;
+                        s = &snapshot;
+                    } else if (s == cur && kh1_vita_snapgpu) {
                         glFlush(); /* the scene's draws stored before the next ones read them */
                         fence_scenes();
                         cur->used = ++scene_no;
@@ -1618,7 +1682,11 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     skip("vertex bounds");
                     break;
                 }
-                if (k && k->xi32 &&
+                if (k && k->xi32 == 2 && (u64)k->xoff + (u64)c->nv * 4 > kh1_natjc_bytes) {
+                    skip("index bounds");
+                    break;
+                }
+                if (k && k->xi32 == 1 &&
                     (u64)offset + (u64)c->nv * 4 > r->vring.head) {
                     skip("index bounds");
                     break;
@@ -1711,19 +1779,33 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 if (k && k->xv && kh1_cmd_natvbcheck)
                     vgl_natvbcheck(k, c, offset, vi, ub);
                 if (k && k->xv) {
-                    GLuint ebo = k->xi32 ? ring_vbo : native_vbo;
-                    attributes(vi, (u32)((const u8 *)k->xv - kh1_natvb_mem),
-                               native_vbo);
-                    if (!kh1_vita_attrcache || st_ebo != ebo) {
-                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
-                        st_ebo = ebo;
+                    GLuint ebo = k->xi32 == 2 ? join_vbo : k->xi32 ? ring_vbo : native_vbo;
+                    u32 base = (u32)((const u8 *)k->xv - kh1_natvb_mem),
+                        ioff = k->xi32 == 2 ? k->xoff : k->xi32 ? offset : (u32)((const u8 *)k->xi - kh1_natvb_mem);
+                    GLenum itype = k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
+                    int done = 0;
+                    if (kh1_vita_vgldirect) {
+                        /* 0.0.66 (the fork's vglDrawElementsPackedKH1): the attributes set once at base 0, the entry's
+                         * place passed with the draw: one stream, no attribute call a draw */
+                        attributes(vi, 0, native_vbo);
+                        if (!kh1_vita_attrcache || st_ebo != ebo) {
+                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+                            st_ebo = ebo;
+                        }
+                        done = vglDrawElementsPackedKH1(GL_TRIANGLES, c->nv, itype, ioff, base);
+                        if (done)
+                            kh1_vita_direct_draws++;
+                        else
+                            kh1_vita_direct_fall++;
                     }
-                    glDrawElements(
-                        GL_TRIANGLES, c->nv,
-                        k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
-                        (const void *)(k->xi32 ? offset
-                                               : (u32)((const u8 *)k->xi -
-                                                       kh1_natvb_mem)));
+                    if (!done) {
+                        attributes(vi, base, native_vbo);
+                        if (!kh1_vita_attrcache || st_ebo != ebo) {
+                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+                            st_ebo = ebo;
+                        }
+                        glDrawElements(GL_TRIANGLES, c->nv, itype, (const void *)ioff);
+                    }
                     kh1_vita_natvb_draws++;
                 } else {
                     /* a 32-byte vertex's ring offset is its first vertex */
@@ -1819,6 +1901,43 @@ const void *kh1_vita_gxm_target(u32 rt, u32 *w, u32 *h, u32 *stride) {
         }
     return 0;
 }
+/* 0.0.72 (main.c's gs_store, the field menu's background): a GS store's w x h
+ * at (x, y) of target ti (the recorder's index; x, y relative to its first
+ * page) read back from the target's pixels into dst in the PS2's packed CT32
+ * (4 bytes a pixel) or CT24 (3) layout, the GPU done with every scene first.
+ * The pixel a GS word lands on is pend_write's (the uploads'), times the
+ * target's scale, so a store loaded back puts the same pixels where they were.
+ * 1 when read; 0 (dst untouched) when the target holds no drawn pixels */
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, u8 *dst) {
+    Target *t;
+    u32 i, j, n = psm == KH1_PSMCT24 ? 3 : 4;
+    f32 sc;
+    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
+        return 0;
+    kh1_vgl_lock();
+    t = &tgt[ti];
+    if (!t->mem || !t->drawn) {
+        kh1_vgl_unlock();
+        return 0;
+    }
+    if (t->pend)
+        pend_flush(t);
+    finish_at(2);
+    sc = t->sc > 0.0f ? t->sc : 1.0f;
+    for (j = 0; j < h; j++) {
+        u32 ty = (u32)((y + j) * sc);
+        for (i = 0; i < w; i++) {
+            u32 tx = (u32)((x + i) * sc), g = 0, v, k;
+            if (tx < t->w && ty < t->h)
+                g = ((const u32 *)t->mem)[ty * t->stride + tx];
+            v = (g & 0xFFFFFF) | kh1_blend_load_alpha(g >> 24) << 24;
+            for (k = 0; k < n; k++)
+                *dst++ = (u8)(v >> k * 8);
+        }
+    }
+    kh1_vgl_unlock();
+    return 1;
+}
 void kh1_vita_gxm_stats(u32 *f, u32 *d, u32 *s, u32 *sc) {
     *f = frames;
     *d = draws;
@@ -1835,7 +1954,7 @@ int kh1_vita_gxm_init(void) {
         kh1_vita_log("kh1-vgl: shacc_ext ignored under vitaGL\n");
     if (kh1_vita_shacc_restart)
         kh1_vita_log("kh1-vgl: shacc_restart ignored under vitaGL\n");
-    for (i = 0; i < KH1_VERT_VARIANTS; i++) {
+    for (i = 0; i < KH1_VERT_LIT; i++) {
         if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text))
             return -1;
         vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text);
@@ -1843,6 +1962,22 @@ int kh1_vita_gxm_init(void) {
             return -1;
     }
     kh1_vita_gxm_native_ok = kh1_vita_gxm_skin_ok = 1;
+    /* 0.0.42: the lit variants (natvb12) on their own: one that does not compile turns natvb12 off, not the renderer */
+    kh1_vita_gxm_lit_ok = 1;
+    for (i = KH1_VERT_LIT; i < KH1_VERT_MAP && kh1_vita_gxm_lit_ok; i++)
+        if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text) ||
+            !(vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text))) {
+            kh1_vita_log("kh1-vgl: lit vertex shader %u (%s) unavailable: natvb12 is off\n", i, kh1_vertkey_str(i));
+            kh1_vita_gxm_lit_ok = 0;
+        }
+    /* 0.0.45: the map variants (natvb3) the same way */
+    kh1_vita_gxm_map_ok = 1;
+    for (i = KH1_VERT_MAP; i < KH1_VERT_VARIANTS && kh1_vita_gxm_map_ok; i++)
+        if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text) ||
+            !(vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text))) {
+            kh1_vita_log("kh1-vgl: map vertex shader %u (%s) unavailable: natvb3 is off\n", i, kh1_vertkey_str(i));
+            kh1_vita_gxm_map_ok = 0;
+        }
     glGenBuffers(1, &ring_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);
     glBufferData(GL_ARRAY_BUFFER, KH1_RING_VERTEX_BYTES, 0, GL_DYNAMIC_DRAW);
@@ -1855,6 +1990,16 @@ int kh1_vita_gxm_init(void) {
         kh1_natvb_mem = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
         kh1_natvb_bytes = kh1_vita_natvb_mb << 20;
         kh1_natvb_fenced = 1;
+        /* 0.0.55 (cmdbuf.c natjc): the map ops' joined index lists, kept across frames */
+        if (kh1_natvb_mem && kh1_cmd_natjc && kh1_vita_natjc_mb) {
+            glGenBuffers(1, &join_vbo);
+            glBindBuffer(GL_ARRAY_BUFFER, join_vbo);
+            glBufferData(GL_ARRAY_BUFFER, kh1_vita_natjc_mb << 20, 0, GL_DYNAMIC_DRAW);
+            kh1_natjc_mem = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
+            kh1_natjc_bytes = kh1_natjc_mem ? kh1_vita_natjc_mb << 20 : 0;
+            if (!kh1_natjc_mem)
+                kh1_vita_log("kh1-vgl: no GPU memory for natjc's %u MiB: natjc is off\n", kh1_vita_natjc_mb);
+        }
     }
     /* as gxm.c: no GPU memory for the arena turns natvb off instead of failing
      * the renderer */

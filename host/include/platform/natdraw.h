@@ -211,8 +211,94 @@ u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat);
 void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt, const u32 *pay);
 /* check mode: 1 when the entry's two lists, expanded, are kh1_nat_tris0's of pay */
 int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay);
+/* 0.0.51: an entry's allocation number; 1 while a pointer kept with that number is still the findable entry */
+u32 kh1_natvb0_gen(const KH1NatVb *e);
+int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen);
+void kh1_natvb0_prefetch(const KH1NatVb *e); /* 0.0.61: a prefetch hint for the pinned check's and P3's fields */
+/* a hit's stub alone (2 qwords, its own sequence number), as kh1_natvb0_payload's ob[2..3] */
+void kh1_natvb0_stub(KH1NatVb *e, u32 (*dst)[4]);
+/* 0.0.42 (docs/native-renderer.md "P12's lit entries", config natvb12): P12's runs cached with the lighting on the GPU.
+ * P12 colours each vertex from its normal, its slot's 3 light rows (which the slot's load brings with the matrix) and the
+ * draw's light colours and ambient (vf01-04), all of which the game rewrites every frame, so P12's parsed payload
+ * (KH1_NAT_VCOL) changes every frame.  An entry keeps instead each strip vertex's position, ST, matrix index and normal
+ * (vertex.h KH1GpuVertLit, form 3: KH1_NAT_VB_SK 3), and a hit's payload, program KH1_NAT_LIT_PROG, holds the run's
+ * colour block first (the light colours and ambient transposed: row k C0[k], C1[k], C2[k], A[k]; row 3 0, 0, 0,
+ * max(A.w, 0)), then two matrices for each of the run's: the slot's matrix (VU columns, folded as any) and its light
+ * rows transposed (row k: the k-th components of L0, L1, L2, then 0).  Only the odd ones are folded (kh1_nat_fold_lit).
+ * A vertex's matrix index is its matrix's (1 + 2 i, plus the home) and its pad[1] the colour block's (the home), so the
+ * vertex shader (KH1_VERT_LIT) reads u_m[4 mi ..], u_m[4 mi + 4 ..] and u_m[4 ci ..].  0.0.43: was three matrices a
+ * load (the colours repeated), so runs of more than 10 loads did not fit u_m (~16% of P12's runs in the 0.0.42 log);
+ * now up to 15.  Key: the records' address and length, program 12, F and the flags (not the colours) */
+#define KH1_NAT_LIT_PROG 12
+extern int kh1_natvb12;
+/* hits, entries made, draws with a negative light colour, runs too big to cache (and the most loads among them) */
+extern u32 kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big, kh1_natvb12_bigm;
+/* the entry of a P12 run or 0 (kh1_natvb_find with program 12 and no colour) */
+KH1NatVb *kh1_natvb12_find(const u32 *src, u32 lim, u32 f, u32 flags);
+/* after a miss: an entry from P12's parsed payload pay (P11's records with KH1_NAT_VCOL), nrm each payload vertex's
+ * normal (3 words, in the records' order), msrc / last as kh1_natvb_learn's (mbody 7) */
+void kh1_natvb12_learn(const u32 *src, u32 lim, u32 flags, const u32 *pay, const u32 (*nrm)[3], const s16 *msrc,
+                       const s32 *last);
+/* a hit's payload into ob: the stubs, the colour block and 2 matrices for each of the entry's (mats_reg[slot]: the slot's
+ * matrix and light rows, vf05-11 ...; col: vf01-04, the light colours and ambient); the qwords; the slots' last loads in
+ * last */
+u32 kh1_natvb12_payload(KH1NatVb *e, const u32 *src, const u32 *const *mats_reg, const u32 (*col)[4], u32 (*ob)[4],
+                        s32 *last);
+/* the entry's matrix sources (msrc: a stream qword, or -1 - slot), for the slots a hit leaves */
+const s16 *kh1_natvb12_msrc(const KH1NatVb *e, u32 *nmat);
+/* check mode: 1 when the entry's vertices and triangles are those of the parsed payload pay with normals nrm */
+int kh1_natvb12_check(const KH1NatVb *e, const u32 *pay, const u32 (*nrm)[3]);
+/* kh1_nat_fold for a KH1_NAT_LIT_PROG payload: the odd matrices folded, the others (colours, light rows) copied */
+void kh1_nat_fold_lit(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+/* 0.0.45 (docs/native-plan.md "Stage 6, phase 3"; config natvb3): P2 / P3's batches (the fogged map, the cells'
+ * translucent layer) cached as P0's are (natvbmap), their fog and UV scroll done by the vertex shader (vertex.h
+ * KH1_VERT_MAP).  Both change every frame on the CPU's path (vu1_draw.h nd_23_build): F = A + B / w a vertex (A vf12.w
+ * for P2, vf30.w for P3; B vf31.w; w the clip w), and P3's ST plus the scroll table's row (qw 15 + the vertex's flag,
+ * ST's fourth half-word).  An entry keeps each strip vertex's position and flag word, its colour (vf27's scale, in the
+ * key), ST before the scroll and the scroll index in pad[1] (KH1GpuVert, the map form: cmdbuf.c skin 4), and the bounds
+ * of its positions.  A hit's payload is program KH1_NAT_MAP_PROG with KH1_NAT_MAP_MATS matrices: u_m[0 .. 3] the batch's
+ * matrix (P0's, folded), u_m[4] (A, B, 0, 0), u_m[5] 0, u_m[5 + k] P3's row k (qw 15 + k; P2: 0); kh1_nat_fold_map folds
+ * the first only.  The CPU's path still draws a batch whose bounds are not wholly inside the program's z planes and w > 0
+ * this frame (nd_23's own clipping and hand-back), and a batch with a flag past KH1_NAT_MAP_SCROLLS is never kept.  Key:
+ * the four unpacks' addresses, the vertex count, the program (2 / 3), vf27 and the unpacks' formats */
+#define KH1_NAT_MAP_PROG 3
+#define KH1_NAT_MAP_MATS 6
+#define KH1_NAT_MAP_SCROLLS 16
+extern int kh1_natvb3;
+/* hits, entries made, entries found but drawn by the CPU (bounds outside the z planes), runs never kept (a scroll flag
+ * too big), check mode's differences */
+extern u32 kh1_natvb3_hits, kh1_natvb3_made, kh1_natvb3_box, kh1_natvb3_not, kh1_natvb3_bad;
+extern u32 kh1_natvb3_vert; /* 0.0.46 (vu1_draw.h): hits whose box failed but whose every vertex passed */
+KH1NatVb *kh1_natvb3_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt);
+/* after a miss: an entry from nd_23's payload pay (one record, P0's format), st each vertex's ST before the scroll, fl
+ * its scroll index (0 none) */
+void kh1_natvb3_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt, const u32 *pay, const u32 (*st)[2],
+                      const u8 *fl);
+/* a hit's payload into ob (28 qwords): mat P0's matrix (VU columns), fog (A, B, 0, 0), scroll qw 16 .. 31 (0: P2) */
+u32 kh1_natvb3_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat, const u32 *fog, const u32 (*scroll)[4]);
+/* the entry's bounds (min x, y, z, max x, y, z) */
+const f32 *kh1_natvb3_box_of(const KH1NatVb *e);
+int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], const u8 *fl);
+/* kh1_nat_fold for a KH1_NAT_MAP_PROG payload: the first matrix folded, the rest (fog, scroll) copied */
+void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+/* 0.0.54 (natdraw.c vb_mirror; config natvbixm=): a cached copy of the arena's index bytes at the same offsets (0 when
+ * off or not had), which the GPU thread's joins read instead of natvb's uncached memory */
+extern int kh1_natvb_mirror;
+extern u8 *kh1_natvb_ixm;
+/* 0.0.55 (cmdbuf.c natjc): the arena in 64 pages, each with a count of the frees of memory in it (natdraw.c) */
+#define KH1_NATVB_PAGES 64
+extern volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
+/* 0.0.63 (natgrid.c natgridchain): map entries taken out of the lookup so far (and every reset) */
+extern volatile u32 kh1_natvb_map_drops;
 /* the GPU memory the entries hold now, bytes */
 u32 kh1_natvb_used(void);
+/* 0.0.36: the CPU ring's bytes in use, the live entries, and why allocations found no room (GPU room, CPU room, the
+ * entries, the oldest in flight) */
+u32 kh1_natvb_cpu_used(void);
+u32 kh1_natvb_entries(void);
+u32 kh1_natvb_cpu_cap(void);
+u32 kh1_natvb_entries_cap(void);
+extern u32 kh1_natvb_noroom_why[4];
 /* forget every entry (the arena's memory gone or the switch changed): only when no record is in flight */
 void kh1_natvb_reset(void);
 

@@ -121,7 +121,11 @@ static u32 only_pg[16];
 static u32 at_pool[AT_POOL], at_used, at_n;
 /* session 137: with each, the bytes the last whole upload there brought (dlen 0: none) at doff in
  * same_pool, seq when it ended and the pages the rectangle spans (kh1_gsmem_image_same) */
-static struct { u32 psm, bp, bw, x, y, w, h, off, doff, dlen, stamp, plo, phi, pg[16], gen, nob, hk, hs[2], kb, gh[2], ghok; } at_key[AT_KEYS];
+static struct {
+    u32 psm, bp, bw, x, y, w, h, off, doff, dlen, stamp, plo, phi, pg[16], gen, nob, hk, hs[2], kb, gh[2], ghok;
+    const void *tsrc; u32 ts, tfr, tok, tused, tseq, tvol; /* 0.0.64 (imgtrust): the source last found the same, its sample
+                                                      * hash; 0.0.65: the GS stores' number then */
+} at_key[AT_KEYS];
 /* 2026-11-06: gh, the source hash of the bytes generation gen brought (ghok 1 when known), so a large upload matched by
  * its generation finds its kept blocks (kb_*) without reading its source (kh1_gsmem_biggen) */
 /* 2026-11-04: hk 1 when the entry's bytes are known by their hash hs (src_hash) instead of a copy in same_pool; kb,
@@ -660,8 +664,59 @@ u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_kee
 static int bg_keep; /* the part store below ends by keeping its blocks */
 static u32 kb_e_n(int e);
 
+/* 0.0.64 (config imgtrust=N, host KH1_HOST_IMGTRUST; docs/native-plan.md "Step 4: the GS worker's same-bytes checks"):
+ * the same rectangle's upload from the same source (address and size) as the last one found the same is taken as the
+ * same bytes again with a sampled check only (one word in 64, ~1/16 of the reads), the whole check one frame in N (the
+ * rectangles in turn), and every time for 60 frames after a room change, a disc read or a GS store into main memory
+ * (a capture's buffer).  0.0.63's landscape: ~33 MB a window compared again, ~374 ms of the GS worker.  1: as before.
+ * Counted: taken by trust, checked whole, and (0.0.65) sources taken by trust that the whole check then found changed
+ * while nothing was loaded (kh1_gsmem_trust_bad: the risk; a change across a load is the load's) */
+int kh1_gsmem_imgtrust = 8;
+u32 kh1_gsmem_trust_hits, kh1_gsmem_trust_full, kh1_gsmem_trust_bad;
+volatile u32 kh1_gsmem_frames;    /* the GS worker's frames (pipes.c kh1_pipes_frame) */
+volatile u32 kh1_gsmem_store_seq; /* GS stores into main memory (gsimage.c), and their ranges */
+#define ST_RING 64u
+static struct { u32 lo, hi; } st_ring[ST_RING];
+void kh1_gsmem_stored(const void *dst, u32 bytes) {
+    u32 s = kh1_gsmem_store_seq;
+    st_ring[s % ST_RING].lo = (u32)(unsigned long)dst;
+    st_ring[s % ST_RING].hi = (u32)(unsigned long)dst + bytes;
+    __sync_synchronize();
+    kh1_gsmem_store_seq = s + 1;
+}
+/* 1 when a store since number seq0 wrote any of [src, src + bytes) (or too many were made since to tell) */
+static int stored_since(const void *src, u32 bytes, u32 seq0) {
+    u32 s = kh1_gsmem_store_seq, lo = (u32)(unsigned long)src, hi = lo + bytes;
+    if (s - seq0 > ST_RING) return 1;
+    for (; seq0 != s; seq0++)
+        if (st_ring[seq0 % ST_RING].lo < hi && lo < st_ring[seq0 % ST_RING].hi) return 1;
+    return 0;
+}
+extern u32 kh1_room_changes __attribute__((weak));
+extern unsigned int kh1_host_cd_reads __attribute__((weak));
+static u32 trust_sample(const void *src, u32 bytes) {
+    const u32 *w = (const u32 *)src;
+    u32 h = 0x811C9DC5u ^ bytes, i, n = bytes / 4;
+    for (i = 0; i < n; i += 64) {
+        if (i + 256 < n) __builtin_prefetch(w + i + 256);
+        h = (h ^ w[i]) * 0x01000193u;
+    }
+    if (n) h = (h ^ w[n - 1]) * 0x01000193u;
+    return h;
+}
+static int trust_quiet(void) {
+    static u32 was = ~0u, since;
+    u32 st = (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0),
+        fr = kh1_gsmem_frames; /* (0.0.65: GS stores by their ranges, stored_since) */
+    if (st != was) {
+        was = st;
+        since = fr;
+    }
+    return fr - since >= 60;
+}
 int kh1_gsmem_image_same(const void *src, u32 bytes) {
     u32 p, bits, k, newer = 0, kept;
+    int trusted = 0;
     if (!trx.active || trx.key < 0 || trx.ai || trx.nacc || flat_raw) return 0;
     k = (u32)trx.key;
     if (at_key[k].dlen != bytes || at_key[k].plo > at_key[k].phi) return kb_try(src, bytes);
@@ -672,10 +727,42 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
             newer++;
         }
     if (newer && (((unsigned long)src & 3) || !trx.at)) return kb_try(src, bytes);
-    if (kh1_gsmem_image_gen ? at_key[k].gen != kh1_gsmem_image_gen
+    if (kh1_gsmem_imgtrust > 1 && !kh1_gsmem_image_gen && at_key[k].tok && !at_key[k].tvol && at_key[k].tsrc == src &&
+        !((unsigned long)src & 3)) {
+        int quiet = trust_quiet();
+        if (quiet && (kh1_gsmem_frames + k) % (u32)kh1_gsmem_imgtrust && !stored_since(src, bytes, at_key[k].tseq)) {
+            if (trust_sample(src, bytes) != at_key[k].ts) {
+                at_key[k].tok = 0;
+                return kb_try(src, bytes);
+            }
+            trusted = 1;
+            at_key[k].tused = 1;
+            kh1_gsmem_trust_hits++;
+        }
+    }
+    if (trusted) {
+    } else if (kh1_gsmem_image_gen ? at_key[k].gen != kh1_gsmem_image_gen
         : at_key[k].hk      ? src_hash(src, bytes)[0] != at_key[k].hs[0] || src_hash(src, bytes)[1] != at_key[k].hs[1]
-                            : at_key[k].nob || !kh1_bytes_same(same_pool + at_key[k].doff, src, bytes))
+                            : at_key[k].nob || !kh1_bytes_same(same_pool + at_key[k].doff, src, bytes)) {
+        if (at_key[k].tok && at_key[k].tsrc == src) {
+            if (trust_quiet() && !stored_since(src, bytes, at_key[k].tseq)) { /* (0.0.65: changed in place: never again) */
+                if (at_key[k].tused) kh1_gsmem_trust_bad++; /* (and taken by trust since the last whole check) */
+                at_key[k].tvol = 1;
+            }
+        }
+        at_key[k].tused = 0;
+        at_key[k].tok = 0;
         return kb_try(src, bytes);
+    } else if (kh1_gsmem_imgtrust > 1 && !kh1_gsmem_image_gen && !((unsigned long)src & 3)) {
+        /* 0.0.64: found the same whole: trusted from here, with this source's sample */
+        if (at_key[k].tsrc != src) at_key[k].tvol = 0;
+        at_key[k].tsrc = src;
+        at_key[k].ts = trust_sample(src, bytes);
+        at_key[k].tok = 1;
+        at_key[k].tused = 0;
+        at_key[k].tseq = kh1_gsmem_store_seq;
+        kh1_gsmem_trust_full++;
+    }
     bits = psm_bits(trx.psm);
     for (p = at_key[k].plo; p <= at_key[k].phi; p++)
         if (at_key[k].pg[p >> 5] >> (p & 31) & 1 && !(only_pg[p >> 5] >> (p & 31) & 1) && page_drawn[p] & bits) {
@@ -787,6 +874,7 @@ void kh1_gsmem_image_kept(const void *src, u32 bytes) {
         at_key[trx.key].ghok = 1;
     }
     at_key[trx.key].gen = kh1_gsmem_image_gen;
+    at_key[trx.key].tok = 0; /* (0.0.64: new bytes: checked whole once before trusted) */
     at_key[trx.key].stamp = seq;
     seq++; /* session 146: a later store's wr_pg is newer than the stamp, whatever op makes it */
     trx.key = -1;
@@ -1160,12 +1248,88 @@ static void kb_hash(const void *src, u32 bytes, u32 *o) {
     o[1] = fmix(l[1] + fmix(l[3] ^ fmix(l[5] + fmix(l[7] ^ o[0]))));
 }
 
+/* 0.0.37 (gsmem.h kh1_gsmem_stable_gen): the bytes at an address that stay as they are while the number holds,
+ * each kept with an id and, once asked, its block hash.  A slot written over gives its bytes a new id later: the
+ * rectangle that kept the old one then compares by the hash as before */
+u32 kh1_gsmem_stable_gen, kh1_gsmem_stable_n, kh1_gsmem_stable_new, kh1_gsmem_stable_hashes;
+#define STABLE_N 4096u
+static struct { const void *p; u32 bytes, gen, id, hok, h[2]; } stable[STABLE_N];
+static u32 stable_ids;
+static u32 stable_at(const void *p) { return ((u32)(unsigned long)p >> 4) * 2654435761u >> 20 & (STABLE_N - 1); }
+u32 kh1_gsmem_stable_id(const void *src, u32 bytes) {
+    u32 k = stable_at(src);
+    kh1_gsmem_stable_n++;
+    if (!kh1_gsmem_stable_gen) return 0;
+    if (stable[k].p != src || stable[k].bytes != bytes || stable[k].gen != kh1_gsmem_stable_gen) {
+        stable[k].p = src;
+        stable[k].bytes = bytes;
+        stable[k].gen = kh1_gsmem_stable_gen;
+        stable[k].hok = 0;
+        stable_ids = (stable_ids + 1) & 0x7FFFFFFFu;
+        stable[k].id = 0x80000000u | stable_ids;
+        kh1_gsmem_stable_new++;
+    }
+    return stable[k].id;
+}
+
 /* the upload in progress's source hash, computed once however many times it is asked (useq moves at each TRXDIR) */
 static u32 hs_now[2], hs_useq = ~0u, hs_bytes;
 static const void *hs_src;
 static const u32 *src_hash(const void *src, u32 bytes) {
+    if (kh1_gsmem_stable_gen) { /* 0.0.37: stable bytes hashed once */
+        u32 k = stable_at(src);
+        if (stable[k].p == src && stable[k].bytes == bytes && stable[k].gen == kh1_gsmem_stable_gen) {
+            if (!stable[k].hok) {
+                kb_hash(src, bytes, stable[k].h);
+                stable[k].hok = 1;
+                kh1_gsmem_stable_hashes++;
+            }
+            return stable[k].h;
+        }
+    }
     if (hs_useq != useq || hs_src != src || hs_bytes != bytes) {
-        kb_hash(src, bytes, hs_now);
+        /* 0.0.64 (imgtrust): a source (address and size) whose whole hash was taken before, and whose sampled words
+         * are as they were then, keeps that hash: the whole hash again one frame in N (the sources in turn), and every
+         * time for 60 frames after a room change, a disc read or a GS store into main memory */
+        static struct { const void *p; u32 bytes, ts, tok, tused, tseq, tvol, h[2]; } th[STABLE_N];
+        u32 k = stable_at(src);
+        int done = 0;
+        if (kh1_gsmem_imgtrust > 1 && !((unsigned long)src & 3)) {
+            if (th[k].tok && !th[k].tvol && th[k].p == src && th[k].bytes == bytes && trust_quiet() &&
+                (kh1_gsmem_frames + k) % (u32)kh1_gsmem_imgtrust && !stored_since(src, bytes, th[k].tseq)) {
+                if (trust_sample(src, bytes) == th[k].ts) {
+                    hs_now[0] = th[k].h[0];
+                    hs_now[1] = th[k].h[1];
+                    th[k].tused = 1;
+                    kh1_gsmem_trust_hits++;
+                    done = 1;
+                } else
+                    th[k].tok = 0;
+            }
+            if (!done) {
+                kb_hash(src, bytes, hs_now);
+                if (th[k].p == src && th[k].bytes == bytes && th[k].tok &&
+                    (th[k].h[0] != hs_now[0] || th[k].h[1] != hs_now[1])) {
+                    if (trust_quiet() && !stored_since(src, bytes, th[k].tseq)) { /* (0.0.65: changed in place, nothing
+                                                                                 * loaded or stored: never trusted again) */
+                        if (th[k].tused) kh1_gsmem_trust_bad++; /* (and taken by trust since the last whole hash) */
+                        th[k].tvol = 1;
+                    }
+                } else if (th[k].p != src || th[k].bytes != bytes)
+                    th[k].tvol = 0;
+                th[k].tused = 0;
+                th[k].p = src;
+                th[k].bytes = bytes;
+                th[k].ts = trust_sample(src, bytes);
+                th[k].h[0] = hs_now[0];
+                th[k].h[1] = hs_now[1];
+                th[k].tok = 1;
+                th[k].tseq = kh1_gsmem_store_seq;
+                kh1_gsmem_trust_full++;
+                done = 1;
+            }
+        }
+        if (!done) kb_hash(src, bytes, hs_now);
         hs_useq = useq;
         hs_src = src;
         hs_bytes = bytes;
@@ -1910,16 +2074,17 @@ static int scan_pages(u32 psm, u32 bp, u32 bw, u32 w, u32 h, u32 bits, u32 *s, u
  * stamp is the largest of theirs and the target the first drawn page's in that order, which is the walk's answer
  * (the first block in a drawn page lies in the first drawn page of the list), from a few words instead of a
  * kh1_gsmem_addr a block.  The pages hang on the layout only, so a list never goes stale */
-#define TP_KEYS 64
+#define TP_KEYS 1024 /* 0.0.37: 64 before (Destiny Islands' wide view draws hundreds of layouts a frame) */
 #define TP_MAX 64
 static struct { u32 lo, hi, n; u16 pg[TP_MAX]; } tp[TP_KEYS];
 static u32 tp_ok[TP_KEYS / 32];
+u32 kh1_gsmem_tp_built, kh1_gsmem_tb_built; /* 0.0.37: page and block lists made (the log's: a list's key taken over) */
 
 /* the list for TEX0 (lo, hi), made the first time: 0 for a texture over TP_MAX pages (the walk then) */
 static const u16 *tex_pages(u32 lo, u32 hi, u32 psm, u32 bwid, u32 bhgt, u32 *n) {
     u32 k, seen[512 / 32], x, y, p, m = 0;
     hi &= 3;
-    k = (lo ^ lo >> 14 ^ lo >> 20 ^ lo >> 26 ^ hi << 6) % TP_KEYS;
+    k = (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 22 & (TP_KEYS - 1);
     if (tp_ok[k >> 5] >> (k & 31) & 1 && tp[k].lo == lo && tp[k].hi == hi) {
         *n = tp[k].n;
         return tp[k].n <= TP_MAX ? tp[k].pg : 0;
@@ -1937,6 +2102,7 @@ static const u16 *tex_pages(u32 lo, u32 hi, u32 psm, u32 bwid, u32 bhgt, u32 *n)
     tp[k].hi = hi;
     tp[k].n = m;
     tp_ok[k >> 5] |= 1u << (k & 31);
+    kh1_gsmem_tp_built++;
     *n = m;
     return m <= TP_MAX ? tp[k].pg : 0;
 }
@@ -1944,7 +2110,7 @@ static const u16 *tex_pages(u32 lo, u32 hi, u32 psm, u32 bwid, u32 bhgt, u32 *n)
 /* 2026-11-03: the 256-byte blocks (blk_ver's numbers) TEX0 (lo, hi)'s texels lie in, a list made the first time; 0
  * for a texture over TB_MAX blocks (kh1_gsmem_tex_ver and the raw words then go by pages: such a texture fills
  * whole pages) or a format the model does not keep */
-#define TB_KEYS 64
+#define TB_KEYS 1024 /* 0.0.37: 64 before */
 #define TB_MAX 128
 static struct { u32 lo, hi, n; u16 b[TB_MAX]; } tb[TB_KEYS];
 static u32 tb_ok[TB_KEYS / 32];
@@ -1957,7 +2123,7 @@ static const u16 *tex_blocks(u32 lo, u32 hi, u32 *n) {
     th = (lo >> 30 | hi << 2) & 15;
     *n = 0;
     if (!known(psm) || tw > 10 || th > 10) return 0;
-    k = (lo ^ lo >> 14 ^ lo >> 20 ^ lo >> 26 ^ hi << 6) % TB_KEYS;
+    k = (lo * 2654435761u ^ hi * 0x85EBCA6Bu) >> 22 & (TB_KEYS - 1);
     if (tb_ok[k >> 5] >> (k & 31) & 1 && tb[k].lo == lo && tb[k].hi == hi) {
         *n = tb[k].n;
         return tb[k].n <= TB_MAX ? tb[k].b : 0;
@@ -1974,6 +2140,7 @@ static const u16 *tex_blocks(u32 lo, u32 hi, u32 *n) {
     tb[k].hi = hi;
     tb[k].n = m;
     tb_ok[k >> 5] |= 1u << (k & 31);
+    kh1_gsmem_tb_built++;
     *n = m;
     return m <= TB_MAX ? tb[k].b : 0;
 }

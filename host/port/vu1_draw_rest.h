@@ -368,7 +368,11 @@ static u32 ndr_build(u32 num, u32 (*ob)[4], u32 *tw, s32 *last) {
     case 5: n = ndr_5_build(ob); break;
     case 6: n = ndr_6_build(ob, tw); break;
     case 7:
-        if ((n = nd_23_build(0, ob, 0, tw, &why)) != 0) ob[2][1] = 0x313E4000u; /* the PRIM P7 forces */
+        if ((n = nd_23_build(0, ob, 0, tw, &why)) != 0) { /* the PRIM P7 forces, on every record: z23_clip's (0.0.39)
+                                                            * triangles after the strip copy the batch's own tag */
+            u32 r, q = 2;
+            for (r = 0; r < ob[0][1] && q < n; r++, q += 1 + 2 * ob[q][2]) ob[q][1] = 0x313E4000u;
+        }
         break;
     case 8: n = ndr_8_build(ob, &why); break;
     case 16:

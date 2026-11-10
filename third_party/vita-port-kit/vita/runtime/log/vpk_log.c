@@ -7,7 +7,17 @@
 static SceUID log_fd = -1;
 volatile unsigned int vpk_log_us, vpk_log_writes;
 
+void (*vpk_log_sink)(const void *buf, int n);
+
 void vpk_log_write(const void *buf, int n) {
+    if (vpk_log_sink && n > 0) {
+        vpk_log_sink(buf, n);
+        return;
+    }
+    vpk_log_write_now(buf, n);
+}
+
+void vpk_log_write_now(const void *buf, int n) {
     unsigned int t0;
     if (log_fd < 0 || n <= 0) return;
     t0 = (unsigned int)sceKernelGetProcessTimeWide();

@@ -78,7 +78,7 @@ Base: `e119b3ec158067725659a25b650ebb8f537d1e8f`. Até a 0.0.20, estas alteraç�
 - `glFlush`: encerra a cena sem reabrir uma vazia. `glFinish` aguarda também as cenas já submetidas.
 - `glViewport`: preserva os meios pixels em dimensões ímpares.
 
-`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
+`STORE_DEPTH_STENCIL=1`, `SAFE_UNIFORMS=1` e `HAVE_SHADER_CACHE=1` são necessários. A 0.0.40 compilou a biblioteca com `SAFE_DRAW=0` e `HAVE_VERTEX_LAYOUT_CACHE=1`. No aparelho, cada draw ficou mais lento e o Dive mostrou triângulos esticados. A 0.0.41 voltou a `SAFE_DRAW=1`; `KH1_VGL_SAFE_DRAW=0 make deps` só para experimentos. `HAVE_UNFLIPPED_FBOS=0` mantém o eixo Y esperado pelos shaders Cg nativos. O backend usa `glDepthRangef(-1,1)` com o comportamento desta versão local de vitaGL para conservar offset 0/escala 1 do Z nativo; não é uma suposição portátil para qualquer implementação GL.
 
 ### Mapeamento completo e verificações
 
@@ -696,3 +696,130 @@ A 0.0.28 junta a nossa 0.0.27 (P2/P3 nativos, `matdedup`, o produto Q do P13) co
 - **Sem cache `natvb`:** a cor depende das luzes, que mudam a cada quadro, então esses runs são analisados todo quadro (o custo é o parse com 3 produtos escalares por vértice, em vez da emulação do programa inteiro).
 - **Teste no host contra o programa traduzido do disco (`tr_12`):** 8.000 runs aleatórios, 352.976 vértices. As cores saíram **idênticas bit a bit**, assim como os registradores dos slots e o PC ao final, tanto pela memória do VU quanto pelo unpack retido.
 - **No log:** a linha `natp12=` mostra os runs desenhados e os devolvidos ao programa por janela. `natp12=0` volta ao programa do VU.
+
+### 0.0.34 no aparelho, a 0.0.35 (merge do natcall) e a 0.0.36: listras nas transições e o diagnóstico de Destiny Islands
+
+**O que o log da 0.0.34 mostrou:**
+- **P12 nativo funcionando:** 1.485 a 5.940 runs por janela desenhados pelo caminho nativo, nenhum devolvido ao programa. O tutorial com o Shadow ficou em 28–31 fps. O parse custa ~74 µs por run (o P18 em cache, ~18 µs), porque a cor depende das luzes e o run é lido todo quadro. Levar a iluminação para o shader permitiria o cache.
+- **Listras pretas finas nas transições:** as quebras de cena do `snapgpu=1` (0.0.33) aparecem em rajadas de 7 a 60 por janela exatamente nos cortes de câmera e na entrada do Shadow. Com `snapgpu=1`, o efeito amostra o target que a própria cena está escrevendo. A GPU grava cada tile quando termina, então um draw que lê pixels de outro tile (imagem deslocada ou escalada, filtro na borda do tile) pode ler pixels já redesenhados.
+- **`eventse/dh_003` (24–26 fps):** o cache `natvb` passou ~18 s quase sem criar entradas. Foram ~8.000 misses por janela e até 4.909 alocações sem espaço, com só 6,8 de 16 MB da memória da GPU em uso. Com isso, o P18 sobe para 500–780 ms por janela. O limite foi o anel da CPU ou o número de entradas; o log da 0.0.36 diz qual.
+- **Destiny Islands (`xa_di_1030_E`), 19–20 fps e 10–11 fps no fim:** as três threads estão no limite ao mesmo tempo (~1,8–1,9 s de 2 s cada).
+  - Na janela de 10 fps, a câmera mostra 133 células P0 e 285 P3 por quadro (eram 29 e 77 na de 19 fps).
+  - **GS worker:** `w_native_dir` leva ~1 s por janela (31.520 payloads), sendo 524 ms de buscas de textura (~45 µs cada).
+  - **GPU:** `r_frame` (o submit da vitaGL, ~470 draws por quadro) leva ~920 ms, e a montagem dos registros nativos (`r_nat_dir` + `r_nat_dend`) ~700 ms.
+  - **Jogo:** walk de 1.235 ms (P18 em cache 281 ms, P3 211 ms, grid P0 254 ms e P3 304 ms) mais 765 ms do código do jogo.
+
+**0.0.35:** merge de `feat/stage5-native-calls` (natcall: as mesh chains do renderer B enviadas ao VIF1/VU1 sem o walk). Os parses `nd_12`/`nd_23` e o grid também passam a considerar os unpacks devidos do natcall (`NC_ANY`).
+
+**0.0.36:**
+- **`snapgpu=2` (padrão):** a mesma quebra de cena, mas o target é copiado pela GPU para a textura do snapshot (`glBlitNamedFramebuffer`, uma cena de um draw, sem espera nem cópia pela CPU). O efeito amostra a cópia, não o target que está sendo escrito. `snapgpu=1` volta ao comportamento da 0.0.33/0.0.34, e `snapgpu=0` à cópia pela CPU.
+- **Diagnóstico do `natvb`:** a linha `natvb=` mostra o que faltou em cada alocação sem espaço (memória da GPU, anel da CPU, entradas, entrada mais antiga ainda em uso), além do uso do anel da CPU e o número de entradas. Uma tentativa de liberar entradas antigas em bloco foi testada no host e piorou quando o conjunto em uso excede a capacidade (30 mil remoções, menos reproduções), então não entrou.
+
+### 0.0.36 no aparelho e a 0.0.37: o GS worker de Destiny Islands
+
+**O que o log da 0.0.36 mostrou:**
+- **`snapgpu=2` funcionando:** 3 a 58 cópias pela GPU por janela nas transições, sem draws extras pulados.
+- **`natvb`:** toda alocação sem espaço faltou no anel da CPU (2 MiB, sempre cheio), com 7,5 a 11,5 dos 16 MB de GPU em uso. O anel passou para 4 MiB.
+- **Destiny Islands na visão aberta (10 fps):**
+  - **GPU:** 2.004 ms. ~430 draws por quadro, e a execução da lista do quadro leva 1.890 ms.
+  - **GS worker:** 1.890 ms, sendo 167 ms esperando a GPU.
+  - **Jogo:** 1.699 ms, sendo 322 ms esperando o worker.
+- **O maior custo do worker é a textura que o mapa reenvia todo quadro.** Cada célula traz os pacotes de textura (DIRECT) junto, ~27 MB por janela. Esses bytes são:
+  1. comparados exatamente com a cópia do natgrid na thread do jogo, com o `memcmp` da newlib;
+  2. copiados para o ring do worker;
+  3. comparados byte a byte (238 ms) ou passados por hash de bloco (93 ms) no worker, para saber se são os mesmos de antes.
+- **Buscas de textura:** 398 ms (26 µs cada) na visão aberta, contra 126 ms (15 µs) na fechada.
+
+**0.0.37:**
+- **`natgridref=1` (padrão):** no replay, os pacotes de textura vão ao worker por referência, apontando para a cópia gravada do natgrid, sem cópia no ring. Essa cópia não muda enquanto a geração do natgrid (`kh1_natgrid_gen`) se mantém, e o reset do natgrid espera o worker (`kh1_gsq_sync`) antes de reaproveitar a memória.
+  - No worker, cada upload desses bytes recebe uma identidade: endereço, tamanho e geração (`kh1_gsmem_stable_id`). Com ela, "os mesmos bytes no mesmo retângulo" vira uma comparação de inteiros, e o hash de bloco é calculado uma vez por imagem.
+  - `natgridref=0` volta ao caminho anterior.
+- **A checagem exata do natgrid** usa a comparação NEON (`kh1_bytes_same`) no lugar do `memcmp`.
+- **Buscas de textura:**
+  - as listas de páginas e blocos por layout passam de 64 para 1.024 entradas;
+  - o slot da textura vem direto do cache, sem a segunda varredura de 128 posições;
+  - o log divide o tempo das buscas em partes (stamp das páginas, `get` do cache, resto) e conta as listas refeitas.
+- **Testes no host:**
+  - **Uploads A, B, A no `gsmem`:** 3.000 passos, com escritas no meio e resets do natgrid com bytes trocados. A memória GS ficou idêntica ao caminho de comparação em todos os passos, com cada imagem passando pelo hash uma única vez.
+  - **Replay do natgrid:** idêntico ao walk, e as três mutações (palavra amostrada, palavra de DIRECT e palavra fora da amostra) foram detectadas.
+  - **`texcache_test`:** passou.
+- **No log:**
+  - a linha `natgridref=` mostra os DIRECTs por referência, os KiB não copiados e os uploads (bytes novos e com hash);
+  - a linha `texture lookups' parts` mostra as partes da busca de textura.
+
+### 0.0.37 no aparelho e a 0.0.38: o P1 nativo e o cache de texturas do GS worker
+
+**O que o log da 0.0.37 mostrou:**
+- **`natgridref` quase não pegou:** só 535 KiB por janela passaram por referência. As texturas de Destiny Islands (~31 MB por janela) não vêm nos pacotes das células, e sim de envios diretos do jogo pelo canal GIF (PATH3). A mudança fica, mas o ganho esperado não veio dela.
+- **A busca de textura gasta 472 ms no `get` do cache** (~35 µs cada), contra 14 ms no stamp das páginas. Quase tudo são acertos por stamp, mas cada um varre as chaves dos 128 slots: ~256 linhas de cache que os ~30 MB de imagens por janela tiram do cache.
+- **Programas VU1 ainda emulados, somando o log inteiro:**
+
+  | Programa | Pares VU executados | Tempo |
+  |---|---|---|
+  | **P1** | 128,9 milhões (todos) | 7,5 s |
+  | P3 (lotes devolvidos) | 22,8 milhões | — |
+  | P10 (em parte) | 21,6 milhões | — |
+
+  P18 (38,9 s) já é nativo; o custo dele é o parse e o hit por run.
+
+**0.0.38:**
+- **P1 nativo (`natp1=1`, padrão; host `KH1_HOST_NATP1`):** o P1 é o programa do renderer A com STQ em float (os receptores de sombra projetada). Pelo microcódigo do disco, ele é o P0 com quatro diferenças:
+  - a posição traz w;
+  - a cor vem em float (`FTOI0` direto);
+  - o STQ vem em float, com a flag de kick no w;
+  - não há teste de face traseira.
+
+  O `nd_1` (`vu1_draw.h`) entrega o payload do P0 (a matriz P × W, a GPU recorta a guard band), com o q real no vértice (o shader divide ST por q) e a flag como "desenha pelos dois lados". Um lote com w ≠ 1 volta ao programa. Teste no host contra o `tr_1`: 5.647 runs e 146.933 vértices, com cor exata, S/Q e T/Q, posição na tela dentro de 1/8 de pixel e ADC iguais, além do PC e das devoluções corretos.
+- **Cache de texturas:** um índice por layout (TEX0) guarda o último slot usado e é testado primeiro, com o mesmo teste da varredura. A varredura fica para o resto. Teste no host: 400 mil buscas com as mesmas respostas da varredura, e 86% dos acertos atendidos pelo índice. `texcache_test` passa.
+
+### 0.0.39: o P3/P2 que cruzam os planos z, nativos; o P10
+
+**P10:** o desenho já era nativo (`nd_10`). Os "pares" que o log atribui a ele vêm de duas fontes:
+- **Registros com menos de 3 vértices:** o contador do laço dá a volta e o programa faz 65.536 iterações. Isso roda no `nat_10`, o port em C escrito à mão e bit-exato do programa (`vu1_nat.h`), que soma pares só como estatística.
+- **O setup de 5 instruções em `pc 0`,** que faz o kick do RGBAQ.
+
+Não há mais parte emulada que valha trocar.
+
+**P3/P2 nos planos z (`natp23clip=1`, padrão; host `KH1_HOST_NATP23CLIP`):**
+- **O problema:** um lote com vértice fora dos planos z do VU voltava inteiro ao programa traduzido. No log da 0.0.37 foram 22,8 milhões de pares, todos em Destiny Islands.
+- **O que o microcódigo mostra** (`find_vu1.py --disasm 3`): o recortador do programa usa cinco planos (próximo z ≥ −w, x± e y±) e **não recorta no plano distante**.
+- **Agora:**
+  - um vértice além do plano distante é desenhado como no P0 nativo (a GPU recorta ali);
+  - cada triângulo desenhado com um vértice à frente da câmera (w > 0) mas antes do plano próximo é recortado em C nesse plano, no espaço de clip do VU. Nos pontos novos, posição, cor e ST são interpolados, e o F é calculado pelo w do próprio ponto, como faz o estágio de saída do programa. Os triângulos resultantes vão como registros extras de 3 vértices no mesmo payload, e o triângulo original sai da tira com a flag zerada.
+  - Um vértice atrás da câmera (w ≤ 0) continua indo ao programa: o `CLIPW` do VU compara com |w|, e o PS2 desenha esse caso do jeito dele.
+- **Teste no host contra o `tr_2`/`tr_3`:**
+  - os lotes antes do plano próximo agora são nativos;
+  - F e cor são idênticos em todos os pontos que o programa também gera (3.099);
+  - a área desenhada é igual em 244 lotes;
+  - a tira dá os mesmos triângulos de antes (2 só do programa, como no baseline).
+- **Limite do teste:** a leitura dos leques de 4 vértices do programa não ficou confiável, o que gerou áreas "enormes" ou zero nas comparações. Além do plano distante, a saída do próprio programa é degenerada.
+- **No log:** a linha `natp23clip=` mostra os lotes recortados e os triângulos gerados. `natp23clip=0` volta ao comportamento anterior.
+
+### 0.0.40: o custo por draw na vitaGL
+
+Em Destiny Islands, na visão aberta, a thread da GPU é a que limita: ~17 mil draws por janela de 2 s, a ~20 µs cada só na chamada da vitaGL.
+
+- **vitaGL com `SAFE_DRAW=0` e `HAVE_VERTEX_LAYOUT_CACHE=1`** (`scripts/prepare_vitagl.py`; só a configuração de compilação muda, o commit do fork é o mesmo).
+  - **Antes:** o `SAFE_DRAW=1` (`STRICT_DRAW_COMPLIANCE`) desligava o cache de layout de vértices. A cada draw, a biblioteca realinhava os atributos, um stream por atributo, e procurava o programa de vértice já preparado.
+  - **Agora:** os vértices do port ficam intercalados num VBO por draw, então um draw usa um único stream, e o layout fica em cache por programa e VAO (versionado: muda quando o port troca os atributos).
+  - **Se aparecer glitch de geometria,** recompilar com `KH1_VGL_SAFE_DRAW=1 make deps` e gerar o VPK de novo volta à configuração anterior.
+- **Junções do `natvb`:** a conversão dos índices de 16 para 32 bits soma em NEON, oito por vez, com os mesmos valores (teste no host: 20 mil casos, 0 diferenças).
+- **Para comparar com a 0.0.39 em Destiny Islands:** `gpu ops` (o `draw` em ms e por chamada), `recording`, a thread da GPU em `threads:` e o fps na visão aberta.
+
+### 0.0.40 no aparelho e a 0.0.41: os gráficos quebrados e o cache de texturas
+
+**O que a 0.0.40 mostrou** (log e prints):
+- **Dive:** triângulos enormes, sem textura e com cores saturadas, em várias cenas.
+- **Destiny Islands:**
+  - a água ficou com um padrão em xadrez;
+  - o desempenho não mudou (~10 fps na visão aberta);
+  - cada draw passou de ~20,5 µs (0.0.37) para **~29 µs** (452 ms em 15.503 draws).
+- **Causas e correções:**
+  - **vitaGL com `SAFE_DRAW=0` e cache de layout:** mais lenta e a suspeita principal do lixo geométrico, por ser a única mudança que mexe em todos os draws. Voltou para `SAFE_DRAW=1` (`scripts/prepare_vitagl.py`).
+  - **P2/P3 além do plano distante (0.0.39):** desenhados nativamente, eram cortados pela GPU no plano distante, que o programa não recorta. Os triângulos cortados viravam o xadrez da água. Esses lotes voltam ao programa. Só o plano próximo é recortado nativamente.
+  - **P1 (0.0.38):** por precaução, só tiras (PRIM do tag igual a 4, com PRE) são desenhadas nativamente; o resto volta ao programa. O log conta os lotes por tipo de primitiva.
+- **Busca de textura:** os ~1.300 misses de stamp por janela custavam ~290 µs cada, varrendo os 128 slots (~8 KB frios) até três vezes. Agora:
+  - as varreduras leem um vetor compacto de chaves (2 × 128 palavras), e o slot só é lido quando a chave bate;
+  - todas começam pelo slot que o índice do layout indica.
+
+  A resposta é a mesma: um layout só tem um slot que bate por stamp, versão ou assinatura. A linha `texture cache` mostra os acertos pelo índice.

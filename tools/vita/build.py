@@ -104,7 +104,7 @@ TARGETS = {
               "-lSceAppMgr_stub", "-lScePgf_stub", "-lSceAudio_stub", "-lSceCtrl_stub", "-lSceTouch_stub", "-lSceSysmem_stub", "-lSceKernelModulemgr_stub", "-lScePower_stub", "-lm"]),
     "linux-arm": dict(
         out="out/armlinux", prefix="arm-linux-gnueabihf-", defines=["-DKH1_HOST", "-fno-pic", "-fno-stack-protector", "-mfpu=neon"],
-        dirs=[("null", ()), ("port", ()), ("ovr", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "vitagl.c", "vgl_ui.c", "movie.c")), ("armlinux", ()),
+        dirs=[("null", ()), ("port", ()), ("ovr", ()), ("vita", ("main.c", "pad.c", "display.c", "menu.c", "log_batch.c", "log_async.c", "vitagl.c", "vgl_ui.c", "movie.c")), ("armlinux", ()),
               (census.KIT_COSTACK, ()), (census.KIT_RING, ()), (census.KIT_DISC, ()), (census.KIT + "ucontext", ())],
         link=["-no-pie", "-Wl,--no-warn-execstack"], libs=["-lm"]),
 }
@@ -280,7 +280,13 @@ def package(b, out, elf):
     mksfoex with ATTRIBUTE2=12, pack-vpk) with its plain placeholder art; the work files stay in out/."""
     vpk = os.path.join(out, "kh1-decomp.vpk")
     try:
-        art = vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys"))
+        art = list(vpk_pack.placeholder_livearea(os.path.join(out, "sce_sys")))
+        # 0.0.47: the Destiny Islands start's save image (host/null/room.c), made from the user's own disc by a host run
+        # (KH1_HOST_SAVEDUMP): packed when present, never committed (runtime/ stays out of git, as the ISO)
+        di = os.path.join(ROOT, "runtime", "di_start.sav")
+        if os.path.isfile(di):
+            art.append((di, "data/di_start.sav"))
+            print("vita: packing runtime/di_start.sav as app0:data/di_start.sav (the Destiny Islands start)")
         return vpk_pack.pack(elf, vpk, TITLE_ID, VERSION, TITLE, art, work=out, b=b)
     except vpk_pack.PackError as e:
         print("vita: %s" % e)
@@ -407,9 +413,10 @@ def main():
     # 2026-11-02: a CONTEXT_ONLY copy (common.h: weak off the EE, "the real definition wins at link") wins when the
     # real one is in a library: an archive member is not pulled for a symbol already defined.  wm.x's draft
     # func_00f7ad38's sinf / cosf returning 0 replaced libm's for the whole game, and the 3D went black on the Vita.
-    # Weak code left in the link is such a copy (the toolchain's own __aeabi_*div0 aside)
+    # Weak code left in the link is such a copy (the toolchain's own __aeabi_*div0 aside, and glibc crt1's data_start
+    # in the ARM Linux link)
     nms = subprocess.run([census.NM, elf], capture_output=True, text=True).stdout.splitlines()
-    weak = sorted(set(f[2] for f in (l.split() for l in nms) if len(f) == 3 and f[1] == "W" and not f[2].startswith(("__aeabi_", "_Z", "__cxa_", "__gnu_", "_Unwind_"))))
+    weak = sorted(set(f[2] for f in (l.split() for l in nms) if len(f) == 3 and f[1] == "W" and not f[2].startswith(("__aeabi_", "_Z", "__cxa_", "__gnu_", "_Unwind_")) and f[2] != "data_start"))
     if weak:
         print("%s: weak code in the link, a CONTEXT_ONLY copy in place of the real definition: %s" % (name, " ".join(weak[:20])))
         print("  (guard the copy with #ifdef KH1_PS2 in its source)")
