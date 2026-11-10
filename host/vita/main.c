@@ -124,10 +124,11 @@
  *       natp23clip=0          0.0.39: a P2 / P3 batch crossing the VU's z planes back on the program; 1 (the default)
  *                             clips its triangles at the near plane here (F from each new point's own w) and lets the
  *                             far plane be the GPU's, as P0's (vu1_draw.h z23_clip)
- *       natp0near=0           2026-11-10: every P0 / P4 batch drawn on the GPU, which does not clip at the VU's near
- *                             plane (tw01's view behind Cid's counter: the counter and the sky over the picture); 7 (the
- *                             default) clips a batch across that plane here and drops one wholly behind it, as the
- *                             program would (bits: 1 P0, 2 P4, 4 natgrid's P0 cells; vu1_draw.h nd_0)
+ *       natp0near=7           2026-11-10: a P0 / P4 batch across the VU's near plane clipped here, one wholly behind it
+ *                             dropped, as the program would (bits: 1 P0, 2 P4, 4 natgrid's P0 cells; vu1_draw.h nd_0);
+ *                             0 (the Vita's default) draws every one on the GPU: tw01's view behind Cid's counter is
+ *                             wrong that way in Vita3K only (the Vita's picture the same both ways; the walk ~3.5% slower
+ *                             with 7)
  *       natp12=0              0.0.34: P12 (renderer B's lit rigid models: objects, the first Shadow) back on its VU1
  *                             program; 1 (the default) hands it over as P11's payload with each vertex's lit colour
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program

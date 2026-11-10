@@ -147,8 +147,10 @@ host `KH1_HOST_NATIVE=1`, `KH1_HOST_NATP0=0`. P4 (below) goes with it.
   the GPU clips at 0 <= z <= w, the nearest P0's Z can be. The GPU's frustum clipping stands in for P0's clipper
   (Sutherland-Hodgman over its guard box, as fans): the triangles P0 drops or clips are drawn whole and clipped by
   the GPU. 2026-11-10 (native-plan.md "tw01 after gb.x: P0 / P4 and the near plane"): not at z = w, which is P0's
-  near plane (its GS Z is 2^23 (w - z) / w): the Vita's GPU (and Vita3K) clamp depth there instead of clipping, so a
-  batch across that plane is now clipped on the CPU and one wholly behind it dropped (`natp0near`).
+  near plane (its GS Z is 2^23 (w - z) / w): Vita3K clamps depth there instead of clipping, so a batch across that
+  plane is clipped on the CPU and one wholly behind it dropped (`natp0near=7`, the host's default).
+  The Vita's own GPU draws tw01's view right without it (the same picture pixel for pixel), so the Vita build's
+  default is 0; Vita3K runs that build, so it needs `natp0near=7` in config.txt for the right picture.
 
 **P4** (renderer A without the back-face test: the double-sided map meshes and the sky, ~120-160 ms per 2.4 s)
 takes the same path (`nd_0(pc, 1)`: entered at 00c or its idle 045, every drawing flag word to the double-sided

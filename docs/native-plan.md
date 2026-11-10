@@ -3713,7 +3713,10 @@ real cost, not the 12-14 of the walk: what this view needs is the map grid's cos
 view of the district does.
 
 **tw01 after gb.x: P0 / P4 and the near plane (2026-11-10, stage3-pictures; config `natp0near=`, host
-`KH1_HOST_NATP0NEAR`; partly fixed, still open).** Three faults in this one view, found apart; the first is fixed.
+`KH1_HOST_NATP0NEAR`; a Vita3K fault: the Vita draws this view right).** Three faults in this one view, found apart
+in Vita3K; the first is fixed there. **On the Vita none of the three shows** (the Vita A/B below: the default and
+`natp0near=0` give the same picture pixel for pixel, with Cid, Sora and Goofy right and the sky behind the town), so
+`natp0near` is 0 in the Vita build from 0.0.918 (Vita3K runs it too: set `natp0near=7` there) and 7 on the host.
 
 *How it was looked at.* Vita3K, gbx_en, window captures. **Frame 12,900 is not one moment:** the pad's waits follow
 the loads, so at 12,900 one run has Cid's menu up and another is still opening it (the bubbles without their
@@ -3770,13 +3773,25 @@ from the top left, Goofy's and Cid's textures partly wrong, the speech bubbles d
 (di_start 5,200, 7,600, 11,000, 20,000) and the Dive's Destiny Islands room (29,000): the same pictures (the frames'
 timing aside). What it costs (Vita3K's counts, the walk 8,300-9,500): P0 clipped 130-780 batches a window (0.8-5.5 K
 triangles), P4 ~540 (~3.4 K triangles), P0 dropped 110-1,700; natgrid walks 380-710 cells a window against 120-290 on
-0.0.702 (a cell with a batch across the plane or behind it is walked). The Vita's cost is not measured (no hardware run):
-```
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/gbx_vita.txt tools/vita/hw_run.sh build/hw/tw-a 2400 renderer=native fps=1 frames=13400 shot=13250,1,1
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/gbx_vita.txt tools/vita/hw_run.sh build/hw/tw-b 2400 renderer=native fps=1 frames=13400 shot=13250,1,1 natp0near=0
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/gbx_vita.txt tools/vita/hw_run.sh build/hw/tw-c 2400 renderer=native fps=1 frames=13400 shot=13250,1,1 natp4=0
-```
-(the walk's pictures/s and the `natp0near=` / `natgrid=2:` lines from 8,000 to 10,000 in a and b; c's picture.)
+0.0.702 (a cell with a batch across the plane or behind it is walked).
+
+**Vita A/B (2026-11-10, Shay's Vita, tools/vita/hw_run.sh, VPK 0.0.917, gbx_vita.txt, `renderer=native fps=1
+frames=13400 shot=13250,1,1`).** Pictures a second from the watchdog's `shown`, each run alone:
+
+| Frames | natp0near=7 (tw-a, tw-a2) | natp0near=0 (tw-b, tw-b2) | natp4=0 (tw-c) |
+| --- | --- | --- | --- |
+| 4,000-8,000 | 21.4, 21.5 | 21.5, 21.5 | 21.4 |
+| 8,000-10,000, the walk | **18.4, 18.3** | **19.0, 19.0** | 18.2 |
+| 10,000-12,000 | 23.0, 23.1 | 23.2, 23.2 | 22.9 |
+| 12,000-13,400, Cid's menu | 15.6, 15.4 | 15.7, 15.8 | 15.4 |
+
+- The walk is ~3.5% slower with 7, the same in both pairs; the rest is within a run's spread. On the walk natgrid
+  walks ~2x the cells (e.g. 283 against 140 a window), P0 clips 40-490 batches a window, P4 280-420, P0 drops up to 630.
+- **Pictures at 13,250** (tw-a3 the default, tw-b3 natp0near=0, tw-c natp4=0; one run each, the shots fetched after
+  each run as they share a name): all three right, tw-a3 and tw-b3 the same pixel for pixel. No counter, no sky over
+  the view, no beam, Goofy's and Cid's textures right, one set of bubbles. Faults 1-3 are Vita3K's here (its depth
+  clamp and the GPU's own differ; not looked into further), so the Vita build's default is `natp0near=0` (0.0.918); in Vita3K,
+  set `natp0near=7` to get the right picture.
 
 *Checked on the host:* vu1chain_test places 20,000 random boxes (0 wrong) and clips 5,000 random strips with nd0_clip
 (each new record's vertices in front of the plane, the strip's flags cleared exactly where a vertex is behind, the
@@ -3894,19 +3909,26 @@ each path drew with (vu1_draw.h `kh1_vu1_fogseen`). If the green run's replayed 
 walked one, or from the right run's, that is the cause; if they match, the fog is ruled out and the CLUT / colour
 leads stay.
 
-**The A/B to run when the Vita is free** (each twice, as the runs diverge; VPK 0.0.917; `build/vita-hw.lock` as the
-other sessions take it; the user's IP as in their earlier runs):
+**Vita A/B (2026-11-10, Shay's Vita, VPK 0.0.917, he_vita.txt, `frames=14100 renderer=native fps=1
+shot=13990,1,1`; he-a1 / he-a2 the default, he-b1 natgrid=0).**
+- **The fog inputs match.** The default run's `fog inputs` lines: P0's F 255 walked and 255 replayed; P2 / P3 A 179.05,
+  B 189,873 replayed. natgrid=0's: P0 F 255, P2 / P3 the same A and B, walked. So the cast does not come through P0's
+  F or P2 / P3's A / B: the fog inputs are ruled out.
+- **Pictures (the shot lands at 13,991):** natgrid=0 (he-b1) has the fight in the arena, colours right. The default
+  (he-a2) is a different moment (a close-up of Goofy, the runs diverged again) and the whole map is washed toward a
+  flat brown, the statue at the left see-through: the cast is still there with natgrid on, but the two shots are not
+  the same moment, so this is one more pair, not a proof.
+- **Still to run:** the other four natgrid switches from the list below, each twice, and if the cast follows natgrid
+  alone, `natp0=0`, `natp23=0` and `renderer=gs`. The lead now is the state a replay leaves (blend / alpha / texture
+  function) rather than the fog's inputs.
+
 ```
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-a1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-b1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgrid=0
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-c1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgrid3=0
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-d1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridmerge=0
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-e1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridchain=0
-VPK=$PWD/build/VPK/KH-Vita-0.0.917.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-f1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridsort=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-c1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgrid3=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-d1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridmerge=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-e1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridchain=0
+VPK=$PWD/build/VPK/KH-Vita-0.0.918.vpk PAD=$PWD/tests/host/pads/he_vita.txt tools/vita/hw_run.sh build/hw/he-f1 2400 frames=14100 renderer=native fps=1 shot=13990,1,1 natgridsort=0
 ```
-then the same six as `-a2` .. `-f2`; and if natgrid=0 is right both times while natgrid=2 is green both times, one
-run each of `natp0=0`, `natp23=0` and `renderer=gs`. Read each run's `fog inputs` lines around frame 13,990 and its
-`vgl-shot-13990-*.ppm`.
+The shots share one name (`vgl-shot-13991-*.ppm`): fetch each run's before the next.
 
 **Not reached, and why.** Wonderland's first two rooms have no Heartless on these saves (the bigger part of the
 Bizarre Room needs the shrinking bottle, which these routes do not drink), so aw has no fight. Agrabah's Storage

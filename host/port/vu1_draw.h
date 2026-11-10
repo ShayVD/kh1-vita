@@ -798,8 +798,14 @@ static __inline__ void fs_note(u32 k, f32 v) {
  * for P2 / P3: handing those to the program cost ~4,500 VU pairs a sky batch, ~840 a window on the Traverse Town
  * walk).  Cached batches are placed by their entry's bounds first (natdraw.c, one corner a plane), then by their
  * vertices.  natgrid replays a P0 cell only when each of its batches is wholly in front (else the cell is walked).  0
- * draws every batch on the GPU as before; bits: 1 P0's, 2 P4's, 4 natgrid's P0 cells */
+ * draws every batch on the GPU as before; bits: 1 P0's, 2 P4's, 4 natgrid's P0 cells.  The Vita's default is 0: its
+ * GPU draws tw01's view right without it (Vita A/B, 0.0.917: the same picture pixel for pixel at 13,250) and the walk
+ * is ~3.5% slower with 7; the fault is Vita3K's, which runs this build: natp0near=7 in its config.txt; 7 on the host */
+#ifdef KH1_VITA
+int kh1_vu1_nd0_near = 0;
+#else
 int kh1_vu1_nd0_near = 7;
+#endif
 u32 kh1_vu1_nd0_back[2], kh1_vu1_nd0_cull[2]; /* P0, P4: given to the program (no room to clip); dropped (wholly behind) */
 /* the clip matrix vf13-16 as nd3_box_mat reads it (cm[k][j]: column k, component j) */
 static void nd0_cm(f32 (*cm)[4]) {
