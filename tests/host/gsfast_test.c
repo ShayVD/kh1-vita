@@ -397,16 +397,18 @@ static u32 lg2(u32 v) { u32 n = 0; while (1u << n < v) n++; return n; }
 /* stage 4 part 2: run under each snapsrc (the frame copy's notes, read back by snap_read_block / _rect) */
 static void src_test_one(void);
 static void src_test(void) {
-    u32 sv, p0, c0;
+    u32 sv, p0, c0, u0;
     for (sv = 0; sv < 3; sv++) {
+        u0 = kh1_gsmem_src_undrawn;
         p0 = kh1_gsmem_snp_put;
         c0 = kh1_gsmem_snp_checked;
         kh1_gsmem_snapsrc = (int)sv;
         src_test_one();
         if (sv == 1) CHECK("snapsrc: frame copy notes were decoded by readers", kh1_gsmem_snp_put - p0 > 50);
         if (sv == 2) CHECK("snapsrc: check mode compared blocks", kh1_gsmem_snp_checked - c0 > 50);
-        printf("gsfast_test: snapsrc %u: %u notes decoded by readers, %u checked\n", sv, kh1_gsmem_snp_put - p0,
-               kh1_gsmem_snp_checked - c0);
+        if (sv == 1) CHECK("snapsrc: bindings kept over draw marks", kh1_gsmem_src_undrawn - u0 > 5);
+        printf("gsfast_test: snapsrc %u: %u notes decoded by readers, %u checked, %u bindings kept over draw marks\n", sv,
+               kh1_gsmem_snp_put - p0, kh1_gsmem_snp_checked - c0, kh1_gsmem_src_undrawn - u0);
     }
     CHECK("snapsrc: check mode found no difference", kh1_gsmem_snp_bad == 0);
     kh1_gsmem_snapsrc = 1;
@@ -415,7 +417,7 @@ static void src_test_one(void) {
     static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
     static u32 raw[3][64 * 1024], ta[128 * 128], tb[128 * 128];
     u32 run, op, b0 = kh1_gsmem_src_binds, st0 = kh1_gsmem_src_stored, rp0 = kh1_gsmem_src_repeats, tex_seen = 0;
-    u32 chk_seen = 0, bad = 0;
+    u32 chk_seen = 0, bad = 0, view_seen = 0;
     for (run = 0; run < 12; run++) {
         u32 hv[3][300], k, sl[3][7], cs[300];
         for (k = 0; k < 3; k++) { /* psm, bp, bw, x, y, w, h: slots 0 and 1 share pages in most runs */
@@ -491,6 +493,21 @@ static void src_test_one(void) {
                         if (!kh1_gsmem_snap_read_rect(psm, q[1], q[2], q[3], q[4], q[5], q[6], tb, q[5]))
                             for (n = 0; n < q[5] * q[6]; n++) h = (h ^ tb[n]) * 16777619u;
                     }
+                } else if (c == 19 && R() % 2) { /* stage 4 part 2: another PSM's view of the slot's blocks */
+                    static const u32 vp[3] = { KH1_PSMCT32, KH1_PSMT8, KH1_PSMT4 };
+                    u32 key[3], vpsm = vp[R() % 3], tw = 3 + R() % 4, th = 3 + R() % 4, vbw = q[2] >> (R() % 2);
+                    u32 vlo = q[1] | (vbw ? vbw : 1) << 14 | vpsm << 20 | tw << 26 | (th & 3) << 30, vhi = th >> 2, src = 0;
+                    if (kh1_gsmem_tex_src(vlo, vhi, key) && !kh1_gsmem_tex_src_read(vlo, vhi, ta)) {
+                        src = 1;
+                        if (k == 1) view_seen++;
+                    }
+                    memset(tb, 0, sizeof tb);
+                    if (!kh1_gsmem_read_rect(vpsm, q[1], vbw ? vbw : 1, 0, 0, 1u << tw, 1u << th, tb, 1u << tw)) {
+                        for (n = 0; n < (1u << tw << th); n++) h = (h ^ tb[n]) * 16777619u;
+                        if (src && memcmp(ta, tb, (1u << tw << th) * 4)) {
+                            if (bad++ < 4) printf("gsfast_test: texsrc %u: run %u op %u: view TEX0 %08x %08x: the source's texels differ from GS memory's\n", k, run, op, vlo, vhi);
+                        }
+                    }
                 } else { /* the slot's texture: from its source when a binding is it, then GS memory's decode */
                     u32 key[3], w = q[5], hh = q[6], src = 0;
                     if (kh1_gsmem_tex_src(lo, hi, key) && !kh1_gsmem_tex_src_read(lo, hi, ta)) {
@@ -526,6 +543,8 @@ static void src_test_one(void) {
     CHECK("texsrc: uploads were bound", kh1_gsmem_src_binds - b0 > 500);
     CHECK("texsrc: and stored from their source when read", kh1_gsmem_src_stored - st0 > 500);
     CHECK("texsrc: textures were a binding", tex_seen > 20 && chk_seen > 20);
+    if (kh1_gsmem_snapsrc == 1) CHECK("texsrc: other PSMs' views were decoded from a source", view_seen > 8);
+    printf("gsfast_test: texsrc: %u views decoded from a source\n", view_seen);
     printf("gsfast_test: texsrc: %u uploads bound (%u the same again), %u blocks stored from a source, %u / %u textures "
            "from a source (1 / 2)\n", kh1_gsmem_src_binds - b0, kh1_gsmem_src_repeats - rp0, kh1_gsmem_src_stored - st0,
            tex_seen, chk_seen);

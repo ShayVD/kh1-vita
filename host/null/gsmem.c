@@ -1580,7 +1580,7 @@ static u32 snap_takes; /* (the frame copies so far: kh1_gsmem_snap_take below) *
 u32 kh1_gsmem_src_tag;
 int kh1_gsmem_snapsrc = 1;
 u32 kh1_gsmem_snp_left, kh1_gsmem_snp_aged, kh1_gsmem_snp_put, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad;
-u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed;
+u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn;
 /* each binding's blocks in order (sb_blk from boff, n of them), while the ring has not gone round past them */
 #define SB_BLK (1u << 16)
 static u16 sb_blk[SB_BLK];
@@ -1609,8 +1609,42 @@ static const u8 *sb_at(u32 b, u32 *stride) {
     default: *stride = sbd[i].w * 4; return sbd[i].src + (y * sbd[i].w + x) * 4;
     }
 }
+int printf(const char *, ...);
+#if defined(KH1_HOST) && defined(__linux__) && defined(__i386__)
+/* stage 4 part 2, a host diagnostic (KH1_HOST_SBWHY): 1 store in 64 from a source, its callers counted (addresses for
+ * addr2line, printed at the end: kh1_gsmem_sbwhy_report) */
+int backtrace(void **, int);
+#define SBW_N 512
+static struct { void *a[3]; u32 n; } sbw[SBW_N];
+u32 kh1_gsmem_sbwhy_on;
+static void sbw_note(void) {
+    static u32 k;
+    void *bt[6];
+    u32 h, j;
+    if (++k & 63 || backtrace(bt, 6) < 6) return;
+    h = ((u32)(unsigned long)bt[2] * 2654435761u ^ (u32)(unsigned long)bt[3] * 40503u ^ (u32)(unsigned long)bt[4]) % SBW_N;
+    for (j = 0; j < SBW_N; j++, h = (h + 1) % SBW_N)
+        if (!sbw[h].n || (sbw[h].a[0] == bt[2] && sbw[h].a[1] == bt[3] && sbw[h].a[2] == bt[4])) {
+            sbw[h].a[0] = bt[2];
+            sbw[h].a[1] = bt[3];
+            sbw[h].a[2] = bt[4];
+            sbw[h].n++;
+            return;
+        }
+}
+void kh1_gsmem_sbwhy_report(void) {
+    u32 j;
+    for (j = 0; j < SBW_N; j++)
+        if (sbw[j].n > 20)
+            printf("kh1-host: sbwhy callers: %u x64 at %p %p %p\n", sbw[j].n, sbw[j].a[0], sbw[j].a[1], sbw[j].a[2]);
+}
+#define SBW_NOTE() do { if (kh1_gsmem_sbwhy_on) sbw_note(); } while (0)
+#else
+#define SBW_NOTE() do { } while (0)
+#endif
 static void sb_put(u32 b) {
     u32 i = sb_of[b] - 1u, x = sb_xy[b] & 0xFFFF, y = sb_xy[b] >> 16, t0 = 0;
+    SBW_NOTE();
     sb_of[b] = 0;
     sbd[i].own--;
     if (sbd[i].chk) return;
@@ -1752,10 +1786,20 @@ int kh1_gsmem_image_src(const void *src, u32 bytes) {
             sbd[i].psm == trx.psm && sbd[i].bp == trx.bp && sbd[i].bw == trx.bw && sbd[i].x0 == trx.x0 &&
             sbd[i].y0 == trx.y0 && sbd[i].w == trx.w && sbd[i].h == trx.h && sb_valid(i, trx.at) &&
             trust_sample(src, bytes) == sbd[i].ts) {
-            /* (a page a draw marked since: bound again below, as a store clears the marks) */
+            /* (a page a draw marked since: bound again below, as a store clears the marks.  Stage 4 part 2: with
+             * snapsrc the marks are cleared as a store of the same bytes clears them (band_mark: no stamp, no version,
+             * the blocks' hashes kept), the binding kept: the Dive's slot capture upload, drawn over every frame, was
+             * bound again each time and its 1,024 blocks stored and hashed again for the texture's signature) */
             u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, drawn = 0;
             for (by = 0; by < trx.h && !drawn; by += bh)
                 for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
+            if (drawn && kh1_gsmem_snapsrc == 1) {
+                for (by = 0; by < trx.h; by += bh)
+                    for (bx = 0; bx < trx.w; bx += bw) page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511] = 0;
+                marks++;
+                kh1_gsmem_src_undrawn++;
+                drawn = 0;
+            }
             if (!drawn) {
                 kh1_gsmem_src_repeats++;
                 sbd[i].tk = snap_takes; /* (sent again: the source is the game's still) */
@@ -1785,35 +1829,86 @@ void kh1_gsmem_src_after(const void *src, u32 bytes) {
     sb_bind(src, bytes, 1);
 }
 
-/* the binding TEX0 (lo, hi) is: its rectangle the texture's (at 0, 0, TW x TH), every block still waiting; -1 none */
-static int sb_tex(u32 lo, u32 hi) {
-    u32 psm = lo >> 20 & 63, bp = lo & 0x3FFF, bw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
-    u32 k = sb_h[sb_key(bp, psm, bw)], i;
-    if (!k || tw > 10 || th > 10) return -1;
-    i = k - 1;
-    if (!sbd[i].n || sbd[i].psm != psm || sbd[i].bp != bp || sbd[i].bw != bw || sbd[i].x0 || sbd[i].y0 ||
-        sbd[i].w != 1u << tw || sbd[i].h != 1u << th || !sb_valid(i, 0))
+/* the binding TEX0 (lo, hi) is: its rectangle the texture's (at 0, 0, TW x TH), every block still waiting; -1 none.
+ * Stage 4 part 2 (config snapsrc=1): else, *view set, a binding every block the texture reads still waits in (in
+ * whatever PSM the texture reads them: the Dive map's slot at 0x3600 is uploaded as CT32 and read as T8, so its
+ * lookups went to the blocks' signature, which stored and hashed every block each frame) */
+static const u16 *tex_blocks(u32 lo, u32 hi, u32 *n);
+u32 kh1_gsmem_src_views, kh1_gsmem_src_view_reads;
+static int sb_tex_view(u32 lo, u32 hi) {
+    u32 psm = lo >> 20 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, j, i, b;
+    const u16 *bl;
+    if (kh1_gsmem_snapsrc != 1 || kh1_gsmem_texsrc != 1 || tw > 10 || th > 10 ||
+        (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4))
         return -1;
+    bl = tex_blocks(lo, hi, &n);
+    if (!bl || !n || !sb_of[bl[0]]) return -1;
+    i = sb_of[bl[0]] - 1u;
+    if (sbd[i].chk) return -1;
+    for (j = 1; j < n; j++) {
+        b = bl[j];
+        if (sb_of[b] != i + 1) return -1;
+    }
     return (int)i;
 }
-/* texcache.h's KH1TexSrc: TEX0 (lo, hi)'s source key (address, size, sample) when a binding is the texture */
+static int sb_tex(u32 lo, u32 hi, int *view) {
+    u32 psm = lo >> 20 & 63, bp = lo & 0x3FFF, bw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    u32 k = sb_h[sb_key(bp, psm, bw)], i;
+    *view = 0;
+    if (tw > 10 || th > 10) return -1;
+    i = k - 1;
+    if (!k || !sbd[i].n || sbd[i].psm != psm || sbd[i].bp != bp || sbd[i].bw != bw || sbd[i].x0 || sbd[i].y0 ||
+        sbd[i].w != 1u << tw || sbd[i].h != 1u << th || !sb_valid(i, 0)) {
+        int v = sb_tex_view(lo, hi);
+        if (v >= 0) *view = 1;
+        return v;
+    }
+    return (int)i;
+}
+/* texcache.h's KH1TexSrc: TEX0 (lo, hi)'s source key (address, size, sample) when a binding is the texture; a view's
+ * key also takes the binding's rectangle (the same source bound elsewhere lays its bytes out otherwise) */
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
-    int i = sb_tex(lo, hi);
+    int view, i = sb_tex(lo, hi, &view);
     if (i < 0) return 0;
     key[0] = (u32)(unsigned long)sbd[i].src;
     key[1] = sbd[i].bytes;
     key[2] = sbd[i].ts ^ sbd[i].tag * 0x9E3779B1u; /* (a kept copy's generation: gsimage.c's ldsrc) */
+    if (view) {
+        key[2] = fmix(key[2] ^ fmix(sbd[i].psm | sbd[i].bw << 8 | sbd[i].bp << 16) ^
+                      fmix(sbd[i].x0 | sbd[i].y0 << 16) * 3 ^ fmix(sbd[i].w | sbd[i].h << 16) * 5);
+        kh1_gsmem_src_views++;
+    }
     return 1;
+}
+/* a view's byte: offset off (0-255) of block b, waiting in binding i, from its source through the binding PSM's block
+ * layout (band_init's tables read backwards) */
+static u32 sb_byte(u32 i, u32 b, u32 off) {
+    u32 st, p, q;
+    const u8 *s = sb_at(b, &st);
+    switch (sbd[i].psm) {
+    case KH1_PSMT8:
+        p = t8_src[off >> 6 & 1][off & 63];
+        return s[((off >> 6) * 4 + (p >> 4)) * st + (p & 15)];
+    case KH1_PSMT4:
+        p = t4_src[2 * off];
+        q = t4_src[2 * off + 1];
+        return (s[(p >> 5) * st + (p & 31) / 2] >> (p & 1) * 4 & 15) |
+               (s[(q >> 5) * st + (q & 31) / 2] >> (q & 1) * 4 & 15) << 4;
+    default:
+        p = c32_src[off >> 2 & 15];
+        return s[((off >> 6) * 2 + (p >> 3)) * st + (p & 7) * 4 + (off & 3)];
+    }
 }
 /* texcache.h's KH1TexSrcRead: its texels decoded from the source, as kh1_gsmem_read_rect gives GS memory's (the
  * stored bits: CT32's word, T8 / T4's index).  -1 when no binding is the texture, when some of its blocks were stored
  * since (the source is read only while every block still waits in it: the frame it was bound in, gifref's rule), or
  * when the source's sample is not the binding's */
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out) {
-    int i = sb_tex(lo, hi);
+    int view, i = sb_tex(lo, hi, &view);
     u32 n, j;
     const u8 *s;
-    if (i < 0 || sbd[i].own != sbd[i].n) return -1; /* (stored since: GS memory holds the bytes, the source may not) */
+    if (i < 0 || (!view && sbd[i].own != sbd[i].n)) return -1; /* (stored since: GS memory holds the bytes, the source
+                                                                 * may not; a view's blocks all wait: sb_tex_view) */
     s = sbd[i].src;
     n = sbd[i].w * sbd[i].h;
     if (trust_sample(s, sbd[i].bytes) != sbd[i].ts) { /* (the source is not as it was bound: GS memory's then) */
@@ -1821,6 +1916,24 @@ int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out) {
         return -1;
     }
     kh1_gsmem_src_reads++;
+    if (view) {
+        u32 psm = lo >> 20 & 63, tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, tw = 1u << (lo >> 26 & 15);
+        u32 th = 1u << ((lo >> 30 | hi << 2) & 15), x, y, a;
+        kh1_gsmem_src_view_reads++;
+        for (y = 0; y < th; y++)
+            for (x = 0; x < tw; x++, out++) {
+                a = kh1_gsmem_addr(psm, tbp, tbw, x, y);
+                if (psm == KH1_PSMT8) *out = sb_byte((u32)i, a >> 8 & 16383, a & 255);
+                else if (psm == KH1_PSMT4)
+                    *out = sb_byte((u32)i, a >> 9 & 16383, a >> 1 & 255) >> (a & 1) * 4 & 15;
+                else {
+                    u32 b = a >> 6 & 16383, o = (a & 63) * 4;
+                    *out = sb_byte((u32)i, b, o) | sb_byte((u32)i, b, o + 1) << 8 | sb_byte((u32)i, b, o + 2) << 16 |
+                           sb_byte((u32)i, b, o + 3) << 24;
+                }
+            }
+        return 0;
+    }
     switch (sbd[i].psm) {
     case KH1_PSMT8:
         for (j = 0; j < n; j++) out[j] = s[j];
@@ -2608,6 +2721,22 @@ int kh1_gsmem_tex_raw_same(u32 lo, u32 hi, const u32 *raw, u32 n) {
 /* 2026-11-03: TEX0 (lo, hi)'s content signature (texcache.h's KH1TexSig): 64 bits from the hashes of the blocks its
  * texels lie in, in tex_blocks' order, each block hashed when no hash is kept for its bytes.  0 for a texture over
  * TB_MAX blocks or a format the model does not keep */
+/* stage 4 part 2: blocks waiting in a source that a texture's signature stores (it hashes their bytes); the first
+ * kh1_gsmem_sbwhy of them printed with their binding's rectangle (host KH1_HOST_SBWHY=N, a diagnostic) */
+u32 kh1_gsmem_sig_src, kh1_gsmem_sbwhy;
+static void sig_src_note(u32 lo, u32 hi, u32 k) {
+    static u32 last_lo, last_hi;
+    u32 i = sb_of[k] - 1u;
+    kh1_gsmem_sig_src++;
+    if (!kh1_gsmem_sbwhy || (lo == last_lo && hi == last_hi)) return;
+    last_lo = lo;
+    last_hi = hi;
+    kh1_gsmem_sbwhy--;
+    printf("kh1-host: sbwhy: TEX0 %08x %08x (psm %x tbp %x tbw %u %ux%u) hashes block %x of binding psm %x bp %x bw %u "
+           "at %u,%u %ux%u (%u of %u waiting), tag %u\n", lo, hi, lo >> 20 & 63, lo & 0x3FFF, lo >> 14 & 63,
+           1u << (lo >> 26 & 15), 1u << ((lo >> 30 | hi << 2) & 15), k, sbd[i].psm, sbd[i].bp, sbd[i].bw, sbd[i].x0,
+           sbd[i].y0, sbd[i].w, sbd[i].h, sbd[i].own, sbd[i].n, sbd[i].tag);
+}
 int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
     u32 n, i, k, a = 0x6A09E667u, c = 0xBB67AE85u, h[4];
     const u16 *b = tex_blocks(lo, hi, &n);
@@ -2621,6 +2750,7 @@ int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
             if (seen[p >> 5] >> (p & 31) & 1)
                 for (k = p * 32; k < p * 32 + 32; k++, n++) {
                     if (!blk_hok[k]) {
+                        if (sb_of[k]) sig_src_note(lo, hi, k);
                         LZ_BLOCK(k);
                         bh_words(vm + k * 256, h);
                         bh_keep(k, h);
@@ -2636,6 +2766,7 @@ int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
     for (i = 0; i < n; i++) {
         k = b[i];
         if (!blk_hok[k]) {
+            if (sb_of[k]) sig_src_note(lo, hi, k);
             LZ_BLOCK(k);
             bh_words(vm + k * 256, h);
             bh_keep(k, h);

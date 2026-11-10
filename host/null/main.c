@@ -459,12 +459,14 @@ static void host_clock_report(void) {
                    kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad);
         extern int kh1_gs_ldsrc, kh1_gsmem_snapsrc;
         extern u32 kh1_gs_ld_src, kh1_gs_ld_drops, kh1_gsmem_snp_left, kh1_gsmem_snp_put, kh1_gsmem_snp_aged;
-        extern u32 kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gsmem_src_forgot, kh1_gsmem_src_freed;
+        extern u32 kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_sig_src, kh1_gsmem_src_undrawn;
+        extern u32 kh1_gsmem_src_views, kh1_gsmem_src_view_reads;
         printf("kh1-host: snapsrc=%d ldsrc=%d: frame copies' notes %u (summed over takes), %u decoded by readers, %u blocks "
                "stored at a take for their age; check: %u blocks, %u differ; large uploads bound to their copy %u, copies "
-               "replaced %u (bindings given up %u, buffers freed %u)\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_left,
+               "replaced %u (bindings given up %u, buffers freed %u); %u waiting blocks stored for a texture's signature; %u bindings kept over draw marks; %u lookups by a view of a binding, %u views decoded\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_left,
                kh1_gsmem_snp_put, kh1_gsmem_snp_aged, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gs_ld_src,
-               kh1_gs_ld_drops, kh1_gsmem_src_forgot, kh1_gsmem_src_freed);
+               kh1_gs_ld_drops, kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_sig_src, kh1_gsmem_src_undrawn, kh1_gsmem_src_views,
+               kh1_gsmem_src_view_reads);
         extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
         printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
                "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",
@@ -1020,6 +1022,16 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
+        if (getenv("KH1_HOST_SBWHY")) { /* stage 4 part 2: a diagnostic (gsmem.c sig_src_note) */
+            extern u32 kh1_gsmem_sbwhy;
+            kh1_gsmem_sbwhy = strtoul(getenv("KH1_HOST_SBWHY"), 0, 0);
+            {
+                extern u32 kh1_gsmem_sbwhy_on;
+                void kh1_gsmem_sbwhy_report(void);
+                kh1_gsmem_sbwhy_on = 1;
+                atexit(kh1_gsmem_sbwhy_report);
+            }
+        }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
         if (getenv("KH1_HOST_LDSRC")) { /* stage 4 part 2: config ldsrc= */
             extern int kh1_gs_ldsrc;

@@ -127,7 +127,8 @@ int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
 extern u32 kh1_gsmem_src_tag;
 extern int kh1_gsmem_snapsrc;
 extern u32 kh1_gsmem_snp_left, kh1_gsmem_snp_aged, kh1_gsmem_snp_put, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad;
-extern u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed;
+extern u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn; /* (undrawn: the same binding again over pages a draw
+                                                                             * marked, the marks cleared as a same-bytes store) */
 void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it);
 extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the

@@ -1694,14 +1694,20 @@ static int watchdog(SceSize args, void *argp) {
                         { /* stage 4 part 2: the frame copy's notes (gsmem.c snapsrc), large uploads bound (gsimage.c ldsrc) */
                             extern int kh1_gs_ldsrc;
                             extern u32 kh1_gs_ld_src, kh1_gs_ld_drops;
-                            static u32 n0, p0, a0, c0, b0, l0, d0, f0, r0;
+                            extern u32 kh1_gsmem_sig_src, kh1_gsmem_src_undrawn, kh1_gsmem_src_views, kh1_gsmem_src_view_reads;
+                            static u32 n0, p0, a0, c0, b0, l0, d0, f0, r0, g0, u0, v0, w0;
                             vlog("kh1-vita: snapsrc=%d ldsrc=%d: frame copies' notes %u (summed over takes), %u decoded by "
                                  "readers, %u blocks stored at a take for their age; check: %u blocks, %u differ; large "
                                  "uploads bound to their copy %u, copies replaced %u (bindings given up %u, buffers freed "
-                                 "%u)\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_left - n0, kh1_gsmem_snp_put - p0,
+                                 "%u); %u waiting blocks stored for a texture's signature; %u bindings kept over draw marks; %u lookups by a view of a binding, %u views decoded\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_left - n0, kh1_gsmem_snp_put - p0,
                                  kh1_gsmem_snp_aged - a0, kh1_gsmem_snp_checked - c0, kh1_gsmem_snp_bad - b0,
                                  kh1_gs_ld_src - l0, kh1_gs_ld_drops - d0, kh1_gsmem_src_forgot - f0,
-                                 kh1_gsmem_src_freed - r0);
+                                 kh1_gsmem_src_freed - r0, kh1_gsmem_sig_src - g0, kh1_gsmem_src_undrawn - u0,
+                                 kh1_gsmem_src_views - v0, kh1_gsmem_src_view_reads - w0);
+                            v0 = kh1_gsmem_src_views;
+                            w0 = kh1_gsmem_src_view_reads;
+                            u0 = kh1_gsmem_src_undrawn;
+                            g0 = kh1_gsmem_sig_src;
                             n0 = kh1_gsmem_snp_left;
                             p0 = kh1_gsmem_snp_put;
                             a0 = kh1_gsmem_snp_aged;
