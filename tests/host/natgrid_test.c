@@ -188,9 +188,9 @@ int main(void) {
         for (mode = 0; mode < 7; mode++) { /* sorted; sorted with a flush half-way; 0.0.51: pinned (2 first replay, 3 from the
                                             * pins, 4 from the pins with some entries made again and the key changed);
                                             * 0.0.52, P3 chains: 5 some batches hidden (their cells walked), 6 shown again
-                                            * (from the pins kept) */
+                                            * (from the pins kept); 2026-11-10: P0 chains too (natp0near: a P0 batch not
+                                            * wholly in front of the near plane walks its cell) */
             u32 st_last = 0, nb = 0, nd = 0, ok, hid = 0;
-            if (mode >= 5 && !p3) break;
             if (mode == 5)
                 for (i = 0; i < 4096; i++) hidden[i] = rnd() % 9 == 0;
             if (mode == 6) memset(hidden, 0, sizeof hidden);
@@ -262,7 +262,7 @@ int main(void) {
     printf("natgrid_test: %u chains, %u of %u DIRECTs left out by the grouping, %u differ; pins: %u cells from them, %u "
            "pinned, %u lookups again after entries were made again or the key changed\n", chains, saved, total, bad,
            kh1_natgrid_pinhits, kh1_natgrid_pinmade, pin_finds);
-    printf("natgrid_test: P3 chains: %u cells walked for a hidden batch (natgrid counted %u)\n", hidden_cells, kh1_natgrid_hidden);
+    printf("natgrid_test: P0 / P3 chains: %u cells walked for a hidden batch (natgrid counted %u)\n", hidden_cells, kh1_natgrid_hidden);
     printf("natgrid_test: P3 chains merged (natgridmerge): %u texture packets left out, %u cells joined to the run before\n",
            merged_out, kh1_natgrid_mcells);
     printf("natgrid_test: natgridchain: %u pinned cells replayed with no entry check (no map entry dropped since)\n",

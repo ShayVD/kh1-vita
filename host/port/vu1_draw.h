@@ -19,6 +19,7 @@ static __inline__ void bd_note(KH1NatVb *e) {
 void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
 u32 kh1_vu1_drawn; /* runs handed over so far */
 int kh1_vu1_draw_p0 = 1;
+int kh1_vu1_draw_p4 = 1; /* 2026-11-10: 0 P4 alone back on its VU1 program (config natp4=, host KH1_HOST_NATP4) */
 /* 0.0.30 (host/port/natgrid.c, docs/native-plan.md "Stage 6, phase 1"): while natgrid records a map cell, nd_0's natvbmap
  * hits say what they read (the four unpacks' words, the vertices, the formats, the tag's w), and kh1_vu1_grid_hit that
  * the last run was one */
@@ -774,12 +775,98 @@ static __inline__ __attribute__((always_inline)) u32 nd_0_build(int p4, u32 (*ob
     *tw = h[3];
     return rq + 4;
 }
+/* 2026-11-10 (docs/native-plan.md "he03's green cast"): the fog inputs the map's draws used in the log's window, walked
+ * and replayed (natgrid), for the Vita A/B: [0] P0's F (the I register's low byte) walked, [1] replayed; [2] / [3] P2's A
+ * (vf12.w) / B (vf31.w) walked, [4] / [5] P3's (vf30.w / vf31.w); [6 .. 9] the same two programs' replayed.  Read only by
+ * the log */
+KH1Vu1FogSeen kh1_vu1_fogseen[10];
+static __inline__ void fs_note(u32 k, f32 v) {
+    KH1Vu1FogSeen *s = &kh1_vu1_fogseen[k];
+    if (!s->n || v < s->lo) s->lo = v;
+    if (!s->n || v > s->hi) s->hi = v;
+    s->n++;
+}
+/* 2026-11-10 (docs/native-plan.md "tw01 after gb.x: P0 / P4 and the near plane"; config natp0near=, host
+ * KH1_HOST_NATP0NEAR): each P0 / P4 batch is placed against the VU's near plane (z = -w in its clip space vf13-16; a
+ * vertex with w <= 0, behind the eye, is behind it too).  The GPU does not clip there: P0's GS Z is 2^23 (w - z) / w, so
+ * that plane is the GPU's z = w, which it does not clip at (depth is clamped), and a triangle with a vertex behind it is
+ * drawn whole, its far side folded over the screen.  Out of the way that lands off the screen or behind the map; in
+ * tw01's view behind Cid's counter it covered the picture (the counter's and the sky dome's batches).  The VU's own
+ * rules instead: a batch wholly in front of the plane is drawn on the GPU as before; one wholly behind it is drawn by
+ * nobody (the program culls each of its triangles: all three vertices outside that plane), so it is dropped here, the
+ * run left as the program leaves it; one across it is built and clipped at the plane here (nd0_clip, as natp23clip's
+ * for P2 / P3: handing those to the program cost ~4,500 VU pairs a sky batch, ~840 a window on the Traverse Town
+ * walk).  Cached batches are placed by their entry's bounds first (natdraw.c, one corner a plane), then by their
+ * vertices.  natgrid replays a P0 cell only when each of its batches is wholly in front (else the cell is walked).  0
+ * draws every batch on the GPU as before; bits: 1 P0's, 2 P4's, 4 natgrid's P0 cells.  The Vita's default is 0: its
+ * GPU draws tw01's view right without it (Vita A/B, 0.0.917: the same picture pixel for pixel at 13,250) and the walk
+ * is ~3.5% slower with 7; the fault is Vita3K's, which runs this build: natp0near=7 in its config.txt; 7 on the host */
+#ifdef KH1_VITA
+int kh1_vu1_nd0_near = 0;
+#else
+int kh1_vu1_nd0_near = 7;
+#endif
+u32 kh1_vu1_nd0_back[2], kh1_vu1_nd0_cull[2]; /* P0, P4: given to the program (no room to clip); dropped (wholly behind) */
+/* the clip matrix vf13-16 as nd3_box_mat reads it (cm[k][j]: column k, component j) */
+static void nd0_cm(f32 (*cm)[4]) {
+    u32 k, j;
+    for (k = 0; k < 4; k++)
+        for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
+}
+/* the box (min x y z, max x y z) against the plane: 1 wholly in front (w > 0 and z + w >= 0 at the lowest corner for
+ * each: both are linear in the position), -1 wholly behind (z + w < 0 at its highest corner, or w <= 0 there), else 0 */
+static int nd0_box_side(const f32 *bx, const f32 (*cm)[4]) {
+    f32 zw = cm[3][2] + cm[3][3], w = cm[3][3], zwh = zw, wh = w;
+    u32 k;
+    for (k = 0; k < 3; k++) {
+        f32 a = cm[k][2] + cm[k][3], b = cm[k][3];
+        zw += a * (a >= 0.0f ? bx[k] : bx[3 + k]);
+        w += b * (b >= 0.0f ? bx[k] : bx[3 + k]);
+        zwh += a * (a >= 0.0f ? bx[3 + k] : bx[k]);
+        wh += b * (b >= 0.0f ? bx[3 + k] : bx[k]);
+    }
+    return zw >= 0.0f && w > 0.0f ? 1 : !(zwh >= 0.0f) || !(wh > 0.0f) ? -1 : 0;
+}
+/* the vertices against the plane (the VU's own sums, nd_23_build's): 1 all in front, -1 none, 0 some; nv vertices at p,
+ * stride words apart (the VU's CLIPW: z < -w, or w <= 0, is behind) */
+static int nd0_verts_side(const u32 *p, u32 nv, u32 stride, const f32 (*cm)[4]) {
+    u32 j, in = 0;
+    for (j = 0; j < nv; j++, p += stride) {
+        f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), cz, cw;
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        in += cw > 0.0f && cz >= -cw;
+    }
+    return in == nv ? 1 : !in ? -1 : 0;
+}
+/* the batch at TOP in VU memory (3 qwords a vertex) */
+static int nd0_mem_side(u32 nv, const f32 (*cm)[4]) {
+    u32 j, in = 0;
+    for (j = 0; j < nv; j++) in += nd0_verts_side(mem[(top + 1 + j * 3) & (DATA_QW - 1)], 1, 4, cm) == 1;
+    return in == nv ? 1 : !in ? -1 : 0;
+}
+/* a batch wholly behind the plane: nobody draws it, so what the program's run leaves (qw48.y from the tag's w tw, the idle
+ * PC), the held unpacks dropped; 1, the run done */
+static int nd0_drop(int p4, u32 tw) {
+    nc_drop();
+    nd0_built = 0;
+    if (!p4) mem[48][1] = tw;
+    kh1_vu1_nd0_cull[p4 != 0]++;
+    tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
+    return 1;
+}
+static u32 nd0_clip(u32 (*ob)[4], u32 n, const f32 (*cm)[4]); /* (below, with nd_23's clipper) */
 static int nd_0(u32 pc, int p4) {
     const NcUp *e[4];
     u32 (*ob)[4], n = 0, tw = 0;
+    f32 cm[4][4];
+    int near, clip = 0; /* clip: the batch is across the near plane, built and clipped here (nd0_clip) */
     nd0_built = 0;
     nd0_p4 = p4;
     if (pc != 0xc && pc != (p4 ? 0x45u : 0x4eu)) return 0;
+    if (!p4) fs_note(0, (f32)((u32)(s32)fin(i_reg) & 0xFF));
+    near = kh1_vu1_nd0_near & (p4 ? 2 : 1);
+    if (near) nd0_cm(cm);
     ob = kh1_vu1_draw ? nd_out() : nd_buf; /* (KH1_HOST_NATCHECK builds in nd_buf, with nothing held) */
     if (kh1_natvb && kh1_natvb_map && kh1_vu1_draw && kh1_vu1_natchain == 1 && nc_n && nc_a(e)) {
         /* 2026-11-06 (natdraw.h natvbmap): the batch's entry, by its four unpacks' addresses */
@@ -792,45 +879,76 @@ static int nd_0(u32 pc, int p4) {
         if (nv && nv <= e[1]->num && nv <= e[2]->num && nv <= e[3]->num &&
             (ce = kh1_natvb0_find(w, nv, p4 ? 4 : 0, vf[31], f, fmt)) != 0 && kh1_natvb0_same(ce)) {
             f32 m[4][4];
-            nd0_mat(m);
-            if (kh1_natvb == 3) { /* (host) the batch parsed too, its triangles compared with the entry's */
-                u32 t2;
-                if (nd_0_build(p4, nd_chk, e, &t2) && !kh1_natvb0_check(ce, nd_chk[0]) && !kh1_natvb0_bad++)
-                    printf("kh1-vu1: natvbmap: a cached P%u batch differs from its parse\n", p4 ? 4 : 0);
+            if (near) { /* (2026-11-10: the near plane this frame) */
+                int sd = nd0_box_side(kh1_natvb3_box_of(ce), (const f32(*)[4])cm);
+                if (!sd) sd = nd0_verts_side(w[1], nv, 4, (const f32(*)[4])cm);
+                if (sd < 0) return nd0_drop(p4, h[3]);
+                clip = !sd;
             }
-            n = kh1_natvb0_payload(ce, ob, (const u32 *)m);
-            tw = h[3];
-            if (kh1_vu1_grid_rec && !p4) { /* 0.0.30 (natgrid.c): what this hit read, for the cell being recorded */
-                for (k = 0; k < 4; k++) kh1_vu1_grid_w[k] = w[k];
-                kh1_vu1_grid_nv = nv;
-                kh1_vu1_grid_fmt = fmt;
-                kh1_vu1_grid_tw = tw;
-                kh1_vu1_grid_hit = 1;
+            if (!clip) {
+                nd0_mat(m);
+                if (kh1_natvb == 3) { /* (host) the batch parsed too, its triangles compared with the entry's */
+                    u32 t2;
+                    if (nd_0_build(p4, nd_chk, e, &t2) && !kh1_natvb0_check(ce, nd_chk[0]) && !kh1_natvb0_bad++)
+                        printf("kh1-vu1: natvbmap: a cached P%u batch differs from its parse\n", p4 ? 4 : 0);
+                }
+                n = kh1_natvb0_payload(ce, ob, (const u32 *)m);
+                tw = h[3];
+                if (kh1_vu1_grid_rec && !p4) { /* 0.0.30 (natgrid.c): what this hit read, for the cell being recorded */
+                    for (k = 0; k < 4; k++) kh1_vu1_grid_w[k] = w[k];
+                    kh1_vu1_grid_nv = nv;
+                    kh1_vu1_grid_fmt = fmt;
+                    kh1_vu1_grid_tw = tw;
+                    kh1_vu1_grid_hit = 1;
+                }
+                nc_drop();
+                nd0_built = 1;
+                nd_give(ob, n);
+                if (!p4) mem[48][1] = tw;
+                kh1_vu1_drawn++;
+                tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
+                return 1;
             }
-            nc_drop();
-            nd0_built = 1;
-            nd_give(ob, n);
-            if (!p4) mem[48][1] = tw;
-            kh1_vu1_drawn++;
-            tpc = (p4 ? 0x45 : 0x4e) & (MICRO_N - 1);
-            return 1;
+        } else if (near && nv && nv <= e[1]->num) {
+            int sd = nd0_verts_side(w[1], nv, 4, (const f32(*)[4])cm);
+            if (sd < 0) return nd0_drop(p4, h[3]);
+            clip = !sd;
         }
         if ((n = nd_0_build(p4, ob, e, &tw)) != 0) {
-            kh1_natvb0_learn(w, nv, p4 ? 4 : 0, vf[31], f, fmt, ob[0]);
+            if (!clip) kh1_natvb0_learn(w, nv, p4 ? 4 : 0, vf[31], f, fmt, ob[0]); /* (a clipped batch is not kept) */
             nc_drop();
         }
-    } else if (nc_n && nc_a(e) && (n = nd_0_build(p4, ob, e, &tw)) != 0) {
-        if (kh1_vu1_natchain == 3) {
-            u32 t2 = 0;
-            nc_flush();
-            nc_compare((const u32 (*)[4])ob, n, (const u32 (*)[4])nd_chk, nd_0_build(p4, nd_chk, 0, &t2));
-            if (t2 != tw && !kh1_vu1_nc_bad++) printf("kh1-vu1: natchain: P0's template differs\n");
-        } else nc_drop();
+    } else if (nc_n && nc_a(e)) {
+        u32 nv = e[0]->w[0] & 0x7FFF;
+        if (near && nv && nv <= e[1]->num) {
+            int sd = nd0_verts_side(e[1]->w, nv, 4, (const f32(*)[4])cm);
+            if (sd < 0) return nd0_drop(p4, e[0]->w[3]);
+            clip = !sd;
+        }
+        if ((n = nd_0_build(p4, ob, e, &tw)) != 0) {
+            if (kh1_vu1_natchain == 3) {
+                u32 t2 = 0;
+                nc_flush();
+                nc_compare((const u32 (*)[4])ob, n, (const u32 (*)[4])nd_chk, nd_0_build(p4, nd_chk, 0, &t2));
+                if (t2 != tw && !kh1_vu1_nc_bad++) printf("kh1-vu1: natchain: P0's template differs\n");
+            } else nc_drop();
+        }
     }
     if (!n) {
         if (NC_ANY) nc_flush();
+        if (near) {
+            u32 nv = mem[top & (DATA_QW - 1)][0] & 0x7FFF;
+            int sd = nv && nv * 3u + 1 <= DATA_QW ? nd0_mem_side(nv, (const f32(*)[4])cm) : 1;
+            if (sd < 0) return nd0_drop(p4, mem[top & (DATA_QW - 1)][3]);
+            clip = !sd;
+        }
         n = nd_0_build(p4, ob, 0, &tw);
         if (!n) return 0;
+    }
+    if (clip && !(n = nd0_clip(ob, n, (const f32(*)[4])cm))) { /* (no room: the program's, as before) */
+        if (NC_ANY) nc_flush();
+        kh1_vu1_nd0_back[p4 != 0]++;
+        return 0;
     }
     nd0_built = 1;
     if (!kh1_vu1_draw) return 0;
@@ -1027,6 +1145,77 @@ static u32 z23_clip(int p3, u32 (*ob)[4], u32 rq, u32 nv, const u8 *out, const f
     }
     return rq;
 }
+/* 2026-11-10 (natp0near): a P0 / P4 batch across the near plane, its payload built (n qwords: header, one record, the
+ * matrix), clipped here as natp23clip clips P2 / P3's: each triangle with a vertex behind the plane (z < -w in the clip
+ * space vf13-16; behind the eye too) cleared from the strip and, for its part in front, Sutherland-Hodgman at z >= -w,
+ * the new points' position, colour and ST interpolated in that space, handed over as 3-vertex records (a fan's triangles,
+ * the original's flag on each third vertex: the same winding and cull), the matrix after them.  The program's clipper
+ * clips at that plane too (its x and y are the GPU's, as for every native batch); its far plane is the GPU's z = 0.  The
+ * new size, or 0 when it does not fit */
+u32 kh1_vu1_nd0_clipped[2], kh1_vu1_nd0_cliptris[2];
+static u32 nd0_clip(u32 (*ob)[4], u32 n, const f32 (*cm)[4]) {
+    static u8 out[ND_QW / 2];
+    u32 nv = ob[2][2], rq = 3 + 2 * nv, j, i, k, mat[4][4], p4 = nd0_p4 != 0;
+    if (n != rq + 4 || nv > ND_QW / 2) return 0;
+    memcpy(mat, ob[rq], 64);
+    for (j = 0; j < nv; j++) {
+        const u32 *p = ob[3 + 2 * j];
+        f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), cz, cw;
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        out[j] = !(cw > 0.0f) || cz < -cw;
+    }
+    for (j = 2; j < nv; j++) {
+        u32 *fw = &ob[3 + 2 * j][3], m;
+        Z23V a[8], b[8];
+        if (!(*fw & 0xFFFF) || !(out[j - 2] | out[j - 1] | out[j])) continue;
+        for (k = 0; k < 3; k++) {
+            const u32 *p = ob[3 + 2 * (j - 2 + k)], *q = p + 4;
+            u32 c;
+            for (i = 0; i < 3; i++) a[k].x[i] = fin(p[i]);
+            for (c = 0; c < 4; c++)
+                a[k].cl[c] = ((cm[0][c] * a[k].x[0] + cm[1][c] * a[k].x[1]) + cm[2][c] * a[k].x[2]) + cm[3][c];
+            for (c = 0; c < 4; c++) a[k].col[c] = (f32)(q[3] >> (c * 8) & 0xFF);
+            a[k].st[0] = fin(q[0]);
+            a[k].st[1] = fin(q[1]);
+        }
+        m = z23_plane(a, 3, b, 1.0f); /* z >= -w, the program's near plane */
+        for (i = 1; i + 1 < m; i++) {
+            const Z23V *v[3];
+            if (rq + 7 + 4 > ND_QW) return 0;
+            v[0] = &b[0];
+            v[1] = &b[i];
+            v[2] = &b[i + 1];
+            ob[rq][0] = ob[2][0];
+            ob[rq][1] = ob[2][1];
+            ob[rq][2] = 3;
+            ob[rq][3] = 0;
+            for (k = 0; k < 3; k++) {
+                u32 (*o)[4] = ob + rq + 1 + 2 * k, c, r = 0;
+                for (c = 0; c < 4; c++) {
+                    f32 cv = v[k]->col[c];
+                    r |= ((u32)(cv >= 255.0f ? 255 : cv <= 0.0f ? 0 : (s32)cv) & 0xFF) << (c * 8);
+                }
+                o[0][0] = fo(v[k]->x[0]);
+                o[0][1] = fo(v[k]->x[1]);
+                o[0][2] = fo(v[k]->x[2]);
+                o[0][3] = k == 2 ? *fw : 0;
+                o[1][0] = fo(v[k]->st[0]);
+                o[1][1] = fo(v[k]->st[1]);
+                o[1][2] = 0x3F800000u;
+                o[1][3] = r;
+            }
+            rq += 7;
+            ob[0][1]++;
+            kh1_vu1_nd0_cliptris[p4]++;
+        }
+        *fw &= ~0xFFFFu; /* the strip's copy not drawn */
+    }
+    memcpy(ob[rq], mat, 64);
+    ob[0][3] = rq - 2;
+    kh1_vu1_nd0_clipped[p4]++;
+    return rq + 4;
+}
 /* 0.0.45 (natvb3): while nd3_rec is set, nd_23_build keeps each vertex's ST before the scroll and its scroll index (P3's
  * flag; 0 for P2), for kh1_natvb3_learn */
 static int nd3_rec;
@@ -1220,6 +1409,8 @@ static int nd_23(u32 pc, int p3) {
     u32 (*ob)[4], n = 0, tw = 0, why = 0, idle = p3 ? 0x83 : 0x51;
     nd23_built = 0;
     if (pc != 0xd && pc != idle) return 0;
+    fs_note(2 + 2 * (u32)p3, fin(vf[p3 ? 30 : 12][3]));
+    fs_note(3 + 2 * (u32)p3, fin(vf[31][3]));
     ob = kh1_vu1_draw ? nd_out() : nd_buf;
     if (kh1_natvb3 && kh1_natvb && kh1_natvb_map && kh1_vu1_draw && kh1_vu1_natchain == 1 && nc_n && nc_a(e)) {
         /* 0.0.45 (natdraw.h "P2 / P3 entries"): the batch's entry, by its four unpacks' addresses */
@@ -1306,6 +1497,17 @@ static int nd_23(u32 pc, int p3) {
  * are not written; nothing reads them before the next run of the program writes them) */
 int kh1_vu1_draw_gum = 1;
 u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum_fail; /* runs handed over, runs given back to the program */
+/* 2026-11-09 (docs/native-renderer.md "C3 as native draws"): C3 (P103), the Gummi flight's unclipped program, the same
+ * way (config natgummi3=, host KH1_HOST_NATGUMMI3).  Its batch is C0's (header, groups, the UV slot, a texture's two
+ * qwords, runs, index qwords: position, normal, ST, multiplier) with routines a2 / 105 (untextured) and b8 / 10d
+ * (textured); it projects every position on the CPU (x, y, z times 1 / w, ftoi4) with no clipping and no guard box,
+ * lights the normals as C0 does, tests a run's facing on each fan's first triangle (as C0) and kicks the whole batch
+ * once at its end (texture qwords inline).  The STQ is (s, t, z) times Q, so the payload's q is the ST's z.  Its run's
+ * GIF tag gives the primitive: a fan, a strip or a triangle list are handed over (natdraw.h's flags), anything else is
+ * given back.  What the run leaves: its idle PC (0a0) only (the positions and lit normals it writes in place are
+ * rewritten by the next batch's unpacks before anything reads them) */
+int kh1_vu1_draw_gum3 = 1;
+u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* drawn; given back: routines, counts / primitive, room, entry */
 static u32 ndg_kq[2][4];
 /* 2026-11-04 (docs/native-renderer.md "The Gummi parse, lighter"): a vertex's colour, the lit normal (w the colour
  * matrix's vf12.w) times the multiplier, MINI 255, FTOI0, the low bytes; C1's multiplier is the group's, so its
@@ -1358,13 +1560,58 @@ static void ndg_flush(u32 (*ob)[4], u32 nrec, u32 rq) {
     for (k = 0; k < 4; k++) memcpy(ob[rq + k], vf[1 + k], 16);
     nd_hand(ob[0], rq + 4);
 }
-static int nd_gum(u32 pc, int c1) {
+/* C3's run: the order its vertices are listed in for natdraw (a fan's quad as C0's, a longer fan as its triangles
+ * (v0, vk, vk + 1), a strip or a list as they are) and each one's flag word; 0 when the run is not one done here */
+#define NDG3_MAX 256
+static u8 ndg3_ord[3 * NDG3_MAX];
+static u32 ndg3_fw[3 * NDG3_MAX];
+static u32 ndg3_run(u32 type, u32 fv, u32 fl) {
+    u32 j, n = 0;
+    if (fv < 3 || fv > NDG3_MAX) return 0;
+    if (type == 5 && fv <= 4) { /* a fan of 3, or a quad as the strip v1, v2, v0, v3 (C0's) */
+        static const u8 o4[4] = { 1, 2, 0, 3 };
+        for (j = 0; j < fv; j++) {
+            ndg3_ord[j] = fv == 4 ? o4[j] : (u8)j;
+            ndg3_fw[j] = j < 2 ? 0 : j == 3 ? fl | 0x80000000u : fl;
+        }
+        return fv;
+    }
+    if (type == 5) { /* a longer fan: each triangle (v0, vk, vk + 1) a strip of its own */
+        for (j = 1; j + 1 < fv; j++, n += 3) {
+            ndg3_ord[n] = 0;
+            ndg3_ord[n + 1] = (u8)j;
+            ndg3_ord[n + 2] = (u8)(j + 1);
+            ndg3_fw[n] = ndg3_fw[n + 1] = 0;
+            ndg3_fw[n + 2] = fl;
+        }
+        return n;
+    }
+    if (type == 4) { /* a strip: every second triangle the reversed one */
+        for (j = 0; j < fv; j++) {
+            ndg3_ord[j] = (u8)j;
+            ndg3_fw[j] = j < 2 ? 0 : (j & 1) ? fl | 0x80000000u : fl;
+        }
+        return fv;
+    }
+    if (type == 3 && fv % 3 == 0) { /* a list: each three a strip of their own */
+        for (j = 0; j < fv; j++) {
+            ndg3_ord[j] = (u8)j;
+            ndg3_fw[j] = j % 3 == 2 ? fl : 0;
+        }
+        return fv;
+    }
+    return 0;
+}
+static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     const u32 *h;
     u32 (*ob)[4] = nd_buf, rq = 2, nrec = 0, k, base = top & (DATA_QW - 1);
-    u32 npos, nnorm, i7, nv0;
+    u32 npos, nnorm, i7, nv0, c1 = kind == 1, c3 = kind == 3, why = 2;
     NdgV lit[64]; /* the normals lit, w the colour's (vf12.w) */
     u32 tab[64];  /* C1: a group's colours, a normal each */
-    if (pc != 0x2c && pc != (c1 ? 0xc1u : 0xc6u)) return 0;
+    if (pc != 0x2c && pc != (c3 ? 0xa0u : c1 ? 0xc1u : 0xc6u)) {
+        if (c3 && pc) kh1_vu1_nd_gum3_back[3]++; /* (000 is the set-up run, no batch) */
+        return 0;
+    }
     h = mem[base];
     npos = h[1] & 0xFFFF;
     nnorm = h[2] & 0xFFFF;
@@ -1379,14 +1626,24 @@ static int nd_gum(u32 pc, int c1) {
             p7++;
             if (!nr) break;
             vr = mem[(1021 + mm) & (DATA_QW - 1)][0] & 0xFFFF & (MICRO_N - 1);
-            if (vr != (c1 ? 0xc3u : 0xc8u) && vr != (c1 ? 0xd7u : 0xdfu)) goto fail;
+            why = 1;
+            if (c3) {
+                u32 sr = mem[(1021 + mm) & (DATA_QW - 1)][1] & 0xFFFF & (MICRO_N - 1);
+                if (!((vr == 0xa2 && sr == 0x105) || (vr == 0xb8 && sr == 0x10d))) goto fail;
+            } else if (vr != (c1 ? 0xc3u : 0xc8u) && vr != (c1 ? 0xd7u : 0xdfu)) goto fail;
             p7 += 1 + (mm ? 2 : 0);
             if (mm) need = 2;
             for (; nr; nr--) {
                 const u32 *rh = mem[p7 & (DATA_QW - 1)];
-                u32 fv = rh[0] & 0xFFFF, ns = rh[1] & 0xFFFF;
-                if ((fv != 3 && fv != 4) || !ns || ns > 256) goto fail;
-                need += 1 + ns * fv * 2;
+                u32 fv = rh[0] & 0xFFFF, ns = rh[1] & 0xFFFF, nout = fv;
+                why = 2;
+                if (c3) {
+                    const u32 *tg = mem[(p7 + 1) & (DATA_QW - 1)];
+                    nout = (tg[1] >> 14 & 1) ? ndg3_run(tg[1] >> 15 & 7, fv, 0) : 0; /* PRE set, a fan / strip / list */
+                    if (!nout || !ns || ns > 256) goto fail;
+                } else if ((fv != 3 && fv != 4) || !ns || ns > 256) goto fail;
+                need += 1 + ns * nout * 2;
+                why = 3;
                 if (need + 4 > ND_QW) goto fail;
                 p7 += 2 + ns * fv;
             }
@@ -1441,7 +1698,7 @@ static int nd_gum(u32 pc, int c1) {
         i7++;
         if (!nr) break;
         vr = mem[(1021 + mm) & (DATA_QW - 1)][0] & 0xFFFF & (MICRO_N - 1);
-        tex = vr == (c1 ? 0xd7u : 0xdfu);
+        tex = vr == (c3 ? 0xb8u : c1 ? 0xd7u : 0xdfu);
         fl = dbl ? 1u : 0x21u; /* a triangle's flag (natdraw.h): the cull unless the group is double-sided */
         if (c1) {
             NdgV mc = ndg_fin(mem[(992 + mm) & (DATA_QW - 1)]);
@@ -1469,16 +1726,22 @@ static int nd_gum(u32 pc, int c1) {
         }
         for (; nr; nr--) { /* the runs */
             const u32 *rh = mem[i7 & (DATA_QW - 1)], *tag = mem[(i7 + 1) & (DATA_QW - 1)];
-            u32 fv = rh[0] & 0xFFFF, ns = rh[1] & 0xFFFF, s, j, rv = rq;
+            u32 fv = rh[0] & 0xFFFF, ns = rh[1] & 0xFFFF, s, j, rv = rq, nout = fv;
             /* a fan's flag words: its first two vertices end no triangle; a quad v0..v3 is the strip v1, v2, v0,
              * v3, whose second triangle is the reversed one */
-            u32 fw[4] = { 0, 0, fl, fv == 4 ? fl | 0x80000000u : fl };
+            u32 fw4[4] = { 0, 0, fl, fv == 4 ? fl | 0x80000000u : fl };
             static const u8 ord4[4] = { 1, 2, 0, 3 }, ord3[3] = { 0, 1, 2 };
             const u8 *ord = fv == 4 ? ord4 : ord3;
+            const u32 *fw = fw4;
+            if (c3) { /* C3: the run's primitive (checked in the walk above) */
+                nout = ndg3_run(tag[1] >> 15 & 7, fv, fl);
+                ord = ndg3_ord;
+                fw = ndg3_fw;
+            }
             i7 += 2;
             rq++;
             for (s = 0; s < ns; s++, i7 += fv) {
-                for (j = 0; j < fv; j++, rq += 2) {
+                for (j = 0; j < nout; j++, rq += 2) {
                     const u32 *ix = mem[(i7 + ord[j]) & (DATA_QW - 1)];
                     const u32 *pp = mem[(ix[0] + base) & (DATA_QW - 1)];
                     u32 ni = (ix[1] + base - nv0) & 0xFFFF, rgba;
@@ -1487,12 +1750,15 @@ static int nd_gum(u32 pc, int c1) {
 #ifdef NDG_NEON
                     {
                         uint32x2_t st = vdup_n_u32(0);
+                        u32 qw = 0x3F800000u;
                         if (tex) {
-                            float32x2_t f = vreinterpret_f32_u32(vfin2(vld1_u32(mem[(ix[2] + base) & (DATA_QW - 1)])));
+                            const u32 *sp = mem[(ix[2] + base) & (DATA_QW - 1)];
+                            float32x2_t f = vreinterpret_f32_u32(vfin2(vld1_u32(sp)));
                             st = vfin2(vreinterpret_u32_f32(vadd_f32(f, vreinterpret_f32_u32(vld1_u32(sxy)))));
+                            if (c3) qw = fo(fin(sp[2])); /* C3's Q is the ST's z over w */
                         }
                         vst1q_u32(ob[rq], vsetq_lane_u32(fw[j], vld1q_u32(pp), 3));
-                        vst1q_u32(ob[rq + 1], vcombine_u32(st, vcreate_u32(0x3F800000u | (unsigned long long)rgba << 32)));
+                        vst1q_u32(ob[rq + 1], vcombine_u32(st, vcreate_u32(qw | (unsigned long long)rgba << 32)));
                     }
 #else
                     ob[rq][0] = pp[0];
@@ -1506,27 +1772,313 @@ static int nd_gum(u32 pc, int c1) {
                         memcpy(&sy, &sxy[1], 4);
                         ob[rq + 1][0] = fo(fin(st[0]) + sx);
                         ob[rq + 1][1] = fo(fin(st[1]) + sy);
-                    } else ob[rq + 1][0] = ob[rq + 1][1] = 0;
-                    ob[rq + 1][2] = 0x3F800000u;
+                        ob[rq + 1][2] = c3 ? fo(fin(st[2])) : 0x3F800000u; /* C3's Q is the ST's z over w */
+                    } else {
+                        ob[rq + 1][0] = ob[rq + 1][1] = 0;
+                        ob[rq + 1][2] = 0x3F800000u;
+                    }
                     ob[rq + 1][3] = rgba;
 #endif
                 }
             }
             ob[rv][0] = tag[0];
             ob[rv][1] = (tag[1] & ~(7u << 15)) | 4u << 15; /* PRE PRIM as a TRISTRIP (natdraw.h's records) */
-            ob[rv][2] = ns * fv;
+            ob[rv][2] = ns * nout;
             ob[rv][3] = 0;
             nrec++;
         }
     }
     if (nrec) ndg_flush(ob, nrec, rq);
     kh1_vu1_drawn++;
-    kh1_vu1_nd_gum++;
-    tpc = (c1 ? 0xc1 : 0xc6) & (MICRO_N - 1);
+    if (c3) kh1_vu1_nd_gum3++;
+    else kh1_vu1_nd_gum++;
+    tpc = (c3 ? 0xa0 : c1 ? 0xc1 : 0xc6) & (MICRO_N - 1);
     return 1;
 fail:
-    kh1_vu1_nd_gum_fail++;
+    if (c3) kh1_vu1_nd_gum3_back[why - 1]++;
+    else kh1_vu1_nd_gum_fail++;
     return 0;
+}
+
+/* 2026-11-09: KH1_HOST_NATCHECK=1 for C3 (P103): nd_gum's payloads and texture kicks caught, then the program run from
+ * the same state with its kick caught (and passed on, so the picture is the program's), and the two compared triangle
+ * by triangle in order: the program's fans / strips / lists from its GIF packets (ADC clear), the payload's triangles by
+ * natdraw.c's rule (a flag's low half not 0; with 0x20 kept when the screen cross product (b - a) x (c - a), the first
+ * two swapped for a reversed one, is <= 0), its positions through the payload's matrix and divided by w as the program
+ * does.  A triangle matches when its three corners are within 2 (1/8 pixel in 12.4) of the other's, in any rotation;
+ * then each corner's colour must be the same and, with TME, S / Q and T / Q within 1 part in 10^4.  The texture kicks
+ * must be the program's packets word for word (the EOP bit aside).  "native only" triangles with no area, or culled by
+ * the program as part of a fan whose first triangle faces away, are expected; "the program only" must stay 0 */
+static int tr_go(int prog, u32 pc);
+#define G3C_QW 16384
+#define G3C_SEG 512
+static u32 g3c_q[G3C_QW][4], g3c_seg[G3C_SEG][3], g3c_nq, g3c_ns, g3c_lost;
+static void (*g3c_out)(const u32 *q, u32 nqw);
+static void g3c_put(const u32 *q, u32 nqw, u32 kind) {
+    if (g3c_ns >= G3C_SEG || g3c_nq + nqw > G3C_QW) {
+        g3c_lost++;
+        return;
+    }
+    memcpy(g3c_q[g3c_nq], q, nqw * 16);
+    g3c_seg[g3c_ns][0] = g3c_nq;
+    g3c_seg[g3c_ns][1] = nqw;
+    g3c_seg[g3c_ns][2] = kind;
+    g3c_ns++;
+    g3c_nq += nqw;
+}
+static void g3c_draw(const u32 *q, u32 nqw) { g3c_put(q, nqw, 0); }
+static void g3c_kick(const u32 *q, u32 nqw) { g3c_put(q, nqw, 1); }
+static void g3c_pkick(const u32 *q, u32 nqw) {
+    g3c_put(q, nqw, 2);
+    if (g3c_out) g3c_out(q, nqw);
+}
+typedef struct {
+    s32 x[3], y[3];
+    u32 rgba[3];
+    f32 s[3], t[3];
+    u32 tme, fl;
+} G3Tri;
+#define G3C_TRI 8192
+static G3Tri g3c_nt[G3C_TRI], g3c_pt[G3C_TRI];
+static u32 g3c_runs, g3c_back, g3c_both, g3c_nat, g3c_natz, g3c_prog, g3c_attr, g3c_texk, g3c_texbad, g3c_bad, g3c_shown;
+static u32 g3c_prog_big, g3c_attr_big; /* of them, triangles of a pixel or more (|cross| >= 512 in 12.4) */
+static int g3c_big(const G3Tri *t) {
+    long long cr = (long long)(t->x[1] - t->x[0]) * (t->y[2] - t->y[0]) - (long long)(t->y[1] - t->y[0]) * (t->x[2] - t->x[0]);
+    return cr >= 512 || cr <= -512;
+}
+static u32 g3c_types[8];
+static f32 g3c_f(u32 w) {
+    f32 f;
+    memcpy(&f, &w, 4);
+    return f;
+}
+static int g3c_corner(const G3Tri *a, u32 i, const G3Tri *b, u32 j) {
+    s32 dx = a->x[i] - b->x[j], dy = a->y[i] - b->y[j];
+    return dx >= -2 && dx <= 2 && dy >= -2 && dy <= 2;
+}
+static int g3c_rot(const G3Tri *a, const G3Tri *b) { /* the rotation of b that puts its corners on a's, or -1 */
+    u32 r;
+    for (r = 0; r < 3; r++)
+        if (g3c_corner(a, 0, b, r) && g3c_corner(a, 1, b, (r + 1) % 3) && g3c_corner(a, 2, b, (r + 2) % 3)) return (int)r;
+    for (r = 0; r < 3; r++) /* the other winding (a fan's quad listed as a strip) */
+        if (g3c_corner(a, 0, b, r) && g3c_corner(a, 1, b, (r + 2) % 3) && g3c_corner(a, 2, b, (r + 1) % 3)) return 3 + (int)r;
+    return -1;
+}
+static int g3c_close(f32 a, f32 b) {
+    f32 d = a - b, m = (a < 0 ? -a : a) + (b < 0 ? -b : b);
+    return (d < 0 ? -d : d) <= 1e-4f * (m > 1e-6f ? m : 1e-6f);
+}
+static int g3c_same(const G3Tri *p, const G3Tri *n, int r) {
+    u32 i;
+    for (i = 0; i < 3; i++) {
+        u32 j = r < 3 ? (i + (u32)r) % 3 : ((u32)r - i) % 3;
+        if (p->rgba[i] != n->rgba[j]) return 0;
+        if (p->tme && (!g3c_close(p->s[i], n->s[j]) || !g3c_close(p->t[i], n->t[j]))) return 0;
+    }
+    return 1;
+}
+static void g3c_attrs(const G3Tri *p, const G3Tri *n, int r) {
+    u32 i, bad = 0;
+    for (i = 0; i < 3; i++) {
+        u32 j = r < 3 ? (i + (u32)r) % 3 : ((u32)r - i) % 3; /* (r < 3: the same winding; else the other) */
+        if (p->rgba[i] != n->rgba[j]) bad = 1;
+        if (p->tme && (!g3c_close(p->s[i], n->s[j]) || !g3c_close(p->t[i], n->t[j]))) bad = 1;
+        if (bad && g3c_shown < 16) {
+            g3c_shown++;
+            printf("kh1-vu1: natcheck C3: corner %d,%d: colour %08x, payload %08x; S/Q %g %g, payload %g %g\n", p->x[i], p->y[i],
+                   p->rgba[i], n->rgba[j], p->s[i], p->t[i], n->s[j], n->t[j]);
+            break;
+        }
+    }
+    g3c_attr += bad;
+    if (bad && g3c_big(p)) g3c_attr_big++;
+}
+static u32 g3c_native(u32 *ntex) { /* the payloads' triangles; the texture kicks counted */
+    u32 sg, n = 0;
+    *ntex = 0;
+    for (sg = 0; sg < g3c_ns; sg++) {
+        const u32 (*q)[4] = (const u32 (*)[4])g3c_q[g3c_seg[sg][0]];
+        u32 nrec, r, j, at = 2;
+        f32 m[4][4];
+        if (g3c_seg[sg][2] == 1) {
+            (*ntex)++;
+            continue;
+        }
+        if (g3c_seg[sg][2] != 0) continue;
+        nrec = q[0][1];
+        for (r = 0; r < 4; r++)
+            for (j = 0; j < 4; j++) m[r][j] = fin(q[2 + q[0][3] + r][j]);
+        for (r = 0; r < nrec; r++) {
+            u32 nv = q[at][2], tme = q[at][1] >> 19 & 1;
+            static s32 px[ND_QW / 2], py[ND_QW / 2];
+            const u32 (*v)[4] = q + at + 1;
+            if (nv > ND_QW / 2) break;
+            for (j = 0; j < nv; j++) {
+                f32 x = fin(v[j * 2][0]), y = fin(v[j * 2][1]), z = fin(v[j * 2][2]), c[4];
+                u32 k;
+                for (k = 0; k < 4; k++) c[k] = m[0][k] * x + m[1][k] * y + m[2][k] * z + m[3][k];
+                px[j] = (s32)(c[0] / c[3] * 16.0f);
+                py[j] = (s32)(c[1] / c[3] * 16.0f);
+            }
+            for (j = 2; j < nv; j++) {
+                u32 fl = v[j * 2][3], a = j - 2, b = j - 1, i;
+                G3Tri *t;
+                long long cr;
+                if (!(fl & 0xFFFF)) continue;
+                if (fl >> 31) { a = j - 1; b = j - 2; }
+                cr = (long long)(px[b] - px[a]) * (py[j] - py[a]) - (long long)(py[b] - py[a]) * (px[j] - px[a]);
+                if ((fl & 0x20) && cr > 0) continue;
+                if (n >= G3C_TRI) return n;
+                t = &g3c_nt[n++];
+                t->tme = tme;
+                t->fl = cr == 0;
+                {
+                    const u32 idx[3] = { a, b, j };
+                    for (i = 0; i < 3; i++) {
+                        const u32 *w = v[idx[i] * 2 + 1];
+                        f32 qq = fin(w[2]);
+                        t->x[i] = px[idx[i]];
+                        t->y[i] = py[idx[i]];
+                        t->rgba[i] = w[3];
+                        t->s[i] = fin(w[0]) / qq;
+                        t->t[i] = fin(w[1]) / qq;
+                    }
+                }
+            }
+            at += 1 + nv * 2;
+        }
+    }
+    return n;
+}
+static u32 g3c_program(u32 *ntex, u32 *texbad) { /* the program's triangles; its texture packets against the kicks caught */
+    u32 sg, n = 0, tk = 0;
+    *ntex = *texbad = 0;
+    for (sg = 0; sg < g3c_ns; sg++) {
+        const u32 (*q)[4] = (const u32 (*)[4])g3c_q[g3c_seg[sg][0]];
+        u32 at = 0, nqw = g3c_seg[sg][1];
+        if (g3c_seg[sg][2] != 2) continue;
+        while (at < nqw) {
+            u32 nloop = q[at][0] & 0x7FFF, flg = q[at][1] >> 26 & 3, nreg = q[at][1] >> 28, type = q[at][1] >> 15 & 7, j;
+            u32 tme = q[at][1] >> 19 & 1, eop = q[at][0] >> 15 & 1;
+            const u32 (*v)[4] = q + at + 1;
+            u32 size = flg == 0 ? nloop * (nreg ? nreg : 16) : flg == 1 ? (nloop * (nreg ? nreg : 16) + 1) / 2 : nloop;
+            if (!nreg) nreg = 16;
+            if (flg == 0 && nreg == 3 && ((q[at][2] & 0xFF0) == 0x410 || (q[at][2] & 0xFF0) == 0x510)) { /* ST / NOP, RGBAQ, XYZF2 */
+                g3c_types[type]++;
+                for (j = 2; j < nloop; j++) {
+                    u32 c[3], i;
+                    G3Tri *t;
+                    if (type == 5) { c[0] = 0; c[1] = j - 1; c[2] = j; }
+                    else if (type == 4) { c[0] = j - 2; c[1] = j - 1; c[2] = j; }
+                    else if (type == 3) {
+                        if (j % 3 != 2) continue;
+                        c[0] = j - 2; c[1] = j - 1; c[2] = j;
+                    } else continue;
+                    if (v[j * 3 + 2][3] & 0x8000) continue; /* ADC */
+                    if (n >= G3C_TRI) return n;
+                    t = &g3c_pt[n++];
+                    t->tme = tme;
+                    t->fl = 0;
+                    for (i = 0; i < 3; i++) {
+                        const u32 *st = v[c[i] * 3], *rg = v[c[i] * 3 + 1], *xy = v[c[i] * 3 + 2];
+                        t->x[i] = (s32)xy[0];
+                        t->y[i] = (s32)xy[1];
+                        t->rgba[i] = (rg[0] & 0xFF) | (rg[1] & 0xFF) << 8 | (rg[2] & 0xFF) << 16 | (rg[3] & 0xFF) << 24;
+                        t->s[i] = g3c_f(st[0]) / g3c_f(st[2]);
+                        t->t[i] = g3c_f(st[1]) / g3c_f(st[2]);
+                    }
+                }
+            } else if (nloop) { /* a texture's tag and TEX0: the next kick nd_gum caught must be these words */
+                u32 k, s2, found = 0;
+                (*ntex)++;
+                for (s2 = 0, k = 0; s2 < g3c_ns; s2++) {
+                    if (g3c_seg[s2][2] != 1) continue;
+                    if (k++ == tk) {
+                        const u32 (*w)[4] = (const u32 (*)[4])g3c_q[g3c_seg[s2][0]];
+                        found = ((w[0][0] ^ q[at][0]) & ~0x8000u) == 0 && !memcmp(&w[0][1], &q[at][1], 12) &&
+                                !memcmp(w[1], v[0], 16);
+                        break;
+                    }
+                }
+                tk++;
+                if (!found) {
+                    static u32 shown;
+                    (*texbad)++;
+                    if (shown++ < 6)
+                        printf("kh1-vu1: natcheck C3: texture packet %u: tag %08x %08x %08x %08x, data %08x %08x %08x %08x; kicks "
+                               "caught %u\n", tk - 1, q[at][0], q[at][1], q[at][2], q[at][3], v[0][0], v[0][1], v[0][2], v[0][3], k);
+                }
+            }
+            at += 1 + size;
+            if (eop) break;
+        }
+    }
+    return n;
+}
+static int nd_gum3_check(int prog, u32 pc) {
+    void (*sd)(const u32 *, u32) = kh1_vu1_draw, (*sk)(const u32 *, u32) = kh1_vu1_kick;
+    u32 nn, np, i, k, ntex, ptex, pbad, l0 = g3c_lost;
+    int ran;
+    g3c_nq = g3c_ns = 0;
+    kh1_vu1_draw = g3c_draw;
+    kh1_vu1_kick = g3c_kick;
+    ran = nd_gum(pc, 3);
+    kh1_vu1_draw = sd;
+    g3c_out = sk;
+    kh1_vu1_kick = g3c_pkick;
+    if (ran) kh1_vu1_drawn--;
+    ran = tr_go(prog, pc) | (ran << 1);
+    kh1_vu1_kick = sk;
+    g3c_runs++;
+    if (!(ran & 2)) {
+        g3c_back++;
+        return ran & 1;
+    }
+    nn = g3c_native(&ntex);
+    np = g3c_program(&ptex, &pbad);
+    g3c_texk += ptex;
+    g3c_texbad += pbad + (ptex != ntex);
+    { /* each program triangle against the run's native ones not yet taken: the same corners and attributes first */
+        static u8 used[G3C_TRI];
+        memset(used, 0, nn);
+        for (i = 0; i < np; i++) {
+            int r = -1, best = -1;
+            for (k = 0; k < nn; k++) {
+                int rr;
+                if (used[k] || (rr = g3c_rot(&g3c_pt[i], &g3c_nt[k])) < 0) continue;
+                if (best < 0) {
+                    best = (int)k;
+                    r = rr;
+                }
+                if (g3c_same(&g3c_pt[i], &g3c_nt[k], rr)) {
+                    best = (int)k;
+                    r = rr;
+                    break;
+                }
+            }
+            if (best >= 0) {
+                used[best] = 1;
+                g3c_attrs(&g3c_pt[i], &g3c_nt[best], r);
+                g3c_both++;
+            } else if ((g3c_big(&g3c_pt[i]) ? g3c_prog_big++ : 0), g3c_prog++ < 12)
+                printf("kh1-vu1: natcheck C3: program only: %d,%d %d,%d %d,%d (12.4), run %u, %u program / %u native triangles\n",
+                       g3c_pt[i].x[0], g3c_pt[i].y[0], g3c_pt[i].x[1], g3c_pt[i].y[1], g3c_pt[i].x[2], g3c_pt[i].y[2], g3c_runs, np,
+                       nn);
+        }
+        for (k = 0; k < nn; k++)
+            if (!used[k]) { /* drawn natively only (the GPU culls per triangle, the program per fan) */
+                g3c_nat++;
+                g3c_natz += g3c_nt[k].fl;
+            }
+    }
+    if (g3c_lost != l0) g3c_bad++;
+    if (!(g3c_runs % 20000))
+        printf("kh1-vu1: natcheck C3: %u runs (%u given back); triangles drawn by both %u, the program only %u (%u of a pixel or "
+               "more), native only %u (%u with no area); %u with another colour / ST (%u of a pixel or more); texture kicks %u, %u "
+               "differ; %u runs too big to compare; the program's primitives: %u lists, %u strips, %u fans, %u other\n",
+               g3c_runs, g3c_back, g3c_both, g3c_prog, g3c_prog_big, g3c_nat, g3c_natz, g3c_attr, g3c_attr_big, g3c_texk, g3c_texbad, g3c_bad,
+               g3c_types[3], g3c_types[4], g3c_types[5], g3c_types[0] + g3c_types[1] + g3c_types[2] + g3c_types[6] + g3c_types[7]);
+    return 1;
 }
 
 /* 2026-10-31: KH1_HOST_NATCHECK=1 (host/null/main.c): P0 runs as the program, and each run's strip is compared with
@@ -1636,6 +2188,10 @@ typedef struct {
      * (an index stream from before it, too many matrix records) */
     s16 ssrc[3], msrc[KH1_NAT_MATS], sk[128];
     u32 nsk, maxb, tok;
+    /* 2026-11-10 (P14, nd_14 below): lit, P14's walk: each slot's 3 light rows (ll) with its matrix, each vertex's
+     * colour from its normal and its first bone's light rows (KH1_NAT_VCOL), the lane routines from 0x25 */
+    int lit;
+    u32 ll[3][3][4];
 } Nd13Ctx;
 static u32 nd_mat13w[KH1_NAT_MATS][4][4];
 static Nd13Ws nd13_wg = { nd_mat }, nd13_ww = { nd_mat13w };
@@ -1733,6 +2289,9 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
     const u32 (*const vm)[4] = x->m;
     u32 sl[3][4][4], seen2 = 0;    /* 0.0.18: the slots in locals (x through a pointer aliased every payload store) */
     const u32 vq = all ? KH1_NAT_ALLB_VQ : skin ? 3 : 2, cpu = all ? 8 : skin ? 2 : 1; /* a vertex's payload qwords; bones above cpu are summed here */
+    const int lit = x->lit;        /* (P14: never with skin or all) */
+    const u32 lb = lit ? 0x25 : 0x21; /* the first lane routine's PC */
+    u32 ll[3][3][4];
     u16 i6 = x->i6, i8 = x->i8, i9 = x->i9;
     s32 cur[3] = { -1, -1, -1 };   /* each slot's matrix in this payload, -1 not listed yet */
     u32 at2 = ~0u;                 /* the palette entry slot 2 holds, ~0 when a stream load (or nothing) put it there */
@@ -1742,6 +2301,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
     ws->have_f = 0;
     ws->ref = -1;
     memcpy(sl, x->sl, sizeof sl);
+    if (lit) memcpy(ll, x->ll, sizeof ll);
     s16 ssrc[3] = { -1, -2, -3 };
     u32 maxb = 0, nsk = 0, tok = 1;
     if (dry) {
@@ -1757,6 +2317,8 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
             if (w == 0) {
                 u32 r = (h[2] & 0xFFFF) == 0 ? 0 : (h[2] & 0xFFFF) == 1 ? 1 : 2;
                 for (k = 0; k < 4; k++) memcpy(sl[r][k], ND13_RD(i2 + 1 + k), 16);
+                if (lit)
+                    for (k = 0; k < 3; k++) memcpy(ll[r][k], ND13_RD(i2 + 5 + k), 16);
                 cur[r] = -1;
                 ssrc[r] = (s16)(i2 + 1 - x->top);
                 if (r == 2) at2 = ~0u;
@@ -1770,7 +2332,7 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
         if (op == 2) { /* the index stream: z qwords from the next */
             seen2 = 1;
             i8 = (u16)(i2 + 1);
-            i9 = 0x21;
+            i9 = (u16)lb;
             i2 = (u16)(i2 + 1 + (h[2] & 0xFFFF));
             continue;
         }
@@ -1784,14 +2346,14 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 ob[rq][0] = g[0]; /* the GIF tag's low words */
                 ob[rq][1] = g[1];
                 ob[rq][2] = nv;
-                ob[rq][3] = (h[3] & 0xFFFF) | (skin ? KH1_NAT_SKIN : 0);
+                ob[rq][3] = (h[3] & 0xFFFF) | (skin ? KH1_NAT_SKIN : 0) | (lit ? KH1_NAT_VCOL : 0);
             }
         }
         rq++;
         i2 += 2;
         for (j = 0; j < nv; j++) {
-            u32 nb = ND13_RD(i2)[3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u, mib = ~0u;
-            const u32 *t;
+            u32 nb = ND13_RD(i2)[3] & 0xFFFF, b, first = 0, second = 0, w1 = 0x3F800000u, mib = ~0u, col = 0;
+            const u32 *t, *nq = ND13_RD(i2); /* (P14: the normal, xyz) */
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
             float32x4_t acc = vdupq_n_f32(0.0f);
 #endif
@@ -1808,14 +2370,16 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                     x->iany = 1;
                 }
                 u16 ix;
-                u32 r, lane = (i9 & (MICRO_N - 1)) >> 2 & 3;
+                u32 r, lane = ((i9 & (MICRO_N - 1)) - lb) >> 2 & 3;
                 ix = (u16)w[lane];
-                if (lane == 3) { i8 = (u16)(i8 + 1); i9 = 0x21; }
-                else i9 = (u16)(0x21 + 4 * (lane + 1));
+                if (lane == 3) { i8 = (u16)(i8 + 1); i9 = (u16)lb; }
+                else i9 = (u16)(lb + 4 * (lane + 1));
                 if ((s16)(u16)(ix - 0x100) >= 0) { /* the palette's entry: loaded into slot 2 */
                     u32 at = (u16)((u16)(ix - 0x100) + i6) & (DATA_QW - 1), m;
                     if (at != at2) { /* 2026-10-31: the same entry again (most of a model's runs) is already there */
                         for (k = 0; k < 4; k++) memcpy(sl[2][k], ND13_RD(at + 1 + k), 16);
+                        if (lit)
+                            for (k = 0; k < 3; k++) memcpy(ll[2][k], ND13_RD(at + 5 + k), 16);
                         ssrc[2] = (s16)((at + 1 - x->top) & (DATA_QW - 1));
                         if (dry) {
                             if (x->npal < ND13_PALS) x->pat[x->npal++] = (u16)at;
@@ -1845,6 +2409,8 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 }
                 if (!b) {
                     first = (u32)cur[r];
+                    /* P14: the normal through the first bone's light rows as its load leaves them (0075-0077) */
+                    if (lit && !dry) col = nd12_colour((const u32 (*)[4])ll[r], nq);
                     if (nb > cpu && ws->ref < 0) { /* the run's reference matrix: the first summed vertex's first */
                         if (!dry && !nd13_invert(ws, first)) return 0;
                         ws->ref = (s32)first;
@@ -1946,14 +2512,15 @@ static int nd13_core(Nd13Ws *ws, Nd13Ctx *x, u32 (*ob)[4], u32 *rqo, u32 *nmo, u
                 ob[rq + 1][3] = w1;
             } else {
                 ob[rq][3] = first;
-                ob[rq + 1][3] = 0;
+                ob[rq + 1][3] = col; /* (0 but P14's) */
             }
             rq += vq;
         }
-        if (!dry && !all) kh1_vu1_nd13_verts += nv;
+        if (!dry && !all && !lit) kh1_vu1_nd13_verts += nv;
         nrec++;
     }
     memcpy(x->sl, sl, sizeof sl);
+    if (lit) memcpy(x->ll, ll, sizeof ll);
     for (k = 0; k < 3; k++) x->ssrc[k] = ssrc[k];
     x->nsk = nsk;
     x->maxb = maxb;
@@ -2391,4 +2958,139 @@ static void nd_13_check(void) {
                "sixteenths), %u z off; triangles drawn by both %u, by neither %u, the program only %u, native only %u\n",
                n13_runs, n13_verts, kh1_vu1_nd13_multi, kh1_vu1_nd13_gpu2, n13_far, n13_worst, n13_zfar, n13_both, n13_none, n13_vu, n13_nat);
     (void)n13_multi_far;
+}
+
+/* 2026-11-10 (docs/native-plan.md stage 2, "P14 native"): P14, renderer B's lit skinned program (skinned + lit actors,
+ * renderer-spec 2.3's table), from 00a (its set-up, 000-009, loads vf01-04 from qw2-5, vi12, vi13 and runs on the VU as
+ * before).  Its listing is P13's with P12's lighting: the same records (op 0 matrix records of 1 + 7 qwords, the palette
+ * base and entries; op 2 the index stream; op 1 the vertices: a qword whose w is the bone count, the bones' pre-weighted
+ * positions, STQ), with these differences:
+ *   - a slot's load (vf05-11 / vf12-18 / vf19-25) and a palette entry's take the record's 3 light rows with its matrix;
+ *   - the bone count's qword is the vertex's normal (xyz), lit by the first bone's light rows as its load leaves them
+ *     (0075-0077: the later bones' are not read), then P12's colour: n' = max(L x n, 0), c = C x n' + A, min 255, FTOI0,
+ *     alpha max(A.w, 0) (nd12_colour, bit-exact against tr_12);
+ *   - the lane routines are at 025 / 029 / 02d / 031 (P13: 021 ..), the idle PC 00a (P13: 006).
+ * So nd13_core walks it with lit set (natskin off: each vertex's colour takes the second qword's word 3, KH1_NAT_VCOL),
+ * and the run goes over as P11's payload, as P12's does: the GPU clips the guard band P14 culls, z not clamped
+ * (KH1_NAT_LIN), the back faces culled (vi13 0x8000).  What the run leaves: the slots' matrices and light rows, vi06,
+ * vi08, vi09 and I (2046) as P13's; not the output, vf26-31, Q, the flags.  Parsed every frame (no natvb entry: the colour
+ * changes with the lights).  config natp14=0 / host KH1_HOST_NATP14=0 puts P14 back on the VU */
+int kh1_vu1_draw_p14 = 1;
+u32 kh1_vu1_nd14_runs, kh1_vu1_nd14_back, kh1_vu1_nd14_verts; /* runs handed over; runs given to the program; vertices */
+static int nd14_built;
+static int nd_14(u32 pc) {
+    static Nd13Ctx x;
+    u32 rq, nmat, nrec, k, l9, r, q;
+    nd14_built = 0;
+    if (NC_ANY) nc_flush(); /* (no natchain reader: the held unpacks into VU memory first) */
+    if (pc != 0xa) return 0;
+    l9 = vi[9] & (MICRO_N - 1);
+    if (l9 != 0x25 && l9 != 0x29 && l9 != 0x2d && l9 != 0x31) return 0;
+    x.m = (const u32 (*)[4])mem;
+    x.top = top;
+    x.i6 = vi[6];
+    x.i8 = vi[8];
+    x.i9 = vi[9];
+    for (k = 0; k < 3; k++) {
+        memcpy(x.sl[k], vf[nd13_base[k]], 64);
+        memcpy(x.ll[k], vf[nd13_base[k] + 4], 48);
+    }
+    x.skin = 0;
+    x.dry = 0;
+    x.lit = 1;
+    if (!nd13_core(&nd13_wg, &x, nd_buf, &rq, &nmat, &nrec)) {
+        kh1_vu1_nd14_back++;
+        return 0;
+    }
+    nd_buf[0][0] = KH1_NAT_MAGIC | 11; /* P11's: the GPU's clipping, z not clamped */
+    nd_buf[0][1] = nrec;
+    nd_buf[0][2] = nmat;
+    nd_buf[0][3] = rq - 2;
+    nd_buf[1][0] = 0x80808080u; /* (each record's vertices carry their colour) */
+    nd_buf[1][1] = vi[12] >> 4 & 0xFF;
+    nd_buf[1][2] = vi[12] >> 15 & 1;
+    nd_buf[1][3] = vi[13] >> 15 & 1;
+    nd14_built = 1;
+    for (r = 0, q = 2; r < nrec; r++) {
+        kh1_vu1_nd14_verts += nd_buf[q][2];
+        q += 1 + nd_buf[q][2] * 2;
+    }
+    if (!kh1_vu1_draw) return 0; /* (KH1_HOST_NATCHECK: built, the program runs) */
+    memcpy(nd_buf[rq], nd_mat, nmat * 64);
+    if (nrec) nd_hand(nd_buf[0], rq + nmat * 4);
+    for (k = 0; k < 3; k++) {
+        memcpy(vf[nd13_base[k]], x.sl[k], 64);
+        memcpy(vf[nd13_base[k] + 4], x.ll[k], 48);
+    }
+    vi[6] = x.i6;
+    vi[8] = x.i8;
+    vi[9] = x.i9;
+    if (nrec) i_reg = 0x44ffc000u; /* 2046, the guard band's (the program's LOI) */
+    kh1_vu1_drawn++;
+    kh1_vu1_nd14_runs++;
+    tpc = 0xa & (MICRO_N - 1);
+    return 1;
+}
+/* KH1_HOST_NATCHECK=1 for P14: the program runs and its output (from top + 0x1E0, as P13's) is compared with nd_14's
+ * payload: each vertex's screen position as nd_13_check does (within 1/8 pixel where drawn), its colour exactly (the
+ * RGBAQ qword's four low bytes, what the GS reads, on every vertex), and each triangle's ADC against the cull rule */
+static u32 n14_runs, n14_verts, n14_far, n14_col, n14_both, n14_none, n14_vu, n14_nat;
+static f32 n14_worst;
+static void nd_14_check(void) {
+    u32 o = top + 0x1E0, r, j, q = 2, nrec = nd_buf[0][1], cull = nd_buf[1][3];
+    if (!nd14_built) return;
+    for (r = 0; r < nrec; r++) {
+        u32 nv = nd_buf[q][2], par = nd_buf[q][3] & 0xFFFF;
+        q++;
+        o++; /* the tag */
+        for (j = 0; j < nv; j++, q += 2, o += 3) {
+            const u32 *x = mem[(o + 2) & (DATA_QW - 1)], *c = mem[(o + 1) & (DATA_QW - 1)], *v = nd_buf[q];
+            u32 col = nd_buf[q + 1][3], k;
+            f32 pos[3], ref[3], dx, dy;
+            pos[0] = fin(v[0]);
+            pos[1] = fin(v[1]);
+            pos[2] = fin(v[2]);
+            kh1_nat_ref_xyz(nd_mat[v[3]][0], pos, ref);
+            dx = ref[0] * 16.0f - (f32)(s32)x[0];
+            dy = ref[1] * 16.0f - (f32)(s32)x[1];
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            n14_verts++;
+            for (k = 0; k < 4; k++)
+                if ((c[k] & 0xFF) != (col >> k * 8 & 0xFF)) break;
+            if (k < 4) {
+                static u32 shown;
+                n14_col++;
+                if (shown++ < 8)
+                    printf("kh1-vu1: natcheck P14: vertex %u of record %u: program colour %02x %02x %02x %02x, payload %08x\n", j, r,
+                           c[0] & 0xFF, c[1] & 0xFF, c[2] & 0xFF, c[3] & 0xFF, col);
+            }
+            if (!(x[3] & 0x8000) && (dx > 2.0f || dy > 2.0f)) {
+                static u32 shown;
+                n14_far++;
+                if (shown++ < 8)
+                    printf("kh1-vu1: natcheck P14: vertex %u of record %u: program %d,%d (12.4), payload %.2f,%.2f, matrix %u\n", j,
+                           r, (s32)x[0], (s32)x[1], ref[0] * 16.0f, ref[1] * 16.0f, v[3]);
+            }
+            if (!(x[3] & 0x8000) && (dx > n14_worst || dy > n14_worst)) n14_worst = dx > dy ? dx : dy;
+            if (j >= 2) {
+                const u32 *a = mem[(o - 6 + 2) & (DATA_QW - 1)], *b = mem[(o - 3 + 2) & (DATA_QW - 1)];
+                int vu = !(x[3] & 0x8000), nat;
+                long long cr = (long long)((s32)b[0] - (s32)a[0]) * ((s32)x[1] - (s32)a[1]) -
+                               (long long)((s32)b[1] - (s32)a[1]) * ((s32)x[0] - (s32)a[0]);
+                nat = !cull || ((par + j) & 1 ? cr >= 0 : cr <= 0);
+                if (vu && nat) n14_both++;
+                else if (!vu && !nat) n14_none++;
+                else if (vu) {
+                    if (n14_vu++ < 12)
+                        printf("kh1-vu1: natcheck P14: program only: parity %u cross %lld, xy %d,%d %d,%d %d,%d\n", (par + j) & 1,
+                               cr, (s32)a[0], (s32)a[1], (s32)b[0], (s32)b[1], (s32)x[0], (s32)x[1]);
+                } else n14_nat++;
+            }
+        }
+    }
+    if (!(++n14_runs % 500))
+        printf("kh1-vu1: natcheck P14: %u runs, %u vertices, %u colours differ, %u drawn ones over 1/8 pixel off (worst %.2f "
+               "sixteenths); triangles drawn by both %u, by neither %u, the program only %u, native only %u\n",
+               n14_runs, n14_verts, n14_col, n14_far, n14_worst, n14_both, n14_none, n14_vu, n14_nat);
 }

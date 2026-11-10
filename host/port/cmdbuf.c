@@ -132,6 +132,9 @@ static u32 sampled(KH1CmdRec *r, const KH1DrawState *d, u8 *wtex) {
         /* session 137v: not when an upload wrote its pages since the target's last draw (cpu_pages) */
         if (!(tbp & 31)) {
             t = tgt_find(r, tgt_key(kh1_target_id(tbp / 32, tbw, psm), tbp / 32, tbw), 0);
+            /* 0.0.72: the display (CT24) read as a CT32 texture, as the field menu's capture (capture.c func_0010a3e8)
+             * shrinks it into the slot: the display's target, not GS memory's stale bytes */
+            if (t == ~0u && psm == 0x00) t = tgt_find(r, tgt_key(kh1_target_id(tbp / 32, tbw, 0x01), tbp / 32, tbw), 0);
             if (t != ~0u) { /* the texture's rows inside the target (a 512-row binding of a 384-row target) */
                 u32 th = 1u << ((d->tex0_lo >> 30 | d->tex0_hi << 2) & 15), rows = r->tpages[t] / (tbw ? tbw : 1) * 32;
                 if (!cpu_pages(r, tbp, tbw, psm, 0, 0, 1u << (d->tex0_lo >> 26 & 15), th < rows || !rows ? th : rows, 2)) {

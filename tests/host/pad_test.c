@@ -43,6 +43,10 @@ s32 D_00304B00[6];
 const char *PlatOvlCurrent(void) { return 0; }
 s32 func_0013a910(s32 n) { (void)n; return 0; }
 void func_0013bb60(void *o, s32 n) { (void)o; (void)n; }
+/* the `fx` steps' game calls (2026-11-09, natp-rest): not reached here (no player) */
+void *func_001226f0(s32 a, s32 b, s32 c) { (void)a; (void)b; (void)c; return 0; }
+void func_00108650(s32 i, s32 n) { (void)i; (void)n; }
+void func_00104268(f32 a, f32 b) { (void)a; (void)b; }
 /* host/port/sceneskip.c's START hook (KH1_HOST_SKIPSCENES): off here, so the pad's bytes go to the game as they are */
 void kh1_sceneskip_pad(u8 *data) { (void)data; }
 

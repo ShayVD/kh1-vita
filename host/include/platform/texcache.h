@@ -49,6 +49,8 @@ typedef struct {
     u32 ver;     /* 2026-11-03: the pages' content version the bytes were last seen at (KH1TexVer), 0: none */
     u32 sig[2];  /* 2026-11-03: the content signature the bytes were last seen with (KH1TexSig), when has_sig */
     u32 has_sig;
+    u32 skey[3]; /* 2026-11-10 (stage 4, texsrc): the source the texels were decoded from (KH1TexSrc), when has_src */
+    u32 has_src;
 } KH1TexSlot;
 
 /* session 142: the raw words of every page TEX0 (lo, hi)'s texels lie in, at most max, into out: their
@@ -70,6 +72,10 @@ typedef int (*KH1TexRawSame)(u32 tex0_lo, u32 tex0_hi, const u32 *raw, u32 n);
  * has hashed); 1, or 0 when not known.  On a version miss an entry of the same layout with the same signature holds
  * the same bytes: a hit with no word compared (a texture streamed through blocks other textures took in between) */
 typedef int (*KH1TexSig)(u32 tex0_lo, u32 tex0_hi, u32 *sig);
+/* 2026-11-10 (docs/native-plan.md "Stage 4"): TEX0's source key (3 words) when its texels are an upload's source in main
+ * memory still (0: not so), and those texels decoded from there (as KH1TexRead gives them; nonzero when it cannot) */
+typedef int (*KH1TexSrc)(u32 tex0_lo, u32 tex0_hi, u32 *key);
+typedef int (*KH1TexSrcRead)(u32 tex0_lo, u32 tex0_hi, u32 *out);
 
 typedef struct {
     KH1TexSlot slot[KH1_TEXCACHE_SLOTS];
@@ -110,6 +116,12 @@ typedef struct {
     u16 layout_head[KH1_TEXCACHE_BUCKETS], layout_next[KH1_TEXCACHE_SLOTS];
     u32 capacity, entries, peak_entries;
     u32 index_searches, index_visits, index_candidates, index_max_chain;
+    /* 2026-11-10 (stage 4, texsrc): set by the caller after kh1_texcache_init, or 0.  A stamp miss on a texture the
+     * source key names is a hit on the entry decoded from that source (src_hits), else decoded from the source
+     * (src_decodes: read from there, then matched or kept as any decode) */
+    KH1TexSrc src;
+    KH1TexSrcRead srcread;
+    u32 src_hits, src_decodes;
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */

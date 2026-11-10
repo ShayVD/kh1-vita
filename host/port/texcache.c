@@ -163,6 +163,15 @@ static void keep_sig(KH1TexSlot *s, u32 has, const u32 *sig) {
         s->sig[1] = sig[1];
     }
 }
+/* 2026-11-10 (stage 4): the source the entry's texels were decoded from (none when they came from GS memory) */
+static void keep_src(KH1TexSlot *s, u32 has, const u32 *key) {
+    s->has_src = has;
+    if (has) {
+        s->skey[0] = key[0];
+        s->skey[1] = key[1];
+        s->skey[2] = key[2];
+    }
+}
 /* 0.0.38: the 0.0.37 log's Destiny Islands had kh1_texcache_get at ~35 us a lookup on the Vita's GS worker (472 ms a
  * window), nearly all stamp hits: the scan reads every slot's key, ~256 cache lines its image streams have evicted.
  * A layout's last slot is kept by a hash of its TEX0 and tried first, each path's own test on it; the scans stay
@@ -210,6 +219,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                                int *decoded) {
     u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, j, k0, kh, nraw, ver, sig[2], has_sig = 0;
+    u32 skey[3], has_src = 0;
     KH1TexSlot *s;
     Layout layout;
     *decoded = 0;
@@ -245,6 +255,33 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
         }
     }
     TC_CHARGE(1);
+    /* 2026-11-10 (stage 4, texsrc): the texels are a source's in main memory: the entry decoded from it, or a decode
+     * from there (GS memory neither read nor its versions asked) */
+    if (c->src && c->srcread && c->src(lo, hi, skey)) {
+        for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
+            s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+            if (c->klo[i] != lo || c->khi[i] != kh) continue;
+            if (s->n && s->lo == lo && s->hi == hi && s->has_src && s->skey[0] == skey[0] && s->skey[1] == skey[1] &&
+                s->skey[2] == skey[2]) {
+                s->stamp = stamp;
+                s->frame = c->frame;
+                s->use = c->use;
+                c->hash_hits++;
+                c->src_hits++;
+                c->last = (s32)(s - c->slot);
+                TC_CHARGE(1);
+                return s->tex;
+            }
+        }
+        if (!c->srcread(lo, hi, c->scratch)) {
+            has_src = 1;
+            ver = 0;
+            nraw = 0;
+            c->src_decodes++;
+            TC_CHARGE(1);
+            goto decoded_here;
+        }
+    }
     /* 2026-11-03: no store has reached the pages since an entry of this layout was seen: its bytes are theirs */
     ver = c->ver ? c->ver(lo, hi) : 0;
     for (j = 0; ver && j < layout_count(&layout); j++) {
@@ -326,6 +363,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     }
     TC_CHARGE(4);
     read(lo, hi, c->scratch, ctx);
+decoded_here:
     h = fnv(c->scratch, n);
     c->hashed += n;
     for (j = 0; j < layout_count(&layout); j++) {
@@ -335,6 +373,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
             s->stamp = stamp; /* the bytes are back: the new stamp is this entry's */
             s->ver = ver;
             keep_sig(s, has_sig, sig);
+            keep_src(s, has_src, skey);
             s->frame = c->frame;
             s->use = c->use;
             c->hash_hits++;
@@ -371,6 +410,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     s->stamp = stamp;
     s->ver = ver;
     keep_sig(s, has_sig, sig);
+    keep_src(s, has_src, skey);
     s->hash = h;
     s->n = n;
     s->frame = c->frame;

@@ -13,16 +13,35 @@
 #include "platform/vu.h"
 
 typedef unsigned long kh1_uptr;
+/* KH1_VU0R_FAST (host/port/vu0r_fast.c, 2026-11-10 "ppp-native" (c)): the same translation compiled a second time
+ * with every op below forced inline (the Vita's gcc kept vu_fmac, vu_ftoi, vu_itof, vu_clipw, vu_move out of line:
+ * one call an op, a switch and four-lane loops each) and, on ARM, the FMAC / FTOI / ITOF / CLIPW / MOVE ops as
+ * four NEON lanes of PlatVu0's registers.  vu0r.c picks that copy or this one by config vu0rfast=.  Exact against
+ * the scalar form on the Vita: its VFP runs with flush-to-zero (host/vita/main.c), as NEON always does; MAX / MINI
+ * keep the scalar form's choice on equal or unordered operands (a select, not vmax / vmin). */
+#ifdef KH1_VU0R_FAST
+#define VR_INL static __inline__ __attribute__((always_inline))
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#define VR_NEON 1
+#include <arm_neon.h>
+#endif
+#else
+#define VR_INL static __inline__
+#endif
 #ifdef KH1_VITA
 /* 0.0.68 (the 0.0.67 Vita crash at the Dive's door, eventse/dh_003: a data abort in func_001afac0's store to
  * 0xa1812cb0): the builders OR 0x20000000 into a game pointer for the EE's uncached mirror of the same RAM.  On the
  * Vita the game's memory is the user range below 0xA0000000 (0x81xxxxxx-0x9xxxxxxx), so a pointer in 0xA0000000 -
  * 0xBFFFFFFF is that mirror: bit 29 off is the same bytes, as the EE reads them (kh1-decomp PR 250 did the same for the
  * motion tables).  The -m32 host's heap can sit anywhere, so it is left as it was */
-static __inline__ u32 vr_ram(u32 a) { return (a & 0xE0000000u) == 0xA0000000u ? a & ~0x20000000u : a; }
+VR_INL u32 vr_ram(u32 a) { return (a & 0xE0000000u) == 0xA0000000u ? a & ~0x20000000u : a; }
 #define VR_P(a) ((void *)(kh1_uptr)vr_ram((u32)(a)))
+#define VR_UNC(b) (b)
 #else
 #define VR_P(a) ((void *)(kh1_uptr)(u32)(a))
+/* the translator's uncached-mirror ORs (vu0r_translate.py uncached_or): the host's game memory is wherever its
+ * heap and data are, so the bit is not added (the same bytes) */
+#define VR_UNC(b) 0
 #endif
 #define SE32(x) ((u64)(s64)(s32)(u32)(x))
 /* %hi / %lo of a symbol, as the assembler splits it (the low half sign-extended) */
@@ -36,12 +55,12 @@ void kh1_vu0r_hw_wr(u32 a, u32 v);
 void kh1_vu0r_fail(const char *fn, u32 pc);
 #define VR_ISHW(a) (((u32)(a) >> 16) == 0x1000u)
 
-static __inline__ u64 vr_ld64(u32 a) { u64 v; __builtin_memcpy(&v, VR_P(a), 8); return v; }
-static __inline__ void vr_sd64(u32 a, u64 v) { __builtin_memcpy(VR_P(a), &v, 8); }
-static __inline__ u32 vr_lw(u32 a) { u32 v; __builtin_memcpy(&v, VR_P(a), 4); return v; }
-static __inline__ void vr_sw(u32 a, u32 v) { __builtin_memcpy(VR_P(a), &v, 4); }
-static __inline__ u32 vr_hlw(u32 a) { return VR_ISHW(a) ? kh1_vu0r_hw_rd(a) : vr_lw(a); }
-static __inline__ void vr_hsw(u32 a, u32 v) {
+VR_INL u64 vr_ld64(u32 a) { u64 v; __builtin_memcpy(&v, VR_P(a), 8); return v; }
+VR_INL void vr_sd64(u32 a, u64 v) { __builtin_memcpy(VR_P(a), &v, 8); }
+VR_INL u32 vr_lw(u32 a) { u32 v; __builtin_memcpy(&v, VR_P(a), 4); return v; }
+VR_INL void vr_sw(u32 a, u32 v) { __builtin_memcpy(VR_P(a), &v, 4); }
+VR_INL u32 vr_hlw(u32 a) { return VR_ISHW(a) ? kh1_vu0r_hw_rd(a) : vr_lw(a); }
+VR_INL void vr_hsw(u32 a, u32 v) {
     if (VR_ISHW(a))
         kh1_vu0r_hw_wr(a, v);
     else
@@ -54,7 +73,7 @@ static __inline__ void vr_hsw(u32 a, u32 v) {
 #define WQ(a, b) ((u64)(u32)(a) | (u64)(u32)(b) << 32)
 
 /* pextlb / pextlh: the low 8 bytes (4 halves) of rt and rs interleaved, rt's first */
-static __inline__ void vr_pextlb(u64 *dl, u64 *dh, u64 s, u64 t) {
+VR_INL void vr_pextlb(u64 *dl, u64 *dh, u64 s, u64 t) {
     u64 l = 0, h = 0;
     int i;
     for (i = 0; i < 4; i++)
@@ -64,7 +83,7 @@ static __inline__ void vr_pextlb(u64 *dl, u64 *dh, u64 s, u64 t) {
     *dl = l;
     *dh = h;
 }
-static __inline__ void vr_pextlh(u64 *dl, u64 *dh, u64 s, u64 t) {
+VR_INL void vr_pextlh(u64 *dl, u64 *dh, u64 s, u64 t) {
     u64 l = 0, h = 0;
     int i;
     for (i = 0; i < 2; i++)
@@ -76,7 +95,7 @@ static __inline__ void vr_pextlh(u64 *dl, u64 *dh, u64 s, u64 t) {
 }
 
 /* the LO / HI pair: 128 bits each (pdivw writes both halves; mult / div the low one) */
-static __inline__ void vr_div(u64 *lo, u64 *hi, u32 s, u32 t) {
+VR_INL void vr_div(u64 *lo, u64 *hi, u32 s, u32 t) {
     s32 a = (s32)s, b = (s32)t;
     if (b == 0) {
         *lo = SE32(a < 0 ? 1 : -1);
@@ -89,7 +108,7 @@ static __inline__ void vr_div(u64 *lo, u64 *hi, u32 s, u32 t) {
         *hi = SE32(a % b);
     }
 }
-static __inline__ void vr_divu(u64 *lo, u64 *hi, u32 s, u32 t) {
+VR_INL void vr_divu(u64 *lo, u64 *hi, u32 s, u32 t) {
     if (t == 0) {
         *lo = SE32(0xffffffffu);
         *hi = SE32(s);
@@ -103,7 +122,7 @@ static __inline__ void vr_divu(u64 *lo, u64 *hi, u32 s, u32 t) {
 #define VF(n) PlatVu0.vf[n]
 
 /* the MAC and status flags of a result (vu0.c's vu0_set): Z bits 0-3, S bits 4-7, w in the low bit */
-static __inline__ void vu_flags(int mask, const f32 *r) {
+VR_INL void vu_flags(int mask, const f32 *r) {
     u32 mac = 0, st;
     int i;
     for (i = 0; i < 4; i++) {
@@ -121,7 +140,61 @@ static __inline__ void vu_flags(int mask, const f32 *r) {
 
 /* fd (d < 0: ACC) = fs op ft (bc: ft's field 0-3, 4 Q, -1 the vector); MADD / MSUB from ACC.  flags: set the
  * MAC / status flags (only where the function reads them) */
-static __inline__ void vu_fmac(int op, int d, int mask, int s, int t, int bc, int flags) {
+#ifdef VR_NEON
+/* a > b and a < b lane by lane.  Not vcgtq_f32 / vcltq_f32: without -funsafe-math-optimizations gcc (15) does those
+ * as four scalar compares (NEON's flush to zero is not IEEE), moving each lane out and the mask back through memory */
+VR_INL uint32x4_t vn_gt(float32x4_t a, float32x4_t b) {
+    uint32x4_t m;
+    __asm__("vcgt.f32 %q0, %q1, %q2" : "=w"(m) : "w"(a), "w"(b));
+    return m;
+}
+#define vn_lt(a, b) vn_gt(b, a)
+/* PlatVu0's registers read and written as plain vectors (4-byte aligned), not by vld1q / vst1q: gcc then knows which
+ * register a store wrote and keeps the values in NEON registers from one op to the next instead of reloading them */
+typedef float32x4_t vn_q __attribute__((aligned(4)));
+#define VN_LD(p) (*(const vn_q *)(p))
+/* a result into fd's (or ACC's) fields in mask */
+VR_INL void vn_st(f32 *p, int mask, float32x4_t r) {
+    if (mask == 15) {
+        *(vn_q *)p = r;
+        return;
+    }
+    if (mask & 8)
+        vst1q_lane_f32(p, r, 0);
+    if (mask & 4)
+        vst1q_lane_f32(p + 1, r, 1);
+    if (mask & 2)
+        vst1q_lane_f32(p + 2, r, 2);
+    if (mask & 1)
+        vst1q_lane_f32(p + 3, r, 3);
+}
+VR_INL void vn_put(int d, int mask, float32x4_t r) {
+    if (d < 0)
+        vn_st(PlatVu0.acc, mask, r);
+    else if (d > 0)
+        vn_st(VF(d), mask, r);
+}
+VR_INL void vu_fmac(int op, int d, int mask, int s, int t, int bc, int flags) {
+    float32x4_t a = VN_LD(VF(s)), b, r;
+    b = bc < 0 ? VN_LD(VF(t)) : bc == 4 ? vdupq_n_f32(PlatVu0.q) : vdupq_n_f32(VF(t)[bc]);
+    switch (op) {
+    case PLAT_VU0_ADD: r = vaddq_f32(a, b); break;
+    case PLAT_VU0_SUB: r = vsubq_f32(a, b); break;
+    case PLAT_VU0_MUL: r = vmulq_f32(a, b); break;
+    case PLAT_VU0_MADD: r = vaddq_f32(VN_LD(PlatVu0.acc), vmulq_f32(a, b)); break;
+    case PLAT_VU0_MSUB: r = vsubq_f32(VN_LD(PlatVu0.acc), vmulq_f32(a, b)); break;
+    case PLAT_VU0_MAX: r = vbslq_f32(vn_gt(a, b), a, b); break;
+    default: r = vbslq_f32(vn_lt(a, b), a, b); break;
+    }
+    if (flags && op != PLAT_VU0_MAX && op != PLAT_VU0_MINI) {
+        f32 f_[4];
+        vst1q_f32(f_, r);
+        vu_flags(mask, f_);
+    }
+    vn_put(d, mask, r);
+}
+#else
+VR_INL void vu_fmac(int op, int d, int mask, int s, int t, int bc, int flags) {
     f32 r[4];
     int i;
     for (i = 0; i < 4; i++) {
@@ -147,7 +220,8 @@ static __inline__ void vu_fmac(int op, int d, int mask, int s, int t, int bc, in
                 VF(d)[i] = r[i];
         }
 }
-static __inline__ void vu_opmula(int s, int t, int flags) {
+#endif
+VR_INL void vu_opmula(int s, int t, int flags) {
     f32 *a = VF(s), *b = VF(t), r[4];
     r[0] = a[1] * b[2];
     r[1] = a[2] * b[0];
@@ -159,7 +233,7 @@ static __inline__ void vu_opmula(int s, int t, int flags) {
     PlatVu0.acc[1] = r[1];
     PlatVu0.acc[2] = r[2];
 }
-static __inline__ void vu_opmsub(int d, int s, int t, int flags) {
+VR_INL void vu_opmsub(int d, int s, int t, int flags) {
     f32 *a = VF(s), *b = VF(t), r[4];
     r[0] = PlatVu0.acc[0] - a[1] * b[2];
     r[1] = PlatVu0.acc[1] - a[2] * b[0];
@@ -173,7 +247,29 @@ static __inline__ void vu_opmsub(int d, int s, int t, int flags) {
         VF(d)[2] = r[2];
     }
 }
-static __inline__ void vu_move(int d, int mask, int s, int rot) {
+#ifdef VR_NEON
+VR_INL void vu_move(int d, int mask, int s, int rot) {
+    float32x4_t a = VN_LD(VF(s));
+    if (d > 0)
+        vn_st(VF(d), mask, rot & 3 ? (rot & 3) == 1 ? vextq_f32(a, a, 1) : (rot & 3) == 2 ? vextq_f32(a, a, 2)
+                                                                                        : vextq_f32(a, a, 3)
+                                   : a);
+}
+VR_INL void vu_ftoi(int d, int mask, int s, int frac) {
+    float32x4_t a = VN_LD(VF(s));
+    if (frac)
+        a = vmulq_f32(a, vdupq_n_f32((f32)(1 << frac)));
+    if (d > 0)
+        vn_st(VF(d), mask, vreinterpretq_f32_s32(vcvtq_s32_f32(a)));
+}
+VR_INL void vu_itof(int d, int mask, int s, int frac) {
+    float32x4_t r = vcvtq_f32_s32(vreinterpretq_s32_f32(VN_LD(VF(s))));
+    r = vmulq_f32(r, vdupq_n_f32(1.0f / (f32)(1 << frac)));
+    if (d > 0)
+        vn_st(VF(d), mask, r);
+}
+#else
+VR_INL void vu_move(int d, int mask, int s, int rot) {
     f32 r[4];
     int i;
     for (i = 0; i < 4; i++)
@@ -183,7 +279,7 @@ static __inline__ void vu_move(int d, int mask, int s, int rot) {
             if (mask & (8 >> i))
                 VF(d)[i] = r[i];
 }
-static __inline__ void vu_ftoi(int d, int mask, int s, int frac) {
+VR_INL void vu_ftoi(int d, int mask, int s, int frac) {
     f32 r[4];
     int i;
     for (i = 0; i < 4; i++)
@@ -193,7 +289,7 @@ static __inline__ void vu_ftoi(int d, int mask, int s, int frac) {
             if (mask & (8 >> i))
                 VF(d)[i] = r[i];
 }
-static __inline__ void vu_itof(int d, int mask, int s, int frac) {
+VR_INL void vu_itof(int d, int mask, int s, int frac) {
     f32 r[4];
     int i;
     for (i = 0; i < 4; i++)
@@ -203,8 +299,9 @@ static __inline__ void vu_itof(int d, int mask, int s, int frac) {
             if (mask & (8 >> i))
                 VF(d)[i] = r[i];
 }
+#endif
 /* vdiv / vsqrt (the result, which the translation puts in Q when the divider is done): the VU has no infinity: x / 0 is the largest float with the quotient's sign */
-static __inline__ f32 vu_div(int s, int sf, int t, int tf) {
+VR_INL f32 vu_div(int s, int sf, int t, int tf) {
     f32 a = VF(s)[sf], b = VF(t)[tf];
     if (b == 0.0f) {
         u32 sg = (PlatVu0Bits(a) ^ PlatVu0Bits(b)) & 0x80000000;
@@ -212,10 +309,22 @@ static __inline__ f32 vu_div(int s, int sf, int t, int tf) {
     }
     return a / b;
 }
-static __inline__ f32 vu_sqrt(int t, int tf) { return PlatVu0Sqrt(VF(t)[tf]); }
+VR_INL f32 vu_sqrt(int t, int tf) { return PlatVu0Sqrt(VF(t)[tf]); }
 /* vclipw.xyz fs, ft.w: the clip flag register shifts six bits up and takes the judgments of fs.xyz against
  * |ft.w| (+x 1, -x 2, +y 4, -y 8, +z 0x10, -z 0x20); 24 bits are kept */
-static __inline__ void vu_clipw(int s, int t) {
+#ifdef VR_NEON
+VR_INL void vu_clipw(int s, int t) {
+    static const u32 hi_[4] = {1, 4, 0x10, 0}, lo_[4] = {2, 8, 0x20, 0};
+    float32x4_t a = VN_LD(VF(s)), w = vdupq_n_f32(VF(t)[3]);
+    uint32x4_t m;
+    uint32x2_t f;
+    w = vabsq_f32(w);
+    m = vorrq_u32(vandq_u32(vn_gt(a, w), vld1q_u32(hi_)), vandq_u32(vn_lt(a, vnegq_f32(w)), vld1q_u32(lo_)));
+    f = vorr_u32(vget_low_u32(m), vget_high_u32(m));
+    PlatVu0.clip = ((PlatVu0.clip << 6) | vget_lane_u32(f, 0) | vget_lane_u32(f, 1)) & 0xffffff;
+}
+#else
+VR_INL void vu_clipw(int s, int t) {
     f32 w = VF(t)[3];
     u32 f = 0;
     int i;
@@ -229,12 +338,13 @@ static __inline__ void vu_clipw(int s, int t) {
     }
     PlatVu0.clip = ((PlatVu0.clip << 6) | f) & 0xffffff;
 }
-static __inline__ void vu_lq(int n, u32 a) {
+#endif
+VR_INL void vu_lq(int n, u32 a) {
     if (n)
         __builtin_memcpy(VF(n), VR_P(a & ~15u), 16);
 }
-static __inline__ void vu_sq(int n, u32 a) { __builtin_memcpy(VR_P(a & ~15u), VF(n), 16); }
-static __inline__ void vu_qmtc2(int n, u64 lo, u64 hi) {
+VR_INL void vu_sq(int n, u32 a) { __builtin_memcpy(VR_P(a & ~15u), VF(n), 16); }
+VR_INL void vu_qmtc2(int n, u64 lo, u64 hi) {
     if (!n)
         return;
     VF(n)[0] = PlatVu0Float(W0(lo));
@@ -242,7 +352,7 @@ static __inline__ void vu_qmtc2(int n, u64 lo, u64 hi) {
     VF(n)[2] = PlatVu0Float(W0(hi));
     VF(n)[3] = PlatVu0Float(W1(hi));
 }
-static __inline__ void vu_qmfc2(u64 *lo, u64 *hi, int n) {
+VR_INL void vu_qmfc2(u64 *lo, u64 *hi, int n) {
     *lo = WQ(PlatVu0Bits(VF(n)[0]), PlatVu0Bits(VF(n)[1]));
     *hi = WQ(PlatVu0Bits(VF(n)[2]), PlatVu0Bits(VF(n)[3]));
 }

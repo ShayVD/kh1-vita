@@ -145,6 +145,17 @@ A GPU-ready native vertex arena, NEON builder implementations and removal of
 the remaining copies are subsequent stages. The old roadmap's estimated
 milliseconds are not measurements of this implementation.
 
+**0.0.93 (`ppp-native`, details in [native-plan.md](native-plan.md), "Plan item 1 continued"):**
+the XYZ2 bulk decoder above never matched the particles' packets, which are
+`[ST, RGBAQ, XYZF2]` three or four a GIF loop (often after A+D or TEX0);
+`gifbulk=1` decodes those in bulk, so TRISTRIPs reach the GPU thread as strip
+ops. `vu0rfast=1` runs the builders with their VU0 ops inline and in NEON
+(bit-exact under the Vita's flush-to-zero). `pppstrip=1` sends XYZ2 strips
+through the strip path too (no route seen uses XYZ2). The host's stop at
+~26,200 on di_start was the uncached-mirror pointers, now handled by the
+translator on every platform. Still open: the native vertex arena (vertices
+converted on the game thread) and the scratchpad copies by reference.
+
 For hardware validation the user should exercise overlapping transparent
 particles, trails, menus and transitions with matching camera/effect density.
 Keep the executable, settings and logs from each run. Do not start an automatic

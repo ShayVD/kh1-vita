@@ -129,10 +129,15 @@ static void nc_write(const NcUp *e) {
     got = e->words;
     unpack();
 }
+static u32 nc_fl_smp;
+extern u32 kh1_vu1_upk_fl_words, kh1_vu1_upk_fl_us;
 static void nc_flush(void) {
     u32 i, n = nc_n, nl = nc_lzn, s_cur = cur, s_imm = cur_imm, s_num = cur_num, s_cl = cl, s_wl = wl, s_got = got,
-           s_mode = mode;
+           s_mode = mode, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(nc_fl_smp);
     const u32 *s_ds = ds;
+    if (timed) t0 = kh1_vu1_clock();
+    for (i = 0; i < nl; i++) kh1_vu1_upk_fl_words += nc_lz[i].words;
+    for (i = 0; i < n; i++) kh1_vu1_upk_fl_words += nc_q[i].words;
     nc_n = 0;
     nc_lzn = 0;
     for (i = 0; i < nl; i++) nc_write(&nc_lz[i]); /* natcall: the owed ones first, they came before */
@@ -146,6 +151,7 @@ static void nc_flush(void) {
     got = s_got;
     mode = s_mode;
     ds = s_ds;
+    if (timed) kh1_vu1_upk_fl_us += (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
 }
 /* natcall: the held unpacks owed (a P13 hit read them from the chain): an owed one that the new one covers (the same
  * start, CL == WL both, at least as long) goes unwritten.  Full: the owed ones are written first */
@@ -1237,6 +1243,7 @@ static int tr_go(int prog, u32 pc) {
     if (f && f(pc)) return 1;
     return tr_progs[prog].run(pc);
 }
+#include "vu1_draw_rest.h" /* 2026-11-09: P5-P8, P16 (natp-rest) */
 static u32 tr_us[KH1_VU1_PROGS], tr_runs[KH1_VU1_PROGS], tr_pairs[KH1_VU1_PROGS];
 int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *runs, u32 *pairs) {
     if (i < 0 || i >= TR_PROGS || i >= KH1_VU1_PROGS) return 0;
@@ -1452,13 +1459,17 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 10 && kh1_vu1_draw_p10 && nd_10(pc)) ||
                                 (tr_progs[prog].num == 13 && kh1_vu1_draw_p13 && nd_13(pc)) ||
                                 (tr_progs[prog].num == 0 && kh1_vu1_draw_p0 && nd_0(pc, 0)) ||
-                                (tr_progs[prog].num == 4 && kh1_vu1_draw_p0 && nd_0(pc, 1)) ||
+                                (tr_progs[prog].num == 4 && kh1_vu1_draw_p0 && kh1_vu1_draw_p4 && nd_0(pc, 1)) ||
                                 (tr_progs[prog].num == 2 && kh1_vu1_draw_p23 && nd_23(pc, 0)) ||
                                 (tr_progs[prog].num == 3 && kh1_vu1_draw_p23 && nd_23(pc, 1)) ||
                                 (tr_progs[prog].num == 12 && kh1_vu1_draw_p12 && nd_12(pc)) ||
+                                (tr_progs[prog].num == 14 && kh1_vu1_draw_p14 && nd_14(pc)) ||
+                                (kh1_vu1_draw_rest && nd_rest((u32)tr_progs[prog].num, pc, prog)) ||
                                 (tr_progs[prog].num == 1 && kh1_vu1_draw_p1 && nd_1(pc)) ||
                                 (tr_progs[prog].num == 100 && kh1_vu1_draw_gum && nd_gum(pc, 0)) ||
-                                (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)));
+                                (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)) ||
+                                (tr_progs[prog].num == 103 && kh1_vu1_draw_gum3 && nd_gum(pc, 3)));
+        if (!ran && !kh1_vu1_draw && kh1_vu1_natpcheck) ran = nd_rest((u32)tr_progs[prog].num, pc, prog); /* (host check) */
         if (p13t) kh1_vu1_p13_parse_us += (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY; /* nd_13 with its hand-off */
         if (ran ? nc_n : NC_ANY) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the
                                               * run (natcall: what a hit left owed stays owed) */
@@ -1481,6 +1492,16 @@ static void start_run(u32 pc) {
             }
             kh1_vu1_draw = sv;
         }
+        if (!ran && kh1_vu1_natcheck && tr_progs[prog].num == 14) { /* KH1_HOST_NATCHECK for P14 (vu1_draw.h) */
+            void (*sv)(const u32 *, u32) = kh1_vu1_draw;
+            kh1_vu1_draw = 0;
+            if (!nd_14(pc)) {
+                ran = tr_go(prog, pc);
+                nd_14_check();
+            }
+            kh1_vu1_draw = sv;
+        }
+        if (!ran && kh1_vu1_natcheck && tr_progs[prog].num == 103) ran = nd_gum3_check(prog, pc); /* KH1_HOST_NATCHECK, C3 */
         if (!ran && kh1_vu1_native == 2) ran = nat_check(prog, pc);
         if (!ran) ran = tr_go(prog, pc);
         if (run_timed) {
@@ -1548,11 +1569,14 @@ int kh1_vu1_grid_ready(void) {
     grid_prog = prog;
     nd0_mat(grid_m);
     grid_rdy = kind;
+    nd3_box_mat(grid_cm, grid_sw); /* (2026-11-10: P0's near-plane test reads it too) */
     if (!kind) {
         grid_f = (u32)(s32)fin(i_reg) & 0xFF;
+        fs_note(1, (f32)grid_f);
         return 1;
     }
-    nd3_box_mat(grid_cm, grid_sw);
+    fs_note(6 + 2 * (u32)(kind - 1), fin(vf[kind == 2 ? 30 : 12][3])); /* (2026-11-10: the log's fog inputs) */
+    fs_note(7 + 2 * (u32)(kind - 1), fin(vf[31][3]));
     grid_f = 0;
     memset(grid_rows, 0, sizeof grid_rows);
     grid_rows[0][0] = fo(fin(vf[kind == 2 ? 30 : 12][3])); /* u_m[4]: (A, B, 0, 0), nd_23's fog */
@@ -1566,9 +1590,18 @@ const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
     return kh1_natvb0_find(w, nv, 0, vf[31], grid_f, fmt);
 }
 /* 0.0.52: 1 when a P2 / P3 batch's entry draws this frame as nd_23's hit would (its bounds, or else its own positions,
- * inside the z planes with w > 0); P0's always */
+ * inside the z planes with w > 0); 2026-11-10: P0's when nd_0's hit would draw it (natp0near: wholly in front of the
+ * near plane), always with natp0near's bit 4 off */
 int kh1_vu1_grid_visible(const void *e, const u32 *pos, u32 nv) {
-    if (!kh1_vu1_grid_kind) return 1;
+    if (!kh1_vu1_grid_kind) {
+        const f32 *bx = kh1_natvb3_box_of((const KH1NatVb *)e);
+        f32 cm[4][4];
+        if (!(kh1_vu1_nd0_near & 4)) return 1;
+        if (kh1_vu1_grid_once && grid_rdy == 0)
+            return nd0_box_side(bx, (const f32(*)[4])grid_cm) == 1 || nd0_verts_side(pos, nv, 4, (const f32(*)[4])grid_cm) == 1;
+        nd0_cm(cm);
+        return nd0_box_side(bx, (const f32(*)[4])cm) == 1 || nd0_verts_side(pos, nv, 4, (const f32(*)[4])cm) == 1;
+    }
     if (kh1_vu1_grid_once && grid_rdy == kh1_vu1_grid_kind) /* (0.0.63: the chain's matrix, worked out once) */
         return nd3_box_in_m(kh1_natvb3_box_of((const KH1NatVb *)e), (const f32(*)[4])grid_cm, grid_sw) ||
                nd3_verts_in(pos, nv);
@@ -2047,14 +2080,80 @@ static int unpack_fast(u32 vn, u32 vl, u32 num, u32 usn, u32 addr) {
     return 1;
 }
 
+/* 2026-11-09 (docs/native-plan.md "The Gummi flight on the Vita"): a masked UNPACK of 32-bit elements (V1 / V2 / V3 /
+ * V4-32 with the mask bit, MODE 0, no filling: CL >= WL) with all its words here, the way the loop below writes it, a
+ * qword at a time with each field's mask (STMASK, per row of the cycle) picked once per row: 0 the element, 1 the row
+ * (STROW), 2 the column (STCOL) of the row, 3 left as it is.  The Gummi flight's positions come as V3-32 with w from
+ * STROW (code 0x78): ~3 M words a 2 s window on the Vita, ~600 ns a qword through elem().  config upkmask=0 (host
+ * KH1_HOST_UPKMASK=0) leaves them to the loop; 2 runs both from the same VU memory and counts the unpacks that differ */
+int kh1_vu1_upkmask = 1;
+u32 kh1_vu1_upkmask_n, kh1_vu1_upkmask_bad, kh1_vu1_upkmask_m;
+static int unpack_mfast(u32 vn, u32 vl, u32 num, u32 addr) {
+    u32 nel = vn + 1, i, f, r, cycle = 0, sel[4][4], e0 = 0;
+    if (vl != 0 || mode != 0 || wl > cl || !wl) return 0;
+    if (num * nel > got) return 0; /* (V3: the last w, the stream's next word, is 0 past its end, as elem() reads it) */
+    for (r = 0; r < 4; r++)
+        for (f = 0; f < 4; f++) sel[r][f] = mask >> (r * 8 + f * 2) & 3;
+    for (i = 0; i < num; i++, e0 += nel) {
+        u32 *d = mem[addr & (DATA_QW - 1)], v[4];
+        const u32 *sr;
+        r = cycle < 3 ? cycle : 3;
+        sr = sel[r];
+        if (vn == 0) v[0] = v[1] = v[2] = v[3] = ds[e0];
+        else if (vn == 1) {
+            v[0] = v[2] = ds[e0];
+            v[1] = v[3] = ds[e0 + 1];
+        } else {
+            v[0] = ds[e0];
+            v[1] = ds[e0 + 1];
+            v[2] = ds[e0 + 2];
+            v[3] = vn == 3 || e0 + 3 < got ? ds[e0 + 3] : 0; /* V3: w is the next element in the stream */
+        }
+        for (f = 0; f < 4; f++) {
+            u32 s = sr[f];
+            if (s == 0) d[f] = v[f];
+            else if (s == 1) d[f] = row[f];
+            else if (s == 2) d[f] = col[r];
+        }
+        addr++;
+        cycle++;
+        if (cycle == wl) {
+            addr += cl - wl;
+            cycle = 0;
+        }
+    }
+    kh1_vu1_upkmask_n++;
+    return 1;
+}
+static void unpack_slow(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 addr);
 static void unpack(void) {
     u32 cmd = cur, vn = cmd >> 2 & 3, vl = cmd & 3, m = cmd & 0x10;
     u32 num = cur_num ? cur_num : 256, usn = cur_imm >> 14 & 1;
     u32 addr = (cur_imm & 0x3FF) + (cur_imm & 0x8000 ? tops : 0);
-    u32 ebits = vl == 3 ? 16 : 32 >> vl, nel = vl == 3 ? 1 : vn + 1, cycle = 0, di = 0, i, f;
     if (NC_ANY) nc_flush(); /* what is held first, in order (natchain) */
     st.unpacks++;
     if (!m && unpack_fast(vn, vl, num, usn, addr)) return;
+    if (m && kh1_vu1_upkmask == 2 && !(++kh1_vu1_upkmask_m % 20000))
+        printf("kh1-vu1: upkmask check: %u masked unpacks, %u compared, %u differ\n", kh1_vu1_upkmask_m, kh1_vu1_upkmask_n,
+               kh1_vu1_upkmask_bad);
+    if (m && kh1_vu1_upkmask == 2) { /* check mode: both from the same VU memory */
+        static u32 a[DATA_QW][4], b[DATA_QW][4];
+        memcpy(a, mem, sizeof mem);
+        if (unpack_mfast(vn, vl, num, addr)) {
+            memcpy(b, mem, sizeof mem);
+            memcpy(mem, a, sizeof mem);
+            unpack_slow(cmd, vn, vl, m, num, usn, addr);
+            if (memcmp(b, mem, sizeof mem) && kh1_vu1_upkmask_bad++ < 8)
+                printf("kh1-vu1: upkmask check: unpack %02x num %u at %03x (mask %08x, CL %u WL %u) differs\n", cmd, num, addr, mask,
+                       cl, wl);
+            return;
+        }
+    } else if (m && kh1_vu1_upkmask && unpack_mfast(vn, vl, num, addr)) return;
+    unpack_slow(cmd, vn, vl, m, num, usn, addr);
+}
+static void unpack_slow(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 addr) {
+    u32 ebits = vl == 3 ? 16 : 32 >> vl, nel = vl == 3 ? 1 : vn + 1, cycle = 0, di = 0, i, f;
+    (void)cmd;
     for (i = 0; i < num; i++) {
         u32 v[4], r = cycle < 3 ? cycle : 3;
         int fill = wl > cl && cycle >= cl;
@@ -2142,7 +2241,20 @@ static int nc_can_hold(void) {
 
 /* session 137v: n of the current code's data words at once (the walk's run of them), as n calls of
  * kh1_vif1_data */
+/* 2026-11-09 (docs/native-plan.md "The Gummi flight on the Vita"): VIF1's data words by the code they belong to (cmd &
+ * 0x7F: an UNPACK's format with its mask bit, 0x4A MPG, 0x30 STROW...) and how they went in: held for a native parse
+ * (natchain), unpacked from the walk's words at once, gathered in pieces first, or word by word; 1 in 8 timed with
+ * natchain.  The held ones' later writes (nc_flush) are counted apart */
+u32 kh1_vu1_upk_words[128][4], kh1_vu1_upk_us[128], kh1_vu1_upk_fl_words, kh1_vu1_upk_fl_us;
+static u32 upk_smp;
+static void kh1_vif1_data_n_(const u32 *w, u32 n);
 void kh1_vif1_data_n(const u32 *w, u32 n) {
+    u32 k = cur & 0x7F, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(upk_smp);
+    if (timed) t0 = kh1_vu1_clock();
+    kh1_vif1_data_n_(w, n);
+    if (timed) kh1_vu1_upk_us[k] += (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
+}
+static void kh1_vif1_data_n_(const u32 *w, u32 n) {
     if ((cur == 0x50 || cur == 0x51) && n <= need) { /* session 143: DIRECT's words are the walk's (PATH2) */
         need -= n;
         return;
@@ -2176,6 +2288,7 @@ void kh1_vif1_data_n(const u32 *w, u32 n) {
     if ((cur & 0x60) == 0x60 && n == need && !got) { /* 2026-11-01: all of it here: unpacked from the walk's words */
         if (nc_can_hold()) { /* natchain: or held there for a native parse */
             NcUp *e = &nc_q[nc_n++];
+            kh1_vu1_upk_words[cur & 0x7F][0] += n;
             e->w = w;
             e->cmd = cur;
             e->imm = cur_imm;
@@ -2188,6 +2301,7 @@ void kh1_vif1_data_n(const u32 *w, u32 n) {
             need = 0;
             return;
         }
+        kh1_vu1_upk_words[cur & 0x7F][1] += n;
         ds = w;
         got = n;
         need = 0;
@@ -2197,12 +2311,14 @@ void kh1_vif1_data_n(const u32 *w, u32 n) {
     }
     if ((cur & 0x60) == 0x60 && n <= need) {
         u32 k = got < sizeof dbuf / 4 ? sizeof dbuf / 4 - got : 0;
+        kh1_vu1_upk_words[cur & 0x7F][2] += n;
         memcpy(dbuf + got, w, (n < k ? n : k) * 4);
         got += n;
         need -= n;
         if (!need) unpack();
         return;
     }
+    kh1_vu1_upk_words[cur & 0x7F][3] += n;
     while (n--) kh1_vif1_data(*w++);
 }
 

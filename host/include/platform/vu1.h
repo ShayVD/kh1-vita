@@ -95,8 +95,13 @@ extern u32 kh1_vu1_drawn;
 /* 2026-10-31: P0 and P4 (the map's strips) drawn that way too (1, the default; config.txt natp0=0 / KH1_HOST_NATP0=0 keeps
  * them on the VU1 programs with the rest native) */
 extern int kh1_vu1_draw_p0;
+extern int kh1_vu1_draw_p4; /* 2026-11-10: 0 P4 (the sky, the double-sided map) alone on its VU1 program */
 extern int kh1_vu1_draw_gum; /* 2026-11-04: C0 / C1 (the Gummi engine) as native draws (config natgummi=) */
 extern u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum_fail;
+extern int kh1_vu1_upkmask; /* 2026-11-09: masked 32-bit UNPACKs a qword at a time (config upkmask=; 2 the check mode) */
+extern u32 kh1_vu1_upkmask_n, kh1_vu1_upkmask_bad;
+extern int kh1_vu1_draw_gum3; /* 2026-11-09: C3 (P103, the Gummi flight's unclipped program) as native draws (natgummi3=) */
+extern u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* C3 runs drawn; given back: routines, counts / primitive, room, entry */
 /* 2026-10-31: P11 (renderer B's unlit models with the near-plane cull) too (1, the default; natp11=0 / KH1_HOST_NATP11=0) */
 extern int kh1_vu1_draw_p11;
 /* 0.0.24: P15 (P11's records with the VU's polygon clipper) as P11's payload, the GPU clipping it (1, the default;
@@ -114,6 +119,16 @@ extern int kh1_vu1_draw_p1;
 extern u32 kh1_vu1_nd1_runs, kh1_vu1_nd1_back;
 extern u32 kh1_vu1_nd1_prim[9]; /* 0.0.41: P1 batches by the tag's primitive kind (8: no PRE) */
 extern u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back;
+/* 2026-11-10: P14 (renderer B's lit skinned models) as P11's payload with each vertex's lit colour (config natp14=, host
+ * KH1_HOST_NATP14); its runs handed over, those given back to the program, and the vertices handed over */
+extern int kh1_vu1_draw_p14;
+extern u32 kh1_vu1_nd14_runs, kh1_vu1_nd14_back, kh1_vu1_nd14_verts;
+/* 2026-11-09 (natp-rest, host/port/vu1_draw_rest.h): P5, P6, P7, P8, P16 handed over in P0's / P11's payloads; bit N
+ * for PN (config natpN=, host KH1_HOST_NATPN); by program the runs handed over and those given to the program.
+ * kh1_vu1_natpcheck (host KH1_HOST_NATPCHECK=1): each batch's payload compared with the program's kicks instead */
+extern int kh1_vu1_draw_rest, kh1_vu1_natpcheck;
+extern u32 kh1_vu1_ndr_runs[17], kh1_vu1_ndr_back[17];
+void kh1_vu1_natpcheck_report(void);
 /* 0.0.30 (host/port/natgrid.c): the map cells replayed.  While kh1_vu1_grid_rec is set, a run that is nd_0's natvbmap hit
  * sets kh1_vu1_grid_hit and what it read; kh1_vu1_grid_ready (P0 can replay now, its matrix and F taken), _find (a
  * batch's entry, 0 when none), _draw (that batch drawn as an MSCNT into nd_0's hit draws it) */
@@ -147,6 +162,14 @@ extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
  * switch, and by program the batches clipped and the triangles they gave */
 extern int kh1_vu1_nd23_zclip;
 extern u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2];
+/* 2026-11-10: P0 / P4 batches against the VU's near plane (config natp0near=, host KH1_HOST_NATP0NEAR; vu1_draw.h): the
+ * switch's bits; by P0 and P4 the batches clipped at it and the triangles that gave, those dropped (wholly behind it)
+ * and those given to the program (too big to clip) */
+extern int kh1_vu1_nd0_near;
+extern u32 kh1_vu1_nd0_back[2], kh1_vu1_nd0_cull[2], kh1_vu1_nd0_clipped[2], kh1_vu1_nd0_cliptris[2];
+/* 2026-11-10: the fog inputs the map's draws used since the log last cleared them (vu1_draw.h kh1_vu1_fogseen) */
+typedef struct { f32 lo, hi; u32 n; } KH1Vu1FogSeen;
+extern KH1Vu1FogSeen kh1_vu1_fogseen[10];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
 /* 2026-10-31: P13 (renderer B's skinned models) too (1, the default; natp13=0 / KH1_HOST_NATP13=0); the vertices it

@@ -364,6 +364,114 @@ static u32 run_mode(int mode, int rooms) {
     return ev_hash;
 }
 
+/* 2026-11-10: nd0_box_side against each of a box's 8 corners placed one by one, and nd0_verts_side against its points one
+ * by one, on random clip matrices: 1 / -1 only when every corner is in front / behind, and never wrong */
+static u32 near_check(void) {
+    u32 it, bad = 0, n1 = 0, nm1 = 0, n0 = 0;
+    rs = 4242;
+    for (it = 0; it < 20000; it++) {
+        f32 cm[4][4], bx[6], p[8][4];
+        u32 k, j, c, in = 0;
+        int sb, sv;
+        for (k = 0; k < 4; k++)
+            for (j = 0; j < 4; j++) cm[k][j] = (f32)((s32)(rnd() % 2001) - 1000) / 250.0f;
+        for (k = 0; k < 3; k++) {
+            f32 a = (f32)((s32)(rnd() % 2001) - 1000) / 100.0f, b = a + (f32)(rnd() % 1000) / (it & 1 ? 1000.0f : 10.0f);
+            bx[k] = a;
+            bx[3 + k] = b;
+        }
+        for (c = 0; c < 8; c++) {
+            f32 x = bx[c & 1 ? 3 : 0], y = bx[c & 2 ? 4 : 1], z = bx[c & 4 ? 5 : 2], cz, cw;
+            union { f32 f; u32 u; } q;
+            cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+            cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+            in += cw > 0.0f && cz >= -cw;
+            q.f = x; p[c][0] = q.f;
+            q.f = y; p[c][1] = q.f;
+            q.f = z; p[c][2] = q.f;
+            p[c][3] = 1.0f;
+        }
+        sb = nd0_box_side(bx, (const f32(*)[4])cm);
+        sv = nd0_verts_side((const u32 *)p, 8, 4, (const f32(*)[4])cm);
+        if (sv != (in == 8 ? 1 : !in ? -1 : 0)) bad++;
+        if ((sb == 1 && in != 8) || (sb == -1 && in)) bad++; /* (the box may say 0 for corners all on one side: rounding) */
+        n1 += sb == 1;
+        nm1 += sb == -1;
+        n0 += !sb;
+    }
+    printf("vu1chain_test: near plane: 20000 boxes, %u in front, %u behind, %u across or unsure; %u wrong\n", n1, nm1, n0, bad);
+    { /* nd0_clip on random strips: every triangle with a vertex behind the plane left out of the strip, each new record's
+       * vertices in front of it (to rounding), the strip's other flags and the matrix kept */
+        static u32 ob[ND_QW][4];
+        u32 clipped = 0, tris = 0;
+        for (it = 0; it < 5000; it++) {
+            f32 cm[4][4];
+            u32 nv = 3 + rnd() % 30, j, k, n, rq, r, sv[64];
+            int any = 0;
+            for (k = 0; k < 4; k++)
+                for (j = 0; j < 4; j++) cm[k][j] = (f32)((s32)(rnd() % 2001) - 1000) / 250.0f;
+            memset(ob, 0, sizeof ob);
+            ob[0][0] = KH1_NAT_MAGIC;
+            ob[0][1] = ob[0][2] = 1;
+            ob[2][0] = 0x8000 | nv;
+            ob[2][1] = 0x12345678;
+            ob[2][2] = nv;
+            for (j = 0; j < nv; j++) {
+                union { f32 f; u32 u; } q;
+                for (k = 0; k < 3; k++) {
+                    q.f = (f32)((s32)(rnd() % 2001) - 1000) / 100.0f;
+                    ob[3 + 2 * j][k] = q.u;
+                }
+                ob[3 + 2 * j][3] = sv[j] = rnd() % 4 == 0 ? 0 : (rnd() & 1 ? 0x80000020u : 0x20u) | (rnd() % 3 == 0 ? 0 : 1);
+                ob[4 + 2 * j][0] = ob[4 + 2 * j][1] = 0;
+                ob[4 + 2 * j][2] = 0x3F800000u;
+                ob[4 + 2 * j][3] = rnd2();
+            }
+            rq = 3 + 2 * nv;
+            for (k = 0; k < 4; k++) ob[rq + k][0] = ob[rq + k][1] = ob[rq + k][2] = ob[rq + k][3] = 0xC0DE0000u + k;
+            ob[0][3] = rq - 2;
+            nd0_p4 = 0;
+            n = nd0_clip(ob, rq + 4, (const f32(*)[4])cm);
+            if (!n) { bad++; continue; }
+            for (k = 0; k < 4; k++) bad += ob[n - 4 + k][0] != 0xC0DE0000u + k;
+            for (j = 2; j < nv; j++) { /* the strip: flags cleared exactly where a vertex is behind */
+                u32 o = 0, t;
+                for (t = 0; t < 3; t++) {
+                    const u32 *p = ob[3 + 2 * (j - 2 + t)];
+                    union { u32 u; f32 f; } x, y, z;
+                    f32 cz, cw;
+                    x.u = p[0]; y.u = p[1]; z.u = p[2];
+                    cz = ((cm[0][2] * x.f + cm[1][2] * y.f) + cm[2][2] * z.f) + cm[3][2];
+                    cw = ((cm[0][3] * x.f + cm[1][3] * y.f) + cm[2][3] * z.f) + cm[3][3];
+                    o |= !(cw > 0.0f) || cz < -cw;
+                }
+                if ((ob[3 + 2 * j][3] & 0xFFFF) != (o ? 0 : sv[j] & 0xFFFF)) bad++;
+                any |= o && (sv[j] & 0xFFFF);
+            }
+            for (r = 1, k = rq; k < n - 4; k += 7, r++) { /* each new record: 3 vertices in front, the flag on the third */
+                u32 t;
+                if (ob[k][2] != 3 || ob[k][0] != ob[2][0] || ob[k][1] != ob[2][1]) bad++;
+                for (t = 0; t < 3; t++) {
+                    const u32 *p = ob[k + 1 + 2 * t];
+                    union { u32 u; f32 f; } x, y, z;
+                    f32 cz, cw;
+                    x.u = p[0]; y.u = p[1]; z.u = p[2];
+                    cz = ((cm[0][2] * x.f + cm[1][2] * y.f) + cm[2][2] * z.f) + cm[3][2];
+                    cw = ((cm[0][3] * x.f + cm[1][3] * y.f) + cm[2][3] * z.f) + cm[3][3];
+                    if (cz + cw < -1e-3f * (1.0f + (cw < 0.0f ? -cw : cw))) bad++;
+                    if ((t < 2 && p[3]) || ob[k + 2 + 2 * t][2] != 0x3F800000u) bad++;
+                }
+                tris++;
+            }
+            if (ob[0][1] != r || ob[0][3] != n - 6) bad++;
+            clipped += any;
+        }
+        printf("vu1chain_test: nd0_clip: 5000 strips, %u with a triangle across or behind, %u triangles made; %u wrong in all\n",
+               clipped, tris, bad);
+    }
+    return bad;
+}
+
 int main(void) {
     static u32 m0[DATA_QW][4];
     u32 h0, h, pass, fails = 0, poisoned = 0;
@@ -372,6 +480,11 @@ int main(void) {
     kh1_vu1_draw_room = room_rec;
     kh1_vu1_draw_take = take;
     kh1_natvb = 0; /* the natchain passes below compare payloads byte for byte */
+    /* 2026-11-10 (natp0near, vu1_draw.h nd0_*): the made-up batches' positions and matrices are random, so most would be
+     * across or behind the near plane and go to the program or be dropped; the passes here are about natchain and natvbmap,
+     * so the placing is off for them and checked on its own first */
+    fails += near_check();
+    kh1_vu1_nd0_near = 0;
     kh1_natvb_bytes = 16u << 20;
     kh1_natvb_mem = (u8 *)malloc(kh1_natvb_bytes);
     for (pass = 0; pass < 6; pass++) {
