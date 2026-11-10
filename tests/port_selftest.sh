@@ -392,6 +392,20 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   "$W/cmdbuf_test" > "$W/cmdbuf.log" || { grep -v '^kh1-host:' "$W/cmdbuf.log"; exit 1; }
   tail -n 1 "$W/cmdbuf.log"
+  # 0.0.96 (cmdbuf.c primbulk): the GS path's ops of many primitives, recorded one at a time and in bulk: the same frames
+  for b in 0 1; do
+    gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_PRIMBULK_DEFAULT=$b -I"$ROOT/include" -I"$ROOT/host/include" \
+        -o "$W/primbulk_test_$b" "$ROOT/tests/host/primbulk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+        "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+        "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+        "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+        "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+        "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+        "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
+    "$W/primbulk_test_$b" > "$W/primbulk_$b.log" || { grep -v '^kh1-host:' "$W/primbulk_$b.log"; exit 1; }
+  done
+  cmp -s <(grep hash "$W/primbulk_0.log") <(grep hash "$W/primbulk_1.log") || { echo "primbulk_test: primbulk 0 and 1 record different frames"; diff "$W/primbulk_0.log" "$W/primbulk_1.log"; exit 1; }
+  tail -n 1 "$W/primbulk_1.log"
   # the shaders as Cg source, read back and run against the models (renderer-spec 4.13 "Session 127")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/shadergen_test" \
       "$ROOT/tests/host/shadergen_test.c" "$ROOT/host/port/shadergen.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/fog.c" \

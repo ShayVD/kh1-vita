@@ -460,7 +460,10 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
  * (kh1_batch_steady): their vertices in one ring copy, the batch's counts once, no key, signature or event a
  * primitive.  The same commands, vertices and counts as kh1_cmd_prim one at a time (prim() for KH1_BEV_NEW below).
  * primbulk=0: one at a time.  primbulk_prims counts the primitives taken in bulk */
-int kh1_cmd_primbulk = 1;
+#ifndef KH1_PRIMBULK_DEFAULT /* (tests/port_selftest.sh builds the recorder's tests with 0 and 1 and compares) */
+#define KH1_PRIMBULK_DEFAULT 1
+#endif
+int kh1_cmd_primbulk = KH1_PRIMBULK_DEFAULT;
 u32 kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts;
 int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p) {
     const KH1Cmd *c;
