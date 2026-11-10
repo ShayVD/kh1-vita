@@ -11,8 +11,9 @@ below are not a promise of current performance.
 
 [0.0.78](b3870-mac-projection-0.0.78.md) adds 28 path counters and four
 MAC-producing projection kernels after packed-vertex paths were observed in
-the local replay. Hardware coverage and FPS results for the user's heavy
-view remain to be measured.
+the local replay. The [hardware follow-up](destiny-islands-heavy-view-0.0.78.md)
+confirms native execution without scalar fallback, with approximately
+10.29 FPS remaining. Recording, batching and submission are the next targets.
 
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and
