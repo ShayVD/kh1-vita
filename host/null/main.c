@@ -429,6 +429,28 @@ static void host_clock_report(void) {
             printf("kh1-host: texcheck: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tc_n, kh1_pipes_tc_texels, kh1_pipes_tc_bad);
     }
+    { /* 2026-11-10 (stage 4): uploads bound to their source (gsmem.c texsrc), the texture cache's source path, check mode */
+        extern u32 kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad, kh1_dma_img_src, kh1_dma_img_src_qw;
+        extern u32 kh1_dma_img_src_us, kh1_dma_img_us, kh1_dma_img_qw, kh1_dma_img_kb_us, kh1_dma_img_same_us;
+        extern volatile u32 kh1_gsq_us_busy;
+        extern int kh1_gsmem_texsrc;
+        extern u32 kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_blocks, kh1_gsmem_src_stored, kh1_gsmem_src_moved;
+        extern u32 kh1_gsmem_src_reused, kh1_gsmem_src_reads;
+        printf("kh1-host: texsrc=%d: %u uploads bound to their source (%u qwords, %u blocks), %u the same binding again; "
+               "%u blocks stored from a source when read, %u sources changed by then; %u bindings' blocks stored to free "
+               "their slot; %u textures decoded from a source\n", kh1_gsmem_texsrc, kh1_gsmem_src_binds + kh1_gsmem_src_repeats,
+               kh1_dma_img_src_qw, kh1_gsmem_src_blocks, kh1_gsmem_src_repeats, kh1_gsmem_src_stored, kh1_gsmem_src_moved,
+               kh1_gsmem_src_reused, kh1_gsmem_src_reads);
+        if (kh1_gsmem_texsrc == 2)
+            printf("kh1-host: texsrc check: %u textures checked (%u texels), %u differ from GS memory's decode\n",
+                   kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad);
+        extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
+        printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
+               "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",
+               kh1_gsq_us_busy / 1000, kh1_dma_img_qw,
+               kh1_dma_img_us / 1000, kh1_dma_img_src_us / 1000, kh1_dma_img_kb_us / 1000, kh1_dma_img_same_us / 1000,
+               kh1_pipes_tex_us / 1000, kh1_pipes_clut_us / 1000, kh1_gsmem_src_put_us / 1000);
+    }
     { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
         extern int kh1_gsmem_biggen;
         extern u32 kh1_gsmem_part_pages, kh1_gsmem_part_skipped;
@@ -445,7 +467,11 @@ static void host_clock_report(void) {
             printf("kh1-host: texver=%d: %u cache lookups, %u stamp hits, %u version hits, %u signature hits (%u checked "
                    "wrong), %u raw hits, %u hashed hits, %u decodes, %u targets; %u blocks hashed at a lookup\n",
                    kh1_pipes_texver, c->draws, c->stamp_hits, c->ver_hits, c->sig_hits, c->ver_bad, c->raw_hits,
-                   c->hash_hits - c->ver_hits - c->sig_hits - c->raw_hits, c->decodes, c->targets, kh1_gsmem_sig_lazy());
+                   c->hash_hits - c->ver_hits - c->sig_hits - c->raw_hits - c->src_hits, c->decodes, c->targets,
+                   kh1_gsmem_sig_lazy());
+        if (c && c->draws)
+            printf("kh1-host: texsrc: %u cache lookups answered by a source's entry, %u decoded from a source\n",
+                   c->src_hits, c->src_decodes);
     }
 }
 #include "gsregs.h"
@@ -933,6 +959,7 @@ int main(int argc, char **argv) {
             kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));
         }
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
+        if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
         if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
             extern int kh1_pipes_texcheck;
             kh1_pipes_texcheck = atoi(getenv("KH1_HOST_TEXCHECK"));

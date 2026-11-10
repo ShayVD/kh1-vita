@@ -71,6 +71,10 @@ static void lz_range(u32 b0, u32 b1);
 static void lz_all(void);
 static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h);
 #define LZ_BLOCK(b) do { if (lz_n) lz_block((b) & 16383); } while (0)
+/* 2026-11-10 (stage 4, texsrc): blocks whose bytes wait in their source (an upload bound to it, sb_put stores them);
+ * they share lz_list and every lz_* hook with the kept blocks above.  A block waits one way at most */
+static u16 sb_of[16384];
+static void sb_put(u32 b);
 static u16 clut[512];
 /* session 147c: the kept entries (clut_kept) the last load wrote into the CLUT buffer and how (CPSM, 8-bit, CSA): a
  * load that finds the same entries kept and loads them the same way would store what the buffer already holds */
@@ -149,6 +153,7 @@ void kh1_gsmem_reset(void) {
     memset(blk_hok, 0, sizeof blk_hok);
     memset(lz_s, 0, sizeof lz_s); /* 2026-11-07: no kept block waits to be copied into the cleared memory */
     lz_n = 0;
+    kh1_gsmem_src_reset(); /* 2026-11-10: nor a source-bound one */
     ver_now++;
     memset(&st, 0, sizeof st);
     memset(&trx, 0, sizeof trx);
@@ -1168,6 +1173,7 @@ static u32 kb_seen[KB_SEEN];
 
 /* 2026-11-07: the waiting kept blocks (lz_s) copied in: one, those in [b0, b1), all */
 static void lz_block(u32 b) {
+    if (sb_of[b]) sb_put(b); /* 2026-11-10: texsrc */
     if (lz_s[b]) {
         memcpy(vm + b * 256, kb_pool[lz_s[b] - 1], 256);
         lz_s[b] = 0;
@@ -1189,6 +1195,7 @@ static void lz_all(void) {
 void kh1_gsmem_lz_off(void) {
     if (lz_n) lz_all();
     kh1_gsmem_kblazy = 0;
+    kh1_gsmem_texsrc = 0; /* 2026-11-10: nor an upload bound to its source */
 }
 /* the blocks of the pages a rectangle's corners lie between (a rectangle's pages are among those: pages go row by
  * row); all of them when that is more than 64 pages or a PSM the model has not */
@@ -1465,6 +1472,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes) {
     if (lazy && lz_n + kb_e[e].n > 16384) lz_all();
     for (i = 0; i < kb_e[e].n; i++) {
         u32 s = kb_e[e].first + i, b = kb_b[s], pg = b >> 5 & 511, ch;
+        if (sb_of[b]) sb_put(b); /* 2026-11-10: texsrc: the bytes it compares with are memory's */
         if (lazy) {
             /* 2026-11-07 (kblazy=1): everything as the copy below leaves it but the bytes, which wait in lz_s
              * until something reads or stores them.  Changed as kb_put finds it: by the hashes when the block's is
@@ -1472,7 +1480,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes) {
             if (blk_hok[b]) ch = blk_h0[b] != kb_bh[s][0] || blk_h1[b] != kb_bh[s][1];
             else ch = !kh1_bytes_same(lz_s[b] ? kb_pool[lz_s[b] - 1] : vm + b * 256, kb_pool[s], 256);
             if (ch) {
-                if (!lz_s[b]) lz_list[lz_n++] = (u16)b;
+                if (!lz_s[b]) lz_list[lz_n++] = (u16)b; /* (sb_of[b] is 0 here) */
                 lz_s[b] = (u16)(s + 1);
                 kh1_gsmem_lz_blocks++;
                 page_seq[pg] = seq;
@@ -1530,6 +1538,279 @@ static void kb_apply(int e, const u32 *hs, u32 bytes) {
     at_key[k].stamp = seq;
     seq++;
     trx.key = -1;
+}
+
+/* ---- 2026-11-10 (docs/native-plan.md "Stage 4: textures from the source"; config texsrc=, host KH1_HOST_TEXSRC) ----
+ * Renderer B uploads its models' textures every frame, each a whole IMAGE packet straight from the model's data in
+ * main memory (dmawalk.c's gifref blocks), mostly through the same few slots (A, B, A).  With texsrc=1 such an upload
+ * of whole blocks (kb_ok: CT32 / Z32 8 x 8, T8 16 x 16, T4 32 x 16) is bound to its source instead of stored or
+ * compared: each block takes the stamp, version and drawn bits a store that changed it leaves, and its bytes wait in
+ * the source (sb_of[b]: 1 + the binding; sb_xy[b]: the block's top left pixel in the rectangle) beside kblazy's kept
+ * blocks in lz_list, so every lz_* hook (whatever reads or stores the block's bytes, the frame copy included) stores
+ * it from the source first (sb_put).  The same rectangle from the same source again, every block still waiting and
+ * the source's sample (imgtrust's) the same, changes nothing.  The texture cache asks kh1_gsmem_tex_src for a
+ * texture that is exactly a binding's rectangle with all its blocks waiting: the key is the source's address, size
+ * and sample, and kh1_gsmem_tex_src_read decodes it from the source, so neither the upload nor the lookup reads or
+ * writes GS memory.  A source is the game's own data (gifref's rule: a model's texture bytes change only when a load
+ * replaces them); a waiting block's source sampled again when it is stored is counted when it differs (src_moved).
+ * texsrc=2 is the check mode: every upload stored as before and then noted as a binding whose blocks stop waiting
+ * when anything would have stored them (sb_put does nothing then), and pipes.c compares every texture a binding
+ * answers, decoded from its source, with GS memory's decode */
+int kh1_gsmem_texsrc;
+u32 kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_blocks, kh1_gsmem_src_stored, kh1_gsmem_src_moved;
+u32 kh1_gsmem_src_reused, kh1_gsmem_src_reads;
+/* the stores from a source (sb_put) timed one in 16 on kh1_vu1_clock when it is set, x16: microseconds */
+u32 kh1_gsmem_src_put_us;
+extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
+#define SB_N 2048u
+#define SB_H 1024u
+static struct {
+    const u8 *src;
+    u32 bytes, psm, bp, bw, x0, y0, w, h, n, own, ts, chk, sampled, bver, boff;
+} sbd[SB_N];
+/* each binding's blocks in order (sb_blk from boff, n of them), while the ring has not gone round past them */
+#define SB_BLK (1u << 16)
+static u16 sb_blk[SB_BLK];
+static u32 sb_bpos;
+static u32 sb_xy[16384];
+static u16 sb_h[SB_H]; /* by BITBLTBUF's DBP, DPSM and DBW: 1 + the newest binding */
+static u32 sb_next;
+static struct { u32 ok, psm, bp, bw, x0, y0, w, h; const u32 *at; } sb_up; /* check mode: the upload noted */
+static u32 sb_key(u32 bp, u32 psm, u32 bw) { return (bp * 2654435761u ^ psm * 0x9E3779B1u ^ bw * 0x85EBCA77u) >> 22; }
+
+void kh1_gsmem_src_reset(void) {
+    memset(sb_of, 0, sizeof sb_of);
+    memset(sb_h, 0, sizeof sb_h);
+    memset(sbd, 0, sizeof sbd);
+    sb_up.ok = 0;
+}
+
+/* block b's bytes from its binding's source (check mode: they are in memory already); its hash as band_* leave it,
+ * its page for the next frame copy.  Stamps and versions were moved when it was bound */
+static void sb_put(u32 b) {
+    u32 i = sb_of[b] - 1u, x = sb_xy[b] & 0xFFFF, y = sb_xy[b] >> 16, t0 = 0;
+    sb_of[b] = 0;
+    sbd[i].own--;
+    if (sbd[i].chk) return;
+    if (!(kh1_gsmem_src_stored & 15) && &kh1_vu1_clock && kh1_vu1_clock) t0 = kh1_vu1_clock();
+    if (!sbd[i].sampled) { /* the source as it was bound? (once a binding) */
+        sbd[i].sampled = 1;
+        if (trust_sample(sbd[i].src, sbd[i].bytes) != sbd[i].ts) kh1_gsmem_src_moved++;
+    }
+    switch (sbd[i].psm) {
+    case KH1_PSMT8: band_t8(b << 8, sbd[i].src + y * sbd[i].w + x, sbd[i].w); break;
+    case KH1_PSMT4: band_t4(b << 8, sbd[i].src + (y * sbd[i].w + x) / 2, sbd[i].w / 2); break;
+    default: band_c32(b << 6, (const u32 *)(const void *)sbd[i].src + y * sbd[i].w + x, sbd[i].w); break;
+    }
+    bh_keep(b, band_h);
+    dirty_pg[b >> 5 & 511] = 1;
+    if (t0) kh1_gsmem_src_put_us += (kh1_vu1_clock() - t0) * 16;
+    kh1_gsmem_src_stored++;
+}
+
+/* binding i's waiting blocks stored (its slot is wanted again) */
+static void sb_drop(u32 i) {
+    u32 j;
+    for (j = 0; j < lz_n && sbd[i].own; j++)
+        if (sb_of[lz_list[j]] == i + 1) sb_put(lz_list[j]);
+    sbd[i].own = 0;
+}
+
+/* the upload in progress (src, bytes) can be bound: whole IMAGE data of whole blocks, word aligned, a PSM band_*
+ * stores */
+static int sb_ok(const void *src, u32 bytes) {
+    if (!trx.active || trx.key < 0 || trx.ai || trx.nacc || flat_raw || only_on || ((unsigned long)src & 3) || !fast_on)
+        return 0;
+    if (band_ok < 0) band_init();
+    if (!band_ok || (trx.psm == KH1_PSMT4 && (!t4_ok || !kh1_gsmem_t4band))) return 0;
+    return kb_ok(bytes);
+}
+
+/* the binding of (src, bytes) over the rectangle sb_up names; chk: the check mode's (the upload already stored) */
+static void sb_bind(const void *src, u32 bytes, int chk) {
+    u32 lg = kb_lg(sb_up.psm), bw = blk_w(sb_up.psm), bh = blk_h(sb_up.psm), bx, by, i, moved = 0;
+    if (lz_n + sb_up.w / bw * (sb_up.h / bh) > 16384) lz_all();
+    i = sb_next++ % SB_N;
+    if (sbd[i].own) {
+        sb_drop(i);
+        kh1_gsmem_src_reused++;
+    }
+    sbd[i].src = (const u8 *)src;
+    sbd[i].bytes = bytes;
+    sbd[i].psm = sb_up.psm; sbd[i].bp = sb_up.bp; sbd[i].bw = sb_up.bw;
+    sbd[i].x0 = sb_up.x0; sbd[i].y0 = sb_up.y0; sbd[i].w = sb_up.w; sbd[i].h = sb_up.h;
+    sbd[i].n = sbd[i].own = sb_up.w / bw * (sb_up.h / bh);
+    sbd[i].ts = trust_sample(src, bytes);
+    sbd[i].chk = (u32)chk;
+    sbd[i].sampled = 0;
+    sb_h[sb_key(sb_up.bp, sb_up.psm, sb_up.bw)] = (u16)(i + 1);
+    sbd[i].boff = sb_bpos;
+    for (by = 0; by < sb_up.h; by += bh)
+        for (bx = 0; bx < sb_up.w; bx += bw) {
+            u32 b = sb_up.at[by * sb_up.w + bx] >> lg & 16383, pg = b >> 5 & 511;
+            sb_blk[sb_bpos++ & (SB_BLK - 1)] = (u16)b;
+            if (sb_of[b]) sbd[sb_of[b] - 1].own--; /* the earlier binding's block, overwritten whole */
+            else if (!lz_s[b]) lz_list[lz_n++] = (u16)b;
+            sb_of[b] = (u16)(i + 1);
+            sb_xy[b] = bx | by << 16;
+            if (chk) continue; /* (a kept block waiting there holds the upload's bytes: it stays) */
+            lz_s[b] = 0; /* (a kept block's bytes waiting there: overwritten whole) */
+            page_seq[pg] = seq;
+            wr_pg[pg] = seq;
+            page_ver[pg] = blk_ver[b] = ver_now;
+            blk_hok[b] = 0;
+            if (page_drawn[pg]) page_drawn[pg] = 0;
+            moved = 1;
+        }
+    marks += moved;
+    if (!chk) sbd[i].bver = ver_now++; /* (every later store leaves a newer version: sb_valid) */
+    kh1_gsmem_src_binds++;
+    kh1_gsmem_src_blocks += sbd[i].n;
+}
+
+/* the upload's position, counts and at_key entry as a whole upload leaves them (kb_apply's) */
+static void sb_done(u32 bytes) {
+    u32 k = (u32)trx.key;
+    st.pixels += trx.w * trx.h;
+    if (trx.log) trx.log->pixels += trx.w * trx.h;
+    trx.ai = trx.w * trx.h;
+    trx.active = 0;
+    trx.x = trx.x0;
+    trx.y = trx.y0 + trx.h;
+    at_key[k].dlen = 0; /* (no bytes known for kh1_gsmem_image_same: the next upload there is bound or stored) */
+    at_key[k].nob = 0;
+    at_key[k].hk = 0;
+    at_key[k].ghok = 0;
+    at_key[k].tok = 0;
+    at_key[k].gen = 0;
+    at_key[k].stamp = seq;
+    seq++;
+    trx.key = -1;
+    (void)bytes;
+}
+
+/* binding i still holds its rectangle: every block waiting in its source, or (texsrc=1) stored from there and not
+ * since (its version still the binding's: sb_bind moves ver_now past it, so any later store leaves a newer one).
+ * at: the rectangle's addresses (trx.at), or 0 to find each block's */
+static int sb_valid(u32 i, const u32 *at) {
+    u32 lg = kb_lg(sbd[i].psm), bw = blk_w(sbd[i].psm), bh = blk_h(sbd[i].psm), bx, by, b;
+    if (sbd[i].own == sbd[i].n) return sbd[i].n != 0;
+    if (sbd[i].chk || !sbd[i].n) return 0;
+    if (sb_bpos - sbd[i].boff <= SB_BLK - sbd[i].n) { /* its block list */
+        const u32 o = sbd[i].boff;
+        for (bx = 0; bx < sbd[i].n; bx++) {
+            b = sb_blk[(o + bx) & (SB_BLK - 1)];
+            if ((sb_of[b] && sb_of[b] != i + 1) || blk_ver[b] != sbd[i].bver) return 0;
+        }
+        return 1;
+    }
+    for (by = 0; by < sbd[i].h; by += bh)
+        for (bx = 0; bx < sbd[i].w; bx += bw) {
+            b = (at ? at[by * sbd[i].w + bx] : kh1_gsmem_addr(sbd[i].psm, sbd[i].bp, sbd[i].bw, sbd[i].x0 + bx, sbd[i].y0 + by))
+                >> lg & 16383;
+            if ((sb_of[b] && sb_of[b] != i + 1) || blk_ver[b] != sbd[i].bver) return 0;
+        }
+    return 1;
+}
+
+/* gsmem.h: texsrc=1, the upload in progress (its IMAGE data whole at src, bytes long, the game's own memory) bound to
+ * its source: 1 when done so (nothing to store), 0 to upload it as before */
+int kh1_gsmem_image_src(const void *src, u32 bytes) {
+    u32 k;
+    if (kh1_gsmem_texsrc != 1 || !sb_ok(src, bytes)) return 0;
+    sb_up.psm = trx.psm; sb_up.bp = trx.bp; sb_up.bw = trx.bw;
+    sb_up.x0 = trx.x0; sb_up.y0 = trx.y0; sb_up.w = trx.w; sb_up.h = trx.h;
+    sb_up.at = trx.at;
+    k = sb_h[sb_key(trx.bp, trx.psm, trx.bw)];
+    if (k) { /* the newest binding there again: the same source over the same rectangle, all of it still waiting */
+        const u32 i = k - 1;
+        if (sbd[i].src == (const u8 *)src && sbd[i].bytes == bytes && !sbd[i].chk &&
+            sbd[i].psm == trx.psm && sbd[i].bp == trx.bp && sbd[i].bw == trx.bw && sbd[i].x0 == trx.x0 &&
+            sbd[i].y0 == trx.y0 && sbd[i].w == trx.w && sbd[i].h == trx.h && sb_valid(i, trx.at) &&
+            trust_sample(src, bytes) == sbd[i].ts) {
+            /* (a page a draw marked since: bound again below, as a store clears the marks) */
+            u32 lg = kb_lg(trx.psm), bw = blk_w(trx.psm), bh = blk_h(trx.psm), bx, by, drawn = 0;
+            for (by = 0; by < trx.h && !drawn; by += bh)
+                for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
+            if (!drawn) {
+                kh1_gsmem_src_repeats++;
+                sb_done(bytes);
+                return 1;
+            }
+        }
+    }
+    seq++; /* the upload's one piece (kh1_gsmem_image's) */
+    sb_bind(src, bytes, 0);
+    sb_done(bytes);
+    return 1;
+}
+
+/* texsrc=2: whether the upload in progress could be bound (noted for kh1_gsmem_src_after, once it is stored) */
+int kh1_gsmem_src_note(const void *src, u32 bytes) {
+    sb_up.ok = kh1_gsmem_texsrc == 2 && sb_ok(src, bytes);
+    if (!sb_up.ok) return 0;
+    sb_up.psm = trx.psm; sb_up.bp = trx.bp; sb_up.bw = trx.bw;
+    sb_up.x0 = trx.x0; sb_up.y0 = trx.y0; sb_up.w = trx.w; sb_up.h = trx.h;
+    sb_up.at = trx.at;
+    return 1;
+}
+void kh1_gsmem_src_after(const void *src, u32 bytes) {
+    if (!sb_up.ok || trx.active) return; /* (stored whole: the rectangle holds the source's bytes) */
+    sb_up.ok = 0;
+    sb_bind(src, bytes, 1);
+}
+
+/* the binding TEX0 (lo, hi) is: its rectangle the texture's (at 0, 0, TW x TH), every block still waiting; -1 none */
+static int sb_tex(u32 lo, u32 hi) {
+    u32 psm = lo >> 20 & 63, bp = lo & 0x3FFF, bw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    u32 k = sb_h[sb_key(bp, psm, bw)], i;
+    if (!k || tw > 10 || th > 10) return -1;
+    i = k - 1;
+    if (!sbd[i].n || sbd[i].psm != psm || sbd[i].bp != bp || sbd[i].bw != bw || sbd[i].x0 || sbd[i].y0 ||
+        sbd[i].w != 1u << tw || sbd[i].h != 1u << th || !sb_valid(i, 0))
+        return -1;
+    return (int)i;
+}
+/* texcache.h's KH1TexSrc: TEX0 (lo, hi)'s source key (address, size, sample) when a binding is the texture */
+int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
+    int i = sb_tex(lo, hi);
+    if (i < 0) return 0;
+    key[0] = (u32)(unsigned long)sbd[i].src;
+    key[1] = sbd[i].bytes;
+    key[2] = sbd[i].ts;
+    return 1;
+}
+/* texcache.h's KH1TexSrcRead: its texels decoded from the source, as kh1_gsmem_read_rect gives GS memory's (the
+ * stored bits: CT32's word, T8 / T4's index).  -1 when no binding is the texture, when some of its blocks were stored
+ * since (the source is read only while every block still waits in it: the frame it was bound in, gifref's rule), or
+ * when the source's sample is not the binding's */
+int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out) {
+    int i = sb_tex(lo, hi);
+    u32 n, j;
+    const u8 *s;
+    if (i < 0 || sbd[i].own != sbd[i].n) return -1; /* (stored since: GS memory holds the bytes, the source may not) */
+    s = sbd[i].src;
+    n = sbd[i].w * sbd[i].h;
+    if (trust_sample(s, sbd[i].bytes) != sbd[i].ts) { /* (the source is not as it was bound: GS memory's then) */
+        kh1_gsmem_src_moved++;
+        return -1;
+    }
+    kh1_gsmem_src_reads++;
+    switch (sbd[i].psm) {
+    case KH1_PSMT8:
+        for (j = 0; j < n; j++) out[j] = s[j];
+        break;
+    case KH1_PSMT4:
+        for (j = 0; j < n; j += 2) {
+            out[j] = s[j / 2] & 15;
+            out[j + 1] = s[j / 2] >> 4;
+        }
+        break;
+    default:
+        memcpy(out, s, n * 4);
+        break;
+    }
+    return 0;
 }
 
 /* each block of the band from at on starts a block (2^lg units) and ends in it (b x bh pixels a block) */

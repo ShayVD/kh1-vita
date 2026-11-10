@@ -1275,6 +1275,97 @@ The upload half of retiring the GS memory model (the third current step starts t
 - **Tested by**: gxmcheck pictures with `gsstore=lazy` and `gsstore=all` identical over the Dive and the menus;
   a debug mode that does both and compares every texture the GPU reads against gsmem's decode.
 
+### Stage 4, first part: renderer B's uploads bound to their source (2026-11-10, config.txt `texsrc=`, host `KH1_HOST_TEXSRC`)
+
+Built on ggdrn's feat/NEON_WORKER_GS (0.0.68) and aimed at item 2 of its hardware-level plan: renderer B's
+per-frame texture uploads (func_0015ff78, ~2.6 M image qwords a 2 s window on the Vita, ~463 ms of w_block, ~240 ms
+of it comparing bytes that did not change). Off by default (`texsrc=0`); the VPK is 0.0.921 (0.0.92: the same without the block lists and the store timer).
+
+**What the uploads are.** func_0015ff78's GIF sends reach the GS worker by reference (gifref, 0.0.46: w_block_ref
+hands the worker the address of the game's own texture data); each is a whole IMAGE packet, almost always a
+rectangle of whole blocks (CT32, T8, T4) streamed through a few slots (A, B, A ...). Before, every one went through
+kh1_gsmem_image_same (imgtrust's sample, else the whole hash or compare), then kept blocks (kb_try / kb_apply, the
+bytes waiting under kblazy), and every texture lookup after it missed its stamp and was found again by the blocks'
+hashes. On the host's Dive (title to 11,600) imgtrust took 120,623 uploads by sample and checked 457,336 whole.
+
+**texsrc=1** (gsmem.c `kh1_gsmem_image_src`, dmawalk.c img_piece for w_block_ref's blocks only):
+- **The upload is bound, not stored or compared.** Its blocks take the stamps, versions and drawn bits a store that
+  changed them would leave; their bytes wait in the source (`sb_of[b]`, in kblazy's `lz_list`). Every lz_* hook
+  (whatever reads or stores those bytes: CLUT loads, pixel / block / rectangle reads, raw words, signatures, local
+  copies, sprites, the frame copy for the GPU thread) stores the block from the source first (`sb_put`, through
+  band_*'s block stores, so the block's content hash comes for free). The same source over the same rectangle
+  again, every block still waiting or stored from it and untouched since (its version still the binding's), and the
+  source's sample the same, changes nothing at all (`the same binding again`).
+- **The texture cache keys such a texture by its source** (texcache.c, `KH1TexSrc` / `KH1TexSrcRead`): on a stamp
+  miss for a TEX0 that is exactly a binding's rectangle (at 0, 0, TW x TH, its DBW the TBW), the entry decoded from
+  that source (address, size, sample) is the answer, without the versions, signatures or GS memory; else the
+  texture is decoded from the source (only while every block still waits there: the frame it was bound in, gifref's
+  rule) and kept as any decode. Indexed textures stay indices with their palette from the CLUT as before, so the
+  CLUT cross-fades are still palette textures with a palette per frame.
+- **GS memory gets the bytes only when something reads it**: what reads GS memory back (a target read as a texture,
+  a local copy, the font in Z's top byte, a CLUT load from an uploaded region, the store path menu-bg-fix made read
+  GPU targets) goes through the same hooks. The frame copy for the GPU thread still takes every block (the GPU
+  thread's target uploads and loose textures read it), so a slot's last texture of the frame is stored once.
+- **Safety**: a source is the game's own data (gifref's rule: a model's texture bytes change only when a load
+  replaces them). A binding's source sampled again when its first block is stored, and before any decode from it,
+  counts `sources changed by then` (0 everywhere below); a decode from a changed source falls back to GS memory.
+
+**texsrc=2 is the check mode**: every upload stored as before, then noted as a binding whose blocks stop counting
+when anything would have stored them; each texture lookup that a binding answers decodes it from the source and
+compares it with gsmem's decode (pipes.c src_check; host `texsrc check:`, Vita `texsrc=` line's `check:`).
+
+**Checked on the host** (x86 `-m32` under qemu, `KH1_HOST_TRACE=2 GSQ=1 GPUQ=1 RECQ=1 VU1=1 NATIVE=1 WIDE=1 NATVB13=2
+CLOCK=1 GSQ_CHECK=250`):
+- **Check mode, 0 differences**: dive_en.txt (title, menus, the Dive to 11,600): 127,093 uploads bindable (5.0 M blocks),
+  54,864 textures (1.05 G texels) read from a binding, 0 differ; shop_en.txt (Traverse Town to 14,000): 24,399 uploads,
+  12,198 textures (799 M texels), 0 differ; di_start.txt (to the Dive's Destiny Islands room, 26,000 frames): 391,249 uploads, 180,974
+  textures (3.45 G texels), 0 differ. (At ~26,200 the host run stops in vu0r's vr_sd64 at eventse/dh_003, a store to a
+  pointer with the EE's uncached-mirror bit: the host side of 0.0.68's Vita fix; main's di_start run does the same.)
+- **GS digests the same**: texsrc=0 and 1 over dive_en.txt give the same state and memory digests at every 250th frame
+  (KH1_HOST_GSQ_CHECK), so GS memory ends up byte for byte the same once the waiting blocks are stored.
+- **tests/host/gsfast_test.c `src_test`**: texsrc 0, 1 and 2 over random streams through slots that share pages, with
+  draws, pixel writes and reads, block reads, CLUT loads, raw words, signatures, frame copies and rectangle decodes
+  between: the same answer at every read (texsrc=1: the stamps' moves left out), and every texture a binding answers
+  decodes from its source as GS memory reads it. Mutations caught: a wrong block offset, a wrong T4 decode, a missing
+  frame-copy page mark. Passes on arm64 NEON (macOS) and in the small-pool `lz` build.
+- **Vita3K** (0.0.92, dive_en.txt, `vu1=1 renderer=native wide=1`): texsrc=0 and 1 both reach 11,588; window captures
+  at ten frames from the title to the Dive's end show the same pictures (renderer B's characters at the weapon
+  choice, the Dive's rooms); texsrc=1's log: 127,511 uploads bound, 18,116 of them the same binding again, 0 sources
+  changed. (Vita3K's captures land a few frames apart, so they are compared by eye; picture hashes are the host's.)
+  0.0.921 with texsrc=1 to 6,000: the same, its uploads now mostly `the same binding again` (240 of 240 a window).
+
+**Host GS worker time** (the Dive, title to 11,600, same load, ms; qemu's times, not the A9's):
+
+| the Dive, title to 11,600 | texsrc=0 | texsrc=1 |
+|---|---|---|
+| GS worker busy (three pairs, each pair run side by side) | 587,554 / 512,333 / 186,375 | 592,754 / 518,875 / 186,167 |
+| image pieces (130 M qwords), last pair | 14,219 | **11,046** (-22 %) |
+| of them: bound / kept blocks / other same bytes | 0 / 3,506 / 10,433 | 1,779 / 3,158 / 5,889 |
+| texture lookups / CLUT loads | 6,981 / 5,361 | 6,094 / 5,115 |
+| blocks stored from a source when read (1.05 M blocks, sampled 1 in 16) | - | ~7,895 |
+| imgtrust: by sample / checked whole | 125,590 / 452,369 | 16,029 / 418,788 |
+| texture cache: signature hits / a source's entry / decodes | 67,281 / 0 / 260 | 19,955 / 47,767 / 260 (50 from a source) |
+
+So on the host the worker's time does not move: what binding takes off the uploads and the lookups (~4.3 s here)
+comes back in storing the waiting blocks (1.05 M of the 4.3 M bound, nearly all at the frame copy: each slot's last
+texture of the frame), which on x86 go through band_*'s plain C loops where kblazy copied kept blocks with memcpy
+(5.33 M copies before, 4.58 M after). The Vita's block stores are NEON (the hash in the same registers), and its
+cost was the other way round: the same-bytes checks are memory bound there (~33 MB a window, ~240-374 ms), which is
+what binding removes; so the host says the path is right and cheap per upload, not what the Vita gains.
+Remaining "other same bytes" with texsrc=1 are PATH2's streams (see below). The picture hashes
+(`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the display and 3D targets) are identical for texsrc=0 and 1 through frame
+5,749 (23 frames; the stand-in rasterises slowly; the runs go on).
+
+**Vita: not run yet** (the Vita is the user's today). To measure: 0.0.92 with `texsrc=0` then `texsrc=1`, the
+landscape and the Dive's map; the watchdog's `texsrc=` line (uploads bound, their KiB and ms, the same binding again,
+blocks stored when read, sources changed, check) beside `texblk=` (`other same bytes ... ms`), `imgtrust=` and
+`gs worker ops:` (w_block). One `texsrc=2` run should show `check: N textures, 0 differ`.
+
+**What is left of stage 4**: PATH2's texture streams (w_qwords, p2join: the Dive's map at 0x3600, ~18.8 s of the host
+run's remaining "other same bytes") come copied into the GS queue's ring, so they cannot be bound yet: the walker
+would hand them by reference as gifref does. gsimage.c's load paths (w_load, w_load_big) likewise. And the frame copy
+still stores a slot's last texture each frame: the GPU thread's target uploads could decode from the source too.
+
 ### Stage 5: renderer B's draws as native calls (no chain, no walk)
 
 The biggest structural step: the game's draw list hands its renderer B nodes to the native renderer directly.

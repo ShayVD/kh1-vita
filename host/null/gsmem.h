@@ -99,6 +99,23 @@ extern int kh1_gsmem_biggen;
 extern int kh1_gsmem_kblazy;
 extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
 void kh1_gsmem_lz_off(void);
+/* 2026-11-10 (docs/native-plan.md "Stage 4: textures from the source"): config texsrc=, host KH1_HOST_TEXSRC.  1: a whole
+ * IMAGE packet of whole blocks given by reference from the game's own memory (renderer B's texture streams) is bound to
+ * its source (kh1_gsmem_image_src): its blocks' bytes wait there until something reads or stores them, and the texture
+ * cache takes a texture that is exactly a binding from the source (kh1_gsmem_tex_src, _read).  2: check mode, the
+ * uploads stored as before (kh1_gsmem_src_note, the old path, kh1_gsmem_src_after) and every texture a binding answers
+ * compared with GS memory's decode (pipes.c).  0, the default: as before.  Counts: uploads bound, the same binding
+ * again, blocks bound, blocks stored from a source when read, sources found changed then, bindings whose waiting
+ * blocks were stored to free their slot, textures decoded from a source */
+extern int kh1_gsmem_texsrc;
+extern u32 kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_blocks, kh1_gsmem_src_stored, kh1_gsmem_src_moved;
+extern u32 kh1_gsmem_src_reused, kh1_gsmem_src_reads;
+void kh1_gsmem_src_reset(void);
+int kh1_gsmem_image_src(const void *src, u32 bytes);
+int kh1_gsmem_src_note(const void *src, u32 bytes);
+void kh1_gsmem_src_after(const void *src, u32 bytes);
+int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
+int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
 extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the
  * Vita's target uploads (host/vita/gxm.c) take the words an upload wrote, whatever its PSM */

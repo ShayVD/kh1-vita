@@ -230,6 +230,7 @@ static int up(int same, u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, con
  * textures' targets and whether their stamps moved since the last call (stamps are seq values, which the
  * skip's own bookkeeping moves differently) */
 static u32 stamp_was[64];
+static int sh_nostamp; /* 2026-11-10: src_test's texsrc=1 runs leave the stamps out */
 static u32 state_hash(void) {
     static const u32 ps[] = { KH1_PSMCT32, KH1_PSMCT24, KH1_PSMT8H, KH1_PSMT4HL, KH1_PSMT4HH, KH1_PSMT8 };
     static u32 all[1024 * 1024];
@@ -242,7 +243,7 @@ static u32 state_hash(void) {
     for (i = 0; i < 64; i++) {
         u32 lo = (i * 256) | 4u << 14 | ps[i % 6] << 20 | 8u << 26 | 2u << 30, hi = 1;
         u32 st0 = kh1_gsmem_tex_stamp(lo, hi);
-        h = (h ^ (st0 != stamp_was[i])) * 16777619u;
+        if (!sh_nostamp) h = (h ^ (st0 != stamp_was[i])) * 16777619u;
         stamp_was[i] = st0;
         h = (h ^ kh1_gsmem_tex_target(lo, hi)) * 16777619u;
     }
@@ -366,13 +367,156 @@ static void lz_test(int small) {
            kh1_gsmem_lz_blocks - lz0, kh1_gsmem_lz_copied - lc0, kh1_gsmem_kb_resets - r0);
 }
 
+/* 2026-11-10 (stage 4, gsmem.c texsrc): uploads bound to their source.  The same random ops as lz_test's (slots that
+ * share pages, mostly at 0, 0 so their textures are a binding; draws, pixel writes and reads, block reads, CLUT loads,
+ * raw words, signatures, frame copies, rectangle decodes), each upload from a source that never changes once given (a
+ * new byte makes a new source, gifref's rule): texsrc 0, 1 and 2 give the same answers at every read and the same
+ * pixels, marks and targets (stamps moved are left out for 1: a binding moves them whether or not a byte changed;
+ * 2 must match 0 exactly).  Every texture a binding answers decodes from its source to what GS memory then reads */
+static u8 sp_pool[192][128 * 64 * 4] __attribute__((aligned(16)));
+static int up_m(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, const u8 *b, u32 bytes) {
+    u32 done = 0, buf[64];
+    int note;
+    kh1_gsmem_trxdir(0, 0, psm << 24 | bw << 16 | bp, 0, x | y << 16, w, h);
+    if (kh1_gsmem_texsrc == 1 && kh1_gsmem_image_src(b, bytes)) return 2;
+    note = kh1_gsmem_texsrc == 2 && kh1_gsmem_src_note(b, bytes);
+    if (!kh1_gsmem_image_same(b, bytes)) {
+        while (done < bytes) {
+            u32 k = bytes - done < sizeof buf ? bytes - done : sizeof buf, i;
+            for (i = 0; i < (k + 3) / 4; i++) buf[i] = 0;
+            memcpy(buf, b + done, k);
+            kh1_gsmem_image(buf, (k + 3) / 4);
+            done += k;
+        }
+        kh1_gsmem_image_kept(b, bytes);
+    }
+    if (note) kh1_gsmem_src_after(b, bytes);
+    return 0;
+}
+static u32 lg2(u32 v) { u32 n = 0; while (1u << n < v) n++; return n; }
+static void src_test(void) {
+    static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
+    static u32 raw[3][64 * 1024], ta[128 * 128], tb[128 * 128];
+    u32 run, op, b0 = kh1_gsmem_src_binds, st0 = kh1_gsmem_src_stored, rp0 = kh1_gsmem_src_repeats, tex_seen = 0;
+    u32 chk_seen = 0, bad = 0;
+    for (run = 0; run < 12; run++) {
+        u32 hv[3][300], k, sl[3][7], cs[300];
+        for (k = 0; k < 3; k++) { /* psm, bp, bw, x, y, w, h: slots 0 and 1 share pages in most runs */
+            sl[k][0] = tps[R() % 4]; sl[k][1] = k == 1 && run % 3 ? sl[0][1] : (R() % 0x3000) & ~31u; sl[k][2] = 4;
+            sl[k][3] = R() % 4 ? 0 : 64; sl[k][4] = 0; sl[k][5] = 64 << R() % 2; sl[k][6] = 32 << R() % 2;
+            if (k == 1 && sl[1][1] == sl[0][1] && sl[0][3] == 0) sl[1][4] = 64; /* below slot 0 in the same pages */
+            if (k == 2) { sl[k][0] = KH1_PSMCT32; sl[k][5] = sl[k][6] = 16; sl[k][3] = 0; } /* a CLUT */
+        }
+        for (k = 0; k < 3; k++) {
+            u32 j, n, cur[40], next = 40;
+            rs = run * 7368787u + 11;
+            kh1_gsmem_texsrc = (int)k;
+            kh1_gsmem_reset();
+            kh1_gsmem_fast(1);
+            memset(stamp_was, 0, sizeof stamp_was);
+            sh_nostamp = 1;
+            state_hash();
+            for (j = 0; j < 40; j++) {
+                cur[j] = j;
+                for (n = 0; n < sizeof sp_pool[j]; n++) sp_pool[j][n] = (u8)R();
+            }
+            for (op = 0; op < 300; op++) {
+                u32 c = R() % 21, j = R() % 40, h = 0, *q = sl[j % 3 == 2 ? 2 : j & 1], psm = q[0];
+                u32 nb = psm == KH1_PSMT4 ? q[5] * q[6] / 2 : psm == KH1_PSMT8 ? q[5] * q[6] : q[5] * q[6] * 4;
+                u32 lo = q[1] | q[2] << 14 | q[0] << 20 | lg2(q[5]) << 26 | (lg2(q[6]) & 3) << 30, hi = lg2(q[6]) >> 2;
+                if (c < 9) {
+                    if (c < 7) j = (j & 7) | (j % 3 == 2 ? 2 : 0);
+                    up_m(psm, q[1], q[2], q[3], q[4], q[5], q[6], sp_pool[cur[j]], nb);
+                } else if (c < 10 && op % 2 == 0) { /* a stream through slot j & 1: A, B, A, ... */
+                    q = sl[j & 1];
+                    psm = q[0];
+                    nb = psm == KH1_PSMT4 ? q[5] * q[6] / 2 : psm == KH1_PSMT8 ? q[5] * q[6] : q[5] * q[6] * 4;
+                    for (n = 0; n < 12; n++) up_m(psm, q[1], q[2], q[3], q[4], q[5], q[6], sp_pool[cur[(n + op) % 40]], nb);
+                } else if (c < 10) {
+                    h = kh1_gsmem_read_pixel(psm, q[1], q[2], q[3], q[4]);
+                } else if (c < 11)
+                    kh1_gsmem_draw((q[1] >> 5) | q[2] << 16 | (R() % 2 ? 1u : 0) << 24, 0, (sl[R() % 2][1] >> 5) | 1u << 24,
+                                   0, (R() % 256) << 16, (R() % 128) << 16, R() % 2 ? 0x10000 : 0);
+                else if (c < 12) kh1_gsmem_write_pixel(psm, q[1], q[2], q[3] + R() % q[5], q[4] + R() % q[6], R());
+                else if (c < 13) { /* new bytes for its next upload: a new source (the old one stays as it was) */
+                    u32 f = next < 192 ? next++ : 40 + R() % 152, g = R() % nb;
+                    if (k && f >= 40 && next >= 192) kh1_gsmem_snap_take(); /* (a buffer given again: what waits in
+                                                                            * it stored first, as a load would) */
+                    if (f != cur[j]) {
+                        memcpy(sp_pool[f], sp_pool[cur[j]], sizeof sp_pool[f]);
+                        cur[j] = f;
+                    }
+                    sp_pool[f][g] ^= (u8)(1 + R() % 255);
+                } else if (c < 14) h = kh1_gsmem_read_pixel(psm, q[1], q[2], q[3] + R() % q[5], q[4] + R() % q[6]);
+                else if (c < 15) {
+                    u32 w[64], i;
+                    kh1_gsmem_read_block(q[1] + R() % 64, w);
+                    for (i = 0; i < 64; i++) h = (h ^ w[i]) * 16777619u;
+                } else if (c < 16) {
+                    u32 pal[256], i, cl = KH1_PSMT8 << 20 | 4u << 26 | 4u << 30, ch = 1u << 29 | sl[2][1] << 5;
+                    kh1_gsmem_tex0(cl, ch);
+                    n = (u32)kh1_gsmem_clut(cl, ch & ~(7u << 29), 0, 0, pal);
+                    for (i = 0; i < n; i++) h = (h ^ pal[i]) * 16777619u;
+                } else if (c < 17) {
+                    u32 i;
+                    n = kh1_gsmem_tex_raw(lo, hi, raw[k], 64 * 1024);
+                    for (i = 0; i < n; i++) h = (h ^ raw[k][i]) * 16777619u;
+                    h ^= (u32)kh1_gsmem_tex_raw_same(lo, hi, raw[k], n) << 31;
+                } else if (c < 18) {
+                    u32 sg[2] = { 0, 0 };
+                    if (kh1_gsmem_tex_sig(lo, hi, sg)) h = (h ^ sg[0] ^ sg[1] * 3) * 16777619u;
+                } else if (c < 19) {
+                    kh1_gsmem_snap_take();
+                    kh1_gsmem_snap_read_block(q[1] + R() % 64, raw[k]);
+                    for (n = 0; n < 64; n++) h = (h ^ raw[k][n]) * 16777619u;
+                } else { /* the slot's texture: from its source when a binding is it, then GS memory's decode */
+                    u32 key[3], w = q[5], hh = q[6], src = 0;
+                    if (kh1_gsmem_tex_src(lo, hi, key) && !kh1_gsmem_tex_src_read(lo, hi, ta)) {
+                        src = 1;
+                        if (k == 1) tex_seen++;
+                        else chk_seen++;
+                    }
+                    memset(tb, 0, sizeof tb);
+                    if (!kh1_gsmem_read_rect(psm, q[1], q[2], 0, 0, w, hh, tb, w)) {
+                        for (n = 0; n < w * hh; n++) h = (h ^ tb[n]) * 16777619u;
+                        if (src && memcmp(ta, tb, w * hh * 4)) {
+                            if (bad++ < 4) printf("gsfast_test: texsrc %u: run %u op %u: TEX0 %08x %08x: the source's texels differ from GS memory's\n", k, run, op, lo, hi);
+                        }
+                    }
+                }
+                if (op % 10 == 9 || op == 299) h ^= state_hash();
+                hv[k][op] = h;
+                cs[op] = c | psm << 8;
+            }
+        }
+        sh_nostamp = 0;
+        kh1_gsmem_texsrc = 0;
+        for (k = 1; k < 3; k++)
+            for (op = 0; op < 300; op++)
+                if (hv[0][op] != hv[k][op]) {
+                    printf("gsfast_test: texsrc %u: run %u differs after op %u (op kind %u, psm %x)\n", k, run, op,
+                           cs[op] & 255, cs[op] >> 8);
+                    fails++;
+                    break;
+                }
+    }
+    CHECK("texsrc: every texture from a source decodes as GS memory does", bad == 0);
+    CHECK("texsrc: uploads were bound", kh1_gsmem_src_binds - b0 > 500);
+    CHECK("texsrc: and stored from their source when read", kh1_gsmem_src_stored - st0 > 500);
+    CHECK("texsrc: textures were a binding", tex_seen > 20 && chk_seen > 20);
+    printf("gsfast_test: texsrc: %u uploads bound (%u the same again), %u blocks stored from a source, %u / %u textures "
+           "from a source (1 / 2)\n", kh1_gsmem_src_binds - b0, kh1_gsmem_src_repeats - rp0, kh1_gsmem_src_stored - st0,
+           tex_seen, chk_seen);
+}
+
 int main(int argc, char **argv) {
     u32 it, h0, h1, drawn = 0, x, y, hits = 0;
     KH1GsMemStats s0, s1;
     static u32 rect[256 * 256];
     if (argc > 1 && argv[1][0] == 'l' && argv[1][1] == 'z') { /* 2026-11-07: kblazy only, with a small kept pool */
         lz_test(1);
-        printf("gsfast_test: %s (lz: kept blocks copied when read)\n", fails ? "FAIL" : "PASS");
+        src_test();
+        printf("gsfast_test: %s (lz: kept blocks copied when read, texsrc)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }
     for (it = 0; it < (argc > 1 ? 0u : 600u); it++) {
@@ -665,6 +809,7 @@ int main(int argc, char **argv) {
                kh1_gsmem_bg_hits - h0v, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts - p0, kh1_gsmem_bg_keeps);
     }
     lz_test(0);
+    src_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
     {
