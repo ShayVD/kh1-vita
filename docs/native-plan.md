@@ -18,7 +18,14 @@ confirms native execution without scalar fallback, with approximately
 [0.0.79](primitive-preparation-0.0.79.md) begins that recording work by reusing
 primitive-conversion contexts and batch keys within queued operations, with
 a direct path for completed point/line/triangle lists. Submission order is
-preserved; hardware performance remains to be measured.
+preserved. Its [user-supplied hardware log](destiny-islands-heavy-view-0.0.79.md)
+confirms substantial path coverage and lower total recording time in a
+separate-session comparison, but no controlled or noticeable FPS gain.
+Submission remains approximately 36 ms per picture, so the next graphics focus
+is reducing backend draws, pass transitions and target upload/readback work.
+The game thread is already close to the graphics thread and becomes the next
+limit after that; its DMA-walk and broad remaining-game costs need narrower
+attribution before implementation.
 
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and

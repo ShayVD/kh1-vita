@@ -26,6 +26,7 @@ and the tools evaluated for this port.
 | MAC-producing projections and internal builder coverage | [0.0.78 implementation and validation](b3870-mac-projection-0.0.78.md) |
 | User-guided hardware test of the MAC projections | [0.0.78: native coverage confirmed, 10.287 FPS](destiny-islands-heavy-view-0.0.78.md) |
 | Reuse conversion context and batch keys while recording | [0.0.79 primitive preparation](primitive-preparation-0.0.79.md) |
+| User-supplied test of primitive preparation | [0.0.79: coverage confirmed, no controlled or noticeable FPS gain](destiny-islands-heavy-view-0.0.79.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

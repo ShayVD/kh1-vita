@@ -3,8 +3,10 @@
 The [0.0.78 heavy-view capture](destiny-islands-heavy-view-0.0.78.md) confirmed
 that native model projections execute, while presentation remains near 10 FPS.
 Recording and submission each take approximately 36–37 ms per picture. This
-iteration targets repeated CPU preparation in primitive recording. Hardware
-coverage and FPS results for 0.0.79 remain pending.
+iteration targets repeated CPU preparation in primitive recording. The
+[user-supplied hardware log review](destiny-islands-heavy-view-0.0.79.md)
+confirms that the path is active and reduces recorder-side work, but does not
+demonstrate a controlled or noticeable frame-rate gain.
 
 ## Repeated work found in the recorder
 
@@ -146,3 +148,18 @@ CRC, required files, SELF magic, title/version and SHA-256 checks pass; the
 archived ELF contains the new switch, statistics and prepared-key entry points.
 No profiler modules are bundled. Matching symbols and metadata are retained
 in `build/symbols/0.0.79/kh1.elf` and `build/reports/0.0.79.json`.
+
+## Hardware result
+
+The final 30.040 seconds of the supplied 0.0.79 log present 343 pictures
+(11.418 pictures/s). `primprep=1` directly handles 338,863 primitive lists and
+reuses 330,297 contexts and keys in that interval, so the hardware path is not
+disabled or unexercised. Recording is approximately 29.99 ms per picture,
+versus 36.17 ms in the separate 0.0.78 capture, while submission remains
+approximately 35.96 ms per picture. Because 0.0.79 also submits fewer draws and
+triangles in a separately positioned session, this is not a causal A/B speedup
+claim. The user's report of no noticeable improvement is consistent with the
+unchanged submission workload remaining large.
+
+The next focus is command submission, scene/pass transitions and target
+upload/readback work, not further primitive-preparation micro-optimization.
