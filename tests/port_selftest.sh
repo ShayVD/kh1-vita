@@ -222,7 +222,8 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         "$ROOT/tests/host/primprep_test.c" "$ROOT/host/port/primasm.c" "$ROOT/host/port/vertex.c" \
         "$ROOT/host/port/depth.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/target.c" -o "$W/primprep_arm"
     qemu-arm "$W/primprep_arm"
-    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off \
+        -ffunction-sections -fdata-sections -Wl,--gc-sections -mcpu=cortex-a9 -mfpu=neon \
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1neon_test" "$ROOT/tests/host/vu1neon_test.c" -lm
     qemu-arm "$W/vu1neon_test" 300000 > "$W/vu1neon.log" || { cat "$W/vu1neon.log"; exit 1; }
     tail -n 1 "$W/vu1neon.log"

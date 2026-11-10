@@ -27,6 +27,12 @@ The game thread is already close to the graphics thread and becomes the next
 limit after that; its DMA-walk and broad remaining-game costs need narrower
 attribution before implementation.
 
+The merge with the later mainline work is consolidated in the
+[0.0.94 integrated action plan](performance-action-plan-0.0.94.md). That plan
+separates route-specific features from the changes expected to execute in the
+heavy Destiny Islands view, and requires same-build grouped A/B plus one
+resolution diagnostic before choosing the next structural implementation.
+
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and
 the GS memory model's upload work cut). Every figure below is an estimate from the Vita logs and host counts
