@@ -1556,7 +1556,7 @@ static void kb_apply(int e, const u32 *hs, u32 bytes) {
  * texsrc=2 is the check mode: every upload stored as before and then noted as a binding whose blocks stop waiting
  * when anything would have stored them (sb_put does nothing then), and pipes.c compares every texture a binding
  * answers, decoded from its source, with GS memory's decode */
-int kh1_gsmem_texsrc;
+int kh1_gsmem_texsrc = 1; /* the default from 0.0.922 (the Vita A/B and check runs in native-plan.md) */
 u32 kh1_gsmem_src_binds, kh1_gsmem_src_repeats, kh1_gsmem_src_blocks, kh1_gsmem_src_stored, kh1_gsmem_src_moved;
 u32 kh1_gsmem_src_reused, kh1_gsmem_src_reads;
 /* the stores from a source (sb_put) timed one in 16 on kh1_vu1_clock when it is set, x16: microseconds */

@@ -490,7 +490,7 @@ static void src_test(void) {
             }
         }
         sh_nostamp = 0;
-        kh1_gsmem_texsrc = 0;
+        kh1_gsmem_texsrc = 1;
         for (k = 1; k < 3; k++)
             for (op = 0; op < 300; op++)
                 if (hv[0][op] != hv[k][op]) {

@@ -104,7 +104,7 @@ void kh1_gsmem_lz_off(void);
  * its source (kh1_gsmem_image_src): its blocks' bytes wait there until something reads or stores them, and the texture
  * cache takes a texture that is exactly a binding from the source (kh1_gsmem_tex_src, _read).  2: check mode, the
  * uploads stored as before (kh1_gsmem_src_note, the old path, kh1_gsmem_src_after) and every texture a binding answers
- * compared with GS memory's decode (pipes.c).  0, the default: as before.  Counts: uploads bound, the same binding
+ * compared with GS memory's decode (pipes.c).  1 is the default (0.0.922); 0: as before.  Counts: uploads bound, the same binding
  * again, blocks bound, blocks stored from a source when read, sources found changed then, bindings whose waiting
  * blocks were stored to free their slot, textures decoded from a source */
 extern int kh1_gsmem_texsrc;

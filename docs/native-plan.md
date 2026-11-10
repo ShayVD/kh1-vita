@@ -1279,7 +1279,8 @@ The upload half of retiring the GS memory model (the third current step starts t
 
 Built on ggdrn's feat/NEON_WORKER_GS (0.0.68) and aimed at item 2 of its hardware-level plan: renderer B's
 per-frame texture uploads (func_0015ff78, ~2.6 M image qwords a 2 s window on the Vita, ~463 ms of w_block, ~240 ms
-of it comparing bytes that did not change). Off by default (`texsrc=0`); the VPK is 0.0.921 (0.0.92: the same without the block lists and the store timer).
+of it comparing bytes that did not change). **On by default from 0.0.922** (`texsrc=1`; `texsrc=0` gives the old path back). 0.0.921 had it off by default and is the one
+measured below (0.0.92: the same without the block lists and the store timer).
 
 **What the uploads are.** func_0015ff78's GIF sends reach the GS worker by reference (gifref, 0.0.46: w_block_ref
 hands the worker the address of the game's own texture data); each is a whole IMAGE packet, almost always a
@@ -1382,9 +1383,12 @@ and hw_run put the Vita's files back. Sums over the run's 2 s windows (106-107 o
   do not move. Part of the saving comes back as the waiting blocks' stores (the ~6.2 s figure is sampled 1 in 16 and
   overlaps the ops it runs in, the frame copy and the lookups, so it overstates). And on this route the worker is not
   what holds the frame: ~60 s of its 153 s "busy" is the frame op waiting for the GPU thread.
-- So on the Vita texsrc=1 is correct and a little cheaper, not a gain in pictures. It stays off by default here; the
-  gain has to come from the parts below (the stores at the frame copy, PATH2's streams), or from a route where the
-  GS worker is what the game waits on.
+- So on the Vita texsrc=1 is correct and a little cheaper, not a gain in pictures. It is the default from 0.0.922
+  (Shay's call, 2026-11-10): the next parts build on it, and being on gets it run on every route. The gain has to
+  come from those parts (the stores at the frame copy, PATH2's streams), or from a route where the GS worker is what
+  the game waits on. Routes not yet checked with texsrc=2: the worlds after Traverse Town, the Gummi flights and the
+  cutscenes; a source rewritten before its blocks were stored would most likely show as `N sources changed` (a sample, not every byte) on the watchdog's `texsrc=` line, and
+  `texsrc=0` is the way back.
 - Pictures: hw_run takes no captures, so the textures are checked by check mode instead: a fifth run with
   `texsrc=2` (c2, the same route) compared **62,152 textures decoded from their source with GS memory's decode,
   0 differ**, and reached `frames: stop`.

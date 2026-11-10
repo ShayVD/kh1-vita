@@ -268,11 +268,12 @@
  *                             r_nat_chain); 2: check mode, both ways expanded and compared, drawn the old way
  *       texcheck=1            debug: every texture handed to the GPU compared with GS memory's decode (slow; the
  *                             watchdog's kblazy line counts the textures that differ); 0, the default: none
- *       texsrc=1              2026-11-10 (stage 4): renderer B's texture uploads (whole IMAGE packets by reference,
- *                             gifref) bound to their source in main memory, not stored: GS memory gets their bytes
- *                             only when something reads it, the texture cache decodes them from the source (gsmem.c
- *                             texsrc); 2: check mode, stored as before and every texture a binding answers compared
- *                             with GS memory's decode (slow); 0, the default: as before
+ *       texsrc=0              2026-11-10 (stage 4): renderer B's texture uploads stored into GS memory and compared
+ *                             with what is there (as before 0.0.922); 1, the default: those uploads (whole IMAGE
+ *                             packets by reference, gifref) bound to their source in main memory, not stored: GS memory
+ *                             gets their bytes only when something reads it, the texture cache decodes them from the
+ *                             source (gsmem.c texsrc); 2: check mode, stored as before and every texture a binding
+ *                             answers compared with GS memory's decode (slow)
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
