@@ -34,6 +34,7 @@ import argparse
 import os
 import re
 import sys
+from pathlib import Path
 
 # the builders: name, file, C signature (return the packet end)
 FUNCS = [
@@ -62,10 +63,25 @@ FAIL_CALLS = {"printf", "exit"}
 # is the fog of the vertex before, whose 1 / w the vdiv before that left in Q; elsewhere the reads are 9 or more
 # instructions after their vdiv.  An instruction is counted as a cycle.
 QLAT = 7
+COVER_POINTS = [(int(i), int(pc, 16)) for i, pc in re.findall(
+    r"VU0R_COVER\((\d+), 0x([0-9A-Fa-f]+)u\)",
+    (Path(__file__).resolve().parents[2] / "host/port/vu0r_cover.def").read_text())]
+
+
+def add_coverage(body):
+    points = {f"L_{pc:08X}:;": i for i, pc in COVER_POINTS[1:]}
+    result = ["if(kh1_vu0r_cover)kh1_vu0r_cover_hits[0]++;"]
+    for line in body:
+        result.append(line)
+        if line in points:
+            result.append(f"if(kh1_vu0r_cover)kh1_vu0r_cover_hits[{points[line]}]++;")
+    if sum("kh1_vu0r_cover_hits[" in x for x in result) != len(COVER_POINTS):
+        raise Unsupported("b3870 coverage anchor missing or duplicated")
+    return result
 
 
 def fuse_matrices(body):
-    """Only adjacent, full-lane, flag-free FMACs; never cross labels or Q commits.
+    """Adjacent full-lane FMACs; only the final four-column MADD may set flags.
 
     Keep all column IDs and the broadcast register, even when they alias the
     destination. Four-column groups take precedence over three-column groups.
@@ -77,9 +93,12 @@ def fuse_matrices(body):
         pattern += r"vu_fmac\(PLAT_VU0_MADD, " + ("-1" if n == 4 else r"(?P<d>\d+)")
         pattern += r", 15, (?P<c>\d+), (?P=x), 2, 0\);"
         if n == 4:
-            pattern += r"\nvu_fmac\(PLAT_VU0_MADD, (?P<d>\d+), 15, (?P<e>\d+), (?P=x), 3, 0\);"
+            pattern += r"\nvu_fmac\(PLAT_VU0_MADD, (?P<d>\d+), 15, (?P<e>\d+), (?P=x), 3, (?P<flags>[01])\);"
         def replace(m):
             g = m.groupdict()
+            if g.get("flags") == "1":
+                return "vu_mat_mac(%s, %s, %s, %s, %s, %s);" % (
+                    g["d"],g["x"],g["a"],g["b"],g["c"],g["e"])
             return "vu_mat(%d, %s, %s, %s, %s, %s, %s);" % (
                 n, g["d"], g["x"], g["a"], g["b"], g["c"], g.get("e", "0"))
         text = re.sub(pattern, replace, text)
@@ -735,6 +754,7 @@ class Fn:
                 raise Unsupported("labels without a place: %s" % ", ".join("%08X" % m for m in sorted(missing)))
         if self.name == "func_001b3870":
             body = fuse_matrices(body)
+            body = add_coverage(body)
         # jump tables: the original's target addresses
         pre = []
         for sym in self.used_jt:

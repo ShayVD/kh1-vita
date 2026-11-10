@@ -36,6 +36,15 @@ static const char *const vu0r_names[7] = {"ab0e0", "ae010", "afac0", "b1ab8", "b
 int kh1_vu0r_on = 0xff; /* bit 7: func_001aa1f8, the 16 x 16 image loads */
 int kh1_vu0r_mat = 1;
 u32 kh1_vu0r_mat_native, kh1_vu0r_mat_fallback;
+u32 kh1_vu0r_mat_mac_native, kh1_vu0r_mat_mac_fallback;
+int kh1_vu0r_cover=1;
+u32 kh1_vu0r_cover_hits[KH1_VU0R_COVER_POINTS];
+static const u32 cover_pc[]={
+#define VU0R_COVER(id,pc) pc,
+#include "vu0r_cover.def"
+#undef VU0R_COVER
+};
+typedef char cover_size_check[(sizeof cover_pc/sizeof cover_pc[0]==KH1_VU0R_COVER_POINTS)?1:-1];
 u32 kh1_vu0r_calls[7];
 u32 kh1_vu0r_bytes[7]; /* the packet bytes each one wrote */
 u32 kh1_vu0r_gif;      /* channel 2 sends started by register */
@@ -232,7 +241,7 @@ s32 func_001aa1f8(s32 src, u8 n, u16 dbp, s32 sync) {
 
 /* The log's line: each builder's calls and packet KiB since the last line ("-" when switched off). */
 int kh1_vu0r_line(char *buf, int n) {
-    static u32 c0[7], b0[7], g0, i0, n0, f0, q0, mn0, mf0;
+    static u32 c0[7], b0[7], g0, i0, n0, f0, q0, mn0, mf0, mcn0, mcf0;
     int i, k;
     k = snprintf(buf, n, "vu0r=0x%02x%s:", kh1_vu0r_on,
 #ifdef KH1_VU0R_TR
@@ -261,5 +270,25 @@ int kh1_vu0r_line(char *buf, int n) {
                       kh1_vu0r_mat,kh1_vu0r_mat_native-mn0,kh1_vu0r_mat_fallback-mf0);
     mn0=kh1_vu0r_mat_native;
     mf0=kh1_vu0r_mat_fallback;
+    if(k<n)k+=snprintf(buf+k,n-k,"; MAC subset %u NEON/%u scalar",
+                       kh1_vu0r_mat_mac_native-mcn0,kh1_vu0r_mat_mac_fallback-mcf0);
+    mcn0=kh1_vu0r_mat_mac_native;
+    mcf0=kh1_vu0r_mat_mac_fallback;
+    return k;
+}
+
+int kh1_vu0r_coverage_line(char *buf,int n) {
+    static u32 previous[KH1_VU0R_COVER_POINTS];
+    u32 i,changed=0;
+    int k=snprintf(buf,n,"b3870 coverage (vu0rcover=%d):",kh1_vu0r_cover);
+    for(i=0;i<KH1_VU0R_COVER_POINTS;i++) {
+        u32 now=kh1_vu0r_cover_hits[i],delta=now-previous[i];
+        previous[i]=now;
+        if(delta) {
+            changed++;
+            if(k<n)k+=snprintf(buf+k,n-k," %08x=%u",cover_pc[i],delta);
+        }
+    }
+    if(!changed && k<n)k+=snprintf(buf+k,n-k," none");
     return k;
 }
