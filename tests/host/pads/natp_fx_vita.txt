@@ -1,0 +1,38 @@
+# natp_fx_vita.txt (2026-11-10, natp-rest): natp_fx_en.txt for the Vita's own card, the way in summon_vita.txt's
+# (four DOWNs past the empty 02 / 03 to save 05, End of the World), then the same `fx` steps 400 frames later:
+# the point light (P6 for the map, P16 for the lit party), the map layers faded in (P7), the lens bulge (P8).
+#   VITA_IP=... PAD=tests/host/pads/natp_fx_vita.txt tools/vita/hw_run.sh OUT 1800 frames=5600 renderer=native fps=1
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2450 DOWN
+2452 -
+2600 DOWN
+2602 -
+2750 DOWN
+2752 -
+2900 CIRCLE
+2902 -
+3200 CIRCLE
+3202 -
+3500 CIRCLE
+3502 -
+3600 - waitplayer
+3900 - fx pointlight 600
+3902 -
+4300 - fx grid 0 300
+4302 -
+4304 - fx grid 1 300
+4306 -
+4308 - fx grid 2 300
+4310 -
+4800 - fx lens 1 0.5
+4802 -

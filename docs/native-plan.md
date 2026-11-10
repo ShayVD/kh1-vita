@@ -1224,10 +1224,41 @@ any ran.
     band. Native P6 looks like native P0 plus the light. The GS path's map drawing is ggdrn's area.
   - The lens pictures, native and on its program, are the same.
   - Pace is the same in Vita3K: ~120 frames and 1.4-1.5 s of submit a 2 s window both ways, mostly GPU waits.
-- **Vita numbers: not run yet.** The user has the Vita; these programs need the `fx` steps or the events that use them.
-  A run reads `vu1 programs` P5-P8 / P16 times and the `natp-rest=` line, with `natpN=0` against the default.
+- **Vita (2026-11-10, Shay's Vita, VPK 0.0.702 = this branch merged with main 0.0.67+, tools/vita/hw_run.sh
+  `renderer=native fps=1 frames=5600`, tests/host/pads/natp_fx_vita.txt).** natp_fx_vita.txt is natp_fx_en.txt for the
+  Vita's own card: summon_vita.txt's way to save 05, then the `fx` steps from frame 3,900. There were four runs,
+  alternated: the default twice and `natp5=0 .. natp16=0` twice. Pictures a second come from the watchdog's `shown`
+  over the same frame ranges:
 
-VPKs: 0.0.70 was built before P6's light-colour hand-back and the pad step's fix, so use **0.0.701**.
+  | Frames | natp on (two runs) | natp off (two runs) |
+  | --- | --- | --- |
+  | 3,300-3,900, before the effects | 8.6, 8.7 | 8.7, 8.7 |
+  | 3,920-4,300, the point light (P6) | **8.2, 8.1** | 7.2, 7.2 |
+  | 4,310-4,400, light and fading layers (P6, P7) | 7.5, 7.5 | 7.0, 7.2 |
+  | 4,810-5,550, after the lens step (P8) | 8.0, 7.9 | 7.7, 7.7 |
+
+  - What ran natively, by the `natp-rest=` line, over a whole run:
+    - **P6**: ~63,700 batches drawn, none given back.
+    - **P7**: 18,000 drawn, 14,100 given back. That is far fewer given back than Vita3K's 0.0.701 (~99%), because main's
+      near-plane clip (natp23clip, 0.0.39) now takes many of the batches nd_23 used to give back.
+    - **P8**: ~9,300 drawn, none given back.
+  - The programs' VU time from frame 3,920 to 5,550 (`vu1 programs`, summed): P6 2.8 s on against 9.9 s off; P7 3.0 s
+    against 4.1 s; P8 0.35 s against 0.48 s. What P6 still shows with natp on is its runs that do not start at a batch
+    entry; P7's is the batches it gave back.
+  - The game thread is full (~1.85-1.89 s of each 2 s window) both ways, so the gain in the light (+1 picture a second)
+    is the VU time taken off it.
+  - **P16 did not run on the Vita** in either setting: the Vita card's save 05 draws the party with P12 under the light,
+    where the host's card (and Vita3K's) gave P16. So P16 is checked on the host and in Vita3K only.
+  - Every run ended at `frames=`, and hw_run put the Vita's own files back each time.
+
+VPKs: 0.0.70 was built before P6's light-colour hand-back and the pad step's fix. 0.0.701 is this branch before the
+merge with main. **0.0.702** is the merge, with P7's PRIM on z23_clip's records (below), and is the one run on the Vita.
+
+**Merging main (2026-11-10).** main's near-plane clip (natp23clip, `z23_clip` in vu1_draw.h) adds triangles after
+nd_23's strip as records of their own, each carrying the batch's own tag. P7 forced its PRIM on the first record only,
+so its clipped triangles would have drawn with P2's PRIM. It now sets the PRIM on every record. vu1rest_test gives P7
+batches that cross the near plane (~2,950 a run with clipped records). It fails with the old code and passes now, with
+759,029 checks. The in-game host check repeated on the merge gives the same numbers as above, with 0 differences.
 
 ### Stage 4: textures from the source, not from GS memory
 
