@@ -797,7 +797,9 @@ static void w_qwords_p2ref(const u32 *a, const u32 *d, u32 n) { /* a[0] where, a
         kh1_dma_p2ref_checked++;
         if (ref_hash(q, a[1]) != a[2]) kh1_dma_p2ref_bad++;
     }
+    blk_by_ref = 1; /* (stage 4's texsrc: the game's own words, so a whole IMAGE packet here can be bound to its source) */
     w_qwords(0, q, a[1]);
+    blk_by_ref = 0;
 }
 /* n whole qwords of a DIRECT's data at q: the IMAGE pixels by reference, the rest through direct_qwords */
 static void direct_run(VifStream *v, const u32 *q, u32 n) {
