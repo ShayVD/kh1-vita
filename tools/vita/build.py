@@ -66,6 +66,20 @@ OPTS = {
 }
 DEFAULT_OPT = "o2"  # o3lto measured no faster on a Vita (docs/vita-build.md "Clocks and compiler flags")
 
+# Stage 9 round 3 (docs/native-plan.md): per-unit flags for the game's hottest objects in the qemu-arm profiles of the
+# Destiny Islands room and Traverse Town (tools/host/pcprof_ra.py --units), after the game's own -O2.  None changes a
+# float result (no -ffast-math, -ffp-contract=off kept, and gcc puts no float vector code on ARMv7's NEON without
+# -funsafe-math-optimizations); the override table's functions in them stay called through their symbols (no clone
+# of an overridden name: apply_overrides checks).  KH1_VITA_UNITOPT=0 builds without them (the A/B).
+UNIT_OPT = {
+    "src/model/motion.nostrict.c": ["-O3"],  # the motion curves, objmotion, the skeleton (4.5 / 2.5 %)
+    "src/model/mdlgs.nostrict.c": ["-O3"],   # the bone matrices into the GS packets (4.0 / 3.1 %)
+    "src/hand/vu0.c": ["-O3"],               # the VU0 asm's port C (3.2 / 1.3 %)
+    "src/coll/mapcoll.c": ["-O3"],           # the map collision (2.9 / 2.8 %)
+}
+if os.environ.get("KH1_VITA_UNITOPT") == "0":
+    UNIT_OPT = {}
+
 # gcc 14 and later refuse these by default (vitasdk's gcc is 15; the Linux cross gcc may be older)
 CFLAGS_GCC14 = ["-Wno-error=return-mismatch", "-Wno-error=declaration-missing-parameter-type"]
 
@@ -177,7 +191,7 @@ def compile_game(cc, files, ovl, out):
             text, calls[path] = ovl_rewrite(p.stdout)
             src = os.path.join(out, path + ".i")
             open(src, "w").write(text)
-        p = subprocess.run([cc] + census.CFLAGS + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run([cc] + census.CFLAGS + UNIT_OPT.get(path, []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
                            env=dict(os.environ, LC_ALL="C"))
         errs = census.first_error(p.stderr)
         return path, p.returncode == 0, errs or ([p.stderr.strip()[-300:]] if p.returncode else [])
@@ -219,6 +233,13 @@ def apply_overrides(b, prefix, results, out):
     for n in names:
         if len(found.get(n, [])) != 1:
             sys.exit("vita: override %s: defined in %d game objects (host/ovr/overrides.tsv)" % (n, len(found.get(n, []))))
+    # round 3: a clone of an overridden function (name.constprop.0, .isra, .part) would take some of its calls past the
+    # override; none may exist (per-unit -O3 makes more clones)
+    for obj in set(f[0][0] for f in found.values()):
+        for l in run([b + prefix + "nm", obj], "nm").stdout.splitlines():
+            f = l.split()
+            if len(f) == 3 and "." in f[2] and f[2].split(".")[0] in names:
+                sys.exit("vita: override %s: %s has a clone of it, %s (calls that bypass the override)" % (f[2].split(".")[0], obj, f[2]))
     by_obj = {}
     for n in names:
         obj, value, ndx = found[n][0]
@@ -421,7 +442,7 @@ def main():
         print("%s: weak code in the link, a CONTEXT_ONLY copy in place of the real definition: %s" % (name, " ".join(weak[:20])))
         print("  (guard the copy with #ifdef KH1_PS2 in its source)")
         return 1
-    print("%s: %s linked (%d objects, --opt %s)" % (name, os.path.relpath(elf, ROOT), len(objs), a.opt))
+    print("%s: %s linked (%d objects, --opt %s, per-unit flags on %d objects)" % (name, os.path.relpath(elf, ROOT), len(objs), a.opt, len(UNIT_OPT)))
     if name == "linux-arm" and a.gxm:
         # 2026-10-31: tools/vita/gxmcheck.sh's run on ARM (NEON, the Vita's float and struct layout), so the
         # native renderer's pictures can be compared with the x86 stand-in's (vita-build.md)
