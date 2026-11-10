@@ -524,6 +524,66 @@ static void put_frame(void) {
     frame_end[0] = kh1_gsq_pos();
     kh1_gsq_flush();
 }
+/* 0.0.72 (native-plan.md "Playthrough status", the field menu's background): a GS store (gsimage.c) from a GPU
+ * target's pages read GS memory, which the GPU's draws never write: the menu's shrunk field (capture.c func_0010a3e8,
+ * 256 x 192 CT24 at 0x3600, loaded back every menu frame), the fade's frame (func_0010a058, 512 x 384 at 0x1A00) and
+ * the menu gradient's two colours (menubg.c func_0020a8f0, the display) were stale bytes.  Such a store now ends the
+ * frame's recording so far as a frame op that shows nothing, waits for the GS worker, the recording and the GPU
+ * thread, and reads the target's pixels back (vitagl.c kh1_vita_gxm_store).  Only CT32 / CT24 stores whose first
+ * page is a target's and whose width is its width: the lens flare's Z reads and the rest keep the model's bytes */
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, u8 *dst);
+const KH1CmdRec *kh1_pipes_recorder(void);
+static u32 store_n, store_us, store_pos, store_split;
+static volatile int store_ok;
+/* the read as a job on the GPU frame's thread, where the frame's GPU work runs (a: target | psm << 8, x | y << 16,
+ * w | h << 16, dst) */
+static void w_store(const u32 *a, const u32 *d, u32 n) {
+    (void)d;
+    (void)n;
+    store_ok = kh1_vita_gxm_store(a[0] & 0xFF, a[0] >> 8, a[1] & 0xFFFF, a[1] >> 16, a[2] & 0xFFFF, a[2] >> 16,
+                                  (u8 *)(unsigned long)a[3]);
+}
+static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst) {
+    const KH1CmdRec *r;
+    u32 i, zero = 0, page = sbp >> 5, t0, a[4];
+    if ((psm != KH1_PSMCT32 && psm != KH1_PSMCT24) || (sbp & 31) || !sbw ||
+        kh1_target_id(page, sbw, KH1_PSMCT24) == KH1_RT_OTHER)
+        return;
+    t0 = vita_us();
+    /* nothing put on the GS queue since the last such store (menubg.c's second pixel): the frame op is not needed */
+    if (!store_split || !kh1_gsq_on || kh1_gsq_pos() != store_pos) {
+        if (kh1_gsq_on) {
+            kh1_gsq_put(w_gpu_frame, &zero, 1, 0, 0); /* the frame so far, shown by no picture */
+            kh1_gsq_sync();
+            store_pos = kh1_gsq_pos();
+        } else {
+            gpu_frame(0);
+        }
+        store_split = 1;
+        if (kh1_recq_on) kh1_recq_sync();
+    }
+    if (kh1_gpuq_on) kh1_gpuq_wait();
+    r = kh1_pipes_recorder();
+    for (i = 0; i < r->ntgt; i++)
+        if ((r->tgt[i] >> 8 & 0xFFF) == page && (r->tgt[i] >> 20 & 63) == sbw) break;
+    if (i == r->ntgt) return;
+    a[0] = i | psm << 8;
+    a[1] = sx | sy << 16;
+    a[2] = w | h << 16;
+    a[3] = (u32)(unsigned long)dst;
+    store_ok = 0;
+    if (kh1_gpuq_on) {
+        kh1_gpuq_put(w_store, a, 4);
+        kh1_gpuq_wait();
+    } else {
+        w_store(a, 0, 0);
+    }
+    if (!store_ok) return;
+    store_us = vita_us() - t0;
+    if (store_n++ < 32)
+        vlog("kh1-vita: GS store %u x %u at (%u, %u) of bp %04x psm %u read from GPU target %u: %u us\n", w, h, sx, sy,
+             sbp, psm, i, store_us);
+}
 static void j_frame(const u32 *a, const u32 *d, u32 n) {
     (void)a;
     (void)d;
@@ -2261,6 +2321,10 @@ int main(int argc, char **argv) {
         kh1_pipes_start();
         kh1_gs_prim_hook = timed_prim;
         kh1_pipes_frame_hook = vita_frame;
+        {
+            extern void (*kh1_gs_store_hook)(u32, u32, u32, u32, u32, u32, u32, void *);
+            kh1_gs_store_hook = gs_store; /* 0.0.72: a store from a GPU target reads the target */
+        }
         kh1_pipes_gxm_count = 0; /* gxm.c records the frame's GXM calls itself: no second count on the worker */
         kh1_vita_present_gpu();
         /* session 141: the GS side on the second core, the game (and the VIF1 / VU1 programs) on the first */
