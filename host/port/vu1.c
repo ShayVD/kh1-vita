@@ -1459,7 +1459,7 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 10 && kh1_vu1_draw_p10 && nd_10(pc)) ||
                                 (tr_progs[prog].num == 13 && kh1_vu1_draw_p13 && nd_13(pc)) ||
                                 (tr_progs[prog].num == 0 && kh1_vu1_draw_p0 && nd_0(pc, 0)) ||
-                                (tr_progs[prog].num == 4 && kh1_vu1_draw_p0 && nd_0(pc, 1)) ||
+                                (tr_progs[prog].num == 4 && kh1_vu1_draw_p0 && kh1_vu1_draw_p4 && nd_0(pc, 1)) ||
                                 (tr_progs[prog].num == 2 && kh1_vu1_draw_p23 && nd_23(pc, 0)) ||
                                 (tr_progs[prog].num == 3 && kh1_vu1_draw_p23 && nd_23(pc, 1)) ||
                                 (tr_progs[prog].num == 12 && kh1_vu1_draw_p12 && nd_12(pc)) ||
@@ -1559,11 +1559,14 @@ int kh1_vu1_grid_ready(void) {
     grid_prog = prog;
     nd0_mat(grid_m);
     grid_rdy = kind;
+    nd3_box_mat(grid_cm, grid_sw); /* (2026-11-10: P0's near-plane test reads it too) */
     if (!kind) {
         grid_f = (u32)(s32)fin(i_reg) & 0xFF;
+        fs_note(1, (f32)grid_f);
         return 1;
     }
-    nd3_box_mat(grid_cm, grid_sw);
+    fs_note(6 + 2 * (u32)(kind - 1), fin(vf[kind == 2 ? 30 : 12][3])); /* (2026-11-10: the log's fog inputs) */
+    fs_note(7 + 2 * (u32)(kind - 1), fin(vf[31][3]));
     grid_f = 0;
     memset(grid_rows, 0, sizeof grid_rows);
     grid_rows[0][0] = fo(fin(vf[kind == 2 ? 30 : 12][3])); /* u_m[4]: (A, B, 0, 0), nd_23's fog */
@@ -1577,9 +1580,18 @@ const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
     return kh1_natvb0_find(w, nv, 0, vf[31], grid_f, fmt);
 }
 /* 0.0.52: 1 when a P2 / P3 batch's entry draws this frame as nd_23's hit would (its bounds, or else its own positions,
- * inside the z planes with w > 0); P0's always */
+ * inside the z planes with w > 0); 2026-11-10: P0's when nd_0's hit would draw it (natp0near: wholly in front of the
+ * near plane), always with natp0near's bit 4 off */
 int kh1_vu1_grid_visible(const void *e, const u32 *pos, u32 nv) {
-    if (!kh1_vu1_grid_kind) return 1;
+    if (!kh1_vu1_grid_kind) {
+        const f32 *bx = kh1_natvb3_box_of((const KH1NatVb *)e);
+        f32 cm[4][4];
+        if (!(kh1_vu1_nd0_near & 4)) return 1;
+        if (kh1_vu1_grid_once && grid_rdy == 0)
+            return nd0_box_side(bx, (const f32(*)[4])grid_cm) == 1 || nd0_verts_side(pos, nv, 4, (const f32(*)[4])grid_cm) == 1;
+        nd0_cm(cm);
+        return nd0_box_side(bx, (const f32(*)[4])cm) == 1 || nd0_verts_side(pos, nv, 4, (const f32(*)[4])cm) == 1;
+    }
     if (kh1_vu1_grid_once && grid_rdy == kh1_vu1_grid_kind) /* (0.0.63: the chain's matrix, worked out once) */
         return nd3_box_in_m(kh1_natvb3_box_of((const KH1NatVb *)e), (const f32(*)[4])grid_cm, grid_sw) ||
                nd3_verts_in(pos, nv);

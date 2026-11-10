@@ -344,7 +344,7 @@ struct KH1NatVb {
      * rgba a hash of sc, flags fmt) */
     const u32 *w4[4];
     u32 sc[4];
-    f32 box[6]; /* 0.0.45 (natvb3): a P2 / P3 entry's positions' bounds (min x y z, max x y z) */
+    f32 box[6]; /* 0.0.45 (natvb3): a P2 / P3 entry's positions' bounds (min x y z, max x y z); 2026-11-10: P0 / P4's too */
     u32 gen;    /* 0.0.51: its allocation's number (never 0): a pointer kept elsewhere is this entry while it matches */
 };
 static u32 vb_gen; /* 0.0.51: the last allocation's number */
@@ -1362,8 +1362,16 @@ void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 
     vb0_hash(w, nv, fmt, 8, e->hs);
     for (j = 0; j < nv; j++) {
         KH1GpuVert t;
+        f32 x = nf(v[j * 8]), y = nf(v[j * 8 + 1]), z = nf(v[j * 8 + 2]);
         put0(&t, v + j * 8, f);
         memcpy(&gv[j], &t, sizeof t); /* one store pass into GPU memory */
+        /* 2026-11-10 (vu1_draw.h natp0near): the bounds, as natvb3's, for the near-plane test of each hit */
+        if (!j || x < e->box[0]) e->box[0] = x;
+        if (!j || y < e->box[1]) e->box[1] = y;
+        if (!j || z < e->box[2]) e->box[2] = z;
+        if (!j || x > e->box[3]) e->box[3] = x;
+        if (!j || y > e->box[4]) e->box[4] = y;
+        if (!j || z > e->box[5]) e->box[5] = z;
     }
     nc = 0;
     for (j = 2; j < nv; j++) { /* the culled list: kh1_nat_tris0's culled 1, in its order */
