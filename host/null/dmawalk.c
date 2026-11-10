@@ -115,6 +115,7 @@ u32 kh1_dma_img_n, kh1_dma_img_qw, kh1_dma_img_same, kh1_dma_img_us, kh1_dma_blk
 /* 2026-11-04: of those, the pieces done from the stored-block cache (gsmem.c kb_try) and the other same-bytes skips:
  * their qwords and microseconds (the rest stored) */
 u32 kh1_dma_img_kb_qw, kh1_dma_img_kb_us, kh1_dma_img_same_qw, kh1_dma_img_same_us;
+u32 kh1_dma_img_src_qw, kh1_dma_img_src_us; /* 2026-11-10: and those bound to their source (gsmem.c texsrc) */
 
 /* 2026-11-02 (the 18,000-23,000 fights: w_block ~1,000 ms a window, its IMAGE pieces ~180): w_block's work by sender,
  * the code that started the send (kh1_dma_sender: PlatDmaSend's or kh1_dma_gif_direct's return address; out/vita/kh1.elf's
@@ -186,6 +187,10 @@ static void gif_qword(GifStream *g, const u32 *q) {
 }
 
 static int img_log = -1; /* 2026-11-04: KH1_HOST_IMGLOG set: a line per IMAGE piece */
+/* 2026-11-10 (stage 4, gsmem.c texsrc): gif_block runs on a block given by reference (w_block_ref: the game's own
+ * memory, which stays as it is), so a whole IMAGE packet there can be bound to its source; the uploads bound */
+static int blk_by_ref;
+u32 kh1_dma_img_src;
 void kh1_gsmem_trx_desc(u32 *o);
 char *getenv(const char *);
 long strtol(const char *, char **, int);
@@ -200,12 +205,19 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
     u32 gen0 = kh1_gsmem_image_gen;
     if (img_log < 0) img_log = getenv("KH1_HOST_IMGLOG") != 0;
     if (img_log) kh1_gsmem_trx_desc(dsc);
-    if (whole && kh1_gsmem_stable_gen && !gen0) kh1_gsmem_image_gen = kh1_gsmem_stable_id(q, k * 16); /* 0.0.37 */
-    if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
-        kh1_gsmem_image(q, k * 4);
-        if (whole) kh1_gsmem_image_kept(q, k * 16);
+    if (whole && blk_by_ref && kh1_gsmem_texsrc == 1 && !gen0 && kh1_gsmem_image_src(q, k * 16)) {
+        kh1_dma_img_src++; /* 2026-11-10: bound to its source, nothing stored (gsmem.c texsrc) */
+        same = 2;
     } else {
-        kh1_dma_img_same++;
+        int note = whole && blk_by_ref && kh1_gsmem_texsrc == 2 && !gen0 && kh1_gsmem_src_note(q, k * 16);
+        if (whole && kh1_gsmem_stable_gen && !gen0) kh1_gsmem_image_gen = kh1_gsmem_stable_id(q, k * 16); /* 0.0.37 */
+        if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
+            kh1_gsmem_image(q, k * 4);
+            if (whole) kh1_gsmem_image_kept(q, k * 16);
+        } else {
+            kh1_dma_img_same++;
+        }
+        if (note) kh1_gsmem_src_after(q, k * 16); /* texsrc=2: noted as a binding, for the texture check */
     }
     kh1_gsmem_image_gen = gen0;
     if (img_log) {
@@ -219,7 +231,10 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
     if (kh1_vu1_clock) {
         u32 dt = kh1_vu1_clock() - t0;
         kh1_dma_img_us += dt;
-        if (kh1_gsmem_kb_hits != kb0) {
+        if (same == 2) {
+            kh1_dma_img_src_us += dt;
+            kh1_dma_img_src_qw += k;
+        } else if (kh1_gsmem_kb_hits != kb0) {
             kh1_dma_img_kb_us += dt;
             kh1_dma_img_kb_qw += k;
         } else if (same) {
@@ -452,7 +467,9 @@ static void w_block_ref(const u32 *a, const u32 *d, u32 n) { /* a[0] never joine
     cs = snd_slot(a[1]);
     cs->blocks++;
     cs->qw += a[3];
+    blk_by_ref = 1;
     gif_block(&ws[0], q, a[3]);
+    blk_by_ref = 0;
     if (kh1_vu1_clock) cs->us += kh1_vu1_clock() - t0;
     cs = &snd_none;
 }
