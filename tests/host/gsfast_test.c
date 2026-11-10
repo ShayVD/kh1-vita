@@ -417,7 +417,7 @@ static void src_test_one(void) {
     static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
     static u32 raw[3][64 * 1024], ta[128 * 128], tb[128 * 128];
     u32 run, op, b0 = kh1_gsmem_src_binds, st0 = kh1_gsmem_src_stored, rp0 = kh1_gsmem_src_repeats, tex_seen = 0;
-    u32 chk_seen = 0, bad = 0, view_seen = 0;
+    u32 chk_seen = 0, bad = 0, view_seen = 0, sprites_drawn = 0;
     for (run = 0; run < 12; run++) {
         u32 hv[3][300], k, sl[3][7], cs[300];
         for (k = 0; k < 3; k++) { /* psm, bp, bw, x, y, w, h: slots 0 and 1 share pages in most runs */
@@ -432,6 +432,7 @@ static void src_test_one(void) {
             kh1_gsmem_texsrc = (int)k;
             kh1_gsmem_reset();
             kh1_gsmem_fast(1);
+            kh1_gsmem_flat(1);
             memset(stamp_was, 0, sizeof stamp_was);
             sh_nostamp = 1;
             state_hash();
@@ -508,6 +509,30 @@ static void src_test_one(void) {
                             if (bad++ < 4) printf("gsfast_test: texsrc %u: run %u op %u: view TEX0 %08x %08x: the source's texels differ from GS memory's\n", k, run, op, vlo, vhi);
                         }
                     }
+                } else if (c == 20 && R() % 2) { /* stage 4 part 2: a sprite from one slot's texture into another's
+                                                  * pages (it stores only its rectangles' waiting blocks) */
+                    KH1GsSprite sp;
+                    u32 *o = q, *tq = sl[(j + 1) % 3], fl = R() % 2; /* (into q's blocks, from another slot's) */
+                    make(&sp, (int)(R() % 2));
+                    sp.tex0_lo = tq[1] | tq[2] << 14 | tq[0] << 20 | (3 + R() % 4) << 26 | (R() % 4) << 30;
+                    sp.tex0_hi = (sp.tex0_hi & ~3u) | 1;
+                    sp.frame_lo = (o[1] >> 5 & 0x1FF) | o[2] << 16 | (R() % 2 ? KH1_PSMCT24 : KH1_PSMCT32) << 24;
+                    sp.prim = 0x116;
+                    sp.frame_hi = 0;
+                    sp.test_lo = 0x30000;
+                    sp.tests = 0;
+                    sp.tex1_lo = 0;
+                    sp.clamp_lo = 0;
+                    sp.quad = R() % 2;
+                    sp.xyoffset_lo = sp.xyoffset_hi = 0;
+                    sp.scissor_lo = 0x01FF0000;
+                    sp.scissor_hi = 0x01BF0000;
+                    sp.xy[0] = (R() % 128 * 16) | (R() % 64 * 16) << 16;
+                    sp.xy[1] = sp.xy[0] + ((8 + R() % 56) * 16 | (8 + R() % 56) * 16 << 16);
+                    sp.uv[0] = 0;
+                    sp.uv[1] = (R() % 64 * 16) | (R() % 64 * 16) << 16;
+                    h = (u32)(fl ? kh1_gsmem_flat_sprite(&sp) : kh1_gsmem_sprite(&sp)) | fl << 4;
+                    if (k == 1) sprites_drawn += h & 1;
                 } else { /* the slot's texture: from its source when a binding is it, then GS memory's decode */
                     u32 key[3], w = q[5], hh = q[6], src = 0;
                     if (kh1_gsmem_tex_src(lo, hi, key) && !kh1_gsmem_tex_src_read(lo, hi, ta)) {
@@ -544,7 +569,8 @@ static void src_test_one(void) {
     CHECK("texsrc: and stored from their source when read", kh1_gsmem_src_stored - st0 > 500);
     CHECK("texsrc: textures were a binding", tex_seen > 20 && chk_seen > 20);
     if (kh1_gsmem_snapsrc == 1) CHECK("texsrc: other PSMs' views were decoded from a source", view_seen > 8);
-    printf("gsfast_test: texsrc: %u views decoded from a source\n", view_seen);
+    CHECK("texsrc: sprites drawn over waiting blocks", sprites_drawn > 20);
+    printf("gsfast_test: texsrc: %u views decoded from a source, %u sprites drawn\n", view_seen, sprites_drawn);
     printf("gsfast_test: texsrc: %u uploads bound (%u the same again), %u blocks stored from a source, %u / %u textures "
            "from a source (1 / 2)\n", kh1_gsmem_src_binds - b0, kh1_gsmem_src_repeats - rp0, kh1_gsmem_src_stored - st0,
            tex_seen, chk_seen);

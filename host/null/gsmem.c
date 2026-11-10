@@ -3251,9 +3251,46 @@ static void quad_cv(const KH1GsSprite *s, s32 fx, s32 fy, s32 *cv) {
     }
 }
 
+/* stage 4 part 2: the waiting blocks a sprite may read or store: those of its frame rectangle (the scissor's part of its
+ * vertices' box), of Z's when it tests or writes Z, and of its texture.  (They were all stored for each sprite: with
+ * snapsrc, blocks bound to a source wait past the frame copy, so the Dive's sprites stored about half of them) */
+int kh1_gsmem_sprite_lz = 1; /* 0: every waiting block stored for a sprite, as before */
+static void sprite_lz(const KH1GsSprite *s) {
+    u32 fpsm = s->frame_lo >> 24 & 63, fbp = (s->frame_lo & 0x1FF) * 32, fbw = s->frame_lo >> 16 & 63;
+    s32 x0, y0, x1, y1, k, px0, px1, py0, py1;
+    if (!kh1_gsmem_sprite_lz || kh1_gsmem_snapsrc != 1) {
+        lz_all();
+        return;
+    }
+    x0 = (s32)(s->xy[0] & 0xFFFF) - (s32)(s->xyoffset_lo & 0xFFFF);
+    y0 = (s32)(s->xy[0] >> 16) - (s32)(s->xyoffset_hi & 0xFFFF);
+    x1 = (s32)(s->xy[1] & 0xFFFF) - (s32)(s->xyoffset_lo & 0xFFFF);
+    y1 = (s32)(s->xy[1] >> 16) - (s32)(s->xyoffset_hi & 0xFFFF);
+    if (x1 < x0) { k = x0; x0 = x1; x1 = k; }
+    if (y1 < y0) { k = y0; y0 = y1; y1 = k; }
+    px0 = (x0 + 15) >> 4; px1 = (x1 + 15) >> 4;
+    py0 = (y0 + 15) >> 4; py1 = (y1 + 15) >> 4;
+    if (px0 < (s32)(s->scissor_lo & 0x7FF)) px0 = s->scissor_lo & 0x7FF;
+    if (px1 > (s32)(s->scissor_lo >> 16 & 0x7FF) + 1) px1 = (s->scissor_lo >> 16 & 0x7FF) + 1;
+    if (py0 < (s32)(s->scissor_hi & 0x7FF)) py0 = s->scissor_hi & 0x7FF;
+    if (py1 > (s32)(s->scissor_hi >> 16 & 0x7FF) + 1) py1 = (s->scissor_hi >> 16 & 0x7FF) + 1;
+    if (px0 < 0 || py0 < 0) {
+        lz_all();
+        return;
+    }
+    if (px1 > px0 && py1 > py0 && fbw) {
+        lz_rect(fpsm, fbp, fbw, (u32)px0, (u32)py0, (u32)(px1 - px0), (u32)(py1 - py0));
+        if (lz_n && s->test_lo >> 16 & 1 && s->zbuf_lo)
+            lz_rect(0x30 | (s->zbuf_lo >> 24 & 15), (s->zbuf_lo & 0x1FF) * 32, fbw, (u32)px0, (u32)py0,
+                    (u32)(px1 - px0), (u32)(py1 - py0));
+    }
+    if (lz_n && s->prim >> 4 & 1)
+        lz_rect(s->tex0_lo >> 20 & 63, s->tex0_lo & 0x3FFF, s->tex0_lo >> 14 & 63, 0, 0, 1u << (s->tex0_lo >> 26 & 15),
+                1u << ((s->tex0_lo >> 30 | s->tex0_hi << 2) & 15));
+}
 static int sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_sprite(const KH1GsSprite *s) {
-    if (lz_n) lz_all(); /* 2026-11-07: the sprite reads and stores bytes */
+    if (lz_n) sprite_lz(s); /* 2026-11-07: the sprite reads and stores bytes */
     return sprite_in(s);
 }
 static int sprite_in(const KH1GsSprite *s) {
@@ -3420,7 +3457,7 @@ static int atst(u32 m, u32 a, u32 ref) {
 
 static int flat_sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_flat_sprite(const KH1GsSprite *s) {
-    if (lz_n) lz_all();
+    if (lz_n) sprite_lz(s); /* (stage 4 part 2: its rectangles' waiting blocks, not all) */
     return flat_sprite_in(s);
 }
 static int flat_sprite_in(const KH1GsSprite *s) {
