@@ -78,6 +78,7 @@ typedef struct {
     u32 vif0;    /* VIF0 has no OFFSET, BASE, MSKPATH3 or DIRECT */
     u32 codes, unpacks, direct, blocks, mid, bad, bad_word, bad_addr;
     u32 in_direct, nq, q[4];
+    u32 ref; /* stage 6 (p2ref): the block being walked is the game image's, from a REF / REFS / REFE tag */
     GifStream gif; /* PATH2: every DIRECT's data, one stream of GIF packets */
 } VifStream;
 
@@ -211,6 +212,7 @@ static int blk_by_ref;
 u32 kh1_dma_img_src;
 void kh1_gsmem_trx_desc(u32 *o);
 char *getenv(const char *);
+long strtol(const char *, char **, int);
 unsigned long kh1_host_frame(void);
 /* an IMAGE packet's k qwords at q (session 137v): skipped whole when it is the same rectangle's same bytes again
  * (host/null/gsmem.c), else stored and, when whole, kept for the next.  same 0: stored only (PATH2 before 2026-11-06) */
@@ -795,6 +797,63 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
     kh1_gsq_hold = 0;
 }
 
+/* stage 6 (docs/native-plan.md "Stage 6: renderer A's objects"; config p2ref=, host KH1_HOST_P2REF; 1 the default): a
+ * DIRECT's IMAGE pixels that sit in the game image under a REF / REFS / REFE tag (the objects' textures in their model
+ * files: the draw list's node sends, func_00106b98, ~12 MB a window in the Dive's map) go to the GS worker by where they
+ * are and how long, not copied into its ring, as gifref does for the GIF channel's.  The worker's op is w_qwords on the
+ * same words, so its work, the GS model and the pictures are the same; a whole packet in one block also reaches
+ * img_piece whole, as p2join makes it.  The words must not change before the worker reads them (as gifref: the vblank
+ * keeps at most the frame before in flight).  The GIF tags and anything but IMAGE pixels, runs under P2REF_MIN qwords,
+ * natgrid's recording and the queue off are copied as before.  2: check mode, each run hashed when put and again when
+ * the worker reads it, the differences counted */
+int kh1_dma_p2ref = 1;
+#define P2REF_MIN 16u
+u32 kh1_dma_p2ref_n, kh1_dma_p2ref_qw, kh1_dma_p2ref_checked, kh1_dma_p2ref_bad;
+static void w_qwords_p2ref(const u32 *a, const u32 *d, u32 n) { /* a[0] where, a[1] qwords, a[2] the hash (check mode) */
+    const u32 *q = (const u32 *)(unsigned long)a[0];
+    (void)d;
+    (void)n;
+    if (kh1_dma_p2ref == 2) {
+        kh1_dma_p2ref_checked++;
+        if (ref_hash(q, a[1]) != a[2]) kh1_dma_p2ref_bad++;
+    }
+    blk_by_ref = 1; /* (stage 4's texsrc: the game's own words, so a whole IMAGE packet here can be bound to its source) */
+    w_qwords(0, q, a[1]);
+    blk_by_ref = 0;
+}
+/* n whole qwords of a DIRECT's data at q: the IMAGE pixels by reference, the rest through direct_qwords */
+static void direct_run(VifStream *v, const u32 *q, u32 n) {
+    while (n) {
+        GifStream g = v->gif;
+        u32 c = 0, a[3];
+        while (c < n && !(g.left && g.flg >= 2)) skim_qword(&g, q + c++ * 4); /* the qwords up to the next pixels */
+        if (c) {
+            while (c) { /* (at most 1024 qwords an op, as vif_block's) */
+                u32 k = c < 1024 ? c : 1024;
+                direct_qwords(v, q, k);
+                q += k * 4;
+                n -= k;
+                c -= k;
+            }
+            continue;
+        }
+        c = n < g.left ? n : g.left; /* pixels */
+        if (c < P2REF_MIN) {
+            direct_qwords(v, q, c);
+        } else {
+            v->gif.left -= c;
+            a[0] = (u32)(unsigned long)q;
+            a[1] = c;
+            a[2] = kh1_dma_p2ref == 2 ? ref_hash(q, c) : 0;
+            kh1_dma_p2ref_n++;
+            kh1_dma_p2ref_qw += c;
+            kh1_gsq_put(w_qwords_p2ref, a, 3, 0, 0);
+        }
+        q += c * 4;
+        n -= c;
+    }
+}
+
 /* 0.0.29 (docs/native-plan.md "Stage 6, first: the map's grid"): the grid's six chains (renderer-spec 4.14, grideff.c
  * func_00107d30: case 0 the unfogged cells' mesh A on P0 or P6, case 1 the fogged ones on P2, case 3 every visible
  * cell's mesh B on P3; one of each per frame parity), told apart by their address when they are sent, and what they
@@ -812,7 +871,26 @@ static int grid_of(u32 tadr) {
         if (tadr == kh1_dma_grid_chain[i]) return i >> 1;
     return -1;
 }
-static u32 walk_qw, walk_dqw; /* tt-perf: the last walk's qwords, and the DIRECT qwords in it (kh1_dma_walk's profile) */
+static u32 walk_qw, walk_dqw;
+/* stage 6: KH1_HOST_CHAINLOG=F0:F1 prints the VIF1 chains that are neither the grid's nor renderer B's in frames F0-F1,
+ * tag by tag, and their DIRECTs (host diagnostics) */
+static int cl_on;
+static long cl_f0 = -1, cl_f1;
+static int b_kind(u32 chcr, u32 tadr, KH1DmaWhere where);
+static int chain_log(u32 tadr, u32 chcr, KH1DmaWhere where) {
+    unsigned long f;
+    if (cl_f0 == -1) {
+        const char *e = getenv("KH1_HOST_CHAINLOG");
+        cl_f0 = -2;
+        if (e) {
+            cl_f0 = strtol(e, (char **)&e, 0);
+            cl_f1 = *e == ':' ? strtol(e + 1, 0, 0) : cl_f0;
+        }
+    }
+    if (cl_f0 < 0) return 0;
+    f = kh1_host_frame();
+    return (long)f >= cl_f0 && (long)f <= cl_f1 && grid_of(tadr) < 0 && b_kind(chcr, tadr, where) < 0;
+} /* tt-perf: the last walk's qwords, and the DIRECT qwords in it (kh1_dma_walk's profile) */
 static void vif_word(VifStream *v, u32 w, u32 addr) {
     u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF;
     v->pos = (v->pos + 1) & 3;
@@ -878,6 +956,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
          * pads with NOPs where it aligns, so the old reading only differed on these) */
         v->direct++;
         walk_dqw += imm ? imm : 0x10000;
+        if (cl_on) printf("kh1-host:   direct %u qw at %08x\n", imm ? imm : 0x10000, addr + 4);
         v->need = (imm ? imm : 0x10000) * 4;
         v->in_direct = 1;
         v->nq = 0;
@@ -924,7 +1003,13 @@ static void vif_block(VifStream *v, const u32 *q, u32 n, u32 addr) {
                     v->nq = 0;
                 }
             }
-            for (nq = (k - j) / 4; nq; ) { /* at most 1024 qwords an op, far below half the ring */
+            nq = (k - j) / 4;
+            if (nq && v->ref && kh1_dma_p2ref && kh1_gsq_on && !ng_rec && !v->nq) { /* stage 6: p2ref */
+                direct_run(v, q + i + j, nq);
+                j += nq * 4;
+                nq = 0;
+            }
+            for (; nq; ) { /* at most 1024 qwords an op, far below half the ring */
                 u32 c = nq < 1024 ? nq : 1024;
                 direct_qwords(v, q + i + j, c);
                 j += c * 4;
@@ -1484,6 +1569,17 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     }
     if (!done && !bad) bad = KH1_DMA_NO_END;
     walk_qw = qwords;
+    cl_on = 0;
+    if (ch == 1 && !bad && chain_log(tadr, chcr, where)) { /* stage 6 (KH1_HOST_CHAINLOG): the other VIF1 chains' shape */
+        cl_on = 1;
+        printf("kh1-host: chain f%lu snd %08x tadr %08x: %u tags\n", kh1_host_frame(), kh1_dma_sender, tadr, ntags);
+        for (i = 0; i < (int)ntags; i++) {
+            const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+            u32 id = tags[i][1], q = t[0] & 0xFFFF, da = (id == 0 || id == 3 || id == 4) ? t[1] : tags[i][0] + 16;
+            const char *wh = q ? where(da, q * 16) : 0;
+            printf("kh1-host:  tag %u %s qwc %u at %08x (%s) up %08x %08x\n", i, ids[id], q, da, wh ? wh : "-", t[2], t[3]);
+        }
+    }
     ph_mark(0);
     v.vif0 = ch == 0;
     grid_kind = ch == 1 && !bad ? grid_of(tadr) : -1;
@@ -1556,6 +1652,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 /* 0.0.44 (natgrid.h kh1_natgrid_sort): the replayed cells held so far go before anything walked */
                 if (grid_kind >= 0) kh1_natgrid_flush(); /* (0.0.59: and P2 / P3's held run) */
                 v.pos = 0;
+                v.ref = 0;
+                if ((id == 0 || id == 3 || id == 4) && qwc >= P2REF_MIN && kh1_dma_p2ref) { /* stage 6: p2ref */
+                    const char *wh = where(data, qwc * 16);
+                    v.ref = wh && wh[0] == 'i';
+                }
                 vif_block(&v, (u32 *)(unsigned long)data, qwc, data);
                 if (ng_rec) {
                     ng_rec = 0;
