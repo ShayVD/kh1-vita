@@ -2380,7 +2380,7 @@ pictures from Vita3K window captures. Vita3K caps at 30 pictures/s in the field 
 | Gummi flight (gummi_en) | yes, back in Agrabah | flight 20 (10-30), after it 29 | none seen |
 | Gummi editor, gb.x (gbx_en) | yes, Garage / Exit back to tw01 | menu **2.6 / 43** | none seen |
 | Summon (summon_en, Dumbo) | yes | 30 | none seen |
-| Shop and field menu (shop_en, shop_vita) | yes | shop 28; field menu 27-45 | **field menu background is noise** (below) |
+| Shop and field menu (shop_en, shop_vita) | yes | shop 28; field menu 27-45 | field menu background was noise: fixed in 0.0.72-0.0.723 (below) |
 
 **Fixed: the Gummi programs ran on the interpreter in every vitaGL-era VPK.** census.py translates wm.x / gb.x's
 C0-C4 (P100-P104, vita-build.md "The world map's Gummi programs as C") only when it finds the two overlays in
@@ -2392,20 +2392,31 @@ and gb.x from `--iso`, `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso in
 build/reports/VERSION.json says which (`gummi_vu1_programs`). Not a renderer path, so no switch (`vu1trovl=0`
 still sends them to the interpreter).
 
-**Open: the field menu's background is noise (GS worker's code; for ggdrn).** shop_en.txt / shop_vita.txt at
-~12,600-13,100, or any save and START in the field (~3,900 with load_en + START at 3,500). On PS2 the menu shows the
-field shrunk behind it. Cause: opening the menu, src/screen/capture.c func_0010a3e8 draws the field into the slot
-capture (GS 0x3600, 256 x 192 CT24, packet D_002B6760) and reads it back with `PlatGsExecStoreImage` into
-D_002B6778; func_0010a470 loads it back into 0x3600 every menu frame (fdump=: `target_upload 256 x 192 ... into
-target 3`). host/null/gsimage.c's store reads the GS model, which the GPU renderer never writes, so it keeps stale
-memory, and every menu frame uploads that. The same store is in func_0010a058 (a 512 x 384 frame at 0x1A00, the
-fade's capture, loaded back by func_00109f88) and menubg.c func_0020a8f0 (two pixels for the gradient's colours),
-so those read stale bytes too. **Suggested fix**, in gsimage.c with a hook into the GPU thread: a store whose
-rectangle lies in a GPU target's pages either (a) flushes the frame's recording up to the store, waits for the GPU
-and reads the target back (vglGetTexDataPointer, resampled from the target's scale into the PS2 layout), or (b)
-cheaper for the two captures: records a GPU copy of the rectangle into a kept texture keyed by the store's
-destination, and a later `PlatGsExecLoadImage` from that same buffer and rectangle becomes a GPU copy into the
-target in place of the bytes' upload. (b) leaves func_0020a8f0's two pixels stale; (a) covers all three.
+**Fixed (0.0.72-0.0.723, branch feat/menu-bg-fix): the field menu's background was noise.** shop_en.txt /
+shop_vita.txt at ~12,600-13,100, or any save and START in the field (~3,900 with load_en + START at 3,500). Opening
+the menu, src/screen/capture.c func_0010a3e8 draws the display shrunk into the slot capture (GS 0x3600, 256 x 192,
+packet D_002B6760 -> D_002B66C0: a sprite texturing from block 0 as CT32, 512 x 448 -> 256 x 192) and reads it back
+with `PlatGsExecStoreImage` into D_002B6778; func_0010a470 loads it back into 0x3600 every menu frame. The same store
+is in func_0010a058 (512 x 384 at 0x1A00, the fade's capture, loaded back by func_00109f88) and menubg.c
+func_0020a8f0 (two pixels of the display for the gradient's colours). Two bugs:
+- host/null/gsimage.c's store read the GS model, which the GPU renderer never writes. Now gsimage.c calls
+  `kh1_gs_store_hook` after the model's bytes; the Vita's (host/vita/main.c gs_store) takes CT32 / CT24 stores whose
+  first page and width are a GPU target's, ends the frame's recording so far as a frame op that shows no picture,
+  waits for the GS worker, the recording and the GPU thread, and reads the target on the GPU thread
+  (vitagl.c kh1_vita_gxm_store) with the uploads' pixel mapping (pend_write's), so a store loaded back lands where it
+  was drawn. Option (a) of the earlier plan; the null host leaves the hook unset (its output unchanged).
+- The capture sprite reads the display as CT32, but the display target is keyed CT24 (FRAME's PSM), so
+  host/port/cmdbuf.c sampled() missed it and the draw textured from GS memory (zeros): the slot came out black even
+  with the store fixed (a fdump= scene with a draw and no `set_texture target N` is the sign). A CT32 texture at a
+  CT24 target's address now finds that target.
+After the capture the game clears the 3D target, so the display (and the gradient's two pixels) read black from then
+on; on the Vita (0.0.722) the fade capture read the field (mean colour 47 / 36 / 25).
+**Vita3K cannot show this fix:** it does not write GPU render targets back to guest memory, so every CPU read of a
+vitaGL target is zeros there (the readback, and also `shot=` PPMs). In Vita3K the menu goes from noise (0.0.50) to
+black (0.0.723); with `renderer=gs` the field draws as on 0.0.50 and the stores read the targets the same way. **Stall** (the game thread's wait per store, Vita, 0.0.72, before the capture fix): menu open
+(256 x 192) 274 ms, the fade's capture 152 ms (at room transitions), the gradient's pixels 19 ms + 0.2 ms. Vita
+screenshots of 0.0.723 (the shrunk field behind the menu) and its stall: **not run yet** (the Vita was taken for the
+user's own use).
 
 **Open, small:**
 - The Load Menu's save names: saves 04-06 were written by the Japanese disc and carry kanji names in system.bin
