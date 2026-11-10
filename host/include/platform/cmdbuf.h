@@ -194,6 +194,7 @@ typedef struct {
     const u16 *in_xi;  /* 2026-11-02: in_v is natvb's, these in_n indices into it (kh1_cmd_native_vb) */
     u32 in_home;       /* 2026-11-02: and its matrices go at u_m[in_home ..] (the entry's home) */
     const u32 *in_xj;  /* 2026-11-09 (natbjoin): in_v is natvb's, these in_n 32-bit indices into it (kh1_cmd_native_bj) */
+    u32 in_xoff;       /* 0.0.68 (natbjk): with in_xj, 1 + the same indices' byte offset in kh1_natjc_mem (0: copy them) */
     u8 in_same;        /* 2026-11-06 (natvbmap): the caller's word that this cached run's matrices are those of the draw its
                         * last kh1_cmd_native_vb made or joined, which is still the list's last command: it joins with no
                         * matrices of its own (pipes.c, P0's batches of one op) */
@@ -291,6 +292,17 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
  * It never joins the draw before it, and later cached runs may join it as they join a joined draw.  1 when drawn */
 int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u32 *xj, u32 n,
                       const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin);
+/* 0.0.68 (cmdbuf.c natbjk; config natbjk=, host KH1_HOST_NATBJK): natbjoin's joined indices kept in natjc's GPU memory.
+ * kh1_cmd_jc_put writes n indices there once and gives the entry's number, its allocation number and its byte offset
+ * (0 when off or no room); kh1_cmd_jc_live says whether that entry is still the one written (and keeps it for this
+ * frame's draw); kh1_cmd_native_bjk draws as kh1_cmd_native_bj with the indices read from there (xj, the same indices in
+ * CPU memory, for a draw that must copy its vertices: the wide view's sampled target) */
+extern int kh1_cmd_natbjk;
+extern u32 kh1_cmd_natbjk_put, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom;
+int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff);
+int kh1_cmd_jc_live(u32 ent, u32 gen);
+int kh1_cmd_native_bjk(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u32 *xj, u32 xoff,
+                       u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin);
 extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join as above; 0 a draw each */
 extern u32 kh1_cmd_natvb_joins; /* cached runs joined so far */
 extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw just before; another cull mode, state,

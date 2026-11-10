@@ -609,6 +609,20 @@ void kh1_gs_packed_stq_xyzf(const u32 *q, u32 n) {
     }
 }
 
+/* PPP PACKED [ST, RGBAQ, XYZ2]: native vertex decode, with the same full
+ * 32-bit Z, current FOG, ADC and kick semantics as three packed writes. */
+void kh1_gs_packed_stq_xyz2(const u32 *q, u32 n) {
+    while(n--) {
+        u32 xy;
+        gs_q=q[2];gs.st.lo=q[0];gs.st.hi=q[1];
+        gs.rgbaq.lo=(q[4]&255)|(q[5]&255)<<8|(q[6]&255)<<16|(q[7]&255)<<24;
+        gs.rgbaq.hi=gs_q;
+        xy=gs_xs((q[8]&0xffff)|(q[9]&0xffff)<<16);
+        gs_kick(!(q[11]>>15&1),xy,q[10],gs.fog.hi>>24);
+        q+=12;
+    }
+}
+
 void kh1_gs_path1(void) {
     KH1GsContext *c = &gs.ctx[1];
     gs.path1++;

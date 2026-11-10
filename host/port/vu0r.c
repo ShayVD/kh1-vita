@@ -22,6 +22,8 @@
 #include "platform/dma.h"
 #include "platform/gs.h"
 #include "vu0r_ops.h"
+#include "platform/deep_profile.h"
+#include "vu0r_params.h"
 #include <stdio.h>
 
 extern u8 *D_00616224;
@@ -142,10 +144,15 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
 #define VU0R_CALL(i, call)                                                                                            \
     do {                                                                                                              \
         u8 *p0_ = D_00616224, *r_;                                                                                    \
+        Kh1ProfileScope timer_;                                                                                       \
+        u8 aligned_params_[KH1_VU0R_PARAM_BYTES] ALIGNED(16);                                                           \
         kh1_vu0r_calls[i]++;                                                                                          \
         if (!(kh1_vu0r_on >> (i) & 1))                                                                                \
             return D_00616224;                                                                                        \
+        timer_ = kh1_profile_scope_begin();                                                                            \
+        if((i)<6) p=kh1_vu0r_align_params(p,aligned_params_);                                                           \
         r_ = (u8 *)(kh1_uptr)(call);                                                                                  \
+        kh1_profile_scope_end(i,timer_);                                                                               \
         if (r_ > p0_)                                                                                                 \
             kh1_vu0r_bytes[i] += r_ - p0_;                                                                            \
         return r_;                                                                                                    \

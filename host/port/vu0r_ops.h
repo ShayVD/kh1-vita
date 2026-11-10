@@ -13,7 +13,17 @@
 #include "platform/vu.h"
 
 typedef unsigned long kh1_uptr;
+#ifdef KH1_VITA
+/* 0.0.68 (the 0.0.67 Vita crash at the Dive's door, eventse/dh_003: a data abort in func_001afac0's store to
+ * 0xa1812cb0): the builders OR 0x20000000 into a game pointer for the EE's uncached mirror of the same RAM.  On the
+ * Vita the game's memory is the user range below 0xA0000000 (0x81xxxxxx-0x9xxxxxxx), so a pointer in 0xA0000000 -
+ * 0xBFFFFFFF is that mirror: bit 29 off is the same bytes, as the EE reads them (kh1-decomp PR 250 did the same for the
+ * motion tables).  The -m32 host's heap can sit anywhere, so it is left as it was */
+static __inline__ u32 vr_ram(u32 a) { return (a & 0xE0000000u) == 0xA0000000u ? a & ~0x20000000u : a; }
+#define VR_P(a) ((void *)(kh1_uptr)vr_ram((u32)(a)))
+#else
 #define VR_P(a) ((void *)(kh1_uptr)(u32)(a))
+#endif
 #define SE32(x) ((u64)(s64)(s32)(u32)(x))
 /* %hi / %lo of a symbol, as the assembler splits it (the low half sign-extended) */
 #define VR_HI(a) (((u32)(kh1_uptr)(a) + 0x8000u) >> 16)

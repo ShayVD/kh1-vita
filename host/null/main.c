@@ -296,6 +296,9 @@ static void host_clock_report(void) {
                        kh1_pipes_bj_packets, kh1_pipes_bj_draws, kh1_pipes_bj_made, kh1_pipes_bj_remade, kh1_pipes_bj_no[0],
                        kh1_pipes_bj_no[1], kh1_pipes_bj_no[2], kh1_pipes_bj_no[3], kh1_pipes_bj_resets,
                        kh1_pipes_bj_checked, kh1_pipes_bj_bad);
+                printf("kh1-host: natbjk=%d: %u chain parts drawn from natjc's memory (no ring copy), %u chain lists written "
+                       "there, %u found taken back, %u no room\n", kh1_cmd_natbjk, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_put,
+                       kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom);
             }
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
@@ -451,6 +454,7 @@ static void host_clock_report(void) {
 #include "gsmem.h"
 #include "gsqueue.h"
 #include "dmawalk.h"
+#include "../port/ppp_batch.h"
 extern u32 kh1_vu1_snap_kicks;
 extern unsigned long kh1_vu1_dump_frame;
 
@@ -502,6 +506,9 @@ void kh1_pipes_frame(void);
 const KH1CmdRec *kh1_pipes_recorder(void);
 static void summary(void) {
     kh1_gsq_sync(); /* session 141: the GS side's worker done */
+    if(kh1_pppnative)
+        fprintf(stderr,"kh1-host: PPP native: %u sends, %u batches, %u qwords, %u fallbacks\n",
+                kh1_ppp_sends,kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
     if (kh1_host_trace >= 5 || kh1_gs_pending_sends || kh1_gs_list_waits)
@@ -922,6 +929,7 @@ int main(int argc, char **argv) {
             extern int kh1_vu0r_on;
             kh1_vu0r_on = (int)strtol(getenv("KH1_HOST_VU0R"), 0, 0);
         }
+        if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;
             kh1_pipes_natbjoin = atoi(getenv("KH1_HOST_NATBJOIN"));
