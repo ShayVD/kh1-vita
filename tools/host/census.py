@@ -129,11 +129,16 @@ def first_error(stderr):
     return lines
 
 
+def game_flags(path):
+    # Keep the matching PPP draw intact under a port-only scope wrapper.
+    return ["-Dfunc_00181b30=kh1c_func_00181b30"] if path == "src/ppp/pppsys.c" else []
+
+
 def compile_one(cc, path):
     obj = os.path.join(OUT, path + ".o")
     os.makedirs(os.path.dirname(obj), exist_ok=True)
     init = INIT_FLAG if INIT_ONLY is None or path in INIT_ONLY else []
-    p = subprocess.run([cc] + CFLAGS + init + ["-c", "-o", obj, path], cwd=ROOT,
+    p = subprocess.run([cc] + CFLAGS + init + game_flags(path) + ["-c", "-o", obj, path], cwd=ROOT,
                        capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
     errs = first_error(p.stderr)
     if p.returncode == 0:

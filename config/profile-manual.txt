@@ -1,0 +1,8 @@
+# Diagnostic fragment for 0.0.75+: merge into the existing user configuration.
+# Requires the matching session providers before opening KH. Keep other settings.
+pmuprof=1
+gpuprof=1
+scopeprof=1
+profmanual=1
+profstart=0
+pppnative=1

@@ -1087,6 +1087,7 @@ typedef struct {
 typedef struct {
     u32 id, epoch, n, nparts, bad, cull, ni;
     u32 pk, pt, ix; /* the entry's packets, parts and indices: word offsets in the arena */
+    u32 jok, jent, jgen, joff; /* 0.0.68 (natbjk): its indices kept in natjc's GPU memory (cmdbuf.c kh1_cmd_jc_put) */
 } BjSlot;
 static BjSlot bj_tab[BJ_SLOTS];
 static u32 *bj_arena, bj_head, bj_epoch = 1;
@@ -1208,6 +1209,7 @@ static BjSlot *bj_make(u32 slot, u32 id, const u32 *refs, u32 n) {
     t->ni = total;
     t->cull = cull & ~0x80000000u;
     t->bad = 0;
+    t->jok = total && kh1_cmd_jc_put(ix, total, &t->jent, &t->jgen, &t->joff); /* (0.0.68, natbjk) */
     bj_head += words;
     kh1_pipes_bj_made++;
     return t;
@@ -1254,12 +1256,17 @@ static void bj_mats(const u32 *a, const BjSlot *t, const u32 *refs, u32 s, f32 *
     }
 }
 /* the chain drawn from its entry; 0 (nothing drawn) when the ring has no room for its indices */
-static int bj_draw(const u32 *a, const BjSlot *t, const u32 *refs) {
+static int bj_draw(const u32 *a, BjSlot *t, const u32 *refs) {
     const BjPart *pt = bj_parts(t);
     const u32 *ix = bj_ix(t);
     u32 i, s, seq = 0, need = 0;
-    for (s = 0; s < t->nparts; s++) need += pt[s].ni * 4 + 32;
-    if (rec->vring.head > rec->vring.slot || need > rec->vring.slot - rec->vring.head) {
+    int kept;
+    /* 0.0.68 (natbjk): the indices from natjc's GPU memory while that copy is still this entry's, else written there
+     * again; the ring only when neither */
+    kept = t->jok && kh1_cmd_jc_live(t->jent, t->jgen);
+    if (!kept && t->ni) kept = t->jok = kh1_cmd_jc_put(ix, t->ni, &t->jent, &t->jgen, &t->joff);
+    for (s = 0; s < t->nparts && !kept; s++) need += pt[s].ni * 4 + 32;
+    if (!kept && (rec->vring.head > rec->vring.slot || need > rec->vring.slot - rec->vring.head)) {
         kh1_pipes_bj_no[2]++;
         return 0;
     }
@@ -1271,8 +1278,12 @@ static int bj_draw(const u32 *a, const BjSlot *t, const u32 *refs) {
         const BjPart *g = &pt[s];
         bj_mats(a, t, refs, s, bj_m);
         nt_mark(0);
-        kh1_cmd_native_bj(rec, &last_d, &last_p, (const void *)(unsigned long)g->xv, ix + g->i0, g->ni, bj_m + g->lo * 16,
-                          g->hi - g->lo, g->lo, t->cull, seq, g->sk);
+        if (kept)
+            kh1_cmd_native_bjk(rec, &last_d, &last_p, (const void *)(unsigned long)g->xv, ix + g->i0, t->joff + g->i0 * 4,
+                               g->ni, bj_m + g->lo * 16, g->hi - g->lo, g->lo, t->cull, seq, g->sk);
+        else
+            kh1_cmd_native_bj(rec, &last_d, &last_p, (const void *)(unsigned long)g->xv, ix + g->i0, g->ni,
+                              bj_m + g->lo * 16, g->hi - g->lo, g->lo, t->cull, seq, g->sk);
         nt_mark(2);
         kh1_pipes_nat_draws++;
         kh1_pipes_nat_tris += g->ni / 3;
