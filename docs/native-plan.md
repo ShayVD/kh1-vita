@@ -3505,6 +3505,124 @@ code (wm_00f65480, wm_00f5dd78, wm_00f3be50) under 1.4 % each: their time is lib
 - Next, if stage 9 goes on: a NEON pass over host/port/vu0r_ops.h's vu_fmac / vu_clipw / vu_ftoi (with vu0-effects:
   ~23 % of the fights' qemu samples, scalar code); otherwise stage 9 is done for the game's own math.
 
+#### Stage 9, round 3 (0.0.95, 2026-11-10): the Destiny Islands room; NEON compares that were not; three overrides; per-unit -O3
+
+**The profiles.** The ARM build under qemu-arm (as round 2: `KH1_HOST_GSQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1`,
+`KH1_HOST_VU0R=0xef`: with b3870 on the build still faults in vu_lq at the jump's frame 4,957), pcprof at 1 ms of the
+game thread's CPU, over two routes:
+- **The Destiny Islands jump** (the 0.0.67 plan's "~26 ms a picture without effects"): tests/host/pads/di_prof.txt with
+  `KH1_HOST_WARP=runtime/di_start.sav`, frames 6,000-12,000. The save image comes from this English disc
+  (`KH1_HOST_SAVEDUMP` on di_start.txt, the door at frame 28,123, hash 0de1f233; runtime/, out of git). The room loads
+  at 4,893; after the intro's CIRCLEs Sora walks 5,750-6,550 and then stands by the islanders (the later gotos no
+  longer move him): the room's map, its four skeletons and their collision, no effects.
+- **Traverse Town**, gbx_en.txt 8,000-10,050 as round 2 (it needs the card: `KH1_HOST_MC=build/mc0 KH1_HOST_CD=go`;
+  without it the run sits at the title and gives 373 samples).
+
+tools/host/pcprof_ra.py counts a sample on the instruction after a `bl` / `blx` as that call's target (round 2's
+caveat: qemu delivers the signal at a translation block's end, so a callee ending its block in NEON / VFP code shows on
+its caller's return address), drops excluded names and sums by game object (`--units`). The game's own scalar code
+(the vu0r builders' ops, the walks, the port's renderer and the earlier overrides excluded), share of all samples:
+
+| function | what | DI room | TT | |
+| --- | --- | --- | --- | --- |
+| func_0015fd20 | mdlgs: the bone matrices copied into the GS packet, a word at a time | 3.6 % | 2.7 % | override (bit 8) |
+| func_00164768 | a motion curve's value (binary search, Hermite: two divides) | 2.4 % | 1.2 % | |
+| func_0010a4d8 | objwin's quads: four vertices through a matrix, / w, to 12.4 (VU0 asm, port C) | 2.1 % | — | override (bit 7) |
+| func_001655e0 | objmotion: the curves of a model's channels, its joints | 1.8 % | 0.9 % | -O3 (motion.nostrict.c) |
+| func_001636d0 | the IK pass (its own time; its callees' are libvu0's and round 1's) | 0.8 % | 0.6 % | |
+| func_00116368 | mapcoll's tree walk: each node's box against the query box, 12 VFP compares | 0.7 % | 0.9 % | override (bit 9) |
+| func_001627d0, func_00162c20 | VU0 helpers (xyz product, normalize): call cost | 0.7 / 0.4 % | 0.6 / 0.6 % | |
+
+By object: motion.nostrict.c 4.5 / 2.5 %, mdlgs.nostrict.c 4.0 / 3.1 %, hand/vu0.c 3.2 / 1.3 %, mapcoll.c 2.9 / 2.8 %,
+then nothing above 0.8 %. So the game's own code is diffuse: no function left is a large share, which is why the gains
+below are a few percent. Above all of it sat round 2's clip8 (21 % / 17 %), which led to the finding below.
+
+**The NEON compares were scalar.** gcc's arm_neon.h (gcc 13 and vitasdk's gcc 15.2 alike) writes `vcgtq_f32`,
+`vcgeq_f32`, `vcltq_f32` and `vcleq_f32` as generic vector compares (`a > b`), and without
+`-funsafe-math-optimizations` gcc does not put float vector operations on ARMv7's NEON (it flushes denormals): it
+splits them into a scalar `vcmpe` + `vmrs` and lane moves each. Round 2's clip8 and cull8 were built that way: 24
+`vmrs` a call each and no NEON compare, in the ARM Linux build and in the Vita's (round 2's text says otherwise; that
+is what the source asked for, not what gcc made). The results were right (scalar compares are IEEE), only slower.
+forms.h's `ovr_cgt` / `ovr_cge` are the instructions themselves (inline asm on 32-bit ARM; on AArch64 the intrinsics,
+whose NEON is IEEE): clip8 and cull8 now have 6 `vcgt` / `vcge` and no `vmrs`. Only the four compares are affected;
+the arithmetic intrinsics (vmulq, vmlaq, vaddq ...) are real NEON builtins. Like every NEON form here they see a
+denormal as a zero of its sign (round 1's tolerance).
+
+**The overrides** (host/ovr/overrides.tsv, bits 7-9; `neon=0x7f` runs rounds 1-2 alone, `neon=0` none):
+- **bit 7, func_0010a4d8** (src/hand/vu0.c, host/ovr/draw.c, forms.h `ovr_objwin`): the four lanes of each vertex by
+  NEON (round 1's lane order, VMLA unfused), w again by VFP in the C's order for its exact `1 / w` (taking the lane out
+  of the NEON register goes through the core, slow on the A9; the first version did), the 12.4 positions by
+  `vcvt.s32.f32 #4` (`ftoi0(x * 16)`: the scaling is exact, both truncate and saturate, a NaN gives 0 on ARM).
+- **bit 8, func_0015fd20** (src/model/mdlgs.nostrict.c, draw.c, `ovr_mdlgs`): the same walk of the packet's list, each
+  matrix copied in qwords (`vld1` / `vst1`, 4 or 7 a matrix) instead of the C's 16 / 28 `ldr` + `str`. Plain copies:
+  the bytes are the C's on every target.
+- **bit 9, func_00116368** (src/coll/mapcoll.c, host/ovr/coll.c, `ovr_nodebox`): the function's C copied with only
+  its two static box tests replaced (tools/host/ovrcopy.py checks the copy, as round 2's mdl.c): one NEON test of the
+  node's box gives both "overlap" and "inside" (4 compares, one move to the core) for the C's 12 compares and `vmrs`.
+- Not taken: func_00164768 (scalar Hermite with two divides: nothing for NEON; its order must stay), func_001655e0
+  (game logic around calls; -O3 below), the VU0 helpers (their cost is the call).
+
+**Per-unit flags** (tools/vita/build.py `UNIT_OPT`, `KH1_VITA_UNITOPT=0` builds without): `-O3` on the four objects
+above (motion.nostrict.c, mdlgs.nostrict.c, hand/vu0.c, mapcoll.c) after the game's `-O2`. No float result changes (no
+`-ffast-math`, `-ffp-contract=off` stays, and gcc makes no float vector code for ARMv7 NEON without unsafe math).
+apply_overrides now refuses a clone (`.constprop` / `.isra` / `.part`) of an overridden function: at -O3 mapcoll.c
+gets four clones, none of them of func_00115940 / func_00116368, whose calls stay relocations to their symbols.
+
+**Checked.**
+- tests/host/ovr_test.c: objwin, mdlgs and the node test against the source's C (copied into the test) on random cases
+  (w 1 and projected, ±0 and 0 w, NaN and out-of-range ftoi inputs; packets with every tag; boxes sharing faces, ±0,
+  NaN) and on calls recorded from the room (`KH1_HOST_NEONCAP`, di_prof.txt to 12,000: 193,154 objwin calls and
+  186,759 node tests, beside rounds 1-2's 351,500 clip8, 115,833 cull8, 557,343 products ...; and from gbx_en.txt to
+  10,100: 188,817 node tests, 285,622 clip8, 74,915 cull8): 0 differences on the
+  x86 host (`-m32 -msse2`), arm-linux-gnueabihf NEON under qemu-arm and aarch64, and the recorded ARM C results equal
+  each host's C. Breaks 6-8 (objwin's colour by w, a 112-byte copy one qword short, "inside" with <=) are caught on all
+  three; port_selftest.sh runs breaks 1-8 and the copy checks of mdl.c and coll.c.
+- The ARM build under qemu-arm with GS digests every 50 frames (`KH1_HOST_TRACE=2 KH1_HOST_GSQ_CHECK=50`): di_prof.txt
+  to 12,000, all 240 digests identical for round 2's build (default), this build with every override and this build
+  with `KH1_HOST_NEON=0` (the per-unit -O3 and the matching C); gbx_en.txt to 10,100, all 202 identical for the same
+  three.
+- The build's calls: every game call of the three goes to the override (`bl func_X` at the override's address, the
+  `kh1c_` names called only from the dispatch).
+
+**Host numbers** (qemu-arm, game thread's CPU in ms over the stretch: 6,000 frames of the room, 2,050 of TT). The VM
+is shared with other sessions' builds and runs, which inflates thread CPU time by up to ~20 % (a round 2 binary run
+under heavy load gave 23 % more samples in code that no change touches), so each run is also scaled by the samples of
+that untouched code (round 1's NEON forms and libvu0) to the route's mean: "normalised". Two runs of the same binary
+agree within 0.5 % normalised.
+
+| route | run | samples | normalised | |
+| --- | --- | --- | --- | --- |
+| DI room | round 2 build, clip8 / cull8 off (`0x4f`) | 50,633 | 43,236 | |
+| | round 2 build, default | 41,051 | 42,777 | **before** |
+| | this build, `0x4f` | 41,318 | 42,964 | -O3: −0.6 % |
+| | this build, `0x7f` (rounds 1-2) | 38,070 | 39,703 | the NEON compares: −7.6 % |
+| | this build, default (every bit) | 37,377 | 39,155 | round 3's overrides: −1.4 %; **after: −8.5 %** |
+| TT | round 2 build, `0x4f` | 23,624 | 19,794 | |
+| | round 2 build, default (two runs) | 18,615 / 18,542 | 19,300 / 19,210 | **before** |
+| | this build, `0x4f` | 18,999 | 19,618 | -O3: −0.9 % |
+| | this build, `0x7f` | 17,368 | 18,112 | the NEON compares: −7.7 % |
+| | this build, default | 17,412 | 17,821 | round 3's overrides: −1.6 %; **after: −7.4 %** |
+
+By function (DI, before → after): clip8 8,736 → 5,236, cull8 402 → 232, func_0010a4d8 675 → 461, func_0015fd20
+868 → 767, func_00116368 207 → 17 (+ 239 in the copy's own name), func_001655e0 761 → 493 (-O3). qemu emulates VFP
+and NEON by helpers, so these shares overweight float code against the A9: the hardware's saving is likely a smaller
+share of its 26 ms. On the A9 the compares fix removes 48 `vmrs` (each waits for the VFP pipeline to drain) from each
+of the 2-2.4 K clip8 and 0.4-0.5 K cull8 calls a 2 s window (round 2's counts in the fights).
+
+**Vita: not run yet** (the Vita was not free for this round). VPK 0.0.95 (build/VPK/KH-Vita-0.0.95.vpk, vitaGL at the
+committed pin 0a7602f) is the build to A/B with: `neon=0x7f` (rounds 1-2 with the fixed compares) against the
+default, and against round 2's `neon=0x4f` for the compares; the per-unit -O3 needs a second VPK built with
+`KH1_VITA_UNITOPT=0`. In the Vita's ELF clip8, cull8 and the node test have the NEON compares and no `vmrs`.
+- Vita3K (0.0.95, di_start.txt to 28,950, `renderer=native fps=1 neonprof=1`): runs clean to `frames: stop`, 0 bad DMA
+  sends, through the Dive's three stations (Vita3K's slower loads leave the route short of the door). The busiest 2 s
+  window held 3.6 K objwin calls, 1.8 K mdlgs copies and 1.3 K tree walks, beside 2.7 K clip8 and 54 K products (the
+  ms are Vita3K's JIT and the timer's, not the A9's).
+- **Gain**: on the host, game thread −8.5 % in the Destiny Islands room and −7.4 % in Traverse Town (normalised), most of
+  it the compares fix of round 2's forms; round 3's three overrides −1.4 / −1.6 %, per-unit -O3 under 1 %. The A9's
+  numbers wait for the Vita. With this round the game's own math has no function left above ~2.5 % of the room's
+  qemu samples; what remains of the game thread's ~26 ms a picture is spread over the motion, collision and object
+  code, and the vu0r builders' ops (another stage's).
+
 ### The GPU thread's recording, split (2026-11-03)
 
 Fights in the Dive (dive_en.txt, frames 18k-23k) run ~22-23 pictures/s on the Vita with the GPU frame's thread the
