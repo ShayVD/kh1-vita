@@ -1218,8 +1218,8 @@ static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
         if (p < lo) lo = p;
         if (p > hi) hi = p;
     }
-    if (hi - lo > 64) lz_all();
-    else lz_range(lo * 32, hi * 32 + 32);
+    if (hi - lo > 64 && kh1_gsmem_snapsrc != 1) lz_all();
+    else lz_range(lo * 32, hi * 32 + 32); /* (stage 4 part 2: lz_range walks the shorter of the range and the list) */
 }
 
 /* the source's hash: its words in eight lanes (word i into lane i & 7, as bh_words' four), so NEON takes 32 bytes a
@@ -1842,7 +1842,20 @@ static int sb_tex_view(u32 lo, u32 hi) {
         (psm != KH1_PSMCT32 && psm != KH1_PSMT8 && psm != KH1_PSMT4))
         return -1;
     bl = tex_blocks(lo, hi, &n);
-    if (!bl || !n || !sb_of[bl[0]]) return -1;
+    if (!n) return -1;
+    if (!bl) { /* (over TB_MAX blocks: its block-sized cells walked here, as tex_blocks lists them) */
+        u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, x, y, k = ~0u;
+        u32 bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 ? 16 : 8, bhgt = psm == KH1_PSMCT32 ? 8 : 16;
+        for (y = 0; y < 1u << th; y += bhgt)
+            for (x = 0; x < 1u << tw; x += bwid) {
+                b = blk_of(psm, kh1_gsmem_addr(psm, tbp, tbw, x, y));
+                if (!sb_of[b] || (k != ~0u && sb_of[b] != k)) return -1;
+                k = sb_of[b];
+            }
+        i = k - 1u;
+        return sbd[i].chk ? -1 : (int)i;
+    }
+    if (!sb_of[bl[0]]) return -1;
     i = sb_of[bl[0]] - 1u;
     if (sbd[i].chk) return -1;
     for (j = 1; j < n; j++) {
@@ -2441,7 +2454,10 @@ int kh1_gsmem_read_tex(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
     }
     w = 1u << tw;
     h = 1u << th;
-    if (lz_n) lz_all();
+    if (lz_n) { /* stage 4 part 2: the texture's own waiting blocks (its texels are read from its rectangle alone) */
+        if (kh1_gsmem_snapsrc == 1) lz_rect(psm, tbp, tbw, 0, 0, w, h);
+        else lz_all();
+    }
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++) out[y * w + x] = texel_rgba(psm, tbp, tbw, cpsm, csa, x, y, texa_lo, texa_hi);
     return 0;
@@ -2724,6 +2740,7 @@ int kh1_gsmem_tex_raw_same(u32 lo, u32 hi, const u32 *raw, u32 n) {
 /* stage 4 part 2: blocks waiting in a source that a texture's signature stores (it hashes their bytes); the first
  * kh1_gsmem_sbwhy of them printed with their binding's rectangle (host KH1_HOST_SBWHY=N, a diagnostic) */
 u32 kh1_gsmem_sig_src, kh1_gsmem_sbwhy;
+static const u16 *tex_blocks(u32 lo, u32 hi, u32 *n);
 static void sig_src_note(u32 lo, u32 hi, u32 k) {
     static u32 last_lo, last_hi;
     u32 i = sb_of[k] - 1u;
@@ -2732,6 +2749,14 @@ static void sig_src_note(u32 lo, u32 hi, u32 k) {
     last_lo = lo;
     last_hi = hi;
     kh1_gsmem_sbwhy--;
+    { /* why no view answered it: the first of its blocks not waiting in the binding of its first */
+        u32 n = 0, j, f = ~0u;
+        const u16 *bl = tex_blocks(lo, hi, &n);
+        for (j = 0; bl && j < n; j++)
+            if (sb_of[bl[j]] != sb_of[bl ? bl[0] : 0]) { f = j; break; }
+        printf("kh1-host: sbwhy: view: %u blocks listed (%s), first not the first's binding: %d (block %x, of %u)\n", n,
+               bl ? "a list" : "none", (int)f, f != ~0u ? bl[f] : 0, f != ~0u ? sb_of[bl[f]] : 0);
+    }
     printf("kh1-host: sbwhy: TEX0 %08x %08x (psm %x tbp %x tbw %u %ux%u) hashes block %x of binding psm %x bp %x bw %u "
            "at %u,%u %ux%u (%u of %u waiting), tag %u\n", lo, hi, lo >> 20 & 63, lo & 0x3FFF, lo >> 14 & 63,
            1u << (lo >> 26 & 15), 1u << ((lo >> 30 | hi << 2) & 15), k, sbd[i].psm, sbd[i].bp, sbd[i].bw, sbd[i].x0,
