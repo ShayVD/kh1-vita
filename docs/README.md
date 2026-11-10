@@ -15,6 +15,7 @@ and the tools evaluated for this port.
 | First-stage native PPP submission | [Native PPP](ppp-native.md) |
 | User-supplied 0.0.70/0.0.71 logs | [Log review](log-review-0.0.70-0.0.71.md) |
 | First enabled-PPP hardware session, 0.0.73 | [Hardware result and remaining costs](log-review-0.0.73.md) |
+| Measuring the next 10–20 FPS scene | [User-guided 3D measurement protocol](3d-measurement-protocol.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
