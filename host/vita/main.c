@@ -276,6 +276,12 @@
  *                             r_nat_chain); 2: check mode, both ways expanded and compared, drawn the old way
  *       texcheck=1            debug: every texture handed to the GPU compared with GS memory's decode (slow; the
  *                             watchdog's kblazy line counts the textures that differ); 0, the default: none
+ *       texsrc=0              2026-11-10 (stage 4): renderer B's texture uploads stored into GS memory and compared
+ *                             with what is there (as before 0.0.922); 1, the default: those uploads (whole IMAGE
+ *                             packets by reference, gifref) bound to their source in main memory, not stored: GS memory
+ *                             gets their bytes only when something reads it, the texture cache decodes them from the
+ *                             source (gsmem.c texsrc); 2: check mode, stored as before and every texture a binding
+ *                             answers compared with GS memory's decode (slow)
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
@@ -1618,6 +1624,31 @@ static int watchdog(SceSize args, void *argp) {
                              "of all; texcheck=%d: %u textures checked, %u differ\n", kh1_gsmem_kblazy, kh1_dma_p2join,
                              kh1_gsmem_lz_blocks - lb0, kh1_gsmem_lz_copied - lc0, kh1_gsmem_lz_flushes - lf0,
                              kh1_pipes_texcheck, kh1_pipes_tc_n - cn0, kh1_pipes_tc_bad - cb0);
+                        { /* 2026-11-10 (stage 4): uploads bound to their source (gsmem.c texsrc), check mode */
+                            extern u32 kh1_pipes_tsc_n, kh1_pipes_tsc_bad, kh1_dma_img_src_qw, kh1_dma_img_src_us;
+                            extern u32 kh1_gsmem_src_put_us;
+                            static u32 sb0, sr0, sk0, ss0, sm0, sd0, sq0, su0, tn0, tb0, sp0;
+                            vlog("kh1-vita: texsrc=%d: %u uploads bound to their source (%u KiB in %u ms), %u of them "
+                                 "the same binding again; %u blocks stored from a source when read (~%u ms; %u sources "
+                                 "changed by then); %u textures decoded from a source; check: %u textures, %u differ\n",
+                                 kh1_gsmem_texsrc, kh1_gsmem_src_binds + kh1_gsmem_src_repeats - sb0 - sr0,
+                                 (kh1_dma_img_src_qw - sq0) / 64, (kh1_dma_img_src_us - su0) / 1000,
+                                 kh1_gsmem_src_repeats - sr0, kh1_gsmem_src_stored - ss0,
+                                 (kh1_gsmem_src_put_us - sp0) / 1000, kh1_gsmem_src_moved - sm0,
+                                 kh1_gsmem_src_reads - sd0, kh1_pipes_tsc_n - tn0, kh1_pipes_tsc_bad - tb0);
+                            sb0 = kh1_gsmem_src_binds;
+                            sr0 = kh1_gsmem_src_repeats;
+                            sk0 = kh1_gsmem_src_blocks;
+                            ss0 = kh1_gsmem_src_stored;
+                            sm0 = kh1_gsmem_src_moved;
+                            sd0 = kh1_gsmem_src_reads;
+                            sq0 = kh1_dma_img_src_qw;
+                            su0 = kh1_dma_img_src_us;
+                            tn0 = kh1_pipes_tsc_n;
+                            tb0 = kh1_pipes_tsc_bad;
+                            sp0 = kh1_gsmem_src_put_us;
+                            (void)sk0;
+                        }
                         lb0 = kh1_gsmem_lz_blocks;
                         lc0 = kh1_gsmem_lz_copied;
                         lf0 = kh1_gsmem_lz_flushes;
@@ -2195,6 +2226,7 @@ static void config_key(char *line, char *v, void *user) {
         kh1_pipes_natbjoin = atoi(v);
     }
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
+    else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */
