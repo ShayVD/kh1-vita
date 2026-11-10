@@ -345,6 +345,7 @@
 #include "platform/target.h"
 /* vita-port-kit (docs/vita-port-kit.md) */
 #include "../../third_party/vita-port-kit/vita/runtime/config/vpk_config.h"
+#include "platform/deep_profile.h"
 #include "../../third_party/vita-port-kit/vita/runtime/log/vpk_log.h"
 #include "../../third_party/vita-port-kit/vita/runtime/clocks/vpk_clocks.h"
 #include "../../third_party/vita-port-kit/vita/runtime/watchdog/vpk_watchdog.h"
@@ -437,6 +438,8 @@ extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's 
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
 static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
 static int log_batch = 1;   /* Batch only the watchdog; errors from other threads stay immediate. */
+static int profile_cpu, profile_gpu;
+static unsigned profile_first_frame = 600;
 static int log_async = 1;   /* 0.0.45 (log_async.c): every log write from a thread of its own on core 3 */
 extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok, kh1_vita_gxm_map_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
@@ -610,6 +613,7 @@ void kh1_host_vblank(void) {
     in_vblank = 1;
     frames++;
     kh1_vita_game_frame = (u32)frames;
+    kh1_profile_cpu_tick(0);
     if (frames % 60 == 0) vlog("kh1-vita: frame %lu, %u disc reads\n", frames, kh1_host_cd_reads);
     if (padlog_lo && frames >= padlog_lo && frames <= padlog_hi && (frames & 15) == 0) padlog();
     kh1_counts_sample();
@@ -743,6 +747,7 @@ static int watchdog(SceSize args, void *argp) {
     kh1_log_batch_owner(log_batch ? sceKernelGetThreadId() : -1);
     for (;;) {
         sceKernelDelayThread(2000000);
+        kh1_profile_report();
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
          * rest is the game and the chain walk (the GS model's drawing) */
         vlog("kh1-vita: watchdog %llu ms: frame %lu, %u disc reads, %u sends (last 0x%08x), %u shown; "
@@ -1902,6 +1907,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "trace") == 0) kh1_host_trace = atoi(v);
     else if (strcmp(line, "logbatch") == 0) log_batch = atoi(v) != 0;
     else if (strcmp(line, "logasync") == 0) log_async = atoi(v) != 0; /* 0.0.45: log_async.c */
+    else if (strcmp(line, "pmuprof") == 0) profile_cpu = atoi(v) != 0;
+    else if (strcmp(line, "gpuprof") == 0) profile_gpu = atoi(v) != 0;
+    else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
         padlog_lo = strtoul(v, &e, 0);
@@ -2189,6 +2197,8 @@ int main(int argc, char **argv) {
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);
+    /* Initialize PMU process defaults before creating the worker threads. */
+    kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
     kh1_mc_root[0] = mc_dir;
     {
