@@ -13,6 +13,7 @@
 #include <psp2_gpuprof_work.h>
 #include <stdio.h>
 #include <string.h>
+#include "profile_gate.h"
 
 extern volatile unsigned kh1_vita_game_frame;
 typedef struct {
@@ -33,6 +34,23 @@ typedef struct {
 } Gpu;
 static Gpu gpu_samples[GPU_SAMPLES];
 static unsigned gpu_first_frame;
+static int gpu_manual,scope_enabled;
+static unsigned long long gpu_nonce;
+static unsigned scope_us[8],scope_calls[8];
+static const char *scope_names[8]={"ab0e0","ae010","afac0","b1ab8","b3870","b6910","b8198","ppp-total"};
+
+Kh1ProfileScope kh1_profile_scope_begin(void) {
+    Kh1ProfileScope s={0,0};
+    if(scope_enabled) {s.stamp=(unsigned)sceKernelGetSystemTimeWide();s.on=1;}
+    return s;
+}
+void kh1_profile_scope_end(unsigned role,Kh1ProfileScope s) {
+    if(s.on && role<8) {
+        unsigned dt=(unsigned)sceKernelGetSystemTimeWide()-s.stamp;
+        __atomic_fetch_add(&scope_us[role],dt,__ATOMIC_RELAXED);
+        __atomic_fetch_add(&scope_calls[role],1,__ATOMIC_RELAXED);
+    }
+}
 
 void kh1_profile_cpu_tick(int role) {
     Cpu *p;
@@ -68,8 +86,7 @@ void kh1_profile_report(void) {
     static unsigned previous[3][7], stamps[3];
     unsigned value[7],stamp,s0,s1,delta[7];
     int role,i,retry;
-    if(!__atomic_load_n(&cpu_enabled,__ATOMIC_ACQUIRE)) return;
-    for(role=0;role<3;role++) {
+    if(__atomic_load_n(&cpu_enabled,__ATOMIC_ACQUIRE)) for(role=0;role<3;role++) {
         Cpu *p=&cpus[role];
         for(retry=0;retry<4;retry++) {
             s0=__atomic_load_n(&p->sequence,__ATOMIC_SEQ_CST);
@@ -89,6 +106,15 @@ void kh1_profile_report(void) {
         for(i=0;i<7;i++) previous[role][i]=value[i];
         stamps[role]=stamp;
     }
+    if(scope_enabled) {
+        static unsigned us0[8],n0[8];
+        for(i=0;i<8;i++) {
+            unsigned us=__atomic_load_n(&scope_us[i],__ATOMIC_RELAXED);
+            unsigned n=__atomic_load_n(&scope_calls[i],__ATOMIC_RELAXED);
+            if(n!=n0[i]) kh1_vita_log("kh1-profile: scope %s dt_us=%u calls=%u inclusive_elapsed=1\n",scope_names[i],us-us0[i],n-n0[i]);
+            us0[i]=us;n0[i]=n;
+        }
+    }
 }
 
 static void state(FILE *f,const Psp2GpuProfWorkState *s) {
@@ -107,6 +133,23 @@ static int gpu_sampler(SceSize args,void *argp) {
         kh1_vita_log("kh1-profile: GPU unavailable rc=%08x status=%08x\n",rc,info.status);return 0;
     }
     while(kh1_vita_game_frame<gpu_first_frame) sceKernelDelayThread(100000);
+    if(gpu_manual) {
+        char request[192],line[96];
+        unsigned pid=(unsigned)sceKernelGetProcessId();
+        snprintf(request,sizeof request,"%s/gpu-profile.request",kh1_vita_dir);
+        kh1_vita_log("kh1-profile: GPU manual armed pid=%08x nonce=%llu request=%s\n",pid,gpu_nonce,request);
+        for(;;) {
+            int accepted=0;
+            FILE *in=fopen(request,"r");
+            if(in) {
+                if(fgets(line,sizeof line,in))accepted=kh1_profile_request_matches(line,pid,gpu_nonce);
+                fclose(in);
+            }
+            if(accepted) {remove(request);break;}
+            sceKernelDelayThread(500000);
+        }
+        kh1_vita_log("kh1-profile: GPU manual request accepted frame=%u\n",kh1_vita_game_frame);
+    }
     kh1_vita_log("kh1-profile: GPU capture starts frame=%u, %u samples requested, delay=5000 us\n",kh1_vita_game_frame,GPU_SAMPLES);
     for(used=0;used<GPU_SAMPLES;used++) {
         Gpu *s=&gpu_samples[used];
@@ -140,7 +183,9 @@ static int gpu_sampler(SceSize args,void *argp) {
     return 0;
 }
 
-void kh1_profile_init(int cpu,int gpu,unsigned first_frame) {
+void kh1_profile_init(int cpu,int gpu,unsigned first_frame,int manual_gpu,int scopes) {
+    scope_enabled=scopes;
+    kh1_vita_log("kh1-profile: scopes=%d (inclusive elapsed; nested scopes are not additive)\n",scopes);
     if(cpu) {
         int status=-1;
         SceUID id=sceKernelLoadStartModule("app0:libperf.suprx",0,NULL,0,NULL,&status);
@@ -150,6 +195,8 @@ void kh1_profile_init(int cpu,int gpu,unsigned first_frame) {
     if(gpu) {
         SceUID thread;
         gpu_first_frame=first_frame;
+        gpu_manual=manual_gpu;
+        gpu_nonce=sceKernelGetSystemTimeWide();
         thread=sceKernelCreateThread("kh1_gpuprof",gpu_sampler,0x10000108,0x10000,0,SCE_KERNEL_CPU_MASK_SYSTEM,0);
         if(thread<0)thread=sceKernelCreateThread("kh1_gpuprof",gpu_sampler,0x10000108,0x10000,0,SCE_KERNEL_CPU_MASK_USER_ALL,0);
         if(thread>=0) {

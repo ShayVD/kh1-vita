@@ -62,3 +62,6 @@ void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) { none("kh1_natgrid_rec_end"
 void kh1_natgrid_flush(void) {} /* (0.0.44: nothing held without the VU1 path) */
 /* (gsimage.c's wait for the walker, host/null/plat_null.c's since 0.0.19: no walker in the tests) */
 __attribute__((weak)) void kh1_walk_sync(int why) { (void)why; }
+/* Standalone GS tests have no PPP producer/scope. */
+int kh1_pppnative;
+void kh1_ppp_barrier(void) { }

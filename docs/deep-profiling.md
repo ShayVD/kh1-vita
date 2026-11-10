@@ -1,6 +1,8 @@
 # Optional hardware profiling on retail 3.60
 
-Hardware results in Portuguese: [Profiling do KH no Vita 3.60](profiling-vita-360.pt-BR.md).
+Environment, Wi-Fi tools and compatibility decisions: [Development and debugging](development-debugging.md).
+The hardware results below are the English reference; the earlier
+[Portuguese report](profiling-vita-360.pt-BR.md) is retained as session history.
 
 This adds measurement only, before the PPP and texture-cache roadmap changes.
 Regular builds do not link the providers or invoke the measurement code.
@@ -34,7 +36,7 @@ The kernel providers are session-resident. Reboot removes them; no boot config
 entries are required. A failed hot-unload must never be reported as successful.
 Do not unload a provider while an importing process exists.
 
-The game configuration has three diagnostic keys, all off unless requested:
+The base diagnostic keys are off unless requested:
 
 - `pmuprof=1`: thread-local cycles plus selectors 03, 05, 06, 07, 10 and 68
   (data-cache miss, data micro-TLB miss, data read/write, branch misprediction,
@@ -44,6 +46,10 @@ The game configuration has three diagnostic keys, all off unless requested:
   requested 5 ms delays. Actual brackets, clocks, errors and observations are
   retained. Export happens after acquisition.
 - `profstart=N`: the earliest game frame for that capture, default 600.
+
+From diagnostic 0.0.75, `profmanual=1` adds a launch-token gate so capture can
+wait until the user reaches the scene, and `scopeprof=1` measures inclusive
+builder/PPP elapsed time. See [manual capture and the 0.0.74 crash fix](profiling-manual-0.0.75.md).
 
 CPU rows appear in `kh1.log` at the watchdog cadence. They use actual snapshot
 spans and unsigned deltas; stale or >=4 s intervals are omitted. GPU output is
@@ -68,7 +74,7 @@ coordinate the capture window without starting another scripted route.
 
 Use the same diagnostic executable and kernel providers for collection-off
 and collection-on runs. Preserve the user's configuration, eboot and logs,
-script the same route, keep clock settings unchanged and restore the original
+reproduce the same user-guided route, keep clock settings unchanged and restore the original
 files afterwards. Confirm the scene and frame range from the resulting log;
 do not compare a loading screen with gameplay. Measure instrumentation overhead
 before interpreting a frame-rate difference as an optimization.
@@ -104,3 +110,54 @@ readback checks. Reboot is used to clear session-resident providers.
 
 Provider source revisions: libperf `5e98d02` with SELF-only mode; GPU profiler
 `8249ebe` with the opt-in 3.60 profile. No provider is added to the boot config.
+
+## Compatibility work and retained modules
+
+The preliminary “KH Profiler Compatibility” VPK (`KHPRF0001`) was installed
+and launched by the user. Its reports, followed by the session probe, checked
+available imports and original driver/kernel signatures before any provider
+was accepted. The original 3.65-oriented tooling was not assumed to work on
+3.60 merely because application compatibility plugins were installed.
+
+The libperf SELF-only adaptation excludes four missing ThreadMgr control
+exports. Remote-thread and ALL operations return an argument error; each of
+the game, GS-worker and submit threads configures its own PMU bank. In the
+standalone test each application core counted 1,024 software events before
+yielding and 11,264 after ten yield/work batches. Cycle and cache-miss counts
+also responded; that is workload validation, not proof for every selector.
+
+For the GPU adaptation, the first 54,472 implementation bytes were compared
+against the supplied 3.65 TOOL ELF after normalizing the identified segment
+pointer, stack-guard and Thumb MOVT relocation differences. The implementation
+matched within that checked region; import trampolines and metadata were
+outside the comparison. The accepted driver fingerprint is `0x4069f83b`.
+All signature, bounds and hook-ownership guards remain in place. This result
+applies to the tested driver and does not justify accepting arbitrary firmware.
+
+The GPU standalone validation included eight successful transfer sessions,
+7,446 rendering-work read attempts (7,444 successful, two transient busy
+returns), and idle/heavy/bursty timer phases. At observed 111 MHz, median
+timer rates were about 6.92044 ticks/us. The KH capture observed approximately
+double that rate at 222 MHz. The 16 GPU host tests also passed. Per-draw
+shader attribution remains unverified for this firmware.
+
+Stable copied build artifacts are under `build/profilers/fw360/`:
+
+- `libperf/libperf.skprx`: session-resident kernel provider.
+- `libperf/user/libperf.suprx`: user API module; keep it loaded while measured
+  threads still use it.
+- `libperf/user/user_stubs/libScePerf_stub_weak.a`: matching CPU imports.
+- `gpu/psp2_gpuprof.skprx` and `gpu/stubs/libpsp2_gpuprof_stub_weak.a`: matching
+  GPU provider and imports.
+
+These are local generated binaries, not tracked source. A diagnostic package
+contains its matching providers and user module; retain their exact hashes
+alongside the executable. The normal 0.0.71–0.0.73 optimization builds use the
+ordinary path without diagnostic imports.
+
+The libperf kernel hot-unload returned `0x8002d002`; a later probe still found
+the injections. Cleanup therefore used a reboot. The final restoration record
+verified the original game executable/configuration, both original CPU gate
+signatures, all 14 checked GPU sites, continued Wi-Fi access, and absence of
+the profiling providers from boot configuration. Do not treat an empty output
+parameter as successful unload when the syscall reported failure.

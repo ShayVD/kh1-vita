@@ -6,6 +6,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
 
+gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/profile_gate_test.c" -o "$W/profile_gate_test"
+"$W/profile_gate_test"
+gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/vu0r_params_test.c" -o "$W/vu0r_params_test"
+"$W/vu0r_params_test"
+
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/vgl_shader_test.c" -o "$W/vgl_shader_test"
 "$W/vgl_shader_test"
@@ -103,6 +108,18 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
   tail -n 1 "$W/dmawalk.log"
+  # PPP snapshots must own reused buffers and preserve the old decoder's vertices/state.
+  gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/ppp_batch_test.c" "$ROOT/host/port/ppp_batch.c" -o "$W/ppp_batch_test"
+  "$W/ppp_batch_test"
+  gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/ppp_scope_test.c" "$ROOT/host/port/ppp.c" "$ROOT/host/port/ppp_batch.c" -pthread -o "$W/ppp_scope_test"
+  "$W/ppp_scope_test"
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/ppp_render_test.c" "$ROOT/host/port/ppp_batch.c" "$ROOT/host/null/dmawalk.c" \
+      "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" \
+      "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -pthread -o "$W/ppp_render_test"
+  "$W/ppp_render_test"
   # stage 9: the port override table's forms (host/ovr/forms.h) against the matching C; the x86 host runs their
   # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..5) must fail
   gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_test" "$ROOT/tests/host/ovr_test.c" -lm
@@ -206,6 +223,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -o "$W/vu1chain_arm" "$ROOT/tests/host/vu1chain_test.c" -lm
     qemu-arm "$W/vu1chain_arm" > "$W/vu1chain_arm.log" || { cat "$W/vu1chain_arm.log"; exit 1; }
     tail -n 1 "$W/vu1chain_arm.log"
+    # 2026-11-10 (ppp-native): the VU0 builders' ops in NEON (host/port/vu0r_ops.h, vu0r_fast.c) against their plain
+    # form, bit for bit with the Vita's flush-to-zero; without it they must differ
+    for nofz in "" -DKH1_VU0R_OPS_NOFZ; do
+      arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+          -mfloat-abi=hard -static -DKH1_HOST $nofz -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/port" \
+          -o "$W/vu0r_ops_arm" "$ROOT/tests/host/vu0r_ops_test.c" "$ROOT/tests/host/vu0r_ops_fast.c" "$ROOT/host/port/vu0.c" -lm
+      if [ -z "$nofz" ]; then
+        qemu-arm "$W/vu0r_ops_arm" > "$W/vu0r_ops_arm.log" || { cat "$W/vu0r_ops_arm.log"; exit 1; }
+        tail -n 1 "$W/vu0r_ops_arm.log"
+      elif qemu-arm "$W/vu0r_ops_arm" > /dev/null; then echo "vu0r_ops_test (ARM): no flush-to-zero not caught"; exit 1; fi
+    done
     # session 147: the large uploads' NEON compare (host/null/bytesame.h) against memcmp
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST \
         -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_arm" "$ROOT/tests/host/bytesame_test.c"
@@ -224,6 +252,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -I"$ROOT/host/port" -I"$W" -o "$W/vu0r_test" "$ROOT/tests/host/vu0r_test.c" "$ROOT/host/port/vu0.c" -lm
   "$W/vu0r_test" > "$W/vu0r.log" || { cat "$W/vu0r.log"; exit 1; }
   tail -n 1 "$W/vu0r.log"
+  # 2026-11-10 (ppp-native): its ops forced inline (host/port/vu0r_fast.c) against the plain ones
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST \
+      -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/port" -o "$W/vu0r_ops_test" "$ROOT/tests/host/vu0r_ops_test.c" \
+      "$ROOT/tests/host/vu0r_ops_fast.c" "$ROOT/host/port/vu0.c" -lm
+  "$W/vu0r_ops_test" > "$W/vu0r_ops.log" || { cat "$W/vu0r_ops.log"; exit 1; }
+  tail -n 1 "$W/vu0r_ops.log"
   # the GS register file it feeds (host/null/gsregs.c, session 79)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsregs_test" \
       "$ROOT/tests/host/gsregs_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"

@@ -3231,6 +3231,13 @@ paths run (main's sweep: the GPU thread the limit everywhere), so what follows i
    native op: their vertices converted once into the GPU's form and drawn per texture / blend state; (c) the builders'
    VU0 ops inlined and in NEON (vu0r_ops.h: a float32x4 per VF register, no call an op), their scratchpad copies by
    reference. Expected in effect-heavy windows: game -10 to -15 ms, worker -10 to -15, GPU thread -10 to -15.
+   **0.0.71, experimental:** ordered owned GIF batches scoped to `func_00181b30`, plus bulk PACKED
+   ST/RGBAQ/XYZ2 decode. Default 0 in 0.0.71; **default 1 from 0.0.72**, with `pppnative=0` for comparisons.
+   The original builders remain; native GPU vertex storage and NEON builder math are pending.
+   See [implementation and validation](ppp-native.md).
+   The estimates above have not been measured for this implementation.
+   **0.0.93 (`ppp-native`, below):** the particles' vertices of several a GIF loop in bulk (`gifbulk=`), the
+   builders' VU0 ops inline and in NEON (`vu0rfast=`), the host's uncached-mirror stop fixed.
 2. **The texture stream by source (item C).** Renderer B's textures uploaded every frame from the same EE memory:
    a texture kept by its source (address, size, imgtrust's sample) and its GS destination, uploaded to the GPU once;
    the GS memory model written only when something reads it back. The worker's ~460 ms a window is the target.
@@ -3247,6 +3254,107 @@ paths run (main's sweep: the GPU thread the limit everywhere), so what follows i
 
 Expected: 1 + 2 bring the landscape with effects from ~15 to ~20-22 pictures/s; 3 + 4 to ~25-27; 5 + 6 toward 30.
 Each step keeps its own switch and its host check (the same triangles / submit hash) before it reaches the Vita.
+
+### Plan item 1 continued: the particles' vertices in bulk, the builders' VU0 ops in NEON (0.0.93, `ppp-native`)
+
+Built on ggdrn's `feat/NEON_WORKER_GS` (0.0.73-0.0.75: PPP's ordered batches, `pppnative=`, and the bulk decoder of
+PACKED `[ST, RGBAQ, XYZ2]`); merges after his PR. Three switches, each off giving the 0.0.75 path:
+
+| config (host env) | default | what |
+|---|---|---|
+| `gifbulk=` (`KH1_HOST_GIFBULK`) | 1 | the GS worker's bulk vertex decoders take PACKED tags of any number of `[ST, RGBAQ, XYZF2]` (or, in PPP's batches, XYZ2) triples a loop, after any registers (A+D, TEX0) taken one by one; before, only a loop of exactly one triple |
+| `vu0rfast=` (`KH1_HOST_VU0RFAST`) | 1 | the seven VU0 builders' translation a second time (host/port/vu0r_fast.c) with vu0r_ops.h's ops forced inline and, on ARM, the FMAC / FTOI / ITOF / CLIPW / MOVE ops as NEON on PlatVu0's registers |
+| `pppstrip=` (`KH1_HOST_PPPSTRIP`) | 1 | PACKED XYZ2 TRISTRIPs through the worker's strip path (gs_strip, one op a strip, as the VU1 kicks' XYZF2 since session 151); no route here sends any (below) |
+
+**(b) What the particles' packets are.** 0.0.75's bulk XYZ2 decoder never ran: a census of the GIF tags in PPP's batches
+(the Dive's fights, fight_en.txt to 18,000, ARM build) shows the builders write `[ST, RGBAQ, XYZF2]`, three a loop
+(TRIANGLE, nreg 9) or four (TRISTRIP, nreg 12), often after three A+D or a TEX0 (nreg 15, 12, 14), up to ~7 loops a
+tag, while both bulk decoders (session 147's XYZF2 and 0.0.75's XYZ2) took only a loop of one triple. So every particle
+vertex went through gif_qword register by register (a switch, the value list, kh1_gs_packed a register). With
+`gifbulk=1` a tag whose loop ends in triples of one kind is decoded a vertex run at a time by kh1_gs_packed_stq_xyzf,
+which already hands a TRISTRIP's vertices to the GPU thread as one strip op (gs_strip) and a TRIANGLE's through the
+per-kick fast path; the registers before the first triple, and a block that ends inside a vertex, still go one by one.
+Fights to 18,000: 4.37 M particle vertices in bulk (none before): 3.35 M of tags made only of triples, 1.02 M after a
+prefix. That is the "read in bulk" half of (b); the "native op" half (vertices converted once into KH1GpuVert by the
+game thread and drawn per texture / blend) is not done: the strip op is already one conversion of a strip's
+vertices on the GPU thread, and how much of the worker / GPU thread's time is left there is for the Vita to say.
+
+**(c) The builders' ops.** The Vita's ELF had vu_fmac (1.2 KB, a switch and two four-lane loops), vu_ftoi, vu_itof,
+vu_clipw and vu_move out of line: each of the ~1,600 FMACs, ~600 FTOI / ITOF and ~230 CLIPW in the builders a call
+with constant arguments. vu0r_fast.c compiles the same translation with `KH1_VU0R_FAST`: every op `always_inline`
+(the switches fold), and on ARM four NEON lanes: vaddq / vsubq / vmulq (MADD / MSUB as a multiply then an add, two
+roundings, as the scalar form), MAX / MINI as a compare and select (the scalar form's choice on equal or unordered
+operands, not vmax / vmin, which differ on ±0), FTOI / ITOF by vcvtq (saturating, NaN to 0, as the VFP's), CLIPW's
+six judgments as two compares; the registers read and written as plain 4-byte-aligned vectors (not vld1q / vst1q,
+which gcc's alias analysis does not see through: ~25 % fewer reloads), MAC flags (the few FMACs a cfc2 reads) through
+the scalar vu_flags. Two things found on the way:
+- **gcc 15 does `vcgtq_f32` / `vcltq_f32` as four scalar compares** (vcmpe + vmrs + a mask through the stack) unless
+  -funsafe-math-optimizations is on (NEON's flush to zero is not IEEE); vaddq / vmulq / vcvtq / vbslq stay NEON. The
+  ops use `vcgt.f32` by inline asm. host/ovr/forms.h (the clip codes) and host/port/vu1.c use vcgtq_f32 too: told to
+  the stage 9 round 3 session.
+- **Exactness rests on the Vita's flush-to-zero** (FPSCR.FZ, host/vita/main.c): NEON always flushes, and with FZ the
+  VFP does the same. tests/host/vu0r_ops_test.c (port_selftest.sh, x86 and qemu-arm) runs every FMAC op, field mask,
+  broadcast and destination, the MAC flags, OPMULA / OPMSUB, MOVE / MR32, FTOI / ITOF at the four scales and CLIPW on
+  random register files (±0, denormals, the largest floats, overflowing sums, signed integers for ITOF): 1,148,000
+  checks, 0 bits differ; without FZ 107,771 differ, with vmaxq for MAX 26,475. NaN operands are left out: NEON's
+  result is the default NaN where the VFP passes the operand's (the VU makes none; the builders do arithmetic only on
+  converted values).
+
+Code: b3870 52 KB inline (31 KB plus the calls before), the seven ~240 KB together; vu0r_fast.c takes ~4 minutes to
+compile. The scratchpad copies (channel 8) are not by reference yet: in the fights and the Destiny Islands jump the
+builders that use them (ab0e0 / ae010 / afac0 / b1ab8) hardly run; b3870 / b6910 / b8198, the ones that do, send
+from the scratchpad, and 0.0.75's batches already own that data with one copy.
+
+**The host faults.** Both were the uncached-mirror class or already gone:
+- *The x86 host's di_start stop at ~26,200 (vr_sd64)*: afac0 / b1ab8's `lw +820; lui 0x2000; or; sq (r4)` writes
+  through the EE's uncached mirror of the same RAM. 0.0.68 took bit 29 off such pointers on the Vita only (VR_P); the
+  host's game memory can sit anywhere, so the address with the bit was unmapped. The translator now marks exactly
+  those ORs (a `lui 0x2000` feeding an `or` whose result is a load / store base within a few instructions: 4 sites,
+  afac0 and b1ab8 twice each; the other 0x20000000s are DMA tags) as `VR_UNC(bit)`: the bit on the Vita (VR_P still
+  strips it, the same output as 0.0.68), nothing on the host. The ARM build runs di_start.txt to 27,000 clean;
+  afac0's first calls on that route are in the window ending at 26,400.
+- *The ARM build's fault in b3870 (vu_lq reading 0xa69c880, gbx_en 2,638 / fight_en 5,225)*: gone with ggdrn's
+  descriptor alignment (1988e7b4, vu0r_params.h: the five LQ copies of the model descriptor read 16-byte-rounded
+  addresses of an 8-byte-aligned C struct). Fights to 18,000 and Traverse Town to 10,100 with b3870 on: clean.
+
+**Host checks** (the ARM build under qemu-arm, `KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=50
+KH1_HOST_QUIET=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1`, plus the new `KH1_HOST_VU0RCHECK=50`: an FNV of every builder's
+packet bytes and the VU0 registers it leaves, and of PPP's batches' GIF streams, every 50 frames; the packets' DMA
+tags hold addresses, so it compares runs of one binary). All three switches 0 against the defaults:
+
+| route | frames | GS digests | builder digests |
+|---|---|---|---|
+| fight_en.txt (the Dive's fights) | 18,000 | 360 / 360 the same (and against the final build's) | 360 / 360 the same (one binary) |
+| gbx_en.txt (Traverse Town) | 10,100 | 202 / 202 the same | 202 / 202 the same |
+| di_start.txt (to the Destiny Islands room) | 27,000 | clean (defaults only) | |
+
+tests/host/ppp_render_test.c (port_selftest.sh) now also sends packets of three and four vertices a loop, with one
+to three A+D before them, some split into two DMA blocks inside a loop and a vertex, and PPP's XYZ2 strips through
+a strip hook: the walk with `gifbulk` 0 against 1, and against the batches, vertex for vertex. Broken on purpose
+(no stop at the loop's end, bulk from inside a vertex, the XYZ2 strip's fog): each caught.
+
+tests/port_selftest.sh passes in the kh1-host-tc image (its ps2mc_test fails there before and after these changes,
+on files they do not touch; that image has no ARM tools, so the NEON half of vu0r_ops_test was run in kh1-armx).
+
+**VPK 0.0.93** (build/VPK/KH-Vita-0.0.93.vpk, vitaGL 0a7602f, the branch's pin). Its link first failed on this
+worktree's older vitaGL checkout (no vglDrawElementsPackedKH1); after `make deps` at the pin the package was linked
+from that build's objects with only host/port/ppp.c recompiled (a host-only change), not a second 42-minute build.
+
+**Vita3K** (0.0.93, magic_vita.txt to 6,000 in End of the World, `renderer=native fps=1`, the defaults against
+`vu0rfast=0 gifbulk=0 pppstrip=0`): both reach `6000 frames: stop` with 0 bad DMA sends; the trails, smoke and
+sparkles look the same; with the defaults ~93,000 particle vertices a window go in bulk, b8198 ~20,500 calls and b3870
+~420 a window. Vita3K's milliseconds are its JIT's, not the A9's, so no speed is read from them.
+
+**On the Vita: not run yet.** The measurement this item asks for (`fillstat=` and the window lines: game thread, GS
+worker, GPU thread, b3870 / b8198 scopes, in the Dive's fights, Traverse Town and the Destiny Islands jump) is pairs
+of 0.0.93 runs with `vu0rfast=0 gifbulk=0 pppstrip=0` and with the defaults, on the same view. Expected where the
+effects are dense: the game thread's builder scopes (0.0.75: b3870 ~17 ms, b8198 ~5 ms a picture) well down, the GS
+worker's PPP blocks down (no register-by-register decode of the particles), the GPU thread's r_prim down for the
+TRISTRIPs (strip ops). Not measured.
+
+Next, if the Vita shows the builders still heavy: the VF registers as locals of the translated functions (now each op
+stores its result to PlatVu0 and the next reloads it), then the game thread's integer side (each EE register a u64
+pair). If the GPU thread's particle draws are: the native vertex arena (part (b)'s second half).
 
 ### Stage 7: the GS worker retired
 
