@@ -126,6 +126,8 @@
  *                             far plane be the GPU's, as P0's (vu1_draw.h z23_clip)
  *       natp12=0              0.0.34: P12 (renderer B's lit rigid models: objects, the first Shadow) back on its VU1
  *                             program; 1 (the default) hands it over as P11's payload with each vertex's lit colour
+ *       natp14=0              2026-11-10: P14 (renderer B's lit skinned models) back on its VU1 program; 1 (the
+ *                             default) hands it over as P11's payload with each vertex's lit colour (vu1_draw.h nd_14)
  *       natp10=0              with renderer=native, P10 (the shadow pass's untextured strips) on its VU1 program
  *                             (2026-10-31; 1, the default, draws it natively)
  *       natp13=0              with renderer=native, P13 (renderer B's skinned models) on its VU1 program (2026-10-31;
@@ -1388,6 +1390,15 @@ static int watchdog(SceSize args, void *argp) {
                         m12 = kh1_natvb12_made;
                         g12 = kh1_natvb12_neg;
                     }
+                    { /* 2026-11-10: P14 as P11's payload (vu1_draw.h nd_14), when any ran */
+                        static u32 r14, b14, v14;
+                        if (kh1_vu1_nd14_runs != r14 || kh1_vu1_nd14_back != b14)
+                            vlog("kh1-vita: natp14=%d: P14 %u runs drawn (%u vertices), %u given to the program\n",
+                                 kh1_vu1_draw_p14, kh1_vu1_nd14_runs - r14, kh1_vu1_nd14_verts - v14, kh1_vu1_nd14_back - b14);
+                        r14 = kh1_vu1_nd14_runs;
+                        b14 = kh1_vu1_nd14_back;
+                        v14 = kh1_vu1_nd14_verts;
+                    }
                     { /* natp-rest (vu1_draw_rest.h): P5-P8, P16 handed over, and given to the program */
                         static const int nums[5] = { 5, 6, 7, 8, 16 };
                         static u32 r0[5], b0[5];
@@ -2022,6 +2033,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
     else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
+    else if (strcmp(line, "natp14") == 0) kh1_vu1_draw_p14 = atoi(v); /* 2026-11-10 */
     else if (strncmp(line, "natp", 4) == 0 && (atoi(line + 4) == 5 || atoi(line + 4) == 6 || atoi(line + 4) == 7 ||
                                                atoi(line + 4) == 8 || atoi(line + 4) == 16)) { /* natp-rest: vu1_draw_rest.h */
         int n = atoi(line + 4);
@@ -2444,6 +2456,8 @@ int main(int argc, char **argv) {
                  kh1_vu1_draw_p1 ? "drawn as P0's payload" : "on its VU1 program");
             vlog("kh1-vita: natp12=%d (P12, the lit models, %s)\n", kh1_vu1_draw_p12,
                  kh1_vu1_draw_p12 ? "drawn as P11's payload with each vertex's lit colour" : "on its VU1 program");
+            vlog("kh1-vita: natp14=%d (P14, the lit skinned models, %s)\n", kh1_vu1_draw_p14,
+                 kh1_vu1_draw_p14 ? "drawn as P11's payload with each vertex's lit colour" : "on its VU1 program");
             vlog("kh1-vita: natp5=%d natp6=%d natp7=%d natp8=%d natp16=%d (vu1_draw_rest.h: the shadow silhouettes, the point "
                  "light, the forced-PRIM fog, the lens grid as P0's payload; the lit clipped models as P11's)\n",
                  kh1_vu1_draw_rest >> 5 & 1, kh1_vu1_draw_rest >> 6 & 1, kh1_vu1_draw_rest >> 7 & 1,

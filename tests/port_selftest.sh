@@ -143,6 +143,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1rest_test" "$ROOT/tests/host/vu1rest_test.c" -lm
   "$W/vu1rest_test" > "$W/vu1rest.log" || { cat "$W/vu1rest.log"; exit 1; }
   tail -n 1 "$W/vu1rest.log"
+  # 2026-11-10: P14 (lit skinned) as P11's payload with each vertex's lit colour (host/port/vu1_draw.h nd_14)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/vu1p14_test" "$ROOT/tests/host/vu1p14_test.c" -lm
+  "$W/vu1p14_test" > "$W/vu1p14.log" || { cat "$W/vu1p14.log"; exit 1; }
+  tail -n 1 "$W/vu1p14.log"
   # 2026-11-07: P13's GPU-skinned cache (natvb13=2 / 3, vu1_draw.h nd_13, natdraw.c) against the CPU's sums
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm

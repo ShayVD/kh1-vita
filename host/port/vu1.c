@@ -1463,6 +1463,7 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 2 && kh1_vu1_draw_p23 && nd_23(pc, 0)) ||
                                 (tr_progs[prog].num == 3 && kh1_vu1_draw_p23 && nd_23(pc, 1)) ||
                                 (tr_progs[prog].num == 12 && kh1_vu1_draw_p12 && nd_12(pc)) ||
+                                (tr_progs[prog].num == 14 && kh1_vu1_draw_p14 && nd_14(pc)) ||
                                 (kh1_vu1_draw_rest && nd_rest((u32)tr_progs[prog].num, pc, prog)) ||
                                 (tr_progs[prog].num == 1 && kh1_vu1_draw_p1 && nd_1(pc)) ||
                                 (tr_progs[prog].num == 100 && kh1_vu1_draw_gum && nd_gum(pc, 0)) ||
@@ -1488,6 +1489,15 @@ static void start_run(u32 pc) {
             if (!nd_13(pc)) {
                 ran = tr_go(prog, pc);
                 nd_13_check();
+            }
+            kh1_vu1_draw = sv;
+        }
+        if (!ran && kh1_vu1_natcheck && tr_progs[prog].num == 14) { /* KH1_HOST_NATCHECK for P14 (vu1_draw.h) */
+            void (*sv)(const u32 *, u32) = kh1_vu1_draw;
+            kh1_vu1_draw = 0;
+            if (!nd_14(pc)) {
+                ran = tr_go(prog, pc);
+                nd_14_check();
             }
             kh1_vu1_draw = sv;
         }
