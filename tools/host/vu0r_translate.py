@@ -65,6 +65,28 @@ QLAT = 7
 STORES = {"sb", "sh", "sw", "sd", "sq", "sqc2", "swc1", "sdc1", "swl", "swr", "sdl", "sdr"}
 
 
+def fuse_matrices(body):
+    """Only adjacent, full-lane, flag-free FMACs; never cross labels or Q commits.
+
+    Keep all column IDs and the broadcast register, even when they alias the
+    destination. Four-column groups take precedence over three-column groups.
+    """
+    text = "\n".join(body)
+    for n in (4, 3):
+        pattern = r"vu_fmac\(PLAT_VU0_MUL, -1, 15, (?P<a>\d+), (?P<x>\d+), 0, 0\);\n"
+        pattern += r"vu_fmac\(PLAT_VU0_MADD, -1, 15, (?P<b>\d+), (?P=x), 1, 0\);\n"
+        pattern += r"vu_fmac\(PLAT_VU0_MADD, " + ("-1" if n == 4 else r"(?P<d>\d+)")
+        pattern += r", 15, (?P<c>\d+), (?P=x), 2, 0\);"
+        if n == 4:
+            pattern += r"\nvu_fmac\(PLAT_VU0_MADD, (?P<d>\d+), 15, (?P<e>\d+), (?P=x), 3, 0\);"
+        def replace(m):
+            g = m.groupdict()
+            return "vu_mat(%d, %s, %s, %s, %s, %s, %s);" % (
+                n, g["d"], g["x"], g["a"], g["b"], g["c"], g.get("e", "0"))
+        text = re.sub(pattern, replace, text)
+    return text.split("\n")
+
+
 class Unsupported(Exception):
     pass
 
@@ -755,6 +777,8 @@ class Fn:
             missing = self.labels - defined
             if missing:
                 raise Unsupported("labels without a place: %s" % ", ".join("%08X" % m for m in sorted(missing)))
+        if self.name == "func_001b3870":
+            body = fuse_matrices(body)
         # jump tables: the original's target addresses
         pre = []
         for sym in self.used_jt:

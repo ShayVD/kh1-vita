@@ -12,3 +12,6 @@ renderer=native
 logbatch=1
 natvb=1
 pppnative=1
+texslots=256
+texindex=1
+vu0rmat=1

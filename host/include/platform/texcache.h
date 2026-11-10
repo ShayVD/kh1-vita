@@ -18,7 +18,10 @@
  * again only after an upload, a copy or a pixel write), so an entry would go stale.  The caller passes
  * the target and gets 0 back (counted in targets).  Not part of the PS2 build. */
 #ifndef KH1_PS2
-#define KH1_TEXCACHE_SLOTS  128
+#define KH1_TEXCACHE_SLOTS  256 /* storage/backend limit; instance capacity is selected at init */
+#define KH1_TEXCACHE_BUCKETS 256
+extern u32 kh1_texcache_capacity; /* 128 or 256, default 256; set before cache init */
+extern int kh1_texcache_indexed;  /* default 1; 0 keeps the circular full-scan lookup */
 /* 0.0.46: kh1_texcache_get's time by the path that answered (when kh1_texcache_clock is set, microseconds): 0 the hinted
  * stamp hit, 1 the stamp scan (and targets / too big), 2 the content version, 3 the blocks' signature, 4 the raw words
  * (read and compared), 5 the decode (the texels read, hashed, compared or stored) */
@@ -98,7 +101,7 @@ typedef struct {
     KH1TexSig sig;  /* 2026-11-03: set by the caller after kh1_texcache_init, or 0 */
     u32 sig_hits;   /* of hash_hits: the signature held, nothing compared (ver_check: compared, into ver_bad) */
     s32 last;       /* 0.0.37: the slot the last kh1_texcache_get answered from (-1 for none): no scan for it */
-    u8 hint[256];   /* 0.0.38: by a hash of TEX0's layout, 1 + the slot a lookup of it last answered from (0 none) */
+    u16 hint[256];  /* 1 + slot; 16 bits also represents slot 255 (entry 256), 0 none */
     u32 hint_hits;  /* 0.0.38: stamp hits answered from the hint, no scan */
     /* 0.0.41: each slot's layout as a compact key (TEX0's lo, and hi | 1 << 31 while the slot holds a texture, else 0),
      * which the scans read instead of the slots (128 slots' keys in 32 cache lines, not ~8 KiB) */
@@ -114,6 +117,12 @@ typedef struct {
     KH1TexSrc src;
     KH1TexSrcRead srcread;
     u32 src_hits, src_decodes;
+    /* 0.0.76: layout bucket chains sorted by slot index. Each link is 1 + slot,
+     * 0 none. All versions of a layout remain candidates, in the legacy
+     * circular order starting at the hint. Only allocation/drop change links. */
+    u16 layout_head[KH1_TEXCACHE_BUCKETS], layout_next[KH1_TEXCACHE_SLOTS];
+    u32 capacity, entries, peak_entries;
+    u32 index_searches, index_visits, index_candidates, index_max_chain;
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */

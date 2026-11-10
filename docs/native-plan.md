@@ -1,5 +1,12 @@
 # Past 30 fps: emulating less, using the Vita natively (plan, 2026-10-31)
 
+Current follow-up (2026-11-10): [0.0.76](texture-cache-0.0.76.md) adds indexed
+texture layouts and 256 slots. Its [hardware log](log-review-0.0.76.md) confirms
+retention above the old limit but a sustained approximately 10 FPS workload.
+[0.0.77](vu0r-matrix-0.0.77.md) begins native b3870 arithmetic with nine bounded
+matrix kernels; hardware performance is pending. The historical stage estimates
+below are not a promise of current performance.
+
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and
 the GS memory model's upload work cut). Every figure below is an estimate from the Vita logs and host counts
