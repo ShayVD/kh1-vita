@@ -1,5 +1,7 @@
 # Optional hardware profiling on retail 3.60
 
+Hardware results in Portuguese: [Profiling do KH no Vita 3.60](profiling-vita-360.pt-BR.md).
+
 This adds measurement only, before the PPP and texture-cache roadmap changes.
 Regular builds do not link the providers or invoke the measurement code.
 
