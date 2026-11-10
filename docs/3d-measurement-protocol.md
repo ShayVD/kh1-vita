@@ -68,5 +68,6 @@ it in the same scene. An on/off comparison using the same executable can
 isolate PPP's contribution, but a new uncontrolled route cannot.
 
 The initial plan and future raw captures for this measurement are retained in
-`build/hw/3d-heavy-0.0.73/`, outside Git. The area and measurement bounds are
-pending the user's arrival and scene description.
+`build/hw/3d-heavy-0.0.73/`, outside Git. The completed first comparison is
+[Destiny Islands broad view versus ground](destiny-islands-heavy-view-0.0.73.md),
+with bounds, normalized costs and retained evidence.
