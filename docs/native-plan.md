@@ -1569,9 +1569,13 @@ vb_join, nat_join, natvb's entries, renderer A, P0 / natgrid and the GS worker f
 - **Vita check mode** (0.0.48, `natbjoin=2`, the same route as the A/B below): **93,007 chains compared, 0 differed**;
   0 bad DMA sends, frame 10,100 reached.
 - **Host check mode** (gxmcheck binary, en.iso, trace 5 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE, natvb13=2;
-  `KH1_HOST_NATBJOIN=2`), dive_en.txt to 11,600 and shop_en.txt (Traverse Town from ~7,820) to 14,000: running.
+  `KH1_HOST_NATBJOIN=2`), dive_en.txt to 11,600 and shop_en.txt (Traverse Town from ~7,820) to 14,000: **54,070 and 156,517 chains compared, 0
+  differed** (the counts print only with `KH1_HOST_CLOCK=1`).
 - **Host picture hashes** (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, the same set-up), natbjoin 0 against 1: dive_en.txt
-  to 4,000 and shop_en.txt to 9,600: running.
+  to 4,000 and shop_en.txt to 9,600: **identical**, 16 and 38 frames (display and 3D target each). With natbjoin=1
+  the TT run drew 80,257 chains (658,804 packets) in 194,997 draws, 13,527 entries made. A first natbjoin=1 TT run went
+  off the route in the menus at frame ~2,249 (before any natone chain; the check run with natbjoin=2 kept to it) and was
+  run again: the host is not always the same from run to run there.
 - **port_selftest.sh:** passes (dmawalk_test, vu1one_test, cmdbuf_test). Its memory-card step (ps2mc_test / mc_test)
   fails on main as well and was left out of that run.
 
