@@ -346,6 +346,7 @@
 /* vita-port-kit (docs/vita-port-kit.md) */
 #include "../../third_party/vita-port-kit/vita/runtime/config/vpk_config.h"
 #include "platform/deep_profile.h"
+#include "../port/ppp_batch.h"
 #include "../../third_party/vita-port-kit/vita/runtime/log/vpk_log.h"
 #include "../../third_party/vita-port-kit/vita/runtime/clocks/vpk_clocks.h"
 #include "../../third_party/vita-port-kit/vita/runtime/watchdog/vpk_watchdog.h"
@@ -748,6 +749,12 @@ static int watchdog(SceSize args, void *argp) {
     for (;;) {
         sceKernelDelayThread(2000000);
         kh1_profile_report();
+        if(kh1_pppnative) {
+            static u32 pn,pb,pq,pf;
+            vlog("kh1-vita: pppnative=1: %u sends in %u batches, %u KiB owned, %u fallbacks\n",
+                 kh1_ppp_sends-pn,kh1_ppp_batches-pb,(kh1_ppp_qwords-pq)/64,kh1_ppp_fallbacks-pf);
+            pn=kh1_ppp_sends;pb=kh1_ppp_batches;pq=kh1_ppp_qwords;pf=kh1_ppp_fallbacks;
+        }
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
          * rest is the game and the chain walk (the GS model's drawing) */
         vlog("kh1-vita: watchdog %llu ms: frame %lu, %u disc reads, %u sends (last 0x%08x), %u shown; "
@@ -1908,6 +1915,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "logbatch") == 0) log_batch = atoi(v) != 0;
     else if (strcmp(line, "logasync") == 0) log_async = atoi(v) != 0; /* 0.0.45: log_async.c */
     else if (strcmp(line, "pmuprof") == 0) profile_cpu = atoi(v) != 0;
+    else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "gpuprof") == 0) profile_gpu = atoi(v) != 0;
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
@@ -2197,6 +2205,7 @@ int main(int argc, char **argv) {
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);
+    vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */

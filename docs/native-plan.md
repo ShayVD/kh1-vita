@@ -2760,6 +2760,11 @@ paths run (main's sweep: the GPU thread the limit everywhere), so what follows i
    native op: their vertices converted once into the GPU's form and drawn per texture / blend state; (c) the builders'
    VU0 ops inlined and in NEON (vu0r_ops.h: a float32x4 per VF register, no call an op), their scratchpad copies by
    reference. Expected in effect-heavy windows: game -10 to -15 ms, worker -10 to -15, GPU thread -10 to -15.
+   **0.0.71, experimental:** ordered owned GIF batches scoped to `func_00181b30`, plus bulk PACKED
+   ST/RGBAQ/XYZ2 decode. Default 0 in 0.0.71; **default 1 from 0.0.72**, with `pppnative=0` for comparisons.
+   The original builders remain; native GPU vertex storage and NEON builder math are pending.
+   See [implementation and validation](ppp-native.md).
+   The estimates above have not been measured for this implementation.
 2. **The texture stream by source (item C).** Renderer B's textures uploaded every frame from the same EE memory:
    a texture kept by its source (address, size, imgtrust's sample) and its GS destination, uploaded to the GPU once;
    the GS memory model written only when something reads it back. The worker's ~460 ms a window is the target.

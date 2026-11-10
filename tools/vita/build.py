@@ -171,13 +171,13 @@ def compile_game(cc, files, ovl, out):
         os.makedirs(os.path.dirname(obj), exist_ok=True)
         src = path
         if path in ovl:
-            p = subprocess.run([cc] + census.CFLAGS + ["-E", path], cwd=ROOT, capture_output=True, text=True)
+            p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + ["-E", path], cwd=ROOT, capture_output=True, text=True)
             if p.returncode:
                 return path, False, census.first_error(p.stderr) or [p.stderr.strip()[-300:]]
             text, calls[path] = ovl_rewrite(p.stdout)
             src = os.path.join(out, path + ".i")
             open(src, "w").write(text)
-        p = subprocess.run([cc] + census.CFLAGS + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
                            env=dict(os.environ, LC_ALL="C"))
         errs = census.first_error(p.stderr)
         return path, p.returncode == 0, errs or ([p.stderr.strip()[-300:]] if p.returncode else [])

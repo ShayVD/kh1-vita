@@ -2,6 +2,9 @@
 
 English · [Português (Brasil)](README.pt-BR.md)
 
+[Development documentation](docs/README.md): build/test workflow, Wi-Fi debugging,
+3.60 CPU/GPU profiling, native PPP and hardware-log reviews.
+
 A native PS Vita port of **Kingdom Hearts Final Mix** (PS2), built from the
 [kh1-decomp](https://github.com/ShayVD/kh1-decomp) matching decompilation. Work in progress.
 

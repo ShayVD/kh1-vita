@@ -19,6 +19,7 @@
 #include "gsregs.h"
 #include "gsqueue.h"
 #include "platform/vu1.h"
+#include "../port/ppp_batch.h"
 
 /* the 16 KiB scratchpad (dma.h: PLAT_SPR_BASE / PLAT_SPR_END) */
 u8 PlatSpr[0x4000] ALIGNED(16);
@@ -112,6 +113,7 @@ void PlatDmaSend(PlatDmaChan *ch, void *tag) {
 u32 kh1_walk_sync_n[8], kh1_walk_sync_us[8];
 void kh1_walk_sync(int why) {
     u32 t0;
+    if(kh1_pppnative && why!=KH1_WALK_SYNC_PATH)kh1_ppp_barrier();
     if (!kh1_walkq_on || !kh1_walkq_producer()) return; /* (another thread: a disc read off the game thread) */
     t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     kh1_walkq_sync();
@@ -210,6 +212,7 @@ static void null_dma_walk(int ch, u32 chcr, u32 tadr) {
     char local;
     u32 a[5];
     unsigned long p = tadr;
+    if(kh1_pppnative && kh1_ppp_capture(ch,chcr,tadr,null_dma_where))return;
     null_b_sends();
     if (!kh1_walkq_on) {
         kh1_dma_walk(ch, chcr, tadr, null_dma_where);

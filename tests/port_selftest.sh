@@ -103,6 +103,18 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
   tail -n 1 "$W/dmawalk.log"
+  # PPP snapshots must own reused buffers and preserve the old decoder's vertices/state.
+  gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/ppp_batch_test.c" "$ROOT/host/port/ppp_batch.c" -o "$W/ppp_batch_test"
+  "$W/ppp_batch_test"
+  gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/ppp_scope_test.c" "$ROOT/host/port/ppp.c" "$ROOT/host/port/ppp_batch.c" -pthread -o "$W/ppp_scope_test"
+  "$W/ppp_scope_test"
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/ppp_render_test.c" "$ROOT/host/port/ppp_batch.c" "$ROOT/host/null/dmawalk.c" \
+      "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" \
+      "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -pthread -o "$W/ppp_render_test"
+  "$W/ppp_render_test"
   # stage 9: the port override table's forms (host/ovr/forms.h) against the matching C; the x86 host runs their
   # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..4) must fail
   gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_test" "$ROOT/tests/host/ovr_test.c" -lm

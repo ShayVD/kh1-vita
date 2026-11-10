@@ -3,6 +3,8 @@
 - Trabalhe na branch `feat-vitaGL` durante a migração para vitaGL.
 - Faça um commit ao concluir cada input do usuário, registrando o trabalho realizado.
 - Escreva todas as mensagens de commit em inglês.
+- Write new development documentation and technical reports in English.
+- Enable new performance improvements by default for Vita testing; retain explicit off switches for comparisons. Keep intrusive profiling opt-in. The user guides future hardware gameplay measurements.
 - Preserve os VPKs anteriores e mantenha os novos pacotes em `build/VPK/`, com versões distintas.
 - Mantenha a ISO, os saves e os arquivos gerados em `runtime/` e `build/`, fora do Git.
 - O vitaGL é o submódulo `third_party/vitaGL`, fixado num commit do `master` do fork `https://github.com/ggdrn/vitaGL-KH1.git` (o vitaGL original fica como `upstream`). O port compila a partir desse submódulo (`make deps`). Para desenvolver, a cópia irmã `../vitaGL` pode ser usada com `VITAGL=../vitaGL`.

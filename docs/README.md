@@ -1,0 +1,21 @@
+# Development documentation
+
+Start with [Development and debugging](development-debugging.md) for the local
+toolchain, Wi-Fi access, firmware compatibility, build/test cycle, log analysis
+and the tools evaluated for this port.
+
+| Topic | Document |
+|---|---|
+| Build details and platform layout | [Vita build](vita-build.md) |
+| Shared platform modules and hardware tools | [vita-port-kit](vita-port-kit.md) |
+| Native renderer architecture | [Native renderer](native-renderer.md) |
+| Implemented optimizations and remaining work | [Native plan](native-plan.md) |
+| Translated overlays | [Native overlays](native-overlays.md) |
+| CPU/GPU profiling setup, limits and hardware results | [Deep profiling](deep-profiling.md) |
+| First-stage native PPP submission | [Native PPP](ppp-native.md) |
+| User-supplied 0.0.70/0.0.71 logs | [Log review](log-review-0.0.70-0.0.71.md) |
+
+New development notes and technical reports are written in English. Historical
+Portuguese documents remain available; this index points to the English
+reference material for the ongoing work. Generated files, game data and device
+captures belong in ignored `build/` or `runtime/` directories.

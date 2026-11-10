@@ -31,6 +31,7 @@
 #include "platform/vu1.h"
 #include "platform/natdraw.h"
 #include "platform/natgrid.h"
+#include "../port/ppp_batch.h"
 
 int printf(const char *, ...);
 int sprintf(char *, const char *, ...);
@@ -46,6 +47,7 @@ const char *kh1_host_texdump; /* KH1_HOST_TEXDUMP: a directory for the decoded t
 void (*kh1_dma_after_send)(u32 tadr); /* session 94: KH1_HOST_SHOT's present (host/null/present.c) */
 int kh1_dma_after_send_reads = 1; /* session 141: it reads the GS model (dmawalk.h) */
 int kh1_dma_quiet; /* session 135: no send line (the Vita, dmawalk.h) */
+static int ppp_bulk;
 u32 kh1_dma_bad_sends; /* session 143: and only the first KH1_DMA_BAD_SHOWN bad sends' tag lists (dmawalk.h) */
 int kh1_dma_vu1; /* session 137v: VIF1's codes run on host/port/vu1.c, its XGKICKs drawn (dmawalk.h) */
 void (*kh1_dma_draw_state)(const KH1GsDraw *d); /* session 123: each send's draw states (KH1_HOST_TRACE=5) */
@@ -246,6 +248,14 @@ static void gif_block(GifStream *g, const u32 *q, u32 n) {
         }
         /* session 147: a PACKED [ST, RGBAQ, XYZF2] packet's whole vertices in this block at once (the VU1
          * programs' kicks: the GS worker's largest share on a Vita); a quiet walk keeps no values to list */
+        if(ppp_bulk && g->left>=3 && g->flg==0 && !g->k && g->nreg==3 && g->regs[0]==2 &&
+           g->regs[1]==1 && g->regs[2]==5 && !gs_keep && n-i>=3) {
+            u32 v=(n-i<g->left?n-i:g->left)/3;
+            gif_set(g,2);gif_set(g,1);gif_set(g,5);
+            kh1_gs_packed_stq_xyz2(q,v);
+            cs->pk+=v*3;g->left-=v*3;i+=v*3-1;q+=(v*3-1)*4;
+            continue;
+        }
         if (g->left >= 3 && g->flg == 0 && !g->k && g->nreg == 3 && g->regs[0] == 2 && g->regs[1] == 1 &&
             g->regs[2] == 4 && !gs_keep && n - i >= 3) {
             u32 v = (n - i < g->left ? n - i : g->left) / 3;
@@ -1073,6 +1083,37 @@ static void hud_send(u32 tadr) {
     gs_xshift(hud_env_shift);
 }
 
+int kh1_dma_ppp_eligible(u32 tadr) {
+    int i;
+    if(!kh1_dma_quiet || kh1_host_trace>=4 || kh1_host_texdump ||
+       (kh1_dma_after_send && kh1_dma_after_send_reads))return 0;
+    if(hud_n && tadr-hud_via<hud_via_n)return 0;
+    for(i=0;i<hud_n;i++)if((u32)(unsigned long)hud_tab[i].env==tadr)return 0;
+    for(i=0;i<fs_n;i++)if((u32)(unsigned long)fs_tab[i].send==tadr)return 0;
+    return 1;
+}
+static void w_ppp(const u32 *a,const u32 *d,u32 n) {
+    (void)a;
+    ppp_bulk=1;
+    while(n) {
+        u32 count=d[0];
+        if(count>=n)break;
+        w_send(0,0,0);
+        cs=snd_slot(d[1]);
+        cs->blocks++;cs->qw+=count;
+        kh1_dma_blk_n++;kh1_dma_blk_qw+=count;
+        gif_block(&ws[0],d+4,count);
+        d+=(count+1)*4;n-=count+1;
+    }
+    cs=&snd_none;ppp_bulk=0;
+}
+void kh1_dma_ppp_submit(const u32 *records,u32 nqw) {
+    if(!nqw)return;
+    hud_send(records[2]);
+    kh1_gsq_put(w_ppp,0,0,records,nqw);
+    kh1_gsq_flush();
+}
+
 /* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
 /* 0.0.37 (config natgridref=, host KH1_HOST_NATGRIDREF; 1 the default): the replay's DIRECT qwords go to the worker
  * by reference (w_qwords_ref), not copied into its ring: ~27 MB a window on Destiny Islands, whose cells bring their
@@ -1554,6 +1595,7 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc) {
     GifStream g = { 0 };
     char regs[400];
     int i;
+    if(kh1_pppnative)kh1_ppp_barrier();
     kh1_dma_sender = (u32)(unsigned long)__builtin_return_address(0);
     hud_send((u32)(unsigned long)q);
     kh1_gsq_put(w_send, 0, 0, 0, 0);

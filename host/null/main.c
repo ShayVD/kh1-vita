@@ -431,6 +431,7 @@ static void host_clock_report(void) {
 #include "gsmem.h"
 #include "gsqueue.h"
 #include "dmawalk.h"
+#include "../port/ppp_batch.h"
 extern u32 kh1_vu1_snap_kicks;
 extern unsigned long kh1_vu1_dump_frame;
 
@@ -482,6 +483,9 @@ void kh1_pipes_frame(void);
 const KH1CmdRec *kh1_pipes_recorder(void);
 static void summary(void) {
     kh1_gsq_sync(); /* session 141: the GS side's worker done */
+    if(kh1_pppnative)
+        fprintf(stderr,"kh1-host: PPP native: %u sends, %u batches, %u qwords, %u fallbacks\n",
+                kh1_ppp_sends,kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
     if (kh1_host_trace >= 5 || kh1_gs_pending_sends || kh1_gs_list_waits)
