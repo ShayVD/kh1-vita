@@ -128,7 +128,14 @@ with the canonical flags, then links the same verified object set and uses
 the canonical process-parameter, weak-symbol and packaging checks. The
 incremental-build provenance is recorded in `build/reports/0.0.73.json`;
 matching unstripped ELFs are retained in `build/symbols/0.0.72/` and
-`build/symbols/0.0.73/`. No enabled-PPP hardware measurement is claimed.
+`build/symbols/0.0.73/`.
+
+The first subsequent [user-guided 0.0.73 hardware session](log-review-0.0.73.md)
+confirmed 409,918 accepted sends in 13,024 batches, zero fallbacks and zero
+logged bad DMA sends. The user reported no noticeable performance gain.
+The sustained late section was about 24.46 pictures/s with more CPU work on
+the game thread than on the GS/GPU threads. This confirms activation, not a
+causal speedup: the earlier sessions do not match the same scene and inputs.
 
 ## Remaining native work
 

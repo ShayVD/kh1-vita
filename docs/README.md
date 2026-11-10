@@ -14,6 +14,7 @@ and the tools evaluated for this port.
 | CPU/GPU profiling setup, limits and hardware results | [Deep profiling](deep-profiling.md) |
 | First-stage native PPP submission | [Native PPP](ppp-native.md) |
 | User-supplied 0.0.70/0.0.71 logs | [Log review](log-review-0.0.70-0.0.71.md) |
+| First enabled-PPP hardware session, 0.0.73 | [Hardware result and remaining costs](log-review-0.0.73.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
