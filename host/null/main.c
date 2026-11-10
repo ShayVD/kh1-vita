@@ -300,6 +300,8 @@ static void host_clock_report(void) {
                        "there, %u found taken back, %u no room\n", kh1_cmd_natbjk, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_put,
                        kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom);
             }
+            printf("kh1-host: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
+                   kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts);
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
                    kh1_dma_b_n[0], kh1_dma_b_us[0] / 1000, kh1_dma_b_vu[0] / 1000, kh1_dma_b_n[1], kh1_dma_b_us[1] / 1000,
@@ -991,6 +993,7 @@ int main(int argc, char **argv) {
             kh1_vu0r_fast = atoi(getenv("KH1_HOST_VU0RFAST"));
         }
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
+        if (getenv("KH1_HOST_PRIMBULK")) kh1_cmd_primbulk = atoi(getenv("KH1_HOST_PRIMBULK")); /* 0.0.96: cmdbuf.c primbulk */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;
             kh1_pipes_natbjoin = atoi(getenv("KH1_HOST_NATBJOIN"));

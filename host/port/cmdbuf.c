@@ -455,6 +455,70 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     c->prims++;
 }
 
+/* 0.0.96 (primbulk=1, the default; config primbulk=, host KH1_HOST_PRIMBULK): the GS path's primitives of one op
+ * (pipes.c r_prim / r_strip) joined into the open draw command in bulk once the batcher only joins them
+ * (kh1_batch_steady): their vertices in one ring copy, the batch's counts once, no key, signature or event a
+ * primitive.  The same commands, vertices and counts as kh1_cmd_prim one at a time (prim() for KH1_BEV_NEW below).
+ * primbulk=0: one at a time.  primbulk_prims counts the primitives taken in bulk */
+int kh1_cmd_primbulk = 1;
+u32 kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts;
+int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p) {
+    const KH1Cmd *c;
+    if (!kh1_cmd_primbulk || r->open_pending || r->cur < 0 || r->dropped || r->in_xi || r->in_xj || r->in_skin) return 0;
+    c = &r->cmd[r->cur];
+    if (c->kind != KH1_CMD_DRAW || !c->prims || !c->nv || c->xv || c->nmat || c->lost) return 0;
+    return kh1_batch_steady(&r->b, d, p);
+}
+int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, u32 nper, u32 count) {
+    KH1Cmd *c = &r->cmd[r->cur];
+    KH1CmdPass *p = &r->pass[c->pass];
+    u32 n = nper * count, bytes = n * (u32)sizeof(KH1GpuVert), at = (r->vring.head + 31u) & ~31u, i;
+    u8 *o;
+    if (!count) return 1;
+    if (at > r->vring.slot || bytes > r->vring.slot - at) return 0; /* (one at a time then: the ring's own count) */
+    o = (u8 *)kh1_ring_alloc(&r->vring, bytes, (u32)sizeof(KH1GpuVert));
+    if (d->pipe[0].ztest != KH1_ZTST_ALWAYS) {
+        p->ztest = 1;
+        p->zseen = 1;
+    }
+    if (d->pipe[0].zwrite) {
+        p->zwrite = 1;
+        p->zseen = 1;
+    }
+    if (c->samples && c->samples - 1 == p->tgt) p->feedback = 1;
+    memcpy(o, v, bytes);
+    if (kh1_cmd_fillstat) /* 0.0.68, as prim() a primitive */
+        for (i = 0; i < count; i++) {
+            const KH1GpuVert *w = v + i * nper;
+            f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
+            u32 j;
+            for (j = 1; j < nper; j++) {
+                if (w[j].x < x0) x0 = w[j].x;
+                if (w[j].x > x1) x1 = w[j].x;
+                if (w[j].y < y0) y0 = w[j].y;
+                if (w[j].y > y1) y1 = w[j].y;
+            }
+            ar = (x1 - x0) * (y1 - y0);
+            if (ar > 0.0f && ar < 1.0e7f) {
+                u32 k = (u32)(ar * (1.0f / 1024.0f));
+                kh1_cmd_fill_kpx += k;
+                if (d->pipe[0].blend) kh1_cmd_fill_bkpx += k;
+            }
+            kh1_cmd_fill_prims++;
+        }
+    if (c->wtex) {
+        u32 lw = d->tex0_lo >> 26 & 15;
+        f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
+        for (i = 0; i < n; i++) ((KH1GpuVert *)(void *)o)[i].s *= kk;
+    }
+    c->nv += n;
+    c->prims += count;
+    kh1_batch_steady_add(&r->b, count, n);
+    kh1_cmd_primbulk_prims += count;
+    kh1_cmd_primbulk_puts++;
+    return 1;
+}
+
 static void on_event(void *ctx, u32 what, const KH1BatchKey *k, u32 arg) {
     KH1CmdRec *r = (KH1CmdRec *)ctx;
     s32 i;
