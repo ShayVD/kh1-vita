@@ -11,6 +11,11 @@ func_00115940	3	host/ovr/coll.c	mapcoll: a map triangle against the query box (0
 # Round 2 (shares in the qemu-arm profiles of Traverse Town, gbx_en.txt 8,000-10,050 / the Gummi flight / the Dive's fights):
 func_00107ab8	4	host/ovr/clip.c	grideff: a map grid cell's box, eight corners clipped (18.5 / 2.3 / 1.8 %)
 func_001606d0	6	host/ovr/mdl.c	mdldraw: a model's bone matrices through the camera (4.4 / 0.8 / 4.2 %)
+# Round 3 (shares in the qemu-arm profiles of the Destiny Islands jump, di_prof.txt 6,000-12,000 / Traverse Town,
+# gbx_en.txt 8,000-10,050; a return address's samples counted as its callee's, tools/host/pcprof_ra.py):
+func_0010a4d8	7	host/ovr/draw.c	objwin's quads: four vertices through a matrix, divided by w, to 12.4 (2.1 / - %)
+func_0015fd20	8	host/ovr/draw.c	mdlgs: a model's bone matrices copied into its GS packet, in qwords (3.6 / 2.7 %)
+func_00116368	9	host/ovr/coll.c	mapcoll's tree walk: each node's box against the query box (0.7 / 0.9 %)
 # Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
 #   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
 #   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)
