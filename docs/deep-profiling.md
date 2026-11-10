@@ -46,6 +46,8 @@ The game configuration has three diagnostic keys, all off unless requested:
 CPU rows appear in `kh1.log` at the watchdog cadence. They use actual snapshot
 spans and unsigned deltas; stale or >=4 s intervals are omitted. GPU output is
 `gpu-profile.csv`. A missing footer means an incomplete export, not a success.
+The analyzer also requires a completed-export marker in the supplied game log;
+keep files from the same run so an older CSV cannot mask a failed capture.
 
 ```
 python3 tools/vita/analyze_deep_profile.py RUN/kh1.log \
@@ -58,6 +60,9 @@ automatic function or call-stack attribution. Retain existing PPP, DMA, texture,
 thread-wait and fillstat telemetry to narrow the hot paths.
 
 ## Baseline and overhead
+
+Future gameplay measurements are user-guided. The user controls the game;
+coordinate the capture window without starting another scripted route.
 
 Use the same diagnostic executable and kernel providers for collection-off
 and collection-on runs. Preserve the user's configuration, eboot and logs,
@@ -86,3 +91,14 @@ This does not reproduce the effect-heavy scenario or establish zero collection
 overhead; compare collection-off on the identical executable separately.
 Per-draw shader attribution and statistical call stacks remain outside this
 integration. Keep raw logs, captures, provider hashes and the matching ELF.
+
+The subsequent 0.0.70 collection-off run completed the same route to frame
+9,000 with the same executable and resident providers. In the selected range,
+both on and off had median 26.973 presented pictures/s across 21 windows
+(observed range 26.960-27.473). This establishes no visible difference at this
+measurement resolution in this scene, not zero overhead in other workloads.
+The original 0.0.68 eboot and user configuration were restored with exact
+readback checks. Reboot is used to clear session-resident providers.
+
+Provider source revisions: libperf `5e98d02` with SELF-only mode; GPU profiler
+`8249ebe` with the opt-in 3.60 profile. No provider is added to the boot config.

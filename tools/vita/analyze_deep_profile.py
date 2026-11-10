@@ -119,6 +119,8 @@ def main():
     args = parser.parse_args()
     result = {"cpu": cpu_report(args.log, args.min_frame, args.max_frame)}
     if args.gpu:
+        if "kh1-profile: GPU export complete," not in args.log.read_text(errors="replace"):
+            raise ValueError("Log does not confirm a completed GPU export; do not analyze a stale capture")
         result["gpu"] = gpu_report(args.gpu, args.min_frame, args.max_frame)
     print(json.dumps(result, indent=2))
 
