@@ -1088,6 +1088,9 @@ form). natskin should stay 0 (with natvb13=2 a miss hands over natskin's payload
   with that colour per vertex (`KH1_NAT_VCOL`), and the GPU clips the guard band P12 culls (docs/native-renderer.md
   "P12"). *0.0.42 (`natvb12=1`)*: the lighting is in the vertex shader and P12's runs are natvb entries
   (docs/native-renderer.md "P12's lit entries"); a draw with a negative light colour is still parsed every frame.
+  *P14 done (2026-11-10, VPK 0.0.90, config `natp14=1`, host `KH1_HOST_NATP14`)*: P13's walk with P12's colour, handed
+  over as P11's payload with each vertex's colour, as P12's 0.0.34 step; no natvb entry yet. Bit-exact against `tr_14`.
+  See "Stage 2: P14 natively" below.
 - **P15-P17 (full clipping)**: the same records as P11 / P12 / P13 with the VU's clipper; the GPU's clipping
   replaces it, as it did for P0.
   *P15 done (0.0.24, config `natp15=1`, host `KH1_HOST_NATP15`)*: nd_18 hands it over as P11's payload (entered and
@@ -1259,6 +1262,114 @@ nd_23's strip as records of their own, each carrying the batch's own tag. P7 for
 so its clipped triangles would have drawn with P2's PRIM. It now sets the PRIM on every record. vu1rest_test gives P7
 batches that cross the near plane (~2,950 a run with clipped records). It fails with the old code and passes now, with
 759,029 checks. The in-game host check repeated on the merge gives the same numbers as above, with 0 differences.
+
+### Stage 2: P14 natively (2026-11-10, natp14; config `natp14=`, host `KH1_HOST_NATP14`)
+
+P14 was ggdrn's; it was finished while ggdrn was away. It is renderer B's lit, skinned program: renderer-spec 2.3's
+table gives it to a skinned part (`g & 1`) of a lit draw (`x48 & 1`), with or without full clipping.
+
+**The census, more routes** (as "Stages 2 and 3: the rest" above: host, en.iso, the user's card, every program on the
+VU, `KH1_HOST_VU1CENSUS=100`, tools/host/vu1census.py). These are the tests/host/pads routes the first census did not
+run:
+
+| Route | Frames | Rooms reached | P14 | P17 | P19 | P20 |
+| --- | --- | --- | --- | --- | --- | --- |
+| di_start.txt | 26,100 | dh01-03, the Destiny Islands room dh00 | 0 | 0 | 0 | 0 |
+| fight_en.txt (the Dive with the Shadows fought) | 18,000 | dh01-03 | 0 | 0 | 0 | 0 |
+| summon_en.txt | 13,800 | End of the World ew30 | 0 | 0 | 0 | 0 |
+| gbx_en.txt | 13,800 | Agrabah al08, Traverse Town tw01 | 0 | 0 | 0 | 0 |
+| gummi_en.txt | 15,900 | al08, the world map, the flight | 0 | 0 | 0 | 0 |
+| wm_en.txt (`KH1_HOST_OVL=stub`) | 12,000 | al08, the world map | 0 | 0 | 0 | 0 |
+| natp_fx_en.txt (point light, layers, lens) | 5,100 | ew30 | 0 | 0 | 0 | 0 |
+| load_en.txt | 4,800 | ew30 | 0 | 0 | 0 | 0 |
+| title.txt | 3,000 | (the title) | 0 | 0 | 0 | 0 |
+
+With the first census, that is 16 routes and ~276,000 frames, and none of P14, P17, P19 or P20 ran. Left out:
+di_jump.txt (di_start's opening and a jump, both counted above), garage_en.txt (the world map's Gummi menu: wm.x as in
+wm_en.txt), dive.txt (the Japanese disc's older route) and the `_vita` routes (the Vita's card). **So P17, P19 and P20
+stay on their programs** (the rule: native only if they run). P14 does not run either without a light; it was made
+native as stage 2 planned, and the lit Dive reaches it. natp_fx_en.txt's point light gave P12 and P16 (the
+party, not skinned), not P14. In the lit Dive below, the full-clipping skinned case still goes to P14 (renderer-spec's
+`+8` row), so P17 did not run there either.
+
+**When it runs.** The lit bit comes with a point light: `fx pointlight` (natp-rest's pad step, a kind-3 light record
+as the field VM's library calls make) turns renderer B's unlit draws into lit ones (P11 / P18 -> P12) and P13's into
+P14. No census route has P14 (above). With a light made in the Dive, P14 runs wherever P13 drew:
+
+| Host run (en.iso, all programs on the VU) | P13 | P14 |
+| --- | --- | --- |
+| dive_en.txt to 18,000, no light | dh01 3,200-10,200 and dh02 / dh03 16,500-18,000: 549,045 | none |
+| the same with `fx pointlight 800` at 5,000, 9,000, 16,600, 17,300 | dh01 3,200-4,100 only (before the first light) | dh01 6,700-10,200, dh02 16,700-17,100, dh03 17,200-18,000: 402,535 |
+
+In dh01 the skinned model is Sora during the events (the pedestals, "You've chosen the power of the warrior"), as
+docs/native-renderer.md's natskin pictures found; in dh02 / dh03 it is whatever P13 drew there.
+**tests/host/pads/natp14_lit.txt** is di_start.txt's Dive with the light made at 5,000 and 8,950; it is the route the
+checks below use.
+
+**The listing** (`find_vu1.py --disasm 14`, 209 words) is P13's with P12's lighting:
+- the same records: op 0 matrix records of 1 + 7 qwords (the palette base, `w` 1, and its entries), op 2 the index
+  stream, op 1 the vertices (a qword whose `w` is the bone count, then the bones' pre-weighted positions, then STQ);
+- a slot's load (vf05-11 / vf12-18 / vf19-25) and a palette entry's take the record's 3 light rows with the matrix
+  (P13 reads 4 of the 7 qwords, P14 all 7);
+- the bone count's qword is the vertex's normal (xyz). It is lit by the **first** bone's light rows as that bone's
+  load leaves them (0075-0077); the later bones' light rows are loaded but not read. The colour is then P12's:
+  `n' = max(L x n, 0)`, `c = C x n' + A` (MULAX / MADDAY / MADDAZ / MADDW from qw2-5), `min 255`, FTOI0, alpha
+  `max(A.w, 0)`;
+- the lane routines are at 025 / 029 / 02d / 031 (P13: 021 ..), the set-up 000-009 (vf01-04 from qw2-5, vi12, vi13),
+  the idle PC 00a (P13: 006).
+
+**What is native** (vu1_draw.h `nd_14`; `nd13_core` gains `lit`): the run is walked by nd13_core with P14's lane
+base, the light rows kept with each slot and palette entry, and each vertex's colour from `nd12_colour` (P12's, which
+was bit-exact against tr_12) on its first bone's light rows. natskin is off for it, so the colour takes the STQ qword's
+word 3 (`KH1_NAT_VCOL`). The run goes over as **P11's payload**, as P12's: the GPU clips the guard band P14 culls, z
+is not clamped (`KH1_NAT_LIN`), and back faces are culled (vi13 is 0x8000 in P14's set-up). What the run leaves is
+written back: the slots' matrices and light rows, vi06, vi08, vi09, and I (2046), as nd_13 does. It is parsed every
+frame (the colour changes with the lights). nd13_core's other callers (nd_13, the worker's build, the all-bones walk)
+leave `lit` 0 and are unchanged.
+
+**Not done: a natvb entry with the lighting on the GPU.** That would combine natvb13=2's GPU-skinned vertices with
+natvb12's lit shader: a fifth vertex form (KH1GpuVertSk4 plus the normal and the colour block's index), a skinned lit
+shader variant, its strides in gxm.c / vitagl.c / gxm_mock.c, cmdbuf's join kind, and natdraw.c's learn / payload /
+check for P14, with a light-row matrix beside each bone's in u_m (at most 15 bones a run). It was left out because P14
+runs on no route without a forced light; the CPU colour is the same work P12 did per vertex before 0.0.42.
+
+**Checks.**
+- **Against tr_14 on random runs** (a local harness, not committed: it compiles the user's out/gen/vu1_tr.c). Random
+  P14 runs: slot loads, the palette's base and entries, index streams of the run's own and kept from before, 1-4 bones
+  a vertex with weights, normals, light colours past 255 and ambient alphas below 0. nd_14 builds, tr_14 runs, and
+  `nd_14_check` compares them (as KH1_HOST_NATCHECK does). tr_14 itself was first compared with the interpreter on
+  the same runs: no difference.
+  - 8,000 runs, all handed over; 168,389 vertices (112,138 summed from 2-4 bones): **0 colours differ** (the four
+    RGBAQ bytes the GS reads), no drawn vertex more than 1/8 pixel off (worst 1/16);
+  - the state each leaves (vf05-25, vi06, vi08, vi09, I, the idle PC) identical in all 8,000;
+  - triangles drawn by both 61,010, by neither 68,229, native only 7,011 (the guard band the GPU clips), the program
+    only 11: slivers whose sign the 12.4 rounding decides (|cross| at most 1,210 against ~2,500 that rounding can
+    move for those edges), as P13's check has.
+- **In the game (host, `KH1_HOST_NATCHECK=1`, all programs on the VU, natp14_lit.txt to frame 10,200).** P14 ran
+  256,025 times (dh01, 6,700-10,200); the check's last count, at 236,000 runs and 10,455,122 vertices: **0 colours
+  differ**, no drawn vertex more than 1/8 pixel off (worst 1.01 sixteenths); triangles by both 3,435,011, by neither
+  2,278,893, native only 7,750, the program only 6,480 (0.19 %; the ones printed are slivers of |cross| 2-73). P13's
+  check on the same model unlit had 5,314 by the program only of 2,541,733 (docs/native-renderer.md), the same rate.
+  The dive_en.txt variant with four lights (to 9,800) gave the same: 8,791,524 vertices, 0 colours, 0 far.
+- **tests/host/vu1p14_test.c** (port_selftest.sh): 4,000 random runs through nd_14 and, on the same stream, nd_13.
+  - The records and matrices must be nd_13's, with KH1_NAT_VCOL and the colour added.
+  - The slots' matrices, vi06, vi08 and I must be nd_13's, and vi09 4 on.
+  - Each colour and the light rows each slot is left with are checked against the listing walked on its own in the
+    test.
+  - The hand-backs (9 bones, a lone bone of weight 0) must be taken both ways.
+  - 133,562 checks, 0 failed. vu1p13w, vu1p13vb, vu1p12vb, vu1rest, vu1feed, vu1chain, vu1one, vu1owe and vu1p23vb
+    still pass.
+- **Vita3K (0.0.90, renderer=native, natp14_lit.txt to frame 10,000).** With natp14=1 the log's `natp14=` line
+  counts 5,000-7,800 P14 runs drawn a 2 s window (220,000-350,000 vertices), none given back. Window pictures at
+  ~7,000, ~8,000 and ~9,500 against natp14=0 show the same scene with Sora lit the same way. The captures are of a live
+  window and land a few frames apart, so they were compared by eye, not pixel for pixel.
+- **Vita3K, the rooms without P14.** Traverse Town (shop_en.txt to 13,200), Deep Jungle (dj_en.txt to 15,800) and the
+  Destiny Islands room (di_start.txt to 28,950) were run both ways too. P14 ran in none of them (no `natp14=` line in
+  either log). The switch only acts when P14 runs, so these runs check that nothing else moved. Traverse Town's pictures
+  (the Accessory Shop) and Destiny Islands' (the islanders' event) are the same scene both ways. The Deep Jungle runs
+  had drifted apart by frame 11,000: Sora was in a different place in tz03. That is Vita3K's timing over the fight, not
+  P14. The pictures are in the side-session notes, not in the repository.
+- **Vita: not run yet.** VPK 0.0.90 is this branch.
 
 ### Stage 4: textures from the source, not from GS memory
 
