@@ -122,6 +122,27 @@ static u32 host_us(void) {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (u32)(t.tv_sec * 1000000u + t.tv_nsec / 1000);
 }
+/* KH1_HOST_VU1CENSUS=N (2026-11-09, natp-rest; renderer-spec 2.3's census): every N frames one line with each VU1
+ * program's runs since the last line (needs KH1_HOST_CLOCK=1, which counts them); the PlatCdRead / loaded lines
+ * between them say which room it was */
+static void vu1_census(unsigned long f) {
+    extern int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *runs, u32 *pairs);
+    static int every = -1;
+    static u32 last[64];
+    int i, num, any = 0;
+    u32 us, runs, pairs;
+    if (every < 0) every = getenv("KH1_HOST_VU1CENSUS") ? atoi(getenv("KH1_HOST_VU1CENSUS")) : 0;
+    if (every <= 0 || f % (unsigned long)every) return;
+    for (i = 0; i < 64 && kh1_vu1_prog_stats(i, &num, &us, &runs, &pairs); i++) {
+        if (runs != last[i]) {
+            if (!any) printf("kh1-host: census %lu:", f);
+            printf(" P%d %u", num, runs - last[i]);
+            any = 1;
+        }
+        last[i] = runs;
+    }
+    if (any) printf("\n");
+}
 /* 2026-11-09 (docs/native-plan.md "Item B"): KH1_HOST_SUBHASH=1, a stand-in for the Vita's submit as the frame hook:
  * each frame as the hook is handed it (on the GPU frame's thread with KH1_HOST_GPUQ=1) counted and hashed: its passes,
  * its commands' fields, the vertex and uniform bytes its ring slots hold, the texels and palettes its uploads read (the
@@ -736,6 +757,7 @@ void kh1_host_vblank(void) {
     } else if (gsq_check)
         gsq_frame(frames);
     prof_frame();
+    vu1_census(frames);
     kh1_null_iop_frame();
     kh1_snd_frame();
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
@@ -948,6 +970,18 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
         if (getenv("KH1_HOST_NATP23")) kh1_vu1_draw_p23 = atoi(getenv("KH1_HOST_NATP23")); /* 0.0.27: 0 P2 / P3 on the VU */
         if (getenv("KH1_HOST_NATP12")) kh1_vu1_draw_p12 = atoi(getenv("KH1_HOST_NATP12")); /* 0.0.34: 0 P12 on the VU */
+        { /* 2026-11-09 (natp-rest, vu1_draw_rest.h): KH1_HOST_NATP5 / 6 / 7 / 8 / 16 = 0 puts that program back on the VU */
+            static const int nums[5] = { 5, 6, 7, 8, 16 };
+            char nm[32];
+            int k;
+            for (k = 0; k < 5; k++) {
+                snprintf(nm, sizeof nm, "KH1_HOST_NATP%d", nums[k]);
+                if (getenv(nm)) kh1_vu1_draw_rest = atoi(getenv(nm)) ? kh1_vu1_draw_rest | 1 << nums[k]
+                                                                    : kh1_vu1_draw_rest & ~(1 << nums[k]);
+            }
+            if (getenv("KH1_HOST_NATPCHECK") && (kh1_vu1_natpcheck = atoi(getenv("KH1_HOST_NATPCHECK"))) != 0)
+                atexit(kh1_vu1_natpcheck_report);
+        }
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */

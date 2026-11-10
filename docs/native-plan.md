@@ -1118,6 +1118,148 @@ form). natskin should stay 0 (with natvb13=2 a miss hands over natskin's payload
 - **Tested by**: as stage 2, with the fog compared value for value against the program's F.
 - Stages 2 and 3 are independent and can run as two threads in parallel.
 
+### Stages 2 and 3: the rest of the programs (2026-11-09, natp-rest; config `natp5=` .. `natp16=`)
+
+The programs nobody else owned: P5, P6, P7, P8, P16, P17, P19, P20 (P1, P0-P4, P12 and P14 are ggdrn's; P15 was done as
+P11's payload in 0.0.24).
+
+**The census first (renderer-spec 2.3).** host/null/main.c `KH1_HOST_VU1CENSUS=N` prints every program's runs each N
+frames (with `KH1_HOST_CLOCK=1 KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1`, every program on the VU);
+`tools/host/vu1census.py` sums them by the room loaded before each line. Every program is in the translation's list
+(out/gen/vu1_tr.c), so a program missing here did not run.
+
+| Route (host, en.iso, the user's card) | Frames | Rooms reached | P5 | P6 | P7 | P8 | P16 | P17 | P19 | P20 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dive_en.txt | 91,000 | dh01, dh02, dh03 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| shop_en.txt | 13,200 | al08, then Traverse Town tw01 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| magic_en.txt (Fire cast) | 5,700 | End of the World ew30 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| al_en.txt | 8,500 | Agrabah al03, al06, al08 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| aw_en.txt | 12,800 | Wonderland aw01, aw03 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| dj_en.txt | 15,500 | Deep Jungle tz03, tz13, tz15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| he_en.txt | 16,800 | Olympus he01, he02, he03 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+None of them ran: 7 routes, ~163,500 frames, 20.5 M program runs (P18 8.8 M, P0 5.7 M, P11 1.6 M, P13 0.55 M; P12
+13,530, in the Dive only). Read from the game's C, each is a special case:
+- **P6** replaces P0 for the whole map (game/field.c func_00100988) while a light record of kind 3, a point light, is
+  active (gfx/light.c func_00122ab0 sets `D_002BC0A8` bit 4). The VM makes those (vm_lib.c func_001ce9b0 / func_001ceac0);
+  no route above meets one.
+- **P7** draws a map layer while it fades in or out (gfx/grideff.nostrict.c func_00108708), started by the VM's
+  library calls func_001d9880 / func_001d98d0.
+- **P8** is the lens bulge (gfx/sceneeff.c func_00104268, from the VM, vm_lib.nofill.c), an event effect.
+- **P5** is a prop's shadow silhouette (gfx/shadow.c func_00127b98) for actors with `x370` bit 39 (static props).
+- **P16 / P17** are lit / skinned actors whose spawn record has bit 4 of `x4` (full clipping, renderer-spec 2.3.1).
+  The census's actors are unlit; a point light makes the party lit, and then P16 runs (below).
+- **P19 / P20**: three models' object scripts (renderer-spec 2.3.1: xa_tz_3020 in tz12, he03 and he07; xa_ex_2430 in
+  pc05 / pc15). dj_en.txt does not reach tz12, and he_en.txt's he03 never set the part bit. **Not made native**: the
+  rule was to do them only if they show up.
+
+So the order by frequency is moot. All of them are rare, and the work is done for completeness: no 3D draw of these
+programs still needs the translated VU1 code, P17 and P19 / P20 aside.
+
+**What is native** (host/port/vu1_draw_rest.h; the listings, read with `find_vu1.py --disasm N`, are in its header
+comment). Each one is handed over in a payload natdraw.c already draws, so natdraw.c and shadergen.c are unchanged.
+vu1.c gets one include and two dispatch lines.
+- **P5**: P0's payload, one matrix (vf01-04, the EE's full transform), every triangle drawn double-sided (P5 has no
+  flag, cull, clip or ADC), each colour FTOI0(qw6), F 255. Tags that are not a TRISTRIP with PRE go to the program.
+- **P6**: P0's payload with each vertex's colour: `c = ITOF0(rgba) x qw6`, then `c.xyz += qw33.xyz x |d|` when
+  `d = |p - qw32.xyz| - qw32.w` is negative, then xyz clamped to 0 .. 255 (alpha not), then FTOI0.
+  - A quirk of the microcode: the light colour is loaded into vf20, which holds the next vertex's position, and the
+    position is reloaded with LQ.xyz. So the vertex after a lit one is transformed with w = qw33.w.
+  - The game's lights have colour w 1.0 (vm_lib.c func_001ce9b0), where that changes nothing.
+  - A batch whose qw33.w is not 1.0 goes to the program.
+- **P7**: nd_23's P2 payload with the tag's PRIM word replaced by 0x313E4000 (TRISTRIP|IIP|TME|FGE|ABE|CTXT2). qw48 is
+  left alone.
+- **P8**: P0's payload with the three blocks (positions, float colours, STQ) read as one vertex each, STQ as sent
+  (natdraw.c put0 takes q from the vertex). These go to the program:
+  - a position whose w is not 1;
+  - a tag that is not a strip;
+  - a tag with FGE. F is FTOI4 of w x Q, which is 1 or 0 by the VU's own rounding; the grid's tag has no FGE.
+- **P16**: P12's stream, set-up and lighting with P15's polygon clipper (the listings differ only there). nd_12_build's
+  payload (P11's with KH1_NAT_VCOL), the GPU clipping. Entered and idle at 00a.
+- **Not native: P17.** It ran nowhere. Its stream is P13's, but it keeps the index pointer, the lane's return address
+  and the palette base in vi06 / vi07 / vi08 (P13: vi08 / vi09 / vi06). Reusing nd_13 means remapping a ~700-line parse
+  that feat-DI-improvements also changes, which is left for later.
+
+**Switches.** config.txt `natp5=0`, `natp6=0`, `natp7=0`, `natp8=0`, `natp16=0` (host `KH1_HOST_NATP5` ..) put a program
+back on the VU. All are on by default. The Vita log's `natp-rest=` line counts runs drawn / given back a window, when
+any ran.
+
+**Checks.**
+- **NATCHECK (`KH1_HOST_NATPCHECK=1`, host, with or without the native renderer).** Each batch's payload is built, the
+  program runs as usual, and its kicks are compared vertex by vertex with the payload:
+  - the screen position (the payload's matrix) within 1/8 pixel;
+  - colour, ST / Q and F (where FGE sees it), on vertices of triangles the program draws;
+  - the triangles each side draws.
+- **No route reaches these programs, so `fx` pad steps (host/null/pad.c) start the effects the way the VM's library
+  calls do:**
+  - `fx pointlight R`: a kind-3 light at the player;
+  - `fx grid I N`: map layer I faded in over N frames;
+  - `fx lens A B`.
+- **tests/host/pads/natp_fx_en.txt** loads save 05 (End of the World) and runs all three.
+  - Host (`TRACE=2 VU1=1 VU1TR=1 NATPCHECK=1`, to frame 5,200). In all four, no position, colour, ST or F differs, and
+    no triangle is drawn by the program only:
+    - **P6**: 84,051 runs (3.2 M vertices).
+    - **P7**: 900 runs. The 1,200 "native only" triangles are the guard-box clips the GPU does itself, as for P2.
+    - **P8**: 9,600 runs (480,000 vertices).
+    - **P16**: 56,034 runs (3.75 M vertices). The point light lit the party, which carries the full-clipping bit.
+  - This run found P6's quirk: the first `fx pointlight` gave its light colour w 0.
+- **Against the translated programs on random batches.** A local test, not committed: it runs the user's tr_5, tr_6,
+  tr_7, tr_8 and tr_16 through the same check. 8,000 batches each, scalar and NEON builds alike:
+  - P5, P6, P7 and P8 are exact.
+  - P16 has one colour off by one level in 241,762 vertices. That is nd12_colour's float rounding, shared with P12.
+  - Hand-backs: P6's light w (1 in 8 by design), and P8's FGE tags.
+- **tests/host/vu1rest_test.c** (port_selftest.sh) checks the payloads against the programs as their listings read:
+  - P5's colour and flags, P6's light and clamps, P7's patched PRIM against nd_23's payload, P8's blocks, P16 against
+    nd_12's payload and slots;
+  - the idle PCs and the hand-backs.
+  It ran 689,924 checks, all passing.
+- **Vita3K (0.0.701, natp_fx_en.txt, renderer=native).** Window pictures at frames 3450 (before the effects), 3800
+  (the point light), 4150 (the layers fading) and 4560 (the lens). They were taken with all five on (the default) and
+  with `natp5=0 .. natp16=0`. The pictures are kept in the side-session notes, not in the repository.
+  - Native, a 2 s window drew P6 ~3,300 batches, P16 ~2,200 and, after the lens step, P8 ~800, none given back.
+  - **P7 drew ~90 a window and gave ~7,500 back.** That is nd_23's own rule, shared with P2 / P3: a batch with a
+    vertex outside the VU's z planes goes to the program, and the faded layers here are full of them.
+  - The pictures match, with one difference: the floor right of the cake under the point light is darker with the
+    programs. **It is the GS path, not P6.** A third run with `natp0=0 natgrid=0` and no light draws the same darker
+    band. Native P6 looks like native P0 plus the light. The GS path's map drawing is ggdrn's area.
+  - The lens pictures, native and on its program, are the same.
+  - Pace is the same in Vita3K: ~120 frames and 1.4-1.5 s of submit a 2 s window both ways, mostly GPU waits.
+- **Vita (2026-11-10, Shay's Vita, VPK 0.0.702 = this branch merged with main 0.0.67+, tools/vita/hw_run.sh
+  `renderer=native fps=1 frames=5600`, tests/host/pads/natp_fx_vita.txt).** natp_fx_vita.txt is natp_fx_en.txt for the
+  Vita's own card: summon_vita.txt's way to save 05, then the `fx` steps from frame 3,900. There were four runs,
+  alternated: the default twice and `natp5=0 .. natp16=0` twice. Pictures a second come from the watchdog's `shown`
+  over the same frame ranges:
+
+  | Frames | natp on (two runs) | natp off (two runs) |
+  | --- | --- | --- |
+  | 3,300-3,900, before the effects | 8.6, 8.7 | 8.7, 8.7 |
+  | 3,920-4,300, the point light (P6) | **8.2, 8.1** | 7.2, 7.2 |
+  | 4,310-4,400, light and fading layers (P6, P7) | 7.5, 7.5 | 7.0, 7.2 |
+  | 4,810-5,550, after the lens step (P8) | 8.0, 7.9 | 7.7, 7.7 |
+
+  - What ran natively, by the `natp-rest=` line, over a whole run:
+    - **P6**: ~63,700 batches drawn, none given back.
+    - **P7**: 18,000 drawn, 14,100 given back. That is far fewer given back than Vita3K's 0.0.701 (~99%), because main's
+      near-plane clip (natp23clip, 0.0.39) now takes many of the batches nd_23 used to give back.
+    - **P8**: ~9,300 drawn, none given back.
+  - The programs' VU time from frame 3,920 to 5,550 (`vu1 programs`, summed): P6 2.8 s on against 9.9 s off; P7 3.0 s
+    against 4.1 s; P8 0.35 s against 0.48 s. What P6 still shows with natp on is its runs that do not start at a batch
+    entry; P7's is the batches it gave back.
+  - The game thread is full (~1.85-1.89 s of each 2 s window) both ways, so the gain in the light (+1 picture a second)
+    is the VU time taken off it.
+  - **P16 did not run on the Vita** in either setting: the Vita card's save 05 draws the party with P12 under the light,
+    where the host's card (and Vita3K's) gave P16. So P16 is checked on the host and in Vita3K only.
+  - Every run ended at `frames=`, and hw_run put the Vita's own files back each time.
+
+VPKs: 0.0.70 was built before P6's light-colour hand-back and the pad step's fix. 0.0.701 is this branch before the
+merge with main. **0.0.702** is the merge, with P7's PRIM on z23_clip's records (below), and is the one run on the Vita.
+
+**Merging main (2026-11-10).** main's near-plane clip (natp23clip, `z23_clip` in vu1_draw.h) adds triangles after
+nd_23's strip as records of their own, each carrying the batch's own tag. P7 forced its PRIM on the first record only,
+so its clipped triangles would have drawn with P2's PRIM. It now sets the PRIM on every record. vu1rest_test gives P7
+batches that cross the near plane (~2,950 a run with clipped records). It fails with the old code and passes now, with
+759,029 checks. The in-game host check repeated on the merge gives the same numbers as above, with 0 differences.
+
 ### Stage 4: textures from the source, not from GS memory
 
 The upload half of retiring the GS memory model (the third current step starts this; this stage finishes it).
