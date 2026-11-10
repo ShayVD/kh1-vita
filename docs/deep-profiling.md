@@ -36,7 +36,7 @@ The kernel providers are session-resident. Reboot removes them; no boot config
 entries are required. A failed hot-unload must never be reported as successful.
 Do not unload a provider while an importing process exists.
 
-The game configuration has three diagnostic keys, all off unless requested:
+The base diagnostic keys are off unless requested:
 
 - `pmuprof=1`: thread-local cycles plus selectors 03, 05, 06, 07, 10 and 68
   (data-cache miss, data micro-TLB miss, data read/write, branch misprediction,
@@ -46,6 +46,10 @@ The game configuration has three diagnostic keys, all off unless requested:
   requested 5 ms delays. Actual brackets, clocks, errors and observations are
   retained. Export happens after acquisition.
 - `profstart=N`: the earliest game frame for that capture, default 600.
+
+From diagnostic 0.0.75, `profmanual=1` adds a launch-token gate so capture can
+wait until the user reaches the scene, and `scopeprof=1` measures inclusive
+builder/PPP elapsed time. See [manual capture and the 0.0.74 crash fix](profiling-manual-0.0.75.md).
 
 CPU rows appear in `kh1.log` at the watchdog cadence. They use actual snapshot
 spans and unsigned deltas; stale or >=4 s intervals are omitted. GPU output is

@@ -4,6 +4,7 @@
 #include "ppp_batch.h"
 #include "../null/gsqueue.h"
 #include "../null/dmawalk.h"
+#include "platform/deep_profile.h"
 #ifdef KH1_VITA
 #include <psp2/kernel/threadmgr.h>
 static SceUID owner;
@@ -73,6 +74,7 @@ int kh1_ppp_capture(int ch,u32 chcr,u32 tadr,KH1PppWhere where) {
 }
 void func_00181b30(void) {
     static int env_read;
+    Kh1ProfileScope timer=kh1_profile_scope_begin();
     if(!owner_bound) {
         bind_owner();__atomic_store_n(&owner_bound,1,__ATOMIC_RELEASE);
     }
@@ -81,10 +83,10 @@ void func_00181b30(void) {
         if(s)kh1_pppnative=atoi(s)!=0;
         env_read=1;
     }
-    if(!kh1_pppnative) {kh1c_func_00181b30();return;}
+    if(!kh1_pppnative) {kh1c_func_00181b30();goto done;}
     if(!batch.data) {
         u32 *p=malloc((BATCH_QW+SEND_QW)*16);
-        if(!p) {kh1_ppp_fallbacks++;kh1c_func_00181b30();return;}
+        if(!p) {kh1_ppp_fallbacks++;kh1c_func_00181b30();goto done;}
         kh1_ppp_batch_init(&batch,p,BATCH_QW,p+BATCH_QW*4,SEND_QW,emit);
     }
     if(!depth)kh1_walk_sync(KH1_WALK_SYNC_PATH);
@@ -92,4 +94,6 @@ void func_00181b30(void) {
     kh1c_func_00181b30();
     kh1_ppp_barrier();
     depth--;
+done:
+    kh1_profile_scope_end(7,timer);
 }

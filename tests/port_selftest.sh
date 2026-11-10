@@ -6,6 +6,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cd "$W"
 
+gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/profile_gate_test.c" -o "$W/profile_gate_test"
+"$W/profile_gate_test"
+gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/vu0r_params_test.c" -o "$W/vu0r_params_test"
+"$W/vu0r_params_test"
+
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/vgl_shader_test.c" -o "$W/vgl_shader_test"
 "$W/vgl_shader_test"

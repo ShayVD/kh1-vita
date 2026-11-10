@@ -439,7 +439,7 @@ extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's 
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
 static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
 static int log_batch = 1;   /* Batch only the watchdog; errors from other threads stay immediate. */
-static int profile_cpu, profile_gpu;
+static int profile_cpu, profile_gpu, profile_manual, profile_scopes;
 static unsigned profile_first_frame = 600;
 static int log_async = 1;   /* 0.0.45 (log_async.c): every log write from a thread of its own on core 3 */
 extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok, kh1_vita_gxm_map_ok;
@@ -1917,6 +1917,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pmuprof") == 0) profile_cpu = atoi(v) != 0;
     else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "gpuprof") == 0) profile_gpu = atoi(v) != 0;
+    else if (strcmp(line, "profmanual") == 0) profile_manual = atoi(v) != 0;
+    else if (strcmp(line, "scopeprof") == 0) profile_scopes = atoi(v) != 0;
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
@@ -2207,7 +2209,7 @@ int main(int argc, char **argv) {
     config(iso, sizeof iso);
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     /* Initialize PMU process defaults before creating the worker threads. */
-    kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame);
+    kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
     kh1_mc_root[0] = mc_dir;
     {
