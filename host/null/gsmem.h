@@ -53,6 +53,13 @@ void kh1_gsmem_image_kept(const void *src, u32 bytes);
  * kh1_gsmem_image_same then matches the generation the rectangle's kept bytes came with instead of comparing the
  * bytes, and kh1_gsmem_image_kept keeps it */
 extern u32 kh1_gsmem_image_gen;
+/* 0.0.37 (natgridref): nonzero while the worker reads bytes that stay as they are for this number (natgrid.c's
+ * recorded DIRECT qwords, kh1_natgrid_gen): kh1_gsmem_stable_id names a whole upload's bytes there by their address,
+ * size and that number (an id for kh1_gsmem_image_gen, 0x80000000 and up, apart from gsimage.c's), and their block
+ * hash is computed once for them */
+extern u32 kh1_gsmem_stable_gen;
+u32 kh1_gsmem_stable_id(const void *src, u32 bytes);
+extern u32 kh1_gsmem_stable_n, kh1_gsmem_stable_new, kh1_gsmem_stable_hashes; /* the log's: asked, new ids, hashes */
 /* 2026-10-31: kh1_gsmem_image_same's part stores (the same bytes again over a rectangle some of whose pages were
  * stored to since: only those pages stored): the pages stored, and the rectangle's pages left as they were */
 extern u32 kh1_gsmem_part_pages, kh1_gsmem_part_skipped;

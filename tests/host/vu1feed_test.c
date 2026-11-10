@@ -10,12 +10,25 @@
 /* 2026-11-08: natdraw.c's natvb names vu1.c's native paths use (natgrid's natvbmap since 0.0.30, natone's gate): the
  * cache off here, never reached (kh1_vu1_draw is not set) */
 int kh1_natvb, kh1_natvb_map;
-u32 kh1_natvb0_bad;
+u32 kh1_natvb0_bad, kh1_natvb0_hits; /* (0.0.52: the P2 / P3 grid replay counts its stubs) */
+/* (0.0.45 / 0.0.52: natvb3's names, nd_23's and the P2 / P3 grid replay's; off here) */
+int kh1_natvb3;
+u32 kh1_natvb3_hits, kh1_natvb3_made, kh1_natvb3_box, kh1_natvb3_not, kh1_natvb3_bad;
+KH1NatVb *kh1_natvb3_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt) { return 0; }
+void kh1_natvb3_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 fmt, const u32 *pay, const u32 (*st)[2],
+                      const u8 *fl) {}
+u32 kh1_natvb3_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat, const u32 *fog, const u32 (*scroll)[4]) { return 0; }
+const f32 *kh1_natvb3_box_of(const KH1NatVb *e) { return 0; }
+int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], const u8 *fl) { return 1; }
 KH1NatVb *kh1_natvb0_find(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt) { return 0; }
 int kh1_natvb0_same(KH1NatVb *e) { return 0; }
 u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat) { return 0; }
 void kh1_natvb0_learn(const u32 *const *w, u32 nv, u32 prog, const u32 *sc, u32 f, u32 fmt, const u32 *pay) {}
 int kh1_natvb0_check(const KH1NatVb *e, const u32 *pay) { return 1; }
+u32 kh1_natvb0_gen(const KH1NatVb *e) { return 0; }              /* (0.0.51: natgrid's pinned cells) */
+int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen) { return 0; }
+void kh1_natvb0_prefetch(const KH1NatVb *e) { (void)e; }
+void kh1_natvb0_stub(KH1NatVb *e, u32 (*dst)[4]) {}
 
 int atoi(const char *);
 

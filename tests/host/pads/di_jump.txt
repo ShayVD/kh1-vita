@@ -1,0 +1,38 @@
+# di_jump.txt (0.0.49; the Vita menu's "Destiny Islands: debug choice scenario" with its save image): the title, New
+# Game and the Dive's first room's opening (di_start.txt's first lines: waittitle, the CIRCLEs of 2,000-4,600, waitplayer),
+# then the stick up at 4,800 as the whole route does.  Once the player has walked 60 units (his own control: no event
+# runs), host/null/room.c puts back the save image captured at the Dive's door (the sword kept, the shield given up) and
+# asks for the door's entrance 7: the Destiny Islands room (dh00_03) loads as through the door, and on the Vita the script
+# ends there (host/vita/pad.c).  6,600: the end, if no jump came.  0.0.48 jumped inside the opening event, and the room
+# kept its event mode.  host/vita/di_start.h holds this file and di_start.txt as C strings.
+1250 - waittitle
+2000 CIRCLE
+2002 -
+2200 CIRCLE
+2202 -
+2400 CIRCLE
+2402 -
+2600 CIRCLE
+2602 -
+2800 CIRCLE
+2802 -
+3000 CIRCLE
+3002 -
+3200 CIRCLE
+3202 -
+3400 CIRCLE
+3402 -
+3600 CIRCLE
+3602 -
+3800 CIRCLE
+3802 -
+4000 CIRCLE
+4002 -
+4200 CIRCLE
+4202 -
+4400 CIRCLE
+4402 -
+4600 CIRCLE
+4700 - waitplayer
+4800 - 128 128 128 0
+6600 end

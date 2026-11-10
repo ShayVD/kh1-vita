@@ -151,11 +151,11 @@ static void parse(void) {
     CHECK("parse: a TAPS key is generated (session 137v)", frag(&k) && find_str(text, "u_c.z"));
     CHECK("parse: the TAPS key declares u_c (session 137v: Vita3K's compiler refused it undeclared)", find_str(text, "uniform float4 u_c"));
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
-        static const f32 um[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        static const f32 um[48] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; /* (0.0.42: a lit one reads 12 rows) */
         u32 len = kh1_shader_vert_cg(i, text, sizeof text);
         memset(&run, 0, sizeof run);
         run.um = um;
-        run.um_rows = 4;
+        run.um_rows = 12;
         exec(text);
         if (!len || run.bad) ok = 0;
     }
@@ -668,6 +668,127 @@ static void sampler(void) {
     }
 }
 
+
+/* 0.0.42 (natdraw.h "P12's lit entries"): a lit variant (KH1_VERT_LIT) transforms as a native one and colours the vertex
+ * as P12 does (vu1_draw.h nd12_colour): n' = max(L x n, 0), c = C x n' + A, RGBA = FTOI0(min(c, 255)), from u_m's matrix
+ * triple at 4 mi (the matrix, the light rows transposed, the colours and ambient transposed), the colour handed on as the
+ * colour input would be (byte / 255; times w with mi's bit 7 and a texture) */
+static u32 sg_rs = 77;
+static f32 sg_rf(void) {
+    sg_rs = sg_rs * 1103515245u + 12345u;
+    return (f32)((s32)(sg_rs >> 8 & 0xFFFF) - 32768) / 32768.0f;
+}
+static void lit(void) {
+    static f32 um[24 * 4];
+    u32 i, c, k, j, bad = 0, cases = 0, off = 0;
+    for (c = 0; c < 400; c++) {
+        f32 L[3][4], C[4][4], n[3], ref[4];
+        u32 lin = c & 1, wantb[4];
+        memset(um, 0, sizeof um);
+        for (k = 0; k < 16; k++) um[16 + k] = sg_rf() * 2.0f; /* matrix 1 (already folded) */
+        um[16 + 15] = 2.0f + sg_rf();                          /* (w > 0) */
+        for (k = 0; k < 3; k++)
+            for (j = 0; j < 3; j++) L[k][j] = sg_rf(); /* L[k]: the VU's k-th light row */
+        for (k = 0; k < 4; k++)
+            for (j = 0; j < 4; j++) C[k][j] = (sg_rf() + 1.0f) * (k == 3 ? 40.0f : 150.0f); /* C0-2, A */
+        if (c % 7 == 0) C[3][3] = -5.0f; /* a negative ambient alpha: max(A.w, 0) */
+        for (k = 0; k < 3; k++) { /* u_m[8 ..]: the light rows transposed; u_m[12 ..]: the colours and ambient */
+            for (j = 0; j < 3; j++) um[32 + k * 4 + j] = L[j][k];
+            for (j = 0; j < 4; j++) um[48 + k * 4 + j] = C[j][k];
+        }
+        um[48 + 15] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
+        for (k = 0; k < 3; k++) n[k] = sg_rf();
+        { /* the reference: nd12_colour's arithmetic */
+            f32 m[3];
+            for (k = 0; k < 3; k++) {
+                f32 v = (L[0][k] * n[0] + L[1][k] * n[1]) + L[2][k] * n[2];
+                m[k] = v > 0.0f ? v : 0.0f;
+            }
+            for (k = 0; k < 3; k++) ref[k] = ((C[0][k] * m[0] + C[1][k] * m[1]) + C[2][k] * m[2]) + C[3][k];
+            ref[3] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
+            for (k = 0; k < 4; k++) wantb[k] = (u32)(s32)(ref[k] < 255.0f ? ref[k] : 255.0f);
+        }
+        for (i = KH1_VERT_LIT + 1; i < KH1_VERT_MAP; i++) {
+            u32 b = i - KH1_VERT_LIT, tex = b >= 3;
+            f32 w = 1.0f, e[4];
+            kh1_shader_vert_cg(i, text, sizeof text);
+            memset(&run, 0, sizeof run);
+            set4(run.v[KH1_SV_POS], 3.0f, -2.0f, 0.5f, 0.0f);
+            set4(run.v[KH1_SV_NRM], n[0], n[1], n[2], 0.0f);
+            set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
+            run.v[KH1_SV_MI][0] = (lin ? 129.0f : 1.0f) / 255.0f;
+            run.v[KH1_SV_CI][0] = 3.0f / 255.0f; /* (0.0.43: the colour block at u_m[12 ..]) */
+            run.um = um;
+            run.um_rows = 24;
+            exec(text);
+            for (k = 0; k < 4; k++) e[k] = um[16 + k * 4] * 3.0f + um[16 + k * 4 + 1] * -2.0f + um[16 + k * 4 + 2] * 0.5f + um[16 + k * 4 + 3];
+            if (lin && tex) w = e[3];
+            for (k = 0; k < 4; k++) {
+                f32 got = run.v[KH1_SV_OCOL][k] / w * 255.0f;
+                s32 d = (s32)(got + 0.5f) - (s32)wantb[k];
+                if (d < -1 || d > 1) bad++;
+                else if (d) off++;
+            }
+            if (run.bad || strstr(text, "float4 col : COLOR0") || !strstr(text, "float3 nrm : TEXCOORD4")) bad++;
+            cases++;
+        }
+    }
+    printf("shadergen_test: lit: %u cases, %u channels one level off\n", cases, off);
+    CHECK("vertex: a lit shader colours its vertex as P12 does (light rows, colours and ambient from u_m), no colour input",
+          !bad && cases);
+}
+
+/* 0.0.45 (natdraw.h "P2 / P3 entries"): a map variant (KH1_VERT_MAP) transforms as a native one, its F is
+ * floor(clamp(A + B / w, 0, 255)) from u_m[4 mi + 4] = (A, B, 0, 0) (no fog input) and its ST is the input's plus
+ * u_m[4 mi + 5 + si].xy, handed on as a native variant's (F / 255 and colour times w with mi's bit 7 and a texture) */
+static void map(void) {
+    static f32 um[24 * 4];
+    u32 i, c, k, bad = 0, cases = 0;
+    for (c = 0; c < 300; c++) {
+        u32 lin = c & 1, si = c % 17;
+        f32 e[4], A = 50.0f + (c % 200), B = -400.0f - c * 7.0f, F, want_s, want_t;
+        memset(um, 0, sizeof um);
+        for (k = 0; k < 16; k++) um[k] = sg_rf() * 2.0f;  /* matrix 0 (already folded) */
+        um[15] = 3.0f + sg_rf();                             /* (w > 0) */
+        um[16] = A, um[17] = B, um[18] = sg_rf(), um[19] = sg_rf(); /* (A, B, junk the shader must not read) */
+        for (k = 1; k <= 16; k++) um[20 + k * 4] = sg_rf(), um[20 + k * 4 + 1] = sg_rf(), um[20 + k * 4 + 2] = 9.0f;
+        for (k = 0; k < 4; k++) e[k] = um[k * 4] * 3.0f + um[k * 4 + 1] * -2.0f + um[k * 4 + 2] * 0.5f + um[k * 4 + 3];
+        F = A + B * (1.0f / e[3]);
+        F = F < 0.0f ? 0.0f : F > 255.0f ? 255.0f : F;
+        F = (f32)(s32)F;
+        want_s = 0.25f + um[20 + si * 4];
+        want_t = 0.5f + um[20 + si * 4 + 1];
+        if (!si) want_s = 0.25f, want_t = 0.5f;
+        for (i = KH1_VERT_MAP + 1; i < KH1_VERT_VARIANTS; i++) {
+            u32 b = i - KH1_VERT_MAP, tex = b >= 3, fog = !(b & 1);
+            f32 w = lin && tex ? e[3] : 1.0f;
+            kh1_shader_vert_cg(i, text, sizeof text);
+            memset(&run, 0, sizeof run);
+            set4(run.v[KH1_SV_POS], 3.0f, -2.0f, 0.5f, 0.0f);
+            set4(run.v[KH1_SV_COL], 0.5f, 0.25f, 1.0f, 0.75f);
+            set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
+            run.v[KH1_SV_FOG][0] = 0.5f; /* (no fog input: not read) */
+            run.v[KH1_SV_MI][0] = (lin ? 128.0f : 0.0f) / 255.0f;
+            run.v[KH1_SV_SI][0] = (f32)si / 255.0f;
+            run.um = um;
+            run.um_rows = 24;
+            exec(text);
+            for (k = 0; k < 4; k++) { /* (z clamped to 0 .. w without mi's bit 7, as every native variant's) */
+                f32 ek = k == 2 && !lin ? e[2] < 0.0f ? 0.0f : e[2] > e[3] ? e[3] : e[2] : e[k];
+                if (run.v[KH1_SV_OPOS][k] - ek < -1e-3f || run.v[KH1_SV_OPOS][k] - ek > 1e-3f) bad++;
+            }
+            if (fog && run.v[KH1_SV_OFOG][0] / w * 255.0f - F < -0.01f) bad++;
+            if (fog && run.v[KH1_SV_OFOG][0] / w * 255.0f - F > 0.01f) bad++;
+            if (tex && (run.v[KH1_SV_OTC][0] != want_s || run.v[KH1_SV_OTC][1] != want_t)) bad++;
+            if (run.v[KH1_SV_OCOL][0] / w != 0.5f) bad++;
+            if (run.bad || strstr(text, "float fog : TEXCOORD1") || !strstr(text, "float si : TEXCOORD4")) bad++;
+            cases++;
+        }
+    }
+    printf("shadergen_test: map: %u cases\n", cases);
+    CHECK("vertex: a map shader makes P2 / P3's F from w and u_m (no fog input) and adds the scroll row to ST", !bad && cases);
+}
+
 /* ---- vertex shaders ---- */
 static void vertex(void) {
     u32 i, bad = 0;
@@ -675,7 +796,7 @@ static void vertex(void) {
     static const f32 um[32] = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
                                0.5f, 0.25f, 0.0f, -0.125f, 0.0f, -0.75f, 0.125f, 0.5f,
                                0.0f, 0.0f, 2.0f, 0.25f, 0.0f, 0.0f, 0.5f, 1.5f};
-    for (i = 0; i < KH1_VERT_VARIANTS; i++) {
+    for (i = 0; i < KH1_VERT_LIT; i++) { /* (0.0.42: the lit variants below) */
         KH1GpuVert g;
         f32 w = 512.0f, h = 384.0f;
         u32 b = i % KH1_VERT_NAT, nat = i >= KH1_VERT_NAT, skin = i >= KH1_VERT_SKIN;
@@ -732,7 +853,7 @@ static void vertex(void) {
     }
     { /* 2026-10-31: mi's bit 7 (P0's vertices): z not clamped, and with a texture colour and fog times w, w in tc.w */
         u32 lb = 0;
-        for (i = KH1_VERT_NAT; i < KH1_VERT_VARIANTS; i++) {
+        for (i = KH1_VERT_NAT; i < KH1_VERT_LIT; i++) {
             u32 b = (i - KH1_VERT_NAT) % KH1_VERT_NAT, tex = b >= 5 ? 2 : b >= 3 ? 1 : 0, fog = b && !(b & 1);
             const f32 *m = um + 16;
             f32 e[4], w, d;
@@ -781,7 +902,7 @@ static void vertex(void) {
                                     0.25f, 0.125f, 1.0f, -3.0f, 0.0f, 0.0f, 0.25f, 0.5f};
         const f32 p1[4] = { 30.0f, -12.5f, 7.25f, 0.375f }, p2[4] = { -4.0f, 40.0f, 2.0f, 0.625f };
         u32 sb = 0, k;
-        for (i = KH1_VERT_SKIN; i < KH1_VERT_VARIANTS; i++) {
+        for (i = KH1_VERT_SKIN; i < KH1_VERT_LIT; i++) {
             f32 e[4];
             kh1_shader_vert_cg(i, text, sizeof text);
             memset(&run, 0, sizeof run);
@@ -804,7 +925,7 @@ static void vertex(void) {
         {
             const f32 p3[4] = { 11.0f, 0.5f, -6.0f, 0.25f }, p4[4] = { -2.5f, -9.0f, 3.0f, 0.125f };
             sb = 0;
-            for (i = KH1_VERT_SKIN4; i < KH1_VERT_VARIANTS; i++) {
+            for (i = KH1_VERT_SKIN4; i < KH1_VERT_LIT; i++) {
                 f32 e[4];
                 kh1_shader_vert_cg(i, text, sizeof text);
                 memset(&run, 0, sizeof run);
@@ -832,6 +953,8 @@ static void vertex(void) {
             CHECK("vertex: a four-bone skinned shader sums its four bones' matrices times their positions", !sb);
         }
     }
+    lit();
+    map();
 }
 
 /* ---- the GXM vertex stream (vertex.h kh1_vertex_attrs) ---- */
@@ -858,10 +981,13 @@ static int lay_skin; /* layout_diff reads KH1GpuVertSk's offsets and stride */
 static u32 lay_stride = KH1_VTX_STRIDE; /* 2026-11-07: the variant's (vertex.c kh1_vertex_stride) */
 static u32 field_off(const char *name) { /* where vertex.h's comment puts each input, by offsetof */
     if (lay_skin) return field_off_sk(name);
+    if (!strcmp(name, "ci")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->pad[1]; /* 0.0.43: its colour block */
+    if (!strcmp(name, "si")) return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->pad[1];    /* 0.0.45: a map one's scroll */
     if (name[0] == 'p') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->x;
     if (name[0] == 'c') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->rgba;
     if (name[0] == 't') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->s;
     if (name[0] == 'm') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->pad;
+    if (name[0] == 'n') return (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->nx; /* 0.0.42: a lit one's normal */
     return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->f;
 }
 /* the shader text's inputs (the lines "    floatN name : SEMANTIC," before the uniforms) against a table:
@@ -889,7 +1015,7 @@ static u32 layout_diff(const char *cg, const KH1VtxAttr *a, u32 na) {
             a[n].offset + comps * size > lay_stride)
             bad++;
         /* the formats vertex.h gives: position and texcoords F32, colour and F U8N */
-        if ((a[n].name[0] == 'p' || a[n].name[0] == 't') != (a[n].format == KH1_VFMT_F32)) bad++;
+        if ((a[n].name[0] == 'p' || a[n].name[0] == 't' || a[n].name[0] == 'n') != (a[n].format == KH1_VFMT_F32)) bad++;
         n++;
     }
     return bad + (n != na);
@@ -904,10 +1030,13 @@ static void layout(void) {
               kh1_vertex_stride(KH1_VERT_SKIN) == 52 && kh1_vertex_stride(KH1_VERT_NAT) == 32 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x2 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->x2 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi2 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->mi2);
+    CHECK("layout: KH1GpuVertLit is the lit stream's 44-byte stride, KH1GpuVert then the normal",
+          sizeof(KH1GpuVertLit) == KH1_VTX_LIT_STRIDE && kh1_vertex_stride(KH1_VERT_LIT) == 44 &&
+              (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->nx == 32 && (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->f == 28);
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
         u32 n = kh1_vertex_attrs(i, a);
         kh1_shader_vert_cg(i, text, sizeof text);
-        lay_skin = i >= KH1_VERT_SKIN;
+        lay_skin = i >= KH1_VERT_SKIN && i < KH1_VERT_LIT;
         lay_stride = kh1_vertex_stride(i);
         if (!n || layout_diff(text, a, n)) bad++, printf("shadergen_test: layout: variant %u (%s)\n", i, kh1_vertkey_str(i));
         lay_skin = 0;

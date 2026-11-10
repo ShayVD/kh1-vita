@@ -109,6 +109,7 @@
 #include "platform/vu1.h"
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
+#include "platform/natgrid.h"
 #include "platform/texcache.h"
 #include "common.h"
 #include "dmawalk.h" /* 2026-11-09: the walk by kind (host_clock_report) */
@@ -121,7 +122,115 @@ static u32 host_us(void) {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (u32)(t.tv_sec * 1000000u + t.tv_nsec / 1000);
 }
+/* 2026-11-09 (docs/native-plan.md "Item B"): KH1_HOST_SUBHASH=1, a stand-in for the Vita's submit as the frame hook:
+ * each frame as the hook is handed it (on the GPU frame's thread with KH1_HOST_GPUQ=1) counted and hashed: its passes,
+ * its commands' fields, the vertex and uniform bytes its ring slots hold, the texels and palettes its uploads read (the
+ * frame copy's) and its natvb number.  KH1_HOST_RECTHREAD=1 against 0 must give the same counts and hash */
+void kh1_recq_drain(void);
+const u32 *kh1_pipes_frame_texels(s32 slot);
+const u32 *kh1_pipes_frame_pal(s32 slot);
+extern void (*kh1_pipes_frame_hook)(const KH1CmdRec *r);
+extern volatile u32 kh1_pipes_sub_us, kh1_pipes_sub_n, kh1_pipes_sub_wait_us, kh1_pipes_cp_wait_us, kh1_pipes_sub_copy_us;
+extern volatile u32 kh1_recq_us_busy, kh1_gpuq_us_busy;
+extern int kh1_recq_thread;
+static u32 sh_on, sh_frames, sh_drawn, sh_passes, sh_cmds, sh_draws, sh_texels, sh_vbytes, sh_h = 2166136261u;
+static void sh_mix(u32 w) {
+    sh_h ^= w;
+    sh_h *= 16777619u;
+    sh_h ^= sh_h >> 15;
+}
+static void sh_bytes(const u8 *p, u32 n) {
+    u32 i, w;
+    for (i = 0; i + 4 <= n; i += 4) {
+        memcpy(&w, p + i, 4);
+        sh_mix(w);
+    }
+    for (; i < n; i++) sh_mix(p[i]);
+}
+static void host_sub_hook(const KH1CmdRec *r) {
+    const u8 *vb = r->vring.base + r->vring.cur * r->vring.slot, *ub = r->uring.base + r->uring.cur * r->uring.slot;
+    u32 i;
+    sh_frames++;
+    if (!r->ncmd && !r->npass) return; /* an empty frame (the Dive's every other): nothing for the GPU */
+    sh_drawn++;
+    sh_passes += r->npass;
+    sh_cmds += r->ncmd;
+    sh_mix(r->npass);
+    sh_mix(r->ncmd);
+    sh_mix(r->ntgt);
+    sh_mix(r->xseq);
+    for (i = 0; i < r->ntgt; i++) sh_mix(r->tgt[i]);
+    for (i = 0; i < r->npass; i++) {
+        const KH1CmdPass *p = &r->pass[i];
+        sh_mix(p->rt | p->psm << 8 | p->depth << 16 | p->tgt << 24);
+        sh_mix(p->fbp | (u32)p->fbw << 16);
+        sh_mix(p->w);
+        sh_mix(p->h);
+        sh_mix(p->cmd0);
+        sh_mix(p->ncmd);
+        sh_mix(p->ndraw);
+        sh_mix(p->uoff);
+        sh_mix(p->load | p->store << 8 | p->why << 16 | p->dload << 24);
+        sh_mix(p->dstore | p->cleared << 8 | p->zcleared << 16 | p->feedback << 24);
+    }
+    for (i = 0; i < r->ncmd; i++) {
+        const KH1Cmd *c = &r->cmd[i];
+        sh_mix(c->kind | c->lost << 8 | c->samples << 16 | c->hasv << 24);
+        if (c->kind == KH1_CMD_DRAW) {
+            sh_draws++;
+            sh_mix(c->pass);
+            sh_mix(c->v0);
+            sh_mix(c->nv);
+            sh_mix(c->prims);
+            sh_mix(c->uoff);
+            sh_mix((u16)c->tslot | (u32)(u16)c->pslot << 16);
+            sh_mix(c->nmat | c->cull << 8 | c->skin << 16 | c->mlo << 24);
+            sh_mix(c->xi32 | c->wtex << 8);
+            sh_mix(c->moff);
+            sh_mix(c->xv ? (u32)((const u8 *)c->xv - kh1_natvb_mem) : ~0u);
+            sh_mix(c->xi ? (u32)((const u8 *)c->xi - kh1_natvb_mem) : ~0u);
+            sh_mix(c->d.tex0_lo);
+            sh_mix(c->d.n);
+        } else {
+            const KH1CmdXfer *x = &c->x;
+            sh_mix(x->bb_lo);
+            sh_mix(x->bb_hi);
+            sh_mix(x->sx | (u32)x->sy << 16);
+            sh_mix(x->dx | (u32)x->dy << 16);
+            sh_mix(x->w | (u32)x->h << 16);
+            sh_mix(x->tex0_lo);
+            sh_mix(x->tex0_hi);
+            sh_mix((u16)x->slot | x->fill << 16 | x->src << 24);
+            sh_mix(x->dst);
+            sh_mix(x->texels);
+            if (c->kind == KH1_CMD_TEXTURE && x->texels) {
+                const u32 *t = kh1_pipes_frame_texels(x->slot);
+                sh_mix(t != 0);
+                if (t) sh_bytes((const u8 *)t, x->texels * 4), sh_texels += x->texels;
+            }
+            if (c->kind == KH1_CMD_CLUT && x->fill) {
+                const u32 *pl = kh1_pipes_frame_pal(x->slot);
+                sh_mix(pl != 0);
+                if (pl) sh_bytes((const u8 *)pl, 1024);
+            }
+        }
+    }
+    sh_bytes(vb, r->vring.head);
+    sh_bytes(ub, r->uring.head);
+    sh_vbytes += r->vring.head;
+}
+
 static void host_clock_report(void) {
+    kh1_recq_drain(); /* item B: the last frame's recording and submit done */
+    printf("kh1-host: recthread=%d: recording %u ms on its thread (%u of it waiting for the submit before, %u copying "
+           "the frame for it), the submits %u ms (%u hooks; GPU thread jobs %u ms), the GS worker waited %u ms for the "
+           "submits before changing the frame copies\n", kh1_recq_thread, kh1_recq_us_busy / 1000,
+           kh1_pipes_sub_wait_us / 1000, kh1_pipes_sub_copy_us / 1000, kh1_pipes_sub_us / 1000, kh1_pipes_sub_n,
+           kh1_gpuq_us_busy / 1000, kh1_pipes_cp_wait_us / 1000);
+    if (sh_on)
+        printf("kh1-host: subhash: %u frames handed to the hook (%u drawn): %u render passes, %u commands (%u draws), "
+               "%u texels, %u KiB of vertices; hash %08x\n", sh_frames, sh_drawn, sh_passes, sh_cmds, sh_draws,
+               sh_texels, sh_vbytes >> 10, sh_h);
     printf("kh1-host: the frame op: %u ms the native flush, %u waiting for the recording, %u the passes, %u waiting "
            "for the GPU thread, %u the copies for it, %u the rest; %u the passes on the GPU thread\n",
            kh1_pipes_frame_us[0] / 1000, kh1_pipes_frame_us[1] / 1000, kh1_pipes_frame_us[2] / 1000,
@@ -191,6 +300,47 @@ static void host_clock_report(void) {
             }
         }
     }
+    { /* 0.0.30 / 0.0.51: the map's cells replayed (natgrid.c), and from their pinned entries */
+        extern int kh1_natgrid;
+        extern u32 kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_walked, kh1_natgrid_changed, kh1_natgrid_gone;
+        printf("kh1-host: natgrid=%d: %u cells replayed (%u batches), %u changed, %u an entry gone; natgridpin=%d: %u from "
+               "their pins, %u pinned, %u differing in check mode; %u P2 / P3 cells walked for the z planes\n", kh1_natgrid,
+               kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin,
+               kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad, kh1_natgrid_hidden);
+        printf("kh1-host: natgridhash=%d: %u cell hashes taken, %u left out; natgridchain=%d: %u cells with no entry check\n",
+               kh1_natgrid_hashn, kh1_natgrid_hashdone, kh1_natgrid_hashskip, kh1_natgrid_chain, kh1_natgrid_pinskip);
+        printf("kh1-host: natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not handed again, "
+               "%u runs; the replay's parts: checks ~%u ms, hand-offs ~%u ms (x4), flushes and runs %u ms\n", kh1_natgrid_merge,
+               kh1_natgrid_mcells, kh1_natgrid_mdirects, kh1_natgrid_mruns, kh1_natgrid_us[0] * 4 / 1000,
+               kh1_natgrid_us[1] * 4 / 1000, kh1_natgrid_us[2] / 1000);
+    }
+    { /* 0.0.52: P2 / P3's batches (vu1_draw.h nd_23, natvb3) and the grid's sends by chain */
+        extern u32 kh1_vu1_nd23_runs[2], kh1_grid_batches[3], kh1_grid_cells[3];
+        printf("kh1-host: natvb3=%d: P2 %u / P3 %u batches drawn natively, %u from entries, %u made; grid batches P0 %u, P2 %u, "
+               "P3 %u in %u / %u / %u cells\n", kh1_natvb3, kh1_vu1_nd23_runs[0], kh1_vu1_nd23_runs[1], kh1_natvb3_hits,
+               kh1_natvb3_made, kh1_grid_batches[0], kh1_grid_batches[1], kh1_grid_batches[2], kh1_grid_cells[0],
+               kh1_grid_cells[1], kh1_grid_cells[2]);
+    }
+    { /* 0.0.54: the joins' index lists from the cached copy (natdraw.c vb_mirror), check mode's differences */
+        extern u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad;
+        printf("kh1-host: natvbixm=%d: %u index lists from the cached copy, %u differing from GPU memory's\n", kh1_natvb_mirror,
+               kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad);
+    }
+    printf("kh1-host: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u dropped (an entry "
+           "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing\n", kh1_cmd_natjc,
+           kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
+           kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad);
+    printf("kh1-host: natjcb=%d: %u joined draws from kept lists (%u runs, no index written), %u lists kept, %u diverged, "
+           "%u stopped short, %u lost for ring room; check mode %u differing\n", kh1_cmd_natjcb, kh1_cmd_natjcb_hits,
+           kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cmd_natjcb_diverged, kh1_cmd_natjcb_short, kh1_cmd_natjcb_noroom,
+           kh1_cmd_natjcb_bad);
+    { /* 0.0.64: gsmem.c imgtrust */
+        extern int kh1_gsmem_imgtrust;
+        extern u32 kh1_gsmem_trust_hits, kh1_gsmem_trust_full, kh1_gsmem_trust_bad, kh1_dma_img_same, kh1_dma_img_n;
+        printf("kh1-host: imgtrust=%d: %u uploads taken as the same by a sample, %u checked whole; %u trusted ones changed "
+               "when checked whole; image pieces %u, %u of them the same bytes\n", kh1_gsmem_imgtrust, kh1_gsmem_trust_hits,
+               kh1_gsmem_trust_full, kh1_gsmem_trust_bad, kh1_dma_img_n, kh1_dma_img_same);
+    }
     { /* 2026-11-02: natvb's cache (natdraw.h) */
         printf("kh1-host: natvb=%d: %u hits, %u misses, %u entries made, %u whose words changed, %u dropped for room, "
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
@@ -198,6 +348,9 @@ static void host_clock_report(void) {
                kh1_natvb_bad);
         printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (1: one bone a vertex; 2 / 3: at most "
                "4)\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
+        printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
+               "big (at most %u loads)\n", kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big,
+               kh1_natvb12_bigm);
         printf("kh1-host: natvb13 GPU-skinned: hits by form %u / %u / %u, entries made by form %u / %u; check mode's clip "
                "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
                kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
@@ -589,7 +742,8 @@ void kh1_host_vblank(void) {
     in_vblank = 0;
     if (frames >= max_frames) {
         kh1_gsq_sync();
-        kh1_gpuq_wait(); /* session 142: the last frame's GPU work done */
+        kh1_recq_drain(); /* session 142: the last frame's GPU work done (item B: its recording first, so this thread is
+                           * never a second waiter beside the recording thread) */
         printf("kh1-host: %lu frames: stop\n", frames);
         summary();
         exit(0);
@@ -733,6 +887,10 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
+        if (getenv("KH1_HOST_IMGTRUST")) { /* 0.0.64: gsmem.c imgtrust */
+            extern int kh1_gsmem_imgtrust;
+            kh1_gsmem_imgtrust = atoi(getenv("KH1_HOST_IMGTRUST"));
+        }
         if (getenv("KH1_HOST_P2SAME")) kh1_dma_p2same = atoi(getenv("KH1_HOST_P2SAME")); /* 2026-11-06: config p2same= */
         if (getenv("KH1_HOST_P2JOIN")) kh1_dma_p2join = atoi(getenv("KH1_HOST_P2JOIN")); /* 2026-11-07: config p2join= */
         if (getenv("KH1_HOST_NATVBPLD")) kh1_natvb_pld = atoi(getenv("KH1_HOST_NATVBPLD")); /* 2026-11-09: config natvbpld= */
@@ -790,10 +948,24 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
         if (getenv("KH1_HOST_NATP23")) kh1_vu1_draw_p23 = atoi(getenv("KH1_HOST_NATP23")); /* 0.0.27: 0 P2 / P3 on the VU */
         if (getenv("KH1_HOST_NATP12")) kh1_vu1_draw_p12 = atoi(getenv("KH1_HOST_NATP12")); /* 0.0.34: 0 P12 on the VU */
+        if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
+        if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
+        if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
+        if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
+        if (getenv("KH1_HOST_NATGRIDMERGE")) kh1_natgrid_merge = atoi(getenv("KH1_HOST_NATGRIDMERGE")); /* 0.0.59 */
+        if (getenv("KH1_HOST_NATGRIDPLD")) kh1_natgrid_pld = atoi(getenv("KH1_HOST_NATGRIDPLD")); /* 0.0.61 */
+        if (getenv("KH1_HOST_NATGRIDHASH")) kh1_natgrid_hashn = atoi(getenv("KH1_HOST_NATGRIDHASH")); /* 0.0.62 */
+        if (getenv("KH1_HOST_NATGRIDCHAIN")) /* 0.0.63 */
+            kh1_natgrid_chain = kh1_vu1_grid_once = atoi(getenv("KH1_HOST_NATGRIDCHAIN"));
+        if (getenv("KH1_HOST_NATVBIXM")) kh1_natvb_mirror = atoi(getenv("KH1_HOST_NATVBIXM")); /* 0.0.54 */
+        if (getenv("KH1_HOST_NATGRID3")) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(getenv("KH1_HOST_NATGRID3")); } /* 0.0.52 */
+        if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */
         if (getenv("KH1_HOST_NATSKIN")) kh1_vu1_nat_skin = atoi(getenv("KH1_HOST_NATSKIN")); /* 2026-11-01: 0 the CPU's sums */
         if (getenv("KH1_HOST_NATVB13")) kh1_vu1_natvb13 = atoi(getenv("KH1_HOST_NATVB13")); /* 2026-11-06: 0 P13 uncached */
+        if (getenv("KH1_HOST_NATVB12")) kh1_natvb12 = atoi(getenv("KH1_HOST_NATVB12")); /* 0.0.42: 0 P12 lit on the CPU */
+        if (getenv("KH1_HOST_NATVB3")) kh1_natvb3 = atoi(getenv("KH1_HOST_NATVB3")); /* 0.0.45: 0 P2 / P3's fog and scroll on the CPU */
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
@@ -804,6 +976,13 @@ int main(int argc, char **argv) {
             kh1_natvb_bytes = mb << 20;
             kh1_natvb_mem = (u8 *)malloc(kh1_natvb_bytes);
             if (!kh1_natvb_mem) kh1_natvb = 0;
+        }
+        if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
+        if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
+        if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
+            kh1_natjc_bytes = 4u << 20;
+            kh1_natjc_mem = (u8 *)malloc(kh1_natjc_bytes);
+            if (!kh1_natjc_mem) kh1_natjc_bytes = 0;
         }
         if (getenv("KH1_HOST_NATP10")) kh1_vu1_draw_p10 = atoi(getenv("KH1_HOST_NATP10")); /* 2026-10-31: 0 P10 on the VU */
         if (getenv("KH1_HOST_RECFRAME")) { /* 2026-10-31: pipes.c's frame op on the GPU thread (the Vita's recframe=) */
@@ -861,10 +1040,20 @@ int main(int argc, char **argv) {
                 } else {
                     kh1_pipes_gpu_wait = kh1_gpuq_wait;
                     kh1_pipes_gpu_put = kh1_gpuq_put;
-                    /* session 146: KH1_HOST_RECQ=1, the recorder's work on that thread too (the Vita's recq=1) */
-                    if (getenv("KH1_HOST_RECQ") && atoi(getenv("KH1_HOST_RECQ")) && kh1_recq_start(2u << 20))
+                    /* session 146: KH1_HOST_RECQ=1, the recorder's work on that thread too (the Vita's recq=1); 2026-11-09
+                     * (item B): KH1_HOST_RECTHREAD=1, on a thread of its own, the frame's submit left to the GPU thread */
+                    if (getenv("KH1_HOST_RECQ") && atoi(getenv("KH1_HOST_RECQ")) &&
+                        (getenv("KH1_HOST_RECTHREAD") && atoi(getenv("KH1_HOST_RECTHREAD")) ? kh1_recq_start_thread(2u << 20, 0)
+                                                                                           : kh1_recq_start(2u << 20)))
                         printf("kh1-host: KH1_HOST_RECQ: no queue\n");
+                    else if (kh1_recq_on)
+                        printf("kh1-host: the recording: %s\n", kh1_recq_thread ? "a thread of its own, the submits on the "
+                               "GPU frame's thread (recthread=1)" : "on the GPU frame's thread with the submits (recthread=0)");
                 }
+            }
+            if (getenv("KH1_HOST_SUBHASH") && atoi(getenv("KH1_HOST_SUBHASH"))) {
+                sh_on = 1;
+                kh1_pipes_frame_hook = host_sub_hook;
             }
         }
         if (getenv("KH1_HOST_GSQ") && atoi(getenv("KH1_HOST_GSQ")) && /* a power of two > 1: the ring's bytes */

@@ -248,6 +248,11 @@ int PlatGsExecStoreImage(void *sp, void *dst) {
     u8 *d = (u8 *)dst;
     kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: every send walked */
     kh1_gsq_sync(); /* session 141: every send before it drawn into the model */
+    { /* 0.0.65 (gsmem.c imgtrust): the bytes main memory gets here, so an upload from them is checked whole again (the
+       * 0.0.64 Vita logs: Destiny Islands' sun stores every frame, and any store kept every upload from being trusted) */
+        void kh1_gsmem_stored(const void *dst, u32 bytes);
+        kh1_gsmem_stored(dst, n ? w * h * n : (w * h + 1) / 2);
+    }
     if (kh1_gsmem_addr(psm, 0, 1, 0, 0) == ~0u) return 0; /* a PSM the model does not have */
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++) {

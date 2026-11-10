@@ -254,11 +254,16 @@ static void tex_read(u32 lo, u32 hi, u32 *out, void *ctx) {
  * lookup this frame, the cache would hit that entry again and the texture op would bind the slot the recorder has
  * (cmdbuf.c kh1_cmd_texture: no decode, no break): neither is done, nor the palette's check without a CLUT load or
  * a state change since (the CLUT buffer and the bound slot are as it left them) */
+/* 0.0.37: the lookups' time in parts (the pages' stamp and target, the texture cache's get; the rest is the palette
+ * and the ops put), for the log */
+u32 kh1_pipes_tex_part_us[2];
+static u32 tl_t0;
 static void tex_lookup(u32 lo, u32 hi) {
     const u32 *t = 0;
     int decoded = 0;
     s32 slot = -1, i;
     u32 a[5], stamp, target;
+    tl_t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     stamp = kh1_gsmem_tex_stamp(lo, hi);
     target = kh1_gsmem_tex_target(lo, hi);
     if (lt_ok && lo == lt_lo && hi == lt_hi && stamp == lt_stamp && target == lt_tgt) {
@@ -268,14 +273,19 @@ static void tex_lookup(u32 lo, u32 hi) {
         a[0] = lo;
         a[1] = hi;
     } else {
+        u32 c1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        if (kh1_vu1_clock) kh1_pipes_tex_part_us[0] += c1 - tl_t0;
         if (tex_ok) t = kh1_texcache_get(tex, lo, hi, stamp, target, tex_read, 0, &decoded);
+        if (kh1_vu1_clock) kh1_pipes_tex_part_us[1] += kh1_vu1_clock() - c1;
         if (kh1_pipes_texcheck) tex_check(lo, hi, t);
         lt_tex = t;
-        for (i = 0; t && i < KH1_TEXCACHE_SLOTS; i++)
-            if (tex->slot[i].tex == t) {
-                slot = i;
-                break;
-            }
+        if (t && tex->last >= 0 && tex->slot[tex->last].tex == t) slot = tex->last; /* 0.0.37: no scan */
+        else
+            for (i = 0; t && i < KH1_TEXCACHE_SLOTS; i++)
+                if (tex->slot[i].tex == t) {
+                    slot = i;
+                    break;
+                }
         a[0] = lo;
         a[1] = hi;
         a[2] = (u32)slot;
@@ -337,6 +347,7 @@ static KH1CmdRec *recorder(void) {
         tex->ver = kh1_pipes_texver ? kh1_gsmem_tex_ver : 0; /* 2026-11-03: nor one on the same pages' version */
         tex->same = kh1_pipes_texver ? kh1_gsmem_tex_raw_same : 0; /* and the words compared where they lie */
         tex->sig = kh1_pipes_texver >= 2 ? kh1_gsmem_tex_sig : 0; /* and texver=2: the blocks' content hashes */
+        kh1_texcache_clock = kh1_vu1_clock; /* 0.0.46: the lookups' time by path (the watchdog's) */
         tex->ver_check = getenv("KH1_HOST_TEXVERCHECK") != 0; /* the host's check of each version hit */
         kh1_gsmem_xfer_hook = on_xfer;
         kh1_gsmem_clut_hook = on_clut;
@@ -612,10 +623,29 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
     u32 nrec = h[1], nmat = h[2], n, lost, s, w3 = nrec && nsg ? sg[0].p[3] : 0;
     nt_mark(3);
-    if ((h[0] & 0xFF) == 0) { /* 2026-10-31: P0 (natdraw.h): the culled triangles, then the double-sided ones */
-        u32 pass;
-        kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+    if ((h[0] & 0xFF) == 0 || (h[0] & 0xFF) == KH1_NAT_MAP_PROG) {
+        /* 2026-10-31: P0 (natdraw.h): the culled triangles, then the double-sided ones; 0.0.45: P2 / P3's cached
+         * batches (natdraw.h "P2 / P3 entries"), the map form's, with their fog and scroll rows after the matrix */
+        u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG;
+        if (map) kh1_nat_fold_map(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+        else kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
+        if (kh1_cmd_natjc && nsg <= 1024) { /* 0.0.55 (cmdbuf.c natjc): an op of stubs drawn from its kept joined lists */
+            static const u32 *jp[1024];
+            static u32 jn[1024];
+            u32 dr = 0, tr = 0;
+            for (n = 0; n < nsg; n++) {
+                jp[n] = sg[n].p;
+                jn[n] = sg[n].nrec;
+            }
+            if (kh1_cmd_native_jc(rec, &last_d, &last_p, jp, jn, nsg, nat_m, map ? nmat : 1, kh1_pipes_nat_cull | KH1_NAT_LIN,
+                                  KH1_NAT_CULL_NONE | KH1_NAT_LIN, map ? 4 : 0, &dr, &tr)) {
+                nt_mark(2);
+                kh1_pipes_nat_draws += dr;
+                kh1_pipes_nat_tris += tr;
+                return;
+            }
+        }
         for (pass = 0; pass < 2; pass++) {
             u32 cull = (!pass ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN, i, after = 0;
             /* 2026-11-06 (natdraw.h natvbmap): a cached batch's stub draws its list from GPU memory; the op's batches
@@ -625,7 +655,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                 for (i = 0; i < sg[s].nrec; i++, q += KH1_NAT_REC_QW(q) * 4) {
                     u32 cnt, w6;
                     if (!(q[3] & KH1_NAT_VB)) {
-                        n += kh1_nat_tris0(q, 1, h[4], !pass, nat_v + n, KH1_NAT_VERTS - n, &lost);
+                        if (!map) n += kh1_nat_tris0(q, 1, h[4], !pass, nat_v + n, KH1_NAT_VERTS - n, &lost);
                         continue;
                     }
                     w6 = q[6];
@@ -641,9 +671,9 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                     }
                     if (!cnt) continue;
                     rec->in_same = (u8)(after && rec->ncmd == after);
-                    after = kh1_cmd_native_vb(rec, &last_d, &last_p, (const KH1GpuVert *)(unsigned long)q[4],
-                                              (const u16 *)(unsigned long)q[5] + (pass ? KH1_NAT_VB0_NC(w6) : 0), cnt,
-                                              nat_m, 1, 0, cull, q[7]) ? rec->ncmd : 0;
+                    after = kh1_cmd_native_vbs(rec, &last_d, &last_p, (const KH1GpuVert *)(unsigned long)q[4],
+                                               (const u16 *)(unsigned long)q[5] + (pass ? KH1_NAT_VB0_NC(w6) : 0), cnt,
+                                               nat_m, map ? nmat : 1, 0, cull, q[7], map ? 4 : 0) ? rec->ncmd : 0;
                     rec->in_same = 0;
                     nt_mark(2);
                     kh1_pipes_nat_draws++;
@@ -677,8 +707,12 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
         const KH1GpuVert *xv = 0;
         const u16 *xi = 0;
         u32 ni = 0, seq = 0, home = 0, sk = 0; /* sk: 2026-11-07, the entry's vertex form (natdraw.h KH1_NAT_VB_SK) */
-        if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13) cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too) */
-        kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+        if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13 || (h[0] & 0xFF) == KH1_NAT_LIT_PROG)
+            cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too; 0.0.42: P12's lit ones) */
+        if ((h[0] & 0xFF) == KH1_NAT_LIT_PROG) /* 0.0.42 (natdraw.h "P12's lit entries"): lights and colours as they are */
+            kh1_nat_fold_lit(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+        else
+            kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
         for (s = 0; s < nsg && !stop; s++) {
             const u32 *q = sg[s].p;
@@ -930,8 +964,8 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
         int vb = nrec && (rec[3] & KH1_NAT_VB);
         mats = h + (2 + h[3]) * 4;
         /* nat_hook's what 0: the joins */
-        if (nat_copen && prog == 0 && (nat_op[0][0] & 0xFF) == 0 && nmat == nat_op[0][2] && !memcmp(h + 4, nat_op[0] + 4, 16) &&
-            !memcmp(mats, nat_cms, nmat * 64)) {
+        if (nat_copen && (prog == 0 || prog == KH1_NAT_MAP_PROG) && (nat_op[0][0] & 0xFF) == prog && nmat == nat_op[0][2] &&
+            !memcmp(h + 4, nat_op[0] + 4, 16) && !memcmp(mats, nat_cms, nmat * 64)) { /* (0.0.45: P2 / P3's cached ones) */
         } else if (nat_copen && prog == 13 && h[0] == nat_op[0][0] && !memcmp(h + 4, nat_op[0] + 4, 16) &&
                    nat_op[0][2] + nmat <= KH1_NAT_MATS && !vb && !nat_cvb) {
             memcpy(nat_cms + nat_op[0][2] * 16, mats, nmat * 64);
@@ -1432,8 +1466,8 @@ static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b) {
         int vb = a[1] && (a[11] & KH1_NAT_VB);
         /* 2026-10-31: a P0 run with the open op's header and matrix joins it (nat_rec still ends it at a new PRIM or
          * state); anything else ends it */
-        if (nat_open && (a[0] & 0xFF) == 0 && (nat_hs[0] & 0xFF) == 0 && a[2] == nat_hs[2] &&
-            !memcmp(a + 4, nat_hs + 4, 16) && !memcmp(b, nat_ms, a[2] * 64)) {
+        if (nat_open && ((a[0] & 0xFF) == 0 || (a[0] & 0xFF) == KH1_NAT_MAP_PROG) && (nat_hs[0] & 0xFF) == (a[0] & 0xFF) &&
+            a[2] == nat_hs[2] && !memcmp(a + 4, nat_hs + 4, 16) && !memcmp(b, nat_ms, a[2] * 64)) { /* (0.0.45: P2 / P3's) */
         } else if (nat_open && (a[0] & 0xFF) == 13 && a[0] == nat_hs[0] && !memcmp(a + 4, nat_hs + 4, 16) &&
                    nat_hs[2] + a[2] <= KH1_NAT_MATS && !vb && !nat_hvb) {
             /* 2026-10-31: a P13 run with the open P13 op's colour, F and cull joins it, its matrices after the op's
@@ -1457,7 +1491,7 @@ static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b) {
          * last span) */
         if (kh1_gs_nat_pooled) nat_done(kh1_gs_nat_free);
         span_flush();
-        if ((nat_hdr[0] & 0xFF) != 0 && (nat_hdr[0] & 0xFF) != 13) nat_flush();
+        if ((nat_hdr[0] & 0xFF) != 0 && (nat_hdr[0] & 0xFF) != 13 && (nat_hdr[0] & 0xFF) != KH1_NAT_MAP_PROG) nat_flush();
     }
 }
 
@@ -1673,15 +1707,85 @@ int kh1_pipes_rq_frame = 1;
 static u32 rq_pos;   /* the queue's position after the last frame op put */
 static int rq_posted;
 
+
+/* 2026-11-09 (docs/native-plan.md "Item B", config.txt recthread=1, host KH1_HOST_RECTHREAD=1): with the recording
+ * queue on a thread of its own (gsqueue.h kh1_recq_thread) the frame op no longer runs the hook itself.  It copies
+ * what the hook reads of the recorder (the commands, passes and targets, the rings' slots and the frame's natvb number:
+ * sub) and posts the hook to the GPU frame's thread as a job (w_submit), so the next frame is recorded while this one
+ * is submitted; GL is still called on that thread only.  The rings have two slots: the next frame writes the slot the
+ * frame before this one was submitted from, so the op first waits for that submit (which also frees sub).  The GS
+ * worker's copies (GS memory, texels, palettes) are now read by the submit, so before it changes them the worker waits
+ * for the submits of the frame ops put so far (sub_done), not for the ops alone.  Every frame op, its hook run here or
+ * posted, counts one submit ended in sub_done. */
+static KH1CmdRec *sub;
+static volatile u32 sub_done; /* frame ops whose hook has ended */
+static u32 rq_n;              /* frame ops put (the GS worker's count) */
+/* the split's times on kh1_vu1_clock (the Vita's watchdog, the host's clock report): the hook (posted or not), the
+ * hooks run, the recording thread's waits for the submit before, the worker's waits for the submits before it changes
+ * the copies, the recording thread's copies of the frame for the submit (sub_take: ~524 bytes a command) */
+volatile u32 kh1_pipes_sub_us, kh1_pipes_sub_n, kh1_pipes_sub_wait_us, kh1_pipes_cp_wait_us, kh1_pipes_sub_copy_us;
+static u32 clk(void) { return kh1_vu1_clock ? kh1_vu1_clock() : 0; }
+
+static void sub_ended(u32 t0) {
+    kh1_pipes_sub_us += clk() - t0;
+    kh1_pipes_sub_n++;
+    __atomic_store_n(&sub_done, sub_done + 1, __ATOMIC_SEQ_CST); /* the hook's reads before the count */
+}
+
+static int sub_take(void) {
+    if (!sub && !(sub = (KH1CmdRec *)calloc(1, sizeof *sub))) return -1;
+    sub->vring = rec->vring;
+    sub->uring = rec->uring;
+    sub->ncmd = rec->ncmd;
+    sub->npass = rec->npass;
+    sub->ntgt = rec->ntgt;
+    sub->xseq = rec->xseq;
+    sub->b.frames = rec->b.frames;
+    sub->frame = rec->frame;
+    memcpy(sub->cmd, rec->cmd, rec->ncmd * sizeof rec->cmd[0]);
+    memcpy(sub->pass, rec->pass, rec->npass * sizeof rec->pass[0]);
+    memcpy(sub->tgt, rec->tgt, sizeof rec->tgt);
+    memcpy(sub->tdrawn, rec->tdrawn, sizeof rec->tdrawn);
+    memcpy(sub->tpages, rec->tpages, sizeof rec->tpages);
+    memcpy(sub->tsw, rec->tsw, sizeof rec->tsw);
+    return 0;
+}
+
+/* the submit on the GPU frame's thread: the hook on the copy, then (with no GPU renderer fencing them) the frame's
+ * cached runs' entries free to go, as vb_frame_done */
+static void w_submit(const u32 *a, const u32 *d, u32 n) {
+    u32 t0 = clk();
+    (void)d;
+    (void)n;
+    kh1_pipes_job_arg = a[0];
+    kh1_pipes_frame_hook(sub);
+    if (!kh1_natvb_fenced && sub->xseq) kh1_natvb_publish(sub->xseq);
+    sub_ended(t0);
+}
+
 static void r_frame(const u32 *a, const u32 *d, u32 n) {
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    u32 t0 = clk();
     (void)d;
     (void)n;
     frame_begin();
     if (kh1_vu1_clock) kh1_pipes_frame_us[6] += kh1_vu1_clock() - t0;
+    if (kh1_recq_thread && kh1_pipes_gpu_put && kh1_pipes_gpu_wait) {
+        t0 = clk();
+        kh1_pipes_gpu_wait(); /* the submit before is done with sub and with the ring slots the next frame writes */
+        kh1_pipes_sub_wait_us += clk() - t0;
+        t0 = clk();
+        if (!sub_take()) {
+            kh1_pipes_sub_copy_us += clk() - t0;
+            kh1_pipes_gpu_put(w_submit, a, 1);
+            kh1_cmd_reset_frame(rec);
+            return;
+        }
+    }
+    t0 = clk();
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(rec);
     vb_frame_done();
+    sub_ended(t0);
     kh1_cmd_reset_frame(rec);
 }
 
@@ -1724,6 +1828,11 @@ static int rq_frame(void) {
     if (fr_marks || !kh1_gsmem_snap_same()) {
         pf_mark(2);
         if (rq_posted) kh1_recq_wait(rq_pos); /* the last frame op is done with the copies */
+        if (rq_posted && kh1_recq_thread) { /* item B: and its submit, posted to the GPU thread */
+            u32 t0 = clk();
+            kh1_q_wait_count(&sub_done, rq_n);
+            kh1_pipes_cp_wait_us += clk() - t0;
+        }
         pf_mark(3);
         if (snap_marked()) {
             printf("kh1-host: pipes: the frame's copy failed (no memory): the GPU frame on the GS worker from now\n");
@@ -1739,6 +1848,7 @@ static int rq_frame(void) {
     kh1_recq_put(r_frame, &a, 1, 0, 0);
     rq_pos = kh1_recq_pos();
     rq_posted = 1;
+    rq_n++;
     kh1_recq_flush(); /* to the thread now (and the next frame op never joins this one) */
     /* frame_end's worker side: the caches are the worker's */
     kh1_palcache_frame(pal);
@@ -1750,6 +1860,10 @@ static int rq_frame(void) {
 }
 
 void kh1_pipes_frame(void) {
+    { /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
+        extern volatile u32 kh1_gsmem_frames;
+        kh1_gsmem_frames++;
+    }
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
     pf_mark(-1);
     nat_flush();
@@ -1759,6 +1873,7 @@ void kh1_pipes_frame(void) {
     memset(fr_pal, 0, sizeof fr_pal);
     fr_marks = 0;
     kh1_recq_sync(); /* session 146: the frame's recording done */
+    if (kh1_recq_thread && kh1_pipes_gpu_wait) kh1_pipes_gpu_wait(); /* item B: and a submit it posted (the hook below) */
     pf_mark(1);
     frame_begin();
     pf_mark(2);

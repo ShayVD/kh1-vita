@@ -1462,6 +1462,7 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 2 && kh1_vu1_draw_p23 && nd_23(pc, 0)) ||
                                 (tr_progs[prog].num == 3 && kh1_vu1_draw_p23 && nd_23(pc, 1)) ||
                                 (tr_progs[prog].num == 12 && kh1_vu1_draw_p12 && nd_12(pc)) ||
+                                (tr_progs[prog].num == 1 && kh1_vu1_draw_p1 && nd_1(pc)) ||
                                 (tr_progs[prog].num == 100 && kh1_vu1_draw_gum && nd_gum(pc, 0)) ||
                                 (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)) ||
                                 (tr_progs[prog].num == 103 && kh1_vu1_draw_gum3 && nd_gum(pc, 3)));
@@ -1525,29 +1526,82 @@ static void start_run(u32 pc) {
 static int grid_prog;
 static f32 grid_m[4][4];
 static u32 grid_f;
+/* 0.0.52 (docs/native-plan.md "Stage 6, step 3"): the chain being replayed or recorded, set by dmawalk.c: 0 P0's (the
+ * unfogged mesh A), 1 P2's (the fogged one), 2 P3's (the cells' translucent layer).  P2 / P3's batches replay as nd_23's
+ * natvb3 hits draw them: the map form's payload, the run's stubs with the matrix, the fog row and P3's scroll table once
+ * (natdraw.h "P2 / P3 entries"); grid_rows holds those rows for the chain (u_m[4 ..]) */
+int kh1_vu1_grid_kind;
+static u32 grid_rows[KH1_NAT_MAP_MATS * 4 - 4][4];
+/* 0.0.63 (natgrid.c natgridchain): what ready works out from the VU's state (the matrix, F, the fog and scroll rows, the
+ * P3 box test's matrix) once a chain: the replays between two walks change none of it (natgrid.c calls
+ * kh1_vu1_grid_unready from kh1_natgrid_flush, which the walk calls before anything it walks and at each chain's end) */
+int kh1_vu1_grid_once = 1;
+static int grid_rdy = -1; /* the kind it was worked out for, -1 none */
+static f32 grid_cm[4][4], grid_sw[4];
+void kh1_vu1_grid_unready(void) { grid_rdy = -1; }
 int kh1_vu1_grid_ready(void) {
-    int prog;
-    if (!kh1_vu1_draw || !kh1_vu1_draw_p0 || kh1_vu1_natchain != 1 || kh1_vu1_tr != 1 || kh1_vu1_verbose ||
-        kh1_vu1_natcheck || kh1_vu1_native == 2 || kh1_vu1_dump_dir || !kh1_natvb || !kh1_natvb_map || kh1_natvb == 3 ||
-        nc_n || (tpc != 0xc && tpc != 0x4e))
+    int prog, kind = kh1_vu1_grid_kind;
+    static const u32 idle[3] = { 0x4e, 0x51, 0x83 }, entry[3] = { 0xc, 0xd, 0xd }, num[3] = { 0, 2, 3 };
+    u32 k;
+    if (kind < 0 || kind > 2) return 0;
+    if (!kh1_vu1_draw || kh1_vu1_natchain != 1 || kh1_vu1_tr != 1 || kh1_vu1_verbose || kh1_vu1_natcheck ||
+        kh1_vu1_native == 2 || kh1_vu1_dump_dir || !kh1_natvb || !kh1_natvb_map || kh1_natvb == 3 || NC_ANY ||
+        (tpc != entry[kind] && tpc != idle[kind]))
         return 0;
+    if (kind == 0 ? !kh1_vu1_draw_p0 : !kh1_vu1_draw_p23 || !kh1_natvb3) return 0;
+    if (kh1_vu1_grid_once && grid_rdy == kind) return 1;
+    grid_rdy = -1;
     prog = tr_find();
-    if (prog < 0 || tr_progs[prog].num != 0) return 0;
+    if (prog < 0 || (u32)tr_progs[prog].num != num[kind]) return 0;
     grid_prog = prog;
     nd0_mat(grid_m);
-    grid_f = (u32)(s32)fin(i_reg) & 0xFF;
+    grid_rdy = kind;
+    if (!kind) {
+        grid_f = (u32)(s32)fin(i_reg) & 0xFF;
+        return 1;
+    }
+    nd3_box_mat(grid_cm, grid_sw);
+    grid_f = 0;
+    memset(grid_rows, 0, sizeof grid_rows);
+    grid_rows[0][0] = fo(fin(vf[kind == 2 ? 30 : 12][3])); /* u_m[4]: (A, B, 0, 0), nd_23's fog */
+    grid_rows[0][1] = fo(fin(vf[31][3]));
+    for (k = 1; kind == 2 && k <= KH1_NAT_MAP_SCROLLS; k++) memcpy(grid_rows[1 + k], mem[15 + k], 16); /* u_m[5 + k] */
     return 1;
 }
-/* a batch's entry as nd_0 finds it (after ready), 0 when it has none now */
+/* a batch's entry as nd_0 (P2 / P3: nd_23) finds it (after ready), 0 when it has none now */
 const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt) {
+    if (kh1_vu1_grid_kind) return kh1_natvb3_find(w, nv, kh1_vu1_grid_kind == 2 ? 3 : 2, vf[27], fmt);
     return kh1_natvb0_find(w, nv, 0, vf[31], grid_f, fmt);
 }
+/* 0.0.52: 1 when a P2 / P3 batch's entry draws this frame as nd_23's hit would (its bounds, or else its own positions,
+ * inside the z planes with w > 0); P0's always */
+int kh1_vu1_grid_visible(const void *e, const u32 *pos, u32 nv) {
+    if (!kh1_vu1_grid_kind) return 1;
+    if (kh1_vu1_grid_once && grid_rdy == kh1_vu1_grid_kind) /* (0.0.63: the chain's matrix, worked out once) */
+        return nd3_box_in_m(kh1_natvb3_box_of((const KH1NatVb *)e), (const f32(*)[4])grid_cm, grid_sw) ||
+               nd3_verts_in(pos, nv);
+    return nd3_box_in(kh1_natvb3_box_of((const KH1NatVb *)e)) || nd3_verts_in(pos, nv);
+}
 int kh1_vu1_grid_same(const void *e) { return kh1_natvb0_same((KH1NatVb *)e); }
+/* 0.0.51 (natgrid.c's pinned cells): what a batch's lookup is keyed on besides its words (vf31's colour scale and F, the
+ * chain's), and an entry kept by pointer */
+void kh1_vu1_grid_key(u32 *k) {
+    memcpy(k, kh1_vu1_grid_kind ? vf[27] : vf[31], 16); /* (0.0.52: P2 / P3's lookups are keyed on vf27, the chain's kind) */
+    k[4] = kh1_vu1_grid_kind ? 0x100u | (u32)kh1_vu1_grid_kind : grid_f;
+}
+u32 kh1_vu1_grid_gen(const void *e) { return kh1_natvb0_gen((const KH1NatVb *)e); }
+int kh1_vu1_grid_pinned(const void *e, u32 gen) { return kh1_natvb0_pinned((const KH1NatVb *)e, gen); }
+void kh1_vu1_grid_prefetch(const void *e) { kh1_natvb0_prefetch((const KH1NatVb *)e); } /* (0.0.61, natgridpld) */
 /* one batch drawn from its entry as an MSCNT into nd_0's hit draws it: start_run's TOPS swap and settle, the payload
  * (header, the entry's stub, the chain's matrix) handed over, and what the run leaves: qw48.y (the clipped fans'
  * template, the tag's w) and the idle PC */
+static void grid_draw_run23(const void *const *e, const u32 *tw, u32 n); /* (0.0.52, below) */
 void kh1_vu1_grid_draw(const void *e, u32 tw) {
     u32 (*ob)[4], n;
+    if (kh1_vu1_grid_kind) {
+        grid_draw_run23(&e, &tw, 1);
+        return;
+    }
     top = tops;
     itop = itops;
     if (dbf) { dbf = 0; tops = base; }
@@ -1566,9 +1620,50 @@ void kh1_vu1_grid_draw(const void *e, u32 tw) {
     st.tr_runs++;
     if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog]++;
 }
+/* 0.0.52: a P2 / P3 run as nd_23's hits leave the VU: each MSCNT's TOPS swap, one map-form payload (the stubs, then the
+ * matrix and the chain's rows once), P2's qw48.y, the idle PC */
+static void grid_draw_run23(const void *const *e, const u32 *tw, u32 n) {
+    u32 (*ob)[4], i, p3 = kh1_vu1_grid_kind == 2;
+    if (2 + 2 * n + KH1_NAT_MAP_MATS * 4 > ND_QW) {
+        for (i = 0; i < n; i++) grid_draw_run23(e + i, tw + i, 1);
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    settle();
+    ob = nd_out();
+    ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_MAP_PROG;
+    ob[0][1] = n;
+    ob[0][2] = KH1_NAT_MAP_MATS;
+    ob[0][3] = 2 * n;
+    memset(ob[1], 0, 16);
+    for (i = 0; i < n; i++) kh1_natvb0_stub((KH1NatVb *)e[i], ob + 2 + 2 * i);
+    memcpy(ob[2 + 2 * n], grid_m, 64);
+    memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
+    nd23_built = 1;
+    nd_give(ob, 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    if (!p3) mem[48][1] = tw[n - 1];
+    kh1_vu1_drawn += n;
+    kh1_vu1_nd23_runs[p3] += n;
+    kh1_natvb3_hits += n;
+    kh1_natvb0_hits -= n; /* (the stubs are natvb3's hits, not P0 / P4's: kh1_natvb0_stub counted them there) */
+    tpc = (p3 ? 0x83 : 0x51) & (MICRO_N - 1);
+    st.runs += n;
+    st_runs_all += n;
+    st.tr_runs += n;
+    if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog] += n;
+}
 void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
     u32 (*ob)[4], i;
     if (!n) return;
+    if (kh1_vu1_grid_kind) {
+        grid_draw_run23(e, tw, n);
+        return;
+    }
     if (2 + 2 * n + 4 > ND_QW) { /* (a kept cell has at most 255 batches: never) */
         for (i = 0; i < n; i++) kh1_vu1_grid_draw(e[i], tw[i]);
         return;
@@ -1582,10 +1677,9 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
     settle();
     ob = nd_out();
     kh1_natvb0_payload((KH1NatVb *)e[0], ob, (const u32 *)grid_m); /* the header, F and the first stub, as one batch's */
-    for (i = 1; i < n; i++) { /* the others' stubs after it, each with its own sequence number (natdraw.c) */
-        kh1_natvb0_payload((KH1NatVb *)e[i], nd_chk, (const u32 *)grid_m);
-        memcpy(ob[2 + 2 * i], nd_chk[2], 32);
-    }
+    for (i = 1; i < n; i++) /* the others' stubs after it, each with its own sequence number (natdraw.c; 0.0.51: the stub
+                              * alone, not a whole payload with its matrix copied out of it) */
+        kh1_natvb0_stub((KH1NatVb *)e[i], ob + 2 + 2 * i);
     ob[0][1] = n;
     ob[0][3] = 2 * n;
     memcpy(ob[2 + 2 * n], grid_m, 64);

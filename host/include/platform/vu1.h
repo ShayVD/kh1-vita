@@ -112,6 +112,11 @@ extern int kh1_vu1_draw_p23;
 /* 0.0.34: P12 (renderer B's lit rigid models) as P11's payload with each vertex's lit colour (config natp12=, host
  * KH1_HOST_NATP12); its runs handed over, and those given back to the program */
 extern int kh1_vu1_draw_p12;
+/* 0.0.38: P1 (renderer A's float-STQ program) as P0's payload (config natp1=, host KH1_HOST_NATP1); its runs drawn, and
+ * the batches given to the program (a position's w not 1) */
+extern int kh1_vu1_draw_p1;
+extern u32 kh1_vu1_nd1_runs, kh1_vu1_nd1_back;
+extern u32 kh1_vu1_nd1_prim[9]; /* 0.0.41: P1 batches by the tag's primitive kind (8: no PRE) */
 extern u32 kh1_vu1_nd12_runs, kh1_vu1_nd12_back;
 /* 0.0.30 (host/port/natgrid.c): the map cells replayed.  While kh1_vu1_grid_rec is set, a run that is nd_0's natvbmap hit
  * sets kh1_vu1_grid_hit and what it read; kh1_vu1_grid_ready (P0 can replay now, its matrix and F taken), _find (a
@@ -123,11 +128,29 @@ int kh1_vu1_grid_ready(void);
 const void *kh1_vu1_grid_find(const u32 *const *w, u32 nv, u32 fmt);
 /* 0.0.32: 1 when that entry's words hash as when it was made (nd_0's hit check, natdraw.c kh1_natvb0_same) */
 int kh1_vu1_grid_same(const void *e);
+/* 0.0.51 (natgrid.c's pinned cells): the lookup's key besides the words (vf31, F: 5 words), an entry's number, and 1 while
+ * an entry kept by pointer with that number is still the one the lookup finds */
+void kh1_vu1_grid_key(u32 *k);
+u32 kh1_vu1_grid_gen(const void *e);
+int kh1_vu1_grid_pinned(const void *e, u32 gen);
+void kh1_vu1_grid_prefetch(const void *e);
+/* 0.0.63 (natgrid.c natgridchain; config natgridchain=): 1 ready's work out of the VU's state once a chain, until
+ * kh1_vu1_grid_unready (natgrid.c's flush) */
+extern int kh1_vu1_grid_once;
+void kh1_vu1_grid_unready(void); /* 0.0.61: a prefetch hint for a pinned entry (natgrid.c natgridpld) */
+/* 0.0.52 (natgrid.c's P2 / P3 cells): the chain replayed or recorded (0 P0's, 1 P2's, 2 P3's; dmawalk.c sets it), and 1
+ * when a P2 / P3 batch's entry draws this frame (inside the z planes: its box, or its positions pos, nv of them) */
+extern int kh1_vu1_grid_kind;
+int kh1_vu1_grid_visible(const void *e, const u32 *pos, u32 nv);
 void kh1_vu1_grid_draw(const void *e, u32 tw);
 /* 0.0.31 (natgrid=2): n batches with nothing between, as n kh1_vu1_grid_draw calls leave the VU, handed over as one
  * payload: their stubs as its records (each its own sequence number), the chain's matrix once */
 void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n);
 extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
+/* 0.0.39: P2 / P3 batches past the near plane clipped natively (config natp23clip=, host KH1_HOST_NATP23CLIP): the
+ * switch, and by program the batches clipped and the triangles they gave */
+extern int kh1_vu1_nd23_zclip;
+extern u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2];
 /* 2026-10-31: P10 (the shadow pass's untextured strips) too (1, the default; natp10=0 / KH1_HOST_NATP10=0) */
 extern int kh1_vu1_draw_p10;
 /* 2026-10-31: P13 (renderer B's skinned models) too (1, the default; natp13=0 / KH1_HOST_NATP13=0); the vertices it

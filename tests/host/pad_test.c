@@ -18,6 +18,9 @@ int kh1_host_trace;
  * mirrors x (camera/view.c func_00124d58's with the angle 0) */
 static f32 player[8] __attribute__((aligned(16)));
 u8 *D_002E26A0[3] = { (u8 *)player };
+/* 0.0.49 (host/null/room.c, the Destiny Islands start's jump): not linked here */
+void kh1_room_warp_poll(void) {}
+void kh1_room_warp_stick(int pushed) { (void)pushed; }
 float D_004F77E0;
 void func_00124d58(void *v, void *out, float cam, float w) {
     ((f32 *)out)[0] = -((f32 *)v)[0];

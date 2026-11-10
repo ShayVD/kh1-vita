@@ -77,6 +77,20 @@ void kh1_recq_sync(void);
 u32 kh1_recq_pos(void);
 void kh1_recq_wait(u32 pos);
 void kh1_recq_flush(void);
+/* 2026-11-09 (docs/native-plan.md "Item B", config.txt recthread=, host KH1_HOST_RECTHREAD): the recording queue with
+ * a consumer thread of its own instead of the GPU frame's thread (mask: its CPU affinity on the Vita, the fourth core's
+ * SCE_KERNEL_CPU_MASK_SYSTEM; refused, any core: kh1_recq_mask then 0).  The GPU frame's thread is then left the jobs:
+ * pipes.c's frame op, run on the recording thread, posts the frame's submit there (kh1_gpuq_put) and records the next
+ * frame meanwhile.  No thread made: as kh1_recq_start (kh1_recq_thread stays 0).  Either way 0 once the queue runs */
+extern int kh1_recq_thread;
+extern u32 kh1_recq_mask;
+int kh1_recq_start_thread(u32 bytes, u32 mask);
+/* flush to here: every recording op put so far run, and every job (the frames' submits) posted so far ended.  The
+ * producer's call (the GS worker), or another thread's while the producer puts nothing (the menu's pause).  The GS
+ * store from a GPU target (the field menu's background) drains both stages through it */
+void kh1_recq_drain(void);
+/* waits (spinning, then napping) until *c reaches want: a count another thread moves up */
+void kh1_q_wait_count(volatile u32 *c, u32 want);
 /* session 149: the three queues' positions, waits and sleeps as a line (the Vita's watchdog, at a stall) */
 void kh1_gsq_state(char *b, int n);
 /* microseconds the thread ran the queue's ops, microseconds the producer waited for it (room, syncs), the

@@ -193,14 +193,17 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
     u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, kb0 = kh1_gsmem_kb_hits;
     int same = 0;
     u32 dsc[10];
+    u32 gen0 = kh1_gsmem_image_gen;
     if (img_log < 0) img_log = getenv("KH1_HOST_IMGLOG") != 0;
     if (img_log) kh1_gsmem_trx_desc(dsc);
+    if (whole && kh1_gsmem_stable_gen && !gen0) kh1_gsmem_image_gen = kh1_gsmem_stable_id(q, k * 16); /* 0.0.37 */
     if (!whole || !(same = kh1_gsmem_image_same(q, k * 16))) {
         kh1_gsmem_image(q, k * 4);
         if (whole) kh1_gsmem_image_kept(q, k * 16);
     } else {
         kh1_dma_img_same++;
     }
+    kh1_gsmem_image_gen = gen0;
     if (img_log) {
         u32 h = 2166136261u, j;
         for (j = 0; j < k * 4; j++) h = (h ^ q[j]) * 16777619u;
@@ -336,6 +339,16 @@ static void w_qwords(const u32 *a, const u32 *d, u32 n) { /* PATH2 qwords: joine
         }
         gif_qword(g, d + i * 4);
     }
+}
+/* 0.0.37 (natgridref): a replayed cell's DIRECT qwords read where natgrid.c keeps them (a[0], a[1] qwords), which
+ * stay as they are while kh1_natgrid_gen is a[2] (its reset waits for this worker first): the same stream as
+ * w_qwords, with its uploads' bytes named by their address (gsmem.h kh1_gsmem_stable_gen) */
+static void w_qwords_ref(const u32 *a, const u32 *d, u32 n) {
+    (void)d;
+    (void)n;
+    kh1_gsmem_stable_gen = a[2];
+    w_qwords(0, (const u32 *)(unsigned long)a[0], a[1]);
+    kh1_gsmem_stable_gen = 0;
 }
 static void w_kick(const u32 *a, const u32 *d, u32 n) {
     memset(&ws[1], 0, sizeof ws[1]);
@@ -744,6 +757,7 @@ static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
 u32 kh1_dma_grid_chain[6]; /* the chains' addresses (P0's two, P2's, P3's), set by a main that links the game (dmawalk.h) */
 u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3], kh1_grid_us[3];
 static int grid_kind = -1;
+int kh1_dma_natgrid3 = 1; /* 0.0.52: config natgrid3=, host KH1_HOST_NATGRID3: P2 / P3's cells replayed too (0: P0's only) */
 static int grid_of(u32 tadr) {
     int i;
     if (!tadr) return -1;
@@ -1059,6 +1073,35 @@ static void hud_send(u32 tadr) {
     gs_xshift(hud_env_shift);
 }
 
+/* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
+/* 0.0.37 (config natgridref=, host KH1_HOST_NATGRIDREF; 1 the default): the replay's DIRECT qwords go to the worker
+ * by reference (w_qwords_ref), not copied into its ring: ~27 MB a window on Destiny Islands, whose cells bring their
+ * textures every frame, and the worker then knows them as the same bytes without comparing or hashing them.  0
+ * copies them as the walk does */
+int kh1_dma_natgridref = 1;
+u32 kh1_dma_ngref_ops, kh1_dma_ngref_qw;
+static void ng_sync(void) { kh1_gsq_sync(); } /* (natgrid.c's reset: no op still reads its words) */
+static void ng_direct(void *ctx, const u32 *q, u32 n) {
+    VifStream *v = (VifStream *)ctx;
+    u32 i, a[3];
+    if (!kh1_dma_natgridref || !kh1_gsq_on || !n) {
+        direct_qwords(v, q, n);
+        return;
+    }
+    kh1_natgrid_before_reset = ng_sync;
+    for (i = 0; i < n; i++) skim_qword(&v->gif, q + i * 4);
+    a[0] = (u32)(unsigned long)q;
+    a[1] = n;
+    a[2] = kh1_natgrid_gen;
+    kh1_gsq_put(w_qwords_ref, a, 3, 0, 0);
+    kh1_dma_ngref_ops++;
+    kh1_dma_ngref_qw += n;
+}
+static void ng_path1(void *ctx, u32 n) {
+    (void)ctx;
+    if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    else if (n) kh1_gsq_put(w_path1n, &n, 1, 0, 0);
+}
 /* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host
  * KH1_HOST_NATCALL; the VU1 side is host/port/vu1.c's natcall).  A renderer B draw sends three VIF1 chains (renderer-spec
  * 4.3): the header (func_0015f798), the program (func_0015fc00: MPG, MSCAL 0, BASE, OFFSET) and the part's mesh chain
@@ -1292,13 +1335,6 @@ static void bc_check_post(u32 tadr, int one) {
     }
 }
 
-/* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
-static void ng_direct(void *ctx, const u32 *q, u32 n) { direct_qwords((VifStream *)ctx, q, n); }
-static void ng_path1(void *ctx, u32 n) {
-    (void)ctx;
-    if (n == 1) kh1_gsq_put(w_path1, 0, 0, 0, 0);
-    else if (n) kh1_gsq_put(w_path1n, &n, 1, 0, 0);
-}
 /* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /
  * natone hand-overs and the VU1 programs in it), 2 VIF1's end, 3 the GS queue's publish, 4 the send's line and hook */
 u32 kh1_dma_ph_us[5];
@@ -1412,6 +1448,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 const char *wh = id == 0 || id == 3 || id == 4 ? where(data, qwc * 16) : 0;
                 gs_block_ref(&g, (u32 *)(unsigned long)data, qwc, wh && wh[0] == 'i');
             } else {
+                if (tte && grid_kind >= 0) kh1_natgrid_flush(); /* (0.0.44: the held cells before any other word; 0.0.59: P2 / P3's run too) */
                 if (tte) {
                     v.pos = 2;
                     vif_word(&v, t[2], tags[i][0] + 8);
@@ -1419,22 +1456,27 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 }
                 /* 0.0.30 (natgrid.h): an unfogged map cell (P0's grid chain, a REF after its three set-up tags) replayed
                  * when natgrid kept it, else walked and recorded */
-                if (grid_kind == 0 && i >= 3 && id == 3 && qwc && kh1_dma_vu1 && !tte && !v.need && !v.pad && !v.nq &&
-                    !v.in_direct) {
+                /* 0.0.52 (natgrid3=1): P2's and P3's cells too, their batches natvb3's entries (vu1.c kh1_vu1_grid_kind) */
+                if ((grid_kind == 0 || (grid_kind > 0 && kh1_dma_natgrid3)) && i >= 3 && id == 3 && qwc && kh1_dma_vu1 &&
+                    !tte && !v.need && !v.pad && !v.nq && !v.in_direct) {
                     KH1NatGridOut o;
                     u32 cl, wl, nb, nd;
                     o.ctx = &v;
                     o.direct = ng_direct;
                     o.path1 = ng_path1;
+                    kh1_vu1_grid_kind = grid_kind;
                     if (kh1_natgrid_replay((const u32 *)(unsigned long)data, qwc, &o, &cl, &wl, &nb, &nd)) {
                         v.cl = cl;
                         v.wl = wl;
-                        kh1_grid_batches[0] += nb;
-                        kh1_grid_tex[0] += nd;
+                        kh1_grid_batches[grid_kind] += nb;
+                        kh1_grid_tex[grid_kind] += nd;
                         continue;
                     }
+                    kh1_natgrid_flush(); /* (0.0.44: before the recording starts, which would take its DIRECTs) */
                     ng_rec = kh1_natgrid_rec_begin((const u32 *)(unsigned long)data, qwc);
                 }
+                /* 0.0.44 (natgrid.h kh1_natgrid_sort): the replayed cells held so far go before anything walked */
+                if (grid_kind >= 0) kh1_natgrid_flush(); /* (0.0.59: and P2 / P3's held run) */
                 v.pos = 0;
                 vif_block(&v, (u32 *)(unsigned long)data, qwc, data);
                 if (ng_rec) {
@@ -1443,6 +1485,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 }
             }
         }
+        if (grid_kind >= 0) kh1_natgrid_flush(); /* 0.0.44: the chain's held cells, grouped by texture state (0.0.59: P2 / P3's run) */
         ph_mark(1);
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
         if (chk) bc_check_post(tadr, 0);
@@ -1565,10 +1608,9 @@ u32 kh1_dma_ch_us[3], kh1_dma_ch_sends[3]; /* native-plan.md stage 0: the same b
 u32 kh1_dma_walk_ring_us;
 int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     u32 t0, d, w0;
-    int r;
-    if (ch >= 0 && ch <= 2) kh1_dma_ch_sends[ch]++;
-    int kind;
+    int r, kind;
     u32 vu0;
+    if (ch >= 0 && ch <= 2) kh1_dma_ch_sends[ch]++;
     if (!kh1_vu1_clock) return dma_walk(ch, chcr, tadr, where);
     kind = ch == 1 ? b_kind(chcr, tadr, where) : -1; /* 2026-11-07: renderer B's sends, by kind */
     vu0 = kh1_vu1_us;
@@ -1577,14 +1619,14 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     t0 = kh1_vu1_clock();
     r = dma_walk(ch, chcr, tadr, where);
     d = kh1_vu1_clock() - t0;
+    if (ch == 1) { /* 0.0.29: the grid's chains' share */
+        int g = grid_of(tadr);
+        if (g >= 0) kh1_grid_us[g] += d;
+    }
     if (kind >= 0) {
         kh1_dma_b_n[kind]++;
         kh1_dma_b_us[kind] += d;
         kh1_dma_b_vu[kind] += kh1_vu1_us - vu0;
-    }
-    if (ch == 1) { /* 0.0.29: the grid's chains' share */
-        int g = grid_of(tadr);
-        if (g >= 0) kh1_grid_us[g] += d;
     }
     { /* 2026-11-09 (tt-perf): the walk's time by kind, and the rest's by sender */
         int k = kind >= 0 ? kind : ch == 1 ? (grid_of(tadr) >= 0 ? 3 + grid_of(tadr) : 6) : ch == 2 ? 7 : 8;

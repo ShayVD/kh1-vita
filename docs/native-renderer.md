@@ -570,3 +570,63 @@ VU memory poisoned:
 - the PC is 007.
 
 The geometry is P11's path, already checked.
+
+## P12's lit entries: the lighting in the vertex shader (0.0.42, `natvb12`)
+
+Before this, P12 was parsed every frame. Its colour comes from the slot's light rows and the draw's light colours, which
+the game rewrites every frame, so a payload carrying finished colours could not be cached. With `natvb12=1` (the
+default; host `KH1_HOST_NATVB12`) the colour is computed by the GPU. That lets P12's runs be cached in natvb like
+P18's, P11's and P10's.
+
+**The entry** (natdraw.c `kh1_natvb12_learn`) is made at a run's second sighting, from nd_12's parse:
+- each strip vertex is a `KH1GpuVertLit` (44 bytes): `KH1GpuVert` followed by the vertex's normal;
+- the vertex's matrix index is 1 + 2 x the run's index (+ the home), with `KH1_NAT_LIN`; its pad[1] is the colour
+  block's index (the home);
+- the triangles are 16-bit indices, as P18's are;
+- the key is the records' address and length, program 12, F and the flags (not the colours);
+- the hash skips the 7-qword bodies of the matrix records (matrix + light rows), as it does for P18.
+
+**A hit** (`kh1_natvb12_payload`) hands over program 12's payload: the stubs (`KH1_NAT_VB_SK` 3), the run's colour
+block, then two matrices for each of the run's:
+- the colour block: the light colours and ambient transposed (row k: C0[k], C1[k], C2[k], A[k]; row 3: 0, 0, 0,
+  max(A.w, 0));
+- the slot's matrix (VU columns, folded as any);
+- its light rows transposed (row k: L0[k], L1[k], L2[k], 0).
+
+The GPU thread folds only the odd matrices (`kh1_nat_fold_lit`). The slots that the run's loads leave are set from
+the stream, as the parse sets them.
+
+**The shader** (`KH1_VERT_LIT`, shadergen.c) does what `nd12_colour` does: `n' = max(L x n, 0)`,
+`c = C x (n', 1)`, `floor(clamp(c, 0, 255)) / 255` as the colour. The variant has no colour input; it reads the
+colour block at `u_m[4 ci]`.
+
+**What stays on the CPU:**
+- A draw with a negative or non-finite light colour is parsed as before (the `neg` count). FTOI0 would wrap a negative
+  value into its low byte, which the shader does not reproduce.
+- A run whose matrices would not fit u_m (more than 15 loads) is parsed as before (the log's `too big` count and the
+  most loads seen).
+- If the lit shaders do not compile on the Vita, natvb12 turns off (vitagl.c logs which variant) and the renderer keeps
+  going.
+
+**Checked** (host):
+- tests/host/vu1p12vb_test.c: 3,000 random runs (slot loads, slots read from the registers, colours that change between
+  passes).
+  - Every run with colours that are none negative hit on its third pass: 2,207 of 2,207.
+  - The hits' positions, ST and slots are the reference's.
+  - The shader's arithmetic, applied to the hit's matrices, gives the CPU's colour with the third pass's colours. All
+    channels were exact; the test allows 1 level.
+  - Check mode found nothing.
+  - 567 flipped entry bits were caught.
+- tests/host/shadergen_test.c: the generated lit variants against `nd12_colour`'s arithmetic in the interpreter, 2,400
+  cases, all exact.
+
+**0.0.42 on the Vita** (the user's log against 0.0.41's, the same scenes): the lit shaders compiled; 80-84% of
+P12's runs came from entries, none with a negative colour, none given back; P12's time a window 285 / 500 / 210 ms ->
+165 / 170 / 48 ms; no picture fault seen. The runs not cached were all natvb's `too big`: in 0.0.42 a load took three
+matrices (the colours repeated in each), so runs of more than 10 loads did not fit u_m. **0.0.43**: the colour block once
+a run (each vertex's pad[1] its index), two matrices a load, up to 15 loads (vu1p12vb_test now has runs of 10-17 loads:
+those up to 15 hit, the others are counted too big).
+
+**Not checked yet:** 0.0.43 on the Vita. The GPU may sum in another order, so a channel can be 1 level off. The `natp12=` line
+of the log now counts runs drawn from lit entries, entries made and draws with a negative colour. `natvb12=0` in
+config.txt returns to the CPU's colours.

@@ -219,6 +219,14 @@ static void report(const char *name) {
 #define TEX0(bp, bw, psm, tw, th) ((u32)(bp) | (u32)(bw) << 14 | (u32)(psm) << 20 | (u32)(tw) << 26 | (u32)(th) << 30)
 #define TEX0_HI(th) ((u32)(th) >> 2)
 
+/* 0.0.53: textures made of their layout and a version (ev_ver changes layout 3's, D's) */
+static u32 ev_ver;
+static void ev_read(u32 lo, u32 hi, u32 *out, void *ctx) {
+    u32 i, v = (lo >> 8 & 0xF) == 4 ? ev_ver : 0;
+    (void)hi;
+    (void)ctx;
+    for (i = 0; i < 4096; i++) out[i] = (lo * 2654435761u) ^ (i * 40503u) ^ (v * 977u);
+}
 int main(void) {
     u32 f, y, step;
 
@@ -349,6 +357,40 @@ int main(void) {
         CHECK("font: the same with the pages' words", port_raw.decodes == 1 && port_raw.hash_hits == 2 && raw_stale == 0);
     }
     report("font under Z24");
+
+    /* (5) 0.0.53: the evictions and what a decode is.  A cache whose budget holds three 64 x 64 textures: A, B, C kept, D
+     * drops A (the budget), A again is its old bytes decoded again (a redecode), B with new bytes under its layout is a
+     * change, E a new texture; a budget of one texture drops for the budget each time, and with every slot full a new
+     * layout drops for a slot */
+    {
+        static KH1TexCache ec;
+        u32 save = kh1_texcache_budget, k, dec, lay[6];
+        int d;
+        for (k = 0; k < 6; k++) lay[k] = (0x100u * (k + 1)) | 6u << 26 | 2u << 30; /* (TW 6, TH 6: lo's top bits 2, hi 1) */
+        kh1_texcache_init(&ec);
+        kh1_texcache_budget = 3 * 4096;
+        ev_ver = 0;
+        for (k = 0; k < 4; k++) { /* A B C D, a frame each (an entry drawn this frame is never dropped) */
+            kh1_texcache_get(&ec, lay[k], 1, 1 + k, 0, ev_read, 0, &d);
+            kh1_texcache_frame(&ec);
+        }
+        CHECK("evict: D dropped A for the budget", ec.evict_budget == 1 && ec.decodes == 4 && !ec.redecodes);
+        kh1_texcache_frame(&ec);
+        dec = ec.decodes;
+        kh1_texcache_get(&ec, lay[0], 1, 100, 0, ev_read, 0, &d); /* A again (a new stamp: read, its old bytes) */
+        CHECK("evict: A's bytes decoded again", ec.decodes == dec + 1 && ec.redecodes == 1 && !ec.changed);
+        kh1_texcache_frame(&ec);
+        ev_ver = 7; /* B's bytes change */
+        kh1_texcache_get(&ec, lay[3], 1, 102, 0, ev_read, 0, &d); /* D: held, bytes changed under its layout */
+        CHECK("evict: a layout held with new bytes is a change", ec.changed == 1 && ec.redecodes == 1);
+        kh1_texcache_frame(&ec);
+        kh1_texcache_get(&ec, lay[4], 1, 103, 0, ev_read, 0, &d); /* E: new */
+        CHECK("evict: a new texture is neither", ec.changed == 1 && ec.redecodes == 1);
+        kh1_texcache_budget = save;
+        printf("texcache_test: evictions: %u for the budget, %u for a slot; %u decodes: %u again, %u changed\n",
+               ec.evict_budget, ec.evict_slots, ec.decodes, ec.redecodes, ec.changed);
+        kh1_texcache_free(&ec);
+    }
 
     kh1_texcache_free(&port);
     if (fails) { printf("texcache_test: %d of %d failed\n", fails, checks); return 1; }
