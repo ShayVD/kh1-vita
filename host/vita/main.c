@@ -456,26 +456,52 @@ static void put_frame(void) {
  * page is a target's and whose width is its width: the lens flare's Z reads and the rest keep the model's bytes */
 int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, u8 *dst);
 const KH1CmdRec *kh1_pipes_recorder(void);
-static u32 store_n, store_us;
+static u32 store_n, store_us, store_pos, store_split;
+static volatile int store_ok;
+/* the read as a job on the GPU frame's thread, where the frame's GPU work runs (a: target | psm << 8, x | y << 16,
+ * w | h << 16, dst) */
+static void w_store(const u32 *a, const u32 *d, u32 n) {
+    (void)d;
+    (void)n;
+    store_ok = kh1_vita_gxm_store(a[0] & 0xFF, a[0] >> 8, a[1] & 0xFFFF, a[1] >> 16, a[2] & 0xFFFF, a[2] >> 16,
+                                  (u8 *)(unsigned long)a[3]);
+}
 static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst) {
     const KH1CmdRec *r;
-    u32 i, zero = 0, page = sbp >> 5, t0;
+    u32 i, zero = 0, page = sbp >> 5, t0, a[4];
     if ((psm != KH1_PSMCT32 && psm != KH1_PSMCT24) || (sbp & 31) || !sbw ||
         kh1_target_id(page, sbw, KH1_PSMCT24) == KH1_RT_OTHER)
         return;
     t0 = vita_us();
-    if (kh1_gsq_on) {
-        kh1_gsq_put(w_gpu_frame, &zero, 1, 0, 0); /* the frame so far, shown by no picture */
-        kh1_gsq_sync();
-    } else {
-        gpu_frame(0);
+    /* nothing put on the GS queue since the last such store (menubg.c's second pixel): the frame op is not needed */
+    if (!store_split || !kh1_gsq_on || kh1_gsq_pos() != store_pos) {
+        if (kh1_gsq_on) {
+            kh1_gsq_put(w_gpu_frame, &zero, 1, 0, 0); /* the frame so far, shown by no picture */
+            kh1_gsq_sync();
+            store_pos = kh1_gsq_pos();
+        } else {
+            gpu_frame(0);
+        }
+        store_split = 1;
+        if (kh1_recq_on) kh1_recq_sync();
     }
-    if (kh1_recq_on) kh1_recq_sync();
     if (kh1_gpuq_on) kh1_gpuq_wait();
     r = kh1_pipes_recorder();
     for (i = 0; i < r->ntgt; i++)
         if ((r->tgt[i] >> 8 & 0xFFF) == page && (r->tgt[i] >> 20 & 63) == sbw) break;
-    if (i == r->ntgt || !kh1_vita_gxm_store(i, psm, sx, sy, w, h, (u8 *)dst)) return;
+    if (i == r->ntgt) return;
+    a[0] = i | psm << 8;
+    a[1] = sx | sy << 16;
+    a[2] = w | h << 16;
+    a[3] = (u32)(unsigned long)dst;
+    store_ok = 0;
+    if (kh1_gpuq_on) {
+        kh1_gpuq_put(w_store, a, 4);
+        kh1_gpuq_wait();
+    } else {
+        w_store(a, 0, 0);
+    }
+    if (!store_ok) return;
     store_us = vita_us() - t0;
     if (store_n++ < 32)
         vlog("kh1-vita: GS store %u x %u at (%u, %u) of bp %04x psm %u read from GPU target %u: %u us\n", w, h, sx, sy,
