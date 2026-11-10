@@ -394,7 +394,24 @@ static int up_m(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, const u8 *b
     return 0;
 }
 static u32 lg2(u32 v) { u32 n = 0; while (1u << n < v) n++; return n; }
+/* stage 4 part 2: run under each snapsrc (the frame copy's notes, read back by snap_read_block / _rect) */
+static void src_test_one(void);
 static void src_test(void) {
+    u32 sv, p0, c0;
+    for (sv = 0; sv < 3; sv++) {
+        p0 = kh1_gsmem_snp_put;
+        c0 = kh1_gsmem_snp_checked;
+        kh1_gsmem_snapsrc = (int)sv;
+        src_test_one();
+        if (sv == 1) CHECK("snapsrc: frame copy notes were decoded by readers", kh1_gsmem_snp_put - p0 > 50);
+        if (sv == 2) CHECK("snapsrc: check mode compared blocks", kh1_gsmem_snp_checked - c0 > 50);
+        printf("gsfast_test: snapsrc %u: %u notes decoded by readers, %u checked\n", sv, kh1_gsmem_snp_put - p0,
+               kh1_gsmem_snp_checked - c0);
+    }
+    CHECK("snapsrc: check mode found no difference", kh1_gsmem_snp_bad == 0);
+    kh1_gsmem_snapsrc = 1;
+}
+static void src_test_one(void) {
     static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
     static u32 raw[3][64 * 1024], ta[128 * 128], tb[128 * 128];
     u32 run, op, b0 = kh1_gsmem_src_binds, st0 = kh1_gsmem_src_stored, rp0 = kh1_gsmem_src_repeats, tex_seen = 0;
@@ -440,8 +457,8 @@ static void src_test(void) {
                 else if (c < 12) kh1_gsmem_write_pixel(psm, q[1], q[2], q[3] + R() % q[5], q[4] + R() % q[6], R());
                 else if (c < 13) { /* new bytes for its next upload: a new source (the old one stays as it was) */
                     u32 f = next < 192 ? next++ : 40 + R() % 152, g = R() % nb;
-                    if (k && f >= 40 && next >= 192) kh1_gsmem_snap_take(); /* (a buffer given again: what waits in
-                                                                            * it stored first, as a load would) */
+                    if (k && f >= 40 && next >= 192) /* (a buffer given again: what waits in it stored first) */
+                        kh1_gsmem_src_forget(sp_pool[f], sizeof sp_pool[f], 0);
                     if (f != cur[j]) {
                         memcpy(sp_pool[f], sp_pool[cur[j]], sizeof sp_pool[f]);
                         cur[j] = f;
@@ -469,6 +486,11 @@ static void src_test(void) {
                     kh1_gsmem_snap_take();
                     kh1_gsmem_snap_read_block(q[1] + R() % 64, raw[k]);
                     for (n = 0; n < 64; n++) h = (h ^ raw[k][n]) * 16777619u;
+                    if (R() % 2) { /* (stage 4 part 2: a rectangle from the copy, its notes decoded) */
+                        memset(tb, 0, sizeof tb);
+                        if (!kh1_gsmem_snap_read_rect(psm, q[1], q[2], q[3], q[4], q[5], q[6], tb, q[5]))
+                            for (n = 0; n < q[5] * q[6]; n++) h = (h ^ tb[n]) * 16777619u;
+                    }
                 } else { /* the slot's texture: from its source when a binding is it, then GS memory's decode */
                     u32 key[3], w = q[5], hh = q[6], src = 0;
                     if (kh1_gsmem_tex_src(lo, hi, key) && !kh1_gsmem_tex_src_read(lo, hi, ta)) {

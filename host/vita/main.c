@@ -290,6 +290,14 @@
  *                             gets their bytes only when something reads it, the texture cache decodes them from the
  *                             source (gsmem.c texsrc); 2: check mode, stored as before and every texture a binding
  *                             answers compared with GS memory's decode (slow)
+ *       snapsrc=0             stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
+ *                             source first (as before 0.0.98); 1, the default: such blocks (bound this frame or the
+ *                             one before) stay waiting, the copy notes their source and its readers decode them when
+ *                             they reach them (gsmem.c kh1_gsmem_snap_take); 2: check mode, stored as before, each
+ *                             first decoded as a reader would and compared (the watchdog's snapsrc line)
+ *       ldsrc=0               stage 4 part 2: large uploads (gsimage.c load_big) from their kept copy's kept blocks
+ *                             (as before 0.0.98); 1, the default: with texsrc=1 bound to the kept copy as renderer B's
+ *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
@@ -1683,6 +1691,27 @@ static int watchdog(SceSize args, void *argp) {
                             sp0 = kh1_gsmem_src_put_us;
                             (void)sk0;
                         }
+                        { /* stage 4 part 2: the frame copy's notes (gsmem.c snapsrc), large uploads bound (gsimage.c ldsrc) */
+                            extern int kh1_gs_ldsrc;
+                            extern u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+                            static u32 n0, p0, a0, c0, b0, l0, d0, f0, r0;
+                            vlog("kh1-vita: snapsrc=%d ldsrc=%d: frame copies' notes %u (summed over takes), %u decoded by "
+                                 "readers, %u blocks stored at a take for their age; check: %u blocks, %u differ; large "
+                                 "uploads bound to their copy %u, copies replaced %u (bindings given up %u, buffers freed "
+                                 "%u)\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_left - n0, kh1_gsmem_snp_put - p0,
+                                 kh1_gsmem_snp_aged - a0, kh1_gsmem_snp_checked - c0, kh1_gsmem_snp_bad - b0,
+                                 kh1_gs_ld_src - l0, kh1_gs_ld_drops - d0, kh1_gsmem_src_forgot - f0,
+                                 kh1_gsmem_src_freed - r0);
+                            n0 = kh1_gsmem_snp_left;
+                            p0 = kh1_gsmem_snp_put;
+                            a0 = kh1_gsmem_snp_aged;
+                            c0 = kh1_gsmem_snp_checked;
+                            b0 = kh1_gsmem_snp_bad;
+                            l0 = kh1_gs_ld_src;
+                            d0 = kh1_gs_ld_drops;
+                            f0 = kh1_gsmem_src_forgot;
+                            r0 = kh1_gsmem_src_freed;
+                        }
                         lb0 = kh1_gsmem_lz_blocks;
                         lc0 = kh1_gsmem_lz_copied;
                         lf0 = kh1_gsmem_lz_flushes;
@@ -2276,6 +2305,8 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
+    else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
+    else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */

@@ -1182,6 +1182,12 @@ static void lz_block(u32 b) {
 }
 static void lz_range(u32 b0, u32 b1) {
     u32 i;
+    if (b1 - b0 < lz_n) { /* stage 4 part 2 (snapsrc: blocks wait past the frame copy, so the list is longer): the range's
+                           * blocks themselves when fewer */
+        for (i = b0; i < b1; i++)
+            if (sb_of[i & 16383] || lz_s[i & 16383]) lz_block(i & 16383);
+        return;
+    }
     for (i = 0; i < lz_n; i++)
         if (lz_list[i] >= b0 && lz_list[i] < b1) lz_block(lz_list[i]);
 }
@@ -1567,7 +1573,14 @@ extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
 static struct {
     const u8 *src;
     u32 bytes, psm, bp, bw, x0, y0, w, h, n, own, ts, chk, sampled, bver, boff;
+    u32 tk, tag; /* stage 4 part 2: the frame copies taken when it was bound or last bound again (snapsrc's age), and
+                  * kh1_gsmem_src_tag then (gsimage.c's kept copy's generation, part of the texture cache's key) */
 } sbd[SB_N];
+static u32 snap_takes; /* (the frame copies so far: kh1_gsmem_snap_take below) */
+u32 kh1_gsmem_src_tag;
+int kh1_gsmem_snapsrc = 1;
+u32 kh1_gsmem_snp_left, kh1_gsmem_snp_aged, kh1_gsmem_snp_put, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad;
+u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed;
 /* each binding's blocks in order (sb_blk from boff, n of them), while the ring has not gone round past them */
 #define SB_BLK (1u << 16)
 static u16 sb_blk[SB_BLK];
@@ -1587,6 +1600,15 @@ void kh1_gsmem_src_reset(void) {
 
 /* block b's bytes from its binding's source (check mode: they are in memory already); its hash as band_* leave it,
  * its page for the next frame copy.  Stamps and versions were moved when it was bound */
+/* block b's top left pixel's byte in its binding's source, and the source's row stride in bytes */
+static const u8 *sb_at(u32 b, u32 *stride) {
+    u32 i = sb_of[b] - 1u, x = sb_xy[b] & 0xFFFF, y = sb_xy[b] >> 16;
+    switch (sbd[i].psm) {
+    case KH1_PSMT8: *stride = sbd[i].w; return sbd[i].src + y * sbd[i].w + x;
+    case KH1_PSMT4: *stride = sbd[i].w / 2; return sbd[i].src + (y * sbd[i].w + x) / 2;
+    default: *stride = sbd[i].w * 4; return sbd[i].src + (y * sbd[i].w + x) * 4;
+    }
+}
 static void sb_put(u32 b) {
     u32 i = sb_of[b] - 1u, x = sb_xy[b] & 0xFFFF, y = sb_xy[b] >> 16, t0 = 0;
     sb_of[b] = 0;
@@ -1643,6 +1665,8 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
     sbd[i].ts = trust_sample(src, bytes);
     sbd[i].chk = (u32)chk;
     sbd[i].sampled = 0;
+    sbd[i].tk = snap_takes;
+    sbd[i].tag = kh1_gsmem_src_tag;
     sb_h[sb_key(sb_up.bp, sb_up.psm, sb_up.bw)] = (u16)(i + 1);
     sbd[i].boff = sb_bpos;
     for (by = 0; by < sb_up.h; by += bh)
@@ -1724,7 +1748,7 @@ int kh1_gsmem_image_src(const void *src, u32 bytes) {
     k = sb_h[sb_key(trx.bp, trx.psm, trx.bw)];
     if (k) { /* the newest binding there again: the same source over the same rectangle, all of it still waiting */
         const u32 i = k - 1;
-        if (sbd[i].src == (const u8 *)src && sbd[i].bytes == bytes && !sbd[i].chk &&
+        if (sbd[i].src == (const u8 *)src && sbd[i].bytes == bytes && !sbd[i].chk && sbd[i].tag == kh1_gsmem_src_tag &&
             sbd[i].psm == trx.psm && sbd[i].bp == trx.bp && sbd[i].bw == trx.bw && sbd[i].x0 == trx.x0 &&
             sbd[i].y0 == trx.y0 && sbd[i].w == trx.w && sbd[i].h == trx.h && sb_valid(i, trx.at) &&
             trust_sample(src, bytes) == sbd[i].ts) {
@@ -1734,6 +1758,7 @@ int kh1_gsmem_image_src(const void *src, u32 bytes) {
                 for (bx = 0; bx < trx.w; bx += bw) drawn |= page_drawn[(trx.at[by * trx.w + bx] >> lg) >> 5 & 511];
             if (!drawn) {
                 kh1_gsmem_src_repeats++;
+                sbd[i].tk = snap_takes; /* (sent again: the source is the game's still) */
                 sb_done(bytes);
                 return 1;
             }
@@ -1777,7 +1802,7 @@ int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
     if (i < 0) return 0;
     key[0] = (u32)(unsigned long)sbd[i].src;
     key[1] = sbd[i].bytes;
-    key[2] = sbd[i].ts;
+    key[2] = sbd[i].ts ^ sbd[i].tag * 0x9E3779B1u; /* (a kept copy's generation: gsimage.c's ldsrc) */
     return 1;
 }
 /* texcache.h's KH1TexSrcRead: its texels decoded from the source, as kh1_gsmem_read_rect gives GS memory's (the
@@ -2635,14 +2660,168 @@ static u32 snap_seq[512];
 static u32 snap_ver[512], snap_takes;
 u32 kh1_gsmem_snap_pages; /* pages copied so far (the Vita watchdog's) */
 
+/* ---- stage 4 part 2 (docs/native-plan.md; config snapsrc=, host KH1_HOST_SNAPSRC) ----
+ * The take stored every block still waiting in its source (texsrc) into GS memory and copied its page, though the
+ * copy's readers (the GPU thread's uploads into targets and loose textures) rarely read renderer B's texture slots.
+ * With snapsrc=1 a waiting block bound in this frame or the one before (sbd[].tk) stays waiting: the copy notes where
+ * its bytes are (snp_src: the block's top left pixel's byte in the source, snp_st its row stride, snp_psm) and a reader
+ * that reaches it decodes it into the copy then (snp_put, on the reader's thread: the copy is the reader's between
+ * takes).  Older bindings are stored as before (a source is kept to the frame it was sent in or the next, gifref's
+ * rule with a frame to spare).  A block noted again with another source (or its page's stamp moved) moves its page's
+ * snap_ver, so loose textures keyed on it are read again.  Buffers given up (kh1_gsmem_src_forget, gsimage.c's kept
+ * copies) are freed at the take after: by then no note in the copy points into them.  snapsrc=2 is the check mode:
+ * stored as before, each waiting block first decoded as a reader would and compared with what the store left */
+static const u8 *snp_src[16384];
+static u16 snp_st[16384];
+static u8 snp_psm[16384];
+static u16 snp_pc[512];  /* notes in each page */
+static u32 snp_n;        /* notes in all */
+static u32 lz_mark[16384];
+#define SNP_FREE 64
+static void *snp_free[SNP_FREE];
+static u32 snp_nfree;
+
+/* a block (256 bytes at d) from its source's pixels (s its top left pixel's byte, stride bytes a row), as band_*
+ * store it; reads only band_init's layout tables, so any thread may call it */
+static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride) {
+    u32 g, o;
+    switch (psm) {
+    case KH1_PSMT8:
+        for (g = 0; g < 4; g++, d += 64, s += 4 * stride)
+            for (o = 0; o < 64; o++) d[o] = s[(t8_src[g & 1][o] >> 4) * stride + (t8_src[g & 1][o] & 15)];
+        break;
+    case KH1_PSMT4:
+        for (o = 0; o < 256; o++) {
+            u32 p0 = t4_src[2 * o], p1 = t4_src[2 * o + 1];
+            u32 v0 = s[(p0 >> 5) * stride + (p0 & 31) / 2] >> (p0 & 1) * 4 & 15;
+            u32 v1 = s[(p1 >> 5) * stride + (p1 & 31) / 2] >> (p1 & 1) * 4 & 15;
+            d[o] = (u8)(v0 | v1 << 4);
+        }
+        break;
+    default: {
+        const u32 *w = (const u32 *)(const void *)s;
+        u32 sw = stride / 4, c, v;
+#if defined(__ARM_NEON)
+        if (c32_neon) {
+            for (c = 0; c < 4; c++, d += 64, w += 2 * sw) {
+                uint32x4_t a0 = vld1q_u32(w), a1 = vld1q_u32(w + 4), b0 = vld1q_u32(w + sw), b1 = vld1q_u32(w + sw + 4);
+                u32 *dw = (u32 *)(void *)d;
+                vst1q_u32(dw, vcombine_u32(vget_low_u32(a0), vget_low_u32(b0)));
+                vst1q_u32(dw + 4, vcombine_u32(vget_high_u32(a0), vget_high_u32(b0)));
+                vst1q_u32(dw + 8, vcombine_u32(vget_low_u32(a1), vget_low_u32(b1)));
+                vst1q_u32(dw + 12, vcombine_u32(vget_high_u32(a1), vget_high_u32(b1)));
+            }
+            break;
+        }
+#endif
+        for (c = 0; c < 4; c++, d += 64, w += 2 * sw)
+            for (o = 0; o < 16; o++) {
+                v = w[(c32_src[o] >> 3) * sw + (c32_src[o] & 7)];
+                __builtin_memcpy(d + o * 4, &v, 4);
+            }
+        break;
+    }
+    }
+}
+
+/* the copy's block b from its note (a reader's thread) */
+static void snp_put(u32 b) {
+    snp_decode(snap_vm + b * 256, snp_psm[b], snp_src[b], snp_st[b]);
+    snp_src[b] = 0;
+    snp_pc[b >> 5]--;
+    snp_n--;
+    kh1_gsmem_snp_put++;
+}
+#define SNP_BLOCK(b) do { if (snp_n && snp_src[(b) & 16383]) snp_put((b) & 16383); } while (0)
+static void snp_all(void) {
+    u32 b;
+    for (b = 0; snp_n && b < 16384; b++)
+        if (snp_src[b]) snp_put(b);
+}
+/* the notes in the pages a rectangle's corners lie between (all of them past 64 pages), as lz_rect */
+static void snp_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
+    u32 i, a, p, lo = ~0u, hi = 0, b;
+    if (!w || !h) return;
+    for (i = 0; i < 4; i++) {
+        a = kh1_gsmem_addr(psm, bp, bw, i & 1 ? x0 + w - 1 : x0, i & 2 ? y0 + h - 1 : y0);
+        if (a == ~0u) {
+            snp_all();
+            return;
+        }
+        p = page_of(psm, a);
+        if (p < lo) lo = p;
+        if (p > hi) hi = p;
+    }
+    if (hi - lo > 64) {
+        snp_all();
+        return;
+    }
+    for (p = lo; p <= hi; p++)
+        if (snp_pc[p & 511])
+            for (b = (p & 511) * 32; b < (p & 511) * 32 + 32; b++)
+                if (snp_src[b]) snp_put(b);
+}
+
+/* the take's flush with snapsrc=1: kept blocks copied in, bindings older than the last take (or check mode's) stored,
+ * the rest left waiting; lz_list keeps those, once each */
+static void lz_keep_src(void) {
+    u32 i, n = 0, b, j, mk = snap_takes + 1;
+    for (i = 0; i < lz_n; i++) {
+        b = lz_list[i];
+        if (lz_s[b]) lz_block(b);
+        if (!sb_of[b] || lz_mark[b] == mk) continue;
+        j = sb_of[b] - 1u;
+        if (sbd[j].chk || snap_takes - sbd[j].tk >= 2) {
+            if (!sbd[j].chk) kh1_gsmem_snp_aged++;
+            sb_put(b);
+            continue;
+        }
+        lz_mark[b] = mk;
+        lz_list[n++] = (u16)b;
+    }
+    lz_n = n;
+}
+
+/* snapsrc=2: each waiting block decoded as a reader would, then (lz_all) compared with what its store left */
+static u32 snp_chk_n;
+static u16 snp_chk_b[16384];
+static u8 (*snp_chk)[256];
+static void snp_check_before(void) {
+    u32 i, b, st;
+    snp_chk_n = 0;
+    if (!snp_chk && !(snp_chk = (u8 (*)[256])malloc(16384 * 256))) return;
+    for (i = 0; i < lz_n; i++) {
+        b = lz_list[i];
+        if (!sb_of[b] || sbd[sb_of[b] - 1].chk || lz_mark[b] == ~0u) continue;
+        lz_mark[b] = ~0u;
+        snp_decode(snp_chk[snp_chk_n], (u8)sbd[sb_of[b] - 1].psm, sb_at(b, &st), st);
+        snp_chk_b[snp_chk_n++] = (u16)b;
+    }
+}
+static void snp_check_after(void) {
+    u32 i;
+    for (i = 0; i < snp_chk_n; i++) {
+        lz_mark[snp_chk_b[i]] = 0;
+        kh1_gsmem_snp_checked++;
+        if (memcmp(snp_chk[i], vm + snp_chk_b[i] * 256, 256)) kh1_gsmem_snp_bad++;
+    }
+}
+
 int kh1_gsmem_snap_take(void) {
-    u32 p, n = 0;
+    u32 p, n = 0, i, b, st;
     if (!snap_vm) {
         if (!(snap_vm = (u8 *)malloc(VM_BYTES))) return -1;
         memset(dirty_pg, 1, sizeof dirty_pg);
     }
     in_tables(); /* the copy's read_rect uses them on the GPU thread */
-    if (lz_n) lz_all(); /* 2026-11-07: the copy holds every block's bytes */
+    if (lz_n) { /* 2026-11-07: the copy holds every block's bytes; stage 4 part 2: or notes where they are */
+        if (kh1_gsmem_snapsrc == 1 && kh1_gsmem_texsrc == 1) lz_keep_src();
+        else {
+            if (kh1_gsmem_snapsrc == 2) snp_check_before();
+            lz_all();
+            if (kh1_gsmem_snapsrc == 2) snp_check_after();
+        }
+    }
     snap_takes++;
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) {
@@ -2650,10 +2829,65 @@ int kh1_gsmem_snap_take(void) {
             dirty_pg[p] = 0;
             snap_ver[p] = snap_takes;
             n++;
+            if (snp_pc[p]) { /* (the page's bytes are memory's now: its notes go) */
+                for (b = p * 32; b < p * 32 + 32; b++)
+                    if (snp_src[b]) {
+                        snp_src[b] = 0;
+                        snp_n--;
+                    }
+                snp_pc[p] = 0;
+            }
         }
+    for (i = 0; i < lz_n; i++) { /* (snapsrc=1: only waiting source blocks are left in the list) */
+        const u8 *at;
+        b = lz_list[i];
+        if (!sb_of[b]) continue;
+        at = sb_at(b, &st);
+        p = b >> 5;
+        if (snp_src[b] != at || snap_seq[p] != page_seq[p]) snap_ver[p] = snap_takes;
+        if (!snp_src[b]) {
+            snp_pc[p]++;
+            snp_n++;
+        }
+        snp_src[b] = at;
+        snp_st[b] = (u16)st;
+        snp_psm[b] = (u8)sbd[sb_of[b] - 1].psm;
+    }
+    kh1_gsmem_snp_left += snp_n;
     memcpy(snap_seq, page_seq, sizeof snap_seq);
     kh1_gsmem_snap_pages += n;
+    while (snp_nfree) { /* (given up before this take: no note points into them now) */
+        free(snp_free[--snp_nfree]);
+        kh1_gsmem_src_freed++;
+    }
     return (int)n;
+}
+
+/* gsmem.h: the bindings whose source lies in [src, src + bytes) given up: their waiting blocks stored from it, the
+ * bindings no longer found; with free_it the buffer is freed once no copy's note can point into it */
+void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
+    const u8 *a = (const u8 *)src;
+    u32 i;
+    for (i = 0; i < SB_N; i++)
+        if (sbd[i].n && sbd[i].src >= a && sbd[i].src < a + bytes) {
+            sb_drop(i);
+            sbd[i].n = 0;
+            kh1_gsmem_src_forgot++;
+        }
+    if (!free_it) return;
+    if (!snap_vm) {
+        free((void *)src);
+        kh1_gsmem_src_freed++;
+        return;
+    }
+    if (snp_nfree == SNP_FREE) { /* (never in practice: a take comes every frame) */
+        free(snp_free[0]);
+        memmove(snp_free, snp_free + 1, sizeof snp_free - sizeof snp_free[0]);
+        snp_nfree--;
+        kh1_gsmem_src_freed++;
+    }
+    snp_free[snp_nfree++] = (void *)src;
+    dirty_pg[0] = 1; /* (a take comes: kh1_gsmem_snap_same says no) */
 }
 
 /* session 145: 1 when a take now would copy nothing new (no page stored to, no stamp moved since the last) */
@@ -2666,9 +2900,13 @@ int kh1_gsmem_snap_same(void) {
 }
 
 void kh1_gsmem_snap_read_block(u32 b, u32 *out) {
+    SNP_BLOCK(b);
     memcpy(out, snap_vm + (b & 0x3FFF) * 256, 256);
 }
-const u32 *kh1_gsmem_snap_block(u32 b) { return (const u32 *)(snap_vm + (b & 0x3FFF) * 256); }
+const u32 *kh1_gsmem_snap_block(u32 b) {
+    SNP_BLOCK(b);
+    return (const u32 *)(snap_vm + (b & 0x3FFF) * 256);
+}
 void kh1_gsmem_snap_prefetch(u32 b) {
     const u8 *p = snap_vm + (b & 0x3FFF) * 256;
     u32 o;
@@ -2680,6 +2918,7 @@ void kh1_gsmem_snap_prefetch(u32 b) {
  * (512 x 256) was ~16x the fast path's time on the x86 host, ~25-30 ms a read estimated on the Vita */
 int kh1_gsmem_snap_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride) {
     static u32 cx[2048], ry[2048];
+    if (snp_n) snp_rect(psm, bp, bw, x0, y0, w, h);
     return rect_in(snap_vm, SPLIT_SNAP, cx, ry, psm, bp, bw, x0, y0, w, h, out, stride);
 }
 

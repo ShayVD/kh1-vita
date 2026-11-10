@@ -457,6 +457,14 @@ static void host_clock_report(void) {
         if (kh1_gsmem_texsrc == 2)
             printf("kh1-host: texsrc check: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad);
+        extern int kh1_gs_ldsrc, kh1_gsmem_snapsrc;
+        extern u32 kh1_gs_ld_src, kh1_gs_ld_drops, kh1_gsmem_snp_left, kh1_gsmem_snp_put, kh1_gsmem_snp_aged;
+        extern u32 kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gsmem_src_forgot, kh1_gsmem_src_freed;
+        printf("kh1-host: snapsrc=%d ldsrc=%d: frame copies' notes %u (summed over takes), %u decoded by readers, %u blocks "
+               "stored at a take for their age; check: %u blocks, %u differ; large uploads bound to their copy %u, copies "
+               "replaced %u (bindings given up %u, buffers freed %u)\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_left,
+               kh1_gsmem_snp_put, kh1_gsmem_snp_aged, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gs_ld_src,
+               kh1_gs_ld_drops, kh1_gsmem_src_forgot, kh1_gsmem_src_freed);
         extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
         printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
                "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",
@@ -1012,6 +1020,11 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
+        if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
+        if (getenv("KH1_HOST_LDSRC")) { /* stage 4 part 2: config ldsrc= */
+            extern int kh1_gs_ldsrc;
+            kh1_gs_ldsrc = atoi(getenv("KH1_HOST_LDSRC"));
+        }
         if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
             extern int kh1_pipes_texcheck;
             kh1_pipes_texcheck = atoi(getenv("KH1_HOST_TEXCHECK"));
