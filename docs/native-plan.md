@@ -4872,9 +4872,12 @@ the other way (FAIL); with the fix 0 (PASS, 39 checks).
 right and the pedestal whole (Vita3K never showed the fault, so this says only that the fix breaks nothing there; its
 runs drift a few frames, so the pictures are compared by eye, not by bytes).
 
-**Still to do.** The Vita picture of 0.1.1 at the pedestals and at Destiny Islands' docks (the boats were not run here:
-the route is ~70,000 frames; the same alpha test is the likely cause): it needs the user to install
-`build/VPK/KH-Vita-0.1.1.vpk`, then `shot=6300,2,30` with `tests/host/pads/dive_en.txt` (or by eye). The fast form's
+**The Vita, 0.1.1** (`hw_run.sh`, `dive_en.txt`, `shot=6300,2,20`, defaults): the pedestal whole in every picture
+fetched (6,300-6,316; the FTP stopped answering for the rest), where 0.1.0 had quads missing at the same frames:
+`docs/img/tri-flicker-0.1.1.jpg` (0.1.0 above, 0.1.1 below).
+
+**Still to do.** Destiny Islands' boats (not run here: the route is ~70,000 frames; the same alpha test is the likely
+cause), by eye on 0.1.1. The fast form's
 written alpha (`min(As x 255/128, 1)`) is still unrounded; nothing here showed it matters (a DATE pass reads bit 7, at
 As 0x80 the written value is 1.0 within a few ULPs and the target rounds it to 255).
 
