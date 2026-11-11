@@ -513,6 +513,14 @@ static void host_clock_report(void) {
             printf("kh1-host: pendsrc=%d: %u blocks into targets from their source; check: %u blocks, %u differ\n",
                    kh1_gsmem_pendsrc, kh1_vita_pendsrc_n, kh1_vita_pendsrc_checked, kh1_vita_pendsrc_bad);
     }
+    { /* stage 4 finish: the small loads on the GS worker by size (gsimage.c w_load) */
+        extern u32 kh1_gs_small_n[4], kh1_gs_small_bytes[4], kh1_gs_small_same[4], kh1_gs_small_us;
+        printf("kh1-host: small uploads on the gs worker: ~%u ms; up to 1 KiB %u (%u KiB, %u unchanged), 4 KiB %u (%u KiB, %u), "
+               "16 KiB %u (%u KiB, %u), 64 KiB %u (%u KiB, %u)\n", kh1_gs_small_us / 1000, kh1_gs_small_n[0],
+               kh1_gs_small_bytes[0] >> 10, kh1_gs_small_same[0], kh1_gs_small_n[1], kh1_gs_small_bytes[1] >> 10,
+               kh1_gs_small_same[1], kh1_gs_small_n[2], kh1_gs_small_bytes[2] >> 10, kh1_gs_small_same[2],
+               kh1_gs_small_n[3], kh1_gs_small_bytes[3] >> 10, kh1_gs_small_same[3]);
+    }
     { /* stage 4 finish: large uploads taken as unchanged by their sample (gsimage.c ldtrust) */
         extern int kh1_gs_ldtrust;
         extern u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;

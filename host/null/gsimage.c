@@ -155,9 +155,18 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
 /* bytes from which PlatGsExecLoadImage runs the upload on the game thread, not the worker */
 #define LOAD_HERE (64u << 10)
 
+/* stage 4 finish: the small loads on the worker (count, bytes, unchanged, by size: up to 1 KiB, 4 KiB, 16 KiB, 64 KiB;
+ * their time on kh1_vu1_clock, 1 in 8 timed x8) */
+u32 kh1_gs_small_n[4], kh1_gs_small_bytes[4], kh1_gs_small_same[4], kh1_gs_small_us;
 static void w_load(const u32 *a, const u32 *d, u32 nqw) {
+    static u32 smp;
+    u32 c = a[5] <= 1024 ? 0 : a[5] <= 4096 ? 1 : a[5] <= 16384 ? 2 : 3, t0 = 0;
     (void)nqw;
-    (void)load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5], 0);
+    if (!(++smp & 7) && kh1_vu1_clock) t0 = kh1_vu1_clock();
+    kh1_gs_small_same[c] += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5], 0);
+    if (t0) kh1_gs_small_us += (kh1_vu1_clock() - t0) * 8;
+    kh1_gs_small_n[c]++;
+    kh1_gs_small_bytes[c] += a[5];
 }
 
 /* session 147: the game thread's large uploads below (on kh1_vu1_clock, the Vita's watchdog): their time

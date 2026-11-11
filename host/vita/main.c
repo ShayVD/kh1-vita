@@ -2095,6 +2095,23 @@ static int watchdog(SceSize args, void *argp) {
             vlog("kh1-vita: large uploads: %u ms on the game thread, %u of them (%u unchanged), %u KiB\n",
                  (kh1_gs_load_us - ld0[0]) / 1000, kh1_gs_loads - ld0[1], kh1_gs_loads_same - ld0[2],
                  (kh1_gs_load_bytes - ld0[3]) >> 10);
+            { /* stage 4 finish: the small loads on the GS worker by size (gsimage.c w_load) */
+                extern u32 kh1_gs_small_n[4], kh1_gs_small_bytes[4], kh1_gs_small_same[4], kh1_gs_small_us;
+                static u32 n0[4], b0[4], s0[4], u0;
+                u32 j, n[4], b[4], sm[4];
+                for (j = 0; j < 4; j++) {
+                    n[j] = kh1_gs_small_n[j] - n0[j];
+                    b[j] = (kh1_gs_small_bytes[j] - b0[j]) >> 10;
+                    sm[j] = kh1_gs_small_same[j] - s0[j];
+                    n0[j] = kh1_gs_small_n[j];
+                    b0[j] = kh1_gs_small_bytes[j];
+                    s0[j] = kh1_gs_small_same[j];
+                }
+                vlog("kh1-vita: small uploads on the gs worker: %u ms (1 in 8 timed); up to 1 KiB %u (%u KiB, %u unchanged), "
+                     "4 KiB %u (%u KiB, %u), 16 KiB %u (%u KiB, %u), 64 KiB %u (%u KiB, %u)\n", (kh1_gs_small_us - u0) / 1000,
+                     n[0], b[0], sm[0], n[1], b[1], sm[1], n[2], b[2], sm[2], n[3], b[3], sm[3]);
+                u0 = kh1_gs_small_us;
+            }
             { /* stage 4 finish: of them, taken as unchanged by their sample (gsimage.c ldtrust) */
                 extern int kh1_gs_ldtrust;
                 extern u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
