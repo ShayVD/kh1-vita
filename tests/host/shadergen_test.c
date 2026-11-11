@@ -1136,10 +1136,19 @@ static u32 rng = 12345;
 static u32 rnd(void) { rng = rng * 1103515245u + 12345u; return rng >> 8; }
 static f32 tex_s, tex_t;
 static void tex_rec(void *ctx, f32 s, f32 t, f32 out[4]) { (void)ctx; tex_s = s; tex_t = t; unorm4(out, cur_texel); }
+/* 0.1.1 (docs/native-plan.md "Triangles flickering on the Vita"): the Vita's GPU hands a shader its varyings and
+ * texels a few ULPs off (fp16-sized errors); a fast shader must take the same alpha test there.  These nudge every
+ * input of a run by a factor near 1 */
+static f32 nudge = 1.0f;
+static void tex_nudged(void *ctx, f32 s, f32 t, f32 out[4]) {
+    u32 c;
+    tex_rec(ctx, s, t, out);
+    for (c = 0; c < 4; c++) out[c] *= nudge;
+}
 static void fast_form(void) {
     static const u8 fmts[] = { 0, KH1_TEXFMT_RGBA8, KH1_TEXFMT_P8 };
     static const u8 pres[][3] = { { 2, 3, 0 }, { 3, 2, 0 }, { 3, 3, 1 }, { 1, 3, 2 }, { 3, 2, 1 }, { 2, 4, 0 }, { 2, 2, 0 } };
-    u32 i, j, cases = 0, maxd = 0, over2 = 0, bytes = 0, dmis = 0, dnear = 0, bad = 0, direct = 0, keep = 0;
+    u32 i, j, cases = 0, maxd = 0, over2 = 0, bytes = 0, dmis = 0, dnear = 0, bad = 0, direct = 0, keep = 0, nudged = 0, nmis = 0;
     char exact[KH1_SHADER_TEXT];
     for (i = 0; i < 3000; i++) {
         KH1ShaderKey k = key0();
@@ -1180,16 +1189,40 @@ static void fast_form(void) {
             f = run;
             exec(exact);
             e = run;
+            if (k.discard && (j & 1)) { /* AREF at the exact As: the models' usual alpha test (0x80 against 0x80) */
+                run = f;
+                run.v[KH1_SV_UA][0] = (f32)(reg8(e.v[KH1_SV_R4]) >> 24);
+                f = run;
+                exec(exact);
+                e = run;
+            }
+            if (k.discard) { /* each input a few ULPs off either way: the same discard as the exact shader's */
+                static const f32 nudges[2] = { 1.0f - 1.0f / 2048.0f, 1.0f + 1.0f / 2048.0f };
+                u32 n2;
+                for (n2 = 0; n2 < 2; n2++) {
+                    run = f;
+                    nudge = nudges[n2];
+                    run.tex = tex_nudged;
+                    for (c = 0; c < 4; c++) run.v[KH1_SV_COL][c] *= nudge;
+                    exec(text);
+                    nudged++;
+                    if (run.discarded != e.discarded && !nmis++)
+                        printf("shadergen_test: fast discard differs with inputs x %.6f: %s (As %02x AREF %02x)\n",
+                               (double)nudge, text, reg8(e.v[KH1_SV_R4]) >> 24, (u32)e.v[KH1_SV_UA][0]);
+                }
+                nudge = 1.0f;
+            }
             run = f;
             exec(text);
             f = run;
             cases++;
             if (k.tex && (tex_s != 0.25f || tex_t != 0.75f)) bad++; /* ST / Q read where the exact one reads */
             if (e.discarded != f.discarded) {
-                /* As one step either side of AREF may go the other way (the fast form floors the unrounded product) */
-                u32 as = reg8(e.v[KH1_SV_R4]) >> 24;
-                if (as + 1 >= aref && as <= aref + 1) dnear++;
-                else if (!dmis++) printf("shadergen_test: fast discard differs: %s (As %02x AREF %02x)\n", text, as, aref);
+                /* 0.1.1: none may (0.0.97 let As one step either side of AREF go the other way: on the Vita that
+                 * was whole triangles of the models dropped and back from one picture to the next) */
+                u32 as = reg8(e.v[KH1_SV_R4]) >> 24, ar = (u32)e.v[KH1_SV_UA][0];
+                if (as + 1 >= ar && as <= ar + 1) dnear++;
+                if (!dmis++) printf("shadergen_test: fast discard differs: %s (As %02x AREF %02x)\n", text, as, ar);
                 continue;
             }
             if (e.discarded) continue;
@@ -1218,9 +1251,11 @@ static void fast_form(void) {
         if (!frag(&k) || find_str(text, "direct") || !find_str(text, "fast")) bad++;
     }
     printf("shadergen_test: fast: %u cases (%u direct keys), largest byte difference %u (%u of %u bytes more than 2), "
-           "%u discards differing one step from AREF, %u otherwise\n", cases, direct, maxd, over2, bytes, dnear, dmis);
+           "%u discards differing (%u of them one step from AREF); %u runs with nudged inputs, %u of them discarding otherwise\n",
+           cases, direct, maxd, over2, bytes, dmis, dnear, nudged, nmis);
     CHECK("fast: each byte within 8 of the exact shader's (under 2 % more than 2), the same discards, the same texel",
           cases && !bad && !keep && !dmis && over2 * 50 < bytes);
+    CHECK("fast: the same discards with each input a few ULPs off (the Vita's GPU; AREF at As half the time)", nudged && !nmis);
 }
 
 int main(void) {
