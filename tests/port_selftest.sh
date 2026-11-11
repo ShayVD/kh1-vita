@@ -600,4 +600,26 @@ sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$E
 else
   echo "selftest: no $(basename "$ELF"), fscheck skipped"
 fi
+# 2026-11-11 (native-plan stage 8 "What is left"): the sound's equality test.  A sound recording holds bytes of the
+# user's disc (the driver, its waves), so none is in the repo: KH1_SNDREC=FILE[:FILE...] (the Vita's config.txt
+# sndrec=1, or tools/host/sndplay.c's SNDPLAY_REC=) replays each through the driver and the mix with every switch and
+# fails if any output differs from the plain C's; ARM NEON too when the cross gcc and qemu-arm are there.
+if [ -n "${KH1_SNDREC:-}" ] && [ -f "$ROOT/out/gen/iop_rec.c" ]; then
+  SNDCC=(-std=gnu89 -O2 -w -fno-strict-aliasing -DKH1_HOST -DKH1_IOP_REC -I"$ROOT/include" -I"$ROOT/host/include"
+         -I"$ROOT/host/port" -I"$ROOT/out/gen")
+  SNDSRC=("$ROOT/tests/host/snd_test.c" "$ROOT/host/port/iop.c" "$ROOT/host/port/spu2.c")
+  gcc "${SNDCC[@]}" -o "$W/snd_test" "${SNDSRC[@]}"
+  IFS=: read -r -a SNDRECS <<< "$KH1_SNDREC"
+  for r in "${SNDRECS[@]}"; do
+    "$W/snd_test" "$r" 0:0 7:0 127:0 127:1 > "$W/snd.log" || { cat "$W/snd.log"; exit 1; }
+    tail -n 1 "$W/snd.log"
+  done
+  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    arm-linux-gnueabihf-gcc "${SNDCC[@]}" -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -o "$W/snd_test_arm" "${SNDSRC[@]}"
+    for r in "${SNDRECS[@]}"; do
+      qemu-arm "$W/snd_test_arm" "$r" 0:0 7:0 127:0 127:1 > "$W/snd_arm.log" || { cat "$W/snd_arm.log"; exit 1; }
+      tail -n 1 "$W/snd_arm.log"
+    done
+  fi
+fi
 echo "port selftest: PASS"

@@ -380,12 +380,22 @@
  *                             when the cores are busy)
  *       sndneon=MASK          2026-11-09, spu2.c's mix passes in NEON (native-plan stage 8 step 2): bit 0 the
  *                             interpolation, bit 1 the reverb (both cores in four lanes), bit 2 the master volumes;
- *                             7 (the default) all, 0 the plain C.  The same samples either way
+ *                             2026-11-11: bit 3 the ADPCM decode in two parts, bit 4 the envelope pass (a shift for
+ *                             its division, its runs four at a time), bit 5 the reverb's memory in blocks, bit 6 the
+ *                             noise generator's quiet stretches at once; 127 (the default) all, 7 0.0.47's, 0 the
+ *                             plain C.  The same samples either way
  *       iopcb=N               2026-11-09: 1 (the default) the sound driver's callbacks (the ones it calls through
  *                             tables in its data) run as the build's C; 0 leaves them to the IOP interpreter
  *       iopcbab=1             2026-11-09: iopcb 1 and 0 by turns, a watchdog window each (an A/B in one run)
  *       sndneonab=1           2026-11-09: sndneon= and 0 by turns, each for one watchdog window (an A/B in one run;
  *                             the sound line says which one the window had)
+ *       sndneonb=MASK         2026-11-11: the mask sndneonab=1 alternates with (0 by default)
+ *       iopmem=N              2026-11-11: 1 (the default) the sound driver's fast translation (each access masked into
+ *                             the IOP's 2 MiB, narrow register hand-overs between its functions); 0 the checked one
+ *                             (reports an access outside the IOP's RAM).  The same results either way
+ *       iopmemab=1            2026-11-11: iopmem 1 and 0 by turns, a watchdog window each
+ *       sndrec=1              2026-11-11: records everything the sound driver takes from the game into
+ *                             ux0:data/kh1/sndrec.bin (tests/host/snd_test.c replays it); off by default
  *       wide=N                how the picture fills the 960 x 544 screen (docs/vita-build.md "Wide screen"): 1 (the
  *                             default) a 16:9 view, hor+ (the 3D sees more at the sides, host/port/view.c), the HUD's
  *                             gauges and command menu at the screen's edges, menus and text in the centred 4:3
@@ -438,6 +448,11 @@ extern int kh1_iop_cb;     /* iop.c: config.txt iopcb= (2026-11-09) */
 void kh1_iop_set_callbacks(int on);
 static int iop_cb_ab;      /* config.txt iopcbab=1: iopcb 1 and 0 by turns, a 2 s window each (2026-11-09) */
 static int snd_neon_ab;    /* config.txt sndneonab=1: sndneon= and 0 by turns, a 2 s window each (2026-11-09) */
+static int snd_neon_b;     /* config.txt sndneonb=MASK: sndneonab's other mask (0 by default; 2026-11-11) */
+extern int kh1_iop_mem_fast; /* iop.c: config.txt iopmem= (2026-11-11) */
+static int iop_mem_ab;     /* config.txt iopmemab=1: iopmem 1 and 0 by turns, a 2 s window each (2026-11-11) */
+extern int kh1_vita_snd_rec; /* audio.c: config.txt sndrec=1 (2026-11-11) */
+u32 kh1_vita_snd_rec_flush(void);
 int kh1_spu2_voices_on(void);
 #include "platform/ovl.h"
 #include "present.h"
@@ -924,12 +939,13 @@ static int watchdog(SceSize args, void *argp) {
             static u32 snd_lock0, snd_drain0, snd_dins0;
             vlog("kh1-vita: sound: %u ms ticking, %u ms mixing, %u buffers played (%u short), %u frames queued, %u ticks, "
                  "%u IOP instructions (%u interpreted), %d voices on, %u RPCs (%u FIFO full), sndneon=%d; "
-                 "ticking: %u ms waiting for the lock, %u ms in the queued sends (%u IOP instructions), iopcb=%d\n",
+                 "ticking: %u ms waiting for the lock, %u ms in the queued sends (%u IOP instructions), iopcb=%d, "
+                 "iopmem=%d\n",
                  (kh1_vita_snd_tick_us - snd_tick_us0) / 1000,
                  (kh1_vita_snd_us - snd_us0) / 1000, kh1_vita_snd_bufs - snd_bufs0, kh1_vita_snd_under - snd_under0,
                  kh1_vita_snd_queued, kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_iop_interp - snd_interp0,
                  kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full, kh1_spu2_neon, (kh1_snd_lock_us - snd_lock0) / 1000,
-                 (kh1_snd_drain_us - snd_drain0) / 1000, kh1_snd_drain_insns - snd_dins0, kh1_iop_cb);
+                 (kh1_snd_drain_us - snd_drain0) / 1000, kh1_snd_drain_insns - snd_dins0, kh1_iop_cb, kh1_iop_mem_fast);
             snd_interp0 = kh1_iop_interp;
             snd_lock0 = kh1_snd_lock_us;
             snd_drain0 = kh1_snd_drain_us;
@@ -941,9 +957,23 @@ static int watchdog(SceSize args, void *argp) {
                 kh1_snd_lock_driver(0);
             }
             if (snd_neon_ab) { /* config.txt sndneonab=1: the next window with the other form (an A/B in one run) */
-                static int on_mask;
-                if (kh1_spu2_neon) on_mask = kh1_spu2_neon, kh1_spu2_neon = 0;
-                else kh1_spu2_neon = on_mask ? on_mask : 7;
+                static int on_mask = -1;
+                if (on_mask < 0) on_mask = kh1_spu2_neon;
+                kh1_spu2_neon = kh1_spu2_neon == on_mask ? snd_neon_b : on_mask; /* sndneonb= (0 by default) */
+            }
+            if (iop_mem_ab) { /* config.txt iopmemab=1: the checked and the fast translated driver by turns */
+                extern void kh1_snd_lock_driver(int on);
+                kh1_snd_lock_driver(1);
+                kh1_iop_mem_fast = !kh1_iop_mem_fast;
+                kh1_snd_lock_driver(0);
+            }
+            if (kh1_vita_snd_rec) {
+                extern void kh1_snd_lock_driver(int on);
+                u32 n;
+                kh1_snd_lock_driver(1);
+                n = kh1_vita_snd_rec_flush();
+                kh1_snd_lock_driver(0);
+                vlog("kh1-vita: sound: %u KiB recorded (sndrec=1)\n", n >> 10);
             }
             snd_us0 = kh1_vita_snd_us;
             snd_tick_us0 = kh1_vita_snd_tick_us;
@@ -2570,6 +2600,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "sndprio") == 0) kh1_vita_snd_prio = atoi(v);
     else if (strcmp(line, "sndneon") == 0) kh1_spu2_neon = (int)strtol(v, 0, 0); /* 2026-11-09: spu2.c's NEON passes */
     else if (strcmp(line, "sndneonab") == 0) snd_neon_ab = atoi(v);
+    else if (strcmp(line, "sndneonb") == 0) snd_neon_b = (int)strtol(v, 0, 0); /* 2026-11-11: sndneonab's other mask */
+    else if (strcmp(line, "iopmem") == 0) kh1_iop_mem_fast = atoi(v); /* 2026-11-11: iop.c's fast translated driver */
+    else if (strcmp(line, "iopmemab") == 0) iop_mem_ab = atoi(v);
+    else if (strcmp(line, "sndrec") == 0) kh1_vita_snd_rec = atoi(v); /* 2026-11-11: audio.c's sound recording */
     else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);

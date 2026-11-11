@@ -7,6 +7,7 @@
  *   out/host/sndplay LIBSSL.IRX out.wav SECONDS music097.bgm wave0099.wd   # a sequence and its wave bank
  *   out/host/sndplay LIBSSL.IRX out.wav SECONDS music100.dat               # a music .dat (both chunks)
  *   out/host/sndplay LIBSSL.IRX out.wav SECONDS se000.dat ID [ID...]       # system SEs from the boot bank, 1 s apart
+ * SNDPLAY_REC=FILE also writes a sound recording of the run (host/port/iop.c's kh1_iop_rec) for tests/host/snd_test.c.
  * LIBSD.IRX beside LIBSSL.IRX (any case) gives the reverb its presets (host/port/spu2.c).
  */
 #include <stdio.h>
@@ -44,6 +45,10 @@ static u8 *load(const char *path, u32 *size) {
     *size = (u32)n;
     return b;
 }
+
+static FILE *rec_file;
+extern void (*kh1_iop_rec_write)(const void *p, u32 n);
+static void rec_write(const void *p, u32 n) { fwrite(p, 1, n, rec_file); }
 
 static void q(s32 a, s32 b, s32 c, s32 d, s32 e, s32 f, s32 g, s32 h) {
     s32 *r = queue[nq++];
@@ -141,6 +146,11 @@ int main(int argc, char **argv) {
     }
     irx = load(argv[1], &irx_size);
     secs = atof(argv[3]);
+    if (getenv("SNDPLAY_REC")) { /* 2026-11-11: a sound recording for tests/host/snd_test.c (host/port/iop.c) */
+        rec_file = fopen(getenv("SNDPLAY_REC"), "wb");
+        if (!rec_file) { perror(getenv("SNDPLAY_REC")); return 1; }
+        kh1_iop_rec_write = rec_write;
+    }
     kh1_spu2_reset();
     {
         char sd[1024];
@@ -219,6 +229,7 @@ int main(int argc, char **argv) {
     }
     wav_header();
     fclose(wav);
+    if (rec_file) fclose(rec_file);
     if (getenv("SNDPLAY_DUMP")) { void kh1_spu2_dump(void); kh1_spu2_dump(); }
     printf("sndplay: %u ms of sound, %u IOP instructions, %d voices on at the end\n", wav_bytes / 192, kh1_iop_insns,
            kh1_spu2_voices_on());

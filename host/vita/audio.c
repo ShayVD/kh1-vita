@@ -19,6 +19,7 @@
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/cpu.h>
+#include <psp2/io/fcntl.h>
 #include <string.h>
 #include "common.h"
 #include "../../third_party/vita-port-kit/vita/runtime/audioout/vpk_audio_out.h"
@@ -193,11 +194,50 @@ static void start_output(void) {
              kh1_vita_snd_prio, LEAD * 1000 / 48000);
 }
 
+/* 2026-11-11: config.txt sndrec=1, a sound recording of the run (host/port/iop.c's kh1_iop_rec: everything the driver
+ * takes from the game, for tests/host/snd_test.c) into ux0:data/kh1/sndrec.bin.  Written under the sound lock by the
+ * game thread and the tick thread through a buffer, flushed when it fills and every watchdog window
+ * (kh1_vita_snd_rec_flush).  Off by default: it adds file writes to the sound's threads. */
+int kh1_vita_snd_rec;
+static SceUID rec_fd = -1;
+static u8 rec_buf[256 * 1024];
+static u32 rec_n, rec_total;
+extern void (*kh1_iop_rec_write)(const void *p, u32 n);
+
+static void rec_flush(void) {
+    if (rec_n && rec_fd >= 0) sceIoWrite(rec_fd, rec_buf, rec_n);
+    rec_n = 0;
+}
+static void rec_write(const void *p, u32 n) {
+    const u8 *b = (const u8 *)p;
+    rec_total += n;
+    while (n) {
+        u32 k = sizeof rec_buf - rec_n;
+        if (k > n) k = n;
+        memcpy(rec_buf + rec_n, b, k);
+        rec_n += k;
+        b += k;
+        n -= k;
+        if (rec_n == sizeof rec_buf) rec_flush();
+    }
+}
+/* the watchdog (main.c), under the sound lock: what the window recorded, onto the card; the bytes so far */
+u32 kh1_vita_snd_rec_flush(void) {
+    rec_flush();
+    return rec_total;
+}
+
 /* from main(), before the game runs: the lock, and the output started when snd.c starts the driver */
 void kh1_vita_audio_init(void) {
     if (!kh1_vita_snd) {
         vlog("kh1-vita: sound: off (config.txt snd=0)\n");
         return;
+    }
+    if (kh1_vita_snd_rec) {
+        rec_fd = sceIoOpen("ux0:data/kh1/sndrec.bin", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+        if (rec_fd >= 0) kh1_iop_rec_write = rec_write;
+        vlog("kh1-vita: sound: recording the driver's input to ux0:data/kh1/sndrec.bin (sndrec=1)%s\n",
+             rec_fd >= 0 ? "" : ": cannot open it");
     }
     sceKernelCreateLwMutex(&snd_mutex, "kh1_snd", 0, 0, 0);
     kh1_snd_set_lock(snd_lock, snd_unlock);
