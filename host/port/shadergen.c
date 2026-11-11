@@ -301,9 +301,26 @@ static u32 frag_fast(const KH1ShaderKey *k, Gen *g) {
         st(g, "r6.xyz", F_MUL, "u_b.yzw", "0.00392156862745098", 0);
         st(g, "r4.xyz", F_LERP, "r6.xyz", "r4.xyz", "r5.xxx");
     }
-    if (k->discard) { /* As in the GS's units, floored once (an exact product lands on its integer) */
+    if (k->discard) {
+        /* 0.1.1: As exactly as the GS makes it, from At and Av each rounded to its byte (the exact form's steps, on
+         * .w alone).  0.0.97 floored the unrounded product with 0.001 of a step to spare: the models' usual test is
+         * As against an AREF equal to it (0x80 against 0x80), and the Vita's GPU hands the shader its colour and
+         * texel a few ULPs off, so As came out 0x7F there for whole triangles, and which ones changed with the camera
+         * from one picture to the next (the Dive's pedestals, Destiny Islands' boats; docs/native-plan.md "Triangles
+         * flickering on the Vita").  The rounding takes errors up to half a step */
         const char *a = "r5.w";
-        st(g, a, F_ROUND, "r4.w", "255.0", "0.001");
+        st(g, "r3.x", F_ROUND, "r0.w", "255.0", "0.5"); /* Av */
+        if (!k->tex || !k->tcc) st(g, a, F_MOV, "r3.x", 0, 0);
+        else {
+            st(g, "r3.y", F_ROUND, "r2.w", "255.0", "0.5"); /* At */
+            if ((k->tfx & 3) == KH1_TFX_MODULATE) {
+                st(g, a, F_FLOORMUL3, "r3.y", "r3.x", "0.0078125");
+                st(g, a, F_MIN, a, "255.0", 0);
+            } else if ((k->tfx & 3) == KH1_TFX_HIGHLIGHT) {
+                st(g, a, F_ADD, "r3.y", "r3.x", 0);
+                st(g, a, F_MIN, a, "255.0", 0);
+            } else st(g, a, F_MOV, "r3.y", 0, 0);
+        }
         switch (k->atst & 7) {
         case KH1_ATST_NEVER: st(g, "r5.z", F_MOV, "0.0", 0, 0); break;
         case KH1_ATST_ALWAYS: st(g, "r5.z", F_MOV, "1.0", 0, 0); break;
