@@ -496,6 +496,10 @@ static void host_clock_report(void) {
         {
             extern int kh1_gsmem_clutsrc;
             extern u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
+            extern int kh1_gsmem_texmulti;
+            extern u32 kh1_gsmem_src_multi;
+            printf("kh1-host: texmulti=%d: %u texture lookups by a key over several bindings\n", kh1_gsmem_texmulti,
+                   kh1_gsmem_src_multi);
             printf("kh1-host: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the same (nothing "
                    "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
                    kh1_gsmem_clutsrc_bad);
@@ -1077,6 +1081,10 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
+        if (getenv("KH1_HOST_TEXMULTI")) { /* stage 4 finish: config texmulti= (gsmem.c) */
+            extern int kh1_gsmem_texmulti;
+            kh1_gsmem_texmulti = atoi(getenv("KH1_HOST_TEXMULTI"));
+        }
         if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));

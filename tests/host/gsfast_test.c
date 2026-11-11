@@ -430,7 +430,9 @@ static void src_test_one(void) {
     static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };
     static u32 raw[3][64 * 1024], ta[128 * 128], tb[128 * 128];
     u32 run, op, b0 = kh1_gsmem_src_binds, st0 = kh1_gsmem_src_stored, rp0 = kh1_gsmem_src_repeats, tex_seen = 0;
-    u32 chk_seen = 0, bad = 0, view_seen = 0, sprites_drawn = 0;
+    u32 chk_seen = 0, bad = 0, view_seen = 0, sprites_drawn = 0, multi_seen = 0, keybad = 0, kt_n = 0;
+    static u32 kt[256][6];
+    extern u32 kh1_gsmem_src_multi;
     for (run = 0; run < 12; run++) {
         u32 hv[3][300], k, sl[3][7], cs[300];
         for (k = 0; k < 3; k++) { /* psm, bp, bw, x, y, w, h: slots 0 and 1 share pages in most runs */
@@ -442,6 +444,7 @@ static void src_test_one(void) {
         for (k = 0; k < 3; k++) {
             u32 j, n, cur[40], next = 40;
             rs = run * 7368787u + 11;
+            kt_n = 0; /* (stage 4 finish: keys are this run's: a buffer given again may bring other bytes) */
             kh1_gsmem_texsrc = (int)k;
             kh1_gsmem_reset();
             kh1_gsmem_fast(1);
@@ -474,7 +477,7 @@ static void src_test_one(void) {
                 else if (c < 13) { /* new bytes for its next upload: a new source (the old one stays as it was) */
                     u32 f = next < 192 ? next++ : 40 + R() % 152, g = R() % nb;
                     if (k && f >= 40 && next >= 192) /* (a buffer given again: what waits in it stored first) */
-                        kh1_gsmem_src_forget(sp_pool[f], sizeof sp_pool[f], 0);
+                        kh1_gsmem_src_forget(sp_pool[f], sizeof sp_pool[f], 0), kt_n = 0;
                     if (f != cur[j]) {
                         memcpy(sp_pool[f], sp_pool[cur[j]], sizeof sp_pool[f]);
                         cur[j] = f;
@@ -511,13 +514,32 @@ static void src_test_one(void) {
                     static const u32 vp[3] = { KH1_PSMCT32, KH1_PSMT8, KH1_PSMT4 };
                     u32 key[3], vpsm = vp[R() % 3], tw = 3 + R() % 4, th = 3 + R() % 4, vbw = q[2] >> (R() % 2);
                     u32 vlo = q[1] | (vbw ? vbw : 1) << 14 | vpsm << 20 | tw << 26 | (th & 3) << 30, vhi = th >> 2, src = 0;
-                    if (kh1_gsmem_tex_src(vlo, vhi, key) && !kh1_gsmem_tex_src_read(vlo, vhi, ta)) {
+                    u32 m0 = kh1_gsmem_src_multi, kind = kh1_gsmem_tex_src(vlo, vhi, key);
+                    if (kind && !kh1_gsmem_tex_src_read(vlo, vhi, ta)) {
                         src = 1;
                         if (k == 1) view_seen++;
+                        if (k == 1 && kh1_gsmem_src_multi != m0) multi_seen++;
                     }
                     memset(tb, 0, sizeof tb);
                     if (!kh1_gsmem_read_rect(vpsm, q[1], vbw ? vbw : 1, 0, 0, 1u << tw, 1u << th, tb, 1u << tw)) {
+                        u32 th0 = 2166136261u, e;
                         for (n = 0; n < (1u << tw << th); n++) h = (h ^ tb[n]) * 16777619u;
+                        for (n = 0; n < (1u << tw << th); n++) th0 = (th0 ^ tb[n]) * 16777619u;
+                        /* stage 4 finish: a source key (a view's, one binding or several) names the texels: the same key
+                         * with the same TEX0 again must give the same ones (the cache answers from it) */
+                        for (e = 0; kind && e < kt_n; e++)
+                            if (kt[e][0] == key[0] && kt[e][1] == key[1] && kt[e][2] == key[2] && kt[e][3] == vlo &&
+                                kt[e][4] == vhi) {
+                                if (kt[e][5] != th0 && keybad++ < 4)
+                                    printf("gsfast_test: texsrc %u: run %u op %u: TEX0 %08x %08x: a source key named other texels\n",
+                                           k, run, op, vlo, vhi);
+                                break;
+                            }
+                        if (kind && e == kt_n && kt_n < 256) {
+                            kt[kt_n][0] = key[0]; kt[kt_n][1] = key[1]; kt[kt_n][2] = key[2];
+                            kt[kt_n][3] = vlo; kt[kt_n][4] = vhi; kt[kt_n][5] = th0;
+                            kt_n++;
+                        }
                         if (src && memcmp(ta, tb, (1u << tw << th) * 4)) {
                             if (bad++ < 4) printf("gsfast_test: texsrc %u: run %u op %u: view TEX0 %08x %08x: the source's texels differ from GS memory's\n", k, run, op, vlo, vhi);
                         }
@@ -582,6 +604,8 @@ static void src_test_one(void) {
     CHECK("texsrc: and stored from their source when read", kh1_gsmem_src_stored - st0 > 500);
     CHECK("texsrc: textures were a binding", tex_seen > 20 && chk_seen > 20);
     if (kh1_gsmem_snapsrc == 1) CHECK("texsrc: other PSMs' views were decoded from a source", view_seen > 8);
+    CHECK("texsrc: a source key never named other texels", keybad == 0);
+    printf("gsfast_test: texmulti: %u views over several bindings\n", multi_seen);
     CHECK("texsrc: sprites drawn over waiting blocks", sprites_drawn > 20);
     printf("gsfast_test: texsrc: %u views decoded from a source, %u sprites drawn\n", view_seen, sprites_drawn);
     printf("gsfast_test: texsrc: %u uploads bound (%u the same again), %u blocks stored from a source, %u / %u textures "
@@ -589,10 +613,57 @@ static void src_test_one(void) {
            tex_seen, chk_seen);
 }
 
+/* stage 4 finish (gsmem.c texmulti): a CT32 texture 64 x 64 over two uploads of 64 x 32 (a page each), so over two
+ * bindings: keyed as one (kh1_gsmem_tex_src 2) only while every block waits, its texels as GS memory then reads them,
+ * the same key for the same sources again, another key when a half comes from another source or when the bindings'
+ * order leaves other blocks in each */
+static void multi_test(void) {
+    extern int kh1_gsmem_texmulti;
+    extern u32 kh1_gsmem_src_multi;
+    static u32 ta[64 * 64], tb[64 * 64];
+    const u32 bp = 0x1000, lo = bp | 1u << 14 | KH1_PSMCT32 << 20 | 6u << 26 | (6u & 3) << 30, hi = 6u >> 2;
+    u32 k1[3], k2[3], k3[3], k4[3], m0, n;
+    kh1_gsmem_texsrc = 1;
+    kh1_gsmem_snapsrc = 1;
+    kh1_gsmem_texmulti = 1;
+    kh1_gsmem_reset();
+    kh1_gsmem_fast(1);
+    for (n = 0; n < 4 * 32 * 64 * 4; n++) sp_pool[n / (32 * 64 * 4)][n % (32 * 64 * 4)] ^= (u8)(n * 7 + 1);
+#define HALVES(a, b) (up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[a], 64 * 32 * 4), \
+                      up_m(KH1_PSMCT32, bp, 1, 0, 32, 64, 32, sp_pool[b], 64 * 32 * 4))
+    HALVES(0, 1);
+    m0 = kh1_gsmem_src_multi;
+    CHECK("texmulti: a texture over two bindings keyed", kh1_gsmem_tex_src(lo, hi, k1) == 2 && kh1_gsmem_src_multi == m0 + 1);
+    CHECK("texmulti: read from its sources", kh1_gsmem_tex_src_read(lo, hi, ta) == 0);
+    kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64);
+    CHECK("texmulti: its texels as GS memory's", memcmp(ta, tb, sizeof ta) == 0);
+    CHECK("texmulti: not keyed once its blocks were stored", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    HALVES(0, 1);
+    CHECK("texmulti: the same sources again, the same key", kh1_gsmem_tex_src(lo, hi, k2) == 2 && !memcmp(k1, k2, sizeof k1));
+    HALVES(2, 1);
+    CHECK("texmulti: another source for a half, another key", kh1_gsmem_tex_src(lo, hi, k3) == 2 && memcmp(k1, k3, sizeof k1));
+    up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, sp_pool[3], 64 * 64 * 4); /* the whole, then the top half again */
+    up_m(KH1_PSMCT32, bp, 1, 0, 0, 64, 32, sp_pool[0], 64 * 32 * 4);
+    CHECK("texmulti: an upload's blocks under another, keyed by what is left", kh1_gsmem_tex_src(lo, hi, k4) == 2 &&
+          memcmp(k4, k1, sizeof k1) && memcmp(k4, k3, sizeof k1));
+    CHECK("texmulti: and read as GS memory then reads it", kh1_gsmem_tex_src_read(lo, hi, ta) == 0 &&
+          (kh1_gsmem_read_rect(KH1_PSMCT32, bp, 1, 0, 0, 64, 64, tb, 64), !memcmp(ta, tb, sizeof ta)));
+    kh1_gsmem_texmulti = 0;
+    HALVES(0, 1);
+    CHECK("texmulti=0: not keyed", kh1_gsmem_tex_src(lo, hi, k2) == 0);
+    kh1_gsmem_texmulti = 1;
+#undef HALVES
+}
+
 int main(int argc, char **argv) {
     u32 it, h0, h1, drawn = 0, x, y, hits = 0;
     KH1GsMemStats s0, s1;
     static u32 rect[256 * 256];
+    if (argc > 1 && argv[1][0] == 'm') { /* stage 4 finish: the texture over two bindings only */
+        multi_test();
+        printf("gsfast_test: %s (multi: a texture over two bindings)\n", fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
     if (argc > 1 && argv[1][0] == 'l' && argv[1][1] == 'z') { /* 2026-11-07: kblazy only, with a small kept pool */
         lz_test(1);
         src_test();
@@ -890,6 +961,7 @@ int main(int argc, char **argv) {
     }
     lz_test(0);
     src_test();
+    multi_test();
     /* tex_scan's memo: a write into the texture's pages, or a draw into them, is seen at once */
     kh1_gsmem_reset();
     {

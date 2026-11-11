@@ -316,6 +316,9 @@
  *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
  *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
  *                             in 0.0.98-0.0.984; slower on the Vita: the frame copy stores those blocks every frame)
+ *       texmulti=0            stage 4 finish: a texture whose blocks all wait in sources but over more than one binding
+ *                             is found by its blocks' signature, which stores and hashes them (as before); 1, the
+ *                             default: it is keyed by its blocks' bindings and places, as a view of one binding is
  *       clutsrc=0             stage 4 finish: a CLUT load stores the blocks it reads that still wait in a source (as
  *                             before); 1, the default: it compares its kept entries' words with those blocks decoded
  *                             from the source, storing nothing when they are the same; 2: check mode
@@ -1824,6 +1827,14 @@ static int watchdog(SceSize args, void *argp) {
                                 vlog("kh1-vita: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the "
                                      "same (nothing stored); check: %u blocks differ\n", kh1_gsmem_clutsrc,
                                      kh1_gsmem_clutsrc_n - q0, kh1_gsmem_clutsrc_same - q1, kh1_gsmem_clutsrc_bad - q2);
+                                {
+                                    extern int kh1_gsmem_texmulti;
+                                    extern u32 kh1_gsmem_src_multi;
+                                    static u32 m0;
+                                    vlog("kh1-vita: texmulti=%d: %u texture lookups by a key over several bindings\n",
+                                         kh1_gsmem_texmulti, kh1_gsmem_src_multi - m0);
+                                    m0 = kh1_gsmem_src_multi;
+                                }
                                 q0 = kh1_gsmem_clutsrc_n;
                                 q1 = kh1_gsmem_clutsrc_same;
                                 q2 = kh1_gsmem_clutsrc_bad;
@@ -2475,6 +2486,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
+    else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
