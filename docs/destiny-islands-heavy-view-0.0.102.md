@@ -26,3 +26,28 @@ Visual correctness still requires user confirmation. Two more stationary
 captures are needed for the planned three-repeat baseline. Subsequent feature
 comparisons must use this executable with one option changed per run. GPU
 duration and resolution sensitivity remain separate diagnostic experiments.
+
+## Baseline repetitions
+
+The user confirmed the same stationary heavy view before two further
+31-second waits. Each log was fetched once after its wait. Fifteen complete
+watchdog intervals were selected from each snapshot, using the preceding
+report as the cumulative picture/time boundary:
+
+| Capture | Watchdog interval (ms) | Pictures | Pictures/s | Recording (ms) | Submission (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| repeat2.log | 317604–347652 | 409 | 13.612 | 12497 | 14473 |
+| repeat3.log | 371691–401739 | 408 | 13.578 | 12519 | 14490 |
+
+Files are under build/hw/3d-heavy-0.0.102/. The two repetitions differ by
+approximately 0.25% in picture rate. Their recording cost is about 30.6 ms per
+picture and submission about 35.4–35.5 ms per picture. The earlier first
+capture was slower, so it must not be treated as an exact same-workload A/B.
+These are steady-window averages; the watchdog does not provide per-picture
+p95/p99 latency.
+
+Next: compare primbulk=0 against primbulk=1 on the same executable, save,
+camera and warm cache. Restarting is needed for configuration changes; the
+user must return to the agreed view before acquisition. Preserve the existing
+configuration and change only this key. Measure another on-condition afterward
+to detect drift. Do not attribute the whole merge's effect to primbulk.
