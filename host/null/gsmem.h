@@ -116,6 +116,21 @@ int kh1_gsmem_src_note(const void *src, u32 bytes);
 void kh1_gsmem_src_after(const void *src, u32 bytes);
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
+/* stage 4 part 2 (docs/native-plan.md).  kh1_gsmem_src_tag: set around kh1_gsmem_image_src by a caller whose source
+ * buffer is reused (gsimage.c's kept copies: their generation), part of the binding's identity and the texture cache's
+ * key.  kh1_gsmem_src_forget: the bindings with a source in [src, src + bytes) given up (their waiting blocks stored
+ * first); free_it: the buffer freed once no frame copy's note points into it.  Config snapsrc= (host
+ * KH1_HOST_SNAPSRC): 1, the default: the frame copy (kh1_gsmem_snap_take) leaves blocks waiting in their source and
+ * notes where they are, its readers decode them when they reach them; 0 stores them first (as before); 2 check mode.
+ * Counts: notes left at takes (summed), blocks stored at a take for their age, notes decoded by readers, check mode's
+ * blocks and differences, bindings forgotten, buffers freed */
+extern u32 kh1_gsmem_src_tag;
+extern int kh1_gsmem_snapsrc;
+extern u32 kh1_gsmem_snp_left, kh1_gsmem_snp_aged, kh1_gsmem_snp_put, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad;
+extern u32 kh1_gsmem_snp_big; /* large uploads' blocks stored at a frame copy (snapsrc=1; 3 notes them) */
+extern u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn, kh1_gsmem_snp_takes; /* (undrawn: the same binding again over pages a draw
+                                                                             * marked, the marks cleared as a same-bytes store) */
+void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it);
 extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the
  * Vita's target uploads (host/vita/gxm.c) take the words an upload wrote, whatever its PSM */

@@ -133,36 +133,58 @@ int main(void) {
      * 128 x 128 (64 KiB, LOAD_HERE) loaded again and again, each time its bytes the same, one byte changed, or back
      * again, with pixel writes into the rectangles between (the kept bytes no longer GS memory's), more rectangles
      * than load_big keeps; GS memory after each against the bytes loaded */
+    /* stage 4 part 2: under ldsrc 1 / 0 with texsrc 1, 2 and 0 (bound to the kept copy, the old path, check mode), the
+     * frame copy taken at each check and read back (kh1_gsmem_snap_read_rect: its notes decoded) as GS memory is */
     {
         static u8 src[12][0x10000];
-        u32 it, r, rs = 147, bad = 0;
+        static u32 row[128];
+        static const int modes[5][2] = { { 1, 1 }, { 0, 1 }, { 1, 2 }, { 1, 0 }, { 1, 1 } };
+        extern int kh1_gs_ldsrc;
+        extern u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+        u32 it, r, rs = 147, bad = 0, sbad = 0, m, ld0 = kh1_gs_ld_src, dr0 = kh1_gs_ld_drops;
         CHECK("the queue starts", kh1_gsq_start(1u << 20) == 0);
         for (r = 0; r < 12; r++)
             for (x = 0; x < 0x10000; x++) src[r][x] = (u8)(pat(x, r, 0x147) >> 3);
-        for (it = 0; it < 400; it++) {
-            u32 k, bp;
-            rs = rs * 1103515245u + 12345u;
-            r = it < 24 ? it % 12 : (rs >> 16) % (it & 64 ? 12 : 4);
-            bp = 0x1000 + r * 0x100; /* 128 x 128 CT32 = 0x100 blocks */
-            k = rs >> 8 & 7;
-            if (k == 0) src[r][(rs >> 4) & 0xFFFF] ^= 0x40; /* a byte changed */
-            if (k == 1) kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 2, rs >> 5 & 127, rs >> 12 & 127, rs);
-            PlatGsSetDefLoadImage(lpk, (short)bp, 2, KH1_PSMCT32, 0, 0, 128, 128);
-            PlatGsExecLoadImage(lpk, src[r]);
-            if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10; /* changed after the call: the copy was taken */
-            if (it % 7 == 0 || k == 2) {
-                kh1_gsq_sync();
-                for (y = 0; y < 128; y += 3)
-                    for (x = 0; x < 128; x += 1) {
-                        u32 o = (y * 128 + x) * 4, v = src[r][o] | src[r][o + 1] << 8 | src[r][o + 2] << 16 | (u32)src[r][o + 3] << 24;
-                        if (k == 2 && o <= ((rs >> 4) & 0xFFFF) && ((rs >> 4) & 0xFFFF) < o + 4) v ^= 0x10u << ((rs >> 4) & 3) * 8;
-                        bad += kh1_gsmem_read_pixel(KH1_PSMCT32, bp, 2, x, y) != v;
+        for (m = 0; m < 5; m++) {
+            kh1_gsq_sync();
+            kh1_gs_ldsrc = modes[m][0];
+            kh1_gsmem_texsrc = modes[m][1];
+            for (it = 0; it < 400; it++) {
+                u32 k, bp;
+                rs = rs * 1103515245u + 12345u;
+                r = it < 24 ? it % 12 : (rs >> 16) % (it & 64 ? 12 : 4);
+                bp = 0x1000 + r * 0x100; /* 128 x 128 CT32 = 0x100 blocks */
+                k = rs >> 8 & 7;
+                if (k == 0) src[r][(rs >> 4) & 0xFFFF] ^= 0x40; /* a byte changed */
+                if (k == 1) kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 2, rs >> 5 & 127, rs >> 12 & 127, rs);
+                PlatGsSetDefLoadImage(lpk, (short)bp, 2, KH1_PSMCT32, 0, 0, 128, 128);
+                PlatGsExecLoadImage(lpk, src[r]);
+                if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10; /* changed after the call: the copy was taken */
+                if (it % 7 == 0 || k == 2) {
+                    u32 snap = it % 2;
+                    kh1_gsq_sync();
+                    if (snap) kh1_gsmem_snap_take(); /* (the frame copy first: its notes, then GS memory's reads) */
+                    for (y = 0; y < 128; y += 3) {
+                        if (snap) kh1_gsmem_snap_read_rect(KH1_PSMCT32, bp, 2, 0, y, 128, 1, row, 128);
+                        for (x = 0; x < 128; x += 1) {
+                            u32 o = (y * 128 + x) * 4, v = src[r][o] | src[r][o + 1] << 8 | src[r][o + 2] << 16 | (u32)src[r][o + 3] << 24;
+                            if (k == 2 && o <= ((rs >> 4) & 0xFFFF) && ((rs >> 4) & 0xFFFF) < o + 4) v ^= 0x10u << ((rs >> 4) & 3) * 8;
+                            if (snap) sbad += row[x] != v;
+                            bad += kh1_gsmem_read_pixel(KH1_PSMCT32, bp, 2, x, y) != v;
+                        }
                     }
-                if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10;
+                    if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10;
+                }
             }
         }
         kh1_gsq_sync();
         CHECK("the large uploads on the worker: GS memory as the bytes loaded", bad == 0);
+        CHECK("the large uploads on the worker: the frame copy as the bytes loaded", sbad == 0);
+        CHECK("ldsrc: large uploads bound to their kept copy", kh1_gs_ld_src - ld0 > 100);
+        CHECK("ldsrc: kept copies replaced, not overwritten", kh1_gs_ld_drops - dr0 > 20);
+        CHECK("ldsrc: replaced copies freed", kh1_gsmem_src_freed > 20);
+        printf("gsimage_test: ldsrc: %u large uploads bound, %u copies replaced, %u freed, %u frame copy notes decoded\n",
+               kh1_gs_ld_src - ld0, kh1_gs_ld_drops - dr0, kh1_gsmem_src_freed, kh1_gsmem_snp_put);
     }
 
     /* without KH1_HOST_TRACE >= 2 the model is not fed: a load does nothing */

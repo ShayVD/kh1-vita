@@ -86,12 +86,44 @@ static u32 psm_size(u32 psm) {
     }
 }
 
+/* Stage 4 part 2 (docs/native-plan.md; config ldsrc=, host KH1_HOST_LDSRC): a large upload's kept copy (load_big's
+ * big[k].copy) is the upload's source as gifref's blocks are the game's own: with texsrc=1 the worker binds the
+ * upload to it (gsmem.c kh1_gsmem_image_src, tagged with the copy's generation), so the same bytes again change
+ * nothing and GS memory gets them only when something reads it.  For that a copy is never overwritten while a binding
+ * may wait in it: new bytes go into a new buffer and the old one goes to the worker (w_big_drop: its waiting blocks
+ * stored, then freed once no frame copy points into it).  ldsrc=0 is the path before (kept blocks, biggen) and
+ * the default after 0.0.984: on the Vita the binding cost more than it saved (the frame copy stores these blocks every
+ * frame, since the GPU thread's target uploads read them; docs/native-plan.md, stage 4 part 2).  With texsrc=2 the
+ * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
+int kh1_gs_ldsrc = 0;
+u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+
 /* the upload itself: BITBLTBUF's upper word bb, TRXPOS and TRXREG, then the bytes; 1 when the bytes were
- * the same as the last time and nothing was stored */
-static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, const u8 *s, u32 bytes) {
+ * the same as the last time and nothing was stored.  tag: nonzero when s is a kept copy that is never overwritten
+ * (bound to it with texsrc, the tag its generation) */
+static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, const u8 *s, u32 bytes, u32 tag) {
     u32 done = 0, buf[64];
+    int note = 0;
     kh1_gsmem_trxdir(0, 0, bb, pos_lo, pos_hi, reg_lo, reg_hi);
-    if (kh1_gsmem_image_same(s, bytes)) return 1; /* session 137: the title menus' every-frame uploads */
+    if (tag && kh1_gsmem_texsrc == 1) {
+        int r;
+        kh1_gsmem_src_tag = tag;
+        r = kh1_gsmem_image_src(s, bytes);
+        kh1_gsmem_src_tag = 0;
+        if (r) {
+            kh1_gs_ld_src++;
+            return 0;
+        }
+    }
+    if (tag && kh1_gsmem_texsrc == 2) note = kh1_gsmem_src_note(s, bytes);
+    if (kh1_gsmem_image_same(s, bytes)) { /* session 137: the title menus' every-frame uploads */
+        if (note) {
+            kh1_gsmem_src_tag = tag;
+            kh1_gsmem_src_after(s, bytes);
+            kh1_gsmem_src_tag = 0;
+        }
+        return 1;
+    }
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     /* session 148: a word-aligned source's whole words in one piece (the worker's copies in the ring are), so the
      * T8 / CT32 block paths (gsmem.c band_*) see whole bands of rows; the tail as before */
@@ -112,6 +144,11 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
         done += k;
     }
     kh1_gsmem_image_kept(s, bytes);
+    if (note) {
+        kh1_gsmem_src_tag = tag;
+        kh1_gsmem_src_after(s, bytes);
+        kh1_gsmem_src_tag = 0;
+    }
     return 0;
 }
 
@@ -120,7 +157,7 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
 
 static void w_load(const u32 *a, const u32 *d, u32 nqw) {
     (void)nqw;
-    (void)load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5]);
+    (void)load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5], 0);
 }
 
 /* session 147: the game thread's large uploads below (on kh1_vu1_clock, the Vita's watchdog): their time
@@ -134,15 +171,25 @@ u32 kh1_gs_load_us, kh1_gs_loads, kh1_gs_loads_same, kh1_gs_load_bytes;
  * (gsmem.c kh1_gsmem_image_gen); new bytes are copied in after a sync (no op still reads the copy), with a new
  * generation, and the worker uploads them from the copy.  The worker's work is in order with the sends as before. */
 #define BIG_KEPT 8
-static struct { u32 k[5], bytes, gen, use, pos, keyed; u8 *copy; } big[BIG_KEPT];
+static struct { u32 k[5], bytes, gen, use, pos, keyed, own; u8 *copy; } big[BIG_KEPT]; /* own: never overwritten */
 static u32 big_gen, big_use;
 
 static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
     (void)d;
     (void)nqw;
+    unsigned long long p = (unsigned long long)a[10] << 32 | a[9];
     kh1_gsmem_image_gen = a[6];
-    (void)load_image(a[0], a[1], a[2], a[3], a[4], big[a[7]].copy, a[5]);
+    /* (stage 4 part 2: the copy this op was put for, by its address: with ldsrc a slot's copy is replaced without a
+     * wait, and the old one stays until w_big_drop, which runs after every op put before it) */
+    (void)load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)(unsigned long)p, a[5], a[8] ? a[6] : 0);
     kh1_gsmem_image_gen = 0;
+}
+/* stage 4 part 2: a kept copy replaced (ldsrc): its bindings given up, the buffer freed after the next frame copy */
+static void w_big_drop(const u32 *a, const u32 *d, u32 nqw) {
+    unsigned long long p = (unsigned long long)a[1] << 32 | a[0];
+    (void)d;
+    (void)nqw;
+    kh1_gsmem_src_forget((const void *)(unsigned long)p, a[2], 1);
 }
 
 /* 1 when the upload went to the worker that way (0: the caller uploads it here).
@@ -155,11 +202,11 @@ static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
 static void j_big(const u32 *b, const u32 *d, u32 n) {
     (void)d;
     (void)n;
-    kh1_gsq_put(w_load_big, b, 8, 0, 0);
+    kh1_gsq_put(w_load_big, b, 11, 0, 0);
     big[b[7]].pos = kh1_gsq_pos();
 }
 static int load_big(const u32 *a, const void *src) {
-    u32 i, k = BIG_KEPT, b[8], same = 0;
+    u32 i, k = BIG_KEPT, b[11], same = 0;
     for (i = 0; i < BIG_KEPT; i++)
         if (big[i].copy && big[i].keyed && big[i].bytes == a[5] && big[i].k[0] == a[0] && big[i].k[1] == a[1] &&
             big[i].k[2] == a[2] && big[i].k[3] == a[3] && big[i].k[4] == a[4]) k = i;
@@ -171,6 +218,16 @@ static int load_big(const u32 *a, const void *src) {
         kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and big[k].pos the game thread's (the walker done) */
         for (i = k = 0; i < BIG_KEPT; i++)
             if (!big[i].copy || (big[k].copy && big[i].use < big[k].use)) k = i;
+        if (big[k].copy && (big[k].own || (kh1_gs_ldsrc && kh1_gsmem_texsrc))) { /* stage 4 part 2: bindings may wait in it: a new one */
+            unsigned long long p = (unsigned long)big[k].copy;
+            u32 d[3];
+            d[0] = (u32)p;
+            d[1] = (u32)(p >> 32);
+            d[2] = big[k].bytes;
+            kh1_gsq_put(w_big_drop, d, 3, 0, 0); /* (after every op that reads it: the queue is in order) */
+            kh1_gs_ld_drops++;
+            big[k].copy = 0;
+        }
         if (big[k].copy) kh1_gsq_wait(big[k].pos); /* no op still reads this copy */
         if (!big[k].copy || big[k].bytes < a[5]) {
             free(big[k].copy);
@@ -184,6 +241,7 @@ static int load_big(const u32 *a, const void *src) {
         for (i = 0; i < 5; i++) big[k].k[i] = a[i];
         big[k].bytes = a[5];
         big[k].keyed = 1;
+        big[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten) */
         memcpy(big[k].copy, src, a[5]);
         big[k].gen = ++big_gen;
     }
@@ -191,11 +249,17 @@ static int load_big(const u32 *a, const void *src) {
     for (i = 0; i < 6; i++) b[i] = a[i];
     b[6] = big[k].gen;
     b[7] = k;
+    b[8] = big[k].own;
+    {
+        unsigned long long p = (unsigned long)big[k].copy;
+        b[9] = (u32)p;
+        b[10] = (u32)(p >> 32);
+    }
     if (same && kh1_walkq_on) {
-        kh1_walkq_put(j_big, b, 8, 0, 0);
+        kh1_walkq_put(j_big, b, 11, 0, 0);
         return 1;
     }
-    kh1_gsq_put(w_load_big, b, 8, 0, 0);
+    kh1_gsq_put(w_load_big, b, 11, 0, 0);
     big[k].pos = kh1_gsq_pos();
     return 1;
 }
@@ -229,7 +293,7 @@ int PlatGsExecLoadImage(void *lp, void *src) {
         }
         kh1_walk_sync(KH1_WALK_SYNC_GS);
         kh1_gsq_sync();
-        kh1_gs_loads_same += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)src, a[5]);
+        kh1_gs_loads_same += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)src, a[5], 0);
         if (kh1_vu1_clock) kh1_gs_load_us += kh1_vu1_clock() - t0;
         kh1_gs_loads++;
         kh1_gs_load_bytes += a[5];
