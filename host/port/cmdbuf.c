@@ -377,6 +377,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             c->xv = v;
             c->xi = 0;
             c->xi32 = 2;
+            c->xkeep = KH1_KEEP_BJK;
             c->xoff = r->in_xoff - 1;
             c->hasv = 1;
             c->nv = n;
@@ -707,6 +708,7 @@ u32 kh1_cmd_natvb_joins;
 u32 kh1_cmd_natvb_nojoin[4];
 u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
 u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
+u32 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_COUNT];
 /* 0.0.97 (natvboverlap=1): a cached run whose matrix home overlaps the
  * preceding joined draw may still join when every overlapping matrix is
  * byte-identical. One uniform array then represents both runs exactly. */
@@ -804,6 +806,25 @@ static void vb_boundary_draw(const KH1Cmd *c) {
     kh1_cmd_natvb_nojoin[0]++;
 }
 
+/* 0.0.100: identify which cache produced a kept 32-bit index list and
+ * whether the incoming run passes every front-door join test except for that
+ * immutable list.  Matrix, span and ring-room checks remain deliberately out. */
+static void vb_kept_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1Cmd *c,
+                             u32 cull, u32 skin, const u8 *all) {
+    KH1BatchKey k;
+    u32 src = c->xkeep == KH1_KEEP_BJK ? KH1_NATVB_KEEP_BJK
+              : c->xkeep == KH1_KEEP_JC ? KH1_NATVB_KEEP_JC
+              : c->xkeep == KH1_KEEP_JCB ? KH1_NATVB_KEEP_JCB
+                                         : KH1_NATVB_KEEP_UNKNOWN;
+    kh1_cmd_natvb_keep[src]++;
+    if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->wtex || c->pass + 1 != r->npass || !all ||
+        c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
+        (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)))
+        return;
+    kh1_batch_key(d, p, &k);
+    if (!memcmp(&k, &c->k, sizeof k)) kh1_cmd_natvb_keep[src + 4]++;
+}
+
 static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
     u16 t[VB_BULK];
     u32 i, k, j;
@@ -866,6 +887,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         return 0;
     }
     c = &r->cmd[r->cur];
+    if (c->xi32 == 2) vb_kept_boundary(r, d, p, c, cull, skin, all);
     if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f || c->pass + 1 != r->npass || !all ||
         c->xi32 == 2) { /* (0.0.55: a kept list's draw is never added to) */
         vb_boundary_draw(c);
@@ -1305,6 +1327,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
                 continue;
             }
             cm->xi32 = 2;
+            cm->xkeep = KH1_KEEP_JC;
             cm->xi = 0;
             cm->xoff = c[3];
             cm->nv = c[2];
@@ -1471,6 +1494,7 @@ static void jb_close(KH1CmdRec *r) {
     if (jb.virt) {
         if (jb.cand && jb.pos == jb.cand->nrec) {
             c->xi32 = 2;
+            c->xkeep = KH1_KEEP_JCB;
             c->xi = 0;
             c->xoff = jb.cand->goff;
             jb.cand->last = jc_frame;

@@ -27,6 +27,7 @@ and the tools evaluated for this port.
 | Cached-run draw-count reduction | [0.0.97: join only byte-identical overlapping matrix ranges](cached-matrix-overlap-0.0.97.md) |
 | Cached-join boundary diagnosis | [0.0.98: exact low-cost reasons for runs rejected after a command boundary](cached-join-boundary-reasons-0.0.98.md) |
 | CLUT-boundary diagnosis | [0.0.99: distinguish no-ops, CPU fills, readbacks and compatible draws](clut-boundary-classification-0.0.99.md) |
+| Kept-list boundary diagnosis | [0.0.100: identify natbjk, natjc and natjcb producers and compatible draws](kept-list-boundary-classification-0.0.100.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

@@ -1105,13 +1105,14 @@ static void natvbjoin(void) {
     const u32 *ix;
     const f32 *m;
     u32 i, ok = 1, save = kh1_cmd_natvbjoin, overlap_save = kh1_cmd_natvboverlap;
-    u32 bound0[KH1_NATVB_BOUND_COUNT], clut0[KH1_NATVB_CLUT_COUNT], nojoin0;
+    u32 bound0[KH1_NATVB_BOUND_COUNT], clut0[KH1_NATVB_CLUT_COUNT], keep0[KH1_NATVB_KEEP_COUNT], nojoin0;
     u8 *mem_save = kh1_natvb_mem;
     nstate(&d, &p);
     kh1_natvb_mem = (u8 *)vb_arena;
     kh1_cmd_natvbjoin = 1;
     memcpy(bound0, kh1_cmd_natvb_boundary, sizeof bound0);
     memcpy(clut0, kh1_cmd_natvb_clut, sizeof clut0);
+    memcpy(keep0, kh1_cmd_natvb_keep, sizeof keep0);
     nojoin0 = kh1_cmd_natvb_nojoin[0];
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
     vbrun(&d, &p, 10, xa, 6, 2, 0, 1);
@@ -1146,9 +1147,12 @@ static void natvbjoin(void) {
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
     vbrun(&d, &p, 10, xa, 6, 2, 0, 9);
     pr.cmd[0].xi32 = 2; /* the public representation of a kept index-list draw */
+    pr.cmd[0].xkeep = KH1_KEEP_BJK;
     vbrun(&d, &p, 20, xb, 3, 1, 2, 10);
     CHECK("natvb boundary: a kept index-list draw is classified separately",
-          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] == bound0[KH1_NATVB_BOUND_KEPT] + 1);
+          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] == bound0[KH1_NATVB_BOUND_KEPT] + 1 &&
+          kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK] == keep0[KH1_NATVB_KEEP_BJK] + 1 &&
+          kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK_COMPAT] == keep0[KH1_NATVB_KEEP_BJK_COMPAT] + 1);
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
