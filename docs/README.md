@@ -30,6 +30,7 @@ and the tools evaluated for this port.
 | Integrated post-merge performance strategy | [0.0.94 measurement and implementation plan](performance-action-plan-0.0.94.md) |
 | Live integrated-build test in the heavy view | [0.0.94: 12.748 FPS and merged-feature coverage](destiny-islands-heavy-view-0.0.94.md) |
 | Graphics-thread bottleneck attribution | [0.0.95 sampled PMU flow diagnostic and capture protocol](graphics-flow-deep-profile-0.0.95.md) |
+| Deep hardware result and bottleneck decision | [0.0.95: CPU graphics-thread limit, 69.92% GPU queue occupancy](destiny-islands-graphics-flow-0.0.95.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

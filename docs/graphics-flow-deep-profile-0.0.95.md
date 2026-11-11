@@ -56,10 +56,15 @@ is moved to a separate, unprofiled thread.
 | `submit-state` | programs, textures, region and uniform state calls | 1,024 |
 | `submit-draw` | draw validation, uniforms, attributes and draw submission | 512 |
 
-Selection uses an independent deterministic LCG for each role rather than a
-periodic every-Nth call. This reduces phase aliasing. The roles intentionally
-overlap: `submit-frame` contains expansion and command dispatch, for example.
-They are attribution views and **must not be added together**.
+Selection uses an independent deterministic LCG for each role. The roles
+intentionally overlap: `submit-frame` contains expansion and command dispatch,
+for example. They are attribution views and **must not be added together**.
+
+Hardware capture later found that masking the LCG's low bits with a power-of-two
+divisor still selects a fixed phase. This can alias with recurring render-frame
+work; the impossible `submit-frame` result was rejected. See the
+[0.0.95 hardware result and erratum](destiny-islands-graphics-flow-0.0.95.md).
+Future diagnostics must select from high random bits or hash the call ID.
 
 Reading seven PMU values can itself perturb a frame. The timestamped cost of
 the beginning and ending reads is accumulated as `probe_us`; sampled workload
