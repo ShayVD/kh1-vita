@@ -1508,6 +1508,25 @@ static int watchdog(SceSize args, void *argp) {
                         vo0 = kh1_cmd_natvboverlap_hits;
                         vd0 = kh1_cmd_natvboverlap_diff;
                     }
+                    { /* 0.0.98: exact causes of natvb_nojoin[0] */
+                        static u32 q0[KH1_NATVB_BOUND_COUNT];
+                        vlog("kh1-vita: natvb boundary: no-current %u, dropped %u, after upload %u, copy %u, CLUT %u, "
+                             "texture %u, other-command %u, split %u, held %u, kept-list %u, no-native-draw %u, "
+                             "ineligible-draw %u\n",
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_CUR] - q0[KH1_NATVB_BOUND_NO_CUR],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_DROPPED] - q0[KH1_NATVB_BOUND_DROPPED],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_UPLOAD] - q0[KH1_NATVB_BOUND_UPLOAD],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COPY] - q0[KH1_NATVB_BOUND_COPY],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_CLUT] - q0[KH1_NATVB_BOUND_CLUT],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_TEXTURE] - q0[KH1_NATVB_BOUND_TEXTURE],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_OTHER_CMD] - q0[KH1_NATVB_BOUND_OTHER_CMD],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_SPLIT] - q0[KH1_NATVB_BOUND_SPLIT],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_HELD] - q0[KH1_NATVB_BOUND_HELD],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] - q0[KH1_NATVB_BOUND_KEPT],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_NATIVE] - q0[KH1_NATVB_BOUND_NO_NATIVE],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_INELIGIBLE] - q0[KH1_NATVB_BOUND_INELIGIBLE]);
+                        memcpy(q0, kh1_cmd_natvb_boundary, sizeof q0);
+                    }
                     vj0 = kh1_cmd_natvb_joins;
                     vf0 = kh1_cmd_natvb_far;
                     { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */

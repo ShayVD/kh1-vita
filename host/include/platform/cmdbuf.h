@@ -309,6 +309,24 @@ extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join 
 extern u32 kh1_cmd_natvb_joins; /* cached runs joined so far */
 extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw just before; another cull mode, state,
                                       * texture or palette; a home before the draw's matrices' end; no room */
+/* 0.0.98: exact reasons for kh1_cmd_natvb_nojoin[0].  These counters only
+ * classify the existing early return; they do not change command ordering. */
+enum {
+    KH1_NATVB_BOUND_NO_CUR,
+    KH1_NATVB_BOUND_DROPPED,
+    KH1_NATVB_BOUND_UPLOAD,
+    KH1_NATVB_BOUND_COPY,
+    KH1_NATVB_BOUND_CLUT,
+    KH1_NATVB_BOUND_TEXTURE,
+    KH1_NATVB_BOUND_OTHER_CMD,
+    KH1_NATVB_BOUND_SPLIT,
+    KH1_NATVB_BOUND_HELD,
+    KH1_NATVB_BOUND_KEPT,
+    KH1_NATVB_BOUND_NO_NATIVE,
+    KH1_NATVB_BOUND_INELIGIBLE,
+    KH1_NATVB_BOUND_COUNT
+};
+extern u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
 extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
 /* 0.0.97: join a cached run whose matrix home overlaps the preceding draw only
