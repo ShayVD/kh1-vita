@@ -454,14 +454,43 @@ static void r_state(const u32 *a, const u32 *d, u32 nqw) {
                   &last_p);
 }
 
+/* 0.0.96 (cmdbuf.c primbulk): an op's primitives once the recorder only joins them (kh1_cmd_prims_ok), their GPU
+ * vertices gathered here and joined in bulk (kh1_cmd_prims_put); a multiple of 6, 3 and 2 vertices */
+#define BULK_V 504
+static KH1GpuVert bulk_v[BULK_V];
+static u32 bulk_n, bulk_per, bulk_cnt;
+static void bulk_flush(void) {
+    u32 i;
+    if (bulk_cnt && !kh1_cmd_prims_put(rec, &last_d, bulk_v, bulk_per, bulk_cnt))
+        for (i = 0; i < bulk_cnt; i++) /* (the ring is full: one at a time, as before; the batcher reads no signature
+                                        * in this state, so any nonzero one) */
+            kh1_cmd_prim(rec, &last_d, &last_p, bulk_v + i * bulk_per, bulk_per, 1);
+    bulk_n = bulk_cnt = 0;
+}
+/* room for one more primitive of nper vertices (flushing when full), or 0 */
+static KH1GpuVert *bulk_slot(u32 nper) {
+    KH1GpuVert *o;
+    if (bulk_cnt && bulk_per != nper) bulk_flush();
+    if (bulk_n + nper > BULK_V) bulk_flush();
+    bulk_per = nper;
+    o = bulk_v + bulk_n;
+    bulk_n += nper;
+    bulk_cnt++;
+    return o;
+}
+
 /* the primitive op: arguments PRIM and the vertex count n, data the n queued vertices (KH1GsVert, 2 qwords each);
  * the ops of the next primitives with the same PRIM and n join it */
 static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
-    u32 prim = a[0], n = a[1], t = prim & 7, step = n * (u32)(sizeof(KH1GsVert) / 16), q = 0, i, nv;
+    u32 prim = a[0], n = a[1], t = prim & 7, step = n * (u32)(sizeof(KH1GsVert) / 16), q = 0, i, nv,
+        nper = t == 6 ? 6 : n;
+    int steady = 0;
     KH1PrimAsm pa;
     KH1PaVert out[6];
     KH1GpuVert gv[6];
     KH1VertCtx vc;
+    /* (0.0.96: the context once an op: its state, PRIM and TEX0 are the op's) */
+    kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
     do {
         const KH1GsVert *v = (const KH1GsVert *)(d + q * 4);
         /* session 126: the primitive's GPU vertices: a fresh list of its type (a strip's or fan's kick is one triangle
@@ -470,18 +499,25 @@ static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
         memset(&pa, 0, sizeof pa);
         kh1_pa_prim(&pa, (prim & ~7u) | (t == 2 ? 1 : t == 4 || t == 5 ? 3 : t));
         for (i = 0; i < n; i++) nv = kh1_pa_vertex(&pa, (const KH1PaVert *)&v[i], 1, out);
-        kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
+        if (steady && nv == nper && nper <= 6) {
+            kh1_vertex_of(&vc, out, nv, bulk_slot(nper));
+            continue;
+        }
+        bulk_flush();
         kh1_vertex_of(&vc, out, nv, gv);
-        kh1_cmd_prim(rec, &last_d, &last_p, gv, t == 6 ? 6 : n, prim_sig(prim, v, n));
+        kh1_cmd_prim(rec, &last_d, &last_p, gv, nper, prim_sig(prim, v, n));
+        if (!steady && step && q + step < nqw) steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
     } while (step && (q += step) < nqw);
+    bulk_flush();
 }
 
 /* session 151: a strip's op (kh1_gs_strip_hook): arguments PRIM, the vertex count n and the queued count nq, data the
  * draw bits and the n vertices.  Each vertex goes to the GPU's form once, and each triangle a bit names goes to the
  * recorder as r_prim gives it (the vertices in the GS's order, IIP 0's colour the last vertex's, the same signature);
- * the ops of the next strips with the same arguments join it */
+ * the ops of the next strips with the same arguments join it.  0.0.96: in bulk once the recorder only joins them */
 static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
     u32 prim = a[0], n = a[1], step = KH1_GS_STRIP_MASK / 4 + n * (u32)(sizeof(KH1GsVert) / 16), q = 0, j;
+    int steady = 0;
     KH1GpuVert gv[KH1_GS_STRIP_MAX], tri[3];
     KH1VertCtx vc;
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
@@ -490,17 +526,22 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
         const KH1GsVert *v = (const KH1GsVert *)(m + KH1_GS_STRIP_MASK);
         kh1_vertex_of(&vc, (const KH1PaVert *)v, n, gv);
         for (j = 2; j < n; j++) {
+            KH1GpuVert *o;
             if (!(m[j >> 5] >> (j & 31) & 1)) continue;
-            tri[0] = gv[j - 2];
-            tri[1] = gv[j - 1];
-            tri[2] = gv[j];
+            o = steady ? bulk_slot(3) : tri;
+            o[0] = gv[j - 2];
+            o[1] = gv[j - 1];
+            o[2] = gv[j];
             if (!(prim >> 3 & 1)) { /* IIP 0: the colour of the vertex that drew (primasm.c) */
-                memcpy(tri[0].rgba, gv[j].rgba, sizeof tri[0].rgba);
-                memcpy(tri[1].rgba, gv[j].rgba, sizeof tri[1].rgba);
+                memcpy(o[0].rgba, gv[j].rgba, sizeof o[0].rgba);
+                memcpy(o[1].rgba, gv[j].rgba, sizeof o[1].rgba);
             }
+            if (steady) continue;
             kh1_cmd_prim(rec, &last_d, &last_p, tri, 3, prim_sig(prim, v + j - 2, 3));
+            steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
         }
     } while ((q += step) < nqw);
+    bulk_flush();
 }
 
 /* the GS worker's side: the registers compared with the last kick's, a new state op when they moved; the texture

@@ -3373,6 +3373,9 @@ paths run (main's sweep: the GPU thread the limit everywhere), so what follows i
 3. **The GPU thread's submit (item D continued, in the vitaGL fork).** Only the uniform rows a draw changed (the
    default buffer is copied whole, ~2 KB, on ~7,700 draws a window), the GS path's primitives batched before the
    recorder, fewer texture / program switches; then a native submit of a command segment in one fork call.
+   **0.0.96 (`gpu-submit`, below):** `unirows=` (only the uniform rows a native draw reads, a new fork call),
+   `primbulk=` (the GS path's primitives of an op joined in bulk: the host's recording -26 %, the same submit hash),
+   `texpcache=` (no texture-mode calls when they are already set). The Vita's A/B is pending.
 4. **The game's own code (stage 9).** ~26 ms a picture without effects is the game thread's floor: pcprof on the
    Destiny Islands jump, the hottest functions as NEON / C overrides (matrix and vector math first), compiler flags
    per unit (the game's optimisation level, inlining).
@@ -3494,6 +3497,101 @@ TRISTRIPs (strip ops). Not measured.
 Next, if the Vita shows the builders still heavy: the VF registers as locals of the translated functions (now each op
 stores its result to PlatVu0 and the next reloads it), then the game thread's integer side (each EE register a u64
 pair). If the GPU thread's particle draws are: the native vertex arena (part (b)'s second half).
+
+### Plan item 3: the GPU thread's per-draw cost (0.0.96, `gpu-submit`)
+
+Item 3 of "The hardware-level performance plan" (item D, order 1 of "The plan for 30 in the Destiny Islands
+landscape"). Three switches, each on by default, each 0 giving 0.0.95's path:
+
+| config (host env) | default | what |
+|---|---|---|
+| `unirows=` | 1 | a native draw names the `u_m` rows it reads (`u_m[4 mlo .. 4 nmat)`) with the vitaGL fork's new `vglVertexUniformRowsKH1`; vitaGL's upload, when the draw makes one, copies those rows into the draw's uniform buffer instead of the whole default buffer (`u_m[128]`, 2 KiB) |
+| `primbulk=` (`KH1_HOST_PRIMBULK`) | 1 | the GS path's primitives of one recording op (pipes.c r_prim / r_strip) join the open draw in bulk once the batcher would only join them: one ring copy, the counts once, no key, signature or event a primitive |
+| `texpcache=` | 1 | SET_TEXTURE skips its four `glTexParameteri` when the texture already has the same filter and wrap modes |
+
+**What the 0.0.918 log said** (Traverse Town, the Vita, a 2 s window): the draw op 306 ms for 16,891 draws (~18 us
+each); 9,043 of them made vitaGL copy uniforms (a program switch or a set uniform; the port's dedup keeps the rest);
+the texture op 40 ms for 5,329 (~7.5 us each).
+
+**unirows (the vitaGL fork, branch `kh1-gpu-submit`, 3d99a46).** vitaGL's `upload_uniforms()` reserved a fresh
+default vertex buffer and copied the program's whole CPU-side buffer into it at every draw after a glUniform or a
+glUseProgram. The native programs' vertex buffer is `u_m[128]` only (shadergen.c), and a native draw reads its own
+matrix slots, `u_m[4 mlo .. 4 nmat)` (cmdbuf.c: the slots below `mlo` are zeroed and never read; gxm.c, the direct
+GXM reference backend, already writes exactly those rows a draw). `vglVertexUniformRowsKH1(location, rows)` names them
+for the next draw: its upload copies that range only (the rest of the reserved buffer is never read by it). The partly
+filled buffer stays bound for the draws after it that set no uniform (matdedup's kept matrices), so the fork copies
+again when such a draw reads rows outside the ones it holds, or names none (`kh1_vrow_stale`). The fragment buffer
+(the four `u_*` float4s) is copied as before. The fork counts the partial uploads and their bytes; the log line
+`unirows=` shows them. Not checkable on the host (no vitaGL there): Vita3K's picture and the Vita decide.
+
+**primbulk.** The recording queue joins consecutive GS-path primitives with the same PRIM and vertex count into one
+op, but r_prim / r_strip still handed them to the recorder one at a time: per primitive a batch key (a ~200-byte
+struct built and compared), an FNV signature of its GS vertices, the batcher's column-group logic, an event and a
+ring allocation. Once the batcher is recording a column group that can no longer merge (32 primitives in, or one
+sampling its own target) under the same key and scissor (`kh1_batch_steady`), every further primitive of the op
+does nothing but join the open batch; from there the op's GPU vertices are gathered (504 at a time) and joined with
+`kh1_cmd_prims_put` (one ring copy, the pass flags, fillstat and the wide view's s as `prim()` does a primitive).
+If the ring cannot hold them, they go one at a time as before. r_prim's vertex context is made once an op.
+Checked by tests/host/primbulk_test.c (in port_selftest.sh): ops of up to 400 sprites, triangles, strips (IIP 0
+too), column scissors and alternating textures, every frame's draws, vertex bytes, pass flags and counts hashed:
+the same hashes with primbulk 0 and 1 (the bulk path took 2,343 of the 3,797 primitives); batch_test and
+cmdbuf_test pass with both, with the same output.
+
+**texpcache.** vitaGL resets a texture's filter and wrap bits only when the texture is made (vglInitLinearTexture,
+without reapplying `tex->min_filter`); the port binds only textures it made (texture_store, target_make), so a
+4,096-entry table by GL id keeps the modes last set and is cleared for an id at its glGenTextures.
+
+**Host check (primbulk).** The x86 host runner (kh1fast VM, qemu-i386), the Dive with dive_en.txt to frame 14,000,
+`KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=250 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1
+KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_CLOCK=1 KH1_HOST_SUBHASH=1`, `KH1_HOST_PRIMBULK` 1 and 0
+side by side in one container:
+
+| run | subhash (the submit stand-in) | primitives in bulk | recording on the GPU frame's thread | submits |
+|---|---|---|---|---|
+| primbulk=1 | 14,000 frames (8,513 drawn), 32,052 passes, 1,398,138 commands (358,200 draws), 2,510,815 KiB of vertices, `0c9ca8e6` | 19,627,577 in 1,972,367 puts | 281.8 s | 35.8 s |
+| primbulk=0 | the same counts, `0c9ca8e6` | 0 | 382.0 s | 34.9 s |
+
+The same frames handed to the submit, and the recording -26 % (qemu's times: the ratio, not the milliseconds, is
+what carries over). unirows and texpcache are vitagl.c's and the fork's (no vitaGL on the host).
+
+**Vita3K** (0.0.960, dive_en.txt to 14,000, defaults against `unirows=0 primbulk=0 texpcache=0`): both runs reach the
+end with the right pictures (the stained-glass floor, the skinned Sora and the Heartless with their matrices from
+partial uploads). The counters per 2 s window in the Dive: `unirows=1: ~4,700-5,100 native draws named their rows,
+~4,700-4,900 uploads copied only those (~4.8-5.1 MiB)`, about 1 KiB an upload instead of 2 KiB (joined draws carry
+many matrices: the saving is about half the copy, not 15 / 16 of it); `primbulk=1: ~4,600-5,200 GS path primitives
+joined in bulk` a window; `texpcache=1: modes set 22-63, kept ~3,300-3,500` (99 % of the binds). Vita3K's times are
+not used: the Mac's load average was 27-36 during both runs (the host check above ran beside them), and Vita3K's
+GPU calls are not the hardware's.
+
+**The Vita** (2026-11-11, VPK 0.0.961 against itself, `build/hwab.sh`: hw_run.sh, `renderer=native fps=1`, one run
+each way; Traverse Town with tt_vita.txt to frame 7,000, the Destiny Islands landscape with `distart=1` to 12,000; off
+= `unirows=0 primbulk=0 texpcache=0`). All four runs reached `frames=`. The figures are the sums of every window's
+log lines (85-86 windows in Traverse Town, 112 in the landscape):
+
+| run | GPU thread a window | draw op (us a draw) | texture op | recording (all windows) | GPU waits (all windows) |
+|---|---|---|---|---|---|
+| Traverse Town, on | 1,027 ms | 12,008 ms / 709,110 (16.9) | 3,827 ms | 39.4 s | 40.9 s |
+| Traverse Town, off | 1,089 ms | 13,017 ms / 716,804 (18.2) | 4,117 ms | 47.1 s | 39.1 s |
+| landscape, on | 959 ms | 17,104 ms / 828,159 (20.7) | 2,470 ms | 41.2 s | 84.0 s |
+| landscape, off | 970 ms | 18,211 ms / 823,753 (22.1) | 2,654 ms | 41.5 s | 82.8 s |
+
+- **Traverse Town: the GPU thread -6 %** (62 ms a window). The draw op is 7 % cheaper a draw (unirows: ~5,700-6,000
+  uploads a window copied only their rows, ~0.75 KiB each instead of 2 KiB), the texture op 7 % (texpcache: ~90 %
+  of the binds kept their modes), and the recording 16 % (primbulk: 47,865 GS path primitives in 2,385 puts over the
+  run, the town's effects).
+- **The landscape: the GPU thread -1 %.** The draw op is again 6 % cheaper a draw and the texture op 7 %, but the
+  thread spends ~750 ms a window waiting for the GPU itself (GPU waits above), so the CPU it saves goes into the wait.
+  primbulk joined nothing there (no GS path op got past the batcher's steady check). The landscape is GPU-bound: its
+  next step is fewer or cheaper fragments, not a cheaper submit.
+- One run each way: differences of a few per cent are near the run-to-run spread; Traverse Town's draw op, texture
+  op and recording all move the same way the counters predict. No fight was run (kept to four runs).
+
+**Not done (item 3's rest).** Sorting draws by texture / program within what the order allows was not attempted:
+the Traverse Town log has programs at 10 ms and textures at 40 ms a window against the draw op's 306, so the draw
+op itself (vitaGL's per-draw state and sceGxmDraw, ~18 us) is the target, and that is the native submit of a command
+segment in one fork call (vglDrawElementsPackedKH1 extended to take a run of draws with their stream bases and uniform
+rows, the program / texture / fragment state set once). The Vita's numbers above keep it worth doing where the GPU
+thread is the limit (Traverse Town: the draw op is still ~17 us a draw, ~140 ms a window), not in the landscape.
 
 ### Stage 6: renderer A's objects, profiled; their textures by reference (p2ref, 0.0.94, config.txt `p2ref=`)
 

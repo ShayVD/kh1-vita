@@ -241,6 +241,14 @@ extern u32 kh1_cmd_nat_nojoin[4]; /* runs not joined: no native draw just before
 void kh1_cmd_init(KH1CmdRec *r, void *vmem, u32 vslot, void *umem, u32 uslot);
 /* a primitive drawn in d / p: its n GPU vertices (v 0: counted, not written), sig as batch.h's */
 void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, u32 sig);
+/* 0.0.96 (cmdbuf.c primbulk; config primbulk=, host KH1_HOST_PRIMBULK): kh1_cmd_prims_ok says whether a primitive of
+ * d / p would only join the open draw command (the batcher's kh1_batch_steady, the command a GS path draw); then
+ * kh1_cmd_prims_put joins count primitives of nper vertices each (v, one after another) as kh1_cmd_prim would one at a
+ * time.  0 when the ring has no room for them all (nothing done: draw them one at a time) */
+extern int kh1_cmd_primbulk;
+extern u32 kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts;
+int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p);
+int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, u32 nper, u32 count);
 /* the native renderer (natdraw.h): a run's n GPU vertices (triangles; position, the matrix index in pad[0]) and its
  * nmat matrices (4 x 4 floats each, already folded with the screen mapping) as one draw command of its own (nothing
  * batched with it), culled by `cull` (KH1_NAT_CULL_*, with natdraw.h's KH1_NAT_LIN for P0's: the shader's lin) */

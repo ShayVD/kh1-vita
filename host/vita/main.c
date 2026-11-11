@@ -88,6 +88,14 @@
  *       vgldirect=0           0.0.66: the native draws through glDrawElements, their attributes set a draw (as before);
  *                             1, the default: through the vitaGL fork's vglDrawElementsPackedKH1 (one stream, the
  *                             attributes set once, the entry's place passed with the draw)
+ *       primbulk=0            0.0.96: the GS path's primitives go to the recorder one at a time (as before); 1, the
+ *                             default: once the batcher only joins an op's primitives, the rest join the open draw in
+ *                             bulk (cmdbuf.c primbulk: one ring copy, no key, signature or event a primitive)
+ *       texpcache=0           0.0.96: a texture's filter and wrap modes set at every bind (as before); 1, the default:
+ *                             only when they differ from the ones last set on it (vitagl.c texp)
+ *       unirows=0             0.0.96: vitaGL copies a native program's whole default uniform buffer (u_m[128], 2 KiB) at
+ *                             each draw after a glUniform (as before); 1, the default: only the u_m rows the draw reads
+ *                             (the fork's vglVertexUniformRowsKH1)
  *       imgtrust=N            0.0.64: the GS worker's same-bytes check of an upload from the source last found the
  *                             same: a sampled check, the whole one 1 frame in N (default 8; whole for 60 frames after a
  *                             room change, a disc read or a GS store); 1 the whole check every time (gsmem.c)
@@ -1597,6 +1605,31 @@ static int watchdog(SceSize args, void *argp) {
                         d0 = kh1_vita_direct_draws;
                         f0 = kh1_vita_direct_fall;
                     }
+                    { /* 0.0.96 (vitagl.c unirows): the vertex uniform uploads that copied only the draw's rows */
+                        extern int kh1_vita_unirows;
+                        extern u32 kh1_vita_unirows_named, vgl_kh1_vrow_copies, vgl_kh1_vrow_bytes;
+                        static u32 n0, c0r, b0r;
+                        vlog("kh1-vita: unirows=%d: %u native draws named their rows, %u uploads copied only those "
+                             "(%u KiB)\n", kh1_vita_unirows, kh1_vita_unirows_named - n0, vgl_kh1_vrow_copies - c0r,
+                             (vgl_kh1_vrow_bytes - b0r) >> 10);
+                        static u32 pb0, pp0;
+                        vlog("kh1-vita: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
+                             kh1_cmd_primbulk_prims - pb0, kh1_cmd_primbulk_puts - pp0);
+                        pb0 = kh1_cmd_primbulk_prims;
+                        pp0 = kh1_cmd_primbulk_puts;
+                        {
+                            extern int kh1_vita_texpcache;
+                            extern u32 kh1_vita_texp_set, kh1_vita_texp_kept;
+                            static u32 ts0, tk0;
+                            vlog("kh1-vita: texpcache=%d: texture modes set %u, kept %u\n", kh1_vita_texpcache,
+                                 kh1_vita_texp_set - ts0, kh1_vita_texp_kept - tk0);
+                            ts0 = kh1_vita_texp_set;
+                            tk0 = kh1_vita_texp_kept;
+                        }
+                        n0 = kh1_vita_unirows_named;
+                        c0r = vgl_kh1_vrow_copies;
+                        b0r = vgl_kh1_vrow_bytes;
+                    }
                 }
                 f0 = kh1_vu1_nd13_fail;
                 fu0 = kh1_vu1_nd13_fail_us;
@@ -2308,6 +2341,14 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_vita_vgldirect;
         kh1_vita_vgldirect = atoi(v);
     }
+    else if (strcmp(line, "texpcache") == 0) { /* 0.0.96: vitagl.c texp */
+        extern int kh1_vita_texpcache;
+        kh1_vita_texpcache = atoi(v);
+    }
+    else if (strcmp(line, "unirows") == 0) { /* 0.0.96: vitagl.c, the fork's vglVertexUniformRowsKH1 */
+        extern int kh1_vita_unirows;
+        kh1_vita_unirows = atoi(v);
+    }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
@@ -2354,6 +2395,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
     else if (strcmp(line, "vu0rfast") == 0) { extern int kh1_vu0r_fast; kh1_vu0r_fast = atoi(v); } /* ppp-native (c) */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
+    else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */

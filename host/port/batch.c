@@ -172,6 +172,24 @@ int kh1_batch_prim_sig(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass
     return opened;
 }
 
+/* 0.0.96 (cmdbuf.c primbulk): a primitive of key d / p would only join the open batch (plain(), one PRIM event with
+ * KH1_BEV_NEW): the column group is recording and can no longer merge (full, or sampling its own target), under the
+ * same scissor and rows; nothing else in kh1_batch_prim_sig would happen.  The cheap fields first */
+int kh1_batch_steady(const KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p) {
+    KH1BatchKey k;
+    if (!d->n || !b->open || b->broken || b->gstate != KH1_GRP_RECORD || !b->gfull || !b->ngrp) return 0;
+    if (b->ngrp < KH1_BATCH_GROUP && !feedback(d, p)) return 0;
+    kh1_batch_key(d, p, &k);
+    if (k.setup || memcmp(&k, &b->cur, sizeof k)) return 0;
+    return k.sx0 == b->ux0 && k.sx1 == b->ux1 && k.sy0 == b->grp[0].k.sy0 && k.sy1 == b->grp[0].k.sy1;
+}
+
+/* the counts of prims such primitives with verts vertices in all, as plain() keeps them */
+void kh1_batch_steady_add(KH1Batcher *b, u32 prims, u32 verts) {
+    b->frame.prims += prims;
+    b->frame.verts += verts;
+}
+
 int kh1_batch_prim(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p, u32 nv) {
     return kh1_batch_prim_sig(b, d, p, nv, 0);
 }

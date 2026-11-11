@@ -171,6 +171,20 @@ static void wait_scene(u32 n, int at) {
     kh1_vita_us_finish_at[at] += us;
     kh1_vita_finishes_at[at]++;
 }
+/* 0.0.96 (config texpcache=, default 1): the filter and wrap modes last set on each of the port's GL textures, so a
+ * texture bound again with the same ones skips SET_TEXTURE's four glTexParameteri.  vitaGL resets a texture's modes
+ * only when it is made (vglInitLinearTexture), and the port binds only textures it made here, so an entry is cleared
+ * at each glGenTextures below.  texpcache=0 sets them at every bind, as before */
+int kh1_vita_texpcache = 1;
+u32 kh1_vita_texp_set, kh1_vita_texp_kept;
+#define TEXP_N 4096
+static struct {
+    GLuint id;
+    u8 mode; /* 1 linear, 2 wrap s, 4 wrap t; 0x80 known */
+} texp[TEXP_N];
+static void texp_forget(GLuint id) {
+    if (texp[id & (TEXP_N - 1)].id == id) texp[id & (TEXP_N - 1)].mode = 0;
+}
 static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     if (!w || !h || w > 2048 || h > 2048)
         return 0;
@@ -190,6 +204,7 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     t->h = h;
     t->rt = kind;
     glGenTextures(1, &t->texture);
+    texp_forget(t->texture);
     glBindTexture(GL_TEXTURE_2D, t->texture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                  0);
@@ -263,6 +278,7 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
         if (!m->mem)
             return 0;
         glGenTextures(1, &m->id);
+        texp_forget(m->id);
         glBindTexture(GL_TEXTURE_2D, m->id);
         vglSetupTexture(GL_TEXTURE_2D, m->mem, fmt, SCE_GXM_TEXTURE_LINEAR, w,
                         h, 1);
@@ -849,6 +865,11 @@ volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
  * Destiny Islands had ~18,000 draws a window at ~21 us each, a map object's batches drawn one texture at a time with the
  * same matrix.  uni_draws counts the draws that still made vitaGL copy it (a uniform set, or a program switch) */
 int kh1_vita_matdedup = 1;
+/* 0.0.96 (config unirows=, default 1): a native draw names the u_m rows it reads (vglVertexUniformRowsKH1), so vitaGL
+ * copies those into the draw's uniform buffer instead of the whole u_m[128] (2 KiB) at each draw after a glUniform;
+ * unirows=0 copies the whole buffer as before.  unirows_named counts the draws that named their rows */
+int kh1_vita_unirows = 1;
+u32 kh1_vita_unirows_named;
 volatile u32 kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws;
 static int uni_dirty;
 static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
@@ -1633,18 +1654,22 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     }
                 }
                 glBindTexture(GL_TEXTURE_2D, bound_texture);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                                sm && sm->linear ? GL_LINEAR : GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
-                                sm && sm->linear ? GL_LINEAR : GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
-                                sm && sm->u.addr != KH1_ADDR_CLAMP
-                                    ? GL_REPEAT
-                                    : GL_CLAMP_TO_EDGE);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
-                                sm && sm->v.addr != KH1_ADDR_CLAMP
-                                    ? GL_REPEAT
-                                    : GL_CLAMP_TO_EDGE);
+                {
+                    u8 mode = (u8)(0x80 | (sm && sm->linear) | (sm && sm->u.addr != KH1_ADDR_CLAMP) << 1 |
+                                   (sm && sm->v.addr != KH1_ADDR_CLAMP) << 2);
+                    u32 e = bound_texture & (TEXP_N - 1);
+                    if (kh1_vita_texpcache && texp[e].id == bound_texture && texp[e].mode == mode) {
+                        kh1_vita_texp_kept++;
+                        break;
+                    }
+                    kh1_vita_texp_set++;
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mode & 1 ? GL_LINEAR : GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mode & 1 ? GL_LINEAR : GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, mode & 2 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, mode & 4 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+                    texp[e].id = bound_texture;
+                    texp[e].mode = mode;
+                }
                 break;
             }
             case KH1_GXM_SET_REGION:
@@ -1792,6 +1817,22 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                                 prog->mvalid |= want;
                             }
                         }
+                    }
+                }
+                if (c->nmat && kh1_vita_unirows) {
+                    /* 0.0.96 (unirows=1, the fork's vglVertexUniformRowsKH1): the draw reads u_m[4 lo .. 4 nmat) only
+                     * (the slots below lo are zeroed and never read, cmdbuf.c mlo), so vitaGL's upload, when this draw
+                     * makes one, copies those rows, not the whole 2 KiB buffer */
+                    u32 lo = k ? k->mlo : 0;
+                    if (lo < c->nmat) {
+                        if (!prog->um_ok[lo]) {
+                            char name[32];
+                            snprintf(name, sizeof name, "u_m[%u]", lo * 4);
+                            prog->um[lo] = glGetUniformLocation(prog->id, name);
+                            prog->um_ok[lo] = 1;
+                        }
+                        vglVertexUniformRowsKH1(prog->um[lo], (GLsizei)(c->nmat - lo) * 4);
+                        kh1_vita_unirows_named++;
                     }
                 }
                 if (uni_dirty) {
