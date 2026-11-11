@@ -63,6 +63,10 @@ typedef struct {
     u8 lin;       /* 2026-10-31: a native draw with a texture (natdraw.h): the colour and fog arrive multiplied by the
                    * clip w and tc.w holds w, so the shader divides them back: interpolated straight across the
                    * screen as the GS does, not with the perspective the GPU gives every varying */
+    u8 fast;      /* 0.0.97 (shadergen.c "the fast form", config fastfs=): 0 the exact GS integer steps; 1 the same
+                   * formulas on the 0..1 scale with no rounding steps (a colour within ~1 / 255); 2 that and the
+                   * texel read straight from the interpolated coordinate (no clamp, no region, a texture's own
+                   * size: a non-dependent read).  Set by the backend, not by kh1_drawstate_of */
 } KH1ShaderKey;
 
 /* one GPU pipeline */

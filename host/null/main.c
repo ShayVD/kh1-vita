@@ -285,6 +285,9 @@ static void host_clock_report(void) {
                        kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[0], kh1_vu1_bd_no[1], kh1_vu1_bd_no[2],
                        kh1_vu1_bd_no[3], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp, kh1_dma_one_checked, kh1_dma_one_bad,
                        kh1_dma_one_big);
+                printf("kh1-host: natonepin=%d natonehash=%d: %u kept chains hashed, %u hashes left out%s; check mode: %u of "
+                       "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn, kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip,
+                       kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad);
             }
             { /* 2026-11-09 (natbjoin, pipes.c r_nat_chain) */
                 extern int kh1_pipes_natbjoin;
@@ -312,6 +315,13 @@ static void host_clock_report(void) {
                 printf("kh1-host: gifref=%d: %u GIF blocks (%u KiB) handed over by reference; check mode: %u compared, %u "
                        "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n, kh1_dma_gifref_qw >> 6,
                        kh1_dma_gifref_checked, kh1_dma_gifref_bad);
+            }
+            { /* stage 6: p2ref */
+                extern int kh1_dma_p2ref;
+                extern u32 kh1_dma_p2ref_n, kh1_dma_p2ref_qw, kh1_dma_p2ref_checked, kh1_dma_p2ref_bad;
+                printf("kh1-host: p2ref=%d: %u PATH2 pixel runs (%u KiB) handed over by reference; check mode: %u compared, %u "
+                       "changed before the worker read them\n", kh1_dma_p2ref, kh1_dma_p2ref_n, kh1_dma_p2ref_qw >> 6,
+                       kh1_dma_p2ref_checked, kh1_dma_p2ref_bad);
             }
             { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind */
                 static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
@@ -452,6 +462,16 @@ static void host_clock_report(void) {
         if (kh1_gsmem_texsrc == 2)
             printf("kh1-host: texsrc check: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tsc_n, kh1_pipes_tsc_texels, kh1_pipes_tsc_bad);
+        extern int kh1_gs_ldsrc, kh1_gsmem_snapsrc;
+        extern u32 kh1_gs_ld_src, kh1_gs_ld_drops, kh1_gsmem_snp_left, kh1_gsmem_snp_put, kh1_gsmem_snp_aged, kh1_gsmem_snp_big;
+        extern u32 kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_sig_src, kh1_gsmem_src_undrawn;
+        extern u32 kh1_gsmem_src_views, kh1_gsmem_src_view_reads, kh1_gsmem_snp_takes, kh1_gsmem_src_dropped;
+        printf("kh1-host: snapsrc=%d ldsrc=%d: frame copies %u, their notes %u (summed), %u decoded by readers, %u blocks "
+               "stored at a take for their age, %u large uploads' there; check: %u blocks, %u differ; large uploads bound to their copy %u, copies "
+               "replaced %u (bindings given up %u, buffers freed %u); %u waiting blocks stored for a texture's signature; %u bindings kept over draw marks; %u lookups by a view of a binding, %u views decoded; %u waiting blocks dropped under a whole upload\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_takes, kh1_gsmem_snp_left,
+               kh1_gsmem_snp_put, kh1_gsmem_snp_aged, kh1_gsmem_snp_big, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gs_ld_src,
+               kh1_gs_ld_drops, kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_sig_src, kh1_gsmem_src_undrawn, kh1_gsmem_src_views,
+               kh1_gsmem_src_view_reads, kh1_gsmem_src_dropped);
         extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
         printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
                "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",
@@ -1002,8 +1022,27 @@ int main(int argc, char **argv) {
             extern int kh1_dma_gifref;
             kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));
         }
+        if (getenv("KH1_HOST_P2REF")) { /* stage 6: config p2ref= */
+            extern int kh1_dma_p2ref;
+            kh1_dma_p2ref = atoi(getenv("KH1_HOST_P2REF"));
+        }
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
+        if (getenv("KH1_HOST_SBWHY")) { /* stage 4 part 2: a diagnostic (gsmem.c sig_src_note) */
+            extern u32 kh1_gsmem_sbwhy;
+            kh1_gsmem_sbwhy = strtoul(getenv("KH1_HOST_SBWHY"), 0, 0);
+            {
+                extern u32 kh1_gsmem_sbwhy_on;
+                void kh1_gsmem_sbwhy_report(void);
+                kh1_gsmem_sbwhy_on = 1;
+                atexit(kh1_gsmem_sbwhy_report);
+            }
+        }
+        if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
+        if (getenv("KH1_HOST_LDSRC")) { /* stage 4 part 2: config ldsrc= */
+            extern int kh1_gs_ldsrc;
+            kh1_gs_ldsrc = atoi(getenv("KH1_HOST_LDSRC"));
+        }
         if (getenv("KH1_HOST_TEXCHECK")) { /* 2026-11-07: config texcheck= */
             extern int kh1_pipes_texcheck;
             kh1_pipes_texcheck = atoi(getenv("KH1_HOST_TEXCHECK"));
@@ -1081,6 +1120,8 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
+        if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
+        if (getenv("KH1_HOST_NATONEHASH")) kh1_vu1_bd_hashn = atoi(getenv("KH1_HOST_NATONEHASH")); /* 2026-11-11 */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
         if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
         if (kh1_natvb && !kh1_natvb_mem) { /* the host's stand-in for GPU memory (gxm.c gives its own) */

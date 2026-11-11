@@ -89,6 +89,86 @@ static s32 ref_cull8(f32 (*m)[4], f32 (*p)[4]) {
     }
     return (all & 0x2F) ? 255 : 0;
 }
+/* ---- round 3 */
+/* src/hand/vu0.c func_0010a4d8 (#ifndef KH1_PS2), its arguments as pointers */
+static void ref_objwin(u8 *d, f32 (*m)[4], const f32 *v, const f32 *c, s32 n, const f32 *o, const f32 *a6) {
+    s32 k[4];
+    f32 t[4], p[4], q;
+    int i;
+    for (i = 0; i < 4; i++)
+        k[i] = PlatVu0Ftoi0(a6[i]);
+    do {
+        t[0] = o[0] + v[0];
+        t[1] = o[1] + v[1];
+        t[2] = v[2];
+        t[3] = v[3];
+        PlatVu0Apply(p, m, t);
+        q = 1.0f / p[3];
+        __builtin_memcpy(d + 16, k, 16);
+        for (i = 0; i < 4; i++) {
+            ((f32 *)d)[i] = c[i] * q;
+            ((s32 *)(d + 32))[i] = PlatVu0Ftoi4(p[i] * q);
+        }
+        v += 4;
+        c += 4;
+        d += 48;
+    } while (--n != 0);
+}
+/* src/model/mdlgs.nostrict.c func_0015fd20 (#ifndef KH1_PS2's QCOPY4 / QCOPY7, the memcpy); the source address as
+ * src + the C's 32-bit offset, the same on a 32-bit target and usable on a 64-bit one */
+#define QCOPY4(d, s) __builtin_memcpy((void *)(d), (void *)(s), 64)
+#define QCOPY7(d, s) __builtin_memcpy((void *)(d), (void *)(s), 112)
+static u32 *ref_mdlgs(u32 *p, u8 *src, s32 f1, s32 f2, s32 base) {
+    p += 4;
+    if (f2 & 2) {
+        for (;;) {
+            switch (p[0]) {
+            case 0: { u32 i = p[1]; p += 4; QCOPY4(p, src + (u32)((i + base) * 64)); p += 16; break; }
+            case 1: p = (u32 *)((u8 *)p + p[1]); break;
+            case 0x8000: if (p[1] == 0) goto done; p = (u32 *)((u8 *)p + p[1]); break;
+            case 2: p = (u32 *)((u8 *)p + p[1]); break;
+            }
+        }
+    } else if (f1 & 1) {
+        for (;;) {
+            switch (p[0]) {
+            case 0: { u32 i = p[1]; p += 4; QCOPY7(p, src + (u32)((i + base) * 128)); p += 28; break; }
+            case 1: p = (u32 *)((u8 *)p + p[1]); break;
+            case 0x8000: if (p[1] == 0) goto done; p = (u32 *)((u8 *)p + p[1]); break;
+            case 2: p = (u32 *)((u8 *)p + p[1]); break;
+            }
+        }
+    } else {
+        for (;;) {
+            switch (p[0]) {
+            case 0: { u32 i = p[1]; p += 4; QCOPY4(p, src + (u32)((i + base) * 64)); p += 28; break; }
+            case 1: p = (u32 *)((u8 *)p + p[1]); break;
+            case 0x8000: if (p[1] == 0) goto done; p = (u32 *)((u8 *)p + p[1]); break;
+            case 2: p = (u32 *)((u8 *)p + p[1]); break;
+            }
+        }
+    }
+done:
+    return p;
+}
+/* src/coll/mapcoll.c's overlap() and inside(), as func_00116368 asks them: 1 overlap, 3 overlap and inside */
+typedef struct { f32 mn[3][4]; f32 mx[3][4]; } Box_2c1260;
+static s32 overlap(f32 *mn, f32 *mx, Box_2c1260 *b) {
+    if (mn[0] <= b->mx[0][0] && b->mn[0][0] <= mx[0]
+        && b->mx[1][0] >= mn[1] && b->mn[1][0] <= mx[1]
+        && b->mx[2][0] >= mn[2] && b->mn[2][0] <= mx[2]) return 1;
+    return 0;
+}
+static s32 inside(f32 *mn, f32 *mx, Box_2c1260 *b) {
+    if (b->mn[0][0] < mn[0] && b->mx[0][0] > mx[0]
+        && b->mn[1][0] < mn[1] && b->mx[1][0] > mx[1]
+        && b->mn[2][0] < mn[2] && b->mx[2][0] > mx[2]) return 1;
+    return 0;
+}
+static s32 ref_nodes(f32 *nd, Box_2c1260 *b) {
+    if (!overlap(nd, nd + 3, b)) return 0;
+    return inside(nd, nd + 3, b) ? 3 : 1;
+}
 /* the forms' answers, as host/ovr/clip.c makes them */
 static s32 got_clip8(f32 (*m)[4], f32 (*p)[4]) {
     u32 z, all = ovr_clip8(m, p, &z);
@@ -147,9 +227,9 @@ static f32 angle(void) {
     }
 }
 
-#define NF 6 /* the forms tested: overrides.tsv's bits 0-5 (bit 6, mdldraw, is mtxmul's form in a copy of the C) */
+#define NF 9 /* the forms tested: overrides.tsv's bits 0-5 and 7-9 (bit 6, mdldraw, is mtxmul's form in a copy of the C) */
 static unsigned long bad[NF], tol[NF], runs[NF], libm_apart;
-static const char *const nm[NF] = { "p21", "mtxmul", "apply1", "aabb", "clip8", "cull8" };
+static const char *const nm[NF] = { "p21", "mtxmul", "apply1", "aabb", "clip8", "cull8", "objwin", "mdlgs", "nodes" };
 static int same(const f32 *a, const f32 *b, int n) {
     int i;
     for (i = 0; i < n; i++)
@@ -274,6 +354,153 @@ static void clip_case(void) {
     case_clip(5, m, p, 0, "(random)");
 }
 
+/* ---- round 3 cases: id 6 objwin, 7 mdlgs, 8 nodes */
+/* den: an input, a partial sum of the product, 1 / w or a scaled value denormal (NEON flushes those) */
+static void case_objwin(f32 (*m)[4], f32 (*v)[4], f32 (*c)[4], const f32 *o, const f32 *k6, s32 n, const u32 *rec,
+                        const char *what) {
+    u32 want[4][12], got[4][12];
+    int den = any_denorm(&m[0][0], 16) || any_denorm(&v[0][0], 4 * n) || any_denorm(&c[0][0], 4 * n)
+              || any_denorm(o, 2) || any_denorm(k6, 4), i, j;
+    memset(want, 0x55, sizeof want);
+    memset(got, 0x55, sizeof got);
+    ref_objwin((u8 *)want, m, &v[0][0], &c[0][0], n, o, k6);
+    ovr_objwin((u8 *)got, m, &v[0][0], &c[0][0], n, o, k6);
+    for (i = 0; i < n; i++) {
+        f32 t[4], p[4], q;
+        t[0] = o[0] + v[i][0];
+        t[1] = o[1] + v[i][1];
+        t[2] = v[i][2];
+        t[3] = v[i][3];
+        den |= denorm(t[0]) || denorm(t[1]);
+        for (j = 0; j < 4; j++) {
+            f32 a = m[0][j] * t[0], b = a + m[1][j] * t[1], cc = b + m[2][j] * t[2];
+            den |= denorm(a) || denorm(m[1][j] * t[1]) || denorm(b) || denorm(m[2][j] * t[2]) || denorm(cc)
+                   || denorm(m[3][j] * t[3]);
+        }
+        PlatVu0Apply(p, m, t);
+        q = 1.0f / p[3];
+        den |= any_denorm(p, 4) || denorm(q);
+        for (j = 0; j < 4; j++)
+            den |= denorm(c[i][j] * q) || denorm(p[j] * q);
+    }
+    if (rec && memcmp(rec, want, 48 * n))
+        note(6, 0, den, "(the recorded C against this C)", (const f32 *)rec, &want[0][0], 12 * n);
+    note(6, !memcmp(want, got, 48 * n), den, what, &want[0][0], &got[0][0], 12 * n);
+}
+static void objwin_case(void) {
+    f32 m[4][4], v[4][4], c[4][4], o[4], k6[4];
+    s32 n = 1 + rnd() % 4, i, j;
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 4; j++) {
+            m[i][j] = val();
+            v[i][j] = val();
+            c[i][j] = rnd() % 4 ? (f32)(rnd() % 256) : val();
+        }
+    /* w: 1 as the game's quads, or a projection's (w from z), sometimes 0 or -0 (1 / w infinite) */
+    if (rnd() % 2) {
+        m[0][3] = m[1][3] = 0.0f;
+        m[2][3] = rnd() % 2 ? 1.0f : val();
+        m[3][3] = rnd() % 4 ? 0.0f : val();
+    }
+    for (i = 0; i < 4; i++) {
+        if (rnd() % 3) v[i][3] = 1.0f;
+        if (rnd() % 8 == 0) v[i][2] = rnd() & 1 ? 0.0f : -0.0f;
+    }
+    for (i = 0; i < 4; i++) {
+        o[i] = rnd() % 3 ? (f32)(s32)(rnd() % 4096) - 2048.0f : val();
+        k6[i] = rnd() % 4 ? (f32)(rnd() % 256) : val();
+    }
+    /* now and then a value past ftoi's range, or a NaN */
+    if (rnd() % 16 == 0) k6[rnd() % 4] = fbits(0x7FC00000);
+    if (rnd() % 16 == 0) k6[rnd() % 4] = rnd() & 1 ? 3e9f : -3e9f;
+    case_objwin(m, v, c, o, k6, n, 0, "(random)");
+}
+
+/* a packet's list: tags 0 (a matrix slot, its index), 1 / 2 (skip), 0x8000 (skip, or the end); the matrices' table
+ * and the packet's other words random, the two runs on copies of one packet */
+static void mdlgs_case(void) {
+    static u32 pk[2][1200], tab[64 * 32];
+    u32 *p = pk[0] + 4, *r0, *r1;
+    s32 f1 = rnd() & 3, f2 = rnd() & 3, base = rnd() % 16, step = f2 & 2 ? 16 : 28, k = 0, i;
+    for (i = 0; i < 1200; i++) pk[0][i] = rnd();
+    for (i = 0; i < 64 * 32; i++) tab[i] = rnd();
+    while (p + 4 + step < pk[0] + 1200 - 8 && k++ < 30) {
+        switch (rnd() % 6) {
+        case 0: case 1: case 2:
+            p[0] = 0;
+            p[1] = rnd() % 32;
+            p += 4 + step;
+            break;
+        default: {
+            u32 t = rnd() % 3, off = 16 * (1 + rnd() % 3);
+            p[0] = t == 0 ? 1 : t == 1 ? 2 : 0x8000;
+            p[1] = off;
+            p += off / 4;
+        }
+        }
+    }
+    p[0] = 0x8000;
+    p[1] = 0;
+    memcpy(pk[1], pk[0], sizeof pk[0]);
+    r0 = ref_mdlgs(pk[0], (u8 *)tab, f1, f2, base);
+    r1 = ovr_mdlgs(pk[1], (u8 *)tab, f1, f2, base);
+    runs[7]++;
+    if (r0 - pk[0] != r1 - pk[1] || memcmp(pk[0], pk[1], sizeof pk[0])) {
+        if (bad[7]++ < 3) {
+            for (i = 0; i < 1200 && pk[0][i] == pk[1][i]; i++) {}
+            printf("ovr_test: mdlgs (random, f1 %d f2 %d) differs: end %d / %d, first word %d\n", (int)f1, (int)f2,
+                   (int)(r0 - pk[0]), (int)(r1 - pk[1]), (int)i);
+        }
+    }
+}
+
+static void case_nodes(f32 *nd, Box_2c1260 *b, const s32 *rec, const char *what) {
+    s32 want = ref_nodes(nd, b), got = (s32)ovr_nodebox(nd, (const f32 (*)[4])b->mn, (const f32 (*)[4])b->mx), k;
+    f32 w = (f32)want, g = (f32)got;
+    int den = any_denorm(nd, 6);
+    for (k = 0; k < 3; k++)
+        den |= denorm(b->mn[k][0]) || denorm(b->mx[k][0]);
+    if (rec && *rec != want) {
+        f32 r = (f32)*rec;
+        note(8, 0, den, "(the recorded C against this C)", &r, &w, 1);
+    }
+    note(8, want == got, den, what, &w, &g, 1);
+}
+/* a query box and a node near it: shared faces, nodes inside / across / apart, -0 and +0, a NaN now and then; the
+ * box's other lanes (the C reads lane 0 only) random */
+static void nodes_case(void) {
+    f32 nd[8], c[3], h[3];
+    Box_2c1260 b;
+    int k, j;
+    for (k = 0; k < 3; k++) {
+        c[k] = (f32)(s32)(rnd() % 4000) - 2000.0f;
+        h[k] = (f32)(rnd() % 300);
+        for (j = 0; j < 4; j++) {
+            b.mn[k][j] = j ? val() : c[k] - h[k];
+            b.mx[k][j] = j ? val() : c[k] + h[k];
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        f32 lo, hi;
+        switch (rnd() % 6) {
+        case 0: lo = b.mn[k][0]; hi = b.mx[k][0]; break; /* the box's own faces */
+        case 1: lo = b.mn[k][0] + 1.0f; hi = b.mx[k][0] - 1.0f; break;
+        case 2: lo = b.mx[k][0]; hi = lo + (f32)(rnd() % 100); break; /* touching from above */
+        case 3: hi = b.mn[k][0]; lo = hi - (f32)(rnd() % 100); break;
+        default: lo = c[k] + (f32)(s32)(rnd() % 1200) - 600.0f; hi = lo + (f32)(rnd() % 400); break;
+        }
+        if (rnd() % 16 == 0) lo = rnd() & 1 ? 0.0f : -0.0f;
+        if (rnd() % 16 == 0) b.mn[k][0] = rnd() & 1 ? 0.0f : -0.0f;
+        nd[k] = lo;
+        nd[k + 3] = hi;
+    }
+    if (rnd() % 32 == 0) nd[rnd() % 6] = fbits(0x7FC00000);
+    if (rnd() % 32 == 0) b.mx[rnd() % 3][0] = fbits(0xFFC00000);
+    nd[6] = val();
+    nd[7] = val();
+    case_nodes(nd, &b, 0, "(random)");
+}
+
 static void randoms(unsigned long n) {
     unsigned long c;
     for (c = 0; c < n; c++) {
@@ -310,6 +537,9 @@ static void randoms(unsigned long n) {
             }
         case_aabb((const f32 (*)[3])p, rnd() & 1, mn, mx, 0, "(random)");
         clip_case();
+        objwin_case();
+        if (c % 8 == 0) mdlgs_case();
+        nodes_case();
     }
 }
 
@@ -351,6 +581,27 @@ static void captured(const char *dir) {
                 fclose(f);
             }
         }
+    }
+
+    snprintf(path, sizeof path, "%s/objwin.cap", dir);
+    if ((f = fopen(path, "rb"))) {
+        OvrCapObjwin r;
+        while (fread(&r, sizeof r, 1, f) == 1) case_objwin(r.m, r.v, r.c, r.o, r.k, r.n, &r.d[0][0], "(recorded)");
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/nodes.cap", dir);
+    if ((f = fopen(path, "rb"))) {
+        OvrCapNodes r;
+        while (fread(&r, sizeof r, 1, f) == 1) {
+            Box_2c1260 b;
+            f32 nd[8];
+            memcpy(b.mn, r.bmn, sizeof b.mn);
+            memcpy(b.mx, r.bmx, sizeof b.mx);
+            memcpy(nd, r.nd, 24);
+            nd[6] = nd[7] = 0.0f;
+            case_nodes(nd, &b, &r.ret, "(recorded)");
+        }
+        fclose(f);
     }
 }
 

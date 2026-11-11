@@ -855,6 +855,7 @@ typedef struct {
     f32 (*mlast)[16];
     u32 mvalid;
     u8 samp_set;
+    u8 fast; /* 0.0.97: kh1_shader_fast of its key (2: its texel read direct, only for a texture at its own size) */
 } Program;
 int kh1_vita_unidedup = 1;
 volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
@@ -939,33 +940,42 @@ static GLuint compile_shader(GLenum type, const char *source) {
             type, (unsigned long long)(sceKernelGetProcessTimeWide() - start));
     return id;
 }
-static Program *program_of(const KH1PipeKey *key, u32 vi) {
+/* 0.0.97 (plan item 6, docs/gpu-fill.md; config.txt fastfs=): the fragment shaders' fast form (shadergen.c): 0 the
+ * exact GS steps everywhere (as before); 1 the fast form; 2, the default, also its texel read straight from the
+ * interpolated coordinate where the draw's texture is at its own size (a target sampled at another scale keeps form 1) */
+int kh1_vita_fastfs = 2;
+u32 kh1_vita_fastfs_draws[3], kh1_vita_fastfs_scaled;
+static Program *program_of(const KH1PipeKey *key, u32 vi, u32 fast) {
     u32 i, j;
     GLuint fs = 0;
     Program *p;
     KH1VtxAttr attrs[KH1_VTX_ATTRS];
     GLint ok;
+    KH1ShaderKey sk = key->shader;
     if (vi >= KH1_VERT_VARIANTS || !vertex_shader[vi])
         return 0;
+    sk.fast = (u8)fast;
+    sk.fast = (u8)kh1_shader_fast(&sk); /* the keys the fast form does not take: the exact program, once */
     for (i = 0; i < program_count; i++)
         if (programs[i].variant == vi &&
-            !memcmp(&programs[i].key, &key->shader, sizeof key->shader))
+            !memcmp(&programs[i].key, &sk, sizeof sk))
             return programs[i].id ? &programs[i] : 0;
     if (program_count == PROGRAMS)
         return 0;
     p = &programs[program_count++];
     memset(p, 0, sizeof *p);
-    p->key = key->shader;
+    p->key = sk;
     p->variant = vi;
+    p->fast = sk.fast;
     for (i = 0; i < fragment_count; i++)
-        if (!memcmp(&fragment_shader[i].key, &key->shader,
-                    sizeof key->shader)) {
+        if (!memcmp(&fragment_shader[i].key, &sk,
+                    sizeof sk)) {
             fs = fragment_shader[i].shader;
             break;
         }
     if (i == fragment_count) {
         if (fragment_count == 256 ||
-            !kh1_shader_frag_cg(&key->shader, shader_text, sizeof shader_text))
+            !kh1_shader_frag_cg(&sk, shader_text, sizeof shader_text))
             return 0;
         if (!kh1_vgl_fragment_source(shader_text, adapted_text,
                                      sizeof adapted_text)) {
@@ -973,7 +983,7 @@ static Program *program_of(const KH1PipeKey *key, u32 vi) {
             return 0;
         }
         fs = compile_shader(GL_CG_FRAGMENT_SHADER_EXT, adapted_text);
-        fragment_shader[i].key = key->shader;
+        fragment_shader[i].key = sk;
         fragment_shader[i].shader = fs;
         fragment_count++;
     }
@@ -1308,7 +1318,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
              *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
     const f32 *u = 0, *xf = 0;
     const KH1PipeKey *pk = 0;
-    Program *prog = 0;
+    Program *prog = 0, *prog_sel = 0;
     Target *cur = 0;
     GLuint bound_texture = 0;
     f32 view[4] = { 1, 1, 0, 0 };
@@ -1570,7 +1580,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 part = 3;
                 pk = c->pipe < rec.npipe ? &rec.pipe[c->pipe] : 0;
                 vi = c->vert;
-                prog = pk ? program_of(pk, vi) : 0;
+                prog = prog_sel = pk ? program_of(pk, vi, kh1_vita_fastfs > 0 ? (u32)kh1_vita_fastfs : 0u) : 0;
                 break;
             case KH1_GXM_SET_TEXTURE: {
                 u32 w = 1u << (c->tex0_lo >> 26 & 15),
@@ -1731,6 +1741,18 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                         rb_used_g[bound_rb] = scene_no;
                     }
                 }
+                prog = prog_sel;
+                if (prog->fast == 2 && (texview[0] != 1.0f || texview[1] != 1.0f)) {
+                    /* 0.0.97: a target sampled at another scale: the fast form's dependent read (u_gltex) */
+                    Program *q1 = program_of(pk, vi, 1);
+                    if (!q1) {
+                        skip("draw state or shader");
+                        break;
+                    }
+                    prog = q1;
+                    kh1_vita_fastfs_scaled++;
+                }
+                kh1_vita_fastfs_draws[prog->fast]++;
                 if (st_prog != prog->id) {
                     glUseProgram(prog->id);
                     if (!prog->samp_set) { /* GL keeps it: once a program */
