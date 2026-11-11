@@ -1426,6 +1426,24 @@ static void dump_run(u32 pc) {
     fclose(f);
 }
 
+/* 2026-11-11 (vu1-rest): a run on the interpreter, counted by why (0 no translated program, 1 an entry with no C,
+ * 2 the rest of a run that lost its way); KH1Vu1Stats in_* */
+static void interp(u32 pc, int why) {
+    u32 n0 = st.insns;
+    if (!st.in_runs) {
+        st.in_first[0] = micro[0][0];
+        st.in_first[1] = micro[0][1];
+        st.in_first[2] = pc;
+    }
+    if (why == 2) st.runs--, st_runs_all--; /* (the translated part counted this run already) */
+    run(pc);
+    st.in_runs++;
+    st.in_pairs += st.insns - n0;
+    if (why == 0) st.in_noprog++;
+    else if (why == 1) st.in_noentry++;
+    else st.in_lost++;
+}
+
 /* 0.0.10: P13's sampled runs split: the chain written into VU memory, then nd_13's parse (with its hand-off) */
 u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us;
 static void start_run(u32 pc) {
@@ -1526,12 +1544,12 @@ static void start_run(u32 pc) {
             if (tr_lost && !tr_bad++) printf("kh1-vu1: translated program P%d lost its way (a JR to %03x)\n", tr_progs[prog].num, tpc);
             /* 2026-11-03: the rest of that run on the interpreter, from where the JR went (the Gummi programs jump
              * through addresses read from VU memory: tools/vu/vu1_translate.py guesses their routines) */
-            if (tr_lost) run(tpc);
+            if (tr_lost) interp(tpc, 2);
             return;
         }
         run_t1_set = 0; /* the interpreter's time too */
     }
-    run(pc);
+    interp(pc, prog >= 0);
 }
 
 /* 0.0.30 (host/port/natgrid.c, docs/native-plan.md "Stage 6, phase 1: the map's cells replayed"): a map cell whose every
