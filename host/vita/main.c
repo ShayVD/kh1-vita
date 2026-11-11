@@ -199,6 +199,11 @@
  *                             docs/native-plan.md "Stage 6, next: renderer B's kept chains pinned"); 2: the check mode,
  *                             hashed anyway, the log's natonepin= line counting the left-out hashes that differed
  *       natonehash=N          natonepin's N (default 8; 1 = every time)
+ *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
+ *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
+ *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
+ *                             sends natively"); 2: the check mode, each run natively as a dry pass, then walked, the
+ *                             kicks and the VU1 state compared (the log's natbsend= line counts the sends that differ)
  *       natvb=0               with renderer=native and natchain=1, renderer B's runs (P18, P11, P10) parsed and
  *                             converted every frame (as before 2026-11-02); 1: cached by their records' address, a run
  *                             whose words hash the same hands over only its matrices and is drawn from GPU memory with
@@ -1349,6 +1354,21 @@ static int watchdog(SceSize args, void *argp) {
                                  (kh1_vu1_bd_us[2] - u0[2]) / 1000);
                             memcpy(u0, kh1_vu1_bd_us, sizeof u0);
                         }
+                        { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
+                            extern int kh1_dma_natbsend;
+                            extern u32 kh1_dma_bs_n[2], kh1_dma_bs_walked, kh1_dma_bs_checked, kh1_dma_bs_bad, kh1_dma_bs_big;
+                            static u32 h0, g0, w0, c0b, b0b, z0b;
+                            vlog("kh1-vita: natbsend=%d: %u header and %u program sends handed to VU1 without the walk, %u "
+                                 "walked; check mode: %u compared, %u differed, %u too big\n", kh1_dma_natbsend,
+                                 kh1_dma_bs_n[0] - h0, kh1_dma_bs_n[1] - g0, kh1_dma_bs_walked - w0,
+                                 kh1_dma_bs_checked - c0b, kh1_dma_bs_bad - b0b, kh1_dma_bs_big - z0b);
+                            h0 = kh1_dma_bs_n[0];
+                            g0 = kh1_dma_bs_n[1];
+                            w0 = kh1_dma_bs_walked;
+                            c0b = kh1_dma_bs_checked;
+                            b0b = kh1_dma_bs_bad;
+                            z0b = kh1_dma_bs_big;
+                        }
                         { /* 2026-11-11 (natonepin, vu1.c bd_pin_skip) */
                             static u32 hd0, hs0, pb0;
                             vlog("kh1-vita: natonepin=%d: %u kept chains hashed, %u hashes left out%s; check mode: %u of "
@@ -2311,6 +2331,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
+    else if (strcmp(line, "natbsend") == 0) { extern int kh1_dma_natbsend; kh1_dma_natbsend = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-11, stage 6 */
     else if (strcmp(line, "natonehash") == 0) kh1_vu1_bd_hashn = atoi(v) > 0 ? atoi(v) : 1;           /* 2026-11-11 */
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
     else if (strcmp(line, "natp13w") == 0) kh1_vu1_p13_worker = atoi(v);
@@ -2720,6 +2741,12 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natonepin=%d natonehash=%d (natone's kept chains %s)\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn,
                  kh1_vu1_bd_pin == 2 ? "hashed every time, the left-out hashes that differ counted (check mode)"
                  : kh1_vu1_bd_pin ? "hashed one frame in N once trusted" : "hashed every time, as before");
+            {
+                extern int kh1_dma_natbsend;
+                vlog("kh1-vita: natbsend=%d (renderer B's header and program sends %s)\n", kh1_dma_natbsend,
+                     kh1_dma_natbsend == 2 ? "run natively (dry) and walked, compared (check mode)"
+                     : kh1_dma_natbsend ? "handed to VU1 without the walk" : "walked, as before");
+            }
             {
                 extern int kh1_pipes_natbjoin;
                 vlog("kh1-vita: natbjoin=%d (natone's chains on the GPU thread %s)\n", kh1_pipes_natbjoin,
