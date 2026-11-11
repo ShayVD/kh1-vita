@@ -1,0 +1,28 @@
+# Merged baseline: 0.0.102, first capture
+
+The user held the heavy Destiny Islands view while a 31-second window elapsed.
+The log was fetched once by read-only FTP afterward. Build 0.0.102 confirms
+vitaGL, primbulk=1, fastfs=2 and natjcext=1.
+
+Raw log: build/hw/3d-heavy-0.0.102/kh1.log.
+SHA-256: ed1152e68718af7422bf23043867f05f5245bc90c7840176bb4fa05c3de245df.
+
+Fifteen complete reports ending at watchdog 119287 through 147333 ms
+contain 15668 ms recording and 14357 ms submission. Thread CPU totals are
+24808 ms game, 19084 ms GS worker and 29900 ms graphics. The graphics CPU
+remains almost fully occupied; recording and submission contribute roughly
+equal shares. The selected reports show zero explicit GPU waits, which does
+not establish actual GPU execution duration.
+
+In steady reports, bulk recording handles about 42700 primitives in about
+1900 puts per two seconds. natjcext materializes about 130 lists, copies about
+25 KiB and joins every materialized list. Fast shader variants are active.
+The final 28.046-second span from watchdog 119287 to 147333 presents 364
+pictures, or 12.979 pictures/s. This is a span calculation excluding the
+first report's preceding interval, not a sum over all fifteen report deltas.
+
+This is the first merged baseline sample, not a controlled optimization A/B.
+Visual correctness still requires user confirmation. Two more stationary
+captures are needed for the planned three-repeat baseline. Subsequent feature
+comparisons must use this executable with one option changed per run. GPU
+duration and resolution sensitivity remain separate diagnostic experiments.
