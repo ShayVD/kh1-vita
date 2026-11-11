@@ -91,9 +91,11 @@ static u32 psm_size(u32 psm) {
  * upload to it (gsmem.c kh1_gsmem_image_src, tagged with the copy's generation), so the same bytes again change
  * nothing and GS memory gets them only when something reads it.  For that a copy is never overwritten while a binding
  * may wait in it: new bytes go into a new buffer and the old one goes to the worker (w_big_drop: its waiting blocks
- * stored, then freed once no frame copy points into it).  ldsrc=0 is the path before (kept blocks, biggen); with
- * texsrc=2 the uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
-int kh1_gs_ldsrc = 1;
+ * stored, then freed once no frame copy points into it).  ldsrc=0 is the path before (kept blocks, biggen) and
+ * the default after 0.0.984: on the Vita the binding cost more than it saved (the frame copy stores these blocks every
+ * frame, since the GPU thread's target uploads read them; docs/native-plan.md, stage 4 part 2).  With texsrc=2 the
+ * uploads are stored as before and checked as bindings (pipes.c's texsrc check) */
+int kh1_gs_ldsrc = 0;
 u32 kh1_gs_ld_src, kh1_gs_ld_drops;
 
 /* the upload itself: BITBLTBUF's upper word bb, TRXPOS and TRXREG, then the bytes; 1 when the bytes were

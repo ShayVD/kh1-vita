@@ -1513,9 +1513,9 @@ still stores a slot's last texture each frame: the GPU thread's target uploads c
 ### Stage 4, second part: the frame copy, the large loads, and what stored the bound blocks (2026-11-11, config.txt `snapsrc=`, `ldsrc=`)
 
 Built on the first part and on stage 6's p2ref (feat/stage6-objects, merged here unchanged: its worker op sets
-blk_by_ref, so a whole PATH2 IMAGE packet given by reference is bound like gifref's). **Both switches are on by
-default from 0.0.98** (`snapsrc=1 ldsrc=1`); `snapsrc=0 ldsrc=0` is the first part's behaviour, `texsrc=0` the
-path before stage 4. VPKs 0.0.98-0.0.983 (0.0.983 is this branch).
+blk_by_ref, so a whole PATH2 IMAGE packet given by reference is bound like gifref's). **The defaults after 0.0.984
+are `snapsrc=1 ldsrc=0`** (0.0.98-0.0.984 had `ldsrc=1`; the Vita runs below found it slower); `snapsrc=0 ldsrc=0`
+is the first part's behaviour, `texsrc=0` the path before stage 4. VPKs 0.0.98-0.0.984; the next VPK built from this branch has the new defaults.
 
 **The frame copy (snapsrc=1, gsmem.c kh1_gsmem_snap_take).** The take stored every block still waiting in its
 source into GS memory and copied its page, though the copy's readers (the GPU thread's uploads into targets and
@@ -1598,13 +1598,34 @@ other changes. The texture lookups are still above texsrc=0's: the textures that
 (a texture over two bindings, a T4 512x512 over a 512x384 binding) still store and hash their blocks for the
 signature. On the Vita the stores are NEON and the frame copy's notes count too.
 
-**Vita: not run.** hw_run.sh uploads the build's eboot.bin on every run, and this project's rule is that the user
-installs VPKs. The A/B to run with 0.0.983 (`tools/vita/hw_run.sh`, `renderer=native fps=1`, dive_en.txt,
-`frames=11600`), alternated as the first part's: defaults / `snapsrc=0 ldsrc=0` / defaults / `snapsrc=0 ldsrc=0`,
-then `texsrc=0` once, and `snapsrc=2` and `texsrc=2` once each (check modes). Compare the watchdog's `gs worker:`
-busy, `gs worker's frame op` (the copies for it), `texsrc=` and `snapsrc=` lines, `gs worker ops`, the GPU thread's
-time (`threads:`) and `uploads into targets written by the CPU` (pend_write now decodes noted blocks), and pictures a
-second.
+**On the Vita** (2026-11-11, `tools/vita/hw_run.sh`, dive_en.txt, `renderer=native fps=1 frames=11600`, two runs
+of each setting; the two agree within ~1 %, the table gives their mean; s = seconds over the run):
+
+| | off (`snapsrc=0 ldsrc=0`) | 0.0.984 defaults (`snapsrc=1 ldsrc=1`) | **`snapsrc=1 ldsrc=0`** (the new defaults) |
+|---|---|---|---|
+| GS worker thread (`threads:`) | 93.0 s | 97.6 s | **80.7 s (−13 %)** |
+| GS worker busy | 155.5 s | 155.2 s | **146.3 s (−6 %)** |
+| frame op: the copies | 5.4 s | 20.3 s | 7.9 s |
+| frame op: waiting for the GPU thread | 58.2 s | 55.8 s | 65.8 s |
+| texture lookups | 24.1 s | 9.5 s | 9.0 s |
+| blocks stored from a source when read | 3.90 M, 18.8 s | 5.64 M, 24.6 s | 0.97 M, 4.5 s |
+| GPU thread (`threads:`) | 93.1 s | 95.0 s | 94.4 s |
+| uploads into targets written by the CPU | 12.6 s | 12.8 s | 12.5 s |
+| game thread / the game waited for the worker | 112.2 / 51.6 s | 113.4 / 53.3 s | 110.7 / 52.3 s |
+| watchdog windows / frames shown | 105 / 7,249 | 106 / 7,298 | 105 / 7,250 |
+
+- **ldsrc=1 costs what it saves.** The GPU thread's uploads into targets read the large uploads' blocks every
+  frame, so their bindings are stored at each frame copy anyway (0.0.984), and the fresh buffer per upload
+  defeats the kept blocks (kept blocks copied: 3.5 M with ldsrc=0, 92 with 1). 0.0.983 (`snapsrc=3`'s behaviour:
+  those blocks noted, decoded by the GPU thread) was worse: GPU thread 101.7 s vs 94.7 s, its target uploads
+  21.2 s vs 12.8 s, the game waiting 63.7 s vs 51.7 s. So `ldsrc=0` is the default; `ldsrc=1` and `snapsrc=3`
+  remain for comparisons.
+- **snapsrc=1 with ldsrc=0** takes 12 s off the worker's thread. The worker is now ahead of the GPU thread (its
+  frame op waits 7.6 s longer for it), so the game's waits for the worker do not drop: the GPU thread (stage 7's
+  target uploads, the native renderer's submission) is what the game is waiting behind.
+- **Check modes on the Vita** (0.0.983): `snapsrc=2` 2,138,649 noted blocks decoded and compared, 0 differ;
+  `texsrc=2` 63,562 textures, 0 differ. Vita3K pictures were compared on 0.0.982 (above).
+- hw_run.sh uploads the build's eboot.bin for each run; these runs were made at the user's request.
 
 **What is left of the GS worker** (stage 7). By op on Vita3K over the Dive (0.0.982 defaults; Vita3K's times, not the
 A9's, only for the share): the frame op `w_gpu_frame` ~68 % (on the Vita mostly waiting for the GPU thread, then the

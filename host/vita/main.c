@@ -297,9 +297,10 @@
  *                             first decoded as a reader would and compared (the watchdog's snapsrc line); 3: as 1
  *                             but the large uploads' blocks noted too (0.0.983; 1 stores those at the take, since
  *                             the GPU thread's target uploads read them every frame)
- *       ldsrc=0               stage 4 part 2: large uploads (gsimage.c load_big) from their kept copy's kept blocks
- *                             (as before 0.0.98); 1, the default: with texsrc=1 bound to the kept copy as renderer B's
- *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten
+ *       ldsrc=0               stage 4 part 2: large uploads (gsimage.c load_big) from their kept copy's kept blocks,
+ *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
+ *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
+ *                             in 0.0.98-0.0.984; slower on the Vita: the frame copy stores those blocks every frame)
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
