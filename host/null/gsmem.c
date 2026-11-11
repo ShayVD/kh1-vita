@@ -1927,6 +1927,7 @@ int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
         key[2] = fmix(key[2] ^ fmix(sbd[i].psm | sbd[i].bw << 8 | sbd[i].bp << 16) ^
                       fmix(sbd[i].x0 | sbd[i].y0 << 16) * 3 ^ fmix(sbd[i].w | sbd[i].h << 16) * 5);
         kh1_gsmem_src_views++;
+        return 2; /* (texcache.c asks the entries' versions and signatures first) */
     }
     return 1;
 }
