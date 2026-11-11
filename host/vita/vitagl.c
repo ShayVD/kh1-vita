@@ -13,6 +13,7 @@
 #include "common.h"
 #include "gsmem.h"
 #include "platform/blend.h"
+#include "platform/deep_profile.h"
 #include "platform/gxmrec.h"
 #include "platform/natdraw.h"
 #include "platform/palcache.h"
@@ -1282,7 +1283,7 @@ static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32
                      why == 1 ? "past natvb's memory" : why == 2 ? "matrix outside the draw's" : "zeroed matrix", ix, mi,
                      k->mlo, c->nmat, maxix);
 }
-void kh1_vita_gxm_frame(const KH1CmdRec *r) {
+static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     const u8 *ub = r->uring.base + r->uring.cur * r->uring.slot,
              *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
     const f32 *u = 0, *xf = 0;
@@ -1296,14 +1297,17 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     int zbound = 0, using_pal_rb = 0;
     u32 bound_rb = 0;
     SceUInt64 started, scene_t0 = 0;
+    Kh1ProfileFlow expand_flow;
     u32 scene_rt = 7;
     int first_draw = 0, drew;
     if (!ready)
         return;
     kh1_vgl_lock();
+    expand_flow=kh1_profile_flow_begin(4);
     started = sceKernelGetProcessTimeWide();
     kh1_gxm_frame(&rec, r);
     kh1_vita_us_part[0] += (u32)(sceKernelGetProcessTimeWide() - started);
+    kh1_profile_flow_end(4,expand_flow);
     if (!rec.n && kh1_vita_present_direct) {
         frames++;
         kh1_vgl_unlock();
@@ -1342,6 +1346,12 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     for (i = 0; i < rec.n; i++) {
         const KH1GxmCall *c = &rec.call[i];
         const KH1Cmd *k = c->cmd < r->ncmd ? &r->cmd[c->cmd] : 0;
+        unsigned flow_role=c->op==KH1_GXM_BEGIN_SCENE || c->op==KH1_GXM_END_SCENE ? 5
+                           : c->op==KH1_GXM_TEX_UPLOAD || c->op==KH1_GXM_PAL_FILL ||
+                             c->op==KH1_GXM_PAL_READBACK || c->op==KH1_GXM_TARGET_UPLOAD ||
+                             c->op==KH1_GXM_BLIT ? 6
+                           : c->op==KH1_GXM_DRAW ? 8 : 7;
+        Kh1ProfileFlow command_flow=kh1_profile_flow_begin(flow_role);
         SceUInt64 t = sceKernelGetProcessTimeWide();
         u32 part = 4;
         drew = 0;
@@ -1842,6 +1852,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 kh1_vita_op_n[c->op]++;
             }
         }
+        kh1_profile_flow_end(flow_role,command_flow);
     }
     if (display >= 0 && tgt[display].pend)
         pend_flush(&tgt[display]);
@@ -1850,6 +1861,11 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     frames++;
     kh1_vita_us_gpu += (u32)(sceKernelGetProcessTimeWide() - started);
     kh1_vgl_unlock();
+}
+void kh1_vita_gxm_frame(const KH1CmdRec *r) {
+    Kh1ProfileFlow flow=kh1_profile_flow_begin(3);
+    kh1_vita_gxm_frame_in(r);
+    kh1_profile_flow_end(3,flow);
 }
 void kh1_vita_gxm_latch(void) {
     static unsigned picture;

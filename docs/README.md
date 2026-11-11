@@ -29,6 +29,7 @@ and the tools evaluated for this port.
 | User-supplied test of primitive preparation | [0.0.79: coverage confirmed, no controlled or noticeable FPS gain](destiny-islands-heavy-view-0.0.79.md) |
 | Integrated post-merge performance strategy | [0.0.94 measurement and implementation plan](performance-action-plan-0.0.94.md) |
 | Live integrated-build test in the heavy view | [0.0.94: 12.748 FPS and merged-feature coverage](destiny-islands-heavy-view-0.0.94.md) |
+| Graphics-thread bottleneck attribution | [0.0.95 sampled PMU flow diagnostic and capture protocol](graphics-flow-deep-profile-0.0.95.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

@@ -3,6 +3,9 @@
 pmuprof=1
 gpuprof=1
 scopeprof=1
+# Sample PMU events inside recorder and vitaGL submission stages. Diagnostic
+# only: sampled spans report their own counter-read overhead.
+flowprof=1
 profmanual=1
 profstart=0
 pppnative=1

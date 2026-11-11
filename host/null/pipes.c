@@ -35,6 +35,7 @@
 #include "platform/texcache.h"
 #include "platform/shadergen.h"
 #include "platform/natdraw.h"
+#include "platform/deep_profile.h"
 #include "gsqueue.h"
 
 int printf(const char *, ...);
@@ -471,7 +472,7 @@ static void r_state(const u32 *a, const u32 *d, u32 nqw) {
 
 /* the primitive op: arguments PRIM and the vertex count n, data the n queued vertices (KH1GsVert, 2 qwords each);
  * the ops of the next primitives with the same PRIM and n join it */
-static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
+static void r_prim_in(const u32 *a, const u32 *d, u32 nqw) {
     u32 prim = a[0], n = a[1], t = prim & 7, step = n * (u32)(sizeof(KH1GsVert) / 16), q = 0, i, nv;
     KH1PrimAsm pa;
     KH1PaVert out[6];
@@ -511,12 +512,17 @@ static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
         }
     }
 }
+static void r_prim(const u32 *a,const u32 *d,u32 nqw) {
+    Kh1ProfileFlow flow=kh1_profile_flow_begin(0);
+    r_prim_in(a,d,nqw);
+    kh1_profile_flow_end(0,flow);
+}
 
 /* session 151: a strip's op (kh1_gs_strip_hook): arguments PRIM, the vertex count n and the queued count nq, data the
  * draw bits and the n vertices.  Each vertex goes to the GPU's form once, and each triangle a bit names goes to the
  * recorder as r_prim gives it (the vertices in the GS's order, IIP 0's colour the last vertex's, the same signature);
  * the ops of the next strips with the same arguments join it */
-static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
+static void r_strip_in(const u32 *a, const u32 *d, u32 nqw) {
     u32 prim = a[0], n = a[1], step = KH1_GS_STRIP_MASK / 4 + n * (u32)(sizeof(KH1GsVert) / 16), q = 0, j;
     KH1GpuVert gv[KH1_GS_STRIP_MAX], tri[3];
     KH1VertCtx vc;
@@ -546,6 +552,11 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
     kh1_pipes_prep_stats[KH1_PREP_OPS]++;
     kh1_pipes_prep_stats[KH1_PREP_STRIP_TRIS]+=count;
     if(prepared && count>1 && last_d.n)kh1_pipes_prep_stats[KH1_PREP_KEYS_SAVED]+=count-1;
+}
+static void r_strip(const u32 *a,const u32 *d,u32 nqw) {
+    Kh1ProfileFlow flow=kh1_profile_flow_begin(1);
+    r_strip_in(a,d,nqw);
+    kh1_profile_flow_end(1,flow);
 }
 
 /* the GS worker's side: the registers compared with the last kick's, a new state op when they moved; the texture
@@ -679,14 +690,17 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
 u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
 static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
     u32 p = h[0] & 0xFF, k = p == 0 || p == 4 ? 0 : p == 10 || p == 11 || p == 15 || p == 18 ? 1 : p == 13 ? 2 : 3, t0;
+    Kh1ProfileFlow flow=kh1_profile_flow_begin(2);
     kh1_pipes_op_n[k]++;
     if (!kh1_recq_timed || !kh1_vu1_clock) {
         r_native_op_in(a, h, mats, sg, nsg);
+        kh1_profile_flow_end(2,flow);
         return;
     }
     t0 = kh1_vu1_clock();
     r_native_op_in(a, h, mats, sg, nsg);
     kh1_pipes_op_us[k] += (kh1_vu1_clock() - t0) * 8;
+    kh1_profile_flow_end(2,flow);
 }
 /* one op: h its header (2 qwords, h[1] the records), mats its matrices, sg its records */
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {

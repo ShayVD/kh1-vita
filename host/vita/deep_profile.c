@@ -19,6 +19,7 @@ extern volatile unsigned kh1_vita_game_frame;
 typedef struct {
     unsigned sequence, calls, last_poll;
     int started, error;
+    SceUID thread;
     unsigned values[7];
 } Cpu;
 static Cpu cpus[3];
@@ -34,10 +35,25 @@ typedef struct {
 } Gpu;
 static Gpu gpu_samples[GPU_SAMPLES];
 static unsigned gpu_first_frame;
-static int gpu_manual,scope_enabled;
+static int gpu_manual,scope_enabled,flow_enabled;
 static unsigned long long gpu_nonce;
 static unsigned scope_us[8],scope_calls[8];
 static const char *scope_names[8]={"ab0e0","ae010","afac0","b1ab8","b3870","b6910","b8198","ppp-total"};
+
+/* The PS2 renderer is translated in two distinct CPU stages before vitaGL
+ * reaches the GPU.  Sample both stages without reading seven PMU counters for
+ * every vertex or draw.  Divisors are powers of two so the per-role LCG can
+ * make an inexpensive, non-periodic selection.  Spans overlap by design and
+ * therefore are diagnostic attribution, not an additive frame breakdown. */
+#define FLOW_COUNT 9
+static const char *flow_names[FLOW_COUNT]={
+    "record-prim","record-strip","record-native","submit-frame","submit-expand",
+    "submit-scene","submit-transfer","submit-state","submit-draw"
+};
+static const unsigned flow_divisor[FLOW_COUNT]={512,256,64,8,8,128,128,1024,512};
+static unsigned flow_rng[FLOW_COUNT]={1,2,3,4,5,6,7,8,9};
+static unsigned flow_calls[FLOW_COUNT],flow_samples[FLOW_COUNT],flow_us[FLOW_COUNT],flow_probe_us[FLOW_COUNT];
+static unsigned flow_events[FLOW_COUNT][7];
 
 Kh1ProfileScope kh1_profile_scope_begin(void) {
     Kh1ProfileScope s={0,0};
@@ -50,6 +66,41 @@ void kh1_profile_scope_end(unsigned role,Kh1ProfileScope s) {
         __atomic_fetch_add(&scope_us[role],dt,__ATOMIC_RELAXED);
         __atomic_fetch_add(&scope_calls[role],1,__ATOMIC_RELAXED);
     }
+}
+
+static int read_pmu(unsigned values[7]) {
+    int i,rc=scePerfArmPmonGetCounterValue(0,31,&values[0]);
+    for(i=0;i<6 && rc>=0;i++)rc=scePerfArmPmonGetCounterValue(0,i,&values[i+1]);
+    return rc;
+}
+
+Kh1ProfileFlow kh1_profile_flow_begin(unsigned role) {
+    Kh1ProfileFlow s={0};
+    unsigned pick,t0;
+    if(!flow_enabled || role>=FLOW_COUNT || !cpus[2].started || cpus[2].error)return s;
+    __atomic_fetch_add(&flow_calls[role],1,__ATOMIC_RELAXED);
+    pick=flow_rng[role]=flow_rng[role]*1664525u+1013904223u;
+    if(pick&(flow_divisor[role]-1))return s;
+    if(cpus[2].thread!=sceKernelGetThreadId())return s;
+    t0=(unsigned)sceKernelGetSystemTimeWide();
+    if(read_pmu(s.values)<0)return s;
+    s.stamp=(unsigned)sceKernelGetSystemTimeWide();
+    __atomic_fetch_add(&flow_probe_us[role],s.stamp-t0,__ATOMIC_RELAXED);
+    s.on=1;
+    return s;
+}
+
+void kh1_profile_flow_end(unsigned role,Kh1ProfileFlow s) {
+    unsigned end,after,values[7];
+    int i;
+    if(!s.on || role>=FLOW_COUNT)return;
+    end=(unsigned)sceKernelGetSystemTimeWide();
+    if(read_pmu(values)<0)return;
+    after=(unsigned)sceKernelGetSystemTimeWide();
+    __atomic_fetch_add(&flow_probe_us[role],after-end,__ATOMIC_RELAXED);
+    __atomic_fetch_add(&flow_us[role],end-s.stamp,__ATOMIC_RELAXED);
+    for(i=0;i<7;i++)__atomic_fetch_add(&flow_events[role][i],values[i]-s.values[i],__ATOMIC_RELAXED);
+    __atomic_fetch_add(&flow_samples[role],1,__ATOMIC_RELAXED);
 }
 
 void kh1_profile_cpu_tick(int role) {
@@ -68,6 +119,7 @@ void kh1_profile_cpu_tick(int role) {
         if(rc>=0) rc=scePerfArmPmonReset(0);
         if(rc>=0) rc=scePerfArmPmonStart(0);
         if(rc<0) {p->error=rc;kh1_vita_log("kh1-profile: %s init failed %08x\n",roles[role],rc);return;}
+        p->thread=sceKernelGetThreadId();
         p->started=1;
     }
     rc=scePerfArmPmonGetCounterValue(0,31,&values[0]);
@@ -113,6 +165,26 @@ void kh1_profile_report(void) {
             unsigned n=__atomic_load_n(&scope_calls[i],__ATOMIC_RELAXED);
             if(n!=n0[i]) kh1_vita_log("kh1-profile: scope %s dt_us=%u calls=%u inclusive_elapsed=1\n",scope_names[i],us-us0[i],n-n0[i]);
             us0[i]=us;n0[i]=n;
+        }
+    }
+    if(flow_enabled) {
+        static unsigned calls0[FLOW_COUNT],samples0[FLOW_COUNT],us0[FLOW_COUNT],probe0[FLOW_COUNT];
+        static unsigned events0[FLOW_COUNT][7];
+        for(role=0;role<FLOW_COUNT;role++) {
+            unsigned calls=__atomic_load_n(&flow_calls[role],__ATOMIC_RELAXED);
+            unsigned samples=__atomic_load_n(&flow_samples[role],__ATOMIC_RELAXED);
+            if(calls!=calls0[role] || samples!=samples0[role]) {
+                unsigned us=__atomic_load_n(&flow_us[role],__ATOMIC_RELAXED);
+                unsigned probe=__atomic_load_n(&flow_probe_us[role],__ATOMIC_RELAXED);
+                for(i=0;i<7;i++)value[i]=__atomic_load_n(&flow_events[role][i],__ATOMIC_RELAXED);
+                kh1_vita_log("kh1-profile: flow %s calls=%u samples=%u divisor=%u sample_us=%u probe_us=%u cycles=%u dcache=%u dtlb=%u reads=%u writes=%u branch_miss=%u instruction_rename=%u overlapping=1\n",
+                    flow_names[role],calls-calls0[role],samples-samples0[role],flow_divisor[role],
+                    us-us0[role],probe-probe0[role],value[0]-events0[role][0],value[1]-events0[role][1],
+                    value[2]-events0[role][2],value[3]-events0[role][3],value[4]-events0[role][4],
+                    value[5]-events0[role][5],value[6]-events0[role][6]);
+                calls0[role]=calls;samples0[role]=samples;us0[role]=us;probe0[role]=probe;
+                for(i=0;i<7;i++)events0[role][i]=value[i];
+            }
         }
     }
 }
@@ -183,7 +255,7 @@ static int gpu_sampler(SceSize args,void *argp) {
     return 0;
 }
 
-void kh1_profile_init(int cpu,int gpu,unsigned first_frame,int manual_gpu,int scopes) {
+void kh1_profile_init(int cpu,int gpu,unsigned first_frame,int manual_gpu,int scopes,int flows) {
     scope_enabled=scopes;
     kh1_vita_log("kh1-profile: scopes=%d (inclusive elapsed; nested scopes are not additive)\n",scopes);
     if(cpu) {
@@ -192,6 +264,9 @@ void kh1_profile_init(int cpu,int gpu,unsigned first_frame,int manual_gpu,int sc
         __atomic_store_n(&cpu_enabled,id>=0 && status==0,__ATOMIC_RELEASE);
         kh1_vita_log("kh1-profile: CPU SELF-only module=%08x start=%08x enabled=%d; events=03,05,06,07,10,68\n",id,status,cpu_enabled);
     }
+    flow_enabled=flows && __atomic_load_n(&cpu_enabled,__ATOMIC_ACQUIRE);
+    kh1_vita_log("kh1-profile: flows=%d enabled=%d (sampled overlapping recorder/submit spans; divisors 512,256,64,8,8,128,128,1024,512)\n",
+        flows,flow_enabled);
     if(gpu) {
         SceUID thread;
         gpu_first_frame=first_frame;
