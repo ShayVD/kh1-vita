@@ -3749,7 +3749,7 @@ Vita runs at ~3 fps (every texture decoded again on the worker; the game thread 
 frame 2,160 with 45,294 textures checked, 0 differ. Vita3K's texcheck (to 9,000) and the host's (to 11,600) cover
 the rest.
 
-### Stage 7: the worker's thread retired behind a switch (2026-11-11, config.txt `gsworker=`, host `KH1_HOST_GSWORKER`)
+### Stage 7: the worker's thread made optional, measured, kept on by default (2026-11-11, config.txt `gsworker=`, host `KH1_HOST_GSWORKER`)
 
 **What the GS worker still does** (Vita, VPK 0.1.20 with `gsworker=1`, i.e. today's main; `hw_run.sh`, `renderer=native
 fps=1`; ms of each 2 s watchdog window, averaged over the stretch; the op times are the watchdog's `gs worker ops:` line,
@@ -3808,7 +3808,11 @@ game's side of the queue; the switch is there to re-measure then.
 - Host (gxmcheck binary in the Vita's order, `KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 ... KH1_HOST_GSQ_CHECK=250
   KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, `KH1_HOST_GSWORKER=1` vs `0`): the GS digests in the recording's order
   (GSWORKER=0: the digest op runs on the GPU frame's thread among the recording's) against the worker's order, and the GPU
-  pictures' hashes: HOST_RESULTS.
+  pictures' hashes: identical between the two orders in all three runs so far (Dive, Traverse Town, Destiny Islands
+  scenarios), 5 digests and 10 pictures each, but only to frame 1,250 (boot and title; the qemu runs are slow and still
+  going). The scenes themselves are covered by the Vita3K dumps above; the host's later frames are to be added.
+- Not done: the worker's ops are not turned into recording ops nor made native; `gsworker=0` runs them unchanged on the GPU
+  frame's thread. The GS memory model's cost stays until the source binding (stage 4) and the walk (stage 6) bypass it.
 
 ### Stage 8: sound on the Vita natively
 
