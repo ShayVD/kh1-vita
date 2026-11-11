@@ -460,13 +460,13 @@ static void host_clock_report(void) {
         extern int kh1_gs_ldsrc, kh1_gsmem_snapsrc;
         extern u32 kh1_gs_ld_src, kh1_gs_ld_drops, kh1_gsmem_snp_left, kh1_gsmem_snp_put, kh1_gsmem_snp_aged;
         extern u32 kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_sig_src, kh1_gsmem_src_undrawn;
-        extern u32 kh1_gsmem_src_views, kh1_gsmem_src_view_reads, kh1_gsmem_snp_takes;
+        extern u32 kh1_gsmem_src_views, kh1_gsmem_src_view_reads, kh1_gsmem_snp_takes, kh1_gsmem_src_dropped;
         printf("kh1-host: snapsrc=%d ldsrc=%d: frame copies %u, their notes %u (summed), %u decoded by readers, %u blocks "
                "stored at a take for their age; check: %u blocks, %u differ; large uploads bound to their copy %u, copies "
-               "replaced %u (bindings given up %u, buffers freed %u); %u waiting blocks stored for a texture's signature; %u bindings kept over draw marks; %u lookups by a view of a binding, %u views decoded\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_takes, kh1_gsmem_snp_left,
+               "replaced %u (bindings given up %u, buffers freed %u); %u waiting blocks stored for a texture's signature; %u bindings kept over draw marks; %u lookups by a view of a binding, %u views decoded; %u waiting blocks dropped under a whole upload\n", kh1_gsmem_snapsrc, kh1_gs_ldsrc, kh1_gsmem_snp_takes, kh1_gsmem_snp_left,
                kh1_gsmem_snp_put, kh1_gsmem_snp_aged, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad, kh1_gs_ld_src,
                kh1_gs_ld_drops, kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_sig_src, kh1_gsmem_src_undrawn, kh1_gsmem_src_views,
-               kh1_gsmem_src_view_reads);
+               kh1_gsmem_src_view_reads, kh1_gsmem_src_dropped);
         extern u32 kh1_pipes_tex_us, kh1_pipes_clut_us, kh1_gsmem_src_put_us;
         printf("kh1-host: gs worker: busy %u ms; image pieces %u qw in %u ms (bound %u ms, kept blocks %u ms, other same "
                "bytes %u ms); texture lookups %u ms, CLUT loads %u ms; blocks stored from a source ~%u ms\n",

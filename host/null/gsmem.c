@@ -1232,6 +1232,25 @@ static void lz_cells(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
             if (sb_of[b] || lz_s[b]) lz_block(b);
         }
 }
+/* stage 4 part 2: an upload whose pixels all come in this one piece (kh1_gsmem_image): a block waiting in a source it
+ * covers whole is dropped, not stored (every byte of it is written now); one it covers in part is stored; one in a page the part store
+ * leaves alone (only_on) stays as it is */
+u32 kh1_gsmem_src_dropped;
+static void sb_unwait(u32 b);
+static void lz_drop(u32 b) { sb_unwait(b); }
+static void lz_upload(void) {
+    u32 psm = trx.psm, bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || bits16(psm) ? 16 : 8;
+    u32 bhgt = psm == KH1_PSMT4 || psm == KH1_PSMT8 ? 16 : 8, x, y, b;
+    for (y = trx.y0 & ~(bhgt - 1); y < trx.y0 + trx.h; y += bhgt)
+        for (x = trx.x0 & ~(bwid - 1); x < trx.x0 + trx.w; x += bwid) {
+            b = blk_of(psm, kh1_gsmem_addr(psm, trx.bp, trx.bw, x, y));
+            if (!sb_of[b] && !lz_s[b]) continue;
+            if (SKIP_PG(b >> 5)) continue;
+            if (sb_of[b] && !lz_s[b] && x >= trx.x0 && x + bwid <= trx.x0 + trx.w && y >= trx.y0 && y + bhgt <= trx.y0 + trx.h)
+                lz_drop(b); /* (a kept block, lz_s, is copied in: kblazy's stamps stay exactly as kblazy=0's) */
+            else lz_block(b);
+        }
+}
 static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     u32 i, a, p, lo = ~0u, hi = 0;
     if (!w || !h) return;
@@ -1698,6 +1717,12 @@ static void sb_put(u32 b) {
     kh1_gsmem_src_stored++;
 }
 
+/* block b no longer waits in its binding, unstored (lz_drop: an upload writes all of it) */
+static void sb_unwait(u32 b) {
+    sbd[sb_of[b] - 1].own--;
+    sb_of[b] = 0;
+    kh1_gsmem_src_dropped++;
+}
 /* binding i's waiting blocks stored (its slot is wanted again) */
 static void sb_drop(u32 i) {
     u32 j;
@@ -2196,7 +2221,10 @@ void kh1_gsmem_image(const u32 *w, u32 n) {
     u32 i, b;
     if (!trx.active) { st.extra += (n + 3) / 4; return; } /* qwords (a HWREG write: one) */
     if (lz_n) { /* 2026-11-07: the stores land on the bytes their blocks hold */
-        if (kh1_gsmem_snapsrc == 1 && known(trx.psm)) lz_cells(trx.psm, trx.bp, trx.bw, trx.x0, trx.y0, trx.w, trx.h);
+        if (kh1_gsmem_snapsrc == 1 && known(trx.psm) && !trx.ai && !trx.nacc &&
+            (u64)n * 4 >= (trx.bytes ? (u64)trx.w * trx.h * trx.bytes : ((u64)trx.w * trx.h + 1) / 2))
+            lz_upload(); /* (stage 4 part 2: the whole upload in this piece) */
+        else if (kh1_gsmem_snapsrc == 1 && known(trx.psm)) lz_cells(trx.psm, trx.bp, trx.bw, trx.x0, trx.y0, trx.w, trx.h);
         else if (trx.key >= 0 && trx.at) lz_range(at_key[trx.key].plo * 32, at_key[trx.key].phi * 32 + 32);
         else lz_all();
     }
