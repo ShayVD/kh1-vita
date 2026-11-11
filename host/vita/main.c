@@ -1527,6 +1527,20 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_INELIGIBLE] - q0[KH1_NATVB_BOUND_INELIGIBLE]);
                         memcpy(q0, kh1_cmd_natvb_boundary, sizeof q0);
                     }
+                    { /* 0.0.99: classify the dominant CLUT boundary */
+                        static u32 q0[KH1_NATVB_CLUT_COUNT];
+                        vlog("kh1-vita: natvb CLUT boundary: no-op %u, CPU fill %u, target readback %u; same slot %u, "
+                             "changed slot %u; single command %u, redundant no-op %u, otherwise state-compatible %u\n",
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_NOOP] - q0[KH1_NATVB_CLUT_NOOP],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CPU_FILL] - q0[KH1_NATVB_CLUT_CPU_FILL],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_READBACK] - q0[KH1_NATVB_CLUT_READBACK],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SAME_SLOT] - q0[KH1_NATVB_CLUT_SAME_SLOT],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CHANGED_SLOT] - q0[KH1_NATVB_CLUT_CHANGED_SLOT],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SINGLE] - q0[KH1_NATVB_CLUT_SINGLE],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT] - q0[KH1_NATVB_CLUT_REDUNDANT],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT] - q0[KH1_NATVB_CLUT_STATE_COMPAT]);
+                        memcpy(q0, kh1_cmd_natvb_clut, sizeof q0);
+                    }
                     vj0 = kh1_cmd_natvb_joins;
                     vf0 = kh1_cmd_natvb_far;
                     { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */

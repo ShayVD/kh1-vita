@@ -37,6 +37,7 @@ and the tools evaluated for this port.
 | Hardware result of cached matrix overlap | [0.0.97: no stationary-view gain; classify command-boundary rejections next](destiny-islands-heavy-view-0.0.97.md) |
 | Cached-join boundary diagnosis | [0.0.98: exact low-cost reasons for runs rejected after a command boundary](cached-join-boundary-reasons-0.0.98.md) |
 | Hardware result of boundary diagnosis | [0.0.98: CLUT/palette commands cause 91% of cached-draw boundaries](destiny-islands-heavy-view-0.0.98.md) |
+| CLUT-boundary diagnosis | [0.0.99: distinguish no-ops, CPU fills, readbacks and compatible draws](clut-boundary-classification-0.0.99.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

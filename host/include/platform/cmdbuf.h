@@ -327,6 +327,20 @@ enum {
     KH1_NATVB_BOUND_COUNT
 };
 extern u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
+/* 0.0.99: sub-classification of KH1_NATVB_BOUND_CLUT.  The first three
+ * entries are mutually exclusive and sum to every CLUT boundary. */
+enum {
+    KH1_NATVB_CLUT_NOOP,
+    KH1_NATVB_CLUT_CPU_FILL,
+    KH1_NATVB_CLUT_READBACK,
+    KH1_NATVB_CLUT_SAME_SLOT,
+    KH1_NATVB_CLUT_CHANGED_SLOT,
+    KH1_NATVB_CLUT_SINGLE,
+    KH1_NATVB_CLUT_REDUNDANT,
+    KH1_NATVB_CLUT_STATE_COMPAT,
+    KH1_NATVB_CLUT_COUNT
+};
+extern u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
 extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
 /* 0.0.97: join a cached run whose matrix home overlaps the preceding draw only

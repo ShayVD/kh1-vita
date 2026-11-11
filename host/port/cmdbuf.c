@@ -8,6 +8,7 @@
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
 #include "platform/shadergen.h"
+#include "platform/texfmt.h"
 /* 0.0.63 (natjcb, below): a joined draw's runs followed against a kept list */
 static int jb_next(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, const u16 *xi, u32 n, u32 home, u32 skin);
 static int jb_virtual(const KH1CmdRec *r, const KH1Cmd *c);
@@ -615,6 +616,7 @@ int kh1_cmd_natvbjoin = 1;
 u32 kh1_cmd_natvb_joins;
 u32 kh1_cmd_natvb_nojoin[4];
 u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
+u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
 /* 0.0.97 (natvboverlap=1): a cached run whose matrix home overlaps the
  * preceding joined draw may still join when every overlapping matrix is
  * byte-identical. One uniform array then represents both runs exactly. */
@@ -660,6 +662,44 @@ static void vb_boundary_before(KH1CmdRec *r) {
         why = KH1_NATVB_BOUND_HELD; /* the only remaining first-gate condition */
     kh1_cmd_natvb_boundary[why]++;
     kh1_cmd_natvb_nojoin[0]++;
+}
+
+/* 0.0.99: a CLUT command can be a GPU no-op (a palette binding already in
+ * the cache), a CPU-backed fill, or a target readback.  Probe the no-op case
+ * without changing the command list.  "Redundant" means that the single
+ * intervening command emits no GXM operation and does not change the palette
+ * observed by the incoming draw; "state compatible" additionally means the
+ * draws pass vb_join's state checks, before matrix/span/ring checks. */
+static void vb_clut_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, u32 cull, u32 skin,
+                             const u8 *all) {
+    const KH1Cmd *c, *q;
+    KH1BatchKey k;
+    int same, single, redundant;
+    if (r->cur < 0 || r->dropped || (u32)r->cur + 1 >= r->ncmd) return;
+    q = &r->cmd[r->ncmd - 1];
+    if (q->kind != KH1_CMD_CLUT) return;
+    c = &r->cmd[r->cur];
+    if (q->x.src)
+        kh1_cmd_natvb_clut[KH1_NATVB_CLUT_READBACK]++;
+    else if (q->x.fill)
+        kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CPU_FILL]++;
+    else
+        kh1_cmd_natvb_clut[KH1_NATVB_CLUT_NOOP]++;
+    same = c->pslot == r->pslot;
+    kh1_cmd_natvb_clut[same ? KH1_NATVB_CLUT_SAME_SLOT : KH1_NATVB_CLUT_CHANGED_SLOT]++;
+    single = (u32)r->cur + 2 == r->ncmd;
+    if (single) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SINGLE]++;
+    /* A non-indexed incoming draw does not observe pslot. */
+    redundant = single && !q->x.src && !q->x.fill &&
+                (d->pipe[0].shader.tex < KH1_TEXFMT_P8 || same);
+    if (!redundant) return;
+    kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT]++;
+    if (r->dropped || r->split || r->held >= 0 || c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->wtex ||
+        c->pass + 1 != r->npass || !all || c->xi32 == 2 || c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
+        (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)))
+        return;
+    kh1_batch_key(d, p, &k);
+    if (!memcmp(&k, &c->k, sizeof k)) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT]++;
 }
 
 static void vb_boundary_draw(const KH1Cmd *c) {
@@ -731,6 +771,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     u8 *u;
     u32 *o;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
+        vb_clut_boundary(r, d, p, cull, skin, all);
         vb_boundary_before(r);
         return 0;
     }

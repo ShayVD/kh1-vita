@@ -1105,12 +1105,13 @@ static void natvbjoin(void) {
     const u32 *ix;
     const f32 *m;
     u32 i, ok = 1, save = kh1_cmd_natvbjoin, overlap_save = kh1_cmd_natvboverlap;
-    u32 bound0[KH1_NATVB_BOUND_COUNT], nojoin0;
+    u32 bound0[KH1_NATVB_BOUND_COUNT], clut0[KH1_NATVB_CLUT_COUNT], nojoin0;
     u8 *mem_save = kh1_natvb_mem;
     nstate(&d, &p);
     kh1_natvb_mem = (u8 *)vb_arena;
     kh1_cmd_natvbjoin = 1;
     memcpy(bound0, kh1_cmd_natvb_boundary, sizeof bound0);
+    memcpy(clut0, kh1_cmd_natvb_clut, sizeof clut0);
     nojoin0 = kh1_cmd_natvb_nojoin[0];
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
     vbrun(&d, &p, 10, xa, 6, 2, 0, 1);
@@ -1148,6 +1149,34 @@ static void natvbjoin(void) {
     vbrun(&d, &p, 20, xb, 3, 1, 2, 10);
     CHECK("natvb boundary: a kept index-list draw is classified separately",
           kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] == bound0[KH1_NATVB_BOUND_KEPT] + 1);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 11);
+    kh1_cmd_palette(&pr, 0, 0, 3, 0); /* emits no GXM operation; this draw is untextured */
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 12);
+    CHECK("natvb CLUT boundary: a single no-op irrelevant to an untextured draw is a state-compatible candidate",
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_NOOP] == clut0[KH1_NATVB_CLUT_NOOP] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SINGLE] == clut0[KH1_NATVB_CLUT_SINGLE] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT] == clut0[KH1_NATVB_CLUT_REDUNDANT] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT] == clut0[KH1_NATVB_CLUT_STATE_COMPAT] + 1);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 13);
+    kh1_cmd_palette(&pr, 0, 0, 4, 1);
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 14);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 15);
+    kh1_cmd_palette(&pr, 0, 0, 5, 0);
+    pr.cmd[pr.ncmd - 1].x.src = 1; /* a CLUT target readback's public command form */
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 16);
+    CHECK("natvb CLUT boundary: CPU fills and target readbacks are distinct",
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CPU_FILL] == clut0[KH1_NATVB_CLUT_CPU_FILL] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_READBACK] == clut0[KH1_NATVB_CLUT_READBACK] + 1);
+    pr.cmd[1].x.src = 0; /* keep the synthetic command out of frame dependency analysis */
     {
         u32 sum = 0;
         for (i = 0; i < KH1_NATVB_BOUND_COUNT; i++) sum += kh1_cmd_natvb_boundary[i] - bound0[i];
