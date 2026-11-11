@@ -13,7 +13,9 @@ static int kh1_vgl_fragment_source(const char *in, char *out, size_t cap) {
     while (*in) {
         const char *replacement = in;
         size_t take = 1, put = 1;
-        if (!strncmp(in, "tex2D(tex, ", 11)) { replacement = "KH1_SAMPLE("; take = put = 11; }
+        /* 0.0.97: the fast form's direct read (tex2D(tex, tc.xy), shadergen.c) stays as it is: a non-dependent read,
+         * drawn only with the texture at its own size (vitagl.c) */
+        if (!strncmp(in, "tex2D(tex, ", 11) && strncmp(in + 11, "tc.", 3)) { replacement = "KH1_SAMPLE("; take = put = 11; }
         else if (!strncmp(in, "u_xf", 4)) { replacement = "u_fxf"; take = 4; put = 5; }
         if (put >= cap - used) { out[0] = 0; return 0; }
         memcpy(out + used, replacement, put); used += put; in += take;

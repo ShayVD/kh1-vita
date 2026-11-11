@@ -3380,6 +3380,16 @@ paths run (main's sweep: the GPU thread the limit everywhere), so what follows i
    its fixes, or the worker's image checks moved to the fourth core.
 6. **The GPU's own time** (the Dive's effect scenes, ~1.4 s a window waiting for the GPU): fillstat's numbers, the
    resolution A/B, and if fill-bound, the effects drawn at half resolution or merged per emitter.
+   **0.0.97 (`gpu-fill`, [gpu-fill.md](gpu-fill.md)):** 0.0.93's fights log puts the waits on the *blended* fill
+   (~1 s a window at ~300 M px blended in the stations, none at 2.8 G px mostly opaque), at only ~190 M blended
+   pixels a second: each pixel is expensive (the shaders' exact GS steps, ~20 vector statements, and a dependent
+   texel read). `fastfs=` (default 2): the fragment shaders' fast form, the same formulas without the rounding steps
+   and the texel read straight from the interpolated coordinate (80 % of the Dive's draws); a colour within a few
+   steps of 255 (host check, Vita3K captures). The Vita A/B (0.0.972): the Destiny Islands landscape from 26.8
+   to **30.0** pictures/s (waits 36 % to 1.2 %); the fights' waits 24.8 % to 6.6 % (`rscale=0.75` alone: 4.4 %);
+   the finishers ~15 to ~21 pictures/s but still ~1 s a window waiting at ~1 G blended pixels. `fastfs=2` beats
+   `fastfs=1` in the heaviest stretch (22 % against 50 % waits), so the direct read counts too. Left for the
+   finishers: the options that change the picture (half-resolution effects, merged emitters).
 
 Expected: 1 + 2 bring the landscape with effects from ~15 to ~20-22 pictures/s; 3 + 4 to ~25-27; 5 + 6 toward 30.
 Each step keeps its own switch and its host check (the same triangles / submit hash) before it reaches the Vita.
