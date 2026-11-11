@@ -3,7 +3,7 @@
 Plan item 6 of "The hardware-level performance plan (after 0.0.68's Vita run)" in [native-plan.md](native-plan.md):
 the GPU thread waits for the GPU itself ~1 s a 2 s window in the Dive's effect scenes and ~0.7 s in the Destiny
 Islands landscape. This note gathers what the existing Vita logs say about those waits, the change made for them
-(the fragment shaders' fast form, `fastfs=`), its checks, and the Vita measurement still to be run.
+(the fragment shaders' fast form, `fastfs=`), its checks, and its Vita A/B (0.0.972, 2026-11-11).
 
 ## What the existing Vita logs say
 
@@ -161,31 +161,73 @@ difference of two captures over the game area, the FPS counter left out) are in 
 Captures in the notes folder (`gpu-fill-shots/`): `v3k-0.0.972-fastfs0-F.png`, `v3k-0.0.972-fastfs2-F.png` and
 `v3k-0.0.972-diff-x8-F.png` (the difference times 8).
 
-## Still to measure on the Vita
+## The Vita A/B (0.0.972, 2026-11-11)
 
-**Not run.** The session's hardware runs were stopped before they started: `tools/vita/hw_run.sh` uploads the VPK's
-eboot.bin to the Vita on every run, and the project's rules leave installing VPKs to the user. So there are no
-before / after numbers from the Vita yet, and `fastfs=2` is the default on the strength of the analysis and the host
-and Vita3K checks only. In particular, whether the SGX takes `tex2Dproj(tex, tc.xyz)` as a non-dependent read is not
-known from here; `fastfs=1` against `fastfs=2` says it.
+Six runs of 0.0.972 on the Vita (`tools/vita/hw_run.sh`, `renderer=native fps=1`), one config line apart:
+`fight_en.txt` to frame 18,000 with `fastfs=0`, `fastfs=2`, `fastfs=1` and `fastfs=0 rscale=0.75`, and the Destiny
+Islands landscape (`distart=1`, standing, to 12,000) with `fastfs=0` and `fastfs=2`. Logs in each run's
+`build/hw/<run>/kh1.log` (not in Git); `win.py` reads them a window at a time. Below, a row is 1,000 frames: pictures
+a second, the GPU waits at the frame's start as a share of the time, and fillstat's blended pixels a window (M).
 
-0.0.972 (build/VPK/KH-Vita-0.0.972.vpk; 0.0.971 is the same without `hold=`) has to be installed by the user. With it
-installed, the same binary answers both questions, each a config.txt line, from the next boot:
+**Destiny Islands landscape** (frames 5,000-12,000 standing; the rows are all alike):
 
-| run | config lines | what it says |
-|---|---|---|
-| A | `fastfs=0` | the baseline (the same shaders as 0.0.97) |
-| B | `fastfs=0` `rscale=0.75` | do the waits scale with the pixels? (0.56 times the 3D target's pixels) |
-| C | `fastfs=2` | the fast form with the direct read (the default) |
-| D | `fastfs=1` | the fast form alone (C - D is the direct read's share) |
+| | pictures/s | waits | blended M a window |
+|---|---|---|---|
+| `fastfs=0` (the 0.0.96 shaders) | 26.8 | 36 % (~720 ms a window) | 26 |
+| `fastfs=2` (the default) | **30.0** | **1.2 %** (~25 ms) | 29 |
 
-In the Dive's stations (frames ~4,200-9,000 of `fight_en.txt`), its finishers (~16,800-17,400), the Destiny Islands
-landscape (`distart=1`, standing) and Traverse Town. The numbers to compare a window: pictures, `gpu waits: ... at the
-frame's start`, `fillstat=` (blended), `fastfs=`'s draw counts, the three threads. If B cuts the waits by about the
-pixels' share and C cuts them too, the fill options that change the picture (a half-resolution effects target,
-merged emitters, a cap on overlapping full-screen layers) are the next step; if neither moves them, the GPU's time is
-elsewhere (the scene breaks' tile loads and stores: vitaGL's STORE_DEPTH_STENCIL loads and stores the D32 + S8 surface
-in every scene, ~5 scenes a picture; the slot capture and off-screen passes) and that is what to look at next.
+The landscape reaches the 30-picture cap: the GPU's waits there were the fragment shaders' cost.
+
+**The Dive's fights** (`fight_en.txt`; the 30-picture rows are the fights, the 60-picture rows before frame 3,000
+the title and menus):
+
+| frames | `fastfs=0` | `fastfs=2` | `fastfs=1` | `fastfs=0 rscale=0.75` |
+|---|---|---|---|---|
+| 1,000-2,000 (60/s) | 55.3 / 58 % | 56.3 / 2.4 % | 56.3 / 3.2 % | 57.3 / 1.6 % |
+| 2,000-3,000 (60/s) | 47.2 / 64 % | 57.5 / 22 % | 58.0 / 50 % | 59.9 / 3.0 % |
+| 4,000-5,000 | 27.1 / 42 % | 27.3 / 12 % | 27.3 / 12 % | 29.4 / 4.8 % |
+| 5,000-6,000 | 23.9 / 44 % | 26.7 / 19 % | 27.7 / 22 % | 29.6 / 20 % |
+| 6,000-7,000 | 28.2 / 33 % | 29.6 / 4.7 % | 29.2 / 6.8 % | 30.0 / 3.1 % |
+| 7,000-8,000 | 27.7 / 29 % | 28.3 / 5.6 % | 28.9 / 6.2 % | 30.0 / 2.0 % |
+| 8,000-10,000 | 29.1 / 16 % | 29.7 / 3.5 % | 29.7 / 3.4 % | 29.9 / 3.0 % |
+| 12,000-16,000 | 29.3 / 9.7 % | 29.6 / 1.2 % | 29.6 / 1.2 % | 29.8 / 0.5 % |
+| all after frame 1,000 | 30.6 / 24.8 % | 31.7 / 6.6 % | 31.9 / 9.0 % | 32.7 / 4.4 % |
+
+(pictures a second / waits.) The runs drift apart by a few hundred frames late in the pad (the finisher falls at
+~16,000 in `fastfs=0`, ~17,200 in `fastfs=2`), so the finishers are compared window by window:
+
+| the finisher's heaviest windows | pictures a 2 s window | waits a window | blended M a window |
+|---|---|---|---|
+| `fastfs=0` | 28-33 | 1,335-1,463 ms | 690-800 |
+| `fastfs=2` | 39-45 | 971-1,190 ms | 1,026-1,099 |
+| `fastfs=1` | 38-42 | 1,086-1,238 ms | 1,009-1,064 |
+| `fastfs=0 rscale=0.75` | 40-45 | 1,010-1,181 ms | 538-613 |
+
+What it says:
+
+- **Fill-bound, and the pixels were expensive.** The fast form cuts the waits to a quarter over the whole pad
+  (24.8 % to 6.6 %) and clears the landscape; `rscale=0.75` (0.56 times the pixels) does about the same for the waits
+  (4.4 %). In the finisher both give ~40 % more pictures (~15 to ~21 a second) and the GPU still waits ~1 s a window:
+  there the blended layers are the cost whatever each pixel costs.
+- **The direct read helps.** `fastfs=2` against `fastfs=1` is even in most rows, and 22 % against 50 % of waits in the
+  heaviest 60-picture stretch (frames 2,000-3,000); in that stretch the direct read halves what the fast math leaves.
+  So the SGX takes `tex2D(tex, tc.xy)` / `tex2Dproj(tex, tc.xyz)` straight from the varying as non-dependent reads.
+- **Draw shares on the Vita** (`fastfs=2`): the fights 80.5 % direct, 7.0 % fast, 12.5 % exact; the landscape 58.3 %
+  direct, 25.6 % fast, 16.1 % exact; 169 draws in the whole fight run read a target at another scale through the view.
+- **A one-time compile.** The fast forms are new shaders, so the first run with them compiles each as it first appears
+  (windows with 0.6-1.6 s of program setup, 12 s over the fight run against 1 s with `fastfs=0`). vitaGL keeps them in
+  its disk cache (`ux0:data/kh1/shaders-vitagl`): the next run with `fastfs=2` set up the same intro scenes in 15 / 8 /
+  36 ms against 592 / 701 / 818 ms. A player meets the hitch once per scene after installing, as with any new shader.
+- No compile or link failures; the only Shader Compiler output is "unreferenced local" warnings (the fast form's
+  unused `r` registers).
+- **Not measured:** Traverse Town (no pad reaches it in this tree) and `rscale=0.75` together with `fastfs=2`.
+
+`fastfs=2` stays the default; `fastfs=0` keeps the exact shaders for comparisons.
+
+**Next:** the finishers stay GPU-bound at ~1 G blended pixels a window. Only the options that change the picture are
+left for them: a half-resolution effects target, emitters merged per draw, a cap on overlapping full-screen layers.
+Each needs a switch and Vita3K captures, as here. The other suspect from before (vitaGL's STORE_DEPTH_STENCIL loading
+and storing the D32 + S8 surface every scene) is not what the waits follow: they follow the blended pixels.
 
 `win.py` (one line a watchdog window: frame, pictures, the waits by kind, fillstat, the threads) is in the session's
 notes folder; any of these logs reads with it.
