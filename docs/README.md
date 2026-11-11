@@ -25,6 +25,7 @@ and the tools evaluated for this port.
 | Live user-guided test of 0.0.77 in the heavy view | [10.087 FPS and no execution of the migrated sites](destiny-islands-heavy-view-0.0.77.md) |
 | MAC-producing projections and internal builder coverage | [0.0.78 implementation and validation](b3870-mac-projection-0.0.78.md) |
 | Cached-run draw-count reduction | [0.0.97: join only byte-identical overlapping matrix ranges](cached-matrix-overlap-0.0.97.md) |
+| Cached-join boundary diagnosis | [0.0.98: exact low-cost reasons for runs rejected after a command boundary](cached-join-boundary-reasons-0.0.98.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

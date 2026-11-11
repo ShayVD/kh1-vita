@@ -704,6 +704,7 @@ void kh1_cmd_native_skin(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPas
 int kh1_cmd_natvbjoin = 1;
 u32 kh1_cmd_natvb_joins;
 u32 kh1_cmd_natvb_nojoin[4];
+u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
 /* 0.0.97 (natvboverlap=1): a cached run whose matrix home overlaps the
  * preceding joined draw may still join when every overlapping matrix is
  * byte-identical. One uniform array then represents both runs exactly. */
@@ -725,6 +726,44 @@ u32 kh1_cmd_natvb_far; /* runs not joined for that, or for an entry before the d
 int kh1_cmd_natvbbulk = 1;
 #define VB_BULK 512
 u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad; /* 0.0.54: index lists from the cached copy; check mode's differing */
+
+/* 0.0.98: split the broad "after another command" rejection into its
+ * structural causes.  Exactly one counter is incremented whenever
+ * kh1_cmd_natvb_nojoin[0] is incremented by vb_join. */
+static void vb_boundary_before(KH1CmdRec *r) {
+    u32 why;
+    if (r->cur < 0)
+        why = KH1_NATVB_BOUND_NO_CUR;
+    else if (r->dropped)
+        why = KH1_NATVB_BOUND_DROPPED;
+    else if ((u32)r->cur + 1 != r->ncmd) {
+        switch (r->cmd[r->ncmd - 1].kind) {
+        case KH1_CMD_UPLOAD:  why = KH1_NATVB_BOUND_UPLOAD; break;
+        case KH1_CMD_COPY:    why = KH1_NATVB_BOUND_COPY; break;
+        case KH1_CMD_CLUT:    why = KH1_NATVB_BOUND_CLUT; break;
+        case KH1_CMD_TEXTURE: why = KH1_NATVB_BOUND_TEXTURE; break;
+        default:              why = KH1_NATVB_BOUND_OTHER_CMD; break;
+        }
+    } else if (r->split)
+        why = KH1_NATVB_BOUND_SPLIT;
+    else
+        why = KH1_NATVB_BOUND_HELD; /* the only remaining first-gate condition */
+    kh1_cmd_natvb_boundary[why]++;
+    kh1_cmd_natvb_nojoin[0]++;
+}
+
+static void vb_boundary_draw(const KH1Cmd *c) {
+    u32 why;
+    if (c->xi32 == 2)
+        why = KH1_NATVB_BOUND_KEPT;
+    else if (c->kind != KH1_CMD_DRAW || !c->nmat || !c->xv)
+        why = KH1_NATVB_BOUND_NO_NATIVE;
+    else
+        why = KH1_NATVB_BOUND_INELIGIBLE; /* lost, wide target, pass mismatch, or no arena */
+    kh1_cmd_natvb_boundary[why]++;
+    kh1_cmd_natvb_nojoin[0]++;
+}
+
 static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
     u16 t[VB_BULK];
     u32 i, k, j;
@@ -782,13 +821,13 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     u8 *u;
     u32 *o;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
-        kh1_cmd_natvb_nojoin[0]++;
+        vb_boundary_before(r);
         return 0;
     }
     c = &r->cmd[r->cur];
     if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f || c->pass + 1 != r->npass || !all ||
         c->xi32 == 2) { /* (0.0.55: a kept list's draw is never added to) */
-        kh1_cmd_natvb_nojoin[0]++;
+        vb_boundary_draw(c);
         return 0;
     }
     if (c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||

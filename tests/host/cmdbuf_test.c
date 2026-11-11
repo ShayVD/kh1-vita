@@ -1105,10 +1105,13 @@ static void natvbjoin(void) {
     const u32 *ix;
     const f32 *m;
     u32 i, ok = 1, save = kh1_cmd_natvbjoin, overlap_save = kh1_cmd_natvboverlap;
+    u32 bound0[KH1_NATVB_BOUND_COUNT], nojoin0;
     u8 *mem_save = kh1_natvb_mem;
     nstate(&d, &p);
     kh1_natvb_mem = (u8 *)vb_arena;
     kh1_cmd_natvbjoin = 1;
+    memcpy(bound0, kh1_cmd_natvb_boundary, sizeof bound0);
+    nojoin0 = kh1_cmd_natvb_nojoin[0];
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
     vbrun(&d, &p, 10, xa, 6, 2, 0, 1);
     CHECK("natvbjoin: one cached run reads its entry's 16-bit indices", pr.ncmd == 1 && pr.cmd[0].xi == xa &&
@@ -1132,8 +1135,25 @@ static void natvbjoin(void) {
     m = (const f32 *)(pr.uring.base + pr.uring.cur * pr.uring.slot + c->moff);
     CHECK("natvbjoin: a run alone after a transfer, its matrices from its home", pr.ncmd == 4 && c->mlo == 30 &&
           c->nmat == 32 && c->xi == xb && m[0] == 500.0f && m[31] == 531.0f);
+    CHECK("natvb boundary: first run and upload are classified exactly",
+          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_CUR] == bound0[KH1_NATVB_BOUND_NO_CUR] + 1 &&
+          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_UPLOAD] == bound0[KH1_NATVB_BOUND_UPLOAD] + 1);
     vbrun(&d, &p, 60, xb, 3, 1, 31, 6); /* past 32 matrices: its own */
     CHECK("natvbjoin: at most KH1_NAT_MATS matrices a draw", pr.ncmd == 5 && pr.cmd[4].mlo == 31);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 9);
+    pr.cmd[0].xi32 = 2; /* the public representation of a kept index-list draw */
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 10);
+    CHECK("natvb boundary: a kept index-list draw is classified separately",
+          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] == bound0[KH1_NATVB_BOUND_KEPT] + 1);
+    {
+        u32 sum = 0;
+        for (i = 0; i < KH1_NATVB_BOUND_COUNT; i++) sum += kh1_cmd_natvb_boundary[i] - bound0[i];
+        CHECK("natvb boundary: detailed reasons sum to broad boundary rejections",
+              sum == kh1_cmd_natvb_nojoin[0] - nojoin0);
+    }
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_natvboverlap = 1;
