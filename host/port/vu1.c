@@ -131,6 +131,10 @@ static void nc_write(const NcUp *e) {
 }
 static u32 nc_fl_smp;
 extern u32 kh1_vu1_upk_fl_words, kh1_vu1_upk_fl_us;
+/* 2026-11-12 (dma-walk): the timed feeds by the walk's kind (dmawalk.c kh1_dma_cur_kind, KH1_WK_*): [kind][0] MPG,
+ * [1] UNPACK, [2] the rest, [3] the held unpacks written late (nc_flush); microseconds, x the sampling */
+u32 kh1_vu1_feed_kus[16][4];
+int kh1_dma_cur_kind = 8; /* set by dmawalk.c's kh1_dma_walk (8: VIF0's, none) */
 static void nc_flush(void) {
     u32 i, n = nc_n, nl = nc_lzn, s_cur = cur, s_imm = cur_imm, s_num = cur_num, s_cl = cl, s_wl = wl, s_got = got,
            s_mode = mode, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(nc_fl_smp);
@@ -151,7 +155,11 @@ static void nc_flush(void) {
     got = s_got;
     mode = s_mode;
     ds = s_ds;
-    if (timed) kh1_vu1_upk_fl_us += (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
+    if (timed) {
+        u32 d = (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
+        kh1_vu1_upk_fl_us += d;
+        kh1_vu1_feed_kus[kh1_dma_cur_kind & 15][3] += d;
+    }
 }
 /* natcall: the held unpacks owed (a P13 hit read them from the chain): an owed one that the new one covers (the same
  * start, CL == WL both, at least as long) goes unwritten.  Full: the owed ones are written first */
@@ -190,6 +198,10 @@ static void nc_owe(void) {
  * one word in 64 and the last (the program's words in EE memory are the game's own data, never rewritten in place;
  * the hash is only there for an overlay loaded over them) */
 int kh1_vu1_natone = 1;
+/* 2026-11-12 (dma-walk; config.txt clocksmp=, host KH1_HOST_CLOCKSMP): the per-send / per-chain / per-block clock reads
+ * 1 in 8 (dmawalk.c kh1_dma_walk's note); 0 every one as before */
+int kh1_clocksmp = 1;
+static u32 bd_smp;
 u32 kh1_vu1_bd_chains, kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[4], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp;
 u32 kh1_vu1_bd_us[3]; /* 2026-11-09 (tt-perf): kh1_vu1_bdraw's time: the staleness tests, the runs, the hand-off */
 int kh1_vu1_bd_pin = 1, kh1_vu1_bd_hashn = 8, kh1_vu1_bd_quiet = 60; /* 2026-11-11 (natonepin, vu1.h) */
@@ -1246,6 +1258,7 @@ static int tr_go(int prog, u32 pc) {
     return tr_progs[prog].run(pc);
 }
 #include "vu1_draw_rest.h" /* 2026-11-09: P5-P8, P16 (natp-rest) */
+#include "z23diag.h" /* 2026-11-12 (dma-walk): natp23diag, P2 / P3's batches given back re-tested from outside nd_23 */
 static u32 tr_us[KH1_VU1_PROGS], tr_runs[KH1_VU1_PROGS], tr_pairs[KH1_VU1_PROGS];
 int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *runs, u32 *pairs) {
     if (i < 0 || i >= TR_PROGS || i >= KH1_VU1_PROGS) return 0;
@@ -1475,6 +1488,8 @@ static void start_run(u32 pc) {
         if (p13t) kh1_vu1_p13_parse_us += (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY; /* nd_13 with its hand-off */
         if (ran ? nc_n : NC_ANY) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the
                                               * run (natcall: what a hit left owed stays owed) */
+        if (!ran && kh1_vu1_z23diag && kh1_vu1_draw && kh1_vu1_draw_p23 && (tr_progs[prog].num == 2 || tr_progs[prog].num == 3))
+            z23_diag(tr_progs[prog].num == 3, pc); /* (natp23diag: VU memory holds the batch now) */
         if (tr_progs[prog].num == 10 && pc == 0) nd_10_setup(); /* the RGBAQ its kick sets, for nd_10's payload */
         if (!ran && kh1_vu1_natcheck && (tr_progs[prog].num == 0 || tr_progs[prog].num == 4)) { /* KH1_HOST_NATCHECK */
             void (*sv)(const u32 *, u32) = kh1_vu1_draw;
@@ -1851,7 +1866,8 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         if (!dry) kh1_vu1_bd_no[2]++;
         return 0;
     }
-    if (kh1_vu1_clock) t0 = kh1_vu1_clock();
+    if (kh1_vu1_clock && (!kh1_clocksmp || ((bd_smp = bd_smp * 1664525u + 1013904223u) >> 29) == 0))
+        t0 = kh1_vu1_clock(); /* (2026-11-12, clocksmp: 1 chain in 8 timed, x8; dmawalk.c kh1_dma_walk) */
     if (kh1_natvb_pld) /* 2026-11-09 (tt-perf): every packet's entry and first words on their way (natdraw.h) */
         for (i = 0; i < n; i++) kh1_natvb_pld_entry(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
     bd_key(num, &rgba, &f, &fl);
@@ -1954,14 +1970,14 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
     if (!dry) {
         kh1_vu1_bd_chains++;
         kh1_vu1_bd_packets += n;
-        if (kh1_vu1_clock) { /* (each chain timed: a few thousand a window) */
-            u32 t3 = kh1_vu1_clock(), dt = t3 - t0;
+        if (t0) { /* (each chain timed: a few thousand a window; clocksmp=1: 1 in 8, x8) */
+            u32 x = kh1_clocksmp ? 8 : 1, t3 = kh1_vu1_clock(), dt = (t3 - t0) * x;
             kh1_vu1_us += dt;
             if (prog < KH1_VU1_PROGS) tr_us[prog] += dt;
             if (num == 13) kh1_vu1_p13_parse_us += dt;
-            kh1_vu1_bd_us[0] += t1 - t0; /* 2026-11-09 (tt-perf): the staleness tests, the runs, the hand-off */
-            kh1_vu1_bd_us[1] += t2 - t1;
-            kh1_vu1_bd_us[2] += t3 - t2;
+            kh1_vu1_bd_us[0] += (t1 - t0) * x; /* 2026-11-09 (tt-perf): the staleness tests, the runs, the hand-off */
+            kh1_vu1_bd_us[1] += (t2 - t1) * x;
+            kh1_vu1_bd_us[2] += (t3 - t2) * x;
         }
     }
     return 1;
@@ -2299,7 +2315,11 @@ void kh1_vif1_data_n(const u32 *w, u32 n) {
     u32 k = cur & 0x7F, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(upk_smp);
     if (timed) t0 = kh1_vu1_clock();
     kh1_vif1_data_n_(w, n);
-    if (timed) kh1_vu1_upk_us[k] += (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
+    if (timed) {
+        u32 d = (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
+        kh1_vu1_upk_us[k] += d;
+        kh1_vu1_feed_kus[kh1_dma_cur_kind & 15][k == 0x4A ? 0 : (k & 0x60) == 0x60 ? 1 : 2] += d;
+    }
 }
 static void kh1_vif1_data_n_(const u32 *w, u32 n) {
     if ((cur == 0x50 || cur == 0x51) && n <= need) { /* session 143: DIRECT's words are the walk's (PATH2) */

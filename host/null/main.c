@@ -290,6 +290,12 @@ static void host_clock_report(void) {
                        "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn, kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip,
                        kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad);
             }
+            { /* 2026-11-12 (dma-walk: hudmemo, dmawalk.c gs_xshift) */
+                extern int kh1_dma_hudmemo;
+                extern u32 kh1_dma_hudmemo_put, kh1_dma_hudmemo_kept;
+                printf("kh1-host: hudmemo=%d: %u HUD shift / stretch ops put, %u left out\n", kh1_dma_hudmemo,
+                       kh1_dma_hudmemo_put, kh1_dma_hudmemo_kept);
+            }
             { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
                 extern int kh1_dma_natbsend;
                 extern u32 kh1_dma_bs_n[2], kh1_dma_bs_walked, kh1_dma_bs_checked, kh1_dma_bs_bad, kh1_dma_bs_big;
@@ -1288,6 +1294,18 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
+        if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */
+            extern int kh1_vu1_z23diag;
+            kh1_vu1_z23diag = atoi(getenv("KH1_HOST_NATP23DIAG"));
+        }
+        if (getenv("KH1_HOST_CLOCKSMP")) { /* 2026-11-12 (dma-walk): 0 every walk / chain / block timed */
+            extern int kh1_clocksmp;
+            kh1_clocksmp = atoi(getenv("KH1_HOST_CLOCKSMP"));
+        }
+        if (getenv("KH1_HOST_HUDMEMO")) { /* 2026-11-12 (dma-walk): 0 the HUD ops every send */
+            extern int kh1_dma_hudmemo;
+            kh1_dma_hudmemo = atoi(getenv("KH1_HOST_HUDMEMO"));
+        }
         if (getenv("KH1_HOST_NATBSEND")) { /* 2026-11-11 (stage 6): 0 walked, 2 check */
             extern int kh1_dma_natbsend;
             kh1_dma_natbsend = atoi(getenv("KH1_HOST_NATBSEND"));

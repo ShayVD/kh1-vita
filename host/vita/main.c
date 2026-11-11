@@ -204,6 +204,15 @@
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
  *                             sends natively"); 2: the check mode, each run natively as a dry pass, then walked, the
  *                             kicks and the VU1 state compared (the log's natbsend= line counts the sends that differ)
+ *       natp23diag=1          a diagnostic (0 the default): each P2 / P3 batch the native path gives back re-tested
+ *                             outside nd_23 (vu1.c z23diag.h), the log's natp23diag line counting the z-plane rules it
+ *                             hits and the room (docs/native-plan.md "P2 / P3 handed back in the Destiny Islands' beach")
+ *       clocksmp=0            every walk, natone chain and GS worker block reads the clock twice (as before
+ *                             2026-11-12: ~0.68 us a read on the Vita); 1, the default: 1 in 8 timed and counted x8
+ *                             (docs/native-plan.md "The walk's own cost")
+ *       hudmemo=0             with wide=1, every send puts its HUD x shift and full-screen stretch ops on the GS queue
+ *                             (as before 2026-11-12); 1, the default: an op equal to the last one put is left out
+ *                             (docs/native-plan.md "The walk's own cost")
  *       natvb=0               with renderer=native and natchain=1, renderer B's runs (P18, P11, P10) parsed and
  *                             converted every frame (as before 2026-11-02); 1: cached by their records' address, a run
  *                             whose words hash the same hands over only its matrices and is drawn from GPU memory with
@@ -2308,6 +2317,73 @@ static int watchdog(SceSize args, void *argp) {
                      (kh1_dma_ph_us[2] - p0[2]) / 1000, (kh1_dma_ph_us[3] - p0[3]) / 1000, (kh1_dma_ph_us[4] - p0[4]) / 1000);
                 memcpy(p0, kh1_dma_ph_us, sizeof p0);
             }
+            { /* 2026-11-12 (dma-walk): the phases by the walk's kind (dmawalk.c kh1_dma_phk_us; natbsend's sends are not
+               * timed by phase), then the HUD ops left out (hudmemo) */
+                extern u32 kh1_dma_phk_us[KH1_WK_KINDS][6];
+                extern int kh1_dma_hudmemo;
+                extern u32 kh1_dma_hudmemo_put, kh1_dma_hudmemo_kept;
+                static const char *const kn[KH1_WK_KINDS] = { "Bh", "Bp", "Bm", "g0", "g2", "g3", "oV", "GIF", "V0" };
+                static u32 k0[KH1_WK_KINDS][6], hp0, hk0;
+                char line[900];
+                int len = snprintf(line, sizeof line, "kh1-vita: walk phases by kind (ms: tags / data / end / publish / line; "
+                                   "of the data B's mesh hand-over):"), i, j;
+                for (i = 0; i < KH1_WK_KINDS; i++) {
+                    u32 d[6], any = 0;
+                    for (j = 0; j < 6; j++) any |= d[j] = kh1_dma_phk_us[i][j] - k0[i][j];
+                    if (any)
+                        len += snprintf(line + len, sizeof line - len, " %s %u / %u / %u / %u / %u / %u;", kn[i], d[0] / 1000,
+                                        d[1] / 1000, d[2] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000);
+                }
+                memcpy(k0, kh1_dma_phk_us, sizeof k0);
+                vlog("%s\n", line);
+                {
+                    extern u32 kh1_vu1_feed_kus[16][4];
+                    static u32 f0[16][4];
+                    len = snprintf(line, sizeof line, "kh1-vita: VIF1 feeds by kind (1 in 8 timed; ms: MPG / UNPACK / other / held "
+                                   "unpacks written late):");
+                    for (i = 0; i < KH1_WK_KINDS; i++) {
+                        u32 d[4], any = 0;
+                        for (j = 0; j < 4; j++) any |= d[j] = kh1_vu1_feed_kus[i][j] - f0[i][j];
+                        if (any)
+                            len += snprintf(line + len, sizeof line - len, " %s %u / %u / %u / %u;", kn[i], d[0] / 1000,
+                                            d[1] / 1000, d[2] / 1000, d[3] / 1000);
+                    }
+                    memcpy(f0, kh1_vu1_feed_kus, sizeof f0);
+                    vlog("%s\n", line);
+                }
+                vlog("kh1-vita: hudmemo=%d: %u HUD shift / stretch ops put, %u left out (the same values)\n", kh1_dma_hudmemo,
+                     kh1_dma_hudmemo_put - hp0, kh1_dma_hudmemo_kept - hk0);
+                hp0 = kh1_dma_hudmemo_put;
+                hk0 = kh1_dma_hudmemo_kept;
+            }
+            { /* 2026-11-12 (dma-walk): natp23diag (vu1.c z23diag.h), off by default */
+                extern int kh1_vu1_z23diag;
+                extern u32 kh1_z23d_n[2], kh1_z23d_eye[2], kh1_z23d_far[2], kh1_z23d_near[2], kh1_z23d_sw[2], kh1_z23d_big[2],
+                    kh1_z23d_faronly[2], kh1_z23d_v[2], kh1_z23d_farv[2], kh1_z23d_hist[2][6], kh1_z23d_none[2];
+                extern f32 kh1_z23d_cm[4][4], kh1_z23d_fog[2];
+                extern s32 kh1_room_last[5];
+                if (kh1_vu1_z23diag) {
+                    int p;
+                    for (p = 0; p < 2; p++) {
+                        const f32 (*m)[4] = kh1_z23d_cm;
+                        vlog("kh1-vita: natp23diag P%d (world %d room %d area %d): %u batches given back re-tested: a vertex "
+                             "behind the eye %u, past the far plane %u (the far plane their only obstacle %u), past the near "
+                             "plane %u, screen w <= 0 %u, too many vertices %u, none outside %u; vertices %u, %u past the far "
+                             "plane, by z / w <= 1.001 %u, 1.01 %u, 1.1 %u, 2 %u, 10 %u, more %u; fog %d / %d (x1000); clip "
+                             "z / w columns x1000: %d %d %d %d / %d %d %d %d\n", p + 2, (int)kh1_room_last[1],
+                             (int)kh1_room_last[2], (int)kh1_room_last[3], kh1_z23d_n[p], kh1_z23d_eye[p], kh1_z23d_far[p],
+                             kh1_z23d_faronly[p], kh1_z23d_near[p], kh1_z23d_sw[p], kh1_z23d_big[p], kh1_z23d_none[p],
+                             kh1_z23d_v[p], kh1_z23d_farv[p], kh1_z23d_hist[p][0], kh1_z23d_hist[p][1], kh1_z23d_hist[p][2],
+                             kh1_z23d_hist[p][3], kh1_z23d_hist[p][4], kh1_z23d_hist[p][5], (int)(kh1_z23d_fog[0] * 1000.0f),
+                             (int)(kh1_z23d_fog[1] * 1000.0f), (int)(m[0][2] * 1000.0f), (int)(m[1][2] * 1000.0f),
+                             (int)(m[2][2] * 1000.0f), (int)(m[3][2] * 1000.0f), (int)(m[0][3] * 1000.0f),
+                             (int)(m[1][3] * 1000.0f), (int)(m[2][3] * 1000.0f), (int)(m[3][3] * 1000.0f));
+                        kh1_z23d_n[p] = kh1_z23d_eye[p] = kh1_z23d_far[p] = kh1_z23d_near[p] = kh1_z23d_sw[p] = 0;
+                        kh1_z23d_big[p] = kh1_z23d_faronly[p] = kh1_z23d_v[p] = kh1_z23d_farv[p] = kh1_z23d_none[p] = 0;
+                        memset(kh1_z23d_hist[p], 0, sizeof kh1_z23d_hist[p]);
+                    }
+                }
+            }
             { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls and packet KiB (host/port/vu0r.c) */
                 int kh1_vu0r_line(char *buf, int n);
                 char b[320];
@@ -2503,6 +2579,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
+    else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
+    else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
+    else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "natbsend") == 0) { extern int kh1_dma_natbsend; kh1_dma_natbsend = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-11, stage 6 */
     else if (strcmp(line, "natonehash") == 0) kh1_vu1_bd_hashn = atoi(v) > 0 ? atoi(v) : 1;           /* 2026-11-11 */
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
@@ -2938,6 +3017,16 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natonepin=%d natonehash=%d (natone's kept chains %s)\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn,
                  kh1_vu1_bd_pin == 2 ? "hashed every time, the left-out hashes that differ counted (check mode)"
                  : kh1_vu1_bd_pin ? "hashed one frame in N once trusted" : "hashed every time, as before");
+            {
+                extern int kh1_clocksmp;
+                vlog("kh1-vita: clocksmp=%d (the walks', natone's and the GS worker's blocks' clock reads %s)\n", kh1_clocksmp,
+                     kh1_clocksmp ? "1 in 8, counted x8" : "every one, as before");
+            }
+            {
+                extern int kh1_dma_hudmemo;
+                vlog("kh1-vita: hudmemo=%d (the HUD's shift / stretch ops %s)\n", kh1_dma_hudmemo,
+                     kh1_dma_hudmemo ? "put only when they change" : "put every send, as before");
+            }
             {
                 extern int kh1_dma_natbsend;
                 vlog("kh1-vita: natbsend=%d (renderer B's header and program sends %s)\n", kh1_dma_natbsend,
