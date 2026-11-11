@@ -451,6 +451,7 @@ static void host_clock_report(void) {
         extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
         printf("kh1-host: kblazy=%d p2join=%d: %u kept blocks left to copy, %u copied when read, %u flushes of all\n",
                kh1_gsmem_kblazy, kh1_dma_p2join, kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes);
+        printf("kh1-host: lzcopy=%d: %u local copies with only their own blocks copied in\n", kh1_gsmem_lzcopy, kh1_gsmem_lzcopy_n);
         if (kh1_pipes_texcheck)
             printf("kh1-host: texcheck: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tc_n, kh1_pipes_tc_texels, kh1_pipes_tc_bad);
@@ -525,6 +526,15 @@ static void host_clock_report(void) {
             printf("kh1-host: ldsmall=%d: %u small uploads taken as unchanged by a sample; check: %u of them differed\n",
                    kh1_gs_ldsmall, kh1_gsmem_small_trusted, kh1_gsmem_small_bad);
         }
+    }
+    { /* stage 7: the small loads kept on the game thread, to the worker by generation (gsimage.c ldgen) */
+        extern int kh1_gs_ldgen;
+        extern u32 kh1_gs_lg_n, kh1_gs_lg_same, kh1_gs_lg_trusted, kh1_gs_lg_full, kh1_gs_lg_bad, kh1_gs_lg_new, kh1_gs_lg_evict,
+            kh1_gs_lg_bytes;
+        printf("kh1-host: ldgen=%d: %u small loads kept on the game thread (%u KiB), %u unchanged (%u by a sample, %u compared "
+               "whole), %u new bytes, %u keys evicted; check: %u taken that differed\n", kh1_gs_ldgen, kh1_gs_lg_n,
+               kh1_gs_lg_bytes >> 10, kh1_gs_lg_same, kh1_gs_lg_trusted, kh1_gs_lg_full, kh1_gs_lg_new, kh1_gs_lg_evict,
+               kh1_gs_lg_bad);
     }
     { /* stage 4 finish: large uploads taken as unchanged by their sample (gsimage.c ldtrust) */
         extern int kh1_gs_ldtrust;
@@ -1085,6 +1095,7 @@ int main(int argc, char **argv) {
             extern int kh1_dma_p2ref;
             kh1_dma_p2ref = atoi(getenv("KH1_HOST_P2REF"));
         }
+        if (getenv("KH1_HOST_LZCOPY")) kh1_gsmem_lzcopy = atoi(getenv("KH1_HOST_LZCOPY")); /* stage 7: config lzcopy= */
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
         if (getenv("KH1_HOST_SBWHY")) { /* stage 4 part 2: a diagnostic (gsmem.c sig_src_note) */
@@ -1109,6 +1120,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
+        }
+        if (getenv("KH1_HOST_LDGEN")) { /* stage 7: config ldgen= (gsimage.c) */
+            extern int kh1_gs_ldgen;
+            kh1_gs_ldgen = atoi(getenv("KH1_HOST_LDGEN"));
         }
         if (getenv("KH1_HOST_LDTRUST")) { /* stage 4 finish: config ldtrust= (gsimage.c) */
             extern int kh1_gs_ldtrust;

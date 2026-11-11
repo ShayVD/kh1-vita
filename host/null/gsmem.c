@@ -65,6 +65,11 @@ static u8 blk_hok[16384];
 static u16 lz_s[16384], lz_list[16384];
 static u32 lz_n;
 int kh1_gsmem_kblazy = 1; /* config kblazy=, host KH1_HOST_KBLAZY; 0: kb_apply copies at once (as before) */
+/* stage 7 (docs/native-plan.md "Stage 7, second"; config.txt lzcopy=, host KH1_HOST_LZCOPY; 1 the default): a local->local
+ * copy copies in only the waiting blocks its rectangles touch (kh1_gsmem_trxdir); 0 every waiting block, as before.
+ * kh1_gsmem_lzcopy_n: the copies that left other blocks waiting */
+int kh1_gsmem_lzcopy = 1;
+u32 kh1_gsmem_lzcopy_n;
 u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes; /* blocks left to copy, copied, whole flushes */
 static void lz_block(u32 b);
 static void lz_range(u32 b0, u32 b1);
@@ -555,7 +560,12 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
         u32 spsm = bb_lo >> 24 & 63, sbp = bb_lo & 0x3FFF, sbw = bb_lo >> 16 & 63;
         u32 sx = pos_lo & 2047, sy = pos_lo >> 16 & 2047, order = pos_hi >> 27 & 3, i, j;
         st.copies++;
-        if (lz_n) lz_all(); /* 2026-11-07: both rectangles' bytes as they are */
+        /* 2026-11-07: both rectangles' bytes as they are.  Stage 7 (lzcopy=1): only theirs - each source pixel's block
+         * is copied in by kh1_gsmem_read_pixel, each destination pixel's before its first store here - not every block
+         * waiting anywhere (texanim's copies, ~1 a frame, stored all of renderer B's bound textures: ~3.5 ms each on the
+         * Vita's GS worker in Traverse Town).  A block copied in keeps its stamp and version, so only the bytes' time
+         * moves */
+        if (lz_n && !kh1_gsmem_lzcopy) lz_all();
         if (!known(spsm) || !known(dpsm)) {
             if (known(dpsm)) st.unsupported++;
             if (kh1_gsmem_xfer_hook) kh1_gsmem_xfer_hook(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi);
@@ -564,10 +574,16 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
         for (j = 0; j < h; j++) {
             u32 y = order & 1 ? h - 1 - j : j;
             for (i = 0; i < w; i++) {
-                u32 x = order & 2 ? w - 1 - i : i;
-                put(dpsm, dbp, dbw, dx + x, dy + y, kh1_gsmem_read_pixel(spsm, sbp, sbw, sx + x, sy + y));
+                u32 x = order & 2 ? w - 1 - i : i, v = kh1_gsmem_read_pixel(spsm, sbp, sbw, sx + x, sy + y);
+                u32 a = kh1_gsmem_addr(dpsm, dbp, dbw, dx + x, dy + y);
+                if (lz_n && a != ~0u) {
+                    sb_why = SBW_COPY;
+                    lz_block(blk_of(dpsm, a));
+                }
+                put_at(dpsm, a, v);
             }
         }
+        if (lz_n) kh1_gsmem_lzcopy_n++;
         if (l) l->pixels = w * h;
     }
     if (kh1_gsmem_xfer_hook) kh1_gsmem_xfer_hook(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi);
@@ -761,6 +777,7 @@ static u32 trust_sample_d(const void *src, u32 bytes) {
     for (i = 0; i < n; i += i < 16 || i + 16 >= n ? 1 : step) h = (h ^ w[i]) * 0x01000193u;
     return h;
 }
+u32 kh1_gsmem_trust_sample_d(const void *src, u32 bytes) { return trust_sample_d(src, bytes); }
 #define TSAMPLE(s, b) (kh1_gsmem_trust_id ? trust_sample_d(s, b) : trust_sample(s, b))
 int kh1_gsmem_image_same(const void *src, u32 bytes) {
     u32 p, bits, k, newer = 0, kept;

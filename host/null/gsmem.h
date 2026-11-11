@@ -98,6 +98,10 @@ extern int kh1_gsmem_biggen;
  * kh1_gsmem_lz_off copies every waiting block in and turns it off (the GPU frame then reads GS memory itself) */
 extern int kh1_gsmem_kblazy;
 extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
+/* stage 7 (config lzcopy=): a local->local copy copies in only its rectangles' waiting blocks (0: every one, as before);
+ * the copies that left others waiting */
+extern int kh1_gsmem_lzcopy;
+extern u32 kh1_gsmem_lzcopy_n;
 void kh1_gsmem_lz_off(void);
 /* 2026-11-10 (docs/native-plan.md "Stage 4: textures from the source"): config texsrc=, host KH1_HOST_TEXSRC.  1: a whole
  * IMAGE packet of whole blocks given by reference from the game's own memory (renderer B's texture streams) is bound to
@@ -150,6 +154,9 @@ extern int kh1_gsmem_small_chk;
 extern u32 kh1_gsmem_small_trusted, kh1_gsmem_small_bad;
 extern volatile u32 kh1_gsmem_store_seq;
 u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
+/* stage 7 (gsimage.c ldgen): ldsmall's denser sample (every word of the first and last 64 bytes, then a word in 256
+ * bytes or 64 samples, whichever is denser), for the small loads kept on the game thread */
+u32 kh1_gsmem_trust_sample_d(const void *src, u32 bytes);
 int kh1_gsmem_stored_since(const void *src, u32 bytes, u32 seq0);
 int kh1_gsmem_trust_quiet_at(u32 frame, u32 *was, u32 *since);
 extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
