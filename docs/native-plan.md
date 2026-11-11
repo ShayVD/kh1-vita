@@ -4825,6 +4825,59 @@ The four flag-0 model builders (ab0e0, ae010, afac0, b1ab8) only ran in the Dive
 func_001ab0e0 8 calls a window in a fight there, its blocks copied out by channel 8); a route that uses them more
 (ryjmbmodel, ryjmplace) would check them further.
 
+### Triangles flickering on the Vita (2026-11-11, 0.1.0 -> 0.1.1, `feat/tri-flicker`)
+
+**Seen** (the user, VPK 0.1.0 = main f2102fba, no config.txt): on some models whole triangles go and come back from
+one picture to the next: the Dive's weapon pedestals, Destiny Islands' boats.
+
+**Where it shows.** Not in Vita3K: 0.1.0 through `dive_en.txt` with `hold=` at 5,200-5,207 and 6,500-6,514, and
+80 window captures of the free-running game from 6,000 (the walk up to the sword's pedestal, the jump), show the
+pedestals whole. On the Vita it shows in every run: `shot=6300,2,30` (the display target after the GPU finished, 30
+pictures while Sora walks up the sword's pedestal) has quads of the pedestal's faces missing, a different set in each
+picture, and the same set at the same frame from run to run (deterministic, not a race).
+
+**Bisect** (the Vita, the installed 0.1.0 with config.txt only: no package installed or replaced; same route and shots):
+
+| config.txt | pedestal |
+|---|---|
+| (defaults) | broken |
+| `neon=0 natonepin=0 fastfs=0 p2ref=0 texsrc=0 snapsrc=0 natp5..8=0 natp16=0 natp14=0` | whole |
+| `neon=0 natonepin=0 fastfs=0` | whole |
+| `neon=0` | broken |
+| `natonepin=0` | broken |
+| `fastfs=1` (the fast form, every texel read as before) | broken |
+
+So `fastfs` (PR #45, the fragment shaders' fast form, `docs/gpu-fill.md`), and its arithmetic, not its direct texel
+read. Pictures (crop of the pedestal, three consecutive pictures a row): `docs/img/tri-flicker-bisect.jpg`.
+
+**Cause.** The fast form's alpha test made As as `floor(At x Av x 255/128 x 255 + 0.001)` from the unrounded 0..1
+values: 0.001 of a step to spare. The models' usual alpha test is As against an AREF equal to it (0x80 against 0x80,
+texel and vertex alpha both 0x80), where the exact product lands on its integer. The Vita's GPU hands the shader its
+colour varying and texel a few ULPs off (Vita3K and the host compute in exact fp32), so As came out 0x7F for whole
+triangles (a vertex alpha a hair low covers its triangles), and which ones moved with the camera. The exact form
+rounds At and Av to their bytes first (half a step to spare), which is why `fastfs=0` is whole.
+
+**Fix** (host/port/shadergen.c `frag_fast`): with an alpha test, As is made as the GS makes it: Av and At each
+rounded to its byte, `floor(At x Av / 128)` (MODULATE), `min(At + Av, 255)` (HIGHLIGHT), At (DECAL, HIGHLIGHT2), Av
+(no texture or TCC 0): the exact form's steps on `.w` alone, 3-5 scalar statements in keys with an alpha test; the
+colours keep the fast form. The switch stays (`fastfs=0/1/2`, default 2).
+
+**The check that would have caught it** (tests/host/shadergen_test.c `fast`): 0.0.97's test let a discard differ when
+As was one step from AREF, and its random AREF seldom equalled As. Now no discard may differ, AREF is set at the exact
+As half the time, and each run with an alpha test is run again with every input (colour, texel) x (1 -/+ 1/2048),
+fp16-sized errors, requiring the exact shader's discard. On 0.1.0's shadergen.c: 12,808 of 113,440 nudged runs discard
+the other way (FAIL); with the fix 0 (PASS, 39 checks).
+
+**Vita3K, 0.1.1** (`build/VPK/KH-Vita-0.1.1.vpk`, this branch): `dive_en.txt`, `hold=` 6,500-6,514: the pictures are
+right and the pedestal whole (Vita3K never showed the fault, so this says only that the fix breaks nothing there; its
+runs drift a few frames, so the pictures are compared by eye, not by bytes).
+
+**Still to do.** The Vita picture of 0.1.1 at the pedestals and at Destiny Islands' docks (the boats were not run here:
+the route is ~70,000 frames; the same alpha test is the likely cause): it needs the user to install
+`build/VPK/KH-Vita-0.1.1.vpk`, then `shot=6300,2,30` with `tests/host/pads/dive_en.txt` (or by eye). The fast form's
+written alpha (`min(As x 255/128, 1)`) is still unrounded; nothing here showed it matters (a DATE pass reads bit 7, at
+As 0x80 the written value is 1.0 within a few ULPs and the target rounds it to 255).
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
