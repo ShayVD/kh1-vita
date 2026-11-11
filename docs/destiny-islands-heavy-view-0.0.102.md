@@ -51,3 +51,14 @@ camera and warm cache. Restarting is needed for configuration changes; the
 user must return to the agreed view before acquisition. Preserve the existing
 configuration and change only this key. Measure another on-condition afterward
 to detect drift. Do not attribute the whole merge's effect to primbulk.
+
+## Off-condition preparation
+
+At the user's request, the device config was downloaded to
+build/hw/3d-heavy-0.0.102/config-before-primbulk.txt. Only `primbulk=0`
+was appended. The resulting config was uploaded to ux0:data/kh1/config.txt,
+downloaded again and compared byte-for-byte with the intended file. All other
+settings, including rscale=1.0000, were preserved. The change takes effect
+after the user closes and launches the game again. The off-condition capture
+is pending the user's return to the stationary heavy view. Restore the saved
+configuration or explicitly set primbulk=1 for the subsequent on-condition.
