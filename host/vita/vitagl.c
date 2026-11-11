@@ -916,7 +916,6 @@ volatile u32 kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws;
  * vertex default-uniform buffer the next draw can read.  Native shaders only
  * read their live u_m range and non-native shaders only read u_xf; fragment
  * uniforms live in a different buffer. */
-int kh1_vita_unirows = 1;
 extern u32 vgl_kh1_vrow_copies, vgl_kh1_vrow_bytes;
 static int uni_dirty;
 static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
@@ -1875,22 +1874,6 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         }
                     }
                 }
-                if (c->nmat && kh1_vita_unirows) {
-                    /* 0.0.96 (unirows=1, the fork's vglVertexUniformRowsKH1): the draw reads u_m[4 lo .. 4 nmat) only
-                     * (the slots below lo are zeroed and never read, cmdbuf.c mlo), so vitaGL's upload, when this draw
-                     * makes one, copies those rows, not the whole 2 KiB buffer */
-                    u32 lo = k ? k->mlo : 0;
-                    if (lo < c->nmat) {
-                        if (!prog->um_ok[lo]) {
-                            char name[32];
-                            snprintf(name, sizeof name, "u_m[%u]", lo * 4);
-                            prog->um[lo] = glGetUniformLocation(prog->id, name);
-                            prog->um_ok[lo] = 1;
-                        }
-                        vglVertexUniformRowsKH1(prog->um[lo], (GLsizei)(c->nmat - lo) * 4);
-                        kh1_vita_unirows_named++;
-                    }
-                }
                 if (uni_dirty) {
                     kh1_vita_uni_draws++;
                     uni_dirty = 0;
@@ -1908,6 +1891,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                             prog->um_ok[lo] = 1;
                         }
                         vglVertexUniformRowsKH1(prog->um[lo], nm * 4);
+                        kh1_vita_unirows_named++;
                     } else
                         vglVertexUniformRowsKH1(prog->xf, 1);
                 }
