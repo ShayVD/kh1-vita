@@ -279,6 +279,9 @@
  *                             IMAGE packet there skipped when it brings the same bytes again (dmawalk.c img_piece)
  *       p2join=0              PATH2's IMAGE packets reach the GS worker in 1,024-qword pieces (as before 2026-11-07); 1,
  *                             the default: whole (gsqueue.h kh1_gsq_hold), so p2same and the kept blocks apply to them
+ *       lzcopy=0              stage 7 (docs/native-plan.md "Stage 7, second"): a local->local copy in GS memory copies in
+ *                             every block still waiting (kblazy's kept blocks, texsrc's bound ones) first, as before;
+ *                             1, the default: only the blocks its two rectangles touch
  *       kblazy=0              an upload from kept blocks copies them at once (as before 2026-11-07); 1, the default:
  *                             their bytes are copied only when something reads or stores them (gsmem.c lz_*)
  *       gifref=0              the GIF channel's texture pixels copied into the GS worker's ring (as before 2026-11-09);
@@ -336,6 +339,11 @@
  *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
  *                             source's rows, and the take notes the large uploads' blocks (ldsrc) too; 2: check mode
  *                             (each such block compared with its decode; the watchdog's pendsrc line)
+ *       ldgen=0               stage 7 (docs/native-plan.md "Stage 7, second"): a small upload's bytes are copied into the
+ *                             GS worker's ring and checked there (ldsmall, as before); 1, the default: kept on the game
+ *                             thread as the large ones are (ldtrust's rules, ldsmall's dense sample), the same bytes
+ *                             again handed to the worker by generation, with no copy; 2: check mode, those taken by
+ *                             their sample compared whole too (the watchdog's ldgen line)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -1808,6 +1816,12 @@ static int watchdog(SceSize args, void *argp) {
                              "of all; texcheck=%d: %u textures checked, %u differ\n", kh1_gsmem_kblazy, kh1_dma_p2join,
                              kh1_gsmem_lz_blocks - lb0, kh1_gsmem_lz_copied - lc0, kh1_gsmem_lz_flushes - lf0,
                              kh1_pipes_texcheck, kh1_pipes_tc_n - cn0, kh1_pipes_tc_bad - cb0);
+                        { /* stage 7: local copies with only their own waiting blocks copied in (gsmem.c, lzcopy=) */
+                            static u32 lzc0;
+                            vlog("kh1-vita: lzcopy=%d: %u local copies with only their own blocks copied in\n", kh1_gsmem_lzcopy,
+                                 kh1_gsmem_lzcopy_n - lzc0);
+                            lzc0 = kh1_gsmem_lzcopy_n;
+                        }
                         { /* 2026-11-10 (stage 4): uploads bound to their source (gsmem.c texsrc), check mode */
                             extern u32 kh1_pipes_tsc_n, kh1_pipes_tsc_bad, kh1_dma_img_src_qw, kh1_dma_img_src_us;
                             extern u32 kh1_gsmem_src_put_us;
@@ -2177,6 +2191,20 @@ static int watchdog(SceSize args, void *argp) {
                 u0 = kh1_gs_small_us;
                 t0 = kh1_gsmem_small_trusted;
                 t1 = kh1_gsmem_small_bad;
+            }
+            { /* stage 7: the small loads kept on the game thread (gsimage.c ldgen) */
+                extern int kh1_gs_ldgen;
+                extern u32 kh1_gs_lg_n, kh1_gs_lg_same, kh1_gs_lg_trusted, kh1_gs_lg_full, kh1_gs_lg_bad, kh1_gs_lg_new,
+                    kh1_gs_lg_evict, kh1_gs_lg_bytes, kh1_gs_lg_us;
+                static u32 g0[9];
+                vlog("kh1-vita: ldgen=%d: %u small loads kept on the game thread (%u KiB) in %u ms, %u unchanged (%u by a "
+                     "sample, %u compared whole), %u new bytes, %u keys evicted; check: %u taken that differed\n", kh1_gs_ldgen,
+                     kh1_gs_lg_n - g0[0], (kh1_gs_lg_bytes - g0[1]) >> 10, (kh1_gs_lg_us - g0[2]) / 1000,
+                     kh1_gs_lg_same - g0[3], kh1_gs_lg_trusted - g0[4], kh1_gs_lg_full - g0[5], kh1_gs_lg_new - g0[6],
+                     kh1_gs_lg_evict - g0[7], kh1_gs_lg_bad - g0[8]);
+                g0[0] = kh1_gs_lg_n; g0[1] = kh1_gs_lg_bytes; g0[2] = kh1_gs_lg_us; g0[3] = kh1_gs_lg_same;
+                g0[4] = kh1_gs_lg_trusted; g0[5] = kh1_gs_lg_full; g0[6] = kh1_gs_lg_new; g0[7] = kh1_gs_lg_evict;
+                g0[8] = kh1_gs_lg_bad;
             }
             { /* stage 4 finish: of them, taken as unchanged by their sample (gsimage.c ldtrust) */
                 extern int kh1_gs_ldtrust;
@@ -2567,6 +2595,7 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);
     }
+    else if (strcmp(line, "lzcopy") == 0) kh1_gsmem_lzcopy = atoi(v); /* stage 7 (gsmem.c) */
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
@@ -2575,6 +2604,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
+    else if (strcmp(line, "ldgen") == 0) { extern int kh1_gs_ldgen; kh1_gs_ldgen = atoi(v); } /* stage 7 (gsimage.c) */
     else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
