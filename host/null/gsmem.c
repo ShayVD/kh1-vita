@@ -2986,13 +2986,15 @@ static u16 snp_chk_b[16384];
 static u8 (*snp_chk)[256];
 static void snp_check_before(void) {
     u32 i, b, st;
+    const u8 *at;
     snp_chk_n = 0;
     if (!snp_chk && !(snp_chk = (u8 (*)[256])malloc(16384 * 256))) return;
     for (i = 0; i < lz_n; i++) {
         b = lz_list[i];
         if (!sb_of[b] || sbd[sb_of[b] - 1].chk || lz_mark[b] == ~0u) continue;
         lz_mark[b] = ~0u;
-        snp_decode(snp_chk[snp_chk_n], (u8)sbd[sb_of[b] - 1].psm, sb_at(b, &st), st);
+        at = sb_at(b, &st); /* (before st is read: the arguments' order is the compiler's) */
+        snp_decode(snp_chk[snp_chk_n], (u8)sbd[sb_of[b] - 1].psm, at, st);
         snp_chk_b[snp_chk_n++] = (u16)b;
     }
 }
