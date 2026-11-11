@@ -1,5 +1,12 @@
 # Hardware and renderer performance audit — Destiny Islands
 
+Implementation follow-up: [0.0.103 diagnostic](hardware-diagnostic-0.0.103.md)
+adds opt-in index-allocation reasons and bounded CPU presentation cadence,
+and corrects the optional flow selector. Its complete build and hardware
+validation are pending. All hardware results below remain measurements of
+0.0.102; the new diagnostic does not provide exclusive GPU pass timing or
+native caller stacks.
+
 ## Scope and evidence status
 
 This is a source audit and an on-device watchdog benchmark of PT-BR 0.0.102,

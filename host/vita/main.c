@@ -921,6 +921,25 @@ extern int kh1_vita_pendgpu;
 extern int kh1_vita_pendfast; /* host/vita/gxm.c, 2026-11-02 */
 extern volatile u32 kh1_vita_pend_waits[], kh1_vita_pend_wait_us[], kh1_vita_put_n, kh1_vita_put_blocks;
 
+static void jc_diagnostic_report(void) {
+    static Kh1JcDiag previous;
+    Kh1JcDiag d;
+    u32 k;
+    if (!kh1_cmd_jcdiag) return;
+    kh1_cmd_jcdiag_read(&d);
+    for (k = 0; k < 3; k++) {
+        vlog("kh1-vita: jcdiag kind=%u: attempts=%u success=%u failed=%u; reasons gpu-cap=%u gpu-span=%u cpu-cap=%u cpu-span=%u entries=%u gpu-oversize=%u cpu-oversize=%u; blocked-by=%u/%u/%u; resident GPU=%u bytes CPU=%u qwords entries=%u\n",
+             k, d.attempts[k]-previous.attempts[k], d.success[k]-previous.success[k], d.failed[k]-previous.failed[k],
+             d.reason[k][0]-previous.reason[k][0], d.reason[k][1]-previous.reason[k][1],
+             d.reason[k][2]-previous.reason[k][2], d.reason[k][3]-previous.reason[k][3],
+             d.reason[k][4]-previous.reason[k][4], d.reason[k][5]-previous.reason[k][5], d.reason[k][6]-previous.reason[k][6],
+             d.blocked_kind[k][0]-previous.blocked_kind[k][0], d.blocked_kind[k][1]-previous.blocked_kind[k][1],
+             d.blocked_kind[k][2]-previous.blocked_kind[k][2], d.gpu_bytes[k], d.cpu_qwords[k], d.entries[k]);
+    }
+    vlog("kh1-vita: jcdiag last failure: oldest-age=%u render-frames kind=%u request-GPU=%u bytes request-CPU=%u qwords; reasons overlap, snapshot fields are non-atomic as a group\n",
+         d.last_age, d.last_kind, d.last_gpu_request, d.last_cpu_request);
+    previous = d;
+}
 static int watchdog(SceSize args, void *argp) {
     unsigned long last = (unsigned long)-1;
     u32 at0 = (u32)sceKernelGetProcessTimeWide(), walk0 = 0;
@@ -933,6 +952,7 @@ static int watchdog(SceSize args, void *argp) {
     kh1_log_batch_owner(log_batch ? sceKernelGetThreadId() : -1);
     for (;;) {
         sceKernelDelayThread(2000000);
+        kh1_vita_presenttrace_poll();
         kh1_profile_report();
         if(kh1_pppnative) {
             static u32 pn,pb,pq,pf,ps,pk;
@@ -955,6 +975,7 @@ static int watchdog(SceSize args, void *argp) {
              (unsigned long long)(sceKernelGetProcessTimeWide() / 1000), frames, kh1_host_cd_reads,
              kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
              (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
+        jc_diagnostic_report();
         if (kh1_snd_active()) { /* the sound threads (host/vita/audio.c): the mixer's share of the 2 s, the driver's work */
             static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0, snd_interp0;
             static u32 snd_lock0, snd_drain0, snd_dins0;
@@ -2649,6 +2670,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);
+    else if (strcmp(line, "jcdiag") == 0) kh1_cmd_jcdiag = atoi(v) != 0;
+    else if (strcmp(line, "presenttrace") == 0) kh1_vita_presenttrace = atoi(v) != 0;
     else if (strcmp(line, "gputime") == 0) kh1_vita_gputime = atoi(v);
     else if (strcmp(line, "rscale") == 0) { /* 0.0.14 */
         extern f32 kh1_render_scale;
@@ -2899,6 +2922,9 @@ int main(int argc, char **argv) {
          kh1_texcache_capacity,kh1_texcache_indexed);
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes,profile_flows);
+    kh1_vita_presenttrace_init();
+    vlog("kh1-vita: jcdiag=%d presenttrace=%d (opt-in allocator diagnosis and bounded CPU presentation cadence)\n",
+         kh1_cmd_jcdiag, kh1_vita_presenttrace);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
     kh1_mc_root[0] = mc_dir;
     {

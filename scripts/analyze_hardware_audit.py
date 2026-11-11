@@ -46,6 +46,15 @@ def reports(text):
         if "threads:" in line:
             for role, ms in re.findall(r"(log|watchdog|sound ticks|sound mix|sound out) (\d+) ms", line):
                 row[role.replace(" ", "_") + "_cpu_ms"] = int(ms)
+        diag = re.search(r"jcdiag kind=([012]): attempts=(\d+) success=(\d+) failed=(\d+); reasons gpu-cap=(\d+) gpu-span=(\d+) cpu-cap=(\d+) cpu-span=(\d+) entries=(\d+) gpu-oversize=(\d+) cpu-oversize=(\d+); blocked-by=(\d+)/(\d+)/(\d+); resident GPU=(\d+) bytes CPU=(\d+) qwords entries=(\d+)", line)
+        if diag:
+            kind, *values = map(int, diag.groups())
+            names = ("attempts", "success", "failed", "gpu_cap", "gpu_span", "cpu_cap", "cpu_span", "entry_limit",
+                     "gpu_oversize", "cpu_oversize", "blocked_map", "blocked_replay", "blocked_chain")
+            for key, value in zip(names, values[:13]):
+                row[f"jcdiag_{kind}_{key}_count"] = value
+            for key, value in zip(("gpu_bytes", "cpu_qwords", "entries"), values[13:]):
+                row[f"jcdiag_{kind}_resident_{key}"] = value
         if re.search(r"log: \d+ writes, .*?bad DMA sends", line):
             row["complete"] = True
     return rows
@@ -76,7 +85,7 @@ def summarize(windows):
         out["start_ms"], out["end_ms"] = windows[0]["start_ms"], windows[-1]["time_ms"]
         keys = set.intersection(*(set(w) for w in windows))
         operation_ms = {name + "_ms" for name in ("begin", "end", "pal_readback", "target_upload", "blit", "programs", "texture", "region", "uniforms", "draw")}
-        additive = sorted(k for k in keys if k.endswith(("_cpu_ms", "_calls")) or k in operation_ms or k.startswith("gpu_wait_") or k in (
+        additive = sorted(k for k in keys if k.endswith(("_cpu_ms", "_calls")) or (k.startswith("jcdiag_") and k.endswith("_count")) or k in operation_ms or k.startswith("gpu_wait_") or k in (
             "record_ms", "submit_ms", "native_runs", "native_draws", "native_triangles", "vertex_copy_kib", "vu1_ms", "decode_count",
             "jc_map_ops", "jc_hits", "jc_no_join_runs", "jc_lists_made", "jc_stale", "jc_no_room_count", "index_lists_widened", "gpu_queued_ms"))
         out["totals"] = {k: sum(w[k] for w in windows) for k in additive}
@@ -85,8 +94,9 @@ def summarize(windows):
         if "gpu_queued_ms" in out["totals"]:
             out["gpu_queue_occupied_pct"] = out["totals"]["gpu_queued_ms"] * 100 / wall
         out["window_fps_range"] = [min(w["picture_fps"] for w in windows), max(w["picture_fps"] for w in windows)]
+        gauge_keys = {"jc_used_kib", "jc_capacity_kib", "jc_entries"} | {k for k in keys if k.startswith("jcdiag_") and "_resident_" in k}
         out["gauges"] = {k: {"min": min(w[k] for w in windows), "max": max(w[k] for w in windows), "last": windows[-1][k]}
-                         for k in ("jc_used_kib", "jc_capacity_kib", "jc_entries") if k in keys}
+                         for k in sorted(gauge_keys) if k in keys}
     return out
 
 

@@ -8,6 +8,8 @@ cd "$W"
 
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/profile_gate_test.c" -o "$W/profile_gate_test"
 "$W/profile_gate_test"
+gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/present_trace_test.c" -o "$W/present_trace_test"
+"$W/present_trace_test"
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/vu0r_params_test.c" -o "$W/vu0r_params_test"
 "$W/vu0r_params_test"
 
@@ -417,6 +419,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   "$W/cmdbuf_test" > "$W/cmdbuf.log" || { grep -v '^kh1-host:' "$W/cmdbuf.log"; exit 1; }
   tail -n 1 "$W/cmdbuf.log"
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcdiag_test.c" -o "$W/jcdiag_test"
+  "$W/jcdiag_test"
   # 0.0.96 (cmdbuf.c primbulk): the GS path's ops of many primitives, recorded one at a time and in bulk: the same frames
   for b in 0 1; do
     gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_PRIMBULK_DEFAULT=$b -I"$ROOT/include" -I"$ROOT/host/include" \

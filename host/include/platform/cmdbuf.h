@@ -288,6 +288,7 @@ int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass 
 extern int kh1_cmd_natjc;
 extern u8 *kh1_natjc_mem;   /* the kept lists' memory (0: natjc off), read by the GPU as an index buffer */
 extern u32 kh1_natjc_bytes;
+#include "jcdiag.h"
 extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
     kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
 /* 0.0.63 (cmdbuf.c natjcb; config natjcb=, host KH1_HOST_NATJCB): renderer B's joined draws kept the same way: a draw

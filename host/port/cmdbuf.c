@@ -1084,6 +1084,39 @@ static u32 jc_cpu[JC_CPU_QW][4];
 static JcRing jr_gpu, jr_cpu;
 static u8 *jc_mem_was;
 static u32 jc_bytes_was;
+int kh1_cmd_jcdiag;
+static Kh1JcDiag jc_diag = { .last_age = ~0u, .last_kind = ~0u };
+void kh1_cmd_jcdiag_read(Kh1JcDiag *out) {
+    u32 k, i;
+#define JC_DIAG_LOAD(field) out->field = __atomic_load_n(&jc_diag.field, __ATOMIC_RELAXED)
+    for (k = 0; k < 3; k++) {
+        JC_DIAG_LOAD(attempts[k]); JC_DIAG_LOAD(success[k]); JC_DIAG_LOAD(failed[k]);
+        JC_DIAG_LOAD(gpu_bytes[k]); JC_DIAG_LOAD(cpu_qwords[k]); JC_DIAG_LOAD(entries[k]);
+        for (i = 0; i < KH1_JC_REASONS; i++) { JC_DIAG_LOAD(reason[k][i]); }
+        for (i = 0; i < 3; i++) { JC_DIAG_LOAD(blocked_kind[k][i]); }
+    }
+    JC_DIAG_LOAD(last_age); JC_DIAG_LOAD(last_kind);
+    JC_DIAG_LOAD(last_gpu_request); JC_DIAG_LOAD(last_cpu_request);
+#undef JC_DIAG_LOAD
+}
+static void jc_diag_failed(u32 kind, u32 glen, u32 clen, u32 g, u32 c) {
+    u32 mask = 0, i;
+    if (!kh1_cmd_jcdiag) return;
+    if (g == ~0u) mask |= 1u << (glen > jr_gpu.size - jr_gpu.used ? KH1_JC_GPU_CAP : KH1_JC_GPU_SPAN);
+    if (c == ~0u) mask |= 1u << (clen > jr_cpu.size - jr_cpu.used ? KH1_JC_CPU_CAP : KH1_JC_CPU_SPAN);
+    if (jc_n >= JC_ENTRIES) mask |= 1u << KH1_JC_ENTRIES;
+    if (glen > jr_gpu.size) mask |= 1u << KH1_JC_GPU_OVERSIZE;
+    if (clen > jr_cpu.size) mask |= 1u << KH1_JC_CPU_OVERSIZE;
+    __atomic_fetch_add(&jc_diag.failed[kind], 1, __ATOMIC_RELAXED);
+    for (i = 0; i < KH1_JC_REASONS; i++)
+        if (mask & (1u << i)) __atomic_fetch_add(&jc_diag.reason[kind][i], 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_gpu_request, glen, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_cpu_request, clen, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_age, jc_n ? jc_frame - jce[jc_head_e].last : ~0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_kind, jc_n ? jce[jc_head_e].kind : ~0u, __ATOMIC_RELAXED);
+    if (jc_n && jc_frame - jce[jc_head_e].last < JC_KEEP && jce[jc_head_e].kind < 3)
+        __atomic_fetch_add(&jc_diag.blocked_kind[kind][jce[jc_head_e].kind], 1, __ATOMIC_RELAXED);
+}
 
 static void jc_reset(void) {
     u32 i;
@@ -1096,6 +1129,11 @@ static void jc_reset(void) {
     jr_cpu.head = jr_cpu.tail = jr_cpu.used = 0;
     jc_mem_was = kh1_natjc_mem;
     jc_bytes_was = kh1_natjc_bytes;
+    if (kh1_cmd_jcdiag) for (i = 0; i < 3; i++) {
+        __atomic_store_n(&jc_diag.gpu_bytes[i], 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&jc_diag.cpu_qwords[i], 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&jc_diag.entries[i], 0, __ATOMIC_RELAXED);
+    }
 }
 static void jc_unmap(JcEnt *e) {
     s32 *q;
@@ -1118,6 +1156,11 @@ static int jc_free_oldest(void) {
     JcEnt *e = &jce[jc_head_e];
     jc_unmap(e);
     if (jc_frame - e->last < JC_KEEP) return 0; /* (still read by a frame in flight: out of the lookup only, for now) */
+    if (kh1_cmd_jcdiag) {
+        __atomic_fetch_sub(&jc_diag.gpu_bytes[e->kind], e->glen, __ATOMIC_RELAXED);
+        __atomic_fetch_sub(&jc_diag.cpu_qwords[e->kind], e->clen, __ATOMIC_RELAXED);
+        __atomic_fetch_sub(&jc_diag.entries[e->kind], 1, __ATOMIC_RELAXED);
+    }
     e->live = 0;
     jc_head_e = (jc_head_e + 1) % JC_ENTRIES;
     jc_n--;
@@ -1129,14 +1172,15 @@ static int jc_free_oldest(void) {
     }
     return 1;
 }
-static JcEnt *jc_alloc(u32 glen, u32 clen) {
+static JcEnt *jc_alloc(u32 glen, u32 clen, u32 kind) {
     u32 g, c;
     JcEnt *e;
+    if (kh1_cmd_jcdiag) __atomic_fetch_add(&jc_diag.attempts[kind], 1, __ATOMIC_RELAXED);
     for (;;) {
         g = jc_ring_at(&jr_gpu, glen);
         c = jc_ring_at(&jr_cpu, clen);
         if (g != ~0u && c != ~0u && jc_n < JC_ENTRIES) break;
-        if (!jc_n || !jc_free_oldest()) return 0;
+        if (!jc_n || !jc_free_oldest()) { jc_diag_failed(kind, glen, clen, g, c); return 0; }
     }
     e = &jce[(jc_head_e + jc_n) % JC_ENTRIES];
     jc_n++;
@@ -1153,9 +1197,16 @@ static JcEnt *jc_alloc(u32 glen, u32 clen) {
         jr_cpu.tail = c;
     }
     e->live = 1;
+    e->kind = (u8)kind;
     e->inmap = 0;
     if (!++jc_gen) jc_gen = 1;
     e->gen = jc_gen;
+    if (kh1_cmd_jcdiag) {
+        __atomic_fetch_add(&jc_diag.success[kind], 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&jc_diag.gpu_bytes[kind], e->glen, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&jc_diag.cpu_qwords[kind], e->clen, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&jc_diag.entries[kind], 1, __ATOMIC_RELAXED);
+    }
     return e;
 }
 static u32 jc_psum(u64 pages) {
@@ -1269,7 +1320,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         }
         glen = (total * 4 + 15) & ~15u;
         clen = n + nch[0] + nch[1];
-        if (!glen || !(e = jc_alloc(glen, clen))) {
+        if (!glen || !(e = jc_alloc(glen, clen, 0))) {
             kh1_cmd_natjc_noroom++;
             return 0;
         }
@@ -1540,7 +1591,7 @@ static void jb_close(KH1CmdRec *r) {
         total += u->n;
     }
     if (total != c->nv) return;
-    if (!(e = jc_alloc((total * 4 + 15) & ~15u, jb.nr))) {
+    if (!(e = jc_alloc((total * 4 + 15) & ~15u, jb.nr, 1))) {
         kh1_cmd_natjc_noroom++;
         return;
     }
@@ -1597,7 +1648,7 @@ int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
     JcEnt *e;
     if (!kh1_cmd_natbjk || !kh1_natjc_mem || !kh1_natjc_bytes || !n) return 0;
     if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
-    if (!(e = jc_alloc((n * 4 + 15) & ~15u, 1))) {
+    if (!(e = jc_alloc((n * 4 + 15) & ~15u, 1, 2))) {
         kh1_cmd_natbjk_noroom++;
         return 0;
     }

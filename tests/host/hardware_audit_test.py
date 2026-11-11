@@ -46,6 +46,14 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(summary["gpu_queue_occupied_pct"], 70)
         self.assertNotIn("gpu_queued_ms", summary["thread_busy_pct"])
 
+    def test_diagnostic_reasons_overlap_and_residency_is_a_gauge(self):
+        line = "kh1-vita: jcdiag kind=1: attempts=3 success=2 failed=1; reasons gpu-cap=1 gpu-span=0 cpu-cap=0 cpu-span=0 entries=1 gpu-oversize=0 cpu-oversize=0; blocked-by=0/0/1; resident GPU=64 bytes CPU=2 qwords entries=2\n"
+        s = audit.summarize(audit.intervals(audit.reports(report(2000, 50, 30) + report(4000, 90, 50) + line)))
+        self.assertEqual(s["totals"]["jcdiag_1_failed_count"], 1)
+        self.assertEqual(s["totals"]["jcdiag_1_gpu_cap_count"], 1)
+        self.assertEqual(s["totals"]["jcdiag_1_entry_limit_count"], 1)
+        self.assertEqual(s["gauges"]["jcdiag_1_resident_gpu_bytes"]["last"], 64)
+
 
 if __name__ == "__main__":
     unittest.main()

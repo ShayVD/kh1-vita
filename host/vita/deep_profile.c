@@ -43,7 +43,7 @@ static const char *scope_names[8]={"ab0e0","ae010","afac0","b1ab8","b3870","b691
 /* The PS2 renderer is translated in two distinct CPU stages before vitaGL
  * reaches the GPU.  Sample both stages without reading seven PMU counters for
  * every vertex or draw.  Divisors are powers of two so the per-role LCG can
- * make an inexpensive, non-periodic selection.  Spans overlap by design and
+ * select from independent high bits rather than a fixed low-bit phase. Spans overlap by design and
  * therefore are diagnostic attribution, not an additive frame breakdown. */
 #define FLOW_COUNT 9
 static const char *flow_names[FLOW_COUNT]={
@@ -80,7 +80,7 @@ Kh1ProfileFlow kh1_profile_flow_begin(unsigned role) {
     if(!flow_enabled || role>=FLOW_COUNT || !cpus[2].started || cpus[2].error)return s;
     __atomic_fetch_add(&flow_calls[role],1,__ATOMIC_RELAXED);
     pick=flow_rng[role]=flow_rng[role]*1664525u+1013904223u;
-    if(pick&(flow_divisor[role]-1))return s;
+    if(!kh1_profile_flow_selected(pick,flow_divisor[role]))return s;
     if(cpus[2].thread!=sceKernelGetThreadId())return s;
     t0=(unsigned)sceKernelGetSystemTimeWide();
     if(read_pmu(s.values)<0)return s;
