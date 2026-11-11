@@ -46,6 +46,9 @@ static KH1Q recq = { 0, 0, 0, ~0u }; /* session 146: the recording queue (below)
 /* 2026-11-09 (item B): the recording queue's ops run on the GPU frame's thread (between its jobs), not on a thread of
  * their own (kh1_recq_thread) */
 static volatile int recq_gq;
+/* 2026-11-11 (docs/native-plan.md "Stage 7", config gsworker=0, host KH1_HOST_GSWORKER=0): the GS queue's ops run on
+ * the GPU frame's thread (gq_worker), not on a worker of their own (kh1_gsq_start_gq) */
+int kh1_gsq_gq;
 int kh1_recq_on;
 int kh1_pool_on;
 void (*kh1_gsq_idle_hook)(void);
@@ -139,11 +142,15 @@ static int wk_thread_start(u32 mask) {
     kh1_vita_thread_note(t, "walker");
     return sceKernelStartThread(t, 0, 0) < 0 ? -1 : 0;
 }
-static int thread_start(void) {
-    SceUID t;
+static int sem_make(void) {
     int i;
     for (i = 0; i < 2; i++)
         if ((sem[i] = sceKernelCreateSema(i ? "kh1_gsq_done" : "kh1_gsq_work", 0, 0, 0x7FFFFFFF, 0)) < 0) return -1;
+    return 0;
+}
+static int thread_start(void) {
+    SceUID t;
+    if (sem_make()) return -1;
     /* the second core (the game thread stays on the first, host/vita/main.c); 2 MiB of stack: the frame's
      * commands run here too, and gxm.c compiles a new shader with SceShaccCg in them */
     t = sceKernelCreateThread("kh1_gs", worker_entry, 0x10000100, 0x200000, 0, SCE_KERNEL_CPU_MASK_USER_1, 0);
@@ -221,9 +228,10 @@ static void *worker_entry(void *p) {
     worker();
     return 0;
 }
+static int sem_make(void) { return sem_init(&sem[0], 0, 0) || sem_init(&sem[1], 0, 0) ? -1 : 0; }
 static int thread_start(void) {
     pthread_t t;
-    if (sem_init(&sem[0], 0, 0) || sem_init(&sem[1], 0, 0)) return -1;
+    if (sem_make()) return -1;
     return pthread_create(&t, 0, worker_entry, 0) ? -1 : 0;
 }
 #endif
@@ -577,12 +585,17 @@ static volatile int gq_worker_sleeps, gq_waiter_sleeps, gq_waiting;
 
 volatile u32 kh1_recq_us_busy, kh1_recq_us_wait, kh1_recq_waits;
 
+/* 2026-11-11 (stage 7): with kh1_gsq_gq the GS queue's ops are this thread's third kind of work, after a posted job and
+ * the recording queue's ops (gt: its tail here); they are timed into the GS worker's counts (kh1_gsq_us_busy, ops) */
+static int gq_more(u32 seen, u32 rt, u32 gt) {
+    return LOAD(gq_posted) != seen || (LOAD(recq_gq) && LOAD(recq.head) != rt) || (LOAD(kh1_gsq_gq) && LOAD(gsq.head) != gt);
+}
 static void gq_worker(void) {
-    u32 seen = 0, rt = 0, lcg = 1;
+    u32 seen = 0, rt = 0, gt = 0, lcg = 1, glcg = 1;
     for (;;) {
         kh1_profile_cpu_tick(2);
         u32 spin, t0, h;
-        for (spin = 0; spin < SPINS && LOAD(gq_posted) == seen && (!LOAD(recq_gq) || LOAD(recq.head) == rt); spin++) ;
+        for (spin = 0; spin < SPINS && !gq_more(seen, rt, gt); spin++) ;
         if (LOAD(gq_posted) != seen) {
             t0 = clock_us();
             gq_fn[seen & 1](gq_args[seen & 1], 0, 0);
@@ -601,8 +614,16 @@ static void gq_worker(void) {
             kh1_recq_us_busy += clock_us() - t0;
             continue;
         }
+        if (LOAD(kh1_gsq_gq) && (h = LOAD(gsq.head)) != gt) {
+            t0 = clock_us();
+            q_run(&gsq, &gt, h, kh1_vu1_clock ? ops : 0, &glcg);
+            kh1_gsq_us_busy += clock_us() - t0;
+            continue;
+        }
+        /* as the GS worker before it sleeps: with the pool (natref), a free held back may be what the game waits for */
+        if (LOAD(kh1_gsq_gq) && kh1_pool_on && kh1_gsq_idle_hook) kh1_gsq_idle_hook();
         STORE(gq_worker_sleeps, 1);
-        if (LOAD(gq_posted) == seen && (!LOAD(recq_gq) || LOAD(recq.head) == rt)) gq_sem_wait(0);
+        if (!gq_more(seen, rt, gt)) gq_sem_wait(0);
         STORE(gq_worker_sleeps, 0);
     }
 }
@@ -650,6 +671,25 @@ int kh1_gpuq_start(void) {
     if (kh1_gpuq_on) return 0;
     if (gq_thread_start()) return -1;
     kh1_gpuq_on = 1;
+    return 0;
+}
+
+/* 2026-11-11 (docs/native-plan.md "Stage 7: the GS worker retired"): the GS queue with no worker thread: its ops run on
+ * the GPU frame's thread (kh1_gpuq_start first), between that thread's jobs, in the order put.  The producer's side is
+ * as before (puts, syncs and waits); the consumer's sleep and wake are the GPU thread's */
+static void gsq_gq_cwake(void) { gq_sem_post(0); }
+int kh1_gsq_start_gq(u32 bytes) {
+    if (kh1_gsq_on) return 0;
+    if (!kh1_gpuq_on) return -1;
+    gsq.csleeps = &gq_worker_sleeps;
+    gsq.cwake = gsq_gq_cwake;
+    gsq.pwait = gsq_pwait;
+    gsq.pwake = gsq_pwake;
+    gsq.us_wait = &kh1_gsq_us_wait;
+    gsq.waits = &kh1_gsq_waits;
+    if (sem_make() || q_init(&gsq, bytes)) return -1;
+    STORE(kh1_gsq_gq, 1);
+    kh1_gsq_on = 1;
     return 0;
 }
 
