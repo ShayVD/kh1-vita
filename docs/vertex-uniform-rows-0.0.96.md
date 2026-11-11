@@ -84,3 +84,17 @@ draw coalescing.
 
 Hardware testing is still required because the final timing includes Vita GXM
 driver and GPU-visible memory behavior that host tests cannot reproduce.
+
+## Build artifact
+
+The PT-BR hardware build completed with all **517/517** game files compiled and
+the final linked-ELF backend audit passing:
+
+- VPK: `build/VPK/KH-Vita-0.0.96.vpk`
+- SHA-256: `b2ce9743001d4397260d0c5c197d0b8e2a989eb9a0901328ad71ce1ce2f2fd0c`
+- port source commit embedded in the manifest: `b67f725a8feeb67410bf85d031d400e0082aee70`
+- vitaGL commit: `49fd9933251613b82862e174eed9dc7c7ef6eed3`
+- vitaGL library SHA-256: `593ea1c257a40180fc99cfe62f37be0f7f417564d4ec0c7fd15d1842f30b55dd`
+
+The VPK passed archive CRC, required-file, SELF-magic, title-ID, version and
+linked-backend checks. It has not yet been tested on hardware.
