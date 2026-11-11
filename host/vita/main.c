@@ -302,6 +302,7 @@
  *                             through the GS worker's strip path, one op a strip (host/null/gsregs.c)
  *       vu0rfast=0            those builders with their VU0 ops as calls (as before 2026-11-10); 1, the default:
  *                             the ops inline and in NEON (host/port/vu0r_fast.c, the same results)
+ *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
  *       natbjoin=0            the GPU thread takes natone's chains a packet at a time (as before 2026-11-09); 1, the
  *                             default: a chain at a time, its packets' indices joined once and kept (pipes.c
  *                             r_nat_chain); 2: check mode, both ways expanded and compared, drawn the old way
@@ -2316,7 +2317,7 @@ static int watchdog(SceSize args, void *argp) {
             }
             { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls and packet KiB (host/port/vu0r.c) */
                 int kh1_vu0r_line(char *buf, int n);
-                char b[512];
+                char b[1024];
                 kh1_vu0r_line(b, sizeof b);
                 vlog("kh1-vita: %s\n", b);
                 { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
@@ -2603,6 +2604,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rfast") == 0) { extern int kh1_vu0r_fast; kh1_vu0r_fast = atoi(v); } /* ppp-native (c) */
     else if (strcmp(line, "vu0rmat") == 0) kh1_vu0r_mat=atoi(v)!=0;
     else if (strcmp(line, "vu0rcover") == 0) kh1_vu0r_cover=atoi(v)!=0;
+    else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */

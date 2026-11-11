@@ -953,7 +953,7 @@ void kh1_host_vblank(void) {
     if (kh1_dma_vu1 && frames % 300 == 0) vu1_line();
     if (frames % 300 == 0) { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls (host/port/vu0r.c) */
         int kh1_vu0r_line(char *buf, int n);
-        char b[512];
+        char b[1024];
         kh1_vu0r_line(b, sizeof b);
         printf("kh1-host: frame %lu: %s\n", frames, b);
         { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
@@ -1169,6 +1169,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_VU0RFAST")) { /* 2026-11-10: config vu0rfast= (host/port/vu0r_fast.c) */
             extern int kh1_vu0r_fast;
             kh1_vu0r_fast = atoi(getenv("KH1_HOST_VU0RFAST"));
+        }
+        if (getenv("KH1_HOST_VU0RTIME")) { /* 2026-11-11: config vu0rtime= (counts only on the host: no clock) */
+            extern int kh1_vu0r_time;
+            kh1_vu0r_time = atoi(getenv("KH1_HOST_VU0RTIME"));
         }
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_PRIMBULK")) kh1_cmd_primbulk = atoi(getenv("KH1_HOST_PRIMBULK")); /* 0.0.96: cmdbuf.c primbulk */

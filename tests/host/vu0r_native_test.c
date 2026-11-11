@@ -1,0 +1,330 @@
+/* host/port/vu0r_native.c's hand-written builders against tools/host/vu0r_translate.py's translation of the same
+ * functions (2026-11-11, vu0-native), bit for bit, on random inputs:
+ *
+ *   vu0r_native_test [cases] [seed]
+ *
+ * Each case builds a random call (the sprite list, its parameters, the matrices, the clip and fog constants, the
+ * packet buffer, the scratchpad table, the ordering table, the channel-2 registers and the whole of PlatVu0) and runs
+ * it three times from the same state: the translation with vu0r_ops.h's plain ops (vu0rfast=0), with its inline /
+ * NEON ops (host/port/vu0r_fast.c, vu0rfast=1) and the native function.  Everything they leave must be the same: the
+ * memory they can write (the arena with the lists and packets, every global they touch), PlatVu0 (every register,
+ * ACC, Q, the MAC, status and clip flags), the return value, and the log of their channel-2 register reads and
+ * writes.  On ARM it runs with the Vita's flush-to-zero (FPSCR.FZ), which the NEON forms rely on.
+ *
+ * Half the cases are shaped like the game's (a perspective matrix, sprites around the screen centre, so most are
+ * drawn) and half are any finite floats (zeros of both signs, denormals, the largest floats, negative w).
+ * KH1_VU0RN_BREAK=n compiles a deliberate fault into the native side's copy (tests/port_selftest.sh checks each is
+ * caught). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "common.h"
+#include "platform/vu.h"
+
+typedef unsigned long kh1_uptr;
+
+/* the functions under test */
+u32 kh1_vu0r_func_001b8198(u32, u32, u32);
+u32 kh1_vu0rf_func_001b8198(u32, u32, u32);
+u32 kh1_vu0rn_func_001b8198(u32, u32, u32);
+extern u32 kh1_vu0rn_b8198_drawn;
+
+/* what the translation and vu0r_mat.h need from host/port/vu0r.c */
+int kh1_vu0r_mat = 1;
+u32 kh1_vu0r_mat_native, kh1_vu0r_mat_fallback, kh1_vu0r_mat_mac_native, kh1_vu0r_mat_mac_fallback;
+int kh1_vu0r_cover = 0;
+u32 kh1_vu0r_cover_hits[64];
+void kh1_vu0r_fail(const char *fn, u32 pc) { (void)fn, (void)pc; }
+s32 func_001b99b8(s32 a, s32 b, s32 c) { (void)a, (void)b, (void)c; return 0; }
+
+/* the globals the builders read and write (the real ones are pieces of the game's data) */
+#define G(name, n) u8 name[n] __attribute__((aligned(64)))
+G(D_00372800, 128);
+G(D_003728C0, 256);
+G(D_00372EA0, 16);
+G(D_00372EA8, 64);
+G(D_003730A0, 128);
+G(D_0048FEA0, 256);
+G(D_0048FF10, 256);
+G(D_00616228, 16);
+G(D_00616230, 16);
+G(D_0061E800, 128);
+G(D_0061E830, 16);
+G(D_0061E860, 16);
+G(D_0061E8B0, 128);
+G(D_0061EEA0, 0x100 + 256 * 16 + 16);
+u8 *D_00616224;
+#define ARENA (48 * 1024)
+static u8 arena[ARENA] __attribute__((aligned(64)));
+static struct {
+    void *p;
+    u32 n;
+} mem[] = {
+    {D_00372800, sizeof D_00372800}, {D_003728C0, sizeof D_003728C0}, {D_00372EA0, sizeof D_00372EA0},
+    {D_00372EA8, sizeof D_00372EA8}, {D_003730A0, sizeof D_003730A0}, {D_0048FEA0, sizeof D_0048FEA0},
+    {D_0048FF10, sizeof D_0048FF10}, {D_00616228, sizeof D_00616228}, {D_00616230, sizeof D_00616230},
+    {D_0061E800, sizeof D_0061E800}, {D_0061E830, sizeof D_0061E830}, {D_0061E860, sizeof D_0061E860},
+    {D_0061E8B0, sizeof D_0061E8B0}, {D_0061EEA0, sizeof D_0061EEA0}, {&D_00616224, sizeof D_00616224},
+    {arena, ARENA},
+};
+#define NMEM (sizeof mem / sizeof mem[0])
+
+/* channel 2's registers as vu0r.c models them, and a log of every access */
+#define HWLOG 512
+static u32 gif_chcr, gif_tadr, hwlog[HWLOG][3], hwn;
+static void hw_note(u32 k, u32 a, u32 v) {
+    if (hwn < HWLOG) {
+        hwlog[hwn][0] = k, hwlog[hwn][1] = a, hwlog[hwn][2] = v;
+    }
+    hwn++;
+}
+u32 kh1_vu0r_hw_rd(u32 a) {
+    u32 v = a == 0x1000A000u ? gif_chcr & ~0x100u : a == 0x1000A030u ? gif_tadr : 0;
+    hw_note(0, a, v);
+    return v;
+}
+void kh1_vu0r_hw_wr(u32 a, u32 v) {
+    hw_note(1, a, v);
+    if (a == 0x1000A000u)
+        gif_chcr = v;
+    else if (a == 0x1000A030u)
+        gif_tadr = v;
+}
+
+/* one run's state: memory, PlatVu0, the channel's registers */
+typedef struct {
+    u8 *m[NMEM];
+    PlatVu0Regs vu;
+    u32 chcr, tadr;
+} State;
+static void save(State *s) {
+    u32 i;
+    for (i = 0; i < NMEM; i++)
+        memcpy(s->m[i], mem[i].p, mem[i].n);
+    s->vu = PlatVu0;
+    s->chcr = gif_chcr, s->tadr = gif_tadr;
+}
+static void load(const State *s) {
+    u32 i;
+    for (i = 0; i < NMEM; i++)
+        memcpy(mem[i].p, s->m[i], mem[i].n);
+    PlatVu0 = s->vu;
+    gif_chcr = s->chcr, gif_tadr = s->tadr;
+}
+static void state_init(State *s) {
+    u32 i;
+    for (i = 0; i < NMEM; i++)
+        s->m[i] = malloc(mem[i].n);
+}
+
+static u32 seed = 0x2545F491;
+static u32 rnd(void) {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
+}
+static f32 frand(f32 lo, f32 hi) { return lo + (hi - lo) * (f32)(rnd() & 0xffffff) / (f32)0x1000000; }
+/* any finite float: often zero (either sign), a denormal, the largest, else a random exponent around 1 */
+static f32 fwild(void) {
+    u32 r = rnd(), k = r % 16;
+    if (k == 0)
+        return PlatVu0Float(r & 0x80000000u);
+    if (k == 1)
+        return PlatVu0Float((r & 0x807fffffu) | 1);
+    if (k == 2)
+        return PlatVu0Float((r & 0x80000000u) | 0x7F7FFFFFu);
+    return PlatVu0Float((r & 0x807fffffu) | ((100 + rnd() % 55) << 23));
+}
+static void put16(u32 a, u16 v) { memcpy((void *)(kh1_uptr)a, &v, 2); }
+static void put32(u32 a, u32 v) { memcpy((void *)(kh1_uptr)a, &v, 4); }
+static void putf(u32 a, f32 v) { memcpy((void *)(kh1_uptr)a, &v, 4); }
+static void put64(u32 a, u64 v) { memcpy((void *)(kh1_uptr)a, &v, 8); }
+static void putv(u32 a, f32 x, f32 y, f32 z, f32 w) {
+    putf(a, x), putf(a + 4, y), putf(a + 8, z), putf(a + 12, w);
+}
+
+/* the arena: the sprite list at 0 (its colours at +0x200), prm at 0x400, the matrices at 0x480 / 0x4c0, the ordering
+ * table's tails at 0x600, the packet buffer at 0x1000, the scratchpad blocks at 0x2000 + 0x1000 n */
+#define AR(o) ((u32)(kh1_uptr)arena + (o))
+static u32 kinds[6], drawn, early, calls_ot;
+
+static void gen_b8198(int wild, u32 *a0, u32 *a1, u32 *a2) {
+    u32 src = AR(0), prm = AR(0x400), m = AR(0x480), m2 = AR(0x4c0), i, n, flags;
+    int quad = rnd() & 1;
+    f32 w;
+    memset(arena, 0, ARENA);
+    for (i = 0; i < 0x400; i += 4)
+        put32(AR(i), rnd()); /* garbage everywhere first (the count 0 still reads one sprite) */
+    for (i = 0x1000; i < ARENA; i += 4)
+        put32(AR(i), rnd());
+    /* PlatVu0 at random, vf0 as always */
+    for (i = 0; i < 32; i++)
+        PlatVu0.vf[i][0] = fwild(), PlatVu0.vf[i][1] = fwild(), PlatVu0.vf[i][2] = fwild(), PlatVu0.vf[i][3] = fwild();
+    PlatVu0.vf[0][0] = PlatVu0.vf[0][1] = PlatVu0.vf[0][2] = 0.0f, PlatVu0.vf[0][3] = 1.0f;
+    for (i = 0; i < 4; i++)
+        PlatVu0.acc[i] = fwild();
+    PlatVu0.q = fwild(), PlatVu0.mac = rnd(), PlatVu0.stat = rnd(), PlatVu0.clip = rnd() & 0xffffff;
+    /* the list */
+    n = rnd() % 17;
+    flags = (rnd() & 0xfff7) | (quad ? 8 : 0);
+    put16(src, flags);
+    put16(src + 2, n);
+    put32(src + 4, 0x200);
+    put64(src + 16, (u64)rnd() << 32 | rnd());
+    for (i = 0; i < 17; i++) {
+        u32 c = src + 32 + i * (quad ? 24 : 16), k;
+        for (k = 0; k < (quad ? 4u : 2u); k++) {
+            put16(c + 4 * k, (u16)(wild ? rnd() : (u32)(s32)(frand(-2400, 2400))));
+            put16(c + 4 * k + 2, (u16)(wild ? rnd() : (u32)(s32)(frand(-2400, 2400))));
+        }
+        put16(c + (quad ? 16 : 8), rnd()), put16(c + (quad ? 18 : 10), rnd());
+        put16(c + (quad ? 20 : 12), rnd()), put16(c + (quad ? 22 : 14), rnd());
+        put32(src + 0x200 + 8 * i, rnd());
+        put32(src + 0x200 + 8 * i + 4, rnd());
+    }
+    /* prm */
+    flags = rnd() & 0xf3ff;
+    if (rnd() % 3 == 0)
+        flags |= 0xc00 & rnd();
+    put16(prm, rnd());
+    put16(prm + 2, flags);
+    put32(prm + 4, rnd());
+    put16(prm + 8, rnd()), put16(prm + 10, rnd());
+    put16(prm + 12, (u16)(rnd() % 3 ? rnd() % 300 - 20 : rnd()));
+    put32(prm + 16, m);
+    put32(prm + 20, AR(0x1000) + rnd() % 16);
+    put32(prm + 28, rnd() % 3 ? m2 : 0);
+    /* the matrices: a projection (x, y scaled about the screen centre by w), or anything */
+    for (i = 0; i < 2; i++) {
+        u32 b = i ? m2 : m;
+        if (wild) {
+            u32 k;
+            for (k = 0; k < 16; k++)
+                putf(b + 4 * k, fwild());
+        } else {
+            w = rnd() % 8 ? frand(0.3f, 6.0f) : frand(-2.0f, 0.3f);
+            putv(b, frand(0.5f, 3.0f) * w, frand(-0.1f, 0.1f), frand(-50, 50), frand(-0.01f, 0.01f));
+            putv(b + 16, frand(-0.1f, 0.1f), frand(0.5f, 3.0f) * w, frand(-50, 50), frand(-0.01f, 0.01f));
+            putv(b + 32, frand(-1, 1), frand(-1, 1), frand(-1, 1), frand(-1, 1));
+            putv(b + 48, 2048 * w + frand(-300, 300), 2048 * w + frand(-300, 300), frand(-1e5f, 1e5f) * w, w);
+        }
+    }
+    /* the screen centre and ranges (vf12-14), the fog constants */
+    if (wild) {
+        for (i = 0; i < 128; i += 4)
+            putf((u32)(kh1_uptr)D_003730A0 + i, fwild());
+    } else {
+        putv((u32)(kh1_uptr)D_003730A0 + 48, 2048 + frand(-50, 50), 2048 + frand(-50, 50), frand(-1e4f, 1e4f),
+             (rnd() & 1 ? -1 : 1) * frand(1e4f, 2e5f));
+        putv((u32)(kh1_uptr)D_003730A0 + 64, fwild(), fwild(), fwild(), (rnd() & 1 ? -1 : 1) * frand(200, 1200));
+        putv((u32)(kh1_uptr)D_003730A0 + 80, fwild(), fwild(), fwild(), (rnd() & 1 ? -1 : 1) * frand(800, 4000));
+    }
+    for (i = 0; i < 64; i += 4)
+        putf((u32)(kh1_uptr)D_00372800 + i, wild ? fwild() : frand(-300, 300));
+    for (i = 0; i < 16; i++)
+        D_0061E830[i] = rnd(), D_0061E860[i] = rnd();
+    /* the scratchpad table, the ordering table, the packet buffer's counters, channel 2 */
+    D_00372EA0[0] = rnd() % 7;
+    for (i = 0; i < 16; i++)
+        put32((u32)(kh1_uptr)D_00372EA8 + 4 * i, AR(0x2000 + 0x1000 * (i % 8)));
+    for (i = 0; i < 256; i++)
+        put32((u32)(kh1_uptr)D_0061EEA0 + 0x100 + 16 * i + 8, AR(0x600 + 16 * (rnd() % 32)));
+    D_00616224 = arena + 0x1000 + rnd() % 64;
+    put32((u32)(kh1_uptr)D_00616228, rnd() % 4000);
+    put32((u32)(kh1_uptr)D_00616230, rnd() % 5 ? 5000 : rnd() % 4000);
+    gif_chcr = rnd();
+    gif_tadr = rnd() & 1 ? 0xffffffffu : rnd();
+    *a0 = src, *a1 = prm, *a2 = rnd() % 1200;
+}
+
+/* run one function from the state, keep what it leaves */
+typedef struct {
+    State s;
+    u32 ret, hwn, hw[HWLOG][3];
+} Out;
+static void run(u32 (*f)(u32, u32, u32), const State *in, u32 a0, u32 a1, u32 a2, Out *o) {
+    load(in);
+    hwn = 0;
+    o->ret = f(a0, a1, a2);
+    save(&o->s);
+    o->hwn = hwn;
+    memcpy(o->hw, hwlog, sizeof hwlog);
+}
+static int same(const Out *a, const Out *b, const char *what, u32 c) {
+    u32 i;
+    if (a->ret != b->ret) {
+        printf("case %u: %s: returned 0x%08x, the translation 0x%08x\n", c, what, b->ret, a->ret);
+        return 0;
+    }
+    for (i = 0; i < NMEM; i++)
+        if (memcmp(a->s.m[i], b->s.m[i], mem[i].n)) {
+            u32 k = 0;
+            while (a->s.m[i][k] == b->s.m[i][k])
+                k++;
+            printf("case %u: %s: memory block %u differs at +0x%x (%02x, the translation %02x)\n", c, what, i, k,
+                   b->s.m[i][k], a->s.m[i][k]);
+            return 0;
+        }
+    if (memcmp(&a->s.vu, &b->s.vu, sizeof a->s.vu)) {
+        const u32 *x = (const u32 *)&a->s.vu, *y = (const u32 *)&b->s.vu;
+        for (i = 0; x[i] == y[i]; i++)
+            ;
+        printf("case %u: %s: PlatVu0 word %u (vf%u.%c, else acc / q / mac / stat / clip) is 0x%08x, the translation "
+               "0x%08x\n", c, what, i, i / 4, "xyzw"[i % 4], y[i], x[i]);
+        return 0;
+    }
+    if (a->hwn != b->hwn || memcmp(a->hw, b->hw, sizeof a->hw) || a->s.chcr != b->s.chcr || a->s.tadr != b->s.tadr) {
+        printf("case %u: %s: channel-2 accesses differ (%u, the translation %u)\n", c, what, b->hwn, a->hwn);
+        for (i = 0; i < a->hwn && i < b->hwn && i < HWLOG; i++)
+            printf("  %s 0x%08x 0x%08x | %s 0x%08x 0x%08x\n", a->hw[i][0] ? "wr" : "rd", a->hw[i][1], a->hw[i][2],
+                   b->hw[i][0] ? "wr" : "rd", b->hw[i][1], b->hw[i][2]);
+        return 0;
+    }
+    return 1;
+}
+
+int main(int argc, char **argv) {
+    u32 cases = argc > 1 ? (u32)atoi(argv[1]) : 40000, c, a0, a1, a2, bad = 0;
+    static State in;
+    static Out tr, trf, nat;
+    if (argc > 2)
+        seed = (u32)strtoul(argv[2], 0, 0);
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    {
+        unsigned fpscr;
+        __asm__ volatile("vmrs %0, fpscr" : "=r"(fpscr));
+        __asm__ volatile("vmsr fpscr, %0" : : "r"(fpscr | (1u << 24)));
+    }
+#endif
+    state_init(&in);
+    state_init(&tr.s);
+    state_init(&trf.s);
+    state_init(&nat.s);
+    for (c = 0; c < cases; c++) {
+        int wild = c & 1;
+        u32 kind;
+        gen_b8198(wild, &a0, &a1, &a2);
+        save(&in);
+        kind = (*(u16 *)(kh1_uptr)a0 & 8 ? 3 : 0) +
+               (*(u16 *)(kh1_uptr)(a1 + 2) & 0xc00 ? 0 : *(u32 *)(kh1_uptr)(a1 + 28) ? 1 : 2);
+        kinds[kind]++;
+        calls_ot += *(u16 *)(kh1_uptr)(a1 + 2) >> 7 & 1;
+        run(kh1_vu0r_func_001b8198, &in, a0, a1, a2, &tr);
+        run(kh1_vu0rf_func_001b8198, &in, a0, a1, a2, &trf);
+        run(kh1_vu0rn_func_001b8198, &in, a0, a1, a2, &nat);
+        if (!same(&tr, &trf, "the translation's NEON form", c) || !same(&tr, &nat, "native", c)) {
+            if (++bad >= 5)
+                break;
+            continue;
+        }
+        /* how much of it drew: the packet pointer moved past the header, or a send */
+        if (tr.ret == a0 || tr.hwn == 0)
+            early++;
+        drawn += memcmp(tr.s.m[NMEM - 1] + 0x1000, in.m[NMEM - 1] + 0x1000, ARENA - 0x1000) != 0;
+    }
+    printf("vu0r_native_test: func_001b8198: %u cases (by loop %u/%u/%u %u/%u/%u, %u into the ordering table, %u with "
+           "a packet written, %u sprites drawn), %u differ: %s\n", c, kinds[0], kinds[1], kinds[2], kinds[3], kinds[4],
+           kinds[5], calls_ot, drawn, kh1_vu0rn_b8198_drawn, bad, bad ? "FAIL" : "PASS");
+    return bad != 0;
+}
