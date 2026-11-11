@@ -302,6 +302,8 @@
  *                             through the GS worker's strip path, one op a strip (host/null/gsregs.c)
  *       vu0rfast=0            those builders with their VU0 ops as calls (as before 2026-11-10); 1, the default:
  *                             the ops inline and in NEON (host/port/vu0r_fast.c, the same results)
+ *       vu0rnat=0x50          the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x10
+ *                             func_001b3870, 0x40 func_001b8198; 0 for the translation (the same output)
  *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
  *       natbjoin=0            the GPU thread takes natone's chains a packet at a time (as before 2026-11-09); 1, the
  *                             default: a chain at a time, its packets' indices joined once and kept (pipes.c
@@ -2604,6 +2606,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rfast") == 0) { extern int kh1_vu0r_fast; kh1_vu0r_fast = atoi(v); } /* ppp-native (c) */
     else if (strcmp(line, "vu0rmat") == 0) kh1_vu0r_mat=atoi(v)!=0;
     else if (strcmp(line, "vu0rcover") == 0) kh1_vu0r_cover=atoi(v)!=0;
+    else if (strcmp(line, "vu0rnat") == 0) { extern int kh1_vu0r_nat; kh1_vu0r_nat = (int)strtol(v, 0, 0); } /* vu0-native */
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
@@ -2809,6 +2812,7 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
+    { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders, default 0x50)\n", kh1_vu0r_nat); }
     vlog("kh1-vita: texslots=%u texindex=%d (defaults 256/1; texture byte budget unchanged)\n",
          kh1_texcache_capacity,kh1_texcache_indexed);
     /* Initialize PMU process defaults before creating the worker threads. */

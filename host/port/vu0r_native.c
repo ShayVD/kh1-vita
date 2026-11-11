@@ -50,9 +50,9 @@ extern u8 D_0061EEA0[];
 #define LQ(a) v4_ld(VR_P((u32)(a) & ~15u))
 #define SQW(a, lo, hi)                                                                                                 \
     do {                                                                                                               \
-        u32 a_ = (u32)(a) & ~15u;                                                                                      \
-        vr_sd64(a_, lo);                                                                                               \
-        vr_sd64(a_ + 8, hi);                                                                                           \
+        u32 sqw_ = (u32)(a) & ~15u;                                                                                    \
+        vr_sd64(sqw_, lo);                                                                                             \
+        vr_sd64(sqw_ + 8, hi);                                                                                         \
     } while (0)
 
 /* ---- func_001b8198: the sprite and trail list (keshptail, kelns, keshptailx) ----
@@ -683,4 +683,583 @@ done:
     }
     D_00372EA0[0] = (u8)((s8)D_00372EA0[0] - 1);
     return LW(prm + 20);
+}
+
+/* ---- func_001b3870: the PPP models drawn straight to the GS (opdma.c func_001aaf88, model flag 4) ----
+ *
+ * func_001b3870(model, prm): prm is 80 bytes copied into the scratchpad block D_00372EA8 hands out (at +768): +0
+ * flags, +4 the projected-vertex table, +8 / +9 a TEX1-ish pair, +12 / +14 texture offsets, +16 / +20 the texture's
+ * size, +24 / +28 two colours (a scale and an offset), +32 the matrix, +36 / +40 / +44 the lighting matrices,
+ * +52 the return value, +56 / +60 the vertex and normal lists (else the model's), +68 a second matrix for z.
+ * First the model's vertices are projected into the table at prm +4 (x / w, y / w, z / w, 1 / w, or (0, 0, 0, 1)
+ * behind the eye): from floats (flag 0x400) or s16 triples, or with the light vectors of flag 0x40, and the normals
+ * lit into the table after it (func_001b99b8's light matrix).  Then the model's command list: each command (byte 1:
+ * 0-7, 32) a list of triangles (0-3, 32) or quads (4-7), lit by normal (the odd ones) or flat, textured (2, 3,
+ * 6, 7, 32) or not, culled (prm flag 0x10, the winding), clipped against the screen and guard band (vf27-29 from
+ * D_003730A0), and written eight at a time into one of two 2 KiB halves of the scratchpad block, each batch sent on
+ * channel 2 as it fills, after a header (the GIF tag, TEX0) sent per command. */
+extern u8 D_003728C0[];
+extern u8 D_0061E800[];
+extern u8 D_0061E8B0[];
+s32 func_001b99b8(s32, s32, s32);
+
+/* the native func_001b3870's commands by type (0-7, 8 type 32) and their triangles written, for the log */
+u32 kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
+
+/* channel 2: wait for it, then a chain from the scratchpad at a (the original's register writes, in order) */
+static void n3_kick(u32 a) {
+    while (kh1_vu0r_hw_rd(0x1000A000u) & 0x100)
+        ;
+    if (kh1_vu0r_hw_rd(0x1000A030u) != 0xffffffffu)
+        kh1_vu0r_hw_wr(0x1000A030u, a | 0x80000000u);
+    kh1_vu0r_hw_wr(0x1000A020u, 0);
+    kh1_vu0r_hw_wr(0x1000A000u, 0x105); /* (the poll's word & 0x100: 0) & ~0xc | 0x105 */
+}
+/* a word's four bytes as the integers pextlb / pextlh leave (qmtc2 without the vitof) */
+V4_INL V4 n3_bytes(u32 c) { return v4_words(c & 0xff, c >> 8 & 0xff, c >> 16 & 0xff, c >> 24); }
+/* TEX0's size for the texture's ST offsets (types 2-7, 32): the remainder of the size by width << 16, / 16, by the
+ * width (EE div: 32-bit, a zero divisor as the translation's vr_div) */
+static u32 n3_texoff(s32 size, u32 tbl) {
+    u64 lo, hi;
+    s32 w = (s32)LW(tbl);
+    vr_div(&lo, &hi, (u32)size, (u32)w << 16);
+    vr_div(&lo, &hi, (u32)((s32)(u32)hi >> 4), (u32)w);
+    return (u32)lo;
+}
+
+/* the opmula / opmsub cross product's z (vu0r_ops.h's scalar forms), vf9 and ACC as they leave them */
+#define CROSS()                                                                                                        \
+    do {                                                                                                               \
+        f32 a0_ = v4_x(v7), a1_ = v4_y(v7), a2_ = v4_z(v7), b0_ = v4_x(v8), b1_ = v4_y(v8), b2_ = v4_z(v8);             \
+        f32 c0_ = a1_ * b2_, c1_ = a2_ * b0_, c2_ = a0_ * b1_;                                                         \
+        acc = v4_set(c0_, c1_, c2_, v4_w(acc));                                                                        \
+        v9 = v4_set(c0_ - b1_ * a2_, c1_ - b2_ * a0_, c2_ - b0_ * a1_, v4_w(v9));                                        \
+    } while (0)
+
+/* one command's triangles (NV 3) or quads (NV 4): LIT by the light table (normal indices at NRM), TEX with ST words
+ * at STO, STRIDE bytes a record; vertex indices at IDX; each vertex VS bytes in the batch (STQ, colour, XYZ) */
+#define N3_LOOP(NV, LIT, TEX, STRIDE, IDX, NRM, STO, VS)                                                               \
+    do {                                                                                                               \
+        for (;;) {                                                                                                     \
+            u32 t7, t6;                                                                                                \
+            t5 += 1;                                                                                                   \
+            if (s3 == 0)                                                                                               \
+                break;                                                                                                 \
+            t5 &= 1;                                                                                                   \
+            t7 = s4 + (t5 << 11) + 2080;                                                                               \
+            memcpy(VR_P((t7 - 16) & ~15u), VR_P((s4 + 496) & ~15u), 16);                                               \
+            t6 = 0;                                                                                                    \
+            do {                                                                                                       \
+                v15 = LQ(s1 + ((u32)LHU(t8 + IDX) << 4));                                                              \
+                v16 = LQ(s1 + ((u32)LHU(t8 + IDX + 2) << 4));                                                          \
+                v17 = LQ(s1 + ((u32)LHU(t8 + IDX + 4) << 4));                                                          \
+                if (NV == 4)                                                                                           \
+                    v18 = LQ(s1 + ((u32)LHU(t8 + IDX + 6) << 4));                                                      \
+                if (pf & 0x10) {                                                                                       \
+                    v7 = v4_sub(v15, v16);                                                                             \
+                    v8 = v4_sub(v17, v16);                                                                             \
+                    CROSS();                                                                                           \
+                    v9 = v4_mrg(2, v4_ftoi(v9, 4), v9);                                                                \
+                    if ((s32)PlatVu0Bits(v4_z(v9)) >= (KH1_VU0RN_BREAK == 6))                                         \
+                        goto skip_##NV##LIT##TEX;                                                                      \
+                }                                                                                                      \
+                v1 = v4_mrg(14, v4_sub(v15, v27), v1);                                                                 \
+                v2 = v4_mrg(14, v4_sub(v16, v27), v2);                                                                 \
+                v3 = v4_mrg(14, v4_sub(v17, v27), v3);                                                                 \
+                v5 = v4_mrg(14, v4_max(v1, v2), v5);                                                                   \
+                v5 = v4_mrg(14, v4_max(v5, v3), v5);                                                                   \
+                v6 = v4_mrg(14, v4_min(v1, v2), v6);                                                                   \
+                v6 = v4_mrg(14, v4_min(v6, v3), v6);                                                                   \
+                if (NV == 4) {                                                                                         \
+                    v4 = v4_mrg(14, v4_sub(v18, v27), v4);                                                             \
+                    v5 = v4_mrg(14, v4_max(v5, v4), v5);                                                               \
+                    v6 = v4_mrg(14, v4_min(v6, v4), v6);                                                               \
+                }                                                                                                      \
+                c5 = v5, c6 = v6, clipped = 1;                                                                         \
+                if (n8_clip1(v5, v6, a28, a29) || n8_clip2(v5, v6, a27))                                               \
+                    goto skip_##NV##LIT##TEX;                                                                          \
+                if (LIT) {                                                                                             \
+                    v22 = LQ(s5 + ((u32)LHU(t8 + NRM) << 4));                                                          \
+                    v23 = LQ(s5 + ((u32)LHU(t8 + NRM + 2) << 4));                                                      \
+                    v24 = LQ(s5 + ((u32)LHU(t8 + NRM + 4) << 4));                                                      \
+                    if (NV == 4)                                                                                       \
+                        v25 = LQ(s5 + ((u32)LHU(t8 + NRM + 6) << 4));                                                  \
+                    v1 = v4_itof(n3_bytes(LW(t8)), 0);                                                                 \
+                    v2 = v4_itof(n3_bytes(LW(t8 + 4)), 0);                                                             \
+                    v3 = v4_itof(n3_bytes(LW(t8 + 8)), 0);                                                             \
+                    if (NV == 4)                                                                                       \
+                        v4 = v4_itof(n3_bytes(LW(t8 + 12)), 0);                                                        \
+                    v9 = c880, v10 = c848;                                                                             \
+                    v1 = v4_mrg(14, v4_mul(v1, v22), v1);                                                              \
+                    v2 = v4_mrg(14, v4_mul(v2, v23), v2);                                                              \
+                    v3 = v4_mrg(14, v4_mul(v3, v24), v3);                                                              \
+                    if (NV == 4)                                                                                       \
+                        v4 = v4_mrg(14, v4_mul(v4, v25), v4);                                                          \
+                    v1 = v4_mul(v1, v10);                                                                              \
+                    v2 = v4_mul(v2, v10);                                                                              \
+                    v3 = v4_mul(v3, v10);                                                                              \
+                    if (NV == 4)                                                                                       \
+                        v4 = v4_mul(v4, v10);                                                                          \
+                } else if (NV == 3) {                                                                                  \
+                    v4 = v4_itof(n3_bytes(LW(t8)), 0);                                                                 \
+                    v5 = v4_itof(n3_bytes(LW(t8 + 4)), 0);                                                             \
+                    v6 = v4_itof(n3_bytes(LW(t8 + 8)), 0);                                                             \
+                    v9 = c880, v10 = c848;                                                                             \
+                    v1 = v4_mul(v4, v10);                                                                              \
+                    v2 = v4_mul(v5, v10);                                                                              \
+                    v3 = v4_mul(v6, v10);                                                                              \
+                } else {                                                                                               \
+                    v5 = v4_itof(n3_bytes(LW(t8)), 0);                                                                 \
+                    v6 = v4_itof(n3_bytes(LW(t8 + 4)), 0);                                                             \
+                    v7 = v4_itof(n3_bytes(LW(t8 + 8)), 0);                                                             \
+                    v8 = v4_itof(n3_bytes(LW(t8 + 12)), 0);                                                            \
+                    v9 = c880, v10 = c848;                                                                             \
+                    v1 = v4_mul(v5, v10);                                                                              \
+                    v2 = v4_mul(v6, v10);                                                                              \
+                    v3 = v4_mul(v7, v10);                                                                              \
+                    v4 = v4_mul(v8, v10);                                                                              \
+                }                                                                                                      \
+                v1 = v4_ftoi(v4_max(v4_min(v4_add(v1, v9), v20), v19), 0);                                             \
+                v2 = v4_ftoi(v4_max(v4_min(v4_add(v2, v9), v20), v19), 0);                                             \
+                v3 = v4_ftoi(v4_max(v4_min(v4_add(v3, v9), v20), v19), 0);                                             \
+                if (NV == 4)                                                                                           \
+                    v4 = v4_ftoi(v4_max(v4_min(v4_add(v4, v9), v20), v19), 0);                                         \
+                SQ(t7 + VS - 32 + 0, v1);                                                                              \
+                SQ(t7 + VS - 32 + VS, v2);                                                                             \
+                SQ(t7 + VS - 32 + 2 * VS, v3);                                                                         \
+                if (NV == 4)                                                                                           \
+                    SQ(t7 + VS - 32 + 3 * VS, v4);                                                                     \
+                if (TEX) {                                                                                             \
+                    u32 o0 = LW(s4 + 864), o1 = LW(s4 + 868), o2 = LW(s4 + 872), o3 = LW(s4 + 876), w_;               \
+                    if (KH1_VU0RN_BREAK == 8)                                                                          \
+                        o1 = o0;                                                                                       \
+                    w_ = LW(t8 + STO);                                                                                 \
+                    v1 = v4_itof(v4_words((w_ & 0xffff) + o0, (w_ >> 16) + o1, 4096 + o2, o3), 12);                    \
+                    v1 = v4_mrg(14, v1, v4_words(0, 0, 0, o3));                                                        \
+                    w_ = LW(t8 + STO + 4);                                                                             \
+                    v2 = v4_mrg(14, v4_itof(v4_words((w_ & 0xffff) + o0, (w_ >> 16) + o1, 4096 + o2, o3), 12),        \
+                                v4_words(0, 0, 0, o3));                                                                \
+                    w_ = LW(t8 + STO + 8);                                                                             \
+                    v3 = v4_mrg(14, v4_itof(v4_words((w_ & 0xffff) + o0, (w_ >> 16) + o1, 4096 + o2, o3), 12),        \
+                                v4_words(0, 0, 0, o3));                                                                \
+                    if (NV == 3) {                                                                                     \
+                        v4 = v4_mrg(14, v4_mul(v1, v4_bc(v15, 3)), v4);                                                \
+                        v5 = v4_mrg(14, v4_mul(v2, v4_bc(v16, 3)), v5);                                                \
+                        v6 = v4_mrg(14, v4_mul(v3, v4_bc(v17, 3)), v6);                                                \
+                        SQ(t7, v4);                                                                                    \
+                        SQ(t7 + 48, v5);                                                                               \
+                        SQ(t7 + 96, v6);                                                                               \
+                    } else {                                                                                           \
+                        w_ = LW(t8 + STO + 12);                                                                        \
+                        v4 = v4_mrg(14, v4_itof(v4_words((w_ & 0xffff) + o0, (w_ >> 16) + o1, 4096 + o2, o3), 12),    \
+                                    v4_words(0, 0, 0, o3));                                                            \
+                        v5 = v4_mrg(14, v4_mul(v1, v4_bc(v15, 3)), v5);                                                \
+                        v6 = v4_mrg(14, v4_mul(v2, v4_bc(v16, 3)), v6);                                                \
+                        v7 = v4_mrg(14, v4_mul(v3, v4_bc(v17, 3)), v7);                                                \
+                        v8 = v4_mrg(14, v4_mul(v4, v4_bc(v18, 3)), v8);                                                \
+                        SQ(t7, v5);                                                                                    \
+                        SQ(t7 + 48, v6);                                                                               \
+                        SQ(t7 + 96, v7);                                                                               \
+                        SQ(t7 + 144, v8);                                                                              \
+                    }                                                                                                  \
+                }                                                                                                      \
+                v15 = v4_mrg(14, v4_ftoi(v15, 4), v15);                                                                \
+                v16 = v4_mrg(14, v4_ftoi(v16, 4), v16);                                                                \
+                v17 = v4_mrg(14, v4_ftoi(v17, 4), v17);                                                                \
+                SQ(t7 + VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v15));                                                \
+                SQ(t7 + 2 * VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v16));                                            \
+                SQ(t7 + 3 * VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v17));                                           \
+                if (NV == 4) {                                                                                         \
+                    v18 = v4_mrg(14, v4_ftoi(v18, 4), v18);                                                            \
+                    SQ(t7 + 4 * VS - 16, v4_mrg(1, v4_words(0, 0, 0, 0), v18));                                        \
+                    SW(t7 + VS - 4, KH1_VU0RN_BREAK == 7 ? 0 : 0x8000);                                                \
+                    SW(t7 + 2 * VS - 4, 0x8000);                                                                       \
+                }                                                                                                      \
+                t7 += NV * VS;                                                                                         \
+                t6++;                                                                                                  \
+                kh1_vu0rn_b3870_tris++;                                                                                \
+            skip_##NV##LIT##TEX:                                                                                       \
+                s3--;                                                                                                  \
+                t8 += STRIDE;                                                                                          \
+            } while ((s32)t6 - 8 < 0 && s3 > 0);                                                                       \
+            if (t6) {                                                                                                  \
+                u32 b_ = s4 + (t5 << 11) + 2048, n_;                                                                   \
+                while (kh1_vu0r_hw_rd(0x1000A000u) & 0x100)                                                            \
+                    ;                                                                                                  \
+                n_ = (u32)P8(b_)[23] >> 4;                                                                             \
+                P8(b_)[16] = (u8)t6;                                                                                   \
+                SQW(b_, 0, 0);                                                                                         \
+                P8(b_)[3] = 112;                                                                                       \
+                *(u16 *)VR_P(b_) = (u16)(n_ * t6 + 1);                                                                 \
+                if (kh1_vu0r_hw_rd(0x1000A030u) != 0xffffffffu)                                                        \
+                    kh1_vu0r_hw_wr(0x1000A030u, b_ | 0x80000000u);                                                     \
+                kh1_vu0r_hw_wr(0x1000A020u, 0);                                                                        \
+                kh1_vu0r_hw_wr(0x1000A000u, 0x105);                                                                    \
+            }                                                                                                          \
+        }                                                                                                              \
+    } while (0)
+
+u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
+    u32 s4, s6, s7, s0, s5, s1 = 0, t3, t8, t9, k;
+    s32 i8;
+    V4 v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23,
+        v24, v25, v26, v27, v28, v29, v30, v31, v0, acc, lastf, c5, c6, c880, c848;
+    f32 q, qp, a27, a28, a29;
+    int flagged = 0, clipped = 0;
+    V4Sticky stk;
+    u8 lmat[64 + 16] __attribute__((aligned(16))); /* func_001b99b8's light matrix (the original's stack) */
+
+#define LDV(n) v##n = v4_ld(PlatVu0.vf[n])
+    LDV(0), LDV(1), LDV(2), LDV(3), LDV(4), LDV(5), LDV(6), LDV(7), LDV(8), LDV(9), LDV(10), LDV(11), LDV(12);
+    LDV(13), LDV(14), LDV(15), LDV(16), LDV(17), LDV(18), LDV(19), LDV(20), LDV(21), LDV(22), LDV(23), LDV(24);
+    LDV(25), LDV(26), LDV(27), LDV(28), LDV(29), LDV(30), LDV(31);
+#undef LDV
+    acc = v4_ld(PlatVu0.acc);
+    lastf = c5 = c6 = acc;
+    q = PlatVu0.q;
+    qp = 0.0f;
+    v4_sticky_init(&stk);
+
+    /* the scratchpad block, prm into it */
+    i8 = (s8)D_00372EA0[0];
+    s6 = LW(ADR(D_00372EA8) + (u32)i8 * 4);
+    D_00372EA0[0] = (u8)(i8 + 1);
+    SW(ADR(D_00372EA8) + (u32)(i8 + 1) * 4, s6 + 6144);
+    s4 = s6;
+    s7 = s6 + 768;
+    for (k = 0; k < 80; k += 16)
+        memcpy(VR_P((s7 + k) & ~15u), VR_P((prm + k) & ~15u), 16);
+    s0 = LW(s7 + 56);
+    if (!s0)
+        s0 = s2 + LW(s2 + 8);
+    s5 = LW(s7 + 60);
+    if (!s5)
+        s5 = s2 + LW(s2 + 12);
+    SW(s7 + 56, s0);
+    SW(s7 + 60, s5);
+    v30 = v4_words(0x3C000000u, 0x3C000000u, 0x3C000000u, 0x3C000000u);
+    v31 = v4_mul(v4_itof(n3_bytes(LW(s7 + 24)), 0), v30);
+    SQ(s4 + 848, v31);
+    v31 = v4_itof(n3_bytes(LW(s7 + 28)), 0);
+    SQ(s4 + 880, v31);
+    SW(s6 + 912, LW(s7 + 4) + ((u32)(s32)LH(s2 + 18) << 4));
+    SW(s6 + 916, LW(s7 + 4));
+    t3 = LW(s7);
+
+    if (t3 & 0x40) {
+        /* light vectors (0x001B3D88) */
+        u32 r13 = LW(s6 + 916), r17 = LW(s6 + 912), r21 = s5;
+        s32 n = LH(s2 + 18);
+        u32 m;
+        V4 M16[4], M20[4], M24[4], M28[4];
+        m = LW(s7 + 32);
+        v16 = LQ(m), v17 = LQ(m + 16), v18 = LQ(m + 32), v19 = LQ(m + 48);
+        m = LW(s7 + 36);
+        v20 = LQ(m), v21 = LQ(m + 16), v22 = LQ(m + 32), v23 = LQ(m + 48);
+        m = LW(s7 + 40);
+        v24 = LQ(m), v25 = LQ(m + 16), v26 = LQ(m + 32), v27 = LQ(m + 48);
+        m = LW(s7 + 44);
+        v28 = LQ(m), v29 = LQ(m + 16), v30 = LQ(m + 32), v31 = LQ(m + 48);
+#define UNIT(src, dst)                                                                                                 \
+    do {                                                                                                               \
+        v1 = v4_mrg(14, v4_mul(src, src), v1);                                                                         \
+        v1 = v4_mrg(8, v4_add(v1, v4_bc(v1, 1)), v1);                                                                  \
+        v1 = v4_mrg(8, v4_add(v1, v4_bc(v1, 2)), v1);                                                                  \
+        qp = PlatVu0Sqrt(v4_x(v1));                                                                                    \
+        q = qp;                                                                                                        \
+        v1 = v4_mrg(8, v4_add(v0, v4_dup(q)), v1);                                                                     \
+        qp = v4_div(v4_w(v0), v4_x(v1));                                                                               \
+        v2 = v4_sub(v0, v0);                                                                                           \
+        q = qp;                                                                                                        \
+        dst = v4_mrg(14, v4_mul(src, v4_dup(q)), dst);                                                                 \
+    } while (0)
+        UNIT(v28, v12);
+        UNIT(v29, v13);
+        UNIT(v30, v14);
+#undef UNIT
+        M16[0] = v16, M16[1] = v17, M16[2] = v18, M16[3] = v19;
+        M20[0] = v20, M20[1] = v21, M20[2] = v22, M20[3] = v23;
+        M24[0] = v24, M24[1] = v25, M24[2] = v26, M24[3] = v27;
+        M28[0] = v28, M28[1] = v29, M28[2] = v30, M28[3] = v31;
+        (void)M24;
+        if (n > 0)
+            do {
+                V4 M[4];
+                v1 = v4_itof(v4_words((u32)(s32)LH(s0), (u32)(s32)LH(s0 + 2), (u32)(s32)LH(s0 + 4), 1), 0);
+                PROJ(v2, M28, v1);
+#define TOL(d, s, l, cw)                                                                                               \
+    do {                                                                                                               \
+        d = v4_mrg(14, v4_sub(cw, v2), d);                                                                             \
+        l = v4_mrg(14, v4_mul(d, d), l);                                                                               \
+    } while (0)
+                TOL(v8, v8, v4, v24);
+                TOL(v9, v9, v5, v25);
+                TOL(v10, v10, v6, v26);
+                TOL(v11, v11, v7, v27);
+#undef TOL
+                v4 = v4_mrg(8, v4_add(v4, v4_bc(v4, 1)), v4);
+                v5 = v4_mrg(8, v4_add(v5, v4_bc(v5, 1)), v5);
+                v6 = v4_mrg(8, v4_add(v6, v4_bc(v6, 1)), v6);
+                v7 = v4_mrg(8, v4_add(v7, v4_bc(v7, 1)), v7);
+                v4 = v4_mrg(8, v4_add(v4, v4_bc(v4, 2)), v4);
+                v5 = v4_mrg(8, v4_add(v5, v4_bc(v5, 2)), v5);
+                v6 = v4_mrg(8, v4_add(v6, v4_bc(v6, 2)), v6);
+                v7 = v4_mrg(8, v4_add(v7, v4_bc(v7, 2)), v7);
+                v3 = v4_sub(v3, v3);
+                qp = v4_div(v4_w(v0), v4_x(v4));
+                v8 = v4_mrg(14, v4_mul(v8, v4_bc(v24, 3)), v8);
+                q = qp;
+                v8 = v4_mrg(14, v4_mul(v8, v4_dup(q)), v8);
+                qp = v4_div(v4_w(v0), v4_x(v5));
+                v9 = v4_mrg(14, v4_mul(v9, v4_bc(v25, 3)), v9);
+                q = qp;
+                v9 = v4_mrg(14, v4_mul(v9, v4_dup(q)), v9);
+                qp = v4_div(v4_w(v0), v4_x(v6));
+                v10 = v4_mrg(14, v4_mul(v10, v4_bc(v26, 3)), v10);
+                q = qp;
+                v10 = v4_mrg(14, v4_mul(v10, v4_dup(q)), v10);
+                qp = v4_div(v4_w(v0), v4_x(v7));
+                v11 = v4_mrg(14, v4_mul(v11, v4_bc(v27, 3)), v11);
+                q = qp;
+                v11 = v4_mrg(14, v4_mul(v11, v4_dup(q)), v11);
+                v8 = v4_mrg(1, v3, v8);
+                v9 = v4_mrg(1, v3, v9);
+                v10 = v4_mrg(1, v3, v10);
+                v11 = v4_mrg(1, v3, v11);
+                {
+                    /* the four vectors transposed (qmfc2, pextlw / pextuw, pcpyld / pcpyud, qmtc2) */
+                    V4 a_ = v8, b_ = v9, c_ = v10, d_ = v11;
+                    v8 = v4_set(v4_x(a_), v4_x(b_), v4_x(c_), v4_x(d_));
+                    v9 = v4_set(v4_y(a_), v4_y(b_), v4_y(c_), v4_y(d_));
+                    v10 = v4_set(v4_z(a_), v4_z(b_), v4_z(c_), v4_z(d_));
+                    v11 = v4_set(v4_w(a_), v4_w(b_), v4_w(c_), v4_w(d_));
+                }
+                M[0] = v8, M[1] = v9, M[2] = v10;
+#define MAT3(d, x)                                                                                                     \
+    do {                                                                                                               \
+        acc = v4_mul(M[0], v4_bc(x, 0));                                                                               \
+        acc = v4_madd(acc, M[1], v4_bc(x, 1));                                                                         \
+        d = v4_madd(acc, M[2], v4_bc(x, 2));                                                                           \
+    } while (0)
+                MAT3(v4, KH1_VU0RN_BREAK == 9 ? v13 : v12);
+                MAT3(v5, v13);
+                MAT3(v6, v14);
+#undef MAT3
+                PROJ(v2, M16, v1);
+                qp = v4_div(v4_w(v0), v4_w(v2));
+                q = qp;
+                v2 = v4_mrg(14, v4_mul(v2, v4_dup(q)), v2);
+                v2 = v4_mrg(1, v4_mul(v0, v4_dup(q)), v2);
+                SQ(r13, v2);
+                v1 = v4_itof(v4_words((u32)(s32)LH(r21), (u32)(s32)LH(r21 + 2), (u32)(s32)LH(r21 + 4), 1), 12);
+                v3 = v4_sub(v3, v3);
+                M[0] = v4, M[1] = v5, M[2] = v6, M[3] = v11;
+                PROJ(v1, M, v1);
+                v1 = v4_max(v1, v3);
+                PROJ(v1, M20, v1);
+                v1 = v4_max(v1, v3);
+                SQ(r17, v1);
+                s0 += 6;
+                r13 += 16;
+                r21 += 6;
+                r17 += 16;
+            } while (--n > 0);
+        s1 = r17;
+        t9 = LW(s6 + 916);
+        s5 = LW(s6 + 912);
+        goto header;
+    }
+    {
+        /* the vertices: floats (0x400) or s16 triples, through vf24-27, z through a second matrix (prm +68) */
+        u32 m = LW(s7 + 32), m2 = LW(s7 + 68), r8 = LW(s7 + 56), r7 = LW(s4 + 916), fl = t3 & 0x400;
+        s32 n = (s32)LHU(s2 + 18);
+        V4 M24[4], M20[4];
+        v28 = v0;
+        v24 = LQ(m), v25 = LQ(m + 16), v26 = LQ(m + 32), v27 = LQ(m + 48);
+        M24[0] = v24, M24[1] = v25, M24[2] = v26, M24[3] = v27;
+        if (m2) {
+            v20 = LQ(m2), v21 = LQ(m2 + 16), v22 = LQ(m2 + 32), v23 = LQ(m2 + 48);
+        } else
+            SW(s7 + 68, LW(s7 + 32));
+        M20[0] = v20, M20[1] = v21, M20[2] = v22, M20[3] = v23;
+        if (n > 0)
+            do {
+                int bad;
+                if (fl) {
+                    v28 = LQ(r8);
+                    v28 = v4_mrg(1, v0, v28);
+                } else {
+                    v29 = v4_words((u32)(s32)LH(r8), (u32)(s32)LH(r8 + 2), (u32)(s32)LH(r8 + 4), 0);
+                    v28 = v4_mrg(14, v4_itof(v29, 0), v28);
+                }
+                PROJ(v31, M24, v28);
+                FLAG(v31);
+                qp = v4_div(v4_w(v0), v4_w(v31));
+                bad = v4_wbad(v31);
+                q = qp;
+                SQ(r7, v0);
+                if (m2) {
+                    PROJ_HEAD(M20, v28);
+                    if (!bad) {
+                        PROJ_TAIL(v30, M20, v28);
+                        v29 = v4_mrg(14, v4_mul(v31, v4_dup(q)), v29);
+                        v29 = v4_mrg(1, v4_mul(v0, v4_dup(q)), v29);
+                        qp = v4_div(v4_w(v0), v4_w(v30));
+                        q = qp;
+                        v29 = v4_mrg(2, v4_mul(v30, v4_dup(q)), v29);
+                        SQ(r7, v29);
+                    }
+                } else if (!bad) {
+                    v29 = v4_mrg(14, v4_mul(v31, v4_dup(q)), v29);
+                    v29 = v4_mrg(1, v4_mul(v0, v4_dup(q)), v29);
+                    SQ(r7, v29);
+                }
+                r8 += fl ? 16 : 6;
+                r7 += 16;
+            } while (--n > 0);
+    }
+    /* the normals lit (0x001B3C98) */
+    if (LH(s2 + 20) != 0 && !(t3 & 0x20)) {
+        u32 r2 = s5, m;
+        s32 n;
+        V4 M20[4], M24[4];
+        s0 = ADR(lmat);
+        m = LW(s7 + 40);
+        s1 = LW(s6 + 912);
+        func_001b99b8((s32)s0, (s32)LW(s7 + 40), (s32)LW(s7 + 44));
+        (void)m;
+        v20 = LQ(s0), v21 = LQ(s0 + 16), v22 = LQ(s0 + 32), v23 = LQ(s0 + 48);
+        m = LW(s7 + 36);
+        v24 = LQ(m), v25 = LQ(m + 16), v26 = LQ(m + 32), v27 = LQ(m + 48);
+        M20[0] = v20, M20[1] = v21, M20[2] = v22, M20[3] = v23;
+        M24[0] = v24, M24[1] = v25, M24[2] = v26, M24[3] = v27;
+        n = LH(s2 + 20);
+        if (n > 0)
+            do {
+                v29 = v4_words((u32)(s32)LH(r2), (u32)(s32)LH(r2 + 2), (u32)(s32)LH(r2 + 4), 4096);
+                v30 = v4_itof(v29, 12);
+                v31 = v4_sub(v31, v31);
+                PROJ(v30, M20, v30);
+                v30 = v4_max(v30, v31);
+                PROJ(v30, M24, v30);
+                v30 = v4_max(v30, v31);
+                SQ(s1, v30);
+                s1 += 16;
+                r2 += 6;
+            } while (--n > 0);
+    }
+    s5 = LW(s6 + 912);
+    t9 = LW(s6 + 916);
+
+header:
+    /* the per-call header (0x001B4068) */
+    SD(s6 + 256, 0x70000005u);
+    SD(s6 + 272, 0x4000000000008001ull);
+    SD(s6 + 280, 0xEEEEEEEEu);
+    SD(s6 + 296, 6);
+    t8 = s2 + LW(s2 + 4);
+    SD(s6 + 264, 0);
+    if (LH(s7 + 8) != 0) {
+        SW(s6 + 304, P8(s7)[8]);
+        SW(s6 + 308, P8(s7)[9]);
+    } else {
+        SW(s6 + 304, P8(s2)[22]);
+        SW(s6 + 308, P8(s2)[23]);
+    }
+    SD(s6 + 312, 66);
+    SQ(s6 + 320, LQ(ADR(LW(s7) & 8 ? D_0061E8B0 : D_0061E800) + 48));
+    SD(s6 + 336, LW(s2) & 4 ? 0 : 5);
+    SD(s6 + 344, 8);
+    v27 = LQ(ADR(D_003730A0) + 48);
+    v28 = LQ(ADR(D_003730A0) + 64);
+    v29 = LQ(ADR(D_003730A0) + 80);
+    a27 = n8_abs(v4_w(v27));
+    a28 = n8_abs(v4_w(v28));
+    a29 = n8_abs(v4_w(v29));
+
+    /* the commands (0x001B4144) */
+    for (;;) {
+        s32 cmd = (s8)P8(t8)[1], s3;
+        u32 t5 = 0, pf, ty;
+        u64 tmpl, regs;
+        if ((u64)(s64)cmd >= 33)
+            break;
+        ty = cmd == 32 ? 8 : (u32)cmd < 8 ? (u32)cmd : 9;
+        if (ty == 9)
+            break; /* the jump table's other entries: the end */
+        kh1_vu0rn_b3870_cmds[ty]++;
+        tmpl = ty < 2 ? 0x6025C00000008001ull : ty < 4 || ty == 8 ? 0x902DC00000008001ull
+             : ty < 6 ? 0x8026400000008001ull : 0xC02E400000008001ull;
+        regs = ty < 2 ? 0x414141u : ty < 4 || ty == 8 ? 0x412412412ull : ty < 6 ? 0x41414141u : 0x412412412412ull;
+        SD(s6 + 496, tmpl);
+        SD(s6 + 504, regs);
+        if ((ty >= 2 && ty < 4) || ty >= 6) {
+            /* TEX0 (+288) and the texture's ST offsets (+864) */
+            u64 t;
+            SW(s6 + 288, LW(t8 + 8) + LHU(s7 + 12));
+            SW(s6 + 292, LW(t8 + 12) + ((u32)LHU(s7 + 14) << 5));
+            SQW(s4 + 864, 0, 0);
+            t = (u64)LW(s4 + 288) | (u64)LW(s4 + 292) << 32;
+            SW(s4 + 864, n3_texoff((s32)LW(s7 + 16), ADR(D_003728C0) + (u32)((s64)t >> 24 & 0x3c)));
+            SW(s4 + 868, n3_texoff((s32)LW(s7 + 20), ADR(D_003728C0) + (u32)((s64)t >> 28 & 0x3c)));
+        }
+        if (ty == 8) {
+            SD(s6 + 256, 0x70000006u);
+            SD(s6 + 272, 0x5000000000008001ull);
+            SD(s6 + 336, vr_ld64(t8 + 24));
+            SW(s6 + 352, LW(t8 + 16));
+            SD(s6 + 360, 6);
+            SW(s6 + 356, LW(t8 + 20));
+        }
+        n3_kick(s4 + 256);
+        s3 = LH(t8 + 2);
+        t8 += ty == 8 ? 32 : 16;
+        SQW(s4 + 1008, s0, 0);
+        SQW(s4 + 992, s1, 0);
+        SQW(s4 + 976, s2, 0);
+        pf = LW(s4 + 768);
+        {
+            u32 b = ((u32)P8(s4)[503] >> 4) + 2;
+            *(u16 *)VR_P(s4 + 706) = (u16)b;
+            *(u16 *)VR_P(s4 + 704) = (u16)(b << 4);
+        }
+        v19 = v4_itof(n3_bytes(0x01000000u), 0);
+        v20 = v4_itof(n3_bytes(0xFFFFFFFFu), 0);
+        c880 = LQ(s4 + 880);
+        c848 = LQ(s4 + 848);
+        s1 = t9;
+        switch (ty) {
+        case 0: N3_LOOP(3, 0, 0, 20, 12, 0, 0, 32); break;
+        case 1: N3_LOOP(3, 1, 0, 28, 12, 20, 0, 32); break;
+        case 2: case 8: N3_LOOP(3, 0, 1, 32, 12, 0, 20, 48); break;
+        case 3: N3_LOOP(3, 1, 1, 40, 12, 32, 20, 48); break;
+        case 4: N3_LOOP(4, 0, 0, 24, 16, 0, 0, 32); break;
+        case 5: N3_LOOP(4, 1, 0, 32, 16, 24, 0, 32); break;
+        case 6: N3_LOOP(4, 0, 1, 40, 16, 0, 24, 48); break;
+        default: N3_LOOP(4, 1, 1, 48, 16, 40, 24, 48); break;
+        }
+        s1 = LW(s4 + 992);
+        s0 = LW(s4 + 1008);
+    }
+
+    /* the end (0x001B68B0) */
+    while (kh1_vu0r_hw_rd(0x1000A000u) & 0x100)
+        ;
+#define STV(n) v4_st(PlatVu0.vf[n], v##n)
+    STV(1), STV(2), STV(3), STV(4), STV(5), STV(6), STV(7), STV(8), STV(9), STV(10), STV(11), STV(12), STV(13);
+    STV(14), STV(15), STV(16), STV(17), STV(18), STV(19), STV(20), STV(21), STV(22), STV(23), STV(24), STV(25);
+    STV(26), STV(27), STV(28), STV(29), STV(30), STV(31);
+#undef STV
+    v4_st(PlatVu0.acc, acc);
+    PlatVu0.q = q;
+    if (flagged) {
+        u32 mac = v4_mac(lastf), st = (mac & 0x0f ? 1 : 0) | (mac & 0xf0 ? 2 : 0);
+        PlatVu0.mac = mac;
+        PlatVu0.stat = (PlatVu0.stat & ~3u) | st | v4_sticky_st(&stk) << 6;
+    }
+    if (clipped)
+        PlatVu0.clip = v4_clipj(c5, v4_w(v29)) << 18 | v4_clipj(c6, v4_w(v29)) << 12 | v4_clipj(c5, v4_w(v27)) << 6 |
+                       v4_clipj(c6, v4_w(v27));
+    D_00372EA0[0] = (u8)((s8)D_00372EA0[0] - 1);
+    return LW(s6 + 820);
 }

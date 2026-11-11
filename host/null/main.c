@@ -1170,6 +1170,10 @@ int main(int argc, char **argv) {
             extern int kh1_vu0r_fast;
             kh1_vu0r_fast = atoi(getenv("KH1_HOST_VU0RFAST"));
         }
+        if (getenv("KH1_HOST_VU0RNAT")) { /* 2026-11-11: config vu0rnat= (host/port/vu0r_native.c) */
+            extern int kh1_vu0r_nat;
+            kh1_vu0r_nat = (int)strtol(getenv("KH1_HOST_VU0RNAT"), 0, 0);
+        }
         if (getenv("KH1_HOST_VU0RTIME")) { /* 2026-11-11: config vu0rtime= (counts only on the host: no clock) */
             extern int kh1_vu0r_time;
             kh1_vu0r_time = atoi(getenv("KH1_HOST_VU0RTIME"));

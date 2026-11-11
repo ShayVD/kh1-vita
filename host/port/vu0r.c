@@ -72,6 +72,13 @@ u32 kh1_vu0rf_func_001b6910(u32, u32);
 u32 kh1_vu0rf_func_001b8198(u32, u32, u32);
 #endif
 int kh1_vu0r_fast = 1;
+/* 2026-11-11 (vu0-native): host/port/vu0r_native.c's hand-written builders in place of the translation, by vu0r='s
+ * bits (0x10 func_001b3870, 0x40 func_001b8198; config vu0rnat=, host KH1_HOST_VU0RNAT; default both, 0 for the
+ * translation).  The same packets, register writes and PlatVu0 (tests/host/vu0r_native_test.c) */
+int kh1_vu0r_nat = 0x50;
+u32 kh1_vu0rn_func_001b3870(u32, u32);
+u32 kh1_vu0rn_func_001b8198(u32, u32, u32);
+extern u32 kh1_vu0rn_b8198_drawn, kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
 /* host check (KH1_HOST_VU0RCHECK=N, host/null/main.c): a running FNV-1a of every builder's packet bytes and the VU0
  * registers it leaves, and of the PPP batches' GIF streams (host/port/ppp.c), printed every N frames, so vu0rfast=0
  * and 1 (or any later change to the builders) can be compared output for output.  The packets' DMA tags hold
@@ -223,7 +230,10 @@ u8 *func_001ab0e0(void *m, void *p) { VU0R_CALL(0, (kh1_vu0r_fast ? kh1_vu0rf_fu
 u8 *func_001ae010(void *m, void *p) { VU0R_CALL(1, (kh1_vu0r_fast ? kh1_vu0rf_func_001ae010 : kh1_vu0r_func_001ae010)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001afac0(void *m, void *p) { VU0R_CALL(2, (kh1_vu0r_fast ? kh1_vu0rf_func_001afac0 : kh1_vu0r_func_001afac0)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001b1ab8(void *m, void *p) { VU0R_CALL(3, (kh1_vu0r_fast ? kh1_vu0rf_func_001b1ab8 : kh1_vu0r_func_001b1ab8)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
-u8 *func_001b3870(void *m, void *p) { VU0R_CALL(4, (kh1_vu0r_fast ? kh1_vu0rf_func_001b3870 : kh1_vu0r_func_001b3870)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+u8 *func_001b3870(void *m, void *p) {
+    VU0R_CALL(4, (kh1_vu0r_nat & 0x10 ? kh1_vu0rn_func_001b3870 : kh1_vu0r_fast ? kh1_vu0rf_func_001b3870
+                                                                                : kh1_vu0r_func_001b3870)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p));
+}
 u8 *func_001b6910(void *m, void *p) { VU0R_CALL(5, (kh1_vu0r_fast ? kh1_vu0rf_func_001b6910 : kh1_vu0r_func_001b6910)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001b8198(void *src, void *p, s32 n) {
     if (kh1_vu0r_time) {
@@ -231,7 +241,8 @@ u8 *func_001b8198(void *src, void *p, s32 n) {
         kh1_vu0r_b8198_kind[(sf & 8 ? 3 : 0) + (pf & 0xc00 ? 0 : *(u32 *)((u8 *)p + 28) ? 1 : 2)]++;
         kh1_vu0r_b8198_sprites += *(u16 *)((u8 *)src + 2);
     }
-    VU0R_CALL(6, (kh1_vu0r_fast ? kh1_vu0rf_func_001b8198 : kh1_vu0r_func_001b8198)((u32)(kh1_uptr)src, (u32)(kh1_uptr)p, (u32)n));
+    VU0R_CALL(6, (kh1_vu0r_nat & 0x40 ? kh1_vu0rn_func_001b8198 : kh1_vu0r_fast ? kh1_vu0rf_func_001b8198
+                                                                                : kh1_vu0r_func_001b8198)((u32)(kh1_uptr)src, (u32)(kh1_uptr)p, (u32)n));
 }
 
 /* func_001aa1f8 (src, n, dbp, sync), written by hand from text_001aa1f8.s (~100 instructions): n (at most 16)
@@ -322,6 +333,15 @@ int kh1_vu0r_line(char *buf, int n) {
                        kh1_vu0r_mat_mac_native-mcn0,kh1_vu0r_mat_mac_fallback-mcf0);
     mcn0=kh1_vu0r_mat_mac_native;
     mcf0=kh1_vu0r_mat_mac_fallback;
+    if (k < n) {
+        static u32 sd0, cm0, tr0;
+        u32 cm = 0;
+        for (i = 0; i < 9; i++)
+            cm += kh1_vu0rn_b3870_cmds[i];
+        k += snprintf(buf + k, n - k, "; vu0rnat=0x%x: b8198 %u sprites, b3870 %u commands %u triangles", kh1_vu0r_nat,
+                      kh1_vu0rn_b8198_drawn - sd0, cm - cm0, kh1_vu0rn_b3870_tris - tr0);
+        sd0 = kh1_vu0rn_b8198_drawn, cm0 = cm, tr0 = kh1_vu0rn_b3870_tris;
+    }
     if (kh1_vu0r_time && k < n) {
         static u32 u0[7], gu0, kd0[6], sp0;
         k += snprintf(buf + k, n - k, "; vu0rtime: b3870 %u ms, b8198 %u ms, others %u ms, of which %u ms in their "

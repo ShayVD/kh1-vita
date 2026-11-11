@@ -27,6 +27,11 @@ typedef unsigned long kh1_uptr;
 u32 kh1_vu0r_func_001b8198(u32, u32, u32);
 u32 kh1_vu0rf_func_001b8198(u32, u32, u32);
 u32 kh1_vu0rn_func_001b8198(u32, u32, u32);
+u32 kh1_vu0r_func_001b3870(u32, u32);
+u32 kh1_vu0rf_func_001b3870(u32, u32);
+u32 kh1_vu0rn_func_001b3870(u32, u32);
+extern u32 kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
+static u32 b38_normals; /* this case runs the normals' path (its saved s0 is a stack address: not compared) */
 extern u32 kh1_vu0rn_b8198_drawn;
 
 /* what the translation and vu0r_mat.h need from host/port/vu0r.c */
@@ -35,7 +40,15 @@ u32 kh1_vu0r_mat_native, kh1_vu0r_mat_fallback, kh1_vu0r_mat_mac_native, kh1_vu0
 int kh1_vu0r_cover = 0;
 u32 kh1_vu0r_cover_hits[64];
 void kh1_vu0r_fail(const char *fn, u32 pc) { (void)fn, (void)pc; }
-s32 func_001b99b8(s32 a, s32 b, s32 c) { (void)a, (void)b, (void)c; return 0; }
+/* the light matrix func_001b99b8 makes (game code): any 64 bytes from its arguments */
+s32 func_001b99b8(s32 a, s32 b, s32 c) {
+    u32 i, x = (u32)b * 2654435761u ^ (u32)c;
+    for (i = 0; i < 16; i++) {
+        x = x * 1103515245u + 12345u;
+        ((f32 *)(kh1_uptr)a)[i] = (f32)((s32)(x >> 8) % 2000) / 1000.0f;
+    }
+    return 0;
+}
 
 /* the globals the builders read and write (the real ones are pieces of the game's data) */
 #define G(name, n) u8 name[n] __attribute__((aligned(64)))
@@ -54,7 +67,7 @@ G(D_0061E860, 16);
 G(D_0061E8B0, 128);
 G(D_0061EEA0, 0x100 + 256 * 16 + 16);
 u8 *D_00616224;
-#define ARENA (48 * 1024)
+#define ARENA (64 * 1024)
 static u8 arena[ARENA] __attribute__((aligned(64)));
 static struct {
     void *p;
@@ -146,6 +159,7 @@ static void putv(u32 a, f32 x, f32 y, f32 z, f32 w) {
 
 /* the arena: the sprite list at 0 (its colours at +0x200), prm at 0x400, the matrices at 0x480 / 0x4c0, the ordering
  * table's tails at 0x600, the packet buffer at 0x1000, the scratchpad blocks at 0x2000 + 0x1000 n */
+#define P8(a) ((u8 *)(kh1_uptr)(a))
 #define AR(o) ((u32)(kh1_uptr)arena + (o))
 static u32 kinds[6], drawn, early, calls_ot;
 
@@ -238,15 +252,142 @@ static void gen_b8198(int wild, u32 *a0, u32 *a1, u32 *a2) {
     *a0 = src, *a1 = prm, *a2 = rnd() % 1200;
 }
 
+
+/* func_001b3870's inputs: the model at 0 (its vertices at 0x200, normals at 0x500, commands at 0x800), prm at 0x1c00,
+ * the matrices at 0x1d00.., the projected table in the scratchpad block's own region at 0x8000 + */
+static u32 b38_types[9];
+static void gen_b3870(int wild, u32 *a0, u32 *a1) {
+    u32 m = AR(0), prm = AR(0x1c00), mats = AR(0x1d00), i, nv, nn, flags, c, k, nc;
+    memset(arena, 0, ARENA);
+    for (i = 0; i < ARENA; i += 4)
+        put32(AR(i), rnd());
+    for (i = 0; i < 32; i++)
+        PlatVu0.vf[i][0] = fwild(), PlatVu0.vf[i][1] = fwild(), PlatVu0.vf[i][2] = fwild(), PlatVu0.vf[i][3] = fwild();
+    PlatVu0.vf[0][0] = PlatVu0.vf[0][1] = PlatVu0.vf[0][2] = 0.0f, PlatVu0.vf[0][3] = 1.0f;
+    for (i = 0; i < 4; i++)
+        PlatVu0.acc[i] = fwild();
+    PlatVu0.q = fwild(), PlatVu0.mac = rnd(), PlatVu0.stat = rnd(), PlatVu0.clip = rnd() & 0xffffff;
+    nv = 3 + rnd() % 28;
+    nn = rnd() % 3 ? nv : 0;
+    flags = rnd() & 0x41c;
+    if (rnd() % 4 == 0)
+        flags |= 0x40;
+    if (rnd() % 4 == 0)
+        flags |= 0x20;
+    /* the model */
+    put32(m, rnd());
+    put32(m + 4, 0x800);
+    put32(m + 8, 0x200);
+    put32(m + 12, 0x500);
+    put16(m + 18, nv);
+    put16(m + 20, nn);
+    for (i = 0; i < nv; i++) {
+        if (flags & 0x400)
+            putv(AR(0x200) + 16 * i, wild ? fwild() : frand(-250, 250), wild ? fwild() : frand(-250, 250),
+                 wild ? fwild() : frand(-250, 250), fwild());
+        else {
+            put16(AR(0x200) + 6 * i, (u16)(wild ? rnd() : (u32)(s32)frand(-250, 250)));
+            put16(AR(0x200) + 6 * i + 2, (u16)(wild ? rnd() : (u32)(s32)frand(-250, 250)));
+            put16(AR(0x200) + 6 * i + 4, (u16)(wild ? rnd() : (u32)(s32)frand(-250, 250)));
+        }
+        put16(AR(0x500) + 6 * i, (u16)(s32)frand(-4096, 4096));
+        put16(AR(0x500) + 6 * i + 2, (u16)(s32)frand(-4096, 4096));
+        put16(AR(0x500) + 6 * i + 4, (u16)(s32)frand(-4096, 4096));
+    }
+    /* the commands: 1-4 of them, then an end (a type the table sends to the end) */
+    c = AR(0x800);
+    nc = 1 + rnd() % 4;
+    for (k = 0; k < nc; k++) {
+        u32 r = rnd() % 10, ty = r < 8 ? r : r == 8 ? 32 : r, n = rnd() % 14, quad, lit, tex, stride, idx, nrm, sto, j;
+        static const u8 strides[9] = {20, 28, 32, 40, 24, 32, 40, 48, 32};
+        u32 t = ty == 32 ? 8 : ty;
+        if (ty == 9)
+            break;
+        b38_types[t]++;
+        quad = t >= 4 && t < 8, lit = t < 8 && (t & 1), tex = t == 8 || t == 2 || t == 3 || t == 6 || t == 7;
+        stride = strides[t];
+        idx = quad ? 16 : 12;
+        nrm = t == 1 ? 20 : t == 3 ? 32 : t == 5 ? 24 : 40;
+        sto = quad ? 24 : 20;
+        P8(c)[1] = (u8)ty;
+        put16(c + 2, n);
+        c += ty == 32 ? 32 : 16;
+        for (i = 0; i < n; i++, c += stride) {
+            for (j = 0; j < (quad ? 4u : 3u); j++) {
+                put16(c + idx + 2 * j, rnd() % nv);
+                if (lit)
+                    put16(c + nrm + 2 * j, rnd() % (nn ? nn : nv));
+                if (tex)
+                    put32(c + sto + 4 * j, rnd());
+            }
+        }
+    }
+    P8(c)[1] = (u8)(rnd() % 2 ? 8 + rnd() % 24 : 33 + rnd() % 200);
+    /* prm */
+    put32(prm, flags);
+    put32(prm + 4, 0); /* below: the table */
+    put16(prm + 8, rnd() % 2 ? rnd() : 0);
+    put16(prm + 12, rnd()), put16(prm + 14, rnd());
+    put32(prm + 16, rnd()), put32(prm + 20, rnd());
+    put32(prm + 24, rnd()), put32(prm + 28, rnd());
+    for (i = 0; i < 6; i++) {
+        u32 b = mats + 64 * i, k2;
+        if (wild || i >= 1) {
+            for (k2 = 0; k2 < 16; k2++)
+                putf(b + 4 * k2, wild ? fwild() : frand(-2, 2));
+        } else {
+            f32 w = rnd() % 8 ? frand(0.3f, 6.0f) : frand(-2.0f, 0.3f);
+            putv(b, frand(0.5f, 3.0f) * w, frand(-0.1f, 0.1f), frand(-50, 50), frand(-0.0002f, 0.0002f));
+            putv(b + 16, frand(-0.1f, 0.1f), frand(0.5f, 3.0f) * w, frand(-50, 50), frand(-0.0002f, 0.0002f));
+            putv(b + 32, frand(-0.1f, 0.1f), frand(-0.1f, 0.1f), frand(-50, 50), frand(-0.0002f, 0.0002f));
+            putv(b + 48, 2048 * w + frand(-300, 300), 2048 * w + frand(-300, 300), frand(-1e5f, 1e5f) * w, w);
+        }
+    }
+    put32(prm + 32, mats);
+    put32(prm + 36, mats + 64);
+    put32(prm + 40, mats + 128);
+    put32(prm + 44, mats + 192);
+    put32(prm + 52, rnd());
+    put32(prm + 56, rnd() % 4 ? 0 : AR(0x200));
+    put32(prm + 60, rnd() % 4 ? 0 : AR(0x500));
+    put32(prm + 68, rnd() % 3 ? 0 : mats + 256);
+    put32(prm + 76, rnd());
+    /* the clip constants, the texture widths, the header's qwords */
+    if (wild) {
+        for (i = 0; i < 128; i += 4)
+            putf((u32)(kh1_uptr)D_003730A0 + i, fwild());
+    } else {
+        putv((u32)(kh1_uptr)D_003730A0 + 48, 2048 + frand(-50, 50), 2048 + frand(-50, 50), frand(-1e4f, 1e4f),
+             (rnd() & 1 ? -1 : 1) * frand(1e4f, 2e5f));
+        putv((u32)(kh1_uptr)D_003730A0 + 64, fwild(), fwild(), fwild(), (rnd() & 1 ? -1 : 1) * frand(200, 1200));
+        putv((u32)(kh1_uptr)D_003730A0 + 80, fwild(), fwild(), fwild(), (rnd() & 1 ? -1 : 1) * frand(800, 4000));
+    }
+    for (i = 0; i < 16; i++)
+        put32((u32)(kh1_uptr)D_003728C0 + 4 * i, rnd() % 8 ? 1u << (rnd() % 11) : rnd() % 5 ? 0 : rnd());
+    for (i = 0; i < 128; i++)
+        D_0061E800[i] = rnd(), D_0061E8B0[i] = rnd();
+    /* the scratchpad table: blocks 0x4000 apart from 0x4000 (each one's projected table at its +0x1f00) */
+    D_00372EA0[0] = rnd() % 2;
+    for (i = 0; i < 16; i++)
+        put32((u32)(kh1_uptr)D_00372EA8 + 4 * i, AR(0x4000 + 0x4000 * (i % 2)));
+    put32(prm + 4, AR(0x4000 + 0x4000 * D_00372EA0[0]) + 0x2000);
+    gif_chcr = rnd();
+    gif_tadr = rnd() & 1 ? 0xffffffffu : rnd();
+    b38_normals = !(flags & 0x40) && nn && !(flags & 0x20);
+    *a0 = m, *a1 = prm;
+}
+
 /* run one function from the state, keep what it leaves */
 typedef struct {
     State s;
     u32 ret, hwn, hw[HWLOG][3];
 } Out;
-static void run(u32 (*f)(u32, u32, u32), const State *in, u32 a0, u32 a1, u32 a2, Out *o) {
+static void run(u32 (*f)(u32, u32, u32), u32 (*g)(u32, u32), const State *in, u32 a0, u32 a1, u32 a2, Out *o) {
     load(in);
     hwn = 0;
-    o->ret = f(a0, a1, a2);
+    if (getenv("VU0RN_TRACE"))
+        fprintf(stderr, "run %p %p\n", (void *)f, (void *)g);
+    o->ret = f ? f(a0, a1, a2) : g(a0, a1);
     save(&o->s);
     o->hwn = hwn;
     memcpy(o->hw, hwlog, sizeof hwlog);
@@ -284,6 +425,16 @@ static int same(const Out *a, const Out *b, const char *what, u32 c) {
     return 1;
 }
 
+#if defined(VU0RN_SEGV)
+#include <execinfo.h>
+#include <signal.h>
+static void segv(int sig) {
+    void *b[32];
+    int n = backtrace(b, 32);
+    backtrace_symbols_fd(b, n, 2);
+    _exit(3);
+}
+#endif
 int main(int argc, char **argv) {
     u32 cases = argc > 1 ? (u32)atoi(argv[1]) : 40000, c, a0, a1, a2, bad = 0;
     static State in;
@@ -301,6 +452,10 @@ int main(int argc, char **argv) {
     state_init(&tr.s);
     state_init(&trf.s);
     state_init(&nat.s);
+    setvbuf(stdout, 0, _IONBF, 0);
+#if defined(VU0RN_SEGV)
+    signal(SIGSEGV, segv);
+#endif
     for (c = 0; c < cases; c++) {
         int wild = c & 1;
         u32 kind;
@@ -310,9 +465,9 @@ int main(int argc, char **argv) {
                (*(u16 *)(kh1_uptr)(a1 + 2) & 0xc00 ? 0 : *(u32 *)(kh1_uptr)(a1 + 28) ? 1 : 2);
         kinds[kind]++;
         calls_ot += *(u16 *)(kh1_uptr)(a1 + 2) >> 7 & 1;
-        run(kh1_vu0r_func_001b8198, &in, a0, a1, a2, &tr);
-        run(kh1_vu0rf_func_001b8198, &in, a0, a1, a2, &trf);
-        run(kh1_vu0rn_func_001b8198, &in, a0, a1, a2, &nat);
+        run(kh1_vu0r_func_001b8198, 0, &in, a0, a1, a2, &tr);
+        run(kh1_vu0rf_func_001b8198, 0, &in, a0, a1, a2, &trf);
+        run(kh1_vu0rn_func_001b8198, 0, &in, a0, a1, a2, &nat);
         if (!same(&tr, &trf, "the translation's NEON form", c) || !same(&tr, &nat, "native", c)) {
             if (++bad >= 5)
                 break;
@@ -323,6 +478,28 @@ int main(int argc, char **argv) {
             early++;
         drawn += memcmp(tr.s.m[NMEM - 1] + 0x1000, in.m[NMEM - 1] + 0x1000, ARENA - 0x1000) != 0;
     }
+    {
+        u32 c8 = c, bad8 = bad;
+        printf("vu0r_native_test: func_001b8198: %u cases, %u differ\n", c8, bad8);
+    }
+    for (c = 0; c < cases && bad < 5; c++) {
+        u32 k, blk;
+        gen_b3870(c & 1, &a0, &a1);
+        save(&in);
+        blk = *(u32 *)(kh1_uptr)((u32)(kh1_uptr)D_00372EA8 + 4 * D_00372EA0[0]) - AR(0);
+        run(0, kh1_vu0r_func_001b3870, &in, a0, a1, 0, &tr);
+        run(0, kh1_vu0rf_func_001b3870, &in, a0, a1, 0, &trf);
+        run(0, kh1_vu0rn_func_001b3870, &in, a0, a1, 0, &nat);
+        if (b38_normals) /* the saved s0 is the light matrix's stack address: each copy has its own */
+            for (k = 0; k < 4; k++)
+                trf.s.m[NMEM - 1][blk + 1008 + k] = nat.s.m[NMEM - 1][blk + 1008 + k] = tr.s.m[NMEM - 1][blk + 1008 + k];
+        if (!same(&tr, &trf, "b3870: the translation's NEON form", c) || !same(&tr, &nat, "b3870: native", c))
+            bad++;
+    }
+    printf("vu0r_native_test: func_001b3870: %u cases (commands by type %u/%u/%u/%u %u/%u/%u/%u %u, %u triangles "
+           "written)\n", c, kh1_vu0rn_b3870_cmds[0], kh1_vu0rn_b3870_cmds[1], kh1_vu0rn_b3870_cmds[2],
+           kh1_vu0rn_b3870_cmds[3], kh1_vu0rn_b3870_cmds[4], kh1_vu0rn_b3870_cmds[5], kh1_vu0rn_b3870_cmds[6],
+           kh1_vu0rn_b3870_cmds[7], kh1_vu0rn_b3870_cmds[8], kh1_vu0rn_b3870_tris);
     printf("vu0r_native_test: func_001b8198: %u cases (by loop %u/%u/%u %u/%u/%u, %u into the ordering table, %u with "
            "a packet written, %u sprites drawn), %u differ: %s\n", c, kinds[0], kinds[1], kinds[2], kinds[3], kinds[4],
            kinds[5], calls_ot, drawn, kh1_vu0rn_b8198_drawn, bad, bad ? "FAIL" : "PASS");
