@@ -520,6 +520,11 @@ static void host_clock_report(void) {
                kh1_gs_small_bytes[0] >> 10, kh1_gs_small_same[0], kh1_gs_small_n[1], kh1_gs_small_bytes[1] >> 10,
                kh1_gs_small_same[1], kh1_gs_small_n[2], kh1_gs_small_bytes[2] >> 10, kh1_gs_small_same[2],
                kh1_gs_small_n[3], kh1_gs_small_bytes[3] >> 10, kh1_gs_small_same[3]);
+        {
+            extern int kh1_gs_ldsmall;
+            printf("kh1-host: ldsmall=%d: %u small uploads taken as unchanged by a sample; check: %u of them differed\n",
+                   kh1_gs_ldsmall, kh1_gsmem_small_trusted, kh1_gsmem_small_bad);
+        }
     }
     { /* stage 4 finish: large uploads taken as unchanged by their sample (gsimage.c ldtrust) */
         extern int kh1_gs_ldtrust;
@@ -1089,6 +1094,10 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
+        if (getenv("KH1_HOST_LDSMALL")) { /* stage 4 finish: config ldsmall= (gsimage.c) */
+            extern int kh1_gs_ldsmall;
+            kh1_gs_ldsmall = atoi(getenv("KH1_HOST_LDSMALL"));
+        }
         if (getenv("KH1_HOST_TEXMULTI")) { /* stage 4 finish: config texmulti= (gsmem.c) */
             extern int kh1_gsmem_texmulti;
             kh1_gsmem_texmulti = atoi(getenv("KH1_HOST_TEXMULTI"));

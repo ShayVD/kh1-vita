@@ -316,6 +316,10 @@
  *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
  *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
  *                             in 0.0.98-0.0.984; slower on the Vita: the frame copy stores those blocks every frame)
+ *       ldsmall=0             stage 4 finish: a small upload (below 64 KiB, its bytes copied into the GS worker's ring) is
+ *                             compared whole with what the rectangle held (as before); 1, the default: its op names the
+ *                             game's buffer and the worker's imgtrust takes an unchanged one from the same buffer by a
+ *                             dense sample (compared whole one frame in imgtrust=); 2: check mode, compared anyway
  *       texmulti=0            stage 4 finish: a texture whose blocks all wait in sources but over more than one binding
  *                             is found by its blocks' signature, which stores and hashes them (as before); 1, the
  *                             default: it is keyed by its blocks' bindings and places, as a view of one binding is
@@ -2107,10 +2111,16 @@ static int watchdog(SceSize args, void *argp) {
                     b0[j] = kh1_gs_small_bytes[j];
                     s0[j] = kh1_gs_small_same[j];
                 }
+                static u32 t0, t1;
+                extern int kh1_gs_ldsmall;
                 vlog("kh1-vita: small uploads on the gs worker: %u ms (1 in 8 timed); up to 1 KiB %u (%u KiB, %u unchanged), "
-                     "4 KiB %u (%u KiB, %u), 16 KiB %u (%u KiB, %u), 64 KiB %u (%u KiB, %u)\n", (kh1_gs_small_us - u0) / 1000,
-                     n[0], b[0], sm[0], n[1], b[1], sm[1], n[2], b[2], sm[2], n[3], b[3], sm[3]);
+                     "4 KiB %u (%u KiB, %u), 16 KiB %u (%u KiB, %u), 64 KiB %u (%u KiB, %u); ldsmall=%d: %u taken as unchanged "
+                     "by a sample, check: %u of them differed\n", (kh1_gs_small_us - u0) / 1000,
+                     n[0], b[0], sm[0], n[1], b[1], sm[1], n[2], b[2], sm[2], n[3], b[3], sm[3], kh1_gs_ldsmall,
+                     kh1_gsmem_small_trusted - t0, kh1_gsmem_small_bad - t1);
                 u0 = kh1_gs_small_us;
+                t0 = kh1_gsmem_small_trusted;
+                t1 = kh1_gsmem_small_bad;
             }
             { /* stage 4 finish: of them, taken as unchanged by their sample (gsimage.c ldtrust) */
                 extern int kh1_gs_ldtrust;
@@ -2503,6 +2513,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
+    else if (strcmp(line, "ldsmall") == 0) { extern int kh1_gs_ldsmall; kh1_gs_ldsmall = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "texmulti") == 0) { extern int kh1_gsmem_texmulti; kh1_gsmem_texmulti = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "clutsrc") == 0) { extern int kh1_gsmem_clutsrc; kh1_gsmem_clutsrc = atoi(v); } /* stage 4 finish */
     else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */

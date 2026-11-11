@@ -145,6 +145,9 @@ const u32 *kh1_gsmem_snap_src32(u32 b, u32 *stride_words);
  * bytes), whether a GS store into main memory wrote any of it since store number seq0 (kh1_gsmem_store_seq), and
  * whether no room change or disc read came in the 60 frames before `frame` (the caller's state in was / since) */
 extern int kh1_gsmem_imgtrust;
+extern const void *kh1_gsmem_trust_id; /* stage 4 finish (gsimage.c ldsmall): the source's identity for the trust */
+extern int kh1_gsmem_small_chk;
+extern u32 kh1_gsmem_small_trusted, kh1_gsmem_small_bad;
 extern volatile u32 kh1_gsmem_store_seq;
 u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
 int kh1_gsmem_stored_since(const void *src, u32 bytes, u32 seq0);

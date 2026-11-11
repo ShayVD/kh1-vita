@@ -283,6 +283,67 @@ int main(void) {
 #undef TWORD
     }
 
+    /* stage 4 finish (gsimage.c ldsmall): a 4 KiB upload (copied into the ring, a new address each time) from the same
+     * buffer, a worker frame each: taken as the same by its dense sample once 60 quiet frames passed; a change the
+     * sample misses (word 17 of 1,024: the sample takes the first and last 16 words and one in 16) seen within
+     * imgtrust's 8 frames; check mode (2) compares the trusted too and counts the miss */
+    {
+        static u8 sb[2][0x1000];
+        extern int kh1_gs_ldsmall;
+        extern volatile u32 kh1_gsmem_frames;
+        u32 f, tr0, caught = 0, i, bad = 0, wf;
+#define SLOAD(bp, s) do { PlatGsSetDefLoadImage(lpk, (short)(bp), 1, KH1_PSMCT32, 0, 0, 32, 32); \
+                          PlatGsExecLoadImage(lpk, (s)); } while (0)
+#define SWORD(bp, s, x) (kh1_gsmem_read_pixel(KH1_PSMCT32, (bp), 1, (x) & 31, (x) >> 5) == \
+                         ((s)[(x) * 4] | (s)[(x) * 4 + 1] << 8 | (s)[(x) * 4 + 2] << 16 | (u32)(s)[(x) * 4 + 3] << 24))
+        kh1_gsq_sync();
+        kh1_gs_ldsmall = 1;
+        for (i = 0; i < 2; i++)
+            for (x = 0; x < 0x1000; x++) sb[i][x] = (u8)(pat(x, i, 0x5a) >> 4);
+        kh1_gsmem_frames = 5000;
+        for (f = 0; f < 80; f++) {
+            SLOAD(0x2800, sb[0]);
+            kh1_gsq_sync();
+            kh1_gsmem_frames++;
+        }
+        CHECK("ldsmall: small repeats taken by their sample", kh1_gsmem_small_trusted > 50);
+        tr0 = kh1_gsmem_small_trusted;
+        sb[0][17 * 4] ^= 0x40;
+        for (f = 0; f < 9 && !caught; f++) {
+            SLOAD(0x2800, sb[0]);
+            kh1_gsq_sync();
+            kh1_gsmem_frames++;
+            caught = SWORD(0x2800, sb[0], 17);
+        }
+        CHECK("ldsmall: a change the sample misses seen within imgtrust's frames", caught && kh1_gsmem_small_trusted > tr0);
+        sb[0][0] ^= 0x40; /* a sampled word: at once */
+        SLOAD(0x2800, sb[0]);
+        kh1_gsq_sync();
+        CHECK("ldsmall: a sampled change seen at once", SWORD(0x2800, sb[0], 0));
+        kh1_gs_ldsmall = 2;
+        for (f = 0, wf = 0; f < 70; f++, kh1_gsmem_frames++) { /* (wf: a frame it was compared whole, imgtrust's turn) */
+            u32 t = kh1_gsmem_small_trusted;
+            SLOAD(0x2900, sb[1]);
+            kh1_gsq_sync();
+            if (f > 10 && kh1_gsmem_small_trusted == t) wf = kh1_gsmem_frames;
+        }
+        if (!((kh1_gsmem_frames - wf) % 8)) kh1_gsmem_frames++; /* (the change on a frame the sample answers) */
+        tr0 = kh1_gsmem_small_bad;
+        for (f = 0; f < 8; f++, kh1_gsmem_frames++) {
+            sb[1][(20 + f) * 4] ^= 0x40;
+            SLOAD(0x2900, sb[1]);
+            kh1_gsq_sync();
+            bad += !SWORD(0x2900, sb[1], 20 + f);
+        }
+        CHECK("ldsmall=2: GS memory always the source", bad == 0);
+        CHECK("ldsmall=2: the sample's misses counted", kh1_gsmem_small_bad > tr0);
+        printf("gsimage_test: ldsmall: %u small uploads taken by their sample, %u missed in check mode\n",
+               kh1_gsmem_small_trusted, kh1_gsmem_small_bad);
+        kh1_gs_ldsmall = 1;
+#undef SLOAD
+#undef SWORD
+    }
+
     /* without KH1_HOST_TRACE >= 2 the model is not fed: a load does nothing */
     kh1_host_trace = 0;
     memset(buf, 0, 768);

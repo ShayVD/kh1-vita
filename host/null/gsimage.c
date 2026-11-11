@@ -158,12 +158,23 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
 /* stage 4 finish: the small loads on the worker (count, bytes, unchanged, by size: up to 1 KiB, 4 KiB, 16 KiB, 64 KiB;
  * their time on kh1_vu1_clock, 1 in 8 timed x8) */
 u32 kh1_gs_small_n[4], kh1_gs_small_bytes[4], kh1_gs_small_same[4], kh1_gs_small_us;
+/* stage 4 finish (config ldsmall=, host KH1_HOST_LDSMALL; 1 the default): a small load's op names the game's buffer
+ * (a[6], a[7]), and the worker's same-bytes check takes that as the source's identity for imgtrust's sample
+ * (gsmem.c kh1_gsmem_trust_id): an unchanged small upload from the same buffer is then taken as the same by a dense
+ * sample 7 frames in 8, not compared whole every time.  2: check mode, compared anyway, the sample's misses counted.
+ * 0: as before */
+int kh1_gs_ldsmall = 1;
 static void w_load(const u32 *a, const u32 *d, u32 nqw) {
     static u32 smp;
     u32 c = a[5] <= 1024 ? 0 : a[5] <= 4096 ? 1 : a[5] <= 16384 ? 2 : 3, t0 = 0;
     (void)nqw;
     if (!(++smp & 7) && kh1_vu1_clock) t0 = kh1_vu1_clock();
+    if (kh1_gs_ldsmall) {
+        kh1_gsmem_trust_id = (const void *)(unsigned long)((unsigned long long)a[7] << 32 | a[6]);
+        kh1_gsmem_small_chk = kh1_gs_ldsmall == 2;
+    }
     kh1_gs_small_same[c] += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5], 0);
+    kh1_gsmem_trust_id = 0;
     if (t0) kh1_gs_small_us += (kh1_vu1_clock() - t0) * 8;
     kh1_gs_small_n[c]++;
     kh1_gs_small_bytes[c] += a[5];
@@ -336,11 +347,11 @@ static int load_big(const u32 *a, const void *src) {
 /* 0.0.19: a small upload's op, put by the walker with the bytes the game thread copied into the walk queue */
 static void j_load(const u32 *a, const u32 *d, u32 n) {
     (void)n;
-    kh1_gsq_put_bytes(w_load, a, 6, d, a[5]);
+    kh1_gsq_put_bytes(w_load, a, 8, d, a[5]);
 }
 int PlatGsExecLoadImage(void *lp, void *src) {
     const u32 *q = (const u32 *)lp;
-    u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[6];
+    u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[8];
     if (kh1_host_trace < 2) return 0;
     /* session 141: the bytes copied for the GS side's worker (gsqueue.h), in order with the sends */
     a[0] = bb;
@@ -349,6 +360,8 @@ int PlatGsExecLoadImage(void *lp, void *src) {
     a[3] = q[12];
     a[4] = q[13];
     a[5] = n ? w * h * n : (w * h + 1) / 2;
+    a[6] = (u32)(unsigned long)src; /* stage 4 finish (ldsmall): the game's buffer, the source's identity for the trust */
+    a[7] = (u32)((unsigned long long)(unsigned long)src >> 32);
     /* a large upload (the title menus' backdrops, 288-384 KiB each, every frame) runs here after a sync, as
      * before the worker took the uploads: copied into the ring, its compare and pixels were the worker's on
      * top of the frame's GPU work, and on the Vita the worker became the busier side (3d-w's menus) */
@@ -368,8 +381,8 @@ int PlatGsExecLoadImage(void *lp, void *src) {
         kh1_gs_load_bytes += a[5];
         return 0;
     }
-    if (kh1_walkq_on) kh1_walkq_put(j_load, a, 6, src, a[5]); /* 0.0.19: the bytes copied for the walker */
-    else kh1_gsq_put_bytes(w_load, a, 6, src, a[5]);
+    if (kh1_walkq_on) kh1_walkq_put(j_load, a, 8, src, a[5]); /* 0.0.19: the bytes copied for the walker */
+    else kh1_gsq_put_bytes(w_load, a, 8, src, a[5]);
     return 0;
 }
 

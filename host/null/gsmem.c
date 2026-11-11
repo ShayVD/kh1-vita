@@ -746,8 +746,25 @@ int kh1_gsmem_trust_quiet_at(u32 frame, u32 *was, u32 *since) {
     }
     return frame - *since >= 60;
 }
+/* stage 4 finish (gsimage.c ldsmall): the small loads' bytes reach the worker copied into the GS queue's ring, a new
+ * address each time, so the trust above (same source address) never took them.  Their op names the game's buffer: set
+ * here around kh1_gsmem_image_same, it is the source's identity for the trust (and the range for GS stores into it),
+ * while the bytes sampled and compared are the copy's.  Small rectangles are sampled more densely: a word in 64
+ * would leave a 128-byte glyph two words; here at least one word in 256 bytes and every word of the first and last
+ * 64 bytes (trust_sample_d).  kh1_gsmem_small_chk: check mode, every upload taken by the sample compared too */
+const void *kh1_gsmem_trust_id;
+int kh1_gsmem_small_chk;
+u32 kh1_gsmem_small_trusted, kh1_gsmem_small_bad;
+static u32 trust_sample_d(const void *src, u32 bytes) {
+    const u32 *w = (const u32 *)src;
+    u32 h = 0x811C9DC5u ^ bytes, i, n = bytes / 4, step = n / 64 > 64 ? 64 : n / 64 ? n / 64 : 1;
+    for (i = 0; i < n; i += i < 16 || i + 16 >= n ? 1 : step) h = (h ^ w[i]) * 0x01000193u;
+    return h;
+}
+#define TSAMPLE(s, b) (kh1_gsmem_trust_id ? trust_sample_d(s, b) : trust_sample(s, b))
 int kh1_gsmem_image_same(const void *src, u32 bytes) {
     u32 p, bits, k, newer = 0, kept;
+    const void *tid = kh1_gsmem_trust_id ? kh1_gsmem_trust_id : src;
     int trusted = 0;
     sb_why = SBW_UPLOAD;
     if (!trx.active || trx.key < 0 || trx.ai || trx.nacc || flat_raw) return 0;
@@ -760,25 +777,34 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
             newer++;
         }
     if (newer && (((unsigned long)src & 3) || !trx.at)) return kb_try(src, bytes);
-    if (kh1_gsmem_imgtrust > 1 && !kh1_gsmem_image_gen && at_key[k].tok && !at_key[k].tvol && at_key[k].tsrc == src &&
+    if (kh1_gsmem_imgtrust > 1 && !kh1_gsmem_image_gen && at_key[k].tok && !at_key[k].tvol && at_key[k].tsrc == tid &&
         !((unsigned long)src & 3)) {
         int quiet = trust_quiet();
-        if (quiet && (kh1_gsmem_frames + k) % (u32)kh1_gsmem_imgtrust && !stored_since(src, bytes, at_key[k].tseq)) {
-            if (trust_sample(src, bytes) != at_key[k].ts) {
+        if (quiet && (kh1_gsmem_frames + k) % (u32)kh1_gsmem_imgtrust && !stored_since(tid, bytes, at_key[k].tseq)) {
+            if (TSAMPLE(src, bytes) != at_key[k].ts) {
                 at_key[k].tok = 0;
                 return kb_try(src, bytes);
             }
             trusted = 1;
             at_key[k].tused = 1;
             kh1_gsmem_trust_hits++;
+            if (kh1_gsmem_trust_id) kh1_gsmem_small_trusted++;
+        }
+    }
+    if (trusted && kh1_gsmem_trust_id && kh1_gsmem_small_chk) { /* (stage 4 finish: ldsmall's check mode) */
+        int differs = at_key[k].hk ? src_hash(src, bytes)[0] != at_key[k].hs[0] || src_hash(src, bytes)[1] != at_key[k].hs[1]
+                                   : at_key[k].nob || !kh1_bytes_same(same_pool + at_key[k].doff, src, bytes);
+        if (differs) {
+            kh1_gsmem_small_bad++;
+            trusted = 0;
         }
     }
     if (trusted) {
     } else if (kh1_gsmem_image_gen ? at_key[k].gen != kh1_gsmem_image_gen
         : at_key[k].hk      ? src_hash(src, bytes)[0] != at_key[k].hs[0] || src_hash(src, bytes)[1] != at_key[k].hs[1]
                             : at_key[k].nob || !kh1_bytes_same(same_pool + at_key[k].doff, src, bytes)) {
-        if (at_key[k].tok && at_key[k].tsrc == src) {
-            if (trust_quiet() && !stored_since(src, bytes, at_key[k].tseq)) { /* (0.0.65: changed in place: never again) */
+        if (at_key[k].tok && at_key[k].tsrc == tid) {
+            if (trust_quiet() && !stored_since(tid, bytes, at_key[k].tseq)) { /* (0.0.65: changed in place: never again) */
                 if (at_key[k].tused) kh1_gsmem_trust_bad++; /* (and taken by trust since the last whole check) */
                 at_key[k].tvol = 1;
             }
@@ -788,9 +814,9 @@ int kh1_gsmem_image_same(const void *src, u32 bytes) {
         return kb_try(src, bytes);
     } else if (kh1_gsmem_imgtrust > 1 && !kh1_gsmem_image_gen && !((unsigned long)src & 3)) {
         /* 0.0.64: found the same whole: trusted from here, with this source's sample */
-        if (at_key[k].tsrc != src) at_key[k].tvol = 0;
-        at_key[k].tsrc = src;
-        at_key[k].ts = trust_sample(src, bytes);
+        if (at_key[k].tsrc != tid) at_key[k].tvol = 0;
+        at_key[k].tsrc = tid;
+        at_key[k].ts = TSAMPLE(src, bytes);
         at_key[k].tok = 1;
         at_key[k].tused = 0;
         at_key[k].tseq = kh1_gsmem_store_seq;
