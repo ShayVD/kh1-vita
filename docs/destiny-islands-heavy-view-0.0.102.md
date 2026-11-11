@@ -84,3 +84,37 @@ complete interval; these are not proof of zero GPU work or zero asset cost.
 The original configuration was restored over FTP and downloaded again for an
 exact comparison. It omits primbulk, enabling the compiled default of 1.
 The user must restart and return to the same view before the final capture.
+
+## Final on-condition confirmation
+
+The user returned to the stationary view after restart. The log confirms
+0.0.102 and primbulk=1. Capture:
+build/hw/3d-heavy-0.0.102/primbulk-on-confirm.log.
+
+Watchdog 193375–223422 ms presents 402 pictures in 30.047 seconds, or
+13.379 pictures/s. Fifteen intervals contain 12980 ms recording, 14060 ms
+submission, 25399 ms game CPU, 19653 ms GS CPU and 27955 ms graphics CPU.
+Backend draw count is 242980, with 4176 ms in draw operations.
+
+| Metric | Bulk off | Bulk on confirmation |
+| --- | ---: | ---: |
+| Pictures/s | 13.345 | 13.379 |
+| Recording ms/picture | 35.474 | 32.289 |
+| Submission ms/picture | 35.015 | 34.975 |
+| Graphics CPU ms/picture | 71.736 | 69.540 |
+| Game CPU ms/picture | 63.394 | 63.182 |
+| GS CPU ms/picture | 49.007 | 48.888 |
+
+Bulk recording reduces recording cost by approximately 9%, while picture rate
+changes only 0.25%. Backend draw count differs by about 1.3%, so even this pair
+is not a perfectly identical workload. Earlier on-condition repetitions at
+13.6 FPS overestimated the apparent FPS benefit. Keep primbulk enabled for its
+CPU recording reduction, but do not claim a meaningful FPS gain from this A/B.
+
+Next diagnostic: internal-resolution sensitivity on this same executable,
+followed by separate GPU-duration measurements and graphics-thread PC samples.
+Zero explicit waits does not substitute for GPU duration. The remaining CPU
+cost is split between recording and submission; the lack of FPS response to
+the recording reduction requires checking overlap, pacing and other stages
+before choosing another optimization. Device config remains at the original
+settings, with primbulk enabled by default.
