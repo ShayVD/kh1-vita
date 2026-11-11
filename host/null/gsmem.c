@@ -1191,6 +1191,21 @@ static void lz_range(u32 b0, u32 b1) {
     for (i = 0; i < lz_n; i++)
         if (lz_list[i] >= b0 && lz_list[i] < b1) lz_block(lz_list[i]);
 }
+/* stage 4 part 2: lz_list without the blocks no longer waiting, each once (snapsrc keeps blocks waiting, so the list
+ * filled with stale entries and its overflow stored every waiting block); all of them stored when still too long */
+static u8 lz_seen[16384];
+static void lz_compact(u32 room) {
+    u32 i, n = 0, b;
+    for (i = 0; i < lz_n; i++) {
+        b = lz_list[i];
+        if ((!sb_of[b] && !lz_s[b]) || lz_seen[b]) continue;
+        lz_seen[b] = 1;
+        lz_list[n++] = (u16)b;
+    }
+    for (i = 0; i < n; i++) lz_seen[lz_list[i]] = 0;
+    lz_n = n;
+    if (lz_n + room > 16384) lz_all();
+}
 static void lz_all(void) {
     u32 i;
     for (i = 0; i < lz_n; i++) lz_block(lz_list[i]);
@@ -1205,9 +1220,25 @@ void kh1_gsmem_lz_off(void) {
 }
 /* the blocks of the pages a rectangle's corners lie between (a rectangle's pages are among those: pages go row by
  * row); all of them when that is more than 64 pages or a PSM the model has not */
+static u32 blk_of(u32 psm, u32 a);
+/* stage 4 part 2 (snapsrc=1): the blocks the rectangle's pixels lie in, a block-sized cell at a time (their pages hold
+ * others: a CLUT uploaded beside a texture slot stored the slot's waiting blocks) */
+static void lz_cells(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
+    u32 bwid = psm == KH1_PSMT4 ? 32 : psm == KH1_PSMT8 || bits16(psm) ? 16 : 8;
+    u32 bhgt = psm == KH1_PSMT4 || psm == KH1_PSMT8 ? 16 : 8, x, y, b;
+    for (y = y0 & ~(bhgt - 1); y < y0 + h; y += bhgt)
+        for (x = x0 & ~(bwid - 1); x < x0 + w; x += bwid) {
+            b = blk_of(psm, kh1_gsmem_addr(psm, bp, bw, x, y));
+            if (sb_of[b] || lz_s[b]) lz_block(b);
+        }
+}
 static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h) {
     u32 i, a, p, lo = ~0u, hi = 0;
     if (!w || !h) return;
+    if (kh1_gsmem_snapsrc == 1 && known(psm) && w * h <= 1u << 20) {
+        lz_cells(psm, bp, bw, x0, y0, w, h);
+        return;
+    }
     for (i = 0; i < 4; i++) {
         a = kh1_gsmem_addr(psm, bp, bw, i & 1 ? x0 + w - 1 : x0, i & 2 ? y0 + h - 1 : y0);
         if (a == ~0u) {
@@ -1475,7 +1506,10 @@ static u32 kb_e_n(int e) { return kb_e[e].n; }
 static void kb_apply(int e, const u32 *hs, u32 bytes) {
     u32 i, k = (u32)trx.key, moved = 0, lazy = kh1_gsmem_kblazy;
     seq++; /* the upload's one piece (kh1_gsmem_image's) */
-    if (lazy && lz_n + kb_e[e].n > 16384) lz_all();
+    if (lazy && lz_n + kb_e[e].n > 16384) {
+        if (kh1_gsmem_snapsrc == 1) lz_compact(kb_e[e].n);
+        else lz_all();
+    }
     for (i = 0; i < kb_e[e].n; i++) {
         u32 s = kb_e[e].first + i, b = kb_b[s], pg = b >> 5 & 511, ch;
         if (sb_of[b]) sb_put(b); /* 2026-11-10: texsrc: the bytes it compares with are memory's */
@@ -1580,7 +1614,7 @@ static u32 snap_takes; /* (the frame copies so far: kh1_gsmem_snap_take below) *
 u32 kh1_gsmem_src_tag;
 int kh1_gsmem_snapsrc = 1;
 u32 kh1_gsmem_snp_left, kh1_gsmem_snp_aged, kh1_gsmem_snp_put, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad;
-u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn;
+u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn, kh1_gsmem_snp_takes;
 /* each binding's blocks in order (sb_blk from boff, n of them), while the ring has not gone round past them */
 #define SB_BLK (1u << 16)
 static u16 sb_blk[SB_BLK];
@@ -1685,7 +1719,10 @@ static int sb_ok(const void *src, u32 bytes) {
 /* the binding of (src, bytes) over the rectangle sb_up names; chk: the check mode's (the upload already stored) */
 static void sb_bind(const void *src, u32 bytes, int chk) {
     u32 lg = kb_lg(sb_up.psm), bw = blk_w(sb_up.psm), bh = blk_h(sb_up.psm), bx, by, i, moved = 0;
-    if (lz_n + sb_up.w / bw * (sb_up.h / bh) > 16384) lz_all();
+    if (lz_n + sb_up.w / bw * (sb_up.h / bh) > 16384) {
+        if (kh1_gsmem_snapsrc == 1) lz_compact(sb_up.w / bw * (sb_up.h / bh));
+        else lz_all();
+    }
     i = sb_next++ % SB_N;
     if (sbd[i].own) {
         sb_drop(i);
@@ -2158,7 +2195,8 @@ void kh1_gsmem_image(const u32 *w, u32 n) {
     u32 i, b;
     if (!trx.active) { st.extra += (n + 3) / 4; return; } /* qwords (a HWREG write: one) */
     if (lz_n) { /* 2026-11-07: the stores land on the bytes their blocks hold */
-        if (trx.key >= 0 && trx.at) lz_range(at_key[trx.key].plo * 32, at_key[trx.key].phi * 32 + 32);
+        if (kh1_gsmem_snapsrc == 1 && known(trx.psm)) lz_cells(trx.psm, trx.bp, trx.bw, trx.x0, trx.y0, trx.w, trx.h);
+        else if (trx.key >= 0 && trx.at) lz_range(at_key[trx.key].plo * 32, at_key[trx.key].phi * 32 + 32);
         else lz_all();
     }
     seq++; /* session 118: each piece of an upload a write of its own (a texture read between two is a miss) */
@@ -2949,6 +2987,7 @@ int kh1_gsmem_snap_take(void) {
         }
     }
     snap_takes++;
+    kh1_gsmem_snp_takes++;
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) {
             memcpy(snap_vm + p * 8192, vm + p * 8192, 8192);
