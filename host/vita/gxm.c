@@ -1635,7 +1635,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             if (bad_pipe || !pk || !fp) { skip(W_PIPE, pk ? pipe_why : "no pipeline set"); break; }
             if (pk->shader.tex && pk->shader.setup != 2 && !have_tex) { skip(W_TEX, tex_why); break; }
             if (!(k && k->xv) && vat + (u64)left * vstride > r->vring.head) { skip(W_RANGE, 0); break; }
-            if (k && k->xi32 && vat + (u64)left * 4 > r->vring.head) { skip(W_RANGE, 0); break; }
+            /* 2026-11-11: a joined draw's 32-bit indices: in the ring from v0 (xi32 1), or kept in natjc's memory at xoff
+             * (xi32 2, cmdbuf.c natjc / natbjk; vitagl.c reads them there too) */
+            if (k && k->xi32 == 1 && vat + (u64)left * 4 > r->vring.head) { skip(W_RANGE, 0); break; }
+            if (k && k->xi32 == 2 && (!kh1_natjc_mem || (u64)k->xoff + (u64)left * 4 > kh1_natjc_bytes)) { skip(W_RANGE, 0); break; }
             if (!u || !xf || c->cls == KH1_PA_NONE) { skip(W_STATE, 0); break; }
             if ((c->nmat != 0) != (vi >= KH1_VERT_NAT) || (c->nmat && !vert[vi].u_m)) { skip(W_STATE, 0); break; }
             if (pk->shader.tex && fs->tex >= 0) sceGxmSetFragmentTexture(ctx, (u32)fs->tex, &t);
@@ -1662,7 +1665,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 sceGxmSetVertexStream(ctx, 0, k->xv);
                 if (k->xi32 && kh1_cmd_natvbcheck && !k->skin) { /* (2026-11-07: KH1GpuVert only) */ /* 2026-11-03: each index's vertex against the matrices the draw sets */
-                    const u32 *ix = (const u32 *)(const void *)(vbuf + vat);
+                    const u32 *ix = (const u32 *)(const void *)(k->xi32 == 2 ? kh1_natjc_mem + k->xoff : vbuf + vat);
                     const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
                     u32 q, bad = 0, why = 0, at = 0, mi = 0;
                     for (q = 0; q < left; q++) {
@@ -1690,7 +1693,8 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     }
                 }
                 if (k->xi32) { /* 2026-11-02 (natvbjoin): joined cached runs, 32-bit indices into natvb's memory, in the ring */
-                    sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U32, vbuf + vat, left);
+                    sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U32,
+                               k->xi32 == 2 ? (const void *)(kh1_natjc_mem + k->xoff) : (const void *)(vbuf + vat), left);
                     sceGxmSetVertexProgram(ctx, vert[vi].vp);
                 } else
                     sceGxmDraw(ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, k->xi, left);
