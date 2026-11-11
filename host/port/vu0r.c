@@ -76,6 +76,9 @@ int kh1_vu0r_fast = 1;
  * bits (0x10 func_001b3870, 0x40 func_001b8198; config vu0rnat=, host KH1_HOST_VU0RNAT; default both, 0 for the
  * translation).  The same packets, register writes and PlatVu0 (tests/host/vu0r_native_test.c) */
 int kh1_vu0r_nat = 0x50;
+/* config vu0rnatab=1 (opt-in): each log window (each kh1_vu0r_line) flips vu0rnat between 0 and the configured mask,
+ * so one run alternates the translation and the native builders over the same scenes (the line says which ran) */
+int kh1_vu0r_natab;
 u32 kh1_vu0rn_func_001b3870(u32, u32);
 u32 kh1_vu0rn_func_001b8198(u32, u32, u32);
 extern u32 kh1_vu0rn_b8198_drawn, kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
@@ -338,9 +341,17 @@ int kh1_vu0r_line(char *buf, int n) {
         u32 cm = 0;
         for (i = 0; i < 9; i++)
             cm += kh1_vu0rn_b3870_cmds[i];
+        static int mask_;
         k += snprintf(buf + k, n - k, "; vu0rnat=0x%x: b8198 %u sprites, b3870 %u commands %u triangles", kh1_vu0r_nat,
                       kh1_vu0rn_b8198_drawn - sd0, cm - cm0, kh1_vu0rn_b3870_tris - tr0);
         sd0 = kh1_vu0rn_b8198_drawn, cm0 = cm, tr0 = kh1_vu0rn_b3870_tris;
+        if (kh1_vu0r_natab) {
+            if (!mask_)
+                mask_ = kh1_vu0r_nat ? kh1_vu0r_nat : 0x50;
+            kh1_vu0r_nat = kh1_vu0r_nat ? 0 : mask_;
+            if (k < n)
+                k += snprintf(buf + k, n - k, " (vu0rnatab: next window 0x%x)", kh1_vu0r_nat);
+        }
     }
     if (kh1_vu0r_time && k < n) {
         static u32 u0[7], gu0, kd0[6], sp0;
