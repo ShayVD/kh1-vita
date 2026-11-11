@@ -1,5 +1,15 @@
 # Destiny Islands performance plan after main integration
 
+## Current follow-up
+
+The merged 0.0.102 baseline and same-build primbulk comparison are now recorded
+in [the 0.0.102 report](destiny-islands-heavy-view-0.0.102.md). The consolidated
+[hardware audit](hardware-performance-audit-2026-11-11.md) adds a live approach
+and stationary-horizon benchmark, maps hardware responsibilities to source,
+reviews the prior optimization evidence and defines early culling/LOD tests.
+The pre-measurement statements below describe the original planning state;
+they are not the current status of merged-build hardware validation.
+
 ## Evidence and integration
 
 The pre-merge scene remains near 12.4–13 presented pictures/s. Graphics-thread

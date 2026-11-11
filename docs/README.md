@@ -6,6 +6,7 @@ and the tools evaluated for this port.
 
 | Topic | Document |
 |---|---|
+| Consolidated hardware audit, live approach/horizon benchmark, culling/LOD design and measurement gaps | [2026-11-11 hardware and renderer audit](hardware-performance-audit-2026-11-11.md) |
 | Build details and platform layout | [Vita build](vita-build.md) |
 | Shared platform modules and hardware tools | [vita-port-kit](vita-port-kit.md) |
 | Native renderer architecture | [Native renderer](native-renderer.md) |
