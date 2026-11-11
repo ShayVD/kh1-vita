@@ -3828,9 +3828,9 @@ slots are kept, put back and compared now (the check modes only).
   program sends compared, 0 differed**; shop_en.txt to 10,100, **271,989 compared, 0 differed**; none walked, 0 bad DMA
   sends.
 - Host check mode (kh1-gxmcheck, en.iso, trace 2 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE, natvb13=2,
-  `KH1_HOST_NATBSEND=2`): no chain differing in dive_en.txt to frame 9,750 and shop_en.txt (mc0) to 8,750 when this was
-  written (the runs go on to 11,600 / 10,100; their final counts to be added). Before the micro memory fix above, the
-  same run reported differences from frame 3,131 on.
+  `KH1_HOST_NATBSEND=2`): dive_en.txt to 11,600, **131,644 header and program sends compared, 0 differed**; shop_en.txt (mc0) to 10,100,
+  **275,714 compared, 0 differed**. Before the micro memory fix above, the same Dive run reported differences from frame
+  3,131 on.
 - Vita3K pictures, natbsend 0 and 1 (0.1.41, the same routes, window captures at ~4,600 / 5,400 / 6,500 and 8,200 / 9,000
   / 9,800): right in both, at Vita3K's moments. (The game's own `shot=` captures come out black under Vita3K, whose
   target readback does not work, so they compare nothing there.)
