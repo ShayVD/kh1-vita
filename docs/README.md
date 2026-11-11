@@ -24,6 +24,7 @@ and the tools evaluated for this port.
 | Bounded native arithmetic in the model builder | [0.0.77 b3870 matrix kernels](vu0r-matrix-0.0.77.md) |
 | Live user-guided test of 0.0.77 in the heavy view | [10.087 FPS and no execution of the migrated sites](destiny-islands-heavy-view-0.0.77.md) |
 | MAC-producing projections and internal builder coverage | [0.0.78 implementation and validation](b3870-mac-projection-0.0.78.md) |
+| Cached-run draw-count reduction | [0.0.97: join only byte-identical overlapping matrix ranges](cached-matrix-overlap-0.0.97.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
