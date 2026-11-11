@@ -2339,13 +2339,49 @@ static void clut_blocks(u32 cpsm, u32 cbp, int b8, u32 *b, u32 *nb) {
 static u32 clut_hash(u32 key) { return (key * 0x9E3779B1u) >> 26; } /* 64 slots */
 /* the kept entries (16x16 for b8, else 8x2, in read order) when the blocks hold the words they held; else 0, and
  * clut_keep then keeps what the caller reads */
+/* stage 4 finish (config clutsrc=, host KH1_HOST_CLUTSRC; 1 the default): a CLUT load whose blocks still wait in their
+ * source (an upload just bound them: renderer B's palettes come with their textures) compares the kept entries' words
+ * with the blocks decoded from the source, not stored first: when they are the same nothing is stored (the entries are
+ * a function of those words alone); else the blocks are stored and read as before.  2: check mode, the decode also
+ * compared with what the store leaves (kh1_gsmem_clutsrc_bad) */
+int kh1_gsmem_clutsrc = 1;
+u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
+static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride);
+static const u8 *sb_at(u32 b, u32 *stride);
 static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
-    u32 key = cbp | cpsm << 14 | (u32)b8 << 20, i = clut_hash(key), b[4], nb, j;
+    u32 key = cbp | cpsm << 14 | (u32)b8 << 20, i = clut_hash(key), b[4], nb, j, st, srcs = 0;
+    static u8 dec[4][256] __attribute__((aligned(16)));
+    const u8 *at[4];
     clut_k_at = -1;
     if (!fast_on) return 0;
     clut_blocks(cpsm, cbp, b8, b, &nb);
-    for (j = 0; lz_n && j < nb; j++) lz_block(b[j]); /* 2026-11-07 */
+    for (j = 0; j < nb; j++) {
+        u32 k = b[j] & 16383;
+        at[j] = vm + k * 256;
+        if (!lz_n) continue;
+        if (kh1_gsmem_clutsrc && kh1_gsmem_texsrc == 1 && sb_of[k] && !sbd[sb_of[k] - 1].chk && !lz_s[k] &&
+            clut_k[i].key == key && clut_k[i].nb == nb) { /* (only worth it when there are kept entries to compare) */
+            const u8 *sa = sb_at(k, &st);
+            snp_decode(dec[j], (u8)sbd[sb_of[k] - 1].psm, sa, st);
+            at[j] = dec[j];
+            srcs++;
+            if (kh1_gsmem_clutsrc == 2) {
+                lz_block(k);
+                kh1_gsmem_clutsrc_bad += memcmp(dec[j], vm + k * 256, 256) != 0;
+            }
+        } else lz_block(k); /* 2026-11-07 */
+    }
     clut_k_at = (int)i;
+    if (srcs) {
+        kh1_gsmem_clutsrc_n++;
+        for (j = 0; j < nb; j++)
+            if (clut_k[i].b[j] != b[j] || !kh1_bytes_same(at[j], clut_k[i].raw[j], 256)) break;
+        if (j == nb) {
+            kh1_gsmem_clutsrc_same++;
+            return clut_k[i].v;
+        }
+        for (j = 0; j < nb; j++) LZ_BLOCK(b[j]); /* (changed: stored, read below as before) */
+    }
     if (clut_k[i].key != key || clut_k[i].nb != nb) {
         clut_k[i].key = key;
         clut_k[i].nb = nb;

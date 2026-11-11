@@ -412,6 +412,19 @@ static void src_test(void) {
     }
     CHECK("snapsrc: check mode found no difference", kh1_gsmem_snp_bad == 0);
     kh1_gsmem_snapsrc = 1;
+    { /* stage 4 finish (clutsrc): CLUT loads over waiting blocks compared from the source (the runs above, clutsrc=1),
+       * then once more in check mode */
+        extern int kh1_gsmem_clutsrc;
+        extern u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
+        u32 n0 = kh1_gsmem_clutsrc_n, s0 = kh1_gsmem_clutsrc_same;
+        CHECK("clutsrc: CLUT loads compared with their source, the same kept", kh1_gsmem_clutsrc_n > 20 && kh1_gsmem_clutsrc_same > 10);
+        kh1_gsmem_clutsrc = 2;
+        src_test_one();
+        kh1_gsmem_clutsrc = 1;
+        CHECK("clutsrc=2: the source's blocks as stored", kh1_gsmem_clutsrc_n > n0 && kh1_gsmem_clutsrc_bad == 0);
+        printf("gsfast_test: clutsrc: %u CLUT loads compared from a source, %u the same; check mode %u, %u differ\n", n0, s0,
+               kh1_gsmem_clutsrc_n - n0, kh1_gsmem_clutsrc_bad);
+    }
 }
 static void src_test_one(void) {
     static const u32 tps[] = { KH1_PSMCT32, KH1_PSMZ32, KH1_PSMT8, KH1_PSMT4 };

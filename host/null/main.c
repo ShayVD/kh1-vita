@@ -493,6 +493,13 @@ static void host_clock_report(void) {
         int o = 0, j;
         for (j = 0; j < KH1_SBW_KINDS; j++) o += sprintf(b + o, " %s %u", wn[j], kh1_gsmem_sb_why[j]);
         printf("kh1-host: blocks stored from a source, by reader:%s\n", b);
+        {
+            extern int kh1_gsmem_clutsrc;
+            extern u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
+            printf("kh1-host: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the same (nothing "
+                   "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
+                   kh1_gsmem_clutsrc_bad);
+        }
     }
     { /* stage 4 finish: the stand-in GPU's target uploads from a noted block's source (gxm.c pend_src; gxmcheck only) */
         extern volatile u32 kh1_vita_pendsrc_n __attribute__((weak)), kh1_vita_pendsrc_checked __attribute__((weak)),
@@ -1070,6 +1077,10 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
+        if (getenv("KH1_HOST_CLUTSRC")) { /* stage 4 finish: config clutsrc= (gsmem.c) */
+            extern int kh1_gsmem_clutsrc;
+            kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
+        }
         if (getenv("KH1_HOST_LDTRUST")) { /* stage 4 finish: config ldtrust= (gsimage.c) */
             extern int kh1_gs_ldtrust;
             kh1_gs_ldtrust = atoi(getenv("KH1_HOST_LDTRUST"));
