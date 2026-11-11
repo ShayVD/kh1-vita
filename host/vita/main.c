@@ -316,6 +316,8 @@
  *                             when nothing wrote that target since (vitagl.c snapshot_of)
  *       matdedup=N            0.0.26: 1 (the default) leaves out a native draw's matrices when its program already holds
  *                             them (vitaGL then copies no uniform buffer for that draw); 0 sets them every draw
+ *       unirows=N             0.0.96: 1 (the default) copies only the vertex-uniform rows a draw reads into vitaGL's
+ *                             GPU buffer; 0 restores full-buffer copies after a changed uniform
  *       rtscenes=N            0.0.23: scenes (1-8, default 8) a framebuffer's render target takes in a frame before the
  *                             CPU waits for the GPU (vglSetupRenderTargetScenesNum); 1 is vitaGL's default
  *       dmacore=N             the walker's core: 3 (the default; the fourth, with CapUnlocker, and the sound then on
@@ -949,20 +951,25 @@ static int watchdog(SceSize args, void *argp) {
                         extern volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept, kh1_vita_attr_set, kh1_vita_attr_kept,
                             kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws, kh1_vita_snap_n, kh1_vita_snap_kept,
                             kh1_vita_snap_us, kh1_vita_snap_gpu;
-                        extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup, kh1_vita_snapreuse, kh1_vita_snapgpu;
-                        static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0, sn0, sk0, su0, sg0, af0;
+                        extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup, kh1_vita_unirows,
+                            kh1_vita_snapreuse, kh1_vita_snapgpu;
+                        extern u32 vgl_kh1_vrow_copies, vgl_kh1_vrow_bytes;
+                        static u32 rr0, rk0, as0, ak0, ms0, mk0, ud0, vc0, vb0, sn0, sk0, su0, sg0, af0;
                         extern u32 kh1_vita_attr_fast; /* 0.0.46: of the sets, only the pointers (attrfast=1) */
                         extern int kh1_vita_attrfast;
                         vlog("%s %u KiB of textures converted; uniforms %u set, %u kept (unidedup=%d); CLUT readbacks %u read, "
                              "%u kept (rbcache=%d); vertex attributes %u set (%u only their pointers, attrfast=%d), %u kept "
                              "(attrcache=%d); native matrices %u set, "
-                             "%u kept (matdedup=%d); %u draws with a uniform upload; target snapshots %u copied (%u ms), %u kept "
+                             "%u kept (matdedup=%d); %u draws with a uniform upload; vertex rows %u partial copies, %u KiB "
+                             "(unirows=%d); target snapshots %u copied (%u ms), %u kept "
                              "(snapreuse=%d), %u by a scene break (snapgpu=%d: 2 copied by the GPU)\n", line, kh1_vita_tex_kib - tk0,
                              kh1_vita_uni_set - us0, kh1_vita_uni_kept - uk0, kh1_vita_unidedup, kh1_vita_rb_read - rr0,
                              kh1_vita_rb_kept - rk0, kh1_vita_rbcache, kh1_vita_attr_set - as0, kh1_vita_attr_fast - af0,
                              kh1_vita_attrfast, kh1_vita_attr_kept - ak0,
                              kh1_vita_attrcache, kh1_vita_mat_set - ms0, kh1_vita_mat_kept - mk0, kh1_vita_matdedup,
-                             kh1_vita_uni_draws - ud0, kh1_vita_snap_n - sn0, (kh1_vita_snap_us - su0) / 1000,
+                             kh1_vita_uni_draws - ud0, vgl_kh1_vrow_copies - vc0,
+                             (vgl_kh1_vrow_bytes - vb0) / 1024, kh1_vita_unirows,
+                             kh1_vita_snap_n - sn0, (kh1_vita_snap_us - su0) / 1000,
                              kh1_vita_snap_kept - sk0, kh1_vita_snapreuse, kh1_vita_snap_gpu - sg0, kh1_vita_snapgpu);
                         sg0 = kh1_vita_snap_gpu;
                         sn0 = kh1_vita_snap_n;
@@ -976,6 +983,8 @@ static int watchdog(SceSize args, void *argp) {
                         ms0 = kh1_vita_mat_set;
                         mk0 = kh1_vita_mat_kept;
                         ud0 = kh1_vita_uni_draws;
+                        vc0 = vgl_kh1_vrow_copies;
+                        vb0 = vgl_kh1_vrow_bytes;
                     }
                     tk0 = kh1_vita_tex_kib;
                     us0 = kh1_vita_uni_set;
@@ -2310,6 +2319,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
     else if (strcmp(line, "attrfast") == 0) { extern int kh1_vita_attrfast; kh1_vita_attrfast = atoi(v); } /* 0.0.46 */
     else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
+    else if (strcmp(line, "unirows") == 0) { extern int kh1_vita_unirows; kh1_vita_unirows = atoi(v); } /* 0.0.96 */
     else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
     else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
     else if (strcmp(line, "rbjoin") == 0) kh1_cmd_rbjoin = atoi(v); /* 0.0.23: cmdbuf.h */
@@ -2618,11 +2628,11 @@ int main(int argc, char **argv) {
                  kh1_vu1_draw_rest >> 5 & 1, kh1_vu1_draw_rest >> 6 & 1, kh1_vu1_draw_rest >> 7 & 1,
                  kh1_vu1_draw_rest >> 8 & 1, kh1_vu1_draw_rest >> 16 & 1);
             { /* 0.0.23: the GPU thread's pass switches (vitagl.c, cmdbuf.h) */
-                extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup;
-                vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); attrcache=%d; matdedup=%d\n", kh1_vita_rbcache,
+                extern int kh1_vita_rbcache, kh1_vita_attrcache, kh1_vita_matdedup, kh1_vita_unirows;
+                vlog("kh1-vita: CLUT readbacks: rbcache=%d (%s), rbjoin=%d (%s); attrcache=%d; matdedup=%d; unirows=%d\n", kh1_vita_rbcache,
                      kh1_vita_rbcache ? "rows read whole, a repeat left out" : "entry by entry", kh1_cmd_rbjoin,
                      kh1_cmd_rbjoin ? "one from another target leaves the scene open" : "each ends the scene", kh1_vita_attrcache,
-                     kh1_vita_matdedup);
+                     kh1_vita_matdedup, kh1_vita_unirows);
             }
             vlog("kh1-vita: natskin=%d (P13's two-bone vertices summed %s)\n", kh1_vu1_nat_skin,
                  kh1_vu1_nat_skin ? "by the GPU's vertex shader" : "on the CPU");

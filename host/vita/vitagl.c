@@ -850,6 +850,12 @@ volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
  * same matrix.  uni_draws counts the draws that still made vitaGL copy it (a uniform set, or a program switch) */
 int kh1_vita_matdedup = 1;
 volatile u32 kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws;
+/* 0.0.96 (unirows=1, the default): tell the KH1 vitaGL fork which part of the
+ * vertex default-uniform buffer the next draw can read.  Native shaders only
+ * read their live u_m range and non-native shaders only read u_xf; fragment
+ * uniforms live in a different buffer. */
+int kh1_vita_unirows = 1;
+extern u32 vgl_kh1_vrow_copies, vgl_kh1_vrow_bytes;
 static int uni_dirty;
 static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
     if (kh1_vita_unidedup && p->uok >> slot & 1 &&
@@ -1785,6 +1791,22 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 if (uni_dirty) {
                     kh1_vita_uni_draws++;
                     uni_dirty = 0;
+                }
+                if (kh1_vita_unirows) {
+                    if (c->nmat) {
+                        u32 lo = k ? k->mlo : 0, nm = c->nmat > lo ? c->nmat - lo : 0;
+                        /* The first upload of a range already resolved this
+                         * location above.  Resolve defensively for a retained
+                         * program/range as well. */
+                        if (!prog->um_ok[lo]) {
+                            char name[32];
+                            snprintf(name, sizeof name, "u_m[%u]", lo * 4);
+                            prog->um[lo] = glGetUniformLocation(prog->id, name);
+                            prog->um_ok[lo] = 1;
+                        }
+                        vglVertexUniformRowsKH1(prog->um[lo], nm * 4);
+                    } else
+                        vglVertexUniformRowsKH1(prog->xf, 1);
                 }
                 if (k && k->xv && kh1_cmd_natvbcheck)
                     vgl_natvbcheck(k, c, offset, vi, ub);
