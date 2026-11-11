@@ -316,6 +316,11 @@
  *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
  *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
  *                             in 0.0.98-0.0.984; slower on the Vita: the frame copy stores those blocks every frame)
+ *       pendsrc=0             stage 4 finish: the GPU thread's uploads into targets read every block from the frame copy
+ *                             (a block it only noted decoded into it first; the large uploads' blocks stored at the take
+ *                             as before); 1, the default: a whole CT32 block noted from its source goes in from the
+ *                             source's rows, and the take notes the large uploads' blocks (ldsrc) too; 2: check mode
+ *                             (each such block compared with its decode; the watchdog's pendsrc line)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -1792,6 +1797,27 @@ static int watchdog(SceSize args, void *argp) {
                             f0 = kh1_gsmem_src_forgot;
                             r0 = kh1_gsmem_src_freed;
                         }
+                        { /* stage 4 finish: blocks stored from a source by the reader that wanted them (gsmem.h) */
+                            static const char *const wn[] = KH1_SBW_NAMES;
+                            static u32 w0[KH1_SBW_KINDS];
+                            char wb[400];
+                            int o = 0, j;
+                            for (j = 0; j < KH1_SBW_KINDS; j++) {
+                                o += snprintf(wb + o, sizeof wb - o, " %s %u", wn[j], kh1_gsmem_sb_why[j] - w0[j]);
+                                w0[j] = kh1_gsmem_sb_why[j];
+                            }
+                            vlog("kh1-vita: blocks stored from a source, by reader:%s\n", wb);
+                        }
+                        { /* stage 4 finish: the GPU thread's target uploads straight from a noted block's source */
+                            extern volatile u32 kh1_vita_pendsrc_n, kh1_vita_pendsrc_checked, kh1_vita_pendsrc_bad;
+                            static u32 s0, s1, s2;
+                            u32 n = kh1_vita_pendsrc_n, c = kh1_vita_pendsrc_checked, b = kh1_vita_pendsrc_bad;
+                            vlog("kh1-vita: pendsrc=%d: %u blocks into targets from their source; check: %u blocks, %u differ\n",
+                                 kh1_gsmem_pendsrc, n - s0, c - s1, b - s2);
+                            s0 = n;
+                            s1 = c;
+                            s2 = b;
+                        }
                         lb0 = kh1_gsmem_lz_blocks;
                         lc0 = kh1_gsmem_lz_copied;
                         lf0 = kh1_gsmem_lz_flushes;
@@ -2176,6 +2202,18 @@ static int watchdog(SceSize args, void *argp) {
                 c0 = kh1_dma_p2ref_checked;
                 b0 = kh1_dma_p2ref_bad;
             }
+            { /* stage 4 finish: PATH2's pixels still copied into the worker's ring, by their block's kind (dmawalk.h) */
+                static u32 c0[KH1_P2_KINDS], a0;
+                u32 j, d[KH1_P2_KINDS];
+                for (j = 0; j < KH1_P2_KINDS; j++) {
+                    d[j] = (kh1_dma_p2cp_qw[j] - c0[j]) >> 6;
+                    c0[j] = kh1_dma_p2cp_qw[j];
+                }
+                vlog("kh1-vita: path2 pixels: %u KiB, copied: ref-tag image %u KiB, ref-tag elsewhere %u, cnt-tag image %u, "
+                     "cnt-tag elsewhere %u, natgrid's recording %u, short runs %u\n", (kh1_dma_p2px_qw - a0) >> 6, d[0], d[1],
+                     d[2], d[3], d[4], d[5]);
+                a0 = kh1_dma_p2px_qw;
+            }
             { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind, then the other VIF1 and GIF sends by sender */
                 static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
                                                               "grid P3", "other VIF1", "GIF", "VIF0" };
@@ -2423,6 +2461,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
+    else if (strcmp(line, "pendsrc") == 0) kh1_gsmem_pendsrc = atoi(v); /* stage 4 finish (gsmem.c, vitagl.c) */
     else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);

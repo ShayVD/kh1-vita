@@ -76,7 +76,14 @@ static void lz_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h);
 static u16 sb_of[16384];
 /* stage 4 part 2: snapsrc 1 and 3 are on (3 also leaves the large uploads' blocks noted at the frame copy, as 0.0.983) */
 #define SNAPSRC_ON (kh1_gsmem_snapsrc == 1 || kh1_gsmem_snapsrc == 3)
+extern int kh1_gsmem_pendsrc;
 static void sb_put(u32 b);
+/* stage 4 finish: the blocks stored from a source (sb_put) by the reader that wanted them (gsmem.h KH1_SBW_*: the
+ * public call last entered, set at its start) */
+enum { SBW_OTHER, SBW_PIXEL, SBW_RECT, SBW_COPY, SBW_UPLOAD, SBW_CLUT, SBW_TEX, SBW_SIG, SBW_TAKE, SBW_FORGET, SBW_SPRITE,
+       SBW_DRAW, SBW_BIND };
+u32 kh1_gsmem_sb_why[16];
+static u32 sb_why;
 static u16 clut[512];
 /* session 147c: the kept entries (clut_kept) the last load wrote into the CLUT buffer and how (CPSM, 8-bit, CSA): a
  * load that finds the same entries kept and loads them the same way would store what the buffer already holds */
@@ -305,6 +312,7 @@ static u32 read_at(u32 psm, u32 a) { return at_in(vm, psm, a); }
 
 static u32 blk_of(u32 psm, u32 a);
 u32 kh1_gsmem_read_pixel(u32 psm, u32 bp, u32 bw, u32 x, u32 y) {
+    sb_why = SBW_PIXEL;
     u32 a = kh1_gsmem_addr(psm, bp, bw, x, y);
     if (lz_n && a != ~0u) lz_block(blk_of(psm, a));
     return read_at(psm, a);
@@ -466,18 +474,21 @@ static int rect_in(const u8 *m, int slot, u32 *cx, u32 *ry, u32 psm, u32 bp, u32
 }
 
 int kh1_gsmem_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride) {
+    sb_why = SBW_RECT;
     static u32 cx[2048], ry[2048];
     if (lz_n) lz_rect(psm, bp, bw, x0, y0, w, h);
     return rect_in(vm, SPLIT_RECT, cx, ry, psm, bp, bw, x0, y0, w, h, out, stride);
 }
 
 void kh1_gsmem_read_block(u32 b, u32 *out) {
+    sb_why = SBW_RECT;
     u32 i;
     LZ_BLOCK(b);
     for (i = 0; i < 64; i++) out[i] = ld32((b & 0x3FFF) * 64 + i);
 }
 
 void kh1_gsmem_write_pixel(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 v) {
+    sb_why = SBW_PIXEL;
     if (lz_n) lz_all();
     seq++;
     useq++;
@@ -507,6 +518,7 @@ void (*kh1_gsmem_xfer_hook)(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_h
 void (*kh1_gsmem_clut_hook)(u32 lo, u32 hi);
 
 void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi) {
+    sb_why = SBW_COPY;
     u32 dpsm = bb_hi >> 24 & 63, dbp = bb_hi & 0x3FFF, dbw = bb_hi >> 16 & 63;
     u32 dx = pos_hi & 2047, dy = pos_hi >> 16 & 2047, w = reg_lo & 0xFFF, h = reg_hi & 0xFFF;
     KH1GsUpload *l = nlog < LOG ? &log_[nlog] : 0;
@@ -735,6 +747,7 @@ int kh1_gsmem_trust_quiet_at(u32 frame, u32 *was, u32 *since) {
     return frame - *since >= 60;
 }
 int kh1_gsmem_image_same(const void *src, u32 bytes) {
+    sb_why = SBW_UPLOAD;
     u32 p, bits, k, newer = 0, kept;
     int trusted = 0;
     if (!trx.active || trx.key < 0 || trx.ai || trx.nacc || flat_raw) return 0;
@@ -1714,6 +1727,7 @@ void kh1_gsmem_sbwhy_report(void) {
 static void sb_put(u32 b) {
     u32 i = sb_of[b] - 1u, x = sb_xy[b] & 0xFFFF, y = sb_xy[b] >> 16, t0 = 0;
     SBW_NOTE();
+    kh1_gsmem_sb_why[sb_why]++;
     sb_of[b] = 0;
     sbd[i].own--;
     if (sbd[i].chk) return;
@@ -1765,6 +1779,8 @@ static int sb_ok(const void *src, u32 bytes) {
 /* the binding of (src, bytes) over the rectangle sb_up names; chk: the check mode's (the upload already stored) */
 static void sb_bind(const void *src, u32 bytes, int chk) {
     u32 lg = kb_lg(sb_up.psm), bw = blk_w(sb_up.psm), bh = blk_h(sb_up.psm), bx, by, i, moved = 0;
+    u32 why = sb_why;
+    sb_why = SBW_BIND;
     if (lz_n + sb_up.w / bw * (sb_up.h / bh) > 16384) {
         if (SNAPSRC_ON) lz_compact(sb_up.w / bw * (sb_up.h / bh));
         else lz_all();
@@ -1805,6 +1821,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
         }
     marks += moved;
     if (!chk) sbd[i].bver = ver_now++; /* (every later store leaves a newer version: sb_valid) */
+    sb_why = why;
     kh1_gsmem_src_binds++;
     kh1_gsmem_src_blocks += sbd[i].n;
 }
@@ -1857,6 +1874,7 @@ static int sb_valid(u32 i, const u32 *at) {
 /* gsmem.h: texsrc=1, the upload in progress (its IMAGE data whole at src, bytes long, the game's own memory) bound to
  * its source: 1 when done so (nothing to store), 0 to upload it as before */
 int kh1_gsmem_image_src(const void *src, u32 bytes) {
+    sb_why = SBW_UPLOAD;
     u32 k;
     if (kh1_gsmem_texsrc != 1 || !sb_ok(src, bytes)) return 0;
     sb_up.psm = trx.psm; sb_up.bp = trx.bp; sb_up.bw = trx.bw;
@@ -1982,6 +2000,7 @@ int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
  * since (the source is read only while every block still waits in it: the frame it was bound in, gifref's rule), or
  * when the source's sample is not the binding's */
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out) {
+    sb_why = SBW_SIG;
     int view, i = sb_tex(lo, hi, &view);
     u32 n, j;
     const u8 *s;
@@ -2239,6 +2258,7 @@ static void trx_bulk24(const u32 *w, u32 n) {
 }
 
 void kh1_gsmem_image(const u32 *w, u32 n) {
+    sb_why = SBW_UPLOAD;
     u32 i, b;
     if (!trx.active) { st.extra += (n + 3) / 4; return; } /* qwords (a HWREG write: one) */
     if (lz_n) { /* 2026-11-07: the stores land on the bytes their blocks hold */
@@ -2354,6 +2374,7 @@ static const u32 *clut_keep(const u32 *v, u32 n) {
 }
 
 void kh1_gsmem_tex0(u32 lo, u32 hi) {
+    sb_why = SBW_CLUT;
     u32 psm = lo >> 20 & 63, cbp = hi >> 5 & 0x3FFF, cpsm = cpsm_of(hi), csm = hi >> 23 & 1;
     u32 csa = hi >> 24 & 31, cld = hi >> 29 & 7, e, p, v, how;
     if (!indexed(psm)) return;
@@ -2450,6 +2471,7 @@ static u32 texel_rgba(u32 psm, u32 tbp, u32 tbw, u32 cpsm, u32 csa, u32 x, u32 y
  * for a 4-bit one.  Returns the count, or 0 for a PSM that is not indexed or a CLUT the model does not
  * have. */
 int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
+    sb_why = SBW_CLUT;
     /* session 147c: the last answer kept, with the CLUT buffer's version (clut_ver: a load that stored) and how it
      * was asked (CT32 ignores TEXA): the title menu's glyphs ask for the same palette ~60 times a frame */
     static u32 memo[256], memo_how = ~0u, memo_ver, memo_ta, memo_tb, memo_id;
@@ -2503,6 +2525,7 @@ static int tex_ok(u32 lo, u32 hi) {
 }
 
 int kh1_gsmem_read_tex(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
+    sb_why = SBW_TEX;
     u32 tbp = lo & 0x3FFF, tbw = lo >> 14 & 63, psm = lo >> 20 & 63, tw = lo >> 26 & 15;
     u32 th = (lo >> 30 | hi << 2) & 15, cpsm = cpsm_of(hi), csa = hi >> 24 & 31, w, h, x, y;
     if (!known(psm) || tw > 10 || th > 10) { st.unsupported++; return -1; }
@@ -2746,6 +2769,7 @@ static u32 tex_seen(u32 lo, u32 hi, u32 *seen) {
 }
 
 u32 kh1_gsmem_tex_raw(u32 lo, u32 hi, u32 *out, u32 max) {
+    sb_why = SBW_SIG;
     u32 seen[512 / 32], p, n, i;
     const u16 *b = tex_blocks(lo, hi, &n);
     if (b) { /* 2026-11-03: a texture over few blocks keeps those blocks' words, in its list's order */
@@ -2771,6 +2795,7 @@ u32 kh1_gsmem_tex_raw(u32 lo, u32 hi, u32 *out, u32 max) {
 /* 2026-11-03: 1 when the pages hold the n words kh1_gsmem_tex_raw gave (texcache.h's KH1TexRawSame), compared where
  * they lie, a page at a time */
 int kh1_gsmem_tex_raw_same(u32 lo, u32 hi, const u32 *raw, u32 n) {
+    sb_why = SBW_SIG;
     u32 seen[512 / 32], p, k, i;
     const u16 *b = tex_blocks(lo, hi, &k);
     if (b) {
@@ -2821,6 +2846,7 @@ static void sig_src_note(u32 lo, u32 hi, u32 k) {
            sbd[i].y0, sbd[i].w, sbd[i].h, sbd[i].own, sbd[i].n, sbd[i].tag);
 }
 int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
+    sb_why = SBW_SIG;
     u32 n, i, k, a = 0x6A09E667u, c = 0xBB67AE85u, h[4];
     const u16 *b = tex_blocks(lo, hi, &n);
     if (!b) {
@@ -2990,7 +3016,7 @@ static void lz_keep_src(void) {
             sb_put(b);
             continue;
         }
-        if (sbd[j].tag && kh1_gsmem_snapsrc == 1) {
+        if (sbd[j].tag && kh1_gsmem_snapsrc == 1 && !kh1_gsmem_pendsrc) {
             /* a large upload's block (gsimage.c's kept copy, ldsrc): stored here, on the worker.  Noted (snapsrc=3,
              * 0.0.983), the Dive's slot capture upload went to the GPU thread's target uploads (pend_write) as 3.6 M
              * decodes a run, +8.4 s on the thread the frame waits for, the run ~2 % slower on the Vita */
@@ -3032,6 +3058,7 @@ static void snp_check_after(void) {
 }
 
 int kh1_gsmem_snap_take(void) {
+    sb_why = SBW_TAKE;
     u32 p, n = 0, i, b, st;
     if (!snap_vm) {
         if (!(snap_vm = (u8 *)malloc(VM_BYTES))) return -1;
@@ -3091,6 +3118,7 @@ int kh1_gsmem_snap_take(void) {
 /* gsmem.h: the bindings whose source lies in [src, src + bytes) given up: their waiting blocks stored from it, the
  * bindings no longer found; with free_it the buffer is freed once no copy's note can point into it */
 void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
+    sb_why = SBW_FORGET;
     const u8 *a = (const u8 *)src;
     u32 i;
     for (i = 0; i < SB_N; i++)
@@ -3124,6 +3152,19 @@ int kh1_gsmem_snap_same(void) {
     return memcmp(snap_seq, page_seq, sizeof snap_seq) == 0;
 }
 
+/* stage 4 finish (config pendsrc=, host KH1_HOST_PENDSRC; 1 the default): a reader of the copy that takes a CT32 block's
+ * pixels in rows (the GPU thread's uploads into targets, vitagl.c / gxm.c pend_write) reads a block the copy only noted
+ * straight from its source: its top left pixel's word and the source's row stride in words, or 0 when block b is not
+ * a CT32 block noted from its source (then the copy's bytes, as before).  The note stays (another reader may decode it).
+ * With pendsrc the take notes the large uploads' blocks (ldsrc) instead of storing them (lz_keep_src).  2: check mode,
+ * the reader compares what it wrote from the source with the block decoded into the copy */
+int kh1_gsmem_pendsrc = 1;
+const u32 *kh1_gsmem_snap_src32(u32 b, u32 *stride_words) {
+    b &= 16383;
+    if (!snp_n || !snp_src[b] || snp_psm[b] != KH1_PSMCT32) return 0;
+    *stride_words = snp_st[b] / 4u;
+    return (const u32 *)(const void *)snp_src[b];
+}
 void kh1_gsmem_snap_read_block(u32 b, u32 *out) {
     SNP_BLOCK(b);
     memcpy(out, snap_vm + (b & 0x3FFF) * 256, 256);
@@ -3261,6 +3302,7 @@ static int draw_into(u32 fbp, u32 bw, u32 psm, u32 cols, u32 h, u32 mask) {
 }
 
 void kh1_gsmem_draw(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 sc_lo, u32 sc_hi, u32 test_lo) {
+    sb_why = SBW_DRAW;
     u32 bw = frame_lo >> 16 & 63, psm = frame_lo >> 24 & 63, h = (sc_hi >> 16 & 0x7FF) + 1;
     u32 cols = ((sc_lo >> 16 & 0x7FF) >> 6) + 1, mask, k;
     int t;
@@ -3294,6 +3336,7 @@ void kh1_gsmem_draw(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 sc
 }
 
 void kh1_gsmem_draw_n(u32 frame_lo, u32 frame_hi, u32 zbuf_lo, u32 zbuf_hi, u32 sc_lo, u32 sc_hi, u32 test_lo, u32 n) {
+    sb_why = SBW_DRAW;
     u32 k;
     if (!n) return;
     kh1_gsmem_draw(frame_lo, frame_hi, zbuf_lo, zbuf_hi, sc_lo, sc_hi, test_lo);
@@ -3369,6 +3412,7 @@ static void spr_lz(const KH1GsSprite *s, s32 px0, s32 px1, s32 py0, s32 py1, int
 }
 static int sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_sprite(const KH1GsSprite *s) {
+    sb_why = SBW_SPRITE;
     if (lz_n && !spr_lz_on()) lz_all(); /* 2026-11-07: the sprite reads and stores bytes (stage 4 part 2: spr_lz) */
     return sprite_in(s);
 }
@@ -3537,6 +3581,7 @@ static int atst(u32 m, u32 a, u32 ref) {
 
 static int flat_sprite_in(const KH1GsSprite *s);
 int kh1_gsmem_flat_sprite(const KH1GsSprite *s) {
+    sb_why = SBW_SPRITE;
     if (lz_n && !spr_lz_on()) lz_all(); /* (stage 4 part 2: else its rectangles' waiting blocks, spr_lz) */
     return flat_sprite_in(s);
 }

@@ -145,7 +145,7 @@ int main(void) {
         static const int modes[5][2] = { { 1, 1 }, { 0, 1 }, { 1, 2 }, { 1, 0 }, { 1, 1 } };
         extern int kh1_gs_ldsrc;
         extern u32 kh1_gs_ld_src, kh1_gs_ld_drops;
-        u32 it, r, rs = 147, bad = 0, sbad = 0, m, ld0 = kh1_gs_ld_src, dr0 = kh1_gs_ld_drops;
+        u32 it, r, rs = 147, bad = 0, sbad = 0, m, ld0 = kh1_gs_ld_src, dr0 = kh1_gs_ld_drops, nsrc = 0, srcbad = 0;
         CHECK("the queue starts", kh1_gsq_start(1u << 20) == 0);
         for (r = 0; r < 12; r++)
             for (x = 0; x < 0x10000; x++) src[r][x] = (u8)(pat(x, r, 0x147) >> 3);
@@ -167,7 +167,24 @@ int main(void) {
                 if (it % 7 == 0 || k == 2) {
                     u32 snap = it % 2;
                     kh1_gsq_sync();
-                    if (snap) kh1_gsmem_snap_take(); /* (the frame copy first: its notes, then GS memory's reads) */
+                    if (snap) { /* (the frame copy first: its notes, then GS memory's reads) */
+                        kh1_gsmem_snap_take();
+                        for (y = 0; y < 128; y += 8) /* stage 4 finish (pendsrc): a noted block read from its source */
+                            for (x = 0; x < 128; x += 8) {
+                                u32 sw, b = kh1_gsmem_addr(KH1_PSMCT32, bp, 2, x, y) >> 6, ly, lx;
+                                const u32 *sp = kh1_gsmem_snap_src32(b, &sw);
+                                if (!sp) continue;
+                                nsrc++;
+                                for (ly = 0; ly < 8; ly++)
+                                    for (lx = 0; lx < 8; lx++) {
+                                        u32 o = ((y + ly) * 128 + x + lx) * 4;
+                                        u32 v = src[r][o] | src[r][o + 1] << 8 | src[r][o + 2] << 16 | (u32)src[r][o + 3] << 24;
+                                        if (k == 2 && o <= ((rs >> 4) & 0xFFFF) && ((rs >> 4) & 0xFFFF) < o + 4)
+                                            v ^= 0x10u << ((rs >> 4) & 3) * 8;
+                                        srcbad += sp[ly * sw + lx] != v;
+                                    }
+                            }
+                    }
                     for (y = 0; y < 128; y += 3) {
                         if (snap) kh1_gsmem_snap_read_rect(KH1_PSMCT32, bp, 2, 0, y, 128, 1, row, 128);
                         for (x = 0; x < 128; x += 1) {
@@ -184,11 +201,13 @@ int main(void) {
         kh1_gsq_sync();
         CHECK("the large uploads on the worker: GS memory as the bytes loaded", bad == 0);
         CHECK("the large uploads on the worker: the frame copy as the bytes loaded", sbad == 0);
+        CHECK("pendsrc: the frame copy's notes read from their source as loaded", nsrc > 50 && srcbad == 0);
         CHECK("ldsrc: large uploads bound to their kept copy", kh1_gs_ld_src - ld0 > 100);
         CHECK("ldsrc: kept copies replaced, not overwritten", kh1_gs_ld_drops - dr0 > 20);
         CHECK("ldsrc: replaced copies freed", kh1_gsmem_src_freed > 20);
-        printf("gsimage_test: ldsrc: %u large uploads bound, %u copies replaced, %u freed, %u frame copy notes decoded\n",
-               kh1_gs_ld_src - ld0, kh1_gs_ld_drops - dr0, kh1_gsmem_src_freed, kh1_gsmem_snp_put);
+        printf("gsimage_test: ldsrc: %u large uploads bound, %u copies replaced, %u freed, %u frame copy notes decoded, %u "
+               "noted blocks read from their source\n", kh1_gs_ld_src - ld0, kh1_gs_ld_drops - dr0, kh1_gsmem_src_freed,
+               kh1_gsmem_snp_put, nsrc);
     }
 
     /* stage 4 finish (gsimage.c ldtrust): a 64 KiB upload again and again, a frame each, its source taken as the same by

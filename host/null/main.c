@@ -113,6 +113,7 @@
 #include "platform/texcache.h"
 #include "common.h"
 #include "dmawalk.h" /* 2026-11-09: the walk by kind (host_clock_report) */
+#include "gsmem.h"   /* stage 4 finish: KH1_SBW_NAMES (host_clock_report) */
 const KH1TexCache *kh1_pipes_texcache_if(void);
 #include <time.h>
 extern u32 (*kh1_vu1_clock)(void);
@@ -316,6 +317,13 @@ static void host_clock_report(void) {
                        "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n, kh1_dma_gifref_qw >> 6,
                        kh1_dma_gifref_checked, kh1_dma_gifref_bad);
             }
+            { /* stage 4 finish: PATH2's pixels still copied, by their block's kind (dmawalk.h KH1_P2_*) */
+                printf("kh1-host: path2 pixels: %u K qwords, copied: ref-tag image %u K, ref-tag elsewhere %u K, cnt-tag image %u "
+                       "K, cnt-tag elsewhere %u K, natgrid's recording %u K, short runs %u K\n", kh1_dma_p2px_qw >> 10,
+                       kh1_dma_p2cp_qw[KH1_P2_REF_IMG] >> 10, kh1_dma_p2cp_qw[KH1_P2_REF_OUT] >> 10,
+                       kh1_dma_p2cp_qw[KH1_P2_CNT_IMG] >> 10, kh1_dma_p2cp_qw[KH1_P2_CNT_OUT] >> 10,
+                       kh1_dma_p2cp_qw[KH1_P2_NGREC] >> 10, kh1_dma_p2cp_qw[KH1_P2_SHORT] >> 10);
+            }
             { /* stage 6: p2ref */
                 extern int kh1_dma_p2ref;
                 extern u32 kh1_dma_p2ref_n, kh1_dma_p2ref_qw, kh1_dma_p2ref_checked, kh1_dma_p2ref_bad;
@@ -478,6 +486,21 @@ static void host_clock_report(void) {
                kh1_gsq_us_busy / 1000, kh1_dma_img_qw,
                kh1_dma_img_us / 1000, kh1_dma_img_src_us / 1000, kh1_dma_img_kb_us / 1000, kh1_dma_img_same_us / 1000,
                kh1_pipes_tex_us / 1000, kh1_pipes_clut_us / 1000, kh1_gsmem_src_put_us / 1000);
+    }
+    { /* stage 4 finish: blocks stored from a source by the reader that wanted them (gsmem.h KH1_SBW_*) */
+        static const char *const wn[] = KH1_SBW_NAMES;
+        char b[512];
+        int o = 0, j;
+        for (j = 0; j < KH1_SBW_KINDS; j++) o += sprintf(b + o, " %s %u", wn[j], kh1_gsmem_sb_why[j]);
+        printf("kh1-host: blocks stored from a source, by reader:%s\n", b);
+    }
+    { /* stage 4 finish: the stand-in GPU's target uploads from a noted block's source (gxm.c pend_src; gxmcheck only) */
+        extern volatile u32 kh1_vita_pendsrc_n __attribute__((weak)), kh1_vita_pendsrc_checked __attribute__((weak)),
+            kh1_vita_pendsrc_bad __attribute__((weak));
+        extern int kh1_gsmem_pendsrc;
+        if (&kh1_vita_pendsrc_n)
+            printf("kh1-host: pendsrc=%d: %u blocks into targets from their source; check: %u blocks, %u differ\n",
+                   kh1_gsmem_pendsrc, kh1_vita_pendsrc_n, kh1_vita_pendsrc_checked, kh1_vita_pendsrc_bad);
     }
     { /* stage 4 finish: large uploads taken as unchanged by their sample (gsimage.c ldtrust) */
         extern int kh1_gs_ldtrust;
