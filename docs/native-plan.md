@@ -3417,8 +3417,10 @@ the copy.
   **identical at every hashed frame**: 62 in the Dive to frame 3,099, 52 in Traverse Town (shop_en.txt) to 2,599, with
   `natvb13=2` and again with `natvb13=0` on the merged code. All these runs stop at the next hashed frame (3,199 / 2,699)
   with a segfault in gxm_mock.c's `vertex()` (a vertex attribute read past its stream), at the same place whichever p2ref
-  and natvb13: a stand-in bug that `p2ref=0` reaches with none of p2ref's code running, so not this stage's. The hashes
-  past it (`KH1_HOST_GXM_START=3300` / `2800`, every 250th frame, to 6,600 / 9,600) are still running: see the PR.
+  and natvb13: a stand-in bug that `p2ref=0` reaches with none of p2ref's code running, so not this stage's. Starting the
+  hashes later does not get past it (`KH1_HOST_GXM_START=3300` / `2800`, every 250th frame: the same fault at the first
+  frame rasterised, 3,499 / 2,999), so the host pictures stop there until the stand-in is fixed; past those frames the
+  check modes above (p2ref's hashes of every run, texsrc's decode compare) and the Vita3K captures are the evidence.
 - **Vita hardware: not run yet** (the game-thread before / after numbers wait for a free Vita: p2ref 0 / 1 alternated,
   dive_en.txt to 11,600 and the Traverse Town shop).
 
