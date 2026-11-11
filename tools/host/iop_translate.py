@@ -409,42 +409,67 @@ def emit_op(i: Ins, fn_of, out):
         if i.rs == 0:
             setr(i.rt, "0")
     elif k in ("lb", "lh", "lw", "lbu", "lhu"):
-        ex = {"lb": "(u32)(s32)(s8)rd8(%s, %s)", "lh": "(u32)(s32)(s16)rd16(%s, %s)", "lw": "rd32(%s, %s)",
-              "lbu": "rd8(%s, %s)", "lhu": "rd16(%s, %s)"}[k] % ("%s + %s" % (rs, imm), pc)
+        ex = {"lb": "(u32)(s32)(s8)RD8(%s, %s)", "lh": "(u32)(s32)(s16)RD16(%s, %s)", "lw": "RD32(%s, %s)",
+              "lbu": "RD8(%s, %s)", "lhu": "RD16(%s, %s)"}[k] % ("%s + %s" % (rs, imm), pc)
         if i.rt:
             out.append("r%d = %s;" % (i.rt, ex))
         else:
             out.append("(void)%s;" % ex)
     elif k in ("lwl", "lwr"):
-        out.append("{ u32 ad_ = %s + %s, sh_ = (ad_ & 3) * 8, w_ = rd32(ad_, %s); " % (rs, imm, pc)
+        out.append("{ u32 ad_ = %s + %s, sh_ = (ad_ & 3) * 8, w_ = RD32(ad_, %s); " % (rs, imm, pc)
                    + ("%s;" % ("r%d = (r%d & (0x00FFFFFFu >> sh_)) | (w_ << (24 - sh_))" % (i.rt, i.rt) if k == "lwl"
                                else "r%d = (r%d & (0xFFFFFF00u << (24 - sh_))) | (w_ >> sh_)" % (i.rt, i.rt))
                       if i.rt else "(void)w_;") + " }")
     elif k in ("sb", "sh", "sw"):
-        out.append("wr%s(%s + %s, %s, %s);" % ({"sb": "8", "sh": "16", "sw": "32"}[k], rs, imm, rt, pc))
+        out.append("WR%s(%s + %s, %s, %s);" % ({"sb": "8", "sh": "16", "sw": "32"}[k], rs, imm, rt, pc))
     elif k == "swl":
-        out.append("{ u32 ad_ = %s + %s, sh_ = (ad_ & 3) * 8, w_ = rd32(ad_, %s); "
-                   "wr32(ad_, (w_ & (0xFFFFFF00u << sh_)) | (%s >> (24 - sh_)), %s); }" % (rs, imm, pc, rt, pc))
+        out.append("{ u32 ad_ = %s + %s, sh_ = (ad_ & 3) * 8, w_ = RD32(ad_, %s); "
+                   "WR32(ad_, (w_ & (0xFFFFFF00u << sh_)) | (%s >> (24 - sh_)), %s); }" % (rs, imm, pc, rt, pc))
     elif k == "swr":
-        out.append("{ u32 ad_ = %s + %s, sh_ = (ad_ & 3) * 8, w_ = rd32(ad_, %s); "
-                   "wr32(ad_, (w_ & (0x00FFFFFFu >> (24 - sh_))) | (%s << sh_), %s); }" % (rs, imm, pc, rt, pc))
+        out.append("{ u32 ad_ = %s + %s, sh_ = (ad_ & 3) * 8, w_ = RD32(ad_, %s); "
+                   "WR32(ad_, (w_ & (0x00FFFFFFu >> (24 - sh_))) | (%s << sh_), %s); }" % (rs, imm, pc, rt, pc))
     elif k in ("syscall", "break"):
         out.append("SPILL(); REC_FAULT(%s); return;" % pc)
     else:
         raise Unsupported("no C for %s at +0x%x" % (k, i.pc - BASE))
 
 
-def gen_func(f: Func, rec_idx, stub_idx, out):
-    regs = set()
-    hilo = False
+HI, LO = 32, 33  # hi / lo in a function's register sets
+
+
+def func_regs(f: Func):
+    """the registers a function's C keeps in locals (loads at entry, hands back at every SPILL), and those it writes"""
+    regs, wr = set(), set()
     for i in f.ins.values():
         regs |= i.reads | i.writes
+        wr |= i.writes
         if i.kind in ("mfhi", "mflo", "mthi", "mtlo", "mult", "multu", "div", "divu"):
-            hilo = True
+            regs |= {HI, LO}
+        if i.kind in ("mthi", "mult", "multu", "div", "divu"):
+            wr.add(HI)
+        if i.kind in ("mtlo", "mult", "multu", "div", "divu"):
+            wr.add(LO)
     if any(i.kind in ("jal", "jalr", "bltzal", "bgezal") for i in f.ins.values()):
         regs.add(31)
-    regs = sorted(regs)
-    name = "rec_%05x" % (f.start - BASE)
+        wr.add(31)
+    return regs, wr
+
+
+def reg_c(r):
+    return {HI: "hi", LO: "lo"}.get(r, "r%d" % r)
+
+
+def reg_ctx(r):
+    return {HI: "c->hi", LO: "c->lo"}.get(r, "c->r[%d]" % r)
+
+
+def gen_func(f: Func, rec_idx, stub_idx, out, narrow=None, stub_lib=None):
+    """narrow (2026-11-11): for each translated callee whose calls stay in translated C, (the registers it or its
+    callees keep, the ones they write): the fast pass (REC_SEL's second form) hands over and back only those"""
+    regs, _wr = func_regs(f)
+    hilo = HI in regs
+    regs = sorted(r for r in regs if r < 32)
+    name = "REC_FN(%05x)" % (f.start - BASE)
     out.append("static void %s(IopCtx *c) {" % name)
     if regs:
         out.append("    u32 %s;" % ", ".join("r%d = c->r[%d]" % (r, r) for r in regs))
@@ -477,8 +502,25 @@ def gen_func(f: Func, rec_idx, stub_idx, out):
         """a call to t (jal, or a j to another function)"""
         if t in stub_idx:
             s = "n_++; SPILL(); c->pc = 0x%x; REC_IMPORT(%d); RELOAD();" % (t, stub_idx[t])  # the stub's jr ra counts one, as in run()
+            if narrow is not None and stub_lib and stub_lib.get(t, ("", 0))[0] == "libsd":
+                # 2026-11-11: the fast pass calls the SPU2 model as hle() does (its six arguments: a0-a3 and two
+                # words on the stack), with no hand-over: libsd's answers touch no register but v0
+                mine = set(regs)
+                rv = lambda r: reg_c(r) if r in mine else reg_ctx(r)
+                fast = "n_++; { u32 a_[6]; a_[0] = %s; a_[1] = %s; a_[2] = %s; a_[3] = %s; " \
+                       "a_[4] = RD32(%s + 16u, 0); a_[5] = RD32(%s + 20u, 0); %s = kh1_sd_call(%d, a_); }" \
+                       % (rv(4), rv(5), rv(6), rv(7), rv(29), rv(29), rv(2), stub_lib[t][1])
+                s = "REC_SEL(%s, %s)" % (s, fast)
         elif t in rec_idx:
-            s = "SPILL(); rec_%05x(c); RELOAD();" % (t - BASE)
+            call = "REC_FN(%05x)(c);" % (t - BASE)
+            s = "SPILL(); %s RELOAD();" % call
+            if not tail and narrow is not None and t in narrow:
+                mine = set(regs) | ({HI, LO} if hilo else set())
+                rd, wr = narrow[t]
+                sp = " ".join("%s = %s;" % (reg_ctx(r), reg_c(r)) for r in sorted(mine & rd))
+                rl = " ".join("%s = %s;" % (reg_c(r), reg_ctx(r)) for r in sorted(mine & wr))
+                s = "REC_SEL(SPILL(), do { %s kh1_iop_insns += n_; n_ = 0; } while (0)); %s REC_SEL(RELOAD(), do { %s } while (0));" \
+                    % (sp, call, rl)
         else:
             s = "SPILL(); rec_interp(c, 0x%x); RELOAD();" % t
         if not tail:
@@ -639,26 +681,69 @@ def main():
         funcs[bad[0]].why = bad[1]
         rec.remove(bad[0])
 
-    out = ["/* Generated by tools/host/iop_translate.py from the user's own LIBSSL.IRX: never commit (out/gen/). */",
+    # 2026-11-11: each translated function's registers through its calls.  One whose calls all stay in translated C
+    # (no import, no interpreter, no call through a register or a jump table's way out, no syscall) is "closed": its
+    # callers hand it only the registers it and its callees keep in locals (each hands all of those back at its
+    # return), and take back only the ones they write.  The rest get the whole SPILL / RELOAD.
+    ALL = set(range(1, 34))
+    rec_set = set(rec)
+    used, wrt, closed = {}, {}, {}
+    for s in rec:
+        f = funcs[s]
+        used[s], wrt[s] = func_regs(f)
+        opaque = bool(f.imports) or any(t not in rec_set for t in f.calls) or \
+            any(i.kind in ("jalr", "syscall", "break") for i in f.ins.values()) or \
+            any(i.kind == "jr" and i.rs != 31 for i in f.ins.values())
+        closed[s] = not opaque
+    changed = True
+    while changed:
+        changed = False
+        for s in rec:
+            if not closed[s]:
+                continue
+            for t in funcs[s].calls:
+                if not closed[t]:
+                    closed[s] = False
+                    changed = True
+                    break
+                nu, nw = used[s] | used[t], wrt[s] | wrt[t]
+                if nu != used[s] or nw != wrt[s]:
+                    used[s], wrt[s] = nu, nw
+                    changed = True
+    narrow = {s: (used[s] & ALL, wrt[s] & ALL) for s in rec if closed[s]}
+    bodies = []
+    for s in rec:
+        o = []
+        gen_func(funcs[s], rec_idx, stub_idx, o, narrow, stubs)
+        bodies.append(o)
+
+    out = ["/* Generated by tools/host/iop_translate.py from the user's own LIBSSL.IRX: never commit (out/gen/).",
+           " * host/port/iop.c includes it twice (2026-11-11): the functions are named through REC_FN, read and write",
+           " * memory through RD32 ... WR8 and pick a call's hand-over through REC_SEL(the whole, the narrow), so the",
+           " * first pass is the checked driver (config.txt iopmem=0) and the second the fast one. */",
+           "#ifndef REC_PASS2",
            "#define REC_TEXT_OFF 0x%xu" % (text - BASE), "#define REC_TEXT_SIZE 0x%xu" % size,
            "#define REC_HASH 0x%08xu" % h, "#define REC_N %d" % len(rec), "#define REC_NSTUBS %d" % len(stub_list),
-           "static const u32 rec_stub_addr[REC_NSTUBS + 1] = { %s0 };" % "".join("0x%xu, " % t for t in stub_list)]
+           "#define REC_HAVE_FAST 1",
+           "static const u32 rec_stub_addr[REC_NSTUBS + 1] = { %s0 };" % "".join("0x%xu, " % t for t in stub_list),
+           "#define REC_HAVE_CB 1 /* 1: a callback from the data's tables (iop.c's iopcb= switch) */",
+           "static const u8 rec_cb[REC_N + 1] = { %s0 };" % "".join("%d, " % (s in extra) for s in rec),
+           "static const u32 rec_addr[REC_N + 1] = { %s0 };" % "".join("0x%xu, " % s for s in rec),
+           "#endif"]
     for s in rec:
-        out.append("static void rec_%05x(IopCtx *c);" % (s - BASE))
+        out.append("static void REC_FN(%05x)(IopCtx *c);" % (s - BASE))
     for b in bodies:
         out.extend(b)
     out.append("#undef SPILL\n#undef RELOAD")
-    out.append("static const struct { u32 addr; void (*fn)(IopCtx *c); } rec_table[REC_N + 1] = {")
+    out.append("static void (*const REC_FN(table)[REC_N + 1])(IopCtx *c) = {")
     for s in rec:
-        out.append("    { 0x%xu, rec_%05x }," % (s, s - BASE))
-    out.append("    { 0, 0 } };")
-    out.append("#define REC_HAVE_CB 1 /* 1: a callback from the data's tables (iop.c's iopcb= switch) */")
-    out.append("static const u8 rec_cb[REC_N + 1] = { %s0 };" % "".join("%d, " % (s in extra) for s in rec))
+        out.append("    REC_FN(%05x)," % (s - BASE))
+    out.append("    0 };")
     with open(a.out, "w") as fo:
         fo.write("\n".join(out) + "\n")
     left = [f for f in funcs.values() if f.why]
-    print("iop_translate: %d of %d driver functions as C (%d left to the interpreter: %d can block)"
-          % (len(rec), len(funcs), len(left), sum(1 for f in left if f.blocks)))
+    print("iop_translate: %d of %d driver functions as C (%d left to the interpreter: %d can block); %d closed"
+          % (len(rec), len(funcs), len(left), sum(1 for f in left if f.blocks), len(narrow)))
     if a.stats:
         for f in sorted(left, key=lambda f: f.start):
             print("  +0x%05x %s" % (f.start - BASE, f.why))

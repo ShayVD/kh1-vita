@@ -24,6 +24,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <stdarg.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -794,6 +795,35 @@ static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned in
     if (!g.vp->p->kh1 || !g.fp->p->kh1) return; /* the present's own pair: not interpreted */
     if (t != SCE_GXM_PRIMITIVE_TRIANGLES) { g.lost++; return; }
     msk = g.vp->ix16 ? 0xFFFFu : ~0u;
+    { /* 2026-11-11: the draw's first and last vertex probed (a byte each, through a pipe: EFAULT, not a fault, when
+       * unmapped), so a draw indexing past its stream is a line and a skipped draw instead of a SIGSEGV in vertex();
+       * KH1_HOST_GXM_DIAG=1 prints every rasterised draw's reach (indices, stride, stream / indices vs natvb's memory) */
+        extern u8 *kh1_natvb_mem;
+        extern u32 kh1_natvb_bytes;
+        static int pfd[2] = { -1, -1 };
+        u32 mx = 0, mn = ~0u, q, v;
+        const u8 *lo, *hi;
+        char b;
+        int ok1, ok2;
+        for (q = 0; q < n; q++) {
+            v = ix32 ? idx32[q] & msk : idx[q];
+            if (v > mx) mx = v;
+            if (v < mn) mn = v;
+        }
+        if (pfd[0] < 0) pipe(pfd);
+        lo = g.stream + (size_t)mn * g.vp->stride;
+        hi = g.stream + (size_t)mx * g.vp->stride + g.vp->stride - 1;
+        ok1 = write(pfd[1], lo, 1) == 1; if (ok1) read(pfd[0], &b, 1);
+        ok2 = write(pfd[1], hi, 1) == 1; if (ok2) read(pfd[0], &b, 1);
+        if (!ok1 || !ok2 || getenv("KH1_HOST_GXM_DIAG")) {
+            printf("kh1-gxm-diag: frame %u draw %u: %s n %u ix32 %d ix16 %d idx %u..%u stride %u stream %p (natvb +%ld of %u) ix %p "
+                   "(natvb +%ld) ok %d %d vp '%.48s'\n", frame, g.draws, ok1 && ok2 ? "ok" : "OUT", n, ix32, g.vp->ix16, mn, mx,
+                   g.vp->stride, (const void *)g.stream, kh1_natvb_mem ? (long)(g.stream - kh1_natvb_mem) : -1L, kh1_natvb_bytes,
+                   ix, kh1_natvb_mem ? (long)((const u8 *)ix - kh1_natvb_mem) : -1L, ok1, ok2, g.vp->p->text);
+            fflush(NULL);
+            if (!ok1 || !ok2) { g.lost++; return; }
+        }
+    }
     g.c_draws++;
     g.c_verts += n;
     for (i = 0; i + 2 < n; i += 3) {

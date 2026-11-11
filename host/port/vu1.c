@@ -192,6 +192,8 @@ static void nc_owe(void) {
 int kh1_vu1_natone = 1;
 u32 kh1_vu1_bd_chains, kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[4], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp;
 u32 kh1_vu1_bd_us[3]; /* 2026-11-09 (tt-perf): kh1_vu1_bdraw's time: the staleness tests, the runs, the hand-off */
+int kh1_vu1_bd_pin = 1, kh1_vu1_bd_hashn = 8, kh1_vu1_bd_quiet = 60; /* 2026-11-11 (natonepin, vu1.h) */
+u32 kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip, kh1_vu1_bd_pinbad;
 #define MPG_SLOTS 8
 static struct { const u32 *w; u32 at, n, h; } mpg_s[MPG_SLOTS];
 static u32 mpg_hash(const u32 *w, u32 n) {
@@ -1736,6 +1738,8 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
 typedef struct {
     u32 addr, n, num;
     u32 id; /* 2026-11-09 (natbjoin): a new number each time the chain is kept (vu1.h kh1_vu1_bd_hand) */
+    u32 hok; /* 2026-11-11 (natonepin): full tests passed in a row since it was kept with these entries */
+    u32 vol; /* its words were found changed once (at this address): hashed every time */
     KH1NatVb *e[BD_MAX];
 } BdChain;
 static BdChain bd_tab[BD_SLOTS];
@@ -1801,6 +1805,8 @@ void kh1_vu1_bdraw_rec_end(void) {
         kh1_vu1_bd_kept++;
         return;
     }
+    if (c->addr != bd_raddr) c->vol = 0; /* (natonepin: another chain in the slot; the same one keeps its mark) */
+    c->hok = 0;
     c->addr = bd_raddr;
     c->n = bd_rpk;
     c->num = bd_rnum;
@@ -1809,12 +1815,32 @@ void kh1_vu1_bdraw_rec_end(void) {
     memcpy(c->e, bd_re, bd_rpk * sizeof bd_re[0]);
     kh1_vu1_bd_kept++;
 }
+/* 2026-11-11 (natonepin, vu1.h): 1 when the kept chain's words need not be hashed this time.  As natgrid.c's cells
+ * (natgridhash, 0.0.62): renderer B's model words are the game's loaded data, not written while no room changes and
+ * nothing is read from the disc; a chain hashed in turn, one frame in N, once its last N tests passed; one found
+ * changed (a model whose words move in place) hashed every time */
+unsigned long kh1_host_frame(void);
+extern u32 kh1_room_changes __attribute__((weak));        /* host/null/room.c */
+extern unsigned int kh1_host_cd_reads __attribute__((weak)); /* main.c */
+static int bd_pin_skip(const BdChain *c) {
+    static u32 stamp_was = ~0u, stamp_fr;
+    u32 fr, st, hn = (u32)kh1_vu1_bd_hashn;
+    if (!kh1_vu1_bd_pin || hn <= 1 || c->vol || c->hok < hn) return 0;
+    fr = (u32)kh1_host_frame();
+    st = (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
+    if (st != stamp_was) {
+        stamp_was = st;
+        stamp_fr = fr;
+    }
+    if (fr - stamp_fr < (u32)kh1_vu1_bd_quiet) return 0;
+    return (fr + (u32)(c - bd_tab)) % hn != 0;
+}
 int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
     static u32 nqw[BD_MAX];
     BdChain *c;
     u32 num, ep, epc, rgba, f, fl, i, total = 0, off = 0, t0 = 0, t1 = 0, t2 = 0, last = 0;
     u32 (*room)[4] = 0;
-    int prog;
+    int prog, skip;
     if (!bd_gate(n)) return 0;
     c = bd_at(tags[0][0]);
     if (c->addr != tags[0][0] || c->n != n) {
@@ -1829,14 +1855,35 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
     if (kh1_natvb_pld) /* 2026-11-09 (tt-perf): every packet's entry and first words on their way (natdraw.h) */
         for (i = 0; i < n; i++) kh1_natvb_pld_entry(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
     bd_key(num, &rgba, &f, &fl);
-    for (i = 0; i < n; i++) { /* every packet's entry the one its lookup would find, its words as they were */
+    skip = bd_pin_skip(c);
+    for (i = 0; i < n; i++) { /* every packet's entry the one its lookup would find */
         const u32 *t = (const u32 *)(unsigned long)tags[i][0];
         u32 k = t[3] >> 16 & 0xFF;
-        if ((t[3] & 0x3FF) || !kh1_natvb_still(c->e[i], t + 4, k ? k : 256, ep, rgba, f, fl)) {
+        if ((t[3] & 0x3FF) || !kh1_natvb_still_key(c->e[i], t + 4, k ? k : 256, ep, rgba, f, fl)) {
             if (!dry) kh1_vu1_bd_no[1]++;
             return 0;
         }
+        if (skip && kh1_natvb_pld) kh1_natvb_pld_pay1(c->e[i]); /* (natonepin: what the hash brought in, the runs read) */
         total += kh1_natvb_qw(c->e[i]);
+    }
+    if (skip && kh1_natvb_pld)
+        for (i = 0; i < n; i++) kh1_natvb_pld_pay2(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
+    { /* its words as they were: every packet hashed, or (natonepin) the chain's turn not come */
+        int bad = 0;
+        if (skip) kh1_vu1_bd_hashskip++;
+        if (!skip || kh1_vu1_bd_pin == 2) {
+            for (i = 0; i < n && !bad; i++)
+                if (!kh1_natvb_still_words(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4)) bad = 1;
+            kh1_vu1_bd_hashdone++;
+            if (bad) {
+                if (skip) kh1_vu1_bd_pinbad++; /* (check mode: the pin would have handed these words on stale) */
+                c->vol = 1;
+                c->hok = 0;
+                if (!dry) kh1_vu1_bd_no[1]++;
+                return 0;
+            }
+            if (c->hok < ~0u) c->hok++;
+        }
     }
     if (t0) t1 = kh1_vu1_clock();
     if (!dry && kh1_vu1_bd_room && kh1_vu1_bd_hand) room = (u32 (*)[4])kh1_vu1_bd_room(total);
@@ -2360,6 +2407,9 @@ typedef struct {
     NcUp q[NC_MAX], lz[NC_MAX];
     u32 nq, nlz;
     const u32 *ds;
+    /* 2026-11-11 (natbsend=2): micro memory and the MPG slots, which a program send's MPG changes */
+    u32 micro[MICRO_N][2];
+    struct { const u32 *w; u32 at, n, h; } mpg[MPG_SLOTS];
 } VuKeep;
 static VuKeep vk[2];
 #define VK_REGS(X) X(q_reg) X(q_next) X(q_ready) X(q_busy) X(p_reg) X(p_next) X(p_ready) X(p_busy) X(i_reg) X(r_reg) \
@@ -2391,6 +2441,8 @@ void kh1_vif1_keep(int slot) {
     k->nq = nc_n;
     k->nlz = nc_lzn;
     k->ds = ds;
+    memcpy(k->micro, micro, sizeof micro);
+    memcpy(k->mpg, mpg_s, sizeof mpg_s);
 #define VK_PUT(x) k->r[i++] = (u32)(x);
     VK_REGS(VK_PUT)
 #undef VK_PUT
@@ -2415,6 +2467,8 @@ void kh1_vif1_back(int slot) {
     nc_n = k->nq;
     nc_lzn = k->nlz;
     ds = k->ds;
+    memcpy(micro, k->micro, sizeof micro);
+    memcpy(mpg_s, k->mpg, sizeof mpg_s);
 #define VK_GET(x) x = k->r[i++];
     VK_REGS(VK_GET)
 #undef VK_GET
@@ -2429,6 +2483,7 @@ const char *kh1_vif1_differs(int slot) {
     if (memcmp(k->acc, acc, sizeof acc)) return "ACC";
     if (memcmp(k->row, row, sizeof row) || memcmp(k->col, col, sizeof col)) return "ROW / COL";
     if (k->nq != nc_n || k->nlz != nc_lzn) return "held or owed unpacks";
+    if (memcmp(k->micro, micro, sizeof micro)) return "micro memory";
 #define VK_PUT(x) r[i++] = (u32)(x);
     VK_REGS(VK_PUT)
 #undef VK_PUT

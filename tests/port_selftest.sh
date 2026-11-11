@@ -135,17 +135,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -pthread -o "$W/ppp_render_test"
   "$W/ppp_render_test"
   # stage 9: the port override table's forms (host/ovr/forms.h) against the matching C; the x86 host runs their
-  # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..5) must fail
+  # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..8) must fail
   gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_test" "$ROOT/tests/host/ovr_test.c" -lm
   "$W/ovr_test" 200000 > "$W/ovr.log" || { cat "$W/ovr.log"; exit 1; }
   tail -n 1 "$W/ovr.log"
-  for k in 1 2 3 4 5; do
+  for k in 1 2 3 4 5 6 7 8; do
     gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_break" "$ROOT/tests/host/ovr_test.c" -lm
     if "$W/ovr_break" 50000 > "$W/ovr_break.log"; then echo "ovr_test: KH1_OVR_BREAK=$k not caught"; exit 1; fi
   done
-  echo "ovr_test: the 5 deliberate breaks caught"
+  echo "ovr_test: the 8 deliberate breaks caught"
   # stage 9 round 2: an override that is a copy of the game's C (host/ovr/mdl.c) still has the source's text
-  python3 -I "$ROOT/tools/host/ovrcopy.py" "$ROOT/host/ovr/mdl.c" || exit 1
+  python3 -I "$ROOT/tools/host/ovrcopy.py" "$ROOT/host/ovr/mdl.c" "$ROOT/host/ovr/coll.c" || exit 1
   # session 147: kh1_bytes_same (host/null/bytesame.h) against memcmp, the host's form
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_test" "$ROOT/tests/host/bytesame_test.c"
   "$W/bytesame_test" > "$W/bytesame.log" || { cat "$W/bytesame.log"; exit 1; }
@@ -232,7 +232,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm" "$ROOT/tests/host/ovr_test.c" -lm
     qemu-arm "$W/ovr_arm" 300000 > "$W/ovr_arm.log" || { cat "$W/ovr_arm.log"; exit 1; }
     tail -n 1 "$W/ovr_arm.log"
-    for k in 1 2 3 4 5; do
+    for k in 1 2 3 4 5 6 7 8; do
       arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
           -mfloat-abi=hard -static -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm_break" "$ROOT/tests/host/ovr_test.c" -lm
       if qemu-arm "$W/ovr_arm_break" 50000 > "$W/ovr_arm_break.log"; then echo "ovr_test (ARM): KH1_OVR_BREAK=$k not caught"; exit 1; fi
@@ -417,6 +417,20 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   "$W/cmdbuf_test" > "$W/cmdbuf.log" || { grep -v '^kh1-host:' "$W/cmdbuf.log"; exit 1; }
   tail -n 1 "$W/cmdbuf.log"
+  # 0.0.96 (cmdbuf.c primbulk): the GS path's ops of many primitives, recorded one at a time and in bulk: the same frames
+  for b in 0 1; do
+    gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_PRIMBULK_DEFAULT=$b -I"$ROOT/include" -I"$ROOT/host/include" \
+        -o "$W/primbulk_test_$b" "$ROOT/tests/host/primbulk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+        "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+        "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+        "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+        "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+        "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+        "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
+    "$W/primbulk_test_$b" > "$W/primbulk_$b.log" || { grep -v '^kh1-host:' "$W/primbulk_$b.log"; exit 1; }
+  done
+  cmp -s <(grep hash "$W/primbulk_0.log") <(grep hash "$W/primbulk_1.log") || { echo "primbulk_test: primbulk 0 and 1 record different frames"; diff "$W/primbulk_0.log" "$W/primbulk_1.log"; exit 1; }
+  tail -n 1 "$W/primbulk_1.log"
   # the shaders as Cg source, read back and run against the models (renderer-spec 4.13 "Session 127")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/shadergen_test" \
       "$ROOT/tests/host/shadergen_test.c" "$ROOT/host/port/shadergen.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/fog.c" \
@@ -610,5 +624,27 @@ sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$E
   fi
 else
   echo "selftest: no $(basename "$ELF"), fscheck skipped"
+fi
+# 2026-11-11 (native-plan stage 8 "What is left"): the sound's equality test.  A sound recording holds bytes of the
+# user's disc (the driver, its waves), so none is in the repo: KH1_SNDREC=FILE[:FILE...] (the Vita's config.txt
+# sndrec=1, or tools/host/sndplay.c's SNDPLAY_REC=) replays each through the driver and the mix with every switch and
+# fails if any output differs from the plain C's; ARM NEON too when the cross gcc and qemu-arm are there.
+if [ -n "${KH1_SNDREC:-}" ] && [ -f "$ROOT/out/gen/iop_rec.c" ]; then
+  SNDCC=(-std=gnu89 -O2 -w -fno-strict-aliasing -DKH1_HOST -DKH1_IOP_REC -I"$ROOT/include" -I"$ROOT/host/include"
+         -I"$ROOT/host/port" -I"$ROOT/out/gen")
+  SNDSRC=("$ROOT/tests/host/snd_test.c" "$ROOT/host/port/iop.c" "$ROOT/host/port/spu2.c")
+  gcc "${SNDCC[@]}" -o "$W/snd_test" "${SNDSRC[@]}"
+  IFS=: read -r -a SNDRECS <<< "$KH1_SNDREC"
+  for r in "${SNDRECS[@]}"; do
+    "$W/snd_test" "$r" 0:0 7:0 127:0 127:1 > "$W/snd.log" || { cat "$W/snd.log"; exit 1; }
+    tail -n 1 "$W/snd.log"
+  done
+  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    arm-linux-gnueabihf-gcc "${SNDCC[@]}" -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -o "$W/snd_test_arm" "${SNDSRC[@]}"
+    for r in "${SNDRECS[@]}"; do
+      qemu-arm "$W/snd_test_arm" "$r" 0:0 7:0 127:0 127:1 > "$W/snd_arm.log" || { cat "$W/snd_arm.log"; exit 1; }
+      tail -n 1 "$W/snd_arm.log"
+    done
+  fi
 fi
 echo "port selftest: PASS"

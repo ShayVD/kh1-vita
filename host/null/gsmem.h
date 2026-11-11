@@ -98,6 +98,10 @@ extern int kh1_gsmem_biggen;
  * kh1_gsmem_lz_off copies every waiting block in and turns it off (the GPU frame then reads GS memory itself) */
 extern int kh1_gsmem_kblazy;
 extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
+/* stage 7 (config lzcopy=): a local->local copy copies in only its rectangles' waiting blocks (0: every one, as before);
+ * the copies that left others waiting */
+extern int kh1_gsmem_lzcopy;
+extern u32 kh1_gsmem_lzcopy_n;
 void kh1_gsmem_lz_off(void);
 /* 2026-11-10 (docs/native-plan.md "Stage 4: textures from the source"): config texsrc=, host KH1_HOST_TEXSRC.  1: a whole
  * IMAGE packet of whole blocks given by reference from the game's own memory (renderer B's texture streams) is bound to
@@ -116,6 +120,45 @@ int kh1_gsmem_src_note(const void *src, u32 bytes);
 void kh1_gsmem_src_after(const void *src, u32 bytes);
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
+/* stage 4 part 2 (docs/native-plan.md).  kh1_gsmem_src_tag: set around kh1_gsmem_image_src by a caller whose source
+ * buffer is reused (gsimage.c's kept copies: their generation), part of the binding's identity and the texture cache's
+ * key.  kh1_gsmem_src_forget: the bindings with a source in [src, src + bytes) given up (their waiting blocks stored
+ * first); free_it: the buffer freed once no frame copy's note points into it.  Config snapsrc= (host
+ * KH1_HOST_SNAPSRC): 1, the default: the frame copy (kh1_gsmem_snap_take) leaves blocks waiting in their source and
+ * notes where they are, its readers decode them when they reach them; 0 stores them first (as before); 2 check mode.
+ * Counts: notes left at takes (summed), blocks stored at a take for their age, notes decoded by readers, check mode's
+ * blocks and differences, bindings forgotten, buffers freed */
+extern u32 kh1_gsmem_src_tag;
+extern int kh1_gsmem_snapsrc;
+extern u32 kh1_gsmem_snp_left, kh1_gsmem_snp_aged, kh1_gsmem_snp_put, kh1_gsmem_snp_checked, kh1_gsmem_snp_bad;
+extern u32 kh1_gsmem_snp_big; /* large uploads' blocks stored at a frame copy (snapsrc=1; 3 notes them) */
+extern u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn, kh1_gsmem_snp_takes; /* (undrawn: the same binding again over pages a draw
+                                                                             * marked, the marks cleared as a same-bytes store) */
+void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it);
+/* stage 4 finish: blocks stored from a source by the reader that wanted them: other, pixel reads and writes, rectangle
+ * and block reads, local copies, uploads (not bound) over them, CLUT loads, read_tex, texture signatures and raw words,
+ * the frame copy (their age), bindings given up, sprites, draws, a binding's slot or room wanted */
+extern u32 kh1_gsmem_sb_why[16];
+#define KH1_SBW_NAMES { "other", "pixels", "rects", "copies", "uploads", "CLUT", "read_tex", "signatures", "take", "forget", \
+                        "sprites", "draws", "binds" }
+#define KH1_SBW_KINDS 13
+/* stage 4 finish (config pendsrc=): a CT32 block the frame copy only noted, read from its source (gsmem.c) */
+extern int kh1_gsmem_pendsrc;
+const u32 *kh1_gsmem_snap_src32(u32 b, u32 *stride_words);
+/* stage 4 finish (gsimage.c ldtrust): imgtrust's tests for a caller on another thread.  The sample of [src, src +
+ * bytes), whether a GS store into main memory wrote any of it since store number seq0 (kh1_gsmem_store_seq), and
+ * whether no room change or disc read came in the 60 frames before `frame` (the caller's state in was / since) */
+extern int kh1_gsmem_imgtrust;
+extern const void *kh1_gsmem_trust_id; /* stage 4 finish (gsimage.c ldsmall): the source's identity for the trust */
+extern int kh1_gsmem_small_chk;
+extern u32 kh1_gsmem_small_trusted, kh1_gsmem_small_bad;
+extern volatile u32 kh1_gsmem_store_seq;
+u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
+/* stage 7 (gsimage.c ldgen): ldsmall's denser sample (every word of the first and last 64 bytes, then a word in 256
+ * bytes or 64 samples, whichever is denser), for the small loads kept on the game thread */
+u32 kh1_gsmem_trust_sample_d(const void *src, u32 bytes);
+int kh1_gsmem_stored_since(const void *src, u32 bytes, u32 seq0);
+int kh1_gsmem_trust_quiet_at(u32 frame, u32 *was, u32 *since);
 extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the
  * Vita's target uploads (host/vita/gxm.c) take the words an upload wrote, whatever its PSM */

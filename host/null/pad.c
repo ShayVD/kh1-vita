@@ -39,7 +39,10 @@
  *                        (NEW GAME / LOAD shown, its fade done), as waitplayer does for the field, and
  *                        FRAME BUTTONS waitcard until the load screen sees the card in slot 1, and
  *                        FRAME BUTTONS waitslots until its slot list is open.
- *                        0.0.46: FRAME end ends the script there (nothing pressed); on the Vita its own
+ *                        wm-native (2026-11-11): FRAME BUTTONS waitword ADDR VALUE holds it until the memory map's
+                        word at ADDR equals VALUE: after it, a line's frame counts from an overlay's own frame (wm.x's
+                        D_00F850F8), so PCSX2 (tools/host/pcsx2pad.py) gets each press at the same overlay frame.
+                        0.0.46: FRAME end ends the script there (nothing pressed); on the Vita its own
  *                        controls take over (host/vita/pad.c, the menu's Destiny Islands start).
  *                        KH1_HOST_POS=N prints the player's position every N frames (at pad reads).
  *
@@ -109,6 +112,8 @@ typedef struct {
     int fx;           /* 2026-11-09 (natp-rest): start an effect once at this line: 1 pointlight, 2 grid, 3 lens (0 none) */
     float fa, fb;
     int end;          /* 0.0.46: the script ends here: the Vita's own controls from this line on */
+    u32 wa, wv;       /* wm-native (2026-11-11): wait 5 (waitword ADDR VALUE) holds the clock until the memory map's word
+                       * at ADDR equals VALUE (an overlay's frame counter: tools/host/pcsx2pad.py waits for the same) */
 } NullPadLine;
 
 static NullPadLine *null_pad_lines;
@@ -195,6 +200,7 @@ int kh1_null_pad_load(const char *path) {
             return fclose(f), bad(path, ln, "lines out of frame order", w) - 1;
         if (!word(s, &i, w, sizeof w)) return fclose(f), bad(path, ln, "no buttons", s) - 1;
         L.end = 0;
+        L.wa = L.wv = 0;
         if (strcmp(w, "end") == 0) { /* 0.0.46 */
             if (word(s, &i, w, sizeof w)) return fclose(f), bad(path, ln, "end takes nothing after it", w) - 1;
             L.buttons = 0;
@@ -218,6 +224,21 @@ int kh1_null_pad_load(const char *path) {
                                                       strcmp(w, "waitslots") == 0 || strcmp(w, "waitcard") == 0)) {
                 L.wait = strcmp(w, "waittitle") == 0 ? 2 : strcmp(w, "waitslots") == 0 ? 3 : strcmp(w, "waitcard") == 0 ? 4 : 1;
                 if (word(s, &j, w, sizeof w)) return fclose(f), bad(path, ln, "the wait steps take nothing after them", w) - 1;
+                for (k = 0; k < 4; k++) L.stick[k] = 128;
+                null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
+                null_pad_lines[n++] = L;
+                continue;
+            }
+            j = i;
+            if (word(s, &j, w, sizeof w) && strcmp(w, "waitword") == 0) { /* wm-native: waitword ADDR VALUE */
+                char *e2;
+                if (!word(s, &j, w, sizeof w)) return fclose(f), bad(path, ln, "waitword ADDR VALUE", s) - 1;
+                L.wa = (u32)strtoul(w, &e2, 0);
+                if (*e2 || L.wa < 0x6A0000u || L.wa > 0x1FFFFFCu || (L.wa & 3))
+                    return fclose(f), bad(path, ln, "waitword: ADDR a word of the memory map (0x6A0000-0x1FFFFFC)", w) - 1;
+                if (!word(s, &j, w, sizeof w)) return fclose(f), bad(path, ln, "waitword ADDR VALUE", s) - 1;
+                L.wv = (u32)strtoul(w, &e2, 0);
+                L.wait = 5;
                 for (k = 0; k < 4; k++) L.stick[k] = 128;
                 null_pad_lines = realloc(null_pad_lines, (n + 1) * sizeof *null_pad_lines);
                 null_pad_lines[n++] = L;
@@ -308,8 +329,10 @@ int kh1_null_pad_reload(const char *path) {
  * meant for the list were lost while its "checking the memory card" step still ran; 4 the load screen's port
  * window has seen a card in slot 1 (D_00425C28[0].x0 not 3, menu/loadframe.c func_0022b410): CIRCLE on the
  * port before that opens the "no memory card" box instead of the card */
-static int waited(int kind) {
+static int waited(const NullPadLine *L) {
+    int kind = L->wait;
     const char *o;
+    if (kind == 5) return *(const u32 *)(kh1_memmap + L->wa - 0x6A0000) == L->wv;
     if (kind == 1) return D_002E26A0[0] != 0;
     if (kind == 3) return D_006437DC == 19;
     if (kind == 4) return D_00425C28[0].x0 != 3;
@@ -348,9 +371,9 @@ static const NullPadLine *now(void) {
         if (null_pad_lines[mid].frame <= fr) lo = mid + 1;
         else hi = mid;
     }
-    if (lo && null_pad_lines[lo - 1].wait && !waited(null_pad_lines[lo - 1].wait)) {
+    if (lo && null_pad_lines[lo - 1].wait && !waited(&null_pad_lines[lo - 1])) {
         /* not there yet: the script's time stays at the wait line's frame */
-        static const char *const what[] = { "", "player", "title menu", "slot list", "card" };
+        static const char *const what[] = { "", "player", "title menu", "slot list", "card", "word" };
         if (kh1_host_trace && waiting != lo)
             printf("kh1-host: pad waits for the %s from frame %lu\n", what[null_pad_lines[lo - 1].wait], kh1_host_frame());
         waiting = lo;

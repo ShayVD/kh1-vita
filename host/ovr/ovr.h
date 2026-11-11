@@ -19,6 +19,9 @@ enum {
     OVR_CLIP8,     /* func_00107ab8: a box's eight corners through a matrix, clipped (round 2) */
     OVR_CULL8,     /* func_0024edf0: the same test, all eight outside one plane (host/port/asm_c.c) */
     OVR_MDLDRAW,   /* func_001606d0: a model's draw, its bone matrices through the camera (mdldraw) */
+    OVR_OBJWIN,    /* func_0010a4d8: objwin's quads, four vertices through a matrix and divided by w (round 3) */
+    OVR_MDLGS,     /* func_0015fd20: a model's bone matrices copied into its GS packet (mdlgs) */
+    OVR_NODES,     /* func_00116368: mapcoll's tree walk, each node's box against the query box */
     OVR_COUNT
 };
 

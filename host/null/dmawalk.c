@@ -78,6 +78,8 @@ typedef struct {
     u32 vif0;    /* VIF0 has no OFFSET, BASE, MSKPATH3 or DIRECT */
     u32 codes, unpacks, direct, blocks, mid, bad, bad_word, bad_addr;
     u32 in_direct, nq, q[4];
+    u32 ref; /* stage 6 (p2ref): the block being walked is the game image's, from a REF / REFS / REFE tag */
+    u32 cls; /* stage 4 finish: the block's kind for the PATH2 counts (dmawalk.h KH1_P2_*) */
     GifStream gif; /* PATH2: every DIRECT's data, one stream of GIF packets */
 } VifStream;
 
@@ -211,6 +213,7 @@ static int blk_by_ref;
 u32 kh1_dma_img_src;
 void kh1_gsmem_trx_desc(u32 *o);
 char *getenv(const char *);
+long strtol(const char *, char **, int);
 unsigned long kh1_host_frame(void);
 /* an IMAGE packet's k qwords at q (session 137v): skipped whole when it is the same rectangle's same bytes again
  * (host/null/gsmem.c), else stored and, when whole, kept for the next.  same 0: stored only (PATH2 before 2026-11-06) */
@@ -779,20 +782,92 @@ static u32 vif_unpack_words(VifStream *v, u32 cmd, u32 num) {
 
 /* PATH2's qwords from a DIRECT, as vif_word hands them on one at a time */
 static int ng_rec; /* 0.0.30: natgrid records the cell being walked (natgrid.h) */
+/* stage 4 finish (docs/native-plan.md stage 4): PATH2's IMAGE pixel qwords copied into the GS worker's ring, by the
+ * kind of block they came in (KH1_P2_*: a REF-type tag's data in the game image or elsewhere, a CNT / NEXT-type tag's
+ * data in the image or elsewhere, natgrid's recording, a run too short for p2ref), and the PATH2 pixel qwords in all */
+u32 kh1_dma_p2cp_qw[KH1_P2_KINDS], kh1_dma_p2px_qw;
 static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
-    u32 i;
+    u32 i, px = 0;
     if (ng_rec) kh1_natgrid_rec_direct(q, n);
     if (!kh1_gsq_on) {
         for (i = 0; i < n; i++) gif_qword(&v->gif, q + i * 4);
         return;
     }
-    for (i = 0; i < n; i++) skim_qword(&v->gif, q + i * 4);
+    for (i = 0; i < n; i++) {
+        px += v->gif.left && v->gif.flg >= 2;
+        skim_qword(&v->gif, q + i * 4);
+    }
+    if (px) {
+        kh1_dma_p2cp_qw[ng_rec ? KH1_P2_NGREC : v->cls] += px;
+        kh1_dma_p2px_qw += px;
+    }
     /* 2026-11-07 (docs/native-plan.md "PATH2's split images joined"): while an IMAGE packet of up to P2JOIN_QW is
      * still coming, the op is kept open (not published every 16 KiB), so the worker takes the packet whole and
      * img_piece's same-bytes and kept-block paths apply.  p2join=0: published as before, in 1,024-qword pieces */
     kh1_gsq_hold = kh1_dma_p2join && v->gif.left && v->gif.flg >= 2 && v->gif.nloop <= P2JOIN_QW;
     kh1_gsq_put(w_qwords, 0, 0, q, n); /* joined with the last op either way: one stream (w_qwords) */
     kh1_gsq_hold = 0;
+}
+
+/* stage 6 (docs/native-plan.md "Stage 6: renderer A's objects"; config p2ref=, host KH1_HOST_P2REF; 1 the default): a
+ * DIRECT's IMAGE pixels that sit in the game image under a REF / REFS / REFE tag (the objects' textures in their model
+ * files: the draw list's node sends, func_00106b98, ~12 MB a window in the Dive's map) go to the GS worker by where they
+ * are and how long, not copied into its ring, as gifref does for the GIF channel's.  The worker's op is w_qwords on the
+ * same words, so its work, the GS model and the pictures are the same; a whole packet in one block also reaches
+ * img_piece whole, as p2join makes it.  The words must not change before the worker reads them (as gifref: the vblank
+ * keeps at most the frame before in flight).  The GIF tags and anything but IMAGE pixels, runs under P2REF_MIN qwords,
+ * natgrid's recording and the queue off are copied as before.  2: check mode, each run hashed when put and again when
+ * the worker reads it, the differences counted */
+int kh1_dma_p2ref = 1;
+#define P2REF_MIN 16u
+u32 kh1_dma_p2ref_n, kh1_dma_p2ref_qw, kh1_dma_p2ref_checked, kh1_dma_p2ref_bad;
+static void w_qwords_p2ref(const u32 *a, const u32 *d, u32 n) { /* a[0] where, a[1] qwords, a[2] the hash (check mode) */
+    const u32 *q = (const u32 *)(unsigned long)a[0];
+    (void)d;
+    (void)n;
+    if (kh1_dma_p2ref == 2) {
+        kh1_dma_p2ref_checked++;
+        if (ref_hash(q, a[1]) != a[2]) kh1_dma_p2ref_bad++;
+    }
+    blk_by_ref = 1; /* (stage 4's texsrc: the game's own words, so a whole IMAGE packet here can be bound to its source) */
+    w_qwords(0, q, a[1]);
+    blk_by_ref = 0;
+}
+/* n whole qwords of a DIRECT's data at q: the IMAGE pixels by reference, the rest through direct_qwords */
+static void direct_run(VifStream *v, const u32 *q, u32 n) {
+    while (n) {
+        GifStream g = v->gif;
+        u32 c = 0, a[3];
+        while (c < n && !(g.left && g.flg >= 2)) skim_qword(&g, q + c++ * 4); /* the qwords up to the next pixels */
+        if (c) {
+            while (c) { /* (at most 1024 qwords an op, as vif_block's) */
+                u32 k = c < 1024 ? c : 1024;
+                direct_qwords(v, q, k);
+                q += k * 4;
+                n -= k;
+                c -= k;
+            }
+            continue;
+        }
+        c = n < g.left ? n : g.left; /* pixels */
+        if (c < P2REF_MIN) {
+            u32 k = v->cls;
+            v->cls = KH1_P2_SHORT;
+            direct_qwords(v, q, c);
+            v->cls = k;
+        } else {
+            kh1_dma_p2px_qw += c;
+            v->gif.left -= c;
+            a[0] = (u32)(unsigned long)q;
+            a[1] = c;
+            a[2] = kh1_dma_p2ref == 2 ? ref_hash(q, c) : 0;
+            kh1_dma_p2ref_n++;
+            kh1_dma_p2ref_qw += c;
+            kh1_gsq_put(w_qwords_p2ref, a, 3, 0, 0);
+        }
+        q += c * 4;
+        n -= c;
+    }
 }
 
 /* 0.0.29 (docs/native-plan.md "Stage 6, first: the map's grid"): the grid's six chains (renderer-spec 4.14, grideff.c
@@ -812,7 +887,26 @@ static int grid_of(u32 tadr) {
         if (tadr == kh1_dma_grid_chain[i]) return i >> 1;
     return -1;
 }
-static u32 walk_qw, walk_dqw; /* tt-perf: the last walk's qwords, and the DIRECT qwords in it (kh1_dma_walk's profile) */
+static u32 walk_qw, walk_dqw;
+/* stage 6: KH1_HOST_CHAINLOG=F0:F1 prints the VIF1 chains that are neither the grid's nor renderer B's in frames F0-F1,
+ * tag by tag, and their DIRECTs (host diagnostics) */
+static int cl_on;
+static long cl_f0 = -1, cl_f1;
+static int b_kind(u32 chcr, u32 tadr, KH1DmaWhere where);
+static int chain_log(u32 tadr, u32 chcr, KH1DmaWhere where) {
+    unsigned long f;
+    if (cl_f0 == -1) {
+        const char *e = getenv("KH1_HOST_CHAINLOG");
+        cl_f0 = -2;
+        if (e) {
+            cl_f0 = strtol(e, (char **)&e, 0);
+            cl_f1 = *e == ':' ? strtol(e + 1, 0, 0) : cl_f0;
+        }
+    }
+    if (cl_f0 < 0) return 0;
+    f = kh1_host_frame();
+    return (long)f >= cl_f0 && (long)f <= cl_f1 && grid_of(tadr) < 0 && b_kind(chcr, tadr, where) < 0;
+} /* tt-perf: the last walk's qwords, and the DIRECT qwords in it (kh1_dma_walk's profile) */
 static void vif_word(VifStream *v, u32 w, u32 addr) {
     u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF;
     v->pos = (v->pos + 1) & 3;
@@ -878,6 +972,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
          * pads with NOPs where it aligns, so the old reading only differed on these) */
         v->direct++;
         walk_dqw += imm ? imm : 0x10000;
+        if (cl_on) printf("kh1-host:   direct %u qw at %08x\n", imm ? imm : 0x10000, addr + 4);
         v->need = (imm ? imm : 0x10000) * 4;
         v->in_direct = 1;
         v->nq = 0;
@@ -924,7 +1019,13 @@ static void vif_block(VifStream *v, const u32 *q, u32 n, u32 addr) {
                     v->nq = 0;
                 }
             }
-            for (nq = (k - j) / 4; nq; ) { /* at most 1024 qwords an op, far below half the ring */
+            nq = (k - j) / 4;
+            if (nq && v->ref && kh1_dma_p2ref && kh1_gsq_on && !ng_rec && !v->nq) { /* stage 6: p2ref */
+                direct_run(v, q + i + j, nq);
+                j += nq * 4;
+                nq = 0;
+            }
+            for (; nq; ) { /* at most 1024 qwords an op, far below half the ring */
                 u32 c = nq < 1024 ? nq : 1024;
                 direct_qwords(v, q + i + j, c);
                 j += c * 4;
@@ -1385,12 +1486,15 @@ static int bd_check_pre(u32 (*tags)[2], u32 n) {
     kh1_vu1_kick = bc_kick_b;
     return 1;
 }
-/* natcall=2 (one 0) and natone=2 (one 1): the second pass's state and payloads against the first's */
+/* natcall=2 (one 0), natone=2 (one 1) and natbsend=2 (one 2): the second pass's state and payloads against the first's */
 u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big; /* natone=2: chains compared, that differed, too big */
+u32 kh1_dma_bs_checked, kh1_dma_bs_bad, kh1_dma_bs_big;    /* natbsend=2: the same */
 static void bc_check_post(u32 tadr, int one) {
+    static const char *const what[3] = { "natcall", "natone", "natbsend" };
     const char *st = kh1_vif1_differs(1);
-    u32 i = 0, *nbig = one ? &kh1_dma_one_big : &kh1_dma_nc_big, *nchk = one ? &kh1_dma_one_checked : &kh1_dma_nc_checked,
-        *nbad = one ? &kh1_dma_one_bad : &kh1_dma_nc_bad;
+    u32 i = 0, *nbig = one == 2 ? &kh1_dma_bs_big : one ? &kh1_dma_one_big : &kh1_dma_nc_big,
+        *nchk = one == 2 ? &kh1_dma_bs_checked : one ? &kh1_dma_one_checked : &kh1_dma_nc_checked,
+        *nbad = one == 2 ? &kh1_dma_bs_bad : one ? &kh1_dma_one_bad : &kh1_dma_nc_bad;
     kh1_vu1_draw = bc_draw;
     kh1_vu1_kick = bc_kick;
     kh1_vu1_draw_room = bc_room;
@@ -1407,10 +1511,127 @@ static void bc_check_post(u32 tadr, int one) {
                !memcmp(bc_cap[0][i + 1], bc_cap[1][i + 1], bc_cap[0][i][1] * 16))
             i += 1 + bc_cap[0][i][1];
         printf("kh1-host: %s: the chain at %08x differs: %s; %u / %u qwords handed on, the first record that differs "
-               "at qword %u (kind %u / %u, %u / %u qwords)\n", one ? "natone" : "natcall", tadr, st ? st : "same state after it", bc_capn[0], bc_capn[1],
+               "at qword %u (kind %u / %u, %u / %u qwords)\n", what[one], tadr, st ? st : "same state after it", bc_capn[0], bc_capn[1],
                i, i < bc_capn[0] ? bc_cap[0][i][0] : 0, i < bc_capn[1] ? bc_cap[1][i][0] : 0,
                i < bc_capn[0] ? bc_cap[0][i][1] : 0, i < bc_capn[1] ? bc_cap[1][i][1] : 0);
     }
+}
+
+/* 2026-11-11 (stage 6, docs/native-plan.md "Stage 6: renderer B's header and program sends natively"; config.txt
+ * natbsend=, host KH1_HOST_NATBSEND).  Every renderer B draw sends two small VIF1 chains before its mesh chain: the
+ * header (func_0015f798's D_00272CF0: FLUSHA, NOPs, STCYCL 4,4 and UNPACK V4-32 9 -> 0, the colour / light / fog
+ * words) and the program (func_0015fc00's D_00351BE0 entry or D_00277E40 / D_00278210: one END tag, 1-3 MPGs, MSCAL 0,
+ * BASE, OFFSET).  The walk spent ~20 and ~30 us a send on them on the Vita (0.0.96's Traverse Town log: 793 of each,
+ * 16 and 24 ms a window, 9 of it VU1), most of it what every send pays: the send's op and its publish on the GS queue
+ * (a wake of the worker when it sleeps), the tag list, the VIF code reader word by word.  natbsend=1 hands such a
+ * chain to VIF1 / VU1 directly: one END tag at a header / program address, its upper words and data contiguous, every
+ * code one of those below (read once without running them, else the chain is walked); then each code goes to
+ * kh1_vif1_code and each MPG / UNPACK's data to VIF1 in one piece, the MSCAL with its PATH1 op, in order, exactly the
+ * calls the walk makes.  Left out: the send's op on the GS queue (the worker's per-send logs: these chains carry no
+ * GIF data) and the publish (the ops put, the HUD shift and the MSCAL's PATH1 mark, go with the next send's, the mesh
+ * chain's).  Kept: the HUD shift (hud_send), VIF1's end, the after-send hook.  natbsend=2 is the check mode: the chain
+ * handed over in a dry pass first (natcall=2's capture), VIF1 / VU1 put back, then walked for real, and the two passes'
+ * kicks, payloads and VIF1 / VU1 state compared */
+int kh1_dma_natbsend = 1;
+u32 kh1_dma_bs_n[2], kh1_dma_bs_walked; /* header / program sends handed over; sends of those chains walked */
+static int bs_chk; /* natbsend=2: this walk's chain was handed over dry first, its pass to compare */
+/* 1 when the words w[0..n) (the tag's upper words and the data) are codes this path runs, with the data they take */
+static int bs_codes(const u32 *w, u32 n) {
+    u32 i = 0, cl = 0, wl = 0;
+    while (i < n) {
+        u32 c = w[i++], cmd = c >> 24 & 0x7F, num = c >> 16 & 0xFF;
+        switch (cmd) {
+        case 0x00: case 0x02: case 0x03: case 0x04: case 0x10: case 0x11: case 0x13: case 0x14:
+            break;
+        case 0x01:
+            cl = c & 0xFF;
+            wl = c >> 8 & 0xFF;
+            break;
+        case 0x4A:
+            i += (num ? num : 256) * 2;
+            break;
+        case 0x6C: /* UNPACK V4-32, no mask: num qwords when the chain set CL >= WL */
+            if (!wl || cl < wl) return 0;
+            i += (num ? num : 256) * 4;
+            break;
+        default:
+            return 0;
+        }
+    }
+    return i == n;
+}
+static void bs_run(const u32 *w, u32 n, int dry) {
+    u32 i = 0;
+    if (!kh1_vu1_kick) kh1_vu1_kick = path1_kick; /* (vif_word's hooks, when this is VIF1's first send) */
+    if (kh1_dma_native && !kh1_vu1_draw) {
+        kh1_vu1_draw = path1_draw;
+        kh1_vu1_draw_room = path1_room_at;
+        kh1_vu1_draw_take = path1_take;
+        kh1_vu1_p13_get = p13_get;
+        kh1_vu1_p13_put = p13_put;
+        kh1_vu1_bd_room = bd_room;
+        kh1_vu1_bd_hand = bd_hand;
+        kh1_vu1_bd_mark = bd_mark;
+    }
+    while (i < n) {
+        u32 c = w[i++], cmd = c >> 24 & 0x7F, num = c >> 16 & 0xFF, k;
+        if (cmd == 0x14 && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCAL: a VU1 program that may XGKICK) */
+        kh1_vif1_code(c);
+        if (cmd != 0x4A && cmd != 0x6C) continue;
+        k = (num ? num : 256) * (cmd == 0x4A ? 2 : 4);
+        vif1_feed(w + i, k);
+        i += k;
+    }
+}
+/* 1 when the header / program chain at tadr can be handed over: one END tag, its words codes bs_run runs */
+static int bs_ok(u32 tadr, KH1DmaWhere where) {
+    const u32 *t = (const u32 *)(unsigned long)tadr;
+    u32 qwc;
+    if (!where(tadr, 16)) return 0;
+    qwc = t[0] & 0xFFFF;
+    return (t[0] >> 28 & 7) == 7 && where(tadr + 16, qwc * 16) && bs_codes(t + 2, 2 + qwc * 4);
+}
+static void bs_go(u32 tadr, int dry) {
+    const u32 *t = (const u32 *)(unsigned long)tadr;
+    bs_run(t + 2, 2 + (t[0] & 0xFFFF) * 4, dry);
+}
+static int bs_send(int kind, u32 tadr, KH1DmaWhere where) {
+    if (!bs_ok(tadr, where)) {
+        kh1_dma_bs_walked++;
+        return 0;
+    }
+    if (kh1_dma_natbsend == 2) { /* the check mode: as one (dry), then walked (the reference) */
+        bc_draw = kh1_vu1_draw;
+        bc_kick = kh1_vu1_kick;
+        bc_room = kh1_vu1_draw_room;
+        bc_p13get = kh1_vu1_p13_get;
+        bc_capn[0] = bc_capn[1] = bc_capbig[0] = bc_capbig[1] = 0;
+        kh1_vif1_keep(0);
+        bc_seq0 = kh1_natvb_seq;
+        kh1_natvb_dry = 1;
+        bc_side = 0;
+        kh1_vu1_draw = bc_draw_a;
+        kh1_vu1_kick = bc_kick_a;
+        kh1_vu1_draw_room = 0;
+        kh1_vu1_p13_get = 0;
+        bs_go(tadr, 1);
+        kh1_vif1_end();
+        kh1_vif1_keep(1);
+        kh1_vif1_back(0);
+        kh1_natvb_seq = bc_seq0;
+        kh1_natvb_dry = 0;
+        bc_side = 1;
+        kh1_vu1_draw = bc_draw_b;
+        kh1_vu1_kick = bc_kick_b;
+        bs_chk = 1;
+        return 0; /* (dma_walk walks it and compares) */
+    }
+    hud_send(tadr);
+    bs_go(tadr, 0);
+    kh1_vif1_end();
+    kh1_dma_bs_n[kind]++;
+    if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+    return 1;
 }
 
 /* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /
@@ -1435,6 +1656,13 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     VifStream v = { 0 };
     char extra[160], regs[400];
     extra[0] = 0;
+    if (ch == 1 && kh1_dma_natbsend && kh1_dma_vu1 && (chcr & 0x40) && b_hdr && kh1_dma_quiet && kh1_host_trace < 3 &&
+        !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* stage 6: natbsend */
+        int k = tadr == b_hdr ? 0 : -1;
+        for (i = 0; k < 0 && i < (int)b_nprog; i++)
+            if (tadr == b_prog[i]) k = 1;
+        if (k >= 0 && bs_send(k, tadr, where)) return 0;
+    }
     ph_on = kh1_vu1_clock && !(++ph_smp & 7);
     if (ph_on) ph_t = kh1_vu1_clock();
     hud_send(tadr);
@@ -1484,6 +1712,17 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     }
     if (!done && !bad) bad = KH1_DMA_NO_END;
     walk_qw = qwords;
+    cl_on = 0;
+    if (ch == 1 && !bad && chain_log(tadr, chcr, where)) { /* stage 6 (KH1_HOST_CHAINLOG): the other VIF1 chains' shape */
+        cl_on = 1;
+        printf("kh1-host: chain f%lu snd %08x tadr %08x: %u tags\n", kh1_host_frame(), kh1_dma_sender, tadr, ntags);
+        for (i = 0; i < (int)ntags; i++) {
+            const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+            u32 id = tags[i][1], q = t[0] & 0xFFFF, da = (id == 0 || id == 3 || id == 4) ? t[1] : tags[i][0] + 16;
+            const char *wh = q ? where(da, q * 16) : 0;
+            printf("kh1-host:  tag %u %s qwc %u at %08x (%s) up %08x %08x\n", i, ids[id], q, da, wh ? wh : "-", t[2], t[3]);
+        }
+    }
     ph_mark(0);
     v.vif0 = ch == 0;
     grid_kind = ch == 1 && !bad ? grid_of(tadr) : -1;
@@ -1556,6 +1795,14 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 /* 0.0.44 (natgrid.h kh1_natgrid_sort): the replayed cells held so far go before anything walked */
                 if (grid_kind >= 0) kh1_natgrid_flush(); /* (0.0.59: and P2 / P3's held run) */
                 v.pos = 0;
+                v.ref = 0;
+                v.cls = id == 0 || id == 3 || id == 4 ? KH1_P2_REF_OUT : KH1_P2_CNT_OUT;
+                if (qwc >= P2REF_MIN) { /* stage 6: p2ref (stage 4 finish: and the PATH2 counts' kind) */
+                    const char *wh = where(data, qwc * 16);
+                    int img = wh && wh[0] == 'i';
+                    v.ref = img && (id == 0 || id == 3 || id == 4) && kh1_dma_p2ref;
+                    if (img) v.cls--; /* (KH1_P2_REF_IMG / KH1_P2_CNT_IMG) */
+                }
                 vif_block(&v, (u32 *)(unsigned long)data, qwc, data);
                 if (ng_rec) {
                     ng_rec = 0;
@@ -1568,6 +1815,10 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
         if (chk) bc_check_post(tadr, 0);
         if (one_chk) bc_check_post(tadr, 1);
+        if (bs_chk) {
+            bs_chk = 0;
+            bc_check_post(tadr, 2);
+        }
         grid_kind = -1;
         ph_mark(2);
         gs_send_done(ch == 2 ? &g : &v.gif);

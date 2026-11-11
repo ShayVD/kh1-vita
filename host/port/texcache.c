@@ -219,7 +219,7 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
 static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 target, KH1TexRead read, void *ctx,
                                int *decoded) {
     u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, j, k0, kh, nraw, ver, sig[2], has_sig = 0;
-    u32 skey[3], has_src = 0;
+    u32 skey[3], has_src = 0, src_view = 0;
     KH1TexSlot *s;
     Layout layout;
     *decoded = 0;
@@ -257,7 +257,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     TC_CHARGE(1);
     /* 2026-11-10 (stage 4, texsrc): the texels are a source's in main memory: the entry decoded from it, or a decode
      * from there (GS memory neither read nor its versions asked) */
-    if (c->src && c->srcread && c->src(lo, hi, skey)) {
+    if (c->src && c->srcread && (src_view = (u32)c->src(lo, hi, skey)) != 0) {
         for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
             s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
             if (c->klo[i] != lo || c->khi[i] != kh) continue;
@@ -273,7 +273,11 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 return s->tex;
             }
         }
-        if (!c->srcread(lo, hi, c->scratch)) {
+        /* stage 4 part 2: a view of a binding (src 2: another PSM over its waiting blocks) the entries' versions and
+         * signatures are asked first, and the one that answers takes the source's key: a view's decode stores its
+         * blocks and decodes all of it, the Dive map's T4 / T8 reads of its CT32 slots ~2,400 times a run */
+        src_view = src_view == 2;
+        if (!src_view && !c->srcread(lo, hi, c->scratch)) {
             has_src = 1;
             ver = 0;
             nraw = 0;
@@ -292,6 +296,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 (c->raw(lo, hi, c->rawbuf, KH1_TEXCACHE_RAW) != s->nraw || !kh1_bytes_same(s->raw, c->rawbuf, s->nraw * 4)))
                 c->ver_bad++;
             s->stamp = stamp;
+            if (src_view) keep_src(s, 1, skey);
             s->frame = c->frame;
             s->use = c->use;
             c->hash_hits++;
@@ -314,6 +319,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                     c->ver_bad++;
                 s->stamp = stamp;
                 s->ver = ver;
+                if (src_view) keep_src(s, 1, skey);
                 s->frame = c->frame;
                 s->use = c->use;
                 c->hash_hits++;
@@ -362,7 +368,11 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
         }
     }
     TC_CHARGE(4);
-    read(lo, hi, c->scratch, ctx);
+    if (src_view && !c->srcread(lo, hi, c->scratch)) {
+        has_src = 1;
+        c->src_decodes++;
+    } else
+        read(lo, hi, c->scratch, ctx);
 decoded_here:
     h = fnv(c->scratch, n);
     c->hashed += n;

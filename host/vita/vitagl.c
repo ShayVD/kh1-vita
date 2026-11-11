@@ -47,8 +47,11 @@ static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
                ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
                : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
 }
+extern int kh1_gsq_gq; /* 2026-11-11 (stage 7, gsworker=0): the live model keyed by
+                          its pages' content version, as gxm.c */
 static u32 gs_tex_stamp(u32 lo, u32 hi) {
     return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi)
+           : kh1_gsq_gq   ? kh1_gsmem_tex_ver(lo, hi)
                           : kh1_gsmem_tex_stamp(lo, hi);
 }
 static KH1GxmRec rec;
@@ -172,6 +175,20 @@ static void wait_scene(u32 n, int at) {
     kh1_vita_us_finish_at[at] += us;
     kh1_vita_finishes_at[at]++;
 }
+/* 0.0.96 (config texpcache=, default 1): the filter and wrap modes last set on each of the port's GL textures, so a
+ * texture bound again with the same ones skips SET_TEXTURE's four glTexParameteri.  vitaGL resets a texture's modes
+ * only when it is made (vglInitLinearTexture), and the port binds only textures it made here, so an entry is cleared
+ * at each glGenTextures below.  texpcache=0 sets them at every bind, as before */
+int kh1_vita_texpcache = 1;
+u32 kh1_vita_texp_set, kh1_vita_texp_kept;
+#define TEXP_N 4096
+static struct {
+    GLuint id;
+    u8 mode; /* 1 linear, 2 wrap s, 4 wrap t; 0x80 known */
+} texp[TEXP_N];
+static void texp_forget(GLuint id) {
+    if (texp[id & (TEXP_N - 1)].id == id) texp[id & (TEXP_N - 1)].mode = 0;
+}
 static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     if (!w || !h || w > 2048 || h > 2048)
         return 0;
@@ -191,6 +208,7 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     t->h = h;
     t->rt = kind;
     glGenTextures(1, &t->texture);
+    texp_forget(t->texture);
     glBindTexture(GL_TEXTURE_2D, t->texture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                  0);
@@ -264,6 +282,7 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
         if (!m->mem)
             return 0;
         glGenTextures(1, &m->id);
+        texp_forget(m->id);
         glBindTexture(GL_TEXTURE_2D, m->id);
         vglSetupTexture(GL_TEXTURE_2D, m->mem, fmt, SCE_GXM_TEXTURE_LINEAR, w,
                         h, 1);
@@ -473,6 +492,40 @@ static void pend_blk_table(void) {
         }
     }
 }
+/* stage 4 finish (gsmem.h kh1_gsmem_pendsrc, config pendsrc=): a whole CT32 block the frame copy only noted (its bytes
+ * still in their source: the large uploads with ldsrc, renderer B's bound uploads) goes into the target straight from
+ * the source's rows, not decoded into the copy first and read back.  1 when written so; 2 also checks it against the
+ * block decoded into the copy (the watchdog's pendsrc line) */
+volatile u32 kh1_vita_pendsrc_n, kh1_vita_pendsrc_checked, kh1_vita_pendsrc_bad;
+static int pend_src(Target *t, u32 b, u32 rel, u32 x0, u32 y0, int ct24) {
+    u32 sw, a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y, c;
+    const u32 *s = kh1_gsmem_snap_src32(b, &sw), *r;
+    if (!s || bx + 8 > t->w || by + 8 > t->h)
+        return 0;
+    for (y = 0, r = s; y < 8; y++, r += sw) {
+        u32 *d = (u32 *)t->mem + (by + y) * t->stride + bx;
+#if defined(__ARM_NEON__) || defined(__ARM_NEON)
+        if (blk_neon) {
+            vst1q_u32(d, pend_px4(vld1q_u32(r), ct24));
+            vst1q_u32(d + 4, pend_px4(vld1q_u32(r + 4), ct24));
+            continue;
+        }
+#endif
+        for (c = 0; c < 8; c++)
+            d[c] = pend_px(r[c], ct24);
+    }
+    kh1_vita_pendsrc_n++;
+    if (kh1_gsmem_pendsrc == 2) { /* (the copy's block: the note decoded) */
+        const u32 *w = kh1_gsmem_snap_block(b);
+        u32 bad = 0;
+        for (y = 0; y < 8; y++)
+            for (c = 0; c < 8; c++)
+                bad |= ((u32 *)t->mem)[(by + y) * t->stride + bx + c] != pend_px(w[blk_word[y * 8 + c]], ct24);
+        kh1_vita_pendsrc_checked++;
+        kh1_vita_pendsrc_bad += bad;
+    }
+    return 1;
+}
 static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     u32 words[64], rel, pg, x0, y0, c;
     pend_tables();
@@ -491,6 +544,9 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     const u32 *src = words;
     if (sample)
         st0 = sceKernelGetProcessTimeWide();
+    if (m == ~0ull && kh1_pipes_snap && kh1_gsmem_pendsrc && kh1_vita_pendfast && blk_ok &&
+        pend_src(t, b, rel, x0, y0, ct24))
+        return; /* stage 4 finish: from the source */
     if (kh1_pipes_snap)
         src = kh1_gsmem_snap_block(
             b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */
@@ -840,6 +896,7 @@ typedef struct {
     f32 (*mlast)[16];
     u32 mvalid;
     u8 samp_set;
+    u8 fast; /* 0.0.97: kh1_shader_fast of its key (2: its texel read direct, only for a texture at its own size) */
 } Program;
 int kh1_vita_unidedup = 1;
 volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
@@ -849,6 +906,11 @@ volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
  * Destiny Islands had ~18,000 draws a window at ~21 us each, a map object's batches drawn one texture at a time with the
  * same matrix.  uni_draws counts the draws that still made vitaGL copy it (a uniform set, or a program switch) */
 int kh1_vita_matdedup = 1;
+/* 0.0.96 (config unirows=, default 1): a native draw names the u_m rows it reads (vglVertexUniformRowsKH1), so vitaGL
+ * copies those into the draw's uniform buffer instead of the whole u_m[128] (2 KiB) at each draw after a glUniform;
+ * unirows=0 copies the whole buffer as before.  unirows_named counts the draws that named their rows */
+int kh1_vita_unirows = 1;
+u32 kh1_vita_unirows_named;
 volatile u32 kh1_vita_mat_set, kh1_vita_mat_kept, kh1_vita_uni_draws;
 /* 0.0.96 (unirows=1, the default): tell the KH1 vitaGL fork which part of the
  * vertex default-uniform buffer the next draw can read.  Native shaders only
@@ -925,33 +987,42 @@ static GLuint compile_shader(GLenum type, const char *source) {
             type, (unsigned long long)(sceKernelGetProcessTimeWide() - start));
     return id;
 }
-static Program *program_of(const KH1PipeKey *key, u32 vi) {
+/* 0.0.97 (plan item 6, docs/gpu-fill.md; config.txt fastfs=): the fragment shaders' fast form (shadergen.c): 0 the
+ * exact GS steps everywhere (as before); 1 the fast form; 2, the default, also its texel read straight from the
+ * interpolated coordinate where the draw's texture is at its own size (a target sampled at another scale keeps form 1) */
+int kh1_vita_fastfs = 2;
+u32 kh1_vita_fastfs_draws[3], kh1_vita_fastfs_scaled;
+static Program *program_of(const KH1PipeKey *key, u32 vi, u32 fast) {
     u32 i, j;
     GLuint fs = 0;
     Program *p;
     KH1VtxAttr attrs[KH1_VTX_ATTRS];
     GLint ok;
+    KH1ShaderKey sk = key->shader;
     if (vi >= KH1_VERT_VARIANTS || !vertex_shader[vi])
         return 0;
+    sk.fast = (u8)fast;
+    sk.fast = (u8)kh1_shader_fast(&sk); /* the keys the fast form does not take: the exact program, once */
     for (i = 0; i < program_count; i++)
         if (programs[i].variant == vi &&
-            !memcmp(&programs[i].key, &key->shader, sizeof key->shader))
+            !memcmp(&programs[i].key, &sk, sizeof sk))
             return programs[i].id ? &programs[i] : 0;
     if (program_count == PROGRAMS)
         return 0;
     p = &programs[program_count++];
     memset(p, 0, sizeof *p);
-    p->key = key->shader;
+    p->key = sk;
     p->variant = vi;
+    p->fast = sk.fast;
     for (i = 0; i < fragment_count; i++)
-        if (!memcmp(&fragment_shader[i].key, &key->shader,
-                    sizeof key->shader)) {
+        if (!memcmp(&fragment_shader[i].key, &sk,
+                    sizeof sk)) {
             fs = fragment_shader[i].shader;
             break;
         }
     if (i == fragment_count) {
         if (fragment_count == 256 ||
-            !kh1_shader_frag_cg(&key->shader, shader_text, sizeof shader_text))
+            !kh1_shader_frag_cg(&sk, shader_text, sizeof shader_text))
             return 0;
         if (!kh1_vgl_fragment_source(shader_text, adapted_text,
                                      sizeof adapted_text)) {
@@ -959,7 +1030,7 @@ static Program *program_of(const KH1PipeKey *key, u32 vi) {
             return 0;
         }
         fs = compile_shader(GL_CG_FRAGMENT_SHADER_EXT, adapted_text);
-        fragment_shader[i].key = key->shader;
+        fragment_shader[i].key = sk;
         fragment_shader[i].shader = fs;
         fragment_count++;
     }
@@ -1294,7 +1365,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
              *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
     const f32 *u = 0, *xf = 0;
     const KH1PipeKey *pk = 0;
-    Program *prog = 0;
+    Program *prog = 0, *prog_sel = 0;
     Target *cur = 0;
     GLuint bound_texture = 0;
     f32 view[4] = { 1, 1, 0, 0 };
@@ -1565,7 +1636,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 part = 3;
                 pk = c->pipe < rec.npipe ? &rec.pipe[c->pipe] : 0;
                 vi = c->vert;
-                prog = pk ? program_of(pk, vi) : 0;
+                prog = prog_sel = pk ? program_of(pk, vi, kh1_vita_fastfs > 0 ? (u32)kh1_vita_fastfs : 0u) : 0;
                 break;
             case KH1_GXM_SET_TEXTURE: {
                 u32 w = 1u << (c->tex0_lo >> 26 & 15),
@@ -1639,18 +1710,22 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     }
                 }
                 glBindTexture(GL_TEXTURE_2D, bound_texture);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                                sm && sm->linear ? GL_LINEAR : GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
-                                sm && sm->linear ? GL_LINEAR : GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
-                                sm && sm->u.addr != KH1_ADDR_CLAMP
-                                    ? GL_REPEAT
-                                    : GL_CLAMP_TO_EDGE);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
-                                sm && sm->v.addr != KH1_ADDR_CLAMP
-                                    ? GL_REPEAT
-                                    : GL_CLAMP_TO_EDGE);
+                {
+                    u8 mode = (u8)(0x80 | (sm && sm->linear) | (sm && sm->u.addr != KH1_ADDR_CLAMP) << 1 |
+                                   (sm && sm->v.addr != KH1_ADDR_CLAMP) << 2);
+                    u32 e = bound_texture & (TEXP_N - 1);
+                    if (kh1_vita_texpcache && texp[e].id == bound_texture && texp[e].mode == mode) {
+                        kh1_vita_texp_kept++;
+                        break;
+                    }
+                    kh1_vita_texp_set++;
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mode & 1 ? GL_LINEAR : GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mode & 1 ? GL_LINEAR : GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, mode & 2 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, mode & 4 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+                    texp[e].id = bound_texture;
+                    texp[e].mode = mode;
+                }
                 break;
             }
             case KH1_GXM_SET_REGION:
@@ -1722,6 +1797,18 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         rb_used_g[bound_rb] = scene_no;
                     }
                 }
+                prog = prog_sel;
+                if (prog->fast == 2 && (texview[0] != 1.0f || texview[1] != 1.0f)) {
+                    /* 0.0.97: a target sampled at another scale: the fast form's dependent read (u_gltex) */
+                    Program *q1 = program_of(pk, vi, 1);
+                    if (!q1) {
+                        skip("draw state or shader");
+                        break;
+                    }
+                    prog = q1;
+                    kh1_vita_fastfs_scaled++;
+                }
+                kh1_vita_fastfs_draws[prog->fast]++;
                 if (st_prog != prog->id) {
                     glUseProgram(prog->id);
                     if (!prog->samp_set) { /* GL keeps it: once a program */
@@ -1786,6 +1873,22 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                 prog->mvalid |= want;
                             }
                         }
+                    }
+                }
+                if (c->nmat && kh1_vita_unirows) {
+                    /* 0.0.96 (unirows=1, the fork's vglVertexUniformRowsKH1): the draw reads u_m[4 lo .. 4 nmat) only
+                     * (the slots below lo are zeroed and never read, cmdbuf.c mlo), so vitaGL's upload, when this draw
+                     * makes one, copies those rows, not the whole 2 KiB buffer */
+                    u32 lo = k ? k->mlo : 0;
+                    if (lo < c->nmat) {
+                        if (!prog->um_ok[lo]) {
+                            char name[32];
+                            snprintf(name, sizeof name, "u_m[%u]", lo * 4);
+                            prog->um[lo] = glGetUniformLocation(prog->id, name);
+                            prog->um_ok[lo] = 1;
+                        }
+                        vglVertexUniformRowsKH1(prog->um[lo], (GLsizei)(c->nmat - lo) * 4);
+                        kh1_vita_unirows_named++;
                     }
                 }
                 if (uni_dirty) {

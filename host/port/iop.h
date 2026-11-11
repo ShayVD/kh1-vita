@@ -33,6 +33,13 @@ u32 kh1_iop_timer_hz(void);
 /* Instructions run so far (the watchdog's cost line). */
 extern u32 kh1_iop_insns;
 
+/* The sound recording (2026-11-11): the platform's writer (0: off), one record, and the replay's hooks
+ * (tests/host/snd_test.c).  iop.c's comment at kh1_iop_rec has the format. */
+extern void (*kh1_iop_rec_write)(const void *p, u32 n);
+void kh1_iop_rec(u32 tag, u32 a, u32 b, u32 c, u32 d, const void *p, u32 len);
+extern const u8 *(*kh1_iop_replay_other)(u32 size);
+extern int kh1_iop_replay_no_ee;
+
 /* libsd, answered by host/port/spu2.c (the import numbers are libsd's export table's) */
 u32 kh1_sd_call(int fn, const u32 *a);
 /* a libsd transfer finished: host/port/iop.c runs the module's handler for it at the next chance */

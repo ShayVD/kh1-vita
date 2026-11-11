@@ -73,7 +73,8 @@ typedef int (*KH1TexRawSame)(u32 tex0_lo, u32 tex0_hi, const u32 *raw, u32 n);
  * the same bytes: a hit with no word compared (a texture streamed through blocks other textures took in between) */
 typedef int (*KH1TexSig)(u32 tex0_lo, u32 tex0_hi, u32 *sig);
 /* 2026-11-10 (docs/native-plan.md "Stage 4"): TEX0's source key (3 words) when its texels are an upload's source in main
- * memory still (0: not so), and those texels decoded from there (as KH1TexRead gives them; nonzero when it cannot) */
+ * memory still (0: not so; 2, stage 4 part 2: a view of a binding in another PSM, whose entries are looked for by version and
+ * signature before a decode), and those texels decoded from there (as KH1TexRead gives them; nonzero when it cannot) */
 typedef int (*KH1TexSrc)(u32 tex0_lo, u32 tex0_hi, u32 *key);
 typedef int (*KH1TexSrcRead)(u32 tex0_lo, u32 tex0_hi, u32 *out);
 

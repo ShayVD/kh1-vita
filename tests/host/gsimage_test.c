@@ -18,6 +18,10 @@ static u8 buf[0x90000 + 64];
 static u32 pk[28];      /* a sceGsStoreImage's 0x70 bytes */
 static u32 lpk[24 + 4]; /* a sceGsLoadImage's 0x60, and a guard */
 
+/* stage 4 finish (ldtrust): the game's frame, which the large uploads' trust counts (vu1_none.c's weak one is 0) */
+static unsigned long t_frame;
+unsigned long kh1_host_frame(void) { return t_frame; }
+
 static int checks, fails;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("gsimage_test: %s\n", name); fails++; } } while (0)
 
@@ -133,36 +137,379 @@ int main(void) {
      * 128 x 128 (64 KiB, LOAD_HERE) loaded again and again, each time its bytes the same, one byte changed, or back
      * again, with pixel writes into the rectangles between (the kept bytes no longer GS memory's), more rectangles
      * than load_big keeps; GS memory after each against the bytes loaded */
+    /* stage 4 part 2: under ldsrc 1 / 0 with texsrc 1, 2 and 0 (bound to the kept copy, the old path, check mode), the
+     * frame copy taken at each check and read back (kh1_gsmem_snap_read_rect: its notes decoded) as GS memory is */
     {
         static u8 src[12][0x10000];
-        u32 it, r, rs = 147, bad = 0;
+        static u32 row[128];
+        static const int modes[5][2] = { { 1, 1 }, { 0, 1 }, { 1, 2 }, { 1, 0 }, { 1, 1 } };
+        extern int kh1_gs_ldsrc;
+        extern u32 kh1_gs_ld_src, kh1_gs_ld_drops;
+        u32 it, r, rs = 147, bad = 0, sbad = 0, m, ld0 = kh1_gs_ld_src, dr0 = kh1_gs_ld_drops, nsrc = 0, srcbad = 0;
         CHECK("the queue starts", kh1_gsq_start(1u << 20) == 0);
         for (r = 0; r < 12; r++)
             for (x = 0; x < 0x10000; x++) src[r][x] = (u8)(pat(x, r, 0x147) >> 3);
-        for (it = 0; it < 400; it++) {
-            u32 k, bp;
-            rs = rs * 1103515245u + 12345u;
-            r = it < 24 ? it % 12 : (rs >> 16) % (it & 64 ? 12 : 4);
-            bp = 0x1000 + r * 0x100; /* 128 x 128 CT32 = 0x100 blocks */
-            k = rs >> 8 & 7;
-            if (k == 0) src[r][(rs >> 4) & 0xFFFF] ^= 0x40; /* a byte changed */
-            if (k == 1) kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 2, rs >> 5 & 127, rs >> 12 & 127, rs);
-            PlatGsSetDefLoadImage(lpk, (short)bp, 2, KH1_PSMCT32, 0, 0, 128, 128);
-            PlatGsExecLoadImage(lpk, src[r]);
-            if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10; /* changed after the call: the copy was taken */
-            if (it % 7 == 0 || k == 2) {
-                kh1_gsq_sync();
-                for (y = 0; y < 128; y += 3)
-                    for (x = 0; x < 128; x += 1) {
-                        u32 o = (y * 128 + x) * 4, v = src[r][o] | src[r][o + 1] << 8 | src[r][o + 2] << 16 | (u32)src[r][o + 3] << 24;
-                        if (k == 2 && o <= ((rs >> 4) & 0xFFFF) && ((rs >> 4) & 0xFFFF) < o + 4) v ^= 0x10u << ((rs >> 4) & 3) * 8;
-                        bad += kh1_gsmem_read_pixel(KH1_PSMCT32, bp, 2, x, y) != v;
+        for (m = 0; m < 5; m++) {
+            kh1_gsq_sync();
+            kh1_gs_ldsrc = modes[m][0];
+            kh1_gsmem_texsrc = modes[m][1];
+            for (it = 0; it < 400; it++) {
+                u32 k, bp;
+                rs = rs * 1103515245u + 12345u;
+                r = it < 24 ? it % 12 : (rs >> 16) % (it & 64 ? 12 : 4);
+                bp = 0x1000 + r * 0x100; /* 128 x 128 CT32 = 0x100 blocks */
+                k = rs >> 8 & 7;
+                if (k == 0) src[r][(rs >> 4) & 0xFFFF] ^= 0x40; /* a byte changed */
+                if (k == 1) kh1_gsmem_write_pixel(KH1_PSMCT32, bp, 2, rs >> 5 & 127, rs >> 12 & 127, rs);
+                PlatGsSetDefLoadImage(lpk, (short)bp, 2, KH1_PSMCT32, 0, 0, 128, 128);
+                PlatGsExecLoadImage(lpk, src[r]);
+                if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10; /* changed after the call: the copy was taken */
+                if (it % 7 == 0 || k == 2) {
+                    u32 snap = it % 2;
+                    kh1_gsq_sync();
+                    if (snap) { /* (the frame copy first: its notes, then GS memory's reads) */
+                        kh1_gsmem_snap_take();
+                        for (y = 0; y < 128; y += 8) /* stage 4 finish (pendsrc): a noted block read from its source */
+                            for (x = 0; x < 128; x += 8) {
+                                u32 sw, b = kh1_gsmem_addr(KH1_PSMCT32, bp, 2, x, y) >> 6, ly, lx;
+                                const u32 *sp = kh1_gsmem_snap_src32(b, &sw);
+                                if (!sp) continue;
+                                nsrc++;
+                                for (ly = 0; ly < 8; ly++)
+                                    for (lx = 0; lx < 8; lx++) {
+                                        u32 o = ((y + ly) * 128 + x + lx) * 4;
+                                        u32 v = src[r][o] | src[r][o + 1] << 8 | src[r][o + 2] << 16 | (u32)src[r][o + 3] << 24;
+                                        if (k == 2 && o <= ((rs >> 4) & 0xFFFF) && ((rs >> 4) & 0xFFFF) < o + 4)
+                                            v ^= 0x10u << ((rs >> 4) & 3) * 8;
+                                        srcbad += sp[ly * sw + lx] != v;
+                                    }
+                            }
                     }
-                if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10;
+                    for (y = 0; y < 128; y += 3) {
+                        if (snap) kh1_gsmem_snap_read_rect(KH1_PSMCT32, bp, 2, 0, y, 128, 1, row, 128);
+                        for (x = 0; x < 128; x += 1) {
+                            u32 o = (y * 128 + x) * 4, v = src[r][o] | src[r][o + 1] << 8 | src[r][o + 2] << 16 | (u32)src[r][o + 3] << 24;
+                            if (k == 2 && o <= ((rs >> 4) & 0xFFFF) && ((rs >> 4) & 0xFFFF) < o + 4) v ^= 0x10u << ((rs >> 4) & 3) * 8;
+                            if (snap) sbad += row[x] != v;
+                            bad += kh1_gsmem_read_pixel(KH1_PSMCT32, bp, 2, x, y) != v;
+                        }
+                    }
+                    if (k == 2) src[r][(rs >> 4) & 0xFFFF] ^= 0x10;
+                }
             }
         }
         kh1_gsq_sync();
         CHECK("the large uploads on the worker: GS memory as the bytes loaded", bad == 0);
+        CHECK("the large uploads on the worker: the frame copy as the bytes loaded", sbad == 0);
+        CHECK("pendsrc: the frame copy's notes read from their source as loaded", nsrc > 50 && srcbad == 0);
+        CHECK("ldsrc: large uploads bound to their kept copy", kh1_gs_ld_src - ld0 > 100);
+        CHECK("ldsrc: kept copies replaced, not overwritten", kh1_gs_ld_drops - dr0 > 20);
+        CHECK("ldsrc: replaced copies freed", kh1_gsmem_src_freed > 20);
+        printf("gsimage_test: ldsrc: %u large uploads bound, %u copies replaced, %u freed, %u frame copy notes decoded, %u "
+               "noted blocks read from their source\n", kh1_gs_ld_src - ld0, kh1_gs_ld_drops - dr0, kh1_gsmem_src_freed,
+               kh1_gsmem_snp_put, nsrc);
+    }
+
+    /* stage 4 finish (gsimage.c ldtrust): a 64 KiB upload again and again, a frame each, its source taken as the same by
+     * its sample once 60 quiet frames passed (compared whole one frame in imgtrust's 8).  A change in a sampled word is
+     * seen at once; one the sample misses is seen at the next whole compare, and the source is never trusted again; a GS
+     * store into the source stops the trust; check mode (2) compares every time and counts what the sample missed */
+    {
+        static u8 ts[4][0x10000];
+        extern int kh1_gs_ldtrust, kh1_gs_ldsrc;
+        extern u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
+        u32 i, f, tr0, caught = 0, bad = 0, vol0 = kh1_gs_ld_trust_vol;
+#define TLOAD(bp, s) do { PlatGsSetDefLoadImage(lpk, (short)(bp), 2, KH1_PSMCT32, 0, 0, 128, 128); \
+                          PlatGsExecLoadImage(lpk, (s)); } while (0)
+#define TWORD(bp, s, x) (kh1_gsmem_read_pixel(KH1_PSMCT32, (bp), 2, (x), 0) == \
+                         ((s)[(x) * 4] | (s)[(x) * 4 + 1] << 8 | (s)[(x) * 4 + 2] << 16 | (u32)(s)[(x) * 4 + 3] << 24))
+        kh1_gsq_sync();
+        kh1_gs_ldsrc = 0;
+        kh1_gsmem_texsrc = 1;
+        kh1_gs_ldtrust = 1;
+        for (i = 0; i < 4; i++)
+            for (x = 0; x < 0x10000; x++) ts[i][x] = (u8)(pat(x, i, 0x51) >> 5);
+        t_frame = 1000;
+        for (f = 0; f < 80; f++, t_frame++) TLOAD(0x2000, ts[0]);
+        kh1_gsq_sync();
+        CHECK("ldtrust: repeats taken by their sample", kh1_gs_ld_trusted > 50);
+        CHECK("ldtrust: GS memory holds the source", TWORD(0x2000, ts[0], 0) && TWORD(0x2000, ts[0], 1));
+        ts[0][0] ^= 0x40; /* a sampled word (the first): seen at once */
+        TLOAD(0x2000, ts[0]);
+        kh1_gsq_sync();
+        CHECK("ldtrust: a change in a sampled word seen at once", TWORD(0x2000, ts[0], 0));
+        CHECK("ldtrust: and that source found changed in place", kh1_gs_ld_trust_vol == vol0 + 1);
+        for (f = 0; f < 20; f++, t_frame++) TLOAD(0x2300, ts[3]);
+        tr0 = kh1_gs_ld_trusted;
+        ts[3][4] ^= 0x40; /* word 1: not sampled, seen at the next whole compare */
+        for (f = 0; f < 9 && !caught; f++, t_frame++) {
+            TLOAD(0x2300, ts[3]);
+            kh1_gsq_sync();
+            caught = TWORD(0x2300, ts[3], 1);
+        }
+        CHECK("ldtrust: the source was taken by its sample before that", kh1_gs_ld_trusted > tr0);
+        CHECK("ldtrust: a change the sample misses seen within imgtrust's frames", caught);
+        CHECK("ldtrust: that source found changed in place", kh1_gs_ld_trust_vol == vol0 + 2);
+        tr0 = kh1_gs_ld_trusted;
+        for (f = 0; f < 30; f++, t_frame++) TLOAD(0x2300, ts[3]);
+        CHECK("ldtrust: a source changed in place never trusted again", kh1_gs_ld_trusted == tr0);
+        for (f = 0; f < 20; f++, t_frame++) TLOAD(0x2100, ts[1]);
+        tr0 = kh1_gs_ld_trusted;
+        for (f = 0, bad = 0; f < 2; f++, t_frame++) { /* (two frames: one of them is not the whole compare's) */
+            void kh1_gsmem_stored(const void *dst, u32 bytes);
+            kh1_gsmem_stored(ts[1] + 0x8000, 16); /* a GS store into it: compared whole until found the same again */
+            ts[1][4 + f * 4] ^= 0x40;
+            TLOAD(0x2100, ts[1]);
+            kh1_gsq_sync();
+            bad += !TWORD(0x2100, ts[1], 1 + f);
+        }
+        CHECK("ldtrust: a source a GS store wrote compared whole", kh1_gs_ld_trusted == tr0 && !bad);
+        bad = 0;
+        kh1_gs_ldtrust = 2;
+        for (f = 0; f < 20; f++, t_frame++) TLOAD(0x2200, ts[2]);
+        tr0 = kh1_gs_ld_trust_bad;
+        for (f = 0; f < 8; f++, t_frame++) {
+            ts[2][4 + f * 4] ^= 0x40; /* (unsampled words, a new one each frame) */
+            TLOAD(0x2200, ts[2]);
+            kh1_gsq_sync();
+            bad += !TWORD(0x2200, ts[2], 1 + f);
+        }
+        CHECK("ldtrust=2: every upload compared, GS memory always the source", bad == 0);
+        CHECK("ldtrust=2: the sample's misses counted", kh1_gs_ld_trust_bad > tr0);
+        printf("gsimage_test: ldtrust: %u taken by their sample, %u compared whole, %u missed in check mode, %u changed in place\n",
+               kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol);
+        kh1_gs_ldtrust = 1;
+#undef TLOAD
+#undef TWORD
+    }
+
+    /* stage 4 finish (gsimage.c ldsmall): a 4 KiB upload (copied into the ring, a new address each time) from the same
+     * buffer, a worker frame each: taken as the same by its dense sample once 60 quiet frames passed; a change the
+     * sample misses (word 17 of 1,024: the sample takes the first and last 16 words and one in 16) seen within
+     * imgtrust's 8 frames; check mode (2) compares the trusted too and counts the miss */
+    {
+        static u8 sb[2][0x1000];
+        extern int kh1_gs_ldsmall;
+        extern volatile u32 kh1_gsmem_frames;
+        u32 f, tr0, caught = 0, i, bad = 0, wf;
+#define SLOAD(bp, s) do { PlatGsSetDefLoadImage(lpk, (short)(bp), 1, KH1_PSMCT32, 0, 0, 32, 32); \
+                          PlatGsExecLoadImage(lpk, (s)); } while (0)
+#define SWORD(bp, s, x) (kh1_gsmem_read_pixel(KH1_PSMCT32, (bp), 1, (x) & 31, (x) >> 5) == \
+                         ((s)[(x) * 4] | (s)[(x) * 4 + 1] << 8 | (s)[(x) * 4 + 2] << 16 | (u32)(s)[(x) * 4 + 3] << 24))
+        extern int kh1_gs_ldgen;
+        kh1_gsq_sync();
+        kh1_gs_ldgen = 0; /* (the worker's own check: ldgen below keeps them on the game thread) */
+        kh1_gs_ldsmall = 1;
+        for (i = 0; i < 2; i++)
+            for (x = 0; x < 0x1000; x++) sb[i][x] = (u8)(pat(x, i, 0x5a) >> 4);
+        kh1_gsmem_frames = 5000;
+        for (f = 0; f < 80; f++) {
+            SLOAD(0x2800, sb[0]);
+            kh1_gsq_sync();
+            kh1_gsmem_frames++;
+        }
+        CHECK("ldsmall: small repeats taken by their sample", kh1_gsmem_small_trusted > 50);
+        tr0 = kh1_gsmem_small_trusted;
+        sb[0][17 * 4] ^= 0x40;
+        for (f = 0; f < 9 && !caught; f++) {
+            SLOAD(0x2800, sb[0]);
+            kh1_gsq_sync();
+            kh1_gsmem_frames++;
+            caught = SWORD(0x2800, sb[0], 17);
+        }
+        CHECK("ldsmall: a change the sample misses seen within imgtrust's frames", caught && kh1_gsmem_small_trusted > tr0);
+        sb[0][0] ^= 0x40; /* a sampled word: at once */
+        SLOAD(0x2800, sb[0]);
+        kh1_gsq_sync();
+        CHECK("ldsmall: a sampled change seen at once", SWORD(0x2800, sb[0], 0));
+        kh1_gs_ldsmall = 2;
+        for (f = 0, wf = 0; f < 70; f++, kh1_gsmem_frames++) { /* (wf: a frame it was compared whole, imgtrust's turn) */
+            u32 t = kh1_gsmem_small_trusted;
+            SLOAD(0x2900, sb[1]);
+            kh1_gsq_sync();
+            if (f > 10 && kh1_gsmem_small_trusted == t) wf = kh1_gsmem_frames;
+        }
+        if (!((kh1_gsmem_frames - wf) % 8)) kh1_gsmem_frames++; /* (the change on a frame the sample answers) */
+        tr0 = kh1_gsmem_small_bad;
+        for (f = 0; f < 8; f++, kh1_gsmem_frames++) {
+            sb[1][(20 + f) * 4] ^= 0x40;
+            SLOAD(0x2900, sb[1]);
+            kh1_gsq_sync();
+            bad += !SWORD(0x2900, sb[1], 20 + f);
+        }
+        CHECK("ldsmall=2: GS memory always the source", bad == 0);
+        CHECK("ldsmall=2: the sample's misses counted", kh1_gsmem_small_bad > tr0);
+        printf("gsimage_test: ldsmall: %u small uploads taken by their sample, %u missed in check mode\n",
+               kh1_gsmem_small_trusted, kh1_gsmem_small_bad);
+        kh1_gs_ldsmall = 1;
+#undef SLOAD
+#undef SWORD
+    }
+
+    /* stage 7 (gsimage.c ldgen): the small loads kept on the game thread, handed to the worker by generation.  A 4 KiB
+     * load again and again (a game frame each) is taken as the same by its dense sample once 60 quiet frames passed, with
+     * no sample or compare on the worker; a change the sample misses is seen within imgtrust's frames, a sampled one at
+     * once; the source changed right after the load (before the worker ran it) still leaves the bytes loaded; a random
+     * stream over rectangles a draw also writes leaves GS memory the source after every load (imgtrust=1: compared
+     * whole); more keys than the table holds, and more bytes than its budget, are evicted and still loaded right;
+     * ldgen=2 compares the trusted too and counts the miss */
+    {
+        static u8 gb[4][0x8000];
+        extern int kh1_gs_ldgen, kh1_gs_ldsmall;
+        extern u32 kh1_gs_lg_trusted, kh1_gs_lg_bad, kh1_gs_lg_new, kh1_gs_lg_evict, kh1_gs_lg_same;
+        u32 f, i, tr0, w0, caught = 0, bad = 0, it, rs = 77;
+#define GLOAD(bp, bw, w, h, s) do { PlatGsSetDefLoadImage(lpk, (short)(bp), (short)(bw), KH1_PSMCT32, 0, 0, (short)(w), (short)(h)); \
+                                    PlatGsExecLoadImage(lpk, (s)); } while (0)
+#define GWORD(bp, bw, w, s, x) (kh1_gsmem_read_pixel(KH1_PSMCT32, (bp), (bw), (x) % (w), (x) / (w)) == \
+                                ((s)[(x) * 4] | (s)[(x) * 4 + 1] << 8 | (s)[(x) * 4 + 2] << 16 | (u32)(s)[(x) * 4 + 3] << 24))
+        kh1_gsq_sync();
+        kh1_gs_ldgen = 1;
+        kh1_gs_ldsmall = 1;
+        for (i = 0; i < 4; i++)
+            for (x = 0; x < 0x8000; x++) gb[i][x] = (u8)(pat(x, i, 0x6e) >> 4);
+        w0 = kh1_gsmem_small_trusted;
+        t_frame = 3000;
+        for (f = 0; f < 80; f++, t_frame++) GLOAD(0x2a00, 1, 32, 32, gb[0]);
+        kh1_gsq_sync();
+        CHECK("ldgen: repeats taken by their sample on the game thread", kh1_gs_lg_trusted > 50);
+        CHECK("ldgen: no sample on the worker", kh1_gsmem_small_trusted == w0);
+        for (x = 0, bad = 0; x < 1024; x++) bad += !GWORD(0x2a00, 1, 32, gb[0], x);
+        CHECK("ldgen: GS memory holds the source", bad == 0);
+        tr0 = kh1_gs_lg_trusted;
+        gb[0][17 * 4] ^= 0x40; /* (word 17: not in the dense sample) */
+        for (f = 0; f < 9 && !caught; f++, t_frame++) {
+            GLOAD(0x2a00, 1, 32, 32, gb[0]);
+            kh1_gsq_sync();
+            caught = GWORD(0x2a00, 1, 32, gb[0], 17);
+        }
+        CHECK("ldgen: a change the sample misses seen within imgtrust's frames", caught && kh1_gs_lg_trusted > tr0);
+        for (f = 0; f < 3; f++, t_frame++) GLOAD(0x2a00, 1, 32, 32, gb[0]);
+        gb[0][0] ^= 0x40; /* a sampled word: at once */
+        GLOAD(0x2a00, 1, 32, 32, gb[0]);
+        kh1_gsq_sync();
+        CHECK("ldgen: a sampled change seen at once", GWORD(0x2a00, 1, 32, gb[0], 0));
+        /* the source changed right after the load is put: the worker loads the bytes as they were */
+        for (f = 0; f < 4; f++) {
+            u32 was = gb[1][8], ok = 1;
+            GLOAD(0x2b00, 1, 32, 32, gb[1]);
+            gb[1][8] ^= 0x5a;
+            kh1_gsq_sync();
+            ok = (kh1_gsmem_read_pixel(KH1_PSMCT32, 0x2b00, 1, 2, 0) & 0xFF) == was;
+            CHECK("ldgen: the bytes as they were when loaded", ok);
+            t_frame++;
+        }
+        /* a random stream: 6 rectangles of 32 x 32 to 64 x 64, 4 sources changed in random words, draws' pixels written
+         * into the rectangles between, GS memory checked whole after each load (imgtrust=1: every load compared) */
+        {
+            extern int kh1_gsmem_imgtrust;
+            int it0 = kh1_gsmem_imgtrust;
+            static const u32 rw[6] = { 32, 64, 32, 64, 64, 32 }, rh[6] = { 32, 32, 64, 64, 16, 8 };
+            kh1_gsmem_imgtrust = 1;
+            for (it = 0, bad = 0; it < 600; it++) {
+                u32 r, sidx, bp, n;
+                rs = rs * 1103515245u + 12345u;
+                r = (rs >> 16) % 6;
+                sidx = (rs >> 8) % 4;
+                bp = 0x3000 + r * 0x40;
+                if ((rs >> 20 & 7) == 0) gb[sidx][(rs >> 4) % (rw[r] * rh[r] * 4)] ^= 0x11;
+                if ((rs >> 23 & 7) == 1) {
+                    kh1_gsq_sync();
+                    kh1_gsmem_write_pixel(KH1_PSMCT32, bp, rw[r] / 64 ? rw[r] / 64 : 1, (rs >> 3) % rw[r], (rs >> 9) % rh[r], rs);
+                }
+                GLOAD(bp, rw[r] / 64 ? rw[r] / 64 : 1, rw[r], rh[r], gb[sidx]);
+                kh1_gsq_sync();
+                for (n = 0; n < rw[r] * rh[r]; n++) bad += !GWORD(bp, rw[r] / 64 ? rw[r] / 64 : 1, rw[r], gb[sidx], n);
+                if (it % 50 == 0) t_frame++;
+            }
+            CHECK("ldgen: a random stream with draws between leaves GS memory the source", bad == 0);
+            kh1_gsmem_imgtrust = it0;
+        }
+        /* more keys than the table (256) and more bytes than its budget (8 MiB): 300 rectangles of 32 KiB, twice */
+        {
+            u32 e0 = kh1_gs_lg_evict, pass;
+            for (pass = 0, bad = 0; pass < 2; pass++)
+                for (it = 0; it < 300; it++) {
+                    u32 bp = 0x0 + (it % 50) * 0x80, s = it & 3;
+                    gb[s][it & 0x7fff] ^= (u8)(1 + pass); /* (each its own bytes) */
+                    PlatGsSetDefLoadImage(lpk, (short)bp, 1, KH1_PSMCT32, 0, (short)(it / 50 * 128), 64, 128);
+                    PlatGsExecLoadImage(lpk, gb[s]);
+                    if (it % 37 == 0) {
+                        kh1_gsq_sync();
+                        bad += kh1_gsmem_read_pixel(KH1_PSMCT32, bp, 1, (it & 0x7fff) / 4 % 64, it / 50 * 128 + (it & 0x7fff) / 256) !=
+                               (gb[s][(it & 0x7fff) & ~3u] | gb[s][((it & 0x7fff) & ~3u) + 1] << 8 |
+                                gb[s][((it & 0x7fff) & ~3u) + 2] << 16 | (u32)gb[s][((it & 0x7fff) & ~3u) + 3] << 24);
+                    }
+                }
+            kh1_gsq_sync();
+            CHECK("ldgen: keys evicted (table and budget)", kh1_gs_lg_evict > e0 + 100);
+            CHECK("ldgen: evicted keys still loaded right", bad == 0);
+        }
+        /* ldgen=2: the trusted compared whole too, the miss counted and loaded */
+        kh1_gs_ldgen = 2;
+        for (f = 0; f < 70; f++, t_frame++) GLOAD(0x2c00, 1, 32, 32, gb[2]);
+        tr0 = kh1_gs_lg_bad;
+        for (f = 0, bad = 0; f < 8; f++, t_frame++) {
+            gb[2][(20 + f) * 4] ^= 0x40;
+            GLOAD(0x2c00, 1, 32, 32, gb[2]);
+            kh1_gsq_sync();
+            bad += !GWORD(0x2c00, 1, 32, gb[2], 20 + f);
+        }
+        CHECK("ldgen=2: GS memory always the source", bad == 0);
+        CHECK("ldgen=2: the sample's misses counted", kh1_gs_lg_bad > tr0);
+        printf("gsimage_test: ldgen: %u small loads unchanged (%u by their sample), %u new bytes, %u keys evicted, %u missed in "
+               "check mode\n", kh1_gs_lg_same, kh1_gs_lg_trusted, kh1_gs_lg_new, kh1_gs_lg_evict, kh1_gs_lg_bad);
+        kh1_gs_ldgen = 1;
+#undef GLOAD
+#undef GWORD
+    }
+
+    /* stage 7 (gsmem.c lzcopy): local->local copies out of and into blocks still waiting in a source (large uploads bound
+     * to their kept copy: ldsrc=1, texsrc=1), and between two plain rectangles; lzcopy 0 (every waiting block copied in
+     * first) and 1 (only the copy's own) leave the same pixels, and with 1 the other bindings' blocks still wait */
+    {
+        static u8 cs[2][0x10000];
+        extern int kh1_gs_ldsrc;
+        u32 m, i, bad = 0, n0 = kh1_gsmem_lzcopy_n;
+#define CPIX(s, x, y) ((s)[((y) * 128 + (x)) * 4] | (s)[((y) * 128 + (x)) * 4 + 1] << 8 | (s)[((y) * 128 + (x)) * 4 + 2] << 16 | \
+                       (u32)(s)[((y) * 128 + (x)) * 4 + 3] << 24)
+        for (i = 0; i < 2; i++)
+            for (x = 0; x < 0x10000; x++) cs[i][x] = (u8)(pat(x, i, 0x7c) >> 2);
+        for (m = 0; m < 2; m++) {
+            kh1_gsq_sync();
+            kh1_gs_ldsrc = 1;
+            kh1_gsmem_texsrc = 1;
+            kh1_gsmem_lzcopy = (int)m;
+            for (i = 0; i < 3; i++) { /* (A at 0x3400, B at 0x3500: 128 x 128 CT32, bound to their kept copies) */
+                PlatGsSetDefLoadImage(lpk, 0x3400, 2, KH1_PSMCT32, 0, 0, 128, 128);
+                PlatGsExecLoadImage(lpk, cs[0]);
+                PlatGsSetDefLoadImage(lpk, 0x3500, 2, KH1_PSMCT32, 0, 0, 128, 128);
+                PlatGsExecLoadImage(lpk, cs[1]);
+            }
+            kh1_gsq_sync();
+            /* A (8, 8) 40 x 24 -> C (0x3600) at (4, 4); A (0, 0) 16 x 16 -> B at (24, 40), into B's waiting blocks; C -> C
+             * overlapping (DIR 3, bottom right first) */
+            kh1_gsmem_trxdir(2, 0x3400 | 2 << 16 | KH1_PSMCT32 << 24, 0x3600 | 2 << 16 | KH1_PSMCT32 << 24, 8 | 8 << 16, 4 | 4 << 16,
+                             40, 24);
+            kh1_gsmem_trxdir(2, 0x3400 | 2 << 16 | KH1_PSMCT32 << 24, 0x3500 | 2 << 16 | KH1_PSMCT32 << 24, 0, 24 | 40 << 16, 16, 16);
+            kh1_gsmem_trxdir(2, 0x3600 | 2 << 16 | KH1_PSMCT32 << 24, 0x3600 | 2 << 16 | KH1_PSMCT32 << 24, 4 | 4 << 16,
+                             6 | 6 << 16 | 3u << 27, 40, 24);
+            for (y = 0; y < 24; y++)
+                for (x = 0; x < 40; x++)
+                    bad += kh1_gsmem_read_pixel(KH1_PSMCT32, 0x3600, 2, 6 + x, 6 + y) != CPIX(cs[0], 8 + x, 8 + y);
+            for (y = 0; y < 64; y++)
+                for (x = 0; x < 64; x++) {
+                    int in = x >= 24 && x < 40 && y >= 40 && y < 56;
+                    bad += kh1_gsmem_read_pixel(KH1_PSMCT32, 0x3500, 2, x, y) != (in ? CPIX(cs[0], x - 24, y - 40) : CPIX(cs[1], x, y));
+                }
+            for (y = 0; y < 128; y += 7)
+                for (x = 0; x < 128; x += 5) bad += kh1_gsmem_read_pixel(KH1_PSMCT32, 0x3400, 2, x, y) != CPIX(cs[0], x, y);
+        }
+        CHECK("lzcopy 0 / 1: local copies from and into waiting blocks as the pixels were", bad == 0);
+        CHECK("lzcopy=1: other blocks left waiting", kh1_gsmem_lzcopy_n > n0);
+        printf("gsimage_test: lzcopy: %u copies left other blocks waiting\n", kh1_gsmem_lzcopy_n - n0);
+        kh1_gs_ldsrc = 0;
+        kh1_gsmem_lzcopy = 1;
+#undef CPIX
     }
 
     /* without KH1_HOST_TRACE >= 2 the model is not fed: a load does nothing */

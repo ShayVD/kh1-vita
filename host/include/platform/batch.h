@@ -116,6 +116,10 @@ int kh1_batch_prim_sig(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass
  * column groups, feedback tests, breaks and events still run per primitive. */
 int kh1_batch_prim_key_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,
                          const KH1BatchKey *prepared,u32 nv,u32 sig);
+/* 0.0.96 (cmdbuf.c primbulk): 1 when a primitive of d / p would only join the open batch (no group event, no new
+ * batch); kh1_batch_steady_add counts such primitives taken without kh1_batch_prim_sig */
+int kh1_batch_steady(const KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p);
+void kh1_batch_steady_add(KH1Batcher *b, u32 prims, u32 verts);
 /* a transfer or CLUT load: the next primitive opens a new batch (and the column group ends) */
 void kh1_batch_break(KH1Batcher *b);
 /* the frame ends: its counts into the totals and maxima; the next frame starts with no batch open */
