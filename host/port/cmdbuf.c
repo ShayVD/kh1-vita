@@ -614,6 +614,11 @@ void kh1_cmd_native_skin(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPas
 int kh1_cmd_natvbjoin = 1;
 u32 kh1_cmd_natvb_joins;
 u32 kh1_cmd_natvb_nojoin[4];
+/* 0.0.97 (natvboverlap=1): a cached run whose matrix home overlaps the
+ * preceding joined draw may still join when every overlapping matrix is
+ * byte-identical. One uniform array then represents both runs exactly. */
+int kh1_cmd_natvboverlap = 1;
+u32 kh1_cmd_natvboverlap_hits, kh1_cmd_natvboverlap_diff;
 #define VB_JOIN_MAX_I (1u << 20) /* indices a joined draw holds at most */
 /* 2026-11-08: a joined run's entry at most this many vertices (of its size) after the draw's first entry: with an
  * entry's at most 1024 (natdraw.c VB_MAX_V), every index of a joined draw is below 65536 */
@@ -683,7 +688,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     KH1Cmd *c;
     KH1BatchKey k;
     const u8 *all = kh1_natvb_mem;
-    u32 mend, gap, b, vs = sk_stride(skin);
+    u32 mend, gap, b, vs = sk_stride(skin), overlapped = 0, home0 = home;
     u8 *u;
     u32 *o;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
@@ -701,6 +706,11 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
+    kh1_batch_key(d, p, &k);
+    if (memcmp(&k, &c->k, sizeof k)) {
+        kh1_cmd_natvb_nojoin[1]++;
+        return 0;
+    }
     if (r->in_same) { /* (natvbmap) the draw's own matrices, already in the ring */
         if (home + nmat != c->nmat) {
             kh1_cmd_natvb_nojoin[2]++;
@@ -709,20 +719,35 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         mend = r->uring.head;
         gap = 0;
         nmat = 0;
-    } else if (home < c->nmat || home + nmat > KH1_NAT_MATS) {
+    } else if (home + nmat > KH1_NAT_MATS) {
         kh1_cmd_natvb_nojoin[2]++;
         return 0;
     } else {
         mend = c->moff + (c->nmat - c->mlo) * 64u;
-        gap = (home - c->nmat) * 64u;
+        if (home < c->nmat) {
+            const u8 *held;
+            u32 same;
+            if (!kh1_cmd_natvboverlap || home < c->mlo) {
+                kh1_cmd_natvb_nojoin[2]++;
+                return 0;
+            }
+            same = nmat < c->nmat - home ? nmat : c->nmat - home;
+            held = r->uring.base + r->uring.cur * r->uring.slot + c->moff + (home - c->mlo) * 64u;
+            if (memcmp(held, mats, same * 64u)) {
+                kh1_cmd_natvboverlap_diff++;
+                kh1_cmd_natvb_nojoin[2]++;
+                return 0;
+            }
+            overlapped = same;
+            home += same;
+            mats += same * 16u;
+            nmat -= same;
+            gap = 0;
+        } else
+            gap = (home - c->nmat) * 64u;
     }
     if (r->uring.head != mend || gap + nmat * 64u > r->uring.slot - mend || c->nv + n > VB_JOIN_MAX_I) {
         kh1_cmd_natvb_nojoin[3]++;
-        return 0;
-    }
-    kh1_batch_key(d, p, &k);
-    if (memcmp(&k, &c->k, sizeof k)) {
-        kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
     /* 2026-11-08 (natvbrel=1, the default): the indices count from the draw's first run's entry (xv stays it), not
@@ -740,7 +765,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         b = (u32)((const u8 *)xv - all) / vs;
     /* 0.0.63 (natjcb): the run is the next one of the kept list the draw has followed so far: its indices are in that
      * list already, so none is written; else the runs so far go into the ring (the joins' way) and it goes on as before */
-    if (jb_next(r, c, xv, xi, n, home, skin)) {
+    if (jb_next(r, c, xv, xi, n, home0, skin)) {
         if (nmat) {
             u = (u8 *)kh1_ring_alloc(&r->uring, gap + nmat * 64u, 1);
             if (gap) memset(u, 0, gap);
@@ -750,6 +775,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         c->nv += n;
         c->prims++;
         kh1_cmd_natvb_joins++;
+        if (overlapped) kh1_cmd_natvboverlap_hits++;
         return 1;
     }
     if (jb_virtual(r, c)) jb_materialize(r, c);
@@ -777,7 +803,8 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     c->nv += n;
     c->prims++;
     kh1_cmd_natvb_joins++;
-    jb_note(r, c, xv, xi, n, home, skin);
+    if (overlapped) kh1_cmd_natvboverlap_hits++;
+    jb_note(r, c, xv, xi, n, home0, skin);
     return 1;
 }
 /* 2026-11-03 (Sora's stray triangles with natvbjoin=1 on the Vita): config natvbcheck=1 / host KH1_HOST_NATVBCHECK=1 checks

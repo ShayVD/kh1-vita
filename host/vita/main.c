@@ -219,6 +219,8 @@
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
+ *       natvboverlap=0        0.0.97: do not join a cached run whose matrix home overlaps the preceding draw; 1, the
+ *                             default, joins it only when all overlapping matrices are byte-identical
  *       natvbrel=0            with natvbjoin on, a joined draw's indices from natvb's memory's start (as before 0.0.36:
  *                             natvb13's joined P13 draws wrecked under Vita3K); 1, the default: from its first run's entry
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
@@ -1492,12 +1494,20 @@ static int watchdog(SceSize args, void *argp) {
                             b0[k] = kh1_vu1_ndr_back[nums[k]];
                         }
                     }
-                    vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
-                         "after another command, %u another state, %u a home before the draw's matrices' end, %u no room (%u of "
-                         "them an entry before the draw's or too far after it)\n",
-                         kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins - vj0, kh1_cmd_natvb_nojoin[0] - vn0[0],
-                         kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2], kh1_cmd_natvb_nojoin[3] - vn0[3],
-                         kh1_cmd_natvb_far - vf0);
+                    {
+                        static u32 vo0, vd0;
+                        vlog("kh1-vita: natvbjoin=%d natvbhome=%d natvboverlap=%d: %u cached runs joined into the draw "
+                             "before (%u with identical overlapping matrices); not joined: %u after another command, %u "
+                             "another state, %u a home before the draw's matrices' end, %u no room (%u of them an entry "
+                             "before the draw's or too far after it); %u overlaps differed\n",
+                             kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvboverlap, kh1_cmd_natvb_joins - vj0,
+                             kh1_cmd_natvboverlap_hits - vo0, kh1_cmd_natvb_nojoin[0] - vn0[0],
+                             kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2],
+                             kh1_cmd_natvb_nojoin[3] - vn0[3], kh1_cmd_natvb_far - vf0,
+                             kh1_cmd_natvboverlap_diff - vd0);
+                        vo0 = kh1_cmd_natvboverlap_hits;
+                        vd0 = kh1_cmd_natvboverlap_diff;
+                    }
                     vj0 = kh1_cmd_natvb_joins;
                     vf0 = kh1_cmd_natvb_far;
                     { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */
@@ -2228,6 +2238,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
+    else if (strcmp(line, "natvboverlap") == 0) kh1_cmd_natvboverlap = atoi(v); /* 0.0.97 */
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
     else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */

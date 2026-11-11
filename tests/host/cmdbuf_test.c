@@ -1104,7 +1104,7 @@ static void natvbjoin(void) {
     const KH1Cmd *c;
     const u32 *ix;
     const f32 *m;
-    u32 i, ok = 1, save = kh1_cmd_natvbjoin;
+    u32 i, ok = 1, save = kh1_cmd_natvbjoin, overlap_save = kh1_cmd_natvboverlap;
     u8 *mem_save = kh1_natvb_mem;
     nstate(&d, &p);
     kh1_natvb_mem = (u8 *)vb_arena;
@@ -1136,6 +1136,26 @@ static void natvbjoin(void) {
     CHECK("natvbjoin: at most KH1_NAT_MATS matrices a draw", pr.ncmd == 5 && pr.cmd[4].mlo == 31);
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvboverlap = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    {
+        u32 oh = kh1_cmd_natvboverlap_hits, od = kh1_cmd_natvboverlap_diff;
+        vbrun(&d, &p, 10, xa, 6, 2, 0, 7);
+        vbrun(&d, &p, 20, xb, 3, 2, 0, 7); /* identical matrices at the same home: joins */
+        vbrun(&d, &p, 30, xb, 3, 2, 0, 8); /* different matrices there: remains separate */
+        CHECK("natvboverlap: identical overlapping matrices join, differing ones do not",
+              pr.ncmd == 2 && pr.cmd[0].prims == 2 && pr.cmd[0].nmat == 2 && pr.cmd[0].nv == 9 &&
+              pr.cmd[1].prims == 1 && kh1_cmd_natvboverlap_hits == oh + 1 && kh1_cmd_natvboverlap_diff == od + 1);
+    }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvboverlap = 0;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 7);
+    vbrun(&d, &p, 20, xb, 3, 2, 0, 7);
+    CHECK("natvboverlap=0: identical overlapping matrices remain separate draws", pr.ncmd == 2);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
     kh1_cmd_natvbjoin = 0;
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
     vbrun(&d, &p, 10, xa, 6, 2, 0, 1);
@@ -1144,6 +1164,7 @@ static void natvbjoin(void) {
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_natvbjoin = (int)save;
+    kh1_cmd_natvboverlap = (int)overlap_save;
     kh1_natvb_mem = mem_save;
 }
 

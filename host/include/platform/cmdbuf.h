@@ -311,6 +311,10 @@ extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw ju
                                       * texture or palette; a home before the draw's matrices' end; no room */
 extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
+/* 0.0.97: join a cached run whose matrix home overlaps the preceding draw only
+ * when the overlapping matrices are identical. */
+extern int kh1_cmd_natvboverlap;
+extern u32 kh1_cmd_natvboverlap_hits, kh1_cmd_natvboverlap_diff;
 /* a transfer or CLUT load, not recorded (batch.h's break only) */
 void kh1_cmd_break(KH1CmdRec *r);
 /* session 127: TRXDIR dir (0 an upload, 2 a copy) with BITBLTBUF, TRXPOS and TRXREG: an UPLOAD or COPY command

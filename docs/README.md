@@ -33,6 +33,7 @@ and the tools evaluated for this port.
 | Deep hardware result and bottleneck decision | [0.0.95: CPU graphics-thread limit, 69.92% GPU queue occupancy](destiny-islands-graphics-flow-0.0.95.md) |
 | Vertex-uniform upload reduction | [0.0.96: copy only the vertex-uniform rows read by each draw](vertex-uniform-rows-0.0.96.md) |
 | Hardware result of vertex-uniform rows | [0.0.96: lower submission cost, unchanged 12.6 FPS, next draw-count target](destiny-islands-heavy-view-0.0.96.md) |
+| Cached-run draw-count reduction | [0.0.97: join only byte-identical overlapping matrix ranges](cached-matrix-overlap-0.0.97.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
