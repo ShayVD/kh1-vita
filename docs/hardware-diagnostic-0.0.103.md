@@ -33,10 +33,17 @@ cd "/Users/galetech/Documents/KH 1 - PS VITA/KH-Vita"
 export VITASDK="$HOME/vitasdk"
 export PATH="$VITASDK/bin:$PATH"
 make deps
-KH1_DEEP_PROFILE=0 make vpk LANG=ptbr RELEASE=0.0.103
+KH1_DEEP_PROFILE=0 make vpk PY=/opt/homebrew/bin/python3.12 LANG=ptbr RELEASE=0.0.103
 ```
 
 The expected package is `build/VPK/KH-Vita-0.0.103.vpk`. The archive helper
+uses Python 3.11 or later. On this Mac, `/usr/bin/python3` is Python 3.9.6;
+the verified Homebrew interpreter is `/opt/homebrew/bin/python3.12`. The `PY`
+argument selects it for the helper and its `sys.executable` subprocesses.
+After a successful `make deps`, retry only the VPK command if the old Python
+was selected; rebuilding vitaGL is unnecessary for this interpreter error.
+
+The archive helper
 refuses to overwrite an existing version. Keep the matching archived ELF,
 manifest and log. A successful local syntax check is not a completed build,
 link, package check or hardware validation. The user installs through VitaShell

@@ -19,6 +19,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+if sys.version_info < (3, 11):
+    raise SystemExit("Building needs Python 3.11 or later; select it with make vpk PY=/path/to/python3.12")
 import tomllib
 import zipfile
 from datetime import datetime
@@ -164,8 +166,6 @@ def main():
                         help="en (default): retail ELF from decomp/, English at runtime; "
                              "ptbr: PT-BR ELF and data from runtime/ux0/data/kh1/kh1.iso")
     args = parser.parse_args()
-    if sys.version_info < (3, 11):
-        parser.error("Building needs Python 3.11 or later")
     version = next_version(args.version)
     logs = BUILD / "logs"
     logs.mkdir(parents=True, exist_ok=True)
