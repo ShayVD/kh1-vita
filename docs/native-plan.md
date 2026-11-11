@@ -1508,6 +1508,113 @@ and hw_run put the Vita's files back. Sums over the run's 2 s windows (106-107 o
 run's remaining "other same bytes") come copied into the GS queue's ring, so they cannot be bound yet: the walker
 would hand them by reference as gifref does. gsimage.c's load paths (w_load, w_load_big) likewise. And the frame copy
 still stores a slot's last texture each frame: the GPU thread's target uploads could decode from the source too.
+(Done in the second part below, except the small loads.)
+
+### Stage 4, second part: the frame copy, the large loads, and what stored the bound blocks (2026-11-11, config.txt `snapsrc=`, `ldsrc=`)
+
+Built on the first part and on stage 6's p2ref (feat/stage6-objects, merged here unchanged: its worker op sets
+blk_by_ref, so a whole PATH2 IMAGE packet given by reference is bound like gifref's). **Both switches are on by
+default from 0.0.98** (`snapsrc=1 ldsrc=1`); `snapsrc=0 ldsrc=0` is the first part's behaviour, `texsrc=0` the
+path before stage 4. VPKs 0.0.98-0.0.983 (0.0.983 is this branch).
+
+**The frame copy (snapsrc=1, gsmem.c kh1_gsmem_snap_take).** The take stored every block still waiting in its
+source into GS memory and copied its page, though the copy's readers (the GPU thread's uploads into targets and
+loose textures) rarely read renderer B's slots. Now a waiting block bound this frame or the one before stays
+waiting: the copy notes where its bytes are (`snp_src`: the block's top left pixel's byte in the source, its row
+stride and PSM), and a reader that reaches it (kh1_gsmem_snap_block / _read_block / _read_rect) decodes it into the
+copy then (`snp_decode`, NEON for CT32), on its own thread: the copy is the reader's between takes. Older bindings
+are stored at the take as before (a source is kept to the frame it was sent in or the next: gifref's rule with a
+frame to spare; `blocks stored at a take for their age`). A block noted with another source, or whose page's stamp
+moved, moves its page's snap_ver, so loose textures keyed on it are read again.
+
+**The large loads (ldsrc=1, gsimage.c load_big).** A large upload's kept copy (`big[k].copy`, the bytes the game
+thread compared and kept, session 147d) is the upload's source as gifref's blocks are the game's own: with texsrc=1
+the worker binds the upload to it, tagged with the copy's generation (part of the binding's identity and of the
+texture cache's key), so the same bytes again change nothing. A copy is never overwritten while a binding may wait
+in it: new bytes go into a new buffer and the old one goes to the worker (`w_big_drop`: its bindings given up, their
+waiting blocks stored, the buffer freed after the next frame copy, when no note can point into it). Each op carries
+its copy's address, so a queued op reads the buffer it was put for (by slot index, a replaced copy's op read the
+new, smaller buffer with the old size: a host run faulted past an mmap'd chunk). With texsrc=2 the large uploads are
+stored and checked as bindings. **Not done: the small loads** (`w_load`, PlatGsExecLoadImage under 64 KiB): their
+bytes are copied into the GS queue's ring, which the walker reuses, and the game's buffer may change after the call;
+binding them would need the kept-copy scheme for every small load.
+
+**What stored the bound blocks before the frame copy.** On Vita3K (0.0.98) the notes were only the large uploads'
+(~1,024 blocks a frame): renderer B's bindings were all stored on the worker before the take, so making the take
+lazy saved little. A host diagnostic found the callers: `KH1_HOST_SBWHY=N` prints the first N textures whose
+signature stores waiting blocks, with their binding; on the x86 host it also keeps a caller histogram of the
+stores from a source (1 in 64 sampled with backtrace(), printed at exit for addr2line). Over the Dive to 6,000,
+in the order they were found and fixed (all behind snapsrc=1; snapsrc=0 restores each):
+
+| what stored them | share then | change |
+|---|---|---|
+| every sprite (kh1_gsmem_sprite / _flat_sprite: lz_all) | ~50 % | the sprite's frame and Z rectangles' blocks, once the model has taken it (a sprite it refuses stores nothing); a flat sprite's texture too (it reads texels in place); kh1_gsmem_read_tex its own rectangle |
+| texture signatures | ~38 % | **views**: the Dive map's slot at 0x3600 is uploaded as CT32 (128x64, bw 2) and read as T8 (256x128, tbw 4) or T4, so the source key (exact rectangle and PSM only) never answered and the signature stored and hashed every block each frame. A texture all of whose blocks wait in one binding is now answered by it in any PSM (`sb_tex_view`, CT32 / T8 / T4 over CT32 / T8 / T4, blocks walked cell by cell past tex_blocks' 128): keyed by the source and the binding's rectangle; on a key miss the cache asks versions and signatures first and the entry that answers takes the key (kh1_gsmem_tex_src returns 2); a full miss stores the blocks and reads GS memory (a texel at a time through the binding's layout cost ~75 s of host lookups) |
+| the slot capture's large upload, bound again every frame (draws mark its pages) | | the same binding again over pages a draw marked clears the marks as a same-bytes store does (no stamp, version or hash change) and keeps the binding |
+| uploads that are not bound (kh1_gsmem_image), read_rect | ~60 % / ~25 % after the above | the blocks under the rectangle (`lz_cells`), not every block of its pages (a 16x16 CLUT beside a T8 slot stored the slot); a whole upload in one piece **drops** the source-waiting blocks it covers whole (they count as stored: stamp, version, page mark; a kept block is copied in) |
+| lz_list overflow | | compacted (stale and repeated entries out) before anything is stored |
+
+**Check modes.** `snapsrc=2`: the take stores as before, each waiting block first decoded as a reader would and
+compared with what the store left. texsrc=2 now covers the large loads (bound to their copy) too.
+
+**Checked.**
+- **Host, check modes, 0 differences**: texsrc=2 over dive_en.txt to 11,600 (56,254 textures, 1.14 G texels),
+  shop_en.txt (Traverse Town) to 14,000 (185,702 textures, 3.26 G texels), di_start.txt (the Dive's Destiny Islands
+  room) to 26,000 (182,395 textures, 3.54 G texels).
+- **Host GS digests** (KH1_HOST_GSQ_CHECK=250, the Dive to 11,500): defaults, `snapsrc=0 ldsrc=0` and `texsrc=0`
+  give the same state and memory digests at all 46.
+- **Host GPU pictures** (`KH1_HOST_GXM=500 KH1_HOST_GXM_HASH=1`, the Dive to 6,000): the display and 3D targets'
+  hashes are identical for the defaults and `snapsrc=0 ldsrc=0` (24 of 24). Only with the GPU stand-in does the
+  host take frame copies (3,573 here: 1.64 M notes, 1.2 M decoded by the GPU thread's readers), so these hashes are
+  the host's check of the notes.
+- **Vita3K** (0.0.982, dive_en.txt, `vu1=1 renderer=native wide=1 frames=11600`): defaults, `snapsrc=0 ldsrc=0`,
+  `snapsrc=2` and `texsrc=2` all reach 11,580 and `frames: stop`; snapsrc=2 compared 2.14 M blocks, 0 differ;
+  texsrc=2 63,942 textures, 0 differ; window captures at eight frames show the same scenes both ways (compared by
+  eye: Vita3K's captures land a few frames apart). With the defaults the takes left 4.8 M notes over the run and the
+  GPU thread decoded 3.6 M of them (the slot capture's and off-screen target uploads: pend_write reads those blocks).
+- **tests/host/gsfast_test.c src_test** runs under snapsrc 0, 1 and 2 (frame copies read back by block and by
+  rectangle), with other PSMs' views of the slots and textured sprites drawn into a slot's waiting blocks from
+  another slot's texture; texsrc 0 / 1 / 2 must give the same answers. Mutations caught: no frame-rectangle flush for
+  a sprite, no flush for an upload, dropping a block an upload covers only in part. It also caught a dropped kept
+  block (kblazy's exact stamps), a check-mode block that is both, and an argument-order bug that only x86 gcc showed.
+  **tests/host/gsimage_test.c** loads its large uploads under ldsrc 1 / 0 with texsrc 1, 2 and 0 and reads them back
+  from GS memory and from the frame copy (802 bound, 430 copies replaced and freed). Both pass on x86 and arm64 NEON.
+
+**Host GS worker time** (the Dive, title to 11,600, the three runs side by side in the kh1fast VM, ms; qemu's times):
+
+| the Dive, title to 11,600 | texsrc=0 | texsrc=1 (part 1) | defaults (part 2) |
+|---|---|---|---|
+| GS worker busy | 117,739 | 119,241 | **111,605** (-6.4 % / -5.2 %) |
+| image pieces (130 M qwords) | 7,300 | 1,263 | 1,178 |
+| texture lookups / CLUT loads | 3,799 / 3,035 | 8,339 / 2,813 | 5,553 / 2,891 |
+| blocks stored from a source (time sampled 1 in 16) | - | 2.99 M (~8,189) | 1.06 M (~3,015) |
+| kept blocks copied when read | 5.35 M | 3.57 M | 86 |
+| waiting blocks stored for a texture's signature | - | 2.03 M | 0.65 M |
+| waiting blocks dropped under a whole upload | - | - | 2.99 M |
+| texture cache: signature hits / a source's entry | 67,274 / 0 | 21,400 / 47,767 | 9,444 / 59,733 |
+
+The host takes no frame copy in these runs (no GPU stand-in), so the table has no notes: what it shows is the
+other changes. The texture lookups are still above texsrc=0's: the textures that are neither a binding nor a view
+(a texture over two bindings, a T4 512x512 over a 512x384 binding) still store and hash their blocks for the
+signature. On the Vita the stores are NEON and the frame copy's notes count too.
+
+**Vita: not run.** hw_run.sh uploads the build's eboot.bin on every run, and this project's rule is that the user
+installs VPKs. The A/B to run with 0.0.983 (`tools/vita/hw_run.sh`, `renderer=native fps=1`, dive_en.txt,
+`frames=11600`), alternated as the first part's: defaults / `snapsrc=0 ldsrc=0` / defaults / `snapsrc=0 ldsrc=0`,
+then `texsrc=0` once, and `snapsrc=2` and `texsrc=2` once each (check modes). Compare the watchdog's `gs worker:`
+busy, `gs worker's frame op` (the copies for it), `texsrc=` and `snapsrc=` lines, `gs worker ops`, the GPU thread's
+time (`threads:`) and `uploads into targets written by the CPU` (pend_write now decodes noted blocks), and pictures a
+second.
+
+**What is left of the GS worker** (stage 7). By op on Vita3K over the Dive (0.0.982 defaults; Vita3K's times, not the
+A9's, only for the share): the frame op `w_gpu_frame` ~68 % (on the Vita mostly waiting for the GPU thread, then the
+frame copy), `w_block` (GIF packets: the GS path's register writes and vertex kicks, the image pieces not given by
+reference) ~11 %, PATH2's `w_qwords` ~7 %, the small loads `w_load` ~8 % (ring copies, compared and stored),
+`w_ppp` ~3 %, `w_load_big` ~1.5 %, `w_block_ref` ~1 %, and the queue's bookkeeping ops (`w_send`, `w_path1`,
+`w_xstretch`, `w_xshift`) ~1.5 %. GS memory itself is still needed for what reads it back: render targets read as
+textures, CLUT loads, the font in Z's top byte, local copies, the GPU thread's uploads into targets, and textures over
+more than one binding. Retiring the worker means moving the GS path's draws (w_block's packets) to the native
+renderer and the remaining readers to the sources, as stages 5-7 plan.
 
 ### Stage 5: renderer B's draws as native calls (no chain, no walk)
 
