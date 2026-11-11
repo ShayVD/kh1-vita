@@ -1,0 +1,101 @@
+# garagechk_en.txt (wm-native, 2026-11-11): tests/host/pads/garage_en.txt for the PCSX2 check of wm.x's drafts
+# (docs/native-overlays.md "wm.x's drafts checked against PCSX2"). The one change: 6400 waitword holds the clock
+# until wm.x's frame counter D_00F850F8 (0 at its start, +1 a game frame) is 0x30, so every later press lands on
+# the same wm.x frame on the host and in PCSX2 (whose disc loads are slower). The save loaded is 06, Agrabah:
+# Storage (the host's card list needs the two DOWNs; the real card's list opens on 06: pcsx2pad.py --drop them).
+#   host:  KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/garagechk_en.txt \
+#          KH1_HOST_DUMPWHEN=0xF850F8=V[,V...]:0xF7F800:0x110800 out/host/kh1-host
+#   PCSX2: tools/host/pcsx2pad.py run tests/host/pads/garagechk_en.txt OUT --drop 2340,2342,2380,2382 \
+#          --dumpwhen F850F8=V:F7F800:0x110800 ...
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3400 - goto -456 282 12
+4400 -
+4600 UP
+4610 -
+4800 CIRCLE
+4810 -
+5300 DOWN
+5310 -
+5500 DOWN
+5510 -
+5800 CIRCLE
+5810 -
+6300 CIRCLE
+6310 -
+6400 - waitword 0xF850F8 0x30
+6700 SQUARE
+6710 -
+7200 CIRCLE
+7206 -
+7300 CIRCLE
+7306 -
+7400 CIRCLE
+7406 -
+7500 CIRCLE
+7506 -
+7600 CIRCLE
+7606 -
+7700 CIRCLE
+7706 -
+7800 CIRCLE
+7806 -
+7900 CIRCLE
+7906 -
+8000 CIRCLE
+8006 -
+8100 CIRCLE
+8106 -
+8200 CIRCLE
+8206 -
+8300 CIRCLE
+8306 -
+8400 CIRCLE
+8406 -
+8500 CIRCLE
+8506 -
+8600 CIRCLE
+8606 -
+8700 CIRCLE
+8706 -
+8800 CIRCLE
+8806 -
+8900 CIRCLE
+8906 -
+9000 CIRCLE
+9006 -
+9100 CIRCLE
+9106 -
+9200 CIRCLE
+9206 -
+9300 CIRCLE
+9306 -
+9400 CIRCLE
+9406 -
+9500 CIRCLE
+9506 -
+9600 CIRCLE
+9606 -
+9700 CIRCLE
+9706 -
+9800 CIRCLE
+9806 -
+9900 CIRCLE
+9906 -

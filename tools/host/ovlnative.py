@@ -189,6 +189,10 @@ def build(cc, cflags, out, nm):
             obj = os.path.join(od, s.replace("/", "__") + ".o")
             # a near-miss draft is plain C with no includes (tools/ovl/hand.py puts ovl.h in front)
             pre = ["-include", "ovl.h"] if s.startswith("nonmatchings/") else []
+            # wm-native (2026-11-11): KH1_DRAFTCOV=1 instruments the drafts' entries (host/null/main.c
+            # __cyg_profile_func_enter prints each one's first call), tools/host/draftcov.py's run without gdb
+            if pre and os.environ.get("KH1_DRAFTCOV"):
+                pre.append("-finstrument-functions")
             r = subprocess.run([cc] + cflags + ["-Iovl/" + name, "-include", "platform/ovlsdk.h"] + pre + ["-include", hdr, "-c", "-o", obj, s], cwd=ROOT,
                                capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
             if r.returncode:
