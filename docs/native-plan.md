@@ -3974,9 +3974,9 @@ game's side of the queue; the switch is there to re-measure then.
 - Host (gxmcheck binary in the Vita's order, `KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 ... KH1_HOST_GSQ_CHECK=250
   KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, `KH1_HOST_GSWORKER=1` vs `0`): the GS digests in the recording's order
   (GSWORKER=0: the digest op runs on the GPU frame's thread among the recording's) against the worker's order, and the GPU
-  pictures' hashes: identical between the two orders in all three runs so far (Dive, Traverse Town, Destiny Islands
-  scenarios), 5 digests and 10 pictures each, but only to frame 1,250 (boot and title; the qemu runs are slow and still
-  going). The scenes themselves are covered by the Vita3K dumps above; the host's later frames are to be added.
+  pictures' hashes: identical between the two orders in all three runs (Dive, Traverse Town, Destiny Islands
+  scenarios), 6 digests and 12 pictures each, but only to frame 1,500 (boot and title; the qemu runs were stopped there,
+  the Mac's load). The scenes themselves are covered by the Vita3K dumps above.
 - Not done: the worker's ops are not turned into recording ops nor made native; `gsworker=0` runs them unchanged on the GPU
   frame's thread. The GS memory model's cost stays until the source binding (stage 4) and the walk (stage 6) bypass it.
 
