@@ -1088,6 +1088,7 @@ static void natjoin(void) {
 
 /* ---- 2026-11-02: cached runs joined into one draw (cmdbuf.c vb_join) ---- */
 static KH1GpuVert vb_arena[64];
+static u32 kept_ix[6] = { 0, 1, 2, 2, 1, 3 };
 
 static void vbrun(const KH1DrawState *d, const KH1RenderPass *p, u32 at, const u16 *xi, u32 n, u32 nmat, u32 home, u32 seed) {
     f32 m[4 * 16];
@@ -1107,6 +1108,8 @@ static void natvbjoin(void) {
     u32 i, ok = 1, save = kh1_cmd_natvbjoin, overlap_save = kh1_cmd_natvboverlap;
     u32 bound0[KH1_NATVB_BOUND_COUNT], clut0[KH1_NATVB_CLUT_COUNT], keep0[KH1_NATVB_KEEP_COUNT], nojoin0;
     u8 *mem_save = kh1_natvb_mem;
+    u8 *jc_mem_save = kh1_natjc_mem;
+    u32 jc_bytes_save = kh1_natjc_bytes, ext_save = (u32)kh1_cmd_natjcext;
     nstate(&d, &p);
     kh1_natvb_mem = (u8 *)vb_arena;
     kh1_cmd_natvbjoin = 1;
@@ -1155,6 +1158,59 @@ static void natvbjoin(void) {
           kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK_COMPAT] == keep0[KH1_NATVB_KEEP_BJK_COMPAT] + 1);
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
+    kh1_natjc_mem = (u8 *)(void *)kept_ix;
+    kh1_natjc_bytes = sizeof kept_ix;
+    kh1_cmd_natjcext = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    {
+        u32 l0 = kh1_cmd_natjcext_lists, b0 = kh1_cmd_natjcext_bytes, j0 = kh1_cmd_natjcext_joins;
+        static const u32 want_ext[9] = { 0, 1, 2, 2, 1, 3, 10, 12, 11 };
+        vbrun(&d, &p, 10, xa, 6, 2, 0, 17);
+        pr.cmd[0].xi = 0;
+        pr.cmd[0].xi32 = 2;
+        pr.cmd[0].xkeep = KH1_KEEP_JC;
+        pr.cmd[0].xoff = 0;
+        vbrun(&d, &p, 20, xb, 3, 1, 2, 18);
+        ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, &pr.cmd[0]);
+        ok = pr.ncmd == 1 && pr.cmd[0].xi32 == 1 && pr.cmd[0].nv == 9 && pr.cmd[0].prims == 2;
+        for (i = 0; i < 9; i++) ok &= ix[i] == want_ext[i];
+        CHECK("natjcext: a compatible natjc list is copied once and the following run joins it",
+              ok && kh1_cmd_natjcext_lists == l0 + 1 && kh1_cmd_natjcext_bytes == b0 + sizeof kept_ix &&
+              kh1_cmd_natjcext_joins == j0 + 1);
+    }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natjcext = 0;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 19);
+    pr.cmd[0].xi = 0;
+    pr.cmd[0].xi32 = 2;
+    pr.cmd[0].xkeep = KH1_KEEP_JC;
+    pr.cmd[0].xoff = 0;
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 20);
+    CHECK("natjcext=0: the kept draw and following cached run remain separate", pr.ncmd == 2 && pr.cmd[0].xi32 == 2);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natjcext = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    {
+        u32 n0 = kh1_cmd_natjcext_noroom;
+        vbrun(&d, &p, 10, xa, 6, 2, 0, 21);
+        pr.cmd[0].xi = 0;
+        pr.cmd[0].xi32 = 2;
+        pr.cmd[0].xkeep = KH1_KEEP_JC;
+        pr.cmd[0].xoff = sizeof kept_ix; /* deliberately outside the list arena */
+        vbrun(&d, &p, 20, xb, 3, 1, 2, 22);
+        CHECK("natjcext: an unavailable kept list remains unchanged and falls back",
+              pr.ncmd == 2 && pr.cmd[0].xi32 == 2 && pr.cmd[0].xkeep == KH1_KEEP_JC &&
+              kh1_cmd_natjcext_noroom == n0 + 1);
+        pr.cmd[0].xoff = 0; /* keep the synthetic command valid for frame analysis */
+    }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natjcext = (int)ext_save;
+    kh1_natjc_mem = jc_mem_save;
+    kh1_natjc_bytes = jc_bytes_save;
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
     vbrun(&d, &p, 10, xa, 6, 2, 0, 11);
     kh1_cmd_palette(&pr, 0, 0, 3, 0); /* emits no GXM operation; this draw is untextured */

@@ -358,6 +358,10 @@ enum {
     KH1_NATVB_KEEP_COUNT
 };
 extern u32 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_COUNT];
+/* 0.0.101: materialize an otherwise-compatible natjc kept list into the
+ * frame ring and let vb_join append the incoming run. */
+extern int kh1_cmd_natjcext;
+extern u32 kh1_cmd_natjcext_lists, kh1_cmd_natjcext_bytes, kh1_cmd_natjcext_joins, kh1_cmd_natjcext_noroom;
 extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
 /* 0.0.97: join a cached run whose matrix home overlaps the preceding draw only
