@@ -721,6 +721,19 @@ static int trust_quiet(void) {
     }
     return fr - since >= 60;
 }
+/* stage 4 finish (gsimage.c ldtrust): the same tests for the game thread's large uploads.  The sample and the store ring
+ * read nothing of the worker's; the quiet test keeps its state in the caller's (was, since) and counts the caller's
+ * frames */
+u32 kh1_gsmem_trust_sample(const void *src, u32 bytes) { return trust_sample(src, bytes); }
+int kh1_gsmem_stored_since(const void *src, u32 bytes, u32 seq0) { return stored_since(src, bytes, seq0); }
+int kh1_gsmem_trust_quiet_at(u32 frame, u32 *was, u32 *since) {
+    u32 st = (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
+    if (st != *was) {
+        *was = st;
+        *since = frame;
+    }
+    return frame - *since >= 60;
+}
 int kh1_gsmem_image_same(const void *src, u32 bytes) {
     u32 p, bits, k, newer = 0, kept;
     int trusted = 0;

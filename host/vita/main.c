@@ -316,6 +316,11 @@
  *                             the default (after 0.0.984); 1: with texsrc=1 bound to the kept copy as renderer B's
  *                             uploads are to theirs, a copy replaced by a new buffer, not overwritten (the default
  *                             in 0.0.98-0.0.984; slower on the Vita: the frame copy stores those blocks every frame)
+ *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
+ *                             (as before); 1, the default: a source found the same is taken as the same again by
+ *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
+ *                             frames; compared whole one frame in imgtrust=); 2: check mode, compared whole every time
+ *                             and the sample's mistakes counted (the watchdog's ldtrust line)
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
@@ -2039,6 +2044,18 @@ static int watchdog(SceSize args, void *argp) {
             vlog("kh1-vita: large uploads: %u ms on the game thread, %u of them (%u unchanged), %u KiB\n",
                  (kh1_gs_load_us - ld0[0]) / 1000, kh1_gs_loads - ld0[1], kh1_gs_loads_same - ld0[2],
                  (kh1_gs_load_bytes - ld0[3]) >> 10);
+            { /* stage 4 finish: of them, taken as unchanged by their sample (gsimage.c ldtrust) */
+                extern int kh1_gs_ldtrust;
+                extern u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
+                static u32 t0[4];
+                vlog("kh1-vita: ldtrust=%d: %u large uploads taken as unchanged by a sample, %u compared whole; check: %u "
+                     "taken that differed; %u sources found changed in place\n", kh1_gs_ldtrust, kh1_gs_ld_trusted - t0[0],
+                     kh1_gs_ld_trust_full - t0[1], kh1_gs_ld_trust_bad - t0[2], kh1_gs_ld_trust_vol - t0[3]);
+                t0[0] = kh1_gs_ld_trusted;
+                t0[1] = kh1_gs_ld_trust_full;
+                t0[2] = kh1_gs_ld_trust_bad;
+                t0[3] = kh1_gs_ld_trust_vol;
+            }
             { /* 2026-11-06: the unchanged ones whose pages were stored to since (gsmem.c, biggen=) */
                 static u32 g0[4];
                 vlog("kh1-vita: biggen=%d: %u large uploads from kept blocks (%u blocks), %u part stores (%u of them kept)\n",
@@ -2406,6 +2423,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
     else if (strcmp(line, "ldsrc") == 0) { extern int kh1_gs_ldsrc; kh1_gs_ldsrc = atoi(v); } /* stage 4 part 2 (gsimage.c) */
+    else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */

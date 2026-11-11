@@ -171,8 +171,52 @@ u32 kh1_gs_load_us, kh1_gs_loads, kh1_gs_loads_same, kh1_gs_load_bytes;
  * (gsmem.c kh1_gsmem_image_gen); new bytes are copied in after a sync (no op still reads the copy), with a new
  * generation, and the worker uploads them from the copy.  The worker's work is in order with the sends as before. */
 #define BIG_KEPT 8
-static struct { u32 k[5], bytes, gen, use, pos, keyed, own; u8 *copy; } big[BIG_KEPT]; /* own: never overwritten */
+static struct {
+    u32 k[5], bytes, gen, use, pos, keyed, own; /* own: never overwritten */
+    u8 *copy;
+    const void *tsrc; u32 ts, tseq, tok, tvol;  /* ldtrust: the source last found the same as the copy, its sample */
+} big[BIG_KEPT];
 static u32 big_gen, big_use;
+
+/* Stage 4 finish (docs/native-plan.md; config ldtrust=, host KH1_HOST_LDTRUST; 1 the default): the compare above was the
+ * large uploads' cost, on the game thread: ~23 s of the Dive's run on the Vita (the title's New Game pages ~0.8 s of
+ * each 2 s window, ~575 uploads of 288 KiB, every one unchanged; the Dive's slot capture ~0.1 s), the bytes of every
+ * upload compared with the copy in full.  As the GS worker's imgtrust (gsmem.c, the same N: config imgtrust=) does for
+ * its uploads: a source found the same as the copy is taken as the same again by its sample (a word in 64) while it
+ * is the same address, no GS store into main memory wrote it since, no room change or disc read came in the last 60
+ * frames, and it is not its frame of N to be compared whole.  A source that changed in place while all that held
+ * (found by the whole compare) is never taken by its sample again.  2: check mode, compared whole every time and the
+ * uploads the sample took but the compare did not counted (ld_trust_bad).  0: as before */
+int kh1_gs_ldtrust = 1;
+u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
+unsigned long kh1_host_frame(void);
+static u32 lt_was = ~0u, lt_since;
+static int lt_try(u32 k, const void *src, u32 bytes) {
+    u32 f = (u32)kh1_host_frame();
+    if (!kh1_gs_ldtrust || kh1_gsmem_imgtrust < 2 || !big[k].tok || big[k].tvol || big[k].tsrc != src) return 0;
+    if (!kh1_gsmem_trust_quiet_at(f, &lt_was, &lt_since) || !((f + k) % (u32)kh1_gsmem_imgtrust)) return 0;
+    if (kh1_gsmem_stored_since(src, bytes, big[k].tseq)) return 0;
+    return kh1_gsmem_trust_sample(src, bytes) == big[k].ts;
+}
+/* the copy holds src's bytes (found the same whole, or just copied): the sample kept for the next */
+static void lt_keep(u32 k, const void *src, u32 bytes) {
+    if (!kh1_gs_ldtrust || kh1_gsmem_imgtrust < 2) return;
+    if (big[k].tsrc != src) big[k].tvol = 0;
+    big[k].tsrc = src;
+    big[k].ts = kh1_gsmem_trust_sample(src, bytes);
+    big[k].tseq = kh1_gsmem_store_seq;
+    big[k].tok = 1;
+}
+/* the whole compare found src changed: in place, while nothing was loaded or stored into it, is never trusted again */
+static void lt_changed(u32 k, const void *src, u32 bytes) {
+    u32 f = (u32)kh1_host_frame();
+    if (big[k].tok && big[k].tsrc == src && kh1_gsmem_trust_quiet_at(f, &lt_was, &lt_since) &&
+        !kh1_gsmem_stored_since(src, bytes, big[k].tseq)) {
+        if (!big[k].tvol) kh1_gs_ld_trust_vol++;
+        big[k].tvol = 1;
+    }
+    big[k].tok = 0;
+}
 
 static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
     (void)d;
@@ -210,9 +254,21 @@ static int load_big(const u32 *a, const void *src) {
     for (i = 0; i < BIG_KEPT; i++)
         if (big[i].copy && big[i].keyed && big[i].bytes == a[5] && big[i].k[0] == a[0] && big[i].k[1] == a[1] &&
             big[i].k[2] == a[2] && big[i].k[3] == a[3] && big[i].k[4] == a[4]) k = i;
-    if (k < BIG_KEPT && kh1_bytes_same(big[k].copy, src, a[5])) {
+    if (k < BIG_KEPT) {
+        int trusted = lt_try(k, src, a[5]);
+        if (!trusted || kh1_gs_ldtrust == 2) { /* (stage 4 finish: ldtrust's check mode compares the trusted too) */
+            same = kh1_bytes_same(big[k].copy, src, a[5]);
+            if (!trusted) kh1_gs_ld_trust_full++;
+            else if (!same) kh1_gs_ld_trust_bad++;
+            if (same) lt_keep(k, src, a[5]);
+            else lt_changed(k, src, a[5]);
+        } else {
+            same = 1;
+        }
+        if (trusted) kh1_gs_ld_trusted++;
+    }
+    if (same) {
         kh1_gs_loads_same++;
-        same = 1;
     } else {
         u32 old = k;
         kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and big[k].pos the game thread's (the walker done) */
@@ -244,6 +300,10 @@ static int load_big(const u32 *a, const void *src) {
         big[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten) */
         memcpy(big[k].copy, src, a[5]);
         big[k].gen = ++big_gen;
+        big[k].tok = 0;
+        big[k].tvol = old < BIG_KEPT && big[old].tsrc == src && big[old].tvol; /* (a source that changes in place stays so) */
+        big[k].tsrc = src;
+        lt_keep(k, src, a[5]);
     }
     big[k].use = ++big_use;
     for (i = 0; i < 6; i++) b[i] = a[i];

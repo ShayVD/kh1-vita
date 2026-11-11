@@ -18,6 +18,10 @@ static u8 buf[0x90000 + 64];
 static u32 pk[28];      /* a sceGsStoreImage's 0x70 bytes */
 static u32 lpk[24 + 4]; /* a sceGsLoadImage's 0x60, and a guard */
 
+/* stage 4 finish (ldtrust): the game's frame, which the large uploads' trust counts (vu1_none.c's weak one is 0) */
+static unsigned long t_frame;
+unsigned long kh1_host_frame(void) { return t_frame; }
+
 static int checks, fails;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("gsimage_test: %s\n", name); fails++; } } while (0)
 
@@ -185,6 +189,79 @@ int main(void) {
         CHECK("ldsrc: replaced copies freed", kh1_gsmem_src_freed > 20);
         printf("gsimage_test: ldsrc: %u large uploads bound, %u copies replaced, %u freed, %u frame copy notes decoded\n",
                kh1_gs_ld_src - ld0, kh1_gs_ld_drops - dr0, kh1_gsmem_src_freed, kh1_gsmem_snp_put);
+    }
+
+    /* stage 4 finish (gsimage.c ldtrust): a 64 KiB upload again and again, a frame each, its source taken as the same by
+     * its sample once 60 quiet frames passed (compared whole one frame in imgtrust's 8).  A change in a sampled word is
+     * seen at once; one the sample misses is seen at the next whole compare, and the source is never trusted again; a GS
+     * store into the source stops the trust; check mode (2) compares every time and counts what the sample missed */
+    {
+        static u8 ts[4][0x10000];
+        extern int kh1_gs_ldtrust, kh1_gs_ldsrc;
+        extern u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
+        u32 i, f, tr0, caught = 0, bad = 0, vol0 = kh1_gs_ld_trust_vol;
+#define TLOAD(bp, s) do { PlatGsSetDefLoadImage(lpk, (short)(bp), 2, KH1_PSMCT32, 0, 0, 128, 128); \
+                          PlatGsExecLoadImage(lpk, (s)); } while (0)
+#define TWORD(bp, s, x) (kh1_gsmem_read_pixel(KH1_PSMCT32, (bp), 2, (x), 0) == \
+                         ((s)[(x) * 4] | (s)[(x) * 4 + 1] << 8 | (s)[(x) * 4 + 2] << 16 | (u32)(s)[(x) * 4 + 3] << 24))
+        kh1_gsq_sync();
+        kh1_gs_ldsrc = 0;
+        kh1_gsmem_texsrc = 1;
+        kh1_gs_ldtrust = 1;
+        for (i = 0; i < 4; i++)
+            for (x = 0; x < 0x10000; x++) ts[i][x] = (u8)(pat(x, i, 0x51) >> 5);
+        t_frame = 1000;
+        for (f = 0; f < 80; f++, t_frame++) TLOAD(0x2000, ts[0]);
+        kh1_gsq_sync();
+        CHECK("ldtrust: repeats taken by their sample", kh1_gs_ld_trusted > 50);
+        CHECK("ldtrust: GS memory holds the source", TWORD(0x2000, ts[0], 0) && TWORD(0x2000, ts[0], 1));
+        ts[0][0] ^= 0x40; /* a sampled word (the first): seen at once */
+        TLOAD(0x2000, ts[0]);
+        kh1_gsq_sync();
+        CHECK("ldtrust: a change in a sampled word seen at once", TWORD(0x2000, ts[0], 0));
+        CHECK("ldtrust: and that source found changed in place", kh1_gs_ld_trust_vol == vol0 + 1);
+        for (f = 0; f < 20; f++, t_frame++) TLOAD(0x2300, ts[3]);
+        tr0 = kh1_gs_ld_trusted;
+        ts[3][4] ^= 0x40; /* word 1: not sampled, seen at the next whole compare */
+        for (f = 0; f < 9 && !caught; f++, t_frame++) {
+            TLOAD(0x2300, ts[3]);
+            kh1_gsq_sync();
+            caught = TWORD(0x2300, ts[3], 1);
+        }
+        CHECK("ldtrust: the source was taken by its sample before that", kh1_gs_ld_trusted > tr0);
+        CHECK("ldtrust: a change the sample misses seen within imgtrust's frames", caught);
+        CHECK("ldtrust: that source found changed in place", kh1_gs_ld_trust_vol == vol0 + 2);
+        tr0 = kh1_gs_ld_trusted;
+        for (f = 0; f < 30; f++, t_frame++) TLOAD(0x2300, ts[3]);
+        CHECK("ldtrust: a source changed in place never trusted again", kh1_gs_ld_trusted == tr0);
+        for (f = 0; f < 20; f++, t_frame++) TLOAD(0x2100, ts[1]);
+        tr0 = kh1_gs_ld_trusted;
+        for (f = 0, bad = 0; f < 2; f++, t_frame++) { /* (two frames: one of them is not the whole compare's) */
+            void kh1_gsmem_stored(const void *dst, u32 bytes);
+            kh1_gsmem_stored(ts[1] + 0x8000, 16); /* a GS store into it: compared whole until found the same again */
+            ts[1][4 + f * 4] ^= 0x40;
+            TLOAD(0x2100, ts[1]);
+            kh1_gsq_sync();
+            bad += !TWORD(0x2100, ts[1], 1 + f);
+        }
+        CHECK("ldtrust: a source a GS store wrote compared whole", kh1_gs_ld_trusted == tr0 && !bad);
+        bad = 0;
+        kh1_gs_ldtrust = 2;
+        for (f = 0; f < 20; f++, t_frame++) TLOAD(0x2200, ts[2]);
+        tr0 = kh1_gs_ld_trust_bad;
+        for (f = 0; f < 8; f++, t_frame++) {
+            ts[2][4 + f * 4] ^= 0x40; /* (unsampled words, a new one each frame) */
+            TLOAD(0x2200, ts[2]);
+            kh1_gsq_sync();
+            bad += !TWORD(0x2200, ts[2], 1 + f);
+        }
+        CHECK("ldtrust=2: every upload compared, GS memory always the source", bad == 0);
+        CHECK("ldtrust=2: the sample's misses counted", kh1_gs_ld_trust_bad > tr0);
+        printf("gsimage_test: ldtrust: %u taken by their sample, %u compared whole, %u missed in check mode, %u changed in place\n",
+               kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol);
+        kh1_gs_ldtrust = 1;
+#undef TLOAD
+#undef TWORD
     }
 
     /* without KH1_HOST_TRACE >= 2 the model is not fed: a load does nothing */

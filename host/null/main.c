@@ -479,6 +479,14 @@ static void host_clock_report(void) {
                kh1_dma_img_us / 1000, kh1_dma_img_src_us / 1000, kh1_dma_img_kb_us / 1000, kh1_dma_img_same_us / 1000,
                kh1_pipes_tex_us / 1000, kh1_pipes_clut_us / 1000, kh1_gsmem_src_put_us / 1000);
     }
+    { /* stage 4 finish: large uploads taken as unchanged by their sample (gsimage.c ldtrust) */
+        extern int kh1_gs_ldtrust;
+        extern u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
+        extern u32 kh1_gs_loads, kh1_gs_loads_same;
+        printf("kh1-host: ldtrust=%d: %u large uploads (%u unchanged), %u taken as unchanged by a sample, %u compared whole; "
+               "check: %u taken that differed; %u sources found changed in place\n", kh1_gs_ldtrust, kh1_gs_loads,
+               kh1_gs_loads_same, kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol);
+    }
     { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
         extern int kh1_gsmem_biggen;
         extern u32 kh1_gsmem_part_pages, kh1_gsmem_part_skipped;
@@ -1039,6 +1047,10 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
+        if (getenv("KH1_HOST_LDTRUST")) { /* stage 4 finish: config ldtrust= (gsimage.c) */
+            extern int kh1_gs_ldtrust;
+            kh1_gs_ldtrust = atoi(getenv("KH1_HOST_LDTRUST"));
+        }
         if (getenv("KH1_HOST_LDSRC")) { /* stage 4 part 2: config ldsrc= */
             extern int kh1_gs_ldsrc;
             kh1_gs_ldsrc = atoi(getenv("KH1_HOST_LDSRC"));

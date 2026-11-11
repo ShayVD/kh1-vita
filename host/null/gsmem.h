@@ -131,6 +131,14 @@ extern u32 kh1_gsmem_snp_big; /* large uploads' blocks stored at a frame copy (s
 extern u32 kh1_gsmem_src_forgot, kh1_gsmem_src_freed, kh1_gsmem_src_undrawn, kh1_gsmem_snp_takes; /* (undrawn: the same binding again over pages a draw
                                                                              * marked, the marks cleared as a same-bytes store) */
 void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it);
+/* stage 4 finish (gsimage.c ldtrust): imgtrust's tests for a caller on another thread.  The sample of [src, src +
+ * bytes), whether a GS store into main memory wrote any of it since store number seq0 (kh1_gsmem_store_seq), and
+ * whether no room change or disc read came in the 60 frames before `frame` (the caller's state in was / since) */
+extern int kh1_gsmem_imgtrust;
+extern volatile u32 kh1_gsmem_store_seq;
+u32 kh1_gsmem_trust_sample(const void *src, u32 bytes);
+int kh1_gsmem_stored_since(const void *src, u32 bytes, u32 seq0);
+int kh1_gsmem_trust_quiet_at(u32 frame, u32 *was, u32 *since);
 extern u32 kh1_gsmem_bg_hits, kh1_gsmem_bg_blocks, kh1_gsmem_bg_parts, kh1_gsmem_bg_keeps;
 /* session 141: block b's (0-0x3FFF) 64 words in address order (kh1_gsmem_addr's CT32 units less b x 64): the
  * Vita's target uploads (host/vita/gxm.c) take the words an upload wrote, whatever its PSM */
