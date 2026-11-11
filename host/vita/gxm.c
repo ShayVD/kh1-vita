@@ -77,8 +77,11 @@ static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u
  * their stamp: the title's full-screen CT24 layer lies in the depth buffer's pages, which the frame's Z target
  * marks drawn (a new stamp) every frame though the copy's bytes stay, so it was read back and converted each
  * frame (the Vita's GPU thread ~1.7 s of every 2 s in the draws, the title at ~13 fps) */
+/* 2026-11-11 (stage 7, gsworker=0): with the GS queue's ops on this thread the frame reads the live model, keyed by its
+ * pages' content version (kh1_gsmem_tex_ver: moves only when a store reaches them), as the copy's take version is */
+extern int kh1_gsq_gq;
 static u32 gs_tex_stamp(u32 lo, u32 hi) {
-    return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi) : kh1_gsmem_tex_stamp(lo, hi);
+    return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi) : kh1_gsq_gq ? kh1_gsmem_tex_ver(lo, hi) : kh1_gsmem_tex_stamp(lo, hi);
 }
 void kh1_vita_log(const char *fmt, ...);     /* main.c */
 extern int kh1_cmd_natvbcheck; /* cmdbuf.c, 2026-11-03 */
@@ -1048,6 +1051,27 @@ static void pend_blk_table(void) {
         }
     }
 }
+/* stage 4 finish (gsmem.h kh1_gsmem_pendsrc, config pendsrc=): a whole CT32 block the frame copy only noted goes into the
+ * target straight from its source's rows (vitagl.c's pend_src, the Vita's); 2 checks it against the block decoded */
+volatile u32 kh1_vita_pendsrc_n, kh1_vita_pendsrc_checked, kh1_vita_pendsrc_bad;
+static int pend_src(Target *t, u32 b, u32 rel, u32 x0, u32 y0, int ct24) {
+    u32 sw, a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y, c;
+    const u32 *s = kh1_gsmem_snap_src32(b, &sw), *r;
+    if (!s || bx + 8 > t->w || by + 8 > t->h) return 0;
+    for (y = 0, r = s; y < 8; y++, r += sw)
+        for (c = 0; c < 8; c++) ((u32 *)t->mem)[(by + y) * t->stride + bx + c] = pend_px(r[c], ct24);
+    kh1_vita_pendsrc_n++;
+    if (kh1_gsmem_pendsrc == 2) {
+        const u32 *w = kh1_gsmem_snap_block(b);
+        u32 bad = 0;
+        for (y = 0; y < 8; y++)
+            for (c = 0; c < 8; c++)
+                bad |= ((u32 *)t->mem)[(by + y) * t->stride + bx + c] != pend_px(w[blk_word[y * 8 + c]], ct24);
+        kh1_vita_pendsrc_checked++;
+        kh1_vita_pendsrc_bad += bad;
+    }
+    return 1;
+}
 static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     u32 words[64], rel, pg, x0, y0, c;
     pend_tables();
@@ -1057,6 +1081,9 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     x0 = pg % t->fbw * 64;
     y0 = pg / t->fbw * 32;
     if (x0 >= t->w || y0 >= t->h) return;
+    if (m == ~0ull && kh1_pipes_snap && kh1_gsmem_pendsrc && kh1_vita_pendfast && blk_ok &&
+        pend_src(t, b, rel, x0, y0, ct24))
+        return; /* stage 4 finish: from the source */
     gs_read_block(b, words);
     if (m == ~0ull && kh1_vita_pendfast && blk_ok) {
         u32 a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y, row[8];
@@ -1972,6 +1999,7 @@ int kh1_vita_gxm_init(void) {
 #ifdef KH1_HOST
     if (getenv("KH1_HOST_PENDGPU")) kh1_vita_pendgpu = atoi(getenv("KH1_HOST_PENDGPU")); /* config.txt's pendgpu= */
     if (getenv("KH1_HOST_PENDFAST")) kh1_vita_pendfast = atoi(getenv("KH1_HOST_PENDFAST")); /* config.txt's pendfast= */
+    if (getenv("KH1_HOST_PENDSRC")) kh1_gsmem_pendsrc = atoi(getenv("KH1_HOST_PENDSRC")); /* stage 4 finish: pendsrc= */
 #endif
     sceIoMkdir(SHADER_DIR, 0777);
     /* session 136: SceShaccCgExt's extensions (the Vita's own Cg: __nativecolor, the frame reads) where they

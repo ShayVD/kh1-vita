@@ -102,6 +102,11 @@ extern u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batche
         kh1_dma_grid_chain[4] = (u32)(unsigned long)D_0047E220;                                                        \
         kh1_dma_grid_chain[5] = (u32)(unsigned long)D_00482260;                                                        \
     } while (0)
+/* stage 4 finish: PATH2's IMAGE pixel qwords still copied into the GS worker's ring, by the block they came in (a REF /
+ * REFS / REFE tag's data in the game image or elsewhere, a CNT / NEXT / END tag's in the image or elsewhere, natgrid's
+ * recording of a cell, a run shorter than p2ref takes), and PATH2's pixel qwords in all (copied or by reference) */
+enum { KH1_P2_REF_IMG, KH1_P2_REF_OUT, KH1_P2_CNT_IMG, KH1_P2_CNT_OUT, KH1_P2_NGREC, KH1_P2_SHORT, KH1_P2_KINDS };
+extern u32 kh1_dma_p2cp_qw[KH1_P2_KINDS], kh1_dma_p2px_qw;
 /* the native renderer (include/platform/natdraw.h): 1 hands P18's runs to the GPU's transform (host/port/vu1_draw.h) */
 extern int kh1_dma_native;
 

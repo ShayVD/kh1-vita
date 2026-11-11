@@ -82,7 +82,9 @@ side's keys are unchanged):
 
 - **The same formulas on the 0..1 scale, without the rounding steps.** Cv x T x 255 / 128 for MODULATE (plus Av for
   HIGHLIGHT), the pre-scale Cs x (pre_a x As x 255 / 128 + pre_d) (or FIX / 128), fog as lerp(FOGCOL, C, F), the stored
-  alpha As x 255 / 128 clamped. The alpha test still compares As in the GS's units, floored once.
+  alpha As x 255 / 128 clamped. The alpha test still compares As in the GS's units, floored once (0.1.1: made from At
+  and Av rounded to their bytes, as the exact form does: floored once, the Vita's GPU dropped whole triangles at
+  As = AREF; docs/native-plan.md "Triangles flickering on the Vita").
 - **`fastfs=2` (the default): the texel read straight from the interpolated coordinate**: `tex2D(tex, tc.xy)` for UV,
   `tex2Dproj(tex, tc.xyz)` for ST / Q (the vertex shader already passes Q in `tc.z`, 1 for UV). Only where the shader
   has no REGION_CLAMP / REGION_REPEAT step; and only for a texture at its own size: a draw that samples a target at

@@ -46,8 +46,11 @@ static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
                ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
                : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
 }
+extern int kh1_gsq_gq; /* 2026-11-11 (stage 7, gsworker=0): the live model keyed by
+                          its pages' content version, as gxm.c */
 static u32 gs_tex_stamp(u32 lo, u32 hi) {
     return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi)
+           : kh1_gsq_gq   ? kh1_gsmem_tex_ver(lo, hi)
                           : kh1_gsmem_tex_stamp(lo, hi);
 }
 static KH1GxmRec rec;
@@ -488,6 +491,40 @@ static void pend_blk_table(void) {
         }
     }
 }
+/* stage 4 finish (gsmem.h kh1_gsmem_pendsrc, config pendsrc=): a whole CT32 block the frame copy only noted (its bytes
+ * still in their source: the large uploads with ldsrc, renderer B's bound uploads) goes into the target straight from
+ * the source's rows, not decoded into the copy first and read back.  1 when written so; 2 also checks it against the
+ * block decoded into the copy (the watchdog's pendsrc line) */
+volatile u32 kh1_vita_pendsrc_n, kh1_vita_pendsrc_checked, kh1_vita_pendsrc_bad;
+static int pend_src(Target *t, u32 b, u32 rel, u32 x0, u32 y0, int ct24) {
+    u32 sw, a = (rel & 31) * 64, bx = x0 + inv_x[a], by = y0 + inv_y[a], y, c;
+    const u32 *s = kh1_gsmem_snap_src32(b, &sw), *r;
+    if (!s || bx + 8 > t->w || by + 8 > t->h)
+        return 0;
+    for (y = 0, r = s; y < 8; y++, r += sw) {
+        u32 *d = (u32 *)t->mem + (by + y) * t->stride + bx;
+#if defined(__ARM_NEON__) || defined(__ARM_NEON)
+        if (blk_neon) {
+            vst1q_u32(d, pend_px4(vld1q_u32(r), ct24));
+            vst1q_u32(d + 4, pend_px4(vld1q_u32(r + 4), ct24));
+            continue;
+        }
+#endif
+        for (c = 0; c < 8; c++)
+            d[c] = pend_px(r[c], ct24);
+    }
+    kh1_vita_pendsrc_n++;
+    if (kh1_gsmem_pendsrc == 2) { /* (the copy's block: the note decoded) */
+        const u32 *w = kh1_gsmem_snap_block(b);
+        u32 bad = 0;
+        for (y = 0; y < 8; y++)
+            for (c = 0; c < 8; c++)
+                bad |= ((u32 *)t->mem)[(by + y) * t->stride + bx + c] != pend_px(w[blk_word[y * 8 + c]], ct24);
+        kh1_vita_pendsrc_checked++;
+        kh1_vita_pendsrc_bad += bad;
+    }
+    return 1;
+}
 static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     u32 words[64], rel, pg, x0, y0, c;
     pend_tables();
@@ -506,6 +543,9 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     const u32 *src = words;
     if (sample)
         st0 = sceKernelGetProcessTimeWide();
+    if (m == ~0ull && kh1_pipes_snap && kh1_gsmem_pendsrc && kh1_vita_pendfast && blk_ok &&
+        pend_src(t, b, rel, x0, y0, ct24))
+        return; /* stage 4 finish: from the source */
     if (kh1_pipes_snap)
         src = kh1_gsmem_snap_block(
             b); /* 0.0.11: in place, not copied out (~2 us a block of misses) */

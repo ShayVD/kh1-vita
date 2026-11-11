@@ -1638,6 +1638,74 @@ textures, CLUT loads, the font in Z's top byte, local copies, the GPU thread's u
 more than one binding. Retiring the worker means moving the GS path's draws (w_block's packets) to the native
 renderer and the remaining readers to the sources, as stages 5-7 plan.
 
+### Stage 4, finished: the loads, CLUT loads, textures over several bindings, the target uploads (2026-11-11, config.txt `ldtrust=`, `ldsmall=`, `clutsrc=`, `texmulti=`, `pendsrc=`)
+
+Built on part two (main 8adefaf8). Every switch is on by default, 0 gives the path before, 2 is a check mode. VPKs
+0.1.30 (the first Vita run below) and 0.1.31 (with clutsrc reworked).
+
+**Where the loads' cost was.** Part two measured ldsrc on the GS worker, but its own Vita logs (0.0.984, `ldsrc=0`) put
+the large uploads' cost on the game thread: gsimage.c's load_big compared every upload in full with its kept copy before
+finding it unchanged, 23.4 s of the Dive's run (the title's New Game pages ~575 uploads of 288 KiB a 2 s window, ~0.8 s
+of it; the Dive's slot capture restore ~0.1 s a window), and every one of those uploads was unchanged. On the worker,
+the remaining whole compares (imgtrust: ~4,600 a window in the Dive's map, 15 by sample) were the small loads': their
+bytes come copied into the GS queue's ring, at a new address each time, and imgtrust only trusts a source it has seen at
+the same address. PATH2's DIRECT pixels, the first item left, are already all by reference since stage 6's p2ref:
+0.1.30's census (dmawalk.h KH1_P2_*, the watchdog's `path2 pixels` line) counts 0 KiB still copied over the whole Dive
+run of 776 MB (host: 0 of 783 MB), so nothing was left to do there.
+
+- **ldtrust (large loads, game thread).** imgtrust's rule in load_big: a source found the same as the kept copy is taken
+  as the same again by its sample (a word in 64) while it is the same address, no GS store into main memory wrote it
+  since, no room change or disc read came for 60 frames, and it is not its frame of imgtrust's N (8) to be compared
+  whole; a source the whole compare finds changed in place is never trusted again. `ldtrust=2` compares every upload
+  and counts what the sample missed.
+- **ldsmall (small loads, worker).** The small load's op carries the game's buffer address, the source's identity for
+  imgtrust (gsmem.c kh1_gsmem_trust_id) while the ring's copy is sampled and compared. A word in 64 would leave a
+  128-byte glyph two words, so these are sampled densely (every word of the first and last 64 bytes, then a word in
+  256 bytes or 64 samples, whichever is denser). `ldsmall=2` compares the trusted ones too.
+- **clutsrc (CLUT loads from a region an upload just wrote).** A CLUT load stored its blocks from the source they waited
+  in before comparing them with the one kept entry of its address. Renderer B sends a different palette through the
+  same CLUT blocks each draw, so (0.1.30's first cut, which compared the source's decode) none ever matched. A load
+  whose blocks all wait in a source is now kept by that source: each block's binding (source, sample, generation, PSM,
+  row length) and place in it, with the CLUT's address and format, key its own slot; nothing is stored when one is
+  found. `clutsrc=2` stores and reads the blocks on a hit and compares the entries.
+- **texmulti (textures over more than one binding).** A view (part two) needed one binding. A texture whose blocks all
+  wait in sources over several bindings is keyed by each block's binding and its place there, block by block in the
+  texture's order (the bindings' order is part of it), and answered and read as a view.
+- **pendsrc (target uploads from the source).** The GPU thread's uploads into CPU-written targets (vitagl.c / gxm.c
+  pend_write) take a whole CT32 block the frame copy only noted straight from its source's rows (NEON), not decoded
+  into the copy and read back; with it the take notes the large uploads' blocks (ldsrc) instead of storing them, which
+  is what made `ldsrc=1` cost what it saved (part two). `ldsrc` stays 0 by default: not measured on the Vita yet.
+- Census counters: the blocks stored from a source by the reader that wanted them (gsmem.h KH1_SBW_*, the watchdog's
+  `by reader` line), the small loads by size, PATH2's copied pixels by block kind.
+
+**Checked.**
+- **Host GS digests** (`KH1_HOST_GSQ_CHECK=250`, the Dive to 11,600, binary with 0.1.30's code): the defaults and all
+  five switches 0 give the same state and memory digests at all 46; check modes in the defaults' run: ldtrust 14,272 of
+  17,237 large uploads by sample, ldsmall 164,066 of 202,623 small ones, 0 misses counted.
+- **tests/host/gsimage_test.c**: ldtrust (repeats by sample, a sampled change seen at once, an unsampled one within 8
+  frames and the source never trusted again, a GS store stopping the trust, check mode), ldsmall (the same over the
+  ring), the frame copy's notes read from their source as loaded (pendsrc). Mutations caught: no store check, no
+  whole-compare frame. **tests/host/gsfast_test.c**: clutsrc under texsrc 0 / 1 / 2 and in check mode (a key without
+  the sources caught: 17 differ); texmulti on a 64 x 64 texture over two 64 x 32 uploads, and every source key in the
+  random streams naming the same texels each time.
+- **Vita** (0.1.30, dive_en.txt to 11,600, `renderer=native fps=1`, one run with the defaults): reaches `frames: stop`;
+  the game thread's large uploads 7.1 s over the run (part two's 0.0.984 with `ldsrc=0`: 23.4 s), 13,390 of 16,954 by
+  sample; small loads 200,282, 163,800 by sample, ~21.7 s of the worker (1 in 8 timed); threads: game 92.6 s, GS worker
+  80.7 s, GPU 95.1 s (0.0.984: 110.7 / 80.7 / 94.4 s, an older main: not an A/B). The off and `ldsrc=1` comparison
+  runs stopped when the Vita's FTP server wedged (a restart brought it back).
+- **Not done**: the Vita before/after table (alternated runs off / on) and a Vita run of 0.1.31 (the reworked clutsrc);
+  Vita3K pictures; texsrc=2 and the other check modes over Traverse Town, the Gummi flight and a world past Traverse
+  Town (host scripts for gummi_en / aw_en / dj_en are ready).
+
+**What of GS memory is still needed, and why.** On 0.1.30's Dive run the blocks still stored from a source were the
+texture signatures' (636 K: textures not all of whose blocks wait in a source, e.g. a T4 512 x 512 over a 512 x 384
+binding, so neither a view nor texmulti answers), the CLUT loads' (273 K before clutsrc's rework) and uploads over part
+of a waiting block (56 K). GS memory itself is still the store for what reads pixels the sources do not have: render
+targets read as textures (the GPU's targets, loaded back through the stored frame), local-to-local copies, the font in
+the Z buffer's top byte, the GPU thread's uploads into targets for blocks no source holds, partial and unaligned
+uploads (not whole blocks), and the frame copy the GPU thread reads. Moving those means the GS path's draws to the
+native renderer (stage 7) rather than more bindings.
+
 ### Stage 5: renderer B's draws as native calls (no chain, no walk)
 
 The biggest structural step: the game's draw list hands its renderer B nodes to the native renderer directly.
@@ -3925,6 +3993,71 @@ Vita runs at ~3 fps (every texture decoded again on the worker; the game thread 
 frame 2,160 with 45,294 textures checked, 0 differ. Vita3K's texcheck (to 9,000) and the host's (to 11,600) cover
 the rest.
 
+### Stage 7: the worker's thread made optional, measured, kept on by default (2026-11-11, config.txt `gsworker=`, host `KH1_HOST_GSWORKER`)
+
+**What the GS worker still does** (Vita, VPK 0.1.20 with `gsworker=1`, i.e. today's main; `hw_run.sh`, `renderer=native
+fps=1`; ms of each 2 s watchdog window, averaged over the stretch; the op times are the watchdog's `gs worker ops:` line,
+1 op in 8 timed, named from the ELF):
+
+| | title + menus (dive_en 1.3k-4.7k) | Dive, walk (4.8k-6.7k) | Dive, rest (7k-11.6k) | Traverse Town (tt_vita) | Destiny Islands (distart) |
+|---|---|---|---|---|---|
+| GS worker's CPU (threads line) | 693 | 1,004 | 1,029 | 1,136 | 937 |
+| `w_block` (GIF channel: 2D GIF, its images, kicks) | 241 | 158 | 257 | 420 | 334 |
+| `w_qwords_p2ref` + `w_qwords` (PATH2 images) | 122 | 191 | 182 | 189 | 220 |
+| `w_load` + `w_load_big` (the game's image loads) | 152 | 337 | 320 | 265 | 188 |
+| `w_gpu_frame` (frame op: copies, waits for the GPU thread) | 215 | 498 | 170 | 405 | 106 |
+| of it the frame copies; waiting for the GPU thread | 42; 170 | 119; 330 | 105; 66 | 69; 346 | 55; 55 |
+| `w_ppp` / `w_block_ref` / the rest (send, path1, x shift) | 10 / 17 / ~30 | 154 / 32 / ~25 | 75 / 40 / ~25 | 130 / 54 / ~35 | 4 / 45 / ~35 |
+| GS blocks; image KiB through the worker | 9,527; 13,739 | 9,860; 27,094 | 9,865; 28,103 | 14,325; 25,099 | 9,415; 24,507 |
+
+So after stages 4-6 the worker's own work is still **~0.7-1.1 s a window**: the GIF channel's blocks, PATH2's image
+qwords and the image loads are ~0.5-0.75 s of it (GS memory: stores, bindings, kept blocks), the register file and target
+bookkeeping are inside those ops, and the frame op is its copies (~40-120 ms) and its waits for the GPU thread.
+
+**The switch** (gsqueue.c `kh1_gsq_start_gq`, host/vita/main.c, host/null/main.c): `gsworker=0` makes the GS queue with no
+worker thread; the GPU frame's thread runs its ops, in the order put, as its third kind of work (after a posted job and the
+recording queue's ops), timed into the same `gs worker` counts. Then there is no recording queue (a GS op's recording ops
+run where they are put, so the recording is in the GS ops' order), no frame copies (pipes.c `kh1_pipes_snap` 0: the frame's
+hook runs inside the frame op and reads the live model; gxm.c / vitagl.c key a loose texture by its pages' content version,
+`kh1_gsmem_tex_ver`, as the copy's take version was), and the kicks and strips are handed on as with `recq=1`. The GS memory
+model is the library those ops call. The sound's tick and mix threads go to the freed second core (`sndcore=1`) unless
+`sndcore=` is set. `gsworker=1`, the default, keeps the worker. No change in the renderer maths.
+
+**Vita A/B** (same VPK, `gsworker=1` then `0`, one run each; ms a window):
+
+| | title + menus | Dive, walk | Dive, rest | Traverse Town | Destiny Islands |
+|---|---|---|---|---|---|
+| game thread | 970 / 965 | 1,078 / 1,022 | 1,135 / 1,062 | 1,386 / 1,307 | 1,268 / (not run) |
+| GS worker + GPU thread | 693 + 966 / **1,440** | 1,004 + 1,256 / **1,882** | 1,029 + 1,235 / **1,788** | 1,136 + 1,329 / **1,836** | 937 + 1,156 / - |
+| the game waiting for the GS side | 66 / 160 | 220 / 544 | 47 / 356 | 463 / 904 | 37 / - |
+| sound (tick + mix; short buffers) | 454 (0) / 448 (0), core 1 | 434 / 414 | 417 / 399 | 473 / 455 | 383 / - |
+| **pictures/s** | 44.4 / 44.4 | 29.6 / **28.4** | 29.5 / **28.0** | 26.3 / **21.5** | 36.5 / - |
+
+All runs reached their frames= with 0 bad DMA sends. (The Destiny Islands `gsworker=0` run could not be made: the Vita's FTP
+stopped answering.)
+
+**What it shows.** One thread doing the GS side, the recording and the submit costs ~0.2-0.6 s a window *less* CPU than
+the worker and the GPU thread together (no frame copies, no queue between them, no waits of one for the other), but it is
+one thread: at ~1.8-1.9 s of every 2 s it is the frame's limit, so the game's waits for it do not disappear, they double
+(Traverse Town 463 -> 904 ms), and the pictures drop where the GPU thread was already busy (Traverse Town -18 %, the Dive
+-4 to -5 %; the title, capped, unchanged). The freed core holds only the sound (~0.45 s). So `gsworker` stays 1 by default.
+The retirement pays once the GPU thread's own work (~1.2-1.3 s a window, the submit) shrinks by about the worker's
+remaining ~0.6 s, or once the worker's GS memory work (`w_block`, `w_load`, `w_qwords_p2ref`, ~0.5-0.75 s) moves to the
+game's side of the queue; the switch is there to re-measure then.
+
+**Checked**:
+- Vita3K (0.1.20, `gsworker=1` vs `0`, picture dumps `shot=`): the Dive (title, menus, Dive to 11,600) 34 of 34 dumps
+  byte-identical; Destiny Islands (distart, to 12,000) 22 of 22; Traverse Town (tt_vita, to 7,000) 22 of 22 against a second
+  `gsworker=1` run (the first fell on the neighbouring frames from 3,000 on: Vita3K's timing, not the switch).
+- Host (gxmcheck binary in the Vita's order, `KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 ... KH1_HOST_GSQ_CHECK=250
+  KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, `KH1_HOST_GSWORKER=1` vs `0`): the GS digests in the recording's order
+  (GSWORKER=0: the digest op runs on the GPU frame's thread among the recording's) against the worker's order, and the GPU
+  pictures' hashes: identical between the two orders in all three runs so far (Dive, Traverse Town, Destiny Islands
+  scenarios), 5 digests and 10 pictures each, but only to frame 1,250 (boot and title; the qemu runs are slow and still
+  going). The scenes themselves are covered by the Vita3K dumps above; the host's later frames are to be added.
+- Not done: the worker's ops are not turned into recording ops nor made native; `gsworker=0` runs them unchanged on the GPU
+  frame's thread. The GS memory model's cost stays until the source binding (stage 4) and the walk (stage 6) bypass it.
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
@@ -5000,6 +5133,62 @@ hand-written C func_001b3870 / func_001b8198 (the two that run in every scene se
 The four flag-0 model builders (ab0e0, ae010, afac0, b1ab8) only ran in the Dive (func_001b3870-family scenes aside:
 func_001ab0e0 8 calls a window in a fight there, its blocks copied out by channel 8); a route that uses them more
 (ryjmbmodel, ryjmplace) would check them further.
+
+### Triangles flickering on the Vita (2026-11-11, 0.1.0 -> 0.1.1, `feat/tri-flicker`)
+
+**Seen** (the user, VPK 0.1.0 = main f2102fba, no config.txt): on some models whole triangles go and come back from
+one picture to the next: the Dive's weapon pedestals, Destiny Islands' boats.
+
+**Where it shows.** Not in Vita3K: 0.1.0 through `dive_en.txt` with `hold=` at 5,200-5,207 and 6,500-6,514, and
+80 window captures of the free-running game from 6,000 (the walk up to the sword's pedestal, the jump), show the
+pedestals whole. On the Vita it shows in every run: `shot=6300,2,30` (the display target after the GPU finished, 30
+pictures while Sora walks up the sword's pedestal) has quads of the pedestal's faces missing, a different set in each
+picture, and the same set at the same frame from run to run (deterministic, not a race).
+
+**Bisect** (the Vita, the installed 0.1.0 with config.txt only: no package installed or replaced; same route and shots):
+
+| config.txt | pedestal |
+|---|---|
+| (defaults) | broken |
+| `neon=0 natonepin=0 fastfs=0 p2ref=0 texsrc=0 snapsrc=0 natp5..8=0 natp16=0 natp14=0` | whole |
+| `neon=0 natonepin=0 fastfs=0` | whole |
+| `neon=0` | broken |
+| `natonepin=0` | broken |
+| `fastfs=1` (the fast form, every texel read as before) | broken |
+
+So `fastfs` (PR #45, the fragment shaders' fast form, `docs/gpu-fill.md`), and its arithmetic, not its direct texel
+read. Pictures (crop of the pedestal, three consecutive pictures a row): `docs/img/tri-flicker-bisect.jpg`.
+
+**Cause.** The fast form's alpha test made As as `floor(At x Av x 255/128 x 255 + 0.001)` from the unrounded 0..1
+values: 0.001 of a step to spare. The models' usual alpha test is As against an AREF equal to it (0x80 against 0x80,
+texel and vertex alpha both 0x80), where the exact product lands on its integer. The Vita's GPU hands the shader its
+colour varying and texel a few ULPs off (Vita3K and the host compute in exact fp32), so As came out 0x7F for whole
+triangles (a vertex alpha a hair low covers its triangles), and which ones moved with the camera. The exact form
+rounds At and Av to their bytes first (half a step to spare), which is why `fastfs=0` is whole.
+
+**Fix** (host/port/shadergen.c `frag_fast`): with an alpha test, As is made as the GS makes it: Av and At each
+rounded to its byte, `floor(At x Av / 128)` (MODULATE), `min(At + Av, 255)` (HIGHLIGHT), At (DECAL, HIGHLIGHT2), Av
+(no texture or TCC 0): the exact form's steps on `.w` alone, 3-5 scalar statements in keys with an alpha test; the
+colours keep the fast form. The switch stays (`fastfs=0/1/2`, default 2).
+
+**The check that would have caught it** (tests/host/shadergen_test.c `fast`): 0.0.97's test let a discard differ when
+As was one step from AREF, and its random AREF seldom equalled As. Now no discard may differ, AREF is set at the exact
+As half the time, and each run with an alpha test is run again with every input (colour, texel) x (1 -/+ 1/2048),
+fp16-sized errors, requiring the exact shader's discard. On 0.1.0's shadergen.c: 12,808 of 113,440 nudged runs discard
+the other way (FAIL); with the fix 0 (PASS, 39 checks).
+
+**Vita3K, 0.1.1** (`build/VPK/KH-Vita-0.1.1.vpk`, this branch): `dive_en.txt`, `hold=` 6,500-6,514: the pictures are
+right and the pedestal whole (Vita3K never showed the fault, so this says only that the fix breaks nothing there; its
+runs drift a few frames, so the pictures are compared by eye, not by bytes).
+
+**The Vita, 0.1.1** (`hw_run.sh`, `dive_en.txt`, `shot=6300,2,20`, defaults): the pedestal whole in every picture
+fetched (6,300-6,316; the FTP stopped answering for the rest), where 0.1.0 had quads missing at the same frames:
+`docs/img/tri-flicker-0.1.1.jpg` (0.1.0 above, 0.1.1 below).
+
+**Still to do.** Destiny Islands' boats (not run here: the route is ~70,000 frames; the same alpha test is the likely
+cause), by eye on 0.1.1. The fast form's
+written alpha (`min(As x 255/128, 1)`) is still unrounded; nothing here showed it matters (a DATE pass reads bit 7, at
+As 0x80 the written value is 1.0 within a few ULPs and the target rounds it to 255).
 
 ### What is already native and needs no track
 

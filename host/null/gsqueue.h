@@ -15,6 +15,11 @@ typedef void (*KH1GsqFn)(const u32 *args, const u32 *data, u32 nqw);
 extern int kh1_gsq_on;
 /* makes the queue (bytes of ring, a power of two) and its worker; 0 when it runs */
 int kh1_gsq_start(u32 bytes);
+/* 2026-11-11 (docs/native-plan.md "Stage 7: the GS worker retired", config.txt gsworker=0, host KH1_HOST_GSWORKER=0):
+ * the queue made with no worker thread: its ops run on the GPU frame's thread (kh1_gpuq_start first), between that
+ * thread's jobs.  The producer's side is unchanged.  kh1_gsq_gq is then 1 */
+extern int kh1_gsq_gq;
+int kh1_gsq_start_gq(u32 bytes);
 /* fn(args, data, nqw) on the worker after every op put before it; data (nqw qwords) is copied, so the
  * caller may change it at once.  An op put right after one of the same fn and args, still unpublished,
  * joins it (fn then sees both ops' data as one).  Runs fn at once when the queue is off. */

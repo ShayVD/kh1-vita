@@ -79,6 +79,7 @@ typedef struct {
     u32 codes, unpacks, direct, blocks, mid, bad, bad_word, bad_addr;
     u32 in_direct, nq, q[4];
     u32 ref; /* stage 6 (p2ref): the block being walked is the game image's, from a REF / REFS / REFE tag */
+    u32 cls; /* stage 4 finish: the block's kind for the PATH2 counts (dmawalk.h KH1_P2_*) */
     GifStream gif; /* PATH2: every DIRECT's data, one stream of GIF packets */
 } VifStream;
 
@@ -781,14 +782,25 @@ static u32 vif_unpack_words(VifStream *v, u32 cmd, u32 num) {
 
 /* PATH2's qwords from a DIRECT, as vif_word hands them on one at a time */
 static int ng_rec; /* 0.0.30: natgrid records the cell being walked (natgrid.h) */
+/* stage 4 finish (docs/native-plan.md stage 4): PATH2's IMAGE pixel qwords copied into the GS worker's ring, by the
+ * kind of block they came in (KH1_P2_*: a REF-type tag's data in the game image or elsewhere, a CNT / NEXT-type tag's
+ * data in the image or elsewhere, natgrid's recording, a run too short for p2ref), and the PATH2 pixel qwords in all */
+u32 kh1_dma_p2cp_qw[KH1_P2_KINDS], kh1_dma_p2px_qw;
 static void direct_qwords(VifStream *v, const u32 *q, u32 n) {
-    u32 i;
+    u32 i, px = 0;
     if (ng_rec) kh1_natgrid_rec_direct(q, n);
     if (!kh1_gsq_on) {
         for (i = 0; i < n; i++) gif_qword(&v->gif, q + i * 4);
         return;
     }
-    for (i = 0; i < n; i++) skim_qword(&v->gif, q + i * 4);
+    for (i = 0; i < n; i++) {
+        px += v->gif.left && v->gif.flg >= 2;
+        skim_qword(&v->gif, q + i * 4);
+    }
+    if (px) {
+        kh1_dma_p2cp_qw[ng_rec ? KH1_P2_NGREC : v->cls] += px;
+        kh1_dma_p2px_qw += px;
+    }
     /* 2026-11-07 (docs/native-plan.md "PATH2's split images joined"): while an IMAGE packet of up to P2JOIN_QW is
      * still coming, the op is kept open (not published every 16 KiB), so the worker takes the packet whole and
      * img_piece's same-bytes and kept-block paths apply.  p2join=0: published as before, in 1,024-qword pieces */
@@ -839,8 +851,12 @@ static void direct_run(VifStream *v, const u32 *q, u32 n) {
         }
         c = n < g.left ? n : g.left; /* pixels */
         if (c < P2REF_MIN) {
+            u32 k = v->cls;
+            v->cls = KH1_P2_SHORT;
             direct_qwords(v, q, c);
+            v->cls = k;
         } else {
+            kh1_dma_p2px_qw += c;
             v->gif.left -= c;
             a[0] = (u32)(unsigned long)q;
             a[1] = c;
@@ -1780,9 +1796,12 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 if (grid_kind >= 0) kh1_natgrid_flush(); /* (0.0.59: and P2 / P3's held run) */
                 v.pos = 0;
                 v.ref = 0;
-                if ((id == 0 || id == 3 || id == 4) && qwc >= P2REF_MIN && kh1_dma_p2ref) { /* stage 6: p2ref */
+                v.cls = id == 0 || id == 3 || id == 4 ? KH1_P2_REF_OUT : KH1_P2_CNT_OUT;
+                if (qwc >= P2REF_MIN) { /* stage 6: p2ref (stage 4 finish: and the PATH2 counts' kind) */
                     const char *wh = where(data, qwc * 16);
-                    v.ref = wh && wh[0] == 'i';
+                    int img = wh && wh[0] == 'i';
+                    v.ref = img && (id == 0 || id == 3 || id == 4) && kh1_dma_p2ref;
+                    if (img) v.cls--; /* (KH1_P2_REF_IMG / KH1_P2_CNT_IMG) */
                 }
                 vif_block(&v, (u32 *)(unsigned long)data, qwc, data);
                 if (ng_rec) {
