@@ -1722,6 +1722,11 @@ static void sb_unwait(u32 b) {
     sbd[sb_of[b] - 1].own--;
     sb_of[b] = 0;
     kh1_gsmem_src_dropped++;
+    /* (GS memory's bytes there are older than the binding's: the upload may find them unchanged, so the block counts as
+     * stored now - its stamp, version and page for the frame copy move as a store's do; gsimage_test's frame copy) */
+    page_seq[b >> 5 & 511] = seq;
+    STORED(b);
+    marks++;
 }
 /* binding i's waiting blocks stored (its slot is wanted again) */
 static void sb_drop(u32 i) {
