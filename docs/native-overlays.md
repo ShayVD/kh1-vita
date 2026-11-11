@@ -691,3 +691,67 @@ its entry is only called for a Trinity mark (trinity.nostrict.c func_00158ec8), 
 
 Not done: a summon from the real command menu in a fight (needs a pad route into one), the summons' 3D on the
 Vita (the null platform draws no 3D), and the Vita itself (not run: the Vita was busy with other work).
+
+## wm.x's drafts against PCSX2 (wm-native, 2026-11-11)
+
+native-plan.md track A asks for each near-miss draft an overlay runs to be checked against PCSX2 on the same pad
+script. This section is the method and the first results; tests/host/wm_drafts_checked.tsv is the list.
+
+**The method**
+
+- **PCSX2 plays the host's pad scripts** (tools/host/pcsx2pad.py; PCSX2 2.8.2 with its own `-datapath`, so the user's
+  PCSX2 settings are not touched; PINE on). A cheat (`pcsx2pad.py pnach`, for en.iso's CRC BD3FB870) points
+  func_0011f668's `jal scePad2Read` at a stub that copies the buttons from a mailbox at 0x000F0100, and counts vsyncs
+  at 0x000F0110 with an extended increment, so the script's clock is emulated vsyncs whatever the emulator's speed
+  (the game's own counters lag; 0x0066C700, which looks like one, stops when wm.x loads). The wait lines read the
+  same memory as host/null/pad.c; `goto` steers closed-loop (camera/view.c func_00124d58 is a reflection, so the
+  world's angle is c minus the stick's). A savestate after the save loads (`--state`) skips the title.
+- **The same frame on both sides.** The host's frame and PCSX2's vsync count drift with load times (PCSX2 emulates the
+  disc's), so dumps are taken on an overlay's own counter: wm.x's D_00F850F8 (0 at its start, +1 a game frame).
+  `pcsx2pad.py --dumpwhen ADDR=V:...` has the stub hold the game at the pad read of the frame the word equals V while
+  it reads memory (a plain read spans ~6 vsyncs); the host's `KH1_HOST_DUMPWHEN=ADDR=V,...:ADDR:LEN` dumps at the
+  first vblank it does. The new pad step **`FRAME - waitword ADDR VALUE`** (host/null/pad.c and pcsx2pad.py) holds
+  the clock until the word equals VALUE, so the presses after it land on the same wm.x frame: without it PCSX2 got
+  Depart's CIRCLEs ~9 wm.x frames later. tests/host/pads/wmchk_en.txt, gummichk_en.txt and garagechk_en.txt are
+  wm_en / gummi_en / garage_en with `6400 - waitword 0xF850F8 0x30`.
+- **Comparing**: tools/host/memcmp.py maps a host word back to the PS2 address it stands for (inside kh1_memmap, a
+  native D_ symbol, a native function) before counting it as different, and names each differing run by wm.x's
+  data symbols.
+- **Coverage without gdb** (qemu-user has no ptrace): a `KH1_DRAFTCOV=1` host build compiles the drafts with
+  `-finstrument-functions`; host/null/main.c prints each one's first call and its calls every 3,000 frames, and
+  `draftcov.py log OVL run.log out/host/kh1-host` makes session 142's table. It finds the same **31 of 123** on
+  wm_en.txt.
+- **Saves**: the user's PCSX2 card (KH1_FM_save.ps2) holds saves 04-06 byte-identical to build/mc0. Agrabah: Storage
+  (world 8, room 7) is **save 06**, not 04 as the older pad scripts' comments say (04 is End of the World, world 16);
+  the host's two DOWNs reach 06 because its card list starts on the oldest, and the real card's list opens on 06
+  (`pcsx2pad.py --drop` skips the two DOWNs).
+- **The ELFs differ**: en.iso's SLPS_251.98 differs from decomp/SLPS_251.98 (the host's code) in 42,663 bytes, almost
+  all text data at 0x3DB000-0x3E9000 and 0x48D000-0x490000 plus small patches in 20-odd text functions
+  (func_001f9e48, func_001fa8b0, func_001f94f0, func_0010c720, func_001e2a88 ...): the translation. None is in the
+  pad, the field or wm.x (wm.x itself differs only in 262 data bytes, session 142).
+
+**Results so far (wm_en.txt's route)**
+
+- **Select World (wm.x frame 0x11f)**: of wm.x's 98,816 data words (0x00F7F800-0x00FDFFFF), 97,647 are equal, 1,113
+  equal as pointers, 56 differ, and every difference is explained: float last bits (host round-to-nearest against
+  the EE's adder: D_00F850C8 456b5781 / 456b577f, D_00F9A580), the scratchpad pointer D_00F87270 (0x70000000 on
+  the PS2), and the bobs D_00FB5ED8 (28 x {count, velocity, position, step, start}, stepped once a frame by matched
+  func_00f787b0 for each shown entry). On both sides entries 2-5 are stepped and 6-7 are not (so the draft
+  func_00f7ad38 picks the same ones); the host's states replay exactly from the start values in round-to-nearest
+  (235 steps at 0x11f), and PCSX2's sit at another phase because the menu opened at another wm.x frame. The 15
+  drafts that have run by then are listed `data-match`.
+- **Depart (0x180-0x21f) without waitword** differs in more places (D_00F86500's GIF-tagged blocks and the pointers
+  D_00F86A40 / D_00F87020 filled on the host but not yet in PCSX2, D_00F8C2xx camera values, D_00F9B1C0 a timer):
+  the inputs arrived ~9 wm.x frames apart and PCSX2's gumi/*.bin loads are slower. Those runs are not evidence
+  either way; the waitword runs replace them.
+
+**Not done yet**
+
+- The host side of wmchk_en.txt (PCSX2's 11 held dumps at 0x40-0x21f are taken), so the 16 drafts that first run at
+  Depart are only `called`.
+- gummichk_en.txt (the Gummi flight) and garagechk_en.txt (the garage) on both sides; wm.x's drafts on the routes into
+  other worlds (aw_en, dj_en, he_en: Warp Drive) and Traverse Town (gbx_en) are not counted yet.
+- Draw packets and GS state are not compared (only wm.x's data); a draft whose only output is a packet is not
+  covered by `data-match`.
+- The Vita: native wm.x is already the Vita build's (all 12 overlays since 2026-11-06), so nothing changes there; the
+  Vita3K / hardware runs of the world map, Depart and one flight wait for any draft fix this check turns up.

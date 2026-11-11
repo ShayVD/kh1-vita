@@ -2,12 +2,12 @@
 """Play a host pad script (tests/host/pads/*.txt) in PCSX2 and dump memory at its frames (wm-native, 2026-11-11).
 
     python3 -I tools/host/pcsx2pad.py pnach > DATAPATH/cheats/SLPS-25198_CRC.pnach
-    python3 -I tools/host/pcsx2pad.py run SCRIPT OUTDIR [--dump F[,F...]:ADDR:LEN ...] [--frames N] [--pos N] [--state SLOT:FRAME] [--keep] [--sock PATH]
+    python3 -I tools/host/pcsx2pad.py run SCRIPT OUTDIR [--dump F[,F...]:ADDR:LEN ...] [--dumpwhen WADDR=VALUE:ADDR:LEN ...] [--frames N] [--pos N] [--state SLOT:FRAME] [--drop F,F...] [--keep] [--sock PATH]
 
 The reference for docs/native-overlays.md's draft check: the same pad script on the host (KH1_HOST_PAD,
 KH1_HOST_DUMP) and in PCSX2 on the same disc and memory card, memory compared at the same script frames.
 
-How the pad gets in: `pnach` prints a PCSX2 cheat that puts a 22-instruction stub at 0x000F0000 (below the
+How the pad gets in: `pnach` prints a PCSX2 cheat that puts a 36-instruction stub at 0x000F0000 (below the
 ELF, unused by the game: checked zero after the field loads) and points func_0011f668's `jal scePad2Read`
 (0x0011F708) at it. While the mailbox word at 0x000F0100 is 1 the stub copies the 6 bytes at 0x000F0104
 (the buttons active low, then right x / y, left x / y) into the game's buffer, counts the read at 0x000F010C
@@ -17,7 +17,8 @@ vsync (place 1); this script writes the mailbox over PINE (EmuCore EnablePINE, a
 The script's clock: the host's frame is a vblank, so the clock is the emulated vsyncs since the game
 started, counted at 0x000F0110 by the cheat itself (a continuous extended increment, applied once a vsync: the
 game's own frame counters fall behind when it lags, and the emulator may run below full speed), held at a wait line (waittitle / waitcard / waitslots /
-waitplayer: the same memory conditions as host/null/pad.c) until its condition holds. A press is held
+waitplayer: the same memory conditions as host/null/pad.c; waitword ADDR VALUE: the stub holds the game on the frame
+the word equals VALUE, so the clock resumes on the same overlay frame as the host's) until its condition holds. A press is held
 until the game has read it at least once (the field reads every other vblank), then released. `goto X Z
 [R]` steers closed-loop: camera/view.c func_00124d58 turns the stick vector (x = left x, z = left y) by two
 y rotations around a negated x, a reflection, so the world's angle is c - the stick's; c is learnt from the
@@ -26,6 +27,13 @@ last frame's movement (the host's steer() computes it from the camera instead). 
 --state SLOT:FRAME loads PCSX2's savestate SLOT (taken with this script at script frame FRAME, e.g. on the field
 after the save loads: the title and load screens then need not be played each run) and starts the clock at FRAME.
 --keep leaves the mailbox on at the end.
+
+--dumpwhen WADDR=VALUE:ADDR:LEN (several allowed, taken in order) dumps when the word at WADDR equals VALUE,
+with the game held still: the stub compares the word at each pad read (the game frame's start, right after its
+vsync wait) and, once equal, spins until the dump is done (mailbox +0x114 hold, +0x118 the watched address, +0x11C
+the value). A plain --dump reads while the game runs (a 0x60800-byte dump spans ~6 vsyncs). Use a counter the
+overlay keeps (wm.x's D_00F850F8 counts its frames from its start) to dump at the same overlay frame as the host's
+KH1_HOST_DUMP: OUTDIR/dumpwhen-WADDR-VALUE-ADDR.bin.
 
 --dump writes OUTDIR/dump-F-ADDR.bin (LEN bytes from ADDR at script frame F), the same bytes KH1_HOST_DUMP
 prints on the host (tools/host/memcmp.py compares them). Frame times are approximate (one or two vblanks):
@@ -52,7 +60,20 @@ BITS = dict(SELECT=0x0001, L3=0x0002, R3=0x0004, START=0x0008, UP=0x0010, RIGHT=
 
 def stub_words():
     w = [0x3C08000F,  # lui t0, 0x000F
-         0x8D090100,  # lw t1, 0x100(t0)       enabled?
+         0x8D0D0118,  # lw t5, 0x118(t0)       a watched word's address (0: none)
+         0x11A00008,  # beq t5, zero, hold
+         0x00000000,
+         0x8DAE0000,  # lw t6, 0(t5)
+         0x8D0F011C,  # lw t7, 0x11c(t0)       the value it is waited for
+         0x15CF0004,  # bne t6, t7, hold
+         0x00000000,
+         0x240E0001,  # addiu t6, zero, 1
+         0xAD0E0114,  # sw t6, 0x114(t0)       there: hold the game here
+         0xAD000118,  # sw zero, 0x118(t0)     once
+         0x8D0D0114,  # hold: lw t5, 0x114(t0)
+         0x15A0FFFE,  # bne t5, zero, hold     spin while held (the driver dumps, then clears it)
+         0x00000000,
+         0x8D090100,  # lw t1, 0x100(t0)       mailbox enabled?
          0x11200012,  # beq t1, zero, real
          0x250A0104,  # addiu t2, t0, 0x104   (delay) the bytes
          0x8D0B010C,  # lw t3, 0x10c(t0)
@@ -144,13 +165,15 @@ def waited(p, kind):
     raise ValueError(kind)
 
 
-def parse(path):
+def parse(path, drop=()):
     lines = []
     for ln in open(path):
         ln = ln.split("#")[0].split()
         if not ln:
             continue
         L = dict(frame=int(ln[0], 0), buttons=0, stick=[128] * 4, wait=None, goto=None, end=False)
+        if L["frame"] in drop:
+            continue
         w = ln[1]
         rest = ln[2:]
         if w == "end":
@@ -158,7 +181,10 @@ def parse(path):
         else:
             if w != "-":
                 L["buttons"] = int(w, 0) if w[0].isdigit() else sum(BITS[x] for x in w.split("+"))
-            if rest and rest[0].startswith("wait"):
+            if rest and rest[0] == "waitword":
+                L["wait"] = "waitword"
+                L["word"] = (int(rest[1], 0), int(rest[2], 0))
+            elif rest and rest[0].startswith("wait"):
                 L["wait"] = rest[0]
             elif rest and rest[0] == "goto":
                 if rest[1] == "vm":
@@ -198,9 +224,9 @@ class Steer:
         return int(128 + 127 * math.cos(a)), int(128 + 127 * math.sin(a))
 
 
-def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None, start=0):
+def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None, start=0, dumpwhen=(), drop=()):
     os.makedirs(outdir, exist_ok=True)
-    lines = parse(script)
+    lines = parse(script, drop)
     log = open(os.path.join(outdir, "pcsx2pad.log"), "w")
 
     def say(s):
@@ -222,7 +248,7 @@ def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None,
         time.sleep(0.5)
     else:
         raise SystemExit("the pad stub is not in memory: is the pnach enabled (EnableCheats, [Cheats] Enable)?")
-    if p.read32(CALL) != 0x0C000000 | (STUB >> 2):
+    if p.read32(CALL) != 0x0C000000 | (STUB >> 2):  # noqa (checked with the stub above)
         raise SystemExit("func_0011f668's call is not patched")
     if state is not None:  # a savestate taken at script frame `start` (its slot in PCSX2's sstates)
         p.s.settimeout(60)
@@ -252,6 +278,15 @@ def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None,
                 continue
             pending.append((f, d[1], d[2]))
     pending.sort()
+    whens = list(dumpwhen)
+
+    def arm():
+        if whens:
+            p.write32(MBOX + 0x1C, whens[0][1])
+            p.write32(MBOX + 0x18, whens[0][0])
+
+    p.write32(MBOX + 0x14, 0)
+    arm()
     steer = Steer()
     sent = None
     reads_at_press = None
@@ -266,7 +301,25 @@ def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None,
             if lines[k]["wait"] or lines[k]["goto"]:
                 break
         L = lines[k] if k >= 0 else None
-        if L and L["wait"] and not waited(p, L["wait"]):
+        if L and L["wait"] == "waitword" and waiting != -2 - k:
+            # the stub holds the game on the frame the word equals the value; the clock resumes there
+            if waiting != k:
+                say("frame %d: waits (word %08x == %#x)" % (int(fr), L["word"][0], L["word"][1]))
+                waiting = k
+                p.write32(MBOX + 0x14, 0)
+                p.write32(MBOX + 0x1C, L["word"][1])
+                p.write32(MBOX + 0x18, L["word"][0])
+            held = now - L["frame"]
+            fr = L["frame"]
+            if p.read32(MBOX + 0x14):
+                say("frame %d: wait over (real %d)" % (int(fr), int(now)))
+                waiting = -2 - k
+                arm()
+                p.write32(MBOX + 0x14, 0)
+            else:
+                time.sleep(0.002)
+                continue
+        elif L and L["wait"] and L["wait"] != "waitword" and not waited(p, L["wait"]):
             if waiting != k:
                 say("frame %d: waits (%s)" % (int(fr), L["wait"]))
                 waiting = k
@@ -295,6 +348,13 @@ def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None,
             if b != (sent[0] if sent else 0):
                 say("frame %d: pad %04x %s" % (int(fr), b, st))
             sent = want
+        if whens and not (L and L["wait"] == "waitword" and waiting == k) and p.read32(MBOX + 0x14):
+            wa, wv, a, n = whens.pop(0)
+            data = p.read(a, n)
+            open(os.path.join(outdir, "dumpwhen-%08x-%x-%08x.bin" % (wa, wv, a)), "wb").write(data)
+            say("frame %d: dump %08x+%x held at [%08x] == %#x" % (int(fr), a, n, wa, wv))
+            arm()
+            p.write32(MBOX + 0x14, 0)
         while pending and pending[0][0] <= fr:
             f, a, n = pending.pop(0)
             data = p.read(a, n)
@@ -320,7 +380,7 @@ def main():
     if a[0] == "pnach":
         return pnach()
     script, outdir = a[1], a[2]
-    dumps, frames, pos, keep, state, start = [], 0, 0, False, None, 0
+    dumps, frames, pos, keep, state, start, when, drop = [], 0, 0, False, None, 0, [], set()
     sock = os.path.join(os.environ.get("TMPDIR", "/tmp"), "pcsx2.sock.28111")
     i = 3
     while i < len(a):
@@ -330,6 +390,14 @@ def main():
             i += 2
         elif a[i] == "--frames":
             frames = int(a[i + 1])
+            i += 2
+        elif a[i] == "--drop":  # script lines (by frame) PCSX2 skips: the real card's load list opens on the newest save
+            drop |= set(int(x) for x in a[i + 1].split(","))
+            i += 2
+        elif a[i] == "--dumpwhen":
+            w, addr, n = a[i + 1].split(":")
+            wa, wv = w.split("=")
+            when.append((int(wa, 16), int(wv, 0), int(addr, 16), int(n, 0)))
             i += 2
         elif a[i] == "--state":  # --state SLOT:FRAME
             state, start = (int(x) for x in a[i + 1].split(":"))
@@ -345,7 +413,7 @@ def main():
             i += 2
         else:
             sys.exit("unknown option %s" % a[i])
-    run(script, outdir, dumps, frames, sock, pos, keep, state, start)
+    run(script, outdir, dumps, frames, sock, pos, keep, state, start, when, drop)
 
 
 if __name__ == "__main__":

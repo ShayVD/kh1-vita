@@ -799,6 +799,47 @@ static char *fork_pads;
 static const char *dump_prefix = "dump";
 /* KH1_HOST_DUMP=F[,F...]:ADDR:LEN */
 extern unsigned char kh1_memmap[];
+/* wm-native (2026-11-11): KH1_HOST_DUMPWHEN=WADDR=V[,V...]:ADDR:LEN writes dumpwhen.V (LEN bytes of the memory map from
+ * ADDR) at the first vblank the word at WADDR (in the memory map) equals V: the same overlay frame as
+ * tools/host/pcsx2pad.py --dumpwhen in PCSX2, whatever the two machines' load times (wm.x's D_00F850F8 counts its frames) */
+static void dump_when(void) {
+    static const char *spec;
+    static int init;
+    static unsigned long done; /* bit i: the i-th value dumped */
+    const char *s, *c;
+    unsigned long wa, v, addr, len;
+    char *e;
+    int i;
+    if (!init) {
+        init = 1;
+        spec = getenv("KH1_HOST_DUMPWHEN");
+    }
+    if (!spec) return;
+    wa = strtoul(spec, &e, 0);
+    if (*e != '=' || wa < 0x6A0000u || wa + 4 > 0x2000000u) return;
+    c = strchr(e, ':');
+    if (!c) return;
+    addr = strtoul(c + 1, &e, 0);
+    len = *e == ':' ? strtoul(e + 1, 0, 0) : 0;
+    if (addr < 0x6A0000u || addr + len > 0x2000000u) return;
+    for (s = strchr(spec, '=') + 1, i = 0; s < c && i < 32; i++) {
+        v = strtoul(s, &e, 0);
+        if (!(done & (1ul << i)) && *(const u32 *)(kh1_memmap + wa - 0x6A0000u) == (u32)v) {
+            char path[512];
+            FILE *o;
+            done |= 1ul << i;
+            snprintf(path, sizeof path, "dumpwhen.%#lx", v);
+            o = fopen(path, "wb");
+            if (o) {
+                fwrite(kh1_memmap + addr - 0x6A0000u, 1, len, o);
+                fclose(o);
+            }
+            printf("kh1-host: frame %lu: dumpwhen %#lx\n", frames, v);
+        }
+        if (*e != ',') break;
+        s = e + 1;
+    }
+}
 static void dump_frame(void) {
     static const char *spec;
     static int init;
@@ -887,6 +928,7 @@ void kh1_host_vblank(void) {
     if (fork_frame && frames == fork_frame) fork_runs();
     if (shot_from && frames == shot_from && shot_setup()) exit(2);
     dump_frame();
+    dump_when();
     kh1_counts_sample();
     if (kh1_host_trace >= 5) printf("kh1-host: vblank %lu\n", frames); /* gsstate.py --nodes' frames */
     if (draft_n && frames % 3000 == 0) draft_counts();
