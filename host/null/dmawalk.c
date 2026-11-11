@@ -1486,12 +1486,15 @@ static int bd_check_pre(u32 (*tags)[2], u32 n) {
     kh1_vu1_kick = bc_kick_b;
     return 1;
 }
-/* natcall=2 (one 0) and natone=2 (one 1): the second pass's state and payloads against the first's */
+/* natcall=2 (one 0), natone=2 (one 1) and natbsend=2 (one 2): the second pass's state and payloads against the first's */
 u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big; /* natone=2: chains compared, that differed, too big */
+u32 kh1_dma_bs_checked, kh1_dma_bs_bad, kh1_dma_bs_big;    /* natbsend=2: the same */
 static void bc_check_post(u32 tadr, int one) {
+    static const char *const what[3] = { "natcall", "natone", "natbsend" };
     const char *st = kh1_vif1_differs(1);
-    u32 i = 0, *nbig = one ? &kh1_dma_one_big : &kh1_dma_nc_big, *nchk = one ? &kh1_dma_one_checked : &kh1_dma_nc_checked,
-        *nbad = one ? &kh1_dma_one_bad : &kh1_dma_nc_bad;
+    u32 i = 0, *nbig = one == 2 ? &kh1_dma_bs_big : one ? &kh1_dma_one_big : &kh1_dma_nc_big,
+        *nchk = one == 2 ? &kh1_dma_bs_checked : one ? &kh1_dma_one_checked : &kh1_dma_nc_checked,
+        *nbad = one == 2 ? &kh1_dma_bs_bad : one ? &kh1_dma_one_bad : &kh1_dma_nc_bad;
     kh1_vu1_draw = bc_draw;
     kh1_vu1_kick = bc_kick;
     kh1_vu1_draw_room = bc_room;
@@ -1508,10 +1511,127 @@ static void bc_check_post(u32 tadr, int one) {
                !memcmp(bc_cap[0][i + 1], bc_cap[1][i + 1], bc_cap[0][i][1] * 16))
             i += 1 + bc_cap[0][i][1];
         printf("kh1-host: %s: the chain at %08x differs: %s; %u / %u qwords handed on, the first record that differs "
-               "at qword %u (kind %u / %u, %u / %u qwords)\n", one ? "natone" : "natcall", tadr, st ? st : "same state after it", bc_capn[0], bc_capn[1],
+               "at qword %u (kind %u / %u, %u / %u qwords)\n", what[one], tadr, st ? st : "same state after it", bc_capn[0], bc_capn[1],
                i, i < bc_capn[0] ? bc_cap[0][i][0] : 0, i < bc_capn[1] ? bc_cap[1][i][0] : 0,
                i < bc_capn[0] ? bc_cap[0][i][1] : 0, i < bc_capn[1] ? bc_cap[1][i][1] : 0);
     }
+}
+
+/* 2026-11-11 (stage 6, docs/native-plan.md "Stage 6: renderer B's header and program sends natively"; config.txt
+ * natbsend=, host KH1_HOST_NATBSEND).  Every renderer B draw sends two small VIF1 chains before its mesh chain: the
+ * header (func_0015f798's D_00272CF0: FLUSHA, NOPs, STCYCL 4,4 and UNPACK V4-32 9 -> 0, the colour / light / fog
+ * words) and the program (func_0015fc00's D_00351BE0 entry or D_00277E40 / D_00278210: one END tag, 1-3 MPGs, MSCAL 0,
+ * BASE, OFFSET).  The walk spent ~20 and ~30 us a send on them on the Vita (0.0.96's Traverse Town log: 793 of each,
+ * 16 and 24 ms a window, 9 of it VU1), most of it what every send pays: the send's op and its publish on the GS queue
+ * (a wake of the worker when it sleeps), the tag list, the VIF code reader word by word.  natbsend=1 hands such a
+ * chain to VIF1 / VU1 directly: one END tag at a header / program address, its upper words and data contiguous, every
+ * code one of those below (read once without running them, else the chain is walked); then each code goes to
+ * kh1_vif1_code and each MPG / UNPACK's data to VIF1 in one piece, the MSCAL with its PATH1 op, in order, exactly the
+ * calls the walk makes.  Left out: the send's op on the GS queue (the worker's per-send logs: these chains carry no
+ * GIF data) and the publish (the ops put, the HUD shift and the MSCAL's PATH1 mark, go with the next send's, the mesh
+ * chain's).  Kept: the HUD shift (hud_send), VIF1's end, the after-send hook.  natbsend=2 is the check mode: the chain
+ * handed over in a dry pass first (natcall=2's capture), VIF1 / VU1 put back, then walked for real, and the two passes'
+ * kicks, payloads and VIF1 / VU1 state compared */
+int kh1_dma_natbsend = 1;
+u32 kh1_dma_bs_n[2], kh1_dma_bs_walked; /* header / program sends handed over; sends of those chains walked */
+static int bs_chk; /* natbsend=2: this walk's chain was handed over dry first, its pass to compare */
+/* 1 when the words w[0..n) (the tag's upper words and the data) are codes this path runs, with the data they take */
+static int bs_codes(const u32 *w, u32 n) {
+    u32 i = 0, cl = 0, wl = 0;
+    while (i < n) {
+        u32 c = w[i++], cmd = c >> 24 & 0x7F, num = c >> 16 & 0xFF;
+        switch (cmd) {
+        case 0x00: case 0x02: case 0x03: case 0x04: case 0x10: case 0x11: case 0x13: case 0x14:
+            break;
+        case 0x01:
+            cl = c & 0xFF;
+            wl = c >> 8 & 0xFF;
+            break;
+        case 0x4A:
+            i += (num ? num : 256) * 2;
+            break;
+        case 0x6C: /* UNPACK V4-32, no mask: num qwords when the chain set CL >= WL */
+            if (!wl || cl < wl) return 0;
+            i += (num ? num : 256) * 4;
+            break;
+        default:
+            return 0;
+        }
+    }
+    return i == n;
+}
+static void bs_run(const u32 *w, u32 n, int dry) {
+    u32 i = 0;
+    if (!kh1_vu1_kick) kh1_vu1_kick = path1_kick; /* (vif_word's hooks, when this is VIF1's first send) */
+    if (kh1_dma_native && !kh1_vu1_draw) {
+        kh1_vu1_draw = path1_draw;
+        kh1_vu1_draw_room = path1_room_at;
+        kh1_vu1_draw_take = path1_take;
+        kh1_vu1_p13_get = p13_get;
+        kh1_vu1_p13_put = p13_put;
+        kh1_vu1_bd_room = bd_room;
+        kh1_vu1_bd_hand = bd_hand;
+        kh1_vu1_bd_mark = bd_mark;
+    }
+    while (i < n) {
+        u32 c = w[i++], cmd = c >> 24 & 0x7F, num = c >> 16 & 0xFF, k;
+        if (cmd == 0x14 && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCAL: a VU1 program that may XGKICK) */
+        kh1_vif1_code(c);
+        if (cmd != 0x4A && cmd != 0x6C) continue;
+        k = (num ? num : 256) * (cmd == 0x4A ? 2 : 4);
+        vif1_feed(w + i, k);
+        i += k;
+    }
+}
+/* 1 when the header / program chain at tadr can be handed over: one END tag, its words codes bs_run runs */
+static int bs_ok(u32 tadr, KH1DmaWhere where) {
+    const u32 *t = (const u32 *)(unsigned long)tadr;
+    u32 qwc;
+    if (!where(tadr, 16)) return 0;
+    qwc = t[0] & 0xFFFF;
+    return (t[0] >> 28 & 7) == 7 && where(tadr + 16, qwc * 16) && bs_codes(t + 2, 2 + qwc * 4);
+}
+static void bs_go(u32 tadr, int dry) {
+    const u32 *t = (const u32 *)(unsigned long)tadr;
+    bs_run(t + 2, 2 + (t[0] & 0xFFFF) * 4, dry);
+}
+static int bs_send(int kind, u32 tadr, KH1DmaWhere where) {
+    if (!bs_ok(tadr, where)) {
+        kh1_dma_bs_walked++;
+        return 0;
+    }
+    if (kh1_dma_natbsend == 2) { /* the check mode: as one (dry), then walked (the reference) */
+        bc_draw = kh1_vu1_draw;
+        bc_kick = kh1_vu1_kick;
+        bc_room = kh1_vu1_draw_room;
+        bc_p13get = kh1_vu1_p13_get;
+        bc_capn[0] = bc_capn[1] = bc_capbig[0] = bc_capbig[1] = 0;
+        kh1_vif1_keep(0);
+        bc_seq0 = kh1_natvb_seq;
+        kh1_natvb_dry = 1;
+        bc_side = 0;
+        kh1_vu1_draw = bc_draw_a;
+        kh1_vu1_kick = bc_kick_a;
+        kh1_vu1_draw_room = 0;
+        kh1_vu1_p13_get = 0;
+        bs_go(tadr, 1);
+        kh1_vif1_end();
+        kh1_vif1_keep(1);
+        kh1_vif1_back(0);
+        kh1_natvb_seq = bc_seq0;
+        kh1_natvb_dry = 0;
+        bc_side = 1;
+        kh1_vu1_draw = bc_draw_b;
+        kh1_vu1_kick = bc_kick_b;
+        bs_chk = 1;
+        return 0; /* (dma_walk walks it and compares) */
+    }
+    hud_send(tadr);
+    bs_go(tadr, 0);
+    kh1_vif1_end();
+    kh1_dma_bs_n[kind]++;
+    if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+    return 1;
 }
 
 /* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /
@@ -1536,6 +1656,13 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     VifStream v = { 0 };
     char extra[160], regs[400];
     extra[0] = 0;
+    if (ch == 1 && kh1_dma_natbsend && kh1_dma_vu1 && (chcr & 0x40) && b_hdr && kh1_dma_quiet && kh1_host_trace < 3 &&
+        !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* stage 6: natbsend */
+        int k = tadr == b_hdr ? 0 : -1;
+        for (i = 0; k < 0 && i < (int)b_nprog; i++)
+            if (tadr == b_prog[i]) k = 1;
+        if (k >= 0 && bs_send(k, tadr, where)) return 0;
+    }
     ph_on = kh1_vu1_clock && !(++ph_smp & 7);
     if (ph_on) ph_t = kh1_vu1_clock();
     hud_send(tadr);
@@ -1688,6 +1815,10 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
         if (chk) bc_check_post(tadr, 0);
         if (one_chk) bc_check_post(tadr, 1);
+        if (bs_chk) {
+            bs_chk = 0;
+            bc_check_post(tadr, 2);
+        }
         grid_kind = -1;
         ph_mark(2);
         gs_send_done(ch == 2 ? &g : &v.gif);

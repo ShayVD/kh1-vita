@@ -290,6 +290,13 @@ static void host_clock_report(void) {
                        "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn, kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip,
                        kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad);
             }
+            { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
+                extern int kh1_dma_natbsend;
+                extern u32 kh1_dma_bs_n[2], kh1_dma_bs_walked, kh1_dma_bs_checked, kh1_dma_bs_bad, kh1_dma_bs_big;
+                printf("kh1-host: natbsend=%d: %u header and %u program sends handed to VU1 without the walk, %u walked; "
+                       "check mode: %u compared, %u differed, %u too big\n", kh1_dma_natbsend, kh1_dma_bs_n[0],
+                       kh1_dma_bs_n[1], kh1_dma_bs_walked, kh1_dma_bs_checked, kh1_dma_bs_bad, kh1_dma_bs_big);
+            }
             { /* 2026-11-09 (natbjoin, pipes.c r_nat_chain) */
                 extern int kh1_pipes_natbjoin;
                 extern u32 kh1_pipes_bj_chains, kh1_pipes_bj_packets, kh1_pipes_bj_draws, kh1_pipes_bj_made,
@@ -1196,6 +1203,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
+        if (getenv("KH1_HOST_NATBSEND")) { /* 2026-11-11 (stage 6): 0 walked, 2 check */
+            extern int kh1_dma_natbsend;
+            kh1_dma_natbsend = atoi(getenv("KH1_HOST_NATBSEND"));
+        }
         if (getenv("KH1_HOST_NATONEHASH")) kh1_vu1_bd_hashn = atoi(getenv("KH1_HOST_NATONEHASH")); /* 2026-11-11 */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
         if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
