@@ -1506,7 +1506,8 @@ and hw_run put the Vita's files back. Sums over the run's 2 s windows (106-107 o
 
 **What is left of stage 4**: PATH2's texture streams (w_qwords, p2join: the Dive's map at 0x3600, ~18.8 s of the host
 run's remaining "other same bytes") come copied into the GS queue's ring, so they cannot be bound yet: the walker
-would hand them by reference as gifref does. gsimage.c's load paths (w_load, w_load_big) likewise. And the frame copy
+would hand them by reference as gifref does. (Done for the objects' inline textures by stage 6's p2ref, 0.0.941: their
+pixels go to the worker by reference and are bound to their source; PATH2 data under CNT / NEXT tags, or outside the game image, is still copied.) gsimage.c's load paths (w_load, w_load_big) likewise. And the frame copy
 still stores a slot's last texture each frame: the GPU thread's target uploads could decode from the source too.
 
 ### Stage 5: renderer B's draws as native calls (no chain, no walk)
@@ -3355,6 +3356,76 @@ TRISTRIPs (strip ops). Not measured.
 Next, if the Vita shows the builders still heavy: the VF registers as locals of the translated functions (now each op
 stores its result to PlatVu0 and the next reloads it), then the game thread's integer side (each EE register a u64
 pair). If the GPU thread's particle draws are: the native vertex arena (part (b)'s second half).
+
+### Stage 6: renderer A's objects, profiled; their textures by reference (p2ref, 0.0.94, config.txt `p2ref=`)
+
+**The profile first** (ms a 2 s window on Shay's Vita, averaged over each stretch's watchdog windows from the latest logs
+with `walk by kind` / `walk senders`: stage4-texsrc's 0.0.921 Dive run and vu0-effects' 0.0.51 Traverse Town shop run;
+there was no recent Destiny Islands log with these lines):
+
+| stretch | grid | renderer B (header + program + mesh) | other VIF1 | of it, the draw list's node sends | GIF |
+|---|---|---|---|---|---|
+| Dive map 4,200-6,600 | 31 | 12 + 16 + 109 | 165 (VU1 35) | 151 (VU1 27), 13.7 MB, 11.7 MB of it DIRECT | 63 |
+| Dive fights 10,000-11,500 | 6 | 14 + 16 + 140 | 82 (VU1 18) | 75 (VU1 14), 7.4 MB, 6.3 MB DIRECT | 95 |
+| Traverse Town 8,100-9,000 | 167 + 40 | 33 + 33 + 259 | 82 (VU1 29) | 51 (VU1 7), 5.2 MB, 4.6 MB DIRECT | 60 |
+
+(The draw list's node send is dmapool.c func_00106b98, the interrupt callback that sends a node's chain; the P1 shadows
+are shadow.c's two senders, ~29 ms in Traverse Town and ~11 in the Dive.)
+
+**What the object chains are** (host, `KH1_HOST_CHAINLOG=F0:F1`, a new diagnostic printing every VIF1 chain that is
+neither the grid's nor renderer B's, tag by tag, with its DIRECTs; dive_en.txt frame 4,601, shop_en.txt frame 9,001).
+They are renderer-spec 2.1's per-object chain: REF the program (MPG, 188-235 qw), REF 9 qw (the object's matrix), REF
+42 qw (the projection and the init MSCAL), REF 2 qw (the model header's tag), then **one REF into the model file of
+2,600-7,800 qw**, and END. That last block carries the object's textures inline: for each, a 5 qw DIRECT (TRXPOS / TRXREG
+/ TRXDIR), a DIRECT of **1,025, 2,049 or 4,097 qw (the IMAGE tag and 1, 2 or 4 K qw of CT32 pixels)**, a 65 qw CLUT and a
+4 qw DIRECT, then the mesh's batches. The P1 shadows are a set-up chain (the same first four REFs) and an END block of
+36-120 qw sent on its own.
+
+So in the Dive's map ~85 % of the object chains' bytes are texture pixels, which the walk copied qword by qword into the
+GS worker's ring (direct_qwords: a skim and a copy). The batches are already natvb hits (stage 1): VU1's share is 27 ms of
+the 151. Handing the batches over as native calls (natcall's shape for renderer A) would save part of ~30 ms in the Dive
+and ~10 in Traverse Town; the copy is the larger part. Renderer B's mesh walk (natone's hand-overs) stays the largest walk
+in Traverse Town and the Destiny Islands landscape: see "What is left" below.
+
+**p2ref** (dmawalk.c `direct_run`, `w_qwords_p2ref`; config.txt `p2ref=`, host `KH1_HOST_P2REF`; 1 the default). In a
+DIRECT's data from a REF / REFS / REFE tag whose words are the game image's (the walk's `where`, as gifref), the IMAGE
+pixels go to the GS worker as a pointer and a length: the walk skims the GIF tags (copied as before, joined into the PATH2
+stream), and each run of pixels of at least 16 qw becomes one op that runs w_qwords on those words. The worker's work,
+the GS model and the GPU's input are the same; a packet whose pixels are in one block reaches img_piece whole (as p2join
+makes it), so the same-bytes and kept-block paths apply as before. Copied as before: the tags and A+D data, runs under
+16 qw, data under CNT / NEXT tags or outside the game image, natgrid's recording (its own `natgridref` path), and the
+queue off. The words must not change before the worker reads them: as gifref, the vblank keeps at most the frame before
+in flight, and a model's texture pixels change only when a load replaces the model. `p2ref=2` is the check mode: each run
+hashed when put and again when the worker reads it, the watchdog's `p2ref=` line counting the differences. `p2ref=0` is
+the copy.
+
+**Checked.**
+- Vita3K, VPK 0.0.940, dive_en.txt to 6,600, `p2ref=2`: 14,568 pixel runs (~12-20 MB a window in the map) handed over by
+  reference, **0 changed** before the worker read them, 0 bad DMA sends.
+- Vita3K, p2ref 0 / 1 (the same route): the same traffic (13,640 / 13,650 KiB DIRECT a window), the pictures at 4,600 and
+  5,400 right in both (Vita3K's frame timing differs between runs, so not the same moment). The node send's walk on the
+  M3 dynarec: 40 -> 22 ms a window, its non-VU part 25 -> 10 (indicative only).
+- **Texsrc composes with it** (0.0.941, after merging stage 4's texsrc): the worker op sets dmawalk.c's `blk_by_ref`
+  around its w_qwords, so with `texsrc=1` an IMAGE packet whose pixels came by reference is bound to its source as
+  w_block_ref's blocks are, and stage 4's "PATH2's streams cannot be bound yet" is closed for the object textures. Vita3K,
+  dive_en.txt 4,200-6,600, `texsrc=2`: **2,083 uploads bound a window with `p2ref=2`, 1,499 with `p2ref=0`** (~585 a
+  window more, the objects' textures); texsrc's check compared ~1,016-1,020 textures a window decoded from their source
+  with GS memory's decode, **0 differ**, and p2ref's check 14,836 runs, 0 changed; 0 bad DMA sends.
+- Host (gxmcheck, `KH1_HOST_P2REF=1 KH1_HOST_TEXSRC=2`, dive_en.txt to 6,600): 15,022 pixel runs (377 MB) by
+  reference; texsrc's check **23,529 textures, 0 differ** from GS memory's decode.
+- Host picture hashes (gxmcheck, `KH1_HOST_GXM=100 KH1_HOST_GXM_HASH=1`, display and 3D targets), p2ref 0 against 2:
+  **identical at every hashed frame**: 62 in the Dive to frame 3,099, 52 in Traverse Town (shop_en.txt) to 2,599, with
+  `natvb13=2` and again with `natvb13=0` on the merged code. All these runs stop at the next hashed frame (3,199 / 2,699)
+  with a segfault in gxm_mock.c's `vertex()` (a vertex attribute read past its stream), at the same place whichever p2ref
+  and natvb13: a stand-in bug that `p2ref=0` reaches with none of p2ref's code running, so not this stage's. The hashes
+  past it (`KH1_HOST_GXM_START=3300` / `2800`, every 250th frame, to 6,600 / 9,600) are still running: see the PR.
+- **Vita hardware: not run yet** (the game-thread before / after numbers wait for a free Vita: p2ref 0 / 1 alternated,
+  dive_en.txt to 11,600 and the Traverse Town shop).
+
+**What is left on the game thread's walks** (after p2ref): renderer B's mesh sends (natone: in Traverse Town ~65 ms
+the staleness tests, ~70 the runs, ~20 the hand-off, plus the header and program sends ~65), the grid (natgrid, ggdrn's),
+and the object batches (~30 ms in the Dive). The next cut for the game thread is renderer B's: a kept chain whose
+entries are unchanged handed on without re-hashing every packet each frame (as natgrid's pinned cells, 0.0.51 / 0.0.63).
 
 ### Stage 7: the GS worker retired
 
