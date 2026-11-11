@@ -1638,6 +1638,74 @@ textures, CLUT loads, the font in Z's top byte, local copies, the GPU thread's u
 more than one binding. Retiring the worker means moving the GS path's draws (w_block's packets) to the native
 renderer and the remaining readers to the sources, as stages 5-7 plan.
 
+### Stage 4, finished: the loads, CLUT loads, textures over several bindings, the target uploads (2026-11-11, config.txt `ldtrust=`, `ldsmall=`, `clutsrc=`, `texmulti=`, `pendsrc=`)
+
+Built on part two (main 8adefaf8). Every switch is on by default, 0 gives the path before, 2 is a check mode. VPKs
+0.1.30 (the first Vita run below) and 0.1.31 (with clutsrc reworked).
+
+**Where the loads' cost was.** Part two measured ldsrc on the GS worker, but its own Vita logs (0.0.984, `ldsrc=0`) put
+the large uploads' cost on the game thread: gsimage.c's load_big compared every upload in full with its kept copy before
+finding it unchanged, 23.4 s of the Dive's run (the title's New Game pages ~575 uploads of 288 KiB a 2 s window, ~0.8 s
+of it; the Dive's slot capture restore ~0.1 s a window), and every one of those uploads was unchanged. On the worker,
+the remaining whole compares (imgtrust: ~4,600 a window in the Dive's map, 15 by sample) were the small loads': their
+bytes come copied into the GS queue's ring, at a new address each time, and imgtrust only trusts a source it has seen at
+the same address. PATH2's DIRECT pixels, the first item left, are already all by reference since stage 6's p2ref:
+0.1.30's census (dmawalk.h KH1_P2_*, the watchdog's `path2 pixels` line) counts 0 KiB still copied over the whole Dive
+run of 776 MB (host: 0 of 783 MB), so nothing was left to do there.
+
+- **ldtrust (large loads, game thread).** imgtrust's rule in load_big: a source found the same as the kept copy is taken
+  as the same again by its sample (a word in 64) while it is the same address, no GS store into main memory wrote it
+  since, no room change or disc read came for 60 frames, and it is not its frame of imgtrust's N (8) to be compared
+  whole; a source the whole compare finds changed in place is never trusted again. `ldtrust=2` compares every upload
+  and counts what the sample missed.
+- **ldsmall (small loads, worker).** The small load's op carries the game's buffer address, the source's identity for
+  imgtrust (gsmem.c kh1_gsmem_trust_id) while the ring's copy is sampled and compared. A word in 64 would leave a
+  128-byte glyph two words, so these are sampled densely (every word of the first and last 64 bytes, then a word in
+  256 bytes or 64 samples, whichever is denser). `ldsmall=2` compares the trusted ones too.
+- **clutsrc (CLUT loads from a region an upload just wrote).** A CLUT load stored its blocks from the source they waited
+  in before comparing them with the one kept entry of its address. Renderer B sends a different palette through the
+  same CLUT blocks each draw, so (0.1.30's first cut, which compared the source's decode) none ever matched. A load
+  whose blocks all wait in a source is now kept by that source: each block's binding (source, sample, generation, PSM,
+  row length) and place in it, with the CLUT's address and format, key its own slot; nothing is stored when one is
+  found. `clutsrc=2` stores and reads the blocks on a hit and compares the entries.
+- **texmulti (textures over more than one binding).** A view (part two) needed one binding. A texture whose blocks all
+  wait in sources over several bindings is keyed by each block's binding and its place there, block by block in the
+  texture's order (the bindings' order is part of it), and answered and read as a view.
+- **pendsrc (target uploads from the source).** The GPU thread's uploads into CPU-written targets (vitagl.c / gxm.c
+  pend_write) take a whole CT32 block the frame copy only noted straight from its source's rows (NEON), not decoded
+  into the copy and read back; with it the take notes the large uploads' blocks (ldsrc) instead of storing them, which
+  is what made `ldsrc=1` cost what it saved (part two). `ldsrc` stays 0 by default: not measured on the Vita yet.
+- Census counters: the blocks stored from a source by the reader that wanted them (gsmem.h KH1_SBW_*, the watchdog's
+  `by reader` line), the small loads by size, PATH2's copied pixels by block kind.
+
+**Checked.**
+- **Host GS digests** (`KH1_HOST_GSQ_CHECK=250`, the Dive to 11,600, binary with 0.1.30's code): the defaults and all
+  five switches 0 give the same state and memory digests at all 46; check modes in the defaults' run: ldtrust 14,272 of
+  17,237 large uploads by sample, ldsmall 164,066 of 202,623 small ones, 0 misses counted.
+- **tests/host/gsimage_test.c**: ldtrust (repeats by sample, a sampled change seen at once, an unsampled one within 8
+  frames and the source never trusted again, a GS store stopping the trust, check mode), ldsmall (the same over the
+  ring), the frame copy's notes read from their source as loaded (pendsrc). Mutations caught: no store check, no
+  whole-compare frame. **tests/host/gsfast_test.c**: clutsrc under texsrc 0 / 1 / 2 and in check mode (a key without
+  the sources caught: 17 differ); texmulti on a 64 x 64 texture over two 64 x 32 uploads, and every source key in the
+  random streams naming the same texels each time.
+- **Vita** (0.1.30, dive_en.txt to 11,600, `renderer=native fps=1`, one run with the defaults): reaches `frames: stop`;
+  the game thread's large uploads 7.1 s over the run (part two's 0.0.984 with `ldsrc=0`: 23.4 s), 13,390 of 16,954 by
+  sample; small loads 200,282, 163,800 by sample, ~21.7 s of the worker (1 in 8 timed); threads: game 92.6 s, GS worker
+  80.7 s, GPU 95.1 s (0.0.984: 110.7 / 80.7 / 94.4 s, an older main: not an A/B). The off and `ldsrc=1` comparison
+  runs stopped when the Vita's FTP server wedged (a restart brought it back).
+- **Not done**: the Vita before/after table (alternated runs off / on) and a Vita run of 0.1.31 (the reworked clutsrc);
+  Vita3K pictures; texsrc=2 and the other check modes over Traverse Town, the Gummi flight and a world past Traverse
+  Town (host scripts for gummi_en / aw_en / dj_en are ready).
+
+**What of GS memory is still needed, and why.** On 0.1.30's Dive run the blocks still stored from a source were the
+texture signatures' (636 K: textures not all of whose blocks wait in a source, e.g. a T4 512 x 512 over a 512 x 384
+binding, so neither a view nor texmulti answers), the CLUT loads' (273 K before clutsrc's rework) and uploads over part
+of a waiting block (56 K). GS memory itself is still the store for what reads pixels the sources do not have: render
+targets read as textures (the GPU's targets, loaded back through the stored frame), local-to-local copies, the font in
+the Z buffer's top byte, the GPU thread's uploads into targets for blocks no source holds, partial and unaligned
+uploads (not whole blocks), and the frame copy the GPU thread reads. Moving those means the GS path's draws to the
+native renderer (stage 7) rather than more bindings.
+
 ### Stage 5: renderer B's draws as native calls (no chain, no walk)
 
 The biggest structural step: the game's draw list hands its renderer B nodes to the native renderer directly.

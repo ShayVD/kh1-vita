@@ -155,9 +155,29 @@ static int load_image(u32 bb, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi, co
 /* bytes from which PlatGsExecLoadImage runs the upload on the game thread, not the worker */
 #define LOAD_HERE (64u << 10)
 
+/* stage 4 finish: the small loads on the worker (count, bytes, unchanged, by size: up to 1 KiB, 4 KiB, 16 KiB, 64 KiB;
+ * their time on kh1_vu1_clock, 1 in 8 timed x8) */
+u32 kh1_gs_small_n[4], kh1_gs_small_bytes[4], kh1_gs_small_same[4], kh1_gs_small_us;
+/* stage 4 finish (config ldsmall=, host KH1_HOST_LDSMALL; 1 the default): a small load's op names the game's buffer
+ * (a[6], a[7]), and the worker's same-bytes check takes that as the source's identity for imgtrust's sample
+ * (gsmem.c kh1_gsmem_trust_id): an unchanged small upload from the same buffer is then taken as the same by a dense
+ * sample 7 frames in 8, not compared whole every time.  2: check mode, compared anyway, the sample's misses counted.
+ * 0: as before */
+int kh1_gs_ldsmall = 1;
 static void w_load(const u32 *a, const u32 *d, u32 nqw) {
+    static u32 smp;
+    u32 c = a[5] <= 1024 ? 0 : a[5] <= 4096 ? 1 : a[5] <= 16384 ? 2 : 3, t0 = 0;
     (void)nqw;
-    (void)load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5], 0);
+    if (!(++smp & 7) && kh1_vu1_clock) t0 = kh1_vu1_clock();
+    if (kh1_gs_ldsmall) {
+        kh1_gsmem_trust_id = (const void *)(unsigned long)((unsigned long long)a[7] << 32 | a[6]);
+        kh1_gsmem_small_chk = kh1_gs_ldsmall == 2;
+    }
+    kh1_gs_small_same[c] += load_image(a[0], a[1], a[2], a[3], a[4], (const u8 *)d, a[5], 0);
+    kh1_gsmem_trust_id = 0;
+    if (t0) kh1_gs_small_us += (kh1_vu1_clock() - t0) * 8;
+    kh1_gs_small_n[c]++;
+    kh1_gs_small_bytes[c] += a[5];
 }
 
 /* session 147: the game thread's large uploads below (on kh1_vu1_clock, the Vita's watchdog): their time
@@ -171,8 +191,52 @@ u32 kh1_gs_load_us, kh1_gs_loads, kh1_gs_loads_same, kh1_gs_load_bytes;
  * (gsmem.c kh1_gsmem_image_gen); new bytes are copied in after a sync (no op still reads the copy), with a new
  * generation, and the worker uploads them from the copy.  The worker's work is in order with the sends as before. */
 #define BIG_KEPT 8
-static struct { u32 k[5], bytes, gen, use, pos, keyed, own; u8 *copy; } big[BIG_KEPT]; /* own: never overwritten */
+static struct {
+    u32 k[5], bytes, gen, use, pos, keyed, own; /* own: never overwritten */
+    u8 *copy;
+    const void *tsrc; u32 ts, tseq, tok, tvol;  /* ldtrust: the source last found the same as the copy, its sample */
+} big[BIG_KEPT];
 static u32 big_gen, big_use;
+
+/* Stage 4 finish (docs/native-plan.md; config ldtrust=, host KH1_HOST_LDTRUST; 1 the default): the compare above was the
+ * large uploads' cost, on the game thread: ~23 s of the Dive's run on the Vita (the title's New Game pages ~0.8 s of
+ * each 2 s window, ~575 uploads of 288 KiB, every one unchanged; the Dive's slot capture ~0.1 s), the bytes of every
+ * upload compared with the copy in full.  As the GS worker's imgtrust (gsmem.c, the same N: config imgtrust=) does for
+ * its uploads: a source found the same as the copy is taken as the same again by its sample (a word in 64) while it
+ * is the same address, no GS store into main memory wrote it since, no room change or disc read came in the last 60
+ * frames, and it is not its frame of N to be compared whole.  A source that changed in place while all that held
+ * (found by the whole compare) is never taken by its sample again.  2: check mode, compared whole every time and the
+ * uploads the sample took but the compare did not counted (ld_trust_bad).  0: as before */
+int kh1_gs_ldtrust = 1;
+u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
+unsigned long kh1_host_frame(void);
+static u32 lt_was = ~0u, lt_since;
+static int lt_try(u32 k, const void *src, u32 bytes) {
+    u32 f = (u32)kh1_host_frame();
+    if (!kh1_gs_ldtrust || kh1_gsmem_imgtrust < 2 || !big[k].tok || big[k].tvol || big[k].tsrc != src) return 0;
+    if (!kh1_gsmem_trust_quiet_at(f, &lt_was, &lt_since) || !((f + k) % (u32)kh1_gsmem_imgtrust)) return 0;
+    if (kh1_gsmem_stored_since(src, bytes, big[k].tseq)) return 0;
+    return kh1_gsmem_trust_sample(src, bytes) == big[k].ts;
+}
+/* the copy holds src's bytes (found the same whole, or just copied): the sample kept for the next */
+static void lt_keep(u32 k, const void *src, u32 bytes) {
+    if (!kh1_gs_ldtrust || kh1_gsmem_imgtrust < 2) return;
+    if (big[k].tsrc != src) big[k].tvol = 0;
+    big[k].tsrc = src;
+    big[k].ts = kh1_gsmem_trust_sample(src, bytes);
+    big[k].tseq = kh1_gsmem_store_seq;
+    big[k].tok = 1;
+}
+/* the whole compare found src changed: in place, while nothing was loaded or stored into it, is never trusted again */
+static void lt_changed(u32 k, const void *src, u32 bytes) {
+    u32 f = (u32)kh1_host_frame();
+    if (big[k].tok && big[k].tsrc == src && kh1_gsmem_trust_quiet_at(f, &lt_was, &lt_since) &&
+        !kh1_gsmem_stored_since(src, bytes, big[k].tseq)) {
+        if (!big[k].tvol) kh1_gs_ld_trust_vol++;
+        big[k].tvol = 1;
+    }
+    big[k].tok = 0;
+}
 
 static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
     (void)d;
@@ -210,9 +274,21 @@ static int load_big(const u32 *a, const void *src) {
     for (i = 0; i < BIG_KEPT; i++)
         if (big[i].copy && big[i].keyed && big[i].bytes == a[5] && big[i].k[0] == a[0] && big[i].k[1] == a[1] &&
             big[i].k[2] == a[2] && big[i].k[3] == a[3] && big[i].k[4] == a[4]) k = i;
-    if (k < BIG_KEPT && kh1_bytes_same(big[k].copy, src, a[5])) {
+    if (k < BIG_KEPT) {
+        int trusted = lt_try(k, src, a[5]);
+        if (!trusted || kh1_gs_ldtrust == 2) { /* (stage 4 finish: ldtrust's check mode compares the trusted too) */
+            same = kh1_bytes_same(big[k].copy, src, a[5]);
+            if (!trusted) kh1_gs_ld_trust_full++;
+            else if (!same) kh1_gs_ld_trust_bad++;
+            if (same) lt_keep(k, src, a[5]);
+            else lt_changed(k, src, a[5]);
+        } else {
+            same = 1;
+        }
+        if (trusted) kh1_gs_ld_trusted++;
+    }
+    if (same) {
         kh1_gs_loads_same++;
-        same = 1;
     } else {
         u32 old = k;
         kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: the GS queue and big[k].pos the game thread's (the walker done) */
@@ -244,6 +320,10 @@ static int load_big(const u32 *a, const void *src) {
         big[k].own = kh1_gs_ldsrc && kh1_gsmem_texsrc; /* (replaced by a new buffer, never overwritten) */
         memcpy(big[k].copy, src, a[5]);
         big[k].gen = ++big_gen;
+        big[k].tok = 0;
+        big[k].tvol = old < BIG_KEPT && big[old].tsrc == src && big[old].tvol; /* (a source that changes in place stays so) */
+        big[k].tsrc = src;
+        lt_keep(k, src, a[5]);
     }
     big[k].use = ++big_use;
     for (i = 0; i < 6; i++) b[i] = a[i];
@@ -267,11 +347,11 @@ static int load_big(const u32 *a, const void *src) {
 /* 0.0.19: a small upload's op, put by the walker with the bytes the game thread copied into the walk queue */
 static void j_load(const u32 *a, const u32 *d, u32 n) {
     (void)n;
-    kh1_gsq_put_bytes(w_load, a, 6, d, a[5]);
+    kh1_gsq_put_bytes(w_load, a, 8, d, a[5]);
 }
 int PlatGsExecLoadImage(void *lp, void *src) {
     const u32 *q = (const u32 *)lp;
-    u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[6];
+    u32 bb = q[5], w = q[12] & 0xFFF, h = q[13] & 0xFFF, n = psm_size(bb >> 24 & 63), a[8];
     if (kh1_host_trace < 2) return 0;
     /* session 141: the bytes copied for the GS side's worker (gsqueue.h), in order with the sends */
     a[0] = bb;
@@ -280,6 +360,8 @@ int PlatGsExecLoadImage(void *lp, void *src) {
     a[3] = q[12];
     a[4] = q[13];
     a[5] = n ? w * h * n : (w * h + 1) / 2;
+    a[6] = (u32)(unsigned long)src; /* stage 4 finish (ldsmall): the game's buffer, the source's identity for the trust */
+    a[7] = (u32)((unsigned long long)(unsigned long)src >> 32);
     /* a large upload (the title menus' backdrops, 288-384 KiB each, every frame) runs here after a sync, as
      * before the worker took the uploads: copied into the ring, its compare and pixels were the worker's on
      * top of the frame's GPU work, and on the Vita the worker became the busier side (3d-w's menus) */
@@ -299,8 +381,8 @@ int PlatGsExecLoadImage(void *lp, void *src) {
         kh1_gs_load_bytes += a[5];
         return 0;
     }
-    if (kh1_walkq_on) kh1_walkq_put(j_load, a, 6, src, a[5]); /* 0.0.19: the bytes copied for the walker */
-    else kh1_gsq_put_bytes(w_load, a, 6, src, a[5]);
+    if (kh1_walkq_on) kh1_walkq_put(j_load, a, 8, src, a[5]); /* 0.0.19: the bytes copied for the walker */
+    else kh1_gsq_put_bytes(w_load, a, 8, src, a[5]);
     return 0;
 }
 
