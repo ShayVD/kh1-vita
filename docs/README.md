@@ -36,6 +36,7 @@ and the tools evaluated for this port.
 | Cached-run draw-count reduction | [0.0.97: join only byte-identical overlapping matrix ranges](cached-matrix-overlap-0.0.97.md) |
 | Hardware result of cached matrix overlap | [0.0.97: no stationary-view gain; classify command-boundary rejections next](destiny-islands-heavy-view-0.0.97.md) |
 | Cached-join boundary diagnosis | [0.0.98: exact low-cost reasons for runs rejected after a command boundary](cached-join-boundary-reasons-0.0.98.md) |
+| Hardware result of boundary diagnosis | [0.0.98: CLUT/palette commands cause 91% of cached-draw boundaries](destiny-islands-heavy-view-0.0.98.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
