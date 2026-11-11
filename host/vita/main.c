@@ -258,6 +258,8 @@
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
  *       natvboverlap=0        0.0.97: do not join a cached run whose matrix home overlaps the preceding draw; 1, the
  *                             default, joins it only when all overlapping matrices are byte-identical
+ *       natjcext=0             0.0.101: do not materialize a compatible natjc kept list so a following cached run can
+ *                             join it; 1, the default
  *       natvbrel=0            with natvbjoin on, a joined draw's indices from natvb's memory's start (as before 0.0.36:
  *                             natvb13's joined P13 draws wrecked under Vita3K); 1, the default: from its first run's entry
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
@@ -1753,6 +1755,17 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_natvb_keep[KH1_NATVB_KEEP_UNKNOWN_COMPAT] - q0[KH1_NATVB_KEEP_UNKNOWN_COMPAT]);
                         memcpy(q0, kh1_cmd_natvb_keep, sizeof q0);
                     }
+                    { /* 0.0.101: compatible natjc kept lists extended through the frame ring */
+                        static u32 l0, b0, j0, n0;
+                        vlog("kh1-vita: natjcext=%d: %u kept lists materialized (%u KiB copied), %u following runs "
+                             "joined, %u left kept for unavailable bytes or ring room\n", kh1_cmd_natjcext,
+                             kh1_cmd_natjcext_lists - l0, (kh1_cmd_natjcext_bytes - b0) >> 10,
+                             kh1_cmd_natjcext_joins - j0, kh1_cmd_natjcext_noroom - n0);
+                        l0 = kh1_cmd_natjcext_lists;
+                        b0 = kh1_cmd_natjcext_bytes;
+                        j0 = kh1_cmd_natjcext_joins;
+                        n0 = kh1_cmd_natjcext_noroom;
+                    }
                     vj0 = kh1_cmd_natvb_joins;
                     vf0 = kh1_cmd_natvb_far;
                     { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */
@@ -2788,6 +2801,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvboverlap") == 0) kh1_cmd_natvboverlap = atoi(v); /* 0.0.97 */
+    else if (strcmp(line, "natjcext") == 0) kh1_cmd_natjcext = atoi(v);           /* 0.0.101 */
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
     else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */
