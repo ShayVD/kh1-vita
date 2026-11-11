@@ -3429,6 +3429,54 @@ the staleness tests, ~70 the runs, ~20 the hand-off, plus the header and program
 and the object batches (~30 ms in the Dive). The next cut for the game thread is renderer B's: a kept chain whose
 entries are unchanged handed on without re-hashing every packet each frame (as natgrid's pinned cells, 0.0.51 / 0.0.63).
 
+### Stage 6, next: renderer B's kept chains pinned (natonepin, 0.0.99, config.txt `natonepin=`, `natonehash=`)
+
+The cut named just above. natone (stage 5) keeps a renderer B mesh chain by its address and hands it over as one when
+it comes again, but each time it ran the staleness test of every packet: the entry's key (live, findable, the same
+address, length, program, colour, F, flags) and then **the sampled hash of the packet's words** (natvb=2's one qword
+in 8, each sample a cache miss). That hash is most of natone's ~65 ms of staleness tests a Traverse Town window.
+
+**What natonepin=1 does** (vu1.c `bd_pin_skip`, `kh1_vu1_bdraw`; natdraw.c `kh1_natvb_still_key` / `_words`,
+`kh1_natvb_pld_pay1` / `_pay2`). The rule is natgrid's for its cells (natgridhash, 0.0.62), applied to a kept chain:
+- the entries' keys are still tested for every packet every time (no word of the packet is read for that);
+- a chain whose **last N full tests all passed** (N = `natonehash`, default 8) has its words hashed only **one frame
+  in N**, the chains in turn ((frame + its slot) % N);
+- **every frame** for 60 frames after a room change or a disc read (host/null/room.c's count, main.c's), as natgrid;
+- a chain whose words were **ever found changed** (a hash that failed while the key held: a model whose words move in
+  place) is hashed every time from then on (the mark stays with its address when it is kept again);
+- a chain kept anew with other entries starts again at 0 passes.
+- When the hash is left out, the payloads' sources the hash used to bring into the cache (each entry's stub records,
+  its matrix plan and the matrices in the packet) are prefetched during the key tests (natvbpld's switch).
+
+The risk is natgrid's: words of a trusted chain changed in place, with no room change and no disc read, would be drawn
+as they were for up to N - 1 frames. A chain that changes every frame is caught in its first N tests and is never
+trusted. `natonepin=0` is the old rule (every chain hashed every time). `natonepin=2` is the check mode: every chain is
+hashed as before, and the hashes the pin would have left out are counted, with those that differed. The watchdog's
+`natonepin=` line gives the chains hashed, the hashes left out and (mode 2) how many of those differed. Host:
+`KH1_HOST_NATONEPIN`, `KH1_HOST_NATONEHASH` (the counts print with `KH1_HOST_CLOCK=1`).
+
+**Checked.**
+- tests/host/vu1one_test.c (port_selftest.sh) has three more passes of 24 frames (N 4, no quiet frames). With no vertex
+  word changed, pin 1 hands on the same payloads and VU state as packet by packet, with 1,532 hashes left out. With
+  vertex words changed from frame 10, the check mode hands on the same and counts 36 left-out hashes that would have
+  differed. Pin 1 alone with those changes hands on different payloads: what the pin risks, so the check mode's count is
+  a real one.
+- **Vita3K check mode** (VPK 0.0.990, `renderer=native fps=1 wide=1`, `natonepin=2`): dive_en.txt to 7,600, **28,621
+  kept chains hashed, 21,987 (77 %) of them would have been left out, 0 differed**. shop_en.txt (with the mc0 save)
+  to 10,100: **89,049 hashed, 61,572 (69 %) left out, 0 differed**. 0 bad DMA sends in both.
+- Vita3K pictures, natonepin 0 and 1 (0.0.990, the same routes, captures at 4,600 / 5,400 / 6,500 and 8,200 / 9,000 /
+  9,800): right in both, at Vita3K's moments (its frame timing differs between runs). Pin 1 hashed 6,566 chains on the
+  Dive and left out 21,939; in Traverse Town it hashed 27,222 and left out 61,189. 0 bad DMA sends.
+- Vita3K time (indicative only: the M3's dynarec, with the host checks running on the same Mac). natone's staleness
+  tests, summed over Traverse Town's windows, were 717 -> 419 ms (0.0.990). The 0.0.991 pairs (with the prefetches) were
+  1,133 / 1,044 -> 570 / 790 ms. The runs moved by as much from pair to pair (654 -> 884, 1,064 / 1,044 -> 909 / 1,237),
+  so Vita3K cannot tell whether the runs paid the misses the hash used to take.
+- HOST_HASHES_PLACEHOLDER
+- **Vita hardware: not run yet.** The before / after (natonepin 0 / 1 alternated, shop_vita.txt to 10,100 and
+  dive_en.txt to 11,600, `natone's time` and the walk by kind) waits for a free Vita. Expected: most of the ~65 ms of
+  staleness tests a Traverse Town window, unless the runs take back the misses.
+
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
