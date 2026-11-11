@@ -2407,6 +2407,9 @@ typedef struct {
     NcUp q[NC_MAX], lz[NC_MAX];
     u32 nq, nlz;
     const u32 *ds;
+    /* 2026-11-11 (natbsend=2): micro memory and the MPG slots, which a program send's MPG changes */
+    u32 micro[MICRO_N][2];
+    struct { const u32 *w; u32 at, n, h; } mpg[MPG_SLOTS];
 } VuKeep;
 static VuKeep vk[2];
 #define VK_REGS(X) X(q_reg) X(q_next) X(q_ready) X(q_busy) X(p_reg) X(p_next) X(p_ready) X(p_busy) X(i_reg) X(r_reg) \
@@ -2438,6 +2441,8 @@ void kh1_vif1_keep(int slot) {
     k->nq = nc_n;
     k->nlz = nc_lzn;
     k->ds = ds;
+    memcpy(k->micro, micro, sizeof micro);
+    memcpy(k->mpg, mpg_s, sizeof mpg_s);
 #define VK_PUT(x) k->r[i++] = (u32)(x);
     VK_REGS(VK_PUT)
 #undef VK_PUT
@@ -2462,6 +2467,8 @@ void kh1_vif1_back(int slot) {
     nc_n = k->nq;
     nc_lzn = k->nlz;
     ds = k->ds;
+    memcpy(micro, k->micro, sizeof micro);
+    memcpy(mpg_s, k->mpg, sizeof mpg_s);
 #define VK_GET(x) x = k->r[i++];
     VK_REGS(VK_GET)
 #undef VK_GET
@@ -2476,6 +2483,7 @@ const char *kh1_vif1_differs(int slot) {
     if (memcmp(k->acc, acc, sizeof acc)) return "ACC";
     if (memcmp(k->row, row, sizeof row) || memcmp(k->col, col, sizeof col)) return "ROW / COL";
     if (k->nq != nc_n || k->nlz != nc_lzn) return "held or owed unpacks";
+    if (memcmp(k->micro, micro, sizeof micro)) return "micro memory";
 #define VK_PUT(x) r[i++] = (u32)(x);
     VK_REGS(VK_PUT)
 #undef VK_PUT
