@@ -47,7 +47,7 @@ extern volatile u32 kh1_gsq_us_busy, kh1_gsq_us_wait, kh1_gsq_waits;
 /* session 147b: the worker's time by op function since the last take (up to KH1_GSQ_OPS functions, the last
  * slot also taking any beyond): fn the op's function address (out/vita/kh1.elf's symbols name it), us, n;
  * the count returned, each slot's time and count zeroed */
-#define KH1_GSQ_OPS 12
+#define KH1_GSQ_OPS 32 /* gs-native: 12 before, whose last slot (the rest) took ~0.3 s a window under one name */
 int kh1_gsq_ops_take(u32 *fn, u32 *us, u32 *n);
 int kh1_recq_ops_take(u32 *fn, u32 *us, u32 *n); /* 2026-11-03: the same for the GPU thread's recording ops */
 /* 2026-11-03: set while the GPU thread runs a recording op that is timed (1 in 8): its parts' own clocks (pipes.c
