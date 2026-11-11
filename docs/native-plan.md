@@ -4173,6 +4173,75 @@ time, at the cost of the SPU2's exact behaviour.
 for the lock, D ms in the queued sends (Q IOP instructions), iopcb=C`. tools/vita/sndab.py averages a run's windows by form and stretch
 (`python3 tools/vita/sndab.py kh1.log 0,1800,3000,8000,11700 --cb`).
 
+#### Stage 8, what was left (2026-11-11): the driver's fast form, four more mix forms, the equality test
+
+**The equality test.** host/port/iop.c can now record everything the driver takes from outside, in order
+(`kh1_iop_rec`): the module, libsd's presets, each RPC's bytes, each tick, the bytes each sceSifGetOtherData pulled
+from the EE, and, in the Vita's deferred mode, the ENVX answers the driver got. The Vita records with config.txt
+`sndrec=1` (ux0:data/kh1/sndrec.bin, flushed every watchdog window, off by default); tools/host/sndplay.c with
+`SNDPLAY_REC=FILE`. tests/host/snd_test.c replays a recording through the driver and the mix once per setting
+(`SNDNEON:IOPMEM`), each in its own process, and compares every output sample and the IOP instruction count with the
+first setting's (the plain C, `0:0`). It also prints how often each form ran, so a pass says what it covered. A
+recording holds disc bytes, so none is in the repo: `KH1_SNDREC=FILE[:FILE]` makes tests/port_selftest.sh run it
+(x86 and, with the cross gcc and qemu-arm, cortex-a9 NEON).
+
+**The changes**, each behind a switch, on by default:
+
+- config.txt `iopmem=1` (host `KH1_HOST_IOPMEM`): the build translates the driver twice (iop_translate.py's output
+  is included twice by iop.c). `iopmem=0` is the old checked form. The fast form:
+  - masks each access into the 2 MiB. The IOP's RAM mirrors itself every 2 MiB, so in-range accesses are the same,
+    and the checked form reports any access outside RAM (none in any recording);
+  - hands a "closed" callee (all of its calls stay in translated C: 114 of 263) only the registers it and its
+    callees keep, and takes back only those they write;
+  - calls the SPU2 model directly for libsd imports. Before, each import was a full hand-over plus hle()'s
+    string-compared dispatch.
+  - `iopmemab=1` alternates the two forms every watchdog window.
+- config.txt `sndneon=` new bits (127 by default; 7 is 0.0.47's mix; `sndneonb=MASK` sets the mask `sndneonab=1`
+  alternates with, 0 by default):
+  - bit 3: the ADPCM decode in two parts. NEON shifts all 28 nibbles first, then the filter runs with an `ssat`
+    clamp; a filter-0 block is the shifted values.
+  - bit 4: the envelope pass. Its division by the increment (always a power of two; the A9 has no divide) is a
+    shift, and its constant runs are stored four at a time. In the instruction profile this pass was the largest
+    single cost of the mix (~29%), almost all of it the one-at-a-time fill.
+  - bit 5: the reverb's memory moved more cheaply, with reverb_run4's arithmetic unchanged. Each tap is a pointer,
+    remade only when a tap reaches its buffer's end, in place of 56 masked addresses a step. The wet and dry sums
+    move four frames at a time through a 4x4 transpose.
+  - bit 6: a noise-generator stretch in which the timer does not run out is applied at once. Its level is written
+    only when a voice plays the noise.
+- Looked at and not done: a constant-weight interpolation for voices at exactly 48 kHz. No voice in the recordings
+  plays at step 0x1000 (92% upsample), so it would never run.
+
+**Checked.**
+- snd_test over two sndplay recordings: music110 and music100, 30 s each, 7,210 ticks, 111 M and 39 M IOP
+  instructions. Settings 0:0, 7:0, 7:1, 127:0 and 127:1 give the same samples and the same instruction count on:
+  - macOS arm64 (NEON);
+  - arm-linux-gnueabihf cortex-a9 NEON under qemu-arm.
+- Every new form ran in those comparisons: 7,210 reverb_run4b calls, 604 K split decodes.
+- Two deliberate breaks are caught: the decode's filter-0 history off by one sample (33 K samples differ), and one
+  reverb tap's pointer off by one (941 K differ).
+- music110's WAV from sndplay is still SHA-1 970a4d9b..., as in 0.0.47.
+
+**Host numbers.** ARM instructions under qemu-arm, 960 ticks of music110, by pass, 0.0.47's mix
+(`sndneon=7`, checked driver) -> this one (`127`, `iopmem=1`):
+
+| | 7:0 | 127:1 |
+| --- | --- | --- |
+| the whole replay | 17.6 M | 15.7 M before bits 4 and 6 |
+| env_pass | 4.96 M | 4.66 M before bit 4's NEON runs |
+| __udivsi3 (the envelope's divide) | 0.76 M | 0 |
+| the reverb | 0.68 M (run4) | 0.59 M (run4b) |
+| the driver's hot functions (0a2a8, 04568, 00650, 09e14, 04980) | 2.84 M | 1.24 M |
+
+Under qemu-arm the driver's ticks over the whole 30 s took 10.7 s checked and 6.4 s fast (before the direct libsd
+calls). The x86 / macOS wall times are not worth quoting: the machine ran at a load of ~56 during this work.
+
+**On the Vita.** Not measured yet. VPK 0.1.71 has the defaults above. The A/B, still to be run:
+- Traverse Town and the Dive with `sndneonab=1 sndneonb=7 iopmemab=1`, so the windows alternate between 0.0.47's
+  sound and this one;
+- `python3 tools/vita/sndab.py kh1.log EDGES --neon` (and `--mem`) for the tick and mix ms per 2 s.
+
+A `sndrec=1` run of the Dive gives the recording for the test's Dive stretch.
+
 ### Stage 9: NEON in the game's hot math
 
 Last, because it only matters once the game thread's own code (~0.66 s per 2.4 s in the Dive) is the limit.

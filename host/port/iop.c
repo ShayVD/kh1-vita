@@ -111,6 +111,7 @@ static int iop_log_on = -1;
 static int iop_natives_on = 1; /* 0: interpret every driver function (KH1_HOST_IOP=nonative) */
 int kh1_iop_cb = 1;            /* 0: the data's callbacks on the interpreter (KH1_HOST_IOP=nocb, config.txt iopcb=0) */
 static int iop_rec_on = 1;     /* 0: leave the build's translation unused (KH1_HOST_IOP=norec) */
+int kh1_iop_mem_fast = 1;      /* config.txt iopmem= (2026-11-11, at rec_dispatch): 0 the checked translated driver */
 
 /* the RPC server (one is enough for the sound driver) */
 static u32 rpc_sid = (u32)-1, rpc_func, rpc_buf;
@@ -136,8 +137,36 @@ static int iop_log(void) {
         if (s && !strcmp(s, "nonative")) { iop_natives_on = 0; iop_rec_on = 0; iop_log_on = 0; }
         if (s && !strcmp(s, "norec")) { iop_rec_on = 0; iop_log_on = 0; }
         if (s && !strcmp(s, "nocb")) { kh1_iop_cb = 0; iop_log_on = 0; }
+        s = getenv("KH1_HOST_IOPMEM");
+        if (s && *s) kh1_iop_mem_fast = *s != '0';
     }
     return iop_log_on;
+}
+
+/* ---- the sound recording (2026-11-11, native-plan stage 8 "the mix's equality test") ----
+ * Everything the driver takes from outside, in the order it takes it, through kh1_iop_rec_write (the platform's
+ * writer; 0: nothing recorded): the module ('L'), libsd's presets ('S', spu2.c), each RPC ('R': its send bytes
+ * less a trailing run of 0xFF, which the replay puts back), each tick ('T'), the bytes each sceSifGetOtherData
+ * pulled from the EE ('O'), the switch to the deferred mode ('D', spu2.c) and the ENVX answers it gave ('E',
+ * spu2.c: the Vita's are the mixer's last published, so they depend on its timing).  tests/host/snd_test.c
+ * replays a recording through the driver and the mix (KH1_IOP_REPLAY's hooks below) and compares the mix's
+ * output across its switches.  Six little-endian words a record (tag, a, b, c, d, len), then len bytes padded
+ * to 4. */
+void (*kh1_iop_rec_write)(const void *p, u32 n);
+/* the replay's side: the EE bytes a sceSifGetOtherData reads (0: the EE's own) and no writes to the EE */
+const u8 *(*kh1_iop_replay_other)(u32 size);
+int kh1_iop_replay_no_ee;
+
+void kh1_iop_rec(u32 tag, u32 a, u32 b, u32 c, u32 d, const void *p, u32 len) {
+    u32 h[6];
+    static const u8 zero[4];
+    if (!kh1_iop_rec_write) return;
+    h[0] = tag, h[1] = a, h[2] = b, h[3] = c, h[4] = d, h[5] = len;
+    kh1_iop_rec_write(h, sizeof h);
+    if (len) {
+        kh1_iop_rec_write(p, len);
+        if (len & 3) kh1_iop_rec_write(zero, 4 - (len & 3));
+    }
 }
 
 /* ---- memory ---- */
@@ -605,8 +634,54 @@ static void rec_call_ind(IopCtx *c, u32 t) {
         else { u32 q_ = nn_ / d_; lo = q_; hi = nn_ - q_ * d_; }          \
     } while (0)
 
+/* 2026-11-11 (native-plan stage 8 "What is left"): the translation twice, config.txt iopmem= (host KH1_HOST_IOPMEM).
+ *   0, the checked driver: rd32 ... wr8 above (an address outside the 2 MiB is reported and reads 0), each call to
+ *      another translated function hands over and back every register the caller keeps;
+ *   1 (the default), the fast driver: each access masks its address into the 2 MiB (the IOP's RAM mirrors itself
+ *      every 2 MiB, so in-range accesses are the same and none of the driver's leave it: iopmem=0 reports any), with
+ *      the same alignment as the helpers; and a call to a function whose calls stay in translated C hands over only
+ *      the registers it and its callees keep and takes back only those they write (iop_translate.py's "closed").
+ * The same instructions, results and count either way (tests/host/snd_test.c). */
 #ifdef KH1_IOP_REC
+#define REC_FN(x) rec_##x
+#define REC_SEL(whole, narrow) whole
+#define RD32 rd32
+#define RD16 rd16
+#define RD8 rd8
+#define WR32 wr32
+#define WR16 wr16
+#define WR8 wr8
 #include "iop_rec.c"
+#undef REC_FN
+#undef REC_SEL
+#undef RD32
+#undef RD16
+#undef RD8
+#undef WR32
+#undef WR16
+#undef WR8
+#ifdef REC_HAVE_FAST
+#define REC_PASS2
+#define REC_FN(x) recf_##x
+#define REC_SEL(whole, narrow) narrow
+#define RD32(a, pc) (*(u32 *)(kh1_iop_ram + ((a) & (KH1_IOP_RAM - 4))))
+#define RD16(a, pc) ((u32)*(u16 *)(kh1_iop_ram + ((a) & (KH1_IOP_RAM - 2))))
+#define RD8(a, pc) ((u32)kh1_iop_ram[(a) & (KH1_IOP_RAM - 1)])
+#define WR32(a, v, pc) (*(u32 *)(kh1_iop_ram + ((a) & (KH1_IOP_RAM - 4))) = (v))
+#define WR16(a, v, pc) (*(u16 *)(kh1_iop_ram + ((a) & (KH1_IOP_RAM - 2))) = (u16)(v))
+#define WR8(a, v, pc) (kh1_iop_ram[(a) & (KH1_IOP_RAM - 1)] = (u8)(v))
+#include "iop_rec.c"
+#undef REC_FN
+#undef REC_SEL
+#undef RD32
+#undef RD16
+#undef RD8
+#undef WR32
+#undef WR16
+#undef WR8
+#else
+#define recf_table rec_table /* an older translation: one form */
+#endif
 #else
 #define REC_N 0
 #define REC_NSTUBS 0
@@ -614,7 +689,9 @@ static void rec_call_ind(IopCtx *c, u32 t) {
 #define REC_TEXT_SIZE 0u
 #define REC_HASH 0u
 static const u32 rec_stub_addr[1] = { 0 };
-static const struct { u32 addr; void (*fn)(IopCtx *c); } rec_table[1] = { { 0, 0 } };
+static const u32 rec_addr[1] = { 0 };
+static void (*const rec_table[1])(IopCtx *c) = { 0 };
+#define recf_table rec_table
 #endif
 #ifndef REC_HAVE_CB
 static const u8 rec_cb[1] = { 0 }; /* an older translation: no callbacks marked */
@@ -624,7 +701,7 @@ static u32 rec_orig[REC_N + 1];
 #define REC_IS_CB(i) (sizeof rec_cb > 1 && rec_cb[i])
 
 static void rec_dispatch(IopCtx *c, u32 k) {
-    if (k < REC_N) rec_table[k].fn(c);
+    if (k < REC_N) (kh1_iop_mem_fast ? recf_table : rec_table)[k](c);
 }
 
 /* after the loader's relocation (the hash is of the relocated text, before find_imports marks the stubs) */
@@ -645,8 +722,8 @@ static int rec_patch(void) {
         if (!rec_stub_ptr[i]) return 0;
     }
     for (i = 0; i < REC_N; i++) {
-        rec_orig[i] = *(u32 *)RAM(rec_table[i].addr);
-        if (!REC_IS_CB(i) || kh1_iop_cb) *(u32 *)RAM(rec_table[i].addr) = OP_REC | (u32)i;
+        rec_orig[i] = *(u32 *)RAM(rec_addr[i]);
+        if (!REC_IS_CB(i) || kh1_iop_cb) *(u32 *)RAM(rec_addr[i]) = OP_REC | (u32)i;
     }
     rec_live = 1;
     return REC_N;
@@ -660,7 +737,7 @@ void kh1_iop_set_callbacks(int on) {
     kh1_iop_cb = on;
     if (!rec_live) return;
     for (i = 0; i < REC_N; i++)
-        if (REC_IS_CB(i)) *(u32 *)RAM(rec_table[i].addr) = on ? OP_REC | (u32)i : rec_orig[i];
+        if (REC_IS_CB(i)) *(u32 *)RAM(rec_addr[i]) = on ? OP_REC | (u32)i : rec_orig[i];
 }
 
 /* one call from C into IOP code, on the interrupt stack (an interrupt handler, the module's start) */
@@ -1017,8 +1094,9 @@ static __attribute__((noinline)) int hle(IopCtx *c, const IopStub *s) {
         case 0x17: { /* sceSifGetOtherData(rd, src (EE), dest (IOP), size, mode) */
             u32 size = A(3);
             u8 *d = kh1_iop_ptr(A(2), size);
-            const u8 *src = (const u8 *)(unsigned long)A(1);
+            const u8 *src = kh1_iop_replay_other ? kh1_iop_replay_other(size) : (const u8 *)(unsigned long)A(1);
             if (d && src && size) memcpy(d, src, size);
+            if (src && size) kh1_iop_rec('O', A(1), A(2), 0, 0, src, size);
             break;
         }
         default: goto unknown;
@@ -1034,7 +1112,7 @@ static __attribute__((noinline)) int hle(IopCtx *c, const IopStub *s) {
                 u32 src = rd32(p, c->pc), size = rd32(p + 8, c->pc);
                 u8 *dst = (u8 *)(unsigned long)rd32(p + 4, c->pc);
                 const u8 *from = kh1_iop_ptr(src, size);
-                if (dst && from && size) memcpy(dst, from, size);
+                if (dst && from && size && !kh1_iop_replay_no_ee) memcpy(dst, from, size);
             }
             *v0 = 1;
             break;
@@ -1162,6 +1240,7 @@ static void iop_prof_dump(void) {
 int kh1_iop_load(const u8 *f, u32 size) {
     u32 shoff, shnum, i, entry = 0, gp = 0, text = 0, text_size = 0, ret;
     if (size < 0x34 || memcmp(f, "\177ELF", 4) != 0) return -1;
+    kh1_iop_rec('L', 0, 0, 0, 0, f, size);
     memset(kh1_iop_ram, 0, sizeof kh1_iop_ram);
     memset(iop_th, 0, sizeof iop_th);
 #ifdef KH1_IOP_PROF
@@ -1235,6 +1314,11 @@ int kh1_iop_rpc(u32 sid, u32 fno, const void *send, int ssize, void *recv, int r
     if (!iop_ok || sid != rpc_sid || rpc_thread < 0) return -1;
     t = &iop_th[rpc_thread];
     if (t->state != TH_RPC_WAIT) return -1;
+    if (kh1_iop_rec_write) {
+        int n = send && ssize > 0 ? ssize : 0;
+        while (n > 0 && ((const u8 *)send)[n - 1] == 0xFF) n--;
+        kh1_iop_rec('R', sid, fno, (u32)ssize, (u32)rsize, send, (u32)n);
+    }
     buf = kh1_iop_ptr(rpc_buf, (u32)ssize);
     if (buf && send && ssize > 0) memcpy(buf, send, (unsigned)ssize);
     t->c.pc = rpc_func;
@@ -1264,6 +1348,7 @@ int kh1_iop_rpc(u32 sid, u32 fno, const void *send, int ssize, void *recv, int r
 
 void kh1_iop_tick(void) {
     if (!iop_ok) return;
+    kh1_iop_rec('T', 0, 0, 0, 0, 0, 0);
     wake_delayed();
     if (tm_started && tm_handler) {
         u32 next = call_func(tm_handler, tm_arg, 0, 0, 0, IOP_INTR_STACK);

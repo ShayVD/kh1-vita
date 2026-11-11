@@ -89,9 +89,15 @@ static Core core[2];
 
 /* 2026-11-09 (native-plan stage 8 step 2): the mix's NEON passes, config.txt sndneon= (host KH1_HOST_SNDNEON):
  * bit 0 the interpolation over the stretch's samples (wave_pass_lin), bit 1 the reverb of both cores in four lanes
- * (reverb_run4), bit 2 the master volumes four samples at a time (mix_tail).  Each gives the same samples as the
- * plain C (sndneon=0).  On a build without NEON (the x86 host) the bits still pick the passes' C forms. */
-int kh1_spu2_neon = 7;
+ * (reverb_run4), bit 2 the master volumes four samples at a time (mix_tail).  2026-11-11 ("What is left"): bit 3 the
+ * ADPCM decode in two parts (decode_block_split), bit 4 the envelope pass's division by a shift and its runs stored
+ * four at a time (env_pass), bit 5 (with bit 1) the reverb's memory moved in blocks (reverb_run4b), bit 6 the noise
+ * generator's stretches without a step at once (noise_run).  127 by default; 7 is 0.0.47's mix.  Each gives the same
+ * samples as the plain C (sndneon=0, tests/host/snd_test.c).  On a build without NEON (the x86 host) the bits still pick the passes' C forms. */
+int kh1_spu2_neon = 127;
+/* how often each form ran (tests/host/snd_test.c prints them, so a setting's comparison says what it covered):
+ * 0 the reverb in the C, 1 reverb_run4, 2 reverb_run4b, 3 decode_block, 4 decode_block_split, 5 wave_pass, 6 wave_pass_lin */
+u32 kh1_spu2_calls[8];
 
 /* ---- envelopes ---- */
 
@@ -182,7 +188,15 @@ static __inline__ __attribute__((always_inline)) void vol_tick(Voice *v, int sid
 static const s32 adpcm_f0[5] = { 0, 60, 115, 98, 122 };
 static const s32 adpcm_f1[5] = { 0, 0, -52, -55, -60 };
 
+static void decode_block_split(Voice *v);
 static void decode_block(Voice *v, int c, int n) {
+    if (kh1_spu2_neon & 8) {
+        kh1_spu2_calls[4]++;
+        decode_block_split(v);
+        return;
+    }
+    kh1_spu2_calls[3]++;
+    {
     const u8 *b = spu_ram + (v->nax & (SPU_RAM - 16) & ~15u);
     int shift = b[0] & 15, filt = (b[0] >> 4) & 7, i;
     s32 f0, f1, h1 = v->hist1, h2 = v->hist2;
@@ -213,8 +227,70 @@ static void decode_block(Voice *v, int c, int n) {
     }
     v->hist1 = h1;
     v->hist2 = h2;
+    }
     (void)c;
     (void)n;
+}
+
+/* 2026-11-11 (sndneon= bit 3): the same block decode in two parts.  The nibbles' shifted values do not depend on the
+ * history, so they are made first (sixteen at a time in NEON: each nibble to the top of a halfword, then the block's
+ * shift right, arithmetic, as the C's (s16)(n << 12) >> shift); then the filter runs sample by sample on them, its
+ * clamp a saturate.  Filter 0 adds nothing (its products are 0 and (0 + 32) >> 6 is 0) and its values are in range,
+ * so its block is the values themselves. */
+static void decode_block_split(Voice *v) {
+    const u8 *b = spu_ram + (v->nax & (SPU_RAM - 16) & ~15u);
+    int shift = b[0] & 15, filt = (b[0] >> 4) & 7, i;
+    s32 f0, f1, h1 = v->hist1, h2 = v->hist2;
+    s16 *d = v->dec;
+    s16 pre[32] __attribute__((aligned(16))); /* pre[4 + i]: sample i's nibble, shifted (0-3: the header's bytes) */
+    if (shift > 12) shift = 9;
+    if (filt > 4) filt = 4;
+    f0 = adpcm_f0[filt];
+    f1 = adpcm_f1[filt];
+    v->flags = b[1];
+    if ((v->flags & 4) && !v->lsa_manual) v->lsa = v->nax & ~15u;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    {
+        uint8x16_t by = vld1q_u8(b);
+        int16x8_t sh = vdupq_n_s16((s16)-shift);
+        /* low nibble n to n << 12 (the byte << 12, its high nibble then gone past bit 15), high nibble to n << 12 */
+        int16x8_t lo0 = vreinterpretq_s16_u16(vshlq_n_u16(vmovl_u8(vget_low_u8(by)), 12));
+        int16x8_t lo1 = vreinterpretq_s16_u16(vshlq_n_u16(vmovl_u8(vget_high_u8(by)), 12));
+        int16x8_t hi0 = vreinterpretq_s16_u16(vshlq_n_u16(vandq_u16(vmovl_u8(vget_low_u8(by)), vdupq_n_u16(0xF0)), 8));
+        int16x8_t hi1 = vreinterpretq_s16_u16(vshlq_n_u16(vandq_u16(vmovl_u8(vget_high_u8(by)), vdupq_n_u16(0xF0)), 8));
+        int16x8x2_t z0 = vzipq_s16(vshlq_s16(lo0, sh), vshlq_s16(hi0, sh));
+        int16x8x2_t z1 = vzipq_s16(vshlq_s16(lo1, sh), vshlq_s16(hi1, sh));
+        vst1q_s16(pre, z0.val[0]);
+        vst1q_s16(pre + 8, z0.val[1]);
+        vst1q_s16(pre + 16, z1.val[0]);
+        vst1q_s16(pre + 24, z1.val[1]);
+    }
+#else
+    for (i = 0; i < 28; i += 2) {
+        u32 by = b[2 + i / 2];
+        pre[4 + i] = (s16)(((s32)(s16)(by << 12)) >> shift);
+        pre[4 + i + 1] = (s16)(((s32)(s16)((by >> 4) << 12)) >> shift);
+    }
+#endif
+    if (!filt) {
+        memcpy(d, pre + 4, 56);
+        v->hist1 = pre[31];
+        v->hist2 = pre[30];
+        return;
+    }
+    for (i = 0; i < 28; i++) {
+        s32 x = pre[4 + i] + ((h1 * f0 + h2 * f1 + 32) >> 6);
+#if defined(__ARM_ARCH) && __ARM_ARCH >= 6 && !defined(__aarch64__)
+        __asm__("ssat %0, #16, %1" : "=r"(x) : "r"(x));
+#else
+        x = x > 32767 ? 32767 : x < -32768 ? -32768 : x;
+#endif
+        h2 = h1;
+        h1 = x;
+        d[i] = (s16)x;
+    }
+    v->hist1 = h1;
+    v->hist2 = h2;
 }
 
 /* the block just played has ended: follow its flags */
@@ -316,6 +392,7 @@ static s32 clamp16(s32 x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; 
  * found in the user's LIBSD.IRX by the room preset's first three registers */
 int kh1_spu2_find_presets(const u8 *irx, u32 size) {
     u32 i, m, k;
+    kh1_iop_rec('S', 0, 0, 0, 0, irx, size); /* the sound recording (iop.c) */
     for (i = 0x44; i + 9 * 0x44 + 64 <= size; i += 2) {
         if (irx[i] != 0x7D || irx[i + 1] || irx[i + 2] != 0x5B || irx[i + 3] || irx[i + 4] != 0x80 || irx[i + 5] != 0x6D)
             continue;
@@ -415,11 +492,19 @@ static s16 mix_noise[2][MIX_MAX];
 
 /* the core's noise generator over a stretch (psx-spx "SPU Noise Generator"; it runs whether or not a
  * voice listens, as the hardware's does) */
-static void noise_run(Core *k, s16 *out, int frames) {
+static void noise_run(Core *k, s16 *out, int frames, int wanted) {
     s32 step = (k->noise_clk & 3) + 4, reload = 0x20000 >> ((k->noise_clk >> 2) & 15);
     u32 lvl = k->noise_lvl;
     s32 t = k->noise_timer;
     int i;
+    /* 2026-11-11 (sndneon= bit 6): a stretch in which the timer does not run out holds one level (each sample the
+     * same t -= step, no reload): the timer moved at once, the level written only when a voice plays the noise */
+    if ((kh1_spu2_neon & 64) && t - step * frames >= 0) {
+        k->noise_timer = t - step * frames;
+        if (wanted)
+            for (i = 0; i < frames; i++) out[i] = (s16)lvl;
+        return;
+    }
     for (i = 0; i < frames; i++) {
         t -= step;
         if (t < 0) {
@@ -467,13 +552,21 @@ static int env_pass(Voice *__restrict__ v, int frames, s32 *__restrict__ env_at)
          * nothing but the counter */
         inc = env_inc(&v->adsr, v->env);
         if (!inc) m = frames - i;
+        else if (kh1_spu2_neon & 16) /* 2026-11-11 (bit 4): inc is a power of two (env_set, env_inc), the A9 has no divide */
+            m = (int)((0x8000u - (u32)v->adsr.counter + inc - 1) >> __builtin_ctz(inc)) - 1;
         else m = (int)((0x8000u - (u32)v->adsr.counter + inc - 1) / inc) - 1;
         if (m > frames - i) m = frames - i;
         if (m > 0) {
             s32 e = v->env;
-            int j;
+            int j = 0;
             v->adsr.counter += (s32)(inc * (u32)m);
-            for (j = 0; j < m; j++) env_at[i + j] = e;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            if (kh1_spu2_neon & 16) { /* 2026-11-11 (bit 4): the run of one level four at a time */
+                int32x4_t q = vdupq_n_s32(e);
+                for (; j + 4 <= m; j += 4) vst1q_s32(env_at + i + j, q);
+            }
+#endif
+            for (; j < m; j++) env_at[i + j] = e;
             i += m;
         }
     }
@@ -615,6 +708,7 @@ static void voice_render(Voice *__restrict__ v, int c, int n, int frames, s32 (*
         s32 e_env = v->env;
         int got;
         v->phase = (u8)ph;
+        kh1_spu2_calls[5 + (kh1_spu2_neon & 1)]++;
         got = (kh1_spu2_neon & 1) ? wave_pass_lin(v, c, n, cnt, nz, raw) : wave_pass(v, c, n, cnt, nz, raw);
         if (got < cnt || v->phase == PH_OFF) {
             cnt = got;          /* stopped by a block end: env 0, off (block_end) */
@@ -856,16 +950,202 @@ static void reverb_run4(int frames) {
 }
 #endif
 
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+/* 2026-11-11 (sndneon= bit 5): reverb_run4's arithmetic, its memory moved more cheaply.
+ *   - the taps: each lane's tap address is a pointer made at the start of a run of steps in which no tap reaches its
+ *     buffer's end (then the step's index added); at the run's end the pointers are made again from the positions.
+ *     reverb_run4 masked each of the 56 addresses a step;
+ *   - the wet and dry sums: four frames at a time, each of the eight arrays one load (or store) and a 4x4 transpose
+ *     into the lanes, where reverb_run4 moved each lane of each frame alone.
+ * The numbers are reverb_run4's (the same operations on the same values in the same order). */
+static void reverb_run4b(int frames) {
+    s16 *ptr[T_N][4];
+    u32 off[T_N][4];
+    const u16 *pp[2];
+    s16 *rb[2];
+    u32 pos[2], j = 0, room = 0;
+    int f, c, t, phase = rv[0].phase;
+    int32x4_t vin, viir, vwall, vapf1, vapf2, vc3, vc4, vc5, vc6, vev, in, out, prev;
+    for (c = 0; c < 2; c++) {
+        const u16 *p = rv_preset[core[c].fx_mode];
+        int l = 2 * c, r = 2 * c + 1;
+        pp[c] = p;
+        rb[c] = rv[c].buf;
+        pos[c] = rv[c].pos;
+        off[T_W1][l] = MR(10), off[T_W1][r] = MR(11);
+        off[T_R1A][l] = MR(16), off[T_R1A][r] = MR(17);
+        off[T_R1B][l] = MR(10) - 1, off[T_R1B][r] = MR(11) - 1;
+        off[T_W2][l] = MR(18), off[T_W2][r] = MR(19);
+        off[T_R2A][l] = MR(25), off[T_R2A][r] = MR(24);
+        off[T_R2B][l] = MR(18) - 1, off[T_R2B][r] = MR(19) - 1;
+        off[T_C1][l] = MR(12), off[T_C1][r] = MR(13);
+        off[T_C2][l] = MR(14), off[T_C2][r] = MR(15);
+        off[T_C3][l] = MR(20), off[T_C3][r] = MR(21);
+        off[T_C4][l] = MR(22), off[T_C4][r] = MR(23);
+        off[T_A1R][l] = MR(26) - MR(0), off[T_A1R][r] = MR(27) - MR(0);
+        off[T_A1W][l] = MR(26), off[T_A1W][r] = MR(27);
+        off[T_A2R][l] = MR(28) - MR(1), off[T_A2R][r] = MR(29) - MR(1);
+        off[T_A2W][l] = MR(28), off[T_A2W][r] = MR(29);
+    }
+#define LANES(e0, e1, e2, e3) vcombine_s32(vset_lane_s32((e1), vdup_n_s32(e0), 1), vset_lane_s32((e3), vdup_n_s32(e2), 1))
+    vin = LANES((s16)pp[0][30], (s16)pp[0][31], (s16)pp[1][30], (s16)pp[1][31]);
+    viir = LANES((s16)pp[0][2], (s16)pp[0][2], (s16)pp[1][2], (s16)pp[1][2]);
+    vwall = LANES((s16)pp[0][7], (s16)pp[0][7], (s16)pp[1][7], (s16)pp[1][7]);
+    vapf1 = LANES((s16)pp[0][8], (s16)pp[0][8], (s16)pp[1][8], (s16)pp[1][8]);
+    vapf2 = LANES((s16)pp[0][9], (s16)pp[0][9], (s16)pp[1][9], (s16)pp[1][9]);
+    vc3 = LANES((s16)pp[0][3], (s16)pp[0][3], (s16)pp[1][3], (s16)pp[1][3]);
+    vc4 = LANES((s16)pp[0][4], (s16)pp[0][4], (s16)pp[1][4], (s16)pp[1][4]);
+    vc5 = LANES((s16)pp[0][5], (s16)pp[0][5], (s16)pp[1][5], (s16)pp[1][5]);
+    vc6 = LANES((s16)pp[0][6], (s16)pp[0][6], (s16)pp[1][6], (s16)pp[1][6]);
+    vev = LANES((s16)core[0].evoll, (s16)core[0].evolr, (s16)core[1].evoll, (s16)core[1].evolr);
+    in = LANES(rv[0].in[0], rv[0].in[1], rv[1].in[0], rv[1].in[1]);
+    out = LANES(rv[0].out[0], rv[0].out[1], rv[1].out[0], rv[1].out[1]);
+    prev = LANES(rv[0].prev[0], rv[0].prev[1], rv[1].prev[0], rv[1].prev[1]);
+#define LD(t)                                                         \
+    ({                                                                \
+        int16x4_t x_ = vld1_dup_s16(ptr[t][0] + j);                   \
+        x_ = vld1_lane_s16(ptr[t][1] + j, x_, 1);                     \
+        x_ = vld1_lane_s16(ptr[t][2] + j, x_, 2);                     \
+        x_ = vld1_lane_s16(ptr[t][3] + j, x_, 3);                     \
+        vmovl_s16(x_);                                                \
+    })
+#define ST(t, v16)                                \
+    do {                                          \
+        int16x4_t y_ = (v16);                     \
+        vst1_lane_s16(ptr[t][0] + j, y_, 0);      \
+        vst1_lane_s16(ptr[t][1] + j, y_, 1);      \
+        vst1_lane_s16(ptr[t][2] + j, y_, 2);      \
+        vst1_lane_s16(ptr[t][3] + j, y_, 3);      \
+    } while (0)
+#define MUL15(a, b) vshrq_n_s32(vmulq_s32((a), (b)), 15)
+#define SAT(a) vqmovn_s32(a)
+#define CL(a) vmovl_s16(vqmovn_s32(a))
+    /* one frame on its lanes: wet in, dry in and out (a step on every other frame) */
+#define FRAME(wet, dry)                                                                       \
+    do {                                                                                      \
+        in = vaddq_s32(in, CL(wet));                                                          \
+        if (phase ^= 1) {                                                                     \
+            dry = vaddq_s32(dry, vshrq_n_s32(vaddq_s32(prev, out), 1));                       \
+        } else {                                                                              \
+            int32x4_t lin, a, b, tt, l;                                                       \
+            if (j == room) { /* a tap would reach its buffer's end: the pointers again */    \
+                room = 0xFFFFFFFFu;                                                           \
+                for (t = 0; t < T_N; t++)                                                     \
+                    for (c = 0; c < 4; c++) {                                                 \
+                        u32 at = (pos[c >> 1] + off[t][c]) & (RV_SIZE - 1);                   \
+                        ptr[t][c] = rb[c >> 1] + at;                                          \
+                        if (RV_SIZE - at < room) room = RV_SIZE - at;                         \
+                    }                                                                         \
+                j = 0;                                                                        \
+            }                                                                                 \
+            in = CL(vshrq_n_s32(in, 1));                                                      \
+            lin = MUL15(vin, in);                                                             \
+            a = LD(T_R1A);                                                                    \
+            b = LD(T_R1B);                                                                    \
+            tt = MUL15(vsubq_s32(vaddq_s32(lin, MUL15(a, vwall)), b), viir);                  \
+            ST(T_W1, SAT(vaddq_s32(tt, b)));                                                  \
+            a = LD(T_R2A);                                                                    \
+            b = LD(T_R2B);                                                                    \
+            tt = MUL15(vsubq_s32(vaddq_s32(lin, MUL15(a, vwall)), b), viir);                  \
+            ST(T_W2, SAT(vaddq_s32(tt, b)));                                                  \
+            l = vmulq_s32(vc3, LD(T_C1));                                                     \
+            l = vmlaq_s32(l, vc4, LD(T_C2));                                                  \
+            l = vmlaq_s32(l, vc5, LD(T_C3));                                                  \
+            l = vmlaq_s32(l, vc6, LD(T_C4));                                                  \
+            l = vshrq_n_s32(l, 15);                                                           \
+            a = LD(T_A1R);                                                                    \
+            l = CL(vsubq_s32(l, MUL15(vapf1, a)));                                            \
+            ST(T_A1W, vqmovn_s32(l));                                                         \
+            l = CL(vaddq_s32(MUL15(l, vapf1), a));                                            \
+            a = LD(T_A2R);                                                                    \
+            l = CL(vsubq_s32(l, MUL15(vapf2, a)));                                            \
+            ST(T_A2W, vqmovn_s32(l));                                                         \
+            l = CL(vaddq_s32(MUL15(l, vapf2), a));                                            \
+            prev = out;                                                                       \
+            out = MUL15(l, vev);                                                              \
+            pos[0] = (pos[0] + 1) & (RV_SIZE - 1);                                            \
+            pos[1] = (pos[1] + 1) & (RV_SIZE - 1);                                            \
+            j++;                                                                              \
+            in = vdupq_n_s32(0);                                                              \
+            dry = vaddq_s32(dry, out);                                                        \
+        }                                                                                     \
+    } while (0)
+    /* rows (one array's four frames) to columns (one frame's four lanes) and back */
+#define T4(r0, r1, r2, r3)                                                                       \
+    do {                                                                                         \
+        int32x4x2_t a_ = vtrnq_s32(r0, r1), b_ = vtrnq_s32(r2, r3);                              \
+        r0 = vcombine_s32(vget_low_s32(a_.val[0]), vget_low_s32(b_.val[0]));                     \
+        r1 = vcombine_s32(vget_low_s32(a_.val[1]), vget_low_s32(b_.val[1]));                     \
+        r2 = vcombine_s32(vget_high_s32(a_.val[0]), vget_high_s32(b_.val[0]));                   \
+        r3 = vcombine_s32(vget_high_s32(a_.val[1]), vget_high_s32(b_.val[1]));                   \
+    } while (0)
+    for (f = 0; f + 4 <= frames; f += 4) {
+        int32x4_t w0 = vld1q_s32(&mix_wet[0][0][f]), w1 = vld1q_s32(&mix_wet[0][1][f]);
+        int32x4_t w2 = vld1q_s32(&mix_wet[1][0][f]), w3 = vld1q_s32(&mix_wet[1][1][f]);
+        int32x4_t d0 = vld1q_s32(&mix_dry[0][0][f]), d1 = vld1q_s32(&mix_dry[0][1][f]);
+        int32x4_t d2 = vld1q_s32(&mix_dry[1][0][f]), d3 = vld1q_s32(&mix_dry[1][1][f]);
+        T4(w0, w1, w2, w3);
+        T4(d0, d1, d2, d3);
+        FRAME(w0, d0);
+        FRAME(w1, d1);
+        FRAME(w2, d2);
+        FRAME(w3, d3);
+        T4(d0, d1, d2, d3);
+        vst1q_s32(&mix_dry[0][0][f], d0);
+        vst1q_s32(&mix_dry[0][1][f], d1);
+        vst1q_s32(&mix_dry[1][0][f], d2);
+        vst1q_s32(&mix_dry[1][1][f], d3);
+    }
+    for (; f < frames; f++) {
+        int32x4_t wet = vld1q_dup_s32(&mix_wet[0][0][f]), dry = vld1q_dup_s32(&mix_dry[0][0][f]);
+        wet = vld1q_lane_s32(&mix_wet[0][1][f], wet, 1);
+        wet = vld1q_lane_s32(&mix_wet[1][0][f], wet, 2);
+        wet = vld1q_lane_s32(&mix_wet[1][1][f], wet, 3);
+        dry = vld1q_lane_s32(&mix_dry[0][1][f], dry, 1);
+        dry = vld1q_lane_s32(&mix_dry[1][0][f], dry, 2);
+        dry = vld1q_lane_s32(&mix_dry[1][1][f], dry, 3);
+        FRAME(wet, dry);
+        vst1q_lane_s32(&mix_dry[0][0][f], dry, 0);
+        vst1q_lane_s32(&mix_dry[0][1][f], dry, 1);
+        vst1q_lane_s32(&mix_dry[1][0][f], dry, 2);
+        vst1q_lane_s32(&mix_dry[1][1][f], dry, 3);
+    }
+#undef T4
+#undef FRAME
+#undef LD
+#undef ST
+#undef MUL15
+#undef SAT
+#undef CL
+#undef LANES
+    for (c = 0; c < 2; c++) {
+        rv[c].pos = pos[c];
+        rv[c].phase = phase;
+    }
+    {
+        s32 tq[4];
+        vst1q_s32(tq, in);
+        rv[0].in[0] = tq[0], rv[0].in[1] = tq[1], rv[1].in[0] = tq[2], rv[1].in[1] = tq[3];
+        vst1q_s32(tq, out);
+        rv[0].out[0] = tq[0], rv[0].out[1] = tq[1], rv[1].out[0] = tq[2], rv[1].out[1] = tq[3];
+        vst1q_s32(tq, prev);
+        rv[0].prev[0] = tq[0], rv[0].prev[1] = tq[1], rv[1].prev[0] = tq[2], rv[1].prev[1] = tq[3];
+    }
+}
+#endif
+
 static void mix_tail(s16 *out, int frames) {
     int f, c;
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
     if ((kh1_spu2_neon & 2) && rv_active(0) && rv_active(1) && rv[0].phase == rv[1].phase &&
-        !rv4_hazard(rv_preset[core[0].fx_mode]) && !rv4_hazard(rv_preset[core[1].fx_mode]))
-        reverb_run4(frames);
-    else
+        !rv4_hazard(rv_preset[core[0].fx_mode]) && !rv4_hazard(rv_preset[core[1].fx_mode])) {
+        if (kh1_spu2_neon & 32) reverb_run4b(frames), kh1_spu2_calls[2]++;
+        else reverb_run4(frames), kh1_spu2_calls[1]++;
+    } else
 #endif
         for (c = 0; c < 2; c++) {
             if (!rv_active(c)) continue;
+            kh1_spu2_calls[0]++;
             for (f = 0; f < frames; f++) {
                 s32 wet[2], lr[2];
                 lr[0] = mix_dry[c][0][f];
@@ -915,7 +1195,7 @@ static void mix_part(s16 *out, int frames) {
     for (c = 0; c < 2; c++) {
         memset(mix_dry[c], 0, sizeof mix_dry[c]);
         memset(mix_wet[c], 0, sizeof mix_wet[c]);
-        noise_run(&core[c], mix_noise[c], frames);
+        noise_run(&core[c], mix_noise[c], frames, core[c].non != 0);
         for (n = 0; n < 24; n++)
             if (core[c].v[n].phase != PH_OFF) voice_render(&core[c].v[n], c, n, frames, mix_dry[c], mix_wet[c]);
     }
@@ -923,6 +1203,7 @@ static void mix_part(s16 *out, int frames) {
         mix_tail(out, frames);
         return;
     }
+    kh1_spu2_calls[0] += rv_active(0) + rv_active(1);
     for (f = 0; f < frames; f++) {
         s32 lr[2][2];
         for (c = 0; c < 2; c++) {
@@ -1119,6 +1400,9 @@ static SdCmd sd_log[SD_LOG];
 static volatile u32 sd_log_head, sd_log_tail, sd_marks_in, sd_marks_out;
 static volatile s32 env_pub[2][24];
 
+/* the replay (tests/host/snd_test.c): the ENVX answers a deferred-mode recording holds */
+u32 (*kh1_spu2_replay_env)(u32 param);
+
 static void sd_apply(u32 fn, u32 a0, u32 a1) {
     switch (fn) {
     case 5: set_param(a0, a1); break;
@@ -1140,6 +1424,7 @@ static void sd_push(u32 fn, u32 a0, u32 a1) {
 
 void kh1_spu2_set_deferred(int on) {
     int c, n;
+    kh1_iop_rec('D', (u32)on, 0, 0, 0, 0, 0);
     for (c = 0; c < 2; c++)
         for (n = 0; n < 24; n++) env_pub[c][n] = core[c].v[n].env;
     sd_deferred = on;
@@ -1183,7 +1468,11 @@ u32 kh1_sd_call(int fn, const u32 *a) {
             sd_push((u32)fn, a[0], a[1]);
             return 0;
         case 6:
-            if (((a[0] >> 8) & 0xFF) == 0x05 && ((a[0] >> 1) & 31) < 24) return (u32)env_pub[a[0] & 1][(a[0] >> 1) & 31];
+            if (((a[0] >> 8) & 0xFF) == 0x05 && ((a[0] >> 1) & 31) < 24) {
+                u32 e = kh1_spu2_replay_env ? kh1_spu2_replay_env(a[0]) : (u32)env_pub[a[0] & 1][(a[0] >> 1) & 31];
+                kh1_iop_rec('E', a[0], e, 0, 0, 0, 0);
+                return e;
+            }
             break;
         }
     }
