@@ -593,6 +593,33 @@ static int ovl_state = -1; /* KH1_HOST_OVL=stub:N (also read off x86, where the 
 static unsigned long ovl_calls;
 
 unsigned long kh1_host_frame(void) { return frames; }
+/* wm-native (2026-11-11): a KH1_DRAFTCOV=1 build compiles the overlays' near-miss drafts with -finstrument-functions
+ * (tools/host/ovlnative.py); each one's first call prints "kh1-host: draft ADDR first call at frame N", and every
+ * 3,000 frames the calls so far, which tools/host/draftcov.py log maps to names (gdb cannot run under qemu-user) */
+static struct { void *fn; unsigned long calls; } draft_seen[512];
+static int draft_n;
+void __cyg_profile_func_enter(void *fn, void *site) __attribute__((no_instrument_function));
+void __cyg_profile_func_exit(void *fn, void *site) __attribute__((no_instrument_function));
+void __cyg_profile_func_enter(void *fn, void *site) {
+    int i;
+    (void)site;
+    for (i = 0; i < draft_n; i++)
+        if (draft_seen[i].fn == fn) {
+            draft_seen[i].calls++;
+            return;
+        }
+    if (draft_n < 512) {
+        draft_seen[draft_n].fn = fn;
+        draft_seen[draft_n++].calls = 1;
+    }
+    printf("kh1-host: draft %p first call at frame %lu\n", fn, frames);
+}
+void __cyg_profile_func_exit(void *fn, void *site) { (void)fn, (void)site; }
+static void draft_counts(void) {
+    int i;
+    for (i = 0; i < draft_n; i++)
+        printf("kh1-host: draft %p calls %lu at frame %lu\n", draft_seen[i].fn, draft_seen[i].calls, frames);
+}
 extern unsigned kh1_gs_list_nodes, kh1_gs_pending_sends, kh1_gs_list_waits; /* host/null/plat_null.c */
 extern int kh1_host_dmac_defer;
 extern unsigned kh1_snd_commands; /* host/null/sound.c */
@@ -862,6 +889,7 @@ void kh1_host_vblank(void) {
     dump_frame();
     kh1_counts_sample();
     if (kh1_host_trace >= 5) printf("kh1-host: vblank %lu\n", frames); /* gsstate.py --nodes' frames */
+    if (draft_n && frames % 3000 == 0) draft_counts();
     if (kh1_dma_vu1 && frames % 300 == 0) vu1_line();
     if (frames % 300 == 0) { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls (host/port/vu0r.c) */
         int kh1_vu0r_line(char *buf, int n);
