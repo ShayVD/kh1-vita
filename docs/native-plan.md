@@ -3707,10 +3707,88 @@ hashed as before, and the hashes the pin would have left out are counted, with t
   tests, summed over Traverse Town's windows, were 717 -> 419 ms (0.0.990). The 0.0.991 pairs (with the prefetches) were
   1,133 / 1,044 -> 570 / 790 ms. The runs moved by as much from pair to pair (654 -> 884, 1,064 / 1,044 -> 909 / 1,237),
   so Vita3K cannot tell whether the runs paid the misses the hash used to take.
-- HOST_HASHES_PLACEHOLDER
+- Host picture hashes, natonepin 0 against 1: see natbsend's section below (the same runs).
 - **Vita hardware: not run yet.** The before / after (natonepin 0 / 1 alternated, shop_vita.txt to 10,100 and
   dive_en.txt to 11,600, `natone's time` and the walk by kind) waits for a free Vita. Expected: most of the ~65 ms of
   staleness tests a Traverse Town window, unless the runs take back the misses.
+- **Not behind 0.1.0's flickering triangles** (2026-11-11, the tri-flicker session, branch `feat/tri-flicker`). The
+  weapon pedestals in the Dive and the Destiny Islands boats flickered on the Vita and not in Vita3K or on the host: the
+  fast fragment form's alpha test (shadergen.c, fastfs, 0.0.97) made As from the unrounded product of texel and vertex
+  alpha, and the Vita's GPU hands those a few ULPs off, so As came out 0x7F against an AREF of 0x80 for whole triangles.
+  Fixed there (As made from bytes, as the GS does). natonepin is unchanged: its risk is a chain drawn with words up to
+  N - 1 frames old (whole triangles where they were), not triangles that come and go with the camera, and its check
+  mode found no left-out hash that differed on either route.
+
+### Stage 6: renderer B's header and program sends natively (natbsend, 0.1.41, config.txt `natbsend=`, host `KH1_HOST_NATBSEND`)
+
+What is left of stage 6 on the game thread's walks, after natone, p2ref and natonepin, besides the grid (natgrid,
+ggdrn's): renderer B's header and program sends, natone's runs and hand-off, and renderer A's object batches. This
+part takes the first.
+
+**What the two sends are** (mdlgs.nostrict.c, read from the ELF's static chains). Every renderer B draw sends, before
+its mesh chain, the header (func_0015f798: `D_00272CF0`, one END tag of 18 qw: FLUSHA, NOPs, FLUSHA, `STCYCL 4,4`,
+`UNPACK V4-32 9 -> 0` of the colour, light block and fog word the function writes into the chain's own data) and the
+program (func_0015fc00: one of `D_00351BE0`'s 9 distinct chains or `D_00277E40` / `D_00278210`, one END tag of 53-294 qw:
+1-3 MPGs, `MSCAL 0`, `BASE`, `OFFSET`). The 0.0.961 Traverse Town log (gpu-submit's `tt-on`) puts them at **~20 and ~30
+us a send** on the Vita (793 of each a window, 16 and 24 ms, 9 of the 24 the MSCAL's set-up run), against ~136 us for the
+mesh chain that follows with its VU1 work: for 18 qwords of data, most of a header send is what every send pays (the
+send's op and the publish on the GS queue, a wake of the worker when it sleeps; the tag list; the VIF code reader).
+
+**What natbsend=1 does** (dmawalk.c `bs_ok`, `bs_run`, `bs_send`, at the top of `dma_walk`). A VIF1 send at the header's
+or a program chain's address, with the walk's line, trace and texture dump off and an after-send hook that does not read
+the GS model, is handed to VIF1 / VU1 directly when its chain is one END tag whose words (the tag's upper words and the
+data, contiguous) are only FLUSH / FLUSHE / FLUSHA / NOP / STCYCL / OFFSET / BASE / ITOP / MSCAL / MPG and UNPACK V4-32
+with CL >= WL (read once without running them; else the chain is walked, counted as `walked`). Then each code goes to
+`kh1_vif1_code` in order, each MPG's and UNPACK's data to VIF1 in one piece (`vif1_feed`, as the walk's runs), and the
+MSCAL puts its PATH1 op first, as `vif_word` does: the same calls the walk makes, without its reader. Kept: the HUD
+shift (`hud_send`), VIF1's end, the after-send hook (the Vita's send count). Left out: the send's op on the GS queue
+(`w_send`: the worker's per-send logs and the PATH2 stream's reset, and these chains carry no GIF data) and the publish:
+the ops put (the HUD shift, the MSCAL's PATH1 mark) go with the next send's, the mesh chain's, a few microseconds later.
+`natbsend=0` walks them as before. `natbsend=2` is the check mode: each such chain is handed over first in a dry pass
+(natcall=2's capture of kicks and payloads, nothing on the GS queue), VIF1 / VU1 put back, then walked for real, and the
+two passes' kicks, payloads and VIF1 / VU1 state compared (the watchdog's `natbsend=` line counts them).
+
+**The check modes' kept state now includes micro memory.** `kh1_vif1_keep` / `back` / `differs` (vu1.c) left out micro
+memory and natone's MPG slots; natcall's and natone's checks never send an MPG, but natbsend=2's dry pass of a program
+send does. The program it loaded stayed in micro memory when the state was put back while `micro_gen` / `tr_gen` went
+back to the old program's, so the walk's pass ran the old program's translation over the new code: the first host run
+of the check mode reported the VF registers and kicks differing from the Dive's frame 3,131 on. Micro memory and the MPG
+slots are kept, put back and compared now (the check modes only).
+
+**Checked.**
+- Vita3K check mode (VPK 0.1.41, `renderer=native fps=1 wide=1 natbsend=2`): dive_en.txt to 7,600, **71,322 header and
+  program sends compared, 0 differed**; shop_en.txt to 10,100, **271,989 compared, 0 differed**; none walked, 0 bad DMA
+  sends.
+- Host check mode (kh1-gxmcheck, en.iso, trace 2 with GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE, natvb13=2,
+  `KH1_HOST_NATBSEND=2`): no chain differing in dive_en.txt to frame 9,750 and shop_en.txt (mc0) to 8,750 when this was
+  written (the runs go on to 11,600 / 10,100; their final counts to be added). Before the micro memory fix above, the
+  same run reported differences from frame 3,131 on.
+- Vita3K pictures, natbsend 0 and 1 (0.1.41, the same routes, window captures at ~4,600 / 5,400 / 6,500 and 8,200 / 9,000
+  / 9,800): right in both, at Vita3K's moments. (The game's own `shot=` captures come out black under Vita3K, whose
+  target readback does not work, so they compare nothing there.)
+- Host picture hashes (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`), natbsend 0 against 1 and natonepin 0 against 1: the
+  same at every hashed frame up to 1,749 (title and menus, 14 frames); runs hashing the Dive from 3,300 to 6,600 and
+  Traverse Town from 8,200 to 9,600 are still going (the shared VM runs ~15 containers).
+- Vita3K time (indicative only): Traverse Town's header sends summed over the run 1,014 -> 723 ms, the program sends
+  907 -> 881 ms; the Dive's 226 -> 207 and 248 -> 294 ms. The M3's dynarec moves these by as much from run to run.
+- **Vita hardware: not run.** This session's hardware runs (hw_run.sh, which uploads the eboot) were refused: the user
+  installs VPKs. The before / after for the user: VPK 0.1.41, `natbsend=0` / `1` alternated, shop_vita.txt to 10,100
+  and dive_en.txt to 11,600, the watchdog's `renderer B's VIF1 sends` (header / program ms), `walk phases` and the game
+  thread. Expected: most of the ~40 ms a Traverse Town window that the two sends take outside their VU1 runs.
+
+**What is left on the game thread's walks after this** (not done here):
+- natone's runs and hand-off (~31 + ~8 ms a Traverse Town window in 0.0.961's log): per packet, the payload written
+  from the entry (natdraw.c `kh1_natvb_payload`: the stubs, the matrices copied once) and, in the hand-off, the pool
+  take and `nat_sum`'s walk over the payload's records. The summary is a function of the entry's stubs and could be kept
+  with the chain; the payload's copy is natdraw.c's (ggdrn's). Both want the Vita's profile first.
+- Renderer A's object batches as native calls. The object chain (renderer-spec 2.2's per-object chain: REF program, REF
+  matrix, REF projection and MSCAL, REF the model header's tag, one REF into the model file, END) sends ~240 a Dive window
+  and ~170 in Traverse Town. Its walk was 54 ms of a 0.0.961 Traverse Town window (7 of it VU1, 2.8 of its 3.7 MB the
+  inline textures, copied then); p2ref (0.0.94) hands the textures over by reference since, and has not been measured on
+  the Vita. What natcall's shape would leave out of the rest is the VIF reader over each batch's few codes, the data
+  already going in runs; the large part natcall gained for renderer B (the cached runs' unpacks owed, the payloads
+  straight into the pool, one hand-off a draw) is vu1_draw.h's hit path for P0 / P4, ggdrn's. So the next step is the
+  Vita's numbers with p2ref (the `walk senders` line's dmapool sender), then decide.
 
 
 ### Stage 7: the GS worker retired
