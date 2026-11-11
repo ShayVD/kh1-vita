@@ -3980,6 +3980,51 @@ game's side of the queue; the switch is there to re-measure then.
 - Not done: the worker's ops are not turned into recording ops nor made native; `gsworker=0` runs them unchanged on the GPU
   frame's thread. The GS memory model's cost stays until the source binding (stage 4) and the walk (stage 6) bypass it.
 
+### Stage 7, second: the GS memory work on the game's side (2026-11-11, config.txt `ldgen=`, `lzcopy=`; host `KH1_HOST_LDGEN`, `KH1_HOST_LZCOPY`)
+
+**Where the worker's GS memory time is.** The stage 7 Vita logs (0.1.20, `gsworker=1`; ms of a 2 s window, the worker's
+`gs senders` and `gs worker ops` lines averaged, names from the ELF) and stage 4 finish's 0.1.30 Dive log:
+
+| | Traverse Town | Destiny Islands | Dive |
+|---|---|---|---|
+| `w_block`: renderer B's texture uploads (`func_0015ff78`, bound to their source: 28 MB in ~63 ms) | 128 | 169 | 116 |
+| `w_block`: texanim's local->local copies (`func_001019c8`, ~1 a frame, no pixel data) | 104 | 131 | - |
+| `w_block`: the 2D GIF (`func_00237018`) | 84 | 20 | 22 |
+| `w_load` (small loads; in the Dive ~2,500 a window, all unchanged, ~18 MB) | ~190 | - | 270-370 |
+| `w_qwords_p2ref` (PATH2 object textures, ~20 us an op) | ~200 | - | ~190 |
+
+What can run where the game thread puts the op is what depends only on the source's bytes: the same-bytes decision. The
+rest (the stores, the source bindings, the kept blocks' stamps and versions, the register file) is GS state that the
+draws read in order, so it stays in the queue's order on the GS side.
+
+- **ldgen** (gsimage.c): the small loads are kept on the game thread as the large ones are (load_big's table, a second
+  one of 256 rectangles and an 8 MiB budget). The same bytes again (ldsmall's dense sample under ldtrust's rules, or a
+  whole compare one frame in imgtrust's N) go to the worker as `w_load_gen`, naming the kept copy's generation: no
+  sample, no compare, no copy into the ring. New bytes are copied into a kept copy first. `ldgen=2`: the trusted ones
+  compared whole too, the misses counted. `0`: as before (ldsmall).
+- **lzcopy** (gsmem.c `kh1_gsmem_trxdir`): a local->local copy copied in every block still waiting anywhere (kblazy's
+  kept blocks, texsrc's bound ones) before copying: TT's log has ~29 such flushes of all a window, the texanim copies.
+  Now only the blocks the copy's rectangles touch (the source's by the pixel reads, the destination's before its first
+  store). A block copied in keeps its stamp and version, so only the bytes' time moves. `0`: as before.
+
+**Checked**: tests/host/gsimage_test.c (x86, 60 checks): ldgen's repeats taken on the game thread with no sample on the
+worker, a missed change caught within imgtrust's frames, a sampled one at once, the source changed right after the put,
+a random stream with pixel writes between (GS memory the source after every load), more keys than the table and more
+bytes than its budget, check mode; lzcopy 0 / 1 copying out of and into blocks waiting in a source, overlapping with
+DIR 3, the same pixels, other blocks left waiting.
+
+**Not done yet** (to be added here): the host gxmcheck digests and picture hashes with the switches on and off and
+`gsworker` 0 / 1 past frame 1,250; Vita3K dumps (Dive, Destiny Islands, Traverse Town); the Vita A/B. `gsworker` stays
+1 by default until those show `gsworker=0` winning.
+
+**What still blocks gsworker=0.** Moving work between threads only pays as balance: in Traverse Town with
+`gsworker=0` the game thread does ~1.05 s of work a window and the GPU frame's thread ~1.9 s, so even perfectly
+balanced over two cores the gain over the worker is ~3 % unless the work itself shrinks, which ldgen (no ring copy,
+no worker check) and lzcopy (no whole flushes) do. What remains on the GS side and cannot move: PATH2's object
+textures (`w_qwords_p2ref`, ~200 ms: block binding bookkeeping, in order with the draws), renderer B's uploads' binding
+(~60-170 ms), the 2D GIF's register traffic and the recording and submit (~1.2-1.3 s). The freed core then holds only
+the sound.
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
