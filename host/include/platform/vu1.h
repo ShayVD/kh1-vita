@@ -54,6 +54,14 @@ extern u32 kh1_vu1_nc_owed, kh1_vu1_nc_saved, kh1_vu1_nc_saved_qw;
 extern int kh1_vu1_natone;
 extern u32 kh1_vu1_bd_chains, kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[4], kh1_vu1_bd_mpg_skip,
     kh1_vu1_bd_mpg_cmp;
+/* 2026-11-11 (natonepin; docs/native-plan.md "Stage 6, next: renderer B's kept chains pinned"): a kept chain's words
+ * hashed one frame in kh1_vu1_bd_hashn (the chains in turn) once its last kh1_vu1_bd_hashn full tests all passed, while no
+ * room changes and nothing is read from the disc (every frame for kh1_vu1_bd_quiet frames after either); a chain whose
+ * words were ever found changed is hashed every frame.  The entries' keys are still tested every time.  0: every
+ * chain hashed every time (as before); 2: check mode (hashed anyway, the hashes a pin would have left out that differ
+ * counted).  Counts: chains hashed, hashes left out (mode 2: would have been), of those that differed (mode 2) */
+extern int kh1_vu1_bd_pin, kh1_vu1_bd_hashn, kh1_vu1_bd_quiet;
+extern u32 kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip, kh1_vu1_bd_pinbad;
 /* tags: the walk's list of the chain's (tag address, id) pairs, every one a mesh chain packet (dmawalk.c bc_shape);
  * dry: the check mode's pass (payloads through kh1_vu1_draw, no GS op).  1 when handed over as one, else 0 with nothing
  * changed.  rec_begin / rec_end around a chain sent packet by packet keep it when every packet was a hit */

@@ -184,6 +184,13 @@
  *                             there not compared again (docs/native-plan.md "Stage 5, one hand-off a draw"); 2: the
  *                             check mode, each kept chain handed over as one in a dry pass, then packet by packet, the
  *                             payloads and the VU1 state compared (the log's natone= line counts the chains that differ)
+ *       natonepin=0           natone tests every kept chain's words (each packet's sampled hash) every time it comes;
+ *                             1, the default (2026-11-11): a chain whose last N tests passed is hashed one frame in N
+ *                             (the chains in turn), every frame for 60 frames after a room change or a disc read, and
+ *                             every time once its words were found changed (the entries' keys still tested every time;
+ *                             docs/native-plan.md "Stage 6, next: renderer B's kept chains pinned"); 2: the check mode,
+ *                             hashed anyway, the log's natonepin= line counting the left-out hashes that differed
+ *       natonehash=N          natonepin's N (default 8; 1 = every time)
  *       natvb=0               with renderer=native and natchain=1, renderer B's runs (P18, P11, P10) parsed and
  *                             converted every frame (as before 2026-11-02); 1: cached by their records' address, a run
  *                             whose words hash the same hands over only its matrices and is drawn from GPU memory with
@@ -1309,6 +1316,15 @@ static int watchdog(SceSize args, void *argp) {
                                  (kh1_vu1_bd_us[2] - u0[2]) / 1000);
                             memcpy(u0, kh1_vu1_bd_us, sizeof u0);
                         }
+                        { /* 2026-11-11 (natonepin, vu1.c bd_pin_skip) */
+                            static u32 hd0, hs0, pb0;
+                            vlog("kh1-vita: natonepin=%d: %u kept chains hashed, %u hashes left out%s; check mode: %u of "
+                                 "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashdone - hd0, kh1_vu1_bd_hashskip - hs0,
+                                 kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad - pb0);
+                            hd0 = kh1_vu1_bd_hashdone;
+                            hs0 = kh1_vu1_bd_hashskip;
+                            pb0 = kh1_vu1_bd_pinbad;
+                        }
                         c0 = kh1_vu1_bd_chains;
                         p0 = kh1_vu1_bd_packets;
                         k0 = kh1_vu1_bd_kept;
@@ -2194,6 +2210,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
+    else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
+    else if (strcmp(line, "natonehash") == 0) kh1_vu1_bd_hashn = atoi(v) > 0 ? atoi(v) : 1;           /* 2026-11-11 */
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);
     else if (strcmp(line, "natp13w") == 0) kh1_vu1_p13_worker = atoi(v);
     else if (strcmp(line, "natskin") == 0) kh1_vu1_nat_skin = atoi(v);
@@ -2579,6 +2597,9 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natone=%d (renderer B's cached mesh chains %s)\n", kh1_vu1_natone,
                  kh1_vu1_natone == 2 ? "handed over as one (dry) and per packet, compared (check mode)"
                  : kh1_vu1_natone ? "handed over as one, MPGs compared once" : "per packet, as before");
+            vlog("kh1-vita: natonepin=%d natonehash=%d (natone's kept chains %s)\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn,
+                 kh1_vu1_bd_pin == 2 ? "hashed every time, the left-out hashes that differ counted (check mode)"
+                 : kh1_vu1_bd_pin ? "hashed one frame in N once trusted" : "hashed every time, as before");
             {
                 extern int kh1_pipes_natbjoin;
                 vlog("kh1-vita: natbjoin=%d (natone's chains on the GPU thread %s)\n", kh1_pipes_natbjoin,

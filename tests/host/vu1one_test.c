@@ -18,7 +18,8 @@
 void *malloc(__SIZE_TYPE__);
 int printf(const char *, ...);
 float kh1_depth_f32(u32 z, u32 psm) { return (float)z * (float)psm; }
-unsigned long kh1_host_frame(void) { return 0; }
+static u32 t_frame; /* (natonepin: the frame bd_pin_skip takes turns by) */
+unsigned long kh1_host_frame(void) { return t_frame; }
 
 static u32 rs;
 static u32 rnd(void) {
@@ -152,7 +153,8 @@ static void make(void) {
         }
     }
 }
-/* between frames: every matrix body rewritten; from frame 3 on, a vertex word flipped in some packets */
+/* between frames: every matrix body rewritten; from frame flip_from on, a vertex word flipped in some packets */
+static u32 flip_from = 3;
 static void frame_change(u32 f) {
     u32 d, i, o, k;
     for (d = 0; d < DRAWS; d++)
@@ -165,7 +167,7 @@ static void frame_change(u32 f) {
                     o += p10 ? 5 : 8;
                 } else if (q[o][0] == 1) {
                     u32 nv = q[o][2];
-                    if (f >= 3 && rnd() % 23 == 0) q[o + 2][p10 ? 0 : 4] ^= 1u << (rnd() % 20); /* a vertex's x */
+                    if (f >= flip_from && rnd() % 23 == 0) q[o + 2][p10 ? 0 : 4] ^= 1u << (rnd() % 20); /* a vertex's x */
                     o += 2 + nv * (p10 ? 1 : 3);
                 } else break;
             }
@@ -192,6 +194,7 @@ static void go(int one, int pooled, u32 frames, u32 *hp, u32 *hs, u32 *np) {
     kh1_natvb_seq = kh1_natvb_done = 0; /* (the stubs carry the sequence numbers) */
     tr_gen = ~0u;
     kh1_vu1_natone = one;
+    memset(bd_tab, 0, sizeof bd_tab); /* (natonepin: no chain trusted from an earlier pass) */
     kh1_vu1_draw_room = pooled ? room : 0;
     kh1_vu1_bd_room = pooled ? bdroom : 0;
     h_pay = h_st = 2166136261u;
@@ -201,6 +204,7 @@ static void go(int one, int pooled, u32 frames, u32 *hp, u32 *hs, u32 *np) {
     kh1_vif1_code(0x020000F0u); /* OFFSET 240 */
     for (f = 0; f < frames; f++) {
         u32 keep = rs;
+        t_frame = f;
         rs = 99 + f;
         if (f) frame_change(f);
         rs = keep;
@@ -244,6 +248,7 @@ int main(void) {
     kh1_vu1_bd_hand = bdhand;
     kh1_vu1_bd_mark = bdmark;
     kh1_natvb_mem = (u8 *)malloc(16u << 20);
+    kh1_vu1_bd_pin = 0;
     for (pass = 0; pass < 6; pass++) {
         u32 hp0, hs0, np0, hp1, hs1, np1, c0, m0, frames = pass < 4 ? 6 : 4, pooled = pass & 1;
         kh1_natvb_bytes = pass >= 4 ? 384u << 10 : 16u << 20; /* the last two in a small arena: entries dropped */
@@ -283,6 +288,51 @@ int main(void) {
                kh1_vu1_bd_chains - c0, kh1_vu1_bd_no[1] - m0, kh1_natvb_evict);
         one_all += kh1_vu1_bd_chains - c0;
         stale_all += kh1_vu1_bd_no[1] - m0;
+    }
+    { /* 2026-11-11 (natonepin, vu1.c bd_pin_skip): three more passes of 24 frames, N 4, no quiet frames:
+       * (a) pin 1, no vertex word changed: the same payloads and state as packet by packet, hashes left out;
+       * (b) pin 2, vertex words changed from frame 10 (after chains are trusted): the same as packet by packet, and the
+       *     check mode counts left-out hashes that would have differed;
+       * (c) pin 1, the same changes: what the pin risks shows (the payloads differ), so (b)'s count is meaningful */
+        static u32 copy[DRAWS][PK * 300][4];
+        u32 mode, hp0, hs0, np0, hp1, hs1, np1;
+        kh1_vu1_bd_hashn = 4;
+        kh1_vu1_bd_quiet = 0;
+        kh1_natvb_bytes = 16u << 20;
+        for (mode = 0; mode < 3; mode++) {
+            u32 sk0 = kh1_vu1_bd_hashskip, pb0 = kh1_vu1_bd_pinbad, keep;
+            flip_from = mode ? 10 : 1000;
+            rs = 5000 + mode;
+            make();
+            keep = rs;
+            memcpy(copy, chain_w, sizeof copy);
+            kh1_vu1_bd_pin = 0;
+            go(0, 1, 24, &hp0, &hs0, &np0);
+            memcpy(chain_w, copy, sizeof copy);
+            rs = keep;
+            kh1_vu1_bd_pin = mode == 1 ? 2 : 1;
+            go(1, 1, 24, &hp1, &hs1, &np1);
+            memcpy(chain_w, copy, sizeof copy);
+            printf("vu1one_test: natonepin pass %u (pin %d): %u hashes left out, %u of them would have differed, payloads "
+                   "%s\n", mode, kh1_vu1_bd_pin, kh1_vu1_bd_hashskip - sk0, kh1_vu1_bd_pinbad - pb0,
+                   hp0 == hp1 && np0 == np1 && hs0 == hs1 ? "the same" : "differ");
+            if (kh1_vu1_bd_hashskip == sk0) {
+                printf("vu1one_test: natonepin pass %u: no hash left out\n", mode);
+                fails++;
+            }
+            if (mode < 2 && (hp0 != hp1 || np0 != np1 || hs0 != hs1)) {
+                printf("vu1one_test: natonepin pass %u: payloads or state differ from packet by packet\n", mode);
+                fails++;
+            }
+            if (mode == 1 && kh1_vu1_bd_pinbad == pb0) {
+                printf("vu1one_test: natonepin pass 1: the check mode counted no changed words\n");
+                fails++;
+            }
+            if (mode == 2 && hp0 == hp1 && np0 == np1 && hs0 == hs1) {
+                printf("vu1one_test: natonepin pass 2: the changed words never reached a left-out hash\n");
+                fails++;
+            }
+        }
     }
     kept_all = kh1_vu1_bd_kept;
     skip_all = kh1_vu1_bd_packets;
