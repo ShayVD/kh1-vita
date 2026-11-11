@@ -3424,27 +3424,35 @@ joined in bulk` a window; `texpcache=1: modes set 22-63, kept ~3,300-3,500` (99 
 not used: the Mac's load average was 27-36 during both runs (the host check above ran beside them), and Vita3K's
 GPU calls are not the hardware's.
 
-**The Vita: not run yet.** hw_run.sh replaces the app's eboot over FTP, which this session was not cleared to do
-(AGENTS.md: the user installs VPKs). The A/B to run, 0.0.960 against itself:
+**The Vita** (2026-11-11, VPK 0.0.961 against itself, `build/hwab.sh`: hw_run.sh, `renderer=native fps=1`, one run
+each way; Traverse Town with tt_vita.txt to frame 7,000, the Destiny Islands landscape with `distart=1` to 12,000; off
+= `unirows=0 primbulk=0 texpcache=0`). All four runs reached `frames=`. The figures are the sums of every window's
+log lines (85-86 windows in Traverse Town, 112 in the landscape):
 
-    VITA_IP=192.168.1.4 VPK=build/VPK/KH-Vita-0.0.960.vpk PAD=tests/host/pads/tt_vita.txt \
-      tools/vita/hw_run.sh build/hw/tt-on 900 frames=7000 renderer=native fps=1
-    ... build/hw/tt-off 900 frames=7000 renderer=native fps=1 unirows=0 primbulk=0 texpcache=0
-    VITA_IP=192.168.1.4 VPK=build/VPK/KH-Vita-0.0.960.vpk tools/vita/hw_run.sh build/hw/di-on 1200 frames=12000 \
-      distart=1 renderer=native fps=1      (and di-off with the three switches 0)
+| run | GPU thread a window | draw op (us a draw) | texture op | recording (all windows) | GPU waits (all windows) |
+|---|---|---|---|---|---|
+| Traverse Town, on | 1,027 ms | 12,008 ms / 709,110 (16.9) | 3,827 ms | 39.4 s | 40.9 s |
+| Traverse Town, off | 1,089 ms | 13,017 ms / 716,804 (18.2) | 4,117 ms | 47.1 s | 39.1 s |
+| landscape, on | 959 ms | 17,104 ms / 828,159 (20.7) | 2,470 ms | 41.2 s | 84.0 s |
+| landscape, off | 970 ms | 18,211 ms / 823,753 (22.1) | 2,654 ms | 41.5 s | 82.8 s |
 
-What to read in the logs: `gpu ops: ... texture N ms, ... draw N ms (n)` (the draw op's us a draw: 0.0.918's
-Traverse Town ~18), `gpu parts: ... draws`, `recording: N ms on the gpu thread` and `recording ops:` (r_prim /
-r_strip's addresses), the `unirows=` / `primbulk=` / `texpcache=` lines, and pictures/s. Expected, from the counts:
-unirows halves ~5,000 2 KiB copies to uncached memory a window (~10-20 ms a window at ~0.3-0.5 GB/s); texpcache
-~3,500 x 4 glTexParameteri calls (a few ms); primbulk the GS path's share of the recording (0.0.68: r_prim ~250 ms
-a window in the landscape's effect-heavy windows; the host's -26 % of all recording is the upper bound of its kind).
+- **Traverse Town: the GPU thread -6 %** (62 ms a window). The draw op is 7 % cheaper a draw (unirows: ~5,700-6,000
+  uploads a window copied only their rows, ~0.75 KiB each instead of 2 KiB), the texture op 7 % (texpcache: ~90 %
+  of the binds kept their modes), and the recording 16 % (primbulk: 47,865 GS path primitives in 2,385 puts over the
+  run, the town's effects).
+- **The landscape: the GPU thread -1 %.** The draw op is again 6 % cheaper a draw and the texture op 7 %, but the
+  thread spends ~750 ms a window waiting for the GPU itself (GPU waits above), so the CPU it saves goes into the wait.
+  primbulk joined nothing there (no GS path op got past the batcher's steady check). The landscape is GPU-bound: its
+  next step is fewer or cheaper fragments, not a cheaper submit.
+- One run each way: differences of a few per cent are near the run-to-run spread; Traverse Town's draw op, texture
+  op and recording all move the same way the counters predict. No fight was run (kept to four runs).
 
 **Not done (item 3's rest).** Sorting draws by texture / program within what the order allows was not attempted:
 the Traverse Town log has programs at 10 ms and textures at 40 ms a window against the draw op's 306, so the draw
 op itself (vitaGL's per-draw state and sceGxmDraw, ~18 us) is the target, and that is the native submit of a command
 segment in one fork call (vglDrawElementsPackedKH1 extended to take a run of draws with their stream bases and uniform
-rows, the program / texture / fragment state set once). It needs the Vita's numbers from the A/B above first.
+rows, the program / texture / fragment state set once). The Vita's numbers above keep it worth doing where the GPU
+thread is the limit (Traverse Town: the draw op is still ~17 us a draw, ~140 ms a window), not in the landscape.
 
 ### Stage 7: the GS worker retired
 
