@@ -285,6 +285,9 @@ static void host_clock_report(void) {
                        kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[0], kh1_vu1_bd_no[1], kh1_vu1_bd_no[2],
                        kh1_vu1_bd_no[3], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp, kh1_dma_one_checked, kh1_dma_one_bad,
                        kh1_dma_one_big);
+                printf("kh1-host: natonepin=%d natonehash=%d: %u kept chains hashed, %u hashes left out%s; check mode: %u of "
+                       "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn, kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip,
+                       kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad);
             }
             { /* 2026-11-09 (natbjoin, pipes.c r_nat_chain) */
                 extern int kh1_pipes_natbjoin;
@@ -1089,6 +1092,8 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
+        if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
+        if (getenv("KH1_HOST_NATONEHASH")) kh1_vu1_bd_hashn = atoi(getenv("KH1_HOST_NATONEHASH")); /* 2026-11-11 */
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
         if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
         if (kh1_natvb && !kh1_natvb_mem) { /* the host's stand-in for GPU memory (gxm.c gives its own) */

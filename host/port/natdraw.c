@@ -601,6 +601,21 @@ int kh1_natvb_same(KH1NatVb *e, const u32 *src) {
     return ok;
 }
 
+/* 2026-11-11 (natonepin, vu1.c kh1_vu1_bdraw): kh1_natvb_still in two halves, the entry's key (live, findable, the same
+ * key: no word of the packet read) and its words' hash */
+int kh1_natvb_still_key(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
+    return vb_ready && vb_mem_was == kh1_natvb_mem && e->live && e->inmap && e->src == src && e->lim == lim &&
+           e->prog == prog && e->rgba == rgba && e->f == f && e->flags == flags;
+}
+int kh1_natvb_still_words(const KH1NatVb *e, const u32 *src) {
+    u32 h[2];
+    if (kh1_natvb == 2) {
+        vb_hash(e, src, 8, h);
+        return h[0] == e->hs[0] && h[1] == e->hs[1];
+    }
+    vb_hash(e, src, 1, h);
+    return h[0] == e->hf[0] && h[1] == e->hf[1];
+}
 int kh1_natvb_still(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
     u32 h[2];
     if (!vb_ready || vb_mem_was != kh1_natvb_mem || !e->live || !e->inmap || e->src != src || e->lim != lim ||

@@ -164,6 +164,8 @@ const s32 *kh1_natvb_x13(const KH1NatVb *e);
  * return for this key and its words hash as kh1_natvb_same's would pass, with no side effect either way (a stale entry is
  * left for the per-packet path to drop); and a hit's payload qwords */
 int kh1_natvb_still(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags);
+int kh1_natvb_still_key(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags);
+int kh1_natvb_still_words(const KH1NatVb *e, const u32 *src);
 u32 kh1_natvb_qw(const KH1NatVb *e);
 /* 2026-11-07 (docs/native-plan.md "P13's skinned runs on the GPU", config natvb13=2 / 3): GPU-skinned P13 entries.  A
  * P13 run whose vertices have at most 4 bones keeps, for each strip vertex, every bone's pre-weighted position (w its
