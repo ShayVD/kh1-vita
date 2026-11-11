@@ -311,6 +311,13 @@ static void host_clock_report(void) {
                        "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n, kh1_dma_gifref_qw >> 6,
                        kh1_dma_gifref_checked, kh1_dma_gifref_bad);
             }
+            { /* stage 6: p2ref */
+                extern int kh1_dma_p2ref;
+                extern u32 kh1_dma_p2ref_n, kh1_dma_p2ref_qw, kh1_dma_p2ref_checked, kh1_dma_p2ref_bad;
+                printf("kh1-host: p2ref=%d: %u PATH2 pixel runs (%u KiB) handed over by reference; check mode: %u compared, %u "
+                       "changed before the worker read them\n", kh1_dma_p2ref, kh1_dma_p2ref_n, kh1_dma_p2ref_qw >> 6,
+                       kh1_dma_p2ref_checked, kh1_dma_p2ref_bad);
+            }
             { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind */
                 static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
                                                               "grid P3", "other VIF1", "GIF", "VIF0" };
@@ -998,6 +1005,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_GIFREF")) { /* 2026-11-09: config gifref= */
             extern int kh1_dma_gifref;
             kh1_dma_gifref = atoi(getenv("KH1_HOST_GIFREF"));
+        }
+        if (getenv("KH1_HOST_P2REF")) { /* stage 6: config p2ref= */
+            extern int kh1_dma_p2ref;
+            kh1_dma_p2ref = atoi(getenv("KH1_HOST_P2REF"));
         }
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
