@@ -1541,6 +1541,20 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT] - q0[KH1_NATVB_CLUT_STATE_COMPAT]);
                         memcpy(q0, kh1_cmd_natvb_clut, sizeof q0);
                     }
+                    { /* 0.0.100: classify kept-list boundaries by producer */
+                        static u32 q0[KH1_NATVB_KEEP_COUNT];
+                        vlog("kh1-vita: natvb kept boundary: natbjk %u, natjc %u, natjcb %u, unknown %u; "
+                             "otherwise state-compatible %u / %u / %u / %u\n",
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK] - q0[KH1_NATVB_KEEP_BJK],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JC] - q0[KH1_NATVB_KEEP_JC],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JCB] - q0[KH1_NATVB_KEEP_JCB],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_UNKNOWN] - q0[KH1_NATVB_KEEP_UNKNOWN],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK_COMPAT] - q0[KH1_NATVB_KEEP_BJK_COMPAT],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JC_COMPAT] - q0[KH1_NATVB_KEEP_JC_COMPAT],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JCB_COMPAT] - q0[KH1_NATVB_KEEP_JCB_COMPAT],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_UNKNOWN_COMPAT] - q0[KH1_NATVB_KEEP_UNKNOWN_COMPAT]);
+                        memcpy(q0, kh1_cmd_natvb_keep, sizeof q0);
+                    }
                     vj0 = kh1_cmd_natvb_joins;
                     vf0 = kh1_cmd_natvb_far;
                     { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */

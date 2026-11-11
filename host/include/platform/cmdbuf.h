@@ -127,6 +127,7 @@ typedef struct {
                         * a cached draw whose entry's home is past 0) */
     u8 xi32;           /* 2026-11-02 (natvbjoin): cached runs joined: nv 32-bit indices in the frame's vertex slot from
                         * v0 x 32 bytes, into the vertices from xv (the first run's entry; natvbrel=0: natvb's start) */
+    u8 xkeep;          /* 0.0.100: KH1_KEEP_* producer when xi32 == 2 (uses existing structure padding) */
     u32 moff;
     /* 2026-11-02 (natdraw.h natvb): a cached native draw's vertices and nv 16-bit indices in natvb's GPU memory (xv 0:
      * the ring's, from v0); with xi32, xi is 0 and the indices are in the ring */
@@ -134,6 +135,8 @@ typedef struct {
     const u16 *xi;
     u32 xoff;          /* 0.0.55 (xi32 2, cmdbuf.c natjc): the nv 32-bit indices at this byte offset in kh1_natjc_mem */
 } KH1Cmd;
+
+enum { KH1_KEEP_NONE, KH1_KEEP_BJK, KH1_KEEP_JC, KH1_KEEP_JCB };
 
 typedef struct {
     u8 rt, psm, depth;
@@ -341,6 +344,20 @@ enum {
     KH1_NATVB_CLUT_COUNT
 };
 extern u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
+/* 0.0.100: producer of a kept-list boundary, followed by the same four
+ * producers that pass every vb_join state check except xi32 == 2. */
+enum {
+    KH1_NATVB_KEEP_BJK,
+    KH1_NATVB_KEEP_JC,
+    KH1_NATVB_KEEP_JCB,
+    KH1_NATVB_KEEP_UNKNOWN,
+    KH1_NATVB_KEEP_BJK_COMPAT,
+    KH1_NATVB_KEEP_JC_COMPAT,
+    KH1_NATVB_KEEP_JCB_COMPAT,
+    KH1_NATVB_KEEP_UNKNOWN_COMPAT,
+    KH1_NATVB_KEEP_COUNT
+};
+extern u32 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_COUNT];
 extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
 /* 0.0.97: join a cached run whose matrix home overlaps the preceding draw only
