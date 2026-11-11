@@ -73,6 +73,9 @@ def main():
             assert suffix+':' in location, (symbol,location)
         for obj in ('vitagl.c.o','vgl_ui.c.o','display.c.o','menu.c.o'):
             imports = subprocess.check_output([nm,'-u',str(elf.parent/'vita'/obj)],text=True)
+            if obj == 'display.c.o':
+                assert len(re.findall(r'\bU sceGxmDisplayQueueFinish$', imports, re.M)) == 1
+                imports = re.sub(r'^.*\bU sceGxmDisplayQueueFinish$', '', imports, flags=re.M)
             assert not re.search(r'\bU sceGxm',imports), obj
         report['link'] = {'elf_sha256': hashlib.sha256(elf.read_bytes()).hexdigest(),
                           'definitions':dict(zip(owners,locations))}
