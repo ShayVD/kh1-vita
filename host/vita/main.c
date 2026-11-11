@@ -514,6 +514,12 @@ static int use_recq = 1; /* session 146: config.txt's recq= */
 static int use_recthread = 0, rec_core = 3;
 extern int kh1_pipes_rq_frame, kh1_pipes_gxm_count; /* 2026-10-31: config.txt's recframe= (host/null/pipes.c) */
 static int use_gsstrip = 1; /* session 151: config.txt's gsstrip= */
+/* 2026-11-11 (docs/native-plan.md "Stage 7: the GS worker retired"): config.txt's gsworker=0 runs the GS queue's ops (the
+ * GIF decode, the register file, GS memory, the texture lookups) on the GPU frame's thread, in the recording's order:
+ * no GS worker thread, no recording queue (its ops run where they are put), no frame copies (the frame's submit reads
+ * the live model on the same thread).  The second core is then free: the sound's tick and mix threads go there unless
+ * sndcore= says otherwise.  1 keeps the worker on the second core, as before */
+static int use_gsworker = 1;
 static int use_native = 1;  /* Use the native GPU transforms unless renderer=gs is requested. */
 static int log_batch = 1;   /* Batch only the watchdog; errors from other threads stay immediate. */
 static int profile_cpu, profile_gpu, profile_manual, profile_scopes;
@@ -1683,8 +1689,8 @@ static int watchdog(SceSize args, void *argp) {
             }
             if (kh1_gsq_on) { /* session 141: the GS side's worker (the recording above is its time now) */
                 static u32 pw0, pn0; /* 2026-11-01: natref's pool, its room waited for */
-                vlog("kh1-vita: gs worker: %u ms busy; the game waited %u ms for it (%u waits); native payloads %s, "
-                     "%u ms waiting for pool room (%u waits)\n",
+                vlog("kh1-vita: gs worker%s: %u ms busy; the game waited %u ms for it (%u waits); native payloads %s, "
+                     "%u ms waiting for pool room (%u waits)\n", kh1_gsq_gq ? " (gsworker=0: its ops on the gpu thread)" : "",
                      (kh1_gsq_us_busy - gbusy0) / 1000, (kh1_gsq_us_wait - gwait0) / 1000, kh1_gsq_waits - gwaits0,
                      kh1_pool_on && kh1_dma_natref ? kh1_dma_natbulk ? "by reference, counted in bulk (natref=1)"
                                                                      : "by reference (natref=1 natbulk=0)"
@@ -2380,6 +2386,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu1nat") == 0) kh1_vu1_native = atoi(v);
     else if (strcmp(line, "vu1trovl") == 0) kh1_vu1_tr_ovl = atoi(v);
     else if (strcmp(line, "gsstrip") == 0) use_gsstrip = atoi(v);
+    else if (strcmp(line, "gsworker") == 0) use_gsworker = atoi(v);
     else if (strcmp(line, "renderer") == 0) use_native = strcmp(v, "native") == 0;
     else if (strcmp(line, "natcull") == 0) kh1_pipes_nat_cull = (u32)atoi(v);
     else if (strcmp(line, "natp0") == 0) kh1_vu1_draw_p0 = atoi(v);
@@ -2759,14 +2766,28 @@ int main(int argc, char **argv) {
         kh1_vita_present_gpu();
         /* session 141: the GS side on the second core, the game (and the VIF1 / VU1 programs) on the first */
         if (use_gsq) {
-            int r = kh1_gsq_start(8u << 20);
+            /* stage 7 (gsworker=0): the GS queue's ops on the GPU frame's thread; refused, the worker as before */
+            int r = !use_gsworker && use_gpuq && kh1_gpuq_start() == 0 && kh1_gsq_start_gq(8u << 20) == 0
+                        ? 0 : kh1_gsq_start(8u << 20);
             if (r == 0) sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_0);
             /* 2026-11-01: the native payloads' pool (natref=1; dmawalk.c path1_draw), made even when renderer=native
              * is off, so the menu's switch finds it */
             if (r == 0 && kh1_dma_natref && kh1_pool_start(4u << 20)) vlog("kh1-vita: natref: no pool (payloads copied)\n");
-            vlog("kh1-vita: GS side: %s\n", r == 0 ? "a worker thread on the second core" : "the game's thread (no worker)");
-            /* session 142: the frame's GPU work on the third core, from a copy of the frame */
-            if (r == 0 && use_gpuq) {
+            vlog("kh1-vita: GS side: %s\n", r ? "the game's thread (no worker)" : kh1_gsq_gq
+                 ? "the GPU frame's thread on the third core, in the recording's order (gsworker=0: no GS worker)"
+                 : "a worker thread on the second core");
+            if (r == 0 && kh1_gsq_gq) {
+                /* stage 7: the recording's ops and the frame's submit run where the GS ops do, on the GPU frame's
+                 * thread: the hook reads the live model, no copies; the kicks and strips handed on as with recq=1 */
+                kh1_pipes_snap = 0;
+                kh1_pipes_gpu_wait = 0;
+                kh1_pipes_gpu_put = 0;
+                kh1_gs_prim_hook = kh1_pipes_prim;
+                if (use_gsstrip) kh1_gs_strip_hook = kh1_pipes_strip;
+                if (!snd_core_set) kh1_vita_snd_core = 1; /* the worker's core, free now */
+                vlog("kh1-vita: gsworker=0: the GS side, the recording and the frame's submit in series on the third core%s; "
+                     "sndcore=%d\n", kh1_gs_strip_hook ? ", the VU1 strips whole" : "", kh1_vita_snd_core);
+            } else if (r == 0 && use_gpuq) { /* session 142: the frame's GPU work on the third core, from a copy of the frame */
                 kh1_pipes_snap = kh1_gpuq_start() == 0;
                 if (kh1_pipes_snap) {
                     kh1_pipes_gpu_wait = kh1_gpuq_wait;

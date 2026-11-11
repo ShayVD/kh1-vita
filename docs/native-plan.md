@@ -3915,6 +3915,71 @@ Vita runs at ~3 fps (every texture decoded again on the worker; the game thread 
 frame 2,160 with 45,294 textures checked, 0 differ. Vita3K's texcheck (to 9,000) and the host's (to 11,600) cover
 the rest.
 
+### Stage 7: the worker's thread made optional, measured, kept on by default (2026-11-11, config.txt `gsworker=`, host `KH1_HOST_GSWORKER`)
+
+**What the GS worker still does** (Vita, VPK 0.1.20 with `gsworker=1`, i.e. today's main; `hw_run.sh`, `renderer=native
+fps=1`; ms of each 2 s watchdog window, averaged over the stretch; the op times are the watchdog's `gs worker ops:` line,
+1 op in 8 timed, named from the ELF):
+
+| | title + menus (dive_en 1.3k-4.7k) | Dive, walk (4.8k-6.7k) | Dive, rest (7k-11.6k) | Traverse Town (tt_vita) | Destiny Islands (distart) |
+|---|---|---|---|---|---|
+| GS worker's CPU (threads line) | 693 | 1,004 | 1,029 | 1,136 | 937 |
+| `w_block` (GIF channel: 2D GIF, its images, kicks) | 241 | 158 | 257 | 420 | 334 |
+| `w_qwords_p2ref` + `w_qwords` (PATH2 images) | 122 | 191 | 182 | 189 | 220 |
+| `w_load` + `w_load_big` (the game's image loads) | 152 | 337 | 320 | 265 | 188 |
+| `w_gpu_frame` (frame op: copies, waits for the GPU thread) | 215 | 498 | 170 | 405 | 106 |
+| of it the frame copies; waiting for the GPU thread | 42; 170 | 119; 330 | 105; 66 | 69; 346 | 55; 55 |
+| `w_ppp` / `w_block_ref` / the rest (send, path1, x shift) | 10 / 17 / ~30 | 154 / 32 / ~25 | 75 / 40 / ~25 | 130 / 54 / ~35 | 4 / 45 / ~35 |
+| GS blocks; image KiB through the worker | 9,527; 13,739 | 9,860; 27,094 | 9,865; 28,103 | 14,325; 25,099 | 9,415; 24,507 |
+
+So after stages 4-6 the worker's own work is still **~0.7-1.1 s a window**: the GIF channel's blocks, PATH2's image
+qwords and the image loads are ~0.5-0.75 s of it (GS memory: stores, bindings, kept blocks), the register file and target
+bookkeeping are inside those ops, and the frame op is its copies (~40-120 ms) and its waits for the GPU thread.
+
+**The switch** (gsqueue.c `kh1_gsq_start_gq`, host/vita/main.c, host/null/main.c): `gsworker=0` makes the GS queue with no
+worker thread; the GPU frame's thread runs its ops, in the order put, as its third kind of work (after a posted job and the
+recording queue's ops), timed into the same `gs worker` counts. Then there is no recording queue (a GS op's recording ops
+run where they are put, so the recording is in the GS ops' order), no frame copies (pipes.c `kh1_pipes_snap` 0: the frame's
+hook runs inside the frame op and reads the live model; gxm.c / vitagl.c key a loose texture by its pages' content version,
+`kh1_gsmem_tex_ver`, as the copy's take version was), and the kicks and strips are handed on as with `recq=1`. The GS memory
+model is the library those ops call. The sound's tick and mix threads go to the freed second core (`sndcore=1`) unless
+`sndcore=` is set. `gsworker=1`, the default, keeps the worker. No change in the renderer maths.
+
+**Vita A/B** (same VPK, `gsworker=1` then `0`, one run each; ms a window):
+
+| | title + menus | Dive, walk | Dive, rest | Traverse Town | Destiny Islands |
+|---|---|---|---|---|---|
+| game thread | 970 / 965 | 1,078 / 1,022 | 1,135 / 1,062 | 1,386 / 1,307 | 1,268 / (not run) |
+| GS worker + GPU thread | 693 + 966 / **1,440** | 1,004 + 1,256 / **1,882** | 1,029 + 1,235 / **1,788** | 1,136 + 1,329 / **1,836** | 937 + 1,156 / - |
+| the game waiting for the GS side | 66 / 160 | 220 / 544 | 47 / 356 | 463 / 904 | 37 / - |
+| sound (tick + mix; short buffers) | 454 (0) / 448 (0), core 1 | 434 / 414 | 417 / 399 | 473 / 455 | 383 / - |
+| **pictures/s** | 44.4 / 44.4 | 29.6 / **28.4** | 29.5 / **28.0** | 26.3 / **21.5** | 36.5 / - |
+
+All runs reached their frames= with 0 bad DMA sends. (The Destiny Islands `gsworker=0` run could not be made: the Vita's FTP
+stopped answering.)
+
+**What it shows.** One thread doing the GS side, the recording and the submit costs ~0.2-0.6 s a window *less* CPU than
+the worker and the GPU thread together (no frame copies, no queue between them, no waits of one for the other), but it is
+one thread: at ~1.8-1.9 s of every 2 s it is the frame's limit, so the game's waits for it do not disappear, they double
+(Traverse Town 463 -> 904 ms), and the pictures drop where the GPU thread was already busy (Traverse Town -18 %, the Dive
+-4 to -5 %; the title, capped, unchanged). The freed core holds only the sound (~0.45 s). So `gsworker` stays 1 by default.
+The retirement pays once the GPU thread's own work (~1.2-1.3 s a window, the submit) shrinks by about the worker's
+remaining ~0.6 s, or once the worker's GS memory work (`w_block`, `w_load`, `w_qwords_p2ref`, ~0.5-0.75 s) moves to the
+game's side of the queue; the switch is there to re-measure then.
+
+**Checked**:
+- Vita3K (0.1.20, `gsworker=1` vs `0`, picture dumps `shot=`): the Dive (title, menus, Dive to 11,600) 34 of 34 dumps
+  byte-identical; Destiny Islands (distart, to 12,000) 22 of 22; Traverse Town (tt_vita, to 7,000) 22 of 22 against a second
+  `gsworker=1` run (the first fell on the neighbouring frames from 3,000 on: Vita3K's timing, not the switch).
+- Host (gxmcheck binary in the Vita's order, `KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 ... KH1_HOST_GSQ_CHECK=250
+  KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, `KH1_HOST_GSWORKER=1` vs `0`): the GS digests in the recording's order
+  (GSWORKER=0: the digest op runs on the GPU frame's thread among the recording's) against the worker's order, and the GPU
+  pictures' hashes: identical between the two orders in all three runs so far (Dive, Traverse Town, Destiny Islands
+  scenarios), 5 digests and 10 pictures each, but only to frame 1,250 (boot and title; the qemu runs are slow and still
+  going). The scenes themselves are covered by the Vita3K dumps above; the host's later frames are to be added.
+- Not done: the worker's ops are not turned into recording ops nor made native; `gsworker=0` runs them unchanged on the GPU
+  frame's thread. The GS memory model's cost stays until the source binding (stage 4) and the walk (stage 6) bypass it.
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is

@@ -46,8 +46,11 @@ static int gs_read_rect(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h,
                ? kh1_gsmem_snap_read_rect(psm, bp, bw, x, y, w, h, out, stride)
                : kh1_gsmem_read_rect(psm, bp, bw, x, y, w, h, out, stride);
 }
+extern int kh1_gsq_gq; /* 2026-11-11 (stage 7, gsworker=0): the live model keyed by
+                          its pages' content version, as gxm.c */
 static u32 gs_tex_stamp(u32 lo, u32 hi) {
     return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi)
+           : kh1_gsq_gq   ? kh1_gsmem_tex_ver(lo, hi)
                           : kh1_gsmem_tex_stamp(lo, hi);
 }
 static KH1GxmRec rec;

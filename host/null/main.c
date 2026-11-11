@@ -848,6 +848,10 @@ static void fork_runs(void) {
     _exit(0);
 }
 
+/* 2026-11-11 (docs/native-plan.md "Stage 7"): KH1_HOST_GSWORKER=0, the GS queue with no worker thread (gsqueue.h
+ * kh1_gsq_start_gq; with KH1_HOST_GPUQ=1 and KH1_HOST_GSQ) */
+static int host_gsworker0(void) { return getenv("KH1_HOST_GSWORKER") && !atoi(getenv("KH1_HOST_GSWORKER")); }
+
 void kh1_host_vblank(void) {
     static int in_vblank;
     if (in_vblank) return;
@@ -1261,6 +1265,12 @@ int main(int argc, char **argv) {
             if (atoi(getenv("KH1_HOST_GPUQ")) == 1) {
                 if (kh1_gpuq_start()) {
                     printf("kh1-host: KH1_HOST_GPUQ: no thread\n");
+                } else if (host_gsworker0()) {
+                    /* 2026-11-11 (stage 7, the Vita's gsworker=0): the GS queue's ops on the GPU frame's thread (made
+                     * with KH1_HOST_GSQ below): no recording queue, no frame copies (the hook reads the live model) */
+                    kh1_pipes_snap = 0;
+                    printf("kh1-host: KH1_HOST_GSWORKER=0: the GS side, the recording and the frame's hook in series on "
+                           "the GPU frame's thread\n");
                 } else {
                     kh1_pipes_gpu_wait = kh1_gpuq_wait;
                     kh1_pipes_gpu_put = kh1_gpuq_put;
@@ -1281,7 +1291,8 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("KH1_HOST_GSQ") && atoi(getenv("KH1_HOST_GSQ")) && /* a power of two > 1: the ring's bytes */
-            kh1_gsq_start(atoi(getenv("KH1_HOST_GSQ")) > 1 ? (u32)atoi(getenv("KH1_HOST_GSQ")) : 4u << 20))
+            (host_gsworker0() && kh1_gpuq_on ? kh1_gsq_start_gq : kh1_gsq_start)(
+                atoi(getenv("KH1_HOST_GSQ")) > 1 ? (u32)atoi(getenv("KH1_HOST_GSQ")) : 4u << 20))
             printf("kh1-host: KH1_HOST_GSQ: no worker thread\n");
         else if (kh1_gsq_on) { /* 2026-11-01: KH1_HOST_NATREF=0 copies native payloads (the Vita's natref=) */
             extern int kh1_dma_natref;
