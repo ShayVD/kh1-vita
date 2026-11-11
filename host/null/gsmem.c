@@ -2384,7 +2384,10 @@ const u32 *(*kh1_gsmem_texels)(u32 lo, u32 hi);
  * a 16 x 16 CT32 / CT16 CLUT is 2 x 2 / 1 x 2 blocks, a 4-bit one's 8 x 2 one block); a load whose blocks hold the
  * same words takes the kept entries.  Exact: the entries are a function of those words alone. */
 #define CLUT_KEPT 64
-static struct ClutKept { u32 key, nb, b[4], raw[4][64], v[256], conv[256], conv_how, conv_ta, conv_tb, conv_ok, conv_id; } clut_k[CLUT_KEPT];
+static struct ClutKept {
+    u32 key, nb, b[4], raw[4][64], v[256], conv[256], conv_how, conv_ta, conv_tb, conv_ok, conv_id;
+    u32 sk[3]; /* stage 4 finish (clutsrc): the source's key, key CLUT_SRCKEY */
+} clut_k[CLUT_KEPT];
 static int clut_k_at = -1;
 /* session 147d: the slot the buffer's last load came from (kh1_gsmem_clut asked as that load stored, at the same
  * clut_ver, reads that slot's entries: its converted answer is kept with the slot, so the glyphs' alternating
@@ -2405,49 +2408,63 @@ static void clut_blocks(u32 cpsm, u32 cbp, int b8, u32 *b, u32 *nb) {
 static u32 clut_hash(u32 key) { return (key * 0x9E3779B1u) >> 26; } /* 64 slots */
 /* the kept entries (16x16 for b8, else 8x2, in read order) when the blocks hold the words they held; else 0, and
  * clut_keep then keeps what the caller reads */
-/* stage 4 finish (config clutsrc=, host KH1_HOST_CLUTSRC; 1 the default): a CLUT load whose blocks still wait in their
- * source (an upload just bound them: renderer B's palettes come with their textures) compares the kept entries' words
- * with the blocks decoded from the source, not stored first: when they are the same nothing is stored (the entries are
- * a function of those words alone); else the blocks are stored and read as before.  2: check mode, the decode also
- * compared with what the store leaves (kh1_gsmem_clutsrc_bad) */
+/* stage 4 finish (config clutsrc=, host KH1_HOST_CLUTSRC; 1 the default): a CLUT load whose blocks all still wait in
+ * their source (an upload just bound them: renderer B's palettes come with their textures, a different one through the
+ * same CLUT blocks each draw) stored those blocks to compare them with the one kept entry of its address, which the
+ * alternating palettes never matched (0.1.30's first cut compared the source's decode instead: 1,382 loads a 2 s
+ * window in the Dive, none the same).  Now such a load is kept by its source instead: each block's binding (source,
+ * sample, generation, PSM, row length) and place in it, with the CLUT's address and format, are the key of its own
+ * slot, so each palette has its entries and nothing is stored when one is found.  2: check mode, a load found so also
+ * stores and reads its blocks as before and compares the entries (kh1_gsmem_clutsrc_bad) */
 int kh1_gsmem_clutsrc = 1;
 u32 kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same, kh1_gsmem_clutsrc_bad;
-static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride);
-static const u8 *sb_at(u32 b, u32 *stride);
+#define CLUT_SRCKEY 0x80000000u
 static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
-    u32 key = cbp | cpsm << 14 | (u32)b8 << 20, i = clut_hash(key), b[4], nb, j, st, srcs = 0;
-    static u8 dec[4][256] __attribute__((aligned(16)));
-    const u8 *at[4];
+    u32 key = cbp | cpsm << 14 | (u32)b8 << 20, i = clut_hash(key), b[4], nb, j;
     clut_k_at = -1;
     if (!fast_on) return 0;
     clut_blocks(cpsm, cbp, b8, b, &nb);
-    for (j = 0; j < nb; j++) {
-        u32 k = b[j] & 16383;
-        at[j] = vm + k * 256;
-        if (!lz_n) continue;
-        if (kh1_gsmem_clutsrc && kh1_gsmem_texsrc == 1 && sb_of[k] && !sbd[sb_of[k] - 1].chk && !lz_s[k] &&
-            clut_k[i].key == key && clut_k[i].nb == nb) { /* (only worth it when there are kept entries to compare) */
-            const u8 *sa = sb_at(k, &st);
-            snp_decode(dec[j], (u8)sbd[sb_of[k] - 1].psm, sa, st);
-            at[j] = dec[j];
-            srcs++;
-            if (kh1_gsmem_clutsrc == 2) {
-                lz_block(k);
-                kh1_gsmem_clutsrc_bad += memcmp(dec[j], vm + k * 256, 256) != 0;
-            }
-        } else lz_block(k); /* 2026-11-07 */
-    }
-    clut_k_at = (int)i;
-    if (srcs) {
-        kh1_gsmem_clutsrc_n++;
-        for (j = 0; j < nb; j++)
-            if (clut_k[i].b[j] != b[j] || !kh1_bytes_same(at[j], clut_k[i].raw[j], 256)) break;
-        if (j == nb) {
-            kh1_gsmem_clutsrc_same++;
-            return clut_k[i].v;
+    if (kh1_gsmem_clutsrc && kh1_gsmem_texsrc == 1 && lz_n) {
+        u32 sk[3];
+        sk[0] = fmix(key ^ nb << 24);
+        sk[1] = 0x9E3779B9u;
+        sk[2] = 0x85EBCA77u;
+        for (j = 0; j < nb; j++) {
+            u32 k = b[j] & 16383, x = sb_of[k] - 1u;
+            if (!sb_of[k] || sbd[x].chk || lz_s[k]) break;
+            sk[0] = fmix(sk[0] ^ (u32)(unsigned long)sbd[x].src) + j;
+            sk[1] = fmix(sk[1] ^ sbd[x].bytes ^ sbd[x].psm << 24 ^ sbd[x].w << 8) * 3 + sb_xy[k];
+            sk[2] = fmix(sk[2] ^ sbd[x].ts ^ sbd[x].tag * 0x9E3779B1u) ^ fmix(sb_xy[k] ^ j << 20);
         }
-        for (j = 0; j < nb; j++) LZ_BLOCK(b[j]); /* (changed: stored, read below as before) */
+        if (j == nb) {
+            i = clut_hash(sk[0] ^ sk[1] * 3 ^ sk[2] * 5);
+            clut_k_at = (int)i;
+            kh1_gsmem_clutsrc_n++;
+            if (clut_k[i].key == CLUT_SRCKEY && clut_k[i].nb == nb && clut_k[i].sk[0] == sk[0] && clut_k[i].sk[1] == sk[1] &&
+                clut_k[i].sk[2] == sk[2]) {
+                kh1_gsmem_clutsrc_same++;
+                if (kh1_gsmem_clutsrc == 2) { /* (check mode: the entries as the stored blocks give them) */
+                    static u32 t[256];
+                    u32 e, n = b8 ? 256 : 16;
+                    if (b8) kh1_gsmem_read_rect(cpsm, cbp, 1, 0, 0, 16, 16, t, 16);
+                    else
+                        for (e = 0; e < 16; e++) t[e] = kh1_gsmem_read_pixel(cpsm, cbp, 1, e & 7, e >> 3);
+                    kh1_gsmem_clutsrc_bad += memcmp(t, clut_k[i].v, n * 4) != 0;
+                    clut_k_at = (int)i;
+                }
+                return clut_k[i].v;
+            }
+            clut_k[i].key = CLUT_SRCKEY; /* (the caller reads the entries, the blocks stored, and keeps them here) */
+            clut_k[i].nb = nb;
+            clut_k[i].sk[0] = sk[0];
+            clut_k[i].sk[1] = sk[1];
+            clut_k[i].sk[2] = sk[2];
+            clut_k[i].conv_ok = 0;
+            return 0;
+        }
     }
+    for (j = 0; lz_n && j < nb; j++) lz_block(b[j]); /* 2026-11-07 */
+    clut_k_at = (int)i;
     if (clut_k[i].key != key || clut_k[i].nb != nb) {
         clut_k[i].key = key;
         clut_k[i].nb = nb;
