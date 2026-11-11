@@ -1840,7 +1840,7 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
     BdChain *c;
     u32 num, ep, epc, rgba, f, fl, i, total = 0, off = 0, t0 = 0, t1 = 0, t2 = 0, last = 0;
     u32 (*room)[4] = 0;
-    int prog;
+    int prog, skip;
     if (!bd_gate(n)) return 0;
     c = bd_at(tags[0][0]);
     if (c->addr != tags[0][0] || c->n != n) {
@@ -1855,6 +1855,7 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
     if (kh1_natvb_pld) /* 2026-11-09 (tt-perf): every packet's entry and first words on their way (natdraw.h) */
         for (i = 0; i < n; i++) kh1_natvb_pld_entry(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
     bd_key(num, &rgba, &f, &fl);
+    skip = bd_pin_skip(c);
     for (i = 0; i < n; i++) { /* every packet's entry the one its lookup would find */
         const u32 *t = (const u32 *)(unsigned long)tags[i][0];
         u32 k = t[3] >> 16 & 0xFF;
@@ -1862,10 +1863,13 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
             if (!dry) kh1_vu1_bd_no[1]++;
             return 0;
         }
+        if (skip && kh1_natvb_pld) kh1_natvb_pld_pay1(c->e[i]); /* (natonepin: what the hash brought in, the runs read) */
         total += kh1_natvb_qw(c->e[i]);
     }
+    if (skip && kh1_natvb_pld)
+        for (i = 0; i < n; i++) kh1_natvb_pld_pay2(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
     { /* its words as they were: every packet hashed, or (natonepin) the chain's turn not come */
-        int skip = bd_pin_skip(c), bad = 0;
+        int bad = 0;
         if (skip) kh1_vu1_bd_hashskip++;
         if (!skip || kh1_vu1_bd_pin == 2) {
             for (i = 0; i < n && !bad; i++)

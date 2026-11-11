@@ -122,6 +122,8 @@ typedef struct KH1NatVb KH1NatVb;
 /* 2026-11-09 (tt-perf): prefetches in the sampled hash and before natone's tests (natdraw.c); 0 none */
 extern int kh1_natvb_pld;
 void kh1_natvb_pld_entry(const KH1NatVb *e, const u32 *src);
+void kh1_natvb_pld_pay1(const KH1NatVb *e);
+void kh1_natvb_pld_pay2(const KH1NatVb *e, const u32 *src);
 extern int kh1_natvb;
 extern u8 *kh1_natvb_mem;           /* the entries' vertices and indices: GPU-visible memory (the platform's) */
 extern u32 kh1_natvb_bytes;

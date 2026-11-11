@@ -546,6 +546,21 @@ void kh1_natvb_pld_entry(const KH1NatVb *e, const u32 *src) {
     __builtin_prefetch((const char *)e + 32);
     __builtin_prefetch(src);
 }
+/* 2026-11-11 (natonepin, vu1.c kh1_vu1_bdraw): with a kept chain's hash left out, the payload's sources are no longer
+ * brought in by the hash: the stub records and the matrix plan first (pay1), then the matrices in the packet (pay2) */
+void kh1_natvb_pld_pay1(const KH1NatVb *e) {
+    __builtin_prefetch(e->stub);
+    __builtin_prefetch((const char *)e->stub + 64);
+    __builtin_prefetch(e->msrc);
+}
+void kh1_natvb_pld_pay2(const KH1NatVb *e, const u32 *src) {
+    u32 m;
+    for (m = 0; m < e->nmat && m < 8; m++)
+        if (e->msrc[m] >= 0) {
+            __builtin_prefetch(src + e->msrc[m] * 4);
+            __builtin_prefetch(src + e->msrc[m] * 4 + 12);
+        }
+}
 static void vb_hash(const KH1NatVb *e, const u32 *src, u32 step, u32 *out) {
     u32 h0 = 0x811C9DC5u, h1 = 0x01000193u, h2 = 0x6A09E667u, h3 = 0xBB67AE85u, o = 0, m = 0, end;
     for (;;) {
