@@ -236,6 +236,7 @@ def host_defs(undefined, cc):
     the ELF's loaded section it takes the user's ELF bytes (build output only,
     never committed), in .bss zeros."""
     import bisect
+    import tomllib
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from elf32 import Elf
     from pathlib import Path
@@ -253,12 +254,8 @@ def host_defs(undefined, cc):
         if re.fullmatch(r"[0-9a-f]{8}", f[0]):
             known.add(int(f[0], 16))
     ks = sorted(known)
-    config = open(os.path.join(ROOT, "kh1.toml")).read()
-    target = re.search(r"(?ms)^\[target\]\s*(.*?)(?=^\[|\Z)", config)
-    value = target and re.search(r'^elf\s*=\s*"([^"]+)"', target.group(1), re.M)
-    if not value:
-        raise RuntimeError("kh1.toml has no target.elf")
-    elf = Elf.load(Path(ROOT) / value.group(1))
+    cfg = tomllib.load(open(os.path.join(ROOT, "kh1.toml"), "rb"))
+    elf = Elf.load(Path(ROOT) / cfg["target"]["elf"])
     bss = elf.section(".bss")
     # Session 69: names with no C definition between them keep their PS2 distances (one block each, the
     # names `.set` inside it): code reaches from one into the next (campath's D_00575940 + 0x40 is

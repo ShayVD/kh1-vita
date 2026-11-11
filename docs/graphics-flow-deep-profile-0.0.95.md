@@ -168,3 +168,24 @@ No single PMU event proves a cause. The decision requires consistent evidence
 from flow samples, exact operation timings, draw/triangle counts, waits,
 transfers and the separate GPU-occupancy run.
 
+## Generated artifact
+
+The completed PT-BR diagnostic package was produced from source commit
+`774560390ac322465449fed56f1ee26bd266dfd0` with all 517 game files compiled,
+1,987 objects linked and the native overlays retained.
+
+- `build/VPK/KH-Vita-0.0.95.vpk`: 3,198,776 bytes, SHA-256
+  `83990ac363458c5b64729eeabf1fd914a60beb61f12a28c9db90f9e1bb7333c0`.
+- `build/symbols/0.0.95/kh1.elf`: 51,643,188 bytes, SHA-256
+  `ad86c4942e593cfcd80e6e07f2f1dc5578b2b4e9791aa01ce6d3fff988918d58`.
+- Embedded 3.60 providers: `libperf.skprx`
+  `243440350e3b9f4224f74442be09f6865383ff6e060f1c8c8a36b94f7e1e8ada`,
+  `libperf.suprx`
+  `5dd470a1d5876580a25315fbd60996f8dd5871bc1a63be8a4d1df7a997ebc994`,
+  and `psp2_gpuprof.skprx`
+  `851050a1c0d22154f8e60e66bcdc96085d5191cc860a6778b21247eea1c6aeaf`.
+
+ZIP CRC, required files, SELF magic, title/version, embedded provider names and
+the four new flow/report symbols in the archived ELF were checked. Hardware
+execution remains the user-guided next step.
+

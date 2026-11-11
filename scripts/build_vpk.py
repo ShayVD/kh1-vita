@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -33,12 +34,8 @@ ISO = ROOT / "runtime/ux0/data/kh1/kh1.iso"
 
 def target_sha():
     """The retail ELF's SHA-256 pinned in decomp/kh1.toml [target]."""
-    text = (ROOT / "decomp/kh1.toml").read_text()
-    target = re.search(r"(?ms)^\[target\]\s*(.*?)(?=^\[|\Z)", text)
-    value = target and re.search(r'^sha256\s*=\s*"([0-9a-f]{64})"', target.group(1), re.M)
-    if not value:
-        raise RuntimeError("decomp/kh1.toml has no target.sha256")
-    return value.group(1)
+    with open(ROOT / "decomp/kh1.toml", "rb") as f:
+        return tomllib.load(f)["target"]["sha256"]
 
 
 def sha256_file(path):
@@ -167,8 +164,8 @@ def main():
                         help="en (default): retail ELF from decomp/, English at runtime; "
                              "ptbr: PT-BR ELF and data from runtime/ux0/data/kh1/kh1.iso")
     args = parser.parse_args()
-    if sys.version_info < (3, 9):
-        parser.error("Building needs Python 3.9 or later")
+    if sys.version_info < (3, 11):
+        parser.error("Building needs Python 3.11 or later")
     version = next_version(args.version)
     logs = BUILD / "logs"
     logs.mkdir(parents=True, exist_ok=True)
