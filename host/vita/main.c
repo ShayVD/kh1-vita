@@ -330,6 +330,10 @@
  *                             (texsrc=1) every slot scanned for the source's entry (as before); 1, the default: a
  *                             texture that is exactly one live binding is looked up by its source key after the hint,
  *                             by an index of the keys (texcache.c), no scan
+ *       tgtclamp=0            2026-11-12: a texture over a render target's base checked for uploads over all of its
+ *                             columns (as before: a 1024-wide texture of the 512-wide 3D target, the Destiny Islands'
+ *                             room 3 events, went to GS memory's bytes, 4 MiB converted a frame); 1, the default: over
+ *                             the target's row length only (cmdbuf.c sampled)
  *       goto=E@F              2026-11-12 (measurement runs): once, from frame F with a player on the field, entrance E of
  *                             the current world asked for as a door would (host/null/room.c; host KH1_HOST_GOTO)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
@@ -2590,6 +2594,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
+    else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME, host/null/room.c's room jump (measurement runs) */
         extern const char *kh1_room_goto;
         static char g[32];
@@ -2947,6 +2952,7 @@ int main(int argc, char **argv) {
     { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders, default 0x50)\n", kh1_vu0r_nat); }
     vlog("kh1-vita: texslots=%u texindex=%d texkey=%d (defaults 256/1/1; texture byte budget unchanged)\n",
          kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
+    vlog("kh1-vita: tgtclamp=%d (a target's texture checked over the target's columns, default 1)\n", kh1_cmd_tgtclamp);
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */

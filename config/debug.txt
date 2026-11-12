@@ -15,6 +15,7 @@ pppnative=1
 texslots=256
 texindex=1
 texkey=1
+tgtclamp=1
 vu0rmat=1
 vu0rcover=1
 vu0rnat=0x50
