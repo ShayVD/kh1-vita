@@ -2688,14 +2688,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
-    else if (strcmp(line, "goto") == 0) { /* 2026-11-12, stage6-p13: platform/room.h kh1_room_goto_arm */
-        extern void kh1_room_goto_arm(s32, s32, s32);
-        int gw, gr, ge;
-        if (sscanf(v, "%d,%d,%d", &gw, &gr, &ge) == 3) {
-            kh1_room_goto_arm(gw, gr, ge);
-            vlog("kh1-vita: goto=%d,%d,%d: the jump once the player stands in the field\n", gw, gr, ge);
-        }
-    }
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "zlift") == 0) { extern int kh1_vertex_zlift; kh1_vertex_zlift = atoi(v) ? 1 : 0; } /* 2026-11-12 */
     else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
