@@ -5326,7 +5326,10 @@ bytes and the PlatVu0 it leaves) are the same; the native side wrote 34,645 spri
 warning; the native windows drew 14,199 sprites and 53,812 triangles (6,360 commands), with 81,741 channel-2 sends by
 register against the translated windows' 82,073. Vita3K's milliseconds are its JIT's; no speed is read from them.
 
-VITA_AB_PLACEHOLDER
+Not yet measured on the Vita: the console was wedged when this landed (boots froze at a disc read). The A/B to run
+is `vu0rnatab=1 vu0rtime=1` on End of the World's magic route (`tests/host/pads/magic_vita.txt`): each log window
+flips between the native and translated builders, and `vu0rtime=` gives the milliseconds of b8198 and b3870 per window
+next to the game thread's rest. The native builders are on by default (`vu0rnat=0x50`); `vu0rnat=0` is the off switch.
 
 ### Triangles flickering on the Vita (2026-11-11, 0.1.0 -> 0.1.1, `feat/tri-flicker`)
 
