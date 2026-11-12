@@ -2468,7 +2468,11 @@ const u32 *(*kh1_gsmem_texels)(u32 lo, u32 hi);
  * by (CPSM, CBP, 8-bit or 4-bit) with the raw words of the blocks they lie in (the rectangle's four corners' blocks:
  * a 16 x 16 CT32 / CT16 CLUT is 2 x 2 / 1 x 2 blocks, a 4-bit one's 8 x 2 one block); a load whose blocks hold the
  * same words takes the kept entries.  Exact: the entries are a function of those words alone. */
-#define CLUT_KEPT 64
+/* 2026-11-12 (stage 7, config clutkept=, host KH1_HOST_CLUTKEPT): 512 kept CLUTs (the default; ~1.6 MiB), or 64 as
+ * before.  The Destiny Islands field has ~47 palettes a frame by source (renderer B) besides the address-keyed ones: in
+ * 64 direct-mapped slots ~55 % of the source-keyed loads found theirs overwritten (0.3.20: 1,080 a window, 480 found) */
+#define CLUT_KEPT 512
+int kh1_gsmem_clutkept = 512;
 static struct ClutKept {
     u32 key, nb, b[4], raw[4][64], v[256], conv[256], conv_how, conv_ta, conv_tb, conv_ok, conv_id;
     u32 sk[3]; /* stage 4 finish (clutsrc): the source's key, key CLUT_SRCKEY */
@@ -2490,7 +2494,7 @@ static void clut_blocks(u32 cpsm, u32 cbp, int b8, u32 *b, u32 *nb) {
         if (j == *nb) b[(*nb)++] = blk;
     }
 }
-static u32 clut_hash(u32 key) { return (key * 0x9E3779B1u) >> 26; } /* 64 slots */
+static u32 clut_hash(u32 key) { return (key * 0x9E3779B1u) >> (kh1_gsmem_clutkept == 64 ? 26 : 23); } /* 64 / 512 slots */
 /* the kept entries (16x16 for b8, else 8x2, in read order) when the blocks hold the words they held; else 0, and
  * clut_keep then keeps what the caller reads */
 /* stage 4 finish (config clutsrc=, host KH1_HOST_CLUTSRC; 1 the default): a CLUT load whose blocks all still wait in

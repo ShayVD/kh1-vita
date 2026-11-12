@@ -1167,6 +1167,7 @@ int main(int argc, char **argv) {
             if(count==128 || count==256)kh1_texcache_capacity=count;
         }
         if(getenv("KH1_HOST_TEXINDEX"))kh1_texcache_indexed=atoi(getenv("KH1_HOST_TEXINDEX"))!=0;
+        if(getenv("KH1_HOST_CLUTKEPT"))kh1_gsmem_clutkept=atoi(getenv("KH1_HOST_CLUTKEPT"))==64?64:512; /* 2026-11-12 */
         if(getenv("KH1_HOST_TGTCLAMP"))kh1_cmd_tgtclamp=atoi(getenv("KH1_HOST_TGTCLAMP")); /* 2026-11-12 (cmdbuf.c) */
         if(getenv("KH1_HOST_TEXKEY"))kh1_texcache_srckey=atoi(getenv("KH1_HOST_TEXKEY"))!=0; /* 2026-11-12 (stage 7) */
         printf("kh1-host: texslots=%u texindex=%d texkey=%d\n",kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
