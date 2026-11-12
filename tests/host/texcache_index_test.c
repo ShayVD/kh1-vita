@@ -100,9 +100,52 @@ static int pressure(u32 capacity,u32 *decodes,u32 *evictions) {
     *decodes=indexed.decodes;*evictions=indexed.evict_slots;
     CHECK(!indexed.evict_budget && audit(&indexed));kh1_texcache_free(&indexed);return 0;
 }
+/* 2026-11-12 (texkey): textures bound to a source (renderer B's uploads into a few GS addresses, a new source each
+ * upload): the cache with the source key (kh1_texcache_srckey 1) and without (0) give the fresh texels at every
+ * lookup, the keyed one decodes no more, and the index answers the bound ones without a scan */
+static u32 bound[KEYS],gen[KEYS];
+static int src_key(u32 lo,u32 hi,u32 *out) {
+    u32 k=key(lo);(void)hi;
+    if(!bound[k])return 0;
+    out[0]=0x81000000u+k*0x1000;out[1]=64;out[2]=gen[k];return 1;
+}
+static int src_read(u32 lo,u32 hi,u32 *out) {
+    if(!bound[key(lo)])return -1;
+    (void)hi;pixels(lo,out);return 0;
+}
+static int source_keys(void) {
+    static KH1TexCache a,b;
+    u32 i,k,choice,lo,fresh[16],ra=0,rb=0;const u32 *x,*y;int da,db;
+    kh1_texcache_capacity=256;kh1_texcache_indexed=1;kh1_texcache_budget=KH1_TEXCACHE_TEXELS;
+    CHECK(!kh1_texcache_init(&a) && !kh1_texcache_init(&b));
+    memset(seeds,0,sizeof seeds);memset(bound,0,sizeof bound);memset(gen,0,sizeof gen);
+    for(i=0;i<KEYS;i++)versions[i]=stamps[i]=1;
+    a.src=b.src=src_key;a.srcread=b.srcread=src_read;a.srcdirect=b.srcdirect=src_key;
+    a.raw=b.raw=raw;a.same=b.same=same;a.ver=b.ver=ver;a.sig=b.sig=sig;
+    random_state=777;
+    for(i=0;i<40000;i++) {
+        if(!(i%48)){kh1_texcache_frame(&a);kh1_texcache_frame(&b);}
+        k=random_word()%(i<20000?8:KEYS);choice=random_word();
+        if(choice&1) { /* an upload: bound to a new source (some of them the bytes of an earlier one) */
+            seeds[k]=(choice>>8)%6;bound[k]=(choice>>12&3)!=0;gen[k]=seeds[k]*7+k;versions[k]++;stamps[k]++;
+        } else if(choice&2)stamps[k]++;
+        raw_known=(choice>>3&3)!=0;ver_known=(choice>>5&3)!=0;sig_known=(choice>>7&3)!=0;
+        lo=layout(k);
+        kh1_texcache_srckey=0;x=kh1_texcache_get(&a,lo,0,stamps[k],0,read_tex,&ra,&da);
+        kh1_texcache_srckey=1;y=kh1_texcache_get(&b,lo,0,stamps[k],0,read_tex,&rb,&db);
+        pixels(lo,fresh);
+        CHECK(x && y && !memcmp(x,fresh,sizeof fresh) && !memcmp(y,fresh,sizeof fresh));
+        if(!(i%127))CHECK(audit(&a) && audit(&b));
+    }
+    CHECK(b.decodes<=a.decodes && b.srckey_hits && b.srckey_hits<=b.srckey_tries && !a.srckey_tries);
+    printf("texcache_index_test: texkey: %u lookups, decodes %u (texkey=0) / %u (1), %u of %u source-key tries answered\n",
+           b.draws,a.decodes,b.decodes,b.srckey_hits,b.srckey_tries);
+    kh1_texcache_free(&a);kh1_texcache_free(&b);kh1_texcache_srckey=1;return 0;
+}
 int main(void) {
     u32 cap,k,old_dec,new_dec,old_evict,new_evict;int mode,decoded;
     for(cap=128;cap<=256;cap*=2)for(mode=0;mode<5;mode++)CHECK(!differential(cap,mode));
+    CHECK(!source_keys());
     CHECK(!pressure(128,&old_dec,&old_evict) && !pressure(256,&new_dec,&new_evict));
     CHECK(old_dec==480 && new_dec==160 && old_evict && !new_evict);
     kh1_texcache_capacity=256;CHECK(!kh1_texcache_init(&indexed));

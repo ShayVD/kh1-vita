@@ -593,8 +593,9 @@ static void host_clock_report(void) {
                    c->hash_hits - c->ver_hits - c->sig_hits - c->raw_hits - c->src_hits, c->decodes, c->targets,
                    kh1_gsmem_sig_lazy());
         if (c && c->draws)
-            printf("kh1-host: texsrc: %u cache lookups answered by a source's entry, %u decoded from a source\n",
-                   c->src_hits, c->src_decodes);
+            printf("kh1-host: texsrc: %u cache lookups answered by a source's entry, %u decoded from a source; texkey=%d: "
+                   "%u lookups of one binding by its source key, %u answered\n",
+                   c->src_hits, c->src_decodes, kh1_texcache_srckey, c->srckey_tries, c->srckey_hits);
     }
 }
 #include "gsregs.h"
@@ -1166,7 +1167,8 @@ int main(int argc, char **argv) {
             if(count==128 || count==256)kh1_texcache_capacity=count;
         }
         if(getenv("KH1_HOST_TEXINDEX"))kh1_texcache_indexed=atoi(getenv("KH1_HOST_TEXINDEX"))!=0;
-        printf("kh1-host: texslots=%u texindex=%d\n",kh1_texcache_capacity,kh1_texcache_indexed);
+        if(getenv("KH1_HOST_TEXKEY"))kh1_texcache_srckey=atoi(getenv("KH1_HOST_TEXKEY"))!=0; /* 2026-11-12 (stage 7) */
+        printf("kh1-host: texslots=%u texindex=%d texkey=%d\n",kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
         if(getenv("KH1_HOST_VU0RMAT"))kh1_vu0r_mat=atoi(getenv("KH1_HOST_VU0RMAT"))!=0;
         printf("kh1-host: vu0rmat=%d\n",kh1_vu0r_mat);
         if(getenv("KH1_HOST_VU0RCOVER"))kh1_vu0r_cover=atoi(getenv("KH1_HOST_VU0RCOVER"))!=0;

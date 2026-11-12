@@ -163,13 +163,33 @@ static void keep_sig(KH1TexSlot *s, u32 has, const u32 *sig) {
         s->sig[1] = sig[1];
     }
 }
+/* 2026-11-12 (texkey): the source key index's place for a key and layout */
+int kh1_texcache_srckey = 1;
+static u32 sidx_of(const u32 *key, u32 lo, u32 hi) {
+    u32 h = key[0] * 0x9E3779B1u ^ key[1] * 0x85EBCA77u ^ key[2] * 0xC2B2AE3Du ^ lo * 2654435761u ^ hi * 0x27D4EB2Fu;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    return (h ^ h >> 12) & (KH1_TEXCACHE_SIDX - 1);
+}
+/* the slot sidx names for the key and layout, when it still holds them; -1 else */
+static s32 sidx_find(const KH1TexCache *c, const u32 *key, u32 lo, u32 hi) {
+    u32 e = c->sidx[sidx_of(key, lo, hi)];
+    const KH1TexSlot *s;
+    if (!e) return -1;
+    s = &c->slot[e - 1];
+    if (s->n && s->has_src && s->lo == lo && s->hi == hi && s->skey[0] == key[0] && s->skey[1] == key[1] &&
+        s->skey[2] == key[2])
+        return (s32)(e - 1);
+    return -1;
+}
 /* 2026-11-10 (stage 4): the source the entry's texels were decoded from (none when they came from GS memory) */
-static void keep_src(KH1TexSlot *s, u32 has, const u32 *key) {
+static void keep_src(KH1TexCache *c, KH1TexSlot *s, u32 has, const u32 *key) {
     s->has_src = has;
     if (has) {
         s->skey[0] = key[0];
         s->skey[1] = key[1];
         s->skey[2] = key[2];
+        c->sidx[sidx_of(key, s->lo, s->hi)] = (u16)(s - c->slot + 1);
     }
 }
 /* 0.0.38: the 0.0.37 log's Destiny Islands had kh1_texcache_get at ~35 us a lookup on the Vita's GS worker (472 ms a
@@ -210,6 +230,31 @@ const u32 *kh1_texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 targe
             c->last = (s32)(e - 1);
             TC_CHARGE(0);
             return s->tex;
+        }
+    }
+    /* 2026-11-12 (texkey): a texture that is exactly one live binding, by its source key (texcache.h srcdirect) */
+    if (kh1_texcache_srckey && c->srcdirect && !target) {
+        u32 key[3];
+        u32 hi2 = hi & 3, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+        if (tw <= 10 && th <= 10 && c->srcdirect(lo, hi, key) == 1) {
+            s32 i = sidx_find(c, key, lo, hi2);
+            c->srckey_tries++;
+            if (i >= 0) {
+                KH1TexSlot *s = &c->slot[i];
+                *decoded = 0;
+                c->draws++;
+                c->use++;
+                s->stamp = stamp; /* (the bytes are the source's: this stamp is the entry's now, as the source path) */
+                s->frame = c->frame;
+                s->use = c->use;
+                c->hash_hits++;
+                c->src_hits++;
+                c->srckey_hits++;
+                c->last = i;
+                c->hint[h] = (u16)(i + 1);
+                TC_CHARGE(1);
+                return s->tex;
+            }
         }
     }
     t = texcache_get(c, lo, hi, stamp, target, read, ctx, decoded);
@@ -258,8 +303,12 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     /* 2026-11-10 (stage 4, texsrc): the texels are a source's in main memory: the entry decoded from it, or a decode
      * from there (GS memory neither read nor its versions asked) */
     if (c->src && c->srcread && (src_view = (u32)c->src(lo, hi, skey)) != 0) {
-        for (j = 0; j < KH1_TEXCACHE_SLOTS; j++) {
-            s = &c->slot[i = (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
+        /* 2026-11-12 (texkey): by the source key index, no scan (an entry it misses for a collision is found again by
+         * the decode's hash compare); texkey=0: every slot scanned, as stage 4 */
+        s32 x = kh1_texcache_srckey ? sidx_find(c, skey, lo, hi) : -1;
+        u32 nj = x >= 0 ? 1 : kh1_texcache_srckey ? 0 : KH1_TEXCACHE_SLOTS;
+        for (j = 0; j < nj; j++) {
+            s = &c->slot[i = x >= 0 ? (u32)x : (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
             if (c->klo[i] != lo || c->khi[i] != kh) continue;
             if (s->n && s->lo == lo && s->hi == hi && s->has_src && s->skey[0] == skey[0] && s->skey[1] == skey[1] &&
                 s->skey[2] == skey[2]) {
@@ -296,7 +345,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 (c->raw(lo, hi, c->rawbuf, KH1_TEXCACHE_RAW) != s->nraw || !kh1_bytes_same(s->raw, c->rawbuf, s->nraw * 4)))
                 c->ver_bad++;
             s->stamp = stamp;
-            if (src_view) keep_src(s, 1, skey);
+            if (src_view) keep_src(c, s, 1, skey);
             s->frame = c->frame;
             s->use = c->use;
             c->hash_hits++;
@@ -319,7 +368,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                     c->ver_bad++;
                 s->stamp = stamp;
                 s->ver = ver;
-                if (src_view) keep_src(s, 1, skey);
+                if (src_view) keep_src(c, s, 1, skey);
                 s->frame = c->frame;
                 s->use = c->use;
                 c->hash_hits++;
@@ -383,7 +432,7 @@ decoded_here:
             s->stamp = stamp; /* the bytes are back: the new stamp is this entry's */
             s->ver = ver;
             keep_sig(s, has_sig, sig);
-            keep_src(s, has_src, skey);
+            keep_src(c, s, has_src, skey);
             s->frame = c->frame;
             s->use = c->use;
             c->hash_hits++;
@@ -420,7 +469,7 @@ decoded_here:
     s->stamp = stamp;
     s->ver = ver;
     keep_sig(s, has_sig, sig);
-    keep_src(s, has_src, skey);
+    keep_src(c, s, has_src, skey);
     s->hash = h;
     s->n = n;
     s->frame = c->frame;

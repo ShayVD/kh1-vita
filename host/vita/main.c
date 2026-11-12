@@ -2039,6 +2039,15 @@ static int watchdog(SceSize args, void *argp) {
                                  tc->capacity,kh1_texcache_indexed,tc->entries,tc->peak_entries,
                                  tc->index_searches-ix0,tc->index_visits-iv0,tc->index_candidates-ic0,tc->index_max_chain);
                             ix0=tc->index_searches;iv0=tc->index_visits;ic0=tc->index_candidates;
+                            { /* 2026-11-12 (texkey): lookups by the source key; all of the source path's answers */
+                                static u32 st0, sh0, sa0;
+                                vlog("kh1-vita: texkey=%d: %u lookups of one binding by its source key, %u answered; %u "
+                                     "lookups answered by a source's entry in all\n", kh1_texcache_srckey,
+                                     tc->srckey_tries - st0, tc->srckey_hits - sh0, tc->src_hits - sa0);
+                                st0 = tc->srckey_tries;
+                                sh0 = tc->srckey_hits;
+                                sa0 = tc->src_hits;
+                            }
                             vlog("kh1-vita: texture cache (texcachemb=%u): %u K of %u K texels held; %u entries dropped for the "
                                  "budget, %u for a slot; of %u decodes %u the bytes of an entry dropped before (decoded again), "
                                  "%u a layout held with other bytes (changed), the rest new; heap %u KiB in use of %u\n",
@@ -2574,6 +2583,7 @@ static void config_key(char *line, char *v, void *user) {
         else vlog("kh1-vita: texslots=%u ignored (use 128 or 256)\n",count);
     }
     else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
+    else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
@@ -2923,8 +2933,8 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders, default 0x50)\n", kh1_vu0r_nat); }
-    vlog("kh1-vita: texslots=%u texindex=%d (defaults 256/1; texture byte budget unchanged)\n",
-         kh1_texcache_capacity,kh1_texcache_indexed);
+    vlog("kh1-vita: texslots=%u texindex=%d texkey=%d (defaults 256/1/1; texture byte budget unchanged)\n",
+         kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
