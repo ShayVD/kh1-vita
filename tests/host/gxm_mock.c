@@ -326,6 +326,25 @@ static Queued *enqueue(int op) {
     return &queue[nqueue++];
 }
 static void do_begin(const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds);
+/* 2026-11-12 (ground-glitch, KH1_HOST_GXM_DF32=1): depth kept as the Vita's DF32M keeps it, a float per pixel (a
+ * shadow of each depth surface, outside g, which a draw's state copy overwrites), instead of the 24-bit unorm the
+ * mock stores by default (round(z x 0xFFFFFF)); stencil stays in the surface's words */
+static int df32;
+static struct { const u32 *base; f32 *f; size_t n; } zsh[16];
+static f32 *zf_cur, *zf_save;
+static f32 *zf_of(const u32 *base, size_t n) {
+    u32 i;
+    for (i = 0; i < 16 && zsh[i].base; i++)
+        if (zsh[i].base == base) break;
+    if (i == 16) i = 15;
+    if (zsh[i].base != base || zsh[i].n < n) {
+        zsh[i].f = realloc(zsh[i].f, n * sizeof(f32));
+        if (zsh[i].base != base) { size_t k; for (k = 0; k < n; k++) zsh[i].f[k] = 1.0f; }
+        zsh[i].base = base;
+        zsh[i].n = n;
+    }
+    return zsh[i].f;
+}
 static void do_end(void);
 static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned int n);
 static void flush(void) {
@@ -386,6 +405,19 @@ static void do_begin(const SceGxmColorSurface *cs, const SceGxmDepthStencilSurfa
         for (y = 0; y < g.ch; y++)
             for (x = 0; x < g.cw; x++) g.z[y * g.zstride + x] = 0xFFFFFF;
     }
+    if (df32) {
+        size_t n = (size_t)g.ch * g.zstride;
+        zf_cur = zf_of(g.z, n);
+        if (!(ds->zlsControl & 4)) {
+            zf_save = realloc(zf_save, n * sizeof(f32));
+            memcpy(zf_save, zf_cur, n * sizeof(f32));
+        }
+        if (!(ds->zlsControl & 2)) {
+            u32 y, x;
+            for (y = 0; y < g.ch; y++)
+                for (x = 0; x < g.cw; x++) zf_cur[y * g.zstride + x] = 1.0f;
+        }
+    }
 }
 int sceGxmEndScene(SceGxmContext *c, const SceGxmNotification *vn, const SceGxmNotification *fn) {
     Queued *q = enqueue(2);
@@ -400,6 +432,7 @@ static void do_end(void) {
      * (session 137v: the mock used to scribble it, which a later scene's load of that earlier store, past a scene
      * that only tests depth, does not see on the GPU) */
     if (g.ds && !(g.ds->zlsControl & 4)) memcpy(g.z, g.zsave, (size_t)g.ch * g.zstride * 4);
+    if (df32 && g.ds && !(g.ds->zlsControl & 4) && zf_cur && zf_save) memcpy(zf_cur, zf_save, (size_t)g.ch * g.zstride * sizeof(f32));
     if (cost && g.raster && g.col) {
         printf("kh1-gxm-cost: frame %u scene %u: %u x %u at %p, depth load %u store %u; %u draws, %u vertices, %u triangles; "
                "%u fragments (%.2f screens), %u blended, %u textured, %u reading the frame\n", frame, cscene, g.cw, g.ch,
@@ -633,12 +666,28 @@ static void pixel(s32 x, s32 y, const Vary *v) {
     {
         f32 zf = v->z < 0 ? 0 : v->z > 1 ? 1 : v->z;
         zv = (u32)(zf * 16777215.0f + 0.5f);
+        if (df32) { /* the float itself, compared and written as the Vita's DF32M does */
+            f32 *d = &zf_cur[z - g.z];
+            int pass = g.zfunc == SCE_GXM_DEPTH_FUNC_ALWAYS ? 1 : g.zfunc == SCE_GXM_DEPTH_FUNC_NEVER ? 0
+                       : g.zfunc == SCE_GXM_DEPTH_FUNC_GREATER ? zf > *d : g.zfunc == SCE_GXM_DEPTH_FUNC_GREATER_EQUAL ? zf >= *d
+                       : g.zfunc == SCE_GXM_DEPTH_FUNC_LESS ? zf < *d : g.zfunc == SCE_GXM_DEPTH_FUNC_LESS_EQUAL ? zf <= *d
+                       : zf == *d;
+            if (pass && g.zwrite) *d = zf;
+            zv = pass ? (g.zwrite ? zv : *z & 0xFFFFFF) : 0;
+            if (!pass) {
+                g.n_zfail++;
+                *z = (*z & 0xFFFFFF) | (((st & ~g.swmask) | (sop(g.zfail, st) & g.swmask)) & 0xFF) << 24;
+                return;
+            }
+            goto df32_pass;
+        }
     }
     if (!ztest(g.zfunc, zv, *z & 0xFFFFFF)) {
         g.n_zfail++;
         *z = (*z & 0xFFFFFF) | (((st & ~g.swmask) | (sop(g.zfail, st) & g.swmask)) & 0xFF) << 24;
         return;
     }
+df32_pass:
     *z = (g.zwrite ? zv : *z & 0xFFFFFF) | (((st & ~g.swmask) | (sop(g.zpass, st) & g.swmask)) & 0xFF) << 24;
     for (i = 0; i < 4; i++) {
         f32 q = r.v[KH1_SV_OCOLOR][i];
@@ -970,6 +1019,7 @@ __attribute__((constructor)) static void start(void) {
     from = getenv("KH1_HOST_GXM_FROM") ? (u32)atoi(getenv("KH1_HOST_GXM_FROM")) : 0;
     gxm_start = getenv("KH1_HOST_GXM_START") ? (u32)atoi(getenv("KH1_HOST_GXM_START")) : 0;
     ppm = getenv("KH1_HOST_GXM_PPM");
+    df32 = getenv("KH1_HOST_GXM_DF32") != 0; /* 2026-11-12: depth as the Vita keeps it (above) */
     cost = getenv("KH1_HOST_GXM_COST") != 0;
     if (kh1_vita_gxm_init()) {
         printf("kh1-gxm-mock: gxm.c did not start\n");

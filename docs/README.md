@@ -6,6 +6,7 @@ and the tools evaluated for this port.
 
 | Topic | Document |
 |---|---|
+| Main merge and renderer integration checks | [Next user build 0.0.107](main-merge-0.0.107.md) |
 | P1 closed with four samples; P2a persistent opaque plans and P0 descriptor hints | [0.0.106 implementation, validation and user build](destiny-islands-p2-map-plans-0.0.106.md) |
 | Second shared-cache control: 13.39 FPS with higher per-picture draw workload | [0.0.105 shared control, repeat 2](destiny-islands-shared-control-2-0.0.105.md) |
 | Second split-cache control repeats 13.51 FPS; second shared run pending | [0.0.105 split control, repeat 2](destiny-islands-split-control-2-0.0.105.md) |

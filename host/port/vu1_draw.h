@@ -2690,17 +2690,28 @@ static void nd13_hit(KH1NatVb *e, const u32 (*s)[4], u32 *n, u32 (*ob)[4]) {
     vi[9] = (u16)x[5];
 }
 /* after a parse whose stream was s13 (lim13 qwords): learned, or in check mode compared with its entry */
+/* 2026-11-12 (feat/stage6-p13, diagnostics only): why a parsed P13 run was not cached, and why a run went to the
+ * program.  kh1_vu1_nd13_why: [0] a vertex of more bones than the entry form takes, [1] an index stream from before the
+ * run (tok), [2] the stream past the held words, [3] a payload matrix outside them (a palette entry loaded by an earlier
+ * packet), [4] a slot's last load outside them, [5] no held words (natchain did not hold the run), [6] an entry with
+ * other words, [7] no records.  kh1_vu1_nd13_maxb: parsed runs by their most bones a vertex (8: 8 or more).
+ * kh1_vu1_nd13_back: runs handed to the program: [0] not the draw entry (pc != 6), [1] vi09's routine not one of the
+ * four, [2] the parse gave up */
+u32 kh1_vu1_nd13_why[8], kh1_vu1_nd13_maxb[9], kh1_vu1_nd13_back[3];
 static void nd13_learn(const Nd13Ctx *x, const u32 (*s13)[4], u32 lim13, u32 rq, u32 nmat, u16 i6_was) {
     s32 x13[KH1_NATVB_X13];
     KH1NatVb *e;
     u32 k, fl = nd_buf[1][2] | nd_buf[1][3] << 1, sk = kh1_vu1_natvb13 >= 2, fm = 0;
-    if (x->maxb > (sk ? 4u : 1u) || !x->tok || ((x->end - top) & 0xFFFF) >= lim13) return;
+    kh1_vu1_nd13_maxb[x->maxb < 8 ? x->maxb : 8]++; /* (2026-11-12 diagnostics: kh1_vu1_nd13_why) */
+    if (x->maxb > (sk ? 4u : 1u)) { kh1_vu1_nd13_why[0]++; return; }
+    if (!x->tok) { kh1_vu1_nd13_why[1]++; return; }
+    if (((x->end - top) & 0xFFFF) >= lim13) { kh1_vu1_nd13_why[2]++; return; }
     if (sk) fm = kh1_vu1_natvb13 == 2 && x->maxb <= 2 ? 1 : 2; /* (the form: natdraw.h) */
     for (k = 0; k < nmat; k++) /* every stream matrix inside the held words */
-        if (x->msrc[k] >= 0 && (u32)x->msrc[k] + 4 > lim13) return;
+        if (x->msrc[k] >= 0 && (u32)x->msrc[k] + 4 > lim13) { kh1_vu1_nd13_why[3]++; return; }
     for (k = 0; k < 3; k++) {
         x13[k] = x->ssrc[k] >= 0 ? x->ssrc[k] : -1;
-        if (x->ssrc[k] >= 0 && (u32)x->ssrc[k] + 4 > lim13) return;
+        if (x->ssrc[k] >= 0 && (u32)x->ssrc[k] + 4 > lim13) { kh1_vu1_nd13_why[4]++; return; }
     }
     x13[3] = x->i6 == i6_was ? -1 : (s32)((x->i6 - top) & (DATA_QW - 1)); /* (vi06 set in the run, or left) */
     x13[4] = (s32)((x->i8 - top) & (DATA_QW - 1));
@@ -2756,7 +2767,7 @@ static int nd_13(u32 pc) {
         /* 2026-11-07 (natcall=1): a hit needs no VU memory, so the unpack waits until the lookup has missed (nc_owe) */
         if (!s13 || kh1_vu1_natcall != 1 || kh1_natvb == 3) nc_flush();
     }
-    if (pc != 6) return 0;
+    if (pc != 6) { kh1_vu1_nd13_back[0]++; return 0; }
     if (s13 && kh1_natvb != 3) { /* (check mode parses each run and compares, nd13_learn) */
         u32 rgba = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24, n;
         u32 fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
@@ -2780,10 +2791,11 @@ static int nd_13(u32 pc) {
             tpc = 6 & (MICRO_N - 1);
             return 1;
         }
+        if (e) kh1_vu1_nd13_why[6]++;
     }
     if (NC_ANY) nc_flush(); /* natcall: a miss reads VU memory as before */
     l9 = vi[9] & (MICRO_N - 1);
-    if (l9 != 0x21 && l9 != 0x25 && l9 != 0x29 && l9 != 0x2d) return 0;
+    if (l9 != 0x21 && l9 != 0x25 && l9 != 0x29 && l9 != 0x2d) { kh1_vu1_nd13_back[1]++; return 0; }
     x.m = (const u32 (*)[4])mem;
     x.top = top;
     x.i6 = vi[6];
@@ -2801,7 +2813,7 @@ static int nd_13(u32 pc) {
         u16 i6 = x.i6, i8 = x.i8, i9 = x.i9;
         const int timed = kh1_vu1_clock && KH1_TIME_THIS(p13d_smp);
         if (timed) t0 = kh1_vu1_clock();
-        if (!nd13_core(&nd13_wg, &x, 0, &rq, &nmat, &nrec)) return 0; /* the program, as a parse that gave up */
+        if (!nd13_core(&nd13_wg, &x, 0, &rq, &nmat, &nrec)) { kh1_vu1_nd13_back[2]++; return 0; } /* the program, as a parse that gave up */
         if (timed) {
             u32 t1 = kh1_vu1_clock();
             kh1_vu1_p13_dry_us += (t1 - t0) * KH1_TIME_EVERY;
@@ -2863,7 +2875,7 @@ here:
     x.i8 = vi[8];
     x.i9 = vi[9];
     for (k = 0; k < 3; k++) memcpy(x.sl[k], vf[nd13_base[k]], 64);
-    if (!nd13_core(&nd13_wg, &x, nd_buf, &rq, &nmat, &nrec)) return 0;
+    if (!nd13_core(&nd13_wg, &x, nd_buf, &rq, &nmat, &nrec)) { kh1_vu1_nd13_back[2]++; return 0; }
     nd_buf[0][0] = KH1_NAT_MAGIC | 13;
     nd_buf[0][1] = nrec;
     nd_buf[0][2] = nmat;
@@ -2875,6 +2887,7 @@ here:
     if (!kh1_vu1_draw) return 0;
     memcpy(nd_buf[rq], nd_mat, nmat * 64);
     if (s13 && nrec) nd13_learn(&x, s13, lim13, rq, nmat, vi[6]);
+    else if (kh1_vu1_natvb13) kh1_vu1_nd13_why[s13 ? 7 : 5]++;
     if (nrec) nd_hand(nd_buf[0], rq + nmat * 4);
 leave:
     for (k = 0; k < 3; k++) memcpy(vf[nd13_base[k]], x.sl[k], 64);

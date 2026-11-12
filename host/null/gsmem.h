@@ -102,6 +102,8 @@ extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
  * the copies that left others waiting */
 extern int kh1_gsmem_lzcopy;
 extern u32 kh1_gsmem_lzcopy_n;
+extern int kh1_gsmem_cpfast; /* gs-native: config cpfast=, host KH1_HOST_CPFAST (gsmem.c) */
+extern u32 kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cp_us;
 void kh1_gsmem_lz_off(void);
 /* 2026-11-10 (docs/native-plan.md "Stage 4: textures from the source"): config texsrc=, host KH1_HOST_TEXSRC.  1: a whole
  * IMAGE packet of whole blocks given by reference from the game's own memory (renderer B's texture streams) is bound to
@@ -119,6 +121,8 @@ int kh1_gsmem_image_src(const void *src, u32 bytes);
 int kh1_gsmem_src_note(const void *src, u32 bytes);
 void kh1_gsmem_src_after(const void *src, u32 bytes);
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
+extern int kh1_gsmem_clutkept; /* 2026-11-12: 512 kept CLUTs (default) or 64 */
+int kh1_gsmem_tex_src_direct(u32 lo, u32 hi, u32 *key); /* 2026-11-12 (texkey): one binding exactly, else 0 */
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
 /* stage 4 part 2 (docs/native-plan.md).  kh1_gsmem_src_tag: set around kh1_gsmem_image_src by a caller whose source
  * buffer is reused (gsimage.c's kept copies: their generation), part of the binding's identity and the texture cache's

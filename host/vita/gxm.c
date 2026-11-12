@@ -742,6 +742,7 @@ static Loose loose[LOOSE];
 static u32 loose_frame, loose_reads;
 static const char *loose_why; /* why tex_loose gave none */
 
+#include "looselog.h"
 static const TexMem *tex_loose(u32 lo, u32 hi) {
     static TexMem m;
     static u32 buf[1024 * 1024];
@@ -772,6 +773,7 @@ static const TexMem *tex_loose(u32 lo, u32 hi) {
         kh1_texfmt_convert(psm, buf, w, h, e->mem);
         e->lo = lo;
         e->hi = hi;
+        kh1_loose_note(lo, hi, w * h, e->stamp, stamp, loose_frame);
         e->stamp = stamp;
         loose_reads++;
     }

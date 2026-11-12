@@ -1089,6 +1089,38 @@ def overlay_programs(path: Path):
     return out
 
 
+def translate(n: int, words, routines=()):
+    """(Prog, its C).  2026-11-11 (vu1-rest): find_entries() also guesses an entry two pairs after each [E] (where an
+    MSCNT may go on); in P9 (RINIT, 10 pairs) and P21 (the VU0 Euler program, 113 pairs) the pairs after the last [E]
+    run off the program's end, which made the whole program fail.  When a program fails, each guessed entry is built
+    on its own, the ones that fail alone are dropped and the program is built again: a run from a dropped entry finds
+    no case in tr_N's switch (`default: return 0`) and runs on the interpreter as before.  Entry 0 is never dropped,
+    and a program that translated with every entry is built exactly as before."""
+    pr = Prog(n, words, routines)
+    try:
+        pr.build()
+        return pr, pr.emit()
+    except Unsupported:
+        drop = []
+        for e in pr.entries:
+            if not e:
+                continue
+            one = Prog(n, words, routines)
+            one.entries = [e]
+            try:
+                one.build()
+            except Unsupported:
+                drop.append(e)
+        if not drop:
+            raise
+    pr = Prog(n, words, routines)
+    pr.entries = [e for e in pr.entries if e not in drop]
+    pr.build()
+    print(f"vu1_translate: P{n}: entries {', '.join(f'{e:#x}' for e in drop)} run off the program: left to the "
+          f"interpreter", file=sys.stderr)
+    return pr, pr.emit()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("elf", type=Path)
@@ -1109,10 +1141,8 @@ def main() -> None:
         if vma != 0:
             print(f"vu1_translate: P{n} at {vma:#x}: only programs at 0 are translated", file=sys.stderr)
             continue
-        pr = Prog(n, words, routines)
         try:
-            pr.build()
-            body = pr.emit()
+            pr, body = translate(n, words, routines)
         except Unsupported as e:
             print(f"vu1_translate: P{n} left to the interpreter: {e}", file=sys.stderr)
             continue

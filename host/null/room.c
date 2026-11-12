@@ -17,6 +17,8 @@ int printf(const char *, ...);
 unsigned long kh1_host_frame(void);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
 void func_00112bb8(s32);
+void func_00112b48(s32, s32, s32, s32);
+s32 func_00111660(s32, s32);
 extern u8 D_003F8380[];    /* saveimage.c: the save image */
 extern u8 *D_002E26A0[];   /* the player's actor, 0 while there is none */
 extern s32 D_002BC128;     /* roomload.c: the world */
@@ -24,6 +26,7 @@ extern s32 D_002BC130;     /* the room */
 extern s32 D_002BCDA8;     /* the entrance */
 
 s32 kh1_room_last[5]; /* kind, world, room, area, entrance */
+const char *kh1_room_goto; /* 2026-11-12: the Vita's config.txt goto= (kh1_room_warp_poll) */
 int kh1_room_warp_done;
 u32 kh1_room_changes;
 
@@ -34,6 +37,7 @@ __SIZE_TYPE__ fwrite(const void *, __SIZE_TYPE__, __SIZE_TYPE__, FILE *);
 __SIZE_TYPE__ fread(void *, __SIZE_TYPE__, __SIZE_TYPE__, FILE *);
 int fclose(FILE *);
 char *getenv(const char *);
+int sscanf(const char *, const char *, ...);
 void *malloc(__SIZE_TYPE__);
 #endif
 
@@ -64,6 +68,31 @@ void PlatRoomChange(s32 kind, s32 world, s32 room, s32 area, s32 entrance) {
         }
     }
 #endif
+}
+
+static s32 goto_w = -1, goto_r, goto_e;
+static u32 goto_stood;
+int kh1_room_goto_done;
+void kh1_room_goto_arm(s32 world, s32 room, s32 entrance) {
+    goto_w = world;
+    goto_r = room;
+    goto_e = entrance;
+    goto_stood = 0;
+}
+static void goto_poll(void) {
+    s32 area;
+    if (goto_w < 0 || kh1_room_goto_done) return;
+    if (!D_002E26A0[0]) {
+        goto_stood = 0;
+        return;
+    }
+    if (++goto_stood < KH1_ROOM_GOTO_WAIT) return;
+    kh1_room_goto_done = 1;
+    area = func_00111660(goto_w, goto_r);
+    printf("kh1-host: goto: world %d room %d entrance %d (area %d) asked for at frame %lu\n", (int)goto_w, (int)goto_r,
+           (int)goto_e, (int)area, kh1_host_frame());
+    PlatRoomChange(2, goto_w, goto_r, area, goto_e);
+    func_00112b48(goto_w, goto_r, area, goto_e);
 }
 
 static const u8 *warp_img;
@@ -97,8 +126,40 @@ void kh1_room_warp_poll(void) {
         e0 = D_002BCDA8;
         PlatRoomChange(3, w0, r0, -1, e0);
     }
+    { /* 2026-11-12 (stage7-texsrc): goto (host KH1_HOST_GOTO, the Vita's config.txt goto=) ENTRANCE@FRAME: once,
+       * from that frame with a player on the field, the current world's entrance is asked for as a door would (a
+       * loaded save's room to another of its world's: the Destiny Islands cutscene of 0.3.0's slowdown) */
+        static int goto_e = -2;
+        static unsigned long goto_f;
+        if (goto_e == -2) {
+            const char *p = kh1_room_goto;
+#ifndef KH1_VITA
+            if (!p) p = getenv("KH1_HOST_GOTO");
+#endif
+            goto_e = -1;
+            if (p && *p) {
+                goto_e = 0;
+                while (*p >= '0' && *p <= '9') goto_e = goto_e * 10 + (*p++ - '0');
+                goto_f = 0;
+                if (*p == '@')
+                    for (p++; *p >= '0' && *p <= '9'; p++) goto_f = goto_f * 10 + (unsigned long)(*p - '0');
+            }
+        }
+        if (goto_e >= 0 && kh1_host_frame() >= goto_f && D_002E26A0[0]) {
+            printf("kh1-host: goto: world %d entrance %d asked for at frame %lu\n", (int)D_002BC128, goto_e,
+                   kh1_host_frame());
+            PlatRoomChange(2, D_002BC128, -1, -1, goto_e);
+            func_00112bb8(goto_e);
+            goto_e = -1;
+        }
+    }
 #ifndef KH1_VITA
     static int env = -1;
+    if (env < 0) {
+        const char *g = getenv("KH1_HOST_GOTO");
+        int gw, gr, ge;
+        if (g && sscanf(g, "%d,%d,%d", &gw, &gr, &ge) == 3) kh1_room_goto_arm(gw, gr, ge);
+    }
     if (env < 0) {
         const char *p = getenv("KH1_HOST_WARP");
         env = 0;
@@ -115,6 +176,7 @@ void kh1_room_warp_poll(void) {
         }
     }
 #endif
+    goto_poll();
     if (!warp_armed) return;
     if (!D_002E26A0[0] || D_002BC128 != KH1_ROOM_WARP_WORLD) {
         warp_stood = 0;

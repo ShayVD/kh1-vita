@@ -22,6 +22,8 @@
 #define KH1_TEXCACHE_BUCKETS 256
 extern u32 kh1_texcache_capacity; /* 128 or 256, default 256; set before cache init */
 extern int kh1_texcache_indexed;  /* default 1; 0 keeps the circular full-scan lookup */
+extern int kh1_texcache_srckey;   /* 2026-11-12 (texkey=): default 1; 0 the stamp scan first, the source scan linear */
+#define KH1_TEXCACHE_SIDX 1024
 /* 0.0.46: kh1_texcache_get's time by the path that answered (when kh1_texcache_clock is set, microseconds): 0 the hinted
  * stamp hit, 1 the stamp scan (and targets / too big), 2 the content version, 3 the blocks' signature, 4 the raw words
  * (read and compared), 5 the decode (the texels read, hashed, compared or stored) */
@@ -111,18 +113,27 @@ typedef struct {
      * an animation, a stream), and the history behind them */
     u32 evict_budget, evict_slots, redecodes, changed;
     u32 gone[KH1_TEXCACHE_GONE][3], ngone;
-    /* 0.0.76: layout bucket chains sorted by slot index. Each link is 1 + slot,
-     * 0 none. All versions of a layout remain candidates, in the legacy
-     * circular order starting at the hint. Only allocation/drop change links. */
-    u16 layout_head[KH1_TEXCACHE_BUCKETS], layout_next[KH1_TEXCACHE_SLOTS];
-    u32 capacity, entries, peak_entries;
-    u32 index_searches, index_visits, index_candidates, index_max_chain;
     /* 2026-11-10 (stage 4, texsrc): set by the caller after kh1_texcache_init, or 0.  A stamp miss on a texture the
      * source key names is a hit on the entry decoded from that source (src_hits), else decoded from the source
      * (src_decodes: read from there, then matched or kept as any decode) */
     KH1TexSrc src;
     KH1TexSrcRead srcread;
     u32 src_hits, src_decodes;
+    /* 0.0.76: layout bucket chains sorted by slot index. Each link is 1 + slot,
+     * 0 none. All versions of a layout remain candidates, in the legacy
+     * circular order starting at the hint. Only allocation/drop change links. */
+    u16 layout_head[KH1_TEXCACHE_BUCKETS], layout_next[KH1_TEXCACHE_SLOTS];
+    u32 capacity, entries, peak_entries;
+    u32 index_searches, index_visits, index_candidates, index_max_chain;
+    /* 2026-11-12 (stage 7, texkey; docs/native-plan.md "Stage 7: textures keyed by their source"): srcdirect, set by the
+     * caller (or 0), is src for a texture that is exactly one live binding only (no view, no walk of its blocks).  With
+     * kh1_texcache_srckey such a texture is looked up by its source key first, after the hinted stamp hit: sidx maps a
+     * hash of (source key, layout) to 1 + the slot that last took that key (direct-mapped, checked against the slot),
+     * so neither the layout's stamp scan nor a scan of every slot is made (renderer B's uploads into one GS address,
+     * ~27 entries of the same layout in the Destiny Islands).  The source scan of the stage 4 path uses it too */
+    KH1TexSrc srcdirect;
+    u16 sidx[KH1_TEXCACHE_SIDX];
+    u32 srckey_tries, srckey_hits;
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */

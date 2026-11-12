@@ -263,12 +263,113 @@ static void variants(void) {
     CHECK("the names", kh1_vertkey_str(6)[0] == 'p' && kh1_vertkey_str(4)[11] == 'f');
 }
 
+/* 2026-11-12 (vertex.h kh1_vertex_lift): an overlay the GS path draws (XY truncated to 1/16 pixel, Z to its integer, as
+ * the VU program's FTOI4 / FTOI0 leave them) on the plane a native draw put in the depth buffer exactly (D32F) must
+ * test GEQUAL-true everywhere inside it once lifted, with a step to spare for the GPU's f32 interpolation, and not by
+ * more than its slope over a pixel and four steps; unlifted (zlift=0) it falls behind.  Random planes (slopes up to
+ * 4,096 Z steps a pixel), Z24 and Z16S, scales 1 and 1.4167 */
+static u32 rnd_s = 12345;
+static u32 rnd(void) { rnd_s = rnd_s * 1103515245u + 12345u; return rnd_s >> 8; }
+static double frnd(void) { return (double)(rnd() & 0xFFFFFF) / 16777216.0; }
+static void lift(void) {
+    static const u32 zb[2] = { 0x31000070, 0x3A000070 };
+    KH1RenderPass p;
+    KH1VertCtx c;
+    u32 t, k, j, slivers = 0, behind = 0, behind0 = 0, toomuch = 0, mode, lifted = 0, sampled = 0, ctx_ok;
+    memset(&p, 0, sizeof p);
+    p.ofx = 0x7000;
+    p.ofy = 0x7000;
+    p.ox = 41.0;
+    for (t = 0; t < 60000; t++) {
+        u32 bits = t & 1 ? 16 : 24;
+        double one = bits == 24 ? 16777216.0 : 65536.0, X[3], Y[3], Z[3], gx, gy, z0, step = 1.0 / one;
+        KH1PaVert v[3];
+        KH1GpuVert o[3];
+        p.scale = t & 2 ? 1.4167f : 1.0f;
+        /* the plane in GS units: Z = z0 + gx x + gy y (x, y in GS pixels), every vertex inside the buffer's range */
+        gx = (frnd() - 0.5) * (t & 4 ? 8192.0 : 64.0);
+        gy = (frnd() - 0.5) * (t & 4 ? 8192.0 : 64.0);
+        z0 = one * (0.25 + 0.5 * frnd());
+        for (k = 0; k < 3; k++) {
+            X[k] = 16.0 + frnd() * 400.0;
+            Y[k] = 16.0 + frnd() * 300.0;
+            Z[k] = z0 + gx * (X[k] - 200.0) + gy * (Y[k] - 150.0);
+        }
+        if (Z[0] < one * 0.02 || Z[1] < one * 0.02 || Z[2] < one * 0.02 || Z[0] > one * 0.98 || Z[1] > one * 0.98 ||
+            Z[2] > one * 0.98)
+            continue; /* (a plane leaving the buffer's range: not this test's case) */
+        /* the native draw's exact plane through the three exact points, in the GPU vertex's units */
+        for (mode = 0; mode < 2; mode++) {
+            double ex[3], ey[3], ez[3], lx[3], ly[3], lz[3], det, ea, eb, la, lb;
+            kh1_vertex_zlift = mode;
+            kh1_vertex_ctx(&c, &p, zb[t & 1], 0x5C, 0, 0);
+            kh1_vertex_lift_ctx(&c, 1, 1u << 16 | (u32)KH1_ZTST_GEQUAL << 17);
+            ctx_ok = c.lift == mode;
+            if (!ctx_ok) {
+                CHECK("lift: GEQUAL with ZMSK lifted only with zlift on", 0);
+                return;
+            }
+            for (k = 0; k < 3; k++) {
+                memset(&v[k], 0, sizeof v[k]);
+                v[k].xy = ((u32)(0x7000 + (s32)(X[k] * 16.0)) & 0xFFFF) | ((u32)(0x7000 + (s32)(Y[k] * 16.0)) & 0xFFFF) << 16;
+                v[k].z = (u32)Z[k];
+                ex[k] = ((X[k] * 16.0 + 8.0) / 16.0 + p.ox) * p.scale;
+                ey[k] = ((Y[k] * 16.0 + 8.0) / 16.0 + p.oy) * p.scale;
+                ez[k] = Z[k] / one;
+            }
+            kh1_vertex_of(&c, v, 3, o);
+            kh1_vertex_lift(&c, o, 3);
+            for (k = 0; k < 3; k++) {
+                lx[k] = o[k].x;
+                ly[k] = o[k].y;
+                lz[k] = o[k].z;
+            }
+            det = (ex[1] - ex[0]) * (ey[2] - ey[0]) - (ex[2] - ex[0]) * (ey[1] - ey[0]);
+            if (det < 512.0 && det > -512.0) { /* a sliver (under 256 pixels): its truncated vertices tilt its plane past
+                                                  * the slope's bound (vertex.h); counted, not tested */
+                slivers += mode;
+                continue;
+            }
+            ea = ((ez[1] - ez[0]) * (ey[2] - ey[0]) - (ez[2] - ez[0]) * (ey[1] - ey[0])) / det;
+            eb = ((ex[1] - ex[0]) * (ez[2] - ez[0]) - (ex[2] - ex[0]) * (ez[1] - ez[0])) / det;
+            det = (lx[1] - lx[0]) * (ly[2] - ly[0]) - (lx[2] - lx[0]) * (ly[1] - ly[0]);
+            la = ((lz[1] - lz[0]) * (ly[2] - ly[0]) - (lz[2] - lz[0]) * (ly[1] - ly[0])) / det;
+            lb = ((lx[1] - lx[0]) * (lz[2] - lz[0]) - (lx[2] - lx[0]) * (lz[1] - lz[0])) / det;
+            for (j = 0; j < 16; j++) { /* points inside the lifted triangle */
+                double b0 = frnd(), b1 = frnd() * (1.0 - b0), b2 = 1.0 - b0 - b1;
+                double px = b0 * lx[0] + b1 * lx[1] + b2 * lx[2], py = b0 * ly[0] + b1 * ly[1] + b2 * ly[2];
+                double zl = lz[0] + la * (px - lx[0]) + lb * (py - ly[0]);
+                double ze = ez[0] + ea * (px - ex[0]) + eb * (py - ey[0]);
+                sampled += mode;
+                if (mode && zl - ze < step) behind++;
+                if (!mode && zl < ze) behind0++;
+                if (mode && zl - ze > ((la < 0 ? -la : la) + (lb < 0 ? -lb : lb)) * p.scale + 4.0 * step) toomuch++;
+            }
+            lifted += mode;
+        }
+    }
+    kh1_vertex_zlift = 1;
+    kh1_vertex_ctx(&c, &p, zb[0], 0x5C, 0, 0);
+    kh1_vertex_lift_ctx(&c, 0, 1u << 16 | (u32)KH1_ZTST_GEQUAL << 17);
+    CHECK("lift: a draw that writes Z is not lifted", !c.lift);
+    kh1_vertex_lift_ctx(&c, 1, 1u << 16 | (u32)KH1_ZTST_GREATER << 17);
+    CHECK("lift: GREATER is not lifted", !c.lift);
+    kh1_vertex_lift_ctx(&c, 1, (u32)KH1_ZTST_GEQUAL << 17);
+    CHECK("lift: ZTE 0 is not lifted", !c.lift);
+    printf("vertex_test: lift: %u triangles (%u slivers left out), %u points; lifted behind the exact plane (or within a step) %u, more than "
+           "a pixel's slope over %u; unlifted behind %u\n", lifted, slivers, sampled, behind, toomuch, behind0);
+    CHECK("lift: a lifted overlay is never behind (a step to spare) the exact plane", lifted > 5000 && !behind);
+    CHECK("lift: the lift is at most a pixel's slope and four steps", !toomuch);
+    CHECK("lift: unlifted, the truncation puts the overlay behind (the fault)", behind0 > sampled / 4);
+}
+
 int main(void) {
     (void)f32_of;
     layout();
     sprites();
     scaled();
     variants();
+    lift();
     printf("vertex_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
 }

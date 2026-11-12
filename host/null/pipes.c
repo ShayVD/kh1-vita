@@ -387,6 +387,7 @@ static KH1CmdRec *recorder(void) {
         tex->sig = kh1_pipes_texver >= 2 ? kh1_gsmem_tex_sig : 0; /* and texver=2: the blocks' content hashes */
         tex->src = kh1_gsmem_tex_src; /* 2026-11-10 (stage 4): a texture bound to its source (texsrc=1 only) */
         tex->srcread = kh1_gsmem_texsrc == 1 ? kh1_gsmem_tex_src_read : 0;
+        tex->srcdirect = kh1_gsmem_texsrc == 1 ? kh1_gsmem_tex_src_direct : 0; /* 2026-11-12 (texkey) */
         kh1_texcache_clock = kh1_vu1_clock; /* 0.0.46: the lookups' time by path (the watchdog's) */
         tex->ver_check = getenv("KH1_HOST_TEXVERCHECK") != 0; /* the host's check of each version hit */
         kh1_gsmem_xfer_hook = on_xfer;
@@ -426,6 +427,7 @@ const KH1CmdRec *kh1_pipes_recorder(void) {
  * them are the recorder's (last_d, last_p above) */
 static KH1DrawRegs last_r;
 static u32 last_scissor[2];
+static s32 last_ustr; /* 2026-11-11: the full-screen u stretch the last state op carried (kh1_gs_ustretch_of) */
 static int have_last;
 /* session 150: kh1_gs_gen and PRIM at the last compare: unchanged, the registers are last_r's again (most kicks) */
 static u32 last_gen, last_prim;
@@ -465,6 +467,7 @@ static void r_state(const u32 *a, const u32 *d, u32 nqw) {
     d += (nqw - STATE_QW) * 4;
     w = d + sizeof rec_r / 4;
     memcpy(&rec_r, d, sizeof rec_r);
+    kh1_cmd_ustretch(rec, (s32)w[4]); /* 2026-11-11: a full-screen packet's u stretch (cmdbuf.c KH1Cmd.sk) */
     kh1_drawstate_of(&rec_r, &last_d);
     kh1_target_of(rec_r.frame_lo, rec_r.frame_hi, rec_r.zbuf_lo, rec_r.zbuf_hi, rec_r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale,
                   &last_p);
@@ -510,6 +513,7 @@ static void r_prim_in(const u32 *a, const u32 *d, u32 nqw) {
     u32 count=0;
     if(prepared) {
         kh1_vertex_ctx(&vc,&last_p,rec_r.zbuf_lo,prim,rec_r.tex0_lo,rec_r.tex0_hi);
+        kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo);
         kh1_batch_key(&last_d,&last_p,&key);
     }
     do {
@@ -523,16 +527,20 @@ static void r_prim_in(const u32 *a, const u32 *d, u32 nqw) {
             kh1_pa_prim(&pa, (prim & ~7u) | (t == 2 ? 1 : t == 4 || t == 5 ? 3 : t));
             for (i = 0; i < n; i++) nv = kh1_pa_vertex(&pa, (const KH1PaVert *)&v[i], 1, out);
             kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
+            kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo);
         }
         count++;
         if (steady && nv == nper && nper <= 6) {
-            kh1_vertex_of(&vc, out, nv, bulk_slot(nper));
+            KH1GpuVert *slot = bulk_slot(nper);
+            kh1_vertex_of(&vc, out, nv, slot);
+            if (vc.lift) kh1_vertex_lift(&vc, slot, nv);
             continue;
         }
         bulk_flush();
         kh1_vertex_of(&vc, out, nv, gv);
-        if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,gv,t==6?6:n,prim_sig(prim,v,n),&key);
-        else kh1_cmd_prim(rec, &last_d, &last_p, gv, t == 6 ? 6 : n, prim_sig(prim, v, n));
+        if (vc.lift) kh1_vertex_lift(&vc, gv, nv);
+        if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,gv,nper,prim_sig(prim,v,n),&key);
+        else kh1_cmd_prim(rec, &last_d, &last_p, gv, nper, prim_sig(prim, v, n));
         if (!steady && step && q + step < nqw) steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
     } while (step && (q += step) < nqw);
     bulk_flush();
@@ -566,6 +574,7 @@ static void r_strip_in(const u32 *a, const u32 *d, u32 nqw) {
     u32 count=0;
     if(prepared)kh1_batch_key(&last_d,&last_p,&key);
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
+    kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo); /* 2026-11-12: vertex.h "kh1_vertex_lift" */
     do {
         const u32 *m = d + q * 4;
         const KH1GsVert *v = (const KH1GsVert *)(m + KH1_GS_STRIP_MASK);
@@ -582,6 +591,7 @@ static void r_strip_in(const u32 *a, const u32 *d, u32 nqw) {
                 memcpy(o[1].rgba, gv[j].rgba, sizeof o[1].rgba);
             }
             count++;
+            if (vc.lift) kh1_vertex_lift(&vc, o, 3); /* (each triangle its own plane: the strip's vertices are copies) */
             if (steady) continue;
             if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,tri,3,prim_sig(prim,v+j-2,3),&key);
             else kh1_cmd_prim(rec, &last_d, &last_p, tri, 3, prim_sig(prim, v + j - 2, 3));
@@ -629,7 +639,7 @@ static void prim_state(u32 prim) {
     r.texa_hi = gs->texa.hi;
     /* session 127: the transfers break the batch from gsmem.c's hooks (kh1_cmd_upload, kh1_cmd_clut) */
     if (!have_last || memcmp(&r, &last_r, sizeof r) || c->scissor.lo != last_scissor[0] ||
-        c->scissor.hi != last_scissor[1]) {
+        c->scissor.hi != last_scissor[1] || kh1_gs_ustretch_of() != last_ustr) {
         u32 w[STATE_QW * 4], k = sizeof r / 4;
         memcpy(w, &r, sizeof r);
         w[k] = c->scissor.lo;
@@ -637,6 +647,8 @@ static void prim_state(u32 prim) {
         w[k + 2] = c->xyoffset.lo;
         w[k + 3] = c->xyoffset.hi;
         for (k += 4; k < STATE_QW * 4; k++) w[k] = 0;
+        last_ustr = kh1_gs_ustretch_of();
+        w[sizeof r / 4 + 4] = (u32)last_ustr; /* (2026-11-11, wide screen: 0 without a full-screen u stretch) */
         nat_flush(); /* a joined native op first (2026-10-31) */
         kh1_recq_put(r_state, 0, 0, w, STATE_QW);
         last_r = r;
