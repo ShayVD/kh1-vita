@@ -239,6 +239,7 @@ extern int kh1_cmd_rbjoin;
 extern int kh1_cmd_fastrot;
 extern int kh1_cmd_natvbbulk; /* 2026-11-03: 1 (the default) vb_join reads natvb's indices in bulk (cmdbuf.c) */
 extern void (*kh1_cmd_mark)(int part); /* 2026-11-03: native()'s parts timed by the caller (cmdbuf.c), 0 none */
+extern int kh1_cmd_tgtclamp;   /* 2026-11-12: a target's texture checked for uploads over the target's columns only (1) */
 extern int kh1_cmd_natjoin;    /* 2026-11-01: 1 (the default) a native run joins the native draw before it (cmdbuf.c
                                 * nat_join; config.txt natjoin=) */
 extern u32 kh1_cmd_nat_joins;  /* runs joined so far */

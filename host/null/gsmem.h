@@ -121,6 +121,8 @@ int kh1_gsmem_image_src(const void *src, u32 bytes);
 int kh1_gsmem_src_note(const void *src, u32 bytes);
 void kh1_gsmem_src_after(const void *src, u32 bytes);
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
+extern int kh1_gsmem_clutkept; /* 2026-11-12: 512 kept CLUTs (default) or 64 */
+int kh1_gsmem_tex_src_direct(u32 lo, u32 hi, u32 *key); /* 2026-11-12 (texkey): one binding exactly, else 0 */
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
 /* stage 4 part 2 (docs/native-plan.md).  kh1_gsmem_src_tag: set around kh1_gsmem_image_src by a caller whose source
  * buffer is reused (gsimage.c's kept copies: their generation), part of the binding's identity and the texture cache's

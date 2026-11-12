@@ -124,6 +124,7 @@ static void new_pass(KH1CmdRec *r, const KH1BatchKey *k, const KH1RenderPass *rp
     }
 }
 
+int kh1_cmd_tgtclamp = 1; /* 2026-11-12: sampled()'s page check to the target's row length (0: as before) */
 /* the target a draw samples (1 + its index; 0 none: no texture, or GS memory's texels through the texture cache) */
 static u32 sampled(KH1CmdRec *r, const KH1DrawState *d, u8 *wtex) {
     *wtex = 0;
@@ -137,7 +138,15 @@ static u32 sampled(KH1CmdRec *r, const KH1DrawState *d, u8 *wtex) {
             if (t == ~0u && psm == 0x00) t = tgt_find(r, tgt_key(kh1_target_id(tbp / 32, tbw, 0x01), tbp / 32, tbw), 0);
             if (t != ~0u) { /* the texture's rows inside the target (a 512-row binding of a 384-row target) */
                 u32 th = 1u << ((d->tex0_lo >> 30 | d->tex0_hi << 2) & 15), rows = r->tpages[t] / (tbw ? tbw : 1) * 32;
-                if (!cpu_pages(r, tbp, tbw, psm, 0, 0, 1u << (d->tex0_lo >> 26 & 15), th < rows || !rows ? th : rows, 2)) {
+                u32 tw = 1u << (d->tex0_lo >> 26 & 15), cols = (tbw ? tbw : 1) * 64;
+                /* 2026-11-12 (stage7-texsrc, config tgtclamp=): and its columns inside the target's row length.  The
+                 * Destiny Islands' room 3 events sample the 3D target (1a00, 512 wide) as a 1024 x 1024 texture: the
+                 * check's columns past 512 named the next page row's pages, past the target's last row too, where
+                 * uploads land each frame, so the draw went to GS memory's bytes (vitagl.c loose_texture: 4 MiB
+                 * converted a frame, the 0.3.0 cutscenes at ~7 fps).  The target's texture is bound with its own
+                 * width's view (vitagl.c view[]), so only the target's columns are read */
+                if (kh1_cmd_tgtclamp && tw > cols) tw = cols;
+                if (!cpu_pages(r, tbp, tbw, psm, 0, 0, tw, th < rows || !rows ? th : rows, 2)) {
                     *wtex = r->tsw[t] > 0.0f;
                     return t + 1;
                 }

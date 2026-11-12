@@ -371,6 +371,7 @@ static KH1CmdRec *recorder(void) {
         tex->sig = kh1_pipes_texver >= 2 ? kh1_gsmem_tex_sig : 0; /* and texver=2: the blocks' content hashes */
         tex->src = kh1_gsmem_tex_src; /* 2026-11-10 (stage 4): a texture bound to its source (texsrc=1 only) */
         tex->srcread = kh1_gsmem_texsrc == 1 ? kh1_gsmem_tex_src_read : 0;
+        tex->srcdirect = kh1_gsmem_texsrc == 1 ? kh1_gsmem_tex_src_direct : 0; /* 2026-11-12 (texkey) */
         kh1_texcache_clock = kh1_vu1_clock; /* 0.0.46: the lookups' time by path (the watchdog's) */
         tex->ver_check = getenv("KH1_HOST_TEXVERCHECK") != 0; /* the host's check of each version hit */
         kh1_gsmem_xfer_hook = on_xfer;

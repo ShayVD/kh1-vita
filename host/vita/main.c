@@ -332,7 +332,19 @@
  *                             gets their bytes only when something reads it, the texture cache decodes them from the
  *                             source (gsmem.c texsrc); 2: check mode, stored as before and every texture a binding
  *                             answers compared with GS memory's decode (slow)
- *       snapsrc=0             stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
+ *       texkey=0              2026-11-12 (stage 7): a texture lookup's stamp hint, then its layout's stamp scan, then
+ *                             (texsrc=1) every slot scanned for the source's entry (as before); 1, the default: a
+ *                             texture that is exactly one live binding is looked up by its source key after the hint,
+ *                             by an index of the keys (texcache.c), no scan
+ *       clutkept=64           2026-11-12: 64 kept CLUTs, direct-mapped (as before); 512, the default: the source-keyed
+ *                             palettes of renderer B (clutsrc) found again instead of overwritten (gsmem.c clut_kept)
+ *       tgtclamp=0            2026-11-12: a texture over a render target's base checked for uploads over all of its
+ *                             columns (as before: a 1024-wide texture of the 512-wide 3D target, the Destiny Islands'
+ *                             room 3 events, went to GS memory's bytes, 4 MiB converted a frame); 1, the default: over
+ *                             the target's row length only (cmdbuf.c sampled)
+ *       goto=E@F              2026-11-12 (measurement runs): once, from frame F with a player on the field, entrance E of
+ *                             the current world asked for as a door would (host/null/room.c; host KH1_HOST_GOTO)
+ *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
  *                             source first (as before 0.0.98); 1, the default: such blocks (bound this frame or the
  *                             one before) stay waiting, the copy notes their source and its readers decode them when
  *                             they reach them (gsmem.c kh1_gsmem_snap_take); 2: check mode, stored as before, each
@@ -1111,6 +1123,16 @@ static int watchdog(SceSize args, void *argp) {
                         ud0 = kh1_vita_uni_draws;
                     }
                     tk0 = kh1_vita_tex_kib;
+                    { /* 2026-11-12 (stage7-texsrc, looselog.h): of the converted, the loose textures' (no cache entry,
+                       * no target: read from GS memory on the GPU thread) */
+                        extern volatile u32 kh1_loose_n, kh1_loose_kib;
+                        static u32 ln0, lk0;
+                        if (kh1_loose_n != ln0)
+                            vlog("kh1-vita: loose textures: %u converted from GS memory (%u KiB)\n", kh1_loose_n - ln0,
+                                 kh1_loose_kib - lk0);
+                        ln0 = kh1_loose_n;
+                        lk0 = kh1_loose_kib;
+                    }
                     us0 = kh1_vita_uni_set;
                     uk0 = kh1_vita_uni_kept;
                     len = snprintf(line, sizeof line, "kh1-vita: gpu passes (submission, begin to end):");
@@ -2053,6 +2075,15 @@ static int watchdog(SceSize args, void *argp) {
                                  tc->capacity,kh1_texcache_indexed,tc->entries,tc->peak_entries,
                                  tc->index_searches-ix0,tc->index_visits-iv0,tc->index_candidates-ic0,tc->index_max_chain);
                             ix0=tc->index_searches;iv0=tc->index_visits;ic0=tc->index_candidates;
+                            { /* 2026-11-12 (texkey): lookups by the source key; all of the source path's answers */
+                                static u32 st0, sh0, sa0;
+                                vlog("kh1-vita: texkey=%d: %u lookups of one binding by its source key, %u answered; %u "
+                                     "lookups answered by a source's entry in all\n", kh1_texcache_srckey,
+                                     tc->srckey_tries - st0, tc->srckey_hits - sh0, tc->src_hits - sa0);
+                                st0 = tc->srckey_tries;
+                                sh0 = tc->srckey_hits;
+                                sa0 = tc->src_hits;
+                            }
                             vlog("kh1-vita: texture cache (texcachemb=%u): %u K of %u K texels held; %u entries dropped for the "
                                  "budget, %u for a slot; of %u decodes %u the bytes of an entry dropped before (decoded again), "
                                  "%u a layout held with other bytes (changed), the rest new; heap %u KiB in use of %u\n",
@@ -2596,6 +2627,15 @@ static void config_key(char *line, char *v, void *user) {
         else vlog("kh1-vita: texslots=%u ignored (use 128 or 256)\n",count);
     }
     else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
+    else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
+    else if (strcmp(line, "clutkept") == 0) kh1_gsmem_clutkept = atoi(v) == 64 ? 64 : 512; /* 2026-11-12 (gsmem.c) */
+    else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
+    else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME, host/null/room.c's room jump (measurement runs) */
+        extern const char *kh1_room_goto;
+        static char g[32];
+        snprintf(g, sizeof g, "%s", v);
+        kh1_room_goto = g;
+    }
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
@@ -2954,8 +2994,10 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders, default 0x50)\n", kh1_vu0r_nat); }
-    vlog("kh1-vita: texslots=%u texindex=%d (defaults 256/1; texture byte budget unchanged)\n",
-         kh1_texcache_capacity,kh1_texcache_indexed);
+    vlog("kh1-vita: texslots=%u texindex=%d texkey=%d (defaults 256/1/1; texture byte budget unchanged)\n",
+         kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
+    vlog("kh1-vita: clutkept=%d (kept CLUTs, default 512)\n", kh1_gsmem_clutkept);
+    vlog("kh1-vita: tgtclamp=%d (a target's texture checked over the target's columns, default 1)\n", kh1_cmd_tgtclamp);
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */

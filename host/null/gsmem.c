@@ -2126,6 +2126,19 @@ int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key) {
     }
     return 1;
 }
+/* 2026-11-12 (stage 7, texkey): texcache.h's srcdirect: kh1_gsmem_tex_src's key only when one binding is exactly the
+ * texture (its rectangle, PSM and row length, every block still its own): no view, no walk of the texture's blocks */
+int kh1_gsmem_tex_src_direct(u32 lo, u32 hi, u32 *key) {
+    u32 psm = lo >> 20 & 63, bp = lo & 0x3FFF, bw = lo >> 14 & 63, tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15;
+    u32 k = sb_h[sb_key(bp, psm, bw)], i = k - 1;
+    if (!k || !sbd[i].n || sbd[i].psm != psm || sbd[i].bp != bp || sbd[i].bw != bw || sbd[i].x0 || sbd[i].y0 ||
+        sbd[i].w != 1u << tw || sbd[i].h != 1u << th || !sb_valid(i, 0))
+        return 0;
+    key[0] = (u32)(unsigned long)sbd[i].src;
+    key[1] = sbd[i].bytes;
+    key[2] = sbd[i].ts ^ sbd[i].tag * 0x9E3779B1u;
+    return 1;
+}
 /* texcache.h's KH1TexSrcRead: its texels decoded from the source, as kh1_gsmem_read_rect gives GS memory's (the
  * stored bits: CT32's word, T8 / T4's index).  -1 when no binding is the texture, when some of its blocks were stored
  * since (the source is read only while every block still waits in it: the frame it was bound in, gifref's rule), or
@@ -2455,7 +2468,11 @@ const u32 *(*kh1_gsmem_texels)(u32 lo, u32 hi);
  * by (CPSM, CBP, 8-bit or 4-bit) with the raw words of the blocks they lie in (the rectangle's four corners' blocks:
  * a 16 x 16 CT32 / CT16 CLUT is 2 x 2 / 1 x 2 blocks, a 4-bit one's 8 x 2 one block); a load whose blocks hold the
  * same words takes the kept entries.  Exact: the entries are a function of those words alone. */
-#define CLUT_KEPT 64
+/* 2026-11-12 (stage 7, config clutkept=, host KH1_HOST_CLUTKEPT): 512 kept CLUTs (the default; ~1.6 MiB), or 64 as
+ * before.  The Destiny Islands field has ~47 palettes a frame by source (renderer B) besides the address-keyed ones: in
+ * 64 direct-mapped slots ~55 % of the source-keyed loads found theirs overwritten (0.3.20: 1,080 a window, 480 found) */
+#define CLUT_KEPT 512
+int kh1_gsmem_clutkept = 512;
 static struct ClutKept {
     u32 key, nb, b[4], raw[4][64], v[256], conv[256], conv_how, conv_ta, conv_tb, conv_ok, conv_id;
     u32 sk[3]; /* stage 4 finish (clutsrc): the source's key, key CLUT_SRCKEY */
@@ -2477,7 +2494,7 @@ static void clut_blocks(u32 cpsm, u32 cbp, int b8, u32 *b, u32 *nb) {
         if (j == *nb) b[(*nb)++] = blk;
     }
 }
-static u32 clut_hash(u32 key) { return (key * 0x9E3779B1u) >> 26; } /* 64 slots */
+static u32 clut_hash(u32 key) { return (key * 0x9E3779B1u) >> (kh1_gsmem_clutkept == 64 ? 26 : 23); } /* 64 / 512 slots */
 /* the kept entries (16x16 for b8, else 8x2, in read order) when the blocks hold the words they held; else 0, and
  * clut_keep then keeps what the caller reads */
 /* stage 4 finish (config clutsrc=, host KH1_HOST_CLUTSRC; 1 the default): a CLUT load whose blocks all still wait in
