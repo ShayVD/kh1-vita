@@ -70,6 +70,14 @@ int kh1_gsmem_kblazy = 1; /* config kblazy=, host KH1_HOST_KBLAZY; 0: kb_apply c
  * kh1_gsmem_lzcopy_n: the copies that left other blocks waiting */
 int kh1_gsmem_lzcopy = 1;
 u32 kh1_gsmem_lzcopy_n;
+/* gs-native (docs/native-plan.md "GS memory, natively: the local copies"; config.txt cpfast=, host KH1_HOST_CPFAST; 1 the
+ * default): a local->local copy whose two rectangles share no block is done from both rectangles' address tables
+ * (addr_rect: the swizzle once a block), each waiting block copied in once, then the pixels moved word by word; 0 a
+ * pixel at a time through the swizzle (as before).  The copies, their pixels, those done fast, their microseconds */
+int kh1_gsmem_cpfast = 1;
+u32 kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cp_us;
+extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
+static int cp_fast(u32 spsm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dpsm, u32 dbp, u32 dbw, u32 dx, u32 dy, u32 w, u32 h);
 u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes; /* blocks left to copy, copied, whole flushes */
 static void lz_block(u32 b);
 static void lz_range(u32 b0, u32 b1);
@@ -571,6 +579,13 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
             if (kh1_gsmem_xfer_hook) kh1_gsmem_xfer_hook(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi);
             return;
         }
+        u32 t0 = &kh1_vu1_clock && kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        kh1_gsmem_cp_n++;
+        kh1_gsmem_cp_px += w * h;
+        if (kh1_gsmem_cpfast && cp_fast(spsm, sbp, sbw, sx, sy, dpsm, dbp, dbw, dx, dy, w, h)) {
+            kh1_gsmem_cp_fast++;
+            h = 0; /* (done: the pixel loop below is skipped) */
+        }
         for (j = 0; j < h; j++) {
             u32 y = order & 1 ? h - 1 - j : j;
             for (i = 0; i < w; i++) {
@@ -584,7 +599,8 @@ void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32
             }
         }
         if (lz_n) kh1_gsmem_lzcopy_n++;
-        if (l) l->pixels = w * h;
+        if (t0) kh1_gsmem_cp_us += kh1_vu1_clock() - t0;
+        if (l) l->pixels = (reg_lo & 0xFFF) * (reg_hi & 0xFFF);
     }
     if (kh1_gsmem_xfer_hook) kh1_gsmem_xfer_hook(dir, bb_lo, bb_hi, pos_lo, pos_hi, reg_lo, reg_hi);
 }
@@ -620,6 +636,45 @@ static int addr_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 
             u32 xx = x0 + x;
             *out++ = base[xx / bwid - bx0] + pl[xx % bwid];
         }
+    }
+    return 1;
+}
+
+/* cpfast (above): the copy's pixels by their two address tables.  Exactly the per-pixel copy's result: with no block in
+ * both rectangles no store reaches a pixel still to be read, so the order (TRXPOS.DIR) cannot matter; every source block
+ * a pixel is read from and every destination block a pixel is stored into is copied in from where it waits (the same
+ * blocks, the same reader counts) before the stores, and each pixel's store is put_at's, as the loop's */
+#define CP_MAX (128u * 1024u)
+static u32 cp_sa[CP_MAX], cp_da[CP_MAX];
+static u16 cp_list[16384];
+static u8 cp_in[16384];
+static int cp_fast(u32 spsm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 dpsm, u32 dbp, u32 dbw, u32 dx, u32 dy, u32 w, u32 h) {
+    u32 n = w * h, i, b, nb = 0, ok = 1;
+    if (!fast_on || !w || !h || n > CP_MAX) return 0;
+    if (!addr_rect(spsm, sbp, sbw, sx, sy, w, h, cp_sa) || !addr_rect(dpsm, dbp, dbw, dx, dy, w, h, cp_da)) return 0;
+    for (i = 0; i < n; i++) {
+        b = blk_of(spsm, cp_sa[i]);
+        if (!cp_in[b]) {
+            cp_in[b] = 1;
+            cp_list[nb++] = (u16)b;
+        }
+    }
+    for (i = 0; i < n && ok; i++) ok = !cp_in[blk_of(dpsm, cp_da[i])];
+    for (i = 0; i < nb; i++) cp_in[cp_list[i]] = 0;
+    if (!ok) return 0;
+    if (lz_n) {
+        sb_why = SBW_PIXEL; /* (kh1_gsmem_read_pixel's) */
+        for (i = 0; i < nb; i++) lz_block(cp_list[i]);
+        sb_why = SBW_COPY;
+        for (i = 0; i < n; i++) {
+            b = blk_of(dpsm, cp_da[i]);
+            if (sb_of[b] || lz_s[b]) lz_block(b);
+        }
+    }
+    if (spsm == dpsm && (spsm == KH1_PSMCT32 || spsm == KH1_PSMZ32)) {
+        for (i = 0; i < n; i++) wr32(cp_da[i], ld32(cp_sa[i]), ~0u);
+    } else {
+        for (i = 0; i < n; i++) put_at(dpsm, cp_da[i], read_at(spsm, cp_sa[i]));
     }
     return 1;
 }

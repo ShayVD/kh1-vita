@@ -459,6 +459,8 @@ static void host_clock_report(void) {
         printf("kh1-host: kblazy=%d p2join=%d: %u kept blocks left to copy, %u copied when read, %u flushes of all\n",
                kh1_gsmem_kblazy, kh1_dma_p2join, kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes);
         printf("kh1-host: lzcopy=%d: %u local copies with only their own blocks copied in\n", kh1_gsmem_lzcopy, kh1_gsmem_lzcopy_n);
+        printf("kh1-host: cpfast=%d: %u local copies (%u pixels), %u by their address tables\n", kh1_gsmem_cpfast, kh1_gsmem_cp_n,
+               kh1_gsmem_cp_px, kh1_gsmem_cp_fast);
         if (kh1_pipes_texcheck)
             printf("kh1-host: texcheck: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tc_n, kh1_pipes_tc_texels, kh1_pipes_tc_bad);
@@ -1187,6 +1189,7 @@ int main(int argc, char **argv) {
             kh1_dma_p2ref = atoi(getenv("KH1_HOST_P2REF"));
         }
         if (getenv("KH1_HOST_LZCOPY")) kh1_gsmem_lzcopy = atoi(getenv("KH1_HOST_LZCOPY")); /* stage 7: config lzcopy= */
+        if (getenv("KH1_HOST_CPFAST")) kh1_gsmem_cpfast = atoi(getenv("KH1_HOST_CPFAST")); /* gs-native: config cpfast= */
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
         if (getenv("KH1_HOST_SBWHY")) { /* stage 4 part 2: a diagnostic (gsmem.c sig_src_note) */

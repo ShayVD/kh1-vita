@@ -519,6 +519,62 @@ int main(void) {
     PlatGsExecLoadImage(lpk, buf);
     CHECK("no trace: the model untouched", kh1_gsmem_read_pixel(KH1_PSMCT24, 0x3A00, 1, 0, 0) != 0);
 
+    /* gs-native (gsmem.c cpfast): local->local copies by their address tables leave GS memory, every block's bytes, and the
+     * textures' stamps and content versions exactly as the pixel-at-a-time copy does: random rectangles in eight PSMs
+     * (CT32, CT24, CT16, CT16S, T8, T4, T8H, T4HL / HH, Z32), the same and mixed formats, overlapping (left to the slow
+     * path) or not, over a region filled in several layouts first */
+    {
+        static const u32 ps[] = { KH1_PSMCT32, KH1_PSMCT24, KH1_PSMCT16, KH1_PSMCT16S, KH1_PSMT8, KH1_PSMT4, KH1_PSMT8H,
+                                  KH1_PSMT4HL, KH1_PSMT4HH, KH1_PSMZ32 };
+        u32 m, i, b, r, hs[2] = { 0, 0 }, st[2] = { 0, 0 }, fast = 0, w0[64];
+        extern int kh1_gsmem_cpfast;
+        extern u32 kh1_gsmem_cp_fast;
+        kh1_host_trace = 2;
+        for (m = 0; m < 2; m++) {
+            u32 f0 = kh1_gsmem_cp_fast;
+            kh1_gsq_sync();
+            kh1_gsmem_reset();
+            kh1_gsmem_cpfast = (int)m;
+            fill(KH1_PSMCT32, 0x2000, 4, 256, 128, 0x31);
+            fill(KH1_PSMT8, 0x2400, 4, 256, 128, 0x52);
+            fill(KH1_PSMT4, 0x2800, 4, 256, 128, 0x17);
+            fill(KH1_PSMCT16, 0x2C00, 4, 256, 128, 0x66);
+            r = 12345;
+            for (i = 0; i < 400; i++) {
+                u32 sp, dp, sb, db, sx, sy, dx, dy, w, h;
+#define RND(n) (r = r * 1664525u + 1013904223u, (r >> 8) % (n))
+                sp = RND(10);
+                dp = RND(4) ? sp : RND(10);
+                sb = 0x2000 + RND(4) * 0x400;
+                db = RND(3) ? 0x2000 + RND(4) * 0x400 : sb;
+                w = 1 + RND(96);
+                h = 1 + RND(64);
+                sx = RND(256 - w);
+                sy = RND(128 - h);
+                dx = RND(256 - w);
+                dy = RND(128 - h);
+                kh1_gsmem_trxdir(2, sb | 4 << 16 | ps[sp] << 24, db | 4 << 16 | ps[dp] << 24, sx | sy << 16,
+                                 dx | dy << 16 | RND(4) << 27, w, h);
+#undef RND
+            }
+            for (b = 0; b < 16384; b++) {
+                kh1_gsmem_read_block(b, w0);
+                for (i = 0; i < 64; i++) hs[m] = (hs[m] ^ w0[i]) * 16777619u + b;
+            }
+            for (i = 0; i < 4; i++) {
+                u32 lo = (0x2000 + i * 0x400) | 4 << 14 | ps[i * 2] << 20 | 8u << 26, hi = 7;
+                st[m] = st[m] * 31 + kh1_gsmem_tex_stamp(lo, hi);
+                st[m] = st[m] * 31 + kh1_gsmem_tex_ver(lo, hi);
+            }
+            if (m) fast = kh1_gsmem_cp_fast - f0;
+        }
+        CHECK("cpfast 0 / 1: the same GS memory after 400 local copies", hs[0] == hs[1]);
+        CHECK("cpfast 0 / 1: the same texture stamps and versions", st[0] == st[1]);
+        CHECK("cpfast=1: most copies by their address tables", fast > 200);
+        printf("gsimage_test: cpfast: %u of 400 copies by their address tables\n", fast);
+        kh1_gsmem_cpfast = 1;
+    }
+
     if (fails) { printf("gsimage_test: %d of %d failed\n", fails, checks); return 1; }
     printf("gsimage_test: PASS (%d checks)\n", checks);
     return 0;

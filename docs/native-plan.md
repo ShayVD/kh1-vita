@@ -4193,6 +4193,91 @@ textures (`w_qwords_p2ref`, ~200 ms: block binding bookkeeping, in order with th
 (~60-170 ms), the 2D GIF's register traffic and the recording and submit (~1.2-1.3 s). The freed core then holds only
 the sound.
 
+### GS memory, natively: the profile corrected, the local copies (2026-11-12, `feat/gs-native`, config.txt `cpfast=`, host `KH1_HOST_CPFAST`)
+
+**The worker's op profile was wrong past 11 functions.** gsqueue.c keeps the worker's time by op function in
+`KH1_GSQ_OPS` slots, and the last slot takes every op beyond them under the name of the first op that landed there.
+With 12 slots that name was `w_qwords_p2ref` in every log since stage 6, so the "PATH2 object textures, ~200 ms" of
+stage 7's tables was the sum of everything after the eleventh op (`w_bdraw`, `w_native_dir`, `w_path1`, `w_qwords_ref`,
+`w_kick`, `w_qwords_p2ref` itself...). Now 32 slots and 1,400-character log lines (`gs worker ops:`, `recording ops:`).
+Vita3K's Traverse Town log of 0.2.30 (tt_vita, frames 3,000-7,000; Vita3K's times are not the Vita's, the counts are)
+lists `w_qwords_p2ref` at 68 ops and ~2 ms a window; the rest bucket's real members are `w_bdraw` (renderer B's draw
+hand-off), `w_native_dir`, `w_qwords*`, `w_path1` and the per-send ops. PATH2's object textures are therefore **not**
+one of the GS side's large items, and the stage-7 list of "what still blocks gsworker=0" overstated them.
+
+**Where the worker's time is in the user's 0.2.0 run** (build/hw/user-run-0.2.0 in the main checkout: ~950 s of play,
+mostly Destiny Islands (world 1), 475 watchdog windows; op addresses named with the 0.2.0 ELF, which the log's
+`image: code 81001000+` offsets by 0x1000; ms a 2 s window averaged over the run):
+
+| | ms a window |
+|---|---|
+| GS worker's CPU (threads line); its busy time | 923; 1,524 (of it 541 the frame op waiting for the GPU thread) |
+| `w_block` | 319 |
+| of it by sender: renderer B's uploads (`func_0015ff78`) / texanim's local copies (`func_001019c8`) / the 2D GIF (`func_00237018`) | 155 / 86 (peaks 200+) / 55 |
+| the 12th slot ("`w_qwords_p2ref`", really the rest) | 318 |
+| `w_load_gen`, `w_block_ref`, `w_ppp`, `w_qwords`, `w_load_big` | 68, 63, 60, 25, 22 |
+| the frame op's copies for the GPU thread | 62 |
+| inside the ops: texsrc's bindings / blocks stored from a source when read / CLUT loads / texture lookups | 59 / 79 / 100 / 163 |
+
+The texanim copies stood out per op: ~50 a window, each 2-4 ms (212 ms in a 108-block window): a copy of a texture
+animation's frame into the texture's place (TRXDIR 2), a pixel at a time through `kh1_gsmem_addr` twice,
+`kh1_gsmem_read_pixel`'s waiting-block check and `put_at`.
+
+**cpfast** (gsmem.c `cp_fast`): a local->local copy whose source and destination rectangles share no GS block is done
+from both rectangles' address tables (`addr_rect`, the swizzle once a block, as the uploads' `trx_addrs`): every source
+block and every destination block still waiting (kept blocks, texsrc bindings) copied in once, under the same reader
+counts, then the pixels moved through `put_at` (CT32 / Z32 to the same format: `wr32` straight). With no block in both
+rectangles no store can reach a pixel still to be read, so TRXPOS.DIR's order cannot change the result; overlapping
+copies (and rectangles past 2,048 or over 128 K pixels) keep the old loop. The watchdog's `lzcopy=` line now also gives
+`cpfast=N: C local copies (P K pixels), F by their address tables, T ms`. `cpfast=0` is the old loop.
+
+**Checked**:
+- tests/host/gsimage_test.c: 400 random copies over a region filled in four layouts, in ten PSMs (CT32, CT24, CT16,
+  CT16S, T8, T4, T8H, T4HL, T4HH, Z32), the same and mixed formats, every TRXPOS.DIR, overlapping or not: with cpfast 0
+  and 1 every one of the 16,384 blocks holds the same bytes and the textures' stamps and content versions are the
+  same; 356 of the 400 took the tables. Removing the overlap test fails it (and lzcopy's overlapping case). The lzcopy
+  cases (copies out of and into waiting blocks) pass with cpfast on. tests/host/gsfast_test.c passes.
+- Host (en.iso, the gxmcheck binary in the Vita's order: `KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1
+  KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2 KH1_HOST_GSQ_CHECK=250`), the
+  di_start.txt route to frame 30,000 (title, New Game, the Dive's rooms; its room 5 from frame 28,123 is the first
+  scene of any host route with texanim's copies), `KH1_HOST_CPFAST=1` against `0`: **all 120 GS digests (state and
+  memory) identical**, 9 of them after the copies start; 836 local copies (5.1 M pixels), all 836 by their address
+  tables with cpfast=1. No other host route has a local copy (the Dive's dive_en, Traverse Town's shop_en and the
+  other sessions' routes all count 0; the build/mc0 saves are End of the World and Agrabah).
+- Picture hashes (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, same order): identical to frame 1,800 (14 checkpoints,
+  before the copies); the run to 30,000 is in progress (build/gsn/runs/gx-c*.log).
+- Vita3K: not a check here. Its `shot=` dumps are blank (the same bytes at every frame), and with `distart=1` or
+  `pad=tt_vita.txt` an 8,000-frame run is still on the title menu (window screenshots), so no copy is made.
+- **Vita: not run.** The Vita wedged (boots stopped at a disc read) and Vita runs were put on hold before any of this
+  session's runs reached it. To run (VPK 0.2.30, `hw_run.sh`, alternated): `tt_vita.txt frames=7000` and
+  `distart=1 frames=12000` with `cpfast=1` / `0`, then `gsworker=0` / `1`; the watchdog's `lzcopy=` line gives the
+  copies' ms, the `gs worker ops:` line now names every op.
+
+**What still keeps GS memory alive** (after this change; ms a window from the 0.2.0 run above unless said):
+1. **Texture lookups' validation** (~163 ms, on the worker): the texture cache knows a texture is unchanged by GS
+   memory's page stamps, content versions and block signatures, so every texture the GS path or a native draw binds
+   is checked against the model. Retiring it means keying textures by their source (the game's buffer, texsrc's
+   bindings) instead of by GS addresses.
+2. **Renderer B's uploads** (`func_0015ff78`, ~155 ms of `w_block`: tags and A+D registers per upload, texsrc's binding
+   ~59 ms, blocks stored from a source when read ~79 ms). Already bound to their source, not stored; what is left is
+   per-upload GS bookkeeping (BITBLTBUF / TRXPOS / TRXREG, the binding, the CLUT load). The native draw could take the
+   texture from the model's buffer directly, but the blocks' state must stay right for any later GS reader of those
+   addresses (the next renderer B draw's CLUT load reads them), so this needs the native draw and the CLUT loads moved
+   together.
+3. **CLUT loads** (~100 ms): the palettes are read from GS memory (clutsrc keeps those whose blocks wait in one source).
+4. **Local->local copies** (texanim, ~1 a frame per animated texture): cheaper with cpfast, still a CPU copy in GS
+   memory, because the destination is an ordinary texture the cache decodes. A GPU copy would need the destination
+   texture to be a GPU-side texture the cache hands out without decoding.
+5. **Targets read as textures and the frame copy** (the frame op's copies ~62 ms; `pal readback`, `target upload` on the
+   GPU thread): the GS-path draws that read a target go through the stored frame; the GPU thread's uploads into
+   CPU-written targets (the slot capture's ~61,700 blocks a window) come from GS memory or a source (pendsrc).
+6. **The font in the Z buffer's top byte** (T8H / T4HL / T4HH reads of a Z32 page) and **partial or unaligned uploads**
+   (not whole blocks, so no binding): stored as before.
+7. **The 2D GIF** (`func_00237018`, ~55 ms, up to ~210 ms in a busy window): register traffic and GS-path primitives;
+   GS state rather than GS memory, but it runs in the worker's order.
+
+Not on the list any more: PATH2's object textures (`w_qwords_p2ref`), a few ms a window once named correctly.
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is

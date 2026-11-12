@@ -1829,9 +1829,16 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_pipes_texcheck, kh1_pipes_tc_n - cn0, kh1_pipes_tc_bad - cb0);
                         { /* stage 7: local copies with only their own waiting blocks copied in (gsmem.c, lzcopy=) */
                             static u32 lzc0;
-                            vlog("kh1-vita: lzcopy=%d: %u local copies with only their own blocks copied in\n", kh1_gsmem_lzcopy,
-                                 kh1_gsmem_lzcopy_n - lzc0);
+                            static u32 cpn0, cpp0, cpf0, cpu0;
+                            vlog("kh1-vita: lzcopy=%d: %u local copies with only their own blocks copied in; cpfast=%d: %u local "
+                                 "copies (%u K pixels), %u by their address tables, %u ms\n", kh1_gsmem_lzcopy,
+                                 kh1_gsmem_lzcopy_n - lzc0, kh1_gsmem_cpfast, kh1_gsmem_cp_n - cpn0,
+                                 (kh1_gsmem_cp_px - cpp0) >> 10, kh1_gsmem_cp_fast - cpf0, (kh1_gsmem_cp_us - cpu0) / 1000);
                             lzc0 = kh1_gsmem_lzcopy_n;
+                            cpn0 = kh1_gsmem_cp_n;
+                            cpp0 = kh1_gsmem_cp_px;
+                            cpf0 = kh1_gsmem_cp_fast;
+                            cpu0 = kh1_gsmem_cp_us;
                         }
                         { /* 2026-11-10 (stage 4): uploads bound to their source (gsmem.c texsrc), check mode */
                             extern u32 kh1_pipes_tsc_n, kh1_pipes_tsc_bad, kh1_dma_img_src_qw, kh1_dma_img_src_us;
@@ -2070,7 +2077,7 @@ static int watchdog(SceSize args, void *argp) {
             }
             if (kh1_recq_on) { /* 2026-11-03: that recording by op function (1 op in 8 timed, as the gs worker ops) */
                 u32 fn[KH1_GSQ_OPS], us[KH1_GSQ_OPS], nn[KH1_GSQ_OPS];
-                char ob[400];
+                char ob[1400];
                 int i, k = kh1_recq_ops_take(fn, us, nn), o = 0;
                 for (i = 0; i < k && o < (int)sizeof ob - 40; i++)
                     if (us[i] >= 1000) o += snprintf(ob + o, sizeof ob - o, " %08x %u ms (%u),", fn[i], us[i] / 1000, nn[i]);
@@ -2157,7 +2164,7 @@ static int watchdog(SceSize args, void *argp) {
             }
             if (kh1_gsq_on) { /* session 147b: the worker's busy time by op function (addresses: out/vita/kh1.elf) */
                 u32 fn[KH1_GSQ_OPS], us[KH1_GSQ_OPS], nn[KH1_GSQ_OPS];
-                char ob[400];
+                char ob[1400];
                 int i, k = kh1_gsq_ops_take(fn, us, nn), o = 0;
                 for (i = 0; i < k && o < (int)sizeof ob - 40; i++)
                     if (us[i] >= 1000) o += snprintf(ob + o, sizeof ob - o, " %08x %u ms (%u),", fn[i], us[i] / 1000, nn[i]);
@@ -2607,6 +2614,7 @@ static void config_key(char *line, char *v, void *user) {
         kh1_pipes_natbjoin = atoi(v);
     }
     else if (strcmp(line, "lzcopy") == 0) kh1_gsmem_lzcopy = atoi(v); /* stage 7 (gsmem.c) */
+    else if (strcmp(line, "cpfast") == 0) kh1_gsmem_cpfast = atoi(v); /* gs-native (gsmem.c) */
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */

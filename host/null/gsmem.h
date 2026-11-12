@@ -102,6 +102,8 @@ extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
  * the copies that left others waiting */
 extern int kh1_gsmem_lzcopy;
 extern u32 kh1_gsmem_lzcopy_n;
+extern int kh1_gsmem_cpfast; /* gs-native: config cpfast=, host KH1_HOST_CPFAST (gsmem.c) */
+extern u32 kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cp_us;
 void kh1_gsmem_lz_off(void);
 /* 2026-11-10 (docs/native-plan.md "Stage 4: textures from the source"): config texsrc=, host KH1_HOST_TEXSRC.  1: a whole
  * IMAGE packet of whole blocks given by reference from the game's own memory (renderer B's texture streams) is bound to
