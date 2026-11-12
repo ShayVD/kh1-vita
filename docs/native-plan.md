@@ -3943,7 +3943,8 @@ slots are kept, put back and compared now (the check modes only).
   Traverse Town from 8,200 to 9,600 are still going (the shared VM runs ~15 containers).
 - Vita3K time (indicative only): Traverse Town's header sends summed over the run 1,014 -> 723 ms, the program sends
   907 -> 881 ms; the Dive's 226 -> 207 and 248 -> 294 ms. The M3's dynarec moves these by as much from run to run.
-- **Vita hardware: not run.** This session's hardware runs (hw_run.sh, which uploads the eboot) were refused: the user
+- **Vita hardware:** measured since, in "Stage 6 closed" below (VPK 0.3.11: ~25-34 ms a window).
+- (2026-11-11) This session's hardware runs (hw_run.sh, which uploads the eboot) were refused: the user
   installs VPKs. The before / after for the user: VPK 0.1.41, `natbsend=0` / `1` alternated, shop_vita.txt to 10,100
   and dive_en.txt to 11,600, the watchdog's `renderer B's VIF1 sends` (header / program ms), `walk phases` and the game
   thread. Expected: most of the ~40 ms a Traverse Town window that the two sends take outside their VU1 runs.
@@ -3961,6 +3962,104 @@ slots are kept, put back and compared now (the check modes only).
   already going in runs; the large part natcall gained for renderer B (the cached runs' unpacks owed, the payloads
   straight into the pool, one hand-off a draw) is vu1_draw.h's hit path for P0 / P4, ggdrn's. So the next step is the
   Vita's numbers with p2ref (the `walk senders` line's dmapool sender), then decide.
+
+
+### Stage 6 closed: P13 on the Destiny Islands' beach, natbsend / natonepin on the Vita (2026-11-12, `feat/stage6-p13`, VPK 0.3.11)
+
+The brief: the user's 0.3.0 run (`build/hw/user-run-0.3.0/kh1.log`) on the beach (world 1 room 3 from frame 8,781)
+logged `6,028 P13 runs handed back to the program` a cutscene window and ~23,000 a play window, with the game thread
+pinned at ~1.9 s of every 2 s and `vu1 programs: P13 301 ms (23,264 runs)`. Find the rule that hands them back and make
+them native, without touching ggdrn's maths.
+
+**Nothing on the beach goes back to the program; the counter counted cache hits.** `kh1_vu1_nd13_fail` is counted in
+vu1.c's `start_run` when a P13 run leaves `nd13_built` 0, and a natvb13 cache hit returns from `nd_13` without setting
+it (natone's chain path even counts its hits there on purpose, "as start_run counts a hit"). In the user's windows the
+"handed back" figure is the natvb13 hits plus a few hundred runs entered at another address than the draw entry (pc
+!= 6: P13's set-up runs, ~5 instruction pairs each). P13 executed ~9 K instruction pairs over 23,264 runs a window. The
+log line now says `P13 runs not parsed (cache hits included)`, and a new line splits the real hand-backs by reason.
+
+**Where P13's time goes.** New counters (vu1_draw.h `nd13_learn` / `nd_13`, counters only; vu1.c's sampled time split
+into parses and hits) on the Vita (VPK 0.3.11, the beach by the new `goto=` route below, 160 windows):
+
+| beach window (Vita, 0.3.11) | P13 cache hits | runs parsed | `nd_13` time (hits + parses) | of it the parses |
+|---|---|---|---|---|
+| cutscene | 5,800-6,200 | 56-60 | 55-83 ms | 1-8 ms |
+| play, heaviest | 13,000-19,400 | 700-890 | 196-293 ms | 52-88 ms |
+
+So ~70 % of P13's game-thread time is the cache hits themselves (~10-12 us a hit: natone's or natcall's packet path,
+the payload from the entry, the hand-off) and ~30 % the runs that are parsed every frame.
+
+**Why those runs are parsed every frame: a vertex of 5 bones.** Every parsed run that natvb13=2 declined, on the
+host and on the Vita, was declined by the bone count: the runs' most bones a vertex is 5 (host: 1,772 runs in the Dive
+to 6,000, 27,516 on the beach; Vita: all of them, every window; none had 6-8, none failed on the stream, index or
+matrix-source rules). natvb13=2's GPU forms take at most 4 (form 1: 2 bones, form 2: 4; nd13_core's "all bones" walk
+returns 0 for `nb > 4`). A temporary probe on the host beach (frames 2,836-4,000) found ~3 such vertices in a run of
+~30, each with **5 distinct matrices** (no duplicate bone to merge) and a fifth weight that is not negligible (a third
+below 0.01, most above 0.05): no exact rewrite fits form 2. The fix is a 5-bone GPU form, which is in vu1_draw.h's
+`nd13_core`, natdraw.c's entries and shadergen.c, ggdrn's: proposed below, not applied.
+
+**`natp13w=1` on the beach** (the parse on the GS worker, off since 0.0.18): a Vita run is queued behind other
+sessions' runs; its result goes here.
+
+**natbsend and natonepin on the Vita** (PR #54's switches, never measured on hardware). VPK 0.3.11, one run each way,
+`renderer=native fps=1`; means of every 2 s window (ms):
+
+| route, run | windows | game thread | B header | B program | B mesh | natone (tests + runs + hand-off) |
+|---|---|---|---|---|---|---|
+| beach (di3_vita + goto, 2,900-12,000), defaults | 160 | 1,183 | 13.3 | 21.7 | 217 | 100 |
+| beach, `natbsend=0` | 161 | 1,195 | 27.7 | 32.8 | 210 | 100 |
+| beach, `natonepin=0` | 162 | 1,204 | 12.8 | 21.4 | 241 | 135 |
+| beach heavy windows (game > 1.5 s), defaults / `natbsend=0` / `natonepin=0` | 59 / 59 / 63 | 1,849 / 1,859 / 1,842 | 22.6 / 46.1 / 21.0 | 36.2 / 56.8 / 36.0 | 360 / 346 / 388 | 167 / 164 / 217 |
+| shop_vita (Agrabah's storage, Traverse Town from 7,820; 3,000-10,100), defaults | 96 | 1,011 | 16.3 | 24.1 | 172 | 79 |
+| shop_vita, `natbsend=0` | 95 | 1,034 | 36.5 | 37.8 | 169 | 76 |
+| shop_vita, `natonepin=0` | 95 | 1,041 | 16.2 | 23.9 | 192 | 103 |
+
+natbsend saves ~25 ms a window on the beach (~44 in its heavy windows) and ~34 in the shop_vita route, the two sends'
+cost outside their VU1 runs, as stage 6's write-up expected; natonepin ~25-35 ms of natone's tests (~50 in the beach's
+heavy windows: 93 of 825 kept chains hashed a window instead of 770). The game thread moves by about as much where it
+is not pinned (1,011 -> 1,034 / 1,041 ms); in windows pinned at ~1.85 s the time saved goes to more frames. Both stay
+on by default.
+
+**Renderer A's object chains: not worth a native path.** Their sender (dmapool.c `func_00106b98`, the `walk senders`
+line; each Vita run loads the code at its own base, so subtract the log's `image: code` base and add 0x81000000 for
+`addr2line`) took 48.7 ms a shop_vita window (22.0 VU1) and 21.8 a beach window (8.9 VU1): 13-27 ms of walk outside
+VU1, of a 1.0-1.2 s game thread. A natcall-shaped path would leave out the VIF reader over a batch's few codes (the
+data already goes in runs, p2ref passes the textures by reference): ~5-10 ms a window, for a new parse-and-check path.
+Not done; dma-walk's estimate (~1 % of the game thread) holds.
+
+**New: a measuring route into any room.** `goto=W,R,E` (Vita config.txt; host `KH1_HOST_GOTO=W,R,E`; platform/room.h)
+calls the game's own room change (roomload.c `func_00112b48(W, R, area, E)`, the area from `func_00111660`) once the
+player has stood 120 frames in the field. tests/host/pads/di3_vita.txt loads the card's newest save (the user's 01, the
+Seaside Shack: world 1 room 1) and `goto=1,3,10` then opens the beach the user measured: Vita frame 2,840, the room's
+opening event, play from ~6,900 to the event that moves to world 2 at ~10,500. On the host, shop_en.txt with mc0's
+save and `KH1_HOST_GOTO=1,3,10` reaches the same room (frame 2,836) from Agrabah.
+
+**Checked.** No rendering path changed: the counters, the time split, the log's wording and `goto=` (off by default)
+are all this branch adds to the game's run. Host (kh1-gxmcheck, trace 2, VITALIKE, natvb13=2): the Dive to 6,000 and
+the beach route to 7,000 ran clean, the counters as above. Vita: the runs above (0.3.11), each ending at `frames=`,
+the user's 0.3.0 put back after each series.
+
+**What is left of stage 6, and it is ggdrn's.**
+1. **P13's 5-bone runs on the GPU** (the beach's 52-88 ms a play window; the Dive's ~240 runs a window). Precisely:
+   - vu1_draw.h `nd13_core`: the "all bones" walk (`all`) to accept 5 bones (`if (!nb || nb > 8 || (all && nb > 4))` ->
+     `nb > 5`), with `KH1_NAT_ALLB_VQ` 5 -> 6 (a fifth position) and the fifth matrix index stored somewhere: the
+     indices are below `KH1_NAT_MATS` (32) plus the entry's home, so five 6-bit fields fit qword 0's fourth word in place
+     of four bytes, or a sixth qword's w. `nd13_learn`: `x->maxb > (sk ? 4u : 1u)` -> 5, form 3 for `maxb == 5`;
+     `nd13_allb` / `nd13_clip_check` with the new stride.
+   - natdraw.c: a form 3 `KH1GpuVertSk5` (form 2's 88 bytes plus `pos5`, 16, and `mi5`, 1: ~108 with padding) in
+     `put_sk_all`, `sk_size`, `kh1_natvb_learn13sk` (`fm` 1-3) and `kh1_natvb_check13sk`.
+   - vertex.h: `KH1_VERT_SKIN5` variants (7 more, `KH1_VERT_VARIANTS` 42 -> 49), `KH1_VTX_ATTRS` 11 -> 13 (the Vita
+     allows 16); vitagl.c / gxm.c strides (`kh1_vertex_stride`); shadergen.c: `mi5` / `pos5` inputs and the bone loop to
+     4 extra bones; tests/host/gxm_mock.c's parameter list.
+   - Or natvb13=3's single-form idea at 5 bones: every cached run in form 3 (one vertex size, joins across a model).
+   Expected: the beach's ~800 parses a play window become hits (the parse ~80 us each with its summed vertices; a hit
+   ~10 us), ~50-70 ms a play window off the game thread, and the GPU thread's CPU-summed payloads become cached draws.
+2. **The hit path itself** (~200 ms a beach play window at ~15,000 hits): the payload's matrix copies
+   (`kh1_natvb_payload`) and the records' stubs are natdraw.c's; P13's per-packet path through natcall (hits that natone
+   does not take) and the slots' 64-byte copies in `nd13_hit` are vu1_draw.h's. The Vita's sampled split above is the
+   baseline; a qemu-arm profile of the host beach does not resemble the Vita's (VU0 effects dominate it), so it needs the
+   Vita's own timing.
+3. nd_23's z-plane rule (dma-walk's "For ggdrn"), and natgrid's clock reads, unchanged.
 
 
 ### Stage 7: the GS worker retired
