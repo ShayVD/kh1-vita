@@ -2010,11 +2010,35 @@ const void *kh1_vita_gxm_target(u32 rt, u32 *w, u32 *h, u32 *stride) {
  * (4 bytes a pixel) or CT24 (3) layout, the GPU done with every scene first.
  * The pixel a GS word lands on is pend_write's (the uploads'), times the
  * target's scale, so a store loaded back puts the same pixels where they were.
- * 1 when read; 0 (dst untouched) when the target holds no drawn pixels */
-int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, u8 *dst) {
+ * 1 when read; 0 (dst untouched) when the target holds no drawn pixels.
+ * Wide screen (2026-11-11, vita-build.md "Wide screen"): vw is the target's
+ * view width in GS pixels when its last pass had the view's margin (cmdbuf.c
+ * tsw; 0 none) and gw its GS width (SBW x 64).  Its texel 0 is then the view's
+ * left edge, not canvas 0: a store of the whole GS width (the fade's and the
+ * room change's held frame, capture.c / screen.c, 512 x 384; the menu's
+ * half-size capture, 256 x 192) gets the whole view squeezed into its w
+ * columns (each the box average of the texels it covers), which the
+ * full-screen packets draw back stretched to the view (cmdbuf.c's KH1Cmd.sk);
+ * a narrower store reads the canvas's pixels (texel x + the margin) */
+static u32 store_box(const Target *t, u32 ty, f32 a, f32 b) {
+    const u32 *row = (const u32 *)t->mem + ty * t->stride;
+    f32 acc[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, wsum = 0.0f;
+    u32 x = (u32)a, k, g;
+    for (; (f32)x < b && x < t->w; x++) {
+        f32 lo = (f32)x > a ? (f32)x : a, hi = (f32)(x + 1) < b ? (f32)(x + 1) : b, wt = hi - lo;
+        if (wt <= 0.0f) continue;
+        g = row[x];
+        for (k = 0; k < 4; k++) acc[k] += wt * (f32)(g >> k * 8 & 0xFF);
+        wsum += wt;
+    }
+    if (wsum <= 0.0f) return 0;
+    for (g = 0, k = 0; k < 4; k++) g |= (u32)(acc[k] / wsum + 0.5f) << k * 8;
+    return g;
+}
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
     Target *t;
     u32 i, j, n = psm == KH1_PSMCT24 ? 3 : 4;
-    f32 sc;
+    f32 sc, ox = 0.0f, kx = 0.0f;
     if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
         return 0;
     kh1_vgl_lock();
@@ -2027,12 +2051,19 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, u8 *dst) {
         pend_flush(t);
     finish_at(2);
     sc = t->sc > 0.0f ? t->sc : 1.0f;
+    if (gw && vw > (f32)gw) {
+        if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
+        else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
+    }
     for (j = 0; j < h; j++) {
         u32 ty = (u32)((y + j) * sc);
         for (i = 0; i < w; i++) {
-            u32 tx = (u32)((x + i) * sc), g = 0, v, k;
-            if (tx < t->w && ty < t->h)
+            u32 tx = (u32)(((f32)(x + i) + ox) * sc), g = 0, v, k;
+            if (kx > 0.0f) {
+                if (ty < t->h) g = store_box(t, ty, (f32)i * kx, (f32)(i + 1) * kx);
+            } else if (tx < t->w && ty < t->h) {
                 g = ((const u32 *)t->mem)[ty * t->stride + tx];
+            }
             v = (g & 0xFFFFFF) | kh1_blend_load_alpha(g >> 24) << 24;
             for (k = 0; k < n; k++)
                 *dst++ = (u8)(v >> k * 8);

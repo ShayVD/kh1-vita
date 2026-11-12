@@ -699,7 +699,21 @@ static void vu1_line(void) {
            "%u programs loaded, %u runaway, %u unknown", frames, v.runs, v.insns, v.cycles, v.kicks, v.kick_qw,
            v.unpacks, v.fill, v.mpg, v.runaway, v.unknown);
     if (v.tr_runs || v.tr_checked) printf(", %u translated, %u checked (%u differ)", v.tr_runs, v.tr_checked, v.tr_differ);
+    if (v.in_runs)
+        printf(", %u interpreted (%u pairs; %u no translated program, %u an entry with no C, %u after a lost JR; first "
+               "micro %08x %08x from %03x)", v.in_runs, v.in_pairs, v.in_noprog, v.in_noentry, v.in_lost, v.in_first[0],
+               v.in_first[1], v.in_first[2]);
     if (hi || lo) printf(" (first %08x %08x at %03x)", hi, lo, pc);
+    { /* 2026-11-11 (vu1-rest): the Gummi programs' native draws (vu1_draw.h nd_gum) since the last line */
+        static u32 g0, gf0, g30, g3b0[4];
+        u32 i, b = 0;
+        for (i = 0; i < 4; i++) b += kh1_vu1_nd_gum3_back[i] - g3b0[i];
+        if (kh1_vu1_nd_gum != g0 || kh1_vu1_nd_gum_fail != gf0 || kh1_vu1_nd_gum3 != g30 || b)
+            printf(", gummi native: C0 / C1 %u (%u back), C3 %u (%u back)", kh1_vu1_nd_gum - g0, kh1_vu1_nd_gum_fail - gf0,
+                   kh1_vu1_nd_gum3 - g30, b);
+        g0 = kh1_vu1_nd_gum, gf0 = kh1_vu1_nd_gum_fail, g30 = kh1_vu1_nd_gum3;
+        for (i = 0; i < 4; i++) g3b0[i] = kh1_vu1_nd_gum3_back[i];
+    }
     printf("\n");
 }
 

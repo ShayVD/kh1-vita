@@ -114,6 +114,10 @@ typedef struct {
     u8 samples;        /* 1 + the KH1CmdRec.tgt index it samples, 0 none */
     u8 wtex;           /* wide screen: the target it samples has the view's margin, so it is sampled its whole width
                         * (its s taken over that width, KH1CmdRec.tsw) */
+    f32 sk;            /* wide screen (2026-11-11): the factor its vertices' s (and the shader's region on u) are taken
+                        * by, 0 none: 2^TW / tsw with wtex; with a full-screen packet's u stretch (KH1CmdRec.ustr) over
+                        * a texture that is not a target with the margin (the held frame loaded back from main memory,
+                        * 512 wide), 8192 / ustr: the stretch undone, so the texture's own width spans the view */
     u8 hasv;           /* its vertices were given (not a count-only primitive) */
     u8 kind;           /* session 127: KH1_CMD_* (the fields above are a draw's) */
     s16 tslot, pslot;  /* a draw's texture cache entry and palette slot (-1 none) */
@@ -218,6 +222,8 @@ typedef struct {
     KH1CmdCount frame, total;
     f32 tsw[KH1_CMD_TARGETS];   /* wide screen: each target's last pass's width (unscaled) when it had the view's margin
                                  * (target.h's ox), else 0 */
+    s32 ustr;                   /* wide screen (2026-11-11): a full-screen packet's u stretch in force (the view's width in
+                                 * canvas sixteenths, fullscreen.h KH1_FS_U), 0 none (kh1_cmd_ustretch) */
 } KH1CmdRec;
 
 /* a recorder over two rings' memory (KH1_RING_FRAMES x vslot / uslot bytes, 32-byte aligned) */
@@ -319,6 +325,9 @@ extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's in
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
 /* a transfer or CLUT load, not recorded (batch.h's break only) */
 void kh1_cmd_break(KH1CmdRec *r);
+/* wide screen (2026-11-11): the full-screen u stretch in force for the draws that follow (KH1CmdRec.ustr; the view's
+ * width in canvas sixteenths, 0 none); a change breaks the batch */
+void kh1_cmd_ustretch(KH1CmdRec *r, s32 w);
 /* session 127: TRXDIR dir (0 an upload, 2 a copy) with BITBLTBUF, TRXPOS and TRXREG: an UPLOAD or COPY command
  * (and the break) */
 void kh1_cmd_upload(KH1CmdRec *r, u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi);

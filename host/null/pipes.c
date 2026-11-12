@@ -410,6 +410,7 @@ const KH1CmdRec *kh1_pipes_recorder(void) {
  * them are the recorder's (last_d, last_p above) */
 static KH1DrawRegs last_r;
 static u32 last_scissor[2];
+static s32 last_ustr; /* 2026-11-11: the full-screen u stretch the last state op carried (kh1_gs_ustretch_of) */
 static int have_last;
 /* session 150: kh1_gs_gen and PRIM at the last compare: unchanged, the registers are last_r's again (most kicks) */
 static u32 last_gen, last_prim;
@@ -449,6 +450,7 @@ static void r_state(const u32 *a, const u32 *d, u32 nqw) {
     d += (nqw - STATE_QW) * 4;
     w = d + sizeof rec_r / 4;
     memcpy(&rec_r, d, sizeof rec_r);
+    kh1_cmd_ustretch(rec, (s32)w[4]); /* 2026-11-11: a full-screen packet's u stretch (cmdbuf.c KH1Cmd.sk) */
     kh1_drawstate_of(&rec_r, &last_d);
     kh1_target_of(rec_r.frame_lo, rec_r.frame_hi, rec_r.zbuf_lo, rec_r.zbuf_hi, rec_r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale,
                   &last_p);
@@ -574,7 +576,7 @@ static void prim_state(u32 prim) {
     r.texa_hi = gs->texa.hi;
     /* session 127: the transfers break the batch from gsmem.c's hooks (kh1_cmd_upload, kh1_cmd_clut) */
     if (!have_last || memcmp(&r, &last_r, sizeof r) || c->scissor.lo != last_scissor[0] ||
-        c->scissor.hi != last_scissor[1]) {
+        c->scissor.hi != last_scissor[1] || kh1_gs_ustretch_of() != last_ustr) {
         u32 w[STATE_QW * 4], k = sizeof r / 4;
         memcpy(w, &r, sizeof r);
         w[k] = c->scissor.lo;
@@ -582,6 +584,8 @@ static void prim_state(u32 prim) {
         w[k + 2] = c->xyoffset.lo;
         w[k + 3] = c->xyoffset.hi;
         for (k += 4; k < STATE_QW * 4; k++) w[k] = 0;
+        last_ustr = kh1_gs_ustretch_of();
+        w[sizeof r / 4 + 4] = (u32)last_ustr; /* (2026-11-11, wide screen: 0 without a full-screen u stretch) */
         nat_flush(); /* a joined native op first (2026-10-31) */
         kh1_recq_put(r_state, 0, 0, w, STATE_QW);
         last_r = r;

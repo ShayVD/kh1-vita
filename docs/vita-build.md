@@ -173,6 +173,54 @@ left edge and the HP / MP gauge at the right; `KH1_HOST_GXM_PPM` writes the whol
 5). **Not checked**: a real Vita or Vita3K; the pause menu's blur and the depth blur under the GPU path (no run
 reached them); a target sampled with a shader REGION_CLAMP under the wide view (the clamp's texels are still TW's).
 
+### After 0.2.0: the gauges' corner and the held frame (2026-11-11)
+
+The user's 0.2.0 run (`wide=1 renderer=native`) showed two faults: the HP / MP gauge not in the bottom-right
+corner, and sometimes the right side of the picture stretched or smeared.
+
+**The gauges stayed at their 4:3 place.** On the host's GPU stand-in (`KH1_HOST_WIDE=1`, shop_en.txt from the
+memory card, Agrabah's storage room at frame 3,199) the command menu sits 16 pixels from the view's left edge
+but Sora's gauge ends at texel ~586 of 678: canvas 503 plus the 82.8 margin, i.e. not moved; the party's gauges
+neither. The anchor code (host/null/dmawalk.c `hud_send`) keys each send by the environment sent before it, and
+any send that is neither an anchored environment nor the staging buffer resets the shift to 0. Before each gauge
+gauge.nostrict.c's `func_0023d698` loads the gauge's TIM2 (timload.c `func_00249a48`), which ends with a packet of
+its own on the stack holding only TEXFLUSH: that send dropped the gauges' shift before their staging sends. Now a
+TEXFLUSH-only send (`hud_texflush`) keeps the shift in force. The face in each gauge (`func_00242c08`) is a send
+of its own too, from a scratch buffer right after the gauge's staging send (its TIM2 to 0x3A00 / 0x3C00, then one
+sprite with TEX0_1 0x20078005A1313A00): such a send right after a staging send keeps the shift (`hud_face`); the
+shop's faces (`func_00242ef8`, the same TEX0) follow no staging send and stay where they are. Pictures:
+[before](img/wide-hud-before.png), [after](img/wide-hud-after.png). tests/host/gsregs_test.c checks both rules
+(they fail on the old dmawalk.c). The anchor table itself (5.3.1) was right.
+
+**The held frame.** Before every room change (and the fade, the save's load, the field menu's background) the
+game stores the 3D target to main memory (capture.c `func_00109d98` / `func_0010a058`, screen.c `func_001e1480`:
+512 x 384 from 0x1A00; the menu's half-size capture `func_0010a3e8`: 256 x 192 from 0x3600), loads it back into
+the Z area (`func_00109cd0` / `func_00109f88`) and draws it with the full-screen packets "stored frame",
+"stored frame back" and the cross-fades, whose u fullscreen.h stretches to the view (0 .. 678). The user's log has
+such a 512 x 384 store before each of its room changes. Two faults under the wide view:
+
+- the Vita's store hook (0.0.72, main.c `gs_store` / vitagl.c `kh1_vita_gxm_store`) read target texels 0 .. 511,
+  which are the view's left 512 columns (texel 0 is the view's left edge, not canvas 0): the stored frame was the
+  picture cut and moved;
+- the frame loaded back is 512 texels wide in GS memory (an upload: cmdbuf.c samples GS memory, not the target),
+  but its u was stretched to 678 for a target's width, so the sampler clamped at 512 and smeared the right sixth.
+
+Now a store of a wide target's whole GS width (x 0, w = SBW x 64) stores the whole view squeezed into its columns
+(each the box average of the target texels it covers, at any `rscale`); a narrower store (the menu gradient's two
+pixels) reads the canvas's pixels (texel x + the margin). The recorder learns when a full-screen packet's u
+stretch is in force (gsregs.c `kh1_gs_ustretch_of`, carried in the state op by pipes.c, cmdbuf.c `kh1_cmd_ustretch`)
+and, for a draw whose texture is not a target with the margin, divides s by the stretch (`KH1Cmd.sk` = 8192 /
+the view's width; `wtex`'s 2^TW / tsw is the same field now): the 512 squeezed texels span the view again. A
+shader REGION_CLAMP / REGION_REPEAT on u is scaled with s (`sk_region`; a MAXU past TW, the lens grid's, is the
+target's edge). The host cannot show the held frame (its GS model has no 3D and its store reads the model),
+so that half needs the Vita: VPK 0.2.10's hardware run (tests/host/pads/tt_vita.txt, `shot=` over the save's
+load) did not get past frame 4, as no run on the test Vita did that night (vu1-rest's 0.2.50 and dma-walk's
+0.2.20 stopped at the same read, amusic/se000.dat): **not checked on hardware yet**.
+
+`wide=0` is unchanged by construction: the anchors, the stretch and the store's view width are all 0 there, the
+state op's new word is 0 as before. Checked with gxmcheck's hashes (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`,
+dive_en.txt to 3,000 frames, no `KH1_HOST_WIDE`): all 24 hashes (the display and 3D targets at 12 frames) equal to main's.
+
 ## The mod menu (2026-10-31)
 
 A tap in the middle of the front touch screen (the middle third each way, let go within 0.6 s) pauses the game and
@@ -547,7 +595,8 @@ abstract pipeline state (pending VF writes, the flag FIFO, Q / P and their laten
 the branch delay and the E bit), with pending writes nothing reads before they land dropped, dead
 values forgotten, the MAC flag computed only by the FMACs whose flag a later FMAND / FMEQ / FMOR reads,
 and JR targets taken from BAL links and `IADDIU r, vi00, addr` constants. 20 of the 22 programs
-translate (P9 and P21 jump outside themselves and stay on the interpreter). At MSCAL micro memory is
+translate (P9 and P21 jump outside themselves and stay on the interpreter; 2026-11-11: all 22 translate,
+native-plan.md "VU1: the last programs"). At MSCAL micro memory is
 matched against each program's words (cached until the next MPG), so a program the chains change is
 never run as C. `vu1tr=` (`KH1_HOST_VU1TR` on the host): 0 the interpreter, 1 the C (default), 2 both,
 each run compared register for register and memory for memory (`tr_check`): 0 differences over ~800K

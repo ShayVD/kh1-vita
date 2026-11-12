@@ -220,6 +220,38 @@ int main(void) {
                   n == 1 && d[0].draws == 1 && d[0].x0 == (16 << 4) + sh && d[0].x1 == (116 << 4) + sh &&
                   d[0].y0 == 260 << 4 && d[0].y1 == 280 << 4);
         }
+        /* 2026-11-11: a send of only TEXFLUSH between a part's environment and its staging send (the gauges' TIM2
+         * loads, timload.c) keeps the part's shift, and so does the gauges' face picture (an END packet writing TEX0_1
+         * 0x20078005A1313A00, then a sprite) right after a staging send; that face after another send does not */
+        q(25, 0x70000002, 0, 0, 0);
+        q(26, 0x8001, 0x10000000, 0xE, 0);
+        q(27, 0, 0, 0x3F, 0);
+        q(30, 0x70000005, 0, 0, 0);
+        q(31, 4 | 1 << 15, 1 << 28, 0xE, 0);
+        q(32, 0xA1313A00, 0x20078005, 6, 0);
+        q(33, 6, 0, 0, 0);
+        q(34, 0x7000 + (200 << 4), 0x7400 + (260 << 4), 5, 0);
+        q(35, 0x7000 + (240 << 4), 0x7400 + (280 << 4), 5, 0);
+        for (k = 0; k < 2; k++) {
+            kh1_gs_reset();
+            kh1_dma_hud_anchors(tab, 2, A(40), 24 * 16, 1325);
+            CHECK("anchor: environment walk", kh1_dma_walk(2, 0x104, A(20), where) == 0);
+            CHECK("anchor: texflush walk", kh1_dma_walk(2, 0x104, A(25), where) == 0);
+            if (k == 0) {
+                CHECK("anchor: staging walk", kh1_dma_walk(2, 0x104, A(40), where) == 0);
+                n = kh1_gs_draws(d, 8);
+                CHECK("anchor: a texture flush keeps the shift",
+                      n == 1 && d[0].x0 == (16 << 4) + 1325 && d[0].x1 == (116 << 4) + 1325);
+            }
+            CHECK("anchor: face walk", kh1_dma_walk(2, 0x104, A(30), where) == 0);
+            n = kh1_gs_draws(d, 8);
+            if (k == 0)
+                CHECK("anchor: the face after a staging send keeps it",
+                      n >= 1 && d[n - 1].x0 == (200 << 4) + 1325 && d[n - 1].x1 == (240 << 4) + 1325);
+            else
+                CHECK("anchor: a face after no staging send", n >= 1 && d[n - 1].x0 == 200 << 4 && d[n - 1].x1 == 240 << 4);
+        }
+        kh1_dma_hud_anchors(tab, 0, 0, 0, 0);
         /* X's 16 bits only: a shift left of XYOFFSET is a negative extent, Y stays */
         kh1_gs_reset();
         kh1_gs_write(0x18, 0x7000, 0x7400);
