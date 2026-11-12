@@ -24,6 +24,7 @@ extern s32 D_002BC130;     /* the room */
 extern s32 D_002BCDA8;     /* the entrance */
 
 s32 kh1_room_last[5]; /* kind, world, room, area, entrance */
+const char *kh1_room_goto; /* 2026-11-12: the Vita's config.txt goto= (kh1_room_warp_poll) */
 int kh1_room_warp_done;
 u32 kh1_room_changes;
 
@@ -97,6 +98,33 @@ void kh1_room_warp_poll(void) {
         e0 = D_002BCDA8;
         PlatRoomChange(3, w0, r0, -1, e0);
     }
+    { /* 2026-11-12 (stage7-texsrc): goto (host KH1_HOST_GOTO, the Vita's config.txt goto=) ENTRANCE@FRAME: once,
+       * from that frame with a player on the field, the current world's entrance is asked for as a door would (a
+       * loaded save's room to another of its world's: the Destiny Islands cutscene of 0.3.0's slowdown) */
+        static int goto_e = -2;
+        static unsigned long goto_f;
+        if (goto_e == -2) {
+            const char *p = kh1_room_goto;
+#ifndef KH1_VITA
+            if (!p) p = getenv("KH1_HOST_GOTO");
+#endif
+            goto_e = -1;
+            if (p && *p) {
+                goto_e = 0;
+                while (*p >= '0' && *p <= '9') goto_e = goto_e * 10 + (*p++ - '0');
+                goto_f = 0;
+                if (*p == '@')
+                    for (p++; *p >= '0' && *p <= '9'; p++) goto_f = goto_f * 10 + (unsigned long)(*p - '0');
+            }
+        }
+        if (goto_e >= 0 && kh1_host_frame() >= goto_f && D_002E26A0[0]) {
+            printf("kh1-host: goto: world %d entrance %d asked for at frame %lu\n", (int)D_002BC128, goto_e,
+                   kh1_host_frame());
+            PlatRoomChange(2, D_002BC128, -1, -1, goto_e);
+            func_00112bb8(goto_e);
+            goto_e = -1;
+        }
+    }
 #ifndef KH1_VITA
     static int env = -1;
     if (env < 0) {
@@ -112,29 +140,6 @@ void kh1_room_warp_poll(void) {
             } else
                 printf("kh1-host: KH1_HOST_WARP=%s: not a save image\n", p);
             if (f) fclose(f);
-        }
-    }
-    { /* 2026-11-12 (stage7-texsrc): KH1_HOST_GOTO=ENTRANCE@FRAME: once, from that frame with a player on the field,
-       * the current world's entrance is asked for as a door would (a loaded save's room to another of its world's) */
-        static int goto_e = -2;
-        static unsigned long goto_f;
-        if (goto_e == -2) {
-            const char *p = getenv("KH1_HOST_GOTO");
-            goto_e = -1;
-            if (p && *p) {
-                goto_e = 0;
-                while (*p >= '0' && *p <= '9') goto_e = goto_e * 10 + (*p++ - '0');
-                goto_f = 0;
-                if (*p == '@')
-                    for (p++; *p >= '0' && *p <= '9'; p++) goto_f = goto_f * 10 + (unsigned long)(*p - '0');
-            }
-        }
-        if (goto_e >= 0 && kh1_host_frame() >= goto_f && D_002E26A0[0]) {
-            printf("kh1-host: KH1_HOST_GOTO: world %d entrance %d asked for at frame %lu\n", (int)D_002BC128, goto_e,
-                   kh1_host_frame());
-            PlatRoomChange(2, D_002BC128, -1, -1, goto_e);
-            func_00112bb8(goto_e);
-            goto_e = -1;
         }
     }
 #endif

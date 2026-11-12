@@ -326,7 +326,13 @@
  *                             gets their bytes only when something reads it, the texture cache decodes them from the
  *                             source (gsmem.c texsrc); 2: check mode, stored as before and every texture a binding
  *                             answers compared with GS memory's decode (slow)
- *       snapsrc=0             stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
+ *       texkey=0              2026-11-12 (stage 7): a texture lookup's stamp hint, then its layout's stamp scan, then
+ *                             (texsrc=1) every slot scanned for the source's entry (as before); 1, the default: a
+ *                             texture that is exactly one live binding is looked up by its source key after the hint,
+ *                             by an index of the keys (texcache.c), no scan
+ *       goto=E@F              2026-11-12 (measurement runs): once, from frame F with a player on the field, entrance E of
+ *                             the current world asked for as a door would (host/null/room.c; host KH1_HOST_GOTO)
+ *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
  *                             source first (as before 0.0.98); 1, the default: such blocks (bound this frame or the
  *                             one before) stay waiting, the copy notes their source and its readers decode them when
  *                             they reach them (gsmem.c kh1_gsmem_snap_take); 2: check mode, stored as before, each
@@ -2584,6 +2590,12 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
+    else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME, host/null/room.c's room jump (measurement runs) */
+        extern const char *kh1_room_goto;
+        static char g[32];
+        snprintf(g, sizeof g, "%s", v);
+        kh1_room_goto = g;
+    }
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
