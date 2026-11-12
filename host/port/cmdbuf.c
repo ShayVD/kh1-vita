@@ -147,6 +147,21 @@ static u32 sampled(KH1CmdRec *r, const KH1DrawState *d, u8 *wtex) {
     return 0;
 }
 
+/* wide screen (2026-11-11): the shader's region on u (kh1_shader_uniforms' u_r.xy, u_c.z) in the units of s taken by
+ * sk.  REGION_CLAMP's bounds are TW's texels over 2^TW: times sk.  A MAXU past TW (sampler.c's past: the lens grid's
+ * 676 over the view-wide copy) is the target's edge.  REGION_REPEAT's period and fix the same way */
+static void sk_region(const KH1DrawState *d, f32 sk, f32 *fu) {
+    const KH1SamplerAxis *a = &d->sampler.u;
+    if (a->shader == KH1_SHADER_CLAMP) {
+        fu[8] *= sk;
+        fu[9] = a->past ? 1.0f : fu[9] * sk;
+    } else if (a->shader == KH1_SHADER_TAPS) {
+        fu[8] /= sk;
+        fu[9] *= sk;
+        fu[14] *= sk;
+    }
+}
+
 static void new_cmd(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d, const KH1RenderPass *rp) {
     KH1Cmd *c;
     u8 *u, wtex;
@@ -179,10 +194,17 @@ static void new_cmd(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d, c
     r->pass[c->pass].ncmd = r->ncmd - r->pass[c->pass].cmd0;
     r->pass[c->pass].ndraw++;
     u = (u8 *)kh1_ring_alloc(&r->uring, KH1_RING_UNIFORM_SLOT, KH1_RING_UNIFORM_SLOT);
+    if (smp && wtex) {
+        u32 lw = d->tex0_lo >> 26 & 15;
+        c->sk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[smp - 1];
+    } else if (r->ustr > 0 && d->pipe[0].shader.tex) {
+        c->sk = 8192.0f / (f32)r->ustr;
+    }
     if (u) { /* session 127: what the generated shaders read (shadergen.h: u_a, u_b, u_r, u_c) */
         f32 fu[16];
         memset(u, 0, KH1_RING_UNIFORM_SLOT);
         kh1_shader_uniforms(d, fu);
+        if (c->sk != 0.0f) sk_region(d, c->sk, fu);
         memcpy(u, fu, sizeof fu < KH1_RING_UNIFORM_SLOT ? sizeof fu : KH1_RING_UNIFORM_SLOT);
         c->uoff = (u32)(u - (r->uring.base + r->uring.cur * r->uring.slot));
     } else {
@@ -338,10 +360,10 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     }
     if (c->samples && c->samples - 1 == p->tgt) p->feedback = 1;
     /* 2026-11-02: a cached native draw (kh1_cmd_native_vb, a command of its own) reads natvb's memory, unless the wide
-     * view's s must be scaled (wtex): then its triangles are copied into the ring as an uncached run's */
+     * view's s must be scaled (sk): then its triangles are copied into the ring as an uncached run's */
     if (src == KH1_BEV_NEW && r->in_xj && !c->prims) { /* 2026-11-09 (natbjoin): a chain's joined indices, as vb_join's */
         const u32 vs = sk_stride(r->in_skin);
-        if (!c->wtex && r->in_xoff) { /* 0.0.68 (natbjk): the chain's indices kept in natjc's memory */
+        if (c->sk == 0.0f && r->in_xoff) { /* 0.0.68 (natbjk): the chain's indices kept in natjc's memory */
             c->xv = v;
             c->xi = 0;
             c->xi32 = 2;
@@ -351,7 +373,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             c->prims = 1;
             return;
         }
-        if (!c->wtex) {
+        if (c->sk == 0.0f) {
             u32 *o = (u32 *)kh1_ring_alloc(&r->vring, n * 4u, (u32)sizeof(KH1GpuVert));
             c->xv = v;
             c->xi = 0;
@@ -371,8 +393,8 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         if (!at) {
             c->lost = 1;
         } else {
-            u32 lw = d->tex0_lo >> 26 & 15, i;
-            f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
+            u32 i;
+            f32 kk = c->sk;
             for (i = 0; i < n; i++) {
                 u8 *o = at + i * vs;
                 f32 *sp = (f32 *)(void *)(o + (vs == (u32)sizeof(KH1GpuVert) ? 12 : 16));
@@ -388,7 +410,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     }
     if (src == KH1_BEV_NEW && r->in_xi && !c->prims) {
         const u32 vs = sk_stride(r->in_skin); /* (2026-11-07: a GPU-skinned entry's vertices are bigger) */
-        if (!c->wtex) {
+        if (c->sk == 0.0f) {
             c->xv = v;
             c->xi = r->in_xi;
             c->hasv = 1;
@@ -401,8 +423,8 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         if (!at) {
             c->lost = 1;
         } else {
-            u32 lw = d->tex0_lo >> 26 & 15, i;
-            f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
+            u32 i;
+            f32 kk = c->sk;
             for (i = 0; i < n; i++) { /* (s is at 16 in a skinned vertex, 12 in KH1GpuVert) */
                 u8 *o = at + i * vs;
                 f32 *sp = (f32 *)(void *)(o + (r->in_skin == 0 || r->in_skin >= 3 ? 12 : 16)); /* (KH1GpuVertLit, map: 12) */
@@ -441,10 +463,10 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             }
             kh1_cmd_fill_prims++;
         }
-        if (v && c->wtex && stride == (u32)sizeof(KH1GpuVert)) { /* wide screen: s (over TW's 2^n texels) over the target's whole width, the same texels: a
+        if (v && c->sk != 0.0f && stride == (u32)sizeof(KH1GpuVert)) { /* wide screen: s (over TW's 2^n texels) over the target's whole width, the same texels: a
                              * full-screen pass's u, stretched to the view, runs past 512 (the frame copy's 0 .. 678) */
-            u32 lw = d->tex0_lo >> 26 & 15, i;
-            f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
+            u32 i;
+            f32 kk = c->sk;
             for (i = 0; i < n; i++) ((KH1GpuVert *)at)[i].s *= kk;
         }
         if (!c->prims) c->hasv = v != 0;
@@ -509,9 +531,8 @@ int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, 
             }
             kh1_cmd_fill_prims++;
         }
-    if (c->wtex) {
-        u32 lw = d->tex0_lo >> 26 & 15;
-        f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
+    if (c->sk != 0.0f) {
+        f32 kk = c->sk;
         for (i = 0; i < n; i++) ((KH1GpuVert *)(void *)o)[i].s *= kk;
     }
     c->nv += n;
@@ -644,9 +665,8 @@ static int nat_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p,
     } else {
         KH1GpuVert *o = (KH1GpuVert *)(void *)at;
         for (i = 0; i < n; i++) o[i].pad[0] = (u8)(o[i].pad[0] + off);
-        if (c->wtex) { /* prim()'s wide-screen s, as the command's first run had it */
-            u32 lw = d->tex0_lo >> 26 & 15;
-            f32 kk = (f32)(1u << (lw > 10 ? 10 : lw)) / r->tsw[c->samples - 1];
+        if (c->sk != 0.0f) { /* prim()'s wide-screen s, as the command's first run had it */
+            f32 kk = c->sk;
             for (i = 0; i < n; i++) o[i].s *= kk;
         }
     }
@@ -752,7 +772,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         return 0;
     }
     c = &r->cmd[r->cur];
-    if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->wtex || c->pass + 1 != r->npass || !all ||
+    if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f || c->pass + 1 != r->npass || !all ||
         c->xi32 == 2) { /* (0.0.55: a kept list's draw is never added to) */
         kh1_cmd_natvb_nojoin[0]++;
         return 0;
@@ -1529,6 +1549,11 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
 }
 
 void kh1_cmd_break(KH1CmdRec *r) { kh1_batch_break(&r->b); }
+void kh1_cmd_ustretch(KH1CmdRec *r, s32 w) {
+    if (w == r->ustr) return;
+    kh1_batch_break(&r->b);
+    r->ustr = w;
+}
 
 /* session 127: a transfer command at the end of the list (0 when the table is full) */
 static KH1Cmd *xfer_cmd(KH1CmdRec *r, u32 kind) {

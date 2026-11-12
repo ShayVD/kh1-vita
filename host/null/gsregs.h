@@ -84,6 +84,9 @@ void kh1_gs_xshift(s32 sixteenths);
  * and with KH1_FS_U each UV u 0 .. 512 texels to 0 .. w / 16 (sixteenths of canvas pixels; what = 0 is
  * none, kh1_gs_reset's) */
 void kh1_gs_xstretch(s32 x0, s32 w, u32 what);
+/* 2026-11-11: the u stretch in force (KH1_FS_U's w, sixteenths), 0 none: the GPU recorder undoes it for a texture that
+ * is not a target with the view's margin (host/null/pipes.c, cmdbuf.c KH1Cmd.sk); a change moves kh1_gs_gen */
+s32 kh1_gs_ustretch_of(void);
 /* session 93: the view the scissor rule reads (KH1GsDraw.vx0 / vx1), in canvas sixteenths: x0 0,
  * w 8192 (kh1_gs_reset's) is the PS2's 4:3 and turns the rule off */
 void kh1_gs_view(s32 x0, s32 w);
