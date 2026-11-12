@@ -1169,6 +1169,7 @@ static const KH1HudAnchor *hud_tab;
 static int hud_n;
 static u32 hud_via, hud_via_n;
 static s32 hud_margin, hud_env_shift;
+static int hud_follow; /* 2026-11-11: the send before was a moved part's staging send (a face picture may follow) */
 
 void kh1_dma_hud_anchors(const KH1HudAnchor *tab, int n, u32 via, u32 via_n, s32 margin) {
     hud_tab = tab;
@@ -1177,6 +1178,7 @@ void kh1_dma_hud_anchors(const KH1HudAnchor *tab, int n, u32 via, u32 via_n, s32
     hud_via_n = via_n;
     hud_margin = margin;
     hud_env_shift = 0;
+    hud_follow = 0;
     gs_xshift(0);
 }
 
@@ -1193,8 +1195,42 @@ void kh1_dma_fullscreen(const KH1FullScreen *tab, int n, s32 x0, s32 w) {
     gs_xstretch(0, 0, 0);
 }
 
+/* 2026-11-11 (vita-build.md "Wide screen"): the gauges' face picture (gauge.nostrict.c func_00242c08, after each
+ * gauge's staging send) is a send of its own from a scratch buffer: the face's TIM2 uploaded to 0x3A00 / its CLUT to
+ * 0x3C00 (gifpkt.c func_0011fbb0's CNT and REF tags), then one sprite in an END tag whose A+D writes TEX0_1
+ * 0x20078005A1313A00.  It belongs to the part before it and keeps its shift (the face stayed at its 4:3 place, and
+ * the next gauge's staging sends lost theirs).  The shop's faces (func_00242ef8, the same TEX0) follow no staging send */
+static int hud_face(u32 tadr) {
+    const u32 *q = (const u32 *)(unsigned long)tadr;
+    u32 t, k;
+    for (t = 0; q && t < 8; t++) {
+        u32 qwc = q[0] & 0xFFFF, id = q[0] >> 28 & 7;
+        const u32 *d = q + 4;
+        if (id == 3 || id == 4) { /* REF / REFS: the image elsewhere, the next tag after this one */
+            q = d;
+            continue;
+        }
+        if (id != 1 && id != 7) return 0; /* (CNT and END only: the next tag follows the data) */
+        for (k = 0; k < qwc && k < 32; k++, d += 4)
+            if (d[0] == 0xA1313A00u && d[1] == 0x20078005u && (d[2] & 0xFF) == 6) return 1;
+        if (id == 7) return 0;
+        q = d;
+    }
+    return 0;
+}
+
+/* 2026-11-11: a send that only flushes the texture cache (timload.c func_00249a48's after a TIM2 upload, func_002499f0:
+ * gspkt.c func_00237018's END tag of 2 qwords, a GIF tag NLOOP 1 A+D, TEXFLUSH) draws nothing and changes no
+ * environment.  The gauges load their pictures so (gauge.nostrict.c func_0023d698) between their environment and
+ * their staging sends, which then lost the gauges' shift: under the wide view every gauge stayed at its 4:3 place */
+static int hud_texflush(u32 tadr) {
+    const u32 *q = (const u32 *)(unsigned long)tadr;
+    return q && q[0] == 0x70000002u && q[4] == 0x8001u && q[5] == 0x10000000u && q[6] == 14 && (q[10] & 0xFF) == 0x3F;
+}
+
 /* a send starts at tadr: a listed full-screen packet is stretched (session 93); a staging send keeps
- * the shift of the environment sent before it (as tools/host/gsstate.py keys its extent), any other
+ * the shift of the environment sent before it (as tools/host/gsstate.py keys its extent), and so do a
+ * texture flush (hud_texflush) and a gauge's face picture right after a staging send (hud_face); any other
  * send is that environment */
 static void hud_send(u32 tadr) {
     int i;
@@ -1210,8 +1246,19 @@ static void hud_send(u32 tadr) {
     if (!hud_n) return;
     if (tadr - hud_via < hud_via_n) {
         gs_xshift(hud_env_shift);
+        hud_follow = hud_env_shift != 0;
         return;
     }
+    if (hud_texflush(tadr)) { /* (nothing drawn: the shift and hud_follow stay) */
+        gs_xshift(hud_env_shift);
+        return;
+    }
+    if (hud_follow && hud_face(tadr)) { /* the gauge's face: its shift, and the next gauge's staging sends keep it */
+        gs_xshift(hud_env_shift);
+        hud_follow = 0;
+        return;
+    }
+    hud_follow = 0;
     hud_env_shift = 0;
     for (i = 0; i < hud_n; i++)
         if ((u32)(unsigned long)hud_tab[i].env == tadr) {

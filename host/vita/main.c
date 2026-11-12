@@ -648,17 +648,20 @@ static void put_frame(void) {
  * frame's recording so far as a frame op that shows nothing, waits for the GS worker, the recording and the GPU
  * thread, and reads the target's pixels back (vitagl.c kh1_vita_gxm_store).  Only CT32 / CT24 stores whose first
  * page is a target's and whose width is its width: the lens flare's Z reads and the rest keep the model's bytes */
-int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, u8 *dst);
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst);
 const KH1CmdRec *kh1_pipes_recorder(void);
 static u32 store_n, store_us, store_pos, store_split;
 static volatile int store_ok;
-/* the read as a job on the GPU frame's thread, where the frame's GPU work runs (a: target | psm << 8, x | y << 16,
- * w | h << 16, dst) */
+/* the read as a job on the GPU frame's thread, where the frame's GPU work runs (a: target | psm << 8 | the target's GS
+ * width << 16, x | y << 16, w | h << 16, dst); wide screen: the target's view width is the recorder's (cmdbuf.c tsw, 0
+ * none), synced before the job is put */
 static void w_store(const u32 *a, const u32 *d, u32 n) {
+    u32 ti = a[0] & 0xFF;
+    f32 vw = ti < KH1_CMD_TARGETS ? kh1_pipes_recorder()->tsw[ti] : 0.0f;
     (void)d;
     (void)n;
-    store_ok = kh1_vita_gxm_store(a[0] & 0xFF, a[0] >> 8, a[1] & 0xFFFF, a[1] >> 16, a[2] & 0xFFFF, a[2] >> 16,
-                                  (u8 *)(unsigned long)a[3]);
+    store_ok = kh1_vita_gxm_store(ti, a[0] >> 8 & 0xFF, a[1] & 0xFFFF, a[1] >> 16, a[2] & 0xFFFF, a[2] >> 16, vw,
+                                  a[0] >> 16, (u8 *)(unsigned long)a[3]);
 }
 static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst) {
     const KH1CmdRec *r;
@@ -684,7 +687,7 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
     for (i = 0; i < r->ntgt; i++)
         if ((r->tgt[i] >> 8 & 0xFFF) == page && (r->tgt[i] >> 20 & 63) == sbw) break;
     if (i == r->ntgt) return;
-    a[0] = i | psm << 8;
+    a[0] = i | psm << 8 | sbw * 64 << 16; /* (the GS width: wide screen, vitagl.c) */
     a[1] = sx | sy << 16;
     a[2] = w | h << 16;
     a[3] = (u32)(unsigned long)dst;

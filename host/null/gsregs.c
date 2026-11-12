@@ -68,10 +68,14 @@ void kh1_gs_reset(void) {
 void kh1_gs_xshift(s32 sixteenths) { gs_xshift = sixteenths; }
 
 void kh1_gs_xstretch(s32 x0, s32 w, u32 what) {
+    s32 u0 = kh1_gs_ustretch_of();
     gs_sx0 = x0;
     gs_sw = what ? w : 0;
     gs_swhat = what;
+    if (kh1_gs_ustretch_of() != u0) kh1_gs_gen++; /* (the recorder's state op carries it: pipes.c prim_state) */
 }
+
+s32 kh1_gs_ustretch_of(void) { return gs_sw && gs_swhat & KH1_FS_U ? gs_sw : 0; }
 
 void kh1_gs_view(s32 x0, s32 w) {
     if (x0 != gs_vx0 || w != gs_vw) view_moved = 1;
