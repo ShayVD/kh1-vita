@@ -223,6 +223,10 @@ typedef struct {
     u32 tr_runs;     /* runs of a translated program (out/gen/vu1_tr.c) */
     u32 tr_checked;  /* with kh1_vu1_tr 2: runs both ways */
     u32 tr_differ;   /* and of those, the ones whose results differ */
+    /* 2026-11-11 (vu1-rest): the runs the interpreter ran, and why: micro memory no translated program's, a
+     * translated program's entry with no C (tr_N's default), or a translated run that lost its way and finished there */
+    u32 in_runs, in_pairs, in_noprog, in_noentry, in_lost;
+    u32 in_first[3]; /* the first such run since the last call: micro memory's first pair (lower, upper) and its pc */
 } KH1Vu1Stats;
 
 /* a microsecond clock (the Vita's): then kh1_vu1_us counts the time in programs (MSCAL to the end), and

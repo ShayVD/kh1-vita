@@ -1194,6 +1194,14 @@ static int watchdog(SceSize args, void *argp) {
                 for (i = 0; i < KH1_VU1_PROGS; i++)
                     if (kh1_vu1_prog_stats(i, &num, &us, &runs, &pairs)) { p_us[i] = us; p_runs[i] = runs; p_pairs[i] = pairs; }
             }
+            { /* 2026-11-11 (vu1-rest): the runs the VU1 interpreter still ran this window, and why */
+                KH1Vu1Stats v;
+                kh1_vu1_stats(&v);
+                if (v.runs)
+                    vlog("kh1-vita: vu1 runs: %u, %u as C, %u interpreted (%u pairs; %u no translated program, %u an entry "
+                         "with no C, %u after a lost JR; first micro %08x %08x from %03x)\n", v.runs, v.tr_runs, v.in_runs,
+                         v.in_pairs, v.in_noprog, v.in_noentry, v.in_lost, v.in_first[0], v.in_first[1], v.in_first[2]);
+            }
             { /* 0.0.29 (dmawalk.c grid_of): the map grid's chains, what the native grid would take over */
                 extern u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3],
                     kh1_grid_us[3];
