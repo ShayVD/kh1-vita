@@ -303,10 +303,10 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
     /* 2026-11-10 (stage 4, texsrc): the texels are a source's in main memory: the entry decoded from it, or a decode
      * from there (GS memory neither read nor its versions asked) */
     if (c->src && c->srcread && (src_view = (u32)c->src(lo, hi, skey)) != 0) {
-        /* 2026-11-12 (texkey): by the source key index, no scan (an entry it misses for a collision is found again by
-         * the decode's hash compare); texkey=0: every slot scanned, as stage 4 */
+        /* 2026-11-12 (texkey): by the source key index first; on its miss (a key another took the index's place of)
+         * every slot scanned as stage 4, and the entry found indexed again */
         s32 x = kh1_texcache_srckey ? sidx_find(c, skey, lo, hi) : -1;
-        u32 nj = x >= 0 ? 1 : kh1_texcache_srckey ? 0 : KH1_TEXCACHE_SLOTS;
+        u32 nj = x >= 0 ? 1 : KH1_TEXCACHE_SLOTS;
         for (j = 0; j < nj; j++) {
             s = &c->slot[i = x >= 0 ? (u32)x : (j + k0) & (KH1_TEXCACHE_SLOTS - 1)];
             if (c->klo[i] != lo || c->khi[i] != kh) continue;
@@ -318,6 +318,7 @@ static const u32 *texcache_get(KH1TexCache *c, u32 lo, u32 hi, u32 stamp, u32 ta
                 c->hash_hits++;
                 c->src_hits++;
                 c->last = (s32)(s - c->slot);
+                if (kh1_texcache_srckey && x < 0) c->sidx[sidx_of(skey, lo, hi)] = (u16)(c->last + 1);
                 TC_CHARGE(1);
                 return s->tex;
             }

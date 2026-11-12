@@ -137,9 +137,9 @@ static int source_keys(void) {
         CHECK(x && y && !memcmp(x,fresh,sizeof fresh) && !memcmp(y,fresh,sizeof fresh));
         if(!(i%127))CHECK(audit(&a) && audit(&b));
     }
-    CHECK(b.decodes<=a.decodes && b.srckey_hits && b.srckey_hits<=b.srckey_tries && !a.srckey_tries);
-    printf("texcache_index_test: texkey: %u lookups, decodes %u (texkey=0) / %u (1), %u of %u source-key tries answered\n",
-           b.draws,a.decodes,b.decodes,b.srckey_hits,b.srckey_tries);
+    CHECK(b.decodes<=a.decodes && b.src_decodes<=a.src_decodes && b.srckey_hits && b.srckey_hits<=b.srckey_tries && !a.srckey_tries);
+    printf("texcache_index_test: texkey: %u lookups, decodes %u / %u, from a source %u / %u (texkey=0 / 1), %u of %u source-key tries answered\n",
+           b.draws,a.decodes,b.decodes,a.src_decodes,b.src_decodes,b.srckey_hits,b.srckey_tries);
     kh1_texcache_free(&a);kh1_texcache_free(&b);kh1_texcache_srckey=1;return 0;
 }
 int main(void) {
