@@ -6,6 +6,7 @@ and the tools evaluated for this port.
 
 | Topic | Document |
 |---|---|
+| Second shared-cache control: 13.39 FPS with higher per-picture draw workload | [0.0.105 shared control, repeat 2](destiny-islands-shared-control-2-0.0.105.md) |
 | Second split-cache control repeats 13.51 FPS; second shared run pending | [0.0.105 split control, repeat 2](destiny-islands-split-control-2-0.0.105.md) |
 | First same-build cache-policy pair: 13.51 versus 13.44 FPS, repeats still required | [0.0.105 shared control and comparison](destiny-islands-shared-control-0.0.105.md) |
 | First split-cache hardware control: 13.5126 FPS, full map reuse and remaining chain pressure | [0.0.105 first control and staged shared-cache comparison](destiny-islands-first-control-0.0.105.md) |
