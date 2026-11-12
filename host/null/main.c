@@ -334,6 +334,8 @@ static void host_clock_report(void) {
             }
             printf("kh1-host: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
                    kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts);
+            printf("kh1-host: xjoin=%d: %u GS path primitives went on in the open draw across transfers, %u asked and not\n",
+                   kh1_cmd_xjoin, kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no);
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
                    kh1_dma_b_n[0], kh1_dma_b_us[0] / 1000, kh1_dma_b_vu[0] / 1000, kh1_dma_b_n[1], kh1_dma_b_us[1] / 1000,
@@ -403,7 +405,7 @@ static void host_clock_report(void) {
            kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
            kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad);
     if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c (since the last line) */
-        char t[1024];
+        char t[2048];
         kh1_cmd_drawstat_line(t);
         printf("kh1-host: %s\n", t);
     }
@@ -1232,6 +1234,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_PRIMBULK")) kh1_cmd_primbulk = atoi(getenv("KH1_HOST_PRIMBULK")); /* 0.0.96: cmdbuf.c primbulk */
+        if (getenv("KH1_HOST_XJOIN")) kh1_cmd_xjoin = atoi(getenv("KH1_HOST_XJOIN")); /* 2026-11-12: cmdbuf.c xjoin */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;
             kh1_pipes_natbjoin = atoi(getenv("KH1_HOST_NATBJOIN"));

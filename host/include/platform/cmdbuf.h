@@ -258,6 +258,11 @@ void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
 extern int kh1_cmd_primbulk;
 extern u32 kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts;
 int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p);
+/* 2026-11-12 (cmdbuf.c xjoin; config xjoin=, host KH1_HOST_XJOIN): 1 (the default) a GS path primitive whose batch opened
+ * only for transfers between goes on in the open draw command when nothing between writes or reads a target or fills the
+ * texture entry or palette slot it reads; 0 a command of its own, as before */
+extern int kh1_cmd_xjoin;
+extern u32 kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no;
 int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, u32 nper, u32 count);
 /* the native renderer (natdraw.h): a run's n GPU vertices (triangles; position, the matrix index in pad[0]) and its
  * nmat matrices (4 x 4 floats each, already folded with the screen mapping) as one draw command of its own (nothing
@@ -423,7 +428,7 @@ extern int kh1_cmd_drawstat;
 extern u32 kh1_ds_frames, kh1_ds_draws, kh1_ds_first, kh1_ds_why[KH1_DS_WHY_N], kh1_ds_between[KH1_DS_BTW_N];
 extern u32 kh1_ds_free, kh1_ds_sorted, kh1_ds_sorted_m, kh1_ds_nat, kh1_ds_nat_draws;
 void kh1_cmd_drawstats(const KH1CmdRec *r);
-/* the counts since the last call as one line ("drawstat=1: ..."), into b (at least 1024 bytes) */
+/* the counts since the last call as one line ("drawstat=1: ..."), into b (at least 2048 bytes) */
 void kh1_cmd_drawstat_line(char *b);
 #endif
 

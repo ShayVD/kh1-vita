@@ -91,6 +91,9 @@
  *       primbulk=0            0.0.96: the GS path's primitives go to the recorder one at a time (as before); 1, the
  *                             default: once the batcher only joins an op's primitives, the rest join the open draw in
  *                             bulk (cmdbuf.c primbulk: one ring copy, no key, signature or event a primitive)
+ *       xjoin=0               2026-11-12: a GS path primitive after a transfer opens a draw of its own (as before); 1, the
+ *                             default: it goes on in the open draw when nothing between writes or reads a target or fills
+ *                             what the draw reads (cmdbuf.c xjoin)
  *       texpcache=0           0.0.96: a texture's filter and wrap modes set at every bind (as before); 1, the default:
  *                             only when they differ from the ones last set on it (vitagl.c texp)
  *       unirows=0             0.0.96: vitaGL copies a native program's whole default uniform buffer (u_m[128], 2 KiB) at
@@ -1778,7 +1781,7 @@ static int watchdog(SceSize args, void *argp) {
                     { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
                         static u32 o0, h0, m0, s0, n0, r0, b0;
                         if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c */
-                            char t[1024];
+                            char t[2048];
                             kh1_cmd_drawstat_line(t);
                             vlog("kh1-vita: %s\n", t);
                         }
@@ -1849,6 +1852,13 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_primbulk_prims - pb0, kh1_cmd_primbulk_puts - pp0);
                         pb0 = kh1_cmd_primbulk_prims;
                         pp0 = kh1_cmd_primbulk_puts;
+                        {
+                            static u32 xh0, xn0;
+                            vlog("kh1-vita: xjoin=%d: %u GS path primitives went on in the open draw across transfers, "
+                                 "%u asked and not\n", kh1_cmd_xjoin, kh1_cmd_xjoin_hits - xh0, kh1_cmd_xjoin_no - xn0);
+                            xh0 = kh1_cmd_xjoin_hits;
+                            xn0 = kh1_cmd_xjoin_no;
+                        }
                         {
                             extern int kh1_vita_texpcache;
                             extern u32 kh1_vita_texp_set, kh1_vita_texp_kept;
@@ -2870,6 +2880,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
+    else if (strcmp(line, "xjoin") == 0) kh1_cmd_xjoin = atoi(v); /* 2026-11-12: cmdbuf.c xjoin */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */

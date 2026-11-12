@@ -24,6 +24,9 @@ int memcmp(const void *, const void *, __SIZE_TYPE__);
 int kh1_cmd_drawstat;
 u32 kh1_ds_frames, kh1_ds_draws, kh1_ds_first, kh1_ds_why[KH1_DS_WHY_N], kh1_ds_between[KH1_DS_BTW_N];
 u32 kh1_ds_free, kh1_ds_sorted, kh1_ds_sorted_m, kh1_ds_nat, kh1_ds_nat_draws;
+/* the last two reasons split: other by (GS path / native) x (nothing between / only CLUT bindings of the same slot / other
+ * commands); matrices by: the overlap identical, the two ranges fitting KH1_NAT_MATS side by side (re-homed), not */
+u32 kh1_ds_other[6], kh1_ds_mats[3];
 
 #define DS_SEG 1024u /* materials a segment holds at most (more: counted as their own draws) */
 typedef struct {
@@ -90,6 +93,26 @@ static void seg_add(const KH1CmdRec *r, s32 j) {
     seg[nseg].mats = m;
     nseg++;
 }
+static void sub_of(const KH1CmdRec *r, s32 ia, s32 ib, u32 why) {
+    const KH1Cmd *a = &r->cmd[ia], *b = &r->cmd[ib];
+    if (why == KH1_DS_OTHER) {
+        u32 btw = 0, j;
+        for (j = (u32)ia + 1; j < (u32)ib; j++) {
+            const KH1Cmd *x = &r->cmd[j];
+            u32 k = x->kind == KH1_CMD_CLUT && !x->x.src && !x->x.fill && x->x.slot == b->pslot ? 1 : 2;
+            if (k > btw) btw = k;
+        }
+        kh1_ds_other[(b->nmat ? 3 : 0) + btw]++;
+    } else if (why == KH1_DS_MATS) {
+        u32 la = a->nmat - a->mlo, lb = b->nmat - b->mlo, same = 0;
+        if (b->mlo >= a->mlo) {
+            u32 n = (a->nmat < b->nmat ? a->nmat : b->nmat) - b->mlo;
+            const u8 *ua = r->uring.base + r->uring.cur * r->uring.slot;
+            same = !memcmp(ua + a->moff + (b->mlo - a->mlo) * 64u, ua + b->moff, n * 64u) && b->nmat <= a->nmat;
+        }
+        kh1_ds_mats[same ? 0 : la + lb <= KH1_NAT_MATS ? 1 : 2]++;
+    }
+}
 static u32 why_of(const KH1Cmd *a, const KH1Cmd *b) {
     u32 i;
     if (kind_of(a) != kind_of(b)) return KH1_DS_KIND;
@@ -114,7 +137,7 @@ void kh1_cmd_drawstats(const KH1CmdRec *r) {
     kh1_ds_frames++;
 #ifdef KH1_HOST
     if (kh1_cmd_drawstat >= 2 && kh1_ds_frames % (u32)kh1_cmd_drawstat == 0) { /* (the host: a line every N frames) */
-        char t[1024];
+        char t[2048];
         kh1_cmd_drawstat_line(t);
         printf("kh1-host: %s\n", t);
     }
@@ -147,7 +170,9 @@ void kh1_cmd_drawstats(const KH1CmdRec *r) {
             if (prev < 0) kh1_ds_first++;
             else {
                 u32 b;
-                kh1_ds_why[why_of(&r->cmd[prev], c)]++;
+                u32 w = why_of(&r->cmd[prev], c);
+                kh1_ds_why[w]++;
+                sub_of(r, prev, (s32)j, w);
                 for (b = 0; b < KH1_DS_BTW_N; b++)
                     if (btw >> b & 1) kh1_ds_between[b]++;
             }
@@ -165,19 +190,26 @@ void kh1_cmd_drawstats(const KH1CmdRec *r) {
 }
 int sprintf(char *, const char *, ...);
 void kh1_cmd_drawstat_line(char *b) {
+    static u32 o0[6], q0[3];
     static u32 f0, d0, x0, w0[KH1_DS_WHY_N], b0[KH1_DS_BTW_N], fr0, s0, m0, n0, nd0;
     u32 i, fr = kh1_ds_frames - f0 ? kh1_ds_frames - f0 : 1;
     sprintf(b, "drawstat=%d: %u frames, %u draws (%u a frame; %u native draws of %u runs), %u first of a pass; apart by: "
                "kind %u, pipeline %u, texture %u, palette %u, sampler %u, uniforms %u, scissor %u, matrices %u, kept list %u, "
                "other %u; between: upload %u, copy %u, CLUT filled %u, read back %u, bound %u, texture decode %u; "
-               "reorderable %u, sorted %u (%u a frame), sorted with 32 matrices %u (%u a frame)",
+               "reorderable %u, sorted %u (%u a frame), sorted with 32 matrices %u (%u a frame); other: GS path %u / %u / %u, "
+               "native %u / %u / %u (nothing, same-slot CLUT bindings, other commands between); matrices: overlap identical "
+               "%u, fit side by side %u, not %u",
             kh1_cmd_drawstat, kh1_ds_frames - f0, kh1_ds_draws - d0, (kh1_ds_draws - d0) / fr, kh1_ds_nat_draws - nd0,
             kh1_ds_nat - n0, kh1_ds_first - x0, kh1_ds_why[0] - w0[0], kh1_ds_why[1] - w0[1], kh1_ds_why[2] - w0[2],
             kh1_ds_why[3] - w0[3], kh1_ds_why[4] - w0[4], kh1_ds_why[5] - w0[5], kh1_ds_why[6] - w0[6],
             kh1_ds_why[7] - w0[7], kh1_ds_why[8] - w0[8], kh1_ds_why[9] - w0[9], kh1_ds_between[0] - b0[0],
             kh1_ds_between[1] - b0[1], kh1_ds_between[2] - b0[2], kh1_ds_between[3] - b0[3], kh1_ds_between[4] - b0[4],
             kh1_ds_between[5] - b0[5], kh1_ds_free - fr0, kh1_ds_sorted - s0, (kh1_ds_sorted - s0) / fr,
-            kh1_ds_sorted_m - m0, (kh1_ds_sorted_m - m0) / fr);
+            kh1_ds_sorted_m - m0, (kh1_ds_sorted_m - m0) / fr, kh1_ds_other[0] - o0[0], kh1_ds_other[1] - o0[1],
+            kh1_ds_other[2] - o0[2], kh1_ds_other[3] - o0[3], kh1_ds_other[4] - o0[4], kh1_ds_other[5] - o0[5],
+            kh1_ds_mats[0] - q0[0], kh1_ds_mats[1] - q0[1], kh1_ds_mats[2] - q0[2]);
+    for (i = 0; i < 6; i++) o0[i] = kh1_ds_other[i];
+    for (i = 0; i < 3; i++) q0[i] = kh1_ds_mats[i];
     f0 = kh1_ds_frames;
     d0 = kh1_ds_draws;
     x0 = kh1_ds_first;

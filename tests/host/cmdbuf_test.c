@@ -289,6 +289,51 @@ static void held(void) {
     CHECK("held: then the first command is ready", kh1_cmd_ready(&r) == 1 && r.ncmd == 2);
 }
 
+/* 2026-11-12 (cmdbuf.c xjoin): a GS path primitive after transfers that touch nothing the open draw reads goes on in it */
+static void xjoin(void) {
+    static u8 vm[2][64 << 10] __attribute__((aligned(64))), um[2][16 << 10] __attribute__((aligned(64)));
+    static KH1CmdRec r;
+    KH1DrawRegs g;
+    KH1DrawState d;
+    KH1RenderPass p;
+    static const KH1Canvas c43 = { 1.0f, 0.0f, 0.0f, 0, 8192 };
+    KH1GpuVert v[6];
+    int save = kh1_cmd_xjoin, pass;
+    for (pass = 0; pass < 3; pass++) {
+        u32 tex0_lo, i, draws = 0;
+        kh1_cmd_init(&r, vm, sizeof vm[0], um, sizeof um[0]);
+        memset(&g, 0, sizeof g);
+        memset(v, 0, sizeof v);
+        g.prim = 0x116;
+        g.frame_lo = 0xD0 | 8 << 16;
+        g.zbuf_lo = 0x31000070;
+        g.zbuf_hi = 1;
+        g.tex0_lo = TBP | 1 << 14 | 6 << 26 | 2u << 30;
+        g.tex0_hi = 1 | 1 << 2;
+        g.clamp_lo = 5;
+        tex0_lo = g.tex0_lo;
+        kh1_drawstate_of(&g, &d);
+        kh1_target_of(g.frame_lo, 0, g.zbuf_lo, g.zbuf_hi, 0, 0 | 511u << 16, 383u << 16, 0x7000, 0x7000, &c43, 1.0f, &p);
+        kh1_cmd_xjoin = pass != 1;
+        kh1_cmd_texture(&r, tex0_lo, g.tex0_hi, 1, 1, 64);
+        kh1_cmd_prim(&r, &d, &p, v, 6, 0x111);
+        kh1_cmd_clut(&r, 0x13u << 20, 0x400u << 5, 3, 0);       /* a CLUT bound (another texture's) */
+        kh1_cmd_texture(&r, tex0_lo + 0x100, g.tex0_hi, 5, pass == 2 ? 0 : 1, 64); /* another entry decoded */
+        if (pass == 2) kh1_cmd_texture(&r, tex0_lo, g.tex0_hi, 1, 1, 64); /* the open draw's entry filled again */
+        kh1_cmd_texture(&r, tex0_lo, g.tex0_hi, 1, 0, 0);       /* back to the open draw's texture */
+        kh1_cmd_prim(&r, &d, &p, v, 6, 0x222);
+        for (i = 0; i < r.ncmd; i++) draws += r.cmd[i].kind == KH1_CMD_DRAW;
+        if (pass == 0)
+            CHECK("xjoin: the primitive after a CLUT binding and another entry's decode goes on in the open draw",
+                  draws == 1 && r.cmd[r.cur].prims == 2 && r.cmd[r.cur].nv == 12 && r.cur == 1);
+        else if (pass == 1)
+            CHECK("xjoin=0: a draw of its own", draws == 2);
+        else
+            CHECK("xjoin: not when the open draw's texture entry is filled between", draws == 2);
+    }
+    kh1_cmd_xjoin = save;
+}
+
 /* the bevel: a flat strip with ALPHA_1 changes, twice over one band, against the GS's order */
 static struct { KH1GpuVert v[3]; u32 alpha; } ref[64];
 static u32 nref;
@@ -1430,6 +1475,7 @@ int main(void) {
     columns(0);
     columns(1);
     held();
+    xjoin();
     bevel();
     passes();
     transfers();
