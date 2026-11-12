@@ -4147,7 +4147,21 @@ copies (and rectangles past 2,048 or over 128 K pixels) keep the old loop. The w
   and 1 every one of the 16,384 blocks holds the same bytes and the textures' stamps and content versions are the
   same; 356 of the 400 took the tables. Removing the overlap test fails it (and lzcopy's overlapping case). The lzcopy
   cases (copies out of and into waiting blocks) pass with cpfast on. tests/host/gsfast_test.c passes.
-HOSTCHECK_PLACEHOLDER
+- Host (en.iso, the gxmcheck binary in the Vita's order: `KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1
+  KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2 KH1_HOST_GSQ_CHECK=250`), the
+  di_start.txt route to frame 30,000 (title, New Game, the Dive's rooms; its room 5 from frame 28,123 is the first
+  scene of any host route with texanim's copies), `KH1_HOST_CPFAST=1` against `0`: **all 120 GS digests (state and
+  memory) identical**, 9 of them after the copies start; 836 local copies (5.1 M pixels), all 836 by their address
+  tables with cpfast=1. No other host route has a local copy (the Dive's dive_en, Traverse Town's shop_en and the
+  other sessions' routes all count 0; the build/mc0 saves are End of the World and Agrabah).
+- Picture hashes (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`, same order): identical to frame 1,800 (14 checkpoints,
+  before the copies); the run to 30,000 is in progress (build/gsn/runs/gx-c*.log).
+- Vita3K: not a check here. Its `shot=` dumps are blank (the same bytes at every frame), and with `distart=1` or
+  `pad=tt_vita.txt` an 8,000-frame run is still on the title menu (window screenshots), so no copy is made.
+- **Vita: not run.** The Vita wedged (boots stopped at a disc read) and Vita runs were put on hold before any of this
+  session's runs reached it. To run (VPK 0.2.30, `hw_run.sh`, alternated): `tt_vita.txt frames=7000` and
+  `distart=1 frames=12000` with `cpfast=1` / `0`, then `gsworker=0` / `1`; the watchdog's `lzcopy=` line gives the
+  copies' ms, the `gs worker ops:` line now names every op.
 
 **What still keeps GS memory alive** (after this change; ms a window from the 0.2.0 run above unless said):
 1. **Texture lookups' validation** (~163 ms, on the worker): the texture cache knows a texture is unchanged by GS
