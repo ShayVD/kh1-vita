@@ -356,6 +356,18 @@ void kh1_cmd_reset_frame(KH1CmdRec *r);
 void kh1_cmd_finish(KH1CmdRec *r);
 /* a pass as text: "3D target (1a00) depth main: 4 cmds, load LOAD store STORE (sampled) depth load ..." */
 const char *kh1_cmd_pass_str(const KH1CmdPass *p);
+/* 2026-11-12 (host/port/drawstat.c; config drawstat=1, host KH1_HOST_DRAWSTAT=1): why a frame's draws are not one draw,
+ * counted at its end (kh1_cmd_frame), and what reordering could give.  Opt-in */
+enum { KH1_DS_KIND, KH1_DS_PIPE, KH1_DS_TEX, KH1_DS_PAL, KH1_DS_SAMPLER, KH1_DS_UNI, KH1_DS_SCISSOR, KH1_DS_MATS, KH1_DS_KEPT,
+       KH1_DS_OTHER, KH1_DS_WHY_N };
+enum { KH1_DS_BTW_UPLOAD, KH1_DS_BTW_COPY, KH1_DS_BTW_CLUT_FILL, KH1_DS_BTW_CLUT_RB, KH1_DS_BTW_CLUT_BIND, KH1_DS_BTW_TEXTURE,
+       KH1_DS_BTW_N };
+extern int kh1_cmd_drawstat;
+extern u32 kh1_ds_frames, kh1_ds_draws, kh1_ds_first, kh1_ds_why[KH1_DS_WHY_N], kh1_ds_between[KH1_DS_BTW_N];
+extern u32 kh1_ds_free, kh1_ds_sorted, kh1_ds_sorted_m, kh1_ds_nat, kh1_ds_nat_draws;
+void kh1_cmd_drawstats(const KH1CmdRec *r);
+/* the counts since the last call as one line ("drawstat=1: ..."), into b (at least 1024 bytes) */
+void kh1_cmd_drawstat_line(char *b);
 #endif
 
 #endif

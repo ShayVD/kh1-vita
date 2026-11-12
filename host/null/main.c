@@ -402,6 +402,11 @@ static void host_clock_report(void) {
            "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing\n", kh1_cmd_natjc,
            kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
            kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad);
+    if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c (since the last line) */
+        char t[1024];
+        kh1_cmd_drawstat_line(t);
+        printf("kh1-host: %s\n", t);
+    }
     printf("kh1-host: natjcb=%d: %u joined draws from kept lists (%u runs, no index written), %u lists kept, %u diverged, "
            "%u stopped short, %u lost for ring room; check mode %u differing\n", kh1_cmd_natjcb, kh1_cmd_natjcb_hits,
            kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cmd_natjcb_diverged, kh1_cmd_natjcb_short, kh1_cmd_natjcb_noroom,
@@ -1392,6 +1397,7 @@ int main(int argc, char **argv) {
             if (!kh1_natvb_mem) kh1_natvb = 0;
         }
         if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
+        if (getenv("KH1_HOST_DRAWSTAT")) kh1_cmd_drawstat = atoi(getenv("KH1_HOST_DRAWSTAT")); /* 2026-11-12: drawstat.c */
         if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
         if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
             kh1_natjc_bytes = 4u << 20;

@@ -103,6 +103,8 @@
  *                             1, the default: kept in natjc's memory and drawn from there while the same runs join
  *                             (cmdbuf.c natjcb); 2 also checks each kept list against the runs' indices (counted)
  *       natjcmb=N             0.0.55: that memory in MiB (default 8 since 0.0.61; 4 before)
+ *       drawstat=1            2026-11-12 (host/port/drawstat.c): why draws stay apart and what sorting could give, a line
+ *                             a window (opt-in; host KH1_HOST_DRAWSTAT=1, or N for a line every N frames)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
  *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
@@ -1705,6 +1707,11 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
                         static u32 o0, h0, m0, s0, n0, r0, b0;
+                        if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c */
+                            char t[1024];
+                            kh1_cmd_drawstat_line(t);
+                            vlog("kh1-vita: %s\n", t);
+                        }
                         vlog("kh1-vita: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u "
                              "dropped (an entry they name freed), %u no room; %u KiB of %u in use, %u entries; check mode "
                              "%u differing\n", kh1_cmd_natjc, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
@@ -2739,6 +2746,7 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vita_unirows = atoi(v);
     }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
+    else if (strcmp(line, "drawstat") == 0) kh1_cmd_drawstat = atoi(v); /* 2026-11-12: drawstat.c (opt-in) */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */

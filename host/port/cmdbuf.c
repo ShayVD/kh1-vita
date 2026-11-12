@@ -1911,6 +1911,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
     kh1_batch_frame(&r->b); /* a repeat cut short is replayed first */
     r->held = -1;
     if (kh1_cmd_hoist) hoist(r);
+    kh1_cmd_drawstats(r); /* (2026-11-12: drawstat.c, opt-in) */
     for (i = 0; i < KH1_CMD_TARGETS; i++) w[i] = -1;
     dw[0] = dw[1] = dw[2] = -1;
     memset(xw, 0, sizeof xw);
