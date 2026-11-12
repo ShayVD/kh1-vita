@@ -1,0 +1,24 @@
+# beach_vita.txt (2026-11-12, ground-glitch; docs/native-plan.md "Ground layers flashing on the Vita"): the Vita card's
+# newest save (01, Destiny Islands' Seaside Shack, world 1 room 1), loaded as tt_vita.txt does; the stick down leaves
+# the shack (room 0, the beach di00_01, at ~3,440), then left: Sora runs circles on the sand by the shack (~3,600-5,500),
+# the camera following.  Host: KH1_HOST_MC=<a copy of that card> (runtime/vita-mc0, out of Git).
+#   VITA_IP=... PAD=tests/host/pads/beach_vita.txt tools/vita/hw_run.sh OUT 1200 frames=4420 shot=4400,1,10
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3300 - 128 128 128 255
+3600 - 128 128 0 128
+5500 -
