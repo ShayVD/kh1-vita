@@ -25,6 +25,15 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(summary["totals"]["draw_calls"], 100)
         self.assertEqual(summary["thread_busy_pct"]["graphics_cpu_ms"], 55)
 
+    def test_map_plan_interval_counters(self):
+        line = ("kh1-vita: natgridplan=1: 5 plans reused, 2 built, 100 batch orders reused; materials 30 reused, 4 interned\n"
+                "kh1-vita: natjcplan=1: 8 descriptor hits, 3 lookup misses, 90 record hashes avoided\n")
+        text = report(2000, 50, 30) + report(4000, 90, 50) + line + report(6000, 130, 70) + line
+        s = audit.summarize(audit.intervals(audit.reports(text)))
+        self.assertEqual(s["totals"]["map_plan_hits_count"], 10)
+        self.assertEqual(s["totals"]["map_material_builds_count"], 8)
+        self.assertEqual(s["per_picture"]["map_record_hashes_avoided_count"], 4.5)
+
     def test_partial_final_report_is_excluded(self):
         text = report(2000, 50, 30) + report(4000, 90, 50) + report(6000, 130, 70, False)
         self.assertEqual(len(audit.intervals(audit.reports(text))), 1)

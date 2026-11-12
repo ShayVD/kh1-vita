@@ -1422,6 +1422,68 @@ static void natvbsk(void) {
     kh1_natvb_mem = mem_save;
 }
 
+/* P0 descriptors: identical command/index stream with current matrices and
+ * sequence numbers, including page invalidation after a successful hint. */
+static void mapplan(void) {
+    static u8 arena[65536] __attribute__((aligned(64))), indices[65536] __attribute__((aligned(64)));
+    u8 *vb_save = kh1_natvb_mem, *jc_save = kh1_natjc_mem;
+    u32 vb_size = kh1_natvb_bytes, jc_size = kh1_natjc_bytes;
+    u32 q[2][8], counts[1] = {2}, i, round, mode, hits, stale, draws, tris;
+    const u32 *segments[1] = {q[0]};
+    const u32 want[6] = {0,1,2,4,5,6};
+    f32 mat[16];
+    KH1Cmd expected;
+    KH1DrawState d;
+    KH1RenderPass p;
+    int plan_save = kh1_cmd_jcplan, jc_mode = kh1_cmd_natjc;
+    kh1_natvb_mem = arena; kh1_natvb_bytes = sizeof arena;
+    kh1_natjc_mem = indices; kh1_natjc_bytes = sizeof indices;
+    kh1_cmd_natjc = 2; /* independently reconstruct and compare the joined indices */
+    memset(q, 0, sizeof q);
+    for (i = 0; i < 2; i++) {
+        u16 *ix = (u16 *)(void *)(arena + 512 + i * 16);
+        ix[0] = 0; ix[1] = 1; ix[2] = 2;
+        q[i][3] = KH1_NAT_VB;
+        q[i][4] = (u32)(unsigned long)(arena + i * 128);
+        q[i][5] = (u32)(unsigned long)ix;
+        q[i][6] = 3;
+        q[i][7] = 10 + i;
+    }
+    nstate(&d, &p);
+    for (round = 0; round < 3; round++) {
+        d.u.fogcol = 0x123456u + round;
+        for (i = 0; i < 16; i++) mat[i] = (f32)(round * 100 + i);
+        q[0][7] += 2; q[1][7] += 2;
+        for (mode = 0; mode < 3; mode++) {
+            kh1_cmd_jcplan = mode != 0;
+            kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+            draws = tris = 0; hits = kh1_cmd_jcplan_hits;
+            CHECK("mapplan: P0 descriptor records a joined draw",
+                  kh1_cmd_native_jc(&pr, &d, &p, segments, counts, 1, mat, 1,
+                                    KH1_NAT_CULL_CCW, KH1_NAT_CULL_NONE, 0, &draws, &tris) &&
+                  pr.ncmd == 1 && draws == 2 && tris == 2);
+            if (pr.ncmd != 1) continue;
+            if (!mode) expected = pr.cmd[0];
+            else CHECK("mapplan: enabled command equals reference", !memcmp(&expected, &pr.cmd[0], sizeof expected));
+            CHECK("mapplan: indices and current camera matrix preserved",
+                  pr.cmd[0].xi32 == 2 && pr.xseq == q[1][7] && pr.cmd[0].d.u.fogcol == d.u.fogcol &&
+                  !memcmp(indices + pr.cmd[0].xoff, want, sizeof want) &&
+                  !memcmp(pr.uring.base + pr.uring.cur * pr.uring.slot + pr.cmd[0].moff, mat, sizeof mat));
+            if (mode == 2) CHECK("mapplan: warm descriptor avoids record hashing", kh1_cmd_jcplan_hits == hits + 1);
+        }
+    }
+    kh1_natvb_page_epoch[0]++;
+    stale = kh1_cmd_natjc_stale; hits = kh1_cmd_jcplan_hits;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]); draws = tris = 0;
+    CHECK("mapplan: changed geometry page rebuilds instead of replaying hint",
+          kh1_cmd_native_jc(&pr, &d, &p, segments, counts, 1, mat, 1, KH1_NAT_CULL_CCW, KH1_NAT_CULL_NONE, 0, &draws, &tris) &&
+          kh1_cmd_natjc_stale == stale + 1 && kh1_cmd_jcplan_hits == hits);
+    CHECK("mapplan: independent index reconstruction agrees", kh1_cmd_natjc_bad == 0);
+    kh1_cmd_jcplan = plan_save; kh1_cmd_natjc = jc_mode;
+    kh1_natvb_mem = vb_save; kh1_natvb_bytes = vb_size;
+    kh1_natjc_mem = jc_save; kh1_natjc_bytes = jc_size;
+}
+
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -1441,6 +1503,7 @@ int main(void) {
     natvbfar();
     natvbmap();
     natvbsk();
+    mapplan();
     printf("cmdbuf_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
 }

@@ -286,6 +286,9 @@ int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass 
  * 1 when drawn so (*draws / *tris counted), 0 when the caller must draw it as before (nothing recorded then).
  * 2: check mode, each kept list compared with the one the joins write (kh1_cmd_natjc_bad) */
 extern int kh1_cmd_natjc;
+/* P2a: P0 descriptor hints; full record/page validation, current dynamic state. */
+extern int kh1_cmd_jcplan;
+extern u32 kh1_cmd_jcplan_hits, kh1_cmd_jcplan_misses, kh1_cmd_jcplan_records;
 extern u8 *kh1_natjc_mem;   /* the kept lists' memory (0: natjc off), read by the GPU as an index buffer */
 extern u32 kh1_natjc_bytes;
 /* P1: startup-only capacity (4096 reference, 8192 default). Returns 0 on

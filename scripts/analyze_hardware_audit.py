@@ -19,6 +19,10 @@ def reports(text):
         if row is None:
             continue
         patterns = (
+            (("map_plan_hits_count", "map_plan_builds_count", "map_plan_batches_count", "map_material_hits_count", "map_material_builds_count"),
+             r"natgridplan=\d+: (\d+) plans reused, (\d+) built, (\d+) batch orders reused; materials (\d+) reused, (\d+) interned"),
+            (("map_descriptor_hits_count", "map_descriptor_misses_count", "map_record_hashes_avoided_count"),
+             r"natjcplan=\d+: (\d+) descriptor hits, (\d+) lookup misses, (\d+) record hashes avoided"),
             (("record_ms", "submit_ms", "render_frames"), r"rec/submit .*?: recording (\d+) ms .*?submit (\d+) ms \((\d+) frames\)"),
             (("native_runs", "native_draws", "native_triangles"), r"native renderer: (\d+) runs .*?, (\d+) draws, (\d+) triangles;"),
             (("vertex_copy_kib",), r"vertex copy: (\d+) KiB"),
@@ -85,7 +89,7 @@ def summarize(windows):
         out["start_ms"], out["end_ms"] = windows[0]["start_ms"], windows[-1]["time_ms"]
         keys = set.intersection(*(set(w) for w in windows))
         operation_ms = {name + "_ms" for name in ("begin", "end", "pal_readback", "target_upload", "blit", "programs", "texture", "region", "uniforms", "draw")}
-        additive = sorted(k for k in keys if k.endswith(("_cpu_ms", "_calls")) or (k.startswith("jcdiag_") and k.endswith("_count")) or k in operation_ms or k.startswith("gpu_wait_") or k in (
+        additive = sorted(k for k in keys if k.endswith(("_cpu_ms", "_calls")) or (k.startswith(("jcdiag_", "map_")) and k.endswith("_count")) or k in operation_ms or k.startswith("gpu_wait_") or k in (
             "record_ms", "submit_ms", "native_runs", "native_draws", "native_triangles", "vertex_copy_kib", "vu1_ms", "decode_count",
             "jc_map_ops", "jc_hits", "jc_no_join_runs", "jc_lists_made", "jc_stale", "jc_no_room_count", "index_lists_widened", "gpu_queued_ms"))
         out["totals"] = {k: sum(w[k] for w in windows) for k in additive}

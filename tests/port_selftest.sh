@@ -191,6 +191,10 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/natgrid_test" "$ROOT/tests/host/natgrid_test.c"
   "$W/natgrid_test" > "$W/natgrid.log" || { cat "$W/natgrid.log"; exit 1; }
   tail -n 2 "$W/natgrid.log" | head -n 1
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/natgridplan_test" "$ROOT/tests/host/natgridplan_test.c"
+  "$W/natgridplan_test" > "$W/natgridplan.log" || { cat "$W/natgridplan.log"; exit 1; }
+  tail -n 1 "$W/natgridplan.log"
   # 0.0.45: P2 / P3's map-form cache (natvb3, vu1_draw.h nd_23, natdraw.c) against the CPU's fog and scroll
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p23vb_test" "$ROOT/tests/host/vu1p23vb_test.c" -lm
@@ -427,6 +431,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcsplit_test.c" -o "$W/jcsplit_test"
   "$W/jcsplit_test" 4096
   "$W/jcsplit_test" 8192
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcplan_test.c" -o "$W/jcplan_test"
+  "$W/jcplan_test"
   # 0.0.96 (cmdbuf.c primbulk): the GS path's ops of many primitives, recorded one at a time and in bulk: the same frames
   for b in 0 1; do
     gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_PRIMBULK_DEFAULT=$b -I"$ROOT/include" -I"$ROOT/host/include" \

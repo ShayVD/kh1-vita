@@ -10,6 +10,11 @@ recorded in the [paired observations](destiny-islands-entry-cap-comparison-0.0.1
 P1 now has an [independent cache-arena implementation and hardware gate](destiny-islands-p1-cache-partition.md);
 its FPS effect is not yet measured. The original research below remains the design baseline.
 
+P1 campaign closed at the user's request with the four available samples;
+[P2a implementation](destiny-islands-p2-map-plans-0.0.106.md) now reuses opaque
+material/order plans and validated P0 recording descriptors. Hardware impact
+is unmeasured; the complete immutable queue-segment path remains future work.
+
 ## Engineering decision
 
 The strongest immediate intervention is **shared index-cache capacity and

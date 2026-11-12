@@ -112,6 +112,8 @@
  *                             planes this frame walked)
  *       natgridmerge=0        0.0.59: each replayed P2 / P3 map cell hands its texture packets and its run on (as before);
  *                             1, the default: a cell whose texture packets are the run before's joins that run (natgrid.c)
+ *       natgridplan=0         P2a: disable persistent opaque material/order plans (default 1)
+ *       natjcplan=0           P2a: disable validated P0 recording descriptor hints (default 1)
  *       natgridchain=0        0.0.63: each replayed map cell's pinned entries checked every frame, ready worked out a
  *                             cell, P0's groups found by a walk over the DIRECTs (0.0.62); 1, the default: a cell found
  *                             whole once is trusted while no map entry is dropped, ready once a chain, the groups by hash
@@ -1284,6 +1286,14 @@ static int watchdog(SceSize args, void *argp) {
                     b0 = kh1_natgrid_sbatches;
                     d0 = kh1_natgrid_sdirects;
                 }
+                {
+                    static u32 ph, pm, pb, mh, mm;
+                    u32 a = kh1_natgrid_plan_hits, b = kh1_natgrid_plan_made, c = kh1_natgrid_plan_batches;
+                    u32 d = kh1_natgrid_material_hits, e = kh1_natgrid_material_made;
+                    vlog("kh1-vita: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
+                         kh1_natgrid_plan, a - ph, b - pm, c - pb, d - mh, e - mm);
+                    ph = a; pm = b; pb = c; mh = d; mm = e;
+                }
                 { /* 0.0.51 (natgrid.c "a cell checked once"): replays from the pinned entries */
                     static u32 ph0, pm0, pb0;
                     extern int kh1_dma_natgrid3;
@@ -1738,6 +1748,13 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
                         static u32 o0, h0, m0, s0, n0, r0, b0;
+                        {
+                            static u32 h, m, r;
+                            u32 a = kh1_cmd_jcplan_hits, b = kh1_cmd_jcplan_misses, c = kh1_cmd_jcplan_records;
+                            vlog("kh1-vita: natjcplan=%d: %u descriptor hits, %u lookup misses, %u record hashes avoided\n",
+                                 kh1_cmd_jcplan, a - h, b - m, c - r);
+                            h = a; m = b; r = c;
+                        }
                         vlog("kh1-vita: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u "
                              "dropped (an entry they name freed), %u no room; %u KiB of %u in use, %u entries; check mode "
                              "%u differing\n", kh1_cmd_natjc, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
@@ -2607,6 +2624,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp1") == 0) kh1_vu1_draw_p1 = atoi(v); /* 0.0.38 */
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
+    else if (strcmp(line, "natgridplan") == 0) kh1_natgrid_plan = atoi(v) != 0;
+    else if (strcmp(line, "natjcplan") == 0) kh1_cmd_jcplan = atoi(v) != 0;
     else if (strcmp(line, "natgridpin") == 0) kh1_natgrid_pin = atoi(v);   /* 0.0.51, natgrid.h */
     else if (strcmp(line, "natgridmerge") == 0) kh1_natgrid_merge = atoi(v); /* 0.0.59, natgrid.h */
     else if (strcmp(line, "natgridpld") == 0) kh1_natgrid_pld = atoi(v);     /* 0.0.61, natgrid.h */
@@ -2927,6 +2946,8 @@ int main(int argc, char **argv) {
     config(iso, sizeof iso);
     vlog("kh1-vita: natjcentries=%u metadata=%u bytes (8192 reserved in both modes; buckets=4096, CPU records=2097152 bytes, JC_KEEP=4; GPU budget natjcmb=%u)\n",
          kh1_cmd_jc_capacity(), kh1_cmd_jc_metadata_bytes(), kh1_vita_natjc_mb);
+    vlog("kh1-vita: natgridplan=%d natjcplan=%d (P2a opaque planning and validated P0 descriptor hints)\n",
+         kh1_natgrid_plan, kh1_cmd_jcplan);
     vlog("kh1-vita: natjcsplit=%u (1: independent equal map/replay and chain entry/byte arenas; total budgets unchanged)\n", kh1_cmd_jc_split());
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);

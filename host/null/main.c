@@ -360,6 +360,11 @@ static void host_clock_report(void) {
                "their pins, %u pinned, %u differing in check mode; %u P2 / P3 cells walked for the z planes\n", kh1_natgrid,
                kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin,
                kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad, kh1_natgrid_hidden);
+        printf("kh1-host: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
+               kh1_natgrid_plan, kh1_natgrid_plan_hits, kh1_natgrid_plan_made, kh1_natgrid_plan_batches,
+               kh1_natgrid_material_hits, kh1_natgrid_material_made);
+        printf("kh1-host: natjcplan=%d: %u descriptor hits, %u lookup misses, %u record hashes avoided\n",
+               kh1_cmd_jcplan, kh1_cmd_jcplan_hits, kh1_cmd_jcplan_misses, kh1_cmd_jcplan_records);
         printf("kh1-host: natgridhash=%d: %u cell hashes taken, %u left out; natgridchain=%d: %u cells with no entry check\n",
                kh1_natgrid_hashn, kh1_natgrid_hashdone, kh1_natgrid_hashskip, kh1_natgrid_chain, kh1_natgrid_pinskip);
         printf("kh1-host: natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not handed again, "
@@ -1287,6 +1292,8 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
+        if (getenv("KH1_HOST_NATGRIDPLAN")) kh1_natgrid_plan = atoi(getenv("KH1_HOST_NATGRIDPLAN")) != 0;
+        if (getenv("KH1_HOST_NATJCPLAN")) kh1_cmd_jcplan = atoi(getenv("KH1_HOST_NATJCPLAN")) != 0;
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
         if (getenv("KH1_HOST_NATGRIDMERGE")) kh1_natgrid_merge = atoi(getenv("KH1_HOST_NATGRIDMERGE")); /* 0.0.59 */
         if (getenv("KH1_HOST_NATGRIDPLD")) kh1_natgrid_pld = atoi(getenv("KH1_HOST_NATGRIDPLD")); /* 0.0.61 */
