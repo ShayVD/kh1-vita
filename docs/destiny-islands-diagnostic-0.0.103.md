@@ -94,8 +94,9 @@ validates cadence, not a cross-thread frame-latency trace.
 
 Percentiles use nearest rank over individual intervals. The selection has
 roughly four intervals in the upper 1%, so the p99 tail needs repeated captures
-before it can support a stable regression threshold. No instrumentation-off
-same-build control or visual parity assessment was completed in this session.
+before it can support a stable regression threshold. The first capture did not
+include an instrumentation-off control; the subsequent same-build control is
+recorded below. No visual parity assessment was completed in this session.
 The similar rate to prior builds is not a measurement of zero probe overhead.
 
 ## Cache allocation evidence
@@ -206,3 +207,56 @@ enabled until closed. Restarting applies the restored normal options.
 No optimization or new VPK was created during collection. The next run should
 be a separately labeled control or A/B, not a continuation assumed identical
 to this first diagnostic.
+
+## Subsequent same-build diagnostic-off control
+
+The user restarted, reported save loaded, walked to the heavy view and confirmed
+arrival. Startup identifies 0.0.103 with jcdiag=0 and presenttrace=0. The device
+configuration is the original normal configuration. It was read for verification;
+no configuration writes, requests or executable changes were performed in this
+control run. After the arrival confirmation, the user held the horizon for a
+30-second collection period.
+
+Raw data and derived reports are under `build/hw/diagnostic-0.0.103/repeat2/`.
+`start-marker.json` records the initial complete watchdog boundary at 69,207 ms,
+game frame 3640, shown 3470. The selected final tail has 14 complete intervals
+from 127,299–155,344 ms: 380 pictures in 28.045 seconds, **13.5497 pictures/s**.
+Interval picture rates range 12.98–13.98/s. Normal watchdog logging remains
+enabled; this is a control for the two new diagnostic features, not a completely
+uninstrumented executable.
+
+| Measurement | Earlier diagnostic-on watchdog window | Diagnostic-off control |
+| --- | ---: | ---: |
+| Pictures/s | 13.5057 | 13.5497 |
+| Graphics CPU ms/picture | 69.128 | 69.892 |
+| Game CPU ms/picture | 63.065 | 62.153 |
+| GS-worker CPU ms/picture | 48.679 | 48.305 |
+| Recording elapsed ms/picture | 30.037 | 32.439 |
+| Submission elapsed ms/picture | 34.866 | 34.818 |
+| Backend draws/picture | 573.09 | 607.99 |
+| Native source triangles/picture | 54,562 | 55,378 |
+| Widened index lists/picture | 75.62 | 308.43 |
+| Ring-copy KiB/picture | 307.95 | 297.77 |
+| Legacy shared no-room counter/picture | 27.98 | 44.12 |
+
+The control's picture rate is 0.33% higher, while backend draw count is about
+6.09% higher, source triangles 1.50% higher and widened-list count about four
+times greater. The control's cache also changes from an 8192 KiB byte-full
+state to 4636 KiB and ends at 4096 entries. This is further evidence of
+history/state-dependent index-cache behavior, not an exact workload match.
+
+The result confirms that the approximately 13.5 FPS horizon limit also occurs
+with the new measurements disabled. It does not establish zero probe cost,
+negative probe cost or a causal 0.33% improvement. A stable same-workload
+alternating repeated test is needed to quantify instrumentation overhead.
+
+No individual percentile capture is produced with presenttrace=0. The
+previous p50/p95/p99 values remain measurements of the diagnostic-on run;
+they must not be copied into the control's results. Detailed allocation reasons
+are similarly unavailable with jcdiag=0, so the entry/byte reason split from
+the earlier capture is not asserted for this control.
+
+The original configuration remains in place and the running process already
+has both new diagnostics disabled. `comparison.json` contains the two
+watchdog summaries and workload deltas; `capture-manifest.json` preserves file
+hashes and records that this control made no device writes.
