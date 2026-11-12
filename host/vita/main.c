@@ -213,6 +213,9 @@
  *       clocksmp=0            every walk, natone chain and GS worker block reads the clock twice (as before
  *                             2026-11-12: ~0.68 us a read on the Vita); 1, the default: 1 in 8 timed and counted x8
  *                             (docs/native-plan.md "The walk's own cost")
+ *       zlift=0               2026-11-12: the GS path's overlays (ZTST GEQUAL, no Z write) drawn at the GS's truncated Z
+ *                             as before; 1, the default: lifted by what the truncation took (vertex.h kh1_vertex_lift,
+ *                             docs/native-plan.md "Ground layers flashing on the Vita")
  *       hudmemo=0             with wide=1, every send puts its HUD x shift and full-screen stretch ops on the GS queue
  *                             (as before 2026-11-12); 1, the default: an op equal to the last one put is left out
  *                             (docs/native-plan.md "The walk's own cost")
@@ -2402,6 +2405,14 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 vlog("kh1-vita: hudmemo=%d: %u HUD shift / stretch ops put, %u left out (the same values)\n", kh1_dma_hudmemo,
                      kh1_dma_hudmemo_put - hp0, kh1_dma_hudmemo_kept - hk0);
+                {
+                    extern int kh1_vertex_zlift;
+                    extern u32 kh1_vertex_lifted;
+                    static u32 zl0;
+                    vlog("kh1-vita: zlift=%d: %u GS path overlay triangles lifted by their truncation\n", kh1_vertex_zlift,
+                         kh1_vertex_lifted - zl0);
+                    zl0 = kh1_vertex_lifted;
+                }
                 hp0 = kh1_dma_hudmemo_put;
                 hk0 = kh1_dma_hudmemo_kept;
             }
@@ -2646,6 +2657,7 @@ static void config_key(char *line, char *v, void *user) {
         }
     }
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
+    else if (strcmp(line, "zlift") == 0) { extern int kh1_vertex_zlift; kh1_vertex_zlift = atoi(v) ? 1 : 0; } /* 2026-11-12 */
     else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "natbsend") == 0) { extern int kh1_dma_natbsend; kh1_dma_natbsend = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-11, stage 6 */
     else if (strcmp(line, "natonehash") == 0) kh1_vu1_bd_hashn = atoi(v) > 0 ? atoi(v) : 1;           /* 2026-11-11 */
@@ -3097,6 +3109,11 @@ int main(int argc, char **argv) {
                 extern int kh1_clocksmp;
                 vlog("kh1-vita: clocksmp=%d (the walks', natone's and the GS worker's blocks' clock reads %s)\n", kh1_clocksmp,
                      kh1_clocksmp ? "1 in 8, counted x8" : "every one, as before");
+            }
+            {
+                extern int kh1_vertex_zlift;
+                vlog("kh1-vita: zlift=%d (the GS path's overlays %s)\n", kh1_vertex_zlift,
+                     kh1_vertex_zlift ? "lifted by their XY / Z truncation (GEQUAL, no Z write)" : "at the GS's Z, as before");
             }
             {
                 extern int kh1_dma_hudmemo;

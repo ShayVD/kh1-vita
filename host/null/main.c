@@ -1366,6 +1366,10 @@ int main(int argc, char **argv) {
             extern int kh1_clocksmp;
             kh1_clocksmp = atoi(getenv("KH1_HOST_CLOCKSMP"));
         }
+        if (getenv("KH1_HOST_ZLIFT")) { /* 2026-11-12 (ground-glitch, vertex.h kh1_vertex_lift): 0 the old depth */
+            extern int kh1_vertex_zlift;
+            kh1_vertex_zlift = atoi(getenv("KH1_HOST_ZLIFT"));
+        }
         if (getenv("KH1_HOST_HUDMEMO")) { /* 2026-11-12 (dma-walk): 0 the HUD ops every send */
             extern int kh1_dma_hudmemo;
             kh1_dma_hudmemo = atoi(getenv("KH1_HOST_HUDMEMO"));

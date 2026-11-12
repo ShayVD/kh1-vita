@@ -5770,6 +5770,82 @@ there, 0.0.41's note, and the GS keeps what Z it is given), so the GPU neither c
 interpreter. If instead it is `w <= 0` / the screen w for whole batches, the camera's matrices after the event are
 the thing to look at, not the rule. Not applied here.
 
+### Ground layers flashing on the Vita (2026-11-12, 0.3.0 -> 0.3.30, `feat/ground-glitch`, config.txt `zlift=`)
+
+**Seen** (the user, VPK 0.3.0, no config.txt): on Destiny Islands (world 1, the Seaside Shack then the beach, rooms 1,
+0 and 3) some ground textures flash in and out, and lines sometimes show between ground textures.
+
+**The route.** The user's own card, copied read-only from the Vita into `runtime/vita-mc0` (out of Git): its newest
+save (01) is the Seaside Shack. A pad script loads it as `tt_vita.txt` does, the stick down leaves the shack (room 1
+-> room 0, the beach di00_01, at ~3,440), then left: Sora runs circles on the sand (tests/host/pads/beach_vita.txt);
+or he stops at (1184, 543) by the shack's wall from ~4,020, a still view (beach_still_vita.txt). Planned on the host
+(`KH1_HOST_POS`, ~15 s to frame 5,500); the same frames in Vita3K and on the Vita.
+
+**Where it shows.**
+- Vita3K and the host stand-in: never. Their depth compare hides it (below).
+- The Vita, a still view at frame 4,400: the defaults and `natvb3=0`, `unirows=0`, `vgldirect=0`, `natgrid3=0`,
+  `natgrid=0`, `fastfs=0` all draw the beach's translucent layer (P3: the wet band at the foot of the shack's walls, the
+  moss on the sand) the same, pixel for pixel but for the waterfall. `natp23=0`, every P3 batch through its VU1
+  program and the GS path, cuts the band where it covers the foot of the wall, with a hard line along the cut
+  (`docs/img/ground-glitch-vita-handback.jpg`, rows 1-2 of `docs/img/ground-glitch-zlift.jpg`).
+- That is what a P3 batch looks like on the frames it is handed back to the program: nd_23_build gives a batch back
+  when a vertex lies past the far plane (0.0.41), which changes with the camera; the user's 0.3.0 log has 210-1,360
+  P3 batches handed back each 2 s window on the islands (`natp23=1: ... P3 N drawn, M handed back (z planes)`). So as
+  Sora and the camera move, a decal's batch switches between the native draw and the program's, and the decal pops
+  in and out, leaving a line at its edge. The Vita's runs are not frame-identical from run to run (the camera lands
+  in one of two places), so the bisect compared runs in the same view.
+
+**Cause.** vitaGL's depth buffer is a float (DF32M): a native draw (P0's ground, the walls, P3 drawn natively) stores
+its exact clip-space depth. The GS path's vertices carry the GS's integers, XY truncated to 1/16 pixel and Z to its
+integer (the program's FTOI4 / FTOI0). On the PS2 both the floor and its decal are truncated alike, so the decal's
+ZTST GEQUAL ties pass. On the Vita a decal coplanar with a natively drawn surface lies up to one Z step plus 1/16
+pixel of its slope behind that surface's exact depth and fails. Vita3K draws the native P3 in those frames as well (it
+never handed these batches back in the frames captured) and the host stand-in stores depth as a rounded 24-bit unorm,
+which turns most of the deficit into ties; neither showed it.
+
+**Fix** (port code, not ggdrn's: host/port/vertex.c `kh1_vertex_lift`, host/null/pipes.c `r_prim` / `r_strip`):
+a GS-path triangle drawn with ZTE, ZTST GEQUAL and ZMSK 1 (an overlay: it tests and does not write) is raised by what
+the truncation can have taken: its depth slope (|dz/dx| + |dz/dy| in the GPU's pixels) times 1/16 GS pixel, plus
+three Z steps (the truncated Z, the f32 rounding of the lifted value, the GPU's interpolation of two different
+triangles; an f32 ULP above 0.5 is a Z24 step). Lines and points get the three steps. Draws that write Z, or test
+GREATER / ALWAYS, are untouched, so nothing the overlays leave in the depth buffer changes. `zlift=0` (host
+`KH1_HOST_ZLIFT=0`) puts the old depth back; the watchdog's `zlift=` line counts the triangles lifted. The overlays
+lifted are also the shadows and the effects' GEQUAL passes over native ground: they gain the same margin.
+
+**Limit.** A sliver (under ~256 square pixels) with a steep depth slope: truncating its vertices tilts its plane more
+than the slope's bound, and it can still miss by a few Z steps (vertex_test counts 892 such of 45,072 and leaves them
+out). Map decals on screen are large triangles.
+
+**Checked.**
+- tests/host/vertex_test.c `lift` (`-m32`, as port_selftest builds it): 44,180 random planes (slopes up to 4,096 Z
+  steps a pixel, Z24 and Z16S, scales 1 and 1.4167), each truncated as the program leaves it and lifted: at 706,880
+  points inside, none behind the exact plane or within a step of it; none lifted by more than a pixel's slope and
+  four steps; unlifted, 453,511 points behind (the fault). PASS (19 checks).
+- tests/host/gxm_mock.c `KH1_HOST_GXM_DF32=1`: the stand-in keeps depth as a float per pixel, as the Vita does. On the
+  still route (`tests/host/pads/beach_still_vita.txt`, host kh1-gxmcheck, trace 2, VITALIKE, natvb13=2, wide,
+  `natp23=0`), frame 4,400: `zlift=0` cuts the band at the wall's foot as the Vita does; `zlift=1` draws it as the
+  Vita's native P3 (`docs/img/ground-glitch-zlift.jpg`, rows 3-4). The difference is 1,445 pixels, all on that strip.
+- GS digests: the same two runs, 17 digests (frames 0-4,250), identical (vertex.c is not part of the GS model).
+- The host stand-in skips every natvb3 draw: gxm.c never loads the map vertex variants, and host/null/main.c does not
+  turn natvb3 off without them ("kh1-gxm: skipped so far: N no pipeline"). Its pictures of P2 / P3 with natvb3 on are
+  not the Vita's; use `KH1_HOST_NATVB3=0` or `natp23=0` there.
+- The Vita: not yet with 0.3.30 (below).
+
+**Seams (b).** The line the user saw between ground textures matches the hard edge a cut decal leaves (the second row
+of `docs/img/ground-glitch-vita-handback.jpg`). It comes and goes with the same hand-backs, which have existed since
+natp23 (0.0.27), so it predates the recent changes, as the user thought. No other seam was found: in the frames
+compared (Vita3K and the Vita, the shack and the beach) the opaque ground's cells meet without gaps.
+`renderer=gs`, `wide=0` and the older VPKs were not compared.
+
+**Still to do.**
+- The Vita run of 0.3.30 by the route: the user installs `build/VPK/KH-Vita-0.3.30.vpk`. A config-only A/B on the
+  installed package then needs no upload:
+  `PAD=tests/host/pads/beach_still_vita.txt` with `frames=4410 shot=4400,1,3 natp23=0` and `zlift=0` / `1` (the band
+  whole with 1), and the user's own route by eye.
+- The Vita3K "spikes": swimming at the water's edge (frame ~4,100), Vita3K draws huge stretched triangles near the
+  camera; the host does not. Probably Vita3K clamping depth where a GPU clips (native-renderer.md, P0's near plane).
+  Not checked on the Vita.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
