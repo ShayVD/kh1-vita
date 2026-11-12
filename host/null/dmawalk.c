@@ -1957,13 +1957,16 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc) {
  * code that called PlatDmaSend), the watchdog's `walk senders` line */
 KH1WalkKind kh1_dma_wk[KH1_WK_KINDS];
 static KH1WalkKind wk_snd[KH1_WK_SENDERS];
+static u32 wk_last; /* 2026-11-12 (dma-walk): the slot the last send found (senders repeat: a texture upload a draw) */
 static KH1WalkKind *wk_slot(u32 who, int k) {
     u32 i, key = who ^ (u32)k << 30;
+    if (wk_snd[wk_last].who && (wk_snd[wk_last].who ^ (u32)wk_snd[wk_last].kind << 30) == key) return &wk_snd[wk_last];
     for (i = 0; i < KH1_WK_SENDERS - 1 && wk_snd[i].who && (wk_snd[i].who ^ (u32)wk_snd[i].kind << 30) != key; i++) ;
     if (!wk_snd[i].who) {
         wk_snd[i].who = who ? who : 1;
         wk_snd[i].kind = (u32)k;
     }
+    wk_last = i;
     return &wk_snd[i];
 }
 int kh1_dma_wk_take(KH1WalkKind *out, int max) {
