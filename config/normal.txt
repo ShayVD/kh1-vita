@@ -17,3 +17,4 @@ texindex=1
 vu0rmat=1
 vu0rcover=1
 primprep=1
+natjcsplit=1

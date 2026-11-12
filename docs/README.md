@@ -6,6 +6,7 @@ and the tools evaluated for this port.
 
 | Topic | Document |
 |---|---|
+| P1 implementation: independent index-cache arenas, shared-mode switch and hardware gate | [Cache partition policy and 0.0.105 user build](destiny-islands-p1-cache-partition.md) |
 | Hardware references, complete Destiny Islands evidence review and ordered implementation roadmap to 30 FPS | [30 FPS hardware and renderer roadmap](destiny-islands-30fps-hardware-roadmap.md) |
 | First 0.0.103 hardware result: 4096-entry bottleneck and measured individual p50/p95/p99 cadence | [Entry pressure and presentation intervals](destiny-islands-diagnostic-0.0.103.md) |
 | Diagnostic build with cache failure reasons and bounded presentation interval capture | [0.0.103 measurement implementation and user build](hardware-diagnostic-0.0.103.md) |

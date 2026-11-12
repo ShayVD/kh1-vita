@@ -292,6 +292,9 @@ extern u32 kh1_natjc_bytes;
  * unsupported values or after first cache initialization; never resets live data. */
 int kh1_cmd_jc_capacity_set(u32 entries);
 u32 kh1_cmd_jc_capacity(void);
+/* Startup-only independent map/replay and chain arenas, default on. */
+int kh1_cmd_jc_split_set(u32 split);
+u32 kh1_cmd_jc_split(void);
 u32 kh1_cmd_jc_metadata_bytes(void);
 #include "jcdiag.h"
 extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,

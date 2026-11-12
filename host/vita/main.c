@@ -102,6 +102,7 @@
  *       natjcb=0              0.0.63: renderer B's joined draws' indices written into the ring every frame (as before);
  *                             1, the default: kept in natjc's memory and drawn from there while the same runs join
  *                             (cmdbuf.c natjcb); 2 also checks each kept list against the runs' indices (counted)
+ *       natjcsplit=0|1      P1: independent map/replay and chain cache arenas (default 1)
  *       natjcentries=N        P1: startup entry cap, 4096 reference or 8192 default; byte budgets unchanged
  *       natjcmb=N             0.0.55: that memory in MiB (default 8 since 0.0.61; 4 before)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
@@ -2668,6 +2669,10 @@ static void config_key(char *line, char *v, void *user) {
             !kh1_cmd_jc_capacity_set((u32)atoi(v)))
             vlog("kh1-vita: invalid or late natjcentries; use 4096 or 8192 before rendering\n");
     }
+    else if (strcmp(line, "natjcsplit") == 0) {
+        if ((strcmp(v, "0") && strcmp(v, "1")) || !kh1_cmd_jc_split_set((u32)atoi(v)))
+            vlog("kh1-vita: invalid or late natjcsplit; use 0 or 1 before rendering\n");
+    }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
@@ -2922,6 +2927,7 @@ int main(int argc, char **argv) {
     config(iso, sizeof iso);
     vlog("kh1-vita: natjcentries=%u metadata=%u bytes (8192 reserved in both modes; buckets=4096, CPU records=2097152 bytes, JC_KEEP=4; GPU budget natjcmb=%u)\n",
          kh1_cmd_jc_capacity(), kh1_cmd_jc_metadata_bytes(), kh1_vita_natjc_mb);
+    vlog("kh1-vita: natjcsplit=%u (1: independent equal map/replay and chain entry/byte arenas; total budgets unchanged)\n", kh1_cmd_jc_split());
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);

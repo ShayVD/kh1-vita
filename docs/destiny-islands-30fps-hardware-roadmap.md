@@ -5,6 +5,11 @@ Research date: 2026-11-11 (America/Sao_Paulo). Source baseline:
 This is a research/design deliverable, not a new optimization or hardware run.
 New reports are in English under the repository's documentation policy.
 
+Implementation follow-up (2026-11-12): the 0.0.104 entry-capacity experiment is
+recorded in the [paired observations](destiny-islands-entry-cap-comparison-0.0.104.md).
+P1 now has an [independent cache-arena implementation and hardware gate](destiny-islands-p1-cache-partition.md);
+its FPS effect is not yet measured. The original research below remains the design baseline.
+
 ## Engineering decision
 
 The strongest immediate intervention is **shared index-cache capacity and

@@ -1318,6 +1318,13 @@ int main(int argc, char **argv) {
             kh1_natvb_mem = (u8 *)malloc(kh1_natvb_bytes);
             if (!kh1_natvb_mem) kh1_natvb = 0;
         }
+        if (getenv("KH1_HOST_NATJCSPLIT")) {
+            const char *v = getenv("KH1_HOST_NATJCSPLIT");
+            if ((strcmp(v, "0") && strcmp(v, "1")) || !kh1_cmd_jc_split_set((u32)atoi(v))) {
+                fprintf(stderr, "kh1-host: invalid or late KH1_HOST_NATJCSPLIT (0 or 1)\n");
+                exit(1);
+            }
+        }
         if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
         if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
         if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
