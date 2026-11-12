@@ -2,6 +2,13 @@
 
 ## Current follow-up
 
+The [first 0.0.103 diagnostic](destiny-islands-diagnostic-0.0.103.md) now isolates
+4096-entry-table exhaustion, with no byte-capacity failures in its stationary
+window, and records individual CPU presentation interval percentiles. Prioritize
+a controlled entry-capacity/policy experiment; enlarging GPU bytes alone does
+not address the limiting resource in that capture. Exclusive GPU-pass timing
+and statistical native caller samples remain separate outstanding measurements.
+
 The merged 0.0.102 baseline and same-build primbulk comparison are now recorded
 in [the 0.0.102 report](destiny-islands-heavy-view-0.0.102.md). The consolidated
 [hardware audit](hardware-performance-audit-2026-11-11.md) adds a live approach

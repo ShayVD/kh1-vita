@@ -1,5 +1,9 @@
 # 0.0.103: index allocation diagnosis and bounded presentation cadence
 
+Hardware follow-up: the user completed the build and installed 0.0.103. The
+first validated manual capture and its measured allocator/cadence results are
+recorded in [the hardware result](destiny-islands-diagnostic-0.0.103.md).
+
 ## Purpose and exact scope
 
 The [hardware audit](hardware-performance-audit-2026-11-11.md) found a full
@@ -190,8 +194,8 @@ Local validation completed:
 - Vita ARM syntax checks pass for main.c, display.c and cmdbuf.c; optional
   deep_profile.c also passes with the provider headers.
 
-The complete VPK link/package and console execution remain pending the user's
-build/install. On hardware, first verify startup 0.0.103 and both diagnostic
+The first user build/package and console capture have now completed; see the
+hardware follow-up above. For subsequent captures, verify startup 0.0.103 and both diagnostic
 flags, perform one short start/stop/export smoke capture, then conduct the
 marked dynamic route and steady horizon. Confirm footer/log identity and visual
 correctness before interpreting the counters. Restore the user's configuration

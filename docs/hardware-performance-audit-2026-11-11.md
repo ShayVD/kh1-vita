@@ -2,8 +2,10 @@
 
 Implementation follow-up: [0.0.103 diagnostic](hardware-diagnostic-0.0.103.md)
 adds opt-in index-allocation reasons and bounded CPU presentation cadence,
-and corrects the optional flow selector. Its complete build and hardware
-validation are pending. All hardware results below remain measurements of
+and corrects the optional flow selector. Its first user build and manual
+hardware capture are now documented in [the 0.0.103 result](destiny-islands-diagnostic-0.0.103.md).
+That capture identifies entry-table pressure and supplies individual cadence
+percentiles. All hardware results below remain measurements of
 0.0.102; the new diagnostic does not provide exclusive GPU pass timing or
 native caller stacks.
 
