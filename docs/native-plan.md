@@ -3998,8 +3998,11 @@ returns 0 for `nb > 4`). A temporary probe on the host beach (frames 2,836-4,000
 below 0.01, most above 0.05): no exact rewrite fits form 2. The fix is a 5-bone GPU form, which is in vu1_draw.h's
 `nd13_core`, natdraw.c's entries and shadergen.c, ggdrn's: proposed below, not applied.
 
-**`natp13w=1` on the beach** (the parse on the GS worker, off since 0.0.18): a Vita run is queued behind other
-sessions' runs; its result goes here.
+**`natp13w=1` on the beach** (the parse on the GS worker, off since 0.0.18), the same route and VPK, 188 windows: worse.
+With it the natvb13 cache no longer takes the runs: ~12,300-12,800 P13 runs a window are parsed on the worker (~1.1-1.2 s
+of it, 0 failed), and the game thread still spends ~255-265 ms walking them dry and ~120-155 ms copying 49-51 MiB of VU
+qwords for them. The game thread's mean went 1,183 -> 1,434 ms, the worker's to ~1.78 s, the pictures 14.2 -> 12.1 a
+second. It stays off; it would only help the 5-bone runs if it took the misses alone, and those are the 52-88 ms above.
 
 **natbsend and natonepin on the Vita** (PR #54's switches, never measured on hardware). VPK 0.3.11, one run each way,
 `renderer=native fps=1`; means of every 2 s window (ms):
