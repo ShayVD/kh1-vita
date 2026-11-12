@@ -49,6 +49,8 @@ static volatile int recq_gq;
 /* 2026-11-11 (docs/native-plan.md "Stage 7", config gsworker=0, host KH1_HOST_GSWORKER=0): the GS queue's ops run on
  * the GPU frame's thread (gq_worker), not on a worker of their own (kh1_gsq_start_gq) */
 int kh1_gsq_gq;
+int kh1_gsq_inline;          /* 2026-11-12 (stage 7 finished): no consumer thread, the producer runs the ops */
+static int gsq_inline_run;   /* set while it does */
 int kh1_recq_on;
 int kh1_pool_on;
 void (*kh1_gsq_idle_hook)(void);
@@ -306,7 +308,38 @@ static void q_run(KH1Q *q, u32 *t, u32 h, KH1QOp *prof, u32 *lcg) {
     }
 }
 
+/* 2026-11-12 (docs/native-plan.md "Stage 7 finished", config gsworker=0, host KH1_HOST_GSWORKER=0): the GS queue
+ * with no consumer thread at all: a publish runs the ops published on the producer's own thread (the game thread, or
+ * the walker), in the order put, then hands the recording ops they put to the GPU thread as the worker does when it
+ * runs dry.  The ring, the joins and kh1_gsq_hold are as with the worker, so every op sees the same data; only the
+ * thread differs.  gsq_inline_run guards against an op that publishes (none should) */
+static u32 gsq_inline_lcg = 1;
+static void q_run(KH1Q *q, u32 *t, u32 h, KH1QOp *prof, u32 *lcg);
+static void q_publish(KH1Q *q);
+static void gsq_inline_publish(void) {
+    u32 t, t0;
+    if (gsq_inline_run) return;
+    gsq_inline_run = 1;
+    t = LOAD(gsq.tail);
+    t0 = clock_us();
+    while (t != gsq.wpos) { /* an op that put more (none should) has them run too */
+        STORE(gsq.head, gsq.wpos);
+        gsq.last_op = ~0u;
+        q_run(&gsq, &t, gsq.wpos, kh1_vu1_clock ? ops : 0, &gsq_inline_lcg);
+    }
+    kh1_gsq_us_busy += clock_us() - t0;
+    if (kh1_pool_on && kh1_gsq_idle_hook) kh1_gsq_idle_hook();
+    if (LOAD(kh1_recq_on)) q_publish(&recq);
+    gsq_inline_run = 0;
+}
+
 static void q_publish(KH1Q *q) {
+    if (q == &gsq && kh1_gsq_inline) {
+        STORE(q->head, q->wpos);
+        q->last_op = ~0u;
+        if (!gsq_inline_run && LOAD(q->tail) != q->wpos) gsq_inline_publish();
+        return;
+    }
     if (LOAD(q->head) == q->wpos) return;
     STORE(q->head, q->wpos);
     q->last_op = ~0u;
@@ -332,6 +365,7 @@ static int q_reached(const KH1Q *q, u32 want) {
 static void q_wait_tail(KH1Q *q, u32 want) {
     u32 spin, t0;
     if (q_reached(q, want)) return;
+    if (q == &gsq && gsq_inline_run) return; /* an op waiting on the ops around it: nothing can run them */
     q_publish(q);
     t0 = clock_us();
     (*q->waits)++;
@@ -689,6 +723,25 @@ int kh1_gsq_start_gq(u32 bytes) {
     gsq.waits = &kh1_gsq_waits;
     if (sem_make() || q_init(&gsq, bytes)) return -1;
     STORE(kh1_gsq_gq, 1);
+    kh1_gsq_on = 1;
+    return 0;
+}
+
+/* 2026-11-12 (stage 7 finished): the GS queue with no consumer thread: its ops run on the producer's thread at each
+ * publish (gsq_inline_publish).  Needs nothing else started; the recording queue, when on, is the producer's then */
+static volatile int inline_sleeps; /* never set: no consumer sleeps */
+static void inline_cwake(void) {}
+static void inline_pwait(void) {} /* never waited on: a publish runs everything put */
+int kh1_gsq_start_inline(u32 bytes) {
+    if (kh1_gsq_on) return 0;
+    gsq.csleeps = &inline_sleeps;
+    gsq.cwake = inline_cwake;
+    gsq.pwait = inline_pwait;
+    gsq.pwake = inline_cwake;
+    gsq.us_wait = &kh1_gsq_us_wait;
+    gsq.waits = &kh1_gsq_waits;
+    if (q_init(&gsq, bytes)) return -1;
+    kh1_gsq_inline = 1;
     kh1_gsq_on = 1;
     return 0;
 }
