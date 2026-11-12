@@ -53,3 +53,5 @@ reference material for the ongoing work. Generated files, game data and device
 captures belong in ignored `build/` or `runtime/` directories.
 
 P1 implementation kickoff: [Startup-selectable index-cache capacity and hardware action plan](destiny-islands-p1-entry-capacity.md).
+
+First P1 hardware pair: [0.0.104 entry-capacity comparison and restored device configuration](destiny-islands-entry-cap-comparison-0.0.104.md).
