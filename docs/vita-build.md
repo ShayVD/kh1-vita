@@ -547,7 +547,8 @@ abstract pipeline state (pending VF writes, the flag FIFO, Q / P and their laten
 the branch delay and the E bit), with pending writes nothing reads before they land dropped, dead
 values forgotten, the MAC flag computed only by the FMACs whose flag a later FMAND / FMEQ / FMOR reads,
 and JR targets taken from BAL links and `IADDIU r, vi00, addr` constants. 20 of the 22 programs
-translate (P9 and P21 jump outside themselves and stay on the interpreter). At MSCAL micro memory is
+translate (P9 and P21 jump outside themselves and stay on the interpreter; 2026-11-11: all 22 translate,
+native-plan.md "VU1: the last programs"). At MSCAL micro memory is
 matched against each program's words (cached until the next MPG), so a program the chains change is
 never run as C. `vu1tr=` (`KH1_HOST_VU1TR` on the host): 0 the interpreter, 1 the C (default), 2 both,
 each run compared register for register and memory for memory (`tr_check`): 0 differences over ~800K

@@ -1371,6 +1371,96 @@ runs on no route without a forced light; the CPU colour is the same work P12 did
   P14. The pictures are in the side-session notes, not in the repository.
 - **Vita: not run yet.** VPK 0.0.90 is this branch.
 
+### VU1: the last programs, and the Gummi programs' coverage (2026-11-11, vu1-rest)
+
+The goal was that no VU1 program runs on the interpreter and that the Gummi programs draw natively. Where things stand:
+
+**P9 and P21 now translate.** tools/vu/vu1_translate.py left them to the interpreter with "pc ... outside the program".
+They do not jump anywhere. `find_entries()` guesses an entry two pairs after every `[E]`, because an MSCNT may go on
+there. In these two programs the pairs after the last `[E]` run off the program's end:
+- P9 is 10 pairs (`LQ`, `RINIT`, `[E]` at 7): VU1's random seed, sent once at boot. No rendering program reads R.
+- P21 is 113 pairs, `[E]` at 0x6d. It is the VU0 Euler-to-matrix program. Its VCALLMS 0 is already C (PlatVu0RotRows,
+  stage 9), and VU1 never runs it.
+
+The fix (`translate()` in vu1_translate.py) applies only when a program fails:
+- Each guessed entry is built on its own, and the ones that fail alone are dropped. Entry 0 never is.
+- A run from a dropped entry finds no case in `tr_N`'s switch (`default: return 0`), so it runs on the interpreter as
+  before.
+- The 25 programs that translated before (20 of the ELF's, P100-P104) come out byte-identical.
+- out/gen/vu1_tr.c now holds 27 programs: all 22 of the ELF's and the overlays' five.
+
+**What runs on the interpreter, counted.** `KH1Vu1Stats` gains `in_*`: the interpreter's runs and pairs, by why:
+- no translated program matched micro memory;
+- a translated program's entry with no C;
+- the rest of a run that lost its way (a JR the translation did not know).
+
+It also records the first such run's micro words and pc. The host's `vu1 frame` line prints them, and the Vita has a new
+watchdog line, `vu1 runs: N, M as C, K interpreted (...)`. Neither P9 nor P21 ran on VU1 on any route measured: the
+host's VU1 counts nothing before the first 3D frame (frame 2,700 on gummi_en), so P9's boot send never reaches the port's
+VU1. They do not appear either in
+any of the 138 Vita and Vita3K logs kept in the worktrees (no `vu1 programs` entry of 1 ms or more), so they have no hot
+path to make native.
+
+**The Gummi programs (P100-P104, wm.x / gb.x's C0-C4).**
+- C0, C1 and C3 have been native draws since 2026-11-04 / -09 (`natgummi=`, `natgummi3=`; native-renderer.md "The
+  Gummi engine" and "C3 as native draws"). Their parse hands each batch run over as P0's payload, so no VU1 program
+  runs for them after Depart.
+- C2 and C4 are dead code on the disc. No caller passes their index, and nothing refers to C4's upload (renderer-spec
+  2.5). They stay translated, and none of the runs below reached them.
+
+Coverage along gummi_en.txt (title, Agrabah, the world map, Warp Hole, Depart, the flight; 0.2.50 = main + this branch):
+
+| Run | VU1 runs | As C (translated or native) | Interpreted | Gummi native draws (handed back) |
+| --- | --- | --- | --- | --- |
+| host, TRACE=2 (programs only, `KH1_HOST_VU1TR=1`), to 9,900 | 2,311,543 | all | **0** | (native renderer off at TRACE 2) |
+| host, `KH1_HOST_VU1TR=2`, to 9,000: every run translated and interpreted from the same state, compared | 1,927,321 | 1,927,321 checked | - | **0 differ** |
+| host, TRACE=5 (native renderer on), to 9,600 | 2,311,543 | all | **0** | C0 / C1 426,570 (0), C3 630,242 (0) |
+| Vita3K 0.2.50, defaults, to 9,300 | ~2.2 M | all | **0** | C0 / C1 415,086 (0), C3 558,607 (0) |
+
+**Vita3K, `natgummi=0 natgummi3=0` against the defaults** (0.2.50, gummi_en.txt, `hold=` captures at 7,400-9,000).
+Vita3K is not a hardware proxy:
+- Over the run, P100 took 2.2 s native and 7.4 s as translated C, P101 3.3 s and 13.4 s, P103 8.8 s and 30.2 s.
+- The flight's counter read 24-27 fps native and 10-15 with the programs.
+- The captures show the same scenes, Vita3K's timing apart. Most of the differing pixels are the side bars: with the
+  programs the flight fills only the 4:3 middle of the wide view (their guard box). This was so before this branch.
+- Pairs are in the side-session notes (vu1-rest-shots).
+- The `shot=` PPMs are black on Vita3K (it reads the target's CPU copy), so window captures (`hold=`) were used.
+
+**The step after: the Gummi batches on the GPU's lighting, cached.** The parse still runs every frame on the game
+thread: it reads the batch from VU memory after the walk unpacked it there, lights each normal on the CPU and writes
+a payload. Removing that is stage 6's pattern:
+- an entry per batch, keyed by its chain's EE address (the models' prebuilt `CALL`ed batch chains, renderer-spec
+  2.5.1);
+- the positions, ST and index lists kept on the GPU;
+- the lighting in the vertex shader.
+
+Run dumps from the flight (`KH1_HOST_VU1DUMP`, 1,320 C0 / C1 / C3 batch runs) show the lighting fits P12's existing
+lit form (vertex.h `KH1_VERT_LIT`, natdraw.h "P12's lit entries"), so no new shader is needed:
+- vf05-08's w column is 0 and vf08.xyz is 0, so the 4th lit lane is the constant max(vf08.w, 0) = 1.
+- In the dumps looked at by hand, only vf05-07's x lane is non-zero (one light direction), and vf09-12 is the colour
+  matrix, with vf12 the ambient (0.7) and its w 1.
+
+So `n' = max(L x n, 0)` with L = vf05-07, then `c = C x (n', 1)`. A per-vertex multiplier (C0, C3) or the
+material's (C1) becomes one colour block per multiplier (ci). The order of the rounding moves: (M x mul) x n' against
+the program's (M x n') x mul, so expect up to one level of difference. An entry would check these conditions at a
+hit and fall back to nd_gum otherwise.
+
+What blocks it is the walk, not the shader:
+- A batch arrives as many small unpacks: a V4-8 header, V4-32 leading qwords, one masked V3-32 run for the positions
+  and normals, and V4-32 / V4-8 command lists.
+- The Gummi programs are no natchain readers. So a hit must skip those unpacks at the `CALL` (natcall's pattern for
+  renderer B), which is dmawalk.c work in the area the DMA walk's own retirement is reworking.
+
+It is left for after that lands. Measure it on the Vita first: the last hardware profile of the flight (0.0.49, before
+the lighter parse and upkmask were all in) had the parse at ~0.6 s of a 2 s window.
+
+**ggdrn's branch** (`origin/feat/NEON_WORKER_GS`, read 2026-11-11) has nothing VU1-specific to take. Its plan's "upkmask=1
+and the additional native Gummi path" are main's `upkmask` and `natgummi3`, both already on main. Its other changes (cmdbuf, batch, texcache, vu0r) are not VU1.
+
+**Vita: not measured.** The 0.2.50 baseline flight (gummi_vita.txt) stopped at frame 3-4 on the Vita's first disc
+reads twice, as another session's 0.2.20 run did on the same evening. The Vita needs a restart; nothing in this branch
+touches the disc or the sound. The flight on the Vita, with the new `vu1 runs:` line, is still to do.
+
 ### Stage 4: textures from the source, not from GS memory
 
 The upload half of retiring the GS memory model (the third current step starts this; this stage finishes it).
@@ -5309,8 +5399,8 @@ As 0x80 the written value is 1.0 within a few ULPs and the target rounds it to 2
 - The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
   with the same caveat as track A's drafts but on paths every run takes.
 - The sound driver (translated at build time, stage 8) and the SPU2 mix in C and NEON.
-- VU1 programs with no native form yet are covered by stages 2 and 3, except P9 and P21, which jump outside
-  themselves and stay on the interpreter (vita-build.md "VU1"): they need a look once a log shows them hot.
+- VU1 programs with no native form yet are covered by stages 2 and 3. P9 and P21, the two the translator left to the
+  interpreter, translate since 2026-11-11 and neither runs on VU1 in the port ("VU1: the last programs").
 
 ## Where that should end
 
