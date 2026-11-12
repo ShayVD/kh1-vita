@@ -200,9 +200,16 @@ extern f32 kh1_vu1_nd13_clip_worst;
  * a full ring's wait), all programs' and P13's (vu1_draw.h nd_hand) */
 extern u32 kh1_vu1_nd_hand_us, kh1_vu1_nd13_hand_us;
 extern u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us; /* vu1.c, 0.0.10 */
+extern u32 kh1_vu1_p13_build_us; /* vu1.c, 2026-11-12: of p13_parse_us the runs parsed (nd13_built), not hits */
 extern u32 kh1_vu1_nd13_runs, kh1_vu1_nd13_mats, kh1_vu1_nd13_invs, kh1_vu1_nd13_qs; /* vu1_draw.h, 0.0.16 */
 /* P13's runs the native renderer handed back to the program (its time: the parse that gave up, then the program) */
 extern u32 kh1_vu1_nd13_fail, kh1_vu1_nd13_fail_us;
+/* 2026-11-12 (vu1_draw.h nd13_learn / nd_13, diagnostics): why a parsed P13 run was not cached ([0] bones, [1] an index
+ * stream from before it, [2] its stream past the held words, [3] a payload matrix outside them, [4] a slot's load outside
+ * them, [5] no held words, [6] an entry with other words, [7] no records), parsed runs by their most bones a vertex
+ * (index 8: 8 or more), and why runs went to the program ([0] pc != 6, [1] the routine, [2] the parse gave up).
+ * kh1_vu1_nd13_fail counts a cache hit too (nd13_built is a parse's): handed back = fail - hits */
+extern u32 kh1_vu1_nd13_why[8], kh1_vu1_nd13_maxb[9], kh1_vu1_nd13_back[3];
 extern int kh1_vu1_natcheck; /* host: KH1_HOST_NATCHECK=1, P0 run and checked against its payload (vu1_draw.h) */
 /* 1: a line per program run */
 extern int kh1_vu1_verbose;

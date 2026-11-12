@@ -1458,7 +1458,7 @@ static void interp(u32 pc, int why) {
 }
 
 /* 0.0.10: P13's sampled runs split: the chain written into VU memory, then nd_13's parse (with its hand-off) */
-u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us;
+u32 kh1_vu1_p13_flush_us, kh1_vu1_p13_parse_us, kh1_vu1_p13_build_us;
 static void start_run(u32 pc) {
     int prog;
     u32 p13t;
@@ -1503,7 +1503,11 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)) ||
                                 (tr_progs[prog].num == 103 && kh1_vu1_draw_gum3 && nd_gum(pc, 3)));
         if (!ran && !kh1_vu1_draw && kh1_vu1_natpcheck) ran = nd_rest((u32)tr_progs[prog].num, pc, prog); /* (host check) */
-        if (p13t) kh1_vu1_p13_parse_us += (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY; /* nd_13 with its hand-off */
+        if (p13t) { /* nd_13 with its hand-off */
+            u32 dt = (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY;
+            kh1_vu1_p13_parse_us += dt;
+            if (nd13_built) kh1_vu1_p13_build_us += dt; /* 2026-11-12: of it the parses (not cache hits) */
+        }
         if (ran ? nc_n : NC_ANY) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the
                                               * run (natcall: what a hit left owed stays owed) */
         if (!ran && kh1_vu1_z23diag && kh1_vu1_draw && kh1_vu1_draw_p23 && (tr_progs[prog].num == 2 || tr_progs[prog].num == 3))

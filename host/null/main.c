@@ -420,6 +420,13 @@ static void host_clock_report(void) {
                kh1_natvb_bad);
         printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (1: one bone a vertex; 2 / 3: at most "
                "4)\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
+        printf("kh1-host: P13 not cached: bones %u, an index stream from before %u, stream past the held words %u, a matrix "
+               "outside them %u, a slot's load outside %u, no held words %u, an entry with other words %u, no records %u; "
+               "parsed by most bones 1-8+: %u %u %u %u %u %u %u %u; to the program: %u not the draw entry, %u the routine, "
+               "%u the parse gave up\n", kh1_vu1_nd13_why[0], kh1_vu1_nd13_why[1], kh1_vu1_nd13_why[2], kh1_vu1_nd13_why[3],
+               kh1_vu1_nd13_why[4], kh1_vu1_nd13_why[5], kh1_vu1_nd13_why[6], kh1_vu1_nd13_why[7], kh1_vu1_nd13_maxb[1],
+               kh1_vu1_nd13_maxb[2], kh1_vu1_nd13_maxb[3], kh1_vu1_nd13_maxb[4], kh1_vu1_nd13_maxb[5], kh1_vu1_nd13_maxb[6],
+               kh1_vu1_nd13_maxb[7], kh1_vu1_nd13_maxb[8], kh1_vu1_nd13_back[0], kh1_vu1_nd13_back[1], kh1_vu1_nd13_back[2]);
         printf("kh1-host: natp14=%d: %u P14 runs drawn (%u vertices), %u given to the program\n", kh1_vu1_draw_p14,
                kh1_vu1_nd14_runs, kh1_vu1_nd14_verts, kh1_vu1_nd14_back);
         printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
