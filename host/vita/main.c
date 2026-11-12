@@ -1105,6 +1105,16 @@ static int watchdog(SceSize args, void *argp) {
                         ud0 = kh1_vita_uni_draws;
                     }
                     tk0 = kh1_vita_tex_kib;
+                    { /* 2026-11-12 (stage7-texsrc, looselog.h): of the converted, the loose textures' (no cache entry,
+                       * no target: read from GS memory on the GPU thread) */
+                        extern volatile u32 kh1_loose_n, kh1_loose_kib;
+                        static u32 ln0, lk0;
+                        if (kh1_loose_n != ln0)
+                            vlog("kh1-vita: loose textures: %u converted from GS memory (%u KiB)\n", kh1_loose_n - ln0,
+                                 kh1_loose_kib - lk0);
+                        ln0 = kh1_loose_n;
+                        lk0 = kh1_loose_kib;
+                    }
                     us0 = kh1_vita_uni_set;
                     uk0 = kh1_vita_uni_kept;
                     len = snprintf(line, sizeof line, "kh1-vita: gpu passes (submission, begin to end):");

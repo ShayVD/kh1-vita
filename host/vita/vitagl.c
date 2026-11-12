@@ -314,6 +314,7 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
     m->hi = hi;
     return 1;
 }
+#include "looselog.h"
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
     u32 i, stamp = gs_tex_stamp(lo, hi), w = 1u << (lo >> 26 & 15),
@@ -341,6 +342,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             return 0;
         if (!texture_store(m, lo, hi, pixels))
             return 0;
+        kh1_loose_note(lo, hi, w * h, m->stamp, stamp, loose_frame);
         m->stamp = stamp;
     }
     m->frame = loose_frame;
