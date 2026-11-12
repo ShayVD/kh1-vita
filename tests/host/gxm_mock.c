@@ -541,7 +541,8 @@ static int sv_of(const char *name) {
            : !strcmp(name, "fog") ? KH1_SV_FOG : !strcmp(name, "mi") ? KH1_SV_MI
            : !strcmp(name, "mi2") ? KH1_SV_MI2 : !strcmp(name, "pos2") ? KH1_SV_POS2
            : !strcmp(name, "mi3") ? KH1_SV_MI3 : !strcmp(name, "pos3") ? KH1_SV_POS3 /* 2026-11-07: the four-bone shaders' */
-           : !strcmp(name, "mi4") ? KH1_SV_MI4 : !strcmp(name, "pos4") ? KH1_SV_POS4 : -1;
+           : !strcmp(name, "mi4") ? KH1_SV_MI4 : !strcmp(name, "pos4") ? KH1_SV_POS4
+           : !strcmp(name, "mi45") ? KH1_SV_MI45 : !strcmp(name, "pos5") ? KH1_SV_POS5 : -1; /* (2026-11-12: five bones) */
 }
 
 static const struct SceGxmProgramParameter *param(const MockProg *p, int kind, int index) {

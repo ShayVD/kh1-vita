@@ -134,6 +134,11 @@
  *       natp23clip=0          0.0.39: a P2 / P3 batch crossing the VU's z planes back on the program; 1 (the default)
  *                             clips its triangles at the near plane here (F from each new point's own w) and lets the
  *                             far plane be the GPU's, as P0's (vu1_draw.h z23_clip)
+ *       natvb13b5=0           2026-11-12: a P13 run with a vertex of 5 bones parsed every time (as before); 1 (the
+ *                             default) caches it in a five-bone GPU form (natdraw.h KH1_NAT_SK5) with natvb13=2 / 3
+ *       natp23far=0           2026-11-12: a P2 / P3 batch with a vertex past the far plane back on the program (the
+ *                             0.2.0 beach: ~880 ms a 2 s window); 1 (the default) draws it natively, each such vertex
+ *                             whose Z the program makes negative at the GS's largest Z (vu1_draw.h kh1_vu1_nd23_far)
  *       natp0near=7           2026-11-10: a P0 / P4 batch across the VU's near plane clipped here, one wholly behind it
  *                             dropped, as the program would (bits: 1 P0, 2 P4, 4 natgrid's P0 cells; vu1_draw.h nd_0);
  *                             0 (the Vita's default) draws every one on the GPU: tw01's view behind Cid's counter is
@@ -585,7 +590,8 @@ static int log_batch = 1;   /* Batch only the watchdog; errors from other thread
 static int profile_cpu, profile_gpu, profile_manual, profile_scopes;
 static unsigned profile_first_frame = 600;
 static int log_async = 1;   /* 0.0.45 (log_async.c): every log write from a thread of its own on core 3 */
-extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok, kh1_vita_gxm_map_ok;
+extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vita_gxm_lit_ok, kh1_vita_gxm_map_ok,
+    kh1_vita_gxm_sk5_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
 extern u32 kh1_vita_natjc_mb; /* 0.0.55: vitagl.c (cmdbuf.c natjc) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
@@ -1536,11 +1542,13 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_natvb_entries_cap());
                     memcpy(nw0, kh1_natvb_noroom_why, sizeof nw0);
                     { /* 2026-11-06: P13's cached runs (vu1_draw.h natvb13) */
-                        static u32 h13, c13, hs[3];
-                        vlog("kh1-vita: natvb13=%d: %u P13 runs from an entry (by form %u / %u / %u), %u cacheable; entries "
-                             "by form %u / %u\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits - h13, kh1_vu1_nd13_hits_sk[0] - hs[0],
-                             kh1_vu1_nd13_hits_sk[1] - hs[1], kh1_vu1_nd13_hits_sk[2] - hs[2], kh1_vu1_nd13_cacheable - c13,
-                             kh1_natvb_sk_made[1], kh1_natvb_sk_made[2]);
+                        static u32 h13, c13, hs[6];
+                        vlog("kh1-vita: natvb13=%d natvb13b5=%d: %u P13 runs from an entry (by form %u / %u / %u / five "
+                             "bones %u), %u cacheable; entries by form %u / %u / %u\n", kh1_vu1_natvb13, kh1_vu1_natvb13b5,
+                             kh1_vu1_nd13_hits - h13, kh1_vu1_nd13_hits_sk[0] - hs[0], kh1_vu1_nd13_hits_sk[1] - hs[1],
+                             kh1_vu1_nd13_hits_sk[2] - hs[2], kh1_vu1_nd13_hits_sk[KH1_NAT_SK5] - hs[KH1_NAT_SK5],
+                             kh1_vu1_nd13_cacheable - c13, kh1_natvb_sk_made[1], kh1_natvb_sk_made[2],
+                             kh1_natvb_sk_made[KH1_NAT_SK5]);
                         { /* 2026-11-12 (feat/stage6-p13): why the rest were parsed, and what went to the program */
                             static u32 w0[8], mb0[9], bk0[3];
                             vlog("kh1-vita: P13 not cached (bones %u, an index stream from before %u, stream past the held "
@@ -1614,6 +1622,16 @@ static int watchdog(SceSize args, void *argp) {
                             for (q = 0; q < 2; q++) {
                                 c0[q] = kh1_vu1_nd23_clipped[q];
                                 t0[q] = kh1_vu1_nd23_cliptris[q];
+                            }
+                        }
+                        { /* 2026-11-12: past the far plane, drawn natively (vu1_draw.h kh1_vu1_nd23_far) */
+                            static u32 f0[2], v0[2];
+                            vlog("kh1-vita: natp23far=%d: P2 %u batches drawn with a vertex past the far plane (%u vertices "
+                                 "at the largest Z), P3 %u (%u)\n", kh1_vu1_nd23_far, kh1_vu1_nd23_farb[0] - f0[0],
+                                 kh1_vu1_nd23_topv[0] - v0[0], kh1_vu1_nd23_farb[1] - f0[1], kh1_vu1_nd23_topv[1] - v0[1]);
+                            for (q = 0; q < 2; q++) {
+                                f0[q] = kh1_vu1_nd23_farb[q];
+                                v0[q] = kh1_vu1_nd23_topv[q];
                             }
                         }
                         for (q = 0; q < 2; q++) {
@@ -2469,6 +2487,14 @@ static int watchdog(SceSize args, void *argp) {
                              (int)(kh1_z23d_fog[1] * 1000.0f), (int)(m[0][2] * 1000.0f), (int)(m[1][2] * 1000.0f),
                              (int)(m[2][2] * 1000.0f), (int)(m[3][2] * 1000.0f), (int)(m[0][3] * 1000.0f),
                              (int)(m[1][3] * 1000.0f), (int)(m[2][3] * 1000.0f), (int)(m[3][3] * 1000.0f));
+                        { /* 2026-11-12 (natp23far): the screen matrix's z and w rows (the GS's Z = z . c / w . c) */
+                            extern f32 kh1_z23d_sz[2][4];
+                            vlog("kh1-vita: natp23diag P%d: screen z row x1000 %d %d %d %d, w row x1000 %d %d %d %d\n", p + 2,
+                                 (int)(kh1_z23d_sz[0][0] * 1000.0f), (int)(kh1_z23d_sz[0][1] * 1000.0f),
+                                 (int)(kh1_z23d_sz[0][2] * 1000.0f), (int)(kh1_z23d_sz[0][3] * 1000.0f),
+                                 (int)(kh1_z23d_sz[1][0] * 1000.0f), (int)(kh1_z23d_sz[1][1] * 1000.0f),
+                                 (int)(kh1_z23d_sz[1][2] * 1000.0f), (int)(kh1_z23d_sz[1][3] * 1000.0f));
+                        }
                         kh1_z23d_n[p] = kh1_z23d_eye[p] = kh1_z23d_far[p] = kh1_z23d_near[p] = kh1_z23d_sw[p] = 0;
                         kh1_z23d_big[p] = kh1_z23d_faronly[p] = kh1_z23d_v[p] = kh1_z23d_farv[p] = kh1_z23d_none[p] = 0;
                         memset(kh1_z23d_hist[p], 0, sizeof kh1_z23d_hist[p]);
@@ -2660,6 +2686,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
     else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
+    else if (strcmp(line, "natp23far") == 0) kh1_vu1_nd23_far = atoi(v) ? 1 : 0; /* 2026-11-12 */
+    else if (strcmp(line, "natvb13b5") == 0) kh1_vu1_natvb13b5 = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp0near") == 0) kh1_vu1_nd0_near = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
     else if (strcmp(line, "natp14") == 0) kh1_vu1_draw_p14 = atoi(v); /* 2026-11-10 */
@@ -3134,6 +3162,7 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_skin_ok) kh1_vu1_nat_skin = 0; /* 2026-11-01: without the skinned shaders, the CPU's sums */
         if (!kh1_vita_gxm_skin_ok && kh1_vu1_natvb13 >= 2) kh1_vu1_natvb13 = 0; /* 2026-11-07: nor GPU-skinned entries */
         if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0; /* 0.0.42: without the lit shaders, P12's colours on the CPU */
+        if (!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) kh1_vu1_natvb13b5 = 0; /* 2026-11-12: nor five-bone entries */
         if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0;  /* 0.0.45: without the map shaders, P2 / P3's fog and scroll on the CPU */
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,

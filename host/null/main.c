@@ -304,6 +304,14 @@ static void host_clock_report(void) {
                            kh1_z23d_near[p], kh1_z23d_sw[p], kh1_z23d_big[p], kh1_z23d_none[p], kh1_z23d_v[p], kh1_z23d_farv[p],
                            kh1_z23d_hist[p][0], kh1_z23d_hist[p][1], kh1_z23d_hist[p][2], kh1_z23d_hist[p][3],
                            kh1_z23d_hist[p][4], kh1_z23d_hist[p][5]);
+                if (kh1_vu1_z23diag) { /* 2026-11-12 (natp23far): the last batch's matrices, the GS's Z from them */
+                    extern f32 kh1_z23d_cm[4][4], kh1_z23d_sz[2][4];
+                    const f32 (*m)[4] = kh1_z23d_cm;
+                    printf("kh1-host: natp23diag the last batch: clip z / w columns %g %g %g %g / %g %g %g %g; screen z row %g "
+                           "%g %g %g, w row %g %g %g %g\n", m[0][2], m[1][2], m[2][2], m[3][2], m[0][3], m[1][3], m[2][3],
+                           m[3][3], kh1_z23d_sz[0][0], kh1_z23d_sz[0][1], kh1_z23d_sz[0][2], kh1_z23d_sz[0][3],
+                           kh1_z23d_sz[1][0], kh1_z23d_sz[1][1], kh1_z23d_sz[1][2], kh1_z23d_sz[1][3]);
+                }
             }
             { /* 2026-11-12 (dma-walk: hudmemo, dmawalk.c gs_xshift) */
                 extern int kh1_dma_hudmemo;
@@ -392,6 +400,10 @@ static void host_clock_report(void) {
                "P3 %u in %u / %u / %u cells\n", kh1_natvb3, kh1_vu1_nd23_runs[0], kh1_vu1_nd23_runs[1], kh1_natvb3_hits,
                kh1_natvb3_made, kh1_grid_batches[0], kh1_grid_batches[1], kh1_grid_batches[2], kh1_grid_cells[0],
                kh1_grid_cells[1], kh1_grid_cells[2]);
+        printf("kh1-host: natp23far=%d: P2 %u / P3 %u batches drawn with a vertex past the far plane (%u / %u vertices at "
+               "the largest Z); handed back (z planes) P2 %u, P3 %u\n", kh1_vu1_nd23_far, kh1_vu1_nd23_farb[0],
+               kh1_vu1_nd23_farb[1], kh1_vu1_nd23_topv[0], kh1_vu1_nd23_topv[1], kh1_vu1_nd23_back[0][0],
+               kh1_vu1_nd23_back[1][0]);
     }
     { /* 0.0.54: the joins' index lists from the cached copy (natdraw.c vb_mirror), check mode's differences */
         extern u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad;
@@ -432,9 +444,10 @@ static void host_clock_report(void) {
         printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
                "big (at most %u loads)\n", kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big,
                kh1_natvb12_bigm);
-        printf("kh1-host: natvb13 GPU-skinned: hits by form %u / %u / %u, entries made by form %u / %u; check mode's clip "
-               "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
-               kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
+        printf("kh1-host: natvb13 GPU-skinned (natvb13b5=%d): hits by form %u / %u / %u / five bones %u, entries made by form "
+               "%u / %u / %u; check mode's clip positions: %u of %u off (worst %g)\n", kh1_vu1_natvb13b5,
+               kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2], kh1_vu1_nd13_hits_sk[KH1_NAT_SK5],
+               kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_natvb_sk_made[KH1_NAT_SK5], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
                (double)kh1_vu1_nd13_clip_worst);
         printf("kh1-host: natp0near=%d: batches across the near plane clipped P0 %u (%u triangles) P4 %u (%u), wholly behind "
                "it dropped P0 %u P4 %u, given to the program P0 %u P4 %u\n", kh1_vu1_nd0_near, kh1_vu1_nd0_clipped[0],
@@ -1340,6 +1353,8 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
+        if (getenv("KH1_HOST_NATP23FAR")) kh1_vu1_nd23_far = atoi(getenv("KH1_HOST_NATP23FAR")); /* 2026-11-12 */
+        if (getenv("KH1_HOST_NATVB13B5")) kh1_vu1_natvb13b5 = atoi(getenv("KH1_HOST_NATVB13B5")); /* 2026-11-12 */
         if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
