@@ -53,12 +53,29 @@ typedef struct {
     u32 zpsm;          /* 0x30 | ZBUF.PSM (depth.h's clamp and scale) */
     u32 fst;           /* PRIM FST */
     f32 su, sv;        /* UV's scale: 1 / (16 x 2^TW), 1 / (16 x 2^TH) */
+    u32 lift;          /* 2026-11-12 (kh1_vertex_lift): the draw's depth is lifted (GEQUAL, no Z write, zlift on) */
 } KH1VertCtx;
 
 /* the context for a pass, ZBUF's low word, PRIM and TEX0's low / high words (TW / TH) */
 void kh1_vertex_ctx(KH1VertCtx *c, const KH1RenderPass *pass, u32 zbuf_lo, u32 prim, u32 tex0_lo, u32 tex0_hi);
 /* n of primasm.h's vertices to GPU vertices */
 void kh1_vertex_of(const KH1VertCtx *c, const KH1PaVert *in, u32 n, KH1GpuVert *out);
+
+/* 2026-11-12 (docs/native-plan.md "Ground layers flashing on the Vita"; config zlift=, host KH1_HOST_ZLIFT, default 1).
+ * The GS path's vertices carry the GS's integers: XY in 1/16 pixel and Z, each truncated, while the native renderer's
+ * draws keep their exact clip-space depth, and the Vita's depth buffer (vitaGL's DF32M) stores it as it is.  An overlay
+ * the GS path draws on a surface the native renderer drew (a P3 decal handed back to its program, a shadow) then lies
+ * up to a Z step plus 1/16 pixel of its slope behind the surface it tests GEQUAL against, and fails where the PS2's
+ * equal integers passed.  kh1_vertex_lift_ctx sets c->lift for a draw with ZTE, ZTST GEQUAL and ZMSK (no Z write);
+ * kh1_vertex_lift then raises each of n / 3 triangles' depth by what the truncation can have taken: its depth slope
+ * (|dz/dx| + |dz/dy| in the GPU vertex's pixels) times 1/16 GS pixel, plus three Z steps (the truncated Z, the f32
+ * rounding of the lifted z, the GPU's f32 interpolation of two different triangles), clamped to the buffer's range (a
+ * line or a point: the three steps).  A draw that writes Z, or tests anything else, is left as it
+ * is, so what such overlays leave in the depth buffer is unchanged */
+extern int kh1_vertex_zlift;
+void kh1_vertex_lift_ctx(KH1VertCtx *c, u32 zbuf_hi, u32 test_lo);
+void kh1_vertex_lift(const KH1VertCtx *c, KH1GpuVert *v, u32 n);
+extern u32 kh1_vertex_lifted; /* triangles lifted (the log's zlift= line) */
 /* the native renderer's variants (natdraw.h): KH1_VERT_NAT + the index, the same inputs and outputs plus the matrix
  * index (pad[0] as UNORM8, "mi"), the position through the matrix u_m[mi] instead of u_xf */
 #define KH1_VERT_NAT 7

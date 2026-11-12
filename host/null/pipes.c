@@ -493,6 +493,7 @@ static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
     KH1VertCtx vc;
     /* (0.0.96: the context once an op: its state, PRIM and TEX0 are the op's) */
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
+    kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo); /* 2026-11-12: vertex.h "kh1_vertex_lift" */
     do {
         const KH1GsVert *v = (const KH1GsVert *)(d + q * 4);
         /* session 126: the primitive's GPU vertices: a fresh list of its type (a strip's or fan's kick is one triangle
@@ -502,11 +503,14 @@ static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
         kh1_pa_prim(&pa, (prim & ~7u) | (t == 2 ? 1 : t == 4 || t == 5 ? 3 : t));
         for (i = 0; i < n; i++) nv = kh1_pa_vertex(&pa, (const KH1PaVert *)&v[i], 1, out);
         if (steady && nv == nper && nper <= 6) {
-            kh1_vertex_of(&vc, out, nv, bulk_slot(nper));
+            KH1GpuVert *slot = bulk_slot(nper);
+            kh1_vertex_of(&vc, out, nv, slot);
+            if (vc.lift) kh1_vertex_lift(&vc, slot, nv);
             continue;
         }
         bulk_flush();
         kh1_vertex_of(&vc, out, nv, gv);
+        if (vc.lift) kh1_vertex_lift(&vc, gv, nv);
         kh1_cmd_prim(rec, &last_d, &last_p, gv, nper, prim_sig(prim, v, n));
         if (!steady && step && q + step < nqw) steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
     } while (step && (q += step) < nqw);
@@ -523,6 +527,7 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
     KH1GpuVert gv[KH1_GS_STRIP_MAX], tri[3];
     KH1VertCtx vc;
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
+    kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo); /* 2026-11-12: vertex.h "kh1_vertex_lift" */
     do {
         const u32 *m = d + q * 4;
         const KH1GsVert *v = (const KH1GsVert *)(m + KH1_GS_STRIP_MASK);
@@ -538,6 +543,7 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
                 memcpy(o[0].rgba, gv[j].rgba, sizeof o[0].rgba);
                 memcpy(o[1].rgba, gv[j].rgba, sizeof o[1].rgba);
             }
+            if (vc.lift) kh1_vertex_lift(&vc, o, 3); /* (each triangle its own plane: the strip's vertices are copies) */
             if (steady) continue;
             kh1_cmd_prim(rec, &last_d, &last_p, tri, 3, prim_sig(prim, v + j - 2, 3));
             steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);

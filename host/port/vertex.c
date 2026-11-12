@@ -14,6 +14,7 @@ void kh1_vertex_ctx(KH1VertCtx *c, const KH1RenderPass *pass, u32 zbuf_lo, u32 p
     c->fst = prim >> 8 & 1;
     c->su = 1.0f / (f32)(16u << tw);
     c->sv = 1.0f / (f32)(16u << th);
+    c->lift = 0;
 }
 
 static f32 bits_f32(u32 v) {
@@ -47,6 +48,43 @@ void kh1_vertex_of(const KH1VertCtx *c, const KH1PaVert *in, u32 n, KH1GpuVert *
         o->rgba[3] = (u8)(v->rgba >> 24);
         o->f = (u8)v->f;
         o->pad[0] = o->pad[1] = o->pad[2] = 0;
+    }
+}
+
+/* 2026-11-12 (vertex.h "kh1_vertex_lift"): the GS path's overlays lifted by what the GS's truncation took */
+int kh1_vertex_zlift = 1;
+u32 kh1_vertex_lifted;
+
+void kh1_vertex_lift_ctx(KH1VertCtx *c, u32 zbuf_hi, u32 test_lo) {
+    u32 zte = test_lo >> 16 & 1, ztst = test_lo >> 17 & 3, zmsk = zbuf_hi & 1;
+    c->lift = kh1_vertex_zlift && zte && ztst == KH1_ZTST_GEQUAL && zmsk;
+}
+
+static f32 fabs_(f32 v) { return v < 0.0f ? -v : v; }
+
+void kh1_vertex_lift(const KH1VertCtx *c, KH1GpuVert *v, u32 n) {
+    /* one Z step and the largest depth the buffer holds (depth.h: Z x 2^-bits, clamped to 2^bits - 1) */
+    f32 step = kh1_depth_f32(1, c->zpsm), top = kh1_depth_f32(0xFFFFFFFFu, c->zpsm), px = c->pass->scale / 16.0f;
+    u32 i, k;
+    if (!c->lift) return;
+    if (n % 3) { /* a line or a point: no plane, the Z steps only */
+        for (i = 0; i < n; i++) v[i].z = v[i].z + 3.0f * step > top ? top : v[i].z + 3.0f * step;
+        return;
+    }
+    for (i = 0; i < n; i += 3) {
+        KH1GpuVert *t = v + i;
+        /* the plane z = a x + b y + c through the three vertices (the GPU interpolates the GS path's z linearly in
+         * screen space: its w is 1); three Z steps: the truncated Z's, the f32 rounding of the lifted z and one for
+         * the GPU's f32 interpolation of two different triangles (an f32 ULP above 0.5 is a Z24 step); a degenerate triangle draws nothing */
+        f32 x1 = t[1].x - t[0].x, y1 = t[1].y - t[0].y, z1 = t[1].z - t[0].z;
+        f32 x2 = t[2].x - t[0].x, y2 = t[2].y - t[0].y, z2 = t[2].z - t[0].z;
+        f32 det = x1 * y2 - x2 * y1, lift = 3.0f * step;
+        if (fabs_(det) > 1e-6f) {
+            f32 a = (z1 * y2 - z2 * y1) / det, b = (x1 * z2 - x2 * z1) / det;
+            lift += (fabs_(a) + fabs_(b)) * px;
+        }
+        for (k = 0; k < 3; k++) t[k].z = t[k].z + lift > top ? top : t[k].z + lift;
+        kh1_vertex_lifted++;
     }
 }
 
