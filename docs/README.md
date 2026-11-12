@@ -6,6 +6,7 @@ and the tools evaluated for this port.
 
 | Topic | Document |
 |---|---|
+| Hardware references, complete Destiny Islands evidence review and ordered implementation roadmap to 30 FPS | [30 FPS hardware and renderer roadmap](destiny-islands-30fps-hardware-roadmap.md) |
 | First 0.0.103 hardware result: 4096-entry bottleneck and measured individual p50/p95/p99 cadence | [Entry pressure and presentation intervals](destiny-islands-diagnostic-0.0.103.md) |
 | Diagnostic build with cache failure reasons and bounded presentation interval capture | [0.0.103 measurement implementation and user build](hardware-diagnostic-0.0.103.md) |
 | Consolidated hardware audit, live approach/horizon benchmark, culling/LOD design and measurement gaps | [2026-11-11 hardware and renderer audit](hardware-performance-audit-2026-11-11.md) |
