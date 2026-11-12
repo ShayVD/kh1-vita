@@ -207,6 +207,9 @@
  *       natp23diag=1          a diagnostic (0 the default): each P2 / P3 batch the native path gives back re-tested
  *                             outside nd_23 (vu1.c z23diag.h), the log's natp23diag line counting the z-plane rules it
  *                             hits and the room (docs/native-plan.md "P2 / P3 handed back in the Destiny Islands' beach")
+ *       goto=W,R,E            2026-11-12 (stage6-p13): once the player has stood 120 frames in the field, the game's
+ *                             own room change to world W room R entrance E (a measuring route: goto=1,3,10 is the
+ *                             Destiny Islands' room 3 from the card's Seaside Shack save, tt_vita.txt)
  *       clocksmp=0            every walk, natone chain and GS worker block reads the clock twice (as before
  *                             2026-11-12: ~0.68 us a read on the Vita); 1, the default: 1 in 8 timed and counted x8
  *                             (docs/native-plan.md "The walk's own cost")
@@ -1351,13 +1354,13 @@ static int watchdog(SceSize args, void *argp) {
                 static u32 n0, d0, t0, v0, m0, h0, h13, f0, fu0, g0, j0;
                 vlog("kh1-vita: native renderer: %u runs drawn by the GPU's transform, %u draws, %u triangles; P13 %u vertices "
                      "(%u summed on the CPU, %u two-bone ones by the GPU); handing them to the GS worker %u ms (P13's %u ms; the rest of each program's "
-                     "time is its parse); %u P13 runs handed back to the program (%u ms); natjoin=%d: %u of the draws joined into the one before\n", kh1_vu1_drawn - n0, kh1_pipes_nat_draws - d0, kh1_pipes_nat_tris - t0,
+                     "time is its parse); %u P13 runs not parsed (cache hits included: natvb13's line; %u ms); natjoin=%d: %u of the draws joined into the one before\n", kh1_vu1_drawn - n0, kh1_pipes_nat_draws - d0, kh1_pipes_nat_tris - t0,
                      kh1_vu1_nd13_verts - v0, kh1_vu1_nd13_multi - m0, kh1_vu1_nd13_gpu2 - g0, (kh1_vu1_nd_hand_us - h0) / 1000,
                      (kh1_vu1_nd13_hand_us - h13) / 1000, kh1_vu1_nd13_fail - f0, (kh1_vu1_nd13_fail_us - fu0) / 1000,
                      kh1_cmd_natjoin, kh1_cmd_nat_joins - j0);
                 j0 = kh1_cmd_nat_joins;
                 { /* 0.0.10: P13's time split (vu1.c start_run, sampled runs) */
-                    static u32 pf0, pp0, r0, ma0, i0, q0, wr0, wf0, wq0, wu0, d0, c0;
+                    static u32 pf0, pp0, pb0, r0, ma0, i0, q0, wr0, wf0, wq0, wu0, d0, c0;
                     if (kh1_vu1_p13_wruns != wr0)
                         vlog("kh1-vita: P13 on the GS worker (natp13w=1): %u runs parsed there in %u ms, %u failed (draw dropped), "
                              "%u KiB of VU qwords copied for them; the game thread's side %u ms walking, %u ms copying\n",
@@ -1371,15 +1374,16 @@ static int watchdog(SceSize args, void *argp) {
                     wu0 = kh1_vu1_p13_w_us;
                     if (kh1_vu1_p13_flush_us != pf0 || kh1_vu1_p13_parse_us != pp0)
                         vlog("kh1-vita: P13 split: %u ms writing the held unpacks into VU memory, %u ms nd_13 (its hand-off in it); "
-                             "%u runs, %u matrices, %u inverses, %u reference products\n",
+                             "%u runs (parsed in %u ms of it), %u matrices, %u inverses, %u reference products\n",
                              (kh1_vu1_p13_flush_us - pf0) / 1000, (kh1_vu1_p13_parse_us - pp0) / 1000,
-                             kh1_vu1_nd13_runs - r0, kh1_vu1_nd13_mats - ma0, kh1_vu1_nd13_invs - i0, kh1_vu1_nd13_qs - q0);
+                             kh1_vu1_nd13_runs - r0, (kh1_vu1_p13_build_us - pb0) / 1000, kh1_vu1_nd13_mats - ma0, kh1_vu1_nd13_invs - i0, kh1_vu1_nd13_qs - q0);
                     r0 = kh1_vu1_nd13_runs;
                     ma0 = kh1_vu1_nd13_mats;
                     i0 = kh1_vu1_nd13_invs;
                     q0 = kh1_vu1_nd13_qs;
                     pf0 = kh1_vu1_p13_flush_us;
                     pp0 = kh1_vu1_p13_parse_us;
+                    pb0 = kh1_vu1_p13_build_us;
                 }
                 { /* 2026-11-04: the Gummi engine's C0 / C1 runs as native draws (natgummi=) */
                     static u32 gn0, gf0;
@@ -1512,6 +1516,23 @@ static int watchdog(SceSize args, void *argp) {
                              "by form %u / %u\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits - h13, kh1_vu1_nd13_hits_sk[0] - hs[0],
                              kh1_vu1_nd13_hits_sk[1] - hs[1], kh1_vu1_nd13_hits_sk[2] - hs[2], kh1_vu1_nd13_cacheable - c13,
                              kh1_natvb_sk_made[1], kh1_natvb_sk_made[2]);
+                        { /* 2026-11-12 (feat/stage6-p13): why the rest were parsed, and what went to the program */
+                            static u32 w0[8], mb0[9], bk0[3];
+                            vlog("kh1-vita: P13 not cached (bones %u, an index stream from before %u, stream past the held "
+                                 "words %u, a matrix outside them %u, a slot's load outside %u, no held words %u, an entry "
+                                 "with other words %u, no records %u); parsed by most bones 1-8+: %u %u %u %u %u %u %u %u; "
+                                 "to the program: %u not the draw entry, %u the routine, %u the parse gave up\n",
+                                 kh1_vu1_nd13_why[0] - w0[0], kh1_vu1_nd13_why[1] - w0[1], kh1_vu1_nd13_why[2] - w0[2],
+                                 kh1_vu1_nd13_why[3] - w0[3], kh1_vu1_nd13_why[4] - w0[4], kh1_vu1_nd13_why[5] - w0[5],
+                                 kh1_vu1_nd13_why[6] - w0[6], kh1_vu1_nd13_why[7] - w0[7],
+                                 kh1_vu1_nd13_maxb[1] - mb0[1], kh1_vu1_nd13_maxb[2] - mb0[2], kh1_vu1_nd13_maxb[3] - mb0[3],
+                                 kh1_vu1_nd13_maxb[4] - mb0[4], kh1_vu1_nd13_maxb[5] - mb0[5], kh1_vu1_nd13_maxb[6] - mb0[6],
+                                 kh1_vu1_nd13_maxb[7] - mb0[7], kh1_vu1_nd13_maxb[8] - mb0[8],
+                                 kh1_vu1_nd13_back[0] - bk0[0], kh1_vu1_nd13_back[1] - bk0[1], kh1_vu1_nd13_back[2] - bk0[2]);
+                            memcpy(w0, kh1_vu1_nd13_why, sizeof w0);
+                            memcpy(mb0, kh1_vu1_nd13_maxb, sizeof mb0);
+                            memcpy(bk0, kh1_vu1_nd13_back, sizeof bk0);
+                        }
                         h13 = kh1_vu1_nd13_hits;
                         c13 = kh1_vu1_nd13_cacheable;
                         memcpy(hs, kh1_vu1_nd13_hits_sk, sizeof hs);
@@ -2616,6 +2637,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
+    else if (strcmp(line, "goto") == 0) { /* 2026-11-12, stage6-p13: platform/room.h kh1_room_goto_arm */
+        extern void kh1_room_goto_arm(s32, s32, s32);
+        int gw, gr, ge;
+        if (sscanf(v, "%d,%d,%d", &gw, &gr, &ge) == 3) {
+            kh1_room_goto_arm(gw, gr, ge);
+            vlog("kh1-vita: goto=%d,%d,%d: the jump once the player stands in the field\n", gw, gr, ge);
+        }
+    }
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "natbsend") == 0) { extern int kh1_dma_natbsend; kh1_dma_natbsend = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-11, stage 6 */

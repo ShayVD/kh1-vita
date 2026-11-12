@@ -17,4 +17,11 @@ void kh1_room_warp_stick(int pushed); /* 0.0.49: once a frame, the pad's read: t
 void kh1_room_warp_arm(const u8 *image); /* the door's save image, or 0 */
 void kh1_room_warp_poll(void);          /* once a frame (the pad's read) */
 extern int kh1_room_warp_done;
+/* 2026-11-12 (feat/stage6-p13): a one-shot jump to a world / room / entrance (roomload.c's func_00112b48, as a door
+ * asks), once the player has stood KH1_ROOM_GOTO_WAIT frames in a row in the field: a measuring route into a room a
+ * save does not open in (the Destiny Islands' room 3 from the card's Seaside Shack save).  Vita config.txt goto=W,R,E;
+ * host KH1_HOST_GOTO=W,R,E.  Off (world < 0) by default */
+#define KH1_ROOM_GOTO_WAIT 120
+void kh1_room_goto_arm(s32 world, s32 room, s32 entrance);
+extern int kh1_room_goto_done;
 #endif
