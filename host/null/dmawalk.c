@@ -207,6 +207,16 @@ static void gif_qword(GifStream *g, const u32 *q) {
 }
 
 static int img_log = -1; /* 2026-11-04: KH1_HOST_IMGLOG set: a line per IMAGE piece */
+/* 2026-11-12 (dma-walk, clocksmp; kh1_dma_walk's note): the GS worker's per-block and per-piece clock reads, 1 in 8
+ * (w_smp_on picks; its times x w_smp_x) */
+extern int kh1_clocksmp;
+static u32 w_smp;
+static u32 w_smp_x = 1;
+static int w_smp_on(void) {
+    if (!kh1_vu1_clock) return 0;
+    w_smp_x = kh1_clocksmp ? 8 : 1;
+    return !kh1_clocksmp || ((w_smp = w_smp * 1664525u + 1013904223u) >> 29) == 0;
+}
 /* 2026-11-10 (stage 4, gsmem.c texsrc): gif_block runs on a block given by reference (w_block_ref: the game's own
  * memory, which stays as it is), so a whole IMAGE packet there can be bound to its source; the uploads bound */
 static int blk_by_ref;
@@ -219,7 +229,8 @@ unsigned long kh1_host_frame(void);
  * (host/null/gsmem.c), else stored and, when whole, kept for the next.  same 0: stored only (PATH2 before 2026-11-06) */
 static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
     u32 whole = try_same && g->left == g->nloop && k == g->left;
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, kb0 = kh1_gsmem_kb_hits;
+    int tm = w_smp_on();
+    u32 t0 = tm ? kh1_vu1_clock() : 0, kb0 = kh1_gsmem_kb_hits;
     int same = 0;
     u32 dsc[10];
     u32 gen0 = kh1_gsmem_image_gen;
@@ -248,8 +259,8 @@ static void img_piece(GifStream *g, const u32 *q, u32 k, int try_same) {
                dsc[0], dsc[1], dsc[2], dsc[3], dsc[4], dsc[5], dsc[6], (int)dsc[7], dsc[8], dsc[9], k, g->left,
                g->nloop, whole, same, h);
     }
-    if (kh1_vu1_clock) {
-        u32 dt = kh1_vu1_clock() - t0;
+    if (tm) {
+        u32 dt = (kh1_vu1_clock() - t0) * w_smp_x;
         kh1_dma_img_us += dt;
         if (same == 2) {
             kh1_dma_img_src_us += dt;
@@ -356,14 +367,15 @@ int kh1_dma_p2join = 1; /* 2026-11-07: config p2join=, host KH1_HOST_P2JOIN */
 #define P2JOIN_QW 16384u /* 256 KiB */
 static u32 path1_packets, block_seq;
 static void w_block(const u32 *a, const u32 *d, u32 n) { /* a[0]: never joined; a[1] the sender */
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    int tm = w_smp_on();
+    u32 t0 = tm ? kh1_vu1_clock() : 0;
     kh1_dma_blk_n++;
     kh1_dma_blk_qw += n;
     cs = snd_slot(a[1]);
     cs->blocks++;
     cs->qw += n;
     gif_block(&ws[0], d, n);
-    if (kh1_vu1_clock) cs->us += kh1_vu1_clock() - t0;
+    if (tm) cs->us += (kh1_vu1_clock() - t0) * w_smp_x;
     cs = &snd_none;
 }
 static void w_qwords(const u32 *a, const u32 *d, u32 n) { /* PATH2 qwords: joined, one stream either way */
@@ -431,13 +443,38 @@ static void w_xstretch(const u32 *a, const u32 *d, u32 n) { kh1_gs_xstretch((s32
 static void w_path1(const u32 *a, const u32 *d, u32 n) { kh1_gs_path1(); }
 static void w_path1n(const u32 *a, const u32 *d, u32 n) { kh1_gs_path1_n(a[0]); } /* 0.0.31: natgrid=2's runs */
 
+/* 2026-11-12 (dma-walk, docs/native-plan.md "The walk's own cost"; config.txt hudmemo=, host KH1_HOST_HUDMEMO; 1 the
+ * default): with a wide view every send put an x stretch op and an x shift op on the GS queue (hud_send), ~2 ops a send,
+ * almost always the values already in force.  Both are pure setters of the GS model's gsregs.c state, which nothing else
+ * writes once the walk runs (kh1_gs_reset is never called after the start), so an op equal to the last one put is left
+ * out: the model, the ops that read the shift (pipes.c) and the pictures are the same.  0 puts every op as before */
+int kh1_dma_hudmemo = 1;
+u32 kh1_dma_hudmemo_put, kh1_dma_hudmemo_kept;
+static int hm_known_shift, hm_known_str;
+static s32 hm_shift, hm_str[3];
 static void gs_xshift(s32 x) {
     u32 a = (u32)x;
+    if (kh1_dma_hudmemo && hm_known_shift && hm_shift == x) {
+        kh1_dma_hudmemo_kept++;
+        return;
+    }
+    hm_known_shift = kh1_dma_hudmemo;
+    hm_shift = x;
+    kh1_dma_hudmemo_put++;
     kh1_gsq_put(w_xshift, &a, 1, 0, 0);
 }
 
 static void gs_xstretch(s32 x0, s32 w, u32 what) {
     u32 a[3];
+    if (kh1_dma_hudmemo && hm_known_str && hm_str[0] == x0 && hm_str[1] == w && hm_str[2] == (s32)what) {
+        kh1_dma_hudmemo_kept++;
+        return;
+    }
+    hm_known_str = kh1_dma_hudmemo;
+    hm_str[0] = x0;
+    hm_str[1] = w;
+    hm_str[2] = (s32)what;
+    kh1_dma_hudmemo_put++;
     a[0] = (u32)x0;
     a[1] = (u32)w;
     a[2] = what;
@@ -476,7 +513,8 @@ static u32 ref_hash(const u32 *q, u32 n) {
 }
 static void w_block_ref(const u32 *a, const u32 *d, u32 n) { /* a[0] never joined, a[1] the sender, a[2] where, a[3] qwords */
     const u32 *q = (const u32 *)(unsigned long)a[2];
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    int tm = w_smp_on();
+    u32 t0 = tm ? kh1_vu1_clock() : 0;
     (void)d;
     (void)n;
     if (kh1_dma_gifref == 2) {
@@ -491,7 +529,7 @@ static void w_block_ref(const u32 *a, const u32 *d, u32 n) { /* a[0] never joine
     blk_by_ref = 1;
     gif_block(&ws[0], q, a[3]);
     blk_by_ref = 0;
-    if (kh1_vu1_clock) cs->us += kh1_vu1_clock() - t0;
+    if (tm) cs->us += (kh1_vu1_clock() - t0) * w_smp_x;
     cs = &snd_none;
 }
 /* gs_block, or the block by reference when it qualifies (ok: the data is the game image's, from a REF / REFE tag) */
@@ -1684,13 +1722,18 @@ static int bs_send(int kind, u32 tadr, KH1DmaWhere where) {
 /* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /
  * natone hand-overs and the VU1 programs in it), 2 VIF1's end, 3 the GS queue's publish, 4 the send's line and hook */
 u32 kh1_dma_ph_us[5];
+/* 2026-11-12 (dma-walk): the same by the walk's kind (dmawalk.h KH1_WK_*; kh1_dma_walk sets ph_kind), and the data
+ * phase's renderer B mesh hand-over (natone / natcall) apart: [kind][5] */
+u32 kh1_dma_phk_us[KH1_WK_KINDS][6];
 static u32 ph_smp, ph_t;
-static int ph_on;
+extern int kh1_dma_cur_kind; /* the kind of the walk running now (vu1.c's feed counts by kind) */
+static int ph_on, ph_kind = KH1_WK_VIF0, wk_timed = 1;
 static void ph_mark(int k) {
     u32 t;
     if (!ph_on) return;
     t = kh1_vu1_clock();
     kh1_dma_ph_us[k] += (t - ph_t) * 8;
+    kh1_dma_phk_us[ph_kind][k] += (t - ph_t) * 8;
     ph_t = t;
 }
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
@@ -1710,7 +1753,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             if (tadr == b_prog[i]) k = 1;
         if (k >= 0 && bs_send(k, tadr, where)) return 0;
     }
-    ph_on = kh1_vu1_clock && !(++ph_smp & 7);
+    ph_on = kh1_vu1_clock && wk_timed && (kh1_clocksmp || !(++ph_smp & 7)); /* (the timed sends: 1 in 8 either way) */
     if (ph_on) ph_t = kh1_vu1_clock();
     hud_send(tadr);
     kh1_gsq_put(w_send, 0, 0, 0, 0); /* session 141: on the GS side's worker when it runs (gsqueue.h) */
@@ -1787,6 +1830,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                   bc_head((const u32 *)(unsigned long)tags[0][0]) && bc_shape(tags, ntags);
         int chk = nat && kh1_vu1_natcall == 2; /* (the passes change kh1_vu1_natcall) */
         int one_chk = 0;
+        u32 nt0 = ph_on ? kh1_vu1_clock() : 0;
         if (nat && kh1_vu1_natcall == 1) { /* stage 5: renderer B's mesh chain handed over without the walk */
             if (kh1_vu1_natone == 2 && bd_check_pre(tags, ntags)) { /* natone's check mode: as one (dry), then per packet */
                 bc_send(tags, ntags, &v, 0);
@@ -1800,6 +1844,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             }
             tte_hi = ntags;
             i = (int)ntags;
+            if (ph_on) kh1_dma_phk_us[ph_kind][5] += (kh1_vu1_clock() - nt0) * 8;
         } else if (chk) bc_check_pre(tags, ntags);
         if (!nat || chk) i = 0;
         /* the receiver's stream: each tag's data in chain order */
@@ -1959,13 +2004,16 @@ void kh1_dma_gif_direct(const u32 *q, u32 qwc) {
  * code that called PlatDmaSend), the watchdog's `walk senders` line */
 KH1WalkKind kh1_dma_wk[KH1_WK_KINDS];
 static KH1WalkKind wk_snd[KH1_WK_SENDERS];
+static u32 wk_last; /* 2026-11-12 (dma-walk): the slot the last send found (senders repeat: a texture upload a draw) */
 static KH1WalkKind *wk_slot(u32 who, int k) {
     u32 i, key = who ^ (u32)k << 30;
+    if (wk_snd[wk_last].who && (wk_snd[wk_last].who ^ (u32)wk_snd[wk_last].kind << 30) == key) return &wk_snd[wk_last];
     for (i = 0; i < KH1_WK_SENDERS - 1 && wk_snd[i].who && (wk_snd[i].who ^ (u32)wk_snd[i].kind << 30) != key; i++) ;
     if (!wk_snd[i].who) {
         wk_snd[i].who = who ? who : 1;
         wk_snd[i].kind = (u32)k;
     }
+    wk_last = i;
     return &wk_snd[i];
 }
 int kh1_dma_wk_take(KH1WalkKind *out, int max) {
@@ -1983,30 +2031,43 @@ u32 kh1_dma_walk_us;
 u32 kh1_dma_ch_us[3], kh1_dma_ch_sends[3]; /* native-plan.md stage 0: the same by channel (VIF0, VIF1, GIF) */
 /* and of the walks' time, the puts' waits for room in the GS worker's ring (also in kh1_gsq_us_wait) */
 u32 kh1_dma_walk_ring_us;
+/* 2026-11-12 (dma-walk, docs/native-plan.md "The walk's own cost"; config.txt clocksmp=, host KH1_HOST_CLOCKSMP; 1 the
+ * default): the Vita's clock is a system call (~0.68 us a read, the log's `clock:` line) and every send read it twice
+ * here, ~15,000 reads a 2 s window on the game thread, besides natone's four a chain (vu1.c) and the GS worker's two
+ * a GIF block (w_block, w_block_ref, img_piece).  Now 1 send (block, chain) in 8 is timed, picked by a generator as the
+ * VU1 runs' are, and its time counted x8; the counts (sends, VU1 time, qwords) stay exact.  The walk's phases are
+ * timed on the timed sends.  0 times every send as before (the phases 1 in 8) */
+extern int kh1_clocksmp;
+static u32 wk_smp;
 int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
-    u32 t0, d, w0;
-    int r, kind;
+    u32 t0 = 0, d = 0, w0, x;
+    int r, kind, g, timed;
     u32 vu0;
     if (ch >= 0 && ch <= 2) kh1_dma_ch_sends[ch]++;
     if (!kh1_vu1_clock) return dma_walk(ch, chcr, tadr, where);
     kind = ch == 1 ? b_kind(chcr, tadr, where) : -1; /* 2026-11-07: renderer B's sends, by kind */
+    g = ch == 1 ? grid_of(tadr) : -1;
     vu0 = kh1_vu1_us;
     walk_dqw = 0;
+    walk_qw = 0;
     w0 = kh1_gsq_us_wait;
-    t0 = kh1_vu1_clock();
+    ph_kind = kind >= 0 ? kind : ch == 1 ? (g >= 0 ? 3 + g : 6) : ch == 2 ? 7 : 8;
+    kh1_dma_cur_kind = ph_kind;
+    timed = !kh1_clocksmp || ((wk_smp = wk_smp * 1664525u + 1013904223u) >> 29) == 0;
+    x = kh1_clocksmp ? 8 : 1;
+    wk_timed = timed;
+    if (timed) t0 = kh1_vu1_clock();
     r = dma_walk(ch, chcr, tadr, where);
-    d = kh1_vu1_clock() - t0;
-    if (ch == 1) { /* 0.0.29: the grid's chains' share */
-        int g = grid_of(tadr);
-        if (g >= 0) kh1_grid_us[g] += d;
-    }
+    if (timed) d = (kh1_vu1_clock() - t0) * x;
+    wk_timed = 1;
+    if (g >= 0) kh1_grid_us[g] += d; /* 0.0.29: the grid's chains' share */
     if (kind >= 0) {
         kh1_dma_b_n[kind]++;
         kh1_dma_b_us[kind] += d;
         kh1_dma_b_vu[kind] += kh1_vu1_us - vu0;
     }
     { /* 2026-11-09 (tt-perf): the walk's time by kind, and the rest's by sender */
-        int k = kind >= 0 ? kind : ch == 1 ? (grid_of(tadr) >= 0 ? 3 + grid_of(tadr) : 6) : ch == 2 ? 7 : 8;
+        int k = ph_kind;
         KH1WalkKind *c = &kh1_dma_wk[k];
         c->n++;
         c->us += d;

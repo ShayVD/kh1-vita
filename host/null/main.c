@@ -291,6 +291,26 @@ static void host_clock_report(void) {
                        "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn, kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip,
                        kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad);
             }
+            { /* 2026-11-12 (dma-walk: natp23diag, vu1.c z23diag.h; summed over the run) */
+                extern int kh1_vu1_z23diag;
+                extern u32 kh1_z23d_n[2], kh1_z23d_eye[2], kh1_z23d_far[2], kh1_z23d_near[2], kh1_z23d_sw[2], kh1_z23d_big[2],
+                    kh1_z23d_faronly[2], kh1_z23d_v[2], kh1_z23d_farv[2], kh1_z23d_hist[2][6], kh1_z23d_none[2];
+                int p;
+                for (p = 0; kh1_vu1_z23diag && p < 2; p++)
+                    printf("kh1-host: natp23diag P%d: %u batches given back re-tested: behind the eye %u, past the far plane %u "
+                           "(the far plane their only obstacle %u), past the near plane %u, screen w <= 0 %u, too many vertices "
+                           "%u, none outside %u; vertices %u, %u past the far plane, by z / w <= 1.001 %u, 1.01 %u, 1.1 %u, 2 %u, "
+                           "10 %u, more %u\n", p + 2, kh1_z23d_n[p], kh1_z23d_eye[p], kh1_z23d_far[p], kh1_z23d_faronly[p],
+                           kh1_z23d_near[p], kh1_z23d_sw[p], kh1_z23d_big[p], kh1_z23d_none[p], kh1_z23d_v[p], kh1_z23d_farv[p],
+                           kh1_z23d_hist[p][0], kh1_z23d_hist[p][1], kh1_z23d_hist[p][2], kh1_z23d_hist[p][3],
+                           kh1_z23d_hist[p][4], kh1_z23d_hist[p][5]);
+            }
+            { /* 2026-11-12 (dma-walk: hudmemo, dmawalk.c gs_xshift) */
+                extern int kh1_dma_hudmemo;
+                extern u32 kh1_dma_hudmemo_put, kh1_dma_hudmemo_kept;
+                printf("kh1-host: hudmemo=%d: %u HUD shift / stretch ops put, %u left out\n", kh1_dma_hudmemo,
+                       kh1_dma_hudmemo_put, kh1_dma_hudmemo_kept);
+            }
             { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
                 extern int kh1_dma_natbsend;
                 extern u32 kh1_dma_bs_n[2], kh1_dma_bs_walked, kh1_dma_bs_checked, kh1_dma_bs_bad, kh1_dma_bs_big;
@@ -1215,12 +1235,14 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_SBWHY")) { /* stage 4 part 2: a diagnostic (gsmem.c sig_src_note) */
             extern u32 kh1_gsmem_sbwhy;
             kh1_gsmem_sbwhy = strtoul(getenv("KH1_HOST_SBWHY"), 0, 0);
+#if defined(KH1_HOST) && defined(__linux__) && defined(__i386__) /* (gsmem.c defines it there only: the ARM build's link) */
             {
                 extern u32 kh1_gsmem_sbwhy_on;
                 void kh1_gsmem_sbwhy_report(void);
                 kh1_gsmem_sbwhy_on = 1;
                 atexit(kh1_gsmem_sbwhy_report);
             }
+#endif
         }
         if (getenv("KH1_HOST_SNAPSRC")) kh1_gsmem_snapsrc = atoi(getenv("KH1_HOST_SNAPSRC")); /* stage 4 part 2: snapsrc= */
         if (getenv("KH1_HOST_LDSMALL")) { /* stage 4 finish: config ldsmall= (gsimage.c) */
@@ -1269,15 +1291,19 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_VU1_SNAP")) kh1_vu1_snap_run = strtoul(getenv("KH1_HOST_VU1_SNAP"), 0, 0);
         if (getenv("KH1_HOST_VU1_FRAME")) kh1_vu1_dump_frame = strtoul(getenv("KH1_HOST_VU1_FRAME"), 0, 0);
         if (getenv("KH1_HOST_VU1_SNAPK")) kh1_vu1_snap_kicks = strtoul(getenv("KH1_HOST_VU1_SNAPK"), 0, 0);
+        /* 2026-11-12 (dma-walk): KH1_HOST_VITALIKE=1 the Vita's own set-up at trace 2 (quiet): the recorder and, with
+         * KH1_HOST_NATIVE, the native renderer, as host/vita/main.c starts them (natbsend wants trace < 3), for profiles of
+         * the walk under qemu-arm (pcprof) that match the Vita's paths */
+        int vitalike = getenv("KH1_HOST_VITALIKE") && atoi(getenv("KH1_HOST_VITALIKE"));
         if (kh1_host_trace >= 5) kh1_dma_draw_state = kh1_pipes_draw; /* session 123: the GPU pipelines */
-        if (kh1_host_trace >= 5) kh1_gs_prim_hook = kh1_pipes_prim; /* session 124: the batches */
+        if (kh1_host_trace >= 5 || vitalike) kh1_gs_prim_hook = kh1_pipes_prim; /* session 124: the batches */
         /* session 151: the VU1 strips handed on whole (KH1_HOST_GSSTRIP=0: a triangle a call, as before) */
         if (getenv("KH1_HOST_GSSTRIP")) gs_strip = atoi(getenv("KH1_HOST_GSSTRIP"));
-        if (kh1_host_trace >= 5 && gs_strip) kh1_gs_strip_hook = kh1_pipes_strip;
-        if (kh1_host_trace >= 5) kh1_pipes_start(); /* session 127: the recorder sees the first transfers */
+        if ((kh1_host_trace >= 5 || vitalike) && gs_strip) kh1_gs_strip_hook = kh1_pipes_strip;
+        if (kh1_host_trace >= 5 || vitalike) kh1_pipes_start(); /* session 127: the recorder sees the first transfers */
         /* the native renderer (docs/native-renderer.md): P18's runs drawn by the GPU's transform, not the VU1 program
          * (the recorder's, so trace 5; KH1_HOST_NATCULL=0 / 1 / 2 the cull mode: none, CCW, CW) */
-        if (kh1_host_trace >= 5 && getenv("KH1_HOST_NATIVE")) kh1_dma_native = atoi(getenv("KH1_HOST_NATIVE"));
+        if ((kh1_host_trace >= 5 || vitalike) && getenv("KH1_HOST_NATIVE")) kh1_dma_native = atoi(getenv("KH1_HOST_NATIVE"));
         if (getenv("KH1_HOST_NATCULL")) kh1_pipes_nat_cull = (u32)atoi(getenv("KH1_HOST_NATCULL"));
         if (getenv("KH1_HOST_NATCHECK")) kh1_vu1_natcheck = atoi(getenv("KH1_HOST_NATCHECK")); /* vu1_draw.h */
         if (getenv("KH1_HOST_NATP0")) kh1_vu1_draw_p0 = atoi(getenv("KH1_HOST_NATP0")); /* 2026-10-31: 0 P0 / P4 on the VU */
@@ -1325,6 +1351,18 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
+        if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */
+            extern int kh1_vu1_z23diag;
+            kh1_vu1_z23diag = atoi(getenv("KH1_HOST_NATP23DIAG"));
+        }
+        if (getenv("KH1_HOST_CLOCKSMP")) { /* 2026-11-12 (dma-walk): 0 every walk / chain / block timed */
+            extern int kh1_clocksmp;
+            kh1_clocksmp = atoi(getenv("KH1_HOST_CLOCKSMP"));
+        }
+        if (getenv("KH1_HOST_HUDMEMO")) { /* 2026-11-12 (dma-walk): 0 the HUD ops every send */
+            extern int kh1_dma_hudmemo;
+            kh1_dma_hudmemo = atoi(getenv("KH1_HOST_HUDMEMO"));
+        }
         if (getenv("KH1_HOST_NATBSEND")) { /* 2026-11-11 (stage 6): 0 walked, 2 check */
             extern int kh1_dma_natbsend;
             kh1_dma_natbsend = atoi(getenv("KH1_HOST_NATBSEND"));

@@ -5562,6 +5562,112 @@ cause), by eye on 0.1.1. The fast form's
 written alpha (`min(As x 255/128, 1)`) is still unrounded; nothing here showed it matters (a DATE pass reads bit 7, at
 As 0x80 the written value is 1.0 within a few ULPs and the target rounds it to 255).
 
+### The walk's own cost, and P2 / P3 handed back on the Destiny Islands' beach (2026-11-12, `feat/dma-walk`, VPK 0.2.20)
+
+The brief: cut the game thread's DMA / VIF walk, "~1.5 s of every 2 s" in the user's 0.2.0 log
+(`build/hw/user-run-0.2.0/kh1.log`), without touching the native renderer's maths (natdraw.c, vu1_draw.h's `nd_*`,
+shadergen.c, natgrid's replay: ggdrn's).
+
+**Reading the log's addresses.** The Vita loads the eboot 0x1000 above its link address (the log's `image: code
+81001000`, the ELF's LOAD at 0x81000000), so a `walk senders` / `gs senders` address names its function with
+`addr2line -e out/vita/kh1.elf 0x<address - 0x1000>`. In 0.2.0: `8102db07` is dmapool.c **func_00106b98** (the draw
+list's node send: renderer A's object chains, as in "Stage 6: renderer A's objects"), `81069c83` mdlgs func_0015ff78
+(renderer B's textures on the GIF channel), `81034cc1` / `81034d21` shadow.c, `810300f5` gspkt.
+
+**The 1.5 s window is not the walk's overhead.** From frame 35,889 to the log's end (the beach, world 1 room 0 =
+di00_01, after an event ended and xl_limit.x was loaded again; `room change` lines) natp23 drew **0** P2 / P3 batches:
+every one, ~12,300 P3 and ~1,250 P2 a window, went to the VU1 interpreter with "a vertex outside the z planes". P3's
+runs took ~640-670 ms and P2's ~240-250 ms of each 2 s window, ~880 of the walk's 1,490 ms (the `grid P3` kind's 627 ms
+of VU1 and `8102db07`'s 244), and the pictures fell from 30 to 9.5 a second. Before that frame, in the same room
+(frames 3,077-15,917 and 35,461-35,885), P2 / P3 drew natively with ~5-10 % handed back. The rule is nd_23_build's
+(vu1_draw.h, 0.0.41): a batch with any vertex past the far plane (z > w in the VU's clip space vf13-16), behind the
+eye (w <= 0), or with the screen w <= 0 goes to the program; only a vertex in front of the eye past the near plane is
+clipped there (natp23clip). See "For ggdrn" below.
+
+**Where the rest of the walk goes** (0.2.0, the 340 windows with more than 300 ms of walk before frame 35,889; ms a
+2 s window, VU1 in brackets; the walk 650 in all):
+
+| kind | ms (VU1) | sends | outside VU1 |
+|---|---|---|---|
+| renderer B header / program (natbsend) | 18 (0) / 28 (12) | 1,454 each | 18 / 16 |
+| renderer B mesh (natone) | 207 (163) | 1,454 | 45 |
+| grid P0 / P2 / P3 | 110 (13) / 36 (7) / 156 (79) | 42 / 5 / 42 | 96 / 29 / 78 |
+| other VIF1 (renderer A's objects ~70 %, shadows) | 51 (22) | 365 | 29 |
+| GIF | 42 | 2,729 | 42 |
+
+natgrid's replay parts (its own line) were checks 89, hand-offs 42, flushes and runs 53: most of the grid's time
+outside VU1 is natgrid.c's, not the walk's. The phases of a send: 30 ms set-up and tags, 560 the data, 23 VIF1's end,
+7 the publish, 5 the line and hook.
+
+**Profiles of the walk under qemu-arm** (the `--linux-arm` build with the new `KH1_HOST_VITALIKE=1`, which starts the
+recorder and the native renderer at trace 2 as the Vita does, so natcall / natone / natbsend run; pcprof, self time,
+% of the game thread):
+
+| function | Traverse Town (shop_en, 8,500-9,500) | the Dive's map (4,200-6,600) |
+|---|---|---|
+| dma_walk (the tag list, the reader, the DIRECT runs) | 2.7 | 2.1 |
+| q_put (the GS queue's puts) | 1.2 | 0.8 |
+| kh1_vif1_code / kh1_vif1_data_n | 0.9 / 0.9 | 0.8 / 0.9 |
+| nat_sum (natone's hand-off summary) | 0.9 | - |
+| kh1_dma_walk / vif_word / bs_run / where | 0.7 / 0.6 / 0.6 / 0.4 | - / 0.9 / - / - |
+| for scale: nd_0 / natvb payload / natgrid replay | 3.3 / 1.0 / 1.5 | 10.5 / 0.6 / 0.5 |
+
+So the walk's own code is ~5-8 % of the game thread; the rest of the "walk" time is the native renderer's work done
+inside it (nd_0, nd_23, natvb, natgrid), which is ggdrn's.
+
+**What changed** (each on by default, with its off switch; host env in brackets):
+- **`clocksmp=1`** (`KH1_HOST_CLOCKSMP`): the Vita's clock is a system call (the log's `clock:` line: 678-685 ns a
+  read). `kh1_dma_walk` read it twice on every send (~15,000 reads a window), natone's `kh1_vu1_bdraw` four times a
+  chain (~5,800), and the GS worker's `w_block` / `w_block_ref` / `img_piece` twice a block or piece (~15,000-25,000 on
+  the worker). Now 1 in 8 of each is timed, picked by a generator as the VU1 runs are, and counted x8; the counts stay
+  exact. Expected ~10-14 ms a window off the game thread and ~15-25 off the worker. `clocksmp=0` times every one.
+- **`hudmemo=1`** (`KH1_HOST_HUDMEMO`): with `wide=1` every send put an x stretch and an x shift op on the GS queue
+  (`hud_send`); both only set gsregs.c's state, which nothing else writes once the game runs, so an op equal to the last
+  one put is left out. Host: 1,074,676 of 1,125,854 left out over the Dive to 11,600, 1,846,810 of 1,893,222 in the
+  Traverse Town shop route. `hudmemo=0` puts every op.
+- `wk_slot` (the `walk senders` slots) remembers the last slot found.
+- **Diagnostics** (cheap, on the already sampled sends): `walk phases by kind` (the phases per kind, and of the data
+  phase renderer B's mesh hand-over), `VIF1 feeds by kind` (MPG / UNPACK / other feeds and the held unpacks written late,
+  by kind). **`natp23diag=1`** (off by default; `KH1_HOST_NATP23DIAG`; host/port/z23diag.h, called from vu1.c, nothing in
+  vu1_draw.h): each P2 / P3 batch the native path gave back re-tested from VU memory with nd_23_build's matrix and
+  tests, counted by rule (behind the eye, past the far plane and how far by z / w, past the near plane, screen w,
+  too many vertices), with the world / room / area and the last batch's clip matrix and fog, one line each a window.
+- Host: `KH1_HOST_VITALIKE=1` (above); the `--linux-arm` link on main was broken by KH1_HOST_SBWHY's report (an i386-only
+  diagnostic), now guarded.
+
+**Checked.**
+- Host (kh1-gxmcheck, trace 2, GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE / natvb13=2, `KH1_HOST_GSQ_CHECK=250
+  KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`), defaults against `KH1_HOST_CLOCKSMP=0 KH1_HOST_HUDMEMO=0`: the Dive to 11,600,
+  **46 GS digests and 92 picture hashes identical**. With `KH1_HOST_VITALIKE=1` (natone / natcall / natbsend on, as on
+  the Vita), same on / off pair: Traverse Town (tt_vita.txt) to frame 5,749 (23 digests, 46 picture hashes) and the
+  Destiny Islands start (distart) to frame 8,249 (34 digests, 68 picture hashes) **identical**; both runs were stopped
+  there when the PR went up (qemu-i386 is slow).
+- Vita: not run. The Vita hung at boot (frame 4, `PlatCdRead lsn 35904`) for this session's 0.2.20 and for other
+  sessions' builds alike, so the A/B in the Dive, Traverse Town and the Destiny Islands (defaults against
+  `clocksmp=0 hudmemo=0`) and the beach's natp23diag run are still to do on the merged main build. The lines to read
+  are `walk phases by kind`, `VIF1 feeds by kind`, `hudmemo=` and `threads`.
+
+**Not done, and why.**
+- Renderer A's object chains (`8102db07`) natively: outside VU1 they are ~15-25 ms a window (Dive ~25, Traverse Town
+  ~15), and the profile puts the reader they would skip (`vif_word`, the codes) at ~1 % of the game thread; their
+  batches' cost is nd_0's (natvbmap hits). The VU1 time `8102db07` showed in the heavy window is P2's fallback above. A
+  natcall-shaped path for them would save a few ms for a new parse-and-check path; left until nd_23 is settled.
+- natone's `nat_sum` (~1 % in Traverse Town): the summary is a function of the entries' stubs and could be kept per
+  entry, but the entries are natdraw.c's; left.
+- natgrid.c's flush timers read the clock unsampled (~1,000 a window): natgrid.c is ggdrn's; left.
+
+**For ggdrn: P2 / P3 on the beach after frame 35,889.** Which rule fires: nd_23_build's z-plane test, `why = 1`, for
+every batch (P2 and P3; 0 drawn, 0 clipped by natp23clip). Where: Destiny Islands' beach (world 1 room 0, di00_01)
+from the end of the event at frame 35,889 on, with the gameplay camera; the same room before the event drew natively.
+Cost: ~880 ms of every 2 s window on the game thread (P3 ~650, P2 ~245, all interpreter), 30 -> 9.5 pictures/s.
+natp23diag's split by rule: still to run on the Vita (needs the user's save there; the host has no save in world 1).
+Suggested change, once the split confirms the far plane is the obstacle (every batch having a far vertex points at a
+far plane, or the clip matrix, that moved when the event ended): do not hand a batch back for vertices past the far
+plane; draw it natively with those vertices' depth clamped just inside the far plane (the PS2 program does not clip
+there, 0.0.41's note, and the GS keeps what Z it is given), so the GPU neither cuts the triangles nor hands them to the
+interpreter. If instead it is `w <= 0` / the screen w for whole batches, the camera's matrices after the event are
+the thing to look at, not the rule. Not applied here.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
