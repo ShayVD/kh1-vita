@@ -5380,8 +5380,14 @@ inside it (nd_0, nd_23, natvb, natgrid), which is ggdrn's.
 **Checked.**
 - Host (kh1-gxmcheck, trace 2, GSQ / GPUQ / RECQ / VU1 / NATIVE / WIDE / natvb13=2, `KH1_HOST_GSQ_CHECK=250
   KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`), defaults against `KH1_HOST_CLOCKSMP=0 KH1_HOST_HUDMEMO=0`: the Dive to 11,600,
-  **46 GS digests and 92 picture hashes identical**. Traverse Town and the Destiny Islands start with VITALIKE: see below.
-- Vita: see below.
+  **46 GS digests and 92 picture hashes identical**. With `KH1_HOST_VITALIKE=1` (natone / natcall / natbsend on, as on
+  the Vita), same on / off pair: Traverse Town (tt_vita.txt) to frame 5,749 (23 digests, 46 picture hashes) and the
+  Destiny Islands start (distart) to frame 8,249 (34 digests, 68 picture hashes) **identical**; both runs were stopped
+  there when the PR went up (qemu-i386 is slow).
+- Vita: not run. The Vita hung at boot (frame 4, `PlatCdRead lsn 35904`) for this session's 0.2.20 and for other
+  sessions' builds alike, so the A/B in the Dive, Traverse Town and the Destiny Islands (defaults against
+  `clocksmp=0 hudmemo=0`) and the beach's natp23diag run are still to do on the merged main build. The lines to read
+  are `walk phases by kind`, `VIF1 feeds by kind`, `hudmemo=` and `threads`.
 
 **Not done, and why.**
 - Renderer A's object chains (`8102db07`) natively: outside VU1 they are ~15-25 ms a window (Dive ~25, Traverse Town
