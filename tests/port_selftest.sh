@@ -108,6 +108,14 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
   tail -n 1 "$W/dmawalk.log"
+  # 0.0.76: indexed layouts must match circular lookup and retain >128 live layouts safely.
+  gcc -m32 -malign-double -std=gnu89 -O2 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/texcache_index_test.c" "$ROOT/host/port/texcache.c" -o "$W/texcache_index_test"
+  "$W/texcache_index_test"
+  python3 "$ROOT/tests/host/vu0r_mat_translate_test.py"
+  gcc -m32 -msse2 -mfpmath=sse -std=gnu89 -O2 -fno-tree-vectorize -ffp-contract=off -Wall -Wextra -Werror \
+      -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_test"
+  "$W/vu0r_mat_test"
   # PPP snapshots must own reused buffers and preserve the old decoder's vertices/state.
   gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       "$ROOT/tests/host/ppp_batch_test.c" "$ROOT/host/port/ppp_batch.c" -o "$W/ppp_batch_test"
@@ -198,6 +206,10 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
   if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -fno-tree-vectorize -ffp-contract=off -Wall -Wextra -Werror \
+        -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+        "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_arm"
+    qemu-arm "$W/vu0r_mat_arm"
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1neon_test" "$ROOT/tests/host/vu1neon_test.c" -lm
     qemu-arm "$W/vu1neon_test" 300000 > "$W/vu1neon.log" || { cat "$W/vu1neon.log"; exit 1; }
@@ -252,6 +264,25 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -I"$ROOT/host/port" -I"$W" -o "$W/vu0r_test" "$ROOT/tests/host/vu0r_test.c" "$ROOT/host/port/vu0.c" -lm
   "$W/vu0r_test" > "$W/vu0r.log" || { cat "$W/vu0r.log"; exit 1; }
   tail -n 1 "$W/vu0r.log"
+  # 2026-11-11 (vu0-native): the hand-written func_001b8198 / func_001b3870 (host/port/vu0r_native.c) against both
+  # forms of their translation on random calls, bit for bit (memory, PlatVu0, channel-2 writes); the translation of
+  # the seven builders is made here (never committed)
+  python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/vu0r_tr.c" > /dev/null
+  VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
+  VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c"
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
+  "$W/vu0r_native_test" 4000 > "$W/vu0r_native.log" || { cat "$W/vu0r_native.log"; exit 1; }
+  tail -n 1 "$W/vu0r_native.log"
+  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -o "$W/vu0r_native_arm" $VU0RN_SRC -lm
+    qemu-arm "$W/vu0r_native_arm" 4000 > "$W/vu0r_native_arm.log" || { cat "$W/vu0r_native_arm.log"; exit 1; }
+    tail -n 1 "$W/vu0r_native_arm.log"
+    for k in 1 2 3 4 5 6 7 8 9; do
+      arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -DKH1_VU0RN_BREAK=$k \
+          -o "$W/vu0r_native_arm_b" $VU0RN_SRC -lm
+      if qemu-arm "$W/vu0r_native_arm_b" 2000 > /dev/null; then echo "vu0r_native_test (ARM): break $k not caught"; exit 1; fi
+    done
+  fi
   # 2026-11-10 (ppp-native): its ops forced inline (host/port/vu0r_fast.c) against the plain ones
   gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST \
       -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/port" -o "$W/vu0r_ops_test" "$ROOT/tests/host/vu0r_ops_test.c" \

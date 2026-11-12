@@ -19,6 +19,11 @@ and the tools evaluated for this port.
 | Destiny Islands broad-view/ground measurements | [10.22 versus 29.10 FPS and optimization candidates](destiny-islands-heavy-view-0.0.73.md) |
 | Manual deep capture and corrected diagnostic VPK | [0.0.75 and the save-load alignment regression](profiling-manual-0.0.75.md) |
 | Completed Destiny Islands PMU/builder/GPU capture | [0.0.75 measurements and next priorities](destiny-islands-deep-profile-0.0.75.md) |
+| First cache optimization after the deep capture | [0.0.76 texture layout index and slot capacity](texture-cache-0.0.76.md) |
+| User-supplied cache-build hardware session | [0.0.76 results and next implementation](log-review-0.0.76.md) |
+| Bounded native arithmetic in the model builder | [0.0.77 b3870 matrix kernels](vu0r-matrix-0.0.77.md) |
+| Live user-guided test of 0.0.77 in the heavy view | [10.087 FPS and no execution of the migrated sites](destiny-islands-heavy-view-0.0.77.md) |
+| MAC-producing projections and internal builder coverage | [0.0.78 implementation and validation](b3870-mac-projection-0.0.78.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English

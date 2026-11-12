@@ -302,6 +302,10 @@
  *                             through the GS worker's strip path, one op a strip (host/null/gsregs.c)
  *       vu0rfast=0            those builders with their VU0 ops as calls (as before 2026-11-10); 1, the default:
  *                             the ops inline and in NEON (host/port/vu0r_fast.c, the same results)
+ *       vu0rnat=0x50          the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x10
+ *                             func_001b3870, 0x40 func_001b8198; 0 for the translation (the same output)
+ *       vu0rnatab=1           (opt-in) vu0rnat flipped between 0 and its mask each log window: an A/B in one run
+ *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
  *       natbjoin=0            the GPU thread takes natone's chains a packet at a time (as before 2026-11-09); 1, the
  *                             default: a chain at a time, its packets' indices joined once and kept (pipes.c
  *                             r_nat_chain); 2: check mode, both ways expanded and compared, drawn the old way
@@ -444,6 +448,7 @@
 /* vita-port-kit (docs/vita-port-kit.md) */
 #include "../../third_party/vita-port-kit/vita/runtime/config/vpk_config.h"
 #include "platform/deep_profile.h"
+#include "platform/vu0r_native.h"
 #include "../port/ppp_batch.h"
 #include "../../third_party/vita-port-kit/vita/runtime/log/vpk_log.h"
 #include "../../third_party/vita-port-kit/vita/runtime/clocks/vpk_clocks.h"
@@ -2007,9 +2012,14 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     { /* 0.0.53: the cache's evictions and what its decodes were (texcache.c), and newlib's heap in use */
                         const KH1TexCache *tc = kh1_pipes_texcache_if();
-                        static u32 eb0, es0, rd0, ch0, dc0;
+                        static u32 eb0, es0, rd0, ch0, dc0, ix0, iv0, ic0;
                         struct mallinfo mi = mallinfo();
                         if (tc) {
+                            vlog("kh1-vita: texture layouts (texslots=%u texindex=%d): %u occupied, %u peak; "
+                                 "%u indexed searches, %u bucket visits, %u matching candidates, %u max chain\n",
+                                 tc->capacity,kh1_texcache_indexed,tc->entries,tc->peak_entries,
+                                 tc->index_searches-ix0,tc->index_visits-iv0,tc->index_candidates-ic0,tc->index_max_chain);
+                            ix0=tc->index_searches;iv0=tc->index_visits;ic0=tc->index_candidates;
                             vlog("kh1-vita: texture cache (texcachemb=%u): %u K of %u K texels held; %u entries dropped for the "
                                  "budget, %u for a slot; of %u decodes %u the bytes of an entry dropped before (decoded again), "
                                  "%u a layout held with other bytes (changed), the rest new; heap %u KiB in use of %u\n",
@@ -2328,9 +2338,11 @@ static int watchdog(SceSize args, void *argp) {
             }
             { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls and packet KiB (host/port/vu0r.c) */
                 int kh1_vu0r_line(char *buf, int n);
-                char b[320];
+                char b[1024];
                 kh1_vu0r_line(b, sizeof b);
                 vlog("kh1-vita: %s\n", b);
+                { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
+                  vlog("kh1-vita: %s\n",coverage); }
             }
             { /* 2026-11-09 (tt-perf): the GIF channel's texture pixels by reference (dmawalk.c gs_block_ref) */
                 extern int kh1_dma_gifref;
@@ -2470,6 +2482,12 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gpuprof") == 0) profile_gpu = atoi(v) != 0;
     else if (strcmp(line, "profmanual") == 0) profile_manual = atoi(v) != 0;
     else if (strcmp(line, "scopeprof") == 0) profile_scopes = atoi(v) != 0;
+    else if (strcmp(line, "texslots") == 0) {
+        u32 count=strtoul(v,0,0);
+        if(count==128 || count==256)kh1_texcache_capacity=count;
+        else vlog("kh1-vita: texslots=%u ignored (use 128 or 256)\n",count);
+    }
+    else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
     else if (strcmp(line, "padlog") == 0) {
@@ -2605,6 +2623,11 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
     else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
     else if (strcmp(line, "vu0rfast") == 0) { extern int kh1_vu0r_fast; kh1_vu0r_fast = atoi(v); } /* ppp-native (c) */
+    else if (strcmp(line, "vu0rmat") == 0) kh1_vu0r_mat=atoi(v)!=0;
+    else if (strcmp(line, "vu0rcover") == 0) kh1_vu0r_cover=atoi(v)!=0;
+    else if (strcmp(line, "vu0rnat") == 0) { extern int kh1_vu0r_nat; kh1_vu0r_nat = (int)strtol(v, 0, 0); } /* vu0-native */
+    else if (strcmp(line, "vu0rnatab") == 0) { extern int kh1_vu0r_natab; kh1_vu0r_natab = atoi(v); } /* vu0-native */
+    else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
@@ -2808,6 +2831,11 @@ int main(int argc, char **argv) {
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
+    vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
+    vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
+    { extern int kh1_vu0r_nat; vlog("kh1-vita: vu0rnat=0x%x (native VU0 builders, default 0x50)\n", kh1_vu0r_nat); }
+    vlog("kh1-vita: texslots=%u texindex=%d (defaults 256/1; texture byte budget unchanged)\n",
+         kh1_texcache_capacity,kh1_texcache_indexed);
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */

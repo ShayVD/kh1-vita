@@ -1,5 +1,19 @@
 # Past 30 fps: emulating less, using the Vita natively (plan, 2026-10-31)
 
+Current follow-up (2026-11-10): [0.0.76](texture-cache-0.0.76.md) adds indexed
+texture layouts and 256 slots. Its [hardware log](log-review-0.0.76.md) confirms
+retention above the old limit but a sustained approximately 10 FPS workload.
+[0.0.77](vu0r-matrix-0.0.77.md) begins native b3870 arithmetic with nine bounded
+matrix kernels; the [heavy-view follow-up](destiny-islands-heavy-view-0.0.77.md)
+shows 10.087 FPS and zero executions of those sites, so the next step is
+coverage of the builder paths actually used in that scene. The historical stage estimates
+below are not a promise of current performance.
+
+[0.0.78](b3870-mac-projection-0.0.78.md) adds 28 path counters and four
+MAC-producing projection kernels after packed-vertex paths were observed in
+the local replay. Hardware coverage and FPS results for the user's heavy
+view remain to be measured.
+
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and
 the GS memory model's upload work cut). Every figure below is an estimate from the Vita logs and host counts
@@ -5422,6 +5436,75 @@ hand-written C func_001b3870 / func_001b8198 (the two that run in every scene se
 The four flag-0 model builders (ab0e0, ae010, afac0, b1ab8) only ran in the Dive (func_001b3870-family scenes aside:
 func_001ab0e0 8 calls a window in a fight there, its blocks copied out by channel 8); a route that uses them more
 (ryjmbmodel, ryjmplace) would check them further.
+
+### The VU0 builders as native C (2026-11-11, `vu0-native`, config.txt `vu0rnat=`)
+
+Builds on ggdrn's b3870 matrix kernels and path counters (`feat/NEON_WORKER_GS`, cherry-picked: `vu0rmat=`,
+`vu0rcover=`, docs/vu0r-matrix-0.0.77.md, docs/b3870-mac-projection-0.0.78.md). His heavy-view measurement found the
+nine kernel sites never ran there although b3870 ran 6,862 times: per-site kernels only help where the scene happens
+to take that path. This replaces the two builders that run with whole functions instead.
+
+**Which builders run.** The user's 0.2.0 log (`build/hw/user-run-0.2.0/kh1.log`, 475 windows): func_001b8198 933,175
+calls, func_001b3870 174,141, the other five 0. In the busiest windows b8198 runs ~6,000-8,900 times and b3870
+~1,150-1,420 times a window; the game thread's own time ("the rest" in the split line) is 1,108 ms a window on
+average where b3870 runs more than 500 times, 651 ms where neither runs.
+
+**What changed.** host/port/vu0r_native.c has func_001b8198 and func_001b3870 written by hand from their
+disassembly, with the translation (out/gen/vu0r_tr.c) as the reference for every detail:
+- the VU registers are C locals (host/port/vu0r_v4.h: four NEON lanes on the Vita, four floats elsewhere), written
+  back to PlatVu0 once at the end; the EE's integer side is plain 32-bit C (no 128-bit register pairs, no
+  hardware-address test on every load and store); the control flow is loops;
+- b8198 (1,544 instructions): the six sprite loops (two or four corners; the fog form, a second matrix for z, or
+  one matrix) and the packet's header, linked into the ordering table or sent on channel 2;
+- b3870 (3,112 instructions): the vertex projection paths (floats or s16 triples, with or without the second
+  matrix, the light-vector path of flag 0x40), the normals' lighting, the per-call header, and the command list's
+  nine loops (types 0-7 and 32: triangles or quads, lit by normal or flat, textured or not) as one parametrized
+  loop, eight triangles a batch, each batch sent on channel 2 as the original does.
+
+Exact, not approximate: each one leaves what the translation leaves, bit for bit: the memory it writes (packets,
+scratchpad, ordering table, globals), the channel-2 register reads and writes in the same order, the return value,
+and PlatVu0 (every VF register, ACC, Q with the divider's latency, the MAC and status flags of the last flagged FMAC
+with the sticky bits of all of them, the clip flags of the last vclipw). Quirks kept: a count of 0 still draws one
+sprite (b8198's loops test at the bottom), the fog reads the Q of the corner before, b3870's fourth quad corner
+takes its z through the first matrix, the polled CHCR word masked to 0 before it is written back.
+
+**Switch.** `vu0rnat=` (host `KH1_HOST_VU0RNAT`) is a mask in vu0r='s bit order: 0x10 func_001b3870, 0x40
+func_001b8198; default 0x50 (both). 0 runs the translation (`vu0rfast=` still picks its form). The vu0r log line adds
+`vu0rnat=0x50: b8198 N sprites, b3870 N commands N triangles` (counted by the native functions). `vu0rtime=1`
+(opt-in) adds each builder's milliseconds a window and the part spent in the channel-2 sends they start.
+ggdrn's `vu0rmat=` NEON / scalar counts and the `b3870 coverage` line count the translation only: with vu0rnat's 0x10
+bit set they stay at 0.
+
+**Checks.** tests/host/vu0r_native_test.c (port_selftest.sh) builds random calls and runs each three times from the
+same state: the translation with plain ops (vu0rfast=0), with its inline / NEON ops (vu0rfast=1), and the native
+function, comparing everything above. Half the calls are shaped like the game's (a perspective matrix, geometry
+around the screen centre), half any finite floats (signed zeros, denormals, the largest floats, negative w). The
+ARM run uses the Vita's flush-to-zero.
+
+| run | b8198 cases (sprites drawn) | b3870 cases (triangles written) | differ |
+|---|---|---|---|
+| x86 (-m32, SSE) | 4,000 (8,487) | 4,000 (12,499), all nine command types | 0 |
+| ARM (qemu-arm, NEON, FZ) | 20,000 (44,193) and 4,000 (8,594) | 4,000 (13,700) | 0 |
+
+Nine deliberate faults (`KH1_VU0RN_BREAK=1..9`: the fog with the new Q, the fourth corner's z through the other
+matrix, the sticky status bits, a clip term, a delay-slot ACC write, the cull's sign, a quad's ADC bit, a texture
+offset, the light-vector transpose) are each caught. One difference is expected and masked: on the normals path
+b3870 saves its stack pointer (the light matrix's address) into the scratchpad; each copy has its own stack.
+
+**Host, the game's own calls** (out/host/kh1-host, fight_en.txt to 14,000: the Dive and its Shadows; `KH1_HOST_TRACE=2
+KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=50 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_VU0RCHECK=50`, `KH1_HOST_VU0RNAT=0` against
+`0x50`, one binary): all 280 GS digests (state, memory, commands) and all 280 builder digests (every call's packet
+bytes and the PlatVu0 it leaves) are the same; the native side wrote 34,645 sprites and 12,128 b3870 commands
+(122,468 triangles) on the way.
+
+**Vita3K** (0.2.41, fight_en.txt to 12,000, `vu0rnatab=1`): `12000 frames: stop`, 0 bad DMA sends, no `kh1-vu0r:`
+warning; the native windows drew 14,199 sprites and 53,812 triangles (6,360 commands), with 81,741 channel-2 sends by
+register against the translated windows' 82,073. Vita3K's milliseconds are its JIT's; no speed is read from them.
+
+Not yet measured on the Vita: the console was wedged when this landed (boots froze at a disc read). The A/B to run
+is `vu0rnatab=1 vu0rtime=1` on End of the World's magic route (`tests/host/pads/magic_vita.txt`): each log window
+flips between the native and translated builders, and `vu0rtime=` gives the milliseconds of b8198 and b3870 per window
+next to the game thread's rest. The native builders are on by default (`vu0rnat=0x50`); `vu0rnat=0` is the off switch.
 
 ### Triangles flickering on the Vita (2026-11-11, 0.1.0 -> 0.1.1, `feat/tri-flicker`)
 
