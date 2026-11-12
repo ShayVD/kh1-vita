@@ -20,9 +20,9 @@ int kh1_gsq_start(u32 bytes);
  * thread's jobs.  The producer's side is unchanged.  kh1_gsq_gq is then 1 */
 extern int kh1_gsq_gq;
 int kh1_gsq_start_gq(u32 bytes);
-/* 2026-11-12 (docs/native-plan.md "Stage 7 finished", config.txt gsworker=0, host KH1_HOST_GSWORKER=0; the GPU thread's
- * mode above is gsworker=2 now): the queue made with no consumer thread: each publish (every few KiB, kh1_gsq_flush,
- * a sync or a wait) runs the ops put so far on the producer's thread, in order, with the same joins and holds as the
+/* 2026-11-12 (docs/native-plan.md "Stage 7: the GS ops on the game thread", config.txt gsworker=2, host
+ * KH1_HOST_GSWORKER=2): the queue made with no consumer thread: each publish (every few KiB, kh1_gsq_flush, a sync
+ * or a wait) runs the ops put so far on the producer's thread, in order, with the same joins and holds as the
  * worker's.  The recording ops they put go to the GPU thread (kh1_recq), the producer's now.  kh1_gsq_inline is then 1 */
 extern int kh1_gsq_inline;
 int kh1_gsq_start_inline(u32 bytes);

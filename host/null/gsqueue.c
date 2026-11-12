@@ -49,7 +49,7 @@ static volatile int recq_gq;
 /* 2026-11-11 (docs/native-plan.md "Stage 7", config gsworker=0, host KH1_HOST_GSWORKER=0): the GS queue's ops run on
  * the GPU frame's thread (gq_worker), not on a worker of their own (kh1_gsq_start_gq) */
 int kh1_gsq_gq;
-int kh1_gsq_inline;          /* 2026-11-12 (stage 7 finished): no consumer thread, the producer runs the ops */
+int kh1_gsq_inline;          /* 2026-11-12 (stage 7, gsworker=2): no consumer thread, the producer runs the ops */
 static int gsq_inline_run;   /* set while it does */
 int kh1_recq_on;
 int kh1_pool_on;
@@ -308,8 +308,8 @@ static void q_run(KH1Q *q, u32 *t, u32 h, KH1QOp *prof, u32 *lcg) {
     }
 }
 
-/* 2026-11-12 (docs/native-plan.md "Stage 7 finished", config gsworker=0, host KH1_HOST_GSWORKER=0): the GS queue
- * with no consumer thread at all: a publish runs the ops published on the producer's own thread (the game thread, or
+/* 2026-11-12 (docs/native-plan.md "Stage 7: the GS ops on the game thread", config gsworker=2, host
+ * KH1_HOST_GSWORKER=2): the GS queue with no consumer thread at all: a publish runs the ops published on the producer's own thread (the game thread, or
  * the walker), in the order put, then hands the recording ops they put to the GPU thread as the worker does when it
  * runs dry.  The ring, the joins and kh1_gsq_hold are as with the worker, so every op sees the same data; only the
  * thread differs.  gsq_inline_run guards against an op that publishes (none should) */
@@ -727,7 +727,7 @@ int kh1_gsq_start_gq(u32 bytes) {
     return 0;
 }
 
-/* 2026-11-12 (stage 7 finished): the GS queue with no consumer thread: its ops run on the producer's thread at each
+/* 2026-11-12 (stage 7, gsworker=2): the GS queue with no consumer thread: its ops run on the producer's thread at each
  * publish (gsq_inline_publish).  Needs nothing else started; the recording queue, when on, is the producer's then */
 static volatile int inline_sleeps; /* never set: no consumer sleeps */
 static void inline_cwake(void) {}

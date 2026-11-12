@@ -978,12 +978,12 @@ static void fork_runs(void) {
     _exit(0);
 }
 
-/* 2026-11-11 (docs/native-plan.md "Stage 7"): KH1_HOST_GSWORKER=2 (0 until 2026-11-12), the GS queue with no worker
- * thread, its ops on the GPU frame's thread (gsqueue.h kh1_gsq_start_gq; with KH1_HOST_GPUQ=1 and KH1_HOST_GSQ).
- * 2026-11-12 ("Stage 7 finished"): KH1_HOST_GSWORKER=0, its ops on the producer's thread at each publish
- * (kh1_gsq_start_inline), the recording on the GPU frame's thread as with the worker (the Vita's gsworker=0) */
-static int host_gsworker0(void) { return getenv("KH1_HOST_GSWORKER") && atoi(getenv("KH1_HOST_GSWORKER")) == 2; }
-static int host_gsinline(void) { return getenv("KH1_HOST_GSWORKER") && !atoi(getenv("KH1_HOST_GSWORKER")); }
+/* 2026-11-11 (docs/native-plan.md "Stage 7"): KH1_HOST_GSWORKER=0, the GS queue with no worker thread, its ops on the
+ * GPU frame's thread (gsqueue.h kh1_gsq_start_gq; with KH1_HOST_GPUQ=1 and KH1_HOST_GSQ).  2026-11-12 ("Stage 7: the GS
+ * ops on the game thread"): KH1_HOST_GSWORKER=2, its ops on the producer's thread at each publish
+ * (kh1_gsq_start_inline), the recording on the GPU frame's thread as with the worker (the Vita's gsworker=2) */
+static int host_gsworker0(void) { return getenv("KH1_HOST_GSWORKER") && !atoi(getenv("KH1_HOST_GSWORKER")); }
+static int host_gsinline(void) { return getenv("KH1_HOST_GSWORKER") && atoi(getenv("KH1_HOST_GSWORKER")) == 2; }
 
 void kh1_host_vblank(void) {
     static int in_vblank;
@@ -1455,10 +1455,10 @@ int main(int argc, char **argv) {
                 if (kh1_gpuq_start()) {
                     printf("kh1-host: KH1_HOST_GPUQ: no thread\n");
                 } else if (host_gsworker0()) {
-                    /* 2026-11-11 (stage 7, the Vita's gsworker=2): the GS queue's ops on the GPU frame's thread (made
+                    /* 2026-11-11 (stage 7, the Vita's gsworker=0): the GS queue's ops on the GPU frame's thread (made
                      * with KH1_HOST_GSQ below): no recording queue, no frame copies (the hook reads the live model) */
                     kh1_pipes_snap = 0;
-                    printf("kh1-host: KH1_HOST_GSWORKER=2: the GS side, the recording and the frame's hook in series on "
+                    printf("kh1-host: KH1_HOST_GSWORKER=0: the GS side, the recording and the frame's hook in series on "
                            "the GPU frame's thread\n");
                 } else {
                     kh1_pipes_gpu_wait = kh1_gpuq_wait;
