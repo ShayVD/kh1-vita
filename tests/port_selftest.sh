@@ -421,7 +421,8 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/cmdbuf.log"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcdiag_test.c" -o "$W/jcdiag_test"
-  "$W/jcdiag_test"
+  "$W/jcdiag_test" 4096
+  "$W/jcdiag_test" 8192
   # 0.0.96 (cmdbuf.c primbulk): the GS path's ops of many primitives, recorded one at a time and in bulk: the same frames
   for b in 0 1; do
     gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_PRIMBULK_DEFAULT=$b -I"$ROOT/include" -I"$ROOT/host/include" \

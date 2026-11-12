@@ -51,3 +51,5 @@ New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
 reference material for the ongoing work. Generated files, game data and device
 captures belong in ignored `build/` or `runtime/` directories.
+
+P1 implementation kickoff: [Startup-selectable index-cache capacity and hardware action plan](destiny-islands-p1-entry-capacity.md).

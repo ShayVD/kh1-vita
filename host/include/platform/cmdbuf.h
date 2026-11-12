@@ -288,6 +288,11 @@ int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass 
 extern int kh1_cmd_natjc;
 extern u8 *kh1_natjc_mem;   /* the kept lists' memory (0: natjc off), read by the GPU as an index buffer */
 extern u32 kh1_natjc_bytes;
+/* P1: startup-only capacity (4096 reference, 8192 default). Returns 0 on
+ * unsupported values or after first cache initialization; never resets live data. */
+int kh1_cmd_jc_capacity_set(u32 entries);
+u32 kh1_cmd_jc_capacity(void);
+u32 kh1_cmd_jc_metadata_bytes(void);
 #include "jcdiag.h"
 extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
     kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
