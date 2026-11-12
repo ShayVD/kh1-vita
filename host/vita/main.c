@@ -347,7 +347,7 @@
  *                             columns (as before: a 1024-wide texture of the 512-wide 3D target, the Destiny Islands'
  *                             room 3 events, went to GS memory's bytes, 4 MiB converted a frame); 1, the default: over
  *                             the target's row length only (cmdbuf.c sampled)
- *       goto=E@F              2026-11-12 (measurement runs): once, from frame F with a player on the field, entrance E of
+ *       goto=E@F              2026-11-12 (measurement runs; goto=W,R,E below is another form): once, from frame F with a player on the field, entrance E of
  *                             the current world asked for as a door would (host/null/room.c; host KH1_HOST_GOTO)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
  *                             source first (as before 0.0.98); 1, the default: such blocks (bound this frame or the
@@ -2656,7 +2656,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
     else if (strcmp(line, "clutkept") == 0) kh1_gsmem_clutkept = atoi(v) == 64 ? 64 : 512; /* 2026-11-12 (gsmem.c) */
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
-    else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME, host/null/room.c's room jump (measurement runs) */
+    else if (strcmp(line, "goto") == 0 && !strchr(v, ',')) { /* 2026-11-12: ENTRANCE@FRAME, host/null/room.c's room jump
+                                                               * (measurement runs; W,R,E: the form below) */
         extern const char *kh1_room_goto;
         static char g[32];
         snprintf(g, sizeof g, "%s", v);
