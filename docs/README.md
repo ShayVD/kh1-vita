@@ -6,6 +6,7 @@ and the tools evaluated for this port.
 
 | Topic | Document |
 |---|---|
+| First same-build cache-policy pair: 13.51 versus 13.44 FPS, repeats still required | [0.0.105 shared control and comparison](destiny-islands-shared-control-0.0.105.md) |
 | First split-cache hardware control: 13.5126 FPS, full map reuse and remaining chain pressure | [0.0.105 first control and staged shared-cache comparison](destiny-islands-first-control-0.0.105.md) |
 | P1 implementation: independent index-cache arenas, shared-mode switch and hardware gate | [Cache partition policy and 0.0.105 user build](destiny-islands-p1-cache-partition.md) |
 | Hardware references, complete Destiny Islands evidence review and ordered implementation roadmap to 30 FPS | [30 FPS hardware and renderer roadmap](destiny-islands-30fps-hardware-roadmap.md) |
