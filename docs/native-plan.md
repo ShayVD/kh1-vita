@@ -4292,6 +4292,101 @@ copies (and rectangles past 2,048 or over 128 K pixels) keep the old loop. The w
 
 Not on the list any more: PATH2's object textures (`w_qwords_p2ref`), a few ms a window once named correctly.
 
+### Stage 7: textures keyed by their source, and the Destiny Islands cutscene's slowdown (2026-11-12, `feat/stage7-texsrc`, VPK 0.3.20-0.3.23, config.txt `texkey=`, `tgtclamp=`, `clutkept=`, `goto=`)
+
+**The slowdown** (the user's 0.3.0 run, frames ~8,865-9,100, 6.5-7 pictures/s; the 0.2.0 run's frames 20,500-28,600 are
+the same scene): the GPU thread at ~1.9 s a 2 s window, `gpu ops: texture 1458 ms (1073)`, `57344 KiB of textures
+converted`, the texture cache with 0 decodes. `recording ops: 811086a1` is pipes.c `r_frame` (the 0.3.0 log's code
+base is 8100f000: address - 0xF000 for addr2line on that ELF). Every heavy window is Destiny Islands world 1 room 3
+(di04, entrance 10), its events di04_n041 / n042 / n043. Those events sample the 3D target (TEX0 `a8021a00 00000002`:
+TBP 1a00, TBW 8, CT32, 1024 x 1024). cmdbuf.c `sampled()` decides whether a texture is a target's picture by checking
+that no CPU upload landed in its pages since the target was drawn; it clamped the rows to the target but not the
+columns, so a 1024-texel-wide texture over a 512-wide target was checked over pages outside it, where the game's
+uploads land, and it became a *loose* texture: vitagl.c `loose_texture` (gxm.c `tex_loose` on the host), read out of
+GS memory and converted each shown frame its key moved. 57,344 KiB = 14 shown frames x 4 MiB.
+
+Found with two diagnostics kept in the tree: host/vita/looselog.h (the watchdog's `loose textures: N converted from GS
+memory (K KiB)` line; `kh1-loose:` lines naming the first big ones' TEX0 and GS memory's target for their pages) and
+a room jump, host `KH1_HOST_GOTO=ENTRANCE@FRAME` / Vita config.txt `goto=ENTRANCE@FRAME` (host/null/room.c: once,
+from that frame with a player on the field, the current world's entrance asked for as a door would). With the user's
+save 01 (Destiny Islands, world 1 room 1) loaded by load_en.txt, `goto=10@3500` walks into room 3 and its event.
+
+**The changes** (each on by default, each with its off switch):
+- **tgtclamp** (cmdbuf.c `sampled`): the columns checked are clamped to the target's row length (TBW x 64) as the rows
+  already were. `tgtclamp=0` / `KH1_HOST_TGTCLAMP=0` is the old check.
+- **texkey** (texcache.c, on ggdrn's 0.0.76 layout index, already in main; nothing to cherry-pick from
+  `feat/NEON_WORKER_GS`): a lookup that is exactly one live texsrc binding (gsmem.c `kh1_gsmem_tex_src_direct`: the
+  source pointer, its bytes, the source's stamp and tag) is answered by an index (source key, layout) -> slot, checked
+  against the slot's layout and full key, right after the stamp hint. In 0.3.0's Destiny Islands windows 5,423 lookups
+  a window went to the hint, then ~2,000 to the layout's stamp scan over ~27 entries, then the stage 4 source path's
+  scan of all 256 slots. An index miss falls back to that scan and indexes what it finds (0.3.22 skipped the scan and
+  decoded again: Traverse Town's lookups 161 ms against 123 ms off, fixed in 0.3.23). `texkey=0` /
+  `KH1_HOST_TEXKEY=0`. The watchdog: `texkey=1: N lookups of one binding by its source key, A answered`.
+- **clutkept** (gsmem.c): 512 kept CLUTs (`clut_hash` 9 bits) instead of 64 direct-mapped. Renderer B's palettes are
+  source-keyed (clutsrc), but with 64 slots they evicted each other: in the user's 0.3.0 Destiny Islands windows ~1,307
+  source-keyed CLUT loads a window were found the same 0 times; 0.3.20, ~45%. With 512, ~95%. `clutkept=64`.
+
+**Checked**:
+- tests/host/texcache_index_test.c `source_keys`: 40,000 lookups over mock sources with texkey 0 and 1, the texels
+  handed out always the fresh ones, decodes and source decodes with texkey 1 never more. Dropping the full-key check
+  in `sidx_find` fails it.
+- Host (en.iso, the gxmcheck binary in the Vita's order, as in the sections above):
+  - save 01 + `KH1_HOST_GOTO=10@3400` to frame 4,400, `KH1_HOST_GXM=50 KH1_HOST_GXM_HASH=1` from 3,300: texkey and
+    clutkept on against off, **44/44 pictures and 17/17 GS digests identical**. tgtclamp 0 against 1: digests identical,
+    10 of 44 pictures differ, frames 3,499-3,699, the event's first frames: the event's picture of the 3D target is
+    now the target (PPMs at 3,549 compared, below).
+  - The Dive (dive_en.txt) to 11,600, all three on against all three off: **46/46 GS digests identical** (state and
+    memory). Pictures (`KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`): 90 of 92 identical; frames 10,249 and 10,499 differ,
+    and runs with one switch off at a time put it on tgtclamp alone (texkey off and clutkept=64 give the all-on
+    pictures). From frame 4,089 with `tgtclamp=0` the Dive's light on the floor reads TEX0 `a8020000 00000002`
+    (TBP 0, the frame's own target, 1024 x 1024 over a 512-column target) as a loose texture out of GS memory; with
+    tgtclamp it reads the target the GPU drew (frame 10,249's 3D picture: 44,625 bytes differ, the glow on the floor
+    under the block). A run hashed only from frame 10,000 (`KH1_HOST_GXM_START`, no pictures drawn before) gives the
+    same picture both ways.
+  - The room-3 event at frame 3,549, `tgtclamp=0`: dark blotches over the sun in the 3D picture (GS memory's copy of
+    the region the event reads); with tgtclamp the sun is clean.
+- tests/port_selftest.sh passes in kh1-host-tc with three workarounds for main, none in a file this change touches:
+  ps2mc_test's memory card checks fail in the container (`save: delete file`, `one save left`), dmawalk.c's test
+  links lack `kh1_dma_cur_kind` / `kh1_clocksmp` (a stub object added), and vu0r_translate.py is run from the
+  temporary directory without `--root` (given as `$ROOT/decomp`).
+- Vita3K: not a check here (its `shot=` dumps are blank and a run stays on the title menu, as in the sections above).
+
+**Vita** (`hw_run.sh`, renderer=native fps=1 wide=1; "off" = `texkey=0 tgtclamp=0 clutkept=64`; ms a 2 s window,
+averaged over the frames given):
+
+| route, frames | VPK | pictures/s on / off | what moved (on / off) |
+|---|---|---|---|
+| beach room 1, 2,600-3,480 | 0.3.22 | 27.1 / 27.2 | CLUT loads 68 / 94 ms; found the same 1,006 / 417 of ~1,000; layout scan 8.8 / 13.6 ms |
+| room 3's event, 3,600-4,400 | 0.3.22 | **16.3 / 11.7** | loose 0.2 / 26,504 KiB; GPU texture ops 25 / 704 ms; the game's wait for the GPU 46 / 569 ms |
+| room 3, 4,400-7,500 | 0.3.22 | **20.8 / 12.4** | loose 4 / 34,753 KiB; GPU texture ops 23 / 909 ms; the game's wait 5 / 789 ms |
+| the Dive's walk, 4,800-6,700 | 0.3.22 | 28.8 / 28.7 | worker 722 / 743 ms; CLUT 37 / 57; layout scan 12 / 19; loose 60 / 301 KiB |
+| the Dive's rest, 7,000-11,600 | 0.3.22 | 29.5 / 29.5 | lookups 84 / 92 ms; CLUT 34 / 43; layout scan 9.5 / 17 |
+| Traverse Town, 3,000-7,000 | 0.3.22 | 21.6 / 21.7 | lookups **161** / 123 ms (index misses decoded again) |
+| Traverse Town, 3,000-7,000 | 0.3.23 | 21.9 / 21.7 | worker 1,009 / 1,042 ms; lookups 112 / 123; layout scan 8.6 / 19.2; CLUT 90 / 106, found the same 1,335 / 631 of ~1,450; texkey answers 863 of 882 tries |
+
+With the fix room 3 is bound by the game thread (~1,780 ms a window), no longer by the GPU thread.
+
+**gsworker=0** (all three on): beach room 1 24.2 pictures/s (27.1 with the worker), room 3's event 13.7 and 18.9
+(16.3, 20.8); the Dive's walk 28.6 (28.8), the rest 28.5 (29.5), the GPU thread at ~1.6 s a window (1.85-1.99 s in
+room 3); Traverse Town 19.1 (21.9; 0.3.23, GPU thread ~1.87 s). The worker stays on by default.
+
+**What still keeps the GS worker alive** (after this change): without it the GPU thread does the GS ops, the
+recording and the submits at 1.6-2.0 s a window, so every scene that is not game-bound loses 1-3 pictures/s; the
+worker's own ops are ~0.7-1.3 s a window. What is left on it:
+1. **Texture lookups** (~70-190 ms a window): texkey answers the single-binding ones by their source; the rest
+   (GS-path textures, several bindings, CLUT-indexed textures whose CLUT moves) are still validated against GS
+   memory's stamps, versions and signatures.
+2. **Renderer B's uploads' bookkeeping** (`func_0015ff78`: BITBLTBUF / TRXPOS / TRXREG, the binding, the CLUT load):
+   bound to their source, not stored, but still run in the worker's order because a later GS reader of the same
+   addresses (the next draw's CLUT load) must see them. Moving it needs the native draw to take the texture and
+   palette from the model's buffer, a change on ggdrn's side (natdraw.c / vu1_draw.h `nd_*`): a proposal, not done here.
+3. **CLUT loads** (~35-115 ms): clutkept finds ~95% the same, but each load is still a GS-memory read when it is not.
+4. **texanim's local copies, targets read as textures and the frame copy, the font in the Z buffer, partial uploads,
+   the 2D GIF** (`func_00237018`): unchanged, as in "GS memory, natively" above.
+5. **Loose textures that are not targets**: Traverse Town still converts ~1.5 MB a window from GS memory (`kh1-loose:`
+   TEX0 `20113600 00000006`, TBP 3600, 256 x 256 CT24, no target over its pages; with or without these switches). Why it
+   has no cache slot is the next thing to look at.
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
