@@ -866,32 +866,14 @@ static void pend_flush_sel(u32 sel, int at) {
         if (sel >> i & 1)
             tgt[i].pend = 0;
 }
-/* 2026-11-13 (config pendclr=, default 1): the blocks pending for target j forgotten, not written: the scene about to
- * begin on it covers every pixel with draws that read nothing of it (the recorder's `cleared`, cmdbuf.c clears), so
- * what an earlier upload put there can never show.  pendclr=0 writes them first, as before */
-int kh1_vita_pendclr = 1;
-/* (config pendlazy=, default 1): the frame's start no longer writes every pending block into its target; a block
- * waits until a scene draws into or samples its target, a CLUT readback, blit, store or the display's present reads it
- * (each of those already writes its target's pending blocks first).  The blocks' words are read from the frame copy
- * when written, as the frame-start flush read them from the next frame's.  pendlazy=0 flushes at the start, as before */
-int kh1_vita_pendlazy = 1;
-volatile u32 kh1_vita_pend_dropped, kh1_vita_pend_drops, kh1_vita_pend_held;
-static void pend_drop(u32 j) {
-    u32 i, k = 0, n = 0;
-    for (i = 0; i < pend_n; i++) {
-        u32 b = pend_list[i];
-        if (pend_own[b] >> j & 1) {
-            pend_own[b] &= ~(1u << j);
-            n++;
-        }
-        if (pend_own[b])
-            pend_list[k++] = (u16)b;
-    }
-    pend_n = k;
-    tgt[j].pend = 0;
-    kh1_vita_pend_dropped += n;
-    kh1_vita_pend_drops++;
-}
+/* 2026-11-13 (config pendlazy=, default 0; 1 on, 2 on with the check): the frame's start does not write every pending
+ * block into its target; a block waits until a scene draws into or samples its target, a CLUT readback, blit, store or
+ * the display's present reads it (each of those already writes its target's pending blocks first).  The blocks' words
+ * are read from the frame copy when written, as the frame-start flush read them from the next frame's.  Off by
+ * default: the check found one moment in the Traverse Town route where 756 held blocks' words had changed with no new
+ * upload, so the picture is not proved the same (docs/native-plan.md) */
+int kh1_vita_pendlazy = 0;
+volatile u32 kh1_vita_pend_held;
 /* pendlazy=2, the check: the frame-start flush would have written each held block with this frame copy's words; held
  * on, it is written with a later copy's.  The two are the same picture when a held block's words only change through
  * an upload that pends it again, so at each frame's start every held block's words are hashed (order-free: a block the
@@ -1465,7 +1447,6 @@ static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32
                      why == 1 ? "past natvb's memory" : why == 2 ? "matrix outside the draw's" : "zeroed matrix", ix, mi,
                      k->mlo, c->nmat, maxix);
 }
-static u32 clr_cmd[KH1_CMD_TARGETS]; /* the first command of the pass each target's last scene of the frame began */
 void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     const u8 *ub = r->uring.base + r->uring.cur * r->uring.slot,
              *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
@@ -1516,7 +1497,6 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         pend_gpu_allow = 0;
     }
     st(ST_PEND0);
-    memset(clr_cmd, 0xFF, sizeof clr_cmd);
     loose_frame++;
     gxm_frame_no++;
     if (fdump_on())
@@ -1565,16 +1545,8 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                                   c->rt == KH1_RT_ZCOLOR
                               ? kh1_render_scale
                               : 1.0f;
-                if (cur->pend) {
-                    /* (the pass's first scene only: a pass begun again after a readback has its covering draws
-                     * behind it) */
-                    if (kh1_vita_pendclr && c->cleared && c->tgt < KH1_CMD_TARGETS && clr_cmd[c->tgt] != c->cmd)
-                        pend_drop(c->tgt);
-                    else
-                        need |= 1u << c->tgt;
-                }
-                if (c->tgt < KH1_CMD_TARGETS)
-                    clr_cmd[c->tgt] = c->cmd;
+                if (cur->pend)
+                    need |= 1u << c->tgt;
                 for (j = i + 1;
                      j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
                     if (rec.call[j].op == KH1_GXM_SET_TEXTURE &&

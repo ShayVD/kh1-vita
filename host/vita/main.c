@@ -96,11 +96,9 @@
  *                             what the draw reads (cmdbuf.c xjoin)
  *       pendskip=0            2026-11-13: a flush asked for targets with nothing pending walks the pending list (as
  *                             before); 1, the default: returns at once
- *       pendclr=0             2026-11-13: uploads pending for a target are written into it before a scene that covers
- *                             the whole target (as before); 1, the default: forgotten (vitagl.c pend_drop)
- *       pendlazy=0            2026-11-13: every pending upload into a target is written at the frame's start (as
- *                             before); 1, the default: when its target is next drawn into, sampled or read; 2 also
- *                             checks that a block held on keeps its words until then (the pendclr line's counts)
+ *       pendlazy=1            2026-11-13: a pending upload into a target is written when its target is next drawn
+ *                             into, sampled or read; 0, the default: at the frame's start (as before); 2 as 1 and
+ *                             checks that a block held on keeps its words until then (the pendskip line's counts)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
  *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
  *                             `submit steps` line
@@ -1250,22 +1248,15 @@ static int watchdog(SceSize args, void *argp) {
                     }
                 }
             }
-            { /* 2026-11-13 (vitagl.c pendclr / pendlazy) */
-                extern int kh1_vita_pendclr, kh1_vita_pendlazy, kh1_vita_pendskip;
-                extern volatile u32 kh1_vita_pend_skips;
-                u32 sk = kh1_vita_pend_skips;
-                extern volatile u32 kh1_vita_pend_dropped, kh1_vita_pend_drops, kh1_vita_pend_held, kh1_vita_pend_lazy_checked,
-                    kh1_vita_pend_lazy_bad;
-                u32 d = kh1_vita_pend_dropped, n = kh1_vita_pend_drops, h = kh1_vita_pend_held;
-                kh1_vita_pend_dropped -= d;
-                kh1_vita_pend_drops -= n;
+            { /* 2026-11-13 (vitagl.c pendskip / pendlazy) */
+                extern int kh1_vita_pendlazy, kh1_vita_pendskip;
+                extern volatile u32 kh1_vita_pend_skips, kh1_vita_pend_held, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad;
+                u32 sk = kh1_vita_pend_skips, h = kh1_vita_pend_held;
                 kh1_vita_pend_held -= h;
                 kh1_vita_pend_skips -= sk;
-                vlog("kh1-vita: pendskip=%d: %u flushes asked for targets with nothing pending (no walk of the list)\n",
-                     kh1_vita_pendskip, sk);
-                vlog("kh1-vita: pendclr=%d: %u pending blocks forgotten at %u scenes that cover their target; pendlazy=%d: "
+                vlog("kh1-vita: pendskip=%d: %u flushes asked for targets with nothing pending (no walk of the list); pendlazy=%d: "
                      "%u blocks left pending at the frames' starts (summed); check mode (pendlazy=2): %u held blocks compared with "
-                     "the frame before so far, %u changed with no new upload\n", kh1_vita_pendclr, d, n, kh1_vita_pendlazy, h,
+                     "the frame before so far, %u changed with no new upload\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h,
                      kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad);
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene
@@ -2943,10 +2934,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendskip") == 0) { /* 2026-11-13: vitagl.c pend_flush_sel's early return */
         extern int kh1_vita_pendskip;
         kh1_vita_pendskip = atoi(v);
-    }
-    else if (strcmp(line, "pendclr") == 0) { /* 2026-11-13: vitagl.c pend_drop */
-        extern int kh1_vita_pendclr;
-        kh1_vita_pendclr = atoi(v);
     }
     else if (strcmp(line, "pendlazy") == 0) { /* 2026-11-13: vitagl.c, no frame-start flush */
         extern int kh1_vita_pendlazy;
