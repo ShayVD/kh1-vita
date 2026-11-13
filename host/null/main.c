@@ -572,8 +572,9 @@ static void host_clock_report(void) {
                    "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
                    kh1_gsmem_clutsrc_bad);
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
-                   "an upload from kept blocks; check: %u differ\n", kh1_gsmem_srchash, kh1_gsmem_srchash_hits,
-                   kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad);
+                   "an upload from kept blocks; check: %u differ; the memo started again %u times\n", kh1_gsmem_srchash,
+                   kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad,
+                   kh1_gsmem_srchash_resets);
             printf("kh1-host: clutlazy=%d: %u 8-bit loads left their buffer copy waiting, %u copies made for a reader; "
                    "check: %u differ\n", kh1_gsmem_clutlazy, kh1_gsmem_clutlazy_n, kh1_gsmem_clutlazy_done,
                    kh1_gsmem_clutlazy_bad);

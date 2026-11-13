@@ -124,7 +124,7 @@ int kh1_gsmem_src_note(const void *src, u32 bytes);
 void kh1_gsmem_src_after(const void *src, u32 bytes);
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
 extern int kh1_gsmem_srchash; /* 2026-11-13 (gs-ops): source-bound blocks' hashes kept by their source key; 2 checks */
-extern u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad;
+extern u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad, kh1_gsmem_srchash_resets;
 extern int kh1_gsmem_kbpages; /* 2026-11-13 (gs-ops): an unchanged upload's kept blocks only in the pages stored to since */
 extern u32 kh1_gsmem_kbpages_left;
 u32 kh1_gsmem_clut_at(void); /* 2026-11-13 (gs-ops): the kept slot of kh1_gsmem_clut_id's conversion, ~0 for none */

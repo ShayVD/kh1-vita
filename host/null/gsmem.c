@@ -1878,6 +1878,7 @@ extern u32 (*kh1_vu1_clock)(void) __attribute__((weak));
 static struct {
     const u8 *src;
     u32 bytes, psm, bp, bw, x0, y0, w, h, n, own, ts, chk, sampled, bver, boff;
+    u32 hm, hid; /* 2026-11-13 (gs-ops, srchash): its entry in the hash memo (sbm) and that entry's id; hid 0: none */
     u32 tk, tag; /* stage 4 part 2: the frame copies taken when it was bound or last bound again (snapsrc's age), and
                   * kh1_gsmem_src_tag then (gsimage.c's kept copy's generation, part of the texture cache's key) */
 } sbd[SB_N];
@@ -1960,15 +1961,45 @@ void kh1_gsmem_sbwhy_report(void) {
  * address, size and sample holds the same bytes.  2: check mode, every hash taken from the memo compared with the
  * block decoded from its source (kh1_gsmem_srchash_bad).  0: as before */
 int kh1_gsmem_srchash = 1;
-u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad;
-#define SBH_N 8192u
-static struct { const u8 *src; u32 bytes, ts, tag, pw, xy, h0, h1; } sbh[SBH_N];
-static u32 sbh_at(u32 i, u32 xy) {
-    return fmix((u32)(unsigned long)sbd[i].src ^ fmix(xy * 0x9E3779B1u ^ sbd[i].ts) ^ sbd[i].tag * 0x85EBCA77u) & (SBH_N - 1);
-}
-static int sbh_is(u32 k, u32 i, u32 xy) {
-    return sbh[k].src == sbd[i].src && sbh[k].bytes == sbd[i].bytes && sbh[k].ts == sbd[i].ts && sbh[k].tag == sbd[i].tag &&
-           sbh[k].pw == (sbd[i].psm | sbd[i].w << 8) && sbh[k].xy == xy;
+u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad, kh1_gsmem_srchash_resets;
+/* The memo is by binding: an entry a key (found once a bind, up to four tries from the key's hash) with the hash pair
+ * of each of the rectangle's blocks in the rectangle's order (0, 0: not known), from a pool that starts again when
+ * full.  (0.5.31 kept a hash a block in one table, a probe a bound block: Traverse Town binds ~100,000 blocks a
+ * window, and the probes doubled the bindings' time on the Vita, 55 -> 114 ms a window.) */
+#define SBM_N 2048u
+#define SBM_POOL (48u << 10)
+static struct { const u8 *src; u32 bytes, ts, tag, pw, n, off, id; } sbm[SBM_N];
+static u32 sbm_h[SBM_POOL][2], sbm_used, sbm_seq;
+/* binding i's entry, made when there is none: its index, ~0 for a rectangle too large to keep */
+static u32 sbm_get(u32 i) {
+    u32 pw = sbd[i].psm | sbd[i].w << 8, j, kk;
+    u32 k = fmix((u32)(unsigned long)sbd[i].src ^ sbd[i].ts * 0x9E3779B1u ^ sbd[i].tag * 0x85EBCA77u ^ sbd[i].bytes);
+    for (j = 0; j < 4; j++) {
+        kk = (k + j) & (SBM_N - 1);
+        if (sbm[kk].id && sbm[kk].src == sbd[i].src && sbm[kk].bytes == sbd[i].bytes && sbm[kk].ts == sbd[i].ts &&
+            sbm[kk].tag == sbd[i].tag && sbm[kk].pw == pw && sbm[kk].n == sbd[i].n)
+            return kk;
+    }
+    if (sbd[i].n > SBM_POOL / 4) return ~0u;
+    if (sbm_used + sbd[i].n > SBM_POOL) {
+        memset(sbm, 0, sizeof sbm);
+        sbm_used = 0;
+        kh1_gsmem_srchash_resets++;
+    }
+    for (j = 0; j < 4 && sbm[(k + j) & (SBM_N - 1)].id; j++) ;
+    kk = (k + (j < 4 ? j : sbm_seq & 3)) & (SBM_N - 1); /* (a taken place's room is the pool's until it starts again) */
+    sbm[kk].src = sbd[i].src;
+    sbm[kk].bytes = sbd[i].bytes;
+    sbm[kk].ts = sbd[i].ts;
+    sbm[kk].tag = sbd[i].tag;
+    sbm[kk].pw = pw;
+    sbm[kk].n = sbd[i].n;
+    sbm[kk].off = sbm_used;
+    if (!++sbm_seq) sbm_seq = 1;
+    sbm[kk].id = sbm_seq;
+    memset(sbm_h[sbm_used], 0, sbd[i].n * sizeof sbm_h[0]);
+    sbm_used += sbd[i].n;
+    return kk;
 }
 static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride);
 /* block b stops waiting in its binding without being stored (kb_apply, srchash): 0 for a check mode binding's */
@@ -1997,16 +2028,11 @@ static void sb_put(u32 b) {
     default: band_c32(b << 6, (const u32 *)(const void *)sbd[i].src + y * sbd[i].w + x, sbd[i].w); break;
     }
     bh_keep(b, band_h);
-    if (kh1_gsmem_srchash && sbd[i].sampled == 1) { /* (the source as it was bound: the hash is the key's) */
-        u32 k = sbh_at(i, sb_xy[b]);
-        sbh[k].src = sbd[i].src;
-        sbh[k].bytes = sbd[i].bytes;
-        sbh[k].ts = sbd[i].ts;
-        sbh[k].tag = sbd[i].tag;
-        sbh[k].pw = sbd[i].psm | sbd[i].w << 8;
-        sbh[k].xy = sb_xy[b];
-        sbh[k].h0 = blk_h0[b];
-        sbh[k].h1 = blk_h1[b];
+    if (kh1_gsmem_srchash && sbd[i].sampled == 1 && sbd[i].hid && sbm[sbd[i].hm].id == sbd[i].hid) {
+        /* (the source as it was bound, its entry still the binding's: the hash is the key's) */
+        u32 j = sbm[sbd[i].hm].off + y / blk_h(sbd[i].psm) * (sbd[i].w / blk_w(sbd[i].psm)) + x / blk_w(sbd[i].psm);
+        sbm_h[j][0] = blk_h0[b];
+        sbm_h[j][1] = blk_h1[b];
     }
     dirty_pg[b >> 5 & 511] = 1;
     if (t0) kh1_gsmem_src_put_us += (kh1_vu1_clock() - t0) * 16;
@@ -2044,8 +2070,9 @@ static int sb_ok(const void *src, u32 bytes) {
 
 /* the binding of (src, bytes) over the rectangle sb_up names; chk: the check mode's (the upload already stored) */
 static void sb_bind(const void *src, u32 bytes, int chk) {
-    u32 lg = kb_lg(sb_up.psm), bw = blk_w(sb_up.psm), bh = blk_h(sb_up.psm), bx, by, i, moved = 0;
+    u32 lg = kb_lg(sb_up.psm), bw = blk_w(sb_up.psm), bh = blk_h(sb_up.psm), bx, by, i, moved = 0, nj = 0;
     u32 why = sb_why;
+    u32 (*hp)[2] = 0;
     sb_why = SBW_BIND;
     if (lz_n + sb_up.w / bw * (sb_up.h / bh) > 16384) {
         if (SNAPSRC_ON) lz_compact(sb_up.w / bw * (sb_up.h / bh));
@@ -2068,9 +2095,14 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
     sbd[i].tag = kh1_gsmem_src_tag;
     sb_h[sb_key(sb_up.bp, sb_up.psm, sb_up.bw)] = (u16)(i + 1);
     sbd[i].boff = sb_bpos;
+    sbd[i].hid = 0;
+    if (kh1_gsmem_srchash && !chk && (sbd[i].hm = sbm_get(i)) != ~0u) { /* 2026-11-13 (gs-ops): its blocks' hashes */
+        sbd[i].hid = sbm[sbd[i].hm].id;
+        hp = sbm_h + sbm[sbd[i].hm].off;
+    }
     for (by = 0; by < sb_up.h; by += bh)
         for (bx = 0; bx < sb_up.w; bx += bw) {
-            u32 b = sb_up.at[by * sb_up.w + bx] >> lg & 16383, pg = b >> 5 & 511;
+            u32 b = sb_up.at[by * sb_up.w + bx] >> lg & 16383, pg = b >> 5 & 511, j = nj++;
             sb_blk[sb_bpos++ & (SB_BLK - 1)] = (u16)b;
             if (sb_of[b]) sbd[sb_of[b] - 1].own--; /* the earlier binding's block, overwritten whole */
             else if (!lz_s[b]) lz_list[lz_n++] = (u16)b;
@@ -2082,11 +2114,10 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
             wr_pg[pg] = seq;
             page_ver[pg] = blk_ver[b] = ver_now;
             blk_hok[b] = 0;
-            if (kh1_gsmem_srchash) { /* 2026-11-13 (gs-ops): its hash, when a store under the same key found it */
-                u32 k = sbh_at(i, bx | by << 16);
-                if (sbh_is(k, i, bx | by << 16)) {
-                    blk_h0[b] = sbh[k].h0;
-                    blk_h1[b] = sbh[k].h1;
+            if (hp) { /* 2026-11-13 (gs-ops): its hash, when a store under the same key found it */
+                if (hp[j][0] | hp[j][1]) {
+                    blk_h0[b] = hp[j][0];
+                    blk_h1[b] = hp[j][1];
                     blk_hok[b] = 1;
                     kh1_gsmem_srchash_hits++;
                     if (kh1_gsmem_srchash == 2) { /* (check mode: the block as a store would leave it, hashed) */

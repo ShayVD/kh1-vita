@@ -370,7 +370,7 @@
  *       srchash=0             2026-11-13 (gs-ops): a block bound to its source (texsrc) is stored from it whenever its
  *                             content hash is wanted (as before); 1, the default: the hash kept by the source's key,
  *                             so an upload from kept blocks over it, a signature and a CLUT load do not decode it
- *                             (gsmem.c sbh); 2: check mode
+ *                             (gsmem.c sbm); 2: check mode
  *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
  *                             stored to since goes through every kept block of its rectangle (as before); 1, the
  *                             default: only the blocks in those pages (gsmem.c kb_apply)
@@ -2193,11 +2193,14 @@ static int watchdog(SceSize args, void *argp) {
                                     k0 = kh1_gsmem_kbpages_left;
                                 }
                                 {
-                                    static u32 s0, s1, s2, s3;
+                                    static u32 s0, s1, s2, s3, s4;
                                     vlog("kh1-vita: srchash=%d: %u bound blocks took their hash from the memo, %u had none; "
-                                         "%u not stored under an upload from kept blocks; check: %u differ\n",
+                                         "%u not stored under an upload from kept blocks; check: %u differ; the memo "
+                                         "started again %u times\n",
                                          kh1_gsmem_srchash, kh1_gsmem_srchash_hits - s0, kh1_gsmem_srchash_miss - s1,
-                                         kh1_gsmem_srchash_skip - s2, kh1_gsmem_srchash_bad - s3);
+                                         kh1_gsmem_srchash_skip - s2, kh1_gsmem_srchash_bad - s3,
+                                         kh1_gsmem_srchash_resets - s4);
+                                    s4 = kh1_gsmem_srchash_resets;
                                     s0 = kh1_gsmem_srchash_hits;
                                     s1 = kh1_gsmem_srchash_miss;
                                     s2 = kh1_gsmem_srchash_skip;
