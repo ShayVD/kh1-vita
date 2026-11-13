@@ -1869,7 +1869,13 @@ static int rq_posted;
  * worker's copies (GS memory, texels, palettes) are now read by the submit, so before it changes them the worker waits
  * for the submits of the frame ops put so far (sub_done), not for the ops alone.  Every frame op, its hook run here or
  * posted, counts one submit ended in sub_done. */
-static KH1CmdRec *sub;
+/* 2026-11-13 (docs/native-plan.md "Item B again"): the rings have KH1_RING_FRAMES slots (3) and the copy is double
+ * (sub[i & 1] for the recording thread's frame op i), so frame op i waits only for the submits up to i - 2 (sub_done
+ * at least i - 1): the recording of the next frame and the submit of this one and of the one before may overlap.
+ * With two ring slots (KH1_RING_FRAMES 2) it waits for submit i - 1 as before */
+static KH1CmdRec *sub_buf[2];
+static KH1CmdRec *sub;        /* the copy being filled (sub_take) */
+static u32 rf_n;              /* frame ops run by the recording side (r_frame's count) */
 static volatile u32 sub_done; /* frame ops whose hook has ended */
 static u32 rq_n;              /* frame ops put (the GS worker's count) */
 /* the split's times on kh1_vu1_clock (the Vita's watchdog, the host's clock report): the hook (posted or not), the
@@ -1884,8 +1890,10 @@ static void sub_ended(u32 t0) {
     __atomic_store_n(&sub_done, sub_done + 1, __ATOMIC_SEQ_CST); /* the hook's reads before the count */
 }
 
-static int sub_take(void) {
-    if (!sub && !(sub = (KH1CmdRec *)calloc(1, sizeof *sub))) return -1;
+static int sub_take(u32 i) {
+    KH1CmdRec **sp = &sub_buf[KH1_RING_FRAMES > 2 ? i & 1 : 0];
+    if (!*sp && !(*sp = (KH1CmdRec *)calloc(1, sizeof **sp))) return -1;
+    sub = *sp;
     sub->vring = rec->vring;
     sub->uring = rec->uring;
     sub->ncmd = rec->ncmd;
@@ -1907,11 +1915,12 @@ static int sub_take(void) {
  * cached runs' entries free to go, as vb_frame_done */
 static void w_submit(const u32 *a, const u32 *d, u32 n) {
     u32 t0 = clk();
+    KH1CmdRec *s = sub_buf[a[1] & 1];
     (void)d;
     (void)n;
     kh1_pipes_job_arg = a[0];
-    kh1_pipes_frame_hook(sub);
-    if (!kh1_natvb_fenced && sub->xseq) kh1_natvb_publish(sub->xseq);
+    kh1_pipes_frame_hook(s);
+    if (!kh1_natvb_fenced && s->xseq) kh1_natvb_publish(s->xseq);
     sub_ended(t0);
 }
 
@@ -1922,17 +1931,27 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     frame_begin();
     if (kh1_vu1_clock) kh1_pipes_frame_us[6] += kh1_vu1_clock() - t0;
     if (kh1_recq_thread && kh1_pipes_gpu_put && kh1_pipes_gpu_wait) {
+        u32 i = rf_n++, b[2];
         t0 = clk();
-        kh1_pipes_gpu_wait(); /* the submit before is done with sub and with the ring slots the next frame writes */
+        /* the submits done with this copy (sub[i & 1]) and with the ring slot the next frame writes: with three slots
+         * every submit up to i - 2, with two every one before (i - 1) */
+        if (KH1_RING_FRAMES > 2) {
+            if (i >= 1) kh1_q_wait_count(&sub_done, i - 1);
+        } else
+            kh1_pipes_gpu_wait();
         kh1_pipes_sub_wait_us += clk() - t0;
         t0 = clk();
-        if (!sub_take()) {
+        if (!sub_take(i)) {
             kh1_pipes_sub_copy_us += clk() - t0;
-            kh1_pipes_gpu_put(w_submit, a, 1);
+            b[0] = a[0];
+            b[1] = KH1_RING_FRAMES > 2 ? i & 1 : 0;
+            kh1_pipes_gpu_put(w_submit, b, 2);
             kh1_cmd_reset_frame(rec);
             return;
         }
-    }
+        kh1_pipes_gpu_wait(); /* (no copy: every submit posted ends before the hook runs here) */
+    } else if (kh1_recq_thread)
+        rf_n++;
     t0 = clk();
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(rec);

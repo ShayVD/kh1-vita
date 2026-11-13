@@ -254,7 +254,7 @@ static void columns(int partial) {
 
 /* held: the group's commands are not ready until it ends */
 static void held(void) {
-    static u8 vm[2][64 << 10] __attribute__((aligned(64))), um[2][16 << 10] __attribute__((aligned(64)));
+    static u8 vm[KH1_RING_FRAMES][64 << 10] __attribute__((aligned(64))), um[KH1_RING_FRAMES][16 << 10] __attribute__((aligned(64)));
     static KH1CmdRec r;
     KH1DrawRegs g;
     KH1DrawState d;
@@ -404,7 +404,7 @@ static void bevel(void) {
 
 /* ---- the passes' load / store needs ---- */
 static KH1CmdRec pr;
-static u8 pvm[2][64 << 10] __attribute__((aligned(64))), pum[2][16 << 10] __attribute__((aligned(64)));
+static u8 pvm[KH1_RING_FRAMES][64 << 10] __attribute__((aligned(64))), pum[KH1_RING_FRAMES][16 << 10] __attribute__((aligned(64)));
 
 /* a sprite x0 .. x1, y0 .. y1 (window pixels) in a state, under the full scissor of the frame */
 static void psprite(u32 frame_lo, u32 test_lo, u32 zmsk, u32 prim, u32 tex0_lo, u32 sc_lo, u32 sc_hi, s32 x0, s32 y0,
@@ -1251,6 +1251,21 @@ static void natvbjoin(void) {
               kh1_cmd_natjcext_noroom == n0 + 1);
         pr.cmd[0].xoff = 0; /* keep the synthetic command valid for frame analysis */
     }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    /* Main's explicit UV scale also excludes kept-list extension, even
+     * when the older wide-target flag is clear. Preserve both producers. */
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 23);
+    pr.cmd[0].xi = 0;
+    pr.cmd[0].xi32 = 2;
+    pr.cmd[0].xkeep = KH1_KEEP_JC;
+    pr.cmd[0].xoff = 0;
+    pr.cmd[0].wtex = 0;
+    pr.cmd[0].sk = 2.0f;
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 24);
+    CHECK("natjcext: UV-scaled kept geometry cannot join an unscaled run",
+          pr.ncmd == 2 && pr.cmd[0].xi32 == 2 && pr.cmd[0].nv == 6);
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_natjcext = (int)ext_save;

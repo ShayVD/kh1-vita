@@ -1164,7 +1164,7 @@ u32 kh1_cmd_jc_capacity(void) { return jc_capacity; }
 #define JC_BUCKETS 4096u
 #define JC_CPU_QW (128u * 1024) /* 2 MiB: records' words and the draws' places */
 #define JC_MAX_REC 8192u        /* an op's records at most (more: drawn as before) */
-#define JC_KEEP 4u              /* (KH1_RING_FRAMES 2 in flight at most, and one more for a pipelined recording) */
+#define JC_KEEP (KH1_RING_FRAMES + 2u) /* (KH1_RING_FRAMES in flight at most, and one more for a pipelined recording) */
 typedef struct {
     u32 hash, nrec, nch[2];
     u32 goff, glen, coff, clen; /* (the lengths take a wrapped ring's skipped end too, as natvb's) */
