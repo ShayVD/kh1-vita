@@ -1225,6 +1225,10 @@ int main(int argc, char **argv) {
             extern int kh1_vu0r_time;
             kh1_vu0r_time = atoi(getenv("KH1_HOST_VU0RTIME"));
         }
+        if (getenv("KH1_HOST_VU0RFLAGS")) { /* 2026-11-13 (busy-profile): config vu0rflags= (vu0r_ops.h vn_flags) */
+            extern int kh1_vu0r_nflags;
+            kh1_vu0r_nflags = atoi(getenv("KH1_HOST_VU0RFLAGS")) != 0;
+        }
         if (getenv("KH1_HOST_VU0INL")) { /* 2026-11-13 (busy-profile): config vu0inl= (vu.h's inline VU0 macro ops) */
             extern int kh1_vu0_inl;
             kh1_vu0_inl = atoi(getenv("KH1_HOST_VU0INL")) != 0;

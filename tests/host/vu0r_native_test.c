@@ -30,12 +30,19 @@ u32 kh1_vu0rn_func_001b8198(u32, u32, u32);
 u32 kh1_vu0r_func_001b3870(u32, u32);
 u32 kh1_vu0rf_func_001b3870(u32, u32);
 u32 kh1_vu0rn_func_001b3870(u32, u32);
+/* 2026-11-13 (busy-profile): func_001b6910, which runs only as the translation: its two forms against each other (the
+ * NEON form's flags, vu0r_ops.h vn_flags) from b3870's inputs with opdma.c's flags for it (4 and 0x300).
+ * func_001ab0e0 reads other fields than b3870's inputs give (it faults on them): the host's digests of the game's own
+ * calls check it (docs/native-plan.md "Busier scenes"). */
+u32 kh1_vu0r_func_001b6910(u32, u32);
+u32 kh1_vu0rf_func_001b6910(u32, u32);
 extern u32 kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
 static u32 b38_normals; /* this case runs the normals' path (its saved s0 is a stack address: not compared) */
 extern u32 kh1_vu0rn_b8198_drawn;
 
 /* what the translation and vu0r_mat.h need from host/port/vu0r.c */
 int kh1_vu0r_mat = 1;
+int kh1_vu0r_nflags = 1; /* vu0r_ops.h vn_flags (the NEON form's flags; VU0R_NFLAGS=0 runs the stored form) */
 u32 kh1_vu0r_mat_native, kh1_vu0r_mat_fallback, kh1_vu0r_mat_mac_native, kh1_vu0r_mat_mac_fallback;
 int kh1_vu0r_cover = 0;
 u32 kh1_vu0r_cover_hits[64];
@@ -448,6 +455,8 @@ int main(int argc, char **argv) {
         __asm__ volatile("vmsr fpscr, %0" : : "r"(fpscr | (1u << 24)));
     }
 #endif
+    if (getenv("VU0R_NFLAGS"))
+        kh1_vu0r_nflags = atoi(getenv("VU0R_NFLAGS"));
     state_init(&in);
     state_init(&tr.s);
     state_init(&trf.s);
@@ -495,6 +504,25 @@ int main(int argc, char **argv) {
                 trf.s.m[NMEM - 1][blk + 1008 + k] = nat.s.m[NMEM - 1][blk + 1008 + k] = tr.s.m[NMEM - 1][blk + 1008 + k];
         if (!same(&tr, &trf, "b3870: the translation's NEON form", c) || !same(&tr, &nat, "b3870: native", c))
             bad++;
+    }
+    {
+        /* func_001b6910 (opdma.c: flags 4 with any of 0x300) on b3870's inputs */
+        u32 c69, bad0 = bad;
+        for (c69 = 0; c69 < cases && bad < 5; c69++) {
+            gen_b3870(c69 & 1, &a0, &a1);
+            put32(a1, *(u32 *)(kh1_uptr)a1 | 4 | (rnd() % 3 + 1) << 8);
+            save(&in);
+            run(0, kh1_vu0r_func_001b6910, &in, a0, a1, 0, &tr);
+            run(0, kh1_vu0rf_func_001b6910, &in, a0, a1, 0, &trf);
+            { /* the saved stack pointer at the block's +1008 (as b3870's normals path): each run has its own stack */
+                u32 blk = *(u32 *)(kh1_uptr)((u32)(kh1_uptr)D_00372EA8 + 4 * in.m[2][0]) - AR(0), k3;
+                for (k3 = 0; k3 < 4; k3++)
+                    if (blk + 1008 + k3 < ARENA) trf.s.m[NMEM - 1][blk + 1008 + k3] = tr.s.m[NMEM - 1][blk + 1008 + k3];
+            }
+            if (!same(&tr, &trf, "b6910: the translation's NEON form", c69))
+                bad++;
+        }
+        printf("vu0r_native_test: func_001b6910: %u cases, the translation's two forms, %u differ\n", c69, bad - bad0);
     }
     printf("vu0r_native_test: func_001b3870: %u cases (commands by type %u/%u/%u/%u %u/%u/%u/%u %u, %u triangles "
            "written)\n", c, kh1_vu0rn_b3870_cmds[0], kh1_vu0rn_b3870_cmds[1], kh1_vu0rn_b3870_cmds[2],

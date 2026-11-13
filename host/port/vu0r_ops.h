@@ -153,6 +153,34 @@ VR_INL uint32x4_t vn_gt(float32x4_t a, float32x4_t b) {
  * register a store wrote and keeps the values in NEON registers from one op to the next instead of reloading them */
 typedef float32x4_t vn_q __attribute__((aligned(4)));
 #define VN_LD(p) (*(const vn_q *)(p))
+/* 2026-11-13 (busy-profile, docs/native-plan.md "Busier scenes"): vu_flags on the NEON result itself.  The scalar form
+ * stores the vector and tests each field with a VFP compare (r == 0.0f, a vcmpe and a vmrs) and its sign bit; here
+ * zero is the bits without the sign all 0 (vceq.i32 on the bits shifted left by one), the sign the top bit, both as
+ * NEON integer masks against each field's MAC bit, joined into one word.  The same flags: a NEON result is never a
+ * denormal (NEON flushes them), so "all 0 but the sign" is exactly what r == 0.0f says, and a NaN is neither.  The
+ * translated builders' flagged FMACs (ab0e0's vertex loop, b6910's) were their hottest lines after the divide.
+ * kh1_vu0r_nflags (config vu0rflags=, host KH1_HOST_VU0RFLAGS; 1 by default) 0: vu_flags as before. */
+extern int kh1_vu0r_nflags;
+#ifndef KH1_VU0R_FLAGS_BREAK
+#define KH1_VU0R_FLAGS_BREAK 0 /* tests/host/vu0r_flags_test.c compiles a fault in with 1..3 */
+#endif
+VR_INL void vn_flags(int mask, float32x4_t r) {
+    const u32 zb[4] = {mask & 8 ? 8u : 0u, mask & 4 ? 4u : 0u, mask & 2 ? 2u : 0u, mask & 1 ? 1u : 0u};
+    const u32 sb[4] = {mask & 8 ? 0x80u : 0u, mask & 4 ? 0x40u : 0u, mask & 2 ? 0x20u : 0u,
+                       mask & 1 ? (KH1_VU0R_FLAGS_BREAK == 1 ? 0u : 0x10u) : 0u};
+    uint32x4_t u = vreinterpretq_u32_f32(r), z, sg, m;
+    uint32x2_t f;
+    u32 mac, st;
+    z = vceqq_u32(vshlq_n_u32(u, KH1_VU0R_FLAGS_BREAK == 2 ? 2 : 1), vdupq_n_u32(0)); /* +-0 */
+    sg = vreinterpretq_u32_s32(vshrq_n_s32(vreinterpretq_s32_u32(u), 31));          /* the sign: all ones */
+    m = vorrq_u32(vandq_u32(z, vld1q_u32(zb)), vandq_u32(sg, vld1q_u32(sb)));
+    f = vorr_u32(vget_low_u32(m), vget_high_u32(m));
+    f = vorr_u32(f, vrev64_u32(f));
+    mac = vget_lane_u32(f, 0);
+    st = (mac & 0x0f ? 1 : 0) | (mac & 0xf0 ? 2 : 0);
+    PlatVu0.mac = mac;
+    PlatVu0.stat = (PlatVu0.stat & ~3u) | st | (KH1_VU0R_FLAGS_BREAK == 3 ? 0 : st << 6);
+}
 /* a result into fd's (or ACC's) fields in mask */
 VR_INL void vn_st(f32 *p, int mask, float32x4_t r) {
     if (mask == 15) {
@@ -187,9 +215,13 @@ VR_INL void vu_fmac(int op, int d, int mask, int s, int t, int bc, int flags) {
     default: r = vbslq_f32(vn_lt(a, b), a, b); break;
     }
     if (flags && op != PLAT_VU0_MAX && op != PLAT_VU0_MINI) {
-        f32 f_[4];
-        vst1q_f32(f_, r);
-        vu_flags(mask, f_);
+        if (kh1_vu0r_nflags)
+            vn_flags(mask, r);
+        else {
+            f32 f_[4];
+            vst1q_f32(f_, r);
+            vu_flags(mask, f_);
+        }
     }
     vn_put(d, mask, r);
 }

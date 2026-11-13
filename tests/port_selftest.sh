@@ -289,6 +289,19 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/vu0r_ops_fast.c" "$ROOT/host/port/vu0.c" -lm
   "$W/vu0r_ops_test" > "$W/vu0r_ops.log" || { cat "$W/vu0r_ops.log"; exit 1; }
   tail -n 1 "$W/vu0r_ops.log"
+  # 2026-11-13 (busy-profile): the translated builders' flagged FMACs' flags from the NEON result (vu0r_ops.h
+  # vn_flags, config vu0rflags=) against the stored-and-compared form, on ARM with the Vita's flush-to-zero; three
+  # deliberate faults caught.  (vu0r_native_test's ARM run above compares the whole translations with it on.)
+  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    FLAGSCC="-std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port"
+    arm-linux-gnueabihf-gcc $FLAGSCC -o "$W/vu0r_flags_arm" "$ROOT/tests/host/vu0r_flags_test.c" -lm
+    qemu-arm "$W/vu0r_flags_arm" 400000 > "$W/vu0r_flags.log" || { cat "$W/vu0r_flags.log"; exit 1; }
+    tail -n 1 "$W/vu0r_flags.log"
+    for k in 1 2 3; do
+      arm-linux-gnueabihf-gcc $FLAGSCC -DKH1_VU0R_FLAGS_BREAK=$k -o "$W/vu0r_flags_b" "$ROOT/tests/host/vu0r_flags_test.c" -lm
+      if qemu-arm "$W/vu0r_flags_b" 100000 > /dev/null; then echo "vu0r_flags_test (ARM): break $k not caught"; exit 1; fi
+    done
+  fi
   # 2026-11-13 (busy-profile): the VU0 macro ops inlined into the ppp files (host/include/platform/vu0inl.h, config
   # vu0inl=) against vu0.c's functions, bit for bit: random ops, and the 205 calls of kemdl / keshpdtt with their
   # constant arguments (taken from the sources here); four deliberate faults caught; on ARM under qemu-arm too
