@@ -8,6 +8,7 @@
     python3 -I tools/host/draftab.py counts build/ov/wm.json [...] --sock PATH | --state P2S   # each draft's calls
     python3 -I tools/host/draftab.py cmp RUN_A RUN_B [--json J ...] [--ignore LO-HI ...]   # the runs' dumps / states
     python3 -I tools/host/draftab.py report J... --route NAME=RUN_A:RUN_B ... [--notes TSV] --out TSV   # the list
+    python3 -I tools/host/draftab.py scan J... [--stores]                     # the static scans
 
 The draft check of docs/native-overlays.md ("The drafts against the originals in PCSX2"). A port runs a draft
 (nonmatchings/.../func_X.c, listed in ovl/NAME/drafts.tsv) where the PS2 runs the original function. Here the
@@ -457,6 +458,95 @@ def report(args):
         print(f"wrote {args.out}")
 
 
+def _words(b):
+    return struct.unpack(f"<{len(b) // 4}I", b[:len(b) // 4 * 4])
+
+
+def _consts64(b):
+    """64-bit constants above 32 bits built by lui / li / ori / dsll / dsll32 chains"""
+    m, regs, out = (1 << 64) - 1, {}, set()
+    for w in _words(b):
+        op, rs, rt, rd, sa, fn, imm = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31, (w >> 6) & 31, w & 63, w & 0xFFFF
+        if op == 0x0F:
+            regs[rt] = (imm << 16) & m
+        elif op == 0x09 and rs == 0:
+            regs[rt] = (imm - 0x10000 if imm & 0x8000 else imm) & m
+        elif op == 0x0D and rs in regs:
+            regs[rt] = regs[rs] | imm
+        elif op == 0 and fn in (0x38, 0x3C) and rt in regs:
+            regs[rd] = (regs[rt] << (sa + (32 if fn == 0x3C else 0))) & m
+        else:
+            if op == 0:
+                regs.pop(rd, None)
+            elif op in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x20, 0x21, 0x23, 0x24, 0x25, 0x37, 0x1A, 0x1B, 0x1E):
+                regs.pop(rt, None)
+            continue
+        out |= {v for v in regs.values() if v >> 32}
+    return out
+
+
+def _stores(b):
+    import collections
+    names = {0x28: "sb", 0x29: "sh", 0x2B: "sw", 0x3F: "sd", 0x1F: "sq", 0x39: "swc1", 0x3E: "sqc2"}
+    c = collections.Counter()
+    for w in _words(b):
+        if w >> 26 in names and (w >> 21) & 31 != 29:
+            off = w & 0xFFFF
+            c[f"{names[w >> 26]} {off - 0x10000 if off & 0x8000 else off}"] += 1
+    return c
+
+
+def _likely(b, base):
+    """branch-likely sites whose annulled delay slot writes a register the fall-through path reads first"""
+    ws, out = _words(b), []
+    for i, w in enumerate(ws[:-1]):
+        op, rt = w >> 26, (w >> 16) & 31
+        if not (op in (0x14, 0x15, 0x16, 0x17) or (op == 1 and rt in (2, 3, 0x12, 0x13))):
+            continue
+        d = ws[i + 1]
+        dst = (d >> 16) & 31 if d >> 26 in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x20, 0x21, 0x23, 0x24, 0x25, 0x37) \
+            else (d >> 11) & 31 if d >> 26 == 0 and d else None
+        if not dst:
+            continue
+        for k in range(i + 2, min(i + 14, len(ws))):
+            x = ws[k]
+            if (x >> 21) & 31 == dst or ((x >> 16) & 31 == dst and (x >> 26 == 0 or x >> 26 >= 0x28 or x >> 26 in (4, 5, 0x14, 0x15))):
+                out.append((base + 4 * i, d, d >> 26 == 0x0F and 0x20 <= x >> 26 <= 0x3F and (x >> 21) & 31 == dst))
+                break
+            if (x >> 26 in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x20, 0x21, 0x23, 0x24, 0x25, 0x37) and (x >> 16) & 31 == dst) \
+                    or (x >> 26 == 0 and x and (x >> 11) & 31 == dst):
+                break
+    return out
+
+
+def scan(args):
+    """The static scans of docs/native-overlays.md, original against compiled draft, for every draft of the JSONs:
+    `lui` values in 0x00F0-0x01FF (overlay and 0x01xxxxxx data) the draft forms and the original does not; 64-bit
+    constants one builds and the other not; branch-likely sites whose annulled delay slot is a `lui` the fall-through
+    path then uses as a base (the func_00f46cb8 mistake); and with --stores, drafts whose stores differ in shape
+    (opcode and offset; mostly address forms, a list to read from)."""
+    root = Path(args.overlays)
+    for d in load(args.json):
+        ob = (root / f"{d['ovl']}.x").read_bytes()[d["orig"] - OVL_LO:d["orig"] - OVL_LO + d["orig_size"]]
+        db = bytes.fromhex(d["hex"])
+        lu = lambda b: {w & 0xFFFF for w in _words(b) if w >> 26 == 0x0F and 0xF0 <= (w & 0xFFFF) <= 0x1FF}
+        notes = []
+        if lu(db) - lu(ob):
+            notes.append("lui only in the draft: " + " ".join(f"{x:#x}" for x in sorted(lu(db) - lu(ob))))
+        ca, cb = _consts64(ob), _consts64(db)
+        if cb - ca:
+            notes.append("64-bit constants only in the draft: " + " ".join(f"{x:#x}" for x in sorted(cb - ca)[:4]))
+        lk = [x for x in _likely(ob, d["orig"]) if x[2]]
+        if lk:
+            notes.append("annulled lui then a base: " + " ".join(f"{a:#010x}" for a, _, _ in lk))
+        if args.stores:
+            sa, sb = _stores(ob), _stores(db)
+            if sa != sb:
+                notes.append(f"stores only in the original {dict(sa - sb)}, only in the draft {dict(sb - sa)}")
+        for n in notes:
+            print(f"{d['ovl']}\t{d['name']}\t{n}")
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser()
@@ -483,6 +573,10 @@ def main():
     m.add_argument("--max", type=int, default=40)
     m.add_argument("--json", nargs="*", help="draft cheats whose entry words to leave out")
     m.add_argument("--ignore", action="append", default=[], type=lambda s: tuple(int(x, 0) for x in s.split("-")))
+    sc = sub.add_parser("scan")
+    sc.add_argument("json", nargs="+")
+    sc.add_argument("--overlays", default=str(ROOT / "decomp" / "out" / "overlays"))
+    sc.add_argument("--stores", action="store_true")
     r = sub.add_parser("report")
     r.add_argument("json", nargs="+")
     r.add_argument("--route", action="append", default=[], help="NAME=A_DIR:B_DIR")
@@ -494,7 +588,7 @@ def main():
     args = ap.parse_args()
     if getattr(args, "notes", None):
         args.note = dict(l.rstrip("\n").split("\t", 1) for l in open(args.notes) if l.strip() and not l.startswith("#"))
-    dict(build=build, pnach=pnach, counts=counts, cmp=cmp, report=report)[args.cmd](args)
+    dict(build=build, pnach=pnach, counts=counts, cmp=cmp, report=report, scan=scan)[args.cmd](args)
 
 
 if __name__ == "__main__":

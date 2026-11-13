@@ -5120,10 +5120,21 @@ host/port, host/vita and ovl/NAME/'s tables.
 
 ### Track A: the other nine overlays as native modules
 
-Only dktitle.x, dkmovie.x's front end and xs_dh_break.x run as native C (native-overlays.md). wm.x (the
+**State (2026-11-13): all 12 overlays run as native C** in the host and Vita builds (native-overlays.md "The
+summons and xl_limit.x native"): wm.x, gb.x, the six summons and xl_limit.x as well as dktitle.x, dkmovie.x and
+xs_dh_break.x. Their near-miss drafts (187 in wm.x, gb.x, the summons and xl_limit.x) have been run by PCSX2 in place
+of the originals and compared with an identity control on ten routes (native-overlays.md "The drafts against the
+originals, both in PCSX2"; the list is tests/host/ovl_drafts_checked.tsv): seven drafts that did not do what their
+originals do were fixed (wm func_00f46cb8, func_00f3e988, func_00f28a68, func_00f6b7c8, func_00f5d8e0; gb
+func_00f43d70, func_00f39eb0). Each summon has been cast from the real command menu in a real fight on the host
+(tests/host/pads/summon_fight_en.txt) and in PCSX2. What is left: the drafts no route reaches (listed `not-run`), the
+Vita runs of the summon fight, and matching more drafts (overlay-plan.md), which shrinks the list. The paragraphs
+below are the track's history.
+
+Before 2026-11-03 only dktitle.x, dkmovie.x's front end and xs_dh_break.x ran as native C. wm.x (the
 world map), gb.x (the Gummi ship), the six summons (xs_bambi, xs_dumbo, xs_genie, xs_mushu, xs_simba,
-xs_tink) and xl_limit.x (limits) have none, so a call into one stops the port (vita-build.md, "Saves").
-The mechanism is done (ovl.h, ovl.c, relocs.tsv, drafts.tsv, ovlnative.py); each overlay needs its tables
+xs_tink) and xl_limit.x (limits) had none, so a call into one stopped the port (vita-build.md, "Saves").
+The mechanism is done (ovl.h, ovl.c, relocs.tsv, drafts.tsv, ovlnative.py); each overlay needed its tables
 and C for every function its entry and data reach.
 
 - **Status (session 142)**: wm.x runs as native C on the host from a save to "Select World", Depart and
