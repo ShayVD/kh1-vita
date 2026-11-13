@@ -102,6 +102,8 @@ extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
  * the copies that left others waiting */
 extern int kh1_gsmem_lzcopy;
 extern u32 kh1_gsmem_lzcopy_n;
+extern int kh1_gsmem_cpblk; /* 2026-11-13 (gs-ops): config cpblk=, host KH1_HOST_CPBLK: whole-block local copies */
+extern u32 kh1_gsmem_cp_blk;
 extern int kh1_gsmem_cpfast; /* gs-native: config cpfast=, host KH1_HOST_CPFAST (gsmem.c) */
 extern u32 kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cp_us;
 void kh1_gsmem_lz_off(void);
@@ -121,6 +123,12 @@ int kh1_gsmem_image_src(const void *src, u32 bytes);
 int kh1_gsmem_src_note(const void *src, u32 bytes);
 void kh1_gsmem_src_after(const void *src, u32 bytes);
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
+extern int kh1_gsmem_srchash; /* 2026-11-13 (gs-ops): source-bound blocks' hashes kept by their source key; 2 checks */
+extern u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad;
+extern int kh1_gsmem_kbpages; /* 2026-11-13 (gs-ops): an unchanged upload's kept blocks only in the pages stored to since */
+extern u32 kh1_gsmem_kbpages_left;
+extern int kh1_gsmem_cluthash; /* 2026-11-13: CLUT loads kept by their blocks' content hashes (gsmem.c); 2 checks */
+extern u32 kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk, kh1_gsmem_cluthash_bad;
 extern int kh1_gsmem_clutkept; /* 2026-11-12: 512 kept CLUTs (default) or 64 */
 int kh1_gsmem_tex_src_direct(u32 lo, u32 hi, u32 *key); /* 2026-11-12 (texkey): one binding exactly, else 0 */
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
@@ -144,8 +152,9 @@ void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it);
  * the frame copy (their age), bindings given up, sprites, draws, a binding's slot or room wanted */
 extern u32 kh1_gsmem_sb_why[16];
 #define KH1_SBW_NAMES { "other", "pixels", "rects", "copies", "uploads", "CLUT", "read_tex", "signatures", "take", "forget", \
-                        "sprites", "draws", "binds" }
-#define KH1_SBW_KINDS 13
+                        "sprites", "draws", "binds", "uploads over part of a block", "uploads in pieces", \
+                        "uploads from kept blocks" }
+#define KH1_SBW_KINDS 16
 /* stage 4 finish (config pendsrc=): a CT32 block the frame copy only noted, read from its source (gsmem.c) */
 extern int kh1_gsmem_pendsrc;
 const u32 *kh1_gsmem_snap_src32(u32 b, u32 *stride_words);

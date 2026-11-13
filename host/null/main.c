@@ -517,8 +517,8 @@ static void host_clock_report(void) {
         printf("kh1-host: kblazy=%d p2join=%d: %u kept blocks left to copy, %u copied when read, %u flushes of all\n",
                kh1_gsmem_kblazy, kh1_dma_p2join, kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes);
         printf("kh1-host: lzcopy=%d: %u local copies with only their own blocks copied in\n", kh1_gsmem_lzcopy, kh1_gsmem_lzcopy_n);
-        printf("kh1-host: cpfast=%d: %u local copies (%u pixels), %u by their address tables\n", kh1_gsmem_cpfast, kh1_gsmem_cp_n,
-               kh1_gsmem_cp_px, kh1_gsmem_cp_fast);
+        printf("kh1-host: cpfast=%d: %u local copies (%u pixels), %u by their address tables; cpblk=%d: %u by whole blocks\n",
+               kh1_gsmem_cpfast, kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cpblk, kh1_gsmem_cp_blk);
         if (kh1_pipes_texcheck)
             printf("kh1-host: texcheck: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tc_n, kh1_pipes_tc_texels, kh1_pipes_tc_bad);
@@ -557,7 +557,7 @@ static void host_clock_report(void) {
     }
     { /* stage 4 finish: blocks stored from a source by the reader that wanted them (gsmem.h KH1_SBW_*) */
         static const char *const wn[] = KH1_SBW_NAMES;
-        char b[512];
+        char b[640];
         int o = 0, j;
         for (j = 0; j < KH1_SBW_KINDS; j++) o += sprintf(b + o, " %s %u", wn[j], kh1_gsmem_sb_why[j]);
         printf("kh1-host: blocks stored from a source, by reader:%s\n", b);
@@ -571,6 +571,14 @@ static void host_clock_report(void) {
             printf("kh1-host: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the same (nothing "
                    "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
                    kh1_gsmem_clutsrc_bad);
+            printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
+                   "an upload from kept blocks; check: %u differ\n", kh1_gsmem_srchash, kh1_gsmem_srchash_hits,
+                   kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad);
+            printf("kh1-host: kbpages=%d: %u kept blocks passed over in pages not stored to since\n", kh1_gsmem_kbpages,
+                   kh1_gsmem_kbpages_left);
+            printf("kh1-host: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, %u blocks hashed "
+                   "for them; check: %u differ\n", kh1_gsmem_cluthash, kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same,
+                   kh1_gsmem_cluthash_blk, kh1_gsmem_cluthash_bad);
         }
     }
     { /* stage 4 finish: the stand-in GPU's target uploads from a noted block's source (gxm.c pend_src; gxmcheck only) */
@@ -1210,6 +1218,9 @@ int main(int argc, char **argv) {
             if(count==128 || count==256)kh1_texcache_capacity=count;
         }
         if(getenv("KH1_HOST_TEXINDEX"))kh1_texcache_indexed=atoi(getenv("KH1_HOST_TEXINDEX"))!=0;
+        if (getenv("KH1_HOST_SRCHASH")) kh1_gsmem_srchash = atoi(getenv("KH1_HOST_SRCHASH")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_KBPAGES")) kh1_gsmem_kbpages = atoi(getenv("KH1_HOST_KBPAGES")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_CLUTHASH")) kh1_gsmem_cluthash = atoi(getenv("KH1_HOST_CLUTHASH")); /* 2026-11-13 (gs-ops) */
         if(getenv("KH1_HOST_CLUTKEPT"))kh1_gsmem_clutkept=atoi(getenv("KH1_HOST_CLUTKEPT"))==64?64:512; /* 2026-11-12 */
         if(getenv("KH1_HOST_TGTCLAMP"))kh1_cmd_tgtclamp=atoi(getenv("KH1_HOST_TGTCLAMP")); /* 2026-11-12 (cmdbuf.c) */
         if(getenv("KH1_HOST_TEXKEY"))kh1_texcache_srckey=atoi(getenv("KH1_HOST_TEXKEY"))!=0; /* 2026-11-12 (stage 7) */
@@ -1290,6 +1301,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_LZCOPY")) kh1_gsmem_lzcopy = atoi(getenv("KH1_HOST_LZCOPY")); /* stage 7: config lzcopy= */
         if (getenv("KH1_HOST_CPFAST")) kh1_gsmem_cpfast = atoi(getenv("KH1_HOST_CPFAST")); /* gs-native: config cpfast= */
+        if (getenv("KH1_HOST_CPBLK")) kh1_gsmem_cpblk = atoi(getenv("KH1_HOST_CPBLK")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
         if (getenv("KH1_HOST_SBWHY")) { /* stage 4 part 2: a diagnostic (gsmem.c sig_src_note) */

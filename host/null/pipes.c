@@ -186,12 +186,15 @@ static void on_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 r
  * cache's recent four): the palette slot each of kh1_gsmem_clut's kept answers (kh1_gsmem_clut_id) was got for,
  * with the slot's gen.  While the gen holds, the slot holds those entries, so the lookup is the hit
  * kh1_palcache_get would answer, without its hash and scan or a compare */
-static struct { u32 id, gen; s16 slot; } pal_ids[64];
+/* 2026-11-13 (gs-ops, gsmem.c cluthash): 512 of them with cluthash on (64 as before with it off): every kept palette
+ * keeps its conversion's id now, and Traverse Town has more than 64 alive, so ids 64 apart took each other's place */
+static struct { u32 id, gen; s16 slot; } pal_ids[512];
+#define PAL_ID(id) ((id) & (kh1_gsmem_cluthash ? 511u : 63u))
 static int pal_known(u32 id, u32 n) {
     const KH1PalSlot *p;
-    if (!id || pal_ids[id & 63].id != id) return -1;
-    p = &pal->slot[pal_ids[id & 63].slot];
-    return p->gen == pal_ids[id & 63].gen && p->n == n ? pal_ids[id & 63].slot : -1;
+    if (!id || pal_ids[PAL_ID(id)].id != id) return -1;
+    p = &pal->slot[pal_ids[PAL_ID(id)].slot];
+    return p->gen == pal_ids[PAL_ID(id)].gen && p->n == n ? pal_ids[PAL_ID(id)].slot : -1;
 }
 static int pal_get(const u32 *col, u32 n, int *fill) {
     u32 id = kh1_gsmem_clut_id();
@@ -203,9 +206,9 @@ static int pal_get(const u32 *col, u32 n, int *fill) {
     }
     slot = kh1_palcache_get(pal, col, n, fill);
     if (id && slot >= 0) {
-        pal_ids[id & 63].id = id;
-        pal_ids[id & 63].gen = pal->slot[slot].gen;
-        pal_ids[id & 63].slot = (s16)slot;
+        pal_ids[PAL_ID(id)].id = id;
+        pal_ids[PAL_ID(id)].gen = pal->slot[slot].gen;
+        pal_ids[PAL_ID(id)].slot = (s16)slot;
     }
     return slot;
 }
