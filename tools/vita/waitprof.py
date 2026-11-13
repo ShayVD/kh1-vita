@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read a Vita log made with config.txt's waitprof=1 (and wptl=F1,F2,...): docs/native-plan.md "Traverse Town's waits".
 
-  tools/vita/waitprof.py kh1.log [--frames LO-HI] [--elf out/vita/kh1.elf] [--timeline] [--pictures N]
+  tools/vita/waitprof.py kh1.log [--frames LO-HI] [--elf out/vita/kh1.elf --offset 0x74000] [--timeline] [--pictures N]
 
 Prints, averaged over the watchdog's 2 s windows whose frames lie in LO-HI:
   - pictures/s and game frames/s;
@@ -58,11 +58,14 @@ def parse(path):
     return wins, caps
 
 
+OFFSET = 0
+
+
 def symbol(elf, addr):
     if not elf:
         return ''
     try:
-        out = subprocess.run(['arm-vita-eabi-addr2line', '-f', '-e', elf, hex(int(addr, 16) & ~1)], capture_output=True,
+        out = subprocess.run(['arm-vita-eabi-addr2line', '-f', '-e', elf, hex((int(addr, 16) & ~1) - OFFSET)], capture_output=True,
                              text=True).stdout.split('\n')
         return ' %s (%s)' % (out[0], out[1].split('/')[-1])
     except OSError:
@@ -179,9 +182,13 @@ def main():
     ap.add_argument('log')
     ap.add_argument('--frames', default='0-999999999')
     ap.add_argument('--elf')
+    ap.add_argument('--offset', default='0', help="the module's load address less the ELF's (0.5.1x: 0x74000; take a "
+                    "function the log names by address, w_gpu_frame among the `gs worker ops`, against nm)")
     ap.add_argument('--timeline', action='store_true')
     ap.add_argument('--pictures', type=int, default=30)
     a = ap.parse_args()
+    global OFFSET
+    OFFSET = int(a.offset, 0)
     lo, hi = (int(x) for x in a.frames.split('-'))
     wins, caps = parse(a.log)
     table(wins, lo, hi, a.elf)
