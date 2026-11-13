@@ -2159,10 +2159,16 @@ static int watchdog(SceSize args, void *argp) {
                                 }
                                 {
                                     static u32 h0, h1, h2, h3;
+                                    extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid;
+                                    static u32 g0, g1;
                                     vlog("kh1-vita: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, "
-                                         "%u blocks hashed for them; check: %u differ\n", kh1_gsmem_cluthash,
+                                         "%u blocks hashed for them; check: %u differ; %u palettes looked up in the palette "
+                                         "cache (%u with no kept conversion)\n", kh1_gsmem_cluthash,
                                          kh1_gsmem_cluthash_n - h0, kh1_gsmem_cluthash_same - h1,
-                                         kh1_gsmem_cluthash_blk - h2, kh1_gsmem_cluthash_bad - h3);
+                                         kh1_gsmem_cluthash_blk - h2, kh1_gsmem_cluthash_bad - h3, kh1_pipes_pal_gets - g0,
+                                         kh1_pipes_pal_noid - g1);
+                                    g0 = kh1_pipes_pal_gets;
+                                    g1 = kh1_pipes_pal_noid;
                                     h0 = kh1_gsmem_cluthash_n;
                                     h1 = kh1_gsmem_cluthash_same;
                                     h2 = kh1_gsmem_cluthash_blk;

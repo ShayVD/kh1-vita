@@ -576,9 +576,13 @@ static void host_clock_report(void) {
                    kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad);
             printf("kh1-host: kbpages=%d: %u kept blocks passed over in pages not stored to since\n", kh1_gsmem_kbpages,
                    kh1_gsmem_kbpages_left);
-            printf("kh1-host: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, %u blocks hashed "
-                   "for them; check: %u differ\n", kh1_gsmem_cluthash, kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same,
-                   kh1_gsmem_cluthash_blk, kh1_gsmem_cluthash_bad);
+            {
+                extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid;
+                printf("kh1-host: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, %u blocks hashed "
+                       "for them; check: %u differ; %u palettes looked up in the palette cache (%u with no kept conversion)\n",
+                       kh1_gsmem_cluthash, kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk,
+                       kh1_gsmem_cluthash_bad, kh1_pipes_pal_gets, kh1_pipes_pal_noid);
+            }
         }
     }
     { /* stage 4 finish: the stand-in GPU's target uploads from a noted block's source (gxm.c pend_src; gxmcheck only) */

@@ -2672,6 +2672,10 @@ static int clut_k_at = -1;
 static int clut_src = -1;
 static u32 clut_src_ver, clut_src_how, conv_seq, conv_last;
 u32 kh1_gsmem_clut_id(void) { return conv_last; }
+/* 2026-11-13 (gs-ops): the kept slot conv_last's conversion lies in (~0 with no id): pipes.c keeps the palette slot of
+ * each kept CLUT's conversion by it, so two ids never take each other's place */
+static u32 conv_at = ~0u;
+u32 kh1_gsmem_clut_at(void) { return conv_at; }
 static void clut_blocks(u32 cpsm, u32 cbp, int b8, u32 *b, u32 *nb) {
     u32 w = b8 ? 16 : 8, h = b8 ? 16 : 2, i, j, a, blk, shift = cpsm == KH1_PSMCT32 ? 2 : 1;
     *nb = 0;
@@ -2924,9 +2928,10 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
     sb_why = SBW_CLUT;
     /* session 147c: the last answer kept, with the CLUT buffer's version (clut_ver: a load that stored) and how it
      * was asked (CT32 ignores TEXA): the title menu's glyphs ask for the same palette ~60 times a frame */
-    static u32 memo[256], memo_how = ~0u, memo_ver, memo_ta, memo_tb, memo_id;
+    static u32 memo[256], memo_how = ~0u, memo_ver, memo_ta, memo_tb, memo_id, memo_at = ~0u;
     u32 psm = lo >> 20 & 63, cpsm = cpsm_of(hi), csa = hi >> 24 & 31, n, e, i, how;
     conv_last = 0;
+    conv_at = ~0u;
     if (!indexed(psm) || hi >> 23 & 1 || !clut_psm(cpsm) || (bits8(psm) && csa)) return 0;
     n = bits8(psm) ? 256 : 16;
     how = cpsm | n << 8 | csa << 20;
@@ -2935,6 +2940,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
     if (how == memo_how && memo_ver == clut_ver && memo_ta == texa_lo && memo_tb == texa_hi) {
         memcpy(out, memo, n * 4);
         conv_last = memo_id;
+        conv_at = memo_at;
         return (int)n;
     }
     if (clut_src >= 0 && clut_src_ver == clut_ver && how == clut_src_how) {
@@ -2942,6 +2948,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
         if (k->conv_ok && k->conv_how == how && k->conv_ta == texa_lo && k->conv_tb == texa_hi) {
             memcpy(out, k->conv, n * 4);
             conv_last = k->conv_id;
+            conv_at = (u32)clut_src;
             return (int)n;
         }
     }
@@ -2957,6 +2964,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
         k->conv_tb = texa_hi;
         k->conv_ok = 1;
         k->conv_id = conv_last = ++conv_seq;
+        conv_at = (u32)clut_src;
     }
     memcpy(memo, out, n * 4);
     memo_how = how;
@@ -2964,6 +2972,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
     memo_ta = texa_lo;
     memo_tb = texa_hi;
     memo_id = conv_last;
+    memo_at = conv_at;
     return (int)n;
 }
 
