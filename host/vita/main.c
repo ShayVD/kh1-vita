@@ -94,6 +94,8 @@
  *       xjoin=0               2026-11-12: a GS path primitive after a transfer opens a draw of its own (as before); 1, the
  *                             default: it goes on in the open draw when nothing between writes or reads a target or fills
  *                             what the draw reads (cmdbuf.c xjoin)
+ *       pendskip=0            2026-11-13: a flush asked for targets with nothing pending walks the pending list (as
+ *                             before); 1, the default: returns at once
  *       pendclr=0             2026-11-13: uploads pending for a target are written into it before a scene that covers
  *                             the whole target (as before); 1, the default: forgotten (vitagl.c pend_drop)
  *       pendlazy=0            2026-11-13: every pending upload into a target is written at the frame's start (as
@@ -1249,13 +1251,18 @@ static int watchdog(SceSize args, void *argp) {
                 }
             }
             { /* 2026-11-13 (vitagl.c pendclr / pendlazy) */
-                extern int kh1_vita_pendclr, kh1_vita_pendlazy;
+                extern int kh1_vita_pendclr, kh1_vita_pendlazy, kh1_vita_pendskip;
+                extern volatile u32 kh1_vita_pend_skips;
+                u32 sk = kh1_vita_pend_skips;
                 extern volatile u32 kh1_vita_pend_dropped, kh1_vita_pend_drops, kh1_vita_pend_held, kh1_vita_pend_lazy_checked,
                     kh1_vita_pend_lazy_bad;
                 u32 d = kh1_vita_pend_dropped, n = kh1_vita_pend_drops, h = kh1_vita_pend_held;
                 kh1_vita_pend_dropped -= d;
                 kh1_vita_pend_drops -= n;
                 kh1_vita_pend_held -= h;
+                kh1_vita_pend_skips -= sk;
+                vlog("kh1-vita: pendskip=%d: %u flushes asked for targets with nothing pending (no walk of the list)\n",
+                     kh1_vita_pendskip, sk);
                 vlog("kh1-vita: pendclr=%d: %u pending blocks forgotten at %u scenes that cover their target; pendlazy=%d: "
                      "%u blocks left pending at the frames' starts (summed); check mode (pendlazy=2): %u held blocks compared with "
                      "the frame before so far, %u changed with no new upload\n", kh1_vita_pendclr, d, n, kh1_vita_pendlazy, h,
@@ -2932,6 +2939,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vgldirect") == 0) { /* 0.0.66: vitagl.c, the fork's vglDrawElementsPackedKH1 */
         extern int kh1_vita_vgldirect;
         kh1_vita_vgldirect = atoi(v);
+    }
+    else if (strcmp(line, "pendskip") == 0) { /* 2026-11-13: vitagl.c pend_flush_sel's early return */
+        extern int kh1_vita_pendskip;
+        kh1_vita_pendskip = atoi(v);
     }
     else if (strcmp(line, "pendclr") == 0) { /* 2026-11-13: vitagl.c pend_drop */
         extern int kh1_vita_pendclr;

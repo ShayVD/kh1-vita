@@ -793,6 +793,8 @@ static int pend_gpu_target(u32 j) {
     return 1;
 }
 
+int kh1_vita_pendskip = 1;
+volatile u32 kh1_vita_pend_skips;
 /* the pending uploads written for the targets in `sel` (bit i: tgt[i]), the
  * others left pending.  Session 150: a wait for the GPU (one for them all) only
  * when a scene not yet finished drew or sampled one of those targets (the
@@ -802,6 +804,18 @@ static void pend_flush_sel(u32 sel, int at) {
     u32 i, k = 0, wait = 0, why = 0;
     int any = 0;
     SceUInt64 t1 = 0;
+    /* 2026-11-13 (config pendskip=, default 1): nothing pending for the targets asked: no walk of the list (a CLUT
+     * readback and a bind of a target as a texture each asked for one target and walked every pending block, most
+     * of them another target's: ~580 readbacks a Traverse Town window over ~1,300 blocks) */
+    if (kh1_vita_pendskip) {
+        for (i = 0; i < KH1_CMD_TARGETS; i++)
+            if (sel >> i & 1 && tgt[i].pend)
+                break;
+        if (i == KH1_CMD_TARGETS) {
+            kh1_vita_pend_skips++;
+            return;
+        }
+    }
     if (pend_gpu_allow)
         for (i = 0; i < KH1_CMD_TARGETS; i++)
             if (sel >> i & 1 && tgt[i].pend && !scene_done(tgt[i].used) &&
