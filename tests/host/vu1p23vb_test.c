@@ -221,8 +221,10 @@ static u32 planes(void) {
  *   - a batch inside both planes gives the same payload with either;
  *   - kh1_nat_tris0 gives a vertex with KH1_NAT_FTOP mi 0xC0 and the rest 0x80, F the same 8 bits */
 static u32 far_test(void) {
+    int eye0 = kh1_vu1_nd23_eye;
     static u32 a0[ND_QW + 64][4], n0;
     u32 it, bad = 0, nfar = 0, nfarb = 0, ntop = 0, nin = 0, nclip = 0, nback = 0;
+    kh1_vu1_nd23_eye = 0; /* (stage 6's rules: a vertex behind the eye hands the batch back; eye_test has natp23eye) */
     kh1_natvb3 = 0;
     kh1_natvb = 2;
     for (it = 0; it < 4000; it++) {
@@ -320,10 +322,226 @@ static u32 far_test(void) {
         n++;
     }
     kh1_vu1_nd23_far = 1;
+    kh1_vu1_nd23_eye = eye0;
     printf("vu1p23vb far: %u batches with a vertex past the far plane drawn (%u of them also clipped at the near plane), %u "
            "vertices at the largest Z (%u of the batches' own), %u inside drawn alike, %u given back (behind the eye), %u differ\n",
            nfarb, nclip, ntop, nfar, nin, nback, bad);
     return bad || nfarb < 500 || !nclip || !ntop || nin < 300;
+}
+
+/* 2026-11-13 (natp23eye, vu1_draw.h z23_clip): P2 / P3 batches with vertices behind the eye.  The reference here is the
+ * program's own near-plane pass, written from its listing (find_vu1.py --disasm 3: the main loop's fcand 0x020820 and
+ * the clipper at 0x15e, 0x174 / 0x184, 0x16e / 0x19f; P2's the same): a triangle with a vertex whose CLIPW -z flag is
+ * set (z < -|w|) is clipped; per edge a -> b, a in: a, and if b is out the new point from a, t = |d_a / (d_b - d_a)|; a
+ * out and b in: the new point from b, t = |d_b / (d_a - d_b)|; d = z - (w x -1); every value (to - from) x t + from;
+ * each operation rounded as the VU writes it.  The colour clipped is the integers FTOI0 made of colour x vf27, the ST
+ * the scrolled one.  Random batches whose w crosses 0, with the game's clip matrix (z = w - 2: every point behind the
+ * eye has the -z flag) and with a random one (some behind the eye with z >= w, no flag), through nd_23 (natvb3 0):
+ *   - natp23eye 1 draws a batch exactly when every vertex is in front of the eye or has the flag and every clipped
+ *     polygon's points have w > 0 and the screen w > 0 (else the program's: it divides by that w);
+ *   - the strip's record keeps the batch's words but the clipped triangles' flags; then one record a fan triangle of each
+ *     clipped polygon (its first point and two neighbours, the strip's flag on the third), each vertex the reference's
+ *     to the bit: the object-space position (the same t), the colour's bytes, S and T, F (the output stage's A + B / w
+ *     from the reference's clip-space point) and the far mark;
+ *   - natp23eye 0 hands back every batch with a vertex behind the eye, and one with none gives the same strip */
+static f32 R(f32 v) { return fin(fo(v)); }
+typedef struct { f32 c[4], x[3], col[4], st[2]; } EV;
+static int ev_out(const EV *v) {
+    f32 w = R(v->c[3]);
+    return R(v->c[2]) < -(w < 0.0f ? -w : w);
+}
+static f32 ev_d(const EV *v) { return R(v->c[2] - R(v->c[3] * -1.0f)); } /* subw vf25, vf17, vf25w (vf25w = w x -1) */
+static void ev_new(EV *o, const EV *fr, const EV *to, f32 num, f32 den) { /* div Q, vf25x, vf27x; addq; abs; mulx; add */
+    f32 q = den == 0.0f ? 3.40282347e38f : R(num / den);
+    u32 k;
+    q = R(0.0f + q);
+    q = q < 0.0f ? -q : q;
+    for (k = 0; k < 4; k++) o->c[k] = R(R(R(to->c[k] - fr->c[k]) * q) + fr->c[k]);
+    for (k = 0; k < 3; k++) o->x[k] = R(R(R(to->x[k] - fr->x[k]) * q) + fr->x[k]);
+    for (k = 0; k < 4; k++) o->col[k] = R(R(R(to->col[k] - fr->col[k]) * q) + fr->col[k]);
+    for (k = 0; k < 2; k++) o->st[k] = R(R(R(to->st[k] - fr->st[k]) * q) + fr->st[k]);
+}
+static u32 ev_clip(const EV *in, EV *out) { /* the triangle (closed: 0x58's fourth copy of the first) */
+    u32 i, m = 0;
+    for (i = 0; i < 3; i++) {
+        const EV *a = &in[i], *b = &in[(i + 1) % 3];
+        int ao = ev_out(a), bo = ev_out(b);
+        if (!ao) {
+            out[m++] = *a; /* 0x17e / 0x193 */
+            if (bo) {      /* 0x174: d25 = a's, d26 = b's, Q = d25 / (d26 - d25), from a */
+                f32 d25 = ev_d(a), d26 = ev_d(b);
+                ev_new(&out[m++], a, b, d25, R(d26 - d25));
+            }
+        } else if (!bo) { /* 0x16e: d25 = b's, d26 = a's, from b */
+            f32 d25 = ev_d(b), d26 = ev_d(a);
+            ev_new(&out[m++], b, a, d25, R(d26 - d25));
+        }
+    }
+    return m;
+}
+static s32 sat0(f32 v) { return v >= 2147483520.0f ? 0x7FFFFFFF : v <= -2147483648.0f ? (s32)0x80000000u : (s32)v; }
+static void ev_of(EV *v, u32 j, int p3) { /* batch vertex j as the clipper reads it */
+    f32 x = fin(pos[j][0]), y = fin(pos[j][1]), z = fin(pos[j][2]);
+    u32 k, h16[2], fl;
+    for (k = 0; k < 4; k++) v->c[k] = R(((fin(vf[13][k]) * x + fin(vf[14][k]) * y) + fin(vf[15][k]) * z) + fin(vf[16][k]));
+    v->x[0] = x;
+    v->x[1] = y;
+    v->x[2] = z;
+    for (k = 0; k < 4; k++) {
+        u32 b = colw[j] >> (k * 8) & 0xFF;
+        s32 c = usn_c ? (s32)b : (s32)(s8)b;
+        v->col[k] = (f32)sat0((f32)c * fin(vf[27][k]));
+    }
+    h16[0] = (v416 ? stw[j * 2] : stw[j]) & 0xFFFF;
+    h16[1] = (v416 ? stw[j * 2] : stw[j]) >> 16;
+    fl = v416 ? stw[j * 2 + 1] >> 16 : 0;
+    for (k = 0; k < 2; k++) v->st[k] = (f32)(usn_t ? (s32)h16[k] : (s32)(s16)h16[k]) * (1.0f / 4096.0f);
+    if (p3 && fl && fl < 0x11)
+        for (k = 0; k < 2; k++) v->st[k] = R(R(v->st[k]) + fin(mem[15 + fl][k]));
+}
+static u32 ev_f(const EV *v, int p3, u32 *top) { /* the output stage's F (and the far mark) for a clipped point */
+    f32 ws = R(fin(vf[1][3]) * v->c[0]), zs, f, q;
+    ws = R(ws + fin(vf[2][3]) * v->c[1]);
+    ws = R(ws + fin(vf[3][3]) * v->c[2]);
+    ws = R(ws + fin(vf[4][3]) * v->c[3]);
+    q = ws == 0.0f ? 3.40282347e38f : R(1.0f / ws);
+    f = R(R(fin(vf[p3 ? 30 : 12][3]) * 1.0f) + fin(vf[31][3]) * q);
+    if (f > 255.0f) f = 255.0f;
+    if (!(f >= 0.0f)) f = 0.0f;
+    { /* (vu1_draw.h z23_top's sums, from the same point) */
+        f32 ws2 = ((fin(vf[1][3]) * v->c[0] + fin(vf[2][3]) * v->c[1]) + fin(vf[3][3]) * v->c[2]) + fin(vf[4][3]) * v->c[3];
+        zs = ((fin(vf[1][2]) * v->c[0] + fin(vf[2][2]) * v->c[1]) + fin(vf[3][2]) * v->c[2]) + fin(vf[4][2]) * v->c[3];
+        *top = (zs * (1.0f / ws2)) * 16.0f <= -1.0f;
+    }
+    return (u32)(s32)(f * 16.0f) >> 4;
+}
+static int ev_same(const u32 *v, const EV *e, u32 flag, int p3) { /* a payload vertex (2 qwords) against the reference */
+    u32 k, rgba = 0, top, f = ev_f(e, p3, &top);
+    for (k = 0; k < 4; k++) rgba |= ((u32)sat0(e->col[k]) & 0xFF) << (k * 8);
+    return v[0] == ff(e->x[0]) && v[1] == ff(e->x[1]) && v[2] == ff(e->x[2]) && v[3] == flag && v[4] == ff(e->st[0]) &&
+           v[5] == ff(e->st[1]) && v[6] == (f | (top ? KH1_NAT_FTOP : 0)) && v[7] == rgba;
+}
+static u32 eye_test(void) {
+    u32 it, bad = 0, nbeh = 0, ndrawn = 0, nback = 0, nbackz = 0, npol = 0, nrec = 0, nnear = 0, nsame0 = 0;
+    kh1_natvb3 = 0;
+    kh1_natvb = 2;
+    kh1_vu1_nd23_far = 1;
+    for (it = 0; it < 6000; it++) {
+        int p3 = (it & 3) != 0, game = it % 3 != 0, r0, r1, want = 1, behind = 0;
+        static EV pol[64][8];
+        static u32 pn[64], pj[64], s0[ND_QW + 64][4], n0;
+        u32 j, k, i, np = 0, q;
+        build(p3);
+        regs();
+        vf[16][3] = ff(rfl() * 20.0f + 3.0f); /* w = 0.3 z0 + (-17 .. 23): batches across w = 0 */
+        if (game)                             /* the game's clip matrix: z = w - 2 */
+            for (k = 0; k < 4; k++) vf[13 + k][2] = ff(fin(vf[13 + k][3]) - (k == 3 ? 2.0f : 0.0f));
+        for (k = 0; k < 4; k++) vf[1 + k][2] = 0;
+        vf[3][2] = ff(-524288.0f);
+        vf[4][2] = ff(524288.0f);
+        memset(mem, 0, sizeof mem);
+        fog_scroll();
+        if (maxfl >= 17) continue; /* (the sphere map: the program's) */
+        /* the reference */
+        for (j = 0; j < nv; j++) {
+            EV v;
+            f32 ws;
+            ev_of(&v, j, p3);
+            ws = ((fin(vf[1][3]) * v.c[0] + fin(vf[2][3]) * v.c[1]) + fin(vf[3][3]) * v.c[2]) + fin(vf[4][3]) * v.c[3];
+            if (!(v.c[3] > 0.0f)) behind = 1;
+            if (!ev_out(&v) && (!(v.c[3] > 0.0f) || !(ws > 0.0f))) want = 0; /* (the program divides by it) */
+        }
+        for (j = 2; j < nv && want; j++) {
+            EV t[3];
+            if (!(pos[j][3] & 0xFFFF)) continue;
+            for (k = 0; k < 3; k++) ev_of(&t[k], j - 2 + k, p3);
+            if (!ev_out(&t[0]) && !ev_out(&t[1]) && !ev_out(&t[2])) continue;
+            pn[np] = ev_clip(t, pol[np]);
+            pj[np] = j;
+            for (i = 0; i < pn[np]; i++) {
+                f32 ws = R(fin(vf[1][3]) * pol[np][i].c[0]);
+                ws = R(ws + fin(vf[2][3]) * pol[np][i].c[1]);
+                ws = R(ws + fin(vf[3][3]) * pol[np][i].c[2]);
+                ws = R(ws + fin(vf[4][3]) * pol[np][i].c[3]);
+                if (!(pol[np][i].c[3] > 0.0f) || !(ws > 0.0f)) want = 0;
+            }
+            np++;
+        }
+        nbeh += behind;
+        kh1_vu1_nd23_eye = 0;
+        mem[48][1] = 0x1234;
+        hold();
+        hands = ncap = 0;
+        tpc = 0;
+        r0 = nd_23(0xd, p3);
+        memcpy(s0, cap, ncap * 16);
+        n0 = ncap;
+        if (behind && r0 && bad++ < 12) printf("eye %u: natp23eye 0 drew a batch with a vertex behind the eye\n", it);
+        kh1_vu1_nd23_eye = 1;
+        mem[48][1] = 0x1234;
+        hold();
+        hands = ncap = 0;
+        tpc = 0;
+        r1 = nd_23(0xd, p3);
+        if (r1 != want) {
+            if (bad++ < 12) printf("eye %u (P%u, %s): natp23eye 1 %s the batch, the reference %s it\n", it, p3 ? 3 : 2,
+                                   game ? "game" : "random", r1 ? "drew" : "gave back", want ? "draws" : "gives back");
+            continue;
+        }
+        if (!r1) {
+            nback += behind;
+            continue;
+        }
+        if (!behind && r0) { /* nothing behind the eye: the strip the same with either */
+            nsame0++;
+            if (memcmp(s0[2], cap[2], (4 + nv * 8) * 4) && bad++ < 12) printf("eye %u: the strip differs from natp23eye 0's\n", it);
+        }
+        if (!behind) continue;
+        ndrawn++;
+        { /* the payload: the strip, then each polygon's fan triangles */
+            const u32 *rec = cap[2];
+            u32 at = 4 + nv * 8, p;
+            if (rec[2] != nv || cap[0][1] < 1) {
+                if (bad++ < 12) printf("eye %u: the strip's record has %u vertices of %u\n", it, rec[2], nv);
+                continue;
+            }
+            for (j = 0; j < nv; j++) {
+                u32 want_fl = pos[j][3];
+                for (p = 0; p < np; p++)
+                    if (pj[p] == j) want_fl &= ~0xFFFFu;
+                if (memcmp(rec + 4 + j * 8, pos[j], 12) || rec[4 + j * 8 + 3] != want_fl) {
+                    if (bad++ < 12) printf("eye %u: strip vertex %u's position or flag (%08x, want %08x)\n", it, j,
+                                           rec[4 + j * 8 + 3], want_fl);
+                    break;
+                }
+            }
+            q = 1;
+            for (p = 0; p < np; p++) {
+                u32 fw = pos[pj[p]][3];
+                npol++;
+                nnear += pn[p] >= 3;
+                for (i = 1; i + 1 < pn[p]; i++, q++) {
+                    const u32 *r = rec + at;
+                    nrec++;
+                    if (q >= cap[0][1] || r[0] != tag[0] || r[1] != tag[1] || r[2] != 3 ||
+                        !ev_same(r + 4, &pol[p][0], 0, p3) || !ev_same(r + 12, &pol[p][i], 0, p3) ||
+                        !ev_same(r + 20, &pol[p][i + 1], fw, p3)) {
+                        if (bad++ < 12) printf("eye %u: polygon %u (triangle %u, %u points) record %u differs\n", it, p,
+                                               pj[p], pn[p], q);
+                        p = np;
+                        break;
+                    }
+                    at += 4 + 3 * 8;
+                }
+            }
+            if (q != cap[0][1] && bad++ < 12) printf("eye %u: %u records, the reference %u\n", it, cap[0][1], q);
+        }
+    }
+    nbackz = kh1_vu1_nd23_eyeback[0] + kh1_vu1_nd23_eyeback[1];
+    printf("vu1p23vb eye: %u batches with a vertex behind the eye: %u drawn (%u triangles clipped at the near plane, %u of "
+           "them kept, in %u fan records), %u given back as the reference (%u counted), %u without drawn alike; %u differ\n",
+           nbeh, ndrawn, npol, nnear, nrec, nback, nbackz, nsame0, bad);
+    return bad || ndrawn < 500 || nback < 50 || nsame0 < 300;
 }
 
 int main(void) {
@@ -417,5 +635,8 @@ int main(void) {
     printf("vu1p23vb: %u batches, %u cacheable (%u by their vertices, the box outside), %u hits, %u clipped at a z plane, %u "
            "never kept (a scroll flag past 16), %u mutations, %u F one level off, %u differ\n", runs, eligible, kh1_natvb3_vert,
            hit, crossing, kh1_natvb3_not, mut, off1, bad);
-    return bad != 0 || !hit || hit != eligible || !crossing || !mut || far_test();
+    {
+        u32 f = far_test(), e = eye_test();
+        return bad != 0 || !hit || hit != eligible || !crossing || !mut || f || e;
+    }
 }

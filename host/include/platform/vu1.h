@@ -175,6 +175,11 @@ extern u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2];
  * largest Z */
 extern int kh1_vu1_nd23_far;
 extern u32 kh1_vu1_nd23_farb[2], kh1_vu1_nd23_topv[2];
+/* 2026-11-13: P2 / P3 batches with a vertex behind the eye drawn natively, clipped at the near plane as the program's
+ * clipper does (CLIPW's |w|; config natp23eye=, host KH1_HOST_NATP23EYE; vu1_draw.h): the switch, and by program the
+ * batches drawn, their vertices behind the eye, and the batches with one still handed back */
+extern int kh1_vu1_nd23_eye;
+extern u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2];
 /* 2026-11-10: P0 / P4 batches against the VU's near plane (config natp0near=, host KH1_HOST_NATP0NEAR; vu1_draw.h): the
  * switch's bits; by P0 and P4 the batches clipped at it and the triangles that gave, those dropped (wholly behind it)
  * and those given to the program (too big to clip) */

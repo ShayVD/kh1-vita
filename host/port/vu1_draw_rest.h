@@ -210,13 +210,17 @@ typedef struct {
 #define NDR_VMAX 2048
 static NdrV ndr_out[NDR_VMAX];
 static u32 ndr_nout, ndr_fans; /* the strips' vertices, in order; the clipper's fans (TRIFAN packets) skipped */
+/* 2026-11-13 (P2 / P3's check, nd_23_check): the fans' vertices too, each fan's first and count */
+#define NDR_FMAX 256
+static NdrV ndr_fv[NDR_VMAX];
+static u32 ndr_nfv, ndr_f0[NDR_FMAX], ndr_fn[NDR_FMAX];
 /* the kicks' packed GIF data as vertices: REGS read per tag (ST 2, RGBAQ 1, XYZF2 4, XYZ2 5), the last ST and RGBAQ
  * before each XYZ; packets whose PRIM is a fan (the clippers' output) only counted */
 static void ndr_walk(void) {
     u32 a = 0;
     NdrV cur;
     memset(&cur, 0, sizeof cur);
-    ndr_nout = ndr_fans = 0;
+    ndr_nout = ndr_fans = ndr_nfv = 0;
     while (a < ndr_capn) {
         const u32 *t = ndr_cap[a];
         u32 nloop = t[0] & 0x7FFF, flg = t[1] >> 26 & 3, nreg = t[1] >> 28 & 15, pre = t[1] >> 14 & 1, l, r;
@@ -228,8 +232,32 @@ static void ndr_walk(void) {
             continue;
         }
         if (pre && (prim & 7) == 5) {
+            if (ndr_fans < NDR_FMAX) {
+                ndr_f0[ndr_fans] = ndr_nfv;
+                ndr_fn[ndr_fans] = 0;
+            }
+            for (l = 0; l < nloop; l++) /* (the fan's ST and RGBAQ its own: the strip's last ones not carried in) */
+                for (r = 0; r < nreg && a < ndr_capn; r++, a++) {
+                    u32 reg = (r < 8 ? t[2] >> (r * 4) : t[3] >> ((r - 8) * 4)) & 15;
+                    const u32 *d = ndr_cap[a];
+                    if (reg == 2) {
+                        memcpy(cur.st, d, 12);
+                        cur.have_st = 1;
+                    } else if (reg == 1)
+                        cur.rgba = (d[0] & 0xFF) | (d[1] & 0xFF) << 8 | (d[2] & 0xFF) << 16 | (d[3] & 0xFF) << 24;
+                    else if (reg == 4 || reg == 5) {
+                        cur.x = d[0] & 0xFFFF;
+                        cur.y = d[1] & 0xFFFF;
+                        cur.z = d[2];
+                        cur.f = reg == 4 ? d[3] >> 4 & 0xFF : 0;
+                        cur.adc = d[3] >> 15 & 1;
+                        if (ndr_nfv < NDR_VMAX && ndr_fans < NDR_FMAX) {
+                            ndr_fv[ndr_nfv++] = cur;
+                            ndr_fn[ndr_fans]++;
+                        }
+                    }
+                }
             ndr_fans++;
-            a += nloop * nreg;
             continue;
         }
         for (l = 0; l < nloop; l++)
@@ -350,11 +378,203 @@ static void nck_p16(const u32 (*ob)[4]) {
     if (o != ndr_nout && nck_cnt[16]++ < 4) printf("kh1-vu1: natpcheck P16: payload %u vertices, the program %u\n", o, ndr_nout);
     if (!(nck_runs[16] % 2000)) nck_report(16);
 }
+/* 2026-11-13 (natp23eye, docs/native-plan.md "P2 / P3 behind the eye"): KH1_HOST_NATPCHECK for P2 / P3, with the native
+ * renderer off.  Each batch nd_23_build draws is built, then the program runs and its kicks are compared:
+ *   - the strip: nck_p0 (positions within 1/8 pixel, colour, ST / Q, F, the triangles each side draws; the program's ADC
+ *     on a clipped triangle against the payload's cleared flag);
+ *   - the clipped triangles: each polygon natp23eye left after the near plane (z23_clip's, captured while z23_pkon is
+ *     set) is taken through the program's other four passes (x and y against |w|, z23_plane_vu: the GPU's own clip
+ *     where the native path draws) and its output stage (vf01-04, Q = 1 / w, XYZ x Q and F = A + B x Q as FTOI4, the
+ *     colour FTOI0, STQ = ST x Q, the cull on each three points from the third), worked out here, and the fan the
+ *     program kicked for it must be the same bits: X, Y, Z, F, RGBA, S, T, Q.  A culled or empty polygon has no fan.
+ * So a polygon that matches is the program's near-plane pass to the bit, in / out, t, colour, ST and F */
+static u32 nck23_bat[2], nck23_eye[2], nck23_pol[2], nck23_same[2], nck23_diff[2][5], nck23_cull[2], nck23_none[2],
+    nck23_miss[2], nck23_extra[2], nck23_xy[2], nck23_xysame[2], nck23_xyno[2], nck23_long[2], nck23_natf[2], nck23_shown;
+static s32 nck23_ftoi(f32 v) { /* FTOI0's saturation (vu1_draw.h nd0_vert_c) */
+    return v >= 2147483520.0f ? 0x7FFFFFFF : v <= -2147483648.0f ? (s32)0x80000000u : (s32)v;
+}
+static void nck23_report(void) {
+    u32 p;
+    for (p = 0; p < 2; p++)
+        if (nck23_bat[p])
+            printf("kh1-vu1: natpcheck P%u clip: %u batches (%u with a vertex behind the eye), %u polygons past the near "
+                   "plane: %u fans the same bits, %u culled and %u empty (no fan, as the program), fans that differ in "
+                   "X/Y %u, Z %u, colour %u, STQ %u, F %u; a fan missing %u, one not expected %u; x / y only (the GPU's "
+                   "natively) %u, of them %u fans the same bits, %u no fan; batches past the clipper's %u vertices %u; points whose "
+                   "native F (vf%u.w, vf31.w) is not the program's %u\n",
+                   p + 2, nck23_bat[p], nck23_eye[p], nck23_pol[p], nck23_same[p], nck23_cull[p], nck23_none[p],
+                   nck23_diff[p][0], nck23_diff[p][1], nck23_diff[p][2], nck23_diff[p][3], nck23_diff[p][4], nck23_miss[p],
+                   nck23_extra[p], nck23_xy[p], nck23_xysame[p], nck23_xyno[p], Z23_MAX, nck23_long[p], p ? 30 : 12,
+                   nck23_natf[p]);
+}
+/* the program's four other passes and output stage for the polygon a (m points, flag word fw), against its fan fi:
+ * 0 no fan (empty or culled; *why 1 / 2), 1 the fan the same bits, 2 it differs (d: the fields), 3 no such fan */
+static int nck23_fan(int p3, Z23V *a, u32 m, u32 fw, const f32 (*sm)[4], f32 fa, f32 fb, u32 fi, u32 *why, u32 *dd,
+                     int show) {
+    static const u32 pk[4] = { 0, 0, 1, 1 };
+    static const f32 ps[4] = { -1.0f, 1.0f, -1.0f, 1.0f };
+    Z23V b[16];
+    f32 sp[16][4];
+    u32 j, k, c, d = 0;
+    for (k = 0; k < 4 && m; k++) { /* -x, +x, -y, +y */
+        m = z23_plane_vu(a, m, b, pk[k], ps[k]);
+        memcpy(a, b, m * sizeof *a);
+    }
+    if (m < 3) { /* (vi11 0: no kick) */
+        *why = 1;
+        return 0;
+    }
+    for (j = 0; j < m; j++) { /* the output stage's screen point x Q (the cull's operands) */
+        f32 q, acc;
+        for (c = 0; c < 4; c++) {
+            acc = z23_vr(sm[0][c] * a[j].cl[0]);
+            acc = z23_vr(acc + sm[1][c] * a[j].cl[1]);
+            acc = z23_vr(acc + sm[2][c] * a[j].cl[2]);
+            sp[j][c] = z23_vr(acc + sm[3][c] * a[j].cl[3]);
+        }
+        q = sp[j][3] == 0.0f ? 3.40282347e38f : z23_vr(1.0f / sp[j][3]);
+        for (c = 0; c < 3; c++) sp[j][c] = z23_vr(sp[j][c] * q);
+        sp[j][3] = q; /* (kept: Q) */
+        if (j >= 2) {
+            f32 ax = z23_vr(sp[j - 1][0] - sp[j - 2][0]), ay = z23_vr(sp[j - 1][1] - sp[j - 2][1]);
+            f32 bx = z23_vr(sp[j][0] - sp[j - 2][0]), by = z23_vr(sp[j][1] - sp[j - 2][1]), cz;
+            u32 mac = 0;
+            acc = z23_vr(bx * ay);      /* opmula.xyz ACC, vf26, vf21: z = vf26.x vf21.y */
+            cz = z23_vr(acc - ax * by); /* opmsub.xyz vf26, vf21, vf26: z = ACC.z - vf21.x vf26.y */
+            fout(cz * fin(fw), 2, &mac); /* mulw.z vf26, vf26, vf08w; fmand */
+            if (mac & fw & 0xFFFF) {
+                *why = 2;
+                return 0;
+            }
+        }
+    }
+    if (fi >= ndr_fans || fi >= NDR_FMAX || ndr_fn[fi] != m) return 3;
+    for (j = 0; j < m; j++) {
+        const NdrV *o = &ndr_fv[ndr_f0[fi] + j];
+        f32 f, q = sp[j][3], sw[4];
+        u32 rgba = 0, st[3], x, y, z, e = 0, fv, nat[2][4];
+        for (c = 0; c < 4; c++) sw[c] = sm[c][3];
+        z23_put(nat, &a[j], 0, sw, fin(vf[p3 ? 30 : 12][3]), fin(vf[31][3]), 0); /* nd_23_build's F for that point */
+        if (show && (nat[1][2] & 0xFF) != o->f) nck23_natf[p3]++;
+        x = (u32)nck23_ftoi(sp[j][0] * 16.0f) & 0xFFFF;
+        y = (u32)nck23_ftoi(sp[j][1] * 16.0f) & 0xFFFF;
+        z = (u32)nck23_ftoi(sp[j][2] * 16.0f);
+        f = z23_vr(z23_vr(fa * 1.0f) + fb * q); /* mula.w ACC, A, vf00; maddq.w B, Q */
+        if (f > 255.0f) f = 255.0f;           /* minii.w 255 */
+        if (!(f >= 0.0f)) f = 0.0f;           /* maxx.w 0 */
+        fv = (u32)nck23_ftoi(f * 16.0f) >> 4 & 0xFF;
+        for (c = 0; c < 4; c++) rgba |= ((u32)nck23_ftoi(a[j].col[c]) & 0xFF) << (c * 8);
+        st[0] = fo(a[j].st[0] * q);
+        st[1] = fo(a[j].st[1] * q);
+        st[2] = fo(1.0f * q);
+        if (x != o->x || y != o->y) e |= 1;
+        if (z != o->z) e |= 2;
+        if (rgba != o->rgba) e |= 4;
+        if (!o->have_st || memcmp(st, o->st, 12)) e |= 8;
+        if (fv != o->f) e |= 16;
+        if (e && show && nck23_shown++ < 20)
+            printf("kh1-vu1: natpcheck P%u clip: fan %u point %u differs (%x): %04x,%04x z %08x f %u rgba %08x st %08x "
+                   "%08x %08x; the program %04x,%04x z %08x f %u rgba %08x st %08x %08x %08x\n", p3 ? 3 : 2, fi, j, e, x, y,
+                   z, fv, rgba, st[0], st[1], st[2], o->x, o->y, o->z, o->f, o->rgba, o->st[0], o->st[1], o->st[2]);
+        d |= e;
+    }
+    *dd = d;
+    return d ? 2 : 1;
+}
+static int nd_23_check(int p3, u32 pc, int prog) {
+    u32 n, nv, tw = 0, why = 0, j, k, c, fi = 0, pi = 0, eb0 = kh1_vu1_nd23_eyeb[p3];
+    f32 sm[4][4], fa, fb, sc[4];
+    int ran;
+    if (pc != 0xd && pc != (p3 ? 0x83u : 0x51u)) return 0;
+    if (NC_ANY) nc_flush();
+    z23_pkon = 1;
+    z23_pkc = 0;
+    n = nd_23_build(p3, nd_buf, 0, &tw, &why);
+    z23_pkon = 0;
+    if (!n) return 0;
+    nv = nd_buf[2][2];
+    for (k = 0; k < 4; k++) {
+        sc[k] = fin(vf[27][k]);
+        for (c = 0; c < 4; c++) sm[k][c] = fin(vf[1 + k][c]);
+    }
+    fa = fin(p3 ? mem[4][3] : vf[12][3]); /* (P3's clipper: lq vf30, 4 and vf19, 5; P2's vf12 and vf31) */
+    fb = fin(p3 ? mem[5][3] : vf[31][3]);
+    nck23_bat[p3]++;
+    nck23_eye[p3] += kh1_vu1_nd23_eyeb[p3] != eb0;
+    ndr_capn = 0;
+    ndr_kick_sv = kh1_vu1_kick;
+    kh1_vu1_kick = ndr_kick;
+    ran = tr_go(prog, pc);
+    kh1_vu1_kick = ndr_kick_sv;
+    ndr_walk();
+    nck_p0(p3 ? 3 : 2, (const u32 (*)[4])nd_buf, n, 0);
+    if (nv > Z23_MAX) { /* (z23[] holds the first Z23_MAX: such a batch has no clipped triangle) */
+        nck23_long[p3]++;
+        return ran;
+    }
+    /* the strip's triangles in the program's order: one with a vertex's -z flag is a polygon z23_clip captured; one
+     * with another flag (x, y or +z) and none of -z goes to the clipper too (unless the main loop culls or rejects it,
+     * which an empty polygon or no matching fan shows), drawn natively in the strip (the GPU clips it) */
+    for (j = 2; j < nv; j++) {
+        Z23V a[16];
+        u32 fw = z23[j].p[3], q, nz = 0, any = 0, w2 = 0, d = 0, r;
+        if (!(fw & 0xFFFF)) continue;
+        for (q = 0; q < 3; q++) {
+            Z23V v;
+            z23_vert(&v, j - 2 + q, sc, p3, 1);
+            a[q] = v;
+            nz |= z23_flag(&v, 2, -1.0f);
+            for (k = 0; k < 3; k++) any |= z23_flag(&v, k, -1.0f) | z23_flag(&v, k, 1.0f);
+        }
+        if (nz) {
+            u32 m;
+            if (pi >= z23_pkc) {
+                nck23_miss[p3]++;
+                continue;
+            }
+            m = z23_pkn[pi];
+            memcpy(a, z23_pk[pi++], m * sizeof *a);
+            nck23_pol[p3]++;
+            r = nck23_fan(p3, a, m, fw, (const f32 (*)[4])sm, fa, fb, fi, &w2, &d, 1);
+            if (r == 0) {
+                if (w2 == 2) nck23_cull[p3]++;
+                else nck23_none[p3]++;
+            } else if (r == 3) {
+                nck23_miss[p3]++;
+                if (nck23_shown++ < 20)
+                    printf("kh1-vu1: natpcheck P%u clip: triangle %u's polygon has no fan %u like it (%u fans)\n",
+                           p3 ? 3 : 2, j, fi, ndr_fans);
+            } else {
+                nck23_same[p3] += r == 1;
+                for (k = 0; k < 5; k++) nck23_diff[p3][k] += d >> k & 1;
+                fi++;
+            }
+        } else if (any) {
+            nck23_xy[p3]++;
+            r = nck23_fan(p3, a, 3, fw, (const f32 (*)[4])sm, fa, fb, fi, &w2, &d, 0);
+            if (r == 1) {
+                nck23_xysame[p3]++;
+                fi++;
+            } else
+                nck23_xyno[p3]++; /* (no fan, or one this is not: the main loop's cull or reject) */
+        }
+    }
+    if (fi < ndr_fans) {
+        nck23_extra[p3] += ndr_fans - fi;
+        if (nck23_shown++ < 20)
+            printf("kh1-vu1: natpcheck P%u clip: the program kicked %u fans, %u expected\n", p3 ? 3 : 2, ndr_fans, fi);
+    }
+    if (!(nck23_bat[p3] % 20000)) nck23_report();
+    return ran;
+}
 void kh1_vu1_natpcheck_report(void) {
     static const u32 nums[5] = { 5, 6, 7, 8, 16 };
     u32 k;
     for (k = 0; k < 5; k++)
         if (nck_runs[nums[k]]) nck_report(nums[k]);
+    if (nck_runs[2]) nck_report(2);
+    if (nck_runs[3]) nck_report(3);
+    nck23_report();
 }
 
 /* ------------------------------------------------------------------------------------------------- the runs */
