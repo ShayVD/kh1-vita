@@ -2790,6 +2790,18 @@ static int watchdog(SceSize args, void *argp) {
         /* session 143: the log's own cost (each line an sceIoWrite on the thread that prints it) and the sends
          * with a problem, whose tag lists only the first few print (dmawalk.h) */
         threads_line();
+        { /* 2026-11-13: the depth stores answered without the sync (gsimage.c zstore_fast) */
+            extern int kh1_gs_zstore;
+            extern u32 kh1_gs_zstore_fast, kh1_gs_zstore_sync;
+            extern volatile u32 kh1_gs_zstore_bad;
+            static u32 z0[3];
+            if (kh1_gs_zstore_fast != z0[0] || kh1_gs_zstore_sync != z0[1])
+                vlog("kh1-vita: zstore=%d: %u depth stores answered with no sync, %u synced, %u answered that an upload "
+                     "had changed\n", kh1_gs_zstore, kh1_gs_zstore_fast - z0[0], kh1_gs_zstore_sync - z0[1], kh1_gs_zstore_bad - z0[2]);
+            z0[0] = kh1_gs_zstore_fast;
+            z0[1] = kh1_gs_zstore_sync;
+            z0[2] = kh1_gs_zstore_bad;
+        }
         if (kh1_wp_on) waitprof_lines();
         neon_line();
         vlog("kh1-vita: log: %u writes, %u ms in them; %u bad DMA sends (%u so far, the first %d printed)\n",
@@ -2978,6 +2990,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "drawstat") == 0) kh1_cmd_drawstat = atoi(v); /* 2026-11-12: drawstat.c (opt-in) */
+    else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
     else if (strcmp(line, "waitprof") == 0) kh1_wp_on = atoi(v) != 0; /* 2026-11-13: the threads' waits (opt-in) */
     else if (strcmp(line, "wptl") == 0) { /* the timeline's captures, from these frames */
         const char *p = v;

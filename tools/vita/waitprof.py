@@ -37,7 +37,8 @@ def parse(path):
                 cap = []
                 caps.append(cap)
             elif f[2] != 'end' and cap is not None and len(f) >= 7:
-                cap.append((int(f[2]), int(f[3]), int(f[4]), int(f[5]), int(f[6], 16)))
+                t = int(f[2])  # (a wait that began before the capture reads as just under 2^32)
+                cap.append((t - (1 << 32) if t >> 31 else t, int(f[3]), int(f[4]), int(f[5]), int(f[6], 16)))
             continue
         if cur is None:
             continue
