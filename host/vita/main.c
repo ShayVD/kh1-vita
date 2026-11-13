@@ -139,6 +139,10 @@
  *       natp23far=0           2026-11-12: a P2 / P3 batch with a vertex past the far plane back on the program (the
  *                             0.2.0 beach: ~880 ms a 2 s window); 1 (the default) draws it natively, each such vertex
  *                             whose Z the program makes negative at the GS's largest Z (vu1_draw.h kh1_vu1_nd23_far)
+ *       natp23eye=0           2026-11-13: a P2 / P3 batch with a vertex behind the eye back on the program, and the
+ *                             near plane's clip in plain float (as 0.4.21); 1 (the default) clips such triangles here
+ *                             as the program's clipper does (CLIPW's |w|, its t and rounding; vu1_draw.h
+ *                             kh1_vu1_nd23_eye), the beach's every z-plane hand-back
  *       natp0near=7           2026-11-10: a P0 / P4 batch across the VU's near plane clipped here, one wholly behind it
  *                             dropped, as the program would (bits: 1 P0, 2 P4, 4 natgrid's P0 cells; vu1_draw.h nd_0);
  *                             0 (the Vita's default) draws every one on the GPU: tw01's view behind Cid's counter is
@@ -1634,6 +1638,19 @@ static int watchdog(SceSize args, void *argp) {
                                 v0[q] = kh1_vu1_nd23_topv[q];
                             }
                         }
+                        { /* 2026-11-13: behind the eye, drawn natively (vu1_draw.h kh1_vu1_nd23_eye) */
+                            static u32 e0[2], ev0[2], eb0[2];
+                            vlog("kh1-vita: natp23eye=%d: P2 %u batches drawn with a vertex behind the eye (%u vertices), "
+                                 "%u handed back; P3 %u (%u), %u\n", kh1_vu1_nd23_eye, kh1_vu1_nd23_eyeb[0] - e0[0],
+                                 kh1_vu1_nd23_eyev[0] - ev0[0], kh1_vu1_nd23_eyeback[0] - eb0[0],
+                                 kh1_vu1_nd23_eyeb[1] - e0[1], kh1_vu1_nd23_eyev[1] - ev0[1],
+                                 kh1_vu1_nd23_eyeback[1] - eb0[1]);
+                            for (q = 0; q < 2; q++) {
+                                e0[q] = kh1_vu1_nd23_eyeb[q];
+                                ev0[q] = kh1_vu1_nd23_eyev[q];
+                                eb0[q] = kh1_vu1_nd23_eyeback[q];
+                            }
+                        }
                         for (q = 0; q < 2; q++) {
                             r0[q] = kh1_vu1_nd23_runs[q];
                             b0[q][0] = kh1_vu1_nd23_back[q][0];
@@ -2688,6 +2705,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp23") == 0) kh1_vu1_draw_p23 = atoi(v); /* 0.0.27 */
     else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
     else if (strcmp(line, "natp23far") == 0) kh1_vu1_nd23_far = atoi(v) ? 1 : 0; /* 2026-11-12 */
+    else if (strcmp(line, "natp23eye") == 0) kh1_vu1_nd23_eye = atoi(v) ? 1 : 0; /* 2026-11-13 */
     else if (strcmp(line, "natvb13b5") == 0) kh1_vu1_natvb13b5 = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp0near") == 0) kh1_vu1_nd0_near = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */

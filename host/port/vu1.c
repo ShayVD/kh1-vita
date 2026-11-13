@@ -1503,6 +1503,8 @@ static void start_run(u32 pc) {
                                 (tr_progs[prog].num == 101 && kh1_vu1_draw_gum && nd_gum(pc, 1)) ||
                                 (tr_progs[prog].num == 103 && kh1_vu1_draw_gum3 && nd_gum(pc, 3)));
         if (!ran && !kh1_vu1_draw && kh1_vu1_natpcheck) ran = nd_rest((u32)tr_progs[prog].num, pc, prog); /* (host check) */
+        if (!ran && !kh1_vu1_draw && kh1_vu1_natpcheck && kh1_vu1_draw_p23 && (tr_progs[prog].num == 2 || tr_progs[prog].num == 3))
+            ran = nd_23_check(tr_progs[prog].num == 3, pc, prog); /* 2026-11-13 (natp23eye): P2 / P3 against the program */
         if (p13t) { /* nd_13 with its hand-off */
             u32 dt = (kh1_vu1_clock() - p13t) * KH1_TIME_EVERY;
             kh1_vu1_p13_parse_us += dt;

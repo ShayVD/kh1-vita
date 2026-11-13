@@ -404,6 +404,11 @@ static void host_clock_report(void) {
                "the largest Z); handed back (z planes) P2 %u, P3 %u\n", kh1_vu1_nd23_far, kh1_vu1_nd23_farb[0],
                kh1_vu1_nd23_farb[1], kh1_vu1_nd23_topv[0], kh1_vu1_nd23_topv[1], kh1_vu1_nd23_back[0][0],
                kh1_vu1_nd23_back[1][0]);
+        printf("kh1-host: natp23eye=%d: P2 %u / P3 %u batches drawn with a vertex behind the eye (%u / %u such vertices); "
+               "with one handed back P2 %u, P3 %u; clipped at the near plane P2 %u (%u triangles), P3 %u (%u)\n",
+               kh1_vu1_nd23_eye, kh1_vu1_nd23_eyeb[0], kh1_vu1_nd23_eyeb[1], kh1_vu1_nd23_eyev[0], kh1_vu1_nd23_eyev[1],
+               kh1_vu1_nd23_eyeback[0], kh1_vu1_nd23_eyeback[1], kh1_vu1_nd23_clipped[0], kh1_vu1_nd23_cliptris[0],
+               kh1_vu1_nd23_clipped[1], kh1_vu1_nd23_cliptris[1]);
     }
     { /* 0.0.54: the joins' index lists from the cached copy (natdraw.c vb_mirror), check mode's differences */
         extern u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad;
@@ -1354,6 +1359,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
         if (getenv("KH1_HOST_NATP23FAR")) kh1_vu1_nd23_far = atoi(getenv("KH1_HOST_NATP23FAR")); /* 2026-11-12 */
+        if (getenv("KH1_HOST_NATP23EYE")) kh1_vu1_nd23_eye = atoi(getenv("KH1_HOST_NATP23EYE")) ? 1 : 0; /* 2026-11-13 */
         if (getenv("KH1_HOST_NATVB13B5")) kh1_vu1_natvb13b5 = atoi(getenv("KH1_HOST_NATVB13B5")); /* 2026-11-12 */
         if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
