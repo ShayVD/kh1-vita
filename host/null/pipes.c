@@ -758,14 +758,16 @@ static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSe
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
     u32 nrec = h[1], nmat = h[2], n, lost, s, w3 = nrec && nsg ? sg[0].p[3] : 0;
     nt_mark(3);
-    if ((h[0] & 0xFF) == 0 || (h[0] & 0xFF) == KH1_NAT_MAP_PROG) {
+    if ((h[0] & 0xFF) == 0 || (h[0] & 0xFF) == KH1_NAT_MAP_PROG || (h[0] & 0xFF) == KH1_NAT_GUM_PROG) {
         /* 2026-10-31: P0 (natdraw.h): the culled triangles, then the double-sided ones; 0.0.45: P2 / P3's cached
-         * batches (natdraw.h "P2 / P3 entries"), the map form's, with their fog and scroll rows after the matrix */
-        u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG;
-        if (map) kh1_nat_fold_map(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+         * batches (natdraw.h "P2 / P3 entries"), the map form's, with their fog and scroll rows after the matrix;
+         * 2026-11-12: the Gummi's cached batches (natdraw.h natgummivb), lit vertices (form 3), their light rows and
+         * colour blocks after the matrix */
+        u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG, gum = (h[0] & 0xFF) == KH1_NAT_GUM_PROG;
+        if (map || gum) kh1_nat_fold_map(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         else kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
-        if (kh1_cmd_natjc && nsg <= 1024) { /* 0.0.55 (cmdbuf.c natjc): an op of stubs drawn from its kept joined lists */
+        if (kh1_cmd_natjc && nsg <= 1024 && !gum) { /* 0.0.55 (cmdbuf.c natjc): an op of stubs drawn from its kept joined lists */
             static const u32 *jp[1024];
             static u32 jn[1024];
             u32 dr = 0, tr = 0;
@@ -808,7 +810,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                     rec->in_same = (u8)(after && rec->ncmd == after);
                     after = kh1_cmd_native_vbs(rec, &last_d, &last_p, (const KH1GpuVert *)(unsigned long)q[4],
                                                (const u16 *)(unsigned long)q[5] + (pass ? KH1_NAT_VB0_NC(w6) : 0), cnt,
-                                               nat_m, map ? nmat : 1, 0, cull, q[7], map ? 4 : 0) ? rec->ncmd : 0;
+                                               nat_m, map || gum ? nmat : 1, 0, cull, q[7], map ? 4 : gum ? 3 : 0) ? rec->ncmd : 0;
                     rec->in_same = 0;
                     nt_mark(2);
                     kh1_pipes_nat_draws++;
@@ -1099,7 +1101,8 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
         int vb = nrec && (rec[3] & KH1_NAT_VB);
         mats = h + (2 + h[3]) * 4;
         /* nat_hook's what 0: the joins */
-        if (nat_copen && (prog == 0 || prog == KH1_NAT_MAP_PROG) && (nat_op[0][0] & 0xFF) == prog && nmat == nat_op[0][2] &&
+        if (nat_copen && (prog == 0 || prog == KH1_NAT_MAP_PROG || prog == KH1_NAT_GUM_PROG) && (nat_op[0][0] & 0xFF) == prog &&
+            nmat == nat_op[0][2] &&
             !memcmp(h + 4, nat_op[0] + 4, 16) && !memcmp(mats, nat_cms, nmat * 64)) { /* (0.0.45: P2 / P3's cached ones) */
         } else if (nat_copen && prog == 13 && h[0] == nat_op[0][0] && !memcmp(h + 4, nat_op[0] + 4, 16) &&
                    nat_op[0][2] + nmat <= KH1_NAT_MATS && !vb && !nat_cvb) {
@@ -1148,7 +1151,7 @@ static void r_nat_dir(const u32 *a, const u32 *d, u32 nqw) {
             rec += nq * 4;
         }
         /* nat_hook's what 2: only P0's and P13's ops stay open */
-        if (nat_copen && prog != 0 && prog != 13) {
+        if (nat_copen && prog != 0 && prog != 13 && prog != KH1_NAT_GUM_PROG) {
             nat_copen = 0;
             r_nat_dir_end(a);
         }
@@ -1176,7 +1179,7 @@ static int nat_direct(u32 prim, u32 prog, const u32 *p, u32 nqw, u32 free) {
     r[2] = free;
     r[3] = 0;
     kh1_recq_put(r_nat_dir, &a, 1, r, 1);
-    dir_open = prog == 0 || prog == 13;
+    dir_open = prog == 0 || prog == 13 || prog == KH1_NAT_GUM_PROG; /* (2026-11-12: natgummivb's ops join as P0's) */
     dir_prim = prim;
     dir_gen = kh1_gs_gen;
     return 1;
@@ -1612,7 +1615,8 @@ static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b) {
         int vb = a[1] && (a[11] & KH1_NAT_VB);
         /* 2026-10-31: a P0 run with the open op's header and matrix joins it (nat_rec still ends it at a new PRIM or
          * state); anything else ends it */
-        if (nat_open && ((a[0] & 0xFF) == 0 || (a[0] & 0xFF) == KH1_NAT_MAP_PROG) && (nat_hs[0] & 0xFF) == (a[0] & 0xFF) &&
+        if (nat_open && ((a[0] & 0xFF) == 0 || (a[0] & 0xFF) == KH1_NAT_MAP_PROG || (a[0] & 0xFF) == KH1_NAT_GUM_PROG) &&
+            (nat_hs[0] & 0xFF) == (a[0] & 0xFF) &&
             a[2] == nat_hs[2] && !memcmp(a + 4, nat_hs + 4, 16) && !memcmp(b, nat_ms, a[2] * 64)) { /* (0.0.45: P2 / P3's) */
         } else if (nat_open && (a[0] & 0xFF) == 13 && a[0] == nat_hs[0] && !memcmp(a + 4, nat_hs + 4, 16) &&
                    nat_hs[2] + a[2] <= KH1_NAT_MATS && !vb && !nat_hvb) {
@@ -1637,7 +1641,9 @@ static void nat_hook(u32 what, u32 prim, const u32 *a, const u32 *b) {
          * last span) */
         if (kh1_gs_nat_pooled) nat_done(kh1_gs_nat_free);
         span_flush();
-        if ((nat_hdr[0] & 0xFF) != 0 && (nat_hdr[0] & 0xFF) != 13 && (nat_hdr[0] & 0xFF) != KH1_NAT_MAP_PROG) nat_flush();
+        if ((nat_hdr[0] & 0xFF) != 0 && (nat_hdr[0] & 0xFF) != 13 && (nat_hdr[0] & 0xFF) != KH1_NAT_MAP_PROG &&
+            (nat_hdr[0] & 0xFF) != KH1_NAT_GUM_PROG)
+            nat_flush();
     }
 }
 

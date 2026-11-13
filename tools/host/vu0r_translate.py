@@ -841,6 +841,7 @@ class Fn:
         if self.name == "func_001b3870":
             body = fuse_matrices(body)
             body = add_coverage(body)
+        body = fuse_clips(body)
         # jump tables: the original's target addresses
         pre = []
         for sym in self.used_jt:
@@ -860,6 +861,36 @@ class Fn:
             out.append(l if l.endswith(":;") else "    " + l)
         out.append("}")
         return out
+
+
+CLIPW = re.compile(r"^vu_clipw\((\d+), (\d+)\);$")
+
+
+def fuse_clips(body):
+    """2026-11-13 (busy-profile, docs/native-plan.md "Busier scenes"): a run of 2-4 consecutive vclipw (nothing between,
+    no label) becomes one vu_clipw2 / 3 / 4 (vu0r_ops.h): the NEON form judges the whole run and moves it to the
+    clip register once (each vclipw moved its judgment out of NEON and rewrote the register; ab0e0's triangles test
+    six a time).  The scalar form is the same vclipw one after another.  Longer runs go four at a time."""
+    out, run = [], []
+
+    def flush():
+        while run:
+            k = run[:4]
+            del run[:4]
+            if len(k) == 1:
+                out.append("vu_clipw(%s, %s);" % k[0])
+            else:
+                out.append("vu_clipw%d(%s);" % (len(k), ", ".join("%s, %s" % st for st in k)))
+
+    for l in body:
+        m = CLIPW.match(l.strip())
+        if m:
+            run.append((m.group(1), m.group(2)))
+            continue
+        flush()
+        out.append(l)
+    flush()
+    return out
 
 
 def main():

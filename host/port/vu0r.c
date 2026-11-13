@@ -72,6 +72,12 @@ u32 kh1_vu0rf_func_001b6910(u32, u32);
 u32 kh1_vu0rf_func_001b8198(u32, u32, u32);
 #endif
 int kh1_vu0r_fast = 1;
+/* 2026-11-13 (busy-profile): vu0r_ops.h vn_flags, the flagged FMACs' MAC / status flags in NEON (config vu0rflags=,
+ * host KH1_HOST_VU0RFLAGS) */
+int kh1_vu0r_nflags = 1;
+/* 2026-11-13 (busy-profile): vu0r_ops.h vu_clipw2 / 3 / 4, a run of vclipw judged in NEON and moved once (config
+ * vu0rclip=, host KH1_HOST_VU0RCLIP) */
+int kh1_vu0r_nclip = 1;
 /* 2026-11-11 (vu0-native): host/port/vu0r_native.c's hand-written builders in place of the translation, by vu0r='s
  * bits (0x10 func_001b3870, 0x40 func_001b8198; config vu0rnat=, host KH1_HOST_VU0RNAT; default both, 0 for the
  * translation).  The same packets, register writes and PlatVu0 (tests/host/vu0r_native_test.c) */

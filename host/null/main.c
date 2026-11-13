@@ -305,6 +305,14 @@ static void host_clock_report(void) {
                            kh1_z23d_near[p], kh1_z23d_sw[p], kh1_z23d_big[p], kh1_z23d_none[p], kh1_z23d_v[p], kh1_z23d_farv[p],
                            kh1_z23d_hist[p][0], kh1_z23d_hist[p][1], kh1_z23d_hist[p][2], kh1_z23d_hist[p][3],
                            kh1_z23d_hist[p][4], kh1_z23d_hist[p][5]);
+                if (kh1_vu1_z23diag) { /* 2026-11-12 (natp23far): the last batch's matrices, the GS's Z from them */
+                    extern f32 kh1_z23d_cm[4][4], kh1_z23d_sz[2][4];
+                    const f32 (*m)[4] = kh1_z23d_cm;
+                    printf("kh1-host: natp23diag the last batch: clip z / w columns %g %g %g %g / %g %g %g %g; screen z row %g "
+                           "%g %g %g, w row %g %g %g %g\n", m[0][2], m[1][2], m[2][2], m[3][2], m[0][3], m[1][3], m[2][3],
+                           m[3][3], kh1_z23d_sz[0][0], kh1_z23d_sz[0][1], kh1_z23d_sz[0][2], kh1_z23d_sz[0][3],
+                           kh1_z23d_sz[1][0], kh1_z23d_sz[1][1], kh1_z23d_sz[1][2], kh1_z23d_sz[1][3]);
+                }
             }
             { /* 2026-11-12 (dma-walk: hudmemo, dmawalk.c gs_xshift) */
                 extern int kh1_dma_hudmemo;
@@ -335,6 +343,8 @@ static void host_clock_report(void) {
             }
             printf("kh1-host: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
                    kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts);
+            printf("kh1-host: xjoin=%d: %u GS path primitives went on in the open draw across transfers, %u asked and not\n",
+                   kh1_cmd_xjoin, kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no);
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
                    "%u in VU1), mesh %u (%u ms, %u in VU1 programs)\n", kh1_dma_ch_us[1] / 1000, kh1_dma_ch_sends[1],
                    kh1_dma_b_n[0], kh1_dma_b_us[0] / 1000, kh1_dma_b_vu[0] / 1000, kh1_dma_b_n[1], kh1_dma_b_us[1] / 1000,
@@ -398,6 +408,15 @@ static void host_clock_report(void) {
                "P3 %u in %u / %u / %u cells\n", kh1_natvb3, kh1_vu1_nd23_runs[0], kh1_vu1_nd23_runs[1], kh1_natvb3_hits,
                kh1_natvb3_made, kh1_grid_batches[0], kh1_grid_batches[1], kh1_grid_batches[2], kh1_grid_cells[0],
                kh1_grid_cells[1], kh1_grid_cells[2]);
+        printf("kh1-host: natp23far=%d: P2 %u / P3 %u batches drawn with a vertex past the far plane (%u / %u vertices at "
+               "the largest Z); handed back (z planes) P2 %u, P3 %u\n", kh1_vu1_nd23_far, kh1_vu1_nd23_farb[0],
+               kh1_vu1_nd23_farb[1], kh1_vu1_nd23_topv[0], kh1_vu1_nd23_topv[1], kh1_vu1_nd23_back[0][0],
+               kh1_vu1_nd23_back[1][0]);
+        printf("kh1-host: natp23eye=%d: P2 %u / P3 %u batches drawn with a vertex behind the eye (%u / %u such vertices); "
+               "with one handed back P2 %u, P3 %u; clipped at the near plane P2 %u (%u triangles), P3 %u (%u)\n",
+               kh1_vu1_nd23_eye, kh1_vu1_nd23_eyeb[0], kh1_vu1_nd23_eyeb[1], kh1_vu1_nd23_eyev[0], kh1_vu1_nd23_eyev[1],
+               kh1_vu1_nd23_eyeback[0], kh1_vu1_nd23_eyeback[1], kh1_vu1_nd23_clipped[0], kh1_vu1_nd23_cliptris[0],
+               kh1_vu1_nd23_clipped[1], kh1_vu1_nd23_cliptris[1]);
     }
     { /* 0.0.54: the joins' index lists from the cached copy (natdraw.c vb_mirror), check mode's differences */
         extern u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad;
@@ -408,6 +427,11 @@ static void host_clock_report(void) {
            "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing\n", kh1_cmd_natjc,
            kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
            kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad);
+    if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c (since the last line) */
+        char t[2048];
+        kh1_cmd_drawstat_line(t);
+        printf("kh1-host: %s\n", t);
+    }
     printf("kh1-host: natjcb=%d: %u joined draws from kept lists (%u runs, no index written), %u lists kept, %u diverged, "
            "%u stopped short, %u lost for ring room; check mode %u differing\n", kh1_cmd_natjcb, kh1_cmd_natjcb_hits,
            kh1_cmd_natjcb_runs, kh1_cmd_natjcb_made, kh1_cmd_natjcb_diverged, kh1_cmd_natjcb_short, kh1_cmd_natjcb_noroom,
@@ -435,12 +459,18 @@ static void host_clock_report(void) {
                kh1_vu1_nd13_maxb[7], kh1_vu1_nd13_maxb[8], kh1_vu1_nd13_back[0], kh1_vu1_nd13_back[1], kh1_vu1_nd13_back[2]);
         printf("kh1-host: natp14=%d: %u P14 runs drawn (%u vertices), %u given to the program\n", kh1_vu1_draw_p14,
                kh1_vu1_nd14_runs, kh1_vu1_nd14_verts, kh1_vu1_nd14_back);
+        printf("kh1-host: natgummivb=%d: %u Gummi batches from their GPU entries, %u entries made, %u not cacheable "
+               "(scroll %u, key %u, index %u, blocks %u, size %u, lists %u), %u parsed for their lights, %u stale; check mode: %u payloads compared, %u "
+               "differ, %u colour channels one level off\n", kh1_natvbgum, kh1_natvbgum_hits, kh1_natvbgum_made,
+               kh1_natvbgum_not, kh1_natvbgum_notw[0], kh1_natvbgum_notw[1], kh1_natvbgum_notw[2], kh1_natvbgum_notw[3],
+               kh1_natvbgum_notw[4], kh1_natvbgum_notw[5], kh1_natvbgum_light, kh1_natvbgum_stale, kh1_natvbgum_chk, kh1_natvbgum_bad, kh1_natvbgum_off1);
         printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
                "big (at most %u loads)\n", kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big,
                kh1_natvb12_bigm);
-        printf("kh1-host: natvb13 GPU-skinned: hits by form %u / %u / %u, entries made by form %u / %u; check mode's clip "
-               "positions: %u of %u off (worst %g)\n", kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2],
-               kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
+        printf("kh1-host: natvb13 GPU-skinned (natvb13b5=%d): hits by form %u / %u / %u / five bones %u, entries made by form "
+               "%u / %u / %u; check mode's clip positions: %u of %u off (worst %g)\n", kh1_vu1_natvb13b5,
+               kh1_vu1_nd13_hits_sk[0], kh1_vu1_nd13_hits_sk[1], kh1_vu1_nd13_hits_sk[2], kh1_vu1_nd13_hits_sk[KH1_NAT_SK5],
+               kh1_natvb_sk_made[1], kh1_natvb_sk_made[2], kh1_natvb_sk_made[KH1_NAT_SK5], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n,
                (double)kh1_vu1_nd13_clip_worst);
         printf("kh1-host: natp0near=%d: batches across the near plane clipped P0 %u (%u triangles) P4 %u (%u), wholly behind "
                "it dropped P0 %u P4 %u, given to the program P0 %u P4 %u\n", kh1_vu1_nd0_near, kh1_vu1_nd0_clipped[0],
@@ -744,9 +774,12 @@ static void vu1_line(void) {
         static u32 g0, gf0, g30, g3b0[4];
         u32 i, b = 0;
         for (i = 0; i < 4; i++) b += kh1_vu1_nd_gum3_back[i] - g3b0[i];
+        static u32 vh0, vm0, vc0;
         if (kh1_vu1_nd_gum != g0 || kh1_vu1_nd_gum_fail != gf0 || kh1_vu1_nd_gum3 != g30 || b)
-            printf(", gummi native: C0 / C1 %u (%u back), C3 %u (%u back)", kh1_vu1_nd_gum - g0, kh1_vu1_nd_gum_fail - gf0,
-                   kh1_vu1_nd_gum3 - g30, b);
+            printf(", gummi native: C0 / C1 %u (%u back), C3 %u (%u back); natgummivb %u hits, %u made, %u compared", kh1_vu1_nd_gum - g0,
+                   kh1_vu1_nd_gum_fail - gf0, kh1_vu1_nd_gum3 - g30, b, kh1_natvbgum_hits - vh0, kh1_natvbgum_made - vm0,
+                   kh1_natvbgum_chk - vc0);
+        vh0 = kh1_natvbgum_hits, vm0 = kh1_natvbgum_made, vc0 = kh1_natvbgum_chk;
         g0 = kh1_vu1_nd_gum, gf0 = kh1_vu1_nd_gum_fail, g30 = kh1_vu1_nd_gum3;
         for (i = 0; i < 4; i++) g3b0[i] = kh1_vu1_nd_gum3_back[i];
     }
@@ -984,9 +1017,12 @@ static void fork_runs(void) {
     _exit(0);
 }
 
-/* 2026-11-11 (docs/native-plan.md "Stage 7"): KH1_HOST_GSWORKER=0, the GS queue with no worker thread (gsqueue.h
- * kh1_gsq_start_gq; with KH1_HOST_GPUQ=1 and KH1_HOST_GSQ) */
+/* 2026-11-11 (docs/native-plan.md "Stage 7"): KH1_HOST_GSWORKER=0, the GS queue with no worker thread, its ops on the
+ * GPU frame's thread (gsqueue.h kh1_gsq_start_gq; with KH1_HOST_GPUQ=1 and KH1_HOST_GSQ).  2026-11-12 ("Stage 7: the GS
+ * ops on the game thread"): KH1_HOST_GSWORKER=2, its ops on the producer's thread at each publish
+ * (kh1_gsq_start_inline), the recording on the GPU frame's thread as with the worker (the Vita's gsworker=2) */
 static int host_gsworker0(void) { return getenv("KH1_HOST_GSWORKER") && !atoi(getenv("KH1_HOST_GSWORKER")); }
+static int host_gsinline(void) { return getenv("KH1_HOST_GSWORKER") && atoi(getenv("KH1_HOST_GSWORKER")) == 2; }
 
 void kh1_host_vblank(void) {
     static int in_vblank;
@@ -1235,8 +1271,21 @@ int main(int argc, char **argv) {
             extern int kh1_vu0r_time;
             kh1_vu0r_time = atoi(getenv("KH1_HOST_VU0RTIME"));
         }
+        if (getenv("KH1_HOST_VU0RCLIP")) { /* 2026-11-13 (busy-profile): config vu0rclip= (vu0r_ops.h vu_clipw2-4) */
+            extern int kh1_vu0r_nclip;
+            kh1_vu0r_nclip = atoi(getenv("KH1_HOST_VU0RCLIP")) != 0;
+        }
+        if (getenv("KH1_HOST_VU0RFLAGS")) { /* 2026-11-13 (busy-profile): config vu0rflags= (vu0r_ops.h vn_flags) */
+            extern int kh1_vu0r_nflags;
+            kh1_vu0r_nflags = atoi(getenv("KH1_HOST_VU0RFLAGS")) != 0;
+        }
+        if (getenv("KH1_HOST_VU0INL")) { /* 2026-11-13 (busy-profile): config vu0inl= (vu.h's inline VU0 macro ops) */
+            extern int kh1_vu0_inl;
+            kh1_vu0_inl = atoi(getenv("KH1_HOST_VU0INL")) != 0;
+        }
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_PRIMBULK")) kh1_cmd_primbulk = atoi(getenv("KH1_HOST_PRIMBULK")); /* 0.0.96: cmdbuf.c primbulk */
+        if (getenv("KH1_HOST_XJOIN")) kh1_cmd_xjoin = atoi(getenv("KH1_HOST_XJOIN")); /* 2026-11-12: cmdbuf.c xjoin */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;
             kh1_pipes_natbjoin = atoi(getenv("KH1_HOST_NATBJOIN"));
@@ -1330,6 +1379,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP0")) kh1_vu1_draw_p0 = atoi(getenv("KH1_HOST_NATP0")); /* 2026-10-31: 0 P0 / P4 on the VU */
         if (getenv("KH1_HOST_NATGUMMI")) kh1_vu1_draw_gum = atoi(getenv("KH1_HOST_NATGUMMI")); /* 2026-11-04: 0 C0 / C1 on the VU */
         if (getenv("KH1_HOST_NATGUMMI3")) kh1_vu1_draw_gum3 = atoi(getenv("KH1_HOST_NATGUMMI3")); /* 2026-11-09: 0 C3 on the VU */
+        if (getenv("KH1_HOST_NATGUMMIVB")) kh1_natvbgum = atoi(getenv("KH1_HOST_NATGUMMIVB")); /* 2026-11-12: 0 parsed, 2 checked */
         if (getenv("KH1_HOST_UPKMASK")) kh1_vu1_upkmask = atoi(getenv("KH1_HOST_UPKMASK")); /* 2026-11-09: 0 masked unpacks as before */
         if (getenv("KH1_HOST_NATP11")) kh1_vu1_draw_p11 = atoi(getenv("KH1_HOST_NATP11")); /* 2026-10-31: 0 P11 on the VU */
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
@@ -1350,6 +1400,9 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_NATP1")) kh1_vu1_draw_p1 = atoi(getenv("KH1_HOST_NATP1")); /* 0.0.38: 0 P1 on the VU */
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
+        if (getenv("KH1_HOST_NATP23FAR")) kh1_vu1_nd23_far = atoi(getenv("KH1_HOST_NATP23FAR")); /* 2026-11-12 */
+        if (getenv("KH1_HOST_NATP23EYE")) kh1_vu1_nd23_eye = atoi(getenv("KH1_HOST_NATP23EYE")) ? 1 : 0; /* 2026-11-13 */
+        if (getenv("KH1_HOST_NATVB13B5")) kh1_vu1_natvb13b5 = atoi(getenv("KH1_HOST_NATVB13B5")); /* 2026-11-12 */
         if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
@@ -1411,6 +1464,7 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
+        if (getenv("KH1_HOST_DRAWSTAT")) kh1_cmd_drawstat = atoi(getenv("KH1_HOST_DRAWSTAT")); /* 2026-11-12: drawstat.c */
         if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
         if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
             kh1_natjc_bytes = 4u << 20;
@@ -1498,7 +1552,7 @@ int main(int argc, char **argv) {
             }
         }
         if (getenv("KH1_HOST_GSQ") && atoi(getenv("KH1_HOST_GSQ")) && /* a power of two > 1: the ring's bytes */
-            (host_gsworker0() && kh1_gpuq_on ? kh1_gsq_start_gq : kh1_gsq_start)(
+            (host_gsworker0() && kh1_gpuq_on ? kh1_gsq_start_gq : host_gsinline() ? kh1_gsq_start_inline : kh1_gsq_start)(
                 atoi(getenv("KH1_HOST_GSQ")) > 1 ? (u32)atoi(getenv("KH1_HOST_GSQ")) : 4u << 20))
             printf("kh1-host: KH1_HOST_GSQ: no worker thread\n");
         else if (kh1_gsq_on) { /* 2026-11-01: KH1_HOST_NATREF=0 copies native payloads (the Vita's natref=) */

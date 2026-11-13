@@ -47,6 +47,11 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
 /* 0.0.27: a P0 payload's F word (header qword 1, x) when each vertex carries its own F (P2 / P3, vu1_draw.h nd_23):
  * the vertex's q word holds F (0-255) and q is 1 (natdraw.c put0) */
 #define KH1_NAT_FOGV 0x100u
+/* 2026-11-12 (natp23far, vu1_draw.h): in such a vertex's F word (above its 8 bits), the program's Z for it is negative
+ * (past the far plane), which the GS clamps to its format's largest; natdraw.c put0 sets KH1_NAT_MI_TOP in its mi, and
+ * the vertex shader puts its z at that largest depth (shadergen.c: w x (1 - 2^-24), Z24's) */
+#define KH1_NAT_FTOP 0x100u
+#define KH1_NAT_MI_TOP 0x40u
 
 /* 2026-11-01: GPU skinning (docs/native-renderer.md "P13's two-bone vertices on the GPU", config natskin): a record
  * whose word 3 has KH1_NAT_SKIN (P13's, with natskin on) has 3 qwords a vertex: (x1, y1, z1, mi1 | mi2 << 16),
@@ -68,7 +73,10 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
  * form: 0 KH1GpuVert, 1 KH1GpuVertSk (two bones), 2 KH1GpuVertSk4 (four), drawn with that kind (cmdbuf.h
  * kh1_cmd_native_vbs) */
 #define KH1_NAT_VB_SK_SHIFT 18
-#define KH1_NAT_VB_SK(w3) ((w3) >> KH1_NAT_VB_SK_SHIFT & 3u)
+/* 2026-11-12: and form 5, KH1GpuVertSk5 (five bones): the form's third bit is word 3's bit 21 (bit 20 is KH1_NAT_VCOL) */
+#define KH1_NAT_VB_SK(w3) (((w3) >> KH1_NAT_VB_SK_SHIFT & 3u) | ((w3) >> (KH1_NAT_VB_SK_SHIFT + 1) & 4u))
+#define KH1_NAT_VB_SKW(fm) (((fm) & 3u) << KH1_NAT_VB_SK_SHIFT | ((fm) & 4u) << (KH1_NAT_VB_SK_SHIFT + 1))
+#define KH1_NAT_SK5 5u
 /* 0.0.34 (P12, renderer B's lit program: vu1_draw.h nd_12): a P18-format record whose word 3 has KH1_NAT_VCOL carries
  * each vertex's own colour in its second qword's word 3 (the lit colour the program computes, RGBA bytes as FTOI0
  * leaves them), drawn in place of the header's colour (natdraw.c kh1_nat_tris_at) */
@@ -173,25 +181,31 @@ u32 kh1_natvb_qw(const KH1NatVb *e);
  * P13 run whose vertices have at most 4 bones keeps, for each strip vertex, every bone's pre-weighted position (w its
  * weight; a lone bone of weight w != 1 divided by it, w 1, as nd_13 hands it over) and matrix index, in a KH1GpuVertSk
  * (form 1: the run's vertices have at most 2 bones) or a KH1GpuVertSk4 (form 2), and the vertex shader sums the bones
- * (vertex.h KH1_VERT_SKIN / KH1_VERT_SKIN4).  So a hit hands over the stubs and the run's matrices, as P18's: no bone is
+ * (vertex.h KH1_VERT_SKIN / KH1_VERT_SKIN4).  2026-11-12 (config natvb13b5): a run with a vertex of 5 bones (the
+ * Destiny Islands beach's models: 5 distinct matrices, none negligible) in a KH1GpuVertSk5, form KH1_NAT_SK5 (5, the
+ * draw kind cmdbuf.h's skin; 3 and 4 are P12's lit and P2 / P3's map entries), vertex.h KH1_VERT_SKIN5.  So a hit hands over the stubs and the run's matrices, as P18's: no bone is
  * summed on the CPU.  The vertices start at a multiple of their size from kh1_natvb_mem, so joined draws index them.
  *
  * The parse gives the bones in its "all bones" payload (vu1_draw.h nd13_core's skin 4): P18's header, records of a
- * qword (the GIF tag's low words, the vertex count, the parity) and 5 qwords a vertex: (s, t, q, the bones' matrix
- * indices a byte each, 0xFF unused), then the 4 bones' (x, y, z, w) (0 unused) */
-#define KH1_NAT_ALLB_VQ 5
+ * qword (the GIF tag's low words, the vertex count, the parity) and 6 qwords a vertex: (s, t, q, the bones' matrix
+ * indices 6 bits each from bit 0, 0x3F unused: KH1_NAT_ALLB_MI), then the 5 bones' (x, y, z, w) (0 unused).  (2026-11-12:
+ * was 5 qwords, 4 bones, a byte each) */
+#define KH1_NAT_ALLB_VQ 6
+#define KH1_NAT_ALLB_BONES 5
+#define KH1_NAT_ALLB_MI(w3, b) ((w3) >> (b) * 6 & 0x3Fu)
+#define KH1_NAT_ALLB_NONE 0x3Fu
 /* 1 when this run (its key as kh1_natvb_find's, the hash skipping the qwords skip lists, 7 after each) is seen the second
  * time running with the same words, so an entry is to be made now (kh1_natvb_learn13sk); 0 the first time */
 int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const s16 *skip, u32 nskip);
 /* the entry made from the run's "all bones" payload (all; pay: its normal payload's header for the colour, F and flags,
- * nrec / nmat) in form 1 or 2, msrc / skip / x13 as kh1_natvb_learn13's */
+ * nrec / nmat) in form 1, 2 or KH1_NAT_SK5, msrc / skip / x13 as kh1_natvb_learn13's */
 void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, const s16 *msrc, const s16 *skip, u32 nskip,
                          const s32 *x13, u32 form);
-/* the entry's vertex form (0 KH1GpuVert, 1, 2) */
+/* the entry's vertex form (0 KH1GpuVert, 1, 2, KH1_NAT_SK5) */
 u32 kh1_natvb_sk(const KH1NatVb *e);
 /* check mode: 1 when the entry's vertices and triangles are those of the "all bones" payload all */
 int kh1_natvb_check13sk(const KH1NatVb *e, const u32 *all);
-extern u32 kh1_natvb_sk_made[3]; /* entries made by form */
+extern u32 kh1_natvb_sk_made[6]; /* entries made by form */
 /* check mode: 1 when the entry's triangles, expanded, are kh1_nat_tris's of the payload pay (lin or'd in) */
 int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin);
 /* 2026-11-06 (docs/native-plan.md "Renderer A's map batches cached"; config natvbmap=, host KH1_HOST_NATVBMAP): P0 / P4
@@ -285,6 +299,58 @@ const f32 *kh1_natvb3_box_of(const KH1NatVb *e);
 int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], const u8 *fl);
 /* kh1_nat_fold for a KH1_NAT_MAP_PROG payload: the first matrix folded, the rest (fog, scroll) copied */
 void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
+/* 2026-11-12 (docs/native-renderer.md "The Gummi batches on the GPU"; config natgummivb=, host KH1_HOST_NATGUMMIVB): the
+ * Gummi programs' batches (C0 / C1 / C3, vu1_draw.h nd_gum) cached in the same arena, their lighting done by the vertex
+ * shader (vertex.h KH1_VERT_LIT, as natvb12's).  An entry keeps each payload vertex nd_gum hands over (position, ST, q,
+ * flag word) with its normal (the batch's, as nd_gum reads it) and its colour block's index (pad[1]), the culled and the
+ * double-sided triangles of each record as natvb0's stubs keep them (kh1_nat_tris0's two lists, culled first), and the
+ * batch's order of payloads and texture kicks.  A hit's payloads are program KH1_NAT_GUM_PROG: the stubs, then 2 + ncb
+ * matrices: u_m[0 .. 3] vf01-04 (folded, as P0's matrix), u_m[4 .. 7] the light rows (row k: vf05[k], vf06[k],
+ * vf07[k], 0), u_m[8 + 4 b ..] colour block b (row k < 3: the multiplier's k-th lane times vf09-12's k-th row, the last
+ * times max(vf08.w, 0); row 3: 0, 0, 0, vf12.w times the multiplier's w).  Every vertex's matrix index is 0 (KH1_NAT_LIN
+ * or'd in, as P0's).  kh1_nat_fold_map folds the first matrix only.  Key: the masked V3-32 unpack's EE words (the
+ * batch's positions, normals and ST: the model's prebuilt chain), its length and the program; a hit's batch must hash
+ * as the entry's over its header and leading qwords, that unpack and its command list (VU memory) */
+#define KH1_NAT_GUM_PROG 100
+#define KH1_GUM_BLKS 30 /* colour blocks an entry has at most (u_m's 32 matrices) */
+extern int kh1_natvbgum;
+/* hits, entries made, batches not cacheable (a UV scroll slot, an index outside the hashed qwords, a negative
+ * multiplier, too big), parsed for this frame's lights (a light row's w or vf08.xyz not 0, a negative colour), stale
+ * entries, check mode's compares / differences / colour channels one level off */
+extern u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, kh1_natvbgum_stale,
+    kh1_natvbgum_chk, kh1_natvbgum_bad, kh1_natvbgum_off1;
+/* the not cacheable ones by why: a UV scroll slot, no key (the masked unpack's words gathered first, or not this batch's),
+ * an index outside the hashed qwords or a negative multiplier, more multipliers than colour blocks, too many vertices,
+ * records or items, a record's triangle list too long */
+extern u32 kh1_natvbgum_notw[6];
+/* what nd_gum's parse of a batch gave, for an entry: v per payload vertex (x, y, z, flag word, s, t, q, the normal's index
+ * | the colour block's << 16); rec per record (the GIF tag's two words as handed over, the vertex count, its first
+ * vertex); item per payload or kick in order (bit 31: kick k, its two qwords kq[2k], kq[2k + 1]; else a payload of
+ * that many records, the next ones); nrm the batch's normals as read (fin), blk per colour block (C0 / C3: the
+ * multiplier's qword offset in the batch; C1: the material) */
+typedef struct {
+    u32 kind, nv, nrec, nitem, ncb, nnorm;
+    const u32 (*v)[8];
+    const u32 (*rec)[4];
+    const u32 *item;
+    const u32 (*kq)[4];
+    const u32 (*nrm)[4];
+    const u32 *blk;
+} KH1GumLearn;
+/* the entry of a batch (src / lim: the masked unpack's words, kind 0 / 1 / 3) whose hash is h, or 0; an entry under the
+ * key whose hash differs is dropped (stale) */
+KH1NatVb *kh1_natvbgum_find(const u32 *src, u32 lim, u32 kind, const u32 *h);
+/* after a miss (seen twice first, as natvb's): an entry from the parse */
+void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn *l);
+/* the entry's shape: colour blocks (blk: their sources), items (item, kicks' qwords kq), records */
+u32 kh1_natvbgum_shape(const KH1NatVb *e, const u32 **blk, const u32 **item, const u32 (**kq)[4]);
+/* item i's payload (its records r0 .. r0 + n - 1) into ob with the hit's matrices (nmat of them, raw words): its qwords */
+u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*mats)[4], u32 nmat);
+/* check mode: the entry's records r0 .. r0 + n - 1 expanded against a parsed P0 payload's records (pay: its records,
+ * nrec), the colours from the shader's arithmetic with mats against each vertex's RGBA; 0 when they differ (beyond one
+ * colour level), the channels one level off added to *off1 */
+int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nrec, const u32 (*mats)[4], u32 *off1);
+
 /* 0.0.54 (natdraw.c vb_mirror; config natvbixm=): a cached copy of the arena's index bytes at the same offsets (0 when
  * off or not had), which the GPU thread's joins read instead of natvb's uncached memory */
 extern int kh1_natvb_mirror;

@@ -105,6 +105,8 @@ fi
 # test builds with gcc -m32, or the plain gcc when that fails)
 python3 -I "$ROOT/tests/host/ps2mc_test.py" > "$W/ps2mc.log" || { cat "$W/ps2mc.log"; exit 1; }
 tail -n 1 "$W/ps2mc.log"
+# elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
+python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
 if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/dmawalk_test" \
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
@@ -185,7 +187,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
   "$W/vu1p13vb_test" > "$W/vu1p13vb.log" || { cat "$W/vu1p13vb.log"; exit 1; }
-  tail -n 1 "$W/vu1p13vb.log"
+  tail -n 2 "$W/vu1p13vb.log"
   # 0.0.44: the opaque map cells' replay grouped by texture state (natgridsort, host/port/natgrid.c) against the game's order
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/natgrid_test" "$ROOT/tests/host/natgrid_test.c"
@@ -199,7 +201,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p23vb_test" "$ROOT/tests/host/vu1p23vb_test.c" -lm
   "$W/vu1p23vb_test" > "$W/vu1p23vb.log" || { cat "$W/vu1p23vb.log"; exit 1; }
-  tail -n 1 "$W/vu1p23vb.log"
+  tail -n 2 "$W/vu1p23vb.log"
   # 0.0.42: P12's lit cache (natvb12, vu1_draw.h nd_12, natdraw.c) against the CPU's lighting
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p12vb_test" "$ROOT/tests/host/vu1p12vb_test.c" -lm
@@ -275,6 +277,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsfast_arm" "$ROOT/tests/host/gsfast_test.c" "$ROOT/host/null/gsmem.c"
     qemu-arm "$W/gsfast_arm" up > "$W/gsfast_arm.log" || { cat "$W/gsfast_arm.log"; exit 1; }
     tail -n 1 "$W/gsfast_arm.log"
+    # 2026-11-12 (stage 6): P2 / P3 past the far plane (natp23far) and P13's five-bone form (natvb13b5) with NEON
+    for t in vu1p23vb vu1p13vb; do
+      arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+          -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/${t}_arm" "$ROOT/tests/host/${t}_test.c" -lm
+      qemu-arm "$W/${t}_arm" > "$W/${t}_arm.log" || { cat "$W/${t}_arm.log"; exit 1; }
+      tail -n 2 "$W/${t}_arm.log"
+    done
   fi
   # 2026-11-09: the VU0 packet builders' translator (tools/host/vu0r_translate.py) on its hand-written fixture
   python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/fixture_tr.c" --func func_00100000 \
@@ -308,6 +317,49 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/vu0r_ops_fast.c" "$ROOT/host/port/vu0.c" -lm
   "$W/vu0r_ops_test" > "$W/vu0r_ops.log" || { cat "$W/vu0r_ops.log"; exit 1; }
   tail -n 1 "$W/vu0r_ops.log"
+  # 2026-11-13 (busy-profile): the translated builders' flagged FMACs' flags from the NEON result (vu0r_ops.h
+  # vn_flags, config vu0rflags=) against the stored-and-compared form, and their runs of vclipw judged at once
+  # (vu_clipw2-4, config vu0rclip=) against one after another, on ARM with the Vita's flush-to-zero; five
+  # deliberate faults caught.  (vu0r_native_test's ARM run above compares the whole translations with it on.)
+  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    FLAGSCC="-std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port"
+    arm-linux-gnueabihf-gcc $FLAGSCC -o "$W/vu0r_flags_arm" "$ROOT/tests/host/vu0r_flags_test.c" -lm
+    qemu-arm "$W/vu0r_flags_arm" 400000 > "$W/vu0r_flags.log" || { cat "$W/vu0r_flags.log"; exit 1; }
+    tail -n 1 "$W/vu0r_flags.log"
+    for k in 1 2 3; do
+      arm-linux-gnueabihf-gcc $FLAGSCC -DKH1_VU0R_FLAGS_BREAK=$k -o "$W/vu0r_flags_b" "$ROOT/tests/host/vu0r_flags_test.c" -lm
+      if qemu-arm "$W/vu0r_flags_b" 100000 > /dev/null; then echo "vu0r_flags_test (ARM): break $k not caught"; exit 1; fi
+    done
+    for k in 1 2; do
+      arm-linux-gnueabihf-gcc $FLAGSCC -DKH1_VU0R_CLIP_BREAK=$k -o "$W/vu0r_flags_b" "$ROOT/tests/host/vu0r_flags_test.c" -lm
+      if qemu-arm "$W/vu0r_flags_b" 100000 > /dev/null; then echo "vu0r_flags_test (ARM): clip break $k not caught"; exit 1; fi
+    done
+  fi
+  # 2026-11-13 (busy-profile): the VU0 macro ops inlined into the ppp files (host/include/platform/vu0inl.h, config
+  # vu0inl=) against vu0.c's functions, bit for bit: random ops, and the 205 calls of kemdl / keshpdtt with their
+  # constant arguments (taken from the sources here); four deliberate faults caught; on ARM under qemu-arm too
+  grep -ohE 'PlatVu0(Fmac|Move|Ftoi|Itof|Div)\([A-Z0-9_, -]+\);' "$ROOT/src/ppp/kemdl.nostrict.c" \
+      "$ROOT/src/ppp/keshpdtt.nostrict.c" | sed -E 's/^(.*);$/BOTH(\1);/' > "$W/vu0inl_calls.inc"
+  [ "$(wc -l < "$W/vu0inl_calls.inc")" -ge 200 ] || { echo "vu0inl_test: the ppp files' calls not found"; exit 1; }
+  VU0INL="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -I$ROOT/include -I$ROOT/host/include -I$W"
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -O2 $VU0INL -o "$W/vu0inl_test" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+  "$W/vu0inl_test" 20000 > "$W/vu0inl.log" || { cat "$W/vu0inl.log"; exit 1; }
+  tail -n 1 "$W/vu0inl.log"
+  for k in 1 2 3 4; do
+    gcc -m32 -malign-double -msse2 -mfpmath=sse -O2 $VU0INL -DKH1_VU0INL_BREAK=$k -o "$W/vu0inl_b" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+    if "$W/vu0inl_b" 5000 > /dev/null; then echo "vu0inl_test: break $k not caught"; exit 1; fi
+  done
+  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0INL -o "$W/vu0inl_arm" \
+        "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+    qemu-arm "$W/vu0inl_arm" 20000 > "$W/vu0inl_arm.log" || { cat "$W/vu0inl_arm.log"; exit 1; }
+    tail -n 1 "$W/vu0inl_arm.log"
+    for k in 1 2 3 4; do
+      arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0INL -DKH1_VU0INL_BREAK=$k \
+          -o "$W/vu0inl_arm_b" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+      if qemu-arm "$W/vu0inl_arm_b" 5000 > /dev/null; then echo "vu0inl_test (ARM): break $k not caught"; exit 1; fi
+    done
+  fi
   # the GS register file it feeds (host/null/gsregs.c, session 79)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsregs_test" \
       "$ROOT/tests/host/gsregs_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
@@ -422,7 +474,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
       "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
       "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
-      "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+      "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
       "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   "$W/batch_test" > "$W/batch.log" || { cat "$W/batch.log"; exit 1; }
   tail -n 1 "$W/batch.log"
@@ -438,7 +490,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
       "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
       "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
-      "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+      "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
       "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   "$W/cmdbuf_test" > "$W/cmdbuf.log" || { grep -v '^kh1-host:' "$W/cmdbuf.log"; exit 1; }
   tail -n 1 "$W/cmdbuf.log"
@@ -461,7 +513,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
         "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
         "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
-        "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+        "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
         "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
     "$W/primbulk_test_$b" > "$W/primbulk_$b.log" || { grep -v '^kh1-host:' "$W/primbulk_$b.log"; exit 1; }
   done

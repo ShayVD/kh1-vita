@@ -332,12 +332,67 @@ static void clears(const KH1CmdRec *r, KH1CmdPass *p) {
 
 /* 2026-11-07: a native draw's vertex size by its kind (KH1Cmd.skin): KH1GpuVert, KH1GpuVertSk, KH1GpuVertSk4 */
 static u32 sk_stride(u32 skin) {
-    return skin == 4   ? (u32)sizeof(KH1GpuVert) /* (0.0.45: natvb3's map entries) */
+    return skin == 5   ? (u32)sizeof(KH1GpuVertSk5) /* (2026-11-12: natvb13's five-bone entries) */
+           : skin == 4 ? (u32)sizeof(KH1GpuVert) /* (0.0.45: natvb3's map entries) */
            : skin == 3 ? (u32)sizeof(KH1GpuVertLit) /* (0.0.42: natvb12's lit entries) */
            : skin == 2 ? (u32)sizeof(KH1GpuVertSk4)
            : skin      ? (u32)sizeof(KH1GpuVertSk)
                        : (u32)sizeof(KH1GpuVert);
 }
+/* 2026-11-12 (docs/native-plan.md "Stage 1 again: fewer, bigger draws"; config xjoin=, host KH1_HOST_XJOIN): a GS path
+ * primitive whose batch opened only because transfers came between (an upload or copy in GS memory only, a CLUT load, a
+ * texture decode: batch.h's break) goes on in the open draw command when it would make the same command: the same batch
+ * key, texture entry, palette slot and u stretch, no target sampled, the open command still the last to take vertices
+ * (the ring's head right after them), no column group held, the pass not split.  The commands between then come after
+ * the draw on the GPU: none of them writes a target or reads one (a CLUT read back), and none fills the texture entry or
+ * palette slot the draw reads (the caches never refill what a draw of the frame uses).  The same triangles with the same
+ * state in the same order, so the same picture.  xjoin=0: a command each time, as before.  Counted: primitives joined
+ * so, and for how many the rule was asked and said no */
+int kh1_cmd_xjoin = 1;
+u32 kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no;
+static int xj_native; /* native() is adding its run (never joined this way) */
+static int xjoin_ok(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d) {
+    const KH1Cmd *c;
+    u32 i;
+    u8 wtex;
+    f32 sk;
+    if (!kh1_cmd_xjoin || xj_native || r->cur < 0 || r->dropped || r->split || r->held >= 0 || r->in_xi || r->in_xj ||
+        (u32)r->cur + 1 >= r->ncmd)
+        return 0;
+    c = &r->cmd[r->cur];
+    if (c->kind != KH1_CMD_DRAW || c->lost || c->nmat || c->xv || c->xi32 || c->samples || !c->nv || !c->hasv ||
+        c->pass + 1 != r->npass || k->setup || memcmp(k, &c->k, sizeof *k))
+        goto no;
+    if (d->pipe[0].shader.tex ? c->tslot != r->tslot || (d->pipe[0].shader.tex >= KH1_TEXFMT_P8 && c->pslot != r->pslot)
+                              : c->tslot != -1) /* (a palette only matters to an indexed texture: gxmrec.c) */
+        goto no;
+    if (r->vring.head != (c->v0 + c->nv) * (u32)sizeof(KH1GpuVert)) goto no;
+    if (sampled(r, d, &wtex)) goto no;
+    sk = r->ustr > 0 && d->pipe[0].shader.tex ? 8192.0f / (f32)r->ustr : 0.0f;
+    if (sk != c->sk) goto no;
+    for (i = (u32)r->cur + 1; i < r->ncmd; i++) {
+        const KH1Cmd *x = &r->cmd[i];
+        switch (x->kind) {
+        case KH1_CMD_TEXTURE:
+            if (c->tslot >= 0 && x->x.slot == c->tslot) goto no;
+            break;
+        case KH1_CMD_CLUT:
+            if (x->x.src || (x->x.fill && c->pslot >= 0 && x->x.slot == c->pslot)) goto no;
+            break;
+        case KH1_CMD_UPLOAD:
+        case KH1_CMD_COPY:
+            if (x->x.src || x->x.dst) goto no;
+            break;
+        default:
+            goto no;
+        }
+    }
+    return 1;
+no:
+    kh1_cmd_xjoin_no++;
+    return 0;
+}
+
 static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     const KH1DrawState *d = r->in_d;
     const KH1RenderPass *rp = r->in_p;
@@ -355,7 +410,8 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     }
     if (r->open_pending) {
         r->open_pending = 0;
-        new_cmd(r, k, d, rp);
+        if (src == KH1_BEV_NEW && xjoin_ok(r, k, d)) kh1_cmd_xjoin_hits++;
+        else new_cmd(r, k, d, rp);
     }
     if (r->cur < 0 || r->dropped) return;
     c = &r->cmd[r->cur];
@@ -438,7 +494,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             f32 kk = c->sk;
             for (i = 0; i < n; i++) { /* (s is at 16 in a skinned vertex, 12 in KH1GpuVert) */
                 u8 *o = at + i * vs;
-                f32 *sp = (f32 *)(void *)(o + (r->in_skin == 0 || r->in_skin >= 3 ? 12 : 16)); /* (KH1GpuVertLit, map: 12) */
+                f32 *sp = (f32 *)(void *)(o + (r->in_skin == 0 || r->in_skin == 3 || r->in_skin == 4 ? 12 : 16)); /* (KH1GpuVertLit, map: 12) */
                 memcpy(o, (const u8 *)v + r->in_xi[i] * vs, vs);
                 *sp *= kk;
             }
@@ -1068,7 +1124,7 @@ int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
 int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
                        const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
     int drawn;
-    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 4) return 0;
+    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 5) return 0; /* (2026-11-12: 5, the five-bone entries) */
     if (kh1_cmd_natvbcheck && (!skin || skin == 4)) vb_check((const KH1GpuVert *)xv, xi, n, nmat, home, r);
     if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
     r->in_xi = xi;
@@ -1834,7 +1890,10 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     r->in_v = v;
     r->in_n = n;
     r->in_skin = skin;
-    if (!kh1_batch_prim_sig(&r->b, d, p, n, 0) || r->cur < 0 || r->dropped) { /* a state that draws nothing, or no room */
+    xj_native = 1;
+    i = (u32)kh1_batch_prim_sig(&r->b, d, p, n, 0);
+    xj_native = 0;
+    if (!i || r->cur < 0 || r->dropped) { /* a state that draws nothing, or no room */
         r->in_skin = 0;
         kh1_batch_break(&r->b);
         CMD_MARK(5);
@@ -2213,6 +2272,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
     kh1_batch_frame(&r->b); /* a repeat cut short is replayed first */
     r->held = -1;
     if (kh1_cmd_hoist) hoist(r);
+    kh1_cmd_drawstats(r); /* (2026-11-12: drawstat.c, opt-in) */
     for (i = 0; i < KH1_CMD_TARGETS; i++) w[i] = -1;
     dw[0] = dw[1] = dw[2] = -1;
     memset(xw, 0, sizeof xw);

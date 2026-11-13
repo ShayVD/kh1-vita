@@ -46,6 +46,8 @@ void PlatVu0RotRows(f32 (*out)[4], const f32 *rot) {
 
 /* The VU0 register file (vu.h, tools/host/vu2c.py). */
 PlatVu0Regs PlatVu0 = {{{0.0f, 0.0f, 0.0f, 1.0f}}};
+/* 2026-11-13 (busy-profile): host/include/platform/vu0inl.h's inline forms of the ops below (config vu0inl=, host KH1_HOST_VU0INL) */
+int kh1_vu0_inl = 1;
 
 static void vu0_set(int d, int mask, const f32 *r) {
     u32 mac = 0, st = 0;
