@@ -4065,6 +4065,116 @@ the user's 0.3.0 put back after each series.
 3. nd_23's z-plane rule (dma-walk's "For ggdrn"), and natgrid's clock reads, unchanged.
 
 
+### Stage 6 finished: P2 / P3 past the far plane drawn natively, P13's five-bone GPU form (2026-11-13, `feat/stage6-ggdrn`, VPK 0.4.21; config.txt `natp23far=`, `natvb13b5=`, host `KH1_HOST_NATP23FAR`, `KH1_HOST_NATVB13B5`)
+
+Items 1 and 3 above are now done. Both are on by default, and both have an off switch. Item 2, the hit path, is
+renderer work that remains for a later stage. This stage changes ggdrn's maths in vu1_draw.h, natdraw.c and shadergen.c.
+Each change is described below with its reason.
+
+**1. P2 / P3's far plane (`natp23far=1`).** Before this change, `nd_23_build` handed a whole batch back to the VU1
+program when one vertex had `cz > cw`: a vertex past the far plane (`why = 1`). P3 itself never clips that plane. Its
+only clip test is `fcand vi01, 0x020820`, the three -z flags (z < -|w|), which is the near plane. Its Z output is
+`FTOI4(S_z·c / S_w·c)`. The screen matrix's z row is (0, 0, -2^23, 2^23) and its w row is (0, 0, 0, 1); `natp23diag`
+on the host and in Vita3K logs both. So GS Z = 2^23·(w - z)/w is proportional to (w - z)/w, and a vertex past the far
+plane (z > w) gets a negative Z. The GS takes that value as unsigned and clamps it to its format's largest Z (depth.c
+`kh1_depth_clamp`). Such a vertex is drawn at the far end of the depth range; it is not cut.
+
+The native path now does the same:
+- vu1_draw.h `z23_top` evaluates the program's own sum, `((sz·c)/w)·16 <= -1`: the vertex whose FTOI4 result is
+  negative.
+- `z23_put` marks such a vertex with `KH1_NAT_FTOP` (0x100 in the F word, above the 8-bit fog).
+- natdraw.c `put0` moves the mark into bit 6 of the vertex's `mi` byte (`KH1_NAT_MI_TOP`). Bit 7 is already the
+  record's "native" flag.
+- shadergen.c's native non-skinned variants test that bit, remove it, and set `z = w × 0.99999994` (1 - 2^-24). After
+  the divide and the depth range, that is the depth buffer's largest value.
+
+With `natp23far=0`, the batch is handed back as before. A batch with a vertex behind the eye (`cw < 0`) is still
+handed back with the switch on. ggdrn kept that rule on purpose: the program's CLIPW uses |w|, and a native draw
+would need w-sign clipping that the GPU does differently.
+
+**What the beach shows: the far plane is not why P2 / P3 go back.** The counters (`natp23far=` line, host and Vita)
+split the hand-backs:
+
+| route | P3 batches handed back (z planes) | drawn now with a vertex past the far plane |
+|---|---|---|
+| host, room 0 still view, 4,410 frames | 11,071 | 0 |
+| Vita3K, room 0 still view, a 2 s window | 816-960 | 0 |
+| host and Vita3K, the beach (`goto=1,3,10`) | all behind the eye | 0 |
+
+On these routes every hand-back is a vertex behind the eye. The change is exact and tested, but it has nothing to do
+on the beach, and the frame times there do not move. Rooms with long sight lines (Traverse Town's districts, Hollow
+Bastion) are the places to check. The behind-the-eye rule is the larger remaining item; see below.
+
+**2. P13's five-bone form (`natvb13b5=1`).** The 0.3.11 counters showed that every P13 run on the beach that natvb13=2
+declined had 5 bones, with 5 distinct matrices and a fifth weight that is not negligible. Form 5 (cmd skin kind 5)
+caches those runs and skins them on the GPU:
+- vu1_draw.h `nd13_core`: the all-bones walk accepts `nb <= KH1_NAT_ALLB_BONES` (5). `KH1_NAT_ALLB_VQ` is 6 qwords.
+  The matrix indices are five 6-bit fields in qword 0's w (`KH1_NAT_ALLB_MI`, 0x3F = no bone); before, they were four
+  bytes. Unused bones are zero-filled up to 5. `nd13_clip_check` reads the new layout. `nd13_learn` allows `maxb` 5
+  when `natvb13b5` is set, and picks `KH1_NAT_SK5` for those runs.
+- natdraw.c: `put_sk_all` writes form 5 (`x5..w5`, `mi5`), and `sk_size(5)`. `learn13sk` takes forms 1, 2 and 5,
+  checks each form's unused bones, and writes the form in the stub's word 3 (`KH1_NAT_VB_SKW`: bits 18-19 as before,
+  and a third bit at 21).
+- vertex.h: `KH1GpuVertSk5` is form 2's 88-byte layout with `mi4, mi5` in its padding and `pos5` at 88, 104 bytes in
+  all. The variants `KH1_VERT_SKIN5` are 42..48 (`KH1_VERT_VARIANTS` 49). `KH1_VTX_ATTRS` goes from 11 to 12: `mi45` is
+  a float2 at TEXCOORD8 and `pos5` is at TEXCOORD3, the one free input semantic.
+- shadergen.c: the bone loop runs to 4 extra bones (`mi45.x`, `mi45.y`); the map, scroll and fog ranges exclude
+  skin5. vitagl.c and gxm.c compile and load the skin5 variants separately (`kh1_vita_gxm_sk5_ok`). If those shaders
+  are missing, main.c turns `natvb13b5` off.
+- cmdbuf.c (stage 1's file; its session was told): `sk_stride(5)`, and in `prim()` the S offset for kind 5 (16, as for
+  the other skinned kinds). gxmrec.c maps kind 5 to `KH1_VERT_SKIN5`.
+
+Vita3K, VPK 0.4.21, the beach (`di3_vita.txt` + `goto=1,3,10`), ~104 windows each way:
+
+| | P13 cache hits | of them five-bone | runs parsed for five bones | P13 sampled time, all windows |
+|---|---|---|---|---|
+| `natvb13b5=1` (default) | 1,001,887 | 25,120 | 0 | 6,558 ms |
+| `natvb13b5=0` | 980,300 | 0 | 25,364 | 10,361 ms |
+
+That is 24 form-5 entries, and no five-bone run was parsed again. P13's sampled time dropped by ~37 %. Vita3K's times
+are only indicative, so the Vita's own figure is still to be measured. The pictures at frame ~7,620 look the same.
+
+**Exactness.**
+- tests/host/vu1p23vb_test.c's new `far_test`, over 4,000 random batches with real P3 code: 1,871 batches with a
+  vertex past the far plane were drawn natively (289 of them also clipped at the near plane), and 35,927 vertices were
+  marked. Every marked vertex is one whose program Z is negative. Every unmarked vertex matches the program's position
+  and Z, and the 1,660 batches inside the planes draw the same as before.
+- tests/host/vu1p13vb_test.c adds five-bone and six-bone runs and sweeps `b5` = 1 and 0. With b5=1: 827 runs cacheable,
+  1,654 hits, 332 of them five-bone. With b5=0: 659 cacheable and 0 five-bone hits. Six bones are never cached. The
+  GPU sums match the program's.
+- tests/host/shadergen_test.c checks the Sk5 layout, the mi bits 7 + 6, and a five-bone sum (42 checks).
+- All of these run on x86 and on ARM / NEON under qemu-arm (tests/port_selftest.sh), and agree: 0 differ.
+
+**Host gxmcheck (kh1-host-tc, VITALIKE), each route with every switch on and with `natp23far=0 natvb13b5=0`:**
+- The room 0 still view, natvb3=0, 4,410 frames: 17 / 17 GS digests and 16 / 16 picture hashes identical.
+- The beach (shop_en + `KH1_HOST_GOTO=1,3,10`) to frame 7,000: 28 / 28 GS digests identical; 12 of 14 picture hashes identical.
+  The two that differ (the 3D target at frame 4,999 and the display at 5,999) differ in one pixel each, at the same
+  spot (x 221), by 1 in one channel. With `natvb13b5=1` those 27,468 five-bone hits are summed in the vertex shader;
+  with it off the same runs are summed on the CPU each frame, in another order. A one-ulp position difference moves
+  one pixel's edge coverage. Counters: P13 hits by form 367,082 / 179,560 / five bones 27,468 (off: 0), entries
+  272 / 123 / 24; P2 441 and P3 16,012 batches handed back for the z planes either way, none of them past the far plane.
+
+**Also fixed: `goto=`.** On main, both `goto=W,R,E` and `goto=E@F` parsed every value, so `goto=1,3,10` read as
+entrance 1 and went to room 0. room.c and main.c now leave values with a comma to the W,R,E parser.
+
+**Limits.**
+- `0.99999994` is exact for a 24-bit depth buffer. For a 32-bit one it is one f32 ulp below the largest value.
+- pipes.c's bj join does not take Sk5 draws (`sk > 2`). They are drawn one record at a time.
+- Cached natvb3 hits never take a batch with a far vertex, because those batches are rebuilt each time.
+
+**Vita A/B: not run.** The eboot upload was blocked for this session, and the Vita is on hold after a freeze in
+another session's run. Both switches are config-only. Once the user has installed 0.4.21, the A/B is `natp23far=0
+natvb13b5=0` against the defaults on `beach_vita.txt`, and on `di3_vita.txt` with `goto=1,3,10`.
+
+**Nothing cherry-picked from `origin/feat/NEON_WORKER_GS`.** That branch has the same z-plane rule and the four-bone
+limit, so it had nothing to take for either item.
+
+**What is left after stage 6.**
+1. **P2 / P3's batches with a vertex behind the eye** (`cw < 0`): all of the beach's hand-backs. Drawing them natively
+   needs the program's |w| clip done on the CPU (near-plane clipping per triangle in `z23_clip`, with w < 0 handled the
+   way CLIPW does) or the GPU's own clip with matching results. This is ggdrn's maths.
+2. **The P13 hit path** (item 2 above).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
@@ -4488,6 +4598,100 @@ worker's own ops are ~0.7-1.3 s a window. What is left on it:
 5. **Loose textures that are not targets**: Traverse Town still converts ~1.5 MB a window from GS memory (`kh1-loose:`
    TEX0 `20113600 00000006`, TBP 3600, 256 x 256 CT24, no target over its pages; with or without these switches). Why it
    has no cache slot is the next thing to look at.
+
+### Stage 1 again: fewer, bigger draws (2026-11-12, `feat/stage1-batch`, VPK 0.4.10, config.txt `xjoin=`, `drawstat=`, host `KH1_HOST_XJOIN`, `KH1_HOST_DRAWSTAT`)
+
+**Why.** The user's 0.4.0 Vita run in Destiny Islands (`build/hw/user-run-0.4.0/kh1.log`, the window ending at frame
+11,037, 25 pictures in 2 s): the GPU thread is busy the whole window, 2,011 ms (`recthread=0`: recording 1,080 ms, the
+submit 930 ms), and the GS worker waits 826 ms for it. 17,960 draws a window (~690 a picture, two frame ops a picture),
+16,022 of them native draws from natvb's memory; `gpu ops: draw 311 ms` (17.3 us a draw), and the per-draw state
+(texture, uniforms, programs, regions) and the recording's commands ("the batcher and new commands" 251 ms, "the joins"
+173 ms) scale with the draws too. vitaGL's packed draw already keeps the last vertex program (an MRU), and the port's
+uniform, attribute and texture-mode caches keep most state: what is left a draw is GXM's own work. So the draw count.
+
+**Why draws are not joined: `drawstat` (host/port/drawstat.c, opt-in).** At each frame's end, for each draw command
+after the first of its pass, the first difference from the draw before it: the kind (native or GS path, vertex form,
+cull), the pipelines, the texture binding, the palette alone, sampler, uniforms, scissor; with none, a native draw's
+matrices (its home before the draw before's end), a kept index list, or something else. Then what lies between them
+(uploads, copies, CLUT loads filled / read back / only bound, texture decodes), and a ceiling for sorting: within a
+pass, between barriers (a blended draw, no depth write or test, an upload, a copy, a CLUT read back), each material
+counted once. config `drawstat=1` (a line a watchdog window), host `KH1_HOST_DRAWSTAT=N` (a line every N frames).
+
+Host, main + ggdrn's picks below (kh1-gxmcheck, trace 2, VITALIKE, native, wide), a 50-frame window:
+
+| | draws a frame | kind | pipeline | texture | palette | matrices | other |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Destiny Islands beach, still (`beach_still_vita.txt`, the user's card, ~4,200) | 144 | 1,150 | 961 | 1,900 | 0 | 2,050 | 950 |
+| Traverse Town (`load_en.txt`, save 07 only, ~5,100) | 189 | 650 | 1,075 | 1,475 | 0 | 2,175 | 3,500 |
+
+- **Palette: none.** ggdrn's 0.0.99 result (every CLUT boundary a real palette change) holds in another form: two
+  neighbouring draws never differ in the palette alone; when the palette changes the texture does too.
+- **Other: all GS path draws**, the same material, kept apart only by transfers between them (a CLUT load for another
+  texture and back, a texture decode, an upload into GS memory): 19 a frame on the beach, 70 in Traverse Town (19 of
+  them only CLUT bindings of the same slot). Exactly what `xjoin` below takes.
+- **Matrices**: of the 2,050 on the beach, 650 have identical overlapping matrices (pairs vb_join is not asked about:
+  a chain's part or a kept list's draw), 225 would fit side by side in u_m's 32 matrices if re-homed, 1,175 need more
+  than 32 together. In Traverse Town 1,800 of 2,175 need more than 32. Re-homing alone (a run's vertices' matrix indices
+  rewritten into a copy of its entry) would gain the "fit" ones only (~5 a frame); the rest needs a bigger u_m
+  (shadergen.c, `KH1_NAT_MATS`), which doubles the vertex uniform buffer each native draw reserves. Not done here;
+  measured for the next step (drawstat's `matrices:` part: instances, kept lists, matrices needed 64 / 96 / 128).
+- **Sorting** by material between barriers would give at most 148 -> 126 draws a frame on the beach and 189 -> 177 in Traverse Town (before xjoin):
+  most draws are blended or write no depth (the game's alpha blend even on opaque models), so the painter's order
+  pins them. No sort.
+
+**ggdrn's commits taken** (`origin/feat/NEON_WORKER_GS`, cherry-picked with `-x`, his authorship kept):
+`009bc0f8` Join cached draws with identical matrix overlap (`natvboverlap=`), `91d6b4f7` Classify cached draw boundary
+rejections, `011fcc81` Classify cached draw CLUT boundaries, `62443b9f` Classify kept index-list boundaries,
+`37f619da` Extend compatible natjc kept lists (`natjcext=`). Changed in the merge: main's `KH1Cmd.sk` replaced `wtex` in
+vb_join's checks (wide-fixes), so his three new checks use `c->sk != 0.0f` too; the docs index lines merged. Not taken:
+`b67f725a` Reduce vertex uniform uploads per draw (main's `unirows=` from gpu-submit does it; his own `6970151d` dropped
+his copy for main's), `89055887` the natjc entry capacity (needs his `jcdiag` diagnostics; in the 0.4.0 log natjc is
+full by bytes, 8,187 of 8,192 KiB with 3,607 entries, not by entries), `00a49bfe` primprep (his 0.0.79 Vita result: no
+gain; main's primbulk covers the GS path's bulk). On the host the overlap join takes the beach from 148 to 144 draws a
+frame (matrices 2,225 -> 2,050 a window).
+
+**`xjoin` (cmdbuf.c `xjoin_ok`, default 1; config `xjoin=0`, host `KH1_HOST_XJOIN=0`).** A GS path primitive whose batch
+opened only because transfers came between (batch.h's break: an upload or copy in GS memory, a CLUT load, a texture
+decode) goes on in the open draw command when it would make the same command: the same batch key, texture entry, palette
+slot (an indexed texture's), u stretch; no target sampled; the open command still the last to take vertices (the ring's
+head right after them); no column group held; the pass not split. The commands between then run after the draw on the
+GPU, which is exact because none of them writes a target or reads one (target uploads, copies and CLUT read-backs refuse
+the join) and none fills the texture entry or palette slot the draw reads (the caches never refill what a draw of the
+frame uses; checked anyway). Native draws never join this way (vb_join / natjc / natbjoin keep theirs).
+
+| | draws a frame, off | on | |
+| --- | ---: | ---: | --- |
+| Host, the beach still | 144 | 125 | -13 % |
+| Host, Traverse Town | 189 | 119 | -37 % |
+| Vita3K, the beach still (VPK 0.4.10, the window to 4,410; all new switches off / on) | 122 | 108 | -11 % |
+
+On the Vita's heavy Destiny Islands view the GS path is only ~1,940 of 17,960 draws a window (the rest native), so
+xjoin's share there is smaller than on the host's beach (estimate: ~1,000 draws a window, ~5 %); Traverse Town, with
+more GS path draws, gains more.
+
+**Checks.**
+- cmdbuf_test: 93 checks (3 new: the join across a CLUT binding and another entry's decode; xjoin=0; no join when the
+  open draw's entry is filled between). batch_test and primbulk_test pass.
+- Host GS digests (`gsq digest` state and memory, every 250 frames) identical with xjoin 0 and 1 on the beach to 4,300.
+- Host picture hashes, all new switches on against off (`KH1_HOST_XJOIN=0 KH1_HOST_NATVBOVERLAP=0 KH1_HOST_NATJCEXT=0`):
+  identical. The beach still to 4,400 (a picture every 1,000 frames, then each of 4,396-4,400): 16 hashes, all GS
+  digests; Traverse Town (`load_en.txt`, save 07) to 5,200: 18 hashes, 20 digests; the Dive (`dive_en.txt`) to 11,600:
+  30 hashes, 46 digests (the Dive: 104,099 GS path primitives joined by xjoin).
+- Vita3K (VPK 0.4.10, the beach still, `shot=4400,1,3`): the six dumps byte-identical on and off.
+
+**The Vita (not measured).** The first run (VPK 0.4.10, the beach route, the user's card copy in `mc_sb`) froze at the
+first disc read (the log ends at `PlatCdRead lsn 68448, 26 sectors, frame 1`) and timed out; hw_run put the user's
+files back. As agreed, no retry: the Vita A/B (`xjoin=0` against the default, Destiny Islands room 0 and Traverse Town)
+and `recthread=1` with the new numbers are still to do (`build/sb/hw.sh` in the worktree has both routes). Note the
+eboot upload went through: the Vita has 0.4.10's eboot, not 0.4.0's.
+
+**How much GPU-thread time is left, and gsworker=0.** Without a Vita run, an estimate from 0.4.0's window: ~1,000
+fewer draws of ~52 us of the GPU thread each (the submit's 930 ms over 17,960 draws, plus ~25 us of recording a
+command) is ~60-75 ms of the 2,011 ms, so the GPU thread stays at ~1,940 ms a 2 s window: still the limit, and the GS
+worker still waits for it. `gsworker=0` (the GS work on the GPU thread) cannot pay while that thread is full; it needs
+the GPU thread under ~1,200 ms a window first (stage 7's numbers: the worker's ~1,000 ms would move onto it). What would
+get there: the matrices reason (a 64-matrix u_m with re-homed entries, up to ~30 % of the beach's draws), and the two
+frame ops a picture (item B's note: the second is recorded and submitted whole).
 
 ### Stage 8: sound on the Vita natively
 
@@ -5952,10 +6156,92 @@ compared (Vita3K and the Vita, the shack and the beach) the opaque ground's cell
   camera; the host does not. Probably Vita3K clamping depth where a GPU clips (native-renderer.md, P0's near plane).
   Not checked on the Vita.
 
+### The main ELF's last six functions: the drafts checked against the original (2026-11-12, `feat/elf-drafts`)
+
+6,982 of the main ELF's 6,988 functions byte-match; the six left are near-miss C drafts (decomp `shift/drafts.tsv`).
+What the port does with each, and the evidence, is in `tests/host/elf_drafts_checked.tsv`:
+
+| function | words off | the port runs | evidence |
+|---|---|---|---|
+| func_0010d470 (field text layout) | 179 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_001636d0 (two-bone IK, skeleton update) | 394 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_001c62a0 (camera path load) | 14 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_00200e28 (a 2D window frame packet) | 23 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_00110618 (the camera's six matrices) | 90 | host/port/view.c | tools/host/viewcheck.py (0 over 4 ulp; worst 2) |
+| sceGsDefDispEnv | 4 | PlatGsDefDispEnv, a no-op | not run off the PS2 (host/null/plat_null.c) |
+
+**Why not a byte match.** Every draft's header names what is left, and it is the same family each time: gcc 2.96's
+register allocation and scheduling (global-alloc priority order, a spill it chooses differently, the issue order of
+two loads), not the code's meaning. They have had many passes already (sessions 7 to 144, the permuter on
+func_001c62a0, a statement-order climb on func_00200e28). Another pass might close the 4- and 14-word ones, but for
+the port a match changes nothing: the port compiles the C, not the bytes. So this item proves the C instead.
+
+**The check: `tools/host/draftcheck.py`.** Each draft is compiled with the original compiler and flags (the
+`tools/shift/drafts.py` rule) and linked away from the original. Both run in a small EE interpreter
+(`tools/host/eeinterp.py`: the integer ISA with the EE's 64-bit and 128-bit moves, the three-operand mult, the second
+multiplier pipe, unaligned loads and stores, the FPU with the EE's rules: no NaN or infinity, round toward zero,
+saturation, denormals flushed). They start from the same RAM: the user's ELF loaded at its address, plus generated
+inputs. Callees are not run. Each is modelled as a function of its inputs: a hash of the arguments, and of the bytes
+behind any pointer its spec says it reads, gives the return value and whatever it writes through its output pointers.
+A few small callees the drafts depend on are modelled exactly: the text code reader `func_0010d438`, the `%d`
+formatter `func_0010d388`, strlen, memcpy. The two runs must agree on:
+
+- every call, in order: its target, its arguments (pointers into the stack and strings by content), and the state of
+  all RAM outside the stack at that moment, so a store moved across a call is caught;
+- all RAM outside the stack on return;
+- the callee-saved registers on return.
+
+The generated inputs must also reach every reachable branch direction of the original, or the check fails. The 12
+directions left out are listed in the harness with the reason each cannot be reached: the >= 2^31 half of
+float-to-unsigned conversions, gcc's divide-by-zero traps and switch range checks.
+
+Results with `--cases 1000`, retail and English ELF:
+
+```
+func_00200e28: 1000 cases agree, 11,000 calls compared; 389/389 instructions (no branches)
+func_001c62a0: 1000 cases agree; 287/287 instructions, 8/8 branch directions
+func_0010d470: 1000 cases agree; 926/992 instructions, 78/88 branch directions (10 unreachable)
+func_001636d0: 1000 cases agree, ~44,000 calls compared; 1048/1062 instructions, 74/76 branch directions (2 unreachable)
+(the same four on the English patch's ELF, the drafts built with KH1_EN_TARGET)
+```
+
+**Is the check sensitive?** Five mutants, each a one-token edit of a draft, all fail:
+
+- a constant in func_00200e28's packet (1000 -> 1001): RAM differs at the next call;
+- func_001c62a0's `D_003C5500` store moved after its call: RAM differs at that call;
+- one product in func_001636d0 reassociated, `a * (b * c)`: an argument differs by 1 ulp;
+- func_0010d470's `col == 255` -> `254`: RAM differs at the next call;
+- func_001636d0's `xC & 0xC` -> `& 0x8`: the call sequence differs.
+
+**What it does not cover.** A callee writing memory outside its spec is not modelled. The drafts would see the same
+RAM anyway, unless one keeps a value in a register across the call where the original reads it again; C compilers do
+not do that with memory a callee may reach. The interpreter's floats are deterministic but not bit-exact EE floats
+for every operation, so the floats show agreement between the two runs, not agreement with a real EE. The check covers
+the C as ee-gcc reads it. The port's clang reads the same C, which is the same trust every matched function gets.
+func_0010d470's English side (`KH1_EN`: the space is 8 wide instead of 12) is checked against the English patch's own
+code. Its other paths are the same in both ELFs.
+
+**Running it.** `--build-only` compiles and links the drafts (needs the decomp toolchain: ee-gcc and
+mips-linux-gnu-ld, so run it where decomp's `make` runs). The check itself is plain Python:
+`python3 -I tools/host/draftcheck.py --cases 1000 --en-elf ENGLISH_SLPS_251.98`. `--draft NAME=FILE` checks another C
+file as NAME's draft, which is how the mutants above ran. `make test` runs `tests/host/eeinterp_test.py`, the
+interpreter's own test (no game data).
+
+**On the Vita.** The game code in the VPK does not change: this item adds tools and tests only. `build/VPK/KH-Vita-0.4.60.vpk`
+is built from this branch. Its smoke run (boot to the Destiny Islands, 900 frames) waits for the user to install it:
+`hw_run.sh` uploads the eboot, and AGENTS.md leaves installing to the user. Once it is installed, a config-only run
+(no upload) is enough.
+
+**`make test` in the colima VM.** `eeinterp_test` passes. Two earlier steps fail on main as well, and neither is in
+this change. `ps2mc_test`'s mc_test fails only as a 32-bit binary under qemu-i386 (directory reads); built 64-bit it
+passes all 26 checks. `dmawalk_test` no longer links (`kh1_dma_cur_kind` and `kh1_clocksmp` undefined: the test's
+file list is older than host/null/dmawalk.c). The script stops there, so the steps after it did not run.
+
 ### What is already native and needs no track
 
-- The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
-  with the same caveat as track A's drafts but on paths every run takes.
+- The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
+  from drafts agree with the original in tools/host/draftcheck.py, func_00110618 runs from view.c (viewcheck.py), and
+  sceGsDefDispEnv is not run off the PS2 ("The main ELF's last six functions" above).
 - The sound driver (translated at build time, stage 8) and the SPU2 mix in C and NEON.
 - VU1 programs with no native form yet are covered by stages 2 and 3. P9 and P21, the two the translator left to the
   interpreter, translate since 2026-11-11 and neither runs on VU1 in the port ("VU1: the last programs").

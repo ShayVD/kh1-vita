@@ -47,7 +47,7 @@ u32 kh1_shader_forms(const char ***f, const u32 **uses) {
 
 static const char *names[KH1_SV_COUNT] = { "col", "tc", "fog", "pos", "dst", "u_a", "u_b", "u_r", "u_c", "u_xf", "r0", "r1", "r2",
                                            "r3", "r4", "r5", "r6", "r7", "ocolor", "opos", "ocol", "otc", "ofog", "mi", "mi2", "pos2",
-                                           "mi3", "pos3", "mi4", "pos4", "nrm", "ci", "si" };
+                                           "mi3", "pos3", "mi4", "pos4", "nrm", "ci", "si", "mi45", "pos5" };
 static int scalar_var(u32 i) {
     return i == KH1_SV_FOG || i == KH1_SV_OFOG || i == KH1_SV_MI || i == KH1_SV_MI2 || i == KH1_SV_MI3 || i == KH1_SV_MI4 ||
            i == KH1_SV_CI || i == KH1_SV_SI;
@@ -551,9 +551,10 @@ u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap) {
 
 u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     Gen g;
-    u32 map = index >= KH1_VERT_MAP, nat = index >= KH1_VERT_NAT, lit = index >= KH1_VERT_LIT && !map,
-        skin = index >= KH1_VERT_SKIN && index < KH1_VERT_LIT, skin4 = index >= KH1_VERT_SKIN4 && index < KH1_VERT_LIT, tex,
-        fog, b;
+    u32 skin5 = index >= KH1_VERT_SKIN5, map = index >= KH1_VERT_MAP && !skin5, nat = index >= KH1_VERT_NAT,
+        lit = index >= KH1_VERT_LIT && index < KH1_VERT_MAP, skin = (index >= KH1_VERT_SKIN && index < KH1_VERT_LIT) || skin5,
+        skin4 = (index >= KH1_VERT_SKIN4 && index < KH1_VERT_LIT) || skin5, tex, fog, b,
+        ztop = nat && index < KH1_VERT_SKIN; /* (P0's form: P2 / P3's payloads) */
     const char *col = "col", *fogv = "fog", *tcv = "tc.xy";
     g.buf = buf;
     g.cap = cap;
@@ -562,7 +563,8 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     if (index >= KH1_VERT_VARIANTS) return 0;
     put(&g, "// kh1-decomp vertex shader: ");
     put(&g, kh1_vertkey_str(index));
-    if (map) index -= KH1_VERT_MAP;
+    if (skin5) index -= KH1_VERT_SKIN5;
+    else if (map) index -= KH1_VERT_MAP;
     else if (lit) index -= KH1_VERT_LIT;
     else if (skin4) index -= KH1_VERT_SKIN4;
     else if (skin) index -= KH1_VERT_SKIN;
@@ -578,7 +580,10 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
     if (map) put(&g, "    float si : TEXCOORD4,\n");
     if (lit) put(&g, "    float3 nrm : TEXCOORD4,\n    float ci : TEXCOORD5,\n");
     if (skin) put(&g, "    float mi2 : TEXCOORD4,\n    float4 pos2 : TEXCOORD5,\n");
-    if (skin4)
+    if (skin5) /* 2026-11-12: mi4 and mi5 one float2 (KH1GpuVertSk5's two bytes), pos5 the one TEXCOORD left (3) */
+        put(&g, "    float mi3 : TEXCOORD6,\n    float4 pos3 : TEXCOORD7,\n    float2 mi45 : TEXCOORD8,\n    float4 pos4 : TEXCOORD9,\n"
+                "    float4 pos5 : TEXCOORD3,\n");
+    else if (skin4)
         put(&g, "    float mi3 : TEXCOORD6,\n    float4 pos3 : TEXCOORD7,\n    float mi4 : TEXCOORD8,\n    float4 pos4 : TEXCOORD9,\n");
     if (nat) put(&g, "    uniform float4 u_m[128],\n    out float4 opos : POSITION");
     else put(&g, "    uniform float4 u_xf,\n    out float4 opos : POSITION");
@@ -602,6 +607,10 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
          * the VU's own clipper would at its near and far planes */
         st(&g, "r3.y", F_STEP, "128.0", "r1.x", 0);
         st(&g, "r1.x", F_MAD, "r3.y", "-128.0", "r1.x");
+        if (ztop) { /* 2026-11-12 (natdraw.h KH1_NAT_MI_TOP, natp23far): mi's bit 6, z at the largest depth (r3.w) */
+            st(&g, "r3.w", F_STEP, "64.0", "r1.x", 0);
+            st(&g, "r1.x", F_MAD, "r3.w", "-64.0", "r1.x");
+        }
         st(&g, "r1.x", F_MUL, "r1.x", "4.0", 0);
         st(&g, "r1.y", F_ADD, "r1.x", "1.0", 0);
         st(&g, "r1.z", F_ADD, "r1.x", "2.0", 0);
@@ -613,9 +622,9 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
         /* 2026-11-01 (natdraw.h "GPU skinning"): the second bone's matrix times its pre-weighted position, added: the
          * sum P13 forms before its divide (0 for a one-bone vertex: pos2 is 0); 2026-11-07: the four-bone variants the
          * third's and fourth's too (KH1GpuVertSk4: an unused bone's position 0) */
-        for (b = 0; skin && b < (skin4 ? 3u : 1u); b++) {
-            static const char *mis[3] = { "mi2", "mi3", "mi4" }, *ps[3] = { "pos2", "pos3", "pos4" };
-            st(&g, "r4.x", F_ROUND, mis[b], "255.0", "0.5");
+        for (b = 0; skin && b < (skin5 ? 4u : skin4 ? 3u : 1u); b++) {
+            static const char *mis[4] = { "mi2", "mi3", "mi4", "mi45.y" }, *ps[4] = { "pos2", "pos3", "pos4", "pos5" };
+            st(&g, "r4.x", F_ROUND, skin5 && b == 2 ? "mi45.x" : mis[b], "255.0", "0.5");
             st(&g, "r4.x", F_MUL, "r4.x", "4.0", 0);
             st(&g, "r4.y", F_ADD, "r4.x", "1.0", 0);
             st(&g, "r4.z", F_ADD, "r4.x", "2.0", 0);
@@ -684,7 +693,14 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
         st(&g, "opos.xy", F_MOV, "r2.xy", 0, 0);
         st(&g, "r3.x", F_CLAMP, "r2.z", "0.0", "r2.w");
         st(&g, "r3.z", F_SUB, "r2.z", "r3.x", 0);
-        st(&g, "opos.z", F_MAD, "r3.y", "r3.z", "r3.x");
+        if (ztop) { /* the vertex's z (as below), or with mi's bit 6 w x the largest depth, 1 - 2^-24 (Z24's largest Z,
+                     * depth.h's Z x 2^-24): the Z the GS clamps a negative one to */
+            st(&g, "r3.x", F_MAD, "r3.y", "r3.z", "r3.x");
+            st(&g, "r3.z", F_MUL, "r2.w", "0.99999994", 0);
+            st(&g, "r3.z", F_SUB, "r3.z", "r3.x", 0);
+            st(&g, "opos.z", F_MAD, "r3.w", "r3.z", "r3.x");
+        } else
+            st(&g, "opos.z", F_MAD, "r3.y", "r3.z", "r3.x");
         st(&g, "opos.w", F_MOV, "r2.w", 0, 0);
     } else {
         /* target pixels to clip space (vertex.h): x x 2 / w - 1, y x 2 / h - 1, w 1 */

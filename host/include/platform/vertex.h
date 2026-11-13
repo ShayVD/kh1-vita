@@ -96,8 +96,12 @@ extern u32 kh1_vertex_lifted; /* triangles lifted (the log's zlift= line) */
  * inputs from KH1GpuVert without its F, plus the scroll index (si, pad[1]); F = floor(clamp(A + B / w, 0, 255)) from
  * u_m[4 mi + 4] = (A, B, 0, 0) and the clip w, and ST plus u_m[4 mi + 5 + si].xy (natdraw.h KH1_NAT_MAP_PROG) */
 #define KH1_VERT_MAP 35
-#define KH1_VERT_VARIANTS 42
-#define KH1_VTX_ATTRS 11
+/* 2026-11-12 (natdraw.h "GPU-skinned P13 entries", form 5, config natvb13b5): the five-bone skinned variants,
+ * KH1_VERT_SKIN5 + the index: the four-bone variant's inputs from KH1GpuVertSk5 with mi4 and mi5 as one float2 (mi45)
+ * and the fifth bone's pre-weighted position (pos5), clip = the five bones' u_m[mi_k] x pos_k summed */
+#define KH1_VERT_SKIN5 42
+#define KH1_VERT_VARIANTS 49
+#define KH1_VTX_ATTRS 12
 /* the vertex shader a pipeline's draws use */
 void kh1_vertkey_of(const KH1PipeKey *p, KH1VertKey *out);
 /* the variant's number, 0 .. 6 (0 the set-up's), and its name ("pos", "pos col uv fog", ..., "native pos ...") */
@@ -146,6 +150,21 @@ typedef struct {
     f32 x4, y4, z4, w4;
     u8 mi4, pad[3];
 } KH1GpuVertSk4;
+/* 2026-11-12: the five-bone skinned variants' vertex (KH1_VERT_SKIN5), 104 bytes: KH1GpuVertSk4's first 85 bytes, the
+ * fifth bone's matrix index mi5 in its first pad byte, then the fifth bone's pre-weighted position (an unused bone: its
+ * position 0, its index the first's).  Only natvb's five-bone P13 entries use it (natdraw.c) */
+#define KH1_VTX_SKIN5_STRIDE 104
+typedef struct {
+    f32 x, y, z, w;
+    f32 s, t, q;
+    u8 rgba[4];
+    u8 f, mi, mi2, mi3;
+    f32 x2, y2, z2, w2;
+    f32 x3, y3, z3, w3;
+    f32 x4, y4, z4, w4;
+    u8 mi4, mi5, pad[2];
+    f32 x5, y5, z5, w5;
+} KH1GpuVertSk5;
 /* 0.0.42: the lit variants' vertex (KH1_VERT_LIT), 44 bytes: KH1GpuVert (its rgba unused: the shader lights the vertex),
  * then the normal as P12 reads it.  Only natvb's P12 entries use it (natdraw.c) */
 #define KH1_VTX_LIT_STRIDE 44
@@ -157,7 +176,7 @@ typedef struct {
     f32 nx, ny, nz;
 } KH1GpuVertLit;
 /* 2026-11-07: a variant's vertex stride in bytes (KH1_VTX_STRIDE, KH1_VTX_SKIN_STRIDE, KH1_VTX_SKIN4_STRIDE; 0.0.42:
- * KH1_VTX_LIT_STRIDE) */
+ * KH1_VTX_LIT_STRIDE; 2026-11-12: KH1_VTX_SKIN5_STRIDE) */
 u32 kh1_vertex_stride(u32 index);
 enum { KH1_VFMT_U8N, KH1_VFMT_F32 };
 typedef struct {

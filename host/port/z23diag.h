@@ -16,6 +16,7 @@ int kh1_vu1_z23diag;
 u32 kh1_z23d_n[2], kh1_z23d_eye[2], kh1_z23d_far[2], kh1_z23d_near[2], kh1_z23d_sw[2], kh1_z23d_big[2], kh1_z23d_faronly[2],
     kh1_z23d_v[2], kh1_z23d_farv[2], kh1_z23d_hist[2][6], kh1_z23d_none[2];
 f32 kh1_z23d_cm[4][4], kh1_z23d_fog[2]; /* the last re-tested batch's clip matrix (vf13-16) and P3's fog a, b */
+f32 kh1_z23d_sz[2][4]; /* 2026-11-12 (natp23far): its screen matrix's (vf01-04) z and w rows: the GS's Z = z . c / w . c */
 static void z23_diag(int p3, u32 pc) {
     const u32 *h = mem[top & (DATA_QW - 1)];
     u32 nv = h[0] & 0x7FFF, j, k, i2 = top + 1, eye = 0, far = 0, nr = 0, sw0 = 0, idle = p3 ? 0x83 : 0x51;
@@ -23,7 +24,8 @@ static void z23_diag(int p3, u32 pc) {
     if (pc != 0xd && pc != idle) return;
     if (!nv || nv * 7u + 8 > DATA_QW) return;
     for (k = 0; k < 4; k++) {
-        sw[k] = fin(vf[1 + k][3]);
+        sw[k] = kh1_z23d_sz[1][k] = fin(vf[1 + k][3]);
+        kh1_z23d_sz[0][k] = fin(vf[1 + k][2]);
         for (j = 0; j < 4; j++) cm[k][j] = kh1_z23d_cm[k][j] = fin(vf[13 + k][j]);
     }
     kh1_z23d_fog[0] = fin(vf[p3 ? 30 : 12][3]);
