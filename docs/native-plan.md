@@ -4065,6 +4065,116 @@ the user's 0.3.0 put back after each series.
 3. nd_23's z-plane rule (dma-walk's "For ggdrn"), and natgrid's clock reads, unchanged.
 
 
+### Stage 6 finished: P2 / P3 past the far plane drawn natively, P13's five-bone GPU form (2026-11-13, `feat/stage6-ggdrn`, VPK 0.4.21; config.txt `natp23far=`, `natvb13b5=`, host `KH1_HOST_NATP23FAR`, `KH1_HOST_NATVB13B5`)
+
+Items 1 and 3 above are now done. Both are on by default, and both have an off switch. Item 2, the hit path, is
+renderer work that remains for a later stage. This stage changes ggdrn's maths in vu1_draw.h, natdraw.c and shadergen.c.
+Each change is described below with its reason.
+
+**1. P2 / P3's far plane (`natp23far=1`).** Before this change, `nd_23_build` handed a whole batch back to the VU1
+program when one vertex had `cz > cw`: a vertex past the far plane (`why = 1`). P3 itself never clips that plane. Its
+only clip test is `fcand vi01, 0x020820`, the three -z flags (z < -|w|), which is the near plane. Its Z output is
+`FTOI4(S_z·c / S_w·c)`. The screen matrix's z row is (0, 0, -2^23, 2^23) and its w row is (0, 0, 0, 1); `natp23diag`
+on the host and in Vita3K logs both. So GS Z = 2^23·(w - z)/w is proportional to (w - z)/w, and a vertex past the far
+plane (z > w) gets a negative Z. The GS takes that value as unsigned and clamps it to its format's largest Z (depth.c
+`kh1_depth_clamp`). Such a vertex is drawn at the far end of the depth range; it is not cut.
+
+The native path now does the same:
+- vu1_draw.h `z23_top` evaluates the program's own sum, `((sz·c)/w)·16 <= -1`: the vertex whose FTOI4 result is
+  negative.
+- `z23_put` marks such a vertex with `KH1_NAT_FTOP` (0x100 in the F word, above the 8-bit fog).
+- natdraw.c `put0` moves the mark into bit 6 of the vertex's `mi` byte (`KH1_NAT_MI_TOP`). Bit 7 is already the
+  record's "native" flag.
+- shadergen.c's native non-skinned variants test that bit, remove it, and set `z = w × 0.99999994` (1 - 2^-24). After
+  the divide and the depth range, that is the depth buffer's largest value.
+
+With `natp23far=0`, the batch is handed back as before. A batch with a vertex behind the eye (`cw < 0`) is still
+handed back with the switch on. ggdrn kept that rule on purpose: the program's CLIPW uses |w|, and a native draw
+would need w-sign clipping that the GPU does differently.
+
+**What the beach shows: the far plane is not why P2 / P3 go back.** The counters (`natp23far=` line, host and Vita)
+split the hand-backs:
+
+| route | P3 batches handed back (z planes) | drawn now with a vertex past the far plane |
+|---|---|---|
+| host, room 0 still view, 4,410 frames | 11,071 | 0 |
+| Vita3K, room 0 still view, a 2 s window | 816-960 | 0 |
+| host and Vita3K, the beach (`goto=1,3,10`) | all behind the eye | 0 |
+
+On these routes every hand-back is a vertex behind the eye. The change is exact and tested, but it has nothing to do
+on the beach, and the frame times there do not move. Rooms with long sight lines (Traverse Town's districts, Hollow
+Bastion) are the places to check. The behind-the-eye rule is the larger remaining item; see below.
+
+**2. P13's five-bone form (`natvb13b5=1`).** The 0.3.11 counters showed that every P13 run on the beach that natvb13=2
+declined had 5 bones, with 5 distinct matrices and a fifth weight that is not negligible. Form 5 (cmd skin kind 5)
+caches those runs and skins them on the GPU:
+- vu1_draw.h `nd13_core`: the all-bones walk accepts `nb <= KH1_NAT_ALLB_BONES` (5). `KH1_NAT_ALLB_VQ` is 6 qwords.
+  The matrix indices are five 6-bit fields in qword 0's w (`KH1_NAT_ALLB_MI`, 0x3F = no bone); before, they were four
+  bytes. Unused bones are zero-filled up to 5. `nd13_clip_check` reads the new layout. `nd13_learn` allows `maxb` 5
+  when `natvb13b5` is set, and picks `KH1_NAT_SK5` for those runs.
+- natdraw.c: `put_sk_all` writes form 5 (`x5..w5`, `mi5`), and `sk_size(5)`. `learn13sk` takes forms 1, 2 and 5,
+  checks each form's unused bones, and writes the form in the stub's word 3 (`KH1_NAT_VB_SKW`: bits 18-19 as before,
+  and a third bit at 21).
+- vertex.h: `KH1GpuVertSk5` is form 2's 88-byte layout with `mi4, mi5` in its padding and `pos5` at 88, 104 bytes in
+  all. The variants `KH1_VERT_SKIN5` are 42..48 (`KH1_VERT_VARIANTS` 49). `KH1_VTX_ATTRS` goes from 11 to 12: `mi45` is
+  a float2 at TEXCOORD8 and `pos5` is at TEXCOORD3, the one free input semantic.
+- shadergen.c: the bone loop runs to 4 extra bones (`mi45.x`, `mi45.y`); the map, scroll and fog ranges exclude
+  skin5. vitagl.c and gxm.c compile and load the skin5 variants separately (`kh1_vita_gxm_sk5_ok`). If those shaders
+  are missing, main.c turns `natvb13b5` off.
+- cmdbuf.c (stage 1's file; its session was told): `sk_stride(5)`, and in `prim()` the S offset for kind 5 (16, as for
+  the other skinned kinds). gxmrec.c maps kind 5 to `KH1_VERT_SKIN5`.
+
+Vita3K, VPK 0.4.21, the beach (`di3_vita.txt` + `goto=1,3,10`), ~104 windows each way:
+
+| | P13 cache hits | of them five-bone | runs parsed for five bones | P13 sampled time, all windows |
+|---|---|---|---|---|
+| `natvb13b5=1` (default) | 1,001,887 | 25,120 | 0 | 6,558 ms |
+| `natvb13b5=0` | 980,300 | 0 | 25,364 | 10,361 ms |
+
+That is 24 form-5 entries, and no five-bone run was parsed again. P13's sampled time dropped by ~37 %. Vita3K's times
+are only indicative, so the Vita's own figure is still to be measured. The pictures at frame ~7,620 look the same.
+
+**Exactness.**
+- tests/host/vu1p23vb_test.c's new `far_test`, over 4,000 random batches with real P3 code: 1,871 batches with a
+  vertex past the far plane were drawn natively (289 of them also clipped at the near plane), and 35,927 vertices were
+  marked. Every marked vertex is one whose program Z is negative. Every unmarked vertex matches the program's position
+  and Z, and the 1,660 batches inside the planes draw the same as before.
+- tests/host/vu1p13vb_test.c adds five-bone and six-bone runs and sweeps `b5` = 1 and 0. With b5=1: 827 runs cacheable,
+  1,654 hits, 332 of them five-bone. With b5=0: 659 cacheable and 0 five-bone hits. Six bones are never cached. The
+  GPU sums match the program's.
+- tests/host/shadergen_test.c checks the Sk5 layout, the mi bits 7 + 6, and a five-bone sum (42 checks).
+- All of these run on x86 and on ARM / NEON under qemu-arm (tests/port_selftest.sh), and agree: 0 differ.
+
+**Host gxmcheck (kh1-host-tc, VITALIKE), each route with every switch on and with `natp23far=0 natvb13b5=0`:**
+- The room 0 still view, natvb3=0, 4,410 frames: 17 / 17 GS digests and 16 / 16 picture hashes identical.
+- The beach (shop_en + `KH1_HOST_GOTO=1,3,10`) to frame 7,000: 28 / 28 GS digests identical; 12 of 14 picture hashes identical.
+  The two that differ (the 3D target at frame 4,999 and the display at 5,999) differ in one pixel each, at the same
+  spot (x 221), by 1 in one channel. With `natvb13b5=1` those 27,468 five-bone hits are summed in the vertex shader;
+  with it off the same runs are summed on the CPU each frame, in another order. A one-ulp position difference moves
+  one pixel's edge coverage. Counters: P13 hits by form 367,082 / 179,560 / five bones 27,468 (off: 0), entries
+  272 / 123 / 24; P2 441 and P3 16,012 batches handed back for the z planes either way, none of them past the far plane.
+
+**Also fixed: `goto=`.** On main, both `goto=W,R,E` and `goto=E@F` parsed every value, so `goto=1,3,10` read as
+entrance 1 and went to room 0. room.c and main.c now leave values with a comma to the W,R,E parser.
+
+**Limits.**
+- `0.99999994` is exact for a 24-bit depth buffer. For a 32-bit one it is one f32 ulp below the largest value.
+- pipes.c's bj join does not take Sk5 draws (`sk > 2`). They are drawn one record at a time.
+- Cached natvb3 hits never take a batch with a far vertex, because those batches are rebuilt each time.
+
+**Vita A/B: not run.** The eboot upload was blocked for this session, and the Vita is on hold after a freeze in
+another session's run. Both switches are config-only. Once the user has installed 0.4.21, the A/B is `natp23far=0
+natvb13b5=0` against the defaults on `beach_vita.txt`, and on `di3_vita.txt` with `goto=1,3,10`.
+
+**Nothing cherry-picked from `origin/feat/NEON_WORKER_GS`.** That branch has the same z-plane rule and the four-bone
+limit, so it had nothing to take for either item.
+
+**What is left after stage 6.**
+1. **P2 / P3's batches with a vertex behind the eye** (`cw < 0`): all of the beach's hand-backs. Drawing them natively
+   needs the program's |w| clip done on the CPU (near-plane clipping per triangle in `z23_clip`, with w < 0 handled the
+   way CLIPW does) or the GPU's own clip with matching results. This is ggdrn's maths.
+2. **The P13 hit path** (item 2 above).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
