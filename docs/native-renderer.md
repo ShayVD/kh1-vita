@@ -477,6 +477,64 @@ the idle PC 0a0, the set-up from 000 stays translated. config `natgummi3=0` (hos
 program. `KH1_HOST_NATCHECK=1` compares each run's payload triangles with the program's own kick (`nd_gum3_check`).
 Numbers, the check's and the Vita's: native-plan.md "The Gummi flight on the Vita".
 
+## The Gummi batches on the GPU (2026-11-12, `natgummivb`)
+
+Before this, `nd_gum` parsed every C0 / C1 / C3 batch run on the game thread each frame: it lit each normal on the CPU,
+coloured each vertex and wrote a P0 payload with every vertex in it (~35 us a run, ~17,000 C3 runs a 2 s window in the
+flight). The batches are the models' prebuilt chains (renderer-spec 2.5.1), so the geometry is the same every frame:
+only the matrix, the lights and C1's material colour change. With `natgummivb=1` (the default; host
+`KH1_HOST_NATGUMMIVB`) a batch is cached in natvb's arena like the rooms' batches, and the vertex shader lights it.
+
+**The key.** The batch's positions, normals and ST come in one masked V3-32 unpack (code 0x78). vu1.c's `unpack()`
+remembers that unpack's source words (the walk's EE words, `gk_w`), its VU address and length. At the run, the key is
+those words, their length and the program. The entry also keeps a hash of the batch as it is in VU memory: the header
+and leading qwords, that unpack's qwords and the command list (`ndg_hash`). A batch under the key with another hash
+drops the entry (stale) and is learned again.
+
+**The entry** (natdraw.c `kh1_natvbgum_learn`, made at the second sighting from `nd_gum`'s own parse):
+- each payload vertex `nd_gum` hands over, as a `KH1GpuVertLit`: the position, S, T and Q words as handed over, the
+  normal as the parse reads it (fin), matrix index 0 with `KH1_NAT_LIN` (P0's), and in pad[1] its colour block's index;
+- each record's triangles as natvb0 keeps them: the culled list in `kh1_nat_tris0`'s order, then the double-sided one,
+  16-bit indices, one stub a record;
+- the batch's order of payloads and texture kicks (a group with a texture splits the batch there, as `nd_gum` does),
+  with each kick's two qwords;
+- the colour blocks' sources: C0 / C3, each distinct multiplier qword the vertices index; C1, each material used.
+
+**A hit** (`ndg_hit`) hands over, for each payload of the batch, program `KH1_NAT_GUM_PROG` (100): the stubs, then
+2 + ncb matrices (`ndg_mats`):
+- u_m[0 .. 3]: vf01-04 as the parse hands it over (folded like P0's matrix: `kh1_nat_fold_map` folds the first only);
+- u_m[4 .. 7]: the light rows (row k: vf05[k], vf06[k], vf07[k], 0);
+- u_m[8 + 4b ..]: colour block b. Row k < 3 is the multiplier's k-th lane times vf09-12's k-th components, the last of
+  them also times max(vf08.w, 0). Row 3 is (0, 0, 0, vf12.w times the multiplier's w).
+
+The texture kicks go between them as before. The lit shader (`KH1_VERT_LIT`, P12's) then computes
+`n' = max(L x n, 0)`, `c = C x (n', 1)` and `floor(clamp(c, 0, 255))`. That is the parse's
+`FTOI0(min(M x max(vf05-08 x (n, 1), 0) x mul, 255))`, with the multiplier moved into the block. So the sums' order
+moves and a channel can be one level off. On the GPU thread a `KH1_NAT_GUM_PROG` op is drawn like P0's cached
+batches (pipes.c): the culled lists, then the double-sided ones, form 3 (lit vertices), all the op's matrices. Its
+payloads join one op as P0's do when their header and matrices are the same.
+
+**What is still parsed:**
+- A C0 / C3 group with a UV scroll slot. The scroll changes every frame and the lit shader adds none.
+- A multiplier with a negative lane, an index outside the hashed qwords, or more than 30 multipliers (u_m's 32
+  matrices).
+- A frame whose lights are not the shader's form: a light row's w or vf08.xyz not 0. The shader's n' has no fourth
+  lane.
+- A frame with a negative colour (vf09-12's xyz or a block's alpha). FTOI0 keeps a negative value's low byte, and the
+  shader clamps it.
+- Without the lit shaders (vitagl.c `kh1_vita_gxm_lit_ok`), natgummivb is off.
+
+**Check mode** (host, `KH1_HOST_NATGUMMIVB=2`): a hit is parsed and drawn as before, and each payload the parse hands
+over is compared with the entry's (`kh1_natvbgum_check`):
+- the same records, GIF tags and vertex counts;
+- the same triangles in the same order;
+- each vertex's position, S, T and Q bit for bit;
+- its colour, from the shader's arithmetic on the hit's matrices, within one level of the parse's RGBA.
+
+Logs: the host's `natgummivb=` line and the `vu1 frame` lines' `natgummivb` counts; the Vita watchdog's
+`natgummivb=` line (hits, entries made, not cacheable by why, parsed for their lights, stale). Numbers:
+native-plan.md "The Gummi batches on the GPU".
+
 ## P2 / P3: the fogged map and its translucent layer (0.0.27, `natp23`)
 
 P2 is P0 with the GS's fog per vertex, and P3 is P2 for mesh B: the translucent second layer of the map's cells

@@ -1549,9 +1549,123 @@ static __inline__ __attribute__((always_inline)) NdgV ndg_fin(const u32 *w) { /*
     return r;
 #endif
 }
+/* 2026-11-12 (natdraw.h "natgummivb"; docs/native-renderer.md "The Gummi batches on the GPU"; config natgummivb=, host
+ * KH1_HOST_NATGUMMIVB): a batch nd_gum has parsed twice becomes an entry in natvb's arena with its vertices, normals and
+ * triangle lists on the GPU, and a hit hands over only the stubs and the matrices (vf01-04, the light rows and a colour
+ * block for each multiplier: ndg_mats), so the vertex shader lights it (vertex.h KH1_VERT_LIT).  The key is the masked
+ * V3-32 unpack that brought the batch's positions, normals and ST (vu1.c gk_*: its EE words, the model's prebuilt
+ * chain); the hit's batch must also hash as the entry's over its header and leading qwords, that unpack and its command
+ * list (ndg_hash: VU memory as the unpacks left it).  Not cached: a C0 / C3 group with a UV scroll slot (the scroll
+ * changes every frame), a negative multiplier, an index outside the hashed qwords.  Parsed for this frame: a light row's
+ * w or vf08.xyz not 0 (the shader's n' has no fourth lane), a negative colour (FTOI0 keeps a negative value's low byte,
+ * the shader clamps it).  0 parses every batch (as before); 2 (host) parses a hit too, draws the parse and compares each
+ * payload with the entry's (kh1_natvbgum_check: the same vertices and triangles, colours within one level) */
+#define NDG_LV 4096
+#define NDG_LR 1024
+#define NDG_LI 256
+static u32 ndg_lv[NDG_LV][8], ndg_lrec[NDG_LR][4], ndg_litem[NDG_LI], ndg_lkq[NDG_LI][4], ndg_lnrm[64][4],
+    ndg_lblk[KH1_GUM_BLKS];
+static u32 ndg_ln, ndg_lnr, ndg_lni, ndg_lnk, ndg_lncb, ndg_lrn; /* (ndg_lrn: 1 while a parse is captured) */
+static KH1NatVb *ndg_ce; /* check mode: the entry the parse is compared with, its next item and the hit's matrices */
+static u32 ndg_ce_it, ndg_ce_nmat, ndg_ce_r0;
+static u32 ndg_mt[KH1_NAT_MATS][4][4];
+/* the batch's hash: its header and leading qwords (lead), the masked unpack (at VU address ua, un qwords), its command
+ * list (from i7 to e7) */
+static void ndg_hash(u32 base, u32 lead, u32 ua, u32 un, u32 i7, u32 e7, u32 *out) {
+    u32 h0 = 0x811C9DC5u ^ lead, h1 = 0x01000193u ^ un << 10, h2 = 0x6A09E667u ^ (e7 - i7), h3 = 0xBB67AE85u, k, a;
+    const u32 sp[3][2] = { { base, lead }, { ua, un }, { i7, e7 - i7 } };
+    for (k = 0; k < 3; k++)
+        for (a = 0; a < sp[k][1]; a++) {
+            const u32 *w = mem[(sp[k][0] + a) & (DATA_QW - 1)];
+            h0 = (h0 ^ w[0]) * 0x01000193u;
+            h1 = (h1 ^ w[1]) * 0x9E3779B1u;
+            h2 = (h2 ^ w[2]) * 0x85EBCA6Bu;
+            h3 = (h3 ^ w[3]) * 0xC2B2AE35u;
+        }
+    out[0] = h0 ^ (h2 << 7 | h2 >> 25);
+    out[1] = h1 ^ (h3 << 13 | h3 >> 19);
+}
+/* a hit's matrices into ndg_mt (natdraw.h natgummivb's order): 2 + ncb, or 0 when this frame's lights or colours are
+ * not the shader's (the batch is parsed) */
+static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncb) {
+    f32 a3, m9[4][4], w12;
+    u32 k, j, b;
+    for (k = 0; k < 3; k++)
+        if (fin(vf[5 + k][3]) != 0.0f || fin(vf[8][k]) != 0.0f) return 0;
+    for (j = 0; j < 4; j++)
+        for (k = 0; k < 4; k++) {
+            m9[j][k] = fin(vf[9 + j][k]);
+            if (k < 3 && !(m9[j][k] >= 0.0f)) return 0;
+        }
+    w12 = m9[3][3];
+    a3 = fin(vf[8][3]);
+    if (!(a3 > 0.0f)) a3 = 0.0f;
+    memcpy(ndg_mt[0], vf[1], 64);
+    for (k = 0; k < 3; k++) {
+        ndg_mt[1][k][0] = fo(fin(vf[5][k]));
+        ndg_mt[1][k][1] = fo(fin(vf[6][k]));
+        ndg_mt[1][k][2] = fo(fin(vf[7][k]));
+        ndg_mt[1][k][3] = 0;
+    }
+    memset(ndg_mt[1][3], 0, 16);
+    for (b = 0; b < ncb; b++) {
+        const u32 *mw = mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
+        f32 m[4], al;
+        for (k = 0; k < 4; k++) {
+            m[k] = fin(mw[k]);
+            if (!(m[k] >= 0.0f)) return 0;
+        }
+        for (k = 0; k < 3; k++) {
+            for (j = 0; j < 3; j++) ndg_mt[2 + b][k][j] = fo(m[k] * m9[j][k]);
+            ndg_mt[2 + b][k][3] = fo(m[k] * (m9[3][k] * a3));
+        }
+        al = w12 * m[3];
+        if (!(al >= 0.0f)) return 0;
+        ndg_mt[2 + b][3][0] = ndg_mt[2 + b][3][1] = ndg_mt[2 + b][3][2] = 0;
+        ndg_mt[2 + b][3][3] = fo(al);
+    }
+    return 2 + ncb;
+}
+/* the entry's payloads and kicks in the batch's order */
+static void ndg_hit(KH1NatVb *e, u32 nmat) {
+    const u32 *blk, *it, (*kq)[4];
+    u32 sh = kh1_natvbgum_shape(e, &blk, &it, &kq), ni = sh >> 16, i, r0 = 0;
+    for (i = 0; i < ni; i++) {
+        if (it[i] >> 31) {
+            memcpy(ndg_kq, kq[(it[i] & 0xFFFF) * 2], 32);
+            if (kh1_vu1_kick) kh1_vu1_kick(ndg_kq[0], 2);
+        } else {
+            u32 (*ob)[4] = nd_out();
+            nd_give(ob, kh1_natvbgum_payload(e, r0, it[i], ob, (const u32 (*)[4])ndg_mt[0], nmat));
+            r0 += it[i];
+        }
+    }
+}
 /* the payload so far (nrec records, rq qwords with the header's two) drawn, with vf01-04 as its matrix */
 static void ndg_flush(u32 (*ob)[4], u32 nrec, u32 rq) {
     u32 k;
+    if (ndg_lrn) { /* natgummivb: an item of the entry to be */
+        if (ndg_lni < NDG_LI) ndg_litem[ndg_lni++] = nrec;
+        else {
+            ndg_lrn = 0;
+            kh1_natvbgum_not++;
+            kh1_natvbgum_notw[4]++;
+        }
+    }
+    if (ndg_ce) { /* natgummivb=2: the entry's next item against this payload */
+        const u32 *blk, *it, (*kq)[4];
+        u32 ni = kh1_natvbgum_shape(ndg_ce, &blk, &it, &kq) >> 16;
+        while (ndg_ce_it < ni && it[ndg_ce_it] >> 31) ndg_ce_it++;
+        kh1_natvbgum_chk++;
+        if (ndg_ce_it >= ni || it[ndg_ce_it] != nrec ||
+            !kh1_natvbgum_check(ndg_ce, ndg_ce_r0, nrec, ob[2], nrec, (const u32 (*)[4])ndg_mt[0], &kh1_natvbgum_off1)) {
+            if (!kh1_natvbgum_bad++) printf("kh1-vu1: natgummivb: a cached Gummi batch differs from its parse\n");
+        }
+        if (ndg_ce_it < ni) {
+            ndg_ce_r0 += it[ndg_ce_it];
+            ndg_ce_it++;
+        }
+    }
     ob[0][0] = KH1_NAT_MAGIC | 0;
     ob[0][1] = nrec;
     ob[0][2] = 1;
@@ -1608,6 +1722,11 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     u32 npos, nnorm, i7, nv0, c1 = kind == 1, c3 = kind == 3, why = 2;
     NdgV lit[64]; /* the normals lit, w the colour's (vf12.w) */
     u32 tab[64];  /* C1: a group's colours, a normal each */
+    u32 e7 = 0, scroll = 0, hv[2], lim = 0, gblk = 0;
+    const u32 *gw = gk_w;
+    gk_w = 0; /* (natgummivb: the masked unpack's words are this batch's only) */
+    ndg_lrn = 0;
+    ndg_ce = 0;
     if (pc != 0x2c && pc != (c3 ? 0xa0u : c1 ? 0xc1u : 0xc6u)) {
         if (c3 && pc) kh1_vu1_nd_gum3_back[3]++; /* (000 is the set-up run, no batch) */
         return 0;
@@ -1631,6 +1750,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
                 u32 sr = mem[(1021 + mm) & (DATA_QW - 1)][1] & 0xFFFF & (MICRO_N - 1);
                 if (!((vr == 0xa2 && sr == 0x105) || (vr == 0xb8 && sr == 0x10d))) goto fail;
             } else if (vr != (c1 ? 0xc3u : 0xc8u) && vr != (c1 ? 0xd7u : 0xdfu)) goto fail;
+            if (!c1 && (mem[p7 & (DATA_QW - 1)][0] & 0xFFFF)) scroll = 1; /* (natgummivb: a UV scroll slot) */
             p7 += 1 + (mm ? 2 : 0);
             if (mm) need = 2;
             for (; nr; nr--) {
@@ -1646,6 +1766,44 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
                 why = 3;
                 if (need + 4 > ND_QW) goto fail;
                 p7 += 2 + ns * fv;
+            }
+        }
+        e7 = p7;
+    }
+    if (kh1_natvbgum && kh1_natvb && kh1_vu1_draw && !gw && !kh1_vu1_natcheck) {
+        kh1_natvbgum_not++;
+        kh1_natvbgum_notw[1]++;
+    }
+    if (kh1_natvbgum && kh1_natvb && kh1_vu1_draw && gw && !kh1_vu1_natcheck) { /* natgummivb */
+        u32 lead = 1 + (h[0] & 0xFFFF);
+        if (scroll || gk_addr != ((base + lead) & (DATA_QW - 1)) || gk_num < npos + nnorm) {
+            kh1_natvbgum_not++;
+            kh1_natvbgum_notw[scroll ? 0 : 1]++;
+        } else {
+            KH1NatVb *e;
+            lim = lead + gk_num;
+            ndg_hash(base, lead, gk_addr, gk_num, i7, e7, hv);
+            e = kh1_natvbgum_find(gw, gk_num, (u32)kind, hv);
+            if (e) {
+                const u32 *blk, *it, (*kq)[4];
+                u32 ncb = kh1_natvbgum_shape(e, &blk, &it, &kq) & 0xFFFF, nm = ndg_mats(base, c1, blk, ncb);
+                if (!nm) kh1_natvbgum_light++;
+                else if (kh1_natvbgum != 2) {
+                    ndg_hit(e, nm);
+                    kh1_natvbgum_hits++;
+                    kh1_vu1_drawn++;
+                    if (c3) kh1_vu1_nd_gum3++;
+                    else kh1_vu1_nd_gum++;
+                    tpc = (c3 ? 0xa0 : c1 ? 0xc1 : 0xc6) & (MICRO_N - 1);
+                    return 1;
+                } else { /* (host) check mode: parsed and drawn, each payload compared with the entry's */
+                    ndg_ce = e;
+                    ndg_ce_it = ndg_ce_r0 = 0;
+                    ndg_ce_nmat = nm;
+                }
+            } else {
+                ndg_lrn = 1;
+                ndg_ln = ndg_lnr = ndg_lni = ndg_lnk = ndg_lncb = 0;
             }
         }
     }
@@ -1691,6 +1849,14 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
         }
 #endif
     }
+    if (ndg_lrn)
+        for (k = 0; k < nnorm; k++) {
+            const u32 *n = mem[(nv0 + k) & (DATA_QW - 1)];
+            ndg_lnrm[k][0] = fo(fin(n[0]));
+            ndg_lnrm[k][1] = fo(fin(n[1]));
+            ndg_lnrm[k][2] = fo(fin(n[2]));
+            ndg_lnrm[k][3] = 0;
+        }
     for (;;) { /* the groups */
         const u32 *g = mem[i7 & (DATA_QW - 1)];
         u32 nr = g[0] & 0xFFFF, mm = g[1] & 0xFFFF, dbl = (g[2] & 0xFFFF) != 0, vr, tex, fl;
@@ -1703,6 +1869,17 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
         if (c1) {
             NdgV mc = ndg_fin(mem[(992 + mm) & (DATA_QW - 1)]);
             for (k = 0; k < nnorm; k++) tab[k] = ndg_rgba(lit[k], mc);
+            if (ndg_lrn) { /* natgummivb: the material's colour block */
+                for (gblk = 0; gblk < ndg_lncb && ndg_lblk[gblk] != mm; gblk++) {}
+                if (gblk == ndg_lncb) {
+                    if (ndg_lncb < KH1_GUM_BLKS) ndg_lblk[ndg_lncb++] = mm;
+                    else {
+                        ndg_lrn = 0;
+                        kh1_natvbgum_not++;
+                        kh1_natvbgum_notw[3]++;
+                    }
+                }
+            }
         } else {
             u32 slot = mem[i7 & (DATA_QW - 1)][0] & 0xFFFF;
             if (slot) {
@@ -1721,6 +1898,16 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
             memcpy(ndg_kq[0], mem[i7 & (DATA_QW - 1)], 16);
             memcpy(ndg_kq[1], mem[(i7 + 1) & (DATA_QW - 1)], 16);
             ndg_kq[0][0] |= 0x8000u;
+            if (ndg_lrn) { /* natgummivb: a kick item */
+                if (ndg_lni < NDG_LI && ndg_lnk * 2 + 2 <= NDG_LI) {
+                    memcpy(ndg_lkq[ndg_lnk * 2], ndg_kq, 32);
+                    ndg_litem[ndg_lni++] = 0x80000000u | ndg_lnk++;
+                } else {
+                    ndg_lrn = 0;
+                    kh1_natvbgum_not++;
+                    kh1_natvbgum_notw[4]++;
+                }
+            }
             if (kh1_vu1_kick) kh1_vu1_kick(ndg_kq[0], 2);
             i7 += 2;
         }
@@ -1779,22 +1966,85 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
                     }
                     ob[rq + 1][3] = rgba;
 #endif
+                    if (ndg_lrn) { /* natgummivb: the vertex as handed over, its normal and colour block */
+                        u32 *lv = ndg_lv[ndg_ln], b = gblk;
+                        if (ndg_ln >= NDG_LV || ix[0] >= lim || (tex && ix[2] >= lim)) {
+                            ndg_lrn = 0;
+                            kh1_natvbgum_not++;
+                            kh1_natvbgum_notw[ndg_ln >= NDG_LV ? 4 : 2]++;
+                        } else {
+                            if (!c1) { /* C0 / C3: the vertex's multiplier, a colour block each */
+                                const u32 *mw = mem[(ix[3] + base) & (DATA_QW - 1)];
+                                for (b = 0; b < ndg_lncb && ndg_lblk[b] != ix[3]; b++) {}
+                                if (ix[3] >= lim || !(fin(mw[0]) >= 0.0f && fin(mw[1]) >= 0.0f && fin(mw[2]) >= 0.0f &&
+                                                      fin(mw[3]) >= 0.0f)) {
+                                    ndg_lrn = 0;
+                                    kh1_natvbgum_not++;
+                                    kh1_natvbgum_notw[2]++;
+                                } else if (b == ndg_lncb) {
+                                    if (ndg_lncb < KH1_GUM_BLKS) ndg_lblk[ndg_lncb++] = ix[3];
+                                    else {
+                                        ndg_lrn = 0;
+                                        kh1_natvbgum_not++;
+                                        kh1_natvbgum_notw[3]++;
+                                    }
+                                }
+                            }
+                            memcpy(lv, ob[rq], 16);
+                            memcpy(lv + 4, ob[rq + 1], 12);
+                            lv[7] = ni | b << 16;
+                            ndg_ln++;
+                        }
+                    }
                 }
             }
             ob[rv][0] = tag[0];
             ob[rv][1] = (tag[1] & ~(7u << 15)) | 4u << 15; /* PRE PRIM as a TRISTRIP (natdraw.h's records) */
             ob[rv][2] = ns * nout;
             ob[rv][3] = 0;
+            if (ndg_lrn) { /* natgummivb: the record */
+                if (ndg_lnr < NDG_LR) {
+                    ndg_lrec[ndg_lnr][0] = ob[rv][0];
+                    ndg_lrec[ndg_lnr][1] = ob[rv][1];
+                    ndg_lrec[ndg_lnr][2] = ns * nout;
+                    ndg_lrec[ndg_lnr][3] = ndg_ln - ns * nout;
+                    ndg_lnr++;
+                } else {
+                    ndg_lrn = 0;
+                    kh1_natvbgum_not++;
+                    kh1_natvbgum_notw[4]++;
+                }
+            }
             nrec++;
         }
     }
     if (nrec) ndg_flush(ob, nrec, rq);
+    if (ndg_lrn) { /* natgummivb: the entry, at its second sighting */
+        KH1GumLearn l;
+        l.kind = (u32)kind;
+        l.nv = ndg_ln;
+        l.nrec = ndg_lnr;
+        l.nitem = ndg_lni;
+        l.ncb = ndg_lncb;
+        l.nnorm = nnorm;
+        l.v = (const u32 (*)[8])ndg_lv;
+        l.rec = (const u32 (*)[4])ndg_lrec;
+        l.item = ndg_litem;
+        l.kq = (const u32 (*)[4])ndg_lkq;
+        l.nrm = (const u32 (*)[4])ndg_lnrm;
+        l.blk = ndg_lblk;
+        kh1_natvbgum_learn(gw, gk_num, hv, &l);
+        ndg_lrn = 0;
+    }
+    ndg_ce = 0;
     kh1_vu1_drawn++;
     if (c3) kh1_vu1_nd_gum3++;
     else kh1_vu1_nd_gum++;
     tpc = (c3 ? 0xa0 : c1 ? 0xc1 : 0xc6) & (MICRO_N - 1);
     return 1;
 fail:
+    ndg_lrn = 0;
+    ndg_ce = 0;
     if (c3) kh1_vu1_nd_gum3_back[why - 1]++;
     else kh1_vu1_nd_gum_fail++;
     return 0;

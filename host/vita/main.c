@@ -233,6 +233,10 @@
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
  *                             colours.  A draw with a negative light colour is parsed as before
+ *       natgummivb=0          2026-11-12: the Gummi programs' batches (C0 / C1 / C3) parsed every frame and lit on the
+ *                             CPU (as before); 1, the default: with natvb on, a batch seen twice is cached in natvb's arena
+ *                             with its normals and drawn from GPU memory, lit by the vertex shader (natdraw.h natgummivb):
+ *                             a hit hands over the stubs, the matrix, the light rows and a colour block a multiplier
  *       natvb3=0              0.0.45: P2 / P3's batches (the fogged map, the cells' translucent layer) parsed every frame,
  *                             their fog and UV scroll on the CPU (as before); 1, the default: with natvb and natvbmap on,
  *                             cached as P0's and drawn by the map vertex shader, which makes F from w and adds the scroll
@@ -1429,6 +1433,23 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vu1_nd_gum3_back[3] - g3b0[3]);
                     g3n0 = kh1_vu1_nd_gum3;
                     for (i = 0; i < 4; i++) g3b0[i] = kh1_vu1_nd_gum3_back[i];
+                }
+                { /* 2026-11-12: the Gummi batches drawn from their GPU entries (natgummivb=) */
+                    static u32 h0, m0, n0, l0, s0, w0[6];
+                    u32 i;
+                    if (kh1_natvbgum_hits != h0 || kh1_natvbgum_made != m0 || kh1_natvbgum_not != n0)
+                        vlog("kh1-vita: natgummivb=%d: %u Gummi batches from their GPU entries, %u entries made, %u not "
+                             "cacheable (scroll %u, key %u, index %u, blocks %u, size %u, lists %u), %u parsed for their lights, %u stale\n",
+                             kh1_natvbgum, kh1_natvbgum_hits - h0, kh1_natvbgum_made - m0, kh1_natvbgum_not - n0,
+                             kh1_natvbgum_notw[0] - w0[0], kh1_natvbgum_notw[1] - w0[1], kh1_natvbgum_notw[2] - w0[2],
+                             kh1_natvbgum_notw[3] - w0[3], kh1_natvbgum_notw[4] - w0[4], kh1_natvbgum_notw[5] - w0[5],
+                             kh1_natvbgum_light - l0, kh1_natvbgum_stale - s0);
+                    for (i = 0; i < 6; i++) w0[i] = kh1_natvbgum_notw[i];
+                    h0 = kh1_natvbgum_hits;
+                    m0 = kh1_natvbgum_made;
+                    n0 = kh1_natvbgum_not;
+                    l0 = kh1_natvbgum_light;
+                    s0 = kh1_natvbgum_stale;
                 }
                 { /* 2026-11-01: natchain's reads (docs/native-plan.md "Records straight from the chain") */
                     static u32 cr0, cq0, cf0;
@@ -2655,6 +2676,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp4") == 0) kh1_vu1_draw_p4 = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
     else if (strcmp(line, "natgummi3") == 0) kh1_vu1_draw_gum3 = atoi(v); /* 2026-11-09: C3 as native draws */
+    else if (strcmp(line, "natgummivb") == 0) kh1_natvbgum = atoi(v) ? 1 : 0; /* 2026-11-12: the Gummi batches cached */
     else if (strcmp(line, "upkmask") == 0) kh1_vu1_upkmask = atoi(v); /* 2026-11-09: masked 32-bit unpacks fast */
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
@@ -3134,6 +3156,7 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_skin_ok) kh1_vu1_nat_skin = 0; /* 2026-11-01: without the skinned shaders, the CPU's sums */
         if (!kh1_vita_gxm_skin_ok && kh1_vu1_natvb13 >= 2) kh1_vu1_natvb13 = 0; /* 2026-11-07: nor GPU-skinned entries */
         if (!kh1_vita_gxm_lit_ok) kh1_natvb12 = 0; /* 0.0.42: without the lit shaders, P12's colours on the CPU */
+        if (!kh1_vita_gxm_lit_ok) kh1_natvbgum = 0; /* 2026-11-12: nor the Gummi batches' */
         if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0;  /* 0.0.45: without the map shaders, P2 / P3's fog and scroll on the CPU */
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,

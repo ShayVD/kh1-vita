@@ -2329,6 +2329,64 @@ so it needs a map from a VU address to its held unpack). On the GPU thread: C3's
 records joined). **Nothing here is ggdrn's**: the GS worker is ~0.8 s a window in the flight and the game never waits
 for it there.
 
+### The Gummi batches on the GPU (2026-11-12, 0.4.50-0.4.52, `natgummivb`)
+
+The step after "The Gummi flight on the Vita" (above) and vu1-rest's "The step after: the Gummi batches on the GPU's
+lighting, cached". The flight drew through native P0 payloads, but `nd_gum` still parsed every batch run on the game
+thread and lit it on the CPU. Now a batch seen twice is an entry in natvb's arena, as the rooms' batches are. A hit
+hands over the stubs and the matrices, and the lit vertex shader colours it. How it works:
+native-renderer.md "The Gummi batches on the GPU". Switch: config.txt `natgummivb=` (1 by default, 0 the old parse; host
+`KH1_HOST_NATGUMMIVB`, 2 the check mode).
+
+**Coverage** (gummi_en.txt to frame 9,600: Agrabah's save, the world map, Warp Hole, Depart, the flight; the ARM build
+under qemu-arm, `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1`):
+
+| | batch runs |
+| --- | --- |
+| drawn from their GPU entries | **897,419** (85 %) |
+| entries made | 1,164 |
+| parsed: a group with a UV scroll slot | 109,560 |
+| parsed: more than 30 multipliers (u_m's 32 matrices) | 47,505 |
+| parsed for this frame's lights, stale entries, keys missing | 0 |
+
+**Exactness** (check mode, `KH1_HOST_NATGUMMIVB=2`, the same route). Each hit is parsed and drawn as before, and each
+payload the parse hands over is compared with the entry's: records, GIF tags, triangles and their order, each vertex's
+position, S, T and Q bit for bit, and the colour from the lit shader's arithmetic on the hit's matrices.
+
+| build | payloads compared | differ | colour channels one level off |
+| --- | --- | --- | --- |
+| x86 (`-m32`, the scalar parse), 24 colour blocks | 1,038,623 | **0** | 118 |
+| ARM (arm-linux-gnueabihf, Cortex-A9 NEON: the Vita's parse), 24 colour blocks | 1,038,623 | **0** | 118 |
+| ARM, the final 30 blocks | 1,053,138 | **0** | 118 |
+| x86, the final 30 blocks | 1,053,138 | **0** | 118 |
+
+A one-level channel is the multiplier moved into the colour block: (M x mul) x n' rounds apart from the program's
+(M x n') x mul.
+
+**Not checked on the host: the pictures.** gxmcheck's GPU renderer (host/vita/gxm.c) loads no lit variants, so its
+draws of natvb12's and these entries are skipped there ("no pipeline"). With the cache on, the ship and its enemies
+are missing from its 3D target at frame 8,699, and the rest is the same. The Vita's renderer (vitagl.c) has the lit
+variants.
+
+**Vita: not measured.** The A/B (VPK 0.4.51, gummi_vita.txt to frame 11,200, `natgummivb=1` then `=0`, `shot=`
+pictures from frame 8,000) stopped at frame 3, the first disc read, and ran out its 30 minutes. stage7-retire's run
+just before it (0.4.31) stopped the same way. This is the condition vu1-rest saw ("The Vita needs a restart"), not this
+branch: nothing here runs before the first 3D frame. The run's files were restored. Still to do, after a Vita
+restart: 0.4.52 with `natgummivb=1` and `natgummivb=0`. Record the flight's pictures/s (frames 7,150-10,000, medians of
+the 2 s windows as above), the threads line (game, GS worker, GPU), `VU1 programs`, and the new `natgummivb=` line.
+Then compare the shots.
+
+**What is left (ours):**
+- The scroll groups. The lit variant adds no UV scroll; the map variant (P2 / P3's) adds one but does no lighting. A
+  lit variant with the map form's scroll row would cache the other ~10 % of runs.
+- Batches with more than 30 multipliers: a colour block set per payload (between texture kicks) instead of per batch,
+  or the multiplier in the vertex.
+- The walk still unpacks every batch into VU memory, which a hit no longer reads: code 0x78 ~325 ms and the held
+  unpacks written late ~220 ms a window in 0.0.49's flight. Skipping them at the batch chain's `CALL` (natcall's
+  pattern) is dmawalk.c work, left for after the walk's retirement (stage 7) lands.
+
+**ggdrn's code:** none changed.
+
 ### Renderer B's chains joined on the GPU thread: natbjoin (2026-11-09, 0.0.48)
 
 "Renderer B's share" above: natone hands a kept mesh chain over as one GS queue op, but the GPU thread still took its
