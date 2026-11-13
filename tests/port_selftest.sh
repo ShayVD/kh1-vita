@@ -289,6 +289,31 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/vu0r_ops_fast.c" "$ROOT/host/port/vu0.c" -lm
   "$W/vu0r_ops_test" > "$W/vu0r_ops.log" || { cat "$W/vu0r_ops.log"; exit 1; }
   tail -n 1 "$W/vu0r_ops.log"
+  # 2026-11-13 (busy-profile): the VU0 macro ops inlined into the ppp files (host/include/platform/vu0inl.h, config
+  # vu0inl=) against vu0.c's functions, bit for bit: random ops, and the 205 calls of kemdl / keshpdtt with their
+  # constant arguments (taken from the sources here); four deliberate faults caught; on ARM under qemu-arm too
+  grep -ohE 'PlatVu0(Fmac|Move|Ftoi|Itof|Div)\([A-Z0-9_, -]+\);' "$ROOT/src/ppp/kemdl.nostrict.c" \
+      "$ROOT/src/ppp/keshpdtt.nostrict.c" | sed -E 's/^(.*);$/BOTH(\1);/' > "$W/vu0inl_calls.inc"
+  [ "$(wc -l < "$W/vu0inl_calls.inc")" -ge 200 ] || { echo "vu0inl_test: the ppp files' calls not found"; exit 1; }
+  VU0INL="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -I$ROOT/include -I$ROOT/host/include -I$W"
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -O2 $VU0INL -o "$W/vu0inl_test" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+  "$W/vu0inl_test" 20000 > "$W/vu0inl.log" || { cat "$W/vu0inl.log"; exit 1; }
+  tail -n 1 "$W/vu0inl.log"
+  for k in 1 2 3 4; do
+    gcc -m32 -malign-double -msse2 -mfpmath=sse -O2 $VU0INL -DKH1_VU0INL_BREAK=$k -o "$W/vu0inl_b" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+    if "$W/vu0inl_b" 5000 > /dev/null; then echo "vu0inl_test: break $k not caught"; exit 1; fi
+  done
+  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+    arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0INL -o "$W/vu0inl_arm" \
+        "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+    qemu-arm "$W/vu0inl_arm" 20000 > "$W/vu0inl_arm.log" || { cat "$W/vu0inl_arm.log"; exit 1; }
+    tail -n 1 "$W/vu0inl_arm.log"
+    for k in 1 2 3 4; do
+      arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0INL -DKH1_VU0INL_BREAK=$k \
+          -o "$W/vu0inl_arm_b" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
+      if qemu-arm "$W/vu0inl_arm_b" 5000 > /dev/null; then echo "vu0inl_test (ARM): break $k not caught"; exit 1; fi
+    done
+  fi
   # the GS register file it feeds (host/null/gsregs.c, session 79)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsregs_test" \
       "$ROOT/tests/host/gsregs_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"

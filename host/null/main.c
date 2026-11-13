@@ -1225,6 +1225,10 @@ int main(int argc, char **argv) {
             extern int kh1_vu0r_time;
             kh1_vu0r_time = atoi(getenv("KH1_HOST_VU0RTIME"));
         }
+        if (getenv("KH1_HOST_VU0INL")) { /* 2026-11-13 (busy-profile): config vu0inl= (vu.h's inline VU0 macro ops) */
+            extern int kh1_vu0_inl;
+            kh1_vu0_inl = atoi(getenv("KH1_HOST_VU0INL")) != 0;
+        }
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_PRIMBULK")) kh1_cmd_primbulk = atoi(getenv("KH1_HOST_PRIMBULK")); /* 0.0.96: cmdbuf.c primbulk */
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
