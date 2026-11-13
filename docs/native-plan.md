@@ -4278,6 +4278,97 @@ over 4,200-6,600 (tt2) and over 15,500-16,600 and 17,300-18,000 (the fights).
 are a few hundred ms a window at most; the finishers' ~1 s a window of GPU waits at ~1 G blended pixels (gpu-fill's
 finding) is still the larger limit there.
 
+### Renderer B's mesh hand-over (2026-11-13, `feat/rb-handover`, VPK 0.5.40-0.5.41, config.txt `natonekey=`, `natonetpl=`, `rbtime=`)
+
+What the game thread still pays for each renderer B mesh send (`B mesh` in the walk's line, ~130 ms a 2 s window in
+Traverse Town), timed by part on the Vita, and the parts that repeated for unchanged meshes taken out. The map grid's
+walk (`grid P0`, natgrid) is not touched. Run files and scripts are in the rb-handover worktree's build/rb/ (out of
+Git).
+
+**`rbtime=1` (opt-in; `rbtime=2` also splits the template's writes).** Exact timers round every mesh send in
+`dma_walk` and `kh1_vu1_bdraw`, by part, and a count of every chain that falls back to the per-packet path by why.
+Two lines a window in kh1.log. The timers cost ~15 ms a window themselves (`B mesh` 128.6 -> 143.2 ms), so read the
+parts against each other, not against a run without them.
+
+Traverse Town on the Vita (0.5.40, tt_vita.txt, frames 4,400-7,000, `natonekey=0 natonetpl=0 rbtime=1`), ms a 2 s
+window, ~1,050 sends:
+
+| Part | ms | What it is |
+|---|---|---|
+| payload writes of kept chains | 44.6 | natone's hit: ~6,900 packets' payloads (header, stubs, matrices), 6 us each |
+| per-packet fallbacks | 34.1 | 217 chains: 72 none kept (20.8), 89 another key (7.5), 56 another program (5.8) |
+| hand-off | 11.8 | 8.4 of it `nat_sum` (the per-chain summaries for natbjoin) |
+| key tests | 11.5 | each packet's natvb entry against its source |
+| hash | 7.7 | 1 frame in 8 (natonepin) |
+| tags, shape, gate, end, refused | 17.3 | 7.0 / 3.9 / 1.6 / 3.5 / 1.3 |
+| all | 130.1 | |
+
+The fallbacks' reasons: "another key" is all colour (the same mesh sent twice a frame with two colours, each send
+evicting the other's chain); "another program" is the same mesh under two B programs; "none kept" is two chains in one
+table slot, plus one chain a frame with a packet nothing caches.
+
+**`natonekey=1` (default).** natone's table holds a chain by address, length, program and key (colour, F, flags),
+four to a set, the oldest replaced. A mesh sent with two colours or two programs keeps both chains.
+
+**`natonetpl=1` (default; 2 = check mode).** A kept chain keeps a template: every packet's payload image and matrix
+plan, in a 2 MiB arena. While the template stands (each packet's tag words unchanged and its natvb entry still pinned)
+the hit path copies the image, patches the sequence numbers and writes the matrices, with no read of the natvb
+entries' plans. On the frames natonepin leaves the hash out, such a chain is handed over before the walk's shape
+test (`kh1_vu1_bdraw_trusted`), and its `nat_sum` summaries come from the chain instead of being recomputed.
+
+The template does not make the payload writes themselves cheaper (6 us a packet either way, below): that cost is the
+copy, not the scattered reads. What it saves is the fallbacks, the summaries and half the shape tests.
+
+**Checked on the host.** `vu1one_test` runs every combination of the two switches and the check mode: payloads and
+VU state identical, chains as one 8,618 keyed against 6,720. Check mode (`KH1_HOST_NATONE=2 KH1_HOST_NATONETPL=2`,
+every hit re-made by the old path and compared): the Dive 31,908 chains, Traverse Town 131,889 chains, 0 differed,
+0 template differences. GS digests on against off: the Dive identical; Traverse Town's state and memory identical
+at all 40, the command counts apart by 1-4 in the last 9 (from frame 8,000) (the draws' batching follows how many chains go as
+one). Picture hashes on against off (kh1-gxmcheck): the lines of all 46 pictures in Traverse Town (frames 7,899-10,099, display and 3D target)
+and all 54 in the Dive (3,300-6,000) are the same: draws, triangles, pixels drawn, pixels apart from the GS model.
+The check-mode and digest figures are from the code as merged; the picture pairs from the build before the last
+rework (one lookup at the gate, the cached summaries), which the unit test, the check mode and the digests cover.
+
+**On the Vita.** VPK 0.5.41, tt_vita.txt to 7,000, defaults against `natonekey=0 natonetpl=0`, alternated (off, on, off,
+on), frames 4,400-7,000, per 2 s window:
+
+| | off 1 | off 2 | on 1 | on 2 |
+|---|---|---|---|---|
+| pictures/s | 20.34 | 20.41 | 20.59 | 20.58 |
+| game thread, ms | 1,342 | 1,341 | 1,332 | 1,330 |
+| GS worker / GPU thread, ms | 1,026 / 1,338 | 1,028 / 1,343 | 1,028 / 1,332 | 1,028 / 1,330 |
+| `B mesh` walk, ms (VU1 in it) | 131.9 (101.2) | 126.0 (100.9) | 115.2 (85.9) | 118.0 (84.6) |
+| chains as one / per packet | 840 / 217 | 846 / 220 | 1,003 / 42 | 1,000 / 41 |
+| natone's hand-off, ms | 10.3 | 10.5 | 4.4 | 3.9 |
+
+Over the brief's 3,000-7,000: 22.00 / 22.05 pictures/s off, 22.22 / 22.23 on; game 1,314 / 1,306 against 1,304 /
+1,304 ms. So `B mesh` is ~12 ms a window lower (129 -> 117), the game thread ~10 ms, and pictures +0.2/s (1 %): no
+thread is saturated in Traverse Town (game ~1,340, GPU ~1,335, worker ~1,030 of 2,000 ms), so the game thread's
+milliseconds hardly show as pictures there. main's 0.5.0 on the same window: 20.40 pictures/s, `B mesh` 128.6 ms.
+
+By part with `rbtime=1` (0.5.41, off -> on, ms a window): all 129.4 -> 111.1; hand-off 12.4 -> 6.6 (summaries 8.7 ->
+2.6); per packet 32.6 -> 22.3 (none 19.5 -> 17.0, key 7.1 -> 5.3, state 6.0 -> 0); key tests 11.1 -> 9.0; shape 3.9
+-> 2.0; gate 2.1 -> 4.1; hash 7.9 -> 7.5; payload writes 44.6 -> 44.3. `rbtime=2` splits those writes: 209 K image
+qwords in 30.4 ms and 41 K matrices in 17.6 ms a window (its two timers a packet add ~17 ms to the 44). Most of
+what is left per packet (17 of 22 ms) is the 32 chains a window whose pass has a run that is not a cache hit, 15
+packets each.
+
+Destiny Islands (`distart=1 frames=12000`, frames 3,000-12,000), off against on: 29.34 / 29.35 pictures/s (the cap),
+game 1,217 / 1,204 ms, `B mesh` 230.4 / 221.4 ms, natone's hand-off 21.7 / 9.3 ms; 1,570 of 1,669 chains a window
+from their template. No regression.
+
+**Not measured on the Vita:** the check mode (`natone=2 natonetpl=2`). Its one run stopped at frame ~1,011, at a
+disc read in the menus before any mesh had been sent (0 chains in every window of its log), when the Vita wedged for
+every session; it is still to run. Pictures were compared on the host only.
+
+**Not done.**
+- Stubs by reference (the payload pointing at the kept image instead of carrying a copy): the payload's layout is
+  read by the GPU thread (natbjoin, pipes.c), which is the submit session's area. `rbtime=2` gives the split between
+  image and matrices to size it first.
+- The VU1 part: a kept chain already runs no VU1; the per-packet path's set-up run (P10) is a B program kind of its
+  own and was left.
+- The one chain a frame with an uncacheable packet (32 chains a window "a run not a hit").
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
