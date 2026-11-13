@@ -77,6 +77,43 @@ void kh1_vu1_bdraw_rec_end(void);
 extern u32 *(*kh1_vu1_bd_room)(u32 maxqw);
 extern void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
 extern void (*kh1_vu1_bd_mark)(void);
+/* 2026-11-13 (rb-handover; docs/native-plan.md "Renderer B's mesh hand-over"; config.txt rbtime=, host KH1_HOST_RBTIME):
+ * off by default.  1: every renderer B mesh send timed by part (no sampling; ~8 clock reads a send) and the chains sent
+ * packet by packet counted by why.  kh1_rb_us (microseconds): the send in all, its tag list, the shape test, natone's
+ * gate / key tests / hash / runs / hand-off (of it the summaries) / a refused try, the per-packet path by natone's
+ * reason (KH1_RB_PK + kh1_vu1_bd_why), the send's end.  kh1_rb_n: chains and packets by reason (PKC / PKP + why), the
+ * reasons' detail (NONE: slot empty, another chain's, another length; KEY: kh1_natvb_still_why's 1-9; ST: no program
+ * at its entry, another program), what the per-packet pass did with the chain (REC: not recorded, a run not a hit,
+ * kept as it was, kept anew over nothing / the same chain / another chain) */
+enum { KH1_RB_WALK, KH1_RB_TAGS, KH1_RB_SHAPE, KH1_RB_GATE, KH1_RB_KEY, KH1_RB_HASH, KH1_RB_RUNS, KH1_RB_HAND, KH1_RB_SUM,
+       KH1_RB_FAIL, KH1_RB_PK, KH1_RB_END = KH1_RB_PK + 6, KH1_RB_IMG, KH1_RB_MAT, KH1_RB_T };
+enum { KH1_RB_PKC, KH1_RB_PKP = KH1_RB_PKC + 6, KH1_RB_NONE = KH1_RB_PKP + 6, KH1_RB_KEYW = KH1_RB_NONE + 3,
+       KH1_RB_ST = KH1_RB_KEYW + 10, KH1_RB_REC = KH1_RB_ST + 2, KH1_RB_QW = KH1_RB_REC + 6, KH1_RB_N = KH1_RB_QW + 2 };
+/* (rbtime=2 also times, a packet written from a template, its image and its matrices apart: IMG, MAT, with ~2 us of
+ * clock reads a packet in the runs' time; QW: the images' qwords and the matrices written from templates) */
+extern int kh1_rbtime;
+/* 2026-11-13 (natonekey; config.txt natonekey=, host KH1_HOST_NATONEKEY): 1 (the default) natone's table holds a chain
+ * by its address, length, program and key (colour, F, flags) in sets of four, so a mesh drawn with two programs or
+ * keys (its shadow pass, two instances) keeps both and each goes as one; 0 one chain an address, as before */
+extern int kh1_vu1_bd_keyed;
+/* 2026-11-13 (natonetpl; config.txt natonetpl=, host KH1_HOST_NATONETPL; vu1.c bd_tpl_make's note): 1 (the default) a
+ * kept chain's payloads are written from a template kept with the chain while its tags' words and its entries'
+ * allocations are the same, and on the frames natonepin leaves its hash out it is handed over before the walk's shape
+ * test (kh1_vu1_bdraw_trusted, called by the walk for a chain that starts as a mesh chain); 0 as before; 2 the check
+ * mode: the old key test and the image made again for every template used, the shape tested anyway, the differences
+ * counted (kh1_vu1_bd_tpl_n[5]; the payloads themselves are natone=2's to compare).  kh1_vu1_bd_tpl_n: chains from a
+ * template, of them before the shape test, templates made, dropped, arena resets, check mode differences */
+extern int kh1_vu1_bd_tpl;
+extern u32 kh1_vu1_bd_tpl_n[6];
+int kh1_vu1_bdraw_trusted(u32 (*tags)[2], u32 n);
+int kh1_vu1_bd_would(u32 (*tags)[2], u32 n);
+/* around kh1_vu1_bd_hand for a chain written from its template: room for the hand-over's own summary of each payload
+ * (4 words a packet: they depend on the image alone), and whether they are filled (the hand-over fills them and says so) */
+extern u32 *kh1_vu1_bd_sum;
+extern int kh1_vu1_bd_sum_ok;
+extern u32 kh1_rb_us[KH1_RB_T], kh1_rb_n[KH1_RB_N];
+extern int kh1_vu1_bd_why; /* kh1_vu1_bdraw's last refusal: 0 none kept, 1 an entry's key, 2 the VU's state, 3 its words'
+                            * hash, 4 the gate; 5: natone off or not tried */
 /* with natchain=1 the timers of the game thread's hot calls (a VU1 run, an XGKICK, a feed into VU memory, a hand-off)
  * read the clock on 1 call in 8, picked at random so that no repeating pattern of calls is always or never timed, and
  * count that call's time 8 times: the Vita's clock is a system call (~0.7 us a read) and a fight's window makes a few

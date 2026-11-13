@@ -630,6 +630,40 @@ int kh1_natvb_still_key(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u3
     return vb_ready && vb_mem_was == kh1_natvb_mem && e->live && e->inmap && e->src == src && e->lim == lim &&
            e->prog == prog && e->rgba == rgba && e->f == f && e->flags == flags;
 }
+/* 2026-11-13 (natonetpl, vu1.c bd_tpl_make): what kh1_natvb_payload reads of an entry, for a chain's template: the
+ * matrix plan (KH1_NAT_MATS at most; the count returned), the slots' last loads and the allocation number; the
+ * payload's image (the header and the stubs as the payload has them but for the sequence number; its qwords returned);
+ * and what a hand-over notes in the entry */
+u32 kh1_natvb_tpl_plan(const KH1NatVb *e, s16 *plan, s32 *last, u32 *gen) {
+    u32 i;
+    for (i = 0; i < e->nmat && i < KH1_NAT_MATS; i++) plan[i] = e->msrc[i];
+    for (i = 0; i < 3; i++) last[i] = e->last[i];
+    *gen = e->gen;
+    return e->nmat;
+}
+u32 kh1_natvb_tpl_img(const KH1NatVb *e, u32 (*ob)[4]) {
+    u32 rq = e->nrec * 2;
+    ob[0][0] = KH1_NAT_MAGIC | e->prog;
+    ob[0][1] = e->nrec;
+    ob[0][2] = e->nmat;
+    ob[0][3] = rq;
+    ob[1][0] = e->rgba;
+    ob[1][1] = e->f;
+    ob[1][2] = e->flags & 1;
+    ob[1][3] = e->flags >> 1 & 1;
+    memcpy(ob[2], e->stub, rq * 16);
+    return 2 + rq;
+}
+void kh1_natvb_tpl_seq(KH1NatVb *e, u32 seq) {
+    e->seq = seq;
+    kh1_natvb_hits++;
+}
+int kh1_natvb_still_why(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
+    if (!vb_ready || vb_mem_was != kh1_natvb_mem) return 1;
+    if (!e->live) return 2;
+    if (!e->inmap) return 3;
+    return e->src != src ? 4 : e->lim != lim ? 5 : e->prog != prog ? 6 : e->rgba != rgba ? 7 : e->f != f ? 8 : e->flags != flags ? 9 : 0;
+}
 int kh1_natvb_still_words(const KH1NatVb *e, const u32 *src) {
     u32 h[2];
     if (kh1_natvb == 2) {

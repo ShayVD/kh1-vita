@@ -39,6 +39,12 @@ void (*kh1_vu1_bd_mark)(void);
 int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { none("kh1_vu1_bdraw"); return 0; }
 void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_rec_begin"); }
 void kh1_vu1_bdraw_rec_end(void) { none("kh1_vu1_bdraw_rec_end"); }
+/* 2026-11-13 (rb-handover: rbtime, natonetpl; dmawalk.c): never reached with the VU1 path off */
+int kh1_rbtime, kh1_vu1_bd_why, kh1_vu1_bd_tpl, kh1_vu1_bd_sum_ok;
+u32 *kh1_vu1_bd_sum;
+u32 kh1_rb_us[KH1_RB_T], kh1_rb_n[KH1_RB_N], kh1_vu1_bd_tpl_n[6];
+int kh1_vu1_bdraw_trusted(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_trusted"); return 0; }
+int kh1_vu1_bd_would(u32 (*tags)[2], u32 n) { none("kh1_vu1_bd_would"); return 0; }
 /* (dmawalk.c's other references, missing here since natp13w and p2same: the tests link no host main or P13 worker) */
 u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
