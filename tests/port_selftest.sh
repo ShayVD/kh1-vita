@@ -179,7 +179,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p13vb_test" "$ROOT/tests/host/vu1p13vb_test.c" -lm
   "$W/vu1p13vb_test" > "$W/vu1p13vb.log" || { cat "$W/vu1p13vb.log"; exit 1; }
-  tail -n 1 "$W/vu1p13vb.log"
+  tail -n 2 "$W/vu1p13vb.log"
   # 0.0.44: the opaque map cells' replay grouped by texture state (natgridsort, host/port/natgrid.c) against the game's order
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/natgrid_test" "$ROOT/tests/host/natgrid_test.c"
@@ -189,7 +189,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p23vb_test" "$ROOT/tests/host/vu1p23vb_test.c" -lm
   "$W/vu1p23vb_test" > "$W/vu1p23vb.log" || { cat "$W/vu1p23vb.log"; exit 1; }
-  tail -n 1 "$W/vu1p23vb.log"
+  tail -n 2 "$W/vu1p23vb.log"
   # 0.0.42: P12's lit cache (natvb12, vu1_draw.h nd_12, natdraw.c) against the CPU's lighting
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p12vb_test" "$ROOT/tests/host/vu1p12vb_test.c" -lm
@@ -258,6 +258,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsfast_arm" "$ROOT/tests/host/gsfast_test.c" "$ROOT/host/null/gsmem.c"
     qemu-arm "$W/gsfast_arm" up > "$W/gsfast_arm.log" || { cat "$W/gsfast_arm.log"; exit 1; }
     tail -n 1 "$W/gsfast_arm.log"
+    # 2026-11-12 (stage 6): P2 / P3 past the far plane (natp23far) and P13's five-bone form (natvb13b5) with NEON
+    for t in vu1p23vb vu1p13vb; do
+      arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+          -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/${t}_arm" "$ROOT/tests/host/${t}_test.c" -lm
+      qemu-arm "$W/${t}_arm" > "$W/${t}_arm.log" || { cat "$W/${t}_arm.log"; exit 1; }
+      tail -n 2 "$W/${t}_arm.log"
+    done
   fi
   # 2026-11-09: the VU0 packet builders' translator (tools/host/vu0r_translate.py) on its hand-written fixture
   python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/fixture_tr.c" --func func_00100000 \
