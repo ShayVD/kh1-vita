@@ -4296,7 +4296,8 @@ for nothing:
 
 So it is not "the GPU thread plus its waits" in the stretch the 22 comes from: there the GPU thread is idle 8 ms of
 each 45 and nobody waits for it. It is the game thread, and a fifth of its period was a wait for the GS worker made by
-the lens flares' depth read-back.
+the lens flares' depth read-back. With that wait removed (`zstore=1`, below: 22.1 -> 24.2 on the Vita) the limit there
+*is* the GPU thread plus its waits, with the game thread 1.6 ms a picture behind it.
 
 **What the 0.5.0 log already said** (step 1; `build/hw/main-0.5.0-tt/kh1.log`, means of the 2 s windows; the `split`,
 `gs worker`, `recording`, `rec/submit`, `gpu waits` and `threads:` lines):
@@ -4392,28 +4393,58 @@ frame's and a second one in that frame are answered with no sync, an upload into
 after it and the next two stores sync and read the uploaded depth, drawn again the answers come back, a rectangle
 over pages no draw marked syncs, a colour store syncs, `zstore=0` is the code before: 16 checks, three runs, on x86
 `-m32`. **Not checked:** the game's own run on the host with the switch on against off (the host VM was full with the
-sibling sessions' builds), and **the Vita A/B**: VPK 0.5.13 (zstore on by default) was started five times in a row
-(`zstore=1`, `zstore=0`, `sndcore=1`, and the first two again) and the console hung at the first disc read of the
-first run (frame 1, `PlatCdRead lsn 68448`), the hang busy-profile met; the series was stopped until the console is
-restarted. The runs to make: `tt_vita.txt frames=7000 renderer=native fps=1 wide=1 waitprof=1` with the defaults and
-with `zstore=0`, alternated, read over frames 4,450-5,700 with `tools/vita/waitprof.py`.
+sibling sessions' builds).
 
-**What would raise the rate, and by how much** (from the table; estimates until the A/B is made):
+**The Vita A/B** (VPK 0.5.13, `tt_vita.txt frames=7000 renderer=native fps=1 wide=1 waitprof=1`, the defaults against
+`zstore=0`, alternated, two runs each; `build/hw/z1-a`, `z0-a`, `z1-b`, `z0-b` in the worktree; pictures/s by stretch):
+
+| | save's room | First District | pause menu | busier view |
+| --- | --- | --- | --- | --- |
+| `zstore=0` | 29.3 / 28.8 | 22.0 / 22.1 | 21.6 / 21.6 | 15.9 / 15.9 |
+| `zstore=1` (the default) | 29.0 / 28.9 | **24.2 / 24.2** | 21.7 / 21.6 | **16.6 / 16.7** |
+
++2.1 pictures/s (+10 %) in the First District, +0.7 (+5 %) in the busier view, nothing elsewhere. Each on run answered
+~1,420 depth stores with no sync, 0 synced, 0 that an upload had changed. The estimate above said ~26 for the First
+District: it took the GPU thread's 36.9 ms a picture as its floor, and that left out what the thread loses when it
+never idles. With zstore on the First District's window is (ms; 48.5 pictures):
+
+| | running | asleep | the rest (preempted) |
+| --- | --- | --- | --- |
+| game | 1,705 | 80: the frame before last not yet through the worker (put_frame) | 219 |
+| GS worker | 1,172 | 682 waiting for the GPU thread (rq_frame), 26 idle | 124 |
+| GPU thread | 1,646 | 172 waiting for the GPU at the frame's start, 0 idle | 187 |
+
+So with the store's wait gone **the First District's limit is the GPU thread plus its waits**: 33.9 ms a picture of its
+own work (recording and submit), 3.5 ms for the GPU to finish the picture before, 3.9 ms taken by the sound's threads;
+the worker's frame op now waits 14.4 ms a picture for it, and the game thread, at 35.2 ms running + 4.5 preempted of
+each 41.3, is 1.6 ms behind. The two are level: a cut on one side alone buys at most ~1 picture/s before the other
+limits. In the busier view the game's 9 ms a picture went the same way: the GPU thread's run clock rose from 1,731 to
+1,822 ms of the window.
+
+**The sound on the GS worker's core** (`sndcore=1`, config only, zstore on; one run, `build/hw/z1-snd1`): First
+District 24.9 (+0.7), busier view 17.8 (+1.1), the room and the menu the same, 0 short buffers of ~75 a window. The
+game thread's and the GPU thread's preempted time falls to 82 and 8 ms a window, the worker's rises to 398 (it has the
+room: it was waiting 682 ms for the GPU thread). Not made the default here: one scene, and where the worker is the
+busy side (the title's uploads, the Dive) it would cost; it wants Destiny Islands, the Dive and a fight first.
+
+**What would raise the rate, and by how much** (the first row and `sndcore=1` measured; the rest estimates from the
+tables, and the columns are 0.5.0's rates):
 
 | change | First District (22.2) | busier view (16.1) | pause menu (21.7) |
 | --- | --- | --- | --- |
-| the store's wait gone (`zstore=1`, this branch) | the period falls to the game's 38.1 ms: **~26** (+3 to +4), the GPU thread (36.9) then level with it | ~0: the GPU thread is the limit; the game's 9 ms a picture moves to its wait for the frame before | 0 |
-| a cheaper renderer B hand-over on the game thread (2.7 ms a picture, 119 ms a window) | after zstore, +0.7 a ms saved, until the GPU thread's 36.9 ms: at most ~27 from this alone | 0 until the GPU thread is cheaper | 0 |
-| a cheaper GPU submit (20.1 / 31.2 ms a picture) | 0 on its own (the GPU thread idles 8 ms a picture); after zstore it is needed 1:1 with the game's cuts | +0.26 a ms saved; at most ~18.9 (the game's 52.9 ms) | 0: the wait is the GPU's fill |
+| the store's wait gone (`zstore=1`, this branch; measured) | **24.2** (+2.1); the GPU thread is then the limit, the game thread 1.6 ms behind | **16.6** (+0.7) | 0 |
+| a cheaper renderer B hand-over on the game thread (2.7 ms a picture, 119 ms a window) | after zstore ~0 on its own: the GPU thread limits; it pays 1:1 only together with GPU-thread cuts | 0 until the GPU thread is cheaper | 0 |
+| a cheaper GPU submit (20.1 / 31.2 ms a picture) | after zstore +0.6 a ms saved for the first ~1.6 ms, then only with game-thread cuts | +0.26 a ms saved; at most ~18.9 (the game's 52.9 ms) | 0: the wait is the GPU's fill |
 | cheaper GS ops | 0: the worker is idle 19 ms of 44 | 0: idle 20 of 62, and its waits are for the GPU thread | 0 |
 | the recording off the GPU thread or cheaper (16.8 / 29.3 ms a picture) | as the submit | as the submit: the larger half there | 0 |
 | queue depth, pacing, who presents | nothing: no ring fills, the swap is 0.2 ms, the vblank is not waited for, one frame is in flight | nothing | nothing |
-| the sound off the game's and the GPU thread's cores (`sndcore=1`: the worker's, 45 % idle) | untested: it takes ~3.6 ms a picture from the game thread and ~5 from the GPU thread | untested: ~4 and ~7.5 ms a picture | 0 |
+| the sound off the game's and the GPU thread's cores (`sndcore=1`: the worker's; one run) | 24.9 (+0.7 over zstore) | 17.8 (+1.1 over zstore) | 0 |
 
-For 30 in the First District both the game thread and the GPU thread must come under 33.3 ms: -4.8 ms on the game
-thread (stage 9's and renderer B's sessions) and -3.6 ms on the GPU thread (the submit's session) after zstore, or
-the sound's ~4-5 ms on each moved to core 1 if `sndcore=1` holds up. The GS ops' session does not move Traverse
-Town's rate; its gain there is the worker's core being free for the sound.
+For 30 in the First District both the game thread and the GPU thread must come under 33.3 ms a picture, waits and
+preemption included: from zstore's 41.3 that is -8 ms on each side. `sndcore=1` gives ~4 of it on both at once; the
+rest is the submit's and the recording's sessions on the GPU thread (33.9 ms of its own work) and stage 9's and
+renderer B's on the game thread (35.2). The GS ops' session does not move Traverse Town's rate; its gain there is the
+worker's core having room for the sound.
 
 ### What is already native and needs no track
 
