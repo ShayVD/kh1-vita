@@ -355,6 +355,49 @@ VR_INL void vu_clipw(int s, int t) {
     f = vorr_u32(vget_low_u32(m), vget_high_u32(m));
     PlatVu0.clip = ((PlatVu0.clip << 6) | vget_lane_u32(f, 0) | vget_lane_u32(f, 1)) & 0xffffff;
 }
+/* 2026-11-13 (busy-profile, docs/native-plan.md "Busier scenes"): a run of 2-4 vclipw (vu0r_translate.py fuse_clips:
+ * ab0e0's and the other builders' triangles test six a time, four and two).  Each judgment as vu_clipw makes it, in
+ * its six bits of the run (the first highest), ORed in NEON and moved to the clip register once: what the vclipw one
+ * after another leave, bit for bit (the register shifts 6 a test and keeps 24 bits; vclipw reads no register another
+ * writes).  kh1_vu0r_nclip (config vu0rclip=, host KH1_HOST_VU0RCLIP; 1 by default) 0: one vu_clipw after another. */
+extern int kh1_vu0r_nclip;
+#ifndef KH1_VU0R_CLIP_BREAK
+#define KH1_VU0R_CLIP_BREAK 0 /* tests/host/vu0r_flags_test.c compiles a fault in with 1..2 */
+#endif
+VR_INL uint32x4_t vn_clipj(int s, int t) {
+    const u32 hi_[4] = {1, 4, 0x10, 0}, lo_[4] = {2, KH1_VU0R_CLIP_BREAK == 1 ? 4 : 8, 0x20, 0};
+    float32x4_t a = VN_LD(VF(s)), w = vabsq_f32(vdupq_n_f32(VF(t)[3]));
+    return vorrq_u32(vandq_u32(vn_gt(a, w), vld1q_u32(hi_)), vandq_u32(vn_lt(a, vnegq_f32(w)), vld1q_u32(lo_)));
+}
+VR_INL void vn_clipput(uint32x4_t m, int n) {
+    uint32x2_t f = vorr_u32(vget_low_u32(m), vget_high_u32(m));
+    f = vorr_u32(f, vrev64_u32(f));
+    u32 old = n >= 4 ? 0 : PlatVu0.clip << (6 * n + (KH1_VU0R_CLIP_BREAK == 2 ? 6 : 0)); /* n tests shift it 6n */
+    PlatVu0.clip = (old | vget_lane_u32(f, 0)) & 0xffffff;
+}
+VR_INL void vu_clipw2(int s1, int t1, int s2, int t2) {
+    if (!kh1_vu0r_nclip) {
+        vu_clipw(s1, t1), vu_clipw(s2, t2);
+        return;
+    }
+    vn_clipput(vorrq_u32(vshlq_n_u32(vn_clipj(s1, t1), 6), vn_clipj(s2, t2)), 2);
+}
+VR_INL void vu_clipw3(int s1, int t1, int s2, int t2, int s3, int t3) {
+    if (!kh1_vu0r_nclip) {
+        vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3);
+        return;
+    }
+    vn_clipput(vorrq_u32(vorrq_u32(vshlq_n_u32(vn_clipj(s1, t1), 12), vshlq_n_u32(vn_clipj(s2, t2), 6)),
+                         vn_clipj(s3, t3)), 3);
+}
+VR_INL void vu_clipw4(int s1, int t1, int s2, int t2, int s3, int t3, int s4, int t4) {
+    if (!kh1_vu0r_nclip) {
+        vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3), vu_clipw(s4, t4);
+        return;
+    }
+    vn_clipput(vorrq_u32(vorrq_u32(vshlq_n_u32(vn_clipj(s1, t1), 18), vshlq_n_u32(vn_clipj(s2, t2), 12)),
+                         vorrq_u32(vshlq_n_u32(vn_clipj(s3, t3), 6), vn_clipj(s4, t4))), 4);
+}
 #else
 VR_INL void vu_clipw(int s, int t) {
     f32 w = VF(t)[3];
@@ -370,6 +413,10 @@ VR_INL void vu_clipw(int s, int t) {
     }
     PlatVu0.clip = ((PlatVu0.clip << 6) | f) & 0xffffff;
 }
+/* vu0r_translate.py fuse_clips's runs, one vclipw after another */
+#define vu_clipw2(s1, t1, s2, t2) (vu_clipw(s1, t1), vu_clipw(s2, t2))
+#define vu_clipw3(s1, t1, s2, t2, s3, t3) (vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3))
+#define vu_clipw4(s1, t1, s2, t2, s3, t3, s4, t4) (vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3), vu_clipw(s4, t4))
 #endif
 VR_INL void vu_lq(int n, u32 a) {
     if (n)

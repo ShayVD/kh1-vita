@@ -43,6 +43,7 @@ extern u32 kh1_vu0rn_b8198_drawn;
 /* what the translation and vu0r_mat.h need from host/port/vu0r.c */
 int kh1_vu0r_mat = 1;
 int kh1_vu0r_nflags = 1; /* vu0r_ops.h vn_flags (the NEON form's flags; VU0R_NFLAGS=0 runs the stored form) */
+int kh1_vu0r_nclip = 1;  /* vu0r_ops.h vu_clipw2-4 (a run of vclipw at once; VU0R_NCLIP=0 one after another) */
 u32 kh1_vu0r_mat_native, kh1_vu0r_mat_fallback, kh1_vu0r_mat_mac_native, kh1_vu0r_mat_mac_fallback;
 int kh1_vu0r_cover = 0;
 u32 kh1_vu0r_cover_hits[64];
@@ -457,6 +458,8 @@ int main(int argc, char **argv) {
 #endif
     if (getenv("VU0R_NFLAGS"))
         kh1_vu0r_nflags = atoi(getenv("VU0R_NFLAGS"));
+    if (getenv("VU0R_NCLIP"))
+        kh1_vu0r_nclip = atoi(getenv("VU0R_NCLIP"));
     state_init(&in);
     state_init(&tr.s);
     state_init(&trf.s);
