@@ -4561,6 +4561,10 @@ is 0x3b000 above the link address; ms a window):
   at frames 2,000-10,000 and Traverse Town's fight at 5,000 show the same scenes both ways (only the frame a capture
   lands on differs). Destiny Islands stays on the title menu in Vita3K, as before.
 - The Vita runs above: every route to its `frames=` both ways, 0 bad DMA sends.
+- VPK 0.4.31 (the final names): one Traverse Town run with `gsworker=2` logged `GS side: the game's thread at each
+  publish ... (gsworker=2: no GS worker)`, then stopped at frame 1 after the first disc reads and timed out at 1,500 s.
+  That is the Vita's wedged-boot symptom (the sections above). 0.4.30 ran the same mode to 7,000 frames an hour earlier,
+  and 0.4.31 changes only the names. Not retried; the Vita needs a restart before the next run.
 
 **What still blocks retiring the worker** (exactly). Both no-worker modes put ~0.7-0.95 s a window of GS ops onto a
 thread that already does ~1-1.3 s. Retirement pays when one of these holds:
