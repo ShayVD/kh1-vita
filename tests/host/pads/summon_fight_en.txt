@@ -5,9 +5,11 @@
 # The command menu: DOWN (Magic), CIRCLE, UP (the list wraps to its last row, Summon: cmdmenu.nostrict.c
 # func_0012d188 appends it after the spells), CIRCLE: the Summon list in the party's order, on the host's run
 # Simba, Genie, Dumbo, Tinker Bell, Bambi, Mushu with the cursor on Simba. CIRCLE casts it; the summon's
-# overlay (xs_*.x) loads ~700 frames later. For another summon put moves before the last CIRCLE:
-#   Genie 5200 DOWN / 5204 -, CIRCLE at 5240;  Dumbo two DOWNs (5200, 5240), CIRCLE at 5280;
-#   Tinker Bell three, Bambi four;  Mushu 5200 UP / 5204 -, CIRCLE at 5240.
+# overlay (xs_*.x) loads ~1,200 frames later. For another summon put moves before the last CIRCLE:
+#   Genie 5500 DOWN / 5504 -, CIRCLE at 5580;  Dumbo two DOWNs (5500, 5540), CIRCLE at 5580;  Tinker Bell
+#   three, CIRCLE at 5620;  Bambi four, CIRCLE at 5660;  Mushu 5500 UP / 5504 -, CIRCLE at 5580 (a CIRCLE at 5540
+#   came to nothing on the host). Host runs (2026-11-13): each summon runs to its
+#   end (Tinker Bell stays until her gauge is used) with no crash to 16,000.
 #   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/summon_fight_en.txt \
 #   KH1_HOST_FRAMES=12000 KH1_HOST_QUIET=1 KH1_HOST_TRACE=1 out/host/kh1-host
 1250 - waittitle
@@ -34,18 +36,21 @@
 3500 - goto -75 -340 30
 3700 - goto -75 -900 30
 3860 -
-4000 - goto -40 -3100 40
-4300 - goto -40 -2200 40
-4500 - goto -40 -1000 40
-4700 - goto 0 0 40
-4900 -
-5000 DOWN
-5004 -
-5040 CIRCLE
-5044 -
-5080 UP
-5084 -
-5120 CIRCLE
-5124 -
-5200 CIRCLE
-5204 -
+4000 - goto -40 -3100 25
+4300 - goto -40 -2700 25
+4450 - goto -20 -2300 25
+4600 - goto 0 -1900 25
+4750 - goto 0 -1400 25
+4900 - goto 0 -900 25
+5050 - goto 0 0 30
+5250 -
+5300 DOWN
+5304 -
+5340 CIRCLE
+5344 -
+5380 UP
+5384 -
+5420 CIRCLE
+5424 -
+5500 CIRCLE
+5504 -

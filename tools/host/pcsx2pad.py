@@ -469,7 +469,8 @@ def run_reads(script, outdir, dumps, frames, sock, state, start, drop=(), save=N
     read count (MBOX + 12, one a game frame) r0 + (F - start + 1) // 2, where r0 is its count when the state is
     loaded, and each press or dump is done with the game held at that read (the stub's watch on MBOX + 12): the new
     buttons go into that very read. Two runs from the same state then see the same input on the same game frames.
-    Wait lines are skipped (the state is past them), goto lines are refused. A --dump at frame F saves the state
+    Wait lines are skipped (the state is past them), goto lines are refused. The state should be one --reads took
+    with --save (it is held, so the game does not run between the load and the first event). A --dump at frame F saves the state
     there as OUTDIR/state-F.p2s (--sstates: PCSX2's savestate folder); tools/host/draftab.py cmp compares them."""
     os.makedirs(outdir, exist_ok=True)
     log = open(os.path.join(outdir, "pcsx2pad.log"), "w")
@@ -494,8 +495,13 @@ def run_reads(script, outdir, dumps, frames, sock, state, start, drop=(), save=N
     else:
         raise SystemExit("the pad stub is not in memory: is the pnach enabled?")
     load_state(p, state)
+    # a state taken during a hold (--reads' own --save) comes back held: the game waits in the stub until the first
+    # event is armed, so every run starts on the same vsync. A state taken while the game ran (run's --save) lets it
+    # run on, mailbox off, for however long the driver takes to get here: not exact.
+    held0 = p.read32(MBOX + 0x14) != 0
     p.write32(MBOX + 0x18, 0)
-    p.write32(MBOX + 0x14, 0)
+    if not held0:
+        p.write32(MBOX + 0x14, 0)
     p.write8s(MBOX + 4, [0xFF, 0xFF, 128, 128, 128, 128])
     r0 = p.read32(MBOX + 12)
     if sstates:  # the count the state holds: the live one has moved on if the state's mailbox was on
@@ -504,6 +510,8 @@ def run_reads(script, outdir, dumps, frames, sock, state, start, drop=(), save=N
         with zipfile.ZipFile(os.path.join(sstates, f[0])) as z:
             ee = z.read("eeMemory.bin")
         r0 = struct.unpack_from("<I", ee, MBOX + 12)[0]
+        if held0:  # the hold ends HOLD_SNAP vsyncs after the state's own count, however long the driver takes
+            p.write32(MBOX + 0x24, (struct.unpack_from("<H", ee, VBLANKS)[0] + HOLD_SNAP) & 0xFFFF)
     p.write32(MBOX, 1)
     events = {}  # read count -> [("pad", buttons, stick) | ("dump", F, addr, n) | ("end",)]
     for L in parse(script, drop):
@@ -521,7 +529,10 @@ def run_reads(script, outdir, dumps, frames, sock, state, start, drop=(), save=N
                 events.setdefault(r0 + (f - start + 1) // 2, []).append(("dump", f, a, n))
     if frames:
         events.setdefault(r0 + (frames - start + 1) // 2, []).append(("end",))
-    say("reads: state %d at frame %d, read count %d, %d events" % (state, start, r0, len(events)))
+    say("reads: state %d at frame %d, read count %d, %d events%s" % (state, start, r0, len(events), "" if held0 else
+        " (the state was not taken in a hold: the game ran between the load and the first event, this run is not exact)"))
+    if events and min(events) <= r0 and held0:
+        raise SystemExit("the first event must come after the state's read (frame > %d)" % (start + 1))
     if events and p.read32(MBOX + 12) >= min(events):
         raise SystemExit("the game ran past read %d (the first event) before it could be armed" % min(events))
     sent = None
@@ -534,6 +545,13 @@ def run_reads(script, outdir, dumps, frames, sock, state, start, drop=(), save=N
         p.write32(MBOX + 0x20, HOLD_SNAP if snap else HOLD_PRESS)
         p.write32(MBOX + 0x1C, r)
         p.write32(MBOX + 0x18, MBOX + 12)  # hold the game when the count equals r (the stub clears the watch)
+        if held0:  # the state's own hold ends now that the first event is armed
+            if not (p.read32(VBLANKS) - p.read32(MBOX + 0x24)) & 0x8000:
+                say("the driver armed the first event after the state's hold ended: this run is not exact")
+            p.write32(MBOX + 0x14, 0)
+            held0 = False
+            while not p.read32(MBOX + 0x14) and p.read32(MBOX + 12) == r0:
+                time.sleep(0.002)
         while not p.read32(MBOX + 0x14):
             time.sleep(0.002)
         for ev in events[r]:

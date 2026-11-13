@@ -422,7 +422,10 @@ def report(args):
             if not fa.exists():
                 notes.append(f"{f}: not in A")
                 continue
-            d = state_words(fa, fb, ignore, seen, at_a.get(f) != at_b.get(f))
+            if at_a.get(f) != at_b.get(f):  # taken on other vsyncs of their holds: the game's counters moved on
+                notes.append(f"{f}: not compared (states taken at vsync {at_a.get(f)} / {at_b.get(f)} of the hold)")
+                continue
+            d = state_words(fa, fb, ignore, seen, False)
             w = len(d)
             if w:
                 notes.append(f"{f}: {w} words: " + " ".join(f"{p[:2]} {x:08x} {u[::-1].hex()}/{v[::-1].hex()}"
