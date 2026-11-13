@@ -695,7 +695,8 @@ Vita (the null platform draws no 3D), and the Vita itself (not run: the Vita was
 ## wm.x's drafts against PCSX2 (wm-native, 2026-11-11)
 
 native-plan.md track A asks for each near-miss draft an overlay runs to be checked against PCSX2 on the same pad
-script. This section is the method and the first results; tests/host/wm_drafts_checked.tsv is the list.
+script. This section is the method and the first results; its list (tests/host/wm_drafts_checked.tsv) is replaced by
+tests/host/ovl_drafts_checked.tsv, "The drafts against the originals, both in PCSX2" below.
 
 **The method**
 
@@ -755,3 +756,160 @@ script. This section is the method and the first results; tests/host/wm_drafts_c
   covered by `data-match`.
 - The Vita: native wm.x is already the Vita build's (all 12 overlays since 2026-11-06), so nothing changes there; the
   Vita3K / hardware runs of the world map, Depart and one flight wait for any draft fix this check turns up.
+
+## The drafts against the originals, both in PCSX2 (overlay-verify, 2026-11-13)
+
+Track A's check of the near-miss drafts, for wm.x, gb.x, the summons and xl_limit.x (187 drafts). The section above
+compared the host with PCSX2; that mixes two programs (float rounding, load times, the host's timing), so a
+difference needs explaining before it says anything about a draft. Here PCSX2 runs both sides: the game with the
+original functions, and the same game with each draft compiled by the game's own compiler in the original's place.
+tests/host/ovl_drafts_checked.tsv is the list (it replaces tests/host/wm_drafts_checked.tsv).
+
+**The harness** (tools/host/draftab.py, tools/host/pcsx2pad.py; PCSX2 2.8.2 on its own data folder)
+
+- `draftab.py build` (in kh1-host-tc, from decomp/) compiles every draft of ovl/NAME/drafts.tsv with ee-gcc 2.96
+  -O2 -G0 (the flags `make ovl` uses) plus what the port's build means by the same C: `-fno-strict-aliasing` (the host
+  and Vita builds' flag; without it ee-gcc reloaded func_00f54050's two float ST words as one u64 before storing them,
+  and another draft hung the Gummi flight) and KH1_V0 returning its value (portability rule 10; the PS2 build is void
+  and func_00f66b38 left the packet pointer where its callers read the quadword count, which hung wm.x at its start).
+  Each draft is linked at its own address from 0x00090000 (EE RAM the game leaves zero: 0x0008E000-0x000EEFFF on the
+  routes below, checked in PCSX2 dumps), calls and data at their PS2 addresses.
+- `draftab.py pnach` adds to pcsx2pad.py's cheat: the drafts' code, a 6-word stub per draft that counts its calls
+  (0x000E7000 + 4 x index) and jumps to it, and `j stub; nop` over the original's first two words, written only while
+  its overlay is the one loaded (four halfwords of the overlay file that no other overlay has there, nested
+  extended E-codes). `--identity` (or DRAFTAB_IDENTITY=1) puts verbatim copies of the originals in the drafts' place:
+  the control. `DRAFTAB_ONLY` / `DRAFTAB_REAL` patch a subset and make some of them drafts, for bisecting.
+- **The control is the identity run, not the plain one.** Any code change in PCSX2 moves where its recompiled blocks
+  end and so when interrupts are taken: a plain run and an identity run of the same script already differ in ~90,000
+  words at the first state (load progress, timers, an animation's phase). A draft run against an identity run differs
+  only by what the drafts do.
+- `pcsx2pad.py run --reads` (from a savestate): each press and each `--dump` is done at a pad-read count of the stub
+  (script frame F is read r0 + (F - start) / 2, r0 the count in the state file), with the game held at that read,
+  and a dump is a PCSX2 savestate (`--sstates`; all of EE RAM, the scratchpad, VU and GS memory, a screenshot). What
+  it took to make two runs from one state agree word for word:
+  - holds of a fixed emulated length (the stub spins until the driver is done *and* N vsyncs have passed: 6 for a
+    press, 300 for a savestate): KH1 counts the vsyncs a frame took, so a hold whose length was the driver's wall
+    time changed what the game did next;
+  - each savestate asked for right after vsync 8 of its hold (PCSX2 saves at a vsync; the game's other threads and
+    VU1 run on while the stub holds the main one); the log says which vsync it got. A state a vsync late differs in
+    the counters vsyncs move (D_002BBDE8-D_002BBDF8, D_004D90F4, D_004E433C, some of 0x0063D6xx), so `report` does not
+    compare a pair taken on different vsyncs (it says so: 5 of the final runs' 156 states, in the Dumbo and Tinker Bell runs);
+  - the multi-threaded VU1 off (`vuThread = false`);
+  - the EE at 300% (`EECycleRate = 3`), set when two runs drifted apart a few vsyncs (read then as a lag frame from
+    a slower draft); the held states below explain those drifts too, and every run since used both, so whether 300%
+    is needed is not known.
+  With these, two plain runs of the Agrabah route from one state are identical in EE RAM, scratchpad, VU and GS
+  memory at every state.
+- PCSX2 itself: a PINE write to a code page it had write-protected (the mailbox shared the stub's page, and a long
+  hold made PCSX2 protect it) killed it with a bus error, so the mailbox moved to 0x000F1100; Read64 runs of 40,000
+  crashed it now and then (8,192 now); PINE's LoadState returns before the state is in (pcsx2pad waits for a
+  sentinel); PINE serves one client at a time. Savestates for the routes: build/ov/pcsx2*/PCSX2/sstates (not
+  committed: they hold the user's disc and card).
+- `draftab.py report` compares each draft run's states with the identity run's: EE RAM from 0x00100000 (the kernel,
+  the stub and the drafts' code below it), the scratchpad, VU0 / VU1 data memory and GS.bin, leaving out the words
+  the cheat writes at the originals' entries and the game's stacks, read from each state: the task system's stacks
+  and contexts (src/util/task.c, D_006257D4's first 0x16BC00 bytes), the sa_task coroutines' stack blocks
+  (src/util/sa_task.c, D_00669A18) and the main thread's above them. A dead frame's bytes differ whenever a draft's
+  frame is another size than the original's, and stacks hold return addresses into the drafts' code. Screenshots are
+  not part of it (a state's picture can be a frame apart while all of memory is equal).
+- The base savestates are taken inside a hold (`--reads --save`): a state taken while the game ran let it run on,
+  mailbox off, for however long the driver took to arm its first event, and two runs from it could start a few
+  vsyncs apart (three routes drifted apart from their first state that way before this was found). A held state's
+  hold ends 300 vsyncs after the state's own count. States: 17 (Agrabah's save point, frame 4504; from wm-native's
+  slot 5 after its goto onto the save point), 18 (Traverse Town's Gummi counter, frame 15020), 6 (the Agrabah fight,
+  frame 7590; not held, see below).
+
+**Routes** (each from a savestate; `I` the identity run, `B` the drafts; words = EE RAM / scratchpad / VU / GS words
+that differ outside the stacks, at every state of the run)
+
+The first four routes and the Gummi counter ran from states 7 and 8 (taken while the game ran) before held states
+existed; their pairs matched word for word anyway.
+
+| Route | Script (PCSX2) | Drafts run | B against I |
+|---|---|---|---|
+| Select World, Depart, back to Agrabah | tests/host/pads/wmchk_en.txt | 31 wm | 0 words (1 before the fix: func_00f46cb8's save-image byte) |
+| Warp Drive to Wonderland, arrival | aw_en.txt to its waitplayer | 31 wm | 0 (before: the same byte, 5 for 4) |
+| Warp Drive to Deep Jungle | dj_en.txt to its waitplayer | 31 wm | 0 |
+| Warp Drive to Olympus | he_en.txt to its waitplayer | 28 wm | 0 |
+| The Gummi flight (Warp Hole) | gummichk_en.txt (state 17) | 44 wm | 0 (before: func_00f3e988's GS constants, 6 words; with ee-gcc's strict aliasing the run hung) |
+| The garage (SQUARE on Select World) | garagechk_en.txt (state 17) | 43 wm | 0 (before: func_00f6b7c8's labels, 8 words) |
+| TRIANGLE on Select World (Gummi Ship Mission screens) | wmpic: wmchk_en.txt to 6400, TRIANGLE, CIRCLE, CROSS x2 (state 17) | 21 wm | 0 (before: func_00f22358's missing DMA chain entries, 7,500-11,000 words) |
+| The Gummi counter: GUMMI BLOCK MENU, Garage, Exit | gbx_en.txt's talk and menu from state 8 | 17 gb | 0 (before: func_00f43d70's panel, 128 words) |
+| The GUMMI BLOCK MENU's other rows and more of the Garage | gb2 (state 18) | 21 gb | 0 |
+| Each summon cast in the Agrabah fight | sum*.txt (state 6) | Genie 1, Tinker Bell 1 | 0 (Simba, Bambi, Mushu have no drafts; Dumbo's never ran) |
+
+The scripts that are not in tests/host/pads are build/ov/pads/*.txt in the worktree (not committed; the routes are
+the committed scripts' presses, re-timed for a savestate).
+
+**What it found**: eight drafts that did not do what their originals do (seven with a visible or saved effect), all
+fixed in kh1-decomp's nonmatchings (branch feat/overlay-verify; drafts.tsv's words updated), which the host and Vita
+builds compile in their place. With them, every route above gives the same memory as the originals at every state:
+
+- **wm func_00f46cb8** (wm.x's start, every route): `func_00f2abe8(26, D_01080558)` where the original passes
+  `D_00F864C0->x558`: its `beqzl v0, ...` annuls the delay slot's `lui v0, 0x108` on the fall-through, so the
+  `lb a1, 1368(v0)` reads through the object pointer. The draft wrote 5 for 7 (4 on the Warp Drive route) into the
+  save image's block 2 at +0x308 (D_003F9F80; the backup at 0x00410E88 too), which a save keeps. `draftab.py scan`
+  looks in all 187 originals for an annulled `lui` whose register the fall-through path then uses as a base: five
+  sites (wm func_00f46cb8, func_00f6f2a8, func_00f75d80; gb func_00f481b0, func_00f4ec88); the other four drafts
+  write `if (D_0108F1B8 > 0) D_0108F1B8 = -1` (gb: D_00F829F8) through the right pointer, as the originals do.
+- **gb func_00f43d70** (the GUMMI BLOCK MENU's draw loop) and **gb func_00f39eb0** (the colour picker): ported from
+  their wm twins, they kept wm.x's addresses for their data, D_0108F208 (gb.x's is D_00F82A48) and D_0108EE80 (gb.x's
+  D_00F826C0); the drafts' own headers said so, the code had not been changed. The menu's darkening panel came out
+  with zero colours and the other blend. A scan of the compiled drafts for `lui` values the original never forms
+  found these two and nothing else (one more hit is a strength-reduced 64-bit step).
+- **wm func_00f3e988** (the Gummi flight's HUD) and **wm func_00f28a68** (the mission screens): 64-bit GS
+  constants four hex zeros short: RGBAQ with Q = 0x3F80 instead of 1.0f (`0x3F8080808080`, `0x3F8080B3B300`,
+  `0x00003F8000808080`) and SCISSOR_1 with 383 in SCAY0 and 0 in SCAY1 (`0x17F01FF0000`). A scan of the 64-bit
+  constants each compiled draft builds against its original's found these and func_00f5d8e0's GIF tag with 15
+  register nibbles for the original's 11 (NREG is 11, so no effect; fixed to the same bytes).
+- **wm func_00f6b7c8** (the garage menu): the statement moves of rounds 19-47 had left `lab[]` / `box[]` pointing at
+  other menu entries than the original's (read from its stores to sp+0..52 and sp+64..88), so the menu's later
+  updates set the wrong labels' ids. Found by leaving one draft at a time out of the full set.
+- **wm func_00f22358** (the mission screens' world picture): `c = *D_00F85160` where the original loads
+  `D_00F85160` once (matched func_00f2f3b8 declares it `s32 *`), so `c` was the struct's first word, a packet
+  pointer: `c->x0 = p` and the three chains func_00f667b8 extends wrote into the packet, and the DMA chain lost its
+  ref tags. Session 145's "Open crash" (a write through a null packet pointer in this draft via func_00f667b8 after
+  TRIANGLE, CIRCLE on Select World) fits it; neither the old nor the new host build faults on wmpic, so that crash
+  was not reproduced here. Its pi literal is
+  now 3.1415926f: ee-gcc truncates decimal literals (3.1415927f gave it the original's 0x40490FDA), a port's
+  compiler rounds (0x40490FDB).
+
+Harness-only (no change to the port): func_00f66b38's KH1_V0 and the strict-aliasing reload above.
+
+**Static checks** for drafts no route runs: the summons' and xl_limit.x's five drafts were read against their
+originals (tests/host/ovl_drafts_notes.tsv); the three scans above ran over all 187; tools/ovl/valaudit.py (session
+141's value audit) was rerun and has notes on 116 drafts, almost all address forms, spill choices and call order,
+the kinds session 141 already read; it is not counted as a check here.
+
+**Coverage** (tests/host/ovl_drafts_checked.tsv): `same` on every route that runs it: wm.x 77 of 123, gb.x 22 of 59,
+xs_genie func_00f218f8, xs_tink func_00f20818. `not-run`: 46 wm.x, 37 gb.x, xs_genie func_00f22078, xs_dumbo
+func_00f222f8 (Dumbo's cast does not reach it) and xl_limit func_00f225b0 (only a Trinity mark calls it); the
+summons' and xl_limit.x's are read against their originals (the notes column). `draftab.py scan --stores` lists the
+drafts whose stores differ in shape from their original's (40, most of them address forms: a pointer stepped against
+fixed offsets, a `%lo` folded or not); that is where a reading of the not-run ones would start.
+
+**The summons in a real fight.** Save 06 (Agrabah: Storage), out of the Storage door into the town (al03), down the
+street (four gotos) into room 5, where a Fat Bandit and Bandits start a fight (D_002C5958 bit 0; func_0013a910
+allows a summon only then). The command menu: DOWN to Magic, CIRCLE, UP (the list wraps to its last row, Summon,
+which cmdmenu.nostrict.c func_0012d188 appends after the spells), CIRCLE, then the summon's row and CIRCLE.
+
+- **Host** (tests/host/pads/summon_fight_en.txt, this branch's build): each of the six from the real menu; each
+  overlay loads ~1,200 frames after the cast and runs to its end (entry (2) or (1) returning 0: Simba at 8,698,
+  Genie 10,628, Dumbo 10,302, Mushu 11,420, Bambi 9,262; Tinker Bell stays until her gauge is used) with no crash to
+  16,000. On the host's run the Summon list opens on Simba.
+- **PCSX2** (state 6 in the fight, `--reads`): each of the six cast and run to 12,000 with the drafts in place and
+  with copies of the originals, the same memory (above). In PCSX2's runs the list opens on Genie and the first press
+  after it opens is dropped (build/ov/pads/sum*.txt: Simba is DOWN, UP, CIRCLE).
+- **The Vita**: not run. tools/vita/hw_run.sh uploads the VPK's eboot.bin on every run, which AGENTS.md leaves to the
+  user, and another session had the Vita. tests/host/pads/summon_fight_vita.txt is the same route for the Vita's
+  card (five DOWNs to save 06, a waitplayer after the Storage door), checked on the host only; VPK 0.4.41 has the
+  fixed drafts.
+
+**For other work**: ee-gcc's truncating decimal-to-float conversion means a float literal in the decomp's C can give
+the PS2 build one value and a port another (3.1415927f: 0x40490FDA against 0x40490FDB). Matched code is chosen to
+match under ee-gcc, so the same can be true of any literal in src/ and ovl/; a scan of literals whose nearest float
+differs from their truncated one would list them.
+
+**Host runs with the fixed drafts** (this branch's host build): wmchk_en.txt to 9,100, wmpic to 9,000, gummichk_en.txt
+to 12,500, garagechk_en.txt to 10,000 and gbx_en.txt to 14,000 (gb.x at 10,671) run with no fault, as do the six
+summon fights.

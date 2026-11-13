@@ -47,6 +47,11 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
 /* 0.0.27: a P0 payload's F word (header qword 1, x) when each vertex carries its own F (P2 / P3, vu1_draw.h nd_23):
  * the vertex's q word holds F (0-255) and q is 1 (natdraw.c put0) */
 #define KH1_NAT_FOGV 0x100u
+/* 2026-11-12 (natp23far, vu1_draw.h): in such a vertex's F word (above its 8 bits), the program's Z for it is negative
+ * (past the far plane), which the GS clamps to its format's largest; natdraw.c put0 sets KH1_NAT_MI_TOP in its mi, and
+ * the vertex shader puts its z at that largest depth (shadergen.c: w x (1 - 2^-24), Z24's) */
+#define KH1_NAT_FTOP 0x100u
+#define KH1_NAT_MI_TOP 0x40u
 
 /* 2026-11-01: GPU skinning (docs/native-renderer.md "P13's two-bone vertices on the GPU", config natskin): a record
  * whose word 3 has KH1_NAT_SKIN (P13's, with natskin on) has 3 qwords a vertex: (x1, y1, z1, mi1 | mi2 << 16),
@@ -68,7 +73,10 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
  * form: 0 KH1GpuVert, 1 KH1GpuVertSk (two bones), 2 KH1GpuVertSk4 (four), drawn with that kind (cmdbuf.h
  * kh1_cmd_native_vbs) */
 #define KH1_NAT_VB_SK_SHIFT 18
-#define KH1_NAT_VB_SK(w3) ((w3) >> KH1_NAT_VB_SK_SHIFT & 3u)
+/* 2026-11-12: and form 5, KH1GpuVertSk5 (five bones): the form's third bit is word 3's bit 21 (bit 20 is KH1_NAT_VCOL) */
+#define KH1_NAT_VB_SK(w3) (((w3) >> KH1_NAT_VB_SK_SHIFT & 3u) | ((w3) >> (KH1_NAT_VB_SK_SHIFT + 1) & 4u))
+#define KH1_NAT_VB_SKW(fm) (((fm) & 3u) << KH1_NAT_VB_SK_SHIFT | ((fm) & 4u) << (KH1_NAT_VB_SK_SHIFT + 1))
+#define KH1_NAT_SK5 5u
 /* 0.0.34 (P12, renderer B's lit program: vu1_draw.h nd_12): a P18-format record whose word 3 has KH1_NAT_VCOL carries
  * each vertex's own colour in its second qword's word 3 (the lit colour the program computes, RGBA bytes as FTOI0
  * leaves them), drawn in place of the header's colour (natdraw.c kh1_nat_tris_at) */
@@ -173,25 +181,31 @@ u32 kh1_natvb_qw(const KH1NatVb *e);
  * P13 run whose vertices have at most 4 bones keeps, for each strip vertex, every bone's pre-weighted position (w its
  * weight; a lone bone of weight w != 1 divided by it, w 1, as nd_13 hands it over) and matrix index, in a KH1GpuVertSk
  * (form 1: the run's vertices have at most 2 bones) or a KH1GpuVertSk4 (form 2), and the vertex shader sums the bones
- * (vertex.h KH1_VERT_SKIN / KH1_VERT_SKIN4).  So a hit hands over the stubs and the run's matrices, as P18's: no bone is
+ * (vertex.h KH1_VERT_SKIN / KH1_VERT_SKIN4).  2026-11-12 (config natvb13b5): a run with a vertex of 5 bones (the
+ * Destiny Islands beach's models: 5 distinct matrices, none negligible) in a KH1GpuVertSk5, form KH1_NAT_SK5 (5, the
+ * draw kind cmdbuf.h's skin; 3 and 4 are P12's lit and P2 / P3's map entries), vertex.h KH1_VERT_SKIN5.  So a hit hands over the stubs and the run's matrices, as P18's: no bone is
  * summed on the CPU.  The vertices start at a multiple of their size from kh1_natvb_mem, so joined draws index them.
  *
  * The parse gives the bones in its "all bones" payload (vu1_draw.h nd13_core's skin 4): P18's header, records of a
- * qword (the GIF tag's low words, the vertex count, the parity) and 5 qwords a vertex: (s, t, q, the bones' matrix
- * indices a byte each, 0xFF unused), then the 4 bones' (x, y, z, w) (0 unused) */
-#define KH1_NAT_ALLB_VQ 5
+ * qword (the GIF tag's low words, the vertex count, the parity) and 6 qwords a vertex: (s, t, q, the bones' matrix
+ * indices 6 bits each from bit 0, 0x3F unused: KH1_NAT_ALLB_MI), then the 5 bones' (x, y, z, w) (0 unused).  (2026-11-12:
+ * was 5 qwords, 4 bones, a byte each) */
+#define KH1_NAT_ALLB_VQ 6
+#define KH1_NAT_ALLB_BONES 5
+#define KH1_NAT_ALLB_MI(w3, b) ((w3) >> (b) * 6 & 0x3Fu)
+#define KH1_NAT_ALLB_NONE 0x3Fu
 /* 1 when this run (its key as kh1_natvb_find's, the hash skipping the qwords skip lists, 7 after each) is seen the second
  * time running with the same words, so an entry is to be made now (kh1_natvb_learn13sk); 0 the first time */
 int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const s16 *skip, u32 nskip);
 /* the entry made from the run's "all bones" payload (all; pay: its normal payload's header for the colour, F and flags,
- * nrec / nmat) in form 1 or 2, msrc / skip / x13 as kh1_natvb_learn13's */
+ * nrec / nmat) in form 1, 2 or KH1_NAT_SK5, msrc / skip / x13 as kh1_natvb_learn13's */
 void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, const s16 *msrc, const s16 *skip, u32 nskip,
                          const s32 *x13, u32 form);
-/* the entry's vertex form (0 KH1GpuVert, 1, 2) */
+/* the entry's vertex form (0 KH1GpuVert, 1, 2, KH1_NAT_SK5) */
 u32 kh1_natvb_sk(const KH1NatVb *e);
 /* check mode: 1 when the entry's vertices and triangles are those of the "all bones" payload all */
 int kh1_natvb_check13sk(const KH1NatVb *e, const u32 *all);
-extern u32 kh1_natvb_sk_made[3]; /* entries made by form */
+extern u32 kh1_natvb_sk_made[6]; /* entries made by form */
 /* check mode: 1 when the entry's triangles, expanded, are kh1_nat_tris's of the payload pay (lin or'd in) */
 int kh1_natvb_check(const KH1NatVb *e, const u32 *pay, u32 lin);
 /* 2026-11-06 (docs/native-plan.md "Renderer A's map batches cached"; config natvbmap=, host KH1_HOST_NATVBMAP): P0 / P4

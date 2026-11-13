@@ -1,0 +1,16 @@
+# Notes carried into tests/host/ovl_drafts_checked.tsv (tools/host/draftab.py report --notes): what was fixed, and how
+# the drafts no route runs were read against their originals. docs/native-overlays.md "The drafts against the originals".
+func_00f46cb8	fixed: passed the global D_01080558 to func_00f2abe8(26, ...) where the original passes D_00F864C0->x558 (its beqzl annuls the delay-slot lui); wrote 5 for 7 (4 on Warp Drive) into the save image (block 2, +0x308)
+func_00f43d70	fixed: read its colour block from the wm twin's D_0108F208 instead of gb.x's D_00F82A48; the GUMMI BLOCK MENU's darkening panel came out black and clear
+func_00f39eb0	fixed: read the tabs' colours from the wm twin's D_0108EE80 instead of gb.x's D_00F826C0 (found by the address scan; no route opens the colour picker)
+func_00f3e988	fixed: three 64-bit GS constants four hex zeros short (RGBAQ Q 0x3F80 for 1.0f twice, SCISSOR_1 with 383 in SCAY0)
+func_00f28a68	fixed: RGBAQ constant 0x00003F8000808080 for 0x3F80000000808080 (Q 1.0f)
+func_00f5d8e0	fixed (no effect): its GIF tag listed 15 register nibbles for the original's 11; NREG is 11, so the GS read the same ones
+func_00f6b7c8	fixed: lab[] / box[] pointed at other entries than the original's (statement moves); the garage menu's highlight went to the wrong labels
+func_00f66b38	KH1_V0: the PS2 build of the draft is void and left the packet pointer in v0; the port returns the count, as draftab.py's build does
+func_00f54050	same in the PCSX2 run; with ee-gcc's default strict aliasing its ST words were reloaded before being stored (the port builds with -fno-strict-aliasing)
+func_00f20818	static: the same switch on D_00F20D88 (0 / 100 / 101 / other), calls, stores and return values; only the jump past the tail's null test differs
+func_00f218f8	static: two independent instructions in the other order (lui s4 / move s0, sp)
+func_00f22078	static: the free-slot search's i * 416 strength-reduced to a 416 step; the same tests, copies, call and return
+func_00f225b0	static: equal constants in other saved registers, s3 stepped instead of copied, a store to sp+12 above a call that cannot read it; its only caller is a Trinity mark
+func_00f222f8	not run: Dumbo's cast does not reach it (its strip builder); not read in full (390 instructions)

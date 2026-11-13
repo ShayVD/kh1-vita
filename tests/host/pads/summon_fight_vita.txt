@@ -1,0 +1,54 @@
+# summon_fight_vita.txt (overlay-verify, 2026-11-13): summon_fight_en.txt for the Vita's own card (saves 01 and 04-07;
+# 01, the newest, opens the load list and five DOWNs reach 06, Agrabah: Storage, as in wm_vita.txt). The waitplayer
+# lines after each room change hold the script while the Vita loads the next room. Not run on the Vita yet.
+#   VITA_IP=... PAD=tests/host/pads/summon_fight_vita.txt tools/vita/hw_run.sh OUT 1800 frames=9000 renderer=native
+# The Summon list's rows and the edits for another summon: summon_fight_en.txt.
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3300 - goto -75 150 30
+3500 - goto -75 -340 30
+3700 - goto -75 -900 30
+3860 -
+3870 - waitplayer
+4000 - goto -40 -3100 25
+4300 - goto -40 -2700 25
+4450 - goto -20 -2300 25
+4600 - goto 0 -1900 25
+4750 - goto 0 -1400 25
+4900 - goto 0 -900 25
+5050 - goto 0 0 30
+5250 -
+5300 DOWN
+5304 -
+5340 CIRCLE
+5344 -
+5380 UP
+5384 -
+5420 CIRCLE
+5424 -
+5500 CIRCLE
+5504 -

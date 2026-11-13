@@ -533,7 +533,7 @@ over is compared with the entry's (`kh1_natvbgum_check`):
 
 Logs: the host's `natgummivb=` line and the `vu1 frame` lines' `natgummivb` counts; the Vita watchdog's
 `natgummivb=` line (hits, entries made, not cacheable by why, parsed for their lights, stale). Numbers:
-native-plan.md "The Gummi batches on the GPU".
+native-plan-stages-0-5.md "The Gummi batches on the GPU".
 
 ## P2 / P3: the fogged map and its translucent layer (0.0.27, `natp23`)
 
