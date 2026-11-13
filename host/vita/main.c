@@ -290,6 +290,8 @@
  *                             1, the default)
  *       neon=MASK             stage 9's port override table (host/ovr/overrides.tsv): the game functions run as hand-written
  *                             NEON where their bit is set (every bit, the default); 0 runs the game's matching C for all
+ *       fnprof=1              (opt-in, a KH1_FNPROF=1 build) the game thread's functions sampled, `kh1-fnprof:` lines at
+ *                             the stop (fnprofstart= / fnprofend= the frames; tools/vita/fnprof.py)
  *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
  *       natvbhome=0           every natvb entry's matrices at u_m[0], so cached runs never join (1, the default: each
  *                             new entry's after the last one's, natdraw.c)
@@ -904,6 +906,7 @@ void kh1_host_vblank(void) {
         sceKernelDelayThread(8 * 1000 * 1000);
     }
     if (max_frames && frames >= max_frames) {
+        { extern void kh1_fnprof_dump(void); kh1_fnprof_dump(); } /* stage 9: the opt-in function profile */
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
         kh1_vita_quit(0);
@@ -2906,6 +2909,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
     else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }
+    else if (strcmp(line, "fnprof") == 0) { extern int kh1_fnprof_on; kh1_fnprof_on = atoi(v); } /* fnprof.c (opt-in) */
+    else if (strcmp(line, "fnprofstart") == 0) { extern u32 kh1_fnprof_start; kh1_fnprof_start = (u32)strtoul(v, 0, 0); }
+    else if (strcmp(line, "fnprofend") == 0) { extern u32 kh1_fnprof_end; kh1_fnprof_end = (u32)strtoul(v, 0, 0); }
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);
@@ -3419,6 +3425,7 @@ int main(int argc, char **argv) {
     }
     kh1_vita_audio_init();
     kh1_vita_movie_init(); /* track B: the movies from the disc image (movie.c), movies=0 the stub */
+    { extern void kh1_fnprof_init(void); kh1_fnprof_init(); } /* stage 9: fnprof=1 in a KH1_FNPROF=1 build */
     vlog("kh1-vita: func_00100558 (the game's main)\n");
     func_00100558(argc, argv);
     vlog("kh1-vita: func_00100558 returned after %lu frames, %u disc reads, %lu overlay calls\n", frames,
