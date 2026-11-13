@@ -3981,6 +3981,147 @@ this change. `ps2mc_test`'s mc_test fails only as a 32-bit binary under qemu-i38
 passes all 26 checks. `dmawalk_test` no longer links (`kh1_dma_cur_kind` and `kh1_clocksmp` undefined: the test's
 file list is older than host/null/dmawalk.c). The script stops there, so the steps after it did not run.
 
+### Busier scenes: Traverse Town and the fights (2026-11-13, `feat/busy-profile`, VPK 0.4.80-0.4.81, config.txt `vu0inl=`, `vu0rflags=`, `vu0rclip=`)
+
+"Where that should end" below says the busier scenes need headroom that the Destiny Islands measurements did not
+show: Traverse Town, and fights with many skinned enemies. This section profiles the game thread in those scenes,
+ranks what is left there, and converts the three hottest spots that are not another stage's. The run files and
+scripts are in the busy-profile worktree's build/bp/ (out of Git).
+
+**The routes.**
+- Traverse Town, the First District: `gbx_en.txt` (the world map, then tw01), frames 8,000-10,050 (stage 9 round 2's
+  window).
+- Traverse Town, the Second District with its Heartless: new `tests/host/pads/tt2_en.txt` (host) and `tt2_vita.txt`
+  (the Vita's card). They load the newest save, jump with `goto=3,1,0` (world 3 room 1 entrance 0; room 0 is the First
+  District), and from 4,000 fight as `fight_en.txt` does (the stick round the four ways, CIRCLE 3 frames in 5, CROSS
+  once a cycle). On the host the room loads tw02.ard and three enemy model sets (xa_ex_2230, 2280, 2320) at ~2,900.
+  The fight runs from ~4,200 (VU1 runs 219 K / 300 frames) and fades out by ~6,600: from there the counts are the
+  same every 300 frames, which looks like the party down. Use 4,200-6,600.
+- The Dive's fights: `fight_en.txt`, 12,700-18,000 (the Shadows), with two stretches that run builders nothing
+  else runs: 15,500-16,600 (finishers: func_001ab0e0, 700-6,700 calls / 300 frames, 4-16 MiB copied out of the
+  scratchpad) and 17,300-18,000 (func_001b6910, 450-750 calls / 300 frames).
+
+**`goto=` on main was broken.** #64 added `goto=W,R,E` (stage6-p13) and #66 added `goto=ENTRANCE@FRAME` (stage7-texsrc)
+under the same config.txt key and host variable. On the Vita the first branch took `goto=1,3,10` as entrance 1 from
+frame 0 and the second was dead code; on the host both parsers ran on the same string. host/null/room.c now tells
+them apart by the comma (one key, one parser); the Vita's duplicate branch is gone. main fixed the same in parallel
+(b6960c40, each parser skipping the other's form); the merge keeps the one parser in room.c, with the Vita's config
+handing it either form.
+
+**The Vita: not measured.** VPK 0.4.80 (main + the goto fix) hung at boot, frame 3, at a disc read (`PlatCdRead lsn
+165215`) on 2026-11-13 ~00:10. The run before it on the same console (stage1-batch's 0.4.10) hung the same way at
+frame 1, and the run after it (stage7-retire's 0.4.31) at frame 1 too: the console needs a restart, and the Vita
+profile runs (tt2 and fight_en with `vu0rtime=1`) and the A/B below are still to do. So the ranking is the host's.
+
+**The host profile.** The ARM Linux build under qemu-arm (`KH1_HOST_PCPROF`, 1 ms of the game thread's CPU;
+`tools/host/pcprof_ra.py`, a return address's samples counted as its callee's), main at 290f25d9. qemu emulates NEON
+and VFP by helpers, so float code weighs more than on the A9 (stage 9's caveat): read the shares as a ranking. The
+renderer, walk and VU1 programs (`nat_*`, `tr_*`, the VIF / DMA / GS queue, other stages' areas) and libc are left
+out; "of the game" is the share of what is left.
+
+| function | what | TT First District (8,000-10,050) | TT Second District, the fight (4,500-6,600) | the Dive's fights (12,700-18,000) |
+| --- | --- | --- | --- | --- |
+| (left out: renderer, walk, VU1, libc) | | 75 % of all | 70 % | 82 % |
+| func_00162c5c | the skeleton's 4x4 product (NEON, round 1) | 13.6 % of the game | 11.7 % | 11.4 % |
+| clip8 | grideff's eight-corner test (NEON, round 2) | 11.0 % | 15.8 % | 1.3 % |
+| libvu0 (sceVu0*, all) | MulMatrix / Rot* NEON since 0.0.33; the rest small helpers | 22 % (5.2 % of all) | 19 % (5.3 %) | 16 % (2.6 %) |
+| mdldraw_neon, func_0015fd20, func_00162cd0, func_00162848 | rounds 1-3's overrides | 17 % | 14 % | 18 % |
+| kh1_vu0rn_* | b8198 / b3870, native since #63 | 3.6 % | 6.9 % | 3.2 % |
+| kh1_vu0rf_func_001ab0e0 | a translated VU0 builder | — | — | 7.2 % |
+| kh1_vu0rf_func_001b6910 | a translated VU0 builder | — | — | 3.9 % |
+| PlatVu0Fmac, vu0_set, PlatVu0Ftoi | VU0 macro ops called by pppKeMdlDttDraw | — | — | 5.6 % |
+| func_00164768, func_001655e0, func_001636d0 | motion curve, objmotion, IK pass (scalar) | 3.3 % | 2.8 % | 4.0 % |
+
+Traverse Town's game code is what the Destiny Islands' was: the overrides of rounds 1-3 and libvu0, NEON already and
+heavy only under qemu, with nothing else above 1.5 % of the game. The scalar game math left (func_00164768, a Hermite
+with two divides; func_001655e0; the IK pass's own code) is under 1.5 % each: no stage 9 candidate worth a round.
+
+The fights are different by stretch:
+
+| stretch | first | second | third |
+| --- | --- | --- | --- |
+| finishers, 15,500-16,600 | kh1_vu0rf_func_001ab0e0 21.2 % of the game | PlatVu0Fmac + vu0_set + PlatVu0Ftoi 17.0 % (from pppKeMdlDttDraw) | func_00162c5c 8.9 % |
+| last, 17,300-18,000 | kh1_vu0rf_func_001b6910 24.0 % | func_0015fd20 9.4 % | func_00162c5c 6.4 % |
+
+By line (addr2line on the samples' pcs), ab0e0's samples are the flagged FMAC of its vertex loop and the flags
+(`vu_fmac(..., 1)` and vu_flags: ~660 of 1,283), the six vclipw of each triangle (~470) and the divide; b6910's the
+divide, the flags (~150 of ~650) and the vclipw. The flags were computed by storing the NEON result and testing each
+field with a VFP compare (`vcmpe` + `vmrs`), and each vclipw moved its judgment out of NEON on its own: on the A9 both
+are NEON-to-core transfers, which stall. Hand-writing ab0e0 (3,019 instructions) and b6910 (1,569) as #63 did b3870 and
+b8198 would take most of their time; that is a session each and they run only in these two stretches, so this round
+takes the ops they share instead.
+
+**The conversions** (all on by default; each switch 0 is the code before):
+
+1. **`vu0inl=`** (host `KH1_HOST_VU0INL`): the VU0 macro ops of the translated ppp code (src/ppp/kemdl.nostrict.c's
+   pppKeMdlDttDraw, keshpdtt.nostrict.c: 205 calls of PlatVu0Fmac, Move, Ftoi, Itof, Div, all with constant
+   arguments) inlined. Each was a function with a lane loop around a switch on the op and a second loop for the flags.
+   host/include/platform/vu0inl.h has always-inline forms of the same C over vu.h's names; tools/vita/build.py's new
+   `UNIT_INC` forces it into the two files (`-include`), so the game's sources and the decomp submodule stay as they
+   are. The op, mask, registers and broadcast fold away: what is left is the same float operations in the same order
+   (on the Vita, straight VFP with the flags). The two objects grow from 7.9 KB to 41 KB of code (each call keeps a
+   cold fallback).
+2. **`vu0rflags=`** (host `KH1_HOST_VU0RFLAGS`): vu0r_ops.h `vn_flags`, the MAC / status flags of a flagged FMAC in the
+   translated builders taken on the NEON result as integer masks (zero: the bits shifted left by one all 0; the sign:
+   the top bit), joined into one word with one transfer. A NEON result is never a denormal (NEON flushes them), so
+   "all 0 but the sign" is exactly `r == 0.0f`, and a NaN is neither: the same flags.
+3. **`vu0rclip=`** (host `KH1_HOST_VU0RCLIP`): tools/host/vu0r_translate.py's `fuse_clips` turns a run of 2-4
+   consecutive vclipw (the translation has 39 runs of four and 39 of two: a triangle's six tests) into vu_clipw2 / 3 /
+   4. The NEON form judges each test as vu_clipw does, puts it in its six bits of the run and moves the run to the
+   clip register once; the scalar form (the plain translation) is the vclipw one after another.
+
+**Checked.**
+- tests/host/vu0inl_test.c: random ops (every op, destination ACC / vf0 / any, every mask, broadcast and Q, frac 0 /
+  4 / 12 / 15) and the two files' 205 calls with their own constant arguments (taken from the sources by
+  port_selftest.sh), each against host/port/vu0.c's function from the same state, the whole PlatVu0 bit for bit:
+  1,384,701 ops, 0 differences on x86 (`-m32 -msse2`) and on ARM (qemu-arm, cortex-a9 NEON). Four deliberate faults
+  (the sticky status bits, MAX writing vf0, Ftoi's field mask, MSUB's order) are each caught on both. One tolerance:
+  when two *different* NaNs meet in one op, which comes out is the compiler's choice of operand order for a
+  commutative op (on ARM gcc 13 took them the other way round in the function and in the inline form), so the test
+  makes every NaN the one NaN before each op. The VU has no NaNs; integer words read as floats are where the game
+  could meet them.
+- tests/host/vu0r_flags_test.c (ARM, the Vita's flush-to-zero): vn_flags against vu_flags on 400,000 NEON results
+  (adds, subtracts, multiplies, multiply-adds of zeros, denormals, the largest floats, infinities, NaNs), every field
+  mask: 0 differences; and vu_clipw2 / 3 / 4 against the same vclipw one after another on 300,000 runs: 0. Five
+  deliberate faults caught.
+- tests/host/vu0r_native_test.c now also runs func_001b6910's translation in its two forms (b3870's inputs with
+  opdma.c's flags for it): 4,000 cases, 0 differences on ARM and x86, with the flags and clip switches on and off;
+  b8198 and b3870 as before, 0. func_001ab0e0 faults on b3870-shaped inputs (it reads other fields), so the game's own
+  calls check it (next).
+- The game's own calls (the ARM build under qemu-arm, `KH1_HOST_VU0RCHECK=50 KH1_HOST_GSQ_CHECK=50`: every builder's
+  packet bytes and the PlatVu0 it leaves, and the GS state, memory and commands, every 50 frames): Traverse Town's
+  Second District to 8,100 with each switch alone off, all on (twice) and all off: all 324 digests the same in every
+  run. The Dive's fights to 17,700 (through ab0e0's ~15,000 calls and into b6910's stretch), all on, all off and
+  vu0rflags alone off: all 708 digests the same.
+- A host finding: runs with the pcprof sampler on can leave the others' builder digest (one Traverse Town run at 7,950,
+  the two profiled fight runs at 17,550 and 17,700) while their GS digests stay the same to the end; the same
+  configurations without the sampler match. Stage 9 found that the host has a path that depends on wall-clock time
+  (its slowed runs diverged too); the sampler's signals are another way to hit it. Compare digests from runs without
+  `KH1_HOST_PCPROF`.
+
+**Host A/B** (the fights, the ARM build under qemu-arm with pcprof from 15,500 to 18,000, all three switches on against
+all three off; samples are 1 ms of the game thread's qemu CPU time, per frame of the stretch):
+
+| stretch | what | all off | all on | |
+| --- | --- | --- | --- | --- |
+| finishers (15,500-16,600, ~560 frames) | pppKeMdlDttDraw and the VU0 op calls it makes | 1.86 a frame (38 + 997) | 0.68 (370 + 14) | −63 % |
+| | func_001ab0e0 (translated) | 2.09 | 2.03 | −3 % (noise) |
+| last (17,300-18,000, ~355 frames) | func_001b6910 (translated) | 1.63 | 1.83 | noise |
+
+vu0inl's cut is the calls, the switch and the loops gone, which the A9 pays as well. vu0rflags and vu0rclip do not
+move qemu's numbers: qemu runs each NEON instruction as a helper call and a NEON-to-core move costs it no more than
+anything else, while on the A9 such a move waits for the NEON pipeline to drain (the reason for both changes). Whether
+they pay is for the Vita A/B to say; they stay on by default as AGENTS.md asks, with their off switches for it.
+
+**On the Vita** (still to do; VPK 0.4.81 in the busy-profile worktree's build/VPK has all three on): tt2_vita.txt
+with `goto=3,1,0 frames=10000` and fight_en.txt to 18,000, each with the defaults and with `vu0inl=0 vu0rflags=0
+vu0rclip=0`, alternated, plus `vu0rtime=1` on one pair for the builders' milliseconds. Read the split's "the rest"
+over 4,200-6,600 (tt2) and over 15,500-16,600 and 17,300-18,000 (the fights).
+
+**For the stage1-batch session (the GPU side):** nothing new here. In the fight stretches the game thread's builders
+are a few hundred ms a window at most; the finishers' ~1 s a window of GPU waits at ~1 G blended pixels (gpu-fill's
+finding) is still the larger limit there.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles

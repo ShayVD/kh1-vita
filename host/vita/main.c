@@ -339,6 +339,15 @@
  *                             func_001b3870, 0x40 func_001b8198; 0 for the translation (the same output)
  *       vu0rnatab=1           (opt-in) vu0rnat flipped between 0 and its mask each log window: an A/B in one run
  *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
+ *       vu0rflags=0           2026-11-13 (busy-profile): the translated builders' flagged FMACs store the result and
+ *                             test each field with a VFP compare (as before); 1, the default: the MAC / status flags
+ *                             from the NEON result as integer masks (host/port/vu0r_ops.h vn_flags, the same flags)
+ *       vu0rclip=0            2026-11-13 (busy-profile): the translated builders' runs of vclipw one at a time, each
+ *                             judgment moved out of NEON on its own (as before); 1, the default: a run of 2-4 judged
+ *                             in NEON and moved once (vu0r_translate.py fuse_clips, vu0r_ops.h vu_clipw2-4)
+ *       vu0inl=0              2026-11-13 (busy-profile): the VU0 macro ops of the translated ppp code (PlatVu0Fmac, Move,
+ *                             Ftoi, Itof, Lq, Sq, Div) as calls into host/port/vu0.c (as before); 1, the default: inlined
+ *                             at their call sites (include/platform/vu.h, the same results)
  *       natbjoin=0            the GPU thread takes natone's chains a packet at a time (as before 2026-11-09); 1, the
  *                             default: a chain at a time, its packets' indices joined once and kept (pipes.c
  *                             r_nat_chain); 2: check mode, both ways expanded and compared, drawn the old way
@@ -360,7 +369,7 @@
  *                             columns (as before: a 1024-wide texture of the 512-wide 3D target, the Destiny Islands'
  *                             room 3 events, went to GS memory's bytes, 4 MiB converted a frame); 1, the default: over
  *                             the target's row length only (cmdbuf.c sampled)
- *       goto=E@F              2026-11-12 (measurement runs; goto=W,R,E below is another form): once, from frame F with a player on the field, entrance E of
+ *       goto=E@F              2026-11-12 (measurement runs; goto=W,R,E above is another form): once, from frame F with a player on the field, entrance E of
  *                             the current world asked for as a door would (host/null/room.c; host KH1_HOST_GOTO)
  *       snapsrc=0            stage 4 part 2: the frame copy for the GPU thread stores every block still waiting in its
  *                             source first (as before 0.0.98); 1, the default: such blocks (bound this frame or the
@@ -2767,8 +2776,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
     else if (strcmp(line, "clutkept") == 0) kh1_gsmem_clutkept = atoi(v) == 64 ? 64 : 512; /* 2026-11-12 (gsmem.c) */
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
-    else if (strcmp(line, "goto") == 0 && !strchr(v, ',')) { /* 2026-11-12: ENTRANCE@FRAME, host/null/room.c's room jump
-                                                               * (measurement runs; W,R,E: the form below) */
+    else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
+                                            * (measurement runs; the comma tells the forms apart there) */
         extern const char *kh1_room_goto;
         static char g[32];
         snprintf(g, sizeof g, "%s", v);
@@ -2829,14 +2838,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
-    else if (strcmp(line, "goto") == 0) { /* 2026-11-12, stage6-p13: platform/room.h kh1_room_goto_arm */
-        extern void kh1_room_goto_arm(s32, s32, s32);
-        int gw, gr, ge;
-        if (sscanf(v, "%d,%d,%d", &gw, &gr, &ge) == 3) {
-            kh1_room_goto_arm(gw, gr, ge);
-            vlog("kh1-vita: goto=%d,%d,%d: the jump once the player stands in the field\n", gw, gr, ge);
-        }
-    }
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "zlift") == 0) { extern int kh1_vertex_zlift; kh1_vertex_zlift = atoi(v) ? 1 : 0; } /* 2026-11-12 */
     else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -2932,6 +2933,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rnat") == 0) { extern int kh1_vu0r_nat; kh1_vu0r_nat = (int)strtol(v, 0, 0); } /* vu0-native */
     else if (strcmp(line, "vu0rnatab") == 0) { extern int kh1_vu0r_natab; kh1_vu0r_natab = atoi(v); } /* vu0-native */
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
+    else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
+    else if (strcmp(line, "vu0rflags") == 0) { extern int kh1_vu0r_nflags; kh1_vu0r_nflags = atoi(v) != 0; } /* busy-profile */
+    else if (strcmp(line, "vu0inl") == 0) { extern int kh1_vu0_inl; kh1_vu0_inl = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
     else if (strcmp(line, "xjoin") == 0) kh1_cmd_xjoin = atoi(v); /* 2026-11-12: cmdbuf.c xjoin */

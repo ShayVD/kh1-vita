@@ -153,6 +153,34 @@ VR_INL uint32x4_t vn_gt(float32x4_t a, float32x4_t b) {
  * register a store wrote and keeps the values in NEON registers from one op to the next instead of reloading them */
 typedef float32x4_t vn_q __attribute__((aligned(4)));
 #define VN_LD(p) (*(const vn_q *)(p))
+/* 2026-11-13 (busy-profile, docs/native-plan.md "Busier scenes"): vu_flags on the NEON result itself.  The scalar form
+ * stores the vector and tests each field with a VFP compare (r == 0.0f, a vcmpe and a vmrs) and its sign bit; here
+ * zero is the bits without the sign all 0 (vceq.i32 on the bits shifted left by one), the sign the top bit, both as
+ * NEON integer masks against each field's MAC bit, joined into one word.  The same flags: a NEON result is never a
+ * denormal (NEON flushes them), so "all 0 but the sign" is exactly what r == 0.0f says, and a NaN is neither.  The
+ * translated builders' flagged FMACs (ab0e0's vertex loop, b6910's) were their hottest lines after the divide.
+ * kh1_vu0r_nflags (config vu0rflags=, host KH1_HOST_VU0RFLAGS; 1 by default) 0: vu_flags as before. */
+extern int kh1_vu0r_nflags;
+#ifndef KH1_VU0R_FLAGS_BREAK
+#define KH1_VU0R_FLAGS_BREAK 0 /* tests/host/vu0r_flags_test.c compiles a fault in with 1..3 */
+#endif
+VR_INL void vn_flags(int mask, float32x4_t r) {
+    const u32 zb[4] = {mask & 8 ? 8u : 0u, mask & 4 ? 4u : 0u, mask & 2 ? 2u : 0u, mask & 1 ? 1u : 0u};
+    const u32 sb[4] = {mask & 8 ? 0x80u : 0u, mask & 4 ? 0x40u : 0u, mask & 2 ? 0x20u : 0u,
+                       mask & 1 ? (KH1_VU0R_FLAGS_BREAK == 1 ? 0u : 0x10u) : 0u};
+    uint32x4_t u = vreinterpretq_u32_f32(r), z, sg, m;
+    uint32x2_t f;
+    u32 mac, st;
+    z = vceqq_u32(vshlq_n_u32(u, KH1_VU0R_FLAGS_BREAK == 2 ? 2 : 1), vdupq_n_u32(0)); /* +-0 */
+    sg = vreinterpretq_u32_s32(vshrq_n_s32(vreinterpretq_s32_u32(u), 31));          /* the sign: all ones */
+    m = vorrq_u32(vandq_u32(z, vld1q_u32(zb)), vandq_u32(sg, vld1q_u32(sb)));
+    f = vorr_u32(vget_low_u32(m), vget_high_u32(m));
+    f = vorr_u32(f, vrev64_u32(f));
+    mac = vget_lane_u32(f, 0);
+    st = (mac & 0x0f ? 1 : 0) | (mac & 0xf0 ? 2 : 0);
+    PlatVu0.mac = mac;
+    PlatVu0.stat = (PlatVu0.stat & ~3u) | st | (KH1_VU0R_FLAGS_BREAK == 3 ? 0 : st << 6);
+}
 /* a result into fd's (or ACC's) fields in mask */
 VR_INL void vn_st(f32 *p, int mask, float32x4_t r) {
     if (mask == 15) {
@@ -187,9 +215,13 @@ VR_INL void vu_fmac(int op, int d, int mask, int s, int t, int bc, int flags) {
     default: r = vbslq_f32(vn_lt(a, b), a, b); break;
     }
     if (flags && op != PLAT_VU0_MAX && op != PLAT_VU0_MINI) {
-        f32 f_[4];
-        vst1q_f32(f_, r);
-        vu_flags(mask, f_);
+        if (kh1_vu0r_nflags)
+            vn_flags(mask, r);
+        else {
+            f32 f_[4];
+            vst1q_f32(f_, r);
+            vu_flags(mask, f_);
+        }
     }
     vn_put(d, mask, r);
 }
@@ -323,6 +355,49 @@ VR_INL void vu_clipw(int s, int t) {
     f = vorr_u32(vget_low_u32(m), vget_high_u32(m));
     PlatVu0.clip = ((PlatVu0.clip << 6) | vget_lane_u32(f, 0) | vget_lane_u32(f, 1)) & 0xffffff;
 }
+/* 2026-11-13 (busy-profile, docs/native-plan.md "Busier scenes"): a run of 2-4 vclipw (vu0r_translate.py fuse_clips:
+ * ab0e0's and the other builders' triangles test six a time, four and two).  Each judgment as vu_clipw makes it, in
+ * its six bits of the run (the first highest), ORed in NEON and moved to the clip register once: what the vclipw one
+ * after another leave, bit for bit (the register shifts 6 a test and keeps 24 bits; vclipw reads no register another
+ * writes).  kh1_vu0r_nclip (config vu0rclip=, host KH1_HOST_VU0RCLIP; 1 by default) 0: one vu_clipw after another. */
+extern int kh1_vu0r_nclip;
+#ifndef KH1_VU0R_CLIP_BREAK
+#define KH1_VU0R_CLIP_BREAK 0 /* tests/host/vu0r_flags_test.c compiles a fault in with 1..2 */
+#endif
+VR_INL uint32x4_t vn_clipj(int s, int t) {
+    const u32 hi_[4] = {1, 4, 0x10, 0}, lo_[4] = {2, KH1_VU0R_CLIP_BREAK == 1 ? 4 : 8, 0x20, 0};
+    float32x4_t a = VN_LD(VF(s)), w = vabsq_f32(vdupq_n_f32(VF(t)[3]));
+    return vorrq_u32(vandq_u32(vn_gt(a, w), vld1q_u32(hi_)), vandq_u32(vn_lt(a, vnegq_f32(w)), vld1q_u32(lo_)));
+}
+VR_INL void vn_clipput(uint32x4_t m, int n) {
+    uint32x2_t f = vorr_u32(vget_low_u32(m), vget_high_u32(m));
+    f = vorr_u32(f, vrev64_u32(f));
+    u32 old = n >= 4 ? 0 : PlatVu0.clip << (6 * n + (KH1_VU0R_CLIP_BREAK == 2 ? 6 : 0)); /* n tests shift it 6n */
+    PlatVu0.clip = (old | vget_lane_u32(f, 0)) & 0xffffff;
+}
+VR_INL void vu_clipw2(int s1, int t1, int s2, int t2) {
+    if (!kh1_vu0r_nclip) {
+        vu_clipw(s1, t1), vu_clipw(s2, t2);
+        return;
+    }
+    vn_clipput(vorrq_u32(vshlq_n_u32(vn_clipj(s1, t1), 6), vn_clipj(s2, t2)), 2);
+}
+VR_INL void vu_clipw3(int s1, int t1, int s2, int t2, int s3, int t3) {
+    if (!kh1_vu0r_nclip) {
+        vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3);
+        return;
+    }
+    vn_clipput(vorrq_u32(vorrq_u32(vshlq_n_u32(vn_clipj(s1, t1), 12), vshlq_n_u32(vn_clipj(s2, t2), 6)),
+                         vn_clipj(s3, t3)), 3);
+}
+VR_INL void vu_clipw4(int s1, int t1, int s2, int t2, int s3, int t3, int s4, int t4) {
+    if (!kh1_vu0r_nclip) {
+        vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3), vu_clipw(s4, t4);
+        return;
+    }
+    vn_clipput(vorrq_u32(vorrq_u32(vshlq_n_u32(vn_clipj(s1, t1), 18), vshlq_n_u32(vn_clipj(s2, t2), 12)),
+                         vorrq_u32(vshlq_n_u32(vn_clipj(s3, t3), 6), vn_clipj(s4, t4))), 4);
+}
 #else
 VR_INL void vu_clipw(int s, int t) {
     f32 w = VF(t)[3];
@@ -338,6 +413,10 @@ VR_INL void vu_clipw(int s, int t) {
     }
     PlatVu0.clip = ((PlatVu0.clip << 6) | f) & 0xffffff;
 }
+/* vu0r_translate.py fuse_clips's runs, one vclipw after another */
+#define vu_clipw2(s1, t1, s2, t2) (vu_clipw(s1, t1), vu_clipw(s2, t2))
+#define vu_clipw3(s1, t1, s2, t2, s3, t3) (vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3))
+#define vu_clipw4(s1, t1, s2, t2, s3, t3, s4, t4) (vu_clipw(s1, t1), vu_clipw(s2, t2), vu_clipw(s3, t3), vu_clipw(s4, t4))
 #endif
 VR_INL void vu_lq(int n, u32 a) {
     if (n)

@@ -138,7 +138,12 @@ void kh1_room_warp_poll(void) {
             if (!p) p = getenv("KH1_HOST_GOTO");
 #endif
             goto_e = -1;
-            if (p && strchr(p, ',')) p = 0; /* (2026-11-12: W,R,E is stage6-p13's form, kh1_room_goto_arm below) */
+            if (p && strchr(p, ',')) { /* 2026-11-12 (busy-profile): W,R,E is stage6-p13's form (kh1_room_goto_arm); both
+                                        * merged under the one key, so the comma tells them apart */
+                int gw, gr, ge;
+                if (sscanf(p, "%d,%d,%d", &gw, &gr, &ge) == 3) kh1_room_goto_arm(gw, gr, ge);
+                p = 0;
+            }
             if (p && *p) {
                 goto_e = 0;
                 while (*p >= '0' && *p <= '9') goto_e = goto_e * 10 + (*p++ - '0');
@@ -157,11 +162,6 @@ void kh1_room_warp_poll(void) {
     }
 #ifndef KH1_VITA
     static int env = -1;
-    if (env < 0) {
-        const char *g = getenv("KH1_HOST_GOTO");
-        int gw, gr, ge;
-        if (g && sscanf(g, "%d,%d,%d", &gw, &gr, &ge) == 3) kh1_room_goto_arm(gw, gr, ge);
-    }
     if (env < 0) {
         const char *p = getenv("KH1_HOST_WARP");
         env = 0;

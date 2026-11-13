@@ -79,6 +79,12 @@ UNIT_OPT = {
 }
 if os.environ.get("KH1_VITA_UNITOPT") == "0":
     UNIT_OPT = {}
+# 2026-11-13 (busy-profile): headers forced into a game file (host/include/platform/vu0inl.h: the VU0 macro ops of the
+# translated ppp code inlined, config vu0inl=).  Not tied to KH1_VITA_UNITOPT: the switch is at run time.
+UNIT_INC = {
+    "src/ppp/kemdl.nostrict.c": ["-include", "platform/vu0inl.h"],     # pppKeMdlDttDraw: models as sprites
+    "src/ppp/keshpdtt.nostrict.c": ["-include", "platform/vu0inl.h"],  # the shapes' sprites
+}
 
 # gcc 14 and later refuse these by default (vitasdk's gcc is 15; the Linux cross gcc may be older)
 CFLAGS_GCC14 = ["-Wno-error=return-mismatch", "-Wno-error=declaration-missing-parameter-type"]
@@ -185,13 +191,13 @@ def compile_game(cc, files, ovl, out):
         os.makedirs(os.path.dirname(obj), exist_ok=True)
         src = path
         if path in ovl:
-            p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + ["-E", path], cwd=ROOT, capture_output=True, text=True)
+            p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + UNIT_INC.get(path, []) + ["-E", path], cwd=ROOT, capture_output=True, text=True)
             if p.returncode:
                 return path, False, census.first_error(p.stderr) or [p.stderr.strip()[-300:]]
             text, calls[path] = ovl_rewrite(p.stdout)
             src = os.path.join(out, path + ".i")
             open(src, "w").write(text)
-        p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + UNIT_OPT.get(path, []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
                            env=dict(os.environ, LC_ALL="C"))
         errs = census.first_error(p.stderr)
         return path, p.returncode == 0, errs or ([p.stderr.strip()[-300:]] if p.returncode else [])
