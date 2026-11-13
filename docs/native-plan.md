@@ -4326,7 +4326,8 @@ start, an upload, a CLUT readback, a blit), the vitaGL lock and the swap. A wait
 spent in the kernel's wait ("asleep"; the difference is the polls before the sleep, which are CPU). The watchdog prints
 a `waitprof` line a thread and the callers; `tools/vita/waitprof.py LOG --frames LO-HI [--elf ELF --offset 0x74000]`
 joins them with the `threads:` line, so each thread's row is run clock + asleep by reason + the rest, and sums to the
-window. `wptl=F1,F2,...` captures a timeline from each of those frames (4,096 events or 2.5 s: every wait, and marks
+window. (The offset is the module's load address less the ELF's and changes with the build: 0x74000 in
+0.5.11, 0x42000 in 0.5.13; take `w_gpu_frame` among the `gs worker ops` against `nm`.) `wptl=F1,F2,...` captures a timeline from each of those frames (4,096 events or 2.5 s: every wait, and marks
 for the vblank handler, the frame op's put, the op on the worker, the submit and the present), printed as `wptl` lines;
 `waitprof.py --timeline` turns it into a row a picture. Cost: 22.2 pictures/s in the First District with it on,
 against 22.0 in 0.5.0's log.
