@@ -1,0 +1,51 @@
+# summon_fight_en.txt (overlay-verify, 2026-11-13): a summon cast from the real command menu in a real fight.
+# Save 06 (Agrabah: Storage, world 8 room 7; the host card's two DOWNs reach it, as in wm_en.txt), out of the
+# Storage door into the town (al03, room 2), down the street into room 5, where a Fat Bandit and its Bandits
+# start a fight (the battle flag D_002C5958 bit 0; game/summon.c func_0013a910 allows a summon only then).
+# The command menu: DOWN (Magic), CIRCLE, UP (the list wraps to its last row, Summon: cmdmenu.nostrict.c
+# func_0012d188 appends it after the spells), CIRCLE: the Summon list in the party's order, on the host's run
+# Simba, Genie, Dumbo, Tinker Bell, Bambi, Mushu with the cursor on Simba. CIRCLE casts it; the summon's
+# overlay (xs_*.x) loads ~700 frames later. For another summon put moves before the last CIRCLE:
+#   Genie 5200 DOWN / 5204 -, CIRCLE at 5240;  Dumbo two DOWNs (5200, 5240), CIRCLE at 5280;
+#   Tinker Bell three, Bambi four;  Mushu 5200 UP / 5204 -, CIRCLE at 5240.
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/summon_fight_en.txt \
+#   KH1_HOST_FRAMES=12000 KH1_HOST_QUIET=1 KH1_HOST_TRACE=1 out/host/kh1-host
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3300 - goto -75 150 30
+3500 - goto -75 -340 30
+3700 - goto -75 -900 30
+3860 -
+4000 - goto -40 -3100 40
+4300 - goto -40 -2200 40
+4500 - goto -40 -1000 40
+4700 - goto 0 0 40
+4900 -
+5000 DOWN
+5004 -
+5040 CIRCLE
+5044 -
+5080 UP
+5084 -
+5120 CIRCLE
+5124 -
+5200 CIRCLE
+5204 -

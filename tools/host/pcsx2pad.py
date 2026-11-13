@@ -2,20 +2,20 @@
 """Play a host pad script (tests/host/pads/*.txt) in PCSX2 and dump memory at its frames (wm-native, 2026-11-11).
 
     python3 -I tools/host/pcsx2pad.py pnach > DATAPATH/cheats/SLPS-25198_CRC.pnach
-    python3 -I tools/host/pcsx2pad.py run SCRIPT OUTDIR [--dump F[,F...]:ADDR:LEN ...] [--dumpwhen WADDR=VALUE:ADDR:LEN ...] [--frames N] [--pos N] [--state SLOT:FRAME] [--drop F,F...] [--keep] [--sock PATH]
+    python3 -I tools/host/pcsx2pad.py run SCRIPT OUTDIR [--dump F[,F...]:ADDR:LEN ...] [--dumpwhen WADDR=VALUE:ADDR:LEN ...] [--frames N] [--pos N] [--state SLOT:FRAME] [--drop F,F...] [--keep] [--save SLOT] [--reads [--sstates DIR]] [--sock PATH]
 
 The reference for docs/native-overlays.md's draft check: the same pad script on the host (KH1_HOST_PAD,
 KH1_HOST_DUMP) and in PCSX2 on the same disc and memory card, memory compared at the same script frames.
 
 How the pad gets in: `pnach` prints a PCSX2 cheat that puts a 36-instruction stub at 0x000F0000 (below the
 ELF, unused by the game: checked zero after the field loads) and points func_0011f668's `jal scePad2Read`
-(0x0011F708) at it. While the mailbox word at 0x000F0100 is 1 the stub copies the 6 bytes at 0x000F0104
-(the buttons active low, then right x / y, left x / y) into the game's buffer, counts the read at 0x000F010C
+(0x0011F708) at it. While the mailbox word at 0x000F1100 is 1 the stub copies the 6 bytes at 0x000F1104
+(the buttons active low, then right x / y, left x / y) into the game's buffer, counts the read at 0x000F110C
 and returns 32; otherwise it jumps on to scePad2Read (the keyboard). The cheat writes only code, every
 vsync (place 1); this script writes the mailbox over PINE (EmuCore EnablePINE, a unix socket).
 
 The script's clock: the host's frame is a vblank, so the clock is the emulated vsyncs since the game
-started, counted at 0x000F0110 by the cheat itself (a continuous extended increment, applied once a vsync: the
+started, counted at 0x000F1110 by the cheat itself (a continuous extended increment, applied once a vsync: the
 game's own frame counters fall behind when it lags, and the emulator may run below full speed), held at a wait line (waittitle / waitcard / waitslots /
 waitplayer: the same memory conditions as host/null/pad.c; waitword ADDR VALUE: the stub holds the game on the frame
 the word equals VALUE, so the clock resumes on the same overlay frame as the host's) until its condition holds. A press is held
@@ -26,7 +26,9 @@ last frame's movement (the host's steer() computes it from the camera instead). 
 
 --state SLOT:FRAME loads PCSX2's savestate SLOT (taken with this script at script frame FRAME, e.g. on the field
 after the save loads: the title and load screens then need not be played each run) and starts the clock at FRAME.
---keep leaves the mailbox on at the end.
+--keep leaves the mailbox on at the end. --save SLOT takes PCSX2's savestate SLOT at the end (the last frame, or
+--frames). --reads (with --state) times every press and --dump on the stub's pad-read count instead of vsyncs, each
+done with the game held at that read, so two runs from one state are frame-exact (run_reads; overlay-verify).
 
 --dumpwhen WADDR=VALUE:ADDR:LEN (several allowed, taken in order) dumps when the word at WADDR equals VALUE,
 with the game held still: the stub compares the word at each pad read (the game frame's start, right after its
@@ -47,9 +49,10 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-VBLANKS = 0x000F0110  # a 16-bit count of the emulated vsyncs: the cheat's extended increment, applied each vsync
+VBLANKS = 0x000F1110  # a 16-bit count of the emulated vsyncs: the cheat's extended increment, applied each vsync
 STUB = 0x000F0000
-MBOX = 0x000F0100
+MBOX = 0x000F1100  # a page of its own: PCSX2 2.8.2 write-protects a code page it has run long (the stub's hold
+# loop), and a PINE write to the mailbox in that page then killed it (bus error, overlay-verify 2026-11-12)
 CALL = 0x0011F708  # func_0011f668's jal scePad2Read
 PAD2READ = 0x00268CE8
 
@@ -59,33 +62,53 @@ BITS = dict(SELECT=0x0001, L3=0x0002, R3=0x0004, START=0x0008, UP=0x0010, RIGHT=
 
 
 def stub_words():
-    w = [0x3C08000F,  # lui t0, 0x000F
-         0x8D0D0118,  # lw t5, 0x118(t0)       a watched word's address (0: none)
-         0x11A00008,  # beq t5, zero, hold
-         0x00000000,
-         0x8DAE0000,  # lw t6, 0(t5)
-         0x8D0F011C,  # lw t7, 0x11c(t0)       the value it is waited for
-         0x15CF0004,  # bne t6, t7, hold
-         0x00000000,
-         0x240E0001,  # addiu t6, zero, 1
-         0xAD0E0114,  # sw t6, 0x114(t0)       there: hold the game here
-         0xAD000118,  # sw zero, 0x118(t0)     once
-         0x8D0D0114,  # hold: lw t5, 0x114(t0)
-         0x15A0FFFE,  # bne t5, zero, hold     spin while held (the driver dumps, then clears it)
-         0x00000000,
-         0x8D090100,  # lw t1, 0x100(t0)       mailbox enabled?
-         0x11200012,  # beq t1, zero, real
-         0x250A0104,  # addiu t2, t0, 0x104   (delay) the bytes
-         0x8D0B010C,  # lw t3, 0x10c(t0)
-         0x256B0001,  # addiu t3, t3, 1
-         0xAD0B010C]  # sw t3, 0x10c(t0)       reads counted
-    for i in range(6):
-        w += [0x914C0000 | i,  # lbu t4, i(t2)
-              0xA0AC0000 | i]  # sb t4, i(a1)
-    w += [0x03E00008,  # jr ra
-          0x24020020,  # addiu v0, zero, 32 (delay)
-          0x08000000 | (PAD2READ >> 2),  # real: j scePad2Read
+    """The stub at STUB (t0 = 0x000F0000; the mailbox's fields at MBOX + 0x00 enabled, + 0x04 the six bytes, + 0x0C
+    reads counted, + 0x10 vsyncs (the cheat's 16-bit count), + 0x14 held, + 0x18 a watched word's address, + 0x1C its
+    value, + 0x20 a hold's length in vsyncs, + 0x24 the vsync count the hold ends at)."""
+    m = MBOX - 0x000F0000
+
+    def i(op, rs, rt, imm):
+        return op << 26 | rs << 21 | rt << 16 | (imm & 0xFFFF)
+
+    T0, T1, T2, T3, T4, T5, T6, T7 = 8, 9, 10, 11, 12, 13, 14, 15
+    LW, LHU, LBU, SW, SH, SB, ADDIU, ANDI, BEQ, BNE = 0x23, 0x25, 0x24, 0x2B, 0x29, 0x28, 0x09, 0x0C, 0x04, 0x05
+    w = [0x3C08000F,                      # 0  lui t0, 0x000F
+         i(LW, T0, T5, m + 0x18),         # 1  lw t5, watch(t0)        a watched word's address (0: none)
+         i(BEQ, T5, 0, 23 - 3),           # 2  beq t5, zero, mail
+         0,
+         i(LW, T5, T6, 0),                # 4  lw t6, 0(t5)
+         i(LW, T0, T7, m + 0x1C),         # 5  lw t7, value(t0)
+         i(BNE, T6, T7, 23 - 7),          # 6  bne t6, t7, mail
+         0,
+         i(ADDIU, 0, T6, 1),              # 8  there: held = 1
+         i(SW, T0, T6, m + 0x14),
+         i(SW, T0, 0, m + 0x18),          # 10 once
+         i(LHU, T0, T7, m + 0x10),        # 11 the hold ends at vsyncs + length
+         i(LHU, T0, T6, m + 0x20),
+         T7 << 21 | T6 << 16 | T7 << 11 | 0x21,  # addu t7, t7, t6
+         i(SH, T0, T7, m + 0x24),
+         i(LW, T0, T5, m + 0x14),         # 15 hold: spin while the driver has not cleared held...
+         i(BNE, T5, 0, 15 - 17),
+         i(LHU, T0, T6, m + 0x10),        # 17 (delay)
+         i(LHU, T0, T7, m + 0x24),        # ... or the vsync count is short of the end (16-bit)
+         T6 << 21 | T7 << 16 | T6 << 11 | 0x23,  # subu t6, t6, t7
+         i(ANDI, T6, T6, 0x8000),
+         i(BNE, T6, 0, 15 - 22),
+         0,
+         i(LW, T0, T1, m + 0x00),         # 23 mail: the mailbox enabled?
+         i(BEQ, T1, 0, 43 - 25),          #    beq t1, zero, real
+         i(ADDIU, T0, T2, m + 0x04),      #    (delay) the bytes
+         i(LW, T0, T3, m + 0x0C),
+         i(ADDIU, T3, T3, 1),
+         i(SW, T0, T3, m + 0x0C)]         #    reads counted
+    for k in range(6):
+        w += [i(LBU, T2, T4, k),          # lbu t4, k(t2)
+              i(SB, 5, T4, k)]            # sb t4, k(a1)
+    w += [0x03E00008,                     # 41 jr ra
+          0x24020020,                     #    addiu v0, zero, 32 (delay)
+          0x08000000 | (PAD2READ >> 2),   # 43 real: j scePad2Read
           0x00000000]
+    assert len(w) == 45
     return w
 
 
@@ -93,7 +116,7 @@ def pnach():
     print("gametitle=Kingdom Hearts Final Mix (kh1-vita tools/host/pcsx2pad.py pad mailbox)")
     print("[pcsx2pad]")
     print("author=kh1-vita")
-    print("description=func_0011f668 reads the pad from the mailbox at 0x000F0100 while it is enabled")
+    print("description=func_0011f668 reads the pad from the mailbox at 0x000F1100 while it is enabled")
     for i, w in enumerate(stub_words()):
         print("patch=1,EE,%08X,word,%08X" % (STUB + 4 * i, w))
     print("patch=1,EE,%08X,word,%08X" % (CALL, 0x0C000000 | (STUB >> 2)))
@@ -138,7 +161,7 @@ class Pine:
     def read(self, a, n):
         """n bytes from a (a and n multiples of 8), in batches of Read64"""
         out = []
-        step = 40000 * 8
+        step = 8192 * 8  # 40000 x 8 crashed PCSX2 2.8.2 now and then (bus error, overlay-verify)
         for base in range(a, a + n, step):
             k = min(step, a + n - base) // 8
             out.append(self._call(b"".join(struct.pack("<BI", 3, base + 8 * i) for i in range(k))))
@@ -146,6 +169,25 @@ class Pine:
 
     def status(self):
         return struct.unpack("<I", self._call(struct.pack("<B", 0xF)))[0]
+
+
+SENTINEL = MBOX + 0x2C  # a word no savestate of ours holds anything but 0 in
+
+
+def load_state(p, slot):
+    """PINE's LoadState returns before PCSX2 has loaded it: write a sentinel the state overwrites, wait for that,
+    so the driver's first mailbox writes are not lost under the state's own mailbox (overlay-verify)."""
+    p.write32(SENTINEL, 0x5AFE5AFE)
+    p.s.settimeout(60)
+    p._call(struct.pack("<BB", 0xA, slot))
+    p.s.settimeout(None)
+    for _ in range(600):
+        if p.read32(SENTINEL) != 0x5AFE5AFE:
+            break
+        time.sleep(0.1)
+    else:
+        raise SystemExit("PCSX2 did not load state %d" % slot)
+    time.sleep(0.5)
 
 
 def f32(p, a):
@@ -224,7 +266,7 @@ class Steer:
         return int(128 + 127 * math.cos(a)), int(128 + 127 * math.sin(a))
 
 
-def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None, start=0, dumpwhen=(), drop=()):
+def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None, start=0, dumpwhen=(), drop=(), save=None):
     os.makedirs(outdir, exist_ok=True)
     lines = parse(script, drop)
     log = open(os.path.join(outdir, "pcsx2pad.log"), "w")
@@ -251,10 +293,7 @@ def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None,
     if p.read32(CALL) != 0x0C000000 | (STUB >> 2):  # noqa (checked with the stub above)
         raise SystemExit("func_0011f668's call is not patched")
     if state is not None:  # a savestate taken at script frame `start` (its slot in PCSX2's sstates)
-        p.s.settimeout(60)
-        p._call(struct.pack("<BB", 0xA, state))
-        time.sleep(2)
-        p.s.settimeout(None)
+        load_state(p, state)
     p.write8s(MBOX + 4, [0xFF, 0xFF, 128, 128, 128, 128])
     p.write32(MBOX, 1)
     clock = [start, p.read32(VBLANKS) & 0xFFFF]
@@ -286,6 +325,7 @@ def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None,
             p.write32(MBOX + 0x18, whens[0][0])
 
     p.write32(MBOX + 0x14, 0)
+    p.write32(MBOX + 0x20, 0)  # holds end when the driver clears them
     arm()
     steer = Steer()
     sent = None
@@ -368,9 +408,167 @@ def run(script, outdir, dumps, frames, sock, posevery=0, keep=False, state=None,
         if frames and fr >= frames:
             break
         time.sleep(0.004 if not (L and L["goto"]) else 0.016)
+    if save is not None:  # --save SLOT: PCSX2's savestate SLOT here (for --state, or --reads runs from it)
+        p.write32(MBOX, 0)  # the mailbox off in the state: a --reads run starts its read count from the state's
+        p.s.settimeout(120)
+        p._call(struct.pack("<BB", 0x9, save))
+        p.s.settimeout(None)
+        time.sleep(5)  # PCSX2 writes it on its own thread: give it time before anyone quits PCSX2
+        say("frame %d: saved state %d" % (int(vblanks() - held), save))
     if not keep:
         p.write32(MBOX, 0)
     say("done at frame %d" % int(vblanks() - held))
+
+
+SNAP_SLOT = 9  # the savestate slot --reads dumps go through
+HOLD_PRESS = 6  # a --reads hold's length in emulated vsyncs: a press
+HOLD_SNAP = 300  # a savestate (PCSX2 writes one in ~2-4 s)
+SNAP_AT = 8  # the vsync of the hold a savestate is asked for after
+
+
+def snapshot(p, sstates, out):
+    """Save PCSX2's state to SNAP_SLOT (the game held), wait for the file, copy it to out."""
+    import shutil
+    import zipfile
+    path = [os.path.join(sstates, f) for f in os.listdir(sstates) if f.endswith(".%02d.p2s" % SNAP_SLOT)]
+    before = os.path.getmtime(path[0]) if path else 0
+    # ask right after vsync SNAP_AT of the hold: PCSX2 saves at a vsync, and the game's other threads (and VU1)
+    # run on while the stub holds the main one, so the state must be taken on the same vsync in every run
+    end = p.read32(MBOX + 0x24) & 0xFFFF
+    want = (end - p.read32(MBOX + 0x20) + SNAP_AT) & 0xFFFF
+    while (p.read32(VBLANKS) - want) & 0x8000:
+        time.sleep(0.001)
+    p.s.settimeout(120)
+    p._call(struct.pack("<BB", 0x9, SNAP_SLOT))
+    p.s.settimeout(None)
+    for _ in range(1200):
+        path = [os.path.join(sstates, f) for f in os.listdir(sstates) if f.endswith(".%02d.p2s" % SNAP_SLOT)]
+        if path and os.path.getmtime(path[0]) > before:
+            try:
+                with zipfile.ZipFile(path[0]) as z:
+                    if "eeMemory.bin" in z.namelist():
+                        break
+            except (zipfile.BadZipFile, OSError):
+                pass
+        time.sleep(0.25)
+    else:
+        raise SystemExit("PCSX2 wrote no savestate in %s" % sstates)
+    time.sleep(0.5)
+    shutil.copyfile(path[0], out)
+    with zipfile.ZipFile(out) as z:  # the vsync it holds, from the hold's start
+        ee = z.read("eeMemory.bin")
+    at = (struct.unpack_from("<H", ee, VBLANKS)[0] - want + SNAP_AT) & 0xFFFF
+    return at
+
+
+def run_reads(script, outdir, dumps, frames, sock, state, start, drop=(), save=None, sstates=None):
+    """--reads (overlay-verify, 2026-11-12): from a savestate, every press and dump on a pad-read count.
+
+    The vsync clock is not exact enough to compare two runs: after the stub has held the game (a dump), a press
+    can land one game frame earlier or later, by how many vsyncs the hold took. Here script frame F is the stub's
+    read count (MBOX + 12, one a game frame) r0 + (F - start + 1) // 2, where r0 is its count when the state is
+    loaded, and each press or dump is done with the game held at that read (the stub's watch on MBOX + 12): the new
+    buttons go into that very read. Two runs from the same state then see the same input on the same game frames.
+    Wait lines are skipped (the state is past them), goto lines are refused. A --dump at frame F saves the state
+    there as OUTDIR/state-F.p2s (--sstates: PCSX2's savestate folder); tools/host/draftab.py cmp compares them."""
+    os.makedirs(outdir, exist_ok=True)
+    log = open(os.path.join(outdir, "pcsx2pad.log"), "w")
+
+    def say(s):
+        log.write(s + "\n")
+        log.flush()
+        print(s, flush=True)
+
+    for tries in range(240):
+        p = None
+        try:
+            p = Pine(sock, 2.0)
+            if all(p.read32(STUB + 4 * i) == w for i, w in enumerate(stub_words())):
+                p.s.settimeout(None)
+                break
+        except (IOError, OSError):
+            pass
+        if p:
+            p.s.close()
+        time.sleep(0.5)
+    else:
+        raise SystemExit("the pad stub is not in memory: is the pnach enabled?")
+    load_state(p, state)
+    p.write32(MBOX + 0x18, 0)
+    p.write32(MBOX + 0x14, 0)
+    p.write8s(MBOX + 4, [0xFF, 0xFF, 128, 128, 128, 128])
+    r0 = p.read32(MBOX + 12)
+    if sstates:  # the count the state holds: the live one has moved on if the state's mailbox was on
+        import zipfile
+        f = [x for x in os.listdir(sstates) if x.endswith(".%02d.p2s" % state)]
+        with zipfile.ZipFile(os.path.join(sstates, f[0])) as z:
+            ee = z.read("eeMemory.bin")
+        r0 = struct.unpack_from("<I", ee, MBOX + 12)[0]
+    p.write32(MBOX, 1)
+    events = {}  # read count -> [("pad", buttons, stick) | ("dump", F, addr, n) | ("end",)]
+    for L in parse(script, drop):
+        if L["frame"] < start or L["wait"]:
+            continue
+        if L["goto"]:
+            raise SystemExit("goto is not supported with --reads (frame %d)" % L["frame"])
+        r = r0 + (L["frame"] - start + 1) // 2
+        events.setdefault(r, []).append(("end",) if L["end"] else ("pad", L["frame"], L["buttons"], L["stick"]))
+    if dumps and not sstates:
+        raise SystemExit("--dump with --reads needs --sstates DIR (PCSX2's savestate folder)")
+    for fs, a, n in dumps:
+        for f in fs:
+            if f >= start:
+                events.setdefault(r0 + (f - start + 1) // 2, []).append(("dump", f, a, n))
+    if frames:
+        events.setdefault(r0 + (frames - start + 1) // 2, []).append(("end",))
+    say("reads: state %d at frame %d, read count %d, %d events" % (state, start, r0, len(events)))
+    if events and p.read32(MBOX + 12) >= min(events):
+        raise SystemExit("the game ran past read %d (the first event) before it could be armed" % min(events))
+    sent = None
+    done = False
+    late = 0
+    for r in sorted(events):
+        # the hold lasts HOLD_SNAP / HOLD_PRESS emulated vsyncs whatever the driver's speed (the game counts the
+        # vsyncs a frame took, so a hold of another length would change what it does next)
+        snap = any(ev[0] == "dump" for ev in events[r])
+        p.write32(MBOX + 0x20, HOLD_SNAP if snap else HOLD_PRESS)
+        p.write32(MBOX + 0x1C, r)
+        p.write32(MBOX + 0x18, MBOX + 12)  # hold the game when the count equals r (the stub clears the watch)
+        while not p.read32(MBOX + 0x14):
+            time.sleep(0.002)
+        for ev in events[r]:
+            if ev[0] == "pad":
+                b, st = ev[2], list(ev[3])
+                if (b, st) != sent:
+                    v = (~b) & 0xFFFF
+                    p.write8s(MBOX + 4, [v & 0xFF, v >> 8] + st)
+                    if b != (sent[0] if sent else 0):
+                        say("read %d (frame %d): pad %04x %s" % (r, ev[1], b, st))
+                    sent = (b, st)
+            elif ev[0] == "dump":
+                # a savestate (all of EE RAM, VU / GS memory and a screenshot), not PINE reads: PCSX2 2.8.2 died
+                # (bus error) in long Read64 runs now and then. Taken once a frame, whatever ADDR:LEN asked for.
+                out = os.path.join(outdir, "state-%d.p2s" % ev[1])
+                if not os.path.exists(out):
+                    at = snapshot(p, sstates, out)
+                    say("read %d (frame %d): state saved at vsync %d of the hold" % (r, ev[1], at))
+            else:
+                done = True
+        over = (p.read32(VBLANKS) - p.read32(MBOX + 0x24)) & 0xFFFF
+        if over and over < 0x8000:
+            late += over
+            say("read %d: the driver took %d vsyncs past the hold: this run is not exact" % (r, over))
+        if done:
+            if save is not None:
+                p.s.settimeout(120)
+                p._call(struct.pack("<BB", 0x9, save))
+                p.s.settimeout(None)
+                time.sleep(5)
+                say("read %d: saved state %d" % (r, save))
+            p.write32(MBOX + 0x14, 0)
+            break
+        p.write32(MBOX + 0x14, 0)
+    say("done at read %d%s" % (p.read32(MBOX + 12), ", %d vsyncs late" % late if late else ", exact"))
 
 
 def main():
@@ -381,6 +579,7 @@ def main():
         return pnach()
     script, outdir = a[1], a[2]
     dumps, frames, pos, keep, state, start, when, drop = [], 0, 0, False, None, 0, [], set()
+    reads, save, sstates = False, None, None
     sock = os.path.join(os.environ.get("TMPDIR", "/tmp"), "pcsx2.sock.28111")
     i = 3
     while i < len(a):
@@ -402,6 +601,15 @@ def main():
         elif a[i] == "--state":  # --state SLOT:FRAME
             state, start = (int(x) for x in a[i + 1].split(":"))
             i += 2
+        elif a[i] == "--reads":
+            reads = True
+            i += 1
+        elif a[i] == "--sstates":
+            sstates = a[i + 1]
+            i += 2
+        elif a[i] == "--save":
+            save = int(a[i + 1])
+            i += 2
         elif a[i] == "--keep":
             keep = True
             i += 1
@@ -413,7 +621,11 @@ def main():
             i += 2
         else:
             sys.exit("unknown option %s" % a[i])
-    run(script, outdir, dumps, frames, sock, pos, keep, state, start, when, drop)
+    if reads:
+        if state is None or when:
+            sys.exit("--reads needs --state and takes --dump, not --dumpwhen")
+        return run_reads(script, outdir, dumps, frames, sock, state, start, drop, save, sstates)
+    run(script, outdir, dumps, frames, sock, pos, keep, state, start, when, drop, save)
 
 
 if __name__ == "__main__":
