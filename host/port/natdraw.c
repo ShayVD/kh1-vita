@@ -167,6 +167,7 @@ u32 kh1_nat_tris_skin_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba,
 
 /* P0's vertex: (x, y, z, flags), (s, t, 1, rgba); with f KH1_NAT_FOGV (P2 / P3) (s, t, F, rgba) */
 static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
+    u32 top = 0;
     o->x = nf(v[0]);
     o->y = nf(v[1]);
     o->z = nf(v[2]);
@@ -175,6 +176,7 @@ static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     if (f & KH1_NAT_FOGV) {
         o->q = 1.0f;
         f = v[6];
+        top = f & KH1_NAT_FTOP ? KH1_NAT_MI_TOP : 0;
     } else
         o->q = nf(v[6]);
     o->rgba[0] = (u8)v[7];
@@ -182,7 +184,9 @@ static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     o->rgba[2] = (u8)(v[7] >> 16);
     o->rgba[3] = (u8)(v[7] >> 24);
     o->f = (u8)f;
-    o->pad[0] = 0x80; /* matrix 0, z not clamped (shadergen.c: the GPU clips it at P0's near and far planes) */
+    /* matrix 0, z not clamped (shadergen.c: the GPU clips it at P0's near and far planes); 2026-11-12 (natp23far): a P2
+     * / P3 vertex past the far plane whose Z the GS clamps, at the largest depth */
+    o->pad[0] = (u8)(0x80 | top);
     o->pad[1] = o->pad[2] = 0;
 }
 /* 2026-10-31: P0's records (natdraw.h): the triangle ending at vertex j is drawn when its flag word's low half is
@@ -792,7 +796,7 @@ const s32 *kh1_natvb_x13(const KH1NatVb *e) { return e->x13; }
 
 /* ------------------------------------------------------------------------------------------------------------------
  * 2026-11-07 (natdraw.h "GPU-skinned P13 entries"; config natvb13=2 / 3).  Game thread only, as above */
-u32 kh1_natvb_sk_made[3];
+u32 kh1_natvb_sk_made[6];
 
 int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const s16 *skip, u32 nskip) {
     u32 key;
@@ -810,12 +814,32 @@ int kh1_natvb_cand13(const u32 *src, u32 lim, u32 rgba, u32 f, u32 flags, const 
 /* an "all bones" vertex (natdraw.h KH1_NAT_ALLB_VQ qwords at w) as form fm's GPU vertex at o; matrix indices plus home,
  * lin or'd into the first (an unused bone: the first's index, its position 0 as given) */
 static void put_sk_all(u8 *o, const u32 *w, u32 fm, u32 home, u32 rgba, u32 f, u32 lin) {
-    u32 mi[4], b;
-    for (b = 0; b < 4; b++) {
-        u32 m = w[3] >> b * 8 & 0xFF;
-        mi[b] = (m == 0xFF ? (w[3] & 0xFF) : m) + home;
+    u32 mi[KH1_NAT_ALLB_BONES], b;
+    for (b = 0; b < KH1_NAT_ALLB_BONES; b++) {
+        u32 m = KH1_NAT_ALLB_MI(w[3], b);
+        mi[b] = (m == KH1_NAT_ALLB_NONE ? KH1_NAT_ALLB_MI(w[3], 0) : m) + home;
     }
-    if (fm == 2) {
+    if (fm == KH1_NAT_SK5) { /* 2026-11-12: five bones */
+        KH1GpuVertSk5 t;
+        memcpy(&t.x, w + 4, 16);
+        memcpy(&t.x2, w + 8, 16);
+        memcpy(&t.x3, w + 12, 16);
+        memcpy(&t.x4, w + 16, 16);
+        memcpy(&t.x5, w + 20, 16);
+        memcpy(&t.s, w, 12);
+        t.rgba[0] = (u8)rgba;
+        t.rgba[1] = (u8)(rgba >> 8);
+        t.rgba[2] = (u8)(rgba >> 16);
+        t.rgba[3] = (u8)(rgba >> 24);
+        t.f = (u8)f;
+        t.mi = (u8)(mi[0] | lin);
+        t.mi2 = (u8)mi[1];
+        t.mi3 = (u8)mi[2];
+        t.mi4 = (u8)mi[3];
+        t.mi5 = (u8)mi[4];
+        t.pad[0] = t.pad[1] = 0;
+        memcpy(o, &t, sizeof t);
+    } else if (fm == 2) {
         KH1GpuVertSk4 t;
         memcpy(&t.x, w + 4, 16);
         memcpy(&t.x2, w + 8, 16);
@@ -849,7 +873,10 @@ static void put_sk_all(u8 *o, const u32 *w, u32 fm, u32 home, u32 rgba, u32 f, u
         memcpy(o, &t, sizeof t);
     }
 }
-static u32 sk_size(u32 fm) { return fm == 2 ? (u32)sizeof(KH1GpuVertSk4) : fm ? (u32)sizeof(KH1GpuVertSk) : (u32)sizeof(KH1GpuVert); }
+static u32 sk_size(u32 fm) {
+    return fm == KH1_NAT_SK5 ? (u32)sizeof(KH1GpuVertSk5) : fm == 2 ? (u32)sizeof(KH1GpuVertSk4)
+           : fm ? (u32)sizeof(KH1GpuVertSk) : (u32)sizeof(KH1GpuVert);
+}
 
 void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, const s16 *msrc, const s16 *skip, u32 nskip,
                          const s32 *x13, u32 fm) {
@@ -858,13 +885,17 @@ void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, con
     KH1NatVb *e;
     u16 *ix;
     u8 *v;
-    if (!vb_ready || !nrec || !nmat || fm < 1 || fm > 2) return;
+    if (!vb_ready || !nrec || !nmat || !(fm == 1 || fm == 2 || fm == KH1_NAT_SK5)) return;
     for (r = 0; r < nrec; r++) {
         u32 n = d[2];
         nv += n;
         ni += n > 2 ? (n - 2) * 3 : 0;
-        for (j = 0; j < n; j++) /* (only this form's bones: a third one in a two-bone form would be lost) */
-            if (fm == 1 && (d[4 + j * KH1_NAT_ALLB_VQ * 4 + 3] >> 16) != 0xFFFFu) return;
+        for (j = 0; j < n; j++) { /* (only this form's bones: a third one in a two-bone form would be lost) */
+            u32 mw = d[4 + j * KH1_NAT_ALLB_VQ * 4 + 3];
+            if (fm == 1 && (KH1_NAT_ALLB_MI(mw, 2) != KH1_NAT_ALLB_NONE || KH1_NAT_ALLB_MI(mw, 3) != KH1_NAT_ALLB_NONE ||
+                            KH1_NAT_ALLB_MI(mw, 4) != KH1_NAT_ALLB_NONE)) return;
+            if (fm == 2 && KH1_NAT_ALLB_MI(mw, 4) != KH1_NAT_ALLB_NONE) return;
+        }
         d += 4 + n * KH1_NAT_ALLB_VQ * 4;
     }
     if (nv > VB_MAX_V || ni > VB_MAX_I || nv > 0xFFFF) {
@@ -906,7 +937,7 @@ void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, con
     for (r = 0; r < nrec; r++) {
         u32 n = d[2], par = d[3], i0 = ni;
         const u32 *w = d + 4;
-        u8 t[sizeof(KH1GpuVertSk4)];
+        u8 t[sizeof(KH1GpuVertSk5)];
         for (j = 0; j < n; j++) {
             put_sk_all(t, w + j * KH1_NAT_ALLB_VQ * 4, fm, e->home, rgba, f, KH1_NAT_LIN);
             memcpy(v + (nv + j) * vs, t, vs); /* one store pass into GPU memory */
@@ -925,7 +956,7 @@ void kh1_natvb_learn13sk(const u32 *src, u32 lim, u32 flags, const u32 *all, con
         e->stub[r * 2][0] = d[0];
         e->stub[r * 2][1] = d[1];
         e->stub[r * 2][2] = n;
-        e->stub[r * 2][3] = (par & 0xFFFF) | KH1_NAT_VB | fm << KH1_NAT_VB_SK_SHIFT;
+        e->stub[r * 2][3] = (par & 0xFFFF) | KH1_NAT_VB | KH1_NAT_VB_SKW(fm);
         e->stub[r * 2 + 1][0] = (u32)(unsigned long)v; /* (the entry's vertices: its indices count from them) */
         e->stub[r * 2 + 1][1] = (u32)(unsigned long)(ix + i0);
         e->stub[r * 2 + 1][2] = (ni - i0) | e->home << 24;
@@ -962,7 +993,7 @@ int kh1_natvb_check13sk(const KH1NatVb *e, const u32 *all) {
             o[2] = j;
             if (n + 3 > e->ni) return 0;
             for (k = 0; k < 3; k++) {
-                u8 t[sizeof(KH1GpuVertSk4)];
+                u8 t[sizeof(KH1GpuVertSk5)];
                 if (e->ix[n + k] != nv + o[k]) return 0;
                 put_sk_all(t, w + o[k] * KH1_NAT_ALLB_VQ * 4, e->sk, e->home, e->rgba, e->f, KH1_NAT_LIN);
                 if (memcmp(t, v + e->ix[n + k] * vs, vs)) return 0;

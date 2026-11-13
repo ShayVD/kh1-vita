@@ -1,0 +1,194 @@
+# The overlays' near-miss drafts against the originals, both run by PCSX2 (tools/host/draftab.py report;
+# docs/native-overlays.md "The drafts against the originals in PCSX2"). calls: the draft's calls on each
+# route with the drafts in place (route: calls). status: same = every route that calls it gives the same
+# EE RAM, scratchpad, VU and GS memory as the run with the originals; differs = a route that calls it does
+# not (see the doc); not-run = no route calls it (then `static` in note when its code was read against the
+# original's).
+ovl	func	words	calls	status	note
+wm	func_00f20d08	10	-	not-run	
+wm	func_00f21260	2	-	not-run	
+wm	func_00f22358	209	pic:1008	same	
+wm	func_00f23550	2	wm:1 aw:1 dj:1 gummi:1	same	
+wm	func_00f23628	130	wm:1 aw:1 dj:1 he:1 gummi:2 garage:1 pic:1	same	
+wm	func_00f24380	24	-	not-run	
+wm	func_00f24fe0	60	pic:158	same	
+wm	func_00f25918	237	pic:1	same	
+wm	func_00f26810	114	pic:158	same	
+wm	func_00f26e80	502	-	not-run	
+wm	func_00f27ff0	66	-	not-run	
+wm	func_00f28258	90	pic:1	same	
+wm	func_00f28a68	120	pic:440	same	fixed: RGBAQ constant 0x00003F8000808080 for 0x3F80000000808080 (Q 1.0f)
+wm	func_00f28ed8	36	-	not-run	
+wm	func_00f29dc0	20	wm:288 aw:446 dj:180 he:75 gummi:112001	same	
+wm	func_00f2a708	93	-	not-run	
+wm	func_00f2ac98	165	wm:1 aw:1 dj:1 he:1 gummi:2 garage:1 pic:1	same	
+wm	func_00f2b598	54	wm:1 aw:2 dj:2 he:2 gummi:2	same	
+wm	func_00f2ba68	48	-	not-run	
+wm	func_00f2dc50	4	-	not-run	
+wm	func_00f30d48	8	gummi:1	same	
+wm	func_00f31430	810	wm:288 aw:604 dj:338 he:232 gummi:2128	same	
+wm	func_00f32770	2	wm:288 aw:604 dj:338 he:232 gummi:2128	same	
+wm	func_00f32df0	177	gummi:1138	same	
+wm	func_00f33270	12	gummi:2024	same	
+wm	func_00f33e48	416	wm:1 aw:1 dj:1 he:1 gummi:3	same	
+wm	func_00f344f0	112	wm:81 aw:323 dj:321 he:232 gummi:2014	same	
+wm	func_00f34998	384	gummi:1776	same	
+wm	func_00f36498	270	gummi:8	same	
+wm	func_00f36bc0	3	-	not-run	
+wm	func_00f38630	2	-	not-run	
+wm	func_00f387a8	6	-	not-run	
+wm	func_00f3a030	3	wm:1 aw:2 dj:2 he:1 gummi:4	same	
+wm	func_00f3a0f0	6	gummi:24620	same	
+wm	func_00f3a640	42	gummi:71135	same	
+wm	func_00f3a860	32	wm:81 aw:322 dj:320 he:232 gummi:1089	same	
+wm	func_00f3ba08	6	gummi:143	same	
+wm	func_00f3e138	113	gummi:97	same	
+wm	func_00f3e988	499	gummi:2024	same	fixed: three 64-bit GS constants four hex zeros short (RGBAQ Q 0x3F80 for 1.0f twice, SCISSOR_1 with 383 in SCAY0)
+wm	func_00f3f998	56	wm:1 aw:1 dj:1 he:1 gummi:4	same	
+wm	func_00f41990	16	-	not-run	
+wm	func_00f42ce0	12	wm:288 aw:604 dj:338 he:232 gummi:2128	same	
+wm	func_00f43430	2	wm:1 aw:1 dj:1 he:1 gummi:2	same	
+wm	func_00f436d0	4	wm:1 aw:1 dj:1 he:1 gummi:2	same	
+wm	func_00f44158	9	-	not-run	
+wm	func_00f45e68	28	gummi:844	same	
+wm	func_00f46070	7	gummi:2	same	
+wm	func_00f465a8	12	gummi:1	same	
+wm	func_00f46cb8	210	wm:4 aw:3 dj:4 he:2 gummi:12 garage:2 pic:2	same	fixed: passed the global D_01080558 to func_00f2abe8(26, ...) where the original passes D_00F864C0->x558 (its beqzl annuls the delay-slot lui); wrote 5 for 7 (4 on Warp Drive) into the save image (block 2, +0x308)
+wm	func_00f47b60	136	-	not-run	
+wm	func_00f47f40	275	garage:1	same	
+wm	func_00f49718	203	garage:1	same	
+wm	func_00f4b338	182	garage:87	same	
+wm	func_00f4bdf8	103	-	not-run	
+wm	func_00f4c238	67	-	not-run	
+wm	func_00f4fba0	26	-	not-run	
+wm	func_00f51d18	535	garage:1	same	
+wm	func_00f52ab0	213	garage:1210	same	
+wm	func_00f53758	122	garage:1097	same	
+wm	func_00f53af0	332	garage:1210	same	
+wm	func_00f54050	331	garage:1210	same	same in the PCSX2 run; with ee-gcc's default strict aliasing its ST words were reloaded before being stored (the port builds with -fno-strict-aliasing)
+wm	func_00f549d0	441	garage:1210	same	
+wm	func_00f55d78	13	-	not-run	
+wm	func_00f55fe0	33	-	not-run	
+wm	func_00f56780	25	-	not-run	
+wm	func_00f584d0	91	-	not-run	
+wm	func_00f58748	199	-	not-run	
+wm	func_00f58bd0	190	-	not-run	
+wm	func_00f58f98	49	garage:1	same	
+wm	func_00f59b30	456	garage:1478	same	
+wm	func_00f5d8e0	231	-	not-run	fixed (no effect): its GIF tag listed 15 register nibbles for the original's 11; NREG is 11, so the GS read the same ones
+wm	func_00f5dfd8	34	garage:3693	same	
+wm	func_00f5e368	14	garage:208347	same	
+wm	func_00f5e540	48	garage:1590	same	
+wm	func_00f5e710	49	garage:6050	same	
+wm	func_00f5e8a8	597	garage:1210	same	
+wm	func_00f5f940	89	garage:1068	same	
+wm	func_00f60af0	49	garage:1	same	
+wm	func_00f60fa8	1037	-	not-run	
+wm	func_00f62440	94	-	not-run	
+wm	func_00f625f0	254	-	not-run	
+wm	func_00f639c0	5	-	not-run	
+wm	func_00f63d18	118	-	not-run	
+wm	func_00f646c0	292	garage:16668	same	
+wm	func_00f651d0	13	wm:156 aw:568 dj:564 he:386 gummi:4016 garage:1590	same	
+wm	func_00f66b38	14	wm:296 aw:466 dj:200 he:95 gummi:127 garage:4 pic:1012	same	KH1_V0: the PS2 build of the draft is void and left the packet pointer in v0; the port returns the count, as draftab.py's build does
+wm	func_00f66bd0	61	wm:18991 aw:43227 dj:30349 he:21499 gummi:99699 garage:58927 pic:40561	same	
+wm	func_00f67c60	23	-	not-run	
+wm	func_00f69278	24	garage:22248	same	
+wm	func_00f696a0	2	garage:206	same	
+wm	func_00f69fd0	145	garage:1	same	
+wm	func_00f6ae68	421	garage:1	same	
+wm	func_00f6b7c8	1360	garage:1	same	fixed: lab[] / box[] pointed at other entries than the original's (statement moves); the garage menu's highlight went to the wrong labels
+wm	func_00f6cfa0	322	garage:1	same	
+wm	func_00f6d810	420	-	not-run	
+wm	func_00f6e278	327	-	not-run	
+wm	func_00f6edd8	299	-	not-run	
+wm	func_00f6f2a8	999	-	not-run	
+wm	func_00f71748	23	-	not-run	
+wm	func_00f71b68	559	-	not-run	
+wm	func_00f72a70	225	-	not-run	
+wm	func_00f72f40	8	-	not-run	
+wm	func_00f73570	349	-	not-run	
+wm	func_00f73eb0	100	-	not-run	
+wm	func_00f74440	4	garage:204	same	
+wm	func_00f74f30	158	garage:1	same	
+wm	func_00f75d80	1501	-	not-run	
+wm	func_00f77648	228	-	not-run	
+wm	func_00f78978	100	wm:255 aw:780 dj:905 he:1155 gummi:312 garage:105 pic:953	same	
+wm	func_00f78bc0	50	wm:1 aw:1 dj:1 he:1 gummi:2 garage:1 pic:1	same	
+wm	func_00f79700	24	wm:43546 aw:126320 dj:138654 he:176946 gummi:46590 garage:15246 pic:145992	same	
+wm	func_00f79868	12	wm:3 aw:6 dj:7 he:9 gummi:7 garage:3 pic:3	same	
+wm	func_00f7a350	31	wm:249 aw:774 dj:899 he:1149 gummi:300 garage:99 pic:948	same	
+wm	func_00f7ad38	760	wm:249 aw:774 dj:899 he:1149 gummi:300 garage:99 pic:948	same	
+wm	func_00f7bde0	59	wm:249 aw:774 dj:899 he:1149 gummi:300 garage:99 pic:948	same	
+wm	func_00f7c510	149	-	not-run	
+wm	func_00f7c880	107	wm:4 aw:3 dj:4 he:2 gummi:12 garage:2 pic:2	same	
+wm	func_00f7cb60	3	wm:216 aw:702 dj:816 he:1041 gummi:220 garage:66 pic:303	same	
+wm	func_00f7d0a8	499	wm:1 aw:1 dj:1 he:1 gummi:2 garage:1 pic:1	same	
+wm	func_00f7de08	933	wm:200 aw:274 dj:8 gummi:15	same	
+wm	func_00f7ecd8	5	wm:1 aw:1 dj:1 gummi:1	same	
+wm	func_00f7f438	76	-	not-run	
+wm	func_00f7f628	111	-	not-run	
+gb	func_00f20a68	?	-	not-run	
+gb	func_00f20e48	?	gb:1 gb2:1	same	
+gb	func_00f22620	?	gb:1 gb2:1	same	
+gb	func_00f24240	?	gb:1 gb2:1	same	
+gb	func_00f24d00	?	-	not-run	
+gb	func_00f25140	?	-	not-run	
+gb	func_00f28aa8	?	-	not-run	
+gb	func_00f2ac20	?	-	not-run	
+gb	func_00f2b9b8	?	-	not-run	
+gb	func_00f2c660	?	-	not-run	
+gb	func_00f2c9f8	?	-	not-run	
+gb	func_00f2cf58	?	-	not-run	
+gb	func_00f2d8d8	?	-	not-run	
+gb	func_00f2ec80	?	-	not-run	
+gb	func_00f2eee8	?	-	not-run	
+gb	func_00f2f688	?	-	not-run	
+gb	func_00f313d8	?	-	not-run	
+gb	func_00f31650	?	-	not-run	
+gb	func_00f31ad8	?	-	not-run	
+gb	func_00f31ea0	?	-	not-run	
+gb	func_00f32a38	?	gb:857 gb2:4235	same	
+gb	func_00f367e8	?	-	not-run	
+gb	func_00f36ee0	?	gb2:286	same	
+gb	func_00f37270	?	gb:115144 gb2:214896	same	
+gb	func_00f37448	?	gb:1556 gb2:2904	same	
+gb	func_00f37618	?	-	not-run	
+gb	func_00f377b0	?	-	not-run	
+gb	func_00f38848	?	-	not-run	
+gb	func_00f399f8	?	-	not-run	
+gb	func_00f39eb0	?	-	not-run	fixed: read the tabs' colours from the wm twin's D_0108EE80 instead of gb.x's D_00F826C0 (found by the address scan; no route opens the colour picker)
+gb	func_00f3b348	?	-	not-run	
+gb	func_00f3b4f8	?	-	not-run	
+gb	func_00f3c8c8	?	-	not-run	
+gb	func_00f3cc20	?	-	not-run	
+gb	func_00f3d5c8	?	gb:10284 gb2:50820	same	
+gb	func_00f3e0d8	?	gb:1556 gb2:2904	same	
+gb	func_00f3fa40	?	-	not-run	
+gb	func_00f3fad8	?	gb:36101 gb2:177977	same	
+gb	func_00f40b68	?	-	not-run	
+gb	func_00f42180	?	gb:85860 gb2:445330	same	
+gb	func_00f425a8	?	gb:795 gb2:1496	same	
+gb	func_00f42ed8	?	gb:1 gb2:1	same	
+gb	func_00f43d70	?	gb:1 gb2:1	same	fixed: read its colour block from the wm twin's D_0108F208 instead of gb.x's D_00F82A48; the GUMMI BLOCK MENU's darkening panel came out black and clear
+gb	func_00f446d0	?	gb:1 gb2:1	same	
+gb	func_00f45ea8	?	gb:2 gb2:4	same	
+gb	func_00f46718	?	gb2:286	same	
+gb	func_00f47180	?	gb2:1	same	
+gb	func_00f47ce0	?	gb2:484	same	
+gb	func_00f481b0	?	gb2:1	same	
+gb	func_00f4a650	?	-	not-run	
+gb	func_00f4aa70	?	-	not-run	
+gb	func_00f4b978	?	-	not-run	
+gb	func_00f4be48	?	-	not-run	
+gb	func_00f4c478	?	-	not-run	
+gb	func_00f4cdb8	?	-	not-run	
+gb	func_00f4d348	?	gb:793 gb2:1496	same	
+gb	func_00f4de38	?	gb:1	same	
+gb	func_00f4ec88	?	-	not-run	
+gb	func_00f50550	?	-	not-run	
+xs_dumbo	func_00f222f8	47	-	not-run	not run: Dumbo's cast does not reach it (its strip builder); not read in full (390 instructions)
+xs_genie	func_00f218f8	3	genie:1528	same	static: two independent instructions in the other order (lui s4 / move s0, sp)
+xs_genie	func_00f22078	37	-	not-run	static: the free-slot search's i * 416 strength-reduced to a 416 step; the same tests, copies, call and return
+xs_tink	func_00f20818	35	tink:1667	same	static: the same switch on D_00F20D88 (0 / 100 / 101 / other), calls, stores and return values; only the jump past the tail's null test differs
+xl_limit	func_00f225b0	41	-	not-run	static: equal constants in other saved registers, s3 stepped instead of copied, a store to sp+12 above a call that cannot read it; its only caller is a Trinity mark

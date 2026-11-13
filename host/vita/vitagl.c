@@ -59,6 +59,7 @@ static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
+int kh1_vita_gxm_sk5_ok; /* 2026-11-12: the five-bone variants (vertex.h KH1_VERT_SKIN5): natvb13b5 is off without them */
 /* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
  * vitaGL ignores them */
 int kh1_vita_shadertest, kh1_vita_shacc_ext = 1, kh1_vita_shacc_restart;
@@ -1310,11 +1311,13 @@ extern int kh1_cmd_natvbcheck;
 extern u32 kh1_cmd_natvb_gxmbad;
 static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32 vi, const u8 *ub) {
     static u32 said;
-    static const u8 off_nat[1] = { 29 }, off_sk[2] = { 33, 34 }, off_sk4[4] = { 33, 34, 35, 84 }, off_lit[2] = { 29, 30 };
-    u32 vs = kh1_vertex_stride(vi), map = vi >= KH1_VERT_MAP, lit = vi >= KH1_VERT_LIT && !map,
-        nb = map ? 1 : lit ? 2 : vi >= KH1_VERT_SKIN4 ? 4 : vi >= KH1_VERT_SKIN ? 2 : 1; /* (0.0.45: a map vertex is KH1GpuVert) */
+    static const u8 off_nat[1] = { 29 }, off_sk[2] = { 33, 34 }, off_sk4[4] = { 33, 34, 35, 84 }, off_lit[2] = { 29, 30 },
+                    off_sk5[5] = { 33, 34, 35, 84, 85 };
+    u32 vs = kh1_vertex_stride(vi), sk5 = vi >= KH1_VERT_SKIN5, map = vi >= KH1_VERT_MAP && !sk5,
+        lit = vi >= KH1_VERT_LIT && vi < KH1_VERT_MAP,
+        nb = sk5 ? 5 : map ? 1 : lit ? 2 : vi >= KH1_VERT_SKIN4 ? 4 : vi >= KH1_VERT_SKIN ? 2 : 1; /* (0.0.45: a map vertex is KH1GpuVert) */
     /* (0.0.43: a lit vertex's matrix index and its colour block's, vertex.h KH1GpuVertLit) */
-    const u8 *mo = lit ? off_lit : nb == 4 ? off_sk4 : nb == 2 ? off_sk : off_nat;
+    const u8 *mo = lit ? off_lit : nb == 5 ? off_sk5 : nb == 4 ? off_sk4 : nb == 2 ? off_sk : off_nat;
     const u8 *base = (const u8 *)k->xv;
     const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
     u32 q, b, bad = 0, why = 0, at = 0, ix = 0, mi = 0, maxix = 0;
@@ -2108,11 +2111,19 @@ int kh1_vita_gxm_init(void) {
         }
     /* 0.0.45: the map variants (natvb3) the same way */
     kh1_vita_gxm_map_ok = 1;
-    for (i = KH1_VERT_MAP; i < KH1_VERT_VARIANTS && kh1_vita_gxm_map_ok; i++)
+    for (i = KH1_VERT_MAP; i < KH1_VERT_SKIN5 && kh1_vita_gxm_map_ok; i++)
         if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text) ||
             !(vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text))) {
             kh1_vita_log("kh1-vgl: map vertex shader %u (%s) unavailable: natvb3 is off\n", i, kh1_vertkey_str(i));
             kh1_vita_gxm_map_ok = 0;
+        }
+    /* 2026-11-12: the five-bone skinned variants (natvb13b5) the same way */
+    kh1_vita_gxm_sk5_ok = 1;
+    for (i = KH1_VERT_SKIN5; i < KH1_VERT_VARIANTS && kh1_vita_gxm_sk5_ok; i++)
+        if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text) ||
+            !(vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text))) {
+            kh1_vita_log("kh1-vgl: five-bone vertex shader %u (%s) unavailable: natvb13b5 is off\n", i, kh1_vertkey_str(i));
+            kh1_vita_gxm_sk5_ok = 0;
         }
     glGenBuffers(1, &ring_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);

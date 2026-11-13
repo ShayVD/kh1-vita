@@ -170,6 +170,11 @@ extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
  * switch, and by program the batches clipped and the triangles they gave */
 extern int kh1_vu1_nd23_zclip;
 extern u32 kh1_vu1_nd23_clipped[2], kh1_vu1_nd23_cliptris[2];
+/* 2026-11-12: P2 / P3 batches with a vertex past the far plane drawn natively, its Z clamped as the GS clamps it (config
+ * natp23far=, host KH1_HOST_NATP23FAR; vu1_draw.h): the switch, and by program the batches and the vertices put at the
+ * largest Z */
+extern int kh1_vu1_nd23_far;
+extern u32 kh1_vu1_nd23_farb[2], kh1_vu1_nd23_topv[2];
 /* 2026-11-10: P0 / P4 batches against the VU's near plane (config natp0near=, host KH1_HOST_NATP0NEAR; vu1_draw.h): the
  * switch's bits; by P0 and P4 the batches clipped at it and the triangles that gave, those dropped (wholly behind it)
  * and those given to the program (too big to clip) */
@@ -194,7 +199,10 @@ extern int kh1_vu1_natvb13;
 extern u32 kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable;
 /* 2026-11-07 (natvb13=2 / 3): hits by the entry's vertex form (natdraw.h KH1_NAT_VB_SK); check mode's clip comparison of
  * the all-bones walk with the CPU's sums: vertices off, compared, the worst relative difference */
-extern u32 kh1_vu1_nd13_hits_sk[3], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n;
+extern u32 kh1_vu1_nd13_hits_sk[6], kh1_vu1_nd13_clip_off, kh1_vu1_nd13_clip_n;
+/* 2026-11-12: P13 runs with a vertex of 5 bones cached in form 5 (natdraw.h KH1_NAT_SK5; config natvb13b5=, host
+ * KH1_HOST_NATVB13B5) */
+extern int kh1_vu1_natvb13b5;
 extern f32 kh1_vu1_nd13_clip_worst;
 /* microseconds (kh1_vu1_clock's) the game thread spent handing native payloads to the GS worker's queue (the copy and
  * a full ring's wait), all programs' and P13's (vu1_draw.h nd_hand) */

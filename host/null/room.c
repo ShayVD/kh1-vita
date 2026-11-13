@@ -12,6 +12,7 @@
  * own change is asked for: the room loads as it does through the door.  Host: KH1_HOST_WARP=FILE.  Not part of the PS2 build. */
 #include "common.h"
 #include "platform/room.h"
+char *strchr(const char *, int);
 
 int printf(const char *, ...);
 unsigned long kh1_host_frame(void);

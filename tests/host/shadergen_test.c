@@ -766,7 +766,7 @@ static void map(void) {
         want_s = 0.25f + um[20 + si * 4];
         want_t = 0.5f + um[20 + si * 4 + 1];
         if (!si) want_s = 0.25f, want_t = 0.5f;
-        for (i = KH1_VERT_MAP + 1; i < KH1_VERT_VARIANTS; i++) {
+        for (i = KH1_VERT_MAP + 1; i < KH1_VERT_SKIN5; i++) {
             u32 b = i - KH1_VERT_MAP, tex = b >= 3, fog = !(b & 1);
             f32 w = lin && tex ? e[3] : 1.0f;
             kh1_shader_vert_cg(i, text, sizeof text);
@@ -889,6 +889,47 @@ static void vertex(void) {
             if (b && tex && (!strstr(text, "out float4 ocol : TEXCOORD3") || strstr(text, "ocol : COLOR"))) lb++;
         }
         CHECK("vertex: native with mi's bit 7: z as computed, colour / fog times w and w in tc.w with a texture", !lb);
+        { /* 2026-11-12 (natp23far, natdraw.h KH1_NAT_MI_TOP): mi's bits 7 and 6 (a P2 / P3 vertex the GS puts at its
+           * largest Z): z = w x (1 - 2^-24) whatever the position's z, the matrix index 1 read past both bits, colour and
+           * fog as with bit 7 alone; bit 6 clear: z as computed (below the far plane, past it, inside) */
+            static const f32 zs[3] = { -40.0f, 0.375f, 900.0f };
+            u32 tb = 0, zi, top;
+            for (i = KH1_VERT_NAT; i < KH1_VERT_SKIN; i++)
+                for (zi = 0; zi < 3; zi++)
+                    for (top = 0; top < 2; top++) {
+                        u32 b = (i - KH1_VERT_NAT) % KH1_VERT_NAT, tex = b >= 5 ? 2 : b >= 3 ? 1 : 0, fog = b && !(b & 1);
+                        const f32 *m = um + 16;
+                        f32 e[4], w, d;
+                        u32 k;
+                        kh1_shader_vert_cg(i, text, sizeof text);
+                        memset(&run, 0, sizeof run);
+                        set4(run.v[KH1_SV_POS], 100.5f, 300.25f, zs[zi], 0.0f);
+                        set4(run.v[KH1_SV_COL], 0.5f, 0.25f, 0.125f, 0.75f);
+                        set4(run.v[KH1_SV_TC], 0.125f, 0.625f, 1.0f, 0.0f);
+                        run.v[KH1_SV_FOG][0] = 0.5f;
+                        run.v[KH1_SV_MI][0] = (top ? 193.0f : 129.0f) / 255.0f;
+                        run.um = um;
+                        run.um_rows = 8;
+                        exec(text);
+                        for (k = 0; k < 4; k++)
+                            e[k] = m[k * 4] * 100.5f + m[k * 4 + 1] * 300.25f + m[k * 4 + 2] * zs[zi] + m[k * 4 + 3];
+                        if (top) e[2] = e[3] * 0.99999994f;
+                        for (k = 0; k < 4; k++)
+                            if (run.v[KH1_SV_OPOS][k] - e[k] < -1e-3f || run.v[KH1_SV_OPOS][k] - e[k] > 1e-3f) tb++;
+                        if (top && run.v[KH1_SV_OPOS][2] > run.v[KH1_SV_OPOS][3]) tb++; /* (never past the GPU's plane) */
+                        w = tex ? e[3] : 1.0f;
+                        d = b ? run.v[KH1_SV_OCOL][3] - 0.75f * w : 0.0f;
+                        if (d < -1e-3f || d > 1e-3f) tb++;
+                        d = fog ? run.v[KH1_SV_OFOG][0] - 0.5f * w : 0.0f;
+                        if (d < -1e-3f || d > 1e-3f) tb++;
+                        if (run.bad) tb++;
+                    }
+            for (i = KH1_VERT_SKIN; i < KH1_VERT_VARIANTS; i++) { /* (the other variants never read the bit) */
+                kh1_shader_vert_cg(i, text, sizeof text);
+                if (strstr(text, "0.99999994")) tb++;
+            }
+            CHECK("vertex: native with mi's bits 7 and 6: z at w x (1 - 2^-24), matrix 1, colour / fog as with bit 7", !tb);
+        }
         {
             KH1ShaderKey k;
             memset(&k, 0, sizeof k);
@@ -958,6 +999,37 @@ static void vertex(void) {
                 if (run.bad) sb++;
             }
             CHECK("vertex: a four-bone skinned shader sums its four bones' matrices times their positions", !sb);
+            /* 2026-11-12: a five-bone one (KH1_VERT_SKIN5): the fifth bone's index from mi45.y, its position pos5 */
+            sb = 0;
+            for (i = KH1_VERT_SKIN5; i < KH1_VERT_VARIANTS; i++) {
+                static const f32 p5[4] = { -0.75f, 2.5f, 0.125f, 0.0625f };
+                f32 e[4];
+                kh1_shader_vert_cg(i, text, sizeof text);
+                memset(&run, 0, sizeof run);
+                set4(run.v[KH1_SV_POS], p1[0], p1[1], p1[2], p1[3]);
+                set4(run.v[KH1_SV_POS2], p2[0], p2[1], p2[2], p2[3]);
+                set4(run.v[KH1_SV_POS3], p3[0], p3[1], p3[2], p3[3]);
+                set4(run.v[KH1_SV_POS4], p4[0], p4[1], p4[2], p4[3]);
+                set4(run.v[KH1_SV_POS5], p5[0], p5[1], p5[2], p5[3]);
+                run.v[KH1_SV_MI][0] = 129.0f / 255.0f;
+                run.v[KH1_SV_MI2][0] = 2.0f / 255.0f;
+                run.v[KH1_SV_MI3][0] = 1.0f / 255.0f;
+                set4(run.v[KH1_SV_MI45], 2.0f / 255.0f, 1.0f / 255.0f, 0.0f, 0.0f);
+                run.um = um2;
+                run.um_rows = 12;
+                exec(text);
+                for (k = 0; k < 4; k++) {
+                    const f32 *r1 = um2 + 16 + k * 4, *r2 = um2 + 32 + k * 4;
+                    e[k] = r1[0] * p1[0] + r1[1] * p1[1] + r1[2] * p1[2] + r1[3] * p1[3] + r2[0] * p2[0] + r2[1] * p2[1] +
+                           r2[2] * p2[2] + r2[3] * p2[3] + r1[0] * p3[0] + r1[1] * p3[1] + r1[2] * p3[2] + r1[3] * p3[3] +
+                           r2[0] * p4[0] + r2[1] * p4[1] + r2[2] * p4[2] + r2[3] * p4[3] + r1[0] * p5[0] + r1[1] * p5[1] +
+                           r1[2] * p5[2] + r1[3] * p5[3];
+                }
+                for (k = 0; k < 4; k++)
+                    if (run.v[KH1_SV_OPOS][k] - e[k] < -1e-3f || run.v[KH1_SV_OPOS][k] - e[k] > 1e-3f) sb++;
+                if (run.bad) sb++;
+            }
+            CHECK("vertex: a five-bone skinned shader sums its five bones' matrices times their positions", !sb);
         }
     }
     lit();
@@ -972,6 +1044,8 @@ static int same(const char *a, const char *b, u32 n) {
     return b[n] == 0;
 }
 static u32 field_off_sk(const char *name) { /* 2026-11-01: the same in KH1GpuVertSk (2026-11-07: and KH1GpuVertSk4) */
+    if (!strcmp(name, "pos5")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->x5; /* 2026-11-12: KH1GpuVertSk5 */
+    if (!strcmp(name, "mi45")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->mi4;
     if (!strcmp(name, "pos3")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x3;
     if (!strcmp(name, "pos4")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x4;
     if (!strcmp(name, "mi3")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi3;
@@ -1037,13 +1111,20 @@ static void layout(void) {
               kh1_vertex_stride(KH1_VERT_SKIN) == 52 && kh1_vertex_stride(KH1_VERT_NAT) == 32 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x2 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->x2 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi2 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->mi2);
+    CHECK("layout: KH1GpuVertSk5 is the five-bone stream's 104-byte stride, KH1GpuVertSk4's fields where they are there, "
+          "mi5 after mi4", sizeof(KH1GpuVertSk5) == KH1_VTX_SKIN5_STRIDE && kh1_vertex_stride(KH1_VERT_SKIN5) == 104 &&
+              kh1_vertex_stride(KH1_VERT_VARIANTS - 1) == 104 && kh1_vertex_stride(KH1_VERT_MAP) == 32 &&
+              (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->x4 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x4 &&
+              (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->mi3 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi3 &&
+              (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->mi4 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi4 &&
+              (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->mi5 == 85 && (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->x5 == 88);
     CHECK("layout: KH1GpuVertLit is the lit stream's 44-byte stride, KH1GpuVert then the normal",
           sizeof(KH1GpuVertLit) == KH1_VTX_LIT_STRIDE && kh1_vertex_stride(KH1_VERT_LIT) == 44 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->nx == 32 && (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->f == 28);
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
         u32 n = kh1_vertex_attrs(i, a);
         kh1_shader_vert_cg(i, text, sizeof text);
-        lay_skin = i >= KH1_VERT_SKIN && i < KH1_VERT_LIT;
+        lay_skin = (i >= KH1_VERT_SKIN && i < KH1_VERT_LIT) || i >= KH1_VERT_SKIN5;
         lay_stride = kh1_vertex_stride(i);
         if (!n || layout_diff(text, a, n)) bad++, printf("shadergen_test: layout: variant %u (%s)\n", i, kh1_vertkey_str(i));
         lay_skin = 0;

@@ -131,6 +131,7 @@ typedef struct {
                         * a cached draw whose entry's home is past 0) */
     u8 xi32;           /* 2026-11-02 (natvbjoin): cached runs joined: nv 32-bit indices in the frame's vertex slot from
                         * v0 x 32 bytes, into the vertices from xv (the first run's entry; natvbrel=0: natvb's start) */
+    u8 xkeep;          /* 0.0.100: KH1_KEEP_* producer when xi32 == 2 (uses existing structure padding) */
     u32 moff;
     /* 2026-11-02 (natdraw.h natvb): a cached native draw's vertices and nv 16-bit indices in natvb's GPU memory (xv 0:
      * the ring's, from v0); with xi32, xi is 0 and the indices are in the ring */
@@ -138,6 +139,8 @@ typedef struct {
     const u16 *xi;
     u32 xoff;          /* 0.0.55 (xi32 2, cmdbuf.c natjc): the nv 32-bit indices at this byte offset in kh1_natjc_mem */
 } KH1Cmd;
+
+enum { KH1_KEEP_NONE, KH1_KEEP_BJK, KH1_KEEP_JC, KH1_KEEP_JCB };
 
 typedef struct {
     u8 rt, psm, depth;
@@ -255,6 +258,11 @@ void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
 extern int kh1_cmd_primbulk;
 extern u32 kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts;
 int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p);
+/* 2026-11-12 (cmdbuf.c xjoin; config xjoin=, host KH1_HOST_XJOIN): 1 (the default) a GS path primitive whose batch opened
+ * only for transfers between goes on in the open draw command when nothing between writes or reads a target or fills the
+ * texture entry or palette slot it reads; 0 a command of its own, as before */
+extern int kh1_cmd_xjoin;
+extern u32 kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no;
 int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, u32 nper, u32 count);
 /* the native renderer (natdraw.h): a run's n GPU vertices (triangles; position, the matrix index in pad[0]) and its
  * nmat matrices (4 x 4 floats each, already folded with the screen mapping) as one draw command of its own (nothing
@@ -322,8 +330,62 @@ extern int kh1_cmd_natvbjoin;   /* 2026-11-02: 1 (the default) cached runs join 
 extern u32 kh1_cmd_natvb_joins; /* cached runs joined so far */
 extern u32 kh1_cmd_natvb_nojoin[4]; /* cached runs not joined: no cached draw just before; another cull mode, state,
                                       * texture or palette; a home before the draw's matrices' end; no room */
+/* 0.0.98: exact reasons for kh1_cmd_natvb_nojoin[0].  These counters only
+ * classify the existing early return; they do not change command ordering. */
+enum {
+    KH1_NATVB_BOUND_NO_CUR,
+    KH1_NATVB_BOUND_DROPPED,
+    KH1_NATVB_BOUND_UPLOAD,
+    KH1_NATVB_BOUND_COPY,
+    KH1_NATVB_BOUND_CLUT,
+    KH1_NATVB_BOUND_TEXTURE,
+    KH1_NATVB_BOUND_OTHER_CMD,
+    KH1_NATVB_BOUND_SPLIT,
+    KH1_NATVB_BOUND_HELD,
+    KH1_NATVB_BOUND_KEPT,
+    KH1_NATVB_BOUND_NO_NATIVE,
+    KH1_NATVB_BOUND_INELIGIBLE,
+    KH1_NATVB_BOUND_COUNT
+};
+extern u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
+/* 0.0.99: sub-classification of KH1_NATVB_BOUND_CLUT.  The first three
+ * entries are mutually exclusive and sum to every CLUT boundary. */
+enum {
+    KH1_NATVB_CLUT_NOOP,
+    KH1_NATVB_CLUT_CPU_FILL,
+    KH1_NATVB_CLUT_READBACK,
+    KH1_NATVB_CLUT_SAME_SLOT,
+    KH1_NATVB_CLUT_CHANGED_SLOT,
+    KH1_NATVB_CLUT_SINGLE,
+    KH1_NATVB_CLUT_REDUNDANT,
+    KH1_NATVB_CLUT_STATE_COMPAT,
+    KH1_NATVB_CLUT_COUNT
+};
+extern u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
+/* 0.0.100: producer of a kept-list boundary, followed by the same four
+ * producers that pass every vb_join state check except xi32 == 2. */
+enum {
+    KH1_NATVB_KEEP_BJK,
+    KH1_NATVB_KEEP_JC,
+    KH1_NATVB_KEEP_JCB,
+    KH1_NATVB_KEEP_UNKNOWN,
+    KH1_NATVB_KEEP_BJK_COMPAT,
+    KH1_NATVB_KEEP_JC_COMPAT,
+    KH1_NATVB_KEEP_JCB_COMPAT,
+    KH1_NATVB_KEEP_UNKNOWN_COMPAT,
+    KH1_NATVB_KEEP_COUNT
+};
+extern u32 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_COUNT];
+/* 0.0.101: materialize an otherwise-compatible natjc kept list into the
+ * frame ring and let vb_join append the incoming run. */
+extern int kh1_cmd_natjcext;
+extern u32 kh1_cmd_natjcext_lists, kh1_cmd_natjcext_bytes, kh1_cmd_natjcext_joins, kh1_cmd_natjcext_noroom;
 extern int kh1_cmd_natvbrel;   /* 2026-11-08: 1 (the default) a joined draw's indices from its first entry; 0 natvb's start */
 extern u32 kh1_cmd_natvb_far;   /* 2026-11-08: of the last, an entry before the draw's first or too far after it */
+/* 0.0.97: join a cached run whose matrix home overlaps the preceding draw only
+ * when the overlapping matrices are identical. */
+extern int kh1_cmd_natvboverlap;
+extern u32 kh1_cmd_natvboverlap_hits, kh1_cmd_natvboverlap_diff;
 /* a transfer or CLUT load, not recorded (batch.h's break only) */
 void kh1_cmd_break(KH1CmdRec *r);
 /* wide screen (2026-11-11): the full-screen u stretch in force for the draws that follow (KH1CmdRec.ustr; the view's
@@ -356,6 +418,18 @@ void kh1_cmd_reset_frame(KH1CmdRec *r);
 void kh1_cmd_finish(KH1CmdRec *r);
 /* a pass as text: "3D target (1a00) depth main: 4 cmds, load LOAD store STORE (sampled) depth load ..." */
 const char *kh1_cmd_pass_str(const KH1CmdPass *p);
+/* 2026-11-12 (host/port/drawstat.c; config drawstat=1, host KH1_HOST_DRAWSTAT=1): why a frame's draws are not one draw,
+ * counted at its end (kh1_cmd_frame), and what reordering could give.  Opt-in */
+enum { KH1_DS_KIND, KH1_DS_PIPE, KH1_DS_TEX, KH1_DS_PAL, KH1_DS_SAMPLER, KH1_DS_UNI, KH1_DS_SCISSOR, KH1_DS_MATS, KH1_DS_KEPT,
+       KH1_DS_OTHER, KH1_DS_WHY_N };
+enum { KH1_DS_BTW_UPLOAD, KH1_DS_BTW_COPY, KH1_DS_BTW_CLUT_FILL, KH1_DS_BTW_CLUT_RB, KH1_DS_BTW_CLUT_BIND, KH1_DS_BTW_TEXTURE,
+       KH1_DS_BTW_N };
+extern int kh1_cmd_drawstat;
+extern u32 kh1_ds_frames, kh1_ds_draws, kh1_ds_first, kh1_ds_why[KH1_DS_WHY_N], kh1_ds_between[KH1_DS_BTW_N];
+extern u32 kh1_ds_free, kh1_ds_sorted, kh1_ds_sorted_m, kh1_ds_nat, kh1_ds_nat_draws;
+void kh1_cmd_drawstats(const KH1CmdRec *r);
+/* the counts since the last call as one line ("drawstat=1: ..."), into b (at least 2048 bytes) */
+void kh1_cmd_drawstat_line(char *b);
 #endif
 
 #endif
