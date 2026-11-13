@@ -4489,6 +4489,100 @@ worker's own ops are ~0.7-1.3 s a window. What is left on it:
    TEX0 `20113600 00000006`, TBP 3600, 256 x 256 CT24, no target over its pages; with or without these switches). Why it
    has no cache slot is the next thing to look at.
 
+### Stage 1 again: fewer, bigger draws (2026-11-12, `feat/stage1-batch`, VPK 0.4.10, config.txt `xjoin=`, `drawstat=`, host `KH1_HOST_XJOIN`, `KH1_HOST_DRAWSTAT`)
+
+**Why.** The user's 0.4.0 Vita run in Destiny Islands (`build/hw/user-run-0.4.0/kh1.log`, the window ending at frame
+11,037, 25 pictures in 2 s): the GPU thread is busy the whole window, 2,011 ms (`recthread=0`: recording 1,080 ms, the
+submit 930 ms), and the GS worker waits 826 ms for it. 17,960 draws a window (~690 a picture, two frame ops a picture),
+16,022 of them native draws from natvb's memory; `gpu ops: draw 311 ms` (17.3 us a draw), and the per-draw state
+(texture, uniforms, programs, regions) and the recording's commands ("the batcher and new commands" 251 ms, "the joins"
+173 ms) scale with the draws too. vitaGL's packed draw already keeps the last vertex program (an MRU), and the port's
+uniform, attribute and texture-mode caches keep most state: what is left a draw is GXM's own work. So the draw count.
+
+**Why draws are not joined: `drawstat` (host/port/drawstat.c, opt-in).** At each frame's end, for each draw command
+after the first of its pass, the first difference from the draw before it: the kind (native or GS path, vertex form,
+cull), the pipelines, the texture binding, the palette alone, sampler, uniforms, scissor; with none, a native draw's
+matrices (its home before the draw before's end), a kept index list, or something else. Then what lies between them
+(uploads, copies, CLUT loads filled / read back / only bound, texture decodes), and a ceiling for sorting: within a
+pass, between barriers (a blended draw, no depth write or test, an upload, a copy, a CLUT read back), each material
+counted once. config `drawstat=1` (a line a watchdog window), host `KH1_HOST_DRAWSTAT=N` (a line every N frames).
+
+Host, main + ggdrn's picks below (kh1-gxmcheck, trace 2, VITALIKE, native, wide), a 50-frame window:
+
+| | draws a frame | kind | pipeline | texture | palette | matrices | other |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Destiny Islands beach, still (`beach_still_vita.txt`, the user's card, ~4,200) | 144 | 1,150 | 961 | 1,900 | 0 | 2,050 | 950 |
+| Traverse Town (`load_en.txt`, save 07 only, ~5,100) | 189 | 650 | 1,075 | 1,475 | 0 | 2,175 | 3,500 |
+
+- **Palette: none.** ggdrn's 0.0.99 result (every CLUT boundary a real palette change) holds in another form: two
+  neighbouring draws never differ in the palette alone; when the palette changes the texture does too.
+- **Other: all GS path draws**, the same material, kept apart only by transfers between them (a CLUT load for another
+  texture and back, a texture decode, an upload into GS memory): 19 a frame on the beach, 70 in Traverse Town (19 of
+  them only CLUT bindings of the same slot). Exactly what `xjoin` below takes.
+- **Matrices**: of the 2,050 on the beach, 650 have identical overlapping matrices (pairs vb_join is not asked about:
+  a chain's part or a kept list's draw), 225 would fit side by side in u_m's 32 matrices if re-homed, 1,175 need more
+  than 32 together. In Traverse Town 1,800 of 2,175 need more than 32. Re-homing alone (a run's vertices' matrix indices
+  rewritten into a copy of its entry) would gain the "fit" ones only (~5 a frame); the rest needs a bigger u_m
+  (shadergen.c, `KH1_NAT_MATS`), which doubles the vertex uniform buffer each native draw reserves. Not done here;
+  measured for the next step (drawstat's `matrices:` part: instances, kept lists, matrices needed 64 / 96 / 128).
+- **Sorting** by material between barriers would give at most 148 -> 126 draws a frame on the beach and 189 -> 177 in Traverse Town (before xjoin):
+  most draws are blended or write no depth (the game's alpha blend even on opaque models), so the painter's order
+  pins them. No sort.
+
+**ggdrn's commits taken** (`origin/feat/NEON_WORKER_GS`, cherry-picked with `-x`, his authorship kept):
+`009bc0f8` Join cached draws with identical matrix overlap (`natvboverlap=`), `91d6b4f7` Classify cached draw boundary
+rejections, `011fcc81` Classify cached draw CLUT boundaries, `62443b9f` Classify kept index-list boundaries,
+`37f619da` Extend compatible natjc kept lists (`natjcext=`). Changed in the merge: main's `KH1Cmd.sk` replaced `wtex` in
+vb_join's checks (wide-fixes), so his three new checks use `c->sk != 0.0f` too; the docs index lines merged. Not taken:
+`b67f725a` Reduce vertex uniform uploads per draw (main's `unirows=` from gpu-submit does it; his own `6970151d` dropped
+his copy for main's), `89055887` the natjc entry capacity (needs his `jcdiag` diagnostics; in the 0.4.0 log natjc is
+full by bytes, 8,187 of 8,192 KiB with 3,607 entries, not by entries), `00a49bfe` primprep (his 0.0.79 Vita result: no
+gain; main's primbulk covers the GS path's bulk). On the host the overlap join takes the beach from 148 to 144 draws a
+frame (matrices 2,225 -> 2,050 a window).
+
+**`xjoin` (cmdbuf.c `xjoin_ok`, default 1; config `xjoin=0`, host `KH1_HOST_XJOIN=0`).** A GS path primitive whose batch
+opened only because transfers came between (batch.h's break: an upload or copy in GS memory, a CLUT load, a texture
+decode) goes on in the open draw command when it would make the same command: the same batch key, texture entry, palette
+slot (an indexed texture's), u stretch; no target sampled; the open command still the last to take vertices (the ring's
+head right after them); no column group held; the pass not split. The commands between then run after the draw on the
+GPU, which is exact because none of them writes a target or reads one (target uploads, copies and CLUT read-backs refuse
+the join) and none fills the texture entry or palette slot the draw reads (the caches never refill what a draw of the
+frame uses; checked anyway). Native draws never join this way (vb_join / natjc / natbjoin keep theirs).
+
+| | draws a frame, off | on | |
+| --- | ---: | ---: | --- |
+| Host, the beach still | 144 | 125 | -13 % |
+| Host, Traverse Town | 189 | 119 | -37 % |
+| Vita3K, the beach still (VPK 0.4.10, the window to 4,410; all new switches off / on) | 122 | 108 | -11 % |
+
+On the Vita's heavy Destiny Islands view the GS path is only ~1,940 of 17,960 draws a window (the rest native), so
+xjoin's share there is smaller than on the host's beach (estimate: ~1,000 draws a window, ~5 %); Traverse Town, with
+more GS path draws, gains more.
+
+**Checks.**
+- cmdbuf_test: 93 checks (3 new: the join across a CLUT binding and another entry's decode; xjoin=0; no join when the
+  open draw's entry is filled between). batch_test and primbulk_test pass.
+- Host GS digests (`gsq digest` state and memory, every 250 frames) identical with xjoin 0 and 1 on the beach to 4,300.
+- Host picture hashes, all new switches on against off (`KH1_HOST_XJOIN=0 KH1_HOST_NATVBOVERLAP=0 KH1_HOST_NATJCEXT=0`):
+  identical. The beach still to 4,400 (a picture every 1,000 frames, then each of 4,396-4,400): 16 hashes, all GS
+  digests; Traverse Town (`load_en.txt`, save 07) to 5,200: 18 hashes, 20 digests; the Dive (`dive_en.txt`) to 11,600:
+  30 hashes, 46 digests (the Dive: 104,099 GS path primitives joined by xjoin).
+- Vita3K (VPK 0.4.10, the beach still, `shot=4400,1,3`): the six dumps byte-identical on and off.
+
+**The Vita (not measured).** The first run (VPK 0.4.10, the beach route, the user's card copy in `mc_sb`) froze at the
+first disc read (the log ends at `PlatCdRead lsn 68448, 26 sectors, frame 1`) and timed out; hw_run put the user's
+files back. As agreed, no retry: the Vita A/B (`xjoin=0` against the default, Destiny Islands room 0 and Traverse Town)
+and `recthread=1` with the new numbers are still to do (`build/sb/hw.sh` in the worktree has both routes). Note the
+eboot upload went through: the Vita has 0.4.10's eboot, not 0.4.0's.
+
+**How much GPU-thread time is left, and gsworker=0.** Without a Vita run, an estimate from 0.4.0's window: ~1,000
+fewer draws of ~52 us of the GPU thread each (the submit's 930 ms over 17,960 draws, plus ~25 us of recording a
+command) is ~60-75 ms of the 2,011 ms, so the GPU thread stays at ~1,940 ms a 2 s window: still the limit, and the GS
+worker still waits for it. `gsworker=0` (the GS work on the GPU thread) cannot pay while that thread is full; it needs
+the GPU thread under ~1,200 ms a window first (stage 7's numbers: the worker's ~1,000 ms would move onto it). What would
+get there: the matrices reason (a 64-matrix u_m with re-homed entries, up to ~30 % of the beach's draws), and the two
+frame ops a picture (item B's note: the second is recorded and submitted whole).
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is

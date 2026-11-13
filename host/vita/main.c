@@ -91,6 +91,9 @@
  *       primbulk=0            0.0.96: the GS path's primitives go to the recorder one at a time (as before); 1, the
  *                             default: once the batcher only joins an op's primitives, the rest join the open draw in
  *                             bulk (cmdbuf.c primbulk: one ring copy, no key, signature or event a primitive)
+ *       xjoin=0               2026-11-12: a GS path primitive after a transfer opens a draw of its own (as before); 1, the
+ *                             default: it goes on in the open draw when nothing between writes or reads a target or fills
+ *                             what the draw reads (cmdbuf.c xjoin)
  *       texpcache=0           0.0.96: a texture's filter and wrap modes set at every bind (as before); 1, the default:
  *                             only when they differ from the ones last set on it (vitagl.c texp)
  *       unirows=0             0.0.96: vitaGL copies a native program's whole default uniform buffer (u_m[128], 2 KiB) at
@@ -103,6 +106,8 @@
  *                             1, the default: kept in natjc's memory and drawn from there while the same runs join
  *                             (cmdbuf.c natjcb); 2 also checks each kept list against the runs' indices (counted)
  *       natjcmb=N             0.0.55: that memory in MiB (default 8 since 0.0.61; 4 before)
+ *       drawstat=1            2026-11-12 (host/port/drawstat.c): why draws stay apart and what sorting could give, a line
+ *                             a window (opt-in; host KH1_HOST_DRAWSTAT=1, or N for a line every N frames)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
  *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
@@ -254,6 +259,10 @@
  *       natvbjoin=0           with natvb on, each cached run its own GPU draw (as before 2026-11-02); 1, the default:
  *                             a cached run joins the cached draw before it when its entry's matrices come after that
  *                             draw's (cmdbuf.c vb_join; 32-bit indices into natvb's memory, the same triangles)
+ *       natvboverlap=0        0.0.97: do not join a cached run whose matrix home overlaps the preceding draw; 1, the
+ *                             default, joins it only when all overlapping matrices are byte-identical
+ *       natjcext=0             0.0.101: do not materialize a compatible natjc kept list so a following cached run can
+ *                             join it; 1, the default
  *       natvbrel=0            with natvbjoin on, a joined draw's indices from natvb's memory's start (as before 0.0.36:
  *                             natvb13's joined P13 draws wrecked under Vita3K); 1, the default: from its first run's entry
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
@@ -1688,12 +1697,78 @@ static int watchdog(SceSize args, void *argp) {
                             b0[k] = kh1_vu1_ndr_back[nums[k]];
                         }
                     }
-                    vlog("kh1-vita: natvbjoin=%d natvbhome=%d: %u cached runs joined into the draw before; not joined: %u "
-                         "after another command, %u another state, %u a home before the draw's matrices' end, %u no room (%u of "
-                         "them an entry before the draw's or too far after it)\n",
-                         kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvb_joins - vj0, kh1_cmd_natvb_nojoin[0] - vn0[0],
-                         kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2], kh1_cmd_natvb_nojoin[3] - vn0[3],
-                         kh1_cmd_natvb_far - vf0);
+                    {
+                        static u32 vo0, vd0;
+                        vlog("kh1-vita: natvbjoin=%d natvbhome=%d natvboverlap=%d: %u cached runs joined into the draw "
+                             "before (%u with identical overlapping matrices); not joined: %u after another command, %u "
+                             "another state, %u a home before the draw's matrices' end, %u no room (%u of them an entry "
+                             "before the draw's or too far after it); %u overlaps differed\n",
+                             kh1_cmd_natvbjoin, kh1_natvb_home, kh1_cmd_natvboverlap, kh1_cmd_natvb_joins - vj0,
+                             kh1_cmd_natvboverlap_hits - vo0, kh1_cmd_natvb_nojoin[0] - vn0[0],
+                             kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2],
+                             kh1_cmd_natvb_nojoin[3] - vn0[3], kh1_cmd_natvb_far - vf0,
+                             kh1_cmd_natvboverlap_diff - vd0);
+                        vo0 = kh1_cmd_natvboverlap_hits;
+                        vd0 = kh1_cmd_natvboverlap_diff;
+                    }
+                    { /* 0.0.98: exact causes of natvb_nojoin[0] */
+                        static u32 q0[KH1_NATVB_BOUND_COUNT];
+                        vlog("kh1-vita: natvb boundary: no-current %u, dropped %u, after upload %u, copy %u, CLUT %u, "
+                             "texture %u, other-command %u, split %u, held %u, kept-list %u, no-native-draw %u, "
+                             "ineligible-draw %u\n",
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_CUR] - q0[KH1_NATVB_BOUND_NO_CUR],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_DROPPED] - q0[KH1_NATVB_BOUND_DROPPED],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_UPLOAD] - q0[KH1_NATVB_BOUND_UPLOAD],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COPY] - q0[KH1_NATVB_BOUND_COPY],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_CLUT] - q0[KH1_NATVB_BOUND_CLUT],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_TEXTURE] - q0[KH1_NATVB_BOUND_TEXTURE],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_OTHER_CMD] - q0[KH1_NATVB_BOUND_OTHER_CMD],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_SPLIT] - q0[KH1_NATVB_BOUND_SPLIT],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_HELD] - q0[KH1_NATVB_BOUND_HELD],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] - q0[KH1_NATVB_BOUND_KEPT],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_NATIVE] - q0[KH1_NATVB_BOUND_NO_NATIVE],
+                             kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_INELIGIBLE] - q0[KH1_NATVB_BOUND_INELIGIBLE]);
+                        memcpy(q0, kh1_cmd_natvb_boundary, sizeof q0);
+                    }
+                    { /* 0.0.99: classify the dominant CLUT boundary */
+                        static u32 q0[KH1_NATVB_CLUT_COUNT];
+                        vlog("kh1-vita: natvb CLUT boundary: no-op %u, CPU fill %u, target readback %u; same slot %u, "
+                             "changed slot %u; single command %u, redundant no-op %u, otherwise state-compatible %u\n",
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_NOOP] - q0[KH1_NATVB_CLUT_NOOP],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CPU_FILL] - q0[KH1_NATVB_CLUT_CPU_FILL],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_READBACK] - q0[KH1_NATVB_CLUT_READBACK],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SAME_SLOT] - q0[KH1_NATVB_CLUT_SAME_SLOT],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CHANGED_SLOT] - q0[KH1_NATVB_CLUT_CHANGED_SLOT],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SINGLE] - q0[KH1_NATVB_CLUT_SINGLE],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT] - q0[KH1_NATVB_CLUT_REDUNDANT],
+                             kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT] - q0[KH1_NATVB_CLUT_STATE_COMPAT]);
+                        memcpy(q0, kh1_cmd_natvb_clut, sizeof q0);
+                    }
+                    { /* 0.0.100: classify kept-list boundaries by producer */
+                        static u32 q0[KH1_NATVB_KEEP_COUNT];
+                        vlog("kh1-vita: natvb kept boundary: natbjk %u, natjc %u, natjcb %u, unknown %u; "
+                             "otherwise state-compatible %u / %u / %u / %u\n",
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK] - q0[KH1_NATVB_KEEP_BJK],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JC] - q0[KH1_NATVB_KEEP_JC],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JCB] - q0[KH1_NATVB_KEEP_JCB],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_UNKNOWN] - q0[KH1_NATVB_KEEP_UNKNOWN],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK_COMPAT] - q0[KH1_NATVB_KEEP_BJK_COMPAT],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JC_COMPAT] - q0[KH1_NATVB_KEEP_JC_COMPAT],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_JCB_COMPAT] - q0[KH1_NATVB_KEEP_JCB_COMPAT],
+                             kh1_cmd_natvb_keep[KH1_NATVB_KEEP_UNKNOWN_COMPAT] - q0[KH1_NATVB_KEEP_UNKNOWN_COMPAT]);
+                        memcpy(q0, kh1_cmd_natvb_keep, sizeof q0);
+                    }
+                    { /* 0.0.101: compatible natjc kept lists extended through the frame ring */
+                        static u32 l0, b0, j0, n0;
+                        vlog("kh1-vita: natjcext=%d: %u kept lists materialized (%u KiB copied), %u following runs "
+                             "joined, %u left kept for unavailable bytes or ring room\n", kh1_cmd_natjcext,
+                             kh1_cmd_natjcext_lists - l0, (kh1_cmd_natjcext_bytes - b0) >> 10,
+                             kh1_cmd_natjcext_joins - j0, kh1_cmd_natjcext_noroom - n0);
+                        l0 = kh1_cmd_natjcext_lists;
+                        b0 = kh1_cmd_natjcext_bytes;
+                        j0 = kh1_cmd_natjcext_joins;
+                        n0 = kh1_cmd_natjcext_noroom;
+                    }
                     vj0 = kh1_cmd_natvb_joins;
                     vf0 = kh1_cmd_natvb_far;
                     { /* 0.0.54 (natdraw.c vb_mirror): the joins' index lists read from the cached copy */
@@ -1705,6 +1780,11 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
                         static u32 o0, h0, m0, s0, n0, r0, b0;
+                        if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c */
+                            char t[2048];
+                            kh1_cmd_drawstat_line(t);
+                            vlog("kh1-vita: %s\n", t);
+                        }
                         vlog("kh1-vita: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u "
                              "dropped (an entry they name freed), %u no room; %u KiB of %u in use, %u entries; check mode "
                              "%u differing\n", kh1_cmd_natjc, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
@@ -1772,6 +1852,13 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_primbulk_prims - pb0, kh1_cmd_primbulk_puts - pp0);
                         pb0 = kh1_cmd_primbulk_prims;
                         pp0 = kh1_cmd_primbulk_puts;
+                        {
+                            static u32 xh0, xn0;
+                            vlog("kh1-vita: xjoin=%d: %u GS path primitives went on in the open draw across transfers, "
+                                 "%u asked and not\n", kh1_cmd_xjoin, kh1_cmd_xjoin_hits - xh0, kh1_cmd_xjoin_no - xn0);
+                            xh0 = kh1_cmd_xjoin_hits;
+                            xn0 = kh1_cmd_xjoin_no;
+                        }
                         {
                             extern int kh1_vita_texpcache;
                             extern u32 kh1_vita_texp_set, kh1_vita_texp_kept;
@@ -2723,6 +2810,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
+    else if (strcmp(line, "natvboverlap") == 0) kh1_cmd_natvboverlap = atoi(v); /* 0.0.97 */
+    else if (strcmp(line, "natjcext") == 0) kh1_cmd_natjcext = atoi(v);           /* 0.0.101 */
     else if (strcmp(line, "natvbixm") == 0) kh1_natvb_mirror = atoi(v); /* 0.0.54: natdraw.c vb_mirror */
     else if (strcmp(line, "natjc") == 0) kh1_cmd_natjc = atoi(v);                 /* 0.0.55: cmdbuf.c natjc */
     else if (strcmp(line, "natjcb") == 0) kh1_cmd_natjcb = atoi(v);               /* 0.0.63: cmdbuf.c natjcb */
@@ -2739,6 +2828,7 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vita_unirows = atoi(v);
     }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
+    else if (strcmp(line, "drawstat") == 0) kh1_cmd_drawstat = atoi(v); /* 2026-11-12: drawstat.c (opt-in) */
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
@@ -2790,6 +2880,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "natbjk") == 0) kh1_cmd_natbjk = atoi(v); /* 0.0.68: cmdbuf.c natbjk */
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
+    else if (strcmp(line, "xjoin") == 0) kh1_cmd_xjoin = atoi(v); /* 2026-11-12: cmdbuf.c xjoin */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
