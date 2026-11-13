@@ -5941,10 +5941,92 @@ compared (Vita3K and the Vita, the shack and the beach) the opaque ground's cell
   camera; the host does not. Probably Vita3K clamping depth where a GPU clips (native-renderer.md, P0's near plane).
   Not checked on the Vita.
 
+### The main ELF's last six functions: the drafts checked against the original (2026-11-12, `feat/elf-drafts`)
+
+6,982 of the main ELF's 6,988 functions byte-match; the six left are near-miss C drafts (decomp `shift/drafts.tsv`).
+What the port does with each, and the evidence, is in `tests/host/elf_drafts_checked.tsv`:
+
+| function | words off | the port runs | evidence |
+|---|---|---|---|
+| func_0010d470 (field text layout) | 179 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_001636d0 (two-bone IK, skeleton update) | 394 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_001c62a0 (camera path load) | 14 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_00200e28 (a 2D window frame packet) | 23 | the draft | draftcheck, 1,000 cases, retail and English ELF |
+| func_00110618 (the camera's six matrices) | 90 | host/port/view.c | tools/host/viewcheck.py (0 over 4 ulp; worst 2) |
+| sceGsDefDispEnv | 4 | PlatGsDefDispEnv, a no-op | not run off the PS2 (host/null/plat_null.c) |
+
+**Why not a byte match.** Every draft's header names what is left, and it is the same family each time: gcc 2.96's
+register allocation and scheduling (global-alloc priority order, a spill it chooses differently, the issue order of
+two loads), not the code's meaning. They have had many passes already (sessions 7 to 144, the permuter on
+func_001c62a0, a statement-order climb on func_00200e28). Another pass might close the 4- and 14-word ones, but for
+the port a match changes nothing: the port compiles the C, not the bytes. So this item proves the C instead.
+
+**The check: `tools/host/draftcheck.py`.** Each draft is compiled with the original compiler and flags (the
+`tools/shift/drafts.py` rule) and linked away from the original. Both run in a small EE interpreter
+(`tools/host/eeinterp.py`: the integer ISA with the EE's 64-bit and 128-bit moves, the three-operand mult, the second
+multiplier pipe, unaligned loads and stores, the FPU with the EE's rules: no NaN or infinity, round toward zero,
+saturation, denormals flushed). They start from the same RAM: the user's ELF loaded at its address, plus generated
+inputs. Callees are not run. Each is modelled as a function of its inputs: a hash of the arguments, and of the bytes
+behind any pointer its spec says it reads, gives the return value and whatever it writes through its output pointers.
+A few small callees the drafts depend on are modelled exactly: the text code reader `func_0010d438`, the `%d`
+formatter `func_0010d388`, strlen, memcpy. The two runs must agree on:
+
+- every call, in order: its target, its arguments (pointers into the stack and strings by content), and the state of
+  all RAM outside the stack at that moment, so a store moved across a call is caught;
+- all RAM outside the stack on return;
+- the callee-saved registers on return.
+
+The generated inputs must also reach every reachable branch direction of the original, or the check fails. The 12
+directions left out are listed in the harness with the reason each cannot be reached: the >= 2^31 half of
+float-to-unsigned conversions, gcc's divide-by-zero traps and switch range checks.
+
+Results with `--cases 1000`, retail and English ELF:
+
+```
+func_00200e28: 1000 cases agree, 11,000 calls compared; 389/389 instructions (no branches)
+func_001c62a0: 1000 cases agree; 287/287 instructions, 8/8 branch directions
+func_0010d470: 1000 cases agree; 926/992 instructions, 78/88 branch directions (10 unreachable)
+func_001636d0: 1000 cases agree, ~44,000 calls compared; 1048/1062 instructions, 74/76 branch directions (2 unreachable)
+(the same four on the English patch's ELF, the drafts built with KH1_EN_TARGET)
+```
+
+**Is the check sensitive?** Five mutants, each a one-token edit of a draft, all fail:
+
+- a constant in func_00200e28's packet (1000 -> 1001): RAM differs at the next call;
+- func_001c62a0's `D_003C5500` store moved after its call: RAM differs at that call;
+- one product in func_001636d0 reassociated, `a * (b * c)`: an argument differs by 1 ulp;
+- func_0010d470's `col == 255` -> `254`: RAM differs at the next call;
+- func_001636d0's `xC & 0xC` -> `& 0x8`: the call sequence differs.
+
+**What it does not cover.** A callee writing memory outside its spec is not modelled. The drafts would see the same
+RAM anyway, unless one keeps a value in a register across the call where the original reads it again; C compilers do
+not do that with memory a callee may reach. The interpreter's floats are deterministic but not bit-exact EE floats
+for every operation, so the floats show agreement between the two runs, not agreement with a real EE. The check covers
+the C as ee-gcc reads it. The port's clang reads the same C, which is the same trust every matched function gets.
+func_0010d470's English side (`KH1_EN`: the space is 8 wide instead of 12) is checked against the English patch's own
+code. Its other paths are the same in both ELFs.
+
+**Running it.** `--build-only` compiles and links the drafts (needs the decomp toolchain: ee-gcc and
+mips-linux-gnu-ld, so run it where decomp's `make` runs). The check itself is plain Python:
+`python3 -I tools/host/draftcheck.py --cases 1000 --en-elf ENGLISH_SLPS_251.98`. `--draft NAME=FILE` checks another C
+file as NAME's draft, which is how the mutants above ran. `make test` runs `tests/host/eeinterp_test.py`, the
+interpreter's own test (no game data).
+
+**On the Vita.** The game code in the VPK does not change: this item adds tools and tests only. `build/VPK/KH-Vita-0.4.60.vpk`
+is built from this branch. Its smoke run (boot to the Destiny Islands, 900 frames) waits for the user to install it:
+`hw_run.sh` uploads the eboot, and AGENTS.md leaves installing to the user. Once it is installed, a config-only run
+(no upload) is enough.
+
+**`make test` in the colima VM.** `eeinterp_test` passes. Two earlier steps fail on main as well, and neither is in
+this change. `ps2mc_test`'s mc_test fails only as a 32-bit binary under qemu-i386 (directory reads); built 64-bit it
+passes all 26 checks. `dmawalk_test` no longer links (`kh1_dma_cur_kind` and `kh1_clocksmp` undefined: the test's
+file list is older than host/null/dmawalk.c). The script stops there, so the steps after it did not run.
+
 ### What is already native and needs no track
 
-- The main ELF's game code: 6,982 of 6,988 functions matched; the other 6 run from drafts (shift/drafts.tsv),
-  with the same caveat as track A's drafts but on paths every run takes.
+- The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
+  from drafts agree with the original in tools/host/draftcheck.py, func_00110618 runs from view.c (viewcheck.py), and
+  sceGsDefDispEnv is not run off the PS2 ("The main ELF's last six functions" above).
 - The sound driver (translated at build time, stage 8) and the SPU2 mix in C and NEON.
 - VU1 programs with no native form yet are covered by stages 2 and 3. P9 and P21, the two the translator left to the
   interpreter, translate since 2026-11-11 and neither runs on VU1 in the port ("VU1: the last programs").

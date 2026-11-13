@@ -1,0 +1,17 @@
+# The main ELF's six unmatched functions (decomp shift/drafts.tsv) and what the port runs for each (docs/native-plan.md,
+# "The main ELF's last six functions"). status:
+#   equiv = the draft, built with the original compiler and flags, agrees with the original code in the EE interpreter
+#           (tools/host/draftcheck.py): every call (target, arguments, RAM outside the stack at the call), all RAM
+#           outside the stack and the callee-saved registers on return, over 1,000 generated cases, on the retail
+#           ELF and on the English patch's (KH1_EN side), with every reachable branch direction of the original run;
+#   twin  = the port runs a C twin instead of the draft, checked against the original by its own tool;
+#   unused = the port never calls the original's code (a platform call replaces it).
+# words = LCS words the draft is off a byte match (drafts.tsv); branches = branch directions run / all, the rest
+# unreachable for the reasons draftcheck prints.
+func	words	port_runs	status	check	branches	why_not_matched
+func_0010d470	179	draft	equiv	draftcheck	78/88	gcc 2.96 global-alloc priority order (c2 gets $a1, orig $a3) that changes cross-jumping of case 24 into 25; session 12 (s12w6)
+func_001636d0	394	draft	equiv	draftcheck	74/76	global-alloc priority swap (j / par spill choice) plus a missing REG_EQUIV spill; s7, s18, s23
+func_001c62a0	14	draft	equiv	draftcheck	8/8	local-alloc order of two pointer registers ($s1 / $s4) and one rematerialised address; s22, s129 (permuter run)
+func_00200e28	23	draft	equiv	draftcheck	0/0	sched1 / local-alloc order of the constant loads in a straight-line packet build; s129, s144 (statement climb)
+func_00110618	90	host/port/view.c	twin	viewcheck	-	draft unused by the port; view.c is checked by tools/host/viewcheck.py (96 floats x 12 argument sets, <= 4 ulp)
+sceGsDefDispEnv	4	PlatGsDefDispEnv (no-op)	unused	-	-	the GS display setup has no counterpart off the PS2 (host/null/plat_null.c); residue: sched2 issue order of two loads after a div (s18, s21)
