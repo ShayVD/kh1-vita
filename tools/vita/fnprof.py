@@ -11,6 +11,7 @@ function.  Shares are of the samples taken while the game thread was running.
 import argparse
 import bisect
 import collections
+import os
 import re
 import subprocess
 
@@ -37,7 +38,14 @@ def symbols(elf, nm):
 
 def units(elf, addr2line, addrs):
     out = subprocess.run([addr2line, "-e", elf] + ["%x" % a for a in addrs], capture_output=True, text=True).stdout
-    return [l.split(":")[0].split("/stage9-neon-7485f5/")[-1] for l in out.splitlines()]
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + "/"
+    # paths under this checkout lose it; a build made in another checkout keeps from host/ / src/ / decomp/ on
+    def rel(p):
+        if p.startswith(root):
+            return p[len(root):]
+        m = re.search(r"/((?:host|src|decomp|third_party|nonmatchings)/.*)", p)
+        return m[1] if m else p
+    return [rel(os.path.normpath(l.split(":")[0])) for l in out.splitlines()]
 
 
 def main():
