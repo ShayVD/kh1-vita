@@ -787,7 +787,7 @@ static void w_bdraw(const u32 *a, const u32 *d, u32 n) {
 static void bd_hand(const u32 *nqw, u32 n, u32 slot, u32 id) {
     static u32 r[1 + 2 * BD_OPS][4];
     const u32 *p = bd_p;
-    u32 i;
+    u32 i, rb = kh1_rbtime && kh1_vu1_clock ? kh1_vu1_clock() : 0;
     if (n > BD_OPS) n = BD_OPS; /* (never: vu1.c keeps no longer chain) */
     r[0][0] = n;
     r[0][1] = slot;
@@ -799,9 +799,16 @@ static void bd_hand(const u32 *nqw, u32 n, u32 slot, u32 id) {
         q[1] = nqw[i];
         q[2] = kh1_pool_take(nqw[i]);
         q[3] = 0;
-        if (!nat_sum(p, nqw[i], q + 4)) q[4] = q[5] = q[6] = q[7] = 0;
+        if (kh1_vu1_bd_sum && kh1_vu1_bd_sum_ok && kh1_vu1_bd_tpl != 2) memcpy(q + 4, kh1_vu1_bd_sum + i * 4, 16); /* natonetpl */
+        else {
+            if (!nat_sum(p, nqw[i], q + 4)) q[4] = q[5] = q[6] = q[7] = 0;
+            if (kh1_vu1_bd_sum && kh1_vu1_bd_sum_ok) kh1_vu1_bd_tpl_n[5] += memcmp(q + 4, kh1_vu1_bd_sum + i * 4, 16) != 0; /* (check mode) */
+            if (kh1_vu1_bd_sum) memcpy(kh1_vu1_bd_sum + i * 4, q + 4, 16);
+        }
         p += nqw[i] * 4;
     }
+    if (kh1_vu1_bd_sum) kh1_vu1_bd_sum_ok = 1;
+    if (rb) kh1_rb_us[KH1_RB_SUM] += kh1_vu1_clock() - rb;
     kh1_gsq_put(w_bdraw, 0, 0, r[0], 1 + 2 * n);
 }
 static void bd_mark(void) { kh1_gsq_put(w_path1, 0, 0, 0, 0); }
@@ -1745,6 +1752,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     GifStream g = { 0 };
     VifStream v = { 0 };
     char extra[160], regs[400];
+    u32 rb0 = kh1_rbtime && kh1_vu1_clock && ch == 1 ? kh1_vu1_clock() : 0, rb1 = 0, rb3 = 0; /* 2026-11-13 (rbtime, vu1.h) */
     extra[0] = 0;
     if (ch == 1 && kh1_dma_natbsend && kh1_dma_vu1 && (chcr & 0x40) && b_hdr && kh1_dma_quiet && kh1_host_trace < 3 &&
         !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* stage 6: natbsend */
@@ -1814,6 +1822,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         }
     }
     ph_mark(0);
+    if (rb0) rb1 = kh1_vu1_clock();
     v.vif0 = ch == 0;
     grid_kind = ch == 1 && !bad ? grid_of(tadr) : -1;
     if (grid_kind >= 0) {
@@ -1826,21 +1835,48 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     }
     regs[0] = 0;
     if (!bad && ch <= 2) {
-        int nat = ch == 1 && tte && kh1_dma_vu1 && kh1_vu1_natcall && kh1_vu1_draw && ntags &&
-                  bc_head((const u32 *)(unsigned long)tags[0][0]) && bc_shape(tags, ntags);
+        int nat0 = ch == 1 && tte && kh1_dma_vu1 && kh1_vu1_natcall && kh1_vu1_draw && ntags &&
+                   bc_head((const u32 *)(unsigned long)tags[0][0]);
+        /* 2026-11-13 (natonetpl, vu1.h): a kept chain with a standing template, on a frame its hash is left out, handed
+         * over before its packets' last words are read for the shape */
+        u32 nt0 = ph_on ? kh1_vu1_clock() : 0;
+        int fast = nat0 && kh1_vu1_natcall == 1 && kh1_vu1_natone == 1 && kh1_vu1_bdraw_trusted(tags, ntags);
+        u32 rbt = rb0 && fast ? kh1_vu1_clock() : 0;
+        int nat = fast || (nat0 && bc_shape(tags, ntags));
+        if (kh1_vu1_bd_tpl == 2 && nat0 && !nat && kh1_vu1_natcall == 1 && kh1_vu1_natone == 1 && kh1_vu1_bd_would(tags, ntags))
+            kh1_vu1_bd_tpl_n[5]++; /* check mode: a chain that would have gone before the shape test, of another shape */
         int chk = nat && kh1_vu1_natcall == 2; /* (the passes change kh1_vu1_natcall) */
         int one_chk = 0;
-        u32 nt0 = ph_on ? kh1_vu1_clock() : 0;
+        u32 rb2 = rbt ? rbt : rb0 && nat ? kh1_vu1_clock() : 0;
         if (nat && kh1_vu1_natcall == 1) { /* stage 5: renderer B's mesh chain handed over without the walk */
-            if (kh1_vu1_natone == 2 && bd_check_pre(tags, ntags)) { /* natone's check mode: as one (dry), then per packet */
+            kh1_vu1_bd_why = 5;
+            if (fast) {
+                bc_count(tags, ntags, &v, 0);
+                kh1_vu1_bd_why = -1;
+            } else if (kh1_vu1_natone == 2 && bd_check_pre(tags, ntags)) { /* natone's check mode: as one (dry), then per packet */
                 bc_send(tags, ntags, &v, 0);
                 one_chk = 1;
             } else if (kh1_vu1_natone == 1 && kh1_vu1_bdraw(tags, ntags, 0)) { /* 2026-11-08: as one (natone) */
                 bc_count(tags, ntags, &v, 0);
+                kh1_vu1_bd_why = -1;
             } else { /* packet by packet, the chain kept for natone when every run was a hit */
+                u32 rbf = rb2 ? kh1_vu1_clock() : 0;
                 kh1_vu1_bdraw_rec_begin(tags, ntags);
                 bc_send(tags, ntags, &v, 0);
                 kh1_vu1_bdraw_rec_end();
+                if (rb2) {
+                    kh1_rb_us[KH1_RB_FAIL] += rbf - rb2;
+                    kh1_rb_us[KH1_RB_PK + kh1_vu1_bd_why] += kh1_vu1_clock() - rbf;
+                }
+                if (kh1_rbtime) {
+                    kh1_rb_n[KH1_RB_PKC + kh1_vu1_bd_why]++;
+                    kh1_rb_n[KH1_RB_PKP + kh1_vu1_bd_why] += ntags;
+                }
+            }
+            if (rb2) {
+                rb3 = kh1_vu1_clock();
+                kh1_rb_us[KH1_RB_TAGS] += rb1 - rb0;
+                if (!fast) kh1_rb_us[KH1_RB_SHAPE] += rb2 - rb1; /* (with a refused try before the shape test) */
             }
             tte_hi = ntags;
             i = (int)ntags;
@@ -1965,6 +2001,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                                      v.bad_word, v.bad_addr);
     if (kh1_dma_after_send) kh1_dma_after_send(tadr);
     ph_mark(4);
+    if (rb3) {
+        u32 t = kh1_vu1_clock();
+        kh1_rb_us[KH1_RB_WALK] += t - rb0;
+        kh1_rb_us[KH1_RB_END] += t - rb3;
+    }
     return bad;
 }
 

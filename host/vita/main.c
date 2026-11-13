@@ -213,6 +213,16 @@
  *                             docs/native-plan.md "Stage 6, next: renderer B's kept chains pinned"); 2: the check mode,
  *                             hashed anyway, the log's natonepin= line counting the left-out hashes that differed
  *       natonehash=N          natonepin's N (default 8; 1 = every time)
+ *       natonekey=0           natone keeps one chain an address (as before 2026-11-13); 1, the default: by its address,
+ *                             length, program and key in sets of four (docs/native-plan.md "Renderer B's mesh
+ *                             hand-over"), so a mesh sent with two programs or keys keeps both
+ *       natonetpl=0           natone writes a kept chain's payloads from its entries, a packet at a time (as before
+ *                             2026-11-13); 1, the default: from a template kept with the chain while its tags and
+ *                             entries are the same, and before the walk's shape test on the frames natonepin leaves
+ *                             the hash out; 2: the check mode (the old key test and the shape tested anyway, the log's
+ *                             natonetpl= line counting the differences; run it with natone=2 to compare the payloads)
+ *       rbtime=1              (off by default) every renderer B mesh send timed by part and the chains sent packet by
+ *                             packet counted by why: the log's two rbtime lines
  *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
  *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
@@ -1523,6 +1533,43 @@ static int watchdog(SceSize args, void *argp) {
                                  (kh1_vu1_bd_us[0] - u0[0]) / 1000, (kh1_vu1_bd_us[1] - u0[1]) / 1000,
                                  (kh1_vu1_bd_us[2] - u0[2]) / 1000);
                             memcpy(u0, kh1_vu1_bd_us, sizeof u0);
+                        }
+                        { /* 2026-11-13 (rb-handover: natonekey, natonetpl; vu1.c bd_tpl_make) */
+                            static u32 t0[6];
+                            vlog("kh1-vita: natonekey=%d natonetpl=%d: %u chains from their template (%u of them before the "
+                                 "shape test), %u templates made, %u dropped (a tag or an entry changed), %u arena resets; "
+                                 "check mode: %u differed\n", kh1_vu1_bd_keyed, kh1_vu1_bd_tpl, kh1_vu1_bd_tpl_n[0] - t0[0],
+                                 kh1_vu1_bd_tpl_n[1] - t0[1], kh1_vu1_bd_tpl_n[2] - t0[2], kh1_vu1_bd_tpl_n[3] - t0[3],
+                                 kh1_vu1_bd_tpl_n[4] - t0[4], kh1_vu1_bd_tpl_n[5] - t0[5]);
+                            memcpy(t0, kh1_vu1_bd_tpl_n, sizeof t0);
+                        }
+                        if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */
+                            static u32 u0[KH1_RB_T], n0[KH1_RB_N];
+                            u32 u[KH1_RB_T], n[KH1_RB_N], i;
+                            for (i = 0; i < KH1_RB_T; i++) u[i] = kh1_rb_us[i] - u0[i];
+                            for (i = 0; i < KH1_RB_N; i++) n[i] = kh1_rb_n[i] - n0[i];
+                            memcpy(u0, kh1_rb_us, sizeof u0);
+                            memcpy(n0, kh1_rb_n, sizeof n0);
+                            vlog("kh1-vita: rbtime (us, every mesh send): all %u, tags %u, shape %u; as one: gate %u, keys %u, hash "
+                                 "%u, runs %u, hand-off %u (summaries %u); refused tries %u; per packet by why (none kept / key / "
+                                 "state / hash / gate / off): %u / %u / %u / %u / %u / %u; the send's end %u; from templates: %u image qwords, %u "
+                                 "matrices; rbtime=2: images %u, matrices %u\n",
+                                 u[KH1_RB_WALK], u[KH1_RB_TAGS], u[KH1_RB_SHAPE], u[KH1_RB_GATE], u[KH1_RB_KEY], u[KH1_RB_HASH],
+                                 u[KH1_RB_RUNS], u[KH1_RB_HAND], u[KH1_RB_SUM], u[KH1_RB_FAIL], u[KH1_RB_PK], u[KH1_RB_PK + 1],
+                                 u[KH1_RB_PK + 2], u[KH1_RB_PK + 3], u[KH1_RB_PK + 4], u[KH1_RB_PK + 5], u[KH1_RB_END], n[KH1_RB_QW],
+                                 n[KH1_RB_QW + 1], u[KH1_RB_IMG], u[KH1_RB_MAT]);
+                            vlog("kh1-vita: rbtime per packet: chains %u / %u / %u / %u / %u / %u, packets %u / %u / %u / %u / %u / "
+                                 "%u; none kept: slot empty %u, another chain's %u, another length %u; key: offset %u, reset %u, "
+                                 "freed %u, unmapped %u, source %u, length %u, program %u, colour %u, F %u, flags %u; state: no "
+                                 "program at its entry %u, another program %u; the pass: not recorded %u, a run not a hit %u, kept "
+                                 "as it was %u, kept anew over nothing %u / itself %u / another chain %u\n",
+                                 n[KH1_RB_PKC], n[KH1_RB_PKC + 1], n[KH1_RB_PKC + 2], n[KH1_RB_PKC + 3], n[KH1_RB_PKC + 4],
+                                 n[KH1_RB_PKC + 5], n[KH1_RB_PKP], n[KH1_RB_PKP + 1], n[KH1_RB_PKP + 2], n[KH1_RB_PKP + 3],
+                                 n[KH1_RB_PKP + 4], n[KH1_RB_PKP + 5], n[KH1_RB_NONE], n[KH1_RB_NONE + 1], n[KH1_RB_NONE + 2],
+                                 n[KH1_RB_KEYW], n[KH1_RB_KEYW + 1], n[KH1_RB_KEYW + 2], n[KH1_RB_KEYW + 3], n[KH1_RB_KEYW + 4],
+                                 n[KH1_RB_KEYW + 5], n[KH1_RB_KEYW + 6], n[KH1_RB_KEYW + 7], n[KH1_RB_KEYW + 8], n[KH1_RB_KEYW + 9],
+                                 n[KH1_RB_ST], n[KH1_RB_ST + 1], n[KH1_RB_REC], n[KH1_RB_REC + 1], n[KH1_RB_REC + 2],
+                                 n[KH1_RB_REC + 3], n[KH1_RB_REC + 4], n[KH1_RB_REC + 5]);
                         }
                         { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
                             extern int kh1_dma_natbsend;
@@ -2854,6 +2901,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
+    else if (strcmp(line, "natonetpl") == 0) kh1_vu1_bd_tpl = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
+    else if (strcmp(line, "natonekey") == 0) kh1_vu1_bd_keyed = atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
+    else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -3319,6 +3369,10 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natonepin=%d natonehash=%d (natone's kept chains %s)\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn,
                  kh1_vu1_bd_pin == 2 ? "hashed every time, the left-out hashes that differ counted (check mode)"
                  : kh1_vu1_bd_pin ? "hashed one frame in N once trusted" : "hashed every time, as before");
+            vlog("kh1-vita: natonekey=%d (natone's kept chains %s); natonetpl=%d (their payloads %s); rbtime=%d\n",
+                 kh1_vu1_bd_keyed, kh1_vu1_bd_keyed ? "by address, length, program and key, four a set" : "one an address, as before",
+                 kh1_vu1_bd_tpl, kh1_vu1_bd_tpl == 2 ? "from the chain's template, checked against the old tests (check mode)"
+                 : kh1_vu1_bd_tpl ? "from the chain's template" : "from their entries, as before", kh1_rbtime);
             {
                 extern int kh1_clocksmp;
                 vlog("kh1-vita: clocksmp=%d (the walks', natone's and the GS worker's blocks' clock reads %s)\n", kh1_clocksmp,
