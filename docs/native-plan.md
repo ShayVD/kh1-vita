@@ -4489,6 +4489,97 @@ worker's own ops are ~0.7-1.3 s a window. What is left on it:
    TEX0 `20113600 00000006`, TBP 3600, 256 x 256 CT24, no target over its pages; with or without these switches). Why it
    has no cache slot is the next thing to look at.
 
+### Stage 7: the GS ops on the game thread, measured; the worker stays (2026-11-12, `feat/stage7-retire`, VPK 0.4.30 / 0.4.31, config.txt `gsworker=2`, host `KH1_HOST_GSWORKER=2`)
+
+**The question.** `gsworker=0` (the GS ops on the GPU frame's thread) loses 1-3 pictures/s because one thread then does
+the GS side, the recording and the submits. The other way to drop the worker is to run the GS ops where they are put:
+on the game thread, with no queue between. That removes the syncs (the game's waits for the worker: 450-570 ms a window
+in the Dive's walk and Traverse Town), the cross-core hand-off and the worker's own waits for the GPU thread (the user's
+0.4.0 run: up to 826 ms a window in slow windows). The recording and the submits stay on the GPU frame's thread as with
+the worker.
+
+**The change** (gsqueue.c `kh1_gsq_start_inline`, host/vita/main.c, host/null/main.c): `gsworker=2` makes the GS queue
+with no consumer thread. A publish (every 16 KiB, `kh1_gsq_flush`, a sync, a wait, a full ring) runs the ops published so
+far on the producer's thread, timed into the same `gs worker` counts. Then, as the worker does when it runs dry, it runs
+the pool's idle hook and publishes the recording queue to the GPU thread. The ring, the joins and `kh1_gsq_hold`
+(p2join) are the worker's, so every op sees the same data in the same order; only the thread differs. The frame copies
+(`kh1_pipes_snap`) and the recording queue stay as with `gsworker=1`, and the sound goes to the free second core as
+with `gsworker=0`. `gsworker=0` keeps its meaning (the GS ops on the GPU thread), and `gsworker=1` stays the default. VPK
+0.4.30 had 0 and 2 the other way round; 0.4.31 has them as written here, and the tables below use these names.
+
+**Vita A/B** (VPK 0.4.30, `hw_run.sh`, renderer=native fps=1 wide=1, one run each, every run to its `frames=` with 0 bad
+DMA sends; ms of a 2 s window averaged over the frames given; "GS ops" is the queue's ops' run time, which on the worker
+includes the frame op's waits for the GPU thread):
+
+| route, frames | pictures/s: worker / game thread / GPU thread | game thread (worker / game thread) | GS ops (worker / game thread) | GPU thread (worker / game thread) | the game waiting for the worker |
+|---|---|---|---|---|---|
+| title + menus (dive_en 1.3k-4.7k) | 44.2 / **43.6** / - | 590 / 1,035 | 776 / 618 | 898 / 1,080 | 282 |
+| the Dive's walk (4.8k-6.7k) | 28.7 / **28.7** / - | 915 / 1,545 | 1,303 / 824 | 1,150 / 1,252 | 456 |
+| the Dive's rest (7k-11.6k) | 29.5 / **28.2** / - | 1,013 / 1,598 | 801 / 659 | 1,157 / 1,303 | 50 |
+| Traverse Town (tt_vita 3k-7k) | 21.8 / **18.2** / 18.7 | 1,321 / 1,816 | 1,458 / 934 | 1,376 / 1,235 (1,872 with the GS ops) | 568 |
+| Destiny Islands (distart 4k-12k) | 29.3 / **26.7** / - | 1,291 / 1,837 | 1,044 / 726 | 1,308 / 1,375 | 98 |
+
+(The first `gsworker=1` Traverse Town run lost the Vita's FTP at 540 s, before the game wrote its log; the table's run
+is the second, the same VPK and settings.)
+
+**What it shows.** On the game thread the GS ops cost **0.6-0.95 s a window**, much less than on the worker (1.0-1.46 s,
+which includes its waits for the GPU thread), but the game thread already has ~0.9-1.1 s of its own. Together they fill
+the window (1.8 s in Traverse Town and Destiny Islands), so the game thread becomes the limit. It loses about as much as
+`gsworker=0` does with the GPU thread at the limit (Traverse Town 18.2 against 18.7). Where the game thread had room (the
+Dive's walk) it ties. Measured per shown picture in Traverse Town, the game thread's own work is ~24 ms and the GS ops
+~26 ms; for the inline path to tie the worker (21.8/s, 46 ms a picture), the GS ops need to lose ~4 ms a picture
+(~0.17 s a window), and to reach 30/s, ~17 ms a picture (two-thirds of them). Stage 1's cuts to the GPU thread help
+`gsworker=0`, whose limit is the GPU thread (1.87 s in Traverse Town), not `gsworker=2`, whose limit is the game thread.
+**`gsworker` stays 1 by default.**
+
+**What the GS ops are, on the game thread** (`gs worker ops:`, named with the 0.4.30 ELF, whose log's code base 8103b000
+is 0x3b000 above the link address; ms a window):
+
+| op | Traverse Town | the Dive (4.8k-11.6k) | Destiny Islands |
+|---|---|---|---|
+| `w_block` (the GIF channel's blocks: texanim's local copies `func_001019c8` ~80, the 2D GIF `func_00237018` ~74, renderer B's uploads `func_0015ff78` ~62, in a TT window) | 275 | 166 | 253 |
+| `w_gpu_frame` (the frame op: the frame copies for the GPU thread, the wait for the frame before's submit) | 166 | 127 | 109 |
+| `w_ppp` (the particles' GIF blocks through the GS register path, one op a frame, ~2.4 ms each) | 131 | 80 | under 26 |
+| `w_native_dir` (native payloads' hand-off to the recording) | 79 | 67 | 73 |
+| `w_load_big` + `w_load_gen` (the game's image loads, kept by generation) | 138 | 116 | 77 |
+| `w_block_ref` + `w_qwords_ref` + `w_bdraw` (DIRECT blocks and renderer B's draws by reference) | 113 | 69 | 159 |
+| the rest (`w_kick`, `w_qwords`, `w_path1`, `w_send`, `w_qwords_p2ref`...) | 43 | 63 | 63 |
+| **total** | **945** | **688** | **734** |
+
+**Checked**:
+- Host (en.iso, the gxmcheck binary in the Vita's order as in the sections above: `KH1_HOST_TRACE=2 KH1_HOST_GSQ=1
+  KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2
+  KH1_HOST_GSQ_CHECK=250 KH1_HOST_GXM=250 KH1_HOST_GXM_HASH=1`), dive_en.txt, the worker against the GS ops on the
+  producer's thread (the binary of 0.4.30's naming: `KH1_HOST_GSWORKER=1` against `0`): **11 of 11 GS digests (state and memory) and 22 of 22 picture hashes
+  identical**, to frame 2,750 (boot, the title and its menus). The runs were stopped there: under qemu, with the Mac
+  shared, they had slowed to ~250 frames in 50 minutes. The Dive's scenes are covered by Vita3K and the Vita below.
+  Being the same ops in the same order on another thread, the mode cannot change what the ops compute. What it can
+  change is when the game thread's own reads of GS state see it (they still sync first: a sync now runs the ops), and
+  the digests check that.
+- Vita3K (0.4.30, window screenshots; `shot=` dumps are blank in Vita3K, as noted above): the Dive to 11,600, Traverse
+  Town (tt_vita) to 7,000 and Destiny Islands (distart=1) to 12,000 reach their `frames=` both ways. The Dive's pictures
+  at frames 2,000-10,000 and Traverse Town's fight at 5,000 show the same scenes both ways (only the frame a capture
+  lands on differs). Destiny Islands stays on the title menu in Vita3K, as before.
+- The Vita runs above: every route to its `frames=` both ways, 0 bad DMA sends.
+
+**What still blocks retiring the worker** (exactly). Both no-worker modes put ~0.7-0.95 s a window of GS ops onto a
+thread that already does ~1-1.3 s. Retirement pays when one of these holds:
+1. **The GS ops shrink by ~0.2 s a window to tie, or by ~0.6 s for 30/s in Traverse Town (at today's picture rate)**, so that they fit beside the game on
+   the game thread (`gsworker=2`). The table names the parts. They are the GS path's own draws (`w_ppp`'s particles and
+   the 2D GIF's register traffic and primitives: recording ops made from the builders' records instead of GIF packets
+   decoded through gsregs.c), the frame op's copies (`kh1_pipes_snap`: needed while the GPU thread reads GS memory, so
+   the targets read as textures and the GPU thread's uploads into CPU-written targets must come from their sources
+   first), texanim's local copies, renderer B's uploads' bookkeeping, and the image loads. None of these moved in this
+   change; each is its own piece of work in ppp.c / dmawalk.c / gsimage.c / pipes.c.
+2. **Or the GPU thread's recording and submits shrink** (stage 1, `feat/stage1-batch`) by ~0.15 s a window to tie the
+   worker in Traverse Town (`gsworker=0`: 1.87 s at 18.7/s, ~4 ms a picture over) or by ~0.6 s for 30/s, so that
+   `gsworker=0` fits on it. Re-measure `gsworker=0` against 1 on top of stage 1's merge.
+3. **Or the game thread's own work shrinks** (the walk, the VU1 programs, the game's code), which helps `gsworker=2`.
+
+Until then the worker is the cheapest way to use the second core: it runs ~1.0-1.5 s of GS ops and waits beside the game.
+The switch stays so each of the three can be re-measured as the work lands: `gsworker=0` (GPU thread), `gsworker=2`
+(game thread), `gsworker=1` (the worker, the default).
+
 ### Stage 8: sound on the Vita natively
 
 **Steps 1 and 2 done 2026-10-31** (sound-spec 6, "The driver as C and the mix in passes"): the whole driver is
