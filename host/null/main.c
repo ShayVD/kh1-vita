@@ -574,6 +574,9 @@ static void host_clock_report(void) {
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
                    "an upload from kept blocks; check: %u differ\n", kh1_gsmem_srchash, kh1_gsmem_srchash_hits,
                    kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad);
+            printf("kh1-host: clutlazy=%d: %u 8-bit loads left their buffer copy waiting, %u copies made for a reader; "
+                   "check: %u differ\n", kh1_gsmem_clutlazy, kh1_gsmem_clutlazy_n, kh1_gsmem_clutlazy_done,
+                   kh1_gsmem_clutlazy_bad);
             printf("kh1-host: kbpages=%d: %u kept blocks passed over in pages not stored to since\n", kh1_gsmem_kbpages,
                    kh1_gsmem_kbpages_left);
             {
@@ -1224,6 +1227,7 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_TEXINDEX"))kh1_texcache_indexed=atoi(getenv("KH1_HOST_TEXINDEX"))!=0;
         if (getenv("KH1_HOST_SRCHASH")) kh1_gsmem_srchash = atoi(getenv("KH1_HOST_SRCHASH")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_KBPAGES")) kh1_gsmem_kbpages = atoi(getenv("KH1_HOST_KBPAGES")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_CLUTLAZY")) kh1_gsmem_clutlazy = atoi(getenv("KH1_HOST_CLUTLAZY")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_CLUTHASH")) kh1_gsmem_cluthash = atoi(getenv("KH1_HOST_CLUTHASH")); /* 2026-11-13 (gs-ops) */
         if(getenv("KH1_HOST_CLUTKEPT"))kh1_gsmem_clutkept=atoi(getenv("KH1_HOST_CLUTKEPT"))==64?64:512; /* 2026-11-12 */
         if(getenv("KH1_HOST_TGTCLAMP"))kh1_cmd_tgtclamp=atoi(getenv("KH1_HOST_TGTCLAMP")); /* 2026-11-12 (cmdbuf.c) */

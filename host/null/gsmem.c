@@ -101,6 +101,7 @@ enum { SBW_OTHER, SBW_PIXEL, SBW_RECT, SBW_COPY, SBW_UPLOAD, SBW_CLUT, SBW_TEX, 
 u32 kh1_gsmem_sb_why[16];
 static u32 sb_why;
 static u16 clut[512];
+static void clut_reset_lazy(void);
 /* session 147c: the kept entries (clut_kept) the last load wrote into the CLUT buffer and how (CPSM, 8-bit, CSA): a
  * load that finds the same entries kept and loads them the same way would store what the buffer already holds */
 static const u32 *clut_done;
@@ -172,6 +173,7 @@ void kh1_gsmem_reset(void) {
     memset(dirty_pg, 1, sizeof dirty_pg);
     memset(wr_pg, 0, sizeof wr_pg);
     memset(clut, 0, sizeof clut);
+    clut_reset_lazy();
     memset(page_seq, 0, sizeof page_seq);
     for (i = 0; i < 512; i++) page_ver[i] = ver_now; /* every page's bytes are new */
     for (i = 0; i < 16384; i++) blk_ver[i] = ver_now;
@@ -2820,8 +2822,48 @@ static const u32 *clut_kept(u32 cpsm, u32 cbp, int b8) {
     clut_k[i].conv_ok = 0;
     return 0;
 }
+/* 2026-11-13 (gs-ops, docs/native-plan.md "The GS ops shrunk"; config clutlazy=, host KH1_HOST_CLUTLAZY; 1 the default):
+ * an 8-bit load from a kept slot copied its 256 entries into the CLUT buffer (512 16-bit stores), though with the
+ * slot's conversion kept nothing reads the buffer for most loads (kh1_gsmem_clut answers from the slot).  The copy now
+ * waits (clut_pend: the kept entries, clut_pend_cpsm) until something reads or partly writes the buffer: a texel's
+ * value (value_rgba), a conversion made from the buffer, a 4-bit load, a 16-bit 8-bit load (it leaves the high
+ * halves), or the kept slot's entries about to be replaced.  A CT32 8-bit load writes all 512 halves, so it takes the
+ * place of a waiting copy.  2: check mode, a shadow buffer written at every load as before and compared with the
+ * buffer at each read (kh1_gsmem_clutlazy_bad).  0: copied at the load */
+int kh1_gsmem_clutlazy = 1;
+u32 kh1_gsmem_clutlazy_n, kh1_gsmem_clutlazy_done, kh1_gsmem_clutlazy_bad;
+static const u32 *clut_pend;
+static u32 clut_pend_cpsm;
+static u16 clut_chk[512];
+static void clut_put8(u16 *d, const u32 *c, u32 cpsm) {
+    u32 e, p, v;
+    for (e = 0; e < 256; e++) {
+        p = (e & 0xE7) | (e & 8) << 1 | (e & 0x10) >> 1; /* entries 8-15 / 16-23 of each 32 swapped */
+        v = c[p];
+        d[e] = v;
+        if (cpsm == KH1_PSMCT32) d[e + 256] = v >> 16;
+    }
+}
+/* the waiting copy made: the buffer as the loads so far leave it */
+static void clut_flush(void) {
+    if (clut_pend) {
+        clut_put8(clut, clut_pend, clut_pend_cpsm);
+        clut_pend = 0;
+        kh1_gsmem_clutlazy_done++;
+    }
+    if (kh1_gsmem_clutlazy == 2 && memcmp(clut, clut_chk, sizeof clut)) {
+        kh1_gsmem_clutlazy_bad++;
+        memcpy(clut_chk, clut, sizeof clut);
+    }
+}
+#define CLUT_READ() do { if (clut_pend || kh1_gsmem_clutlazy == 2) clut_flush(); } while (0)
+static void clut_reset_lazy(void) {
+    clut_pend = 0;
+    memset(clut_chk, 0, sizeof clut_chk);
+}
 static const u32 *clut_keep(const u32 *v, u32 n) {
     if (clut_k_at < 0) return v;
+    if (clut_pend == clut_k[clut_k_at].v) clut_flush(); /* (its entries are about to be replaced) */
     memcpy(clut_k[clut_k_at].v, v, n * 4);
     clut_k[clut_k_at].conv_ok = 0;
     return clut_k[clut_k_at].v;
@@ -2859,12 +2901,16 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         clut_src = clut_k_at;
         clut_src_ver = clut_ver;
         clut_src_how = cpsm | 256u << 8;
-        for (e = 0; e < 256; e++) {
-            p = (e & 0xE7) | (e & 8) << 1 | (e & 0x10) >> 1; /* entries 8-15 / 16-23 of each 32 swapped */
-            v = c[p];
-            clut[e] = v;
-            if (cpsm == KH1_PSMCT32) clut[e + 256] = v >> 16;
+        if (kh1_gsmem_clutlazy && clut_k_at >= 0) { /* 2026-11-13 (gs-ops): the copy waits (clut_flush) */
+            if (cpsm != KH1_PSMCT32) clut_flush(); /* (the high halves stay the buffer's) */
+            clut_pend = c;
+            clut_pend_cpsm = cpsm;
+            kh1_gsmem_clutlazy_n++;
+        } else {
+            clut_flush();
+            clut_put8(clut, c, cpsm);
         }
+        if (kh1_gsmem_clutlazy == 2) clut_put8(clut_chk, c, cpsm);
     } else {
         const u32 *c = clut_kept(cpsm, cbp, 0);
         u32 c8[16];
@@ -2878,6 +2924,7 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         clut_src = clut_k_at;
         clut_src_ver = clut_ver;
         clut_src_how = cpsm | 16u << 8 | csa << 20;
+        CLUT_READ(); /* (16 entries into the buffer the loads before left) */
         for (e = 0; e < 16; e++) {
             v = c[e];
             if (cpsm == KH1_PSMCT32) {
@@ -2887,6 +2934,7 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
                 clut[csa * 16 + e] = v;
             }
         }
+        if (kh1_gsmem_clutlazy == 2) memcpy(clut_chk, clut, sizeof clut);
     }
     clut_done_how = how;
 loaded:
@@ -2912,6 +2960,7 @@ static u32 value_rgba(u32 psm, u32 v, u32 cpsm, u32 csa, u32 texa_lo, u32 texa_h
     }
     /* indexed: 8 bits from entry 0, 4 bits from CSA's 16 */
     e = bits8(psm) ? v : (cpsm == KH1_PSMCT32 ? csa & 15 : csa) * 16 + v;
+    CLUT_READ();
     return cpsm == KH1_PSMCT32 ? clut[e] | (u32)clut[e + 256] << 16 : rgba16(clut[e & 511], texa_lo, texa_hi);
 }
 
@@ -2952,6 +3001,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
             return (int)n;
         }
     }
+    CLUT_READ();
     for (i = 0; i < n; i++) {
         e = n == 256 ? i : (cpsm == KH1_PSMCT32 ? csa & 15 : csa) * 16 + i;
         out[i] = cpsm == KH1_PSMCT32 ? clut[e] | (u32)clut[e + 256] << 16 : rgba16(clut[e & 511], texa_lo, texa_hi);

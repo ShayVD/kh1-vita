@@ -374,6 +374,9 @@
  *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
  *                             stored to since goes through every kept block of its rectangle (as before); 1, the
  *                             default: only the blocks in those pages (gsmem.c kb_apply)
+ *       clutlazy=0            2026-11-13 (gs-ops): an 8-bit CLUT load copies its 256 entries into the CLUT buffer at
+ *                             once (as before); 1, the default: the copy waits until something reads the buffer
+ *                             (gsmem.c clut_flush); 2: check mode
  *       cpblk=0               2026-11-13 (gs-ops): a local->local copy of whole blocks in one format through cpfast's
  *                             address tables, a pixel at a time (as before); 1, the default: a block at a time
  *                             (gsmem.c cp_blocks)
@@ -2175,6 +2178,15 @@ static int watchdog(SceSize args, void *argp) {
                                     h3 = kh1_gsmem_cluthash_bad;
                                 }
                                 {
+                                    static u32 z0, z1, z2;
+                                    vlog("kh1-vita: clutlazy=%d: %u 8-bit loads left their buffer copy waiting, %u copies made "
+                                         "for a reader; check: %u differ\n", kh1_gsmem_clutlazy, kh1_gsmem_clutlazy_n - z0,
+                                         kh1_gsmem_clutlazy_done - z1, kh1_gsmem_clutlazy_bad - z2);
+                                    z0 = kh1_gsmem_clutlazy_n;
+                                    z1 = kh1_gsmem_clutlazy_done;
+                                    z2 = kh1_gsmem_clutlazy_bad;
+                                }
+                                {
                                     static u32 k0;
                                     vlog("kh1-vita: kbpages=%d: %u kept blocks passed over in pages not stored to since\n",
                                          kh1_gsmem_kbpages, kh1_gsmem_kbpages_left - k0);
@@ -2842,6 +2854,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
     else if (strcmp(line, "srchash") == 0) kh1_gsmem_srchash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
     else if (strcmp(line, "kbpages") == 0) kh1_gsmem_kbpages = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c kb_apply) */
+    else if (strcmp(line, "clutlazy") == 0) kh1_gsmem_clutlazy = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
     else if (strcmp(line, "cluthash") == 0) kh1_gsmem_cluthash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
     else if (strcmp(line, "clutkept") == 0) kh1_gsmem_clutkept = atoi(v) == 64 ? 64 : 512; /* 2026-11-12 (gsmem.c) */
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
@@ -3220,6 +3233,7 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: cluthash=%d (CLUT loads kept by their blocks' hashes, default 1)\n", kh1_gsmem_cluthash);
     vlog("kh1-vita: srchash=%d (source-bound blocks' hashes kept by their source key, default 1)\n", kh1_gsmem_srchash);
     vlog("kh1-vita: kbpages=%d (an unchanged upload's kept blocks only in the pages stored to since, default 1)\n", kh1_gsmem_kbpages);
+    vlog("kh1-vita: clutlazy=%d (an 8-bit CLUT load's buffer copy waits for a reader, default 1)\n", kh1_gsmem_clutlazy);
     vlog("kh1-vita: cpblk=%d (local copies of whole blocks a block at a time, default 1)\n", kh1_gsmem_cpblk);
     vlog("kh1-vita: tgtclamp=%d (a target's texture checked over the target's columns, default 1)\n", kh1_cmd_tgtclamp);
     /* Initialize PMU process defaults before creating the worker threads. */

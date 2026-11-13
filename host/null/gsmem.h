@@ -128,6 +128,8 @@ extern u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_ski
 extern int kh1_gsmem_kbpages; /* 2026-11-13 (gs-ops): an unchanged upload's kept blocks only in the pages stored to since */
 extern u32 kh1_gsmem_kbpages_left;
 u32 kh1_gsmem_clut_at(void); /* 2026-11-13 (gs-ops): the kept slot of kh1_gsmem_clut_id's conversion, ~0 for none */
+extern int kh1_gsmem_clutlazy; /* 2026-11-13 (gs-ops): an 8-bit load's copy into the CLUT buffer waits for a reader; 2 checks */
+extern u32 kh1_gsmem_clutlazy_n, kh1_gsmem_clutlazy_done, kh1_gsmem_clutlazy_bad;
 extern int kh1_gsmem_cluthash; /* 2026-11-13: CLUT loads kept by their blocks' content hashes (gsmem.c); 2 checks */
 extern u32 kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk, kh1_gsmem_cluthash_bad;
 extern int kh1_gsmem_clutkept; /* 2026-11-12: 512 kept CLUTs (default) or 64 */
