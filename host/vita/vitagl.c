@@ -155,6 +155,7 @@ typedef struct {
 } Target;
 extern f32 kh1_render_scale;
 static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
+static u32 pw_gen[KH1_CMD_TARGETS]; /* pendsame (below): moved when a target's pixels change other than block by block */
 static void finish_at(int at) {
     SceUInt64 t = sceKernelGetProcessTimeWide();
     glFinish();
@@ -268,7 +269,15 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
     return t;
 }
 static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
-    return slot < KH1_CMD_TARGETS ? target_make(&tgt[slot], rt, w, h) : 0;
+    Target *t;
+    GLuint was;
+    if (slot >= KH1_CMD_TARGETS)
+        return 0;
+    was = tgt[slot].texture;
+    t = target_make(&tgt[slot], rt, w, h);
+    if (tgt[slot].texture != was)
+        pw_gen[slot]++; /* (made again: its pixels are new) */
+    return t;
 }
 static void skip(const char *reason) {
     if (skipped++ < 16)
@@ -420,6 +429,7 @@ static u8 pend_24[0x4000];   /* CT24 wrote it */
 static u16 pend_list[0x4000];
 static u32 pend_n;
 static u8 pend_renew[0x4000]; /* pended (again) since the last frame start (pendlazy=2's check) */
+static u8 pw_fwd[4][8];       /* pendsame: a CT32 page's 8 x 8 cell (row, column) -> its block in the page */
 static u8 inv_x[2048],
     inv_y[2048]; /* a CT32 page's word (kh1_gsmem_addr at bp 0) -> its pixel */
 
@@ -459,6 +469,8 @@ static void pend_tables(void) {
                 inv_x[a] = (u8)x;
                 inv_y[a] = (u8)y;
             }
+        for (c = 0; c < 32; c++)
+            pw_fwd[inv_y[c * 64] >> 3][inv_x[c * 64] >> 3] = (u8)c;
         pend_blk_table();
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
         blk_neon = blk_ok;
@@ -793,6 +805,101 @@ static int pend_gpu_target(u32 j) {
     return 1;
 }
 
+/* 2026-11-13 (config pendsame=, default 1; 0 off, 2 the check): a whole block is not written into a target's pixels
+ * again while they still hold it.  The game streams textures into the pages of the shadow's capture target several
+ * times a frame and each flush wrote every pending block from the frame copy, the same words as the flush before for
+ * the blocks no scene had drawn over since.  A block's write is noted (pw_own: the target, pw_take: the frame copy's
+ * take, pw_g: the target's pw_gen); the note goes when a scene that loads the target may draw over the block (the
+ * union of its draws' scissors, out to 32-pixel tiles: pw_scene) and all of a target's notes go (pw_gen) when a scene
+ * does not load it, a blit writes it or it is made again.  A pending block whose note still holds is forgotten, with no
+ * wait for the GPU.  Not noted: partial blocks, blocks at the target's edge, blocks two targets wait for, scaled
+ * targets, and anything written for a target while a scene is open on it (that scene's draws come after).  2: nothing
+ * is forgotten; each block that would be is compared with the target's pixels (after a wait for its scene) */
+int kh1_vita_pendsame = 1;
+volatile u32 kh1_vita_pend_same, kh1_vita_pend_same_checked, kh1_vita_pend_same_bad;
+static u8 pw_own[0x4000], pw_24[0x4000];
+static u32 pw_take[0x4000], pw_g[0x4000];
+static u32 pw_open = ~0u;
+static int pw_pos(const Target *t, u32 b) {
+    u32 rel = (b - t->fbp * 32) & 0x3FFF, pg = rel >> 5, a = (rel & 31) * 64;
+    if (!t->mem || !t->fbw || (t->sc > 0.0f && t->sc != 1.0f))
+        return 0;
+    return pg % t->fbw * 64 + inv_x[a] + 8 <= t->w && pg / t->fbw * 32 + inv_y[a] + 8 <= t->h;
+}
+static void pw_scene(u32 j, int loads, s32 x0, s32 y0, s32 x1, s32 y1) {
+    const Target *t = &tgt[j];
+    s32 cx, cy;
+    if (!kh1_vita_pendsame || j >= KH1_CMD_TARGETS)
+        return;
+    x0 = x0 < 0 ? 0 : x0 & ~31;
+    y0 = y0 < 0 ? 0 : y0 & ~31;
+    x1 = (x1 + 31) & ~31;
+    y1 = (y1 + 31) & ~31;
+    if (x1 > (s32)t->w) x1 = (s32)t->w;
+    if (y1 > (s32)t->h) y1 = (s32)t->h;
+    if (!loads || !t->fbw || (t->sc > 0.0f && t->sc != 1.0f) || (!x0 && !y0 && x1 == (s32)t->w && y1 == (s32)t->h)) {
+        pw_gen[j]++;
+        return;
+    }
+    if (x0 >= x1 || y0 >= y1)
+        return; /* (no draw) */
+    pend_tables();
+    for (cy = y0 >> 3; cy <= (y1 - 1) >> 3; cy++)
+        for (cx = x0 >> 3; cx <= (x1 - 1) >> 3; cx++) {
+            u32 b;
+            if ((u32)cx >> 3 >= t->fbw)
+                continue;
+            b = (t->fbp * 32 + (((u32)cy >> 2) * t->fbw + ((u32)cx >> 3)) * 32 + pw_fwd[cy & 3][cx & 7]) & 0x3FFF;
+            if (pw_own[b] == j + 1)
+                pw_own[b] = 0;
+        }
+}
+static void pw_check(Target *t, u32 b) {
+    const u32 *w = kh1_gsmem_snap_block(b);
+    u32 rel = (b - t->fbp * 32) & 0x3FFF, pg = rel >> 5, x0 = pg % t->fbw * 64, y0 = pg / t->fbw * 32, c, bad = 0;
+    if (!scene_done(t->used))
+        wait_scene(t->used, 1);
+    for (c = 0; c < 64; c++) {
+        u32 a = (rel & 31) * 64 + c;
+        bad |= ((const u32 *)t->mem)[(y0 + inv_y[a]) * t->stride + x0 + inv_x[a]] != pend_px(w[c], pend_24[b]);
+    }
+    kh1_vita_pend_same_checked++;
+    kh1_vita_pend_same_bad += bad;
+}
+/* before a flush for the targets in sel: their pending blocks whose notes hold forgotten, the others' notes made (the
+ * flush writes every one of them, on the CPU or through pend_gpu_target) */
+static void pend_same(u32 sel) {
+    u32 i, k = 0, take = kh1_gsmem_snp_takes;
+    if (!kh1_pipes_snap)
+        return;
+    pend_tables();
+    for (i = 0; i < pend_n; i++) {
+        u32 b = pend_list[i], own = pend_own[b] & sel, j;
+        if (own) {
+            j = (u32)__builtin_ctz(own);
+            if (!(own & (own - 1)) && pend_mask[b] == ~0ull && j != pw_open && pw_pos(&tgt[j], b)) {
+                if (pw_own[b] == j + 1 && pw_g[b] == pw_gen[j] && pw_take[b] == take && pw_24[b] == pend_24[b]) {
+                    if (kh1_vita_pendsame == 2)
+                        pw_check(&tgt[j], b);
+                    else {
+                        pend_own[b] &= ~own;
+                        kh1_vita_pend_same++;
+                    }
+                } else {
+                    pw_own[b] = (u8)(j + 1);
+                    pw_g[b] = pw_gen[j];
+                    pw_take[b] = take;
+                    pw_24[b] = pend_24[b];
+                }
+            } else if (pw_own[b] && own >> (pw_own[b] - 1) & 1)
+                pw_own[b] = 0;
+        }
+        if (pend_own[b])
+            pend_list[k++] = (u16)b;
+    }
+    pend_n = k;
+}
+
 int kh1_vita_pendskip = 1;
 volatile u32 kh1_vita_pend_skips;
 /* the pending uploads written for the targets in `sel` (bit i: tgt[i]), the
@@ -816,6 +923,8 @@ static void pend_flush_sel(u32 sel, int at) {
             return;
         }
     }
+    if (kh1_vita_pendsame)
+        pend_same(sel);
     if (pend_gpu_allow)
         for (i = 0; i < KH1_CMD_TARGETS; i++)
             if (sel >> i & 1 && tgt[i].pend && !scene_done(tgt[i].used) &&
@@ -1517,6 +1626,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     }
     st(ST_PEND0);
     memset(clr_cmd, 0xFF, sizeof clr_cmd);
+    pw_open = ~0u;
     loose_frame++;
     gxm_frame_no++;
     if (fdump_on())
@@ -1575,18 +1685,35 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 if (c->tgt < KH1_CMD_TARGETS)
                     clr_cmd[c->tgt] = c->cmd;
-                for (j = i + 1;
-                     j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
-                    if (rec.call[j].op == KH1_GXM_SET_TEXTURE &&
-                        rec.call[j].src && rec.call[j].src <= KH1_CMD_TARGETS &&
-                        tgt[rec.call[j].src - 1].pend)
-                        need |= 1u << (rec.call[j].src - 1);
-                if (need) {
-                    pend_scene_tgt = c->tgt;
-                    pend_gpu_allow = 1;
-                    pend_flush_sel(need, 1);
-                    pend_gpu_allow = 0;
-                    pend_scene_tgt = ~0u;
+                {
+                    /* (pendsame: the scissors its draws are under, the scene's own to begin with) */
+                    s32 qx0 = 0, qy0 = 0, qx1 = (s32)c->w, qy1 = (s32)c->h, rx0 = 0x7FFF, ry0 = 0x7FFF, rx1 = 0, ry1 = 0;
+                    for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++) {
+                        const KH1GxmCall *e = &rec.call[j];
+                        if (e->op == KH1_GXM_SET_TEXTURE) {
+                            if (e->src && e->src <= KH1_CMD_TARGETS && tgt[e->src - 1].pend)
+                                need |= 1u << (e->src - 1);
+                        } else if (e->op == KH1_GXM_SET_REGION) {
+                            qx0 = e->sx0;
+                            qy0 = e->sy0;
+                            qx1 = e->sx1;
+                            qy1 = e->sy1;
+                        } else if (e->op == KH1_GXM_DRAW) {
+                            if (qx0 < rx0) rx0 = qx0;
+                            if (qy0 < ry0) ry0 = qy0;
+                            if (qx1 > rx1) rx1 = qx1;
+                            if (qy1 > ry1) ry1 = qy1;
+                        }
+                    }
+                    if (need) {
+                        pend_scene_tgt = c->tgt;
+                        pend_gpu_allow = 1;
+                        pend_flush_sel(need, 1);
+                        pend_gpu_allow = 0;
+                        pend_scene_tgt = ~0u;
+                    }
+                    pw_scene(c->tgt, c->load == KH1_LOAD_LOAD, rx0, ry0, rx1, ry1);
+                    pw_open = c->tgt;
                 }
                 st(ST_BEGIN_PEND);
                 glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
@@ -1630,6 +1757,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 fence_scenes();
                 st(ST_END_FLUSH);
                 cur = 0;
+                pw_open = ~0u;
                 if (scene_t0) {
                     kh1_vita_rt_us[scene_rt] +=
                         (u32)(sceKernelGetProcessTimeWide() - scene_t0);
@@ -1745,6 +1873,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 pend_flush(0);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
                 d->wver++;
+                pw_gen[c->tgt - 1]++;
                 for (y = 0; y < c->h; y++) {
                     u32 sx = k->x.sx, sy = k->x.sy + y;
                     if (sy >= s->h || c->dy + y >= d->h || sx >= s->w ||

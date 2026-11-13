@@ -101,6 +101,10 @@
  *       pendlazy=0            2026-11-13: every pending upload into a target is written at the frame's start (as
  *                             before); 1, the default: when its target is next drawn into, sampled or read; 2 also
  *                             checks that a block held on keeps its words until then (the pendclr line's counts)
+ *       pendsame=0            2026-11-13: every pending whole block is written into its target at each flush (as
+ *                             before); 1, the default: not again while the target still holds it (same frame copy, no
+ *                             scene drew over it since; vitagl.c pend_same); 2 writes them all and compares each block
+ *                             that would be left out with the target's pixels (the `pendsame=` line's counts)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
  *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
  *                             `submit steps` line
@@ -1267,6 +1271,15 @@ static int watchdog(SceSize args, void *argp) {
                      "%u blocks left pending at the frames' starts (summed); check mode (pendlazy=2): %u held blocks compared with "
                      "the frame before so far, %u changed with no new upload\n", kh1_vita_pendclr, d, n, kh1_vita_pendlazy, h,
                      kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad);
+                {
+                    extern int kh1_vita_pendsame;
+                    extern volatile u32 kh1_vita_pend_same, kh1_vita_pend_same_checked, kh1_vita_pend_same_bad;
+                    u32 sm = kh1_vita_pend_same;
+                    kh1_vita_pend_same -= sm;
+                    vlog("kh1-vita: pendsame=%d: %u pending blocks not written again (their target still held them); check mode "
+                         "(pendsame=2): %u such blocks compared with the target's pixels so far, %u differ\n", kh1_vita_pendsame, sm,
+                         kh1_vita_pend_same_checked, kh1_vita_pend_same_bad);
+                }
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene
                * they waited for */
@@ -2951,6 +2964,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendlazy") == 0) { /* 2026-11-13: vitagl.c, no frame-start flush */
         extern int kh1_vita_pendlazy;
         kh1_vita_pendlazy = atoi(v);
+    }
+    else if (strcmp(line, "pendsame") == 0) { /* 2026-11-13: vitagl.c, a block a target still holds not written again */
+        extern int kh1_vita_pendsame;
+        kh1_vita_pendsame = atoi(v);
     }
     else if (strcmp(line, "subtime") == 0) { /* 2026-11-13: vitagl.c st (the submit's steps timed) */
         extern int kh1_vita_subtime;
