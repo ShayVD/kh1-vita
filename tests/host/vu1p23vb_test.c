@@ -189,6 +189,143 @@ static u32 compare(const u32 (*ref)[4], int p3) {
     return 0;
 }
 
+/* 2026-11-12 (natp23far): the program's Z for an object-space point, as its sums give it (vf13-16, then vf01-04, times
+ * Q, FTOI4) truncated: 1 when negative (the GS clamps it to its largest) */
+static int prog_ztop(const u32 *p) {
+    f32 x = fin(p[0]), y = fin(p[1]), z = fin(p[2]), c[4], zs, ws;
+    u32 k;
+    for (k = 0; k < 4; k++) c[k] = ((fin(vf[13][k]) * x + fin(vf[14][k]) * y) + fin(vf[15][k]) * z) + fin(vf[16][k]);
+    zs = ((fin(vf[1][2]) * c[0] + fin(vf[2][2]) * c[1]) + fin(vf[3][2]) * c[2]) + fin(vf[4][2]) * c[3];
+    ws = ((fin(vf[1][3]) * c[0] + fin(vf[2][3]) * c[1]) + fin(vf[3][3]) * c[2]) + fin(vf[4][3]) * c[3];
+    return (s32)((zs * (1.0f / ws)) * 16.0f) < 0;
+}
+/* the batch's vertices against the z planes: bit 0 one past the far plane (w > 0), bit 1 one behind the eye or with the
+ * screen w <= 0, bit 2 one in front of the eye past the near plane */
+static u32 planes(void) {
+    u32 j, k, r = 0;
+    for (j = 0; j < nv; j++) {
+        f32 x = fin(pos[j][0]), y = fin(pos[j][1]), z = fin(pos[j][2]), c[4], ws;
+        for (k = 0; k < 4; k++) c[k] = ((fin(vf[13][k]) * x + fin(vf[14][k]) * y) + fin(vf[15][k]) * z) + fin(vf[16][k]);
+        ws = ((fin(vf[1][3]) * c[0] + fin(vf[2][3]) * c[1]) + fin(vf[3][3]) * c[2]) + fin(vf[4][3]) * c[3];
+        if (!(c[3] > 0.0f) || !(ws > 0.0f)) r |= 2;
+        else if (c[2] > c[3]) r |= 1;
+        else if (c[2] < -c[3]) r |= 4;
+    }
+    return r;
+}
+/* random batches with a far plane near them, through nd_23 (natvb3 0) with natp23far 0 and 1:
+ *   - natp23far 0 hands back exactly the batches with a vertex past the far plane (or behind the eye), as before;
+ *   - natp23far 1 draws every batch with a vertex past the far plane, in front of the eye, its payload the same words as
+ *     with 0 but KH1_NAT_FTOP, which each of its vertices from the batch (the strip's and those the near plane's clip
+ *     kept) has exactly when the program's FTOI4 Z is negative, and the new points on the near plane never have;
+ *   - a batch inside both planes gives the same payload with either;
+ *   - kh1_nat_tris0 gives a vertex with KH1_NAT_FTOP mi 0xC0 and the rest 0x80, F the same 8 bits */
+static u32 far_test(void) {
+    static u32 a0[ND_QW + 64][4], n0;
+    u32 it, bad = 0, nfar = 0, nfarb = 0, ntop = 0, nin = 0, nclip = 0, nback = 0;
+    kh1_natvb3 = 0;
+    kh1_natvb = 2;
+    for (it = 0; it < 4000; it++) {
+        int p3 = (it & 3) != 0, r0, r1;
+        u32 pl, j, k, i, n = 0;
+        build(p3);
+        regs();
+        vf[16][2] = ff(4.0f + (rnd() % 24) + rfl()); /* (z = 0.5 z0 + 4 .. 28, w = 0.3 z0 + 16: past it from z0 ~ 60 down) */
+        /* the GS's Z as the game's screen matrix gives it, 2^23 (w - z) / w (FTOI4: / 16), a little off now and then */
+        for (k = 0; k < 4; k++) vf[1 + k][2] = 0;
+        vf[3][2] = ff(-524288.0f * (1.0f + (it % 5 == 0 ? rfl() * 0.001f : 0.0f)));
+        vf[4][2] = ff(524288.0f);
+        if (it % 7 == 0) vf[2][2] = ff(rfl() * 8.0f);
+        memset(mem, 0, sizeof mem);
+        fog_scroll();
+        pl = planes();
+        mem[48][1] = 0x1234;
+        kh1_vu1_nd23_far = 0;
+        hold();
+        hands = ncap = 0;
+        tpc = 0;
+        r0 = nd_23(0xd, p3);
+        memcpy(a0, cap, ncap * 16);
+        n0 = ncap;
+        if (r0 != !(pl & 3) && maxfl < 17 && bad++ < 12) printf("far %u: natp23far 0 %s a batch (planes %x)\n", it, r0 ? "drew" : "gave back", pl);
+        kh1_vu1_nd23_far = 1;
+        mem[48][1] = 0x1234;
+        hold();
+        hands = ncap = 0;
+        tpc = 0;
+        r1 = nd_23(0xd, p3);
+        if (maxfl >= 17) continue; /* (the sphere map: the program's either way) */
+        if (r1 != !(pl & 2) && bad++ < 12) printf("far %u: natp23far 1 %s a batch (planes %x)\n", it, r1 ? "drew" : "gave back", pl);
+        if (!r1) {
+            nback++;
+            continue;
+        }
+        if (!(pl & 1)) { /* inside the far plane: the same payload but the marks (checked below) */
+            u32 q2;
+            nin++;
+            if (!r0 || n0 != ncap) {
+                if (bad++ < 12) printf("far %u: a batch inside differs\n", it);
+                continue;
+            }
+            for (q2 = 0; q2 < ncap; q2++)
+                for (k = 0; k < 4; k++)
+                    if (a0[q2][k] != cap[q2][k] && (a0[q2][k] ^ cap[q2][k]) != KH1_NAT_FTOP && bad++ < 12)
+                        printf("far %u: a batch inside differs at qword %u\n", it, q2);
+        } else
+            nfarb++;
+        nclip += cap[0][1] != 1;
+        /* every vertex of every record: the F word's mark against the program's Z, the rest its 8 bits */
+        {
+            const u32 *q = cap[2];
+            for (i = 0; i < cap[0][1]; i++) {
+                u32 rnv = q[2];
+                for (j = 0; j < rnv; j++) {
+                    const u32 *v = q + 4 + j * 8;
+                    u32 want = 0, from = ~0u;
+                    for (k = 0; k < nv; k++)
+                        if (v[0] == pos[k][0] && v[1] == pos[k][1] && v[2] == pos[k][2]) {
+                            from = k;
+                            break;
+                        }
+                    if (from != ~0u) want = prog_ztop(pos[from]);
+                    if (from != ~0u && (pl & 1)) nfar += want;
+                    if (((v[6] & KH1_NAT_FTOP) != 0) != (want != 0) || (v[6] & ~(0xFFu | KH1_NAT_FTOP))) {
+                        if (bad++ < 12) printf("far %u: record %u vertex %u (batch vertex %d) F word %x, the program's Z %s\n", it, i, j,
+                                               (int)from, v[6], want ? "negative" : "not negative");
+                    }
+                    ntop += (v[6] & KH1_NAT_FTOP) != 0;
+                }
+                q += (4 + rnv * 8);
+            }
+        }
+        /* the strip's record the same words as a batch drawn with every vertex inside would have (all but the marks) */
+        {
+            static KH1GpuVert tv[2][800];
+            u32 lost, pass, t;
+            for (pass = 0; pass < 2; pass++) {
+                t = kh1_nat_tris0(cap[2], cap[0][1], cap[1][0], !pass, tv[pass], 800, &lost);
+                for (i = 0; i < t; i++) {
+                    const KH1GpuVert *g = &tv[pass][i];
+                    int top = 0;
+                    for (k = 0; k < nv; k++)
+                        if (ff(g->x) == pos[k][0] && ff(g->y) == pos[k][1] && ff(g->z) == pos[k][2]) {
+                            top = prog_ztop(pos[k]);
+                            break;
+                        }
+                    if (g->pad[0] != (top ? 0xC0 : 0x80) && bad++ < 12)
+                        printf("far %u: a listed vertex's mi %x (the program's Z %s)\n", it, g->pad[0], top ? "negative" : "not");
+                }
+            }
+        }
+        n++;
+    }
+    kh1_vu1_nd23_far = 1;
+    printf("vu1p23vb far: %u batches with a vertex past the far plane drawn (%u of them also clipped at the near plane), %u "
+           "vertices at the largest Z (%u of the batches' own), %u inside drawn alike, %u given back (behind the eye), %u differ\n",
+           nfarb, nclip, ntop, nfar, nin, nback, bad);
+    return bad || nfarb < 500 || !nclip || !ntop || nin < 300;
+}
+
 int main(void) {
     static u32 ref[ND_QW + 64][4], vfs[32][4], m0[32][4], vf2[32][4], m2[32][4];
     u32 bad = 0, runs = 0, eligible = 0, hit = 0, crossing = 0, it, mode, tpc1, mut = 0, q48;
@@ -280,5 +417,5 @@ int main(void) {
     printf("vu1p23vb: %u batches, %u cacheable (%u by their vertices, the box outside), %u hits, %u clipped at a z plane, %u "
            "never kept (a scroll flag past 16), %u mutations, %u F one level off, %u differ\n", runs, eligible, kh1_natvb3_vert,
            hit, crossing, kh1_natvb3_not, mut, off1, bad);
-    return bad != 0 || !hit || hit != eligible || !crossing || !mut;
+    return bad != 0 || !hit || hit != eligible || !crossing || !mut || far_test();
 }

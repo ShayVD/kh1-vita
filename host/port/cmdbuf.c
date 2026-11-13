@@ -8,6 +8,7 @@
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
 #include "platform/shadergen.h"
+#include "platform/texfmt.h"
 /* 0.0.63 (natjcb, below): a joined draw's runs followed against a kept list */
 static int jb_next(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, const u16 *xi, u32 n, u32 home, u32 skin);
 static int jb_virtual(const KH1CmdRec *r, const KH1Cmd *c);
@@ -331,12 +332,67 @@ static void clears(const KH1CmdRec *r, KH1CmdPass *p) {
 
 /* 2026-11-07: a native draw's vertex size by its kind (KH1Cmd.skin): KH1GpuVert, KH1GpuVertSk, KH1GpuVertSk4 */
 static u32 sk_stride(u32 skin) {
-    return skin == 4   ? (u32)sizeof(KH1GpuVert) /* (0.0.45: natvb3's map entries) */
+    return skin == 5   ? (u32)sizeof(KH1GpuVertSk5) /* (2026-11-12: natvb13's five-bone entries) */
+           : skin == 4 ? (u32)sizeof(KH1GpuVert) /* (0.0.45: natvb3's map entries) */
            : skin == 3 ? (u32)sizeof(KH1GpuVertLit) /* (0.0.42: natvb12's lit entries) */
            : skin == 2 ? (u32)sizeof(KH1GpuVertSk4)
            : skin      ? (u32)sizeof(KH1GpuVertSk)
                        : (u32)sizeof(KH1GpuVert);
 }
+/* 2026-11-12 (docs/native-plan.md "Stage 1 again: fewer, bigger draws"; config xjoin=, host KH1_HOST_XJOIN): a GS path
+ * primitive whose batch opened only because transfers came between (an upload or copy in GS memory only, a CLUT load, a
+ * texture decode: batch.h's break) goes on in the open draw command when it would make the same command: the same batch
+ * key, texture entry, palette slot and u stretch, no target sampled, the open command still the last to take vertices
+ * (the ring's head right after them), no column group held, the pass not split.  The commands between then come after
+ * the draw on the GPU: none of them writes a target or reads one (a CLUT read back), and none fills the texture entry or
+ * palette slot the draw reads (the caches never refill what a draw of the frame uses).  The same triangles with the same
+ * state in the same order, so the same picture.  xjoin=0: a command each time, as before.  Counted: primitives joined
+ * so, and for how many the rule was asked and said no */
+int kh1_cmd_xjoin = 1;
+u32 kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no;
+static int xj_native; /* native() is adding its run (never joined this way) */
+static int xjoin_ok(KH1CmdRec *r, const KH1BatchKey *k, const KH1DrawState *d) {
+    const KH1Cmd *c;
+    u32 i;
+    u8 wtex;
+    f32 sk;
+    if (!kh1_cmd_xjoin || xj_native || r->cur < 0 || r->dropped || r->split || r->held >= 0 || r->in_xi || r->in_xj ||
+        (u32)r->cur + 1 >= r->ncmd)
+        return 0;
+    c = &r->cmd[r->cur];
+    if (c->kind != KH1_CMD_DRAW || c->lost || c->nmat || c->xv || c->xi32 || c->samples || !c->nv || !c->hasv ||
+        c->pass + 1 != r->npass || k->setup || memcmp(k, &c->k, sizeof *k))
+        goto no;
+    if (d->pipe[0].shader.tex ? c->tslot != r->tslot || (d->pipe[0].shader.tex >= KH1_TEXFMT_P8 && c->pslot != r->pslot)
+                              : c->tslot != -1) /* (a palette only matters to an indexed texture: gxmrec.c) */
+        goto no;
+    if (r->vring.head != (c->v0 + c->nv) * (u32)sizeof(KH1GpuVert)) goto no;
+    if (sampled(r, d, &wtex)) goto no;
+    sk = r->ustr > 0 && d->pipe[0].shader.tex ? 8192.0f / (f32)r->ustr : 0.0f;
+    if (sk != c->sk) goto no;
+    for (i = (u32)r->cur + 1; i < r->ncmd; i++) {
+        const KH1Cmd *x = &r->cmd[i];
+        switch (x->kind) {
+        case KH1_CMD_TEXTURE:
+            if (c->tslot >= 0 && x->x.slot == c->tslot) goto no;
+            break;
+        case KH1_CMD_CLUT:
+            if (x->x.src || (x->x.fill && c->pslot >= 0 && x->x.slot == c->pslot)) goto no;
+            break;
+        case KH1_CMD_UPLOAD:
+        case KH1_CMD_COPY:
+            if (x->x.src || x->x.dst) goto no;
+            break;
+        default:
+            goto no;
+        }
+    }
+    return 1;
+no:
+    kh1_cmd_xjoin_no++;
+    return 0;
+}
+
 static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     const KH1DrawState *d = r->in_d;
     const KH1RenderPass *rp = r->in_p;
@@ -354,7 +410,8 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     }
     if (r->open_pending) {
         r->open_pending = 0;
-        new_cmd(r, k, d, rp);
+        if (src == KH1_BEV_NEW && xjoin_ok(r, k, d)) kh1_cmd_xjoin_hits++;
+        else new_cmd(r, k, d, rp);
     }
     if (r->cur < 0 || r->dropped) return;
     c = &r->cmd[r->cur];
@@ -376,6 +433,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             c->xv = v;
             c->xi = 0;
             c->xi32 = 2;
+            c->xkeep = KH1_KEEP_BJK;
             c->xoff = r->in_xoff - 1;
             c->hasv = 1;
             c->nv = n;
@@ -436,7 +494,7 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
             f32 kk = c->sk;
             for (i = 0; i < n; i++) { /* (s is at 16 in a skinned vertex, 12 in KH1GpuVert) */
                 u8 *o = at + i * vs;
-                f32 *sp = (f32 *)(void *)(o + (r->in_skin == 0 || r->in_skin >= 3 ? 12 : 16)); /* (KH1GpuVertLit, map: 12) */
+                f32 *sp = (f32 *)(void *)(o + (r->in_skin == 0 || r->in_skin == 3 || r->in_skin == 4 ? 12 : 16)); /* (KH1GpuVertLit, map: 12) */
                 memcpy(o, (const u8 *)v + r->in_xi[i] * vs, vs);
                 *sp *= kk;
             }
@@ -704,6 +762,16 @@ void kh1_cmd_native_skin(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPas
 int kh1_cmd_natvbjoin = 1;
 u32 kh1_cmd_natvb_joins;
 u32 kh1_cmd_natvb_nojoin[4];
+u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
+u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
+u32 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_COUNT];
+int kh1_cmd_natjcext = 1;
+u32 kh1_cmd_natjcext_lists, kh1_cmd_natjcext_bytes, kh1_cmd_natjcext_joins, kh1_cmd_natjcext_noroom;
+/* 0.0.97 (natvboverlap=1): a cached run whose matrix home overlaps the
+ * preceding joined draw may still join when every overlapping matrix is
+ * byte-identical. One uniform array then represents both runs exactly. */
+int kh1_cmd_natvboverlap = 1;
+u32 kh1_cmd_natvboverlap_hits, kh1_cmd_natvboverlap_diff;
 #define VB_JOIN_MAX_I (1u << 20) /* indices a joined draw holds at most */
 /* 2026-11-08: a joined run's entry at most this many vertices (of its size) after the draw's first entry: with an
  * entry's at most 1024 (natdraw.c VB_MAX_V), every index of a joined draw is below 65536 */
@@ -720,6 +788,101 @@ u32 kh1_cmd_natvb_far; /* runs not joined for that, or for an entry before the d
 int kh1_cmd_natvbbulk = 1;
 #define VB_BULK 512
 u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad; /* 0.0.54: index lists from the cached copy; check mode's differing */
+
+/* 0.0.98: split the broad "after another command" rejection into its
+ * structural causes.  Exactly one counter is incremented whenever
+ * kh1_cmd_natvb_nojoin[0] is incremented by vb_join. */
+static void vb_boundary_before(KH1CmdRec *r) {
+    u32 why;
+    if (r->cur < 0)
+        why = KH1_NATVB_BOUND_NO_CUR;
+    else if (r->dropped)
+        why = KH1_NATVB_BOUND_DROPPED;
+    else if ((u32)r->cur + 1 != r->ncmd) {
+        switch (r->cmd[r->ncmd - 1].kind) {
+        case KH1_CMD_UPLOAD:  why = KH1_NATVB_BOUND_UPLOAD; break;
+        case KH1_CMD_COPY:    why = KH1_NATVB_BOUND_COPY; break;
+        case KH1_CMD_CLUT:    why = KH1_NATVB_BOUND_CLUT; break;
+        case KH1_CMD_TEXTURE: why = KH1_NATVB_BOUND_TEXTURE; break;
+        default:              why = KH1_NATVB_BOUND_OTHER_CMD; break;
+        }
+    } else if (r->split)
+        why = KH1_NATVB_BOUND_SPLIT;
+    else
+        why = KH1_NATVB_BOUND_HELD; /* the only remaining first-gate condition */
+    kh1_cmd_natvb_boundary[why]++;
+    kh1_cmd_natvb_nojoin[0]++;
+}
+
+/* 0.0.99: a CLUT command can be a GPU no-op (a palette binding already in
+ * the cache), a CPU-backed fill, or a target readback.  Probe the no-op case
+ * without changing the command list.  "Redundant" means that the single
+ * intervening command emits no GXM operation and does not change the palette
+ * observed by the incoming draw; "state compatible" additionally means the
+ * draws pass vb_join's state checks, before matrix/span/ring checks. */
+static void vb_clut_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, u32 cull, u32 skin,
+                             const u8 *all) {
+    const KH1Cmd *c, *q;
+    KH1BatchKey k;
+    int same, single, redundant;
+    if (r->cur < 0 || r->dropped || (u32)r->cur + 1 >= r->ncmd) return;
+    q = &r->cmd[r->ncmd - 1];
+    if (q->kind != KH1_CMD_CLUT) return;
+    c = &r->cmd[r->cur];
+    if (q->x.src)
+        kh1_cmd_natvb_clut[KH1_NATVB_CLUT_READBACK]++;
+    else if (q->x.fill)
+        kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CPU_FILL]++;
+    else
+        kh1_cmd_natvb_clut[KH1_NATVB_CLUT_NOOP]++;
+    same = c->pslot == r->pslot;
+    kh1_cmd_natvb_clut[same ? KH1_NATVB_CLUT_SAME_SLOT : KH1_NATVB_CLUT_CHANGED_SLOT]++;
+    single = (u32)r->cur + 2 == r->ncmd;
+    if (single) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SINGLE]++;
+    /* A non-indexed incoming draw does not observe pslot. */
+    redundant = single && !q->x.src && !q->x.fill &&
+                (d->pipe[0].shader.tex < KH1_TEXFMT_P8 || same);
+    if (!redundant) return;
+    kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT]++;
+    if (r->dropped || r->split || r->held >= 0 || c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f ||
+        c->pass + 1 != r->npass || !all || c->xi32 == 2 || c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
+        (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)))
+        return;
+    kh1_batch_key(d, p, &k);
+    if (!memcmp(&k, &c->k, sizeof k)) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT]++;
+}
+
+static void vb_boundary_draw(const KH1Cmd *c) {
+    u32 why;
+    if (c->xi32 == 2)
+        why = KH1_NATVB_BOUND_KEPT;
+    else if (c->kind != KH1_CMD_DRAW || !c->nmat || !c->xv)
+        why = KH1_NATVB_BOUND_NO_NATIVE;
+    else
+        why = KH1_NATVB_BOUND_INELIGIBLE; /* lost, wide target, pass mismatch, or no arena */
+    kh1_cmd_natvb_boundary[why]++;
+    kh1_cmd_natvb_nojoin[0]++;
+}
+
+/* 0.0.100: identify which cache produced a kept 32-bit index list and
+ * whether the incoming run passes every front-door join test except for that
+ * immutable list.  Matrix, span and ring-room checks remain deliberately out. */
+static void vb_kept_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1Cmd *c,
+                             u32 cull, u32 skin, const u8 *all) {
+    KH1BatchKey k;
+    u32 src = c->xkeep == KH1_KEEP_BJK ? KH1_NATVB_KEEP_BJK
+              : c->xkeep == KH1_KEEP_JC ? KH1_NATVB_KEEP_JC
+              : c->xkeep == KH1_KEEP_JCB ? KH1_NATVB_KEEP_JCB
+                                         : KH1_NATVB_KEEP_UNKNOWN;
+    kh1_cmd_natvb_keep[src]++;
+    if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f || c->pass + 1 != r->npass || !all ||
+        c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
+        (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)))
+        return;
+    kh1_batch_key(d, p, &k);
+    if (!memcmp(&k, &c->k, sizeof k)) kh1_cmd_natvb_keep[src + 4]++;
+}
+
 static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
     u16 t[VB_BULK];
     u32 i, k, j;
@@ -773,21 +936,29 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     KH1Cmd *c;
     KH1BatchKey k;
     const u8 *all = kh1_natvb_mem;
-    u32 mend, gap, b, vs = sk_stride(skin);
+    u32 mend, gap, b, vs = sk_stride(skin), overlapped = 0, home0 = home, keptjc = 0;
     u8 *u;
     u32 *o;
     if (r->cur < 0 || r->dropped || (u32)r->cur + 1 != r->ncmd || r->split || r->held >= 0) {
-        kh1_cmd_natvb_nojoin[0]++;
+        vb_clut_boundary(r, d, p, cull, skin, all);
+        vb_boundary_before(r);
         return 0;
     }
     c = &r->cmd[r->cur];
+    if (c->xi32 == 2) vb_kept_boundary(r, d, p, c, cull, skin, all);
+    keptjc = kh1_cmd_natjcext && c->xi32 == 2 && c->xkeep == KH1_KEEP_JC;
     if (c->kind != KH1_CMD_DRAW || !c->nmat || c->lost || !c->xv || c->sk != 0.0f || c->pass + 1 != r->npass || !all ||
-        c->xi32 == 2) { /* (0.0.55: a kept list's draw is never added to) */
-        kh1_cmd_natvb_nojoin[0]++;
+        (c->xi32 == 2 && !keptjc)) { /* 0.0.101: only natjc may be materialized and extended */
+        vb_boundary_draw(c);
         return 0;
     }
     if (c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
         (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot))) { /* (2026-11-07: or its vertex size) */
+        kh1_cmd_natvb_nojoin[1]++;
+        return 0;
+    }
+    kh1_batch_key(d, p, &k);
+    if (memcmp(&k, &c->k, sizeof k)) {
         kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
@@ -799,20 +970,35 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         mend = r->uring.head;
         gap = 0;
         nmat = 0;
-    } else if (home < c->nmat || home + nmat > KH1_NAT_MATS) {
+    } else if (home + nmat > KH1_NAT_MATS) {
         kh1_cmd_natvb_nojoin[2]++;
         return 0;
     } else {
         mend = c->moff + (c->nmat - c->mlo) * 64u;
-        gap = (home - c->nmat) * 64u;
+        if (home < c->nmat) {
+            const u8 *held;
+            u32 same;
+            if (!kh1_cmd_natvboverlap || home < c->mlo) {
+                kh1_cmd_natvb_nojoin[2]++;
+                return 0;
+            }
+            same = nmat < c->nmat - home ? nmat : c->nmat - home;
+            held = r->uring.base + r->uring.cur * r->uring.slot + c->moff + (home - c->mlo) * 64u;
+            if (memcmp(held, mats, same * 64u)) {
+                kh1_cmd_natvboverlap_diff++;
+                kh1_cmd_natvb_nojoin[2]++;
+                return 0;
+            }
+            overlapped = same;
+            home += same;
+            mats += same * 16u;
+            nmat -= same;
+            gap = 0;
+        } else
+            gap = (home - c->nmat) * 64u;
     }
     if (r->uring.head != mend || gap + nmat * 64u > r->uring.slot - mend || c->nv + n > VB_JOIN_MAX_I) {
         kh1_cmd_natvb_nojoin[3]++;
-        return 0;
-    }
-    kh1_batch_key(d, p, &k);
-    if (memcmp(&k, &c->k, sizeof k)) {
-        kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
     /* 2026-11-08 (natvbrel=1, the default): the indices count from the draw's first run's entry (xv stays it), not
@@ -828,9 +1014,35 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         }
     } else
         b = (u32)((const u8 *)xv - all) / vs;
+    if (keptjc) {
+        /* Leave the kept draw untouched unless both the old list and the new
+         * run fit.  natjc memory is already CPU-addressable (its check mode
+         * compares it directly). */
+        u32 bytes = c->nv * 4u;
+        if (c->xoff > kh1_natjc_bytes || bytes > kh1_natjc_bytes - c->xoff ||
+            (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head) {
+            kh1_cmd_natjcext_noroom++;
+            kh1_cmd_natvb_nojoin[3]++;
+            return 0;
+        }
+        jb_close(r); /* a natjc map list cannot be a natjcb follow */
+        o = (u32 *)kh1_ring_alloc(&r->vring, bytes, (u32)sizeof(KH1GpuVert));
+        if (!o) {
+            kh1_cmd_natjcext_noroom++;
+            kh1_cmd_natvb_nojoin[3]++;
+            return 0;
+        }
+        memcpy(o, kh1_natjc_mem + c->xoff, bytes);
+        c->v0 = (u32)((u8 *)o - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
+        c->xi32 = 1;
+        c->xkeep = KH1_KEEP_NONE;
+        c->xoff = 0;
+        kh1_cmd_natjcext_lists++;
+        kh1_cmd_natjcext_bytes += bytes;
+    }
     /* 0.0.63 (natjcb): the run is the next one of the kept list the draw has followed so far: its indices are in that
      * list already, so none is written; else the runs so far go into the ring (the joins' way) and it goes on as before */
-    if (jb_next(r, c, xv, xi, n, home, skin)) {
+    if (jb_next(r, c, xv, xi, n, home0, skin)) {
         if (nmat) {
             u = (u8 *)kh1_ring_alloc(&r->uring, gap + nmat * 64u, 1);
             if (gap) memset(u, 0, gap);
@@ -840,6 +1052,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         c->nv += n;
         c->prims++;
         kh1_cmd_natvb_joins++;
+        if (overlapped) kh1_cmd_natvboverlap_hits++;
         return 1;
     }
     if (jb_virtual(r, c)) jb_materialize(r, c);
@@ -867,7 +1080,9 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     c->nv += n;
     c->prims++;
     kh1_cmd_natvb_joins++;
-    jb_note(r, c, xv, xi, n, home, skin);
+    if (keptjc) kh1_cmd_natjcext_joins++;
+    if (overlapped) kh1_cmd_natvboverlap_hits++;
+    jb_note(r, c, xv, xi, n, home0, skin);
     return 1;
 }
 /* 2026-11-03 (Sora's stray triangles with natvbjoin=1 on the Vita): config natvbcheck=1 / host KH1_HOST_NATVBCHECK=1 checks
@@ -903,7 +1118,7 @@ int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
 int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
                        const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
     int drawn;
-    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 4) return 0;
+    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 5) return 0; /* (2026-11-12: 5, the five-bone entries) */
     if (kh1_cmd_natvbcheck && (!skin || skin == 4)) vb_check((const KH1GpuVert *)xv, xi, n, nmat, home, r);
     if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
     r->in_xi = xi;
@@ -1198,6 +1413,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
                 continue;
             }
             cm->xi32 = 2;
+            cm->xkeep = KH1_KEEP_JC;
             cm->xi = 0;
             cm->xoff = c[3];
             cm->nv = c[2];
@@ -1364,6 +1580,7 @@ static void jb_close(KH1CmdRec *r) {
     if (jb.virt) {
         if (jb.cand && jb.pos == jb.cand->nrec) {
             c->xi32 = 2;
+            c->xkeep = KH1_KEEP_JCB;
             c->xi = 0;
             c->xoff = jb.cand->goff;
             jb.cand->last = jc_frame;
@@ -1532,7 +1749,10 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     r->in_v = v;
     r->in_n = n;
     r->in_skin = skin;
-    if (!kh1_batch_prim_sig(&r->b, d, p, n, 0) || r->cur < 0 || r->dropped) { /* a state that draws nothing, or no room */
+    xj_native = 1;
+    i = (u32)kh1_batch_prim_sig(&r->b, d, p, n, 0);
+    xj_native = 0;
+    if (!i || r->cur < 0 || r->dropped) { /* a state that draws nothing, or no room */
         r->in_skin = 0;
         kh1_batch_break(&r->b);
         CMD_MARK(5);
@@ -1911,6 +2131,7 @@ void kh1_cmd_frame(KH1CmdRec *r) {
     kh1_batch_frame(&r->b); /* a repeat cut short is replayed first */
     r->held = -1;
     if (kh1_cmd_hoist) hoist(r);
+    kh1_cmd_drawstats(r); /* (2026-11-12: drawstat.c, opt-in) */
     for (i = 0; i < KH1_CMD_TARGETS; i++) w[i] = -1;
     dw[0] = dw[1] = dw[2] = -1;
     memset(xw, 0, sizeof xw);

@@ -289,6 +289,51 @@ static void held(void) {
     CHECK("held: then the first command is ready", kh1_cmd_ready(&r) == 1 && r.ncmd == 2);
 }
 
+/* 2026-11-12 (cmdbuf.c xjoin): a GS path primitive after transfers that touch nothing the open draw reads goes on in it */
+static void xjoin(void) {
+    static u8 vm[2][64 << 10] __attribute__((aligned(64))), um[2][16 << 10] __attribute__((aligned(64)));
+    static KH1CmdRec r;
+    KH1DrawRegs g;
+    KH1DrawState d;
+    KH1RenderPass p;
+    static const KH1Canvas c43 = { 1.0f, 0.0f, 0.0f, 0, 8192 };
+    KH1GpuVert v[6];
+    int save = kh1_cmd_xjoin, pass;
+    for (pass = 0; pass < 3; pass++) {
+        u32 tex0_lo, i, draws = 0;
+        kh1_cmd_init(&r, vm, sizeof vm[0], um, sizeof um[0]);
+        memset(&g, 0, sizeof g);
+        memset(v, 0, sizeof v);
+        g.prim = 0x116;
+        g.frame_lo = 0xD0 | 8 << 16;
+        g.zbuf_lo = 0x31000070;
+        g.zbuf_hi = 1;
+        g.tex0_lo = TBP | 1 << 14 | 6 << 26 | 2u << 30;
+        g.tex0_hi = 1 | 1 << 2;
+        g.clamp_lo = 5;
+        tex0_lo = g.tex0_lo;
+        kh1_drawstate_of(&g, &d);
+        kh1_target_of(g.frame_lo, 0, g.zbuf_lo, g.zbuf_hi, 0, 0 | 511u << 16, 383u << 16, 0x7000, 0x7000, &c43, 1.0f, &p);
+        kh1_cmd_xjoin = pass != 1;
+        kh1_cmd_texture(&r, tex0_lo, g.tex0_hi, 1, 1, 64);
+        kh1_cmd_prim(&r, &d, &p, v, 6, 0x111);
+        kh1_cmd_clut(&r, 0x13u << 20, 0x400u << 5, 3, 0);       /* a CLUT bound (another texture's) */
+        kh1_cmd_texture(&r, tex0_lo + 0x100, g.tex0_hi, 5, pass == 2 ? 0 : 1, 64); /* another entry decoded */
+        if (pass == 2) kh1_cmd_texture(&r, tex0_lo, g.tex0_hi, 1, 1, 64); /* the open draw's entry filled again */
+        kh1_cmd_texture(&r, tex0_lo, g.tex0_hi, 1, 0, 0);       /* back to the open draw's texture */
+        kh1_cmd_prim(&r, &d, &p, v, 6, 0x222);
+        for (i = 0; i < r.ncmd; i++) draws += r.cmd[i].kind == KH1_CMD_DRAW;
+        if (pass == 0)
+            CHECK("xjoin: the primitive after a CLUT binding and another entry's decode goes on in the open draw",
+                  draws == 1 && r.cmd[r.cur].prims == 2 && r.cmd[r.cur].nv == 12 && r.cur == 1);
+        else if (pass == 1)
+            CHECK("xjoin=0: a draw of its own", draws == 2);
+        else
+            CHECK("xjoin: not when the open draw's texture entry is filled between", draws == 2);
+    }
+    kh1_cmd_xjoin = save;
+}
+
 /* the bevel: a flat strip with ALPHA_1 changes, twice over one band, against the GS's order */
 static struct { KH1GpuVert v[3]; u32 alpha; } ref[64];
 static u32 nref;
@@ -1088,6 +1133,7 @@ static void natjoin(void) {
 
 /* ---- 2026-11-02: cached runs joined into one draw (cmdbuf.c vb_join) ---- */
 static KH1GpuVert vb_arena[64];
+static u32 kept_ix[6] = { 0, 1, 2, 2, 1, 3 };
 
 static void vbrun(const KH1DrawState *d, const KH1RenderPass *p, u32 at, const u16 *xi, u32 n, u32 nmat, u32 home, u32 seed) {
     f32 m[4 * 16];
@@ -1104,11 +1150,18 @@ static void natvbjoin(void) {
     const KH1Cmd *c;
     const u32 *ix;
     const f32 *m;
-    u32 i, ok = 1, save = kh1_cmd_natvbjoin;
+    u32 i, ok = 1, save = kh1_cmd_natvbjoin, overlap_save = kh1_cmd_natvboverlap;
+    u32 bound0[KH1_NATVB_BOUND_COUNT], clut0[KH1_NATVB_CLUT_COUNT], keep0[KH1_NATVB_KEEP_COUNT], nojoin0;
     u8 *mem_save = kh1_natvb_mem;
+    u8 *jc_mem_save = kh1_natjc_mem;
+    u32 jc_bytes_save = kh1_natjc_bytes, ext_save = (u32)kh1_cmd_natjcext;
     nstate(&d, &p);
     kh1_natvb_mem = (u8 *)vb_arena;
     kh1_cmd_natvbjoin = 1;
+    memcpy(bound0, kh1_cmd_natvb_boundary, sizeof bound0);
+    memcpy(clut0, kh1_cmd_natvb_clut, sizeof clut0);
+    memcpy(keep0, kh1_cmd_natvb_keep, sizeof keep0);
+    nojoin0 = kh1_cmd_natvb_nojoin[0];
     kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
     vbrun(&d, &p, 10, xa, 6, 2, 0, 1);
     CHECK("natvbjoin: one cached run reads its entry's 16-bit indices", pr.ncmd == 1 && pr.cmd[0].xi == xa &&
@@ -1132,8 +1185,129 @@ static void natvbjoin(void) {
     m = (const f32 *)(pr.uring.base + pr.uring.cur * pr.uring.slot + c->moff);
     CHECK("natvbjoin: a run alone after a transfer, its matrices from its home", pr.ncmd == 4 && c->mlo == 30 &&
           c->nmat == 32 && c->xi == xb && m[0] == 500.0f && m[31] == 531.0f);
+    CHECK("natvb boundary: first run and upload are classified exactly",
+          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_NO_CUR] == bound0[KH1_NATVB_BOUND_NO_CUR] + 1 &&
+          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_UPLOAD] == bound0[KH1_NATVB_BOUND_UPLOAD] + 1);
     vbrun(&d, &p, 60, xb, 3, 1, 31, 6); /* past 32 matrices: its own */
     CHECK("natvbjoin: at most KH1_NAT_MATS matrices a draw", pr.ncmd == 5 && pr.cmd[4].mlo == 31);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 9);
+    pr.cmd[0].xi32 = 2; /* the public representation of a kept index-list draw */
+    pr.cmd[0].xkeep = KH1_KEEP_BJK;
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 10);
+    CHECK("natvb boundary: a kept index-list draw is classified separately",
+          kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_KEPT] == bound0[KH1_NATVB_BOUND_KEPT] + 1 &&
+          kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK] == keep0[KH1_NATVB_KEEP_BJK] + 1 &&
+          kh1_cmd_natvb_keep[KH1_NATVB_KEEP_BJK_COMPAT] == keep0[KH1_NATVB_KEEP_BJK_COMPAT] + 1);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_natjc_mem = (u8 *)(void *)kept_ix;
+    kh1_natjc_bytes = sizeof kept_ix;
+    kh1_cmd_natjcext = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    {
+        u32 l0 = kh1_cmd_natjcext_lists, b0 = kh1_cmd_natjcext_bytes, j0 = kh1_cmd_natjcext_joins;
+        static const u32 want_ext[9] = { 0, 1, 2, 2, 1, 3, 10, 12, 11 };
+        vbrun(&d, &p, 10, xa, 6, 2, 0, 17);
+        pr.cmd[0].xi = 0;
+        pr.cmd[0].xi32 = 2;
+        pr.cmd[0].xkeep = KH1_KEEP_JC;
+        pr.cmd[0].xoff = 0;
+        vbrun(&d, &p, 20, xb, 3, 1, 2, 18);
+        ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, &pr.cmd[0]);
+        ok = pr.ncmd == 1 && pr.cmd[0].xi32 == 1 && pr.cmd[0].nv == 9 && pr.cmd[0].prims == 2;
+        for (i = 0; i < 9; i++) ok &= ix[i] == want_ext[i];
+        CHECK("natjcext: a compatible natjc list is copied once and the following run joins it",
+              ok && kh1_cmd_natjcext_lists == l0 + 1 && kh1_cmd_natjcext_bytes == b0 + sizeof kept_ix &&
+              kh1_cmd_natjcext_joins == j0 + 1);
+    }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natjcext = 0;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 19);
+    pr.cmd[0].xi = 0;
+    pr.cmd[0].xi32 = 2;
+    pr.cmd[0].xkeep = KH1_KEEP_JC;
+    pr.cmd[0].xoff = 0;
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 20);
+    CHECK("natjcext=0: the kept draw and following cached run remain separate", pr.ncmd == 2 && pr.cmd[0].xi32 == 2);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natjcext = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    {
+        u32 n0 = kh1_cmd_natjcext_noroom;
+        vbrun(&d, &p, 10, xa, 6, 2, 0, 21);
+        pr.cmd[0].xi = 0;
+        pr.cmd[0].xi32 = 2;
+        pr.cmd[0].xkeep = KH1_KEEP_JC;
+        pr.cmd[0].xoff = sizeof kept_ix; /* deliberately outside the list arena */
+        vbrun(&d, &p, 20, xb, 3, 1, 2, 22);
+        CHECK("natjcext: an unavailable kept list remains unchanged and falls back",
+              pr.ncmd == 2 && pr.cmd[0].xi32 == 2 && pr.cmd[0].xkeep == KH1_KEEP_JC &&
+              kh1_cmd_natjcext_noroom == n0 + 1);
+        pr.cmd[0].xoff = 0; /* keep the synthetic command valid for frame analysis */
+    }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natjcext = (int)ext_save;
+    kh1_natjc_mem = jc_mem_save;
+    kh1_natjc_bytes = jc_bytes_save;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 11);
+    kh1_cmd_palette(&pr, 0, 0, 3, 0); /* emits no GXM operation; this draw is untextured */
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 12);
+    CHECK("natvb CLUT boundary: a single no-op irrelevant to an untextured draw is a state-compatible candidate",
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_NOOP] == clut0[KH1_NATVB_CLUT_NOOP] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_SINGLE] == clut0[KH1_NATVB_CLUT_SINGLE] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_REDUNDANT] == clut0[KH1_NATVB_CLUT_REDUNDANT] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT] == clut0[KH1_NATVB_CLUT_STATE_COMPAT] + 1);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 13);
+    kh1_cmd_palette(&pr, 0, 0, 4, 1);
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 14);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 15);
+    kh1_cmd_palette(&pr, 0, 0, 5, 0);
+    pr.cmd[pr.ncmd - 1].x.src = 1; /* a CLUT target readback's public command form */
+    vbrun(&d, &p, 20, xb, 3, 1, 2, 16);
+    CHECK("natvb CLUT boundary: CPU fills and target readbacks are distinct",
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_CPU_FILL] == clut0[KH1_NATVB_CLUT_CPU_FILL] + 1 &&
+          kh1_cmd_natvb_clut[KH1_NATVB_CLUT_READBACK] == clut0[KH1_NATVB_CLUT_READBACK] + 1);
+    pr.cmd[1].x.src = 0; /* keep the synthetic command out of frame dependency analysis */
+    {
+        u32 sum = 0;
+        for (i = 0; i < KH1_NATVB_BOUND_COUNT; i++) sum += kh1_cmd_natvb_boundary[i] - bound0[i];
+        CHECK("natvb boundary: detailed reasons sum to broad boundary rejections",
+              sum == kh1_cmd_natvb_nojoin[0] - nojoin0);
+    }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvboverlap = 1;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    {
+        u32 oh = kh1_cmd_natvboverlap_hits, od = kh1_cmd_natvboverlap_diff;
+        vbrun(&d, &p, 10, xa, 6, 2, 0, 7);
+        vbrun(&d, &p, 20, xb, 3, 2, 0, 7); /* identical matrices at the same home: joins */
+        vbrun(&d, &p, 30, xb, 3, 2, 0, 8); /* different matrices there: remains separate */
+        CHECK("natvboverlap: identical overlapping matrices join, differing ones do not",
+              pr.ncmd == 2 && pr.cmd[0].prims == 2 && pr.cmd[0].nmat == 2 && pr.cmd[0].nv == 9 &&
+              pr.cmd[1].prims == 1 && kh1_cmd_natvboverlap_hits == oh + 1 && kh1_cmd_natvboverlap_diff == od + 1);
+    }
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvboverlap = 0;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    vbrun(&d, &p, 10, xa, 6, 2, 0, 7);
+    vbrun(&d, &p, 20, xb, 3, 2, 0, 7);
+    CHECK("natvboverlap=0: identical overlapping matrices remain separate draws", pr.ncmd == 2);
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_natvbjoin = 0;
@@ -1144,6 +1318,7 @@ static void natvbjoin(void) {
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_natvbjoin = (int)save;
+    kh1_cmd_natvboverlap = (int)overlap_save;
     kh1_natvb_mem = mem_save;
 }
 
@@ -1300,6 +1475,7 @@ int main(void) {
     columns(0);
     columns(1);
     held();
+    xjoin();
     bevel();
     passes();
     transfers();
