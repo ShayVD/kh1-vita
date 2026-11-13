@@ -32,6 +32,7 @@
 void *malloc(__SIZE_TYPE__);
 void free(void *);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
+void *memset(void *, int, __SIZE_TYPE__);
 
 extern int kh1_host_trace;
 
@@ -487,12 +488,39 @@ int PlatGsExecLoadImage(void *lp, void *src) {
  * bytes as before) */
 void (*kh1_gs_store_hook)(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst);
 
+/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md finding 3, config zstorefast=; host KH1_HOST_ZSTOREFAST): a
+ * store of a depth PSM is answered without waiting for the GS worker.  The model holds no depth the draws wrote: a
+ * drawn depth pixel reads 0, the farthest (below), and the Vita's store hook reads only colour targets, so the
+ * answer the wait buys is the drawn bits of the region.  Destiny Islands' sun (ppp kelnscls.nostrict.c
+ * pppKeLnsLpDraw: the lens flare's occlusion count over the Z buffer around the sun) stores twice a picture facing
+ * the sea, ~280 ms a 2 s window of the game thread waiting for the worker (0.0.109's `waits by caller`).  Fast: the
+ * region is answered all farthest (zeros) at once; one store in ZSTORE_CHECK still waits and reads the model, and
+ * its pixels that are not 0 are counted (the fast answer's difference), for the watchdog's `zstorefast` line.  0
+ * waits on every store as before */
+int kh1_gs_zstore_fast = 1;
+u32 kh1_gs_zstore_n, kh1_gs_zstore_fast_n, kh1_gs_zstore_checked, kh1_gs_zstore_differ, kh1_gs_zstore_differ_px;
+#define ZSTORE_CHECK 16
+
 int PlatGsExecStoreImage(void *sp, void *dst) {
     const u32 *q = (const u32 *)sp;
     u32 bb = q[8], sbp = bb & 0x3FFF, sbw = bb >> 16 & 63, psm = bb >> 24 & 63;
     u32 sx = q[12] & 2047, sy = q[12] >> 16 & 2047, w = q[16] & 0xFFF, h = q[17] & 0xFFF;
-    u32 n = psm_size(psm), x, y, i;
+    u32 n = psm_size(psm), x, y, i, zcheck = 0;
     u8 *d = (u8 *)dst;
+    if ((psm & 0x30) == 0x30 && n && kh1_gsmem_addr(psm, 0, 1, 0, 0) != ~0u) {
+        static u32 k;
+        kh1_gs_zstore_n++;
+        if (kh1_gs_zstore_fast && kh1_gsq_on) {
+            if (++k % ZSTORE_CHECK) {
+                void kh1_gsmem_stored(const void *dst, u32 bytes);
+                kh1_gsmem_stored(dst, w * h * n);
+                memset(dst, 0, w * h * n);
+                kh1_gs_zstore_fast_n++;
+                return 0;
+            }
+            zcheck = 1;
+        }
+    }
     kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: every send walked */
     kh1_gsq_sync(); /* session 141: every send before it drawn into the model */
     { /* 0.0.65 (gsmem.c imgtrust): the bytes main memory gets here, so an upload from them is checked whole again (the
@@ -514,5 +542,17 @@ int PlatGsExecStoreImage(void *sp, void *dst) {
             for (i = 0; i < n; i++) *d++ = (u8)(v >> i * 8);
         }
     if (kh1_gs_store_hook) kh1_gs_store_hook(psm, sbp, sbw, sx, sy, w, h, dst);
+    if (zcheck) { /* the model's answer against the fast path's zeros */
+        const u8 *z = (const u8 *)dst;
+        u32 px = 0;
+        for (i = 0; i < w * h; i++, z += n) {
+            u32 j, any = 0;
+            for (j = 0; j < n; j++) any |= z[j];
+            px += any != 0;
+        }
+        kh1_gs_zstore_checked++;
+        kh1_gs_zstore_differ += px != 0;
+        kh1_gs_zstore_differ_px += px;
+    }
     return 0;
 }

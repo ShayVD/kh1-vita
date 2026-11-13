@@ -158,6 +158,29 @@ int main(void) {
     frame("mixed");
     CHECK("mixed: 1,000 primitives", frame_prims == 1000);
 
+    { /* Merged primprep must preserve zlift in both preparation modes. */
+        u32 hashes[2][2], mode, lift, before;
+        for (lift = 0; lift < 2; lift++) for (mode = 0; mode < 2; mode++) {
+            kh1_pipes_primprep = mode;
+            kh1_vertex_zlift = lift;
+            lcg = 12345;
+            env(0x2000 | 1 << 14 | 6 << 26 | 2u << 30);
+            W(0x4E, 0x31000070, 1); /* read-only depth */
+            W(0x47, 1 << 16 | KH1_ZTST_GEQUAL << 17, 0);
+            before = kh1_vertex_lifted;
+            prim_op(0x01B, 3, 40);
+            strip_ops(0x01C, 24, 2);
+            frame("overlay");
+            hashes[lift][mode] = frame_hash;
+            CHECK("overlay: lift executes only when enabled",
+                  lift ? kh1_vertex_lifted > before : kh1_vertex_lifted == before);
+        }
+        CHECK("overlay: primprep modes preserve unlifted vertices", hashes[0][0] == hashes[0][1]);
+        CHECK("overlay: primprep modes preserve lifted vertices", hashes[1][0] == hashes[1][1]);
+        CHECK("overlay: lift changes the recorded vertices", hashes[0][0] != hashes[1][0]);
+        kh1_pipes_primprep = kh1_vertex_zlift = 1;
+    }
+
     printf("primbulk_test: primbulk=%d, %u primitives joined in bulk in %u puts\n", kh1_cmd_primbulk,
            kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts);
     if (kh1_cmd_primbulk) CHECK("the bulk path ran", kh1_cmd_primbulk_prims > 1000);

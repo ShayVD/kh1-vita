@@ -173,8 +173,20 @@ static void sprites(void) {
 }
 
 int main(void) {
+    KH1Sampler t;
     decode();
     sweep();
+    /* 2026-11-12 (regtile): the same sweep with tile textures; the REGION_REPEAT mask 7 on 16 texels takes them */
+    kh1_sampler_tile = 1;
+    sweep();
+    kh1_sampler_of(3 | 7 << 4, 0, 0x60, 0, 4, 3, &t);
+    CHECK("regtile: REGION_REPEAT mask 7 fix 0 on 16 x 8 is a tile on u, a repeat on v", t.u.tile && !t.u.shader &&
+          t.u.addr == KH1_ADDR_REPEAT && !t.v.shader);
+    kh1_sampler_of(3 | 7 << 4 | 8 << 14, 0, 0x60, 0, 4, 3, &t);
+    CHECK("regtile: a fix keeps the shader's taps", !t.u.tile && t.u.shader == KH1_SHADER_TAPS);
+    kh1_sampler_of(3 | 3 << 4, 0, 0x60, 0, 4, 3, &t);
+    CHECK("regtile: a tile under 8 texels keeps the taps", !t.u.tile && t.u.shader == KH1_SHADER_TAPS);
+    kh1_sampler_tile = 0;
     sprites();
     printf("sampler_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;

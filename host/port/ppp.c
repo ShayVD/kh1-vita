@@ -22,6 +22,11 @@ char *getenv(const char *);
 int atoi(const char *);
 void kh1c_func_00181b30(void);
 int kh1_pppnative=1;
+/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md; Vita config skipppp=, host KH1_HOST_SKIPPPP; a diagnostic, 0
+ * the default, the picture is wrong with it): the particle / effect draw (func_00181b30) not run at all, its builders
+ * and sends included; the effects' own updates outside the draw still run */
+int kh1_ppp_skip;
+u32 kh1_ppp_skipped;
 u32 kh1_ppp_sends,kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks;
 static KH1PppBatch batch;
 static int depth,flushing;
@@ -90,6 +95,7 @@ void func_00181b30(void) {
         if(s)kh1_pppnative=atoi(s)!=0;
         env_read=1;
     }
+    if(kh1_ppp_skip) {kh1_ppp_skipped++;goto done;} /* 2026-11-12 (skipppp=, a diagnostic): the whole draw left out */
     if(!kh1_pppnative) {kh1c_func_00181b30();goto done;}
     if(!batch.data) {
         u32 *p=malloc((BATCH_QW+SEND_QW)*16);

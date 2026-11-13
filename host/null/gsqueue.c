@@ -21,6 +21,13 @@ void *memcpy(void *, const void *, __SIZE_TYPE__);
 
 int kh1_gsq_on;
 volatile u32 kh1_gsq_us_busy, kh1_gsq_us_wait, kh1_gsq_waits;
+/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md, finding 3): the game's waits for the GS worker by the
+ * caller of kh1_gsq_sync / kh1_gsq_wait (its return address; 0: inside the queue, room for an op or one too large).
+ * The producer is the game thread only, so a plain static carries the caller into q_wait_tail.  Counted only when a
+ * wait happens (the ring not already there), so a sync that finds the worker idle costs nothing more */
+#define GSQ_SITES 8
+volatile u32 kh1_gsq_site_pc[GSQ_SITES], kh1_gsq_site_n[GSQ_SITES], kh1_gsq_site_us[GSQ_SITES], kh1_gsq_site_lost;
+static u32 gsq_site;
 
 #define PUBLISH 4096 /* words (16 KiB) put before the worker is told */
 #define SPINS 4000   /* polls before a side sleeps */
@@ -380,6 +387,16 @@ static void q_wait_tail(KH1Q *q, u32 want) {
     }
     q->waiting = 0;
     *q->us_wait += clock_us() - t0;
+    if (q == &gsq) {
+        u32 i, pc = gsq_site;
+        for (i = 0; i < GSQ_SITES && kh1_gsq_site_n[i] && kh1_gsq_site_pc[i] != pc; i++) ;
+        if (i == GSQ_SITES) kh1_gsq_site_lost++;
+        else {
+            kh1_gsq_site_pc[i] = pc;
+            kh1_gsq_site_n[i]++;
+            kh1_gsq_site_us[i] += clock_us() - t0;
+        }
+    }
 }
 
 /* room for n contiguous words at wpos (a wrap marker and the wait for the consumer as needed) */
@@ -479,14 +496,22 @@ void kh1_gsq_flush(void) {
     if (kh1_gsq_on) q_publish(&gsq);
 }
 
-void kh1_gsq_sync(void) {
-    if (kh1_gsq_on) q_wait_tail(&gsq, gsq.wpos);
+void __attribute__((noinline)) kh1_gsq_sync(void) {
+    if (kh1_gsq_on) {
+        gsq_site = (u32)(unsigned long)__builtin_return_address(0);
+        q_wait_tail(&gsq, gsq.wpos);
+        gsq_site = 0;
+    }
 }
 
 u32 kh1_gsq_pos(void) { return gsq.wpos; }
 
-void kh1_gsq_wait(u32 pos) {
-    if (kh1_gsq_on) q_wait_tail(&gsq, pos);
+void __attribute__((noinline)) kh1_gsq_wait(u32 pos) {
+    if (kh1_gsq_on) {
+        gsq_site = (u32)(unsigned long)__builtin_return_address(0);
+        q_wait_tail(&gsq, pos);
+        gsq_site = 0;
+    }
 }
 
 int kh1_gsq_hold; /* 2026-11-07 (gsqueue.h) */
