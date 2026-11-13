@@ -30,7 +30,7 @@ extern int kh1_vu0_inl;
                                                          : ((a) < (b) ? (a) : (b)))
 #define PLAT_VU0I_B(i) ((bc) < 0 ? PlatVu0.vf[t][i] : (bc) == PLAT_VU0_BC_Q ? PlatVu0.q : PlatVu0.vf[t][(bc) & 3])
 /* vu0.c's vu0_set: the masked lanes written (ACC, or vf[d] but vf0) and their MAC / status flags */
-static __inline__ void PlatVu0SetI(int d, int mask, f32 r0, f32 r1, f32 r2, f32 r3) {
+static __inline__ __attribute__((always_inline)) void PlatVu0SetI(int d, int mask, f32 r0, f32 r1, f32 r2, f32 r3) {
     u32 mac = 0, st = 0;
 #define PLAT_VU0I_SET(i, r)                                                                                          \
     if (mask & (8 >> (i))) {                                                                                         \
@@ -49,9 +49,9 @@ static __inline__ void PlatVu0SetI(int d, int mask, f32 r0, f32 r1, f32 r2, f32 
     PlatVu0.mac = mac;
     PlatVu0.stat = (PlatVu0.stat & ~3u) | st | (KH1_VU0INL_BREAK == 1 ? 0 : st << 6);
 }
-static __inline__ void PlatVu0FmacI(int op, int d, int mask, int s, int t, int bc) {
+static __inline__ __attribute__((always_inline)) void PlatVu0FmacI(int op, int d, int mask, int s, int t, int bc) {
     f32 a0, a1, a2, a3, b0, b1, b2, b3, r0, r1, r2, r3;
-    if (!kh1_vu0_inl) {
+    if (__builtin_expect(!kh1_vu0_inl, 0)) {
         (PlatVu0Fmac)(op, d, mask, s, t, bc);
         return;
     }
@@ -74,9 +74,9 @@ static __inline__ void PlatVu0FmacI(int op, int d, int mask, int s, int t, int b
 }
 #undef PLAT_VU0I_LANE
 #undef PLAT_VU0I_B
-static __inline__ void PlatVu0MoveI(int d, int mask, int s) {
+static __inline__ __attribute__((always_inline)) void PlatVu0MoveI(int d, int mask, int s) {
     f32 r0, r1, r2, r3;
-    if (!kh1_vu0_inl) {
+    if (__builtin_expect(!kh1_vu0_inl, 0)) {
         (PlatVu0Move)(d, mask, s);
         return;
     }
@@ -88,10 +88,10 @@ static __inline__ void PlatVu0MoveI(int d, int mask, int s) {
         if (mask & 1) PlatVu0.vf[d][3] = r3;
     }
 }
-static __inline__ void PlatVu0FtoiI(int d, int mask, int s, int frac) {
+static __inline__ __attribute__((always_inline)) void PlatVu0FtoiI(int d, int mask, int s, int frac) {
     f32 r[4];
     int i;
-    if (!kh1_vu0_inl) {
+    if (__builtin_expect(!kh1_vu0_inl, 0)) {
         (PlatVu0Ftoi)(d, mask, s, frac);
         return;
     }
@@ -100,10 +100,10 @@ static __inline__ void PlatVu0FtoiI(int d, int mask, int s, int frac) {
         for (i = 0; i < 4; i++)
             if (mask & (8 >> i) || KH1_VU0INL_BREAK == 3) PlatVu0.vf[d][i] = r[i];
 }
-static __inline__ void PlatVu0ItofI(int d, int mask, int s, int frac) {
+static __inline__ __attribute__((always_inline)) void PlatVu0ItofI(int d, int mask, int s, int frac) {
     f32 r[4];
     int i;
-    if (!kh1_vu0_inl) {
+    if (__builtin_expect(!kh1_vu0_inl, 0)) {
         (PlatVu0Itof)(d, mask, s, frac);
         return;
     }
@@ -112,22 +112,22 @@ static __inline__ void PlatVu0ItofI(int d, int mask, int s, int frac) {
         for (i = 0; i < 4; i++)
             if (mask & (8 >> i)) PlatVu0.vf[d][i] = r[i];
 }
-static __inline__ void PlatVu0LqI(int n, const void *p) {
-    if (!kh1_vu0_inl) {
+static __inline__ __attribute__((always_inline)) void PlatVu0LqI(int n, const void *p) {
+    if (__builtin_expect(!kh1_vu0_inl, 0)) {
         (PlatVu0Lq)(n, p);
         return;
     }
     if (n != 0) __builtin_memcpy(PlatVu0.vf[n], p, 16);
 }
-static __inline__ void PlatVu0SqI(int n, void *p) {
-    if (!kh1_vu0_inl) {
+static __inline__ __attribute__((always_inline)) void PlatVu0SqI(int n, void *p) {
+    if (__builtin_expect(!kh1_vu0_inl, 0)) {
         (PlatVu0Sq)(n, p);
         return;
     }
     __builtin_memcpy(p, PlatVu0.vf[n], 16);
 }
-static __inline__ void PlatVu0DivI(int s, int sf, int t, int tf) {
-    if (!kh1_vu0_inl) {
+static __inline__ __attribute__((always_inline)) void PlatVu0DivI(int s, int sf, int t, int tf) {
+    if (__builtin_expect(!kh1_vu0_inl, 0)) {
         (PlatVu0Div)(s, sf, t, tf);
         return;
     }
