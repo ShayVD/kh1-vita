@@ -2443,7 +2443,8 @@ frame ops a picture (item B's note: the second is recorded and submitted whole).
 translated to C at build time rather than function by function, and the mix runs in passes with NEON sums; host
 output byte-identical, ~2.5x fewer ARM instructions. **Measured on the Vita and cut further 2026-11-09 (0.0.47)**:
 see "Stage 8 on the Vita" below. No short buffers anywhere; the sound threads' time down by a third; step 3 not
-needed.
+needed. **Closed 2026-11-13 (0.4.70)**: every switch timed on the Vita, all kept on (the sound threads -38 to -40%
+against 0.0.44's sound, no underruns); see "Stage 8 on the Vita, closed".
 
 Three steps, cheapest first; each stops if the sound line shows no short buffers and its threads' time is small:
 
@@ -2614,12 +2615,89 @@ recording holds disc bytes, so none is in the repo: `KH1_SNDREC=FILE[:FILE]` mak
 Under qemu-arm the driver's ticks over the whole 30 s took 10.7 s checked and 6.4 s fast (before the direct libsd
 calls). The x86 / macOS wall times are not worth quoting: the machine ran at a load of ~56 during this work.
 
-**On the Vita.** Not measured yet. VPK 0.1.71 has the defaults above. The A/B, still to be run:
-- Traverse Town and the Dive with `sndneonab=1 sndneonb=7 iopmemab=1`, so the windows alternate between 0.0.47's
-  sound and this one;
-- `python3 tools/vita/sndab.py kh1.log EDGES --neon` (and `--mem`) for the tick and mix ms per 2 s.
+**On the Vita.** Measured 2026-11-13 with VPK 0.4.70: see "Stage 8 on the Vita, closed" below.
 
-A `sndrec=1` run of the Dive gives the recording for the test's Dive stretch.
+#### Stage 8 on the Vita, closed (0.4.70, 2026-11-13)
+
+**How it was measured.** VPK 0.4.70 (main 290f25d9, every stage 8 switch on by default), on the user's Vita,
+renderer=native fps=1 wide=1. The sound runs on cores 0-2 (core 3 still refused). Two routes, each switch alternated
+every 2 s watchdog window inside one run, as in 0.0.47:
+- `di`: distart=1 to frame 8,000. The title and its music (1,000-3,000), then the Destiny Islands room from ~3,600.
+- `dive`: dive_en.txt to 11,600. The title music, the Dive's map, then the floor breaking and the first fight
+  (10,000-11,700).
+
+The "threads ms" columns come from the `threads:` line: the scheduler's run time per window for the game, GS worker,
+GPU and the three sound threads (ticks + mix + out). tools/vita/sndab.py has two new switches:
+- `--all` groups the windows by sndneon / iopcb / iopmem together;
+- `--threads` adds the threads columns. The threads line is printed at the end of the same watchdog pass as the
+  sound line, so it is the same window's.
+
+**Everything off vs everything on** (`sndneonab=1 sndneonb=0 iopcbab=1 iopmemab=1`: 0.0.44's sound against today's):
+
+| stretch | tick ms off -> on | mix ms off -> on | sound threads ms | game ms | GPU ms | pics / 2 s |
+| --- | --- | --- | --- | --- | --- | --- |
+| DI: title music | 121 -> 75 | 585 -> 328 | 780 -> 473 (-39%) | 391 -> 350 | 731 -> 711 | 121 -> 114 |
+| DI: the room (3,600-8,000) | 210 -> 101 | 395 -> 229 | 690 -> 415 (-40%) | 1,143 -> 1,191 | 1,195 -> 1,235 | 57.7 -> 57.5 |
+| Dive: title music | 127 -> 83 | 627 -> 354 | 827 -> 512 (-38%) | 465 -> 472 | 818 -> 890 | 119.6 -> 120.4 |
+| Dive: the map (3,000-8,000) | 207 -> 102 | 429 -> 247 | 718 -> 431 (-40%) | 883 -> 912 | 1,120 -> 1,119 | 59.5 -> 57.5 |
+| Dive: floor, fight (10,000-11,700) | 227 -> 118 | 468 -> 283 | 775 -> 482 (-38%) | 1,013 -> 1,048 | 970 -> 1,033 | 58.1 -> 59.1 |
+
+**0.0.47's sound vs today's** (`sndneonab=1 sndneonb=7 iopmemab=1`: the four new mix forms and the driver's fast
+form together; iopcb stays on):
+
+| stretch | tick ms (iopmem 0 -> 1) | mix ms (sndneon 7 -> 127) | sound threads ms |
+| --- | --- | --- | --- |
+| DI: title music | 120 -> 75 | 354 -> 327 | 548 -> 473 |
+| DI: the room | 137 -> 101 | 234 -> 229 | 454 -> 414 |
+| Dive: the map | 140 -> 102 | 257 -> 246 | 480 -> 430 |
+| Dive: 8,000-10,000 | 140 -> 102 | 242 -> 234 | 465 -> 421 |
+| Dive: floor, fight | 156 -> 117 | 282 -> 282 | 519 -> 480 |
+
+**Each new mix bit alone** (`sndneonb=` 127 without bit 3, 4, 5 or 6; `di`): in the room, where the two forms' windows
+play the same voices (11.5 a window), each bit is worth 0-3 ms of the mix per 2 s. That is within the noise:
+- bit 3 (the split ADPCM decode): 233 -> 230;
+- bit 4 (the envelope runs): 229 -> 230;
+- bit 5 (the reverb's pointers): 227 -> 230;
+- bit 6 (the noise stretch): 231 -> 230.
+
+Over the title music the "off" windows happened to fall on more voices (23 vs 21), so that stretch does not split
+the bits fairly.
+
+**What it shows.**
+- No short buffer in any window of the eight runs (~300 windows): no underruns, with or without the switches.
+- Stage 8 as a whole takes ~0.28-0.31 s of the three cores' time back every 2 s in busy rooms (-38 to -40% of the
+  sound threads).
+- The pictures and frames per 2 s do not move. Destiny Islands and the Dive run at the 30 fps cap with fps=1, so here
+  the time freed shows as idle time, not as FPS. The game and GPU threads' own ms are within their window-to-window
+  noise (±5%).
+- iopmem=1 (the driver's fast form) is the biggest of the 2026-11-11 changes: the tick thread -26 to -28%
+  (137-156 -> 101-117 ms).
+- The four new mix bits together give 3-8% of the mix (5-27 ms per 2 s); one at a time they are below the noise.
+
+**Defaults.** Every switch wins or ties, and every form is exact (the equality test below), so all stay on:
+- `sndneon=127`, `iopcb=1`, `iopmem=1`;
+- the off switches stay for comparisons: `sndneon=0` or a mask, `iopcb=0`, `iopmem=0`, and `sndneonab` /
+  `sndneonb` / `iopcbab` / `iopmemab` for A/B runs.
+
+**The equality test.** tests/host/snd_test.c, main's code, macOS arm64 (NEON), over the stage8-mix recordings of
+music110 and music100 (30 s each). These settings give the same samples and the same 110,962,475 IOP instructions
+as the plain C (`0:0`): 0:1, 7:1, 127:0, 127:1, each new bit alone (15, 23, 39, 71) and 127 without each new bit
+(119, 111, 95, 63). A `sndrec=1` run (`di`, 8,000 frames) recorded the Vita's own driver input. That recording is
+17 MB: the title, its music and the Destiny Islands room, 33,396 ticks (139 s), 550 M IOP instructions. Over it,
+settings 0:0, 7:0, 7:1, 127:0, 127:1, 119:1, 111:1, 95:1 and 63:1 give the same samples and instruction count.
+Every form ran: run4b 33,371 times, the split decode 1.8 M blocks. The recording holds disc bytes, so it is not in
+the repo.
+
+**Listened.** Nobody has listened on the Vita in this session; the runs were unattended. The sound line's short
+buffers (0) and the equality test are the checks. A listen on the user's next play is still the one to make.
+
+**What is left of stage 8: nothing worth doing now.**
+- Step 3 (sceNgs voices) is not needed: no underruns, and the sound threads are at ~0.42-0.48 s per 2 s on
+  three cores whose other threads keep the game at its cap.
+- A constant-weight 48 kHz interpolation would never run (see above).
+- The ADPCM filter cannot go wider than bit 3 does: each sample depends on the two before it.
+- Core 3 (`sndcore=3`, refused without CapUnlocker) would move the sound off the game's cores. It is a choice for the
+  user's setup, not a stage 8 change.
 
 ### Stage 9: NEON in the game's hot math
 
