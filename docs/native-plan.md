@@ -4175,6 +4175,84 @@ limit, so it had nothing to take for either item.
    way CLIPW does) or the GPU's own clip with matching results. This is ggdrn's maths.
 2. **The P13 hit path** (item 2 above).
 
+### P2 / P3 behind the eye drawn natively (2026-11-13, `feat/near-clip`; config.txt `natp23eye=`, host `KH1_HOST_NATP23EYE`)
+
+This is item 1 of "What is left after stage 6". Before this change, `nd_23_build` handed a P2 / P3 batch back to the
+VU1 program when one vertex was behind the eye (`cw <= 0`). On the beach that rule covered every z-plane hand-back: on
+the host, P2 441 and P3 16,012 batches to frame 7,000.
+
+**What the program does** (`find_vu1.py --disasm 3`; P2's listing has the same structure):
+- The main loop sends a triangle to its clipper when one of its three vertices has CLIPW's -z flag
+  (`fcand vi01, 0x020820`). CLIPW compares with |w|, so the flag means z < -|w|. Behind the eye that is z < w.
+- The clipper (0x15e) runs five passes over the closed polygon: -z, -x, +x, -y, +y. For each edge a -> b:
+  - In or out is decided by CLIPW's flag for that plane.
+  - The distance uses the signed w: d = c - (w × s), with s = vf30.x = ±1.
+  - The new point's t is |Q|, where Q = d_from / (d_to - d_from). If a is in and b is out, the new point is computed
+    from a (0x174 / 0x184). If a is out and b is in, it is computed from b (0x16e / 0x19f).
+  - Every value of the new point is (to - from) × t + from. That covers the clip-space position, the colour (the
+    integers FTOI0 left, as floats again) and the scrolled ST.
+- Its output stage (0x10e) applies vf01-04 to each point and computes Q = 1 / w, XYZ × Q and F = A + B × Q. It
+  outputs the points as a fan. A fan is culled when the cross product of any three consecutive points, times the flag
+  word, sets the MAC bit that the flag selects.
+
+In the game's clip matrix (natp23diag), the z column is the w column minus 2: z = w - 2. Every point behind the eye
+therefore has the -z flag, and the near-plane pass removes it. The new points land at w = 1.
+
+**The native path (`natp23eye=1`, default):**
+- `nd_23_build` marks a vertex for the clipper by CLIPW's -z flag (`z23_nflag`), whether it is in front of the eye or
+  behind it.
+- `z23_clip` follows the program's -z pass (`z23_plane_vu`, `z23_lerp_vu`): the same in / out test, the same t, the
+  same edge orientation, each step rounded as the VU writes it (`z23_vr` = fin(fo())), and the integer colours.
+  `z23_put` computes F for the new points with the output stage's arithmetic.
+- The other four passes (x and y against |w|) are left to the GPU's own clip, as for every native batch. That is
+  equivalent only while each point left has w > 0.
+- So a batch still goes back to the program in two cases, and `kh1_vu1_nd23_eyeback` counts them:
+  - a vertex behind the eye with no -z flag (z >= w: the program divides by that negative w and draws the result);
+  - a clipped polygon that keeps a point with w <= 0 or a screen w <= 0.
+- With the switch on, natp23clip's triangles (all of their vertices in front of the eye) are clipped the same way. In
+  plain float they could differ from the program by an ulp, and a colour by 1.
+- `natp23eye=0` gives 0.4.21's behaviour: Sutherland-Hodgman in plain float, and behind-the-eye batches handed back.
+- Counters: the host's `natp23eye=` summary line and the Vita log's `natp23eye=` line. Each shows the batches drawn
+  with a vertex behind the eye, those vertices, and the batches still handed back.
+
+**Exactness.**
+- `tests/host/vu1p23vb_test.c` has a new `eye_test`. Its reference is the -z pass written from the listing (0x174 /
+  0x16e register by register), over 6,000 random batches whose w crosses 0. Two thirds of them use the game's clip
+  matrix (z = w - 2), and the rest use a random one, so some vertices are behind the eye with no flag. In total, 2,538
+  batches have a vertex behind the eye:
+  - 1,989 are drawn: 29,912 triangles were clipped, 2,331 of them kept some area, giving 3,325 fan records. Every
+    record matches the reference to the bit: the object-space position (the same t), the colour bytes, S, T, F and
+    the far mark. The strip's flag words are cleared on exactly the clipped triangles.
+  - 549 go back to the program, exactly where the reference says the program divides by w <= 0.
+  - 2,879 batches with nothing behind the eye give the same strip with the switch on and off.
+  - With `natp23eye=0`, no batch with a vertex behind the eye is drawn.
+  - `far_test` is pinned to `natp23eye=0` (stage 6's rules), and so is the natvb3 cache test. Both still pass with
+    0 differ.
+- Mutation check: three injected faults each fail the test (5, 466 and 470 differ): a signed-w flag, the new point
+  computed from the wrong end, and unrounded colours.
+- x86 (`gcc -m32`) and ARM / NEON (`arm-linux-gnueabihf-gcc`, qemu-arm) give identical counts with 0 differ.
+  `vu1rest_test` (P7 uses `nd_23_build`) and `vu1p13vb_test` pass.
+
+**In-game check against the program (`KH1_HOST_NATPCHECK=1`, native renderer off), new for P2 / P3.**
+- Each batch `nd_23_build` draws is built, then the translated program runs. Its kicks are compared in two ways:
+  - The strip uses `nck_p0`, as P7's does.
+  - Each polygon left after the near plane (captured from `z23_clip`) is taken through the program's other four
+    passes and its output stage, worked out in `vu1_draw_rest.h` (`nck23_fan`). The program's fan must match it bit
+    for bit: X, Y, Z, F, RGBA, S, T and Q. A culled or empty polygon must have no fan.
+- Triangles that cross only the x / y planes (drawn natively in the strip, clipped by the GPU) are walked the same
+  way, to keep the fans aligned.
+- It also counts points whose native F (vf30.w / vf12.w, vf31.w) is not the program's. P3's clipper reads its fog A
+  and B from qw 4 / 5, not from vf30 / vf31.
+- Run it with `KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATPCHECK=1` on the beach (`shop_en.txt` +
+  `KH1_HOST_GOTO=1,3,10`). The summary line is `natpcheck P3 clip:`.
+
+**Not run yet.**
+- The host gxmcheck A/B on the beach (`natp23eye=1` against `0`, to frame 7,000).
+- The `NATPCHECK` beach run.
+- The Vita A/B.
+For both host runs, `natp23eye=0` should reproduce stage 6's `b3-on` digests and hashes, and `natp23eye=1` should
+show the 16,453 beach hand-backs drawn natively (`natp23eye=` line).
+
 ### Stage 7: the GS worker retired
 
 After stages 4-6 the GS worker's remaining work is the 2D GIF traffic and the frame's GS-side bookkeeping
