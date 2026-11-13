@@ -350,6 +350,10 @@ struct KH1NatVb {
     u32 sc[4];
     f32 box[6]; /* 0.0.45 (natvb3): a P2 / P3 entry's positions' bounds (min x y z, max x y z); 2026-11-10: P0 / P4's too */
     u32 gen;    /* 0.0.51: its allocation's number (never 0): a pointer kept elsewhere is this entry while it matches */
+    /* 2026-11-12 (natgummivb): a Gummi batch's items, kicks' qwords and colour blocks' sources (in the CPU ring) */
+    u32 gnitem, gncb, gh[2];
+    const u32 *gitem, *gblk;
+    const u32 (*gkq)[4];
 };
 static u32 vb_gen; /* 0.0.51: the last allocation's number */
 static KH1NatVb vbe[VB_ENTRIES];
@@ -1675,3 +1679,242 @@ int kh1_natvb3_check(const KH1NatVb *e, const u32 *pay, const u32 (*st)[2], cons
     return n == e->ni;
 }
 const f32 *kh1_natvb3_box_of(const KH1NatVb *e) { return e->box; }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 2026-11-12 (natdraw.h "natgummivb"; docs/native-renderer.md "The Gummi batches on the GPU").  Game thread only, as
+ * above */
+int kh1_natvbgum = 1;
+u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, kh1_natvbgum_stale, kh1_natvbgum_chk,
+    kh1_natvbgum_bad, kh1_natvbgum_off1, kh1_natvbgum_notw[6];
+#define GUM_PROG 0x200u /* or'd into an entry's prog: never a renderer B program's number, nor VB0_PROG */
+#define GUM_MAX_V 4096
+
+KH1NatVb *kh1_natvbgum_find(const u32 *src, u32 lim, u32 kind, const u32 *h) {
+    s32 i;
+    u32 pg = GUM_PROG | kind;
+    if (!vb_ready || vb_mem_was != kh1_natvb_mem) kh1_natvb_reset();
+    if (!vb_ready) return 0;
+    for (i = vb_bucket[vb_key(src, lim, pg, 0, 0, 0) & (VB_BUCKETS - 1)]; i >= 0; i = vbe[i].next) {
+        KH1NatVb *e = &vbe[i];
+        if (e->src == src && e->lim == lim && e->prog == pg && !e->rgba && !e->f && !e->flags) {
+            if (e->gh[0] == h[0] && e->gh[1] == h[1]) return e;
+            kh1_natvbgum_stale++;
+            vb_unmap(e);
+            return 0;
+        }
+    }
+    return 0;
+}
+
+void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn *l) {
+    u32 key, gl, cl, b, r, j, ni = 0, nkick = 0, vs = (u32)sizeof(KH1GpuVertLit), voff, qo;
+    KH1NatVb *e;
+    u16 *ix;
+    u8 *v;
+    if (!vb_ready || kh1_natvb_dry || !l->nrec || !l->nv || l->ncb > KH1_GUM_BLKS) return;
+    key = vb_key(src, lim, GUM_PROG | l->kind, 0, 0, 0);
+    if (!vb_seen(key, key ^ h[0] ^ 1)) return; /* seen twice first, as kh1_natvb_learn */
+    for (r = 0; r < l->nrec; r++) {
+        u32 nc = 0, nd = 0, v0 = l->rec[r][3], cnt = l->rec[r][2];
+        for (j = 2; j < cnt; j++) {
+            u32 k = vb0_kind(l->v[v0 + j][3]);
+            nc += k == 1;
+            nd += k == 2;
+        }
+        if (nc * 3 > 0xFFF || nd * 3 > 0xFFF) {
+            kh1_natvbgum_not++;
+            kh1_natvbgum_notw[5]++;
+            return;
+        }
+        ni += (nc + nd) * 3;
+    }
+    for (j = 0; j < l->nitem; j++) nkick += l->item[j] >> 31;
+    if (l->nv > GUM_MAX_V || ni > 0xFFFF * 3) {
+        kh1_natvbgum_not++;
+        kh1_natvbgum_notw[4]++;
+        return;
+    }
+    gl = (vs + l->nv * vs + ni * 2 + 31) & ~31u; /* (room to start the vertices at a multiple of vs) */
+    cl = l->nrec * 2 + nkick * 2 + (l->nitem + 3) / 4 + (l->ncb + 3) / 4;
+    e = vb_alloc(gl, cl);
+    if (!e) return;
+    e->src = src;
+    e->lim = lim;
+    e->prog = GUM_PROG | l->kind;
+    e->rgba = e->f = e->flags = 0;
+    e->nrec = l->nrec;
+    e->nmat = 2 + l->ncb;
+    e->mbody = 0;
+    e->home = 0;
+    e->sk = 3;
+    e->last[0] = e->last[1] = e->last[2] = -1;
+    e->hf[0] = e->hf[1] = e->hs[0] = e->hs[1] = 0;
+    e->gh[0] = h[0];
+    e->gh[1] = h[1];
+    e->msrc = 0;
+    e->skip = 0;
+    e->nskip = 0;
+    for (j = 0; j < KH1_NATVB_X13; j++) e->x13[j] = -1;
+    voff = (e->gpu_off + vs - 1) / vs * vs;
+    e->v = (KH1GpuVert *)(void *)(v = kh1_natvb_mem + voff);
+    e->ix = ix = (u16 *)(void *)(kh1_natvb_mem + voff + l->nv * vs);
+    e->stub = &vb_cpu[e->cpu_off];
+    qo = e->cpu_off + l->nrec * 2;
+    e->gkq = (const u32 (*)[4])vb_cpu[qo];
+    for (j = r = 0; j < l->nitem; j++)
+        if (l->item[j] >> 31) {
+            memcpy(vb_cpu[qo + r * 2], l->kq[(l->item[j] & 0xFFFF) * 2], 32);
+            r++;
+        }
+    qo += nkick * 2;
+    {
+        u32 *it = &vb_cpu[qo][0], k = 0;
+        for (j = 0; j < l->nitem; j++) it[j] = l->item[j] >> 31 ? 0x80000000u | k++ : l->item[j];
+        e->gitem = it;
+    }
+    e->gnitem = l->nitem;
+    qo += (l->nitem + 3) / 4;
+    memcpy(&vb_cpu[qo][0], l->blk, l->ncb * 4);
+    e->gblk = &vb_cpu[qo][0];
+    e->gncb = l->ncb;
+    for (j = 0; j < l->nv; j++) {
+        KH1GpuVertLit t;
+        const u32 *w = l->v[j], *n = l->nrm[w[7] & 0xFFFF];
+        t.x = nf(w[0]);
+        t.y = nf(w[1]);
+        t.z = nf(w[2]);
+        t.s = nf(w[4]);
+        t.t = nf(w[5]);
+        t.q = nf(w[6]);
+        t.rgba[0] = t.rgba[1] = t.rgba[2] = t.rgba[3] = 0x80;
+        t.f = 0;
+        t.pad[0] = 0x80; /* (matrix 0, z not clamped: put0's) */
+        t.pad[1] = (u8)(2 + (w[7] >> 16));
+        t.pad[2] = 0;
+        t.nx = nf(n[0]);
+        t.ny = nf(n[1]);
+        t.nz = nf(n[2]);
+        memcpy(v + j * vs, &t, vs); /* one store pass into GPU memory */
+    }
+    ni = 0;
+    for (r = 0; r < l->nrec; r++) { /* each record's culled list (kh1_nat_tris0's culled 1, in its order), then its double */
+        u32 v0 = l->rec[r][3], cnt = l->rec[r][2], i0 = ni, nc;
+        for (j = 2; j < cnt; j++) {
+            u32 fw = l->v[v0 + j][3];
+            if (vb0_kind(fw) != 1) continue;
+            ix[ni] = (u16)(v0 + (fw >> 31 ? j - 2 : j - 1));
+            ix[ni + 1] = (u16)(v0 + (fw >> 31 ? j - 1 : j - 2));
+            ix[ni + 2] = (u16)(v0 + j);
+            ni += 3;
+        }
+        nc = ni - i0;
+        for (j = 2; j < cnt; j++) {
+            if (vb0_kind(l->v[v0 + j][3]) != 2) continue;
+            ix[ni] = (u16)(v0 + j - 2);
+            ix[ni + 1] = (u16)(v0 + j - 1);
+            ix[ni + 2] = (u16)(v0 + j);
+            ni += 3;
+        }
+        e->stub[r * 2][0] = l->rec[r][0];
+        e->stub[r * 2][1] = l->rec[r][1];
+        e->stub[r * 2][2] = cnt;
+        e->stub[r * 2][3] = KH1_NAT_VB | 3u << KH1_NAT_VB_SK_SHIFT;
+        e->stub[r * 2 + 1][0] = (u32)(unsigned long)v; /* (the entry's vertices: its indices count from them) */
+        e->stub[r * 2 + 1][1] = (u32)(unsigned long)(ix + i0);
+        e->stub[r * 2 + 1][2] = nc | (ni - i0 - nc) << 12;
+        e->stub[r * 2 + 1][3] = 0;
+    }
+    e->nv = l->nv;
+    e->ni = ni;
+    b = key & (VB_BUCKETS - 1);
+    e->next = vb_bucket[b];
+    vb_bucket[b] = (s32)(e - vbe);
+    vb_mirror(e);
+    e->inmap = 1;
+    kh1_natvb_made++;
+    kh1_natvbgum_made++;
+}
+
+u32 kh1_natvbgum_shape(const KH1NatVb *e, const u32 **blk, const u32 **item, const u32 (**kq)[4]) {
+    *blk = e->gblk;
+    *item = e->gitem;
+    *kq = e->gkq;
+    return e->gncb | e->gnitem << 16;
+}
+
+u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*mats)[4], u32 nmat) {
+    u32 i, seq = ++kh1_natvb_seq;
+    if (!seq) seq = ++kh1_natvb_seq;
+    ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_GUM_PROG;
+    ob[0][1] = n;
+    ob[0][2] = nmat;
+    ob[0][3] = n * 2;
+    ob[1][0] = ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    memcpy(ob[2], e->stub[r0 * 2], n * 32);
+    for (i = 0; i < n; i++) ob[3 + i * 2][3] = seq;
+    memcpy(ob[2 + n * 2], mats, nmat * 64);
+    if (kh1_natvb_dry) return 2 + n * 2 + nmat * 4;
+    e->seq = seq;
+    return 2 + n * 2 + nmat * 4;
+}
+
+/* the vertex shader's colour (shadergen.c KH1_VERT_LIT) of a lit vertex with the hit's matrices, a channel at a time */
+static u32 gum_rgba(const KH1GpuVertLit *t, const u32 (*mats)[4]) {
+    f32 a[4], c, nn[3];
+    u32 k, ci = t->pad[1], rgba = 0;
+    nn[0] = t->nx;
+    nn[1] = t->ny;
+    nn[2] = t->nz;
+    for (k = 0; k < 3; k++) {
+        const u32 *L = mats[4 + k];
+        c = nf(L[0]) * nn[0] + nf(L[1]) * nn[1] + nf(L[2]) * nn[2];
+        a[k] = c < 0.0f ? 0.0f : c > 1000000.0f ? 1000000.0f : c;
+    }
+    a[3] = 1.0f;
+    for (k = 0; k < 4; k++) {
+        const u32 *C = mats[4 * ci + k];
+        u32 b;
+        c = nf(C[0]) * a[0] + nf(C[1]) * a[1] + nf(C[2]) * a[2] + nf(C[3]) * a[3];
+        c = c < 0.0f ? 0.0f : c > 255.0f ? 255.0f : c;
+        b = (u32)c;
+        rgba |= b << (k * 8);
+    }
+    return rgba;
+}
+
+int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nrec, const u32 (*mats)[4], u32 *off1) {
+    const u32 *d = pay;
+    const KH1GpuVertLit *v = (const KH1GpuVertLit *)(const void *)e->v;
+    u32 r, pass, j, k;
+    if (nrec != n) return 0;
+    for (r = 0; r < n; r++) {
+        const u32 *st = e->stub[(r0 + r) * 2], *w = d + 4;
+        const u16 *x = (const u16 *)(unsigned long)st[5];
+        u32 cnt = d[2], m = 0, lim = KH1_NAT_VB0_NC(st[6]) + KH1_NAT_VB0_ND(st[6]);
+        if (d[0] != st[0] || d[1] != st[1] || cnt != st[2]) return 0;
+        for (pass = 0; pass < 2; pass++)
+            for (j = 2; j < cnt; j++) {
+                u32 c = w[j * 8 + 3], o[3];
+                if (vb0_kind(c) != pass + 1) continue;
+                if (m + 3 > lim) return 0;
+                o[0] = !pass && !(c >> 31) ? j - 1 : j - 2;
+                o[1] = !pass && !(c >> 31) ? j - 2 : j - 1;
+                o[2] = j;
+                for (k = 0; k < 3; k++) {
+                    const KH1GpuVertLit *t = &v[x[m + k]];
+                    const u32 *p = w + o[k] * 8;
+                    u32 a = gum_rgba(t, mats), b = p[7], q;
+                    if (memcmp(&t->x, p, 12) || memcmp(&t->s, p + 4, 12)) return 0;
+                    for (q = 0; q < 4; q++) {
+                        s32 dd = (s32)(a >> (q * 8) & 0xFF) - (s32)(b >> (q * 8) & 0xFF);
+                        if (dd > 1 || dd < -1) return 0;
+                        if (dd) (*off1)++;
+                    }
+                }
+                m += 3;
+            }
+        if (m != lim) return 0;
+        d += 4 + cnt * 8;
+    }
+    return 1;
+}

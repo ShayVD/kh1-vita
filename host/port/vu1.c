@@ -100,6 +100,10 @@ typedef struct { const u32 *w; u32 cmd, imm, num, words, cl, wl, addr; } NcUp;
 #define NC_MAX 8
 static NcUp nc_q[NC_MAX];
 static u32 nc_n;
+/* 2026-11-12 (natgummivb, vu1_draw.h nd_gum): the last masked V3-32 unpack (a Gummi batch's positions, normals and ST),
+ * its words where the walk had them (0 when they were gathered first), its VU address and qwords: the batch's key */
+static const u32 *gk_w;
+static u32 gk_addr, gk_num;
 u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad; /* the log's: runs read from the chain, unpacks
                                                                          * written late, qwords never written, check
                                                                          * mode's payloads that differed */
@@ -2217,6 +2221,11 @@ static void unpack(void) {
     u32 addr = (cur_imm & 0x3FF) + (cur_imm & 0x8000 ? tops : 0);
     if (NC_ANY) nc_flush(); /* what is held first, in order (natchain) */
     st.unpacks++;
+    if ((cmd & 0x7F) == 0x78) { /* natgummivb: the key of the Gummi batch this unpack belongs to */
+        gk_w = ds != dbuf ? ds : 0;
+        gk_addr = addr & (DATA_QW - 1);
+        gk_num = num;
+    }
     if (!m && unpack_fast(vn, vl, num, usn, addr)) return;
     if (m && kh1_vu1_upkmask == 2 && !(++kh1_vu1_upkmask_m % 20000))
         printf("kh1-vu1: upkmask check: %u masked unpacks, %u compared, %u differ\n", kh1_vu1_upkmask_m, kh1_vu1_upkmask_n,

@@ -448,6 +448,11 @@ static void host_clock_report(void) {
                kh1_vu1_nd13_maxb[7], kh1_vu1_nd13_maxb[8], kh1_vu1_nd13_back[0], kh1_vu1_nd13_back[1], kh1_vu1_nd13_back[2]);
         printf("kh1-host: natp14=%d: %u P14 runs drawn (%u vertices), %u given to the program\n", kh1_vu1_draw_p14,
                kh1_vu1_nd14_runs, kh1_vu1_nd14_verts, kh1_vu1_nd14_back);
+        printf("kh1-host: natgummivb=%d: %u Gummi batches from their GPU entries, %u entries made, %u not cacheable "
+               "(scroll %u, key %u, index %u, blocks %u, size %u, lists %u), %u parsed for their lights, %u stale; check mode: %u payloads compared, %u "
+               "differ, %u colour channels one level off\n", kh1_natvbgum, kh1_natvbgum_hits, kh1_natvbgum_made,
+               kh1_natvbgum_not, kh1_natvbgum_notw[0], kh1_natvbgum_notw[1], kh1_natvbgum_notw[2], kh1_natvbgum_notw[3],
+               kh1_natvbgum_notw[4], kh1_natvbgum_notw[5], kh1_natvbgum_light, kh1_natvbgum_stale, kh1_natvbgum_chk, kh1_natvbgum_bad, kh1_natvbgum_off1);
         printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
                "big (at most %u loads)\n", kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big,
                kh1_natvb12_bigm);
@@ -758,9 +763,12 @@ static void vu1_line(void) {
         static u32 g0, gf0, g30, g3b0[4];
         u32 i, b = 0;
         for (i = 0; i < 4; i++) b += kh1_vu1_nd_gum3_back[i] - g3b0[i];
+        static u32 vh0, vm0, vc0;
         if (kh1_vu1_nd_gum != g0 || kh1_vu1_nd_gum_fail != gf0 || kh1_vu1_nd_gum3 != g30 || b)
-            printf(", gummi native: C0 / C1 %u (%u back), C3 %u (%u back)", kh1_vu1_nd_gum - g0, kh1_vu1_nd_gum_fail - gf0,
-                   kh1_vu1_nd_gum3 - g30, b);
+            printf(", gummi native: C0 / C1 %u (%u back), C3 %u (%u back); natgummivb %u hits, %u made, %u compared", kh1_vu1_nd_gum - g0,
+                   kh1_vu1_nd_gum_fail - gf0, kh1_vu1_nd_gum3 - g30, b, kh1_natvbgum_hits - vh0, kh1_natvbgum_made - vm0,
+                   kh1_natvbgum_chk - vc0);
+        vh0 = kh1_natvbgum_hits, vm0 = kh1_natvbgum_made, vc0 = kh1_natvbgum_chk;
         g0 = kh1_vu1_nd_gum, gf0 = kh1_vu1_nd_gum_fail, g30 = kh1_vu1_nd_gum3;
         for (i = 0; i < 4; i++) g3b0[i] = kh1_vu1_nd_gum3_back[i];
     }
@@ -1344,6 +1352,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP0")) kh1_vu1_draw_p0 = atoi(getenv("KH1_HOST_NATP0")); /* 2026-10-31: 0 P0 / P4 on the VU */
         if (getenv("KH1_HOST_NATGUMMI")) kh1_vu1_draw_gum = atoi(getenv("KH1_HOST_NATGUMMI")); /* 2026-11-04: 0 C0 / C1 on the VU */
         if (getenv("KH1_HOST_NATGUMMI3")) kh1_vu1_draw_gum3 = atoi(getenv("KH1_HOST_NATGUMMI3")); /* 2026-11-09: 0 C3 on the VU */
+        if (getenv("KH1_HOST_NATGUMMIVB")) kh1_natvbgum = atoi(getenv("KH1_HOST_NATGUMMIVB")); /* 2026-11-12: 0 parsed, 2 checked */
         if (getenv("KH1_HOST_UPKMASK")) kh1_vu1_upkmask = atoi(getenv("KH1_HOST_UPKMASK")); /* 2026-11-09: 0 masked unpacks as before */
         if (getenv("KH1_HOST_NATP11")) kh1_vu1_draw_p11 = atoi(getenv("KH1_HOST_NATP11")); /* 2026-10-31: 0 P11 on the VU */
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
