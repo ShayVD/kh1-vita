@@ -4278,6 +4278,175 @@ over 4,200-6,600 (tt2) and over 15,500-16,600 and 17,300-18,000 (the fights).
 are a few hundred ms a window at most; the finishers' ~1 s a window of GPU waits at ~1 G blended pixels (gpu-fill's
 finding) is still the larger limit there.
 
+### Traverse Town's waits: what limits it when no thread is full (2026-11-13, `feat/tt-handoff`, VPK 0.5.11-0.5.13, config.txt `waitprof=`, `wptl=`, `zstore=`, host `KH1_HOST_ZSTORE`)
+
+0.5.0's Traverse Town run (`tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`) read as 21.9 pictures/s over
+frames 3,000-7,000 with the game thread at 1,310 ms, the GS worker at 1,017 and the GPU thread at 1,371 of each 2 s:
+no thread full. This section accounts for the rest of each window.
+
+**The answer.** That average is four stretches with four different limits, and in none of them is a thread waiting
+for nothing:
+
+| frames | what | pictures/s | the limit |
+| --- | --- | --- | --- |
+| 3,030-4,070 | the save's room | 28.8 | none: the game waits for the vblank (379 ms a window) |
+| 4,450-5,700 | the First District, walking | 22.2 | **the game thread**: 38.1 ms of work a picture plus 7.0 ms in one wait that is not needed (below) |
+| 5,745-6,095 | the pause menu over it | 21.7 | **the GPU itself**: the GPU thread waits 30.9 ms a picture at the frame's start for the picture before (205 M blended pixels a window: gpu-fill's subject) |
+| 6,560-6,950 | the First District, the busier view | 16.1 | **the GPU thread**: 60.5 of each 62 ms recording (29.3) and submitting (31.2); the game thread right behind it at 52.9 |
+
+So it is not "the GPU thread plus its waits" in the stretch the 22 comes from: there the GPU thread is idle 8 ms of
+each 45 and nobody waits for it. It is the game thread, and a fifth of its period was a wait for the GS worker made by
+the lens flares' depth read-back. With that wait removed (`zstore=1`, below: 22.1 -> 24.2 on the Vita) the limit there
+*is* the GPU thread plus its waits, with the game thread 1.6 ms a picture behind it.
+
+**What the 0.5.0 log already said** (step 1; `build/hw/main-0.5.0-tt/kh1.log`, means of the 2 s windows; the `split`,
+`gs worker`, `recording`, `rec/submit`, `gpu waits` and `threads:` lines):
+
+| ms of a 2 s window | save's room | First District | pause menu | busier view |
+| --- | --- | --- | --- | --- |
+| game: DMA walks | 670 | 540 | 178 | 709 |
+| game: its own code ("the rest") | 750 | 1,148 | 147 | 977 |
+| game: waiting for the GS worker | 296 | 312 | 1,676 | 315 |
+| game: vblank wait | 285 | 0 | 0 | 0 |
+| GS worker: busy (its waits in it) | 1,772 | 1,087 | 2,008 | 1,504 |
+| of that, waiting for the GPU thread | 589 | 0 | 952 | 342 |
+| GPU thread: recording / submit | 723 / 1,179 | 750 / 883 | 284 / 1,720 | 969 / 1,008 |
+| of the submit, waiting for the GPU | 160 | 2 | 1,322 | 4 |
+| run clocks: game / GS worker / GPU | 1,269 / — / 1,623 | 1,577 / ~1,050 / 1,571 | 634 / ~1,000 / 657 | 1,638 / ~1,130 / 1,729 |
+
+The game thread's window was always whole (walks + code + waits = 2,002); its run clock reads ~110 ms lower because
+the sound's threads share its core. What the log could not say: which call makes the game's ~7 ms wait a picture in
+the First District while the GS worker is idle 45 % of the time, how much of each thread's missing time is sleep and
+how much preemption, and the order of events inside a picture.
+
+**The profile** (step 2; `waitprof=1`, off by default; host/null/gsqueue.h `kh1_wp_*`). Every wait reports itself: the
+GS queue's tail (a sync, a wait for a position, a full ring) with its caller's address, the recording queue's the
+same, a GPU job, the pool, the two consumers' idle sleeps, the vblank, the GPU's fence waits by place (the frame's
+start, an upload, a CLUT readback, a blit), the vitaGL lock and the swap. A wait is counted whole and as the part
+spent in the kernel's wait ("asleep"; the difference is the polls before the sleep, which are CPU). The watchdog prints
+a `waitprof` line a thread and the callers; `tools/vita/waitprof.py LOG --frames LO-HI [--elf ELF --offset 0x74000]`
+joins them with the `threads:` line, so each thread's row is run clock + asleep by reason + the rest, and sums to the
+window. (The offset is the module's load address less the ELF's and changes with the build: 0x74000 in
+0.5.11, 0x42000 in 0.5.13; take `w_gpu_frame` among the `gs worker ops` against `nm`.) `wptl=F1,F2,...` captures a timeline from each of those frames (4,096 events or 2.5 s: every wait, and marks
+for the vblank handler, the frame op's put, the op on the worker, the submit and the present), printed as `wptl` lines;
+`waitprof.py --timeline` turns it into a row a picture. Cost: 22.2 pictures/s in the First District with it on,
+against 22.0 in 0.5.0's log.
+
+**The wait table** (step 3; VPK 0.5.11 = main + the profile, one run, `build/hw/wp-0.5.11-tt` in the worktree; ms of
+a 2,004 ms window):
+
+| | save's room | First District | pause menu | busier view |
+| --- | --- | --- | --- | --- |
+| **game: running** | 1,252 | 1,586 | 632 | 1,638 |
+| asleep: GS queue (caller) | 209 (put_frame) | **258 (PlatGsExecStoreImage)** | 1,321 (put_frame) | 236 (PlatGsExecStoreImage) |
+| asleep: vblank | 379 | 0 | 0 | 0 |
+| the rest (preempted) | 164 | 161 | 51 | 130 |
+| **GS worker: running** | 1,122 | 1,041 | 1,006 | 1,132 |
+| asleep: idle | 271 | 872 | 0 | 606 |
+| asleep: recording queue (rq_frame: the GPU thread still has the frame before) | 510 | 0 | 937 | 184 |
+| the rest | 101 | 92 | 60 | 83 |
+| **GPU thread: running** | 1,608 | 1,570 | 640 | 1,728 |
+| asleep: idle | 79 | 210 | 0 | 29 |
+| asleep: the GPU at the frame's start | 155 | 5 | 1,342 | 2 |
+| the rest | 162 | 219 | 22 | 245 |
+
+Every row group sums to the window. "The rest" is preemption: the three threads' rests add up to 472 ms in the First
+District and the sound's three threads ran 484 ms there (`threads:`), on the same three cores at a higher priority.
+There is no wait left unnamed. The swap is 0.2 ms a picture, the vitaGL lock is never waited for, the pool and the
+ring never fill.
+
+**The picture's path** (the First District, 79 pictures from frame 4,900; means, ms):
+
+| step | ms | who the picture waits on |
+| --- | --- | --- |
+| the game builds the frame and walks its sends | 38.1 | the game thread (24.6 its code, 13.5 the walks) |
+| inside that: the lens flare's depth store syncs with the GS worker | 6.6-7.8 | the GS worker, draining the picture's sends so far |
+| the frame op is put; the worker reaches it | 2.1 | the GS worker (it was idle 19.4 ms of the period) |
+| the frame op on the worker (the copies for the GPU thread) | 2.1 | the GS worker; 0.0 waiting for the GPU thread |
+| the op's end to the submit's start | 4.0 | the GPU thread, finishing the frame's recording |
+| the submit | 18.6 | the GPU thread; 0.0 waiting for the GPU |
+| the present | 0.5 | — |
+| put to shown | 27.3 | latency, not rate: the next picture's game frame runs beside it |
+
+The period is 43.5-44.9 ms and equals the game thread's own loop: 38.1 of work + the store's wait. The GPU thread is
+busy 36.9 ms of it (16.8 recording + 20.1 submit) and idle 7.7-8.1; the worker busy 24. In the busier view the period
+(62-64 ms) is the GPU thread's: the worker's frame op waits 7.0 ms a picture for the GPU thread, the submit starts
+23 ms after the op ends (the recording still running) and takes 31.4, and the GPU thread idles 1.2 ms. In the menu
+the game runs one frame a picture and waits 38.8 ms of each 46 for the worker, which waits 22.1 for the GPU thread,
+which waits 31.0 for the GPU.
+
+**The store's wait, removed** (step 4's small change; `zstore=1`, the default; 0 is the code before; host
+`KH1_HOST_ZSTORE`). The lens flares (kelnscls.nostrict.c func_00192958: Traverse Town's lamps, Destiny Islands' sun)
+store a few Z pixels round each light every picture and count the ones in front of it. PlatGsExecStoreImage syncs
+with the GS worker first, so the store sees every send before it: in the middle of the picture's sends that is a
+5-9 ms wait, 1.3 of them a picture. But the model holds no depth: a depth pixel on a page the draws marked reads 0
+(session 102), and a depth buffer's pages are marked by the first frame drawn and stay so (only an upload into them
+unmarks them). Now each depth store also puts an op that has the worker note, at the store's place in the queue, which
+64 x 32 cells of the buffer are marked. A store waits only for the op of an earlier frame (done long since) and, when
+every cell its rectangle touches was marked in the same buffer, answers zeros at once; else it syncs as before. The
+answer differs from the synced one only if an upload unmarked one of those pages within the last picture; the op that
+follows finds that and counts it (`zstore=1: N depth stores answered with no sync, N synced, N answered that an upload
+had changed`), and the next store syncs. Which op is read depends on frame numbers only, so a run's answers do not
+depend on the threads' timing. Colour stores (the menu's captures) sync as before.
+
+Checked: tests/host/zstore_test.c (in port_selftest.sh), the queue's worker running: the first store syncs, the next
+frame's and a second one in that frame are answered with no sync, an upload into the depth buffer is counted by the op
+after it and the next two stores sync and read the uploaded depth, drawn again the answers come back, a rectangle
+over pages no draw marked syncs, a colour store syncs, `zstore=0` is the code before: 16 checks, three runs, on x86
+`-m32`. **Not checked:** the game's own run on the host with the switch on against off (the host VM was full with the
+sibling sessions' builds).
+
+**The Vita A/B** (VPK 0.5.13, `tt_vita.txt frames=7000 renderer=native fps=1 wide=1 waitprof=1`, the defaults against
+`zstore=0`, alternated, two runs each; `build/hw/z1-a`, `z0-a`, `z1-b`, `z0-b` in the worktree; pictures/s by stretch):
+
+| | save's room | First District | pause menu | busier view |
+| --- | --- | --- | --- | --- |
+| `zstore=0` | 29.3 / 28.8 | 22.0 / 22.1 | 21.6 / 21.6 | 15.9 / 15.9 |
+| `zstore=1` (the default) | 29.0 / 28.9 | **24.2 / 24.2** | 21.7 / 21.6 | **16.6 / 16.7** |
+
++2.1 pictures/s (+10 %) in the First District, +0.7 (+5 %) in the busier view, nothing elsewhere. Each on run answered
+~1,420 depth stores with no sync, 0 synced, 0 that an upload had changed. The estimate above said ~26 for the First
+District: it took the GPU thread's 36.9 ms a picture as its floor, and that left out what the thread loses when it
+never idles. With zstore on the First District's window is (ms; 48.5 pictures):
+
+| | running | asleep | the rest (preempted) |
+| --- | --- | --- | --- |
+| game | 1,705 | 80: the frame before last not yet through the worker (put_frame) | 219 |
+| GS worker | 1,172 | 682 waiting for the GPU thread (rq_frame), 26 idle | 124 |
+| GPU thread | 1,646 | 172 waiting for the GPU at the frame's start, 0 idle | 187 |
+
+So with the store's wait gone **the First District's limit is the GPU thread plus its waits**: 33.9 ms a picture of its
+own work (recording and submit), 3.5 ms for the GPU to finish the picture before, 3.9 ms taken by the sound's threads;
+the worker's frame op now waits 14.4 ms a picture for it, and the game thread, at 35.2 ms running + 4.5 preempted of
+each 41.3, is 1.6 ms behind. The two are level: a cut on one side alone buys at most ~1 picture/s before the other
+limits. In the busier view the game's 9 ms a picture went the same way: the GPU thread's run clock rose from 1,731 to
+1,822 ms of the window.
+
+**The sound on the GS worker's core** (`sndcore=1`, config only, zstore on; one run, `build/hw/z1-snd1`): First
+District 24.9 (+0.7), busier view 17.8 (+1.1), the room and the menu the same, 0 short buffers of ~75 a window. The
+game thread's and the GPU thread's preempted time falls to 82 and 8 ms a window, the worker's rises to 398 (it has the
+room: it was waiting 682 ms for the GPU thread). Not made the default here: one scene, and where the worker is the
+busy side (the title's uploads, the Dive) it would cost; it wants Destiny Islands, the Dive and a fight first.
+
+**What would raise the rate, and by how much** (the first row and `sndcore=1` measured; the rest estimates from the
+tables, and the columns are 0.5.0's rates):
+
+| change | First District (22.2) | busier view (16.1) | pause menu (21.7) |
+| --- | --- | --- | --- |
+| the store's wait gone (`zstore=1`, this branch; measured) | **24.2** (+2.1); the GPU thread is then the limit, the game thread 1.6 ms behind | **16.6** (+0.7) | 0 |
+| a cheaper renderer B hand-over on the game thread (2.7 ms a picture, 119 ms a window) | after zstore ~0 on its own: the GPU thread limits; it pays 1:1 only together with GPU-thread cuts | 0 until the GPU thread is cheaper | 0 |
+| a cheaper GPU submit (20.1 / 31.2 ms a picture) | after zstore +0.6 a ms saved for the first ~1.6 ms, then only with game-thread cuts | +0.26 a ms saved; at most ~18.9 (the game's 52.9 ms) | 0: the wait is the GPU's fill |
+| cheaper GS ops | 0: the worker is idle 19 ms of 44 | 0: idle 20 of 62, and its waits are for the GPU thread | 0 |
+| the recording off the GPU thread or cheaper (16.8 / 29.3 ms a picture) | as the submit | as the submit: the larger half there | 0 |
+| queue depth, pacing, who presents | nothing: no ring fills, the swap is 0.2 ms, the vblank is not waited for, one frame is in flight | nothing | nothing |
+| the sound off the game's and the GPU thread's cores (`sndcore=1`: the worker's; one run) | 24.9 (+0.7 over zstore) | 17.8 (+1.1 over zstore) | 0 |
+
+For 30 in the First District both the game thread and the GPU thread must come under 33.3 ms a picture, waits and
+preemption included: from zstore's 41.3 that is -8 ms on each side. `sndcore=1` gives ~4 of it on both at once; the
+rest is the submit's and the recording's sessions on the GPU thread (33.9 ms of its own work) and stage 9's and
+renderer B's on the game thread (35.2). The GS ops' session does not move Traverse Town's rate; its gain there is the
+worker's core having room for the sound.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles

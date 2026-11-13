@@ -1317,6 +1317,10 @@ int main(int argc, char **argv) {
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
         }
+        if (getenv("KH1_HOST_ZSTORE")) { /* 2026-11-13: config zstore= (gsimage.c) */
+            extern int kh1_gs_zstore;
+            kh1_gs_zstore = atoi(getenv("KH1_HOST_ZSTORE"));
+        }
         if (getenv("KH1_HOST_LDGEN")) { /* stage 7: config ldgen= (gsimage.c) */
             extern int kh1_gs_ldgen;
             kh1_gs_ldgen = atoi(getenv("KH1_HOST_LDGEN"));
