@@ -304,6 +304,10 @@ void kh1_natgrid_flush(void) {
     static u8 seen[SP_D + 1];
     s32 lastg;
     u32 i, j, n, k, ng = 0, last_tw, t0;
+    { /* 2026-11-13 (natmap.h M4): the native map's held P2 / P3 run first, in its place (weak: tests without natmap.c) */
+        extern void kh1_natmap23_flush(void) __attribute__((weak));
+        if (kh1_natmap23_flush) kh1_natmap23_flush();
+    }
     m_flush(); /* (0.0.59: the held P2 / P3 run first; what comes next may change the GS state) */
     m_dq = 0;
     kh1_vu1_grid_unready(); /* (0.0.63: what comes next may change the VU's state) */

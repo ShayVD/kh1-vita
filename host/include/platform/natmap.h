@@ -1,0 +1,169 @@
+/* The native map renderer's cell reader (docs/native-map-renderer.md, milestone M1).  A map cell's mesh A (P0) or
+ * mesh B (P2 / P3) REF is the VIF1 stream the game sends for it: STCYCL, UNPACKs into VU memory, DIRECT packets with
+ * the batch group's TEX0_2 / CLAMP_2, MSCNT to run the program on each batch.  kh1_natmap_cell reads that stream once
+ * (no VU1, no GS) into its batches: each batch's vertices as the program reads them and its triangles by the native
+ * renderer's rule (natdraw.c kh1_nat_tris0: the triangle ending at vertex j exists when the low half of j's flag word is
+ * not 0; with 0x20 it is culled, listed with its first two vertices swapped when the flag is positive; else double
+ * sided).  Checked against tools/vu/amesh_survey.py on every map file (tests/host/natmap_test.c).  Not part of the PS2
+ * build. */
+#ifndef PLATFORM_NATMAP_H
+#define PLATFORM_NATMAP_H
+#ifndef KH1_PS2
+
+/* a vertex as the batch holds it: position (V4-32, w the strip flag word), colour (V4-8, as bytes), ST (V2-16, or V4-16
+ * in mesh B whose w low half is the UV scroll index) */
+typedef struct {
+    u32 x, y, z, flag;    /* the position's words (floats' bits) and the strip flag word */
+    u8 rgba[4];           /* the colour's bytes as unpacked (signed unless the UNPACK was USN: kept as bytes) */
+    s16 s, t;             /* ST in 1/4096 */
+    u16 scroll;           /* mesh B: the ST w's low half (the P3 scroll index), 0 in mesh A */
+    u8 usn_col, pad;      /* the colour UNPACK's USN bit */
+} KH1NatMapVert;
+
+/* the state a batch draws with: the last DIRECT's TEX0_2 / CLAMP_2 (0 / 0 before any) and its GIF tag's PRIM */
+typedef struct {
+    u32 tex0_lo, tex0_hi, clamp_lo, clamp_hi;
+    u32 prim;   /* the tag's PRIM (TRISTRIP, IIP, TME, FGE, ABE, AA1, CTXT2) */
+} KH1NatMapMat;
+
+enum { KH1_NATMAP_CULLED, KH1_NATMAP_DOUBLE }; /* a triangle list's kind */
+
+typedef struct {
+    KH1NatMapMat mat;
+    u32 tag[4];          /* its GIF tag as VU memory held it (the low words a native record's first qword: natdraw.c;
+                          * word 3 the clipped fans' template, what P0 leaves in qw48.y) */
+    const u32 *direct;   /* the last DIRECT before its MSCNT: its qwords in the stream (0 none), ndirect of them */
+    u32 ndirect;
+    u32 v0, nv;          /* its vertices in the output's vertex array */
+    u32 t0[2], nt[2];    /* its triangles (3 indices each, relative to v0) by kind, in the output's index array */
+} KH1NatMapBatch;
+
+typedef struct {
+    KH1NatMapVert *vert; /* the caller's arrays and their capacities */
+    u16 *idx;
+    KH1NatMapBatch *batch;
+    u32 vcap, icap, bcap;
+    u32 nv, ni, nb;      /* filled */
+    u32 directs, tex0s;  /* DIRECT packets read, TEX0_2 writes among their A+D */
+    u32 cl, wl;          /* STCYCL as the stream leaves it */
+    u32 sphere;          /* mesh B batches with a vertex of scroll index 0x11 (P3's sphere map: nd_23_build hands those to
+                          * the program, so the native renderer leaves such a cell to today's path) */
+} KH1NatMapCell;
+
+enum {
+    KH1_NATMAP_OK,
+    KH1_NATMAP_CODE,     /* a VIF code the map streams do not use */
+    KH1_NATMAP_LAYOUT,   /* an UNPACK other than the two layouts, a masked one, or a filling write cycle */
+    KH1_NATMAP_SHAPE,    /* a batch whose vertex count is not its UNPACKs', or a vertex not written */
+    KH1_NATMAP_ROOM,     /* the caller's arrays are full */
+    KH1_NATMAP_END,      /* the stream runs past its qwc, or UNPACKs after the last MSCNT */
+    KH1_NATMAP_GIF       /* a DIRECT's GIF packet it does not read (REGLIST, IMAGE) */
+};
+
+/* reads the qwc qwords at data (a cell's mesh REF; mesh_b 1 for a mesh B one) into o, which it resets first; returns
+ * KH1_NATMAP_OK or the reason it stopped (o then holds what was read before it) */
+int kh1_natmap_cell(const u32 *data, u32 qwc, int mesh_b, KH1NatMapCell *o);
+
+/* ---- M2: a room's static geometry (docs/native-map-renderer.md).  Vertices in the map form the native renderer's map
+ * shaders read (natdraw.c put3: position, ST before the UV scroll, q 1, the colour as P0 / P2 / P3 scale it, F 0 (the
+ * shader's A + B / w; P0's constant F is A = the I register, B = 0), matrix 0 with the lin bit, the scroll index), and
+ * per cell its runs: one per batch and triangle list, in the cell's order, each a material and an index range of
+ * absolute 32-bit indices into the room's vertices */
+#include "platform/vertex.h"
+typedef struct {
+    u32 tex0_lo, tex0_hi, clamp_lo, clamp_hi, prim;
+    u8 mesh_b, list, pad[2]; /* list: KH1_NATMAP_CULLED / KH1_NATMAP_DOUBLE */
+} KH1NatMapMatKey;
+typedef struct {
+    u32 mat, i0, ni; /* material number, first index, indices */
+} KH1NatMapRun;
+typedef struct {
+    KH1GpuVert *vert;
+    u32 *idx;
+    KH1NatMapMatKey *mat;
+    KH1NatMapRun *run;
+    u32 vcap, icap, mcap, rcap;
+    u32 nv, ni, nm, nr;
+} KH1NatMapRoom;
+void kh1_natmap_room_reset(KH1NatMapRoom *r);
+/* one vertex in the map form, its colour scaled by sc (P0: vf31, P2 / P3: vf27) as nd0_vert does */
+void kh1_natmap_vert(const KH1NatMapVert *v, const f32 *sc, KH1GpuVert *o);
+/* cell c (read by kh1_natmap_cell) appended: its vertices converted with sc, its runs from *run0 (count *nrun); 0 when
+ * the room's arrays are full (nothing appended) */
+int kh1_natmap_room_cell(KH1NatMapRoom *r, const KH1NatMapCell *c, int mesh_b, const f32 *sc, u32 *run0, u32 *nrun);
+
+/* ---- M3a: the shadow mode (config natmap=1; docs/native-map-renderer.md).  Each grid chain the walk is about to walk
+ * (dmawalk.c: kind 0 P0's, 1 P2's, 2 P3's; tags as the walk read them, its three set-up tags first, then a REF a visible
+ * cell) has its cells found in the room (built at their first sighting, the room started again when natgrid's generation
+ * moves) and its runs gathered as the native draw would gather them: by material for P0 / P2, in the game's order with
+ * the same material joined for P3.  Nothing is drawn from it: the chain is walked as before.  The counters say what the
+ * native path would do and what that preparation costs */
+extern int kh1_natmap;
+typedef struct {
+    u32 chains[3], cells, hits, built, refused, sphere, full, resets;
+    u32 draws, indices;      /* what the native draws would be: one per material (P0 / P2) or joined run (P3) */
+    u32 us, build_us;        /* the shadow work's time (resolving and gathering), of it the builds' */
+    u32 room_v, room_i, room_m, room_cells; /* the room now */
+    /* M3b step 2 (natmap=2): P0 chains drawn natively; their cells drawn natively / left to the walk (across or behind the
+     * near plane, refused, not laid out); groups (DIRECT states) and payloads handed over; chains left to the walk because
+     * the VU was not ready, the room's key (vf31, F) differed, or the GPU had not passed the last room's draws yet */
+    u32 drawn, ncells, wcells, groups, ops, notready, keymiss, pending;
+    /* M4 (natmap=3): P2 / P3 cells offered (by kind - 1), drawn here, left to natgrid / the walk, payloads handed over */
+    u32 c23[2], n23[2], w23[2], ops23;
+    u32 bybatch23; /* of the cells drawn, those whose whole bounds crossed a plane but every batch's did not */
+} KH1NatMapStats;
+extern KH1NatMapStats kh1_natmap_stats;
+void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen);
+/* ---- C2 (docs/native-map-renderer.md): a grid chain's set-up as the game wrote it.  Its tags 0 / 1 (REFs into
+ * grideff.c func_00107ec0's buffer: STCYCL 1,1 then UNPACK V4-32 8 to qw 0, and 40 to qw 8) read in place: q gets the 48
+ * qwords the VU would hold after them.  0 when the chain is not of that shape */
+int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4]);
+
+/* ---- M3b step 1 (natmap=2; docs/native-map-renderer.md): the room in GPU memory.  The top kh1_natmap_reserve_mb MiB of
+ * natvb's arena (kh1_natvb_mem, natdraw.c, which leaves it out of its own ring) hold, per built mesh A batch, a block as
+ * natdraw.c kh1_natvb0_learn lays an entry out: the batch's vertices in put0's form (F the room's) then its indices as
+ * u16 relative to them, the culled list then the double-sided one, the block 32-byte aligned, the indices copied into
+ * natvb's CPU mirror (kh1_natvb_ixm); and the batch's 2-qword KH1_NAT_VB stub as kh1_natvb0_learn writes it (word 3 of
+ * the second qword left for the hand-over's sequence number).  The room's GPU part is laid out again (its pages' natjc
+ * epochs moved) when the room is */
+extern u32 kh1_natmap_reserve_mb;
+/* the bytes natvb's ring leaves at its arena's top: the reserve when natmap is 2 or more and the arena is more than twice
+ * it, else 0 */
+u32 kh1_natmap_reserve(u32 arena_bytes);
+typedef struct {
+    u32 gpu_used, gpu_bytes, stubs, gpu_full; /* the reserve's bytes laid out, its size, batches with a stub, refusals */
+} KH1NatMapGpu;
+extern KH1NatMapGpu kh1_natmap_gpu;
+/* a built cell's stubs (2 qwords each, one per batch), 0 / 0 when it has none (not natmap 2, or the reserve full) */
+const u32 (*kh1_natmap_cell_stubs(const u32 *data, u32 qwc, int kind, u32 *n))[4];
+
+/* ---- M3b step 2 (natmap=2): P0's chain drawn from the room.  dmawalk.c calls kh1_natmap_draw at the chain's first REF
+ * (its three set-up tags walked: the VU holds the chain's matrix, F and vf31).  Each REF a visible cell: found or built
+ * (vertices with this vf31 and F, the room's key), and drawn natively when every batch has a stub and its bounds are wholly
+ * in front of P0's near plane; handled[i] is then 1 and the walk leaves tag i out.  The natively drawn batches are grouped
+ * by their DIRECT packet's content (as natgrid's sort groups them), each group handed over as natgrid's sorted flush does:
+ * the DIRECT by reference (direct()), the PATH1 count (path1()), one P0 payload of the group's stubs (vu1.c
+ * kh1_vu1_map_draw); the group of the chain's last REF goes last, its last batch last.  Returns 1 when it drew, 0 when the
+ * chain is left whole to the walk.  *tail: when the chain's last REF was drawn here, what the walk must leave after the
+ * cells it walks (the last DIRECT again, qw48.y, STCYCL), as walking the chain would have left them */
+typedef struct {
+    int last_native;     /* the chain's last REF drawn here */
+    const u32 *direct;   /* its last batch's DIRECT (qwords, n of them) */
+    u32 ndirect, tw, cl, wl;
+} KH1NatMapTail;
+int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void *ctx,
+                    void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), KH1NatMapTail *tail);
+
+/* ---- M4 (natmap=3; docs/native-map-renderer.md "M4"): P2's and P3's cells from the room, one REF at a time where natgrid
+ * replays them (dmawalk.c), so the translucent layer keeps the game's order.  A cell found or built (the map form,
+ * vf27 the key), wholly inside the chain's z planes (the VU's box test), is drawn here: its batches joined to the run
+ * held so far while their DIRECT is the same (natgrid's merge), a new DIRECT ending the run and handed on; 1, with the
+ * cell's STCYCL. 0: natgrid or the walk takes the cell (the run held so far handed over first, the GS state theirs
+ * after). kh1_natmap23_flush hands the held run over (natgrid.c's flush calls it before its own) */
+int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, void *ctx,
+                      void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
+                      u32 *nb, u32 *nd);
+void kh1_natmap23_flush(void);
+
+#endif
+#endif

@@ -6,6 +6,11 @@ and the tools evaluated for this port.
 
 | Topic | Document |
 |---|---|
+| Native map renderer: design, all-maps survey, milestones | [natmap design](native-map-renderer.md) |
+| Native objects renderer (renderer B): costs per chain, milestones | [objects](native-objects-renderer.md) |
+| origin/main merged (#67–#75) and the plan reviewed: map or renderer B | [main merge 2026-11-13](main-merge-2026-11-13.md) |
+| Live view A/B on hardware: waterfall, sky, ground, horizon; loose 256×256 texture, GS-worker sync, behind-eye P3 | [0.0.107 live views](destiny-islands-live-views-0.0.107.md) |
+| Vita-native action plan: PS2 subsystem map, far-plane P2/P3, five-bone P13, texture/palette premises corrected | [Vita-native action plan](vita-native-action-plan.md) |
 | Main merge and renderer integration checks | [Next user build 0.0.107](main-merge-0.0.107.md) |
 | P1 closed with four samples; P2a persistent opaque plans and P0 descriptor hints | [0.0.106 implementation, validation and user build](destiny-islands-p2-map-plans-0.0.106.md) |
 | Second shared-cache control: 13.39 FPS with higher per-picture draw workload | [0.0.105 shared control, repeat 2](destiny-islands-shared-control-2-0.0.105.md) |

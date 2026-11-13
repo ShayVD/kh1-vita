@@ -3,6 +3,10 @@
  * build compiles host/port/).  Not part of the PS2 build. */
 #include "common.h"
 #include "platform/natdraw.h"
+#include "platform/natmap.h"
+#pragma weak kh1_natmap_reserve /* (2026-11-13: a test without natmap.c reserves nothing) */
+u32 kh1_natobj_reserve(u32 arena_bytes);
+#pragma weak kh1_natobj_reserve /* (2026-11-13, natobj.h O4: the same for the objects' meshes) */
 #include "platform/depth.h"
 
 void *memcpy(void *, const void *, __SIZE_TYPE__);
@@ -32,6 +36,9 @@ static void put(KH1GpuVert *o, const u32 *v, u32 add, u32 rgba, u32 f) {
     o->pad[0] = (u8)(v[3] + add);
     o->pad[1] = o->pad[2] = 0;
 }
+
+/* 2026-11-13 (natobj.h, O4 step 2a): put for the objects' part meshes, which renumber the matrix index themselves */
+void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f) { put(o, v, 0, rgba, f); }
 
 /* 2026-11-01 (native-plan.md stage 1, the GPU thread's recording): each strip vertex goes to the GPU's form once
  * (put / put0 into sv) and its triangles are copies of those (32 bytes each), where it was converted again for each of
@@ -443,7 +450,10 @@ void kh1_natvb_reset(void) {
     memset(vb_cand, 0, sizeof vb_cand);
     memset(vb_cnext, 0, sizeof vb_cnext);
     vb_head_e = vb_n = 0;
-    vr_gpu.size = kh1_natvb_bytes & ~31u;
+    /* 2026-11-13 (natmap.h kh1_natmap_reserve): the arena's top kept for the native map's room (natmap=2), so this ring
+     * never reaches it */
+    vr_gpu.size = (kh1_natvb_bytes - (kh1_natmap_reserve ? kh1_natmap_reserve(kh1_natvb_bytes) : 0) -
+                   (kh1_natobj_reserve ? kh1_natobj_reserve(kh1_natvb_bytes) : 0)) & ~31u;
     vr_cpu.size = VB_CPU_QW;
     vr_gpu.head = vr_gpu.tail = vr_gpu.used = 0;
     vr_cpu.head = vr_cpu.tail = vr_cpu.used = 0;

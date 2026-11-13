@@ -31,6 +31,7 @@
 #include "platform/vu1.h"
 #include "platform/natdraw.h"
 #include "platform/natgrid.h"
+#include "platform/natmap.h"
 #include "../port/ppp_batch.h"
 
 int printf(const char *, ...);
@@ -917,6 +918,39 @@ static void direct_run(VifStream *v, const u32 *q, u32 n) {
 u32 kh1_dma_grid_chain[6]; /* the chains' addresses (P0's two, P2's, P3's), set by a main that links the game (dmawalk.h) */
 u32 kh1_grid_sends[3], kh1_grid_cells[3], kh1_grid_qw[3], kh1_grid_batches[3], kh1_grid_tex[3], kh1_grid_us[3];
 static int grid_kind = -1;
+/* 2026-11-13 (natmap C1, diagnostic: config natmapc1=N, host KH1_HOST_NATMAPC1) */
+int kh1_natmap_c1;
+static u32 nm_c1n[3];
+u32 kh1_natmap_c2_shape[3]; /* (natmap C2) grid chains whose set-up tags were not of C1's shape (the VU's state used) */
+static void nm_c1_dump(int kind, const u32 (*tags)[2]) {
+    static u32 vfo[32][4], memo[24][4], io;
+    static u16 vio[16];
+    u32 t, q, k;
+    printf("kh1-c1: kind %d chain\n", kind);
+    for (t = 0; t < 3; t++) {
+        const u32 *g = (const u32 *)(unsigned long)tags[t][0], *d;
+        u32 qwc = g[0] & 0xFFFF, id = g[0] >> 28 & 7;
+        d = id == 3 || id == 4 || id == 0 ? (const u32 *)(unsigned long)g[1] : g + 4;
+        printf("kh1-c1:  tag %u id %u qwc %u addr %08x vif %08x %08x data %08x\n", t, id, qwc, tags[t][0], g[2], g[3],
+               (u32)(unsigned long)d);
+        for (q = 0; q < qwc && q < 48; q++)
+            printf("kh1-c1:   %u.%02u %08x %08x %08x %08x\n", t, q, d[q * 4], d[q * 4 + 1], d[q * 4 + 2], d[q * 4 + 3]);
+    }
+    kh1_vu1_c1_regs(vfo, vio, &io, memo, 0, 24);
+    printf("kh1-c1:  I %08x vi12 %04x vi13 %04x\n", io, vio[12], vio[13]);
+    for (k = 1; k < 32; k++)
+        printf("kh1-c1:  vf%02u %08x %08x %08x %08x\n", k, vfo[k][0], vfo[k][1], vfo[k][2], vfo[k][3]);
+    for (k = 0; k < 24; k++)
+        printf("kh1-c1:  mem%02u %08x %08x %08x %08x\n", k, memo[k][0], memo[k][1], memo[k][2], memo[k][3]);
+}
+/* 2026-11-13 (natmap=2, docs/native-map-renderer.md M3b): this chain drawn from the room (nm_drew), its tags drawn there
+ * (nm_h), the cells walked since (nm_walked), what the walk leaves after it (nm_tail) */
+static int nm_drew;
+static u32 nm_walked;
+static u8 nm_h[4096];
+static KH1NatMapTail nm_tail;
+static void ng_direct(void *ctx, const u32 *q, u32 n);
+static void ng_path1(void *ctx, u32 n);
 int kh1_dma_natgrid3 = 1; /* 0.0.52: config natgrid3=, host KH1_HOST_NATGRID3: P2 / P3's cells replayed too (0: P0's only) */
 static int grid_of(u32 tadr) {
     int i;
@@ -1816,6 +1850,19 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     ph_mark(0);
     v.vif0 = ch == 0;
     grid_kind = ch == 1 && !bad ? grid_of(tadr) : -1;
+    /* 2026-11-13 (natmap.h, docs/native-map-renderer.md M3a): the shadow mode; with natmap 2 P0's chain is drawn from
+     * the room instead (M3b, nm_* below) */
+    if (grid_kind >= 0 && kh1_natmap && !(kh1_natmap >= 2 && grid_kind == 0) && kh1_natmap < 3) /* (natmap 3: M4 draws all) */
+        kh1_natmap_shadow(grid_kind, (const u32(*)[2])tags, ntags, kh1_natgrid_gen);
+    nm_drew = nm_walked = 0;
+    if (grid_kind >= 0 && kh1_vu1_c2 && ch == 1) { /* 2026-11-13 (natmap C2): the chain's state from the game's set-up data */
+        static u32 q[48][4];
+        if (kh1_natmap_setup((const u32(*)[2])tags, ntags, q)) kh1_vu1_grid_game(grid_kind, (const u32(*)[4])q);
+        else {
+            kh1_vu1_grid_game(-1, 0);
+            kh1_natmap_c2_shape[grid_kind]++;
+        }
+    }
     if (grid_kind >= 0) {
         kh1_grid_sends[grid_kind]++;
         for (i = 3; i < (int)ntags; i++)
@@ -1857,6 +1904,23 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 const char *wh = id == 0 || id == 3 || id == 4 ? where(data, qwc * 16) : 0;
                 gs_block_ref(&g, (u32 *)(unsigned long)data, qwc, wh && wh[0] == 'i');
             } else {
+                /* 2026-11-13 (natmapc1=N, docs/native-map-renderer.md C1, diagnostic): at a grid chain's first REF, once
+                 * every N chains of its kind, its three set-up tags (their words and data as the game wrote them) and the
+                 * VU registers the native map reads, into the log, to tie each value to the game's data */
+                if (kh1_natmap_c1 && grid_kind >= 0 && i == 3 && ++nm_c1n[grid_kind] % (u32)kh1_natmap_c1 == 1)
+                    nm_c1_dump(grid_kind, (const u32(*)[2])tags);
+                /* 2026-11-13 (natmap=2, M3b): at P0's first REF (its set-up tags walked, the VU holding the chain's
+                 * matrix, F and vf31), the visible cells natmap can draw are drawn from the room; the walk leaves them out */
+                if (grid_kind == 0 && kh1_natmap >= 2 && i == 3 && !tte && kh1_dma_vu1 && !v.need && !v.pad && !v.nq &&
+                    !v.in_direct && ntags <= 4096) {
+                    kh1_natgrid_flush();
+                    nm_drew = kh1_natmap_draw((const u32(*)[2])tags, ntags, kh1_natgrid_gen, nm_h, &v, ng_direct, ng_path1,
+                                              &nm_tail);
+                }
+                if (nm_drew && i >= 3 && id == 3 && qwc) {
+                    if (nm_h[i]) continue;
+                    nm_walked++;
+                }
                 if (tte && grid_kind >= 0) kh1_natgrid_flush(); /* (0.0.44: the held cells before any other word; 0.0.59: P2 / P3's run too) */
                 if (tte) {
                     v.pos = 2;
@@ -1874,6 +1938,16 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                     o.direct = ng_direct;
                     o.path1 = ng_path1;
                     kh1_vu1_grid_kind = grid_kind;
+                    /* 2026-11-13 (natmap=3, M4): P2 / P3 cells from the native room first, in their place */
+                    if (grid_kind > 0 && kh1_natmap >= 3 &&
+                        kh1_natmap23_cell((const u32 *)(unsigned long)data, qwc, grid_kind, kh1_natgrid_gen, i == 3, &v,
+                                          ng_direct, ng_path1, &cl, &wl, &nb, &nd)) {
+                        v.cl = cl;
+                        v.wl = wl;
+                        kh1_grid_batches[grid_kind] += nb;
+                        kh1_grid_tex[grid_kind] += nd;
+                        continue;
+                    }
                     if (kh1_natgrid_replay((const u32 *)(unsigned long)data, qwc, &o, &cl, &wl, &nb, &nd)) {
                         v.cl = cl;
                         v.wl = wl;
@@ -1903,6 +1977,13 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             }
         }
         if (grid_kind >= 0) kh1_natgrid_flush(); /* 0.0.44: the chain's held cells, grouped by texture state (0.0.59: P2 / P3's run) */
+        if (nm_drew && nm_tail.last_native) { /* (natmap: the chain's last cell was drawn from the room; leave what walking
+                                               * it would have left after any cell walked since) */
+            if (nm_walked) ng_direct(&v, nm_tail.direct, nm_tail.ndirect);
+            kh1_vu1_map_set_tw(nm_tail.tw);
+            kh1_vif1_code(0x01000000u | nm_tail.wl << 8 | nm_tail.cl);
+        }
+        nm_drew = 0;
         ph_mark(1);
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
         if (chk) bc_check_post(tadr, 0);
@@ -1911,6 +1992,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             bs_chk = 0;
             bc_check_post(tadr, 2);
         }
+        if (grid_kind >= 0 && kh1_vu1_c2) kh1_vu1_grid_game(-1, 0); /* (natmap C2: no other chain's) */
         grid_kind = -1;
         ph_mark(2);
         gs_send_done(ch == 2 ? &g : &v.gif);
@@ -2039,11 +2121,28 @@ u32 kh1_dma_walk_ring_us;
  * timed on the timed sends.  0 times every send as before (the phases 1 in 8) */
 extern int kh1_clocksmp;
 static u32 wk_smp;
+/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md; Vita config skipmap= / skipobj=, host KH1_HOST_SKIPMAP /
+ * KH1_HOST_SKIPOBJ; diagnostics, 0 the default, the picture is wrong with them): sends cut at the source, before the
+ * walk, VU1, the GS worker and the recording: skipmap the map grid's six chains (meshes A and B, grid_of), skipobj
+ * renderer B's header, program and mesh sends (b_kind).  The game still builds them; what they cost from the walk on
+ * is what disappears.  Counted in kh1_dma_skip_n (map, objects) */
+int kh1_dma_skipmap, kh1_dma_skipobj;
+u32 kh1_dma_skip_n[2];
 int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     u32 t0 = 0, d = 0, w0, x;
     int r, kind, g, timed;
     u32 vu0;
     if (ch >= 0 && ch <= 2) kh1_dma_ch_sends[ch]++;
+    if (ch == 1 && (kh1_dma_skipmap || kh1_dma_skipobj)) {
+        if (kh1_dma_skipmap && grid_of(tadr) >= 0) {
+            kh1_dma_skip_n[0]++;
+            return 0;
+        }
+        if (kh1_dma_skipobj && b_kind(chcr, tadr, where) >= 0) {
+            kh1_dma_skip_n[1]++;
+            return 0;
+        }
+    }
     if (!kh1_vu1_clock) return dma_walk(ch, chcr, tadr, where);
     kind = ch == 1 ? b_kind(chcr, tadr, where) : -1; /* 2026-11-07: renderer B's sends, by kind */
     g = ch == 1 ? grid_of(tadr) : -1;

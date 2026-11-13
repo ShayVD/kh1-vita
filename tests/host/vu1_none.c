@@ -65,3 +65,43 @@ __attribute__((weak)) void kh1_walk_sync(int why) { (void)why; }
 /* Standalone GS tests have no PPP producer/scope. */
 int kh1_pppnative;
 void kh1_ppp_barrier(void) { }
+
+/* DMA timing state normally supplied by the VU1 implementation. */
+int kh1_clocksmp = 1;
+int kh1_dma_cur_kind = 8;
+
+/* 2026-11-13 (natmap.h, docs/native-map-renderer.md M3b): what host/port/natmap.c takes from vu1.c and natdraw.c.  The
+ * tests that link the walk with natmap.c but not those leave kh1_natmap 0 (and kh1_dma_vu1 0), so these are never
+ * reached; the arena is empty, so natmap's GPU room has no reserve */
+#include "platform/natdraw.h"
+/* (weak: tests that also link natdraw.c, cmdbuf_test, take its definitions) */
+__attribute__((weak)) u8 *kh1_natvb_mem, *kh1_natvb_ixm;
+__attribute__((weak)) u32 kh1_natvb_bytes, kh1_natvb_seq;
+__attribute__((weak)) volatile u32 kh1_natvb_done;
+__attribute__((weak)) volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
+int kh1_vu1_map_ready(f32 *sc, u32 *f) { (void)sc; (void)f; none("kh1_vu1_map_ready"); return 0; }
+int kh1_vu1_map_box_side(const f32 *box) { (void)box; none("kh1_vu1_map_box_side"); return 0; }
+void kh1_vu1_map_set_tw(u32 tw) { (void)tw; none("kh1_vu1_map_set_tw"); }
+u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
+    (void)stub; (void)tw; (void)n; (void)f;
+    none("kh1_vu1_map_draw");
+    return 0;
+}
+u32 kh1_vu1_map_max(void) { return 1; }
+int kh1_vu1_map23_ready(int kind, f32 *sc) { (void)kind; (void)sc; none("kh1_vu1_map23_ready"); return 0; }
+int kh1_vu1_map23_box_in(const f32 *box) { (void)box; none("kh1_vu1_map23_box_in"); return 0; }
+int kh1_vu1_map23_pts_in(const void *v, u32 n) { (void)v; (void)n; none("kh1_vu1_map23_pts_in"); return 0; }
+u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
+    (void)stub; (void)tw; (void)n;
+    none("kh1_vu1_map23_draw");
+    return 0;
+}
+u32 kh1_vu1_map23_max(void) { return 1; }
+void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0, u32 nmem) {
+    (void)vfo; (void)vio; (void)io; (void)memo; (void)mem0; (void)nmem;
+    none("kh1_vu1_c1_regs");
+}
+/* (natmap C2) */
+int kh1_vu1_c2;
+u32 kh1_vu1_c2_stats[15]; /* (vu1.h KH1Vu1C2Stats's size) */
+void kh1_vu1_grid_game(int kind, const u32 (*q)[4]) { (void)kind; (void)q; }

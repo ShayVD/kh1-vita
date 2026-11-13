@@ -1435,6 +1435,25 @@ int main(int argc, char **argv) {
             extern int kh1_clocksmp;
             kh1_clocksmp = atoi(getenv("KH1_HOST_CLOCKSMP"));
         }
+        { /* 2026-11-12 (dmawalk.c, ppp.c): the diagnostics' cuts at the source */
+            extern int kh1_dma_skipmap, kh1_dma_skipobj, kh1_ppp_skip;
+            if (getenv("KH1_HOST_SKIPMAP")) kh1_dma_skipmap = atoi(getenv("KH1_HOST_SKIPMAP"));
+            { /* 2026-11-13 (natmap.h): 1 the shadow mode, 2 P0's chain drawn from the room */
+                extern int kh1_natmap;
+                if (getenv("KH1_HOST_NATMAP")) kh1_natmap = atoi(getenv("KH1_HOST_NATMAP"));
+            }
+            { /* 2026-11-13 (natmap C1 / C2, docs/native-map-renderer.md) */
+                extern int kh1_natmap_c1, kh1_vu1_c2;
+                if (getenv("KH1_HOST_NATMAPC1")) kh1_natmap_c1 = atoi(getenv("KH1_HOST_NATMAPC1"));
+                if (getenv("KH1_HOST_NATMAPC2")) kh1_vu1_c2 = atoi(getenv("KH1_HOST_NATMAPC2"));
+            }
+            if (getenv("KH1_HOST_SKIPOBJ")) kh1_dma_skipobj = atoi(getenv("KH1_HOST_SKIPOBJ"));
+            if (getenv("KH1_HOST_SKIPPPP")) kh1_ppp_skip = atoi(getenv("KH1_HOST_SKIPPPP"));
+        }
+        if (getenv("KH1_HOST_ZSTOREFAST")) { /* 2026-11-12 (gsimage.c): 0 waits for the GS worker on every depth store */
+            extern int kh1_gs_zstore_fast;
+            kh1_gs_zstore_fast = atoi(getenv("KH1_HOST_ZSTOREFAST"));
+        }
         if (getenv("KH1_HOST_ZLIFT")) { /* 2026-11-12 (ground-glitch, vertex.h kh1_vertex_lift): 0 the old depth */
             extern int kh1_vertex_zlift;
             kh1_vertex_zlift = atoi(getenv("KH1_HOST_ZLIFT"));
