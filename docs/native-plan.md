@@ -4564,8 +4564,9 @@ more GS path draws, gains more.
   open draw's entry is filled between). batch_test and primbulk_test pass.
 - Host GS digests (`gsq digest` state and memory, every 250 frames) identical with xjoin 0 and 1 on the beach to 4,300.
 - Host picture hashes, all new switches on against off (`KH1_HOST_XJOIN=0 KH1_HOST_NATVBOVERLAP=0 KH1_HOST_NATJCEXT=0`):
-  the beach still to 4,400 (a picture every 1,000 frames, then each of 4,396-4,400) and Traverse Town to 5,200 are
-  running (the shared VM at 13 containers); results go into the PR.
+  identical. The beach still to 4,400 (a picture every 1,000 frames, then each of 4,396-4,400): 16 hashes, all GS
+  digests; Traverse Town (`load_en.txt`, save 07) to 5,200: 18 hashes, 20 digests; the Dive (`dive_en.txt`) to 11,600:
+  30 hashes, 46 digests (the Dive: 104,099 GS path primitives joined by xjoin).
 - Vita3K (VPK 0.4.10, the beach still, `shot=4400,1,3`): the six dumps byte-identical on and off.
 
 **The Vita (not measured).** The first run (VPK 0.4.10, the beach route, the user's card copy in `mc_sb`) froze at the
