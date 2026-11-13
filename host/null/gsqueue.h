@@ -149,4 +149,49 @@ u32 *kh1_pool_room(u32 maxqw);
 u32 kh1_pool_take(u32 nqw);
 extern volatile u32 kh1_pool_us_wait, kh1_pool_waits;
 
+/* 2026-11-13 (docs/native-plan.md "Traverse Town's waits", config.txt waitprof=; off by default, the Vita's
+ * watchdog prints it): each thread's blocked time by what it waited on, a 2 s window.  Every wait in gsqueue.c reports itself
+ * (kh1_wp_wait) and the Vita's own waits (the vblank, the GPU's fences, the vitaGL lock, the present) do the same;
+ * thread -1 is "whoever calls".  us is the whole wait (the polls before the sleep too), asleep the part spent in the
+ * kernel's wait: a thread's window is then its run clock + asleep + the rest (preempted, or a wait not named here).
+ * site is the waiter's caller for the queue waits (1: a put that found the ring full).
+ * kh1_wp_mark puts one event on the captured timeline (kh1_wp_tl_start: WP_TL events from then, or 2.5 s), which
+ * also takes every wait: the per-picture critical path (tools/vita/waitprof.py) */
+enum { KH1_WP_GAME, KH1_WP_WORKER, KH1_WP_GPU, KH1_WP_OTHER, KH1_WP_THREADS };
+enum {
+    KH1_WP_GSQ,    /* the GS queue's tail (a sync, a wait for a position, a full ring) */
+    KH1_WP_RECQ,   /* the recording queue's tail */
+    KH1_WP_GPUQ,   /* a job on the GPU frame's thread */
+    KH1_WP_POOL,   /* room in the pool */
+    KH1_WP_COUNT,  /* kh1_q_wait_count (item B's submit count) */
+    KH1_WP_IDLE,   /* a consumer with nothing put for it */
+    KH1_WP_VBLANK, /* the Vita's vblank */
+    KH1_WP_GPUHW,  /* the GPU itself: +0 the frame's start, +1 an upload into a target, +2 a CLUT readback, +3 a blit */
+    KH1_WP_VGL = KH1_WP_GPUHW + 4, /* the vitaGL context's lock */
+    KH1_WP_SWAP,   /* vglSwapBuffers (its CPU time too: asleep is not known) */
+    KH1_WP_REASONS,
+    /* the timeline's marks */
+    KH1_WP_M_VBL = 32, /* the game's vblank handler begins (arg: the frame) */
+    KH1_WP_M_FPUT,     /* the frame op put on the GS queue (arg: its number, bit 31: a whole picture) */
+    KH1_WP_M_WFRAME,   /* the frame op on the GS worker (a span; arg as M_FPUT) */
+    KH1_WP_M_SUBMIT,   /* the frame's commands on the GPU thread (a span; arg as M_FPUT) */
+    KH1_WP_M_PRESENT   /* the present after it (a span; arg: pictures shown so far) */
+};
+extern int kh1_wp_on;
+extern const char *const kh1_wp_names[KH1_WP_REASONS];
+u32 kh1_wp_clock(void);
+void kh1_wp_thread(int thread); /* the calling thread is `thread` from now */
+void kh1_wp_wait(int thread, int reason, u32 site, u32 t0, u32 t1, u32 asleep);
+void kh1_wp_mark(int thread, int kind, u32 t0, u32 t1, u32 arg);
+/* the watchdog's: a thread's waits since the last take (us, asleep, n: KH1_WP_REASONS each) */
+void kh1_wp_take(int thread, u32 *us, u32 *asleep, u32 *n);
+/* the queue waits' callers since the last take (up to max; reason KH1_WP_GSQ or KH1_WP_RECQ): the count */
+int kh1_wp_sites_take(int reason, u32 *site, u32 *us, u32 *n, int max);
+#define KH1_WP_TL 4096
+void kh1_wp_tl_start(void);
+int kh1_wp_tl_state(void);  /* 0 idle, 1 capturing, 2 captured (kh1_wp_tl_get, then kh1_wp_tl_done) */
+void kh1_wp_tl_stop_after(u32 us); /* a capture older than us ends */
+u32 kh1_wp_tl_get(u32 i, u32 *t0, u32 *dur, u32 *thread, u32 *kind, u32 *arg); /* the events' count; i's fields */
+void kh1_wp_tl_done(void);
+
 #endif
