@@ -488,3 +488,83 @@ decoded_here:
     TC_CHARGE(5);
     return s->tex;
 }
+
+/* 2026-11-14 (objtex, texcache.h) */
+const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, KH1TexFill fill, void *ctx,
+                                int *decoded) {
+    u32 tw = lo >> 26 & 15, th = (lo >> 30 | hi << 2) & 15, n, h, i, j, kh;
+    KH1TexSlot *s;
+    Layout layout;
+    s32 x;
+    *decoded = 0;
+    c->last = -1;
+    hi &= 3;
+    kh = hi | 0x80000000u;
+    c->draws++;
+    c->use++;
+    c->key_gets++;
+    if (tw > 10 || th > 10) return 0;
+    x = sidx_find(c, key, lo, hi);
+    for (i = 0; x < 0 && i < KH1_TEXCACHE_SLOTS; i++) { /* (another key took the index's place: the scan, as texkey's) */
+        s = &c->slot[i];
+        if (c->klo[i] == lo && c->khi[i] == kh && s->n && s->has_src && s->skey[0] == key[0] && s->skey[1] == key[1] &&
+            s->skey[2] == key[2]) {
+            x = (s32)i;
+            c->sidx[sidx_of(key, lo, hi)] = (u16)(i + 1);
+        }
+    }
+    if (x >= 0) {
+        s = &c->slot[x];
+        s->frame = c->frame;
+        s->use = c->use;
+        c->hash_hits++;
+        c->key_hits++;
+        c->last = x;
+        return s->tex;
+    }
+    n = 1u << tw << th;
+    if (fill(c->scratch, ctx)) return 0;
+    h = fnv(c->scratch, n);
+    c->hashed += n;
+    layout_find(c, lo, hi, 0, &layout);
+    for (j = 0; j < layout_count(&layout); j++) {
+        s = &c->slot[i = layout_slot(&layout, j)];
+        if (c->klo[i] != lo || c->khi[i] != kh) continue;
+        if (s->n && s->lo == lo && s->hi == hi && s->hash == h && kh1_bytes_same(s->tex, c->scratch, n * 4)) {
+            keep_src(c, s, 1, key); /* (the bytes an entry holds: it takes this key) */
+            s->frame = c->frame;
+            s->use = c->use;
+            c->hash_hits++;
+            c->last = (s32)(s - c->slot);
+            return s->tex;
+        }
+    }
+    s = take(c, n);
+    if (!s) {
+        c->full++;
+        return 0;
+    }
+    s->lo = lo;
+    s->hi = hi;
+    c->klo[s - c->slot] = lo;
+    c->khi[s - c->slot] = kh;
+    s->stamp = ~0u; /* (no page stamp is this: found by its key only, until a lookup of GS memory matches its bytes) */
+    s->ver = 0;
+    keep_sig(s, 0, 0);
+    keep_src(c, s, 1, key);
+    s->hash = h;
+    s->n = n;
+    s->frame = c->frame;
+    s->use = c->use;
+    memcpy(s->tex, c->scratch, n * 4);
+    keep_raw(s, 0, 0);
+    c->texels += n;
+    c->entries++;
+    if (c->entries > c->peak_entries) c->peak_entries = c->entries;
+    index_insert(c, s);
+    c->decodes++;
+    c->decoded += n;
+    *decoded = 1;
+    c->last = (s32)(s - c->slot);
+    return s->tex;
+}

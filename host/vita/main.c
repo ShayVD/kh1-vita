@@ -2874,6 +2874,15 @@ static int watchdog(SceSize args, void *argp) {
                 { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
                   vlog("kh1-vita: %s\n",coverage); }
             }
+            { /* 2026-11-14 (objtex, plat_null.c): renderer B's textures from the model's file, and the split by address */
+                int kh1_objtex_lines(char *b, int n);
+                char ob[2000], *l, *nl;
+                kh1_objtex_lines(ob, sizeof ob);
+                for (l = ob; l; l = nl) { /* (three lines) */
+                    if ((nl = strchr(l, '\n')) != 0) *nl++ = 0;
+                    vlog("kh1-vita: %s\n", l);
+                }
+            }
             { /* 2026-11-09 (tt-perf): the GIF channel's texture pixels by reference (dmawalk.c gs_block_ref) */
                 extern int kh1_dma_gifref;
                 extern u32 kh1_dma_gifref_n, kh1_dma_gifref_qw, kh1_dma_gifref_checked, kh1_dma_gifref_bad;
@@ -3214,6 +3223,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "p2same") == 0) kh1_dma_p2same = atoi(v);
     else if (strcmp(line, "p2join") == 0) kh1_dma_p2join = atoi(v);
     else if (strcmp(line, "gifref") == 0) { extern int kh1_dma_gifref; kh1_dma_gifref = atoi(v); }
+    else if (strcmp(line, "objtex") == 0) { extern int kh1_dma_objtex; kh1_dma_objtex = atoi(v); } /* 2026-11-14 */
     else if (strcmp(line, "p2ref") == 0) { extern int kh1_dma_p2ref; kh1_dma_p2ref = atoi(v); }
     else if (strcmp(line, "natvbpld") == 0) kh1_natvb_pld = atoi(v);
     else if (strcmp(line, "vu0r") == 0) { extern int kh1_vu0r_on; kh1_vu0r_on = (int)strtol(v, 0, 0); }
@@ -3439,6 +3449,7 @@ int main(int argc, char **argv) {
          kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
     vlog("kh1-vita: clutkept=%d (kept CLUTs, default 512)\n", kh1_gsmem_clutkept);
     vlog("kh1-vita: cluthash=%d (CLUT loads kept by their blocks' hashes, default 1)\n", kh1_gsmem_cluthash);
+    { extern int kh1_dma_objtex; vlog("kh1-vita: objtex=%d (renderer B's textures bound from the model's file, default 1; 2 checks)\n", kh1_dma_objtex); }
     vlog("kh1-vita: srchash=%d (source-bound blocks' hashes kept by their source key, default 1)\n", kh1_gsmem_srchash);
     vlog("kh1-vita: kbpages=%d (an unchanged upload's kept blocks only in the pages stored to since, default 1)\n", kh1_gsmem_kbpages);
     vlog("kh1-vita: clutlazy=%d (an 8-bit CLUT load's buffer copy waits for a reader, default 1)\n", kh1_gsmem_clutlazy);

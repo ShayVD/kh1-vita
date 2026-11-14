@@ -134,6 +134,7 @@ typedef struct {
     KH1TexSrc srcdirect;
     u16 sidx[KH1_TEXCACHE_SIDX];
     u32 srckey_tries, srckey_hits;
+    u32 key_gets, key_hits; /* 2026-11-14 (objtex): kh1_texcache_get_key's lookups, and those that found their entry */
 } KH1TexCache;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */
@@ -149,6 +150,14 @@ void kh1_texcache_frame(KH1TexCache *c);
  * them).  0 also when the texture is not kept (full): the caller reads the texels itself */
 const u32 *kh1_texcache_get(KH1TexCache *c, u32 tex0_lo, u32 tex0_hi, u32 stamp, u32 target, KH1TexRead read,
                             void *ctx, int *decoded);
+/* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"): the entry of layout TEX0 (lo, hi)
+ * for a caller's own key (three words, as a source key: an entry kh1_texcache_get decoded from the same source is the
+ * same entry), with no stamp, target or source asked: found by the source key's index, else its texels made by fill
+ * (into out, as KH1TexRead gives them; nonzero when it cannot) and matched with an entry of the layout that holds
+ * those bytes, or kept.  *decoded and the 0 as kh1_texcache_get's; c->last is the entry's slot */
+typedef int (*KH1TexFill)(u32 *out, void *ctx);
+const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 tex0_lo, u32 tex0_hi, const u32 *key, KH1TexFill fill, void *ctx,
+                                int *decoded);
 #endif
 
 #endif
