@@ -4882,6 +4882,176 @@ same-VPK on / off pair is still owed.
 - **The Traverse Town frame is as much GPU-bound as CPU-bound on this thread**: with ~300 ms of every 2 s spent
   waiting at the frame's start, cutting CPU work in the submit pays back only partly in pictures/s.
 
+### The game thread's port work in Traverse Town (2026-11-14, `feat/game-thread-work`, VPK 0.6.40, config.txt `pppref=`, `ldback=`, `qwake=`; host `KH1_HOST_PPPREF`, `KH1_HOST_LDBACK`, `KH1_HOST_QWAKE`)
+
+"Traverse Town's waits" left the First District with the GPU thread as the limit (33.9 ms a picture) and the game
+thread 1.6 ms behind it (35.2 ms running + 4.5 preempted of each 41.3), so a cut on the GPU thread shows only with one
+on the game thread. Stage 9's round 4 said the game's own math is NEON already and spread thin, and that the large
+rows of the Vita's profile are port code. This section ranks that port code without the map's grid (ggdrn's), names
+what each row is, and removes what could be removed without touching another session's area. **Nothing here was run
+on a Vita** (the console drops into power saving during scripted runs for now): the counts are the host's and
+0.5.0's log, the milliseconds are estimates with their basis, and the Vita runs that would confirm them are listed at
+the end.
+
+**Ranked: the game thread's port rows in the First District** (0.5.0, `build/hw/main-0.5.0-tt/kh1.log`, frames
+4,450-5,700: 14 windows of 2,002 ms, 44.2 pictures each; the `split:`, `walk by kind`, `walk senders`, `ldgen`,
+`large uploads`, `pppnative` and `vu0r` lines. The senders' addresses are named with that build's ELF, the log's
+address less 0x1B000. "Profile" is round 4's function profile, 0.5.52, the share of the samples taken while the game
+thread ran over the whole route: a ranking, not ms):
+
+| row | ms a window | a picture | what it is | whose |
+| --- | --- | --- | --- | --- |
+| the split's "rest": the game's code and the port code it calls | 1,148 | 26.0 | the rows marked (in the rest) below are inside it | |
+| the DMA walks | 540 | 12.2 | | |
+| waiting for the GS worker | 312 | 7.1 | the lens flares' depth store | gone with `zstore=1` (#76) |
+| **walk: the map's grid, P0 + P3** | 129 + 133 | 5.9 | 44 + 44 sends | the map (ggdrn): left alone |
+| **walk: renderer B's sends** | 14 + 24 + 132 | 3.8 | header, program and mesh chains, 1,008 each; 99 of the mesh's 132 ms is the VU1 hand-over | #78 (natonekey / natonetpl); the objects' sessions |
+| walk: other VIF1, the frame's packet pool (func_00106b98, dmapool.c) | 40 | 0.9 | 207 sends, 4.9 MiB, 3.5 MiB of it DIRECT pixels (by reference: p2ref); 18 ms of it VU1 | renderer A's objects |
+| walk: other VIF1, the shadows (func_001274c8 / func_00127500, shadow.c) | 17 | 0.4 | 203 sends, 7 ms of it VU1 (P10) | |
+| walk: GIF, renderer B's texture uploads (func_0015ff78, mdlgs) | 23 | 0.5 | 951 sends, 26.0 MiB, by reference (gifref) | the objects' textures session |
+| walk: GIF, the GS packets (func_00237018, gspkt) | 9 | 0.2 | 572 sends, 0.6 MiB | |
+| walk: GIF, the shadows' | 5.5 | 0.1 | 291 sends | |
+| walk: GIF, the rest (pool, model set-up, gauge, fades, texture animation) | 6 | 0.1 | 558 sends | |
+| **(in the rest) the small image loads, kept on the game thread (ldgen)** | 61 | 1.4 | 2,151 loads (49 a picture; the effects' textures and CLUTs, pppsys func_00180ab8 / func_00180b40), 10.5 MiB, every one unchanged: 1,793 taken by their sample, 358 compared whole with the copy | **here** |
+| **(in the rest) the large uploads** | 28 | 0.6 | 44 (one a picture: 256 KiB, the text's page, fldtext func_0010c4b0), all unchanged: 31.7 by a sample, 12.3 compared whole | **here** |
+| **(in the rest) the effects' sends taken into batches (pppnative)** | profile 2.9 % | | 9,959 sends in 100 batches, 6.9 MiB of GIF words: copied chain -> scratch -> batch -> the GS worker's ring (20.1 MiB of copies; 76 % of the 9.0 MiB the game thread copies into the ring). kh1_ppp_batch_chain 1.11 %, kh1_dma_ppp_submit 0.87 %, capture / eligible / owner / the send's entry 0.9 % | **here** |
+| (in the rest) the native effect builders | profile 10.1 % | | func_001b3870: 1,456 commands, 29,476 triangles (8.1 % with its clip and write helpers); func_001b8198: 5,153 calls, 5,275 sprites (2.0 %) | below |
+| (in the rest) the vblank hook | profile 6.2 % | | everything between the game's vblank handler returning and the hook returning: the frame op's put and its wait for the frame before last, the status strip, the menu's touch poll, the vblank wait's calls | below |
+| present | 21 | 0.5 | the worker's side with the GS queue | |
+| "the frame's commands" | 861 | | the GPU thread's submit, not the game thread | the submit sessions |
+
+The walk's non-map, non-renderer-B part is 100 ms a window (2.3 ms a picture) over seven senders, the largest 40:
+there is no row there worth a mechanism of its own, and the two with weight carry the objects' pixels, which the
+objects' textures session is taking out of the sends altogether. Per send the GIF walk costs 20 us (tags 9.6 ms, data
+22.7, end 2.6, publish 3.2, the line 3.1 a window for 2,458 sends).
+
+**What the builders' row is, and why it was left.** func_001b3870's 6.4 % under its wrapper's name is the native
+function itself: gcc's function instrumentation gives an inlined helper's exit the outer function's return address, so
+kh1_vu0rn_func_001b3870's time after each inlined n3_* helper is booked to the wrapper. Its inputs change every picture
+while the camera moves (the transform is in them), so a result kept from the frame before would only pay standing
+still, and the First District's stretch is walked. A memo by input hash is the candidate for a later round if a
+standing scene needs it; `vu0rtime=1` on the Vita gives the ms first (never run in Traverse Town: stage 9's run
+stopped at frame 1).
+
+**What the vblank hook's row is.** Not the hook's own work: kh1_counts_sample is off, the IOP frame is two short
+loops, the status strip draws only with no GPU picture. It is the wait in put_frame (the frame before last through
+the worker; 209 ms asleep a window in the save's room, 1,321 in the pause menu, 80 in the First District with zstore)
+seen by a sampler that counts a thread as running whenever it is not asleep: a waiting producer was woken after every
+op the consumer ran, polled 4,000 times and slept again. That is the third change below.
+
+**The changes** (each on by default; each switch's 0 is the code before):
+
+1. **`pppref=1`** (host `KH1_HOST_PPPREF`; host/port/ppp.c, ppp_batch.c, dmawalk.c): an effect send's GIF words are
+   copied once, not three times. ppp_batch.c's `direct` form walks the chain twice: once only measuring and checking
+   (every span readable, the tags' flow, the send's 4,096-qword limit, and the GIF stream ending at a packet's end,
+   counted across the DMA pieces as whole_gif counts it in one), then copying straight into the batch after the
+   accepted records. The accepts, rejects and flush points are the two-copy form's (tests/host/ppp_batch_test.c runs
+   both). The batch then goes to the GS worker as an op naming its words (`w_ppp_ref`: w_ppp's work on them), not
+   copied into the ring. For that the batch's memory is seven segments of 8,192 qwords used in turn (1 MiB with the
+   eighth below; 320 KiB before): the next batch goes on after the last in the same segment while a whole send still
+   fits, and a segment is taken again only once the queue has passed the last op that names it (new
+   `kh1_gsq_passed`, kh1_gsq_wait's test with no wait). That is six segments of sends later (a segment is left once less than a whole send fits, so
+   384-768 KiB: 2.5-5 pictures of the First District's 155 KiB each), while put_frame keeps the worker at most two
+   frames behind the game. When it has not
+   passed, nothing waits: the batch is built in the eighth segment and copied into the ring as before (counted:
+   `pppref=1: N batches (N KiB) handed over by reference, N copied into the ring`). `pppref=2` is the check mode:
+   each batch hashed when put and again by the worker. The switch is read once, when the batch's memory is made.
+2. **`ldback=64`** (host `KH1_HOST_LDBACK`; host/null/gsimage.c): the kept loads' whole compare backed off. Every load
+   in the table above is unchanged, and one in imgtrust's 8 was still compared whole with its kept copy, both sides
+   read cold. A kept load (small or large) whose turn of the whole compare finds it the same doubles its period: 8,
+   16, 32, 64 frames, at most `ldback`. A change found by any compare, a new copy or another source address puts it
+   back to 8. Everything else is as before: the sample on every load (the dense one for the small loads), every load
+   compared whole for 60 frames after a room change or a disc read, the GS stores' ranges, a source that changed in
+   place never trusted again, and the check modes (`ldgen=2` / `ldtrust=2` compare every load whole and count the
+   ones the sample took that differed). **What it gives up:** a change that the sample misses, in a source that has
+   been still for a while, is uploaded up to 64 frames later, not 8. No such miss has been counted in any check-mode
+   run so far (below). `ldback=0` (or any value under imgtrust's N) is the 8-frame period.
+   With it, two exact changes that have no switch: the small loads' dense sample asks for each stride's cache line
+   four strides ahead (the same words; the hash's chain kept the A9 from overlapping the misses), and the small
+   loads' timer reads the clock for one load in eight, not twice for every one (the `ldgen` line's ms are x8).
+3. **`qwake=1`** (host `KH1_HOST_QWAKE`; host/null/gsqueue.c `q_wake_producer`): a thread asleep in a queue's wait
+   for a position was signalled after every op the consumer ran, whatever position it waited for: a kernel signal on
+   the consumer's side, and on the waiter's a wake, 4,000 polls and a sleep again, until the op it wanted had run.
+   Now the consumer signals only once its tail has reached that position (`want`, which the waiter sets before its
+   sleep flag; the waiter still tests the tail after setting the flag and the consumer still reads the flag after
+   storing the tail, so the op that reaches the position is either seen by the waiter or sees it asleep). The
+   consumers are the GS worker (the game thread waiting in put_frame, a sync or for ring room), **the GPU thread's
+   recording** (the GS worker waiting for the frame before to be recorded: 682 ms of each 2 s in the First District
+   with zstore, 937 in the pause menu) and the walker. Counted for the log: `qwake=1: a waiting producer signalled N
+   times by the GS worker (N ops sent none), N by the GPU thread's recording (N), N by the walker (N)`.
+   This one is not the game thread's time: it found its way in from the vblank hook's row, and what it takes off is
+   the GPU thread's (the limit) and the worker's.
+
+**Counts of work removed** (a 2 s window of the First District, from 0.5.0's counts above; the host's own counts on
+its route are under "Checked"):
+
+| | before | after | removed |
+| --- | --- | --- | --- |
+| the effect sends' words copied on the game thread | 20.1 MiB (3 x 6.9) | 6.9 MiB | 13.4 MiB in 19,900 memcpy calls |
+| the game thread's bytes into the GS worker's ring | 9.0 MiB | 2.1 MiB | 6.9 MiB (76 %) |
+| small loads compared whole | 358 (1.75 MiB against 1.75) | ~45 once the periods are at 64 | ~313 compares, 3.1 MiB read |
+| large uploads compared whole | 12.3 (3.1 MiB against 3.1) | ~1.5 | ~10.8 compares, 5.4 MiB read |
+| clock reads for the small loads' timer | 4,302 | 538 | 3,764 |
+| signals to a waiting producer | one for every op run while it waits (bounded by the waiter's wake and 4,000 polls: of the ~15,000 recording ops the GPU thread runs during the worker's 682 ms, and the ~1,300 GS ops during the game's 80 ms) | one a wait: ~45 + ~45 | the Vita's `qwake` line counts them |
+
+**Estimated ms a picture, and the basis** (the game thread, 44-48 pictures a window):
+
+| change | basis | ms a window | ms a picture |
+| --- | --- | --- | --- |
+| pppref | the profile: kh1_dma_ppp_submit's 0.87 % is the ring's copy and goes; half of kh1_ppp_batch_chain's 1.11 % is the scratch's copy: 1.4 % of the game thread's ~1,300 ms. By bytes: 6.9 MiB at the 206 MB/s the Vita's `vertex copy` line measures for a copy into memory not in the cache (the ring is 8 MiB round) is 33 ms, and the scratch's (L1 to L1) a few more | 18-40 | 0.4-0.9 |
+| ldback | the large uploads' own timer: 28 ms for 12.3 whole compares and 31.7 samples of 256 KiB is ~2 ms a whole compare (bytesame's ~125 MB/s of cold memory, as session 147 measured): 10.8 fewer is 22 ms. The small loads at the same rate: 313 x 4.9 KiB is 12 ms. That is with every period at 64; the runs under "Checked" removed 43-62 % of the whole compares, not 87 %, on routes that change rooms, so the lower end is half of it | 17-34 | 0.4-0.8 |
+| the timer and the prefetch | not estimated: 3,764 clock reads at a call each; the prefetch only if the A9 overlaps the misses | 0-10 | 0-0.2 |
+| **the game thread, together** | | 35-80 | **0.8-1.8** of 35.2 running |
+| qwake (the GPU thread and the worker, not the game thread) | not measured anywhere: the cost of a cross-core semaphore signal on the Vita is not in any log. 4,500-15,000 signals a window at 5-10 us would be 20-150 ms of the GPU thread | ? | 0.5-3 of the GPU thread's 33.9, to be measured |
+
+So the First District's game thread goes from 35.2 to ~33.4-34.4 ms of work a picture: about the 1.6 ms it was behind
+the GPU thread. On its own that moves no picture (the GPU thread is the limit); with the GPU thread's sessions it is
+the game thread's share of the first step, and qwake is on their side of it. The rest of the game thread's 26 ms of
+"rest" a picture is the game's code and the builders, and the rest of its walk the map's and renderer B's.
+
+**Checked.**
+- Unit tests (the kh1-host-tc container, x86 -m32): ppp_batch_test (both forms), ppp_scope_test, ppp_ref_test (a
+  queue that reads late: 162,000 sends, every batch's words as put when read), ppp_render_test (by reference, 3,500
+  sends, the same picture), ldback_test (12 checks: the period's doubling, the reset on a change, on another source
+  and on a volatile source, the 60 quiet frames), gsqueue_test (4 modes x 3 queues, and `w` = qwake 0), gsimage_test
+  (66), gsmem, gsregs, dmawalk, zstore.
+- Host, tt2_en.txt with `KH1_HOST_GOTO=3,0,0` (the First District, fought), 5,600 frames, the Vita's queues
+  (`GSQ=1 GPUQ=1 RECQ=1 VITALIKE=1`), the defaults against `PPPREF=0 LDBACK=0 QWAKE=0`: the 112 GS digests (state and
+  memory, every 50 frames) are the same, and the 53 picture hashes of the GXM mock (display and 3D target, every 100
+  frames from 3,000) are the same, all 53 distinct. A third run with `PPPREF=2 LDGEN=2 LDTRUST=2`: the same 112
+  digests; 6,305 batches hashed when put and again by the worker, 0 changed; 0 loads taken that differed.
+- The host's counts over that run, off -> on: effect batches by reference 0 -> 6,305 (89.0 MiB), 0 copied into the
+  ring because every segment was still named; small loads compared whole 26,657 -> 15,182 of 124,173 unchanged
+  (-43 %); large uploads compared whole 1,421 -> 651 (-54 %); 12,245 turns backed off; signals to a waiting producer
+  10,265 -> 3,808 by the GS worker and 40,611 -> 5,498 by the recording (-86 %; 1,259,279 ops sent none).
+- Vita3K (0.6.40, tt2_vita.txt, `frames=5600 renderer=native fps=1 wide=1 goto=3,0,0`), the defaults, `pppref=0
+  ldback=0 qwake=0`, and `pppref=2 ldgen=2 ldtrust=2`: each reaches `5600 frames: stop` with 0 bad DMA sends. Check
+  mode: 5,397 batches compared, 0 changed; 0 loads taken that differed. Counts over the run, off -> on: 5,386 batches
+  (214 MiB) by reference, 0 copied; small loads compared whole 17,361 -> 6,666 of ~104,000 (-62 %); signals by the
+  recording 10,180 -> 2,561.
+- **Not checked:** the picture in Vita3K. `shot=4400,200,6` wrote no PPMs there (other sessions' notes have them
+  blank in Vita3K anyway), and I took no window captures: that the picture is unchanged rests on the host's hashes
+  and digests and on the check modes. No speed was read anywhere: nothing ran on a Vita, and the milliseconds above
+  are estimates from 0.5.0's log and profile.
+
+**The Vita runs that would confirm it** (0.6.40 in this worktree's build/VPK; `tt_vita.txt`, `frames=7000
+renderer=native fps=1 wide=1`, read per stretch as "Traverse Town's waits" does: the First District 4,450-5,700, the
+busier view 6,560-6,950):
+1. The defaults against `pppref=0 ldback=0 qwake=0`, alternated, two runs each: pictures/s by stretch; the `split:`
+   line's rest and walks; `threads:` (game, gs worker, gpu run clocks); the `ldgen` and `large uploads` lines' ms
+   (61 and 28 in 0.5.0); the walk split's "KiB into the GS worker's ring" (9.0 MiB -> ~2.1); the `pppref` line (every
+   batch by reference, 0 copied) and the `ldback` line.
+2. `qwake=0` alone against the defaults, with `waitprof=1`: the `qwake` line's signals and ops that sent none; the GPU
+   thread's and the GS worker's run clocks and the worker's "the rest"; the pause menu (5,745-6,095), where the
+   worker waits 937 ms a window for the GPU thread, is where it should show most.
+3. One run with `pppref=2 ldgen=2 ldtrust=2`: `0 changed before the worker read them`, `check: 0 taken that
+   differed` in every window.
+4. `pppref=0` alone and `ldback=0` alone, one run each, to split run 1's difference.
+5. A route whose large uploads do change (the title's New Game pages, the Dive: `dive_en.txt`, `frames=7600`) with
+   the defaults against `ldback=0`: the same pictures/s or better, `0 sources found changed in place` as before; and
+   a fight (`tt2_vita.txt`, `goto=3,1,0 frames=6800`) for the `pppref` line under more effect sends (copied batches
+   should stay 0; if they do not, more segments).
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
