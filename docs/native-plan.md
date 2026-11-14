@@ -2421,6 +2421,187 @@ Until then the worker is the cheapest way to use the second core: it runs ~1.0-1
 The switch stays so each of the three can be re-measured as the work lands: `gsworker=0` (GPU thread), `gsworker=2`
 (game thread), `gsworker=1` (the worker, the default).
 
+### The GS ops shrunk (2026-11-13, `feat/gs-ops-shrink`, VPK 0.5.32, config.txt `cluthash=`, `clutlazy=`, `cpblk=`, `srchash=`, `kbpages=`; host `KH1_HOST_CLUTHASH`, `KH1_HOST_CLUTLAZY`, `KH1_HOST_CPBLK`, `KH1_HOST_SRCHASH`, `KH1_HOST_KBPAGES`)
+
+**The question.** The section above ends with what blocks retiring the GS worker: run on the game thread
+(`gsworker=2`) the GS ops must lose ~0.17 s a window to tie the worker in Traverse Town and ~0.6 s to reach 30/s. This
+section re-measures the ops on 0.5.0 and cuts five pieces of work that repeated every op or every frame. The host
+checks and a first Vita A/B follow; the final VPK's Vita runs and the `gsworker=2` run are still owed (the Vita
+wedged twice during this session).
+
+**The ops on 0.5.0** (the user's run of main, build/hw/main-0.5.0-tt in the main checkout: tt_vita, `frames=7000
+renderer=native fps=1 wide=1`, the 51 windows of frames 2,907-7,000, 22.0 pictures/s; `gs worker ops:` named with the
+0.5.0 ELF, whose log's code base is 0x1b000 above the link address; ms a 2 s window, the worker's thread):
+
+| op | ms | ops a window | what it is |
+|---|---|---|---|
+| `w_gpu_frame` | 472 | 81 | the frame op: 358 waiting for the GPU thread, 74 the frame copies, the rest the marks |
+| `w_block` | 358 | 5,913 | the GIF channel's blocks; by sender: renderer B's uploads (`func_0015ff78`) 116, the 2D GIF (`func_00237018`) 86, texanim's local copies (`func_001019c8`) 80, six smaller ones ~75 |
+| `w_ppp` | 145 | 66 | the particles' GIF blocks |
+| `w_load_big` | 109 | 52 | the large image loads (every one unchanged), ~2.1 ms each |
+| `w_native_dir` | 103 | 5,378 | native payloads handed to the recording, with their state and texture lookups |
+| `w_load_gen` | 77 | 1,810 | the small image loads kept by generation |
+| `w_qwords_ref` + `w_block_ref` + `w_bdraw` | 147 | 5,783 | DIRECT blocks and renderer B's draws by reference |
+| the rest | 45 | | `w_qwords`, `w_send`, `w_path1`, `w_qwords_p2ref`, `w_kick`, `w_path1n` |
+| **total** | **1,456** | | 1,098 without the wait; the thread's CPU time is 1,017 |
+
+Inside the ops (the watchdog's own counters, the same windows): texture lookups 131 ms (89 the cache's get: 42 the
+block signatures, 18 the decodes, 8 the stamp scan); CLUT loads 93 ms on pipes.c's side (12,085 loads, ~150 a frame;
+gsmem.c's side of a load, `kh1_gsmem_tex0` and `clut_kept`, is not in that number); 12,504 blocks stored from a
+source (83 ms): 9,566 for "uploads", 2,290 for signatures, 635 for rectangle reads; cpfast's local copies 92 ms for 33
+copies of ~5,900 pixels, **2.8 ms each** (Destiny Islands: 55 a window, 150 ms; cpfast had never run on the Vita).
+
+**A host profile of the GS side** (the ARM build under qemu-arm, `tools/vita/build.py --linux-arm`, `KH1_HOST_PCPROF`,
+with `KH1_HOST_GSWORKER=2` so the GS ops run on the profiled game thread and `KH1_HOST_GSQ_CHECK=250` so the recorder
+runs; Traverse Town's First District by `KH1_HOST_GOTO=3,0,0` with tt2_en.txt, frames 4,200-7,000; qemu's samples
+rank instructions, not the A9's cache misses). The GS side is 28 % of that thread's samples. Its largest cluster,
+~18 %, is the CLUT loads: `kh1_palcache_get` (the hash of 256 entries and the scan of the 256 palette slots),
+`clut_kept` (four swizzled addresses and the compare of up to 1 KiB of block words), `kh1_gsmem_tex0`'s 256-entry copy
+into the CLUT buffer, `kh1_gsmem_clut` and 1 KiB copies. Then the GIF path a vertex (`gs_strip`, `gif_qword`,
+`kh1_gs_packed`, `kh1_gsmem_draw`), `tex_scan` and `prim_state`. The report of blocks stored from a source now splits
+the "uploads" reason in three (over part of a block, in pieces, from kept blocks): on that route 548,772 of the
+559,000 were **uploads from kept blocks** storing the bound block under them only to compare it.
+
+**The five cuts** (all in gsmem.c, each on by default with a 0 that is the code as before):
+
+- **`cluthash`** (`clut_kept`). A CLUT load whose blocks are in GS memory was kept one palette an address and found
+  again by comparing the blocks' words. The fields' textures go through the same few slots with their palettes (A, B,
+  A at one CBP), so most loads found another palette's words: the entries were read through the address tables,
+  converted and hashed for the palette cache again. Now the key is the CLUT's address and format with its blocks'
+  content hashes (`blk_h0` / `blk_h1`: the block uploads leave them; a block stored otherwise is hashed once, as a
+  texture's signature does), 512 slots, a slot a palette with its entries and their conversion. pipes.c's table of
+  the palette slot each kept conversion was got for (`pal_ids`) is now by kept slot, not by the id's low 6 bits, so
+  two live palettes no longer take each other's place there (each time one did, `kh1_palcache_get` hashed and
+  scanned). The entries are a function of the blocks' words; the words are known by 64 bits of hash a block, as the
+  texture cache's signatures. `cluthash=2` is the check mode: a load found by its hashes also reads its entries as
+  before and compares them.
+- **`clutlazy`** (`clut_flush`). An 8-bit load from a kept slot copied its 256 entries into the CLUT buffer (512
+  16-bit stores), though with the slot's conversion kept nothing reads the buffer for most loads. The copy now waits
+  until something reads or partly writes the buffer: a texel's value, a conversion made from the buffer, a 4-bit
+  load, an 8-bit load of a 16-bit CLUT (it leaves the high halves), or the kept slot's entries about to be replaced;
+  a CT32 8-bit load writes all of the buffer, so it simply takes a waiting copy's place. `clutlazy=2` is the check
+  mode: a shadow buffer is written at every load as before and compared with the buffer at every read.
+- **`cpblk`** (`cp_blocks`). A local->local copy in one format whose rectangles are whole blocks (texanim's frames,
+  64 x 64 and 128 x 64 out of an atlas) is done a block at a time: a block's pixels lie in it the same way wherever
+  the block is, so the destination's 256 bytes are the source's. Each block is compared and copied when it differs,
+  and its page and block state left exactly as the pixels' stores leave them (the page touched; with a byte changed
+  the block's version and the page's stamp moved; the drawn bits cleared when a byte changed or a draw had marked the
+  page). cpfast's rules for the rest: no block in both rectangles, every waiting block copied in first. Formats whose
+  pixels own their words (CT32, Z32, the 16-bit ones, T8, T4); anything else, and anything not aligned, is cpfast's.
+- **`srchash`** (`sbm`). A block bound to its source (texsrc) had no content hash until something stored it, and
+  three readers stored it only to learn that hash. The hash a store finds is now kept by what the block's bytes are a
+  function of: the binding's source, size, sample and generation (the texture cache's source key), its PSM and row
+  length, and the block's place in the rectangle. The memo is by binding: an entry a key, found once a bind, with a
+  hash pair for each of the rectangle's blocks from a 48 K-pair pool that starts again when full. A block bound
+  again under the same key has its hash at once: a texture's signature reads it without storing the block, a CLUT
+  load hashes nothing, and an upload from kept blocks compares hashes and leaves the kept block waiting in its place
+  without decoding the source. The trust is texsrc's own (a source with the same address, size and sample holds the
+  same bytes). `srchash=2` is the check mode: every hash taken from the memo is compared with the block decoded from
+  its source and hashed. (0.5.31 had the memo as one table with a probe a bound block. Traverse Town binds ~100,000
+  blocks a window, and on the Vita the probes took the bindings from 59 to 114 ms a window, most of what the cut
+  saved; 0.5.32 is the form above.)
+- **`kbpages`** (`kb_apply`). An unchanged upload matched by its generation whose pages were stored to since (a CLUT
+  uploaded beside the texture each frame) went through every kept block of its rectangle to find all but a few
+  unchanged. `kh1_gsmem_image_same` already knows which pages were stored to; the blocks in the others are passed
+  over (they are as the last upload left them, and their pages' drawn bits are cleared by the caller as before).
+
+The report lines: the watchdog's `cluthash=`, `clutlazy=`, `srchash=`, `kbpages=` lines and `cpblk=N: C by whole blocks`
+at the end of the `lzcopy=` line (the host prints the same at the end of a run); `blocks stored from a source, by
+reader:` has the three new reasons.
+
+**Checked on the host**:
+- tests/host/gsimage_test.c, a new block for cpblk: 600 random local copies in CT32, T8, T4 and CT16 over four filled
+  regions (the same region or another, overlapping or not, 1 in 8 not block-aligned), with texture stamps, versions
+  and signatures asked between them: with cpblk 0 and 1 every one of the 16,384 blocks holds the same bytes and every
+  stamp, version and signature asked is the same; 464 of the 600 went by whole blocks. (Two things about that file
+  found on the way: the cpfast block before it asks its stamps with TEX0's high word 7, a height of 2^12, for which
+  `kh1_gsmem_tex_stamp` and `_ver` return 0, so its "same stamps and versions" check compares nothing - left as it is,
+  the new block asks 256 x 128 and 64 x 64 textures; and a reset keeps the stamp and version counters going while the
+  fills' uploads are stored on the first pass, kept on the second and copied from kept blocks from the third on, so
+  two passes come first and the stamps are taken relative to the first region's.) gsimage_test and gsfast_test pass
+  with all five on (their texsrc, kblazy, lzcopy and clutsrc cases run with the new defaults). tests/port_selftest.sh
+  does not link gsimage_test on main (`kh1_clocksmp` and `kh1_dma_cur_kind` are undefined there): run here with a
+  two-line stub, not fixed in this change.
+- The ARM build under qemu-arm in the Vita's order (`KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1
+  KH1_HOST_VU1=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2 KH1_HOST_GSQ_CHECK=250 KH1_HOST_GSWORKER=2`),
+  build/mc0's save, tt2_en.txt with `KH1_HOST_GOTO=3,0,0` (the title, the load, Traverse Town's First District from
+  frame 2,838) to frame 7,000, all five on against all five 0: **28 of 28 GS digests (state and memory) identical**,
+  and identical to the build before the change. The counts of that run: 3,606,724 CLUT loads by their blocks'
+  hashes, 3,504,683 found kept (97 %), 216 blocks hashed for them; 1,026,891 8-bit loads left their buffer copy
+  waiting, 573,417 copies made for a reader; 4,064,793 bound blocks took their hash from the memo (8,178,465 had
+  none: blocks nothing ever stored), 625,020 not stored under an upload from kept blocks, the memo never full;
+  706,208 kept blocks passed over by kbpages (0.5.31's run); blocks stored from a source 942 K -> 174 K (for uploads
+  from kept blocks 542,796 -> 736, for signatures 208,894 -> 10,098, for rectangle reads 180,320 -> 153,104).
+- The check modes on the same route (`KH1_HOST_CLUTHASH=2 KH1_HOST_SRCHASH=2 KH1_HOST_CLUTLAZY=2`): **0 of 3,504,683**
+  CLUT loads found by their hashes had other entries than the blocks give; **0 of 4,064,793** hashes taken from the
+  memo differed from the block decoded from its source and hashed; **0** reads of the CLUT buffer found it other than
+  the shadow written at every load; the 28 digests again identical.
+- Every texture a lookup hands the GPU compared with GS memory's own decode of the same TEX0 (`KH1_HOST_TEXCHECK=1`,
+  the same route; cluthash, cpblk, srchash and kbpages on, 0.5.31's code): **2,410,502 textures (1.70 G texels), 0
+  differ**, the 28 digests identical.
+- qemu's profile cannot size the change: the same frames gave 210 K to 370 K samples from run to run with the VM
+  shared by five sessions, and the route has no local copy at all (only di_start past frame 28,123 has, as the cpfast
+  section says). It names what moved (`clut_kept`, `kh1_palcache_get`, the stores from a source down; the bindings
+  up by the memo's lookup); the Vita runs below size it.
+- Picture hashes (the x86 gxmcheck binary, `KH1_HOST_GXM_HASH=1`): **not run** (its build and a Traverse Town run take
+  hours under qemu-i386 with the VM shared by five sessions). What stands in for it: the digests cover every byte of
+  GS memory and the register file; the textures and palettes the recorder is handed come from that state through the
+  texture and palette caches, whose new hit paths the three check modes compare entry by entry.
+
+**Vita A/B** (VPK 0.5.31: cluthash, cpblk, srchash in its first form and kbpages, no clutlazy; `hw_run.sh`, tt_vita,
+`frames=7000 renderer=native fps=1 wide=1`, on against `cluthash=0 cpblk=0 srchash=0 kbpages=0`, one run each, both to
+their `frames=` with 0 bad DMA sends; the windows of frames 2,910-7,000, ms a 2 s window; `gs worker ops:` named with
+the 0.5.31 ELF):
+
+| | off | on |
+|---|---|---|
+| pictures/s | 22.00 | 22.35 |
+| game thread / **GS worker** / GPU thread (the `threads:` line) | 1,308 / **1,027** / 1,363 | 1,322 / **901** / 1,380 |
+| the GS ops' run time; of it waiting for the GPU thread; **without the wait** | 1,428; 361; **1,067** | 1,393; 474; **918** |
+| the game waiting for the worker | 546 | 521 |
+| `w_gpu_frame` (of it the wait, the frame copies) | 433 (361, 84) | 566 (474, 88) |
+| `w_block` | 354 | 231 |
+| `w_ppp` | 144 | 147 |
+| `w_native_dir` | 114 | 104 |
+| `w_load_big` | 112 | 85 |
+| `w_load_gen` | 74 | 30 |
+| `w_block_ref` | 59 | 104 |
+| `w_qwords_ref` | 56 | 40 |
+| `w_bdraw` | 35 | 33 |
+| the rest (`w_qwords`, `w_path1`, `w_send`, `w_qwords_p2ref`, `w_kick`, `w_path1n`) | 48 | 53 |
+
+Inside the ops, off -> on: the local copies 103 -> 2 ms (all 33 a window by whole blocks); blocks stored from a
+source 12,358 (83 ms) -> 815 (7 ms), for uploads from kept blocks 9,457 -> 381 and for signatures 2,321 -> 93; the
+CLUT loads on pipes.c's side 91 -> 65 ms (10,529 of 10,768 loads found kept by their hashes; palettes looked up in the
+palette cache 4,548 -> 3,047, of which ~2,700 either way have no kept conversion to be found by);
+texture lookups 132 -> 117 ms (the block signatures 42 -> 25); 11,008 kept blocks a window passed over by kbpages.
+Against that, **the bindings went from 59 to 114 ms** (`w_block_ref` 59 -> 104): 0.5.31's memo was probed once a
+bound block, ~100,000 a window. 0.5.32 has it by binding (one lookup a bind, the hashes read in a row); that form is
+checked on the host and **not yet run on the Vita**.
+
+**What it shows.** The worker's thread does 126 ms a window less (1,027 -> 901) and its ops without the wait 149 ms
+less (1,067 -> 918). With the worker the picture rate does not move beyond a run's noise (22.0 -> 22.35): Traverse
+Town's limit there is the GPU thread, and what the worker saves it spends waiting for it (361 -> 474 ms). One thing
+moved onto that thread: blocks left waiting in their source at the frame copy are decoded by the copy's readers when
+read, 1,024 -> 2,676 a window (the frame copies' notes 1,188 -> 2,846); its busy time read 1,363 -> 1,380, inside a
+run's noise, to be watched in the 0.5.32 runs. For the inline path the stage-7 arithmetic asked ~170 ms a window off
+the ops to tie: 0.5.31 gives 149, and 0.5.32 should give the bindings' ~55 back and clutlazy's part on top. That is
+an estimate from one pair of runs on the worker, not a `gsworker=2` measurement.
+
+**Not measured, and why.** The Vita wedged at the first disc read twice during this session (13:16: another session's
+run stopped at `PlatCdRead lsn 68448, 26 sectors, frame 1` and timed out, then came back about 13:34; again from
+15:31, two runs in a row past their boot until timeout). The 0.5.31 pair above ran in the window between; this
+session's 0.5.32 queue never got the lock (it is not first come first served: one session's batch held it for five
+runs) and was taken out both times, so none of its runs touched the Vita. Still owed, each `hw_run.sh` with
+`renderer=native fps=1 wide=1`, off = `cluthash=0 clutlazy=0 cpblk=0 srchash=0 kbpages=0`, VPK 0.5.32 from build/VPK of
+this worktree:
+1. tt_vita `frames=7000` off, then on: the table above again (the bindings' ms in the `texsrc=` line should be back
+   near 59, `w_block_ref` with it).
+2. The same two with `gsworker=2`: the inline path's pictures/s against the worker's ~22, which is the number this
+   work is for.
+3. `distart=1 frames=12000` on and off: cpblk's copies are 55 a window there (150 ms in the 0.5.0 log).
+`gsworker` stays 1 by default; nothing here measures a reason to change it yet.
+
 ### Stage 1 again: fewer, bigger draws (2026-11-12, `feat/stage1-batch`, VPK 0.4.10, config.txt `xjoin=`, `drawstat=`, host `KH1_HOST_XJOIN`, `KH1_HOST_DRAWSTAT`)
 
 **Why.** The user's 0.4.0 Vita run in Destiny Islands (`build/hw/user-run-0.4.0/kh1.log`, the window ending at frame

@@ -387,6 +387,22 @@
  *                             (texsrc=1) every slot scanned for the source's entry (as before); 1, the default: a
  *                             texture that is exactly one live binding is looked up by its source key after the hint,
  *                             by an index of the keys (texcache.c), no scan
+ *       srchash=0             2026-11-13 (gs-ops): a block bound to its source (texsrc) is stored from it whenever its
+ *                             content hash is wanted (as before); 1, the default: the hash kept by the source's key,
+ *                             so an upload from kept blocks over it, a signature and a CLUT load do not decode it
+ *                             (gsmem.c sbm); 2: check mode
+ *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
+ *                             stored to since goes through every kept block of its rectangle (as before); 1, the
+ *                             default: only the blocks in those pages (gsmem.c kb_apply)
+ *       clutlazy=0            2026-11-13 (gs-ops): an 8-bit CLUT load copies its 256 entries into the CLUT buffer at
+ *                             once (as before); 1, the default: the copy waits until something reads the buffer
+ *                             (gsmem.c clut_flush); 2: check mode
+ *       cpblk=0               2026-11-13 (gs-ops): a local->local copy of whole blocks in one format through cpfast's
+ *                             address tables, a pixel at a time (as before); 1, the default: a block at a time
+ *                             (gsmem.c cp_blocks)
+ *       cluthash=0            2026-11-13 (gs-ops): a CLUT load whose blocks are in GS memory kept one palette an
+ *                             address and found by comparing the blocks' words (as before); 1, the default: kept by
+ *                             the blocks' content hashes, a slot a palette (gsmem.c clut_kept); 2: check mode
  *       clutkept=64           2026-11-12: 64 kept CLUTs, direct-mapped (as before); 512, the default: the source-keyed
  *                             palettes of renderer B (clutsrc) found again instead of overwritten (gsmem.c clut_kept)
  *       tgtclamp=0            2026-11-12: a texture over a render target's base checked for uploads over all of its
@@ -2208,11 +2224,13 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_pipes_texcheck, kh1_pipes_tc_n - cn0, kh1_pipes_tc_bad - cb0);
                         { /* stage 7: local copies with only their own waiting blocks copied in (gsmem.c, lzcopy=) */
                             static u32 lzc0;
-                            static u32 cpn0, cpp0, cpf0, cpu0;
+                            static u32 cpn0, cpp0, cpf0, cpu0, cpb0;
                             vlog("kh1-vita: lzcopy=%d: %u local copies with only their own blocks copied in; cpfast=%d: %u local "
-                                 "copies (%u K pixels), %u by their address tables, %u ms\n", kh1_gsmem_lzcopy,
+                                 "copies (%u K pixels), %u by their address tables, %u ms; cpblk=%d: %u by whole blocks\n", kh1_gsmem_lzcopy,
                                  kh1_gsmem_lzcopy_n - lzc0, kh1_gsmem_cpfast, kh1_gsmem_cp_n - cpn0,
-                                 (kh1_gsmem_cp_px - cpp0) >> 10, kh1_gsmem_cp_fast - cpf0, (kh1_gsmem_cp_us - cpu0) / 1000);
+                                 (kh1_gsmem_cp_px - cpp0) >> 10, kh1_gsmem_cp_fast - cpf0, (kh1_gsmem_cp_us - cpu0) / 1000,
+                                 kh1_gsmem_cpblk, kh1_gsmem_cp_blk - cpb0);
+                            cpb0 = kh1_gsmem_cp_blk;
                             lzc0 = kh1_gsmem_lzcopy_n;
                             cpn0 = kh1_gsmem_cp_n;
                             cpp0 = kh1_gsmem_cp_px;
@@ -2277,7 +2295,7 @@ static int watchdog(SceSize args, void *argp) {
                         { /* stage 4 finish: blocks stored from a source by the reader that wanted them (gsmem.h) */
                             static const char *const wn[] = KH1_SBW_NAMES;
                             static u32 w0[KH1_SBW_KINDS];
-                            char wb[400];
+                            char wb[640];
                             int o = 0, j;
                             for (j = 0; j < KH1_SBW_KINDS; j++) {
                                 o += snprintf(wb + o, sizeof wb - o, " %s %u", wn[j], kh1_gsmem_sb_why[j] - w0[j]);
@@ -2305,6 +2323,52 @@ static int watchdog(SceSize args, void *argp) {
                                     vlog("kh1-vita: texmulti=%d: %u texture lookups by a key over several bindings\n",
                                          kh1_gsmem_texmulti, kh1_gsmem_src_multi - m0);
                                     m0 = kh1_gsmem_src_multi;
+                                }
+                                {
+                                    static u32 h0, h1, h2, h3;
+                                    extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid;
+                                    static u32 g0, g1;
+                                    vlog("kh1-vita: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, "
+                                         "%u blocks hashed for them; check: %u differ; %u palettes looked up in the palette "
+                                         "cache (%u with no kept conversion)\n", kh1_gsmem_cluthash,
+                                         kh1_gsmem_cluthash_n - h0, kh1_gsmem_cluthash_same - h1,
+                                         kh1_gsmem_cluthash_blk - h2, kh1_gsmem_cluthash_bad - h3, kh1_pipes_pal_gets - g0,
+                                         kh1_pipes_pal_noid - g1);
+                                    g0 = kh1_pipes_pal_gets;
+                                    g1 = kh1_pipes_pal_noid;
+                                    h0 = kh1_gsmem_cluthash_n;
+                                    h1 = kh1_gsmem_cluthash_same;
+                                    h2 = kh1_gsmem_cluthash_blk;
+                                    h3 = kh1_gsmem_cluthash_bad;
+                                }
+                                {
+                                    static u32 z0, z1, z2;
+                                    vlog("kh1-vita: clutlazy=%d: %u 8-bit loads left their buffer copy waiting, %u copies made "
+                                         "for a reader; check: %u differ\n", kh1_gsmem_clutlazy, kh1_gsmem_clutlazy_n - z0,
+                                         kh1_gsmem_clutlazy_done - z1, kh1_gsmem_clutlazy_bad - z2);
+                                    z0 = kh1_gsmem_clutlazy_n;
+                                    z1 = kh1_gsmem_clutlazy_done;
+                                    z2 = kh1_gsmem_clutlazy_bad;
+                                }
+                                {
+                                    static u32 k0;
+                                    vlog("kh1-vita: kbpages=%d: %u kept blocks passed over in pages not stored to since\n",
+                                         kh1_gsmem_kbpages, kh1_gsmem_kbpages_left - k0);
+                                    k0 = kh1_gsmem_kbpages_left;
+                                }
+                                {
+                                    static u32 s0, s1, s2, s3, s4;
+                                    vlog("kh1-vita: srchash=%d: %u bound blocks took their hash from the memo, %u had none; "
+                                         "%u not stored under an upload from kept blocks; check: %u differ; the memo "
+                                         "started again %u times\n",
+                                         kh1_gsmem_srchash, kh1_gsmem_srchash_hits - s0, kh1_gsmem_srchash_miss - s1,
+                                         kh1_gsmem_srchash_skip - s2, kh1_gsmem_srchash_bad - s3,
+                                         kh1_gsmem_srchash_resets - s4);
+                                    s4 = kh1_gsmem_srchash_resets;
+                                    s0 = kh1_gsmem_srchash_hits;
+                                    s1 = kh1_gsmem_srchash_miss;
+                                    s2 = kh1_gsmem_srchash_skip;
+                                    s3 = kh1_gsmem_srchash_bad;
                                 }
                                 q0 = kh1_gsmem_clutsrc_n;
                                 q1 = kh1_gsmem_clutsrc_same;
@@ -2968,6 +3032,10 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
+    else if (strcmp(line, "srchash") == 0) kh1_gsmem_srchash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
+    else if (strcmp(line, "kbpages") == 0) kh1_gsmem_kbpages = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c kb_apply) */
+    else if (strcmp(line, "clutlazy") == 0) kh1_gsmem_clutlazy = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
+    else if (strcmp(line, "cluthash") == 0) kh1_gsmem_cluthash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
     else if (strcmp(line, "clutkept") == 0) kh1_gsmem_clutkept = atoi(v) == 64 ? 64 : 512; /* 2026-11-12 (gsmem.c) */
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
@@ -3169,6 +3237,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "lzcopy") == 0) kh1_gsmem_lzcopy = atoi(v); /* stage 7 (gsmem.c) */
     else if (strcmp(line, "cpfast") == 0) kh1_gsmem_cpfast = atoi(v); /* gs-native (gsmem.c) */
+    else if (strcmp(line, "cpblk") == 0) kh1_gsmem_cpblk = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c cp_blocks) */
     else if (strcmp(line, "kblazy") == 0) kh1_gsmem_kblazy = atoi(v);
     else if (strcmp(line, "texsrc") == 0) kh1_gsmem_texsrc = atoi(v); /* 2026-11-10: stage 4 (gsmem.c) */
     else if (strcmp(line, "snapsrc") == 0) kh1_gsmem_snapsrc = atoi(v); /* stage 4 part 2 (gsmem.c) */
@@ -3369,6 +3438,11 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: texslots=%u texindex=%d texkey=%d (defaults 256/1/1; texture byte budget unchanged)\n",
          kh1_texcache_capacity,kh1_texcache_indexed,kh1_texcache_srckey);
     vlog("kh1-vita: clutkept=%d (kept CLUTs, default 512)\n", kh1_gsmem_clutkept);
+    vlog("kh1-vita: cluthash=%d (CLUT loads kept by their blocks' hashes, default 1)\n", kh1_gsmem_cluthash);
+    vlog("kh1-vita: srchash=%d (source-bound blocks' hashes kept by their source key, default 1)\n", kh1_gsmem_srchash);
+    vlog("kh1-vita: kbpages=%d (an unchanged upload's kept blocks only in the pages stored to since, default 1)\n", kh1_gsmem_kbpages);
+    vlog("kh1-vita: clutlazy=%d (an 8-bit CLUT load's buffer copy waits for a reader, default 1)\n", kh1_gsmem_clutlazy);
+    vlog("kh1-vita: cpblk=%d (local copies of whole blocks a block at a time, default 1)\n", kh1_gsmem_cpblk);
     vlog("kh1-vita: tgtclamp=%d (a target's texture checked over the target's columns, default 1)\n", kh1_cmd_tgtclamp);
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes);
