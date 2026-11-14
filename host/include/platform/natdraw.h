@@ -176,6 +176,12 @@ const s32 *kh1_natvb_x13(const KH1NatVb *e);
 int kh1_natvb_still(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags);
 int kh1_natvb_still_key(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags);
 int kh1_natvb_still_words(const KH1NatVb *e, const u32 *src);
+u32 kh1_natvb_tpl_plan(const KH1NatVb *e, s16 *plan, s32 *last, u32 *gen); /* 2026-11-13 (natonetpl, natdraw.c) */
+u32 kh1_natvb_tpl_img(const KH1NatVb *e, u32 (*ob)[4]);
+void kh1_natvb_tpl_seq(KH1NatVb *e, u32 seq);
+/* 2026-11-13 (rbtime): why kh1_natvb_still_key says no: 0 it does not; 1 the cache was reset, 2 the entry freed, 3 dropped
+ * from the lookup, 4 another source address, 5 length, 6 program, 7 colour, 8 F, 9 flags */
+int kh1_natvb_still_why(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags);
 u32 kh1_natvb_qw(const KH1NatVb *e);
 /* 2026-11-07 (docs/native-plan.md "P13's skinned runs on the GPU", config natvb13=2 / 3): GPU-skinned P13 entries.  A
  * P13 run whose vertices have at most 4 bones keeps, for each strip vertex, every bone's pre-weighted position (w its

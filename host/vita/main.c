@@ -221,6 +221,16 @@
  *                             docs/native-plan.md "Stage 6, next: renderer B's kept chains pinned"); 2: the check mode,
  *                             hashed anyway, the log's natonepin= line counting the left-out hashes that differed
  *       natonehash=N          natonepin's N (default 8; 1 = every time)
+ *       natonekey=0           natone keeps one chain an address (as before 2026-11-13); 1, the default: by its address,
+ *                             length, program and key in sets of four (docs/native-plan.md "Renderer B's mesh
+ *                             hand-over"), so a mesh sent with two programs or keys keeps both
+ *       natonetpl=0           natone writes a kept chain's payloads from its entries, a packet at a time (as before
+ *                             2026-11-13); 1, the default: from a template kept with the chain while its tags and
+ *                             entries are the same, and before the walk's shape test on the frames natonepin leaves
+ *                             the hash out; 2: the check mode (the old key test and the shape tested anyway, the log's
+ *                             natonetpl= line counting the differences; run it with natone=2 to compare the payloads)
+ *       rbtime=1              (off by default) every renderer B mesh send timed by part and the chains sent packet by
+ *                             packet counted by why: the log's two rbtime lines
  *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
  *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
@@ -298,6 +308,8 @@
  *                             1, the default)
  *       neon=MASK             stage 9's port override table (host/ovr/overrides.tsv): the game functions run as hand-written
  *                             NEON where their bit is set (every bit, the default); 0 runs the game's matching C for all
+ *       fnprof=1              (opt-in, a KH1_FNPROF=1 build) the game thread's functions sampled, `kh1-fnprof:` lines at
+ *                             the stop (fnprofstart= / fnprofend= the frames; tools/vita/fnprof.py)
  *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
  *       natvbhome=0           every natvb entry's matrices at u_m[0], so cached runs never join (1, the default: each
  *                             new entry's after the last one's, natdraw.c)
@@ -680,8 +692,10 @@ extern u32 kh1_pipes_frame_arg, kh1_pipes_job_arg;
 extern int kh1_pipes_snap;
 extern void (*kh1_pipes_gpu_wait)(void);
 extern void (*kh1_pipes_gpu_put)(KH1GsqFn fn, const u32 *args, u32 nargs);
+static u32 wp_fput, wp_fsub; /* waitprof: the frame ops put (the game's) and submitted (the GPU thread's) */
 static void vita_frame(const KH1CmdRec *r) {
     SceUInt64 t0 = sceKernelGetProcessTimeWide(), t1;
+    u32 wn = ++wp_fsub | (kh1_pipes_job_arg ? 1u << 31 : 0);
     kh1_vita_gxm_frame(r);
     /* only a whole picture is shown: the display target as the frame copy left it (the software
      * present's rule); between copies the game may be part-way through the next one */
@@ -693,6 +707,11 @@ static void vita_frame(const KH1CmdRec *r) {
     kh1_vita_draw();
     us_frame += (u32)(t1 - t0);
     us_draw += (u32)(sceKernelGetProcessTimeWide() - t1);
+    if (kh1_wp_on) {
+        extern volatile u32 kh1_vita_shown;
+        kh1_wp_mark(-1, KH1_WP_M_SUBMIT, (u32)t0, (u32)t1, wn);
+        kh1_wp_mark(-1, KH1_WP_M_PRESENT, (u32)t1, vita_us(), kh1_vita_shown);
+    }
 }
 
 static void gpu_frame(int copied) {
@@ -705,13 +724,24 @@ static void gpu_frame(int copied) {
  * worker's (gxm.c, vita2d).  Session 145: the vblank waits for the frame op before the last one, not the last:
  * the Dive draws every other frame, and waiting for the last op at the empty frame after a drawn one made the
  * game wait for the worker's whole frame, so the game's next frame and the worker never overlapped */
-static void w_gpu_frame(const u32 *a, const u32 *d, u32 n) { gpu_frame((int)a[0]); }
+static void w_gpu_frame(const u32 *a, const u32 *d, u32 n) {
+    static u32 run;
+    u32 t0 = kh1_wp_on ? vita_us() : 0;
+    run++;
+    gpu_frame((int)a[0]);
+    if (kh1_wp_on) kh1_wp_mark(-1, KH1_WP_M_WFRAME, t0, vita_us(), run | (a[0] ? 1u << 31 : 0));
+}
 static u32 frame_end[2]; /* the queue's position after the last frame's op [0] and the one before [1] */
 /* the frame's op put on the GS queue, whose producer that is (the game thread, or the walker with dmaasync) */
 static void put_frame(void) {
     u32 copied = (u32)kh1_vita_frame_copied();
     kh1_gsq_wait(frame_end[1]);
     kh1_gsq_put(w_gpu_frame, &copied, 1, 0, 0);
+    wp_fput++;
+    if (kh1_wp_on) {
+        u32 t = vita_us();
+        kh1_wp_mark(-1, KH1_WP_M_FPUT, t, t, wp_fput | (copied ? 1u << 31 : 0));
+    }
     frame_end[1] = frame_end[0];
     frame_end[0] = kh1_gsq_pos();
     kh1_gsq_flush();
@@ -749,6 +779,7 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
     if (!store_split || !kh1_gsq_on || kh1_gsq_pos() != store_pos) {
         if (kh1_gsq_on) {
             kh1_gsq_put(w_gpu_frame, &zero, 1, 0, 0); /* the frame so far, shown by no picture */
+            wp_fput++;
             kh1_gsq_sync();
             store_pos = kh1_gsq_pos();
         } else {
@@ -855,6 +886,52 @@ static void padlog(void) {
     }
 }
 
+/* 2026-11-13 (docs/native-plan.md "Traverse Town's waits"): config.txt's waitprof=1, the threads' waits a window
+ * (gsqueue.h kh1_wp_*; off by default), and wptl=F1,F2,...: with it, the timeline captured from each of those frames
+ * (up to 8; 4,096 events or 2.5 s each), printed as `wptl` lines over the next windows (tools/vita/waitprof.py) */
+typedef char wp_ids_check[KH1_WP_VGL == 11 && KH1_WP_SWAP == 12 ? 1 : -1]; /* vgl_ui.c names them by number */
+static unsigned long wptl_at[8];
+static u32 wptl_n, wptl_i;
+static void waitprof_lines(void) {
+    static const char *const tn[KH1_WP_THREADS] = { "game", "gs worker", "gpu", "other" };
+    static u32 dump_i;
+    char line[900];
+    int t, r, len;
+    for (t = 0; t < KH1_WP_THREADS; t++) {
+        u32 us[KH1_WP_REASONS], as[KH1_WP_REASONS], n[KH1_WP_REASONS], all = 0;
+        kh1_wp_take(t, us, as, n);
+        len = snprintf(line, sizeof line, "kh1-vita: waitprof %s:", tn[t]);
+        for (r = 0; r < KH1_WP_REASONS; r++)
+            if (n[r] && len < (int)sizeof line - 100) {
+                len += snprintf(line + len, sizeof line - len, " %s %u ms (%u asleep, %u);", kh1_wp_names[r], us[r] / 1000,
+                                as[r] / 1000, n[r]);
+                all += as[r];
+            }
+        vlog("%s asleep in all %u ms\n", line, all / 1000);
+    }
+    for (r = KH1_WP_GSQ; r <= KH1_WP_RECQ; r++) {
+        u32 site[8], us[8], n[8];
+        int k = kh1_wp_sites_take(r, site, us, n, 8), i;
+        len = snprintf(line, sizeof line, "kh1-vita: waitprof callers of the %s's waits (1: a put, the ring full):", kh1_wp_names[r]);
+        for (i = 0; i < k; i++) len += snprintf(line + len, sizeof line - len, " %08x %u ms (%u);", site[i], us[i] / 1000, n[i]);
+        vlog("%s\n", line);
+    }
+    kh1_wp_tl_stop_after(2500000);
+    if (kh1_wp_tl_state() == 2) { /* a capture: 600 events a window (the log's ring is 256 KiB) */
+        u32 t0, dur, th, kind, arg, n = kh1_wp_tl_get(~0u, &t0, &dur, &th, &kind, &arg), i;
+        if (!dump_i) vlog("kh1-vita: wptl begin %u events (us from the capture's start, thread, kind, us, arg)\n", n);
+        for (i = 0; i < 600 && dump_i < n; i++, dump_i++) {
+            kh1_wp_tl_get(dump_i, &t0, &dur, &th, &kind, &arg);
+            vlog("kh1-vita: wptl %u %u %u %u %x\n", t0, th, kind, dur, arg);
+        }
+        if (dump_i >= n) {
+            vlog("kh1-vita: wptl end\n");
+            dump_i = 0;
+            kh1_wp_tl_done();
+        }
+    }
+}
+
 /* one frame: the game's vblank handler, paced by the Vita's own vblank */
 void kh1_host_vblank(void) {
     static int in_vblank;
@@ -864,6 +941,14 @@ void kh1_host_vblank(void) {
     frames++;
     kh1_vita_game_frame = (u32)frames;
     kh1_profile_cpu_tick(0);
+    if (kh1_wp_on) {
+        u32 t = vita_us();
+        if (wptl_i < wptl_n && frames >= wptl_at[wptl_i] && !kh1_wp_tl_state()) {
+            kh1_wp_tl_start();
+            wptl_i++;
+        }
+        kh1_wp_mark(KH1_WP_GAME, KH1_WP_M_VBL, t, t, (u32)frames);
+    }
     if (frames % 60 == 0) vlog("kh1-vita: frame %lu, %u disc reads\n", frames, kh1_host_cd_reads);
     if (padlog_lo && frames >= padlog_lo && frames <= padlog_hi && (frames & 15) == 0) padlog();
     kh1_counts_sample();
@@ -903,6 +988,8 @@ void kh1_host_vblank(void) {
             vcount = vc - CATCH_UP;
         woke = sceKernelGetProcessTimeWide();
         kh1_vita_us_wait += (u32)(woke - t0);
+        if (kh1_wp_on && (u32)(woke - t0) > 100) /* (a frame that goes on at once: no wait) */
+            kh1_wp_wait(KH1_WP_GAME, KH1_WP_VBLANK, 0, (u32)t0, (u32)woke, (u32)(woke - t0));
     }
     in_vblank = 0;
     if (hold_n && hold_i < hold_n && frames >= hold_at[hold_i]) { /* 0.0.972 (config hold=): a still picture to capture */
@@ -912,6 +999,7 @@ void kh1_host_vblank(void) {
         sceKernelDelayThread(8 * 1000 * 1000);
     }
     if (max_frames && frames >= max_frames) {
+        { extern void kh1_fnprof_dump(void); kh1_fnprof_dump(); } /* stage 9: the opt-in function profile */
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
         kh1_vita_quit(0);
@@ -1562,6 +1650,43 @@ static int watchdog(SceSize args, void *argp) {
                                  (kh1_vu1_bd_us[0] - u0[0]) / 1000, (kh1_vu1_bd_us[1] - u0[1]) / 1000,
                                  (kh1_vu1_bd_us[2] - u0[2]) / 1000);
                             memcpy(u0, kh1_vu1_bd_us, sizeof u0);
+                        }
+                        { /* 2026-11-13 (rb-handover: natonekey, natonetpl; vu1.c bd_tpl_make) */
+                            static u32 t0[6];
+                            vlog("kh1-vita: natonekey=%d natonetpl=%d: %u chains from their template (%u of them before the "
+                                 "shape test), %u templates made, %u dropped (a tag or an entry changed), %u arena resets; "
+                                 "check mode: %u differed\n", kh1_vu1_bd_keyed, kh1_vu1_bd_tpl, kh1_vu1_bd_tpl_n[0] - t0[0],
+                                 kh1_vu1_bd_tpl_n[1] - t0[1], kh1_vu1_bd_tpl_n[2] - t0[2], kh1_vu1_bd_tpl_n[3] - t0[3],
+                                 kh1_vu1_bd_tpl_n[4] - t0[4], kh1_vu1_bd_tpl_n[5] - t0[5]);
+                            memcpy(t0, kh1_vu1_bd_tpl_n, sizeof t0);
+                        }
+                        if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */
+                            static u32 u0[KH1_RB_T], n0[KH1_RB_N];
+                            u32 u[KH1_RB_T], n[KH1_RB_N], i;
+                            for (i = 0; i < KH1_RB_T; i++) u[i] = kh1_rb_us[i] - u0[i];
+                            for (i = 0; i < KH1_RB_N; i++) n[i] = kh1_rb_n[i] - n0[i];
+                            memcpy(u0, kh1_rb_us, sizeof u0);
+                            memcpy(n0, kh1_rb_n, sizeof n0);
+                            vlog("kh1-vita: rbtime (us, every mesh send): all %u, tags %u, shape %u; as one: gate %u, keys %u, hash "
+                                 "%u, runs %u, hand-off %u (summaries %u); refused tries %u; per packet by why (none kept / key / "
+                                 "state / hash / gate / off): %u / %u / %u / %u / %u / %u; the send's end %u; from templates: %u image qwords, %u "
+                                 "matrices; rbtime=2: images %u, matrices %u\n",
+                                 u[KH1_RB_WALK], u[KH1_RB_TAGS], u[KH1_RB_SHAPE], u[KH1_RB_GATE], u[KH1_RB_KEY], u[KH1_RB_HASH],
+                                 u[KH1_RB_RUNS], u[KH1_RB_HAND], u[KH1_RB_SUM], u[KH1_RB_FAIL], u[KH1_RB_PK], u[KH1_RB_PK + 1],
+                                 u[KH1_RB_PK + 2], u[KH1_RB_PK + 3], u[KH1_RB_PK + 4], u[KH1_RB_PK + 5], u[KH1_RB_END], n[KH1_RB_QW],
+                                 n[KH1_RB_QW + 1], u[KH1_RB_IMG], u[KH1_RB_MAT]);
+                            vlog("kh1-vita: rbtime per packet: chains %u / %u / %u / %u / %u / %u, packets %u / %u / %u / %u / %u / "
+                                 "%u; none kept: slot empty %u, another chain's %u, another length %u; key: offset %u, reset %u, "
+                                 "freed %u, unmapped %u, source %u, length %u, program %u, colour %u, F %u, flags %u; state: no "
+                                 "program at its entry %u, another program %u; the pass: not recorded %u, a run not a hit %u, kept "
+                                 "as it was %u, kept anew over nothing %u / itself %u / another chain %u\n",
+                                 n[KH1_RB_PKC], n[KH1_RB_PKC + 1], n[KH1_RB_PKC + 2], n[KH1_RB_PKC + 3], n[KH1_RB_PKC + 4],
+                                 n[KH1_RB_PKC + 5], n[KH1_RB_PKP], n[KH1_RB_PKP + 1], n[KH1_RB_PKP + 2], n[KH1_RB_PKP + 3],
+                                 n[KH1_RB_PKP + 4], n[KH1_RB_PKP + 5], n[KH1_RB_NONE], n[KH1_RB_NONE + 1], n[KH1_RB_NONE + 2],
+                                 n[KH1_RB_KEYW], n[KH1_RB_KEYW + 1], n[KH1_RB_KEYW + 2], n[KH1_RB_KEYW + 3], n[KH1_RB_KEYW + 4],
+                                 n[KH1_RB_KEYW + 5], n[KH1_RB_KEYW + 6], n[KH1_RB_KEYW + 7], n[KH1_RB_KEYW + 8], n[KH1_RB_KEYW + 9],
+                                 n[KH1_RB_ST], n[KH1_RB_ST + 1], n[KH1_RB_REC], n[KH1_RB_REC + 1], n[KH1_RB_REC + 2],
+                                 n[KH1_RB_REC + 3], n[KH1_RB_REC + 4], n[KH1_RB_REC + 5]);
                         }
                         { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
                             extern int kh1_dma_natbsend;
@@ -2754,6 +2879,19 @@ static int watchdog(SceSize args, void *argp) {
         /* session 143: the log's own cost (each line an sceIoWrite on the thread that prints it) and the sends
          * with a problem, whose tag lists only the first few print (dmawalk.h) */
         threads_line();
+        { /* 2026-11-13: the depth stores answered without the sync (gsimage.c zstore_fast) */
+            extern int kh1_gs_zstore;
+            extern u32 kh1_gs_zstore_fast, kh1_gs_zstore_sync;
+            extern volatile u32 kh1_gs_zstore_bad;
+            static u32 z0[3];
+            if (kh1_gs_zstore_fast != z0[0] || kh1_gs_zstore_sync != z0[1])
+                vlog("kh1-vita: zstore=%d: %u depth stores answered with no sync, %u synced, %u answered that an upload "
+                     "had changed\n", kh1_gs_zstore, kh1_gs_zstore_fast - z0[0], kh1_gs_zstore_sync - z0[1], kh1_gs_zstore_bad - z0[2]);
+            z0[0] = kh1_gs_zstore_fast;
+            z0[1] = kh1_gs_zstore_sync;
+            z0[2] = kh1_gs_zstore_bad;
+        }
+        if (kh1_wp_on) waitprof_lines();
         neon_line();
         vlog("kh1-vita: log: %u writes, %u ms in them; %u bad DMA sends (%u so far, the first %d printed)\n",
              vpk_log_writes - logn0, (vpk_log_us - log0) / 1000, kh1_dma_bad_sends - bad0, kh1_dma_bad_sends, KH1_DMA_BAD_SHOWN);
@@ -2893,6 +3031,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natchain") == 0) kh1_vu1_natchain = atoi(v) ? 1 : 0;
     else if (strcmp(line, "natcall") == 0) kh1_vu1_natcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-07, stage 5 */
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
+    else if (strcmp(line, "natonetpl") == 0) kh1_vu1_bd_tpl = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
+    else if (strcmp(line, "natonekey") == 0) kh1_vu1_bd_keyed = atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
+    else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -2953,10 +3094,22 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "drawstat") == 0) kh1_cmd_drawstat = atoi(v); /* 2026-11-12: drawstat.c (opt-in) */
+    else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
+    else if (strcmp(line, "waitprof") == 0) kh1_wp_on = atoi(v) != 0; /* 2026-11-13: the threads' waits (opt-in) */
+    else if (strcmp(line, "wptl") == 0) { /* the timeline's captures, from these frames */
+        const char *p = v;
+        for (wptl_n = 0; wptl_n < 8 && *p; wptl_n++) {
+            wptl_at[wptl_n] = strtoul(p, (char **)&p, 0);
+            if (*p == ',') p++;
+        }
+    }
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
     else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }
+    else if (strcmp(line, "fnprof") == 0) { extern int kh1_fnprof_on; kh1_fnprof_on = atoi(v); } /* fnprof.c (opt-in) */
+    else if (strcmp(line, "fnprofstart") == 0) { extern u32 kh1_fnprof_start; kh1_fnprof_start = (u32)strtoul(v, 0, 0); }
+    else if (strcmp(line, "fnprofend") == 0) { extern u32 kh1_fnprof_end; kh1_fnprof_end = (u32)strtoul(v, 0, 0); }
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);
@@ -3163,6 +3316,7 @@ int main(int argc, char **argv) {
         __asm__ volatile("vmsr fpscr, %0" : : "r"(fpscr | (1u << 24)));
     }
     kh1_vita_thread_note(sceKernelGetThreadId(), "game"); /* native-plan.md stage 0: the `threads:` line */
+    kh1_wp_thread(KH1_WP_GAME);
     /* the main thread's stack below its own MAIN_OWN: the coroutines' stacks; session 147: the DMA walk owns all of
      * it (3d-zk: a chain's data at 0x846a3c30, the main thread's own part, refused): the kit's procparam module */
     costack_bytes = vpk_main_stack_to_costack(MAIN_OWN);
@@ -3370,6 +3524,10 @@ int main(int argc, char **argv) {
             vlog("kh1-vita: natonepin=%d natonehash=%d (natone's kept chains %s)\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn,
                  kh1_vu1_bd_pin == 2 ? "hashed every time, the left-out hashes that differ counted (check mode)"
                  : kh1_vu1_bd_pin ? "hashed one frame in N once trusted" : "hashed every time, as before");
+            vlog("kh1-vita: natonekey=%d (natone's kept chains %s); natonetpl=%d (their payloads %s); rbtime=%d\n",
+                 kh1_vu1_bd_keyed, kh1_vu1_bd_keyed ? "by address, length, program and key, four a set" : "one an address, as before",
+                 kh1_vu1_bd_tpl, kh1_vu1_bd_tpl == 2 ? "from the chain's template, checked against the old tests (check mode)"
+                 : kh1_vu1_bd_tpl ? "from the chain's template" : "from their entries, as before", kh1_rbtime);
             {
                 extern int kh1_clocksmp;
                 vlog("kh1-vita: clocksmp=%d (the walks', natone's and the GS worker's blocks' clock reads %s)\n", kh1_clocksmp,
@@ -3470,6 +3628,7 @@ int main(int argc, char **argv) {
     }
     kh1_vita_audio_init();
     kh1_vita_movie_init(); /* track B: the movies from the disc image (movie.c), movies=0 the stub */
+    { extern void kh1_fnprof_init(void); kh1_fnprof_init(); } /* stage 9: fnprof=1 in a KH1_FNPROF=1 build */
     vlog("kh1-vita: func_00100558 (the game's main)\n");
     func_00100558(argc, argv);
     vlog("kh1-vita: func_00100558 returned after %lu frames, %u disc reads, %lu overlay calls\n", frames,
