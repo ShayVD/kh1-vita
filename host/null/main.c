@@ -764,8 +764,7 @@ static void summary(void) {
                 "the recording (%u), %u by the walker (%u)\n",kh1_gsq_qwake,kh1_gsq_wake_n[0],kh1_gsq_wake_kept[0],
                 kh1_gsq_wake_n[1],kh1_gsq_wake_kept[1],kh1_gsq_wake_n[2],kh1_gsq_wake_kept[2]);
         fprintf(stderr,"kh1-host: pppref=%d: %u batches (%u KiB) handed over by reference, %u copied into the ring (every "
-                "segment still waited for); check mode: %u compared, %u changed before the worker read them
-",
+                "segment still waited for); check mode: %u compared, %u changed before the worker read them\n",
                 kh1_pppref,kh1_ppp_ref_batches,kh1_ppp_ref_qwords>>6,kh1_ppp_ref_busy,kh1_ppp_ref_checked,
                 kh1_ppp_ref_bad);
     }
