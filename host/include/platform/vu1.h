@@ -216,6 +216,8 @@ extern u32 kh1_vu1_nd23_farb[2], kh1_vu1_nd23_topv[2];
  * clipper does (CLIPW's |w|; config natp23eye=, host KH1_HOST_NATP23EYE; vu1_draw.h): the switch, and by program the
  * batches drawn, their vertices behind the eye, and the batches with one still handed back */
 extern int kh1_vu1_nd23_eye;
+extern int kh1_vu1_nd23_lift;      /* 2026-11-14 (natp23lift) */
+extern u32 kh1_vu1_nd23_lifted[2];
 extern u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2];
 /* 2026-11-10: P0 / P4 batches against the VU's near plane (config natp0near=, host KH1_HOST_NATP0NEAR; vu1_draw.h): the
  * switch's bits; by P0 and P4 the batches clipped at it and the triangles that gave, those dropped (wholly behind it)

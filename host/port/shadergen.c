@@ -7,6 +7,7 @@
 #include "common.h"
 #include "platform/shadergen.h"
 #include "platform/vertex.h"
+#include "platform/natdraw.h"
 #include "platform/texfmt.h"
 #include "platform/texfunc.h"
 
@@ -610,6 +611,9 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
         if (ztop) { /* 2026-11-12 (natdraw.h KH1_NAT_MI_TOP, natp23far): mi's bit 6, z at the largest depth (r3.w) */
             st(&g, "r3.w", F_STEP, "64.0", "r1.x", 0);
             st(&g, "r1.x", F_MAD, "r3.w", "-64.0", "r1.x");
+            /* 2026-11-14 (natdraw.h KH1_NAT_MI_LIFT, natp23lift): mi's bit 5, z raised (r5.w) */
+            st(&g, "r5.w", F_STEP, "32.0", "r1.x", 0);
+            st(&g, "r1.x", F_MAD, "r5.w", "-32.0", "r1.x");
         }
         st(&g, "r1.x", F_MUL, "r1.x", "4.0", 0);
         st(&g, "r1.y", F_ADD, "r1.x", "1.0", 0);
@@ -698,7 +702,18 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r3.x", F_MAD, "r3.y", "r3.z", "r3.x");
             st(&g, "r3.z", F_MUL, "r2.w", "0.99999994", 0);
             st(&g, "r3.z", F_SUB, "r3.z", "r3.x", 0);
-            st(&g, "opos.z", F_MAD, "r3.w", "r3.z", "r3.x");
+            st(&g, "r3.x", F_MAD, "r3.w", "r3.z", "r3.x");
+            /* 2026-11-14 (natp23lift): with mi's bit 5, z plus 2^-13 of its part inside 0 .. w plus 2^-22 of w, at most
+             * w (a z past w stays): a near-plane fan of an overlay in front of the surface it lies on, by more than
+             * two triangles of one plane differ */
+            st(&g, "r5.y", F_CLAMP, "r3.x", "0.0", "r2.w");
+            st(&g, "r5.y", F_MUL, "r5.y", KH1_NAT_LIFT_REL, 0);
+            st(&g, "r5.x", F_MAD, "r2.w", KH1_NAT_LIFT_ABS, "r5.y");
+            st(&g, "r5.x", F_ADD, "r5.x", "r3.x", 0);
+            st(&g, "r5.z", F_CLAMP, "r3.x", "r2.w", "100000000.0");
+            st(&g, "r5.x", F_MIN, "r5.x", "r5.z", 0);
+            st(&g, "r5.x", F_SUB, "r5.x", "r3.x", 0);
+            st(&g, "opos.z", F_MAD, "r5.w", "r5.x", "r3.x");
         } else
             st(&g, "opos.z", F_MAD, "r3.y", "r3.z", "r3.x");
         st(&g, "opos.w", F_MOV, "r2.w", 0, 0);

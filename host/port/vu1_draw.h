@@ -1134,6 +1134,16 @@ int kh1_vu1_nd23_eye = 1;
 u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2]; /* by program: batches drawn with a vertex
                                                                            behind the eye, those vertices, batches with
                                                                            one handed back */
+/* 2026-11-14 (docs/native-plan.md "Decals cut near the camera"; config natp23lift=, host KH1_HOST_NATP23LIFT): the
+ * triangles z23_clip makes are not the triangles the batch held: a fan with new points on the near plane.  A decal (P3
+ * over P0's ground, the same vertices) ties with the surface under it only as the same triangle: the GPU interpolates the
+ * depth of two different triangles of one plane to values a few float steps apart, and on the Vita's float depth buffer
+ * (DF32M) the fan's GEQUAL then fails in bands (Destiny Islands on 0.5.0 / 0.6.0: the moss and the wet sand cut where
+ * the ground runs under the camera, the batches natp23eye draws since 0.5.0; before it they were the program's, the GS
+ * path's, which zlift raises).  So each fan vertex carries KH1_NAT_FLIFT in its F word and the vertex shader raises it
+ * when the draw is an overlay (natdraw.h).  0: no mark, as 0.6.0 */
+int kh1_vu1_nd23_lift = 1;
+u32 kh1_vu1_nd23_lifted[2]; /* by program: fan triangles marked */
 /* CLIPW's -z flag for a clip-space point (vu1.c clipw: z < -|w|, on the values the VU holds) */
 static __inline__ int z23_nflag(f32 cz, f32 cw) {
     f32 z = z23_vr(cz), w = z23_vr(cw);
@@ -1258,6 +1268,12 @@ static u32 z23_clip(int p3, u32 (*ob)[4], u32 rq, u32 nv, const u8 *out, const f
             z23_put(ob + rq + 1, &a[0], 0, sw, fa, fb, sz);
             z23_put(ob + rq + 3, &a[i], 0, sw, fa, fb, sz);
             z23_put(ob + rq + 5, &a[i + 1], *fw, sw, fa, fb, sz);
+            if (kh1_vu1_nd23_lift) { /* 2026-11-14 (natp23lift): a fan's vertices marked */
+                ob[rq + 2][2] |= KH1_NAT_FLIFT;
+                ob[rq + 4][2] |= KH1_NAT_FLIFT;
+                ob[rq + 6][2] |= KH1_NAT_FLIFT;
+                kh1_vu1_nd23_lifted[p3]++;
+            }
             rq += 7;
             ob[0][1]++;
             kh1_vu1_nd23_cliptris[p3]++;

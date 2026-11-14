@@ -52,6 +52,17 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
  * the vertex shader puts its z at that largest depth (shadergen.c: w x (1 - 2^-24), Z24's) */
 #define KH1_NAT_FTOP 0x100u
 #define KH1_NAT_MI_TOP 0x40u
+/* 2026-11-14 (natp23lift, vu1_draw.h z23_clip; docs/native-plan.md "Decals cut near the camera"): in such a vertex's F
+ * word, the vertex belongs to a triangle nd_23_build clipped at the near plane (a fan's record: new points, so not the
+ * triangle the surface under it is drawn from, and its depth no longer ties with that surface's on a float depth
+ * buffer).  With KH1_NAT_LIFTOK in kh1_nat_tris0's f (pipes.c: the draw tests GEQUAL and writes no Z, vertex.h's zlift
+ * rule) natdraw.c put0 sets KH1_NAT_MI_LIFT in its mi, and the vertex shader raises its z by KH1_NAT_LIFT_REL of
+ * its part inside 0 .. w plus KH1_NAT_LIFT_ABS of w (shadergen.c), never past w */
+#define KH1_NAT_FLIFT 0x200u
+#define KH1_NAT_MI_LIFT 0x20u
+#define KH1_NAT_LIFTOK 0x200u
+#define KH1_NAT_LIFT_REL "0.00012207031"    /* 2^-13 */
+#define KH1_NAT_LIFT_ABS "0.00000023841858" /* 2^-22: four Z24 steps */
 
 /* 2026-11-01: GPU skinning (docs/native-renderer.md "P13's two-bone vertices on the GPU", config natskin): a record
  * whose word 3 has KH1_NAT_SKIN (P13's, with natskin on) has 3 qwords a vertex: (x1, y1, z1, mi1 | mi2 << 16),

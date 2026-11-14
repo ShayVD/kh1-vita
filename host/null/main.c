@@ -444,6 +444,12 @@ static void host_clock_report(void) {
                kh1_vu1_nd23_eye, kh1_vu1_nd23_eyeb[0], kh1_vu1_nd23_eyeb[1], kh1_vu1_nd23_eyev[0], kh1_vu1_nd23_eyev[1],
                kh1_vu1_nd23_eyeback[0], kh1_vu1_nd23_eyeback[1], kh1_vu1_nd23_clipped[0], kh1_vu1_nd23_cliptris[0],
                kh1_vu1_nd23_clipped[1], kh1_vu1_nd23_cliptris[1]);
+        { /* 2026-11-14 (vu1_draw.h natp23lift) */
+            extern u32 kh1_pipes_nat_fogv[2];
+            printf("kh1-host: natp23lift=%d: near-plane fan triangles marked P2 %u, P3 %u; P2 / P3 ops recorded as overlays "
+                   "(GEQUAL, no Z write: marked vertices raised) %u, others %u\n", kh1_vu1_nd23_lift, kh1_vu1_nd23_lifted[0],
+                   kh1_vu1_nd23_lifted[1], kh1_pipes_nat_fogv[1], kh1_pipes_nat_fogv[0]);
+        }
     }
     { /* 0.0.54: the joins' index lists from the cached copy (natdraw.c vb_mirror), check mode's differences */
         extern u32 kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad;
@@ -1480,6 +1486,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
         if (getenv("KH1_HOST_NATP23FAR")) kh1_vu1_nd23_far = atoi(getenv("KH1_HOST_NATP23FAR")); /* 2026-11-12 */
         if (getenv("KH1_HOST_NATP23EYE")) kh1_vu1_nd23_eye = atoi(getenv("KH1_HOST_NATP23EYE")) ? 1 : 0; /* 2026-11-13 */
+        if (getenv("KH1_HOST_NATP23LIFT")) kh1_vu1_nd23_lift = atoi(getenv("KH1_HOST_NATP23LIFT")) ? 1 : 0; /* 2026-11-14 */
         if (getenv("KH1_HOST_NATVB13B5")) kh1_vu1_natvb13b5 = atoi(getenv("KH1_HOST_NATVB13B5")); /* 2026-11-12 */
         if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
