@@ -4974,7 +4974,7 @@ build/rec/ in the worktree, out of Git):
   with every cut off, with the defaults, with `statememo=2 keymemo=2`, and with only `statememo=0`. Check mode: 0 of
   481,204 kept states and 0 of 4,055,992 kept keys differ from ones made fresh.
 - Pictures (the GPU stand-in's hashes of the display and 3D targets, `KH1_HOST_GXM=100 KH1_HOST_GXM_HASH=1` from frame
-  7,800, the defaults against every cut off): the hashes are the same at the 9 checkpoints drawn so far (frames 7,899-8,699, both targets; 174-250 draws and 8,800-14,400 triangles a picture). The stand-in draws ~100 frames in 25 minutes in the shared VM, so the two runs were still going when this was written (to 10,099: 23 checkpoints); the PR says how they ended.
+  7,800, the defaults against every cut off): **the hashes are the same at all 23 checkpoints** (frames 7,899-10,099, both targets, 46 hashes a run; 174-250 draws and 8,800-14,400 triangles a picture).
 
 The host run's totals (the whole route; its native draws are all Traverse Town's, ~2,280 frames):
 
