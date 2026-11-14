@@ -33,6 +33,11 @@ void kh1_gsq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 n
 /* 2026-11-07 (docs/native-plan.md "PATH2's split images joined"): set by the producer while a joined op's data is a
  * GIF IMAGE packet still coming (dmawalk.c direct_qwords, config p2join=): the op is not published every few KiB, so
  * it reaches the worker whole (up to a quarter of the ring) */
+/* 2026-11-14 (objtex, dmawalk.c): while kh1_gsq_guard is set, the GS queue's consumer calls kh1_gsq_guard_fn with each
+ * op (its function, arguments and data) before it runs the op (an object texture waiting in its file is uploaded before any op that could
+ * read or write GS memory) */
+extern int kh1_gsq_guard;
+extern void (*kh1_gsq_guard_fn)(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw);
 extern int kh1_gsq_hold;
 /* the same with data of any length (copied, then padded with zeros to whole qwords; never joined): fn
  * reads the length from its arguments */

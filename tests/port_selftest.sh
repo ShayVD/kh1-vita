@@ -220,7 +220,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1neon_test" "$ROOT/tests/host/vu1neon_test.c" -lm
     qemu-arm "$W/vu1neon_test" 300000 > "$W/vu1neon.log" || { cat "$W/vu1neon.log"; exit 1; }
     tail -n 1 "$W/vu1neon.log"
-    # stage 9: the override table's NEON forms, and their deliberate breaks caught
+    # 2026-11-14 (natdraw.c natfold): the native draws' NEON fold against the scalar one (natdraw_test's foldfast)
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+        -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natdraw_arm" \
+        "$ROOT/tests/host/natdraw_test.c" "$ROOT/host/port/natdraw.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/depth.c" -lm
+    qemu-arm "$W/natdraw_arm" > "$W/natdraw_arm.log" || { cat "$W/natdraw_arm.log"; exit 1; }
+    tail -n 1 "$W/natdraw_arm.log"
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_arm" "$ROOT/tests/host/ovr_test.c" -lm
     qemu-arm "$W/ovr_arm" 300000 > "$W/ovr_arm.log" || { cat "$W/ovr_arm.log"; exit 1; }
@@ -497,6 +502,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   done
   cmp -s <(grep hash "$W/primbulk_0.log") <(grep hash "$W/primbulk_1.log") || { echo "primbulk_test: primbulk 0 and 1 record different frames"; diff "$W/primbulk_0.log" "$W/primbulk_1.log"; exit 1; }
   tail -n 1 "$W/primbulk_1.log"
+  # 2026-11-14 (the recording's cuts: statememo, keymemo, primfirst, natrecskip): off, and in their check modes, the
+  # same frames as the defaults
+  for c in 0 2; do
+    "$W/primbulk_test_1" $c > "$W/primbulk_c$c.log" || { grep -v '^kh1-host:' "$W/primbulk_c$c.log"; exit 1; }
+    cmp -s <(grep hash "$W/primbulk_1.log") <(grep hash "$W/primbulk_c$c.log") || { echo "primbulk_test: the recording's cuts at $c record different frames"; diff "$W/primbulk_1.log" "$W/primbulk_c$c.log"; exit 1; }
+  done
+  grep statememo "$W/primbulk_1.log"
   # the shaders as Cg source, read back and run against the models (renderer-spec 4.13 "Session 127")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/shadergen_test" \
       "$ROOT/tests/host/shadergen_test.c" "$ROOT/host/port/shadergen.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/fog.c" \

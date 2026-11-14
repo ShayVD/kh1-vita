@@ -534,6 +534,10 @@ static u32 psm_bytes(u32 psm) {
 
 void (*kh1_gsmem_xfer_hook)(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi);
 void (*kh1_gsmem_clut_hook)(u32 lo, u32 hi);
+const KH1ObjTex *kh1_gsmem_ot, *kh1_gsmem_ot_chk; /* 2026-11-14 (objtex, gsmem.h) */
+void (*kh1_gsmem_ot_sync)(void);
+void (*kh1_gsmem_ot_new)(void);
+int kh1_gsmem_tex0_hold;
 
 void kh1_gsmem_trxdir(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi) {
     u32 dpsm = bb_hi >> 24 & 63, dbp = bb_hi & 0x3FFF, dbw = bb_hi >> 16 & 63;
@@ -2910,6 +2914,7 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, cbp = hi >> 5 & 0x3FFF, cpsm = cpsm_of(hi), csm = hi >> 23 & 1;
     u32 csa = hi >> 24 & 31, cld = hi >> 29 & 7, e, p, v, how;
     sb_why = SBW_CLUT;
+    if (kh1_gsmem_tex0_hold) return; /* 2026-11-14 (objtex): the load waits with its texture (kh1_gsmem_ot_sync) */
     if (!indexed(psm)) return;
     switch (cld) {
     case 0: case 6: case 7: return;

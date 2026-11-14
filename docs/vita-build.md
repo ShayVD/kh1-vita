@@ -56,6 +56,10 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    - `frames=N` exit after N frames (0, the default: never);
    - `mc=ux0:...` memory card 1's folder (default `ux0:data/kh1/mc0`);
    - `vu1=0` skips the VIF1 / VU1 path (session 137v, "The 3D path" below; 1, the default, runs it).
+   - `awake=1` (the default, 2026-11-14): the console is kept awake while the game runs (a `sceKernelPowerTick` a
+     second from its own thread): no screen dimming, screen-off or auto-suspend, with or without button presses.
+     `awake=2` only stops the auto-suspend (the screen may go off); `awake=0` leaves the system's idle timers alone.
+     docs/native-plan.md "The Vita kept awake".
    - `rcam=1` (the default): the right stick's left / right turns the camera. The game itself, Final Mix
      included, turns the camera with L2 / R2 only and gives the right stick the d-pad's command-menu
      cursor, so host/vita/pad.c sends the stick's x past half way as R2 (right) or L2 (left), held while

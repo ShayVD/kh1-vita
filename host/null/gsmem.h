@@ -212,6 +212,30 @@ extern const u32 *(*kh1_gsmem_texels)(u32 tex0_lo, u32 tex0_hi);
  * kh1_gsmem_clut_loaded) */
 extern void (*kh1_gsmem_xfer_hook)(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi);
 extern void (*kh1_gsmem_clut_hook)(u32 tex0_lo, u32 tex0_hi);
+/* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"; dmawalk.c w_objtex, pipes.c
+ * ot_bind): renderer B's texture for a draw (func_0015ff78's step 2: the CLUT, the picture and up to four patches
+ * uploaded to the slot at 0x3600 / 0x3700 from the model's own data, then the draw state) left where the file has
+ * it: GS memory, the transfer registers and the CLUT buffer are not touched until something other than a draw of that
+ * TEX0 comes (kh1_gsmem_ot_sync: the uploads and the CLUT load done then, as the game sent them).  kh1_gsmem_ot is
+ * the texture waiting so (0: none), the recorder binds it from the file; kh1_gsmem_ot_new tells the recorder a new one
+ * waits; kh1_gsmem_tex0_hold makes a TEX0 write leave the CLUT buffer alone (the waiting load) */
+#define KH1_OT_IMG 6 /* the CLUT, the picture, four patches */
+typedef struct {
+    u32 sender, nimg; /* img[0] the CLUT (16 x 16 CT32 to 0x3700), img[1] the picture (T8 at 0, 0), then the patches */
+    struct {
+        const u32 *src; /* the IMAGE data in the model */
+        u32 qwc;
+        u16 x, y, w, h;
+        u32 hdr[24]; /* the six qwords before it: the A+D tag, BITBLTBUF, TRXPOS, TRXREG, TRXDIR, the IMAGE tag */
+    } img[KH1_OT_IMG];
+    u32 tex0_lo, tex0_hi;
+    u32 state[40]; /* the draw state's packet (TEXFLUSH, TEX0_1, TEX1_1, TEST_1, ALPHA_1, ZBUF_1, FOGCOL, FRAME_1, CLAMP_1) */
+} KH1ObjTex;
+extern const KH1ObjTex *kh1_gsmem_ot;
+extern void (*kh1_gsmem_ot_sync)(void);
+extern void (*kh1_gsmem_ot_new)(void);
+extern const KH1ObjTex *kh1_gsmem_ot_chk; /* objtex=2: the texture just uploaded the GS way, for the recorder's compare */
+extern int kh1_gsmem_tex0_hold;
 /* a texture cache's key check: the newest write sequence number of any 8 KB page the texture's
  * w x h texels lie in (0: never written since the reset), and the CLUT buffer's load count */
 u32 kh1_gsmem_tex_stamp(u32 tex0_lo, u32 tex0_hi);

@@ -424,6 +424,7 @@ static void q_run(KH1Q *q, u32 *t, u32 h, KH1QOp *prof, u32 *lcg) {
                 if ((timed = (*lcg >> 29) == 0)) t0 = clock_us(); /* top 3 bits: 1 in 8 */
             }
             if (prof == rops) kh1_recq_timed = timed ? ++rq_seq | 1 : 0; /* a new number each timed op */
+            if (kh1_gsq_guard && q == &gsq) kh1_gsq_guard_fn((KH1GsqFn)(unsigned long)op[0], op + 4, op + 4 + pa, nqw); /* 2026-11-14 (objtex) */
             ((KH1GsqFn)(unsigned long)op[0])(op + 4, op + 4 + pa, nqw);
             if (prof == rops) kh1_recq_timed = 0;
             if (prof) op_add(prof, op[0], timed ? (clock_us() - t0) * GSQ_SAMPLE : 0);
@@ -639,6 +640,8 @@ void kh1_gsq_wait(u32 pos) {
 }
 
 int kh1_gsq_hold; /* 2026-11-07 (gsqueue.h) */
+int kh1_gsq_guard;
+void (*kh1_gsq_guard_fn)(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw);
 u32 kh1_gsq_puts, kh1_gsq_put_bytes_n; /* native-plan.md stage 0: ops and bytes the game thread copied into the ring */
 void kh1_gsq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 nqw) {
     if (!kh1_gsq_on) fn(args, data, nqw);
