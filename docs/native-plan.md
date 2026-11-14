@@ -3475,6 +3475,50 @@ pend_list walk over pend_own / pend_mask / pend_24) needs a sampled split on the
 blocks whose words and pixels are unchanged needs to know which pixels the target's scenes drew (the slot capture is
 drawn twice every fight frame).
 
+#### The Vita kept awake (0.5.70, 2026-11-14): power ticks, `awake=`
+
+**What was seen.** On 2026-11-13 the scripted hardware runs (`tools/vita/hw_run.sh`, a pad script, nobody at the console)
+kept stalling after one to two hours back to back: the log stopped at a disc read that never returned (`PlatCdRead lsn
+68448` at frame 1, others at frames 1-4 or mid-run, one at `log open`), the run timed out and the FTP link was gone.
+They were written up as the Vita "wedged" or "hung at launch". They were not: the console had gone into power saving
+(Shay, 2026-11-14) and had to be woken by hand each time.
+
+**Why.** The idle timers (screen dimming, screen off, auto-suspend) are reset by button presses and by the application
+saying it is in use, `sceKernelPowerTick`. A pad script presses nothing, and the port never made the call: no
+`sceKernelPowerTick` / `sceKernelPowerLock` in host/, in vita-port-kit, or in vitaGL (`third_party/vitaGL/source` has
+no power call at all, so nothing is doubled). The same would have hit a player in a long cutscene or movie. A suspend
+during a `sceIoRead` is what a "read that never returns" looks like from the log; the Wi-Fi goes down with the console,
+which is the FTP link dropping.
+
+**The fix** (host/vita/main.c, `awake_start`): a thread of its own, `kh1_awake`, calls `sceKernelPowerTick` once a second.
+- Not in the vblank handler: the game thread stops there for seconds in a load or a stalled read. Not in the watchdog:
+  it writes the log, so it can block on the card. The tick thread only sleeps in a timer; ~1 us of work a second.
+- It starts right after config.txt is read, before the shader cache and the first disc reads.
+- `awake=1` (the default): `SCE_KERNEL_POWER_TICK_DEFAULT`, every idle timer cancelled: no dimming, no screen-off, no
+  auto-suspend. `awake=2`: `SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND` only, the screen may dim and go off while the
+  game runs on (meant for unattended batches; not tried on the hardware). `awake=0`: no ticks, as before.
+- While the mod menu is open the ticks stop, so a console left paused there still sleeps. The power button and the
+  system's own menus suspend it as always.
+- Log: at start `kh1-vita: awake=1: auto-suspend, screen dimming and screen-off ticked off once a second (first tick
+  00000000)` (the first tick's return value; non-zero is a refusal), and every 5 minutes `kh1-vita: awake=1: N power
+  ticks, M refused`.
+
+**What was not changed.** `scePowerSetConfigurationMode` is not called by the port or the kit, so the console stays in
+its default mode, which leaves the wireless on (the modes that trade the WLAN for GPU clock are the ones to avoid; the
+kit sets the clocks directly, `vpk_clocks_set`). `scePowerSetUsingWireless` is not needed for the same reason. Nothing
+found says the Wi-Fi drops on its own with the console awake, so the FTP drops are taken to be the suspend; if the link
+still drops with `awake=1` and the log's tick count still rising, that is a separate fault (then look at the Vita's
+Settings > Power Save Settings > "Use Wi-Fi in Power Save Mode" and at vitacompanion).
+
+**State.** Builds as a VPK (0.5.70); Vita3K takes the call (it has no idle timers to cancel). Not yet run on the
+hardware. The test, with nobody touching the console and the Vita's own auto-standby left at its usual setting:
+1. Install 0.5.70; no config change (`awake=1` is the default).
+2. Either leave the title screen idle, or start a long scripted run (e.g. `tt_vita.txt` with a large `frames=`), for
+   30+ minutes; ideally several runs back to back for the one to two hours it took before.
+3. Pass: the screen never dims, the console never suspends, kh1.log's `watchdog` lines go on to the end, and the
+   `awake=1: N power ticks, 0 refused` lines appear every 5 minutes with N ~300 higher each time.
+4. Control, if wanted: `awake=0` in config.txt should dim and suspend the console at the system's usual times.
+
 ## Beyond speed: the rest of the game native (added 2026-11-02)
 
 Stages 0-9 make the Dive fast. They do not make the whole game run: some of it still has no native code, and
