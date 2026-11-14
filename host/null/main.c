@@ -291,6 +291,18 @@ static void host_clock_report(void) {
                 printf("kh1-host: natonepin=%d natonehash=%d: %u kept chains hashed, %u hashes left out%s; check mode: %u of "
                        "those differed\n", kh1_vu1_bd_pin, kh1_vu1_bd_hashn, kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip,
                        kh1_vu1_bd_pin == 2 ? " (would have been)" : "", kh1_vu1_bd_pinbad);
+                { /* 2026-11-13 (rb-handover, vu1.h) */
+                    u32 i;
+                    printf("kh1-host: natonekey=%d natonetpl=%d: %u chains from their template (%u of them before the shape "
+                           "test), %u templates made, %u dropped, %u arena resets; check mode: %u differed\n", kh1_vu1_bd_keyed,
+                           kh1_vu1_bd_tpl, kh1_vu1_bd_tpl_n[0], kh1_vu1_bd_tpl_n[1], kh1_vu1_bd_tpl_n[2], kh1_vu1_bd_tpl_n[3],
+                           kh1_vu1_bd_tpl_n[4], kh1_vu1_bd_tpl_n[5]);
+                    printf("kh1-host: rbtime=%d: us", kh1_rbtime);
+                    for (i = 0; i < KH1_RB_T; i++) printf(" %u", kh1_rb_us[i]);
+                    printf("; counts");
+                    for (i = 0; i < KH1_RB_N; i++) printf(" %u", kh1_rb_n[i]);
+                    printf("\n");
+                }
             }
             { /* 2026-11-12 (dma-walk: natp23diag, vu1.c z23diag.h; summed over the run) */
                 extern int kh1_vu1_z23diag;
@@ -1327,6 +1339,10 @@ int main(int argc, char **argv) {
             extern int kh1_gsmem_clutsrc;
             kh1_gsmem_clutsrc = atoi(getenv("KH1_HOST_CLUTSRC"));
         }
+        if (getenv("KH1_HOST_ZSTORE")) { /* 2026-11-13: config zstore= (gsimage.c) */
+            extern int kh1_gs_zstore;
+            kh1_gs_zstore = atoi(getenv("KH1_HOST_ZSTORE"));
+        }
         if (getenv("KH1_HOST_LDGEN")) { /* stage 7: config ldgen= (gsimage.c) */
             extern int kh1_gs_ldgen;
             kh1_gs_ldgen = atoi(getenv("KH1_HOST_LDGEN"));
@@ -1426,6 +1442,9 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATCHAIN")) kh1_vu1_natchain = atoi(getenv("KH1_HOST_NATCHAIN")); /* 2026-11-01: 0 the old path */
         if (getenv("KH1_HOST_NATCALL")) kh1_vu1_natcall = atoi(getenv("KH1_HOST_NATCALL")); /* 2026-11-07: 0 the old path */
         if (getenv("KH1_HOST_NATONE")) kh1_vu1_natone = atoi(getenv("KH1_HOST_NATONE")); /* 2026-11-08: 0 the old path */
+        if (getenv("KH1_HOST_NATONETPL")) kh1_vu1_bd_tpl = atoi(getenv("KH1_HOST_NATONETPL")); /* 2026-11-13: 0 as before, 2 check */
+        if (getenv("KH1_HOST_NATONEKEY")) kh1_vu1_bd_keyed = atoi(getenv("KH1_HOST_NATONEKEY")); /* 2026-11-13: 0 as before */
+        if (getenv("KH1_HOST_RBTIME")) kh1_rbtime = atoi(getenv("KH1_HOST_RBTIME")); /* 2026-11-13: the mesh sends timed */
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
         if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */
             extern int kh1_vu1_z23diag;
@@ -1449,10 +1468,6 @@ int main(int argc, char **argv) {
             }
             if (getenv("KH1_HOST_SKIPOBJ")) kh1_dma_skipobj = atoi(getenv("KH1_HOST_SKIPOBJ"));
             if (getenv("KH1_HOST_SKIPPPP")) kh1_ppp_skip = atoi(getenv("KH1_HOST_SKIPPPP"));
-        }
-        if (getenv("KH1_HOST_ZSTOREFAST")) { /* 2026-11-12 (gsimage.c): 0 waits for the GS worker on every depth store */
-            extern int kh1_gs_zstore_fast;
-            kh1_gs_zstore_fast = atoi(getenv("KH1_HOST_ZSTOREFAST"));
         }
         if (getenv("KH1_HOST_ZLIFT")) { /* 2026-11-12 (ground-glitch, vertex.h kh1_vertex_lift): 0 the old depth */
             extern int kh1_vertex_zlift;

@@ -21,13 +21,6 @@ void *memcpy(void *, const void *, __SIZE_TYPE__);
 
 int kh1_gsq_on;
 volatile u32 kh1_gsq_us_busy, kh1_gsq_us_wait, kh1_gsq_waits;
-/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md, finding 3): the game's waits for the GS worker by the
- * caller of kh1_gsq_sync / kh1_gsq_wait (its return address; 0: inside the queue, room for an op or one too large).
- * The producer is the game thread only, so a plain static carries the caller into q_wait_tail.  Counted only when a
- * wait happens (the ring not already there), so a sync that finds the worker idle costs nothing more */
-#define GSQ_SITES 8
-volatile u32 kh1_gsq_site_pc[GSQ_SITES], kh1_gsq_site_n[GSQ_SITES], kh1_gsq_site_us[GSQ_SITES], kh1_gsq_site_lost;
-static u32 gsq_site;
 
 #define PUBLISH 4096 /* words (16 KiB) put before the worker is told */
 #define SPINS 4000   /* polls before a side sleeps */
@@ -45,6 +38,7 @@ typedef struct {
     void (*pwait)(void), (*pwake)(void);
     volatile u32 *us_wait, *waits;
     volatile u32 waiting, want; /* session 149: the producer is in q_wait_tail, for want (the watchdog's) */
+    u32 site;                  /* waitprof: the caller of the wait being made (1: a put, the ring full) */
 } KH1Q;
 
 static KH1Q gsq = { 0, 0, 0, ~0u };
@@ -72,6 +66,7 @@ void kh1_vita_thread_note(int uid, const char *name); /* host/vita/main.c: the w
 #include <psp2/kernel/cpu.h>
 #include <psp2/kernel/threadmgr.h>
 static void nap(void) { sceKernelDelayThread(50); }
+static unsigned long wp_me(void) { return (unsigned long)sceKernelGetThreadId(); }
 static SceUID sem[2];
 static void sem_wait(int i) { sceKernelWaitSema(sem[i], 1, 0); }
 static void sem_post(int i) { sceKernelSignalSema(sem[i], 1); }
@@ -172,6 +167,7 @@ static int thread_start(void) {
 #include <semaphore.h>
 int usleep(unsigned);
 static void nap(void) { usleep(50); }
+static unsigned long wp_me(void) { return (unsigned long)pthread_self(); }
 static sem_t sem[2];
 static void sem_wait_(int i) {
     while (sem_wait(&sem[i])) ; /* EINTR */
@@ -247,6 +243,111 @@ static int thread_start(void) {
 
 static u32 clock_us(void) { return kh1_vu1_clock ? kh1_vu1_clock() : 0; }
 
+/* ---- 2026-11-13: waitprof (gsqueue.h): the threads' waits by reason, the queue waits' callers, the timeline ---- */
+int kh1_wp_on;
+const char *const kh1_wp_names[KH1_WP_REASONS] = {
+    "GS queue", "recording queue", "GPU job", "pool room", "submit count", "idle", "vblank", "GPU at the frame's start",
+    "GPU for an upload", "GPU for a CLUT readback", "GPU for a blit", "vitaGL lock", "swap"
+};
+typedef struct { volatile u32 us, asleep, n; } WpAcc;
+static WpAcc wp_acc[KH1_WP_THREADS][KH1_WP_REASONS];
+#define WP_SITES 8
+typedef struct { volatile u32 site, us, n; } WpSite;
+static WpSite wp_sites[2][WP_SITES]; /* KH1_WP_GSQ's and KH1_WP_RECQ's, each one thread's in a run */
+static volatile unsigned long wp_tid[KH1_WP_OTHER];
+typedef struct { u32 t0, dur, code, arg; } WpEv;
+static WpEv wp_tl[KH1_WP_TL];
+static volatile u32 wp_tl_n, wp_tl_t0;
+static volatile int wp_tl_st;
+
+u32 kh1_wp_clock(void) { return clock_us(); }
+void kh1_wp_thread(int thread) {
+    if (thread >= 0 && thread < KH1_WP_OTHER) STORE(wp_tid[thread], wp_me());
+}
+static int wp_self(void) {
+    unsigned long me = wp_me();
+    int i;
+    for (i = 0; i < KH1_WP_OTHER; i++)
+        if (LOAD(wp_tid[i]) == me) return i;
+    return KH1_WP_OTHER;
+}
+void kh1_wp_mark(int thread, int kind, u32 t0, u32 t1, u32 arg) {
+    u32 i;
+    if (LOAD(wp_tl_st) != 1) return;
+    if (thread < 0) thread = wp_self();
+    i = __atomic_fetch_add(&wp_tl_n, 1, __ATOMIC_SEQ_CST);
+    if (i >= KH1_WP_TL) {
+        STORE(wp_tl_st, 2);
+        return;
+    }
+    wp_tl[i].t0 = t0;
+    wp_tl[i].dur = t1 - t0;
+    wp_tl[i].code = (u32)thread << 8 | (u32)kind;
+    wp_tl[i].arg = arg;
+}
+void kh1_wp_wait(int thread, int reason, u32 site, u32 t0, u32 t1, u32 asleep) {
+    WpAcc *a;
+    if (!kh1_wp_on) return;
+    if (thread < 0) thread = wp_self();
+    a = &wp_acc[thread][reason];
+    __atomic_fetch_add(&a->us, t1 - t0, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&a->asleep, asleep, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&a->n, 1, __ATOMIC_RELAXED);
+    if (reason <= KH1_WP_RECQ) {
+        WpSite *t = wp_sites[reason];
+        int i;
+        for (i = 0; i < WP_SITES - 1 && t[i].site && t[i].site != site; i++) ;
+        t[i].site = site; /* (full: the last slot takes the rest under the last caller's name) */
+        __atomic_fetch_add(&t[i].us, t1 - t0, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&t[i].n, 1, __ATOMIC_RELAXED);
+    }
+    kh1_wp_mark(thread, reason, t0, t1, site);
+}
+void kh1_wp_take(int thread, u32 *us, u32 *asleep, u32 *n) {
+    int r;
+    for (r = 0; r < KH1_WP_REASONS; r++) {
+        WpAcc *a = &wp_acc[thread][r];
+        us[r] = __atomic_exchange_n(&a->us, 0, __ATOMIC_RELAXED);
+        asleep[r] = __atomic_exchange_n(&a->asleep, 0, __ATOMIC_RELAXED);
+        n[r] = __atomic_exchange_n(&a->n, 0, __ATOMIC_RELAXED);
+    }
+}
+int kh1_wp_sites_take(int reason, u32 *site, u32 *us, u32 *n, int max) {
+    WpSite *t = wp_sites[reason];
+    int i, k = 0;
+    for (i = 0; i < WP_SITES && t[i].site; i++) {
+        u32 u = __atomic_exchange_n(&t[i].us, 0, __ATOMIC_RELAXED), c = __atomic_exchange_n(&t[i].n, 0, __ATOMIC_RELAXED);
+        if (c && k < max) {
+            site[k] = t[i].site;
+            us[k] = u;
+            n[k++] = c;
+        }
+    }
+    return k;
+}
+void kh1_wp_tl_start(void) {
+    if (!kh1_wp_on || LOAD(wp_tl_st)) return;
+    STORE(wp_tl_n, 0);
+    STORE(wp_tl_t0, clock_us());
+    STORE(wp_tl_st, 1);
+}
+int kh1_wp_tl_state(void) { return LOAD(wp_tl_st); }
+void kh1_wp_tl_stop_after(u32 us) {
+    if (LOAD(wp_tl_st) == 1 && clock_us() - LOAD(wp_tl_t0) > us) STORE(wp_tl_st, 2);
+}
+u32 kh1_wp_tl_get(u32 i, u32 *t0, u32 *dur, u32 *thread, u32 *kind, u32 *arg) {
+    u32 n = LOAD(wp_tl_n);
+    if (n > KH1_WP_TL) n = KH1_WP_TL;
+    if (i < n) {
+        *t0 = wp_tl[i].t0 - LOAD(wp_tl_t0);
+        *dur = wp_tl[i].dur;
+        *thread = wp_tl[i].code >> 8;
+        *kind = wp_tl[i].code & 0xFF;
+        *arg = wp_tl[i].arg;
+    }
+    return n;
+}
+void kh1_wp_tl_done(void) { STORE(wp_tl_st, 0); }
 
 /* ---- either queue's two sides ---- */
 static void q_wake_producer(KH1Q *q) {
@@ -370,7 +471,7 @@ static int q_reached(const KH1Q *q, u32 want) {
 /* waits until the consumer's tail reaches at least want (words past it free, or everything done); the ops
  * put so far are published first, so the consumer can get there.  The producer's call only (wpos is its own) */
 static void q_wait_tail(KH1Q *q, u32 want) {
-    u32 spin, t0;
+    u32 spin, t0, ws = 0, t1;
     if (q_reached(q, want)) return;
     if (q == &gsq && gsq_inline_run) return; /* an op waiting on the ops around it: nothing can run them */
     q_publish(q);
@@ -382,26 +483,23 @@ static void q_wait_tail(KH1Q *q, u32 want) {
         for (spin = 0; spin < SPINS && !q_reached(q, want); spin++) ;
         if (q_reached(q, want)) break;
         STORE(q->psleeps, 1);
-        if (!q_reached(q, want)) q->pwait();
+        if (!q_reached(q, want)) {
+            u32 s0 = kh1_wp_on ? clock_us() : 0;
+            q->pwait();
+            if (kh1_wp_on) ws += clock_us() - s0;
+        }
         STORE(q->psleeps, 0);
     }
     q->waiting = 0;
-    *q->us_wait += clock_us() - t0;
-    if (q == &gsq) {
-        u32 i, pc = gsq_site;
-        for (i = 0; i < GSQ_SITES && kh1_gsq_site_n[i] && kh1_gsq_site_pc[i] != pc; i++) ;
-        if (i == GSQ_SITES) kh1_gsq_site_lost++;
-        else {
-            kh1_gsq_site_pc[i] = pc;
-            kh1_gsq_site_n[i]++;
-            kh1_gsq_site_us[i] += clock_us() - t0;
-        }
-    }
+    t1 = clock_us();
+    *q->us_wait += t1 - t0;
+    if (kh1_wp_on && (q == &gsq || q == &recq)) kh1_wp_wait(-1, q == &gsq ? KH1_WP_GSQ : KH1_WP_RECQ, q->site, t0, t1, ws);
 }
 
 /* room for n contiguous words at wpos (a wrap marker and the wait for the consumer as needed) */
 static void q_room(KH1Q *q, u32 n) {
     u32 size = q->mask + 1, end = size - (q->wpos & q->mask);
+    q->site = 1; /* (waitprof: a wait here is for room) */
     if (end < n) {
         q_wait_tail(q, q->wpos + end - size); /* the marker's word must be free too */
         q->ring[q->wpos & q->mask] = 0;
@@ -432,6 +530,7 @@ static void q_put(KH1Q *q, KH1GsqFn fn, const u32 *args, u32 nargs, const void *
         }
     }
     if (n > (q->mask + 1) / 2) { /* larger than the ring can take: run it here, the consumer idle */
+        q->site = 1;
         q_wait_tail(q, q->wpos);
         fn(args, (const u32 *)data, nqw);
         return;
@@ -464,10 +563,12 @@ static int q_init(KH1Q *q, u32 bytes) {
 /* ---- the GS worker ---- */
 static void worker(void) {
     u32 t = LOAD(gsq.tail), lcg = 1;
+    kh1_wp_thread(KH1_WP_WORKER);
     for (;;) {
         kh1_profile_cpu_tick(1);
         u32 h = LOAD(gsq.head), spin, t0;
         if (t == h) {
+            u32 i0 = kh1_wp_on ? clock_us() : 0;
             for (spin = 0; spin < SPINS && (h = LOAD(gsq.head)) == t; spin++) ;
             if (h == t) {
                 /* 2026-11-01: with the pool (natref), the recording ops put so far go to the GPU thread first: a pool
@@ -477,7 +578,14 @@ static void worker(void) {
                     if (LOAD(kh1_recq_on)) q_publish(&recq);
                 }
                 STORE(worker_sleeps, 1);
-                if (LOAD(gsq.head) == t) sem_wait(0);
+                if (LOAD(gsq.head) == t) {
+                    u32 s0 = kh1_wp_on ? clock_us() : 0, s1;
+                    sem_wait(0);
+                    if (kh1_wp_on) {
+                        s1 = clock_us();
+                        kh1_wp_wait(KH1_WP_WORKER, KH1_WP_IDLE, 0, i0, s1, s1 - s0);
+                    }
+                }
                 STORE(worker_sleeps, 0);
                 continue;
             }
@@ -496,22 +604,16 @@ void kh1_gsq_flush(void) {
     if (kh1_gsq_on) q_publish(&gsq);
 }
 
-void __attribute__((noinline)) kh1_gsq_sync(void) {
-    if (kh1_gsq_on) {
-        gsq_site = (u32)(unsigned long)__builtin_return_address(0);
-        q_wait_tail(&gsq, gsq.wpos);
-        gsq_site = 0;
-    }
+void kh1_gsq_sync(void) {
+    gsq.site = (u32)(unsigned long)__builtin_return_address(0);
+    if (kh1_gsq_on) q_wait_tail(&gsq, gsq.wpos);
 }
 
 u32 kh1_gsq_pos(void) { return gsq.wpos; }
 
-void __attribute__((noinline)) kh1_gsq_wait(u32 pos) {
-    if (kh1_gsq_on) {
-        gsq_site = (u32)(unsigned long)__builtin_return_address(0);
-        q_wait_tail(&gsq, pos);
-        gsq_site = 0;
-    }
+void kh1_gsq_wait(u32 pos) {
+    gsq.site = (u32)(unsigned long)__builtin_return_address(0);
+    if (kh1_gsq_on) q_wait_tail(&gsq, pos);
 }
 
 int kh1_gsq_hold; /* 2026-11-07 (gsqueue.h) */
@@ -651,9 +753,10 @@ static int gq_more(u32 seen, u32 rt, u32 gt) {
 }
 static void gq_worker(void) {
     u32 seen = 0, rt = 0, gt = 0, lcg = 1, glcg = 1;
+    kh1_wp_thread(KH1_WP_GPU);
     for (;;) {
         kh1_profile_cpu_tick(2);
-        u32 spin, t0, h;
+        u32 spin, t0, h, i0 = kh1_wp_on ? clock_us() : 0;
         for (spin = 0; spin < SPINS && !gq_more(seen, rt, gt); spin++) ;
         if (LOAD(gq_posted) != seen) {
             t0 = clock_us();
@@ -682,14 +785,21 @@ static void gq_worker(void) {
         /* as the GS worker before it sleeps: with the pool (natref), a free held back may be what the game waits for */
         if (LOAD(kh1_gsq_gq) && kh1_pool_on && kh1_gsq_idle_hook) kh1_gsq_idle_hook();
         STORE(gq_worker_sleeps, 1);
-        if (!gq_more(seen, rt, gt)) gq_sem_wait(0);
+        if (!gq_more(seen, rt, gt)) {
+            u32 s0 = kh1_wp_on ? clock_us() : 0, s1;
+            gq_sem_wait(0);
+            if (kh1_wp_on) {
+                s1 = clock_us();
+                kh1_wp_wait(KH1_WP_GPU, KH1_WP_IDLE, 0, i0, s1, s1 - s0);
+            }
+        }
         STORE(gq_worker_sleeps, 0);
     }
 }
 
 /* returns once at most `left` jobs are posted and not yet ended */
 static void gq_wait_left(u32 left) {
-    u32 spin, t0;
+    u32 spin, t0, ws = 0, t1;
     if (LOAD(gq_posted) - LOAD(gq_done) <= left) return;
     t0 = clock_us();
     kh1_gpuq_waits++;
@@ -698,11 +808,17 @@ static void gq_wait_left(u32 left) {
         for (spin = 0; spin < SPINS && LOAD(gq_posted) - LOAD(gq_done) > left; spin++) ;
         if (LOAD(gq_posted) - LOAD(gq_done) <= left) break;
         STORE(gq_waiter_sleeps, 1);
-        if (LOAD(gq_posted) - LOAD(gq_done) > left) gq_sem_wait(1);
+        if (LOAD(gq_posted) - LOAD(gq_done) > left) {
+            u32 s0 = kh1_wp_on ? clock_us() : 0;
+            gq_sem_wait(1);
+            if (kh1_wp_on) ws += clock_us() - s0;
+        }
         STORE(gq_waiter_sleeps, 0);
     }
     gq_waiting = 0;
-    kh1_gpuq_us_wait += clock_us() - t0;
+    t1 = clock_us();
+    kh1_gpuq_us_wait += t1 - t0;
+    if (kh1_wp_on) kh1_wp_wait(-1, KH1_WP_GPUQ, 0, t0, t1, ws);
 }
 
 void kh1_gpuq_wait(void) {
@@ -846,11 +962,16 @@ void kh1_recq_drain(void) {
 
 /* waits until *c has reached want (a count another thread moves up: pipes.c's submits ended), naps between polls */
 void kh1_q_wait_count(volatile u32 *c, u32 want) {
-    u32 spin;
+    u32 spin, t0 = kh1_wp_on ? clock_us() : 0, napped = 0;
     for (;;) {
         for (spin = 0; spin < SPINS && (s32)(LOAD(*c) - want) < 0; spin++) ;
-        if ((s32)(LOAD(*c) - want) >= 0) return;
+        if ((s32)(LOAD(*c) - want) >= 0) break;
         nap();
+        napped = 1;
+    }
+    if (kh1_wp_on && napped) {
+        u32 t1 = clock_us();
+        kh1_wp_wait(-1, KH1_WP_COUNT, 0, t0, t1, t1 - t0);
     }
 }
 
@@ -860,6 +981,7 @@ void kh1_recq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 
 }
 
 void kh1_recq_sync(void) {
+    recq.site = (u32)(unsigned long)__builtin_return_address(0);
     if (kh1_recq_on) q_wait_tail(&recq, recq.wpos);
 }
 
@@ -868,6 +990,7 @@ void kh1_recq_sync(void) {
 u32 kh1_recq_pos(void) { return recq.wpos; }
 
 void kh1_recq_wait(u32 pos) {
+    recq.site = (u32)(unsigned long)__builtin_return_address(0);
     if (kh1_recq_on) q_wait_tail(&recq, pos);
 }
 
@@ -915,7 +1038,11 @@ static void pool_wait(u32 want) {
         if ((s32)(LOAD(pool_freed) - want) >= 0) break;
         nap();
     }
-    kh1_pool_us_wait += clock_us() - t0;
+    {
+        u32 t1 = clock_us();
+        kh1_pool_us_wait += t1 - t0;
+        if (kh1_wp_on) kh1_wp_wait(-1, KH1_WP_POOL, 0, t0, t1, t1 - t0);
+    }
 }
 
 u32 *kh1_pool_get(u32 nqw, u32 *end) {

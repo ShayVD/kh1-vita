@@ -86,6 +86,7 @@ static void state(void) {
 /* the draws: a program, a register seed and a chain (its packets laid out as DMA tags, words that stay put) */
 #define DRAWS 120
 #define PK 12
+#define ALIAS 20
 static u32 chain_w[DRAWS][PK * 300][4];
 static struct { int prog; u32 seed, n, tags[PK][2]; } dr[DRAWS];
 static u32 b_records(u32 (*q)[4], int p10, u32 maxq) {
@@ -152,6 +153,13 @@ static void make(void) {
             at += 1 + num + tr;
         }
     }
+    /* 2026-11-13 (natonekey): the last ALIAS draws send an earlier draw's chain again with other registers (another
+     * colour, F and flags: the same mesh drawn twice a frame), so one address comes with two keys */
+    for (d = DRAWS - ALIAS; d < DRAWS; d++) {
+        u32 seed = dr[d].seed;
+        dr[d] = dr[d - ALIAS];
+        dr[d].seed = seed;
+    }
 }
 /* between frames: every matrix body rewritten; from frame flip_from on, a vertex word flipped in some packets */
 static u32 flip_from = 3;
@@ -195,6 +203,8 @@ static void go(int one, int pooled, u32 frames, u32 *hp, u32 *hs, u32 *np) {
     tr_gen = ~0u;
     kh1_vu1_natone = one;
     memset(bd_tab, 0, sizeof bd_tab); /* (natonepin: no chain trusted from an earlier pass) */
+    bd_ar_head = 0; /* (natonetpl: no template either) */
+    bd_ar_epoch++;
     kh1_vu1_draw_room = pooled ? room : 0;
     kh1_vu1_bd_room = pooled ? bdroom : 0;
     h_pay = h_st = 2166136261u;
@@ -221,7 +231,8 @@ static void go(int one, int pooled, u32 frames, u32 *hp, u32 *hs, u32 *np) {
             rs = s;
             tpc = mpg_epc[p];
             kh1_vif1_end();
-            if (!one || !kh1_vu1_bdraw(dr[d].tags, dr[d].n, 0)) {
+            /* (as dmawalk.c: before its shape test the trusted hand-over, natonetpl's, then the tested one) */
+            if (!one || (!kh1_vu1_bdraw_trusted(dr[d].tags, dr[d].n) && !kh1_vu1_bdraw(dr[d].tags, dr[d].n, 0))) {
                 kh1_vu1_bdraw_rec_begin(dr[d].tags, dr[d].n);
                 send_pk(dr[d].tags, dr[d].n);
                 kh1_vu1_bdraw_rec_end();
@@ -237,8 +248,57 @@ static void go(int one, int pooled, u32 frames, u32 *hp, u32 *hs, u32 *np) {
     *np = n_pay;
 }
 
+static int cfg_run(int keyed, int tpl, u32 *one_o);
 int main(void) {
-    u32 pass, fails = 0, one_all = 0, kept_all = 0, stale_all = 0, skip_all = 0;
+    /* 2026-11-13 (natonekey, natonetpl): every pass with both on (the defaults), each off, both off (as before), and the
+     * template's check mode */
+    static const int cfg[5][2] = { { 1, 1 }, { 0, 1 }, { 1, 0 }, { 0, 0 }, { 1, 2 } };
+    u32 one[5], k;
+    int bad = 0;
+    for (k = 0; k < 5; k++) {
+        u32 t0 = kh1_vu1_bd_tpl_n[0], t1 = kh1_vu1_bd_tpl_n[1], t5 = kh1_vu1_bd_tpl_n[5];
+        printf("vu1one_test: natonekey=%d natonetpl=%d\n", cfg[k][0], cfg[k][1]);
+        bad |= cfg_run(cfg[k][0], cfg[k][1], &one[k]);
+        printf("vu1one_test: natonekey=%d natonetpl=%d: %u chains from a template, %u of them before the shape test, %u "
+               "check mode differences\n", cfg[k][0], cfg[k][1], kh1_vu1_bd_tpl_n[0] - t0, kh1_vu1_bd_tpl_n[1] - t1,
+               kh1_vu1_bd_tpl_n[5] - t5);
+        if (cfg[k][1] == 1 && (kh1_vu1_bd_tpl_n[0] == t0 || kh1_vu1_bd_tpl_n[1] == t1)) {
+            printf("vu1one_test: natonetpl=1: no chain from a template, or none before the shape test\n");
+            bad = 1;
+        }
+        if (cfg[k][1] != 1 && kh1_vu1_bd_tpl_n[1] != t1) {
+            printf("vu1one_test: natonetpl=%d: a chain handed over before the shape test\n", cfg[k][1]);
+            bad = 1;
+        }
+        if (cfg[k][1] == 0 && kh1_vu1_bd_tpl_n[0] != t0) {
+            printf("vu1one_test: natonetpl=0: a chain from a template\n");
+            bad = 1;
+        }
+        if (kh1_vu1_bd_tpl_n[5] != t5) {
+            printf("vu1one_test: natonetpl's check mode: a template differed from the old tests\n");
+            bad = 1;
+        }
+    }
+    if (one[0] <= one[1] || one[2] <= one[3]) { /* (a chain sent with two keys keeps both only with natonekey) */
+        printf("vu1one_test: natonekey=1 handed over no more chains as one than natonekey=0 (%u / %u, %u / %u)\n", one[0],
+               one[1], one[2], one[3]);
+        bad = 1;
+    }
+    if (bad) {
+        printf("vu1one_test: FAILED\n");
+        return 1;
+    }
+    printf("vu1one_test: ok (natonekey / natonetpl 1 1, 0 1, 1 0, 0 0, 1 2: payloads and VU state the same as packet by "
+           "packet in each; chains as one %u / %u / %u / %u / %u)\n", one[0], one[1], one[2], one[3], one[4]);
+    return 0;
+}
+static int cfg_run(int keyed, int tpl, u32 *one_o) {
+    u32 pass, fails = 0, one_all = 0, kept_all = 0, stale_all = 0, skip_all = 0, k0 = kh1_vu1_bd_kept, p0 = kh1_vu1_bd_packets;
+    kh1_vu1_bd_keyed = keyed;
+    kh1_vu1_bd_tpl = tpl;
+    kh1_vu1_bd_hashn = 8;
+    kh1_vu1_bd_quiet = 60;
+    flip_from = 3;
     kh1_vu1_native = 0;
     kh1_vu1_natcall = 1;
     kh1_vu1_natchain = 1;
@@ -247,7 +307,7 @@ int main(void) {
     kh1_vu1_draw_take = take;
     kh1_vu1_bd_hand = bdhand;
     kh1_vu1_bd_mark = bdmark;
-    kh1_natvb_mem = (u8 *)malloc(16u << 20);
+    if (!kh1_natvb_mem) kh1_natvb_mem = (u8 *)malloc(16u << 20);
     kh1_vu1_bd_pin = 0;
     for (pass = 0; pass < 6; pass++) {
         u32 hp0, hs0, np0, hp1, hs1, np1, c0, m0, frames = pass < 4 ? 6 : 4, pooled = pass & 1;
@@ -280,7 +340,7 @@ int main(void) {
             printf("vu1one_test: pass %u: no PATH1 marks unpooled\n", pass);
             fails++;
         }
-        if (pass < 4 && kh1_vu1_bd_no[1] == m0) {
+        if (pass < 4 && kh1_vu1_bd_no[1] == m0 && !keyed) { /* (keyed: counted below, over all passes) */
             printf("vu1one_test: pass %u: no kept chain refused for changed words\n", pass);
             fails++;
         }
@@ -311,7 +371,11 @@ int main(void) {
             memcpy(chain_w, copy, sizeof copy);
             rs = keep;
             kh1_vu1_bd_pin = mode == 1 ? 2 : 1;
-            go(1, 1, 24, &hp1, &hs1, &np1);
+            {
+                u32 c0 = kh1_vu1_bd_chains;
+                go(1, 1, 24, &hp1, &hs1, &np1);
+                one_all += kh1_vu1_bd_chains - c0;
+            }
             memcpy(chain_w, copy, sizeof copy);
             printf("vu1one_test: natonepin pass %u (pin %d): %u hashes left out, %u of them would have differed, payloads "
                    "%s\n", mode, kh1_vu1_bd_pin, kh1_vu1_bd_hashskip - sk0, kh1_vu1_bd_pinbad - pb0,
@@ -334,13 +398,18 @@ int main(void) {
             }
         }
     }
-    kept_all = kh1_vu1_bd_kept;
-    skip_all = kh1_vu1_bd_packets;
+    kept_all = kh1_vu1_bd_kept - k0;
+    skip_all = kh1_vu1_bd_packets - p0;
+    *one_o = one_all;
+    if (!stale_all) {
+        printf("vu1one_test: no kept chain refused for changed words\n");
+        fails++;
+    }
     if (fails) {
         printf("vu1one_test: FAILED (%u)\n", fails);
         return 1;
     }
-    printf("vu1one_test: ok (6 passes: %u chains handed over as one, %u packets, %u kept, %u refused for an entry gone or "
+    printf("vu1one_test: (6 + 3 passes: %u chains handed over as one, %u packets, %u kept, %u refused for an entry gone or "
            "changed; payloads and VU state the same as packet by packet)\n", one_all, skip_all, kept_all, stale_all);
     return 0;
 }

@@ -23,6 +23,7 @@
 #include "vgl_shader.h"
 #include "vgl_ui.h"
 #include "vita.h"
+#include "gsqueue.h" /* waitprof */
 
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
@@ -182,6 +183,8 @@ static void finish_at(int at) {
     kh1_vita_finishes++;
     kh1_vita_us_finish_at[at] += us;
     kh1_vita_finishes_at[at]++;
+    if (kh1_wp_on)
+        kh1_wp_wait(-1, KH1_WP_GPUHW + at, 0, (u32)t, (u32)t + us, us);
 }
 /* Per-scene fences (the legacy backend's session 151 notifications): each
  * backend scene number maps to the vitaGL scene fence that covers it, so a CLUT
@@ -227,6 +230,8 @@ static void wait_scene(u32 n, int at) {
     kh1_vita_finishes++;
     kh1_vita_us_finish_at[at] += us;
     kh1_vita_finishes_at[at]++;
+    if (kh1_wp_on)
+        kh1_wp_wait(-1, KH1_WP_GPUHW + at, 0, (u32)t, (u32)t + us, us);
 }
 /* 0.0.96 (config texpcache=, default 1): the filter and wrap modes last set on each of the port's GL textures, so a
  * texture bound again with the same ones skips SET_TEXTURE's four glTexParameteri.  vitaGL resets a texture's modes

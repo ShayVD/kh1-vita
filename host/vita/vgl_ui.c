@@ -64,7 +64,22 @@ void kh1_vgl_flush_samples(void) {
     __atomic_store_n(&display_sample_frame, 0, __ATOMIC_RELEASE);
 }
 
-void kh1_vgl_lock(void){if(mutex>=0)sceKernelLockMutex(mutex,1,0);}
+/* waitprof (gsqueue.h): a lock that has to wait is timed, and the swap */
+extern int kh1_wp_on;
+unsigned kh1_wp_clock(void);
+void kh1_wp_wait(int thread,int reason,unsigned site,unsigned t0,unsigned t1,unsigned asleep);
+enum{WP_VGL=11,WP_SWAP=12}; /* gsqueue.h's KH1_WP_VGL, KH1_WP_SWAP (main.c checks them) */
+void kh1_vgl_lock(void){
+    if(mutex<0)return;
+    if(kh1_wp_on){
+        unsigned t0,t1;
+        if(sceKernelTryLockMutex(mutex,1)>=0)return;
+        t0=kh1_wp_clock();sceKernelLockMutex(mutex,1,0);t1=kh1_wp_clock();
+        kh1_wp_wait(-1,WP_VGL,0,t0,t1,t1-t0);
+        return;
+    }
+    sceKernelLockMutex(mutex,1,0);
+}
 void kh1_vgl_unlock(void){if(mutex>=0)sceKernelUnlockMutex(mutex,1);}
 static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(type);GLint ok;glShaderSource(s,1,&text,0);glCompileShader(s);glGetShaderiv(s,GL_COMPILE_STATUS,&ok);if(!ok){char message[512];glGetShaderInfoLog(s,sizeof message,0,message);kh1_vita_log("kh1-vgl: UI shader failed: %s\n",message);return 0;}return s;}
 /* 0.0.23: config.txt's gxmrings=N (the GXM VDM, vertex and fragment ring buffers N times their defaults, 1 to 8)
@@ -130,7 +145,12 @@ void vita2d_set_clear_color(unsigned color){clear_color=color;}
 void vita2d_start_drawing(void){kh1_vgl_lock();glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,960,544);glDepthRangef(0,1);glDisable(GL_SCISSOR_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glColorMask(1,1,1,1);}
 void vita2d_clear_screen(void){glClearColor((clear_color&255)/255.f,(clear_color>>8&255)/255.f,(clear_color>>16&255)/255.f,(clear_color>>24)/255.f);glClear(GL_COLOR_BUFFER_BIT);}
 void vita2d_end_drawing(void){}
-void vita2d_swap_buffers(void){vglSwapBuffers(GL_FALSE);kh1_vgl_unlock();kh1_vgl_flush_samples();}
+void vita2d_swap_buffers(void){
+    unsigned t0=kh1_wp_on?kh1_wp_clock():0;
+    vglSwapBuffers(GL_FALSE);
+    if(kh1_wp_on)kh1_wp_wait(-1,WP_SWAP,0,t0,kh1_wp_clock(),0);
+    kh1_vgl_unlock();kh1_vgl_flush_samples();
+}
 void vita2d_wait_rendering_done(void){kh1_vgl_lock();glFinish();kh1_vgl_unlock();}
 void kh1_vgl_ui_quad(GLuint texture,float x,float y,float w,float h,float u0,float v0,float u1,float v1,unsigned rgba,int opaque){
     float vertices[16]={x/480-1,1-y/272,u0,v0,(x+w)/480-1,1-y/272,u1,v0,x/480-1,1-(y+h)/272,u0,v1,(x+w)/480-1,1-(y+h)/272,u1,v1};

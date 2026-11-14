@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "common.h"
+#include "platform/vu1.h" /* (KH1_RB_T / KH1_RB_N, KH1Vu1C2Stats) */
 
 void (*kh1_vu1_kick)(const u32 *q, u32 nqw);
 void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
@@ -39,6 +40,12 @@ void (*kh1_vu1_bd_mark)(void);
 int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { none("kh1_vu1_bdraw"); return 0; }
 void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_rec_begin"); }
 void kh1_vu1_bdraw_rec_end(void) { none("kh1_vu1_bdraw_rec_end"); }
+/* 2026-11-13 (rb-handover: rbtime, natonetpl; dmawalk.c): never reached with the VU1 path off */
+int kh1_rbtime, kh1_vu1_bd_why, kh1_vu1_bd_tpl, kh1_vu1_bd_sum_ok;
+u32 *kh1_vu1_bd_sum;
+u32 kh1_rb_us[KH1_RB_T], kh1_rb_n[KH1_RB_N], kh1_vu1_bd_tpl_n[6];
+int kh1_vu1_bdraw_trusted(u32 (*tags)[2], u32 n) { none("kh1_vu1_bdraw_trusted"); return 0; }
+int kh1_vu1_bd_would(u32 (*tags)[2], u32 n) { none("kh1_vu1_bd_would"); return 0; }
 /* (dmawalk.c's other references, missing here since natp13w and p2same: the tests link no host main or P13 worker) */
 u32 *(*kh1_vu1_p13_get)(u32 nqw, u32 *end);
 void (*kh1_vu1_p13_put)(u32 *p, u32 outqw, u32 end);
@@ -67,8 +74,8 @@ int kh1_pppnative;
 void kh1_ppp_barrier(void) { }
 
 /* DMA timing state normally supplied by the VU1 implementation. */
-int kh1_clocksmp = 1;
-int kh1_dma_cur_kind = 8;
+__attribute__((weak)) int kh1_clocksmp = 1;
+__attribute__((weak)) int kh1_dma_cur_kind = 8; /* (weak: zstore_test defines both) */
 
 /* 2026-11-13 (natmap.h, docs/native-map-renderer.md M3b): what host/port/natmap.c takes from vu1.c and natdraw.c.  The
  * tests that link the walk with natmap.c but not those leave kh1_natmap 0 (and kh1_dma_vu1 0), so these are never
@@ -103,5 +110,5 @@ void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0,
 }
 /* (natmap C2) */
 int kh1_vu1_c2;
-u32 kh1_vu1_c2_stats[15]; /* (vu1.h KH1Vu1C2Stats's size) */
+KH1Vu1C2Stats kh1_vu1_c2_stats;
 void kh1_vu1_grid_game(int kind, const u32 (*q)[4]) { (void)kind; (void)q; }

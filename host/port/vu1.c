@@ -207,6 +207,8 @@ int kh1_vu1_natone = 1;
 int kh1_clocksmp = 1;
 static u32 bd_smp;
 u32 kh1_vu1_bd_chains, kh1_vu1_bd_packets, kh1_vu1_bd_kept, kh1_vu1_bd_no[4], kh1_vu1_bd_mpg_skip, kh1_vu1_bd_mpg_cmp;
+int kh1_rbtime, kh1_vu1_bd_why = 5; /* 2026-11-13 (rb-handover, vu1.h) */
+u32 kh1_rb_us[KH1_RB_T], kh1_rb_n[KH1_RB_N];
 u32 kh1_vu1_bd_us[3]; /* 2026-11-09 (tt-perf): kh1_vu1_bdraw's time: the staleness tests, the runs, the hand-off */
 int kh1_vu1_bd_pin = 1, kh1_vu1_bd_hashn = 8, kh1_vu1_bd_quiet = 60; /* 2026-11-11 (natonepin, vu1.h) */
 u32 kh1_vu1_bd_hashdone, kh1_vu1_bd_hashskip, kh1_vu1_bd_pinbad;
@@ -1980,10 +1982,39 @@ typedef struct {
     u32 id; /* 2026-11-09 (natbjoin): a new number each time the chain is kept (vu1.h kh1_vu1_bd_hand) */
     u32 hok; /* 2026-11-11 (natonepin): full tests passed in a row since it was kept with these entries */
     u32 vol; /* its words were found changed once (at this address): hashed every time */
+    u32 rgba, f, fl; /* 2026-11-13 (natonekey): the key its entries were looked up by when it was kept (bd_key) */
+    u32 use;         /* natonekey: bd_use when it was last handed over or kept (the set's oldest is replaced) */
+    u32 tpl, tep;    /* 2026-11-13 (natonetpl): its template in bd_ar (the word after it; 0 none) and the arena's epoch */
+    u32 sum, sumok;  /* natonetpl: with the template, room for the walk's summaries of its payloads; filled */
     KH1NatVb *e[BD_MAX];
 } BdChain;
 static BdChain bd_tab[BD_SLOTS];
-static u32 bd_raddr, bd_rpk, bd_rnum, bd_smp, bd_ids;
+static u32 bd_raddr, bd_rpk, bd_rnum, bd_smp, bd_ids, bd_rkey[3], bd_use;
+/* 2026-11-13 (natonekey, vu1.h): the table as sets of BD_WAYS, a chain kept by its address, length, program and key */
+int kh1_vu1_bd_keyed = 1;
+#define BD_WAYS 4
+static BdChain *bd_set(u32 addr) {
+    return &bd_tab[((addr * 0x9E3779B1u) >> 22 & (BD_SLOTS / BD_WAYS - 1)) * BD_WAYS];
+}
+/* the set's way kept for this chain with this program and key, or 0 and in *nr the nearest one and how near (0 no way
+ * has the address, 1 one with another length, 2 another program, 3 another key) */
+static BdChain *bd_find(u32 addr, u32 n, u32 num, u32 rgba, u32 f, u32 fl, int *near, BdChain **nr) {
+    BdChain *s = bd_set(addr);
+    int w, k;
+    *near = 0;
+    *nr = 0;
+    for (w = 0; w < BD_WAYS; w++) {
+        BdChain *c = &s[w];
+        if (!c->id || c->addr != addr) continue;
+        k = c->n != n ? 1 : c->num != num ? 2 : 3;
+        if (k == 3 && c->rgba == rgba && c->f == f && c->fl == fl) return c;
+        if (k > *near) {
+            *near = k;
+            *nr = c;
+        }
+    }
+    return 0;
+}
 u32 *(*kh1_vu1_bd_room)(u32 maxqw);
 void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
 void (*kh1_vu1_bd_mark)(void);
@@ -2026,30 +2057,56 @@ static void bd_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
 void kh1_vu1_bdraw_rec_begin(u32 (*tags)[2], u32 n) {
     u32 num, ep, pc;
     bd_rec = 0;
-    if (!bd_gate(n) || bd_prog(&num, &ep, &pc) < 0) return;
+    if (!bd_gate(n) || bd_prog(&num, &ep, &pc) < 0) {
+        kh1_rb_n[KH1_RB_REC]++;
+        return;
+    }
     bd_rec = 1;
     bd_rn = bd_runs = 0;
     bd_raddr = tags[0][0];
     bd_rpk = n;
     bd_rnum = num;
+    bd_key(num, &bd_rkey[0], &bd_rkey[1], &bd_rkey[2]);
 }
 void kh1_vu1_bdraw_rec_end(void) {
     BdChain *c;
+    int vol = 0; /* (natonekey: the address's mark, whichever way holds it) */
     if (!bd_rec) return;
     bd_rec = 0;
-    if (bd_rn != bd_rpk || bd_runs != bd_rpk) return; /* a run that was not a hit, or one more run than packets */
-    c = bd_at(bd_raddr);
-    /* (natbjoin: kept again with the same entries, e.g. after a refusal for the VU's state, it keeps its id, so the GPU
-     * thread keeps what it made of it) */
-    if (c->id && c->addr == bd_raddr && c->n == bd_rpk && c->num == bd_rnum && !memcmp(c->e, bd_re, bd_rpk * sizeof bd_re[0])) {
-        kh1_vu1_bd_kept++;
+    if (bd_rn != bd_rpk || bd_runs != bd_rpk) { /* a run that was not a hit, or one more run than packets */
+        kh1_rb_n[KH1_RB_REC + 1]++;
         return;
     }
+    if (kh1_vu1_bd_keyed) { /* natonekey: this chain's own way, else an empty one, else the set's oldest */
+        BdChain *s = bd_set(bd_raddr), *nr;
+        int w, near;
+        c = bd_find(bd_raddr, bd_rpk, bd_rnum, bd_rkey[0], bd_rkey[1], bd_rkey[2], &near, &nr);
+        for (w = 0; w < BD_WAYS; w++) vol |= s[w].id && s[w].addr == bd_raddr && s[w].vol;
+        for (w = 0; !c && w < BD_WAYS; w++)
+            if (!s[w].id) c = &s[w];
+        if (!c)
+            for (c = s, w = 1; w < BD_WAYS; w++)
+                if ((s32)(s[w].use - c->use) < 0) c = &s[w];
+        c->use = ++bd_use;
+    } else c = bd_at(bd_raddr);
+    /* (natbjoin: kept again with the same entries, e.g. after a refusal for the VU's state, it keeps its id, so the GPU
+     * thread keeps what it made of it) */
+    if (c->id && c->addr == bd_raddr && c->n == bd_rpk && c->num == bd_rnum && !memcmp(c->e, bd_re, bd_rpk * sizeof bd_re[0]) &&
+        c->rgba == bd_rkey[0] && c->f == bd_rkey[1] && c->fl == bd_rkey[2]) { /* (the key: the entries' own, so the same) */
+        kh1_vu1_bd_kept++;
+        kh1_rb_n[KH1_RB_REC + 2]++;
+        return;
+    }
+    kh1_rb_n[KH1_RB_REC + (!c->id ? 3 : c->addr == bd_raddr ? 4 : 5)]++;
     if (c->addr != bd_raddr) c->vol = 0; /* (natonepin: another chain in the slot; the same one keeps its mark) */
+    if (vol) c->vol = 1;
     c->hok = 0;
     c->addr = bd_raddr;
     c->n = bd_rpk;
     c->num = bd_rnum;
+    c->rgba = bd_rkey[0];
+    c->f = bd_rkey[1];
+    c->fl = bd_rkey[2];
     if (!++bd_ids) ++bd_ids;
     c->id = bd_ids;
     memcpy(c->e, bd_re, bd_rpk * sizeof bd_re[0]);
@@ -2086,43 +2143,217 @@ u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
     s32 last[3] = { -1, -1, -1 };
     return nd_18_build(18, ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
 }
-int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
+/* 2026-11-13 (natonetpl, vu1.h; docs/native-plan.md "Renderer B's mesh hand-over").  A kept chain handed over as one
+ * still read, a packet, its entry (the key, the counts, the stubs' and the plan's addresses, each on its own cache
+ * line), the stubs and the matrix plan in natvb's CPU ring, and before that the walk read each packet's last words for
+ * its shape (dmawalk.c bc_shape).  The template is what those reads come to, kept with the chain in one run of memory:
+ * a head a packet (its tag's three words as they were, its entry's allocation number, the image's and the payload's
+ * sizes, the slots' last loads) and after the heads each packet's matrix plan and its payload's image (the header and
+ * the stubs, as kh1_natvb_payload writes them but for the sequence number).  It is made when a chain passes natone's
+ * tests the old way, and stands while each packet's tag words are the same and its entry is the same allocation, live
+ * and findable (natgrid's pinned test, kh1_natvb0_pinned: an entry's words never change while it is live) - with the
+ * chain's key, all the old key test said.  Then a packet is: the image copied, its sequence number set, its matrices
+ * copied from the packet (or a slot), the number noted in its entry.  The VIF1 / VU1 state is left as the old loop
+ * leaves it (natone=2 compares both against the packets' own pass).  On the frames natonepin leaves the hash out, such a
+ * chain is handed over before the walk tests its shape (kh1_vu1_bdraw_trusted): the last words of a packet (NOPs and one
+ * MSCNT) are then trusted as the words the hash covers are.  P13's chains keep the old loop */
+int kh1_vu1_bd_tpl = 1;
+u32 *kh1_vu1_bd_sum; /* (vu1.h: set around kh1_vu1_bd_hand) */
+int kh1_vu1_bd_sum_ok;
+u32 kh1_vu1_bd_tpl_n[6]; /* chains handed over from a template, of them before the shape test; templates made, dropped
+                          * (a tag or an entry changed), arena resets; check mode: templates that differed */
+typedef struct {
+    u32 t0, t2, t3, gen; /* the tag's words, the entry's allocation number */
+    u32 img, nmat, body; /* the image's qwords, the matrices, the body's word in bd_ar (the plan, then the image) */
+    s32 last[3];
+} BdTp;
+#define BD_AR_WORDS (1u << 19) /* 2 MiB */
+static u32 bd_ar[BD_AR_WORDS] __attribute__((aligned(16)));
+static u32 bd_ar_head, bd_ar_epoch = 1;
+static BdTp *bd_tpl_of(const BdChain *c) {
+    return c->tpl && c->tep == bd_ar_epoch ? (BdTp *)(void *)&bd_ar[c->tpl - 1] : 0;
+}
+#define BD_TP_W ((u32)(sizeof(BdTp) / 4))
+#define BD_PLAN_W(nmat) ((((nmat) * 2u + 15u) / 16u) * 4u) /* the plan's s16s, in whole qwords */
+static void bd_tpl_make(BdChain *c, u32 (*tags)[2], u32 n) {
+    u32 i, words = ((n * BD_TP_W + 3) & ~3u) + n * 4, at;
+    BdTp *tp;
+    s16 plan[KH1_NAT_MATS];
+    for (i = 0; i < n; i++) words += BD_PLAN_W(KH1_NAT_MATS) + kh1_natvb_qw(c->e[i]) * 4; /* (at most) */
+    if (words > BD_AR_WORDS / 4) return;
+    if (bd_ar_head + words > BD_AR_WORDS) { /* full: every template made again as its chain comes */
+        bd_ar_epoch++;
+        bd_ar_head = 0;
+        kh1_vu1_bd_tpl_n[4]++;
+    }
+    tp = (BdTp *)(void *)&bd_ar[bd_ar_head];
+    at = bd_ar_head + ((n * BD_TP_W + 3) & ~3u);
+    c->tpl = 0;
+    c->sum = at + 1;
+    c->sumok = 0;
+    at += n * 4;
+    for (i = 0; i < n; i++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+        u32 nmat, pw;
+        tp[i].t0 = t[0];
+        tp[i].t2 = t[2];
+        tp[i].t3 = t[3];
+        nmat = kh1_natvb_tpl_plan(c->e[i], plan, tp[i].last, &tp[i].gen);
+        if (nmat > KH1_NAT_MATS) return;
+        pw = BD_PLAN_W(nmat);
+        memset(&bd_ar[at], 0, pw * 4);
+        memcpy(&bd_ar[at], plan, nmat * 2);
+        tp[i].nmat = nmat;
+        tp[i].body = at;
+        tp[i].img = kh1_natvb_tpl_img(c->e[i], (u32 (*)[4])(void *)&bd_ar[at + pw]);
+        at += pw + tp[i].img * 4;
+    }
+    c->tpl = bd_ar_head + 1;
+    c->tep = bd_ar_epoch;
+    bd_ar_head = at;
+    kh1_vu1_bd_tpl_n[2]++;
+}
+static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped);
+/* 1 when the chain would be handed over before the shape test: a standing template whose tags and entries are as when
+ * it was made, on a frame natonepin leaves its hash out.  Changes nothing */
+int kh1_vu1_bd_would(u32 (*tags)[2], u32 n) {
+    BdChain *c, *nr;
+    const BdTp *tp;
+    u32 num, ep, epc, rgba, f, fl, i;
+    int near;
+    if (!kh1_vu1_bd_tpl || !bd_gate(n) || bd_prog(&num, &ep, &epc) < 0 || num == 13) return 0;
+    bd_key(num, &rgba, &f, &fl);
+    if (kh1_vu1_bd_keyed) c = bd_find(tags[0][0], n, num, rgba, f, fl, &near, &nr);
+    else {
+        c = bd_at(tags[0][0]);
+        if (c->addr != tags[0][0] || c->n != n || c->num != num || c->rgba != rgba || c->f != f || c->fl != fl) c = 0;
+    }
+    if (!c || !(tp = bd_tpl_of(c)) || !bd_pin_skip(c)) return 0;
+    for (i = 0; i < n; i++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+        if (t[0] != tp[i].t0 || t[2] != tp[i].t2 || t[3] != tp[i].t3 || !kh1_natvb0_pinned(c->e[i], tp[i].gen)) return 0;
+    }
+    return 1;
+}
+int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) { return bd_draw(tags, n, dry, 1); }
+/* before the walk's shape test: 1 only for a chain with a standing template on a frame its hash is left out */
+int kh1_vu1_bdraw_trusted(u32 (*tags)[2], u32 n) {
+    return kh1_vu1_bd_tpl == 1 && kh1_vu1_bd_pin == 1 && bd_draw(tags, n, 0, 0);
+}
+static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
     static u32 nqw[BD_MAX];
     BdChain *c;
     u32 num, ep, epc, rgba, f, fl, i, total = 0, off = 0, t0 = 0, t1 = 0, t2 = 0, last = 0;
     u32 (*room)[4] = 0;
-    int prog, skip;
+    int prog, skip, rb = kh1_rbtime && kh1_vu1_clock && !dry;
+    u32 r0 = rb ? kh1_vu1_clock() : 0, rk = 0;
+    BdTp *tp = 0;
+    const int cnt = !dry && shaped; /* (before the shape test: no count, no reason; the walk tries again after it) */
+    if (shaped) kh1_vu1_bd_why = 4;
     if (!bd_gate(n)) return 0;
-    c = bd_at(tags[0][0]);
+    if (kh1_vu1_bd_keyed) { /* natonekey: the way kept for this program and key */
+        BdChain *nr;
+        int near;
+        rgba = f = fl = 0;
+        if ((prog = bd_prog(&num, &ep, &epc)) >= 0) bd_key(num, &rgba, &f, &fl);
+        c = bd_find(tags[0][0], n, prog >= 0 ? num : ~0u, rgba, f, fl, &near, &nr);
+        if (!c) {
+            int why = near < 2 ? 0 : prog < 0 || near == 2 ? 2 : 1;
+            if (cnt) {
+                kh1_vu1_bd_no[why]++;
+                if (why == 0) kh1_rb_n[KH1_RB_NONE + (near ? 2 : bd_set(tags[0][0])->id ? 1 : 0)]++;
+                else if (why == 2) kh1_rb_n[KH1_RB_ST + (prog >= 0)]++;
+                else kh1_rb_n[KH1_RB_KEYW + (nr->rgba != rgba ? 7 : nr->f != f ? 8 : 9)]++;
+            }
+            if (shaped) kh1_vu1_bd_why = why;
+            return 0;
+        }
+        c->use = ++bd_use;
+    } else c = bd_at(tags[0][0]);
     if (c->addr != tags[0][0] || c->n != n) {
-        if (!dry) kh1_vu1_bd_no[0]++;
+        if (cnt) kh1_vu1_bd_no[0]++;
+        if (cnt) kh1_rb_n[KH1_RB_NONE + (!c->id ? 0 : c->addr != tags[0][0] ? 1 : 2)]++;
+        if (shaped) kh1_vu1_bd_why = 0;
         return 0;
     }
     if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != c->num) {
-        if (!dry) kh1_vu1_bd_no[2]++;
+        if (cnt) kh1_vu1_bd_no[2]++;
+        if (cnt) kh1_rb_n[KH1_RB_ST + (prog >= 0)]++;
+        if (shaped) kh1_vu1_bd_why = 2;
         return 0;
     }
-    if (!dry && &kh1_natobj && kh1_natobj && kh1_natobj_chain) kh1_natobj_chain(tags[0][0], n, num);
-    if (kh1_vu1_clock && (!kh1_clocksmp || ((bd_smp = bd_smp * 1664525u + 1013904223u) >> 29) == 0))
+    /* before the shape test: only a standing template on a frame the hash is left out (its key the chain's, tested here
+     * for a table of one chain an address) */
+    if (!shaped && (num == 13 || !bd_tpl_of(c) || !bd_pin_skip(c))) return 0;
+    if (!dry && &kh1_natobj && kh1_natobj && kh1_natobj_chain) kh1_natobj_chain(tags[0][0], n, num); /* (natobj O3) */
+    if (kh1_vu1_clock && (rb || !kh1_clocksmp || ((bd_smp = bd_smp * 1664525u + 1013904223u) >> 29) == 0))
         t0 = kh1_vu1_clock(); /* (2026-11-12, clocksmp: 1 chain in 8 timed, x8; dmawalk.c kh1_dma_walk) */
-    if (kh1_natvb_pld) /* 2026-11-09 (tt-perf): every packet's entry and first words on their way (natdraw.h) */
-        for (i = 0; i < n; i++) kh1_natvb_pld_entry(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
     bd_key(num, &rgba, &f, &fl);
     skip = bd_pin_skip(c);
-    for (i = 0; i < n; i++) { /* every packet's entry the one its lookup would find */
+    if (kh1_vu1_bd_tpl && num != 13 && (tp = bd_tpl_of(c)) != 0) { /* natonetpl: the tags and the entries as when it was made */
+        int ok = c->rgba == rgba && c->f == f && c->fl == fl;
+        for (i = 0; i < n; i++) {
+            kh1_natvb0_prefetch(c->e[i]);
+            __builtin_prefetch((const u32 *)(unsigned long)tags[i][0]);
+            __builtin_prefetch(&bd_ar[tp[i].body]);
+        }
+        for (i = 0; ok && i < n; i++) {
+            const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+            if (t[0] != tp[i].t0 || t[2] != tp[i].t2 || t[3] != tp[i].t3 || !kh1_natvb0_pinned(c->e[i], tp[i].gen)) ok = 0;
+            else total += tp[i].img + tp[i].nmat * 4;
+        }
+        if (ok && kh1_vu1_bd_tpl == 2) { /* check mode: the old key test and the image made again say the same */
+            static u32 im[2 + 2 * 256][4];
+            for (i = 0; ok && i < n; i++) {
+                const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+                u32 k = t[3] >> 16 & 0xFF;
+                if ((t[3] & 0x3FF) || !kh1_natvb_still_key(c->e[i], t + 4, k ? k : 256, ep, rgba, f, fl) ||
+                    kh1_natvb_qw(c->e[i]) != tp[i].img + tp[i].nmat * 4 || tp[i].img > 2 + 2 * 256 ||
+                    kh1_natvb_tpl_img(c->e[i], im) != tp[i].img ||
+                    memcmp(im, &bd_ar[tp[i].body + BD_PLAN_W(tp[i].nmat)], tp[i].img * 16))
+                    ok = 0;
+            }
+            if (!ok) kh1_vu1_bd_tpl_n[5]++;
+        }
+        if (!ok) {
+            c->tpl = 0;
+            tp = 0;
+            total = 0;
+            kh1_vu1_bd_tpl_n[3]++;
+            if (!shaped) return 0;
+        }
+    }
+    if (!tp && kh1_natvb_pld) /* 2026-11-09 (tt-perf): every packet's entry and first words on their way (natdraw.h) */
+        for (i = 0; i < n; i++) kh1_natvb_pld_entry(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
+    for (i = 0; !tp && i < n; i++) { /* every packet's entry the one its lookup would find */
         const u32 *t = (const u32 *)(unsigned long)tags[i][0];
         u32 k = t[3] >> 16 & 0xFF;
         if ((t[3] & 0x3FF) || !kh1_natvb_still_key(c->e[i], t + 4, k ? k : 256, ep, rgba, f, fl)) {
             if (!dry) kh1_vu1_bd_no[1]++;
+            if (!dry && kh1_rbtime)
+                kh1_rb_n[KH1_RB_KEYW + ((t[3] & 0x3FF) ? 0 : kh1_natvb_still_why(c->e[i], t + 4, k ? k : 256, ep, rgba, f, fl))]++;
+            kh1_vu1_bd_why = 1;
             return 0;
         }
         if (skip && kh1_natvb_pld) kh1_natvb_pld_pay1(c->e[i]); /* (natonepin: what the hash brought in, the runs read) */
         total += kh1_natvb_qw(c->e[i]);
     }
-    if (skip && kh1_natvb_pld)
+    if (skip && kh1_natvb_pld && !tp)
         for (i = 0; i < n; i++) kh1_natvb_pld_pay2(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
+    if (tp && kh1_natvb_pld) /* (the template's: each packet's matrices, by its plan) */
+        for (i = 0; i < n; i++) {
+            const u32 *d = (const u32 *)(unsigned long)tags[i][0] + 4;
+            const s16 *pl = (const s16 *)(const void *)&bd_ar[tp[i].body];
+            u32 m;
+            for (m = 0; m < tp[i].nmat && m < 8; m++)
+                if (pl[m] >= 0) {
+                    __builtin_prefetch(d + pl[m] * 4);
+                    __builtin_prefetch(d + pl[m] * 4 + 12);
+                }
+        }
     { /* its words as they were: every packet hashed, or (natonepin) the chain's turn not come */
         int bad = 0;
+        if (rb) rk = kh1_vu1_clock();
         if (skip) kh1_vu1_bd_hashskip++;
         if (!skip || kh1_vu1_bd_pin == 2) {
             for (i = 0; i < n && !bad; i++)
@@ -2133,6 +2364,7 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
                 c->vol = 1;
                 c->hok = 0;
                 if (!dry) kh1_vu1_bd_no[1]++;
+                kh1_vu1_bd_why = 3;
                 return 0;
             }
             if (c->hok < ~0u) c->hok++;
@@ -2142,7 +2374,87 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
     if (!dry && kh1_vu1_bd_room && kh1_vu1_bd_hand) room = (u32 (*)[4])kh1_vu1_bd_room(total);
     if (!room && !dry) kh1_vu1_bd_no[3]++; /* (no room: each payload through kh1_vu1_draw, as the per-packet path's) */
     settle(); /* (the first run's; nothing between the runs leaves anything to settle) */
-    for (i = 0; i < n; i++) {
+    if (tp) { /* natonetpl: each packet from the chain's template; the state as the loop below leaves it */
+        static const int sb[3] = { 5, 12, 19 };
+        const u32 *reg[3]; /* each slot's matrix now: the register, or the last load's copy in the room */
+        u32 s, ra = 0, rm = 0;
+        const int rb2 = rb && kh1_rbtime == 2;
+        reg[0] = vf[5];
+        reg[1] = vf[12];
+        reg[2] = vf[19];
+        for (i = 0; i < n; i++) {
+            const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
+            const BdTp *p = &tp[i];
+            const s16 *pl = (const s16 *)(const void *)&bd_ar[p->body];
+            u32 (*ob)[4] = room ? room + off : nd_buf;
+            u32 k = t[3] >> 16 & 0xFF, r, m, seq, q = p->img + p->nmat * 4;
+            if (!k) k = 256;
+            if (i + 1 == n) { /* (what the last packet's STCYCL, held UNPACK and last word leave) */
+                NcUp *h = &nc_q[0];
+                cl = t[2] & 0xFF;
+                wl = t[2] >> 8 & 0xFF;
+                h->w = d;
+                h->cmd = t[3] >> 24 & 0x7F;
+                h->imm = t[3] & 0xFFFF;
+                h->num = k;
+                h->words = k * 4;
+                h->cl = cl;
+                h->wl = wl;
+                h->addr = ((h->imm & 0x3FF) + tops) & (DATA_QW - 1);
+                last = t[4 + (t[0] & 0xFFFF) * 4 - 1];
+            }
+            kh1_vu1_nc_qw += k; /* (nc_drop's counts) */
+            st.unpacks++;
+            kh1_vu1_nc_runs++;
+            if (!room && !dry && kh1_vu1_bd_mark) kh1_vu1_bd_mark();
+            top = tops;
+            itop = itops;
+            if (dbf) { dbf = 0; tops = base; }
+            else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+            if (rb2) ra = kh1_vu1_clock();
+            memcpy(ob, &bd_ar[p->body + BD_PLAN_W(p->nmat)], p->img * 16);
+            seq = ++kh1_natvb_seq;
+            if (!seq) seq = ++kh1_natvb_seq;
+            for (r = 3; r < p->img; r += 2) ob[r][3] = seq;
+            if (rb2) rm = kh1_vu1_clock();
+            for (m = 0; m < p->nmat; m++)
+                memcpy(ob[p->img + m * 4], pl[m] >= 0 ? d + pl[m] * 4 : reg[-1 - pl[m]], 64);
+            if (rb2) { /* (rbtime=2: the image and its numbers, the matrices; ~2 us of clock reads a packet) */
+                u32 rz = kh1_vu1_clock();
+                kh1_rb_us[KH1_RB_IMG] += rm - ra;
+                kh1_rb_us[KH1_RB_MAT] += rz - rm;
+            }
+            if (rb) {
+                kh1_rb_n[KH1_RB_QW] += p->img;
+                kh1_rb_n[KH1_RB_QW + 1] += p->nmat;
+            }
+            if (!dry) kh1_natvb_tpl_seq(c->e[i], seq);
+            for (s = 0; s < 3; s++)
+                if (p->last[s] >= 0) {
+                    if (room) reg[s] = ob[p->img + (u32)p->last[s] * 4];
+                    else memcpy(vf[sb[s]], ob[p->img + (u32)p->last[s] * 4], 64); /* (nd_buf is the next packet's too) */
+                }
+            if (room) {
+                nqw[i] = q;
+                off += q;
+            } else nd_hand(ob[0], q);
+        }
+        for (s = 0; s < 3; s++)
+            if (reg[s] != vf[sb[s]]) memcpy(vf[sb[s]], reg[s], 64);
+        if (num == 15) vi[13] = 0x8000;
+        nc_n = 0;
+        tpc = epc & (MICRO_N - 1);
+        if (!dry) {
+            kh1_vu1_drawn += n;
+            st.runs += n;
+            st_runs_all += n;
+            st.tr_runs += n;
+            if (prog < KH1_VU1_PROGS) tr_runs[prog] += n;
+        }
+        kh1_vu1_bd_tpl_n[0]++; /* (natone=2's dry passes too: what its comparison covered) */
+        kh1_vu1_bd_tpl_n[1] += !shaped;
+    }
+    for (i = 0; !tp && i < n; i++) {
         const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
         u32 k = t[3] >> 16 & 0xFF, qwc = t[0] & 0xFFFF, q;
         KH1NatVb *e = c->e[i];
@@ -2201,14 +2513,28 @@ int kh1_vu1_bdraw(u32 (*tags)[2], u32 n, int dry) {
         if (i + 1 == n) last = t[4 + qwc * 4 - 1]; /* the packet's last word: the MSCNT, or a NOP after it */
     }
     if (t0) t2 = kh1_vu1_clock();
-    if (room) kh1_vu1_bd_hand(nqw, n, (u32)(c - bd_tab), c->id);
+    if (room) { /* (natonetpl: the walk's summaries of a template's payloads are kept with it) */
+        kh1_vu1_bd_sum = tp && c->sum ? &bd_ar[c->sum - 1] : 0;
+        kh1_vu1_bd_sum_ok = tp && c->sumok;
+        kh1_vu1_bd_hand(nqw, n, (u32)(c - bd_tab), c->id);
+        if (kh1_vu1_bd_sum) c->sumok = kh1_vu1_bd_sum_ok;
+        kh1_vu1_bd_sum = 0;
+    }
+    if (!tp && kh1_vu1_bd_tpl && num != 13) bd_tpl_make(c, tags, n); /* natonetpl: for the next time it comes */
     cur = last == 0x17000000u ? 0x17 : 0; /* the code registers as the last word leaves them */
     cur_imm = cur_num = need = got = 0;
     if (!dry) {
         kh1_vu1_bd_chains++;
         kh1_vu1_bd_packets += n;
         if (t0) { /* (each chain timed: a few thousand a window; clocksmp=1: 1 in 8, x8) */
-            u32 x = kh1_clocksmp ? 8 : 1, t3 = kh1_vu1_clock(), dt = (t3 - t0) * x;
+            u32 x = kh1_clocksmp && !rb ? 8 : 1, t3 = kh1_vu1_clock(), dt = (t3 - t0) * x;
+            if (rb) { /* (rbtime: every chain, by part) */
+                kh1_rb_us[KH1_RB_GATE] += t0 - r0;
+                kh1_rb_us[KH1_RB_KEY] += rk - t0;
+                kh1_rb_us[KH1_RB_HASH] += t1 - rk;
+                kh1_rb_us[KH1_RB_RUNS] += t2 - t1;
+                kh1_rb_us[KH1_RB_HAND] += t3 - t2;
+            }
             kh1_vu1_us += dt;
             if (prog < KH1_VU1_PROGS) tr_us[prog] += dt;
             if (num == 13) kh1_vu1_p13_parse_us += dt;

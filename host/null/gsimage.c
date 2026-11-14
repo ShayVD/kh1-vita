@@ -488,40 +488,103 @@ int PlatGsExecLoadImage(void *lp, void *src) {
  * bytes as before) */
 void (*kh1_gs_store_hook)(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst);
 
-/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md finding 3, config zstorefast=; host KH1_HOST_ZSTOREFAST): a
- * store of a depth PSM is answered without waiting for the GS worker.  The model holds no depth the draws wrote: a
- * drawn depth pixel reads 0, the farthest (below), and the Vita's store hook reads only colour targets, so the
- * answer the wait buys is the drawn bits of the region.  Destiny Islands' sun (ppp kelnscls.nostrict.c
- * pppKeLnsLpDraw: the lens flare's occlusion count over the Z buffer around the sun) stores twice a picture facing
- * the sea, ~280 ms a 2 s window of the game thread waiting for the worker (0.0.109's `waits by caller`).  Fast: the
- * region is answered all farthest (zeros) at once; one store in ZSTORE_CHECK still waits and reads the model, and
- * its pixels that are not 0 are counted (the fast answer's difference), for the watchdog's `zstorefast` line.  0
- * waits on every store as before */
-int kh1_gs_zstore_fast = 1;
-u32 kh1_gs_zstore_n, kh1_gs_zstore_fast_n, kh1_gs_zstore_checked, kh1_gs_zstore_differ, kh1_gs_zstore_differ_px;
-#define ZSTORE_CHECK 16
+/* 2026-11-13 (docs/native-plan.md "Traverse Town's waits"; config.txt zstore=, host KH1_HOST_ZSTORE; 1 the default):
+ * a depth store answered without the sync.  The lens flares (kelnscls.nostrict.c func_00192958) store a few Z pixels
+ * round each light every picture to count the ones in front of it, and the sync before the store made the game thread
+ * wait for every send of the picture so far: ~5-9 ms a store, 0.3 s of each 2 s in Traverse Town's First District
+ * (waitprof).  The model holds no depth: a pixel of a page the draws marked reads as 0 (session 102, below), and a
+ * depth buffer's pages are marked by the first frame drawn into it and stay so (only an upload into them unmarks
+ * them).  So each depth store also puts an op that has the worker note, at the store's place in the queue, which of
+ * the buffer's pages are marked (a map of 64 x 32 pixel cells).  The next picture's store waits for that op only (put
+ * a frame ago: done long since) and, when every cell its own rectangle touches was marked in the same buffer, answers
+ * zeros at once; else (a cell not marked, another buffer, no op from an earlier frame) it syncs as before.  The answer is then the
+ * one the sync gives unless an upload unmarked a page of the buffer within the last picture: the op that follows
+ * finds that, counts it (kh1_gs_zstore_bad) and the next store syncs.  Which op is read depends only on the frame
+ * numbers, so a run's answers do not depend on the threads' timing.  0: every store syncs */
+int kh1_gs_zstore = 1;
+u32 kh1_gs_zstore_fast, kh1_gs_zstore_sync;
+volatile u32 kh1_gs_zstore_bad;
+#define ZS_RING 16
+#define ZS_CW 16 /* the map's cells: 64 x 32 pixels (a page of a 32 or 24 bit buffer; half one of a 16 bit one) */
+#define ZS_CH 16
+static struct { u32 key, frame, pos, fast; volatile u32 ok[ZS_CW * ZS_CH / 32]; } zs[ZS_RING];
+static u32 zs_n;
+unsigned long kh1_host_frame(void) __attribute__((weak)); /* (a test without the runner: every store syncs) */
+void *memset(void *, int, __SIZE_TYPE__);
+/* whether every cell the rectangle touches is set in the map */
+static u32 zs_marked(const volatile u32 *map, u32 sbw, u32 sx, u32 sy, u32 w, u32 h) {
+    u32 cx, cy;
+    if (!w || !h || sx + w > sbw * 64 || sx + w > ZS_CW * 64 || sy + h > ZS_CH * 32) return 0;
+    for (cy = sy / 32; cy <= (sy + h - 1) / 32; cy++)
+        for (cx = sx / 64; cx <= (sx + w - 1) / 64; cx++)
+            if (!(__atomic_load_n(&map[(cy * ZS_CW + cx) >> 5], __ATOMIC_SEQ_CST) >> ((cy * ZS_CW + cx) & 31) & 1)) return 0;
+    return 1;
+}
+static void w_zstore(const u32 *a, const u32 *d, u32 n) {
+    u32 map[ZS_CW * ZS_CH / 32], cx, cy, i;
+    (void)d;
+    (void)n;
+    memset(map, 0, sizeof map);
+    for (cy = 0; cy < ZS_CH; cy++)
+        for (cx = 0; cx < ZS_CW && cx < a[3]; cx++)
+            if (kh1_gsmem_drawn(a[1], a[2], a[3], cx * 64, cy * 32)) map[(cy * ZS_CW + cx) >> 5] |= 1u << ((cy * ZS_CW + cx) & 31);
+    if (zs[a[0]].fast && !zs_marked(map, a[3], a[4], a[5], a[6], a[7])) kh1_gs_zstore_bad++; /* (zeros were answered) */
+    for (i = 0; i < ZS_CW * ZS_CH / 32; i++) __atomic_store_n(&zs[a[0]].ok[i], map[i], __ATOMIC_SEQ_CST);
+}
+/* 1 when dst was answered here */
+static int zstore_fast(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, void *dst, u32 bytes) {
+    u32 key = psm << 24 | sbw << 16 | sbp, frame, i, k = ZS_RING, a[8], fast = 0;
+    if (!kh1_gs_zstore || !kh1_host_frame || !kh1_gsq_on || kh1_walkq_on || (psm & 0x30) != 0x30 || !bytes) return 0;
+    frame = (u32)kh1_host_frame();
+    for (i = 0; i < ZS_RING && i < zs_n; i++) { /* the newest op of an earlier frame */
+        u32 j = (zs_n - 1 - i) % ZS_RING;
+        if (zs[j].frame != frame) {
+            k = j;
+            break;
+        }
+    }
+    if (k < ZS_RING && zs[k].key == key) {
+        kh1_gsq_wait(zs[k].pos);
+        fast = zs_marked(zs[k].ok, sbw, sx, sy, w, h);
+    }
+    if (!fast) kh1_gsq_sync();
+    k = zs_n++ % ZS_RING;
+    zs[k].key = key;
+    zs[k].frame = frame;
+    zs[k].fast = fast;
+    memset((void *)zs[k].ok, 0, sizeof zs[k].ok);
+    a[0] = k;
+    a[1] = psm;
+    a[2] = sbp;
+    a[3] = sbw;
+    a[4] = sx;
+    a[5] = sy;
+    a[6] = w;
+    a[7] = h;
+    kh1_gsq_put_bytes(w_zstore, a, 8, 0, 0);
+    zs[k].pos = kh1_gsq_pos();
+    if (!fast) {
+        kh1_gs_zstore_sync++;
+        return 0; /* (synced: the store below reads the model as before) */
+    }
+    kh1_gs_zstore_fast++;
+    memset(dst, 0, bytes);
+    return 1;
+}
 
 int PlatGsExecStoreImage(void *sp, void *dst) {
     const u32 *q = (const u32 *)sp;
     u32 bb = q[8], sbp = bb & 0x3FFF, sbw = bb >> 16 & 63, psm = bb >> 24 & 63;
     u32 sx = q[12] & 2047, sy = q[12] >> 16 & 2047, w = q[16] & 0xFFF, h = q[17] & 0xFFF;
-    u32 n = psm_size(psm), x, y, i, zcheck = 0;
+    u32 n = psm_size(psm), x, y, i;
     u8 *d = (u8 *)dst;
-    if ((psm & 0x30) == 0x30 && n && kh1_gsmem_addr(psm, 0, 1, 0, 0) != ~0u) {
-        static u32 k;
-        kh1_gs_zstore_n++;
-        if (kh1_gs_zstore_fast && kh1_gsq_on) {
-            if (++k % ZSTORE_CHECK) {
-                void kh1_gsmem_stored(const void *dst, u32 bytes);
-                kh1_gsmem_stored(dst, w * h * n);
-                memset(dst, 0, w * h * n);
-                kh1_gs_zstore_fast_n++;
-                return 0;
-            }
-            zcheck = 1;
-        }
-    }
     kh1_walk_sync(KH1_WALK_SYNC_GS); /* 0.0.19: every send walked */
+    if (kh1_host_trace >= 2 && kh1_gsmem_addr(psm, 0, 1, 0, 0) != ~0u &&
+        zstore_fast(psm, sbp, sbw, sx, sy, w, h, dst, n ? w * h * n : (w * h + 1) / 2)) {
+        void kh1_gsmem_stored(const void *dst, u32 bytes);
+        kh1_gsmem_stored(dst, n ? w * h * n : (w * h + 1) / 2);
+        return 0; /* (a depth store has no hook: main.c's gs_store takes CT32 / CT24 only) */
+    }
     kh1_gsq_sync(); /* session 141: every send before it drawn into the model */
     { /* 0.0.65 (gsmem.c imgtrust): the bytes main memory gets here, so an upload from them is checked whole again (the
        * 0.0.64 Vita logs: Destiny Islands' sun stores every frame, and any store kept every upload from being trusted) */
@@ -542,17 +605,5 @@ int PlatGsExecStoreImage(void *sp, void *dst) {
             for (i = 0; i < n; i++) *d++ = (u8)(v >> i * 8);
         }
     if (kh1_gs_store_hook) kh1_gs_store_hook(psm, sbp, sbw, sx, sy, w, h, dst);
-    if (zcheck) { /* the model's answer against the fast path's zeros */
-        const u8 *z = (const u8 *)dst;
-        u32 px = 0;
-        for (i = 0; i < w * h; i++, z += n) {
-            u32 j, any = 0;
-            for (j = 0; j < n; j++) any |= z[j];
-            px += any != 0;
-        }
-        kh1_gs_zstore_checked++;
-        kh1_gs_zstore_differ += px != 0;
-        kh1_gs_zstore_differ_px += px;
-    }
     return 0;
 }

@@ -570,6 +570,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lm
   "$W/flare_test" > "$W/flare.log" || { cat "$W/flare.log"; exit 1; }
   tail -n 1 "$W/flare.log"
+  # the depth stores answered without the sync (gsimage.c zstore_fast, config zstore=), the worker running
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/zstore_test" \
+      "$ROOT/tests/host/zstore_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
+  "$W/zstore_test" > "$W/zstore.log" || { cat "$W/zstore.log"; exit 1; }
+  tail -n 1 "$W/zstore.log"
   # the other store readers: menubg's backdrop colours, the half capture and the menu blur's empty
   # test, vm_lib's capture (session 104); --gc-sections keeps only what the four functions reach
   gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -ffunction-sections -fdata-sections -DKH1_HOST \
