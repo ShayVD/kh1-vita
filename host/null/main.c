@@ -379,6 +379,15 @@ static void host_clock_report(void) {
                        "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n, kh1_dma_gifref_qw >> 6,
                        kh1_dma_gifref_checked, kh1_dma_gifref_bad);
             }
+            { /* 2026-11-14 (objtex) */
+                int kh1_objtex_lines(char *b, int n);
+                char ob[2000], *l, *nl;
+                kh1_objtex_lines(ob, sizeof ob);
+                for (l = ob; l; l = nl) { /* (three lines) */
+                    if ((nl = strchr(l, '\n')) != 0) *nl++ = 0;
+                    printf("kh1-host: %s\n", l);
+                }
+            }
             { /* stage 4 finish: PATH2's pixels still copied, by their block's kind (dmawalk.h KH1_P2_*) */
                 printf("kh1-host: path2 pixels: %u K qwords, copied: ref-tag image %u K, ref-tag elsewhere %u K, cnt-tag image %u "
                        "K, cnt-tag elsewhere %u K, natgrid's recording %u K, short runs %u K\n", kh1_dma_p2px_qw >> 10,
@@ -864,8 +873,10 @@ static void gsq_frame(unsigned long frame) {
     h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
     h = fnv(h, kh1_gsmem_stats(), sizeof(KH1GsMemStats));
     kh1_gsmem_read_rect(KH1_PSMCT32, 0, 16, 0, 0, 1024, 1024, gsq_mem, 1024); /* all 4 MB */
-    printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes\n", frame, h,
-           fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass);
+    /* 2026-11-14 (objtex): `state` also hashes gsmem's counts (uploads, CLUT loads), which a change that leaves an
+     * upload undone moves; `registers` is the register file alone */
+    printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes, registers %08x\n", frame, h,
+           fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass, fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState)));
 }
 /* with the worker: the frame's op after its sends, the vblank waiting for the op before the last (host/vita/main.c's
  * order, session 145) */
@@ -1253,6 +1264,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_SRCHASH")) kh1_gsmem_srchash = atoi(getenv("KH1_HOST_SRCHASH")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_KBPAGES")) kh1_gsmem_kbpages = atoi(getenv("KH1_HOST_KBPAGES")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_CLUTLAZY")) kh1_gsmem_clutlazy = atoi(getenv("KH1_HOST_CLUTLAZY")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_OBJTEX")) { extern int kh1_dma_objtex; kh1_dma_objtex = atoi(getenv("KH1_HOST_OBJTEX")); } /* 2026-11-14 */
         if (getenv("KH1_HOST_CLUTHASH")) kh1_gsmem_cluthash = atoi(getenv("KH1_HOST_CLUTHASH")); /* 2026-11-13 (gs-ops) */
         if(getenv("KH1_HOST_CLUTKEPT"))kh1_gsmem_clutkept=atoi(getenv("KH1_HOST_CLUTKEPT"))==64?64:512; /* 2026-11-12 */
         if(getenv("KH1_HOST_TGTCLAMP"))kh1_cmd_tgtclamp=atoi(getenv("KH1_HOST_TGTCLAMP")); /* 2026-11-12 (cmdbuf.c) */

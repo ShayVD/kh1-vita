@@ -55,6 +55,7 @@ unsigned long strtoul(const char *, char **, int);
 char *strchr(const char *, int);
 
 static void nat_flush(void); /* the native renderer's open op (below) */
+static void ot_new(void); /* 2026-11-14 (objtex, below) */
 /* 2026-10-31 (the frame op on the GPU thread, kh1_pipes_frame below): the texture cache entries this frame decoded
  * and the palette slots it filled, marked on the GS worker as it hands them to the recorder: the copies the frame's
  * GPU work reads (snap_frame's set, without reading the recorder's commands) */
@@ -167,8 +168,28 @@ static void r_texture(const u32 *a, const u32 *d, u32 n) {
     kh1_cmd_texture(rec, a[0], a[1], (s32)a[2], (int)a[3], a[4]);
 }
 
+/* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"): the worker's texture work by where
+ * in GS memory it is: 0 the map's pages (blocks 0x2600-0x35FF and the room's CLUTs from 0x3E00), 1 renderer B's slot
+ * (TBP 0x3600 with CBP 0x3700; an upload to either), 2 the rest.  [0] CLUT loads, [1] texture lookups, [2] uploads:
+ * counts, and the first two's microseconds on kh1_vu1_clock */
+u32 kh1_pipes_cls_n[3][3], kh1_pipes_cls_us[2][3];
+static u32 cls_tex(u32 lo, u32 hi) {
+    u32 tbp = lo & 0x3FFF, cbp = hi >> 5 & 0x3FFF;
+    if (tbp == 0x3600 && cbp == 0x3700) return 1;
+    return tbp >= 0x2600 && tbp < 0x3600 ? 0 : 2;
+}
+static u32 cls_clut(u32 lo, u32 hi) {
+    u32 tbp = lo & 0x3FFF, cbp = hi >> 5 & 0x3FFF;
+    if (cbp == 0x3700 && tbp == 0x3600) return 1;
+    return (cbp >= 0x3E00 && cbp < 0x3FF4) || (tbp >= 0x2600 && tbp < 0x3600) ? 0 : 2;
+}
 static void on_xfer(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi) {
     u32 a[7];
+    if (dir == 0) {
+        u32 dbp = bb_hi & 0x3FFF;
+        kh1_pipes_cls_n[2][dbp == 0x3600 || dbp == 0x3700 ? 1 : (dbp >= 0x2600 && dbp < 0x3600) || (dbp >= 0x3E00 && dbp < 0x3FF4) ? 0 : 2]++;
+    }
+    kh1_gsmem_ot_chk = 0; /* (objtex=2: the slot may hold something else now) */
     a[0] = dir;
     a[1] = bb_lo;
     a[2] = bb_hi;
@@ -233,13 +254,18 @@ static void on_clut(u32 lo, u32 hi) {
     u32 n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf), a[4], id = kh1_gsmem_clut_id();
     int fill = 0, slot = n ? pal_get(pal_buf, n, &fill) : -1;
     kh1_pipes_clut_n++;
+    kh1_pipes_cls_n[0][cls_clut(lo, hi)]++;
     if (kh1_pipes_clutskip && oc_ok && id && id == oc_id && lo == oc_lo && hi == oc_hi && s->texa.lo == oc_ta &&
         s->texa.hi == oc_tb && slot >= 0 && slot == a_pslot && !fill) {
         u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3; /* PSMT8 / T8H: 16 x 16, else 8 x 2 */
         if (cpsm == 1) cpsm = 0; /* CT24 read as CT32 (gsmem.c cpsm_of) */
         if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
             kh1_pipes_clut_skipped++;
-            if (kh1_vu1_clock) kh1_pipes_clut_us += kh1_vu1_clock() - t0;
+            if (kh1_vu1_clock) {
+                u32 dt = kh1_vu1_clock() - t0;
+                kh1_pipes_clut_us += dt;
+                kh1_pipes_cls_us[0][cls_clut(lo, hi)] += dt;
+            }
             return;
         }
     }
@@ -258,7 +284,11 @@ static void on_clut(u32 lo, u32 hi) {
     kh1_recq_put(r_clut, a, 4, 0, 0);
     a_pslot = (s16)slot;
     tex_look = pal_look = 1;
-    if (kh1_vu1_clock) kh1_pipes_clut_us += kh1_vu1_clock() - t0;
+    if (kh1_vu1_clock) {
+        u32 dt = kh1_vu1_clock() - t0;
+        kh1_pipes_clut_us += dt;
+        kh1_pipes_cls_us[0][cls_clut(lo, hi)] += dt;
+    }
 }
 
 /* the CLUT buffer's entries a draw of TEX0 (lo, hi) reads: 0 for a texture that is not indexed */
@@ -384,6 +414,7 @@ static KH1CmdRec *recorder(void) {
         tex->ver_check = getenv("KH1_HOST_TEXVERCHECK") != 0; /* the host's check of each version hit */
         kh1_gsmem_xfer_hook = on_xfer;
         kh1_gsmem_clut_hook = on_clut;
+        kh1_gsmem_ot_new = ot_new; /* 2026-11-14 (objtex) */
         kh1_gs_native_hook = nat_hook;
         kh1_gsq_idle_hook = nat_idle;
         kh1_gs_nat_done = nat_done;
@@ -631,13 +662,173 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
     bulk_flush();
 }
 
+/* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"; gsmem.h kh1_gsmem_ot, dmawalk.c
+ * w_objtex): a draw of renderer B's texture while it waits in the model's file binds the recorder's entries for the
+ * file's own data, with no GS memory read: the texture cache's entry by a source key (the picture's address, bytes
+ * and sample, as texsrc's key for the same upload, so the two paths share an entry; a draw with patches mixes each
+ * patch's address, rectangle and bytes' hash in), its texels the picture's bytes with the patches' rows over them;
+ * the palette cache's slot for the CLUT's address and its 256 words' hash, the entries those words in the CLUT
+ * buffer's order (CSM 1: entries 8-15 and 16-23 of each 32 swapped).  The samples and hashes are taken once a frame
+ * a pointer (ot_smp).  0 when an entry cannot be had: the caller has the uploads done and looks the GS way */
+u32 kh1_pipes_ot_binds, kh1_pipes_ot_tex_built, kh1_pipes_ot_pal_built, kh1_pipes_ot_pal_ops, kh1_pipes_ot_fail,
+    kh1_pipes_ot_us;
+u32 kh1_pipes_ot_chk_n, kh1_pipes_ot_chk_tex, kh1_pipes_ot_chk_pal, kh1_pipes_ot_chk_texels;
+static struct { const void *p; u32 bytes, frame, v; } ot_smp[64];
+static u32 ot_sample(const void *p, u32 bytes, int full) {
+    u32 k = (((u32)(unsigned long)p ^ bytes) * 2654435761u) >> 26, v, i; /* (pictures lie 16 KiB apart, CLUTs 1 KiB) */
+    if (ot_smp[k].p == p && ot_smp[k].bytes == (bytes | (u32)full << 31) && ot_smp[k].frame == tex->frame) return ot_smp[k].v;
+    if (full) {
+        const u32 *w = (const u32 *)p;
+        for (v = 2166136261u ^ bytes, i = 0; i < bytes / 4; i++) {
+            v = (v ^ w[i]) * 16777619u;
+            v ^= v >> 15;
+        }
+    } else
+        v = kh1_gsmem_trust_sample(p, bytes);
+    ot_smp[k].p = p;
+    ot_smp[k].bytes = bytes | (u32)full << 31;
+    ot_smp[k].frame = tex->frame;
+    ot_smp[k].v = v;
+    return v;
+}
+static u32 ot_mix(u32 h) {
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    h *= 0xC2B2AE35u;
+    return h ^ h >> 16;
+}
+static void ot_key(const KH1ObjTex *e, u32 *key) {
+    u32 i;
+    key[0] = (u32)(unsigned long)e->img[1].src;
+    key[1] = e->img[1].qwc * 16;
+    key[2] = ot_sample(e->img[1].src, key[1], 0) ^ kh1_gsmem_src_tag * 0x9E3779B1u; /* (gsmem.c kh1_gsmem_tex_src's) */
+    for (i = 2; i < e->nimg; i++) {
+        key[0] = ot_mix(key[0] ^ (u32)(unsigned long)e->img[i].src) + i;
+        key[1] = ot_mix(key[1] ^ ((u32)e->img[i].x | (u32)e->img[i].y << 16)) ^ ((u32)e->img[i].w | (u32)e->img[i].h << 16) * 3;
+        key[2] = ot_mix(key[2] ^ ot_sample(e->img[i].src, e->img[i].qwc * 16, 1));
+    }
+}
+static int ot_fill(u32 *out, void *ctx) {
+    const KH1ObjTex *e = (const KH1ObjTex *)ctx;
+    const u8 *s = (const u8 *)e->img[1].src;
+    u32 W = e->img[1].w, n = W * e->img[1].h, i, j, x, y;
+    for (j = 0; j < n; j++) out[j] = s[j];
+    for (i = 2; i < e->nimg; i++) {
+        s = (const u8 *)e->img[i].src;
+        for (y = 0; y < e->img[i].h; y++)
+            for (x = 0; x < e->img[i].w; x++) out[(e->img[i].y + y) * W + e->img[i].x + x] = s[y * e->img[i].w + x];
+    }
+    return 0;
+}
+static void ot_cols(const u32 *src, u32 *col) {
+    u32 i;
+    for (i = 0; i < 256; i++) col[i] = src[(i & 0xE7) | (i & 8) << 1 | (i & 0x10) >> 1];
+}
+static struct { const u32 *src; u32 hash, gen; s16 slot; } ot_pals[256];
+static int ot_palette(const u32 *src, int *fill) {
+    u32 h = ot_sample(src, 1024, 1), k = ((u32)(unsigned long)src * 2654435761u) >> 24;
+    u32 col[256];
+    int slot;
+    *fill = 0;
+    if (ot_pals[k].src == src && ot_pals[k].hash == h && pal->slot[ot_pals[k].slot].gen == ot_pals[k].gen &&
+        pal->slot[ot_pals[k].slot].n == 256) {
+        kh1_palcache_hit(pal, ot_pals[k].slot);
+        return ot_pals[k].slot;
+    }
+    ot_cols(src, col);
+    slot = kh1_palcache_get(pal, col, 256, fill);
+    if (slot >= 0) {
+        ot_pals[k].src = src;
+        ot_pals[k].hash = h;
+        ot_pals[k].gen = pal->slot[slot].gen;
+        ot_pals[k].slot = (s16)slot;
+        kh1_pipes_ot_pal_built++;
+    }
+    return slot;
+}
+static int ot_bind(u32 lo, u32 hi) {
+    const KH1ObjTex *e = kh1_gsmem_ot;
+    u32 key[3], a[5], t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    int decoded = 0, fill = 0, ps;
+    s32 slot;
+    if (!tex_ok) return 0;
+    ot_key(e, key);
+    if (!kh1_texcache_get_key(tex, lo, hi, key, ot_fill, (void *)(unsigned long)e, &decoded) || (slot = tex->last) < 0 ||
+        (ps = ot_palette(e->img[0].src, &fill)) < 0) {
+        kh1_pipes_ot_fail++;
+        return 0;
+    }
+    kh1_pipes_ot_binds++;
+    a[0] = lo;
+    a[1] = hi;
+    a[2] = (u32)slot;
+    a[3] = (u32)decoded;
+    a[4] = decoded ? tex->slot[slot].n : 0;
+    if (decoded) mark_tex(slot), kh1_pipes_ot_tex_built++;
+    nat_flush();
+    kh1_recq_put(r_texture, a, 5, 0, 0);
+    if (ps != a_pslot || fill) { /* (the palette the recorder has bound is this one otherwise) */
+        a[2] = (u32)ps;
+        a[3] = (u32)fill;
+        mark_pal(ps, fill);
+        nat_flush();
+        kh1_recq_put(r_palette, a, 4, 0, 0);
+        a_pslot = (s16)ps;
+        kh1_pipes_ot_pal_ops++;
+    }
+    lt_ok = 0;
+    oc_ok = 0;
+    pal_look = 0;
+    if (kh1_vu1_clock) kh1_pipes_ot_us += kh1_vu1_clock() - t0;
+    return 1;
+}
+/* objtex=2: the texture just uploaded the GS way (kh1_gsmem_ot_chk): the texels and the palette the file gives,
+ * compared with GS memory's decode of the TEX0 and the CLUT buffer's entries */
+static void ot_check(u32 lo, u32 hi) {
+    static u32 *fa, *fb;
+    const KH1ObjTex *e = kh1_gsmem_ot_chk;
+    const KH1GsState *s = kh1_gs_state();
+    u32 n = (u32)e->img[1].w * e->img[1].h, i, bad = 0, col[256], got[256], key[3];
+    if (!fa && !(fa = (u32 *)malloc((1u << 20) * 4))) return;
+    if (!fb && !(fb = (u32 *)malloc((1u << 20) * 4))) return;
+    ot_key(e, key); /* (the samples taken as a bind takes them) */
+    ot_fill(fa, (void *)(unsigned long)e);
+    tex_read(lo, hi, fb, 0);
+    for (i = 0; i < n; i++) bad += fa[i] != fb[i];
+    kh1_pipes_ot_chk_n++;
+    kh1_pipes_ot_chk_texels += n;
+    if (bad) {
+        if (kh1_pipes_ot_chk_tex < 16)
+            printf("kh1-host: objtex check: TEX0 %08x %08x from %p (%u images): %u of %u texels differ from GS memory's\n",
+                   lo, hi, (const void *)e->img[1].src, e->nimg, bad, n);
+        kh1_pipes_ot_chk_tex++;
+    }
+    ot_cols(e->img[0].src, col);
+    if (kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, got) != 256 || memcmp(col, got, sizeof col)) {
+        if (kh1_pipes_ot_chk_pal < 16)
+            printf("kh1-host: objtex check: TEX0 %08x %08x: the CLUT at %p is not the CLUT buffer's entries\n", lo, hi,
+                   (const void *)e->img[0].src);
+        kh1_pipes_ot_chk_pal++;
+    }
+}
+static void ot_new(void) { tex_look = pal_look = 1; }
+
 /* the GS worker's side: the registers compared with the last kick's, a new state op when they moved; the texture
  * lookup (it reads GS memory) */
 static void prim_state(u32 prim) {
     const KH1GsState *gs = kh1_gs_state();
     const KH1GsContext *c = &gs->ctx[prim >> 9 & 1];
     KH1DrawRegs r;
+    int ot = 0;
     recorder();
+    /* 2026-11-14 (objtex): a texture waiting in its file is this draw's when the draw reads context 1's TEX0 as its
+     * state left it; before any other draw the waiting uploads are done (the registers are read after that) */
+    if (kh1_gsmem_ot) {
+        if (prim >> 4 & 1 && !(prim >> 9 & 1) && c->tex0.lo == kh1_gsmem_ot->tex0_lo && c->tex0.hi == kh1_gsmem_ot->tex0_hi)
+            ot = 1;
+        else kh1_gsmem_ot_sync();
+    }
     if (have_last && kh1_gs_gen == last_gen && prim == last_prim) goto same;
     last_gen = kh1_gs_gen;
     last_prim = prim;
@@ -681,11 +872,24 @@ static void prim_state(u32 prim) {
     }
 same:
     if (tex_look && prim >> 4 & 1) { /* session 127: the binding may have moved: the texture cache's answer */
-        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, k = cls_tex(c->tex0.lo, c->tex0.hi);
+        if (ot && ot_bind(c->tex0.lo, c->tex0.hi)) { /* (not a lookup: counted and timed as a bind) */
+            tex_look = 0;
+            return;
+        }
+        if (ot) kh1_gsmem_ot_sync(); /* (no entry to be had: the GS way) */
+        if (kh1_gsmem_ot_chk && !(prim >> 9 & 1) && c->tex0.lo == kh1_gsmem_ot_chk->tex0_lo &&
+            c->tex0.hi == kh1_gsmem_ot_chk->tex0_hi)
+            ot_check(c->tex0.lo, c->tex0.hi);
         tex_lookup(c->tex0.lo, c->tex0.hi);
         tex_look = 0;
         kh1_pipes_tex_n++;
-        if (kh1_vu1_clock) kh1_pipes_tex_us += kh1_vu1_clock() - t0;
+        kh1_pipes_cls_n[1][k]++;
+        if (kh1_vu1_clock) {
+            u32 dt = kh1_vu1_clock() - t0;
+            kh1_pipes_tex_us += dt;
+            kh1_pipes_cls_us[1][k] += dt;
+        }
     }
 }
 
