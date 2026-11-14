@@ -3121,6 +3121,86 @@ default, and against round 2's `neon=0x4f` for the compares; the per-unit -O3 ne
   qemu samples; what remains of the game thread's ~26 ms a picture is spread over the motion, collision and object
   code, and the vu0r builders' ops (another stage's).
 
+#### Stage 9, round 4 (0.5.50 / 0.5.52, 2026-11-13): the Vita's own function profile; the overrides' A/B there; no new override
+
+Rounds 1-3 ranked functions under qemu, which overweights float code, and round 3's Vita A/B was never run. This
+round measures on the A9 itself.
+
+**The profiler (fnprof, opt-in twice).** A VPK built with `KH1_FNPROF=1 make vpk` compiles the game's files,
+host/ovr and the port files the game calls into with `-finstrument-functions` (tools/vita/build.py; the inline
+helper headers are excluded, which cut the hook sites from 37,089 to 8,866). The hooks (host/vita/fnprof.c) keep two
+words: the function just entered, or the address a call returned to, and the call site. With config.txt `fnprof=1`
+(`fnprofstart=` / `fnprofend=` bound the frames) a thread on the system core reads them every 440-503 µs, counts the
+pair only when the game thread's status is RUNNING, and prints `kh1-fnprof: s FN SITE COUNT` lines at `frames: stop`.
+`tools/vita/fnprof.py RUN/kh1.log --elf <that build's unstripped kh1.elf> --units` names and ranks them; the Vita
+loads the eboot at another address each run, so the script takes the slide from the profiler's own init line. A
+regular build has no hooks and never starts the thread. The hooks cost: Traverse Town's game code 839-861 → 923 ms a
+window, 22.2 → 20.7 pictures/s; call-heavy small functions are weighted up, so the table is a ranking, not ms. Time
+in callees that are not instrumented (libm, memcpy, vitaGL) counts for the instrumented caller.
+
+**Routes** (`renderer=native fps=1 wide=1`): TT = tests/host/pads/tt_vita.txt, `frames=7000`, frames 3,000-7,000;
+TT2 = tt2_vita.txt, `frames=6800 goto=3,1,0` (the Second District, fought as fight_en.txt does), frames 4,200-6,600.
+summon_fight_vita.txt never reaches its fight room on the Vita (last room change world 8 room 2 at 3,858), and
+fight_en.txt with the first profiling build stopped logging near frame 7,600; neither was used.
+
+**Ranked, share of the samples taken while the game thread ran** (0.5.52; TT 91,639 samples, TT2 42,937):
+
+| function (file) | TT | TT2 | what it is | NEON |
+| --- | --- | --- | --- | --- |
+| dma_walk and the rest of host/null/dmawalk.c | 15.8 % | 34.7 % | the DMA walks | port code, other work |
+| func_001b3870 / func_001b8198 + host/port/vu0r* | 10.3 % | 4.8 % | the native VU0 builders | already (vu0r_v4.h) |
+| func_001636d0 + its helpers in host/ovr/skel.c, func_00267e90, func_002675a8 | 9.1 % | 3.2 % | the IK / bone pass | helpers already (bits 1, 2, 9); the pass left, see below |
+| nd_out, kh1_vu1_bdraw (host/port/vu1_draw.h) | 6.5 % | 5.9 % | VU1 draws issued in the walk | port code |
+| kh1_host_vblank | 6.2 % | 1.4 % | the vblank hook (its waits) | not math |
+| clip8 + host/ovr/clip.c | 4.7 % | 5.6 % | the map grid's clip | already (bit 4) |
+| func_00180ab8 / func_00180b40 (src/ppp/pppsys.c) | 3.7 % | 5.8 % | GS image loads of the effects | not math |
+| PlatCdRead | 3.6 % | 0.2 % | disc reads | not math |
+| func_0015fd20 (host/ovr/draw.c) | 3.4 % | 3.3 % | the models' packet copy | already (bit 8) |
+| func_00164768 + func_001655e0 (motion) | 3.3 % | 1.1 % | keyframe curves | left, see below |
+| kh1_natgrid_replay + natgrid.c | 2.6 % | 4.2 % | the native grid | port code |
+| aabb, overlap, func_00116368 (host/ovr/coll.c) | 2.4 % | under 0.5 % | collision boxes | already (bits 3, 7) |
+| PlatGsExecStoreImage, func_0010c4b0 (fldtext) | 3.3 % | 2.0 % | GS image store, font upload | not math |
+| host/port/libvu0.c + src/hand/vu0.c (every scalar VU0 helper) | 5.3 % | 3.0 % | 30-odd small helpers, none above 0.7 % | left, see below |
+| func_00107548 / func_00107120 (src/gfx/grideff.c) | 0.2 % | 2.5 % | grid effects | left: under 1.2 % each |
+
+**No new conversion.** On the A9, as under qemu after round 3, the game's own math is spread thin and its hot loops
+are the forms rounds 1-3 already made. What is left above 1 %:
+- func_001636d0 (3.1 % in TT, 1.1 % in TT2): per-bone branching (which constraint, which axis) around calls that are
+  already NEON forms; its own body has no loop over lanes to vectorise.
+- func_00164768 (2.3 % / 0.7 %): one Hermite value a call, with divides. ARMv7 NEON has no IEEE divide (`vrecpe` is an
+  estimate, not bit-exact), so only the VFP scalar form matches, and that is what it runs now.
+- The scalar VU0 helpers: 3-multiply bodies called from hundreds of sites; no single one reaches 0.7 %, and
+  `vu0inl=` already inlines the builders' share of them.
+The larger rows are the port's own code (walks, builders, VU1 draws, the native grid) and GS traffic, which belong
+to the walk / GS / renderer work, not to this stage.
+
+**The existing overrides on the Vita, same VPK (0.5.50 = main 9961219b), `neon=0` against the default** (2 s windows
+averaged; "game code" is the split line's rest):
+
+| route | `neon=` | pictures/s | game thread ms | game code ms | walks ms | GPU thread ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| TT | default | 22.34 | 1,291 | 839 | 518 | 1,352 |
+| TT | default (main's 0.5.0 VPK) | 22.16 | 1,304 | 861 | 506 | - |
+| TT | 0 | 21.67 | 1,343 | 928 | 481 | 1,331 |
+| TT | 0 (second run) | 21.64 | 1,338 | 906 | 498 | 1,328 |
+| TT2 | default | 24.22 | 1,320 | 625 | 876 | 1,830 |
+| TT2 | 0 | 24.12 | 1,365 | 678 | 887 | 1,822 |
+
+- TT: the overrides save 45-67 ms of game code a window (7-10 %) and 47-52 ms of the game thread; +0.5-0.7
+  pictures/s (2-3 %).
+- TT2: 53 ms of game code (8 %), 45 ms of the game thread; pictures/s within noise (+0.1), the room is bound by the
+  GPU thread (1.8 s of each 2 s) and the walks.
+- **Measured on the Vita**: both profiles, the six A/B runs above. **Not measured**: a second default run on 0.5.50
+  in TT and the whole second pair in TT2 (the Vita hung at launch on the seventh run, log at `log open`; TT2's
+  figures are one run a side); the builders' ms with `vu0rtime=1`; any per-bit split of `neon=`; a route with a
+  boss or summon fight. No host exactness run was needed: no form changed.
+
+**What stage 9 has left.** Nothing ranked: no function of the game's own math is above ~3 % of the game thread on the
+A9 without already being a NEON form, and the two that are near it cannot be made bit-exact or have nothing to
+vectorise. The game thread's remaining time is the walks (0.5-0.9 s a window) and the port's builders and draws.
+Worth doing only if a later profile shows it: a fight-heavy route (the IK pass and collision rise with the number of
+actors), and the repeat runs above. fnprof stays as the tool for that.
+
 ### The GPU thread's recording, split (2026-11-03)
 
 Fights in the Dive (dive_en.txt, frames 18k-23k) run ~22-23 pictures/s on the Vita with the GPU frame's thread the
