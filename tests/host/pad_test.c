@@ -36,7 +36,7 @@ unsigned long kh1_host_frame(void) { return frame; }
 /* 2026-11-08: the game's state pad.c's script steps read (waitcard / waitslots / waittitle, the collision dump, the
  * summon step): none of those steps is in this test's scripts, so a card port never seen, no screen and no summon */
 struct { s32 x0; u8 pad[12]; } D_00425C28[1] = { { 3 } };
-s32 D_006437DC, D_002BC07C, D_002A6258;
+s32 D_006437DC, D_002BC07C, D_002A6258, D_002BBE0C;
 u8 kh1_memmap[0x900000];
 u8 *D_002A6238, *D_002A624C;
 s32 D_00304B00[6];
@@ -124,6 +124,36 @@ int main(int argc, char **argv) {
     CHECK("frame 230: a read fails, nothing pressed", PlatPadRead(0, buf) < 0 && buf[0] == 0xFF && buf[1] == 0xFF);
     frame = 100000;
     CHECK("after the last line: back in", game_bits(buf) == 0);
+    /* 2026-11-14 (kh1_pad_step_lines: a hook of several vblanks under vbpat= / gametime=2): after a jump of one hook
+     * the script moves on one line a step, so a press two frames long is still read; off, and after a longer gap, the
+     * line that holds at the frame is read as before */
+    {
+        extern int kh1_pad_step_lines;
+        static const char sc[] = "100 START\n102 -\n104 CROSS\n106 -\n200 CIRCLE\n202 -\n";
+        CHECK("step lines: the script", load(dir, sc) == 6);
+        frame = 99;
+        CHECK("step lines off: before", game_bits(buf) == 0);
+        frame = 103;
+        CHECK("step lines off: the press is passed over", game_bits(buf) == 0);
+        CHECK("step lines: the script again", load(dir, sc) == 6);
+        kh1_pad_step_lines = 1;
+        frame = 99;
+        CHECK("step lines: before", game_bits(buf) == 0);
+        frame = 103;
+        CHECK("step lines: START read after a jump over it", game_bits(buf) == PAD_START);
+        CHECK("step lines: the same line for the frame's second read", game_bits(buf) == PAD_START);
+        frame = 107;
+        CHECK("step lines: let go", game_bits(buf) == 0);
+        frame = 111;
+        CHECK("step lines: CROSS, a step late", game_bits(buf) == PAD_CROSS);
+        frame = 115;
+        CHECK("step lines: let go again", game_bits(buf) == 0);
+        frame = 116;
+        CHECK("step lines: a frame at a time, as before", game_bits(buf) == 0);
+        frame = 203; /* 87 frames with no read (a load): the line that holds, CIRCLE is not replayed */
+        CHECK("step lines: a long gap is not replayed", game_bits(buf) == 0);
+        kh1_pad_step_lines = 0;
+    }
     printf("pad_test: %d / %d checks pass\n", checks - fails, checks);
     return fails != 0;
 }
