@@ -4977,11 +4977,10 @@ it says nothing about this path):
   texels than GS memory's decode, 0 with another palette than the CLUT buffer's**; its 28 digests are the old
   path's, `state` too.
 - **A fight** (tests/host/pads/summon_fight_en.txt: save 06, Agrabah's streets, the Bandits' fight and a summon, to
-  frame 12,000; the route did not load its save in several runs on the shared VM, the old path's among them, so
-  the comparison is `KH1_HOST_OBJTEX=1` against `2`, which uploads and looks up every chain the old way and whose
-  digests on Traverse Town are the old path's): **48 of 48 digests of GS memory and 48 of 48 of the register file
-  identical**, and the check's **211,189 textures (3,470,802,944 texels), 0 with other texels, 0 with another
-  palette**. Of the 211,189 chains 206,122 were left in the file (5,067 uploaded at once, none for FRAME / ZBUF)
+  frame 12,000; on the shared VM the route sometimes misses its save's load, and such a run is run again),
+  `KH1_HOST_OBJTEX=1` against `0` and against `2`: **48 of 48 digests of GS memory and 48 of 48 of the register
+  file identical** each way, and the check's **211,189 textures (3,470,802,944 texels), 0 with other texels, 0
+  with another palette**. Of the 211,189 chains 206,122 were left in the file (5,067 uploaded at once, none for FRAME / ZBUF)
   and 205,432 bound (the rest were never drawn with a lookup); the slot's uploads 463,336 -> 77,237 (386,099 never
   done, 29,150 done later at 13,923 waits' ends), its CLUT loads 229,783 -> 37,584, its lookups 211,879 -> 6,447;
   uploads bound to their source 467,476 -> 84,335. There the objects were 12 % of the worker's CLUT loads and 16 %
