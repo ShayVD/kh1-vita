@@ -94,6 +94,14 @@
  *       xjoin=0               2026-11-12: a GS path primitive after a transfer opens a draw of its own (as before); 1, the
  *                             default: it goes on in the open draw when nothing between writes or reads a target or fills
  *                             what the draw reads (cmdbuf.c xjoin)
+ *       pendskip=0            2026-11-13: a flush asked for targets with nothing pending walks the pending list (as
+ *                             before); 1, the default: returns at once
+ *       pendlazy=1            2026-11-13: a pending upload into a target is written when its target is next drawn
+ *                             into, sampled or read; 0, the default: at the frame's start (as before); 2 as 1 and
+ *                             checks that a block held on keeps its words until then (the pendskip line's counts)
+ *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
+ *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
+ *                             `submit steps` line
  *       texpcache=0           0.0.96: a texture's filter and wrap modes set at every bind (as before); 1, the default:
  *                             only when they differ from the ones last set on it (vitagl.c texp)
  *       unirows=0             0.0.96: vitaGL copies a native program's whole default uniform buffer (u_m[128], 2 KiB) at
@@ -1271,6 +1279,26 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     vlog("%s\n", line);
                 }
+            { /* 2026-11-13 (subtime=1, vitagl.c st): the submit by step */
+                extern int kh1_vita_subtime;
+                extern const u32 kh1_vita_st_count;
+                extern const char *const kh1_vita_st_name[];
+                extern volatile u32 kh1_vita_st_us[], kh1_vita_st_n[];
+                static u32 su0[40], sn0[40];
+                if (kh1_vita_subtime) {
+                    char line[1600];
+                    u32 k;
+                    int len = snprintf(line, sizeof line, "kh1-vita: submit steps (subtime=1; us, count):");
+                    for (k = 0; k < kh1_vita_st_count && k < 40 && len < (int)sizeof line - 80; k++) {
+                        if (kh1_vita_st_n[k] != sn0[k])
+                            len += snprintf(line + len, sizeof line - len, " %s %u (%u);", kh1_vita_st_name[k],
+                                            kh1_vita_st_us[k] - su0[k], kh1_vita_st_n[k] - sn0[k]);
+                        su0[k] = kh1_vita_st_us[k];
+                        sn0[k] = kh1_vita_st_n[k];
+                    }
+                    vlog("%s\n", line);
+                }
+            }
             vlog("kh1-vita: gpu waits: %u ms at the frame's start (%u), %u for uploads into targets (%u), %u for CLUT "
                  "readbacks (%u), %u for blits (%u)\n", (kh1_vita_us_finish_at[0] - fat0[0]) / 1000,
                  kh1_vita_finishes_at[0] - nfat0[0], (kh1_vita_us_finish_at[1] - fat0[1]) / 1000,
@@ -1307,6 +1335,17 @@ static int watchdog(SceSize args, void *argp) {
                                  n, rd / n, wr / n, (u32)((unsigned long long)us * 1000 / all));
                     }
                 }
+            }
+            { /* 2026-11-13 (vitagl.c pendskip / pendlazy) */
+                extern int kh1_vita_pendlazy, kh1_vita_pendskip;
+                extern volatile u32 kh1_vita_pend_skips, kh1_vita_pend_held, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad;
+                u32 sk = kh1_vita_pend_skips, h = kh1_vita_pend_held;
+                kh1_vita_pend_held -= h;
+                kh1_vita_pend_skips -= sk;
+                vlog("kh1-vita: pendskip=%d: %u flushes asked for targets with nothing pending (no walk of the list); pendlazy=%d: "
+                     "%u blocks left pending at the frames' starts (summed); check mode (pendlazy=2): %u held blocks compared with "
+                     "the frame before so far, %u changed with no new upload\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h,
+                     kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad);
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene
                * they waited for */
@@ -3032,6 +3071,18 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vgldirect") == 0) { /* 0.0.66: vitagl.c, the fork's vglDrawElementsPackedKH1 */
         extern int kh1_vita_vgldirect;
         kh1_vita_vgldirect = atoi(v);
+    }
+    else if (strcmp(line, "pendskip") == 0) { /* 2026-11-13: vitagl.c pend_flush_sel's early return */
+        extern int kh1_vita_pendskip;
+        kh1_vita_pendskip = atoi(v);
+    }
+    else if (strcmp(line, "pendlazy") == 0) { /* 2026-11-13: vitagl.c, no frame-start flush */
+        extern int kh1_vita_pendlazy;
+        kh1_vita_pendlazy = atoi(v);
+    }
+    else if (strcmp(line, "subtime") == 0) { /* 2026-11-13: vitagl.c st (the submit's steps timed) */
+        extern int kh1_vita_subtime;
+        kh1_vita_subtime = atoi(v);
     }
     else if (strcmp(line, "texpcache") == 0) { /* 0.0.96: vitagl.c texp */
         extern int kh1_vita_texpcache;

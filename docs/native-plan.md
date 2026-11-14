@@ -4618,6 +4618,89 @@ every session; it is still to run. Pictures were compared on the host only.
   own and was left.
 - The one chain a frame with an uncacheable packet (32 chains a window "a run not a hit").
 
+### The GPU thread's submit in Traverse Town (2026-11-13, `feat/gpu-submit-cost`, VPK 0.5.21-0.5.23, config.txt `subtime=`, `pendskip=`, `pendlazy=`)
+
+The submit to vitaGL is the largest single item on the GPU thread in Traverse Town. This section breaks it down on
+the Vita, removes the one part that was plainly avoidable, and records what was tried and did not earn its place.
+Route: `tests/host/pads/tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`, figures per 2 s window averaged
+over game frames 3,000-7,000. Run files and scripts: the worktree's build/gs/ (out of Git).
+
+**The breakdown** (`subtime=1`, opt-in: a timer read at each step of `kh1_vita_gxm_frame`; 0.5.21, the old path,
+21.6 pictures/s; threads: game 1,305 ms, GS worker 996, GPU 1,402):
+
+| Part of the submit (1,154 ms a window) | ms | calls |
+|---|---|---|
+| Waiting for the GPU at the frame's start | 302 | 43 |
+| Draws: matrices 42, native GL draw 55, uniforms 25, a scene's first draw 24, checks 16, pipeline state 16, ring draw 14, attributes 12, texture bind 9, program 8 | 221 | 8,517 |
+| Uploads into targets, frame-start flush (the writes are in it) | 139 | 43 |
+| CLUT readbacks: walking the pending list | 93 | 565 (35 really read, 4 ms) |
+| Target upload ops: the block lists (`pend_add`) | 88 | 3,931 |
+| Scene begin: uploads into the scene's targets | 61 | 272 |
+| Texture ops: bind and palette | 40 | 5,164 |
+| Scene end (flush) | 35 | 272 |
+| The call list | 44 | |
+| Vertex copy | 33 | 43 |
+| Other (programs op, begin's binds, small ops) | ~40 | |
+
+- **About a quarter of the submit is waiting for the GPU, not CPU work** (302 of 1,154 ms), and it comes in
+  stretches: some windows have 1,300 ms of waits and ~400 ms of CPU, others no waits and 800-1,000 ms of CPU. No
+  change here touches the waits; they were 302 ms off and 297 ms on.
+- The rest is not dominated by the draws (221 ms for 8,500 draws, 26 us each, already deduplicated: uniforms
+  "kept" outnumber "set" by far). **About 380 ms is the bookkeeping and writing of texture uploads that land in
+  render targets**: the shadow code streams textures into the pages of its capture target (0x3600) and of the
+  shadow buffer (0x3A00) several times a frame, ~56,000 64-word blocks a window (187 ms of the above is the block
+  writes themselves).
+- vitaGL itself is the "native GL draw" / "ring draw" / "first draw" rows (~95 ms) and the scene end's flush
+  (35 ms). Nothing there stood out enough for a fork change; none was made.
+
+**Removed: `pendskip`** (default 1; 0 = as before). A CLUT readback or the bind of a target as a texture asked for
+one target's pending uploads and walked the whole pending list (~1,300 blocks, most of them another target's) even
+when that target had nothing pending. Now it returns at once: ~780 such calls a window, the readback op 98 -> 5 ms.
+It writes nothing differently (the walk it skips found nothing to write).
+
+**Tried, opt-in: `pendlazy=1`** (default 0; 2 = with its check). No flush of every pending block at the frame's
+start; a block is written when its target is next drawn into, sampled or read. It moves the frame-start flush
+(139 ms) into the first scene begin that needs it (begin 62 -> 165 ms) and writes fewer blocks (56 K -> 39 K a
+window, a block pended twice before its first use is written once): about 36 ms a window net. Its check (hashing
+the blocks held over a whole frame) compared 2,100 blocks on the route in three moments; in one (near frame 5,700)
+**756 blocks' words had changed with no new upload**, so the lazy write puts other words into the target than the
+frame-start flush did. Not proved the same picture, so it stays off.
+
+**Tried and removed** (in 0.5.22, not in the tree): `pendsame` (a whole block a target still holds is not written
+again) and `pendclr` (pending blocks dropped at a scene that clears its target) each forgot **0 blocks** in the
+7,000 frames: the capture scene's sprite covers the whole target in this room, and no cleared scene had uploads
+pending.
+
+**Vita A/B, Traverse Town** (0.5.22, each twice, alternating; "on" = `pendskip=1 pendlazy=1`, "off" = both 0;
+pendsame / pendclr on in "on" but with no effect, see above):
+
+| | pictures/s | GPU thread ms | submit ms | of it waits | game ms | GS worker ms |
+|---|---|---|---|---|---|---|
+| off | 21.9, 21.9 | 1,364, 1,364 | 1,077, 1,077 | 302, 301 | 1,313, 1,316 | 1,009, 1,012 |
+| on | 22.5, 22.5 | 1,296, 1,295 | 962, 953 | 298, 296 | 1,343, 1,337 | 1,032, 1,035 |
+
++0.6 pictures/s (+2.7%), GPU thread -69 ms (-5%), submit -119 ms (-11%).
+The tree's default is `pendskip=1 pendlazy=0`; from the ops above `pendskip` alone is about -93 ms of the submit and
+`pendlazy` about -36 ms. **VPK 0.5.23 (the tree's code and defaults) was built but not run**: the Vita stalled at
+its first disc read before its turn, so the default configuration has no A/B of its own yet.
+
+**Destiny Islands** (`distart=1 frames=12000`, frames 6,000 on): incomplete. The 0.5.22 "on" run froze at frame
+8,305 (every thread normal in its last window; the next run then stuck at the first disc read, frame 3, so it reads
+as the Vita's stall, not proved) and the "off" run never started. Over frames 6,000-8,305: "on" 30.0 pictures/s,
+GPU thread 1,333 ms, submit 796 ms (58 waiting); main's 0.5.0 over the same frames (another VPK, the old path):
+30.0 pictures/s, GPU thread 1,347 ms, submit 1,418 ms (605 waiting). No regression seen in that stretch; the
+same-VPK on / off pair is still owed.
+
+**Not measured / not done.**
+- The host picture checks (`tools/vita/gxmcheck.sh`) cover host/vita/gxm.c, not this backend (vitagl.c), and were
+  not run. `pendskip` is argued, not checked by pictures: it only skips a walk that finds nothing.
+- The draw path was left alone: no single step is large, and merging draws or caching buffers belongs to stage 1.
+- Left for later: the block lists of the target uploads (88 ms: `pend_add` computes each upload's blocks again,
+  ~22 us each, for uploads that repeat every frame) and the 187 ms of block writes themselves (the game uploads the
+  same textures into the capture target's pages every frame; a content hash per upload could skip most).
+- **The Traverse Town frame is as much GPU-bound as CPU-bound on this thread**: with ~300 ms of every 2 s spent
+  waiting at the frame's start, cutting CPU work in the submit pays back only partly in pictures/s.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
