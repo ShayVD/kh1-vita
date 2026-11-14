@@ -96,9 +96,16 @@
  *                             what the draw reads (cmdbuf.c xjoin)
  *       pendskip=0            2026-11-13: a flush asked for targets with nothing pending walks the pending list (as
  *                             before); 1, the default: returns at once
- *       pendlazy=1            2026-11-13: a pending upload into a target is written when its target is next drawn
- *                             into, sampled or read; 0, the default: at the frame's start (as before); 2 as 1 and
- *                             checks that a block held on keeps its words until then (the pendskip line's counts)
+ *       pendlazy=0            2026-11-13: every pending upload into a target is written at the frame's start (as
+ *                             before); 1, the default from 2026-11-14: when its target is next drawn into, sampled or
+ *                             read; 2 as 1 and checks that no block held on is written with other words than the
+ *                             frame-start flush would have written (the pendskip line's counts)
+ *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
+ *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
+ *                             compared with the one worked out
+ *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
+ *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
+ *                             fork's vglSharedDepthLoadStoreKH1)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
  *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
  *                             `submit steps` line
@@ -1313,6 +1320,30 @@ static int watchdog(SceSize args, void *argp) {
                         sn0[k] = kh1_vita_st_n[k];
                     }
                     vlog("%s\n", line);
+                    { /* 2026-11-14: the same by pass, and each pass's GL work in counts (vitagl.c kh1_vita_pc) */
+                        extern const u32 kh1_vita_pc_count;
+                        extern const char *const kh1_vita_pc_name[];
+                        extern volatile u32 kh1_vita_pc[9][21], kh1_vita_stp_us[9][40];
+                        static u32 pc0[9][21], sp0[9][40];
+                        static const char *const pn[9] = { "display", "Z as colour", "movie", "3D", "slot capture", "off-screen",
+                                                           "CLUT pass", "other", "outside a scene" };
+                        u32 q, any;
+                        for (q = 0; q < 9; q++) {
+                            len = snprintf(line, sizeof line, "kh1-vita: pass %s:", pn[q]);
+                            for (k = 0, any = 0; k < kh1_vita_pc_count && k < 21; k++) {
+                                u32 d = kh1_vita_pc[q][k] - pc0[q][k];
+                                pc0[q][k] += d;
+                                if (d) len += snprintf(line + len, sizeof line - len, " %u %s,", d, kh1_vita_pc_name[k]), any = 1;
+                            }
+                            len += snprintf(line + len, sizeof line - len, " steps (us):");
+                            for (k = 0; k < kh1_vita_st_count && k < 40 && len < (int)sizeof line - 80; k++) {
+                                u32 d = kh1_vita_stp_us[q][k] - sp0[q][k];
+                                sp0[q][k] += d;
+                                if (d) len += snprintf(line + len, sizeof line - len, " %s %u;", kh1_vita_st_name[k], d), any = 1;
+                            }
+                            if (any) vlog("%s\n", line);
+                        }
+                    }
                 }
             }
             vlog("kh1-vita: gpu waits: %u ms at the frame's start (%u), %u for uploads into targets (%u), %u for CLUT "
@@ -1352,16 +1383,42 @@ static int watchdog(SceSize args, void *argp) {
                     }
                 }
             }
+            { /* 2026-11-14 (vitagl.c pendmemo) */
+                extern int kh1_vita_pendmemo;
+                extern volatile u32 kh1_vita_pendmemo_hit, kh1_vita_pendmemo_made, kh1_vita_pendmemo_checked, kh1_vita_pendmemo_bad;
+                static u32 h0, m0;
+                u32 h = kh1_vita_pendmemo_hit, m = kh1_vita_pendmemo_made;
+                vlog("kh1-vita: pendmemo=%d: %u uploads into targets took their block list from a kept one, %u lists made; check "
+                     "mode (pendmemo=2): %u kept lists compared so far, %u differed\n", kh1_vita_pendmemo, h - h0, m - m0,
+                     kh1_vita_pendmemo_checked, kh1_vita_pendmemo_bad);
+                h0 = h;
+                m0 = m;
+            }
+            { /* 2026-11-14 (vitagl.c dls) */
+                extern int kh1_vita_dls;
+                extern const int kh1_vita_dls_have;
+                extern volatile u32 kh1_vita_dls_scenes, kh1_vita_dls_noload, kh1_vita_dls_nostore, kh1_vita_dls_broken;
+                static u32 l0, l1, l2;
+                u32 a = kh1_vita_dls_scenes, b = kh1_vita_dls_noload, c = kh1_vita_dls_nostore;
+                vlog("kh1-vita: dls=%d%s: %u scenes, %u with no depth load, %u with no depth store; %u so far flushed before "
+                     "their end with no store asked\n", kh1_vita_dls, kh1_vita_dls_have ? "" : " (not in this vitaGL: every scene "
+                     "loads and stores)", a - l0, b - l1, c - l2, kh1_vita_dls_broken);
+                l0 = a;
+                l1 = b;
+                l2 = c;
+            }
             { /* 2026-11-13 (vitagl.c pendskip / pendlazy) */
                 extern int kh1_vita_pendlazy, kh1_vita_pendskip;
-                extern volatile u32 kh1_vita_pend_skips, kh1_vita_pend_held, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad;
+                extern volatile u32 kh1_vita_pend_skips, kh1_vita_pend_held, kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad,
+                    kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad_px;
                 u32 sk = kh1_vita_pend_skips, h = kh1_vita_pend_held;
                 kh1_vita_pend_held -= h;
                 kh1_vita_pend_skips -= sk;
                 vlog("kh1-vita: pendskip=%d: %u flushes asked for targets with nothing pending (no walk of the list); pendlazy=%d: "
                      "%u blocks left pending at the frames' starts (summed); check mode (pendlazy=2): %u held blocks compared with "
-                     "the frame before so far, %u changed with no new upload\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h,
-                     kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_bad);
+                     "the frame before so far, %u changed with no new upload, %u of those written before an upload covered them "
+                     "again (%u pixels other than the frame-start flush's)\n", kh1_vita_pendskip, sk, kh1_vita_pendlazy, h,
+                     kh1_vita_pend_lazy_checked, kh1_vita_pend_lazy_changed, kh1_vita_pend_lazy_bad, kh1_vita_pend_lazy_bad_px);
             }
             { /* 2026-11-01: the writes the GPU did (pendgpu=), and the CPU's waits by the kind of target whose last scene
                * they waited for */
@@ -3143,6 +3200,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendskip") == 0) { /* 2026-11-13: vitagl.c pend_flush_sel's early return */
         extern int kh1_vita_pendskip;
         kh1_vita_pendskip = atoi(v);
+    }
+    else if (strcmp(line, "pendmemo") == 0) { /* 2026-11-14: vitagl.c, an upload's block list kept */
+        extern int kh1_vita_pendmemo;
+        kh1_vita_pendmemo = atoi(v);
+    }
+    else if (strcmp(line, "dls") == 0) { /* 2026-11-14: vitagl.c, a scene's depth load / store from the recorder */
+        extern int kh1_vita_dls;
+        kh1_vita_dls = atoi(v);
     }
     else if (strcmp(line, "pendlazy") == 0) { /* 2026-11-13: vitagl.c, no frame-start flush */
         extern int kh1_vita_pendlazy;
