@@ -4926,6 +4926,154 @@ same-VPK on / off pair is still owed.
 - **The Traverse Town frame is as much GPU-bound as CPU-bound on this thread**: with ~300 ms of every 2 s spent
   waiting at the frame's start, cutting CPU work in the submit pays back only partly in pictures/s.
 
+### The GPU thread's submit, round 2: per pass, `pendlazy`'s finding, block lists kept, depth load / store (2026-11-14, `feat/gpu-submit-2`, VPK 0.6.21-0.6.24, config.txt `pendlazy=`, `pendmemo=`, `dls=`)
+
+Continues the section above. **No run on the Vita in this round** (its power saving stalls scripted runs): the times
+below are read from PR #81's Vita logs (0.5.21 / 0.5.22, the gpu-submit-cost worktree's build/gs/hw), the counts and
+checks are from Vita3K (whose milliseconds say nothing about the A9), and the Vita A/B this needs is listed at the end.
+Scratch: the worktree's build/gs2/ (out of Git): `run.sh` (one Vita3K run), `agg2.py` (per-window averages by frame
+range), `cmp.py` (two window captures compared).
+
+**The submit per pass on the Vita** (0.5.21 with `subtime=1` and the old path, `tt_vita.txt`; ms of a 2 s window; the
+First District walking is frames 4,450-5,700 at 21.9 pictures/s there, the busier view 6,560-6,950 at 15.1):
+
+| | First District | busier view |
+|---|---|---|
+| pictures a window | 43.9 | 30.2 |
+| the submit / of it waiting for the GPU | 997 / 25 | 1,076 / 2 |
+| 3D target: scenes, draws, ms from begin to end | 114, 9,617, 500 | 130, 11,682, 561 |
+| slot capture (0x3600): scenes, draws, ms | 100, 100, 105 | 121, 121, 90 |
+| off-screen buffer (0x3A00): scenes, draws, ms | 100, 659, 64 | 121, 860, 72 |
+| display: scenes, draws, ms | 44, 44, 19 | 30, 30, 12 |
+| outside any scene (call list, frame-start uploads, vertex copy, block lists) | 309 | 341 |
+
+A picture is 8 to 13 scenes: one display copy, the 3D target in 2.6 to 4.3 parts, and between those parts a shadow's
+two passes (the character into the off-screen buffer, 7 draws; one sprite from it into the slot capture), 2.3 to 4 a
+picture. The same windows by step:
+
+| step (ms a window; calls) | First District | busier view |
+|---|---|---|
+| **uploads into targets**: block lists | 92 (4,289) | 140 (5,900) |
+| frame-start flush | 122 | 108 |
+| a scene's begin: its targets' pending blocks written | 93 | 75 |
+| CLUT readback: the pending list walked (gone since `pendskip`) | 120 | 112 |
+| **draws**: matrices 52 / 73, uniforms 32 / 37, checks 20 / 26, pipeline state 20 / 21, attributes 15 / 19, texture bind 11 / 13, program 10 / 13 | 160 | 202 |
+| **inside vitaGL**: native draw (8.3 / 8.1 us each) | 71 (8,559) | 90 (11,045) |
+| ring draw | 14 (1,503) | 14 (1,246) |
+| a scene's first draw (sceGxmBeginScene in it, 88 / 78 us) | 32 (358) | 31 (401) |
+| scene end (glFlush: sceGxmEndScene, 130 / 123 us) | 47 (358) | 49 (401) |
+| framebuffer and depth binds, begin's state | 3 | 3 |
+| the call list (gxmrec.c) | 57 | 65 |
+| vertex copy (7.6 MiB a window at ~180 MB/s) | 39 | 42 |
+| texture ops 17 / 18, programs op 13 / 14, other ops 18 / 23 | 48 | 55 |
+| waiting for the GPU at the frame's start | 25 | 2 |
+
+- **Uploads into targets are 43 % / 40 % of the submit** (427 / 435 ms; 307 / 323 once `pendskip` took the readback
+  walk), more than every draw step together. What they are: the game streams each object's texture and CLUT through
+  the "slot" at 0x3600 just before the object's draws (98 uploads a picture in the First District, 195 in the busier
+  view), and the shadow code renders into the same pages (the slot capture, 256 x 192) and into 0x3A00. The texture
+  cache reads those textures from GS memory, not from the target; the port still owes the target's pixels every word
+  uploaded into its pages, in case something reads them as a target.
+- **vitaGL's own part is 164 / 184 ms (17 %)**: the draws at ~8 us each (already through the fork's packed draw and
+  named uniform rows) and ~210 us of scene begin + end a scene. Nothing in a draw stands out; the scenes are the
+  lever there, and their number is the game's (the shadows share one capture target, so their passes cannot be
+  hoisted out of the 3D target's without giving each shadow its own copy of the slot: a recorder change, not made).
+- Each pass's GL work in counts (Vita3K, 0.6.22 defaults, the First District reached by `goto=3,0,0` with the party
+  of three; a picture): 3D 3.1 scenes, 163 draws, 42 program switches, 42 pipeline sets, 6 cull sets, 103 texture
+  ops (10 set modes), 25 uniforms set against 1,150 kept, 102 matrix sets, 143 draws that make vitaGL upload
+  uniforms, 16 CLUT readbacks (1 really read), 59 uploads into targets inside the scenes; off-screen 3.1 scenes,
+  45 draws, 2.1 flushes inside a scene (a draw that samples the scene's own target ends it); slot capture 3.1
+  scenes of one 6-vertex draw each; display 1 scene, 1 draw. No texture is converted, no buffer is uploaded per
+  draw (vertices are one copy a frame, indices and cached runs stay in GPU memory).
+- `subtime=1` now also prints those lines itself: a `pass` line per target kind with its counts and its steps'
+  time, so the next Vita run gives this table per pass directly.
+
+**`pendlazy`: what the check caught, and the default.** PR #81's check hashed every block held over a frame start
+and counted a block whose words changed with no upload in the frame before: 756 blocks near frame 5,700. That
+moment is the pause menu opening: the last field frame leaves the slot's stream pending (nothing draws into the
+capture any more), and the menu's first frame loads its shrunk field (`target_upload 256 x 192 at (0, 0)` into the
+slot capture, `fdump` at 5,707) over the same pages. The frame copy the check hashes is taken at the end of that
+frame, so it already holds the menu's words while the upload that brought them is still ahead in the frame's list:
+"changed with no new upload" was true at the frame's start and false a few calls later, when that upload pends
+every one of those blocks again. The frame-start flush writes them from the same copy, so both paths end with the
+same words in the target. **The lazy write was not wrong; the check's condition was.** It now tests what matters:
+a held block whose words change is *suspect*; an upload that covers it whole clears that; a suspect block that is
+written is compared, pixel by pixel under its mask, with the words it had at the frame start where the frame-start
+flush would have written it (kept in check mode only, 4 MiB). Vita3K, `pendlazy=2` over the 7,000 frames (the First
+District, the menu at 5,700, twice: 0.6.21 and 0.6.22): 1,272 held blocks compared, 543 changed (all at frame
+5,710, the menu), **0 written before an upload covered them again, 0 pixels**. `pendlazy=1` is the default
+(`pendlazy=0`: the frame-start flush). What it removes (Vita3K, a picture in the First District): 1,157 -> 897
+blocks written (-22 %); on the Vita PR #81 measured it at about -36 ms of the submit a window.
+
+**New: `pendmemo`** (default 1; 0 = as before; 2 = with its check). An upload's block list (which GS blocks its
+rectangle touches, which lie in the target, the mask of a partly covered block) is a pure function of the upload's
+BITBLTBUF destination, rectangle and target; it was worked out again for every upload, ~21-24 us each on the Vita
+(the 92 / 140 ms row above). Now a list is kept per upload (1,024 entries, by hash) and replayed in the order it was
+made, so the pending list and masks come out the same. Vita3K, a picture in the First District: 140 lists worked
+out -> 2 (98.6 % taken from a kept list). `pendmemo=2` works each list out as well: **326,534 kept lists compared
+over the route, 0 differed.**
+
+**New: `dls`** (default 1 once the fork has it; 0 = as before). vitaGL's `STORE_DEPTH_STENCIL` build forces a depth
+and stencil load *and* store on every scene; the GXM backend chose both per scene from the recorder (gxm.c), and
+that was lost in the move to vitaGL. The fork gets `vglSharedDepthLoadStoreKH1(group, load, store)` (branch
+`kh1-depth-loadstore`, one commit; a scene continued after a glFlush always loads), and the backend asks: a scene
+on the spare buffer (no depth, or depth it neither loads nor stores) loads and stores nothing; a scene on a GS
+depth buffer whose depth the recorder says no later pass reads stores nothing; a scene that stores still loads
+(the recorder's DONT_CARE also covers a pass that writes depth without testing it, whose store would then put the
+background over the rest of the buffer). A scene that may be ended early and continued (a CLUT readback, its own
+target sampled, a target sampled that has uploads from inside the scene, DATE's set-up) keeps its store. Vita3K, a
+picture in the First District: **4.1 of 10.3 scenes with no depth load and no store** (the display copy at full
+size, and every slot capture); `dls_broken` (a scene begun with no store that was flushed before its end all the
+same) 0 over the route. This is GPU time (two passes over the depth buffer's tiles a scene), not GPU-thread time;
+it can only show in the stretches the GPU limits (the pause menu, the frame-start waits). **The port compiles
+without the function too** (`VGL_KH1_DEPTH_LOADSTORE` in vitaGL.h): with the vitaGL pinned today `dls` does nothing
+and says so in its log line, so this PR does not move the submodule.
+
+**Looked at and left.**
+- *The block writes themselves* (#81's "187 ms": 3.3 us a block into GPU memory). They would be dead if the slot
+  capture's draw covered its target, and it does not: `fdump` now prints a capture's draw in full, and it is one
+  sprite over 128 x 128 (or 196 x 162) of the 256 x 192 target, scissored to that, with FBMSK 0x00000001 (the
+  shader keeps bit 0 of the target's red). So the words under it are formally read (one bit) and those around it
+  stay in the target for the 3D pass that samples it. Dropping them would need the sampled rectangle of every draw
+  that reads the capture; not proved, not done.
+- *Draws that could merge, redundant state.* Uniforms are already 98 % "kept", attributes 88 %; a program switch,
+  a pipeline set and 2.5 texture ops per 4 draws is what the recorder hands over (stage 1's and the recording
+  session's ground). No step inside a draw is over 7 % of the submit.
+- *Buffers kept across frames.* The vertex ring is the only per-frame copy (39-42 ms); cached runs and indices are
+  already in GPU memory.
+
+**Evidence, and what it does not cover.**
+- Checks inside the backend, run in Vita3K over the route: `pendlazy=2` 0 pixels, `pendmemo=2` 0 of 326,534 lists,
+  `dls` 0 scenes broken; `7000 frames: stop`, 0 skipped draws, in every run but one (below).
+- Pictures: Vita3K window captures taken inside `hold=4600,5200,5760,6400,6900`, defaults against
+  `pendlazy=0 pendmemo=0 dls=0`, compared pixel by pixel (the fps counter left out). The room jump's load ends on
+  a different frame from run to run (2,836 to 2,844), and the party then stands elsewhere, so only runs whose jump
+  landed on the same frame compare: two default runs and two off runs did (2,836 / 2,837). **First District: 0
+  pixels differ at 5,200, 6,400 and 6,900 (the field, with its shadow passes) and at 5,760 (the pause menu)**;
+  at 4,600 the runs differ in blinking faces (Donald's eyes, the HUD portraits: 7,512 pixels), as the two off runs
+  differ from each other there (1,048). **The save's own room (no `goto`; End of the World, a fight, no shadow
+  passes, 30 K upload blocks a window that the defaults never write): 0 pixels differ at all five holds.**
+- The host picture checks (`tools/vita/gxmcheck.sh`) compile gxm.c, not this backend, and were not run: none of
+  these three changes exists there.
+- One of the ten runs with the changes on ended at frame 2,754 (the room jump's loading screen) in a Vita3K trap:
+  its console's last lines are its own page-tracking handler (`handle_access_violation: Unhandled write protected
+  region was valid`, the class vita-build.md describes). The same configuration ran through in the four runs after
+  it, and none of the five off runs trapped; with one event that does not separate the two, so it is recorded, not
+  explained.
+
+**The Vita runs this needs** (VPK 0.6.24 is this branch with the fork's commit in; 0.6.23 is the tree as merged,
+`dls` inactive; each pair alternating, twice):
+1. Traverse Town, `tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`: defaults against
+   `pendlazy=0 pendmemo=0 dls=0`. Read the GPU thread's ms and pictures/s in the First District (4,450-5,700) and
+   the busier view (6,560-6,950), where that thread is the limit.
+2. The same route once with `subtime=1` each way, for the `pass` lines (the per-pass table, measured).
+3. One switch at a time against the defaults: `pendmemo=0`, `pendlazy=0`, `dls=0` (the last also in the pause
+   menu, 5,745-6,095, which the GPU limits).
+4. `pendlazy=2 pendmemo=2` once on the Vita's own route (its save's room and walk are not Vita3K's).
+5. Destiny Islands, `distart=1 frames=12000`, frames 6,000 on: defaults against `pendskip=0 pendlazy=0 pendmemo=0
+   dls=0` (the pair PR #81 still owes; its "on" run froze at 8,305 in what read as the Vita's stall).
+6. `dls` by eye where depth and DATE matter most: the Dive (`dive_en.txt` / its Vita twin) and a fight.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
