@@ -4882,6 +4882,184 @@ same-VPK on / off pair is still owed.
 - **The Traverse Town frame is as much GPU-bound as CPU-bound on this thread**: with ~300 ms of every 2 s spent
   waiting at the frame's start, cutting CPU work in the submit pays back only partly in pictures/s.
 
+### The GPU thread's recording in Traverse Town (2026-11-14, `feat/gpu-recording`, VPK 0.6.10, config.txt `statememo=`, `keymemo=`, `primfirst=`, `natfold=`, `natrecskip=`, `fillstat=`; host `KH1_HOST_STATEMEMO`, `KH1_HOST_KEYMEMO`, `KH1_HOST_PRIMFIRST`, `KH1_HOST_NATFOLD`, `KH1_HOST_NATRECSKIP`, `KH1_HOST_FILLSTAT`)
+
+The recording is the GPU thread's other half: 29.3 of the busier view's 62 ms a picture and 16.8 of the First
+District's 36.9 ("Traverse Town's waits"). No change had aimed at it since the fights' ("The GPU thread's recording,
+split"). This section ranks its parts from the Vita's 0.5.0 log, removes five pieces of work that were avoidable, and
+says what the rest is. **Nothing here was run on the Vita** (the console's power saving stalls scripted runs): the
+evidence is the host's digests and pictures, Vita3K's counts and pictures, and an estimate whose basis is given.
+
+**The ranking** (`build/hw/main-0.5.0-tt/kh1.log`, `tt_vita.txt frames=7000 renderer=native fps=1 wide=1`; means of
+the 2 s windows; the `recording ops:` addresses against that build's ELF, load offset 0x1b000; the ops are timed 1 in
+8, so a line is good to a few ms):
+
+| the recording's op (ms a window, ops a window) | First District, 4,450-5,700 (44.2 pictures a window) | busier view, 6,560-6,950 (32.0) |
+| --- | --- | --- |
+| `r_nat_dir`: a native payload taken, and the op it ends drawn | 154 (4,908) | 230 (5,478) |
+| `r_strip`: the GS path's strips (HUD, effects, particles) | 179 (3,541) | 190 (3,471) |
+| `r_nat_chain`: a renderer B chain drawn from its kept entry | 77 (775) | 163 (1,528) |
+| `r_nat_dend`: the open native op ended by the worker (the map's draws) | 114 (2,133) | 126 (1,995) |
+| `r_prim`: the GS path's other primitives | 67 (2,575) | 57 (2,120) |
+| `r_state`: a state op (draw state and pass from the registers) | 36 (6,699) | 35 (7,152) |
+| `r_clut`, `r_upload`, `r_texture`, `r_palette` | 46 (22,767) | 59 (25,182) |
+| the frame op less its submit (the passes, the frame's end) | ~67 | ~87 |
+| **the recording** (`rec/submit`) | **740** | **947** |
+
+The native ops (the first, third and fourth rows: 345 / 519 ms) by part (`recording's native draws:`) and by kind
+(`native ops on the gpu thread`):
+
+| ms a window | First District | busier view |
+| --- | --- | --- |
+| the batcher and new commands | 126 | 178 |
+| the joins (tests, kept lists looked up) | 70 | 108 |
+| the matrices' fold (a chain's: its entry's check too) | 50 | 101 |
+| the records' assembly | 43 | 60 |
+| the matrices into the ring, the triangles' listing, the rest | 33 | 50 |
+| by kind: P0 / P4 (the map) / renderer B / other | 107 / 107 / 79 | 130 / 207 / 121 |
+| native draws made (`vgldirect`) | 8,624 | 11,190 |
+
+So the recording is three things of about the same size: the native draws' commands (a new command is ~15 us on the
+A9: 126-178 ms for 8,600-11,200 draws), the GS path's primitives (246 / 247 ms for ~49,000-63,000 primitives in
+~6,100 / ~5,600 ops: ~40-55 us an op, most of it a command opened for a handful of primitives), and everything that
+walks the worker's records (assembly, joins, fold: 163 / 269 ms).
+
+**What repeats, and what was removed.** Each on by default with an off switch; three have a check mode.
+
+1. **A state op's derivation, kept** (`statememo=1`, pipes.c `r_state`; 0 off, 2 check). The ~7,000 state ops a
+   window are a few hundred different ones, each frame's the frame before's again, and each derived its draw state
+   (blend, alpha test, depth, sampler, shader and pipeline keys) and its pass (target, size, scissor) from the
+   registers. Both are functions of the op's 24 words, the view's margin and the resolution scale, so they are kept in
+   a 512-slot direct-mapped table by those and copied back. Check mode derives anyway and compares the bytes.
+2. **The batch key, once a state** (`keymemo=1`, cmdbuf.c `key_of` / `lin_of`; 0 off, 2 check). Every primitive op
+   built the 212-byte batch key of its state twice (the first primitive, then the "steady" question), every native
+   draw two or three times (the join test, the batcher) after copying the 220-byte state for the textured draws' lin
+   bit. The recorder's caller draws everything between two state ops in one state: `r_state` now names it
+   (`kh1_cmd_state`) and the key, the lin variant and its key are made once, when first asked for. The batcher takes a
+   key (`kh1_batch_prim_key`, `kh1_batch_steady_key`); a caller that names no state gets every key built as before.
+3. **A GS path op steady from its first primitive** (`primfirst=1`, pipes.c `prim_first`; 0 off). An op's first
+   primitive went to the recorder on its own (signature hashed, the batcher's group tests, an event, its own ring
+   copy) before the recorder was asked whether the rest could be joined in bulk (primbulk). The answer does not
+   depend on that primitive when the op before left the recorder in the same state (ops are split by a vertex count
+   too), so it is asked first.
+4. **The matrices' fold in NEON** (`natfold=1`, natdraw.c `kh1_nat_fold`; 0 off, 2 check). ~80 instructions a
+   matrix through a 4 x 4 array on the stack became ~33: four loads, a transpose, five multiplies, four stores. The
+   same products and sums in the same order, each rounded once (no fused multiply-add on the A9), so the same bits;
+   only a denormal would differ (NEON flushes it to zero). Check mode folds both ways and compares.
+5. **No column-group record for a native draw** (`natrecskip=1`, cmdbuf.c `on_event`; 0 off). The batcher records a
+   group's first primitives so a repeat can be replayed; every native draw went through that: 220 + 56 bytes of state
+   and 168 bytes of vertices copied a draw, the vertices read from where the draw's are, which for a cached run is
+   natvb's GPU memory. A native draw breaks the batch before and after itself, so its record is never replayed
+   (`r->grp` is read only by `prim()` for a repeat).
+6. **`fillstat` opt-in** (it was on: a bounding box, four float compares a vertex, for every GS path primitive on the
+   GPU thread, 49,000-63,000 a window, to print one line). `fillstat=1` brings the line back.
+
+Nothing moved to another thread. The GS worker has the room (idle or waiting for the GPU thread 14-20 ms a picture),
+and the GS path's vertex conversion (`kh1_vertex_of`, in `r_strip` / `r_prim`) could be done there: it reads only
+the op's words and the pass. It was left because its share of those ops is not known (below) and it changes the
+op's format for both sides; the game thread was not considered (1.6 ms a picture behind the GPU thread).
+
+**Checked on the host** (x86 `-m32` in the kh1fast VM; the binary is this branch's, the switches set by environment;
+build/rec/ in the worktree, out of Git):
+
+- Unit tests: `natdraw_test`'s new `foldfast` (2,000 calls of 1-32 made-up matrices, both Z formats, a scale and an X
+  shift: scalar, NEON and check mode give the same bytes; also built for ARM and run under qemu-arm, where the NEON form
+  really runs), `primbulk_test` with the cuts off and in check mode against the defaults (the five frames' hashes the
+  same; 897 keys asked for, 33 built; 0 kept states or keys differ), `batch_test`, `cmdbuf_test` (93 checks),
+  `ring_test`. `tests/port_selftest.sh` does not run to its end in the VM on main either (the memory card test, and
+  `dmawalk_test` no longer links: `kh1_clocksmp`); the recorder's tests were run from its lines. `tests/host/vu1_none.c`
+  lacked `vu1.h` for `KH1_RB_T` (since PR 78) and would not compile: fixed here, as the recorder's tests link it.
+- Traverse Town on the host (`shop_en.txt` to 10,100 with the card's save, the route PR 78 used; `KH1_HOST_NATIVE=1
+  KH1_HOST_WIDE=1`, GS digests every 250 frames): **the 40 digests (state, memory, commands and passes) are the same**
+  with every cut off, with the defaults, with `statememo=2 keymemo=2`, and with only `statememo=0`. Check mode: 0 of
+  481,204 kept states and 0 of 4,055,992 kept keys differ from ones made fresh.
+- Pictures (the GPU stand-in's hashes of the display and 3D targets, `KH1_HOST_GXM=100 KH1_HOST_GXM_HASH=1` from frame
+  7,800, the defaults against every cut off): the hashes are the same at the 9 checkpoints drawn so far (frames 7,899-8,699, both targets; 174-250 draws and 8,800-14,400 triangles a picture). The stand-in draws ~100 frames in 25 minutes in the shared VM, so the two runs were still going when this was written (to 10,099: 23 checkpoints); the PR says how they ended.
+
+The host run's totals (the whole route; its native draws are all Traverse Town's, ~2,280 frames):
+
+| over the run | every cut off | the defaults |
+| --- | --- | --- |
+| state ops derived from their registers | 509,143 | 27,939 (481,204 from kept states: 94.5 %) |
+| batch keys built | 3,882,692 | 507,639 (of 4,563,638 asked for) |
+| native draws copied into a column group's record | 560,422 | 0 |
+| GS path primitives given a bounding box (`fillstat`) | ~1.4 M | 0 |
+| matrices folded | 5,314,901 (scalar) | 5,314,901 (the host has no NEON) |
+| GS path primitive ops steady from their first primitive | 0 | 25,466 of 756,211 |
+
+That is 9.5 matrices and ~4.2 batch keys a native draw, and 2 keys a primitive op. `primfirst` turned out small:
+3.4 % of the ops. Nearly every primitive op follows a state op, a transfer or a native draw, and then its first
+primitive has to open a command anyway. It stays (it costs one test an op), but it is not where the GS path's 246 ms go.
+
+**Checked in Vita3K** (VPK 0.6.10, `tt_vita.txt`, `renderer=native fps=1 wide=1`, the defaults against `statememo=0
+keymemo=0 primfirst=0 natfold=0 natrecskip=0 fillstat=1`, and `statememo=2 keymemo=2 natfold=2`; build/rec/v3k-*).
+**The emulator's card has its newest save in End of the World, not Traverse Town** (the pad script walks whatever room
+the save is in: `ew29.ard` here, with enemies), so these are the counts of another busy 3D scene, not of the two
+stretches; Traverse Town's own counts are the host's above. Per 2 s window over frames 4,450-5,650 (50-58 pictures a
+window in the emulator):
+
+| a window | cuts off (two runs) | the defaults |
+| --- | --- | --- |
+| state ops / derived | 4,211-4,505 / all | 4,691 / 23 |
+| batch keys built | 34,960-37,739 | 4,482 (of 52,279 asked for) |
+| native draws / copied into a group's record | 6,543-7,035 / all | 6,213 / 0 |
+| matrices folded | 105,822-112,396 (scalar) | 102,255 (NEON) |
+| primitive ops / steady from the first | 9,325-9,940 / 0 | 10,904 / 139 |
+
+- Check mode on the ARM code (one run to frame 7,000): **2,857,362 matrices folded both ways, 0 differ**; 191,890
+  kept states and 2,212,018 batch keys, 0 differ.
+- Pictures: not compared frame for frame. The emulator's runs are not the same game (the enemies that appear differ
+  from run to run: `xa_ex_2420`, `2350` or `2290` + `2330` are loaded at the room's entry), and the config's `shot=`
+  dumps came out the same picture at every frame in both runs (not usable in this backend). What was looked at: a run with the defaults captured from the emulator's window (build/rec/v3k-on3: the fight at frame 5,280, the pause menu at 5,880) draws the room, the three characters, the enemies, the effects and the HUD whole. Three of the first runs with the cuts on stopped showing pictures after the pad's START at 5,700 and none of four with them off did, which looked like a fault of the cuts; it is the fight (those runs met `xa_ex_2420` and did not come back to the field; the captured run with the cuts on met `2290` + `2330`, as one cuts-off run did, and went on into the menu as that one did).
+- Vita3K's milliseconds are its JIT's: none is read here.
+
+**The estimate, and its basis.** No Vita time exists for this build, so each cut is counted in the 0.5.0 log's own
+windows and priced from what that log or the code gives:
+
+| cut | what is removed a window (First District / busier view) | price | ms a window (FD / busier) |
+| --- | --- | --- | --- |
+| statememo | 94.5 % of 6,699 / 7,152 derivations | the Vita's `r_state` is 4.2 us an op after its timer; the kept path costs 45 % of the derived one (the ops run for ARM under qemu-arm: 2.7 against 1.2 us there) | 14 / 15 |
+| keymemo | ~42,000 / ~51,000 keys (2 a primitive op, 4.2 a native draw, less one a state op), and a 220-byte state copy a textured native draw | a key is 12 % of a derived state op in the same qemu run: ~0.5 us; the copy ~0.15 us | 22 / 27 |
+| natfold | 82,000 / 106,000 matrices (9.5 a native draw) at ~33 instructions for ~80 | 47 instructions at 444 MHz, 1-2 cycles each: 0.11-0.21 us (the log's fold is ~0.95 us a matrix, the rest of it the misses on what another core wrote and a chain's entry check, which stay) | 9-17 / 12-22 |
+| natrecskip | 8,624 / 11,190 copies of 444 bytes | ~0.5 us from cached memory (qemu, scaled as above); more where natvb's memory is not cached for the CPU | 4 / 5 |
+| fillstat | ~49,000 / ~63,500 boxes | ~45 instructions a triangle: ~0.15 us | 7 / 10 |
+| primfirst | 3.4 % of 6,116 / 5,591 ops | ~3.7 us an op | <1 / <1 |
+| **together** | | | **~57-65 of 740 / ~70-80 of 947** |
+
+So about 8 % of the recording: **~1.3-1.5 ms a picture in the First District (of the GPU thread's 33.9) and ~2.2-2.5 ms
+in the busier view (of 60.5)**. By "Traverse Town's waits" that is 24.2 -> ~25 pictures/s in the First District (the
+game thread, 1.6 ms behind, takes over as the limit at about that point) and 16.6 -> ~17.3 in the busier view. The
+qemu figures are ratios of integer and memory work measured in one process on a loaded machine (its float is
+emulated in software, so nothing with float in it was priced that way); they could be off by half either way.
+
+**What the rest is** (for the next round; the cuts above took the repeated arithmetic, not these):
+
+- **A new command is ~15 us and there are ~17,000 a window** (native draws and the GS path's ops): `new_cmd` clears a
+  544-byte command and copies the 212-byte key and the 220-byte state into it, `plain()` copies and compares the key
+  twice more, the uniforms are worked out again, `sampled()` walks the targets twice. A command that keeps a pointer to
+  its state's key, state and uniforms (one kept record a state, by `kh1_cmd_state`) instead of copies would cut most
+  of it, but the submit (vitagl.c) reads `c->k` and `c->d` in place: a change to both sides, the submit session's too.
+- **The GS path's 246 ms** is ~6,000 ops of ~10 primitives, ~40-55 us each: the op's first primitive opens a command
+  (above), every vertex is converted from the GS's integers (`kh1_vertex_of`), every triangle is copied twice (the
+  bulk buffer, then the ring). The conversion and the listing read only the op and the pass, so the GS worker could
+  do them and hand over GPU vertices; it waits 14-20 ms a picture for the GPU thread as it is. Not done: the split of
+  those 40-55 us is not known without a Vita profile (`fnprof` on the GPU thread).
+- **The walk over the worker's records** (assembly, the kept lists' lookups: ~110 / ~170 ms): natjc hashes and
+  compares four words of every stub of every map op each frame (~43,000-47,000 stubs a window) to find a list it found
+  the frame before. The game thread's natgrid knows when a cell's stubs are unchanged; that is ggdrn's code.
+
+**Vita runs this needs** (none done; each `tt_vita.txt frames=7000 renderer=native fps=1 wide=1 waitprof=1`, read per
+stretch with `waitprof.py`, the settings alternated, two runs each):
+
+1. VPK 0.6.10, the defaults against `statememo=0 keymemo=0 primfirst=0 natfold=0 natrecskip=0 fillstat=1`: pictures/s
+   and the `rec/submit` line's recording in the First District (4,450-5,700) and the busier view (6,560-6,950);
+   expected 740 -> ~680 and 947 -> ~870 ms a window.
+2. The same with one switch off at a time (`natfold=0`, `keymemo=0`, `statememo=0`), for each cut's own share: the
+   `recording's native draws:` fold and batcher parts, and the `recording ops:` line's `r_state`.
+3. One run with `statememo=2 keymemo=2 natfold=2`: the `statememo` line must say 0 differ on the hardware's FPU too.
+4. Destiny Islands (`distart=1 frames=12000`) and a fight (`fight_en.txt`), the defaults against the cuts off: no
+   regression where the GPU thread is the limit for other reasons.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
