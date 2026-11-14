@@ -125,6 +125,10 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       "$ROOT/tests/host/ppp_scope_test.c" "$ROOT/host/port/ppp.c" "$ROOT/host/port/ppp_batch.c" -pthread -o "$W/ppp_scope_test"
   "$W/ppp_scope_test"
+  # 2026-11-14 (pppref): the batches by reference, read late by a model of the GS queue
+  gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      "$ROOT/tests/host/ppp_ref_test.c" "$ROOT/host/port/ppp.c" "$ROOT/host/port/ppp_batch.c" -pthread -o "$W/ppp_ref_test"
+  "$W/ppp_ref_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       "$ROOT/tests/host/ppp_render_test.c" "$ROOT/host/port/ppp_batch.c" "$ROOT/host/null/dmawalk.c" \
       "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" \
@@ -523,6 +527,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
   "$W/zstore_test" > "$W/zstore.log" || { cat "$W/zstore.log"; exit 1; }
   tail -n 1 "$W/zstore.log"
+  # 2026-11-14: the kept loads' whole compare backed off (gsimage.c ldback, config ldback=)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldback_test" \
+      "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
+  "$W/ldback_test" > "$W/ldback.log" || { cat "$W/ldback.log"; exit 1; }
+  tail -n 1 "$W/ldback.log"
   # the other store readers: menubg's backdrop colours, the half capture and the menu blur's empty
   # test, vm_lib's capture (session 104); --gc-sections keeps only what the four functions reach
   gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -ffunction-sections -fdata-sections -DKH1_HOST \

@@ -41,6 +41,7 @@ void kh1_gsq_put_bytes(KH1GsqFn fn, const u32 *args, u32 nargs, const void *data
  * position (kh1_gsq_wait(kh1_gsq_pos()) is kh1_gsq_sync): the Vita's vblank keeps one frame in flight */
 u32 kh1_gsq_pos(void);
 void kh1_gsq_wait(u32 pos);
+int kh1_gsq_passed(u32 pos); /* 2026-11-14: kh1_gsq_wait's test with no wait: 1 when every op put before pos has run */
 /* the ops put so far handed to the worker (put publishes on its own every few KiB) */
 void kh1_gsq_flush(void);
 /* returns once every op put so far has run: the GS model is then the game thread's to read or change

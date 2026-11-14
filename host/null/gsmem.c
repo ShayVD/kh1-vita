@@ -908,7 +908,13 @@ u32 kh1_gsmem_small_trusted, kh1_gsmem_small_bad;
 static u32 trust_sample_d(const void *src, u32 bytes) {
     const u32 *w = (const u32 *)src;
     u32 h = 0x811C9DC5u ^ bytes, i, n = bytes / 4, step = n / 64 > 64 ? 64 : n / 64 ? n / 64 : 1;
-    for (i = 0; i < n; i += i < 16 || i + 16 >= n ? 1 : step) h = (h ^ w[i]) * 0x01000193u;
+    /* (2026-11-14: the same words, each stride's line asked for four strides ahead: past the first 64 bytes every
+     * read is another cache line of a buffer nothing else touched this frame, and the hash's chain kept the A9 from
+     * overlapping the misses) */
+    for (i = 0; i < n; i += i < 16 || i + 16 >= n ? 1 : step) {
+        if (step >= 8 && i >= 16 && i + 4 * step < n) __builtin_prefetch(w + i + 4 * step);
+        h = (h ^ w[i]) * 0x01000193u;
+    }
     return h;
 }
 u32 kh1_gsmem_trust_sample_d(const void *src, u32 bytes) { return trust_sample_d(src, bytes); }

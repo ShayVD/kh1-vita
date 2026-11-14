@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "common.h"
+#include "platform/vu1.h" /* (2026-11-14: KH1_RB_T / KH1_RB_N, used below since rb-handover; the tests did not build) */
 
 void (*kh1_vu1_kick)(const u32 *q, u32 nqw);
 void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
@@ -71,3 +72,7 @@ __attribute__((weak)) void kh1_walk_sync(int why) { (void)why; }
 /* Standalone GS tests have no PPP producer/scope. */
 int kh1_pppnative;
 void kh1_ppp_barrier(void) { }
+/* 2026-11-14: dmawalk.c's references since dma-walk (vu1.c's own): the tests linking the walk did not link unless
+ * they defined these themselves (zstore_test.c does: weak here) */
+int kh1_clocksmp __attribute__((weak));
+int kh1_dma_cur_kind __attribute__((weak));

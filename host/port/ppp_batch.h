@@ -12,6 +12,11 @@ typedef struct {
     u32 *scratch, scratch_capacity;
     KH1PppEmit emit;
     u32 sends, batches, qwords, rejected;
+    /* 2026-11-14 (pppref): 1 takes a chain with one copy, straight into data past the accepted records (measured and
+     * checked first; a rejected chain leaves the accepted records as they were, the words past them not).  scratch is
+     * then not used: scratch_capacity is still a send's limit.  The sink may then also set data / capacity anew (the
+     * batch is empty when it returns) */
+    int direct;
 } KH1PppBatch;
 void kh1_ppp_batch_init(KH1PppBatch *b, u32 *data, u32 capacity,
                         u32 *scratch, u32 scratch_capacity, KH1PppEmit emit);
@@ -25,4 +30,9 @@ void kh1_ppp_barrier(void);
 /* dmawalk.c: ordinary HUD/fullscreen sends and tracing keep the old path. */
 int kh1_dma_ppp_eligible(u32 tadr);
 void kh1_dma_ppp_submit(const u32 *records, u32 nqw);
+/* 2026-11-14 (pppref): the records by where they are, not copied into the GS queue's ring: they must stay as they
+ * are until the queue has passed the op (gsqueue.h kh1_gsq_passed of kh1_gsq_pos() after this).  hash: check mode */
+void kh1_dma_ppp_submit_ref(const u32 *records, u32 nqw, int hash);
+extern int kh1_pppref;
+extern u32 kh1_ppp_ref_batches, kh1_ppp_ref_qwords, kh1_ppp_ref_busy, kh1_ppp_ref_checked, kh1_ppp_ref_bad;
 #endif

@@ -31,6 +31,31 @@ static int owner_bound;
 /* the host's builder check (host/null/main.c sets it to vu0r.c's kh1_vu0r_hash with KH1_HOST_VU0RCHECK): each
  * record's GIF stream, not its header, which holds addresses */
 void (*kh1_ppp_hash)(const void *p,u32 n);
+/* 2026-11-14 (docs/native-plan.md "The game thread's port work in Traverse Town"; config.txt pppref=, host
+ * KH1_HOST_PPPREF; 1 the default): a send's GIF words were copied three times on the game thread: the chain into the
+ * batch's scratch, the scratch into the batch, the batch into the GS queue's ring (6.4 MiB a 2 s window each in
+ * Traverse Town's First District: 78 % of everything the game thread copied into the ring).  Now once: the chain is
+ * measured and checked where it is and copied straight into the batch (ppp_batch.c direct), and the batch goes to the
+ * GS worker as an op naming its words (dmawalk.c kh1_dma_ppp_submit_ref), which runs w_ppp's work on them.  For that
+ * the batch's memory is SEGS segments used in turn: a batch's words stay as they are until the queue has passed its
+ * op, the next batch goes on after them in the segment while a whole send still fits, and a segment is taken again
+ * only once the queue has passed the last op that names it (six segments of sends later: normally long since).  When
+ * it has not, nothing waits: the batch is built in the last segment and copied into the ring as before (counted).
+ * 2: check mode, a batch's words hashed when put and again by the worker.  0: the code before (scratch, one buffer,
+ * the ring's copy) */
+int kh1_pppref=1;
+u32 kh1_ppp_ref_batches,kh1_ppp_ref_qwords,kh1_ppp_ref_busy; /* (the check mode's counts: dmawalk.c) */
+#define SEGS 7u       /* by reference; segment SEGS is the copied one.  (1 MiB in all, 320 KiB before: a segment is
+                       * named again six segments of sends later, ~5 pictures of the First District's 139 KiB each,
+                       * and the worker is at most two frames behind the game: vita/main.c put_frame) */
+#define SEG_QW 8192u  /* (a send is at most SEND_QW + 1 qwords: a segment holds at least one after any batch) */
+static struct { u32 *p,at,pos,busy; } seg[SEGS+1];
+static u32 seg_cur,seg_retry; /* seg_retry: while the copied segment is in use, the segment to try again */
+static int ref_on; /* the batch was made with the segments */
+static void seg_take(u32 i,u32 at) {
+    seg_cur=i;seg[i].at=at;
+    batch.data=seg[i].p+at*4;batch.capacity=SEG_QW-at;
+}
 static void emit(const u32 *q,u32 n) {
     if(kh1_ppp_hash) {
         const u32 *r=q;u32 left=n;
@@ -38,7 +63,22 @@ static void emit(const u32 *q,u32 n) {
     }
     /* An earlier VIF/walker job must publish its GS operations first. */
     kh1_walk_sync(KH1_WALK_SYNC_PATH);
-    kh1_dma_ppp_submit(q,n);
+    if(!ref_on) {kh1_dma_ppp_submit(q,n);return;}
+    if(seg_cur<SEGS) {
+        u32 at=seg[seg_cur].at+n,next=(seg_cur+1)%SEGS;
+        kh1_dma_ppp_submit_ref(q,n,kh1_pppref==2);
+        seg[seg_cur].pos=kh1_gsq_pos();seg[seg_cur].busy=1;
+        kh1_ppp_ref_batches++;kh1_ppp_ref_qwords+=n;
+        if(SEG_QW-at>=SEND_QW+1) {seg_take(seg_cur,at);return;}
+        if(!seg[next].busy || kh1_gsq_passed(seg[next].pos)) {seg[next].busy=0;seg_take(next,0);return;}
+        seg_retry=next;
+        seg_take(SEGS,0);
+        return;
+    }
+    kh1_dma_ppp_submit(q,n); /* (copied: the segment's words are free again at once) */
+    kh1_ppp_ref_busy++;
+    if(!seg[seg_retry].busy || kh1_gsq_passed(seg[seg_retry].pos)) {seg[seg_retry].busy=0;seg_take(seg_retry,0);}
+    else seg_take(SEGS,0);
 }
 void kh1_ppp_barrier(void) {
     u32 before;
@@ -88,13 +128,21 @@ void func_00181b30(void) {
     if(!env_read) {
         const char *s=getenv("KH1_HOST_PPPNATIVE");
         if(s)kh1_pppnative=atoi(s)!=0;
+        s=getenv("KH1_HOST_PPPREF");
+        if(s)kh1_pppref=atoi(s);
         env_read=1;
     }
     if(!kh1_pppnative) {kh1c_func_00181b30();goto done;}
     if(!batch.data) {
-        u32 *p=malloc((BATCH_QW+SEND_QW)*16);
+        /* (pppref is read here, once: the batch's memory is one shape or the other for the run) */
+        u32 *p=malloc(kh1_pppref?(SEGS+1)*SEG_QW*16:(BATCH_QW+SEND_QW)*16);
         if(!p) {kh1_ppp_fallbacks++;kh1c_func_00181b30();goto done;}
-        kh1_ppp_batch_init(&batch,p,BATCH_QW,p+BATCH_QW*4,SEND_QW,emit);
+        if(kh1_pppref) {
+            u32 i;
+            for(i=0;i<=SEGS;i++) {seg[i].p=p+i*SEG_QW*4;seg[i].at=seg[i].pos=seg[i].busy=0;}
+            kh1_ppp_batch_init(&batch,p,SEG_QW,0,SEND_QW,emit);
+            batch.direct=1;ref_on=1;seg_cur=0;
+        } else kh1_ppp_batch_init(&batch,p,BATCH_QW,p+BATCH_QW*4,SEND_QW,emit);
     }
     if(!depth)kh1_walk_sync(KH1_WALK_SYNC_PATH);
     depth++;

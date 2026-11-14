@@ -611,6 +611,10 @@ void kh1_gsq_sync(void) {
 
 u32 kh1_gsq_pos(void) { return gsq.wpos; }
 
+/* 2026-11-14 (ppp.c pppref): whether the consumer has run every op put before pos, with no wait (the producer's
+ * call, as kh1_gsq_wait; ops put and not yet published count as not run) */
+int kh1_gsq_passed(u32 pos) { return !kh1_gsq_on || q_reached(&gsq, pos); }
+
 void kh1_gsq_wait(u32 pos) {
     gsq.site = (u32)(unsigned long)__builtin_return_address(0);
     if (kh1_gsq_on) q_wait_tail(&gsq, pos);
