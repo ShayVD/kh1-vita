@@ -450,6 +450,9 @@
  *       biggen=0              large uploads matched by their generation store the pages stored to since pixel by pixel
  *                             (as before 2026-11-06); 1, the default: those copy their kept blocks in (gsmem.c, the
  *                             Dive's unchanged large uploads into the slot capture's pages)
+ *       awake=N               2026-11-14: the console kept awake by a power tick a second from a thread of its own
+ *                             (sceKernelPowerTick): 1, the default, no dimming, screen-off or auto-suspend; 2 only
+ *                             auto-suspend off (the screen may go off); 0 none, the system's idle timers as before
  *       wdprio=N              the watchdog's priority against the game's threads (2026-11-01): -20, the default, above
  *                             them; 0 theirs, as before (it then waits for the GPU thread on the third core)
  *       fastfs=N              0.0.97 (vitagl.c, docs/gpu-fill.md): the fragment shaders' fast form: 2, the default,
@@ -844,6 +847,7 @@ int kh1_vita_dmaasync = 0, kh1_vita_dmacore = 3; /* 0.0.20: 0 by default (the 0.
 static int snd_core_set;
 static u32 walk_frame_end;
 
+static volatile int awake_paused; /* awake= (below): the mod menu open, the console may sleep there */
 /* the mod menu, the game paused: the GS worker, the recorder and the GPU frame's thread finish their queues
  * first, so the menu's options may change the GS side's parameters and the menu draws the last picture itself */
 static void menu_pause(void) {
@@ -851,7 +855,9 @@ static void menu_pause(void) {
     if (gpu_on && kh1_gsq_on) kh1_gsq_sync();
     if (kh1_recq_on) kh1_recq_sync();
     if (kh1_gpuq_on) kh1_gpuq_wait();
+    awake_paused = 1; /* awake=: the console may dim and sleep on the menu */
     kh1_vita_menu_run(kh1_vita_draw);
+    awake_paused = 0;
 }
 
 /* 2026-11-05: the process's end.  sceKernelExitProcess with the GPU frame's thread still in SceGxm (a frame's
@@ -1089,6 +1095,46 @@ static void threads_line(void) {
     vlog("%s\n", line);
 }
 
+/* 2026-11-14 (docs/native-plan.md "The Vita kept awake"): config.txt's awake= (default 1).  Nothing in the port, the kit
+ * or vitaGL told the console the game was in use, so with a pad script (no button pressed) or a long cutscene its idle
+ * timers ran out: the screen dimmed, then the console suspended under the run (seen as a disc read that never returned).
+ * A thread of its own, not the vblank's and not the watchdog's (which writes the log): it sleeps in a timer only, so it
+ * ticks through the loads, the movies and a stalled card alike.  The timers are minutes long; once a second is ample.
+ *   0  no ticks (the system's own power saving, as before)
+ *   1  every idle timer cancelled: no dimming, no screen-off, no auto-suspend
+ *   2  only the auto-suspend timer: the screen may dim and go off, the game runs on (unattended batches)
+ * The power button and the PS button's menus still suspend the console; the mod menu's pause does not tick. */
+static int awake = 1;
+static volatile u32 awake_ticks, awake_errs;
+static int awake_thread(SceSize args, void *argp) {
+    SceKernelPowerTickType type = awake == 2 ? SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND : SCE_KERNEL_POWER_TICK_DEFAULT;
+    (void)args;
+    (void)argp;
+    for (;;) {
+        if (!awake_paused) {
+            if (sceKernelPowerTick(type) < 0) awake_errs++;
+            awake_ticks++;
+        }
+        sceKernelDelayThread(1000000);
+    }
+    return 0;
+}
+static void awake_start(void) {
+    SceUID t = -1;
+    int first = 0;
+    if (awake) {
+        first = sceKernelPowerTick(awake == 2 ? SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND : SCE_KERNEL_POWER_TICK_DEFAULT);
+        /* above the game's threads, on any core: it runs ~1 us a second */
+        t = sceKernelCreateThread("kh1_awake", awake_thread, 0x10000100 - 24, 0x1000, 0, 0, 0);
+        if (t >= 0 && sceKernelStartThread(t, 0, 0) < 0) t = -1;
+    }
+    vlog("kh1-vita: awake=%d: %s%s (first tick %08x)\n", awake,
+         !awake ? "no power ticks, the system's idle timers run"
+         : awake == 2 ? "auto-suspend ticked off once a second; the screen may dim and go off"
+         : "auto-suspend, screen dimming and screen-off ticked off once a second",
+         awake && t < 0 ? "; NO TICK THREAD, only this one tick" : "", (u32)first);
+}
+
 static int wd_prio = -20; /* config.txt's wdprio=: the watchdog's priority against the game's threads (0: theirs) */
 /* host/vita/gxm.c: the uploads into targets (pendgpu=, 2026-11-01) */
 extern int kh1_vita_pendgpu;
@@ -1108,6 +1154,10 @@ static int watchdog(SceSize args, void *argp) {
     for (;;) {
         sceKernelDelayThread(2000000);
         kh1_profile_report();
+        if (awake) { /* 2026-11-14: every 5 minutes, that the power ticks still go out */
+            static u32 n;
+            if (++n % 150 == 0) vlog("kh1-vita: awake=%d: %u power ticks, %u refused\n", awake, awake_ticks, awake_errs);
+        }
         if(kh1_pppnative) {
             static u32 pn,pb,pq,pf,ps,pk;
             extern int kh1_gs_pppstrip;
@@ -3250,6 +3300,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "ldtrust") == 0) { extern int kh1_gs_ldtrust; kh1_gs_ldtrust = atoi(v); } /* stage 4 finish (gsimage.c) */
     else if (strcmp(line, "texcheck") == 0) { extern int kh1_pipes_texcheck; kh1_pipes_texcheck = atoi(v); }
     else if (strcmp(line, "wdprio") == 0) wd_prio = atoi(v);
+    else if (strcmp(line, "awake") == 0) awake = atoi(v); /* 2026-11-14: the power ticks */
     else if (strcmp(line, "pad") == 0) { /* session 137v: a host pad script (host/null/pad.c) */
         static char pad[160];
         snprintf(pad, sizeof pad, "%s", v);
@@ -3431,6 +3482,7 @@ int main(int argc, char **argv) {
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);
+    awake_start(); /* 2026-11-14: before the shader cache and the first loads */
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
