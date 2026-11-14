@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "common.h"
+#include "platform/vu1.h" /* (2026-11-14: KH1_RB_T / KH1_RB_N, the rbtime arrays' sizes below) */
 
 void (*kh1_vu1_kick)(const u32 *q, u32 nqw);
 void (*kh1_vu1_draw)(const u32 *q, u32 nqw);
