@@ -446,6 +446,9 @@
  *                             load's whole compare every imgtrust's N frames (as before); 64, the default: the period
  *                             doubles each time the compare finds it the same, up to this many frames (the watchdog's
  *                             ldback line; ldgen=2 / ldtrust=2 still check every load whole)
+ *       qwake=0               2026-11-14: a thread waiting for a queue position is signalled after every op the
+ *                             consumer runs (as before); 1, the default: only once that position is reached (the
+ *                             watchdog's qwake line)
  *       pppref=0              2026-11-14: the effects' batched sends copied chain -> scratch -> batch -> the GS worker's
  *                             ring (as before); 1, the default: copied once into the batch, which the worker reads
  *                             where it is; 2: check mode, each batch hashed when put and when read (the pppref line)
@@ -1128,6 +1131,15 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_dma_gifbulk_v-pg,kh1_gs_pppstrip,kh1_gs_pppstrip_v-ps,kh1_gs_pppkick_v-pk);
             pn=kh1_ppp_sends;pb=kh1_ppp_batches;pq=kh1_ppp_qwords;pf=kh1_ppp_fallbacks;
             ps=kh1_gs_pppstrip_v;pk=kh1_gs_pppkick_v;pg=kh1_dma_gifbulk_v;
+            { /* 2026-11-14 (gsqueue.c qwake) */
+                static u32 w0[6];
+                vlog("kh1-vita: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u "
+                     "by the GPU thread's recording (%u), %u by the walker (%u)\n", kh1_gsq_qwake,
+                     kh1_gsq_wake_n[0]-w0[0],kh1_gsq_wake_kept[0]-w0[1],kh1_gsq_wake_n[1]-w0[2],kh1_gsq_wake_kept[1]-w0[3],
+                     kh1_gsq_wake_n[2]-w0[4],kh1_gsq_wake_kept[2]-w0[5]);
+                w0[0]=kh1_gsq_wake_n[0];w0[1]=kh1_gsq_wake_kept[0];w0[2]=kh1_gsq_wake_n[1];w0[3]=kh1_gsq_wake_kept[1];
+                w0[4]=kh1_gsq_wake_n[2];w0[5]=kh1_gsq_wake_kept[2];
+            }
             { /* 2026-11-14 (ppp.c pppref) */
                 static u32 r0[5];
                 vlog("kh1-vita: pppref=%d: %u batches (%u KiB) handed over by reference, %u copied into the ring (every "
@@ -3045,6 +3057,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pmuprof") == 0) profile_cpu = atoi(v) != 0;
     else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
+    else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
     else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
     else if (strcmp(line, "gifbulk") == 0) { extern int kh1_dma_gifbulk; kh1_dma_gifbulk = atoi(v); } /* ppp-native (b) */
     else if (strcmp(line, "pppstrip") == 0) { extern int kh1_gs_pppstrip; kh1_gs_pppstrip = atoi(v); } /* ppp-native (b) */

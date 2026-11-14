@@ -358,6 +358,10 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # 2026-11-09 (item B): the recording queue on a thread of its own, posting the GPU thread's jobs (recthread=1)
   "$W/gsqueue_test" thread > "$W/gsqueue_thread.log" || { cat "$W/gsqueue_thread.log"; exit 1; }
   tail -n 1 "$W/gsqueue_thread.log"
+  # 2026-11-14 (qwake=): and with a wake after every op, the code before
+  "$W/gsqueue_test" plain w > "$W/gsqueue_w.log" || { cat "$W/gsqueue_w.log"; exit 1; }
+  "$W/gsqueue_test" thread w > "$W/gsqueue_tw.log" || { cat "$W/gsqueue_tw.log"; exit 1; }
+  tail -n 2 "$W/gsqueue_w.log" | head -n 1
   # the GS memory it feeds (host/null/gsmem.c, session 80)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsmem_test" \
       "$ROOT/tests/host/gsmem_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"

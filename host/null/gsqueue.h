@@ -51,6 +51,10 @@ void kh1_gsq_sync(void);
 /* the watchdog's counts (host/vita/main.c): microseconds the worker spent running ops, microseconds the
  * game thread waited for it (syncs and a full ring), the syncs that had to wait; kh1_vu1_clock's */
 extern volatile u32 kh1_gsq_us_busy, kh1_gsq_us_wait, kh1_gsq_waits;
+/* 2026-11-14 (gsqueue.c q_wake_producer; config.txt qwake=, host KH1_HOST_QWAKE): a waiting producer woken only at the
+ * position it waits for; the signals sent and the ops that sent none, by queue (GS, recording, walk) */
+extern int kh1_gsq_qwake;
+extern volatile u32 kh1_gsq_wake_n[3], kh1_gsq_wake_kept[3];
 /* session 147b: the worker's time by op function since the last take (up to KH1_GSQ_OPS functions, the last
  * slot also taking any beyond): fn the op's function address (out/vita/kh1.elf's symbols name it), us, n;
  * the count returned, each slot's time and count zeroed */

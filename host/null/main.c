@@ -760,6 +760,9 @@ static void summary(void) {
                 "several a loop; pppstrip=%d: %u XYZ2 vertices in strips, %u a kick each\n", kh1_ppp_sends,
                 kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks,kh1_dma_gifbulk,kh1_dma_gifbulk_v,
                 kh1_gs_pppstrip, kh1_gs_pppstrip_v, kh1_gs_pppkick_v);
+        fprintf(stderr,"kh1-host: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u by "
+                "the recording (%u), %u by the walker (%u)\n",kh1_gsq_qwake,kh1_gsq_wake_n[0],kh1_gsq_wake_kept[0],
+                kh1_gsq_wake_n[1],kh1_gsq_wake_kept[1],kh1_gsq_wake_n[2],kh1_gsq_wake_kept[2]);
         fprintf(stderr,"kh1-host: pppref=%d: %u batches (%u KiB) handed over by reference, %u copied into the ring (every "
                 "segment still waited for); check mode: %u compared, %u changed before the worker read them
 ",
@@ -1365,6 +1368,7 @@ int main(int argc, char **argv) {
             extern int kh1_gs_zstore;
             kh1_gs_zstore = atoi(getenv("KH1_HOST_ZSTORE"));
         }
+        if (getenv("KH1_HOST_QWAKE")) kh1_gsq_qwake = atoi(getenv("KH1_HOST_QWAKE")); /* 2026-11-14: config qwake= */
         if (getenv("KH1_HOST_LDBACK")) { /* 2026-11-14: config ldback= (gsimage.c) */
             extern int kh1_gs_ldback;
             kh1_gs_ldback = atoi(getenv("KH1_HOST_LDBACK"));
