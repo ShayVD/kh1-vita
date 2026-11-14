@@ -659,6 +659,12 @@ static void host_clock_report(void) {
         printf("kh1-host: ldtrust=%d: %u large uploads (%u unchanged), %u taken as unchanged by a sample, %u compared whole; "
                "check: %u taken that differed; %u sources found changed in place\n", kh1_gs_ldtrust, kh1_gs_loads,
                kh1_gs_loads_same, kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol);
+        {
+            extern int kh1_gs_ldback;
+            extern u32 kh1_gs_ld_backed;
+            printf("kh1-host: ldback=%d: %u loads (small and large) taken by their sample on what was their frame of the "
+                   "whole compare\n", kh1_gs_ldback, kh1_gs_ld_backed);
+        }
     }
     { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
         extern int kh1_gsmem_biggen;
@@ -775,6 +781,13 @@ static void summary(void) {
                 "several a loop; pppstrip=%d: %u XYZ2 vertices in strips, %u a kick each\n", kh1_ppp_sends,
                 kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks,kh1_dma_gifbulk,kh1_dma_gifbulk_v,
                 kh1_gs_pppstrip, kh1_gs_pppstrip_v, kh1_gs_pppkick_v);
+        fprintf(stderr,"kh1-host: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u by "
+                "the recording (%u), %u by the walker (%u)\n",kh1_gsq_qwake,kh1_gsq_wake_n[0],kh1_gsq_wake_kept[0],
+                kh1_gsq_wake_n[1],kh1_gsq_wake_kept[1],kh1_gsq_wake_n[2],kh1_gsq_wake_kept[2]);
+        fprintf(stderr,"kh1-host: pppref=%d: %u batches (%u KiB) handed over by reference, %u copied into the ring (every "
+                "segment still waited for); check mode: %u compared, %u changed before the worker read them\n",
+                kh1_pppref,kh1_ppp_ref_batches,kh1_ppp_ref_qwords>>6,kh1_ppp_ref_busy,kh1_ppp_ref_checked,
+                kh1_ppp_ref_bad);
     }
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
@@ -1386,6 +1399,11 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_ZSTORE")) { /* 2026-11-13: config zstore= (gsimage.c) */
             extern int kh1_gs_zstore;
             kh1_gs_zstore = atoi(getenv("KH1_HOST_ZSTORE"));
+        }
+        if (getenv("KH1_HOST_QWAKE")) kh1_gsq_qwake = atoi(getenv("KH1_HOST_QWAKE")); /* 2026-11-14: config qwake= */
+        if (getenv("KH1_HOST_LDBACK")) { /* 2026-11-14: config ldback= (gsimage.c) */
+            extern int kh1_gs_ldback;
+            kh1_gs_ldback = atoi(getenv("KH1_HOST_LDBACK"));
         }
         if (getenv("KH1_HOST_LDGEN")) { /* stage 7: config ldgen= (gsimage.c) */
             extern int kh1_gs_ldgen;

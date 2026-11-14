@@ -195,6 +195,7 @@ typedef struct {
     u32 k[5], bytes, gen, use, pos, keyed, own; /* own: never overwritten */
     u8 *copy;
     const void *tsrc; u32 ts, tseq, tok, tvol;  /* ldtrust: the source last found the same as the copy, its sample */
+    u32 tlvl, tturn;                            /* ldback: the whole compare's period doubled tlvl times; this load its turn */
     u32 cap, h;                                 /* (ldgen) the copy's size; the key's hash */
 } KeptLoad;
 static KeptLoad big[BIG_KEPT];
@@ -228,22 +229,50 @@ u32 kh1_gs_lg_n, kh1_gs_lg_same, kh1_gs_lg_trusted, kh1_gs_lg_full, kh1_gs_lg_ba
  * same rules, ldsmall's dense sample) */
 int kh1_gs_ldtrust = 1;
 u32 kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol;
+/* 2026-11-14 (docs/native-plan.md "The game thread's port work in Traverse Town"; config.txt ldback=, host
+ * KH1_HOST_LDBACK; 64 the default): the whole compare's turn backed off.  In Traverse Town's First District every one of
+ * the ~50 small and 1 large uploads a picture is unchanged, and one in imgtrust's 8 of them was still compared whole
+ * with its copy: ~1.5 MiB of small loads and ~2.8 MiB of the font's page a 2 s window, both sides read cold.  A kept
+ * load whose turn of the whole compare finds it the same doubles its period (8, 16, 32, ... frames, at most ldback); a
+ * change found by any compare, a new copy, or another source puts it back to imgtrust's.  The sample every time, the
+ * 60 frames after a room change or a disc read and the GS stores' ranges are as before, and so are the check modes
+ * (ldgen=2 / ldtrust=2 compare every load whole and count the ones the sample took that differed).  What it gives up:
+ * a change the sample misses in a source that has been still for a while is found after up to ldback frames, not 8.
+ * 0 (or under imgtrust's N): every period imgtrust's, the code before */
+int kh1_gs_ldback = 64;
+u32 kh1_gs_ld_backed; /* loads taken by their sample on a frame that was their turn of the whole compare before */
 unsigned long kh1_host_frame(void);
 static u32 lt_was = ~0u, lt_since;
 static u32 lt_sample(int small, const void *src, u32 bytes) {
     return small ? kh1_gsmem_trust_sample_d(src, bytes) : kh1_gsmem_trust_sample(src, bytes);
 }
+/* e's period of the whole compare, in frames */
+static u32 lt_period(const KeptLoad *e) {
+    u32 p = (u32)kh1_gsmem_imgtrust, l;
+    for (l = 0; l < e->tlvl && p * 2 <= (u32)kh1_gs_ldback; l++) p *= 2;
+    return p;
+}
 static int lt_try(KeptLoad *e, u32 k, int small, const void *src, u32 bytes) {
     u32 f = (u32)kh1_host_frame();
+    e->tturn = 0;
     if (!kh1_gs_ldtrust || kh1_gsmem_imgtrust < 2 || !e->tok || e->tvol || e->tsrc != src) return 0;
-    if (!kh1_gsmem_trust_quiet_at(f, &lt_was, &lt_since) || !((f + k) % (u32)kh1_gsmem_imgtrust)) return 0;
+    if (!kh1_gsmem_trust_quiet_at(f, &lt_was, &lt_since)) return 0;
+    if (!((f + k) % lt_period(e))) {
+        e->tturn = 1; /* (its turn: found the same, the period doubles in lt_keep) */
+        return 0;
+    }
     if (kh1_gsmem_stored_since(src, bytes, e->tseq)) return 0;
-    return lt_sample(small, src, bytes) == e->ts;
+    if (lt_sample(small, src, bytes) != e->ts) return 0;
+    if (!((f + k) % (u32)kh1_gsmem_imgtrust)) kh1_gs_ld_backed++;
+    return 1;
 }
 /* the copy holds src's bytes (found the same whole, or just copied): the sample kept for the next */
 static void lt_keep(KeptLoad *e, int small, const void *src, u32 bytes) {
     if (!kh1_gs_ldtrust || kh1_gsmem_imgtrust < 2) return;
     if (e->tsrc != src) e->tvol = 0;
+    if (e->tsrc != src || !e->tok) e->tlvl = 0;
+    else if (e->tturn && e->tlvl < 8) e->tlvl++;
+    e->tturn = 0;
     e->tsrc = src;
     e->ts = lt_sample(small, src, bytes);
     e->tseq = kh1_gsmem_store_seq;
@@ -258,6 +287,8 @@ static void lt_changed(KeptLoad *e, const void *src, u32 bytes) {
         e->tvol = 1;
     }
     e->tok = 0;
+    e->tlvl = 0;
+    e->tturn = 0;
 }
 
 static void w_load_big(const u32 *a, const u32 *d, u32 nqw) {
@@ -402,6 +433,7 @@ static int load_kept(KeptLoad *t, u32 nt, int small, const u32 *a, const void *s
         memcpy(t[k].copy, src, a[5]);
         t[k].gen = ++big_gen;
         t[k].tok = 0;
+        t[k].tlvl = t[k].tturn = 0;
         t[k].tvol = old < nt && t[old].tsrc == src && t[old].tvol; /* (a source that changes in place stays so) */
         t[k].tsrc = src;
         lt_keep(&t[k], small, src, a[5]);
@@ -465,9 +497,12 @@ int PlatGsExecLoadImage(void *lp, void *src) {
         return 0;
     }
     if (kh1_gs_ldgen && kh1_gsq_on && a[5]) { /* stage 7 (ldgen): kept here, to the worker by generation */
-        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, c = a[5] <= 1024 ? 0 : a[5] <= 4096 ? 1 : a[5] <= 16384 ? 2 : 3, s0 = kh1_gs_lg_same;
+        /* (2026-11-14: 1 load in 8 timed, x8: two clock reads a load were ~4,600 a window in Traverse Town) */
+        static u32 lg_smp;
+        int tm = kh1_vu1_clock && !(++lg_smp & 7);
+        u32 t0 = tm ? kh1_vu1_clock() : 0, c = a[5] <= 1024 ? 0 : a[5] <= 4096 ? 1 : a[5] <= 16384 ? 2 : 3, s0 = kh1_gs_lg_same;
         if (load_kept(sml, SML_KEPT, 1, a, src)) {
-            if (kh1_vu1_clock) kh1_gs_lg_us += kh1_vu1_clock() - t0;
+            if (tm) kh1_gs_lg_us += (kh1_vu1_clock() - t0) * 8;
             kh1_gs_lg_n++;
             kh1_gs_lg_bytes += a[5];
             kh1_gs_small_n[c]++; /* (the small loads' counts as w_load keeps them) */

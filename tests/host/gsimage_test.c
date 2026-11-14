@@ -47,6 +47,11 @@ static u32 store(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
 int main(void) {
     u32 x, y, n, ok;
 
+    { /* 2026-11-14: the checks below are of imgtrust's own period (a missed change seen within 8 frames): the whole
+       * compare's back-off (ldback=, 64 the default) is off here and has its own test (ldback_test.c) */
+        extern int kh1_gs_ldback;
+        kh1_gs_ldback = 0;
+    }
     kh1_gs_reset();
     kh1_gs_view(-1325, 10842); /* the Vita's 960:544: canvas -82.8 .. 594.8 (KH1_HOST_WIDE=1) */
 

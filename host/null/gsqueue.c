@@ -350,10 +350,28 @@ u32 kh1_wp_tl_get(u32 i, u32 *t0, u32 *dur, u32 *thread, u32 *kind, u32 *arg) {
 void kh1_wp_tl_done(void) { STORE(wp_tl_st, 0); }
 
 /* ---- either queue's two sides ---- */
+/* 2026-11-14 (docs/native-plan.md "The game thread's port work in Traverse Town"; config.txt qwake=, host
+ * KH1_HOST_QWAKE; 1 the default): a producer asleep in q_wait_tail was woken after every op the consumer ran, whatever
+ * position it waited for: a kernel signal on the consumer's side (the GPU thread's, while the GS worker waits for the
+ * frame before to be recorded: 682 ms of each 2 s in Traverse Town's First District) and on the producer's a wake,
+ * SPINS polls and a sleep again, until the op it wanted had run.  Now only once the tail has reached the position it
+ * waits for (want, set before psleeps; within a ring of the tail while it sleeps, so the signed difference holds).
+ * The order is the wait's own: the producer sets psleeps and tests the tail again before it sleeps, the consumer
+ * stores the tail and then reads psleeps, so the op that reaches want either is seen by the producer or sees it
+ * asleep.  0: woken after every op, as before.  Counted for the log: signals sent, and ops that sent none */
+int kh1_gsq_qwake = 1;
+volatile u32 kh1_gsq_wake_n[3], kh1_gsq_wake_kept[3]; /* the GS queue, the recording queue, the walk queue */
+static int q_index(const KH1Q *q) { return q == &gsq ? 0 : q == &recq ? 1 : 2; }
 static void q_wake_producer(KH1Q *q) {
     if (LOAD(q->psleeps)) {
+        int i = q_index(q);
+        if (kh1_gsq_qwake && (s32)(LOAD(q->tail) - LOAD(q->want)) < 0) {
+            kh1_gsq_wake_kept[i]++;
+            return;
+        }
         STORE(q->psleeps, 0);
         q->pwake();
+        kh1_gsq_wake_n[i]++;
     }
 }
 
@@ -611,6 +629,10 @@ void kh1_gsq_sync(void) {
 }
 
 u32 kh1_gsq_pos(void) { return gsq.wpos; }
+
+/* 2026-11-14 (ppp.c pppref): whether the consumer has run every op put before pos, with no wait (the producer's
+ * call, as kh1_gsq_wait; ops put and not yet published count as not run) */
+int kh1_gsq_passed(u32 pos) { return !kh1_gsq_on || q_reached(&gsq, pos); }
 
 void kh1_gsq_wait(u32 pos) {
     gsq.site = (u32)(unsigned long)__builtin_return_address(0);

@@ -1619,6 +1619,33 @@ void kh1_dma_ppp_submit(const u32 *records,u32 nqw) {
     kh1_gsq_put(w_ppp,0,0,records,nqw);
     kh1_gsq_flush();
 }
+/* 2026-11-14 (ppp.c pppref): the same records by where they are (a[0] where, a[1] qwords, a[2] check mode's hash,
+ * a[3] whether it was taken); the worker's work is w_ppp's on those words */
+u32 kh1_ppp_ref_checked,kh1_ppp_ref_bad;
+static void w_ppp_ref(const u32 *a,const u32 *d,u32 n) {
+    const u32 *q=(const u32 *)(unsigned long)a[0];
+    (void)d;(void)n;
+    if(a[3]) {
+        u32 h=2166136261u,i;
+        for(i=0;i<a[1]*4;i++)h=(h^q[i])*16777619u;
+        kh1_ppp_ref_checked++;
+        if(h!=a[2])kh1_ppp_ref_bad++;
+    }
+    w_ppp(0,q,a[1]);
+}
+void kh1_dma_ppp_submit_ref(const u32 *records,u32 nqw,int hash) {
+    u32 a[4];
+    if(!nqw)return;
+    hud_send(records[2]);
+    a[0]=(u32)(unsigned long)records;a[1]=nqw;a[2]=0;a[3]=hash!=0;
+    if(hash) {
+        u32 h=2166136261u,i;
+        for(i=0;i<nqw*4;i++)h=(h^records[i])*16777619u;
+        a[2]=h;
+    }
+    kh1_gsq_put_bytes(w_ppp_ref,a,4,0,0); /* (never joined: each batch its own words) */
+    kh1_gsq_flush();
+}
 
 /* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
 /* 0.0.37 (config natgridref=, host KH1_HOST_NATGRIDREF; 1 the default): the replay's DIRECT qwords go to the worker

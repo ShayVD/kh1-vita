@@ -464,6 +464,16 @@
  *                             thread as the large ones are (ldtrust's rules, ldsmall's dense sample), the same bytes
  *                             again handed to the worker by generation, with no copy; 2: check mode, those taken by
  *                             their sample compared whole too (the watchdog's ldgen line)
+ *       ldback=0              2026-11-14 (docs/native-plan.md "The game thread's port work in Traverse Town"): a kept
+ *                             load's whole compare every imgtrust's N frames (as before); 64, the default: the period
+ *                             doubles each time the compare finds it the same, up to this many frames (the watchdog's
+ *                             ldback line; ldgen=2 / ldtrust=2 still check every load whole)
+ *       qwake=0               2026-11-14: a thread waiting for a queue position is signalled after every op the
+ *                             consumer runs (as before); 1, the default: only once that position is reached (the
+ *                             watchdog's qwake line)
+ *       pppref=0              2026-11-14: the effects' batched sends copied chain -> scratch -> batch -> the GS worker's
+ *                             ring (as before); 1, the default: copied once into the batch, which the worker reads
+ *                             where it is; 2: check mode, each batch hashed when put and when read (the pppref line)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -1193,6 +1203,24 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_dma_gifbulk_v-pg,kh1_gs_pppstrip,kh1_gs_pppstrip_v-ps,kh1_gs_pppkick_v-pk);
             pn=kh1_ppp_sends;pb=kh1_ppp_batches;pq=kh1_ppp_qwords;pf=kh1_ppp_fallbacks;
             ps=kh1_gs_pppstrip_v;pk=kh1_gs_pppkick_v;pg=kh1_dma_gifbulk_v;
+            { /* 2026-11-14 (gsqueue.c qwake) */
+                static u32 w0[6];
+                vlog("kh1-vita: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u "
+                     "by the GPU thread's recording (%u), %u by the walker (%u)\n", kh1_gsq_qwake,
+                     kh1_gsq_wake_n[0]-w0[0],kh1_gsq_wake_kept[0]-w0[1],kh1_gsq_wake_n[1]-w0[2],kh1_gsq_wake_kept[1]-w0[3],
+                     kh1_gsq_wake_n[2]-w0[4],kh1_gsq_wake_kept[2]-w0[5]);
+                w0[0]=kh1_gsq_wake_n[0];w0[1]=kh1_gsq_wake_kept[0];w0[2]=kh1_gsq_wake_n[1];w0[3]=kh1_gsq_wake_kept[1];
+                w0[4]=kh1_gsq_wake_n[2];w0[5]=kh1_gsq_wake_kept[2];
+            }
+            { /* 2026-11-14 (ppp.c pppref) */
+                static u32 r0[5];
+                vlog("kh1-vita: pppref=%d: %u batches (%u KiB) handed over by reference, %u copied into the ring (every "
+                     "segment still waited for); check mode: %u compared, %u changed before the worker read them\n",
+                     kh1_pppref,kh1_ppp_ref_batches-r0[0],(kh1_ppp_ref_qwords-r0[1])>>6,kh1_ppp_ref_busy-r0[2],
+                     kh1_ppp_ref_checked-r0[3],kh1_ppp_ref_bad-r0[4]);
+                r0[0]=kh1_ppp_ref_batches;r0[1]=kh1_ppp_ref_qwords;r0[2]=kh1_ppp_ref_busy;r0[3]=kh1_ppp_ref_checked;
+                r0[4]=kh1_ppp_ref_bad;
+            }
         }
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
          * rest is the game and the chain walk (the GS model's drawing) */
@@ -2832,6 +2860,14 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: ldtrust=%d: %u large uploads taken as unchanged by a sample, %u compared whole; check: %u "
                      "taken that differed; %u sources found changed in place\n", kh1_gs_ldtrust, kh1_gs_ld_trusted - t0[0],
                      kh1_gs_ld_trust_full - t0[1], kh1_gs_ld_trust_bad - t0[2], kh1_gs_ld_trust_vol - t0[3]);
+                { /* 2026-11-14 (gsimage.c ldback) */
+                    extern int kh1_gs_ldback;
+                    extern u32 kh1_gs_ld_backed;
+                    static u32 b0;
+                    vlog("kh1-vita: ldback=%d: %u loads (small and large) taken by their sample on what was their frame "
+                         "of the whole compare\n", kh1_gs_ldback, kh1_gs_ld_backed - b0);
+                    b0 = kh1_gs_ld_backed;
+                }
                 t0[0] = kh1_gs_ld_trusted;
                 t0[1] = kh1_gs_ld_trust_full;
                 t0[2] = kh1_gs_ld_trust_bad;
@@ -3173,6 +3209,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "logasync") == 0) log_async = atoi(v) != 0; /* 0.0.45: log_async.c */
     else if (strcmp(line, "pmuprof") == 0) profile_cpu = atoi(v) != 0;
     else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
+    else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
+    else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
+    else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
     else if (strcmp(line, "gifbulk") == 0) { extern int kh1_dma_gifbulk; kh1_dma_gifbulk = atoi(v); } /* ppp-native (b) */
     else if (strcmp(line, "pppstrip") == 0) { extern int kh1_gs_pppstrip; kh1_gs_pppstrip = atoi(v); } /* ppp-native (b) */
     else if (strcmp(line, "gpuprof") == 0) profile_gpu = atoi(v) != 0;

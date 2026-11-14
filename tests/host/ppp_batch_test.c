@@ -21,10 +21,12 @@ static void gif(u32 i,u32 value) {
     mem[i][0]=0x8001;mem[i][1]=1u<<28;mem[i][2]=14;mem[i][3]=0;
     mem[i+1][0]=value;mem[i+1][1]=0;mem[i+1][2]=0x3d;mem[i+1][3]=0;
 }
-int main(void) {
+/* direct (2026-11-14, pppref): one copy, straight into data; the same accepts, rejects, flushes and records */
+static int run(int direct) {
     KH1PppBatch b;
     u32 snapshot[128][4],used,sends;
-    kh1_ppp_batch_init(&b,data[0],7,scratch[0],64,emit);
+    emitted=calls=0;memset(mem,0,sizeof mem);memset(data,0,sizeof data);
+    kh1_ppp_batch_init(&b,data[0],7,direct?0:scratch[0],64,emit);b.direct=direct;
     tag(0,7,2,0);gif(1,123);
     CHECK(kh1_ppp_batch_chain(&b,A(0),42,where));
     memset(mem,0,sizeof mem); /* snapshot must outlive its source */
@@ -37,7 +39,7 @@ int main(void) {
     kh1_ppp_batch_flush(&b);
     CHECK(calls==2 && saved[6][1]==44 && b.sends==3 && b.qwords==6);
 
-    kh1_ppp_batch_init(&b,data[0],128,scratch[0],64,emit);
+    kh1_ppp_batch_init(&b,data[0],128,direct?0:scratch[0],64,emit);b.direct=direct;
     /* CALL -> CNT(tag only) -> REF(payload) -> RET -> NEXT -> REFS -> REFE.
        The first GIF packet spans two DMA payloads. */
     memset(mem,0,sizeof mem);
@@ -60,9 +62,15 @@ int main(void) {
     CHECK(!kh1_ppp_batch_chain(&b,A(100),0,where));
     tag(100,0,65,A(150)); /* scratch limit */
     CHECK(!kh1_ppp_batch_chain(&b,A(100),0,where));
-    CHECK(b.used==used && b.sends==sends && !memcmp(snapshot,data,sizeof data));
+    /* (direct: the words past the accepted records are not kept) */
+    CHECK(b.used==used && b.sends==sends && !memcmp(snapshot,data,direct?used*16:sizeof data));
     CHECK(b.rejected==6);
     kh1_ppp_batch_flush(&b);
     CHECK(!b.used && b.batches==1);
-    puts("ppp_batch_test: ownership, order, DMA flow and atomic rejection OK");return 0;
+    CHECK(emitted==16 && saved[11][0]==789 && saved[13][0]==987 && saved[15][0]==654);
+    return 0;
+}
+int main(void) {
+    if(run(0) || run(1))return 1;
+    puts("ppp_batch_test: ownership, order, DMA flow and atomic rejection OK (two copies and one)");return 0;
 }
