@@ -447,22 +447,76 @@ void kh1_pipes_view(s32 side16) { view_side16 = side16; }
  * and XYOFFSET's lo / hi words (the pass reads them; as before, only a change of the registers or SCISSOR makes a
  * new state), 6 qwords an op (ops put one after another join, the last one then holds) */
 #define STATE_QW 6
-static void r_state(const u32 *a, const u32 *d, u32 nqw) {
+/* 2026-11-14 (statememo; docs/native-plan.md "The GPU thread's recording in Traverse Town"; config.txt statememo=, host
+ * KH1_HOST_STATEMEMO).  A frame's state ops are nearly all the frame before's again (Traverse Town on the Vita: ~7,000 a
+ * 2 s window, a few hundred different ones), and each derived its draw state (blend, alpha test, depth, sampler, shader
+ * and pipeline keys) and its pass (target, size, scissor) from the registers again.  Both are functions of the op's
+ * words, the view's margin and the resolution scale only, so they are kept by those (a direct-mapped table; a state
+ * that takes another's place is derived again) and copied back.  0: derived every time, as before; 2: check mode, each
+ * kept answer compared with one derived fresh (kh1_pipes_sm_bad) */
+int kh1_pipes_statememo = 1;
+u32 kh1_pipes_sm_ops, kh1_pipes_sm_hits, kh1_pipes_sm_bad;
+#define SM_SLOTS 512u
+typedef struct {
+    u32 w[STATE_QW * 4];
+    s32 side;
+    f32 scale;
+    u8 used;
+    KH1DrawState d;
+    KH1RenderPass p;
+} SmEnt;
+static SmEnt *sm_tab;
+static void state_of(const u32 *d, KH1DrawState *od, KH1RenderPass *op) {
     /* the targets at the PS2's scale; under a wide view (kh1_view_init: the Vita's wide=1, the host's KH1_HOST_WIDE)
      * the 3D, display and Z-colour targets take the view's width, canvas x -side .. 512 + side */
     KH1Canvas c43 = { 1.0f, 0.0f, 0.0f, 0, 8192 };
+    const u32 *w = d + sizeof rec_r / 4;
+    KH1DrawRegs r;
+    c43.vx0 = -view_side16;
+    c43.vw = 8192 + 2 * view_side16;
+    memcpy(&r, d, sizeof r);
+    kh1_drawstate_of(&r, od);
+    kh1_target_of(r.frame_lo, r.frame_hi, r.zbuf_lo, r.zbuf_hi, r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale, op);
+}
+static void r_state(const u32 *a, const u32 *d, u32 nqw) {
     const u32 *w;
     (void)a;
     if (nqw < STATE_QW) return;
-    c43.vx0 = -view_side16;
-    c43.vw = 8192 + 2 * view_side16;
     d += (nqw - STATE_QW) * 4;
     w = d + sizeof rec_r / 4;
     memcpy(&rec_r, d, sizeof rec_r);
     kh1_cmd_ustretch(rec, (s32)w[4]); /* 2026-11-11: a full-screen packet's u stretch (cmdbuf.c KH1Cmd.sk) */
-    kh1_drawstate_of(&rec_r, &last_d);
-    kh1_target_of(rec_r.frame_lo, rec_r.frame_hi, rec_r.zbuf_lo, rec_r.zbuf_hi, rec_r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale,
-                  &last_p);
+    kh1_cmd_state(rec, &last_d, &last_p); /* 2026-11-14 (cmdbuf.c keymemo): the state every draw up to the next op is in */
+    kh1_pipes_sm_ops++;
+    if (kh1_pipes_statememo && (sm_tab || (sm_tab = (SmEnt *)calloc(SM_SLOTS, sizeof *sm_tab)))) {
+        u32 h = 2166136261u, i;
+        SmEnt *e;
+        for (i = 0; i < STATE_QW * 4; i++) {
+            h = (h ^ d[i]) * 16777619u;
+            h ^= h >> 15;
+        }
+        e = &sm_tab[h & (SM_SLOTS - 1)];
+        if (e->used && e->side == view_side16 && e->scale == kh1_render_scale && !memcmp(e->w, d, sizeof e->w)) {
+            kh1_pipes_sm_hits++;
+            if (kh1_pipes_statememo == 2) {
+                state_of(d, &last_d, &last_p);
+                if (memcmp(&last_d, &e->d, sizeof last_d) || memcmp(&last_p, &e->p, sizeof last_p)) kh1_pipes_sm_bad++;
+                return;
+            }
+            last_d = e->d;
+            last_p = e->p;
+            return;
+        }
+        state_of(d, &last_d, &last_p);
+        memcpy(e->w, d, sizeof e->w);
+        e->side = view_side16;
+        e->scale = kh1_render_scale;
+        e->d = last_d;
+        e->p = last_p;
+        e->used = 1;
+        return;
+    }
+    state_of(d, &last_d, &last_p);
 }
 
 /* 0.0.96 (cmdbuf.c primbulk): an op's primitives once the recorder only joins them (kh1_cmd_prims_ok), their GPU
@@ -490,6 +544,20 @@ static KH1GpuVert *bulk_slot(u32 nper) {
     return o;
 }
 
+/* 2026-11-14 (primfirst; config.txt primfirst=, host KH1_HOST_PRIMFIRST): an op's first primitive went to the recorder
+ * on its own (its signature hashed, the batcher's group tests, an event, its vertices' own ring copy) and only then was
+ * the recorder asked whether the rest could be joined in bulk.  The question's answer does not depend on that primitive
+ * when the op before left the recorder in the same state (ops are split by a vertex count, not only by a state), so it
+ * is asked first: steady from the op's start, every primitive goes in bulk.  0: asked after the first, as before */
+int kh1_pipes_primfirst = 1;
+u32 kh1_pipes_pf_ops, kh1_pipes_pf_steady; /* the GS path's primitive ops, and those steady from their first primitive */
+static int prim_first(void) {
+    kh1_pipes_pf_ops++;
+    if (!kh1_pipes_primfirst || !kh1_cmd_prims_ok(rec, &last_d, &last_p)) return 0;
+    kh1_pipes_pf_steady++;
+    return 1;
+}
+
 /* the primitive op: arguments PRIM and the vertex count n, data the n queued vertices (KH1GsVert, 2 qwords each);
  * the ops of the next primitives with the same PRIM and n join it */
 static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
@@ -503,6 +571,7 @@ static void r_prim(const u32 *a, const u32 *d, u32 nqw) {
     /* (0.0.96: the context once an op: its state, PRIM and TEX0 are the op's) */
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
     kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo); /* 2026-11-12: vertex.h "kh1_vertex_lift" */
+    steady = prim_first();
     do {
         const KH1GsVert *v = (const KH1GsVert *)(d + q * 4);
         /* session 126: the primitive's GPU vertices: a fresh list of its type (a strip's or fan's kick is one triangle
@@ -537,6 +606,7 @@ static void r_strip(const u32 *a, const u32 *d, u32 nqw) {
     KH1VertCtx vc;
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
     kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo); /* 2026-11-12: vertex.h "kh1_vertex_lift" */
+    steady = prim_first();
     do {
         const u32 *m = d + q * 4;
         const KH1GsVert *v = (const KH1GsVert *)(m + KH1_GS_STRIP_MASK);

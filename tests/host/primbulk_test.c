@@ -119,8 +119,19 @@ static void frame(const char *what) {
            frame_prims, frame_hash);
 }
 
-int main(void) {
+/* 2026-11-14 (the recording's cuts: pipes.c statememo / primfirst, cmdbuf.c keymemo / natrecskip): an argument sets
+ * them all (0 off, 2 the check modes; none: the defaults); tests/port_selftest.sh compares the frames' hashes */
+int atoi(const char *);
+extern int kh1_pipes_statememo, kh1_pipes_primfirst;
+extern u32 kh1_pipes_sm_ops, kh1_pipes_sm_hits, kh1_pipes_sm_bad, kh1_pipes_pf_ops, kh1_pipes_pf_steady;
+
+int main(int argc, char **argv) {
     u32 k;
+    if (argc > 1) {
+        int c = atoi(argv[1]);
+        kh1_pipes_statememo = kh1_cmd_keymemo = c;
+        kh1_pipes_primfirst = kh1_cmd_natrecskip = c != 0;
+    }
     kh1_gs_reset();
     kh1_gsmem_reset();
     kh1_gs_prim_hook = kh1_pipes_prim;
@@ -161,6 +172,14 @@ int main(void) {
     printf("primbulk_test: primbulk=%d, %u primitives joined in bulk in %u puts\n", kh1_cmd_primbulk,
            kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts);
     if (kh1_cmd_primbulk) CHECK("the bulk path ran", kh1_cmd_primbulk_prims > 1000);
+    printf("primbulk_test: statememo=%d: %u state ops, %u kept (%u differ); keymemo=%d: %u keys asked, %u built (%u differ); "
+           "primfirst=%d: %u ops, %u steady from the first\n", kh1_pipes_statememo, kh1_pipes_sm_ops, kh1_pipes_sm_hits,
+           kh1_pipes_sm_bad, kh1_cmd_keymemo, kh1_cmd_keymemo_asked, kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad,
+           kh1_pipes_primfirst, kh1_pipes_pf_ops, kh1_pipes_pf_steady);
+    CHECK("the kept states and keys are the fresh ones", kh1_pipes_sm_bad == 0 && kh1_cmd_keymemo_bad == 0);
+    if (kh1_pipes_statememo) CHECK("states were kept", kh1_pipes_sm_hits > 10);
+    if (kh1_cmd_keymemo == 1) CHECK("keys were kept", kh1_cmd_keymemo_made < kh1_cmd_keymemo_asked);
+    if (kh1_cmd_primbulk && kh1_pipes_primfirst) CHECK("ops were steady from their first primitive", kh1_pipes_pf_steady > 30);
     printf("primbulk_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
 }

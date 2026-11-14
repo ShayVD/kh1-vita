@@ -94,6 +94,21 @@
  *       xjoin=0               2026-11-12: a GS path primitive after a transfer opens a draw of its own (as before); 1, the
  *                             default: it goes on in the open draw when nothing between writes or reads a target or fills
  *                             what the draw reads (cmdbuf.c xjoin)
+ *       statememo=0           2026-11-14: every state op derives its draw state and pass from its registers (as
+ *                             before); 1, the default: kept by the op's words and copied back (pipes.c r_state); 2 as 1
+ *                             and each kept answer compared with one derived fresh (the statememo line's counts)
+ *       keymemo=0             2026-11-14: every primitive op, native draw and join test builds its batch key (as
+ *                             before); 1, the default: once a state (cmdbuf.c key_of); 2 as 1 and each kept key
+ *                             compared with one built fresh
+ *       primfirst=0           2026-11-14: a GS path op's first primitive goes to the recorder on its own before the
+ *                             rest join in bulk (as before); 1, the default: the whole op in bulk when the recorder
+ *                             is already steady in its state (pipes.c prim_first)
+ *       natfold=0             2026-11-14: the native draws' matrices folded a float at a time (as before); 1, the
+ *                             default: with NEON (natdraw.c kh1_nat_fold); 2 both, compared, the scalar form's kept
+ *       natrecskip=0          2026-11-14: a native draw's state and first six vertices are copied into the batcher's
+ *                             column group record (as before); 1, the default: not copied (never replayed)
+ *       fillstat=1            0.0.68: the GS path's draws' bounding boxes added up a window (the `fillstat` line);
+ *                             2026-11-14: 0 by default (a box a primitive on the GPU thread: profiling, opt-in)
  *       pendskip=0            2026-11-13: a flush asked for targets with nothing pending walks the pending list (as
  *                             before); 1, the default: returns at once
  *       pendlazy=1            2026-11-13: a pending upload into a target is written when its target is next drawn
@@ -2095,6 +2110,28 @@ static int watchdog(SceSize args, void *argp) {
                         vlog("kh1-vita: unirows=%d: %u native draws named their rows, %u uploads copied only those "
                              "(%u KiB)\n", kh1_vita_unirows, kh1_vita_unirows_named - n0, vgl_kh1_vrow_copies - c0r,
                              (vgl_kh1_vrow_bytes - b0r) >> 10);
+                        { /* 2026-11-14 (pipes.c statememo / primfirst, cmdbuf.c keymemo, natdraw.c natfold): the recording's cuts */
+                            extern int kh1_pipes_statememo, kh1_pipes_primfirst, kh1_cmd_keymemo, kh1_nat_foldfast;
+                            extern u32 kh1_pipes_sm_ops, kh1_pipes_sm_hits, kh1_pipes_sm_bad, kh1_pipes_pf_ops, kh1_pipes_pf_steady,
+                                kh1_cmd_keymemo_asked, kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad, kh1_nat_fold_n, kh1_nat_fold_bad;
+                            static u32 so0, sh0, po0, ps0, ka0, km0, fn0, rs0;
+                            vlog("kh1-vita: statememo=%d: %u state ops, %u from kept states (check: %u differ); keymemo=%d: %u "
+                                 "batch keys asked for, %u built (check: %u differ); primfirst=%d: %u GS path primitive ops, %u "
+                                 "steady from their first primitive; natfold=%d: %u matrices folded (check: %u differ); natrecskip=%d: %u native draws not copied into "
+                 "a column group's record\n",
+                                 kh1_pipes_statememo, kh1_pipes_sm_ops - so0, kh1_pipes_sm_hits - sh0, kh1_pipes_sm_bad,
+                                 kh1_cmd_keymemo, kh1_cmd_keymemo_asked - ka0, kh1_cmd_keymemo_made - km0, kh1_cmd_keymemo_bad,
+                                 kh1_pipes_primfirst, kh1_pipes_pf_ops - po0, kh1_pipes_pf_steady - ps0, kh1_nat_foldfast,
+                                 kh1_nat_fold_n - fn0, kh1_nat_fold_bad, kh1_cmd_natrecskip, kh1_cmd_natrecskip_n - rs0);
+                            rs0 = kh1_cmd_natrecskip_n;
+                            so0 = kh1_pipes_sm_ops;
+                            sh0 = kh1_pipes_sm_hits;
+                            po0 = kh1_pipes_pf_ops;
+                            ps0 = kh1_pipes_pf_steady;
+                            ka0 = kh1_cmd_keymemo_asked;
+                            km0 = kh1_cmd_keymemo_made;
+                            fn0 = kh1_nat_fold_n;
+                        }
                         static u32 pb0, pp0;
                         vlog("kh1-vita: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
                              kh1_cmd_primbulk_prims - pb0, kh1_cmd_primbulk_puts - pp0);
@@ -3230,6 +3267,11 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "primbulk") == 0) kh1_cmd_primbulk = atoi(v); /* 0.0.96: cmdbuf.c primbulk */
     else if (strcmp(line, "xjoin") == 0) kh1_cmd_xjoin = atoi(v); /* 2026-11-12: cmdbuf.c xjoin */
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
+    else if (strcmp(line, "statememo") == 0) { extern int kh1_pipes_statememo; kh1_pipes_statememo = atoi(v); } /* 2026-11-14 (pipes.c r_state) */
+    else if (strcmp(line, "primfirst") == 0) { extern int kh1_pipes_primfirst; kh1_pipes_primfirst = atoi(v); } /* 2026-11-14 (pipes.c prim_first) */
+    else if (strcmp(line, "keymemo") == 0) { extern int kh1_cmd_keymemo; kh1_cmd_keymemo = atoi(v); } /* 2026-11-14 (cmdbuf.c key_of) */
+    else if (strcmp(line, "natrecskip") == 0) kh1_cmd_natrecskip = atoi(v); /* 2026-11-14 (cmdbuf.c on_event) */
+    else if (strcmp(line, "natfold") == 0) { extern int kh1_nat_foldfast; kh1_nat_foldfast = atoi(v); } /* 2026-11-14 (natdraw.c kh1_nat_fold) */
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
