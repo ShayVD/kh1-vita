@@ -15,6 +15,7 @@ void *malloc(__SIZE_TYPE__);
 #define NM_VU_QW 1024u
 
 static u32 nm_mem[NM_VU_QW][4];
+static void nm_range(const u32 *data, u32 qwc);
 static u8 nm_wr[NM_VU_QW];     /* the qword's words written since the last MSCNT (bit per word) */
 static u16 nm_un_base[8], nm_un_num[8];
 static u8 nm_un_fmt[8], nm_nun;
@@ -473,6 +474,7 @@ void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen) {
             sh_tab[h].qwc = qwc;
             sh_tab[h].kind = (u8)kind;
             sh_ncell++;
+            nm_range(data, qwc);
             if (kh1_natmap_cell(data, qwc, mesh_b, &sh_cell) != KH1_NATMAP_OK) {
                 sh_tab[h].state = 2;
                 st->refused++;
@@ -611,6 +613,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
             sh_tab[h].qwc = qwc;
             sh_tab[h].kind = 0;
             sh_ncell++;
+            nm_range(data, qwc);
             if (kh1_natmap_cell(data, qwc, 0, &sh_cell) != KH1_NATMAP_OK) {
                 sh_tab[h].state = 2;
                 st->refused++;
@@ -767,6 +770,7 @@ static u32 m23_cell_get(const u32 *data, u32 qwc, int kind, const f32 *sc) {
         sh_tab[h].qwc = qwc;
         sh_tab[h].kind = (u8)kind;
         sh_ncell++;
+        nm_range(data, qwc);
         if (kh1_natmap_cell(data, qwc, mesh_b, &sh_cell) != KH1_NATMAP_OK) {
             sh_tab[h].state = 2;
             st->refused++;
@@ -889,8 +893,9 @@ walk: /* (natgrid or the walk takes it, in its place: the run so far first, and 
 }
 
 /* ---- C2 (natmap.h kh1_natmap_setup): a grid chain's set-up tags read as C1 found them */
-int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4]) {
+int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4], u32 *codes) {
     const u32 *t0, *t1, *d0, *d1;
+    u32 i;
     if (ntags < 4 || tags[0][1] != 3 || tags[1][1] != 3 || tags[2][1] != 3) return 0;
     t0 = (const u32 *)(unsigned long)tags[0][0];
     t1 = (const u32 *)(unsigned long)tags[1][0];
@@ -899,7 +904,29 @@ int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4]) {
     d1 = (const u32 *)(unsigned long)t1[1];
     if (!d0 || !d1 || d0[0] != 0x01000101u || d0[1] != 0x6C080000u || d1[0] != 0x01000101u || d1[1] != 0x6C280008u)
         return 0;
+    if (codes) { /* (step 2: tag 0's last two words NOPs, tag 1's last six codes that take no data: MSCAL, BASE, OFFSET, NOP) */
+        const u32 *t2 = (const u32 *)(unsigned long)tags[2][0], *d2;
+        if (d0[34] || d0[35]) return 0;
+        for (i = 0; i < 6; i++) {
+            u32 c = d1[162 + i] >> 24 & 0x7F;
+            if (c != 0x00 && c != 0x02 && c != 0x03 && c != 0x14) return 0;
+            codes[i] = d1[162 + i];
+        }
+        /* (C3: tag 2, codes[6..13], 0 when it is not STCYCL 1,1; UNPACK V4-32 1 +TOPS at 0; 4 words; MSCNT; NOP) */
+        codes[6] = 0;
+        d2 = (t2[0] & 0xFFFF) == 2 ? (const u32 *)(unsigned long)t2[1] : 0;
+        if (d2 && d2[0] == 0x01000101u && d2[1] == 0x6C018000u && d2[6] == 0x17000000u && !d2[7])
+            for (i = 0; i < 8; i++) codes[6 + i] = d2[i];
+    }
     memcpy(q, d0 + 2, 8 * 16);
     memcpy(q + 8, d1 + 2, 40 * 16);
     return 1;
+}
+
+/* (T1) the cell data's range in the game's memory, for the log's texture sources */
+u32 kh1_natmap_cells_lo = ~0u, kh1_natmap_cells_hi;
+static void nm_range(const u32 *data, u32 qwc) {
+    u32 a = (u32)(unsigned long)data;
+    if (a < kh1_natmap_cells_lo) kh1_natmap_cells_lo = a;
+    if (a + qwc * 16 > kh1_natmap_cells_hi) kh1_natmap_cells_hi = a + qwc * 16;
 }

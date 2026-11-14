@@ -117,7 +117,27 @@ void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen);
 /* ---- C2 (docs/native-map-renderer.md): a grid chain's set-up as the game wrote it.  Its tags 0 / 1 (REFs into
  * grideff.c func_00107ec0's buffer: STCYCL 1,1 then UNPACK V4-32 8 to qw 0, and 40 to qw 8) read in place: q gets the 48
  * qwords the VU would hold after them.  0 when the chain is not of that shape */
-int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4]);
+int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4], u32 *codes);
+
+/* ---- T1 (docs/native-map-renderer.md "The map's textures natively", config natmapt1=1, diagnostic): on the GS worker
+ * (host/null/pipes.c), the CLUT loads inside natmap's DIRECTs and the lookups of the TEX0 they leave, counted apart, and
+ * the room's map textures (each TEX0: its lookups, those that decoded, the texsrc binding that is exactly it, if any:
+ * its source address and bytes).  dmawalk.c marks natmap's DIRECTs on the GS queue (kh1_pipes_t1_mark) */
+#define KH1_PIPES_T1_TEX 256
+typedef struct { u32 lo, hi, lookups, decodes, src, bytes; } KH1PipesT1Tex;
+typedef struct {
+    u32 clut_n, clut_skipped, clut_us, tex_n, tex_dec, tex_us;
+    u32 rooms, ntex;
+    KH1PipesT1Tex tex[KH1_PIPES_T1_TEX];
+} KH1PipesT1;
+extern int kh1_natmapt1;
+extern KH1PipesT1 kh1_pipes_t1;
+void kh1_pipes_t1_mark(u32 on);
+/* (the room's cell data range, natmap.c: the lowest and highest cell address seen, for T1's source addresses) */
+extern u32 kh1_natmap_cells_lo, kh1_natmap_cells_hi;
+/* (codes, C2 step 2: when not 0 (14 words), also tag 0's last two words NOPs and tag 1's last six words codes that take
+ * no data (MSCAL, BASE, OFFSET, NOP), which it gets in codes[0..5]; C3: tag 2's eight words in codes[6..13] when they are
+ * STCYCL 1,1; UNPACK V4-32 1 +TOPS; the GIF tag; MSCNT; NOP, else codes[6] = 0) */
 
 /* ---- M3b step 1 (natmap=2; docs/native-map-renderer.md): the room in GPU memory.  The top kh1_natmap_reserve_mb MiB of
  * natvb's arena (kh1_natvb_mem, natdraw.c, which leaves it out of its own ring) hold, per built mesh A batch, a block as

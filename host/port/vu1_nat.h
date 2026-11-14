@@ -2651,12 +2651,96 @@ static int nat_101(u32 pc) { return nat_gummi(pc, &nat_gum[1]); }
 
 #endif
 
+/* 2026-11-13 (docs/native-map-renderer.md "C2 step 2"): the map programs' set-up, MSCAL 0 of P0, P2 and P3 (the
+ * chain's tag 1), as C.  Each loads the chain's W (qw 8-11) into vf25-28, the game's m (qw 0-3) into vf17-20 and P (qw
+ * 12-15) into vf01-04, folds W x m into vf13-16 (acc and the last MAC flag as the program leaves them), and then: P0 the
+ * colour scale (qw 6) into vf31 and I = 255; P2 I = 255, A (qw 4) into vf12, B (qw 5) into vf31, the colour scale into
+ * vf27; P3 the same with A into vf30.  vi14 = 0x400, vi01 the subroutine's return (5 / 3), and the PC the MSCNT of tag
+ * 2 continues from (7 / 8).  33 pairs for P0, 34 for P2 / P3, no stalls.  Scalar and NEON alike (no stall to model) */
+int kh1_vu1_natsetup; /* (config natsetup; 0 the translation, 2 each run compared with it, vu1.c start_run) */
+u32 kh1_vu1_natsetup_n[3]; /* set-ups run here: P0, P2, P3 */
+u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3]; /* natsetup=2: compared with the translation, differing */
+u32 kh1_vu1_natentry_n[3]; /* (C3) the chain's MSCNT entries (tag 2) run here: P0, P2, P3 */
+static int nat_map_setup(int num, u32 pc) {
+    u32 m = 0, u[4], k;
+    if (!kh1_vu1_natsetup || (num != 0 && num != 2 && num != 3)) return 0;
+    if (pc == (num ? 0x8u : 0x7u)) { /* (2026-11-14, C3: tag 2's MSCNT: the GIF tag at TOP into vf29 and qw 48) */
+        vi[1] = (u16)top;
+        vu_put(vf[29], mem[vi[1] & (DATA_QW - 1)], 0xf);
+        vu_put(mem[48], vf[29], 0xf);
+        tpc = (num ? 0xd : 0xc) & (MICRO_N - 1);
+        st.insns += 5;
+        st.cycles += 8;
+        kh1_vu1_natentry_n[num ? num - 1 : 0]++;
+        return 1;
+    }
+    if (pc) return 0;
+    vi[14] = (u16)(vi[0] + 0x400);
+    if (!num) vu_put(vf[31], mem[6], 0xf);
+    if (num != 3) i_reg = 0x437f0000u;
+    vi[1] = (u16)(num ? 0x3 : 0x5);
+    for (k = 0; k < 4; k++) vu_put(vf[25 + k], mem[8 + k], 0xf);
+    for (k = 0; k < 4; k++) vu_put(vf[17 + k], mem[k], 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[25], vf[17], 0, acc, 1, 1, 1); }
+    vu_put(vf[1], mem[12], 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[26], vf[17], 1, acc, 1, 1, 0); }
+    vu_put(vf[2], mem[13], 0xf);
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[27], vf[17], 2, acc, 1, 1, 0); }
+    vu_put(vf[3], mem[14], 0xf);
+    { u32 *t = vf[13]; vu_opbl(t, K_MADD, vf[28], vf[17], 3, acc, 1, 1, 0); }
+    vu_put(vf[4], mem[15], 0xf);
+    for (k = 1; k < 3; k++) {
+        { u32 *t = acc; vu_opbl(t, K_MUL, vf[25], vf[17 + k], 0, acc, 1, 1, 0); }
+        { u32 *t = acc; vu_opbl(t, K_MADD, vf[26], vf[17 + k], 1, acc, 1, 1, 0); }
+        { u32 *t = acc; vu_opbl(t, K_MADD, vf[27], vf[17 + k], 2, acc, 1, 1, 0); }
+        { u32 *t = vf[13 + k]; vu_opbl(t, K_MADD, vf[28], vf[17 + k], 3, acc, 1, 1, 0); }
+    }
+    { u32 *t = acc; vu_opbl(t, K_MUL, vf[25], vf[20], 0, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[26], vf[20], 1, acc, 1, 1, 0); }
+    { u32 *t = acc; vu_opbl(t, K_MADD, vf[27], vf[20], 2, acc, 1, 1, 0); }
+    if (!vu_opbel(u, K_MADD, vf[28], vf[20], 3, acc, 0xf, &m)) { /* (the translation's scalar form) */
+        f32 r0, r1, r2, r3;
+        r0 = fin(acc[0]) + fin(vf[28][0]) * fin(vf[20][3]);
+        u[0] = fout(r0, 0, &m);
+        r1 = fin(acc[1]) + fin(vf[28][1]) * fin(vf[20][3]);
+        u[1] = fout(r1, 1, &m);
+        r2 = fin(acc[2]) + fin(vf[28][2]) * fin(vf[20][3]);
+        u[2] = fout(r2, 2, &m);
+        r3 = fin(acc[3]) + fin(vf[28][3]) * fin(vf[20][3]);
+        u[3] = fout(r3, 3, &m);
+    }
+    vu_put(vf[16], u, 0xf);
+    if (num) {
+        vu_put(vf[num == 3 ? 30 : 12], mem[4], 0xf);
+        vu_put(vf[31], mem[5], 0xf);
+        vu_put(vf[27], mem[6], 0xf);
+    }
+    mac_now = m;
+    tpc = (num ? 0x8 : 0x7) & (MICRO_N - 1);
+    st.insns += num ? 34 : 33;
+    st.cycles += num ? 34 : 33;
+    kh1_vu1_natsetup_n[num ? num - 1 : 0]++;
+    return 1;
+}
+static int nat_s0(u32 pc) {
+    if (!pc || pc == 7) return nat_map_setup(0, pc);
+#if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
+    return nat_0(pc);
+#else
+    return 0;
+#endif
+}
+static int nat_s2(u32 pc) { return nat_map_setup(2, pc); }
+static int nat_s3(u32 pc) { return nat_map_setup(3, pc); }
+
 /* the program numbers (tools/vu/find_vu1.py's) that have one.  A native run answers 0, before it changes
  * anything, for an entry or a case it does not do, and the translation runs it */
 static int (*nat_run(int num))(u32) {
     if (!kh1_vu1_native) return 0;
+    if (num == 0) return nat_s0; /* (2026-11-13: its set-up too, nat_map_setup) */
+    if (num == 2) return nat_s2;
+    if (num == 3) return nat_s3;
 #if defined(__ARM_NEON) && !defined(KH1_VU1_SCALAR)
-    if (num == 0) return nat_0;
     if (num == 4) return nat_4;
     if (num == 10) return nat_10;
     if (num == 11) return nat_11;

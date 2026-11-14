@@ -112,3 +112,16 @@ void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0,
 int kh1_vu1_c2;
 KH1Vu1C2Stats kh1_vu1_c2_stats;
 void kh1_vu1_grid_game(int kind, const u32 (*q)[4]) { (void)kind; (void)q; }
+int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes) {
+    (void)q; (void)codes; (void)ncodes;
+    none("kh1_vu1_map_setup");
+    return 0;
+}
+int kh1_vu1_natsetup; /* (natmap C2 step 2) */
+u32 kh1_vu1_natsetup_n[3];
+u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3];
+/* (natmap T1: pipes.c's, weak for the tests that link it) */
+__attribute__((weak)) int kh1_natmapt1;
+__attribute__((weak)) void kh1_pipes_t1_mark(u32 on) { (void)on; }
+u32 kh1_vu1_natentry_n[3]; /* (natmap C3) */
+int kh1_vu1_map_tag2(const u32 *w) { (void)w; none("kh1_vu1_map_tag2"); return 0; }

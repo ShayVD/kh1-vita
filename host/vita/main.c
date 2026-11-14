@@ -1374,6 +1374,41 @@ static int watchdog(SceSize args, void *argp) {
                                              kh1_natmap_c2_shape[2] - s0[2]);
                                         c0 = *c;
                                         memcpy(s0, kh1_natmap_c2_shape, sizeof s0);
+                                        if (kh1_vu1_c2 >= 3) { /* (step 2: tags 0 / 1 without the walk) */
+                                            extern u32 kh1_natmap_c2_skip[3], kh1_natmap_c2_fail[3], kh1_natmap_c2_checked[3],
+                                                kh1_natmap_c2_differ[3];
+                                            extern const char *kh1_natmap_c2_what;
+                                            extern u32 kh1_natmap_c3_tag2[3];
+                                            static u32 k0[3], f0[3], h0[3], d0c[3], n0[3], q0[3], t20[3], ne0[3], nb0[3];
+                                            vlog("kh1-vita: natmapc2=%d step 2: P0 / P2 / P3 set-ups taken natively %u / %u / %u (refused "
+                                                 "%u / %u / %u); checked against the walk %u / %u / %u, differing %u / %u / %u (first: %s); "
+                                                 "natsetup=%d: set-up programs run as C %u / %u / %u, compared with the translation "
+                                                 "%u / %u / %u, differing %u / %u / %u; C3 (natmapc2=5): tag 2 taken natively %u / %u / %u, "
+                                                 "MSCNT entries run as C %u / %u / %u\n", kh1_vu1_c2,
+                                                 kh1_natmap_c2_skip[0] - k0[0], kh1_natmap_c2_skip[1] - k0[1],
+                                                 kh1_natmap_c2_skip[2] - k0[2], kh1_natmap_c2_fail[0] - f0[0],
+                                                 kh1_natmap_c2_fail[1] - f0[1], kh1_natmap_c2_fail[2] - f0[2],
+                                                 kh1_natmap_c2_checked[0] - h0[0], kh1_natmap_c2_checked[1] - h0[1],
+                                                 kh1_natmap_c2_checked[2] - h0[2], kh1_natmap_c2_differ[0] - d0c[0],
+                                                 kh1_natmap_c2_differ[1] - d0c[1], kh1_natmap_c2_differ[2] - d0c[2],
+                                                 kh1_natmap_c2_what ? kh1_natmap_c2_what : "none", kh1_vu1_natsetup,
+                                                 kh1_vu1_natsetup_n[0] - n0[0], kh1_vu1_natsetup_n[1] - n0[1],
+                                                 kh1_vu1_natsetup_n[2] - n0[2], kh1_vu1_natsetup_chk[0] - q0[0],
+                                                 kh1_vu1_natsetup_chk[1] - q0[1], kh1_vu1_natsetup_chk[2] - q0[2],
+                                                 kh1_vu1_natsetup_bad[0] - nb0[0], kh1_vu1_natsetup_bad[1] - nb0[1], kh1_vu1_natsetup_bad[2] - nb0[2],
+                                                 kh1_natmap_c3_tag2[0] - t20[0], kh1_natmap_c3_tag2[1] - t20[1],
+                                                 kh1_natmap_c3_tag2[2] - t20[2], kh1_vu1_natentry_n[0] - ne0[0],
+                                                 kh1_vu1_natentry_n[1] - ne0[1], kh1_vu1_natentry_n[2] - ne0[2]);
+                                            memcpy(t20, kh1_natmap_c3_tag2, sizeof t20);
+                                            memcpy(nb0, kh1_vu1_natsetup_bad, sizeof nb0);
+                                            memcpy(ne0, kh1_vu1_natentry_n, sizeof ne0);
+                                            memcpy(q0, kh1_vu1_natsetup_chk, sizeof q0);
+                                            memcpy(k0, kh1_natmap_c2_skip, sizeof k0);
+                                            memcpy(f0, kh1_natmap_c2_fail, sizeof f0);
+                                            memcpy(h0, kh1_natmap_c2_checked, sizeof h0);
+                                            memcpy(d0c, kh1_natmap_c2_differ, sizeof d0c);
+                                            memcpy(n0, kh1_vu1_natsetup_n, sizeof n0);
+                                        }
                                     }
                                     d0 = n;
                                 }
@@ -2612,6 +2647,31 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_pipes_texskip, kh1_pipes_tex_n - tn0, kh1_pipes_tex_same - ts0, kh1_pipes_tex_dec - td0,
                          (kh1_pipes_tex_us - tu0) / 1000);
                     ts0 = kh1_pipes_tex_same;
+                    if (kh1_natmapt1) { /* 2026-11-13 (natmap T1): the map's share, and the room's map textures */
+                        const KH1PipesT1 *t = &kh1_pipes_t1;
+                        static u32 a0, b0, c0, d0, e0, f0;
+                        u32 i, bound = 0, again = 0, near = 0, nt = t->ntex < KH1_PIPES_T1_TEX ? t->ntex : KH1_PIPES_T1_TEX;
+                        for (i = 0; i < nt; i++) {
+                            bound += t->tex[i].src != 0;
+                            again += t->tex[i].decodes != 0;
+                            near += t->tex[i].src && t->tex[i].src + 0x400000u > kh1_natmap_cells_lo &&
+                                    t->tex[i].src < kh1_natmap_cells_hi + 0x400000u;
+                        }
+                        vlog("kh1-vita: natmapt1=1: the map's CLUT loads %u (%u repeats left out), %u ms; its texture lookups %u "
+                             "(%u decoded), %u ms; the room's map textures %u: %u exactly one texsrc binding (%u of those within "
+                             "4 MiB of the cells %08x-%08x), %u decoded again while shown\n",
+                             t->clut_n - a0, t->clut_skipped - b0, (t->clut_us - c0) / 1000, t->tex_n - d0, t->tex_dec - e0,
+                             (t->tex_us - f0) / 1000, nt, bound, near, kh1_natmap_cells_lo, kh1_natmap_cells_hi, again);
+                        for (i = 0; i < nt && i < 6; i++)
+                            vlog("kh1-vita: natmapt1 tex %u: TEX0 %08x %08x, %u lookups, %u decoded, source %08x (%u bytes)\n", i,
+                                 t->tex[i].hi, t->tex[i].lo, t->tex[i].lookups, t->tex[i].decodes, t->tex[i].src, t->tex[i].bytes);
+                        a0 = t->clut_n;
+                        b0 = t->clut_skipped;
+                        c0 = t->clut_us;
+                        d0 = t->tex_n;
+                        e0 = t->tex_dec;
+                        f0 = t->tex_us;
+                    }
                     { /* 0.0.37: the lookups' parts (pipes.c tex_lookup) and the page / block lists made (gsmem.c) */
                         extern u32 kh1_pipes_tex_part_us[2], kh1_gsmem_tp_built, kh1_gsmem_tb_built;
                         static u32 p0[2], tp0, tb0;
@@ -3230,7 +3290,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
     else if (strcmp(line, "natmap") == 0) { extern int kh1_natmap; kh1_natmap = atoi(v); } /* 2026-11-13, natmap.h */
     else if (strcmp(line, "natmapc1") == 0) { extern int kh1_natmap_c1; kh1_natmap_c1 = atoi(v); } /* 2026-11-13, C1 diagnostic */
-    else if (strcmp(line, "natmapc2") == 0) { extern int kh1_vu1_c2; kh1_vu1_c2 = atoi(v); } /* 2026-11-13, C2: 1 check, 2 use */
+    else if (strcmp(line, "natmapc2") == 0) { extern int kh1_vu1_c2; kh1_vu1_c2 = atoi(v); } /* 2026-11-13, C2: 1 check, 2 use, 3 / 4 step 2 */
+    else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
+    else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "skipmap") == 0) { extern int kh1_dma_skipmap; kh1_dma_skipmap = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipobj") == 0) { extern int kh1_dma_skipobj; kh1_dma_skipobj = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipppp") == 0) { extern int kh1_ppp_skip; kh1_ppp_skip = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */

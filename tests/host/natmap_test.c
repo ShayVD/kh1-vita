@@ -416,17 +416,17 @@ static void setup_test(void) {
         tags[k][0] = (u32)(unsigned long)t[k];
         tags[k][1] = 3;
     }
-    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q) == 1, "C2: the set-up read");
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q, 0) == 1, "C2: the set-up read");
     for (k = 0; k < 8 * 4; k++) ok &= q[k / 4][k % 4] == 0x1000 + 2 + k;
     for (k = 0; k < 40 * 4; k++) ok &= q[8 + k / 4][k % 4] == 0x2000 + 2 + k;
     CHECK(ok, "C2: qw 0-7 from tag 0, qw 8-47 from tag 1, past the VIF words");
     d1[1] = 0x6C270008u;
-    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q) == 0, "C2: another unpack refused");
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q, 0) == 0, "C2: another unpack refused");
     d1[1] = 0x6C280008u;
     tags[1][1] = 1;
-    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q) == 0, "C2: a CNT set-up tag refused");
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q, 0) == 0, "C2: a CNT set-up tag refused");
     tags[1][1] = 3;
-    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 3, q) == 0, "C2: no cell refused");
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 3, q, 0) == 0, "C2: no cell refused");
 }
 
 int main(int argc, char **argv) {

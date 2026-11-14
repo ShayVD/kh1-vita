@@ -27,6 +27,7 @@
 #include "platform/vertex.h"
 #include "platform/canvas.h"
 #include "platform/ring.h"
+#include "platform/natmap.h" /* (natmap T1: KH1PipesT1) */
 #include "platform/cmdbuf.h"
 #include "platform/gxmrec.h"
 #include "platform/primasm.h"
@@ -234,6 +235,48 @@ static int pal_get(const u32 *col, u32 n, int *fill) {
  * end before it and the texture lookup after it are left out.  0 sends every load as before */
 int kh1_pipes_clutskip = 1;
 u32 kh1_pipes_clut_n, kh1_pipes_clut_skipped; /* the loads, and those left out (the watchdog's) */
+/* 2026-11-13 (natmap T1, docs/native-map-renderer.md "The map's textures natively", config natmapt1=1): the CLUT loads
+ * and texture lookups that natmap's texture packets cause, counted apart on the worker.  dmawalk.c puts a mark op before
+ * (1) and after (0) each natmap DIRECT; at the 0 mark the context 2 TEX0 is the map's, and a later lookup of that TEX0
+ * is the map's.  Each map TEX0 the room shows is kept in a table (reset when natgrid's generation moves): its lookups,
+ * how many decoded (its pages changed), and whether one texsrc binding is exactly that texture (its source address) */
+int kh1_natmapt1;
+KH1PipesT1 kh1_pipes_t1;
+static int t1_in;
+static u32 t1_lo, t1_hi, t1_set, t1_gen = ~0u;
+extern u32 kh1_natgrid_gen;
+static KH1PipesT1Tex *t1_tex(u32 lo, u32 hi) {
+    KH1PipesT1 *t = &kh1_pipes_t1;
+    u32 i;
+    if (t1_gen != kh1_natgrid_gen) {
+        t1_gen = kh1_natgrid_gen;
+        t->ntex = 0;
+        t->rooms++;
+    }
+    for (i = 0; i < t->ntex; i++)
+        if (t->tex[i].lo == lo && t->tex[i].hi == hi) return &t->tex[i];
+    if (t->ntex == KH1_PIPES_T1_TEX) return 0;
+    memset(&t->tex[t->ntex], 0, sizeof t->tex[0]);
+    t->tex[t->ntex].lo = lo;
+    t->tex[t->ntex].hi = hi;
+    {
+        u32 key[3];
+        if (kh1_gsmem_tex_src_direct(lo, hi, key)) { /* (texsrc: one binding is the texture) */
+            t->tex[t->ntex].src = key[0];
+            t->tex[t->ntex].bytes = key[1];
+        }
+    }
+    return &t->tex[t->ntex++];
+}
+void kh1_pipes_t1_mark(u32 on) {
+    if (!on && t1_in) {
+        const KH1GsState *s = kh1_gs_state();
+        t1_lo = s->ctx[1].tex0.lo;
+        t1_hi = s->ctx[1].tex0.hi;
+        t1_set = 1;
+    }
+    t1_in = (int)on;
+}
 static u32 oc_lo, oc_hi, oc_ta, oc_tb, oc_id;
 static void on_clut(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
@@ -241,6 +284,7 @@ static void on_clut(u32 lo, u32 hi) {
     u32 n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf), a[4], id = kh1_gsmem_clut_id();
     int fill = 0, slot = n ? pal_get(pal_buf, n, &fill) : -1;
     kh1_pipes_clut_n++;
+    if (t1_in) kh1_pipes_t1.clut_n++; /* (natmap T1: inside a natmap DIRECT; its time below) */
     if (kh1_pipes_clutskip && oc_ok && id && id == oc_id && lo == oc_lo && hi == oc_hi && s->texa.lo == oc_ta &&
         s->texa.hi == oc_tb && slot >= 0 && slot == a_pslot && !fill) {
         u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3; /* PSMT8 / T8H: 16 x 16, else 8 x 2 */
@@ -248,6 +292,10 @@ static void on_clut(u32 lo, u32 hi) {
         if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
             kh1_pipes_clut_skipped++;
             if (kh1_vu1_clock) kh1_pipes_clut_us += kh1_vu1_clock() - t0;
+            if (t1_in) {
+                kh1_pipes_t1.clut_skipped++;
+                if (kh1_vu1_clock) kh1_pipes_t1.clut_us += kh1_vu1_clock() - t0;
+            }
             return;
         }
     }
@@ -267,6 +315,7 @@ static void on_clut(u32 lo, u32 hi) {
     a_pslot = (s16)slot;
     tex_look = pal_look = 1;
     if (kh1_vu1_clock) kh1_pipes_clut_us += kh1_vu1_clock() - t0;
+    if (t1_in && kh1_vu1_clock) kh1_pipes_t1.clut_us += kh1_vu1_clock() - t0;
 }
 
 /* the CLUT buffer's entries a draw of TEX0 (lo, hi) reads: 0 for a texture that is not indexed */
@@ -659,11 +708,21 @@ static void prim_state(u32 prim) {
     }
 same:
     if (tex_look && prim >> 4 & 1) { /* session 127: the binding may have moved: the texture cache's answer */
-        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0, d0 = kh1_pipes_tex_dec;
         tex_lookup(c->tex0.lo, c->tex0.hi);
         tex_look = 0;
         kh1_pipes_tex_n++;
         if (kh1_vu1_clock) kh1_pipes_tex_us += kh1_vu1_clock() - t0;
+        if (kh1_natmapt1 && t1_set && c == &gs->ctx[1] && c->tex0.lo == t1_lo && c->tex0.hi == t1_hi) { /* (natmap T1) */
+            KH1PipesT1Tex *e = t1_tex(t1_lo, t1_hi);
+            kh1_pipes_t1.tex_n++;
+            kh1_pipes_t1.tex_dec += kh1_pipes_tex_dec != d0;
+            if (kh1_vu1_clock) kh1_pipes_t1.tex_us += kh1_vu1_clock() - t0;
+            if (e) {
+                e->lookups++;
+                e->decodes += kh1_pipes_tex_dec != d0;
+            }
+        }
     }
 }
 
