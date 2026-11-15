@@ -4422,8 +4422,8 @@ shadergen.c's native non-skinned vertex variants):
   never past w, at least four Z24 steps in front inside the planes; no other variant reads the bit. PASS (43 checks).
 - The usual route, host stand-in at its 24-bit depth (`tt2_en.txt`, `KH1_HOST_GOTO=3,0,0`, 5,600 frames, VITALIKE),
   main against this branch: 7 of 7 picture hashes (every 333 frames from 3,000) and 22 of 22 GS digests identical,
-  with 7,725 fan triangles marked and 3,017 of 3,023 P2 / P3 ops overlays on the way. Destiny Islands at 24-bit depth
-  is covered by the float-depth pictures below being identical where no fan fails.
+  with 7,725 fan triangles marked and 3,017 of 3,023 P2 / P3 ops overlays on the way. Destiny Islands was
+  not run at the 24-bit depth; at float depth five beach views are identical with the lift on and off (below).
 - Vita3K, VPK 0.6.50, the ledge (`goto=1,0,1`, 4,500 frames): the regenerated vertex shaders compile and draw, the
   captures match 0.6.0's, 176-621 P3 ops a window recorded as overlays and none as others.
 
