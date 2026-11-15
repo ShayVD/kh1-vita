@@ -355,6 +355,18 @@ static void host_clock_report(void) {
             }
             printf("kh1-host: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
                    kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts);
+            { /* 2026-11-14: the recording's cuts */
+                extern int kh1_pipes_statememo, kh1_pipes_primfirst, kh1_cmd_keymemo, kh1_nat_foldfast;
+                extern u32 kh1_pipes_sm_ops, kh1_pipes_sm_hits, kh1_pipes_sm_bad, kh1_pipes_pf_ops, kh1_pipes_pf_steady,
+                    kh1_cmd_keymemo_asked, kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad, kh1_nat_fold_n, kh1_nat_fold_bad;
+                printf("kh1-host: statememo=%d: %u state ops, %u from kept states (check: %u differ); keymemo=%d: %u batch keys "
+                       "asked for, %u built (check: %u differ); primfirst=%d: %u GS path primitive ops, %u steady from their "
+                       "first primitive; natfold=%d: %u matrices folded (check: %u differ); natrecskip=%d: %u native draws not copied into "
+                 "a column group's record\n", kh1_pipes_statememo,
+                       kh1_pipes_sm_ops, kh1_pipes_sm_hits, kh1_pipes_sm_bad, kh1_cmd_keymemo, kh1_cmd_keymemo_asked,
+                       kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad, kh1_pipes_primfirst, kh1_pipes_pf_ops, kh1_pipes_pf_steady,
+                       kh1_nat_foldfast, kh1_nat_fold_n, kh1_nat_fold_bad, kh1_cmd_natrecskip, kh1_cmd_natrecskip_n);
+            }
             printf("kh1-host: xjoin=%d: %u GS path primitives went on in the open draw across transfers, %u asked and not\n",
                    kh1_cmd_xjoin, kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no);
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
@@ -367,6 +379,15 @@ static void host_clock_report(void) {
                 printf("kh1-host: gifref=%d: %u GIF blocks (%u KiB) handed over by reference; check mode: %u compared, %u "
                        "changed before the worker read them\n", kh1_dma_gifref, kh1_dma_gifref_n, kh1_dma_gifref_qw >> 6,
                        kh1_dma_gifref_checked, kh1_dma_gifref_bad);
+            }
+            { /* 2026-11-14 (objtex) */
+                int kh1_objtex_lines(char *b, int n);
+                char ob[2000], *l, *nl;
+                kh1_objtex_lines(ob, sizeof ob);
+                for (l = ob; l; l = nl) { /* (three lines) */
+                    if ((nl = strchr(l, '\n')) != 0) *nl++ = 0;
+                    printf("kh1-host: %s\n", l);
+                }
             }
             { /* stage 4 finish: PATH2's pixels still copied, by their block's kind (dmawalk.h KH1_P2_*) */
                 printf("kh1-host: path2 pixels: %u K qwords, copied: ref-tag image %u K, ref-tag elsewhere %u K, cnt-tag image %u "
@@ -535,8 +556,8 @@ static void host_clock_report(void) {
         printf("kh1-host: kblazy=%d p2join=%d: %u kept blocks left to copy, %u copied when read, %u flushes of all\n",
                kh1_gsmem_kblazy, kh1_dma_p2join, kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes);
         printf("kh1-host: lzcopy=%d: %u local copies with only their own blocks copied in\n", kh1_gsmem_lzcopy, kh1_gsmem_lzcopy_n);
-        printf("kh1-host: cpfast=%d: %u local copies (%u pixels), %u by their address tables\n", kh1_gsmem_cpfast, kh1_gsmem_cp_n,
-               kh1_gsmem_cp_px, kh1_gsmem_cp_fast);
+        printf("kh1-host: cpfast=%d: %u local copies (%u pixels), %u by their address tables; cpblk=%d: %u by whole blocks\n",
+               kh1_gsmem_cpfast, kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cpblk, kh1_gsmem_cp_blk);
         if (kh1_pipes_texcheck)
             printf("kh1-host: texcheck: %u textures checked (%u texels), %u differ from GS memory's decode\n",
                    kh1_pipes_tc_n, kh1_pipes_tc_texels, kh1_pipes_tc_bad);
@@ -575,7 +596,7 @@ static void host_clock_report(void) {
     }
     { /* stage 4 finish: blocks stored from a source by the reader that wanted them (gsmem.h KH1_SBW_*) */
         static const char *const wn[] = KH1_SBW_NAMES;
-        char b[512];
+        char b[640];
         int o = 0, j;
         for (j = 0; j < KH1_SBW_KINDS; j++) o += sprintf(b + o, " %s %u", wn[j], kh1_gsmem_sb_why[j]);
         printf("kh1-host: blocks stored from a source, by reader:%s\n", b);
@@ -589,6 +610,22 @@ static void host_clock_report(void) {
             printf("kh1-host: clutsrc=%d: %u CLUT loads compared with their blocks' source, %u of them the same (nothing "
                    "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
                    kh1_gsmem_clutsrc_bad);
+            printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
+                   "an upload from kept blocks; check: %u differ; the memo started again %u times\n", kh1_gsmem_srchash,
+                   kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad,
+                   kh1_gsmem_srchash_resets);
+            printf("kh1-host: clutlazy=%d: %u 8-bit loads left their buffer copy waiting, %u copies made for a reader; "
+                   "check: %u differ\n", kh1_gsmem_clutlazy, kh1_gsmem_clutlazy_n, kh1_gsmem_clutlazy_done,
+                   kh1_gsmem_clutlazy_bad);
+            printf("kh1-host: kbpages=%d: %u kept blocks passed over in pages not stored to since\n", kh1_gsmem_kbpages,
+                   kh1_gsmem_kbpages_left);
+            {
+                extern u32 kh1_pipes_pal_gets, kh1_pipes_pal_noid;
+                printf("kh1-host: cluthash=%d: %u CLUT loads by their blocks' hashes, %u of them found kept, %u blocks hashed "
+                       "for them; check: %u differ; %u palettes looked up in the palette cache (%u with no kept conversion)\n",
+                       kh1_gsmem_cluthash, kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk,
+                       kh1_gsmem_cluthash_bad, kh1_pipes_pal_gets, kh1_pipes_pal_noid);
+            }
         }
     }
     { /* stage 4 finish: the stand-in GPU's target uploads from a noted block's source (gxm.c pend_src; gxmcheck only) */
@@ -628,6 +665,12 @@ static void host_clock_report(void) {
         printf("kh1-host: ldtrust=%d: %u large uploads (%u unchanged), %u taken as unchanged by a sample, %u compared whole; "
                "check: %u taken that differed; %u sources found changed in place\n", kh1_gs_ldtrust, kh1_gs_loads,
                kh1_gs_loads_same, kh1_gs_ld_trusted, kh1_gs_ld_trust_full, kh1_gs_ld_trust_bad, kh1_gs_ld_trust_vol);
+        {
+            extern int kh1_gs_ldback;
+            extern u32 kh1_gs_ld_backed;
+            printf("kh1-host: ldback=%d: %u loads (small and large) taken by their sample on what was their frame of the "
+                   "whole compare\n", kh1_gs_ldback, kh1_gs_ld_backed);
+        }
     }
     { /* 2026-11-06: large uploads matched by their generation, their pages stored to since (gsmem.c, biggen) */
         extern int kh1_gsmem_biggen;
@@ -744,6 +787,13 @@ static void summary(void) {
                 "several a loop; pppstrip=%d: %u XYZ2 vertices in strips, %u a kick each\n", kh1_ppp_sends,
                 kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks,kh1_dma_gifbulk,kh1_dma_gifbulk_v,
                 kh1_gs_pppstrip, kh1_gs_pppstrip_v, kh1_gs_pppkick_v);
+        fprintf(stderr,"kh1-host: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u by "
+                "the recording (%u), %u by the walker (%u)\n",kh1_gsq_qwake,kh1_gsq_wake_n[0],kh1_gsq_wake_kept[0],
+                kh1_gsq_wake_n[1],kh1_gsq_wake_kept[1],kh1_gsq_wake_n[2],kh1_gsq_wake_kept[2]);
+        fprintf(stderr,"kh1-host: pppref=%d: %u batches (%u KiB) handed over by reference, %u copied into the ring (every "
+                "segment still waited for); check mode: %u compared, %u changed before the worker read them\n",
+                kh1_pppref,kh1_ppp_ref_batches,kh1_ppp_ref_qwords>>6,kh1_ppp_ref_busy,kh1_ppp_ref_checked,
+                kh1_ppp_ref_bad);
     }
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
@@ -842,8 +892,10 @@ static void gsq_frame(unsigned long frame) {
     h = fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState));
     h = fnv(h, kh1_gsmem_stats(), sizeof(KH1GsMemStats));
     kh1_gsmem_read_rect(KH1_PSMCT32, 0, 16, 0, 0, 1024, 1024, gsq_mem, 1024); /* all 4 MB */
-    printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes\n", frame, h,
-           fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass);
+    /* 2026-11-14 (objtex): `state` also hashes gsmem's counts (uploads, CLUT loads), which a change that leaves an
+     * upload undone moves; `registers` is the register file alone */
+    printf("kh1-host: gsq digest frame %lu: state %08x, memory %08x, %u commands in %u passes, registers %08x\n", frame, h,
+           fnv(2166136261u, gsq_mem, sizeof gsq_mem), ncmd, npass, fnv(2166136261u, kh1_gs_state(), sizeof(KH1GsState)));
 }
 /* with the worker: the frame's op after its sends, the vblank waiting for the op before the last (host/vita/main.c's
  * order, session 145) */
@@ -1230,6 +1282,11 @@ int main(int argc, char **argv) {
             if(count==128 || count==256)kh1_texcache_capacity=count;
         }
         if(getenv("KH1_HOST_TEXINDEX"))kh1_texcache_indexed=atoi(getenv("KH1_HOST_TEXINDEX"))!=0;
+        if (getenv("KH1_HOST_SRCHASH")) kh1_gsmem_srchash = atoi(getenv("KH1_HOST_SRCHASH")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_KBPAGES")) kh1_gsmem_kbpages = atoi(getenv("KH1_HOST_KBPAGES")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_CLUTLAZY")) kh1_gsmem_clutlazy = atoi(getenv("KH1_HOST_CLUTLAZY")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_OBJTEX")) { extern int kh1_dma_objtex; kh1_dma_objtex = atoi(getenv("KH1_HOST_OBJTEX")); } /* 2026-11-14 */
+        if (getenv("KH1_HOST_CLUTHASH")) kh1_gsmem_cluthash = atoi(getenv("KH1_HOST_CLUTHASH")); /* 2026-11-13 (gs-ops) */
         if(getenv("KH1_HOST_CLUTKEPT"))kh1_gsmem_clutkept=atoi(getenv("KH1_HOST_CLUTKEPT"))==64?64:512; /* 2026-11-12 */
         if(getenv("KH1_HOST_TGTCLAMP"))kh1_cmd_tgtclamp=atoi(getenv("KH1_HOST_TGTCLAMP")); /* 2026-11-12 (cmdbuf.c) */
         if(getenv("KH1_HOST_TEXKEY"))kh1_texcache_srckey=atoi(getenv("KH1_HOST_TEXKEY"))!=0; /* 2026-11-12 (stage 7) */
@@ -1298,6 +1355,15 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATBJK")) kh1_cmd_natbjk = atoi(getenv("KH1_HOST_NATBJK")); /* 0.0.68: cmdbuf.c natbjk */
         if (getenv("KH1_HOST_PRIMBULK")) kh1_cmd_primbulk = atoi(getenv("KH1_HOST_PRIMBULK")); /* 0.0.96: cmdbuf.c primbulk */
         if (getenv("KH1_HOST_XJOIN")) kh1_cmd_xjoin = atoi(getenv("KH1_HOST_XJOIN")); /* 2026-11-12: cmdbuf.c xjoin */
+        { /* 2026-11-14: the recording's cuts (pipes.c statememo / primfirst, cmdbuf.c keymemo / fillstat, natdraw.c natfold) */
+            extern int kh1_pipes_statememo, kh1_pipes_primfirst, kh1_cmd_keymemo, kh1_nat_foldfast, kh1_cmd_fillstat;
+            if (getenv("KH1_HOST_STATEMEMO")) kh1_pipes_statememo = atoi(getenv("KH1_HOST_STATEMEMO"));
+            if (getenv("KH1_HOST_PRIMFIRST")) kh1_pipes_primfirst = atoi(getenv("KH1_HOST_PRIMFIRST"));
+            if (getenv("KH1_HOST_KEYMEMO")) kh1_cmd_keymemo = atoi(getenv("KH1_HOST_KEYMEMO"));
+            if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
+            if (getenv("KH1_HOST_NATRECSKIP")) kh1_cmd_natrecskip = atoi(getenv("KH1_HOST_NATRECSKIP"));
+            if (getenv("KH1_HOST_FILLSTAT")) kh1_cmd_fillstat = atoi(getenv("KH1_HOST_FILLSTAT"));
+        }
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;
             kh1_pipes_natbjoin = atoi(getenv("KH1_HOST_NATBJOIN"));
@@ -1312,6 +1378,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_LZCOPY")) kh1_gsmem_lzcopy = atoi(getenv("KH1_HOST_LZCOPY")); /* stage 7: config lzcopy= */
         if (getenv("KH1_HOST_CPFAST")) kh1_gsmem_cpfast = atoi(getenv("KH1_HOST_CPFAST")); /* gs-native: config cpfast= */
+        if (getenv("KH1_HOST_CPBLK")) kh1_gsmem_cpblk = atoi(getenv("KH1_HOST_CPBLK")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_KBLAZY")) kh1_gsmem_kblazy = atoi(getenv("KH1_HOST_KBLAZY")); /* 2026-11-07: config kblazy= */
         if (getenv("KH1_HOST_TEXSRC")) kh1_gsmem_texsrc = atoi(getenv("KH1_HOST_TEXSRC")); /* 2026-11-10: config texsrc= */
         if (getenv("KH1_HOST_SBWHY")) { /* stage 4 part 2: a diagnostic (gsmem.c sig_src_note) */
@@ -1342,6 +1409,11 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_ZSTORE")) { /* 2026-11-13: config zstore= (gsimage.c) */
             extern int kh1_gs_zstore;
             kh1_gs_zstore = atoi(getenv("KH1_HOST_ZSTORE"));
+        }
+        if (getenv("KH1_HOST_QWAKE")) kh1_gsq_qwake = atoi(getenv("KH1_HOST_QWAKE")); /* 2026-11-14: config qwake= */
+        if (getenv("KH1_HOST_LDBACK")) { /* 2026-11-14: config ldback= (gsimage.c) */
+            extern int kh1_gs_ldback;
+            kh1_gs_ldback = atoi(getenv("KH1_HOST_LDBACK"));
         }
         if (getenv("KH1_HOST_LDGEN")) { /* stage 7: config ldgen= (gsimage.c) */
             extern int kh1_gs_ldgen;

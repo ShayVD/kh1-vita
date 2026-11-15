@@ -21,6 +21,10 @@ void kh1_dma_ppp_submit(const u32 *d,u32 n) {
         seen[nseen++]=d[8];n-=d[0]+1;d+=(d[0]+1)*4;
     }
 }
+/* 2026-11-14 (pppref, the default): the batch by reference, read here at once; a queue that has passed everything */
+void kh1_dma_ppp_submit_ref(const u32 *d,u32 n,int hash) { (void)hash;kh1_dma_ppp_submit(d,n); }
+u32 kh1_gsq_pos(void) { return 0; }
+int kh1_gsq_passed(u32 pos) { (void)pos;return 1; }
 static int send(u32 value) {
     mem[0][0]=0x70000002;mem[1][0]=0x8001;mem[1][1]=1u<<28;mem[1][2]=14;
     mem[2][0]=value;mem[2][2]=0x3d;

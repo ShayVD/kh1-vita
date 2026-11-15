@@ -47,6 +47,11 @@ static u32 store(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
 int main(void) {
     u32 x, y, n, ok;
 
+    { /* 2026-11-14: the checks below are of imgtrust's own period (a missed change seen within 8 frames): the whole
+       * compare's back-off (ldback=, 64 the default) is off here and has its own test (ldback_test.c) */
+        extern int kh1_gs_ldback;
+        kh1_gs_ldback = 0;
+    }
     kh1_gs_reset();
     kh1_gs_view(-1325, 10842); /* the Vita's 960:544: canvas -82.8 .. 594.8 (KH1_HOST_WIDE=1) */
 
@@ -573,6 +578,76 @@ int main(void) {
         CHECK("cpfast=1: most copies by their address tables", fast > 200);
         printf("gsimage_test: cpfast: %u of 400 copies by their address tables\n", fast);
         kh1_gsmem_cpfast = 1;
+    }
+
+    /* gs-ops (gsmem.c cpblk): a copy of whole blocks in one format, a block at a time, leaves GS memory and the textures'
+     * stamps and content versions as cpfast's pixels do: random block-aligned rectangles in CT32, T8, T4 and CT16 over
+     * the four filled regions (the same region or another, overlapping or not), 1 in 8 not aligned, with texture
+     * lookups between them.  A reset keeps the stamp and version counters going, so both are taken from the first
+     * region's after the fills; and the fills' uploads are stored the first time, kept the second and copied from the
+     * kept blocks from the third on (each moving the counters its own way), so two passes come first and the two
+     * compared are the third and fourth */
+    {
+        static const u32 ps[] = { KH1_PSMCT32, KH1_PSMT8, KH1_PSMT4, KH1_PSMCT16 };
+        static const u32 bwd[] = { 8, 16, 32, 16 }, bhd[] = { 8, 16, 16, 8 };
+        u32 pass, m, i, b, r, hs[2] = { 0, 0 }, st[2] = { 0, 0 }, blk = 0, w0[64], s0, v0;
+        extern int kh1_gsmem_cpblk;
+        extern u32 kh1_gsmem_cp_blk;
+        kh1_host_trace = 2;
+        for (pass = 0; pass < 4; pass++) {
+            u32 f0 = kh1_gsmem_cp_blk;
+            m = pass & 1;
+            hs[m] = st[m] = 0;
+            kh1_gsq_sync();
+            kh1_gsmem_reset();
+            kh1_gsmem_cpblk = pass == 3;
+            fill(KH1_PSMCT32, 0x2000, 4, 256, 128, 0x31);
+            fill(KH1_PSMT8, 0x2400, 4, 256, 128, 0x52);
+            fill(KH1_PSMT4, 0x2800, 4, 256, 128, 0x17);
+            fill(KH1_PSMCT16, 0x2C00, 4, 256, 128, 0x66);
+            s0 = kh1_gsmem_tex_stamp(0x2000 | 4 << 14 | KH1_PSMCT32 << 20 | 8u << 26 | 3u << 30, 1);
+            v0 = kh1_gsmem_tex_ver(0x2000 | 4 << 14 | KH1_PSMCT32 << 20 | 8u << 26 | 3u << 30, 1);
+            r = 777;
+            for (i = 0; i < 600; i++) {
+                u32 p, sb, db, sx, sy, dx, dy, w, h, al;
+#define RND(n) (r = r * 1664525u + 1013904223u, (r >> 8) % (n))
+                p = RND(4);
+                al = RND(8) != 0; /* 1 in 8 not aligned: cpfast's either way */
+                sb = 0x2000 + RND(4) * 0x400;
+                db = RND(3) ? 0x2000 + RND(4) * 0x400 : sb;
+                w = (1 + RND(128 / bwd[p])) * bwd[p];
+                h = (1 + RND(64 / bhd[p])) * bhd[p];
+                sx = RND((256 - w) / bwd[p] + 1) * bwd[p];
+                sy = RND((128 - h) / bhd[p] + 1) * bhd[p];
+                dx = RND((256 - w) / bwd[p] + 1) * bwd[p];
+                dy = RND((128 - h) / bhd[p] + 1) * bhd[p];
+                if (!al && w > 1 && sx + w < 256) sx += 1 + RND(3), w -= RND(w - 1);
+                kh1_gsmem_trxdir(2, sb | 4 << 16 | ps[p] << 24, db | 4 << 16 | ps[p] << 24, sx | sy << 16,
+                                 dx | dy << 16 | RND(4) << 27, w, h);
+                if (!(i % 7)) { /* a texture read between copies: versions and hashes asked, as the cache does */
+                    u32 lo = (0x2000 + RND(4) * 0x400) | 4 << 14 | ps[p] << 20 | 6u << 26 | 2u << 30, hi = 1, sg[2];
+                    st[m] = st[m] * 31 + kh1_gsmem_tex_stamp(lo, hi) - s0;
+                    st[m] = st[m] * 31 + kh1_gsmem_tex_ver(lo, hi) - v0;
+                    if (kh1_gsmem_tex_sig(lo, hi, sg)) st[m] = (st[m] * 31 + sg[0]) * 31 + sg[1];
+                }
+#undef RND
+            }
+            for (b = 0; b < 16384; b++) {
+                kh1_gsmem_read_block(b, w0);
+                for (i = 0; i < 64; i++) hs[m] = (hs[m] ^ w0[i]) * 16777619u + b;
+            }
+            for (i = 0; i < 16; i++) {
+                u32 lo = (0x2000 + (i & 3) * 0x400) | 4 << 14 | ps[i >> 2] << 20 | 8u << 26 | 3u << 30, hi = 1; /* 256 x 128 */
+                st[m] = st[m] * 31 + kh1_gsmem_tex_stamp(lo, hi) - s0;
+                st[m] = st[m] * 31 + kh1_gsmem_tex_ver(lo, hi) - v0;
+            }
+            if (pass == 3) blk = kh1_gsmem_cp_blk - f0;
+        }
+        CHECK("cpblk 0 / 1: the same GS memory after 600 local copies", hs[0] == hs[1]);
+        CHECK("cpblk 0 / 1: the same texture stamps, versions and signatures", st[0] == st[1]);
+        CHECK("cpblk=1: most aligned copies by whole blocks", blk > 200);
+        printf("gsimage_test: cpblk: %u of 600 copies by whole blocks\n", blk);
+        kh1_gsmem_cpblk = 1;
     }
 
     if (fails) { printf("gsimage_test: %d of %d failed\n", fails, checks); return 1; }

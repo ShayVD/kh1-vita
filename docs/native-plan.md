@@ -2501,6 +2501,187 @@ Until then the worker is the cheapest way to use the second core: it runs ~1.0-1
 The switch stays so each of the three can be re-measured as the work lands: `gsworker=0` (GPU thread), `gsworker=2`
 (game thread), `gsworker=1` (the worker, the default).
 
+### The GS ops shrunk (2026-11-13, `feat/gs-ops-shrink`, VPK 0.5.32, config.txt `cluthash=`, `clutlazy=`, `cpblk=`, `srchash=`, `kbpages=`; host `KH1_HOST_CLUTHASH`, `KH1_HOST_CLUTLAZY`, `KH1_HOST_CPBLK`, `KH1_HOST_SRCHASH`, `KH1_HOST_KBPAGES`)
+
+**The question.** The section above ends with what blocks retiring the GS worker: run on the game thread
+(`gsworker=2`) the GS ops must lose ~0.17 s a window to tie the worker in Traverse Town and ~0.6 s to reach 30/s. This
+section re-measures the ops on 0.5.0 and cuts five pieces of work that repeated every op or every frame. The host
+checks and a first Vita A/B follow; the final VPK's Vita runs and the `gsworker=2` run are still owed (the Vita
+wedged twice during this session).
+
+**The ops on 0.5.0** (the user's run of main, build/hw/main-0.5.0-tt in the main checkout: tt_vita, `frames=7000
+renderer=native fps=1 wide=1`, the 51 windows of frames 2,907-7,000, 22.0 pictures/s; `gs worker ops:` named with the
+0.5.0 ELF, whose log's code base is 0x1b000 above the link address; ms a 2 s window, the worker's thread):
+
+| op | ms | ops a window | what it is |
+|---|---|---|---|
+| `w_gpu_frame` | 472 | 81 | the frame op: 358 waiting for the GPU thread, 74 the frame copies, the rest the marks |
+| `w_block` | 358 | 5,913 | the GIF channel's blocks; by sender: renderer B's uploads (`func_0015ff78`) 116, the 2D GIF (`func_00237018`) 86, texanim's local copies (`func_001019c8`) 80, six smaller ones ~75 |
+| `w_ppp` | 145 | 66 | the particles' GIF blocks |
+| `w_load_big` | 109 | 52 | the large image loads (every one unchanged), ~2.1 ms each |
+| `w_native_dir` | 103 | 5,378 | native payloads handed to the recording, with their state and texture lookups |
+| `w_load_gen` | 77 | 1,810 | the small image loads kept by generation |
+| `w_qwords_ref` + `w_block_ref` + `w_bdraw` | 147 | 5,783 | DIRECT blocks and renderer B's draws by reference |
+| the rest | 45 | | `w_qwords`, `w_send`, `w_path1`, `w_qwords_p2ref`, `w_kick`, `w_path1n` |
+| **total** | **1,456** | | 1,098 without the wait; the thread's CPU time is 1,017 |
+
+Inside the ops (the watchdog's own counters, the same windows): texture lookups 131 ms (89 the cache's get: 42 the
+block signatures, 18 the decodes, 8 the stamp scan); CLUT loads 93 ms on pipes.c's side (12,085 loads, ~150 a frame;
+gsmem.c's side of a load, `kh1_gsmem_tex0` and `clut_kept`, is not in that number); 12,504 blocks stored from a
+source (83 ms): 9,566 for "uploads", 2,290 for signatures, 635 for rectangle reads; cpfast's local copies 92 ms for 33
+copies of ~5,900 pixels, **2.8 ms each** (Destiny Islands: 55 a window, 150 ms; cpfast had never run on the Vita).
+
+**A host profile of the GS side** (the ARM build under qemu-arm, `tools/vita/build.py --linux-arm`, `KH1_HOST_PCPROF`,
+with `KH1_HOST_GSWORKER=2` so the GS ops run on the profiled game thread and `KH1_HOST_GSQ_CHECK=250` so the recorder
+runs; Traverse Town's First District by `KH1_HOST_GOTO=3,0,0` with tt2_en.txt, frames 4,200-7,000; qemu's samples
+rank instructions, not the A9's cache misses). The GS side is 28 % of that thread's samples. Its largest cluster,
+~18 %, is the CLUT loads: `kh1_palcache_get` (the hash of 256 entries and the scan of the 256 palette slots),
+`clut_kept` (four swizzled addresses and the compare of up to 1 KiB of block words), `kh1_gsmem_tex0`'s 256-entry copy
+into the CLUT buffer, `kh1_gsmem_clut` and 1 KiB copies. Then the GIF path a vertex (`gs_strip`, `gif_qword`,
+`kh1_gs_packed`, `kh1_gsmem_draw`), `tex_scan` and `prim_state`. The report of blocks stored from a source now splits
+the "uploads" reason in three (over part of a block, in pieces, from kept blocks): on that route 548,772 of the
+559,000 were **uploads from kept blocks** storing the bound block under them only to compare it.
+
+**The five cuts** (all in gsmem.c, each on by default with a 0 that is the code as before):
+
+- **`cluthash`** (`clut_kept`). A CLUT load whose blocks are in GS memory was kept one palette an address and found
+  again by comparing the blocks' words. The fields' textures go through the same few slots with their palettes (A, B,
+  A at one CBP), so most loads found another palette's words: the entries were read through the address tables,
+  converted and hashed for the palette cache again. Now the key is the CLUT's address and format with its blocks'
+  content hashes (`blk_h0` / `blk_h1`: the block uploads leave them; a block stored otherwise is hashed once, as a
+  texture's signature does), 512 slots, a slot a palette with its entries and their conversion. pipes.c's table of
+  the palette slot each kept conversion was got for (`pal_ids`) is now by kept slot, not by the id's low 6 bits, so
+  two live palettes no longer take each other's place there (each time one did, `kh1_palcache_get` hashed and
+  scanned). The entries are a function of the blocks' words; the words are known by 64 bits of hash a block, as the
+  texture cache's signatures. `cluthash=2` is the check mode: a load found by its hashes also reads its entries as
+  before and compares them.
+- **`clutlazy`** (`clut_flush`). An 8-bit load from a kept slot copied its 256 entries into the CLUT buffer (512
+  16-bit stores), though with the slot's conversion kept nothing reads the buffer for most loads. The copy now waits
+  until something reads or partly writes the buffer: a texel's value, a conversion made from the buffer, a 4-bit
+  load, an 8-bit load of a 16-bit CLUT (it leaves the high halves), or the kept slot's entries about to be replaced;
+  a CT32 8-bit load writes all of the buffer, so it simply takes a waiting copy's place. `clutlazy=2` is the check
+  mode: a shadow buffer is written at every load as before and compared with the buffer at every read.
+- **`cpblk`** (`cp_blocks`). A local->local copy in one format whose rectangles are whole blocks (texanim's frames,
+  64 x 64 and 128 x 64 out of an atlas) is done a block at a time: a block's pixels lie in it the same way wherever
+  the block is, so the destination's 256 bytes are the source's. Each block is compared and copied when it differs,
+  and its page and block state left exactly as the pixels' stores leave them (the page touched; with a byte changed
+  the block's version and the page's stamp moved; the drawn bits cleared when a byte changed or a draw had marked the
+  page). cpfast's rules for the rest: no block in both rectangles, every waiting block copied in first. Formats whose
+  pixels own their words (CT32, Z32, the 16-bit ones, T8, T4); anything else, and anything not aligned, is cpfast's.
+- **`srchash`** (`sbm`). A block bound to its source (texsrc) had no content hash until something stored it, and
+  three readers stored it only to learn that hash. The hash a store finds is now kept by what the block's bytes are a
+  function of: the binding's source, size, sample and generation (the texture cache's source key), its PSM and row
+  length, and the block's place in the rectangle. The memo is by binding: an entry a key, found once a bind, with a
+  hash pair for each of the rectangle's blocks from a 48 K-pair pool that starts again when full. A block bound
+  again under the same key has its hash at once: a texture's signature reads it without storing the block, a CLUT
+  load hashes nothing, and an upload from kept blocks compares hashes and leaves the kept block waiting in its place
+  without decoding the source. The trust is texsrc's own (a source with the same address, size and sample holds the
+  same bytes). `srchash=2` is the check mode: every hash taken from the memo is compared with the block decoded from
+  its source and hashed. (0.5.31 had the memo as one table with a probe a bound block. Traverse Town binds ~100,000
+  blocks a window, and on the Vita the probes took the bindings from 59 to 114 ms a window, most of what the cut
+  saved; 0.5.32 is the form above.)
+- **`kbpages`** (`kb_apply`). An unchanged upload matched by its generation whose pages were stored to since (a CLUT
+  uploaded beside the texture each frame) went through every kept block of its rectangle to find all but a few
+  unchanged. `kh1_gsmem_image_same` already knows which pages were stored to; the blocks in the others are passed
+  over (they are as the last upload left them, and their pages' drawn bits are cleared by the caller as before).
+
+The report lines: the watchdog's `cluthash=`, `clutlazy=`, `srchash=`, `kbpages=` lines and `cpblk=N: C by whole blocks`
+at the end of the `lzcopy=` line (the host prints the same at the end of a run); `blocks stored from a source, by
+reader:` has the three new reasons.
+
+**Checked on the host**:
+- tests/host/gsimage_test.c, a new block for cpblk: 600 random local copies in CT32, T8, T4 and CT16 over four filled
+  regions (the same region or another, overlapping or not, 1 in 8 not block-aligned), with texture stamps, versions
+  and signatures asked between them: with cpblk 0 and 1 every one of the 16,384 blocks holds the same bytes and every
+  stamp, version and signature asked is the same; 464 of the 600 went by whole blocks. (Two things about that file
+  found on the way: the cpfast block before it asks its stamps with TEX0's high word 7, a height of 2^12, for which
+  `kh1_gsmem_tex_stamp` and `_ver` return 0, so its "same stamps and versions" check compares nothing - left as it is,
+  the new block asks 256 x 128 and 64 x 64 textures; and a reset keeps the stamp and version counters going while the
+  fills' uploads are stored on the first pass, kept on the second and copied from kept blocks from the third on, so
+  two passes come first and the stamps are taken relative to the first region's.) gsimage_test and gsfast_test pass
+  with all five on (their texsrc, kblazy, lzcopy and clutsrc cases run with the new defaults). tests/port_selftest.sh
+  does not link gsimage_test on main (`kh1_clocksmp` and `kh1_dma_cur_kind` are undefined there): run here with a
+  two-line stub, not fixed in this change.
+- The ARM build under qemu-arm in the Vita's order (`KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1
+  KH1_HOST_VU1=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2 KH1_HOST_GSQ_CHECK=250 KH1_HOST_GSWORKER=2`),
+  build/mc0's save, tt2_en.txt with `KH1_HOST_GOTO=3,0,0` (the title, the load, Traverse Town's First District from
+  frame 2,838) to frame 7,000, all five on against all five 0: **28 of 28 GS digests (state and memory) identical**,
+  and identical to the build before the change. The counts of that run: 3,606,724 CLUT loads by their blocks'
+  hashes, 3,504,683 found kept (97 %), 216 blocks hashed for them; 1,026,891 8-bit loads left their buffer copy
+  waiting, 573,417 copies made for a reader; 4,064,793 bound blocks took their hash from the memo (8,178,465 had
+  none: blocks nothing ever stored), 625,020 not stored under an upload from kept blocks, the memo never full;
+  706,208 kept blocks passed over by kbpages (0.5.31's run); blocks stored from a source 942 K -> 174 K (for uploads
+  from kept blocks 542,796 -> 736, for signatures 208,894 -> 10,098, for rectangle reads 180,320 -> 153,104).
+- The check modes on the same route (`KH1_HOST_CLUTHASH=2 KH1_HOST_SRCHASH=2 KH1_HOST_CLUTLAZY=2`): **0 of 3,504,683**
+  CLUT loads found by their hashes had other entries than the blocks give; **0 of 4,064,793** hashes taken from the
+  memo differed from the block decoded from its source and hashed; **0** reads of the CLUT buffer found it other than
+  the shadow written at every load; the 28 digests again identical.
+- Every texture a lookup hands the GPU compared with GS memory's own decode of the same TEX0 (`KH1_HOST_TEXCHECK=1`,
+  the same route; cluthash, cpblk, srchash and kbpages on, 0.5.31's code): **2,410,502 textures (1.70 G texels), 0
+  differ**, the 28 digests identical.
+- qemu's profile cannot size the change: the same frames gave 210 K to 370 K samples from run to run with the VM
+  shared by five sessions, and the route has no local copy at all (only di_start past frame 28,123 has, as the cpfast
+  section says). It names what moved (`clut_kept`, `kh1_palcache_get`, the stores from a source down; the bindings
+  up by the memo's lookup); the Vita runs below size it.
+- Picture hashes (the x86 gxmcheck binary, `KH1_HOST_GXM_HASH=1`): **not run** (its build and a Traverse Town run take
+  hours under qemu-i386 with the VM shared by five sessions). What stands in for it: the digests cover every byte of
+  GS memory and the register file; the textures and palettes the recorder is handed come from that state through the
+  texture and palette caches, whose new hit paths the three check modes compare entry by entry.
+
+**Vita A/B** (VPK 0.5.31: cluthash, cpblk, srchash in its first form and kbpages, no clutlazy; `hw_run.sh`, tt_vita,
+`frames=7000 renderer=native fps=1 wide=1`, on against `cluthash=0 cpblk=0 srchash=0 kbpages=0`, one run each, both to
+their `frames=` with 0 bad DMA sends; the windows of frames 2,910-7,000, ms a 2 s window; `gs worker ops:` named with
+the 0.5.31 ELF):
+
+| | off | on |
+|---|---|---|
+| pictures/s | 22.00 | 22.35 |
+| game thread / **GS worker** / GPU thread (the `threads:` line) | 1,308 / **1,027** / 1,363 | 1,322 / **901** / 1,380 |
+| the GS ops' run time; of it waiting for the GPU thread; **without the wait** | 1,428; 361; **1,067** | 1,393; 474; **918** |
+| the game waiting for the worker | 546 | 521 |
+| `w_gpu_frame` (of it the wait, the frame copies) | 433 (361, 84) | 566 (474, 88) |
+| `w_block` | 354 | 231 |
+| `w_ppp` | 144 | 147 |
+| `w_native_dir` | 114 | 104 |
+| `w_load_big` | 112 | 85 |
+| `w_load_gen` | 74 | 30 |
+| `w_block_ref` | 59 | 104 |
+| `w_qwords_ref` | 56 | 40 |
+| `w_bdraw` | 35 | 33 |
+| the rest (`w_qwords`, `w_path1`, `w_send`, `w_qwords_p2ref`, `w_kick`, `w_path1n`) | 48 | 53 |
+
+Inside the ops, off -> on: the local copies 103 -> 2 ms (all 33 a window by whole blocks); blocks stored from a
+source 12,358 (83 ms) -> 815 (7 ms), for uploads from kept blocks 9,457 -> 381 and for signatures 2,321 -> 93; the
+CLUT loads on pipes.c's side 91 -> 65 ms (10,529 of 10,768 loads found kept by their hashes; palettes looked up in the
+palette cache 4,548 -> 3,047, of which ~2,700 either way have no kept conversion to be found by);
+texture lookups 132 -> 117 ms (the block signatures 42 -> 25); 11,008 kept blocks a window passed over by kbpages.
+Against that, **the bindings went from 59 to 114 ms** (`w_block_ref` 59 -> 104): 0.5.31's memo was probed once a
+bound block, ~100,000 a window. 0.5.32 has it by binding (one lookup a bind, the hashes read in a row); that form is
+checked on the host and **not yet run on the Vita**.
+
+**What it shows.** The worker's thread does 126 ms a window less (1,027 -> 901) and its ops without the wait 149 ms
+less (1,067 -> 918). With the worker the picture rate does not move beyond a run's noise (22.0 -> 22.35): Traverse
+Town's limit there is the GPU thread, and what the worker saves it spends waiting for it (361 -> 474 ms). One thing
+moved onto that thread: blocks left waiting in their source at the frame copy are decoded by the copy's readers when
+read, 1,024 -> 2,676 a window (the frame copies' notes 1,188 -> 2,846); its busy time read 1,363 -> 1,380, inside a
+run's noise, to be watched in the 0.5.32 runs. For the inline path the stage-7 arithmetic asked ~170 ms a window off
+the ops to tie: 0.5.31 gives 149, and 0.5.32 should give the bindings' ~55 back and clutlazy's part on top. That is
+an estimate from one pair of runs on the worker, not a `gsworker=2` measurement.
+
+**Not measured, and why.** The Vita wedged at the first disc read twice during this session (13:16: another session's
+run stopped at `PlatCdRead lsn 68448, 26 sectors, frame 1` and timed out, then came back about 13:34; again from
+15:31, two runs in a row past their boot until timeout). The 0.5.31 pair above ran in the window between; this
+session's 0.5.32 queue never got the lock (it is not first come first served: one session's batch held it for five
+runs) and was taken out both times, so none of its runs touched the Vita. Still owed, each `hw_run.sh` with
+`renderer=native fps=1 wide=1`, off = `cluthash=0 clutlazy=0 cpblk=0 srchash=0 kbpages=0`, VPK 0.5.32 from build/VPK of
+this worktree:
+1. tt_vita `frames=7000` off, then on: the table above again (the bindings' ms in the `texsrc=` line should be back
+   near 59, `w_block_ref` with it).
+2. The same two with `gsworker=2`: the inline path's pictures/s against the worker's ~22, which is the number this
+   work is for.
+3. `distart=1 frames=12000` on and off: cpblk's copies are 55 a window there (150 ms in the 0.5.0 log).
+`gsworker` stays 1 by default; nothing here measures a reason to change it yet.
+
 ### Stage 1 again: fewer, bigger draws (2026-11-12, `feat/stage1-batch`, VPK 0.4.10, config.txt `xjoin=`, `drawstat=`, host `KH1_HOST_XJOIN`, `KH1_HOST_DRAWSTAT`)
 
 **Why.** The user's 0.4.0 Vita run in Destiny Islands (`build/hw/user-run-0.4.0/kh1.log`, the window ending at frame
@@ -3201,6 +3382,86 @@ default, and against round 2's `neon=0x4f` for the compares; the per-unit -O3 ne
   qemu samples; what remains of the game thread's ~26 ms a picture is spread over the motion, collision and object
   code, and the vu0r builders' ops (another stage's).
 
+#### Stage 9, round 4 (0.5.50 / 0.5.52, 2026-11-13): the Vita's own function profile; the overrides' A/B there; no new override
+
+Rounds 1-3 ranked functions under qemu, which overweights float code, and round 3's Vita A/B was never run. This
+round measures on the A9 itself.
+
+**The profiler (fnprof, opt-in twice).** A VPK built with `KH1_FNPROF=1 make vpk` compiles the game's files,
+host/ovr and the port files the game calls into with `-finstrument-functions` (tools/vita/build.py; the inline
+helper headers are excluded, which cut the hook sites from 37,089 to 8,866). The hooks (host/vita/fnprof.c) keep two
+words: the function just entered, or the address a call returned to, and the call site. With config.txt `fnprof=1`
+(`fnprofstart=` / `fnprofend=` bound the frames) a thread on the system core reads them every 440-503 µs, counts the
+pair only when the game thread's status is RUNNING, and prints `kh1-fnprof: s FN SITE COUNT` lines at `frames: stop`.
+`tools/vita/fnprof.py RUN/kh1.log --elf <that build's unstripped kh1.elf> --units` names and ranks them; the Vita
+loads the eboot at another address each run, so the script takes the slide from the profiler's own init line. A
+regular build has no hooks and never starts the thread. The hooks cost: Traverse Town's game code 839-861 → 923 ms a
+window, 22.2 → 20.7 pictures/s; call-heavy small functions are weighted up, so the table is a ranking, not ms. Time
+in callees that are not instrumented (libm, memcpy, vitaGL) counts for the instrumented caller.
+
+**Routes** (`renderer=native fps=1 wide=1`): TT = tests/host/pads/tt_vita.txt, `frames=7000`, frames 3,000-7,000;
+TT2 = tt2_vita.txt, `frames=6800 goto=3,1,0` (the Second District, fought as fight_en.txt does), frames 4,200-6,600.
+summon_fight_vita.txt never reaches its fight room on the Vita (last room change world 8 room 2 at 3,858), and
+fight_en.txt with the first profiling build stopped logging near frame 7,600; neither was used.
+
+**Ranked, share of the samples taken while the game thread ran** (0.5.52; TT 91,639 samples, TT2 42,937):
+
+| function (file) | TT | TT2 | what it is | NEON |
+| --- | --- | --- | --- | --- |
+| dma_walk and the rest of host/null/dmawalk.c | 15.8 % | 34.7 % | the DMA walks | port code, other work |
+| func_001b3870 / func_001b8198 + host/port/vu0r* | 10.3 % | 4.8 % | the native VU0 builders | already (vu0r_v4.h) |
+| func_001636d0 + its helpers in host/ovr/skel.c, func_00267e90, func_002675a8 | 9.1 % | 3.2 % | the IK / bone pass | helpers already (bits 1, 2, 9); the pass left, see below |
+| nd_out, kh1_vu1_bdraw (host/port/vu1_draw.h) | 6.5 % | 5.9 % | VU1 draws issued in the walk | port code |
+| kh1_host_vblank | 6.2 % | 1.4 % | the vblank hook (its waits) | not math |
+| clip8 + host/ovr/clip.c | 4.7 % | 5.6 % | the map grid's clip | already (bit 4) |
+| func_00180ab8 / func_00180b40 (src/ppp/pppsys.c) | 3.7 % | 5.8 % | GS image loads of the effects | not math |
+| PlatCdRead | 3.6 % | 0.2 % | disc reads | not math |
+| func_0015fd20 (host/ovr/draw.c) | 3.4 % | 3.3 % | the models' packet copy | already (bit 8) |
+| func_00164768 + func_001655e0 (motion) | 3.3 % | 1.1 % | keyframe curves | left, see below |
+| kh1_natgrid_replay + natgrid.c | 2.6 % | 4.2 % | the native grid | port code |
+| aabb, overlap, func_00116368 (host/ovr/coll.c) | 2.4 % | under 0.5 % | collision boxes | already (bits 3, 7) |
+| PlatGsExecStoreImage, func_0010c4b0 (fldtext) | 3.3 % | 2.0 % | GS image store, font upload | not math |
+| host/port/libvu0.c + src/hand/vu0.c (every scalar VU0 helper) | 5.3 % | 3.0 % | 30-odd small helpers, none above 0.7 % | left, see below |
+| func_00107548 / func_00107120 (src/gfx/grideff.c) | 0.2 % | 2.5 % | grid effects | left: under 1.2 % each |
+
+**No new conversion.** On the A9, as under qemu after round 3, the game's own math is spread thin and its hot loops
+are the forms rounds 1-3 already made. What is left above 1 %:
+- func_001636d0 (3.1 % in TT, 1.1 % in TT2): per-bone branching (which constraint, which axis) around calls that are
+  already NEON forms; its own body has no loop over lanes to vectorise.
+- func_00164768 (2.3 % / 0.7 %): one Hermite value a call, with divides. ARMv7 NEON has no IEEE divide (`vrecpe` is an
+  estimate, not bit-exact), so only the VFP scalar form matches, and that is what it runs now.
+- The scalar VU0 helpers: 3-multiply bodies called from hundreds of sites; no single one reaches 0.7 %, and
+  `vu0inl=` already inlines the builders' share of them.
+The larger rows are the port's own code (walks, builders, VU1 draws, the native grid) and GS traffic, which belong
+to the walk / GS / renderer work, not to this stage.
+
+**The existing overrides on the Vita, same VPK (0.5.50 = main 9961219b), `neon=0` against the default** (2 s windows
+averaged; "game code" is the split line's rest):
+
+| route | `neon=` | pictures/s | game thread ms | game code ms | walks ms | GPU thread ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| TT | default | 22.34 | 1,291 | 839 | 518 | 1,352 |
+| TT | default (main's 0.5.0 VPK) | 22.16 | 1,304 | 861 | 506 | - |
+| TT | 0 | 21.67 | 1,343 | 928 | 481 | 1,331 |
+| TT | 0 (second run) | 21.64 | 1,338 | 906 | 498 | 1,328 |
+| TT2 | default | 24.22 | 1,320 | 625 | 876 | 1,830 |
+| TT2 | 0 | 24.12 | 1,365 | 678 | 887 | 1,822 |
+
+- TT: the overrides save 45-67 ms of game code a window (7-10 %) and 47-52 ms of the game thread; +0.5-0.7
+  pictures/s (2-3 %).
+- TT2: 53 ms of game code (8 %), 45 ms of the game thread; pictures/s within noise (+0.1), the room is bound by the
+  GPU thread (1.8 s of each 2 s) and the walks.
+- **Measured on the Vita**: both profiles, the six A/B runs above. **Not measured**: a second default run on 0.5.50
+  in TT and the whole second pair in TT2 (the Vita hung at launch on the seventh run, log at `log open`; TT2's
+  figures are one run a side); the builders' ms with `vu0rtime=1`; any per-bit split of `neon=`; a route with a
+  boss or summon fight. No host exactness run was needed: no form changed.
+
+**What stage 9 has left.** Nothing ranked: no function of the game's own math is above ~3 % of the game thread on the
+A9 without already being a NEON form, and the two that are near it cannot be made bit-exact or have nothing to
+vectorise. The game thread's remaining time is the walks (0.5-0.9 s a window) and the port's builders and draws.
+Worth doing only if a later profile shows it: a fight-heavy route (the IK pass and collision rise with the number of
+actors), and the repeat runs above. fnprof stays as the tool for that.
+
 ### The GPU thread's recording, split (2026-11-03)
 
 Fights in the Dive (dive_en.txt, frames 18k-23k) run ~22-23 pictures/s on the Vita with the GPU frame's thread the
@@ -3293,6 +3554,50 @@ against 4.49 us a block) and was dropped. The rest (~4 us a block: the snapshot'
 pend_list walk over pend_own / pend_mask / pend_24) needs a sampled split on the Vita before the next change; skipping
 blocks whose words and pixels are unchanged needs to know which pixels the target's scenes drew (the slot capture is
 drawn twice every fight frame).
+
+#### The Vita kept awake (0.5.70, 2026-11-14): power ticks, `awake=`
+
+**What was seen.** On 2026-11-13 the scripted hardware runs (`tools/vita/hw_run.sh`, a pad script, nobody at the console)
+kept stalling after one to two hours back to back: the log stopped at a disc read that never returned (`PlatCdRead lsn
+68448` at frame 1, others at frames 1-4 or mid-run, one at `log open`), the run timed out and the FTP link was gone.
+They were written up as the Vita "wedged" or "hung at launch". They were not: the console had gone into power saving
+(Shay, 2026-11-14) and had to be woken by hand each time.
+
+**Why.** The idle timers (screen dimming, screen off, auto-suspend) are reset by button presses and by the application
+saying it is in use, `sceKernelPowerTick`. A pad script presses nothing, and the port never made the call: no
+`sceKernelPowerTick` / `sceKernelPowerLock` in host/, in vita-port-kit, or in vitaGL (`third_party/vitaGL/source` has
+no power call at all, so nothing is doubled). The same would have hit a player in a long cutscene or movie. A suspend
+during a `sceIoRead` is what a "read that never returns" looks like from the log; the Wi-Fi goes down with the console,
+which is the FTP link dropping.
+
+**The fix** (host/vita/main.c, `awake_start`): a thread of its own, `kh1_awake`, calls `sceKernelPowerTick` once a second.
+- Not in the vblank handler: the game thread stops there for seconds in a load or a stalled read. Not in the watchdog:
+  it writes the log, so it can block on the card. The tick thread only sleeps in a timer; ~1 us of work a second.
+- It starts right after config.txt is read, before the shader cache and the first disc reads.
+- `awake=1` (the default): `SCE_KERNEL_POWER_TICK_DEFAULT`, every idle timer cancelled: no dimming, no screen-off, no
+  auto-suspend. `awake=2`: `SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND` only, the screen may dim and go off while the
+  game runs on (meant for unattended batches; not tried on the hardware). `awake=0`: no ticks, as before.
+- While the mod menu is open the ticks stop, so a console left paused there still sleeps. The power button and the
+  system's own menus suspend it as always.
+- Log: at start `kh1-vita: awake=1: auto-suspend, screen dimming and screen-off ticked off once a second (first tick
+  00000000)` (the first tick's return value; non-zero is a refusal), and every 5 minutes `kh1-vita: awake=1: N power
+  ticks, M refused`.
+
+**What was not changed.** `scePowerSetConfigurationMode` is not called by the port or the kit, so the console stays in
+its default mode, which leaves the wireless on (the modes that trade the WLAN for GPU clock are the ones to avoid; the
+kit sets the clocks directly, `vpk_clocks_set`). `scePowerSetUsingWireless` is not needed for the same reason. Nothing
+found says the Wi-Fi drops on its own with the console awake, so the FTP drops are taken to be the suspend; if the link
+still drops with `awake=1` and the log's tick count still rising, that is a separate fault (then look at the Vita's
+Settings > Power Save Settings > "Use Wi-Fi in Power Save Mode" and at vitacompanion).
+
+**State.** Builds as a VPK (0.5.70); Vita3K takes the call (it has no idle timers to cancel). Not yet run on the
+hardware. The test, with nobody touching the console and the Vita's own auto-standby left at its usual setting:
+1. Install 0.5.70; no config change (`awake=1` is the default).
+2. Either leave the title screen idle, or start a long scripted run (e.g. `tt_vita.txt` with a large `frames=`), for
+   30+ minutes; ideally several runs back to back for the one to two hours it took before.
+3. Pass: the screen never dims, the console never suspends, kh1.log's `watchdog` lines go on to the end, and the
+   `awake=1: N power ticks, 0 refused` lines appear every 5 minutes with N ~300 higher each time.
+4. Control, if wanted: `awake=0` in config.txt should dim and suspend the console at the system's usual times.
 
 ## Beyond speed: the rest of the game native (added 2026-11-02)
 
@@ -4617,6 +4922,1031 @@ every session; it is still to run. Pictures were compared on the host only.
 - The VU1 part: a kept chain already runs no VU1; the per-packet path's set-up run (P10) is a B program kind of its
   own and was left.
 - The one chain a frame with an uncacheable packet (32 chains a window "a run not a hit").
+
+### The GPU thread's submit in Traverse Town (2026-11-13, `feat/gpu-submit-cost`, VPK 0.5.21-0.5.23, config.txt `subtime=`, `pendskip=`, `pendlazy=`)
+
+The submit to vitaGL is the largest single item on the GPU thread in Traverse Town. This section breaks it down on
+the Vita, removes the one part that was plainly avoidable, and records what was tried and did not earn its place.
+Route: `tests/host/pads/tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`, figures per 2 s window averaged
+over game frames 3,000-7,000. Run files and scripts: the worktree's build/gs/ (out of Git).
+
+**The breakdown** (`subtime=1`, opt-in: a timer read at each step of `kh1_vita_gxm_frame`; 0.5.21, the old path,
+21.6 pictures/s; threads: game 1,305 ms, GS worker 996, GPU 1,402):
+
+| Part of the submit (1,154 ms a window) | ms | calls |
+|---|---|---|
+| Waiting for the GPU at the frame's start | 302 | 43 |
+| Draws: matrices 42, native GL draw 55, uniforms 25, a scene's first draw 24, checks 16, pipeline state 16, ring draw 14, attributes 12, texture bind 9, program 8 | 221 | 8,517 |
+| Uploads into targets, frame-start flush (the writes are in it) | 139 | 43 |
+| CLUT readbacks: walking the pending list | 93 | 565 (35 really read, 4 ms) |
+| Target upload ops: the block lists (`pend_add`) | 88 | 3,931 |
+| Scene begin: uploads into the scene's targets | 61 | 272 |
+| Texture ops: bind and palette | 40 | 5,164 |
+| Scene end (flush) | 35 | 272 |
+| The call list | 44 | |
+| Vertex copy | 33 | 43 |
+| Other (programs op, begin's binds, small ops) | ~40 | |
+
+- **About a quarter of the submit is waiting for the GPU, not CPU work** (302 of 1,154 ms), and it comes in
+  stretches: some windows have 1,300 ms of waits and ~400 ms of CPU, others no waits and 800-1,000 ms of CPU. No
+  change here touches the waits; they were 302 ms off and 297 ms on.
+- The rest is not dominated by the draws (221 ms for 8,500 draws, 26 us each, already deduplicated: uniforms
+  "kept" outnumber "set" by far). **About 380 ms is the bookkeeping and writing of texture uploads that land in
+  render targets**: the shadow code streams textures into the pages of its capture target (0x3600) and of the
+  shadow buffer (0x3A00) several times a frame, ~56,000 64-word blocks a window (187 ms of the above is the block
+  writes themselves).
+- vitaGL itself is the "native GL draw" / "ring draw" / "first draw" rows (~95 ms) and the scene end's flush
+  (35 ms). Nothing there stood out enough for a fork change; none was made.
+
+**Removed: `pendskip`** (default 1; 0 = as before). A CLUT readback or the bind of a target as a texture asked for
+one target's pending uploads and walked the whole pending list (~1,300 blocks, most of them another target's) even
+when that target had nothing pending. Now it returns at once: ~780 such calls a window, the readback op 98 -> 5 ms.
+It writes nothing differently (the walk it skips found nothing to write).
+
+**Tried, opt-in: `pendlazy=1`** (default 0; 2 = with its check). No flush of every pending block at the frame's
+start; a block is written when its target is next drawn into, sampled or read. It moves the frame-start flush
+(139 ms) into the first scene begin that needs it (begin 62 -> 165 ms) and writes fewer blocks (56 K -> 39 K a
+window, a block pended twice before its first use is written once): about 36 ms a window net. Its check (hashing
+the blocks held over a whole frame) compared 2,100 blocks on the route in three moments; in one (near frame 5,700)
+**756 blocks' words had changed with no new upload**, so the lazy write puts other words into the target than the
+frame-start flush did. Not proved the same picture, so it stays off.
+
+**Tried and removed** (in 0.5.22, not in the tree): `pendsame` (a whole block a target still holds is not written
+again) and `pendclr` (pending blocks dropped at a scene that clears its target) each forgot **0 blocks** in the
+7,000 frames: the capture scene's sprite covers the whole target in this room, and no cleared scene had uploads
+pending.
+
+**Vita A/B, Traverse Town** (0.5.22, each twice, alternating; "on" = `pendskip=1 pendlazy=1`, "off" = both 0;
+pendsame / pendclr on in "on" but with no effect, see above):
+
+| | pictures/s | GPU thread ms | submit ms | of it waits | game ms | GS worker ms |
+|---|---|---|---|---|---|---|
+| off | 21.9, 21.9 | 1,364, 1,364 | 1,077, 1,077 | 302, 301 | 1,313, 1,316 | 1,009, 1,012 |
+| on | 22.5, 22.5 | 1,296, 1,295 | 962, 953 | 298, 296 | 1,343, 1,337 | 1,032, 1,035 |
+
++0.6 pictures/s (+2.7%), GPU thread -69 ms (-5%), submit -119 ms (-11%).
+The tree's default is `pendskip=1 pendlazy=0`; from the ops above `pendskip` alone is about -93 ms of the submit and
+`pendlazy` about -36 ms. **VPK 0.5.23 (the tree's code and defaults) was built but not run**: the Vita stalled at
+its first disc read before its turn, so the default configuration has no A/B of its own yet.
+
+**Destiny Islands** (`distart=1 frames=12000`, frames 6,000 on): incomplete. The 0.5.22 "on" run froze at frame
+8,305 (every thread normal in its last window; the next run then stuck at the first disc read, frame 3, so it reads
+as the Vita's stall, not proved) and the "off" run never started. Over frames 6,000-8,305: "on" 30.0 pictures/s,
+GPU thread 1,333 ms, submit 796 ms (58 waiting); main's 0.5.0 over the same frames (another VPK, the old path):
+30.0 pictures/s, GPU thread 1,347 ms, submit 1,418 ms (605 waiting). No regression seen in that stretch; the
+same-VPK on / off pair is still owed.
+
+**Not measured / not done.**
+- The host picture checks (`tools/vita/gxmcheck.sh`) cover host/vita/gxm.c, not this backend (vitagl.c), and were
+  not run. `pendskip` is argued, not checked by pictures: it only skips a walk that finds nothing.
+- The draw path was left alone: no single step is large, and merging draws or caching buffers belongs to stage 1.
+- Left for later: the block lists of the target uploads (88 ms: `pend_add` computes each upload's blocks again,
+  ~22 us each, for uploads that repeat every frame) and the 187 ms of block writes themselves (the game uploads the
+  same textures into the capture target's pages every frame; a content hash per upload could skip most).
+- **The Traverse Town frame is as much GPU-bound as CPU-bound on this thread**: with ~300 ms of every 2 s spent
+  waiting at the frame's start, cutting CPU work in the submit pays back only partly in pictures/s.
+
+### The game thread's port work in Traverse Town (2026-11-14, `feat/game-thread-work`, VPK 0.6.40, config.txt `pppref=`, `ldback=`, `qwake=`; host `KH1_HOST_PPPREF`, `KH1_HOST_LDBACK`, `KH1_HOST_QWAKE`)
+
+"Traverse Town's waits" left the First District with the GPU thread as the limit (33.9 ms a picture) and the game
+thread 1.6 ms behind it (35.2 ms running + 4.5 preempted of each 41.3), so a cut on the GPU thread shows only with one
+on the game thread. Stage 9's round 4 said the game's own math is NEON already and spread thin, and that the large
+rows of the Vita's profile are port code. This section ranks that port code without the map's grid (ggdrn's), names
+what each row is, and removes what could be removed without touching another session's area. **Nothing here was run
+on a Vita** (the console drops into power saving during scripted runs for now): the counts are the host's and
+0.5.0's log, the milliseconds are estimates with their basis, and the Vita runs that would confirm them are listed at
+the end.
+
+**Ranked: the game thread's port rows in the First District** (0.5.0, `build/hw/main-0.5.0-tt/kh1.log`, frames
+4,450-5,700: 14 windows of 2,002 ms, 44.2 pictures each; the `split:`, `walk by kind`, `walk senders`, `ldgen`,
+`large uploads`, `pppnative` and `vu0r` lines. The senders' addresses are named with that build's ELF, the log's
+address less 0x1B000. "Profile" is round 4's function profile, 0.5.52, the share of the samples taken while the game
+thread ran over the whole route: a ranking, not ms):
+
+| row | ms a window | a picture | what it is | whose |
+| --- | --- | --- | --- | --- |
+| the split's "rest": the game's code and the port code it calls | 1,148 | 26.0 | the rows marked (in the rest) below are inside it | |
+| the DMA walks | 540 | 12.2 | | |
+| waiting for the GS worker | 312 | 7.1 | the lens flares' depth store | gone with `zstore=1` (#76) |
+| **walk: the map's grid, P0 + P3** | 129 + 133 | 5.9 | 44 + 44 sends | the map (ggdrn): left alone |
+| **walk: renderer B's sends** | 14 + 24 + 132 | 3.8 | header, program and mesh chains, 1,008 each; 99 of the mesh's 132 ms is the VU1 hand-over | #78 (natonekey / natonetpl); the objects' sessions |
+| walk: other VIF1, the frame's packet pool (func_00106b98, dmapool.c) | 40 | 0.9 | 207 sends, 4.9 MiB, 3.5 MiB of it DIRECT pixels (by reference: p2ref); 18 ms of it VU1 | renderer A's objects |
+| walk: other VIF1, the shadows (func_001274c8 / func_00127500, shadow.c) | 17 | 0.4 | 203 sends, 7 ms of it VU1 (P10) | |
+| walk: GIF, renderer B's texture uploads (func_0015ff78, mdlgs) | 23 | 0.5 | 951 sends, 26.0 MiB, by reference (gifref) | the objects' textures session |
+| walk: GIF, the GS packets (func_00237018, gspkt) | 9 | 0.2 | 572 sends, 0.6 MiB | |
+| walk: GIF, the shadows' | 5.5 | 0.1 | 291 sends | |
+| walk: GIF, the rest (pool, model set-up, gauge, fades, texture animation) | 6 | 0.1 | 558 sends | |
+| **(in the rest) the small image loads, kept on the game thread (ldgen)** | 61 | 1.4 | 2,151 loads (49 a picture; the effects' textures and CLUTs, pppsys func_00180ab8 / func_00180b40), 10.5 MiB, every one unchanged: 1,793 taken by their sample, 358 compared whole with the copy | **here** |
+| **(in the rest) the large uploads** | 28 | 0.6 | 44 (one a picture: 256 KiB, the text's page, fldtext func_0010c4b0), all unchanged: 31.7 by a sample, 12.3 compared whole | **here** |
+| **(in the rest) the effects' sends taken into batches (pppnative)** | profile 2.9 % | | 9,959 sends in 100 batches, 6.9 MiB of GIF words: copied chain -> scratch -> batch -> the GS worker's ring (20.1 MiB of copies; 76 % of the 9.0 MiB the game thread copies into the ring). kh1_ppp_batch_chain 1.11 %, kh1_dma_ppp_submit 0.87 %, capture / eligible / owner / the send's entry 0.9 % | **here** |
+| (in the rest) the native effect builders | profile 10.1 % | | func_001b3870: 1,456 commands, 29,476 triangles (8.1 % with its clip and write helpers); func_001b8198: 5,153 calls, 5,275 sprites (2.0 %) | below |
+| (in the rest) the vblank hook | profile 6.2 % | | everything between the game's vblank handler returning and the hook returning: the frame op's put and its wait for the frame before last, the status strip, the menu's touch poll, the vblank wait's calls | below |
+| present | 21 | 0.5 | the worker's side with the GS queue | |
+| "the frame's commands" | 861 | | the GPU thread's submit, not the game thread | the submit sessions |
+
+The walk's non-map, non-renderer-B part is 100 ms a window (2.3 ms a picture) over seven senders, the largest 40:
+there is no row there worth a mechanism of its own, and the two with weight carry the objects' pixels, which the
+objects' textures session is taking out of the sends altogether. Per send the GIF walk costs 20 us (tags 9.6 ms, data
+22.7, end 2.6, publish 3.2, the line 3.1 a window for 2,458 sends).
+
+**What the builders' row is, and why it was left.** func_001b3870's 6.4 % under its wrapper's name is the native
+function itself: gcc's function instrumentation gives an inlined helper's exit the outer function's return address, so
+kh1_vu0rn_func_001b3870's time after each inlined n3_* helper is booked to the wrapper. Its inputs change every picture
+while the camera moves (the transform is in them), so a result kept from the frame before would only pay standing
+still, and the First District's stretch is walked. A memo by input hash is the candidate for a later round if a
+standing scene needs it; `vu0rtime=1` on the Vita gives the ms first (never run in Traverse Town: stage 9's run
+stopped at frame 1).
+
+**What the vblank hook's row is.** Not the hook's own work: kh1_counts_sample is off, the IOP frame is two short
+loops, the status strip draws only with no GPU picture. It is the wait in put_frame (the frame before last through
+the worker; 209 ms asleep a window in the save's room, 1,321 in the pause menu, 80 in the First District with zstore)
+seen by a sampler that counts a thread as running whenever it is not asleep: a waiting producer was woken after every
+op the consumer ran, polled 4,000 times and slept again. That is the third change below.
+
+**The changes** (each on by default; each switch's 0 is the code before):
+
+1. **`pppref=1`** (host `KH1_HOST_PPPREF`; host/port/ppp.c, ppp_batch.c, dmawalk.c): an effect send's GIF words are
+   copied once, not three times. ppp_batch.c's `direct` form walks the chain twice: once only measuring and checking
+   (every span readable, the tags' flow, the send's 4,096-qword limit, and the GIF stream ending at a packet's end,
+   counted across the DMA pieces as whole_gif counts it in one), then copying straight into the batch after the
+   accepted records. The accepts, rejects and flush points are the two-copy form's (tests/host/ppp_batch_test.c runs
+   both). The batch then goes to the GS worker as an op naming its words (`w_ppp_ref`: w_ppp's work on them), not
+   copied into the ring. For that the batch's memory is seven segments of 8,192 qwords used in turn (1 MiB with the
+   eighth below; 320 KiB before): the next batch goes on after the last in the same segment while a whole send still
+   fits, and a segment is taken again only once the queue has passed the last op that names it (new
+   `kh1_gsq_passed`, kh1_gsq_wait's test with no wait). That is six segments of sends later (a segment is left once less than a whole send fits, so
+   384-768 KiB: 2.5-5 pictures of the First District's 155 KiB each), while put_frame keeps the worker at most two
+   frames behind the game. When it has not
+   passed, nothing waits: the batch is built in the eighth segment and copied into the ring as before (counted:
+   `pppref=1: N batches (N KiB) handed over by reference, N copied into the ring`). `pppref=2` is the check mode:
+   each batch hashed when put and again by the worker. The switch is read once, when the batch's memory is made.
+2. **`ldback=64`** (host `KH1_HOST_LDBACK`; host/null/gsimage.c): the kept loads' whole compare backed off. Every load
+   in the table above is unchanged, and one in imgtrust's 8 was still compared whole with its kept copy, both sides
+   read cold. A kept load (small or large) whose turn of the whole compare finds it the same doubles its period: 8,
+   16, 32, 64 frames, at most `ldback`. A change found by any compare, a new copy or another source address puts it
+   back to 8. Everything else is as before: the sample on every load (the dense one for the small loads), every load
+   compared whole for 60 frames after a room change or a disc read, the GS stores' ranges, a source that changed in
+   place never trusted again, and the check modes (`ldgen=2` / `ldtrust=2` compare every load whole and count the
+   ones the sample took that differed). **What it gives up:** a change that the sample misses, in a source that has
+   been still for a while, is uploaded up to 64 frames later, not 8. No such miss has been counted in any check-mode
+   run so far (below). `ldback=0` (or any value under imgtrust's N) is the 8-frame period.
+   With it, two exact changes that have no switch: the small loads' dense sample asks for each stride's cache line
+   four strides ahead (the same words; the hash's chain kept the A9 from overlapping the misses), and the small
+   loads' timer reads the clock for one load in eight, not twice for every one (the `ldgen` line's ms are x8).
+3. **`qwake=1`** (host `KH1_HOST_QWAKE`; host/null/gsqueue.c `q_wake_producer`): a thread asleep in a queue's wait
+   for a position was signalled after every op the consumer ran, whatever position it waited for: a kernel signal on
+   the consumer's side, and on the waiter's a wake, 4,000 polls and a sleep again, until the op it wanted had run.
+   Now the consumer signals only once its tail has reached that position (`want`, which the waiter sets before its
+   sleep flag; the waiter still tests the tail after setting the flag and the consumer still reads the flag after
+   storing the tail, so the op that reaches the position is either seen by the waiter or sees it asleep). The
+   consumers are the GS worker (the game thread waiting in put_frame, a sync or for ring room), **the GPU thread's
+   recording** (the GS worker waiting for the frame before to be recorded: 682 ms of each 2 s in the First District
+   with zstore, 937 in the pause menu) and the walker. Counted for the log: `qwake=1: a waiting producer signalled N
+   times by the GS worker (N ops sent none), N by the GPU thread's recording (N), N by the walker (N)`.
+   This one is not the game thread's time: it found its way in from the vblank hook's row, and what it takes off is
+   the GPU thread's (the limit) and the worker's.
+
+**Counts of work removed** (a 2 s window of the First District, from 0.5.0's counts above; the host's own counts on
+its route are under "Checked"):
+
+| | before | after | removed |
+| --- | --- | --- | --- |
+| the effect sends' words copied on the game thread | 20.1 MiB (3 x 6.9) | 6.9 MiB | 13.4 MiB in 19,900 memcpy calls |
+| the game thread's bytes into the GS worker's ring | 9.0 MiB | 2.1 MiB | 6.9 MiB (76 %) |
+| small loads compared whole | 358 (1.75 MiB against 1.75) | ~45 once the periods are at 64 | ~313 compares, 3.1 MiB read |
+| large uploads compared whole | 12.3 (3.1 MiB against 3.1) | ~1.5 | ~10.8 compares, 5.4 MiB read |
+| clock reads for the small loads' timer | 4,302 | 538 | 3,764 |
+| signals to a waiting producer | one for every op run while it waits (bounded by the waiter's wake and 4,000 polls: of the ~15,000 recording ops the GPU thread runs during the worker's 682 ms, and the ~1,300 GS ops during the game's 80 ms) | one a wait: ~45 + ~45 | the Vita's `qwake` line counts them |
+
+**Estimated ms a picture, and the basis** (the game thread, 44-48 pictures a window):
+
+| change | basis | ms a window | ms a picture |
+| --- | --- | --- | --- |
+| pppref | the profile: kh1_dma_ppp_submit's 0.87 % is the ring's copy and goes; half of kh1_ppp_batch_chain's 1.11 % is the scratch's copy: 1.4 % of the game thread's ~1,300 ms. By bytes: 6.9 MiB at the 206 MB/s the Vita's `vertex copy` line measures for a copy into memory not in the cache (the ring is 8 MiB round) is 33 ms, and the scratch's (L1 to L1) a few more | 18-40 | 0.4-0.9 |
+| ldback | the large uploads' own timer: 28 ms for 12.3 whole compares and 31.7 samples of 256 KiB is ~2 ms a whole compare (bytesame's ~125 MB/s of cold memory, as session 147 measured): 10.8 fewer is 22 ms. The small loads at the same rate: 313 x 4.9 KiB is 12 ms. That is with every period at 64; the runs under "Checked" removed 43-62 % of the whole compares, not 87 %, on routes that change rooms, so the lower end is half of it | 17-34 | 0.4-0.8 |
+| the timer and the prefetch | not estimated: 3,764 clock reads at a call each; the prefetch only if the A9 overlaps the misses | 0-10 | 0-0.2 |
+| **the game thread, together** | | 35-80 | **0.8-1.8** of 35.2 running |
+| qwake (the GPU thread and the worker, not the game thread) | not measured anywhere: the cost of a cross-core semaphore signal on the Vita is not in any log. 4,500-15,000 signals a window at 5-10 us would be 20-150 ms of the GPU thread | ? | 0.5-3 of the GPU thread's 33.9, to be measured |
+
+So the First District's game thread goes from 35.2 to ~33.4-34.4 ms of work a picture: about the 1.6 ms it was behind
+the GPU thread. On its own that moves no picture (the GPU thread is the limit); with the GPU thread's sessions it is
+the game thread's share of the first step, and qwake is on their side of it. The rest of the game thread's 26 ms of
+"rest" a picture is the game's code and the builders, and the rest of its walk the map's and renderer B's.
+
+**Checked.**
+- Unit tests (the kh1-host-tc container, x86 -m32): ppp_batch_test (both forms), ppp_scope_test, ppp_ref_test (a
+  queue that reads late: 162,000 sends, every batch's words as put when read), ppp_render_test (by reference, 3,500
+  sends, the same picture), ldback_test (12 checks: the period's doubling, the reset on a change, on another source
+  and on a volatile source, the 60 quiet frames), gsqueue_test (4 modes x 3 queues, and `w` = qwake 0), gsimage_test
+  (66), gsmem, gsregs, dmawalk, zstore.
+- Host, tt2_en.txt with `KH1_HOST_GOTO=3,0,0` (the First District, fought), 5,600 frames, the Vita's queues
+  (`GSQ=1 GPUQ=1 RECQ=1 VITALIKE=1`), the defaults against `PPPREF=0 LDBACK=0 QWAKE=0`: the 112 GS digests (state and
+  memory, every 50 frames) are the same, and the 53 picture hashes of the GXM mock (display and 3D target, every 100
+  frames from 3,000) are the same, all 53 distinct. A third run with `PPPREF=2 LDGEN=2 LDTRUST=2`: the same 112
+  digests; 6,305 batches hashed when put and again by the worker, 0 changed; 0 loads taken that differed.
+- The host's counts over that run, off -> on: effect batches by reference 0 -> 6,305 (89.0 MiB), 0 copied into the
+  ring because every segment was still named; small loads compared whole 26,657 -> 15,182 of 124,173 unchanged
+  (-43 %); large uploads compared whole 1,421 -> 651 (-54 %); 12,245 turns backed off; signals to a waiting producer
+  10,265 -> 3,808 by the GS worker and 40,611 -> 5,498 by the recording (-86 %; 1,259,279 ops sent none).
+- Vita3K (0.6.40, tt2_vita.txt, `frames=5600 renderer=native fps=1 wide=1 goto=3,0,0`), the defaults, `pppref=0
+  ldback=0 qwake=0`, and `pppref=2 ldgen=2 ldtrust=2`: each reaches `5600 frames: stop` with 0 bad DMA sends. Check
+  mode: 5,397 batches compared, 0 changed; 0 loads taken that differed. Counts over the run, off -> on: 5,386 batches
+  (214 MiB) by reference, 0 copied; small loads compared whole 17,361 -> 6,666 of ~104,000 (-62 %); signals by the
+  recording 10,180 -> 2,561.
+- **Not checked:** the picture in Vita3K. `shot=4400,200,6` wrote no PPMs there (other sessions' notes have them
+  blank in Vita3K anyway), and I took no window captures: that the picture is unchanged rests on the host's hashes
+  and digests and on the check modes. No speed was read anywhere: nothing ran on a Vita, and the milliseconds above
+  are estimates from 0.5.0's log and profile.
+
+**The Vita runs that would confirm it** (0.6.40 in this worktree's build/VPK; `tt_vita.txt`, `frames=7000
+renderer=native fps=1 wide=1`, read per stretch as "Traverse Town's waits" does: the First District 4,450-5,700, the
+busier view 6,560-6,950):
+1. The defaults against `pppref=0 ldback=0 qwake=0`, alternated, two runs each: pictures/s by stretch; the `split:`
+   line's rest and walks; `threads:` (game, gs worker, gpu run clocks); the `ldgen` and `large uploads` lines' ms
+   (61 and 28 in 0.5.0); the walk split's "KiB into the GS worker's ring" (9.0 MiB -> ~2.1); the `pppref` line (every
+   batch by reference, 0 copied) and the `ldback` line.
+2. `qwake=0` alone against the defaults, with `waitprof=1`: the `qwake` line's signals and ops that sent none; the GPU
+   thread's and the GS worker's run clocks and the worker's "the rest"; the pause menu (5,745-6,095), where the
+   worker waits 937 ms a window for the GPU thread, is where it should show most.
+3. One run with `pppref=2 ldgen=2 ldtrust=2`: `0 changed before the worker read them`, `check: 0 taken that
+   differed` in every window.
+4. `pppref=0` alone and `ldback=0` alone, one run each, to split run 1's difference.
+5. A route whose large uploads do change (the title's New Game pages, the Dive: `dive_en.txt`, `frames=7600`) with
+   the defaults against `ldback=0`: the same pictures/s or better, `0 sources found changed in place` as before; and
+   a fight (`tt2_vita.txt`, `goto=3,1,0 frames=6800`) for the `pppref` line under more effect sends (copied batches
+   should stay 0; if they do not, more segments).
+
+### The GPU thread's submit, round 2: per pass, `pendlazy`'s finding, block lists kept, depth load / store (2026-11-14, `feat/gpu-submit-2`, VPK 0.6.21-0.6.24, config.txt `pendlazy=`, `pendmemo=`, `dls=`)
+
+Continues the section above. **No run on the Vita in this round** (its power saving stalls scripted runs): the times
+below are read from PR #81's Vita logs (0.5.21 / 0.5.22, the gpu-submit-cost worktree's build/gs/hw), the counts and
+checks are from Vita3K (whose milliseconds say nothing about the A9), and the Vita A/B this needs is listed at the end.
+Scratch: the worktree's build/gs2/ (out of Git): `run.sh` (one Vita3K run), `agg2.py` (per-window averages by frame
+range), `cmp.py` (two window captures compared).
+
+**The submit per pass on the Vita** (0.5.21 with `subtime=1` and the old path, `tt_vita.txt`; ms of a 2 s window; the
+First District walking is frames 4,450-5,700 at 21.9 pictures/s there, the busier view 6,560-6,950 at 15.1):
+
+| | First District | busier view |
+|---|---|---|
+| pictures a window | 43.9 | 30.2 |
+| the submit / of it waiting for the GPU | 997 / 25 | 1,076 / 2 |
+| 3D target: scenes, draws, ms from begin to end | 114, 9,617, 500 | 130, 11,682, 561 |
+| slot capture (0x3600): scenes, draws, ms | 100, 100, 105 | 121, 121, 90 |
+| off-screen buffer (0x3A00): scenes, draws, ms | 100, 659, 64 | 121, 860, 72 |
+| display: scenes, draws, ms | 44, 44, 19 | 30, 30, 12 |
+| outside any scene (call list, frame-start uploads, vertex copy, block lists) | 309 | 341 |
+
+A picture is 8 to 13 scenes: one display copy, the 3D target in 2.6 to 4.3 parts, and between those parts a shadow's
+two passes (the character into the off-screen buffer, 7 draws; one sprite from it into the slot capture), 2.3 to 4 a
+picture. The same windows by step:
+
+| step (ms a window; calls) | First District | busier view |
+|---|---|---|
+| **uploads into targets**: block lists | 92 (4,289) | 140 (5,900) |
+| frame-start flush | 122 | 108 |
+| a scene's begin: its targets' pending blocks written | 93 | 75 |
+| CLUT readback: the pending list walked (gone since `pendskip`) | 120 | 112 |
+| **draws**: matrices 52 / 73, uniforms 32 / 37, checks 20 / 26, pipeline state 20 / 21, attributes 15 / 19, texture bind 11 / 13, program 10 / 13 | 160 | 202 |
+| **inside vitaGL**: native draw (8.3 / 8.1 us each) | 71 (8,559) | 90 (11,045) |
+| ring draw | 14 (1,503) | 14 (1,246) |
+| a scene's first draw (sceGxmBeginScene in it, 88 / 78 us) | 32 (358) | 31 (401) |
+| scene end (glFlush: sceGxmEndScene, 130 / 123 us) | 47 (358) | 49 (401) |
+| framebuffer and depth binds, begin's state | 3 | 3 |
+| the call list (gxmrec.c) | 57 | 65 |
+| vertex copy (7.6 MiB a window at ~180 MB/s) | 39 | 42 |
+| texture ops 17 / 18, programs op 13 / 14, other ops 18 / 23 | 48 | 55 |
+| waiting for the GPU at the frame's start | 25 | 2 |
+
+- **Uploads into targets are 43 % / 40 % of the submit** (427 / 435 ms; 307 / 323 once `pendskip` took the readback
+  walk), more than every draw step together. What they are: the game streams each object's texture and CLUT through
+  the "slot" at 0x3600 just before the object's draws (98 uploads a picture in the First District, 195 in the busier
+  view), and the shadow code renders into the same pages (the slot capture, 256 x 192) and into 0x3A00. The texture
+  cache reads those textures from GS memory, not from the target; the port still owes the target's pixels every word
+  uploaded into its pages, in case something reads them as a target.
+- **vitaGL's own part is 164 / 184 ms (17 %)**: the draws at ~8 us each (already through the fork's packed draw and
+  named uniform rows) and ~210 us of scene begin + end a scene. Nothing in a draw stands out; the scenes are the
+  lever there, and their number is the game's (the shadows share one capture target, so their passes cannot be
+  hoisted out of the 3D target's without giving each shadow its own copy of the slot: a recorder change, not made).
+- Each pass's GL work in counts (Vita3K, 0.6.22 defaults, the First District reached by `goto=3,0,0` with the party
+  of three; a picture): 3D 3.1 scenes, 163 draws, 42 program switches, 42 pipeline sets, 6 cull sets, 103 texture
+  ops (10 set modes), 25 uniforms set against 1,150 kept, 102 matrix sets, 143 draws that make vitaGL upload
+  uniforms, 16 CLUT readbacks (1 really read), 59 uploads into targets inside the scenes; off-screen 3.1 scenes,
+  45 draws, 2.1 flushes inside a scene (a draw that samples the scene's own target ends it); slot capture 3.1
+  scenes of one 6-vertex draw each; display 1 scene, 1 draw. No texture is converted, no buffer is uploaded per
+  draw (vertices are one copy a frame, indices and cached runs stay in GPU memory).
+- `subtime=1` now also prints those lines itself: a `pass` line per target kind with its counts and its steps'
+  time, so the next Vita run gives this table per pass directly.
+
+**`pendlazy`: what the check caught, and the default.** PR #81's check hashed every block held over a frame start
+and counted a block whose words changed with no upload in the frame before: 756 blocks near frame 5,700. That
+moment is the pause menu opening: the last field frame leaves the slot's stream pending (nothing draws into the
+capture any more), and the menu's first frame loads its shrunk field (`target_upload 256 x 192 at (0, 0)` into the
+slot capture, `fdump` at 5,707) over the same pages. The frame copy the check hashes is taken at the end of that
+frame, so it already holds the menu's words while the upload that brought them is still ahead in the frame's list:
+"changed with no new upload" was true at the frame's start and false a few calls later, when that upload pends
+every one of those blocks again. The frame-start flush writes them from the same copy, so both paths end with the
+same words in the target. **The lazy write was not wrong; the check's condition was.** It now tests what matters:
+a held block whose words change is *suspect*; an upload that covers it whole clears that; a suspect block that is
+written is compared, pixel by pixel under its mask, with the words it had at the frame start where the frame-start
+flush would have written it (kept in check mode only, 4 MiB). Vita3K, `pendlazy=2` over the 7,000 frames (the First
+District, the menu at 5,700, twice: 0.6.21 and 0.6.22): 1,272 held blocks compared, 543 changed (all at frame
+5,710, the menu), **0 written before an upload covered them again, 0 pixels**. `pendlazy=1` is the default
+(`pendlazy=0`: the frame-start flush). What it removes (Vita3K, a picture in the First District): 1,157 -> 897
+blocks written (-22 %); on the Vita PR #81 measured it at about -36 ms of the submit a window.
+
+**New: `pendmemo`** (default 1; 0 = as before; 2 = with its check). An upload's block list (which GS blocks its
+rectangle touches, which lie in the target, the mask of a partly covered block) is a pure function of the upload's
+BITBLTBUF destination, rectangle and target; it was worked out again for every upload, ~21-24 us each on the Vita
+(the 92 / 140 ms row above). Now a list is kept per upload (1,024 entries, by hash) and replayed in the order it was
+made, so the pending list and masks come out the same. Vita3K, a picture in the First District: 140 lists worked
+out -> 2 (98.6 % taken from a kept list). `pendmemo=2` works each list out as well: **326,534 kept lists compared
+over the route, 0 differed.**
+
+**New: `dls`** (default 1 once the fork has it; 0 = as before). vitaGL's `STORE_DEPTH_STENCIL` build forces a depth
+and stencil load *and* store on every scene; the GXM backend chose both per scene from the recorder (gxm.c), and
+that was lost in the move to vitaGL. The fork gets `vglSharedDepthLoadStoreKH1(group, load, store)` (branch
+`kh1-depth-loadstore`, one commit; a scene continued after a glFlush always loads), and the backend asks: a scene
+on the spare buffer (no depth, or depth it neither loads nor stores) loads and stores nothing; a scene on a GS
+depth buffer whose depth the recorder says no later pass reads stores nothing; a scene that stores still loads
+(the recorder's DONT_CARE also covers a pass that writes depth without testing it, whose store would then put the
+background over the rest of the buffer). A scene that may be ended early and continued (a CLUT readback, its own
+target sampled, a target sampled that has uploads from inside the scene, DATE's set-up) keeps its store. Vita3K, a
+picture in the First District: **4.1 of 10.3 scenes with no depth load and no store** (the display copy at full
+size, and every slot capture); `dls_broken` (a scene begun with no store that was flushed before its end all the
+same) 0 over the route. This is GPU time (two passes over the depth buffer's tiles a scene), not GPU-thread time;
+it can only show in the stretches the GPU limits (the pause menu, the frame-start waits). **The port compiles
+without the function too** (`VGL_KH1_DEPTH_LOADSTORE` in vitaGL.h): with the vitaGL pinned today `dls` does nothing
+and says so in its log line, so this PR does not move the submodule.
+
+**Looked at and left.**
+- *The block writes themselves* (#81's "187 ms": 3.3 us a block into GPU memory). They would be dead if the slot
+  capture's draw covered its target, and it does not: `fdump` now prints a capture's draw in full, and it is one
+  sprite over 128 x 128 (or 196 x 162) of the 256 x 192 target, scissored to that, with FBMSK 0x00000001 (the
+  shader keeps bit 0 of the target's red). So the words under it are formally read (one bit) and those around it
+  stay in the target for the 3D pass that samples it. Dropping them would need the sampled rectangle of every draw
+  that reads the capture; not proved, not done.
+- *Draws that could merge, redundant state.* Uniforms are already 98 % "kept", attributes 88 %; a program switch,
+  a pipeline set and 2.5 texture ops per 4 draws is what the recorder hands over (stage 1's and the recording
+  session's ground). No step inside a draw is over 7 % of the submit.
+- *Buffers kept across frames.* The vertex ring is the only per-frame copy (39-42 ms); cached runs and indices are
+  already in GPU memory.
+
+**Evidence, and what it does not cover.**
+- Checks inside the backend, run in Vita3K over the route: `pendlazy=2` 0 pixels, `pendmemo=2` 0 of 326,534 lists,
+  `dls` 0 scenes broken; `7000 frames: stop`, 0 skipped draws, in every run but one (below).
+- Pictures: Vita3K window captures taken inside `hold=4600,5200,5760,6400,6900`, defaults against
+  `pendlazy=0 pendmemo=0 dls=0`, compared pixel by pixel (the fps counter left out). The room jump's load ends on
+  a different frame from run to run (2,836 to 2,844), and the party then stands elsewhere, so only runs whose jump
+  landed on the same frame compare: two default runs and two off runs did (2,836 / 2,837). **First District: 0
+  pixels differ at 5,200, 6,400 and 6,900 (the field, with its shadow passes) and at 5,760 (the pause menu)**;
+  at 4,600 the runs differ in blinking faces (Donald's eyes, the HUD portraits: 7,512 pixels), as the two off runs
+  differ from each other there (1,048). **The save's own room (no `goto`; End of the World, a fight, no shadow
+  passes, 30 K upload blocks a window that the defaults never write): 0 pixels differ at all five holds.**
+- The host picture checks (`tools/vita/gxmcheck.sh`) compile gxm.c, not this backend, and were not run: none of
+  these three changes exists there.
+- One of the ten runs with the changes on ended at frame 2,754 (the room jump's loading screen) in a Vita3K trap:
+  its console's last lines are its own page-tracking handler (`handle_access_violation: Unhandled write protected
+  region was valid`, the class vita-build.md describes). The same configuration ran through in the four runs after
+  it, and none of the five off runs trapped; with one event that does not separate the two, so it is recorded, not
+  explained.
+
+**The Vita runs this needs** (VPK 0.6.24 is this branch with the fork's commit in; 0.6.23 is the tree as merged,
+`dls` inactive; each pair alternating, twice):
+1. Traverse Town, `tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`: defaults against
+   `pendlazy=0 pendmemo=0 dls=0`. Read the GPU thread's ms and pictures/s in the First District (4,450-5,700) and
+   the busier view (6,560-6,950), where that thread is the limit.
+2. The same route once with `subtime=1` each way, for the `pass` lines (the per-pass table, measured).
+3. One switch at a time against the defaults: `pendmemo=0`, `pendlazy=0`, `dls=0` (the last also in the pause
+   menu, 5,745-6,095, which the GPU limits).
+4. `pendlazy=2 pendmemo=2` once on the Vita's own route (its save's room and walk are not Vita3K's).
+5. Destiny Islands, `distart=1 frames=12000`, frames 6,000 on: defaults against `pendskip=0 pendlazy=0 pendmemo=0
+   dls=0` (the pair PR #81 still owes; its "on" run froze at 8,305 in what read as the Vita's stall).
+6. `dls` by eye where depth and DATE matter most: the Dive (`dive_en.txt` / its Vita twin) and a fight.
+
+### Object textures from the model's file (2026-11-14, `feat/obj-textures`, VPK 0.6.30, config.txt `objtex=`, host `KH1_HOST_OBJTEX`)
+
+**The question.** The GS worker validates, looks up and uploads the textures of everything drawn, every frame. The
+split agreed with ggdrn: the map's textures come from the map's files (his side: the native map, natgrid, the map
+pages); the objects' (renderer B's models: characters, enemies, props, P10-P20 with P13 the common one) and their
+palettes are this section's. It says how a model's file holds them, takes them from there, and measures how the
+worker's texture work divides between the two. It cuts GS-worker time, which is not what limits Traverse Town today
+("Traverse Town's waits": the GPU thread, then the GPU); what it buys is in "What it unlocks" below.
+
+**How a model holds its textures** (decomp/docs/structs.md "Renderer B model", mdldraw.nostrict.c `func_00161a08`,
+mdlgs.nostrict.c `func_0015f488` / `func_0015f8c8` / `func_0015ff78`; tools/host/objtex_scan.py walks every model on
+the disc):
+
+- A `.mdls` file's section 1 (and an `.ard` area set's models, and the ELF's three) is a chain of chunks; the `MOBJ`
+  chunk has, as offsets from its start: `+0x08 / +0x0C` the **texture records** (16 bytes each) and their bytes,
+  `+0x10 / +0x14` the **pictures**, one after another, `+0x18 / +0x1C` the **CLUTs**, 1,024 bytes a record, `+0x20`
+  the part table.
+- A record: `+0x0` u16 the picture's qwords, `+0x2 / +0x3` TEX0's TW / TH, `+0x4 / +0x6` W / H; `+0x8` and `+0xC`
+  are 0 in the file and the load writes the picture's and the CLUT's addresses there (record j's picture after the
+  records' before it, `qwords x 16` bytes each; its CLUT at `1024 j`). A picture is W x H bytes, PSMT8, row by row,
+  as the IMAGE packet sends them (not in GS memory's block order). A CLUT is 256 CT32 words in the order of the 16 x
+  16 upload, so entry i of the CLUT buffer (CSM 1) is word `(i & 0xE7) | (i & 8) << 1 | (i & 0x10) >> 1`.
+- A part (16 bytes in the part table): `+0x4` its texture record, `+0x8` **the record whose CLUT it is drawn with**:
+  the load turns both indices into pointers, and the draw reads the picture through the first and the CLUT through
+  the second. On the disc the two are the same record in every part (below), so a palette swap is the game writing
+  the second pointer, or the CLUT's words, at run time.
+- **Patches.** A draw entry carries up to four more images (its byte +4's low bits the count, +8 the data pointers,
+  +0x18 the headers `{u8 x, u8 y, u16 w, u16 h}` in the model's `TEXA` chunk): a texture animation's frame (eyes, a
+  mouth), a w x h rectangle of bytes uploaded over the picture at (x, y).
+- **How it reaches the GS.** `func_0015ff78`'s step 2 sends one GIF chain a draw from `D_00573E40`: a CALL into the
+  packets `func_0015f488` and `func_0015f8c8` wrote at `D_00573AC0`, each six qwords (an A+D tag, BITBLTBUF, TRXPOS,
+  TRXREG, TRXDIR, an IMAGE tag) and a REF straight into the model's data: the CLUT to block `0x3700` (CT32, 16 x 16),
+  the picture to block `0x3600` (PSMT8, BW 4, W x H at 0, 0), then each patch at its TRXPOS; a RET; and the END tag's
+  ten qwords of draw state (`TEXFLUSH, TEX0_1, TEX1_1, TEST_1, ALPHA_1, ZBUF_1, FOGCOL, FRAME_1, CLAMP_1`), whose
+  TEX0_1 (TBP `0x3600`, CBP `0x3700`, CLD 1) loads the CLUT. Every model goes through that one slot, so the texture
+  a draw reads is a function of the chain's pointers alone.
+- **The disc** (`python3 -I tools/host/objtex_scan.py en.iso`, ~14 minutes): 1,975 `MOBJ` chunks in 732 of the
+  3,326 files, 6,330 texture records; in every chunk the pictures' bytes are the records' qwords summed and the
+  CLUTs 1,024 bytes a record; every record has W = 1 << TW, H = 1 << TH, both at least 16, and qwords = W x H / 16
+  (the shape the path below takes). Sizes: 128 x 128 5,122, 256 x 256 410, 64 x 64 187, 128 x 256 162, 256 x 128
+  99, 128 x 64 93, thirteen smaller or narrower sizes 257. Of 7,389 parts none names another record's CLUT.
+
+**What was there.** texsrc and clutsrc already kept such an upload from being stored (the slot's blocks wait in
+their source), texkey found the texture cache's entry by the source's key, and cluthash / clutlazy kept the CLUT
+load's entries. But every draw still ran the chain through the worker's GIF decode: five register writes and a
+transfer start an image, a binding of ~70 blocks, the CLUT load and its palette lookup, then at the draw the pages'
+stamp and target, the binding's validity over its blocks and the index.
+
+**The change** (`objtex`, on by default; dmawalk.c `ot_try` / `w_objtex`, pipes.c `ot_bind`, texcache.c
+`kh1_texcache_get_key`):
+
+- The walk recognises a GIF send from `D_00573E40` of exactly the shape above (the tags, every header's registers,
+  the destinations, the sizes against TEX0's TW / TH, the REFs inside the game's image) and puts it on the GS queue
+  as **one op** with the pointers and the 16 state and header qwords, not as its blocks. Anything else sent from
+  there goes the old way and is counted.
+- The worker writes the draw state's registers and **leaves the texture where the file has it**: no transfer
+  register is written, no block bound, no CLUT loaded (TEX0's load is held, `kh1_gsmem_tex0_hold`). The uploads
+  wait in a short list.
+- A draw whose TEX0 is the waiting texture's (`prim_state`) binds the recorder's entries **from the pointers**: the
+  texture cache's entry by a source key (the picture's address, bytes and sample: the same key texsrc gives that
+  upload, so both paths share one entry; with patches, each patch's address, rectangle and bytes mixed in), its
+  texels the picture's bytes with the patches' rows over them; the palette slot by the CLUT's address and the hash
+  of its 256 words, the entries those words in the CLUT buffer's order. The samples and hashes are taken once a
+  frame a pointer. No page stamp, target test, block or CLUT buffer is read.
+- **Before anything else can see the difference the uploads are done**, oldest first, as the game sent them, then
+  the newest's CLUT load: before any GS queue op that is not a pure draw (gsqueue.c's guard: the native payloads,
+  renderer B's chains, PATH1 marks and vertex-only XGKICKs go on; a GIF block, PATH2 data, an image load, the frame
+  op do not) and before a draw with another texture. An upload a later one covers (every CLUT; a picture by one at
+  least as large) is never done: GS memory is byte for byte what it would have been, because the later upload
+  would have overwritten it.
+- **The fallback** is the old path, taken at once when the slot's pages carry a draw's marks (a target lives there:
+  the shadow's blur at `0x360000`, the pause's capture) or FRAME / ZBUF start in or just under the slot, and for
+  every chain in check mode.
+- `objtex=0` / `KH1_HOST_OBJTEX=0`: every chain the old way. `objtex=2`: the check mode, every chain uploaded the
+  GS way and, at each lookup of it, the texels and the palette the file gives compared with GS memory's decode of
+  the TEX0 and the CLUT buffer's entries.
+- The log: `objtex=...` (chains, left in the file, uploads never done / done later and what ended the waits, the
+  binds and what they built, the check's counts), `objtex: the GS ops that ended a wait` (by the op's address), and
+  `gs worker's texture work by GS address` (CLUT loads, lookups and uploads at the map's pages, at renderer B's
+  slot, elsewhere; the first two with their microseconds).
+
+**Checked on the host** (the ARM build with the GPU stand-in under qemu-arm, `tools/vita/build.py --linux-arm
+--gxm`, in the Vita's order: `KH1_HOST_VITALIKE=1 KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1
+KH1_HOST_VU1=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_NATVB13=2 KH1_HOST_GSQ_CHECK=250`; without `VITALIKE`
+renderer B's meshes are not drawn natively on the host and every wait ends at the mesh's XGKICK, so a run without
+it says nothing about this path):
+
+- **Traverse Town** (build/mc0's save, tests/host/pads/tt2_en.txt with `KH1_HOST_GOTO=3,0,0`: the title, the load,
+  the First District from frame 2,838, to frame 7,000), `KH1_HOST_OBJTEX=1` against `0`: **28 of 28 digests of GS
+  memory identical, and 28 of 28 of the register file** (the digest line's new `registers` hash; its `state` hash
+  also covers gsmem's counts of uploads and CLUT loads, which this change moves, and differs in the 18 digests of
+  the field). `KH1_HOST_OBJTEX=2`: **156,038 textures compared at their lookup, 2,699,373,568 texels, 0 with other
+  texels than GS memory's decode, 0 with another palette than the CLUT buffer's**; its 28 digests are the old
+  path's, `state` too.
+- **A fight** (tests/host/pads/summon_fight_en.txt: save 06, Agrabah's streets, the Bandits' fight and a summon, to
+  frame 12,000; on the shared VM the route sometimes misses its save's load, and such a run is run again),
+  `KH1_HOST_OBJTEX=1` against `0` and against `2`: **48 of 48 digests of GS memory and 48 of 48 of the register
+  file identical** each way, and the check's **211,189 textures (3,470,802,944 texels), 0 with other texels, 0
+  with another palette**. Of the 211,189 chains 206,122 were left in the file (5,067 uploaded at once, none for FRAME / ZBUF)
+  and 205,432 bound (the rest were never drawn with a lookup); the slot's uploads 463,336 -> 77,237 (386,099 never
+  done, 29,150 done later at 13,923 waits' ends), its CLUT loads 229,783 -> 37,584, its lookups 211,879 -> 6,447;
+  uploads bound to their source 467,476 -> 84,335. There the objects were 12 % of the worker's CLUT loads and 16 %
+  of its lookups (the map 40 % and 19 %).
+- tests/host/texcache_index_test.c `file_keys` (new): 20,000 lookups by key over one layout and 40 keys give the
+  fill's texels every time with 40 fills in all; an entry `kh1_texcache_get` decoded from a source is found by the
+  same key with no fill, an entry made from a key answers `kh1_texcache_get`'s lookup of that source with no
+  decode, and the same bytes under another key take that key without a second entry.
+- The self-tests that link the files touched (dmawalk_test, gsregs_test, gsmem_test, gsimage_test, gsqueue_test,
+  texcache_test, texcache_index_test, palcache_test) pass, built for ARM and run under qemu-arm in kh1-armx.
+  tests/port_selftest.sh as a whole was not run: on main tests/host/vu1_none.c no longer compiles (it uses
+  `KH1_RB_T` without `platform/vu1.h`, since the rbtime change), which stops every test that links the walk; the
+  runs here included the header from the command line. Not fixed in this change.
+- **Pictures** (the stand-in's hashes of the display and 3D targets, `KH1_HOST_GXM=333 KH1_HOST_GXM_START=3000
+  KH1_HOST_GXM_HASH=1`, Traverse Town to frame 4,400, `KH1_HOST_OBJTEX=1` against `0`): **all 8 hashes identical**
+  at frames 3,329, 3,662, 3,995 and 4,328. Frames 3,662 and 4,328 are pictures (278 draws and 16,404 triangles; 414
+  and 28,051); the two odd frames are the 30-a-second field's repeats, with no draw. A picture costs the stand-in
+  minutes under qemu, so the route was not hashed every 250 frames as earlier sections did: the digests above cover
+  GS memory and the registers at every 250th frame, and the check mode every texture and palette handed to the
+  recorder.
+
+**The counts** (the same Traverse Town runs, the whole run; "the slot" is TBP `0x3600` with CBP `0x3700`):
+
+| | `objtex=0` | `objtex=1` |
+|---|---|---|
+| renderer B's texture chains | 156,038 | 156,038 |
+| left in the model's file, and bound from it | - | 153,908 (98.6 %) |
+| uploaded at once (the slot's pages drawn into) | all | 2,130 |
+| uploads at the slot (CLUT, picture, patch) | 342,797 | 49,919: 292,878 never done, 16,222 done later (at 4,260 waits' ends, each a GIF block's) |
+| CLUT loads at the slot | 162,836 | 13,188 |
+| texture lookups at the slot | 156,038 | 2,130 |
+| uploads bound to their source (texsrc), all | 358,446 | 66,508 |
+| IMAGE qwords through the worker, all | 231.3 M | 69.5 M |
+| CLUT loads compared with their source (clutsrc) | 178,257 | 31,971 |
+| CLUT loads, all | 1,615,642 | 1,465,994 |
+| texture lookups, all | 997,731 | 843,823 |
+
+The binds built 382 textures (each once: 6,330 records on the disc, a handful a room) and made a palette's entries
+again 24,557 times (16 % of the binds: the CLUT's words had changed since the frame before, or its palette slot had
+been taken; the game rewrites some models' CLUTs as it runs, and the old path's CLUT loads meet the same). No wait
+was ended by a draw with another texture or by a full list, none of the chains had another shape, and none went
+the GS way for want of a cache entry. Under qemu the worker's busy time over the run read 1,212 s against 1,147 s
+(5 %) and, in an earlier pair on a quieter machine, 280 s against 241 s (14 %); the VM was shared and qemu's time is
+not the A9's, so these say only that the bind is cheaper than what it replaces, not by how much.
+
+**Objects against map: where the worker's texture work is.** The `gs worker's texture work by GS address` line
+sorts every CLUT load, lookup and GIF upload by its address: the map's pages (TBP `0x2600`-`0x35FF`, the room's
+CLUTs from `0x3E00`), renderer B's slot, and the rest (the HUD's pictures and faces, the fonts, the effects, the
+shadow's and the capture's windows).
+
+| | CLUT loads | lookups | GIF uploads |
+|---|---|---|---|
+| host, the whole Traverse Town run, before: map / slot / rest | 540,741 / 162,836 / 912,065 | 256,781 / 156,038 / 584,912 | 8,069 / 342,797 / 196,597 |
+| the same, after | 540,741 / 13,188 / 912,065 | 256,781 / 2,130 / 584,912 | 8,069 / 49,919 / 196,597 |
+| Vita3K, the windows of frames 3,000-7,000, `objtex=0` | 362,474 / 101,678 / 374,050 | 116,260 / 95,669 / 397,992 | - / 214,550 / 111,050 |
+| the same, `objtex=1` | 479,950 / 11,982 / 748,715 | 220,913 / 1,997 / 448,175 | - / 47,163 / 149,627 |
+
+(The host run's "rest" carries the title and the load menu's glyphs. The two Vita3K runs do not draw the same
+number of pictures in the same frames, so their rows compare by share, or a chain: the slot's uploads 2.24 a chain
+-> 0.31, its CLUT loads 1.06 -> 0.08, its lookups 1.0 -> 0.013. The map's large pages reach GS memory through the
+image loads, which the GIF upload count does not see.)
+
+So in the field the objects are **12 % of the worker's CLUT loads and 16 % of its lookups** (Vita3K; 10 % and 16 %
+over the host's whole run), the map 43 % and 19 %, and the largest share of both is neither: the HUD, the fonts and
+the effects. The user's 0.5.0 Vita log says the same of the objects: of 12,473 CLUT loads a window 1,373 were
+compared with a model's source (11 %), and of 8,139 lookups 879 were of one source binding (11 %). Against the
+~163 ms a window of validation and uploads quoted for the map's side, the objects' part of the CLUT loads and
+lookups is then about a ninth (of 0.5.0's 99 + 128 ms a window over frames 2,907-7,000, ~25 ms), and what the
+objects cost the worker was mostly not in that figure at all: it was their upload chain's GIF blocks, **125 ms a
+window** in the same log (`gs senders`: `func_0015ff78`'s send, 4,781 blocks a window, its CLUT loads inside it).
+Of those blocks' uploads this change leaves 15 % (the frame's last texture before the HUD's blocks, and the
+textures sent while the slot is a target), of the chains' CLUT loads 8 % and of their lookups 1.4 %, and adds the
+bind. On 0.5.0's figures that is an estimate of the order of 100 ms a window off the worker's ~1,000; it is **not
+measured**: the Vita runs are below.
+
+**Vita3K** (VPK 0.6.30, `renderer=native fps=1 wide=1`; its milliseconds are its JIT's and no speed is read from
+them):
+
+- Traverse Town (`pad=ux0:data/kh1/tt2_en.txt frames=7000 goto=3,0,0`), default, `objtex=0` and `objtex=2`: each
+  reaches `7000 frames: stop` with 0 bad DMA sends. `objtex=2`: **110,388 textures compared (1,842,268,160 texels), 0
+  with other texels, 0 with another palette.** Default, the windows of frames 3,000-7,000: 150,168 chains, 148,171
+  left in the file and 148,170 bound from it, 282,172 uploads never done, 15,402 done later, 1,997 chains uploaded
+  at once.
+- Agrabah's streets (`pad=ux0:data/kh1/summon_fight_en.txt frames=12000`): default, `objtex=0` and `objtex=2`: each reaches
+  `12000 frames: stop` with 0 bad DMA sends (the storage room, then the town's streets; the check run also walks
+  into the Bandits' fight in room 5). `objtex=2`: **205,657 textures compared (3,379,904,512 texels), 0 with other
+  texels, 0 with another palette.** Default against `objtex=0` over the windows from frame 2,600 (the two runs draw
+  nearly the same pictures here: the map's CLUT loads 1,470,118 against 1,465,774): 198,087 chains, 192,869 left in
+  the file and bound from it; the slot's uploads 437,129 -> 72,449 (365,667 never done), its CLUT loads 211,702 ->
+  29,167, its lookups 197,643 -> 5,218. There the objects were 9 % of the CLUT loads and 10 % of the lookups, the
+  map 65 % and 31 %.
+- Pictures: window captures 3 s into `hold=` frames, default against `objtex=0`, compared byte for byte without
+  the window's title bar and the fps counter. Agrabah (`hold=3500,4500,5500,6500,7500,9000,11000`): **6 of the 7
+  captures identical**; the one at 3,500 differs in 38,664 of 8.3 M bytes (the storage room; nothing the eye
+  finds). Traverse Town: the log's `hold` lines came late in both runs and only two captures a run were taken,
+  a few pictures apart from each other (the camera has moved a little), so those are compared by eye: the party,
+  the townspeople, the HUD's faces and the keyblade are textured the same in both.
+
+**What stays on the old path, and why.**
+1. A chain sent while the slot's pages are a draw's target (the shadow's blur at `0x360000`, the pause menu's
+   capture): 1.4 % of Traverse Town's chains. The recorder samples the target there until an upload takes the
+   pages back, and the upload is what tells it.
+2. The frame's last waiting texture (and one larger picture under it), uploaded when the next GIF block comes: one
+   or two a frame, 15 % of the uploads. A block that writes neither the slot, the transfer registers nor the CLUT
+   buffer could go on without it; telling such a block needs its registers read before it runs. Not done.
+3. A draw whose model has a step-3 callback (the texture crossfade, the eye overlay): the callback's own GIF send
+   ends the wait and it reads the slot as before. None on these routes.
+4. A mesh the VU1 program draws (no native draw): its XGKICKs go on when they are vertices only.
+5. A palette whose words changed since the frame before: its entries made again (the palette cache's hash and
+   scan), as a CLUT load does.
+6. Renderer A's objects with their pictures inline in the mesh chain (PATH2, p2ref): not this path.
+7. The entries are made **at the first draw**, not at the model's load: the key is the file's own address and
+   sample, so nothing is decoded twice while the entry is kept, and a model's textures that are never drawn (most
+   of a model's six or seven are for parts or faces not on screen) cost nothing; a load-time pass would need the load's and the
+   free's hooks and would fill the texture cache's 256 slots with pictures no draw asks for.
+
+**What it unlocks.** Stage 7's list of what keeps the GS worker alive had, as its second item, renderer B's uploads'
+bookkeeping: they had to run in the worker's order because a later reader of the same addresses had to see them.
+For 98.6 % of the chains nothing of GS memory is touched now and the texture and palette come from the model's
+pointers, which the game thread has in hand when it sends the chain; so the bind can move to the game thread's
+side of the queue, or onto the GPU thread, without GS memory. With the map's textures from the map's files
+(ggdrn's side) the readers of GS memory left are the 2D GIF (the HUD, the fonts), texanim's copies, the targets
+read as textures and the frame copy: the list "GS memory, natively" already has.
+
+**Vita runs owed** (no hardware runs in this change: the Vita drops into power saving during scripted runs; each
+`hw_run.sh` with `renderer=native fps=1 wide=1`, VPK 0.6.30 from this worktree's build/VPK):
+1. tt_vita `frames=7000 waitprof=1`, default and `objtex=0`: over the windows of frames 2,907-7,000 the `threads:`
+   line's GS worker, `gs worker ops:` (`w_block`, the new op's address, `w_bdraw`), the `objtex=` line's bind
+   milliseconds against the slot's CLUT-load and lookup microseconds in the `objtex=0` run's
+   `gs worker's texture work` line, and pictures/s (expected not to move: the GPU thread is the limit there).
+2. The same pair with `gsworker=2`: the GS ops on the game thread are where the saving shows as pictures/s.
+3. `objtex=2` once on tt_vita (a few pictures/s: every texture is decoded for the compare): the check's two zeros.
+4. A fight (fight_en.txt or summon_fight_vita.txt), default and `objtex=0`.
+
+### The GPU thread's recording in Traverse Town (2026-11-14, `feat/gpu-recording`, VPK 0.6.10, config.txt `statememo=`, `keymemo=`, `primfirst=`, `natfold=`, `natrecskip=`, `fillstat=`; host `KH1_HOST_STATEMEMO`, `KH1_HOST_KEYMEMO`, `KH1_HOST_PRIMFIRST`, `KH1_HOST_NATFOLD`, `KH1_HOST_NATRECSKIP`, `KH1_HOST_FILLSTAT`)
+
+The recording is the GPU thread's other half: 29.3 of the busier view's 62 ms a picture and 16.8 of the First
+District's 36.9 ("Traverse Town's waits"). No change had aimed at it since the fights' ("The GPU thread's recording,
+split"). This section ranks its parts from the Vita's 0.5.0 log, removes five pieces of work that were avoidable, and
+says what the rest is. **Nothing here was run on the Vita** (the console's power saving stalls scripted runs): the
+evidence is the host's digests and pictures, Vita3K's counts and pictures, and an estimate whose basis is given.
+
+**The ranking** (`build/hw/main-0.5.0-tt/kh1.log`, `tt_vita.txt frames=7000 renderer=native fps=1 wide=1`; means of
+the 2 s windows; the `recording ops:` addresses against that build's ELF, load offset 0x1b000; the ops are timed 1 in
+8, so a line is good to a few ms):
+
+| the recording's op (ms a window, ops a window) | First District, 4,450-5,700 (44.2 pictures a window) | busier view, 6,560-6,950 (32.0) |
+| --- | --- | --- |
+| `r_nat_dir`: a native payload taken, and the op it ends drawn | 154 (4,908) | 230 (5,478) |
+| `r_strip`: the GS path's strips (HUD, effects, particles) | 179 (3,541) | 190 (3,471) |
+| `r_nat_chain`: a renderer B chain drawn from its kept entry | 77 (775) | 163 (1,528) |
+| `r_nat_dend`: the open native op ended by the worker (the map's draws) | 114 (2,133) | 126 (1,995) |
+| `r_prim`: the GS path's other primitives | 67 (2,575) | 57 (2,120) |
+| `r_state`: a state op (draw state and pass from the registers) | 36 (6,699) | 35 (7,152) |
+| `r_clut`, `r_upload`, `r_texture`, `r_palette` | 46 (22,767) | 59 (25,182) |
+| the frame op less its submit (the passes, the frame's end) | ~67 | ~87 |
+| **the recording** (`rec/submit`) | **740** | **947** |
+
+The native ops (the first, third and fourth rows: 345 / 519 ms) by part (`recording's native draws:`) and by kind
+(`native ops on the gpu thread`):
+
+| ms a window | First District | busier view |
+| --- | --- | --- |
+| the batcher and new commands | 126 | 178 |
+| the joins (tests, kept lists looked up) | 70 | 108 |
+| the matrices' fold (a chain's: its entry's check too) | 50 | 101 |
+| the records' assembly | 43 | 60 |
+| the matrices into the ring, the triangles' listing, the rest | 33 | 50 |
+| by kind: P0 / P4 (the map) / renderer B / other | 107 / 107 / 79 | 130 / 207 / 121 |
+| native draws made (`vgldirect`) | 8,624 | 11,190 |
+
+So the recording is three things of about the same size: the native draws' commands (a new command is ~15 us on the
+A9: 126-178 ms for 8,600-11,200 draws), the GS path's primitives (246 / 247 ms for ~49,000-63,000 primitives in
+~6,100 / ~5,600 ops: ~40-55 us an op, most of it a command opened for a handful of primitives), and everything that
+walks the worker's records (assembly, joins, fold: 163 / 269 ms).
+
+**What repeats, and what was removed.** Each on by default with an off switch; three have a check mode.
+
+1. **A state op's derivation, kept** (`statememo=1`, pipes.c `r_state`; 0 off, 2 check). The ~7,000 state ops a
+   window are a few hundred different ones, each frame's the frame before's again, and each derived its draw state
+   (blend, alpha test, depth, sampler, shader and pipeline keys) and its pass (target, size, scissor) from the
+   registers. Both are functions of the op's 24 words, the view's margin and the resolution scale, so they are kept in
+   a 512-slot direct-mapped table by those and copied back. Check mode derives anyway and compares the bytes.
+2. **The batch key, once a state** (`keymemo=1`, cmdbuf.c `key_of` / `lin_of`; 0 off, 2 check). Every primitive op
+   built the 212-byte batch key of its state twice (the first primitive, then the "steady" question), every native
+   draw two or three times (the join test, the batcher) after copying the 220-byte state for the textured draws' lin
+   bit. The recorder's caller draws everything between two state ops in one state: `r_state` now names it
+   (`kh1_cmd_state`) and the key, the lin variant and its key are made once, when first asked for. The batcher takes a
+   key (`kh1_batch_prim_key`, `kh1_batch_steady_key`); a caller that names no state gets every key built as before.
+3. **A GS path op steady from its first primitive** (`primfirst=1`, pipes.c `prim_first`; 0 off). An op's first
+   primitive went to the recorder on its own (signature hashed, the batcher's group tests, an event, its own ring
+   copy) before the recorder was asked whether the rest could be joined in bulk (primbulk). The answer does not
+   depend on that primitive when the op before left the recorder in the same state (ops are split by a vertex count
+   too), so it is asked first.
+4. **The matrices' fold in NEON** (`natfold=1`, natdraw.c `kh1_nat_fold`; 0 off, 2 check). ~80 instructions a
+   matrix through a 4 x 4 array on the stack became ~33: four loads, a transpose, five multiplies, four stores. The
+   same products and sums in the same order, each rounded once (no fused multiply-add on the A9), so the same bits;
+   only a denormal would differ (NEON flushes it to zero). Check mode folds both ways and compares.
+5. **No column-group record for a native draw** (`natrecskip=1`, cmdbuf.c `on_event`; 0 off). The batcher records a
+   group's first primitives so a repeat can be replayed; every native draw went through that: 220 + 56 bytes of state
+   and 168 bytes of vertices copied a draw, the vertices read from where the draw's are, which for a cached run is
+   natvb's GPU memory. A native draw breaks the batch before and after itself, so its record is never replayed
+   (`r->grp` is read only by `prim()` for a repeat).
+6. **`fillstat` opt-in** (it was on: a bounding box, four float compares a vertex, for every GS path primitive on the
+   GPU thread, 49,000-63,000 a window, to print one line). `fillstat=1` brings the line back.
+
+Nothing moved to another thread. The GS worker has the room (idle or waiting for the GPU thread 14-20 ms a picture),
+and the GS path's vertex conversion (`kh1_vertex_of`, in `r_strip` / `r_prim`) could be done there: it reads only
+the op's words and the pass. It was left because its share of those ops is not known (below) and it changes the
+op's format for both sides; the game thread was not considered (1.6 ms a picture behind the GPU thread).
+
+**Checked on the host** (x86 `-m32` in the kh1fast VM; the binary is this branch's, the switches set by environment;
+build/rec/ in the worktree, out of Git):
+
+- Unit tests: `natdraw_test`'s new `foldfast` (2,000 calls of 1-32 made-up matrices, both Z formats, a scale and an X
+  shift: scalar, NEON and check mode give the same bytes; also built for ARM and run under qemu-arm, where the NEON form
+  really runs), `primbulk_test` with the cuts off and in check mode against the defaults (the five frames' hashes the
+  same; 897 keys asked for, 33 built; 0 kept states or keys differ), `batch_test`, `cmdbuf_test` (93 checks),
+  `ring_test`. `tests/port_selftest.sh` does not run to its end in the VM on main either (the memory card test, and
+  `dmawalk_test` no longer links: `kh1_clocksmp`); the recorder's tests were run from its lines. `tests/host/vu1_none.c`
+  lacked `vu1.h` for `KH1_RB_T` (since PR 78) and would not compile: fixed here, as the recorder's tests link it.
+- Traverse Town on the host (`shop_en.txt` to 10,100 with the card's save, the route PR 78 used; `KH1_HOST_NATIVE=1
+  KH1_HOST_WIDE=1`, GS digests every 250 frames): **the 40 digests (state, memory, commands and passes) are the same**
+  with every cut off, with the defaults, with `statememo=2 keymemo=2`, and with only `statememo=0`. Check mode: 0 of
+  481,204 kept states and 0 of 4,055,992 kept keys differ from ones made fresh.
+- Pictures (the GPU stand-in's hashes of the display and 3D targets, `KH1_HOST_GXM=100 KH1_HOST_GXM_HASH=1` from frame
+  7,800, the defaults against every cut off): **the hashes are the same at all 23 checkpoints** (frames 7,899-10,099, both targets, 46 hashes a run; 174-250 draws and 8,800-14,400 triangles a picture).
+
+The host run's totals (the whole route; its native draws are all Traverse Town's, ~2,280 frames):
+
+| over the run | every cut off | the defaults |
+| --- | --- | --- |
+| state ops derived from their registers | 509,143 | 27,939 (481,204 from kept states: 94.5 %) |
+| batch keys built | 3,882,692 | 507,639 (of 4,563,638 asked for) |
+| native draws copied into a column group's record | 560,422 | 0 |
+| GS path primitives given a bounding box (`fillstat`) | ~1.4 M | 0 |
+| matrices folded | 5,314,901 (scalar) | 5,314,901 (the host has no NEON) |
+| GS path primitive ops steady from their first primitive | 0 | 25,466 of 756,211 |
+
+That is 9.5 matrices and ~4.2 batch keys a native draw, and 2 keys a primitive op. `primfirst` turned out small:
+3.4 % of the ops. Nearly every primitive op follows a state op, a transfer or a native draw, and then its first
+primitive has to open a command anyway. It stays (it costs one test an op), but it is not where the GS path's 246 ms go.
+
+**Checked in Vita3K** (VPK 0.6.10, `tt_vita.txt`, `renderer=native fps=1 wide=1`, the defaults against `statememo=0
+keymemo=0 primfirst=0 natfold=0 natrecskip=0 fillstat=1`, and `statememo=2 keymemo=2 natfold=2`; build/rec/v3k-*).
+**The emulator's card has its newest save in End of the World, not Traverse Town** (the pad script walks whatever room
+the save is in: `ew29.ard` here, with enemies), so these are the counts of another busy 3D scene, not of the two
+stretches; Traverse Town's own counts are the host's above. Per 2 s window over frames 4,450-5,650 (50-58 pictures a
+window in the emulator):
+
+| a window | cuts off (two runs) | the defaults |
+| --- | --- | --- |
+| state ops / derived | 4,211-4,505 / all | 4,691 / 23 |
+| batch keys built | 34,960-37,739 | 4,482 (of 52,279 asked for) |
+| native draws / copied into a group's record | 6,543-7,035 / all | 6,213 / 0 |
+| matrices folded | 105,822-112,396 (scalar) | 102,255 (NEON) |
+| primitive ops / steady from the first | 9,325-9,940 / 0 | 10,904 / 139 |
+
+- Check mode on the ARM code (one run to frame 7,000): **2,857,362 matrices folded both ways, 0 differ**; 191,890
+  kept states and 2,212,018 batch keys, 0 differ.
+- Pictures: not compared frame for frame. The emulator's runs are not the same game (the enemies that appear differ
+  from run to run: `xa_ex_2420`, `2350` or `2290` + `2330` are loaded at the room's entry), and the config's `shot=`
+  dumps came out the same picture at every frame in both runs (not usable in this backend). What was looked at: a run with the defaults captured from the emulator's window (build/rec/v3k-on3: the fight at frame 5,280, the pause menu at 5,880) draws the room, the three characters, the enemies, the effects and the HUD whole. Three of the first runs with the cuts on stopped showing pictures after the pad's START at 5,700 and none of four with them off did, which looked like a fault of the cuts; it is the fight (those runs met `xa_ex_2420` and did not come back to the field; the captured run with the cuts on met `2290` + `2330`, as one cuts-off run did, and went on into the menu as that one did).
+- Vita3K's milliseconds are its JIT's: none is read here.
+
+**The estimate, and its basis.** No Vita time exists for this build, so each cut is counted in the 0.5.0 log's own
+windows and priced from what that log or the code gives:
+
+| cut | what is removed a window (First District / busier view) | price | ms a window (FD / busier) |
+| --- | --- | --- | --- |
+| statememo | 94.5 % of 6,699 / 7,152 derivations | the Vita's `r_state` is 4.2 us an op after its timer; the kept path costs 45 % of the derived one (the ops run for ARM under qemu-arm: 2.7 against 1.2 us there) | 14 / 15 |
+| keymemo | ~42,000 / ~51,000 keys (2 a primitive op, 4.2 a native draw, less one a state op), and a 220-byte state copy a textured native draw | a key is 12 % of a derived state op in the same qemu run: ~0.5 us; the copy ~0.15 us | 22 / 27 |
+| natfold | 82,000 / 106,000 matrices (9.5 a native draw) at ~33 instructions for ~80 | 47 instructions at 444 MHz, 1-2 cycles each: 0.11-0.21 us (the log's fold is ~0.95 us a matrix, the rest of it the misses on what another core wrote and a chain's entry check, which stay) | 9-17 / 12-22 |
+| natrecskip | 8,624 / 11,190 copies of 444 bytes | ~0.5 us from cached memory (qemu, scaled as above); more where natvb's memory is not cached for the CPU | 4 / 5 |
+| fillstat | ~49,000 / ~63,500 boxes | ~45 instructions a triangle: ~0.15 us | 7 / 10 |
+| primfirst | 3.4 % of 6,116 / 5,591 ops | ~3.7 us an op | <1 / <1 |
+| **together** | | | **~57-65 of 740 / ~70-80 of 947** |
+
+So about 8 % of the recording: **~1.3-1.5 ms a picture in the First District (of the GPU thread's 33.9) and ~2.2-2.5 ms
+in the busier view (of 60.5)**. By "Traverse Town's waits" that is 24.2 -> ~25 pictures/s in the First District (the
+game thread, 1.6 ms behind, takes over as the limit at about that point) and 16.6 -> ~17.3 in the busier view. The
+qemu figures are ratios of integer and memory work measured in one process on a loaded machine (its float is
+emulated in software, so nothing with float in it was priced that way); they could be off by half either way.
+
+**What the rest is** (for the next round; the cuts above took the repeated arithmetic, not these):
+
+- **A new command is ~15 us and there are ~17,000 a window** (native draws and the GS path's ops): `new_cmd` clears a
+  544-byte command and copies the 212-byte key and the 220-byte state into it, `plain()` copies and compares the key
+  twice more, the uniforms are worked out again, `sampled()` walks the targets twice. A command that keeps a pointer to
+  its state's key, state and uniforms (one kept record a state, by `kh1_cmd_state`) instead of copies would cut most
+  of it, but the submit (vitagl.c) reads `c->k` and `c->d` in place: a change to both sides, the submit session's too.
+- **The GS path's 246 ms** is ~6,000 ops of ~10 primitives, ~40-55 us each: the op's first primitive opens a command
+  (above), every vertex is converted from the GS's integers (`kh1_vertex_of`), every triangle is copied twice (the
+  bulk buffer, then the ring). The conversion and the listing read only the op and the pass, so the GS worker could
+  do them and hand over GPU vertices; it waits 14-20 ms a picture for the GPU thread as it is. Not done: the split of
+  those 40-55 us is not known without a Vita profile (`fnprof` on the GPU thread).
+- **The walk over the worker's records** (assembly, the kept lists' lookups: ~110 / ~170 ms): natjc hashes and
+  compares four words of every stub of every map op each frame (~43,000-47,000 stubs a window) to find a list it found
+  the frame before. The game thread's natgrid knows when a cell's stubs are unchanged; that is ggdrn's code.
+
+**Vita runs this needs** (none done; each `tt_vita.txt frames=7000 renderer=native fps=1 wide=1 waitprof=1`, read per
+stretch with `waitprof.py`, the settings alternated, two runs each):
+
+1. VPK 0.6.10, the defaults against `statememo=0 keymemo=0 primfirst=0 natfold=0 natrecskip=0 fillstat=1`: pictures/s
+   and the `rec/submit` line's recording in the First District (4,450-5,700) and the busier view (6,560-6,950);
+   expected 740 -> ~680 and 947 -> ~870 ms a window.
+2. The same with one switch off at a time (`natfold=0`, `keymemo=0`, `statememo=0`), for each cut's own share: the
+   `recording's native draws:` fold and batcher parts, and the `recording ops:` line's `r_state`.
+3. One run with `statememo=2 keymemo=2 natfold=2`: the `statememo` line must say 0 differ on the hardware's FPU too.
+4. Destiny Islands (`distart=1 frames=12000`) and a fight (`fight_en.txt`), the defaults against the cuts off: no
+   regression where the GPU thread is the limit for other reasons.
+
+### 0.6.0 on the Vita: the awake test, the per-stretch baseline, the owed A/B runs (2026-11-14/15, `feat/vita-0-6-0-measure`, VPK 0.6.0)
+
+Main at `57a4a06b` (PRs #82-#86 merged) as VPK 0.6.0, on the hardware through `tools/vita/hw_run.sh`. No code changed
+in this section. Logs: `build/hw/0.6.0-*/` in the main checkout (one folder a run: `kh1.log`, `config.txt`,
+`hw-run.txt`). Every run's config was the owner's config.txt plus `renderer=native fps=1 wide=1 skipscenes=0` and the
+lines named below; Traverse Town is `tt_vita.txt` with `frames=7000`, Destiny Islands `distart=1 frames=12000`.
+Figures are means of the watchdog's 2 s windows inside a stretch (the method reproduces 0.5.0's published figures to
+0.1 pictures/s from `build/hw/main-0.5.0-tt`).
+
+**Short answers.**
+
+- The keep-awake thread (#82) works on the hardware: 33 minutes untouched, no suspend.
+- 0.6.0 against 0.5.0 in Traverse Town: First District 22.1 -> **25.1** pictures/s, pause menu 21.6 -> **24.0**, the
+  busier view 16.0 -> **18.7**, the save's room 28.9 -> 29.8 (the 30 cap), frames 3,000-7,000 21.9 -> **24.4**. Destiny
+  Islands stays at the cap (30.0 from frame 6,000) with every thread doing less.
+- Runs repeat to 0.1 pictures/s (three default runs: 25.1 / 25.0 / 25.1 in the First District), so a difference of
+  0.3 that shows in both runs of a pair is real, and smaller ones are noise.
+- Of the owed switches, only `pendlazy` (+0.6 First District, **+2.4 pause menu**) and `pendskip` (+0.2 / +0.5 / +0.5)
+  move the picture rate. #83's recording cuts, `objtex` and #86's three do what they said to their thread's time and
+  **do not change the picture rate** in the First District; #77's GS-ops cuts save the worker 300 ms a window and
+  **cost 0.3 pictures/s**. `sndcore=1` is **+0.7 in the First District and +1.0 in the busier view**, both runs.
+- `gsworker=2` (the GS ops on the game thread) does not tie: 20.3 against 25.1 in the First District, 14.2 against
+  18.7 in the busier view.
+- `subtime=1`: the First District's submit is the wait for the GPU (366 ms a window), then **the target uploads at a
+  scene's begin (240 ms: slot capture 151, off-screen 85)**, then the draws. The per-pass lines are printed from the
+  wrong rows on this build (a declaration mismatch, below); the table here is rebuilt from them.
+- The console dropped off the network once, after a run had ended (below); the runs were finished the next morning.
+
+**1. The awake test** (`build/hw/0.6.0-awake`). One run of `tt_vita.txt` with `frames=400000`, launched and then not
+touched for 1,980 s (no FTP poll either: the runner's quiet time set to the whole run). The route ends near frame
+7,000 and Sora stands in the First District for the other 27 minutes. Result: watchdog lines every 2 s to
+1,976,392 ms (frame 75,368; 979 windows, none missing), and the power line every 5 minutes: 303, 603, 904, 1,204,
+1,505 and 1,805 power ticks, **0 refused** each time. The Vita answered FTP at the end and the owner's files went
+back. **Pass.** The run's first 7,000 frames give the same stretch figures as the default runs below (25.1 / 24.1 /
+18.7), so a run that long does not drift either.
+
+**2. The baseline, default switches** (three Traverse Town runs `0.6.0-tt-base-1..3`, three Destiny Islands runs
+`0.6.0-di-base-1..3`; a fourth Traverse Town run nine hours later, `0.6.0-tt-base-4`, reads the same 25.1 / 24.0 /
+18.7; 0.5.0's figures from `main-0.5.0-tt` / `main-0.5.0-di`; ms of a 2 s window, thread times are
+the `threads:` line's run clocks):
+
+| stretch (frames) | pictures/s 0.5.0 -> 0.6.0 | game thread | GS worker | GPU thread |
+| --- | --- | --- | --- | --- |
+| TT: the save's room (3,030-4,070) | 28.9 -> **29.8** | 1,263 -> 1,173 | 1,119 -> 853 | 1,620 -> 1,450 |
+| TT: First District, walking (4,450-5,700) | 22.1 -> **25.1** | 1,569 -> 1,642 | 1,042 -> 869 | 1,565 -> 1,427 |
+| TT: the pause menu (5,745-6,095) | 21.6 -> **24.0** | 625 -> 305 | 1,001 -> 1,063 | 650 -> 443 |
+| TT: First District, the busier view (6,560-6,950) | 16.0 -> **18.7** | 1,645 -> 1,783 | 1,122 -> 921 | 1,729 -> 1,644 |
+| TT: frames 3,000-7,000 | 21.9 -> **24.4** | 1,311 -> 1,278 | 1,015 -> 872 | 1,366 -> 1,218 |
+| DI: frames 4,000-12,000 | 29.3 -> 29.3 | 1,291 -> 1,190 | 810 -> 685 | 1,306 -> 1,189 |
+| DI: frames 6,000-12,000 | 30.0 -> 30.0 | 1,384 -> 1,275 | 833 -> 707 | 1,372 -> 1,261 |
+
+Destiny Islands' 4,000-6,000 holds the room's load and reads 27.5 (0.5.0: 27.3); from 6,000 it is at the cap.
+
+Where each thread's window goes in 0.6.0 (defaults; the `split:`, `rec/submit`, `gpu:` and `gs worker` lines):
+
+| ms of a 2 s window | save's room | First District | pause menu | busier view | DI 6k-12k |
+| --- | --- | --- | --- | --- | --- |
+| game: DMA walks | 634 | 559 | 179 | 863 | 590 |
+| game: its own code ("the rest") | 656 | 1,246 | 132 | 1,056 | 784 |
+| game: waiting for the GS worker | 83 | 192 | 1,686 | 79 | 0 |
+| game: vblank wait | 624 | 0 | 0 | 0 | 623 |
+| GS worker: busy (its waits in it) | 965 | 1,986 | 2,003 | 1,972 | 465 |
+| of that, waiting for the GPU thread | 144 | 1,050 | 916 | 966 | 0 |
+| GPU thread: recording / submit | 572 / 853 | 797 / 1,199 | 298 / 1,700 | 964 / 1,035 | 400 / 628 |
+| of the submit, waiting for the GPU | 57 | **407** | **1,521** | 140 | 4 |
+
+**What limits each stretch now.**
+
+- **The save's room and Destiny Islands: nothing.** Both sit at the 30 cap with the game waiting 620 ms of each
+  2,000 for the vblank (0.5.0: 288 in the room).
+- **First District, walking (25.1): the GPU thread together with the GPU.** The GPU thread's window is full
+  (recording 797 + submit 1,199 = 1,996), the GS worker spends half its window waiting for it and the game waits 192
+  for the worker. But 407 ms of that submit is now the wait at the frame's start for the GPU to finish the picture
+  before (0.5.0: 2 ms). A picture's 39.8 ms is 31.7 ms of the thread's CPU work and 8.1 ms of waiting for the GPU.
+  The A/B runs show what that means: #83's cuts take 91 ms a window off the recording and the wait for the GPU drops
+  by 85 with them off, at the same 25.1 pictures/s. So in this stretch cutting the GPU thread's CPU work alone no
+  longer buys pictures; the GPU's own time (gpu-fill's subject) has to come down with it.
+- **The pause menu (24.0): the GPU itself**, as in 0.5.0. 1,521 of each 2,000 ms is the wait at the frame's start;
+  the three threads' run clocks add up to 1,811 of 6,000. `pendlazy` is what took it from 21.7 to 24.0.
+- **The busier view (18.7): the game thread, with the GPU thread right behind it.** The game's own work is 1,919 of
+  2,000 (walks 863, code 1,056) and it waits 79; its run clock reads 1,783 because the sound's threads take the rest
+  of its core. A picture's 53.5 ms is 51.3 ms of game work. The GPU thread does 1,859 of CPU work and waits 140 for
+  the GPU. `sndcore=1` (below) is +1.0 here by giving the game thread its core back.
+
+**3. The A/B runs** (same VPK, one line or group off against the defaults, two runs each; the default's column is
+the mean of its three runs; pictures/s for each run):
+
+| off against the defaults | First District | pause menu | busier view | 3,000-7,000 | what it moves (First District unless said) |
+| --- | --- | --- | --- | --- | --- |
+| *defaults* | 25.1 / 25.0 / 25.1 | 24.0 / 24.0 / 24.1 | 18.7 / 18.6 / 18.7 | 24.4 / 24.4 / 24.3 | |
+| #83 `statememo keymemo natfold natrecskip primfirst` =0 | 25.1 / 25.1 | 24.0 / 24.1 | 18.2 / 18.5 | 24.2 / 24.3 | recording 797 -> 888 (busier view 964 -> 1,049); the wait for the GPU 407 -> 322 |
+| #84 `pendlazy=0` | 24.5 / 24.6 | **21.7 / 21.6** | 18.6 / 18.6 | 23.6 / 23.6 | menu: 210 ms of CPU-written target uploads come back (0 with it on), GPU thread 443 -> 598 |
+| #81 `pendskip=0` | 24.9 / 24.9 | 23.5 / 23.5 | 18.2 / 18.2 | 24.0 / 24.0 | GPU thread 1,427 -> 1,531 (busier view 1,644 -> 1,717) |
+| #85 `objtex=0` | 25.1 / 25.2 | 24.1 / 24.1 | 18.5 / 18.2 | 24.2 / 24.2 | GS worker 869 -> 929 (busier view 921 -> 1,087) |
+| #86 `pppref ldback qwake` =0 | 25.0 / 25.2 | 24.1 / 24.1 | 18.5 / 18.6 | 24.2 / 24.3 | game thread 1,642 -> 1,688 (menu 305 -> 644); the worker's ring 1.9 -> 10.1 MiB a window; `ldgen` 55 -> 73 ms, large uploads 9 -> 22 |
+| #77 `cluthash clutlazy cpblk srchash kbpages` =0 | **25.4 / 25.4** | 24.0 / 24.0 | **19.0 / 19.1** | 24.5 / 24.5 | GS worker 869 -> 1,177; the game's wait for the worker 192 -> 109 |
+| `sndcore=1` (not a switch off: the default is 3) | **25.8 / 25.7** | 24.1 / 24.1 | **19.7 / 19.6** | 24.8 / 24.8 | recording 797 -> 726; the worker's wait for the GPU thread 1,050 -> 817 |
+| `gsworker=2` (not a switch off: the default is 1) | **20.3 / 20.2** | 24.1 / 24.2 | **14.2 / 14.1** | 21.0 / 21.0 | game thread 1,642 -> 1,939 (walks 572 -> 836); GPU thread 1,426 -> 1,337, no wait for the GPU |
+
+Read plainly, one PR at a time:
+
+- **#83, the recording cuts: real on the thread, within noise as pictures.** The recording is 91 ms a window
+  cheaper in the First District and 85 in the busier view (the PR expected 60 and 77). The First District's picture
+  rate is the same to 0.1 in both runs, because the saved time went into the wait for the GPU (above). The busier
+  view reads +0.3 (18.35 off against 18.67 on) with the two off runs 0.3 apart: within noise.
+- **#84, `pendlazy`: real.** +0.55 in the First District, **+2.4 in the pause menu** (both runs to 0.1), nothing in
+  the busier view. On Destiny Islands (two runs) the picture rate is at the cap either way; with it off the submit
+  is 628 -> 673 ms and the wait for the GPU 4 -> 43 from frame 6,000, and 603 -> 1,020 / 142 -> 516 in the room's
+  load (4,000-6,000).
+- **#81, `pendskip`: small and real.** +0.2 First District, +0.5 pause menu, +0.5 busier view, the same in both
+  runs; the GPU thread does 70-100 ms a window less with it. Destiny Islands (two runs): the cap either way, GPU
+  thread 1,261 -> 1,323 with it off, submit 628 -> 761.
+- **#85, `objtex`: real on the worker, within noise as pictures.** The GS worker does 60 ms a window less in the
+  First District and 166 less in the busier view; the picture rate is the same in the First District and +0.3 in
+  the busier view with the off runs 0.3 apart. The worker is not the limit in either stretch (it waits 1,000 ms a
+  window for the GPU thread), so that is the expected result. `objtex=0` under `gsworker=2`, where it should show
+  as pictures, is not run.
+- **#86, `pppref ldback qwake`: real on the game thread, within noise as pictures.** The game thread does 46 ms a
+  window less in the First District and 339 less in the pause menu (where the GPU is the limit), and the bytes into
+  the worker's ring fall from 10.1 to 1.9 MiB a window (the PR expected 9.0 -> ~2.1). Pictures: 25.1 against
+  25.0 / 25.2. The one-at-a-time runs and the `waitprof=1` pair for `qwake` are not run.
+- **#77, the GS-ops cuts: they cost pictures.** With the five off the worker's run clock is 308 ms a window higher
+  (869 -> 1,177), as the PR measured, but the picture rate is **0.3 higher in the First District and 0.35 higher in
+  the busier view**, in both runs and outside the 0.1 spread. With the cuts on, the game waits 192 ms a window for
+  the worker; with them off, 109. The cuts defer work (`clutlazy`, `kbpages`: copies that wait for a reader) and the
+  log does not say which of the five makes the game wait longer; that needs the five one at a time with
+  `waitprof=1`. The worker's time is not the limit here, so nothing is gained for it today.
+- **`sndcore=1`: real, the largest of the set outside the pause menu.** By default (`sndcore=3`) the system core is
+  not granted on this console and the sound's ticking and mixing threads float over cores 0-2 (`mask 70000` in the
+  `threads:` line; ~445 ms a window). `sndcore=1` pins them to the GS worker's core, which has room (869 of 2,000):
+  +0.65 in the First District, +1.0 in the busier view, +0.4 over 3,000-7,000, nothing in the pause menu, the two
+  runs within 0.1. It is the only switch here that helps the busier view, where the game thread is the limit.
+
+- **`gsworker=2`: does not tie, by a wide margin.** #77 asked whether the inline path now ties the worker in
+  Traverse Town. It does not: 20.3 against 25.1 in the First District and 14.2 against 18.7 in the busier view, both
+  runs within 0.1. The game thread is full (1,939 and 1,949 of 2,000, the DMA walks 836 and 1,058) while the GPU
+  thread never waits for the GPU. Only the pause menu, which the GPU limits, is the same (24.1). The worker stays.
+
+**4. `subtime=1`** (`0.6.0-tt-subtime`, one run). Its cost: 24.3 against 25.1 in the First District and 18.0 against
+18.7 in the busier view, nothing in the pause menu. The `submit steps` line (ms of a 2 s window, steps of 5 ms and
+more):
+
+| step | First District | busier view | pause menu |
+| --- | --- | --- | --- |
+| frame-start wait (for the GPU) | 366 | 148 | 1,493 |
+| begin: target uploads | **240** | **216** | 2 |
+| draw: native GL draw | 73 | 99 | 11 |
+| draw: matrices | 57 | 84 | 12 |
+| the call list | 61 | 72 | 16 |
+| vertex copy | 50 | 55 | 13 |
+| end: flush | 48 | 56 | 13 |
+| draw: uniforms | 36 | 45 | 9 |
+| draw: a scene's first GL draw | 34 | 34 | 10 |
+| target upload: block list | 30 | 28 | 37 |
+| the other draw steps (checks, pipeline state, attributes, program, texture bind, ring GL draw) | 94 | 116 | 34 |
+| programs op, other ops, texture: bind and palette | 48 | 56 | 11 |
+| all steps | 1,146 | 1,021 | 1,663 |
+
+**The per-pass lines are wrong in this build, and rebuilt here.** `host/vita/main.c` declares
+`kh1_vita_stp_us[9][40]`; `host/vita/vitagl.c` defines it `[9][ST_N]` with `ST_N` = 31. The watchdog therefore reads
+row *q*'s step *k* at `q*40+k` of an array laid out `q*31+k`: only the `display` line is right, the others carry
+other passes' values under the wrong names, and `pass CLUT pass` / `pass other` print the totals and the counts that
+follow the array in memory. The per-pass *counts* (scenes, draws, vertices, uploads) are declared correctly and are
+right. Since each printed value is a known cell of the real array, the table can be put back (`q*40+k` -> pass
+`(q*40+k)/31`, step `(q*40+k)%31`), less the cells no line prints (9 of every 40):
+
+| pass (ms of a 2 s window) | First District | busier view | what is in it | cells not printed |
+| --- | --- | --- | --- | --- |
+| display | 21 | 15 | draws 10, end 9 | none |
+| 3D | 96 + its draws | 106 + its draws | texture ops 16, other ops 16, target upload 15, end 15, programs 12, begin 7 | **every `draw:` step but ring GL draw** (about 240 ms of the totals line belongs here) |
+| slot capture | 177 | 149 | **begin 151** (the target uploads), draws 14, end 11 | ring GL draw, programs, other ops |
+| off-screen | 135 | 155 | **begin 85**, draws 32, end 13 | the frame-start steps (not this pass's) |
+| outside a scene | 489 | 287 | frame-start wait 366, the call list 61, vertex copy 50, target upload 12 | the draw steps (not this pass's) |
+| recovered / the totals line | 919 / 1,146 | 712 / 1,021 | | |
+
+So of the First District's submit (1,199 ms a window), 366 is waiting for the GPU, 240 is writing uploads into the
+slot-capture and off-screen targets when their scenes begin (4.9 ms a picture, in 356 begins a window), and about
+330 is the 3D pass with its 10,600 draws. The uploads at begin are the largest CPU item left in the submit.
+
+**Two things that went wrong on the console.**
+
+- One start hung (`0.6.0-tt-pendskip0-2-starthang`): the log ends after the `clocks:` line, before vitaGL's context
+  line, and stays there for 900 s. The console answered FTP throughout, the runner stopped the app and put the files
+  back, and the same run started normally seven minutes later. One start in 30; not a suspend. It is a hang in or
+  before vitaGL's start, 2 s after the previous run's app was killed, and nothing more is known about it.
+- The console dropped off the network once, **after a run had ended, not during play**. Run 22
+  (`0.6.0-di-pendlazy0-2`, launched 00:35 after about three hours of back-to-back runs) gave no FTP answer when the
+  runner first asked at 00:41 and no ping afterwards, so the owner's files stayed set aside until the console was
+  woken at 08:07 (`hw_run.sh --restore`, config.txt compared byte for byte). The run's log, fetched then, is whole:
+  12,000 frames, `frames: stop` at 219 s, the awake line at its start, no crash dump. So the game had stopped (and
+  with it the power ticks) about 140 s before the runner's first poll, which waits 360 s whatever the run's length.
+  The five Destiny Islands runs before it had the same idle gap and survived, so the log cannot say whether this
+  was a suspend with nothing ticking or the battery. Either way it is the runner's quiet time, not `awake=1`: a
+  run that ends early leaves the console idle and untouched until the poll.
+
+**What this leaves for the port** (measured basis in brackets):
+
+1. `sndcore=1` as the default when the system core is not granted (+0.7 / +1.0; the worker's core has 1,100 ms a
+   window free). It wants one run on a fight and on Destiny Islands first.
+2. The First District is now GPU-thread-plus-GPU: the next CPU cut on the GPU thread there has to be paired with
+   less GPU work a picture (fill), or it turns into waiting (#83's result).
+3. The busier view is the game thread: 51.3 ms of its own work a picture, 863 of each 2,000 in the DMA walks.
+4. #77's five cuts one at a time with `waitprof=1`, to find the one that makes the game wait for the worker, and
+   then either fix it or turn it off (+0.3).
+5. The uploads into targets at a scene's begin: 240 ms a window in the First District's submit, the largest CPU
+   step left there (slot capture 151, off-screen 85).
+6. The per-pass table's declaration (`kh1_vita_stp_us[9][40]` in main.c against `[9][ST_N]`), so the next
+   `subtime=1` log needs no rebuilding.
+7. The runner: poll for `frames: stop` from the run's expected end, not after a fixed 360 s, so a short run does not
+   leave the console idle with the owner's files set aside.
+8. The runs still owed: `objtex=0` under `gsworker=2`, #86's one-at-a-time runs and `qwake`'s `waitprof=1` pair,
+   #83's one-at-a-time and check-mode runs, a fight route for any of them.
 
 ### What is already native and needs no track
 

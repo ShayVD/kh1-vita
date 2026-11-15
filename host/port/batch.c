@@ -127,42 +127,42 @@ static void absorb(KH1Batcher *b, u32 nv) {
     b->gstate = KH1_GRP_DONE;
 }
 
-int kh1_batch_prim_key_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,
-                         const KH1BatchKey *k,u32 nv,u32 sig) {
+/* 2026-11-14 (cmdbuf.c keymemo): kh1_batch_prim_sig with d / p's key given (kh1_batch_key's, computed once a state) */
+int kh1_batch_prim_key(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p, const KH1BatchKey *kp, u32 nv, u32 sig) {
     int opened;
     if (!d->n) return 0;
     if (b->gstate == KH1_GRP_REPEAT) {
-        if (k->sx0 == b->cx0 && k->sx1 == b->cx1 && matches(&b->grp[b->rep], k, nv, sig)) {
+        if (kp->sx0 == b->cx0 && kp->sx1 == b->cx1 && matches(&b->grp[b->rep], kp, nv, sig)) {
             absorb(b, nv);
             return 0;
         }
         replay(b);
     }
     if ((b->gstate == KH1_GRP_DONE || b->gstate == KH1_GRP_RECORD) && !b->gfull && b->ngrp &&
-        k->sx0 == b->ux1 && k->sx1 > k->sx0 && k->sy0 == b->grp[0].k.sy0 && k->sy1 == b->grp[0].k.sy1 &&
-        matches(&b->grp[0], k, nv, sig)) {
+        kp->sx0 == b->ux1 && kp->sx1 > kp->sx0 && kp->sy0 == b->grp[0].k.sy0 && kp->sy1 == b->grp[0].k.sy1 &&
+        matches(&b->grp[0], kp, nv, sig)) {
         b->gstate = KH1_GRP_REPEAT;
         b->rep = 0;
-        b->cx0 = k->sx0;
-        b->cx1 = k->sx1;
+        b->cx0 = kp->sx0;
+        b->cx1 = kp->sx1;
         absorb(b, nv);
         return 0;
     }
-    opened = plain(b, k, nv, KH1_BEV_NEW);
-    if (b->gstate != KH1_GRP_RECORD || !b->ngrp || k->sx0 != b->ux0 || k->sx1 != b->ux1 || k->sy0 != b->grp[0].k.sy0 ||
-        k->sy1 != b->grp[0].k.sy1) {
+    opened = plain(b, kp, nv, KH1_BEV_NEW);
+    if (b->gstate != KH1_GRP_RECORD || !b->ngrp || kp->sx0 != b->ux0 || kp->sx1 != b->ux1 || kp->sy0 != b->grp[0].k.sy0 ||
+        kp->sy1 != b->grp[0].k.sy1) {
         b->gstate = KH1_GRP_RECORD;
         b->ngrp = 0;
-        b->ux0 = k->sx0;
-        b->ux1 = k->sx1;
+        b->ux0 = kp->sx0;
+        b->ux1 = kp->sx1;
         b->gfull = !opened; /* a group shares no batch with what came before it (its batches get widened) */
-        ev(b, KH1_BEV_GROUP, k, !b->gfull);
+        ev(b, KH1_BEV_GROUP, kp, !b->gfull);
     }
     if (b->ngrp < KH1_BATCH_GROUP && !feedback(d, p)) {
-        b->grp[b->ngrp].k = *k;
+        b->grp[b->ngrp].k = *kp;
         b->grp[b->ngrp].nv = nv;
         b->grp[b->ngrp].sig = sig;
-        ev(b, KH1_BEV_REC, k, b->ngrp);
+        ev(b, KH1_BEV_REC, kp, b->ngrp);
         b->ngrp++;
     } else {
         if (!b->gfull) ev(b, KH1_BEV_END, 0, 0);
@@ -171,23 +171,33 @@ int kh1_batch_prim_key_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPa
     return opened;
 }
 
-
-int kh1_batch_prim_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,u32 nv,u32 sig) {
+int kh1_batch_prim_sig(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p, u32 nv, u32 sig) {
     KH1BatchKey k;
-    if(!d->n)return 0;
-    kh1_batch_key(d,p,&k);
-    return kh1_batch_prim_key_sig(b,d,p,&k,nv,sig);
+    if (!d->n) return 0;
+    kh1_batch_key(d, p, &k);
+    return kh1_batch_prim_key(b, d, p, &k, nv, sig);
 }
+
+int kh1_batch_prim_key_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,
+                         const KH1BatchKey *k,u32 nv,u32 sig) {
+    return kh1_batch_prim_key(b,d,p,k,nv,sig);
+}
+
 /* 0.0.96 (cmdbuf.c primbulk): a primitive of key d / p would only join the open batch (plain(), one PRIM event with
  * KH1_BEV_NEW): the column group is recording and can no longer merge (full, or sampling its own target), under the
  * same scissor and rows; nothing else in kh1_batch_prim_sig would happen.  The cheap fields first */
+int kh1_batch_steady_key(const KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p, const KH1BatchKey *k) {
+    if (!d->n || !b->open || b->broken || b->gstate != KH1_GRP_RECORD || !b->gfull || !b->ngrp) return 0;
+    if (b->ngrp < KH1_BATCH_GROUP && !feedback(d, p)) return 0;
+    if (k->setup || memcmp(k, &b->cur, sizeof *k)) return 0;
+    return k->sx0 == b->ux0 && k->sx1 == b->ux1 && k->sy0 == b->grp[0].k.sy0 && k->sy1 == b->grp[0].k.sy1;
+}
 int kh1_batch_steady(const KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p) {
     KH1BatchKey k;
     if (!d->n || !b->open || b->broken || b->gstate != KH1_GRP_RECORD || !b->gfull || !b->ngrp) return 0;
     if (b->ngrp < KH1_BATCH_GROUP && !feedback(d, p)) return 0;
     kh1_batch_key(d, p, &k);
-    if (k.setup || memcmp(&k, &b->cur, sizeof k)) return 0;
-    return k.sx0 == b->ux0 && k.sx1 == b->ux1 && k.sy0 == b->grp[0].k.sy0 && k.sy1 == b->grp[0].k.sy1;
+    return kh1_batch_steady_key(b, d, p, &k);
 }
 
 /* the counts of prims such primitives with verts vertices in all, as plain() keeps them */

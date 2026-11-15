@@ -295,7 +295,45 @@ static void skin(void) {
     CHECK("skin: kh1_nat_tris skips the skinned record and reads the plain one", nplain == 3);
 }
 
+/* 2026-11-14 (natdraw.c natfold): the NEON fold against the scalar one, bit for bit, over made-up matrices of every
+ * count a draw can have, both Z formats, a scale and an X shift (a build without NEON has the scalar form only: the
+ * same answers trivially; tests/port_selftest.sh also runs this for ARM under qemu-arm) */
+int memcmp(const void *, const void *, __SIZE_TYPE__);
+extern int kh1_nat_foldfast;
+extern u32 kh1_nat_fold_n, kh1_nat_fold_bad;
+static void foldfast(void) {
+    static u32 m[KH1_NAT_MATS * 16];
+    static f32 a[KH1_NAT_MATS * 16], b[KH1_NAT_MATS * 16];
+    KH1RenderPass p;
+    u32 i, n, t, bad = 0, n0 = kh1_nat_fold_n;
+    for (t = 0; t < 2000; t++) {
+        memset(&p, 0, sizeof p);
+        p.w = t & 1 ? 960 : 512;
+        p.h = t & 2 ? 544 : 448;
+        p.scale = t & 4 ? 1.5f : 1.0f;
+        p.ox = t & 8 ? 53.0f : 0.0f;
+        p.ofx = 0x7000;
+        p.ofy = 0x7200;
+        n = 1 + t % KH1_NAT_MATS;
+        for (i = 0; i < n * 16; i++) m[i] = bits_of(rnd(-4096.0f, 4096.0f) * (i % 7 == 3 ? 1.0e-6f : 1.0f));
+        if (t % 5 == 0) m[t % (n * 16)] = 0;
+        kh1_nat_foldfast = 0;
+        kh1_nat_fold(&p, t & 16 ? 0x0A000070u : 0x01000070u, t & 32 ? 37 : 0, m, n, a);
+        kh1_nat_foldfast = 1;
+        kh1_nat_fold(&p, t & 16 ? 0x0A000070u : 0x01000070u, t & 32 ? 37 : 0, m, n, b);
+        if (memcmp(a, b, n * 64)) bad++;
+        kh1_nat_foldfast = 2;
+        kh1_nat_fold(&p, t & 16 ? 0x0A000070u : 0x01000070u, t & 32 ? 37 : 0, m, n, b);
+        if (memcmp(a, b, n * 64)) bad++;
+    }
+    kh1_nat_foldfast = 1;
+    CHECK("natfold: the fast fold's bytes are the scalar fold's", bad == 0);
+    CHECK("natfold: check mode found no difference", kh1_nat_fold_bad == 0);
+    CHECK("natfold: the matrices are counted", kh1_nat_fold_n - n0 == 3u * (2000 / KH1_NAT_MATS) * (KH1_NAT_MATS * (KH1_NAT_MATS + 1) / 2) + 3u * ((2000 % KH1_NAT_MATS) * (2000 % KH1_NAT_MATS + 1) / 2));
+}
+
 int main(void) {
+    foldfast();
     skin();
     fold();
     cull();

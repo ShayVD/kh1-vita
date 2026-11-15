@@ -198,6 +198,8 @@ extern u32 D_00272CF0[];
 extern void *D_00351BE0[0x18];
 extern u8 D_00277E40[], D_00278210[];
 void kh1_dma_b_sends(u32 header, const u32 *progs, u32 nprog);
+void kh1_dma_ot_chain(u32 tadr);
+extern u8 D_00573E40[];
 static void null_b_sends(void) {
     static int done;
     u32 p[0x18 + 2], i;
@@ -207,6 +209,54 @@ static void null_b_sends(void) {
     p[0x18] = (u32)(unsigned long)D_00277E40;
     p[0x19] = (u32)(unsigned long)D_00278210;
     kh1_dma_b_sends((u32)(unsigned long)D_00272CF0, p, 0x18 + 2);
+    kh1_dma_ot_chain((u32)(unsigned long)D_00573E40); /* 2026-11-14 (objtex): func_0015ff78's step 2, its GIF chain */
+}
+/* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"): the log's two lines, the counts
+ * since the last call (the Vita's watchdog; the host calls it once, at the end) */
+int snprintf(char *, __SIZE_TYPE__, const char *, ...);
+extern int kh1_dma_objtex;
+extern u32 kh1_dma_ot_n, kh1_dma_ot_kept, kh1_dma_ot_now[3], kh1_dma_ot_drop_img, kh1_dma_ot_late_img, kh1_dma_ot_sync_n[3],
+    kh1_dma_ot_shape;
+extern u32 kh1_pipes_ot_binds, kh1_pipes_ot_tex_built, kh1_pipes_ot_pal_built, kh1_pipes_ot_pal_ops, kh1_pipes_ot_fail,
+    kh1_pipes_ot_us, kh1_pipes_ot_chk_n, kh1_pipes_ot_chk_tex, kh1_pipes_ot_chk_pal, kh1_pipes_ot_chk_texels;
+extern u32 kh1_pipes_cls_n[3][3], kh1_pipes_cls_us[2][3];
+int kh1_dma_ot_ends(u32 *fn, u32 *n, int max);
+int kh1_objtex_lines(char *b, int n) {
+    static u32 was[40];
+    u32 now[40], d[40], i, k = 0;
+    now[k++] = kh1_dma_ot_n; now[k++] = kh1_dma_ot_kept; now[k++] = kh1_dma_ot_now[0]; now[k++] = kh1_dma_ot_now[1];
+    now[k++] = kh1_dma_ot_now[2]; now[k++] = kh1_dma_ot_drop_img; now[k++] = kh1_dma_ot_late_img;
+    now[k++] = kh1_dma_ot_sync_n[0]; now[k++] = kh1_dma_ot_sync_n[1]; now[k++] = kh1_dma_ot_sync_n[2];
+    now[k++] = kh1_dma_ot_shape; now[k++] = kh1_pipes_ot_binds; now[k++] = kh1_pipes_ot_tex_built;
+    now[k++] = kh1_pipes_ot_pal_built; now[k++] = kh1_pipes_ot_pal_ops; now[k++] = kh1_pipes_ot_fail;
+    now[k++] = kh1_pipes_ot_us; now[k++] = kh1_pipes_ot_chk_n; now[k++] = kh1_pipes_ot_chk_tex;
+    now[k++] = kh1_pipes_ot_chk_pal; now[k++] = kh1_pipes_ot_chk_texels; /* 21 */
+    for (i = 0; i < 9; i++) now[k++] = kh1_pipes_cls_n[i / 3][i % 3]; /* 21.. */
+    for (i = 0; i < 6; i++) now[k++] = kh1_pipes_cls_us[i / 3][i % 3]; /* 30.. */
+    for (i = 0; i < k; i++) {
+        d[i] = now[i] - was[i];
+        was[i] = now[i];
+    }
+    {
+        u32 ef[8], en[8];
+        int ne = kh1_dma_ot_ends(ef, en, 8), j, o;
+        o = snprintf(b, (__SIZE_TYPE__)n, "objtex: the GS ops that ended a wait:");
+        for (j = 0; j < ne && o < n - 24; j++) o += snprintf(b + o, (__SIZE_TYPE__)(n - o), " %08x x %u", ef[j], en[j]);
+        if (o < n - 2) b[o++] = '\n';
+        b += o;
+        n -= o;
+    }
+    return snprintf(b, (__SIZE_TYPE__)n,
+        "objtex=%d: %u renderer B textures; %u left in the model's file (%u uploads never done, %u done later: the wait "
+        "ended %u times by a GS op, %u by a draw with another texture, %u by the list), uploaded at once %u (the slot "
+        "drawn into), %u (FRAME / ZBUF there), %u (check mode); %u other chains from there; %u binds from the file (%u "
+        "textures and %u palettes built, %u palette ops, %u ms), %u went the GS way; check: %u textures (%u texels), %u "
+        "with other texels, %u with another palette\n"
+        "gs worker's texture work by GS address: map pages %u CLUT loads (%u us) %u lookups (%u us) %u uploads; renderer "
+        "B's slot %u (%u us) %u (%u us) %u; the rest %u (%u us) %u (%u us) %u",
+        kh1_dma_objtex, d[0], d[1], d[5], d[6], d[7], d[8], d[9], d[2], d[3], d[4], d[10], d[11], d[12], d[13], d[14],
+        d[16] / 1000, d[15], d[17], d[20], d[18], d[19],
+        d[21], d[30], d[24], d[33], d[27], d[22], d[31], d[25], d[34], d[28], d[23], d[32], d[26], d[35], d[29]);
 }
 static void null_dma_walk(int ch, u32 chcr, u32 tadr) {
     char local;

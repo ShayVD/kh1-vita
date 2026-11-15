@@ -544,6 +544,79 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
     c->prims++;
 }
 
+/* 2026-11-14 (keymemo; docs/native-plan.md "The GPU thread's recording in Traverse Town"; config.txt keymemo=, host
+ * KH1_HOST_KEYMEMO).  Every primitive op, native draw and join test built the batch key of its draw state and pass again
+ * (kh1_batch_key: a 212-byte key cleared and filled; a native draw two or three times: the join test, the batcher, and
+ * first a 220-byte copy of the state for the textured draws' lin bit), though the recorder's caller draws everything
+ * between two state ops in one state.  The caller now names that state (kh1_cmd_state: pipes.c r_state, with the
+ * addresses it will pass until the next one), and the key of it, its lin variant and that one's key are made once, when
+ * first asked for.  A d / p at any other address is keyed as before, so the tests' callers are unchanged.  0: every key
+ * built as before; 2: check mode, every kept key and variant compared with one built fresh (kh1_cmd_keymemo_bad) */
+int kh1_cmd_keymemo = 1;
+u32 kh1_cmd_keymemo_asked, kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad;
+static struct {
+    const KH1CmdRec *r;
+    const KH1DrawState *d;
+    const KH1RenderPass *p;
+    int have, have_l, have_kl;
+    KH1BatchKey k, kl;
+    KH1DrawState nd; /* d with pipe[0 .. 1].shader.lin set (native()'s) */
+} sm;
+void kh1_cmd_state(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p) {
+    sm.r = r;
+    sm.d = d;
+    sm.p = p;
+    sm.have = sm.have_l = sm.have_kl = 0;
+}
+/* d's lin variant (native(): a textured draw's): the kept one for the named state, else built in *tmp */
+static const KH1DrawState *lin_of(const KH1CmdRec *r, const KH1DrawState *d, KH1DrawState *tmp) {
+    u32 i;
+    if (kh1_cmd_keymemo && r == sm.r && d == sm.d) {
+        if (!sm.have_l) {
+            sm.nd = *d;
+            for (i = 0; i < 2; i++) sm.nd.pipe[i].shader.lin = 1;
+            sm.have_l = 1;
+        } else if (kh1_cmd_keymemo == 2) {
+            *tmp = *d;
+            for (i = 0; i < 2; i++) tmp->pipe[i].shader.lin = 1;
+            if (memcmp(tmp, &sm.nd, sizeof *tmp)) kh1_cmd_keymemo_bad++;
+        }
+        return &sm.nd;
+    }
+    *tmp = *d;
+    for (i = 0; i < 2; i++) tmp->pipe[i].shader.lin = 1;
+    return tmp;
+}
+/* d / p's batch key: the kept one for the named state or its lin variant, else built in *tmp */
+static const KH1BatchKey *key_of(const KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, KH1BatchKey *tmp) {
+    KH1BatchKey *k = 0;
+    int *have = 0;
+    kh1_cmd_keymemo_asked++;
+    if (kh1_cmd_keymemo && r == sm.r && p == sm.p) {
+        if (d == sm.d) {
+            k = &sm.k;
+            have = &sm.have;
+        } else if (d == &sm.nd && sm.have_l) {
+            k = &sm.kl;
+            have = &sm.have_kl;
+        }
+    }
+    if (!k) {
+        kh1_cmd_keymemo_made++;
+        kh1_batch_key(d, p, tmp);
+        return tmp;
+    }
+    if (!*have) {
+        kh1_cmd_keymemo_made++;
+        kh1_batch_key(d, p, k);
+        *have = 1;
+    } else if (kh1_cmd_keymemo == 2) {
+        kh1_batch_key(d, p, tmp);
+        if (memcmp(tmp, k, sizeof *k)) kh1_cmd_keymemo_bad++;
+    }
+    return k;
+}
+
 /* 0.0.96 (primbulk=1, the default; config primbulk=, host KH1_HOST_PRIMBULK): the GS path's primitives of one op
  * (pipes.c r_prim / r_strip) joined into the open draw command in bulk once the batcher only joins them
  * (kh1_batch_steady): their vertices in one ring copy, the batch's counts once, no key, signature or event a
@@ -559,7 +632,11 @@ int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p
     if (!kh1_cmd_primbulk || r->open_pending || r->cur < 0 || r->dropped || r->in_xi || r->in_xj || r->in_skin) return 0;
     c = &r->cmd[r->cur];
     if (c->kind != KH1_CMD_DRAW || !c->prims || !c->nv || c->xv || c->nmat || c->lost) return 0;
-    return kh1_batch_steady(&r->b, d, p);
+    if (!d->n) return 0;
+    {
+        KH1BatchKey kt;
+        return kh1_batch_steady_key(&r->b, d, p, key_of(r, d, p, &kt));
+    }
 }
 int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, u32 nper, u32 count) {
     KH1Cmd *c = &r->cmd[r->cur];
@@ -610,6 +687,13 @@ int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, 
     return 1;
 }
 
+/* 2026-11-14 (natrecskip; docs/native-plan.md "The GPU thread's recording in Traverse Town"; config.txt natrecskip=, host
+ * KH1_HOST_NATRECSKIP).  The batcher records the first primitives of a column group so a repeat of them can be replayed
+ * (KH1_BEV_REC: the draw state, the pass and up to six vertices copied into r->grp).  Every native draw went through
+ * that too: 220 + 56 bytes of state and 168 bytes of vertices a draw, the vertices read from where the draw's are,
+ * which for a cached run is natvb's GPU memory.  0: recorded as before */
+int kh1_cmd_natrecskip = 1;
+u32 kh1_cmd_natrecskip_n;
 static void on_event(void *ctx, u32 what, const KH1BatchKey *k, u32 arg) {
     KH1CmdRec *r = (KH1CmdRec *)ctx;
     s32 i;
@@ -621,6 +705,13 @@ static void on_event(void *ctx, u32 what, const KH1BatchKey *k, u32 arg) {
         prim(r, k, arg);
         break;
     case KH1_BEV_REC:
+        /* 2026-11-14 (natrecskip): a native draw is a batch of its own (native() breaks the batch before and after
+         * it), so its column group ends with it and the primitive recorded here is never replayed (r->grp is read only
+         * by prim() for a group's repeat): the copy is left out */
+        if (xj_native && kh1_cmd_natrecskip) {
+            kh1_cmd_natrecskip_n++;
+            break;
+        }
         if (arg < KH1_BATCH_GROUP) {
             KH1CmdGrpPrim *g = &r->grp[arg];
             g->d = *r->in_d;
@@ -657,11 +748,13 @@ void kh1_cmd_init(KH1CmdRec *r, void *vmem, u32 vslot, void *umem, u32 uslot) {
 }
 
 void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, u32 sig) {
+    KH1BatchKey kt;
     r->in_d = d;
     r->in_p = p;
     r->in_v = v;
     r->in_n = n;
-    kh1_batch_prim_sig(&r->b, d, p, n, sig);
+    if (!d->n) return; /* (kh1_batch_prim_sig's first test) */
+    kh1_batch_prim_key(&r->b, d, p, key_of(r, d, p, &kt), n, sig);
 }
 
 void kh1_cmd_prim_key(KH1CmdRec *r,const KH1DrawState *d,const KH1RenderPass *p,
@@ -719,8 +812,7 @@ static int nat_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p,
         kh1_cmd_nat_nojoin[3]++;
         return 0;
     }
-    kh1_batch_key(d, p, &k);
-    if (memcmp(&k, &c->k, sizeof k)) {
+    if (memcmp(key_of(r, d, p, &k), &c->k, sizeof k)) {
         kh1_cmd_nat_nojoin[2]++;
         return 0;
     }
@@ -854,8 +946,7 @@ static void vb_clut_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH
         c->pass + 1 != r->npass || !all || c->xi32 == 2 || c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
         (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)))
         return;
-    kh1_batch_key(d, p, &k);
-    if (!memcmp(&k, &c->k, sizeof k)) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT]++;
+    if (!memcmp(key_of(r, d, p, &k), &c->k, sizeof k)) kh1_cmd_natvb_clut[KH1_NATVB_CLUT_STATE_COMPAT]++;
 }
 
 static void vb_boundary_draw(const KH1Cmd *c) {
@@ -885,8 +976,7 @@ static void vb_kept_boundary(const KH1CmdRec *r, const KH1DrawState *d, const KH
         c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
         (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)))
         return;
-    kh1_batch_key(d, p, &k);
-    if (!memcmp(&k, &c->k, sizeof k)) kh1_cmd_natvb_keep[src + 4]++;
+    if (!memcmp(key_of(r, d, p, &k), &c->k, sizeof k)) kh1_cmd_natvb_keep[src + 4]++;
 }
 
 static void vb_index32(u32 *o, const u16 *xi, u32 n, u32 b) {
@@ -963,8 +1053,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
-    kh1_batch_key(d, p, &k);
-    if (memcmp(&k, &c->k, sizeof k)) {
+    if (memcmp(key_of(r, d, p, &k), &c->k, sizeof k)) {
         kh1_cmd_natvb_nojoin[1]++;
         return 0;
     }
@@ -1809,7 +1898,8 @@ int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
  * within JC_KEEP frames and the rings did not take it back */
 /* 0.0.68 (config fillstat=): the GS path's draws' bounding boxes, in K pixels of the target (blended ones apart), and the
  * primitive groups measured: an estimate of the GPU's fill (the 0.0.67 Dive's effects: the GPU ~1.4 s a window busy) */
-int kh1_cmd_fillstat = 1;
+int kh1_cmd_fillstat = 0; /* 2026-11-14: opt-in (a bounding box a GS path primitive on the GPU thread, ~50-65 K a 2 s
+                           * window in Traverse Town: profiling); the host's KH1_HOST_FILLSTAT */
 u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
 int kh1_cmd_natbjk = 1;
 u32 kh1_cmd_natbjk_put, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom;
@@ -1867,16 +1957,13 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     u8 *u;
     u32 bytes = nmat * 64;
     static KH1DrawState nd; /* 2026-10-31: a texture, the shader's lin (drawstate.h): r->in_d here */
+    KH1BatchKey kt;
     u32 i;
     if (!n || !nmat || nmat > 255) return 0;
     /* 2026-10-31: every native textured draw is lin, not only KH1_NAT_LIN's: the native textured vertex shader hands
      * its colour over in a TEXCOORD (shadergen.c; a COLOR varying is clamped on the Vita), which only the lin
      * fragment shader reads.  Without mi's bit 7 its w is 1, so the divide changes nothing */
-    if (d->pipe[0].shader.tex) {
-        nd = *d;
-        for (i = 0; i < 2; i++) nd.pipe[i].shader.lin = 1;
-        d = &nd;
-    }
+    if (d->pipe[0].shader.tex) d = lin_of(r, d, &nd); /* (2026-11-14, keymemo: once a state) */
     if (r->in_xj ? 0 /* (natbjoin: a chain's draw is a command of its own) */
         : r->in_xi ? kh1_cmd_natvbjoin && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
                    : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
@@ -1891,7 +1978,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     r->in_n = n;
     r->in_skin = skin;
     xj_native = 1;
-    i = (u32)kh1_batch_prim_sig(&r->b, d, p, n, 0);
+    i = d->n ? (u32)kh1_batch_prim_key(&r->b, d, p, key_of(r, d, p, &kt), n, 0) : 0;
     xj_native = 0;
     if (!i || r->cur < 0 || r->dropped) { /* a state that draws nothing, or no room */
         r->in_skin = 0;

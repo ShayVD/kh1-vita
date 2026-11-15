@@ -33,6 +33,11 @@ void kh1_gsq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 n
 /* 2026-11-07 (docs/native-plan.md "PATH2's split images joined"): set by the producer while a joined op's data is a
  * GIF IMAGE packet still coming (dmawalk.c direct_qwords, config p2join=): the op is not published every few KiB, so
  * it reaches the worker whole (up to a quarter of the ring) */
+/* 2026-11-14 (objtex, dmawalk.c): while kh1_gsq_guard is set, the GS queue's consumer calls kh1_gsq_guard_fn with each
+ * op (its function, arguments and data) before it runs the op (an object texture waiting in its file is uploaded before any op that could
+ * read or write GS memory) */
+extern int kh1_gsq_guard;
+extern void (*kh1_gsq_guard_fn)(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw);
 extern int kh1_gsq_hold;
 /* the same with data of any length (copied, then padded with zeros to whole qwords; never joined): fn
  * reads the length from its arguments */
@@ -41,6 +46,7 @@ void kh1_gsq_put_bytes(KH1GsqFn fn, const u32 *args, u32 nargs, const void *data
  * position (kh1_gsq_wait(kh1_gsq_pos()) is kh1_gsq_sync): the Vita's vblank keeps one frame in flight */
 u32 kh1_gsq_pos(void);
 void kh1_gsq_wait(u32 pos);
+int kh1_gsq_passed(u32 pos); /* 2026-11-14: kh1_gsq_wait's test with no wait: 1 when every op put before pos has run */
 /* the ops put so far handed to the worker (put publishes on its own every few KiB) */
 void kh1_gsq_flush(void);
 /* returns once every op put so far has run: the GS model is then the game thread's to read or change
@@ -50,6 +56,10 @@ void kh1_gsq_sync(void);
 /* the watchdog's counts (host/vita/main.c): microseconds the worker spent running ops, microseconds the
  * game thread waited for it (syncs and a full ring), the syncs that had to wait; kh1_vu1_clock's */
 extern volatile u32 kh1_gsq_us_busy, kh1_gsq_us_wait, kh1_gsq_waits;
+/* 2026-11-14 (gsqueue.c q_wake_producer; config.txt qwake=, host KH1_HOST_QWAKE): a waiting producer woken only at the
+ * position it waits for; the signals sent and the ops that sent none, by queue (GS, recording, walk) */
+extern int kh1_gsq_qwake;
+extern volatile u32 kh1_gsq_wake_n[3], kh1_gsq_wake_kept[3];
 /* session 147b: the worker's time by op function since the last take (up to KH1_GSQ_OPS functions, the last
  * slot also taking any beyond): fn the op's function address (out/vita/kh1.elf's symbols name it), us, n;
  * the count returned, each slot's time and count zeroed */

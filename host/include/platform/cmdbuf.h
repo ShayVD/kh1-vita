@@ -260,6 +260,16 @@ void kh1_cmd_prim_key(KH1CmdRec *r,const KH1DrawState *d,const KH1RenderPass *p,
 extern int kh1_cmd_primbulk;
 extern u32 kh1_cmd_primbulk_prims, kh1_cmd_primbulk_puts;
 int kh1_cmd_prims_ok(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p);
+/* 2026-11-14 (cmdbuf.c keymemo; config keymemo=, host KH1_HOST_KEYMEMO): the caller's draws up to the next call are all
+ * in the state at d / p (the addresses it will pass): the batch key, the textured native draws' lin variant and its key
+ * are then made once.  A caller that never calls it gets every key built as before */
+extern int kh1_cmd_keymemo;
+extern u32 kh1_cmd_keymemo_asked, kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad;
+void kh1_cmd_state(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p);
+/* 2026-11-14 (cmdbuf.c natrecskip; config natrecskip=, host KH1_HOST_NATRECSKIP): 1 (the default) a native draw's first
+ * primitive is not copied into the column group's record (never replayed); 0 as before */
+extern int kh1_cmd_natrecskip;
+extern u32 kh1_cmd_natrecskip_n;
 /* 2026-11-12 (cmdbuf.c xjoin; config xjoin=, host KH1_HOST_XJOIN): 1 (the default) a GS path primitive whose batch opened
  * only for transfers between goes on in the open draw command when nothing between writes or reads a target or fills the
  * texture entry or palette slot it reads; 0 a command of its own, as before */

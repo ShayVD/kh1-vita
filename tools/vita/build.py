@@ -86,6 +86,15 @@ UNIT_INC = {
     "src/ppp/keshpdtt.nostrict.c": ["-include", "platform/vu0inl.h"],  # the shapes' sprites
 }
 
+# Stage 9 (2026-11-13): KH1_FNPROF=1 builds the opt-in function profile (host/vita/fnprof.c, config fnprof=1):
+# the game's files, host/ovr and the port's math / builder / walk entry files get -finstrument-functions.  A
+# profiling build only: every instrumented call pays two hook calls.
+# The headers' inline helpers (a NEON op each) are left out: a hook pair on each would outweigh them.
+FNPROF = ["-finstrument-functions", "-finstrument-functions-exclude-file-list=vu0r_v4.h,vu0r_ops.h,vu0r_mat.h,forms.h,platform/vu.h,vu0inl.h"] \
+    if os.environ.get("KH1_FNPROF") == "1" else []
+FNPROF_PORT = {("port", f) for f in ("libvu0.c", "vu0.c", "asm_c.c", "vu0r.c", "vu0r_fast.c", "vu0r_native.c", "ppp.c", "ppp_batch.c")} | \
+              {("null", f) for f in ("dmawalk.c", "plat_null.c", "threads.c")}
+
 # gcc 14 and later refuse these by default (vitasdk's gcc is 15; the Linux cross gcc may be older)
 CFLAGS_GCC14 = ["-Wno-error=return-mismatch", "-Wno-error=declaration-missing-parameter-type"]
 
@@ -104,7 +113,8 @@ def platform_opt(d, f):
 def vita_platform_flags(d, f):
     # the kit's modules (third_party/vita-port-kit) are vitasdk code like host/vita's: the SDK's enums
     sdk = d == "vita" or d.startswith("third_party/")
-    return census_platform_flags(d, f) + platform_opt(d, f) + (["-fshort-enums"] if sdk else [])
+    prof = FNPROF if d == "ovr" or (d, f) in FNPROF_PORT else []
+    return census_platform_flags(d, f) + platform_opt(d, f) + (["-fshort-enums"] if sdk else []) + prof
 def armlinux_platform_flags(d, f):
     return census_platform_flags(d, f) + platform_opt(d, f)
 
@@ -197,7 +207,7 @@ def compile_game(cc, files, ovl, out):
             text, calls[path] = ovl_rewrite(p.stdout)
             src = os.path.join(out, path + ".i")
             open(src, "w").write(text)
-        p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + FNPROF + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
                            env=dict(os.environ, LC_ALL="C"))
         errs = census.first_error(p.stderr)
         return path, p.returncode == 0, errs or ([p.stderr.strip()[-300:]] if p.returncode else [])
