@@ -1,0 +1,331 @@
+# Native objects renderer (renderer B): where it stands and what is left
+
+2026-11-13, after natmap step 2, the `drawsplit` measurements and item B /
+`dmaasync` (`destiny-islands-live-views-0.0.107.md`, `native-plan.md`).
+
+## Why renderer B
+
+At the Destiny Islands horizon (0.0.118 A/B, 2 s windows) `skipobj=1` gave
+**19.5 pictures a second** against 15 (`skipmap=1`: 18). It is the largest
+single part of the scene's work. Even removed whole, the picture stays under
+20: the four cores do ~188 ms of CPU a picture and 30 pictures need ~110–133.
+
+## What a renderer B object costs today (0.0.122, per 2 s window, ~30 pictures)
+
+~2,800 mesh chains a window (~94 a picture; a chain is an object part, ~7.4
+VIF packets), ~20,800 packets, all natvb hits (`natvb=2`: 90 misses).
+
+| thread | stage | ms a window | per chain |
+| --- | --- | --- | --- |
+| game | the B sends' walk: header 36, program 36, mesh 275 (VU1 hand-off 283 of it) | ~350 | ~125 µs |
+| game | of it, natone: staleness 46, runs 160, hand-off 29 | 235 | |
+| GS worker | `w_bdraw` (one op a chain) | ~110 | ~39 µs |
+| graphics | renderer B ops (`r_nat_chain` → `bj_draw`: each part's matrices folded, natbjoin's draw) | 256 | ~91 µs |
+| graphics | their draws' submission (6,102 draws × ~17.5 µs) | ~107 | ~38 µs |
+| **all** | | **~820** | **~290 µs ≈ 27 ms a picture** |
+
+Already done (`native-plan.md` stages 5–6): natcall, natone (a chain handed
+over as one op), natbsend, natonepin, natbjoin / natbjk (a chain's packets
+joined into ~2 draws from kept index lists), natvb (vertices on the GPU).
+What is left is per packet and per chain bookkeeping on three threads: each
+packet's hit path on the game thread (key, sampled hash, stubs, matrices
+copied into the pool), the worker's op, and on the graphics thread each part's
+matrices folded and its draw recorded, then submitted.
+
+## The remaining lever
+
+The objects' cost is now the PS2 path's shape itself: the game builds each
+object's DMA packets (model builder, `mdlgs`), the port walks them, recognises
+the cached packets, and re-derives on three threads what the game knew at the
+start: which model, which parts, which bone matrices. A native objects
+renderer would take the object at the game's draw call instead (as natmap took
+the map at the grid chain), keep each model's parts on the GPU once, and per
+frame hand only the bone matrices to one draw per part and material: no packet
+building, no walk, no hit path, no worker op, one fold of the bones.
+
+Expected: most of the ~27 ms a picture above, and part of the game's model
+builder time (0.0.75's scope: `func_001b3870` 17 ms a picture inclusive, then).
+
+## Milestones (proposed)
+
+| # | deliverable | check |
+| --- | --- | --- |
+| O1 | diagnostic: the game's object draw entry points at the horizon (which builders, how many models / parts / bones a picture, what changes frame to frame), counted on the Vita | the counts against natone's chains |
+| O2 | reader: a model's parts and their vertices / indices from the game's model data, equal to what natvb caches for the same chains | host test on the extracted models |
+| O3 | shadow mode: the native draw list built beside the PS2 path, counters only | Vita log |
+| O4 | drawing: one draw per part and material from the GPU copies, bones folded once; the PS2 path skipped for those objects | host image check, Vita visual check |
+| O5 | measurement at the horizon and in a fight | pictures a second, per-thread ms |
+
+## O1 (0.0.124): the model draws counted
+
+`objstat=1` (off by default) counts every call of the game's per-model draw,
+mdldraw's `func_001606d0` (its override in `host/ovr/mdl.c`, outside the
+copied text, so `ovrcopy.py` still passes): model draws, of them skinned (the
+branch with `p->x4`), distinct models a window (objects, up to 256), draws
+whose first camera-space bone matrix equals the model's last (an unmoved
+model), bones, parts and parts the mask leaves drawn. Watchdog:
+`objstat=1: D model draws (S skinned), M distinct models (X more past the
+table), U draws unmoved since their model's last; B bones, P parts, Q of them
+drawn`. Run with `neonprof=1` for the override's own ms (`neon:` line).
+
+Read against natone's chains (~94 a picture): parts drawn a picture against
+chains says how the game's parts map onto the packets; distinct and unmoved
+models say how much a cache keyed by the model could keep from frame to
+frame.
+
+### O1 on the Vita (0.0.124, horizon, standing still, per 2 s window, ~29 pictures)
+
+| counter | a window | a picture |
+| --- | --- | --- |
+| model draws (`func_001606d0`) | 1,120–1,160 | **~40** |
+| of them the `p->x4` branch | 0 | 0 |
+| distinct objects | 33 | |
+| draws unmoved since the object's last (first bone matrix equal) | 250–613 | ~50 % standing still |
+| bones | 82,000–85,000 | **~2,940** (~73 a model draw) |
+| parts / parts drawn | 3,132 / 3,016 | **~104** drawn (~2.6 a model) |
+| natone's chains (for comparison) | 2,759 | ~95 |
+
+Reading: a drawn part is about one renderer B chain (104 against 95), so the
+native renderer would take ~40 model draws a picture in place of ~95 chains
+of ~7 packets each. The bone count is high (~73 a model draw): the fold and
+the matrices' copy per bone are the per-frame work that stays; the parts'
+meshes are what a GPU cache keyed by the model keeps.
+
+**Crash note.** 0.0.124 crashed twice while Destiny Islands loaded with
+`objstat=1 neonprof=1` (game thread, data aborts in mapdata.c `func_00104eb0`
+and mdlpkt.c `func_00108be8`: memory corrupted somewhere), reached the horizon
+with both off and with `objstat=1` alone. So `neonprof=1` on this build is the
+trigger; the cause inside it is not found yet. Keep `neonprof=0`.
+
+## O2 done: the part reader (2026-11-13)
+
+`host/include/platform/natobj.h`, `host/port/natobj.c`: `kh1_natobj_part(chain,
+g, out)` reads a model part's mesh chain once (no VIF, no VU1), the walk of
+`tools/vu/rb_stream.py` in C: the packets by their DMA tags (CNT, the last
+END; `STCYCL 1,1` + `UNPACK V4-32 +TOPS`), then the records across them by
+func_0015fd20's rule (op 0 matrix slots, 1 + 4 or 1 + 7 qwords; op 1 vertex
+groups, their GIF NLOOP and length checked against the layout g; op 2 bone
+indices; op 0x8000 ends, each the packet's last unpacked qword, jumping to the
+next packet's records). Per packet it gives where the records are and how
+many qwords the UNPACK leaves in VU memory, so they can go to the native
+builders straight from the model's memory.
+
+`tests/host/natobj_test.c` (in `port_selftest.sh`, run empty there):
+`natobj_test build/natobj-models/*.mdls` scans every MOBJ / MENV chunk of the
+user's extracted models (file-relative, as `rb_stream.py --scan`), reads every
+part of both part tables, and builds each packet of the 3-qword layout
+(g & 3 == 0, P18 / P11's stream) with the native renderer's own builder
+(`vu1_draw.h nd_18_build`, which reads a stream from memory): its payload's
+vertex groups and vertices against the reader's.
+
+Destiny Islands' 11 models (`xa_di_1000`–`1041`, `xa_ex_*`, extracted with
+`extract_kingdom.py` into `build/natobj-models/`, ignored by git):
+
+| | natobj_test | rb_stream.py --scan |
+| --- | --- | --- |
+| parts (skinned / xyz-only) | 113 (45 / 14) | 113 (45 / 14) |
+| packets | 1,280 | 1,280 |
+| records op0 / op1 / op2 | 5,517 / 16,552 / 599 | the same |
+| vertices | 74,870 | 74,870 |
+
+P18-layout packets built natively: 558 (7,233 vertex groups, 31,967 vertices),
+none handed back, every payload equal to the reader's counts (1,116 checks).
+Compiles for the Vita (not called there yet).
+
+Left for O3: which program each part's chain runs (P18 / P11 / P10 for the
+plain layouts, P13 / P14 / P17 skinned: the header and program sends before
+the mesh chain), the skinned and xyz-only layouts' builders (natvb13's for
+skinned), and the per-model GPU copy keyed by the model, built from these
+packets with natvb's conversion.
+
+## O3: the shadow mode (0.0.125, `natobj=1`, off by default)
+
+- `natobj.c`: `kh1_natobj_model(mdl, mask)` takes a model draw's part table
+  (the game's `Mdl25`: xc at +0xC, the part records from +0x10, a record's byte
+  1 its mask bit, byte 2 its layout, word 3 its chain) and the mask of the
+  parts not drawn; each drawn part is found by its chain's address in a
+  4,096-entry table (the chain's first tag word kept too, so a model loaded at
+  an address another used is read again) or read with `kh1_natobj_part` and
+  kept. `kh1_natobj_chain(first_tag, n, prog)` looks up a renderer B mesh
+  chain by its first packet's address: found with the same packet count, its
+  program is noted on the part.
+- Hooks: `host/ovr/mdl.c` (after the game's `func_001606d0`, outside the
+  copied text: `ovrcopy.py` passes) and `host/port/vu1.c kh1_vu1_bdraw` (each
+  chain natone takes, after its program is known). Both weak, so tests and
+  builds without natobj.c link.
+- Watchdog: `natobj=1 (shadow): model draws, parts, drawn (found, read,
+  refused, table full); natvb-ready parts a native draw takes; table entries;
+  ms (reading)` and `natobj=1 chains: natone's N, found as a part (by program
+  P10 / P11 / P13 / P15 / P18), no part at that address, another packet count`.
+- Host: `natobj_test` also relocates each part table as the game leaves it,
+  hands it to the shadow twice (read, then found) and reports each part's
+  chain as natone would (its count, P18; and once with another count):
+  113 parts, 113 chains matched, 0 refused, 1,196 checks.
+
+What the Vita run should say: whether natone's chains are the parts' chains
+(the matched share), which programs the objects run at the horizon, and the
+shadow's cost a window.
+
+**0.0.125's log, one line per milestone** (`objstat=1 natobj=1 neonprof=0`):
+`[O1] objstat=1: ...` (the model draws), `[O2] natobj reader on the Vita: R
+parts read, X refused` (the reader on the device's own memory), `[O3]
+natobj=1 (shadow): ...` and `[O3] natobj=1 chains: ...`. O4 (drawing) waits
+for this run: which chains are parts and which programs they run decide what
+it draws first. Host suite: `port_selftest.sh` passes whole (natobj_test in it).
+
+### O1–O3 on the Vita (0.0.125, horizon, per 2 s window, ~29 pictures)
+
+- **[O1]** 1,150–1,190 model draws, 34 distinct models, ~55 % unmoved
+  (standing still), ~86,000 bones, ~3,100 parts drawn.
+- **[O2]** the reader on the device's memory: every part read the first time
+  it was drawn (the run's total in the line below), **0 refused**.
+- **[O3]** shadow: every drawn part found in the table after its first read
+  (86 parts in all), **2 ms a window**. natone's chains: **2,968 of 2,968
+  found as a part with the same packet count** (0 at no part, 0 with another
+  count): a renderer B chain at the horizon *is* a model part. By program:
+  **P18 2,856 (96 %)**, P10 112, none P11 / P13 / P15. Parts a native draw
+  could take now (P18 / P11 program, 3-qword layout): ~2,930 of ~3,100 drawn
+  (94 %).
+
+So O4 starts with P18 parts in the 3-qword layout (the layout natobj_test
+already builds natively), then P10 (xyz-only).
+
+## O4: design bound to the code (2026-11-13)
+
+**Where a part is drawn today.** The game's per-part draw task
+(`mdlgs.nostrict.c func_0015ff78`, a state machine a draw-list entry steps
+through): state 1–2 send the part's GS state (`func_0015f798` /
+`func_0015fc00` / `func_0015f488`: TEX0, CLUT, the header on the GIF channel)
+and `CALLFD` = `func_0015fd20` copies the model's bone matrices into the
+part's own packets (each op 0 record's slot, from bone `i + base`, 4 or 7
+qwords, into uncached memory); **state 4 sends the part's mesh chain on VIF1**
+(`PlatDmaSend(D_0055C640, part record +0x18)`, TTE on). That send is what the
+walk takes and natone hands over (O3: 100 % of natone's chains are these
+sends).
+
+**What already exists.** Each packet of a part already has its GPU mesh: a
+natvb entry (vertices once, strip triangles as indices, the stubs), made by
+natvb on the second sighting; natbjoin joins a chain's packets into ~2 draws
+from kept index lists. So the part's GPU mesh is not the missing piece. What
+is paid every frame is the packet shape around it:
+
+| per frame, per part | thread |
+| --- | --- |
+| bones copied into the packets (`CALLFD`, uncached) | game |
+| the mesh chain walked, natone's per-packet key / staleness / hash, a payload a packet (stubs + matrices copied again) | game (~235 ms a window) |
+| one queue op, each packet's PATH1 mark and payload | GS worker (~110 ms) |
+| each packet's matrices folded, natbjoin's draws recorded | graphics (~256 ms) |
+
+**O4's op.** At state 4, for a part whose natobj entry is ready (P18, the
+3-qword layout, every packet a live natvb entry): no VIF1 send. One native op
+instead, put where the send would have been walked (with `dmaasync=0` the
+walk is synchronous, so the order with the part's GS state is kept): the
+part's id and its matrices taken once from the bone buffer (`bones[i + base]`
+for each op 0 record, the order natone's payloads would have), handed to the
+GPU thread, which folds them once and draws the part's joined lists. `CALLFD`
+is skipped for such parts (no packet reads the copy).
+
+**What must stay exact** (natone's rules, vu1owe_test): the VU1 / VIF1 state
+the chain would leave (the three matrix slots' last matrices, TOPS / ITOP,
+CYCLE, the program's idle PC, the code registers), and the header's colour /
+fog (natvb keys its entries on them: a part drawn with another colour falls
+back to today's path).
+
+**Steps.**
+1. **Part plan** (game thread, host-tested): per natobj part, its packets'
+   natvb entries, the op 0 records' bone indices in order, the joined index
+   list, the VU state the chain leaves; built once, checked against natone's
+   payloads for the same chain (the same stubs, matrices and last slots).
+2. **The op** (`natobj=2`): state 4's send replaced for ready parts; the GPU
+   thread's draw from the plan; fallbacks counted (`[O4]` log line).
+3. Vita: image check, then O5's measurement (`[O5]`: per-thread ms and
+   pictures against `natobj=0`).
+
+### O4 step 1 done: the part's matrix plan (2026-11-13)
+
+`natobj.h kh1_natobj_plan(part, plan)`: for a P18 part (3-qword layout) read
+by `kh1_natobj_part`, each packet's payload matrices in nd_18_build's order,
+each named by its bone: an op 0 record's matrix is the bone in its arg (what
+`func_0015fd20` copies there, plus the model's base); a vertex whose slot has
+no matrix in its packet yet takes the slot's register, the bone the slot last
+got in an earlier packet; a slot used before any op 0 of the part loads it is
+`KH1_NATOBJ_PLAN_PRIOR` (its matrix is from before the part). Also each
+packet's matrix count and the three slots' bones as the part leaves them.
+
+`natobj_test` checks it the hard way: every op 0 slot of the part's packets
+filled as `func_0015fd20` does (7 qwords from bone `arg`'s 128-byte entry,
+each bone's words unique), each packet built by `nd_18_build` with the slot
+registers carried from packet to packet as natone sets them (`nb_slots`), and
+every payload matrix compared with the bone the plan names. Destiny Islands'
+models: **54 P18 parts planned, 2,790 payload matrices equal to their bones,
+0 needing a slot from before the part**, 4,544 checks. So a P18 part's
+matrices can be taken straight from the model's bone buffer, and no part at
+the horizon depends on the VU state another part left.
+
+Step 2 uses it: at the draw task's state 4, the part's matrices from the
+bones (`bones[plan + base]`), natvb's entries for its packets and natbjoin's
+joined lists for the draw, the slots left as `plan.last` says.
+
+### O4 step 2 split: why one draw per part (measured on the host)
+
+Step 1's plans give the part's matrices by bone: the 54 P18 parts' **2,790
+payload matrices are 884 distinct bones** (3.2× fewer; at most 63 in one part,
+9 parts over 32). Today the graphics thread folds and uploads all 2,790 (each
+packet's own), and natbjoin draws ~2.2 a chain. A native part draw folds and
+uploads each bone once and draws the part in one call when its bones fit
+`u_m` (32 matrices): the graphics thread's object work, not only the game
+thread's, goes down. So step 2 is split:
+
+- **2a (done):** `kh1_natobj_mesh(part, plan, rgba, f, mesh)`: every packet's
+  payload (`kh1_vu1_p18_build`, vu1.c's wrapper of `nd_18_build`) put once
+  (`kh1_nat_put`, natdraw.c's `put`), the matrix index renumbered to the
+  part's bones (first-appearance order, ≤ 32; `KH1_NATOBJ_MESH_BONES` above),
+  the triangles by natvb's strip rule as 16-bit indices from the part's first
+  vertex. `natobj_test`: **45 parts in one draw each, 11,824 triangles, every
+  vertex equal to its packet's `kh1_nat_tris` output and every matrix index
+  meaning the same bone**; 9 parts over 32 bones (left to today's path until a
+  split by bone groups). Compiles for the Vita.
+- **2b (next):** the meshes in a natobj reserve of natvb's arena (as natmap's),
+  built at a part's first ready sighting with the header's colour / F (a part
+  seen with another colour falls back); at the draw task's state 4 one P18
+  payload (the part's bones from the bone buffer, one `KH1_NAT_VB` stub) in
+  place of the VIF1 send, `CALLFD` skipped, the VU's slots left as `plan.last`
+  says; `natobj=2`; `[O4]` counts (drawn, fallbacks by reason).
+
+### O4 step 2b: the draw (0.0.126, `natobj=2`, off by default)
+
+- **Hook:** `mdlgs.nostrict.c func_0015ff78` state 4 (port-only, `#ifndef
+  KH1_PS2`): `kh1_natobj_draw(part chain, bones, f1, f2, base)` — the same
+  arguments `CALLFD` gives `func_0015fd20`; 1 = drawn natively, the VIF1 send
+  skipped (the task goes on to state 5). `CALLFD` still runs (the packets keep
+  their matrices: a fallback part is drawn exactly as before).
+- **natobj.c `kh1_natobj_draw`:** a part the shadow table knows as P18 in the
+  3-qword layout (`f2 & 2` clear); its mesh built at its first native draw
+  (`kh1_natobj_part` → `kh1_natobj_plan` → `kh1_natobj_mesh`) into a 2 MiB
+  reserve of natvb's arena under natmap's (natdraw.c's ring leaves both out),
+  the indices into natvb's CPU mirror, keyed by the header's colour / F
+  (`kh1_vu1_obj_key`: nd_18_build's header words); the payload: P18's header,
+  one `KH1_NAT_VB` stub (the mesh: drawn by r_native_op's cached-stub branch,
+  like natvb's), the part's bones from the bone buffer (`bones + (bone +
+  base) × (f1 & 1 ? 128 : 64)`, first 64 bytes each). A full reserve is laid
+  out again once `kh1_natvb_done` passed its last stub (natjc's page epochs
+  moved, natmap's rule); a part read again by the shadow drops its mesh.
+- **vu1.c `kh1_vu1_obj_draw`:** natone's gate (`bd_gate`, P18 at its entry in
+  micro memory), then what natone's loop leaves for the part's packets:
+  STCYCL 1,1, a PATH1 mark and a TOPS swap a packet, the three slots from the
+  plan's last bones, one payload (`nd_give`, its stub numbered), tpc at P18's
+  end, the code registers from the chain's last word.
+- **Falls back** (the chain sent as before), counted in `[O4]`: not a P18 part
+  in the table, its plan, over 32 bones, reserve full, another colour / F, the
+  VU not at P18's entry, the walker asynchronous (`dmaasync` on), a mesh build.
+- **Log:** `[O4] natobj=2: parts drawn natively (packets not sent), meshes
+  built (ms); fallbacks by reason; reserve KiB, resets` and `[O5] natobj=2:
+  pictures this window; native share of the drawn parts`.
+- **Host:** `natobj_test` also runs `kh1_natobj_draw` on Destiny Islands'
+  parts with a 16 MiB arena: 45 meshes built in the reserve, all 45 stopped at
+  natone's gate (no VU1 program on the host), the 9 over 32 bones counted as
+  such. The hand-over itself is first exercised on the Vita.
+
+**Risk:** this is the first step that changes what is drawn. If the objects
+look wrong or the game crashes, `natobj=1` (shadow) or `0` restores today's
+path; the `[O4]` line says how many parts took the native path.

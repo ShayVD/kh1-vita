@@ -10,6 +10,7 @@
 /* 2026-11-08: natdraw.c's natvb names vu1.c's native paths use (natgrid's natvbmap since 0.0.30, natone's gate): the
  * cache off here, never reached (kh1_vu1_draw is not set) */
 int kh1_natvb, kh1_natvb_map;
+u32 kh1_natvb_seq; /* (2026-11-13: vu1.c kh1_vu1_map_draw numbers its stubs) */
 u32 kh1_natvb0_bad, kh1_natvb0_hits; /* (0.0.52: the P2 / P3 grid replay counts its stubs) */
 /* (0.0.45 / 0.0.52: natvb3's names, nd_23's and the P2 / P3 grid replay's; off here) */
 int kh1_natvb3;

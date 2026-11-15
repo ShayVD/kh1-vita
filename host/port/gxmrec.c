@@ -61,6 +61,7 @@ typedef struct {
     s16 tslot, pslot;
     u8 src, wtex;
     u32 tex0_lo, tex0_hi;
+    u32 tile;            /* (regtile) the bound texture's tile form: tile_of() of the command that set it */
     int region;
     s16 sx0, sy0, sx1, sy1;
 } Bound;
@@ -134,6 +135,14 @@ static const KH1PipeKey *frag_cut(const KH1CmdRec *r, const KH1Cmd *k, KH1PipeKe
     return out;
 }
 
+/* 2026-11-15 (sampler.h kh1_sampler_tile, the Vita's regtile): the backend binds a tile texture or the cache's entry
+ * by the sampler of the command that sets the texture, so two draws of one TEX0 whose REGION_REPEAT tiles differ (or
+ * one tiled, one not) are two bindings: the tile bits and masks, 0 with no tile (always, where kh1_sampler_tile is 0) */
+static u32 tile_of(const KH1Sampler *s) {
+    return (u32)(s->u.tile != 0) | (u32)(s->v.tile != 0) << 1 | (s->u.tile ? (u32)s->u.lo << 2 : 0) |
+           (s->v.tile ? (u32)s->v.lo << 17 : 0);
+}
+
 static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     const KH1Cmd *k = &r->cmd[ci];
     const KH1DrawState *d = &k->d;
@@ -157,7 +166,7 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     /* the texture: the cache's entry or a target's own (the same for every GPU draw of the command) */
     if (d->pipe[0].shader.tex &&
         (!b->tex || b->tslot != k->tslot || b->pslot != k->pslot || b->src != k->samples || b->wtex != k->wtex || b->tex0_lo != d->tex0_lo ||
-         b->tex0_hi != d->tex0_hi)) {
+         b->tex0_hi != d->tex0_hi || b->tile != tile_of(&d->sampler))) {
         c = emit(g, KH1_GXM_SET_TEXTURE, ci);
         if (c) {
             c->slot = k->samples ? -1 : k->tslot;
@@ -174,6 +183,7 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
         b->wtex = k->wtex;
         b->tex0_lo = d->tex0_lo;
         b->tex0_hi = d->tex0_hi;
+        b->tile = tile_of(&d->sampler);
         g->frame.textures++;
     }
     if (!b->region || b->sx0 != k->k.sx0 || b->sy0 != k->k.sy0 || b->sx1 != k->k.sx1 || b->sy1 != k->k.sy1) {

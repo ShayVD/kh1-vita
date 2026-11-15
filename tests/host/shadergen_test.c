@@ -1459,7 +1459,36 @@ static void fragcut(void) {
           !fbad && fmax <= 1);
 }
 
+/* 2026-11-12 (fasthalf): with kh1_shader_half the fast form declares its colour registers half4 and keeps r1, r3, r5
+ * float4; the exact form keeps every register float4; the interpreter's results are unchanged (it runs the statement
+ * table, not the declarations) */
+extern int kh1_shader_half;
+static void fast_half(void) {
+    KH1ShaderKey k = key0();
+    char before[KH1_SHADER_TEXT];
+    k.tex = KH1_TEXFMT_P8;
+    k.tcc = 1;
+    k.fog = 1;
+    k.discard = 1;
+    k.atst = 6; /* GREATER */
+    k.fast = 2;
+    frag(&k);
+    memcpy(before, text, sizeof before);
+    CHECK("fasthalf=0: every register float4", find_str(before, "float4 r0 =") && !find_str(before, "half4"));
+    kh1_shader_half = 1;
+    frag(&k);
+    CHECK("fasthalf: r0 r2 r4 r6 r7 half4", find_str(text, "half4 r0 =") && find_str(text, "half4 r2 =") &&
+          find_str(text, "half4 r4 =") && find_str(text, "half4 r6 =") && find_str(text, "half4 r7 ="));
+    CHECK("fasthalf: r1 r3 r5 float4", find_str(text, "float4 r1 =") && find_str(text, "float4 r3 =") &&
+          find_str(text, "float4 r5 ="));
+    k.fast = 0;
+    frag(&k);
+    CHECK("fasthalf: the exact form unchanged", !find_str(text, "half4"));
+    kh1_shader_half = 0;
+}
+
 int main(void) {
+    fast_half();
     parse();
     texfunc();
     fog();

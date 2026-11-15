@@ -59,6 +59,11 @@ void kh1_natgrid_reset(void);
  * kh1_natgrid_flush before it walks anything of the chain (a cell not replayed) and at the chain's end.  0 hands each
  * cell on as it is replayed (0.0.43) */
 extern int kh1_natgrid_sort;
+/* P2a: persistent opaque material identities and batch-order plans; default 1,
+ * 0 uses the original grouping path. No matrices or live GS state are cached. */
+extern int kh1_natgrid_plan;
+extern u32 kh1_natgrid_plan_hits, kh1_natgrid_plan_made, kh1_natgrid_plan_batches;
+extern u32 kh1_natgrid_material_hits, kh1_natgrid_material_made;
 /* the watchdog's: flushes, texture states (groups) handed on, batches handed on sorted, DIRECTs the cells had */
 extern u32 kh1_natgrid_sflush, kh1_natgrid_sgroups, kh1_natgrid_sbatches, kh1_natgrid_sdirects;
 void kh1_natgrid_flush(void);

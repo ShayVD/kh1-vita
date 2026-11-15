@@ -251,6 +251,8 @@ extern u32 kh1_cmd_nat_nojoin[4]; /* runs not joined: no native draw just before
 void kh1_cmd_init(KH1CmdRec *r, void *vmem, u32 vslot, void *umem, u32 uslot);
 /* a primitive drawn in d / p: its n GPU vertices (v 0: counted, not written), sig as batch.h's */
 void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, u32 sig);
+void kh1_cmd_prim_key(KH1CmdRec *r,const KH1DrawState *d,const KH1RenderPass *p,
+                      const KH1GpuVert *v,u32 n,u32 sig,const KH1BatchKey *prepared);
 /* 0.0.96 (cmdbuf.c primbulk; config primbulk=, host KH1_HOST_PRIMBULK): kh1_cmd_prims_ok says whether a primitive of
  * d / p would only join the open draw command (the batcher's kh1_batch_steady, the command a GS path draw); then
  * kh1_cmd_prims_put joins count primitives of nper vertices each (v, one after another) as kh1_cmd_prim would one at a
@@ -306,8 +308,20 @@ int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass 
  * 1 when drawn so (*draws / *tris counted), 0 when the caller must draw it as before (nothing recorded then).
  * 2: check mode, each kept list compared with the one the joins write (kh1_cmd_natjc_bad) */
 extern int kh1_cmd_natjc;
+/* P2a: P0 descriptor hints; full record/page validation, current dynamic state. */
+extern int kh1_cmd_jcplan;
+extern u32 kh1_cmd_jcplan_hits, kh1_cmd_jcplan_misses, kh1_cmd_jcplan_records;
 extern u8 *kh1_natjc_mem;   /* the kept lists' memory (0: natjc off), read by the GPU as an index buffer */
 extern u32 kh1_natjc_bytes;
+/* P1: startup-only capacity (4096 reference, 8192 default). Returns 0 on
+ * unsupported values or after first cache initialization; never resets live data. */
+int kh1_cmd_jc_capacity_set(u32 entries);
+u32 kh1_cmd_jc_capacity(void);
+/* Startup-only independent map/replay and chain arenas, default on. */
+int kh1_cmd_jc_split_set(u32 split);
+u32 kh1_cmd_jc_split(void);
+u32 kh1_cmd_jc_metadata_bytes(void);
+#include "jcdiag.h"
 extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
     kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
 /* 0.0.63 (cmdbuf.c natjcb; config natjcb=, host KH1_HOST_NATJCB): renderer B's joined draws kept the same way: a draw

@@ -704,14 +704,16 @@ static __inline__ void nd0_vert(const u32 *c, const u32 *t, float32x4_t scv, con
 #endif
 
 /* P0's one matrix: column k of P x W, P (vf01-04) applied to W's column k (vf13-16) */
-static __inline__ void nd0_mat(f32 (*m)[4]) {
+/* (2026-11-13, natmap C2: of P and W given, the game's set-up data's qw 12-15 / 8-11) */
+static __inline__ void nd0_mat_of(f32 (*m)[4], const u32 (*p)[4], const u32 (*w)[4]) {
     u32 k, r;
     for (k = 0; k < 4; k++) {
-        f32 w0 = fin(vf[13 + k][0]), w1 = fin(vf[13 + k][1]), w2 = fin(vf[13 + k][2]), w3 = fin(vf[13 + k][3]);
+        f32 w0 = fin(w[k][0]), w1 = fin(w[k][1]), w2 = fin(w[k][2]), w3 = fin(w[k][3]);
         for (r = 0; r < 4; r++)
-            m[k][r] = fin(vf[1][r]) * w0 + fin(vf[2][r]) * w1 + fin(vf[3][r]) * w2 + fin(vf[4][r]) * w3;
+            m[k][r] = fin(p[0][r]) * w0 + fin(p[1][r]) * w1 + fin(p[2][r]) * w2 + fin(p[3][r]) * w3;
     }
 }
+static __inline__ void nd0_mat(f32 (*m)[4]) { nd0_mat_of(m, (const u32(*)[4])(vf + 1), (const u32(*)[4])(vf + 13)); }
 /* 2026-11-01: nd_0_build reads the batch from VU memory (e 0) or from the four held unpacks (nc_a): the tag, the
  * positions (V4-32), the colours (V4-8) and ST (V2-16 or V4-16), each element as the unpack would have written it;
  * *tw the tag's w (the clipped fans' template) */
@@ -1505,13 +1507,14 @@ static __inline__ __attribute__((always_inline)) u32 nd_23_build(int p3, u32 (*o
  * (nd_23_build's test, on the box's corners: each is linear in the position, so the box's corners bound every vertex),
  * with a margin for the corners' and the vertices' rounding */
 /* 0.0.63: the test's matrix and screen w row, as the box test reads them from the VU's registers */
-static void nd3_box_mat(f32 (*cm)[4], f32 *sw) {
+static void nd3_box_mat_of(f32 (*cm)[4], f32 *sw, const u32 (*p)[4], const u32 (*w)[4]) { /* (natmap C2: P / W given) */
     u32 k, j;
     for (k = 0; k < 4; k++) {
-        sw[k] = fin(vf[1 + k][3]);
-        for (j = 0; j < 4; j++) cm[k][j] = fin(vf[13 + k][j]);
+        sw[k] = fin(p[k][3]);
+        for (j = 0; j < 4; j++) cm[k][j] = fin(w[k][j]);
     }
 }
+static void nd3_box_mat(f32 (*cm)[4], f32 *sw) { nd3_box_mat_of(cm, sw, (const u32(*)[4])(vf + 1), (const u32(*)[4])(vf + 13)); }
 static int nd3_box_in_m(const f32 *bx, const f32 (*cm)[4], const f32 *sw) {
     u32 i;
     for (i = 0; i < 8; i++) {

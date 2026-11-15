@@ -35,6 +35,11 @@ def main():
     assert len(cases)==12 and operations <= cases, (operations-cases,cases)
     for name in ('vitagl.c','vgl_ui.c','display.c','menu.c'):
         text = (ROOT/'host/vita'/name).read_text()
+        # The display owner may wait for vitaGL's display queue at orderly
+        # process shutdown. It does not submit or configure rendering state.
+        if name == 'display.c':
+            assert len(re.findall(r'\bsceGxmDisplayQueueFinish\s*\(\s*\)', text)) == 1
+            text = re.sub(r'\bsceGxmDisplayQueueFinish\s*\(\s*\)', '', text)
         assert not re.search(r'\bsceGxm\w+\s*\(',text), name
     build = (ROOT/'tools/vita/build.py').read_text()
     assert '("vita", ("gxm.c",))' in build and '"-lvita2d"' not in build
@@ -46,7 +51,7 @@ def main():
     assert hashlib.sha256((library/'libvitaGL.a').read_bytes()).hexdigest()==metadata['library_sha256']
     exports = subprocess.check_output([nm,'-g','--defined-only',str(library/'libvitaGL.a')],text=True)
     extensions = ['vglBindSharedDepthBuffer','vglTexturePalettePointer','vglGetBufferDataPointer',
-                  'vglGetTextureStride','vglSetLogCallback','vglGetSceneFence']
+                  'vglGetTextureStride','vglSetLogCallback','vglGetSceneFence','vglVertexUniformRowsKH1']
     for symbol in extensions:
         assert re.search(r'\bT '+symbol+r'$',exports,re.M), symbol
     assert subprocess.check_output(['git','-C',str(library),'rev-parse','HEAD'],text=True).strip()==metadata['commit']
@@ -60,13 +65,17 @@ def main():
         owners = {'kh1_vita_gxm_init':'host/vita/vitagl.c', 'kh1_vita_gxm_frame':'host/vita/vitagl.c',
                   'vita2d_init':'host/vita/vgl_ui.c', 'vglBindSharedDepthBuffer':'source/gxm.c',
                   'vglTexturePalettePointer':'source/textures.c', 'vglGetTextureStride':'source/textures.c',
-                  'vglGetBufferDataPointer':'source/buffers.c', 'vglSetLogCallback':'source/debug.c'}
+                  'vglGetBufferDataPointer':'source/buffers.c', 'vglSetLogCallback':'source/debug.c',
+                  'vglVertexUniformRowsKH1':'source/custom_shaders.c'}
         addr2line = str(sdk/'bin/arm-vita-eabi-addr2line')
         locations = subprocess.check_output([addr2line, '-e', str(elf)] + [addresses[s] for s in owners], text=True).splitlines()
         for (symbol, suffix), location in zip(owners.items(),locations):
             assert suffix+':' in location, (symbol,location)
         for obj in ('vitagl.c.o','vgl_ui.c.o','display.c.o','menu.c.o'):
             imports = subprocess.check_output([nm,'-u',str(elf.parent/'vita'/obj)],text=True)
+            if obj == 'display.c.o':
+                assert len(re.findall(r'\bU sceGxmDisplayQueueFinish$', imports, re.M)) == 1
+                imports = re.sub(r'^.*\bU sceGxmDisplayQueueFinish$', '', imports, flags=re.M)
             assert not re.search(r'\bU sceGxm',imports), obj
         report['link'] = {'elf_sha256': hashlib.sha256(elf.read_bytes()).hexdigest(),
                           'definitions':dict(zip(owners,locations))}

@@ -323,8 +323,70 @@ static DObj25 *mdldraw_neon(Obj25 *o, M25 m, Prm25 *p, void *arg) {
 #undef VU_MUL_MTX
 #undef ADD_ATT
 
+/* 2026-11-13 (docs/native-objects-renderer.md O1; config objstat=1, off by default): each model draw counted, its model
+ * (the header's skinned or plain mesh, as the function picks it), its bones, its parts and those its mask leaves drawn,
+ * whether it takes the skinned branch (p->x4) or the plain one; distinct models a window (up to OBJ_SEEN, then counted
+ * as more), and how many of a window's draws drew the same model at the same camera-space matrix as its last draw (an
+ * unmoved model: the first bone matrix the function writes, compared with the last time). Read and cleared by the
+ * Vita's watchdog (kh1_objstat_line) */
+int kh1_objstat;
+u32 kh1_objstat_n[8]; /* draws, bones, parts, parts drawn, skinned draws, distinct models, more models, unmoved draws */
+#define OBJ_SEEN 256
+static const void *obj_seen[OBJ_SEEN];
+static f32 obj_last[OBJ_SEEN][16];
+static u32 obj_nseen;
+void kh1_objstat_reset(void) {
+    u32 i;
+    for (i = 0; i < 8; i++) kh1_objstat_n[i] = 0;
+    obj_nseen = 0;
+}
+static void obj_note(Obj25 *o, Prm25 *p, DObj25 *r) {
+    Hd25 *h = o->x0;
+    Mdl25 *m0;
+    u32 k, cnt = 0, at;
+    if (!h) return;
+    m0 = (p->x0 & 1) && h->x8 ? h->x8 : h->x0;
+    if (!m0) return;
+    for (k = 0; k < (u32)m0->xc; k++)
+        if (!(p->x28 & (1 << m0->parts[k].p.b1))) cnt++;
+    kh1_objstat_n[0]++;
+    kh1_objstat_n[1] += (u32)m0->n;
+    kh1_objstat_n[2] += (u32)m0->xc;
+    kh1_objstat_n[3] += cnt;
+    kh1_objstat_n[4] += p->x4 != 0;
+    for (at = 0; at < obj_nseen && obj_seen[at] != (const void *)o; at++) ;
+    if (at == obj_nseen) {
+        if (obj_nseen < OBJ_SEEN) {
+            obj_seen[obj_nseen] = o;
+            for (k = 0; k < 16; k++) obj_last[obj_nseen][k] = -1e30f;
+            obj_nseen++;
+            kh1_objstat_n[5]++;
+        } else {
+            kh1_objstat_n[6]++;
+            return;
+        }
+    }
+    if (r && r->x10 && r->x10->x0) {
+        const f32 *b = (const f32 *)r->x10->x0;
+        int same = 1;
+        for (k = 0; k < 16; k++) {
+            if (b[k] != obj_last[at][k]) same = 0;
+            obj_last[at][k] = b[k];
+        }
+        kh1_objstat_n[7] += same;
+    }
+}
+/* 2026-11-13 (docs/native-objects-renderer.md O3, natobj=1): the model drawn and its mask to the shadow mode
+ * (host/port/natobj.c; weak: builds without it) */
+extern int kh1_natobj __attribute__((weak));
+void kh1_natobj_model(const u8 *mdl, u32 mask) __attribute__((weak));
 DObj25 *func_001606d0(Obj25 *o, M25 m, Prm25 *p, void *arg) {
     DObj25 *r;
     OVR_DISPATCH(OVR_MDLDRAW, r = mdldraw_neon(o, m, p, arg), r = kh1c_func_001606d0(o, m, p, arg));
+    if (kh1_objstat) obj_note(o, p, r);
+    if (&kh1_natobj && kh1_natobj && kh1_natobj_model && r && o->x0) {
+        Hd25 *h = o->x0;
+        kh1_natobj_model((const u8 *)((p->x0 & 1) && h->x8 ? h->x8 : h->x0), (u32)p->x28);
+    }
     return r;
 }

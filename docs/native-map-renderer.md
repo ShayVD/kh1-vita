@@ -1,0 +1,749 @@
+# Native map renderer (`natmap`): design
+
+Date: 2026-11-13. Branch `feat-vitaGL`. Design document; no code yet.
+Evidence: [live views 0.0.107–0.0.118](destiny-islands-live-views-0.0.107.md),
+[30 FPS roadmap](destiny-islands-30fps-hardware-roadmap.md) P2, the earlier
+"A. The map as a native renderer: cells, not batches" in
+[native-plan.md](native-plan.md), and [P2a](destiny-islands-p2-map-plans-0.0.106.md).
+
+## Why
+
+Heavy horizon, 0.0.118, per picture (`skipmap=1` against the baseline): the
+map costs **~15 ms on the graphics thread, ~11 on the game thread and ~7 on the
+GS worker**. The graphics thread is the binding one (66 ms a picture, budget
+33). The existing caches (`natgrid` replay, `natgridpin`, `natgridsort`,
+`natjc`, `natgridplan`, `natvb3`) already avoid VU1 and VIF parsing, but every
+frame still walks the grid chains, checks and hands off every visible cell,
+emits per-batch GS operations and records and joins per-batch draws. The map
+is static between room loads; that per-frame work rebuilds the same result.
+
+## What the map files hold (all 180 on the user's disc)
+
+`tools/vu/amesh_survey.py` over every `<ww>00_<nn>.bin` (names found by the
+disc index's hash; extracted read-only, outside Git): **0 decode errors**,
+file versions 4, 5, 7, 9, 10, one structure.
+
+| Part | All maps | Shape |
+| --- | --- | --- |
+| Grid | up to 896 cells a map; 103,700 mesh A and 35,196 mesh B cell refs | cell boxes (8 corners, per-cell values in the w words), per cell a mesh A REF and/or a mesh B REF |
+| Mesh A (opaque, P0) | 279,709 batches, 6.05 M vertices (~34 K a map) | one unpack layout (STCYCL 3,1; V4-32 position + strip flag, V4-8 colour, V2-16 ST); TRISTRIP with TME (some AA1, 15 K untextured); per batch group a DIRECT with TEX0_2 + CLAMP_2 (CLD 1: the CLUT loaded from CBP 0x3E00–0x3F00) |
+| Mesh B (translucent, P2/P3) | 48,645 batches, 796 K vertices | one unpack layout (V4-16 ST with the UV-scroll index 0–14 in w); TRISTRIP with ABE |
+| Far meshes (P4) | 2 sections in every map | own inline texture IMAGE uploads; fans |
+| Animated cells | 29 of 180 maps (cell 0 w6 = frames + 20) | |
+| Textures | PSMT4 / PSMT8 / PSMT8H / PSMCT32 atlases 512×256 or 256×256 | REGION_CLAMP windows (179 K writes), REGION_REPEAT tiles (38 K) |
+
+One loader therefore covers every room. Special cases stay on the existing
+path until handled: animated cells, the 0x11 sphere-map flag (one room), far
+meshes, and any cell whose content does not match its learned form.
+
+## Architecture
+
+```
+game builds the frame's grid chains (its own visibility, its own order)
+   │
+kh1_dma_walk ── grid_of(tadr) ≥ 0 and natmap on ──► natmap_chain()            (game thread)
+   │                                                   │ REF list → cell ids (learned once)
+   │                                                   │ capture dynamic state (VU regs, GS ctx)
+   │                                                   ▼
+   │                                            one MAP op on the GS queue      (GS worker: bulk texture/CLUT lookups)
+   │                                                   ▼
+   │                                            recorder: per material, index lists of the visible cells
+   │                                                   ▼
+   └─ otherwise: today's path                   backend: static VBO/IBO in VRAM, map shader variants,
+                                                one draw per material (opaque), game order runs (translucent)
+```
+
+### 1. Cells learned once (per room)
+
+- Key: the REF's address and qwc (as `natgrid`), plus a content hash checked
+  in full on first build. Cleared with `kh1_natgrid_reset` (room change).
+- Build on first sight, lazily: emulate the cell's VIF stream (the fixed
+  layouts above), turn each batch's strip (ADC flags) into triangle indices,
+  append vertices to the room's static vertex buffer in the existing map
+  vertex form (`KH1_VERT_MAP`: position, ST, colour, scroll index; F computed
+  in the shader from w as `natvb3` does), and record per cell a list of
+  `(material, first index, count)`.
+- Material = (TEX0_2, CLAMP_2, PRIM's TME/AA1/ABE, mesh kind). A room has a few
+  hundred at most (TEX0_2 2,035 distinct values over all 180 maps).
+
+### 2. Per frame, per grid chain (game thread)
+
+- Read the chain's REF list: the visible cells in the game's order. No walk.
+- Capture what the batches would read: the clip matrix vf13–16, the screen
+  matrix vf1–4 (folded as `nd0_mat` does), fog A/B (vf12/vf30.w, vf31.w), the
+  P3 UV-scroll table (VU qw 16–31), the GS context registers the chain's
+  draws use (TEST, ALPHA, ZBUF, FRAME, FOGCOL, TEX1, SCISSOR, XYOFFSET).
+- Near plane and behind-eye: per cell, the box test against the program's z
+  planes (as `nd3_box_in`). A cell wholly inside draws natively; a cell across
+  the near plane goes through today's path (which clips it, `natp23eye`); a
+  cell wholly behind is dropped as the program draws nothing of it.
+- Emit one MAP op: chain kind, visible cell ids, state snapshot. Cells sent
+  through today's path keep their place in the order (the op is split there).
+
+### 3. GS worker
+
+- Texture and CLUT lookups once per material per frame (not per batch).
+- The GS model's draw marks for the frame/Z pages in bulk if a later reader
+  needs them (Z stores, `zstorefast`'s check), else none.
+
+### 4. Recorder and backend
+
+- Mesh A (opaque, reorderable as `natgridsort` already does): concatenate the
+  visible cells' index ranges per material into the frame's index ring; one
+  draw per material, 32-bit indices into the static VBO.
+- Mesh B (translucent): the game's cell order; consecutive cells with the same
+  material joined; per-draw scroll/fog uniforms as `natvb3`.
+- Static VBO/IBO allocated in CDRAM at room load (≈ 34 K vertices × the map
+  vertex stride, well under 2 MiB a room), freed on reset after the GPU fence.
+- Uses the existing map vertex shaders, `regtile`, `texswz`, `fasthalf`.
+
+### 5. Switch and fallbacks
+
+`natmap=1` (Vita default once validated), `natmap=0` = today's path. Fallback
+per chain or per cell for: unknown VIF codes or layouts, animated cells, the
+0x11 flag, far meshes, a content mismatch, a full table. Counters: chains
+native / fallback, cells native / near-plane / dropped / fallback, materials,
+draws, indices, build time.
+
+## Milestones
+
+| # | Deliverable | Validation |
+| --- | --- | --- |
+| M1 | C cell loader (`host/port/natmap.c`): VIF emulation for the two layouts, batches → triangles, materials | host test: counts equal to `amesh_survey.py` on all 180 maps; triangles equal to `nd_0` / `nd_23` payloads for sampled cells |
+| M2 | Room build: static vertex/index arrays + per-cell ranges + material table | host test on every map: every triangle of every cell present once, in order per cell |
+| M3 | Frame path: chain intercept → MAP op → recorder draws (opaque A only first) | host `kh1-gxmcheck`: image hashes `natmap=0` vs `1` on the beach and Dive routes |
+| M4 | Mesh B (translucent order, scroll, fog) and near-plane per-cell routing | same image checks; Vita visual check at the waterfall and horizon |
+| M5 | Vita measurement | horizon budget: target the map's cost close to `skipmap=1` plus the draws' own cost |
+
+Expected: most of the map's ~15 / 11 / 7 ms a picture (graphics / game / GS).
+Alone it does not reach 30 FPS at the horizon (renderer B ~20 ms and the
+frame's fixed ~13 ms on the graphics thread remain); it is the first of the
+three pieces measured in 0.0.118.
+
+## M1 done: the cell reader (2026-11-13)
+
+- `host/include/platform/natmap.h`, `host/port/natmap.c`:
+  `kh1_natmap_cell(data, qwc, mesh_b, out)` reads one cell REF's VIF1 stream
+  (STCYCL, the two UNPACK layouts, DIRECT A+D for TEX0_2/CLAMP_2, MSCNT) into
+  batches: raw vertices (position bits and strip flag, colour bytes with the
+  UNPACK's USN, ST in 1/4096, mesh B's scroll index), the batch's material
+  (last TEX0_2/CLAMP_2, the GIF tag's PRIM) and its triangles by
+  `kh1_nat_tris0`'s rule (culled list with the positive-flag swap, then
+  double-sided). Anything else returns a reason (code, layout, shape, room,
+  end, GIF) for the fallback. No allocation; caller's arrays.
+- `tests/host/natmap_test.c` (in `port_selftest.sh`): a made-up stream
+  (vertices, colours, ST, material order across DIRECTs, the five triangle
+  cases, unknown code and V4-5 refusals): 36 checks PASS. With the user's 180
+  extracted maps as arguments (kept in ignored `build/natmap-maps/`):
+  **every total equals `amesh_survey.py`** — mesh A 103,700 refs, 279,709
+  batches, 6,054,792 vertices, 2,756,191 culled + 313,301 double-sided
+  triangles, 217,532 TEX0; mesh B 35,196 refs, 48,645 batches, 796,033
+  vertices, 227,701 + 81,258 triangles, 43,219 TEX0; 0 cells refused.
+  `-Wall -Wextra` clean; compiles for the Vita.
+- Moved to M2: comparing converted vertices (colour scale, ST, F) with
+  `nd_0`/`nd_23`'s payloads, since that conversion is M2's vertex building;
+  the triangles already follow the same flags and rule.
+
+## M2 done: the room's static geometry (2026-11-13)
+
+- `natmap.h` / `natmap.c`: `KH1NatMapRoom` (caller's arrays: map-form
+  `KH1GpuVert` vertices, 32-bit indices, material keys, runs) and
+  `kh1_natmap_room_cell`, which appends a read cell: vertices converted by
+  `kh1_natmap_vert` (position bits; ST as ITOF12; q 1; colour as `nd0_vert_c`
+  scales it, P0 by vf31, P2/P3 by vf27; F 0, left to the map shader's
+  A + B/w, P0's constant F being A = the I register with B = 0; matrix 0 with
+  the lin bit; the scroll index), and one run per batch and triangle list in
+  the cell's order (material number, absolute index range). A full table leaves
+  the whole cell out. The colour scale is a build input: the room is rebuilt if
+  a frame's scale differs (as `natvb` keys its entries by it).
+- The reader now counts per cell the mesh B batches with the 0x11 sphere-map
+  index (`sphere`): such cells stay on today's path.
+- `tests/host/natmap_room_test.c` (in `port_selftest.sh`, run empty there;
+  with the user's maps as arguments): every batch of every cell put in VU
+  memory as VIF leaves it, run through the real `nd_0_build` / `nd_23_build`,
+  converted by the real `put0` / `put3` and listed by `kh1_nat_tris0`, then
+  compared with the room through its runs. All 180 maps × 2 colour scales:
+  **656,570 batches, 13.7 M vertices, 6.75 M triangles, 15.67 M checks, 0
+  differences** (F apart, by design). The builders gave back 138 batches, all
+  the 0x11 sphere map, equal to the reader's count. Compiles for the Vita.
+
+## M3a: the shadow mode (0.0.119, `natmap=1`, off by default)
+
+M3 is split: M3a intercepts and prepares without drawing; M3b draws.
+
+- The grid chain is three set-up tags (the VIF words that load the template
+  and registers) followed by one REF per visible cell, in the game's order
+  (`dmawalk.c`, the loop where `natgrid` replays cells from tag 3 on).
+- `kh1_natmap_shadow(kind, tags, ntags, natgrid_gen)` is called with that tag
+  list just before the walk: each REF is looked up by (data, qwc, kind) in an
+  8,192-entry table; a first sighting is read (`kh1_natmap_cell`) and built
+  into the room (`kh1_natmap_room_cell`, colour scale 1 in shadow mode); a
+  refused cell, a sphere-map cell or a full room is remembered as such. The
+  cell's runs are then gathered as the native draw would: one draw per
+  material touched (P0 / P2 chains), consecutive same-material runs joined
+  (P3 chain), a non-native cell breaking a translucent run. The room starts
+  again when `kh1_natgrid_gen` moves (room change). Nothing is drawn from it;
+  the chain is walked as before. Arrays: 131,072 vertices, 786,432 indices,
+  4,096 materials, 65,536 runs (malloc at first use; ~8 MiB in RAM).
+- Watchdog: `natmap=1 (shadow): chains P0 a P2 b P3 c; cells n (found, built,
+  refused, sphere map, room full); native draws d, indices i; ms (ms
+  building); room cells, vertices, indices, materials, resets`.
+- Host check (`natmap_test` with map files): a made-up chain of the beach's
+  260 mesh A cells: frame 1 builds all, frame 2 finds all, the same draws and
+  indices each frame, every room index gathered once, a generation change
+  rebuilds. **All 260 cells visible = 54 native draws** (materials), against
+  1,547 batches today. Every selftest linking `dmawalk.c` now links
+  `natmap.c` (dmawalk, ppp_render, gsregs, gsmem, gsimage, flare, storeread:
+  PASS). Compiles for the Vita.
+
+On the Vita, read: whether chains are intercepted at all (chain counts), the
+found/built ratio after the first seconds (cells should be found, not
+rebuilt), refused/sphere/full counts, native draws per window against today's
+3D draws, and the shadow's own ms (its overhead now, the per-frame cost of the
+native path later).
+
+### M3a on hardware (0.0.119, heavy horizon, per 2 s window, ~30–31 pictures)
+
+| What | Value |
+| --- | --- |
+| Chains intercepted | P0 30–31, P2 0, P3 30–31 (one each a picture) |
+| Room after load | 786 cells, 58,932 vertices, 90,852 indices, **67 materials**; 1 reset (the load) |
+| Cells visible | ~14,100–14,600 a window (~470 a picture): **all found**, 0 rebuilt, 0 refused, 0 sphere map, 0 room full |
+| Native draws | ~5,040–5,210 a window (**~168 a picture**), ~2.5 M indices (~84 K a picture) |
+| Shadow mode's own cost | **16–22 ms a window (~0.6 ms a picture)**, 0 ms building after load |
+| Pictures | 30–31 (unchanged: the shadow adds its work to today's path) |
+
+Reading: interception and cell learning work on the device; the room is
+small and stable. The native draw count (~168 a picture) is close to what the
+map already submits today (16,140 − 10,700 ≈ 5,440 3D draws a window with
+`skipmap=1`, ~175 a picture): today's joins (`natjc`, `natgridsort`) already
+merge the map's draws well. The gain M3b can bring is therefore the CPU work
+before the draws — the walk, `natgrid`'s per-cell checks and hand-offs, the
+per-batch GS ops and recording — which the 0.0.118 budget put at ~15 / 11 / 7 ms
+a picture (graphics / game / GS), against ~0.6 ms for the native preparation
+plus the draws' own submit cost (~168 draws at the measured ~20–24 µs each,
+~4 ms a picture).
+
+## M3b: drawing mesh A through natmap — design bound to the code
+
+The native draw does not need a new GPU path: it produces the same kind of
+operation the map already ends in, with far less work before it.
+
+**What the downstream already accepts.** A P0 payload (`natdraw.h`: qword 0
+`KH1_NAT_MAGIC | 0`, record count, 1 matrix; qword 1 word 0 the F, P0's I
+register) whose records are all `KH1_NAT_VB` stubs is drawn by
+`pipes.c r_native_op_in`: culled lists then double-sided ones, each stub
+`q[4]` a `KH1GpuVert *` and `q[5]` a `u16 *` relative to it, `q[6]` the culled
+/ double-sided index counts (`KH1_NAT_VB0_NC/ND`, 12 bits each), `q[7]` a
+sequence number; consecutive stubs join into one draw whose 32-bit indices
+count from `kh1_natvb_mem`'s base (`kh1_cmd_native_vbs`), and `natjc` keeps the
+joined lists across frames keyed by the records' words. DIRECT packets reach
+the GS worker by reference (`dmawalk.c ng_direct`: `w_qwords_ref`, with
+`kh1_natgrid_gen` for safety) and PATH1 kicks by count (`w_path1n`).
+
+**Steps.**
+
+1. *Room in GPU memory.* Reserve the top of `kh1_natvb_mem` for natmap
+   (`natdraw.c` sets `vr_gpu.size` to the arena minus the reserve, so natvb's
+   FIFO never reaches it), mirrored in `kh1_natvb_ixm` (the CPU copy the
+   recorder reads indices from). The room's map-form vertices and, per batch,
+   its culled-then-double-sided `u16` indices relative to the cell's first
+   vertex go there; each batch's stub (qwords 0–1) is precomputed. Colour
+   scale and F become per-room inputs (rebuild on change).
+2. *Per frame, P0 chain (`natmap=2`).* The three set-up tags are walked as
+   today (they load the template and the VU registers). Then, per material
+   among the visible cells: the material's DIRECT (a 3-qword GIF packet with
+   TEX0_2 and CLAMP_2 kept for the room's lifetime) by reference, and **one P0
+   op** carrying that material's stubs for every visible batch, the folded
+   matrix (`nd0_mat` from the registers the set-up tags left) and F, with its
+   PATH1 count. Cells refused, sphere-map, or across the near plane (box test
+   against vf13–16, as `nd3_box_in`) are walked through today's path after
+   the native groups (mesh A is opaque and reorderable, as `natgridsort`
+   already reorders it).
+3. *Validation.* Host `kh1-gxmcheck` image hashes `natmap=2` vs `natmap=0` on
+   the beach and Dive routes (`KH1_HOST_GXM_HASH=1`); then the Vita budget at
+   the horizon against `skipmap=1`.
+4. *M4:* the P3 chain (translucent, the game's order, scroll/fog rows in the
+   map op's matrices as `KH1_NAT_MAP_PROG` does).
+
+### Step 1 done: the room in GPU memory (2026-11-13)
+
+- `natdraw.c kh1_natvb_reset`: natvb's GPU ring stops `kh1_natmap_reserve()`
+  bytes before the arena's top (`#pragma weak`: tests without `natmap.c`
+  reserve nothing). The reserve is `kh1_natmap_reserve_mb` (4 MiB) when
+  `natmap >= 2` and the arena is more than twice that.
+- `natmap.c gpu_cell`: at a mesh A cell's first sighting (natmap 2), each
+  batch becomes a block at the reserve's next 32-byte offset, exactly as
+  `kh1_natvb0_learn` lays an entry: its vertices in `put0`'s form (written in
+  one pass), then its culled-then-double-sided `u16` indices relative to them,
+  also copied into `kh1_natvb_ixm` at the same offset; and its stub
+  `{tag0, tag1, nv, KH1_NAT_VB}, {vertices, indices, nc | nd << 12, seq}`.
+  `kh1_natmap_cell_stubs()` returns a cell's stubs. A room reset lays the
+  reserve out again and moves its pages' `natjc` epochs. F is 0 and the colour
+  scale 1 until step 2 captures them.
+- Watchdog (natmap 2): `natmap=2 gpu room: K KiB of the reserve, N batch stubs,
+  M cells that did not fit`.
+- Checks: `natmap_test` with a made-up 16 MiB arena: every stub's fields,
+  32-byte block offsets, vertices equal to `kh1_natmap_vert`, indices equal to
+  the reader's lists, the mirror equal, every block inside the reserve; the
+  beach: 260 cells, 1,547 stubs, 1,816 KiB. **All 180 maps pass; the largest
+  room (`tz00_08`) takes 3,009 KiB of the 4 MiB.** Tests that include
+  `natdraw.c` (vu1p23vb, vu1p13vb, vu1rest, vu1p12vb, vu1p14, vu1owe, vu1p13w)
+  pass unchanged; `natmap_room_test` passes. Compiles for the Vita.
+- Still to do in step 2: capture F (the I register) and the colour scale
+  (vf31) per chain and rebuild on change; wait for the GPU (`kh1_natvb_done`)
+  before a reset rewrites the reserve once natmap draws from it.
+
+### Step 2: P0's chain drawn from the room (0.0.120, `natmap=2`)
+
+- `vu1.c`: `kh1_vu1_map_ready` (grid_ready for P0: the folded matrix, F, the
+  near plane's clip matrix; plus vf31), `kh1_vu1_map_box_side` (natp0near's
+  box test; 1 when off), `kh1_vu1_map_draw` (n stubs handed over as
+  `kh1_vu1_grid_draw_run` hands n entries: n MSCNTs' TOPS swaps, one P0
+  payload — header, F, the stubs each with a new sequence number, the matrix —
+  qw48.y the last tw, P0's idle PC; returns the last sequence number),
+  `kh1_vu1_map_set_tw`, `kh1_vu1_map_max`.
+- `natmap.c kh1_natmap_draw`: the room's key (vf31, F) taken at the first
+  drawn chain; a change rebuilds the room once the GPU passed the room's last
+  sequence number (`kh1_natvb_done`), else the chain is walked; a natgrid
+  generation change likewise. Cells are found or built (vertices with the key,
+  their bounds, every batch's DIRECT interned by content in a 4,096-entry
+  room table, 64 K qwords, kept for the room's lifetime). A cell is drawn here
+  when every batch has a stub and its box is wholly in front of P0's near
+  plane; the batches are grouped by DIRECT (stable, the chain's last REF's
+  group last) and each group handed over as natgrid's sorted flush does:
+  DIRECT by reference, PATH1 count, `kh1_vu1_map_draw` (chunks of
+  `kh1_vu1_map_max`). `*tail` tells the walk what the last cell left.
+- `dmawalk.c`: with natmap 2, P0's chain without TTE and with a clean VIF
+  stream calls it at tag 3 (after `kh1_natgrid_flush`); handled REFs are not
+  walked; other cells go through today's path (natgrid replay or walk). At the
+  chain's end, if its last REF was drawn natively: its DIRECT again when cells
+  were walked since, qw48.y, STCYCL. The shadow mode is not run for P0 with
+  natmap 2 (P2/P3 still counted).
+- Watchdog (natmap 2): `natmap=2 draw: P0 chains drawn; cells native, walked;
+  DIRECT groups, payloads; chains walked whole: VU not ready, room key
+  changed, waiting for the GPU`, after the `gpu room` line.
+- Host checks: `natmap_test`'s draw path on made-up VU hooks — beach: 260
+  cells drawn, 1,547 stubs in **45 payloads / 45 DIRECT groups** (one per
+  state, against 1,547 batches), PATH1 = stubs, every stub a `KH1_NAT_VB`
+  record, the tail's DIRECT the last one emitted, tw and STCYCL right; all 180
+  maps pass (20 rooms have a single DIRECT state). `vu1rest`, `vu1p23vb`,
+  `vu1p13vb`, `vu1owe`, `vu1chain`, `vu1one`, `dmawalk_test`,
+  `natmap_room_test` pass; `vu1_none.c` gained the stubs natmap needs.
+  Everything compiles for the Vita.
+- **Not done:** a host image comparison (`kh1-gxmcheck`, natmap 2 vs 0) — it
+  needs the full host build and a route with the user's save. The first image
+  check is the Vita's, with `natmap=1` (shadow) or `0` as the fallback.
+
+Expected per frame at the horizon: game thread loses the walk of ~470 cells,
+`natgrid`'s checks and ~1,300 `nd_0` hits; the GS worker gets ~70 ops instead
+of one per batch group; the recorder sees the same stubs but in stable,
+material-sorted ops that `natjc` keeps.
+
+### Step 2 on hardware (0.0.120, heavy horizon, per 2 s window, ~30 game frames / 15 pictures)
+
+`kh1-120-horiz.log` (`natmap=1`, shadow) against `kh1-120-natmap2-horiz.log`
+(`natmap=2`), both in `build/hw/live-2026-11-12/`:
+
+| | natmap=1 | natmap=2 | skipmap=1 (0.0.118) |
+| --- | --- | --- | --- |
+| P0 chains drawn natively | – | 31 of 31, **0 cells walked**, 0 fallbacks | – |
+| P0 cells / payloads | 5,430 cells, 40,680 batches | 5,456 cells, **1,364 payloads** (44 a chain) | 0 |
+| grid chains P0 | 116 ms | **55 ms** | 0 |
+| game thread | 1,784 ms | **1,642 ms** (−4.7 ms a game frame) | – |
+| GS worker busy | 1,968 ms | 1,958 ms | 1,320 ms |
+| gpu thread | 1,993 ms | 1,994 ms | – |
+| GPU draws (gpu ops) | 19,143 | 20,377 | 12,370 |
+| pictures shown | 15/s | 15/s | 18.5/s |
+
+The GPU room: 1,812 KiB of the 4 MiB reserve, 1,535 stubs, nothing refused.
+
+Reading: the game-thread side works as designed (no walk, no `nd_0`, 44
+groups a chain), but the picture rate is set by the GS worker (~98 % busy)
+and the graphics thread (100 %), and neither moved. The stubs still reach
+them one per batch: the worker's per-record work and the recorder's draws
+(`gpu ops draw` ~680 a picture) are the same as before. The map's gain at
+`skipmap` (worker −640 ms, draws −6,800 per window) is only reached once the
+batches stop being records: **step 3** = section 4 of the architecture, a MAP
+op carrying the group's room runs, the worker doing texture/CLUT once per
+group, the recorder issuing one indexed draw per material from the room's
+static index buffer.
+
+### Before step 3: where the picture's time goes (0.0.120 logs, ops resolved on its ELF)
+
+Per 2 s window (30 pictures at 15 FPS; the game runs 2 logical frames a picture):
+
+- **GS worker:** its ~1,960 ms busy includes `w_gpu_frame` (main.c: hands
+  the frame to the GPU thread and waits for the last one) at **927 ms** (71 ms
+  at `skipmap`). So the worker spends half of its time waiting for the
+  graphics thread; it is not the limit.
+- **Graphics thread (the limit, 100 %, ~66 ms a picture; ~54 at `skipmap`):**
+  `r_frame` (the vitaGL calls: draw 307 ms for 20,377 draws ≈ 15 µs a draw,
+  target uploads 159, scene begin/end 141 for ~22 scenes a picture, palette
+  readbacks 79) plus the recording (`r_nat_dir` 221 ms for 5,603 DIRECTs,
+  `r_nat_chain` 201, `nt_mark` 152, `r_strip` 111).
+- **P0 on the graphics thread:** 1,920 native ops in shadow mode against 1,804
+  with `natmap=2`, 120–147 ms. `natgrid`'s sorted flush already grouped P0 by
+  DIRECT as step 2 does, and `natjc` already draws them from kept joined lists,
+  so step 2 changed only the game thread. Step 3 as planned (one draw per
+  material for P0) is worth at most those ~5 ms a picture.
+- **The map in all (P0 + P3)** is ~12 ms of the graphics thread's 66 ms a
+  picture and ~10,000 of its ~20,000 draws a window. Even at `skipmap` the
+  thread is at 54 ms a picture (18.5 FPS). 30 FPS needs ~33 ms, so the
+  thread's fixed costs per draw and per scene matter as much as the map.
+
+## Open points to settle in M1–M3
+
+- Whether every state a batch reads is in VU registers / GS context at the
+  chain's send (the P0/P3 programs read only their header, the vertices and
+  those registers: to confirm from `vu1_draw.h nd_0` / `nd_23`).
+- Palette identity per frame (CLD 1 reloads the CLUT from CBP for each TEX0):
+  reuse `palcache`/`clutsrc` keys; animated palettes must be picked up.
+- Which GS-model readers need the map's draw marks.
+- Ordering of the MAP op against the other GS operations of the frame (it
+  replaces the chain at the same position in the queue).
+
+## M4: mesh B (P2 / P3) from the room — design bound to the code (2026-11-13, after main's merge)
+
+Order agreed with main's sessions: the native map from the map files is this
+branch's; main stays out of natgrid. Re-measure first on the merged build
+(0.0.127: `natmap=2`, `natobj=0`), then M4.
+
+**What the P2 / P3 chains cost today.** natgrid replays their cells from natvb3
+entries (`kh1_natgrid_replay` → `vu1.c grid_draw_run23`): per cell a lookup or
+pinned entry, its DIRECT (texture) handed on, PATH1, and map-form payloads
+(`KH1_NAT_MAP_PROG`, `KH1_NAT_MAP_MATS` = 6: u_m[0..3] the chain's matrix,
+u_m[4] the fog row (A, B), u_m[5..] P3's scroll rows from VU memory) of
+natvbmap-form stubs. At the horizon: ~8,900 P3 cells / 11,700 batches a
+window, `grid chains P3` 127–244 ms on the game thread, ~3,250 runs after
+natgridpld's merge on the worker and the graphics thread.
+
+**M4.**
+1. **GPU room for mesh B** (as step 1's for mesh A): per built mesh B batch a
+   block in the natmap reserve: its vertices in the map form natvb3 draws
+   (`natdraw.c put3`: F from the shader's fog row, the scroll index in
+   pad[1]; M2's `kh1_natmap_vert` is checked equal to it on all 180 maps),
+   then its two triangle lists as u16 (culled, then double-sided), the
+   indices mirrored, a natvbmap-form stub. Sphere-map batches (scroll 0x11)
+   leave their cell to natgrid (M1's `sphere` flag).
+2. **The draw** (`kh1_natmap_draw` for kinds 1 / 2): the chain's REFs in
+   **the game's order** (translucent: no regrouping); a cell drawn here when
+   every batch has a stub and its box is wholly inside P2 / P3's z planes (a
+   `kh1_vu1_map23_box_ok`, natvb3's box test); runs of consecutive batches
+   with the same DIRECT content handed on as natgrid's merged runs: the
+   DIRECT (by reference) when it changes, the PATH1 count, one map-form
+   payload (`kh1_vu1_map23_draw`: `grid_draw_run23`'s hand-over — TOPS swaps,
+   stubs numbered, the chain's matrix and rows, P2's qw48.y, the idle PC 0x51
+   / 0x83). Cells across a plane, refused or not laid out go through natgrid
+   as today, in their place in the order.
+3. **The tail** as P0's: the last DIRECT again when cells were walked after
+   it, STCYCL.
+4. **Counters** (`natmap=2 draw` line, by kind): chains, cells native /
+   walked, runs, payloads; fallbacks by reason.
+
+**Host check:** natmap_test's synthetic P3 chain and the 180 maps' mesh B
+cells: the payloads' stubs, matrices and rows as natgrid's replay would hand
+them for the same chain (its DIRECTs in the same order, the same triangles).
+
+### M4 against the code: what it can save (2026-11-13, before writing it)
+
+natgrid already replays the P3 cells **in the game's order**, one REF at a
+time inside the walk (`dmawalk.c` → `kh1_natgrid_replay`): each cell's batches
+from pinned natvb3 entries (no lookup), its hash sampled, consecutive cells
+with the same DIRECT merged into one run (`natgridpld` / `natgridmerge`). M4
+fits there: for a cell the room knows, its stubs from the natmap GPU room
+instead of natvb3's entries, the same held-run machinery keeping the order.
+What that removes: the pinned entries' checks and stub copies (`checks ~70 ms`
+of the replay's ~140 ms a window at 0.0.122), not the walk of the chain's tags
+nor the runs: **the graphics thread gets the same ops and draws**. At the
+horizon (graphics thread 100 %) M4 is worth ~0 pictures; it relieves the game
+thread (≤ ~5 ms a picture), which matters in a scene where the game thread is
+the limit.
+
+The map's graphics-thread share (0.0.127, per 2 s window): P0 ops 118 ms
+(1,792 ops), P2 / P3 ops ~121 ms (~4,800), the map's ~4,650 draws ~80 ms:
+~11 ms a picture. Of that, M3b step 3 (P0 drawn per material from one room
+index list: ~1,800 ops → one per material per chain) can take ~4–5 ms a
+picture; P3's ops are bound by its order (texture changes in the game's
+order), M4 does not reduce them.
+
+### M3b step 3 against the code: already done by natjc (2026-11-13)
+
+0.0.127's log: natmap=2 hands P0 on as **1,320 payloads a window, one per
+DIRECT (texture) state** (44 a chain), and natjc draws **5,904 of 6,194 map
+ops from kept joined index lists** (jcplan: 1,080 descriptor hits). That is
+step 3's "one draw per material from one index list": a texture state is the
+unit the GPU must split at anyway, and natjc already keeps each op's joined
+list in GPU memory. What is left of P0 on the graphics thread is the generic
+per-op cost (~66 µs an op: the payload's intake, the fold, natjc's plan
+lookup, the draw's recording): at most ~2–3 ms a picture with a dedicated
+op type, not the 4–5 estimated above.
+
+So on the map side neither M4 nor step 3 moves the horizon's picture rate
+much: the map is ~11 ms of the graphics thread's ~66 ms a picture and is
+already near one op per texture state. The graphics thread's ~66 ms is
+recording (~33) + submission (~33) in series; the lever that can halve it is
+item B (recording on its own core) once the GS worker's frame copies are
+double (0.0.123 with `sndcore=2`: the split worked, the worker then waited
+755 ms a window for the copies; `native-plan.md` "Item B again").
+
+### M4 done on the host (0.0.128, `natmap=3`)
+
+- **natmap.c `kh1_natmap23_cell`** (called by `dmawalk.c` for each P2 / P3
+  REF, before natgrid's replay, with `natmap>=3`): the cell found or built for
+  its kind (the map form `kh1_natmap_vert` lays out, vf27 the key; mesh B for
+  P3, mesh A's layout for P2), its GPU stubs in the natmap reserve
+  (`gpu_cell(..., p23)`: the map form as natvb3 draws it, the two triangle
+  lists, natvbmap-form stubs); drawn here when its box is wholly inside the
+  chain's z planes (`kh1_vu1_map23_box_in`, nd_23's box test) and every batch
+  has a stub. Its batches join the run held so far while their DIRECT is the
+  same; a new DIRECT ends the run (`kh1_natmap23_flush`) and is handed on.
+  A cell it does not take (sphere map, refused, across a plane, room full)
+  goes to natgrid / the walk in its place: the held run first, the GS state
+  theirs after (natgrid's own held run and DIRECT flushed before the next
+  native cell). natgrid's `kh1_natgrid_flush` hands natmap's run over first.
+- **vu1.c** `kh1_vu1_map23_ready` (grid_ready for the kind, vf27),
+  `kh1_vu1_map23_box_in`, `kh1_vu1_map23_draw` (`grid_draw_run23`'s hand-over
+  with the room's stubs: TOPS swaps, the map payload with the chain's matrix
+  and rows, P2's qw48.y, the idle PC), `kh1_vu1_map23_max`.
+- **Log:** `natmap=3 M4: P2 cells offered, drawn from the room, left to
+  natgrid / the walk; P3 the same; payloads`.
+- **Host:** `natmap_test` runs each map file's mesh B cells as one P3 chain
+  through `kh1_natmap23_cell` (VU made up: ready, every box inside): on all
+  180 maps **35,166 of 35,196 P3 cells drawn from the room** (48,576 stubs,
+  handed over **in the chain's order**, a DIRECT at each texture change),
+  the 30 left being the sphere-map cells; 0 failures.
+
+So with `natmap=3` the map's three chains (P0, P2, P3) are drawn from the
+native room; natgrid and natvb3 only see the cells the room leaves (sphere
+map, across a plane).
+
+### M4 on the Vita, first run (0.0.128): 0 cells drawn — fixed in 0.0.129
+
+The walk around the island showed every P3 cell offered and every one left to
+natgrid (`natmap=3 M4: P3 5,723, 0, 5,723`); the picture stayed right (natgrid
+drew them). Cause: with natmap 3 the shadow mode still ran for P3's chains
+and built each cell into the table first (`state` 1, but no GPU part: the
+shadow lays none out); M4 then found the cell with no stubs and gave it
+back. The host test had no shadow before M4. Fixes: the shadow no longer runs
+at natmap 3 (it also cost ~52 ms a window), and a cell the shadow built gets
+its GPU part and bounds laid out the first time M4 meets it. `natmap_test`
+now runs the shadow first, as on the Vita: still 35,166 of 35,196 P3 cells
+drawn on the 180 maps.
+
+### M4 on the Vita (0.0.129, a walk around the island, per 2 s window)
+
+- P3 cells offered 5,300–11,800, **drawn from the room ~2,900–5,800 (about
+  half)**, the rest left to natgrid; ~3,000–3,400 payloads.
+- `grid chains P3` on the game thread: **118 ms** (248 ms at 0.0.127's
+  horizon); natgrid now replays ~1,800 cells a window.
+- GPU room: 2,056 KiB of 4,096, 2,176 stubs, nothing refused for room.
+- 23.5–27 pictures a second on the walk (not the horizon view).
+
+The half left to natgrid: the cell's bounds are tested whole against the z
+planes (natgrid tests each batch, then its vertices), and batches past the
+far plane or behind the eye are main's natp23far / natp23eye forms, which the
+room's static vertices cannot take. Next small step: per-batch bounds in the
+room (a cell drawn here when every batch is inside), then the leftovers are
+only the truly clipped ones.
+
+## Toward the map by the call (the game's own map draw)
+
+The grid chains are built by the game in `src/gfx/grideff.c`:
+`func_00107548(mtx, src)` runs the map's cells through the camera each frame
+(`func_00107ab8`, the eight-corner box test: 0 inside, 1 needs clipping,
+else culled) and appends each visible cell's REF words (`tbl[i * 4]`) to two
+lists (`w->t0` / `w->t1`, double-buffered by `D_00351BD0`), with depth keys;
+`func_001081c8` / `func_001083d8` / `func_00108708` then build the chains'
+packets and `func_00107d30` queues them. A native map by the call takes the
+visible cells' indices and the camera matrix there, draws them from the room
+(no REF lists, no chain, no walk), and leaves the chain unbuilt.
+
+### The map by the call: where the chain leaves the game, and the steps (2026-11-13)
+
+The path, read from the code:
+1. `grideff.c func_00107548(mtx, src)`: each frame, each cell through the
+   camera (`func_00107ab8`: 0 inside, 1 needs clipping, else culled); a
+   visible cell's two REF words (`tbl[i * 4]`, the cell's mesh in the map
+   file) appended to `w->t0` (inside) or `w->t1` (clipped), each list closed
+   by its end words; depth keys when sorting is on. Double-buffered by
+   `D_00351BD0`.
+2. `func_00107d30(task, kind)`: a draw task whose payload is the chain's head
+   (`D_004761A0` / `D_0047A1E0` for list 0, `D_0046E120` / `D_00472160` for
+   list 1, `D_0047E220` / `D_00482260` for kind 3): the three set-up tags
+   (the program, the chain's matrix / fog / colour scale into VU memory) then
+   the REF list.
+3. `dmapool.c func_00106db0`: the task's send — VIF1 TADR = the chain's head,
+   CHCR 0x105 (chain mode). The port's walk (`dmawalk.c`) starts here.
+
+What is still PS2-shaped in the map today: the game building the REF lists
+(cheap game code), the chain's send, the walk over its tags, and the three
+set-up tags run through VIF / VU1 so the native draw can read the matrix, F,
+fog and colour scale from the VU's registers (`grid_ready`).
+
+Steps, each small and checked:
+- **C1 (diagnostic):** the set-up tags' values traced to the game's own data
+  (the camera matrix `mtx` × `D_002BBFE0`, the fog and colour-scale globals):
+  a host check that what natmap reads from the VU equals what it would read
+  from the game for every chain of a route.
+- **C2:** `func_00106db0` for a map chain (its head one of the six above):
+  natmap draws the whole chain from the game's data (the REF list read in
+  place, the state from C1), the VU / VIF left as the chain would leave them,
+  and no send; any chain natmap cannot take is sent as today.
+- **C3:** with C2 on, the REF lists are only read by natmap: a native list of
+  visible cell indices from `func_00107548` (no REF words) is the last step.
+
+Before C1, a small one: per-batch bounds in the room, so M4 takes a cell when
+every batch is inside the z planes (today a cell's whole box: about half the
+P3 cells go back to natgrid).
+
+### M4: per-batch bounds (0.0.130)
+
+`gpu_cell` keeps each stub's batch bounds (`sh_sbox`); `kh1_natmap23_cell`
+takes a cell whose whole box crosses a z plane when every batch's box is
+inside (`bybatch23` counts them), as natgrid tests a batch at a time. Still
+left to natgrid: a cell with a batch actually across a plane (its vertices
+drawn there with main's near / far / eye clipping), and the sphere-map cells.
+Host: `natmap_test` with made-up planes taking only boxes up to 600 wide:
+the cells drawn are exactly those whose box, or else every batch's, fits
+(the test's own count from the reader's vertices): 24,947 cells, 224 of them
+by their batches, on the 180 maps. Log: `natmap=3 M4: ... N cells drawn by
+their batches' bounds`.
+
+### M4 on the Vita with per-batch bounds (0.0.130), and the vertex test (0.0.131)
+
+0.0.130's walk: P3 cells drawn from the room ~55–60 % (2,000–3,100 a window),
+only **0–23 cells a window by their batches' bounds**; the rest (~1,300–2,450)
+left to natgrid, which **replayed** most of them (1,366 of 1,706 in a window):
+its test is the batch's bounds *or else its own vertices* (`nd3_verts_in`),
+and a batch's corners often leave the planes while its vertices do not.
+
+0.0.131: each stub keeps where its batch's vertices are in the room's CPU copy
+(`sh_svert` / `sh_snv`, set as the cell is laid out), and a batch whose box
+fails is tested vertex by vertex (`vu1.c kh1_vu1_map23_pts_in`: nd_23's own
+arithmetic on the room's positions). A cell is left to natgrid only when a
+batch's vertices really cross a plane (natgrid / main's natp23eye / natp23far
+clip or move them) or it is a sphere-map cell. Host: `natmap_test` (made-up
+planes on the x extent, box and vertices alike) passes on the 180 maps.
+
+**0.0.131 on the Vita (a walk):** P3 cells **drawn from the room ~92–93 %**
+(6,400–8,800 of 7,000–9,500 a window), ~1,950–4,300 of them by their
+batches' bounds or vertices; the ~430–650 left are **walked**, not replayed
+(`natgrid=2: 0 map cells replayed`): they are the cells a plane really cuts
+(the walk's nd_23 clips them, main's natp23eye / far). natgrid no longer
+replays any P3 cell. 24–30 pictures a second on the walk.
+
+### C1, first part: the set-up tags and the VU state dumped (0.0.132, `natmapc1=N`)
+
+What the native map reads from the VU after a chain's three set-up tags
+(`vu1.c grid_ready` / `map_ready` / `map23_ready`): P = vf01–04 and W =
+vf13–16 (the chain's matrix: `nd0_mat`, column k of P × W), the I register
+(P0's F), vf31 (P0's colour scale) / vf27 (P2 / P3's), the fog's A (vf12.w for
+P2, vf30.w for P3) and B (vf31.w), and P3's scroll rows (VU memory from qword
+16). The game fills the set-up data in `grideff.c func_00107ec0` (double
+buffers `D_0048C308` / `D_0048BFD8` and the others): matrices from its
+argument `m`, `D_002BC170`, `D_002BC020`, `D_002BBF60`, `D_002A3F60`, and
+vectors from `D_00494BC0` and `D_002A6C10`.
+
+`natmapc1=N` (diagnostic, off by default): at a grid chain's first REF, once
+every N chains of its kind, the log gets (`kh1-c1:` lines) each set-up tag's
+words, address and data qwords as the game wrote them, then the VU's I,
+vi12 / vi13, vf01–31 and VU memory qwords 0–23. Reading those lines ties each
+value to a set-up qword (and so to the game's global it was copied from):
+C1's map, from which C2 reads the state without running the set-up tags.
+
+### C1, second part: the map, from 0.0.132's log (a walk, `natmapc1=300`)
+
+14 dumps (7 P0, 7 P3; no P2 chain on this walk). Every chain's three set-up
+tags are the same in shape:
+
+| tag | VIF | what it does |
+| --- | --- | --- |
+| 0 (REF, 9 qw) | `STCYCL 1,1; UNPACK V4-32 8 → qw 0` | qw 0–7 from `func_00107ec0`'s first buffer |
+| 1 (REF, 42 qw) | `UNPACK V4-32 40 → qw 8`, then `MSCAL 0; BASE 0xA8; OFFSET 0x190` | qw 8–47, then the set-up program |
+| 2 (REF, 2 qw) | `UNPACK V4-32 1 +TOPS`, `MSCNT` | the chain's GIF tag, then the program (P0 / P2 / P3) |
+
+Tags 0 and 1 point at the game's set-up buffer: their data is
+`func_00107ec0`'s output 8 bytes in (the two VIF words come first, so
+`D_0048BFD8` / `D_0048C308` land at qword 0). It alternates between the two
+halves with `D_00351BD0`: the dumps show it at two host addresses 0x330 apart,
+the distance from `D_0048BFD8` to `D_0048C308`. P0 and P3 chains of the same
+frame share it (same addresses, same values); only tag 2 is per chain.
+
+VU memory after the set-up, and where each value is copied from:
+
+| VU memory | `func_00107ec0` copy | game global | what it is (the dumps) |
+| --- | --- | --- | --- |
+| qw 0–3 | `D_0048BFD8[0]` | its argument `m` = `D_0029B280` (`field.c func_001007e8`) | identity in every dump |
+| qw 4–7 | `D_0048BFD8[1]` | `D_002BC170` | qw 4 = (0, 0, 0, **A**), qw 5 = (0, 0, 0, **B**), qw 6 = colour scale (1, 1, 1, 1), qw 7 = 0 |
+| qw 8–11 | `D_0048C068[0]` | `D_002BC020` = `D_002BBF20` × `D_002E2700` (`display.c func_00110ba8`) | **W** |
+| qw 12–15 | `D_0048C068[1]` | `D_002BBF60` (`display.c func_00110618`: 2048 / 2048 centre, 16,777,000 z range) | **P** |
+| qw 16–31 | `D_0048C0E8[0..3]` | `D_002A3F60` (16 entries (u, v, 0, 0)) | P3's **scroll rows** |
+| qw 32–35 | `D_0048C1E8` | `D_00494BC0` (`func_00107e10`) | not read by natmap |
+| qw 36–39 | `D_0048C228` | `D_002A6C10` (`func_00107e60`'s rotation) | not read by natmap |
+| qw 40–47 | (past the buffer) | — | zero |
+
+The registers natmap reads, against that memory (every dump agrees):
+
+| register | P0 | P3 | so, from the game |
+| --- | --- | --- | --- |
+| vf01–04 | qw 12–15 | qw 12–15 | `D_002BBF60` |
+| vf13–16 | qw 8–11 | qw 8–11 | `D_002BC020` |
+| I | 255 | 255 | P0's set-up program's `loi 255` (a constant, not in the data) |
+| P0 colour scale vf31 | qw 6 | — | `D_002BC170` row 2 |
+| P2 / P3 colour scale vf27 | — | qw 6 | `D_002BC170` row 2 |
+| fog A: vf30.w (P3), vf12.w (P2, native-plan.md) | — | qw 4.w = −318 | `D_002BC170[0][3]` |
+| fog B: vf31.w | — | qw 5.w = 1.146e8 | `D_002BC170[1][3]` |
+| scroll rows `grid_rows` (mem 16+) | — | qw 16–31 | `D_002A3F60` |
+
+`D_002BC170`'s fog words come from `display.c func_00110ce0`, each frame
+before the matrices: with the camera's fog `n, f, b, t` (`D_002BC0F0.camS`),
+A = `((b − t)(n + f) / (n − f) + b + t) / 2` (`[3]`) and
+B = `n f (t − b) / (n − f)` (`[7]`). The same function moves the scroll rows:
+`D_002A3F60[i].uv += D_002A4060[i].uv × D_002BBDFC`, wrapped past 1. In the
+dumps the scroll rows change between frames and the fog, colour scale and `m`
+do not.
+
+**What this gives C2:** everything natmap reads after the set-up tags is in
+the game's memory before `func_00106db0` sends the chain: P and W from
+`D_002BBF60` / `D_002BC020`, A / B / the colour scale from `D_002BC170`, the
+scroll rows from `D_002A3F60`. The cleanest reading is `func_00107ec0`'s
+buffer itself (the half `D_00351BD0` names), which also holds `m`. The only
+constant is P0's F, 255. Still to check: P2's chains (none on this walk;
+native-plan.md says its set-up reads A / B from the same qw 4 / 5), and a
+room whose `m` is not the identity.
+
+### C2, first step: the chain's state from the game's data (0.0.133, `natmapc2`)
+
+C2 goes in small steps, as M3 / M4 did:
+
+1. **This step:** the state natmap draws a chain with (the folded matrix, the
+   z planes' test matrix, P0's F, the colour scale that keys the room, the
+   fog's A / B and P3's scroll rows) taken from the game's set-up data (C1's
+   map) instead of the VU's registers. The set-up tags are still walked, so
+   the two can be compared on every chain.
+2. **Next:** a chain whose every cell natmap draws is not walked at all
+   (no set-up tags through VIF / VU1, no REF walk); what the walk leaves
+   behind (VU qw 0–47, qw48's template, STCYCL) is written directly.
+3. **Then C3:** the visible cells' indices in place of the REF words.
+
+What this step adds:
+- `natmap.c kh1_natmap_setup`: a grid chain's tags 0 / 1 read in place, only
+  in C1's shape (REF 9 qw `STCYCL 1,1; UNPACK V4-32 8 → qw 0`, REF 42 qw
+  `STCYCL 1,1; UNPACK V4-32 40 → qw 8`): the 48 qwords the VU would hold.
+  Any other shape: the VU's registers as before (counted).
+- `vu1.c kh1_vu1_grid_game` / `kh1_vu1_c2` (config `natmapc2`, host
+  `KH1_HOST_NATMAPC2`):
+  - **1:** `grid_ready` checks each value against the VU (P vf01–04 = qw 12–15,
+    W vf13–16 = qw 8–11, P0's I = 255, the colour scale vf31 / vf27 = qw 6,
+    A vf30.w / vf12.w = qw 4.w, B vf31.w = qw 5.w, P3's rows VU qw 16–31).
+  - **2:** the same check, and `grid_ready`, `map_ready`, `map23_ready` and
+    `map23_pts_in` take the state from the game's data (`nd0_mat_of` /
+    `nd3_box_mat_of`: the same arithmetic as before, on the given rows).
+- **Log:** `natmapc2=N: P0 / P2 / P3 chains checked, differing (what), state
+  from the game, no game data, set-up not C1's shape`.
+- **Host:** `natmap_test`'s set-up test (C1's shape read past the VIF words;
+  another unpack, a CNT set-up tag, a chain without cells refused).
+
+Expected on the Vita with `natmapc2=2`: differing 0 on every kind, and the
+same image. The gain comes in the next step, when the set-up and REF walk go.
