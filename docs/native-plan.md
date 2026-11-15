@@ -5357,11 +5357,14 @@ took it: a block is pending at most once in a GPU frame here. Not in the tree.
   only shows the CPU's own writes are consistent). **On the Vita the target's memory is the GPU's surface, and
   the same check modes are real there** (run 4 below).
 - *Vita3K pictures* (what it does show: the picture the GPU makes from CPU writes and draws together). Window
-  captures inside `hold=4600,5200,5760,6400,6900`, 0.6.71 (the tree's vitagl.c), defaults against `pendsame=0
-  pendunder=0`, compared pixel by pixel (the fps counter left out), runs whose room jump landed on the same frame
-  (2,836): **First District: 0 pixels differ at all five holds (the field with its shadow passes, and the pause
-  menu at 5,760). The save's own room (no `goto`; End of the World): 0 pixels at all five.** Every run:
-  `7000 frames: stop`, 0 skipped draws, `pendunder` paid 0.
+  captures inside `hold=4600,5200,5760,6400,6900`, defaults against `pendsame=0 pendunder=0`, compared pixel by pixel (the fps
+  counter left out), between runs whose room jump landed on the same frame (it lands on 2,836 to 2,844 from run
+  to run, as PR #84 found). **First District: 0 pixels differ at all five holds (the field with its shadow passes,
+  and the pause menu at 5,760)**, with 0.6.73 (the clean build of this tree; jump at 2,837: one default run against
+  two off runs) and with 0.6.71 (the same vitagl.c; jump at 2,836); 0.6.73's second default run jumped at 2,836
+  and equals 0.6.71's default and off runs of that frame at 5,760 and 6,400. **The save's own room (no `goto`;
+  End of the World, 0.6.71): 0 pixels at all five.** Every run: `7000 frames: stop`, 0 skipped draws, `pendunder`
+  paid 0.
 - *The host's software rasteriser* (tests/host/gxm_mock.c under host/vita/gxm.c, where a target's memory is what
   the draws left). gxm.c carries the same two changes (`KH1_HOST_PENDSAME`, `KH1_HOST_PENDUNDER`), and for these
   runs `pendlazy` as vitagl.c has it (`KH1_HOST_PENDLAZY=1`: no frame-start flush, and a scene's begin writes only
@@ -5369,7 +5372,18 @@ took it: a block is pending at most once in a GPU frame here. Not in the tree.
   begin. Routes: Traverse Town's First District (`tt2_en.txt`, `KH1_HOST_GOTO=3,0,0`, 5,600 frames) and Destiny
   Islands (`shop_en.txt`, `KH1_HOST_GOTO=1,3,10`, world 1 room 3, 4,600 frames), `KH1_HOST_VITALIKE=1`, a picture
   every 151st frame from 3,000 (`KH1_HOST_GXM_HASH=1`: the display and the 3D target hashed).
-HOSTRES
+  - *Pictures on and off* (`KH1_HOST_PENDSAME=2` with `pendunder` on, against `KH1_HOST_PENDSAME=0
+    KH1_HOST_PENDUNDER=0`): **Traverse Town 18 pictures (frames 3,019-5,586), Destiny Islands 11 (3,019-4,529):
+    every display and 3D target hash identical** (half of them are a 30 fps room's repeat frames, whose hash is
+    the targets as the frame before left them). In the "on" runs 444,524 / 214,632 blocks were kept by `pendsame`
+    and 303,884 / 415,968 under a covering draw; the check compared **748,408 / 630,600 kept blocks with their
+    target's pixels (in the bits held): 0 differed**; 0 paid.
+  - *The covering draw* (`KH1_HOST_PENDUNDER=2` with every frame rasterised over a stretch: the marker): over
+    frames 3,985-4,000 of Traverse Town and 3,485-3,500 of Destiny Islands **1,372 / 3,360 blocks were marked and
+    read after their scene: 0 with a marker pixel left**; two longer stretches (4,000-4,030, 3,600-3,630) printed
+    no failure either (their counts fall after the last counter line).
+  - An earlier pair with gxm.c's own flush order (every pending block at a scene's begin, so only `pendsame` is
+    reached): 5 and 4 pictures identical, 110,394 / 95,640 kept blocks compared, 0 differed.
 - Not covered: fights with particle textures streamed through the slot (the Dive's put path, `pendgpu`'s copy
   scene: the code path is the same test, exercised in Vita3K only when a target's scene is still in flight), the
   other worlds, and anything on the real GPU.
