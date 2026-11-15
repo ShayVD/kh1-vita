@@ -5198,6 +5198,33 @@ same) 0 over the route. This is GPU time (two passes over the depth buffer's til
 it can only show in the stretches the GPU limits (the pause menu, the frame-start waits). **The port compiles
 without the function too** (`VGL_KH1_DEPTH_LOADSTORE` in vitaGL.h): with the vitaGL pinned today `dls` does nothing
 and says so in its log line, so this PR does not move the submodule.
+**2026-11-15: the fork merged it** (ggdrn/vitaGL-KH1 #4), and `third_party/vitaGL` is at that merge (8284ffd, which
+also brings the fork's opt-in `drawsplit` timer of the packed draw, off unless set), so `dls=1` is live from VPK
+0.6.25: Vita3K, the First District route to frame 5,400, 200 of 500 scenes a window with no depth load and no
+store, 0 broken, 0 skipped draws. The Vita runs below still stand, now with 0.6.25 in place of 0.6.24.
+
+**2026-11-15: the Vita runs, 0.6.25** (ten runs, all to their `frames=`; tt_vita.txt to 7,000, Destiny Islands
+`distart=1` to 12,000; per 2 s window):
+
+| Traverse Town | pictures/s default (2 runs) | `dls=0` (2 runs) | `pendmemo=0` | GPU thread ms default / `dls=0` / `pendmemo=0` |
+|---|---|---|---|---|
+| First District, 4,450-5,700 | 25.3, 25.2 | 25.1, 25.2 | 25.1 | 1,439 / 1,432 / 1,469 |
+| pause menu, 5,745-6,095 | 24.1, 24.0 | 24.1, 24.0 | 24.0 | 446 / 447 / 470 |
+| busier view, 6,560-6,950 | 18.7, 18.9 | 18.7, 18.7 | 18.6 | 1,649 / 1,645 / 1,677 |
+
+- **`dls` does not show on the Vita.** 194 of 516 scenes a window run with no depth load and no store, 0 flushed
+  early with no store, and pictures a second, the GPU thread and the wait for the GPU (399 / 397 ms against 404 /
+  417 in the First District) are the same within the runs' spread. The GPU's depth load and store of these small
+  targets is not what the frame's start waits for. It stays on (exact, nothing broken); it is not a gain.
+- **`pendmemo` is worth ~30 ms of GPU thread a window** (the 3D pass 306 -> 318 ms without it) and no picture: the
+  First District is not limited by that thread alone.
+- **Check modes on the Vita** (`pendlazy=2 pendmemo=2`): 125,071 kept block lists compared, 0 differed; 2,100 held
+  blocks compared, 756 changed with no new upload (the pause menu, as in Vita3K), 0 written other than the
+  frame-start flush would have.
+- **Destiny Islands, the pair #81 never got**: default and `dls=0` both ran to 12,000 with no stall: 28.1 pictures/s
+  over 3,000-7,000 and 30.0 (the cap) over 7,000-11,800 in both; GPU thread 1,023 / 1,254 ms in both.
+- `subtime=1` costs 0.9 pictures/s in the First District (24.4); its pair shows the same nothing for `dls`.
+- Not done: `dls` by eye on the console (the runner fetches no pictures). The Vita answered at 192.168.5.236.
 
 **Looked at and left.**
 - *The block writes themselves* (#81's "187 ms": 3.3 us a block into GPU memory). They would be dead if the slot
