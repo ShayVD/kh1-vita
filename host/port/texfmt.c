@@ -121,3 +121,59 @@ u32 kh1_texfmt_sample(u32 psm, const void *buf, u32 w, u32 x, u32 y, const u32 *
     }
     return 0;
 }
+
+/* 2026-11-12: texfmt.h kh1_texfmt_swizzle */
+static u32 swz_spread(u32 v) {
+    v &= 0xFFFFu;
+    v = (v | (v << 8)) & 0x00FF00FFu;
+    v = (v | (v << 4)) & 0x0F0F0F0Fu;
+    v = (v | (v << 2)) & 0x33333333u;
+    v = (v | (v << 1)) & 0x55555555u;
+    return v;
+}
+int kh1_texfmt_swizzle(const void *src, void *dst, u32 w, u32 h, u32 bpp) {
+    const u8 *s = (const u8 *)src;
+    u8 *d = (u8 *)dst;
+    u32 t = w < h ? w : h, x, y, k;
+    if (!w || !h || (w & (w - 1)) || (h & (h - 1)) || (bpp != 1 && bpp != 2 && bpp != 4) || w > 65536 || h > 65536)
+        return 0;
+    for (y = 0; y < h; y++) {
+        u32 ry = swz_spread(y & (t - 1)), by = y / t;
+        for (x = 0; x < w; x++) {
+            u32 a = ((x / t + by) * t * t + (ry | swz_spread(x & (t - 1)) << 1)) * bpp, b = (y * w + x) * bpp;
+            for (k = 0; k < bpp; k++) d[a + k] = s[b + k];
+        }
+    }
+    return 1;
+}
+u32 kh1_texfmt_swizzle_at(u32 x, u32 y, u32 w, u32 h) {
+    u32 t = w < h ? w : h;
+    return (x / t + y / t) * t * t + (swz_spread(y & (t - 1)) | swz_spread(x & (t - 1)) << 1);
+}
+u32 kh1_texfmt_tile(u32 psm, const void *src, int swz, u32 w, u32 h, u32 mu, u32 mv, void *dst) {
+    const u8 *s = (const u8 *)src;
+    u8 *d = (u8 *)dst;
+    u32 f = kh1_texfmt_of(psm), stride = kh1_texfmt_stride(psm, w), x, y, k;
+    u32 bpp = f == KH1_TEXFMT_RGBA8 ? 4 : f == KH1_TEXFMT_A1B5G5R5 ? 2 : f == KH1_TEXFMT_P8 ? 1 : 0;
+    if (!stride) return 0;
+    for (y = 0; y < h; y++) {
+        u8 *row = d + y * stride;
+        u32 sy = y & mv;
+        if (f == KH1_TEXFMT_P4) { /* two texels a byte, the low nibble first; P4 is never swizzled here */
+            const u8 *sr = s + sy * stride;
+            for (x = 0; x < stride * 2; x += 2) {
+                u32 a = x < w ? sr[(x & mu) >> 1] >> ((x & mu) & 1) * 4 & 15 : 0;
+                u32 b = x + 1 < w ? sr[((x + 1) & mu) >> 1] >> (((x + 1) & mu) & 1) * 4 & 15 : 0;
+                row[x >> 1] = (u8)(a | b << 4);
+            }
+            continue;
+        }
+        for (x = 0; x < w; x++) {
+            u32 sx = x & mu;
+            const u8 *t = swz ? s + kh1_texfmt_swizzle_at(sx, sy, w, h) * bpp : s + sy * stride + sx * bpp;
+            for (k = 0; k < bpp; k++) row[x * bpp + k] = t[k];
+        }
+        for (x = w * bpp; x < stride; x++) row[x] = 0;
+    }
+    return stride * h;
+}

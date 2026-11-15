@@ -1,0 +1,307 @@
+/* docs/native-objects-renderer.md O2: the part reader (host/port/natobj.c) on the user's extracted models.  Every
+ * MOBJ / MENV chunk found 16-byte aligned in each file (tools/vu/rb_stream.py --scan's way, file-relative offsets): each
+ * part of both part tables read; its records' counts summed (to compare with rb_stream.py's); and each packet of a part
+ * in the 3-qword vertex layout (g & 3 == 0, P18 / P11's stream) built by the native renderer's own P18 builder
+ * (vu1_draw.h nd_18_build) straight from the records the reader found: the payload must hold the packet's vertex groups
+ * and vertices, or be one the builder hands back (a position w other than 1).
+ *   natobj_test FILE.mdls ...    the user's extracted models (never committed) */
+#include "common.h"
+#include "../../host/port/vu1.c"
+#include "../../host/port/natdraw.c"
+#include "../../host/port/natobj.c"
+float kh1_depth_f32(u32 z, u32 psm) { return (float)z * (float)psm; }
+unsigned long kh1_host_frame(void) { return 0; }
+
+int printf(const char *, ...);
+void *malloc(__SIZE_TYPE__);
+void free(void *);
+__SIZE_TYPE__ fread(void *, __SIZE_TYPE__, __SIZE_TYPE__, void *);
+int fseek(void *, long, int);
+long ftell(void *);
+
+static u32 checks, fails;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; if (fails < 30) { printf("natobj_test: "); printf(__VA_ARGS__); printf("\n"); } } } while (0)
+
+static KH1NatObjPacket pks[4096];
+static KH1NatObjPart part = { pks, 4096, 0, 0, 0, 0, 0, 0 };
+static u32 pay[ND_QW][4];
+static u64 nchunk, nparts, npk, nop0, nop1, nop2, nv, nbuilt, nback, nbv, nbrec, nskin, nxyz;
+static u32 bad_by[8];
+
+static u32 rd(const u8 *d, u32 o) { return (u32)d[o] | (u32)d[o + 1] << 8 | (u32)d[o + 2] << 16 | (u32)d[o + 3] << 24; }
+
+/* O4 step 1: a P18 part's plan against nd_18_build on the part's packets after func_0015fd20's copy (each op 0 record's
+ * 7 qwords from bone arg's 128-byte entry, base 0): every payload matrix must be the bone the plan names, the slot
+ * registers carried from packet to packet as natone sets them (vu1_draw.h nb_slots) */
+static f32 bones[1024][32];
+static s16 pl_bone[8192];
+static u16 pl_nmat[4096];
+static u64 pl_ok, pl_mats, pl_prior, pl_other, pl_reg, pl_distinct, pl_over32;
+static u32 pl_maxd;
+static u64 me_ok, me_bones, me_tris, me_draws;
+static void plan_part(u8 *d, u32 chain) {
+    static const int base[3] = { 5, 12, 19 };
+    KH1NatObjPlan pl;
+    u32 i, j, k, at = 0, r;
+    s32 last[3] = { -1, -1, -1 };
+    pl.bone = pl_bone;
+    pl.nmat = pl_nmat;
+    pl.cap = 8192;
+    r = kh1_natobj_plan(&part, &pl);
+    if (r == KH1_NATOBJ_PLAN_PRIOR) { pl_prior++; return; }
+    if (r != KH1_NATOBJ_PLAN_OK) { pl_other++; CHECK(0, "chain %#x: plan stopped (%u)", chain, r); return; }
+    for (i = 0; i < part.n; i++) { /* func_0015fd20's copy into the packets */
+        u8 *p = (u8 *)part.pk[i].rec, *end = p + part.pk[i].nq * 16;
+        while (p < end) {
+            u32 op = rd(p, 0) & 0xFFFF;
+            if (op == 0) {
+                memcpy(p + 16, bones[rd(p, 4) & 1023], 112);
+                p += 128;
+            } else if (op == 1)
+                p += rd(p, 4);
+            else
+                break;
+        }
+    }
+    memset(vf, 0, sizeof vf);
+    for (i = 0; i < part.n; i++) {
+        u32 nrec = 0, n, nm, q;
+        s32 lst[3] = { -1, -1, -1 };
+        n = nd_18_build(18, pay, (const u32 (*)[4])(const void *)part.pk[i].rec, part.pk[i].nq, &nrec, lst);
+        if (!n) { CHECK(0, "chain %#x packet %u: nd_18_build gave it back", chain, i); return; }
+        nm = pay[0][2];
+        CHECK(nm == pl.nmat[i], "chain %#x packet %u: payload %u matrices, plan %u", chain, i, nm, pl.nmat[i]);
+        for (j = 0; j < nm && j < pl.nmat[i]; j++) {
+            const u32 *m = pay[2 + pay[0][3] + j * 4];
+            s16 b = pl.bone[at + j];
+            CHECK(b >= 0 && !memcmp(m, bones[b & 1023], 64), "chain %#x packet %u matrix %u: not bone %d", chain, i, j, b);
+            pl_mats++;
+        }
+        for (k = 0; k < 3; k++) /* (nb_slots: the slots the payload loaded, as the registers keep them) */
+            if (lst[k] >= 0) {
+                for (q = 0; q < 4; q++) memcpy(vf[base[k] + q], pay[2 + pay[0][3] + (u32)lst[k] * 4 + q], 16);
+                last[k] = lst[k];
+            }
+        at += pl.nmat[i];
+    }
+    pl_ok++;
+    { /* O4 step 2a: the part's mesh against each packet's triangles (natdraw.c kh1_nat_tris on its payload), vertex by
+       * vertex, the matrix index through the plan's bones */
+        static KH1GpuVert mv[65536], tri[3 * 65536];
+        static u16 mix[3 * 65536];
+        KH1NatObjMesh mm;
+        u32 t = 0, nt = 0, lost, badv = 0, ptri = 0;
+        mm.v = mv;
+        mm.ix = mix;
+        mm.vcap = 65536;
+        mm.icap = 3 * 65536;
+        r = kh1_natobj_mesh(&part, &pl, 0x80808080u, 0x40, &mm);
+        if (r == KH1_NATOBJ_MESH_BONES) me_bones++;
+        else if (r != KH1_NATOBJ_MESH_OK) CHECK(0, "chain %#x: mesh stopped (%u)", chain, r);
+        else {
+            u32 at2 = 0;
+            for (i = 0; i < part.n; i++) {
+                u32 nrec = 0;
+                s32 lst[3] = { -1, -1, -1 };
+                if (!nd_18_build(18, pay, (const u32 (*)[4])(const void *)part.pk[i].rec, part.pk[i].nq, &nrec, lst)) break;
+                nt = kh1_nat_tris(pay[2], pay[0][1], pay[0][2], 0x80808080u, 0x40, tri, 3 * 65536, &lost);
+                for (j = 0; j < nt; j++, t++) {
+                    KH1GpuVert a = mv[mix[t]], b = tri[j];
+                    s16 ba = mm.bone[a.pad[0] & 31], bb = pl.bone[at2 + b.pad[0]];
+                    a.pad[0] = b.pad[0] = 0;
+                    if (memcmp(&a, &b, sizeof a) || ba != bb) badv++;
+                }
+                ptri += nt;
+                at2 += pl.nmat[i];
+            }
+            CHECK(t == mm.ni && ptri == mm.ni, "chain %#x: mesh %u indices, packets %u", chain, mm.ni, ptri);
+            CHECK(!badv, "chain %#x: %u triangle vertices differ", chain, badv);
+            me_ok++;
+            me_tris += mm.ni / 3;
+            me_draws += 1;
+        }
+    }
+    { /* the part's distinct bones (a native draw folds and uploads each once) */
+        static u8 seen[1024];
+        u32 dn = 0;
+        memset(seen, 0, sizeof seen);
+        for (j = 0; j < pl.n; j++)
+            if (!seen[pl.bone[j] & 1023]) { seen[pl.bone[j] & 1023] = 1; dn++; }
+        pl_distinct += dn;
+        if (dn > pl_maxd) pl_maxd = dn;
+        pl_over32 += dn > 32;
+    }
+}
+
+static void one_part(const u8 *d, u32 chain, u32 g) {
+    u32 i, r = kh1_natobj_part(d + chain, g, &part);
+    nparts++;
+    if (r != KH1_NATOBJ_OK) {
+        bad_by[r < 8 ? r : 7]++;
+        CHECK(0, "part chain %#x g %#x: reader stopped (%u) after %u packets", chain, g, r, part.n);
+        return;
+    }
+    npk += part.n;
+    nop0 += part.op0;
+    nop1 += part.op1;
+    nop2 += part.op2;
+    nv += part.nv;
+    if (g & 1) { nskin++; return; }
+    if (g & 2) { nxyz++; return; }
+    plan_part((u8 *)d, chain);
+    for (i = 0; i < part.n; i++) {
+        const KH1NatObjPacket *k = &part.pk[i];
+        u32 nrec = 0, q, j, sv = 0, n;
+        s32 last[3] = { -1, -1, -1 };
+        n = nd_18_build(18, pay, (const u32 (*)[4])(const void *)k->rec, k->nq, &nrec, last);
+        if (!n) { nback++; continue; }
+        nbuilt++;
+        CHECK(nrec == k->op1, "chain %#x packet %u: payload %u vertex groups, the reader %u", chain, i, nrec, k->op1);
+        for (q = 2, j = 0; j < nrec && q < pay[0][3] + 2; j++) { /* each record: its tag qword, 2 qwords a vertex */
+            sv += pay[q][2];
+            q += 1 + pay[q][2] * 2;
+        }
+        CHECK(sv == k->nv, "chain %#x packet %u: payload %u vertices, the reader %u", chain, i, sv, k->nv);
+        nbv += sv;
+        nbrec += nrec;
+    }
+}
+
+/* O3: the part table at t (file-relative) relocated as the game leaves it (each record's chain absolute), handed to the
+ * shadow mode twice (read, then found), each part's chain then as natone would report it (its packet count, P18) and
+ * once with another count */
+static u8 sh_tab[0x10 + 16 * 256] __attribute__((aligned(16)));
+static u64 d_tried, d_built, d_gate, d_bones, d_no[8];
+static u64 sh_parts, sh_ok;
+static void shadow_table(const u8 *d, u32 t, u32 np) {
+    KH1NatObjStats a = kh1_natobj_stats, b;
+    u32 i, ok = 0;
+    if (np > 256) return;
+    memcpy(sh_tab, d + t, 0x10 + 16 * np);
+    for (i = 0; i < np; i++) {
+        u8 *r = sh_tab + 0x10 + 16 * i;
+        u32 c = (u32)(unsigned long)(d + t + rd(d, t + 0x10 + 16 * i + 12));
+        memcpy(r + 12, &c, 4);
+        r[1] = 0; /* (every part drawn: mask 0) */
+    }
+    kh1_natobj = 1;
+    kh1_natobj_model(sh_tab, 0);
+    kh1_natobj_model(sh_tab, 0);
+    b = kh1_natobj_stats;
+    CHECK(b.models - a.models == 2 && b.drawn - a.drawn == 2 * np, "shadow: %u parts drawn of %u twice", b.drawn - a.drawn, np);
+    CHECK(b.hits - a.hits >= np - (b.full - a.full), "shadow: %u found again of %u", b.hits - a.hits, np);
+    for (i = 0; i < np; i++) {
+        u32 c;
+        memcpy(&c, sh_tab + 0x10 + 16 * i + 12, 4);
+        if (kh1_natobj_part((const u8 *)(unsigned long)c, sh_tab[0x10 + 16 * i + 2], &part) != KH1_NATOBJ_OK) continue;
+        ok++;
+        kh1_natobj_chain(c, part.n, 18);
+        kh1_natobj_chain(c, part.n + 1, 18);
+    }
+    a = b;
+    b = kh1_natobj_stats;
+    CHECK(b.matched - a.matched == ok && b.npkdiff - a.npkdiff == ok && b.prog[18] - a.prog[18] == ok,
+          "shadow: chains matched %u, other count %u, of %u", b.matched - a.matched, b.npkdiff - a.npkdiff, ok);
+    { /* O4 step 2b: natobj=2's draw on the same parts (now P18 by the chains above): with no natvb arena it falls back
+       * for its reserve; with one, the meshes are built in its top and the hand-over stops at natone's gate (no VU1
+       * program here); over 32 bones fall back as such */
+        static u8 arena[16u << 20] __attribute__((aligned(64)));
+        static u8 mirror[16u << 20];
+        KH1NatObjDraw w0 = kh1_natobj_drawn, w1;
+        kh1_natobj = 2;
+        kh1_natvb_mem = arena;
+        kh1_natvb_ixm = mirror;
+        kh1_natvb_bytes = sizeof arena;
+        for (i = 0; i < np; i++) {
+            u32 c;
+            memcpy(&c, sh_tab + 0x10 + 16 * i + 12, 4);
+            if (sh_tab[0x10 + 16 * i + 2] & 3) continue;
+            CHECK(!kh1_natobj_draw(c, (u32)(unsigned long)bones, 1, 0, 0), "natobj=2: drawn with no VU program");
+            d_tried++;
+        }
+        w1 = kh1_natobj_drawn;
+        d_built += w1.built - w0.built;
+        d_gate += w1.no[5] - w0.no[5];
+        d_bones += w1.no[2] - w0.no[2];
+        for (i = 0; i < 8; i++) d_no[i] += w1.no[i] - w0.no[i];
+        kh1_natobj = 1;
+    }
+    kh1_natobj_chain(0x10, 1, 18); /* (no part there) */
+    CHECK(kh1_natobj_stats.nomatch - b.nomatch == 1, "shadow: a chain of no part found");
+    sh_parts += np;
+    sh_ok += ok;
+    kh1_natobj = 0;
+}
+
+static void one_chunk(const u8 *d, u32 len, u32 h) {
+    u32 k;
+    nchunk++;
+    for (k = 0x20; k <= 0x28; k += 8) {
+        u32 t, np, i;
+        if (k == 0x28 && !rd(d, h + 0x2C)) continue;
+        t = h + rd(d, h + k);
+        if (t + 0x10 > len) { CHECK(0, "chunk %#x: part table %#x past the file", h, t); continue; }
+        np = rd(d, t + 0xC);
+        if (t + 0x10 + 16 * np <= len) shadow_table(d, t, np);
+        for (i = 0; i < np && t + 0x20 + 16 * i <= len; i++) {
+            u32 rr = t + 0x10 + 16 * i, c = t + rd(d, rr + 12);
+            if (c + 16 > len) { CHECK(0, "chunk %#x part %u: chain %#x past the file", h, i, c); continue; }
+            one_part(d, c, d[rr + 2]);
+        }
+    }
+}
+
+static void model_file(const char *path) {
+    void *f = fopen(path, "rb");
+    long len;
+    u8 *d;
+    u32 o;
+    if (!f) { printf("natobj_test: %s: cannot open\n", path); fails++; return; }
+    fseek(f, 0, 2);
+    len = ftell(f);
+    fseek(f, 0, 0);
+    d = (u8 *)malloc((__SIZE_TYPE__)len + 64);
+    memset(d + len, 0, 64);
+    if (fread(d, 1, (__SIZE_TYPE__)len, f) != (__SIZE_TYPE__)len) fails++;
+    fclose(f);
+    for (o = 0; o + 0x30 <= (u32)len; o += 16)
+        if (!memcmp(d + o, "MOBJ", 4) || !memcmp(d + o, "MENV", 4)) one_chunk(d, (u32)len, o);
+    free(d);
+}
+
+int main(int argc, char **argv) {
+    int a;
+    u32 b, k;
+    for (b = 0; b < 1024; b++) /* (each bone's words its own) */
+        for (k = 0; k < 32; k++) bones[b][k] = (f32)(b * 64 + k + 1);
+    for (a = 1; a < argc; a++) model_file(argv[a]);
+    printf("natobj_test: %d files, %llu chunks, %llu parts (%llu skinned, %llu xyz-only), %llu packets; records op0 %llu op1 "
+           "%llu op2 %llu, %llu vertices\n", argc - 1, (unsigned long long)nchunk, (unsigned long long)nparts,
+           (unsigned long long)nskin, (unsigned long long)nxyz, (unsigned long long)npk, (unsigned long long)nop0,
+           (unsigned long long)nop1, (unsigned long long)nop2, (unsigned long long)nv);
+    printf("natobj_test: P18 layout packets built natively %llu (%llu vertex groups, %llu vertices), handed back %llu; "
+           "reader stops by reason: tag %u record %u shape %u end %u room %u\n", (unsigned long long)nbuilt,
+           (unsigned long long)nbrec, (unsigned long long)nbv, (unsigned long long)nback, bad_by[1], bad_by[2], bad_by[3],
+           bad_by[4], bad_by[5]);
+    printf("natobj_test: O4 plans: %llu P18 parts planned (%llu payload matrices checked against their bones), %llu "
+           "needing a slot from before the part, %llu stopped otherwise\n", (unsigned long long)pl_ok,
+           (unsigned long long)pl_mats, (unsigned long long)pl_prior, (unsigned long long)pl_other);
+    printf("natobj_test: O4 draw (natobj=2, no VU1 program): %llu P18-layout parts tried, %llu meshes built in the reserve, "
+           "%llu stopped at natone's gate, %llu over 32 bones\n", (unsigned long long)d_tried, (unsigned long long)d_built,
+           (unsigned long long)d_gate, (unsigned long long)d_bones);
+    printf("natobj_test: O4 draw fallbacks by reason: %llu %llu %llu %llu %llu %llu %llu %llu\n", (unsigned long long)d_no[0],
+           (unsigned long long)d_no[1], (unsigned long long)d_no[2], (unsigned long long)d_no[3], (unsigned long long)d_no[4],
+           (unsigned long long)d_no[5], (unsigned long long)d_no[6], (unsigned long long)d_no[7]);
+    printf("natobj_test: O4 meshes: %llu parts in one draw each (%llu triangles, equal to their packets'), %llu over 32 "
+           "bones\n", (unsigned long long)me_ok, (unsigned long long)me_tris, (unsigned long long)me_bones);
+    printf("natobj_test: O4 plans' bones: %llu payload matrices are %llu distinct bones a part (at most %u in one part, %llu "
+           "parts over 32)\n", (unsigned long long)pl_mats, (unsigned long long)pl_distinct, pl_maxd,
+           (unsigned long long)pl_over32);
+    printf("natobj_test: shadow mode: %llu parts handed in model draws, %llu chains matched; table %u entries, %u read, "
+           "%u refused, %u full; native-drawable parts %u\n", (unsigned long long)sh_parts, (unsigned long long)sh_ok,
+           kh1_natobj_stats.entries, kh1_natobj_stats.built, kh1_natobj_stats.refused, kh1_natobj_stats.full,
+           kh1_natobj_stats.native);
+    printf("natobj_test: %u checks, %u failed\n", checks, fails);
+    printf(fails ? "natobj_test: FAIL\n" : "natobj_test: PASS\n");
+    return fails != 0;
+}

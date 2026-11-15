@@ -28,6 +28,10 @@
 #include <psp2/display.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+#include <stdio.h>
+#include "present_trace.h"
+#include "profile_gate.h"
 #include "vgl_ui.h"
 #include "common.h"
 #include "gsregs.h"
@@ -53,6 +57,62 @@ static int mode; /* 0 4:3 pillarboxed, 1 the wide view's target, 2 4:3 stretched
 static int strip_on = 1;
 volatile u32 kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown; /* the watchdog's (main.c) */
 volatile u32 kh1_vita_us_present; /* session 135: microseconds in present_buffer (the watchdog's) */
+int kh1_vita_presenttrace;
+static Kh1PresentTrace present_trace;
+static unsigned present_pid;
+static unsigned present_capture;
+static unsigned long long present_nonce;
+extern volatile unsigned kh1_vita_game_frame;
+void kh1_vita_presenttrace_init(void) {
+    if (!kh1_vita_presenttrace) return;
+    present_pid = (unsigned)sceKernelGetProcessId();
+    present_nonce = sceKernelGetSystemTimeWide();
+    kh1_vita_log("kh1-presenttrace: armed for manual requests; token %08x %llu; capacity %u; CPU swap-return cadence only\n",
+                 present_pid, present_nonce, KH1_PRESENT_TRACE_CAP);
+}
+static int present_request(const char *path) {
+    char line[96];
+    int ok;
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    ok = fgets(line, sizeof line, f) && kh1_profile_request_matches(line, present_pid, present_nonce);
+    fclose(f);
+    remove(path); /* consume stale tokens too; never arm another launch */
+    return ok;
+}
+void kh1_vita_presenttrace_poll(void) {
+    unsigned state, i;
+    FILE *f;
+    int bad = 0;
+    if (!kh1_vita_presenttrace) return;
+    state = __atomic_load_n(&present_trace.state, __ATOMIC_ACQUIRE);
+    if ((state == KH1_PT_IDLE || state == KH1_PT_EXPORTED) &&
+        present_request("ux0:data/kh1/present-start.req")) {
+        present_capture++;
+        kh1_pt_arm(&present_trace);
+        kh1_vita_log("kh1-presenttrace: start accepted %08x %llu capture=%u\n", present_pid, present_nonce, present_capture);
+    } else if ((state == KH1_PT_ARMED || state == KH1_PT_ACTIVE) &&
+               present_request("ux0:data/kh1/present-stop.req")) {
+        __atomic_store_n(&present_trace.stop, 1, __ATOMIC_RELEASE);
+        kh1_vita_log("kh1-presenttrace: stop accepted; completion awaits next picture\n");
+    } else if (state == KH1_PT_COMPLETE) {
+        f = fopen("ux0:data/kh1/present-trace.csv", "w");
+        if (!f) return;
+        if (fprintf(f, "# pid=%08x nonce=%llu capture=%u samples=%u capacity_stop=%u clock=sceKernelGetProcessTimeWide units=us event=cpu-swap-return\n",
+                    present_pid, present_nonce, present_capture, present_trace.count, present_trace.capacity_stop) < 0) bad = 1;
+        if (fprintf(f, "picture,observed_game_frame,swap_return_us,interval_us,present_cpu_us\n") < 0) bad = 1;
+        for (i = 0; i < present_trace.count && !bad; i++) {
+            const Kh1PresentSample *s = &present_trace.sample[i];
+            if (fprintf(f, "%u,%u,%llu,%u,%u\n", s->picture, s->game_frame, s->at_us, s->interval_us, s->cpu_us) < 0) bad = 1;
+        }
+        if (!bad && fprintf(f, "# end samples=%u\n", present_trace.count) < 0) bad = 1;
+        if (fclose(f)) bad = 1;
+        if (bad) { kh1_vita_log("kh1-presenttrace: export failed; retrying outside capture\n"); return; }
+        __atomic_store_n(&present_trace.state, KH1_PT_EXPORTED, __ATOMIC_RELEASE);
+        kh1_vita_log("kh1-presenttrace: export complete %u samples; capacity_stop=%u; pid=%08x nonce=%llu capture=%u\n",
+                     present_trace.count, present_trace.capacity_stop, present_pid, present_nonce, present_capture);
+    }
+}
 
 int kh1_vita_display_init(const void *frame_copy_send) {
     if (vita2d_init() < 0) return -1;
@@ -81,12 +141,19 @@ static void strip(void) {
  * 512 x 384: NTSC's taller pixels), the strip, shown */
 static void draw(void) {
     int pic = 0;
+    unsigned before_shown = shown;
+    SceUInt64 trace_begin = 0;
+    int trace_new = 0;
     /* 2026-10-31 (gxm.c, present=1): with the picture over the whole screen and no status strip, only a new
      * picture is presented, and the opaque present needs no clear under it */
     /* the mod menu (menu.c) is redrawn every vblank while it is up, the game paused: no skip then */
     int full = gpu && mode && strip_on <= 1 && kh1_vita_present_direct && !kh1_vita_menu_overlay();
     int movie;
     if (full && !kh1_vita_gxm_fresh() && !kh1_vita_movies_on()) return;
+    if (kh1_vita_presenttrace) {
+        trace_begin = sceKernelGetProcessTimeWide();
+        trace_new = gpu && kh1_vita_gxm_fresh();
+    }
     vita2d_start_drawing();
     /* 0.0.30: a movie's picture (movie.c) in place of the game's, which then only shows the frame copy of the
      * PS2's movie buffer */
@@ -116,6 +183,10 @@ static void draw(void) {
     kh1_vita_menu_draw(); /* the FPS counter, the mod menu (menu.c) */
     vita2d_end_drawing();
     vita2d_swap_buffers();
+    if (kh1_vita_presenttrace && trace_new && shown != before_shown) {
+        SceUInt64 now = sceKernelGetProcessTimeWide();
+        kh1_pt_push(&present_trace, now, (u32)(now - trace_begin), kh1_vita_game_frame, shown);
+    }
     drawn_at = status_frames;
 }
 

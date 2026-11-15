@@ -11,6 +11,7 @@ static void axis(KH1SamplerAxis *a, u32 wm, u32 lo, u32 hi, u32 n) {
     a->lo = lo;
     a->hi = hi;
     a->past = 0;
+    a->tile = 0;
     a->shader = KH1_SHADER_NONE;
     switch (wm) {
     case KH1_WM_REPEAT: a->addr = KH1_ADDR_REPEAT; break;
@@ -28,6 +29,14 @@ static void axis(KH1SamplerAxis *a, u32 wm, u32 lo, u32 hi, u32 n) {
     }
 }
 
+int kh1_sampler_tile;
+/* a REGION_REPEAT axis that is a tile at the origin: fix 0, mask 2^k - 1, 8 <= 2^k < n */
+static int tile_ok(const KH1SamplerAxis *a) {
+    u32 m = a->lo;
+    return a->wm == KH1_WM_REGION_REPEAT && a->shader == KH1_SHADER_TAPS && !a->hi && m >= 7 && m + 1 < a->n &&
+           !((m + 1) & m);
+}
+
 void kh1_sampler_of(u32 clamp_lo, u32 clamp_hi, u32 tex1_lo, u32 tex1_hi, u32 tw, u32 th, KH1Sampler *s) {
     u32 mmag = tex1_lo >> 5 & 1, mmin = tex1_lo >> 6 & 7;
     s32 k = (s32)(tex1_hi << 20) >> 20; /* K, 12 bits signed */
@@ -38,6 +47,19 @@ void kh1_sampler_of(u32 clamp_lo, u32 clamp_hi, u32 tex1_lo, u32 tex1_hi, u32 tw
     else s->linear = mmag;
     s->split = !(tex1_lo & 1) && mmag != mmin;
     s->mips = (tex1_lo >> 2 & 7) != 0;
+    if (kh1_sampler_tile && (s->u.shader == KH1_SHADER_TAPS || s->v.shader == KH1_SHADER_TAPS) &&
+        (s->u.shader == KH1_SHADER_NONE || tile_ok(&s->u)) && (s->v.shader == KH1_SHADER_NONE || tile_ok(&s->v))) {
+        KH1SamplerAxis *a[2];
+        u32 i;
+        a[0] = &s->u;
+        a[1] = &s->v;
+        for (i = 0; i < 2; i++)
+            if (a[i]->shader == KH1_SHADER_TAPS) {
+                a[i]->shader = KH1_SHADER_NONE;
+                a[i]->addr = KH1_ADDR_REPEAT;
+                a[i]->tile = 1;
+            }
+    }
 }
 
 /* the GS's rule for one tap's texel */
@@ -52,6 +74,7 @@ static u32 gs_texel(const KH1SamplerAxis *a, s32 c) {
 
 /* the GPU's address mode on one tap's texel, or the shader's own tap */
 static u32 port_texel(const KH1SamplerAxis *a, s32 c) {
+    if (a->tile) return ((u32)c & (a->n - 1)) & a->lo; /* the GPU's repeat over the tile texture */
     if (a->shader == KH1_SHADER_TAPS) return (((u32)c & a->lo) | a->hi) & (a->n - 1);
     if (a->addr == KH1_ADDR_REPEAT) return (u32)c & (a->n - 1);
     return c < 0 ? 0 : c > a->n - 1 ? a->n - 1 : (u32)c;

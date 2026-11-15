@@ -178,6 +178,11 @@ int kh1_batch_prim_sig(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass
     return kh1_batch_prim_key(b, d, p, &k, nv, sig);
 }
 
+int kh1_batch_prim_key_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,
+                         const KH1BatchKey *k,u32 nv,u32 sig) {
+    return kh1_batch_prim_key(b,d,p,k,nv,sig);
+}
+
 /* 0.0.96 (cmdbuf.c primbulk): a primitive of key d / p would only join the open batch (plain(), one PRIM event with
  * KH1_BEV_NEW): the column group is recording and can no longer merge (full, or sampling its own target), under the
  * same scissor and rows; nothing else in kh1_batch_prim_sig would happen.  The cheap fields first */

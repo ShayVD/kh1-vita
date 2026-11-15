@@ -111,6 +111,11 @@ int kh1_batch_prim(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p,
 /* session 125: the same with the primitive's vertex signature (nonzero, equal for the same vertices) so a
  * column repeat can be absorbed; returns 1 when it opened a batch, 0 when it joined one or was absorbed */
 int kh1_batch_prim_sig(KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p, u32 nv, u32 sig);
+/* prepared must equal kh1_batch_key(d,p), remain immutable and not alias b.
+ * Reuse only while d/p stay unchanged;
+ * column groups, feedback tests, breaks and events still run per primitive. */
+int kh1_batch_prim_key_sig(KH1Batcher *b,const KH1DrawState *d,const KH1RenderPass *p,
+                         const KH1BatchKey *prepared,u32 nv,u32 sig);
 /* 0.0.96 (cmdbuf.c primbulk): 1 when a primitive of d / p would only join the open batch (no group event, no new
  * batch); kh1_batch_steady_add counts such primitives taken without kh1_batch_prim_sig */
 int kh1_batch_steady(const KH1Batcher *b, const KH1DrawState *d, const KH1RenderPass *p);

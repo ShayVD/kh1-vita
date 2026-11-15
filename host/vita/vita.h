@@ -10,6 +10,9 @@ void kh1_vita_present_on(void);
 void kh1_vita_status(unsigned long frames, unsigned reads);
 void kh1_vita_fill(unsigned int abgr);
 void kh1_vita_display_finish(void); /* 2026-11-05: sceGxmFinish and sceGxmDisplayQueueFinish */
+extern int kh1_vita_presenttrace;
+void kh1_vita_presenttrace_init(void);
+void kh1_vita_presenttrace_poll(void); /* watchdog only; export after capture stops */
 /* main.c (2026-11-05): the GS worker, the recorder and the GPU frame's thread idle and the GPU finished, then the
  * process ends (code) or, with code < 0, the caller goes on (the menu's Restart, before its sceAppMgrLoadExec) */
 void kh1_vita_quit(int code);

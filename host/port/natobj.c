@@ -1,0 +1,393 @@
+/* docs/native-objects-renderer.md O2: a model part's mesh chain read once (platform/natobj.h).  The walk is
+ * tools/vu/rb_stream.py's: the packets by their DMA tags, then the records by func_0015fd20's rule across them. */
+#include "common.h"
+#include "platform/natobj.h"
+
+#define NO_END 0x8000u
+
+static u32 no_rd(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
+
+/* the qwords of z vertices at p in layout g, 0 when they do not fit (a skinned vertex's influences 1-8) */
+static u32 vertex_qwords(const u8 *p, u32 z, u32 g, u32 lim) {
+    u32 n = 0, j, k;
+    if (g & 2) return z;
+    if (!(g & 1)) return 3 * z;
+    for (j = 0; j < z; j++) {
+        if (n >= lim) return 0;
+        k = no_rd(p + n * 16 + 12);
+        if (k < 1 || k > 8) return 0;
+        n += k + 2;
+    }
+    return n;
+}
+
+int kh1_natobj_part(const u8 *chain, u32 g, KH1NatObjPart *o) {
+    const u8 *t = chain, *p;
+    u32 i, pi, op0_len = g & 2 ? 5 : 8;
+    o->n = o->op0 = o->op1 = o->op2 = o->nv = 0;
+    o->g = g;
+    /* 1: the packets by their DMA tags */
+    for (i = 0; i < 4096; i++) {
+        u32 lo = no_rd(t), v0 = no_rd(t + 8), v1 = no_rd(t + 12), qwc = lo & 0xFFFF, id = lo >> 28 & 7, num;
+        KH1NatObjPacket *k;
+        if (id != 1 && id != 7) return KH1_NATOBJ_TAG;
+        if (v0 != 0x01000101u || (v1 >> 24 & 0x7F) != 0x6C || !(v1 & 0x8000)) return KH1_NATOBJ_TAG;
+        if (o->n == o->cap) return KH1_NATOBJ_ROOM;
+        num = v1 >> 16 & 0xFF;
+        k = &o->pk[o->n++];
+        k->rec = (const u32 *)(const void *)(t + 16);
+        k->nq = num ? num : 256;
+        k->op0 = k->op1 = k->op2 = k->nv = 0;
+        o->lastw = no_rd(t + 16 + qwc * 16 - 4);
+        t += 16 + qwc * 16;
+        if (id == 7) break;
+    }
+    if (!o->n) return KH1_NATOBJ_TAG;
+    /* 2: the records, one pass over the packets */
+    pi = 0;
+    p = (const u8 *)o->pk[0].rec;
+    for (;;) {
+        KH1NatObjPacket *k = &o->pk[pi];
+        const u8 *bound = (const u8 *)k->rec + k->nq * 16, *nxt;
+        u32 op = no_rd(p), arg = no_rd(p + 4), z = no_rd(p + 8);
+        if (op == 0) {
+            k->op0++;
+            o->op0++;
+            nxt = p + op0_len * 16;
+        } else if (op == 1 || op == 2) {
+            if (!arg || (arg & 15)) return KH1_NATOBJ_RECORD;
+            nxt = p + arg;
+            if (op == 1) {
+                u32 nq, gif = no_rd(p + 16);
+                if ((gif & 0x7FFF) != z) return KH1_NATOBJ_SHAPE;
+                nq = vertex_qwords(p + 32, z, g, arg / 16);
+                if (!nq || 2 + nq != arg / 16) return KH1_NATOBJ_SHAPE;
+                k->op1++;
+                k->nv += z;
+                o->op1++;
+                o->nv += z;
+            } else {
+                k->op2++;
+                o->op2++;
+            }
+        } else if (op == NO_END) {
+            if (p + 16 != bound) return KH1_NATOBJ_END;
+            if (!arg) return pi == o->n - 1 ? KH1_NATOBJ_OK : KH1_NATOBJ_END;
+            if (++pi >= o->n) return KH1_NATOBJ_END;
+            if (p + arg != (const u8 *)o->pk[pi].rec) return KH1_NATOBJ_END;
+            p += arg;
+            continue;
+        } else
+            return KH1_NATOBJ_RECORD;
+        if (nxt > bound) return KH1_NATOBJ_RECORD;
+        p = nxt;
+    }
+}
+
+/* ---- O3: the shadow mode */
+#include "platform/vu1.h"
+int kh1_natobj;
+KH1NatObjStats kh1_natobj_stats;
+#define NO_TAB 4096u /* (a power of two) */
+typedef struct {
+    u32 chain, tag0;    /* the part's chain and its first tag's low word (the key; 0 free) */
+    u8 g, ok, prog, pad;
+    u16 npk, pad2;
+    u32 nv;
+} NoEnt;
+static NoEnt no_tab[NO_TAB];
+static void no_mesh_drop(const NoEnt *e);
+static KH1NatObjPacket no_pk[4096];
+static u32 no_clock(void) { return kh1_vu1_clock ? kh1_vu1_clock() : 0; }
+static NoEnt *no_find(u32 chain, int add) {
+    u32 h = (chain >> 4) * 2654435761u >> 20 & (NO_TAB - 1), k;
+    for (k = 0; k < 16; k++, h = (h + 1) & (NO_TAB - 1)) {
+        if (no_tab[h].chain == chain) return &no_tab[h];
+        if (!no_tab[h].chain) return add ? &no_tab[h] : 0;
+    }
+    return 0;
+}
+void kh1_natobj_model(const u8 *mdl, u32 mask) {
+    u32 t0 = no_clock(), n, i;
+    KH1NatObjStats *s = &kh1_natobj_stats;
+    if (!mdl) return;
+    n = no_rd(mdl + 0xC);
+    s->models++;
+    if (n > 256) return;
+    for (i = 0; i < n; i++) {
+        const u8 *r = mdl + 0x10 + 16 * i;
+        u32 chain = no_rd(r + 12), g = r[2];
+        NoEnt *e;
+        s->parts++;
+        if (mask & 1u << (r[1] & 31) || !chain) continue;
+        s->drawn++;
+        e = no_find(chain, 1);
+        if (!e) { s->full++; continue; }
+        if (e->chain == chain && e->tag0 == no_rd((const u8 *)(unsigned long)chain)) {
+            s->hits++;
+        } else { /* (a new part, or another model's at an address reused: read again) */
+            KH1NatObjPart o;
+            u32 t1 = no_clock(), r2;
+            o.pk = no_pk;
+            o.cap = 4096;
+            r2 = kh1_natobj_part((const u8 *)(unsigned long)chain, g, &o);
+            if (!e->chain) s->entries++;
+            e->chain = chain;
+            e->tag0 = no_rd((const u8 *)(unsigned long)chain);
+            e->g = (u8)g;
+            e->ok = r2 == KH1_NATOBJ_OK;
+            e->prog = 0;
+            no_mesh_drop(e);
+            e->npk = (u16)o.n;
+            e->nv = o.nv;
+            if (e->ok) s->built++;
+            else s->refused++;
+            s->build_us += no_clock() - t1;
+        }
+        if (e->ok && (e->prog == 18 || e->prog == 11) && !(e->g & 3)) s->native++;
+    }
+    s->us += no_clock() - t0;
+}
+void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog) {
+    KH1NatObjStats *s = &kh1_natobj_stats;
+    NoEnt *e = no_find(first_tag, 0);
+    s->chains++;
+    if (!e || e->chain != first_tag) { s->nomatch++; return; }
+    if (e->npk != n) { s->npkdiff++; return; }
+    s->matched++;
+    e->prog = (u8)prog;
+    s->prog[prog < 24 ? prog : 23]++;
+}
+
+/* ---- O4 step 1: the matrix plan (natobj.h).  nd_18_build's order, record by record: an op 0 appends its matrix (slot
+ * z: 0, 1, else 2) and makes it the slot's; a vertex group's vertex (3 qwords: the slot in the first's w low half, the
+ * position's w 1) whose slot has no matrix in this packet yet appends the slot's register, the bone it last got */
+int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o) {
+    u32 i, j, k;
+    s16 reg[3] = { -1, -1, -1 };
+    o->n = 0;
+    if (pt->g & 3) return KH1_NATOBJ_PLAN_LAYOUT;
+    for (i = 0; i < pt->n; i++) {
+        const u8 *p = (const u8 *)pt->pk[i].rec, *end = p + pt->pk[i].nq * 16;
+        s32 cur[3] = { -1, -1, -1 };
+        u32 nm = 0;
+        for (; p < end;) {
+            u32 op = no_rd(p) & 0xFFFF;
+            if (op == 0) {
+                u32 z = no_rd(p + 8) & 0xFFFF, sl = z == 0 ? 0 : z == 1 ? 1 : 2;
+                if (o->n == o->cap || nm == 32) return KH1_NATOBJ_PLAN_ROOM;
+                o->bone[o->n] = (s16)no_rd(p + 4);
+                cur[sl] = (s32)o->n++;
+                reg[sl] = o->bone[cur[sl]];
+                nm++;
+                p += 8 * 16;
+                continue;
+            }
+            if (op != 1) break;
+            {
+                u32 nv = no_rd(p + 8) & 0xFFFF;
+                const u8 *v = p + 32;
+                for (j = 0; j < nv; j++, v += 48) {
+                    u32 sl = (no_rd(v + 12) & 0xFFFF) == 0 ? 0 : (no_rd(v + 12) & 0xFFFF) == 1 ? 1 : 2;
+                    if (no_rd(v + 16 + 12) != 0x3F800000u) return KH1_NATOBJ_PLAN_W;
+                    if (cur[sl] >= 0) continue;
+                    if (reg[sl] < 0) return KH1_NATOBJ_PLAN_PRIOR;
+                    if (o->n == o->cap || nm == 32) return KH1_NATOBJ_PLAN_ROOM;
+                    o->bone[o->n] = reg[sl];
+                    cur[sl] = (s32)o->n++;
+                    nm++;
+                }
+                p += no_rd(p + 4);
+            }
+        }
+        o->nmat[i] = (u16)nm;
+    }
+    for (k = 0; k < 3; k++) o->last[k] = reg[k];
+    return KH1_NATOBJ_PLAN_OK;
+}
+
+/* ---- O4 step 2a: the part mesh (natobj.h) */
+static u32 nm_pay[1024][4];
+int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m) {
+    u32 i, j, r, at = 0;
+    s16 loc[1024];
+    m->nv = m->ni = m->nb = 0;
+    for (i = 0; i < 1024; i++) loc[i] = -1;
+    for (i = 0; i < pl->n; i++) { /* the part's bones in order of first appearance */
+        u32 b = (u32)pl->bone[i] & 1023;
+        if (loc[b] >= 0) continue;
+        if (m->nb == 32) return KH1_NATOBJ_MESH_BONES;
+        loc[b] = (s16)m->nb;
+        m->bone[m->nb++] = (s16)b;
+    }
+    for (i = 0; i < pt->n; i++) {
+        const u32 *d;
+        u32 nrec, nmat;
+        if (!kh1_vu1_p18_build(pt->pk[i].rec, pt->pk[i].nq, nm_pay)) return KH1_NATOBJ_MESH_BUILD;
+        nrec = nm_pay[0][1];
+        nmat = nm_pay[0][2];
+        if (nmat != pl->nmat[i]) return KH1_NATOBJ_MESH_BUILD;
+        d = nm_pay[2];
+        for (r = 0; r < nrec; r++) {
+            u32 n = d[2], par = d[3], bad = 0, v0 = m->nv;
+            const u32 *w = d + 4;
+            if (m->nv + n > m->vcap || m->nv + n > 0xFFFF || m->ni + 3 * n > m->icap) return KH1_NATOBJ_MESH_ROOM;
+            for (j = 0; j < n; j++) {
+                KH1GpuVert t;
+                u32 mi = w[j * 8 + 3];
+                kh1_nat_put(&t, w + j * 8, rgba, f);
+                if (mi < nmat) t.pad[0] = (u8)loc[(u32)pl->bone[at + mi] & 1023];
+                m->v[m->nv + j] = t;
+            }
+            for (j = 0; j < n; j++) {
+                bad = (bad >> 1) | (w[j * 8 + 3] >= nmat) << 2;
+                if (j < 2 || bad) continue;
+                if ((par + j) & 1) {
+                    m->ix[m->ni] = (u16)(v0 + j - 2);
+                    m->ix[m->ni + 1] = (u16)(v0 + j - 1);
+                } else {
+                    m->ix[m->ni] = (u16)(v0 + j - 1);
+                    m->ix[m->ni + 1] = (u16)(v0 + j - 2);
+                }
+                m->ix[m->ni + 2] = (u16)(v0 + j);
+                m->ni += 3;
+            }
+            m->nv += n;
+            d += 4 + n * 8;
+        }
+        at += nmat;
+    }
+    return KH1_NATOBJ_MESH_OK;
+}
+
+/* ---- O4 step 2b: the draw (natobj.h) */
+#include "platform/natdraw.h"
+#pragma weak kh1_natmap_reserve
+u32 kh1_natmap_reserve(u32 arena_bytes);
+extern int kh1_walkq_on __attribute__((weak));
+u32 kh1_natobj_reserve_mb = 2;
+KH1NatObjDraw kh1_natobj_drawn;
+u32 kh1_natobj_reserve(u32 arena_bytes) {
+    u32 r = kh1_natobj_reserve_mb << 20;
+    return kh1_natobj >= 2 && arena_bytes > 4 * r ? r : 0;
+}
+typedef struct {
+    u8 state;          /* 0 not built, 1 ready, 2 failed (the reason in why) */
+    u8 why, nb, pad;
+    u16 npk;
+    s16 last[3];
+    u32 voff, ioff, ni, rgba, f, lastw;
+    s16 bone[32];
+} NoMesh;
+static NoMesh no_mesh[NO_TAB];
+static u32 no_res_base, no_res_size, no_res_used, no_res_seq, no_res_full;
+static s16 no_pl_bone[8192];
+static u16 no_pl_nmat[4096];
+static u32 no_pay[2 + 2 + 32 * 4][4];
+static void no_mesh_drop(const NoEnt *e) { no_mesh[e - no_tab].state = 0; }
+static int no_res_ready(void) {
+    u32 r;
+    if (no_res_size) return 1;
+    r = kh1_natobj_reserve(kh1_natvb_bytes);
+    if (!kh1_natvb_mem || !r) return 0;
+    no_res_size = r;
+    no_res_base = (kh1_natvb_bytes - (kh1_natmap_reserve ? kh1_natmap_reserve(kh1_natvb_bytes) : 0) - r) & ~31u;
+    kh1_natobj_drawn.reserve_bytes = r;
+    return 1;
+}
+static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f) {
+    KH1NatObjPart pt;
+    KH1NatObjPlan pl;
+    KH1NatObjMesh me;
+    u32 t0 = no_clock(), vb, ib, r, k;
+    pt.pk = no_pk;
+    pt.cap = 4096;
+    m->state = 2;
+    if (kh1_natobj_part((const u8 *)(unsigned long)e->chain, e->g, &pt) != KH1_NATOBJ_OK) { m->why = 1; return 0; }
+    pl.bone = no_pl_bone;
+    pl.nmat = no_pl_nmat;
+    pl.cap = 8192;
+    if (kh1_natobj_plan(&pt, &pl) != KH1_NATOBJ_PLAN_OK) { m->why = 1; return 0; }
+    vb = (pt.nv * 32 + 31) & ~31u;
+    ib = (pt.nv * 3 * 2 + 31) & ~31u; /* (at most 3 indices a vertex: a strip's triangles) */
+    if (no_res_used + vb + ib > no_res_size) { m->state = 0; m->why = 3; no_res_full = 1; return 0; }
+    me.v = (KH1GpuVert *)(void *)(kh1_natvb_mem + no_res_base + no_res_used);
+    me.ix = (u16 *)(void *)(kh1_natvb_mem + no_res_base + no_res_used + vb);
+    me.vcap = pt.nv;
+    me.icap = pt.nv * 3;
+    r = kh1_natobj_mesh(&pt, &pl, rgba, f, &me);
+    if (r == KH1_NATOBJ_MESH_BONES) { m->why = 2; return 0; }
+    if (r != KH1_NATOBJ_MESH_OK) { m->why = 7; return 0; }
+    if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + no_res_base + no_res_used + vb, me.ix, me.ni * 2);
+    m->voff = no_res_base + no_res_used;
+    m->ioff = no_res_base + no_res_used + vb;
+    no_res_used += vb + ib;
+    m->ni = me.ni;
+    m->nb = (u8)me.nb;
+    for (k = 0; k < me.nb; k++) m->bone[k] = me.bone[k];
+    for (k = 0; k < 3; k++) m->last[k] = pl.last[k];
+    m->npk = (u16)pt.n;
+    m->lastw = pt.lastw;
+    m->rgba = rgba;
+    m->f = f;
+    m->state = 1;
+    kh1_natobj_drawn.built++;
+    kh1_natobj_drawn.reserve_used = no_res_used;
+    kh1_natobj_drawn.mesh_us += no_clock() - t0;
+    return 1;
+}
+int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
+    KH1NatObjDraw *s = &kh1_natobj_drawn;
+    NoEnt *e;
+    NoMesh *m;
+    u32 rgba, f, fl, k, stride, nq;
+    const u32 *slotm[3];
+    if (kh1_natobj < 2 || !chain || !bones) return 0;
+    if (&kh1_walkq_on && kh1_walkq_on) { s->no[6]++; return 0; }
+    e = no_find(chain, 0);
+    if (!e || e->chain != chain || !e->ok || e->prog != 18 || (e->g & 3) || (f2 & 2)) { s->no[0]++; return 0; }
+    if (!no_res_ready()) { s->no[3]++; return 0; }
+    m = &no_mesh[e - no_tab];
+    kh1_vu1_obj_key(&rgba, &f, &fl);
+    if (m->state == 0 && no_res_full && (s32)(kh1_natvb_done - no_res_seq) >= 0) {
+        u32 i; /* (full, and the GPU past every stub drawn from it: laid out again) */
+        for (i = 0; i < NO_TAB; i++) no_mesh[i].state = 0;
+        { /* (natjc's kept lists naming these pages are stale now: natmap's rule) */
+            u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
+            for (p = no_res_base / sz; p < (no_res_base + no_res_size + sz - 1) / sz && p < KH1_NATVB_PAGES; p++)
+                kh1_natvb_page_epoch[p]++;
+        }
+        no_res_used = 0;
+        no_res_full = 0;
+        s->resets++;
+    }
+    if (m->state == 0 && !no_mesh_build(e, m, rgba, f)) { s->no[m->why < 8 ? m->why : 7]++; return 0; }
+    if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; return 0; }
+    if (m->rgba != rgba || m->f != f) { s->no[4]++; return 0; }
+    stride = f1 & 1 ? 128 : 64;
+    /* the payload: P18's header, one stub (the mesh in natvb's arena: the r_native_op branch of cached stubs), the bones */
+    no_pay[0][0] = KH1_NAT_MAGIC | 18;
+    no_pay[0][1] = 1;
+    no_pay[0][2] = m->nb;
+    no_pay[0][3] = 2;
+    no_pay[1][0] = rgba;
+    no_pay[1][1] = f;
+    no_pay[1][2] = fl & 1;
+    no_pay[1][3] = fl >> 1 & 1;
+    no_pay[2][0] = no_pay[2][1] = 0;
+    no_pay[2][2] = 0;
+    no_pay[2][3] = KH1_NAT_VB;
+    no_pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
+    no_pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + m->ioff);
+    no_pay[3][2] = m->ni;
+    no_pay[3][3] = 0;
+    for (k = 0; k < m->nb; k++) memcpy(no_pay[4 + k * 4], (const u8 *)(unsigned long)(bones + (u32)(m->bone[k] + base) * stride), 64);
+    nq = 4 + m->nb * 4;
+    for (k = 0; k < 3; k++)
+        slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
+    if (!kh1_vu1_obj_draw(no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; return 0; }
+    no_res_seq = kh1_natvb_seq;
+    s->drawn++;
+    s->packets += m->npk;
+    return 1;
+}

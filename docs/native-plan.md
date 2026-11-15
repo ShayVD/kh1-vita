@@ -11,8 +11,27 @@ below are not a promise of current performance.
 
 [0.0.78](b3870-mac-projection-0.0.78.md) adds 28 path counters and four
 MAC-producing projection kernels after packed-vertex paths were observed in
-the local replay. Hardware coverage and FPS results for the user's heavy
-view remain to be measured.
+the local replay. The [hardware follow-up](destiny-islands-heavy-view-0.0.78.md)
+confirms native execution without scalar fallback, with approximately
+10.29 FPS remaining. Recording, batching and submission are the next targets.
+
+[0.0.79](primitive-preparation-0.0.79.md) begins that recording work by reusing
+primitive-conversion contexts and batch keys within queued operations, with
+a direct path for completed point/line/triangle lists. Submission order is
+preserved. Its [user-supplied hardware log](destiny-islands-heavy-view-0.0.79.md)
+confirms substantial path coverage and lower total recording time in a
+separate-session comparison, but no controlled or noticeable FPS gain.
+Submission remains approximately 36 ms per picture, so the next graphics focus
+is reducing backend draws, pass transitions and target upload/readback work.
+The game thread is already close to the graphics thread and becomes the next
+limit after that; its DMA-walk and broad remaining-game costs need narrower
+attribution before implementation.
+
+The merge with the later mainline work is consolidated in the
+[0.0.94 integrated action plan](performance-action-plan-0.0.94.md). That plan
+separates route-specific features from the changes expected to execute in the
+heavy Destiny Islands view, and requires same-build grouped A/B plus one
+resolution diagnostic before choosing the next structural implementation.
 
 A plan only: nothing here is implemented yet. **Work on it starts once the three current steps are merged**
 (the 30 fps plan's three: P13 on the GPU, the GS worker's frame op and native parse moved to the GPU thread, and
@@ -863,6 +882,67 @@ So the stages that ran beside each other became a chain, and the landscape fell 
 N - 1), the GS worker's frame copies doubled (it waits for frame op N - 2), and the recording on a core whose other
 threads leave it most of the time (the sound moved, or the recording above it in priority with the sound's latency
 checked). Until the game thread is cut, B's best case is ~+1.7 pictures/s (0.0.55's game thread 57 ms a picture).
+
+### Item B again, step 1: three ring slots and a double submit copy (0.0.123, 2026-11-13)
+
+Why now: at the Destiny Islands horizon (0.0.120–0.0.122, `natmap=2`) the graphics thread is 100 % busy at ~66 ms a
+picture, recording ~33 + submission ~33 in series on core 2, and the per-draw cost is only ~11 ms of it
+(`destiny-islands-live-views-0.0.107.md`, `drawsplit`). Of the three fixes listed above for B, this step makes the
+first and is the one the chain needed most:
+
+- `ring.h`: `KH1_RING_FRAMES` 3 (the vertex and uniform rings, malloc'd by pipes.c: +4.5 MiB).
+- `pipes.c` `r_frame` with `recthread=1`: the copy for the submit is double (`sub_buf[i & 1]` for the recording
+  side's frame op i, the index passed to `w_submit` in its second argument) and the op waits only for the submits
+  up to i - 2 (`sub_done` ≥ i - 1) instead of every submit posted: the recording of frame i + 1 overlaps the submits
+  of frames i and i - 1. With `KH1_RING_FRAMES` 2 the old wait is kept.
+- `cmdbuf.c`: `JC_KEEP` = `KH1_RING_FRAMES` + 2 (5): natjc's lists stay a frame longer, as the pipeline is one
+  frame deeper.
+
+Not in this step: the GS worker's frame copies are still single (it waits for every submit put so far before it
+changes them, `rec/submit`'s "the GS worker V ms for the submits"), and the recording thread keeps core 3 at the
+GS worker's priority (below the sound). The Vita run decides whether the copies must be doubled next (a large
+worker wait) or the core/priority (a recording thread whose wall time is far above its CPU time).
+
+On the Vita: `recthread=1` in config.txt; the `rec/submit` and `threads:` lines, pictures a window.
+
+Host checks: `tests/port_selftest.sh` passes but two tests that assumed two slots and are now sized by
+`KH1_RING_FRAMES` (`ring_test`: each further slot in turn, then the first again; `cmdbuf_test`: its rings' arrays,
+whose third slot ran past them); then both pass (11 and 120 checks). Two link breaks from the natmap step 2 fixed on
+the way: `vu1feed_test` defines `kh1_natvb_seq`, `vu1_none.c`'s natvb stubs are weak (cmdbuf_test also links
+natdraw.c). Every changed file compiles for the Vita.
+
+#### Step 1 on the Vita (0.0.123, horizon, `natmap=2 recthread=1`, per 2 s window)
+
+| | 0.0.122 (`recthread=0`) | 0.0.123 (`recthread=1`) |
+| --- | --- | --- |
+| pictures / game frames a second | 15 / 30 | **12 / 24** |
+| graphics thread (core 2) | 1,993 ms | 867 ms (submit only) |
+| recording thread (core 3) | – | 813 ms CPU, **1,411 ms wall, ~600 preemptions** |
+| game thread | 1,632 ms, 0 vblank wait | 1,270 ms, **656 ms vblank wait** |
+| GS worker | 1,179 ms (+ ~930 waiting in `w_gpu_frame`) | 988 ms, 0 waits for the copies |
+| recording waited for the submit before | – | 0 ms |
+
+The split itself works: the submit thread is at 43 %, the recording never waits
+for the submit, the GS worker never waits for its copies (so doubling them is not
+needed now). Two new costs: the recording thread's wall time is ~1.7× its CPU
+(the sound on core 3 preempts it), and the game thread now waits ~14 ms a frame
+in `kh1_host_vblank`'s `sceDisplayWaitVblankStart`. Next run: `sndcore=2` (the
+sound beside the submit thread, which has room now), to see which of the two
+sets the rate.
+
+#### Step 1 with `sndcore=2` (0.0.123, same build, the sound on core 2)
+
+14–14.5 pictures a second (28–29 game frames), against 12 with the sound on core 3 and 15 with `recthread=0`. The
+vblank wait is gone (0 ms). Per 2 s window: recording thread 1,102 ms CPU / 1,478 wall (still ~850 preemptions on
+core 3: the system's threads, the core is SCE_KERNEL_CPU_MASK_SYSTEM), submit thread 1,091 ms CPU / 1,494 wall
+(preempted by the sound beside it), the recording never waits for the submit, and **the GS worker waits 755 ms for
+the submits before it changes its frame copies** (`gs worker's frame op: ... 755 waiting for the GPU thread`): with
+the sound moved, that wait is now the chain, so the copies would have to be doubled (gsmem.c's snapshot, the texel
+and palette copies) for the split to pay. The recording also costs more CPU on its own core (~38 ms a picture
+against ~33 on core 2). The game thread is ~28 ms a game frame (1,654 ms for ~58 frames): a picture every two
+game frames is the game's own pace, so 30 pictures a second at full speed also needs it near 16.7 ms.
+
+Config left at `recthread=0`, `sndcore=3` (0.0.122's, the fastest so far) until the next step is chosen.
 
 ### Item A, second: P2 / P3 cells in one run (0.0.59)
 
