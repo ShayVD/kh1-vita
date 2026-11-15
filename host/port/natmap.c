@@ -289,7 +289,7 @@ int kh1_natmap_room_cell(KH1NatMapRoom *r, const KH1NatMapCell *c, int mesh_b, c
 }
 
 /* ---- M3a: the shadow mode (natmap.h) */
-int kh1_natmap;
+int kh1_natmap = 3; /* (2026-11-15: the native map on by default; config natmap=0 the walk as before) */
 KH1NatMapStats kh1_natmap_stats;
 #define SH_VERTS 131072u
 #define SH_IDX (3u * 262144u)
@@ -786,7 +786,7 @@ static f32 m23_key[3][4];
 static u8 m23_key_set[3];
 static u32 m23_run[256], m23_tw[256], m23_n, m23_dir = ~0u, m23_kind;
 static int m23_ng; /* a cell went to natgrid since the last one drawn here: its held run and GS state come first */
-int kh1_natmap_c4; /* (config natmapc4) */
+int kh1_natmap_c4 = 1; /* (config natmapc4; 2026-11-15: on by default, 0 a cut cell walked whole) */
 u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
 void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
 static u8 m23_cut[1024]; /* (C4) the cell's batches a plane cuts */

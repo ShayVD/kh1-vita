@@ -2657,7 +2657,7 @@ static int nat_101(u32 pc) { return nat_gummi(pc, &nat_gum[1]); }
  * colour scale (qw 6) into vf31 and I = 255; P2 I = 255, A (qw 4) into vf12, B (qw 5) into vf31, the colour scale into
  * vf27; P3 the same with A into vf30.  vi14 = 0x400, vi01 the subroutine's return (5 / 3), and the PC the MSCNT of tag
  * 2 continues from (7 / 8).  33 pairs for P0, 34 for P2 / P3, no stalls.  Scalar and NEON alike (no stall to model) */
-int kh1_vu1_natsetup; /* (config natsetup; 0 the translation, 2 each run compared with it, vu1.c start_run) */
+int kh1_vu1_natsetup = 1; /* (config natsetup; 2026-11-15: 1 the default; 0 the translation, 2 each run compared with it) */
 u32 kh1_vu1_natsetup_n[3]; /* set-ups run here: P0, P2, P3 */
 u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3]; /* natsetup=2: compared with the translation, differing */
 u32 kh1_vu1_natentry_n[3]; /* (C3) the chain's MSCNT entries (tag 2) run here: P0, P2, P3 */

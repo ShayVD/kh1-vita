@@ -483,11 +483,20 @@
  *                             columns (as before: a 1024-wide texture of the 512-wide 3D target, the Destiny Islands'
  *                             room 3 events, went to GS memory's bytes, 4 MiB converted a frame); 1, the default: over
  *                             the target's row length only (cmdbuf.c sampled)
- *       natmap=1              2026-11-13 (0 the default): the native map renderer's shadow mode (natmap.c): each grid
- *                             chain's cells found in / built into the room and gathered as its draws would be; drawn as
- *                             before; the `natmap=` line counts it (docs/native-map-renderer.md M3a); 2: P0's chain
- *                             drawn from the room (M3b); 3 also P2's and P3's cells, a REF at a time in the game's order
- *                             (M4: the `natmap=3 M4` line)
+ *       natmap=1              2026-11-13: the native map renderer's shadow mode (natmap.c): each grid chain's cells
+ *                             found in / built into the room and gathered as its draws would be; drawn as before; the
+ *                             `natmap=` line counts it (docs/native-map-renderer.md M3a); 2: P0's chain drawn from the
+ *                             room (M3b); 3, the default since 2026-11-15: also P2's and P3's cells, a REF at a time in
+ *                             the game's order (M4: the `natmap=3 M4` line); 0: every grid chain walked as before
+ *       drawrep=2             2026-11-15 the default (vitagl.c, docs/gpu-thread-0.0.140.md): a draw from GPU memory
+ *                             equal to the packed draw before but for its vertices (1) or also its texture (2) goes to
+ *                             the vitaGL fork's vglDrawElementsPackedSameKH1 / vglDrawElementsPackedTexKH1 (the stream
+ *                             and the draw only; the fork says no when its own state moved); 0 every draw the full way
+ *       natmapc2=5            2026-11-15 the default (C2 / C3): the chain's state from the game's set-up data and its
+ *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
+ *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
+ *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
+ *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
  *       skipmap=1             2026-11-12, diagnostic (0 the default; the picture is wrong): the map grid's chains not
  *                             walked (dmawalk.c); skipobj=1 renderer B's sends; skipppp=1 the effect draw (ppp.c)
  *       skipblend=1 / 2       2026-11-12, diagnostic (0 the default; the picture is wrong with it): translucent draws
@@ -1408,6 +1417,16 @@ static int watchdog(SceSize args, void *argp) {
              (unsigned long long)(sceKernelGetProcessTimeWide() / 1000), frames, kh1_host_cd_reads,
              kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
              (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
+        { /* 2026-11-15 (road-to-30 step 10): natjc's lookups by kind (cmdbuf.c) */
+            extern u32 kh1_cmd_jclook_us[2], kh1_cmd_jclook_ops[2], kh1_cmd_jclook_recs[2];
+            static u32 u0[2], o0[2], r0[2];
+            vlog("kh1-vita: natjc lookups (1 in 8 timed): P0 %u ops, %u records read, %u ms; the map form %u ops, %u records, "
+                 "%u ms\n", kh1_cmd_jclook_ops[0] - o0[0], kh1_cmd_jclook_recs[0] - r0[0], (kh1_cmd_jclook_us[0] - u0[0]) / 1000,
+                 kh1_cmd_jclook_ops[1] - o0[1], kh1_cmd_jclook_recs[1] - r0[1], (kh1_cmd_jclook_us[1] - u0[1]) / 1000);
+            memcpy(u0, kh1_cmd_jclook_us, sizeof u0);
+            memcpy(o0, kh1_cmd_jclook_ops, sizeof o0);
+            memcpy(r0, kh1_cmd_jclook_recs, sizeof r0);
+        }
         { /* 2026-11-14 (the user's stutters): the gaps between pictures since the last line (display.c) */
             extern volatile u32 kh1_vita_gap_n[4], kh1_vita_gap_max_us;
             vlog("kh1-vita: picture gaps: %u over 50 ms, %u over 83, %u over 133, %u over 250; the longest %u ms\n",
@@ -2749,10 +2768,11 @@ static int watchdog(SceSize args, void *argp) {
                         { /* 2026-11-14 (the precomputed draws' proof of concept): by kind, the sampled draws' port and call,
                            * and the draws that set nothing (only their vertices and indices differ from the draw before) */
                             extern u32 kh1_vita_dk_n[3], kh1_vita_dk_smp[3], kh1_vita_dk_port[3], kh1_vita_dk_call[3],
-                                kh1_vita_dk_rep[3];
-                            static u32 a0[3], b0[3], c0k[3], d0[3], e0[3];
-                            u32 kk, nn[3], ss[3], pp[3], cc[3], rr[3];
+                                kh1_vita_dk_rep[3], kh1_vita_dk_texonly[3];
+                            static u32 a0[3], b0[3], c0k[3], d0[3], e0[3], f0k[3];
+                            u32 kk, nn[3], ss[3], pp[3], cc[3], rr[3], tt[3];
                             for (kk = 0; kk < 3; kk++) {
+                                tt[kk] = kh1_vita_dk_texonly[kk] - f0k[kk];
                                 nn[kk] = kh1_vita_dk_n[kk] - a0[kk];
                                 ss[kk] = kh1_vita_dk_smp[kk] - b0[kk];
                                 pp[kk] = kh1_vita_dk_port[kk] - c0k[kk];
@@ -2761,25 +2781,29 @@ static int watchdog(SceSize args, void *argp) {
                             }
                             { /* (drawrep: the draws handed over with the state before kept) */
                                 extern int kh1_vita_drawrep;
-                                extern volatile u32 kh1_vita_rep_n, kh1_vita_rep_no, kh1_vita_rep_smp, kh1_vita_rep_us;
-                                extern u32 vgl_kh1_same_n;
-                                static u32 r0, rn0, rs0, ru0;
+                                extern volatile u32 kh1_vita_rep_n, kh1_vita_rep_no, kh1_vita_rep_smp, kh1_vita_rep_us,
+                                    kh1_vita_rep_tex;
+                                extern u32 vgl_kh1_same_n, vgl_kh1_tex_n;
+                                static u32 r0, rn0, rs0, ru0, rt0;
                                 u32 rs = kh1_vita_rep_smp - rs0, ru = kh1_vita_rep_us - ru0;
                                 if (kh1_vita_drawrep)
-                                    vlog("kh1-vita: drawrep=1: %u draws with the state before kept (%u.%02u us each, sampled), "
-                                         "%u the fork refused (its state had moved); the fork's count %u\n",
-                                         kh1_vita_rep_n - r0, rs ? ru / rs : 0, rs ? ru * 100 / rs % 100 : 0,
-                                         kh1_vita_rep_no - rn0, vgl_kh1_same_n);
+                                    vlog("kh1-vita: drawrep=%d: %u draws with the state before kept, %u of them with only the "
+                                         "texture bound again (%u.%02u us each, sampled), %u the fork refused (its state had "
+                                         "moved); the fork's counts %u / %u\n", kh1_vita_drawrep, kh1_vita_rep_n - r0,
+                                         kh1_vita_rep_tex - rt0, rs ? ru / rs : 0, rs ? ru * 100 / rs % 100 : 0,
+                                         kh1_vita_rep_no - rn0, vgl_kh1_same_n, vgl_kh1_tex_n);
+                                rt0 = kh1_vita_rep_tex;
                                 r0 = kh1_vita_rep_n;
                                 rn0 = kh1_vita_rep_no;
                                 rs0 = kh1_vita_rep_smp;
                                 ru0 = kh1_vita_rep_us;
                             }
                             if (kh1_vita_drawsplit)
-                                vlog("kh1-vita: drawsplit by kind: map %u draws (%u set nothing), port %u.%02u + call %u.%02u us; "
-                                     "other native %u (%u), %u.%02u + %u.%02u us; ring %u (%u)\n", nn[0], rr[0],
+                                vlog("kh1-vita: drawsplit by kind: map %u draws (%u set nothing, %u only the texture), port "
+                                     "%u.%02u + call %u.%02u us; other native %u (%u, %u), %u.%02u + %u.%02u us; ring %u (%u)\n",
+                                     nn[0], rr[0], tt[0],
                                      ss[0] ? pp[0] / ss[0] : 0, ss[0] ? pp[0] * 100 / ss[0] % 100 : 0, ss[0] ? cc[0] / ss[0] : 0,
-                                     ss[0] ? cc[0] * 100 / ss[0] % 100 : 0, nn[1], rr[1], ss[1] ? pp[1] / ss[1] : 0,
+                                     ss[0] ? cc[0] * 100 / ss[0] % 100 : 0, nn[1], rr[1], tt[1], ss[1] ? pp[1] / ss[1] : 0,
                                      ss[1] ? pp[1] * 100 / ss[1] % 100 : 0, ss[1] ? cc[1] / ss[1] : 0,
                                      ss[1] ? cc[1] * 100 / ss[1] % 100 : 0, nn[2], rr[2]);
                             memcpy(a0, kh1_vita_dk_n, sizeof a0);
@@ -2787,6 +2811,7 @@ static int watchdog(SceSize args, void *argp) {
                             memcpy(c0k, kh1_vita_dk_port, sizeof c0k);
                             memcpy(d0, kh1_vita_dk_call, sizeof d0);
                             memcpy(e0, kh1_vita_dk_rep, sizeof e0);
+                            memcpy(f0k, kh1_vita_dk_texonly, sizeof f0k);
                         }
                         { /* the port's part split, and the state changes */
                             extern u32 kh1_vita_ds_part[5], kh1_vita_ds_set[4];

@@ -1628,7 +1628,7 @@ static f32 grid_cm[4][4], grid_sw[4];
  * 5.w, P3's scroll rows qw 16-31, P0's F the set-up program's loi 255.  kh1_vu1_c2 1: grid_ready checks each of them
  * against the VU's registers / memory (what natmap reads today); 2: also, grid_ready and the map's ready / vertex test
  * take them from here instead of the VU */
-int kh1_vu1_c2;
+int kh1_vu1_c2 = 5; /* (2026-11-15: C2 / C3 on by default: the state from the game, tags 0-2 natively) */
 KH1Vu1C2Stats kh1_vu1_c2_stats;
 static u32 c2_q[48][4];
 static int c2_kind = -1;

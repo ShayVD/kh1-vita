@@ -169,3 +169,36 @@ the thread, below what moves the pace there, where the map has ~9.2 K draws, the
 recording ~1 s.
 
 The image with `drawrep=1` is the same (the user, at the horizon view, 0.0.145); `drawrep` stays on.
+
+### Step 2: the draw that changes only its texture (0.0.147, `drawrep=2`; the vitaGL fork changed: `make deps`)
+
+After main's regtile fix (consecutive map draws with different REGION_REPEAT tiles bind their own tile textures),
+0.0.146's map draws set nothing in ~3 % of cases (142–187 of ~5 K a window): most change their texture.
+- **Counter** (`drawsplit by kind`): each kind's draws that set nothing but the texture (`only the texture`).
+- **Fork** (`custom_shaders.c`): the packed draw's texture loop moved into `kh1_bind_textures` (the same code), and
+  `vglDrawElementsPackedTexKH1`: the same checks as `vglDrawElementsPackedSameKH1`, then the program's texture units
+  bound again (the texture the unit names now, its sampler / filters as the packed draw sets them), the stream and the
+  draw.
+- **Port** (`vitagl.c`, `drawrep=2`): a draw equal to the packed draw before in everything but the texture goes to the
+  fork's texture call (`drawrep=1`: only the draws with the same texture, as step 1). The texture is the one the
+  SET_TEXTURE before it bound (its parameters unchanged: a texture parameter change still ends the run).
+- Log: `drawrep=2: N draws with the state before kept, N of them with only the texture bound again (µs each)`, and
+  drawsplit's `only the texture` per kind.
+
+**Step 2 on the Vita (0.0.147, `drawrep=2`, the horizon view, per 2 s window):**
+
+| | 0.0.145 (`drawrep=1`) | 0.0.147 (`drawrep=2`) |
+| --- | --- | --- |
+| map draws: set nothing / only the texture | 3,840–3,968 / – | 2,052–2,109 / 2,628–2,738 (of 8,316–8,547) |
+| draws on the short path (texture-only of them) | 3,810–3,937 | **4,680–4,810 (2,628–2,701)**, 0 refused, 0 GXM errors |
+| a short-path draw | ~5.8–6.3 µs | ~9.3–9.7 µs (against ~22.4 µs full: port 13.4 + call 9.0) |
+| pictures a window | 30–31 (~15 a second) | **36–37 (~18 a second)** |
+| picture gaps | all 67–70 ms (four vblanks) | all 57–61 ms, none over 83 |
+| threads: game / gs worker / gpu | 1,545 / 1,260 / 1,995 ms | 1,777–1,804 / 1,145–1,151 / 1,904–1,929 ms |
+
+The horizon moved from a picture every four vblanks to one every three (about +3 a second); the graphics thread is
+just below 100 % now and the game thread (~1.8 s) close behind it.
+
+The image with `drawrep=2` is the same (the user, at the horizon view, 0.0.147).
+
+`drawrep=2` is the code default from 2026-11-15 (`vitagl.c`; `drawrep=0` / `1` in config.txt to turn it off / back to step 1).

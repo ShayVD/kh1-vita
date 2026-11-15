@@ -1847,14 +1847,14 @@ static u32 ds_ctr;
  * variants and natjc's kept lists, 1 other native, 2 the vertex ring) the sampled draws' port and call time, and over
  * every draw how many set nothing (program, pipeline, stencil, cull, texture, the 4-float uniforms, the matrices all
  * the draw before's: only its vertices and indices differ) */
-u32 kh1_vita_dk_n[3], kh1_vita_dk_smp[3], kh1_vita_dk_port[3], kh1_vita_dk_call[3], kh1_vita_dk_rep[3];
+u32 kh1_vita_dk_n[3], kh1_vita_dk_smp[3], kh1_vita_dk_port[3], kh1_vita_dk_call[3], kh1_vita_dk_rep[3], kh1_vita_dk_texonly[3];
 /* 2026-11-14 (drawrep=, docs/vita-gpu-draw-submission.md, step 1 of the precomputed draws): a draw from GPU memory
  * whose pipeline, program, texture (and its scale), stencil, depth, cull, uniforms and matrices are the packed draw
  * before's, with only SET_UNIFORMS / SET_PROGRAMS / a SET_TEXTURE that kept its parameters between them, is handed to
  * the fork's vglDrawElementsPackedSameKH1: its vertex stream and indices only (the fork checks vitaGL's own state and
  * says no when any of it moved: then the full path).  rep_* the last packed draw's state, copied */
-int kh1_vita_drawrep;
-volatile u32 kh1_vita_rep_n, kh1_vita_rep_no, kh1_vita_rep_smp, kh1_vita_rep_us;
+int kh1_vita_drawrep = 2; /* (2026-11-15: 2 the default, validated on the Vita (0.0.145 / 0.0.147); 1 the same state only, 0 off) */
+volatile u32 kh1_vita_rep_n, kh1_vita_rep_no, kh1_vita_rep_smp, kh1_vita_rep_us, kh1_vita_rep_tex;
 static int rep_ok;
 static const KH1PipeKey *rep_pk;
 static Program *rep_psel;
@@ -2960,7 +2960,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     }
                 }
                 if (kh1_vita_drawrep && rep_ok && k && k->xv && kh1_vita_vgldirect && !kh1_cmd_natvbcheck &&
-                    pk == rep_pk && prog_sel == rep_psel && vi == rep_vi && texture == rep_tex &&
+                    pk == rep_pk && prog_sel == rep_psel && vi == rep_vi &&
+                    (texture == rep_tex || (kh1_vita_drawrep >= 2 && texture)) &&
                     c->stencil == rep_stencil && c->stencil != 2 && (u32)zbound == rep_z && c->nmat == rep_nm &&
                     k->mlo == rep_mlo && k->xi32 == rep_xi32 && !memcmp(texview, rep_view, sizeof rep_view) &&
                     (u32)(c->nmat && c->cull ? (c->cull == KH1_NAT_CULL_CCW ? 1 : 2) : 0) == rep_cull &&
@@ -2970,14 +2971,21 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     u32 base = (u32)((const u8 *)k->xv - kh1_natvb_mem),
                         ioff = k->xi32 == 2 ? k->xoff : k->xi32 ? offset : (u32)((const u8 *)k->xi - kh1_natvb_mem);
                     SceUInt64 rt0 = dsm ? sceKernelGetProcessTimeWide() : 0;
+                    int same = texture == rep_tex;
                     if (ebo == rep_ebo &&
-                        vglDrawElementsPackedSameKH1(GL_TRIANGLES, c->nv, k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
-                                                     ioff, base)) {
+                        (same ? vglDrawElementsPackedSameKH1(GL_TRIANGLES, c->nv, k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                                                             ioff, base)
+                              : vglDrawElementsPackedTexKH1(GL_TRIANGLES, c->nv, k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                                                            ioff, base))) {
                         if (dsm) {
                             kh1_vita_rep_smp++;
                             kh1_vita_rep_us += (u32)(sceKernelGetProcessTimeWide() - t);
                         }
                         (void)rt0;
+                        if (!same) { /* (drawrep=2: the texture rebound; the state otherwise the draw before's) */
+                            kh1_vita_rep_tex++;
+                            rep_tex = texture;
+                        }
                         kh1_vita_rep_n++;
                         kh1_vita_direct_draws++;
                         kh1_vita_natvb_draws++;
@@ -3208,6 +3216,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                                                                                                       : 1;
                     kh1_vita_dk_n[dk]++;
                     kh1_vita_dk_rep[dk] += dk_set() == dk_s0 && texture == dk_tex;
+                    kh1_vita_dk_texonly[dk] += dk_set() == dk_s0 && texture != dk_tex; /* (only the texture changed) */
                     dk_tex = texture;
                 }
                 PC(PC_DRAWS);
