@@ -136,7 +136,7 @@ const char *kh1_pipekey_str(const KH1PipeKey *k) {
     if (s->setup == 2) { sprintf(p, " date-clear"); return b; }
     if (s->setup) { sprintf(p, " date-setup datm %u", s->datm); return b; }
     if (s->tex)
-        p += sprintf(p, " %s%s %s%s %s%s%s%s", fmt[s->tex % 5], s->texa ? "+texa" : "", tfx[s->tfx & 3],
+        p += sprintf(p, " %s%s %s%s %s%s%s%s", fmt[s->tex % 5], s->texa ? "+texa" : "", s->tfx == 4 ? "copy" : tfx[s->tfx & 3], /* (4: shadergen.h KH1_TFX_COPY) */
                      s->tcc ? "" : " tcc0", s->fst ? "uv" : "stq", s->su || s->sv ? " region " : "",
                      ss[s->su % 3], ss[s->sv % 3]);
     else

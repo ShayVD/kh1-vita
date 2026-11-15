@@ -2032,6 +2032,17 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     skip("target");
                     break;
                 }
+                if (c->keep) { /* 2026-11-14 (gxmrec.h bgkeep): the kept background's own target: sized and scaled as the 3D
+                                * target, but not one a lookup by kind finds (kh1_vita_gxm_target, the shots) */
+                    cur->rt = KH1_RT_COUNT;
+                    { /* made only when the copy's own program is there too: a copy that could not draw would leave the
+                       * menu with no background, where the plain list draws it whole */
+                        KH1VertKey vk;
+                        kh1_vertkey_of(&rec.keep.pipe, &vk);
+                        rec.keep.made = program_of(&rec.keep.pipe, kh1_vertkey_index(&vk),
+                                                   kh1_vita_fastfs > 0 ? (u32)kh1_vita_fastfs : 0u) != 0;
+                    }
+                }
                 cur->sc = c->rt == KH1_RT_MAIN || c->rt == KH1_RT_DISPLAY ||
                                   c->rt == KH1_RT_ZCOLOR
                               ? kh1_render_scale
@@ -2264,7 +2275,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 part = 3;
                 pk = c->pipe < rec.npipe ? &rec.pipe[c->pipe] : 0;
                 vi = c->vert;
-                prog = prog_sel = pk ? program_of(pk, vi, kh1_vita_fastfs > 0 ? (u32)kh1_vita_fastfs : 0u) : 0;
+                prog = prog_sel = pk ? program_of(pk, vi, kh1_vita_fastfs > 0 && !c->exact ? (u32)kh1_vita_fastfs : 0u) : 0; /* (exact: gxmrec.h fragcut) */
                 st(ST_PROGRAMS);
                 break;
             case KH1_GXM_SET_TEXTURE: {
@@ -2318,7 +2329,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     {
                         f32 sc = s->sc > 0.0f ? s->sc : 1.0f;
                         view[0] = c->wtex ? 1.0f : (f32)w * sc / s->w;
-                        view[1] = (f32)h * sc / s->h;
+                        view[1] = c->wtex == 2 ? 1.0f : (f32)h * sc / s->h; /* (2: bgkeep's copy, t over the target's own height) */
                     }
                     sampled = s;
                 } else {
@@ -2418,6 +2429,14 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     skip("texture");
                     break;
                 }
+                if (c->keep) { /* bgkeep's copy: its six vertices go past the frame's own in the ring's copy */
+                    if (c->nv != 6 || stride != 32 || (u64)offset < r->vring.head ||
+                        (u64)offset + sizeof rec.keep.v > KH1_RING_VERTEX_BYTES) {
+                        skip("vertex bounds");
+                        break;
+                    }
+                    memcpy(ring_data + offset, rec.keep.v, sizeof rec.keep.v);
+                } else
                 if (!(k && k->xv) &&
                     (u64)offset + (u64)c->nv * stride > r->vring.head) {
                     skip("vertex bounds");
@@ -2900,6 +2919,16 @@ int kh1_vita_gxm_init(void) {
                      ? "drawn by the GPU from a staging copy (pendgpu=1)"
                      : "written by the CPU after a wait (pendgpu=0)");
     kh1_gxm_clear(&rec);
+    rec.keep.on = 1; /* 2026-11-14 (gxmrec.h bgkeep): this backend draws the keep scene and its copy */
     ready = 1;
     return 0;
+}
+/* 2026-11-14 (gxmrec.h bgkeep): frames whose leading background draws were one copy of the kept target, kept backgrounds
+ * made and dropped (the draws changed), the draws and K pixels of boxes left out so far */
+void kh1_vita_gxm_keep(u32 *used, u32 *built, u32 *dropped, u32 *draws, u32 *kpx) {
+    *used = rec.keep.used;
+    *built = rec.keep.built;
+    *dropped = rec.keep.dropped;
+    *draws = rec.keep.draws_cut;
+    *kpx = rec.keep.kpx_cut;
 }

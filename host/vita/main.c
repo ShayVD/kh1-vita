@@ -132,6 +132,16 @@
  *                             default: with NEON (natdraw.c kh1_nat_fold); 2 both, compared, the scalar form's kept
  *       natrecskip=0          2026-11-14: a native draw's state and first six vertices are copied into the batcher's
  *                             column group record (as before); 1, the default: not copied (never replayed)
+ *       bgkeep=0              2026-11-14: the 3D target's leading background draws drawn every picture (as before); 1,
+ *                             the default: while they stay the same (a menu over the field: the pause menu's ~15
+ *                             full-screen layers) they are drawn once into a target of their own and one opaque copy of
+ *                             it replaces them (gxmrec.h; the `bgkeep` line)
+ *       fragcut=0             2026-11-14: every draw runs the fragment shader its GS state names (as before); 1, the
+ *                             default: a textured draw whose alpha goes nowhere (no alpha write, blend, test) and
+ *                             whose shader takes it from TEXA (the frame copy to the display, every picture) gets the
+ *                             DECAL shader without it: the fast form when the texture is point sampled, the exact
+ *                             form when filtered (the same bytes); 2: the fast form for a filtered one too (a tie
+ *                             in the filter may round one step of 255 the other way).  gxmrec.h; the `fragcut` line
  *       fillstat=1            0.0.68: the GS path's draws' bounding boxes added up a window (the `fillstat` line);
  *                             2026-11-14: 0 by default (a box a primitive on the GPU thread: profiling, opt-in)
  *       pendskip=0            2026-11-13: a flush asked for targets with nothing pending walks the pending list (as
@@ -3154,6 +3164,26 @@ static int watchdog(SceSize args, void *argp) {
                              "lists written there, %u found taken back, %u no room\n", kh1_cmd_natbjk,
                              kh1_cmd_natbjk_hits - kh0, kh1_cmd_natbjk_put - kp0, kh1_cmd_natbjk_gone - kg0,
                              kh1_cmd_natbjk_noroom - kn0);
+                        { /* 2026-11-14 (gxmrec.h bgkeep, vitagl.c) */
+                            extern int kh1_gxm_bgkeep;
+                            void kh1_vita_gxm_keep(u32 *used, u32 *built, u32 *dropped, u32 *draws, u32 *kpx);
+                            static u32 bu0, bb0, bd0, bn0, bk0;
+                            u32 bu, bb, bd, bn, bk;
+                            kh1_vita_gxm_keep(&bu, &bb, &bd, &bn, &bk);
+                            vlog("kh1-vita: bgkeep=%d: %u frames drew their leading background draws as one copy of the kept "
+                                 "target (%u draws and ~%u M pixels of boxes left out), %u kept backgrounds made, %u dropped "
+                                 "(the draws changed)\n", kh1_gxm_bgkeep, bu - bu0, bn - bn0, (bk - bk0) >> 10, bb - bb0, bd - bd0);
+                            bu0 = bu; bb0 = bb; bd0 = bd; bn0 = bn; bk0 = bk;
+                            {
+                                extern int kh1_gxm_fragcut;
+                                extern u32 kh1_gxm_fragcut_draws, kh1_gxm_fragcut_exact;
+                                static u32 fc0, fe0;
+                                vlog("kh1-vita: fragcut=%d: %u draws given the DECAL shader with no TEXA step (their alpha goes "
+                                     "nowhere), %u of them in its exact form (a filtered texture)\n", kh1_gxm_fragcut,
+                                     kh1_gxm_fragcut_draws - fc0, kh1_gxm_fragcut_exact - fe0);
+                                fc0 = kh1_gxm_fragcut_draws; fe0 = kh1_gxm_fragcut_exact;
+                            }
+                        }
                         { /* 0.0.68 (cmdbuf.c fillstat) */
                             extern int kh1_cmd_fillstat;
                             extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
@@ -3888,6 +3918,8 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);
     }
+    else if (strcmp(line, "bgkeep") == 0) { extern int kh1_gxm_bgkeep; kh1_gxm_bgkeep = atoi(v); } /* 2026-11-14 (gxmrec.c) */
+    else if (strcmp(line, "fragcut") == 0) { extern int kh1_gxm_fragcut; kh1_gxm_fragcut = atoi(v); } /* 2026-11-14 (gxmrec.c) */
     else if (strcmp(line, "lzcopy") == 0) kh1_gsmem_lzcopy = atoi(v); /* stage 7 (gsmem.c) */
     else if (strcmp(line, "cpfast") == 0) kh1_gsmem_cpfast = atoi(v); /* gs-native (gsmem.c) */
     else if (strcmp(line, "cpblk") == 0) kh1_gsmem_cpblk = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c cp_blocks) */
