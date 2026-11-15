@@ -124,7 +124,7 @@ request reads as fast as the card allows. It does not touch the ~1.35 s of code 
 - **Unit** (`cdbulk_test`, natively and as the selftest builds it, `gcc -m32` in the host container): 156 checks, 0
   failed. A copy of cd_image.c with the offsets broken fails 30 of them.
 - **The real disc image, 32-bit host** (a scratch program over cd_image.c, `cdbulk=2`): the load's 14 requests and
-  five past 2 GiB (to the image's last sectors): 18 whole reads compared, 0 differed; the request past the end
+  four past 2 GiB (to the image's last sectors): 18 whole reads compared, 0 differed; the request past the end
   answers 0 as before.
 - **Vita3K, 0.7.41** (`renderer=native fps=1 wide=1 skipscenes=0 distart=1 frames=9000`; logs in this worktree's
   `build/dss/v3k/0.7.41-cdbulk{1,2,0}`): all three reach frame 9,000 with 0 bad DMA sends and the same 26 reads of
