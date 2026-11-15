@@ -259,6 +259,14 @@ extern u32 kh1_gsmem_snap_pages;
 void kh1_gsmem_snap_read_block(u32 b, u32 *out);
 /* 0.0.11: block b's 64 words in the copy, read in place (no copy out), and a prefetch of them */
 const u32 *kh1_gsmem_snap_block(u32 b);
+/* 2026-11-15 (docs/target-uploads.md "Stamps"; gsmem.c blk_id): three words that name block b's bytes in the copy
+ * without reading them ([2]: 0 not known, 1 a content hash, 2 a source binding's key and place, 3 the last changing
+ * store's number): the same three for the same block at two takes are the same 256 bytes.  kh1_gsmem_idchk: every
+ * block a take copies or notes compared with its bytes at the take before when its id is the same (checked, differed,
+ * the last one that did: block | kind << 16); kh1_gsmem_id_kind: ids set at takes by kind */
+extern u32 kh1_gsmem_snap_id[16384][4];
+extern int kh1_gsmem_idchk;
+extern u32 kh1_gsmem_idchk_n, kh1_gsmem_idchk_bad, kh1_gsmem_idchk_bad_b, kh1_gsmem_id_kind[4];
 void kh1_gsmem_snap_prefetch(u32 b);
 int kh1_gsmem_snap_read_rect(u32 psm, u32 bp, u32 bw, u32 x0, u32 y0, u32 w, u32 h, u32 *out, u32 stride);
 u32 kh1_gsmem_snap_tex_stamp(u32 tex0_lo, u32 tex0_hi);

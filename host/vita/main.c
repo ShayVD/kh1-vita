@@ -158,8 +158,15 @@
  *                             when the target still holds the same words (vitagl.c kh1_vita_pendsame); 2
  *                             as 1, every block kept compared with the target's pixels (the pendsame line's counts);
  *                             3 the check with the draws' forgetting left out (it must report stale blocks)
- *       pendunder=0           2026-11-14: a held block a draw goes over is forgotten and written again (the default,
- *                             as pendsame's); 1: a block under a draw that keeps FBMSK's bits of the target (the shadow's
+ *       upstamp=0             2026-11-15: every pending block of an upload into a target is written (with pendsame=0);
+ *                             1, the default: a pending whole block is left out when its id in the frame copy of GS
+ *                             memory (gsmem.c blk_id: content hash, source key or store number) is the one its target was
+ *                             last written with and no draw went over it since (vitagl.c kh1_vita_upstamp): pendsame's
+ *                             cut with no word read; 2 as 1 with its checks (the upstamp line's counts; slow); 3 the
+ *                             checks with the draws' forgetting left out (must report differences)
+ *       pendunder=0           2026-11-14: a held block a draw goes over is forgotten and written again; 1 (the default
+ *                             again since upstamp, 2026-11-15; it needs upstamp or pendsame on): a block under a draw
+ *                             that keeps FBMSK's bits of the target (the shadow's
  *                             sprite) stays held in those bits and is not written before the next such covering draw
  *                             (vitagl.c kh1_vita_pendunder); 2 as 1, with its check (the pendunder line's counts)
  *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
@@ -1813,6 +1820,32 @@ static int watchdog(SceSize args, void *argp) {
                 k0 = k;
                 n0 = n;
                 f0 = f;
+            }
+            { /* 2026-11-15 (vitagl.c upstamp, gsmem.c blk_id) */
+                extern int kh1_vita_upstamp;
+                extern volatile u32 kh1_vita_upstamp_hit[4], kh1_vita_upstamp_miss[4], kh1_vita_upstamp_checked,
+                    kh1_vita_upstamp_bad, kh1_vita_upstamp_missed, kh1_vita_pend_all_us, kh1_vita_pend_all_n;
+                static u32 h0[4], m0[4], k0[4], au0, an0;
+                u32 h[4], m[4], k[4], i, au = kh1_vita_pend_all_us, an = kh1_vita_pend_all_n;
+                for (i = 0; i < 4; i++) {
+                    h[i] = kh1_vita_upstamp_hit[i] - h0[i];
+                    h0[i] += h[i];
+                    m[i] = kh1_vita_upstamp_miss[i] - m0[i];
+                    m0[i] += m[i];
+                    k[i] = kh1_gsmem_id_kind[i] - k0[i];
+                    k0[i] += k[i];
+                }
+                vlog("kh1-vita: upstamp=%d: %u pending blocks left out by their id with no word read (content hash %u, source "
+                     "key %u, store number %u), %u held blocks written with another id (hash %u, source key %u, store number "
+                     "%u, none %u); %u flushes of pending blocks took %u ms in all (tests, waits, writes); ids taken at frame "
+                     "copies: hash %u, source key %u, store number %u; check mode (upstamp=2) "
+                     "so far: %u blocks left out compared with their kept words, %u differed; %u written whose words were the "
+                     "kept ones; %u blocks compared at frame copies, %u with the same id and other bytes (last %05x)\n",
+                     kh1_vita_upstamp, h[1] + h[2] + h[3], h[1], h[2], h[3], m[0] + m[1] + m[2] + m[3], m[1], m[2], m[3], m[0],
+                     an - an0, (au - au0) / 1000, k[1], k[2], k[3], kh1_vita_upstamp_checked, kh1_vita_upstamp_bad, kh1_vita_upstamp_missed,
+                     kh1_gsmem_idchk_n, kh1_gsmem_idchk_bad, kh1_gsmem_idchk_bad_b);
+                au0 = au;
+                an0 = an;
             }
             { /* 2026-11-14 (vitagl.c pendunder) */
                 extern int kh1_vita_pendunder;
@@ -3863,6 +3896,11 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
         extern int kh1_vita_pendsame;
         kh1_vita_pendsame = atoi(v);
+    }
+    else if (strcmp(line, "upstamp") == 0) { /* 2026-11-15: vitagl.c, a pending block left out by its id in the frame copy */
+        extern int kh1_vita_upstamp;
+        kh1_vita_upstamp = atoi(v);
+        kh1_gsmem_idchk = kh1_vita_upstamp >= 2;
     }
     else if (strcmp(line, "pendunder") == 0) { /* 2026-11-14: vitagl.c, a block under a covering masked draw not written */
         extern int kh1_vita_pendunder;
