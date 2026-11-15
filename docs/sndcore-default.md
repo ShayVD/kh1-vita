@@ -65,19 +65,47 @@ asked for a fight and a Destiny Islands run before the default changed; those ar
   day, the sound floating) has 7 there. Vita3K's thread times are not the Vita's, so this says the sound keeps up, not what it costs.
   Not listened to by ear.
 
-## Vita runs: owed
+## On the Vita (0.7.10, 2026-11-15)
 
-No Vita run of 0.7.10 has been made (the console is shared between sessions and this batch has not had its turn).
-`build/VPK/KH-Vita-0.7.10.vpk` is built. The batch, about 60 minutes, default against `sndcore=-1`:
+Seven runs (`build/hw/0.7.10-*`), `renderer=native fps=1 wide=1 skipscenes=0`, the default against `sndcore=-1`.
+The log of the default: `sound: core 3 refused (0x80028025), the sound on core 1`. The batch was stopped at the
+user's word before the second default run of Traverse Town, so the default has one run there and `sndcore=-1` two.
+ms are of a 2 s window; g / w / gpu are the game, GS worker and GPU threads' run time, tick / mix the sound's two.
 
-| stretch | route | default | `sndcore=-1` |
-| --- | --- | --- | --- |
-| Traverse Town (First District, pause menu, busier view) | `tests/host/pads/tt_vita.txt frames=7000` | 2 runs | 2 runs |
-| Destiny Islands (4,500-5,000 and the 2,000-frame stretches) | `distart=1 frames=12000` | 1 run | 1 run |
-| a fight: the Second District's (4,200-6,600) | `tests/host/pads/tt2_vita.txt frames=6800 goto=3,1,0` | 1 run | 1 run |
+| stretch | setting | pictures/s | g | w | gpu | tick | mix | short buffers |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TT, First District (4,450-5,700) | default | **26.8** | 1,731 | 948 | 1,580 | 154 | 327 | 0 |
+| | `sndcore=-1` | 25.9 / 25.9 | 1,681 / 1,687 | 914 / 912 | 1,523 / 1,527 | 152 / 154 | 329 / 328 | 0 |
+| TT, busier view (6,560-6,950) | default | **20.1** | 1,868 | 1,017 | 1,859 | 149 | 327 | 0 |
+| | `sndcore=-1` | 18.6 / 18.6 | 1,733 / 1,741 | 927 / 926 | 1,713 / 1,726 | 141 / 141 | 322 / 321 | 0 |
+| TT, pause menu (5,745-6,095; uncapped) | default | **35.8** | 457 | 1,588 | 1,033 | 97 | 307 | 0 |
+| | `sndcore=-1` | 43.4 / 43.4 | 553 / 553 | 1,929 / 1,922 | 1,194 / 1,195 | 106 / 106 | 318 / 317 | 0 |
+| TT, the save's room (3,030-4,070) | default | 29.6 | 1,170 | 846 | 1,559 | 140 | 336 | 0 |
+| | `sndcore=-1` | 29.6 / 29.5 | 1,175 / 1,173 | 859 / 859 | 1,537 / 1,535 | 143 / 143 | 341 / 339 | 0 |
+| TT, 3,000-7,000 | default | 26.8 | 1,405 | 972 | 1,468 | 139 | 329 | 0 |
+| | `sndcore=-1` | 26.7 / 26.7 | 1,402 / 1,404 | 971 / 969 | 1,443 / 1,445 | 140 / 141 | 331 / 330 | 0 |
+| DI, 4,500-5,000 | default | 22.6 | 762 | 577 | 796 | 110 | 264 | 0 |
+| | `sndcore=-1` | 22.2 | 789 | 578 | 768 | 116 | 265 | 0 |
+| DI, 4,000-6,000 | default | 27.0 | 905 | 586 | 986 | 112 | 255 | 0 |
+| | `sndcore=-1` | 27.2 | 923 | 634 | 1,012 | 115 | 256 | 0 |
+| DI, 6,000-12,000 (the 30 cap) | default | 30.0 | 1,270 | 637 | 1,277 | 114 | 240 | 0 |
+| | `sndcore=-1` | 30.0 | 1,269 | 707 | 1,283 | 118 | 242 | 0 |
+| the fight, Second District (4,200-6,600; the 30 cap) | default | 30.0 | 1,581 | 1,146 | 1,689 | 138 | 388 | 0 |
+| | `sndcore=-1` | 29.8 | 1,560 | 1,153 | 1,579 | 141 | 390 | 0 |
 
-All with `renderer=native fps=1 wide=1 skipscenes=0`. To report per stretch: pictures/s, the game / GS worker / GPU
-threads' ms a window, the sound's tick and mix ms, short buffers. What would turn the default back: more short
-buffers than `sndcore=-1` in any stretch (the sound breaking up when the worker is full), or a lower picture rate in
-the fight or on Destiny Islands. `tests/host/pads/summon_fight_vita.txt` does not reach its fight on the Vita
-(native-plan.md "Routes") and `fight_en.txt` needs the English disc's card, so the Second District is the fight.
+- **First District +0.9, busier view +1.5** for the default, more than 0.6.0's +0.7 / +1.0; the two `sndcore=-1`
+  runs agree to 0.1, the default has one run.
+- **The pause menu loses 7.6** (35.8 against 43.4 / 43.4; 3-4 windows a run, one default run). There the GS worker
+  is the limit (busy 2,000 of 2,000 either way) and the sound now takes its core's time: the worker ran 1,588 ms
+  against 1,925. It stays above the 30 pictures/s the game shows outside `fps=1`, but it is the case the default
+  costs: any view the GS worker limits. A second default run of this route would confirm the size.
+- **Destiny Islands: no change** (22.6 / 22.2 in the slow stretch, the cap elsewhere).
+- **The fight: at the cap both ways** (30.0 / 29.8); the game thread waits 332 ms a window for the vblank with the
+  default against 218, so it has a little more room.
+- **Sound:** no short buffer in any measured stretch either way. One window of the default's fight run has 4 short
+  buffers, at frame ~2,858 while the `goto` room jump loads (before the fight); the `sndcore=-1` run has none there.
+
+Not run: the second default Traverse Town run. `tests/host/pads/summon_fight_vita.txt` does not reach its fight on
+the Vita (native-plan.md "Routes") and `fight_en.txt` needs the English disc's card, so the Second District
+(`tests/host/pads/tt2_vita.txt frames=6800 goto=3,1,0`) is the fight. After the runs the owner's config.txt was
+restored (147 bytes); the card holds app 0.7.10's eboot.
