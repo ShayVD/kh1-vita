@@ -83,8 +83,8 @@ The load's 14 reads are 2,800 sectors: **5,600 file-system calls** for 5.5 MiB, 
 above is right (6 MiB/s; the memory card reads several times faster in large requests). The Dive's start is 3,906
 sectors, the boot 657.
 
-This is what the PR changes (below). The time itself was never measured on the Vita: no log line had it. 0.7.41
-has one.
+This is what the PR changes (below). The old logs have no line for the time; 0.7.41's `disc:` line measured it
+("On the Vita" below).
 
 ### Not part of it: a build's first run
 
@@ -116,8 +116,7 @@ variants at the start.
   pregap: the same bytes and answers as the kit's read for 15 requests each (single sectors, chunk boundaries, the
   image's last sectors, past its end), the calls made, the check mode.
 
-What it can give: most of the ~0.9 s the game thread is blocked in A and B, if the estimate holds and a large
-request reads as fast as the card allows. It does not touch the ~1.35 s of code in A and B, or window C.
+It does not touch the code in A and B, or window C.
 
 ## Checks
 
@@ -136,29 +135,39 @@ request reads as fast as the card allows. It does not touch the ~1.35 s of code 
   run of the jump takes hours under qemu in the shared VM and would give the same reads, not the Vita's times.
 - `loadprof` printed its lines in Vita3K (0.7.40, `loadprof=4840-5110`: 270 lines).
 
-## On the Vita (0.7.41, 2026-11-15): the disc time, not the load
+## On the Vita (0.7.41, 2026-11-15)
 
-Two runs, `0.7.41-di-load-on` and `0.7.41-di-load-off` in the main checkout's `build/hw/`. **Neither reached the
-island.** The runner was given `renderer=native fps=1 wide=1 skipscenes=0 distart=1 frames=5400
-loadprof=4840-5110` as one shell word (an unquoted variable under zsh), so the game read it as one invalid line,
-ran with the owner's settings (no `distart`, no `frames=`) and stayed in the title's loop until the 900 s
-timeout. The second run's `cdbulk=0` was a word of its own and was read. So the two runs are the same boot and
-the same title loop with the switch on and off, and their `disc:` lines compare:
+One run each way, `renderer=native fps=1 wide=1 skipscenes=0 distart=1 frames=5400 loadprof=4840-5110`, the second
+with `cdbulk=0`: `0.7.41-di-load-on-2` and `0.7.41-di-load-off-2` in the main checkout's `build/hw/`. Both reach
+frame 5,400 with 0 bad DMA sends, the same 63 reads of 7,682 sectors, 0 whole reads refused.
 
-| the same requests, both runs | whole reads (`cdbulk=1`) | by sector (`cdbulk=0`) |
+| | by sector (`cdbulk=0`) | whole reads (`cdbulk=1`) |
 | --- | --- | --- |
-| the boot: 13 reads, 657 sectors, and the disc's ELF check | 543 ms, 16 file-system reads | 1,266 ms, 2,571 |
-| a 309-sector file | 46 ms (13.2 MiB/s) | 135 ms (4.5 MiB/s) |
-| the title loop's 4 files, 625 sectors (three times each run) | 111, 111, 115 ms (10.6-11.0 MiB/s) | 293, 295, 298 ms (4.1-4.2 MiB/s) |
-| a 17-sector file | 4-11 ms | 14-15 ms |
-| whole reads refused | 0 | - |
+| disc time, the island's 14 reads (2,800 sectors) | **1,345 ms** | **489 ms** |
+| disc time, the whole run (63 reads) | 4,819 ms | 1,932 ms |
+| frames 4,841-5,110, wall time (270 game frames; 4,500 ms at full speed) | **6,468 ms** | **5,830 ms** |
+| of it, from the first read to the last (frames 4,880-4,982 / 4,877-4,974) | 3,177 ms | 2,502 ms |
+| pictures shown in frames 4,841-5,110 | 111 | 112 |
+| log windows under 28 pictures/s | 13.0, 15.0, 20.5 | 26.9, 16.0, 15.0 |
+| the read of `dh00_03.bin` (816 sectors), its frame | 357 ms of a 435 ms frame | 115 ms of 181 |
 
-So a call a sector costs about 0.23 ms a sector on this card and a whole read about 0.09 ms: **2.6 times faster**,
-the same in every repeat. Projected onto the island's 2,800 sectors: about 1.3 s by sector (more than the 0.9 s
-estimated above from the run clocks) and about 0.5 s whole. That is a projection: the load itself, its windows and
-its length with the switch on and off are still not measured.
+- **The fix is worth 0.86 s of disc time and 0.64 s of the load** (one run each; the old runs repeat to a window).
+  The by-sector time is more than the 0.9 s estimated above: 0.48 ms a sector here, 0.17 whole (5.7 MiB/s).
+- **The load is still ~1.3 s longer than its frames**: 5.8 s for 270 frames. What is left, from `loadprof`
+  (whole reads; ms over frames 4,841-5,110): vblank wait 1,251, waiting for the GS worker 1,364, DMA walks 823,
+  disc 489, the game's code 1,903.
+- **The 422 ms frame is not a read.** It is the frame of the jump itself (4,889 in one run, 4,894 in the other, the
+  `Destiny Islands start` line 1-3 frames later): 441 / 423 ms with no disc time and no wait in it, so code on
+  the game thread. Whether it is the debug jump's own work (it puts a save image back) or the game's room change
+  is not known; a door walked through in play may not have it.
+- **The other long frames are waits for the GS worker**: 267-312 ms at frames ~4,910, ~4,995 and ~5,000 in both
+  runs (two of them just before the island's first picture), with nothing else in them.
+- The same switch at the boot and in the title's loop, from two earlier runs that never left the title (the config
+  went to the runner as one shell word, my mistake; `0.7.41-di-load-on` / `-off`): boot 543 against 1,266 ms, a
+  625-sector group 111-115 against 293-298 ms three times each.
+- The console afterwards: the owner's files back, `config.txt` 147 bytes; it holds app 0.7.41.
 
-## The Vita batch (prepared; the two load runs still owed)
+## The Vita batch as first prepared (only the pair above was run)
 
 VPKs in this worktree's `build/VPK/`: `KH-Vita-0.7.41.vpk` (this branch) and `KH-Vita-0.7.42.vpk` (the same tree
 built with `KH1_FNPROF=1`, for run 6 only). Each run is `renderer=native fps=1 wide=1 skipscenes=0 distart=1` plus:
@@ -177,22 +186,20 @@ refused. Read: A-to-C pictures shown (96-105 before), the `disc:` lines' ms and 
 
 ## Still unmeasured
 
-- **The disc time on the Vita.** ~0.9 s of the load is an estimate from the thread's run clock. Runs 1-4 measure it.
-- **The game thread's code in A and B** (~1.35 s): how much is the decompression, how much the game's room set-up,
-  how much the port's upload work. Run 6 ranks it.
-- **Which frame is the 422 ms one**, and the frames of 280-345 ms in B and 320-445 ms in C. `loadprof` names them.
-- **What the player sees.** Whether the screen is black for all of A and B (the room change fades out and in) was
-  not checked: Vita3K could not reach the load, and the logs do not say. If it is, only the load's length and
-  window C are visible.
-- **Window C on its own.** The first pictures' cost is read from the window lines only.
+- **The game thread's code in the load** (1.9 s over the 270 frames, the 420-440 ms frame in it): not ranked. The
+  `KH1_FNPROF=1` build (0.7.42) is made and was not run.
+- **The waits for the GS worker** (1.36 s, three frames of ~300 ms): what the worker does in them is not named.
+- **The check mode on the console** (`cdbulk=2`) was not run; Vita3K and the host compare equal.
+- **What the player sees.** Whether the screen is black through the reads was not checked.
+- One run each way: the 0.64 s is not a mean.
 
 ## What could follow (not done)
 
-1. **Reads on a thread of their own**, if runs 1-2 still show the game thread blocked for long: the game's loader
+1. **Reads on a thread of their own** (0.49 s of the game thread is still blocked in them): the game's loader
    already polls (`while (PlatCdSync(1)) func_0010c150();`, src/io/discfile.c), so `PlatCdRead` can start the read
    and return, with `PlatCdSync(1)` busy until it is done. The pictures keep coming during a read; the load is not
    shorter for it (each read ends at the loader's next turn, a frame later at the most).
-2. **The decompression as a native override**, if run 6 ranks `func_00120040` high: it copies a byte at a time
+2. **The decompression as a native override**, if a function profile ranks `func_00120040` high: it copies a byte at a time
    backwards; runs of literals and of matches further than their length away can go by blocks.
 3. **Window C**: uploading a room's textures as its files arrive (in B, where the GPU thread is idle 1.7 s of 2)
    instead of at their first draw, and the same for natvb's entries. Larger; needs C measured on its own first.
