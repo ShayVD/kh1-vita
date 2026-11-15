@@ -102,6 +102,26 @@ extern u32 kh1_natgrid_pinskip;
  * written over (the GS worker, which reads them by reference, done with them) */
 extern u32 kh1_natgrid_gen;
 extern void (*kh1_natgrid_before_reset)(void);
+/* 2026-11-15 (natgrid.c; config natgridmemo=, host KH1_HOST_NATGRIDMEMO; docs/dma-walks-2.md): 1 (the default) P0's
+ * chain is handed on from the list kept the last time the same cells came, with no replay a cell.  While the camera
+ * shows the same cells in the same order, each picture's replays found every cell, walked its items, held its batches
+ * and texture packets, grouped them and checked the plan, to hand on the same DIRECTs and the same entries in the same
+ * order as the picture before.  A kept list (four are kept, by the run of cells) is that order; it is handed on after
+ * the checks a replay makes of what can change under it: each cell's sampled hash on natgridhash's frames, every
+ * texture packet's words every time, the chain's key, natgrid's generation, natdraw.c's count of dropped map entries
+ * (the pins' trust) and a count of cells recorded, pinned again or found changed.  Any of them not so, another run of
+ * cells, a cell not replayed from trusted pins, natp0near's bit 4, natmap: the replays as before, which keep the list
+ * again.  kh1_natgrid_memo_chain is called by the walk at the chain's first cell (tags[from], after the set-up tags,
+ * with kh1_vu1_grid_kind 0 and nothing held): the tags it handed on (the run of REFs with words from there), 0 none.
+ * 2: check mode, nothing handed on from a list; each chain that would have been is replayed and its flush compared
+ * with the list (kh1_natgrid_memo_bad).  0: 0.6.x's path.  Counters: chains handed on, their cells and batches, lists
+ * kept; not handed on: no list for these cells, a list stale (generation, drops, key, a cell recorded or pinned),
+ * a cell's or texture packet's words changed, P0 not ready; check mode's compares and differences */
+extern int kh1_natgrid_memo;
+extern u32 kh1_natgrid_memo_hits, kh1_natgrid_memo_cells, kh1_natgrid_memo_batches, kh1_natgrid_memo_made,
+    kh1_natgrid_memo_miss[4], kh1_natgrid_memo_chk, kh1_natgrid_memo_bad;
+u32 kh1_natgrid_memo_chain(const u32 (*tags)[2], u32 from, u32 ntags, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb,
+                           u32 *nd);
 #endif
 
 #endif

@@ -192,6 +192,8 @@
  *       natgridmerge=0        0.0.59: each replayed P2 / P3 map cell hands its texture packets and its run on (as before);
  *                             1, the default: a cell whose texture packets are the run before's joins that run (natgrid.c)
  *       natgridplan=0         P2a: disable persistent opaque material/order plans (default 1)
+ *       natgridmemo=0         2026-11-15: P0's map chain replayed a cell at a time every picture (0.6.x); 1, the default:
+ *                             handed on from the list kept for the same run of cells (natgrid.h); 2: check mode
  *       natjcplan=0           P2a: disable validated P0 recording descriptor hints (default 1)
  *       natgridchain=0        0.0.63: each replayed map cell's pinned entries checked every frame, ready worked out a
  *                             cell, P0's groups found by a walk over the DIRECTs (0.0.62); 1, the default: a cell found
@@ -1980,6 +1982,20 @@ static int watchdog(SceSize args, void *argp) {
                     vlog("kh1-vita: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
                          kh1_natgrid_plan, a - ph, b - pm, c - pb, d - mh, e - mm);
                     ph = a; pm = b; pb = c; mh = d; mm = e;
+                }
+                { /* 2026-11-15 (natgrid.h kh1_natgrid_memo): P0's chain from the list kept for the same cells */
+                    static u32 p[10];
+                    u32 c[10], k;
+                    c[0] = kh1_natgrid_memo_hits; c[1] = kh1_natgrid_memo_cells; c[2] = kh1_natgrid_memo_batches;
+                    c[3] = kh1_natgrid_memo_made;
+                    for (k = 0; k < 4; k++) c[4 + k] = kh1_natgrid_memo_miss[k];
+                    c[8] = kh1_natgrid_memo_chk; c[9] = kh1_natgrid_memo_bad;
+                    vlog("kh1-vita: natgridmemo=%d: %u P0 chains handed on from a kept list (%u cells, %u batches), %u lists "
+                         "kept; replayed instead: %u no list for the cells, %u a stale list, %u a cell's words changed, %u "
+                         "P0 not ready; check mode: %u compared, %u differed\n",
+                         kh1_natgrid_memo, c[0] - p[0], c[1] - p[1], c[2] - p[2], c[3] - p[3], c[4] - p[4], c[5] - p[5],
+                         c[6] - p[6], c[7] - p[7], c[8] - p[8], c[9] - p[9]);
+                    for (k = 0; k < 10; k++) p[k] = c[k];
                 }
                 { /* 0.0.51 (natgrid.c "a cell checked once"): replays from the pinned entries */
                     static u32 ph0, pm0, pb0;
@@ -3786,6 +3802,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natgrid") == 0) { extern int kh1_natgrid; kh1_natgrid = atoi(v); } /* 0.0.30, natgrid.h */
     else if (strcmp(line, "natgridsort") == 0) kh1_natgrid_sort = atoi(v); /* 0.0.44, natgrid.h */
     else if (strcmp(line, "natgridplan") == 0) kh1_natgrid_plan = atoi(v) != 0;
+    else if (strcmp(line, "natgridmemo") == 0) kh1_natgrid_memo = atoi(v); /* 2026-11-15, natgrid.h */
     else if (strcmp(line, "natjcplan") == 0) kh1_cmd_jcplan = atoi(v) != 0;
     else if (strcmp(line, "natgridpin") == 0) kh1_natgrid_pin = atoi(v);   /* 0.0.51, natgrid.h */
     else if (strcmp(line, "natgridmerge") == 0) kh1_natgrid_merge = atoi(v); /* 0.0.59, natgrid.h */

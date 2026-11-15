@@ -427,6 +427,11 @@ static void host_clock_report(void) {
         printf("kh1-host: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
                kh1_natgrid_plan, kh1_natgrid_plan_hits, kh1_natgrid_plan_made, kh1_natgrid_plan_batches,
                kh1_natgrid_material_hits, kh1_natgrid_material_made);
+        printf("kh1-host: natgridmemo=%d: %u P0 chains handed on from a kept list (%u cells, %u batches), %u lists kept; "
+               "replayed instead: %u no list for the cells, %u a stale list, %u a cell's words changed, %u P0 not ready; "
+               "check mode: %u compared, %u differed\n", kh1_natgrid_memo, kh1_natgrid_memo_hits, kh1_natgrid_memo_cells,
+               kh1_natgrid_memo_batches, kh1_natgrid_memo_made, kh1_natgrid_memo_miss[0], kh1_natgrid_memo_miss[1],
+               kh1_natgrid_memo_miss[2], kh1_natgrid_memo_miss[3], kh1_natgrid_memo_chk, kh1_natgrid_memo_bad);
         { /* 2026-11-15 (natmap.h): the native map's counters and natmapc2's check at the run's end, as the Vita's
            * watchdog prints them a window */
             extern KH1NatMapStats kh1_natmap_stats;
@@ -1586,6 +1591,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDPLAN")) kh1_natgrid_plan = atoi(getenv("KH1_HOST_NATGRIDPLAN")) != 0;
+        if (getenv("KH1_HOST_NATGRIDMEMO")) kh1_natgrid_memo = atoi(getenv("KH1_HOST_NATGRIDMEMO")); /* 2026-11-15 */
         if (getenv("KH1_HOST_NATJCPLAN")) kh1_cmd_jcplan = atoi(getenv("KH1_HOST_NATJCPLAN")) != 0;
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
         if (getenv("KH1_HOST_NATGRIDMERGE")) kh1_natgrid_merge = atoi(getenv("KH1_HOST_NATGRIDMERGE")); /* 0.0.59 */
