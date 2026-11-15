@@ -240,10 +240,10 @@
  *                             2026-11-15: 0 is the default again (such a batch back on the program, the near plane's
  *                             clip in plain float, as 0.4.21): on the Vita those triangles of Destiny Islands'
  *                             ground layers are drawn with a smeared texture near the camera (docs/di-decal-lift.md)
- *       natp23xy=0            2026-11-15: with natp23eye=1, the triangles clipped at the near plane left for the GPU to
- *                             clip in x and y, as 0.5.0 to 0.7.50 (on the Vita such fans of Destiny Islands' ground
- *                             layers are drawn smeared); 1 (the default) clips them at x and y against |w| here too,
- *                             as the program's clipper does (vu1_draw.h kh1_vu1_nd23_xy)
+ *       natp23xy=1            2026-11-15: with natp23eye=1, the triangles clipped at the near plane clipped at x and y
+ *                             against |w| here too, as the program's clipper does (vu1_draw.h kh1_vu1_nd23_xy); 0
+ *                             (the default) leaves that to the GPU, as 0.5.0 to 0.7.50.  An experiment: on the Vita
+ *                             1 lost the ground layers altogether (docs/di-decal-lift.md)
  *       natp23lift=0          2026-11-14: the triangles P2 / P3's near-plane clip makes drawn at their own depth, as
  *                             0.6.0 (a decal's then lose the depth tie with the ground on the Vita: cut in bands near
  *                             the camera); 1 (the default) draws them nearer the eye when the draw is an overlay
