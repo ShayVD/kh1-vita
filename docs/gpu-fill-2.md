@@ -8,7 +8,7 @@ config.txt `bgkeep=`, `fragcut=`; host `KH1_HOST_BGKEEP`, `KH1_HOST_FRAGCUT`. "T
 "Traverse Town's waits" left one stretch whose limit is the GPU itself: the pause menu over the First District, 21.7
 pictures/s with the GPU thread asleep 30.9 ms of each 46 waiting for the GPU to finish the picture before. This
 section counts what the GPU is given in a picture there and in the busier view, pixel by pixel, removes what can go
-without changing the picture, and says what the count rules out. **Nothing here was run on the Vita** (another
+without changing the picture, and says what the count rules out. **Nothing here was run on the Vita until the runs of "On the Vita" near the end** (another
 session has the console): the pixel counts and the picture checks are the host's GPU stand-in's, Vita3K ran the
 build, and the gain is an estimate whose basis is given.
 
@@ -220,7 +220,54 @@ present: a few per cent of the GPU's time where the GPU is not the limit (it wai
 view, ~170 in the First District since `zstore`), so no pictures/s are claimed for it; it is headroom for the
 stretches the other sessions' cuts move onto the GPU.
 
-**Vita runs this needs** (none done; `tt_vita.txt frames=7000 renderer=native fps=1 wide=1 waitprof=1`, the settings
+**On the Vita (2026-11-15, VPK 0.6.83: this branch with main at `99bec2e8` merged).** Eight runs through
+`tools/vita/hw_run.sh`, logs in `build/hw/0.6.83-*` of the main checkout; the owner's config plus `renderer=native
+fps=1 wide=1 skipscenes=0`; Traverse Town is `tt_vita.txt frames=7000`, settings alternated, two runs each. Means of
+the watchdog's 2 s windows inside a stretch (the reading of "0.6.0 on the Vita"; it gives that section's 25.1 / 24.0 /
+18.7 from `0.6.0-tt-base-1`). Pictures/s, and in brackets the `gpu waits` line's ms a window at the frame's start:
+
+| stretch (frames) | 0.6.0 | defaults, run 1 / 2 | `bgkeep=0` 1 / 2 | `fragcut=0` 1 / 2 |
+| --- | --- | --- | --- | --- |
+| the save's room (3,030-4,070) | 29.8 (57) | 29.5 (52) / 29.6 (47) | 29.6 (49) / 29.6 (48) | 29.7 (45) / 29.8 (44) |
+| First District (4,450-5,700) | 25.1 (408) | 26.2 (268) / 26.1 (275) | 26.3 (292) / 26.1 (277) | 26.1 (303) / 26.1 (299) |
+| **the pause menu (5,745-6,030)** | 24.1 (1,520) | **43.2 (0) / 43.2 (0)** | **25.0 (1,506) / 25.0 (1,507)** | 43.6 (0) / 43.7 (0) |
+| the busier view (6,560-6,950) | 18.7 (147) | 19.1 (43) / 19.1 (35) | 19.0 (46) / 19.2 (39) | 19.0 (44) / 18.8 (42) |
+
+(The menu is read to 6,030 because the second default and second `bgkeep=0` run write a picture at frame 6,050,
+which holds the game for seconds; to 6,095 the runs without it read 43.4 with the defaults, 25.0 with `bgkeep=0`,
+43.7 / 43.8 with `fragcut=0`.)
+
+- **`bgkeep`: the pause menu from 25.0 to 43.2 pictures/s, both runs, and the GPU thread's wait for the GPU at the
+  frame's start from ~1,507 ms of each 2 s window to 0.** The menu is not capped at 30 (a picture a game frame, and
+  the game's frames come faster there), so the gain is larger than the estimate above, which stopped at 30. The
+  `bgkeep` line: 2 kept backgrounds made as the menu fades in, 0 dropped while it is up, 7 draws a frame left out;
+  at the close 1 more made and 2 dropped (the wasted scene named above). With the GPU out of the way the menu's
+  threads run 1,758 (game) / 1,036 (GS worker) / 1,707 ms (GPU thread) of a window against 1,144 / 859 / 793: the
+  limit there is now the game thread and the GPU thread.
+- **`bgkeep` elsewhere: nothing, within noise** (First District 26.2 / 26.1 against 26.3 / 26.1, the busier view
+  19.1 / 19.1 against 19.0 / 19.2; runs repeat to 0.1-0.2). Nothing is kept outside the menu.
+- **`fragcut`: no gain measured.** First District and the busier view are within noise of `fragcut=0`; the GPU wait
+  in the First District reads ~28 ms a window lower with it (268 / 275 against 303 / 299), which is at the edge of
+  the runs' spread (`bgkeep=0`, which has `fragcut` on: 292 / 277). In the pause menu `fragcut=0` reads 0.4-0.5
+  pictures/s **higher** in both runs (43.6 / 43.7 against 43.2 / 43.2), small but repeated, and not explained here:
+  the menu is no longer GPU-limited, so it is not the shader's cost on the GPU. `fragcut` stays on by default as a
+  cut of GPU work that shows no picture-rate gain; that is a judgement, not a measurement.
+- **The picture.** `shot=6050,1,1` with the defaults and with `bgkeep=0` (the display 678 x 448 and the 3D target
+  678 x 384, as PPMs): every pixel of the kept background is the same in both. The 7,595 (display) and 6,304 (3D
+  target) pixels that differ all lie inside Sora's animated model in the menu (his pose runs on the clock, and the two
+  runs reach frame 6,050 at different times: 43 against 25 frames a second), plus one digit of the menu's play-time
+  clock in the 3D target. So the two pictures are not the same moment and this is not a whole-picture identity; it is
+  one for everything `bgkeep` draws.
+- **Destiny Islands** (`distart=1 frames=12000`, one run each): defaults 29.0 (frames 4,000-12,000) / 30.0 (from
+  6,000), both cuts off 29.2 / 30.0; 0.6.0 read 29.3 / 30.0. One pair, 0.2 apart in the loading stretch: not told
+  from noise.
+- Against 0.6.0 the other stretches' differences (First District +1.0, the busier view +0.4) are main's merged work,
+  not this branch: they are the same with the cuts off.
+- The console afterwards: `--restore` run, the owner's `config.txt` byte-identical to before the batch (147 bytes,
+  sha1 9d708274...); the app on the card is 0.6.83.
+
+**Vita runs still owed** (the first, the second's `bgkeep=0` half and the Destiny Islands pair of the fifth are
+done above; the list as written before them; `tt_vita.txt frames=7000 renderer=native fps=1 wide=1 waitprof=1`, the settings
 alternated, two runs each, read per stretch with `waitprof.py`):
 
 1. VPK 0.6.81, the defaults against `bgkeep=0 fragcut=0`: pictures/s and the `gpu waits` line's wait at the frame's

@@ -5991,7 +5991,8 @@ short: the pause menu gives the GPU 4.42 M pixels a picture, 3.89 M of them a ba
 change while the menu is up. `bgkeep=1` (the default) draws those once into a target of their own and copies it
 (0.79 M pixels a picture, -82 %); `fragcut=1` (the default) gives the frame copy to the display a shorter shader with
 the same bytes. The busier view is not fill-limited and has no hidden work to cut. Host pictures the same on and
-off; the Vita A/B runs are listed there.
+off. On the Vita (0.6.83, two runs each): the pause menu 25.0 -> 43.2 pictures/s with `bgkeep`, the GPU wait there
+1,507 -> 0 ms a window; nothing elsewhere; no gain measured for `fragcut`.
 
 ### What is already native and needs no track
 
