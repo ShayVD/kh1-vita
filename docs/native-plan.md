@@ -5367,14 +5367,16 @@ store, 0 broken, 0 skipped draws. The Vita runs below still stand, now with 0.6.
    dls=0` (the pair PR #81 still owes; its "on" run froze at 8,305 in what read as the Vita's stall).
 6. `dls` by eye where depth and DATE matter most: the Dive (`dive_en.txt` / its Vita twin) and a fight.
 
-### The GPU thread's uploads into targets: blocks the target still holds, blocks under the shadow's sprite (2026-11-15, `feat/target-uploads`, VPK 0.6.70-0.6.75, config.txt `pendsame=`, `pendunder=`; host `KH1_HOST_PENDSAME`, `KH1_HOST_PENDUNDER`, `KH1_HOST_PENDLAZY`)
+### The GPU thread's uploads into targets: blocks the target still holds, blocks under the shadow's sprite (2026-11-15, `feat/target-uploads`, VPK 0.6.70-0.6.77, config.txt `pendsame=`, `pendunder=`; host `KH1_HOST_PENDSAME`, `KH1_HOST_PENDUNDER`, `KH1_HOST_PENDLAZY`)
 
 The whole section is in `docs/target-uploads.md` (this file is at the 512 KiB limit of `tools/check_no_assets.sh`).
 In short: a pending block of a target is written with the frame's copy of GS memory, so a block whose words the
 target still holds is not written again (`pendsame=1`), and a block that the scene's first draw covers while
 keeping only FBMSK's bits (the shadow's sprite in the slot capture) is not written before it (`pendunder=1`).
 Vita3K, a picture: 894 -> 225 blocks written in the First District, 903 -> 130 in the busier view; host picture
-hashes identical on and off on both routes. The time saved is an estimate until the Vita A/B listed there is run.
+hashes identical on and off on both routes. **On the Vita (0.6.76) both are exact (check modes: 793,012 and
+869,568 blocks, 0 differed) and 0.7 pictures/s slower in the First District (25.0 against 25.7), 0.5-0.6 in the
+busier view: testing a block costs what writing it did. Both are off by default.**
 
 ### Object textures from the model's file (2026-11-14, `feat/obj-textures`, VPK 0.6.30, config.txt `objtex=`, host `KH1_HOST_OBJTEX`)
 

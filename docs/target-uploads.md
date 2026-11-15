@@ -1,8 +1,65 @@
 # The GPU thread's uploads into targets (`pendsame=`, `pendunder=`)
 
 Kept out of `docs/native-plan.md`, which is at the repository's 512 KiB limit for one file
-(`tools/check_no_assets.sh`). 2026-11-15, `feat/target-uploads`, VPK 0.6.70-0.6.75; config.txt `pendsame=`,
+(`tools/check_no_assets.sh`). 2026-11-15, `feat/target-uploads`, VPK 0.6.70-0.6.77; config.txt `pendsame=`,
 `pendunder=`; host `KH1_HOST_PENDSAME`, `KH1_HOST_PENDUNDER`, `KH1_HOST_PENDLAZY`.
+
+**Measured on the Vita (2026-11-15, VPK 0.6.76 = this branch with main through #91; `build/hw/pr93-*` in the main
+checkout; nine runs through `tools/vita/hw_run.sh`, the owner's config plus `renderer=native fps=1 wide=1
+skipscenes=0`). Both changes are correct on the hardware and make it slower, so both are now off by default
+(`pendsame=0`, `pendunder=0`; `=1` turns each on).**
+
+Means of the watchdog's 2 s windows lying wholly inside a stretch (the method gives PR #90's 0.6.0 figures 25.1 /
+24.0 / 18.7 from its logs). Two runs each, alternating; ms are of a 2 s window:
+
+| Traverse Town | First District (4,450-5,700) | pause menu (5,745-6,095) | busier view (6,560-6,950) | 3,000-7,000 |
+| --- | --- | --- | --- | --- |
+| pictures/s, both on | 25.0 / 25.0 | 24.0 / 24.0 | 18.2 / 18.1 | 24.1 / 24.0 |
+| pictures/s, `pendsame=0 pendunder=0` | **25.7 / 25.7** | 24.0 / 24.0 | **18.8 / 18.7** | 24.5 / 24.5 |
+| pictures/s, `pendunder=0` alone (one run) | 25.0 | 24.0 | 18.3 | 24.1 |
+| GPU thread ms, on | 1,549 / 1,545 | 450 / 449 | 1,757 / 1,756 | 1,314 / 1,311 |
+| GPU thread ms, off | 1,506 / 1,507 | 448 / 450 | 1,707 / 1,722 | 1,274 / 1,273 |
+| submit ms, on | 1,186 / 1,191 | 1,684 / 1,682 | 1,030 / 1,025 | 1,172 / 1,173 |
+| submit ms, off | 1,147 / 1,141 | 1,681 / 1,682 | 988 / 980 | 1,115 / 1,116 |
+| CPU's target-upload ms, on | 259 / 260 | 0 | 256 / 262 | 202 / 204 |
+| CPU's target-upload ms, off | 257 / 256 | 0 | 230 / 229 | 179 / 179 |
+| slot-capture blocks written, on | 8,568 / 8,584 | 0 | 7,154 / 7,105 | 5,232 / 5,222 |
+| slot-capture blocks written, off | 52,919 / 52,989 | 0 | 38,894 / 38,358 | 36,236 / 36,177 |
+| off-screen blocks written, on / off | 3,741 / 7,510 | 0 | 7,396 / 13,348 | 3,347 / 6,230 |
+
+- **On is 0.7 pictures/s slower in the First District and 0.5-0.6 in the busier view, in both pairs** (runs repeat
+  to 0.1, so this is real, not noise); 0.4-0.5 over frames 3,000-7,000. The pause menu and the save's room (29.6 on,
+  29.6 / 29.7 off) do not change: within noise. Against PR #90's 0.6.0 baseline (25.1 / 24.0 / 18.7) the off runs
+  of this build read 25.7 / 24.0 / 18.8, the on runs 25.0 / 24.0 / 18.2.
+- **Why.** The blocks are left out as counted on Vita3K (the capture writes a sixth of its blocks), but a block left
+  out costs what a written one did. One First District window: off, 62,328 blocks flushed in 259 ms (4.2 us a
+  block); on, 11,962 written and 47,771 not written in 247 ms (4.1 us a block looked at). The test reads the block
+  from the frame copy (0.9-1.2 us) and compares it with the kept words, where the write converted and stored it
+  (2.0-2.5 us), and the two come out the same a block (where the compare's time goes was not split further). On
+  top come the kept copy's own store for each block written, the draws' forgetting and
+  `pendunder`'s look at each scene: the GPU thread does 40-50 ms more a window, not less. The estimate below
+  (45-70 ms saved) was wrong: it priced a block left out at nothing.
+- **`pendunder` adds nothing to `pendsame` in time**: with it off the capture writes 29,264 blocks a window
+  where both on write 8,568, at the same 25.0 pictures/s and the same GPU thread (1,545 ms).
+- **`subtime=1`, defaults (on), First District**: "begin: target uploads" 367 ms a window (359 scenes), "target
+  upload: block list" 27 ms, frame-start wait 277 ms. PR #90's 0.6.0 table has the same step at 240 ms with the
+  cuts absent, so the step grew under `subtime`'s own timing as well.
+- **Destiny Islands** (`distart=1 frames=9000`, frames 6,000-9,000, one pair): 30.0 pictures/s both ways (the cap);
+  GPU thread 1,327 ms on against 1,287 off, the CPU's target uploads 226 ms against 162, capture blocks written
+  3,963 against 46,144. The same loss, hidden by the cap.
+- **Check modes, `pendsame=2 pendunder=2`, Traverse Town** (the run is slow by design: 12.6 pictures/s): **793,012
+  kept blocks compared with the target's pixels, 0 differed; 869,568 blocks' held bits compared, 0 differed;
+  869,568 marked blocks read after their scene, 0 with a marker pixel left; 0 written after all.** This is the
+  check Vita3K could not make (it does not show a draw in a target's memory): both changes are exact on the
+  hardware.
+- Every run: `frames: stop` reached, the owner's files restored after the batch (config.txt 147 bytes).
+- **What it leaves.** The uploads are still 257 ms a window of the GPU thread in the First District. A cut has to
+  avoid reading the block at all: know from the GS side that a block's words did not change since the target last
+  got them (a stamp per block set by the GS ops that write it), which `pendstamp` tried at the wrong place (below).
+  Not done here.
+
+The rest of this file is the work as written before the Vita runs; its estimate and its "default 1" are superseded
+by the above.
 
 Continues the two sections on the submit. **No run on the Vita in this round** (another session owns it): times are
 read from the Vita logs of PR #81 / #84 (0.5.21, `subtime=1`) and main's 0.5.0 run (build/hw/main-0.5.0-tt), counts

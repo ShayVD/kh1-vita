@@ -143,12 +143,13 @@
  *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
  *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
  *                             compared with the one worked out
- *       pendsame=0            2026-11-14: every pending block of an upload into a target is written (as before); 1, the
- *                             default: not when the target still holds the same words (vitagl.c kh1_vita_pendsame); 2
+ *       pendsame=0            2026-11-14: every pending block of an upload into a target is written (as before, and
+ *                             the default since the Vita runs of 0.6.76: 0.6 pictures/s slower when on); 1: not
+ *                             when the target still holds the same words (vitagl.c kh1_vita_pendsame); 2
  *                             as 1, every block kept compared with the target's pixels (the pendsame line's counts);
  *                             3 the check with the draws' forgetting left out (it must report stale blocks)
- *       pendunder=0           2026-11-14: a held block a draw goes over is forgotten and written again (pendsame alone);
- *                             1, the default: a block under a draw that keeps FBMSK's bits of the target (the shadow's
+ *       pendunder=0           2026-11-14: a held block a draw goes over is forgotten and written again (the default,
+ *                             as pendsame's); 1: a block under a draw that keeps FBMSK's bits of the target (the shadow's
  *                             sprite) stays held in those bits and is not written before the next such covering draw
  *                             (vitagl.c kh1_vita_pendunder); 2 as 1, with its check (the pendunder line's counts)
  *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the

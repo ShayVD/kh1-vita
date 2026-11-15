@@ -1125,7 +1125,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
  * block written; 2 = each kept block compared with the target's pixels; 3 = that check with the draws' forgetting left
  * out): a pending whole block is not written when the target still holds the same words (the frame copy's, kept per
  * target and block when written); a draw forgets the blocks its region clip touches, a blit all of its target's */
-int kh1_vita_pendsame = 1;
+int kh1_vita_pendsame = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
 volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendsame_checked,
     kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px;
 static u32 *ps_pg[KH1_CMD_TARGETS][512];
@@ -1163,7 +1163,7 @@ static void ps_sync(u32 ti, const Target *t) {
 /* 2026-11-14 (vitagl.c's pendunder; KH1_HOST_PENDUNDER, default 1): a held block under a draw that keeps FBMSK's bits of
  * the target stays held in those bits, and is not written before a scene whose first draw covers it and keeps no other
  * bit (the conditions and the reasoning are at vitagl.c's kh1_vita_pendunder) */
-int kh1_vita_pendunder = 1;
+int kh1_vita_pendunder = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
 volatile u32 kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid;
 int kh1_vita_pendlazy;
 static u32 ps_um[KH1_CMD_TARGETS], ps_nu[KH1_CMD_TARGETS];

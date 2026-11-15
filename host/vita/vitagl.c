@@ -951,7 +951,7 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
  * again forget all its blocks; a partly written block is forgotten.  The GPU's own copy of pending blocks (pendgpu)
  * skips the same blocks.  The check reads the target's pixels of every block it keeps (after a wait for the target's
  * last scene) and compares them with what the write would have put there. */
-int kh1_vita_pendsame = 1;
+int kh1_vita_pendsame = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
 volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendsame_checked,
     kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px, kh1_vita_pendsame_kept_rt[8], kh1_vita_pend_site_w[6],
     kh1_vita_pend_site_k[6], kh1_vita_pend_up_rt[8];
@@ -1005,7 +1005,7 @@ static void ps_sync(u32 ti, const Target *t) {
  * The check (2): each block left out has its pixels' bits M compared with its words' (after a wait), then its other
  * bits set to a marker value; at the scene's end no pixel of those blocks may still be the marker (the draw covered
  * them all).  Counted on the pendunder line. */
-int kh1_vita_pendunder = 1;
+int kh1_vita_pendunder = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
 volatile u32 kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid, kh1_vita_pendunder_checked,
     kh1_vita_pendunder_bad, kh1_vita_pendunder_bad_px, kh1_vita_pendunder_marked, kh1_vita_pendunder_left,
     kh1_vita_pendunder_looks, kh1_vita_pendunder_look_ok;
