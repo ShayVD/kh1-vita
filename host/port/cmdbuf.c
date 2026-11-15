@@ -757,6 +757,12 @@ void kh1_cmd_prim(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
     kh1_batch_prim_key(&r->b, d, p, key_of(r, d, p, &kt), n, sig);
 }
 
+void kh1_cmd_prim_key(KH1CmdRec *r,const KH1DrawState *d,const KH1RenderPass *p,
+                      const KH1GpuVert *v,u32 n,u32 sig,const KH1BatchKey *prepared) {
+    r->in_d=d;r->in_p=p;r->in_v=v;r->in_n=n;
+    kh1_batch_prim_key_sig(&r->b,d,p,prepared,n,sig);
+}
+
 static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *v, u32 n, const f32 *mats,
                    u32 nmat, u32 cull, u32 skin);
 
@@ -1227,11 +1233,27 @@ u8 *kh1_natjc_mem;
 u32 kh1_natjc_bytes;
 u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
     kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
-#define JC_ENTRIES 4096u
+#define JC_ENTRIES 8192u
+static u32 jc_capacity = JC_ENTRIES;
+static int jc_started;
+static u32 jc_split = 1;
+int kh1_cmd_jc_split_set(u32 split) {
+    if (jc_started || split > 1) return 0;
+    jc_split = split;
+    return 1;
+}
+u32 kh1_cmd_jc_split(void) { return jc_split; }
+/* Startup only: changing the ring modulus with live handles is unsafe. */
+int kh1_cmd_jc_capacity_set(u32 entries) {
+    if (jc_started || (entries != 4096u && entries != JC_ENTRIES)) return 0;
+    jc_capacity = entries;
+    return 1;
+}
+u32 kh1_cmd_jc_capacity(void) { return jc_capacity; }
 #define JC_BUCKETS 4096u
 #define JC_CPU_QW (128u * 1024) /* 2 MiB: records' words and the draws' places */
 #define JC_MAX_REC 8192u        /* an op's records at most (more: drawn as before) */
-#define JC_KEEP 4u              /* (KH1_RING_FRAMES 2 in flight at most, and one more for a pipelined recording) */
+#define JC_KEEP (KH1_RING_FRAMES + 2u) /* (KH1_RING_FRAMES in flight at most, and one more for a pipelined recording) */
 typedef struct {
     u32 hash, nrec, nch[2];
     u32 goff, glen, coff, clen; /* (the lengths take a wrapped ring's skipped end too, as natvb's) */
@@ -1246,24 +1268,90 @@ typedef struct {
 } JcEnt;
 typedef struct { u32 size, head, tail, used; } JcRing;
 static JcEnt jce[JC_ENTRIES];
+u32 kh1_cmd_jc_metadata_bytes(void) { return (u32)sizeof(jce); }
 static s32 jc_bucket[JC_BUCKETS];
-static u32 jc_head_e, jc_n, jc_frame = 1, jc_gen;
+typedef struct {
+    u32 base, capacity, head, n, gpu_base, cpu_base;
+    JcRing gpu, cpu;
+} JcPool;
+/* Split mode: pool 0 owns map/replay, pool 1 owns chains. Offsets in
+ * entries remain absolute; ring positions are local to each arena. No pool
+ * borrows another pool's storage or retires its live references. */
+static JcPool jc_pool[2];
+static u32 jc_frame = 1, jc_gen;
+/* P2a: bounded hints into existing validated map descriptors. A hit still
+ * compares every static record word and checks the geometry page generations.
+ * Matrices, GS state and lifetime sequence numbers always come from this frame. */
+int kh1_cmd_jcplan = 1;
+u32 kh1_cmd_jcplan_hits, kh1_cmd_jcplan_misses, kh1_cmd_jcplan_records;
+#define JCP_SLOTS 256u
+typedef struct { u32 ent, gen; } JcPlanHint;
+static JcPlanHint jc_plan[JCP_SLOTS];
+
 static u32 jc_cpu[JC_CPU_QW][4];
-static JcRing jr_gpu, jr_cpu;
+
 static u8 *jc_mem_was;
 static u32 jc_bytes_was;
+int kh1_cmd_jcdiag;
+static Kh1JcDiag jc_diag = { .last_age = ~0u, .last_kind = ~0u };
+void kh1_cmd_jcdiag_read(Kh1JcDiag *out) {
+    u32 k, i;
+#define JC_DIAG_LOAD(field) out->field = __atomic_load_n(&jc_diag.field, __ATOMIC_RELAXED)
+    for (k = 0; k < 3; k++) {
+        JC_DIAG_LOAD(attempts[k]); JC_DIAG_LOAD(success[k]); JC_DIAG_LOAD(failed[k]);
+        JC_DIAG_LOAD(gpu_bytes[k]); JC_DIAG_LOAD(cpu_qwords[k]); JC_DIAG_LOAD(entries[k]);
+        for (i = 0; i < KH1_JC_REASONS; i++) { JC_DIAG_LOAD(reason[k][i]); }
+        for (i = 0; i < 3; i++) { JC_DIAG_LOAD(blocked_kind[k][i]); }
+    }
+    JC_DIAG_LOAD(last_age); JC_DIAG_LOAD(last_kind);
+    JC_DIAG_LOAD(last_gpu_request); JC_DIAG_LOAD(last_cpu_request);
+#undef JC_DIAG_LOAD
+}
+static void jc_diag_failed(JcPool *pool, u32 kind, u32 glen, u32 clen, u32 g, u32 c) {
+    u32 mask = 0, i;
+    if (!kh1_cmd_jcdiag) return;
+    if (g == ~0u) mask |= 1u << (glen > pool->gpu.size - pool->gpu.used ? KH1_JC_GPU_CAP : KH1_JC_GPU_SPAN);
+    if (c == ~0u) mask |= 1u << (clen > pool->cpu.size - pool->cpu.used ? KH1_JC_CPU_CAP : KH1_JC_CPU_SPAN);
+    if (pool->n >= pool->capacity) mask |= 1u << KH1_JC_ENTRIES;
+    if (glen > pool->gpu.size) mask |= 1u << KH1_JC_GPU_OVERSIZE;
+    if (clen > pool->cpu.size) mask |= 1u << KH1_JC_CPU_OVERSIZE;
+    __atomic_fetch_add(&jc_diag.failed[kind], 1, __ATOMIC_RELAXED);
+    for (i = 0; i < KH1_JC_REASONS; i++)
+        if (mask & (1u << i)) __atomic_fetch_add(&jc_diag.reason[kind][i], 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_gpu_request, glen, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_cpu_request, clen, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_age, pool->n ? jc_frame - jce[pool->base + pool->head].last : ~0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&jc_diag.last_kind, pool->n ? jce[pool->base + pool->head].kind : ~0u, __ATOMIC_RELAXED);
+    if (pool->n && jc_frame - jce[pool->base + pool->head].last < JC_KEEP && jce[pool->base + pool->head].kind < 3)
+        __atomic_fetch_add(&jc_diag.blocked_kind[kind][jce[pool->base + pool->head].kind], 1, __ATOMIC_RELAXED);
+}
 
 static void jc_reset(void) {
     u32 i;
+    jc_started = 1;
     for (i = 0; i < JC_BUCKETS; i++) jc_bucket[i] = -1;
     for (i = 0; i < JC_ENTRIES; i++) jce[i].live = jce[i].inmap = 0;
-    jc_head_e = jc_n = 0;
-    jr_gpu.size = kh1_natjc_bytes & ~15u;
-    jr_cpu.size = JC_CPU_QW;
-    jr_gpu.head = jr_gpu.tail = jr_gpu.used = 0;
-    jr_cpu.head = jr_cpu.tail = jr_cpu.used = 0;
+    memset(jc_pool, 0, sizeof(jc_pool));
+    memset(jc_plan, 0, sizeof(jc_plan));
+    jc_pool[0].capacity = jc_split ? jc_capacity / 2 : jc_capacity;
+    jc_pool[0].gpu.size = jc_split ? (kh1_natjc_bytes / 2) & ~15u : kh1_natjc_bytes & ~15u;
+    jc_pool[0].cpu.size = jc_split ? JC_CPU_QW / 2 : JC_CPU_QW;
+    if (jc_split) {
+        jc_pool[1].base = jc_pool[0].capacity;
+        jc_pool[1].capacity = jc_capacity - jc_pool[0].capacity;
+        jc_pool[1].gpu_base = jc_pool[0].gpu.size;
+        jc_pool[1].gpu.size = (kh1_natjc_bytes & ~15u) - jc_pool[0].gpu.size;
+        jc_pool[1].cpu_base = jc_pool[0].cpu.size;
+        jc_pool[1].cpu.size = JC_CPU_QW - jc_pool[0].cpu.size;
+    }
+    kh1_cmd_natjc_used = kh1_cmd_natjc_entries = 0;
     jc_mem_was = kh1_natjc_mem;
     jc_bytes_was = kh1_natjc_bytes;
+    if (kh1_cmd_jcdiag) for (i = 0; i < 3; i++) {
+        __atomic_store_n(&jc_diag.gpu_bytes[i], 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&jc_diag.cpu_qwords[i], 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&jc_diag.entries[i], 0, __ATOMIC_RELAXED);
+    }
 }
 static void jc_unmap(JcEnt *e) {
     s32 *q;
@@ -1276,54 +1364,70 @@ static void jc_unmap(JcEnt *e) {
     e->inmap = 0;
 }
 static u32 jc_ring_at(JcRing *g, u32 len) {
-    if (len > g->size) return ~0u;
+    /* Wrapped padding is charged to its following allocation until retirement.
+     * A physical gap alone is not proof that the charged byte budget fits. */
+    if (len > g->size - g->used) return ~0u;
     if (!g->used) g->head = g->tail = 0;
     if (g->used && g->head <= g->tail) return g->tail - g->head >= len ? g->head : ~0u;
     if (g->size - g->head >= len) return g->head;
-    return g->tail >= len ? 0 : ~0u;
+    return g->tail >= len && g->size - g->head <= g->size - g->used - len ? 0 : ~0u;
 }
-static int jc_free_oldest(void) {
-    JcEnt *e = &jce[jc_head_e];
+static int jc_free_oldest(JcPool *pool) {
+    JcEnt *e = &jce[pool->base + pool->head];
     jc_unmap(e);
     if (jc_frame - e->last < JC_KEEP) return 0; /* (still read by a frame in flight: out of the lookup only, for now) */
+    if (kh1_cmd_jcdiag) {
+        __atomic_fetch_sub(&jc_diag.gpu_bytes[e->kind], e->glen, __ATOMIC_RELAXED);
+        __atomic_fetch_sub(&jc_diag.cpu_qwords[e->kind], e->clen, __ATOMIC_RELAXED);
+        __atomic_fetch_sub(&jc_diag.entries[e->kind], 1, __ATOMIC_RELAXED);
+    }
     e->live = 0;
-    jc_head_e = (jc_head_e + 1) % JC_ENTRIES;
-    jc_n--;
-    jr_gpu.used -= e->glen;
-    jr_cpu.used -= e->clen;
-    if (jc_n) {
-        jr_gpu.tail = jce[jc_head_e].goff;
-        jr_cpu.tail = jce[jc_head_e].coff;
+    pool->head = (pool->head + 1) & (pool->capacity - 1);
+    pool->n--;
+    pool->gpu.used -= e->glen;
+    pool->cpu.used -= e->clen;
+    if (pool->n) {
+        pool->gpu.tail = jce[pool->base + pool->head].goff - pool->gpu_base;
+        pool->cpu.tail = jce[pool->base + pool->head].coff - pool->cpu_base;
     }
     return 1;
 }
-static JcEnt *jc_alloc(u32 glen, u32 clen) {
+static JcEnt *jc_alloc(u32 glen, u32 clen, u32 kind) {
     u32 g, c;
+    JcPool *pool = &jc_pool[jc_split && kind == 2];
     JcEnt *e;
+    if (kh1_cmd_jcdiag) __atomic_fetch_add(&jc_diag.attempts[kind], 1, __ATOMIC_RELAXED);
     for (;;) {
-        g = jc_ring_at(&jr_gpu, glen);
-        c = jc_ring_at(&jr_cpu, clen);
-        if (g != ~0u && c != ~0u && jc_n < JC_ENTRIES) break;
-        if (!jc_n || !jc_free_oldest()) return 0;
+        g = jc_ring_at(&pool->gpu, glen);
+        c = jc_ring_at(&pool->cpu, clen);
+        if (g != ~0u && c != ~0u && pool->n < pool->capacity) break;
+        if (!pool->n || !jc_free_oldest(pool)) { jc_diag_failed(pool, kind, glen, clen, g, c); return 0; }
     }
-    e = &jce[(jc_head_e + jc_n) % JC_ENTRIES];
-    jc_n++;
-    e->glen = (g == 0 && jr_gpu.head ? jr_gpu.size - jr_gpu.head : 0) + glen;
-    e->clen = (c == 0 && jr_cpu.head ? jr_cpu.size - jr_cpu.head : 0) + clen;
-    jr_gpu.used += e->glen;
-    jr_cpu.used += e->clen;
-    e->goff = g;
-    e->coff = c;
-    jr_gpu.head = g + glen;
-    jr_cpu.head = c + clen;
-    if (jc_n == 1) {
-        jr_gpu.tail = g;
-        jr_cpu.tail = c;
+    e = &jce[pool->base + ((pool->head + pool->n) & (pool->capacity - 1))];
+    pool->n++;
+    e->glen = (g == 0 && pool->gpu.head ? pool->gpu.size - pool->gpu.head : 0) + glen;
+    e->clen = (c == 0 && pool->cpu.head ? pool->cpu.size - pool->cpu.head : 0) + clen;
+    pool->gpu.used += e->glen;
+    pool->cpu.used += e->clen;
+    e->goff = pool->gpu_base + g;
+    e->coff = pool->cpu_base + c;
+    pool->gpu.head = g + glen;
+    pool->cpu.head = c + clen;
+    if (pool->n == 1) {
+        pool->gpu.tail = g;
+        pool->cpu.tail = c;
     }
     e->live = 1;
+    e->kind = (u8)kind;
     e->inmap = 0;
     if (!++jc_gen) jc_gen = 1;
     e->gen = jc_gen;
+    if (kh1_cmd_jcdiag) {
+        __atomic_fetch_add(&jc_diag.success[kind], 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&jc_diag.gpu_bytes[kind], e->glen, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&jc_diag.cpu_qwords[kind], e->clen, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&jc_diag.entries[kind], 1, __ATOMIC_RELAXED);
+    }
     return e;
 }
 static u32 jc_psum(u64 pages) {
@@ -1353,6 +1457,23 @@ static void jc_plain(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p
         *tris += cnt / 3;
     }
 }
+static u32 jc_plan_slot(const u32 *const *rec, u32 n) {
+    return ((rec[0][4] >> 4) ^ (n * 2654435761u)) & (JCP_SLOTS - 1);
+}
+static int jc_records_same(const JcEnt *e, const u32 *const *rec, u32 n) {
+    u32 i;
+    if (!e->live || !e->inmap || e->kind || e->nrec != n) return 0;
+    for (i = 0; i < n; i++) {
+        const u32 *w = jc_cpu[e->coff + i];
+        if (w[0] != rec[i][3] || w[1] != rec[i][4] || w[2] != rec[i][5] || w[3] != rec[i][6]) return 0;
+    }
+    return 1;
+}
+static JcEnt *jc_plan_find(const u32 *const *rec, u32 n) {
+    JcPlanHint *h = &jc_plan[jc_plan_slot(rec, n)];
+    JcEnt *e = &jce[h->ent];
+    return h->gen && e->gen == h->gen && jc_records_same(e, rec, n) ? e : 0;
+}
 int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const u32 *const *sp, const u32 *sn,
                       u32 nsg, const f32 *mats, u32 nmat, u32 cull0, u32 cull1, u32 skin, u32 *draws, u32 *tris) {
     static const u32 *rec[JC_MAX_REC];
@@ -1361,6 +1482,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
     const u8 *mem = kh1_natvb_mem;
     s32 x;
     JcEnt *e = 0;
+    int plan_hit = 0;
     if (!kh1_cmd_natjc || !kh1_natjc_mem || !kh1_natjc_bytes || !kh1_cmd_natvbjoin || !kh1_cmd_natvbrel || !mem) return 0;
     if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
     for (s = 0; s < nsg; s++) {
@@ -1368,25 +1490,35 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         for (i = 0; i < sn[s]; i++, q += 8) {
             if (!(q[3] & KH1_NAT_VB) || n == JC_MAX_REC) return 0;
             rec[n++] = q;
+            if (!kh1_cmd_jcplan || skin) {
+                h = (h ^ q[3]) * 0x01000193u;
+                h = (h ^ q[4]) * 0x9E3779B1u;
+                h = (h ^ q[5]) * 0x85EBCA6Bu;
+                h = (h ^ q[6]) * 0xC2B2AE35u;
+            }
+        }
+    }
+    if (!n) return 0;
+    kh1_cmd_natjc_ops++;
+    if (kh1_cmd_jcplan && !skin) e = jc_plan_find(rec, n);
+    if (!e) {
+        if (kh1_cmd_jcplan && !skin) kh1_cmd_jcplan_misses++;
+        if (kh1_cmd_jcplan && !skin) for (i = 0; i < n; i++) {
+            const u32 *q = rec[i];
             h = (h ^ q[3]) * 0x01000193u;
             h = (h ^ q[4]) * 0x9E3779B1u;
             h = (h ^ q[5]) * 0x85EBCA6Bu;
             h = (h ^ q[6]) * 0xC2B2AE35u;
         }
-    }
-    if (!n) return 0;
-    h ^= h >> 15;
-    kh1_cmd_natjc_ops++;
-    for (x = jc_bucket[h & (JC_BUCKETS - 1)]; x >= 0; x = jce[x].next) {
-        JcEnt *c = &jce[x];
-        const u32(*w)[4] = jc_cpu + c->coff;
-        if (c->hash != h || c->nrec != n || c->kind) continue;
-        for (i = 0; i < n; i++)
-            if (w[i][0] != rec[i][3] || w[i][1] != rec[i][4] || w[i][2] != rec[i][5] || w[i][3] != rec[i][6]) break;
-        if (i == n) {
-            e = c;
-            break;
+        h ^= h >> 15;
+        for (x = jc_bucket[h & (JC_BUCKETS - 1)]; x >= 0; x = jce[x].next) {
+            JcEnt *c = &jce[x];
+            if (c->hash == h && jc_records_same(c, rec, n)) { e = c; break; }
         }
+    } else {
+        /* Needed if page invalidation below forces rebuilding this descriptor. */
+        h = e->hash;
+        plan_hit = 1;
     }
     if (e && jc_psum(e->pages) != e->psum) { /* an entry its records name was freed since: its memory may be another's */
         jc_unmap(e);
@@ -1394,6 +1526,10 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         e = 0;
     }
     if (e) {
+        if (plan_hit) {
+            kh1_cmd_jcplan_hits++;
+            kh1_cmd_jcplan_records += n;
+        }
         kh1_cmd_natjc_hits++;
         nch[0] = e->nch[0];
         nch[1] = e->nch[1];
@@ -1437,7 +1573,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         }
         glen = (total * 4 + 15) & ~15u;
         clen = n + nch[0] + nch[1];
-        if (!glen || !(e = jc_alloc(glen, clen))) {
+        if (!glen || !(e = jc_alloc(glen, clen, 0))) {
             kh1_cmd_natjc_noroom++;
             return 0;
         }
@@ -1474,9 +1610,14 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         e->inmap = 1;
         kh1_cmd_natjc_made++;
     }
+    if (kh1_cmd_jcplan && !skin) {
+        JcPlanHint *hint = &jc_plan[jc_plan_slot(rec, n)];
+        hint->ent = (u32)(e - jce);
+        hint->gen = e->gen;
+    }
     e->last = jc_frame;
-    kh1_cmd_natjc_used = jr_gpu.used;
-    kh1_cmd_natjc_entries = jc_n;
+    kh1_cmd_natjc_used = jc_pool[0].gpu.used + jc_pool[1].gpu.used;
+    kh1_cmd_natjc_entries = jc_pool[0].n + jc_pool[1].n;
     for (pass = 0; pass < 2; pass++) {
         u32 cull = pass ? cull1 : cull0;
         for (i = 0; i < nch[pass]; i++) {
@@ -1708,7 +1849,7 @@ static void jb_close(KH1CmdRec *r) {
         total += u->n;
     }
     if (total != c->nv) return;
-    if (!(e = jc_alloc((total * 4 + 15) & ~15u, jb.nr))) {
+    if (!(e = jc_alloc((total * 4 + 15) & ~15u, jb.nr, 1))) {
         kh1_cmd_natjc_noroom++;
         return;
     }
@@ -1735,8 +1876,8 @@ static void jb_close(KH1CmdRec *r) {
     jc_bucket[h & (JC_BUCKETS - 1)] = (s32)(e - jce);
     e->inmap = 1;
     kh1_cmd_natjcb_made++;
-    kh1_cmd_natjc_used = jr_gpu.used;
-    kh1_cmd_natjc_entries = jc_n;
+    kh1_cmd_natjc_used = jc_pool[0].gpu.used + jc_pool[1].gpu.used;
+    kh1_cmd_natjc_entries = jc_pool[0].n + jc_pool[1].n;
 }
 
 int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u32 *xj, u32 n,
@@ -1766,7 +1907,7 @@ int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
     JcEnt *e;
     if (!kh1_cmd_natbjk || !kh1_natjc_mem || !kh1_natjc_bytes || !n) return 0;
     if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
-    if (!(e = jc_alloc((n * 4 + 15) & ~15u, 1))) {
+    if (!(e = jc_alloc((n * 4 + 15) & ~15u, 1, 2))) {
         kh1_cmd_natbjk_noroom++;
         return 0;
     }
@@ -1781,13 +1922,13 @@ int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
     *gen = e->gen;
     *goff = e->goff;
     kh1_cmd_natbjk_put++;
-    kh1_cmd_natjc_used = jr_gpu.used;
-    kh1_cmd_natjc_entries = jc_n;
+    kh1_cmd_natjc_used = jc_pool[0].gpu.used + jc_pool[1].gpu.used;
+    kh1_cmd_natjc_entries = jc_pool[0].n + jc_pool[1].n;
     return 1;
 }
 int kh1_cmd_jc_live(u32 ent, u32 gen) {
     JcEnt *e;
-    if (!kh1_cmd_natbjk || ent >= JC_ENTRIES || jc_mem_was != kh1_natjc_mem) return 0;
+    if (!kh1_cmd_natbjk || ent >= jc_capacity || jc_mem_was != kh1_natjc_mem) return 0;
     e = &jce[ent];
     if (!e->live || e->gen != gen || e->kind != 2) {
         kh1_cmd_natbjk_gone++;

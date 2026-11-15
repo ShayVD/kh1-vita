@@ -110,8 +110,10 @@
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
 #include "platform/natgrid.h"
+#include "platform/natmap.h"
 #include "platform/texcache.h"
 #include "platform/vu0r_native.h"
+#include "platform/primprep.h"
 #include "common.h"
 #include "dmawalk.h" /* 2026-11-09: the walk by kind (host_clock_report) */
 #include "gsmem.h"   /* stage 4 finish: KH1_SBW_NAMES (host_clock_report) */
@@ -422,6 +424,36 @@ static void host_clock_report(void) {
                "their pins, %u pinned, %u differing in check mode; %u P2 / P3 cells walked for the z planes\n", kh1_natgrid,
                kh1_natgrid_replayed, kh1_natgrid_rbatches, kh1_natgrid_changed, kh1_natgrid_gone, kh1_natgrid_pin,
                kh1_natgrid_pinhits, kh1_natgrid_pinmade, kh1_natgrid_pinbad, kh1_natgrid_hidden);
+        printf("kh1-host: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
+               kh1_natgrid_plan, kh1_natgrid_plan_hits, kh1_natgrid_plan_made, kh1_natgrid_plan_batches,
+               kh1_natgrid_material_hits, kh1_natgrid_material_made);
+        { /* 2026-11-15 (natmap.h): the native map's counters and natmapc2's check at the run's end, as the Vita's
+           * watchdog prints them a window */
+            extern KH1NatMapStats kh1_natmap_stats;
+            extern KH1NatMapGpu kh1_natmap_gpu;
+            extern u32 kh1_natmap_c2_shape[3], kh1_natgrid_resets;
+            printf("kh1-host: natmap=%d: chains %u/%u/%u cells %u hits %u built %u refused %u sphere %u full %u resets %u "
+                   "(natgrid resets %u); P0 drawn %u native cells %u walked %u groups %u ops %u notready %u keymiss %u pending "
+                   "%u; P2 %u/%u/%u P3 %u/%u/%u ops23 %u bybatch %u; room cells %u verts %u; gpu %u of %u KiB, %u stubs, %u full\n",
+                   kh1_natmap, kh1_natmap_stats.chains[0], kh1_natmap_stats.chains[1], kh1_natmap_stats.chains[2],
+                   kh1_natmap_stats.cells, kh1_natmap_stats.hits, kh1_natmap_stats.built, kh1_natmap_stats.refused,
+                   kh1_natmap_stats.sphere, kh1_natmap_stats.full, kh1_natmap_stats.resets, kh1_natgrid_resets,
+                   kh1_natmap_stats.drawn, kh1_natmap_stats.ncells, kh1_natmap_stats.wcells, kh1_natmap_stats.groups,
+                   kh1_natmap_stats.ops, kh1_natmap_stats.notready, kh1_natmap_stats.keymiss, kh1_natmap_stats.pending,
+                   kh1_natmap_stats.c23[0], kh1_natmap_stats.n23[0], kh1_natmap_stats.w23[0], kh1_natmap_stats.c23[1],
+                   kh1_natmap_stats.n23[1], kh1_natmap_stats.w23[1], kh1_natmap_stats.ops23, kh1_natmap_stats.bybatch23,
+                   kh1_natmap_stats.room_cells, kh1_natmap_stats.room_v, kh1_natmap_gpu.gpu_used >> 10,
+                   kh1_natmap_gpu.gpu_bytes >> 10, kh1_natmap_gpu.stubs, kh1_natmap_gpu.gpu_full);
+            printf("kh1-host: natmapc2=%d: checked %u/%u/%u differ %u/%u/%u what %x/%x/%x nogame %u/%u/%u used %u/%u/%u "
+                   "shape %u/%u/%u\n", kh1_vu1_c2, kh1_vu1_c2_stats.checked[0], kh1_vu1_c2_stats.checked[1],
+                   kh1_vu1_c2_stats.checked[2], kh1_vu1_c2_stats.differ[0], kh1_vu1_c2_stats.differ[1],
+                   kh1_vu1_c2_stats.differ[2], kh1_vu1_c2_stats.what[0], kh1_vu1_c2_stats.what[1], kh1_vu1_c2_stats.what[2],
+                   kh1_vu1_c2_stats.nogame[0], kh1_vu1_c2_stats.nogame[1], kh1_vu1_c2_stats.nogame[2],
+                   kh1_vu1_c2_stats.used[0], kh1_vu1_c2_stats.used[1], kh1_vu1_c2_stats.used[2], kh1_natmap_c2_shape[0],
+                   kh1_natmap_c2_shape[1], kh1_natmap_c2_shape[2]);
+        }
+        printf("kh1-host: natjcplan=%d: %u descriptor hits, %u lookup misses, %u record hashes avoided\n",
+               kh1_cmd_jcplan, kh1_cmd_jcplan_hits, kh1_cmd_jcplan_misses, kh1_cmd_jcplan_records);
         printf("kh1-host: natgridhash=%d: %u cell hashes taken, %u left out; natgridchain=%d: %u cells with no entry check\n",
                kh1_natgrid_hashn, kh1_natgrid_hashdone, kh1_natgrid_hashskip, kh1_natgrid_chain, kh1_natgrid_pinskip);
         printf("kh1-host: natgridmerge=%d: %u P2 / P3 cells joined to the run before, %u texture packets not handed again, "
@@ -1102,6 +1134,8 @@ void kh1_host_vblank(void) {
         printf("kh1-host: frame %lu: %s\n", frames, b);
         { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
           printf("kh1-host: frame %lu: %s\n",frames,coverage); }
+        { char prep[320];kh1_primprep_line(prep,sizeof prep);
+          printf("kh1-host: frame %lu: %s\n",frames,prep); }
     }
     if (snd_to && (frames == snd_from || frames == snd_to)) snd_report();
     if (kh1_host_trace >= 5) {
@@ -1286,6 +1320,8 @@ int main(int argc, char **argv) {
         if(getenv("KH1_HOST_VU0RMAT"))kh1_vu0r_mat=atoi(getenv("KH1_HOST_VU0RMAT"))!=0;
         printf("kh1-host: vu0rmat=%d\n",kh1_vu0r_mat);
         if(getenv("KH1_HOST_VU0RCOVER"))kh1_vu0r_cover=atoi(getenv("KH1_HOST_VU0RCOVER"))!=0;
+        if(getenv("KH1_HOST_PRIMPREP"))kh1_pipes_primprep=atoi(getenv("KH1_HOST_PRIMPREP"))!=0;
+        printf("kh1-host: primprep=%d\n",kh1_pipes_primprep);
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
             extern int kh1_skip_scenes;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
@@ -1485,6 +1521,8 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
+        if (getenv("KH1_HOST_NATGRIDPLAN")) kh1_natgrid_plan = atoi(getenv("KH1_HOST_NATGRIDPLAN")) != 0;
+        if (getenv("KH1_HOST_NATJCPLAN")) kh1_cmd_jcplan = atoi(getenv("KH1_HOST_NATJCPLAN")) != 0;
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
         if (getenv("KH1_HOST_NATGRIDMERGE")) kh1_natgrid_merge = atoi(getenv("KH1_HOST_NATGRIDMERGE")); /* 0.0.59 */
         if (getenv("KH1_HOST_NATGRIDPLD")) kh1_natgrid_pld = atoi(getenv("KH1_HOST_NATGRIDPLD")); /* 0.0.61 */
@@ -1514,6 +1552,21 @@ int main(int argc, char **argv) {
             extern int kh1_clocksmp;
             kh1_clocksmp = atoi(getenv("KH1_HOST_CLOCKSMP"));
         }
+        { /* 2026-11-12 (dmawalk.c, ppp.c): the diagnostics' cuts at the source */
+            extern int kh1_dma_skipmap, kh1_dma_skipobj, kh1_ppp_skip;
+            if (getenv("KH1_HOST_SKIPMAP")) kh1_dma_skipmap = atoi(getenv("KH1_HOST_SKIPMAP"));
+            { /* 2026-11-13 (natmap.h): 1 the shadow mode, 2 P0's chain drawn from the room */
+                extern int kh1_natmap;
+                if (getenv("KH1_HOST_NATMAP")) kh1_natmap = atoi(getenv("KH1_HOST_NATMAP"));
+            }
+            { /* 2026-11-13 (natmap C1 / C2, docs/native-map-renderer.md) */
+                extern int kh1_natmap_c1, kh1_vu1_c2;
+                if (getenv("KH1_HOST_NATMAPC1")) kh1_natmap_c1 = atoi(getenv("KH1_HOST_NATMAPC1"));
+                if (getenv("KH1_HOST_NATMAPC2")) kh1_vu1_c2 = atoi(getenv("KH1_HOST_NATMAPC2"));
+            }
+            if (getenv("KH1_HOST_SKIPOBJ")) kh1_dma_skipobj = atoi(getenv("KH1_HOST_SKIPOBJ"));
+            if (getenv("KH1_HOST_SKIPPPP")) kh1_ppp_skip = atoi(getenv("KH1_HOST_SKIPPPP"));
+        }
         if (getenv("KH1_HOST_ZLIFT")) { /* 2026-11-12 (ground-glitch, vertex.h kh1_vertex_lift): 0 the old depth */
             extern int kh1_vertex_zlift;
             kh1_vertex_zlift = atoi(getenv("KH1_HOST_ZLIFT"));
@@ -1534,6 +1587,13 @@ int main(int argc, char **argv) {
             kh1_natvb_bytes = mb << 20;
             kh1_natvb_mem = (u8 *)malloc(kh1_natvb_bytes);
             if (!kh1_natvb_mem) kh1_natvb = 0;
+        }
+        if (getenv("KH1_HOST_NATJCSPLIT")) {
+            const char *v = getenv("KH1_HOST_NATJCSPLIT");
+            if ((strcmp(v, "0") && strcmp(v, "1")) || !kh1_cmd_jc_split_set((u32)atoi(v))) {
+                fprintf(stderr, "kh1-host: invalid or late KH1_HOST_NATJCSPLIT (0 or 1)\n");
+                exit(1);
+            }
         }
         if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
         if (getenv("KH1_HOST_DRAWSTAT")) kh1_cmd_drawstat = atoi(getenv("KH1_HOST_DRAWSTAT")); /* 2026-11-12: drawstat.c */

@@ -1,0 +1,120 @@
+/* The native objects renderer's part reader (docs/native-objects-renderer.md, milestone O2).  A model part (a MOBJ /
+ * MENV part table's record: its byte 2 the layout g, its word 3 its mesh chain) is a DMA chain of CNT packets, the
+ * last one END, each `STCYCL 1,1; UNPACK V4-32 n +TOPS; ...` whose n unpacked qwords are the records renderer B's
+ * programs read (docs/renderer-spec.md 2.3, func_0015fd20; tools/vu/rb_stream.py is the same walk in Python):
+ *   op 0       a matrix slot: bone arg, slot z (0-2), the palette mark w (skinned); 1 + 4 qwords when g & 2, else 1 + 7
+ *   op 1       a vertex group: arg its bytes, z its vertices, w the strip parity; a GIF tag, then the vertices
+ *              (g & 2: 1 qword a vertex; g & 3 == 0: 3 (normal and slot, position, STQ); g & 1: skinned, 1 + k + 1)
+ *   op 2       bone indices (skinned): arg its bytes
+ *   op 0x8000  the packet's end: arg the bytes to the next packet's first record, 0 the mesh's end
+ * kh1_natobj_part reads one part's chain once (no VIF, no VU1) into its packets: where each packet's records are and
+ * how many qwords the UNPACK leaves in VU memory, so a packet's records can go straight to the native builders (vu1_draw.h
+ * nd_18_build reads a stream from memory) and their GPU form be kept per model.  Not part of the PS2 build. */
+#ifndef PLATFORM_NATOBJ_H
+#define PLATFORM_NATOBJ_H
+#ifndef KH1_PS2
+
+typedef struct {
+    const u32 *rec; /* the packet's first record (the qword after its DMA tag) */
+    u32 nq;         /* the qwords its UNPACK writes (the records' extent in VU memory) */
+    u32 op0, op1, op2, nv; /* its records by kind and its vertices */
+} KH1NatObjPacket;
+
+typedef struct {
+    KH1NatObjPacket *pk; /* the caller's array and its capacity */
+    u32 cap;
+    u32 n;               /* packets read */
+    u32 g;               /* the part's layout */
+    u32 op0, op1, op2, nv; /* the part's records by kind and its vertices */
+    u32 lastw;           /* the chain's last word (its last packet's: the MSCNT, or a NOP after it) */
+} KH1NatObjPart;
+
+enum {
+    KH1_NATOBJ_OK,
+    KH1_NATOBJ_TAG,    /* a DMA tag other than CNT / END, or a packet's VIF words not STCYCL 1,1 + UNPACK V4-32 +TOPS */
+    KH1_NATOBJ_RECORD, /* an unknown op, a length not a positive qword multiple, a record past its packet's data */
+    KH1_NATOBJ_SHAPE,  /* a vertex group whose vertices do not fill its length, or a GIF NLOOP other than its count */
+    KH1_NATOBJ_END,    /* an end record not the packet's last qword, a jump elsewhere than the next packet, no end */
+    KH1_NATOBJ_ROOM    /* the caller's packet array is full */
+};
+
+/* reads the mesh chain at chain (its first DMA tag) of a part of layout g into o (reset first); OK or the reason it
+ * stopped (o then holds the packets read before it) */
+int kh1_natobj_part(const u8 *chain, u32 g, KH1NatObjPart *o);
+
+/* ---- O3: the shadow mode (config natobj=1; docs/native-objects-renderer.md).  Each model draw (host/ovr/mdl.c, the
+ * game's func_001606d0) hands its part table (the model: xc at +0xC, the 16-byte part records from +0x10, a record's
+ * byte 1 its mask bit, byte 2 its layout g, word 3 its chain) and the mask of the parts not drawn; each drawn part is
+ * found by its chain's address in a table, or read (kh1_natobj_part) and kept.  Each renderer B mesh chain natone takes
+ * (host/port/vu1.c kh1_vu1_bdraw: its first packet's tag, its packet count, the program in micro memory) is looked up
+ * by the same address: a part found with the same packet count gets the program noted.  Nothing is drawn from it; the
+ * counters say how the game's parts map onto the chains and what a native draw would take */
+extern int kh1_natobj;
+typedef struct {
+    u32 models, parts, drawn, hits, built, refused, full;  /* model draws, their parts, of them drawn; table */
+    u32 chains, matched, nomatch, npkdiff;                 /* natone's chains: found as a part, not found, other count */
+    u32 prog[24];                                          /* matched chains by program */
+    u32 native;                                            /* drawn parts whose program and layout a native draw takes */
+    u32 us, build_us;                                      /* the shadow's time, of it the reads */
+    u32 entries;                                           /* the table now */
+} KH1NatObjStats;
+extern KH1NatObjStats kh1_natobj_stats;
+void kh1_natobj_model(const u8 *mdl, u32 mask);
+
+/* ---- O4 step 1: a P18 part's matrix plan (docs/native-objects-renderer.md "O4").  The P18 payload of each packet
+ * (vu1_draw.h nd_18_build) lists its matrices in the order the records first use them: an op 0 record's matrix (the
+ * bone func_0015fd20 copied there: its arg, plus the model's base), or, for a vertex whose slot has no op 0 in its
+ * packet yet, the slot's register (the matrix the slot last got, in an earlier packet of the part).  The plan names
+ * each payload matrix's bone, so the matrices can be taken from the model's bone buffer instead of the packets.
+ * KH1_NATOBJ_PRIOR: a slot used before any op 0 of the part loads it (its matrix is from before the part) */
+enum { KH1_NATOBJ_PLAN_OK, KH1_NATOBJ_PLAN_LAYOUT, KH1_NATOBJ_PLAN_PRIOR, KH1_NATOBJ_PLAN_ROOM, KH1_NATOBJ_PLAN_W };
+typedef struct {
+    s16 *bone;  /* the caller's array (cap of them): every packet's payload matrices' bones, packet after packet */
+    u16 *nmat;  /* the caller's array: each packet's payload matrix count (part.n of them) */
+    u32 cap, n; /* bones written */
+    s16 last[3]; /* each slot's bone as the part leaves the registers (-1 not loaded) */
+} KH1NatObjPlan;
+int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o);
+
+/* ---- O4 step 2a: a P18 part's mesh, one draw's worth: every packet's vertices once (natdraw.c put, the payload's
+ * colour and F) with the matrix index renumbered to the part's own bones (the plan's, in their first appearance's
+ * order, at most KH1_NAT_MATS), and its triangles by natvb's strip rule (vb_learn: the winding by the record's parity
+ * and the vertex, none ending at or within two of an ADC vertex) as 16-bit indices from the part's first vertex */
+#include "platform/vertex.h"
+enum { KH1_NATOBJ_MESH_OK, KH1_NATOBJ_MESH_BONES, KH1_NATOBJ_MESH_ROOM, KH1_NATOBJ_MESH_BUILD };
+typedef struct {
+    KH1GpuVert *v; /* the caller's arrays and capacities */
+    u16 *ix;
+    u32 vcap, icap;
+    u32 nv, ni;   /* filled */
+    u32 nb;       /* the part's bones */
+    s16 bone[32]; /* each the bone (the plan's) its matrix index means */
+} KH1NatObjMesh;
+int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m);
+u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]);
+void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f);
+
+/* ---- O4 step 2b (natobj=2): the draw.  The meshes go into the top kh1_natobj_reserve_mb MiB of natvb's arena below
+ * natmap's reserve (natdraw.c leaves both out of its ring), the indices copied into natvb's CPU mirror; a part's mesh is
+ * built at its first draw with the colour / F its header leaves (the key: another one falls back) and dropped when the
+ * shadow reads its chain again; a full reserve is laid out again once the GPU passed every stub drawn from it.
+ * kh1_natobj_draw is the draw task's state 4 (mdlgs.nostrict.c func_0015ff78): 1 when the part was handed over
+ * natively (the caller does not send its chain), 0 to send it.  bones / f1 / f2 / base are func_0015fd20's arguments
+ * (the bone buffer, its 128-byte entries when f1 & 1, else 64, from bone i + base) */
+extern u32 kh1_natobj_reserve_mb;
+u32 kh1_natobj_reserve(u32 arena_bytes);
+int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base);
+typedef struct {
+    u32 drawn, packets, built, mesh_us;    /* parts drawn natively, the packets they stood for, meshes built */
+    u32 no[8];                             /* fallbacks: 0 not a P18 part in the table, 1 its plan, 2 over 32 bones,
+                                            * 3 reserve full, 4 another colour / F, 5 the VU not at P18's entry (natone's
+                                            * gate), 6 the walker not synchronous, 7 a mesh build failed */
+    u32 reserve_used, reserve_bytes, resets;
+} KH1NatObjDraw;
+extern KH1NatObjDraw kh1_natobj_drawn;
+void kh1_vu1_obj_key(u32 *rgba, u32 *f, u32 *fl);
+int kh1_vu1_obj_draw(u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw);
+void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog);
+
+#endif
+#endif

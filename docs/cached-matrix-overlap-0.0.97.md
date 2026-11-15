@@ -85,3 +85,17 @@ draw, nonzero identical-overlap joins in the heavy view, and a corresponding
 drop in backend draw calls. If identical-overlap coverage is small, the next
 draw-count work must target command boundaries or kept index lists rather than
 relaxing matrix equality.
+
+## Build artifact
+
+The PT-BR Vita build completed with all 517/517 game files compiled and the
+linked vitaGL backend audit passing:
+
+- VPK: `build/VPK/KH-Vita-0.0.97.vpk`
+- SHA-256: `b6ebd63de54dd99a7cde4ad7bcd6600de2135b1e10176c55273fc2879844ea38`
+- size: 3,181,914 bytes
+- source commit: `009bc0f88d9503aa0d1eb5c3a099a93b31c2b18c`
+- Vita ELF SHA-256: `804e01a66ad3b1b30fa11f7e365798007a6a9225ec5ff5221338db5ac923adcc`
+
+The archive hash matches its generated manifest. Hardware testing remains the
+next step.

@@ -24,7 +24,7 @@
  *             column groups) and the fake disc's 3.
  * Two frames in flight: 8.5 MiB of GPU memory.  Not part of the PS2 build. */
 #ifndef KH1_PS2
-#define KH1_RING_FRAMES 2
+#define KH1_RING_FRAMES 3 /* 2026-11-13 (item B again): three frames in flight, so a pipelined recording waits for submit N - 2 */
 #define KH1_RING_VERTEX_BYTES (4u << 20)   /* a frame's vertices */
 #define KH1_RING_UNIFORM_BYTES (512u << 10) /* a frame's uniforms (session 141: a slot for each of 4,096 commands and 256 passes) */
 #define KH1_RING_UNIFORM_SLOT 64u           /* a batch's or a pass's uniform block */

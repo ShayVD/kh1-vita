@@ -1598,6 +1598,43 @@ static u32 grid_rows[KH1_NAT_MAP_MATS * 4 - 4][4];
 int kh1_vu1_grid_once = 1;
 static int grid_rdy = -1; /* the kind it was worked out for, -1 none */
 static f32 grid_cm[4][4], grid_sw[4];
+/* 2026-11-13 (natmap C2, docs/native-map-renderer.md "C2"): the chain's state from the game's own set-up data (C1's
+ * map: VU qw 0-47 as tags 0 / 1 unpack them).  P qw 12-15, W qw 8-11, the colour scale qw 6, the fog's A / B qw 4.w /
+ * 5.w, P3's scroll rows qw 16-31, P0's F the set-up program's loi 255.  kh1_vu1_c2 1: grid_ready checks each of them
+ * against the VU's registers / memory (what natmap reads today); 2: also, grid_ready and the map's ready / vertex test
+ * take them from here instead of the VU */
+int kh1_vu1_c2;
+KH1Vu1C2Stats kh1_vu1_c2_stats;
+static u32 c2_q[48][4];
+static int c2_kind = -1;
+#define C2_I 0x437F0000u /* 255.0 */
+void kh1_vu1_grid_game(int kind, const u32 (*q)[4]) {
+    c2_kind = kind;
+    if (kind >= 0) memcpy(c2_q, q, sizeof c2_q);
+}
+static int c2_use(int kind) { return kh1_vu1_c2 == 2 && kind >= 0 && c2_kind == kind; }
+/* the check: bit 0 P, 1 W, 2 I (P0), 3 the colour scale, 4 A, 5 B, 6 the scroll rows (P3) */
+static void c2_check(int kind) {
+    KH1Vu1C2Stats *s = &kh1_vu1_c2_stats;
+    u32 d = 0, k;
+    if (c2_kind != kind) { s->nogame[kind]++; return; }
+    if (memcmp(vf + 1, c2_q + 12, 64)) d |= 1;
+    if (memcmp(vf + 13, c2_q + 8, 64)) d |= 2;
+    if (!kind) {
+        if (i_reg != C2_I) d |= 4;
+        if (memcmp(vf[31], c2_q[6], 16)) d |= 8;
+    } else {
+        if (memcmp(vf[27], c2_q[6], 16)) d |= 8;
+        if (vf[kind == 2 ? 30 : 12][3] != c2_q[4][3]) d |= 16;
+        if (vf[31][3] != c2_q[5][3]) d |= 32;
+        for (k = 16; kind == 2 && k < 16 + KH1_NAT_MAP_SCROLLS; k++)
+            if (memcmp(mem[k], c2_q[k], 16)) d |= 64;
+    }
+    s->checked[kind]++;
+    if (!d) return;
+    s->differ[kind]++;
+    s->what[kind] |= d;
+}
 void kh1_vu1_grid_unready(void) { grid_rdy = -1; }
 int kh1_vu1_grid_ready(void) {
     int prog, kind = kh1_vu1_grid_kind;
@@ -1614,6 +1651,27 @@ int kh1_vu1_grid_ready(void) {
     prog = tr_find();
     if (prog < 0 || (u32)tr_progs[prog].num != num[kind]) return 0;
     grid_prog = prog;
+    if (kh1_vu1_c2) c2_check(kind); /* (2 too: the set-up is still walked, so the VU can still be compared) */
+    if (c2_use(kind)) { /* (natmap C2: from the game's set-up data) */
+        u32 a = c2_q[4][3], b = c2_q[5][3];
+        kh1_vu1_c2_stats.used[kind]++;
+        nd0_mat_of(grid_m, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])(c2_q + 8));
+        grid_rdy = kind;
+        nd3_box_mat_of(grid_cm, grid_sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])(c2_q + 8));
+        if (!kind) {
+            grid_f = (u32)(s32)fin(C2_I) & 0xFF;
+            fs_note(1, (f32)grid_f);
+            return 1;
+        }
+        fs_note(6 + 2 * (u32)(kind - 1), fin(a));
+        fs_note(7 + 2 * (u32)(kind - 1), fin(b));
+        grid_f = 0;
+        memset(grid_rows, 0, sizeof grid_rows);
+        grid_rows[0][0] = fo(fin(a));
+        grid_rows[0][1] = fo(fin(b));
+        for (k = 1; kind == 2 && k <= KH1_NAT_MAP_SCROLLS; k++) memcpy(grid_rows[1 + k], c2_q[15 + k], 16);
+        return 1;
+    }
     nd0_mat(grid_m);
     grid_rdy = kind;
     nd3_box_mat(grid_cm, grid_sw); /* (2026-11-10: P0's near-plane test reads it too) */
@@ -1765,6 +1823,145 @@ void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n) {
     st_runs_all += n;
     st.tr_runs += n;
     if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog] += n;
+}
+
+/* 2026-11-13 (natmap.h, docs/native-map-renderer.md M3b): the native map's P0 chain.  map_ready is grid_ready for P0's
+ * chain (the folded matrix, F, the near plane's clip matrix), with vf31 (P0's colour scale) for the room's key;
+ * map_box_side a cell's bounds against P0's near plane (natp0near's test; 1 when that test is off); map_draw n
+ * precomputed natvbmap-form stubs (natmap.c, 2 qwords each) handed over as grid_draw_run hands over n entries' stubs:
+ * the TOPS swaps of n MSCNTs, one P0 payload (header, F, the stubs each with its own sequence number, the chain's
+ * matrix), qw48.y the last tw, P0's idle PC; returns the last sequence number (natmap.c waits for the GPU to pass it
+ * before a room's memory is laid out again) */
+int kh1_vu1_map_ready(f32 *sc, u32 *f) {
+    int kind = kh1_vu1_grid_kind, ok;
+    u32 k;
+    kh1_vu1_grid_kind = 0;
+    ok = kh1_vu1_grid_ready();
+    kh1_vu1_grid_kind = kind;
+    if (!ok) return 0;
+    for (k = 0; k < 4; k++) sc[k] = fin(c2_use(0) ? c2_q[6][k] : vf[31][k]); /* (C2: the game's colour scale) */
+    *f = grid_f;
+    return 1;
+}
+int kh1_vu1_map_box_side(const f32 *box) {
+    return kh1_vu1_nd0_near & 1 ? nd0_box_side(box, (const f32(*)[4])grid_cm) : 1;
+}
+void kh1_vu1_map_set_tw(u32 tw) { mem[48][1] = tw; }
+u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
+    u32 (*ob)[4], i, seq = 0;
+    if (!n || 2 + 2 * n + 4 > ND_QW) return 0;
+    for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    settle();
+    ob = nd_out();
+    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][1] = n;
+    ob[0][2] = 1;
+    ob[0][3] = 2 * n;
+    ob[1][0] = f;
+    ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    for (i = 0; i < n; i++) {
+        seq = ++kh1_natvb_seq;
+        if (!seq) seq = ++kh1_natvb_seq;
+        memcpy(ob[2 + 2 * i], stub[i], 32);
+        ob[3 + 2 * i][3] = seq;
+    }
+    memcpy(ob[2 + 2 * n], grid_m, 64);
+    nd0_built = 1;
+    nd0_p4 = 0;
+    nd_give(ob, 2 + 2 * n + 4);
+    mem[48][1] = tw[n - 1];
+    kh1_vu1_drawn += n;
+    tpc = 0x4e & (MICRO_N - 1);
+    st.runs += n;
+    st_runs_all += n;
+    st.tr_runs += n;
+    if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog] += n;
+    return seq;
+}
+u32 kh1_vu1_map_max(void) { return (ND_QW - 6) / 2; }
+
+/* 2026-11-13 (natmap C1, diagnostic): the registers and VU memory the native map reads after a grid chain's set-up tags */
+void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0, u32 nmem) {
+    u32 k;
+    memcpy(vfo, vf, sizeof vf);
+    memcpy(vio, vi, sizeof vi);
+    *io = i_reg;
+    for (k = 0; k < nmem; k++) memcpy(memo[k], mem[(mem0 + k) & (DATA_QW - 1)], 16);
+}
+
+/* 2026-11-13 (natmap.h M4): P2 / P3 from the room (vu1.h) */
+int kh1_vu1_map23_ready(int kind, f32 *sc) {
+    int k = kh1_vu1_grid_kind, ok;
+    u32 j;
+    kh1_vu1_grid_kind = kind;
+    ok = kh1_vu1_grid_ready();
+    kh1_vu1_grid_kind = k;
+    if (!ok) return 0;
+    for (j = 0; j < 4; j++) sc[j] = fin(c2_use(kind) ? c2_q[6][j] : vf[27][j]); /* (C2: the game's colour scale) */
+    return 1;
+}
+int kh1_vu1_map23_box_in(const f32 *box) {
+    if (kh1_vu1_grid_once && grid_rdy > 0) return nd3_box_in_m(box, (const f32(*)[4])grid_cm, grid_sw);
+    return nd3_box_in(box);
+}
+u32 kh1_vu1_map23_max(void) { return (ND_QW - 2 - KH1_NAT_MAP_MATS * 4) / 2; }
+int kh1_vu1_map23_pts_in(const void *verts, u32 n) {
+    const KH1GpuVert *v = (const KH1GpuVert *)verts;
+    f32 cm[4][4], sw[4];
+    u32 j;
+    if (c2_use(grid_rdy)) nd3_box_mat_of(cm, sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])(c2_q + 8)); /* (C2) */
+    else nd3_box_mat(cm, sw);
+    for (j = 0; j < n; j++) {
+        f32 x = v[j].x, y = v[j].y, z = v[j].z, cx, cy, cz, cw, ws;
+        cx = ((cm[0][0] * x + cm[1][0] * y) + cm[2][0] * z) + cm[3][0];
+        cy = ((cm[0][1] * x + cm[1][1] * y) + cm[2][1] * z) + cm[3][1];
+        cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+        cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+        ws = ((sw[0] * cx + sw[1] * cy) + sw[2] * cz) + sw[3] * cw;
+        if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) return 0;
+    }
+    return 1;
+}
+u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
+    u32 (*ob)[4], i, seq = 0, p3 = grid_rdy == 2;
+    if (!n || grid_rdy < 1 || 2 + 2 * n + KH1_NAT_MAP_MATS * 4 > ND_QW) return 0;
+    for (i = 0; i < n; i++) {
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    settle();
+    ob = nd_out();
+    ob[0][0] = KH1_NAT_MAGIC | KH1_NAT_MAP_PROG;
+    ob[0][1] = n;
+    ob[0][2] = KH1_NAT_MAP_MATS;
+    ob[0][3] = 2 * n;
+    memset(ob[1], 0, 16);
+    for (i = 0; i < n; i++) {
+        seq = ++kh1_natvb_seq;
+        if (!seq) seq = ++kh1_natvb_seq;
+        memcpy(ob[2 + 2 * i], stub[i], 32);
+        ob[3 + 2 * i][3] = seq;
+    }
+    memcpy(ob[2 + 2 * n], grid_m, 64);
+    memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
+    nd23_built = 1;
+    nd_give(ob, 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
+    if (!p3) mem[48][1] = tw[n - 1];
+    kh1_vu1_drawn += n;
+    kh1_vu1_nd23_runs[p3] += n;
+    tpc = (p3 ? 0x83 : 0x51) & (MICRO_N - 1);
+    st.runs += n;
+    st_runs_all += n;
+    st.tr_runs += n;
+    if (grid_prog < KH1_VU1_PROGS) tr_runs[grid_prog] += n;
+    return seq;
 }
 
 /* 2026-11-08 (natone=1; docs/native-plan.md "Stage 5, one hand-off a draw"; dmawalk.c bc_*): a renderer B mesh chain handed
@@ -1935,6 +2132,17 @@ static int bd_pin_skip(const BdChain *c) {
     if (fr - stamp_fr < (u32)kh1_vu1_bd_quiet) return 0;
     return (fr + (u32)(c - bd_tab)) % hn != 0;
 }
+/* 2026-11-13 (docs/native-objects-renderer.md O3, natobj=1): each chain natone takes, by its first packet's address,
+ * the packet count and the program, to the shadow mode's part table (host/port/natobj.c; weak: tests without it) */
+extern int kh1_natobj __attribute__((weak));
+void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog) __attribute__((weak));
+/* (natobj.h, O4 step 2a) a P18 packet's payload built from its records in memory (vu1_draw.h nd_18_build: a slot with no
+ * matrix in the packet takes the registers' as they are; the part meshes renumber those by the plan) */
+u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
+    u32 nrec = 0;
+    s32 last[3] = { -1, -1, -1 };
+    return nd_18_build(18, ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
+}
 /* 2026-11-13 (natonetpl, vu1.h; docs/native-plan.md "Renderer B's mesh hand-over").  A kept chain handed over as one
  * still read, a packet, its entry (the key, the counts, the stubs' and the plan's addresses, each on its own cache
  * line), the stubs and the matrix plan in natvb's CPU ring, and before that the walk read each packet's last words for
@@ -2077,6 +2285,7 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
     /* before the shape test: only a standing template on a frame the hash is left out (its key the chain's, tested here
      * for a table of one chain an address) */
     if (!shaped && (num == 13 || !bd_tpl_of(c) || !bd_pin_skip(c))) return 0;
+    if (!dry && &kh1_natobj && kh1_natobj && kh1_natobj_chain) kh1_natobj_chain(tags[0][0], n, num); /* (natobj O3) */
     if (kh1_vu1_clock && (rb || !kh1_clocksmp || ((bd_smp = bd_smp * 1664525u + 1013904223u) >> 29) == 0))
         t0 = kh1_vu1_clock(); /* (2026-11-12, clocksmp: 1 chain in 8 timed, x8; dmawalk.c kh1_dma_walk) */
     bd_key(num, &rgba, &f, &fl);
@@ -2334,6 +2543,55 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
             kh1_vu1_bd_us[2] += (t3 - t2) * x;
         }
     }
+    return 1;
+}
+
+/* 2026-11-13 (natobj.h, docs/native-objects-renderer.md O4 step 2b): a P18 part drawn from its native mesh in place of
+ * its mesh chain's VIF1 send.  obj_key: the colour, F and flags a P18 payload would carry now (nd_18_build's header
+ * words, from vf1 / vi12 / vi13 as the part's header left them).  obj_draw: natone's checks that the chain's packets
+ * would take the hit path (bd_gate, the P18 program at its entry in micro memory), then what natone's loop leaves for
+ * each of npk packets (STCYCL 1,1; the MSCNT's PATH1 mark and TOPS swap), the three slots from slotm (the bones the part
+ * leaves in them; 0 a slot it does not load), one payload handed over (its stubs' sequence numbers set here), tpc at the
+ * program's end and the code registers as the chain's last word leaves them.  1 when handed over, 0 to send the chain */
+void kh1_vu1_obj_key(u32 *rgba, u32 *f, u32 *fl) {
+    *rgba = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24;
+    *f = vi[12] >> 4 & 0xFF;
+    *fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
+}
+int kh1_vu1_obj_draw(u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
+    static const int sbase[3] = { 5, 12, 19 };
+    u32 num, ep, epc, i, k, seq;
+    u32 (*ob)[4];
+    int prog;
+    if (!bd_gate(npk) || nqw > ND_QW) return 0;
+    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != 18) return 0;
+    settle();
+    cl = wl = 1;
+    for (i = 0; i < npk; i++) {
+        if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    for (k = 0; k < 3; k++)
+        if (slotm[k]) memcpy(vf[sbase[k]], slotm[k], 64);
+    ob = nd_out();
+    memcpy(ob, pay, nqw * 16);
+    for (i = 0; i < nstub; i++) {
+        seq = ++kh1_natvb_seq;
+        if (!seq) seq = ++kh1_natvb_seq;
+        ob[3 + 2 * i][3] = seq;
+    }
+    nd_give(ob, nqw);
+    tpc = epc & (MICRO_N - 1);
+    cur = lastw == 0x17000000u ? 0x17 : 0;
+    cur_imm = cur_num = need = got = 0;
+    kh1_vu1_drawn += npk;
+    st.runs += npk;
+    st_runs_all += npk;
+    st.tr_runs += npk;
+    if (prog < KH1_VU1_PROGS) tr_runs[prog] += npk;
     return 1;
 }
 

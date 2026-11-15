@@ -7,7 +7,9 @@ cd "$(git rev-parse --show-toplevel)"
 fail=0
 while IFS= read -r -d '' f; do
   [[ -f "$f" ]] || continue
-  size=$(stat -c %s "$f")
+  if size=$(stat -c %s "$f" 2>/dev/null); then :
+  else size=$(stat -f %z "$f")
+  fi
   magic=$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')
   if [[ "$magic" == "7f454c46" ]]; then
     echo "refused: $f is an ELF binary"; fail=1

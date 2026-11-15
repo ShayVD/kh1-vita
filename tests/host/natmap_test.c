@@ -1,0 +1,460 @@
+/* host/port/natmap.c kh1_natmap_cell (docs/native-map-renderer.md M1).
+ *   natmap_test                 a made-up cell stream: vertices, material, triangles by the native rule, errors
+ *   natmap_test MAP.bin ...     every cell of the map files (the user's own, extracted with
+ *                               tools/shift/extract_kingdom.py; never committed): totals by mesh, and with all 180 of
+ *                               the user's disc the exact totals tools/vu/amesh_survey.py gives (2026-11-13) */
+#include "common.h"
+#include "platform/natmap.h"
+
+int printf(const char *, ...);
+void *malloc(__SIZE_TYPE__);
+void free(void *);
+void *memset(void *, int, __SIZE_TYPE__);
+int memcmp(const void *, const void *, __SIZE_TYPE__);
+typedef struct FILE FILE;
+FILE *fopen(const char *, const char *);
+int fclose(FILE *);
+__SIZE_TYPE__ fread(void *, __SIZE_TYPE__, __SIZE_TYPE__, FILE *);
+int fseek(FILE *, long, int);
+long ftell(FILE *);
+
+u32 (*kh1_vu1_clock)(void); /* (natmap.c's timer: none here) */
+/* (natdraw.c's arena, which natmap.c's GPU room lives at the top of: made up here) */
+#include "platform/natdraw.h"
+u8 *kh1_natvb_mem, *kh1_natvb_ixm;
+u32 kh1_natvb_bytes;
+volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
+volatile u32 kh1_natvb_done;
+u32 kh1_natvb_seq;
+/* (vu1.c's natmap side: the shadow and the GPU room never call these; the draw path is checked with vu1.c linked) */
+/* (vu1.c's natmap side, made up: the VU ready with vf31 1 and F 0; each hand-over counted) */
+static u32 md_calls, md_stubs, md_last_tw, md_bad_seq;
+int kh1_vu1_map_ready(f32 *sc, u32 *f) {
+    u32 k;
+    for (k = 0; k < 4; k++) sc[k] = 1.0f;
+    *f = 0;
+    return 1;
+}
+int kh1_vu1_map_box_side(const f32 *box) { (void)box; return 1; }
+void kh1_vu1_map_set_tw(u32 tw) { (void)tw; }
+u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
+    u32 i;
+    (void)f;
+    for (i = 0; i < n; i++) md_bad_seq += (stub[i][0][3] & KH1_NAT_VB) == 0;
+    md_calls++;
+    md_stubs += n;
+    md_last_tw = tw[n - 1];
+    return ++kh1_natvb_seq;
+}
+u32 kh1_vu1_map_max(void) { return 500; }
+/* (M4's, made up: P2 / P3 ready with vf27 1, every box inside; each hand-over's stubs recorded in order) */
+int kh1_vu1_grid_kind;
+void kh1_vif1_code(u32 w) { (void)w; }
+static const u32 (*m23_seen[1 << 16])[4];
+static const u32 (*m23_want[1 << 16])[4];
+static u32 m23_nseen, m23_calls;
+int kh1_vu1_map23_ready(int kind, f32 *sc) {
+    u32 k;
+    (void)kind;
+    for (k = 0; k < 4; k++) sc[k] = 1.0f;
+    return 1;
+}
+static f32 m23_wmax = 1e30f; /* (the made-up z planes: a box at most this wide in x is inside) */
+int kh1_vu1_map23_box_in(const f32 *box) { return box[3] - box[0] <= m23_wmax; }
+int kh1_vu1_map23_pts_in(const void *verts, u32 n) { /* (the same made-up planes on the vertices' own extent in x) */
+    const KH1GpuVert *v = (const KH1GpuVert *)verts;
+    f32 a = 1e30f, b = -1e30f;
+    u32 j;
+    for (j = 0; j < n; j++) {
+        if (v[j].x < a) a = v[j].x;
+        if (v[j].x > b) b = v[j].x;
+    }
+    return b - a <= m23_wmax;
+}
+u32 kh1_vu1_map23_max(void) { return 100; }
+u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
+    u32 i;
+    (void)tw;
+    for (i = 0; i < n && m23_nseen < (1u << 16); i++) m23_seen[m23_nseen++] = stub[i];
+    m23_calls++;
+    return ++kh1_natvb_seq;
+}
+static u32 cb_directs, cb_path1;
+static const u32 *cb_last_direct;
+static void cb_direct(void *ctx, const u32 *q, u32 n) { (void)ctx; (void)n; cb_directs++; cb_last_direct = q; }
+static void cb_p1(void *ctx, u32 n) { (void)ctx; cb_path1 += n; }
+static u32 checks, fails;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; if (fails < 30) { printf("natmap_test: "); printf(__VA_ARGS__); printf("\n"); } } } while (0)
+
+static KH1NatMapVert vert[65536];
+static u16 idx[3 * 65536];
+static KH1NatMapBatch bat[4096];
+static KH1NatMapCell cell = { vert, idx, bat, 65536, 3 * 65536, 4096, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+/* ---- the made-up stream */
+static u32 sw[4096], sn;
+static void w32(u32 v) { sw[sn++] = v; }
+static void vif(u32 cmd, u32 num, u32 imm) { w32(cmd << 24 | num << 16 | imm); }
+static void synthetic(void) {
+    static const u32 flags[8] = { 0, 0, 0x3f800020, 0xbf800020, 0x00000000, 0x3f800002, 0xbf800002, 0x3f800020 };
+    u32 n = 8, i, r, prim = 0x1E | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 9 << 0; /* (any 11 bits: checked as written) */
+    u8 *b;
+    sn = 0;
+    vif(0x01, 0, 0x0103); /* STCYCL cl 3 wl 1 */
+    vif(0x6C, 1, 0);      /* the GIF tag at qw 0 */
+    w32(n | 0x8000);
+    w32(prim << 15 | 3u << 28);
+    w32(0x412);
+    w32(0);
+    vif(0x6C, n, 1);      /* positions at 1, 4, 7 .. */
+    for (i = 0; i < n; i++) { w32(0x3F800000 + i); w32(0x40000000 + i); w32(0x40400000 + i); w32(flags[i]); }
+    vif(0x6E, n, 2 | 1 << 14); /* colours, USN */
+    for (i = 0; i < n; i++) w32(0x80402010u + i);
+    vif(0x65, n, 3);      /* ST V2-16 */
+    for (i = 0; i < n; i++) w32((u32)(u16)(s16)(-100 - (s32)i) << 16 | (u16)(s16)(200 + i));
+    vif(0x50, 0, 2);      /* DIRECT, 2 qwords: a PACKED A+D tag and TEX0_2 */
+    w32(1 | 1u << 15); w32(1u << 28); w32(0xE); w32(0);
+    w32(0x12345678); w32(0x9ABC); w32(7); w32(0);
+    vif(0x17, 0, 0);      /* MSCNT */
+    r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
+    CHECK(r == KH1_NATMAP_OK, "synthetic: result %d", r);
+    CHECK(cell.nb == 1 && cell.nv == n && cell.directs == 1 && cell.tex0s == 1, "synthetic: %u batches %u vertices %u directs",
+          cell.nb, cell.nv, cell.directs);
+    /* (the DIRECT came after the UNPACKs and before MSCNT: its TEX0 is the batch's) */
+    CHECK(bat[0].mat.tex0_lo == 0x12345678 && bat[0].mat.tex0_hi == 0x9ABC, "synthetic: the batch's TEX0_2");
+    CHECK(bat[0].mat.prim == prim, "synthetic: prim %x", bat[0].mat.prim);
+    for (i = 0; i < n; i++) {
+        CHECK(vert[i].x == 0x3F800000 + i && vert[i].flag == flags[i], "synthetic: vertex %u position", i);
+        b = vert[i].rgba;
+        CHECK(b[0] == (u8)(0x10 + i) && b[3] == 0x80 && vert[i].usn_col == 1, "synthetic: vertex %u colour", i);
+        CHECK(vert[i].s == 200 + (s32)i && vert[i].t == -100 - (s32)i, "synthetic: vertex %u ST %d %d", i, vert[i].s, vert[i].t);
+    }
+    /* triangles: j 2 culled positive (swapped), 3 culled negative, 4 none, 5 double, 6 double, 7 culled positive */
+    CHECK(bat[0].nt[KH1_NATMAP_CULLED] == 3 && bat[0].nt[KH1_NATMAP_DOUBLE] == 2, "synthetic: %u culled %u double",
+          bat[0].nt[0], bat[0].nt[1]);
+    CHECK(idx[0] == 1 && idx[1] == 0 && idx[2] == 2, "synthetic: culled positive not swapped");
+    CHECK(idx[3] == 1 && idx[4] == 2 && idx[5] == 3, "synthetic: culled negative swapped");
+    CHECK(idx[6] == 6 && idx[7] == 5 && idx[8] == 7, "synthetic: third culled");
+    CHECK(idx[9] == 3 && idx[10] == 4 && idx[11] == 5 && idx[12] == 4 && idx[13] == 5 && idx[14] == 6, "synthetic: double");
+    /* a second DIRECT before MSCNT: the last TEX0_2 is the batch's material */
+    sn -= 1; /* (drop MSCNT) */
+    vif(0x50, 0, 2);
+    w32(1 | 1u << 15); w32(1u << 28); w32(0xE); w32(0);
+    w32(0x11112222); w32(0x3333); w32(7); w32(0);
+    vif(0x17, 0, 0);
+    r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
+    CHECK(r == KH1_NATMAP_OK && bat[0].mat.tex0_lo == 0x11112222 && bat[0].mat.tex0_hi == 0x3333 && cell.tex0s == 2,
+          "synthetic: TEX0_2 %08x (%d)", bat[0].mat.tex0_lo, r);
+    /* errors */
+    sw[0] = 0x31u << 24; /* an unexpected code first */
+    CHECK(kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell) == KH1_NATMAP_CODE, "synthetic: an unknown code taken");
+    sw[0] = 0x01u << 24 | 0x0103;
+    sw[1] = 0x6Fu << 24 | 1 << 16; /* V4-5 */
+    CHECK(kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell) == KH1_NATMAP_LAYOUT, "synthetic: V4-5 taken");
+}
+
+/* ---- the map files */
+static void shadow_check(const u8 *d, u32 len);
+static u64 ref[2], nbat[2], nver[2], ntri[2][2], ntex[2], bad, err[8];
+static u32 rd(const u8 *d, u32 o) { return (u32)d[o] | (u32)d[o + 1] << 8 | (u32)d[o + 2] << 16 | (u32)d[o + 3] << 24; }
+static void map_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    long len;
+    u8 *d;
+    u32 s1, n, et, i, m;
+    if (!f) { printf("natmap_test: %s: cannot open\n", path); fails++; return; }
+    fseek(f, 0, 2);
+    len = ftell(f);
+    fseek(f, 0, 0);
+    d = (u8 *)malloc((__SIZE_TYPE__)len + 16);
+    fread(d, 1, (__SIZE_TYPE__)len, f);
+    fclose(f);
+    s1 = rd(d, 0x18);
+    n = rd(d, s1);
+    et = rd(d, s1 + 4);
+    for (i = 0; i < n; i++) {
+        u32 e = s1 + et + 16 * (i + 1);
+        for (m = 0; m < 2; m++) {
+            u32 lo = rd(d, e + 8 * m), ad = rd(d, e + 8 * m + 4), qwc = lo & 0xFFFF, j;
+            int r;
+            if (!lo) continue;
+            ref[m]++;
+            if (s1 + ad + qwc * 16 > (u32)len || ((s1 + ad) & 3)) { bad++; continue; }
+            r = kh1_natmap_cell((const u32 *)(d + s1 + ad), qwc, (int)m, &cell);
+            if (r != KH1_NATMAP_OK) {
+                if (!err[r]) printf("natmap_test: %s cell %u mesh %c: result %d\n", path, i, m ? 'B' : 'A', r);
+                err[r]++;
+                continue;
+            }
+            nbat[m] += cell.nb;
+            nver[m] += cell.nv;
+            ntex[m] += cell.tex0s;
+            for (j = 0; j < cell.nb; j++) {
+                ntri[m][0] += bat[j].nt[0];
+                ntri[m][1] += bat[j].nt[1];
+            }
+        }
+    }
+    shadow_check(d, (u32)len);
+    free(d);
+}
+
+/* ---- M3a: the shadow mode on a made-up grid chain of a map file's mesh A cells (its three set-up tags, then a REF each) */
+static u32 chain_tag[8192][4];
+static u32 chain[8192][2];
+static int shadow_done;
+static void shadow_check(const u8 *d, u32 len) {
+    u32 s1 = rd(d, 0x18), n = rd(d, s1), et = rd(d, s1 + 4), i, nt = 3, refs = 0;
+    KH1NatMapStats a, b;
+    if (shadow_done) return;
+    shadow_done = 1;
+    for (i = 0; i < 3; i++) { chain[i][0] = (u32)(unsigned long)chain_tag[i]; chain[i][1] = 1; } /* (CNTs: not cells) */
+    for (i = 0; i < n && nt < 8192; i++) {
+        u32 e = s1 + et + 16 * (i + 1), lo = rd(d, e), ad = rd(d, e + 4);
+        if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+        chain_tag[nt][0] = (lo & 0xFFFF) | 3u << 28;
+        chain_tag[nt][1] = (u32)(unsigned long)(d + s1 + ad);
+        chain[nt][0] = (u32)(unsigned long)chain_tag[nt];
+        chain[nt][1] = 3;
+        nt++;
+        refs++;
+    }
+    kh1_natmap_shadow(0, (const u32(*)[2])chain, nt, 7);
+    a = kh1_natmap_stats;
+    CHECK(a.chains[0] == 1 && a.cells == refs && a.built + a.refused + a.sphere + a.full == refs && a.hits == 0,
+          "shadow frame 1: %u cells, %u built, %u found (refs %u)", a.cells, a.built, a.hits, refs);
+    CHECK(a.built == refs && a.room_cells == refs, "shadow frame 1: every mesh A cell built (%u of %u)", a.built, refs);
+    kh1_natmap_shadow(0, (const u32(*)[2])chain, nt, 7);
+    b = kh1_natmap_stats;
+    CHECK(b.hits - a.hits == refs && b.built == a.built, "shadow frame 2: every cell found (%u)", b.hits - a.hits);
+    CHECK(b.indices - a.indices == a.indices && b.draws - a.draws == a.draws && a.draws == a.room_m,
+          "shadow: the same draws and indices each frame (%u / %u draws, room materials %u)", a.draws,
+          b.draws - a.draws, a.room_m);
+    CHECK(a.indices == a.room_i, "shadow: every index of the room gathered once a frame (%u / %u)", a.indices, a.room_i);
+    kh1_natmap_shadow(0, (const u32(*)[2])chain, nt, 8); /* natgrid's generation moved: the room again */
+    CHECK(kh1_natmap_stats.resets == b.resets + 1 && kh1_natmap_stats.built == b.built + refs, "shadow: a reset builds again");
+    printf("natmap_test: shadow on %u cells: %u native draws a frame (materials), %u indices, room %u vertices\n", refs,
+           a.draws, a.indices, a.room_v);
+    /* M3b step 1: natmap 2 with a 16 MiB arena: every mesh A cell's batches laid out at the arena's top, each block as
+     * kh1_natvb0_learn lays it out and its stub as it writes it */
+    {
+        static const f32 one[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+        u32 c, nstub = 0, bad = 0, out = 0, mirror = 0, cells = 0;
+        u32 top = 16u << 20, res;
+        kh1_natvb_bytes = top;
+        kh1_natvb_mem = (u8 *)malloc(top);
+        kh1_natvb_ixm = (u8 *)malloc(top);
+        kh1_natmap = 2;
+        res = kh1_natmap_reserve(top);
+        CHECK(res == (kh1_natmap_reserve_mb << 20), "reserve %u", res);
+        {
+            static u8 hd[8192];
+            KH1NatMapTail tl;
+            u32 hn = 0, j;
+            int drew = kh1_natmap_draw((const u32(*)[2])chain, nt, 9, hd, 0, cb_direct, cb_p1, &tl);
+            for (j = 3; j < nt; j++) hn += hd[j];
+            CHECK(drew && hn == refs, "draw path: %d, %u of %u cells drawn", drew, hn, refs);
+            CHECK(md_stubs == kh1_natmap_gpu.stubs && cb_path1 == md_stubs && !md_bad_seq,
+                  "draw path: %u stubs handed over (%u laid out), PATH1 %u", md_stubs, kh1_natmap_gpu.stubs, cb_path1);
+            CHECK(cb_directs == kh1_natmap_stats.groups && cb_directs >= 1, "draw path: %u DIRECTs for %u groups", cb_directs,
+                  kh1_natmap_stats.groups);
+            CHECK(tl.last_native && tl.direct == cb_last_direct && tl.tw == md_last_tw && tl.cl == 3 && tl.wl == 1,
+                  "draw path: the tail (last native %d, its DIRECT last %d, tw %d, STCYCL %u,%u)", tl.last_native,
+                  tl.direct == cb_last_direct, tl.tw == md_last_tw, tl.cl, tl.wl);
+            printf("natmap_test: draw path: %u cells, %u stubs in %u payloads, %u DIRECT groups\n", hn, md_stubs, md_calls,
+                   cb_directs);
+        }
+        CHECK(kh1_natmap_gpu.gpu_bytes >= res - 32 && kh1_natmap_gpu.gpu_full == 0, "gpu room: %u of %u bytes, %u refusals",
+              kh1_natmap_gpu.gpu_used, kh1_natmap_gpu.gpu_bytes, kh1_natmap_gpu.gpu_full);
+        for (c = 3; c < nt; c++) {
+            const u32 *t = (const u32 *)(unsigned long)chain[c][0];
+            const u32(*sb)[4];
+            u32 ns, b;
+            int r = kh1_natmap_cell((const u32 *)(unsigned long)t[1], t[0] & 0xFFFF, 0, &cell);
+            sb = kh1_natmap_cell_stubs((const u32 *)(unsigned long)t[1], t[0] & 0xFFFF, 0, &ns);
+            if (r != KH1_NATMAP_OK || !sb) { bad++; continue; }
+            cells++;
+            CHECK(ns == cell.nb, "cell %u: %u stubs for %u batches", c, ns, cell.nb);
+            for (b = 0; b < cell.nb && b < ns; b++, nstub++) {
+                const u32(*q)[4] = sb + 2 * b;
+                const KH1GpuVert *gv = (const KH1GpuVert *)(unsigned long)q[1][0];
+                const u16 *gx = (const u16 *)(unsigned long)q[1][1];
+                u32 nc = bat[b].nt[0] * 3, nd = bat[b].nt[1] * 3, j;
+                if ((const u8 *)gv < kh1_natvb_mem + top - res || (const u8 *)(gx + nc + nd) > kh1_natvb_mem + top) out++;
+                bad += q[0][0] != bat[b].tag[0] || q[0][1] != bat[b].tag[1] || q[0][2] != bat[b].nv || q[0][3] != KH1_NAT_VB ||
+                       q[1][2] != (nc | nd << 12) || (((const u8 *)gv - kh1_natvb_mem) & 31) || (const u8 *)gx != (const u8 *)(gv + bat[b].nv);
+                for (j = 0; j < bat[b].nv; j++) {
+                    KH1GpuVert e;
+                    kh1_natmap_vert(&vert[bat[b].v0 + j], one, &e);
+                    e.f = 0;
+                    e.pad[1] = 0;
+                    bad += memcmp(&e, &gv[j], sizeof e) != 0;
+                }
+                for (j = 0; j < nc; j++) bad += gx[j] != idx[bat[b].t0[0] + j];
+                for (j = 0; j < nd; j++) bad += gx[nc + j] != idx[bat[b].t0[1] + j];
+                mirror += memcmp(kh1_natvb_ixm + ((const u8 *)gx - kh1_natvb_mem), gx, (nc + nd) * 2) != 0;
+            }
+        }
+        CHECK(!bad && !out && !mirror && cells == refs, "gpu room: %u cells, %u stubs, %u differ, %u outside the reserve, "
+              "%u mirror differences", cells, nstub, bad, out, mirror);
+        CHECK(nstub == kh1_natmap_gpu.stubs, "gpu room: %u stubs checked of %u", nstub, kh1_natmap_gpu.stubs);
+        printf("natmap_test: gpu room: %u cells, %u stubs, %u KiB of the %u KiB reserve\n", cells, nstub,
+               kh1_natmap_gpu.gpu_used >> 10, kh1_natmap_gpu.gpu_bytes >> 10);
+        { /* M4 (natmap=3): the file's mesh B cells as one P3 chain, a REF at a time: every cell but a sphere-map one drawn
+           * here, its stubs handed over in the chain's order, a DIRECT where the texture state changes */
+            static u32 bt_tag[8192][4];
+            u32 nb3 = 0, j, done = 0, walked = 0, dirs0 = cb_directs, order_bad = 0, want = 0, sph = 0;
+            KH1NatMapStats s0;
+            { /* (0.0.128's Vita run: the shadow mode had built the P3 cells first, without their GPU part, and M4 left
+               * every one to natgrid: the same order here, the shadow first) */
+                static u32 sh_tag[8192][2], sh_ch[8192][2];
+                u32 ns = 3;
+                for (j = 0; j < n && ns < 8192; j++) {
+                    u32 e = s1 + et + 16 * (j + 1), lo = rd(d, e + 8), ad = rd(d, e + 12);
+                    if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+                    sh_tag[ns][0] = (lo & 0xFFFF) | 3u << 28;
+                    sh_tag[ns][1] = (u32)(unsigned long)(d + s1 + ad);
+                    sh_ch[ns][0] = (u32)(unsigned long)sh_tag[ns];
+                    sh_ch[ns][1] = 3;
+                    ns++;
+                }
+                kh1_natmap = 1;
+                kh1_natmap_shadow(2, (const u32(*)[2])sh_ch, ns, 9);
+            }
+            s0 = kh1_natmap_stats;
+            kh1_natmap = 3;
+            for (j = 0; j < n && nb3 < 8192; j++) {
+                u32 e = s1 + et + 16 * (j + 1), lo = rd(d, e + 8), ad = rd(d, e + 12), cl, wl, nb, nd;
+                const u32 *data = (const u32 *)(void *)(d + s1 + ad);
+                if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+                bt_tag[nb3][0] = lo;
+                if (kh1_natmap23_cell(data, lo & 0xFFFF, 2, 9, nb3 == 0, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd)) {
+                    const u32(*sb)[4];
+                    u32 ns, b;
+                    done++;
+                    sb = kh1_natmap_cell_stubs(data, lo & 0xFFFF, 2, &ns);
+                    for (b = 0; b < ns && want < (1u << 16); b++) m23_want[want++] = sb + 2 * b;
+                } else {
+                    walked++;
+                    if (kh1_natmap_cell(data, lo & 0xFFFF, 1, &cell) == KH1_NATMAP_OK && cell.sphere) sph++;
+                }
+                nb3++;
+            }
+            kh1_natmap23_flush();
+            CHECK(done + walked == nb3 && walked == sph, "M4: %u of %u P3 cells drawn, %u left (%u sphere map)", done, nb3,
+                  walked, sph);
+            CHECK(m23_nseen == want, "M4: %u stubs handed over, %u wanted", m23_nseen, want);
+            for (j = 0; j < m23_nseen && j < want; j++) order_bad += m23_seen[j] != m23_want[j];
+            CHECK(!order_bad, "M4: %u stubs out of the chain's order", order_bad);
+            CHECK(kh1_natmap_stats.n23[1] - s0.n23[1] == done && (!done || cb_directs - dirs0 >= 1), "M4: counters (%u cells, %u DIRECTs)",
+                  kh1_natmap_stats.n23[1] - s0.n23[1], cb_directs - dirs0);
+            printf("natmap_test: M4: %u P3 cells, %u drawn from the room (%u stubs in %u payloads, %u DIRECTs), %u left to "
+                   "natgrid (sphere map)\n", nb3, done, m23_nseen, m23_calls, cb_directs - dirs0, walked);
+            { /* the per-batch bounds: with planes that take only narrow boxes, a cell is drawn when its box or else every
+               * batch's is narrow enough (computed here from the reader's vertices) */
+                u32 want_d = 0, want_b = 0, got_d, got_b;
+                KH1NatMapStats sb1;
+                m23_wmax = 600.0f;
+                sb1 = kh1_natmap_stats;
+                for (j = 0; j < n; j++) {
+                    u32 e = s1 + et + 16 * (j + 1), lo = rd(d, e + 8), ad = rd(d, e + 12), cl, wl, nb, nd, b, v;
+                    const u32 *data = (const u32 *)(void *)(d + s1 + ad);
+                    f32 cw0 = 1e30f, cw1 = -1e30f;
+                    int all = 1;
+                    if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+                    if (kh1_natmap_cell(data, lo & 0xFFFF, 1, &cell) != KH1_NATMAP_OK || cell.sphere) continue;
+                    for (b = 0; b < cell.nb; b++) {
+                        f32 b0 = 1e30f, b1 = -1e30f;
+                        for (v = 0; v < bat[b].nv; v++) {
+                            union { u32 u; f32 f; } x;
+                            x.u = vert[bat[b].v0 + v].x;
+                            if (x.f < b0) b0 = x.f;
+                            if (x.f > b1) b1 = x.f;
+                        }
+                        if (b0 < cw0) cw0 = b0;
+                        if (b1 > cw1) cw1 = b1;
+                        if (b1 - b0 > m23_wmax) all = 0;
+                    }
+                    if (cw1 - cw0 <= m23_wmax) want_d++;
+                    else if (all) want_d++, want_b++;
+                    (void)kh1_natmap23_cell(data, lo & 0xFFFF, 2, 9, 0, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd);
+                }
+                kh1_natmap23_flush();
+                got_d = kh1_natmap_stats.n23[1] - sb1.n23[1];
+                got_b = kh1_natmap_stats.bybatch23 - sb1.bybatch23;
+                CHECK(got_d == want_d && got_b == want_b, "M4 per batch: %u drawn (%u by their batches), wanted %u (%u)", got_d,
+                      got_b, want_d, want_b);
+                printf("natmap_test: M4 per batch: planes taking boxes up to 600 wide: %u cells drawn, %u of them by their "
+                       "batches' bounds\n", got_d, got_b);
+                m23_wmax = 1e30f;
+            }
+        }
+        kh1_natmap = 0;
+    }
+}
+
+/* C2: a chain's set-up tags in 0.0.132's shape (the log's kh1-c1 lines), read in place */
+static void setup_test(void) {
+    static u32 d0[9 * 4] __attribute__((aligned(16))), d1[42 * 4] __attribute__((aligned(16)));
+    static u32 t[4][4] __attribute__((aligned(16)));
+    static u32 q[48][4];
+    u32 tags[4][2], k, ok = 1;
+    for (k = 0; k < 9 * 4; k++) d0[k] = 0x1000 + k;
+    for (k = 0; k < 42 * 4; k++) d1[k] = 0x2000 + k;
+    d0[0] = d1[0] = 0x01000101u;
+    d0[1] = 0x6C080000u;
+    d1[1] = 0x6C280008u;
+    t[0][0] = 0x30000000u | 9;
+    t[0][1] = (u32)(unsigned long)d0;
+    t[1][0] = 0x30000000u | 42;
+    t[1][1] = (u32)(unsigned long)d1;
+    t[2][0] = 0x30000000u | 2;
+    t[2][1] = (u32)(unsigned long)d1;
+    t[3][0] = 0x30000000u | 1;
+    t[3][1] = (u32)(unsigned long)d1;
+    for (k = 0; k < 4; k++) {
+        tags[k][0] = (u32)(unsigned long)t[k];
+        tags[k][1] = 3;
+    }
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q) == 1, "C2: the set-up read");
+    for (k = 0; k < 8 * 4; k++) ok &= q[k / 4][k % 4] == 0x1000 + 2 + k;
+    for (k = 0; k < 40 * 4; k++) ok &= q[8 + k / 4][k % 4] == 0x2000 + 2 + k;
+    CHECK(ok, "C2: qw 0-7 from tag 0, qw 8-47 from tag 1, past the VIF words");
+    d1[1] = 0x6C270008u;
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q) == 0, "C2: another unpack refused");
+    d1[1] = 0x6C280008u;
+    tags[1][1] = 1;
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 4, q) == 0, "C2: a CNT set-up tag refused");
+    tags[1][1] = 3;
+    CHECK(kh1_natmap_setup((const u32(*)[2])tags, 3, q) == 0, "C2: no cell refused");
+}
+
+int main(int argc, char **argv) {
+    int a;
+    synthetic();
+    setup_test();
+    for (a = 1; a < argc; a++) map_file(argv[a]);
+    if (argc > 1) {
+        u32 r, e = 0;
+        for (r = 1; r < 8; r++) e += (u32)err[r];
+        printf("natmap_test: %d map files: mesh A %llu refs, %llu batches, %llu vertices, %llu culled + %llu double "
+               "triangles, %llu TEX0; mesh B %llu refs, %llu batches, %llu vertices, %llu + %llu triangles, %llu TEX0; "
+               "%u cells refused, %llu out of the file\n", argc - 1, (unsigned long long)ref[0],
+               (unsigned long long)nbat[0], (unsigned long long)nver[0], (unsigned long long)ntri[0][0],
+               (unsigned long long)ntri[0][1], (unsigned long long)ntex[0], (unsigned long long)ref[1],
+               (unsigned long long)nbat[1], (unsigned long long)nver[1], (unsigned long long)ntri[1][0],
+               (unsigned long long)ntri[1][1], (unsigned long long)ntex[1], e, (unsigned long long)bad);
+        CHECK(e == 0 && bad == 0, "map cells refused");
+        if (argc - 1 == 180) { /* the user's disc, as amesh_survey.py counts it */
+            CHECK(ref[0] == 103700 && ref[1] == 35196, "refs");
+            CHECK(nbat[0] == 279709 && nver[0] == 6054792, "mesh A batches / vertices");
+            CHECK(nbat[1] == 48645 && nver[1] == 796033, "mesh B batches / vertices");
+            CHECK(ntri[0][0] == 2756191 && ntri[0][1] == 313301, "mesh A triangles");
+            CHECK(ntri[1][0] == 227701 && ntri[1][1] == 81258, "mesh B triangles");
+            CHECK(ntex[0] == 217532 && ntex[1] == 43219, "TEX0 writes");
+        }
+    }
+    printf("natmap_test: %u checks, %u failed\n", checks, fails);
+    printf(fails ? "natmap_test: FAIL\n" : "natmap_test: PASS\n");
+    return fails != 0;
+}
