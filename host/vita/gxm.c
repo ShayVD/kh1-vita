@@ -698,6 +698,38 @@ static Depth *depth_of(u32 d, u32 w, u32 h) {
     return z;
 }
 
+/* 2026-11-15 (sampler.h kh1_sampler_remap / kh1_sampler_tile; vitagl.c's tile textures): the host's stand-in for them, so
+ * that the pictures with mapped copies can be compared with the shader's steps.  A copy a (texture, rule) a frame, in an
+ * arena the frame's start empties (the stand-in draws the frame's calls before the next frame begins); no room: the
+ * source itself, counted */
+#define TCOPY_BYTES (48u << 20)
+static u8 *tcopy_mem;
+static u32 tcopy_used, tcopy_n;
+u32 kh1_gxm_tcopy_made, kh1_gxm_tcopy_noroom;
+static struct { const void *src; u32 ku, kv; const void *px; } tcopy[512];
+static const void *tcopy_of(const void *src, u32 psm, u32 w, u32 h, const KH1Sampler *sm) {
+    u32 ku = sm->u.tile ? (u32)sm->u.tile << 20 | (u32)sm->u.lo << 10 | sm->u.hi : 0,
+        kv = sm->v.tile ? (u32)sm->v.tile << 20 | (u32)sm->v.lo << 10 | sm->v.hi : 0, i, bytes = kh1_texfmt_stride(psm, w) * h;
+    static u16 mx[1024], my[1024];
+    for (i = 0; i < tcopy_n; i++)
+        if (tcopy[i].src == src && tcopy[i].ku == ku && tcopy[i].kv == kv) return tcopy[i].px;
+    if (!tcopy_mem) tcopy_mem = (u8 *)malloc(TCOPY_BYTES);
+    if (!tcopy_mem || tcopy_n == 512 || tcopy_used + bytes > TCOPY_BYTES || w > 1024 || h > 1024) {
+        kh1_gxm_tcopy_noroom++;
+        return src;
+    }
+    kh1_sampler_axis_map(&sm->u, w, mx);
+    kh1_sampler_axis_map(&sm->v, h, my);
+    kh1_texfmt_remap(psm, src, 0, w, h, mx, my, tcopy_mem + tcopy_used);
+    tcopy[tcopy_n].src = src;
+    tcopy[tcopy_n].ku = ku;
+    tcopy[tcopy_n].kv = kv;
+    tcopy[tcopy_n].px = tcopy_mem + tcopy_used;
+    tcopy_used += (bytes + 15) & ~15u;
+    kh1_gxm_tcopy_made++;
+    return tcopy[tcopy_n++].px;
+}
+
 /* ---- textures and palettes ---- */
 typedef struct {
     u32 lo, hi;     /* the TEX0 uploaded (texcache.h's key) */
@@ -1725,6 +1757,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         return;
     }
     finish_at(0); /* the last frame's scenes are done with the rings, the caches' GPU copies and the targets */
+    tcopy_used = tcopy_n = 0; /* (2026-11-15, regmap on the host: the frame's mapped copies) */
     shot();
     { /* 2026-11-02 (natdraw.h natvb): and with the cached runs' entries the frames before this one drew */
         static u32 vb_prev;
@@ -1964,7 +1997,8 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                     break;
                 }
                 fmt = kh1_texfmt_of(m->psm);
-                if (sceGxmTextureInitLinear(&t, m->mem, tex_format(fmt), w, h, 0) < 0) {
+                if (sceGxmTextureInitLinear(&t, sm && (sm->u.tile || sm->v.tile) ? tcopy_of(m->mem, m->psm, w, h, sm) : m->mem,
+                                            tex_format(fmt), w, h, 0) < 0) {
                     snprintf(tex_why, sizeof tex_why, "tex0 %08x%08x %u x %u psm %02x: sceGxmTextureInitLinear refused",
                              c->tex0_hi, c->tex0_lo, w, h, m->psm);
                     break;

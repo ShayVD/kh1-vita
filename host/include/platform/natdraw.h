@@ -52,17 +52,27 @@ enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
  * the vertex shader puts its z at that largest depth (shadergen.c: w x (1 - 2^-24), Z24's) */
 #define KH1_NAT_FTOP 0x100u
 #define KH1_NAT_MI_TOP 0x40u
-/* 2026-11-14 (natp23lift, vu1_draw.h z23_clip; docs/native-plan.md "Decals cut near the camera"): in such a vertex's F
- * word, the vertex belongs to a triangle nd_23_build clipped at the near plane (a fan's record: new points, so not the
- * triangle the surface under it is drawn from, and its depth no longer ties with that surface's on a float depth
- * buffer).  With KH1_NAT_LIFTOK in kh1_nat_tris0's f (pipes.c: the draw tests GEQUAL and writes no Z, vertex.h's zlift
- * rule) natdraw.c put0 sets KH1_NAT_MI_LIFT in its mi, and the vertex shader raises its z by KH1_NAT_LIFT_REL of
- * its part inside 0 .. w plus KH1_NAT_LIFT_ABS of w (shadergen.c), never past w */
+/* 2026-11-14 (natp23lift, vu1_draw.h z23_clip; docs/di-decal-lift.md): in such a vertex's F word, the vertex belongs to
+ * a triangle nd_23_build clipped at the near plane (a fan's record: new points, so not the triangle the surface under
+ * it is drawn from, and its depth no longer ties with that surface's on a float depth buffer).
+ * 2026-11-15 (docs/di-decal-lift.md "The lift as a second matrix"): with KH1_NAT_LIFTOK in kh1_nat_tris0's f (pipes.c:
+ * the draw tests GEQUAL and writes no Z, vertex.h's zlift rule) natdraw.c put0 gives such a vertex the matrix index in
+ * f's bits 16-20 instead of 0, and pipes.c puts kh1_nat_lift_mat's matrix there: the draw's own with the depth of a
+ * point a fraction kh1_nat_lift_k of its distance nearer the eye (the same x, y and w, so the same pixels).  The size
+ * is config natp23lift= (kh1_nat_lift_set): 0 off, 1 the default (2^-KH1_NAT_LIFT_DEF), 2 .. 30 2^-n, -1 the check
+ * mode (kh1_nat_lift_top: the fans at the largest depth, in front of everything, to tell a depth fault from another).
+ * Was (0.6.50, 0.6.51) mi's bit 5 and a raise in the vertex shader that stopped at w: the fan's points on the near
+ * plane are at z = w, so they were never raised, and the lift fell to nothing towards the camera */
 #define KH1_NAT_FLIFT 0x200u
-#define KH1_NAT_MI_LIFT 0x20u
 #define KH1_NAT_LIFTOK 0x200u
-#define KH1_NAT_LIFT_REL "0.00012207031"    /* 2^-13 */
-#define KH1_NAT_LIFT_ABS "0.00000023841858" /* 2^-22: four Z24 steps */
+#define KH1_NAT_LIFT_DEF 10
+extern f32 kh1_nat_lift_k;   /* the fraction (0: no lift) */
+extern int kh1_nat_lift_top; /* the check mode */
+extern u32 kh1_nat_lift_put; /* vertices put0 gave the lifted matrix or the largest depth (the GPU thread's count) */
+extern f32 kh1_nat_lift_ab[2]; /* the last matrix's A and B (depth = A + B / w), for the log */
+void kh1_nat_lift_set(int n);
+/* out: the folded matrix m (16 floats, kh1_nat_fold's) with its z row moved by kh1_nat_lift_k */
+void kh1_nat_lift_mat(const f32 *m, f32 *out);
 
 /* 2026-11-01: GPU skinning (docs/native-renderer.md "P13's two-bone vertices on the GPU", config natskin): a record
  * whose word 3 has KH1_NAT_SKIN (P13's, with natskin on) has 3 qwords a vertex: (x1, y1, z1, mi1 | mi2 << 16),

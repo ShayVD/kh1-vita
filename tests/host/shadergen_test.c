@@ -930,53 +930,6 @@ static void vertex(void) {
                 if (strstr(text, "0.99999994")) tb++;
             }
             CHECK("vertex: native with mi's bits 7 and 6: z at w x (1 - 2^-24), matrix 1, colour / fog as with bit 7", !tb);
-            { /* 2026-11-14 (natp23lift, natdraw.h KH1_NAT_MI_LIFT): mi's bit 5 (a near-plane fan's vertex of an overlay):
-               * z plus 2^-13 of its part inside 0 .. w plus 2^-22 of w, at most w (a z past w as it is), x / y / w and
-               * the matrix index as without it; with bit 6 too the largest depth raised (w); the other variants never
-               * read the bit */
-                static const f32 pz[4] = { -40.0f, 0.375f, 900.0f, 2000.0f };
-                u32 fb2 = 0, pi, top2, nin2 = 0;
-                for (i = KH1_VERT_NAT; i < KH1_VERT_SKIN; i++)
-                    for (pi = 0; pi < 4; pi++)
-                        for (top2 = 0; top2 < 2; top2++) {
-                            f32 o0[4], o1[4], want, tol;
-                            u32 k;
-                            kh1_shader_vert_cg(i, text, sizeof text);
-                            for (k = 0; k < 2; k++) {
-                                memset(&run, 0, sizeof run);
-                                set4(run.v[KH1_SV_POS], 100.5f, 300.25f, pz[pi], 0.0f);
-                                set4(run.v[KH1_SV_COL], 0.5f, 0.25f, 0.125f, 0.75f);
-                                set4(run.v[KH1_SV_TC], 0.125f, 0.625f, 1.0f, 0.0f);
-                                run.v[KH1_SV_FOG][0] = 0.5f;
-                                run.v[KH1_SV_MI][0] = (f32)(129 + (top2 ? 64 : 0) + (k ? 32 : 0)) / 255.0f;
-                                run.um = um;
-                                run.um_rows = 8;
-                                exec(text);
-                                memcpy(k ? o1 : o0, run.v[KH1_SV_OPOS], sizeof o0);
-                                if (run.bad) fb2++;
-                            }
-                            if (o0[0] != o1[0] || o0[1] != o1[1] || o0[3] != o1[3]) fb2++;
-                            want = o0[2] < 0.0f ? 0.0f : o0[2] > o0[3] ? o0[3] : o0[2];
-                            want = o0[2] + want * 0.00012207031f + o0[3] * 0.00000023841858f;
-                            if (want > (o0[2] > o0[3] ? o0[2] : o0[3])) want = o0[2] > o0[3] ? o0[2] : o0[3];
-                            if (o0[3] <= 0.0f) want = o1[2]; /* (behind the eye: clipped whatever its z; checked finite below) */
-                            tol = 1e-6f * (o0[3] < 0.0f ? -o0[3] : o0[3]) + 1e-6f;
-                            if (!(o1[2] - want >= -tol && o1[2] - want <= tol)) {
-                                if (!fb2++) printf("lift: variant %u z %g w %g raised to %g, want %g\n", i, o0[2], o0[3], o1[2], want);
-                            }
-                            if (o0[3] > 0.0f && o0[2] <= o0[3] && o1[2] > o1[3]) fb2++; /* (never raised past the GPU's plane) */
-                            /* (inside the planes: strictly in front of the unraised z, by at least four Z24 steps) */
-                            if (o0[2] >= 0.0f && o0[2] < o0[3] * 0.999f) {
-                                nin2++;
-                                if (!(o1[2] >= o0[2] + o0[3] * 2.3e-7f)) fb2++;
-                            }
-                        }
-                for (i = KH1_VERT_SKIN; i < KH1_VERT_VARIANTS; i++) {
-                    kh1_shader_vert_cg(i, text, sizeof text);
-                    if (strstr(text, KH1_NAT_LIFT_REL)) fb2++;
-                }
-                CHECK("vertex: native with mi's bit 5: z raised by 2^-13 of its part in 0 .. w and 2^-22 of w, at most w", !fb2 && nin2);
-            }
         }
         {
             KH1ShaderKey k;
