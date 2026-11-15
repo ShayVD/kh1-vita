@@ -317,6 +317,32 @@ window and the hooks are in time; the slowest frames are 172 to 709 ms, at each 
 have no disc read in their step; the first-use stalls themselves are the cost to cut (made-ahead shader programs
 would be the largest single one), and that is not small either.
 
+**Checked in Vita3K** (VPK 0.7.92, `renderer=native fps=1 wide=1 pad=ux0:data/kh1/dc_scene_en.txt goto=2,0,2
+scenelog=1 frames=9000`; vblanks after the room change to world 2 room 0; every run reaches its 9,000 frames with
+0 bad DMA sends):
+
+| run | clip 0 | clip 1 | clip 2 | clip 3 | room 2,3 |
+| --- | --- | --- | --- | --- | --- |
+| in time, `scenetime=0` | 1,534 | 2,214 | 2,802 | 4,014 | 4,262 |
+| in time, `scenetime=1` (two runs) | 1,528 / 1,532 | 2,208 / 2,212 | 2,796 / 2,800 | 4,008 / 4,012 | 4,258 / 4,262 |
+| `vbpat=2,2,2,8 vbpatfrom=4000`, `scenetime=1` | 1,540 | 2,224 | 2,812 | 4,022 | 4,746 |
+| the same, `scenetime=0` | 1,780 | 2,658 | 3,416 | 4,968 | 5,478 |
+
+- In time the fix changes nothing: one pass a step (the `scenetime=` line: 1.00 a step, the most 1), the marks
+  within the 2 to 6 vblanks two runs of one configuration differ by, and the host's own numbers (1,528 / 2,208 /
+  2,796 / 4,008).
+- With the hitch pattern the fourth clip starts 8 vblanks late with the fix on and 954 (16 s) with it off; 2,754
+  script passes in 1,750 steps.
+- The room change of the pattern runs is not a measure here. On the Vita build the pattern's vblanks are not waited
+  for (a step of 8 takes the time of one), so the count runs about three times faster than the sound's clock, and
+  the script's last wait before the room change is for the voice clip's end, which is by that clock: 724 counted
+  vblanks from clip 3 to the room change with the fix on, 510 with it off, 248 in time. The host has no clock of its
+  own for the sound, so its pattern runs do not show this. Only the console, late by itself, shows the scene's
+  length against the sound.
+- One more run (in time, `scenetime=1`) never left the boot: 7 disc reads, no title, frames counting to 9,000 with
+  no event ever started, so no script pass was made by the fix. The same package and configuration then ran twice
+  to the end. Not explained; not seen in any other run of this branch or on the host.
+
 **On the Vita: still owed.** Nothing here ran on the console. The batch, for VPK 0.7.92 through
 `tools/vita/hw_run.sh` (the owner's config plus `renderer=native wide=1`; `pad=dc_scene_en.txt goto=2,0,2
 scenelog=1 gametime=2 frames=9000`; about 4 minutes a run):
