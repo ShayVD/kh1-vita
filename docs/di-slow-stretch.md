@@ -152,7 +152,7 @@ frame 5,400 with 0 bad DMA sends, the same 63 reads of 7,682 sectors, 0 whole re
 | the read of `dh00_03.bin` (816 sectors), its frame | 357 ms of a 435 ms frame | 115 ms of 181 |
 
 - **The fix is worth 0.86 s of disc time and 0.64 s of the load** (one run each; the old runs repeat to a window).
-  The by-sector time is more than the 0.9 s estimated above: 0.48 ms a sector here, 0.17 whole (5.7 MiB/s).
+  The by-sector time is more than the 0.9 s estimated above: 0.48 ms a sector here, 0.17 whole (4 MiB/s against 11).
 - **The load is still ~1.3 s longer than its frames**: 5.8 s for 270 frames. What is left, from `loadprof`
   (whole reads; ms over frames 4,841-5,110): vblank wait 1,251, waiting for the GS worker 1,364, DMA walks 823,
   disc 489, the game's code 1,903.
