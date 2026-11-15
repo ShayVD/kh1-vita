@@ -44,6 +44,20 @@
  *                             since the last one ended (the frame is late: waiting would only lose time; session
  *                             149: and the frames after it, until they have made up up to 4 lost vblanks); 1 always
  *                             waits for the next vblank, as before
+ *       gametime=N            2026-11-14 (docs/native-plan.md "Game speed when pictures are late"): 1 (the default)
+ *                             gives the game's vblank handler every vblank that really began during a step, as the
+ *                             PS2's interrupt did: the game counts them (D_004D90F4) and scales the step by the count
+ *                             (D_002BBDFC, display.c func_001104e0), so a step that took three vblanks moves the game
+ *                             three vblanks and the game keeps its speed while pictures are lost.  It is off while a
+ *                             pad script plays (pad=, distart=1 until its end line: a script is timed in steps); 2
+ *                             keeps it on under a script too; 0 is the code before: one vblank a hook, so the game
+ *                             slows down with the picture rate (latewait's catch-up then only drops the waits).
+ *                             `frames` counts the vblanks given, and so do frames=, hold= and a pad script's lines
+ *       gametimecap=N         the most vblanks one step is given (5, the default, is where the game itself clamps the
+ *                             step: under 12 pictures/s the game slows down; the rest of a load's stall is dropped)
+ *       vbpat=A,B,...         a test pattern in place of the clock: the first hook of each step gives A vblanks, the
+ *                             next step's B, ... in turn (0: as many as the game waits for, D_002BBE0C + 1: the same
+ *                             game as gametime=0 in fewer hooks).  For Vita3K and the host (KH1_HOST_VBPAT)
  *       recq=N                session 146: 1 (the default, with gpuq=1) runs the command recorder's work (the draw
  *                             states, the primitives' GPU vertices, the batches and commands) on the GPU frame's
  *                             thread, between its frames, while the GS worker goes on (gsqueue.h's kh1_recq); 0
@@ -714,6 +728,18 @@ static int late_wait;    /* session 145: config.txt's latewait= */
 static unsigned long hold_at[8]; /* 0.0.972: config.txt's hold= */
 static unsigned hold_n, hold_i;
 #define CATCH_UP 4 /* session 149: the vblanks late frames may still make up (kh1_host_vblank) */
+/* 2026-11-14: config.txt's gametime=, gametimecap=, vbpat= (kh1_host_vblank); the watchdog's line: hooks, the vblanks
+ * given, the vblanks dropped over the cap, the most given to one hook */
+static int game_time = 1, game_time_cap = 5;
+static u8 vb_pat[16];
+static u32 vb_pat_n, vb_pat_i;
+static volatile u32 gt_hooks, gt_given, gt_dropped, gt_most;
+extern volatile s32 D_004D90F4; /* display.c: the vblanks the handler counted since the last step's end */
+extern s32 D_002BBE0C;          /* the vblanks a step waits for, less one (1 in a 30 pictures/s room) */
+extern s32 D_00495260;          /* util/thread.c: the worker thread's semaphore */
+extern volatile s32 D_00495258; /* the main loop's frame semaphore */
+int PlatSignalSema(int id);
+void kh1_null_threads_run(int sema); /* host/null/threads.c */
 static int use_recq = 1; /* session 146: config.txt's recq= */
 /* 2026-11-09 (docs/native-plan.md "Item B"): config.txt's recthread=1 (0.0.58: 0, the default) runs the recording queue on a thread
  * of its own, on core reccore= (3, the default: the fourth core's SCE_KERNEL_CPU_MASK_SYSTEM, below the sound threads'
@@ -1034,12 +1060,8 @@ static void waitprof_lines(void) {
     }
 }
 
-/* one frame: the game's vblank handler, paced by the Vita's own vblank */
-void kh1_host_vblank(void) {
-    static int in_vblank;
-    static SceUInt64 woke; /* the end of the last vblank wait */
-    if (in_vblank) return;
-    in_vblank = 1;
+/* one vblank given to the game: the frame count, the per-frame lines, the null IOP's frame and the game's handler */
+static void vblank_tick(void) {
     frames++;
     kh1_vita_game_frame = (u32)frames;
     kh1_profile_cpu_tick(0);
@@ -1056,6 +1078,54 @@ void kh1_host_vblank(void) {
     kh1_counts_sample();
     kh1_null_iop_frame();
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
+}
+
+/* 2026-11-14 (docs/native-plan.md "Game speed when pictures are late"): is the clock's count on?  Not while a pad
+ * script plays unless gametime=2: a script's lines are timed in the steps of the run that wrote it */
+static int game_time_on(void) { return game_time >= 2 || (game_time == 1 && !kh1_vita_pad_script); }
+extern int kh1_pad_step_lines; /* host/null/pad.c: a script's lines one a step after a hook of several vblanks */
+
+/* one frame: the game's vblank handler, paced by the Vita's own vblank.  2026-11-14: the handler runs once for
+ * every vblank the hook stands for.  On the PS2 it is the vblank interrupt: it counts the vblanks of a step
+ * (D_004D90F4), and the step's end (display.c func_001104e0) scales the next step by the count, so the game keeps its
+ * speed when a step is late.  Here it ran once a hook, so a late step was always one vblank of game time (two in a
+ * 30 pictures/s room, by waiting twice) and the game slowed down with the picture rate.  Between two vblanks of one
+ * hook the worker thread runs as it would have at the main thread's next wait (the disc loader's callbacks, once a
+ * vblank), so n vblanks in one hook are the game n hooks made, less the returns to the wait loop */
+void kh1_host_vblank(void) {
+    static int in_vblank;
+    static SceUInt64 woke; /* the end of the last vblank wait */
+    static int vcount;     /* the Vita's vblank the frames have used up to */
+    int n = 1, timed = !vb_pat_n && game_time_on(), i;
+    if (in_vblank) return;
+    in_vblank = 1;
+    kh1_pad_step_lines = vb_pat_n || (timed && kh1_vita_pad_script);
+    if (vb_pat_n) { /* the test pattern: a step's first hook */
+        if (D_004D90F4 == 0) {
+            n = vb_pat[vb_pat_i++ % vb_pat_n];
+            if (n == 0) n = D_002BBE0C + 1;
+        }
+    } else if (timed && woke) {
+        /* the vblanks begun since the last one given: all of them now, up to the cap (the rest of a load's stall
+         * is dropped, as before); none begun (the step was in time): the next one, waited for below */
+        int d = (short)(sceDisplayGetVcount() - vcount);
+        if (d >= 1) {
+            n = d > game_time_cap ? game_time_cap : d;
+            gt_dropped += (u32)(d - n);
+            vcount += d;
+        } else
+            vcount++;
+    }
+    if (n < 1) n = 1;
+    gt_hooks++;
+    gt_given += (u32)n;
+    if ((u32)n > gt_most) gt_most = (u32)n;
+    vblank_tick();
+    for (i = 1; i < n; i++) {
+        PlatSignalSema(D_00495260);
+        kh1_null_threads_run(D_00495258);
+        vblank_tick();
+    }
     if (gpu_on && kh1_gsq_on && kh1_walkq_on) { /* 0.0.19: the frame's op after its sends' walks, on the walker */
         u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
         kh1_walkq_wait(walk_frame_end); /* the frame before walked: the game may now reuse its buffers */
@@ -1079,11 +1149,19 @@ void kh1_host_vblank(void) {
          * them): the game's frame is one vblank of its time, so a frame that took four vblanks owes three.  Before,
          * one frame a vblank at most: in the Dive a drawn frame takes ~4 vblanks and the empty frame after it then
          * waited for the next one, ~330 ms per 2 s the game stood still (3d-zp's log) */
-        static int vcount; /* the vblank the frames have used up to */
         SceUInt64 t0 = sceKernelGetProcessTimeWide();
         int vc = sceDisplayGetVcount();
         if (woke && (u32)(t0 - woke) > us_worst) us_worst = (u32)(t0 - woke);
-        if (late_wait || !woke || vc - vcount <= 0) {
+        if (timed) {
+            /* 2026-11-14 (gametime=): the vblank this hook gave has not begun (the step was in time), or nothing is
+             * counted yet (the first hook, after the mod menu): wait for it; a late step goes on at once, and the
+             * vblanks it took are the next hook's.  latewait=1 still always waits (that vblank is counted too) */
+            if (late_wait || !woke || (short)(vc - vcount) < 0) {
+                int reset = !woke || (short)(vc - vcount) < 0;
+                sceDisplayWaitVblankStart();
+                if (reset) vcount = sceDisplayGetVcount();
+            }
+        } else if (late_wait || !woke || vc - vcount <= 0) {
             sceDisplayWaitVblankStart();
             vcount = sceDisplayGetVcount();
         } else if (vc - ++vcount > CATCH_UP) /* the rest of a long stall (a load) is not made up */
@@ -1271,6 +1349,17 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_dma_gifbulk_v-pg,kh1_gs_pppstrip,kh1_gs_pppstrip_v-ps,kh1_gs_pppkick_v-pk);
             pn=kh1_ppp_sends;pb=kh1_ppp_batches;pq=kh1_ppp_qwords;pf=kh1_ppp_fallbacks;
             ps=kh1_gs_pppstrip_v;pk=kh1_gs_pppkick_v;pg=kh1_dma_gifbulk_v;
+            { /* 2026-11-14 (kh1_host_vblank): the game's time against the clock's.  A window is 120 vblanks of the
+               * clock: the vblanks given / 120 is the game's speed, the hooks the game's steps and waits */
+                static u32 g0[3];
+                u32 h = gt_hooks - g0[0], g = gt_given - g0[1], d = gt_dropped - g0[2], m = gt_most;
+                gt_most = 0;
+                g0[0] += h; g0[1] += g; g0[2] += d;
+                vlog("kh1-vita: gametime=%d%s: %u vblanks given to the game in %u hooks (%u.%02u a hook, the most %u), %u "
+                     "over the cap of %d dropped\n", game_time,
+                     vb_pat_n ? " (vbpat: a pattern, not the clock)" : game_time == 1 && kh1_vita_pad_script ? " (off: a pad script plays)" : "",
+                     g, h, h ? g / h : 0, h ? g * 100 / h % 100 : 0, m, d, game_time_cap);
+            }
             { /* 2026-11-14 (gsqueue.c qwake) */
                 static u32 w0[6];
                 vlog("kh1-vita: qwake=%d: a waiting producer signalled %u times by the GS worker (%u ops sent none), %u "
@@ -3828,6 +3917,20 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gsq") == 0) use_gsq = atoi(v);
     else if (strcmp(line, "gpuq") == 0) use_gpuq = atoi(v);
     else if (strcmp(line, "latewait") == 0) late_wait = atoi(v);
+    else if (strcmp(line, "gametime") == 0) game_time = atoi(v); /* 2026-11-14 (kh1_host_vblank) */
+    else if (strcmp(line, "gametimecap") == 0) {
+        game_time_cap = atoi(v);
+        if (game_time_cap < 1) game_time_cap = 1;
+        if (game_time_cap > 8) game_time_cap = 8;
+    } else if (strcmp(line, "vbpat") == 0) { /* vbpat=A,B,...: a step's vblanks from a pattern, not the clock */
+        char *q = v;
+        vb_pat_n = 0;
+        while (*q && vb_pat_n < sizeof vb_pat) {
+            long k = strtol(q, &q, 10);
+            vb_pat[vb_pat_n++] = (u8)(k < 0 ? 0 : k > 8 ? 8 : k);
+            while (*q == ',' || *q == ' ') q++;
+        }
+    }
     else if (strcmp(line, "hold") == 0) { /* 0.0.972: hold=F1,F2,... */
         char *q = v;
         hold_n = 0;

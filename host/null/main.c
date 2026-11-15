@@ -1120,11 +1120,53 @@ static void fork_runs(void) {
 static int host_gsworker0(void) { return getenv("KH1_HOST_GSWORKER") && !atoi(getenv("KH1_HOST_GSWORKER")); }
 static int host_gsinline(void) { return getenv("KH1_HOST_GSWORKER") && atoi(getenv("KH1_HOST_GSWORKER")) == 2; }
 
+/* 2026-11-14 (docs/native-plan.md "Game speed when pictures are late"): KH1_HOST_VBPAT=A,B,..., the Vita's vbpat=:
+ * the first hook of each step stands for A vblanks, the next step's for B, ... in turn (0: as many as the game waits
+ * for, D_002BBE0C + 1).  The game's handler counts them (D_004D90F4) and the step's end scales the next step by the
+ * count (display.c func_001104e0), as on the PS2 when a step is late.  Each vblank is a whole frame of this runner (the
+ * digests, the pictures, the sound's ticks), and between two the worker thread runs as at the main thread's next wait.
+ * KH1_HOST_POSLOG=N: every N frames the player's position and the game's clocks, to compare two runs' speed */
+extern volatile s32 D_004D90F4;
+extern s32 D_002BBE0C;
+extern s32 D_00495260;
+extern volatile s32 D_00495258;
+extern f32 D_002BBDFC;
+extern u8 *D_002E26A0[];
+int PlatSignalSema(int id);
+void kh1_null_threads_run(int sema);
+static u8 vb_pat[16];
+static u32 vb_pat_n, vb_pat_i, vb_hooks, vb_given;
+static unsigned long poslog;
+static void vblank_one(void);
 void kh1_host_vblank(void) {
     static int in_vblank;
+    int n = 1, i;
     if (in_vblank) return;
     in_vblank = 1;
+    if (vb_pat_n && D_004D90F4 == 0) {
+        n = vb_pat[vb_pat_i++ % vb_pat_n];
+        if (n == 0) n = D_002BBE0C + 1;
+    }
+    vb_hooks++;
+    vb_given += (u32)n;
+    vblank_one();
+    for (i = 1; i < n; i++) {
+        PlatSignalSema(D_00495260);
+        kh1_null_threads_run(D_00495258);
+        vblank_one();
+    }
+    in_vblank = 0;
+}
+
+static void vblank_one(void) {
     frames++;
+    if (poslog && frames % poslog == 0) {
+        const f32 *q = D_002E26A0[0] ? (const f32 *)(D_002E26A0[0] + 0x10) : 0;
+        extern volatile s32 D_002BBDF0;
+        extern volatile u32 D_002BBDF8;
+        printf("kh1-host: poslog %lu: step x%.2f, clocks %d %u, player %s %.1f %.1f %.1f\n", frames, D_002BBDFC, D_002BBDF0,
+               D_002BBDF8, q ? "at" : "none", q ? q[0] : 0.0f, q ? q[1] : 0.0f, q ? q[2] : 0.0f);
+    }
     if (fork_frame && frames == fork_frame) fork_runs();
     if (shot_from && frames == shot_from && shot_setup()) exit(2);
     dump_frame();
@@ -1167,8 +1209,8 @@ void kh1_host_vblank(void) {
     kh1_null_iop_frame();
     kh1_snd_frame();
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
-    in_vblank = 0;
     if (frames >= max_frames) {
+        if (vb_pat_n) printf("kh1-host: KH1_HOST_VBPAT: %u vblanks given to the game in %u hooks\n", vb_given, vb_hooks);
         kh1_gsq_sync();
         kh1_recq_drain(); /* session 142: the last frame's GPU work done (item B: its recording first, so this thread is
                            * never a second waiter beside the recording thread) */
@@ -1271,6 +1313,16 @@ int main(int argc, char **argv) {
     const char *iso = getenv("KH1_HOST_ISO");
     const char *nf = getenv("KH1_HOST_FRAMES");
     if (getenv("KH1_HOST_SHOT_FROM")) shot_from = strtoul(getenv("KH1_HOST_SHOT_FROM"), 0, 0);
+    if (getenv("KH1_HOST_POSLOG")) poslog = strtoul(getenv("KH1_HOST_POSLOG"), 0, 0);
+    if (getenv("KH1_HOST_VBPAT")) {
+        char *q = getenv("KH1_HOST_VBPAT");
+        while (*q && vb_pat_n < sizeof vb_pat) {
+            long k = strtol(q, &q, 10);
+            vb_pat[vb_pat_n++] = (unsigned char)(k < 0 ? 0 : k > 8 ? 8 : k);
+            while (*q == ',' || *q == ' ') q++;
+        }
+        { extern int kh1_pad_step_lines; kh1_pad_step_lines = 1; }
+    }
     if (getenv("KH1_HOST_FORK")) { /* N:PAD[,PAD...] */
         char *c;
         fork_frame = strtoul(getenv("KH1_HOST_FORK"), &c, 0);
