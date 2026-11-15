@@ -764,6 +764,41 @@ static int ovl_state = -1; /* KH1_HOST_OVL=stub:N (also read off x86, where the 
 static unsigned long ovl_calls;
 
 unsigned long kh1_host_frame(void) { return frames; }
+/* 2026-11-15 (docs/black-after-scenes.md): KH1_HOST_NANTRACE=FRAME, in a build made with KH1_FNPROF=1 (every game
+ * function compiled with -finstrument-functions; a regular build never calls these hooks).  From that frame on,
+ * each function's exit looks at the player's actor (D_002E26A0[0], its first 0x600 bytes as floats) and prints
+ * every word that has become a NaN since the last look, with the function that just returned and its call site
+ * (addr2line / nm on out/armlinux/kh1-arm), the first 48.  The PS2's FPU has no NaN (x / 0 is the largest float,
+ * 0 x that is 0): a NaN in the port is an operation the game relied on the PS2 for. */
+#define NOI __attribute__((no_instrument_function))
+extern u8 *D_002E26A0[];
+static unsigned long nan_from;
+static int nan_left = 48;
+static u8 nan_seen[0x180];
+static u8 *nan_actor;
+static NOI void nan_exit(void *fn, void *site) {
+    const u32 *w;
+    u32 k;
+    if (!nan_from || frames < nan_from || nan_left <= 0) return;
+    w = (const u32 *)D_002E26A0[0];
+    if (!w) return;
+    if ((u8 *)w != nan_actor) {
+        nan_actor = (u8 *)w;
+        memset(nan_seen, 0, sizeof nan_seen);
+        for (k = 0; k < 0x180; k++) nan_seen[k] = (w[k] & 0x7F800000u) == 0x7F800000u && (w[k] & 0x7FFFFFu);
+        return;
+    }
+    for (k = 0; k < 0x180; k++) {
+        u8 n = (w[k] & 0x7F800000u) == 0x7F800000u && (w[k] & 0x7FFFFFu);
+        if (n && !nan_seen[k] && nan_left > 0) {
+            nan_left--;
+            printf("kh1-host: nantrace frame %lu: the player's word +0x%x is %08x at the exit of %p (called from %p)\n",
+                   frames, k * 4, w[k], fn, site);
+            fflush(stdout);
+        }
+        nan_seen[k] = n;
+    }
+}
 /* wm-native (2026-11-11): a KH1_DRAFTCOV=1 build compiles the overlays' near-miss drafts with -finstrument-functions
  * (tools/host/ovlnative.py); each one's first call prints "kh1-host: draft ADDR first call at frame N", and every
  * 3,000 frames the calls so far, which tools/host/draftcov.py log maps to names (gdb cannot run under qemu-user) */
@@ -774,6 +809,7 @@ void __cyg_profile_func_exit(void *fn, void *site) __attribute__((no_instrument_
 void __cyg_profile_func_enter(void *fn, void *site) {
     int i;
     (void)site;
+    if (nan_from) return; /* KH1_HOST_NANTRACE: every game function is instrumented, not the drafts alone */
     for (i = 0; i < draft_n; i++)
         if (draft_seen[i].fn == fn) {
             draft_seen[i].calls++;
@@ -785,7 +821,7 @@ void __cyg_profile_func_enter(void *fn, void *site) {
     }
     printf("kh1-host: draft %p first call at frame %lu\n", fn, frames);
 }
-void __cyg_profile_func_exit(void *fn, void *site) { (void)fn, (void)site; }
+void __cyg_profile_func_exit(void *fn, void *site) { nan_exit(fn, site); }
 static void draft_counts(void) {
     int i;
     for (i = 0; i < draft_n; i++)
@@ -1166,6 +1202,23 @@ static void vblank_one(void) {
         extern volatile u32 D_002BBDF8;
         printf("kh1-host: poslog %lu: step x%.2f, clocks %d %u, player %s %.1f %.1f %.1f\n", frames, D_002BBDFC, D_002BBDF0,
                D_002BBDF8, q ? "at" : "none", q ? q[0] : 0.0f, q ? q[1] : 0.0f, q ? q[2] : 0.0f);
+        { /* 2026-11-15 (docs/black-after-scenes.md): the view's eye, target, field of view and roll, and the event bits */
+            extern f32 D_002E2780[4], D_002E2790[4], D_002E27A0, D_002E27A4;
+            extern s32 D_0037A378;
+            printf("kh1-host: poslog %lu: eye %.1f %.1f %.1f target %.1f %.1f %.1f fov %.2f roll %.3f event bits %x\n", frames,
+                   D_002E2780[0], D_002E2780[1], D_002E2780[2], D_002E2790[0], D_002E2790[1], D_002E2790[2], D_002E27A0,
+                   D_002E27A4, (unsigned)D_0037A378);
+        }
+        if (D_002E26A0[0] && nan_from) { /* KH1_HOST_NANTRACE: the player's words that are NaNs now */
+            const u32 *w = (const u32 *)D_002E26A0[0];
+            u32 k, n = 0;
+            for (k = 0; k < 0x180; k++)
+                if ((w[k] & 0x7F800000u) == 0x7F800000u && (w[k] & 0x7FFFFFu)) {
+                    if (!n++) printf("kh1-host: poslog %lu: the player's NaN words:", frames);
+                    if (n <= 40) printf(" +0x%x", k * 4);
+                }
+            if (n) printf(" (%u)\n", n);
+        }
     }
     if (fork_frame && frames == fork_frame) fork_runs();
     if (shot_from && frames == shot_from && shot_setup()) exit(2);
@@ -1288,6 +1341,13 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
     fprintf(stderr, "kh1-host: pc %p, sp %p, address %p\n", (void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_EIP],
             (void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_ESP], si->si_addr);
 #endif
+#if defined(__arm__) && defined(__linux__)
+    /* 2026-11-15: the same on the ARM Linux runner (qemu-user has no gdb; addr2line -e out/armlinux/kh1-arm PC).
+     * The kernel's ucontext, read as words (this build's ucontext.h is the kit's own): flags, link, the stack's
+     * three, then the sigcontext: three words, r0-r10, fp, ip, sp, lr, pc */
+    fprintf(stderr, "kh1-host: pc %p, lr %p, sp %p, address %p\n", (void *)((const u32 *)uc)[23],
+            (void *)((const u32 *)uc)[22], (void *)((const u32 *)uc)[21], si->si_addr);
+#endif
     /* executing the memory map: a call into loaded code, an overlay entry such as D_00F20000
      * (docs/vita-port-plan.md 5.2: the overlays need a native build) */
     if ((sig == SIGSEGV || sig == SIGILL) && a < KH1_MEM_END - KH1_MEM_BASE) {
@@ -1314,6 +1374,7 @@ int main(int argc, char **argv) {
     const char *nf = getenv("KH1_HOST_FRAMES");
     if (getenv("KH1_HOST_SHOT_FROM")) shot_from = strtoul(getenv("KH1_HOST_SHOT_FROM"), 0, 0);
     if (getenv("KH1_HOST_POSLOG")) poslog = strtoul(getenv("KH1_HOST_POSLOG"), 0, 0);
+    if (getenv("KH1_HOST_NANTRACE")) nan_from = strtoul(getenv("KH1_HOST_NANTRACE"), 0, 0);
     if (getenv("KH1_HOST_VBPAT")) {
         char *q = getenv("KH1_HOST_VBPAT");
         while (*q && vb_pat_n < sizeof vb_pat) {
