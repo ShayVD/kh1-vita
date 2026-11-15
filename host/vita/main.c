@@ -578,7 +578,9 @@
  *                             null server (silence)
  *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
- *                             threads on the fourth core (shared with the system), back to 0-2 if it is refused
+ *                             threads on the fourth core (shared with the system).  Refused (no CapUnlocker): with
+ *                             no sndcore= line the tick thread and the mixer go to core 1, the GS worker's (0.7.10);
+ *                             with sndcore=3 written out, back to any of cores 0-2.  sndcore=-1 is the off switch
  *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
@@ -969,7 +971,8 @@ extern int kh1_vita_unidedup; /* vitagl.c, 0.0.22 */
 /* config.txt's shaderlog=1: timing of the shader cache and compiles (gxm.c and vitagl.c read it) */
 int kh1_vita_shaderlog;
 int kh1_vita_dmaasync = 0, kh1_vita_dmacore = 3; /* 0.0.20: 0 by default (the 0.0.19 log below) */
-static int snd_core_set;
+extern int kh1_vita_snd_core_set; /* audio.c: config.txt had a sndcore= line */
+#define snd_core_set kh1_vita_snd_core_set
 static u32 walk_frame_end;
 
 static volatile int awake_paused; /* awake= (below): the mod menu open, the console may sleep there */

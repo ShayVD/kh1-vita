@@ -42,8 +42,14 @@ int kh1_vita_snd = 1;       /* config.txt's snd= (0: the null server, no sound) 
 /* config.txt's sndcore= (-1: any of cores 0-2; 0, 1 or 2 pins the tick thread and the mixer; 3, the default since
  * 0.0.13: all three sound threads on the fourth core, SCE_KERNEL_CPU_MASK_SYSTEM, which apps share with the system).
  * The 0.0.12 logs: the sound took ~700-800 ms of CPU every 2 s above the game's priority on cores 0-2, all three of
- * them the frame's limit by turns.  When the system refuses the mask the threads go back to cores 0-2 */
-int kh1_vita_snd_core = 3; /* 0.0.16: 3 again: with the CapUnlocker kernel plugin the system grants it (the 0.0.15 logs); without it the threads fall back to cores 0-2 */
+ * them the frame's limit by turns.  When the system refuses the mask (no CapUnlocker kernel plugin): with no
+ * sndcore= line the tick thread and the mixer are pinned to core 1, the GS worker's, which has room (0.7.10; the
+ * 0.6.0 Vita runs, docs/sndcore-default.md: +0.7 pictures/s in the First District, +1.0 in the busier view, against
+ * floating over cores 0-2); with an explicit sndcore=3 they float over cores 0-2 as before, and sndcore=-1 asks for
+ * that outright (the off switch) */
+int kh1_vita_snd_core = 3;
+int kh1_vita_snd_core_set; /* main.c: config.txt had a sndcore= line */
+extern int kh1_vita_dmaasync, kh1_vita_dmacore; /* main.c: the DMA walker's thread and its core */
 static int snd_on_core3;
 /* 2026-10-31: config.txt's sndprio=, the tick thread's and the mixer's priority against the game's threads
  * (0x10000100): negative above them, positive below.  -4, the default since Shay's Vita run of the Dive with
@@ -154,9 +160,17 @@ static void start_output(void) {
     /* the game's threads run at 0x10000100: the tick thread and the mixer below them, the output above */
     t = sceKernelCreateThread("kh1_snd_iop", tick_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);
     if (t < 0 && mix_mask == SCE_KERNEL_CPU_MASK_SYSTEM) { /* the fourth core refused: cores 0-2 as before */
-        vlog("kh1-vita: sound: core 3 refused (0x%08x), the sound on cores 0-2\n", t);
-        kh1_vita_snd_core = -1;
-        mix_mask = SCE_KERNEL_CPU_MASK_USER_ALL;
+        /* 0.7.10: the default lands on core 1 (never the DMA walker's); an explicit sndcore=3 floats as before */
+        if (!kh1_vita_snd_core_set && !(kh1_vita_dmaasync && kh1_vita_dmacore == 1)) {
+            vlog("kh1-vita: sound: core 3 refused (0x%08x), the sound on core 1 (the default; sndcore=-1 for any of "
+                 "cores 0-2)\n", t);
+            kh1_vita_snd_core = 1;
+            mix_mask = SCE_KERNEL_CPU_MASK_USER_1;
+        } else {
+            vlog("kh1-vita: sound: core 3 refused (0x%08x), the sound on cores 0-2\n", t);
+            kh1_vita_snd_core = -1;
+            mix_mask = SCE_KERNEL_CPU_MASK_USER_ALL;
+        }
         t = sceKernelCreateThread("kh1_snd_iop", tick_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);
     }
     snd_on_core3 = mix_mask == SCE_KERNEL_CPU_MASK_SYSTEM;
