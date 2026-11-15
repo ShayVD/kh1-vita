@@ -2,6 +2,11 @@
 #define KH1_PROFILE_GATE_H
 #include <stdio.h>
 #include <string.h>
+/* Independent high bits avoid fixed-phase selection from low LCG bits. All
+ * production divisors are powers of two no larger than 1024. */
+static int kh1_profile_flow_selected(unsigned value, unsigned divisor) {
+    return ((value >> 16) & (divisor - 1)) == 0;
+}
 /* Exact launch-specific token. A stale request from another process/launch
  * must not start sampling before the user reaches the scene. */
 static int kh1_profile_request_matches(const char *line,unsigned pid,unsigned long long nonce) {

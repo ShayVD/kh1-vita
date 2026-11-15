@@ -1,5 +1,11 @@
 # MAC-producing model projections and path coverage — 0.0.78
 
+Hardware follow-up: [the user-guided heavy-view capture](destiny-islands-heavy-view-0.0.78.md)
+confirms approximately 379,000 NEON projections without scalar fallback in
+30 seconds, but approximately 10.29 FPS remains. Coverage is established;
+a substantial FPS improvement is not demonstrated. Command recording and
+submission are the next investigation target.
+
 The [0.0.77 hardware measurement](destiny-islands-heavy-view-0.0.77.md)
 reported 6,862 b3870 calls but zero executions of its nine migrated matrix
 sites. This follow-up first records internal path coverage, then extends
@@ -130,5 +136,5 @@ under Linux. VPK CRC, required files, SELF magic, title/version and SHA-256
 checks pass. Matching symbols are archived in `build/symbols/0.0.78/kh1.elf`;
 the ELF contains the translated builder, MAC counters and coverage formatter.
 No profiler modules are bundled. Build metadata is in
-`build/reports/0.0.78.json`; hardware installation and measurement remain
-user guided and pending.
+`build/reports/0.0.78.json`; the subsequent user-guided hardware result is
+linked above.

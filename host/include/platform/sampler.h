@@ -44,6 +44,8 @@ typedef struct {
     u8 past;   /* REGION_CLAMP's MAX was past the texture (clamped to n - 1) */
     u16 lo, hi; /* REGION_CLAMP: MIN, MAX (MAX at most n - 1); REGION_REPEAT: mask, fix */
     u16 n;     /* texels on this axis (TW / TH) */
+    u8 tile;   /* 2026-11-12 (kh1_sampler_tile): REGION_REPEAT of a 2^k tile at 0 drawn as a GPU repeat of a texture
+                * whose texel x is the source's x & lo (the backend's tile texture), the shader's taps left out */
 } KH1SamplerAxis;
 
 typedef struct {
@@ -55,6 +57,12 @@ typedef struct {
 
 /* the sampler for a 1 << tw by 1 << th texture drawn with CLAMP (lo, hi words) and TEX1 (lo, hi) */
 void kh1_sampler_of(u32 clamp_lo, u32 clamp_hi, u32 tex1_lo, u32 tex1_hi, u32 tw, u32 th, KH1Sampler *s);
+/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md, Vita config regtile=): when set, a draw whose REGION_REPEAT
+ * axes are each a tile at the origin (fix 0, mask 2^k - 1 with 8 <= 2^k < the texture's side; the other axis any
+ * mode without a shader step) gets tile = 1 on those axes, addr REPEAT and no shader step: the backend binds a texture
+ * of the same size whose texel (x, y) is the source's (x & mask u, y & mask v).  0 (the host's default: gxm.c has no
+ * tile texture) keeps the shader's taps */
+extern int kh1_sampler_tile;
 
 /* a texel (x, y) of the texture, RGBA8 */
 typedef u32 (*KH1SamplerFetch)(u32 x, u32 y, void *ctx);

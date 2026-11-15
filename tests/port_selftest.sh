@@ -8,6 +8,8 @@ cd "$W"
 
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/profile_gate_test.c" -o "$W/profile_gate_test"
 "$W/profile_gate_test"
+gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/present_trace_test.c" -o "$W/present_trace_test"
+"$W/present_trace_test"
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/vu0r_params_test.c" -o "$W/vu0r_params_test"
 "$W/vu0r_params_test"
 
@@ -107,7 +109,7 @@ tail -n 1 "$W/ps2mc.log"
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
 if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/dmawalk_test" \
-     "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
+     "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
   tail -n 1 "$W/dmawalk.log"
   # 0.0.76: indexed layouts must match circular lookup and retain >128 live layouts safely.
@@ -118,6 +120,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -msse2 -mfpmath=sse -std=gnu89 -O2 -fno-tree-vectorize -ffp-contract=off -Wall -Wextra -Werror \
       -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_test"
   "$W/vu0r_mat_test"
+  gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O2 -ffp-contract=off -fno-strict-aliasing \
+      -ffunction-sections -fdata-sections -Wl,--gc-sections -DKH1_HOST -Wall -Wextra -Werror \
+      -I"$ROOT/include" -I"$ROOT/host/include" "$ROOT/tests/host/primprep_test.c" \
+      "$ROOT/host/port/primasm.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/depth.c" \
+      "$ROOT/host/port/batch.c" "$ROOT/host/port/target.c" -o "$W/primprep_test"
+  "$W/primprep_test"
   # PPP snapshots must own reused buffers and preserve the old decoder's vertices/state.
   gcc -m32 -malign-double -std=gnu89 -O1 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       "$ROOT/tests/host/ppp_batch_test.c" "$ROOT/host/port/ppp_batch.c" -o "$W/ppp_batch_test"
@@ -130,7 +138,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/tests/host/ppp_ref_test.c" "$ROOT/host/port/ppp.c" "$ROOT/host/port/ppp_batch.c" -pthread -o "$W/ppp_ref_test"
   "$W/ppp_ref_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
-      "$ROOT/tests/host/ppp_render_test.c" "$ROOT/host/port/ppp_batch.c" "$ROOT/host/null/dmawalk.c" \
+      "$ROOT/tests/host/ppp_render_test.c" "$ROOT/host/port/ppp_batch.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" \
       "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" \
       "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -pthread -o "$W/ppp_render_test"
   "$W/ppp_render_test"
@@ -189,6 +197,10 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/natgrid_test" "$ROOT/tests/host/natgrid_test.c"
   "$W/natgrid_test" > "$W/natgrid.log" || { cat "$W/natgrid.log"; exit 1; }
   tail -n 2 "$W/natgrid.log" | head -n 1
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/natgridplan_test" "$ROOT/tests/host/natgridplan_test.c"
+  "$W/natgridplan_test" > "$W/natgridplan.log" || { cat "$W/natgridplan.log"; exit 1; }
+  tail -n 1 "$W/natgridplan.log"
   # 0.0.45: P2 / P3's map-form cache (natvb3, vu1_draw.h nd_23, natdraw.c) against the CPU's fog and scroll
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p23vb_test" "$ROOT/tests/host/vu1p23vb_test.c" -lm
@@ -216,7 +228,14 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
         "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_arm"
     qemu-arm "$W/vu0r_mat_arm"
-    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -ffp-contract=off -fno-strict-aliasing \
+        -ffunction-sections -fdata-sections -Wl,--gc-sections -mcpu=cortex-a9 -mfpu=neon \
+        -mfloat-abi=hard -static -DKH1_HOST -Wall -Wextra -Werror -I"$ROOT/include" -I"$ROOT/host/include" \
+        "$ROOT/tests/host/primprep_test.c" "$ROOT/host/port/primasm.c" "$ROOT/host/port/vertex.c" \
+        "$ROOT/host/port/depth.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/target.c" -o "$W/primprep_arm"
+    qemu-arm "$W/primprep_arm"
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off \
+        -ffunction-sections -fdata-sections -Wl,--gc-sections -mcpu=cortex-a9 -mfpu=neon \
         -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/vu1neon_test" "$ROOT/tests/host/vu1neon_test.c" -lm
     qemu-arm "$W/vu1neon_test" 300000 > "$W/vu1neon.log" || { cat "$W/vu1neon.log"; exit 1; }
     tail -n 1 "$W/vu1neon.log"
@@ -285,7 +304,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # 2026-11-11 (vu0-native): the hand-written func_001b8198 / func_001b3870 (host/port/vu0r_native.c) against both
   # forms of their translation on random calls, bit for bit (memory, PlatVu0, channel-2 writes); the translation of
   # the seven builders is made here (never committed)
-  python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/vu0r_tr.c" > /dev/null
+  python3 -I "$ROOT/tools/host/vu0r_translate.py" "$W/vu0r_tr.c" --root "$ROOT/decomp" > /dev/null
   VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
   VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
@@ -352,7 +371,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   fi
   # the GS register file it feeds (host/null/gsregs.c, session 79)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsregs_test" \
-      "$ROOT/tests/host/gsregs_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
+      "$ROOT/tests/host/gsregs_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
   "$W/gsregs_test" > "$W/gsregs.log" || { grep -v '^kh1-host:' "$W/gsregs.log"; exit 1; }
   tail -n 1 "$W/gsregs.log"
   # the GS worker's queue and the recording queue on the GPU frame's thread (host/null/gsqueue.c, session 146)
@@ -369,7 +388,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 2 "$W/gsqueue_w.log" | head -n 1
   # the GS memory it feeds (host/null/gsmem.c, session 80)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsmem_test" \
-      "$ROOT/tests/host/gsmem_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
+      "$ROOT/tests/host/gsmem_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
   "$W/gsmem_test" > "$W/gsmem.log" || { grep -v '^kh1-host:' "$W/gsmem.log"; exit 1; }
   tail -n 1 "$W/gsmem.log"
   # its fast paths against the model with them off (host/null/gsmem.c, session 135)
@@ -403,6 +422,29 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/texfmt.c"
   "$W/texfmt_test" > "$W/texfmt.log" || { cat "$W/texfmt.log"; exit 1; }
   tail -n 1 "$W/texfmt.log"
+  # 2026-11-13 (docs/native-map-renderer.md M1): the map cell reader on a made-up stream (the 180 map files'
+  # totals: natmap_test with the user's extracted maps as arguments, never committed)
+  gcc -m32 -malign-double -std=gnu89 -O2 -Wall -Wextra -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natmap_test" \
+      "$ROOT/tests/host/natmap_test.c" "$ROOT/host/port/natmap.c"
+  "$W/natmap_test" > "$W/natmap.log" || { cat "$W/natmap.log"; exit 1; }
+  tail -n 1 "$W/natmap.log"
+  # M2: the room's geometry against nd_0 / nd_23 + put0 / put3 + kh1_nat_tris0 (with the user's maps as arguments; built
+  # and run empty here)
+  gcc -m32 -malign-double -std=gnu89 -O2 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natmap_room_test" \
+      "$ROOT/tests/host/natmap_room_test.c" -lm
+  "$W/natmap_room_test" > "$W/natmap_room.log" || { cat "$W/natmap_room.log"; exit 1; }
+  tail -n 1 "$W/natmap_room.log"
+  # 2026-11-13 (docs/native-objects-renderer.md O2): the model part reader, run empty here (the user's extracted
+  # models: natobj_test build/natobj-models/*.mdls)
+  gcc -m32 -malign-double -std=gnu89 -O2 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/natobj_test" \
+      "$ROOT/tests/host/natobj_test.c" -lm
+  "$W/natobj_test" > "$W/natobj.log" || { cat "$W/natobj.log"; exit 1; }
+  tail -n 1 "$W/natobj.log"
+  # 2026-11-12 (vitagl.c texswz): the swizzled layout against vitaGL's own swizzle loop
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/texswz_test" \
+      "$ROOT/tests/host/texswz_test.c" "$ROOT/host/port/texfmt.c"
+  "$W/texswz_test" > "$W/texswz.log" || { cat "$W/texswz.log"; exit 1; }
+  tail -n 1 "$W/texswz.log"
   # the texture function and the sampler state a port's shader runs (renderer-spec 4.13 "Session 120")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/texfunc_test" \
       "$ROOT/tests/host/texfunc_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/texfmt.c" \
@@ -488,6 +530,17 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
   "$W/cmdbuf_test" > "$W/cmdbuf.log" || { grep -v '^kh1-host:' "$W/cmdbuf.log"; exit 1; }
   tail -n 1 "$W/cmdbuf.log"
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcdiag_test.c" -o "$W/jcdiag_test"
+  "$W/jcdiag_test" 4096
+  "$W/jcdiag_test" 8192
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcsplit_test.c" -o "$W/jcsplit_test"
+  "$W/jcsplit_test" 4096
+  "$W/jcsplit_test" 8192
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcplan_test.c" -o "$W/jcplan_test"
+  "$W/jcplan_test"
   # 0.0.96 (cmdbuf.c primbulk): the GS path's ops of many primitives, recorded one at a time and in bulk: the same frames
   for b in 0 1; do
     gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_PRIMBULK_DEFAULT=$b -I"$ROOT/include" -I"$ROOT/host/include" \
@@ -519,33 +572,33 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/shadergen.log"
   # the host "present" (host/null/present.c, KH1_HOST_SHOT, session 94)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/present_test" \
-      "$ROOT/tests/host/present_test.c" "$ROOT/host/null/present.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/tests/host/present_test.c" "$ROOT/host/null/present.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" \
       "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c"
   "$W/present_test" "$W" > "$W/present.log" || { grep -v '^kh1-host:' "$W/present.log"; exit 1; }
   tail -n 1 "$W/present.log"
   # the image loads and stores (host/null/gsimage.c, session 101): 5.1an's shapes under a wide view
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsimage_test" \
-      "$ROOT/tests/host/gsimage_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/tests/host/gsimage_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c"
   "$W/gsimage_test" > "$W/gsimage.log" || { cat "$W/gsimage.log"; exit 1; }
   tail -n 1 "$W/gsimage.log"
   # the lens flare's visibility count on that store (kelnscls.nostrict.c func_00192958, session 103)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/src" \
       -o "$W/flare_test" "$ROOT/tests/host/flare_test.c" "$ROOT/src/ppp/kelnscls.nostrict.c" \
-      "$ROOT/host/port/libvu0.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/host/port/libvu0.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lm
   "$W/flare_test" > "$W/flare.log" || { cat "$W/flare.log"; exit 1; }
   tail -n 1 "$W/flare.log"
   # the depth stores answered without the sync (gsimage.c zstore_fast, config zstore=), the worker running
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/zstore_test" \
-      "$ROOT/tests/host/zstore_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/tests/host/zstore_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
   "$W/zstore_test" > "$W/zstore.log" || { cat "$W/zstore.log"; exit 1; }
   tail -n 1 "$W/zstore.log"
   # 2026-11-14: the kept loads' whole compare backed off (gsimage.c ldback, config ldback=)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldback_test" \
-      "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
   "$W/ldback_test" > "$W/ldback.log" || { cat "$W/ldback.log"; exit 1; }
   tail -n 1 "$W/ldback.log"
@@ -554,7 +607,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -ffunction-sections -fdata-sections -DKH1_HOST \
       -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/src" -Wl,--gc-sections -o "$W/storeread_test" "$ROOT/tests/host/storeread_test.c" \
       "$ROOT/src/menu/menubg.c" "$ROOT/src/screen/capture.c" "$ROOT/src/gfx/sceneeff.c" "$ROOT/src/screen/screen.c" \
-      "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+      "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
       "$ROOT/host/port/canvas.c" -lm
   "$W/storeread_test" > "$W/storeread.log" || { cat "$W/storeread.log"; exit 1; }
   tail -n 1 "$W/storeread.log"
