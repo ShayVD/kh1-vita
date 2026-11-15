@@ -6014,7 +6014,8 @@ off. On the Vita (0.6.83, two runs each): the pause menu 25.0 -> 43.2 pictures/s
 
 ### The First District: the wait at the frame's start, the map's region windows (2026-11-15, `feat/first-district-gpu`, VPK 0.7.33, config.txt `framewait=`, `regmap=`)
 
-The whole section is in `docs/first-district-gpu.md`.
+The whole section is in `docs/first-district-gpu.md`. On the Vita (0.7.33, one run a setting): First District 25.8 ->
+28.2 pictures/s with `framewait=0`, the wait at the frame's start 278 -> 0 ms; the game thread is the limit there now.
 
 ### What is already native and needs no track
 

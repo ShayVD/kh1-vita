@@ -211,7 +211,7 @@ at 4,800 / 5,300 / 5,790 / 6,300; build/ff/v3k/ in the worktree):
   with both off. The copies' default room is 8 MiB for that reason (VPK 0.7.33, the same sources otherwise; one
   Vita3K run of it with the defaults).
 
-## The estimate, and its basis (not measured: the Vita runs are owed)
+## The estimate made before the Vita runs, and its basis
 
 - `framewait=0`: the period falls from 38.9 ms to the larger of R + S (32.9 ms) and the GPU's picture (about 30 ms:
   the 29 ms from the 3D scene's hand-over plus the first shadow pair), if nothing else binds. The GS worker then
@@ -228,28 +228,54 @@ at 4,800 / 5,300 / 5,790 / 6,300; build/ff/v3k/ in the worktree):
   the frame's start (the GPU's 29 ms shorter); with `framewait=0` as headroom. CPU: a copy costs about what a
   texture store does, once a window a room.
 
-## Vita runs owed
+## On the Vita (2026-11-15, VPK 0.7.33, four runs)
 
-None was run (the console is shared; the runs are queued with the coordinating session). `build/ff/vita_batch.sh`
-in the worktree, VPK 0.7.33, through `tools/vita/hw_run.sh`; `build/ff/ffstat.py RUNDIR...` tabulates a stretch's
-pictures/s, recording, submit, the waits and the new lines.
+`build/ff/vita_batch.sh` through `tools/vita/hw_run.sh`, 21:36-22:05, logs in `build/hw/0.7.33-tt-*` of the main
+checkout; the owner's config plus `renderer=native fps=1 wide=1 skipscenes=0`, `tt_vita.txt frames=7000`. One run a
+setting (earlier runs of one setting repeat to 0.1-0.2 pictures/s). Means of the watchdog's 2 s windows inside a
+stretch (`build/ff/ffstat.py`); ms are a window's.
 
-1. The short batch (4 runs, ~28 min): Traverse Town (`tt_vita.txt frames=7000 renderer=native fps=1 wide=1
-   skipscenes=0`) with the defaults, `framewait=1`, `regmap=0`, and both off (main's behaviour in this build). Read
-   in the First District (frames 4,450-5,700): pictures/s; the `gpu waits` line (expected with the defaults: a few
-   ms a window against ~315); the `framewait` line (frames with the frame before still drawing, waits before a
-   palette fill: expected none or few); the `regmap` line (no room: 0); `uploads into targets the GPU wrote` (expected
-   up from 52 a window); the GS worker's wait for the GPU thread and the game's for the worker.
-2. A fifth, `gputime=1` with the defaults: the GPU's ms by target kind in the First District, never measured there.
-3. The long batch (`SHORT=0`, 12 runs, ~85 min) adds: each setting a second time; `shot=5000,1,1` with the defaults
-   and with `regmap=0` (the display and the 3D target as PPMs, compared with `build/ff/ppmcmp.py`: expected
-   differences of a step or two of 255 at filtered texels of the clamp windows' draws, none elsewhere beyond the
-   animated models); `gputime=1` with both off and with `hoist=0` (what one more split of the 3D scene costs the
-   GPU, the basis for "Left" below); Destiny Islands (`distart=1 frames=12000`) with the defaults and both off.
-4. By eye, since no host check can show a race: a few minutes of play in Traverse Town and on Destiny Islands with
-   the defaults, a room change, the pause menu opened and closed, a fight: a texture, a palette or a model's
-   vertices from the wrong frame would show as a flash of wrong colours or a torn model for one picture.
-   `framewait=1` is the switch if anything does.
+First District (frames 4,450-5,700):
+
+| setting | pictures/s | wait at the frame's start | recording / submit | GS worker waits for the GPU thread | game waits for the worker | run clocks game / worker / GPU thread |
+| --- | --- | --- | --- | --- | --- | --- |
+| both off (`framewait=1 regmap=0`: main's behaviour) | 25.8 | 278 | 835 / 1,168 | 1,020 | 162 | 1,674 / 909 / 1,530 |
+| `regmap` alone (`framewait=1`) | 26.5 | 265 | 853 / 1,150 | 967 | 102 | 1,713 / 931 / 1,546 |
+| `framewait=0` alone (`regmap=0`) | **28.5** | **0** | 938 / 1,038 | 524 | 18 | 1,852 / 991 / 1,695 |
+| the defaults (both) | **28.2** | **0** | 940 / 1,000 | 379 | 17 | 1,855 / 975 / 1,679 |
+
+The other stretches, pictures/s (both off / `regmap` alone / `framewait=0` alone / the defaults): the save's room
+29.6 in all four (the cap); the pause menu 44.1 / 43.3 / 43.6 / 43.9 (no wait there since `bgkeep`: noise); the
+busier view 18.7 / 18.8 / 19.1 / 19.2.
+
+- **`framewait=0`: the First District from 25.8 to 28.2-28.5 pictures/s, the wait at the frame's start from 278 ms a
+  window to 0.** 40-44 of a window's 56-57 frames were submitted with the frame before still drawing; no wait was
+  made before a palette fill or a texture store in any stretch. The uploads into targets the GPU copies itself rose
+  from 52 to 66-77 a window (13,400 to 19,400-25,000 blocks), the CPU's from 259 to 300 ms, as expected. The busier
+  view gains 0.4 (its 36-47 ms of waiting gone).
+- **What limits the First District now is the game thread**: its run clock is 1,852-1,855 ms of each 2,000 (1,674
+  before), and it waits 17-18 ms a window for the GS worker (162 before). The GPU thread runs 1,679-1,695 ms. The
+  estimate above said 29-30 and named this limit; the game thread's 32.3 ms a picture became 32.9 at the higher rate.
+- **`regmap`: +0.7 pictures/s while the GPU thread waited for the GPU (26.5 against 25.8, the wait 265 against 278),
+  nothing once it does not** (28.2 against 28.5: one run each, 0.3 the other way, at the edge of the runs' spread).
+  With the wait gone the GPU is not the limit, so cheaper fragments do not show; the submit's own work reads 38 ms a
+  window lower with it (1,000 against 1,038). It binds 2,146 clamp windows and 3,306 tiles a window from 63 copies
+  (4.0 MiB of 8), 0 binds without room; vitaGL's free CDRAM reads 8.5 MiB with it and 11.0 without. It stays on by
+  default as GPU headroom that shows no picture-rate gain in the default configuration: a judgement, as `fragcut`'s
+  was. 0 skipped draws in all four runs.
+- The console afterwards: `--restore` run, the owner's `config.txt` byte-identical to before (147 bytes, sha1
+  9d708274...); the app on the card is 0.7.33 (`hw_run` uploaded the whole app: the card held 0.7.0).
+
+## Vita runs still owed
+
+1. The pictures: `shot=5000,1,1` with the defaults and with `regmap=0` (compared with `build/ff/ppmcmp.py`), and
+   play by eye with the defaults (Traverse Town, Destiny Islands, a room change, the pause menu, a fight): no host
+   check can show a race of `framewait=0`; a texture, palette or model from the wrong frame would show as one wrong
+   picture. `framewait=1` is the switch if anything does. **Not done: nobody has looked at the screen yet.**
+2. A second run of each setting, and Destiny Islands (`distart=1 frames=12000`) with the defaults and both off.
+3. `gputime=1` with the defaults, with both off and with `hoist=0`: the GPU's ms by target kind, and what one split
+   of the 3D scene costs (the basis for "Left").
+   `SHORT=0 build/ff/vita_batch.sh` runs all of these (12 runs, ~85 min).
 
 ## Left
 
@@ -265,6 +291,7 @@ pictures/s, recording, submit, the waits and the new lines.
   hidden.
 - **`regmap` for PSMT8H textures** (7 of the 46 windows of frame 4,768, under 11,000 pixels): left out because a
   render target can be sampled that way.
-- The GPU thread's own work is the next limit once the wait is gone: R + S is 32.9 ms a picture. The uploads into
+- With the wait gone the First District's limit is the game thread (1,855 ms of 2,000, the DMA walks in it), with the
+  GPU thread 9 % behind it: R + S is 34.4 ms a picture at 28.2 pictures/s. The uploads into
   targets (252 ms a window, 4.9 ms a picture) are the upload-stamps session's; the candidates of "The GPU thread's
   recording in Traverse Town" stand.
