@@ -108,7 +108,7 @@ KH1_HOST_NATP0NEAR=0`:
 | route | frames hashed | hash lines | differing |
 | --- | --- | --- | --- |
 | Traverse Town (`tt_vita.txt`, `GOTO=3,0,0`, 7,000 frames) | every 251st from 3,011 to 6,776 (16) | 32 | **0** |
-| Destiny Islands (`shop_en.txt`, `GOTO=1,3,10`, 4,600 frames) | every 201st from 2,601 (10) | 20 | **0** |
+| Destiny Islands (`shop_en.txt`, `GOTO=1,3,10`, 4,600 frames) | every 201st from 2,612 to 4,421 (10) | 20 | **0** |
 
 The 32 and 20 hashes are all distinct from one another (the pictures move). In the same runs the GS digests differ
 in 0 places, and the on runs handed on 1,190 (Traverse Town) and 826 (Destiny Islands) chains from a list.
