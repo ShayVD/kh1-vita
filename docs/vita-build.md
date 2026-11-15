@@ -1369,6 +1369,33 @@ fast afterwards. A game faster than the display is paced as before (it is never 
 fall to near 0 in the Dive and the vblank calls a second rise by about as much (~24 to ~27-28 in the 24-a-second
 stretches, a guess from the wait alone).
 
+### The game's own count of late vblanks (2026-11-14, `gametime=`)
+
+The paragraph above is the port's catch-up: it drops the waits after a late step, and each step is still one vblank
+of game time (two in a 30 pictures/s room). So when the step itself is the slow part the game runs slow: 74 % of its
+speed in Traverse Town's First District at 22 pictures/s, 53 % in its busier view at 16 (docs/native-plan.md "Game
+speed when pictures are late" has the table). The game has the PS2's answer built in: its vblank handler counts the
+vblanks of a step and the step's end scales the next step by the count (src/screen/display.c func_001104e0,
+`D_002BBDFC`, up to 5). The port ran the handler once a hook, so the count never rose.
+
+Now the hook gives the handler every vblank that began on the Vita's display during the step.
+
+| config.txt | |
+| --- | --- |
+| `gametime=1` (the default) | the vblanks of each step counted: the game keeps its speed down to 12 pictures/s and only pictures are lost. **Off while a pad script plays** (`pad=`, `distart=1` until its end line), so scripted measurement runs are the same as before |
+| `gametime=2` | on under a pad script too (the script then moves on one line a step after a late step, so a short press is still read; a scripted route will not walk the same path) |
+| `gametime=0` | the code before: one vblank a hook and `latewait`'s catch-up |
+| `gametimecap=N` | the most vblanks one step is given (5: the game's own clamp; 1-8). Lower bounds the size of a step at the cost of speed under 60 / N pictures/s |
+| `vbpat=A,B,...` | a test pattern in place of the clock, for Vita3K and the host (`KH1_HOST_VBPAT`): the first hook of each step gives A vblanks, the next step's B, ...; 0 is what the game waits for |
+
+`latewait=1` (the mod menu's Frame catch-up off) still waits for a vblank after every hook; with `gametime=1` that
+vblank is counted too, so it costs pictures but not speed. `frames=`, `hold=`, a pad script's line numbers and the
+log's `frame N` count vblanks given to the game (the same number as before with the count off).
+
+The watchdog prints, each 2 s window: `kh1-vita: gametime=1: 120 vblanks given to the game in 53 hooks (2.26 a hook,
+the most 3), 0 over the cap of 5 dropped`. A window is 120 vblanks of the display, so the first number / 120 is the
+game's speed; under a pad script the line says `(off: a pad script plays)`.
+
 ### The VU1 FMACs: exact zeros and inlining (session 149)
 
 With the game thread the limit, the VU1 programs are its biggest cost: in 3d-zp's log P13 ~975 ms per 2 s (the

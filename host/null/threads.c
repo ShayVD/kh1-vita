@@ -119,6 +119,15 @@ static void run_threads(void) {
     } while (again && main_wait >= 0);
 }
 
+/* 2026-11-14 (kh1_host_vblank, a hook that stands for several vblanks): the ready threads run as at the main
+ * thread's wait on sema, between two vblanks of one hook */
+void kh1_null_threads_run(int sema) {
+    if (cur != 0) return;
+    main_wait = sema;
+    run_threads();
+    main_wait = -1;
+}
+
 int PlatWaitSema(int id) {
     if (id <= 0 || id >= NULL_SEMAS || !sem[id].used)
         return -1;
