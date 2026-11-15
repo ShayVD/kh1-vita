@@ -1131,8 +1131,12 @@ static void z23_lerp(Z23V *o, const Z23V *a, const Z23V *b, f32 t) {
  *     as before (kh1_vu1_nd23_eyeback).
  * With it on, z23_clip also clips natp23clip's triangles (all their vertices in front of the eye) this way, so both are
  * the program's arithmetic.  0: both as before (Sutherland-Hodgman in plain float, the colours unrounded; behind the eye
- * the program's) */
-int kh1_vu1_nd23_eye = 1;
+ * the program's).
+ * 2026-11-15 (docs/di-decal-lift.md "On the Vita: 0.7.50"): 0 is the default again.  On the Vita the fans this makes
+ * of Destiny Islands' ground layers (the moss, the wet sand) are drawn with a smeared texture where they run under the
+ * camera, whatever their depth (the same pixels with the fans in front of everything, natp23lift=-1); the program's
+ * own polygons through the GS path are whole, and cost 0.8 pictures a second on one stretch of the beach */
+int kh1_vu1_nd23_eye = 0;
 u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2]; /* by program: batches drawn with a vertex
                                                                            behind the eye, those vertices, batches with
                                                                            one handed back */

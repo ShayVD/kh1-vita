@@ -115,3 +115,30 @@ ledge, the bridge, four stops along the water's edge; 20 display pictures a run,
 batches on the GS path again), whose cost on the Vita is not measured here. Next, each needing a Vita turn: the lift's
 size as a config value and a run at 2^-10 and 2^-8; if the beach wedge stays at any size, it is not the depth tie,
 and the fan's own attributes (colour, fog, texture coordinates at the new points) are the next suspect.
+
+## The lift as a second matrix (2026-11-15, `feat/di-decal-fix`, VPK 0.7.50)
+
+**Why the lift of 0.6.50 failed on the larger triangles.** The vertex shader raised a marked vertex's z by 2^-13 of
+z plus 2^-22 of w, "never past w". A fan's new points lie on the near plane, and the near plane is z = w in the GPU's
+clip space: those vertices had no room and were not raised at all. The GPU interpolates the raise over the fan
+like any other value in clip space, so inside a fan it ran from the full amount at the triangle's own far vertices
+down to nothing at the near plane. With the depth A + B / w, a point of the fan whose far vertices weigh b in it
+got the raise k b z_far / w, where the plan was k z / w: for a fan that reaches 1,000 units out, seen 20 units from
+the camera, about a fiftieth of it. So the lift worked where the fans were small (the ledge at picture 3,007), left a
+cut where one was larger (4,657) and did nothing for the beach's long triangles along the water, whose visible part
+is all near the camera. The host stand-in could not show this: its float interpolation only breaks the tie on the
+ledge, by a few float steps, which even the faded raise covered.
+
+**The change** (natdraw.h `KH1_NAT_FLIFT`, natdraw.c `kh1_nat_lift_mat` / `put0`, pipes.c `r_native_op_in`):
+- A fan vertex of an overlay no longer carries a bit for the shader. It reads a second matrix, which pipes.c puts
+  after the op's own: the same x, y and w rows (the same bits, so the same pixels), and the z row plus k times its
+  part across the w row. In clip space that adds k B to z at every vertex, the near plane's included, so the depth
+  rises by k B / w everywhere on the fan: the depth of a point a fraction k of its distance nearer the eye. The GPU
+  clips what this pushes past z = w, the strip of the fan within k of the near plane's distance.
+- The matrix is sent only with a draw that lists such a vertex (`kh1_nat_lift_put`), so other P2 / P3 draws keep
+  their one matrix.
+- The native vertex shaders are 0.6.0's again (mi's bit 5 and its eleven instructions are gone).
+- `natp23lift=` is now the size: 0 off (0.6.0's depth), 1 the default, n = 2 .. 30 the fraction 2^-n. `natp23lift=-1`
+  is a check mode: the fans of overlays at the largest depth, in front of everything. A fault that stays with it is
+  not a lost depth test (host: `KH1_HOST_NATP23LIFT`, the same values).
+- The log's `natp23lift=` line adds the fraction, the vertices raised and the last matrix's A and B.

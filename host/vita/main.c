@@ -222,10 +222,12 @@
  *       natp23far=0           2026-11-12: a P2 / P3 batch with a vertex past the far plane back on the program (the
  *                             0.2.0 beach: ~880 ms a 2 s window); 1 (the default) draws it natively, each such vertex
  *                             whose Z the program makes negative at the GS's largest Z (vu1_draw.h kh1_vu1_nd23_far)
- *       natp23eye=0           2026-11-13: a P2 / P3 batch with a vertex behind the eye back on the program, and the
- *                             near plane's clip in plain float (as 0.4.21); 1 (the default) clips such triangles here
- *                             as the program's clipper does (CLIPW's |w|, its t and rounding; vu1_draw.h
- *                             kh1_vu1_nd23_eye), the beach's every z-plane hand-back
+ *       natp23eye=1           2026-11-13: a P2 / P3 batch with a vertex behind the eye drawn natively, its triangles
+ *                             across the near plane clipped here as the program's clipper does (CLIPW's |w|, its t
+ *                             and rounding; vu1_draw.h kh1_vu1_nd23_eye), the beach's every z-plane hand-back.
+ *                             2026-11-15: 0 is the default again (such a batch back on the program, the near plane's
+ *                             clip in plain float, as 0.4.21): on the Vita those triangles of Destiny Islands'
+ *                             ground layers are drawn with a smeared texture near the camera (docs/di-decal-lift.md)
  *       natp23lift=0          2026-11-14: the triangles P2 / P3's near-plane clip makes drawn at their own depth, as
  *                             0.6.0 (a decal's then lose the depth tie with the ground on the Vita: cut in bands near
  *                             the camera); 1 (the default) draws them nearer the eye when the draw is an overlay
