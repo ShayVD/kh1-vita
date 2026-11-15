@@ -172,6 +172,31 @@ u32 kh1_nat_tris_skin_at(const u32 *data, u32 nrec, u32 nmat, u32 add, u32 rgba,
     return n;
 }
 
+/* 2026-11-15 (natdraw.h KH1_NAT_FLIFT, docs/di-decal-lift.md): the near-plane fans of an overlay drawn a fraction k of
+ * their distance nearer the eye.  The folded matrix gives clip z = A w + B along any ray (depth z / w = A + B / w, the
+ * GS's Z scaled: larger is nearer), A the z row's part along the w row.  A point at w (1 - k) on the same ray has the
+ * depth A + B / (w (1 - k)), to first order (z + k (z - A w)) / w: the z row plus k times its part across the w row,
+ * with x, y and w as they are.  The raise is k B, the same at every vertex, so a fan is raised evenly from its points
+ * on the near plane (which the GPU then clips at z = w: the part within k of the plane's distance) to its far ones */
+f32 kh1_nat_lift_k = 1.0f / (f32)(1u << KH1_NAT_LIFT_DEF);
+int kh1_nat_lift_top;
+u32 kh1_nat_lift_put;
+f32 kh1_nat_lift_ab[2];
+void kh1_nat_lift_set(int n) {
+    kh1_nat_lift_top = n < 0;
+    kh1_nat_lift_k = n <= 0 ? 0.0f : 1.0f / (f32)(1u << (n == 1 ? KH1_NAT_LIFT_DEF : n > 30 ? 30 : n));
+}
+void kh1_nat_lift_mat(const f32 *m, f32 *out) {
+    f32 ww = (m[12] * m[12] + m[13] * m[13]) + m[14] * m[14], a;
+    u32 k;
+    for (k = 0; k < 16; k++) out[k] = m[k];
+    if (!(ww > 0.0f)) return; /* no perspective: nothing to move along */
+    a = ((m[8] * m[12] + m[9] * m[13]) + m[10] * m[14]) / ww;
+    kh1_nat_lift_ab[0] = a;
+    kh1_nat_lift_ab[1] = m[11] - a * m[15];
+    for (k = 0; k < 4; k++) out[8 + k] = m[8 + k] + kh1_nat_lift_k * (m[8 + k] - a * m[12 + k]);
+}
+
 /* P0's vertex: (x, y, z, flags), (s, t, 1, rgba); with f KH1_NAT_FOGV (P2 / P3) (s, t, F, rgba) */
 static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     u32 top = 0;
@@ -182,7 +207,10 @@ static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     o->t = nf(v[5]);
     if (f & KH1_NAT_FOGV) {
         o->q = 1.0f;
-        if (f & KH1_NAT_LIFTOK && v[6] & KH1_NAT_FLIFT) top = KH1_NAT_MI_LIFT; /* 2026-11-14 (natp23lift) */
+        if (f & KH1_NAT_LIFTOK && v[6] & KH1_NAT_FLIFT) { /* 2026-11-15 (natp23lift): the lifted matrix, or the top */
+            top = kh1_nat_lift_top ? KH1_NAT_MI_TOP : f >> 16 & 31;
+            kh1_nat_lift_put++;
+        }
         f = v[6];
         top |= f & KH1_NAT_FTOP ? KH1_NAT_MI_TOP : 0;
     } else

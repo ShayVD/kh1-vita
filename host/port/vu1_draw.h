@@ -1131,8 +1131,12 @@ static void z23_lerp(Z23V *o, const Z23V *a, const Z23V *b, f32 t) {
  *     as before (kh1_vu1_nd23_eyeback).
  * With it on, z23_clip also clips natp23clip's triangles (all their vertices in front of the eye) this way, so both are
  * the program's arithmetic.  0: both as before (Sutherland-Hodgman in plain float, the colours unrounded; behind the eye
- * the program's) */
-int kh1_vu1_nd23_eye = 1;
+ * the program's).
+ * 2026-11-15 (docs/di-decal-lift.md "On the Vita: 0.7.50"): 0 is the default again.  On the Vita the fans this makes
+ * of Destiny Islands' ground layers (the moss, the wet sand) are drawn with a smeared texture where they run under the
+ * camera, whatever their depth (the same pixels with the fans in front of everything, natp23lift=-1); the program's
+ * own polygons through the GS path are whole, and cost 0.8 pictures a second on one stretch of the beach */
+int kh1_vu1_nd23_eye = 0;
 u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2]; /* by program: batches drawn with a vertex
                                                                            behind the eye, those vertices, batches with
                                                                            one handed back */
@@ -1142,8 +1146,9 @@ u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2]; /* by p
  * depth of two different triangles of one plane to values a few float steps apart, and on the Vita's float depth buffer
  * (DF32M) the fan's GEQUAL then fails in bands (Destiny Islands on 0.5.0 / 0.6.0: the moss and the wet sand cut where
  * the ground runs under the camera, the batches natp23eye draws since 0.5.0; before it they were the program's, the GS
- * path's, which zlift raises).  So each fan vertex carries KH1_NAT_FLIFT in its F word and the vertex shader raises it
- * when the draw is an overlay (natdraw.h).  0: no mark, as 0.6.0 */
+ * path's, which zlift raises).  So each fan vertex carries KH1_NAT_FLIFT in its F word and is drawn nearer the eye
+ * when the draw is an overlay (natdraw.h: 2026-11-15 through a second matrix, the size kh1_nat_lift_k).  0: no mark, as
+ * 0.6.0 */
 int kh1_vu1_nd23_lift = 1;
 u32 kh1_vu1_nd23_lifted[2]; /* by program: fan triangles marked */
 /* CLIPW's -z flag for a clip-space point (vu1.c clipw: z < -|w|, on the values the VU holds) */

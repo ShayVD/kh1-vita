@@ -519,24 +519,39 @@ static u32 eye_test(void) {
             }
             for (j = 0; j < nv; j++) /* 2026-11-14 (natp23lift): the strip's own vertices never carry the mark */
                 if (rec[4 + j * 8 + 6] & KH1_NAT_FLIFT && bad++ < 12) printf("eye %u: strip vertex %u marked\n", it, j);
-            { /* the listed vertices' mi (natdraw.c put0): a fan's 0xA0 (0xE0 at the largest Z) when the draw is an overlay
-               * (KH1_NAT_LIFTOK), else as without the mark; the strip's never.  A fan's are the records after the first */
-                static KH1GpuVert lv[2][2][800];
-                u32 lost, pass, ok, t[2], nl = 0, nf = 0;
+            { /* the listed vertices' mi (natdraw.c put0; 2026-11-15: the lifted matrix's index, not a bit): a fan's
+               * 0x80 + the index in the flag's bits 16-20 (here 5) when the draw is an overlay (KH1_NAT_LIFTOK), else
+               * as without the mark (matrix 0); the strip's never; kh1_nat_lift_put counts them.  With the check mode
+               * (kh1_nat_lift_top) a fan's vertex has mi's bit 6 instead, matrix 0.  A fan's are the records after
+               * the first */
+                static KH1GpuVert lv[3][2][800];
+                u32 lost, pass, ok, t[3], nl = 0, nf = 0, put0n = kh1_nat_lift_put, ntop = 0;
                 for (pass = 0; pass < 2; pass++) {
-                    for (ok = 0; ok < 2; ok++)
-                        t[ok] = kh1_nat_tris0(cap[2], cap[0][1], cap[1][0] | (ok ? KH1_NAT_LIFTOK : 0), !pass, lv[ok][pass],
-                                              800, &lost);
-                    if (t[0] != t[1] && bad++ < 12) printf("eye %u: the overlay flag changes the list's length\n", it);
-                    for (i = 0; i < t[0] && i < t[1]; i++) {
-                        KH1GpuVert a2 = lv[0][pass][i], b2 = lv[1][pass][i];
-                        nl += (b2.pad[0] & KH1_NAT_MI_LIFT) != 0;
-                        if (a2.pad[0] & KH1_NAT_MI_LIFT && bad++ < 12) printf("eye %u: mi's lift bit without the flag\n", it);
-                        b2.pad[0] &= ~KH1_NAT_MI_LIFT;
-                        if (memcmp(&a2, &b2, sizeof a2) && bad++ < 12) printf("eye %u: the flag changes more than mi's bit\n", it);
+                    for (ok = 0; ok < 3; ok++) {
+                        kh1_nat_lift_top = ok == 2;
+                        t[ok] = kh1_nat_tris0(cap[2], cap[0][1], cap[1][0] | (ok ? KH1_NAT_LIFTOK | 5u << 16 : 0), !pass,
+                                              lv[ok][pass], 800, &lost);
+                    }
+                    kh1_nat_lift_top = 0;
+                    if ((t[0] != t[1] || t[0] != t[2]) && bad++ < 12) printf("eye %u: the overlay flag changes the list's length\n", it);
+                    for (i = 0; i < t[0] && i < t[1] && i < t[2]; i++) {
+                        KH1GpuVert a2 = lv[0][pass][i], b2 = lv[1][pass][i], c2 = lv[2][pass][i];
+                        if (a2.pad[0] & 0x3F && bad++ < 12) printf("eye %u: a matrix index without the flag\n", it);
+                        if ((b2.pad[0] & 0x3F) == 5) {
+                            nl++;
+                            if (!(c2.pad[0] & KH1_NAT_MI_TOP) && bad++ < 12) printf("eye %u: the check mode leaves a fan's vertex\n", it);
+                            ntop++;
+                            c2.pad[0] = a2.pad[0];
+                        } else if (b2.pad[0] & 0x3F && bad++ < 12)
+                            printf("eye %u: matrix index %u\n", it, b2.pad[0] & 0x3F);
+                        b2.pad[0] &= ~0x3Fu;
+                        if (memcmp(&a2, &b2, sizeof a2) && bad++ < 12) printf("eye %u: the flag changes more than mi's index\n", it);
+                        if (memcmp(&a2, &c2, sizeof a2) && bad++ < 12) printf("eye %u: the check mode changes more than mi's bit 6\n", it);
                     }
                 }
-                { /* every vertex of every fan record that lists a triangle carries the bit, and only those */
+                if (kh1_nat_lift_put - put0n != nl + ntop && bad++ < 12)
+                    printf("eye %u: %u vertices counted, %u listed\n", it, kh1_nat_lift_put - put0n, nl + ntop);
+                { /* every vertex of every fan record that lists a triangle reads the lifted matrix, and only those */
                     const u32 *r = rec + 4 + nv * 8;
                     u32 rr;
                     for (rr = 1; rr < cap[0][1]; rr++, r += 4 + 3 * 8) nf += (r[4 + 2 * 8 + 3] & 0xFFFF) ? 3 : 0;
