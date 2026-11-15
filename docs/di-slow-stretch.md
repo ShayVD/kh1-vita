@@ -1,0 +1,121 @@
+# Destiny Islands' slow stretch (frames 4,500-5,000 of `distart=1`)
+
+2026-11-15, branch `feat/di-slow-stretch`, VPK 0.7.41. The question: why the `distart=1 frames=12000` route reads
+22-24 pictures/s on the Vita around frames 4,500-5,000 while the rest of the run holds the 30 cap.
+
+## The answer
+
+**It is the room's load, not a steady cost.** The 22-24 is the mean of a 500-frame range that holds three bad
+2 s windows; outside them the route is at the cap on both sides. The three windows are there in all 14 Vita logs
+that reach them (0.5.0 to 0.6.83), start at the frame the jump asks for the island's room (frame 4,894), and end
+when the first pictures of the island have been drawn:
+
+| window (2 s each) | frames (0.6.0 base-1) | pictures/s | what it is |
+| --- | --- | --- | --- |
+| before | 4,731-4,851 | 29.9 | the Dive's last room, at the cap (1.2 s of the 2 s is vblank wait) |
+| A | 4,851-4,903 | 12-14 | the room change: 4 files read (2,916 KiB), the room's data set up |
+| B | 4,903-4,966 | 15 | 10 more files read (2,684 KiB): the event, the three characters' models and motions, the weapon |
+| C | 4,966-5,063 | 19-25 | the island's first ~95 frames: textures made, caches filled |
+| after | 5,063-5,185 | 30-31 | the cap, from here to frame 12,000 |
+
+So about 6 s in which 96-105 pictures are shown where the cap would show 180 (by run, A to C). Nothing in it repeats: the windows
+after it draw the same view at 30 with 0.6 s of every 2 s spent waiting for the vblank.
+
+A fourth bad window exists only in a build's first run (below, "Not part of it").
+
+## The breakdown
+
+Means over the 12 runs whose windows line up with the load (`0.6.0-di-base-1..3`, `0.6.0-di-pendlazy0-1..2`,
+`0.6.0-di-pendskip0-1..2`, `0.6.61-di-def-1`, `0.6.83-di-off-1`, `main-0.5.0-di`, `pr93-di-on`, `pr93-di-off`; logs in
+the main checkout's `build/hw/<run>/kh1.log`), ms of a 2 s window. The thread times are the `threads:` line's run
+clocks; the game thread's rows are the `split:` line's; "blocked, not named" is the window less the game thread's
+run clock, its vblank wait and its wait for the GS worker, which is 70-110 ms in a window with no load (other
+threads on its core).
+
+| ms of a 2 s window | before | A | B | C | after |
+| --- | --- | --- | --- | --- | --- |
+| pictures/s | 29.4 | 13.4 | 15.0 | 22.3 | 30.6 |
+| game frames advanced (120 = full speed) | 118 | 55 | 71 | 96 | 121 |
+| disc reads (sectors) | 0 | 4 (1,458) | 10 (1,342) | 0 | 0 |
+| **game thread**, run clock | 711 | 943 | 780 | 1,177 | 1,317 |
+| game: vblank wait | 1,175 | 294 | 433 | 27 | 379 |
+| game: waiting for the GS worker | 51 | 182 | 325 | 869 | 195 |
+| game: DMA walks | 282 | 155 | 340 | 509 | 617 |
+| game: "the rest" (its own code, and the disc reads) | 494 | **1,369** | **902** | 596 | 811 |
+| game: blocked, not named (the disc reads, estimated) | 68 | **584** | **465** | ~0 | 113 |
+| game: large uploads (in "the rest") | 13 | 176 | 276 | 49 | 11 |
+| **GS worker**, run clock | 671 | 389 | 938 | 858 | 632 |
+| **GPU thread**, run clock | 1,124 | 736 | 264 | 1,279 | 1,225 |
+| GPU thread: the submit | 564 | 394 | 276 | 1,338 | 1,153 |
+| of it, waiting for the GPU | 42 | 158 | 153 | 476 | 465 |
+| of it, texture uploads (`tex upload`) | 0 | 0 | 0 | 205 | 2 |
+| of it, CLUT readbacks (`pal readback`) | 46 | 28 | 153 | 47 | 31 |
+| slowest frame (vblank to vblank, the wait left out) | 53 | 428 | 306 | 387 | 32 |
+
+(The submit and its wait for the GPU fall from 0.6.0 to 0.6.76 in the windows at the cap; the means mix both.)
+
+Reading it:
+
+- **A and B are the game thread's.** The GPU thread and the GS worker are mostly idle (264-938 ms of 2,000). The
+  game thread spends 1,369 and 902 ms in "the rest", against 494 before. Of that, an estimated **~515 + ~400 ms is
+  the thread blocked in the disc reads** (the "not named" row less its 68 ms floor), and the remaining
+  ~850 + ~500 ms is code running: the port's large uploads (176 + 276 ms, the `large uploads:` line; 13 ms in a window with no
+  load: the new room's textures stored into GS memory, and kept ones compared whole), the loader's decompression (`func_00120040`, src/io/discfile.nostrict.c,
+  a byte-at-a-time copy; most of the 14 files are compressed), and the game's own room change. The last two are
+  not split here (see "Still unmeasured").
+- **One frame in A takes 421-429 ms** in nine of the twelve runs (443 and 451 in two, 421 in the twelfth: 420.7 to
+  451.2 in all). A holds the read of `dh00_03.bin` (816 sectors, 1,632 KiB, decompressed to 2,565 KiB) and of
+  `dh00_03.img` (415 sectors); which frame it is the logs do not say.
+- **C is the GPU thread's**, with the game waiting 869 ms for the GS worker behind it: the island's first pictures
+  upload 59 textures (205 ms; 2.5 MiB converted in `0.6.83-di-def-1`), wait 476 ms for the GPU, and fill natvb /
+  natgrid / natjc's entries. From the next window the same view is at the cap.
+- The `gametime` count (docs/game-time.md) drops the vblanks over its cap of 5 in these windows: 33-42 in A and
+  24-30 in B in the four runs of 0.6.61 and later (frames of 100-430 ms). That is game-time.md's "239 vblanks
+  dropped in a run"; the route's first load (frames 3,040-3,290, the Dive's start: 33 reads, 3,906 sectors) has
+  the rest of them.
+
+### The disc reads: one sector a call
+
+`PlatCdRead` (host/null/plat_null.c) reads on the calling thread through vita-port-kit's `vpk_disc_read`, and the
+port opens the image with no windows, so every sector is its own `sceIoLseek` and its own 2,048-byte `sceIoRead`.
+The load's 14 reads are 2,800 sectors: **5,600 file-system calls** for 5.5 MiB, about 0.3 ms a sector if the estimate
+above is right (6 MiB/s; the memory card reads several times faster in large requests). The Dive's start is 3,906
+sectors, the boot 657.
+
+This is what the PR changes (below). The time itself was never measured on the Vita: no log line had it. 0.7.41
+has one.
+
+### Not part of it: a build's first run
+
+`0.6.83-di-def-1` has a fourth bad window just before A (frames 4,812-4,869, 13.0 pictures/s): the GPU thread's
+`programs` op takes **1,275 ms** (12 ms in the window before) and the log has five `Shader Compiler` lines there.
+That is SceShaccCg compiling fragment programs the build's shader cache does not hold yet: the first run after
+installing a build compiles (14 compiler lines in `0.6.83-di-def-1` and `0.6.83-tt-def-1`, 0 in `0.6.83-tt-def-2`,
+`pr93-di-on` and every 0.6.0 run), and a run with a switch off compiles the one variant the default run never used
+(`0.6.83-di-off-1`: 319 ms; `pr93-di-off`: 241 + 81 ms). About 250 ms a program, on the GPU thread, with the game
+waiting for the GS worker behind it (1,476 ms of that window). Not fixed here; a build could compile its known
+variants at the start.
+
+## What changed (0.7.41)
+
+- **`cdbulk=1`** (the default; `cdbulk=0` is the code before; host: `KH1_HOST_CDBULK`): `kh1_cd_image_read`
+  (host/port/cd_image.c) reads a whole request with one seek and one read when the image holds 2,048-byte sectors,
+  and a raw image (2,352 / 2,448) through a buffer of 64 sectors. A request that reaches past the image's end, or
+  one the file system refuses, goes the kit's way as before. The load's 5,600 calls become 28. The vendored kit is
+  not edited (docs/vita-port-kit.md); the movie player's second reader keeps its windows.
+- **`cdbulk=2`**: the check mode. Every whole read is read again by sector and compared; the `disc:` line counts the
+  compared and the differing.
+- **The `disc:` line** (always on; two clock reads a request): in every log window that had disc reads, the reads,
+  sectors, milliseconds inside the file system's calls, the calls, and KiB/s.
+- **`loadprof=LO-HI`** (opt-in): a line for every game frame in the range with the microseconds since the frame
+  before and, of them, the vblank wait, the GS worker wait, the DMA walks and the disc reads, and the GPU thread's
+  submit over the same time. It reads counters the window lines already keep. For the load:
+  `loadprof=4840-5110` (271 lines).
+- `tests/host/cdbulk_test.c` (in `tests/port_selftest.sh`): 156 checks, an .iso and a raw mode 1 image with a
+  pregap: the same bytes and answers as the kit's read for 15 requests each (single sectors, chunk boundaries, the
+  image's last sectors, past its end), the calls made, the check mode.
+
+What it can give: most of the ~0.9 s the game thread is blocked in A and B, if the estimate holds and a large
+request reads as fast as the card allows. It does not touch the ~1.35 s of code in A and B, or window C.
+
+## Checks

@@ -602,6 +602,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
   "$W/ldback_test" > "$W/ldback.log" || { cat "$W/ldback.log"; exit 1; }
   tail -n 1 "$W/ldback.log"
+  # 2026-11-15: the disc's whole-request read against the kit's sector-at-a-time one (cd_image.c cdbulk)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/cdbulk_test" \
+      "$ROOT/tests/host/cdbulk_test.c" "$ROOT/host/port/cd_image.c" "$ROOT/third_party/vita-port-kit/vita/runtime/discimage/vpk_discimage.c"
+  "$W/cdbulk_test" "$W" > "$W/cdbulk.log" || { cat "$W/cdbulk.log"; exit 1; }
+  tail -n 1 "$W/cdbulk.log"
   # the other store readers: menubg's backdrop colours, the half capture and the menu blur's empty
   # test, vm_lib's capture (session 104); --gc-sections keeps only what the four functions reach
   gcc -m32 -malign-double -std=gnu89 -O1 -w -fno-strict-aliasing -ffunction-sections -fdata-sections -DKH1_HOST \
