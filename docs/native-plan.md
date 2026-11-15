@@ -6012,6 +6012,10 @@ the same bytes. The busier view is not fill-limited and has no hidden work to cu
 off. On the Vita (0.6.83, two runs each): the pause menu 25.0 -> 43.2 pictures/s with `bgkeep`, the GPU wait there
 1,507 -> 0 ms a window; nothing elsewhere; no gain measured for `fragcut`.
 
+### The DMA walks in the busier view: the opaque map chain from a kept list (2026-11-15, `feat/dma-walks-2`, VPK 0.7.20, config.txt `natgridmemo=`)
+
+The whole section is in `docs/dma-walks-2.md`: what the walks do per picture in Traverse Town's busier view, and `natgridmemo=1` (the default), which hands P0's map chain on from the list kept for the same run of cells. The Vita runs are owed.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
