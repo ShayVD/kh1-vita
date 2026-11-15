@@ -5655,6 +5655,158 @@ stretch with `waitprof.py`, the settings alternated, two runs each):
 4. Destiny Islands (`distart=1 frames=12000`) and a fight (`fight_en.txt`), the defaults against the cuts off: no
    regression where the GPU thread is the limit for other reasons.
 
+### 0.6.0 on the Vita: the awake test, the per-stretch baseline, the owed A/B runs (2026-11-14/15, `feat/vita-0-6-0-measure`, VPK 0.6.0)
+
+Main at `57a4a06b` (PRs #82-#86 merged) as VPK 0.6.0, on the hardware through `tools/vita/hw_run.sh`. No code changed
+in this section. Logs: `build/hw/0.6.0-*/` in the main checkout (one folder a run: `kh1.log`, `config.txt`,
+`hw-run.txt`). Every run's config was the owner's config.txt plus `renderer=native fps=1 wide=1 skipscenes=0` and the
+lines named below; Traverse Town is `tt_vita.txt` with `frames=7000`, Destiny Islands `distart=1 frames=12000`.
+Figures are means of the watchdog's 2 s windows inside a stretch (the method reproduces 0.5.0's published figures to
+0.1 pictures/s from `build/hw/main-0.5.0-tt`).
+
+**Short answers.**
+
+- The keep-awake thread (#82) works on the hardware: 33 minutes untouched, no suspend.
+- 0.6.0 against 0.5.0 in Traverse Town: First District 22.1 -> **25.1** pictures/s, pause menu 21.6 -> **24.0**, the
+  busier view 16.0 -> **18.7**, the save's room 28.9 -> 29.8 (the 30 cap), frames 3,000-7,000 21.9 -> **24.4**. Destiny
+  Islands stays at the cap (30.0 from frame 6,000) with every thread doing less.
+- Runs repeat to 0.1 pictures/s (three default runs: 25.1 / 25.0 / 25.1 in the First District), so a difference of
+  0.3 that shows in both runs of a pair is real, and smaller ones are noise.
+- Of the owed switches, only `pendlazy` (+0.6 First District, **+2.4 pause menu**) and `pendskip` (+0.2 / +0.5 / +0.5)
+  move the picture rate. #83's recording cuts, `objtex` and #86's three do what they said to their thread's time and
+  **do not change the picture rate** in the First District; #77's GS-ops cuts save the worker 300 ms a window and
+  **cost 0.3 pictures/s**. `sndcore=1` is **+0.7 in the First District and +1.0 in the busier view**, both runs.
+- Not run: the `subtime=1` table, the second Destiny Islands pair, `gsworker=2`. The Vita dropped off the network
+  during run 22 (below).
+
+**1. The awake test** (`build/hw/0.6.0-awake`). One run of `tt_vita.txt` with `frames=400000`, launched and then not
+touched for 1,980 s (no FTP poll either: the runner's quiet time set to the whole run). The route ends near frame
+7,000 and Sora stands in the First District for the other 27 minutes. Result: watchdog lines every 2 s to
+1,976,392 ms (frame 75,368; 979 windows, none missing), and the power line every 5 minutes: 303, 603, 904, 1,204,
+1,505 and 1,805 power ticks, **0 refused** each time. The Vita answered FTP at the end and the owner's files went
+back. **Pass.** The run's first 7,000 frames give the same stretch figures as the default runs below (25.1 / 24.1 /
+18.7), so a run that long does not drift either.
+
+**2. The baseline, default switches** (three Traverse Town runs `0.6.0-tt-base-1..3`, two Destiny Islands runs
+`0.6.0-di-base-1..2`; 0.5.0's figures from `main-0.5.0-tt` / `main-0.5.0-di`; ms of a 2 s window, thread times are
+the `threads:` line's run clocks):
+
+| stretch (frames) | pictures/s 0.5.0 -> 0.6.0 | game thread | GS worker | GPU thread |
+| --- | --- | --- | --- | --- |
+| TT: the save's room (3,030-4,070) | 28.9 -> **29.8** | 1,263 -> 1,173 | 1,119 -> 853 | 1,620 -> 1,450 |
+| TT: First District, walking (4,450-5,700) | 22.1 -> **25.1** | 1,569 -> 1,642 | 1,042 -> 869 | 1,565 -> 1,427 |
+| TT: the pause menu (5,745-6,095) | 21.6 -> **24.0** | 625 -> 305 | 1,001 -> 1,063 | 650 -> 443 |
+| TT: First District, the busier view (6,560-6,950) | 16.0 -> **18.7** | 1,645 -> 1,783 | 1,122 -> 921 | 1,729 -> 1,644 |
+| TT: frames 3,000-7,000 | 21.9 -> **24.4** | 1,311 -> 1,278 | 1,015 -> 872 | 1,366 -> 1,218 |
+| DI: frames 4,000-12,000 | 29.3 -> 29.3 | 1,291 -> 1,192 | 810 -> 687 | 1,306 -> 1,190 |
+| DI: frames 6,000-12,000 | 30.0 -> 30.0 | 1,384 -> 1,277 | 833 -> 709 | 1,372 -> 1,262 |
+
+Destiny Islands' 4,000-6,000 holds the room's load and reads 27.5 (0.5.0: 27.3); from 6,000 it is at the cap.
+
+Where each thread's window goes in 0.6.0 (defaults; the `split:`, `rec/submit`, `gpu:` and `gs worker` lines):
+
+| ms of a 2 s window | save's room | First District | pause menu | busier view | DI 6k-12k |
+| --- | --- | --- | --- | --- | --- |
+| game: DMA walks | 634 | 559 | 179 | 863 | 595 |
+| game: its own code ("the rest") | 656 | 1,246 | 132 | 1,056 | 782 |
+| game: waiting for the GS worker | 83 | 192 | 1,686 | 79 | 0 |
+| game: vblank wait | 624 | 0 | 0 | 0 | 621 |
+| GS worker: busy (its waits in it) | 965 | 1,986 | 2,003 | 1,972 | 464 |
+| of that, waiting for the GPU thread | 144 | 1,050 | 916 | 966 | 0 |
+| GPU thread: recording / submit | 572 / 853 | 797 / 1,199 | 298 / 1,700 | 964 / 1,035 | 400 / 628 |
+| of the submit, waiting for the GPU | 57 | **407** | **1,521** | 140 | 4 |
+
+**What limits each stretch now.**
+
+- **The save's room and Destiny Islands: nothing.** Both sit at the 30 cap with the game waiting 620 ms of each
+  2,000 for the vblank (0.5.0: 288 in the room).
+- **First District, walking (25.1): the GPU thread together with the GPU.** The GPU thread's window is full
+  (recording 797 + submit 1,199 = 1,996), the GS worker spends half its window waiting for it and the game waits 192
+  for the worker. But 407 ms of that submit is now the wait at the frame's start for the GPU to finish the picture
+  before (0.5.0: 2 ms). A picture's 39.8 ms is 31.7 ms of the thread's CPU work and 8.1 ms of waiting for the GPU.
+  The A/B runs show what that means: #83's cuts take 91 ms a window off the recording and the wait for the GPU drops
+  by 85 with them off, at the same 25.1 pictures/s. So in this stretch cutting the GPU thread's CPU work alone no
+  longer buys pictures; the GPU's own time (gpu-fill's subject) has to come down with it.
+- **The pause menu (24.0): the GPU itself**, as in 0.5.0. 1,521 of each 2,000 ms is the wait at the frame's start;
+  the three threads' run clocks add up to 1,811 of 6,000. `pendlazy` is what took it from 21.7 to 24.0.
+- **The busier view (18.7): the game thread, with the GPU thread right behind it.** The game's own work is 1,919 of
+  2,000 (walks 863, code 1,056) and it waits 79; its run clock reads 1,783 because the sound's threads take the rest
+  of its core. A picture's 53.5 ms is 51.3 ms of game work. The GPU thread does 1,859 of CPU work and waits 140 for
+  the GPU. `sndcore=1` (below) is +1.0 here by giving the game thread its core back.
+
+**3. The A/B runs** (same VPK, one line or group off against the defaults, two runs each; the default's column is
+the mean of its three runs; pictures/s for each run):
+
+| off against the defaults | First District | pause menu | busier view | 3,000-7,000 | what it moves (First District unless said) |
+| --- | --- | --- | --- | --- | --- |
+| *defaults* | 25.1 / 25.0 / 25.1 | 24.0 / 24.0 / 24.1 | 18.7 / 18.6 / 18.7 | 24.4 / 24.4 / 24.3 | |
+| #83 `statememo keymemo natfold natrecskip primfirst` =0 | 25.1 / 25.1 | 24.0 / 24.1 | 18.2 / 18.5 | 24.2 / 24.3 | recording 797 -> 888 (busier view 964 -> 1,049); the wait for the GPU 407 -> 322 |
+| #84 `pendlazy=0` | 24.5 / 24.6 | **21.7 / 21.6** | 18.6 / 18.6 | 23.6 / 23.6 | menu: 210 ms of CPU-written target uploads come back (0 with it on), GPU thread 443 -> 598 |
+| #81 `pendskip=0` | 24.9 / 24.9 | 23.5 / 23.5 | 18.2 / 18.2 | 24.0 / 24.0 | GPU thread 1,427 -> 1,531 (busier view 1,644 -> 1,717) |
+| #85 `objtex=0` | 25.1 / 25.2 | 24.1 / 24.1 | 18.5 / 18.2 | 24.2 / 24.2 | GS worker 869 -> 929 (busier view 921 -> 1,087) |
+| #86 `pppref ldback qwake` =0 | 25.0 / 25.2 | 24.1 / 24.1 | 18.5 / 18.6 | 24.2 / 24.3 | game thread 1,642 -> 1,688 (menu 305 -> 644); the worker's ring 1.9 -> 10.1 MiB a window; `ldgen` 55 -> 73 ms, large uploads 9 -> 22 |
+| #77 `cluthash clutlazy cpblk srchash kbpages` =0 | **25.4 / 25.4** | 24.0 / 24.0 | **19.0 / 19.1** | 24.5 / 24.5 | GS worker 869 -> 1,177; the game's wait for the worker 192 -> 109 |
+| `sndcore=1` (not a switch off: the default is 3) | **25.8 / 25.7** | 24.1 / 24.1 | **19.7 / 19.6** | 24.8 / 24.8 | recording 797 -> 726; the worker's wait for the GPU thread 1,050 -> 817 |
+
+Read plainly, one PR at a time:
+
+- **#83, the recording cuts: real on the thread, within noise as pictures.** The recording is 91 ms a window
+  cheaper in the First District and 85 in the busier view (the PR expected 60 and 77). The First District's picture
+  rate is the same to 0.1 in both runs, because the saved time went into the wait for the GPU (above). The busier
+  view reads +0.3 (18.35 off against 18.67 on) with the two off runs 0.3 apart: within noise.
+- **#84, `pendlazy`: real.** +0.55 in the First District, **+2.4 in the pause menu** (both runs to 0.1), nothing in
+  the busier view. On Destiny Islands (one run) the picture rate is at the cap either way; with it off the submit
+  is 628 -> 704 ms and the wait for the GPU 4 -> 68 from frame 6,000, and 603 -> 1,061 / 141 -> 556 in the room's
+  load (4,000-6,000).
+- **#81, `pendskip`: small and real.** +0.2 First District, +0.5 pause menu, +0.5 busier view, the same in both
+  runs; the GPU thread does 70-100 ms a window less with it. Destiny Islands (one run): the cap either way, GPU
+  thread 1,262 -> 1,323 with it off, submit 628 -> 760.
+- **#85, `objtex`: real on the worker, within noise as pictures.** The GS worker does 60 ms a window less in the
+  First District and 166 less in the busier view; the picture rate is the same in the First District and +0.3 in
+  the busier view with the off runs 0.3 apart. The worker is not the limit in either stretch (it waits 1,000 ms a
+  window for the GPU thread), so that is the expected result. The `gsworker=2` pair, where it should show, is not
+  run.
+- **#86, `pppref ldback qwake`: real on the game thread, within noise as pictures.** The game thread does 46 ms a
+  window less in the First District and 339 less in the pause menu (where the GPU is the limit), and the bytes into
+  the worker's ring fall from 10.1 to 1.9 MiB a window (the PR expected 9.0 -> ~2.1). Pictures: 25.1 against
+  25.0 / 25.2. The one-at-a-time runs and the `waitprof=1` pair for `qwake` are not run.
+- **#77, the GS-ops cuts: they cost pictures.** With the five off the worker's run clock is 308 ms a window higher
+  (869 -> 1,177), as the PR measured, but the picture rate is **0.3 higher in the First District and 0.35 higher in
+  the busier view**, in both runs and outside the 0.1 spread. With the cuts on, the game waits 192 ms a window for
+  the worker; with them off, 109. The cuts defer work (`clutlazy`, `kbpages`: copies that wait for a reader) and the
+  log does not say which of the five makes the game wait longer; that needs the five one at a time with
+  `waitprof=1`. The worker's time is not the limit here, so nothing is gained for it today.
+- **`sndcore=1`: real, the largest of the set outside the pause menu.** By default (`sndcore=3`) the system core is
+  not granted on this console and the sound's ticking and mixing threads float over cores 0-2 (`mask 70000` in the
+  `threads:` line; ~445 ms a window). `sndcore=1` pins them to the GS worker's core, which has room (869 of 2,000):
+  +0.65 in the First District, +1.0 in the busier view, +0.4 over 3,000-7,000, nothing in the pause menu, the two
+  runs within 0.1. It is the only switch here that helps the busier view, where the game thread is the limit.
+
+**4. `subtime=1`: not run.** Nor the second Destiny Islands `pendlazy=0` / `pendskip=0` runs, a third Destiny
+Islands default, or the `gsworker=2` pair. See the next paragraph.
+
+**Two things that went wrong on the console.**
+
+- One start hung (`0.6.0-tt-pendskip0-2-starthang`): the log ends after the `clocks:` line, before vitaGL's context
+  line, and stays there for 900 s. The console answered FTP throughout, the runner stopped the app and put the files
+  back, and the same run started normally seven minutes later. One start in 24; not a suspend. It is a hang in or
+  before vitaGL's start, 2 s after the previous run's app was killed, and nothing more is known about it.
+- During the 22nd run (`0.6.0-di-pendlazy0-2`, launched 00:35 after about three hours of back-to-back runs) the
+  console stopped answering: no FTP when the runner first asked at 00:41, no ping afterwards. No log came back, so whether it suspended, crashed or
+  ran out of battery is **not known**. The awake line was in every earlier log with 0 refused.
+
+**What this leaves for the port** (measured basis in brackets):
+
+1. `sndcore=1` as the default when the system core is not granted (+0.7 / +1.0; the worker's core has 1,100 ms a
+   window free). It wants one run on a fight and on Destiny Islands first.
+2. The First District is now GPU-thread-plus-GPU: the next CPU cut on the GPU thread there has to be paired with
+   less GPU work a picture (fill), or it turns into waiting (#83's result).
+3. The busier view is the game thread: 51.3 ms of its own work a picture, 863 of each 2,000 in the DMA walks.
+4. #77's five cuts one at a time with `waitprof=1`, to find the one that makes the game wait for the worker, and
+   then either fix it or turn it off (+0.3).
+5. The runs still owed: `subtime=1`, the Destiny Islands repeats, `gsworker=2` with and without `objtex`, #86's
+   one-at-a-time runs, #83's check-mode run.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
