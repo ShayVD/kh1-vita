@@ -43,7 +43,7 @@ y grows downwards, so for a landing point below the start `pos.y - target.y` is 
 than the drop the second root's operand is negative. On the PS2 that is harmless: the EE's `sqrt.s` has no NaN and
 returns the root of the operand's magnitude (it only raises the invalid flag). The port's `PlatSqrtf`
 (include/platform/math.h) was `__builtin_sqrtf`, the IEEE root: NaN. `r`, the speed `s`, the jump message's vector
-and, one step later, the player's position are NaN, and nothing in the game ever writes a number over them again.
+and, one step later, the player's position are NaN, and stay NaN to the end of every run below.
 
 None of the three suspects is the cause:
 
@@ -51,7 +51,7 @@ None of the three suspects is the cause:
 | --- | --- |
 | `gametime=1` (PR #92) | not involved: the 0.2.0 run predates it, and every reproduction below ran under a pad script, where it is off |
 | `skipscenes=1`, a scene-end hand-over | not involved: the same NaN with no scene skipped (22,400 frames of scenes played). A skip only moves it: a START pressed in the *last* part of the event makes the game's skip run place Sora instead of jumping him (`func_001d2c68`'s message 3), and that run comes out whole |
-| the native path reading a stale or wrong matrix | no: the matrix it reads is the game's own, made from a NaN eye and target. The GS path would get the same matrices |
+| the native path reading a stale or wrong matrix | no: the matrix it reads is the game's own, made from a NaN eye and target (the host run with no 3D at all has the same NaN). `renderer=` on the GS path was not run: it is given the same matrices |
 | a fade or overlay left opaque | no: the HUD draws over the black; the map's draws are what is missing |
 
 ## Reproduced
@@ -77,11 +77,27 @@ platform: ~60 frames a second); Vita3K runs the VPK.
 with this branch). It changes a result only where the operand is negative, that is where the port had a NaN: 51
 uses in the game's code. The PS2 build is untouched (its `PlatSqrtf` is the instruction itself).
 
-Not changed: `sqrtf` proper (the game's own libm, 4 uses in src/util/vmath.c) is IEEE on the PS2 too.
+Not changed: the 4 `sqrtf` calls of src/util/vmath.c, which on the PS2 are the game's own libm function, not the
+instruction.
 
 ## Checked
 
-RESULTS
+| check | result |
+| --- | --- |
+| host (ARM Linux under qemu, no 3D), the fix, the three skips, 9,500 frames | the same rooms and frames as before (event ends 7,664); **0 frames with a NaN position** (0.7.0's code: every frame from 7,539); at the end the player at (-443.0, -100.9, -1253.0), the eye at (-329.3, -250.9, -1584.0) |
+| host, the fix, `di_day2_vita.txt` (no skip), 25,000 frames | event ends 22,530 as before; **0 NaN frames**; the stick of 23,600-24,400 walks him to (140.5, 0.0, 237.2) and the camera follows |
+| Vita3K, VPK 0.7.80, the three skips, 10,000 frames | event ends 7,666; after it **P2 384-448 drawn, 0 handed back; P3 7,700-9,000 drawn, 0 handed back** a window; the second morning's beach on the screen, 28 pictures/s |
+| Vita3K, VPK 0.7.80, `di_day2_vita.txt`, 25,000 frames | event ends 22,524; after it P3 5,600-9,700 drawn, 0 handed back, to the last window |
+| `tests/host/eesqrt_test.c` | 6 checks, 0 failed (compiled on the Mac; it is in `tests/port_selftest.sh`, which was not run whole) |
+
+Vita3K after the event's end, the three skips: 0.7.0 and 0.7.80.
+
+![0.7.0](img/black-after-scenes-0.7.0.jpg)
+![0.7.80](img/black-after-scenes-0.7.80.jpg)
+
+Not checked: the rest of `tests/port_selftest.sh`, the x86 host build, the picture hashes of other routes (a root
+of a negative number was a NaN before, so a route that never made one is unchanged, but none was compared), the PS2
+build of kh1-decomp.
 
 ## Tools left in
 
@@ -96,4 +112,12 @@ RESULTS
 
 ## Still owed
 
-VITA
+**The real Vita.** Nothing was run there: 0.7.80 is not installed and no upload was made. Prepared: one run,
+about 10 minutes, `build/bs/hw_batch.sh begin`, `day2 NAME`, `end` in this branch's worktree (scratch, out of Git):
+`tests/host/pads/di_day2_vita.txt` with `renderer=native fps=1 wide=1 skipscenes=1 goto=1,0,0 frames=25000` on the
+card's save 01. To read: after the last `kh1-skip: ... event ends` line, `natp23=1`'s lines must draw P2 / P3
+batches (0.7.0: 0 drawn, every one handed back) and the picture rate must be the beach's, not ~10. Or by hand: the
+same save, talk to Kairi, end the day, with or without START.
+
+Also open: why the grid's P3 walk costs ~1,000 ms a window in the scene's last part before the event's end (frames
+12,984-13,311 of the Vita log: 10 pictures/s with every batch drawn natively); it was not looked at here.

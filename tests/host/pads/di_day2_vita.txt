@@ -11,8 +11,8 @@
 #   23600-24400 the left stick, so the second day's field is walked in
 # Host:   KH1_HOST_MC=mc0 KH1_HOST_GOTO=1,0,0 KH1_HOST_POSLOG=30 KH1_HOST_FRAMES=25000 (the player's position after
 #         the event must be numbers: "player at nan" is the bug)
-# Vita:   VITA_IP=... PAD=$PWD/tests/host/pads/di_day2_vita.txt tools/vita/hw_run.sh OUT 1800 frames=25000 renderer=native fps=1 goto=1,0,0
-#         (after the last "kh1-skip: ... event ends" natp23's line must draw P2 / P3 batches, not hand every one back)
+# Vita:   VITA_IP=... PAD=$PWD/tests/host/pads/di_day2_vita.txt tools/vita/hw_run.sh OUT 1800 frames=25000 renderer=native fps=1 skipscenes=1 goto=1,0,0
+#         (skipscenes=1 prints the events' start / end lines and skips nothing without a START; after the last "kh1-skip: ... event ends" natp23's line must draw P2 / P3 batches, not hand every one back)
 1250 - waittitle
 1600 DOWN
 1602 -
