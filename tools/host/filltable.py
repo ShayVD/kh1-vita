@@ -13,7 +13,7 @@ in the calls' order) and prints, for the frame asked for:
 
     python3 tools/host/filltable.py RUN.log [--frame F] [--top 12] [--md]
 
-Without --frame the first frame with a calls dump is taken.  docs/native-plan.md "The GPU's fill ...".
+Without --frame the first frame with a calls dump is taken.  docs/gpu-fill-2.md.
 """
 import argparse
 import re

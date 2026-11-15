@@ -95,7 +95,7 @@ typedef struct {
     u32 lost;            /* calls, pipelines or shaders past the tables */
 } KH1GxmCount;
 
-/* 2026-11-14 (docs/native-plan.md "The GPU's fill: the pause menu's background kept"; config.txt bgkeep=, host
+/* 2026-11-14 (docs/gpu-fill-2.md; config.txt bgkeep=, host
  * KH1_HOST_BGKEEP; 1 the default, 0 off).  A menu over the field draws the same background every picture: the pause
  * menu's is a clear, the shrunk field, eight blur layers, four flat tints and a pattern, ~15 full-screen layers of which
  * 13 blend, 68 draws later the same 3D target is shown.  When the leading draws of the 3D target's first scene are the
@@ -141,7 +141,7 @@ typedef struct {
     u32 used, built, dropped, draws_cut, kpx_cut;
 } KH1GxmKeep;
 extern int kh1_gxm_bgkeep;
-/* 2026-11-14 (docs/native-plan.md "The GPU's fill"; config.txt fragcut=, host KH1_HOST_FRAGCUT; 1 the default, 0 off,
+/* 2026-11-14 (docs/gpu-fill-2.md; config.txt fragcut=, host KH1_HOST_FRAGCUT; 1 the default, 0 off,
  * 2 below).  A GS path draw whose fragment shader does work that cannot show gets the shader that leaves it out: a
  * textured draw that writes no alpha (FBMSK / a CT24 frame), does not blend, test alpha or read the frame, and whose
  * shader takes its alpha from TEXA (a CT24 texture: the frame copy to the display, 678 x 448 pixels every picture, and

@@ -18,7 +18,7 @@
  * Nth; KH1_HOST_GXM_POINT=1 samples point (the model's sprites are point-sampled), KH1_HOST_GXM_PPM=DIR writes
  * both pictures, KH1_HOST_GXM_FROM=F checks every frame from F,
  * KH1_HOST_GXM_START=F draws no picture before F.  Run with KH1_HOST_SHOT so the model draws its pixels.
- * 2026-11-14 (docs/native-plan.md "The GPU's fill"): with KH1_HOST_GXM_CALLS=1 each rasterised draw prints the pixels
+ * 2026-11-14 (docs/gpu-fill-2.md): with KH1_HOST_GXM_CALLS=1 each rasterised draw prints the pixels
  * it covered, the ones its shader discarded, the ones that failed depth, the ones it wrote unchanged, the call it comes
  * from and the blended or alpha-tested writes it covered opaquely (tools/host/filltable.py makes the fill table of a
  * picture from them), and the calls' dump gives each GS path draw's box, alpha range and first colour;
