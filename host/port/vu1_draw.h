@@ -1142,8 +1142,9 @@ u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2]; /* by p
  * depth of two different triangles of one plane to values a few float steps apart, and on the Vita's float depth buffer
  * (DF32M) the fan's GEQUAL then fails in bands (Destiny Islands on 0.5.0 / 0.6.0: the moss and the wet sand cut where
  * the ground runs under the camera, the batches natp23eye draws since 0.5.0; before it they were the program's, the GS
- * path's, which zlift raises).  So each fan vertex carries KH1_NAT_FLIFT in its F word and the vertex shader raises it
- * when the draw is an overlay (natdraw.h).  0: no mark, as 0.6.0 */
+ * path's, which zlift raises).  So each fan vertex carries KH1_NAT_FLIFT in its F word and is drawn nearer the eye
+ * when the draw is an overlay (natdraw.h: 2026-11-15 through a second matrix, the size kh1_nat_lift_k).  0: no mark, as
+ * 0.6.0 */
 int kh1_vu1_nd23_lift = 1;
 u32 kh1_vu1_nd23_lifted[2]; /* by program: fan triangles marked */
 /* CLIPW's -z flag for a clip-space point (vu1.c clipw: z < -|w|, on the values the VU holds) */

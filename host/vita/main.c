@@ -228,8 +228,11 @@
  *                             kh1_vu1_nd23_eye), the beach's every z-plane hand-back
  *       natp23lift=0          2026-11-14: the triangles P2 / P3's near-plane clip makes drawn at their own depth, as
  *                             0.6.0 (a decal's then lose the depth tie with the ground on the Vita: cut in bands near
- *                             the camera); 1 (the default) raises them in the vertex shader when the draw is an overlay
- *                             (GEQUAL, no Z write; vu1_draw.h kh1_vu1_nd23_lift, natdraw.h KH1_NAT_FLIFT)
+ *                             the camera); 1 (the default) draws them nearer the eye when the draw is an overlay
+ *                             (GEQUAL, no Z write; vu1_draw.h kh1_vu1_nd23_lift, natdraw.h KH1_NAT_FLIFT).
+ *                             2026-11-15: by a second matrix, the fraction of the distance 2^-10 (1), or 2^-n for
+ *                             n = 2 .. 30; -1 is a check mode, those triangles at the largest depth (in front of
+ *                             everything: shows whether a fault there is the depth's)
  *       natp0near=7           2026-11-10: a P0 / P4 batch across the VU's near plane clipped here, one wholly behind it
  *                             dropped, as the program would (bits: 1 P0, 2 P4, 4 natgrid's P0 cells; vu1_draw.h nd_0);
  *                             0 (the Vita's default) draws every one on the GPU: tw01's view behind Cid's counter is
@@ -2384,14 +2387,19 @@ static int watchdog(SceSize args, void *argp) {
                         { /* 2026-11-14: the near-plane fans of overlays raised (vu1_draw.h kh1_vu1_nd23_lift) */
                             extern u32 kh1_pipes_nat_fogv[2];
                             static u32 l0[2], f0[2];
-                            vlog("kh1-vita: natp23lift=%d: near-plane fan triangles marked P2 %u, P3 %u; P2 / P3 ops recorded "
-                                 "as overlays (marked vertices raised) %u, others %u\n", kh1_vu1_nd23_lift,
+                            static u32 p0;
+                            vlog("kh1-vita: natp23lift=%d (1 / %u of the distance%s): near-plane fan triangles marked P2 %u, "
+                                 "P3 %u; P2 / P3 ops recorded as overlays %u, others %u; vertices raised %u; depth %g + %g / w\n",
+                                 kh1_vu1_nd23_lift, kh1_nat_lift_k > 0.0f ? (u32)(1.0f / kh1_nat_lift_k + 0.5f) : 0u,
+                                 kh1_nat_lift_top ? ", check mode: at the largest depth" : "",
                                  kh1_vu1_nd23_lifted[0] - l0[0], kh1_vu1_nd23_lifted[1] - l0[1], kh1_pipes_nat_fogv[1] - f0[1],
-                                 kh1_pipes_nat_fogv[0] - f0[0]);
+                                 kh1_pipes_nat_fogv[0] - f0[0], kh1_nat_lift_put - p0, (double)kh1_nat_lift_ab[0],
+                                 (double)kh1_nat_lift_ab[1]);
                             for (q = 0; q < 2; q++) {
                                 l0[q] = kh1_vu1_nd23_lifted[q];
                                 f0[q] = kh1_pipes_nat_fogv[q];
                             }
+                            p0 = kh1_nat_lift_put;
                         }
                         for (q = 0; q < 2; q++) {
                             r0[q] = kh1_vu1_nd23_runs[q];
@@ -3772,7 +3780,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
     else if (strcmp(line, "natp23far") == 0) kh1_vu1_nd23_far = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp23eye") == 0) kh1_vu1_nd23_eye = atoi(v) ? 1 : 0; /* 2026-11-13 */
-    else if (strcmp(line, "natp23lift") == 0) kh1_vu1_nd23_lift = atoi(v) ? 1 : 0; /* 2026-11-14 */
+    else if (strcmp(line, "natp23lift") == 0) { /* 2026-11-14; 2026-11-15: the size (natdraw.h KH1_NAT_FLIFT) */
+        kh1_vu1_nd23_lift = atoi(v) != 0;
+        kh1_nat_lift_set(atoi(v));
+    }
     else if (strcmp(line, "natvb13b5") == 0) kh1_vu1_natvb13b5 = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp0near") == 0) kh1_vu1_nd0_near = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
