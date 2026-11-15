@@ -136,7 +136,29 @@ request reads as fast as the card allows. It does not touch the ~1.35 s of code 
   run of the jump takes hours under qemu in the shared VM and would give the same reads, not the Vita's times.
 - `loadprof` printed its lines in Vita3K (0.7.40, `loadprof=4840-5110`: 270 lines).
 
-## The Vita batch (prepared, not run)
+## On the Vita (0.7.41, 2026-11-15): the disc time, not the load
+
+Two runs, `0.7.41-di-load-on` and `0.7.41-di-load-off` in the main checkout's `build/hw/`. **Neither reached the
+island.** The runner was given `renderer=native fps=1 wide=1 skipscenes=0 distart=1 frames=5400
+loadprof=4840-5110` as one shell word (an unquoted variable under zsh), so the game read it as one invalid line,
+ran with the owner's settings (no `distart`, no `frames=`) and stayed in the title's loop until the 900 s
+timeout. The second run's `cdbulk=0` was a word of its own and was read. So the two runs are the same boot and
+the same title loop with the switch on and off, and their `disc:` lines compare:
+
+| the same requests, both runs | whole reads (`cdbulk=1`) | by sector (`cdbulk=0`) |
+| --- | --- | --- |
+| the boot: 13 reads, 657 sectors, and the disc's ELF check | 543 ms, 16 file-system reads | 1,266 ms, 2,571 |
+| a 309-sector file | 46 ms (13.2 MiB/s) | 135 ms (4.5 MiB/s) |
+| the title loop's 4 files, 625 sectors (three times each run) | 111, 111, 115 ms (10.6-11.0 MiB/s) | 293, 295, 298 ms (4.1-4.2 MiB/s) |
+| a 17-sector file | 4-11 ms | 14-15 ms |
+| whole reads refused | 0 | - |
+
+So a call a sector costs about 0.23 ms a sector on this card and a whole read about 0.09 ms: **2.6 times faster**,
+the same in every repeat. Projected onto the island's 2,800 sectors: about 1.3 s by sector (more than the 0.9 s
+estimated above from the run clocks) and about 0.5 s whole. That is a projection: the load itself, its windows and
+its length with the switch on and off are still not measured.
+
+## The Vita batch (prepared; the two load runs still owed)
 
 VPKs in this worktree's `build/VPK/`: `KH-Vita-0.7.41.vpk` (this branch) and `KH-Vita-0.7.42.vpk` (the same tree
 built with `KH1_FNPROF=1`, for run 6 only). Each run is `renderer=native fps=1 wide=1 skipscenes=0 distart=1` plus:
