@@ -691,7 +691,7 @@ static u32 xy_test(void) {
         if (d > worst) worst = d;
         if (d > 1.0e-3 * a0 + 2.0e-3 && bad++ < 12) printf("xy %u: the fans cover %g of the picture, natp23xy 0's %g\n", it, a1, a0);
     }
-    kh1_vu1_nd23_xy = 1;
+    kh1_vu1_nd23_xy = 0;
     printf("vu1p23vb xy: %u batches drawn with both; natp23xy 0: %u fan triangles, %u of their vertices outside x / y; natp23xy "
            "1: %u fan triangles, none outside, %u polygons cut; the covered area differs by %g at most; %u differ\n", ndrawn, nf0,
            nout0, nf1, kh1_vu1_nd23_xycut[0] + kh1_vu1_nd23_xycut[1] - ncut0, worst, bad);
