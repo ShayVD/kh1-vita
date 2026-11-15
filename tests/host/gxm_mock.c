@@ -967,11 +967,13 @@ static u32 gxm_start; /* 2026-11-04: KH1_HOST_GXM_START=F: no picture before F (
 /* session 142: KH1_HOST_GXM_HASH=1, a hash of the GPU's display and 3D targets at each Nth frame in place of the
  * comparison (which reads the GS model: with the frame on its own thread the model is a frame ahead) */
 static int hash_only;
+int kh1_gxm_mock_raster; /* 2026-11-14: this frame's draws are rasterised (gxm.c's pendunder check marks only then) */
 static void hook(const KH1CmdRec *r) {
     u32 n = frame % (u32)every;
     if (from && frame >= from) n = (u32)every - 1; /* KH1_HOST_GXM_FROM: every frame from there */
     if (frame < gxm_start) n = 0;
     g.raster = n >= (u32)every - 2;
+    kh1_gxm_mock_raster = g.raster;
     g.draws = g.tris = g.pixels = 0;
     memset(&cf, 0, sizeof cf);
     cscene = 0;
