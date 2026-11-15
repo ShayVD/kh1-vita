@@ -182,8 +182,9 @@ static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     o->t = nf(v[5]);
     if (f & KH1_NAT_FOGV) {
         o->q = 1.0f;
+        if (f & KH1_NAT_LIFTOK && v[6] & KH1_NAT_FLIFT) top = KH1_NAT_MI_LIFT; /* 2026-11-14 (natp23lift) */
         f = v[6];
-        top = f & KH1_NAT_FTOP ? KH1_NAT_MI_TOP : 0;
+        top |= f & KH1_NAT_FTOP ? KH1_NAT_MI_TOP : 0;
     } else
         o->q = nf(v[6]);
     o->rgba[0] = (u8)v[7];

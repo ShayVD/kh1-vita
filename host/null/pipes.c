@@ -1020,6 +1020,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
  * (0 P0 / P4, the map; 1 renderer B's P10 / P11 / P15 / P18; 2 P13; 3 the rest), counted, and their time in the timed
  * recording ops (1 in 8, x8) */
 u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
+u32 kh1_pipes_nat_fogv[2]; /* 2026-11-14 (natp23lift): P2 / P3's ops recorded: writing Z or not GEQUAL, overlays */
 static void r_native_op(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg) {
     u32 p = h[0] & 0xFF, k = p == 0 || p == 4 ? 0 : p == 10 || p == 11 || p == 15 || p == 18 ? 1 : p == 13 ? 2 : 3, t0;
     Kh1ProfileFlow flow=kh1_profile_flow_begin(2);
@@ -1044,6 +1045,11 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
          * 2026-11-12: the Gummi's cached batches (natdraw.h natgummivb), lit vertices (form 3), their light rows and
          * colour blocks after the matrix */
         u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG, gum = (h[0] & 0xFF) == KH1_NAT_GUM_PROG;
+        /* 2026-11-14 (natdraw.h KH1_NAT_FLIFT, natp23lift): the near-plane fans of an overlay (ZTE, ZTST GEQUAL, no Z
+         * write: vertex.h's zlift rule) are raised; a draw that writes Z leaves its depth as it is */
+        u32 liftok = (rec_r.test_lo >> 16 & 1) && (rec_r.test_lo >> 17 & 3) == KH1_ZTST_GEQUAL && (rec_r.zbuf_hi & 1)
+                         ? KH1_NAT_LIFTOK : 0;
+        if (h[4] & KH1_NAT_FOGV) kh1_pipes_nat_fogv[liftok != 0]++;
         if (map || gum) kh1_nat_fold_map(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         else kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         nt_mark(0);
@@ -1072,7 +1078,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                 for (i = 0; i < sg[s].nrec; i++, q += KH1_NAT_REC_QW(q) * 4) {
                     u32 cnt, w6;
                     if (!(q[3] & KH1_NAT_VB)) {
-                        if (!map) n += kh1_nat_tris0(q, 1, h[4], !pass, nat_v + n, KH1_NAT_VERTS - n, &lost);
+                        if (!map) n += kh1_nat_tris0(q, 1, h[4] | liftok, !pass, nat_v + n, KH1_NAT_VERTS - n, &lost);
                         continue;
                     }
                     w6 = q[6];

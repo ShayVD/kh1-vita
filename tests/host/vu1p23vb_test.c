@@ -225,6 +225,7 @@ static u32 far_test(void) {
     static u32 a0[ND_QW + 64][4], n0;
     u32 it, bad = 0, nfar = 0, nfarb = 0, ntop = 0, nin = 0, nclip = 0, nback = 0;
     kh1_vu1_nd23_eye = 0; /* (stage 6's rules: a vertex behind the eye hands the batch back; eye_test has natp23eye) */
+    kh1_vu1_nd23_lift = 0; /* (2026-11-14: the fans without natp23lift's mark, as when this was written; eye_test has it) */
     kh1_natvb3 = 0;
     kh1_natvb = 2;
     for (it = 0; it < 4000; it++) {
@@ -323,6 +324,7 @@ static u32 far_test(void) {
     }
     kh1_vu1_nd23_far = 1;
     kh1_vu1_nd23_eye = eye0;
+    kh1_vu1_nd23_lift = 1;
     printf("vu1p23vb far: %u batches with a vertex past the far plane drawn (%u of them also clipped at the near plane), %u "
            "vertices at the largest Z (%u of the batches' own), %u inside drawn alike, %u given back (behind the eye), %u differ\n",
            nfarb, nclip, ntop, nfar, nin, nback, bad);
@@ -419,10 +421,10 @@ static int ev_same(const u32 *v, const EV *e, u32 flag, int p3) { /* a payload v
     u32 k, rgba = 0, top, f = ev_f(e, p3, &top);
     for (k = 0; k < 4; k++) rgba |= ((u32)sat0(e->col[k]) & 0xFF) << (k * 8);
     return v[0] == ff(e->x[0]) && v[1] == ff(e->x[1]) && v[2] == ff(e->x[2]) && v[3] == flag && v[4] == ff(e->st[0]) &&
-           v[5] == ff(e->st[1]) && v[6] == (f | (top ? KH1_NAT_FTOP : 0)) && v[7] == rgba;
+           v[5] == ff(e->st[1]) && v[6] == (f | (top ? KH1_NAT_FTOP : 0) | (kh1_vu1_nd23_lift ? KH1_NAT_FLIFT : 0)) && v[7] == rgba;
 }
 static u32 eye_test(void) {
-    u32 it, bad = 0, nbeh = 0, ndrawn = 0, nback = 0, nbackz = 0, npol = 0, nrec = 0, nnear = 0, nsame0 = 0;
+    u32 it, bad = 0, nbeh = 0, ndrawn = 0, nback = 0, nbackz = 0, npol = 0, nrec = 0, nnear = 0, nsame0 = 0, nlift = 0;
     kh1_natvb3 = 0;
     kh1_natvb = 2;
     kh1_vu1_nd23_far = 1;
@@ -515,6 +517,33 @@ static u32 eye_test(void) {
                     break;
                 }
             }
+            for (j = 0; j < nv; j++) /* 2026-11-14 (natp23lift): the strip's own vertices never carry the mark */
+                if (rec[4 + j * 8 + 6] & KH1_NAT_FLIFT && bad++ < 12) printf("eye %u: strip vertex %u marked\n", it, j);
+            { /* the listed vertices' mi (natdraw.c put0): a fan's 0xA0 (0xE0 at the largest Z) when the draw is an overlay
+               * (KH1_NAT_LIFTOK), else as without the mark; the strip's never.  A fan's are the records after the first */
+                static KH1GpuVert lv[2][2][800];
+                u32 lost, pass, ok, t[2], nl = 0, nf = 0;
+                for (pass = 0; pass < 2; pass++) {
+                    for (ok = 0; ok < 2; ok++)
+                        t[ok] = kh1_nat_tris0(cap[2], cap[0][1], cap[1][0] | (ok ? KH1_NAT_LIFTOK : 0), !pass, lv[ok][pass],
+                                              800, &lost);
+                    if (t[0] != t[1] && bad++ < 12) printf("eye %u: the overlay flag changes the list's length\n", it);
+                    for (i = 0; i < t[0] && i < t[1]; i++) {
+                        KH1GpuVert a2 = lv[0][pass][i], b2 = lv[1][pass][i];
+                        nl += (b2.pad[0] & KH1_NAT_MI_LIFT) != 0;
+                        if (a2.pad[0] & KH1_NAT_MI_LIFT && bad++ < 12) printf("eye %u: mi's lift bit without the flag\n", it);
+                        b2.pad[0] &= ~KH1_NAT_MI_LIFT;
+                        if (memcmp(&a2, &b2, sizeof a2) && bad++ < 12) printf("eye %u: the flag changes more than mi's bit\n", it);
+                    }
+                }
+                { /* every vertex of every fan record that lists a triangle carries the bit, and only those */
+                    const u32 *r = rec + 4 + nv * 8;
+                    u32 rr;
+                    for (rr = 1; rr < cap[0][1]; rr++, r += 4 + 3 * 8) nf += (r[4 + 2 * 8 + 3] & 0xFFFF) ? 3 : 0;
+                    if (nl != nf && bad++ < 12) printf("eye %u: %u listed vertices raised, the fans' %u\n", it, nl, nf);
+                    nlift += nl;
+                }
+            }
             q = 1;
             for (p = 0; p < np; p++) {
                 u32 fw = pos[pj[p]][3];
@@ -539,9 +568,10 @@ static u32 eye_test(void) {
     }
     nbackz = kh1_vu1_nd23_eyeback[0] + kh1_vu1_nd23_eyeback[1];
     printf("vu1p23vb eye: %u batches with a vertex behind the eye: %u drawn (%u triangles clipped at the near plane, %u of "
-           "them kept, in %u fan records), %u given back as the reference (%u counted), %u without drawn alike; %u differ\n",
-           nbeh, ndrawn, npol, nnear, nrec, nback, nbackz, nsame0, bad);
-    return bad || ndrawn < 500 || nback < 50 || nsame0 < 300;
+           "them kept, in %u fan records, %u listed vertices raised as an overlay's), %u given back as the reference (%u "
+           "counted), %u without drawn alike; %u differ\n",
+           nbeh, ndrawn, npol, nnear, nrec, nlift, nback, nbackz, nsame0, bad);
+    return bad || ndrawn < 500 || nback < 50 || nsame0 < 300 || nlift < 1000;
 }
 
 int main(void) {
