@@ -1779,6 +1779,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                    kh1_vita_upstamp_checked, kh1_vita_upstamp_bad, kh1_vita_upstamp_missed, kh1_gsmem_idchk_n,
                    kh1_gsmem_idchk_bad, kh1_gsmem_idchk_bad_b, kh1_gsmem_id_kind[1], kh1_gsmem_id_kind[2], kh1_gsmem_id_kind[3],
                    kh1_vita_pend_all_n, kh1_vita_pend_all_us, kh1_vita_pend_us, kh1_vita_pend_full);
+        if (nf % 500 == 0) fflush(0); /* (every stream: stdout is the Vita SDK header's here) */
     }
 #endif
     if (!ready) return;
@@ -1883,7 +1884,11 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 put.nv = 0;
                 ps_owed_n = 0;
                 if (need >> c->tgt & 1 && PS_ON && kh1_vita_pendunder && ps_nu[c->tgt]) ps_look(r, i, cur);
-                if (need >> c->tgt & 1 && kh1_vita_pendgpu && !scene_done(cur->used) && put_fill(cur))
+                /* (2026-11-15: not on a frame the host's stand-in does not rasterise: put_draw's quads would never reach the
+                 * target's memory there while the blocks stop being pending and, with upstamp or pendsame, count as held:
+                 * the CPU writes them then, as it does when the target's scene is done.  The frame-3019 3D hash of the
+                 * first upstamp runs differed on / off by exactly that) */
+                if (need >> c->tgt & 1 && kh1_vita_pendgpu && kh1_gxm_mock_raster && !scene_done(cur->used) && put_fill(cur))
                     need &= ~(1u << c->tgt); /* 2026-11-01: the GPU writes them, first in the scene (put_draw) */
                 if (need) { /* (with pendlazy only the scene's targets, as vitagl.c: the others' blocks stay pending) */
                     if (kh1_vita_pendlazy) pend_flush_sel(need, 1);
