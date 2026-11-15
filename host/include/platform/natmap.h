@@ -36,6 +36,8 @@ typedef struct {
     u32 ndirect;
     u32 v0, nv;          /* its vertices in the output's vertex array */
     u32 t0[2], nt[2];    /* its triangles (3 indices each, relative to v0) by kind, in the output's index array */
+    u32 w0, w1;          /* (C4) its own words in the stream: from after the previous MSCNT or DIRECT to after its MSCNT */
+    u32 clwl;            /* (C4) STCYCL as its MSCNT finds it: cl | wl << 8 */
 } KH1NatMapBatch;
 
 typedef struct {
@@ -135,6 +137,14 @@ extern KH1PipesT1 kh1_pipes_t1;
 void kh1_pipes_t1_mark(u32 on);
 /* (the room's cell data range, natmap.c: the lowest and highest cell address seen, for T1's source addresses) */
 extern u32 kh1_natmap_cells_lo, kh1_natmap_cells_hi;
+
+/* ---- C4 (docs/native-map-renderer.md, natmapc4=1): a P2 / P3 cell with a batch a z plane cuts is no longer left whole
+ * to the walk: its inside batches are drawn from the room and each cut batch's own words (kh1_natmap_batch_words) are
+ * walked through dmawalk.c's hook, in the cell's order, so nd_23 (main's clipping) draws it as before.  Counts: cells
+ * drawn that way, batches walked in them */
+extern int kh1_natmap_c4;
+extern u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
+extern void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
 /* (codes, C2 step 2: when not 0 (14 words), also tag 0's last two words NOPs and tag 1's last six words codes that take
  * no data (MSCAL, BASE, OFFSET, NOP), which it gets in codes[0..5]; C3: tag 2's eight words in codes[6..13] when they are
  * STCYCL 1,1; UNPACK V4-32 1 +TOPS; the GIF tag; MSCNT; NOP, else codes[6] = 0) */

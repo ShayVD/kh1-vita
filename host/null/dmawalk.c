@@ -935,6 +935,9 @@ static u32 nm_c2_q[48][4], nm_c2_codes[14];
 static int nm_c2_ok, nm_c2_chk, nm_c2_ns;
 u32 kh1_natmap_c2_skip[3], kh1_natmap_c2_fail[3], kh1_natmap_c2_checked[3], kh1_natmap_c2_differ[3];
 u32 kh1_natmap_c3_tag2[3]; /* (C3) chains whose tag 2 was taken natively too */
+/* (2026-11-14) the P2 / P3 cells natmap left to the walk: replayed by natgrid [0] or walked [1], their count and time */
+u32 kh1_natmap_left_n[2], kh1_natmap_left_us[2];
+static u32 nm_lt0;
 const char *kh1_natmap_c2_what;
 static void nm_c1_dump(int kind, const u32 (*tags)[2]) {
     static u32 vfo[32][4], memo[24][4], io;
@@ -1425,6 +1428,25 @@ static void nm_direct_cb(void *ctx, const u32 *q, u32 n) {
     kh1_gsq_put(w_t1mark, &on, 1, 0, 0);
     ng_direct(ctx, q, n);
     kh1_gsq_put(w_t1mark, &off, 1, 0, 0);
+}
+/* 2026-11-14 (natmap C4, natmapc4=1): one batch of a map cell walked on its own: its STCYCL, then its words (unpacks,
+ * MSCNT) as vif_block takes a REF's, an unpack's data handed on in one run (natchain's hold) */
+static void nm_walk_words(void *ctx, const u32 *w, u32 n, u32 clwl) {
+    VifStream *v = (VifStream *)ctx;
+    u32 i = 0, a = (u32)(unsigned long)w;
+    vif_word(v, 0x01000000u | clwl, a);
+    while (i < n) {
+        if (v->need && !v->pad && !v->in_direct) {
+            u32 k = n - i < v->need ? n - i : v->need;
+            if (kh1_dma_vu1 && !v->vif0) vif1_feed(w + i, k);
+            v->need -= k;
+            i += k;
+            continue;
+        }
+        vif_word(v, w[i], a + i * 4);
+        i++;
+    }
+    v->pos = 0;
 }
 static void ng_path1(void *ctx, u32 n) {
     (void)ctx;
@@ -2052,6 +2074,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                     o.path1 = ng_path1;
                     kh1_vu1_grid_kind = grid_kind;
                     /* 2026-11-13 (natmap=3, M4): P2 / P3 cells from the native room first, in their place */
+                    kh1_natmap_walk_words = nm_walk_words; /* (C4: a cut batch walked on its own) */
                     if (grid_kind > 0 && kh1_natmap >= 3 &&
                         kh1_natmap23_cell((const u32 *)(unsigned long)data, qwc, grid_kind, kh1_natgrid_gen, i == 3, &v,
                                           nm_direct_cb, ng_path1, &cl, &wl, &nb, &nd)) {
@@ -2061,11 +2084,17 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                         kh1_grid_tex[grid_kind] += nd;
                         continue;
                     }
+                    nm_lt0 = grid_kind > 0 && kh1_natmap >= 3 && kh1_vu1_clock ? kh1_vu1_clock() : 0; /* (natmap: a cell it left) */
                     if (kh1_natgrid_replay((const u32 *)(unsigned long)data, qwc, &o, &cl, &wl, &nb, &nd)) {
                         v.cl = cl;
                         v.wl = wl;
                         kh1_grid_batches[grid_kind] += nb;
                         kh1_grid_tex[grid_kind] += nd;
+                        if (nm_lt0) {
+                            kh1_natmap_left_us[0] += kh1_vu1_clock() - nm_lt0;
+                            kh1_natmap_left_n[0]++;
+                            nm_lt0 = 0;
+                        }
                         continue;
                     }
                     kh1_natgrid_flush(); /* (0.0.44: before the recording starts, which would take its DIRECTs) */
@@ -2086,6 +2115,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 if (ng_rec) {
                     ng_rec = 0;
                     kh1_natgrid_rec_end(!v.need && !v.pad && !v.nq && !v.in_direct, v.cl, v.wl);
+                }
+                if (nm_lt0) { /* (2026-11-14: a P2 / P3 cell natmap left, walked: its VIF words decoded, nd_23 on its batches) */
+                    kh1_natmap_left_us[1] += kh1_vu1_clock() - nm_lt0;
+                    kh1_natmap_left_n[1]++;
+                    nm_lt0 = 0;
                 }
             }
         }

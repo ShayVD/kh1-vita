@@ -914,3 +914,59 @@ differed too is not known). The game-data state: differing 0. P3 cells from the 
 0.0.138 prints such a difference in full (both pair and cycle counts, TOP, the translation's TPC, `tr_lost`, and
 whether the registers and memory differ too), and the log's natsetup differences are per window now (0.0.137 printed
 the running total).
+
+### C3 on the Vita again (0.0.138): the one difference explained
+
+The one difference came back once (P3 from 008), now printed in full: `pairs native 4294851976 translation 5, cycles
+native 4294847334 translation 8 ... registers / memory the same`. The native side's counts went *down* by ~115,000
+during the run: the watchdog's `kh1_vu1_stats` zeroed the VU's counters (`st`) on its own thread while `nat_check`
+had them saved, so the native run's delta wrapped. A race of the counters the check compares, not of the run: the
+registers and memory were the same, and every other compare in both runs (~5,000) matched. So the set-up and the MSCNT
+entry as C are taken as checked, and the config goes back to `natsetup=1` with `natmapc2=5`: a map chain natmap draws
+whole is now out of the VIF / VU emulation.
+
+## The cells natmap leaves (2026-11-14)
+
+What 0.0.138's log says about the ~5–8 % of P3 cells natmap does not draw (a batch whose vertices cross a z plane):
+they are already drawn by native C, not by the VU program. The walk feeds their batches to `nd_23`, and main's
+clipper draws them (`natp23eye=1: P3 992 batches drawn with a vertex behind the eye`, `natvb3=1: ... 601 found but
+drawn by the CPU (a vertex outside the z planes)`, **0 handed back**, `natp23diag` 0 given back). What is still the
+emulation for them is the way there: the walk's word-by-word decode of each cell's VIF stream (its codes, unpacks and
+DIRECTs) into the VIF1 calls that hold the unpacks for `nd_23`.
+
+0.0.139 times them on the game thread (`natmap cells left: replayed by natgrid N (ms), walked N (ms)`), with
+`natsetup=1` (no doubled compare), to see whether taking that decode out is worth it: natmap would hand each batch's
+unpacks (it read them when it built the room) straight to the same VIF1 calls, as C2 / C3 did for the set-up.
+
+**0.0.139 on the Vita (`natsetup=1`, a walk, per 2 s window):** the cells natmap left were all walked (natgrid replayed
+0): **200–500 cells, 27–111 ms** on the game thread, ~0.15–0.25 ms a cell. That is most of what P3's grid chains cost
+now (their whole time 19–535 ms a window, swinging with the view). A walked cell is not only its decode: every batch of
+it goes through `nd_23` (natvb3's lookup, then the CPU build with main's clipping for the ones a plane cuts), and a cell
+is walked whole when *one* of its batches crosses a plane. Threads: game 1.55–1.70 s, gs worker 1.08–1.19 s, **gpu
+1.88–1.93 s** (still the limit); ~26–28 pictures a second on this walk.
+
+**Next (C4, design):** per batch instead of per cell. natmap draws a crossing cell's inside batches from the room, and
+hands only the batches a plane cuts to `nd_23`, fed straight from the unpacks it read when it built the room (each
+batch's `STCYCL`, unpacks and `MSCNT` through the VIF1 calls, as C2 / C3 do for the set-up), in the cell's order (the
+room's run flushed before each one, the texture state of the batch's DIRECT kept). The walk then decodes no map cell.
+
+### C4: cut cells drawn batch by batch (0.0.140, `natmapc4=1`)
+
+- `natmap.c kh1_natmap_cell` keeps each batch's own words in its cell's stream (`w0`, from after the previous MSCNT or
+  DIRECT, to `w1`, after its MSCNT) and the STCYCL its MSCNT finds (`clwl`); `gpu_cell` keeps them per stub.
+- `kh1_natmap23_cell`: a cell whose bounds cross a plane is tested batch by batch as before; with `natmapc4=1`, instead
+  of leaving the whole cell to the walk when a batch is cut, it draws the inside batches from the room and, at each cut
+  batch (in the cell's order: the room's run handed over first, the group's DIRECT already sent), calls
+  `kh1_natmap_walk_words`: `dmawalk.c nm_walk_words` walks that batch's STCYCL and own words alone (unpacks handed on in
+  one run, so natchain holds them), and its MSCNT runs `nd_23` with main's clipping as before. Cells are still left
+  whole for a sphere-map cell, a cell not laid out, or a cut batch past the first 1,024.
+- Log: `natmap cells left: ...; natmapc4=1: cells drawn batch by batch N, cut batches walked in them N`.
+- Host: `natmap_test`'s C4 section (planes taking boxes up to 600 wide): every non-sphere cell drawn, each cut batch's
+  walked words exactly its own (offset, count, STCYCL, ending on its MSCNT), the stubs before it handed over first.
+  al00_01: 222 cells, 221 batches walked, 4 stubs; di00_03: 652 / 603 / 133; dh00_03 (Destiny Islands): 535 / 510 / 124.
+
+**C4 on the Vita (0.0.140, `natmapc4=1`, a walk, per 2 s window):** cells left whole to the walk **0** (0.0.139:
+200–500, 27–111 ms); 122–293 cells drawn batch by batch, 177–482 cut batches walked in them (nd_23's clipping). M4's
+line: P3 cells drawn from the room **100 %** (e.g. 7,654 of 7,654). P3's grid chains 35–132 ms a window. Threads:
+game 1.50–1.57 s (0.0.139: 1.55–1.70), gs worker 1.21–1.28 s, **gpu 1.96–1.99 s: 100 %, the limit**. The map's
+cells no longer go through the walk's decode; what the walk still does in a map chain is the cut batches' own words.

@@ -1799,10 +1799,19 @@ u32 kh1_pipes_frame_arg, kh1_pipes_job_arg;
 void (*kh1_pipes_gpu_wait)(void);
 void (*kh1_pipes_gpu_put)(KH1GsqFn fn, const u32 *args, u32 nargs);
 static KH1CmdRec *snap;
-static u32 *snap_texbuf, snap_texcap;
-static u32 snap_texoff[KH1_TEXCACHE_SLOTS];
-static u8 snap_hastex[KH1_TEXCACHE_SLOTS], snap_haspal[KH1_PALCACHE_SLOTS];
-static u32 (*snap_pal)[256];
+/* 2026-11-14 (snap2, docs/gpu-thread-0.0.140.md): the texel and palette copies twice, as gsmem.c's; snap_c the copy the
+ * worker writes (snap_marked), snap_rc the one the frame being submitted reads (kh1_pipes_frame_texels / _pal) */
+static u32 *snap_texbufb[2], snap_texcapb[2];
+static u32 snap_texoffb[2][KH1_TEXCACHE_SLOTS];
+static u8 snap_hastexb[2][KH1_TEXCACHE_SLOTS], snap_haspalb[2][KH1_PALCACHE_SLOTS];
+static u32 (*snap_palb[2])[256];
+static int snap_c, snap_rc;
+#define snap_texbuf snap_texbufb[snap_c]
+#define snap_texcap snap_texcapb[snap_c]
+#define snap_texoff snap_texoffb[snap_c]
+#define snap_hastex snap_hastexb[snap_c]
+#define snap_haspal snap_haspalb[snap_c]
+#define snap_pal snap_palb[snap_c]
 
 static int snap_frame(void) {
     u32 i, need = 0;
@@ -1880,14 +1889,15 @@ static void w_hook_empty(const u32 *a, const u32 *d, u32 n) {
 /* the texels of texture cache entry `slot` the frame's upload reads (the copy's when the frame was copied) */
 const u32 *kh1_pipes_frame_texels(s32 slot) {
     if (slot < 0 || slot >= KH1_TEXCACHE_SLOTS) return 0;
-    if (kh1_pipes_snap) return snap_hastex[slot] ? snap_texbuf + snap_texoff[slot] : 0;
+    if (kh1_pipes_snap)
+        return snap_hastexb[snap_rc][slot] ? snap_texbufb[snap_rc] + snap_texoffb[snap_rc][slot] : 0; /* (snap2's copy) */
     return tex_ok ? tex->slot[slot].tex : 0;
 }
 
 /* palette slot `slot`'s 256 words as the frame's palette fill reads them */
 const u32 *kh1_pipes_frame_pal(s32 slot) {
     if (slot < 0 || slot >= KH1_PALCACHE_SLOTS) return 0;
-    if (kh1_pipes_snap) return snap_haspal[slot] ? snap_pal[slot] : 0;
+    if (kh1_pipes_snap) return snap_haspalb[snap_rc][slot] ? snap_palb[snap_rc][slot] : 0;
     return pal->slot[slot].col;
 }
 
@@ -1977,6 +1987,8 @@ static void w_submit(const u32 *a, const u32 *d, u32 n) {
     KH1CmdRec *s = sub_buf[a[1] & 1];
     (void)d;
     (void)n;
+    snap_rc = (int)(a[2] & 1); /* (snap2: the frame's copies, GS memory's and the texels' / palettes') */
+    kh1_gsmem_snap_select(snap_rc);
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(s);
     if (!kh1_natvb_fenced && s->xseq) kh1_natvb_publish(s->xseq);
@@ -1990,7 +2002,7 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     frame_begin();
     if (kh1_vu1_clock) kh1_pipes_frame_us[6] += kh1_vu1_clock() - t0;
     if (kh1_recq_thread && kh1_pipes_gpu_put && kh1_pipes_gpu_wait) {
-        u32 i = rf_n++, b[2];
+        u32 i = rf_n++, b[3];
         t0 = clk();
         /* the submits done with this copy (sub[i & 1]) and with the ring slot the next frame writes: with three slots
          * every submit up to i - 2, with two every one before (i - 1) */
@@ -2004,7 +2016,8 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
             kh1_pipes_sub_copy_us += clk() - t0;
             b[0] = a[0];
             b[1] = KH1_RING_FRAMES > 2 ? i & 1 : 0;
-            kh1_pipes_gpu_put(w_submit, b, 2);
+            b[2] = a[1]; /* (snap2: the copy rq_frame wrote for this frame) */
+            kh1_pipes_gpu_put(w_submit, b, 3);
             kh1_cmd_reset_frame(rec);
             return;
         }
@@ -2012,6 +2025,8 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     } else if (kh1_recq_thread)
         rf_n++;
     t0 = clk();
+    snap_rc = (int)(a[1] & 1);
+    kh1_gsmem_snap_select(snap_rc);
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(rec);
     vb_frame_done();
@@ -2023,7 +2038,7 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
 static int snap_marked(void) {
     u32 i, need = 0;
     if (!snap_pal && !(snap_pal = (u32 (*)[256])malloc(KH1_PALCACHE_SLOTS * 1024))) return -1;
-    if (kh1_gsmem_snap_take() < 0) return -1;
+    if (kh1_gsmem_snap_take_into(snap_c) < 0) return -1;
     memset(snap_hastex, 0, sizeof snap_hastex);
     memset(snap_haspal, 0, sizeof snap_haspal);
     for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
@@ -2051,17 +2066,28 @@ static int snap_marked(void) {
 }
 
 /* the frame op as a recording op; 0 when put, -1 when a copy failed (the frame op then stays on the worker) */
+static s32 snap_use[2] = { -1, -1 }; /* (snap2) the last frame op (rq_n) whose submit reads each copy */
 static int rq_frame(void) {
-    u32 a = kh1_pipes_frame_arg;
+    u32 a[2];
+    int two = kh1_gsmem_snap2 && kh1_recq_thread;
+    a[0] = kh1_pipes_frame_arg;
     /* the copies change only when the frame wrote GS memory or decoded or filled an entry: else the op reads the
      * copies the last one does (the Dive's every other frame: nothing drawn) and nothing waits */
     if (fr_marks || !kh1_gsmem_snap_same()) {
         pf_mark(2);
-        if (rq_posted) kh1_recq_wait(rq_pos); /* the last frame op is done with the copies */
-        if (rq_posted && kh1_recq_thread) { /* item B: and its submit, posted to the GPU thread */
+        if (two) { /* 2026-11-14 (snap2): the other copy, once the submit that last read it has ended */
             u32 t0 = clk();
-            kh1_q_wait_count(&sub_done, rq_n);
+            snap_c ^= 1;
+            if (snap_use[snap_c] >= 0) kh1_q_wait_count(&sub_done, (u32)snap_use[snap_c] + 1);
             kh1_pipes_cp_wait_us += clk() - t0;
+        } else {
+            snap_c = 0;
+            if (rq_posted) kh1_recq_wait(rq_pos); /* the last frame op is done with the copies */
+            if (rq_posted && kh1_recq_thread) { /* item B: and its submit, posted to the GPU thread */
+                u32 t0 = clk();
+                kh1_q_wait_count(&sub_done, rq_n);
+                kh1_pipes_cp_wait_us += clk() - t0;
+            }
         }
         pf_mark(3);
         if (snap_marked()) {
@@ -2075,7 +2101,9 @@ static int rq_frame(void) {
     memset(fr_tex, 0, sizeof fr_tex);
     memset(fr_pal, 0, sizeof fr_pal);
     fr_marks = 0;
-    kh1_recq_put(r_frame, &a, 1, 0, 0);
+    a[1] = (u32)snap_c;
+    snap_use[snap_c] = (s32)rq_n; /* (this frame op's submit reads copy snap_c) */
+    kh1_recq_put(r_frame, a, 2, 0, 0);
     rq_pos = kh1_recq_pos();
     rq_posted = 1;
     rq_n++;

@@ -79,6 +79,19 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     m23_calls++;
     return ++kh1_natvb_seq;
 }
+/* (C4: each cut batch walked, recorded: its words' offset and count, its STCYCL, and the stubs handed over before it) */
+static const u32 *c4_w[8192];
+static u32 c4_n[8192], c4_clwl[8192], c4_seen[8192], c4_count;
+static void c4_walk(void *ctx, const u32 *w, u32 n, u32 clwl) {
+    (void)ctx;
+    if (c4_count < 8192) {
+        c4_w[c4_count] = w;
+        c4_n[c4_count] = n;
+        c4_clwl[c4_count] = clwl;
+        c4_seen[c4_count] = m23_nseen;
+    }
+    c4_count++;
+}
 static u32 cb_directs, cb_path1;
 static const u32 *cb_last_direct;
 static void cb_direct(void *ctx, const u32 *q, u32 n) { (void)ctx; (void)n; cb_directs++; cb_last_direct = q; }
@@ -386,6 +399,70 @@ static void shadow_check(const u8 *d, u32 len) {
                       got_b, want_d, want_b);
                 printf("natmap_test: M4 per batch: planes taking boxes up to 600 wide: %u cells drawn, %u of them by their "
                        "batches' bounds\n", got_d, got_b);
+                { /* C4 (natmapc4=1): every non-sphere cell drawn; in a cell with a batch wider than the planes take, that
+                   * batch's own words walked in its place (after the stubs before it), the others handed over as stubs */
+                    u32 cells4 = 0, cut_want = 0, bad_range = 0, bad_order = 0, left = 0, stubs_want = 0, s_before = m23_nseen;
+                    kh1_natmap_c4 = 1;
+                    kh1_natmap_walk_words = c4_walk;
+                    c4_count = 0;
+                    for (j = 0; j < n; j++) {
+                        u32 e = s1 + et + 16 * (j + 1), lo = rd(d, e + 8), ad = rd(d, e + 12), cl, wl, nb, nd, b, v;
+                        const u32 *data = (const u32 *)(void *)(d + s1 + ad);
+                        f32 cw0 = 1e30f, cw1 = -1e30f;
+                        u32 k0 = c4_count, ncut = 0, nbat;
+                        static u8 cut[1024];
+                        if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+                        if (kh1_natmap_cell(data, lo & 0xFFFF, 1, &cell) != KH1_NATMAP_OK || cell.sphere || cell.nb > 1024)
+                            continue;
+                        nbat = cell.nb;
+                        for (b = 0; b < nbat; b++) {
+                            f32 b0 = 1e30f, b1 = -1e30f;
+                            for (v = 0; v < bat[b].nv; v++) {
+                                union { u32 u; f32 f; } x;
+                                x.u = vert[bat[b].v0 + v].x;
+                                if (x.f < b0) b0 = x.f;
+                                if (x.f > b1) b1 = x.f;
+                            }
+                            if (b0 < cw0) cw0 = b0;
+                            if (b1 > cw1) cw1 = b1;
+                            cut[b] = b1 - b0 > m23_wmax;
+                        }
+                        if (cw1 - cw0 <= m23_wmax) memset(cut, 0, nbat);
+                        for (b = 0; b < nbat; b++) ncut += cut[b];
+                        cells4++;
+                        kh1_natmap23_flush();
+                        {
+                            u32 seen0 = m23_nseen;
+                            if (!kh1_natmap23_cell(data, lo & 0xFFFF, 2, 9, 0, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd)) {
+                                left++;
+                                continue;
+                            }
+                            kh1_natmap23_flush();
+                            (void)kh1_natmap_cell(data, lo & 0xFFFF, 1, &cell); /* (bat[] again: the call reads cells) */
+                            cut_want += ncut;
+                            stubs_want += nbat - ncut;
+                            for (b = 0, v = 0; b < nbat; b++) { /* v: the cut batches seen so far in this cell */
+                                if (!cut[b]) continue;
+                                if (k0 + v >= c4_count || k0 + v >= 8192) { bad_range++; break; }
+                                if (c4_w[k0 + v] != data + bat[b].w0 || c4_n[k0 + v] != bat[b].w1 - bat[b].w0 ||
+                                    c4_clwl[k0 + v] != bat[b].clwl || bat[b].w1 <= bat[b].w0 ||
+                                    data[bat[b].w1 - 1] >> 24 != 0x17)
+                                    bad_range++;
+                                if (c4_seen[k0 + v] - seen0 != b - v) bad_order++; /* (the b - v stubs before it handed over) */
+                                v++;
+                            }
+                            if (c4_count - k0 != ncut) bad_range++;
+                        }
+                    }
+                    kh1_natmap23_flush();
+                    CHECK(!left && c4_count == cut_want && !bad_range && !bad_order && m23_nseen - s_before == stubs_want,
+                          "C4: %u cells, %u left, %u batches walked of %u cut, %u bad ranges, %u out of order, %u stubs of %u",
+                          cells4, left, c4_count, cut_want, bad_range, bad_order, m23_nseen - s_before, stubs_want);
+                    printf("natmap_test: C4: %u cells drawn batch by batch where cut, %u cut batches walked on their own, %u "
+                           "stubs handed over\n", cells4, c4_count, m23_nseen - s_before);
+                    kh1_natmap_c4 = 0;
+                    kh1_natmap_walk_words = 0;
+                }
                 m23_wmax = 1e30f;
             }
         }

@@ -7,6 +7,8 @@ and the tools evaluated for this port.
 | Topic | Document |
 |---|---|
 | Native map renderer: design, all-maps survey, milestones | [natmap design](native-map-renderer.md) |
+| The graphics thread after the native map (0.0.140): where its time goes, what can take it off the limit | [gpu thread 0.0.140](gpu-thread-0.0.140.md) |
+| Cutting the CPU cost of each draw with GXM precomputed draws: path today, API, references, plan (research) | [vita gpu draw submission](vita-gpu-draw-submission.md) |
 | Native objects renderer (renderer B): costs per chain, milestones | [objects](native-objects-renderer.md) |
 | origin/main merged (#67–#75) and the plan reviewed: map or renderer B | [main merge 2026-11-13](main-merge-2026-11-13.md) |
 | Live view A/B on hardware: waterfall, sky, ground, horizon; loose 256×256 texture, GS-worker sync, behind-eye P3 | [0.0.107 live views](destiny-islands-live-views-0.0.107.md) |
