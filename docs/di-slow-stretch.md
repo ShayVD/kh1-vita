@@ -70,9 +70,10 @@ Reading it:
   upload 59 textures (205 ms; 2.5 MiB converted in `0.6.83-di-def-1`), wait 476 ms for the GPU, and fill natvb /
   natgrid / natjc's entries. From the next window the same view is at the cap.
 - The `gametime` count (docs/game-time.md) drops the vblanks over its cap of 5 in these windows: 33-42 in A and
-  24-30 in B in the four runs of 0.6.61 and later (frames of 100-430 ms). That is game-time.md's "239 vblanks
-  dropped in a run"; the route's first load (frames 3,040-3,290, the Dive's start: 33 reads, 3,906 sectors) has
-  the rest of them.
+  24-30 in B in the four default runs of 0.6.61 and later (frames of 100-430 ms; 90 in `0.6.61-di-def-1` with the
+  window before). Of game-time.md's "239 vblanks dropped in a run" (`0.6.61-di-gt2-1`, the count on from the
+  start) 101 are this load, 75 the route's first load (frames 3,040-3,290, the Dive's start: 33 reads, 3,906
+  sectors) and 63 at four other places.
 
 ### The disc reads: one sector a call
 
@@ -119,3 +120,58 @@ What it can give: most of the ~0.9 s the game thread is blocked in A and B, if t
 request reads as fast as the card allows. It does not touch the ~1.35 s of code in A and B, or window C.
 
 ## Checks
+
+- **Unit** (`cdbulk_test`, natively and as the selftest builds it, `gcc -m32` in the host container): 156 checks, 0
+  failed. A copy of cd_image.c with the offsets broken fails 30 of them.
+- **The real disc image, 32-bit host** (a scratch program over cd_image.c, `cdbulk=2`): the load's 14 requests and
+  five past 2 GiB (to the image's last sectors): 18 whole reads compared, 0 differed; the request past the end
+  answers 0 as before.
+- **Vita3K, 0.7.41** (`renderer=native fps=1 wide=1 skipscenes=0 distart=1 frames=9000`; logs in this worktree's
+  `build/dss/v3k/0.7.41-cdbulk{1,2,0}`): all three reach frame 9,000 with 0 bad DMA sends and the same 26 reads of
+  2,260 sectors. `cdbulk=1`: 29 file-system reads; `cdbulk=0`: 4,174; `cdbulk=2`: 27 compared, 0 differed, 0
+  refused. Vita3K's own times mean nothing for the console (24 ms against 77 ms for all of them).
+- **Vita3K does not run the jump**: it has no `di_start.sav` (the console keeps it in `ux0:data/kh1`; no VPK packs
+  it), so `distart=1` plays the long route from the title there, and those 9,000 frames are the title and the
+  Dive's first rooms. The island's load was not reproduced off the console, and not on the host either: a host
+  run of the jump takes hours under qemu in the shared VM and would give the same reads, not the Vita's times.
+- `loadprof` printed its lines in Vita3K (0.7.40, `loadprof=4840-5110`: 270 lines).
+
+## The Vita batch (prepared, not run)
+
+VPKs in this worktree's `build/VPK/`: `KH-Vita-0.7.41.vpk` (this branch) and `KH-Vita-0.7.42.vpk` (the same tree
+built with `KH1_FNPROF=1`, for run 6 only). Each run is `renderer=native fps=1 wide=1 skipscenes=0 distart=1` plus:
+
+| run | VPK | config | what it answers |
+| --- | --- | --- | --- |
+| 1, 2 | 0.7.41 | `frames=12000 loadprof=4840-5110` | the load with whole reads: the `disc:` lines' ms, windows A-C, the frame times |
+| 3, 4 | 0.7.41 | `frames=12000 loadprof=4840-5110 cdbulk=0` | the same with a call a sector: the measured disc time behind the estimate above |
+| 5 | 0.7.41 | `frames=5400 cdbulk=2` | the check mode on the console's file system: compared / differed / refused |
+| 6 | 0.7.42 | `frames=5400 fnprof=1 fnprofstart=4860 fnprofend=4970` | the game thread's code in A and B, ranked (`tools/vita/fnprof.py`); its times are not comparable (instrumented) |
+
+Six runs, about 7 minutes each (the runner's first poll is at 360 s): 45 minutes with the two uploads. Run 6 first,
+so the console ends on 0.7.41. Pass: every run reaches its `frames=`, 0 bad DMA sends, run 5 says 0 differed and 0
+refused. Read: A-to-C pictures shown (96-105 before), the `disc:` lines' ms and KiB/s on against off, the longest
+`loadprof` frames and their disc share, the dropped vblanks in the `gametime` line.
+
+## Still unmeasured
+
+- **The disc time on the Vita.** ~0.9 s of the load is an estimate from the thread's run clock. Runs 1-4 measure it.
+- **The game thread's code in A and B** (~1.35 s): how much is the decompression, how much the game's room set-up,
+  how much the port's upload work. Run 6 ranks it.
+- **Which frame is the 422 ms one**, and the frames of 280-345 ms in B and 320-445 ms in C. `loadprof` names them.
+- **What the player sees.** Whether the screen is black for all of A and B (the room change fades out and in) was
+  not checked: Vita3K could not reach the load, and the logs do not say. If it is, only the load's length and
+  window C are visible.
+- **Window C on its own.** The first pictures' cost is read from the window lines only.
+
+## What could follow (not done)
+
+1. **Reads on a thread of their own**, if runs 1-2 still show the game thread blocked for long: the game's loader
+   already polls (`while (PlatCdSync(1)) func_0010c150();`, src/io/discfile.c), so `PlatCdRead` can start the read
+   and return, with `PlatCdSync(1)` busy until it is done. The pictures keep coming during a read; the load is not
+   shorter for it (each read ends at the loader's next turn, a frame later at the most).
+2. **The decompression as a native override**, if run 6 ranks `func_00120040` high: it copies a byte at a time
+   backwards; runs of literals and of matches further than their length away can go by blocks.
+3. **Window C**: uploading a room's textures as its files arrive (in B, where the GPU thread is idle 1.7 s of 2)
+   instead of at their first draw, and the same for natvb's entries. Larger; needs C measured on its own first.
+4. **The first run's shader compiles** (above): compile a build's known fragment programs at the start.
