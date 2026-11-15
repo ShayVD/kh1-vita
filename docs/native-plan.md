@@ -5309,6 +5309,7 @@ slot-capture and off-screen targets when their scenes begin (4.9 ms a picture, i
 ordered plan in [road-to-30.md](road-to-30.md): the latest Vita rate of each stretch with its limiting thread, what
 still runs through emulated PS2 paths and what each costs, the steps in order with their evidence and their test,
 what was measured as no help, and when stage 7 is worth taking up again. Add new candidates there, not here.
+The sound's core 1 default (0.7.10, the plan's step 1): [sndcore-default.md](sndcore-default.md).
 
 ### The GPU's fill: the pause menu's background kept, the frame copy's shader (2026-11-14/15, `feat/gpu-fill-2`, VPK 0.6.81, config.txt `bgkeep=`, `fragcut=`)
 
