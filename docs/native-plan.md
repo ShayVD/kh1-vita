@@ -5988,6 +5988,7 @@ slot-capture and off-screen targets when their scenes begin (4.9 ms a picture, i
 
 1. `sndcore=1` as the default when the system core is not granted (+0.7 / +1.0; the worker's core has 1,100 ms a
    window free). It wants one run on a fight and on Destiny Islands first.
+   Done in 0.7.10 (core 1 when core 3 is refused; `sndcore=-1` switches back): docs/sndcore-default.md.
 2. The First District is now GPU-thread-plus-GPU: the next CPU cut on the GPU thread there has to be paired with
    less GPU work a picture (fill), or it turns into waiting (#83's result).
 3. The busier view is the game thread: 51.3 ms of its own work a picture, 863 of each 2,000 in the DMA walks.
