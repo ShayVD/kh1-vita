@@ -171,3 +171,161 @@ the watchdog's 2 s windows in a stretch, scratch `build/fs/speed.py`). The game'
 change and a save, the play timer against a watch, Destiny Islands' opening cutscene against its sound, the opening
 movie with the count on; and why the First District loses 0.7 pictures/s with the count on.
 
+
+## Event scenes (`scenetime=`)
+
+2026-11-15, `feat/scene-time`, VPK 0.7.92; config.txt `scenetime=`, `scenelog=`, `vbpatfrom=`; host
+`KH1_HOST_SCENETIME`, `KH1_HOST_SCENELOG`, `KH1_HOST_VBPAT_FROM`; host/ovr/scenetime.c.
+
+The owner played 0.7.0 on the Vita from a save (`wide=1 fps=0 renderer=native skipscenes=1`, no pad script, so
+`gametime=1` was on; log `build/hw/main-0.7.0-user/kh1.log` in the main checkout) and found the cutscenes "a bit
+laggy and weird". What the log holds, by the `kh1-skip` lines and the room changes:
+
+| frames | what | pictures/s | vblanks dropped over the cap |
+| --- | --- | --- | --- |
+| 8,173-11,222 | an event on Destiny Islands (world 1, rooms 0 and 3), watched for 50 s, then skipped with START | 19.6 (16.5-25.5 a window) after the room's load | 21 in 21 windows (hitches of 128-168 ms) |
+| 11,222-11,632 | that event's skip run (the black screen while the script runs to its end) | 7.4 | 250 |
+| 11,632-11,898 | Disney Castle, world 2 room 0: watched for 4.4 s of game time, skipped | 9-37 a window, then a 60 pictures/s still | 140 |
+| 12,104-12,269 | Disney Castle, world 2 room 3: watched for 2.8 s, skipped | 14-16 | 102 |
+| 12,784-13,316 | Destiny Islands again (world 1 room 0), watched | 9.5-41 | 146 |
+
+So the one scene that was watched for long ran at 3 to 4 vblanks a step with hardly a vblank dropped, and the
+Disney Castle scenes were skipped a few seconds in, most of that time inside their first stalls.
+
+**How a scene advances.** An event scene is the script VM's event (`D_0037A378` bit 1), and the script VM runs on
+the game's step time like everything else: there is no frame counter of its own and nothing tied to the sound
+stream. Its drivers (script_vm.c `func_001c1f80` for the room's script, `func_001c3408` for the second set) are
+tasks run once a step; a timed wait is `x2f4 -= D_002BBDFC`. A voice is a clip the script starts
+(voice.nofill.c `func_001e0338`); the sound driver then plays it against the clock, and the script goes on by its
+own waits or, where the script says so, when the clip has ended (`func_001e0528`). Message windows, the camera and
+the animations are the engine's, scaled by `D_002BBDFC`.
+
+**What goes wrong at 3 to 5 vblanks a step.** The PS2 game ran these scenes at a steady 2. The engine's side takes
+a larger step well; the script VM's side does not:
+
+- **A timed wait ends at the first step after its time, and what ran over is lost.** At 2 vblanks a step a wait of
+  4 takes 4. At 4 vblanks a step a wait of 2 takes 4, a wait of 6 takes 8. A script is a chain of short waits (a
+  voice clip's own wait is 4), so it runs later and later against the voices it started and against the music.
+- **The scripted moves lose speed.** vm_lib.c `func_001dcea8` steps them `(int)(D_002BBDFC / 2)` times a step: once
+  for a step of 3 (two thirds of the speed), twice for 5 (four fifths).
+- **The script's colour and fade tweens count steps** (`func_001cebe8`, `func_001cff28`, `func_001cfff8`).
+- **A scripted jump's arc is worked out from the step it starts in** (vm_lib.c line 1813 on: the wait it sets is
+  `r * (2 - D_002BBDFC + 2)`, which is 0 for a step of 4).
+- **Vblanks over the cap are dropped** (`gametimecap`, and the game's own clamp of 5): a stall inside a scene moves
+  the whole script later against a voice that plays on.
+
+So giving a scene several vblanks a step is right for the engine and wrong for the script: its timing depends on
+the step being the room's.
+
+**The change** (`scenetime=1`, the default; host/ovr/scenetime.c, through the port's override table). While an
+event runs, and not in its skip run, the script steps at the room's own rate whatever the pictures do: steps are
+not merged for the script, pictures are.
+
+- A driver's call stands for the vblanks since its last call. For every `D_002BBE0C + 1` of them (2 in a
+  30 pictures/s room) the script gets one pass with `D_002BBDFC` set to that step's time; the remainder (one
+  vblank) is carried to the next call.
+- The first pass is the game's driver. The others are catch-up passes: the moves and tweens step, the timed waits
+  count down, and a VM whose wait ends runs on until it yields. A VM that is not in a timed wait is left for the
+  next step's driver: it waits on the engine (a move's end, a load, a one-step yield) and the engine has not run in
+  between. The driver's own start of a step (the messages from the game, the reaction table's reset, the camera
+  tweens' tasks) is not repeated.
+- The vblanks over the cap are given to the script as passes, at most 8 a step, the rest owed to the next steps (at
+  most 120 vblanks): the music and the voices play on through a hitch, and the script is what starts the next line
+  and the next cut. A stall with a disc read in it is a load and is dropped as before (the PS2's loads were clamped
+  the same way, and there is nothing to keep in time with), as is one longer than 120 vblanks. The engine's own
+  step stays clamped at the cap, so the animation and the camera still lose a hitch's time over it.
+- A step in time is one pass with the game's own `D_002BBDFC`: the game's code, unchanged. So a scene at 30
+  pictures/s, every scripted run (the count is off under a pad script) and the x86 host build (no override table)
+  are as before.
+- `scenetime=0`: the game's drivers as they are. `scenelog=1` prints each event's start and end and each voice
+  clip the script plays, with their frames. The watchdog's line: `scenetime=1: 71 script passes in 37 steps of
+  events (1.91 a step, the most 3; 121 vblanks); over the cap: 0 vblanks made up, 0 left out (a load)`.
+
+The engine still takes the larger step: the animation, the camera and the effects move 3 to 5 vblanks a picture, as
+in the field. What a scene looks like at 17 pictures/s is not changed by this; when things happen in it is.
+
+**Checked on the host** (the ARM build under qemu; scratch `build/sc/` in the worktree). The route is the scene the
+owner skipped: `tests/host/pads/dc_scene_en.txt` starts a new game and `KH1_HOST_GOTO=2,0,2` leaves the Dive for
+Disney Castle, where the room's script plays Donald's walk (world 2 room 0, 71 s, four voice clips, music
+throughout) and changes to the library (room 3) by itself. `KH1_HOST_SCENELOG=1` prints the frame of each voice
+clip the script starts and the log has the room changes; a frame is a vblank of the clock here, which is also what
+the sound driver plays against, so a mark's frame is its place against the audio. The run in time is the PS2's
+timing. `KH1_HOST_VBPAT_FROM=4000` starts the late pattern 627 vblanks into the scene, after the room's load (under
+a pattern from the boot the title and the load, which count steps, take longer and the comparison says nothing).
+
+How late each mark is against the run in time, in vblanks (60 a second), fix off / on:
+
+| vblanks a step | pictures/s it stands for | clip 0 (1,528) | clip 1 (2,208) | clip 2 (2,796) | clip 3 (4,008) | room change (4,252) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 (in time) | 30 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 3 | 20 | 3 / 0 | 10 / 1 | 19 / 10 | 25 / 10 | 33 / 15 |
+| 3, 4 | 17 | 3 / 3 | 12 / 2 | 30 / 12 | 43 / 11 | 54 / 16 |
+| 5 | 12 | 10 / 5 | 20 / 0 | 37 / 22 | 45 / 20 | 66 / 31 |
+| 2, 2, 2, 8 (a hitch of 3 vblanks over the cap every fourth step) | 17 | 252 / 10 | 450 / 16 | 620 / 16 | 960 / 14 | 988 / 18 |
+| 8 (every step over the cap) | 7.5 | 556 / 20 | 980 / 20 | 1,360 / 48 | 2,100 / 52 | 2,232 / 72 |
+
+- **In time the fix does nothing**: with and without it the marks are on the same frames, and a run with the chain
+  walk and the GS worker (`KH1_HOST_VITALIKE=1 KH1_HOST_GSQ_CHECK=50`, 9,000 frames) gives 180 / 180 identical state
+  and memory digests. A second pad script that goes on pressing CIRCLE through the scene gives the same frames too.
+- **Late but under the cap** the scene was 0.5 to 1.1 s long by its end with the fix off (33 to 66 vblanks in 71 s)
+  and is 0.25 to 0.5 s with it on. What is left is not the script's waits: it comes in steps of about 10 at two
+  places (before clip 2 and at the room change), where the script waits on the engine (a move's or an animation's
+  end is seen at a step's end, and the VM goes on at the next step's driver).
+- **With vblanks over the cap** the scene ran 16 s late (a hitch every fourth step) and 37 s late (7.5 pictures/s)
+  with the fix off: every vblank over the cap is lost to the script while the music plays on. With it on, 0.3 s
+  and 1.2 s: 2,547 and 4,389 vblanks made up, 133 and 100 left out as loads.
+- After the room change every late run is later again (39 to 234 more vblanks with the fix on, as many with it off): the
+  library's load under a pattern, which counts steps. That is the test's, not the scene's: on the Vita a load takes
+  the time it takes whatever the pattern.
+- All ten late runs reach their last frame, rc 0. No picture of a late scene was compared with anything.
+
+**Why those scenes were slow** (the owner's 0.7.0 log; means of the watchdog's 2 s windows, scratch
+`build/sc/win.py`; a thread's ms are its CPU time from the `threads:` line).
+
+The watched Destiny Islands scene, frames 8,820-11,200 (21 windows), 19.6 pictures/s, 51 ms a picture:
+
+| thread | ms a picture | of 2,002 ms a window | what |
+| --- | --- | --- | --- |
+| game | 47.2 | 1,853 (93 %: **the limit**) | the DMA walks 20.5, the game's own code 30.2 (the `split:` line; no vblank wait at all) |
+| GPU | 36.1 | 1,419 | recording 16.7, submit 19.9 |
+| GS worker | 22.4 | 880 | |
+| sound mix / ticks / out | 8.7 / 3.6 / 1.3 | 342 / 143 / 52 | 17-21 voices on |
+
+The walks' 20.5 ms: renderer B's mesh sends 10.3 (6.1 of it VU1's P13 hand-off: 675 runs a picture, all from
+cached entries), the map's grid P3 3.3 and P0 2.1, GIF 1.9, other VIF1 1.2, renderer B's program and header sends
+1.1 and 0.65. The picture is 27,500 triangles in 886 draws: the island's whole map and its characters, the same
+load as the field there. Nothing in it is small: the largest part, the game's own code at 30 ms a step, is over
+90 % of a 30 pictures/s step by itself, and the rest is the walk and hand-over work that docs/road-to-30.md's steps
+are about. **Nothing was cut here.**
+
+The skip run after START, frames 11,285-11,545: 7.4 pictures/s with the game thread at 1,856 ms a window, 117 ms a
+step of it the game's own code. A skip run's step is 128 vblanks of game time (display.c), so everything that
+steps by time does 128 vblanks' work a step; which code takes the 117 ms was not separated (no profile in the log).
+It lasted about 12 s on a black screen for 410 vblanks of game time.
+
+The Disney Castle scenes, frames 11,608-12,289: not steadily slow. Between stalls the game thread is at 590 ms of a
+window and the hooks are in time; the slowest frames are 172 to 709 ms, at each scene's start and each first use:
+
+- shader programs made on first use: 276, 562 and 282 ms in three windows (the log's `Shader Compiler` lines are
+  at the second),
+- textures decoded on the GS worker: 125 and 341 ms (19 and 37 textures), with the game waiting for the worker
+  93 to 1,342 ms a window,
+- large uploads compared and kept on the game thread: 151 and 336 ms in the windows after each room change,
+- CLUT readbacks: 110 to 130 ms a window of GPU waits while the 60 pictures/s still is up.
+
+343 vblanks were dropped over the cap in these nine windows (5.7 s). With the fix the script is given those that
+have no disc read in their step; the first-use stalls themselves are the cost to cut (made-ahead shader programs
+would be the largest single one), and that is not small either.
+
+**On the Vita: still owed.** Nothing here ran on the console. The batch, for VPK 0.7.92 through
+`tools/vita/hw_run.sh` (the owner's config plus `renderer=native wide=1`; `pad=dc_scene_en.txt goto=2,0,2
+scenelog=1 gametime=2 frames=9000`; about 4 minutes a run):
+
+1. `scenetime=1` and 2. `scenetime=0`: the Disney Castle scene by the clock. Compare the `kh1-scene:` clip frames
+   and the room change with the host's run in time (1,528 / 2,208 / 2,796 / 4,008 / 4,252 after the room change to
+   world 2 room 0); the watchdog's `scenetime=` line gives the vblanks made up. `frames` counts the vblanks given,
+   so with the fix off the dropped ones must be added from the `gametime=` lines.
+3. and 4. the same with `vbpat=2,2,2,8 vbpatfrom=4000`: the hitch case with the same pattern as the host's.
+
+And by hand, which no log shows: whether a scene at 17 pictures/s looks right with the script in time (lips against
+the voice, a walk's end against its cut), on the Destiny Islands scene the owner watched.

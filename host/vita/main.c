@@ -53,8 +53,15 @@
  *                             keeps it on under a script too; 0 is the code before: one vblank a hook, so the game
  *                             slows down with the picture rate (latewait's catch-up then only drops the waits).
  *                             `frames` counts the vblanks given, and so do frames=, hold= and a pad script's lines
+ *       scenetime=N           2026-11-15 (docs/game-time.md "Event scenes", host/ovr/scenetime.c): 1 (the default) while
+ *                             an event scene runs the script VM steps at the room's own rate (2 vblanks a pass in a
+ *                             30 pictures/s room) however many vblanks the step took, so its waits, moves and tweens
+ *                             keep the PS2's timing against the voices; and the vblanks over the cap are given to
+ *                             the script (a hitch; not a load's stall).  0: the game's drivers as they are.  scenelog=1 prints
+ *                             each event's start and end and each voice clip's frame
  *       gametimecap=N         the most vblanks one step is given (5, the default, is where the game itself clamps the
  *                             step: under 12 pictures/s the game slows down; the rest of a load's stall is dropped)
+ *       vbpatfrom=N           the pattern only from frame N on (a scene reached in time, then played late)
  *       vbpat=A,B,...         a test pattern in place of the clock: the first hook of each step gives A vblanks, the
  *                             next step's B, ... in turn (0: as many as the game waits for, D_002BBE0C + 1: the same
  *                             game as gametime=0 in fewer hooks).  For Vita3K and the host (KH1_HOST_VBPAT)
@@ -750,7 +757,13 @@ static unsigned hold_n, hold_i;
 /* 2026-11-14: config.txt's gametime=, gametimecap=, vbpat= (kh1_host_vblank); the watchdog's line: hooks, the vblanks
  * given, the vblanks dropped over the cap, the most given to one hook */
 static int game_time = 1, game_time_cap = 5;
+/* 2026-11-15: config.txt's scenetime= and scenelog= (host/ovr/scenetime.c, host/port/sceneskip.c): the script VM in
+ * passes of the room's own step while an event runs; the vblanks given and dropped are its clock */
+extern int kh1_scene_time, kh1_scene_log;
+extern volatile u32 kh1_scene_vblanks, kh1_scene_lost;
+extern u32 kh1_scene_stat[6];
 static u8 vb_pat[16];
+static unsigned long vb_pat_from; /* config.txt's vbpatfrom=: the pattern from this frame on */
 static u32 vb_pat_n, vb_pat_i;
 static volatile u32 gt_hooks, gt_given, gt_dropped, gt_most;
 extern volatile s32 D_004D90F4; /* display.c: the vblanks the handler counted since the last step's end */
@@ -1082,6 +1095,7 @@ static void waitprof_lines(void) {
 /* one vblank given to the game: the frame count, the per-frame lines, the null IOP's frame and the game's handler */
 static void vblank_tick(void) {
     frames++;
+    kh1_scene_vblanks++;
     kh1_vita_game_frame = (u32)frames;
     kh1_profile_cpu_tick(0);
     if (kh1_wp_on) {
@@ -1119,7 +1133,9 @@ void kh1_host_vblank(void) {
     if (in_vblank) return;
     in_vblank = 1;
     kh1_pad_step_lines = vb_pat_n || (timed && kh1_vita_pad_script);
-    if (vb_pat_n) { /* the test pattern: a step's first hook */
+    if (vb_pat_n && frames < vb_pat_from) /* vbpatfrom=N: in time (a hook is a vblank, waited for) until frame N */
+        ;
+    else if (vb_pat_n) { /* the test pattern: a step's first hook */
         if (D_004D90F4 == 0) {
             n = vb_pat[vb_pat_i++ % vb_pat_n];
             if (n == 0) n = D_002BBE0C + 1;
@@ -1131,6 +1147,7 @@ void kh1_host_vblank(void) {
         if (d >= 1) {
             n = d > game_time_cap ? game_time_cap : d;
             gt_dropped += (u32)(d - n);
+            kh1_scene_lost += (u32)(d - n); /* (scenetime=1 gives them to an event's script while a voice plays) */
             vcount += d;
         } else
             vcount++;
@@ -1378,6 +1395,15 @@ static int watchdog(SceSize args, void *argp) {
                      "over the cap of %d dropped\n", game_time,
                      vb_pat_n ? " (vbpat: a pattern, not the clock)" : game_time == 1 && kh1_vita_pad_script ? " (off: a pad script plays)" : "",
                      g, h, h ? g / h : 0, h ? g * 100 / h % 100 : 0, m, d, game_time_cap);
+            }
+            { /* 2026-11-15 (host/ovr/scenetime.c): an event's script against the clock */
+                static u32 s0[5];
+                u32 s[5], i;
+                for (i = 0; i < 5; i++) { s[i] = kh1_scene_stat[i] - s0[i]; s0[i] += s[i]; }
+                vlog("kh1-vita: scenetime=%d: %u script passes in %u steps of events (%u.%02u a step, the most %u; %u "
+                     "vblanks); over the cap: %u vblanks made up, %u left out (a load)\n", kh1_scene_time, s[1], s[0],
+                     s[0] ? s[1] / s[0] : 0, s[0] ? s[1] * 100 / s[0] % 100 : 0, kh1_scene_stat[5], s[4], s[2], s[3]);
+                kh1_scene_stat[5] = 0;
             }
             { /* 2026-11-14 (gsqueue.c qwake) */
                 static u32 w0[6];
@@ -4019,10 +4045,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gpuq") == 0) use_gpuq = atoi(v);
     else if (strcmp(line, "latewait") == 0) late_wait = atoi(v);
     else if (strcmp(line, "gametime") == 0) game_time = atoi(v); /* 2026-11-14 (kh1_host_vblank) */
+    else if (strcmp(line, "scenetime") == 0) kh1_scene_time = atoi(v) != 0; /* 2026-11-15 (host/ovr/scenetime.c) */
+    else if (strcmp(line, "scenelog") == 0) kh1_scene_log = atoi(v) != 0;
     else if (strcmp(line, "gametimecap") == 0) {
         game_time_cap = atoi(v);
         if (game_time_cap < 1) game_time_cap = 1;
         if (game_time_cap > 8) game_time_cap = 8;
+    } else if (strcmp(line, "vbpatfrom") == 0) {
+        vb_pat_from = strtoul(v, 0, 0);
     } else if (strcmp(line, "vbpat") == 0) { /* vbpat=A,B,...: a step's vblanks from a pattern, not the clock */
         char *q = v;
         vb_pat_n = 0;
