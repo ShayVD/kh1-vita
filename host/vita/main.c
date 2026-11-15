@@ -3833,7 +3833,6 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "attrcache") == 0) { extern int kh1_vita_attrcache; kh1_vita_attrcache = atoi(v); } /* 0.0.23 */
     else if (strcmp(line, "attrfast") == 0) { extern int kh1_vita_attrfast; kh1_vita_attrfast = atoi(v); } /* 0.0.46 */
     else if (strcmp(line, "matdedup") == 0) { extern int kh1_vita_matdedup; kh1_vita_matdedup = atoi(v); } /* 0.0.26, vitagl.c */
-    else if (strcmp(line, "unirows") == 0) { extern int kh1_vita_unirows; kh1_vita_unirows = atoi(v); } /* 0.0.96 */
     else if (strcmp(line, "snapreuse") == 0) { extern int kh1_vita_snapreuse; kh1_vita_snapreuse = atoi(v); } /* 0.0.32 */
     else if (strcmp(line, "snapgpu") == 0) { extern int kh1_vita_snapgpu; kh1_vita_snapgpu = atoi(v); } /* 0.0.33 */
     else if (strcmp(line, "rbjoin") == 0) kh1_cmd_rbjoin = atoi(v); /* 0.0.23: cmdbuf.h */
@@ -3984,7 +3983,7 @@ int main(int argc, char **argv) {
     kh1_texcache_budget = 12u << 20; /* 0.0.53: 24 MiB of texels; 0.0.54: 48 (the 0.0.53 log: every decode in the
                                       * landscape an entry dropped for the budget, the heap ~80 of its 160 MiB) */
     config(iso, sizeof iso);
-    vlog("kh1-vita: natjcentries=%u metadata=%u bytes (8192 reserved in both modes; buckets=4096, CPU records=2097152 bytes, JC_KEEP=4; GPU budget natjcmb=%u)\n",
+    vlog("kh1-vita: natjcentries=%u metadata=%u bytes (8192 reserved in both modes; buckets=4096, CPU records=2097152 bytes, JC_KEEP=5; GPU budget natjcmb=%u)\n",
          kh1_cmd_jc_capacity(), kh1_cmd_jc_metadata_bytes(), kh1_vita_natjc_mb);
     vlog("kh1-vita: natgridplan=%d natjcplan=%d (P2a opaque planning and validated P0 descriptor hints)\n",
          kh1_natgrid_plan, kh1_cmd_jcplan);

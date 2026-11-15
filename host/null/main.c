@@ -110,6 +110,7 @@
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
 #include "platform/natgrid.h"
+#include "platform/natmap.h"
 #include "platform/texcache.h"
 #include "platform/vu0r_native.h"
 #include "platform/primprep.h"
@@ -426,6 +427,31 @@ static void host_clock_report(void) {
         printf("kh1-host: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
                kh1_natgrid_plan, kh1_natgrid_plan_hits, kh1_natgrid_plan_made, kh1_natgrid_plan_batches,
                kh1_natgrid_material_hits, kh1_natgrid_material_made);
+        { /* 2026-11-15 (natmap.h): the native map's counters and natmapc2's check at the run's end, as the Vita's
+           * watchdog prints them a window */
+            extern KH1NatMapStats kh1_natmap_stats;
+            extern KH1NatMapGpu kh1_natmap_gpu;
+            extern u32 kh1_natmap_c2_shape[3], kh1_natgrid_resets;
+            printf("kh1-host: natmap=%d: chains %u/%u/%u cells %u hits %u built %u refused %u sphere %u full %u resets %u "
+                   "(natgrid resets %u); P0 drawn %u native cells %u walked %u groups %u ops %u notready %u keymiss %u pending "
+                   "%u; P2 %u/%u/%u P3 %u/%u/%u ops23 %u bybatch %u; room cells %u verts %u; gpu %u of %u KiB, %u stubs, %u full\n",
+                   kh1_natmap, kh1_natmap_stats.chains[0], kh1_natmap_stats.chains[1], kh1_natmap_stats.chains[2],
+                   kh1_natmap_stats.cells, kh1_natmap_stats.hits, kh1_natmap_stats.built, kh1_natmap_stats.refused,
+                   kh1_natmap_stats.sphere, kh1_natmap_stats.full, kh1_natmap_stats.resets, kh1_natgrid_resets,
+                   kh1_natmap_stats.drawn, kh1_natmap_stats.ncells, kh1_natmap_stats.wcells, kh1_natmap_stats.groups,
+                   kh1_natmap_stats.ops, kh1_natmap_stats.notready, kh1_natmap_stats.keymiss, kh1_natmap_stats.pending,
+                   kh1_natmap_stats.c23[0], kh1_natmap_stats.n23[0], kh1_natmap_stats.w23[0], kh1_natmap_stats.c23[1],
+                   kh1_natmap_stats.n23[1], kh1_natmap_stats.w23[1], kh1_natmap_stats.ops23, kh1_natmap_stats.bybatch23,
+                   kh1_natmap_stats.room_cells, kh1_natmap_stats.room_v, kh1_natmap_gpu.gpu_used >> 10,
+                   kh1_natmap_gpu.gpu_bytes >> 10, kh1_natmap_gpu.stubs, kh1_natmap_gpu.gpu_full);
+            printf("kh1-host: natmapc2=%d: checked %u/%u/%u differ %u/%u/%u what %x/%x/%x nogame %u/%u/%u used %u/%u/%u "
+                   "shape %u/%u/%u\n", kh1_vu1_c2, kh1_vu1_c2_stats.checked[0], kh1_vu1_c2_stats.checked[1],
+                   kh1_vu1_c2_stats.checked[2], kh1_vu1_c2_stats.differ[0], kh1_vu1_c2_stats.differ[1],
+                   kh1_vu1_c2_stats.differ[2], kh1_vu1_c2_stats.what[0], kh1_vu1_c2_stats.what[1], kh1_vu1_c2_stats.what[2],
+                   kh1_vu1_c2_stats.nogame[0], kh1_vu1_c2_stats.nogame[1], kh1_vu1_c2_stats.nogame[2],
+                   kh1_vu1_c2_stats.used[0], kh1_vu1_c2_stats.used[1], kh1_vu1_c2_stats.used[2], kh1_natmap_c2_shape[0],
+                   kh1_natmap_c2_shape[1], kh1_natmap_c2_shape[2]);
+        }
         printf("kh1-host: natjcplan=%d: %u descriptor hits, %u lookup misses, %u record hashes avoided\n",
                kh1_cmd_jcplan, kh1_cmd_jcplan_hits, kh1_cmd_jcplan_misses, kh1_cmd_jcplan_records);
         printf("kh1-host: natgridhash=%d: %u cell hashes taken, %u left out; natgridchain=%d: %u cells with no entry check\n",

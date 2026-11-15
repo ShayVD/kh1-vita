@@ -598,7 +598,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/zstore.log"
   # 2026-11-14: the kept loads' whole compare backed off (gsimage.c ldback, config ldback=)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldback_test" \
-      "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+      "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
   "$W/ldback_test" > "$W/ldback.log" || { cat "$W/ldback.log"; exit 1; }
   tail -n 1 "$W/ldback.log"

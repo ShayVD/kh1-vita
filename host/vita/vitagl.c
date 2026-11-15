@@ -386,6 +386,7 @@ typedef struct {
     void *mem;
 } Texture;
 static Texture tex[KH1_TEXCACHE_SLOTS], loose[32];
+static u32 tex_ver; /* (regtile) the stores so far, over every slot: Texture.ver */
 static u32 *pal[KH1_PALCACHE_SLOTS], *pal_rb;
 /* 0.0.23 (rbjoin=1): CLUT readbacks into a ring of palette buffers, each kept
  * until the last scene whose draws used it is done (a readback no longer ends
@@ -475,7 +476,8 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
     }
     m->lo = lo;
     m->hi = hi;
-    m->ver++;
+    m->ver = ++tex_ver; /* (2026-11-15: one count for every slot: the memset above started a slot's own again at 1,
+                         * and a tile made from the slot's earlier texture then matched) */
     return 1;
 }
 /* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md, config regtile=; sampler.h kh1_sampler_tile): the texture a

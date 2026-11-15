@@ -2251,7 +2251,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 /* 2026-11-13 (natmapc1=N, docs/native-map-renderer.md C1, diagnostic): at a grid chain's first REF, once
                  * every N chains of its kind, its three set-up tags (their words and data as the game wrote them) and the
                  * VU registers the native map reads, into the log, to tie each value to the game's data */
-                if (kh1_natmap_c1 && grid_kind >= 0 && i == 3 && ++nm_c1n[grid_kind] % (u32)kh1_natmap_c1 == 1)
+                if (kh1_natmap_c1 && grid_kind >= 0 && i == 3 && nm_c1n[grid_kind]++ % (u32)kh1_natmap_c1 == 0)
                     nm_c1_dump(grid_kind, (const u32(*)[2])tags);
                 /* 2026-11-13 (natmap=2, M3b): at P0's first REF (its set-up tags walked, the VU holding the chain's
                  * matrix, F and vf31), the visible cells natmap can draw are drawn from the room; the walk leaves them out */

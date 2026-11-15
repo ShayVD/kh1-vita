@@ -302,6 +302,7 @@ static struct {
     u8 kind, state; /* state 1 built, 2 refused (the reader), 3 sphere map, 4 the room full */
     u8 cl, wl;      /* STCYCL as its stream leaves it */
     u8 gtried;      /* (M4) its GPU part tried for a cell the shadow mode built */
+    u32 hash;       /* its words' sampled hash when it was read (nm_hash) */
 } sh_tab[SH_CELLS];
 static u32 sh_gen, sh_ncell, sh_frame_mat[SH_MATS], sh_stamp;
 /* M3b step 1: the room in GPU memory (natmap.h) */
@@ -425,7 +426,55 @@ static int sh_init(void) {
 static int sh_key_set;
 static f32 sh_key_sc[4];
 static u32 sh_key_f, sh_last_seq;
+/* 2026-11-15: the room is one game room's.  natgrid's generation only moves when natgrid's own tables fill (with
+ * natmap 3 it records next to nothing), so the game's room changes (host/null/room.c) are counted too: without them a
+ * session's rooms piled up in the one reserve until nothing fitted, and a cell of the room before answered for another
+ * at its address.  Weak: the tests link natmap.c without the host */
+extern u32 kh1_room_changes __attribute__((weak));
+extern unsigned int kh1_host_cd_reads __attribute__((weak));
+unsigned long kh1_host_frame(void) __attribute__((weak));
+extern void (*kh1_natgrid_before_reset)(void) __attribute__((weak));
+static u32 sh_rooms;
+static u32 nm_rooms(void) { return &kh1_room_changes ? kh1_room_changes : 0; }
+static int nm_stale(u32 gen) { return gen != sh_gen || nm_rooms() != sh_rooms; }
+/* a cell's words sampled as natgrid samples them (natgrid.c hash_of: one qword in eight, and the last): static map
+ * data while no room changes and nothing is read from the disc, so a found cell's is taken again for NM_QUIET frames
+ * after either, and one frame in eight otherwise (the cells in turn).  A cell whose words moved is left to the walk */
+#define NM_QUIET 60u
+static u32 nm_hash(const u32 *d, u32 qwc) {
+    u32 h0 = 0x811C9DC5u ^ qwc, h1 = 0x6A09E667u, i;
+    for (i = 0; i < qwc; i += 8) {
+        const u32 *q = d + i * 4;
+        h0 = (h0 ^ q[0]) * 0x01000193u;
+        h1 = (h1 ^ q[1]) * 0x9E3779B1u;
+        h0 = (h0 ^ q[2]) * 0x85EBCA6Bu;
+        h1 = (h1 ^ q[3]) * 0xC2B2AE35u;
+    }
+    if (qwc) {
+        const u32 *q = d + (qwc - 1) * 4;
+        h0 = (h0 ^ q[0] ^ q[2]) * 0x01000193u;
+        h1 = (h1 ^ q[1] ^ q[3]) * 0x9E3779B1u;
+    }
+    return h0 ^ h1 >> 15 ^ h1 << 17;
+}
+static int nm_cell_same(u32 h) {
+    static u32 stamp_was = ~0u, stamp_fr;
+    u32 fr = kh1_host_frame ? (u32)kh1_host_frame() : 0, st = nm_rooms() + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
+    if (st != stamp_was) {
+        stamp_was = st;
+        stamp_fr = fr;
+    }
+    if (kh1_host_frame && fr - stamp_fr >= NM_QUIET && (fr + h) % 8u) return 1;
+    if (sh_tab[h].hash == nm_hash(sh_tab[h].data, sh_tab[h].qwc)) return 1;
+    sh_tab[h].state = 2; /* (the walk's from now on; the next room reset forgets it) */
+    kh1_natmap_stats.refused++;
+    return 0;
+}
 static void sh_reset(u32 gen) {
+    /* (the GS worker may still hold DIRECTs of this room by reference, dmawalk.c ng_direct: it is waited for first, as
+     * natgrid's reset does) */
+    if (sh_ndir && &kh1_natgrid_before_reset && kh1_natgrid_before_reset) kh1_natgrid_before_reset();
+    sh_rooms = nm_rooms();
     sh_ndir = sh_dnq = 0;
     sh_key_set = 0;
     kh1_natmap_room_reset(&sh_room);
@@ -443,7 +492,11 @@ void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen) {
     u32 t0, i, last_mat = ~0u;
     if (kind < 0 || kind > 2 || !sh_init()) return;
     t0 = sh_clock();
-    if (gen != sh_gen) sh_reset(gen);
+    if (nm_stale(gen)) {
+        /* (natmap 2: P0's draws read the reserve this lays out again; not before the GPU passed them) */
+        if (kh1_natmap >= 2 && sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) return;
+        sh_reset(gen);
+    }
     st->chains[kind]++;
     if (++sh_stamp == 0) { /* (the per-material stamps wrapped) */
         memset(sh_frame_mat, 0, sizeof sh_frame_mat);
@@ -473,6 +526,7 @@ void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen) {
             sh_tab[h].qwc = qwc;
             sh_tab[h].kind = (u8)kind;
             sh_ncell++;
+            sh_tab[h].hash = nm_hash(data, qwc);
             if (kh1_natmap_cell(data, qwc, mesh_b, &sh_cell) != KH1_NATMAP_OK) {
                 sh_tab[h].state = 2;
                 st->refused++;
@@ -561,7 +615,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
         if (!dr_list || !dr_order || !dr_sp || !dr_tw) return 0;
     }
     t0 = sh_clock();
-    if (gen != sh_gen) {
+    if (nm_stale(gen)) {
         if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { /* the last room's draws not all read yet */
             st->pending++;
             return 0;
@@ -611,6 +665,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
             sh_tab[h].qwc = qwc;
             sh_tab[h].kind = 0;
             sh_ncell++;
+            sh_tab[h].hash = nm_hash(data, qwc);
             if (kh1_natmap_cell(data, qwc, 0, &sh_cell) != KH1_NATMAP_OK) {
                 sh_tab[h].state = 2;
                 st->refused++;
@@ -638,8 +693,10 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
                 if (!gpu_cell(&sh_cell, sc, f, &sh_tab[h].stub0, &sh_tab[h].nstub, 0)) sh_tab[h].nstub = 0;
             }
             st->build_us += sh_clock() - b0;
-        } else
+        } else {
             st->hits++;
+            if (sh_tab[h].state == 1) nm_cell_same(h);
+        }
         if (sh_tab[h].state != 1 || !sh_tab[h].nstub || n + sh_tab[h].nstub > SH_STUBS ||
             kh1_vu1_map_box_side(sh_tab[h].box) <= 0) {
             st->wcells++;
@@ -767,6 +824,7 @@ static u32 m23_cell_get(const u32 *data, u32 qwc, int kind, const f32 *sc) {
         sh_tab[h].qwc = qwc;
         sh_tab[h].kind = (u8)kind;
         sh_ncell++;
+        sh_tab[h].hash = nm_hash(data, qwc);
         if (kh1_natmap_cell(data, qwc, mesh_b, &sh_cell) != KH1_NATMAP_OK) {
             sh_tab[h].state = 2;
             st->refused++;
@@ -799,8 +857,10 @@ static u32 m23_cell_get(const u32 *data, u32 qwc, int kind, const f32 *sc) {
             nm_gc_vbase = ~0u;
         }
         st->build_us += sh_clock() - b0;
-    } else
+    } else {
         st->hits++;
+        if (sh_tab[h].state == 1) nm_cell_same(h);
+    }
     return h;
 }
 int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, void *ctx,
@@ -816,7 +876,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         m23_dir = ~0u;
         m23_ng = 0;
     }
-    if (gen != sh_gen) {
+    if (nm_stale(gen)) {
         if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->pending++; goto walk; }
         kh1_natmap23_flush();
         sh_reset(gen);
