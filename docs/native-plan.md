@@ -6002,6 +6002,16 @@ slot-capture and off-screen targets when their scenes begin (4.9 ms a picture, i
 8. The runs still owed: `objtex=0` under `gsworker=2`, #86's one-at-a-time runs and `qwake`'s `waitprof=1` pair,
    #83's one-at-a-time and check-mode runs, a fight route for any of them.
 
+### The GPU's fill: the pause menu's background kept, the frame copy's shader (2026-11-14/15, `feat/gpu-fill-2`, VPK 0.6.81, config.txt `bgkeep=`, `fragcut=`)
+
+The whole section is in `docs/gpu-fill-2.md` (this file is at the 512 KiB limit of `tools/check_no_assets.sh`). In
+short: the pause menu gives the GPU 4.42 M pixels a picture, 3.89 M of them a background of 8 draws that does not
+change while the menu is up. `bgkeep=1` (the default) draws those once into a target of their own and copies it
+(0.79 M pixels a picture, -82 %); `fragcut=1` (the default) gives the frame copy to the display a shorter shader with
+the same bytes. The busier view is not fill-limited and has no hidden work to cut. Host pictures the same on and
+off. On the Vita (0.6.83, two runs each): the pause menu 25.0 -> 43.2 pictures/s with `bgkeep`, the GPU wait there
+1,507 -> 0 ms a window; nothing elsewhere; no gain measured for `fragcut`.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles

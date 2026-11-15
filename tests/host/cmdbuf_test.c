@@ -701,6 +701,23 @@ static void target_image(u32 rt, u32 **pix, s32 *w, s32 *h) {
     else { *pix = &img[0][0]; *w = IW; *h = IH; }
 }
 
+/* 2026-11-14 (gxmrec.h bgkeep): the kept background's own target, the list walked (gx, or the keep test's two), and the
+ * copy's texel: the kept target's pixel under the pixel drawn (s, t over the 3D target's 512 x 384) */
+static u32 keepimg[IH][IW];
+static KH1GxmRec *gxq = &gx;
+static int x_keep;
+static u32 fetch_keep(f32 s, f32 t) {
+    s32 tx = (s32)(s * 512.0f + 0x10000) - 0x10000, ty = (s32)(t * 384.0f + 0x10000) - 0x10000;
+    u32 v;
+    if (tx < 0) tx = 0;
+    if (ty < 0) ty = 0;
+    if (tx >= IW) tx = IW - 1;
+    if (ty >= IH) ty = IH - 1;
+    v = keepimg[ty][tx]; /* (the copy's shader writes the stored alpha as it is, shadergen.h KH1_TFX_COPY: read back on the
+                          * GS's scale here, the draw below stores it again) */
+    return (v & 0xFFFFFF) | kh1_blend_load_alpha(v >> 24) << 24;
+}
+
 static void replay_gxm(const KH1CmdRec *r) {
     const KH1TexCache *tc = kh1_pipes_texcache();
     const KH1PalCache *pc = kh1_pipes_palcache();
@@ -718,15 +735,19 @@ static void replay_gxm(const KH1CmdRec *r) {
         memcpy(xp, r->pass, nxp * sizeof *xp);
     }
     memset(tgt_rt, KH1_RT_OTHER, sizeof tgt_rt);
-    kh1_gxm_frame(&gx, r);
+    kh1_gxm_frame(gxq, r);
     x_tex = x_pal = 0;
     x_img = 0;
-    for (i = 0; i < gx.n; i++) {
-        const KH1GxmCall *c = &gx.call[i];
+    for (i = 0; i < gxq->n; i++) {
+        const KH1GxmCall *c = &gxq->call[i];
         switch (c->op) {
         case KH1_GXM_BEGIN_SCENE:
-            if (c->tgt < KH1_CMD_TARGETS) tgt_rt[c->tgt] = c->rt;
+            if (c->tgt < KH1_CMD_TARGETS && !c->keep) tgt_rt[c->tgt] = c->rt;
             target_image(c->rt, &rt_img, &rt_w, &rt_h);
+            if (c->keep) { /* the kept background's scene: its own pixels, and the backend's word that it drew it */
+                rt_img = &keepimg[0][0];
+                gxq->keep.made = 1;
+            }
             if (c->load == KH1_LOAD_DONT_CARE && c->cleared) scramble(rt_img, (u32)(rt_w * rt_h));
             if (rt_img == &img[0][0]) memset(stn, 1, sizeof stn); /* the depth-stencil's garbage: every pixel marked */
             pk = 0;
@@ -754,13 +775,15 @@ static void replay_gxm(const KH1CmdRec *r) {
             readback = c->slot;
             break;
         case KH1_GXM_SET_PROGRAMS:
-            pk = c->pipe < gx.npipe ? &gx.pipe[c->pipe] : 0;
+            pk = c->pipe < gxq->npipe ? &gxq->pipe[c->pipe] : 0;
             break;
         case KH1_GXM_SET_TEXTURE:
             x_tw = 1u << (c->tex0_lo >> 26 & 15);
             x_th = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
             x_psm = c->tex0_lo >> 20 & 63;
             x_img = c->src ? offimg : 0;
+            x_keep = c->src == KH1_GXM_KEEP_TGT + 1 && c->wtex == 2;
+            if (x_keep) x_img = 0;
             x_tex = !c->src && c->slot >= 0 ? tc->slot[c->slot].tex : 0;
             x_pal = c->pslot < 0 ? 0 : c->pslot == readback ? xpal : pc->slot[c->pslot].col;
             break;
@@ -772,12 +795,12 @@ static void replay_gxm(const KH1CmdRec *r) {
             break;
         case KH1_GXM_DRAW: { /* the pipeline's blend and the shader's pre-scale, FIX from the uniforms */
             KH1BlendState st;
-            const KH1GpuVert *v = vb + c->v0;
+            const KH1GpuVert *v = c->keep ? gxq->keep.v : vb + c->v0; /* (the copy's vertices are the list's own) */
             if (!pk || !u || c->cls != KH1_PA_TRIANGLES) break;
             if (c->stencil == 3) gx_clears++;
             if (c->stencil == 2) gx_setups++;
             if (c->stencil == 3 && gx_no_clear) break;
-            if (pk->shader.tex && !x_img && !x_tex) break;
+            if (pk->shader.tex && !x_img && !x_tex && !x_keep) break;
             memset(&st, 0, sizeof st);
             st.enable = pk->blend;
             st.eq = pk->eq;
@@ -790,7 +813,7 @@ static void replay_gxm(const KH1CmdRec *r) {
             st.fix = (u8)u[1];
             st.mask = pk->mask;
             st.kind = KH1_BLEND_EXACT;
-            fetch = pk->shader.tex ? fetch_tex : texel;
+            fetch = pk->shader.tex ? x_keep ? fetch_keep : fetch_tex : texel;
             tri_stencil = rt_img == &img[0][0] ? c->stencil : 0;
             tri_datm = pk->shader.datm;
             for (j = 0; j + 2 < c->nv; j += 3) tri(&v[j], &v[j + 1], &v[j + 2], sx0, sy0, sx1, sy1, pk->shader.tex != 0, &st, 0, 0);
@@ -899,6 +922,107 @@ static void date(void) {
     broken = date_frame(1);
     CHECK("date: without the clear the replay differs (the stencil's garbage and the first sprite's marks)",
           broken != 0 && gx_clears == s0 + 2);
+}
+
+/* ---- 2026-11-14: gxmrec.h bgkeep: a menu's background kept ----
+ * Each frame: a clear of the whole 3D target, four blended sprites over all of it, a small textured sprite, then a
+ * small flat sprite that moves every frame.  The frame's commands are walked twice, by a list with the kept background
+ * on and by one without, and each replayed from its calls alone: the same pixels every frame, while the first has drawn
+ * the two background commands once into the kept target (which starts as garbage) and copies them from then on.  A
+ * background sprite's colour changed: the kept one is dropped that frame (same pixels), and made again later.  A texture
+ * the background binds changed: dropped too */
+static KH1GxmRec gx_keep, gx_plain;
+static u32 keep_ref[IH][IW];
+static u32 keep_bg, keep_tex, keep_tint, keep_frames, keep_bad, keep_first_bad;
+static void blend_sprite(u32 rgba, s32 x0, s32 y0, s32 x1, s32 y1) {
+    W(0x00, 0x46, 0);                /* SPRITE, flat, ABE (ALPHA_1: Cs x As + Cd) */
+    W(0x01, rgba, 0x3F800000);
+    W(0x05, x16(x0) | x16(y0) << 16, 0);
+    W(0x05, x16(x1) | x16(y1) << 16, 0);
+}
+static void keep_replay(const KH1CmdRec *r) {
+    u32 x, y;
+    gxq = &gx_plain;
+    replay_gxm(r);
+    memcpy(keep_ref, img, sizeof img);
+    if (r->ncmd) memset(img, 0x5A, sizeof img); /* (a list with no command draws nothing: the picture stays) */
+    gxq = &gx_keep;
+    replay_gxm(r);
+    gxq = &gx;
+    for (y = 0; y < IH; y++)
+        for (x = 0; x < IW; x++)
+            if (img[y][x] != keep_ref[y][x]) {
+                if (!keep_bad++) keep_first_bad = keep_frames << 16 | y << 8 | x;
+            }
+    keep_frames++;
+}
+static void keep_frame(u32 f) {
+    u32 i;
+    env();
+    flat_sprite(0x80201008, 0, 0, 512, 384);
+    for (i = 0; i < 4; i++) blend_sprite((0x30u + i * 8) << 24 | (0x101820 * (i + 1) + keep_bg), -2 - (s32)i, -3, 514, 386 + (s32)i);
+    W(0x42, 0x44, 0);                /* ALPHA_1: (Cs - Cd) x As + Cd: a tint over everything, a command of its own */
+    blend_sprite(0x40000000u | (keep_tint ? keep_tint : 0x203040 + f * 0x010101), 0, 0, 512, 384);
+    W(0x42, 0x48, 0);
+    if (keep_tex) kh1_gsmem_write_pixel(KH1_PSMCT32, TBP, 1, 5, 5, 0x80000000u | keep_tex * 0x010203);
+    W(0x00, 0x116, 0);
+    copy(20);
+    flat_sprite(0x80FFFFFF ^ f * 0x030507, 3 + (s32)f * 5, 4, 30 + (s32)f * 5, 20);
+    kh1_pipes_frame();
+}
+static void bgkeep(void) {
+    void (*h0)(const KH1CmdRec *) = kh1_pipes_frame_hook;
+    u32 f, used0, built0;
+    kh1_gsmem_reset();
+    texels();
+    kh1_gxm_clear(&gx_keep);
+    kh1_gxm_clear(&gx_plain);
+    gx_keep.keep.on = 1;
+    kh1_pipes_frame_hook = keep_replay;
+    keep_bg = keep_tex = keep_frames = keep_bad = 0;
+    keep_tint = 0; /* the tint changes every frame at first (a menu fading in): the two commands before it are kept */
+    for (f = 0; f < 12; f++) keep_frame(f);
+    printf("cmdbuf_test: bgkeep: 12 frames: %u copied, %u kept backgrounds made, %u dropped, %u draws left out; %u pixels "
+           "differ (first %06x)\n", gx_keep.keep.used, gx_keep.keep.built, gx_keep.keep.dropped, gx_keep.keep.draws_cut, keep_bad,
+           keep_first_bad);
+    CHECK("bgkeep: the same background for four frames is kept once and copied from the next frame on",
+          gx_keep.keep.built == 1 && gx_keep.keep.used >= 6 && gx_keep.keep.dropped == 0 && gx_keep.keep.n == 2 &&
+          gx_keep.keep.draws_cut == gx_keep.keep.used);
+    CHECK("bgkeep: every frame's pixels are those of the list without it (the kept target started as garbage)", keep_bad == 0);
+    CHECK("bgkeep: a list whose backend did not ask for it keeps nothing", gx_plain.keep.built == 0 && gx_plain.keep.used == 0);
+    keep_tint = 0x302010; /* the tint settles: the three commands are kept in the two's place, the copy never missed */
+    used0 = gx_keep.keep.used;
+    for (f = 12; f < 20; f++) keep_frame(f);
+    CHECK("bgkeep: more leading draws settled than are kept: the longer run kept in its turn, a copy in every frame",
+          gx_keep.keep.built == 2 && gx_keep.keep.n == 3 && gx_keep.keep.dropped == 0 && gx_keep.keep.used == used0 + 8 &&
+          keep_bad == 0);
+    used0 = gx_keep.keep.used;
+    keep_bg = 0x040201; /* a background sprite's colour changes: dropped in that frame, made again once it lasts */
+    for (f = 20; f < 38; f++) keep_frame(f);
+    CHECK("bgkeep: a changed background drops the kept one, then is kept in its turn", gx_keep.keep.dropped == 1 &&
+          gx_keep.keep.built == 3 && gx_keep.keep.used > used0 && keep_bad == 0);
+    built0 = gx_keep.keep.built;
+    used0 = gx_keep.keep.used;
+    kh1_gxm_bgkeep = 0; /* the switch off: the plain list, and nothing kept from before used after */
+    for (f = 38; f < 41; f++) keep_frame(f);
+    CHECK("bgkeep: bgkeep=0 draws every frame whole", gx_keep.keep.used == used0 && !gx_keep.keep.valid && keep_bad == 0);
+    kh1_gxm_bgkeep = 1;
+    for (f = 41; f < 53; f++) keep_frame(f);
+    CHECK("bgkeep: switched on again it keeps the background anew", gx_keep.keep.built == built0 + 1 && gx_keep.keep.used > used0 &&
+          keep_bad == 0);
+    built0 = gx_keep.keep.built;
+    used0 = gx_keep.keep.used;
+    for (f = 53; f < 63; f++) { /* a frame with no draw between each two (a 30 pictures/s screen's repeats): kept all the same */
+        u32 d0 = gx_keep.keep.dropped;
+        kh1_pipes_frame();
+        keep_frame(f);
+        if (gx_keep.keep.dropped != d0) keep_bad++;
+    }
+    CHECK("bgkeep: lists that draw nothing into the 3D target neither drop the kept background nor stop its use",
+          gx_keep.keep.built == built0 && gx_keep.keep.used == used0 + 10 && keep_bad == 0);
+    printf("cmdbuf_test: bgkeep: the frames: %u copied, %u made, %u dropped; %u pixels differ\n", gx_keep.keep.used,
+           gx_keep.keep.built, gx_keep.keep.dropped, keep_bad);
+    kh1_pipes_frame_hook = h0;
 }
 
 /* an upload of w x h pixels in psm at block bp, width bw, to (x, y): n words of IMAGE data */
@@ -1559,6 +1683,7 @@ int main(void) {
     upload_join();
     gxm();
     date();
+    bgkeep();
     natjoin();
     natvbjoin();
     natvbfar();

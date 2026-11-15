@@ -1447,6 +1447,11 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
             if (getenv("KH1_HOST_NATRECSKIP")) kh1_cmd_natrecskip = atoi(getenv("KH1_HOST_NATRECSKIP"));
             if (getenv("KH1_HOST_FILLSTAT")) kh1_cmd_fillstat = atoi(getenv("KH1_HOST_FILLSTAT"));
+            { /* 2026-11-14 (gxmrec.h bgkeep): the kept background (a backend that sets keep.on: gxm.c on its stand-in) */
+                extern int kh1_gxm_bgkeep;
+                if (getenv("KH1_HOST_BGKEEP")) kh1_gxm_bgkeep = atoi(getenv("KH1_HOST_BGKEEP"));
+                { extern int kh1_gxm_fragcut; if (getenv("KH1_HOST_FRAGCUT")) kh1_gxm_fragcut = atoi(getenv("KH1_HOST_FRAGCUT")); }
+            }
         }
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
             extern int kh1_pipes_natbjoin;

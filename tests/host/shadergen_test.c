@@ -1387,6 +1387,126 @@ static void fast_form(void) {
     CHECK("fast: the same discards with each input a few ULPs off (the Vita's GPU; AREF at As half the time)", nudged && !nmis);
 }
 
+/* ---- 2026-11-14 (gxmrec.h fragcut): a draw whose alpha goes nowhere and whose shader takes it from TEXA ----
+ * The colour bytes of the shader its key names (RGBA8 with TEXA; MODULATE by a vertex colour of 0x80, or DECAL; either
+ * TCC) against those of the DECAL key with no TEXA that gxmrec.c gives it: the exact forms the same for every texel,
+ * a filtered one (not a whole byte) included; the fast form the same for a whole byte, and at most one step away for a
+ * filtered one (which is why fragcut=1 keeps a filtered draw in the exact form) */
+static f32 fc_tex[4];
+static void tex_float(void *ctx, f32 s, f32 t, f32 out[4]) { (void)ctx; (void)s; (void)t; memcpy(out, fc_tex, sizeof fc_tex); }
+static void fragcut(void) {
+    char was[KH1_SHADER_TEXT], cut[KH1_SHADER_TEXT];
+    u32 v, j, cases = 0, bad = 0, fbad = 0, fnear = 0, fmax = 0, keys = 0;
+    for (v = 0; v < 8; v++) {
+        KH1ShaderKey k = key0(), c;
+        u32 form;
+        k.tex = KH1_TEXFMT_RGBA8;
+        k.texa = 1;
+        k.tfx = v & 1 ? KH1_TFX_DECAL : KH1_TFX_MODULATE;
+        k.tcc = v >> 1 & 1;
+        k.fst = v >> 2 & 1;
+        if (!frag(&k)) { bad++; continue; }
+        memcpy(was, text, sizeof was);
+        c = k;
+        c.texa = 0;
+        c.tfx = KH1_TFX_DECAL;
+        c.tcc = 1;
+        if (!frag(&c) || find_str(text, "fast")) { bad++; continue; }
+        memcpy(cut, text, sizeof cut);
+        keys++;
+        for (form = 0; form < 3; form++) {
+            const char *prog = cut;
+            if (form) {
+                c.fast = (u8)form;
+                if (!frag(&c) || !find_str(text, "fast")) { bad++; continue; }
+                prog = text;
+            }
+            for (j = 0; j < 3000; j++) {
+                KH1ShaderRun base, e;
+                u32 col = 0x808080 | (rnd() & 0xFF) << 24, o1, o2, ch, q = k.fst ? 1 : 1 + (rnd() & 7);
+                int whole = j % 3 != 0; /* a point sample: whole bytes; else a filter's blend of two */
+                f32 tc[4], u[16];
+                for (ch = 0; ch < 4; ch++) {
+                    u32 a = rnd() & 0xFF, b2 = rnd() & 0xFF, w = rnd() & 0xFF;
+                    fc_tex[ch] = whole ? a / 255.0f : (j % 3 == 1 ? 0.5f * (a / 255.0f) + 0.5f * (b2 / 255.0f)
+                                                         : (a * (w / 255.0f) + b2 * (1.0f - w / 255.0f)) / 255.0f);
+                }
+                set4(tc, 0.25f * (f32)q, 0.75f * (f32)q, (f32)q, 1.0f);
+                memset(u, 0, sizeof u);
+                u[2] = (f32)(rnd() & 0xFF), u[3] = (f32)(rnd() & 0xFF), u[4] = (f32)(rnd() & 1); /* TA0, TA1, AEM */
+                u[9] = u[11] = 1.0f;
+                memset(&run, 0, sizeof run);
+                run.tex = tex_float;
+                memcpy(run.v[KH1_SV_UA], u, sizeof u);
+                unorm4(run.v[KH1_SV_COL], col);
+                memcpy(run.v[KH1_SV_TC], tc, sizeof tc);
+                base = run;
+                exec(was);
+                e = run;
+                run = base;
+                exec(prog);
+                if (e.discarded || run.discarded) { bad++; continue; }
+                o1 = out8(e.v[KH1_SV_OCOLOR]) & 0xFFFFFF;
+                o2 = out8(run.v[KH1_SV_OCOLOR]) & 0xFFFFFF;
+                cases++;
+                if (!form) {
+                    if (o1 != o2 && !bad++) printf("shadergen_test: fragcut: %06x against %06x\n%s%s", o2, o1, was, cut);
+                } else if (o1 != o2) {
+                    u32 d = 0;
+                    for (ch = 0; ch < 3; ch++) {
+                        s32 a = (s32)(o1 >> ch * 8 & 0xFF), b2 = (s32)(o2 >> ch * 8 & 0xFF);
+                        if ((u32)(a > b2 ? a - b2 : b2 - a) > d) d = (u32)(a > b2 ? a - b2 : b2 - a);
+                    }
+                    if (d > fmax) fmax = d;
+                    if (whole) fbad++;
+                    else fnear++;
+                }
+            }
+        }
+    }
+    { /* shadergen.h KH1_TFX_COPY (gxmrec.h bgkeep): every channel's byte as the texel's, in each form */
+        u32 form, cbad = 0, ccases = 0;
+        for (form = 0; form < 3; form++) {
+            KH1ShaderKey c = key0();
+            c.tex = KH1_TEXFMT_RGBA8;
+            c.tfx = KH1_TFX_COPY;
+            c.tcc = 1;
+            c.fst = 1;
+            c.fast = (u8)form;
+            if (!frag(&c) || !find_str(text, "tex2D(tex, tc.xy)")) { cbad++; continue; }
+            for (j = 0; j < 4096; j++) {
+                u32 t = j < 256 ? j * 0x01010101u : rnd() | rnd() << 16, o;
+                f32 tc[4];
+                unorm4(fc_tex, t);
+                set4(tc, 0.25f, 0.75f, 1.0f, 1.0f);
+                memset(&run, 0, sizeof run);
+                run.tex = tex_float;
+                unorm4(run.v[KH1_SV_COL], rnd() | rnd() << 16);
+                memcpy(run.v[KH1_SV_TC], tc, sizeof tc);
+                exec(text);
+                o = out8(run.v[KH1_SV_OCOLOR]);
+                ccases++;
+                if (o != t || run.discarded) cbad++;
+            }
+        }
+        {
+            KH1ShaderKey c = key0();
+            c.tex = KH1_TEXFMT_P8; /* (only an RGBA8 texture read by UV) */
+            c.tfx = KH1_TFX_COPY;
+            c.fst = 1;
+            if (frag(&c)) cbad++;
+        }
+        printf("shadergen_test: copy: %u cases, %u differ\n", ccases, cbad);
+        CHECK("copy: the copy shader writes the texel's four bytes as they are, in the exact and both fast forms", ccases && !cbad);
+    }
+    printf("shadergen_test: fragcut: %u keys, %u cases; exact forms: %u colours differ; fast forms: %u differ on whole-byte "
+           "texels, %u on filtered ones (largest step %u)\n", keys, cases, bad, fbad, fnear, fmax);
+    CHECK("fragcut: the DECAL key with no TEXA gives the colour bytes of the key it replaces (exact forms, any texel)",
+          keys == 8 && cases && !bad);
+    CHECK("fragcut: its fast forms give them too for a point-sampled texel, and stay within one step for a filtered one",
+          !fbad && fmax <= 1);
+}
+
 /* 2026-11-12 (fasthalf): with kh1_shader_half the fast form declares its colour registers half4 and keeps r1, r3, r5
  * float4; the exact form keeps every register float4; the interpreter's results are unchanged (it runs the statement
  * table, not the declarations) */
@@ -1429,6 +1549,7 @@ int main(void) {
     gxmattr();
     fetch();
     fast_form();
+    fragcut();
     printf("shadergen_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
 }

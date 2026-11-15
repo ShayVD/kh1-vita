@@ -17,7 +17,13 @@
  * frames before each Nth and the display target is compared with the GS model's display buffer (RGB) at each
  * Nth; KH1_HOST_GXM_POINT=1 samples point (the model's sprites are point-sampled), KH1_HOST_GXM_PPM=DIR writes
  * both pictures, KH1_HOST_GXM_FROM=F checks every frame from F,
- * KH1_HOST_GXM_START=F draws no picture before F.  Run with KH1_HOST_SHOT so the model draws its pixels.  Not part of the PS2 build. */
+ * KH1_HOST_GXM_START=F draws no picture before F.  Run with KH1_HOST_SHOT so the model draws its pixels.
+ * 2026-11-14 (docs/gpu-fill-2.md): with KH1_HOST_GXM_CALLS=1 each rasterised draw prints the pixels
+ * it covered, the ones its shader discarded, the ones that failed depth, the ones it wrote unchanged, the call it comes
+ * from and the blended or alpha-tested writes it covered opaquely (tools/host/filltable.py makes the fill table of a
+ * picture from them), and the calls' dump gives each GS path draw's box, alpha range and first colour;
+ * KH1_HOST_GXM_NORASTER=1 that dump alone, no picture; KH1_HOST_GXM_SPARSE=S every S-th pixel each way and the edges
+ * (two runs' hashes compared in minutes).  bgkeep's keep scene is rasterised in any frame.  Not part of the PS2 build. */
 #include <psp2/gxm.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -288,10 +294,30 @@ static struct {
     SceGxmCullMode cull;
     u32 draws, tris, pixels, lost;
     u32 n_in, n_disc, n_zfail; /* KH1_HOST_GXM_CALLS: a draw's covered, discarded and depth-failed pixels */
+    u32 n_same;               /* 2026-11-14: and the ones it wrote that left colour, depth and stencil as they were */
+    u32 call;                 /* the gxmrec call the draw comes from (gxm.c kh1_gxm_cur_call) */
     /* KH1_HOST_GXM_COST: the scene's work, as a tiled GPU spends it (vita-build.md "The GPU's work in the Dive") */
     u32 c_frag, c_fetch, c_blend, c_tex, c_tris, c_draws, c_verts, c_zload, c_zstore;
 } g;
 static int cost;          /* KH1_HOST_GXM_COST */
+/* 2026-11-14: KH1_HOST_GXM_SPARSE=S rasterises only the pixels whose column and row are each S / 2 past a multiple of S,
+ * or within two of the target's edge (the shader's interpreter is ~1 us a statement under qemu: a menu's fifteen
+ * full-screen layers are minutes a picture).  Each such pixel is computed as before, from the same inputs when every
+ * texture it reads is one the CPU wrote; a target sampled at another scale reads pixels that were never drawn (the
+ * same ones in two runs), so two runs' hashes still compare.  A check of one path against another, not a picture */
+static u32 sparse;
+static int dbg_verts = -1, dbg_calls = -1; /* KH1_HOST_GXM_VERTS / _CALLS, asked once (a getenv a pixel before) */
+/* 2026-11-14 (KH1_HOST_GXM_CALLS; tools/host/filltable.py): the blended or alpha-tested writes a later opaque write of
+ * the same scene covers (work a tile renderer has done by then: it shades a blended fragment when it arrives).  A count
+ * a pixel of such writes since the last opaque one; an opaque write adds it to the covering draw's `hidden` */
+static u16 *pendw;
+static size_t pendw_n;
+static u32 n_hidden;
+static int draw_costly; /* the draw being rasterised blends or can discard */
+/* 2026-11-14 (gxmrec.h bgkeep): the scene being run is the keep scene.  Only pictures' frames are rasterised, and the
+ * kept background is drawn once, in whatever frame its draws had stayed the same for long enough: its scene is
+ * rasterised in any frame, or a later picture would copy a target that was never drawn */
+static int scene_keep;
 static u32 frame;
 static struct { u32 scenes, px, zl, zs, frag, fetch, blend, draws, verts, tris; } cf; /* the frame's totals */
 static u32 cscene;
@@ -312,6 +338,7 @@ typedef struct {
     int ix32; /* 2026-11-02: SCE_GXM_INDEX_FORMAT_U32 */
     unsigned n;
     u8 st[sizeof g];                       /* the context at the draw */
+    int keep;                              /* begin (2026-11-14): bgkeep's keep scene, rasterised whether or not the frame is a picture's */
     SceGxmNotification fn;                 /* end: written once the scene has run (session 151) */
     int has_fn;
 } Queued;
@@ -351,7 +378,7 @@ static void flush(void) {
     u32 i;
     for (i = 0; i < nqueue; i++) {
         Queued *q = &queue[i];
-        if (q->op == 0) do_begin(&q->cs, &q->ds);
+        if (q->op == 0) { scene_keep = q->keep; do_begin(&q->cs, &q->ds); }
         else if (q->op == 2) {
             do_end();
             if (q->has_fn) *q->fn.address = q->fn.value;
@@ -361,13 +388,14 @@ static void flush(void) {
             u32 *col = g.col, cs = g.cstride, cw = g.cw, ch = g.ch, *z = g.z, zs = g.zstride, *zsave = g.zsave;
             SceGxmDepthStencilSurface *dsf = g.ds;
             u32 draws = g.draws, tris = g.tris, pixels = g.pixels, lost = g.lost, a = g.n_in, b = g.n_disc, c = g.n_zfail;
+            u32 same = g.n_same;
             int raster = g.raster;
             u32 cc[9] = { g.c_frag, g.c_fetch, g.c_blend, g.c_tex, g.c_tris, g.c_draws, g.c_verts, g.c_zload, g.c_zstore };
             memcpy(&g, q->st, sizeof g);
             g.c_frag = cc[0]; g.c_fetch = cc[1]; g.c_blend = cc[2]; g.c_tex = cc[3]; g.c_tris = cc[4]; g.c_draws = cc[5];
             g.c_verts = cc[6]; g.c_zload = cc[7]; g.c_zstore = cc[8];
             g.col = col; g.cstride = cs; g.cw = cw; g.ch = ch; g.z = z; g.zstride = zs; g.zsave = zsave; g.ds = dsf;
-            g.draws = draws; g.tris = tris; g.pixels = pixels; g.lost = lost; g.n_in = a; g.n_disc = b; g.n_zfail = c;
+            g.draws = draws; g.tris = tris; g.pixels = pixels; g.lost = lost; g.n_in = a; g.n_disc = b; g.n_zfail = c; g.n_same = same;
             g.raster = raster;
             do_draw(q->t, q->ix, q->ix32, q->n);
         }
@@ -382,6 +410,7 @@ int sceGxmBeginScene(SceGxmContext *c, unsigned int flags, const SceGxmRenderTar
     (void)c; (void)flags; (void)rt; (void)vr; (void)vs; (void)fs;
     q->cs = *cs;
     q->ds = *ds;
+    { extern int kh1_gxm_in_keep; q->keep = kh1_gxm_in_keep; }
     g.clip_mode = SCE_GXM_REGION_CLIP_NONE;
     return 0;
 }
@@ -394,6 +423,11 @@ static void do_begin(const SceGxmColorSurface *cs, const SceGxmDepthStencilSurfa
     g.z = (u32 *)ds->depthData;
     g.zstride = ds->backgroundControl;
     g.c_frag = g.c_fetch = g.c_blend = g.c_tex = g.c_tris = g.c_draws = g.c_verts = 0;
+    if (pendw_n < (size_t)g.ch * g.cstride) {
+        pendw_n = (size_t)g.ch * g.cstride;
+        pendw = realloc(pendw, pendw_n * sizeof *pendw);
+    }
+    if (pendw) memset(pendw, 0, (size_t)g.ch * g.cstride * sizeof *pendw);
     g.c_zload = (ds->zlsControl & 2) != 0;
     g.c_zstore = (ds->zlsControl & 4) != 0;
     if (!(ds->zlsControl & 4)) { /* not to be stored: the memory as it is, put back at the end */
@@ -640,6 +674,7 @@ static void pixel(s32 x, s32 y, const Vary *v) {
     const MockProg *fp = g.fp->p;
     const struct SceGxmProgramParameter *sp = param(fp, P_SAMPLER, 0);
     u32 *z = &g.z[y * g.zstride + x], *c = &g.col[y * g.cstride + x], st = *z >> 24, zv, out = 0, i;
+    int zsame = 0;
     f32 o[4];
     memset(&r, 0, sizeof r);
     memcpy(r.v[KH1_SV_COL], v->col, 16);
@@ -689,7 +724,11 @@ static void pixel(s32 x, s32 y, const Vary *v) {
         return;
     }
 df32_pass:
-    *z = (g.zwrite ? zv : *z & 0xFFFFFF) | (((st & ~g.swmask) | (sop(g.zpass, st) & g.swmask)) & 0xFF) << 24;
+    {
+        u32 znew = (g.zwrite ? zv : *z & 0xFFFFFF) | (((st & ~g.swmask) | (sop(g.zpass, st) & g.swmask)) & 0xFF) << 24;
+        zsame = znew == *z;
+        *z = znew;
+    }
     for (i = 0; i < 4; i++) {
         f32 q = r.v[KH1_SV_OCOLOR][i];
         o[i] = (f32)(u32)((q < 0 ? 0 : q > 1 ? 1 : q) * 255.0f + 0.5f); /* UCHAR4 */
@@ -710,7 +749,13 @@ df32_pass:
         static const u32 bit[4] = { SCE_GXM_COLOR_MASK_R, SCE_GXM_COLOR_MASK_G, SCE_GXM_COLOR_MASK_B, SCE_GXM_COLOR_MASK_A };
         for (i = 0; i < 4; i++) out |= (mask & bit[i] ? (u32)o[i] : *c >> i * 8 & 0xFF) << i * 8;
     }
-    if (getenv("KH1_HOST_GXM_VERTS") && x == 5 && y == 0) printf("kh1-gxm-mock:   pixel (5, 0) = %08x\n", out);
+    if (dbg_verts && x == 5 && y == 0) printf("kh1-gxm-mock:   pixel (5, 0) = %08x\n", out);
+    if (out == *c && zsame) g.n_same++;
+    if (pendw) {
+        u16 *pw = &pendw[y * g.cstride + x];
+        if (draw_costly) { if (*pw != 0xFFFF) ++*pw; }
+        else { n_hidden += *pw; *pw = 0; }
+    }
     *c = out;
     g.pixels++;
 }
@@ -740,11 +785,13 @@ static void triangle(const Vary *a, const Vary *b, const Vary *c) {
     }
     g.tris++;
     g.c_tris++;
-    for (y = y0; y <= y1; y++)
+    for (y = y0; y <= y1; y++) {
+        if (sparse && (u32)y % sparse != sparse / 2 && y >= 2 && y < (s32)g.ch - 2) continue;
         for (x = x0; x <= x1; x++) {
             f32 px = (f32)x + 0.5f, py = (f32)y + 0.5f, w[3];
             Vary v;
             int i, k, in = 1;
+            if (sparse && (u32)x % sparse != sparse / 2 && x >= 2 && x < (s32)g.cw - 2) continue;
             for (i = 0; i < 3; i++) {
                 const Vary *e0 = p[(i + 1) % 3], *e1 = p[(i + 2) % 3], *o = p[i];
                 f32 e = edge(e0, e1, px, py);
@@ -757,7 +804,7 @@ static void triangle(const Vary *a, const Vary *b, const Vary *c) {
                 } else if (e < 0) { in = 0; break; }
                 w[i] = e / area;
             }
-            if (getenv("KH1_HOST_GXM_VERTS") && g.raster && x == 5 && y == 0) printf("kh1-gxm-mock:   pixel (5, 0) in %d\n", in);
+            if (dbg_verts && g.raster && x == 5 && y == 0) printf("kh1-gxm-mock:   pixel (5, 0) in %d\n", in);
             if (!in) continue;
             v.x = px; v.y = py;
             v.z = w[0] * p[0]->z + w[1] * p[1]->z + w[2] * p[2]->z;
@@ -772,10 +819,12 @@ static void triangle(const Vary *a, const Vary *b, const Vary *c) {
             v.fog = w[0] * p[0]->fog + w[1] * p[1]->fog + w[2] * p[2]->fog;
             pixel(x, y, &v);
         }
+    }
 }
 
 int sceGxmDraw(SceGxmContext *c, SceGxmPrimitiveType t, SceGxmIndexFormat f, const void *ix, unsigned int n) {
     Queued *q = enqueue(1);
+    { extern u32 kh1_gxm_cur_call; g.call = kh1_gxm_cur_call; }
     (void)c;
     q->t = t;
     q->ix = ix;
@@ -841,7 +890,7 @@ static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned in
     unsigned i;
     u32 msk;
     g.draws++;
-    if (!g.raster || !g.col || !g.vp || !g.fp) return;
+    if (!(g.raster || scene_keep) || !g.col || !g.vp || !g.fp) return;
     if (!g.vp->p->kh1 || !g.fp->p->kh1) return; /* the present's own pair: not interpreted */
     if (t != SCE_GXM_PRIMITIVE_TRIANGLES) { g.lost++; return; }
     msk = g.vp->ix16 ? 0xFFFFu : ~0u;
@@ -876,20 +925,24 @@ static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned in
     }
     g.c_draws++;
     g.c_verts += n;
+    draw_costly = (g.fp->blend && g.fp->bi.colorFunc != SCE_GXM_BLEND_FUNC_NONE) || g.fp->fetch || strstr(g.fp->p->text, "discard") != 0 ||
+                  (g.fp->blend && g.fp->bi.colorMask != SCE_GXM_COLOR_MASK_ALL);
     for (i = 0; i + 2 < n; i += 3) {
         Vary v[3];
         vertex(ix32 ? idx32[i] & msk : idx[i], &v[0]);
         vertex(ix32 ? idx32[i + 1] & msk : idx[i + 1], &v[1]);
         vertex(ix32 ? idx32[i + 2] & msk : idx[i + 2], &v[2]);
-        if (getenv("KH1_HOST_GXM_VERTS") && g.raster && i < 6)
+        if (dbg_verts && g.raster && i < 6)
             printf("kh1-gxm-mock:   tri (%.2f, %.2f, %.4f) (%.2f, %.2f) (%.2f, %.2f) col %.3f %.3f %.3f %.3f clip %u %u..%u %u\n", v[0].x, v[0].y,
                    v[0].z, v[1].x, v[1].y, v[2].x, v[2].y, v[0].col[0], v[0].col[1], v[0].col[2], v[0].col[3], g.cx0, g.cy0, g.cx1, g.cy1);
         if (v[0].c[3] != 1.0f || v[1].c[3] != 1.0f || v[2].c[3] != 1.0f) persp(v);
         else triangle(&v[0], &v[1], &v[2]);
     }
-    if (g.raster && getenv("KH1_HOST_GXM_CALLS")) {
-        printf("kh1-gxm-mock:     %u pixels covered, %u discarded, %u failed depth\n", g.n_in, g.n_disc, g.n_zfail);
-        g.n_in = g.n_disc = g.n_zfail = 0;
+    if (g.raster && dbg_calls) {
+        printf("kh1-gxm-mock:     %u pixels covered, %u discarded, %u failed depth, %u unchanged, call %u, hides %u\n", g.n_in, g.n_disc,
+               g.n_zfail, g.n_same, g.call, n_hidden);
+        g.n_in = g.n_disc = g.n_zfail = g.n_same = 0;
+        n_hidden = 0;
     }
 }
 
@@ -973,10 +1026,14 @@ static void hook(const KH1CmdRec *r) {
     if (from && frame >= from) n = (u32)every - 1; /* KH1_HOST_GXM_FROM: every frame from there */
     if (frame < gxm_start) n = 0;
     g.raster = n >= (u32)every - 2;
+    if (getenv("KH1_HOST_GXM_NORASTER")) g.raster = 0; /* 2026-11-14: the calls' dump alone (no picture, no hash worth reading) */
     kh1_gxm_mock_raster = g.raster;
     g.draws = g.tris = g.pixels = 0;
     memset(&cf, 0, sizeof cf);
     cscene = 0;
+    if (g.raster && getenv("KH1_HOST_GXM_CALLS")) printf("kh1-gxm-mock: raster frame %u\n", frame); /* (tools/host/filltable.py) */
+    g.n_in = g.n_disc = g.n_zfail = g.n_same = 0; /* (a keep scene's draws in a frame that prints no line) */
+    n_hidden = 0;
     kh1_vita_gxm_frame(r);
     flush(); /* the GPU done (gxm.c's next frame waits for it) */
     if (cost && g.raster && cf.scenes)
@@ -984,13 +1041,39 @@ static void hook(const KH1CmdRec *r) {
                "%u draws, %u vertices, %u triangles; %u fragments, %u blended, %u reading the frame\n", frame, cf.scenes,
                cf.px * 4 / 1024, cf.zl * 4 / 1024, cf.zs * 4 / 1024, cf.draws, cf.verts, cf.tris, cf.frag, cf.blend, cf.fetch);
     if (n == (u32)every - 1 && getenv("KH1_HOST_GXM_CALLS")) { /* the frame's calls and pipelines */
-        static KH1GxmRec gr;
+        extern const KH1GxmRec *kh1_vita_gxm_rec(void); /* 2026-11-14: gxm.c's own list (its bgkeep state is the backend's) */
+        const KH1GxmRec *grp = kh1_vita_gxm_rec();
+#define gr (*grp)
         u32 i;
-        kh1_gxm_frame(&gr, r);
-        for (i = 0; i < gr.n; i++) printf("kh1-gxm-mock:   %s\n", kh1_gxm_call_str(&gr.call[i]));
+        for (i = 0; i < gr.n; i++) {
+            const KH1GxmCall *q = &gr.call[i];
+            const KH1Cmd *k = q->cmd < r->ncmd ? &r->cmd[q->cmd] : 0;
+            printf("kh1-gxm-mock:   %s", kh1_gxm_call_str(q));
+            if (q->op == KH1_GXM_SET_TEXTURE && k) printf(" %s", k->d.sampler.linear ? "linear" : "point");
+            /* 2026-11-14: a GS path draw's box, alpha range and first colour (its vertices are in the ring) */
+            if (q->op == KH1_GXM_DRAW && !q->nmat && k && !k->xv && (u64)q->v0 * 32 + (u64)q->nv * 32 <= r->vring.head) {
+                const KH1GpuVert *gv = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + q->v0 * 32);
+                f32 x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+                u32 v, a0 = 255, a1 = 0;
+                for (v = 0; v < q->nv; v++) {
+                    if (gv[v].x < x0) x0 = gv[v].x;
+                    if (gv[v].x > x1) x1 = gv[v].x;
+                    if (gv[v].y < y0) y0 = gv[v].y;
+                    if (gv[v].y > y1) y1 = gv[v].y;
+                    if (gv[v].z < z0) z0 = gv[v].z;
+                    if (gv[v].z > z1) z1 = gv[v].z;
+                    if (gv[v].rgba[3] < a0) a0 = gv[v].rgba[3];
+                    if (gv[v].rgba[3] > a1) a1 = gv[v].rgba[3];
+                }
+                printf("; x %.1f..%.1f y %.1f..%.1f z %g..%g alpha %u..%u rgb %02x%02x%02x", (double)x0, (double)x1, (double)y0, (double)y1,
+                       (double)z0, (double)z1, a0, a1, gv[0].rgba[0], gv[0].rgba[1], gv[0].rgba[2]);
+            }
+            printf("\n");
+        }
         for (i = 0; i < gr.npipe; i++) printf("kh1-gxm-mock:   pipe %u: %s\n", i, kh1_pipekey_str(&gr.pipe[i]));
         for (i = 0; i < r->ntgt; i++)
             printf("kh1-gxm-mock:   target %u: rt %u bp %04x bw %u\n", i, r->tgt[i] & 0xFF, (r->tgt[i] >> 8 & 0xFFF) * 32, r->tgt[i] >> 20);
+#undef gr
     }
     if (n == (u32)every - 1 && hash_only) { /* session 142: the GPU's pictures alone (the model may run ahead) */
         static const u32 rts[2] = { KH1_RT_DISPLAY, KH1_RT_MAIN };
@@ -1012,7 +1095,21 @@ static void hook(const KH1CmdRec *r) {
     frame++;
 }
 
-static void report(void) { printf("kh1-gxm-mock: %u checks, %u with differences\n", checks, bad_frames); }
+static void report(void) {
+    extern int kh1_gxm_bgkeep;
+    void kh1_vita_gxm_keep(u32 *used, u32 *built, u32 *dropped, u32 *draws, u32 *kpx);
+    u32 bu, bb, bd, bn, bk;
+    kh1_vita_gxm_keep(&bu, &bb, &bd, &bn, &bk);
+    printf("kh1-gxm-mock: %u checks, %u with differences\n", checks, bad_frames);
+    printf("kh1-gxm-mock: bgkeep=%d: %u frames drew their leading background draws as one copy of the kept target (%u draws and "
+           "~%u K pixels of boxes left out), %u kept backgrounds made, %u dropped\n", kh1_gxm_bgkeep, bu, bn, bk, bb, bd);
+    {
+        extern int kh1_gxm_fragcut;
+        extern u32 kh1_gxm_fragcut_draws, kh1_gxm_fragcut_exact;
+        printf("kh1-gxm-mock: fragcut=%d: %u draws given the DECAL shader with no TEXA step, %u of them in its exact form\n",
+               kh1_gxm_fragcut, kh1_gxm_fragcut_draws, kh1_gxm_fragcut_exact);
+    }
+}
 
 __attribute__((constructor)) static void start(void) {
     const char *e = getenv("KH1_HOST_GXM");
@@ -1024,6 +1121,9 @@ __attribute__((constructor)) static void start(void) {
     ppm = getenv("KH1_HOST_GXM_PPM");
     df32 = getenv("KH1_HOST_GXM_DF32") != 0; /* 2026-11-12: depth as the Vita keeps it (above) */
     cost = getenv("KH1_HOST_GXM_COST") != 0;
+    sparse = getenv("KH1_HOST_GXM_SPARSE") ? (u32)atoi(getenv("KH1_HOST_GXM_SPARSE")) : 0;
+    dbg_verts = getenv("KH1_HOST_GXM_VERTS") != 0;
+    dbg_calls = getenv("KH1_HOST_GXM_CALLS") != 0;
     if (kh1_vita_gxm_init()) {
         printf("kh1-gxm-mock: gxm.c did not start\n");
         exit(1);

@@ -834,6 +834,8 @@ static void skip(u32 w, const char *detail) {
 }
 
 volatile u32 kh1_vita_us_gpu; /* microseconds in kh1_vita_gxm_frame (the watchdog's) */
+u32 kh1_gxm_cur_call; /* 2026-11-14: the index of the call being issued (tests/host/gxm_mock.c reads it at sceGxmDraw) */
+int kh1_gxm_in_keep;   /* 2026-11-14: the scene being begun is bgkeep's keep scene (the stand-in rasterises it in every frame) */
 /* session 137v: of it, by part: 0 turning the commands into calls (gxmrec), 1 the vertex copy, 2 the scenes'
  * begin / end, 3 the draws (programs, textures, sceGxmDraw), 4 the transfers (texture, palette, target uploads) */
 volatile u32 kh1_vita_us_part[5];
@@ -1768,6 +1770,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     memset(&t, 0, sizeof t);
     for (i = 0; i < rec.n; i++) {
         const KH1GxmCall *c = &rec.call[i];
+        kh1_gxm_cur_call = i; /* 2026-11-14: the call a draw comes from, for the stand-in's per-draw pixel lines */
         const KH1Cmd *k = c->cmd < r->ncmd ? &r->cmd[c->cmd] : 0;
         SceUInt64 t1 = sceKernelGetProcessTimeWide();
         u32 part = c->op == KH1_GXM_BEGIN_SCENE || c->op == KH1_GXM_END_SCENE ? 2
@@ -1776,7 +1779,12 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         case KH1_GXM_BEGIN_SCENE: {
             Depth *z;
             u32 j, dstore = 0;
+            kh1_gxm_in_keep = c->keep;
             cur = c->tgt < KH1_CMD_TARGETS ? target(c->tgt, c->rt, c->w, c->h) : 0;
+            if (cur && c->keep) { /* 2026-11-14 (gxmrec.h bgkeep): the kept background's own target, not found by its kind */
+                cur->rt = KH1_RT_COUNT;
+                rec.keep.made = 1;
+            }
             if (!cur) {
                 char d[256];
                 snprintf(d, sizeof d, "target %u (rt %u) %u x %u: %s; %u KiB of CDRAM free (largest %u), %u of LPDDR",
@@ -1941,6 +1949,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 }
                 s->used = scene_no;
                 if (c->wtex && s->w <= s->stride) w = s->w; /* wide screen: its whole width, as cmdbuf.c took its s */
+                if (c->wtex == 2) h = s->h; /* bgkeep's copy: the whole target, t over its own height */
                 if (sceGxmTextureInitLinearStrided(&t, s->mem, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, w, h, s->stride * 4) < 0) {
                     snprintf(tex_why, sizeof tex_why, "target %u as a %u x %u texture (stride %u): refused", c->src, w, h,
                              s->stride);
@@ -2018,6 +2027,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             if (!cur) { skip(W_NOSCENE, 0); break; }
             if (bad_pipe || !pk || !fp) { skip(W_PIPE, pk ? pipe_why : "no pipeline set"); break; }
             if (pk->shader.tex && pk->shader.setup != 2 && !have_tex) { skip(W_TEX, tex_why); break; }
+            if (c->keep) { /* bgkeep's copy: its six vertices go past the frame's own in the ring's copy */
+                if (left != 6 || vstride != 32 || vat < r->vring.head || vat + sizeof rec.keep.v > vbuf_bytes) { skip(W_RANGE, 0); break; }
+                memcpy(vbuf + vat, rec.keep.v, sizeof rec.keep.v);
+            } else
             if (!(k && k->xv) && vat + (u64)left * vstride > r->vring.head) { skip(W_RANGE, 0); break; }
             /* 2026-11-11: a joined draw's 32-bit indices: in the ring from v0 (xi32 1), or kept in natjc's memory at xoff
              * (xi32 2, cmdbuf.c natjc / natbjk; vitagl.c reads them there too) */
@@ -2460,6 +2473,7 @@ int kh1_vita_gxm_init(void) {
         if (!put_tex || !put_vtx) put_fp = 0;
     }
     kh1_gxm_clear(&rec);
+    rec.keep.on = 1; /* 2026-11-14 (gxmrec.h bgkeep): this backend draws the keep scene and its copy */
     ready = 1;
     kh1_vita_log("kh1-gxm: ready: %u shaders compiled now, %u from the cache\n", compiled, cached);
     { /* 2026-10-31: which native shaders this build has (a log names its build by them): the colour of a native
@@ -2472,3 +2486,13 @@ int kh1_vita_gxm_init(void) {
     }
     return 0;
 }
+/* 2026-11-14 (gxmrec.h bgkeep): frames whose leading background draws were one copy of the kept target, kept backgrounds
+ * made and dropped (the draws changed), the draws and K pixels of boxes left out so far */
+void kh1_vita_gxm_keep(u32 *used, u32 *built, u32 *dropped, u32 *draws, u32 *kpx) {
+    *used = rec.keep.used;
+    *built = rec.keep.built;
+    *dropped = rec.keep.dropped;
+    *draws = rec.keep.draws_cut;
+    *kpx = rec.keep.kpx_cut;
+}
+const KH1GxmRec *kh1_vita_gxm_rec(void) { return &rec; } /* 2026-11-14: the last frame's calls (tests/host/gxm_mock.c's dump) */

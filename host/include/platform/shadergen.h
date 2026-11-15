@@ -48,6 +48,11 @@
 #ifndef KH1_PS2
 #define KH1_SHADER_TEXT 4096 /* room for the longest generated shader */
 
+/* 2026-11-14 (gxmrec.h bgkeep): a KH1ShaderKey.tfx past the GS's four: the texel written as it is, every channel (a
+ * render target copied a pixel a texel: the stored alpha is on the 0x80 scale, blend.h, so no texture function and no
+ * alpha step of the GS's gives it back).  The same text in every form; the key's other fields but tex and fst are not
+ * read.  Only gxmrec.c's kept background uses it */
+#define KH1_TFX_COPY 4
 /* the fragment shader for a key into buf; its length, 0 when the key is not generated (or buf too small) */
 u32 kh1_shader_frag_cg(const KH1ShaderKey *k, char *buf, u32 cap);
 /* 0.0.97 (the fast form, docs/gpu-fill.md): which form a key's k->fast gets: 0 the exact one (also for the keys the
