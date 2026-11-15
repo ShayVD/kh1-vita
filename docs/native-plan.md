@@ -5162,6 +5162,7 @@ the `threads:` line's run clocks):
 | DI: frames 6,000-12,000 | 30.0 -> 30.0 | 1,384 -> 1,275 | 833 -> 707 | 1,372 -> 1,261 |
 
 Destiny Islands' 4,000-6,000 holds the room's load and reads 27.5 (0.5.0: 27.3); from 6,000 it is at the cap.
+(The load by window and thread, and `cdbulk`: [di-slow-stretch.md](di-slow-stretch.md).)
 
 Where each thread's window goes in 0.6.0 (defaults; the `split:`, `rec/submit`, `gpu:` and `gs worker` lines):
 

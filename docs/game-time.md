@@ -160,7 +160,7 @@ the watchdog's 2 s windows in a stretch, scratch `build/fs/speed.py`). The game'
   the First District reads 25.0 and the busier view 18.5 at 92 %; one run does not say whether the cap is what
   brought the rate back.
 - With the count on the stretches' frame ranges are game time, so the pause menu's stretch lasts 2 windows, not 7.
-- Destiny Islands' slow stretch is not at 100 % with the count on: it has stalls longer than the cap, and the
+- Destiny Islands' slow stretch (the room's load: [di-slow-stretch.md](di-slow-stretch.md)) is not at 100 % with the count on: it has stalls longer than the cap, and the
   vblanks over it are dropped (239 in the run). In the default run the count comes on at the script's end line,
   which is why that column moves too.
 - `hw_run.sh` installed the whole app on the first run (0.6.61's `sce_sys/` differed), so the console has 0.6.61

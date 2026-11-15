@@ -22,6 +22,14 @@
  *       padlog=LO-HI          2026-11-03: every 16th frame from LO to HI, the game's pad (reads, held, pressed), the
  *                             player's position and facing, the command menu's top list (the 4th slot's id: 0x36
  *                             Save, 0 "?") and each command object's range test (cmdmenu func_0012cd10)
+ *       cdbulk=0              2026-11-15 (docs/di-slow-stretch.md): each disc read asks the file system for one sector
+ *                             at a time, a seek and a 2048-byte read each (as before); 1, the default: one seek and
+ *                             one read a request (host/port/cd_image.c); 2: as 1, each such read compared with
+ *                             the sector-at-a-time one (check mode).  The `disc:` line has the time and the counts
+ *       loadprof=LO-HI        2026-11-15 (opt-in): a `loadprof` line for every game frame from LO to HI: the
+ *                             microseconds since the frame before and, of them, the vblank wait, the wait for the
+ *                             GS worker, the DMA walks and the disc reads (the rest is the game's code), with the
+ *                             GPU thread's submit and its waits for the GPU over the same time (docs/di-slow-stretch.md)
  *       vu1=N                 1 (the default) runs VIF1 and the VU1 microprograms (host/port/vu1.c), so the 3D
  *                             (maps, characters) reaches the GS; 0 skips them as before (the 3D stays black)
  *       vu1tr=N               1 (the default) runs the programs out/gen/vu1_tr.c translated as their C; 0 the
@@ -1014,6 +1022,7 @@ void kh1_vita_quit(int code) {
  * object (its info's type at 0x5f nonzero: a save point is kind 1, range 50) with cmdmenu func_0012cd10's range test
  * against the player (-1 out of range); and the top list's ids (the 4th: 0x36 Save, 0 "?") with its masks. */
 static unsigned long padlog_lo, padlog_hi;
+static unsigned long loadprof_lo, loadprof_hi; /* 2026-11-15: config loadprof=LO-HI */
 extern volatile u32 kh1_vita_pad_reads; /* pad.c */
 extern u32 D_002C5BB0[];
 extern u8 *D_002E26A0[];
@@ -1087,6 +1096,32 @@ static void waitprof_lines(void) {
     }
 }
 
+/* 2026-11-15 (docs/di-slow-stretch.md): loadprof=LO-HI, one line a game frame: where the game thread's time since
+ * the frame before went, and the GPU thread's submit over the same time.  Counters the watchdog's lines read too,
+ * nothing new is timed. */
+static void loadprof_line(void) {
+    extern u32 kh1_dma_walk_us, kh1_cd_us, kh1_cd_io_calls;
+    extern volatile u32 kh1_vita_shown, kh1_vita_us_gpu, kh1_vita_us_finish;
+    static u32 p[10], have;
+    u32 c[10], i;
+    c[0] = vita_us();
+    c[1] = kh1_vita_us_wait;
+    c[2] = kh1_gsq_us_wait;
+    c[3] = kh1_dma_walk_us;
+    c[4] = kh1_cd_us;
+    c[5] = kh1_host_cd_reads;
+    c[6] = kh1_host_cd_sectors;
+    c[7] = kh1_vita_shown;
+    c[8] = kh1_vita_us_gpu;
+    c[9] = kh1_vita_us_finish;
+    if (have)
+        vlog("kh1-vita: loadprof frame %lu: %u us (vblank wait %u, GS worker wait %u, walks %u, disc %u in %u reads of "
+             "%u sectors), %u shown; gpu submit %u us (%u waiting for the GPU)\n", frames, c[0] - p[0], c[1] - p[1],
+             c[2] - p[2], c[3] - p[3], c[4] - p[4], c[5] - p[5], c[6] - p[6], c[7] - p[7], c[8] - p[8], c[9] - p[9]);
+    for (i = 0; i < 10; i++) p[i] = c[i];
+    have = 1;
+}
+
 /* one vblank given to the game: the frame count, the per-frame lines, the null IOP's frame and the game's handler */
 static void vblank_tick(void) {
     frames++;
@@ -1101,6 +1136,7 @@ static void vblank_tick(void) {
         kh1_wp_mark(KH1_WP_GAME, KH1_WP_M_VBL, t, t, (u32)frames);
     }
     if (frames % 60 == 0) vlog("kh1-vita: frame %lu, %u disc reads\n", frames, kh1_host_cd_reads);
+    if (loadprof_lo && frames >= loadprof_lo && frames <= loadprof_hi) loadprof_line();
     if (padlog_lo && frames >= padlog_lo && frames <= padlog_hi && (frames & 15) == 0) padlog();
     kh1_counts_sample();
     kh1_null_iop_frame();
@@ -1487,6 +1523,23 @@ static int watchdog(SceSize args, void *argp) {
             vlog("kh1-vita: loads: %d queued so far, object requests busy %d, sound transfers left %d, "
                  "worker slots %s %s;%s\n", D_004E4520, D_00532B80, D_0063F540, *(const u32 *)D_002B75A0 ? "used" : "free",
                  *(const u32 *)(D_002B75A0 + 12) ? "used" : "free", k ? lb : " no load tasks");
+        }
+        { /* 2026-11-15 (docs/di-slow-stretch.md): the window's disc reads, when it had any: the time inside the file
+           * system's calls (the game thread's, blocked) and how many calls they were */
+            extern u32 kh1_cd_us, kh1_cd_io_calls, kh1_cd_bulk_failed, kh1_cd_checked, kh1_cd_check_bad;
+            extern int kh1_cd_bulk;
+            static u32 cd0[4];
+            u32 rd = kh1_host_cd_reads - cd0[0], sec = kh1_host_cd_sectors - cd0[1], us = kh1_cd_us - cd0[2];
+            if (rd)
+                vlog("kh1-vita: disc: %u reads, %u sectors (%u KiB) in %u ms, %u file-system reads (cdbulk=%d), %u KiB/s; "
+                     "so far %u whole reads refused (read by sector), check mode (cdbulk=2): %u compared, %u differed\n",
+                     rd, sec, sec * 2, us / 1000, kh1_cd_io_calls - cd0[3], kh1_cd_bulk,
+                     us ? (u32)((unsigned long long)sec * 2000000 / us) : 0, kh1_cd_bulk_failed, kh1_cd_checked,
+                     kh1_cd_check_bad);
+            cd0[0] = kh1_host_cd_reads;
+            cd0[1] = kh1_host_cd_sectors;
+            cd0[2] = kh1_cd_us;
+            cd0[3] = kh1_cd_io_calls;
         }
         if (gpu_on) { /* session 136: the GPU frame's CPU time (its waits for the GPU included), its counts */
             u32 f, d, sk, sc;
@@ -3760,6 +3813,11 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
+    else if (strcmp(line, "cdbulk") == 0) { extern int kh1_cd_bulk; kh1_cd_bulk = atoi(v); } /* cd_image.c */
+    else if (strcmp(line, "loadprof") == 0) {
+        loadprof_lo = strtoul(v, &e, 0);
+        loadprof_hi = *e == '-' ? strtoul(e + 1, 0, 0) : loadprof_lo;
+    }
     else if (strcmp(line, "padlog") == 0) {
         padlog_lo = strtoul(v, &e, 0);
         padlog_hi = *e == '-' ? strtoul(e + 1, 0, 0) : padlog_lo;
