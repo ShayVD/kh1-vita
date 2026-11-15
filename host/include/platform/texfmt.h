@@ -56,6 +56,9 @@ u32 kh1_texfmt_swizzle_at(u32 x, u32 y, u32 w, u32 h);
  * written to dst in the linear form, texel (x, y) taken from the source's (x & mu, y & mv): the REGION_REPEAT tile
  * repeated over the whole texture.  The bytes written, 0 for NONE */
 u32 kh1_texfmt_tile(u32 psm, const void *src, int swz, u32 w, u32 h, u32 mu, u32 mv, void *dst);
+/* 2026-11-15 (sampler.h kh1_sampler_remap, vitagl.c regmap): the same with a table an axis: texel (x, y) taken from the
+ * source's (mx[x], my[y]) (mx of w entries, my of h, each below its side) */
+u32 kh1_texfmt_remap(u32 psm, const void *src, int swz, u32 w, u32 h, const u16 *mx, const u16 *my, void *dst);
 /* the shader's texel (x, y) of an upload, w texels wide: the GPU's sample and the shader's steps above,
  * as RGBA8 on the GS's scale.  pal: the palette cache's words for an indexed PSM; texa: TEXA (TA0, AEM
  * in lo, TA1 in hi).  A model of the shader for the tests, and what the shader must do */

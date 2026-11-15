@@ -5322,6 +5322,11 @@ the same bytes. The busier view is not fill-limited and has no hidden work to cu
 off. On the Vita (0.6.83, two runs each): the pause menu 25.0 -> 43.2 pictures/s with `bgkeep`, the GPU wait there
 1,507 -> 0 ms a window; nothing elsewhere; no gain measured for `fragcut`.
 
+### The First District: the wait at the frame's start, the map's region windows (2026-11-15, `feat/first-district-gpu`, VPK 0.7.33, config.txt `framewait=`, `regmap=`)
+
+The whole section is in `docs/first-district-gpu.md`. On the Vita (0.7.33, one run a setting): First District 25.8 ->
+28.2 pictures/s with `framewait=0`, the wait at the frame's start 278 -> 0 ms; the game thread is the limit there now.
+
 ### What is already native and needs no track
 
 - The main ELF's game code: 6,982 of 6,988 functions matched. The other 6 are checked: the four the port compiles
