@@ -5198,6 +5198,10 @@ same) 0 over the route. This is GPU time (two passes over the depth buffer's til
 it can only show in the stretches the GPU limits (the pause menu, the frame-start waits). **The port compiles
 without the function too** (`VGL_KH1_DEPTH_LOADSTORE` in vitaGL.h): with the vitaGL pinned today `dls` does nothing
 and says so in its log line, so this PR does not move the submodule.
+**2026-11-15: the fork merged it** (ggdrn/vitaGL-KH1 #4), and `third_party/vitaGL` is at that merge (8284ffd, which
+also brings the fork's opt-in `drawsplit` timer of the packed draw, off unless set), so `dls=1` is live from VPK
+0.6.25: Vita3K, the First District route to frame 5,400, 200 of 500 scenes a window with no depth load and no
+store, 0 broken, 0 skipped draws. The Vita runs below still stand, now with 0.6.25 in place of 0.6.24.
 
 **Looked at and left.**
 - *The block writes themselves* (#81's "187 ms": 3.3 us a block into GPU memory). They would be dead if the slot
