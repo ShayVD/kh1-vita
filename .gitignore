@@ -57,3 +57,6 @@ tools/vita/hw.env
 *.dat
 *.ipu
 *.pcm
+
+# a local clone kept beside the port (not a submodule)
+/kh1-vita/
