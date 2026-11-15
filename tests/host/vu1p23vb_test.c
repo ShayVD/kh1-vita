@@ -428,6 +428,7 @@ static u32 eye_test(void) {
     kh1_natvb3 = 0;
     kh1_natvb = 2;
     kh1_vu1_nd23_far = 1;
+    kh1_vu1_nd23_xy = 0; /* (2026-11-15: the near plane's polygons, as the reference here makes them; xy_test has natp23xy) */
     for (it = 0; it < 6000; it++) {
         int p3 = (it & 3) != 0, game = it % 3 != 0, r0, r1, want = 1, behind = 0;
         static EV pol[64][8];
@@ -589,6 +590,114 @@ static u32 eye_test(void) {
     return bad || ndrawn < 500 || nback < 50 || nsame0 < 300 || nlift < 1000;
 }
 
+/* 2026-11-15 (natp23xy, vu1_draw.h z23_clip): natp23eye's fans clipped at x and y too.  eye_test's batches through nd_23
+ * with natp23xy 0 and 1:
+ *   - both draw or hand back alike, and the strip's record is the same words;
+ *   - with 1 every fan vertex is inside x and y (|x|, |y| <= w in the clip space vf13-16, to the rounding);
+ *   - the fans cover the same part of the picture: the area of natp23xy 0's fan triangles inside the square
+ *     |x / w|, |y / w| <= 1 is the area of natp23xy 1's (in doubles, to 0.1% and the rounding) */
+static double sq_area(double (*p)[2], u32 n) { /* a polygon's area inside |x|, |y| <= 1 */
+    double a[12][2], b[12][2], s = 0.0;
+    u32 pl, i, m;
+    memcpy(a, p, n * sizeof *a);
+    for (pl = 0; pl < 4 && n >= 3; pl++) {
+        u32 ax = pl >> 1;
+        double sg = pl & 1 ? 1.0 : -1.0;
+        for (m = i = 0; i < n; i++) {
+            double *u = a[i], *v = a[(i + 1) % n], du = 1.0 - sg * u[ax], dv = 1.0 - sg * v[ax];
+            if (du >= 0.0) { b[m][0] = u[0]; b[m][1] = u[1]; m++; }
+            if ((du >= 0.0) != (dv >= 0.0)) {
+                double t = du / (du - dv);
+                b[m][0] = u[0] + (v[0] - u[0]) * t;
+                b[m][1] = u[1] + (v[1] - u[1]) * t;
+                m++;
+            }
+        }
+        memcpy(a, b, m * sizeof *a);
+        n = m;
+    }
+    for (i = 0; n >= 3 && i < n; i++) s += a[i][0] * a[(i + 1) % n][1] - a[(i + 1) % n][0] * a[i][1];
+    return s < 0.0 ? -s * 0.5 : s * 0.5;
+}
+static double fans_area(u32 nvs, u32 *outside, u32 *nfan) { /* cap's fan records: their area in the square */
+    const u32 *r = cap[2] + 4 + nvs * 8;
+    double s = 0.0;
+    u32 rr, k, c;
+    for (rr = 1; rr < cap[0][1]; rr++, r += 4 + 3 * 8) {
+        double p[3][2];
+        if (!(r[4 + 2 * 8 + 3] & 0xFFFF)) continue;
+        (*nfan)++;
+        for (k = 0; k < 3; k++) {
+            double x = fin(r[4 + k * 8]), y = fin(r[4 + k * 8 + 1]), z = fin(r[4 + k * 8 + 2]), cl[4];
+            for (c = 0; c < 4; c++)
+                cl[c] = (double)fin(vf[13][c]) * x + (double)fin(vf[14][c]) * y + (double)fin(vf[15][c]) * z + fin(vf[16][c]);
+            p[k][0] = cl[0] / cl[3];
+            p[k][1] = cl[1] / cl[3];
+            if (!(cl[3] > 0.0) || p[k][0] > 1.002 || p[k][0] < -1.002 || p[k][1] > 1.002 || p[k][1] < -1.002) (*outside)++;
+        }
+        s += sq_area(p, 3);
+    }
+    return s;
+}
+static u32 xy_test(void) {
+    u32 it, bad = 0, ndrawn = 0, nout0 = 0, ncut0 = kh1_vu1_nd23_xycut[0] + kh1_vu1_nd23_xycut[1], nf0 = 0, nf1 = 0;
+    double worst = 0.0;
+    kh1_natvb3 = 0;
+    kh1_natvb = 2;
+    kh1_vu1_nd23_far = 1;
+    kh1_vu1_nd23_eye = 1;
+    for (it = 0; it < 6000; it++) {
+        int p3 = (it & 3) != 0, game = it % 3 != 0, r0, r1;
+        static u32 s0[ND_QW + 64][4];
+        u32 k, out0 = 0, out1 = 0;
+        double a0, a1, d;
+        build(p3);
+        regs();
+        vf[16][3] = ff(rfl() * 20.0f + 3.0f);
+        if (game)
+            for (k = 0; k < 4; k++) vf[13 + k][2] = ff(fin(vf[13 + k][3]) - (k == 3 ? 2.0f : 0.0f));
+        for (k = 0; k < 4; k++) vf[1 + k][2] = 0;
+        vf[3][2] = ff(-524288.0f);
+        vf[4][2] = ff(524288.0f);
+        memset(mem, 0, sizeof mem);
+        fog_scroll();
+        if (maxfl >= 17) continue;
+        kh1_vu1_nd23_xy = 0;
+        mem[48][1] = 0x1234;
+        hold();
+        hands = ncap = 0;
+        tpc = 0;
+        r0 = nd_23(0xd, p3);
+        memcpy(s0, cap, ncap * 16);
+        a0 = r0 ? fans_area(nv, &out0, &nf0) : 0.0;
+        kh1_vu1_nd23_xy = 1;
+        mem[48][1] = 0x1234;
+        hold();
+        hands = ncap = 0;
+        tpc = 0;
+        r1 = nd_23(0xd, p3);
+        if (r0 != r1) {
+            if (bad++ < 12) printf("xy %u: natp23xy 1 %s the batch, 0 %s it\n", it, r1 ? "drew" : "gave back", r0 ? "drew" : "gave back");
+            continue;
+        }
+        if (!r1) continue;
+        ndrawn++;
+        nout0 += out0;
+        if (memcmp(s0[2], cap[2], (4 + nv * 8) * 4) && bad++ < 12) printf("xy %u: the strip differs\n", it);
+        a1 = fans_area(nv, &out1, &nf1);
+        if (out1 && bad++ < 12) printf("xy %u: %u fan vertices outside x / y\n", it, out1);
+        d = a1 - a0;
+        if (d < 0.0) d = -d;
+        if (d > worst) worst = d;
+        if (d > 1.0e-3 * a0 + 2.0e-3 && bad++ < 12) printf("xy %u: the fans cover %g of the picture, natp23xy 0's %g\n", it, a1, a0);
+    }
+    kh1_vu1_nd23_xy = 1;
+    printf("vu1p23vb xy: %u batches drawn with both; natp23xy 0: %u fan triangles, %u of their vertices outside x / y; natp23xy "
+           "1: %u fan triangles, none outside, %u polygons cut; the covered area differs by %g at most; %u differ\n", ndrawn, nf0,
+           nout0, nf1, kh1_vu1_nd23_xycut[0] + kh1_vu1_nd23_xycut[1] - ncut0, worst, bad);
+    return bad || ndrawn < 500 || nout0 < 500 || nf1 < 100;
+}
+
 int main(void) {
     static u32 ref[ND_QW + 64][4], vfs[32][4], m0[32][4], vf2[32][4], m2[32][4];
     u32 bad = 0, runs = 0, eligible = 0, hit = 0, crossing = 0, it, mode, tpc1, mut = 0, q48;
@@ -681,7 +790,7 @@ int main(void) {
            "never kept (a scroll flag past 16), %u mutations, %u F one level off, %u differ\n", runs, eligible, kh1_natvb3_vert,
            hit, crossing, kh1_natvb3_not, mut, off1, bad);
     {
-        u32 f = far_test(), e = eye_test();
+        u32 f = far_test(), e = eye_test() | xy_test();
         return bad != 0 || !hit || hit != eligible || !crossing || !mut || f || e;
     }
 }

@@ -228,6 +228,10 @@
  *                             2026-11-15: 0 is the default again (such a batch back on the program, the near plane's
  *                             clip in plain float, as 0.4.21): on the Vita those triangles of Destiny Islands'
  *                             ground layers are drawn with a smeared texture near the camera (docs/di-decal-lift.md)
+ *       natp23xy=0            2026-11-15: with natp23eye=1, the triangles clipped at the near plane left for the GPU to
+ *                             clip in x and y, as 0.5.0 to 0.7.50 (on the Vita such fans of Destiny Islands' ground
+ *                             layers are drawn smeared); 1 (the default) clips them at x and y against |w| here too,
+ *                             as the program's clipper does (vu1_draw.h kh1_vu1_nd23_xy)
  *       natp23lift=0          2026-11-14: the triangles P2 / P3's near-plane clip makes drawn at their own depth, as
  *                             0.6.0 (a decal's then lose the depth tie with the ground on the Vita: cut in bands near
  *                             the camera); 1 (the default) draws them nearer the eye when the draw is an overlay
@@ -2391,12 +2395,13 @@ static int watchdog(SceSize args, void *argp) {
                             static u32 l0[2], f0[2];
                             static u32 p0;
                             vlog("kh1-vita: natp23lift=%d (1 / %u of the distance%s): near-plane fan triangles marked P2 %u, "
-                                 "P3 %u; P2 / P3 ops recorded as overlays %u, others %u; vertices raised %u; depth %g + %g / w\n",
+                                 "P3 %u; P2 / P3 ops recorded as overlays %u, others %u; vertices raised %u; depth %g + %g / w; "
+                                 "natp23xy=%d: %u polygons cut at x / y so far\n",
                                  kh1_vu1_nd23_lift, kh1_nat_lift_k > 0.0f ? (u32)(1.0f / kh1_nat_lift_k + 0.5f) : 0u,
                                  kh1_nat_lift_top ? ", check mode: at the largest depth" : "",
                                  kh1_vu1_nd23_lifted[0] - l0[0], kh1_vu1_nd23_lifted[1] - l0[1], kh1_pipes_nat_fogv[1] - f0[1],
                                  kh1_pipes_nat_fogv[0] - f0[0], kh1_nat_lift_put - p0, (double)kh1_nat_lift_ab[0],
-                                 (double)kh1_nat_lift_ab[1]);
+                                 (double)kh1_nat_lift_ab[1], kh1_vu1_nd23_xy, kh1_vu1_nd23_xycut[0] + kh1_vu1_nd23_xycut[1]);
                             for (q = 0; q < 2; q++) {
                                 l0[q] = kh1_vu1_nd23_lifted[q];
                                 f0[q] = kh1_pipes_nat_fogv[q];
@@ -3782,6 +3787,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
     else if (strcmp(line, "natp23far") == 0) kh1_vu1_nd23_far = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp23eye") == 0) kh1_vu1_nd23_eye = atoi(v) ? 1 : 0; /* 2026-11-13 */
+    else if (strcmp(line, "natp23xy") == 0) kh1_vu1_nd23_xy = atoi(v) ? 1 : 0; /* 2026-11-15 */
     else if (strcmp(line, "natp23lift") == 0) { /* 2026-11-14; 2026-11-15: the size (natdraw.h KH1_NAT_FLIFT) */
         kh1_vu1_nd23_lift = atoi(v) != 0;
         kh1_nat_lift_set(atoi(v));
