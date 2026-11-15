@@ -1,0 +1,168 @@
+# The road to 30 pictures/s, and to a port with no emulated PS2 left (2026-11-15)
+
+The ordered plan. It replaces the unordered candidate list that closed "0.6.0 on the Vita" in
+[native-plan.md](native-plan.md). Main is at `a20cfe50` (PRs through #93). Nothing was built or run for this
+document: every figure is copied from a section of the docs and carries its file and lines.
+
+**How to read the figures.**
+
+- References: NP = `docs/native-plan.md`, S89 = `docs/native-plan-stages-8-9.md`, GF = `docs/gpu-fill-2.md`,
+  TU = `docs/target-uploads.md`, GT = `docs/game-time.md`, DL = `docs/di-decal-lift.md`; `NP:5154-5162` is lines
+  5,154 to 5,162 of that file as of this commit.
+- "ms a window" is of the watchdog's 2 s window. "ms a picture" is that divided by the pictures in the window.
+- **(arith.)** marks a figure worked out here from the cited ones (a division or a difference). It is not a new
+  measurement and not an estimate of a gain.
+- "not measured" means no Vita figure exists in the docs. No gain is estimated here; where a step has only a
+  ceiling (the whole cost of the thing it attacks), it is called a ceiling.
+- 30 pictures/s is 33.3 ms a picture. A stretch reaches it only when **every** thread's work a picture, its waits
+  and its preempted time included, is under 33.3 ms (NP:4166-4167).
+- Runs repeat to 0.1 pictures/s; a difference of 0.3 in both runs of a pair is real (NP:5128-5129).
+
+## 1. Where each stretch stands
+
+Latest Vita rate per stretch. Traverse Town is `tt_vita.txt frames=7000`, Destiny Islands `distart=1`, both with
+`renderer=native fps=1 wide=1` and a pad script, so `gametime` is off (GT:85-89). The rate column is the newest
+build that measured the stretch; the per-thread split was last published for 0.6.0 (NP:5168-5177) and is not
+published for 0.6.83, so the "must come off" columns are 0.6.0's threads against 33.3 ms.
+
+| stretch (frames) | latest pictures/s (build; source) | ms a picture (arith.) | limiting thread | game thread: work a picture, to come off | GPU thread: CPU + wait for the GPU a picture, to come off | GS worker a picture |
+| --- | --- | --- | --- | --- | --- | --- |
+| TT: the save's room (3,030-4,070) | 29.5 / 29.6 (0.6.83; GF:231) | 33.8 | none: the 30 cap, the game waits 624 ms a window for the vblank (NP:5173, NP:5181-5182) | 0 | 0 | 0 |
+| TT: First District, walking (4,450-5,700) | 26.2 / 26.1 (0.6.83; GF:232) | 38.2 | the GPU thread together with the GPU (NP:5183-5189) | 36.0 (arith.: walks 559 + code 1,246 over 50.2 pictures; NP:5170-5171): **-2.7** | 31.7 + 8.1 = 39.8 on 0.6.0 (NP:5186): **-6.5**; on 0.6.83 the wait is 268-275 ms a window (GF:232), 5.1-5.2 ms a picture (arith.), and the picture is 38.2: **-4.9** | 17.3 (arith.: run clock 869; NP:5157): 0 |
+| TT: the pause menu (5,745-6,030) | 43.2 / 43.2, not capped (0.6.83; GF:233, GF:240-246) | 23.1 | none below 30; above it the game thread and the GPU thread (GF:245-246) | 0 | 0 | 0 |
+| TT: First District, the busier view (6,560-6,950) | 19.1 / 19.1 (0.6.83; GF:234) | 52.4 | the game thread, the GPU thread level with it (NP:5192-5195) | 51.3 (NP:5194): **-18.0** | 49.7 + 3.7 = 53.4 (arith.: 1,859 of CPU work and 140 of wait over 37.4 pictures; NP:5194-5195): **-16.4** of CPU work with the wait at 0 | 24.6 (arith.: run clock 921; NP:5159): 0 |
+| TT: frames 3,000-7,000 (the four above and the walks between) | 24.5 / 24.5 (0.6.76, `pendsame=0 pendunder=0`; TU:18) | 40.8 | mixed | | | |
+| DI: frames 6,000-12,000 | 30.0 (0.6.83; GF:261-262) | 33.3 | none: the cap, vblank wait 623 ms a window (NP:5173) | 0 | 0 | 0 |
+| DI: frames 4,000-6,000 (the room's load in it) | 27.5 (0.6.0; NP:5164) | 36.4 | not measured (no split is published for this stretch) | not measured | not measured; with `pendlazy=0` the submit there is 1,020 ms a window against 603 and the wait for the GPU 516 against 142 (NP:5220-5221) | not measured |
+| DI: frames 4,500-5,000, the slowest stretch | 22.0 (0.6.0), 22.2 (0.6.61), 24.0 with `gametime=2` (GT:149) | 45.0 at 22.2 | **not measured**; it has stalls longer than `gametime`'s cap of 5 vblanks (GT:163-164) | not measured: -11.7 ms a picture in all (arith.), split by thread unknown | not measured | not measured |
+| Fights (the Second District, the Dive's), the Gummi ship, other worlds | not measured on 0.6.x; the Second District's fight read 24.1-24.2 on 0.5.50 (S89:676-677) | | not measured; the Dive's finishers were GPU-limited at ~1 s a window of GPU waits (NP:3999-4001) | | | |
+
+Three things the table says:
+
+1. **The First District needs both threads cut.** The GPU thread and the GPU are 4.9 ms a picture over, and the
+   game thread's own work (36.0) is 2.7 over on its own. A cut on one side alone turns into waiting on the other:
+   #83 took 91 ms a window off the recording and the wait for the GPU rose by 85 at the same rate (NP:5187-5189).
+2. **The busier view needs about a third off two threads at once**: 18 ms a picture off the game thread and 16 off
+   the GPU thread. They are level (53.5 and 53.4 ms a picture), which is why the one switch that moved this stretch
+   is the one that gives time back to both (`sndcore=1`, NP:5240-5244).
+3. **Destiny Islands' slow stretch has no thread table at all.** Until it has one, no step can be aimed at it.
+
+A player does not see the scripted rate in the First District: with `gametime` on (the default without a pad
+script) it reads 24.5 against 25.2, 0.7 lower in both runs, cause not looked for (GT:143, GT:156-161).
+
+## 2. What still runs through emulated PS2 paths in the default build
+
+"Emulated" here means the port keeps a model of a PS2 component and feeds it the game's original packets or
+instructions, instead of the game's data reaching the Vita's API directly. Costs are Vita ms of a 2 s window in
+Traverse Town unless said; First District / busier view.
+
+| piece | what is emulated | thread | measured cost | what replaces it |
+| --- | --- | --- | --- | --- |
+| **The GS worker** (`gsworker=1`) | the GS's registers and memory: every GIF packet, image load, CLUT load and local copy is run against a model of GS memory (gsregs.c, gsmem.c, pipes.c) | its own, core 1 | run clock 869 / 921; 853 in the save's room, 1,063 in the pause menu, 707 on Destiny Islands (NP:5156-5162). By op, last split on 0.5.0 (TT 3,000-7,000): `w_block` 358, `w_ppp` 145, `w_load_big` 109, `w_native_dir` 103, `w_load_gen` 77, by-reference blocks 147, the frame op 472 of which 358 is waiting; 1,098 without the wait (NP:2516-2526). Not split by op on 0.6.x. | stage 7 (section 5) |
+| the frame's copy of GS memory for the GPU thread (`kh1_pipes_snap`, in the worker's frame op) | GS memory handed to another thread once a frame, because the GPU thread reads targets' words from it | GS worker | 74 ms a window on 0.5.0 (NP:2518); not measured since | goes when nothing on the GPU thread reads GS memory (NP:2489-2493) |
+| **The DMA walks** | the game's DMA chains and VIF packets are walked tag by tag (dmawalk.c) and their payloads handed to the native renderers or the GS worker | game | 559 / 863; 634 in the save's room, 179 in the pause menu, 590 on Destiny Islands (NP:5170). By kind only for the First District on 0.5.0 (540 in all): the map's grid 129 + 133, renderer B's chains 14 + 24 + 132 (99 of the mesh's 132 booked to the VU1 hand-over), the frame's packet pool 40, the shadows 17, GIF sends 43.5 (NP:4366-4375). **By kind in the busier view: not measured.** | native calls from the game's own draw code, per sender (stage 6's pattern); step 4 |
+| **CPU-written uploads into render targets** | every word the game uploads into a page a render target also covers (the texture stream through the slot at 0x3600, CLUTs staged at 0x3A00) is written into the target from the GS memory copy, in case something reads it as a target (TU:87-93) | GPU thread (submit) | 257 / 230; 0 in the pause menu, 179 over 3,000-7,000, 162 on Destiny Islands from frame 6,000 (TU:25, TU:47-49). 4.1-4.2 us a block, written or tested (TU:34-38). | a per-block stamp set by the GS ops that write the block (TU:56-59); step 2 |
+| **The GS path's draws** (HUD, 2D, text, effects, particles) | primitives decoded from GIF packets through the GS register model, then converted from GS integers a vertex | GS worker, then GPU thread (recording) | recording: 246 / 247 on 0.5.0 for ~6,100 / ~5,600 ops (NP:4972-4974; rows `r_strip` 179 / 190 and `r_prim` 67 / 57, NP:4950-4953). On the worker: `w_ppp` 145 and the 2D GIF 86 of `w_block` (NP:2519-2520). Not measured on 0.6.x. | recording ops made from the builders' records (NP:2489-2491); step 8 |
+| **The IOP sound driver** | the disc's driver, translated to C at build time, still runs as IOP instructions against the port's IOP memory and SPU2 model (550 M instructions in 139 s of Destiny Islands; S89:253-255); the SPU2 mix is the port's own C and NEON | sound tick thread; mix thread | tick 101-118 and mix 229-283 on 0.4.70 by stretch; the three sound threads 415-482 (S89:205-211). In Traverse Town on 0.6.0 the sound threads are ~445 (NP:5241); tick alone there: not measured. | none planned: the driver stays the disc's (S89:262-268); `sndcore=1` moves its cost off the two full threads (step 1) |
+| **Renderer fallbacks** | | | | |
+| - VU1 interpreter | none in the default build: every VU1 program has a native or translated form and none runs on VU1 (NP:5328-5330) | | 0 | |
+| - P2 / P3 batches behind the eye, if `natp23eye=0` is taken as the decal fix | those batches back through the VU program and the GS path | game, GS worker | **not measured** (DL:114-115) | `natp23lift` made to work (step 6) |
+| - translated (not hand-written) VU0 builders `func_001ab0e0`, `func_001b6910` | VU0 code run as translated C with flag emulation | game | Vita: not measured. Host profile: 21 % and 24 % of the game's rows in the two Dive fight stretches that use them (NP:3919-3922) | hand-written forms, a session each, only if a fight stretch needs it (NP:3928-3930) |
+| - the Gummi overlays' five VU1 programs (wm.x / gb.x) | translated VU1 programs | game | not measured | track A of "Beyond speed" (NP:5366-5367) |
+
+Not on this list because nothing is emulated: the main ELF's game code (6,982 of 6,988 functions byte-matched, the
+other six checked; NP:5325-5327, NP:3781-3792), the map and object renderers' native draws, the SPU2 mix.
+
+## 3. The steps, in order
+
+Order: the measured, cheap gain first; then the two stretches under 30 in Traverse Town, GPU side and game side in
+step with each other; then the stretch with no thread table. Steps 1-6 are the six pieces of work already under
+way; 7-12 follow from what they leave. Every Vita test is two runs a side, alternated, read per stretch as "0.6.0
+on the Vita" does (NP:5119-5120).
+
+| # | step (branch) | serves | expected gain and its evidence | done when | depends on |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `sndcore=1` as the default when the system core is not granted (`feat/sndcore-default`) | First District, busier view | **+0.7 / +1.0 pictures/s, measured**: 25.8 / 25.7 and 19.7 / 19.6 against 25.1 and 18.7 on 0.6.0 (NP:5209, NP:5240-5244); the same on 0.5.13, one run (NP:4147-4151). It is the only measured gain for the busier view. | the new default against `sndcore=3` in Traverse Town repeats the gain; one fight and one Destiny Islands run show 0 short buffers and no loss; the title and the Dive, where the worker is the busy side, do not lose (the reservation of NP:4150-4151) | nothing |
+| 2 | target uploads by block stamp (`feat/upload-stamps`) | First District and busier view, GPU thread | **Ceiling 257 / 230 ms a window**, about 5 and 6 ms a picture (arith.), if no block is read or written (TU:24-25, TU:56-59). Gain not measured. A test that reads the block saves nothing: `pendsame` cost what the write did (TU:34-41). In the First District the saved CPU time becomes waiting for the GPU unless step 3 lands too (NP:5187-5189). | Vita pair: the "uploads into targets written by the CPU" line and the GPU thread's run clock fall, pictures/s is not lower in either run; the check mode reads 0 differed **on the Vita** (Vita3K cannot see a draw in a target's memory; TU:166-173); host picture hashes identical | nothing to build; step 3 to show as pictures in the First District |
+| 3 | the First District's GPU time, with a GPU-thread cut (`feat/first-district-gpu`) | First District | Gain not measured. What is known: the frame-start wait for the GPU is 268-275 ms a window on 0.6.83 (GF:232); the picture is 4.9 ms over; a picture has 2.3 3D scenes because each shadow after the first ends and begins the 3D target, a store and load of 260,352 pixels of colour and of depth each time (1.39 M pixels loaded against 1.81 M shaded in a busier-view picture; GF:73-81), and ~210 us of CPU a scene for begin and end (NP:4564-4567). Depth load / store alone was tried and is not it (section 4, `dls`). | Vita pair: the `gpu waits` line at the frame's start **and** pictures/s both move, in both runs; host stand-in hashes identical on and off | pairs with step 2 or 7 (a CPU cut that does not become a wait) |
+| 4 | the DMA walks in the busier view (`feat/dma-walks-2`) | busier view, game thread | **Ceiling 863 ms a window, 23.1 ms a picture (arith.; NP:5170)**; the game thread needs -18.0. Gain not measured, and the walk by kind is not measured in this stretch: that table is the step's first product. The GPU thread is level with the game thread here (53.4 ms a picture), so walks alone show as pictures only up to the GPU thread's limit; they pay with steps 2, 7 and 8. | the `walk by kind` table for frames 6,560-6,950 is in the docs; Vita pair: the split's DMA walks and the game thread's work a picture fall; host digests and picture hashes identical | nothing to build; steps 2 / 7 / 8 to show as pictures |
+| 5 | a profile of Destiny Islands' slow stretch (`feat/di-slow-stretch`) | DI 4,500-5,000 | No gain: a measurement. The stretch is 22.0-22.2 pictures/s with no thread split published and stalls over 5 vblanks (GT:149, GT:163-164); the room's load lies in 4,000-6,000 (NP:5164). | the stretch has its row of section 1 filled in (split, `rec/submit`, `gpu waits`, and what the stalls are), and a step for it is added below | nothing |
+| 6 | the decals cut near the camera (`feat/di-decal-fix`) | Destiny Islands, correctness; keeps P2 / P3 behind the eye native | No rate gain. `natp23lift` clears one of four faulty pictures on the Vita; `natp23eye=0` clears all but sends the batches back to the GS path at a cost not measured (DL:91-104, DL:114-117). | the Vita's pictures at the four places of DL:91-96 are whole with `natp23eye=1`; if instead `natp23eye=0` becomes the default, its Destiny Islands rate and game-thread ms are measured first and entered in section 2 | nothing |
+| 7 | a recorded command that points at its state instead of copying it | busier view and First District, GPU thread (recording) | Gain not measured. Cost attacked: a new command is ~15 us and there are ~17,000 a window, ~255 ms (arith.), of a recording of 797 / 964 ms a window on 0.6.0 (NP:5087-5091, NP:5176). The busier view's GPU thread needs -16.4 ms a picture, 613 ms a window (arith.). | Vita pair: the `rec/submit` line's recording falls in both stretches; busier-view pictures/s rises together with step 4; host hashes identical | touches gxmrec and vitagl.c's submit (`c->k`, `c->d`): after steps 2 and 3 have merged, which edit the same files |
+| 8 | the GS path's vertex conversion and listing moved to the GS worker | busier view and First District, GPU thread | Gain not measured. Cost attacked: 246 / 247 ms a window of recording (0.5.0; NP:4972-4974); the worker waits 1,050 / 966 ms a window for the GPU thread, so it has the room (NP:5175, NP:5092-5096). The split of an op's 40-55 us is not known. | first an `fnprof` run on the GPU thread gives that split; then a Vita pair shows the recording lower and the worker's run clock higher by less than its wait | after step 1 (the sound takes ~445 ms of the same core); the `fnprof` run |
+| 9 | the game thread's own code in the busier view | busier view, game thread | Gain not measured. "The rest" is 1,056 ms a window, 28.2 ms a picture (arith.; NP:5171), and has never been ranked in this stretch. Known rows from the First District on 0.5.0: the native effect builders (profile 10.1 %), the kept image loads 61 + 28 ms (NP:4376-4379). Stage 9 found no NEON conversion left (S89:614). | an `fnprof` ranking of frames 6,560-6,950 is in the docs with `vu0rtime=1`'s ms for the builders (never run in Traverse Town; NP:4394-4395); a step is added for any row over 2 ms a picture | step 4's table (so the walk and the code are separated the same way) |
+| 10 | the walk over the worker's records on the GPU thread (natjc's stub hashes) | busier view, GPU thread | Gain not measured. Cost attacked: ~110 / ~170 ms a window on 0.5.0, 43,000-47,000 stubs hashed a window to find a list found the frame before (NP:5097-5099). | Vita pair: the recording's "joins" part falls | natgrid's knowledge of unchanged cells: ggdrn's code, to be agreed first |
+| 11 | #77's five GS-ops cuts one at a time with `waitprof=1` | First District, busier view | **+0.3 / +0.35 pictures/s measured with all five off** (25.4 and 19.0-19.1 against 25.1 and 18.7; NP:5208, NP:5234-5239); which of the five makes the game wait is not known. | the one cut is named and fixed or turned off by default; pair repeats +0.3 with the worker's run clock still below 1,177 (NP:5208) | nothing; a Vita turn of ~12 runs |
+| 12 | `gametime`'s 0.7 pictures/s in the First District | First District as a player sees it | 0.7 pictures/s lost with the count on, both runs; cause not looked for (GT:156-161, GT:172) | the cause is named; `gametime=2` reads within 0.1 of the scripted default in the First District | nothing |
+
+Housekeeping that the steps' measurements need (no rate gain): the per-pass `subtime=1` lines read the wrong rows
+because `host/vita/main.c:1713` declares `kh1_vita_stp_us[9][40]` and `host/vita/vitagl.c:120` defines it
+`[9][ST_N]` (NP:5271-5277), still so at `a20cfe50`; and `hw_run.sh` polls a fixed 360 s after launch, which leaves a
+short run's console idle (NP:5298-5306). Runs still owed from earlier PRs and not needed by any step above:
+`objtex=0` under `gsworker=2` (NP:5228-5229), #86's switches one at a time (NP:5233), the fights' `vu0inl` /
+`vu0rflags` / `vu0rclip` pair (NP:3994-3997).
+
+**What the steps add up to, and what they do not.** First District: steps 1-3 address the GPU side's 4.9 ms a
+picture; nothing above is aimed at the game thread's 2.7 ms there except what step 1 gives back from the sound
+(its share on the game thread: 82 ms a window of preempted time against 219 without it, on 0.5.13; NP:4136, NP:4149).
+Busier view: steps 1, 4 and 9 are the game thread's 18 ms, steps 2, 7, 8 and 10 the GPU thread's 16; the ceilings
+of 2, 7 and 8 together are 230 + ~255 + 247 = ~730 ms a window (arith.) against the 613 needed, so those three must
+deliver most of their ceilings or the busier view stays under 30 on the GPU thread. That is stated so it is not a
+surprise later; it is not a forecast.
+
+## 4. Tried and measured as no help (do not retry as they were)
+
+| what | result on the Vita | why | source |
+| --- | --- | --- | --- |
+| `pendsame` / `pendunder` (target blocks not written when the target still holds the words, or under the shadow's sprite) | **0.7 pictures/s slower** in the First District (25.0 against 25.7), 0.5-0.6 slower in the busier view; exact (0 differed). Off by default. | a block tested costs what a block written did (4.1 against 4.2 us); the GPU thread does 40-50 ms a window more | TU:15-43 |
+| `pendstamp` (a block compared once a GPU frame) | 0 blocks took it in either stretch (Vita3K); removed from the tree | a block is pending at most once in a GPU frame | TU:151-153 |
+| `fragcut` (a shorter shader for the frame copy) | no gain: First District and busier view within noise; the pause menu 0.4-0.5 **higher** with it off, unexplained. On by default by judgement. | the stretches it could help are not limited by that shader | GF:249-254 |
+| `dls` (no depth load / store where no pass needs it) | no gain: pictures/s, GPU thread and the wait for the GPU the same within the runs' spread; 194 of 516 scenes a window take it. On, exact. | the depth load and store of these small targets is not what the frame's start waits for | NP:4632-4635 |
+| #77's GS-ops cuts (`cluthash clutlazy cpblk srchash kbpages`) | the worker's run clock 308 ms a window lower, **0.3 pictures/s lower** | the game waits 192 ms a window for the worker with them, 109 without; the worker is not the limit | NP:5208, NP:5234-5239 |
+| `gsworker=2` (the GS ops on the game thread, no worker) | 20.3 against 25.1 in the First District, 14.2 against 18.7 in the busier view | the game thread fills (1,939 and 1,949 of 2,000) | NP:5210, NP:5246-5249 |
+| #83 (`statememo keymemo natfold natrecskip primfirst`) in the First District | recording 91 ms a window cheaper, pictures/s the same to 0.1 | the saved time became the wait for the GPU (407 against 322) | NP:5203, NP:5214-5217 |
+| #85 (`objtex`) in the First District | GS worker 60 ms a window cheaper, pictures/s the same | the worker waits ~1,000 ms a window for the GPU thread | NP:5206, NP:5225-5229 |
+| #86 (`pppref ldback qwake`) in the First District | game thread 46 ms a window cheaper, pictures/s 25.1 against 25.0 / 25.2 | the game thread is not the limit there | NP:5207, NP:5230-5233 |
+| `bgkeep` outside the pause menu | nothing: nothing is kept there | | GF:247-248 |
+| cheaper renderer B hand-over (`natonekey` / `natonetpl`) | +0.2 pictures/s over 3,000-7,000 for ~12 ms a window | the GPU thread limited | NP:4235-4237 |
+| a skipped draw (frame skip) | not built: an undrawn step would still cost ~24 / ~30 ms (estimate in the source) | the walk is a third of the step; `gametime` keeps the speed with every step drawn | GT:55-64 |
+
+#83, #85 and #86 stay on: each does what it said to its thread (NP:5130-5132). They are listed so that the next cut
+of the same kind is not expected to show as pictures in the First District by itself.
+
+## 5. Stage 7 (retiring the GS worker): when it is worth it
+
+It is not a step toward 30. Twice measured, moving the GS ops onto another thread costs pictures: 18.2 against 21.8
+in Traverse Town on 0.4.30 (NP:2436), 20.3 against 25.1 in the First District on 0.6.0 (NP:5210). The worker is
+today the cheapest use of the second core (NP:2500). What retiring it would return is small: the game's waits for
+it are 192 / 79 ms a window (NP:5172) and the frame copies 74 (0.5.0; NP:2518). Its reason is the other goal: the
+GS model is the largest emulated piece left (section 2).
+
+It becomes worthwhile when **all** of these hold:
+
+1. **Every stretch of section 1 is at 30 with the worker**, so the A/B can only tie, and a tie is a pass.
+2. **The game thread has room for the GS ops.** With `gsworker=2` the game thread does 47.8 ms a picture in the
+   First District (arith.: 1,939 ms a window at 20.3 pictures/s; NP:5210) against 32.7 with the worker (arith.:
+   run clock 1,642 at 25.1; NP:5157), so the ops are ~15 ms a picture there today. The game's own work plus the ops
+   must be under 33.3 with margin in the busiest stretch: about 14.5 ms a picture has to go from the two together
+   in the First District (arith.), more in the busier view. Steps 4 and 9 cut the game's side; the ops' side is
+   item 3.
+3. **The ops that remain are small**, by the list of NP:2486-2494: the GS path's draws recorded from the builders'
+   records and not from GIF packets through the register model (`w_ppp` 145 and the 2D GIF 86 ms a window on 0.5.0;
+   step 8 is the first half of this); texanim's local copies (80); renderer B's uploads' bookkeeping (116, less
+   since `objtex`); the image loads (`w_load_big` 109, `w_load_gen` 77) (NP:2519-2523). The ops must be split by op
+   again on the current build first: no 0.6.x table exists.
+4. **Nothing on the GPU thread reads GS memory**, so the frame copies can go: the uploads into targets come from
+   stamps or sources (step 2), and targets read as textures come from their sources (NP:2491-2493).
+5. **The measurement**: `gsworker=2` against `gsworker=1`, two runs each, on Traverse Town, Destiny Islands and the
+   Dive ties or wins in every stretch (the switch is kept for exactly this; NP:2500-2502), with `objtex=0` under
+   `gsworker=2` run once to show the worker-side cuts count there (NP:5228-5229).
+
+Until 1 and 2 hold, work under the name of stage 7 should be item 3's pieces only where they also cut a thread that
+is over 33.3 ms (step 8 does; the image loads and texanim do not, the worker has ~1,000 ms a window to spare).
+
+## Keeping this current
+
+When a step's Vita pair is in, update its row and section 1 with the new figures and their source, move a step
+that measured as no help to section 4 with its reason, and add steps at the end with the same five columns. The
+long write-ups stay in their own files; this one holds only the order and the references.
