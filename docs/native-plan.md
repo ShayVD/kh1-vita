@@ -5472,6 +5472,10 @@ took it: a block is pending at most once in a GPU frame here. Not in the tree.
   and equals 0.6.71's default and off runs of that frame at 5,760 and 6,400. **The save's own room (no `goto`;
   End of the World, 0.6.71): 0 pixels at all five.** Every run: `7000 frames: stop`, 0 skipped draws, `pendunder`
   paid 0.
+- *After main was merged in (#80, #88, #90; VPK 0.6.74, vitaGL `8284ffd`)* both were run again. Vita3K: the default
+  run and a `pendsame=0 pendunder=0` run with the same jump frame (2,837) differ by 0 pixels at all five holds; seven
+  runs, each `7000 frames: stop`. Host, a full rebuild: Traverse Town 74 hash lines and Destiny Islands 60, identical
+  on and off (444,524 / 214,632 blocks kept, 303,884 / 415,968 kept under a covering draw, 0 paid).
 - *The host's software rasteriser* (tests/host/gxm_mock.c under host/vita/gxm.c, where a target's memory is what
   the draws left). gxm.c carries the same two changes (`KH1_HOST_PENDSAME`, `KH1_HOST_PENDUNDER`), and for these
   runs `pendlazy` as vitagl.c has it (`KH1_HOST_PENDLAZY=1`: no frame-start flush, and a scene's begin writes only
