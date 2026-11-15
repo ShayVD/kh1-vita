@@ -153,6 +153,15 @@
  *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
  *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
  *                             compared with the one worked out
+ *       pendsame=0            2026-11-14: every pending block of an upload into a target is written (as before, and
+ *                             the default since the Vita runs of 0.6.76: 0.6 pictures/s slower when on); 1: not
+ *                             when the target still holds the same words (vitagl.c kh1_vita_pendsame); 2
+ *                             as 1, every block kept compared with the target's pixels (the pendsame line's counts);
+ *                             3 the check with the draws' forgetting left out (it must report stale blocks)
+ *       pendunder=0           2026-11-14: a held block a draw goes over is forgotten and written again (the default,
+ *                             as pendsame's); 1: a block under a draw that keeps FBMSK's bits of the target (the shadow's
+ *                             sprite) stays held in those bits and is not written before the next such covering draw
+ *                             (vitagl.c kh1_vita_pendunder); 2 as 1, with its check (the pendunder line's counts)
  *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
@@ -1771,6 +1780,58 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_vita_pendmemo_checked, kh1_vita_pendmemo_bad);
                 h0 = h;
                 m0 = m;
+            }
+            { /* 2026-11-14 (vitagl.c pendsame) */
+                extern int kh1_vita_pendsame;
+                extern volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot,
+                    kh1_vita_pendsame_checked, kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px, kh1_vita_pendsame_kept_rt[8],
+                    kh1_vita_pend_site_w[6], kh1_vita_pend_site_k[6], kh1_vita_pend_up_rt[8];
+                static u32 k0, n0, f0, kr0[8], sw0[6], sk0[6], up0[8];
+                u32 k = kh1_vita_pendsame_kept, n = kh1_vita_pendsame_new, f = kh1_vita_pendsame_forgot, kr[8], sw[6], sk[6], up[8], i;
+                for (i = 0; i < 8; i++) {
+                    kr[i] = kh1_vita_pendsame_kept_rt[i] - kr0[i];
+                    kr0[i] += kr[i];
+                    up[i] = kh1_vita_pend_up_rt[i] - up0[i];
+                    up0[i] += up[i];
+                }
+                for (i = 0; i < 6; i++) {
+                    sw[i] = kh1_vita_pend_site_w[i] - sw0[i];
+                    sw0[i] += sw[i];
+                    sk[i] = kh1_vita_pend_site_k[i] - sk0[i];
+                    sk0[i] += sk[i];
+                }
+                vlog("kh1-vita: pendsame=%d: %u pending blocks not written (their target still holds the words: slot capture %u, "
+                     "off-screen %u, 3D %u, display %u, other %u), %u written and kept, %u forgotten (drawn over); check mode "
+                     "(pendsame=2): %u kept blocks compared with the target so far, %u differed (%u pixels)\n", kh1_vita_pendsame,
+                     k - k0, kr[4], kr[5], kr[3], kr[0], kr[1] + kr[2] + kr[6] + kr[7], n - n0, f - f0, kh1_vita_pendsame_checked,
+                     kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px);
+                vlog("kh1-vita: target uploads by where they were flushed (blocks written / not written): frame start %u / %u, "
+                     "scene begin for its own target %u / %u, scene begin for a target it samples %u / %u, texture bind in a "
+                     "scene %u / %u, CLUT readback %u / %u, other %u / %u; uploads by target: slot capture %u, off-screen %u, "
+                     "3D %u, display %u, other %u\n", sw[0], sk[0], sw[1], sk[1], sw[2], sk[2], sw[3], sk[3], sw[4], sk[4], sw[5],
+                     sk[5], up[4], up[5], up[3], up[0], up[1] + up[2] + up[6] + up[7]);
+                k0 = k;
+                n0 = n;
+                f0 = f;
+            }
+            { /* 2026-11-14 (vitagl.c pendunder) */
+                extern int kh1_vita_pendunder;
+                extern volatile u32 kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid,
+                    kh1_vita_pendunder_checked, kh1_vita_pendunder_bad, kh1_vita_pendunder_bad_px, kh1_vita_pendunder_marked,
+                    kh1_vita_pendunder_left, kh1_vita_pendunder_looks, kh1_vita_pendunder_look_ok;
+                static u32 k0, p0, l0, o0;
+                u32 k = kh1_vita_pendunder_kept, p = kh1_vita_pendunder_put, l = kh1_vita_pendunder_looks,
+                    o = kh1_vita_pendunder_look_ok;
+                vlog("kh1-vita: pendunder=%d: %u pending blocks not written under a covering draw that keeps their held bits, "
+                     "%u blocks put under such a draw, %u scene begins looked at, %u with a covering first draw; %u written "
+                     "after all so far (the draw was not made); check mode (pendunder=2): %u blocks' held bits compared so far, "
+                     "%u differed (%u pixels); %u marked blocks read after their scene, %u with a marker pixel left\n",
+                     kh1_vita_pendunder, k - k0, p - p0, l - l0, o - o0, kh1_vita_pendunder_paid, kh1_vita_pendunder_checked,
+                     kh1_vita_pendunder_bad, kh1_vita_pendunder_bad_px, kh1_vita_pendunder_marked, kh1_vita_pendunder_left);
+                k0 = k;
+                p0 = p;
+                l0 = l;
+                o0 = o;
             }
             { /* 2026-11-14 (vitagl.c dls) */
                 extern int kh1_vita_dls;
@@ -3798,6 +3859,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendskip") == 0) { /* 2026-11-13: vitagl.c pend_flush_sel's early return */
         extern int kh1_vita_pendskip;
         kh1_vita_pendskip = atoi(v);
+    }
+    else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
+        extern int kh1_vita_pendsame;
+        kh1_vita_pendsame = atoi(v);
+    }
+    else if (strcmp(line, "pendunder") == 0) { /* 2026-11-14: vitagl.c, a block under a covering masked draw not written */
+        extern int kh1_vita_pendunder;
+        kh1_vita_pendunder = atoi(v);
     }
     else if (strcmp(line, "pendmemo") == 0) { /* 2026-11-14: vitagl.c, an upload's block list kept */
         extern int kh1_vita_pendmemo;

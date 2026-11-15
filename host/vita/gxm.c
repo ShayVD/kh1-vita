@@ -1123,6 +1123,210 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     }
 }
 
+/* 2026-11-14 (vitagl.c's pendsame, here for the host's picture checks; KH1_HOST_PENDSAME, default 1; 0 = every pending
+ * block written; 2 = each kept block compared with the target's pixels; 3 = that check with the draws' forgetting left
+ * out): a pending whole block is not written when the target still holds the same words (the frame copy's, kept per
+ * target and block when written); a draw forgets the blocks its region clip touches, a blit all of its target's */
+int kh1_vita_pendsame = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
+volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendsame_checked,
+    kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px;
+static u32 *ps_pg[KH1_CMD_TARGETS][512];
+static u8 ps_ok[KH1_CMD_TARGETS][0x4000]; /* 1 held, | 4 written as CT24 */
+static u32 ps_nok[KH1_CMD_TARGETS];
+static struct { const u8 *mem; u32 fbp, fbw, w, h; } ps_id[KH1_CMD_TARGETS];
+static u8 ps_cell[4][8], ps_cell_made;
+static u8 ps_res[0x4000];
+static u32 ps_nu[KH1_CMD_TARGETS];
+static void ps_reset(u32 ti) {
+    if (ps_nok[ti]) {
+        kh1_vita_pendsame_forgot += ps_nok[ti];
+        memset(ps_ok[ti], 0, sizeof ps_ok[ti]);
+        ps_nok[ti] = 0;
+    }
+    ps_nu[ti] = 0;
+}
+static void ps_sync(u32 ti, const Target *t) {
+    if (ps_id[ti].mem != t->mem || ps_id[ti].fbp != t->fbp || ps_id[ti].fbw != t->fbw || ps_id[ti].w != t->w ||
+        ps_id[ti].h != t->h) {
+        ps_reset(ti);
+        ps_id[ti].mem = t->mem;
+        ps_id[ti].fbp = t->fbp;
+        ps_id[ti].fbw = t->fbw;
+        ps_id[ti].w = t->w;
+        ps_id[ti].h = t->h;
+    }
+    if (!ps_cell_made) {
+        u32 c;
+        pend_tables();
+        for (c = 0; c < 32; c++) ps_cell[inv_y[c * 64] >> 3 & 3][inv_x[c * 64] >> 3 & 7] = (u8)c;
+        ps_cell_made = 1;
+    }
+}
+/* 2026-11-14 (vitagl.c's pendunder; KH1_HOST_PENDUNDER, default 1): a held block under a draw that keeps FBMSK's bits of
+ * the target stays held in those bits, and is not written before a scene whose first draw covers it and keeps no other
+ * bit (the conditions and the reasoning are at vitagl.c's kh1_vita_pendunder) */
+int kh1_vita_pendunder = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
+volatile u32 kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid;
+int kh1_vita_pendlazy;
+static u32 ps_um[KH1_CMD_TARGETS], ps_nu[KH1_CMD_TARGETS];
+static struct { int on, x0, y0, x1, y1; u32 ti, keep; } ps_la;
+static u16 ps_owed[0x4000];
+static u32 ps_owed_n, ps_owed_ti;
+/* KH1_HOST_PENDUNDER=2, on frames the stand-in rasterises: a block left out has its other bits set to a marker, and
+ * at its scene's end none of its pixels may still be the marker (the first draw covered them all) */
+#ifdef KH1_HOST
+extern int kh1_gxm_mock_raster;
+#else
+#define kh1_gxm_mock_raster 1
+#endif
+#define PS_MARKER 0x5AC3A53Cu
+static u16 ps_mark[0x4000];
+static u32 ps_mark_n, ps_mark_ti;
+volatile u32 kh1_vita_pendunder_marked, kh1_vita_pendunder_left;
+static void ps_drop(u32 ti, u32 rel) {
+    if (ps_ok[ti][rel]) {
+        if (ps_ok[ti][rel] & 8) ps_nu[ti]--;
+        ps_ok[ti][rel] = 0;
+        ps_nok[ti]--;
+        kh1_vita_pendsame_forgot++;
+    }
+}
+static void ps_forget_rect(u32 ti, const Target *t, int x0, int y0, int x1, int y1, u32 keep) {
+    u32 cx, cy;
+    if (!ps_nok[ti]) return;
+    ps_sync(ti, t);
+    if (!ps_nok[ti] || !t->fbw) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)t->w) x1 = (int)t->w;
+    if (y1 > (int)t->h) y1 = (int)t->h;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (!kh1_vita_pendunder) keep = 0;
+    for (cy = (u32)y0 >> 3; cy <= (u32)(y1 - 1) >> 3; cy++)
+        for (cx = (u32)x0 >> 3; cx <= (u32)(x1 - 1) >> 3; cx++) {
+            u32 px = cx >> 3, rel;
+            u8 f;
+            if (px >= t->fbw) continue;
+            rel = ((cy >> 2) * t->fbw + px) * 32 + ps_cell[cy & 3][cx & 7];
+            if (rel >= 0x4000 || !(f = ps_ok[ti][rel])) continue;
+            if (!keep) ps_drop(ti, rel);
+            else if (f & 8) {
+                if (ps_um[ti] & ~keep) ps_drop(ti, rel);
+            } else {
+                if (!ps_nu[ti]) ps_um[ti] = keep;
+                if (ps_um[ti] != keep) ps_drop(ti, rel);
+                else {
+                    ps_ok[ti][rel] = f | 8;
+                    ps_nu[ti]++;
+                    kh1_vita_pendunder_put++;
+                }
+            }
+        }
+}
+static void ps_forget_block(u32 ti, const Target *t, u32 b) {
+    if (ps_nok[ti]) ps_drop(ti, (b - t->fbp * 32) & 0x3FFF);
+}
+static void wait_scene(u32 n, int at);
+static int ps_test(u32 ti, Target *t, u32 b, int ct24) {
+    u32 rel, pg, w[64], f, keep = ~0u, a, bx, by;
+    if (!kh1_vita_pendsame || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw) return 0;
+    ps_sync(ti, t);
+    if (!blk_ok) return 0;
+    rel = (b - t->fbp * 32) & 0x3FFF;
+    pg = rel >> 5;
+    if (!(f = ps_ok[ti][rel]) || (f & 7) != (ct24 ? 5 : 1) || !ps_pg[ti][pg]) return 0;
+    a = (rel & 31) * 64;
+    bx = pg % t->fbw * 64 + inv_x[a];
+    by = pg / t->fbw * 32 + inv_y[a];
+    if (f & 8) {
+        if (!ps_la.on || ps_la.ti != ti || (ps_la.keep & ~ps_um[ti]) || (int)bx < ps_la.x0 || (int)by < ps_la.y0 ||
+            (int)bx + 8 > ps_la.x1 || (int)by + 8 > ps_la.y1 || ps_owed_n >= 0x4000)
+            return 0;
+        keep = ps_um[ti];
+    }
+    gs_read_block(b, w);
+    if (memcmp(ps_pg[ti][pg] + (rel & 31) * 64, w, 256)) return 0;
+    if (f & 8) {
+        kh1_vita_pendunder_kept++;
+        ps_owed[ps_owed_n++] = (u16)((b & 0x3FFF) | (ct24 ? 0x8000 : 0));
+        ps_owed_ti = ti;
+        if (kh1_vita_pendunder == 2 && kh1_gxm_mock_raster && ps_mark_n < 0x4000) {
+            u32 y, c;
+            wait_scene(t->used, 1);
+            for (y = 0; y < 8; y++)
+                for (c = 0; c < 8; c++) {
+                    u32 *q = (u32 *)t->mem + (by + y) * t->stride + bx + c;
+                    *q = (PS_MARKER & ~keep) | (pend_px(w[blk_word[y * 8 + c]], ct24) & keep);
+                }
+            ps_mark[ps_mark_n++] = (u16)rel;
+            ps_mark_ti = ti;
+        }
+    } else kh1_vita_pendsame_kept++;
+    if ((f & 8) && kh1_vita_pendunder == 2 && kh1_gxm_mock_raster) return 1; /* (marked: the held bits are the words') */
+    if (kh1_vita_pendsame >= 2) {
+        u32 y, c, d = 0;
+        wait_scene(t->used, 1);
+        for (y = 0; y < 8; y++)
+            for (c = 0; c < 8; c++)
+                d += ((((u32 *)t->mem)[(by + y) * t->stride + bx + c] ^ pend_px(w[blk_word[y * 8 + c]], ct24)) & keep) != 0;
+        kh1_vita_pendsame_checked++;
+        if (d) {
+            kh1_vita_pendsame_bad_px += d;
+            if (kh1_vita_pendsame_bad++ < 16)
+                printf("kh1-gxm: pendsame check: block %04x kept in a target (rt %u, fbp %03x, at %u, %u) whose pixels differ "
+                       "from its words in %u places (bits %08x)\n", b & 0x3FFF, t->rt, t->fbp, bx, by, d, keep);
+        }
+    }
+    return 1;
+}
+static void ps_store(u32 ti, Target *t, u32 b, int ct24) {
+    u32 rel, pg, a;
+    if (!kh1_vita_pendsame || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw) return;
+    ps_sync(ti, t);
+    if (!blk_ok) return;
+    rel = (b - t->fbp * 32) & 0x3FFF;
+    pg = rel >> 5;
+    a = (rel & 31) * 64;
+    if (pg % t->fbw * 64 + inv_x[a] + 8 > t->w || pg / t->fbw * 32 + inv_y[a] + 8 > t->h ||
+        (!ps_pg[ti][pg] && !(ps_pg[ti][pg] = malloc(32 * 256)))) {
+        ps_forget_block(ti, t, b);
+        return;
+    }
+    gs_read_block(b, ps_pg[ti][pg] + (rel & 31) * 64);
+    if (!ps_ok[ti][rel]) ps_nok[ti]++;
+    else if (ps_ok[ti][rel] & 8) ps_nu[ti]--;
+    ps_ok[ti][rel] = ct24 ? 5 : 1;
+    kh1_vita_pendsame_new++;
+}
+static void ps_mark_check(void) {
+    u32 i, y, c;
+    Target *t = &tgt[ps_mark_ti];
+    if (!ps_mark_n || !t->mem || !t->fbw) return;
+    wait_scene(t->used, 1);
+    for (i = 0; i < ps_mark_n; i++) {
+        u32 rel = ps_mark[i], pg = rel >> 5, a = (rel & 31) * 64, bx = pg % t->fbw * 64 + inv_x[a],
+            by = pg / t->fbw * 32 + inv_y[a], d = 0;
+        for (y = 0; y < 8; y++)
+            for (c = 0; c < 8; c++) d += ((((u32 *)t->mem)[(by + y) * t->stride + bx + c] ^ PS_MARKER) & ~ps_um[ps_mark_ti]) == 0;
+        kh1_vita_pendunder_marked++;
+        if (d && kh1_vita_pendunder_left++ < 16)
+            printf("kh1-gxm: pendunder check: block at (%u, %u) of a target (rt %u, fbp %03x) left out for the scene's first "
+                   "draw still has %u marker pixels after the scene\n", bx, by, t->rt, t->fbp, d);
+    }
+    ps_mark_n = 0;
+}
+static void ps_pay(void) {
+    u32 i;
+    Target *t = &tgt[ps_owed_ti];
+    if (ps_owed_n) wait_scene(t->used, 1);
+    for (i = 0; i < ps_owed_n; i++) {
+        ps_store(ps_owed_ti, t, ps_owed[i] & 0x3FFF, ps_owed[i] >> 15);
+        pend_write(t, ps_owed[i] & 0x3FFF, ~0ull, ps_owed[i] >> 15);
+        kh1_vita_pendunder_paid++;
+    }
+    ps_owed_n = 0;
+}
+
 /* the pending uploads written for the targets in `sel` (bit i: tgt[i]), the others left pending.  Session 150: a
  * wait for the GPU (one for them all) only when a scene not yet finished drew or sampled one of those targets (the
  * Dive's mid-frame flush is for two targets no scene of the frame had used yet, ~5 ms a frame of waiting) */
@@ -1137,6 +1341,12 @@ static void pend_flush_sel(u32 sel, int at) {
         }
     for (i = 0; i < pend_n; i++) {
         u32 b = pend_list[i], own = pend_own[b] & sel, j;
+        if (own && pend_mask[b] == ~0ull)
+            for (j = 0; j < KH1_CMD_TARGETS; j++)
+                if (own >> j & 1 && ps_test(j, &tgt[j], b, pend_24[b])) {
+                    own &= ~(1u << j);
+                    pend_own[b] &= ~(1u << j);
+                }
         if (own) {
             if (!any) {
                 if (!scene_done(wait)) {
@@ -1151,6 +1361,8 @@ static void pend_flush_sel(u32 sel, int at) {
             any = 1;
             for (j = 0; j < KH1_CMD_TARGETS; j++)
                 if (own >> j & 1) {
+                    if (pend_mask[b] == ~0ull) ps_store(j, &tgt[j], b, pend_24[b]);
+                    else ps_forget_block(j, &tgt[j], b);
                     pend_write(&tgt[j], b, pend_mask[b], pend_24[b]);
                     kh1_vita_pend_rt[tgt[j].rt < 8 ? tgt[j].rt : 7]++;
                     if (pend_mask[b] == ~0ull) kh1_vita_pend_full++;
@@ -1202,7 +1414,20 @@ static int put_fill(Target *t) {
     f32 *vx;
     if (!put_fp || !put_tex || !t->mem || !t->fbw) return 0;
     for (i = 0; i < pend_n; i++)
-        if (pend_own[pend_list[i]] & bit) nb++;
+        if (pend_own[pend_list[i]] & bit) {
+            /* pendsame: a block the target still holds takes no place in the copy */
+            ps_res[i] = (u8)(pend_mask[pend_list[i]] == ~0ull && ps_test(ti, t, pend_list[i], pend_24[pend_list[i]]));
+            nb += !ps_res[i];
+        }
+    if (!nb) { /* (all of them held: nothing to copy, nothing pending) */
+        for (i = 0; i < pend_n; i++) {
+            pend_own[pend_list[i]] &= ~bit;
+            if (pend_own[pend_list[i]]) pend_list[k++] = pend_list[i];
+        }
+        pend_n = k;
+        t->pend = 0;
+        return 1;
+    }
     rows = (nb + PUT_W / 8 - 1) / (PUT_W / 8);
     th = rows * 8;
     if (!nb || put_tex_at + th * PUT_W * 4 > PUT_TEX_BYTES) return 0;
@@ -1214,7 +1439,7 @@ static int put_fill(Target *t) {
         u32 b = pend_list[i], rel, pg, x0, y0, bx, by, ax, ay, c, ly;
         u64 m = pend_mask[b];
         u8 row[8];
-        if (!(pend_own[b] & bit)) continue;
+        if (!(pend_own[b] & bit) || ps_res[i]) continue;
         rel = (b - t->fbp * 32) & 0x3FFF;
         pg = rel >> 5;
         x0 = pg % t->fbw * 64;
@@ -1249,7 +1474,10 @@ static int put_fill(Target *t) {
     }
     for (i = 0, j = 0; i < pend_n; i++) { /* then the words, and the blocks no longer pending for t */
         u32 b = pend_list[i], rel, c, ax, ay;
-        if (pend_own[b] & bit) {
+        if (pend_own[b] & bit && ps_res[i]) pend_own[b] &= ~bit;
+        else if (pend_own[b] & bit) {
+            if (pend_mask[b] == ~0ull) ps_store(ti, t, b, pend_24[b]);
+            else ps_forget_block(ti, t, b);
             rel = (b - t->fbp * 32) & 0x3FFF;
             ax = j % (PUT_W / 8) * 8;
             ay = j / (PUT_W / 8) * 8;
@@ -1381,6 +1609,86 @@ static void shot(void) {
     }
 }
 
+static void ps_look(const KH1CmdRec *r, u32 at, const Target *t) {
+    const KH1GxmCall *b = &rec.call[at], *c;
+    const KH1PipeKey *q = 0;
+    const KH1GpuVert *v;
+    int sx0 = 0, sy0 = 0, sx1 = (int)t->w, sy1 = (int)t->h;
+    u32 j, k, vert = 0, cn[2] = { 0, 0 };
+    f32 x0, y0, x1, y1;
+    ps_la.on = 0;
+    if (b->depth != KH1_DS_NONE || 0)
+        return;
+    for (j = at + 1; j < rec.n; j++) {
+        c = &rec.call[j];
+        if (c->op == KH1_GXM_DRAW)
+            break;
+        if (c->op == KH1_GXM_SET_PROGRAMS) {
+            q = c->pipe < rec.npipe ? &rec.pipe[c->pipe] : 0;
+            vert = c->vert;
+        } else if (c->op == KH1_GXM_SET_REGION) {
+            sx0 = c->sx0;
+            sy0 = c->sy0;
+            sx1 = c->sx1;
+            sy1 = c->sy1;
+        } else if (c->op == KH1_GXM_SET_TEXTURE) {
+            if (c->src && c->src - 1u == b->tgt)
+                return;
+        } else if (c->op != KH1_GXM_SET_UNIFORMS && c->op != KH1_GXM_TEX_UPLOAD && c->op != KH1_GXM_PAL_FILL)
+            return;
+    }
+    if (j >= rec.n || !q)
+        return;
+    c = &rec.call[j];
+    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup ||
+        q->shader.discard || q->shader.atst || c->nmat || vert >= KH1_VERT_NAT || kh1_vertex_stride(vert) != 32 ||
+        c->cls != KH1_PA_TRIANGLES || c->nv != 6 || (u64)c->v0 * 32 + 6 * 32 > r->vring.head)
+        return;
+    v = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + (u64)c->v0 * 32);
+    x0 = x1 = v[0].x;
+    y0 = y1 = v[0].y;
+    for (k = 0; k < 6; k++) {
+        if (v[k].x < x0) x0 = v[k].x;
+        if (v[k].x > x1) x1 = v[k].x;
+        if (v[k].y < y0) y0 = v[k].y;
+        if (v[k].y > y1) y1 = v[k].y;
+        if (!(v[k].z >= 0.0f && v[k].z <= 1.0f))
+            return;
+    }
+    if (!(x1 > x0 && y1 > y0))
+        return;
+    /* two triangles that make the rectangle: each has three of its corners, and the two lack opposite ones */
+    for (k = 0; k < 6; k++) {
+        u32 corner;
+        if ((v[k].x != x0 && v[k].x != x1) || (v[k].y != y0 && v[k].y != y1))
+            return;
+        corner = (v[k].x == x1) | (u32)(v[k].y == y1) << 1;
+        cn[k / 3] |= 1u << corner;
+    }
+    if ((cn[0] != 0xE && cn[0] != 0xD && cn[0] != 0xB && cn[0] != 0x7) || (cn[0] ^ cn[1]) != ((cn[0] ^ 0xF) | (cn[1] ^ 0xF)) ||
+        ((cn[0] ^ 0xF) | (cn[1] ^ 0xF)) != 0x9 && ((cn[0] ^ 0xF) | (cn[1] ^ 0xF)) != 0x6)
+        return;
+    /* the pixels whose centres are inside by half a pixel or more, and inside the scissor rectangle and the target */
+    ps_la.x0 = (int)x0 + 1;
+    ps_la.y0 = (int)y0 + 1;
+    ps_la.x1 = (int)x1 - 1;
+    ps_la.y1 = (int)y1 - 1;
+    if (x0 < 0.0f || y0 < 0.0f) {
+        if (x0 < 0.0f) ps_la.x0 = 0;
+        if (y0 < 0.0f) ps_la.y0 = 0;
+    }
+    if (ps_la.x0 < sx0) ps_la.x0 = sx0;
+    if (ps_la.y0 < sy0) ps_la.y0 = sy0;
+    if (ps_la.x1 > sx1) ps_la.x1 = sx1;
+    if (ps_la.y1 > sy1) ps_la.y1 = sy1;
+    if (ps_la.x1 > (int)t->w) ps_la.x1 = (int)t->w;
+    if (ps_la.y1 > (int)t->h) ps_la.y1 = (int)t->h;
+    if (ps_la.x0 < 0) ps_la.x0 = 0;
+    if (ps_la.y0 < 0) ps_la.y0 = 0;
+    ps_la.keep = (u32)q->shader.fbm[0] | (u32)q->shader.fbm[1] << 8 | (u32)q->shader.fbm[2] << 16 | (u32)q->shader.fbm[3] << 24;
+    ps_la.ti = b->tgt;
+    ps_la.on = ps_la.keep && ps_la.x0 < ps_la.x1 && ps_la.y0 < ps_la.y1;
+}
 void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     const u8 *ub = r->uring.base + r->uring.cur * r->uring.slot;
     const u8 *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
@@ -1394,6 +1702,19 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     u32 open_rt = 0, scene_draws = 0;
     u32 i, vi = 0, pal_rb_slot = ~0u;
     SceUInt64 t0;
+    int ps_r[4] = { 0, 0, 0, 0 }, ps_rdone = 0;
+    u32 ps_rnew = 0, ps_rkeep = 0, ps_skipped0 = 0;
+#ifdef KH1_HOST
+    {
+        static u32 nf;
+        if (++nf % 500 == 0)
+            printf("kh1-gxm: pendsame=%d: frame %u: %u blocks kept (not written), %u written and held, %u forgotten; pendunder=%d: %u kept under a covering draw, "
+                   "%u put under, %u paid, %u marked and read after their scene, %u with a marker pixel left; check: %u compared, %u differed (%u pixels)\n", kh1_vita_pendsame, nf,
+                   kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendunder,
+                   kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid, kh1_vita_pendunder_marked,
+                   kh1_vita_pendunder_left, kh1_vita_pendsame_checked, kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px);
+    }
+#endif
     if (!ready) return;
     t0 = sceKernelGetProcessTimeWide();
     kh1_gxm_frame(&rec, r);
@@ -1413,7 +1734,9 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     put_tex_at = put_vtx_at = 0; /* 2026-11-01: and with put_fill's staging */
     {
         SceUInt64 t1 = sceKernelGetProcessTimeWide();
-        pend_flush(0); /* the last frame's uploads its scenes did not need (GS memory as this frame left it) */
+        /* 2026-11-14: vitagl.c's pendlazy here too (KH1_HOST_PENDLAZY=1; 0, the default, the flush as before), so the
+         * host's picture checks reach pendunder: with the flush no block is still pending at a scene's begin */
+        if (!kh1_vita_pendlazy) pend_flush(0); /* the last frame's uploads its scenes did not need (GS memory as this frame left it) */
         kh1_vita_pend_us_start += (u32)(sceKernelGetProcessTimeWide() - t1);
     }
     if (r->vring.head > vbuf_bytes) {
@@ -1492,9 +1815,15 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                         need |= 1u << (rec.call[j].src - 1);
                 pend_scene_tgt = c->tgt;
                 put.nv = 0;
+                ps_owed_n = 0;
+                if (need >> c->tgt & 1 && kh1_vita_pendsame && kh1_vita_pendunder && ps_nu[c->tgt]) ps_look(r, i, cur);
                 if (need >> c->tgt & 1 && kh1_vita_pendgpu && !scene_done(cur->used) && put_fill(cur))
                     need &= ~(1u << c->tgt); /* 2026-11-01: the GPU writes them, first in the scene (put_draw) */
-                if (need) pend_flush(0);
+                if (need) { /* (with pendlazy only the scene's targets, as vitagl.c: the others' blocks stay pending) */
+                    if (kh1_vita_pendlazy) pend_flush_sel(need, 1);
+                    else pend_flush(0);
+                }
+                ps_la.on = 0;
                 pend_scene_tgt = ~0u;
             }
             sceGxmDepthStencilSurfaceSetForceLoadMode(&z->surf, c->depth != KH1_DS_NONE && c->dload == KH1_LOAD_LOAD
@@ -1525,6 +1854,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             sceGxmSetTwoSidedEnable(ctx, SCE_GXM_TWO_SIDED_DISABLED);
             sceGxmSetFrontPointLineWidth(ctx, 1);
             sceGxmSetRegionClip(ctx, SCE_GXM_REGION_CLIP_OUTSIDE, 0, 0, cur->w - 1, cur->h - 1);
+            ps_r[0] = ps_r[1] = 0;
+            ps_r[2] = (int)cur->w;
+            ps_r[3] = (int)cur->h;
+            ps_rdone = 0;
             put_draw(); /* 2026-11-01: the pending uploads put_fill took, before the scene's own draws */
             xf = (const f32 *)(ub + c->uoff);
             pk = 0;
@@ -1539,6 +1872,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 sceGxmEndScene(ctx, 0, &fn);
             }
             open = 0;
+            if (ps_mark_n) ps_mark_check();
             cur = 0;
             break;
         case KH1_GXM_TEX_UPLOAD:
@@ -1576,6 +1910,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             if (!s || !s->mem) { pend_add(d, r->tgt[c->tgt - 1], &k->x, c->dx, c->dy, c->w, c->h); break; }
             pend_flush(0);
             wait_scene(s->used > d->used ? s->used : d->used, 3); /* session 151 */
+            ps_reset((u32)(d - tgt));
             sx = k->x.sx;
             sy = k->x.sy;
             for (y = 0; y < c->h; y++) {
@@ -1658,6 +1993,13 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
         case KH1_GXM_SET_REGION:
             if (cur && c->sx1 > c->sx0 && c->sy1 > c->sy0)
                 sceGxmSetRegionClip(ctx, SCE_GXM_REGION_CLIP_OUTSIDE, (u32)c->sx0, (u32)c->sy0, (u32)c->sx1 - 1, (u32)c->sy1 - 1);
+            if (cur && c->sx1 > c->sx0 && c->sy1 > c->sy0) {
+                ps_r[0] = c->sx0;
+                ps_r[1] = c->sy0;
+                ps_r[2] = c->sx1;
+                ps_r[3] = c->sy1;
+                ps_rdone = 0;
+            }
             break;
         case KH1_GXM_SET_UNIFORMS:
             u = (const f32 *)(ub + c->uoff);
@@ -1670,6 +2012,18 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             u32 vstride = vi < KH1_VERT_VARIANTS ? kh1_vertex_stride(vi) : KH1_VTX_STRIDE; /* (2026-11-07: four-bone, 88) */
             u64 vat = (u64)c->v0 * 32;
             void *vb, *fb;
+            ps_skipped0 = skipped;
+            if (cur && kh1_vita_pendsame != 3 && ps_nok[cur - tgt]) { /* pendsame, pendunder */
+                u32 keep = pk && !pk->blend && pk->shader.fetch == 2 && !pk->shader.setup && !c->stencil && !pk->stencil
+                               ? (u32)pk->shader.fbm[0] | (u32)pk->shader.fbm[1] << 8 | (u32)pk->shader.fbm[2] << 16 |
+                                     (u32)pk->shader.fbm[3] << 24 : 0;
+                if (!ps_rdone || ps_rnew != kh1_vita_pendsame_new || ps_rkeep != keep) {
+                    ps_forget_rect((u32)(cur - tgt), cur, ps_r[0], ps_r[1], ps_r[2], ps_r[3], keep);
+                    ps_rdone = 1;
+                    ps_rnew = kh1_vita_pendsame_new;
+                    ps_rkeep = keep;
+                }
+            }
             if (!cur) { skip(W_NOSCENE, 0); break; }
             if (bad_pipe || !pk || !fp) { skip(W_PIPE, pk ? pipe_why : "no pipeline set"); break; }
             if (pk->shader.tex && pk->shader.setup != 2 && !have_tex) { skip(W_TEX, tex_why); break; }
@@ -1768,6 +2122,10 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             draws++;
             break;
         }
+        }
+        if (ps_owed_n && c->op == KH1_GXM_DRAW) { /* pendunder: the draw the blocks were left out for */
+            if (skipped == ps_skipped0) ps_owed_n = 0;
+            else ps_pay();
         }
         kh1_vita_us_part[part] += (u32)(sceKernelGetProcessTimeWide() - t1);
     }
@@ -2015,6 +2373,9 @@ int kh1_vita_gxm_init(void) {
 #ifdef KH1_HOST
     if (getenv("KH1_HOST_PENDGPU")) kh1_vita_pendgpu = atoi(getenv("KH1_HOST_PENDGPU")); /* config.txt's pendgpu= */
     if (getenv("KH1_HOST_PENDFAST")) kh1_vita_pendfast = atoi(getenv("KH1_HOST_PENDFAST")); /* config.txt's pendfast= */
+    if (getenv("KH1_HOST_PENDLAZY")) kh1_vita_pendlazy = atoi(getenv("KH1_HOST_PENDLAZY")); /* config.txt's pendlazy= */
+    if (getenv("KH1_HOST_PENDUNDER")) kh1_vita_pendunder = atoi(getenv("KH1_HOST_PENDUNDER")); /* config.txt's pendunder= */
+    if (getenv("KH1_HOST_PENDSAME")) kh1_vita_pendsame = atoi(getenv("KH1_HOST_PENDSAME")); /* config.txt's pendsame= */
     if (getenv("KH1_HOST_PENDSRC")) kh1_gsmem_pendsrc = atoi(getenv("KH1_HOST_PENDSRC")); /* stage 4 finish: pendsrc= */
 #endif
     sceIoMkdir(SHADER_DIR, 0777);

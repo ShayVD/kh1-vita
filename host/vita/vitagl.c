@@ -692,6 +692,7 @@ static int blk_neon;  /* 0.0.13, below */
 static int blk_ok;
 static const u8 pend_col[2][8];
 static u8 blk_word[64];
+static u8 ps_cell[4][8];
 static void pend_tables(void) {
     u32 c;
     if (!a8_made) {
@@ -705,6 +706,8 @@ static void pend_tables(void) {
                 inv_y[a] = (u8)y;
             }
         pend_blk_table();
+        for (c = 0; c < 32; c++)
+            ps_cell[inv_y[c * 64] >> 3 & 3][inv_x[c * 64] >> 3 & 7] = (u8)c;
 #if defined(__ARM_NEON__) || defined(__ARM_NEON)
         blk_neon = blk_ok;
         for (y = 0; y < 8 && blk_neon; y++)
@@ -936,6 +939,304 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
     }
 }
 
+/* 2026-11-14 (config pendsame=, default 1; 0 = every pending block is written, as before; 2 = on, with its check; 3 = the
+ * check with the draws' forgetting left out, which must then report stale blocks: the check's own test).
+ * A pending whole block is not written when its target still holds the same words.  The words a pending block is written
+ * with come from the frame copy of GS memory, the frame's last state, whatever point of the frame its upload came at: a
+ * block the game streams through the slot three times a picture is written three times with the same 64 words, and
+ * mostly with the words it had the picture before.  Kept per target and block: the words last written whole (8 KiB a
+ * page of the target, taken when first written) and whether the target's pixels still are those words.  They stop
+ * being so (the block is forgotten) where a draw into the target could have changed them: every block the draw's
+ * scissor rectangle touches (SET_REGION's, the whole target until the first); a blit into the target and a target made
+ * again forget all its blocks; a partly written block is forgotten.  The GPU's own copy of pending blocks (pendgpu)
+ * skips the same blocks.  The check reads the target's pixels of every block it keeps (after a wait for the target's
+ * last scene) and compares them with what the write would have put there. */
+int kh1_vita_pendsame = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
+volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendsame_checked,
+    kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px, kh1_vita_pendsame_kept_rt[8], kh1_vita_pend_site_w[6],
+    kh1_vita_pend_site_k[6], kh1_vita_pend_up_rt[8];
+static u32 pend_site; /* who asked for the flush: 0 the frame's start, 1 a scene's begin for its own target, 2 for a
+                         target it samples, 3 a texture bind inside a scene, 4 a CLUT readback, 5 the rest */
+static u32 *ps_pg[KH1_CMD_TARGETS][512]; /* a page's 32 blocks' words as last written (block or row order: ps_ok) */
+static u8 ps_ok[KH1_CMD_TARGETS][0x4000]; /* by the block's place in the target: 0 not held; 1 held, words in block
+                                             order; 2 held, in pixel rows (written from the source); | 4 written as CT24 */
+static u32 ps_nok[KH1_CMD_TARGETS];       /* the blocks held */
+static struct {
+    const u8 *mem;
+    u32 fbp, fbw, w, h;
+} ps_id[KH1_CMD_TARGETS];
+static u8 ps_cell[4][8]; /* a page's 8 x 8 pixel cell (y / 8, x / 8) -> its block */
+static void wait_scene(u32 n, int at);
+static u32 ps_nu[KH1_CMD_TARGETS];
+static void ps_reset(u32 ti) {
+    if (ps_nok[ti]) {
+        kh1_vita_pendsame_forgot += ps_nok[ti];
+        memset(ps_ok[ti], 0, sizeof ps_ok[ti]);
+        ps_nok[ti] = 0;
+    }
+    ps_nu[ti] = 0;
+}
+static void ps_sync(u32 ti, const Target *t) {
+    if (ps_id[ti].mem != t->mem || ps_id[ti].fbp != t->fbp || ps_id[ti].fbw != t->fbw || ps_id[ti].w != t->w ||
+        ps_id[ti].h != t->h) {
+        ps_reset(ti);
+        ps_id[ti].mem = t->mem;
+        ps_id[ti].fbp = t->fbp;
+        ps_id[ti].fbw = t->fbw;
+        ps_id[ti].w = t->w;
+        ps_id[ti].h = t->h;
+    }
+}
+/* 2026-11-14 (config pendunder=, default 1; 0 = off; 2 = on, with its check): the blocks under the shadow's sprite.
+ * pendsame alone keeps a third of the slot capture's blocks: the others lie under the sprite each shadow draws into the
+ * capture (128 x 128 or 196 x 162 of its 256 x 192), are forgotten by that draw and written again before the next one,
+ * which overwrites them at once.  That sprite's shader keeps FBMSK's bits of the target (0x00000001: red's lowest bit,
+ * fetch 2) and replaces every other bit, so of a block written under it only those bits are ever seen.
+ * A held block a draw with kept bits M goes over is not forgotten but held "under M": the target's pixels still are its
+ * words in the bits M (a draw that keeps none forgets it, as before; a draw that does not keep all of M forgets it).
+ * A pending block held under M whose words are still the same is not written when the scene about to begin on its
+ * target starts with a draw that (a) covers every pixel of the block: two triangles that make a rectangle, the block
+ * inside it by at least half a pixel and inside the draw's scissor rectangle, no depth buffer, no stencil, no blend, no
+ * alpha test or discard, the whole colour mask, depth in range, (b) keeps no bit outside M, and (c) nothing reads the
+ * target between the scene's begin and that draw (only programs, uniforms, the region and textures other than the
+ * target itself are set).  With the write the pixel is the block's word and then (sprite & ~Mk) | (word & Mk); without
+ * it, it is (sprite & ~Mk) | (pixel & Mk), and the pixel's bits Mk are the word's.  If that first draw is not made
+ * after all (a skipped draw), the blocks left out are written then.
+ * The check (2): each block left out has its pixels' bits M compared with its words' (after a wait), then its other
+ * bits set to a marker value; at the scene's end no pixel of those blocks may still be the marker (the draw covered
+ * them all).  Counted on the pendunder line. */
+int kh1_vita_pendunder = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
+volatile u32 kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid, kh1_vita_pendunder_checked,
+    kh1_vita_pendunder_bad, kh1_vita_pendunder_bad_px, kh1_vita_pendunder_marked, kh1_vita_pendunder_left,
+    kh1_vita_pendunder_looks, kh1_vita_pendunder_look_ok;
+static u32 ps_um[KH1_CMD_TARGETS]; /* the bits the blocks held "under" (ps_ok & 8) still hold */
+static u32 ps_nu[KH1_CMD_TARGETS]; /* how many are */
+static struct {
+    int on, x0, y0, x1, y1; /* the pixels the first draw of the scene about to begin is sure to write */
+    u32 ti, keep;           /* its target and the bits it keeps */
+} ps_la;
+static u16 ps_owed[0x4000]; /* the blocks left out for that draw (| 0x8000: written as CT24), until it is made */
+static u32 ps_owed_n, ps_owed_ti;
+static u16 ps_mark[0x4000]; /* check mode: the blocks marked, by their place in the target */
+static u32 ps_mark_n, ps_mark_ti;
+#define PS_MARKER 0x5AC3A53Cu
+static void ps_drop(u32 ti, u32 rel) {
+    if (ps_ok[ti][rel]) {
+        if (ps_ok[ti][rel] & 8)
+            ps_nu[ti]--;
+        ps_ok[ti][rel] = 0;
+        ps_nok[ti]--;
+        kh1_vita_pendsame_forgot++;
+    }
+}
+/* the blocks of target ti a draw scissored to (x0, y0) .. (x1, y1) may have changed: forgotten, or with `keep` (the
+ * bits of the target the draw keeps) held under those bits */
+static void ps_forget_rect(u32 ti, const Target *t, int x0, int y0, int x1, int y1, u32 keep) {
+    u32 cx, cy;
+    if (!ps_nok[ti])
+        return;
+    ps_sync(ti, t);
+    if (!ps_nok[ti] || !t->fbw)
+        return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)t->w) x1 = (int)t->w;
+    if (y1 > (int)t->h) y1 = (int)t->h;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    if (!kh1_vita_pendunder)
+        keep = 0;
+    if (!keep && !x0 && !y0 && x1 == (int)t->w && y1 == (int)t->h) {
+        ps_reset(ti);
+        return;
+    }
+    pend_tables();
+    for (cy = (u32)y0 >> 3; cy <= (u32)(y1 - 1) >> 3; cy++)
+        for (cx = (u32)x0 >> 3; cx <= (u32)(x1 - 1) >> 3; cx++) {
+            u32 px = cx >> 3, rel;
+            u8 f;
+            if (px >= t->fbw)
+                continue;
+            rel = ((cy >> 2) * t->fbw + px) * 32 + ps_cell[cy & 3][cx & 7];
+            if (rel >= 0x4000 || !(f = ps_ok[ti][rel]))
+                continue;
+            if (!keep)
+                ps_drop(ti, rel);
+            else if (f & 8) {
+                if (ps_um[ti] & ~keep) /* (the draw does not keep all the bits it was held under) */
+                    ps_drop(ti, rel);
+            } else {
+                if (!ps_nu[ti])
+                    ps_um[ti] = keep;
+                if (ps_um[ti] != keep)
+                    ps_drop(ti, rel);
+                else {
+                    ps_ok[ti][rel] = f | 8;
+                    ps_nu[ti]++;
+                    kh1_vita_pendunder_put++;
+                }
+            }
+        }
+}
+static void ps_forget_block(u32 ti, const Target *t, u32 b) {
+    if (ps_nok[ti])
+        ps_drop(ti, (b - t->fbp * 32) & 0x3FFF);
+}
+/* 1: target ti still holds pending block b's words (b whole), or holds them in the bits the draw about to go over it
+ * keeps: no write.  0: to be written (ps_store then) */
+static int ps_test(u32 ti, Target *t, u32 b, int ct24) {
+    u32 rel, pg, a, bx, by, sw = 0, y, c, want, f, keep = ~0u;
+    const u32 *s, *w = 0, *h;
+    if (!kh1_vita_pendsame || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw)
+        return 0;
+    pend_tables();
+    if (!blk_ok || lz_suspect[b & 0x3FFF])
+        return 0;
+    ps_sync(ti, t);
+    rel = (b - t->fbp * 32) & 0x3FFF;
+    pg = rel >> 5;
+    if (!(f = ps_ok[ti][rel]) || !ps_pg[ti][pg])
+        return 0;
+    a = (rel & 31) * 64;
+    bx = pg % t->fbw * 64 + inv_x[a];
+    by = pg / t->fbw * 32 + inv_y[a];
+    if (f & 8) { /* held under ps_um: only for the covering draw that keeps no other bit */
+        if (!ps_la.on || ps_la.ti != ti || (ps_la.keep & ~ps_um[ti]) || (int)bx < ps_la.x0 || (int)by < ps_la.y0 ||
+            (int)bx + 8 > ps_la.x1 || (int)by + 8 > ps_la.y1 || ps_owed_n >= 0x4000)
+            return 0;
+        keep = ps_um[ti];
+    }
+    h = ps_pg[ti][pg] + (rel & 31) * 64;
+    want = ct24 ? 4 : 0;
+    s = kh1_gsmem_pendsrc ? kh1_gsmem_snap_src32(b, &sw) : 0;
+    if (s) {
+        if ((f & 7) != (want | 2))
+            return 0;
+        for (y = 0; y < 8; y++)
+            if (memcmp(h + y * 8, s + y * sw, 32))
+                return 0;
+    } else {
+        w = kh1_gsmem_snap_block(b);
+        if ((f & 7) != (want | 1) || memcmp(h, w, 256))
+            return 0;
+    }
+    kh1_vita_pend_site_k[pend_site]++;
+    if (f & 8) {
+        kh1_vita_pendunder_kept++;
+        ps_owed[ps_owed_n++] = (u16)((b & 0x3FFF) | (ct24 ? 0x8000 : 0));
+        ps_owed_ti = ti;
+    } else {
+        kh1_vita_pendsame_kept++;
+        kh1_vita_pendsame_kept_rt[t->rt < 8 ? t->rt : 7]++;
+    }
+    if (f & 8 ? kh1_vita_pendunder == 2 : kh1_vita_pendsame >= 2) {
+        u32 d = 0;
+        wait_scene(t->used, 1);
+        for (y = 0; y < 8; y++)
+            for (c = 0; c < 8; c++) {
+                u32 *q = (u32 *)t->mem + (by + y) * t->stride + bx + c, v = pend_px(s ? s[y * sw + c] : w[blk_word[y * 8 + c]], ct24);
+                d += ((*q ^ v) & keep) != 0;
+                if (f & 8) /* (the marker: the draw must replace it) */
+                    *q = (PS_MARKER & ~keep) | (v & keep);
+            }
+        if (f & 8) {
+            kh1_vita_pendunder_checked++;
+            t->wver++;
+            if (ps_mark_n < 0x4000) {
+                ps_mark[ps_mark_n++] = (u16)rel;
+                ps_mark_ti = ti;
+            }
+        } else
+            kh1_vita_pendsame_checked++;
+        if (d) {
+            if (f & 8)
+                kh1_vita_pendunder_bad_px += d, kh1_vita_pendunder_bad++;
+            else
+                kh1_vita_pendsame_bad_px += d, kh1_vita_pendsame_bad++;
+            if (kh1_vita_pendsame_bad + kh1_vita_pendunder_bad <= 16)
+                kh1_vita_log("kh1-vgl: %s check: game frame %u: block %04x kept in a target (rt %u, fbp %03x, at %u, %u) "
+                             "whose pixels differ from its words in %u places (bits %08x)\n", f & 8 ? "pendunder" : "pendsame",
+                             kh1_vita_game_frame, b & 0x3FFF, t->rt, t->fbp, bx, by, d, keep);
+        }
+    }
+    return 1;
+}
+/* whole block b is about to be written into target ti: its words kept */
+static void ps_store(u32 ti, Target *t, u32 b, int ct24) {
+    u32 rel, pg, a, sw = 0, y, want = ct24 ? 4 : 0;
+    const u32 *s;
+    u32 *h;
+    if (!kh1_vita_pendsame || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw)
+        return;
+    pend_tables();
+    if (!blk_ok)
+        return;
+    ps_sync(ti, t);
+    rel = (b - t->fbp * 32) & 0x3FFF;
+    pg = rel >> 5;
+    a = (rel & 31) * 64;
+    /* (a block over the target's edge is written in part: never held) */
+    if (pg % t->fbw * 64 + inv_x[a] + 8 > t->w || pg / t->fbw * 32 + inv_y[a] + 8 > t->h ||
+        (!ps_pg[ti][pg] && !(ps_pg[ti][pg] = malloc(32 * 256)))) {
+        ps_forget_block(ti, t, b);
+        return;
+    }
+    h = ps_pg[ti][pg] + (rel & 31) * 64;
+    s = kh1_gsmem_pendsrc ? kh1_gsmem_snap_src32(b, &sw) : 0;
+    if (s) {
+        for (y = 0; y < 8; y++)
+            memcpy(h + y * 8, s + y * sw, 32);
+        want |= 2;
+    } else {
+        memcpy(h, kh1_gsmem_snap_block(b), 256);
+        want |= 1;
+    }
+    if (!ps_ok[ti][rel])
+        ps_nok[ti]++;
+    else if (ps_ok[ti][rel] & 8)
+        ps_nu[ti]--;
+    ps_ok[ti][rel] = (u8)want;
+    kh1_vita_pendsame_new++;
+}
+static void pend_write(Target *t, u32 b, u64 m, int ct24);
+/* the draw the blocks in ps_owed were left out for was not made: they are written now */
+static void ps_pay(void) {
+    u32 i;
+    Target *t = &tgt[ps_owed_ti];
+    if (ps_owed_n)
+        wait_scene(t->used, 1);
+    for (i = 0; i < ps_owed_n; i++) {
+        ps_store(ps_owed_ti, t, ps_owed[i] & 0x3FFF, ps_owed[i] >> 15);
+        pend_write(t, ps_owed[i] & 0x3FFF, ~0ull, ps_owed[i] >> 15);
+        kh1_vita_pendunder_paid++;
+    }
+    ps_owed_n = 0;
+}
+/* check mode, at the end of the scene whose first draw the marked blocks were left out for: none of their pixels may
+ * still be the marker */
+static void ps_mark_check(void) {
+    u32 i, y, c;
+    Target *t = &tgt[ps_mark_ti];
+    if (!ps_mark_n || !t->mem || !t->fbw)
+        return;
+    wait_scene(t->used, 1);
+    for (i = 0; i < ps_mark_n; i++) {
+        u32 rel = ps_mark[i], pg = rel >> 5, a = (rel & 31) * 64, bx = pg % t->fbw * 64 + inv_x[a],
+            by = pg / t->fbw * 32 + inv_y[a], d = 0;
+        for (y = 0; y < 8; y++)
+            for (c = 0; c < 8; c++)
+                d += ((((u32 *)t->mem)[(by + y) * t->stride + bx + c] ^ PS_MARKER) & ~ps_um[ps_mark_ti]) == 0;
+        kh1_vita_pendunder_marked++;
+        if (d) {
+            if (kh1_vita_pendunder_left++ < 16)
+                kh1_vita_log("kh1-vgl: pendunder check: game frame %u: block at (%u, %u) of a target (rt %u, fbp %03x) left out "
+                             "for the scene's first draw still has %u marker pixels after the scene\n", kh1_vita_game_frame, bx, by,
+                             t->rt, t->fbp, d);
+        }
+    }
+    ps_mark_n = 0;
+}
+
 /* 0.0.15 (pendgpu=1, the default): a target whose last scene is still on the
  * GPU gets its pending whole blocks written by the GPU, not by the CPU after a
  * wait.  The blocks are converted as before but into a staging copy of the
@@ -950,6 +1251,7 @@ static u8 pgs_next[KH1_CMD_TARGETS];
 static u16 pgq[512][4];
 static float pgv[512 * 24];
 static int pend_gpu_allow;
+static u8 ps_res[0x4000]; /* pend_gpu_target: ps_test's answer by the block's place in the pending list */
 static void state_reset(void);
 static void pend_gpu_draw(const Target *t, const Target *s, u32 q) {
     f32 fw = 2.0f / t->w, fh = 2.0f / t->h, uw = 1.0f / t->w, vh = 1.0f / t->h;
@@ -988,6 +1290,24 @@ static int pend_gpu_target(u32 j) {
     }
     if (!n)
         return 0;
+    if (kh1_vita_pendsame) { /* (the blocks the target still holds: no quad; all of them: no copy scene at all) */
+        for (i = n = 0; i < pend_n; i++) {
+            u32 b = pend_list[i];
+            if (pend_own[b] >> j & 1)
+                n += !(ps_res[i] = (u8)ps_test(j, t, b, pend_24[b]));
+        }
+        if (!n) {
+            for (i = k = 0; i < pend_n; i++) {
+                u32 b = pend_list[i];
+                pend_own[b] &= ~(1u << j);
+                if (pend_own[b])
+                    pend_list[k++] = (u16)b;
+            }
+            pend_n = k;
+            t->pend = 0;
+            return 1;
+        }
+    }
     s = &pgs[j][pgs_next[j]];
     if (!target_make(s, t->rt, t->w, t->h))
         return 0;
@@ -1006,9 +1326,13 @@ static int pend_gpu_target(u32 j) {
     fake.stride = s->stride;
     for (i = k = 0; i < pend_n; i++) {
         u32 b = pend_list[i], rel, pg, x0, y0, a, bx, by, x1, y1;
-        if (pend_own[b] >> j & 1) {
+        if (pend_own[b] >> j & 1 && kh1_vita_pendsame && ps_res[i])
+            pend_own[b] &= ~(1u << j);
+        else if (pend_own[b] >> j & 1) {
+            ps_store(j, t, b, pend_24[b]);
             pend_write(&fake, b, ~0ull, pend_24[b]);
             kh1_vita_pend_rt[t->rt < 8 ? t->rt : 7]++;
+            kh1_vita_pend_site_w[pend_site]++;
             kh1_vita_pend_full++;
             pend_own[b] &= ~(1u << j);
             rel = (b - t->fbp * 32) & 0x3FFF;
@@ -1064,7 +1388,7 @@ volatile u32 kh1_vita_pend_skips;
  * Dive's mid-frame flush is for two targets no scene of the frame had used yet,
  * ~5 ms a frame of waiting) */
 static void pend_flush_sel(u32 sel, int at) {
-    u32 i, k = 0, wait = 0, why = 0;
+    u32 i, k = 0, wait = 0, why = 0, site = pend_site;
     int any = 0;
     SceUInt64 t1 = 0;
     /* 2026-11-13 (config pendskip=, default 1): nothing pending for the targets asked: no walk of the list (a CLUT
@@ -1080,10 +1404,12 @@ static void pend_flush_sel(u32 sel, int at) {
         }
     }
     if (pend_gpu_allow)
-        for (i = 0; i < KH1_CMD_TARGETS; i++)
+        for (i = 0; i < KH1_CMD_TARGETS; i++) {
+            pend_site = site == 1 && i != pend_scene_tgt ? 2 : site;
             if (sel >> i & 1 && tgt[i].pend && !scene_done(tgt[i].used) &&
                 pend_gpu_target(i))
                 sel &= ~(1u << i);
+        }
     for (i = 0; i < KH1_CMD_TARGETS; i++)
         if (sel >> i & 1 && tgt[i].pend && tgt[i].used > wait) {
             wait = tgt[i].used;
@@ -1093,6 +1419,16 @@ static void pend_flush_sel(u32 sel, int at) {
         u32 b = pend_list[i], own = pend_own[b] & sel, j;
         if (kh1_pipes_snap && i + 2 < pend_n)
             kh1_gsmem_snap_prefetch(pend_list[i + 2]); /* 0.0.11 */
+        if (own && pend_mask[b] == ~0ull) { /* 2026-11-14 (pendsame): the targets that still hold its words */
+            for (j = 0; j < KH1_CMD_TARGETS; j++)
+                if (own >> j & 1) {
+                    pend_site = site == 1 && j != pend_scene_tgt ? 2 : site;
+                    if (ps_test(j, &tgt[j], b, pend_24[b])) {
+                        own &= ~(1u << j);
+                        pend_own[b] &= ~(1u << j);
+                    }
+                }
+        }
         if (own) {
             if (!any) {
                 if (!scene_done(wait)) {
@@ -1112,7 +1448,12 @@ static void pend_flush_sel(u32 sel, int at) {
             any = 1;
             for (j = 0; j < KH1_CMD_TARGETS; j++)
                 if (own >> j & 1) {
+                    if (pend_mask[b] == ~0ull)
+                        ps_store(j, &tgt[j], b, pend_24[b]);
+                    else
+                        ps_forget_block(j, &tgt[j], b);
                     pend_write(&tgt[j], b, pend_mask[b], pend_24[b]);
+                    kh1_vita_pend_site_w[site == 1 && j != pend_scene_tgt ? 2 : site]++;
                     kh1_vita_pend_rt[tgt[j].rt < 8 ? tgt[j].rt : 7]++;
                     if (pend_mask[b] == ~0ull)
                         kh1_vita_pend_full++;
@@ -1128,6 +1469,7 @@ static void pend_flush_sel(u32 sel, int at) {
     for (i = 0; i < KH1_CMD_TARGETS; i++)
         if (sel >> i & 1)
             tgt[i].pend = 0;
+    pend_site = 5;
 }
 /* 2026-11-13 (config pendlazy=; 2026-11-14: default 1; 0 = every pending block written at the frame's start, as before;
  * 2 = on with the check): the frame's start does not write every pending block into its target; a block waits until a
@@ -1278,6 +1620,7 @@ static void pend_add(Target *t, u32 key, const KH1CmdXfer *x, u32 dx, u32 dy,
         return;
     t->fbp = key >> 8 & 0xFFF;
     t->fbw = key >> 20 & 63;
+    kh1_vita_pend_up_rt[t->rt < 8 ? t->rt : 7]++;
     if (kh1_vita_pendmemo && dx < 0x10000 && dy < 0x10000 && w < 0x10000 && h < 0x10000 && t->w < 0x10000 && t->h < 0x10000) {
         u32 pos = dx | dy << 16, size = w | h << 16, tsize = t->w | t->h << 16,
             hh = (x->bb_hi * 0x9E3779B1u) ^ (pos * 0x85EBCA6Bu) ^ (size * 0xC2B2AE35u) ^ (key * 0x27D4EB2Fu) ^ ti;
@@ -1927,6 +2270,90 @@ static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32
                      why == 1 ? "past natvb's memory" : why == 2 ? "matrix outside the draw's" : "zeroed matrix", ix, mi,
                      k->mlo, c->nmat, maxix);
 }
+/* pendunder: the scene beginning at call `at` on target t: ps_la set when its first draw is sure to write every pixel
+ * of a rectangle, keeping only FBMSK's bits, with nothing reading the target before it (the conditions at pendunder) */
+static void ps_look(const KH1CmdRec *r, u32 at, const Target *t) {
+    const KH1GxmCall *b = &rec.call[at], *c;
+    const KH1PipeKey *q = 0;
+    const KH1GpuVert *v;
+    int sx0 = 0, sy0 = 0, sx1 = (int)t->w, sy1 = (int)t->h;
+    u32 j, k, vert = 0, cn[2] = { 0, 0 };
+    f32 x0, y0, x1, y1;
+    ps_la.on = 0;
+    kh1_vita_pendunder_looks++;
+    if (b->depth != KH1_DS_NONE || (t->sc > 0.0f && t->sc != 1.0f))
+        return;
+    for (j = at + 1; j < rec.n; j++) {
+        c = &rec.call[j];
+        if (c->op == KH1_GXM_DRAW)
+            break;
+        if (c->op == KH1_GXM_SET_PROGRAMS) {
+            q = c->pipe < rec.npipe ? &rec.pipe[c->pipe] : 0;
+            vert = c->vert;
+        } else if (c->op == KH1_GXM_SET_REGION) {
+            sx0 = c->sx0;
+            sy0 = c->sy0;
+            sx1 = c->sx1;
+            sy1 = c->sy1;
+        } else if (c->op == KH1_GXM_SET_TEXTURE) {
+            if (c->src && c->src - 1u == b->tgt)
+                return;
+        } else if (c->op != KH1_GXM_SET_UNIFORMS && c->op != KH1_GXM_TEX_UPLOAD && c->op != KH1_GXM_PAL_FILL)
+            return;
+    }
+    if (j >= rec.n || !q)
+        return;
+    c = &rec.call[j];
+    if (q->blend || q->mask != 0xF || q->stencil || c->stencil || q->shader.fetch != 2 || q->shader.setup ||
+        q->shader.discard || q->shader.atst || c->nmat || vert >= KH1_VERT_NAT || kh1_vertex_stride(vert) != 32 ||
+        c->cls != KH1_PA_TRIANGLES || c->nv != 6 || (u64)c->v0 * 32 + 6 * 32 > r->vring.head)
+        return;
+    v = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + (u64)c->v0 * 32);
+    x0 = x1 = v[0].x;
+    y0 = y1 = v[0].y;
+    for (k = 0; k < 6; k++) {
+        if (v[k].x < x0) x0 = v[k].x;
+        if (v[k].x > x1) x1 = v[k].x;
+        if (v[k].y < y0) y0 = v[k].y;
+        if (v[k].y > y1) y1 = v[k].y;
+        if (!(v[k].z >= 0.0f && v[k].z <= 1.0f))
+            return;
+    }
+    if (!(x1 > x0 && y1 > y0))
+        return;
+    /* two triangles that make the rectangle: each has three of its corners, and the two lack opposite ones */
+    for (k = 0; k < 6; k++) {
+        u32 corner;
+        if ((v[k].x != x0 && v[k].x != x1) || (v[k].y != y0 && v[k].y != y1))
+            return;
+        corner = (v[k].x == x1) | (u32)(v[k].y == y1) << 1;
+        cn[k / 3] |= 1u << corner;
+    }
+    if ((cn[0] != 0xE && cn[0] != 0xD && cn[0] != 0xB && cn[0] != 0x7) || (cn[0] ^ cn[1]) != ((cn[0] ^ 0xF) | (cn[1] ^ 0xF)) ||
+        ((cn[0] ^ 0xF) | (cn[1] ^ 0xF)) != 0x9 && ((cn[0] ^ 0xF) | (cn[1] ^ 0xF)) != 0x6)
+        return;
+    /* the pixels whose centres are inside by half a pixel or more, and inside the scissor rectangle and the target */
+    ps_la.x0 = (int)x0 + 1;
+    ps_la.y0 = (int)y0 + 1;
+    ps_la.x1 = (int)x1 - 1;
+    ps_la.y1 = (int)y1 - 1;
+    if (x0 < 0.0f || y0 < 0.0f) {
+        if (x0 < 0.0f) ps_la.x0 = 0;
+        if (y0 < 0.0f) ps_la.y0 = 0;
+    }
+    if (ps_la.x0 < sx0) ps_la.x0 = sx0;
+    if (ps_la.y0 < sy0) ps_la.y0 = sy0;
+    if (ps_la.x1 > sx1) ps_la.x1 = sx1;
+    if (ps_la.y1 > sy1) ps_la.y1 = sy1;
+    if (ps_la.x1 > (int)t->w) ps_la.x1 = (int)t->w;
+    if (ps_la.y1 > (int)t->h) ps_la.y1 = (int)t->h;
+    if (ps_la.x0 < 0) ps_la.x0 = 0;
+    if (ps_la.y0 < 0) ps_la.y0 = 0;
+    ps_la.keep = (u32)q->shader.fbm[0] | (u32)q->shader.fbm[1] << 8 | (u32)q->shader.fbm[2] << 16 | (u32)q->shader.fbm[3] << 24;
+    ps_la.ti = b->tgt;
+    ps_la.on = ps_la.keep && ps_la.x0 < ps_la.x1 && ps_la.y0 < ps_la.y1;
+    kh1_vita_pendunder_look_ok += (u32)ps_la.on;
+}
 static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     const u8 *ub = r->uring.base + r->uring.cur * r->uring.slot,
              *vsrc = r->vring.base + r->vring.cur * r->vring.slot;
@@ -1943,7 +2370,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     SceUInt64 started, scene_t0 = 0;
     Kh1ProfileFlow expand_flow;
     u32 scene_rt = 7, scene_d0 = 0;
-    int first_draw = 0, drew;
+    int first_draw = 0, drew, ps_r[4] = { 0, 0, 0, 0 }, ps_rdone = 0;
+    u32 ps_rnew = 0, ps_rkeep = 0;
     if (!ready)
         return;
     kh1_vgl_lock();
@@ -1976,6 +2404,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             pend_lazy_check();
     } else {
         pend_gpu_allow = 1;
+        pend_site = 0;
         pend_flush(0);
         pend_gpu_allow = 0;
     }
@@ -2058,7 +2487,12 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 if (need) {
                     pend_scene_tgt = c->tgt;
                     pend_gpu_allow = 1;
+                    pend_site = 1;
+                    ps_owed_n = 0;
+                    if (need >> c->tgt & 1 && kh1_vita_pendsame && kh1_vita_pendunder && ps_nu[c->tgt])
+                        ps_look(r, i, cur);
                     pend_flush_sel(need, 1);
+                    ps_la.on = 0;
                     pend_gpu_allow = 0;
                     pend_scene_tgt = ~0u;
                 }
@@ -2105,6 +2539,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 glDepthRangef(-1, 1); /* Native Cg writes GXM's 0..w clip Z. */
                 glEnable(GL_SCISSOR_TEST);
                 glScissor(0, 0, cur->w, cur->h);
+                ps_r[0] = ps_r[1] = 0;
+                ps_r[2] = (int)cur->w;
+                ps_r[3] = (int)cur->h;
+                ps_rdone = 0;
                 glDisable(GL_CULL_FACE);
                 st_cull = 0;
                 xf = (const f32 *)(ub + c->uoff);
@@ -2132,10 +2570,14 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             case KH1_GXM_END_SCENE:
                 part = 2;
                 scene_nostore = 0;
+                if (ps_owed_n) /* (never: the scan at the begin found the scene's first draw) */
+                    ps_pay();
                 glFlush();
                 if (kh1_vita_gputime)
                     gt_tag(scene_rt, draws - scene_d0, sceKernelGetProcessTimeWide());
                 fence_scenes();
+                if (ps_mark_n)
+                    ps_mark_check();
                 st(ST_END_FLUSH);
                 st_pass = 8;
                 cur = 0;
@@ -2162,6 +2604,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 if (!s || !s->mem)
                     break;
                 PC(PC_RB);
+                pend_site = 4;
                 pend_flush(s);
                 st(ST_RB_PEND);
                 pal_rb_slot = c->slot;
@@ -2256,6 +2699,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pend_flush(0);
                 wait_scene(s->used > d->used ? s->used : d->used, 3);
                 d->wver++;
+                ps_reset((u32)(d - tgt)); /* (pendsame: the blit's rows are not followed) */
                 for (y = 0; y < c->h; y++) {
                     u32 sx = k->x.sx, sy = k->x.sy + y;
                     if (sy >= s->h || c->dy + y >= d->h || sx >= s->w ||
@@ -2295,6 +2739,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         kh1_vita_tile_target++; /* (regtile: a target has no tile texture; sampled whole) */
                     if (!s || !s->mem)
                         break;
+                    pend_site = 3;
                     pend_flush(s);
                     st(ST_TEX_PEND);
                     if (c->wtex)
@@ -2384,6 +2829,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             case KH1_GXM_SET_REGION:
                 if (cur)
                     glScissor(c->sx0, c->sy0, c->sx1 - c->sx0, c->sy1 - c->sy0);
+                ps_r[0] = c->sx0;
+                ps_r[1] = c->sy0;
+                ps_r[2] = c->sx1;
+                ps_r[3] = c->sy1;
+                ps_rdone = 0;
                 break;
             case KH1_GXM_SET_UNIFORMS:
                 u = (const f32 *)(ub + c->uoff);
@@ -2397,6 +2847,21 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     offset = c->v0 * 32, q;
                 f32 texview[4];
                 part = 3;
+                /* pendsame: the blocks under the draw's scissor rectangle are no longer the words uploaded (once a
+                 * rectangle, and again when a block of the target was written since) */
+                if (cur && kh1_vita_pendsame != 3 && ps_nok[cur - tgt]) {
+                    /* (pendunder: the bits of the target the draw keeps, a frame read's FBMSK) */
+                    u32 keep = pk && !pk->blend && pk->shader.fetch == 2 && !pk->shader.setup && !c->stencil && !pk->stencil
+                                   ? (u32)pk->shader.fbm[0] | (u32)pk->shader.fbm[1] << 8 | (u32)pk->shader.fbm[2] << 16 |
+                                         (u32)pk->shader.fbm[3] << 24
+                                   : 0;
+                    if (!ps_rdone || ps_rnew != kh1_vita_pendsame_new || ps_rkeep != keep) {
+                        ps_forget_rect((u32)(cur - tgt), cur, ps_r[0], ps_r[1], ps_r[2], ps_r[3], keep);
+                        ps_rdone = 1;
+                        ps_rnew = kh1_vita_pendsame_new;
+                        ps_rkeep = keep;
+                    }
+                }
                 if (!cur || !pk || !prog || !u || !xf) {
                     skip("draw state or shader");
                     break;
@@ -2667,6 +3132,12 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 break;
         }
         if (c->op != KH1_GXM_DRAW && c->op != KH1_GXM_SET_UNIFORMS) st(ST_OTHER);
+        if (ps_owed_n && c->op == KH1_GXM_DRAW) { /* pendunder: the draw the blocks were left out for */
+            if (drew)
+                ps_owed_n = 0;
+            else
+                ps_pay();
+        }
         {
             u32 dt = (u32)(sceKernelGetProcessTimeWide() - t);
             kh1_vita_us_part[part] += dt;
