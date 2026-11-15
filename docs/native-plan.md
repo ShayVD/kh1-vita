@@ -4522,10 +4522,40 @@ that the lift clears it.
   ~500 units from the camera could let a fan through by under a tenth of a unit.
 - P0's own near-plane fans (`natp0near`, off on the Vita) are not marked: P0 is the surface, not the overlay.
 
-**Still to do: the Vita.** Install `build/VPK/KH-Vita-0.6.50.vpk` (this branch's worktree) and look at the two places
-of the screenshots: the shoreline by the shack and the ledge by the shack's upper door, camera low over the ground.
-A/B without reinstalling: `natp23lift=0` in config.txt should bring the fault back, and `natp23eye=0` shows the
-picture the GS path gives.
+**On the Vita (2026-11-15, VPK 0.6.51 = this branch with main at `b5e48c3e` merged; `tools/vita/hw_run.sh`, logs and
+pictures `build/hw/0.6.51-*` in the main checkout): the cause is confirmed, the lift is not enough.** Three runs of
+`tests/host/pads/di_decal_vita.txt` (`renderer=native fps=1 wide=1 frames=9300 goto=1,0,1 shot=3007,150,20`: the
+ledge, the bridge, four stops along the water's edge; 20 display pictures a run, read back by the game's own
+`shot=`), with the defaults, with `natp23lift=0` and with `natp23eye=0`. The pictures pair up by number (the
+`natp23lift=0` run's are one picture later). ![the Vita's own pictures: defaults, natp23lift=0, natp23eye=0](img/di-decal-lift-vita.jpg)
+
+| place (picture) | defaults (`natp23lift=1`) | `natp23lift=0` | `natp23eye=0` |
+| --- | --- | --- | --- |
+| the ledge, the camera settling after the arrival (3,007) | moss whole | **moss cut**: hard-edged white triangles and stripes | whole |
+| the ledge, standing (3,157-4,507; ten pictures) | whole | whole | whole |
+| the ledge, walking to the bridge (4,657) | **moss cut**: one white triangle by the bridge | cut there too, another shape | whole |
+| the beach by the bridge's posts (5,707, 5,857) | **pale hard-edged wedge** on the wet sand | the same wedge | wet sand whole |
+
+- **natp23eye is the cause on the hardware too**: every cut in the 40 pictures of the first two runs is absent in the
+  `natp23eye=0` run's picture of the same moment.
+- **The lift helps in one picture and fails in three.** On the ledge it clears the cut of picture 3,007; a cut is
+  left in 4,657. On the beach the wedge is the same with the lift on and off, though the log shows the lift at work
+  there (hundreds of P3 ops a window recorded as overlays with marked vertices). So either 2^-13 is too small for
+  what the Vita's interpolation does to those fans, or the beach's fault is not the depth tie at all. Not known
+  which: no run with a larger lift was made.
+- The standing ledge view that shows the fault on the host stand-in with float depth does not show it on the Vita
+  (ten pictures, all three runs alike). The user's screenshot of the ledge is from the bridge's side, a view this
+  route does not hold.
+- Picture rate, `tt_vita.txt` as the `0.6.0-tt-base-N` runs (pictures a second; 0.6.0 / 0.6.51): the save's room
+  29.8 / 29.1, the First District walking 25.1 / 25.9, the pause menu 24.0 / 24.0, the busier view 18.7 / 19.0. One
+  run, and 0.6.51 also carries main's merges since 0.6.0, so this shows no cost of the lift but does not measure it.
+- All four runs ended at their last frame with 0 bad DMA sends. The owner's `config.txt` was put back and compared
+  (147 bytes, the same sha1). The console's eboot is 0.6.51's now.
+
+**Where this leaves the branch.** `natp23lift` is a partial fix. The certain one today is `natp23eye=0` (those
+batches on the GS path again), whose cost on the Vita is not measured here. Next, each needing a Vita turn: the lift's
+size as a config value and a run at 2^-10 and 2^-8; if the beach wedge stays at any size, it is not the depth tie,
+and the fan's own attributes (colour, fog, texture coordinates at the new points) are the next suspect.
 
 ### The main ELF's last six functions: the drafts checked against the original (2026-11-12, `feat/elf-drafts`)
 
