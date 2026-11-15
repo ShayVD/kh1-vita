@@ -43,6 +43,19 @@ u32 kh1_texfmt_stride(u32 psm, u32 w);
 /* writes the w x h stored texels (the texture cache's) as the GPU texture psm uploads as into out
  * (h rows of kh1_texfmt_stride bytes, the padding 0); returns the bytes written, 0 for NONE */
 u32 kh1_texfmt_convert(u32 psm, const u32 *texels, u32 w, u32 h, void *out);
+/* 2026-11-12 (vitagl.c texswz): a linear w x h image of bpp-byte texels (rows of w x bpp bytes, w and h powers of
+ * two) reordered as SCE_GXM_TEXTURE_SWIZZLED lays it out: Morton order inside squares of min(w, h) texels, the row's
+ * bits on the even positions and the column's on the odd ones (vitaGL's utils/texture_swizzler.cpp SwizzleTexData1x1
+ * and gpu_utils.c dxt_compress), the squares one after another along the longer side.  1 done, 0 for a shape it does
+ * not take (not powers of two, bpp not 1, 2 or 4) */
+int kh1_texfmt_swizzle(const void *src, void *dst, u32 w, u32 h, u32 bpp);
+/* the texel index (x, y) of a w x h texture has in kh1_texfmt_swizzle's order */
+u32 kh1_texfmt_swizzle_at(u32 x, u32 y, u32 w, u32 h);
+/* 2026-11-12 (sampler.h kh1_sampler_tile, vitagl.c regtile): a w x h texture in kh1_texfmt_convert's form for psm
+ * (rows of kh1_texfmt_stride bytes; with swz its texels in kh1_texfmt_swizzle's order, for 1, 2 or 4 bytes a texel)
+ * written to dst in the linear form, texel (x, y) taken from the source's (x & mu, y & mv): the REGION_REPEAT tile
+ * repeated over the whole texture.  The bytes written, 0 for NONE */
+u32 kh1_texfmt_tile(u32 psm, const void *src, int swz, u32 w, u32 h, u32 mu, u32 mv, void *dst);
 /* the shader's texel (x, y) of an upload, w texels wide: the GPU's sample and the shader's steps above,
  * as RGBA8 on the GS's scale.  pal: the palette cache's words for an indexed PSM; texa: TEXA (TA0, AEM
  * in lo, TA1 in hi).  A model of the shader for the tests, and what the shader must do */

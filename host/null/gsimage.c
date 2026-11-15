@@ -32,6 +32,7 @@
 void *malloc(__SIZE_TYPE__);
 void free(void *);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
+void *memset(void *, int, __SIZE_TYPE__);
 
 extern int kh1_host_trace;
 

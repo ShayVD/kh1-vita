@@ -46,6 +46,7 @@ static NgItem items[NG_ITEMS];
 static u32 qws[NG_QW][4];
 static u32 nitem, nqw, ncell;
 
+static void sp_plan_reset(void);
 u32 kh1_natgrid_gen = 1;
 void (*kh1_natgrid_before_reset)(void);
 void kh1_natgrid_reset(void) {
@@ -53,6 +54,7 @@ void kh1_natgrid_reset(void) {
     if (kh1_natgrid_before_reset) kh1_natgrid_before_reset();
     kh1_natgrid_gen++;
     if (!kh1_natgrid_gen) kh1_natgrid_gen = 1;
+    sp_plan_reset();
     memset(cells, 0, sizeof cells);
     nitem = nqw = ncell = 0;
     kh1_natgrid_resets++;
@@ -120,7 +122,7 @@ typedef struct {
 } SpB;
 typedef struct {
     const u32 *q;
-    u32 n, h;
+    u32 n, h, material;
     s32 g; /* its group: the first DIRECT held with the same words */
 } SpD;
 static SpB sp_b[SP_B];
@@ -139,12 +141,112 @@ static u32 sp_hash(const u32 *q, u32 n) {
 #define SP_HT 4096u
 static u16 sp_ht[SP_HT];  /* 1 + the group's DIRECT index */
 static u32 sp_hstamp[SP_HT], sp_stamp = 1;
+/* P2a: intern only immutable recorded DIRECT copies, never live GS state.
+ * qws is append-only until reset, which flushes readers before invalidation. */
+int kh1_natgrid_plan = 1;
+u32 kh1_natgrid_plan_hits, kh1_natgrid_plan_made, kh1_natgrid_plan_batches;
+u32 kh1_natgrid_material_hits, kh1_natgrid_material_made;
+#define MP_HT 2048u
+typedef struct { u32 n, h, id, next; } NgMaterial;
+static NgMaterial materials[NG_QW];
+static u32 material_bucket[MP_HT];
+/* A plan stores only indices into the CURRENT flush. Geometry, matrices, tw,
+ * DIRECT contents and queue payloads are never retained by this descriptor. */
+static struct {
+    u32 valid, nb, nd, ng;
+    const void *entry[SP_B];
+    s32 direct[SP_B], order[SP_D + 1];
+    u32 material[SP_D], perm[SP_B], at[SP_D + 2];
+} sp_plan;
+static void sp_plan_reset(void) {
+    memset(materials, 0, sizeof materials);
+    memset(material_bucket, 0, sizeof material_bucket);
+    sp_plan.valid = 0;
+}
+static u32 sp_material(const u32 *q, u32 n, u32 *hash) {
+    u32 off = (u32)(q - &qws[0][0]) / 4, x, h;
+    NgMaterial *m = &materials[off];
+    if (m->n) {
+        kh1_natgrid_material_hits++;
+        *hash = m->h;
+        return m->id;
+    }
+    h = sp_hash(q, n);
+    m->n = n; m->h = h; m->id = off + 1;
+    for (x = material_bucket[h & (MP_HT - 1)]; x; x = materials[x - 1].next) {
+        NgMaterial *c = &materials[x - 1];
+        if (c->h == h && c->n == n && kh1_bytes_same(qws[x - 1], q, n * 16)) {
+            m->id = c->id;
+            break;
+        }
+    }
+    /* Only canonical copies participate in the collision chain. */
+    if (!x) {
+        m->next = material_bucket[h & (MP_HT - 1)];
+        material_bucket[h & (MP_HT - 1)] = off + 1;
+    }
+    kh1_natgrid_material_made++;
+    *hash = h;
+    return m->id;
+}
+static void sp_plan_prepare(s32 lastg) {
+    static u32 counts[SP_D + 1], next[SP_D + 1];
+    static u8 seen[SP_D + 1];
+    u32 i, k, j, ng = 0, sum = 0;
+    int hit = sp_plan.valid && sp_plan.nb == sp_nb && sp_plan.nd == sp_nd;
+    for (i = 0; hit && i < sp_nb; i++)
+        if (sp_plan.entry[i] != sp_b[i].e || sp_plan.direct[i] != sp_b[i].d) hit = 0;
+    for (i = 0; hit && i < sp_nd; i++)
+        if (sp_plan.material[i] != sp_d[i].material) hit = 0;
+    if (hit) {
+        kh1_natgrid_plan_hits++;
+        kh1_natgrid_plan_batches += sp_nb;
+        return;
+    }
+    memset(seen, 0, sp_nd + 1);
+    memset(counts, 0, (sp_nd + 1) * sizeof counts[0]);
+    for (i = 0; i < sp_nb; i++) {
+        s32 g = sp_b[i].d < 0 ? -1 : sp_d[sp_b[i].d].g;
+        counts[g + 1]++;
+        if (!seen[g + 1] && g != lastg) {
+            seen[g + 1] = 1;
+            sp_plan.order[ng++] = g;
+        }
+    }
+    if (sp_nb) sp_plan.order[ng++] = lastg;
+    for (k = 0; k < ng; k++) {
+        s32 g = sp_plan.order[k];
+        sp_plan.at[k] = next[g + 1] = sum;
+        sum += counts[g + 1];
+    }
+    sp_plan.at[ng] = sum;
+    for (i = 0; i < sp_nb; i++) {
+        s32 g = sp_b[i].d < 0 ? -1 : sp_d[sp_b[i].d].g;
+        sp_plan.perm[next[g + 1]++] = i;
+        sp_plan.entry[i] = sp_b[i].e;
+        sp_plan.direct[i] = sp_b[i].d;
+    }
+    for (k = 0; k < ng; k++) {
+        u32 start = sp_plan.at[k], end = sp_plan.at[k + 1];
+        for (i = start + 1; i < end; i++) {
+            u32 v = sp_plan.perm[i];
+            for (j = i; j > start && (const u8 *)sp_b[sp_plan.perm[j - 1]].e > (const u8 *)sp_b[v].e; j--)
+                sp_plan.perm[j] = sp_plan.perm[j - 1];
+            sp_plan.perm[j] = v;
+        }
+    }
+    for (i = 0; i < sp_nd; i++) sp_plan.material[i] = sp_d[i].material;
+    sp_plan.nb = sp_nb; sp_plan.nd = sp_nd; sp_plan.ng = ng; sp_plan.valid = 1;
+    kh1_natgrid_plan_made++;
+}
 static void sp_direct(const u32 *q, u32 n) {
     SpD *d = &sp_d[sp_nd];
     u32 i, k;
     d->q = q;
     d->n = n;
-    d->h = sp_hash(q, n);
+    d->material = 0;
+    if (kh1_natgrid_plan && kh1_natgrid_chain) d->material = sp_material(q, n, &d->h);
+    else d->h = sp_hash(q, n);
     d->g = (s32)sp_nd;
     if (kh1_natgrid_chain) {
         for (k = d->h & (SP_HT - 1);; k = (k + 1) & (SP_HT - 1)) {
@@ -154,7 +256,8 @@ static void sp_direct(const u32 *q, u32 n) {
                 break;
             }
             i = sp_ht[k] - 1u;
-            if (sp_d[i].h == d->h && sp_d[i].n == n && kh1_bytes_same(sp_d[i].q, q, n * 16)) {
+            if (sp_d[i].h == d->h && sp_d[i].n == n &&
+                (d->material ? sp_d[i].material == d->material : kh1_bytes_same(sp_d[i].q, q, n * 16))) {
                 d->g = (s32)i;
                 break;
             }
@@ -201,6 +304,10 @@ void kh1_natgrid_flush(void) {
     static u8 seen[SP_D + 1];
     s32 lastg;
     u32 i, j, n, k, ng = 0, last_tw, t0;
+    { /* 2026-11-13 (natmap.h M4): the native map's held P2 / P3 run first, in its place (weak: tests without natmap.c) */
+        extern void kh1_natmap23_flush(void) __attribute__((weak));
+        if (kh1_natmap23_flush) kh1_natmap23_flush();
+    }
     m_flush(); /* (0.0.59: the held P2 / P3 run first; what comes next may change the GS state) */
     m_dq = 0;
     kh1_vu1_grid_unready(); /* (0.0.63: what comes next may change the VU's state) */
@@ -209,6 +316,29 @@ void kh1_natgrid_flush(void) {
     kh1_natgrid_sflush++;
     lastg = sp_nb ? (sp_b[sp_nb - 1].d < 0 ? -1 : sp_d[sp_b[sp_nb - 1].d].g) : -2;
     last_tw = sp_nb ? sp_b[sp_nb - 1].tw : 0;
+    if (kh1_natgrid_plan && kh1_natgrid_chain) {
+        sp_plan_prepare(lastg);
+        for (k = 0; k < sp_plan.ng; k++) {
+            s32 g = sp_plan.order[k];
+            n = sp_plan.at[k + 1] - sp_plan.at[k];
+            for (i = 0; i < n; i++) {
+                u32 src = sp_plan.perm[sp_plan.at[k] + i];
+                e[i] = sp_b[src].e;
+                tw[i] = sp_b[src].tw;
+            }
+            if (g >= 0) sp_o.direct(sp_o.ctx, sp_d[g].q, sp_d[g].n);
+            if (g == lastg) tw[n - 1] = last_tw;
+            for (i = 0; i < n; i += 2000) {
+                u32 m = n - i < 2000 ? n - i : 2000;
+                sp_o.path1(sp_o.ctx, m);
+                kh1_vu1_grid_draw_run(e + i, tw + i, m);
+                kh1_natgrid_runs++;
+            }
+            kh1_natgrid_sgroups++;
+            kh1_natgrid_sbatches += n;
+        }
+        goto finish;
+    }
     /* the groups (-1: the state before the chain's first DIRECT) in the order their first batch came, the last batch's
      * group moved last */
     memset(seen, 0, sp_nd + 1);
@@ -272,6 +402,7 @@ void kh1_natgrid_flush(void) {
         kh1_natgrid_sgroups++;
         kh1_natgrid_sbatches += n;
     }
+finish:
     /* the GS state the chain leaves is its last DIRECT's: handed on again unless the last group's is the same */
     if (sp_nd && sp_d[sp_nd - 1].g != lastg) sp_o.direct(sp_o.ctx, sp_d[sp_nd - 1].q, sp_d[sp_nd - 1].n);
     sp_nb = sp_nd = 0;

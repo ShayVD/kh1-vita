@@ -13,6 +13,7 @@ import statistics
 from pathlib import Path
 
 CPU = re.compile(r"kh1-profile: cpu (\S+) (.*)")
+FLOW = re.compile(r"kh1-profile: flow (\S+) (.*)")
 FRAME = re.compile(r"kh1-vita: watchdog \d+ ms: frame (\d+),")
 
 def cpu_report(path, low, high):
@@ -43,6 +44,46 @@ def cpu_report(path, low, high):
                        for name in ("dcache", "dtlb", "reads", "writes", "branch_miss", "instruction_rename")},
         }
     return {"scope": "thread-local PMU including native calls; no stack or exclusive-function attribution",
+            "roles": roles}
+
+def flow_report(path, low, high):
+    pending, samples = [], collections.defaultdict(list)
+    for line in path.read_text(errors="replace").splitlines():
+        match = FLOW.search(line)
+        if match:
+            values = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", match[2])}
+            pending.append((match[1], values))
+        frame = FRAME.search(line)
+        if frame:
+            number = int(frame[1])
+            if low <= number <= high:
+                for role, values in pending:
+                    values["frame"] = number
+                    samples[role].append(values)
+            pending = []
+    roles = {}
+    events = ("dcache", "dtlb", "reads", "writes", "branch_miss", "instruction_rename")
+    for role, rows in samples.items():
+        calls = sum(r["calls"] for r in rows)
+        count = sum(r["samples"] for r in rows)
+        span = sum(r["sample_us"] for r in rows)
+        probe = sum(r["probe_us"] for r in rows)
+        cycles = sum(r["cycles"] for r in rows)
+        divisors = sorted({r["divisor"] for r in rows})
+        roles[role] = {
+            "windows": len(rows), "frames": [min(r["frame"] for r in rows), max(r["frame"] for r in rows)],
+            "calls": calls, "samples": count, "configured_divisors": divisors,
+            "observed_sample_fraction": count / calls if calls else None,
+            "sampled_span_us": span, "pmu_probe_overhead_us": probe,
+            "mean_sample_us": span / count if count else None,
+            "mean_cycles_per_sample": cycles / count if count else None,
+            "counted_cycles_per_sampled_us": cycles / span if span else None,
+            "events": {name: {"count": sum(r[name] for r in rows),
+                              "per_million_cycles": 1e6 * sum(r[name] for r in rows) / cycles if cycles else None}
+                       for name in events},
+        }
+    return {"scope": ("sampled overlapping graphics-thread spans; call sampling is not workload weighting and roles "
+                       "must not be added; PMU probe overhead is outside sampled_span_us but affects gameplay"),
             "roles": roles}
 
 def gpu_report(path, low, high):
@@ -117,7 +158,8 @@ def main():
     parser.add_argument("--min-frame", type=int, default=0)
     parser.add_argument("--max-frame", type=int, default=2**32 - 1)
     args = parser.parse_args()
-    result = {"cpu": cpu_report(args.log, args.min_frame, args.max_frame)}
+    result = {"cpu": cpu_report(args.log, args.min_frame, args.max_frame),
+              "graphics_flow": flow_report(args.log, args.min_frame, args.max_frame)}
     if args.gpu:
         if "kh1-profile: GPU export complete," not in args.log.read_text(errors="replace"):
             raise ValueError("Log does not confirm a completed GPU export; do not analyze a stale capture")

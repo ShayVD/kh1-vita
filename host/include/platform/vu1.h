@@ -202,6 +202,12 @@ void kh1_vu1_grid_draw(const void *e, u32 tw);
 /* 0.0.31 (natgrid=2): n batches with nothing between, as n kh1_vu1_grid_draw calls leave the VU, handed over as one
  * payload: their stubs as its records (each its own sequence number), the chain's matrix once */
 void kh1_vu1_grid_draw_run(const void *const *e, const u32 *tw, u32 n);
+/* 2026-11-13 (natmap.h, docs/native-map-renderer.md M3b): the native map's P0 chain (vu1.c) */
+int kh1_vu1_map_ready(f32 *sc, u32 *f);
+int kh1_vu1_map_box_side(const f32 *box);
+void kh1_vu1_map_set_tw(u32 tw);
+u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f);
+u32 kh1_vu1_map_max(void); /* the most stubs one map_draw takes */
 extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
 /* 0.0.39: P2 / P3 batches past the near plane clipped natively (config natp23clip=, host KH1_HOST_NATP23CLIP): the
  * switch, and by program the batches clipped and the triangles they gave */
@@ -312,4 +318,29 @@ void kh1_vu1_stats(KH1Vu1Stats *out);
 /* the first unknown instruction seen (upper, lower words), 0 / 0 when none */
 void kh1_vu1_first_unknown(u32 *hi, u32 *lo, u32 *pc);
 
+
+/* 2026-11-13 (natmap.h M4): P2 / P3 chains from the native room.  map23_ready: grid_ready for kind (1 P2, 2 P3) and vf27
+ * (the colour scale, the room's key); map23_box_in: a cell's bounds wholly inside the chain's z planes (nd_23's box
+ * test); map23_draw: n map-form stubs handed over as grid_draw_run23 hands n entries' (TOPS swaps, the payload with the
+ * chain's matrix and rows, P2's qw48.y, the idle PC), the last sequence number returned; map23_max: stubs a payload */
+int kh1_vu1_map23_ready(int kind, f32 *sc);
+/* (natmap C1, diagnostic) the VU's vf / vi / I and nmem qwords of its data memory from mem0, copied out */
+void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0, u32 nmem);
+int kh1_vu1_map23_box_in(const f32 *box);
+/* (natmap C2, docs/native-map-renderer.md) the chain's state from the game's set-up data: kind (0 P0, 1 P2, 2 P3; -1
+ * none: the VU's registers) and the 48 qwords tags 0 / 1 unpack.  kh1_vu1_c2 (config natmapc2) 1: grid_ready checks them
+ * against the VU's registers (stats below), 2: the native map's state taken from them */
+extern int kh1_vu1_c2;
+typedef struct {
+    u32 checked[3], differ[3], what[3]; /* chains checked, differing; what differed (bits: P, W, I, colour scale, A, B, rows) */
+    u32 nogame[3], used[3];             /* checks with no game data for the chain; chains whose state was taken from it */
+} KH1Vu1C2Stats;
+extern KH1Vu1C2Stats kh1_vu1_c2_stats;
+void kh1_vu1_grid_game(int kind, const u32 (*q)[4]);
+/* each of n vertices (the room's CPU copy, vertex.h's KH1GpuVert: x y z the position) inside the chain's z planes with
+ * w > 0 and the screen w > 0: nd_23's own per-vertex test (nd3_verts_in), for a batch whose bounds cross a plane */
+struct KH1GpuVert;
+int kh1_vu1_map23_pts_in(const void *verts, u32 n);
+u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n);
+u32 kh1_vu1_map23_max(void);
 #endif

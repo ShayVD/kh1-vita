@@ -100,6 +100,23 @@ static void regs(Gen *g) {
     }
 }
 
+/* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md, Vita config fasthalf=; host KH1_HOST_FASTHALF): the fast form's
+ * colour registers (r0, r2, r4, r6, r7: the vertex colour after its divide, the texel, the texture function, fog
+ * colour, the output) declared half4, which the SGX runs at FP16; r1 (the texel coordinate), r3 and r5 (the alpha
+ * test's byte steps, which pass 2048 where FP16 is no longer exact, and fog's divide) stay float4, as do the inputs, so
+ * every divide by w and every coordinate is still computed in float.  The fast form already keeps colours within about
+ * a step in 255 of the exact one; FP16's 11-bit mantissa holds that.  0 (the default) every register float4 */
+int kh1_shader_half;
+static void regs_fast(Gen *g) {
+    u32 i;
+    for (i = 0; i < 8; i++) {
+        int h = kh1_shader_half && i != 1 && i != 3 && i != 5;
+        put(g, h ? "    half4 " : "    float4 ");
+        put(g, names[KH1_SV_R0 + i]);
+        put(g, h ? " = half4(0.0, 0.0, 0.0, 0.0);\n" : " = float4(0.0, 0.0, 0.0, 0.0);\n");
+    }
+}
+
 static const char *lit(s32 v) {
     switch (v) {
     case -2: return "-2.0";
@@ -255,7 +272,7 @@ static u32 frag_fast(const KH1ShaderKey *k, Gen *g) {
     put(g, "    uniform float4 u_a,\n    uniform float4 u_b,\n    uniform float4 u_r,\n");
     if (k->tex && (k->su == KH1_SHADER_TAPS || k->sv == KH1_SHADER_TAPS)) put(g, "    uniform float4 u_c,\n");
     put(g, "    out float4 ocolor : COLOR)\n{\n");
-    regs(g);
+    regs_fast(g);
     if (k->lin && k->tex) st(g, "r0", F_DIV, "col", "tc.wwww", 0);
     else st(g, "r0", F_MOV, "col", 0, 0);
     if (k->tex) {

@@ -18,7 +18,7 @@ int printf(const char *, ...);
 static int fails, checks;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("ring_test: %s\n", name); fails++; } } while (0)
 
-static u8 mem[2 * 1024] __attribute__((aligned(256)));
+static u8 mem[KH1_RING_FRAMES * 1024] __attribute__((aligned(256)));
 
 int main(void) {
     KH1Ring r;
@@ -39,13 +39,22 @@ int main(void) {
     kh1_ring_frame(&r);
     a = kh1_ring_alloc(&r, 32, 32);
     CHECK("frames: the second slot starts empty", a == mem + 1024 && r.head == 32 && r.high == 1024);
+    {   /* (KH1_RING_FRAMES slots: the slots after the second, each written, then the first again) */
+        u32 k;
+        for (k = 2; k < KH1_RING_FRAMES; k++) {
+            kh1_ring_frame(&r);
+            a = kh1_ring_alloc(&r, 16, 16);
+            CHECK("frames: each further slot in turn", a == mem + k * 1024);
+        }
+    }
     kh1_ring_frame(&r);
     a = kh1_ring_alloc(&r, 16, 16);
-    CHECK("frames: back to the first slot, the high-water mark kept", a == mem && r.frames == 2 && r.high == 1024);
+    CHECK("frames: back to the first slot, the high-water mark kept", a == mem && r.frames == KH1_RING_FRAMES &&
+          r.high == 1024);
     kh1_ring_frame(&r);
     kh1_ring_frame(&r); /* the second slot's frame wrote nothing: the next one writes it again */
     a = kh1_ring_alloc(&r, 16, 16);
-    CHECK("frames: an empty frame keeps its slot", a == mem + 1024 && r.frames == 4);
+    CHECK("frames: an empty frame keeps its slot", a == mem + 1024 && r.frames == KH1_RING_FRAMES + 2);
 
     CHECK("sizes: a GPU vertex is 32 bytes", kh1_ring_vertex_bytes(1) == 32);
     CHECK("sizes: the vertex ring holds every static send at once 34 times over",

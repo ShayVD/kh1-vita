@@ -51,6 +51,11 @@ From diagnostic 0.0.75, `profmanual=1` adds a launch-token gate so capture can
 wait until the user reaches the scene, and `scopeprof=1` measures inclusive
 builder/PPP elapsed time. See [manual capture and the 0.0.74 crash fix](profiling-manual-0.0.75.md).
 
+Diagnostic 0.0.95 adds `flowprof=1`, which samples PMU deltas inside nine
+overlapping recorder and vitaGL-submission roles. It reports the PMU-read cost
+separately and leaves the feature off by default. See the
+[graphics-flow design and capture protocol](graphics-flow-deep-profile-0.0.95.md).
+
 CPU rows appear in `kh1.log` at the watchdog cadence. They use actual snapshot
 spans and unsigned deltas; stale or >=4 s intervals are omitted. GPU output is
 `gpu-profile.csv`. A missing footer means an incomplete export, not a success.

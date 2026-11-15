@@ -1,0 +1,9 @@
+# Diagnostic overlay only: preserve the existing ISO, save and quality keys.
+# Both features default off. No kernel profiling provider is required.
+jcdiag=1
+presenttrace=1
+pmuprof=0
+gpuprof=0
+flowprof=0
+scopeprof=0
+gputime=0
