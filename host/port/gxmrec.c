@@ -9,10 +9,14 @@
 #include "platform/target.h"
 #include "platform/texfmt.h"
 #include "platform/vertex.h"
+#include "platform/depth.h"
+#include "platform/texfunc.h"
+#include "platform/shadergen.h"
 
 int sprintf(char *, const char *, ...);
 void *memset(void *, int, __SIZE_TYPE__);
 int memcmp(const void *, const void *, __SIZE_TYPE__);
+void *memcpy(void *, const void *, __SIZE_TYPE__);
 __SIZE_TYPE__ strlen(const char *);
 
 void kh1_gxm_clear(KH1GxmRec *g) { memset(g, 0, sizeof *g); }
@@ -52,10 +56,12 @@ typedef struct {
     int open;            /* a scene is open: the pass index + 1 */
     u32 pipe;            /* ~0u: nothing set */
     u32 vert;            /* the vertex variant set with it (a native draw's differs, natdraw.h) */
+    u8 exact;            /* and the exact form asked for with it (fragcut) */
     int tex;             /* SET_TEXTURE given */
     s16 tslot, pslot;
     u8 src, wtex;
     u32 tex0_lo, tex0_hi;
+    u32 tile;            /* (regtile) the bound texture's tile form: tile_of() of the command that set it */
     int region;
     s16 sx0, sy0, sx1, sy1;
 } Bound;
@@ -101,14 +107,51 @@ static void begin_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 pass) {
     b->pipe = ~0u;
 }
 
+/* ---- 2026-11-14 (gxmrec.h fragcut): the shader a draw can do with ---- */
+int kh1_gxm_fragcut = 1;
+u32 kh1_gxm_fragcut_draws, kh1_gxm_fragcut_exact;
+/* the command's pipeline, or `out` filled with its cheaper equal; *exact: it must run in the exact form */
+static const KH1PipeKey *frag_cut(const KH1CmdRec *r, const KH1Cmd *k, KH1PipeKey *out, u8 *exact) {
+    const KH1PipeKey *q = &k->d.pipe[0];
+    const KH1ShaderKey *s = &q->shader;
+    *exact = 0;
+    if (!kh1_gxm_fragcut || k->d.n != 1 || k->d.setup || k->nmat || k->xv || k->xi32 || !k->hasv || k->lost || !k->nv || k->nv > 384) return q;
+    if (s->tex != KH1_TEXFMT_RGBA8 || !s->texa || s->setup || s->fetch || s->fog || s->discard || s->lin) return q;
+    if (q->blend || (q->mask & 8) || q->stencil || q->cls != KH1_PA_TRIANGLES) return q; /* its alpha goes nowhere */
+    if ((s->tfx & 3) != KH1_TFX_MODULATE && (s->tfx & 3) != KH1_TFX_DECAL) return q;
+    if ((s->tfx & 3) == KH1_TFX_MODULATE) { /* Ct x 0x80 >> 7 is Ct */
+        const KH1GpuVert *v = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + k->v0 * 32);
+        u32 i;
+        if ((u64)k->v0 * 32 + (u64)k->nv * 32 > r->vring.head) return q;
+        for (i = 0; i < k->nv; i++)
+            if (v[i].rgba[0] != 0x80 || v[i].rgba[1] != 0x80 || v[i].rgba[2] != 0x80) return q;
+    }
+    *out = *q;
+    out->shader.texa = 0;
+    out->shader.tfx = KH1_TFX_DECAL;
+    out->shader.tcc = 1;
+    if (k->d.sampler.linear && kh1_gxm_fragcut != 2) *exact = 1, kh1_gxm_fragcut_exact++;
+    kh1_gxm_fragcut_draws++;
+    return out;
+}
+
+/* 2026-11-15 (sampler.h kh1_sampler_tile, the Vita's regtile): the backend binds a tile texture or the cache's entry
+ * by the sampler of the command that sets the texture, so two draws of one TEX0 whose REGION_REPEAT tiles differ (or
+ * one tiled, one not) are two bindings: the tile bits and masks, 0 with no tile (always, where kh1_sampler_tile is 0) */
+static u32 tile_of(const KH1Sampler *s) {
+    return (u32)(s->u.tile != 0) | (u32)(s->v.tile != 0) << 1 | (s->u.tile ? (u32)s->u.lo << 2 : 0) |
+           (s->v.tile ? (u32)s->v.lo << 17 : 0);
+}
+
 static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     const KH1Cmd *k = &r->cmd[ci];
     const KH1DrawState *d = &k->d;
     const KH1PipeKey *ps[4];
-    KH1PipeKey clear;
+    KH1PipeKey clear, cut;
     KH1GxmCall *c;
     u32 n = 0, i;
-    if (b->open != (int)k->pass + 1) {
+    u8 exact = 0;
+    if (b->open != (int)k->pass + 1) { /* (the keep scene's Bound says its draws' pass is open: bgkeep below) */
         end_scene(g, r, b);
         begin_scene(g, r, b, k->pass);
     }
@@ -119,10 +162,11 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     }
     for (i = 0; i < d->n; i++) ps[n++] = &d->pipe[i];
     if (!n || !k->nv) return;
+    if (n == 1) ps[0] = frag_cut(r, k, &cut, &exact);
     /* the texture: the cache's entry or a target's own (the same for every GPU draw of the command) */
     if (d->pipe[0].shader.tex &&
         (!b->tex || b->tslot != k->tslot || b->pslot != k->pslot || b->src != k->samples || b->wtex != k->wtex || b->tex0_lo != d->tex0_lo ||
-         b->tex0_hi != d->tex0_hi)) {
+         b->tex0_hi != d->tex0_hi || b->tile != tile_of(&d->sampler))) {
         c = emit(g, KH1_GXM_SET_TEXTURE, ci);
         if (c) {
             c->slot = k->samples ? -1 : k->tslot;
@@ -139,6 +183,7 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
         b->wtex = k->wtex;
         b->tex0_lo = d->tex0_lo;
         b->tex0_hi = d->tex0_hi;
+        b->tile = tile_of(&d->sampler);
         g->frame.textures++;
     }
     if (!b->region || b->sx0 != k->k.sx0 || b->sy0 != k->k.sy0 || b->sx1 != k->k.sx1 || b->sy1 != k->k.sy1) {
@@ -167,15 +212,17 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
                                               : k->skin ? KH1_VERT_SKIN : KH1_VERT_NAT : 0);
         /* (2026-11-01: skin; 2026-11-07: skin 2, natvb13's four-bone entries; 0.0.42: 3, natvb12's lit entries;
          * 2026-11-12: 5, natvb13's five-bone ones) */
-        if (pi != b->pipe || vi != b->vert) {
+        if (pi != b->pipe || vi != b->vert || exact != b->exact) {
             c = emit(g, KH1_GXM_SET_PROGRAMS, ci);
             if (c) {
                 c->pipe = pi;
                 c->frag = frag_index(g, &ps[i]->shader);
                 c->vert = vi;
+                c->exact = exact;
             }
             b->pipe = pi;
             b->vert = vi;
+            b->exact = exact;
             g->frame.programs++;
         }
         c = emit(g, KH1_GXM_DRAW, ci);
@@ -192,6 +239,429 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     }
 }
 
+/* ---- 2026-11-14 (gxmrec.h bgkeep): the 3D target's unchanged leading draws kept in a target of their own ---- */
+int kh1_gxm_bgkeep = 1;
+/* bgkeep=3: as 1, with a line a change of plan (the backend's log; none where there is no such function) */
+extern void kh1_vita_log(const char *fmt, ...) __attribute__((weak));
+#define KEEP_SAY(...) do { if (kh1_gxm_bgkeep == 3 && kh1_vita_log) kh1_vita_log(__VA_ARGS__); } while (0)
+
+typedef struct {
+    u32 n;                        /* eligible leading draws */
+    u32 ci[KH1_GXM_KEEP_MAX];     /* their commands */
+    u32 h1[KH1_GXM_KEEP_MAX], h2[KH1_GXM_KEEP_MAX]; /* running hashes */
+    u32 big;                      /* 1 + the last one whose triangles cover at least seven eighths of the target */
+    u32 kpx[KH1_GXM_KEEP_MAX];    /* running sum of the pixels their triangles cover, K pixels */
+    u8 zw[KH1_GXM_KEEP_MAX];      /* after draw i: a constant depth over the whole target */
+    f32 z[KH1_GXM_KEEP_MAX];
+    u32 pass;
+} KeepScan;
+
+static void kh_mix(u32 *h1, u32 *h2, const void *p, u32 n) {
+    const u8 *b = (const u8 *)p;
+    u32 a = *h1, c = *h2, i;
+    for (i = 0; i < n; i++) {
+        a = (a ^ b[i]) * 16777619u;
+        c = (c + b[i]) * 2654435761u;
+        c ^= c >> 15;
+    }
+    *h1 = a;
+    *h2 = c;
+}
+
+/* a GS path draw of sprites (two triangles a rectangle) that covers every pixel of a w x h target: each six vertices an
+ * axis-aligned rectangle, all of them the target's whole height (then their columns must join across its width) or its
+ * whole width (their rows).  A pixel is covered when its centre is in [lo, hi) (the top-left rule) */
+static int keep_covers(const KH1GpuVert *v, u32 nv, f32 w, f32 h) {
+    f32 lo[16], hi[16], t, reach;
+    u32 n = 0, i, j, q, cols = 1, rows = 1;
+    if (!nv || nv % 6 || nv > 96) return 0;
+    for (q = 0; q < nv; q += 6) {
+        f32 x0 = v[q].x, x1 = v[q].x, y0 = v[q].y, y1 = v[q].y;
+        for (i = 1; i < 6; i++) {
+            if (v[q + i].x < x0) x0 = v[q + i].x;
+            if (v[q + i].x > x1) x1 = v[q + i].x;
+            if (v[q + i].y < y0) y0 = v[q + i].y;
+            if (v[q + i].y > y1) y1 = v[q + i].y;
+        }
+        for (i = 0; i < 6; i++) { /* a rectangle's two triangles: every vertex a corner, each triangle three of them */
+            if ((v[q + i].x != x0 && v[q + i].x != x1) || (v[q + i].y != y0 && v[q + i].y != y1)) return 0;
+        }
+        { /* each triangle three different corners, the corner each lacks opposite the other's: the two halves of one diagonal */
+            u32 m0 = 0, m1 = 0, c0 = 4, c1 = 4;
+            for (i = 0; i < 3; i++) m0 |= 1u << ((v[q + i].x == x1) | (v[q + i].y == y1) << 1);
+            for (i = 3; i < 6; i++) m1 |= 1u << ((v[q + i].x == x1) | (v[q + i].y == y1) << 1);
+            for (i = 0; i < 4; i++) {
+                if ((m0 ^ 15) == 1u << i) c0 = i;
+                if ((m1 ^ 15) == 1u << i) c1 = i;
+            }
+            if (c0 > 3 || c1 > 3 || (c0 ^ c1) != 3 || !(x1 > x0) || !(y1 > y0)) return 0;
+        }
+        if (!(y0 <= 0.5f && y1 > h - 0.5f)) cols = 0;
+        if (!(x0 <= 0.5f && x1 > w - 0.5f)) rows = 0;
+        lo[n] = x0; hi[n] = x1;      /* (columns; the rows' ends are taken again below when it is rows) */
+        n++;
+    }
+    if (!cols && !rows) return 0;
+    if (!cols) {
+        for (q = 0, n = 0; q < nv; q += 6, n++) {
+            f32 y0 = v[q].y, y1 = v[q].y;
+            for (i = 1; i < 6; i++) {
+                if (v[q + i].y < y0) y0 = v[q + i].y;
+                if (v[q + i].y > y1) y1 = v[q + i].y;
+            }
+            lo[n] = y0; hi[n] = y1;
+        }
+    }
+    for (i = 1; i < n; i++) /* by their start */
+        for (j = i; j > 0 && lo[j] < lo[j - 1]; j--) {
+            t = lo[j]; lo[j] = lo[j - 1]; lo[j - 1] = t;
+            t = hi[j]; hi[j] = hi[j - 1]; hi[j - 1] = t;
+        }
+    if (lo[0] > 0.5f) return 0;
+    reach = hi[0];
+    for (i = 1; i < n; i++) {
+        if (lo[i] > reach) return 0;
+        if (hi[i] > reach) reach = hi[i];
+    }
+    return reach > (cols ? w : h) - 0.5f;
+}
+
+/* the pass's leading draws that can be kept, from command c0 (its first draw) */
+static void keep_scan(KH1GxmKeep *kp, const KH1CmdRec *r, u32 c0, KeepScan *o) {
+    const KH1CmdPass *p = &r->pass[r->cmd[c0].pass];
+    const u8 *vb = r->vring.base + r->vring.cur * r->vring.slot, *ub = r->uring.base + r->uring.cur * r->uring.slot;
+    u32 i, h1 = 2166136261u, h2 = 0x9E3779B9u, kpx = 0, px = 0;
+    u8 zw = 0;
+    f32 z = 0.0f;
+    o->n = o->big = 0;
+    o->pass = r->cmd[c0].pass;
+    kh_mix(&h1, &h2, &p->w, sizeof p->w);
+    kh_mix(&h1, &h2, &p->h, sizeof p->h);
+    for (i = c0; i < r->ncmd && o->n < KH1_GXM_KEEP_MAX; i++) {
+        const KH1Cmd *k = &r->cmd[i];
+        const KH1PipeKey *q = &k->d.pipe[0];
+        const KH1GpuVert *v;
+        f32 x0, x1, y0, y1, area;
+        u32 j, box;
+        int cover;
+        if (k->kind == KH1_CMD_TEXTURE) continue;                       /* a texture entry filled: not a draw of this frame's */
+        if (k->kind == KH1_CMD_CLUT) { if (k->x.src) break; continue; } /* a palette read back from a target ends the scene */
+        if (k->kind == KH1_CMD_UPLOAD) { if (k->x.src || k->x.dst == p->tgt + 1u) break; continue; }
+        if (k->kind != KH1_CMD_DRAW || k->pass != o->pass) break;
+        if (k->nmat || k->xv || k->xi32 || !k->hasv || k->lost || !k->nv || k->samples || k->d.n != 1 || k->d.setup) break;
+        if ((u64)k->v0 * 32 + (u64)k->nv * 32 > r->vring.head || k->uoff + 64 > r->uring.head) break;
+        if (q->cls != KH1_PA_TRIANGLES || q->ztest != KH1_ZTST_ALWAYS || q->stencil || q->shader.fetch || q->shader.setup) break;
+        if (q->shader.tex) {
+            if (k->tslot < 0 || k->tslot >= 256) break;
+            if (q->shader.tex >= KH1_TEXFMT_P8 && (k->pslot < 0 || k->pslot >= 256 || kp->pal_rb[k->pslot] == kp->frame)) break;
+        }
+        v = (const KH1GpuVert *)(const void *)(vb + k->v0 * 32);
+        cover = k->k.sx0 <= 0 && k->k.sy0 <= 0 && k->k.sx1 >= (s32)p->w && k->k.sy1 >= (s32)p->h &&
+                keep_covers(v, k->nv, (f32)p->w, (f32)p->h);
+        /* the first one defines every pixel and channel of the target */
+        if (!o->n && (!cover || q->blend || q->mask != 0xF || q->shader.discard)) break;
+        if (q->zwrite) { /* depth only as one value over the whole target */
+            if (!cover || q->shader.discard) break;
+            for (j = 1; j < k->nv; j++)
+                if (memcmp(&v[j].z, &v[0].z, sizeof v[0].z)) break;
+            if (j < k->nv) break;
+            zw = 1;
+            z = v[0].z;
+        }
+        kh_mix(&h1, &h2, &k->k, sizeof k->k);
+        kh_mix(&h1, &h2, &k->d, sizeof k->d);
+        kh_mix(&h1, &h2, ub + k->uoff, 64);
+        kh_mix(&h1, &h2, &k->nv, sizeof k->nv);
+        kh_mix(&h1, &h2, &k->sk, sizeof k->sk);
+        kh_mix(&h1, &h2, &k->wtex, 1);
+        x0 = x1 = v[0].x;
+        y0 = y1 = v[0].y;
+        area = 0.0f;
+        for (j = 0; j < k->nv; j++) {
+            kh_mix(&h1, &h2, &v[j], 29); /* (to f: the three bytes after it are padding) */
+            if (v[j].x < x0) x0 = v[j].x;
+            if (v[j].x > x1) x1 = v[j].x;
+            if (v[j].y < y0) y0 = v[j].y;
+            if (v[j].y > y1) y1 = v[j].y;
+            if (j % 3 == 2) { /* the pixels it shades: the triangle's area, by the share of its box inside the scissor */
+                const KH1GpuVert *t = &v[j - 2];
+                f32 ax0 = t[0].x, ax1 = t[0].x, ay0 = t[0].y, ay1 = t[0].y, bw, bh, cw2, ch2,
+                    ar = (t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[1].y - t[0].y) * (t[2].x - t[0].x);
+                u32 e;
+                for (e = 1; e < 3; e++) {
+                    if (t[e].x < ax0) ax0 = t[e].x;
+                    if (t[e].x > ax1) ax1 = t[e].x;
+                    if (t[e].y < ay0) ay0 = t[e].y;
+                    if (t[e].y > ay1) ay1 = t[e].y;
+                }
+                bw = ax1 - ax0;
+                bh = ay1 - ay0;
+                if (ax0 < (f32)k->k.sx0) ax0 = (f32)k->k.sx0;
+                if (ay0 < (f32)k->k.sy0) ay0 = (f32)k->k.sy0;
+                if (ax1 > (f32)k->k.sx1) ax1 = (f32)k->k.sx1;
+                if (ay1 > (f32)k->k.sy1) ay1 = (f32)k->k.sy1;
+                cw2 = ax1 - ax0;
+                ch2 = ay1 - ay0;
+                if (ar < 0) ar = -ar;
+                if (bw > 0 && bh > 0 && cw2 > 0 && ch2 > 0) area += 0.5f * ar * (cw2 / bw) * (ch2 / bh);
+            }
+        }
+        if (q->shader.tex) {
+            kh_mix(&h1, &h2, &k->tslot, sizeof k->tslot);
+            kh_mix(&h1, &h2, &kp->tex_fill[k->tslot], 4);
+            if (q->shader.tex >= KH1_TEXFMT_P8) {
+                kh_mix(&h1, &h2, &k->pslot, sizeof k->pslot);
+                kh_mix(&h1, &h2, &kp->pal_fill[k->pslot], 4);
+            }
+        }
+        if (x0 < (f32)k->k.sx0) x0 = (f32)k->k.sx0;
+        if (y0 < (f32)k->k.sy0) y0 = (f32)k->k.sy0;
+        if (x1 > (f32)k->k.sx1) x1 = (f32)k->k.sx1;
+        if (y1 > (f32)k->k.sy1) y1 = (f32)k->k.sy1;
+        box = x1 > x0 && y1 > y0 ? (u32)((x1 - x0) * (y1 - y0)) : 0;
+        px += area < 4.0e9f ? (u32)area : 0;
+        kpx = px >> 10;
+        if (kh1_gxm_bgkeep == 3 && kp->frame % 64 == 0)
+            KEEP_SAY("kh1-gxm: bgkeep: frame %u draw %u: command %u, %u vertices, %u pixels (box %u), %s%s%s\n", kp->frame, o->n, i, k->nv,
+                     (u32)area, box, q->blend ? "blended" : "opaque", q->shader.tex ? ", textured" : "", cover ? ", covers the target" : "");
+        o->ci[o->n] = i;
+        o->h1[o->n] = h1;
+        o->h2[o->n] = h2;
+        o->kpx[o->n] = kpx;
+        o->zw[o->n] = zw;
+        o->z[o->n] = z;
+        o->n++;
+        if (area >= (f32)(p->w * p->h) * 0.875f) o->big = o->n;
+    }
+}
+
+/* the copy's pipeline: an opaque sprite of the target's own texels (the DECAL state's pipeline with shadergen.h's copy
+ * shader), UV, nearest, every channel written, no test; depth written or not */
+static int keep_pipe(KH1GxmKeep *kp, const KH1CmdPass *p) {
+    KH1DrawRegs rg;
+    KH1DrawState d;
+    const KH1PipeKey *q;
+    memset(&rg, 0, sizeof rg);
+    rg.prim = 6 | 1u << 4 | 1u << 8;                     /* a sprite, TME, FST */
+    rg.frame_lo = p->fbp | (u32)p->fbw << 16;            /* CT32, FBMSK 0 */
+    rg.zbuf_hi = kp->zw ? 0 : 1;                         /* ZMSK */
+    rg.test_lo = 1u << 16 | 1u << 17;                    /* ZTE, ZTST ALWAYS; no alpha test, no DATE */
+    rg.tex0_lo = 10u << 26;                              /* CT32, TW 10 */
+    rg.tex0_hi = 9u >> 2 | 1u << 2 | 1u << 3;            /* TH 9, TCC 1, TFX DECAL */
+    rg.tex0_lo |= (9u & 3) << 30;
+    rg.clamp_lo = 1 | 1 << 2;                            /* CLAMP on both axes */
+    kh1_drawstate_of(&rg, &d);
+    q = &d.pipe[0];
+    kp->pipe_ok = d.n == 1 && !d.setup && q->cls == KH1_PA_TRIANGLES && !q->blend && q->mask == 0xF && q->ztest == KH1_ZTST_ALWAYS &&
+                  !q->stencil && q->shader.tex == KH1_TEXFMT_RGBA8 && !q->shader.texa && q->shader.tfx == KH1_TFX_DECAL &&
+                  q->shader.tcc && q->shader.fst && !q->shader.fog && !q->shader.fetch && !q->shader.discard && !q->shader.su &&
+                  !q->shader.sv && !q->shader.setup;
+    kp->pipe = *q;
+    kp->pipe.shader.tfx = KH1_TFX_COPY; /* the texel as it is: the target's alpha is not a texture's (shadergen.h) */
+    kp->pipe.shader.tcc = 1;
+    if (p->depth == KH1_DS_NONE) kp->pipe.zwrite = 0;
+    if (kp->pipe_ok && kp->zw && p->depth != KH1_DS_NONE && !kp->pipe.zwrite) kp->pipe_ok = 0;
+    return kp->pipe_ok;
+}
+
+/* the kept background copied into the open scene of pass p: one draw in place of the kept ones */
+static void keep_copy(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, const KeepScan *ks) {
+    KH1GxmKeep *kp = &g->keep;
+    const KH1CmdPass *p = &r->pass[ks->pass];
+    KH1GxmCall *c;
+    KH1VertKey vk;
+    u32 pi, vi;
+    if (b->open != (int)ks->pass + 1) {
+        end_scene(g, r, b);
+        begin_scene(g, r, b, ks->pass);
+    }
+    if ((c = emit(g, KH1_GXM_SET_TEXTURE, ~0u)) != 0) {
+        c->src = KH1_GXM_KEEP_TGT + 1;
+        c->wtex = 2;
+    }
+    b->tex = 0; /* the next textured draw binds its own */
+    g->frame.textures++;
+    if ((c = emit(g, KH1_GXM_SET_REGION, ~0u)) != 0) {
+        c->sx1 = (s16)p->w;
+        c->sy1 = (s16)p->h;
+    }
+    b->region = 1;
+    b->sx0 = b->sy0 = 0;
+    b->sx1 = (s16)p->w;
+    b->sy1 = (s16)p->h;
+    g->frame.regions++;
+    if ((c = emit(g, KH1_GXM_SET_UNIFORMS, ~0u)) != 0) c->uoff = r->cmd[ks->ci[0]].uoff; /* (the shader reads none of them) */
+    g->frame.uniforms++;
+    pi = pipe_index(g, &kp->pipe);
+    kh1_vertkey_of(&kp->pipe, &vk);
+    vi = kh1_vertkey_index(&vk);
+    if ((c = emit(g, KH1_GXM_SET_PROGRAMS, ~0u)) != 0) {
+        c->pipe = pi;
+        c->frag = frag_index(g, &kp->pipe.shader);
+        c->vert = vi;
+    }
+    b->pipe = pi;
+    b->vert = vi;
+    b->exact = 0;
+    g->frame.programs++;
+    if ((c = emit(g, KH1_GXM_DRAW, ~0u)) != 0) {
+        c->cls = KH1_PA_TRIANGLES;
+        c->v0 = kp->v0;
+        c->nv = 6;
+        c->keep = 1;
+    }
+    g->frame.draws++;
+}
+
+/* the keep scene: the kept draws once more, into their own target (after the frame's last scene: every texture entry
+ * and palette they bind is as their draws found it, cmdbuf.h: neither cache refills an entry a draw of the frame uses) */
+static void keep_scene(KH1GxmRec *g, const KH1CmdRec *r, const KeepScan *ks, u32 n) {
+    const KH1CmdPass *p = &r->pass[ks->pass];
+    KH1GxmCall *c;
+    Bound b;
+    u32 i;
+    if ((c = emit(g, KH1_GXM_BEGIN_SCENE, ks->ci[0])) != 0) {
+        c->tgt = KH1_GXM_KEEP_TGT;
+        c->rt = p->rt;
+        c->psm = p->psm;
+        c->depth = KH1_DS_NONE;
+        c->fbp = p->fbp;
+        c->fbw = p->fbw;
+        c->w = (u16)p->w;
+        c->h = (u16)p->h;
+        c->load = KH1_LOAD_DONT_CARE;
+        c->dload = KH1_LOAD_DONT_CARE;
+        c->cleared = 1;
+        c->uoff = p->uoff;
+        c->keep = 1;
+    }
+    g->frame.scenes++;
+    memset(&b, 0, sizeof b);
+    b.open = (int)ks->pass + 1; /* draw() then opens no scene of its own */
+    b.pipe = ~0u;
+    for (i = 0; i < n; i++) draw(g, r, &b, ks->ci[i]);
+    if ((c = emit(g, KH1_GXM_END_SCENE, ks->ci[n - 1] + 1)) != 0) {
+        c->tgt = KH1_GXM_KEEP_TGT;
+        c->rt = p->rt;
+        c->depth = KH1_DS_NONE;
+        c->store = KH1_STORE_STORE;
+        c->dstore = KH1_STORE_DISCARD;
+        c->keep = 1;
+        g->frame.stores++;
+    }
+}
+
+/* the frame's plan: *use the kept draws to leave out (their commands in ks), *build the draws to keep at the frame's end */
+static void keep_plan(KH1GxmRec *g, const KH1CmdRec *r, KeepScan *ks, u32 *use, u32 *build) {
+    KH1GxmKeep *kp = &g->keep;
+    const KH1CmdPass *p;
+    u32 i, c0 = ~0u, common, want;
+    *use = *build = 0;
+    ks->n = 0;
+    kp->frame++;
+    for (i = 0; i < r->ncmd; i++) { /* what this frame fills (an entry a draw uses is not filled after it) */
+        const KH1Cmd *k = &r->cmd[i];
+        if (k->kind == KH1_CMD_TEXTURE && k->x.slot >= 0 && k->x.slot < 256) kp->tex_fill[k->x.slot] = kp->frame;
+        else if (k->kind == KH1_CMD_CLUT && k->x.slot >= 0 && k->x.slot < 256) {
+            if (k->x.src) kp->pal_rb[k->x.slot] = kp->pal_fill[k->x.slot] = kp->frame;
+            else if (k->x.fill) kp->pal_fill[k->x.slot] = kp->frame;
+        } else if (k->kind == KH1_CMD_DRAW && c0 == ~0u && k->pass < r->npass && r->pass[k->pass].rt == KH1_RT_MAIN) c0 = i;
+    }
+    if (kp->building) { /* the frame before ended with the keep scene: the backend says whether it drew it */
+        kp->building = 0;
+        kp->valid = kp->made;
+        if (kp->valid) {
+            kp->built++;
+            kp->age = 0;
+            kp->zw = kp->bzw;
+            kp->z = kp->bz;
+        } else
+            kp->wait = 600; /* (no target for it: not every frame) */
+    }
+    /* A list that does not begin the 3D target afresh (no draw into it: a repeated or empty frame; or its first scene
+     * loads what is there: the rest of a frame a store split) says nothing about the background: the kept one and the
+     * frame before's run stay as they are, and are compared again with the next list that does */
+    if (c0 == ~0u || r->ntgt > KH1_GXM_KEEP_TGT || r->dropped) return;
+    p = &r->pass[r->cmd[c0].pass];
+    if (p->load != KH1_LOAD_DONT_CARE || !p->w || !p->h || p->w > 2048 || p->h > 2048 ||
+        (u64)r->vring.head + 32 + sizeof kp->v > KH1_RING_VERTEX_BYTES)
+        return;
+    keep_scan(kp, r, c0, ks);
+    /* the kept background still holds this frame's leading draws: one copy for them */
+    if (kp->valid && ks->n >= kp->n && ks->h1[kp->n - 1] == kp->h1 && ks->h2[kp->n - 1] == kp->h2) {
+        p = &r->pass[ks->pass];
+        if (kp->w == p->w && kp->h == p->h && keep_pipe(kp, p)) {
+            static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
+            f32 m = 8.0f;
+            for (i = 0; i < 6; i++) { /* past the target's edges all round; s and t over the whole target (wtex 2) */
+                KH1GpuVert *v = &kp->v[i];
+                memset(v, 0, sizeof *v);
+                v->x = cx[i] ? (f32)p->w + m : -m;
+                v->y = cy[i] ? (f32)p->h + m : -m;
+                v->z = kp->z;
+                v->s = v->x / (f32)p->w;
+                v->t = v->y / (f32)p->h;
+                v->q = 1.0f;
+                v->rgba[0] = v->rgba[1] = v->rgba[2] = v->rgba[3] = 0x80;
+            }
+            kp->v0 = (u32)((r->vring.head + 31) / 32);
+            *use = kp->n;
+            if (!kp->age) KEEP_SAY("kh1-gxm: bgkeep: frame %u: the kept background (%u draws, ~%u K pixels) copied from here on\n", kp->frame, kp->n, ks->kpx[kp->n - 1]);
+            kp->used++;
+            kp->age++;
+            kp->draws_cut += kp->n - 1;
+            kp->kpx_cut += ks->kpx[kp->n - 1] - ((p->w * p->h) >> 10);
+            if (kp->age == 30) kp->backoff = 0; /* it lasted */
+        }
+    }
+    if (!*use && kp->valid) { /* it did not last: wait longer before the next */
+        kp->valid = 0;
+        kp->dropped++;
+        KEEP_SAY("kh1-gxm: bgkeep: frame %u: dropped after %u frames (%u leading draws now, kept %u)\n", kp->frame, kp->age, ks->n, kp->n);
+        if (kp->age < 30) {
+            kp->backoff = kp->backoff ? (kp->backoff < 64 ? kp->backoff * 2 : 128) : 4;
+            kp->wait = kp->backoff;
+        }
+    }
+    /* what this frame shares with the one before, to its last big draw */
+    common = 0;
+    while (common < ks->n && common < kp->pn && ks->h1[common] == kp->p1[common] && ks->h2[common] == kp->p2[common]) common++;
+    want = common < ks->big ? common : ks->big;
+    if (want < 2 || ks->kpx[want - 1] < KH1_GXM_KEEP_SCREENS * ((r->pass[ks->pass].w * r->pass[ks->pass].h) >> 10)) want = 0;
+    if (want && want == kp->want) kp->stable++;
+    else kp->stable = 0;
+    kp->want = want;
+    kp->pn = ks->n;
+    for (i = 0; i < ks->n; i++) {
+        kp->p1[i] = ks->h1[i];
+        kp->p2[i] = ks->h2[i];
+    }
+    if (kp->wait) kp->wait--;
+    /* the same for four frames, and nothing kept or fewer draws kept than have settled: keep them at this frame's end
+     * (the copy in use, if any, is this frame's all the same: its pipeline and depth are put back) */
+    if (want && kp->stable >= 2 && !kp->wait && (!*use || want > kp->n)) {
+        KH1PipeKey pipe0 = kp->pipe;
+        u8 zw0 = kp->zw, ok0 = kp->pipe_ok;
+        f32 z0 = kp->z;
+        int ok;
+        kp->zw = ks->zw[want - 1];
+        kp->z = ks->z[want - 1];
+        ok = keep_pipe(kp, &r->pass[ks->pass]);
+        kp->bzw = kp->zw;
+        kp->bz = kp->z;
+        kp->pipe = pipe0;
+        kp->zw = zw0;
+        kp->z = z0;
+        kp->pipe_ok = ok0;
+        if (ok) {
+            *build = want;
+            KEEP_SAY("kh1-gxm: bgkeep: frame %u: keeping %u of %u leading draws (~%u K pixels, depth %s%s)\n", kp->frame, want, ks->n,
+                     ks->kpx[want - 1], kp->bzw ? "written" : "left", *use ? "; the shorter run copied meanwhile" : "");
+        } else
+            kp->wait = 600;
+    }
+}
+
 /* the next draw after command i is in pass p (the recorder did not end the pass at i) */
 static int same_pass_next(const KH1CmdRec *r, u32 i, u32 p) {
     for (i++; i < r->ncmd; i++)
@@ -201,16 +671,25 @@ static int same_pass_next(const KH1CmdRec *r, u32 i, u32 p) {
 
 void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
     Bound b;
-    u32 i;
+    u32 i, kuse = 0, kbuild = 0, kat = 0;
+    KeepScan ks;
     KH1GxmCall *c;
+    ks.n = ks.pass = 0;
     g->n = g->npipe = g->nfrag = 0;
     memset(&g->frame, 0, sizeof g->frame);
     memset(&b, 0, sizeof b);
+    if (g->keep.on && kh1_gxm_bgkeep) keep_plan(g, r, &ks, &kuse, &kbuild);
+    else if (g->keep.valid || g->keep.building) g->keep.valid = g->keep.building = 0, g->keep.pn = 0;
     for (i = 0; i < r->ncmd; i++) {
         const KH1Cmd *k = &r->cmd[i];
         const KH1CmdXfer *x = &k->x;
         switch (k->kind) {
         case KH1_CMD_DRAW:
+            if (kat < kuse && ks.ci[kat] == i) { /* a kept draw: the first is the copy, the rest are in it */
+                if (!kat) keep_copy(g, r, &b, &ks);
+                kat++;
+                break;
+            }
             draw(g, r, &b, i);
             break;
         case KH1_CMD_TEXTURE:
@@ -263,6 +742,21 @@ void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
         }
     }
     end_scene(g, r, &b);
+    if (kbuild) { /* (kept as the frame's last scene; the next frame's plan asks the backend's `made`) */
+        KH1GxmKeep *kp = &g->keep;
+        u32 n0 = g->n;
+        keep_scene(g, r, &ks, kbuild);
+        if (g->frame.lost) g->n = n0; /* no room for it whole: not this frame */
+        else {
+            kp->n = kbuild;
+            kp->h1 = ks.h1[kbuild - 1];
+            kp->h2 = ks.h2[kbuild - 1];
+            kp->w = r->pass[ks.pass].w;
+            kp->h = r->pass[ks.pass].h;
+            kp->made = 0;
+            kp->building = 1;
+        }
+    }
     g->frame.frames = 1;
     g->total.frames++;
     g->total.calls += g->frame.calls;
@@ -290,7 +784,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
     static const char *ds[] = { "", " depth main", " depth shadow" };
     static const char *st[] = { "DISCARD", "STORE", "OPEN" };
     static const char *cls[] = { "none", "points", "lines", "tri" };
-    static char b[160];
+    static char b[224];
     char *p = b;
     p += sprintf(p, "%s", c->op < KH1_GXM_OPS ? op[c->op] : "?");
     switch (c->op) {
@@ -298,6 +792,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
         sprintf(p, " %s (%04x)%s %u x %u load %s%s", c->rt < KH1_RT_COUNT ? rt[c->rt] : "?", (u32)c->fbp * 32,
                 c->depth < 3 ? ds[c->depth] : "", c->w, c->h, c->load ? "LOAD" : "DONT_CARE", c->cleared ? " (cleared)" : "");
         if (c->depth != KH1_DS_NONE) sprintf(b + strlen(b), " depth %s", c->dload ? "LOAD" : "DONT_CARE");
+        if (c->keep) sprintf(b + strlen(b), " [the kept background, target %u]", c->tgt);
         break;
     case KH1_GXM_END_SCENE:
         sprintf(p, " %s store %s", c->rt < KH1_RT_COUNT ? rt[c->rt] : "?", c->store < 3 ? st[c->store] : "?");
@@ -314,10 +809,10 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
         if (c->op == KH1_GXM_BLIT && c->src) sprintf(b + strlen(b), " from target %u", c->src - 1u);
         break;
     case KH1_GXM_SET_PROGRAMS:
-        sprintf(p, " pipe %u frag %u vert %u", c->pipe, c->frag, c->vert);
+        sprintf(p, " pipe %u frag %u vert %u%s", c->pipe, c->frag, c->vert, c->exact ? " (exact form)" : "");
         break;
     case KH1_GXM_SET_TEXTURE:
-        if (c->src) sprintf(p, " target %u", c->src - 1u);
+        if (c->src) sprintf(p, " target %u%s", c->src - 1u, c->wtex == 2 ? " (the kept background, whole)" : "");
         else sprintf(p, " entry %d (%04x)", c->slot, c->tex0_lo & 0x3FFF);
         if (c->pslot >= 0) sprintf(b + strlen(b), " palette %d", c->pslot);
         break;
@@ -331,6 +826,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
         sprintf(p, " %s %u from %u%s", cls[c->cls & 3], c->nv, c->v0, c->stencil == 3 ? " (stencil clear)" : c->stencil == 2 ? " (stencil set-up)" :
                 c->stencil ? " (stencil test)" : "");
         if (c->nmat) sprintf(b + strlen(b), " native %u matrices at %u cull %u", c->nmat, c->moff, c->cull);
+        if (c->keep) sprintf(b + strlen(b), " (the kept background's copy)");
         break;
     }
     return b;

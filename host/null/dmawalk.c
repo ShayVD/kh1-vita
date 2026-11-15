@@ -551,6 +551,282 @@ static void gs_block_ref(GifStream *g, const u32 *q, u32 n, int ok) {
     kh1_gsq_put(w_block_ref, a, 5, 0, 0);
 }
 
+/* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"; config.txt objtex=, host
+ * KH1_HOST_OBJTEX; 1 the default).  Renderer B's step 2 (mdlgs.nostrict.c func_0015ff78 / func_0015f488 /
+ * func_0015f8c8) sends one GIF chain a draw from D_00573E40: a CALL into D_00573AC0's packets, each six qwords (an A+D
+ * tag, BITBLTBUF, TRXPOS, TRXREG, TRXDIR, an IMAGE tag) and a REF to the IMAGE data in the model's file as loaded:
+ * the part's CLUT (texture record +0xC: 256 CT32 words, 16 x 16 to block 0x3700), its picture (record +0x8: W x H
+ * bytes, PSMT8 to block 0x3600) and up to four of the draw's patches (the TEXA frames: a rectangle of the picture
+ * at TRXPOS); then a RET and the END tag's ten qwords of draw state, whose TEX0_1 (TBP 0x3600, CBP 0x3700, CLD 1)
+ * loads that CLUT.  So the texture a draw reads is a function of those pointers.  A chain of exactly that shape is put
+ * as one op (w_objtex) and its texture left in the file: the worker writes the draw state's registers, holds the
+ * uploads and the CLUT load back, and the recorder binds the texture and palette it keeps for those pointers (pipes.c
+ * ot_bind).  The uploads waiting (ot_q, the newest last; one covered by a later one's rectangle is dropped: the CLUT's
+ * always, a picture's by one as large) are done in their order, as the game sent them, before anything else can read
+ * or write GS memory, the transfer registers or the CLUT buffer: before any GS queue op but those that only draw
+ * (ot_guard: the native payloads, renderer B's chains, the PATH1 marks, an XGKICK of vertices only), and before a draw
+ * with another texture (pipes.c prim_state).  A texture whose slot's pages a draw has
+ * marked (a target there: the shadow's blur, the pause's capture), or sent while FRAME / ZBUF lie at the slot, is
+ * uploaded at once, as before.  Any other chain from there goes the old way.
+ * 0: the old path for every chain.  2: check mode, every chain uploaded at once and the recorder compares the texels
+ * and the palette it builds from the file with GS memory's for each bind (pipes.c ot_check) */
+int kh1_dma_objtex = 1;
+u32 kh1_dma_ot_n, kh1_dma_ot_kept, kh1_dma_ot_now[3]; /* chains taken; left in the file; uploaded at once (0 the slot's
+                                                         * pages drawn, 1 FRAME / ZBUF there, 2 the check mode) */
+u32 kh1_dma_ot_drop_img, kh1_dma_ot_late_img; /* the uploads (CLUT, picture, patch) never done; done later */
+u32 kh1_dma_ot_sync_n[3]; /* the waits ended by: 0 a GS op, 1 a draw with another texture, 2 the list full */
+u32 kh1_dma_ot_shape; /* chains from D_00573E40 of another shape (the old path) */
+static u32 ot_tadr;
+void kh1_dma_ot_chain(u32 tadr) { ot_tadr = tadr; }
+#define OT_Q 8
+static KH1ObjTex ot_q[OT_Q];
+static u32 ot_qn;
+static int ot_why;
+static void ot_upload(const KH1ObjTex *e) {
+    static GifStream og;
+    u32 i;
+    memset(&og, 0, sizeof og);
+    cs = snd_slot(e->sender);
+    for (i = 0; i < e->nimg; i++) {
+        kh1_dma_blk_n += 2;
+        kh1_dma_blk_qw += 6 + e->img[i].qwc;
+        cs->blocks += 2;
+        cs->qw += 6 + e->img[i].qwc;
+        gif_block(&og, e->img[i].hdr, 6);
+        blk_by_ref = e->img[i].qwc >= GIFREF_MIN;
+        gif_block(&og, e->img[i].src, e->img[i].qwc);
+        blk_by_ref = 0;
+    }
+    cs = &snd_none;
+}
+static void ot_state(const KH1ObjTex *e) {
+    static GifStream og;
+    memset(&og, 0, sizeof og);
+    cs = snd_slot(e->sender);
+    kh1_dma_blk_n++;
+    kh1_dma_blk_qw += 10;
+    cs->blocks++;
+    cs->qw += 10;
+    gif_block(&og, e->state, 10);
+    cs = &snd_none;
+}
+/* the waiting uploads done, the oldest first, then the newest's CLUT load (TEX0_1 written again) */
+static void ot_sync(void) {
+    u32 i, n = ot_qn;
+    if (!n) return;
+    kh1_dma_ot_sync_n[ot_why]++;
+    ot_why = 1; /* (a call from the recorder: a draw with another texture) */
+    ot_qn = 0;
+    kh1_gsmem_ot = 0;
+    kh1_gsq_guard = 0;
+    for (i = 0; i < n; i++) {
+        ot_upload(&ot_q[i]);
+        kh1_dma_ot_late_img += ot_q[i].nimg;
+    }
+    kh1_gs_write(0x06, ot_q[n - 1].tex0_lo, ot_q[n - 1].tex0_hi);
+}
+static void w_send(const u32 *a, const u32 *d, u32 n);
+static void w_path1(const u32 *a, const u32 *d, u32 n);
+static void w_path1n(const u32 *a, const u32 *d, u32 n);
+static void w_native_dir(const u32 *a, const u32 *d, u32 n);
+static void w_p13(const u32 *a, const u32 *d, u32 n);
+static void w_bdraw(const u32 *a, const u32 *d, u32 n);
+static void w_objtex(const u32 *a, const u32 *d, u32 n);
+/* gsqueue.h's kh1_gsq_guard_fn: the ops that only draw (the recorder's prim_state looks at each draw's texture) or
+ * touch nothing of GS memory go on; before any other the waiting uploads are done */
+static struct { KH1GsqFn fn; u32 n; } ot_end[8]; /* the ops that ended a wait, for the log (kh1_dma_ot_ends) */
+int kh1_dma_ot_ends(u32 *fn, u32 *n, int max) {
+    int i, k = 0;
+    for (i = 0; i < 8 && ot_end[i].fn; i++) {
+        if (k < max) fn[k] = (u32)(unsigned long)ot_end[i].fn, n[k++] = ot_end[i].n;
+        ot_end[i].fn = 0;
+        ot_end[i].n = 0;
+    }
+    return k;
+}
+static void w_native(const u32 *a, const u32 *d, u32 n);
+static void w_native_ref(const u32 *a, const u32 *d, u32 n);
+static void w_xshift(const u32 *a, const u32 *d, u32 n);
+static void w_xstretch(const u32 *a, const u32 *d, u32 n);
+static void w_kick(const u32 *a, const u32 *d, u32 n);
+/* an XGKICK's n qwords are packets of vertices only: PACKED or REGLIST, their registers RGBAQ, ST, UV, XYZF2, XYZ2, FOG, XYZF3,
+ * XYZ3 or NOP (a PRE's PRIM is the draw's own), so the kick draws and writes no other register */
+static int ot_kick_draws(const u32 *d, u32 n) {
+    u32 i = 0, k;
+    while (i < n) {
+        const u32 *q = d + i * 4;
+        u32 nloop = q[0] & 0x7FFF, flg = q[1] >> 26 & 3, nreg = q[1] >> 28 & 15;
+        if (!nreg) nreg = 16;
+        if (flg > 1) return 0;
+        for (k = 0; k < nreg; k++)
+            if (!(0xB43Eu >> (q[2 + k / 8] >> (k % 8 * 4) & 15) & 1)) return 0;
+        i += 1 + (flg ? (nloop * nreg + 1) / 2 : nloop * nreg);
+    }
+    return i == n;
+}
+static void ot_guard(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw) {
+    u32 i;
+    (void)args;
+    if (fn == w_bdraw || fn == w_objtex || fn == w_send || fn == w_path1 || fn == w_native_dir || fn == w_p13 ||
+        fn == w_path1n || fn == w_native_ref || fn == w_native || fn == w_xshift || fn == w_xstretch ||
+        (fn == w_kick && ot_kick_draws(data, nqw)))
+        return;
+    for (i = 0; i < 7 && ot_end[i].fn && ot_end[i].fn != fn; i++)
+        ;
+    ot_end[i].fn = fn; /* (the eighth: whatever else) */
+    ot_end[i].n++;
+    ot_why = 0;
+    ot_sync();
+}
+/* whether rectangle (x, y, w, h) of the slot's picture has a page a draw marked */
+static int ot_drawn(u32 w, u32 h) {
+    u32 x, y;
+    for (y = 0; y < h; y += 64)
+        for (x = 0; x < w; x += 128)
+            if (kh1_gsmem_drawn(KH1_PSMT8, 0x3600, 4, x, y)) return 1;
+    return kh1_gsmem_drawn(KH1_PSMCT32, 0x3700, 1, 0, 0) || kh1_gsmem_drawn(KH1_PSMCT32, 0x3700, 1, 15, 15);
+}
+/* a[0] the sender (a[1]: never joined); d: the state's ten qwords, then a qword {images, 0, 0, 0}, then for each image its six header
+ * qwords and a qword {where, qwords, x | y << 16, w | h << 16} */
+static void w_objtex(const u32 *a, const u32 *d, u32 n) {
+    static KH1ObjTex chk;
+    KH1ObjTex *e;
+    const KH1GsState *gs = kh1_gs_state();
+    u32 i, j, now = ~0u;
+    (void)n;
+    kh1_dma_ot_n++;
+    if (ot_qn == OT_Q) {
+        ot_why = 2;
+        ot_sync();
+    }
+    e = &ot_q[ot_qn];
+    e->sender = a[0];
+    e->nimg = d[40];
+    memcpy(e->state, d, 160);
+    e->tex0_lo = d[8];
+    e->tex0_hi = d[9];
+    for (i = 0; i < e->nimg; i++) {
+        const u32 *q = d + 44 + i * 28;
+        memcpy(e->img[i].hdr, q, 96);
+        e->img[i].src = (const u32 *)(unsigned long)q[24];
+        e->img[i].qwc = q[25];
+        e->img[i].x = (u16)q[26];
+        e->img[i].y = (u16)(q[26] >> 16);
+        e->img[i].w = (u16)q[27];
+        e->img[i].h = (u16)(q[27] >> 16);
+    }
+    /* FRAME_1 / ZBUF_1 as this state sets them and context 2's as they are: none starting at the slot or just under
+     * it (blocks 0x3000-0x37FF; the picture and the CLUT lie in 0x3600-0x371F) */
+#define OT_AT(r) (((r) & 0x1FF) >= 0x180 && ((r) & 0x1FF) < 0x1C0)
+    if (kh1_dma_objtex == 2) now = 2;
+    else if (OT_AT(d[32]) || OT_AT(d[24]) || OT_AT(gs->ctx[1].frame.lo) || OT_AT(gs->ctx[1].zbuf.lo)) now = 1;
+    else if (ot_drawn(e->img[1].w, e->img[1].h)) now = 0;
+    if (now != ~0u) { /* at once, the game's way */
+        ot_why = 0;
+        ot_sync();
+        kh1_dma_ot_now[now]++;
+        ot_upload(e);
+        if (now == 2) {
+            chk = *e;
+            kh1_gsmem_ot_chk = &chk;
+        }
+        ot_state(e);
+        if (now == 2 && kh1_gsmem_ot_new) kh1_gsmem_ot_new();
+        return;
+    }
+    /* the uploads this one covers are never done: every CLUT's, and a picture's (with its patches) no larger */
+    for (i = j = 0; i < ot_qn; i++) {
+        if (ot_q[i].img[1].w <= e->img[1].w && ot_q[i].img[1].h <= e->img[1].h) {
+            kh1_dma_ot_drop_img += ot_q[i].nimg;
+            continue;
+        }
+        if (i != j) ot_q[j] = ot_q[i];
+        j++;
+    }
+    if (j != ot_qn) {
+        ot_q[j] = *e;
+        e = &ot_q[j];
+    }
+    ot_qn = j + 1;
+    kh1_dma_ot_kept++;
+    kh1_gsmem_tex0_hold = 1;
+    ot_state(e);
+    kh1_gsmem_tex0_hold = 0;
+    kh1_gsmem_ot = e;
+    kh1_gsmem_ot_sync = ot_sync;
+    kh1_gsq_guard_fn = ot_guard;
+    kh1_gsq_guard = 1;
+    ot_why = 1;
+    if (kh1_gsmem_ot_new) kh1_gsmem_ot_new();
+}
+/* the walk's side: tags (their addresses and ids) are a send from D_00573E40 on the GIF channel.  1 when the chain
+ * has the shape above and went as one op */
+static int ot_try(u32 (*tags)[2], u32 ntags, KH1DmaWhere where) {
+    static u32 w[(11 + KH1_OT_IMG * 7) * 4];
+    const u32 *t, *q, *st;
+    u32 nimg, i, a[2], tw, th, *o;
+    if (ntags < 7 || !(ntags & 1) || (nimg = (ntags - 3) / 2) > KH1_OT_IMG) return 0;
+    t = (const u32 *)(unsigned long)tags[0][0];
+    if (tags[0][1] != 5 || (t[0] & 0xFFFF)) return 0; /* CALL, no data */
+    t = (const u32 *)(unsigned long)tags[ntags - 2][0];
+    if (tags[ntags - 2][1] != 6 || (t[0] & 0xFFFF)) return 0; /* RET, no data */
+    t = (const u32 *)(unsigned long)tags[ntags - 1][0];
+    if (tags[ntags - 1][1] != 7 || (t[0] & 0xFFFF) != 10) return 0; /* END, the state */
+    st = t + 4;
+    /* NLOOP 9, EOP, PACKED, one register (A+D); the nine registers in func_0015f128's order */
+    if ((st[0] & 0xFFFF) != 0x8009 || st[1] >> 26 != 4 || (st[2] & 15) != 0xE) return 0;
+    {
+        static const u8 reg[9] = { 0x3F, 0x06, 0x14, 0x47, 0x42, 0x4E, 0x3D, 0x4C, 0x08 };
+        for (i = 0; i < 9; i++)
+            if ((st[6 + i * 4] & 0xFF) != reg[i]) return 0;
+    }
+    /* TEX0_1: TBP 0x3600, TBW 4, PSMT8; CBP 0x3700, CT32, CSM 1, CSA 0, CLD 1 */
+    if ((st[8] & 0x03FFFFFF) != 0x01313600 || (st[9] & 0xFFFFFFE0u) != 0x2006E000) return 0;
+    tw = st[8] >> 26 & 15;
+    th = (st[8] >> 30 | st[9] << 2) & 15;
+    if (tw < 4 || th < 4 || tw > 10 || th > 10) return 0;
+    o = w;
+    memcpy(o, st, 160);
+    o += 40;
+    o[0] = nimg;
+    o[1] = o[2] = o[3] = 0;
+    o += 4;
+    for (i = 0; i < nimg; i++) {
+        const u32 *r = (const u32 *)(unsigned long)tags[2 + i * 2][0];
+        u32 qwc = r[0] & 0xFFFF, x, y, iw, ih;
+        const char *wh;
+        t = (const u32 *)(unsigned long)tags[1 + i * 2][0];
+        if (tags[1 + i * 2][1] != 1 || (t[0] & 0xFFFF) != 6 || tags[2 + i * 2][1] != 3 || !qwc) return 0; /* CNT 6, REF */
+        q = t + 4;
+        /* NLOOP 4, PACKED, one register (A+D): BITBLTBUF, TRXPOS, TRXREG, TRXDIR 0; then IMAGE of the REF's qwords */
+        if ((q[0] & 0x7FFF) != 4 || q[1] >> 26 != 4 || (q[2] & 15) != 0xE || (q[6] & 0xFF) != 0x50 ||
+            (q[10] & 0xFF) != 0x51 || (q[14] & 0xFF) != 0x52 || (q[18] & 0xFF) != 0x53 || (q[16] & 3) ||
+            (q[21] >> 26 & 3) != 2 || (q[20] & 0x7FFF) != qwc)
+            return 0;
+        if (q[5] != (i ? 0x13043600u : 0x00013700u) || q[8]) return 0; /* to 0x3600 T8 BW 4, or 0x3700 CT32 BW 1 */
+        x = q[9] & 0x7FF;
+        y = q[9] >> 16 & 0x7FF;
+        iw = q[12] & 0xFFF;
+        ih = q[13] & 0xFFF;
+        if (q[9] >> 27 & 3) return 0;
+        if (i == 0 && (x || y || iw != 16 || ih != 16 || qwc != 64)) return 0;
+        if (i == 1 && (x || y || iw != 1u << tw || ih != 1u << th)) return 0;
+        if (i && (!iw || !ih || x + iw > 1u << tw || y + ih > 1u << th || (iw * ih & 15) || qwc != iw * ih / 16)) return 0;
+        wh = where(r[1], qwc * 16);
+        if (!wh || wh[0] != 'i' || (r[1] & 3)) return 0; /* (gifref's rule: the game image's own data) */
+        memcpy(o, q, 96);
+        o[24] = r[1];
+        o[25] = qwc;
+        o[26] = x | y << 16;
+        o[27] = iw | ih << 16;
+        o += 28;
+    }
+    a[0] = kh1_dma_sender;
+    a[1] = block_seq++; /* (never joined) */
+    kh1_gsq_put(w_objtex, a, 2, w, (u32)(o - w) / 4);
+    return 1;
+}
+
 /* after a send's data: when the line or a hook reads the model the walk waits for the worker and takes its
  * stream 0's registers as g's; else the ops are handed on and the walk goes on */
 static void gs_send_done(GifStream *g) {
@@ -1388,6 +1664,33 @@ void kh1_dma_ppp_submit(const u32 *records,u32 nqw) {
     kh1_gsq_put(w_ppp,0,0,records,nqw);
     kh1_gsq_flush();
 }
+/* 2026-11-14 (ppp.c pppref): the same records by where they are (a[0] where, a[1] qwords, a[2] check mode's hash,
+ * a[3] whether it was taken); the worker's work is w_ppp's on those words */
+u32 kh1_ppp_ref_checked,kh1_ppp_ref_bad;
+static void w_ppp_ref(const u32 *a,const u32 *d,u32 n) {
+    const u32 *q=(const u32 *)(unsigned long)a[0];
+    (void)d;(void)n;
+    if(a[3]) {
+        u32 h=2166136261u,i;
+        for(i=0;i<a[1]*4;i++)h=(h^q[i])*16777619u;
+        kh1_ppp_ref_checked++;
+        if(h!=a[2])kh1_ppp_ref_bad++;
+    }
+    w_ppp(0,q,a[1]);
+}
+void kh1_dma_ppp_submit_ref(const u32 *records,u32 nqw,int hash) {
+    u32 a[4];
+    if(!nqw)return;
+    hud_send(records[2]);
+    a[0]=(u32)(unsigned long)records;a[1]=nqw;a[2]=0;a[3]=hash!=0;
+    if(hash) {
+        u32 h=2166136261u,i;
+        for(i=0;i<nqw*4;i++)h=(h^records[i])*16777619u;
+        a[2]=h;
+    }
+    kh1_gsq_put_bytes(w_ppp_ref,a,4,0,0); /* (never joined: each batch its own words) */
+    kh1_gsq_flush();
+}
 
 /* 0.0.30 (natgrid.h): a replayed cell's DIRECT qwords and PATH1 marks, as the walk hands them on */
 /* 0.0.37 (config natgridref=, host KH1_HOST_NATGRIDREF; 1 the default): the replay's DIRECT qwords go to the worker
@@ -2019,6 +2322,11 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             } else
                 kh1_natmap_c2_fail[grid_kind]++;
         }
+        if (ch == 2 && tadr == ot_tadr && kh1_dma_objtex && kh1_gsq_on && kh1_dma_gifref && kh1_dma_quiet &&
+            kh1_host_trace < 4 && !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* objtex */
+            if (ot_try(tags, ntags, where)) i = (int)ntags;
+            else kh1_dma_ot_shape++;
+        }
         /* the receiver's stream: each tag's data in chain order */
         for (; i < (int)ntags; i++) {
             u32 *t = (u32 *)(unsigned long)tags[i][0];
@@ -2042,7 +2350,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 /* 2026-11-13 (natmapc1=N, docs/native-map-renderer.md C1, diagnostic): at a grid chain's first REF, once
                  * every N chains of its kind, its three set-up tags (their words and data as the game wrote them) and the
                  * VU registers the native map reads, into the log, to tie each value to the game's data */
-                if (kh1_natmap_c1 && grid_kind >= 0 && i == 3 && ++nm_c1n[grid_kind] % (u32)kh1_natmap_c1 == 1)
+                if (kh1_natmap_c1 && grid_kind >= 0 && i == 3 && nm_c1n[grid_kind]++ % (u32)kh1_natmap_c1 == 0)
                     nm_c1_dump(grid_kind, (const u32(*)[2])tags);
                 /* 2026-11-13 (natmap=2, M3b): at P0's first REF (its set-up tags walked, the VU holding the chain's
                  * matrix, F and vf31), the visible cells natmap can draw are drawn from the room; the walk leaves them out */

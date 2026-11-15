@@ -142,10 +142,62 @@ static int source_keys(void) {
            b.draws,a.decodes,b.decodes,a.src_decodes,b.src_decodes,b.srckey_hits,b.srckey_tries);
     kh1_texcache_free(&a);kh1_texcache_free(&b);kh1_texcache_srckey=1;return 0;
 }
+/* 2026-11-14 (objtex): entries by a caller's key (kh1_texcache_get_key): one layout under many keys (renderer B's
+ * slot), the texels always the fill's and made once a key while the entry is kept; and an entry is shared with
+ * kh1_texcache_get's source path when the key is the source's, whichever of the two made it */
+static u32 fill_seed,fills,fill_lo;
+static int fill(u32 *out,void *ctx) {
+    u32 i;(void)ctx;fills++;
+    if(fill_lo){pixels(fill_lo,out);return 0;}
+    for(i=0;i<16;i++)out[i]=(fill_seed*0x9e3779b1u)^(i*0x85ebca6bu);
+    return 0;
+}
+static int file_keys(void) {
+    static KH1TexCache c;
+    u32 i,j,k,k3[3],lo=layout(5),want[16],reads=0;const u32 *t,*u;int d;
+    kh1_texcache_capacity=256;kh1_texcache_indexed=1;kh1_texcache_budget=KH1_TEXCACHE_TEXELS;kh1_texcache_srckey=1;
+    CHECK(!kh1_texcache_init(&c));
+    memset(seeds,0,sizeof seeds);memset(bound,0,sizeof bound);memset(gen,0,sizeof gen);
+    c.src=src_key;c.srcread=src_read;c.srcdirect=src_key;
+    random_state=4242;fills=0;fill_lo=0;
+    for(i=0;i<20000;i++) {
+        if(!(i%48))kh1_texcache_frame(&c);
+        k=random_word()%40;fill_seed=k;
+        k3[0]=0x82000000u+k*0x100;k3[1]=64;k3[2]=k*7;
+        t=kh1_texcache_get_key(&c,lo,0,k3,fill,0,&d);
+        for(j=0;j<16;j++)want[j]=(k*0x9e3779b1u)^(j*0x85ebca6bu);
+        CHECK(t && !memcmp(t,want,sizeof want) && c.last>=0 && c.slot[c.last].tex==t);
+        if(!(i%127))CHECK(audit(&c));
+    }
+    CHECK(fills==40 && c.decodes==40 && c.key_gets==20000 && c.key_hits==20000-40 && c.entries==40);
+    /* the GS path decodes layout 7 from its source; the same key then finds that entry, no fill */
+    bound[7]=1;gen[7]=3;seeds[7]=2;stamps[7]=5;
+    t=kh1_texcache_get(&c,layout(7),0,5,0,read_tex,&reads,&d);
+    CHECK(t && d && c.src_decodes==1);
+    k3[0]=0x81000000u+7*0x1000;k3[1]=64;k3[2]=3;fill_lo=layout(7);
+    u=kh1_texcache_get_key(&c,layout(7),0,k3,fill,0,&d);
+    CHECK(u==t && !d && fills==40);
+    /* a key's entry made from the file first; the GS path's lookup of that source is answered by it, no decode */
+    bound[9]=1;gen[9]=11;seeds[9]=4;
+    k3[0]=0x81000000u+9*0x1000;k3[1]=64;k3[2]=11;fill_lo=layout(9);
+    t=kh1_texcache_get_key(&c,layout(9),0,k3,fill,0,&d);
+    pixels(layout(9),want);
+    CHECK(t && d && fills==41 && !memcmp(t,want,sizeof want));
+    i=c.decodes;j=c.src_decodes;
+    u=kh1_texcache_get(&c,layout(9),0,77,0,read_tex,&reads,&d);
+    CHECK(u==t && !d && c.decodes==i && c.src_decodes==j && !reads && audit(&c));
+    /* the same bytes under another key: the entry found by its bytes takes the key, nothing kept twice */
+    k3[2]=12;
+    u=kh1_texcache_get_key(&c,layout(9),0,k3,fill,0,&d);
+    CHECK(u==t && !d && fills==42 && c.decodes==i);
+    printf("texcache_index_test: objtex: 20000 lookups by key over one layout, 40 fills; entries shared with the source path both ways\n");
+    kh1_texcache_free(&c);fill_lo=0;return 0;
+}
 int main(void) {
     u32 cap,k,old_dec,new_dec,old_evict,new_evict;int mode,decoded;
     for(cap=128;cap<=256;cap*=2)for(mode=0;mode<5;mode++)CHECK(!differential(cap,mode));
     CHECK(!source_keys());
+    CHECK(!file_keys());
     CHECK(!pressure(128,&old_dec,&old_evict) && !pressure(256,&new_dec,&new_evict));
     CHECK(old_dec==480 && new_dec==160 && old_evict && !new_evict);
     kh1_texcache_capacity=256;CHECK(!kh1_texcache_init(&indexed));

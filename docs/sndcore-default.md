@@ -1,0 +1,83 @@
+# The sound on core 1 by default (0.7.10)
+
+Written 2026-11-15. Branch `feat/sndcore-default`.
+
+## What changed
+
+The sound runs on three threads (host/vita/audio.c): the tick thread (the disc's driver, 240 Hz), the mixer, and the
+output. `sndcore=` in config.txt says where the first two run.
+
+Before 0.7.10, with no `sndcore=` line the port asked for core 3 (the system's, `SCE_KERNEL_CPU_MASK_SYSTEM`). That
+core is only granted with the CapUnlocker kernel plugin; refused (`0x80028025`), the two threads ran on any of cores
+0-2 above the game's threads (`sndprio=-4`), so they took ~445 ms of each 2 s window from the game thread (core 0),
+the GS worker (core 1) and the GPU thread (core 2) by turns.
+
+From 0.7.10, with no `sndcore=` line the port still asks for core 3 and, refused, **pins the tick thread and the mixer
+to core 1**, the GS worker's, which has room (the worker ran 869 ms of 2,000 in the First District in 0.6.0). The log
+then says `kh1-vita: sound: core 3 refused (0x80028025), the sound on core 1 (the default; sndcore=-1 for any of
+cores 0-2)`. The output thread is unchanged (any of cores 0-2; it only copies and waits).
+
+| config.txt | core 3 granted (CapUnlocker) | core 3 refused |
+| --- | --- | --- |
+| no `sndcore=` line (the default) | core 3, as before | **core 1** (before 0.7.10: any of cores 0-2) |
+| `sndcore=-1` (the off switch) | any of cores 0-2 | any of cores 0-2, as before 0.7.10 |
+| `sndcore=3` | core 3 | any of cores 0-2, as before |
+| `sndcore=0`, `1`, `2` | that core | that core |
+
+Not changed: `gsworker=0` / `gsworker=2` already moved an unset `sndcore` to core 1 (the worker's core is free
+there); `dmaasync` with its walker on core 3 moves it to core 0; a walker on core 1 (`dmaasync=1|2 dmacore=1`) keeps
+the old fallback, so the sound never shares the walker's core.
+
+## Why
+
+The 0.6.0 Vita runs (docs/native-plan.md "0.6.0 on the Vita", `build/hw/0.6.0-tt-sndcore1-1` and `-2`) measured
+`sndcore=1` against the default on Traverse Town's route, two runs each, within 0.1 of each other:
+
+| stretch | default (floating) | `sndcore=1` |
+| --- | --- | --- |
+| First District (frames 4,450-5,700) | 25.1 | 25.8 / 25.7 |
+| busier view (6,560-6,950) | 18.7 | 19.7 / 19.6 |
+| pause menu (5,745-6,095) | 24.0 | 24.1 / 24.1 |
+| 3,000-7,000 | 24.4 | 24.8 / 24.8 |
+
+It was the only switch of that round that helped the busier view, where the game thread is the limit. That section
+asked for a fight and a Destiny Islands run before the default changed; those are the Vita runs below.
+
+## Checked
+
+- **Host**: host/vita/audio.c and main.c are Vita-only; the driver and the mix (host/port/iop.c, spu2.c) are not
+  touched, so the host builds and tests/host/snd_test.c see no change. Nothing was run there.
+- **Vita3K** (which refuses core 3 like a Vita without the plugin, so the default takes the new path), the
+  Dive route (`renderer=native fps=1 wide=1 pad=ux0:data/kh1/dive_en.txt frames=7600`), one run each
+  (`build/v3k/sndcore-def`, `sndcore-off`):
+
+  | | default (core 1) | `sndcore=-1` |
+  | --- | --- | --- |
+  | reached `7600 frames: stop` | yes | yes |
+  | tick and mix threads' mask (`threads:` line) | `20000` (core 1) | `70000` (cores 0-2) |
+  | buffers played, 2 s windows | 24,756 in 66 | 23,622 in 63 |
+  | short buffers | 14, all in the first window (boot) | 0 |
+  | ticks run | 31,696 | 30,260 |
+  | most voices on in a window | 27 | 27 |
+
+  Both play ~375 buffers a window (48,000 / 256 x 2) with no short buffer after the first window. The 14 short
+  buffers at boot are in the window where the driver starts; an earlier log from the same emulator (another session's build of the same
+  day, the sound floating) has 7 there. Vita3K's thread times are not the Vita's, so this says the sound keeps up, not what it costs.
+  Not listened to by ear.
+
+## Vita runs: owed
+
+No Vita run of 0.7.10 has been made (the console is shared between sessions and this batch has not had its turn).
+`build/VPK/KH-Vita-0.7.10.vpk` is built. The batch, about 60 minutes, default against `sndcore=-1`:
+
+| stretch | route | default | `sndcore=-1` |
+| --- | --- | --- | --- |
+| Traverse Town (First District, pause menu, busier view) | `tests/host/pads/tt_vita.txt frames=7000` | 2 runs | 2 runs |
+| Destiny Islands (4,500-5,000 and the 2,000-frame stretches) | `distart=1 frames=12000` | 1 run | 1 run |
+| a fight: the Second District's (4,200-6,600) | `tests/host/pads/tt2_vita.txt frames=6800 goto=3,1,0` | 1 run | 1 run |
+
+All with `renderer=native fps=1 wide=1 skipscenes=0`. To report per stretch: pictures/s, the game / GS worker / GPU
+threads' ms a window, the sound's tick and mix ms, short buffers. What would turn the default back: more short
+buffers than `sndcore=-1` in any stretch (the sound breaking up when the worker is full), or a lower picture rate in
+the fight or on Destiny Islands. `tests/host/pads/summon_fight_vita.txt` does not reach its fight on the Vita
+(native-plan.md "Routes") and `fight_en.txt` needs the English disc's card, so the Second District is the fight.

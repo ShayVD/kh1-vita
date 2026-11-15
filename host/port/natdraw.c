@@ -182,8 +182,9 @@ static void put0(KH1GpuVert *o, const u32 *v, u32 f) {
     o->t = nf(v[5]);
     if (f & KH1_NAT_FOGV) {
         o->q = 1.0f;
+        if (f & KH1_NAT_LIFTOK && v[6] & KH1_NAT_FLIFT) top = KH1_NAT_MI_LIFT; /* 2026-11-14 (natp23lift) */
         f = v[6];
-        top = f & KH1_NAT_FTOP ? KH1_NAT_MI_TOP : 0;
+        top |= f & KH1_NAT_FTOP ? KH1_NAT_MI_TOP : 0;
     } else
         o->q = nf(v[6]);
     o->rgba[0] = (u8)v[7];
@@ -258,12 +259,18 @@ u32 kh1_nat_tris0(const u32 *data, u32 nrec, u32 f, int culled, KH1GpuVert *out,
     return n;
 }
 
-void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
-    /* vertex.h's x: ((X - OFX + 8) / 16 + ox) x scale with X = 16 x gx (+ the shift), then x 2 / w - 1 */
-    f32 ax = p->w ? 2.0f * p->scale / (f32)p->w : 0.0f, ay = p->h ? 2.0f * p->scale / (f32)p->h : 0.0f;
-    f32 bx = ax * (((f32)(8 + xshift16 - p->ofx)) / 16.0f + p->ox) - 1.0f;
-    f32 by = ay * (((f32)(8 - p->ofy)) / 16.0f + p->oy) - 1.0f;
-    f32 kz = kh1_depth_f32(1, 0x30 | (zbuf_lo >> 24 & 15)); /* Z x 2^-bits */
+/* 2026-11-14 (natfold; docs/native-plan.md "The GPU thread's recording in Traverse Town"; config.txt natfold=, host
+ * KH1_HOST_NATFOLD).  Every native draw's matrices are folded with the pass's mapping on the GPU thread, one float at a
+ * time through a 4 x 4 array on the stack (Traverse Town's busier view: the matrices' fold 101 ms of a 2 s window on the
+ * Vita).  With NEON a matrix is four loads, a transpose, five multiplies (two of them accumulating) and four stores.
+ * The products and sums are the scalar form's, each rounded once in the same order (VFPv3 and NEON on the A9 have no
+ * fused multiply-add), so the folded matrix is the same bits; NEON flushes denormals to zero where the scalar form
+ * keeps them, which only a matrix with elements under 1.2e-38 would show.  0: the scalar form, as before; 2: check
+ * mode, both forms and the bytes compared (kh1_nat_fold_bad), the scalar form's kept.  Builds without NEON (the host's)
+ * have the scalar form only.  kh1_nat_fold_n counts the matrices folded */
+int kh1_nat_foldfast = 1;
+u32 kh1_nat_fold_n, kh1_nat_fold_bad;
+static void fold_c(f32 ax, f32 ay, f32 bx, f32 by, f32 kz, const u32 *mats, u32 nmat, f32 *out) {
     u32 i, k;
     for (i = 0; i < nmat; i++, mats += 16, out += 16) {
         f32 row[4][4];
@@ -280,6 +287,47 @@ void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *
             out[12 + k] = row[3][k];
         }
     }
+}
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+static void fold_neon(f32 ax, f32 ay, f32 bx, f32 by, f32 kz, const u32 *mats, u32 nmat, f32 *out) {
+    u32 i;
+    for (i = 0; i < nmat; i++, mats += 16, out += 16) {
+        float32x4_t c0 = vreinterpretq_f32_u32(vld1q_u32(mats)), c1 = vreinterpretq_f32_u32(vld1q_u32(mats + 4));
+        float32x4_t c2 = vreinterpretq_f32_u32(vld1q_u32(mats + 8)), c3 = vreinterpretq_f32_u32(vld1q_u32(mats + 12));
+        float32x4x2_t t01 = vtrnq_f32(c0, c1), t23 = vtrnq_f32(c2, c3); /* M's rows from its columns */
+        float32x4_t r0 = vcombine_f32(vget_low_f32(t01.val[0]), vget_low_f32(t23.val[0]));
+        float32x4_t r1 = vcombine_f32(vget_low_f32(t01.val[1]), vget_low_f32(t23.val[1]));
+        float32x4_t r2 = vcombine_f32(vget_high_f32(t01.val[0]), vget_high_f32(t23.val[0]));
+        float32x4_t r3 = vcombine_f32(vget_high_f32(t01.val[1]), vget_high_f32(t23.val[1]));
+        vst1q_f32(out, vmlaq_n_f32(vmulq_n_f32(r0, ax), r3, bx));
+        vst1q_f32(out + 4, vmlaq_n_f32(vmulq_n_f32(r1, ay), r3, by));
+        vst1q_f32(out + 8, vmulq_n_f32(r2, kz));
+        vst1q_f32(out + 12, r3);
+    }
+}
+#endif
+void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+    /* vertex.h's x: ((X - OFX + 8) / 16 + ox) x scale with X = 16 x gx (+ the shift), then x 2 / w - 1 */
+    f32 ax = p->w ? 2.0f * p->scale / (f32)p->w : 0.0f, ay = p->h ? 2.0f * p->scale / (f32)p->h : 0.0f;
+    f32 bx = ax * (((f32)(8 + xshift16 - p->ofx)) / 16.0f + p->ox) - 1.0f;
+    f32 by = ay * (((f32)(8 - p->ofy)) / 16.0f + p->oy) - 1.0f;
+    f32 kz = kh1_depth_f32(1, 0x30 | (zbuf_lo >> 24 & 15)); /* Z x 2^-bits */
+    kh1_nat_fold_n += nmat;
+#if defined(__ARM_NEON)
+    if (kh1_nat_foldfast == 1) {
+        fold_neon(ax, ay, bx, by, kz, mats, nmat, out);
+        return;
+    }
+    if (kh1_nat_foldfast == 2 && nmat <= KH1_NAT_MATS) {
+        f32 t[KH1_NAT_MATS * 16];
+        fold_neon(ax, ay, bx, by, kz, mats, nmat, t);
+        fold_c(ax, ay, bx, by, kz, mats, nmat, out);
+        if (memcmp(t, out, nmat * 64)) kh1_nat_fold_bad++;
+        return;
+    }
+#endif
+    fold_c(ax, ay, bx, by, kz, mats, nmat, out);
 }
 
 void kh1_nat_ref_xyz(const u32 *m, const f32 *pos, f32 out[3]) {

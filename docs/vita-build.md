@@ -56,13 +56,20 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    - `frames=N` exit after N frames (0, the default: never);
    - `mc=ux0:...` memory card 1's folder (default `ux0:data/kh1/mc0`);
    - `vu1=0` skips the VIF1 / VU1 path (session 137v, "The 3D path" below; 1, the default, runs it).
+   - `awake=1` (the default, 2026-11-14): the console is kept awake while the game runs (a `sceKernelPowerTick` a
+     second from its own thread): no screen dimming, screen-off or auto-suspend, with or without button presses.
+     `awake=2` only stops the auto-suspend (the screen may go off); `awake=0` leaves the system's idle timers alone.
+     docs/native-plan.md "The Vita kept awake".
    - `rcam=1` (the default): the right stick's left / right turns the camera. The game itself, Final Mix
      included, turns the camera with L2 / R2 only and gives the right stick the d-pad's command-menu
      cursor, so host/vita/pad.c sends the stick's x past half way as R2 (right) or L2 (left), held while
      pushed (never pulsed: each L2 / R2 press also steps the lock-on target), and centres the x; the y is
      unchanged. `rcam=-1` turns the other way, `rcam=0` sends the stick as the PS2 did.
    - `snd=0` keeps the game silent (the null server); 1, the default, plays the sound through the disc's
-     own driver ("Sound" below). `sndcore=N` pins the sound threads to core N (default -1: any core).
+     own driver ("Sound" below). `sndcore=N` pins the sound's tick and mix threads to core N (0-2); 3 asks for the
+     system's core (granted only with the CapUnlocker kernel plugin); -1 lets them run on any of cores 0-2. With no
+     `sndcore=` line the port asks for core 3 and, refused, pins them to core 1 (since 0.7.10; before, any core:
+     `sndcore=-1` is the switch back). docs/sndcore-default.md.
    - `wide=1` (the default since 2026-10-30): the picture fills the 960 x 544 screen as a true 16:9 view ("Wide
      screen" below); `wide=2` stretches the 4:3 picture to fill the screen; `wide=0` keeps the 4:3 picture in black
      bars, as before (`widescreen=` is read the same). `strip=1` keeps the status strip over a full-screen picture.
@@ -1365,6 +1372,33 @@ fast afterwards. A game faster than the display is paced as before (it is never 
 fall to near 0 in the Dive and the vblank calls a second rise by about as much (~24 to ~27-28 in the 24-a-second
 stretches, a guess from the wait alone).
 
+### The game's own count of late vblanks (2026-11-14, `gametime=`)
+
+The paragraph above is the port's catch-up: it drops the waits after a late step, and each step is still one vblank
+of game time (two in a 30 pictures/s room). So when the step itself is the slow part the game runs slow: 74 % of its
+speed in Traverse Town's First District at 22 pictures/s, 53 % in its busier view at 16 (docs/native-plan.md "Game
+speed when pictures are late" has the table). The game has the PS2's answer built in: its vblank handler counts the
+vblanks of a step and the step's end scales the next step by the count (src/screen/display.c func_001104e0,
+`D_002BBDFC`, up to 5). The port ran the handler once a hook, so the count never rose.
+
+Now the hook gives the handler every vblank that began on the Vita's display during the step.
+
+| config.txt | |
+| --- | --- |
+| `gametime=1` (the default) | the vblanks of each step counted: the game keeps its speed down to 12 pictures/s and only pictures are lost. **Off while a pad script plays** (`pad=`, `distart=1` until its end line), so scripted measurement runs are the same as before |
+| `gametime=2` | on under a pad script too (the script then moves on one line a step after a late step, so a short press is still read; a scripted route will not walk the same path) |
+| `gametime=0` | the code before: one vblank a hook and `latewait`'s catch-up |
+| `gametimecap=N` | the most vblanks one step is given (5: the game's own clamp; 1-8). Lower bounds the size of a step at the cost of speed under 60 / N pictures/s |
+| `vbpat=A,B,...` | a test pattern in place of the clock, for Vita3K and the host (`KH1_HOST_VBPAT`): the first hook of each step gives A vblanks, the next step's B, ...; 0 is what the game waits for |
+
+`latewait=1` (the mod menu's Frame catch-up off) still waits for a vblank after every hook; with `gametime=1` that
+vblank is counted too, so it costs pictures but not speed. `frames=`, `hold=`, a pad script's line numbers and the
+log's `frame N` count vblanks given to the game (the same number as before with the count off).
+
+The watchdog prints, each 2 s window: `kh1-vita: gametime=1: 120 vblanks given to the game in 53 hooks (2.26 a hook,
+the most 3), 0 over the cap of 5 dropped`. A window is 120 vblanks of the display, so the first number / 120 is the
+game's speed; under a pad script the line says `(off: a pad script plays)`.
+
 ### The VU1 FMACs: exact zeros and inlining (session 149)
 
 With the game thread the limit, the VU1 programs are its biggest cost: in 3d-zp's log P13 ~975 ms per 2 s (the
@@ -1760,7 +1794,10 @@ a FIFO; the RPCs whose answer the game reads wait on the tick thread's lock.
 
 - `snd=0` in config.txt turns it off (the null server, silence, as before). Without LIBSSL.IRX on the
   image (a wrong or partial image) the log says so and the game runs silent. `sndcore=N` pins the tick
-  thread and the mixer to core N (0, 1 or 2); the default, -1, lets them run on any core.
+  thread and the mixer to core N (0, 1 or 2); 3 puts all three sound threads on the system's core (CapUnlocker);
+  -1 lets the two run on any of cores 0-2. The default asks for core 3 and, refused, uses core 1, the GS worker's
+  (0.7.10: `kh1-vita: sound: core 3 refused (...), the sound on core 1`); `sndcore=-1` is the off switch, the
+  behaviour before 0.7.10 on a console without the plugin.
 - The log: `kh1-snd: sound driver LIBSSL.IRX (85501 bytes) running, tick 240 Hz`, `kh1-vita: sound: the
   disc's driver ticking and mixing on any cores ...`, and every 2 s a watchdog line, `kh1-vita: sound: K ms
   ticking, N ms mixing, B buffers played (S short), Q frames queued, T ticks, I IOP instructions, V voices

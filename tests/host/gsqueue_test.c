@@ -131,6 +131,7 @@ static u32 put_pool(u32 n) {
 int main(int argc, char **argv) {
     u32 w0 = 0, w1 = 0, fails = 0;
     thread_mode = argc > 1 && argv[1][0] == 't';
+    if (argc > 2 && argv[2][0] == 'w') kh1_gsq_qwake = 0; /* 2026-11-14: `gsqueue_test MODE w`: a wake after every op, as before */
     if (kh1_gsq_start(1u << 16) || kh1_gpuq_start() ||
         (thread_mode ? kh1_recq_start_thread(1u << 16, 0) : kh1_recq_start(1u << 16)) || thread_mode != kh1_recq_thread) {
         printf("gsqueue_test: no threads\n");
@@ -194,6 +195,8 @@ int main(int argc, char **argv) {
             fails++;
         }
     }
+    printf("gsqueue_test: qwake=%d: the waiting producers signalled %u + %u times, %u + %u ops sent none\n", kh1_gsq_qwake,
+           kh1_gsq_wake_n[0], kh1_gsq_wake_n[1], kh1_gsq_wake_kept[0], kh1_gsq_wake_kept[1]);
     printf("gsqueue_test: %s (%u + %u words through the two queues, %u jobs between%s)\n", fails ? "FAILED" : "ok", w0, w1,
            jobs_run, thread_mode ? ", the recording queue on its own thread posting them" : "");
     return fails != 0;

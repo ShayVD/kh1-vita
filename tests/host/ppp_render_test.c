@@ -29,7 +29,13 @@ static void strip(u32 p,const u32 *d,u32 n,u32 nq) {
     (void)nq;
     for(j=2;j<n;j++)if(d[j>>5]>>(j&31)&1)prim(p,v+j-2,3,0);
 }
-static void emit(const u32 *p,u32 n) { kh1_dma_ppp_submit(p,n); }
+/* refmode (2026-11-14, pppref): the batch taken with one copy and handed over by reference in check mode; the one
+ * buffer is free again once the queue has run the op */
+static int refmode;
+static void emit(const u32 *p,u32 n) {
+    if(refmode) {kh1_dma_ppp_submit_ref(p,n,1);kh1_gsq_sync();}
+    else kh1_dma_ppp_submit(p,n);
+}
 static void count_send(u32 tadr) { (void)tadr; }
 static void packet(u32 index) {
     /* 2026-11-10 (gifbulk): one, three or four vertices a loop (the particle builders' 3 and 4) */
@@ -70,6 +76,7 @@ static void run(int native,int bulk) {
     u32 i;
     kh1_dma_gifbulk=bulk; /* 0, the reference: each loop's registers one by one past its first triple (as 0.0.73) */
     kh1_ppp_batch_init(&b,data[0],capacity,scratch[0],128,emit);
+    b.direct=native && refmode;
     kh1_gs_reset();kh1_gs_prim_hook=prim;kh1_gs_strip_hook=nostate?strip:0;
     kh1_gs_write(0x1b,0x78,0);kh1_gs_xshift(77);
     hash=2166136261u;kicks=0;seed=1234;
@@ -95,12 +102,12 @@ int main(void) {
     kh1_dma_after_send_reads=1;
     if(kh1_dma_ppp_eligible((u32)(unsigned long)mem))return 4;
     kh1_dma_after_send=0;
-    for(mode=0;mode<4;mode++) {
+    for(mode=0;mode<5;mode++) {
         extern int kh1_gs_pppstrip;
         extern u32 kh1_gs_pppstrip_v;
         extern u32 kh1_dma_gifbulk_v;
         u32 sv=kh1_gs_pppstrip_v,gv=kh1_dma_gifbulk_v;
-        nostate=mode==3;kh1_gs_pppstrip=1;
+        nostate=mode==3;kh1_gs_pppstrip=1;refmode=mode==4;
         if(mode==1 && kh1_gsq_start(16384))return 2;
         capacity=mode==1?96:4096;
         run(0,0);expected=hash;count=kicks;state=*kh1_gs_state();n=kh1_gs_draws(draws,256);
@@ -120,6 +127,14 @@ int main(void) {
         if(mode==3 && kh1_gs_pppstrip_v==sv) {puts("ppp_render_test: mode 3 took no strip");return 5;}
         if(kh1_dma_gifbulk_v==gv) {puts("ppp_render_test: no tag of several vertices a loop went in bulk");return 6;}
     }
-    puts("ppp_render_test: 2800 sends, vertices/order/state identical (inline, GS worker, oversized op, XYZ2 strips)");
+    {
+        extern u32 kh1_ppp_ref_checked,kh1_ppp_ref_bad;
+        if(!kh1_ppp_ref_checked || kh1_ppp_ref_bad) {
+            printf("ppp_render_test: by reference: %u batches checked, %u changed\n",kh1_ppp_ref_checked,kh1_ppp_ref_bad);
+            return 8;
+        }
+    }
+    puts("ppp_render_test: 3500 sends, vertices/order/state identical (inline, GS worker, oversized op, XYZ2 strips, "
+         "by reference)");
     return 0;
 }

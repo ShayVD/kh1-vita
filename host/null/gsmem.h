@@ -102,6 +102,8 @@ extern u32 kh1_gsmem_lz_blocks, kh1_gsmem_lz_copied, kh1_gsmem_lz_flushes;
  * the copies that left others waiting */
 extern int kh1_gsmem_lzcopy;
 extern u32 kh1_gsmem_lzcopy_n;
+extern int kh1_gsmem_cpblk; /* 2026-11-13 (gs-ops): config cpblk=, host KH1_HOST_CPBLK: whole-block local copies */
+extern u32 kh1_gsmem_cp_blk;
 extern int kh1_gsmem_cpfast; /* gs-native: config cpfast=, host KH1_HOST_CPFAST (gsmem.c) */
 extern u32 kh1_gsmem_cp_n, kh1_gsmem_cp_px, kh1_gsmem_cp_fast, kh1_gsmem_cp_us;
 void kh1_gsmem_lz_off(void);
@@ -121,6 +123,15 @@ int kh1_gsmem_image_src(const void *src, u32 bytes);
 int kh1_gsmem_src_note(const void *src, u32 bytes);
 void kh1_gsmem_src_after(const void *src, u32 bytes);
 int kh1_gsmem_tex_src(u32 lo, u32 hi, u32 *key);
+extern int kh1_gsmem_srchash; /* 2026-11-13 (gs-ops): source-bound blocks' hashes kept by their source key; 2 checks */
+extern u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad, kh1_gsmem_srchash_resets;
+extern int kh1_gsmem_kbpages; /* 2026-11-13 (gs-ops): an unchanged upload's kept blocks only in the pages stored to since */
+extern u32 kh1_gsmem_kbpages_left;
+u32 kh1_gsmem_clut_at(void); /* 2026-11-13 (gs-ops): the kept slot of kh1_gsmem_clut_id's conversion, ~0 for none */
+extern int kh1_gsmem_clutlazy; /* 2026-11-13 (gs-ops): an 8-bit load's copy into the CLUT buffer waits for a reader; 2 checks */
+extern u32 kh1_gsmem_clutlazy_n, kh1_gsmem_clutlazy_done, kh1_gsmem_clutlazy_bad;
+extern int kh1_gsmem_cluthash; /* 2026-11-13: CLUT loads kept by their blocks' content hashes (gsmem.c); 2 checks */
+extern u32 kh1_gsmem_cluthash_n, kh1_gsmem_cluthash_same, kh1_gsmem_cluthash_blk, kh1_gsmem_cluthash_bad;
 extern int kh1_gsmem_clutkept; /* 2026-11-12: 512 kept CLUTs (default) or 64 */
 int kh1_gsmem_tex_src_direct(u32 lo, u32 hi, u32 *key); /* 2026-11-12 (texkey): one binding exactly, else 0 */
 int kh1_gsmem_tex_src_read(u32 lo, u32 hi, u32 *out);
@@ -144,8 +155,9 @@ void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it);
  * the frame copy (their age), bindings given up, sprites, draws, a binding's slot or room wanted */
 extern u32 kh1_gsmem_sb_why[16];
 #define KH1_SBW_NAMES { "other", "pixels", "rects", "copies", "uploads", "CLUT", "read_tex", "signatures", "take", "forget", \
-                        "sprites", "draws", "binds" }
-#define KH1_SBW_KINDS 13
+                        "sprites", "draws", "binds", "uploads over part of a block", "uploads in pieces", \
+                        "uploads from kept blocks" }
+#define KH1_SBW_KINDS 16
 /* stage 4 finish (config pendsrc=): a CT32 block the frame copy only noted, read from its source (gsmem.c) */
 extern int kh1_gsmem_pendsrc;
 const u32 *kh1_gsmem_snap_src32(u32 b, u32 *stride_words);
@@ -200,6 +212,30 @@ extern const u32 *(*kh1_gsmem_texels)(u32 tex0_lo, u32 tex0_hi);
  * kh1_gsmem_clut_loaded) */
 extern void (*kh1_gsmem_xfer_hook)(u32 dir, u32 bb_lo, u32 bb_hi, u32 pos_lo, u32 pos_hi, u32 reg_lo, u32 reg_hi);
 extern void (*kh1_gsmem_clut_hook)(u32 tex0_lo, u32 tex0_hi);
+/* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"; dmawalk.c w_objtex, pipes.c
+ * ot_bind): renderer B's texture for a draw (func_0015ff78's step 2: the CLUT, the picture and up to four patches
+ * uploaded to the slot at 0x3600 / 0x3700 from the model's own data, then the draw state) left where the file has
+ * it: GS memory, the transfer registers and the CLUT buffer are not touched until something other than a draw of that
+ * TEX0 comes (kh1_gsmem_ot_sync: the uploads and the CLUT load done then, as the game sent them).  kh1_gsmem_ot is
+ * the texture waiting so (0: none), the recorder binds it from the file; kh1_gsmem_ot_new tells the recorder a new one
+ * waits; kh1_gsmem_tex0_hold makes a TEX0 write leave the CLUT buffer alone (the waiting load) */
+#define KH1_OT_IMG 6 /* the CLUT, the picture, four patches */
+typedef struct {
+    u32 sender, nimg; /* img[0] the CLUT (16 x 16 CT32 to 0x3700), img[1] the picture (T8 at 0, 0), then the patches */
+    struct {
+        const u32 *src; /* the IMAGE data in the model */
+        u32 qwc;
+        u16 x, y, w, h;
+        u32 hdr[24]; /* the six qwords before it: the A+D tag, BITBLTBUF, TRXPOS, TRXREG, TRXDIR, the IMAGE tag */
+    } img[KH1_OT_IMG];
+    u32 tex0_lo, tex0_hi;
+    u32 state[40]; /* the draw state's packet (TEXFLUSH, TEX0_1, TEX1_1, TEST_1, ALPHA_1, ZBUF_1, FOGCOL, FRAME_1, CLAMP_1) */
+} KH1ObjTex;
+extern const KH1ObjTex *kh1_gsmem_ot;
+extern void (*kh1_gsmem_ot_sync)(void);
+extern void (*kh1_gsmem_ot_new)(void);
+extern const KH1ObjTex *kh1_gsmem_ot_chk; /* objtex=2: the texture just uploaded the GS way, for the recorder's compare */
+extern int kh1_gsmem_tex0_hold;
 /* a texture cache's key check: the newest write sequence number of any 8 KB page the texture's
  * w x h texels lie in (0: never written since the reset), and the CLUT buffer's load count */
 u32 kh1_gsmem_tex_stamp(u32 tex0_lo, u32 tex0_hi);
