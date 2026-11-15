@@ -162,6 +162,10 @@
  *                             as pendsame's); 1: a block under a draw that keeps FBMSK's bits of the target (the shadow's
  *                             sprite) stays held in those bits and is not written before the next such covering draw
  *                             (vitagl.c kh1_vita_pendunder); 2 as 1, with its check (the pendunder line's counts)
+ *       framewait=1           2026-11-15: each frame's submit begins with a wait for the GPU to finish the frame before
+ *                             (as before); 0, the default: the frame before may still be drawing; the vertex ring is two
+ *                             buffers taken in turn, and a palette, texture or target written by the CPU waits only for
+ *                             the scenes that read it (vitagl.c kh1_vita_framewait; docs/first-district-gpu.md)
  *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
@@ -496,6 +500,11 @@
  *                             registers half4 (FP16), coordinates, alpha-test steps and divides float (shadergen.c)
  *       shaderstat=1          2026-11-12 (diagnostic, 0 the default): each window the fragment programs with the most
  *                             P2 / P3 map draws and the most draws, with their keys (vitagl.c)
+ *       regmap=0              2026-11-15: an indexed texture's region windows through the shader's clamp or taps (as
+ *                             before); 1, the default: REGION_CLAMP and every REGION_REPEAT axis of a P4 / P8 texture
+ *                             drawn from a copy whose texels are mapped by the GS's rule, read direct with the GPU's
+ *                             clamp or repeat (vitagl.c kh1_vita_regmap, sampler.h kh1_sampler_remap;
+ *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (12)
  *       regtile=0             2026-11-12: REGION_REPEAT draws through the shader's taps (as before); 1, the default: a
  *                             tile at the origin (fix 0, mask 2^k - 1) drawn from a repeated tile texture with the
  *                             GPU's repeat and a direct texel read (sampler.c, vitagl.c; the shack's waterfall)
@@ -1646,14 +1655,28 @@ static int watchdog(SceSize args, void *argp) {
                                 kh1_vita_shaderstat_lines(shaderstat_out);
                         }
                         {
-                            extern int kh1_vita_regtile;
+                            extern int kh1_vita_regtile, kh1_vita_regmap;
                             extern u32 kh1_vita_tile_made, kh1_vita_tile_kept, kh1_vita_tile_us, kh1_vita_tile_target;
-                            static u32 tm0, tk0, tu0, tt0;
-                            if (kh1_vita_tile_made != tm0 || kh1_vita_tile_kept != tk0 || kh1_vita_tile_target != tt0)
+                            extern u32 kh1_vita_tile_noroom, kh1_vita_tile_peak, kh1_vita_tile_bytes, kh1_vita_tile_binds[4], kh1_vita_tile_mb;
+                            static u32 tm0, tk0, tu0, tt0, tn0, tb0[4];
+                            if (kh1_vita_tile_made != tm0 || kh1_vita_tile_kept != tk0 || kh1_vita_tile_target != tt0 ||
+                                kh1_vita_tile_noroom != tn0) {
                                 vlog("kh1-vita: regtile=%d: %u tile textures made (%u ms), %u bound again; %u tiled draws "
                                      "over a target (sampled whole)\n", kh1_vita_regtile, kh1_vita_tile_made - tm0,
                                      (kh1_vita_tile_us - tu0) / 1000, kh1_vita_tile_kept - tk0,
                                      kh1_vita_tile_target - tt0);
+                                /* 2026-11-15 (vitagl.c regmap): the binds by kind, the copies held, the binds left with
+                                 * the source for lack of room */
+                                vlog("kh1-vita: regmap=%d: %u binds of a tile at the origin, %u of another repeat window, %u "
+                                     "of a clamp window; the most copies held so far %u, %u KiB of %u MiB now; %u binds "
+                                     "found no room (the source bound)\n", kh1_vita_regmap, kh1_vita_tile_binds[1] - tb0[1],
+                                     kh1_vita_tile_binds[2] - tb0[2], kh1_vita_tile_binds[3] - tb0[3], kh1_vita_tile_peak,
+                                     kh1_vita_tile_bytes >> 10, kh1_vita_tile_mb, kh1_vita_tile_noroom - tn0);
+                            }
+                            tn0 = kh1_vita_tile_noroom;
+                            tb0[1] = kh1_vita_tile_binds[1];
+                            tb0[2] = kh1_vita_tile_binds[2];
+                            tb0[3] = kh1_vita_tile_binds[3];
                             tm0 = kh1_vita_tile_made;
                             tk0 = kh1_vita_tile_kept;
                             tu0 = kh1_vita_tile_us;
@@ -1739,6 +1762,25 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_vita_finishes_at[1] - nfat0[1], (kh1_vita_us_finish_at[2] - fat0[2]) / 1000,
                  kh1_vita_finishes_at[2] - nfat0[2], (kh1_vita_us_finish_at[3] - fat0[3]) / 1000,
                  kh1_vita_finishes_at[3] - nfat0[3]);
+            { /* 2026-11-15 (vitagl.c framewait=): the frames submitted while the frame before was still drawing, and the
+               * waits for it that were left (they are in the frame's start figure above) */
+                extern int kh1_vita_framewait;
+                extern volatile u32 kh1_vita_fw_waits[4], kh1_vita_fw_us[4], kh1_vita_fw_inflight, kh1_vita_fw_frames;
+                static u32 fw_w0[4], fw_u0[4], fw_i0, fw_f0;
+                u32 w[4], us[4], q, fi = kh1_vita_fw_inflight, ff = kh1_vita_fw_frames;
+                for (q = 0; q < 4; q++) {
+                    w[q] = kh1_vita_fw_waits[q] - fw_w0[q];
+                    us[q] = kh1_vita_fw_us[q] - fw_u0[q];
+                    fw_w0[q] += w[q];
+                    fw_u0[q] += us[q];
+                }
+                vlog("kh1-vita: framewait=%d: %u frames submitted, %u of them with the frame before still drawing; waits for "
+                     "it before a palette fill %u (%u ms), a texture store %u (%u ms), a tile texture %u (%u ms), other %u "
+                     "(%u ms)\n", kh1_vita_framewait, ff - fw_f0, fi - fw_i0, w[0], us[0] / 1000, w[1], us[1] / 1000, w[2],
+                     us[2] / 1000, w[3], us[3] / 1000);
+                fw_i0 = fi;
+                fw_f0 = ff;
+            }
             { /* session 150: the blocks of uploads into targets that land in a target's pixels, and those outside */
                 u32 pin = kh1_vita_pend_in, pout = kh1_vita_pend_out, pnw = kh1_vita_pend_nowait, sw = kh1_vita_scene_waits;
                 kh1_vita_pend_in -= pin;
@@ -3736,6 +3778,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "fasthalf") == 0) { extern int kh1_shader_half; kh1_shader_half = atoi(v) ? 1 : 0; } /* 2026-11-12, shadergen.c */
     else if (strcmp(line, "shaderstat") == 0) { extern int kh1_vita_shaderstat; kh1_vita_shaderstat = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
     else if (strcmp(line, "regtile") == 0) { extern int kh1_vita_regtile; kh1_vita_regtile = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
+    else if (strcmp(line, "regmap") == 0) { extern int kh1_vita_regmap; kh1_vita_regmap = atoi(v) ? 1 : 0; } /* 2026-11-15, vitagl.c */
+    else if (strcmp(line, "tilemb") == 0) { extern u32 kh1_vita_tile_mb; kh1_vita_tile_mb = (u32)atoi(v); } /* 2026-11-15 */
     else if (strcmp(line, "texswz") == 0) { extern int kh1_vita_texswz; kh1_vita_texswz = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
     else if (strcmp(line, "loosesame") == 0) { extern int kh1_vita_loosesame; kh1_vita_loosesame = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c loose_texture */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
@@ -3871,6 +3915,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendmemo") == 0) { /* 2026-11-14: vitagl.c, an upload's block list kept */
         extern int kh1_vita_pendmemo;
         kh1_vita_pendmemo = atoi(v);
+    }
+    else if (strcmp(line, "framewait") == 0) { /* 2026-11-15: vitagl.c, 1 = each frame's start waits for the GPU */
+        extern int kh1_vita_framewait;
+        kh1_vita_framewait = atoi(v);
     }
     else if (strcmp(line, "dls") == 0) { /* 2026-11-14: vitagl.c, a scene's depth load / store from the recorder */
         extern int kh1_vita_dls;
@@ -4236,8 +4284,12 @@ int main(int argc, char **argv) {
              kh1_shader_half);
     }
     {
-        extern int kh1_vita_regtile, kh1_sampler_tile;
+        extern int kh1_vita_regtile, kh1_sampler_tile, kh1_vita_regmap, kh1_sampler_remap;
+        extern u32 kh1_vita_tile_mb;
         kh1_sampler_tile = kh1_vita_regtile; /* (sampler.h: the recorder's samplers take tiles only with this backend) */
+        kh1_sampler_remap = kh1_vita_regmap; /* 2026-11-15 (sampler.h): and every region axis of an indexed texture */
+        vlog("kh1-vita: regmap=%d (an indexed texture's region windows, clamped or repeated, drawn from a mapped copy with a "
+             "direct read, default 1; up to %u MiB of copies, tilemb=)\n", kh1_vita_regmap, kh1_vita_tile_mb);
         vlog("kh1-vita: regtile=%d (REGION_REPEAT tiles at the origin drawn from a repeated tile texture with the GPU's "
              "repeat, default 1)\n", kh1_vita_regtile);
     }

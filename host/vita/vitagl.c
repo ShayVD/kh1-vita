@@ -312,6 +312,43 @@ static void wait_scene(u32 n, int at) {
     if (kh1_wp_on)
         kh1_wp_wait(-1, KH1_WP_GPUHW + at, 0, (u32)t, (u32)t + us, us);
 }
+/* 2026-11-15 (config framewait=, default 0; 1 = a glFinish at each frame's start, as before; docs/first-district-gpu.md).
+ * The frame op began with a wait for every scene of the frame before, so that it could write the vertex ring, the
+ * palettes, the textures and the targets again.  In Traverse Town's First District that wait is 6-8 ms of each picture
+ * (0.6.0: 407 ms of a 2 s window): the GPU needs ~29 ms from the 3D scene's hand-over to the display copy's end, the
+ * GPU thread hands the 3D scene over ~10 ms into a submit of ~17 and records the next frame in ~16, so it stood still
+ * until the GPU was through while the GPU had stood still for the first 10 ms of the submit.  A CPU cut on the GPU
+ * thread only made the wait longer (PRs #83, #85, #86).
+ * With 0 the frame before may still be drawing while this one is submitted (never the one before that: its last scene
+ * is waited for, which is normally long done).  What the wait protected is protected piece by piece:
+ *   - the vertex ring: two buffers, taken in turn (the one this frame fills was last read by the frame before last);
+ *   - natvb's hand-over number (kh1_natvb_publish: the GPU is done with that frame's entries) is the frame's whose
+ *     scenes are known done: the frame before when it is, else the one before that;
+ *   - a palette slot filled: a wait for the last scene whose draws bound it, when that scene is the frame before's
+ *     (pal_used; neither cache refills an entry a draw of the same frame uses, cmdbuf.h);
+ *   - a texture stored or a tile texture made (TEX_UPLOAD, a loose texture, regtile): need_idle, a wait for the frame
+ *     before's last scene (what the frame-start wait gave);
+ *   - a target's pixels written by the CPU: the wait pend_flush_sel always made for the target's last scene, or, at a
+ *     scene's begin, the GPU's own copy from a staging target (pendgpu: no wait); the staging targets are a ring of 8 a
+ *     target (3 before: two flushes a picture came back to one the frame before still read);
+ *   - CLUT readbacks, blits, snapshots, stores, the shots and a target made again wait for their own scenes, as before.
+ * The counters: the waits left at the frame's start (the gpu waits line's first figure), and need_idle's by reason */
+int kh1_vita_framewait = 0;
+volatile u32 kh1_vita_fw_waits[4], kh1_vita_fw_us[4], kh1_vita_fw_inflight, kh1_vita_fw_frames;
+static u32 frame_last[2]; /* the last scene of the frame before, and of the one before that */
+static int prev_idle;     /* the frame before's scenes are known done */
+static void need_idle(int why) { /* why: 0 a palette, 1 a texture, 2 a tile texture, 3 other */
+    SceUInt64 t;
+    if (prev_idle)
+        return;
+    if (!scene_done(frame_last[0])) {
+        t = sceKernelGetProcessTimeWide();
+        wait_scene(frame_last[0], 0);
+        kh1_vita_fw_us[why] += (u32)(sceKernelGetProcessTimeWide() - t);
+        kh1_vita_fw_waits[why]++;
+    }
+    prev_idle = 1;
+}
 /* 0.0.96 (config texpcache=, default 1): the filter and wrap modes last set on each of the port's GL textures, so a
  * texture bound again with the same ones skips SET_TEXTURE's four glTexParameteri.  vitaGL resets a texture's modes
  * only when it is made (vglInitLinearTexture), and the port binds only textures it made here, so an entry is cleared
@@ -388,6 +425,7 @@ typedef struct {
 static Texture tex[KH1_TEXCACHE_SLOTS], loose[32];
 static u32 tex_ver; /* (regtile) the stores so far, over every slot: Texture.ver */
 static u32 *pal[KH1_PALCACHE_SLOTS], *pal_rb;
+static u32 pal_used[KH1_PALCACHE_SLOTS]; /* (framewait=0) the last scene whose draws bound the slot */
 /* 0.0.23 (rbjoin=1): CLUT readbacks into a ring of palette buffers, each kept
  * until the last scene whose draws used it is done (a readback no longer ends
  * the scene, so its earlier draws still read the buffer they bound) */
@@ -428,6 +466,7 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
     u32 bytes = kh1_texfmt_stride(psm, w) * h, fmt = format(psm), sb = swz_bpp(psm, w, h);
     if (!pixels || !bytes || fmt == ~0u)
         return 0;
+    need_idle(1); /* (framewait=0: the frame before may still sample this entry's memory) */
     if (!m->id || m->w != w || m->h != h || m->psm != psm || m->swz != (sb != 0)) {
         if (m->id)
             glDeleteTextures(1, &m->id);
@@ -486,62 +525,113 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
  * Seaside Shack draws its P2 / P3 layers from 512 x 256 P4 atlases with REGION_REPEAT MINU 127: the shader's taps (a
  * computed, dependent texel read) become a direct read.  Kept per (source, its store, masks) in TILE_N entries */
 int kh1_vita_regtile = 1;
-u32 kh1_vita_tile_made, kh1_vita_tile_kept, kh1_vita_tile_us, kh1_vita_tile_target;
-#define TILE_N 32
+/* 2026-11-15 (docs/first-district-gpu.md, config regmap=, default 1; 0 = the shader's steps as before; sampler.h
+ * kh1_sampler_remap): the same for every region axis of an indexed texture: REGION_REPEAT with any mask and fix, and
+ * REGION_CLAMP (the map's atlas windows: in Traverse Town's First District 448,000 of a picture's 454,000 alpha-tested
+ * map pixels ran a shader with a clamp of the coordinate and a dependent read, or with four computed taps).  The copy's
+ * texel (x, y) is the source's (mu[x], mv[y]) (kh1_sampler_axis_map, kh1_texfmt_remap), read with the GPU's repeat or
+ * clamp: each tap gets the texel the GS's rule names, and the draw runs the direct-read shader of a plain texture.
+ * Kept per (source, its store, both axes' rules) in TILE_N entries within tilemb= MiB; an entry a draw of the
+ * frame used is not given up, and a draw that finds no room binds the source itself (its texels outside the window
+ * are then the atlas's, not the window's edge: counted, `regmap ... no room`) */
+int kh1_vita_regmap = 1;
+u32 kh1_vita_tile_mb = 12;
+u32 kh1_vita_tile_made, kh1_vita_tile_kept, kh1_vita_tile_us, kh1_vita_tile_target, kh1_vita_tile_noroom, kh1_vita_tile_peak,
+    kh1_vita_tile_bytes, kh1_vita_tile_binds[4];
+#define TILE_N 192
 static struct {
     const Texture *src;
-    u32 ver, mu, mv, use, bytes;
+    u32 ver, ku, kv, use, bytes, frame;
     GLuint id;
     void *mem;
 } tile[TILE_N];
-static u32 tile_use;
+static u32 tile_use, tile_n;
+static u8 tile_hint[256];
+static u32 tile_key(const KH1SamplerAxis *a) { return a->tile ? (u32)a->tile << 20 | (u32)a->lo << 10 | (u32)a->hi : 0; }
 static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
-    u32 mu = sm->u.tile ? sm->u.lo : m->w - 1, mv = sm->v.tile ? sm->v.lo : m->h - 1, i, k = 0,
-        bytes = kh1_texfmt_stride(m->psm, m->w) * m->h;
+    u32 ku = tile_key(&sm->u), kv = tile_key(&sm->v), i, k = TILE_N, bytes = kh1_texfmt_stride(m->psm, m->w) * m->h,
+        hh = (u32)(((uintptr_t)m >> 4) * 2654435761u ^ ku * 40503u ^ kv * 2246822519u) >> 24;
+    static u16 mx[1024], my[1024];
     SceUInt64 t0;
     u8 *tmp;
-    for (i = 0; i < TILE_N; i++) {
-        if (tile[i].id && tile[i].src == m && tile[i].ver == m->ver && tile[i].mu == mu && tile[i].mv == mv) {
-            tile[i].use = ++tile_use;
-            kh1_vita_tile_kept++;
-            return tile[i].id;
-        }
-        if (!tile[i].id || tile[i].use < tile[k].use)
+    kh1_vita_tile_binds[sm->u.tile > sm->v.tile ? sm->u.tile : sm->v.tile]++;
+    i = tile_hint[hh];
+    if (i < tile_n && tile[i].id && tile[i].src == m && tile[i].ver == m->ver && tile[i].ku == ku && tile[i].kv == kv)
+        goto found;
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && tile[i].src == m && tile[i].ver == m->ver && tile[i].ku == ku && tile[i].kv == kv)
+            goto found;
+    if (m->w > 1024 || m->h > 1024)
+        goto noroom;
+    /* an entry of this source and rule whose store is older (the texture was uploaded again), else a free one, else
+     * the one used longest ago, never one a draw of this frame bound (its scenes may not have been drawn yet) */
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && tile[i].src == m && tile[i].ku == ku && tile[i].kv == kv && tile[i].frame != gxm_frame_no) {
             k = i;
-        if (!tile[k].id)
             break;
-    }
+        }
+    if (k == TILE_N && tile_n < TILE_N &&
+        kh1_vita_tile_bytes + bytes <= (kh1_vita_tile_mb << 20))
+        k = tile_n;
+    if (k == TILE_N)
+        for (i = 0; i < tile_n; i++)
+            if (tile[i].frame != gxm_frame_no && (k == TILE_N || tile[i].use < tile[k].use) &&
+                (tile[i].bytes == bytes || kh1_vita_tile_bytes - tile[i].bytes + bytes <= (kh1_vita_tile_mb << 20)))
+                k = i;
+    if (k == TILE_N)
+        goto noroom;
+    need_idle(2); /* (framewait=0: the frame before may still read the entry given up) */
     t0 = sceKernelGetProcessTimeWide();
-    if (!tile[k].id || tile[k].bytes != bytes || tile[k].src != m) { /* (a new GPU block: the size or source changed) */
-        if (tile[k].id) {
+    if (k == tile_n || tile[k].bytes != bytes || tile[k].src != m) { /* (a new GPU block: the size or source changed) */
+        void *mem = vglForceAllocAligned(16, bytes, GL_TRUE);
+        if (!mem)
+            goto noroom;
+        if (k < tile_n && tile[k].id) {
             texp_forget(tile[k].id);
             glDeleteTextures(1, &tile[k].id);
+            kh1_vita_tile_bytes -= tile[k].bytes;
         }
         memset(&tile[k], 0, sizeof tile[k]);
-        tile[k].mem = vglForceAllocAligned(16, bytes, GL_TRUE);
-        if (!tile[k].mem)
-            return 0;
+        tile[k].mem = mem;
         glGenTextures(1, &tile[k].id);
         texp_forget(tile[k].id);
         glBindTexture(GL_TEXTURE_2D, tile[k].id);
         vglSetupTexture(GL_TEXTURE_2D, tile[k].mem, format(m->psm), SCE_GXM_TEXTURE_LINEAR, m->w, m->h, 1);
         tile[k].bytes = bytes;
+        kh1_vita_tile_bytes += bytes;
+        if (k == tile_n)
+            tile_n++;
+        if (tile_n > kh1_vita_tile_peak)
+            kh1_vita_tile_peak = tile_n;
     }
     tmp = (u8 *)malloc(bytes * 2);
-    if (!tmp)
-        return 0;
+    if (!tmp) {
+        tile[k].src = 0; /* (the block stays the entry's; nothing matches it) */
+        goto noroom;
+    }
     memcpy(tmp, m->mem, bytes); /* (one read of the GPU block into cached RAM) */
-    kh1_texfmt_tile(m->psm, tmp, (int)m->swz, m->w, m->h, mu, mv, tmp + bytes);
+    kh1_sampler_axis_map(&sm->u, m->w, mx);
+    kh1_sampler_axis_map(&sm->v, m->h, my);
+    kh1_texfmt_remap(m->psm, tmp, (int)m->swz, m->w, m->h, mx, my, tmp + bytes);
     memcpy(tile[k].mem, tmp + bytes, bytes);
     free(tmp);
     tile[k].src = m;
     tile[k].ver = m->ver;
-    tile[k].mu = mu;
-    tile[k].mv = mv;
-    tile[k].use = ++tile_use;
+    tile[k].ku = ku;
+    tile[k].kv = kv;
     kh1_vita_tile_made++;
     kh1_vita_tile_us += (u32)(sceKernelGetProcessTimeWide() - t0);
-    return tile[k].id;
+    i = k;
+    kh1_vita_tile_kept--; /* (counted below) */
+found:
+    tile_hint[hh] = (u8)i;
+    tile[i].use = ++tile_use;
+    tile[i].frame = gxm_frame_no;
+    kh1_vita_tile_kept++;
+    return tile[i].id;
+noroom:
+    kh1_vita_tile_noroom++;
+    return m->id;
 }
 #include "looselog.h"
 /* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md, config loosesame=): a loose texture whose pages moved but
@@ -1246,7 +1336,8 @@ static void ps_mark_check(void) {
  * ~11.5 ms each where the game ran at 18-21 fps, the GPU thread's wait passing
  * to the GS worker and to the game.  Only from the frame's start and a scene's
  * begin (no scene open); partial blocks keep the CPU's path. */
-static Target pgs[KH1_CMD_TARGETS][3];
+#define PGS_RING 8 /* (2026-11-15, framewait=0: 3 before) */
+static Target pgs[KH1_CMD_TARGETS][PGS_RING];
 static u8 pgs_next[KH1_CMD_TARGETS];
 static u16 pgq[512][4];
 static float pgv[512 * 24];
@@ -1311,7 +1402,7 @@ static int pend_gpu_target(u32 j) {
     s = &pgs[j][pgs_next[j]];
     if (!target_make(s, t->rt, t->w, t->h))
         return 0;
-    pgs_next[j] = (u8)((pgs_next[j] + 1) % 3);
+    pgs_next[j] = (u8)((pgs_next[j] + 1) % PGS_RING);
     if (s->used && !scene_done(s->used))
         wait_scene(s->used, 1);
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
@@ -1847,6 +1938,9 @@ int kh1_vita_vgldirect = 1;                   /* 0.0.66: config vgldirect= (the 
 u32 kh1_vita_direct_draws, kh1_vita_direct_fall;
 u32 kh1_vita_natjc_mb = 8; /* (0.0.61: 4 was full in 0.0.59's landscape, ~130 ops a window found no room) */
 static u8 *ring_data;
+static GLuint ring_vbos[2]; /* (framewait=0) the two vertex rings, taken in turn */
+static u8 *ring_datas[2];
+static u32 ring_turn;
 static GLuint compile_shader(GLenum type, const char *source) {
     GLuint id = glCreateShader(type);
     GLint ok = 0;
@@ -2367,6 +2461,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     Target *sampled = 0;
     int zbound = 0, using_pal_rb = 0;
     u32 bound_rb = 0;
+    s32 bound_pal = -1; /* (framewait=0) the palette slot the bound texture reads: pal_used */
     SceUInt64 started, scene_t0 = 0;
     Kh1ProfileFlow expand_flow;
     u32 scene_rt = 7, scene_d0 = 0;
@@ -2387,14 +2482,28 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         kh1_vgl_unlock();
         return;
     }
-    finish_at(0);
+    if (kh1_vita_framewait) {
+        finish_at(0);
+        prev_idle = 1;
+    } else {
+        /* the frame before last is done (its ring, and what need_idle's callers wrote for the frame before, are free);
+         * the frame before may still be drawing */
+        wait_scene(frame_last[1], 0);
+        prev_idle = scene_done(frame_last[0]);
+        kh1_vita_fw_frames++;
+        kh1_vita_fw_inflight += !prev_idle;
+        ring_turn ^= 1;
+        ring_vbo = ring_vbos[ring_turn];
+        ring_data = ring_datas[ring_turn];
+    }
     shot();
     state_reset();
     st(ST_FINISH);
     {
-        static u32 seq;
-        if (seq)
-            kh1_natvb_publish(seq);
+        static u32 seq, seq_old;
+        if (prev_idle ? seq : seq_old)
+            kh1_natvb_publish(prev_idle ? seq : seq_old);
+        seq_old = seq;
         seq = r->xseq;
     }
     st(ST_PUBLISH);
@@ -2564,6 +2673,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 bound_texture = 0;
                 sampled = 0;
                 using_pal_rb = 0;
+                bound_pal = -1;
                 st(ST_BEGIN_STATE);
                 break;
             }
@@ -2594,8 +2704,18 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 break;
             case KH1_GXM_PAL_FILL:
                 if (c->slot >= 0 && c->slot < KH1_PALCACHE_SLOTS &&
-                    kh1_pipes_frame_pal(c->slot))
+                    kh1_pipes_frame_pal(c->slot)) {
+                    /* framewait=0: the slot's last draws may be the frame before's, still in flight (a slot a draw of
+                     * this frame bound is not filled again: cmdbuf.h) */
+                    if (!prev_idle && (s32)(pal_used[c->slot] - frame_last[1]) > 0 &&
+                        (s32)(pal_used[c->slot] - frame_last[0]) <= 0 && !scene_done(pal_used[c->slot])) {
+                        SceUInt64 t0 = sceKernelGetProcessTimeWide();
+                        wait_scene(pal_used[c->slot], 0);
+                        kh1_vita_fw_us[0] += (u32)(sceKernelGetProcessTimeWide() - t0);
+                        kh1_vita_fw_waits[0]++;
+                    }
                     memcpy(pal[c->slot], kh1_pipes_frame_pal(c->slot), 1024);
+                }
                 break;
             case KH1_GXM_PAL_READBACK: {
                 Target *s =
@@ -2625,9 +2745,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                2);
                     rb_idx = k;
                     pal_rb = pal_rbs[k];
-                } else
+                } else {
+                    need_idle(3); /* (framewait=0: the one buffer may still be read by the frame before's draws) */
                     wait_scene(s->used > pal_rb_used ? s->used : pal_rb_used,
                                2);
+                }
                 st(ST_RB_WAIT);
                 if (kh1_vita_rbcache && s->w >= 16 && s->h >= 16) {
                     /* the 16 x 16 entries' rows copied out whole first (the
@@ -2732,6 +2854,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 view[0] = view[1] = 1;
                 sampled = 0;
                 using_pal_rb = 0;
+                bound_pal = -1;
                 if (c->src) {
                     Target *s =
                         c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
@@ -2801,6 +2924,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         }
                         using_pal_rb = p == pal_rb;
                         bound_rb = rb_idx;
+                        if (!using_pal_rb)
+                            bound_pal = c->pslot;
                         vglTexturePalettePointer(GL_TEXTURE_2D, p);
                     }
                 }
@@ -2930,6 +3055,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         pal_rb_used = scene_no;
                         rb_used_g[bound_rb] = scene_no;
                     }
+                    if (bound_pal >= 0)
+                        pal_used[bound_pal] = scene_no;
                 }
                 if (dsm) ds_t[0] = sceKernelGetProcessTimeWide();
                 prog = prog_sel;
@@ -3158,6 +3285,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         pend_flush(&tgt[display]);
     glFlush();
     fence_scenes();
+    frame_last[1] = frame_last[0];
+    frame_last[0] = scene_no;
     st(ST_TAIL);
     frames++;
     kh1_vita_us_gpu += (u32)(sceKernelGetProcessTimeWide() - started);
@@ -3340,6 +3469,21 @@ int kh1_vita_gxm_init(void) {
     glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);
     glBufferData(GL_ARRAY_BUFFER, KH1_RING_VERTEX_BYTES, 0, GL_DYNAMIC_DRAW);
     ring_data = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
+    ring_vbos[0] = ring_vbo;
+    ring_datas[0] = ring_data;
+    if (!kh1_vita_framewait) { /* 2026-11-15: the second ring; without it every frame's start waits as before */
+        glGenBuffers(1, &ring_vbos[1]);
+        glBindBuffer(GL_ARRAY_BUFFER, ring_vbos[1]);
+        glBufferData(GL_ARRAY_BUFFER, KH1_RING_VERTEX_BYTES, 0, GL_DYNAMIC_DRAW);
+        ring_datas[1] = vglGetBufferDataPointer(GL_ARRAY_BUFFER);
+        if (!ring_datas[1]) {
+            kh1_vita_log("kh1-vgl: no GPU memory for the second vertex ring: framewait=1\n");
+            kh1_vita_framewait = 1;
+        }
+    }
+    kh1_vita_log("kh1-vgl: framewait=%d: %s\n", kh1_vita_framewait,
+                 kh1_vita_framewait ? "each frame's start waits for the GPU to finish the frame before"
+                                    : "the frame before may still be drawing while a frame is submitted (two vertex rings)");
     if (kh1_natvb && kh1_vita_natvb_mb) {
         glGenBuffers(1, &native_vbo);
         glBindBuffer(GL_ARRAY_BUFFER, native_vbo);

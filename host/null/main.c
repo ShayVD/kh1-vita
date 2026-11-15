@@ -1451,6 +1451,11 @@ int main(int argc, char **argv) {
                 extern int kh1_gxm_bgkeep;
                 if (getenv("KH1_HOST_BGKEEP")) kh1_gxm_bgkeep = atoi(getenv("KH1_HOST_BGKEEP"));
                 { extern int kh1_gxm_fragcut; if (getenv("KH1_HOST_FRAGCUT")) kh1_gxm_fragcut = atoi(getenv("KH1_HOST_FRAGCUT")); }
+                { /* 2026-11-15 (sampler.h): region windows from mapped copies (gxm.c's stand-in for vitagl.c's tile textures) */
+                    extern int kh1_sampler_remap, kh1_sampler_tile;
+                    if (getenv("KH1_HOST_REGMAP")) kh1_sampler_remap = atoi(getenv("KH1_HOST_REGMAP"));
+                    if (getenv("KH1_HOST_REGTILE")) kh1_sampler_tile = atoi(getenv("KH1_HOST_REGTILE"));
+                }
             }
         }
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */

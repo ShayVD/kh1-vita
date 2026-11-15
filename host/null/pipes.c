@@ -522,6 +522,13 @@ static void state_of(const u32 *d, KH1DrawState *od, KH1RenderPass *op) {
     c43.vx0 = -view_side16;
     c43.vw = 8192 + 2 * view_side16;
     memcpy(&r, d, sizeof r);
+    if (w[4] && kh1_sampler_remap) { /* 2026-11-15: a full-screen packet's u stretch scales the draw's s and the shader's
+                                      * region with it (cmdbuf.c sk_region): its state keeps the shader's step */
+        int rm = kh1_sampler_remap;
+        kh1_sampler_remap = 0;
+        kh1_drawstate_of(&r, od);
+        kh1_sampler_remap = rm;
+    } else
     kh1_drawstate_of(&r, od);
     kh1_target_of(r.frame_lo, r.frame_hi, r.zbuf_lo, r.zbuf_hi, r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale, op);
 }

@@ -314,6 +314,17 @@ static u16 *pendw;
 static size_t pendw_n;
 static u32 n_hidden;
 static int draw_costly; /* the draw being rasterised blends or can discard */
+/* 2026-11-15 (docs/first-district-gpu.md; KH1_HOST_GXM_CALLS): what a tile-based deferred GPU shades of a scene.  An
+ * opaque fragment (no blend, no discard, no frame read, every channel written) is shaded only if it is still the
+ * pixel's front one when a fragment that reads the target arrives or the scene ends; a fragment that blends, reads the
+ * frame or can discard is shaded when it arrives and passes depth.  popq: a pixel holds an opaque fragment not yet
+ * shaded.  t_op: opaque fragments shaded; t_hid: opaque ones never shaded (covered first); t_cost: the others shaded.
+ * And each draw's source alpha range among the fragments it wrote (a_lo .. a_hi, the output's alpha byte): a blended
+ * draw whose alpha is 255 throughout (0x80 on the GS's scale) writes what an opaque one would */
+static u8 *popq;
+static size_t popq_n;
+static u32 t_op, t_hid, t_cost, a_lo = 255, a_hi;
+static int draw_reads; /* the draw being rasterised reads the target (a blend, a frame read, a partial mask) */
 /* 2026-11-14 (gxmrec.h bgkeep): the scene being run is the keep scene.  Only pictures' frames are rasterised, and the
  * kept background is drawn once, in whatever frame its draws had stayed the same for long enough: its scene is
  * rasterised in any frame, or a later picture would copy a target that was never drawn */
@@ -428,6 +439,12 @@ static void do_begin(const SceGxmColorSurface *cs, const SceGxmDepthStencilSurfa
         pendw = realloc(pendw, pendw_n * sizeof *pendw);
     }
     if (pendw) memset(pendw, 0, (size_t)g.ch * g.cstride * sizeof *pendw);
+    if (popq_n < (size_t)g.ch * g.cstride) {
+        popq_n = (size_t)g.ch * g.cstride;
+        popq = realloc(popq, popq_n);
+    }
+    if (popq) memset(popq, 0, (size_t)g.ch * g.cstride);
+    t_op = t_hid = t_cost = 0;
     g.c_zload = (ds->zlsControl & 2) != 0;
     g.c_zstore = (ds->zlsControl & 4) != 0;
     if (!(ds->zlsControl & 4)) { /* not to be stored: the memory as it is, put back at the end */
@@ -467,6 +484,12 @@ static void do_end(void) {
      * that only tests depth, does not see on the GPU) */
     if (g.ds && !(g.ds->zlsControl & 4)) memcpy(g.z, g.zsave, (size_t)g.ch * g.zstride * 4);
     if (df32 && g.ds && !(g.ds->zlsControl & 4) && zf_cur && zf_save) memcpy(zf_cur, zf_save, (size_t)g.ch * g.zstride * sizeof(f32));
+    if (dbg_calls > 0 && g.raster && g.col && popq) { /* (the opaque fragments still waiting are shaded at the scene's end) */
+        size_t q, n = (size_t)g.ch * g.cstride;
+        for (q = 0; q < n; q++) t_op += popq[q];
+        printf("kh1-gxm-tbdr: frame %u scene %u: %u x %u: a deferred GPU shades %u opaque fragments (%u more never, covered first) and %u "
+               "that blend, read the frame or can discard\n", frame, cscene, g.cw, g.ch, t_op, t_hid, t_cost);
+    }
     if (cost && g.raster && g.col) {
         printf("kh1-gxm-cost: frame %u scene %u: %u x %u at %p, depth load %u store %u; %u draws, %u vertices, %u triangles; "
                "%u fragments (%.2f screens), %u blended, %u textured, %u reading the frame\n", frame, cscene, g.cw, g.ch,
@@ -694,7 +717,7 @@ static void pixel(s32 x, s32 y, const Vary *v) {
     if (g.fp->fetch) g.c_fetch++;
     if (sp) g.c_tex++;
     if (g.fp->blend && g.fp->bi.colorFunc != SCE_GXM_BLEND_FUNC_NONE) g.c_blend++;
-    if (r.discarded) { g.n_disc++; return; }
+    if (r.discarded) { g.n_disc++; t_cost++; return; }
     if (!stest(g.sfunc, g.sref & g.smask, st & g.smask)) {
         *z = (*z & 0xFFFFFF) | (((st & ~g.swmask) | (sop(g.sfail, st) & g.swmask)) & 0xFF) << 24;
         return;
@@ -751,6 +774,17 @@ df32_pass:
     }
     if (dbg_verts && x == 5 && y == 0) printf("kh1-gxm-mock:   pixel (5, 0) = %08x\n", out);
     if (out == *c && zsame) g.n_same++;
+    if ((u32)o[3] < a_lo) a_lo = (u32)o[3];
+    if ((u32)o[3] > a_hi) a_hi = (u32)o[3];
+    if (popq) {
+        u8 *pq = &popq[y * g.cstride + x];
+        if (!draw_costly) { t_hid += *pq; *pq = 1; }
+        else {
+            t_cost++;
+            if (draw_reads) t_op += *pq; else t_hid += *pq;
+            *pq = 0;
+        }
+    }
     if (pendw) {
         u16 *pw = &pendw[y * g.cstride + x];
         if (draw_costly) { if (*pw != 0xFFFF) ++*pw; }
@@ -927,6 +961,8 @@ static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned in
     g.c_verts += n;
     draw_costly = (g.fp->blend && g.fp->bi.colorFunc != SCE_GXM_BLEND_FUNC_NONE) || g.fp->fetch || strstr(g.fp->p->text, "discard") != 0 ||
                   (g.fp->blend && g.fp->bi.colorMask != SCE_GXM_COLOR_MASK_ALL);
+    draw_reads = (g.fp->blend && g.fp->bi.colorFunc != SCE_GXM_BLEND_FUNC_NONE) || g.fp->fetch ||
+                 (g.fp->blend && g.fp->bi.colorMask != SCE_GXM_COLOR_MASK_ALL);
     for (i = 0; i + 2 < n; i += 3) {
         Vary v[3];
         vertex(ix32 ? idx32[i] & msk : idx[i], &v[0]);
@@ -939,10 +975,12 @@ static void do_draw(SceGxmPrimitiveType t, const void *ix, int ix32, unsigned in
         else triangle(&v[0], &v[1], &v[2]);
     }
     if (g.raster && dbg_calls) {
-        printf("kh1-gxm-mock:     %u pixels covered, %u discarded, %u failed depth, %u unchanged, call %u, hides %u\n", g.n_in, g.n_disc,
-               g.n_zfail, g.n_same, g.call, n_hidden);
+        printf("kh1-gxm-mock:     %u pixels covered, %u discarded, %u failed depth, %u unchanged, call %u, hides %u, alpha %u..%u\n", g.n_in, g.n_disc,
+               g.n_zfail, g.n_same, g.call, n_hidden, a_lo, a_hi);
         g.n_in = g.n_disc = g.n_zfail = g.n_same = 0;
         n_hidden = 0;
+        a_lo = 255;
+        a_hi = 0;
     }
 }
 
@@ -1049,7 +1087,12 @@ static void hook(const KH1CmdRec *r) {
             const KH1GxmCall *q = &gr.call[i];
             const KH1Cmd *k = q->cmd < r->ncmd ? &r->cmd[q->cmd] : 0;
             printf("kh1-gxm-mock:   %s", kh1_gxm_call_str(q));
-            if (q->op == KH1_GXM_SET_TEXTURE && k) printf(" %s", k->d.sampler.linear ? "linear" : "point");
+            if (q->op == KH1_GXM_SET_TEXTURE && k) { /* (2026-11-15: and each axis's rule, for the region windows' count) */
+                const KH1Sampler *sm = &k->d.sampler;
+                printf(" %s; u wm %u sh %u %u..%u of %u tile %u; v wm %u sh %u %u..%u of %u tile %u; psm %02x", sm->linear ? "linear" : "point",
+                       sm->u.wm, sm->u.shader, sm->u.lo, sm->u.hi, sm->u.n, sm->u.tile, sm->v.wm, sm->v.shader, sm->v.lo, sm->v.hi, sm->v.n,
+                       sm->v.tile, k->d.tex0_lo >> 20 & 63);
+            }
             /* 2026-11-14: a GS path draw's box, alpha range and first colour (its vertices are in the ring) */
             if (q->op == KH1_GXM_DRAW && !q->nmat && k && !k->xv && (u64)q->v0 * 32 + (u64)q->nv * 32 <= r->vring.head) {
                 const KH1GpuVert *gv = (const KH1GpuVert *)(const void *)(r->vring.base + r->vring.cur * r->vring.slot + q->v0 * 32);

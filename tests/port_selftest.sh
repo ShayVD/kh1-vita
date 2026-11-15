@@ -452,7 +452,8 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   "$W/texfunc_test" > "$W/texfunc.log" || { cat "$W/texfunc.log"; exit 1; }
   tail -n 1 "$W/texfunc.log"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/sampler_test" \
-      "$ROOT/tests/host/sampler_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/sampler.c"
+      "$ROOT/tests/host/sampler_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/sampler.c" \
+      "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texcache.c"
   "$W/sampler_test" > "$W/sampler.log" || { cat "$W/sampler.log"; exit 1; }
   tail -n 1 "$W/sampler.log"
   # the blend state, alpha test and destination alpha a port's GPU runs (renderer-spec 4.13 "Session 121")
