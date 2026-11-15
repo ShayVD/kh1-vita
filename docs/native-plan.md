@@ -3650,20 +3650,43 @@ without a fault, and that a walk covers the same ground a vblank.
 - Vita3K's timing is not the Vita's. Its `gametime=2` numbers show the clock path works, not what the Vita will give.
 - Fights, the Gummi ship, movies with the count on, a save and load, and the pause menu were not played.
 
-**Owed on the Vita** (VPK 0.6.61; 0.6.60 is an earlier build of the same day with an older pad rule, do not use it):
+**On the Vita** (2026-11-15, VPK 0.6.61 through `tools/vita/hw_run.sh`; logs `build/hw/0.6.61-*` in the main
+checkout; the owner's config plus `renderer=native fps=1 wide=1 skipscenes=0`, as 0.6.0's baseline runs; means of
+the watchdog's 2 s windows in a stretch, scratch `build/fs/speed.py`). The game's speed / pictures a second:
 
-1. `pad=ux0:data/kh1/tt_vita.txt gametime=2` against `gametime=0`: the watchdog's `gametime` lines over the First
-   District and the busier view (vblanks given / 120 is the game's speed; expect ~120 with 2.5-3.8 a hook, where
-   `gametime=0` gives 2.00), and that pictures/s is not lower than with `gametime=0`. The route walked will differ
-   from the script's; that is expected.
-2. The default scripted runs (`tt_vita.txt`, `distart=1 frames=7000`) print `(off: a pad script plays)` and match
-   0.6.0's numbers.
-3. Hands-on, default config: walking and the camera in the First District feel right at full speed; the pause menu
-   over it; a fight (the larger steps with enemies); a room change and a save; the play timer against a watch.
-4. Destiny Islands' opening cutscene by hand (no `distart=1`): the pictures stay with the sound.
-5. A movie (the opening) with the count on: the movie has its own clock (`movies=`), check it still ends on time.
-6. If a step of 4-5 vblanks misbehaves anywhere (something passing through a wall, a missed trigger): `gametimecap=3`
-   and whether it goes away.
+| Traverse Town (`tt_vita.txt`, `frames=7000`) | 0.6.0 (`0.6.0-tt-base-1`) | 0.6.61, count off (the default under a script) | `gametime=2`, run 1 | `gametime=2`, run 2 | `gametime=2 gametimecap=3` |
+| --- | --- | --- | --- | --- | --- |
+| the save's room (3,030-4,070) | 100 % / 29.8 | 100 % / 29.9 | 100 % / 29.9 | 100 % / 29.8 | 100 % / 29.7 |
+| First District, walking (4,450-5,700) | 84 % / 25.1 | 84 % / 25.2 | **98 %** / 24.5 | **98 %** / 24.5 | 100 % / 25.0 |
+| the pause menu (5,745-6,095) | 40 % / 24.0 | 40 % / 24.0 | **100 %** / 24.0 | **101 %** / 24.0 | 101 % / 24.0 |
+| the busier view (6,560-6,950) | 62 % / 18.7 | 62 % / 18.8 | **99 %** / 17.5 | **99 %** / 17.7 | 92 % / 18.5 |
+
+| Destiny Islands (`distart=1`, `frames=12000`) | 0.6.0 | 0.6.61 default | `gametime=2` |
+| --- | --- | --- | --- |
+| the slowest stretch (4,500-5,000) | 74 % / 22.0 | 81 % / 22.2 | 85 % / 24.0 |
+| the rest (6,000-12,000) | 100 % / 30.0 | 100 % / 30.0 | 100 % / 30.0 |
+
+- **The game runs at full speed** where it ran at 84 %, 62 % and 40 %. All six runs reached their last frame with 0
+  bad DMA sends.
+- **The scripted default is unchanged**: 25.2 / 24.0 / 18.8 against 0.6.0's 25.1 / 24.0 / 18.7 is within the 0.1 the
+  runs repeat to. Its log says `(off: a pad script plays)`.
+- **The picture rate is a little lower with the count on**: 0.7 pictures/s in the First District, the same in both
+  runs, so real. About 1.1 in the busier view, but that stretch is two windows a run with the count on (it passes
+  in fewer seconds) and the player has walked further than in the baseline, so the view may not be the same one:
+  weak. The pause menu and the save's room do not move. The cause was not looked for. With `gametimecap=3` (one run)
+  the First District reads 25.0 and the busier view 18.5 at 92 %; one run does not say whether the cap is what
+  brought the rate back.
+- With the count on the stretches' frame ranges are game time, so the pause menu's stretch lasts 2 windows, not 7.
+- Destiny Islands' slow stretch is not at 100 % with the count on: it has stalls longer than the cap, and the
+  vblanks over it are dropped (239 in the run). In the default run the count comes on at the script's end line,
+  which is why that column moves too.
+- `hw_run.sh` installed the whole app on the first run (0.6.61's `sce_sys/` differed), so the console has 0.6.61
+  now. The Vita left the network during the fifth run's wait; the run had ended, its log was fetched afterwards and
+  the owner's files were put back (config.txt 147 bytes, the same sha1 as before).
+
+**Still owed on the Vita** (by hand; nothing below was done): walking and the camera at full speed, a fight, a room
+change and a save, the play timer against a watch, Destiny Islands' opening cutscene against its sound, the opening
+movie with the count on; and why the First District loses 0.7 pictures/s with the count on.
 
 ## Beyond speed: the rest of the game native (added 2026-11-02)
 
