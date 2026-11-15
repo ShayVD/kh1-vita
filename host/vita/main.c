@@ -504,7 +504,7 @@
  *                             before); 1, the default: REGION_CLAMP and every REGION_REPEAT axis of a P4 / P8 texture
  *                             drawn from a copy whose texels are mapped by the GS's rule, read direct with the GPU's
  *                             clamp or repeat (vitagl.c kh1_vita_regmap, sampler.h kh1_sampler_remap;
- *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (12)
+ *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (8)
  *       regtile=0             2026-11-12: REGION_REPEAT draws through the shader's taps (as before); 1, the default: a
  *                             tile at the origin (fix 0, mask 2^k - 1) drawn from a repeated tile texture with the
  *                             GPU's repeat and a direct texel read (sampler.c, vitagl.c; the shack's waterfall)
@@ -1778,6 +1778,12 @@ static int watchdog(SceSize args, void *argp) {
                      "it before a palette fill %u (%u ms), a texture store %u (%u ms), a tile texture %u (%u ms), other %u "
                      "(%u ms)\n", kh1_vita_framewait, ff - fw_f0, fi - fw_i0, w[0], us[0] / 1000, w[1], us[1] / 1000, w[2],
                      us[2] / 1000, w[3], us[3] / 1000);
+                {
+                    void kh1_vita_gxm_memfree(u32 *vram, u32 *ram);
+                    u32 mv, mr;
+                    kh1_vita_gxm_memfree(&mv, &mr);
+                    vlog("kh1-vita: vitaGL memory free: %u KiB of the GPU's (CDRAM), %u KiB of main\n", mv, mr);
+                }
                 fw_i0 = fi;
                 fw_f0 = ff;
             }

@@ -70,7 +70,7 @@ void kh1_sampler_remap_of(KH1Sampler *s) {
     a[0] = &s->u;
     a[1] = &s->v;
     for (i = 0; i < 2; i++) {
-        if (a[i]->shader == KH1_SHADER_TAPS) {
+        if (a[i]->shader == KH1_SHADER_TAPS && kh1_sampler_remap != 2) {
             a[i]->shader = KH1_SHADER_NONE;
             a[i]->addr = KH1_ADDR_REPEAT;
             a[i]->tile = 2;

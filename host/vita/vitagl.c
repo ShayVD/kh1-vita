@@ -336,6 +336,7 @@ static void wait_scene(u32 n, int at) {
 int kh1_vita_framewait = 0;
 volatile u32 kh1_vita_fw_waits[4], kh1_vita_fw_us[4], kh1_vita_fw_inflight, kh1_vita_fw_frames;
 static u32 frame_last[2]; /* the last scene of the frame before, and of the one before that */
+static u32 frame_seq[2];  /* and natvb's hand-over number each of those two frames carried (KH1CmdRec.xseq) */
 static int prev_idle;     /* the frame before's scenes are known done */
 static void need_idle(int why) { /* why: 0 a palette, 1 a texture, 2 a tile texture, 3 other */
     SceUInt64 t;
@@ -535,7 +536,7 @@ int kh1_vita_regtile = 1;
  * frame used is not given up, and a draw that finds no room binds the source itself (its texels outside the window
  * are then the atlas's, not the window's edge: counted, `regmap ... no room`) */
 int kh1_vita_regmap = 1;
-u32 kh1_vita_tile_mb = 12;
+u32 kh1_vita_tile_mb = 8; /* (Vita3K, 0.7.32: 13.8 MiB of CDRAM free with 5.7 MiB of copies held) */
 u32 kh1_vita_tile_made, kh1_vita_tile_kept, kh1_vita_tile_us, kh1_vita_tile_target, kh1_vita_tile_noroom, kh1_vita_tile_peak,
     kh1_vita_tile_bytes, kh1_vita_tile_binds[4];
 #define TILE_N 192
@@ -547,6 +548,12 @@ static struct {
 } tile[TILE_N];
 static u32 tile_use, tile_n;
 static u8 tile_hint[256];
+/* 2026-11-15: vitaGL's free memory in KiB, the GPU's (CDRAM) and main (the watchdog's framewait line: the second vertex
+ * ring and the mapped copies come out of it) */
+void kh1_vita_gxm_memfree(u32 *vram, u32 *ram) {
+    *vram = (u32)(vglMemFree(VGL_MEM_VRAM) >> 10);
+    *ram = (u32)(vglMemFree(VGL_MEM_RAM) >> 10);
+}
 static u32 tile_key(const KH1SamplerAxis *a) { return a->tile ? (u32)a->tile << 20 | (u32)a->lo << 10 | (u32)a->hi : 0; }
 static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
     u32 ku = tile_key(&sm->u), kv = tile_key(&sm->v), i, k = TILE_N, bytes = kh1_texfmt_stride(m->psm, m->w) * m->h,
@@ -2492,20 +2499,13 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         prev_idle = scene_done(frame_last[0]);
         kh1_vita_fw_frames++;
         kh1_vita_fw_inflight += !prev_idle;
-        ring_turn ^= 1;
-        ring_vbo = ring_vbos[ring_turn];
-        ring_data = ring_datas[ring_turn];
     }
     shot();
     state_reset();
     st(ST_FINISH);
-    {
-        static u32 seq, seq_old;
-        if (prev_idle ? seq : seq_old)
-            kh1_natvb_publish(prev_idle ? seq : seq_old);
-        seq_old = seq;
-        seq = r->xseq;
-    }
+    /* (the numbers are kept with frame_last, at the frame's end: a frame skipped after this point names no scenes) */
+    if (prev_idle ? frame_seq[0] : frame_seq[1])
+        kh1_natvb_publish(prev_idle ? frame_seq[0] : frame_seq[1]);
     st(ST_PUBLISH);
     if (kh1_vita_pendlazy) {
         kh1_vita_pend_held += pend_n;
@@ -2526,6 +2526,13 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
         skip("vertex ring overflow");
         kh1_vgl_unlock();
         return;
+    }
+    if (!kh1_vita_framewait) { /* the other vertex ring: the one the frame before last read (here, past the last point the
+                                * frame can be given up at: a ring is taken only by a frame whose scenes frame_last
+                                * will name) */
+        ring_turn ^= 1;
+        ring_vbo = ring_vbos[ring_turn];
+        ring_data = ring_datas[ring_turn];
     }
     {
         static u32 vbytes;
@@ -3287,6 +3294,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     fence_scenes();
     frame_last[1] = frame_last[0];
     frame_last[0] = scene_no;
+    frame_seq[1] = frame_seq[0];
+    frame_seq[0] = r->xseq;
     st(ST_TAIL);
     frames++;
     kh1_vita_us_gpu += (u32)(sceKernelGetProcessTimeWide() - started);

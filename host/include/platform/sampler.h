@@ -76,7 +76,11 @@ extern int kh1_sampler_tile;
  * kh1_sampler_remap_of turns a sampler's shader steps into such axes (tile 2 / 3) when kh1_sampler_remap is set; the
  * caller applies it only to a texture the backend can copy (drawstate.c: PSMT8 / PSMT4, the texture cache's; a
  * render target sampled is never indexed).  kh1_sampler_axis_map fills map[x] for x in 0 .. n - 1 with the source
- * texel of the copy's texel x (x itself on an axis with no tile) */
+ * texel of the copy's texel x (x itself on an axis with no tile).
+ * kh1_sampler_remap 2 (the host's KH1_HOST_REGMAP=2, for the picture checks) maps only the REGION_CLAMP axes: the
+ * shader's clamp of the coordinate reads the same texels with the same weights as the copy does, so the pictures are
+ * the same to the byte; its REGION_REPEAT step wraps the coordinate and reads once, which blends across the window's
+ * seam where the GS (and the copy) wrap each tap (shadergen.c), so those pictures differ at the seams */
 extern int kh1_sampler_remap;
 void kh1_sampler_remap_of(KH1Sampler *s);
 void kh1_sampler_axis_map(const KH1SamplerAxis *a, u32 n, u16 *map);

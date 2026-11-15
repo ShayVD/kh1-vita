@@ -1,6 +1,6 @@
 # Traverse Town's First District: the wait at the frame's start, the map's region windows (`framewait=`, `regmap=`)
 
-2026-11-15, `feat/first-district-gpu`. config.txt `framewait=`, `regmap=`, `tilemb=`; host `KH1_HOST_REGMAP`,
+2026-11-15, `feat/first-district-gpu`, VPK 0.7.33. config.txt `framewait=`, `regmap=`, `tilemb=`; host `KH1_HOST_REGMAP`,
 `KH1_HOST_REGTILE`. "The plan" is `docs/native-plan.md`; its sections are named in quotes. Figures marked *host* are
 the GPU stand-in's (tests/host/gxm_mock.c, the ARM build under qemu); figures marked *Vita* are from logs of the
 real console, with the run named.
@@ -98,3 +98,173 @@ What the count says:
   on the Vita, each a load and a store of colour and depth, 260,352 pixels each way. Removing them needs each shadow's
   copy of the slot kept apart (a target of its own for each capture), so that every shadow pass can go ahead of the
   3D scene; see "Left".
+
+## The wait at the frame's start left out (`framewait=0`; 1 = as before)
+
+host/vita/vitagl.c. The frame op began with `finish_at(0)`, a `glFinish`: every scene of the frame before done, so that
+the vertex ring, the palettes, the textures and the targets could be written again. With `framewait=0` the frame
+before may still be drawing while a frame is submitted; never the one before that (its last scene's fence is waited
+for at the frame's start, which is normally long done: one frame in flight at most, as the recorder's rings and
+natjc's kept lists already allow for). What the wait protected is protected piece by piece:
+
+| what the CPU writes that the GPU reads | with `framewait=0` |
+| --- | --- |
+| the vertex ring (4 MiB, the frame's GS path vertices and joined indices) | two buffers taken in turn: the one a frame fills was last read by the frame before last |
+| natvb's entries (the cached runs' GPU memory, reused once the GPU has read the frames that named them) | `kh1_natvb_publish` gets the number of the newest frame whose scenes are known done: the frame before's when its last fence is done at the frame's start, else the one before that |
+| a palette slot filled (`PAL_FILL`, 1 KiB the GPU reads in place) | a wait for the last scene whose draws bound that slot, when it is one of the frame before's (`pal_used`); a slot a draw of the same frame bound is never filled again (cmdbuf.h) |
+| a texture stored (`TEX_UPLOAD`, a loose texture), a tile texture or mapped copy made, the one CLUT read-back buffer of `rbjoin=0` | `need_idle`: a wait for the frame before's last scene, which is what the frame-start wait gave them |
+| a target's pixels written by the CPU (the uploads into targets) | as before, a wait for that target's last scene (`pend_flush_sel`), or at a scene's begin the GPU's own copy from a staging target with no wait (`pendgpu`, already used once a picture). The staging targets are a ring of 8 a target (3 before): with two flushes a picture the third came back to one the frame before still read |
+| CLUT read-backs (`rbjoin`'s ring of 8), blits, snapshots, stores, the shots, a target made again | their own waits for their own scenes, as before |
+| the uniforms, the matrices, the present's and the staging copies' vertices | vitaGL copies them at the call (GXM's rings, its per-swap pool of three) |
+
+The counters: the `gpu waits` line's first figure is now the waits left at the frame's start plus `need_idle`'s; the
+new `framewait=` line says how many frames were submitted with the frame before still drawing and the waits that
+were made for it, by reason; a `vitaGL memory free` line gives the room the second ring came out of. If the second
+ring cannot be allocated the backend falls back to `framewait=1` and says so.
+
+What is exact and what is not: the calls, their order and their data are the same; only when the CPU's writes happen
+relative to the GPU's reads changes, and each write waits for the last read of what it overwrites. So the pictures
+are the same by construction, not by a comparison: neither the host's stand-in (it runs gxm.c, and draws a frame
+before the next begins) nor Vita3K (it gives no time between a submit and its drawing that a race could show in)
+can show a missed case. The Vita's pictures can (`shot=`), and the list above is the review.
+
+## The map's region windows from mapped copies (`regmap=1`; 0 = as before)
+
+host/port/sampler.c `kh1_sampler_remap_of`, host/port/texfmt.c `kh1_texfmt_remap`, host/vita/vitagl.c `tile_texture`;
+gxm.c makes the same copies on the host's stand-in (`KH1_HOST_REGMAP`, `KH1_HOST_REGTILE`).
+
+The GS applies a region to each tap's texel: REGION_CLAMP reads texel c clamped to MIN .. MAX, REGION_REPEAT reads
+(c & MASK) | FIX. The port's shader did REGION_CLAMP by clamping the coordinate (ST divided by Q in the shader, a
+clamp on each axis, then a read at the computed coordinate), and REGION_REPEAT by wrapping the coordinate and reading
+once, which is the GS's rule for a point sample but blends across the window's seam for a bilinear one. `regtile`
+(2026-11-12) took the repeats that are a tile at the origin out of the shader: a second texture of the same size
+whose texel x is the source's x & MASK, read with the GPU's repeat.
+
+`regmap` does that for every region axis of an indexed texture (PSMT8, PSMT4: the map's atlases). The copy's texel
+(x, y) is the source's texel at the GS's rule for x and for y (`kh1_sampler_axis_map`: x clamped to MIN .. MAX, or
+((x & MASK) | FIX) & (n - 1)), and the GPU reads it with its own clamp to edge or repeat. A tap at c then reads the
+copy's texel c clamped to 0 .. n - 1 (or c & (n - 1)), and the rule of that is the rule of c, because MIN .. MAX lies
+inside 0 .. n - 1 and the mask and fix lie below n: every tap gets the texel the GS names, with the GPU's own bilinear
+weights between them. The draw's sampler has no shader step left, so its pipeline is a plain texture's and the fast
+form reads the texel straight from the interpolated coordinate (`tex2Dproj`, shadergen.c's fast 2): no divide, no
+clamp, no dependent read.
+
+- **Which draws**: a draw state whose texture is PSMT8 or PSMT4 and whose sampler has a shader step, unless a
+  full-screen packet's u stretch is in force (cmdbuf.c scales the draw's s and the shader's region then; its state
+  keeps the shader's step, pipes.c `state_of`). A render target is never sampled as an indexed texture, so the
+  shadows' sprites (CT32, the slot) keep the shader's clamp.
+- **The copies**: per (texture entry, its store, both axes' rules), 192 entries within `tilemb=` MiB (8). The First
+  District picture of frame 4,768 binds 37 of them, 2.4 MiB (P4 512 x 256 and P8 256 x 256: 64 KiB each). A copy is
+  made the first time its window is drawn (the source's bytes read back once, mapped in cached memory, written once)
+  and again only when its source is stored again; the least recently used one makes room, never one a draw of the
+  frame bound; a draw that finds no room binds the source itself and is counted (`regmap ... no room`: its texels
+  outside the window are then the atlas's).
+- **The log**: `regmap=1: N binds of a tile at the origin, N of another repeat window, N of a clamp window; the most
+  copies held ...; N binds found no room`, and `regtile`'s line with the copies made and their ms.
+
+## Checked
+
+**Unit test** (x86 `-m32`, the kh1-host-tc container; tests/port_selftest.sh's `sampler_test`, 37 checks): the sweep of
+every pair of wrap modes, point and bilinear, at every 1/16 texel from 4 texels left of the texture to 4 past it,
+again with every region axis a mapped copy (alone and with regtile's tiles): the port's sample is the GS's in every
+case. And the copies themselves: more than 200 of them over P8, P4 and RGBA8 texels, every tap from 3 texels left to 3 past
+read with the GPU's clamp or repeat is the source's texel at the GS's rule (0 wrong).
+
+**The host's pictures** (the ARM stand-in under qemu, `tt_vita.txt` with `KH1_HOST_GOTO=3,0,0`, Vita-like; gxm.c makes
+the copies a bind):
+
+| compared with the shader's steps (`KH1_HOST_REGMAP=0 KH1_HOST_REGTILE=0`) | whole picture, frame 4,768 (260,352 pixels of the 3D target) | route, a picture every 251 frames from 3,000 to 6,950, every 4th pixel each way |
+| --- | --- | --- |
+| clamp windows mapped (`KH1_HOST_REGMAP=2`) | **identical** (hash `8a50e32e` both) | **all 32 hashes the same** |
+| every window mapped (`KH1_HOST_REGMAP=1 KH1_HOST_REGTILE=1`, the Vita's defaults) | 495 pixels differ, 207 of them by one step of 255, the largest by 16 | 17 of 32 hashes differ; the clamp-heavy picture of frame 5,270 and the pause menu's are the same |
+
+So the part this branch adds on the Vita, the clamp windows, is the same picture to the byte on the stand-in. The
+495 pixels are the repeat windows': they lie on thin lines, the seams of the cobbles' and walls' tiles, where the
+shader's single read blends the window's last texel with the atlas's next one and the copy blends it with the
+window's first, as the GS does (shadergen.c's own note on its REGION_REPEAT step). On the Vita those windows are
+tiles at the origin and `regtile=1` has drawn them from copies since 2026-11-12; `regmap` adds the same for a repeat
+window with a fix, of which these pictures have none.
+
+What the stand-in does not show: it interprets the shaders' exact forms with float bilinear weights. On the Vita a
+clamp-window draw moves from the fast form with its own divide and clamp to the fast form's direct read
+(`tex2Dproj`), as every plain texture did with `fastfs=2`: the texels are the same, the GPU's own divide and filter
+weights may round a filtered value one step of 255 the other way. That is the difference `fastfs=2` already has
+against `fastfs=1`; the Vita's `shot=` pair below is its measure for these draws.
+
+**Vita3K** (`tt_vita.txt` with `goto=3,0,0`, `renderer=native fps=1 wide=1 frames=6400`, held for window captures
+at 4,800 / 5,300 / 5,790 / 6,300; build/ff/v3k/ in the worktree):
+
+- VPK 0.7.30 (`framewait` only): the defaults and `framewait=1` both ran to the end, 0 skipped draws. With the
+  defaults 108-121 of each window's ~120 frames were submitted with the frame before still drawing; waits left: 0
+  before a palette fill, 0-1 a window before a texture store (6-15 ms, at a room's load), none other.
+- VPK 0.7.31 (both): the defaults and `regmap=0` ran to the end, 0 skipped draws, no shader or link error. With
+  the defaults a window binds 1,130-1,430 clamp windows and 280-720 tiles from copies; the most copies held over the
+  save's room and the First District is 89 (5.7 MiB), 0 binds found no room. The draws in the fast form with
+  a computed read fall from 3,360 a window to 840 (the shadows' sprites, the HUD's and effects' other forms), the
+  direct ones rise from 9,960 to 12,540.
+- The captures: the First District at 4,800 and the room at 5,300 are whole in every run (walls, cobbles, signs,
+  characters, HUD). The runs are not the same frame for frame (the room's load lands on 2,839-2,843), so they are
+  not compared pixel for pixel. Vita3K's milliseconds are its JIT's: none is read here.
+- VPK 0.7.32 (the ring taken past the last point a frame can be given up at, natvb's number kept with the frame):
+  the defaults and both off ran to the end, 0 skipped draws. vitaGL's free memory late in the run: 13.8 MiB of
+  CDRAM and 9.7 MiB of main with the defaults (5.7 MiB of copies held, the second ring's 4 MiB), 20.7 and 13.8
+  with both off. The copies' default room is 8 MiB for that reason (VPK 0.7.33, the same sources otherwise; one
+  Vita3K run of it with the defaults).
+
+## The estimate, and its basis (not measured: the Vita runs are owed)
+
+- `framewait=0`: the period falls from 38.9 ms to the larger of R + S (32.9 ms) and the GPU's picture (about 30 ms:
+  the 29 ms from the 3D scene's hand-over plus the first shadow pair), if nothing else binds. The GS worker then
+  waits less for the GPU thread and the game less for the worker; the game thread's own work a picture is 32.3 ms
+  at 25.7 pictures/s (1,662 ms a window), so it is as near the limit as the GPU thread. **25.7 -> 29-30 pictures/s
+  in the First District** is the arithmetic; three threads and the GPU all within 10 % of the period make the
+  figure soft. More staging copies by the GPU (the slot's and the off-screen buffer's uploads at their scenes'
+  begins find the target still read by the frame before) add small quads to those scenes and take no CPU wait.
+  Where the GPU thread already does not wait (the save's room, the pause menu since `bgkeep`, the busier view):
+  nothing.
+- `regmap=1`: 240,000-406,000 of a picture's 1.66-1.93 M fragments lose a divide, two clamps and the dependent read.
+  The only measured price of that read is `fastfs`'s on Destiny Islands (26.8 -> 30.0 pictures/s over the whole
+  landscape); no figure for the First District is claimed. With `framewait=1` it should show as a shorter wait at
+  the frame's start (the GPU's 29 ms shorter); with `framewait=0` as headroom. CPU: a copy costs about what a
+  texture store does, once a window a room.
+
+## Vita runs owed
+
+None was run (the console is shared; the runs are queued with the coordinating session). `build/ff/vita_batch.sh`
+in the worktree, VPK 0.7.33, through `tools/vita/hw_run.sh`; `build/ff/ffstat.py RUNDIR...` tabulates a stretch's
+pictures/s, recording, submit, the waits and the new lines.
+
+1. The short batch (4 runs, ~28 min): Traverse Town (`tt_vita.txt frames=7000 renderer=native fps=1 wide=1
+   skipscenes=0`) with the defaults, `framewait=1`, `regmap=0`, and both off (main's behaviour in this build). Read
+   in the First District (frames 4,450-5,700): pictures/s; the `gpu waits` line (expected with the defaults: a few
+   ms a window against ~315); the `framewait` line (frames with the frame before still drawing, waits before a
+   palette fill: expected none or few); the `regmap` line (no room: 0); `uploads into targets the GPU wrote` (expected
+   up from 52 a window); the GS worker's wait for the GPU thread and the game's for the worker.
+2. A fifth, `gputime=1` with the defaults: the GPU's ms by target kind in the First District, never measured there.
+3. The long batch (`SHORT=0`, 12 runs, ~85 min) adds: each setting a second time; `shot=5000,1,1` with the defaults
+   and with `regmap=0` (the display and the 3D target as PPMs, compared with `build/ff/ppmcmp.py`: expected
+   differences of a step or two of 255 at filtered texels of the clamp windows' draws, none elsewhere beyond the
+   animated models); `gputime=1` with both off and with `hoist=0` (what one more split of the 3D scene costs the
+   GPU, the basis for "Left" below); Destiny Islands (`distart=1 frames=12000`) with the defaults and both off.
+4. By eye, since no host check can show a race: a few minutes of play in Traverse Town and on Destiny Islands with
+   the defaults, a room change, the pause menu opened and closed, a fight: a texture, a palette or a model's
+   vertices from the wrong frame would show as a flash of wrong colours or a torn model for one picture.
+   `framewait=1` is the switch if anything does.
+
+## Left
+
+- **The 3D scene's splits** (2.3 a picture in the First District with three shadows): each shadow's capture into the
+  slot given a target of its own (a copy of the slot after the capture, by the GPU: the copy shader of `bgkeep`),
+  the sprites of that shadow bound to it, and then every shadow pair goes ahead of the 3D scene as the first already
+  does (`hoist`). It is the recorder's and gxmrec's ground (cmdbuf.c `hoist_ok`'s rule that the 3D pass samples no
+  target the group draws; the uploads between the pairs go with their group as now). `gputime=1 hoist=0` on the
+  Vita prices one split before it is built.
+- **The shadows' sprites**: a scissor from the projected clamp window (77,000-259,000 pixels a picture, 98 %
+  discarded).
+- **The sky drawn opaque** where its alpha is 0x80 throughout (it is, in both pictures): the clear under it is then
+  hidden.
+- **`regmap` for PSMT8H textures** (7 of the 46 windows of frame 4,768, under 11,000 pixels): left out because a
+  render target can be sampled that way.
+- The GPU thread's own work is the next limit once the wait is gone: R + S is 32.9 ms a picture. The uploads into
+  targets (252 ms a window, 4.9 ms a picture) are the upload-stamps session's; the candidates of "The GPU thread's
+  recording in Traverse Town" stand.
