@@ -3599,6 +3599,15 @@ hardware. The test, with nobody touching the console and the Vita's own auto-sta
    `awake=1: N power ticks, 0 refused` lines appear every 5 minutes with N ~300 higher each time.
 4. Control, if wanted: `awake=0` in config.txt should dim and suspend the console at the system's usual times.
 
+### Game speed when pictures are late (2026-11-14/15, `feat/frame-skip`, VPK 0.6.61, config.txt `gametime=`)
+
+The whole section is in `docs/game-time.md` (this file is at the 512 KiB limit of `tools/check_no_assets.sh`). In
+short: the game scales each step by the vblanks its handler counted (D_002BBDFC, the PS2's own answer to a late
+step); the port ran the handler once a frame hook, so the game slowed with the picture rate. `gametime=1` (the
+default; off while a pad script plays, `gametime=2` keeps it on) gives the handler every vblank of a late step. No
+draw is skipped. On the Vita (0.6.61, `gametime=2`): the First District runs at 98 % speed where it ran at 84 %, the
+busier view at 99 % (62 %), the pause menu at 100 % (40 %), for 0.7 pictures/s less in the First District.
+
 ## Beyond speed: the rest of the game native (added 2026-11-02)
 
 Stages 0-9 make the Dive fast. They do not make the whole game run: some of it still has no native code, and

@@ -87,6 +87,8 @@ float atan2f(float, float);
 float sinf(float);
 float cosf(float);
 float sqrtf(float);
+extern s32 D_002BBE0C; /* display.c: the vblanks a step waits for, less one */
+int kh1_pad_step_lines; /* 2026-11-14: a script moves on one line a step after a hook of several vblanks (now()) */
 extern u8 *D_002E26A0[]; /* the player's actor (the actor table D_002C64A0's entry it has) */
 extern float D_004F77E0; /* the camera's angle round y */
 extern VmRec D_0038D170[]; /* the field's script VMs (src/vm/script_vm.c) */
@@ -370,6 +372,22 @@ static const NullPadLine *now(void) {
         int mid = (lo + hi) / 2;
         if (null_pad_lines[mid].frame <= fr) lo = mid + 1;
         else hi = mid;
+    }
+    /* 2026-11-14 (kh1_host_vblank, a hook that stands for several vblanks; kh1_pad_step_lines is set by a vbpat
+     * pattern or gametime=2): the frame count may then move by more than the vblanks a step waits for, and a press two
+     * frames long would never be read.  After such a jump of one hook (up to 8 frames: more is a stretch with no
+     * reads, a load) the script moves on one line a step, so every line is read at least once.  Off otherwise */
+    if (kh1_pad_step_lines) {
+        static unsigned long seen_fr;
+        static int seen_lo = -1, limit = -1;
+        unsigned long raw = kh1_host_frame();
+        if (raw != seen_fr) {
+            unsigned long d = raw - seen_fr;
+            limit = seen_lo >= 0 && d > (unsigned long)D_002BBE0C + 1 && d <= 8 && lo > seen_lo + 1 ? seen_lo + 1 : -1;
+            seen_fr = raw;
+        }
+        if (limit >= 0 && lo > limit) lo = limit;
+        seen_lo = lo;
     }
     if (lo && null_pad_lines[lo - 1].wait && !waited(&null_pad_lines[lo - 1])) {
         /* not there yet: the script's time stays at the wait line's frame */
