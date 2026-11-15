@@ -1,0 +1,31 @@
+# di_decal_vita.txt (2026-11-15, di-decal-lift): the two places of build/hw/glitches-0.6.0 on the Vita's own card:
+# tt_vita.txt's load of the newest save, config.txt goto=1,0,1 to the ledge by the Seaside Shack's upper door (stood
+# on to 4,600), then over the bridge, down to the beach and four stops along the water's edge, each held 500 frames
+# or more so that shot= pictures 150 apart catch every stop (shot= counts pictures shown, about one in two frames
+# in the field; the log's watchdog lines give frame and pictures shown, its "pad N at X Y Z" lines the stops).
+#   VITA_IP=... PAD=tests/host/pads/di_decal_vita.txt tools/vita/hw_run.sh OUT 1800 renderer=native fps=1 wide=1 \
+#     frames=9300 goto=1,0,1 shot=3007,150,20          then with natp23lift=0, and natp23eye=0 for the GS path's picture
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+4600 - goto 2199 1200 30
+4800 - goto 2319 910 30
+5050 - goto 2185 1235 20
+5300 - goto 2700 1250 30
+6200 - goto 2725 950 30
+7100 - goto 2725 1600 30
+8200 - goto 2840 1620 20
+9200 -

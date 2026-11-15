@@ -4450,6 +4450,13 @@ compared (Vita3K and the Vita, the shack and the beach) the opaque ground's cell
   camera; the host does not. Probably Vita3K clamping depth where a GPU clips (native-renderer.md, P0's near plane).
   Not checked on the Vita.
 
+### Decals cut near the camera on Destiny Islands (2026-11-14, 0.6.0 -> 0.6.50, `feat/di-decal-lift`, config.txt `natp23lift=`, host `KH1_HOST_NATP23LIFT`)
+
+The whole section is in `docs/di-decal-lift.md` (this file is at the 512 KiB limit of `tools/check_no_assets.sh`). In
+short: `natp23eye` (PR #74) cuts P3 decals at the near plane into new triangles that lose their depth tie with the
+ground on the Vita; `natp23lift=1` raises them and is a partial fix on the hardware (0.6.51: one ledge cut cleared,
+one left, the beach wedge unchanged); `natp23eye=0` gives a whole picture.
+
 ### The main ELF's last six functions: the drafts checked against the original (2026-11-12, `feat/elf-drafts`)
 
 6,982 of the main ELF's 6,988 functions byte-match; the six left are near-miss C drafts (decomp `shift/drafts.tsv`).

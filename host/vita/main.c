@@ -215,6 +215,10 @@
  *                             near plane's clip in plain float (as 0.4.21); 1 (the default) clips such triangles here
  *                             as the program's clipper does (CLIPW's |w|, its t and rounding; vu1_draw.h
  *                             kh1_vu1_nd23_eye), the beach's every z-plane hand-back
+ *       natp23lift=0          2026-11-14: the triangles P2 / P3's near-plane clip makes drawn at their own depth, as
+ *                             0.6.0 (a decal's then lose the depth tie with the ground on the Vita: cut in bands near
+ *                             the camera); 1 (the default) raises them in the vertex shader when the draw is an overlay
+ *                             (GEQUAL, no Z write; vu1_draw.h kh1_vu1_nd23_lift, natdraw.h KH1_NAT_FLIFT)
  *       natp0near=7           2026-11-10: a P0 / P4 batch across the VU's near plane clipped here, one wholly behind it
  *                             dropped, as the program would (bits: 1 P0, 2 P4, 4 natgrid's P0 cells; vu1_draw.h nd_0);
  *                             0 (the Vita's default) draws every one on the GPU: tw01's view behind Cid's counter is
@@ -2366,6 +2370,18 @@ static int watchdog(SceSize args, void *argp) {
                                 eb0[q] = kh1_vu1_nd23_eyeback[q];
                             }
                         }
+                        { /* 2026-11-14: the near-plane fans of overlays raised (vu1_draw.h kh1_vu1_nd23_lift) */
+                            extern u32 kh1_pipes_nat_fogv[2];
+                            static u32 l0[2], f0[2];
+                            vlog("kh1-vita: natp23lift=%d: near-plane fan triangles marked P2 %u, P3 %u; P2 / P3 ops recorded "
+                                 "as overlays (marked vertices raised) %u, others %u\n", kh1_vu1_nd23_lift,
+                                 kh1_vu1_nd23_lifted[0] - l0[0], kh1_vu1_nd23_lifted[1] - l0[1], kh1_pipes_nat_fogv[1] - f0[1],
+                                 kh1_pipes_nat_fogv[0] - f0[0]);
+                            for (q = 0; q < 2; q++) {
+                                l0[q] = kh1_vu1_nd23_lifted[q];
+                                f0[q] = kh1_pipes_nat_fogv[q];
+                            }
+                        }
                         for (q = 0; q < 2; q++) {
                             r0[q] = kh1_vu1_nd23_runs[q];
                             b0[q][0] = kh1_vu1_nd23_back[q][0];
@@ -3725,6 +3741,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp23clip") == 0) kh1_vu1_nd23_zclip = atoi(v); /* 0.0.39 */
     else if (strcmp(line, "natp23far") == 0) kh1_vu1_nd23_far = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp23eye") == 0) kh1_vu1_nd23_eye = atoi(v) ? 1 : 0; /* 2026-11-13 */
+    else if (strcmp(line, "natp23lift") == 0) kh1_vu1_nd23_lift = atoi(v) ? 1 : 0; /* 2026-11-14 */
     else if (strcmp(line, "natvb13b5") == 0) kh1_vu1_natvb13b5 = atoi(v) ? 1 : 0; /* 2026-11-12 */
     else if (strcmp(line, "natp0near") == 0) kh1_vu1_nd0_near = atoi(v); /* 2026-11-10 */
     else if (strcmp(line, "natp12") == 0) kh1_vu1_draw_p12 = atoi(v); /* 0.0.34 */
