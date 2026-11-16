@@ -214,8 +214,8 @@ static void host_sub_hook(const KH1CmdRec *r) {
             sh_mix(c->moff);
             sh_mix(c->xv ? (u32)((const u8 *)c->xv - kh1_natvb_mem) : ~0u);
             sh_mix(c->xi ? (u32)((const u8 *)c->xi - kh1_natvb_mem) : ~0u);
-            sh_mix(c->d.tex0_lo);
-            sh_mix(c->d.n);
+            sh_mix(c->d->tex0_lo);
+            sh_mix(c->d->n);
         } else {
             const KH1CmdXfer *x = &c->x;
             sh_mix(x->bb_lo);
@@ -368,6 +368,9 @@ static void host_clock_report(void) {
                        kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad, kh1_pipes_primfirst, kh1_pipes_pf_ops, kh1_pipes_pf_steady,
                        kh1_nat_foldfast, kh1_nat_fold_n, kh1_nat_fold_bad, kh1_cmd_natrecskip, kh1_cmd_natrecskip_n);
             }
+            printf("kh1-host: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one before, %u its "
+                   "uniform slot too, %u widened copies\n", kh1_cmd_cmdptr, kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept,
+                   kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
             printf("kh1-host: xjoin=%d: %u GS path primitives went on in the open draw across transfers, %u asked and not\n",
                    kh1_cmd_xjoin, kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no);
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
@@ -1531,6 +1534,7 @@ int main(int argc, char **argv) {
             if (getenv("KH1_HOST_STATEMEMO")) kh1_pipes_statememo = atoi(getenv("KH1_HOST_STATEMEMO"));
             if (getenv("KH1_HOST_PRIMFIRST")) kh1_pipes_primfirst = atoi(getenv("KH1_HOST_PRIMFIRST"));
             if (getenv("KH1_HOST_KEYMEMO")) kh1_cmd_keymemo = atoi(getenv("KH1_HOST_KEYMEMO"));
+            if (getenv("KH1_HOST_CMDPTR")) kh1_cmd_cmdptr = atoi(getenv("KH1_HOST_CMDPTR")); /* 2026-11-16 (cmdbuf.c st_take) */
             if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
             if (getenv("KH1_HOST_NATRECSKIP")) kh1_cmd_natrecskip = atoi(getenv("KH1_HOST_NATRECSKIP"));
             if (getenv("KH1_HOST_FILLSTAT")) kh1_cmd_fillstat = atoi(getenv("KH1_HOST_FILLSTAT"));
