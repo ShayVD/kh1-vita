@@ -91,7 +91,8 @@ read the order, not the share.
 The game's own code only (the walk, renderer A / B, the port's GS path, libc, `pool_wait` left out:
 `--exclude '^(?!func_|ovr_func_|kh1c_func_|sce|kh1_vu0rn_|vu0_|PlatVu0)'`); share of all the game thread's samples:
 
-(The First District's host ranking: being run.)
+(The First District's host run, `KH1_HOST_GOTO=3,0,0` sampling 3,200-6,950, was stopped at frame 3,600 with no
+samples written: the shared VM gave it ~300 frames an hour. Its ranking is the batch's `gt-tt-prof`.)
 
 | End of the World room 28 (frames 4,450-6,979, 27,141 samples; the game's own code 42.7 %) | share | what |
 | --- | --- | --- |
