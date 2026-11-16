@@ -104,7 +104,7 @@ tools/vita/owed_checks.sh gputime 192.168.1.4
 ```
 
 `pictures` comes first and is the one that clears correctness; `speed` and `gputime` can wait for another turn.
-Every run is the owner's config plus `renderer=native fps=1 wide=1 skipscenes=0` and:
+Every run is the owner's config plus `renderer=native fps=1 wide=1` (and, for a pad run, the `skipscenes=1` that `tools/vita/hw.game` adds: docs/tt-route-skipscenes.md) and:
 
 | part | run | pad | lines | for |
 | --- | --- | --- | --- | --- |

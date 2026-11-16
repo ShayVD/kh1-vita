@@ -17,7 +17,7 @@ pads=$root/tests/host/pads
 tv=$root/tools/vita
 mkdir -p "$hw"
 ftp() { HW_GAME=$tv/hw.game python3 -I "$root/third_party/vita-port-kit/vita/tools/hw_ftp.py" "$@"; }
-base="renderer=native fps=1 wide=1 skipscenes=0"
+base="renderer=native fps=1 wide=1" # pad runs get skipscenes=1 from hw.game (docs/tt-route-skipscenes.md)
 tt="frames=7000 goto=3,0,0"
 ttshot="shot=5900,1060,2"        # the pause menu (5,900) and the First District's busier view (6,960)
 di="distart=1 frames=12000"
