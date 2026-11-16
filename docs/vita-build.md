@@ -66,7 +66,10 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
      pushed (never pulsed: each L2 / R2 press also steps the lock-on target), and centres the x; the y is
      unchanged. `rcam=-1` turns the other way, `rcam=0` sends the stick as the PS2 did.
    - `snd=0` keeps the game silent (the null server); 1, the default, plays the sound through the disc's
-     own driver ("Sound" below). `sndcore=N` pins the sound threads to core N (default -1: any core).
+     own driver ("Sound" below). `sndcore=N` pins the sound's tick and mix threads to core N (0-2); 3 asks for the
+     system's core (granted only with the CapUnlocker kernel plugin); -1 lets them run on any of cores 0-2. With no
+     `sndcore=` line the port asks for core 3 and, refused, pins them to core 1 (since 0.7.10; before, any core:
+     `sndcore=-1` is the switch back). docs/sndcore-default.md.
    - `wide=1` (the default since 2026-10-30): the picture fills the 960 x 544 screen as a true 16:9 view ("Wide
      screen" below); `wide=2` stretches the 4:3 picture to fill the screen; `wide=0` keeps the 4:3 picture in black
      bars, as before (`widescreen=` is read the same). `strip=1` keeps the status strip over a full-screen picture.
@@ -1792,7 +1795,10 @@ a FIFO; the RPCs whose answer the game reads wait on the tick thread's lock.
 
 - `snd=0` in config.txt turns it off (the null server, silence, as before). Without LIBSSL.IRX on the
   image (a wrong or partial image) the log says so and the game runs silent. `sndcore=N` pins the tick
-  thread and the mixer to core N (0, 1 or 2); the default, -1, lets them run on any core.
+  thread and the mixer to core N (0, 1 or 2); 3 puts all three sound threads on the system's core (CapUnlocker);
+  -1 lets the two run on any of cores 0-2. The default asks for core 3 and, refused, uses core 1, the GS worker's
+  (0.7.10: `kh1-vita: sound: core 3 refused (...), the sound on core 1`); `sndcore=-1` is the off switch, the
+  behaviour before 0.7.10 on a console without the plugin.
 - The log: `kh1-snd: sound driver LIBSSL.IRX (85501 bytes) running, tick 240 Hz`, `kh1-vita: sound: the
   disc's driver ticking and mixing on any cores ...`, and every 2 s a watchdog line, `kh1-vita: sound: K ms
   ticking, N ms mixing, B buffers played (S short), Q frames queued, T ticks, I IOP instructions, V voices

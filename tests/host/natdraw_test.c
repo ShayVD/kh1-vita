@@ -332,7 +332,61 @@ static void foldfast(void) {
     CHECK("natfold: the matrices are counted", kh1_nat_fold_n - n0 == 3u * (2000 / KH1_NAT_MATS) * (KH1_NAT_MATS * (KH1_NAT_MATS + 1) / 2) + 3u * ((2000 % KH1_NAT_MATS) * (2000 % KH1_NAT_MATS + 1) / 2));
 }
 
+/* 2026-11-15 (natdraw.h KH1_NAT_FLIFT, docs/di-decal-lift.md): kh1_nat_lift_mat's matrix draws a point with the depth
+ * of the point a fraction k of its distance nearer the eye, at the same x, y and w */
+static void lift(void) {
+    static const int sizes[5] = { 1, 13, 10, 8, 6 };
+    u32 t, i, k, bad = 0, same = 0, n = 0;
+    f32 worst = 0.0f;
+    for (t = 0; t < 400; t++) {
+        f32 m[16], o[16], A = rnd(-0.5f, 0.5f), B = rnd(0.5f, 8.0f), kk;
+        for (i = 0; i < 16; i++) m[i] = rnd(-2.0f, 2.0f);
+        m[12] *= 0.01f; m[13] *= 0.01f; m[14] *= 0.01f; /* (w: a view direction, a unit or so) */
+        m[15] = rnd(-40.0f, 40.0f);
+        for (i = 0; i < 4; i++) m[8 + i] = A * m[12 + i] + (i == 3 ? B : 0.0f); /* z = A w + B */
+        kh1_nat_lift_set(sizes[t % 5]);
+        kk = kh1_nat_lift_k;
+        if (kk != 1.0f / (f32)(1u << (sizes[t % 5] == 1 ? KH1_NAT_LIFT_DEF : sizes[t % 5])) || kh1_nat_lift_top) bad++;
+        kh1_nat_lift_mat(m, o);
+        if (memcmp(m, o, 32) || memcmp(m + 12, o + 12, 16)) bad++; /* x, y and w rows: the same bits */
+        for (i = 0; i < 50; i++) { /* (the reference in doubles: the float sums of coordinates in the thousands are not the point) */
+            double pos[3], z0, w0, z1, w1, d;
+            pos[0] = rnd(-3000.0f, 3000.0f); pos[1] = rnd(-3000.0f, 3000.0f); pos[2] = rnd(-3000.0f, 3000.0f);
+            z0 = (double)m[8] * pos[0] + (double)m[9] * pos[1] + (double)m[10] * pos[2] + m[11];
+            z1 = (double)o[8] * pos[0] + (double)o[9] * pos[1] + (double)o[10] * pos[2] + o[11];
+            w0 = (double)m[12] * pos[0] + (double)m[13] * pos[1] + (double)m[14] * pos[2] + m[15];
+            w1 = (double)o[12] * pos[0] + (double)o[13] * pos[1] + (double)o[14] * pos[2] + o[15];
+            if (!(w0 > 1.0)) continue;
+            n++;
+            /* the raise is k B at every point (so k B / w in depth: A + B / (w (1 - k)) to first order in k) */
+            d = ((z1 - z0) - (double)kk * B) / ((double)kk * B);
+            if (d < 0.0) d = -d;
+            if ((f32)d > worst) worst = (f32)d;
+            if (d > 2.0e-2) bad++; /* (the z row's float rounding times the coordinates: under 1% of the raise) */
+            if (!(z1 / w1 > z0 / w0)) bad++; /* in front */
+        }
+    }
+    { /* no perspective (the w row constant): the matrix as it is; natp23lift=0 and the check mode: no fraction */
+        f32 m[16], o[16];
+        for (i = 0; i < 16; i++) m[i] = rnd(-2.0f, 2.0f);
+        m[12] = m[13] = m[14] = 0.0f;
+        kh1_nat_lift_set(8);
+        kh1_nat_lift_mat(m, o);
+        same += !memcmp(m, o, 64);
+        kh1_nat_lift_set(0);
+        same += kh1_nat_lift_k == 0.0f && !kh1_nat_lift_top;
+        kh1_nat_lift_set(-1);
+        same += kh1_nat_lift_k == 0.0f && kh1_nat_lift_top == 1;
+        kh1_nat_lift_set(1);
+        same += kh1_nat_lift_k == 1.0f / (f32)(1u << KH1_NAT_LIFT_DEF) && !kh1_nat_lift_top;
+    }
+    if (bad) printf("lift: %u bad of %u points, worst %g\n", bad, n, worst);
+    CHECK("natp23lift: the lifted matrix keeps x, y and w and gives the depth a fraction k nearer the eye", !bad && n > 5000);
+    CHECK("natp23lift: no perspective leaves the matrix; 0, -1 and 1 set off, the check mode and the default", same == 4);
+}
+
 int main(void) {
+    lift();
     foldfast();
     skin();
     fold();

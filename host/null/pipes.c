@@ -522,6 +522,13 @@ static void state_of(const u32 *d, KH1DrawState *od, KH1RenderPass *op) {
     c43.vx0 = -view_side16;
     c43.vw = 8192 + 2 * view_side16;
     memcpy(&r, d, sizeof r);
+    if (w[4] && kh1_sampler_remap) { /* 2026-11-15: a full-screen packet's u stretch scales the draw's s and the shader's
+                                      * region with it (cmdbuf.c sk_region): its state keeps the shader's step */
+        int rm = kh1_sampler_remap;
+        kh1_sampler_remap = 0;
+        kh1_drawstate_of(&r, od);
+        kh1_sampler_remap = rm;
+    } else
     kh1_drawstate_of(&r, od);
     kh1_target_of(r.frame_lo, r.frame_hi, r.zbuf_lo, r.zbuf_hi, r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale, op);
 }
@@ -1046,12 +1053,21 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
          * colour blocks after the matrix */
         u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG, gum = (h[0] & 0xFF) == KH1_NAT_GUM_PROG;
         /* 2026-11-14 (natdraw.h KH1_NAT_FLIFT, natp23lift): the near-plane fans of an overlay (ZTE, ZTST GEQUAL, no Z
-         * write: vertex.h's zlift rule) are raised; a draw that writes Z leaves its depth as it is */
+         * write: vertex.h's zlift rule) are raised; a draw that writes Z leaves its depth as it is.  2026-11-15: by a
+         * second matrix, the op's own with its depth nearer (kh1_nat_lift_mat), after the op's nmat: the fans' vertices
+         * read it (lput: one was listed since the last draw, so that draw sends it too) */
         u32 liftok = (rec_r.test_lo >> 16 & 1) && (rec_r.test_lo >> 17 & 3) == KH1_ZTST_GEQUAL && (rec_r.zbuf_hi & 1)
-                         ? KH1_NAT_LIFTOK : 0;
+                         ? KH1_NAT_LIFTOK : 0, lput = kh1_nat_lift_put;
         if (h[4] & KH1_NAT_FOGV) kh1_pipes_nat_fogv[liftok != 0]++;
         if (map || gum) kh1_nat_fold_map(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         else kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+        if (liftok && h[4] & KH1_NAT_FOGV && !map && !gum && nmat && nmat < KH1_NAT_MATS &&
+            (kh1_nat_lift_top || kh1_nat_lift_k != 0.0f)) {
+            kh1_nat_lift_mat(nat_m, nat_m + nmat * 16);
+            liftok |= nmat << 16;
+        } else
+            liftok = 0;
+#define NAT_LIFT_NMAT (nmat + (kh1_nat_lift_put != lput && !kh1_nat_lift_top))
         nt_mark(0);
         if (kh1_cmd_natjc && nsg <= 1024 && !gum) { /* 0.0.55 (cmdbuf.c natjc): an op of stubs drawn from its kept joined lists */
             static const u32 *jp[1024];
@@ -1085,7 +1101,8 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                     cnt = pass ? KH1_NAT_VB0_ND(w6) : KH1_NAT_VB0_NC(w6);
                     if (n) { /* the uncached batches before it */
                         nt_mark(1);
-                        kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, nmat, cull);
+                        kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, NAT_LIFT_NMAT, cull);
+                        lput = kh1_nat_lift_put;
                         nt_mark(2);
                         kh1_pipes_nat_draws++;
                         kh1_pipes_nat_tris += n / 3;
@@ -1105,11 +1122,13 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
             }
             nt_mark(1);
             if (!n) continue;
-            kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, nmat, cull);
+            kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, NAT_LIFT_NMAT, cull);
+            lput = kh1_nat_lift_put;
             nt_mark(2);
             kh1_pipes_nat_draws++;
             kh1_pipes_nat_tris += n / 3;
         }
+#undef NAT_LIFT_NMAT
     } else if (!h[6] && (h[0] & 0xFF) == 13 && nrec && w3 & KH1_NAT_SKIN) {
         /* 2026-11-01: P13's skinned records (natdraw.h KH1_NAT_SKIN): the bigger vertex, its own shaders */
         for (n = s = 0; s < nsg; s++)

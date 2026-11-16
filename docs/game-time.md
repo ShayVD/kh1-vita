@@ -160,7 +160,7 @@ the watchdog's 2 s windows in a stretch, scratch `build/fs/speed.py`). The game'
   the First District reads 25.0 and the busier view 18.5 at 92 %; one run does not say whether the cap is what
   brought the rate back.
 - With the count on the stretches' frame ranges are game time, so the pause menu's stretch lasts 2 windows, not 7.
-- Destiny Islands' slow stretch is not at 100 % with the count on: it has stalls longer than the cap, and the
+- Destiny Islands' slow stretch (the room's load: [di-slow-stretch.md](di-slow-stretch.md)) is not at 100 % with the count on: it has stalls longer than the cap, and the
   vblanks over it are dropped (239 in the run). In the default run the count comes on at the script's end line,
   which is why that column moves too.
 - `hw_run.sh` installed the whole app on the first run (0.6.61's `sce_sys/` differed), so the console has 0.6.61
@@ -343,15 +343,25 @@ scenelog=1 frames=9000`; vblanks after the room change to world 2 room 0; every 
   no event ever started, so no script pass was made by the fix. The same package and configuration then ran twice
   to the end. Not explained; not seen in any other run of this branch or on the host.
 
-**On the Vita: still owed.** Nothing here ran on the console. The batch, for VPK 0.7.92 through
-`tools/vita/hw_run.sh` (the owner's config plus `renderer=native wide=1`; `pad=dc_scene_en.txt goto=2,0,2
-scenelog=1 gametime=2 frames=9000`; about 4 minutes a run):
+**On the Vita** (2026-11-16, VPK 0.7.92 through `tools/vita/hw_run.sh`; the owner's config plus `skipscenes=0
+goto=2,0,2 scenelog=1 gametime=2 frames=9000` and the pad script; 390 s a run, both to their 9,000 frames with 0 bad
+DMA sends; vblanks after the room change to world 2 room 0):
 
-1. `scenetime=1` and 2. `scenetime=0`: the Disney Castle scene by the clock. Compare the `kh1-scene:` clip frames
-   and the room change with the host's run in time (1,528 / 2,208 / 2,796 / 4,008 / 4,252 after the room change to
-   world 2 room 0); the watchdog's `scenetime=` line gives the vblanks made up. `frames` counts the vblanks given,
-   so with the fix off the dropped ones must be added from the `gametime=` lines.
-3. and 4. the same with `vbpat=2,2,2,8 vbpatfrom=4000`: the hitch case with the same pattern as the host's.
+| run | clip 0 | clip 1 | clip 2 | clip 3 | room 2,3 | the second room's clips |
+| --- | --- | --- | --- | --- | --- | --- |
+| `scenetime=1` | 1,554 | 2,203 | 2,796 | 3,988 | 4,240 | 4,879 / 5,011 |
+| `scenetime=0` | 1,583 | 2,266 | 2,859 | 4,073 | 4,328 | 5,006 / 5,138 |
+| the host in time | 1,528 | 2,208 | 2,796 | 4,008 | 4,252 | |
 
-And by hand, which no log shows: whether a scene at 17 pictures/s looks right with the script in time (lips against
+- The scene is only a little late on the console: 1.32 vblanks a hook in both runs, steps of 2 to 4 vblanks, and no
+  vblank over the cap inside an event in either run (so nothing was made up).
+- With the fix the scene reaches its room change 12 vblanks before the host's run in time; without it 88 vblanks
+  (1.5 s) after the run with it, and 127 (2.1 s) by the second room's clips. 2,868 script passes in 2,483 steps of
+  events, for 5,738 vblanks: two a pass exactly.
+- The hitch pattern was not run on the console (the batch was kept to two runs), and no scene with vblanks over the
+  cap was measured there: that case rests on the host's and Vita3K's pattern runs.
+- These runs are of the branch before main was merged into it (one conflict in host/null/main.c, both lines kept);
+  the merged tree was not rebuilt or run again.
+
+Still owed, by hand, which no log shows: whether a scene at 17 pictures/s looks right with the script in time (lips against
 the voice, a walk's end against its cut), on the Destiny Islands scene the owner watched.

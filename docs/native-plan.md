@@ -5162,6 +5162,7 @@ the `threads:` line's run clocks):
 | DI: frames 6,000-12,000 | 30.0 -> 30.0 | 1,384 -> 1,275 | 833 -> 707 | 1,372 -> 1,261 |
 
 Destiny Islands' 4,000-6,000 holds the room's load and reads 27.5 (0.5.0: 27.3); from 6,000 it is at the cap.
+(The load by window and thread, and `cdbulk`: [di-slow-stretch.md](di-slow-stretch.md).)
 
 Where each thread's window goes in 0.6.0 (defaults; the `split:`, `rec/submit`, `gpu:` and `gs worker` lines):
 
@@ -5309,6 +5310,7 @@ slot-capture and off-screen targets when their scenes begin (4.9 ms a picture, i
 ordered plan in [road-to-30.md](road-to-30.md): the latest Vita rate of each stretch with its limiting thread, what
 still runs through emulated PS2 paths and what each costs, the steps in order with their evidence and their test,
 what was measured as no help, and when stage 7 is worth taking up again. Add new candidates there, not here.
+The sound's core 1 default (0.7.10, the plan's step 1): [sndcore-default.md](sndcore-default.md).
 
 ### The GPU's fill: the pause menu's background kept, the frame copy's shader (2026-11-14/15, `feat/gpu-fill-2`, VPK 0.6.81, config.txt `bgkeep=`, `fragcut=`)
 
@@ -5319,6 +5321,11 @@ change while the menu is up. `bgkeep=1` (the default) draws those once into a ta
 the same bytes. The busier view is not fill-limited and has no hidden work to cut. Host pictures the same on and
 off. On the Vita (0.6.83, two runs each): the pause menu 25.0 -> 43.2 pictures/s with `bgkeep`, the GPU wait there
 1,507 -> 0 ms a window; nothing elsewhere; no gain measured for `fragcut`.
+
+### The First District: the wait at the frame's start, the map's region windows (2026-11-15, `feat/first-district-gpu`, VPK 0.7.33, config.txt `framewait=`, `regmap=`)
+
+The whole section is in `docs/first-district-gpu.md`. On the Vita (0.7.33, one run a setting): First District 25.8 ->
+28.2 pictures/s with `framewait=0`, the wait at the frame's start 278 -> 0 ms; the game thread is the limit there now.
 
 ### What is already native and needs no track
 
