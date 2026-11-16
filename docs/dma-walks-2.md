@@ -1,6 +1,6 @@
 # The DMA walks in Traverse Town's busier view: the opaque map chain from a kept list (`natgridmemo`)
 
-2026-11-15, branch `feat/dma-walks-2`, VPK 0.7.20. Follows PR #62 (`clocksmp`, `hudmemo`) and the plan's DMA
+2026-11-15, branch `feat/dma-walks-2`, VPK 0.7.20 (0.7.21 once main was merged in, with #98's `framewait=0`). Follows PR #62 (`clocksmp`, `hudmemo`) and the plan's DMA
 sections.
 
 **State: on by default, checked on the host and in Vita3K. The Vita runs are still owed** (the batch is prepared,
@@ -80,7 +80,8 @@ check mode: compared, differed`.
 - **Host, check mode** (`KH1_HOST_NATGRIDMEMO=2`): 1,190 and 826 chains compared, 0 differed.
 - **Host, picture hashes** (`kh1-gxmcheck`, on against off): see "Picture hashes" below.
 - **Vita3K** (0.7.20, `tt_vita.txt` with `goto=3,0,0`, 7,000 frames): on reaches the end, 0 bad DMA sends, 1,193
-  chains from a list (107,119 cells, 359,161 batches), 343 lists kept; check mode 1,299 compared, 0 differed.
+  chains from a list (107,119 cells, 359,161 batches), 343 lists kept; check mode 1,299 compared, 0 differed. 0.7.21
+  (main merged in), on: reaches the end, 0 bad DMA sends, 1,366 chains from a list, 381 lists kept.
 
 ## Host figures, before and after
 
@@ -115,7 +116,7 @@ in 0 places, and the on runs handed on 1,190 (Traverse Town) and 826 (Destiny Is
 
 ## The Vita runs owed
 
-Prepared: `build/dw2/vita_batch.sh` in the session's worktree (out of Git), VPK `build/VPK/KH-Vita-0.7.20.vpk`,
+Prepared: `build/dw2/vita_batch.sh` in the session's worktree (out of Git), VPK `build/VPK/KH-Vita-0.7.21.vpk` (the tree with main merged in),
 seven runs, about 65 minutes of console time, ending with `hw_run.sh --restore` and the config's size check:
 
 | run | config beyond the route's |
