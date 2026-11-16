@@ -1,0 +1,91 @@
+# itemnames_en.txt (2026-11-16, triage ticket 2, docs/vita-run-2026-11-16.md): every screen that draws an item's name
+# through gamedata.c's lookups (func_001ee698 / func_001eebb0), with items held. magic_en.txt's load of save 05 (End
+# of the World), then config goto=3,11,52 (KH1_HOST_GOTO on the host) to the Traverse Town synthesis shop, where the
+# 0.8.0 console run crashed. In the shop: the field menu's Items, Equipment and Status pages (Status: RIGHT twice,
+# its equipment and items tabs), then `goto vm 4` (the synthesis Moogle; VMs 5 and 6 are the shop's others), talk,
+# the first answer opens the synthesis list, CIRCLE picks the first recipe (its ingredients), then CROSS out.
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/itemnames_en.txt \
+#   KH1_HOST_GOTO=3,11,52 KH1_HOST_FRAMES=10600 KH1_HOST_QUIET=1 KH1_HOST_TRACE=1 out/armlinux/kh1-arm (qemu-arm)
+# Vita3K: config.txt pad=ux0:data/kh1/itemnames_en.txt goto=3,11,52 frames=10600 renderer=native fps=1 wide=1.
+# NEEDS TICKET 1 (item-name-null, the decomp's gamedata.c returning the looked-up name): before it every one of these
+# names is NULL. The console crashes on the first one, the host segfaults (qemu-arm) and Vita3K logs
+# "Invalid read of uint8_t at address: 0x0" and goes on. Pass: the run reaches frame 10600, and Vita3K's log has no
+# read at 0x0. Checked 2026-11-16:
+#   host, decomp bf2bf0cd (no ticket 1): signal 11 at the Items page (pad 4100); with the earlier pages cut out, at
+#     Equipment (5300), at Status's equipment tab (RIGHT 7000) and at the synthesis list (8700, VM 4 only)
+#   host, ticket 1 (decomp f35722c3): rc 0 at 10600; KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=300
+#     KH1_HOST_VITALIKE=1 gives the same 35 digests on two runs; on the screens:
+#       4500 (Items)        state a8990091 memory 4187224c registers 16aed60a
+#       5700 (Equipment)    state fbceecff memory 4187224c registers 14cf572e
+#       7500 (Status items) state cfaf376b memory 4187224c registers 04aa3368
+#       9300 (synthesis)    state a81c09be memory 997fbafd registers ccf92a01
+#   Vita3K, 0.8.120 (no ticket 1): 19,066 reads at 0x0 in four bursts (the four screens); 0.8.121 (ticket 1): none
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3600 - waitplayer
+3900 START
+3906 -
+4100 CIRCLE
+4106 -
+4400 CIRCLE
+4406 -
+4700 CROSS
+4706 -
+4900 CROSS
+4906 -
+5100 DOWN
+5106 -
+5300 CIRCLE
+5306 -
+5600 CIRCLE
+5606 -
+5900 CROSS
+5906 -
+6100 CROSS
+6106 -
+6300 DOWN
+6306 -
+6400 DOWN
+6406 -
+6500 DOWN
+6506 -
+6700 CIRCLE
+6706 -
+7000 RIGHT
+7006 -
+7300 RIGHT
+7306 -
+7600 CROSS
+7606 -
+7800 CROSS
+7806 -
+8000 - goto vm 4
+8400 CIRCLE
+8404 -
+8700 CIRCLE
+8704 -
+9100 CIRCLE
+9104 -
+9400 DOWN
+9404 -
+9700 CROSS
+9704 -
+9900 CROSS
+9904 -
+10100 CROSS
+10104 -
+10500 end

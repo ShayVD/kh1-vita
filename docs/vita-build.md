@@ -1780,7 +1780,14 @@ On decomp `bf2bf0cd` it finds 15: the five gamedata.c lookups of triage ticket 1
 the decomp pin with ticket 1's fix lands; then they print as stale) and ten fall-offs whose callers never read
 the value (two called as `void`, six memory-card steps called through a `void` table, an object task, and the
 Gummi editor's save, which falls off only for a slot past the ten). The `src/sdk` hit the triage named
-(`func_002640f0`) is not compiled for the Vita (the port replaces src/sdk).
+(`func_002640f0`) is not compiled for the Vita (the port replaces src/sdk). The same check runs in
+`build.py --linux-arm` (its gcc gives the same 15).
+
+`tests/host/pads/itemnames_en.txt` opens every screen that draws an item's name through those lookups, with items
+held: the field menu's Items, Equipment and Status pages and the Traverse Town Moogle's synthesis list
+(`goto=3,11,52`, then `goto vm 4`). **It needs ticket 1**: without it the host segfaults on the Items page and
+Vita3K logs `Invalid read of uint8_t at address: 0x0` (19,066 of them on 0.8.120, none on 0.8.121, which carries
+ticket 1). Its header has the run lines and the GS digests on each screen.
 
 ## The flashing floor: one-byte enums (2026-10-28)
 
