@@ -3598,6 +3598,31 @@ static int watchdog(SceSize args, void *argp) {
                          "matrices, %u the rest\n", d[0] / 1000, d[1] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000,
                          d[6] / 1000, d[2] / 1000);
                 }
+                { /* 2026-11-16 (pipes.c kh1_pipes_gs_us, gsconv; road-to-30.md step 8): the GS path's ops by part */
+                    extern volatile u32 kh1_pipes_gs_us[6], kh1_pipes_gc_us;
+                    extern u32 kh1_pipes_gc_prims, kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short;
+                    extern int kh1_pipes_gsconv;
+                    static u32 gu0[6], gc0[5];
+                    u32 d[6], j, c[5];
+                    for (j = 0; j < 6; j++) {
+                        d[j] = kh1_pipes_gs_us[j] - gu0[j];
+                        gu0[j] += d[j];
+                    }
+                    c[0] = kh1_pipes_gc_us - gc0[0];
+                    c[1] = kh1_pipes_gc_prims - gc0[1];
+                    c[2] = kh1_pipes_gc_strips - gc0[2];
+                    c[3] = kh1_pipes_gc_tris - gc0[3];
+                    c[4] = kh1_pipes_gc_short - gc0[4];
+                    gc0[0] += c[0];
+                    gc0[1] += c[1];
+                    gc0[2] += c[2];
+                    gc0[3] += c[3];
+                    gc0[4] += c[4];
+                    vlog("kh1-vita: recording's GS ops: state %u ms derived + %u the rest; primitives %u ms vertices + %u the "
+                         "recorder; strips %u ms vertices + %u the recorder; gsconv=%d: the worker made %u ms of them (%u "
+                         "primitives, %u strips, %u triangles, %u short)\n", d[0] / 1000, d[1] / 1000, d[2] / 1000, d[3] / 1000,
+                         d[4] / 1000, d[5] / 1000, kh1_pipes_gsconv, c[0] / 1000, c[1], c[2], c[3], c[4]);
+                }
                 { /* 2026-11-09 (tt-perf, pipes.c kh1_pipes_op_*): the native ops by program kind */
                     extern u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
                     static u32 n0[4], u0[4];
@@ -4408,6 +4433,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "statememo") == 0) { extern int kh1_pipes_statememo; kh1_pipes_statememo = atoi(v); } /* 2026-11-14 (pipes.c r_state) */
     else if (strcmp(line, "primfirst") == 0) { extern int kh1_pipes_primfirst; kh1_pipes_primfirst = atoi(v); } /* 2026-11-14 (pipes.c prim_first) */
+    else if (strcmp(line, "gsconv") == 0) { extern int kh1_pipes_gsconv; kh1_pipes_gsconv = atoi(v); } /* 2026-11-16 (pipes.c gsconv) */
     else if (strcmp(line, "keymemo") == 0) { extern int kh1_cmd_keymemo; kh1_cmd_keymemo = atoi(v); } /* 2026-11-14 (cmdbuf.c key_of) */
     else if (strcmp(line, "natrecskip") == 0) kh1_cmd_natrecskip = atoi(v); /* 2026-11-14 (cmdbuf.c on_event) */
     else if (strcmp(line, "natfold") == 0) { extern int kh1_nat_foldfast; kh1_nat_foldfast = atoi(v); } /* 2026-11-14 (natdraw.c kh1_nat_fold) */
