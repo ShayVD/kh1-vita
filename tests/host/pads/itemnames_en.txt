@@ -7,7 +7,7 @@
 #   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_PAD=tests/host/pads/itemnames_en.txt \
 #   KH1_HOST_GOTO=3,11,52 KH1_HOST_FRAMES=10600 KH1_HOST_QUIET=1 KH1_HOST_TRACE=1 out/armlinux/kh1-arm (qemu-arm)
 # Vita3K: config.txt pad=ux0:data/kh1/itemnames_en.txt goto=3,11,52 frames=10600 renderer=native fps=1 wide=1.
-# NEEDS TICKET 1 (item-name-null, the decomp's gamedata.c returning the looked-up name): before it every one of these
+# NEEDS TICKET 1 (item-name-null, decomp f35722c3: gamedata.c returns the looked-up name): before it every one of these
 # names is NULL. The console crashes on the first one, the host segfaults (qemu-arm) and Vita3K logs
 # "Invalid read of uint8_t at address: 0x0" and goes on. Pass: the run reaches frame 10600, and Vita3K's log has no
 # read at 0x0. Checked 2026-11-16:

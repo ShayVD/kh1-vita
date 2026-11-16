@@ -1776,18 +1776,18 @@ remaining warnings stay in the captured compiler output, unprinted).
 `python3 -I tools/vita/returncheck.py` runs the same check without a build (every game file to /dev/null with
 the Vita's gcc, ~6 min on a busy Mac), and `--lint` checks that each row's file defines its function (in `make test`).
 
-On decomp `bf2bf0cd` it finds 15: the five gamedata.c lookups of triage ticket 1 (listed, marked NOT SAFE, until
-the decomp pin with ticket 1's fix lands; then they print as stale) and ten fall-offs whose callers never read
-the value (two called as `void`, six memory-card steps called through a `void` table, an object task, and the
+On decomp `bf2bf0cd` it found 15: the five gamedata.c lookups of triage ticket 1 (the crash; fixed in the decomp,
+`f35722c3`, the pin since ticket 1's PR) and ten fall-offs whose callers never read the value, the ten
+`return_allow.tsv` lists (two called as `void`, six memory-card steps called through a `void` table, an object task, and the
 Gummi editor's save, which falls off only for a slot past the ten). The `src/sdk` hit the triage named
 (`func_002640f0`) is not compiled for the Vita (the port replaces src/sdk). The same check runs in
 `build.py --linux-arm` (its gcc gives the same 15).
 
 `tests/host/pads/itemnames_en.txt` opens every screen that draws an item's name through those lookups, with items
 held: the field menu's Items, Equipment and Status pages and the Traverse Town Moogle's synthesis list
-(`goto=3,11,52`, then `goto vm 4`). **It needs ticket 1**: without it the host segfaults on the Items page and
-Vita3K logs `Invalid read of uint8_t at address: 0x0` (19,066 of them on 0.8.120, none on 0.8.121, which carries
-ticket 1). Its header has the run lines and the GS digests on each screen.
+(`goto=3,11,52`, then `goto vm 4`). It passes only with ticket 1's decomp fix (`f35722c3`): without it the host
+segfaults on the Items page and Vita3K logs `Invalid read of uint8_t at address: 0x0` (19,066 of them on 0.8.120,
+none on 0.8.121, which carries ticket 1). Its header has the run lines and the GS digests on each screen.
 
 ## The flashing floor: one-byte enums (2026-10-28)
 
