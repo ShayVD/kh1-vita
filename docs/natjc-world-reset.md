@@ -147,17 +147,31 @@ memory drops to 0 at the change and stays at most 5,314 KiB. As on the host, "no
 
 ## Hardware request
 
-VPK `build/VPK/KH-Vita-0.8.130.vpk` (main checkout). Two runs, each from a cold start.
+VPK `build/VPK/KH-Vita-0.8.131.vpk` (main checkout; this branch merged with main). Two runs, each from a cold start.
 
-The route: `tt_vita.txt` loads the card's newest save (the Destiny Islands) at ~2,500, the Destiny Islands play until
-frame 6,000, then the goto takes Sora to the First District. Turn the camera and walk there for a few minutes.
+The route is `tests/host/pads/natjc_di_tt_vita.txt`, copied to `ux0:data/kh1/`:
+1. `tt_vita.txt`'s load of the card's newest save (the Destiny Islands) and its island walk, to frame 5,600.
+2. `goto=3,0,0@5800` takes Sora to the First District.
+3. START at 6,500 skips the arrival event (`skipscenes=1`, see `docs/tt-route-skipscenes.md`).
+4. From 7,000 to 11,000, the camera turns with a walk forward and back every 600 frames.
+
+The route was checked with `natjcworld=1` on the host and in Vita3K (VPK 0.8.131, the host's card):
+- The goto is asked for at frame ~6,040 (it waits for a field after 5,800).
+- One reset fires at the First District's entry.
+- On that card the arrival event ends on its own at ~6,210, so START at 6,500 opens the field menu and DOWN, CROSS
+  close it.
+- natjc then keeps lists in Traverse Town with the same pool-0 "no room" bursts as above (jcdiag: kinds 0/1 fail,
+  blocked by a kind-0 head 4 frames old; pool 1 never fails).
 
 Run A, `config.txt`:
 
-    pad=ux0:data/kh1/tt_vita.txt
-    goto=3,0,0@6000
-    natjcworld=0
+    pad=ux0:data/kh1/natjc_di_tt_vita.txt
+    goto=3,0,0@5800
+    frames=11000
+    skipscenes=1
+    fps=1
     jcdiag=1
+    natjcworld=0
 
 Run B: the same lines with `natjcworld=1` (the default).
 
