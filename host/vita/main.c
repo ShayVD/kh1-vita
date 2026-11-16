@@ -1619,7 +1619,18 @@ static int watchdog(SceSize args, void *argp) {
                      rd, sec, sec * 2, us / 1000, kh1_cd_io_calls - cd0[3], kh1_cd_bulk,
                      us ? (u32)((unsigned long long)sec * 2000000 / us) : 0, kh1_cd_bulk_failed, kh1_cd_checked,
                      kh1_cd_check_bad);
+            if (rd) { /* 2026-11-16 (cdasync): the reads above on the read thread, the loader's polls while one went on */
+                extern int kh1_cd_async;
+                extern u32 kh1_cd_async_reads, kh1_cd_async_polls, kh1_cd_async_refused;
+                extern int kh1_cd_async_err;
                 static u32 ca0[3];
+                vlog("kh1-vita: cdasync=%d: %u reads on the read thread (the game thread went on), %u polls while one was "
+                     "going, %u reads asked while busy; read thread %s (%08x)\n", kh1_cd_async, kh1_cd_async_reads - ca0[0],
+                     kh1_cd_async_polls - ca0[1], kh1_cd_async_refused - ca0[2], kh1_cd_async_err ? "NOT made" : "ok",
+                     (u32)kh1_cd_async_err);
+                ca0[0] = kh1_cd_async_reads;
+                ca0[1] = kh1_cd_async_polls;
+                ca0[2] = kh1_cd_async_refused;
             }
             cd0[0] = kh1_host_cd_reads;
             cd0[1] = kh1_host_cd_sectors;
@@ -4266,6 +4277,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
+    else if (strcmp(line, "cdasync") == 0) { extern int kh1_cd_async; kh1_cd_async = atoi(v); } /* 2026-11-16: plat_null.c PlatCdRead */
     else if (strcmp(line, "shcopy") == 0) kh1_cmd_shcopy = atoi(v); /* 2026-11-16: cmdbuf.h shcopy */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);

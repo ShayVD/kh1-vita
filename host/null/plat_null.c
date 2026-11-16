@@ -60,15 +60,107 @@ int PlatCdSearchFile(void *fp, const char *name) {
     if (kh1_host_trace) printf("kh1-host: PlatCdSearchFile %s: lsn %u, %u bytes\n", name, f[0], f[1]);
     return 1;
 }
-int PlatCdSync(int mode) { return 0; }
-int PlatCdDiskReady(int mode) { return 2; /* SCECdComplete: the disc is ready */ }
+#ifdef KH1_VITA
+static volatile int cd_busy, cd_err; /* (cdasync, PlatCdRead below) */
+#endif
+int PlatCdDiskReady(int mode) {
+#ifdef KH1_VITA
+    if (cd_busy) return 6; /* SCECdNotReady: a read is going (cdasync) */
+#endif
+    return 2; /* SCECdComplete: the disc is ready */
+}
 int PlatCdMmode(int media) { return 0; }
 /* without a disc image the host runner stops at the first read (host/null/main.c); with one the
  * read is done before PlatCdRead returns, so PlatCdSync and PlatCdGetError answer 0 */
 extern int kh1_host_stop_at_cdread;
 unsigned long kh1_host_frame(void);
+/* 2026-11-16 (docs/di-slow-stretch.md "What could follow" 1; config cdasync=, 1 the default on the Vita, 0 the read on
+ * the calling thread as before; the host always reads at once, so its runs stay the same frame for frame).  The game's
+ * loader starts a read and then polls (src/io/discfile.c, src/io/cdqueue.c: `while (PlatCdSync(1)) wait;`, the wait
+ * a semaphore or a frame), as the PS2's drive read by DMA while the game went on.  Read at once, a room's files held the
+ * Vita's game thread, and every game thread on it, for ~0.5 s a load.  With cdasync the read goes to a thread of its
+ * own: PlatCdRead starts it and answers 1 (0 while one is still going: the caller waits and asks again, as libcdvd
+ * refuses a read while busy), PlatCdSync(1) answers 1 until it is done, PlatCdSync(0) waits for it, PlatCdGetError
+ * answers 1 when it went past the image's end (the caller reads again, as before it asked again for ever).  The
+ * buffer is the game's until PlatCdSync says done, as on the PS2 */
+#ifdef KH1_VITA
+#include <psp2/kernel/threadmgr.h>
+int kh1_cd_async = 1;
+u32 kh1_cd_async_reads, kh1_cd_async_polls, kh1_cd_async_refused;
+static u32 cd_lsn, cd_n;
+static void *cd_buf;
+static SceUID cd_req = -1, cd_thid = -1;
+static int cd_thread(SceSize args, void *argp) {
+    (void)args;
+    (void)argp;
+    for (;;) {
+        int ok;
+        if (sceKernelWaitSema(cd_req, 1, 0) < 0) return 0;
+        ok = kh1_cd_image_read(cd_lsn, cd_n, cd_buf);
+        if (!ok) printf("kh1-host: PlatCdRead lsn %u, %u sectors: past the end of the image\n", cd_lsn, cd_n);
+        cd_err = !ok;
+        __sync_synchronize(); /* the sectors in memory before the game sees the read done */
+        cd_busy = 0;
+    }
+}
+int kh1_cd_async_err; /* the kernel's error when the read thread could not be made (then every read is the caller's) */
+static int cd_async_start(void) {
+    int e;
+    if (cd_thid >= 0) return 1;
+    if (kh1_cd_async_err) return 0; /* (tried once) */
+    cd_req = sceKernelCreateSema("kh1_cd_req", 0, 0, 1, 0);
+    if (cd_req < 0) {
+        kh1_cd_async_err = cd_req;
+        return 0;
+    }
+    /* core 3 with the sound and the log: the thread sleeps in the file system nearly all its time.  Its priority is
+     * the default user one (0x10000100, 160) less 8: a read starts as soon as it is asked for (0.0.159 had +0x40, 224,
+     * outside the user range: the thread was never made and every read stayed on the game thread) */
+    cd_thid = sceKernelCreateThread("kh1_cd_read", cd_thread, 0x10000100 - 8, 0x4000, 0, 0x80000, 0);
+    if (cd_thid < 0) cd_thid = sceKernelCreateThread("kh1_cd_read", cd_thread, 0x10000100 - 8, 0x4000, 0, 0, 0); /* any core */
+    if (cd_thid < 0 || (e = sceKernelStartThread(cd_thid, 0, 0)) < 0) {
+        kh1_cd_async_err = cd_thid < 0 ? cd_thid : e;
+        cd_thid = -1;
+        return 0;
+    }
+    return 1;
+}
+int PlatCdSync(int mode) {
+    if (!cd_busy) return 0;
+    if (mode) {
+        kh1_cd_async_polls++;
+        return 1;
+    }
+    while (cd_busy) sceKernelDelayThread(200);
+    return 0;
+}
+#else
+int PlatCdSync(int mode) { return 0; }
+#endif
 int PlatCdRead(unsigned int lsn, unsigned int sectors, void *buf, void *mode) {
+#ifdef KH1_VITA
+    if (cd_busy) { /* libcdvd's answer while the drive is busy: not started (the loader waits and asks again) */
+        kh1_cd_async_refused++;
+        return 0;
+    }
+#endif
     kh1_walk_sync(KH1_WALK_SYNC_CD); /* 0.0.19: no walk still reads what the read may overwrite */
+#ifdef KH1_VITA
+    if (kh1_cd_async && sectors && kh1_cd_image_is_open() && cd_async_start()) {
+        if (kh1_host_trace) printf("kh1-host: PlatCdRead lsn %u, %u sectors, frame %lu (on the read thread)\n", lsn, sectors, kh1_host_frame());
+        kh1_host_cd_reads++;
+        kh1_host_cd_sectors += sectors;
+        kh1_cd_async_reads++;
+        cd_lsn = lsn;
+        cd_n = sectors;
+        cd_buf = buf;
+        cd_err = 0;
+        cd_busy = 1;
+        __sync_synchronize();
+        sceKernelSignalSema(cd_req, 1);
+        return 1;
+    }
+#endif
     if (kh1_cd_image_is_open()) {
         if (kh1_host_trace) printf("kh1-host: PlatCdRead lsn %u, %u sectors, frame %lu\n", lsn, sectors, kh1_host_frame());
         kh1_host_cd_reads++;
@@ -86,7 +178,11 @@ int PlatCdRead(unsigned int lsn, unsigned int sectors, void *buf, void *mode) {
     return 0;
 }
 int PlatCdSeek(unsigned int lsn) { return 0; }
+#ifdef KH1_VITA
+int PlatCdGetError(void) { return !cd_busy && cd_err; }
+#else
 int PlatCdGetError(void) { return 0; }
+#endif
 int PlatCdStatus(void) { return 0; }
 int PlatCdBreak(void) { return 0; }
 int PlatCdPowerOff(int *result) { return 1; }
