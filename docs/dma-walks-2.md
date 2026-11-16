@@ -117,7 +117,7 @@ in 0 places, and the on runs handed on 1,190 (Traverse Town) and 826 (Destiny Is
 ## The Vita runs owed
 
 Prepared: `build/dw2/vita_batch.sh` in the session's worktree (out of Git), VPK `build/VPK/KH-Vita-0.7.21.vpk` (the tree with main merged in),
-seven runs, about 65 minutes of console time, ending with `hw_run.sh --restore` and the config's size check:
+three runs by default (`dw2-tt-on1`, `dw2-tt-off1`, `dw2-tt-check`; about 25 minutes of console time) or all seven with `FULL=1` (about 65 minutes), ending with `hw_run.sh --restore` and the config's size check:
 
 | run | config beyond the route's |
 | --- | --- |
