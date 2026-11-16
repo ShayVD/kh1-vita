@@ -73,7 +73,8 @@ triage; [owed-vita-checks.md](owed-vita-checks.md)):
 - **Done, from the owner's 0.8.0 play run** (`build/hw/run-2026-11-16/kh1.log`, about 17 minutes from End of the
   World to Traverse Town, no pad): the log reads `the sound on core 1 (the default; ...)`; 253 of its 254 sound lines
   report 0 short buffers and one reports 3, in the window of a room change into the First District (a load). So the
-  default keeps the sound up in real play. It does not say what `sndcore=-1` would have done there.
+  default keeps the sound up in real play. It does not say what `sndcore=-1` would have done there. Vita3K, VPK
+  0.8.180 (current main), six Traverse Town and Destiny Islands runs: core 1 taken, 376-377 buffers a window, 0 short.
 - **Left**: the batch below, now part of the one batch of owed-vita-checks.md on VPK 0.8.180 (current main):
   `tools/vita/owed_checks.sh speed` runs Traverse Town with `goto=3,0,0` and `sndcore=-1` twice (the defaults' two
   runs are the `pictures` part's),

@@ -41,7 +41,8 @@ World to Traverse Town, all three defaults on):
   that log.
 - Steps 3 and 6: the owner reported nothing visibly broken, but was not looking for these faults (the triage's words).
 
-**Vita3K** (VPK 0.8.180, this branch's runs; `build/v3k/0.8.180-*` in the worktree): see below.
+**Vita3K** (VPK 0.8.180): the switches are on and harmless there, the pairs' pictures differ only where two equal
+runs do, and the sound takes core 1 with 0 short buffers. It cannot judge any of the three faults (below).
 
 **What only the console can show.** A race of `framewait=0` (a texture, palette or model from the wrong frame, one
 wrong picture), the GPU's rounding in `regmap`'s direct reads, and the decal fans: Vita3K drew natp23eye's fans
@@ -50,7 +51,41 @@ Pictures/s and the threads' ms are the console's only.
 
 ## Vita3K (VPK 0.8.180)
 
-VITA3K_RESULTS
+Twelve runs of VPK 0.8.180, logs and pictures in `build/v3k/0.8.180-*` of the worktree (out of git).
+
+**`shot=` gives nothing in Vita3K.** Every `vgl-shot-*.ppm` it wrote (display and 3D target, 48 files over six
+runs) is all zeros: the emulator does not give the GPU's memory back to the CPU. Their "identical" comparisons say
+nothing. The pictures below are window captures taken 3 s into each `hold=` frame (the game thread stops 8 s there),
+compared with the title bar and the fps counter masked; 1920 x 1144 each.
+
+**Traverse Town** (`tt_vita.txt goto=3,0,0 frames=7000`, holds at 4,800 (the First District by the café), 5,900 and
+6,960 (a room off the district); Vita3K's card loads End of the World, the jump lands at frame 2,838-2,839):
+
+| against the defaults' first run | 4,800 | 5,900 | 6,960 |
+| --- | --- | --- | --- |
+| the defaults again | identical | 91,112 pixels (the room's load landed one frame later) | identical |
+| `regmap=0` | identical | the same 91,112 as the second default run (the same one-frame-later load); identical to that run | identical |
+| `framewait=1` | 12,722 pixels in the district's top-right quarter, 460 over 32 levels: the same picture by eye, the moving NPC and lamp's phase | identical | identical |
+
+So the pairs differ only where two runs of the same setting also differ (the load's frame, a moving part's phase).
+`regmap=0` against the defaults is identical in all three; Vita3K's sampling of a copy and of the shader's own
+window is the same here, so it cannot show the GPU rounding first-district-gpu.md expects on the console. Every run
+reached `7000 frames: stop` with 0 bad DMA sends and no draw skipped. `regmap=1` bound 1,740 clamp windows and 360
+tiles a window from 89 copies (5.6 MiB of 8), 0 without room; `framewait=0` submitted 1-3 of 60 frames with the
+frame before still drawing (Vita3K's GPU is not the console's: the console's 0.7.33 runs had 40-44). Sound: core 1
+taken, 376-377 buffers a window, 0 short, in all runs. Vita3K's thread clocks read 0 and its pictures/s are its
+JIT's (27-30 in the district): neither is read here.
+
+**The decal route** (`di_decal_vita.txt goto=1,0,1`, holds at 3,300, 3,900, 4,500; `natp23eye=0` against `=1`):
+from Vita3K's card the jump to Destiny Islands plays the island's story scene on the beach (the bridge, the wet
+sand, then Riku by the waterfall), not the console's walk to the ledge. Both settings draw it whole. With
+`natp23eye=1` 60 batches a window are drawn natively with a vertex behind the eye (360 vertices); with the default
+the same 60 are handed back to the GS path. The pictures: 3,300 differs in 216 pixels by at most 2 levels, 3,900 (the
+beach and the bridge) in 42,884 by at most 4, 4,500 in 177,296 (11,260 over 32) in the waterfall and the sea, which
+move. As di-decal-lift.md found, Vita3K draws natp23eye's fans right; only the console's pictures can close step 6.
+
+Also learned: `frames=` stops the game (`N frames: stop`) but Vita3K stays open, so a runner that waits for the
+emulator to exit holds the shared Vita3K lock until its timeout (the side-session note `vita3k-runs-idle-after-stop.md`).
 
 ## The batch (the owner's turn)
 
