@@ -1915,6 +1915,22 @@ static int watchdog(SceSize args, void *argp) {
                         sn0[k] = kh1_vita_st_n[k];
                     }
                     vlog("%s\n", line);
+                    { /* (0.0.149) texture: bind and palette, by part (vitagl.c kh1_vita_tb_us) */
+                        extern volatile u32 kh1_vita_tb_us[7], kh1_vita_tb_n[7];
+                        static const char *const tbn[7] = {"loose_texture whole", "its GS memory reads",
+                                                           "its compares with the kept texels", "its stores",
+                                                           "tile_texture", "the palette pointer", "the bind"};
+                        static u32 tu0[7], tn0[7];
+                        char tl[700];
+                        int tlen = snprintf(tl, sizeof tl, "kh1-vita: texture bind by part (us, count):");
+                        for (k = 0; k < 7; k++) {
+                            tlen += snprintf(tl + tlen, sizeof tl - tlen, " %s %u (%u);", tbn[k], kh1_vita_tb_us[k] - tu0[k],
+                                             kh1_vita_tb_n[k] - tn0[k]);
+                            tu0[k] = kh1_vita_tb_us[k];
+                            tn0[k] = kh1_vita_tb_n[k];
+                        }
+                        vlog("%s\n", tl);
+                    }
                     { /* 2026-11-14: the same by pass, and each pass's GL work in counts (vitagl.c kh1_vita_pc) */
                         extern const u32 kh1_vita_pc_count;
                         extern const char *const kh1_vita_pc_name[];
@@ -2992,6 +3008,39 @@ static int watchdog(SceSize args, void *argp) {
                                          "moved); the fork's counts %u / %u\n", kh1_vita_drawrep, kh1_vita_rep_n - r0,
                                          kh1_vita_rep_tex - rt0, rs ? ru / rs : 0, rs ? ru * 100 / rs % 100 : 0,
                                          kh1_vita_rep_no - rn0, vgl_kh1_same_n, vgl_kh1_tex_n);
+                                { /* (step 3's measure: the short path's draws split, sampled; each clock read ~0.68 us) */
+                                    extern volatile u32 kh1_vita_rep_split[2][3], kh1_vita_rep_split_n[2];
+                                    extern u32 vgl_kh1_rep_us[3], vgl_kh1_rep_n, vgl_kh1_rep_same_n;
+                                    static u32 sp0[2][3], sn0[2], fu0[3], fn0, fs0;
+                                    u32 sp[2][3], sn[2], fu[3], fn = vgl_kh1_rep_n - fn0, fs = vgl_kh1_rep_same_n - fs0;
+                                    int i2, j2;
+                                    for (i2 = 0; i2 < 2; i2++) {
+                                        sn[i2] = kh1_vita_rep_split_n[i2] - sn0[i2];
+                                        sn0[i2] = kh1_vita_rep_split_n[i2];
+                                        for (j2 = 0; j2 < 3; j2++) {
+                                            u32 v = kh1_vita_rep_split[i2][j2] - sp0[i2][j2];
+                                            sp0[i2][j2] = kh1_vita_rep_split[i2][j2];
+                                            sp[i2][j2] = sn[i2] ? v * 100 / sn[i2] : 0;
+                                        }
+                                    }
+                                    for (j2 = 0; j2 < 3; j2++) {
+                                        u32 v = vgl_kh1_rep_us[j2] - fu0[j2], d = j2 < 2 ? fn : fs;
+                                        fu0[j2] = vgl_kh1_rep_us[j2];
+                                        fu[j2] = d ? v * 100 / d : 0;
+                                    }
+                                    fn0 = vgl_kh1_rep_n;
+                                    fs0 = vgl_kh1_rep_same_n;
+                                    if (kh1_vita_drawrep && kh1_vita_drawsplit)
+                                        vlog("kh1-vita: drawrep split (us each, sampled): same texture %u draws: bookkeeping "
+                                             "%u.%02u, compare %u.%02u, fork call %u.%02u (in it the stream + draw %u.%02u, %u "
+                                             "samples); texture rebound %u draws: %u.%02u, %u.%02u, %u.%02u (in it the textures "
+                                             "%u.%02u, the stream + draw %u.%02u, %u samples)\n",
+                                             sn[0], sp[0][0] / 100, sp[0][0] % 100, sp[0][1] / 100, sp[0][1] % 100,
+                                             sp[0][2] / 100, sp[0][2] % 100, fu[2] / 100, fu[2] % 100, fs,
+                                             sn[1], sp[1][0] / 100, sp[1][0] % 100, sp[1][1] / 100, sp[1][1] % 100,
+                                             sp[1][2] / 100, sp[1][2] % 100, fu[0] / 100, fu[0] % 100, fu[1] / 100,
+                                             fu[1] % 100, fn);
+                                }
                                 rt0 = kh1_vita_rep_tex;
                                 r0 = kh1_vita_rep_n;
                                 rn0 = kh1_vita_rep_no;

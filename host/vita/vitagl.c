@@ -671,6 +671,11 @@ static void loose_keep_put(u32 i, const u32 *px, u32 n) {
     memcpy(loose_keep[i], px, n * 4u);
     loose_keep_n[i] = n;
 }
+/* (subtime=1, 0.0.149) texture: bind and palette, split: [0] loose_texture whole, [1] its GS memory reads, [2] its
+ * compares with the kept texels, [3] its stores, [4] tile_texture, [5] the palette pointer, [6] the bind; counts likewise */
+volatile u32 kh1_vita_tb_us[7], kh1_vita_tb_n[7];
+#define TB_T() (kh1_vita_subtime ? sceKernelGetProcessTimeWide() : 0)
+#define TB_ADD(i, t0) ((void)(kh1_vita_subtime ? (kh1_vita_tb_us[i] += (u32)(sceKernelGetProcessTimeWide() - (t0)), kh1_vita_tb_n[i]++) : 0))
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
     u32 i, stamp = gs_tex_stamp(lo, hi), w = 1u << (lo >> 26 & 15),
@@ -694,12 +699,19 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         return 0;
     if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp) {
         u32 k = (u32)(m - loose), n = w * h;
-        if (gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h,
-                         pixels, w))
+        SceUInt64 tb = TB_T();
+        int rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
+        TB_ADD(1, tb);
+        if (rr)
             return 0;
-        if (kh1_vita_loosesame && m->id && m->lo == lo && m->hi == hi &&
-            m->w == w && m->h == h && loose_keep_n[k] == n &&
-            !memcmp(loose_keep[k], pixels, n * 4u)) {
+        rr = 0;
+        if (kh1_vita_loosesame && m->id && m->lo == lo && m->hi == hi && m->w == w && m->h == h &&
+            loose_keep_n[k] == n) {
+            tb = TB_T();
+            rr = !memcmp(loose_keep[k], pixels, n * 4u);
+            TB_ADD(2, tb);
+        }
+        if (rr) {
             kh1_loose_same_n++;
             kh1_loose_same_kib += n >> 8;
             m->stamp = stamp;
@@ -707,8 +719,10 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             return m;
         }
         loose_keep_n[k] = 0; /* (the GPU copy is rewritten: the kept texels no longer match it) */
+        tb = TB_T();
         if (!texture_store(m, lo, hi, pixels))
             return 0;
+        TB_ADD(3, tb);
         if (kh1_vita_loosesame)
             loose_keep_put(k, pixels, n);
         kh1_loose_note(lo, hi, w * h, m->stamp, stamp, loose_frame);
@@ -2035,10 +2049,16 @@ int kh1_vita_drawrep = 0; /* (2026-11-16: off by default: on 0.7.110, main merge
                            * same (docs/pr99-review-fixes.md); 2 was the default on 2026-11-15 after 0.0.145 / 0.0.147; 1
                            * the same state only, 2 also the texture rebound) */
 volatile u32 kh1_vita_rep_n, kh1_vita_rep_no, kh1_vita_rep_smp, kh1_vita_rep_us, kh1_vita_rep_tex;
+volatile u32 kh1_vita_rep_split[2][3], kh1_vita_rep_split_n[2];
+static SceUInt64 rep_tc;
 static int rep_ok;
 static const KH1PipeKey *rep_pk;
 static Program *rep_psel;
 static GLuint rep_tex, rep_ebo;
+/* (2026-11-15, drawrep's palette fix) the palette the bound texture reads (vglTexturePalettePointer writes it into the
+ * texture's GXM state, so a texture of the same id with another palette must be bound again: the Tex path), and the
+ * last packed draw's */
+static const void *bound_palp, *rep_palp;
 static u32 rep_vi, rep_stencil, rep_z, rep_cull, rep_nm, rep_mlo, rep_xi32;
 static f32 rep_view[4], rep_u[16], rep_xf[4], rep_m[KH1_NAT_MATS * 16];
 static GLuint dk_tex;
@@ -2572,6 +2592,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     u32 i, vi = 0, pal_rb_slot = ~0u, pal_rb_used = 0;
     Target *sampled = 0;
     int zbound = 0, using_pal_rb = 0;
+    bound_palp = 0;
     u32 bound_rb = 0;
     s32 bound_pal = -1; /* (framewait=0) the palette slot the bound texture reads: pal_used */
     SceUInt64 started, scene_t0 = 0;
@@ -2970,6 +2991,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 sampled = 0;
                 using_pal_rb = 0;
                 bound_pal = -1;
+                bound_palp = 0;
                 if (c->src) {
                     Target *s =
                         c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
@@ -3016,16 +3038,26 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     }
                     sampled = s;
                 } else {
+                    SceUInt64 tb = TB_T();
                     Texture *m = c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS
                                      ? &tex[c->slot]
                                      : loose_texture(c->tex0_lo, c->tex0_hi);
+                    if (!(c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS))
+                        TB_ADD(0, tb);
                     if (!m || !m->id || m->lo != c->tex0_lo || m->w != w ||
                         m->h != h)
                         break;
-                    bound_texture = sm && (sm->u.tile || sm->v.tile) ? tile_texture(m, sm) : m->id;
+                    if (sm && (sm->u.tile || sm->v.tile)) {
+                        tb = TB_T();
+                        bound_texture = tile_texture(m, sm);
+                        TB_ADD(4, tb);
+                    } else
+                        bound_texture = m->id;
                     if (!bound_texture)
                         break;
+                    tb = TB_T();
                     glBindTexture(GL_TEXTURE_2D, bound_texture);
+                    TB_ADD(6, tb);
                     if (kh1_texfmt_of(m->psm) >= KH1_TEXFMT_P8) {
                         void *p =
                             c->pslot >= 0 && (u32)c->pslot == pal_rb_slot
@@ -3041,7 +3073,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         bound_rb = rb_idx;
                         if (!using_pal_rb)
                             bound_pal = c->pslot;
+                        tb = TB_T();
+                        bound_palp = p;
                         vglTexturePalettePointer(GL_TEXTURE_2D, p);
+                        TB_ADD(5, tb);
                     }
                 }
                 glBindTexture(GL_TEXTURE_2D, bound_texture);
@@ -3175,9 +3210,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     if (bound_pal >= 0)
                         pal_used[bound_pal] = scene_no;
                 }
+                rep_tc = dsm ? sceKernelGetProcessTimeWide() : 0; /* (the short path's split: its compare starts here) */
                 if (kh1_vita_drawrep && rep_ok && k && k->xv && kh1_vita_vgldirect && !kh1_cmd_natvbcheck &&
                     pk == rep_pk && prog_sel == rep_psel && vi == rep_vi &&
-                    (texture == rep_tex || (kh1_vita_drawrep >= 2 && texture)) &&
+                    ((texture == rep_tex && bound_palp == rep_palp) || (kh1_vita_drawrep >= 2 && texture)) &&
                     c->stencil == rep_stencil && c->stencil != 2 && (u32)zbound == rep_z && c->nmat == rep_nm &&
                     k->mlo == rep_mlo && k->xi32 == rep_xi32 && !memcmp(texview, rep_view, sizeof rep_view) &&
                     (u32)(c->nmat && c->cull ? (c->cull == KH1_NAT_CULL_CCW ? 1 : 2) : 0) == rep_cull &&
@@ -3187,20 +3223,27 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     u32 base = (u32)((const u8 *)k->xv - kh1_natvb_mem),
                         ioff = k->xi32 == 2 ? k->xoff : k->xi32 ? offset : (u32)((const u8 *)k->xi - kh1_natvb_mem);
                     SceUInt64 rt0 = dsm ? sceKernelGetProcessTimeWide() : 0;
-                    int same = texture == rep_tex;
+                    int same = texture == rep_tex && bound_palp == rep_palp;
                     if (ebo == rep_ebo &&
                         (same ? vglDrawElementsPackedSameKH1(GL_TRIANGLES, c->nv, k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
                                                              ioff, base)
                               : vglDrawElementsPackedTexKH1(GL_TRIANGLES, c->nv, k->xi32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
                                                             ioff, base))) {
                         if (dsm) {
+                            SceUInt64 te = sceKernelGetProcessTimeWide();
                             kh1_vita_rep_smp++;
-                            kh1_vita_rep_us += (u32)(sceKernelGetProcessTimeWide() - t);
+                            kh1_vita_rep_us += (u32)(te - t);
+                            /* (step 3's measure: [same / texture][0 the draw's bookkeeping before the compare, 1 the
+                             * compare, 2 the fork's call], and their samples) */
+                            kh1_vita_rep_split[!same][0] += (u32)(rep_tc - t);
+                            kh1_vita_rep_split[!same][1] += (u32)(rt0 - rep_tc);
+                            kh1_vita_rep_split[!same][2] += (u32)(te - rt0);
+                            kh1_vita_rep_split_n[!same]++;
                         }
-                        (void)rt0;
                         if (!same) { /* (drawrep=2: the texture rebound; the state otherwise the draw before's) */
                             kh1_vita_rep_tex++;
                             rep_tex = texture;
+                            rep_palp = bound_palp;
                         }
                         kh1_vita_rep_n++;
                         kh1_vita_direct_draws++;
@@ -3383,6 +3426,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                             rep_psel = prog_sel;
                             rep_vi = vi;
                             rep_tex = texture;
+                            rep_palp = bound_palp;
                             rep_stencil = c->stencil;
                             rep_z = (u32)zbound;
                             rep_nm = c->nmat;

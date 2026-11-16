@@ -205,3 +205,142 @@ The image with `drawrep=2` is the same (the user, at the horizon view, 0.0.147).
 `drawrep=2` was the code default from 2026-11-15 (`vitagl.c`). **Since 2026-11-16 it is off by default** (`drawrep=2` / `1` in
 config.txt turn it on): on 0.7.110 (main #96-#104 merged in) `drawrep=2` against `0` moved neither the pictures a second nor
 the graphics thread beyond the spread of two runs of one setting (`docs/pr99-review-fixes.md`).
+
+### Step 3's measure: where the short path's ~9.5 µs go (0.0.148, `drawsplit=1`; the vitaGL fork changed: `make deps`)
+
+Before building step 3 (a `SceGxmPrecomputedFragmentState` per texture, so a texture change is one
+`sceGxmSetPrecomputedFragmentState` instead of the texture units bound again), the short path's draw is split, sampled one
+draw in eight, in a new log line `drawrep split`:
+
+- in the port (`vitagl.c`), for the same-texture draws and the texture-rebound ones apart: the draw's bookkeeping before
+  the drawrep compare (texture lookup, sampled-texture marks), the compare itself (`memcmp` of the uniforms, `xf`, the
+  matrices), and the fork's call;
+- in the fork (`custom_shaders.c`): `vglDrawElementsPackedTexKH1`'s textures bound again (`kh1_bind_textures`) and its
+  stream + `sceGxmDraw`; `vglDrawElementsPackedSameKH1`'s stream + `sceGxmDraw`. The fork's checks are the call less
+  these.
+
+Each clock read costs ~0.68 µs and the sampled draws take three in the port (one or two more in the fork), so the parts
+are each a little high; the comparison between them is what decides step 3: the textures' part is its ceiling, the
+compare's part is what commands pointing at state (main's road-to-30 step 7) would save.
+
+**0.0.148 at the horizon** (the user's run, the last 14 windows; sampled draws ~155 of each kind a window; µs each, each
+part with about one clock read in it):
+
+| | bookkeeping | compare | fork call | in the call |
+| --- | --- | --- | --- | --- |
+| same texture (~1,250 draws a window) | 1.9 | 3.2 | 2.2 | stream + draw 1.4, so checks ~0.8 |
+| texture rebound (~1,250) | 2.0 | 5.4 | 4.3 | textures 0.95, stream + draw 2.8, checks ~0.5 |
+
+**Step 3 is not worth building.** The textures' rebind is under 1 µs a draw (less the clock read, ~0.3), over ~1,250 draws
+a window: ~1 ms in 2,000. The whole short path is ~25 ms a window now, the compare its largest part (~10 ms). Step 3
+stays parked; drawrep 1–2 stay as they are.
+
+**The run also showed a new bottleneck**, not drawrep's: the map ran 13–24 pictures a window (7–12 a second, against
+36–37 with 0.0.147 at the same view), the branch having taken main's merge (cbeb6dd: `framewait=0`, `regmap=1`, the
+regtile cache). The graphics thread is at ~2,000 ms with `gpu ops: texture` ~1,200–1,550 ms (~3,900 ops, ~320 µs each);
+the draws ~145 ms, and no GPU waits (`framewait=0`: none; `gpu waits`: 0). The game thread waits for the GS worker, the GS
+worker for the graphics thread. Next run: `subtime=1` (the texture op by step: target uploads / snapshot / bind and
+palette / modes).
+
+**0.0.148 with `subtime=1`** (same view): the texture op's 1.24 s a window is all `texture: bind and palette` (~3,880
+ops); its target uploads and snapshots are under 1 ms. That step holds `loose_texture` (GS memory read, compare with the
+kept texels, conversion and store), regmap's `tile_texture`, the palette pointer and the bind. The window's loose
+textures: 47 converted (16,624 KiB) and 105 read back equal (10,560 KiB): ~150 reads of 512 x 256 / 512 x 512 GS-memory
+rectangles (TBP 3000-3400 PSMT4 512 x 256 and TBP 0e00 CT24 512 x 512, pages GS memory gives to target 1), and the
+512 x 256 ones are past `LOOSE_KEEP_TEXELS` (256 x 256), so never kept for the equal check. The suspect, unproven:
+0.0.149 times the step's parts (`texture bind by part` line, with `subtime=1`).
+
+**The picture is broken too** (the user's screenshots, 0.0.148 after main's merge, Destiny Islands): the sky, Sora, a
+Heartless and the HUD's map drawn with noise for texels, 8–10 FPS in those views. All are indexed textures, and the sky
+is one of the 512 x 256 PSMT4 loose textures above. 0.0.147 (before the merge) drew them right. The vitaGL pin is not
+it (main's 8284ffd is fed409c's ancestor); the merge's one hand-resolved hunk is drawrep's, unchanged. First suspect:
+main's `regmap=1` (indexed textures' region windows drawn from remapped copies, cached by their source); A/B run with
+`regmap=0` in config.txt.
+
+**0.0.149 with `regmap=0`**: the picture is as broken (the user), so regmap is not it. The new split puts the texture
+op's cost in `loose_texture`: 1,332 ms a window, 935 ms of it reading GS memory (177 reads, ~5.3 ms each), 164 ms
+the compares with the kept texels (134), 122 ms the stores (43); tile_texture 62 ms, the palette pointer and the bind
+~2.5 ms each. The loose textures are TBP 2600-3400 PSMT4 512 x 256 (the sky) and TBP 0e00 CT24 512 x 512. Next A/B:
+`framewait=1` (main's `framewait=0` lets the CPU write a frame's textures and target uploads, renderer B's ~14,000
+slot-capture blocks a window among them, while the frame before may still be drawing).
+
+**`framewait=1`**: as broken (the user), so not framewait either. Why the sky is loose: GS memory marks its pages
+(TBP 2600-3400) drawn by target 1 (`page_drawn` / `page_tgt`), so `kh1_texcache_get` gives no slot and the GPU thread
+reads it out of GS memory each frame. Next A/B: `cdbulk=0` (main's disc reads in one file-system read; the broken
+textures, the sky's, Sora's, the HUD map's, all come from the disc's files while the geometry is right).
+
+**main's merge discarded (2026-11-15, the user's call):** `cdbulk=0` did not fix the picture either; the branch went
+back to b2889ad (before cbeb6dd), the merge kept as `backup/precomputed-draws-main-merge`. The step 3 measurement and
+0.0.149's `texture bind by part` timers were put back on top. 0.0.150 measures step 3 again on the code that drew
+right in 0.0.147 (config: `drawrep=2 drawsplit=1`, no `subtime`).
+
+**0.0.150 (main's merge gone): still broken (the user).** So the cause is on this branch. The vitaGL fork's change
+(fed409c) only moved the texture loop into `kh1_bind_textures`; it reads the same. **The port's drawrep had a bug:**
+its state kept the bound texture's GL id but not its palette. `SET_TEXTURE` sets an indexed texture's palette with
+`vglTexturePalettePointer`, which writes it into the texture's GXM state; a map draw with the same id and another palette
+took the Same path (no rebind), and GXM kept the palette before. Fixed for 0.0.151: `bound_palp` / `rep_palp`, and a
+draw of the same id with another palette takes the Tex path. Not yet known: whether this is all of it (by drawsplit's
+counts, Sora's draws, "other native", never take the short path); the A/B for that is `drawrep=0`.
+
+**0.0.151 (palette fix): still broken (the user).** The fork reviewed whole against main's pin 8284ffd: what
+vglDrawElementsPackedKH1 lost is back unchanged (the texture loop in `kh1_bind_textures`), the rest only runs on the
+short paths; the log has no GXM or vitaGL error. The broken textures are the ones whose GS pages are marked drawn by a
+target (the sky's loose reads), so the suspect moves to the GS state the native map leaves out of the walk (C2 / C3's
+tag 2 / C4 / natsetup). A/B: `natmap=0 natmapc2=0 natsetup=0 natmapc4=0`, drawrep kept at 2.
+
+**`natmap=0 natmapc2=0 natsetup=0 natmapc4=0` (0.0.151): the picture is right again** (the user's screenshot: sky,
+Sora, Riku, HUD). The log agrees: 0 loose textures converted (43–47 a window before), the texture op ~30 ms a window
+(1.2 s), ~34 pictures a window. drawrep=2 stays on in that run, so drawrep and the fork are not it: one of the native
+map's pieces leaves GS state out. Bisection: next `natmap=3` alone (C2, natsetup, C4 off).
+
+Step 3's split in that run (native map off): same texture bookkeeping 1.8 / compare 4.9 / call 2.6 µs (stream + draw
+1.5); texture rebound 1.8 / 6.0 / 4.2 (textures 0.87, stream + draw 2.9). The textures' part stays under 1 µs: step 3
+stays parked.
+
+**`natmap=3` alone: right** (the user): 0 loose conversions, texture op ~29 ms, ~36 pictures a window, 6,031 cells
+native and none walked. The base (M4) is not it. Next: `natmapc2=5 natsetup=1` (C2 step 2, C3, the set-up as C), C4 off.
+
+**`natmap=3 natmapc2=5 natsetup=1`, C4 off: right** (the user; 54 set-ups natively a window, 0 loose textures,
+texture op ~23 ms). **C4 (`natmapc4=1`) is what breaks the picture.** natmap_test checks each cut batch's words are
+exactly its own, so the suspect is the VU1 double buffer's phase: the batches drawn from the room run no MSCNT (no
+TOPS swap), so a walked cut batch runs in another buffer than the stream had it, while C3 wrote tag 2's GIF tag once;
+its XGKICK could send a stale GIF tag (register writes or an image into GS memory). A/B: `natmapc2=4 natmapc4=1` (C4
+with C3 off).
+
+**`natmapc2=4 natmapc4=1` (C4 with C3 off): broken** (the user's screenshot, the hideout: Sora and the HUD's map as
+noise; 299 cut batches walked, 45 loose textures converted, texture op 1.5 s a window). So C4 alone breaks it, not its
+meeting with C3. **C4 is off by default in code from 0.0.152** (natmap.c `kh1_natmap_c4 = 0`); config back to
+`natmap=3 natmapc2=5 natsetup=1 natmapc4=0 drawrep=2`. The cause inside C4 is open.
+
+## The graphics thread at the horizon, whole (0.0.152, `subtime=1`, C4 off, picture right; one 2 s window)
+
+35 pictures a window (~17.5 a second). Threads: **gpu 1,962 ms** (98 %), game 1,756 ms, gs worker 961 ms; the GS
+worker waits 1,058 ms for the graphics thread. The graphics thread is recording **905 ms** + submit **1,113 ms**
+(35 frames: ~26 + ~32 ms a frame); 30 a second needs ~1 s a window.
+
+**Submit (1,113 ms), by step:** the draws (17,177 a window) ~500 ms: the port ~20 µs a draw (matrices 7.2, texture +
+uniforms 4.2, program / pipeline / stencil / cull 3.3, checks 2.9, attributes 2.7) and vitaGL's call ~9.5 (stream +
+draw 3.5, uniforms 2.6, vertex program 1.3); `native GL draw` 122 ms, `matrices` 82. **Uploads into targets the CPU
+writes: `begin: target uploads` 209 ms + block lists 27** (renderer B's slot capture 35,842 blocks a window, off-screen
+5,236). The call list 89, `end: flush` 61, texture bind and palette 69 (no loose textures now), a scene's first GL
+draw 37, the frame-start GPU wait 35, the vertex copy 33, other ops 19, programs 13.
+
+**Recording (905 ms), by op** (ELF 0.0.152, offset 0x5f000): `r_nat_chain` 238 ms (3,675), `r_nat_dir` 176
+(6,475), `r_strip` 130 (2,949), `nt_mark` 99 (1,925), `r_prim` 54, `r_state` 53, `r_clut` 23, `r_texture` 14,
+`r_upload` 10, `r_palette` 9. Inside: the matrices' fold 131, the batcher and new commands 140, the joins 101, the
+records' assembly 65.
+
+**Step 10 again:** natjc's lookups 39 ms a window (P0 26 ms / 1,610 ops / 49,700 records; the map form 13 ms / 6,370
+ops / 14,735 records; jcplan already avoids 39,060 hashes) = 2 % of the graphics thread. Still not worth its key
+carried through the worker's ops.
+
+**What would move it, by size:** the per-draw cost (~500 ms; step 7's ground: commands pointing at state, and the
+matrices), the native chains' recording (`r_nat_chain` + `r_nat_dir` ~414 ms), the CPU's target uploads (~236 ms,
+renderer B's slot capture). And the game thread is at 1,756 ms too: the graphics thread at half would still leave
+~20 pictures a second until the game thread falls as well.
+
+**After main's merge (2026-11-16):** main's review of PR 99 (a6f301c) found C4's bug, the cause of the broken picture
+above: a cut batch's words started after its DIRECT, so it was walked as its MSCNT alone with none of its vertices; C4
+walks both runs now and is on by default again (main's). Main's upstamp (PR 101) is the same cut as this branch's
+`pendid` (a held target block known by a frame-copy id with no read), with host tests and Vita checks: it is kept and
+`pendid` dropped in the merge. drawrep is off by default (main's 0.7.110 runs); its palette fix stays.

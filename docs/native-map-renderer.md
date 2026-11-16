@@ -971,11 +971,21 @@ line: P3 cells drawn from the room **100 %** (e.g. 7,654 of 7,654). P3's grid ch
 game 1.50–1.57 s (0.0.139: 1.55–1.70), gs worker 1.21–1.28 s, **gpu 1.96–1.99 s: 100 %, the limit**. The map's
 cells no longer go through the walk's decode; what the walk still does in a map chain is the cut batches' own words.
 
+**C4 broken on the Vita, then fixed (2026-11-15 / 16):** on the Vita (0.0.148–0.0.151, Destiny Islands)
+it breaks the GS memory model: the indexed textures (the sky, Sora, Heartless, the HUD's map) drawn as noise, their GS
+pages marked drawn by a target, so read out of GS memory each frame as loose textures (~1.2–1.5 s a 2 s window on the
+graphics thread, 7–12 FPS). Bisected by config on the user's runs: natmap=0 right; natmap=3 alone right; with
+natmapc2=5 natsetup=1 right; natmapc4=1 broken with C3 on or off (natmapc2=4). The host's natmap_test checks each cut
+batch's words are exactly its own, so the cause is in what walking those words alone does to the VIF / VU1 / GS
+state. **Found and fixed on main (a6f301c, PR 99's review):** a batch is UNPACK, STCYCL, UNPACKs, DIRECT, MSCNT, and the
+words started after the DIRECT, so a cut batch was walked as its MSCNT alone, with none of its vertices; both runs are
+walked now and C4 is on by default again.
+
 ## Closed (2026-11-15): the native map on by default
 
 C2 (the chain's state from the game's data, the set-up natively), C3 (tag 2 natively) and C4 (cut cells batch by
 batch) are validated on the Vita (0.0.133–0.0.140) and on by default in code with M4: `natmap=3 natmapc2=5 natsetup=1
-natmapc4=1`. The map's textures (T1 measured, T2 found redundant with the texture cache, T3 not done: it needs the GS
+natmapc4=1` (C4 broken on the Vita and fixed on main since: above). The map's textures (T1 measured, T2 found redundant with the texture cache, T3 not done: it needs the GS
 model's CLUT buffer replayed for later readers, main's GS worker code) and the original C3 (cell indices from the
 game's cull instead of REF words) are not part of it. Open: P2 never met on the routes tested (its set-up as C is
 written, not checked on the Vita); sphere-map cells still walked.

@@ -450,3 +450,77 @@ took it: a block is pending at most once in a GPU frame here. Not in the tree.
 5. Destiny Islands, `distart=1 frames=12000`, frames 6,000 on: defaults against `pendsame=0 pendunder=0`.
 6. By eye with the defaults: shadows under the party in the First District and on the beach, a fight with magic,
    the pause menu opened and closed.
+
+## pendid: a held block known by its source's identity, with no read (2026-11-15, port branch `feat/precomputed-draws`, VPK 0.0.153, config `pendid=`)
+
+**Superseded (2026-11-16):** main's upstamp (above, PR 101) is the same cut, made at the same time on another branch,
+with host tests (gsfast_test id) and Vita checks; it is kept and `pendid` was dropped when this branch took main in. The
+section stays for its Vita measurements: at the Destiny Islands horizon the cut took uploads into targets 207 -> 150 ms a
+2 s window and the pictures 35 -> 37 (17.5 -> 18.5 a second), every held block covered by an id, 0 differed.
+
+The cut the section above names ("know from the GS side that a block's words did not change ... without reading
+it"). At the horizon (0.0.152, `pendsame=0`) the CPU's target uploads are `begin: target uploads` 209 ms + block lists
+27 ms a window (slot capture 35,842 blocks, off-screen 5,236), ~12 % of the graphics thread.
+
+- **gsmem.c:** each frame-copy note (`snapsrc`: a block whose bytes wait in a source, renderer B's model data by
+  `texsrc`) gets an identity, `snp_key[b]`: the source address, row and format with the binding's sample and tag (a
+  model loaded again at the same address is bound again with another sample). It survives a reader decoding the note
+  (the copy's words are then the source's) and goes when the page is copied from GS memory again.
+  `kh1_gsmem_snap_src_key(b)`, 0 for a block whose words are the copy's own. Every format, not only CT32 (renderer B's
+  textures are mostly T8 / T4, which `pendsrc`'s `kh1_gsmem_snap_src32` does not give).
+- **vitagl.c (`pendid=1`, with `pendsame=1`):** `ps_store` keeps a written block's identity (`ps_kp`) instead of its
+  256 bytes (`ps_ok | 16`), and `ps_test` holds such a block when the copy's block has the same identity: no frame-copy
+  read, no decode, no compare. A block with no identity keeps its words as before. `pendid=2` is the check: the words
+  kept and compared as before, every matching identity counted (`pendid_bad`: it said the same, the words differed).
+- Log: `pendid=N: written kept by identity, held by it, identity moved; check mode: matched compared, differed; the same
+  words with no identity`.
+
+Vita runs: first the check (`pendsame=1 pendunder=1 pendid=2`), then the A/B against 0.0.152's `pendsame=0`.
+
+**0.0.153 at the horizon, the check (`pendsame=1 pendunder=1 pendid=2`):** exact: **42,237 identities that matched
+compared with the words, 0 differed** (the picture right, the user). But they cover too little: a window holds ~31,700
+blocks (pendsame 14,867, slot capture 12,320 / off-screen 2,547; pendunder 16,800) and only **~1,500 a window have an
+identity**; **30,170 a window are the same words with none**. Their words are GS memory's own: the source blocks
+were stored into GS memory before the take (a reader, the texture cache, read them), or came from uploads not bound to
+a source (texsrc binds 1,238 uploads a window). As it is, pendid saves ~5 % of the compares: not worth turning on.
+
+**What would cover them:** gsmem.c already keeps a version a block (`blk_ver`, set by `STORED` with every store of
+whole words); an unchanged upload taken by its sample stores nothing and leaves it. The frame copy could keep each
+copied block's version, and the identity of a block with no source be its version: the same version, the same words.
+The pixel-level stores (`TOUCHED` alone: lines 276-367, 754) would have to bump the block's version too. Not done.
+
+**pendid, second step (0.0.154): the copied block's content version.** gsmem.c's `blk_ver` already is a content
+version: a store that changes bytes takes `ver_now` (`STORED`, `st32_was`, the band uploads, local copies, kept and
+source blocks), one that puts the same bytes back keeps it. The frame copy now keeps each copied page's 32 versions
+(`snap_bv`) and moves `ver_now` on at each take, so any store after the copy leaves a newer version.
+`kh1_gsmem_snap_src_key` answers a source note's key as before, else the copied version's: the same key, the same
+words. The Vita check again (`pendsame=1 pendunder=1 pendid=2`): the matched identities should now be most of the held
+blocks, 0 differing; then the speed A/B with `pendid=1` against `pendsame=0`.
+
+**0.0.154, the check:** exact again (217,103 identities compared with the words so far, **0 differed**), but only
+~4,000 a window matched, ~26,000 the same words with none. The slot's blocks pass several textures a frame (A, B, ...)
+and end it on the same bytes as the frame before, so their version moves each frame. **0.0.155:** the copy also keeps
+each block's content hash where gsmem.c has it (`blk_h0 / blk_h1` while `blk_hok`: the whole-block uploads hash as
+they store; any store that changes a byte clears it), and the identity is the source note's key, else the content
+hash, else the version.
+
+**0.0.155, the check:** **~31,300 identities matched a window (951,237 so far), 0 differed; 0 the same words with no
+identity**: every block pendsame / pendunder hold is now known by its identity. Next the speed run (`pendid=1`).
+
+**0.0.155, the speed run at the horizon (`pendsame=1 pendunder=1 pendid=1`, `subtime=1`) against 0.0.152
+(`pendsame=0`), the last windows of each:**
+
+| | 0.0.152 | 0.0.155 pendid=1 |
+| --- | --- | --- |
+| pictures a 2 s window | 35 (17.5 a second) | **37 (18.5 a second)** |
+| `begin: target uploads` | 207 ms (578 scenes) | **150 ms** (610) |
+| `target upload: block list` | 27 ms | 24 ms |
+| submit a frame | 31.8 ms | 29.5 ms |
+| threads: game / gs worker / gpu | 1,741 / 976 / 1,961 ms | 1,790 / 1,091 / 1,959 ms |
+
+pendid: ~10,000 blocks a window written (their identity kept), ~33,000 held by identity with no read, 0 whose identity
+moved. **+1 picture a second**, the picture right (the check run before it: 0 differed). Less than the 150 ms
+estimated: what is left (~150 ms for ~43,000 blocks looked at) is the written blocks (~10,000) and the per-block
+bookkeeping of the held ones; not split further yet.
+
+**Defaults:** main's (upstamp=1, pendunder=1, pendsame=0); `pendid` is not in the tree.
