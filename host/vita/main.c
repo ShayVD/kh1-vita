@@ -818,6 +818,10 @@ static u8 vb_pat[16];
 static unsigned long vb_pat_from; /* config.txt's vbpatfrom=: the pattern from this frame on */
 static u32 vb_pat_n, vb_pat_i;
 static volatile u32 gt_hooks, gt_given, gt_dropped, gt_most;
+/* 2026-11-16 (docs/game-time.md "The First District's 0.7 with the count on"): of gt_dropped, the vblanks dropped in
+ * a step with a disc read in it (a load's stall, which the clock drops by design), so the watchdog's line tells a load
+ * from slowdown in play */
+static volatile u32 gt_dropped_load;
 extern volatile s32 D_004D90F4; /* display.c: the vblanks the handler counted since the last step's end */
 extern s32 D_002BBE0C;          /* the vblanks a step waits for, less one (1 in a 30 pictures/s room) */
 extern s32 D_00495260;          /* util/thread.c: the worker thread's semaphore */
@@ -1212,9 +1216,12 @@ void kh1_host_vblank(void) {
     static int in_vblank;
     static SceUInt64 woke; /* the end of the last vblank wait */
     static int vcount;     /* the Vita's vblank the frames have used up to */
-    int n = 1, timed = !vb_pat_n && game_time_on(), i;
+    static u32 reads;      /* 2026-11-16: the disc reads at the last hook (more now: the step had a load's read) */
+    int n = 1, timed = !vb_pat_n && game_time_on(), i, load;
     if (in_vblank) return;
     in_vblank = 1;
+    load = kh1_host_cd_reads != reads;
+    reads = kh1_host_cd_reads;
     kh1_pad_step_lines = vb_pat_n || (timed && kh1_vita_pad_script);
     if (vb_pat_n && frames < vb_pat_from) /* vbpatfrom=N: in time (a hook is a vblank, waited for) until frame N */
         ;
@@ -1230,6 +1237,7 @@ void kh1_host_vblank(void) {
         if (d >= 1) {
             n = d > game_time_cap ? game_time_cap : d;
             gt_dropped += (u32)(d - n);
+            if (load) gt_dropped_load += (u32)(d - n);
             kh1_scene_lost += (u32)(d - n); /* (scenetime=1 gives them to an event's script while a voice plays) */
             vcount += d;
         } else
@@ -1470,14 +1478,16 @@ static int watchdog(SceSize args, void *argp) {
             ps=kh1_gs_pppstrip_v;pk=kh1_gs_pppkick_v;pg=kh1_dma_gifbulk_v;
             { /* 2026-11-14 (kh1_host_vblank): the game's time against the clock's.  A window is 120 vblanks of the
                * clock: the vblanks given / 120 is the game's speed, the hooks the game's steps and waits */
-                static u32 g0[3];
-                u32 h = gt_hooks - g0[0], g = gt_given - g0[1], d = gt_dropped - g0[2], m = gt_most;
+                static u32 g0[4];
+                u32 h = gt_hooks - g0[0], g = gt_given - g0[1], d = gt_dropped - g0[2], l = gt_dropped_load - g0[3];
+                u32 m = gt_most;
                 gt_most = 0;
-                g0[0] += h; g0[1] += g; g0[2] += d;
+                g0[0] += h; g0[1] += g; g0[2] += d; g0[3] += l;
+                /* 2026-11-16: "(N of them in a load)": dropped in steps with a disc read; the rest is play's */
                 vlog("kh1-vita: gametime=%d%s: %u vblanks given to the game in %u hooks (%u.%02u a hook, the most %u), %u "
-                     "over the cap of %d dropped\n", game_time,
+                     "over the cap of %d dropped (%u of them in a load)\n", game_time,
                      vb_pat_n ? " (vbpat: a pattern, not the clock)" : game_time == 1 && kh1_vita_pad_script ? " (off: a pad script plays)" : "",
-                     g, h, h ? g / h : 0, h ? g * 100 / h % 100 : 0, m, d, game_time_cap);
+                     g, h, h ? g / h : 0, h ? g * 100 / h % 100 : 0, m, d, game_time_cap, l);
             }
             { /* 2026-11-15 (host/ovr/scenetime.c): an event's script against the clock */
                 static u32 s0[5];
