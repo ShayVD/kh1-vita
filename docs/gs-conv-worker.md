@@ -135,12 +135,14 @@ The host's split over the whole Traverse Town run (qemu, seconds of the run's GP
 
 ## The Vita pair (owed)
 
-VPK `build/VPK/KH-Vita-0.8.190.vpk` (this branch's code; also copied to the main checkout's `build/VPK/`). Two runs a
-side, alternated (on, off, on, off), Traverse Town by the usual route:
+VPK `build/VPK/KH-Vita-0.8.191.vpk`: this branch merged with main (so with the item names' fix of #128); 0.8.190
+is the same GS code on the older decomp pin, the build the Vita3K pair above ran. Both are also in the main checkout's
+`build/VPK/`. Two runs a side, alternated (on, off, on, off), Traverse Town by the usual route (`skipscenes=1`, as
+tt-route-skipscenes.md says the route needs):
 
 ```
-renderer=native fps=1 wide=1 frames=6400 pad=ux0:data/kh1/tt_vita.txt goto=3,0,0 gsconv=1
-renderer=native fps=1 wide=1 frames=6400 pad=ux0:data/kh1/tt_vita.txt goto=3,0,0 gsconv=0
+renderer=native fps=1 wide=1 frames=6400 skipscenes=1 pad=ux0:data/kh1/tt_vita.txt goto=3,0,0 gsconv=1
+renderer=native fps=1 wide=1 frames=6400 skipscenes=1 pad=ux0:data/kh1/tt_vita.txt goto=3,0,0 gsconv=0
 ```
 
 Read per window in the First District: the `rec/submit` line's recording, the `recording's GS ops` line, the `gs
