@@ -180,16 +180,27 @@ so clip z is the same 1.0 at every vertex and w is the distance in near-plane un
   which can hide a difference. The `distart=1` route to frame 12,000 with 0.7.50's defaults: 26.6 (3,000-5,000)
   and 30.0 after, as `pr93-di-on`.
 
-**Not known: why the fans are smeared on the Vita.** They are right on the host stand-in and in Vita3K. Their
-positions, colours and ST are the program's clipper's, value for value (vu1p23vb_test's eye test), and through the
-GS path the same polygons are whole. What differs is who clips them in x and y: the program clips its polygon at all
-five planes before the GS sees it, while `z23_clip` cuts at the near plane only and leaves a fan whose near-plane
-points lie far outside the picture for the GPU to clip. That is the first suspect, and the code for it is half
-there (`z23_plane_vu` takes any of the program's planes): clip the fan at x and y as the program does, so the GPU
-gets the polygon the GS gets, then one console run of the route with `natp23eye=1`. The host runs meant to show the
-ledge with float depth this time did not reach it (all four pictures are the shack's inside, where the save loads;
-the placing this session gave the stand-in did not take), so nothing new was learned on the host.
+**Not known: why the fans are wrong on the Vita.** They are right on the host stand-in and in Vita3K, which runs
+the same eboot: the difference is the GPU's. Their positions, colours and ST are the program's clipper's, value for
+value (vu1p23vb_test's eye test), and through the GS path the same polygons are whole.
 
-**Owed.** 0.7.51 (this branch's defaults, `natp23eye=0`) was not run on the console: its code path is 0.7.50's
-`natp23eye=0` run. The route's ledge stretches show 8 to 11 pictures a second in both builds and with either
-setting, which is not this fault's and not looked into here.
+**The fans clipped at x and y: tried, worse** (`natp23xy=1`, off by default; VPK 0.7.52, one console run,
+`build/hw/0.7.52-dd-eye1xy`). The program clips its polygon at five planes (-z, -x, +x, -y, +y) before the GS sees
+it; `z23_clip` cut at the near plane only and left a fan whose near-plane points lie far outside the picture for the
+GPU to clip, which was the first suspect for the smear. With `natp23xy=1` the polygon goes through the program's x
+and y passes too (`z23_plane_vu`, the same flags, t and rounding). vu1p23vb_test's xy test: over 4,811 drawn batches
+no fan vertex is left outside x or y and the fans cover the same part of the picture as before (to 2e-6 of its area).
+Vita3K draws the ledge as before with it. On the console, `natp23eye=1 natp23xy=1`: **the moss is gone from the
+whole ledge and the wet band from the beach** (17,000 to 25,000 pixels over 32 levels from `natp23eye=0` in the
+ledge's pictures, where 0.7.50 had 1,000 to 3,000), with 868 batches a window giving 124 fan triangles where
+0.7.50 had 686 giving 1,666. So fans that lie wholly inside the picture's clip volume fare worse on the hardware
+than fans the GPU clips itself, and neither is the emulator's picture. Two attempts on this path have now failed on
+the console (the lift's size, the x / y clip) without the hardware's rule being understood; a third guess is not
+worth a console turn. What is known to draw these polygons whole is the program's own output (screen positions,
+Q, the GS's integers) through the GS path, so the way back to drawing them natively is that form, not clip space.
+
+**Owed.** 0.7.51 and 0.7.53 (this branch's defaults, `natp23eye=0`) were not run on the console: their code path is
+0.7.50's `natp23eye=0` run. The route's ledge stretches show 8 to 11 pictures a second in both builds and with either
+setting, which is not this fault's and not looked into here. The host runs meant to show the ledge with float depth
+did not reach it (all four pictures are the shack's inside, where the save loads; the placing this session gave the
+stand-in did not take), so nothing new was learned on the host.

@@ -1151,6 +1151,18 @@ u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2]; /* by p
  * 0.6.0 */
 int kh1_vu1_nd23_lift = 1;
 u32 kh1_vu1_nd23_lifted[2]; /* by program: fan triangles marked */
+/* 2026-11-15 (docs/di-decal-lift.md "The fans clipped at x and y"; config natp23xy=, host KH1_HOST_NATP23XY): with
+ * natp23eye, the polygon the near plane leaves is clipped at the program's other four planes too (x and y against |w|,
+ * z23_plane_vu: CLIPW's flags, the program's t and rounding), as the program does before the GS sees it.  Without it
+ * the fan's points on the near plane lie far outside the picture and the GPU clips the fan: on the Vita such fans of
+ * Destiny Islands' ground layers are drawn with a smeared texture (0.5.0 to 0.7.50), while the program's polygons
+ * through the GS path are whole.  0: the near plane only, as 0.7.50.  kh1_vu1_nd23_xycut counts the polygons these
+ * planes cut, by program.
+ * Off by default: on the Vita (0.7.52, one run) it made things worse, the moss gone from the whole ledge and the wet
+ * band from the beach, though Vita3K draws both and the fans cover the same area (vu1p23vb_test's xy test).  Kept as a
+ * switch for whoever takes natp23eye up again */
+int kh1_vu1_nd23_xy = 0;
+u32 kh1_vu1_nd23_xycut[2];
 /* CLIPW's -z flag for a clip-space point (vu1.c clipw: z < -|w|, on the values the VU holds) */
 static __inline__ int z23_nflag(f32 cz, f32 cw) {
     f32 z = z23_vr(cz), w = z23_vr(cw);
@@ -1262,6 +1274,20 @@ static u32 z23_clip(int p3, u32 (*ob)[4], u32 rq, u32 nv, const u8 *out, const f
             for (i = 0; i < n; i++) {
                 f32 ws = ((sw[0] * b[i].cl[0] + sw[1] * b[i].cl[1]) + sw[2] * b[i].cl[2]) + sw[3] * b[i].cl[3];
                 if (!(b[i].cl[3] > 0.0f) || !(ws > 0.0f)) return 0;
+            }
+            if (kh1_vu1_nd23_xy) { /* natp23xy: x >= -|w|, x <= |w|, y >= -|w|, y <= |w| (every point has w > 0 here) */
+                static const f32 side[4] = { -1.0f, 1.0f, -1.0f, 1.0f };
+                u32 pl, cut = 0;
+                for (pl = 0; pl < 4 && n >= 3; pl++) {
+                    u32 m;
+                    for (i = 0; i < n && !z23_flag(&b[i], pl >> 1, side[pl]); i++) {}
+                    if (i == n) continue; /* (nothing outside this plane: the polygon as it is) */
+                    m = z23_plane_vu(b, n, a, pl >> 1, side[pl]);
+                    memcpy(b, a, m * sizeof *b);
+                    n = m;
+                    cut = 1;
+                }
+                kh1_vu1_nd23_xycut[p3] += cut;
             }
         } else
             n = z23_plane(a, 3, b, 1.0f); /* z >= -w, the program's near plane */
