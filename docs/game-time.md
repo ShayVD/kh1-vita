@@ -1,3 +1,10 @@
+**Checked.** `tests/host/stretch_test.py`, 6 / 6. In Vita3K (VPK 0.8.201, `tt2_en.txt`, `goto=3,0,0`,
+`gametime=2`, 5,600 frames, no crash, 0 bad DMA sends), the two loads' drops are counted as a load: 19 of 19 at the
+start and 10 of 10 at the load into Traverse Town. The First District's drops in Vita3K (frames 4,038-4,922, 1,000
+frames after the last read; Vita3K's own first-use stalls) are counted as play, which is correct. 5 dropped just
+before the load's first read are play too. Vita3K's pictures/s are not the Vita's and are not compared here. Not
+checked on the Vita: the pair below.
+
 # Game speed when pictures are late (`gametime=`)
 
 Moved out of `docs/native-plan.md`, which had reached the repository's 512 KiB limit for one file
@@ -170,6 +177,83 @@ the watchdog's 2 s windows in a stretch, scratch `build/fs/speed.py`). The game'
 **Still owed on the Vita** (by hand; nothing below was done): walking and the camera at full speed, a fight, a room
 change and a save, the play timer against a watch, Destiny Islands' opening cutscene against its sound, the opening
 movie with the count on; and why the First District loses 0.7 pictures/s with the count on.
+
+
+## The First District's 0.7 with the count on
+
+2026-11-16, `feat/gametime-first-district`, VPK 0.8.200; road-to-30.md step 12, ticket 10 of the 0.8.0 run's triage
+(`docs/vita-run-2026-11-16.md` on `feat/run-triage`). New: `tools/vita/stretch.py`, and the watchdog's `gametime`
+line says how many of the vblanks it dropped were in a load. The clock itself is not changed.
+
+**The 0.7 is the way the stretch was read, not a cost of the count.** Every stretch above is a range of game frames
+(`frame N` counts the vblanks given), read over the watchdog windows that fall inside it. With the count on a load's
+stalls are game time: a step of a load gives up to 5 vblanks where the count-off run gave one a hook. So the room's
+load into the First District ends 80 to 95 game frames later (its last disc read is at frame 4,515 and 4,529 in the
+two `gametime=2` runs, 4,436 in the default), and so does everything on the route after it: the renderer B draws a
+picture, which follow the view, line up best at +75 and +110 frames. Frames 4,450-5,700 are therefore a different
+stretch in the two runs. In the default run they start 14 frames after the load; in the `gametime=2` runs they hold
+the load's last 65-80 frames (4 disc reads, 72-77 vblanks dropped over the cap in their windows), and their first
+window, 4,488-4,588, is at 18.5 pictures/s.
+
+Read from the load's end instead (`stretch.py --anchor-reads 4000-5000`, 300 to 1,100 frames after the load's last
+read, the walk through the district; ends interpolated between windows, so a stretch is not rounded out to whole
+windows; 0.6.61's logs `build/hw/0.6.61-*` and 0.6.0's `0.6.0-tt-base-*` in the main checkout):
+
+| run | `gametime` | load's last read | pictures/s, frames 4,450-5,700 | pictures/s, load + 300 to + 1,100 | the game's speed there | vblanks dropped there |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.6.0 base 1 / 2 / 3 / 4 | off (a script) | 4,435-4,437 | 24.95 / 24.91 / 24.94 / 24.95 | 25.45 / 25.39 / 25.42 / 25.42 | 85 % | 0 |
+| 0.6.61 default | off (a script) | 4,436 | 24.95 | 25.44 | 85 % | 0 |
+| 0.6.61 `gametime=2`, run 1 / 2 | on | 4,529 / 4,515 | 23.77 / 23.92 | **25.43 / 25.31** | 100 % | 2 / 2 |
+| 0.6.61 `gametime=2 gametimecap=3` | on | 4,476 | 24.49 | 25.29 | 100 % | 6 |
+
+(The first numeric column is the same frames read by interpolation; the table above, read by whole windows, has 25.2
+against 24.5.) Over the walk the count-on runs read 25.31-25.43 against the default's 25.39-25.45: within 0.1, at
+100 % of the game's speed against 85 %.
+
+What is left is within what the alignment can resolve. The route under a script is not the same with the count
+on: the script's lines are timed in game frames, and with steps of 2 and 3 vblanks (and the reader's one line a
+step after a larger jump) the player does not walk exactly the same path. Lined up by the renderer B draws instead
+of the load's end, the gap reads 0.2-0.4 (frames 4,700-5,700: 25.54 against 25.09-25.23), and the profiles still
+differ by 2.3-3.0 draws a picture rms after the best shift, where the five count-off runs differ by 0.2-0.6. Per
+picture, in 4,700-5,700, the walks and the game's own code are the same with the count on (35.2-35.3 ms a picture of
+the game thread's wall time; the split's two parts trade between runs as they do between the count-off runs); the
+GS worker has 2.5 % more ops and 4 % more bytes, the extra in renderer B's model draws and object textures (+10 %),
+which are what the view holds; and the game waits 0.5 ms more a picture for the GS worker. None of the clock's own
+work grows: a hook of n vblanks runs the vblank handler, the null IOP's frame and the worker thread n times, as n
+hooks did (all three a few counter updates; the worker thread's only callbacks are the disc loader's), and with the
+count on a late step is one hook and one frame op where the default made two.
+
+So nothing in the count costs pictures that a fix could give back, and there is no switch beyond the ones that
+exist: `gametime=0` is the old clock, and `gametime=2 gametimecap=2` runs the count's path with the default's steps
+(the neutral pattern's 152 / 152 digests above), which is the control for a hardware pair.
+
+**The vblanks dropped in the 0.8.0 run** (the owner's hand play, `gametime=1`; `build/hw/run-2026-11-16/kh1.log`;
+`stretch.py --anchor-room 3,0`, the load's last read at frame 24,987):
+
+| stretch | frames | pictures/s | the game's speed | disc reads | vblanks dropped, by window |
+| --- | --- | --- | --- | --- | --- |
+| the room's load (from the room change) | 24,762-24,987 | 18.4 | 75 % | 41 | 65, 19, 26, and 7 in the window the load ends in |
+| after the load | 24,987-25,207 | 20.1 | 94 % | 1 (the load's last) | 9 in the next window (no disc read: first-use stalls) |
+| play | 25,207-27,601 | 23.6 | 100 % | 2 | 6 in the one window with those 2 reads, 1 in the other 19 |
+
+The 133 are a load and the stalls of the first pictures after it. In 40 s of play the count dropped one vblank
+outside a window with a disc read. The player saw the load's hitch, which the count drops by design (the PS2's clamp
+of 5 does the same), not slowdown in play. The First District's 22.5 under play against the scripted 25-28 is the
+rest of the triage's tickets (the arena, CDRAM, the readbacks), not the clock.
+
+**The change.** The watchdog's `gametime` line ends `N over the cap of 5 dropped (M of them in a load)`: M are the
+vblanks dropped within 120 game frames of a disc read (`kh1_host_cd_reads` moved), so a log tells a load from
+slowdown in play without reading the disc reads beside it. The window is wide on purpose: a load's stalls are mostly
+the steps after its reads, not the steps the reads are in. A first count of only the steps with a read in them gave 0
+of the 27 vblanks Vita3K dropped in the load into Traverse Town. First-use stalls more than 120 frames after the last
+read (shader programs, texture decodes, the readbacks) still count as play.
+`tools/vita/stretch.py LOG [--anchor-room W,R | --anchor-reads LO-HI] LO-HI[:name] ...` reads stretches as above;
+`tests/host/stretch_test.py` checks it.
+
+**Checked.** `tests/host/stretch_test.py`, 6 / 6. VPK 0.8.200 builds; in Vita3K (`gametime=2`, Traverse Town) the
+line prints the new count. Not checked on the Vita: the pair below.
+
+**Still owed on the Vita** (the owner's turn): the same route with the count on and off, read from the load's end.
 
 
 ## Event scenes (`scenetime=`)

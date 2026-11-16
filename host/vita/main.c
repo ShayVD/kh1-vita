@@ -818,9 +818,9 @@ static u8 vb_pat[16];
 static unsigned long vb_pat_from; /* config.txt's vbpatfrom=: the pattern from this frame on */
 static u32 vb_pat_n, vb_pat_i;
 static volatile u32 gt_hooks, gt_given, gt_dropped, gt_most;
-/* 2026-11-16 (docs/game-time.md "The First District's 0.7 with the count on"): of gt_dropped, the vblanks dropped in
- * a step with a disc read in it (a load's stall, which the clock drops by design), so the watchdog's line tells a load
- * from slowdown in play */
+/* 2026-11-16 (docs/game-time.md "The First District's 0.7 with the count on"): of gt_dropped, the vblanks dropped
+ * within 120 game frames of a disc read (a load's stalls, which the clock drops by design), so the watchdog's line
+ * tells a load from slowdown in play */
 static volatile u32 gt_dropped_load;
 extern volatile s32 D_004D90F4; /* display.c: the vblanks the handler counted since the last step's end */
 extern s32 D_002BBE0C;          /* the vblanks a step waits for, less one (1 in a 30 pictures/s room) */
@@ -1216,12 +1216,19 @@ void kh1_host_vblank(void) {
     static int in_vblank;
     static SceUInt64 woke; /* the end of the last vblank wait */
     static int vcount;     /* the Vita's vblank the frames have used up to */
-    static u32 reads;      /* 2026-11-16: the disc reads at the last hook (more now: the step had a load's read) */
+    static u32 reads;              /* 2026-11-16: the disc reads at the last hook */
+    static unsigned long read_at;  /* the frame (plus one) of the last hook that saw a new disc read */
     int n = 1, timed = !vb_pat_n && game_time_on(), i, load;
     if (in_vblank) return;
     in_vblank = 1;
-    load = kh1_host_cd_reads != reads;
-    reads = kh1_host_cd_reads;
+    /* a load: a disc read in the last 120 game frames.  A load's stalls are mostly the steps after its reads (the data
+     * set up, first use), not the steps the reads are in: a Vita3K load into Traverse Town dropped 27 vblanks with no
+     * read in the same step */
+    if (kh1_host_cd_reads != reads) {
+        reads = kh1_host_cd_reads;
+        read_at = frames + 1;
+    }
+    load = read_at && frames + 1 - read_at <= 120;
     kh1_pad_step_lines = vb_pat_n || (timed && kh1_vita_pad_script);
     if (vb_pat_n && frames < vb_pat_from) /* vbpatfrom=N: in time (a hook is a vblank, waited for) until frame N */
         ;
@@ -1483,7 +1490,7 @@ static int watchdog(SceSize args, void *argp) {
                 u32 m = gt_most;
                 gt_most = 0;
                 g0[0] += h; g0[1] += g; g0[2] += d; g0[3] += l;
-                /* 2026-11-16: "(N of them in a load)": dropped in steps with a disc read; the rest is play's */
+                /* 2026-11-16: "(N of them in a load)": dropped within 120 game frames of a disc read; the rest is play's */
                 vlog("kh1-vita: gametime=%d%s: %u vblanks given to the game in %u hooks (%u.%02u a hook, the most %u), %u "
                      "over the cap of %d dropped (%u of them in a load)\n", game_time,
                      vb_pat_n ? " (vbpat: a pattern, not the clock)" : game_time == 1 && kh1_vita_pad_script ? " (off: a pad script plays)" : "",
