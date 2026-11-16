@@ -2271,6 +2271,25 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                     vif_word(&v, t[2], tags[i][0] + 8);
                     vif_word(&v, t[3], tags[i][0] + 12);
                 }
+                /* 2026-11-15 (natgrid.h kh1_natgrid_memo): P0's cells from the list kept for the same run of cells */
+                if (grid_kind == 0 && i == 3 && id == 3 && qwc && kh1_natgrid_memo && !kh1_natmap && !kh1_natmap_c1 &&
+                    !kh1_vu1_c2 && kh1_dma_vu1 && !tte && !v.need && !v.pad && !v.nq && !v.in_direct) {
+                    KH1NatGridOut o;
+                    u32 cl, wl, nb, nd, n;
+                    o.ctx = &v;
+                    o.direct = ng_direct;
+                    o.path1 = ng_path1;
+                    kh1_vu1_grid_kind = 0;
+                    n = kh1_natgrid_memo_chain((const u32(*)[2])tags, 3, ntags, &o, &cl, &wl, &nb, &nd);
+                    if (n) {
+                        v.cl = cl;
+                        v.wl = wl;
+                        kh1_grid_batches[0] += nb;
+                        kh1_grid_tex[0] += nd;
+                        i += (int)n - 1;
+                        continue;
+                    }
+                }
                 /* 0.0.30 (natgrid.h): an unfogged map cell (P0's grid chain, a REF after its three set-up tags) replayed
                  * when natgrid kept it, else walked and recorded */
                 /* 0.0.52 (natgrid3=1): P2's and P3's cells too, their batches natvb3's entries (vu1.c kh1_vu1_grid_kind) */

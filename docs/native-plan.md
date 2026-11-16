@@ -5322,6 +5322,10 @@ the same bytes. The busier view is not fill-limited and has no hidden work to cu
 off. On the Vita (0.6.83, two runs each): the pause menu 25.0 -> 43.2 pictures/s with `bgkeep`, the GPU wait there
 1,507 -> 0 ms a window; nothing elsewhere; no gain measured for `fragcut`.
 
+### The DMA walks in the busier view: the opaque map chain from a kept list (2026-11-15, `feat/dma-walks-2`, VPK 0.7.20, config.txt `natgridmemo=`)
+
+The whole section is in `docs/dma-walks-2.md`: what the walks do per picture in Traverse Town's busier view, and `natgridmemo=1` (the default), which hands P0's map chain on from the list kept for the same run of cells. The Vita runs are owed.
+
 ### The First District: the wait at the frame's start, the map's region windows (2026-11-15, `feat/first-district-gpu`, VPK 0.7.33, config.txt `framewait=`, `regmap=`)
 
 The whole section is in `docs/first-district-gpu.md`. On the Vita (0.7.33, one run a setting): First District 25.8 ->

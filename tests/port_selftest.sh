@@ -206,6 +206,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/natgridplan_test" "$ROOT/tests/host/natgridplan_test.c"
   "$W/natgridplan_test" > "$W/natgridplan.log" || { cat "$W/natgridplan.log"; exit 1; }
   tail -n 1 "$W/natgridplan.log"
+  # 2026-11-15: P0's chain handed on from the list kept for the same cells (natgridmemo, host/port/natgrid.c)
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/natgridmemo_test" "$ROOT/tests/host/natgridmemo_test.c"
+  "$W/natgridmemo_test" > "$W/natgridmemo.log" || { cat "$W/natgridmemo.log"; exit 1; }
+  tail -n 1 "$W/natgridmemo.log"
   # 0.0.45: P2 / P3's map-form cache (natvb3, vu1_draw.h nd_23, natdraw.c) against the CPU's fog and scroll
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p23vb_test" "$ROOT/tests/host/vu1p23vb_test.c" -lm
