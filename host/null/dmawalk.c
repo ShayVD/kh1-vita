@@ -1209,6 +1209,14 @@ u32 kh1_natmap_c2_shape[3]; /* (natmap C2) grid chains whose set-up tags were no
  * natively, refused there; check mode: compared, differing, the first thing that differed */
 static u32 nm_c2_q[48][4], nm_c2_codes[14];
 static int nm_c2_ok, nm_c2_chk, nm_c2_ns;
+/* 2026-11-16 (natmapc2=3): the check's end wherever it comes (tag 2, a chain that ends before it, the next chain):
+ * natsetup as it was before the check took it */
+static void nm_c2_unchk(void) {
+    if (nm_c2_chk) {
+        nm_c2_chk = 0;
+        kh1_vu1_natsetup = nm_c2_ns;
+    }
+}
 u32 kh1_natmap_c2_skip[3], kh1_natmap_c2_fail[3], kh1_natmap_c2_checked[3], kh1_natmap_c2_differ[3];
 u32 kh1_natmap_c3_tag2[3]; /* (C3) chains whose tag 2 was taken natively too */
 /* (2026-11-14) the P2 / P3 cells natmap left to the walk: replayed by natgrid [0] or walked [1], their count and time */
@@ -2213,7 +2221,8 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (grid_kind >= 0 && kh1_natmap && !(kh1_natmap >= 2 && grid_kind == 0) && kh1_natmap < 3) /* (natmap 3: M4 draws all) */
         kh1_natmap_shadow(grid_kind, (const u32(*)[2])tags, ntags, kh1_natgrid_gen);
     nm_drew = nm_walked = 0;
-    nm_c2_ok = nm_c2_chk = 0;
+    nm_c2_unchk();
+    nm_c2_ok = 0;
     if (grid_kind >= 0 && kh1_vu1_c2 && ch == 1) { /* 2026-11-13 (natmap C2): the chain's state from the game's set-up data */
         if (kh1_natmap_setup((const u32(*)[2])tags, ntags, nm_c2_q, kh1_vu1_c2 >= 3 ? nm_c2_codes : 0)) {
             kh1_vu1_grid_game(grid_kind, (const u32(*)[4])nm_c2_q);
@@ -2309,8 +2318,9 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 /* 2026-11-14 (natmap C3, natmapc2=5): tag 2 too (the GIF tag into TOPS, the MSCNT entry as C): the walk starts
                  * at the first cell */
                 if (kh1_vu1_c2 >= 5 && nm_c2_codes[6]) {
-                    kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCNT's mark, as vif_word puts it) */
-                    if (kh1_vu1_map_tag2(nm_c2_codes + 6)) {
+                    /* (2026-11-16: the MSCNT's mark put by kh1_vu1_map_tag2 itself, before its MSCNT as vif_word puts
+                     * it, and only when the tag is taken: a refused tag 2 is walked and gets the walk's own mark) */
+                    if (kh1_vu1_map_tag2(nm_c2_codes + 6, bd_mark)) {
                         kh1_grid_batches[grid_kind]++; /* (vif_word counts a grid chain's MSCNT) */
                         v.codes += 4;
                         v.unpacks++;
@@ -2334,8 +2344,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             u32 data = (id == 0 || id == 3 || id == 4) ? t[1] : tags[i][0] + 16;
             if (nm_c2_chk && i == 2) { /* (natmapc2=3: the walk's state after tags 0 / 1 against the native one) */
                 const char *d = kh1_vif1_differs(1);
-                nm_c2_chk = 0;
-                kh1_vu1_natsetup = nm_c2_ns;
+                nm_c2_unchk();
                 kh1_natmap_c2_checked[grid_kind]++;
                 if (d) {
                     kh1_natmap_c2_differ[grid_kind]++;
@@ -2369,6 +2378,25 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                     v.pos = 2;
                     vif_word(&v, t[2], tags[i][0] + 8);
                     vif_word(&v, t[3], tags[i][0] + 12);
+                }
+                /* 2026-11-15 (natgrid.h kh1_natgrid_memo): P0's cells from the list kept for the same run of cells */
+                if (grid_kind == 0 && i == 3 && id == 3 && qwc && kh1_natgrid_memo && !kh1_natmap && !kh1_natmap_c1 &&
+                    !kh1_vu1_c2 && kh1_dma_vu1 && !tte && !v.need && !v.pad && !v.nq && !v.in_direct) {
+                    KH1NatGridOut o;
+                    u32 cl, wl, nb, nd, n;
+                    o.ctx = &v;
+                    o.direct = ng_direct;
+                    o.path1 = ng_path1;
+                    kh1_vu1_grid_kind = 0;
+                    n = kh1_natgrid_memo_chain((const u32(*)[2])tags, 3, ntags, &o, &cl, &wl, &nb, &nd);
+                    if (n) {
+                        v.cl = cl;
+                        v.wl = wl;
+                        kh1_grid_batches[0] += nb;
+                        kh1_grid_tex[0] += nd;
+                        i += (int)n - 1;
+                        continue;
+                    }
                 }
                 /* 0.0.30 (natgrid.h): an unfogged map cell (P0's grid chain, a REF after its three set-up tags) replayed
                  * when natgrid kept it, else walked and recorded */
@@ -2439,6 +2467,7 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             kh1_vif1_code(0x01000000u | nm_tail.wl << 8 | nm_tail.cl);
         }
         nm_drew = 0;
+        nm_c2_unchk(); /* (a chain that ended before tag 2) */
         ph_mark(1);
         if (ch == 1 && kh1_dma_vu1) kh1_vif1_end(); /* natchain: what VU memory still holds back, before the words change */
         if (chk) bc_check_post(tadr, 0);

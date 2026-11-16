@@ -59,6 +59,7 @@ volatile u32 kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown; /* the watchdog
 /* 2026-11-14 (the user's stutters): the time between two pictures shown, as a count of gaps over 50 / 83 / 133 / 250 ms
  * (3, 5, 8, 15 vblanks) and the longest, for the watchdog's `picture gaps` line (main.c reads and zeroes them) */
 volatile u32 kh1_vita_gap_n[4], kh1_vita_gap_max_us;
+int kh1_vita_picgaps; /* 2026-11-16: opt-in (config picgaps=1) */
 static SceUInt64 gap_last;
 static void gap_note(void) {
     SceUInt64 now = sceKernelGetProcessTimeWide();
@@ -181,7 +182,7 @@ static void draw(void) {
         if (mode ? kh1_vita_gxm_present(0.0f, 0.0f, (f32)FB_W, (f32)FB_H)
                  : kh1_vita_gxm_present(canvas.ox, canvas.oy, 512.0f * canvas.s, 384.0f * canvas.s)) {
             shown++;
-            gap_note();
+            if (kh1_vita_picgaps) gap_note();
             pic = 1;
         } else if (full) {
             vita2d_clear_screen();

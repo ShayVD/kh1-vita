@@ -62,6 +62,32 @@ void kh1_sampler_of(u32 clamp_lo, u32 clamp_hi, u32 tex1_lo, u32 tex1_hi, u32 tw
     }
 }
 
+int kh1_sampler_remap;
+void kh1_sampler_remap_of(KH1Sampler *s) {
+    KH1SamplerAxis *a[2];
+    u32 i;
+    if (!kh1_sampler_remap) return;
+    a[0] = &s->u;
+    a[1] = &s->v;
+    for (i = 0; i < 2; i++) {
+        if (a[i]->shader == KH1_SHADER_TAPS && kh1_sampler_remap != 2) {
+            a[i]->shader = KH1_SHADER_NONE;
+            a[i]->addr = KH1_ADDR_REPEAT;
+            a[i]->tile = 2;
+        } else if (a[i]->shader == KH1_SHADER_CLAMP) {
+            a[i]->shader = KH1_SHADER_NONE;
+            a[i]->addr = KH1_ADDR_CLAMP;
+            a[i]->tile = 3;
+        }
+    }
+}
+void kh1_sampler_axis_map(const KH1SamplerAxis *a, u32 n, u16 *map) {
+    u32 x;
+    for (x = 0; x < n; x++)
+        map[x] = (u16)(a->tile == 1 ? x & a->lo : a->tile == 2 ? ((x & a->lo) | a->hi) & (n - 1)
+                       : a->tile == 3 ? (x < a->lo ? a->lo : x > a->hi ? a->hi : x) : x);
+}
+
 /* the GS's rule for one tap's texel */
 static u32 gs_texel(const KH1SamplerAxis *a, s32 c) {
     switch (a->wm) {
@@ -74,6 +100,11 @@ static u32 gs_texel(const KH1SamplerAxis *a, s32 c) {
 
 /* the GPU's address mode on one tap's texel, or the shader's own tap */
 static u32 port_texel(const KH1SamplerAxis *a, s32 c) {
+    if (a->tile == 3) { /* the GPU's clamp over the mapped copy: texel x is the source's x clamped to lo .. hi */
+        u32 x = c < 0 ? 0 : c > a->n - 1 ? a->n - 1 : (u32)c;
+        return x < a->lo ? a->lo : x > a->hi ? a->hi : x;
+    }
+    if (a->tile == 2) return ((((u32)c & (a->n - 1)) & a->lo) | a->hi) & (a->n - 1); /* the GPU's repeat over it */
     if (a->tile) return ((u32)c & (a->n - 1)) & a->lo; /* the GPU's repeat over the tile texture */
     if (a->shader == KH1_SHADER_TAPS) return (((u32)c & a->lo) | a->hi) & (a->n - 1);
     if (a->addr == KH1_ADDR_REPEAT) return (u32)c & (a->n - 1);

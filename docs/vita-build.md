@@ -1389,6 +1389,7 @@ Now the hook gives the handler every vblank that began on the Vita's display dur
 | `gametime=2` | on under a pad script too (the script then moves on one line a step after a late step, so a short press is still read; a scripted route will not walk the same path) |
 | `gametime=0` | the code before: one vblank a hook and `latewait`'s catch-up |
 | `gametimecap=N` | the most vblanks one step is given (5: the game's own clamp; 1-8). Lower bounds the size of a step at the cost of speed under 60 / N pictures/s |
+| `scenetime=1` (the default) | while an event scene runs, the script VM steps at the room's own rate (2 vblanks a pass) however many vblanks the step took, and a hitch's vblanks over the cap are given to the script (not a load's): the scene's waits, moves and cuts keep their time against the voices and music (docs/game-time.md "Event scenes"). `scenetime=0`: the game's drivers as they are. `scenelog=1` prints each event's start and end and each voice clip's frame; `vbpatfrom=N` starts a `vbpat=` pattern at frame N |
 | `vbpat=A,B,...` | a test pattern in place of the clock, for Vita3K and the host (`KH1_HOST_VBPAT`): the first hook of each step gives A vblanks, the next step's B, ...; 0 is what the game waits for |
 
 `latewait=1` (the mod menu's Frame catch-up off) still waits for a vblank after every hook; with `gametime=1` that

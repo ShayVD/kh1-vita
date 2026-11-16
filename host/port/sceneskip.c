@@ -31,6 +31,17 @@
 
 int kh1_skip_scenes; /* config.txt's skipscenes= (host/vita/menu.c), KH1_HOST_SKIPSCENES (host/null/main.c) */
 
+/* Event scenes in time when pictures are late (host/ovr/scenetime.c, docs/game-time.md "Event scenes"): config.txt's
+ * scenetime= (1, the default; KH1_HOST_SCENETIME) and scenelog= (KH1_HOST_SCENELOG: each event's start and end and
+ * each voice clip the script plays, with their frames).  The ports' vblank hooks count the vblanks they give the
+ * game and those they drop over the cap; the script's drivers read them.  The counts of the ports' lines: steps of
+ * an event, script passes, vblanks over the cap made up and left out, the vblanks the script was
+ * given, the most passes in a step.  Kept here because this file is in every build; the x86 host build has no
+ * override table and so no scenetime (its drivers are the game's) */
+int kh1_scene_time = 1, kh1_scene_log;
+volatile u32 kh1_scene_vblanks, kh1_scene_lost;
+u32 kh1_scene_stat[6];
+
 int kh1_movie_skip(void); /* movie.c: 1 when a script movie was playing and now ends */
 unsigned long kh1_host_frame(void);
 
@@ -74,7 +85,7 @@ void kh1_sceneskip_pad(u8 *data) {
         printf("kh1-skip: frame %lu: the event ended in its skip run: skip run off\n", kh1_host_frame());
         skip_over();
     }
-    if (kh1_skip_scenes) { /* the log's trace of the events START could skip */
+    if (kh1_skip_scenes || kh1_scene_log) { /* the log's trace of the events START could skip */
         static int was;
         int ev = (D_0037A378 & 2) != 0;
         if (ev != was) printf("kh1-skip: frame %lu: event %s\n", kh1_host_frame(), ev ? "starts" : "ends");

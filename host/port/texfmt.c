@@ -150,6 +150,33 @@ u32 kh1_texfmt_swizzle_at(u32 x, u32 y, u32 w, u32 h) {
     u32 t = w < h ? w : h;
     return (x / t + y / t) * t * t + (swz_spread(y & (t - 1)) | swz_spread(x & (t - 1)) << 1);
 }
+u32 kh1_texfmt_remap(u32 psm, const void *src, int swz, u32 w, u32 h, const u16 *mx, const u16 *my, void *dst) {
+    const u8 *s = (const u8 *)src;
+    u8 *d = (u8 *)dst;
+    u32 f = kh1_texfmt_of(psm), stride = kh1_texfmt_stride(psm, w), x, y, k;
+    u32 bpp = f == KH1_TEXFMT_RGBA8 ? 4 : f == KH1_TEXFMT_A1B5G5R5 ? 2 : f == KH1_TEXFMT_P8 ? 1 : 0;
+    if (!stride) return 0;
+    for (y = 0; y < h; y++) {
+        u8 *row = d + y * stride;
+        u32 sy = my[y];
+        if (f == KH1_TEXFMT_P4) { /* two texels a byte, the low nibble first; P4 is never swizzled here */
+            const u8 *sr = s + sy * stride;
+            for (x = 0; x < stride * 2; x += 2) {
+                u32 a = x < w ? sr[mx[x] >> 1] >> (mx[x] & 1) * 4 & 15 : 0;
+                u32 b = x + 1 < w ? sr[mx[x + 1] >> 1] >> (mx[x + 1] & 1) * 4 & 15 : 0;
+                row[x >> 1] = (u8)(a | b << 4);
+            }
+            continue;
+        }
+        for (x = 0; x < w; x++) {
+            u32 sx = mx[x];
+            const u8 *t = swz ? s + kh1_texfmt_swizzle_at(sx, sy, w, h) * bpp : s + sy * stride + sx * bpp;
+            for (k = 0; k < bpp; k++) row[x * bpp + k] = t[k];
+        }
+        for (x = w * bpp; x < stride; x++) row[x] = 0;
+    }
+    return stride * h;
+}
 u32 kh1_texfmt_tile(u32 psm, const void *src, int swz, u32 w, u32 h, u32 mu, u32 mv, void *dst) {
     const u8 *s = (const u8 *)src;
     u8 *d = (u8 *)dst;

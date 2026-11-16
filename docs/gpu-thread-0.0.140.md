@@ -84,7 +84,8 @@ of a few tens of ms at a time, which is what a stutter feels like. The four core
 worker 1.55, submit 1.1, recording 1.1, sound 0.6), and with the recording split off no placement leaves the submit's
 core free.
 
-0.0.142 adds `picture gaps: N over 50 ms, over 83, over 133, over 250; the longest` to every watchdog window
+0.0.142 adds `picture gaps: N over 50 ms, over 83, over 133, over 250; the longest` to every watchdog window (since
+2026-11-16 only with `picgaps=1` in config.txt)
 (display.c, at each picture shown), so a stutter is counted, not guessed. The config goes back to 0.0.140's
 (`recthread=0 sndcore=3 snap2=0`) to measure the stutters the user saw before the split.
 
@@ -201,7 +202,9 @@ just below 100 % now and the game thread (~1.8 s) close behind it.
 
 The image with `drawrep=2` is the same (the user, at the horizon view, 0.0.147).
 
-`drawrep=2` is the code default from 2026-11-15 (`vitagl.c`; `drawrep=0` / `1` in config.txt to turn it off / back to step 1).
+`drawrep=2` was the code default from 2026-11-15 (`vitagl.c`). **Since 2026-11-16 it is off by default** (`drawrep=2` / `1` in
+config.txt turn it on): on 0.7.110 (main #96-#104 merged in) `drawrep=2` against `0` moved neither the pictures a second nor
+the graphics thread beyond the spread of two runs of one setting (`docs/pr99-review-fixes.md`).
 
 ### Step 3's measure: where the short path's ~9.5 µs go (0.0.148, `drawsplit=1`; the vitaGL fork changed: `make deps`)
 
@@ -335,3 +338,9 @@ carried through the worker's ops.
 matrices), the native chains' recording (`r_nat_chain` + `r_nat_dir` ~414 ms), the CPU's target uploads (~236 ms,
 renderer B's slot capture). And the game thread is at 1,756 ms too: the graphics thread at half would still leave
 ~20 pictures a second until the game thread falls as well.
+
+**After main's merge (2026-11-16):** main's review of PR 99 (a6f301c) found C4's bug, the cause of the broken picture
+above: a cut batch's words started after its DIRECT, so it was walked as its MSCNT alone with none of its vertices; C4
+walks both runs now and is on by default again (main's). Main's upstamp (PR 101) is the same cut as this branch's
+`pendid` (a held target block known by a frame-copy id with no read), with host tests and Vita checks: it is kept and
+`pendid` dropped in the merge. drawrep is off by default (main's 0.7.110 runs); its palette fix stays.

@@ -115,3 +115,92 @@ ledge, the bridge, four stops along the water's edge; 20 display pictures a run,
 batches on the GS path again), whose cost on the Vita is not measured here. Next, each needing a Vita turn: the lift's
 size as a config value and a run at 2^-10 and 2^-8; if the beach wedge stays at any size, it is not the depth tie,
 and the fan's own attributes (colour, fog, texture coordinates at the new points) are the next suspect.
+
+## The lift as a second matrix, and natp23eye off by default (2026-11-15, `feat/di-decal-fix`, VPK 0.7.50 / 0.7.51)
+
+**Outcome.** The cuts left after 0.6.51 are not a depth tie, so no lift clears them. `natp23eye=0` is the default
+from 0.7.51: the batches with a vertex behind the eye go to the VU program and the GS path again, whose pictures are
+whole in every console picture taken, for 0.8 pictures a second on one stretch of the beach. `natp23eye=1` stays as
+the switch. `natp23lift` is kept, reworked, for the fans that remain (natp23clip's).
+
+**What 0.6.50's lift did wrong, and the rework.** The vertex shader raised a marked vertex's z by 2^-13 of z plus
+2^-22 of w, "never past w". A fan's new points lie on the near plane, which is z = w in the GPU's clip space, so
+they were not raised at all, and the raise the GPU interpolates over the fan ran from the full amount at the far
+vertices down to nothing at the near plane. The depth is 1 / w here (the log's line: `depth 6e-08 + 0.99995 / w`,
+so clip z is the same 1.0 at every vertex and w is the distance in near-plane units). The rework (natdraw.h
+`KH1_NAT_FLIFT`, natdraw.c `kh1_nat_lift_mat` / `put0`, pipes.c `r_native_op_in`):
+- A fan vertex of an overlay reads a second matrix, which pipes.c puts after the op's own: the same x, y and w rows
+  (the same bits, so the same pixels), and the z row plus k times its part across the w row. That adds k B to clip z
+  at every vertex, the near plane's included: the depth of a point a fraction k of its distance nearer the eye. The
+  GPU clips what this pushes past z = w, the strip within k of the near plane's distance.
+- The matrix is sent only with a draw that lists such a vertex (`kh1_nat_lift_put`).
+- The native vertex shaders are 0.6.0's again (mi's bit 5 and its eleven instructions are gone).
+- `natp23lift=` is the size: 0 off, 1 the default (2^-10), n = 2 .. 30 the fraction 2^-n. `natp23lift=-1` is a check
+  mode: the fans of overlays at the largest depth, in front of everything; a fault that stays with it is not a lost
+  depth test (host `KH1_HOST_NATP23LIFT`, the same values). The log's line adds the fraction, the vertices raised
+  and the last matrix's A and B.
+- tests: natdraw_test (the matrix keeps x, y and w and raises z by k B, to under 1%; no perspective leaves it; the
+  config values), vu1p23vb_test (a fan's listed vertices carry the matrix index, 9,975 of them, the strip's never;
+  the check mode sets mi's bit 6 instead and nothing else), shadergen_test (49 checks). Vita3K, 0.7.50, the ledge:
+  draws as before, 2,500-2,700 fan triangles a window raised.
+
+**On the Vita: 0.7.50** (four runs, 19:51-20:20, `build/hw/0.7.50-*` in the main checkout; `di_decal_vita.txt`,
+`renderer=native fps=1 wide=1 frames=9300 goto=1,0,1 shot=3007,150,20`, 20 display pictures a run; the console's
+`config.txt` put back and compared, 147 bytes, the same sha1; its eboot is 0.7.50's).
+![the console's pictures 4,658, 5,708 and 5,858: natp23eye=1 (left), natp23eye=0 (right)](img/di-decal-fix-vita.jpg)
+
+| run | the ledge, walking (4,658) | the beach (5,708, 5,858) | pixels over 32 levels from `natp23eye=0` (4,658 / 5,708 / 5,858) |
+| --- | --- | --- | --- |
+| `natp23eye=1`, the lift 2^-10 (0.7.50's defaults) | **white triangle by the bridge** | **pale wedge on the wet sand** | 3,072 / 3,487 / 2,391 |
+| `natp23eye=1 natp23lift=-1` (the fans in front of everything) | the same triangle | the same wedge | 3,072 / 3,487 / 2,391 |
+| 0.6.51, the lift 2^-13 stopping at w (for comparison) | the same | the same | 3,072 / 3,487 / 2,391 |
+| `natp23eye=0` | whole | whole | 0 |
+
+- **The size of the lift does not matter**: 0.7.50's even 2^-10 gives 0.6.51's pictures (all 20 within 25 pixels, 17 of them identical; `natp23eye=0`'s 20 are 0.6.51's too, to the same 25).
+- **The faults left are not the depth test.** With the fans at the largest depth the three pictures are the same,
+  pixel for pixel, though the mode is at work (picture 3,008 differs in 2,075 pixels, where fans then cover what is
+  in front of them). So in those places the fans pass their test anyway and it is the fans themselves that are
+  wrong: enlarged, the beach wedge and the ledge triangle are drawn surfaces with the layer's texture smeared in
+  streaks and hard, stepped edges, not the plain ground showing through. The cut of picture 3,007 in 0.6.50's
+  `natp23lift=0` run was a depth tie, and any lift clears that one.
+- **`natp23eye=0` is whole in all 20 pictures.** The user's three 0.7.0 screenshots of the same afternoon
+  (`build/hw/main-0.7.0-user/`: the beach wedge again, and flat pale areas with straight edges over the moss by the
+  shack) show the same layer on the same ground from other camera positions; that log has natp23eye's fans in the
+  windows on Destiny Islands (over 1,500 fan triangles in one). They are taken for the same fault; those exact
+  views were not captured with `natp23eye=0`.
+- **What it costs** (pictures shown a second from the watchdog lines, `natp23eye=1` / `0`, by the route's stretch):
+
+  | frames | 3,300-4,600 | 4,600-5,300 | 5,300-6,200 | 6,200-7,100 | 7,100-8,200 | 8,200-9,200 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 0.7.50 | 9.18 / 9.35 | 8.35 / 8.51 | 11.22 / 11.30 | 29.94 / 30.11 | 29.94 / 29.11 | 29.94 / 29.94 |
+  | 0.6.51 | 9.21 / 9.03 | 8.43 / 8.32 | 11.36 / 11.33 | 29.94 / 30.01 | 30.07 / 29.19 | 30.02 / 29.94 |
+
+  One stretch, the second stop at the water's edge, is 0.8 to 0.9 pictures a second slower with `natp23eye=0`, in
+  both builds; the others are within 0.2 either way, one run each. Three stretches sit at the 30 a second limit,
+  which can hide a difference. The `distart=1` route to frame 12,000 with 0.7.50's defaults: 26.6 (3,000-5,000)
+  and 30.0 after, as `pr93-di-on`.
+
+**Not known: why the fans are wrong on the Vita.** They are right on the host stand-in and in Vita3K, which runs
+the same eboot: the difference is the GPU's. Their positions, colours and ST are the program's clipper's, value for
+value (vu1p23vb_test's eye test), and through the GS path the same polygons are whole.
+
+**The fans clipped at x and y: tried, worse** (`natp23xy=1`, off by default; VPK 0.7.52, one console run,
+`build/hw/0.7.52-dd-eye1xy`). The program clips its polygon at five planes (-z, -x, +x, -y, +y) before the GS sees
+it; `z23_clip` cut at the near plane only and left a fan whose near-plane points lie far outside the picture for the
+GPU to clip, which was the first suspect for the smear. With `natp23xy=1` the polygon goes through the program's x
+and y passes too (`z23_plane_vu`, the same flags, t and rounding). vu1p23vb_test's xy test: over 4,811 drawn batches
+no fan vertex is left outside x or y and the fans cover the same part of the picture as before (to 2e-6 of its area).
+Vita3K draws the ledge as before with it. On the console, `natp23eye=1 natp23xy=1`: **the moss is gone from the
+whole ledge and the wet band from the beach** (17,000 to 25,000 pixels over 32 levels from `natp23eye=0` in the
+ledge's pictures, where 0.7.50 had 1,000 to 3,000), with 868 batches a window giving 124 fan triangles where
+0.7.50 had 686 giving 1,666. So fans that lie wholly inside the picture's clip volume fare worse on the hardware
+than fans the GPU clips itself, and neither is the emulator's picture. Two attempts on this path have now failed on
+the console (the lift's size, the x / y clip) without the hardware's rule being understood; a third guess is not
+worth a console turn. What is known to draw these polygons whole is the program's own output (screen positions,
+Q, the GS's integers) through the GS path, so the way back to drawing them natively is that form, not clip space.
+
+**Owed.** 0.7.51 and 0.7.53 (this branch's defaults, `natp23eye=0`) were not run on the console: their code path is
+0.7.50's `natp23eye=0` run. The route's ledge stretches show 8 to 11 pictures a second in both builds and with either
+setting, which is not this fault's and not looked into here. The host runs meant to show the ledge with float depth
+did not reach it (all four pictures are the shack's inside, where the save loads; the placing this session gave the
+stand-in did not take), so nothing new was learned on the host.

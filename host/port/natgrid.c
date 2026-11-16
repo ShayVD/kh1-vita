@@ -47,6 +47,9 @@ static u32 qws[NG_QW][4];
 static u32 nitem, nqw, ncell;
 
 static void sp_plan_reset(void);
+static void cm_reset(void); /* natgridmemo, below */
+extern volatile u32 kh1_natvb_map_drops; /* natdraw.c (natgridchain, natgridmemo) */
+static u32 cm_epoch;
 u32 kh1_natgrid_gen = 1;
 void (*kh1_natgrid_before_reset)(void);
 void kh1_natgrid_reset(void) {
@@ -55,6 +58,7 @@ void kh1_natgrid_reset(void) {
     kh1_natgrid_gen++;
     if (!kh1_natgrid_gen) kh1_natgrid_gen = 1;
     sp_plan_reset();
+    cm_reset();
     memset(cells, 0, sizeof cells);
     nitem = nqw = ncell = 0;
     kh1_natgrid_resets++;
@@ -90,6 +94,16 @@ unsigned long kh1_host_frame(void);
 extern u32 kh1_room_changes;               /* host/null/room.c */
 extern unsigned int kh1_host_cd_reads;     /* main.c */
 /* one qword in eight (and the last), as natvb's sampled hash (natdraw.c vb_hash): a cell's words are static map data */
+static u32 ng_stamp_was = ~0u, ng_stamp_fr;
+/* 1 for NG_QUIET frames after a room change or a disc read (natgridhash: every cell hashed then) */
+static int ng_quiet(u32 fr) {
+    u32 st = kh1_room_changes + kh1_host_cd_reads;
+    if (st != ng_stamp_was) {
+        ng_stamp_was = st;
+        ng_stamp_fr = fr;
+    }
+    return fr - ng_stamp_fr < NG_QUIET;
+}
 static u32 hash_of(const u32 *d, u32 qwc) {
     u32 h0 = 0x811C9DC5u ^ qwc, h1 = 0x6A09E667u, i;
     if (kh1_natgrid_pld)
@@ -296,7 +310,247 @@ static void m_flush(void) {
     if (kh1_vu1_clock) kh1_natgrid_us[2] += kh1_vu1_clock() - t0;
 }
 
+/* 2026-11-15 (natgrid.h kh1_natgrid_memo; docs/dma-walks-2.md): P0's chain handed on from the list kept for the same
+ * cells.  A slot keeps what one run of replayed cells put (the run's cells by address and length, with their slots'
+ * hashes; every texture packet's words' place and recorded copy; the flush's groups: each DIRECT, its batches' entries
+ * and tw in the order handed on; the DIRECT handed on last; the STCYCL and counts left) and what it rests on: natgrid's
+ * generation, natdraw.c's count of map entries dropped (the cells' pins trusted under it), the chain's key (vf31, F)
+ * and cm_epoch, which moves whenever a cell is recorded, pinned again or found changed */
+int kh1_natgrid_memo = 1;
+u32 kh1_natgrid_memo_hits, kh1_natgrid_memo_cells, kh1_natgrid_memo_batches, kh1_natgrid_memo_made,
+    kh1_natgrid_memo_miss[4], kh1_natgrid_memo_chk, kh1_natgrid_memo_bad;
+#define CM_SLOTS 4u
+#define CM_CELLS 1024u /* (a room has up to 1024 cells) */
+#define CM_TEX SP_D
+typedef struct {
+    const u32 *src, *rec;
+    u32 n;
+} CmTex;
+typedef struct {
+    const u32 *q;
+    u32 n, count;
+} CmGrp;
+typedef struct {
+    u32 valid, ncell, h, used;
+    u32 gen, drops, epoch, key[5];
+    u32 cl, wl, nb, nd, ntex, ng, ne, nsd, tail_n;
+    const u32 *tail_q;
+    const u32 *data[CM_CELLS];
+    u32 qwc[CM_CELLS], hash[CM_CELLS];
+    u16 slot[CM_CELLS];
+    CmTex tex[CM_TEX];
+    CmGrp grp[SP_D + 1];
+    const void *e[SP_B];
+    u32 tw[SP_B];
+} NgMemo;
+static NgMemo cm[CM_SLOTS], cm_tmp;
+static NgMemo *cm_chk; /* check mode: the kept list this chain would have been handed on from */
+static int cm_on;      /* the run being replayed is being kept (into cm_tmp) */
+static u32 cm_expect, cm_n, cm_h, cm_use;
+static void cm_reset(void) {
+    u32 k;
+    for (k = 0; k < CM_SLOTS; k++) cm[k].valid = 0;
+    cm_on = 0;
+    cm_chk = 0;
+    cm_epoch++;
+}
+static const u32 *cm_data[CM_CELLS];
+static u32 cm_qwc[CM_CELLS];
+extern int kh1_vu1_nd0_near __attribute__((weak)); /* vu1_draw.h (weak: the tests without it) */
+
+/* a P0 cell just replayed and held, noted for the list being kept: only from trusted pins, in the run's order */
+static void cm_cell(const NgCell *c, const u32 *data, u32 qwc, int pinned, const u32 *key) {
+    u32 i;
+    if (!pinned || kh1_natgrid_pin != 1 || !c->pok || c->pdrops != kh1_natvb_map_drops || !c->hok || cm_n >= cm_expect ||
+        cm_data[cm_n] != data || cm_qwc[cm_n] != qwc) {
+        cm_on = 0;
+        return;
+    }
+    for (i = 0; i < c->nit; i++) {
+        const NgItem *t = &items[c->it + i];
+        CmTex *x;
+        if (t->kind != 2) continue;
+        if (cm_tmp.ntex == CM_TEX) {
+            cm_on = 0;
+            return;
+        }
+        x = &cm_tmp.tex[cm_tmp.ntex++];
+        x->src = data + t->off;
+        x->rec = qws[t->nv];
+        x->n = t->n;
+    }
+    cm_tmp.slot[cm_n] = (u16)(c - cells);
+    cm_tmp.hash[cm_n] = c->hash;
+    cm_tmp.cl = c->cl;
+    cm_tmp.wl = c->wl;
+    cm_tmp.nb += c->nb;
+    cm_tmp.nd += c->nd;
+    memcpy(cm_tmp.key, key, sizeof cm_tmp.key);
+    cm_n++;
+}
+/* the run's flush is over: cm_tmp kept in a slot (check mode: compared with the list the chain would have come from) */
+static void cm_store(void) {
+    NgMemo *m = 0;
+    u32 k, n = cm_expect;
+    if (cm_chk) {
+        m = cm_chk;
+        cm_chk = 0;
+        kh1_natgrid_memo_chk++;
+        if (m->ng != cm_tmp.ng || m->ne != cm_tmp.ne || m->cl != cm_tmp.cl || m->wl != cm_tmp.wl || m->nb != cm_tmp.nb ||
+            m->nd != cm_tmp.nd || m->nsd != cm_tmp.nsd || m->tail_q != cm_tmp.tail_q || m->tail_n != cm_tmp.tail_n ||
+            m->ntex != cm_tmp.ntex || memcmp(m->grp, cm_tmp.grp, m->ng * sizeof m->grp[0]) ||
+            memcmp(m->e, cm_tmp.e, m->ne * sizeof m->e[0]) || memcmp(m->tw, cm_tmp.tw, m->ne * sizeof m->tw[0]) ||
+            memcmp(m->tex, cm_tmp.tex, m->ntex * sizeof m->tex[0]))
+            kh1_natgrid_memo_bad++;
+        m->used = ++cm_use;
+        return;
+    }
+    for (k = 0; k < CM_SLOTS; k++) /* the slot of the same cells (its list stale), else a free one, else the oldest used */
+        if (cm[k].h == cm_h && cm[k].ncell == n && !memcmp(cm[k].data, cm_data, n * sizeof cm_data[0]) &&
+            !memcmp(cm[k].qwc, cm_qwc, n * sizeof cm_qwc[0])) {
+            m = &cm[k];
+            break;
+        }
+    for (k = 0; !m && k < CM_SLOTS; k++)
+        if (!cm[k].valid) m = &cm[k];
+    if (!m)
+        for (m = &cm[0], k = 1; k < CM_SLOTS; k++)
+            if (cm[k].used < m->used) m = &cm[k];
+    m->ncell = n;
+    m->h = cm_h;
+    m->used = ++cm_use;
+    m->gen = kh1_natgrid_gen;
+    m->drops = kh1_natvb_map_drops;
+    m->epoch = cm_epoch;
+    memcpy(m->key, cm_tmp.key, sizeof m->key);
+    m->cl = cm_tmp.cl; m->wl = cm_tmp.wl; m->nb = cm_tmp.nb; m->nd = cm_tmp.nd;
+    m->ntex = cm_tmp.ntex; m->ng = cm_tmp.ng; m->ne = cm_tmp.ne; m->nsd = cm_tmp.nsd;
+    m->tail_q = cm_tmp.tail_q; m->tail_n = cm_tmp.tail_n;
+    memcpy(m->data, cm_data, n * sizeof cm_data[0]);
+    memcpy(m->qwc, cm_qwc, n * sizeof cm_qwc[0]);
+    memcpy(m->hash, cm_tmp.hash, n * sizeof m->hash[0]);
+    memcpy(m->slot, cm_tmp.slot, n * sizeof m->slot[0]);
+    memcpy(m->tex, cm_tmp.tex, m->ntex * sizeof m->tex[0]);
+    memcpy(m->grp, cm_tmp.grp, m->ng * sizeof m->grp[0]);
+    memcpy(m->e, cm_tmp.e, m->ne * sizeof m->e[0]);
+    memcpy(m->tw, cm_tmp.tw, m->ne * sizeof m->tw[0]);
+    m->valid = 1;
+    kh1_natgrid_memo_made++;
+}
+u32 kh1_natgrid_memo_chain(const u32 (*tags)[2], u32 from, u32 ntags, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb,
+                           u32 *nd) {
+    u32 n = 0, i, j, k, h = 0x811C9DC5u, key[5], fr, nh = 0, t0, t1;
+    int quiet;
+    NgMemo *m = 0;
+    cm_on = 0;
+    cm_chk = 0;
+    if (!kh1_natgrid_memo || kh1_natgrid != 2 || !kh1_natgrid_sort || !kh1_natgrid_plan || !kh1_natgrid_chain ||
+        kh1_natgrid_pin != 1 || kh1_vu1_grid_kind || (&kh1_vu1_nd0_near && (kh1_vu1_nd0_near & 4)) || sp_nb || sp_nd)
+        return 0;
+    for (i = from; i < ntags; i++, n++) { /* the run of cells: REFs with words */
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+        u32 q = t[0] & 0xFFFF;
+        if (tags[i][1] != 3 || !q) break;
+        if (n == CM_CELLS) return 0;
+        cm_data[n] = (const u32 *)(unsigned long)t[1];
+        cm_qwc[n] = q;
+        h = (h ^ t[1]) * 0x01000193u;
+        h = (h ^ q) * 0x01000193u;
+    }
+    if (!n) return 0;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    for (k = 0; k < CM_SLOTS; k++)
+        if (cm[k].valid && cm[k].h == h && cm[k].ncell == n && !memcmp(cm[k].data, cm_data, n * sizeof cm_data[0]) &&
+            !memcmp(cm[k].qwc, cm_qwc, n * sizeof cm_qwc[0])) {
+            m = &cm[k];
+            break;
+        }
+    if (!m) {
+        kh1_natgrid_memo_miss[0]++;
+        goto keep;
+    }
+    if (!kh1_vu1_grid_ready()) {
+        kh1_natgrid_memo_miss[3]++;
+        goto keep;
+    }
+    kh1_vu1_grid_key(key);
+    if (m->gen != kh1_natgrid_gen || m->drops != kh1_natvb_map_drops || m->epoch != cm_epoch ||
+        memcmp(key, m->key, sizeof key)) {
+        m->valid = 0;
+        kh1_natgrid_memo_miss[1]++;
+        goto keep;
+    }
+    /* each cell's sampled hash on natgridhash's frames, every texture packet's words every time, as the replays check */
+    fr = (u32)kh1_host_frame();
+    quiet = ng_quiet(fr);
+    for (i = 0; i < n; i++)
+        if (kh1_natgrid_hashn <= 1 || quiet || (fr + m->slot[i]) % (u32)kh1_natgrid_hashn == 0) {
+            if (m->hash[i] != hash_of(cm_data[i], cm_qwc[i])) goto changed;
+            nh++;
+        }
+    for (i = 0; i < m->ntex; i++) {
+        const CmTex *x = &m->tex[i];
+        if (kh1_natgrid_pld && i + 4 < m->ntex) __builtin_prefetch(x[4].src);
+        if (!kh1_bytes_same(x->src, x->rec, x->n * 4)) goto changed;
+    }
+    if (kh1_natgrid_memo == 2) { /* check mode: the replays as before, their flush compared with this list */
+        cm_chk = m;
+        goto keep;
+    }
+    t1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    kh1_vif1_code(0x01000000u | m->wl << 8 | m->cl); /* STCYCL as the last cell's words leave it */
+    for (k = i = 0; k < m->ng; k++) {
+        const CmGrp *g = &m->grp[k];
+        if (g->q) o->direct(o->ctx, g->q, g->n);
+        for (j = 0; j < g->count; j += 2000) {
+            u32 c2 = g->count - j < 2000 ? g->count - j : 2000;
+            o->path1(o->ctx, c2);
+            kh1_vu1_grid_draw_run(m->e + i + j, m->tw + i + j, c2);
+            kh1_natgrid_runs++;
+        }
+        i += g->count;
+    }
+    if (m->tail_q) o->direct(o->ctx, m->tail_q, m->tail_n);
+    m->used = ++cm_use;
+    *cl = m->cl;
+    *wl = m->wl;
+    *nb = m->nb;
+    *nd = m->nd;
+    kh1_natgrid_memo_hits++;
+    kh1_natgrid_memo_cells += n;
+    kh1_natgrid_memo_batches += m->nb;
+    kh1_natgrid_replayed += n; /* (the replays' and the flush's counts, as they would have counted) */
+    kh1_natgrid_rbatches += m->nb;
+    kh1_natgrid_pinhits += n;
+    kh1_natgrid_pinskip += n;
+    kh1_natgrid_hashdone += nh;
+    kh1_natgrid_hashskip += n - nh;
+    kh1_natgrid_sflush++;
+    kh1_natgrid_sgroups += m->ng;
+    kh1_natgrid_sbatches += m->ne;
+    kh1_natgrid_sdirects += m->nsd;
+    kh1_natgrid_material_hits += m->nsd;
+    kh1_natgrid_plan_hits++;
+    kh1_natgrid_plan_batches += m->ne;
+    if (kh1_vu1_clock) {
+        kh1_natgrid_us[0] += (t1 - t0 + 2) / 4; /* (the log's checks are 1 cell in 4, x4) */
+        kh1_natgrid_us[2] += kh1_vu1_clock() - t1;
+    }
+    return n;
+changed: /* (the replays find which cell and walk it) */
+    m->valid = 0;
+    kh1_natgrid_memo_miss[2]++;
+keep:
+    cm_on = 1;
+    cm_expect = n;
+    cm_n = 0;
+    cm_h = h;
+    cm_tmp.ntex = cm_tmp.nb = cm_tmp.nd = 0;
+    return 0;
+}
+
 void kh1_natgrid_flush(void) {
+    int cap = 0;
     static const void *e[SP_B];
     static u32 tw[SP_B];
     static s32 grp[SP_B], order[SP_D + 1];
@@ -311,6 +565,10 @@ void kh1_natgrid_flush(void) {
     m_flush(); /* (0.0.59: the held P2 / P3 run first; what comes next may change the GS state) */
     m_dq = 0;
     kh1_vu1_grid_unready(); /* (0.0.63: what comes next may change the VU's state) */
+    if (cm_on) { /* natgridmemo: this flush is the run's whole list when every cell of it was replayed and is held */
+        cap = cm_n == cm_expect && kh1_natgrid_plan && kh1_natgrid_chain && sp_nb;
+        cm_on = 0;
+    }
     if (!sp_nb && !sp_nd) return;
     t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     kh1_natgrid_sflush++;
@@ -328,6 +586,15 @@ void kh1_natgrid_flush(void) {
             }
             if (g >= 0) sp_o.direct(sp_o.ctx, sp_d[g].q, sp_d[g].n);
             if (g == lastg) tw[n - 1] = last_tw;
+            if (cap) {
+                CmGrp *cg = &cm_tmp.grp[k];
+                u32 at = sp_plan.at[k];
+                cg->q = g >= 0 ? sp_d[g].q : 0;
+                cg->n = g >= 0 ? sp_d[g].n : 0;
+                cg->count = n;
+                memcpy(cm_tmp.e + at, e, n * sizeof e[0]);
+                memcpy(cm_tmp.tw + at, tw, n * sizeof tw[0]);
+            }
             for (i = 0; i < n; i += 2000) {
                 u32 m = n - i < 2000 ? n - i : 2000;
                 sp_o.path1(sp_o.ctx, m);
@@ -405,6 +672,14 @@ void kh1_natgrid_flush(void) {
 finish:
     /* the GS state the chain leaves is its last DIRECT's: handed on again unless the last group's is the same */
     if (sp_nd && sp_d[sp_nd - 1].g != lastg) sp_o.direct(sp_o.ctx, sp_d[sp_nd - 1].q, sp_d[sp_nd - 1].n);
+    if (cap) {
+        cm_tmp.ng = sp_plan.ng;
+        cm_tmp.ne = sp_nb;
+        cm_tmp.nsd = sp_nd;
+        cm_tmp.tail_q = sp_nd && sp_d[sp_nd - 1].g != lastg ? sp_d[sp_nd - 1].q : 0;
+        cm_tmp.tail_n = cm_tmp.tail_q ? sp_d[sp_nd - 1].n : 0;
+        cm_store();
+    }
     sp_nb = sp_nd = 0;
     sp_cur = -1;
     if (!++sp_stamp) { /* (0.0.63: the DIRECTs' table empty for the next flush) */
@@ -523,17 +798,14 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
     if (timed) t0 = kh1_vu1_clock();
     if (c->kind != (u8)kh1_vu1_grid_kind) return 0; /* (0.0.52: recorded on another chain) */
     { /* 0.0.62 (natgridhash): the hash one frame in N while the game loads nothing */
-        static u32 stamp_was = ~0u, stamp_fr;
-        u32 fr = (u32)kh1_host_frame(), st = kh1_room_changes + kh1_host_cd_reads;
-        if (st != stamp_was) {
-            stamp_was = st;
-            stamp_fr = fr;
-        }
-        if (kh1_natgrid_hashn <= 1 || !c->hok || fr - stamp_fr < NG_QUIET ||
+        u32 fr = (u32)kh1_host_frame();
+        int quiet = ng_quiet(fr);
+        if (kh1_natgrid_hashn <= 1 || !c->hok || quiet ||
             (fr + (u32)(c - cells)) % (u32)kh1_natgrid_hashn == 0) {
             if (c->hash != hash_of(data, qwc)) {
                 kh1_natgrid_changed++;
                 c->hok = 0;
+                cm_epoch++; /* (natgridmemo: no kept list names it as it was) */
                 return 0;
             }
             c->hok = 1;
@@ -571,6 +843,7 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
             c->pinned = 1;
             c->pok = 0; /* (0.0.63: the next replay checks them once before they are trusted) */
             kh1_natgrid_pinmade++;
+            cm_epoch++;
         }
     }
     if (timed) {
@@ -622,6 +895,7 @@ int kh1_natgrid_replay(const u32 *data, u32 qwc, const KH1NatGridOut *o, u32 *cl
                 sp_b[sp_nb++].d = sp_cur;
             }
         }
+        if (cm_on) cm_cell(c, data, qwc, pinned, key);
     } else
     for (i = k = 0; i < c->nit;) {
         const NgItem *t = &items[c->it + i];
@@ -783,4 +1057,5 @@ void kh1_natgrid_rec_end(int clean, u32 cl, u32 wl) {
     c->hok = 0; /* (0.0.62: hashed every frame until a replay finds its words as recorded) */
     c->kind = (u8)kh1_vu1_grid_kind;
     kh1_natgrid_recorded++;
+    cm_epoch++; /* (natgridmemo: a kept list naming this slot's cell as it was is stale) */
 }

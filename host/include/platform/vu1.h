@@ -223,6 +223,8 @@ extern u32 kh1_vu1_nd23_farb[2], kh1_vu1_nd23_topv[2];
  * batches drawn, their vertices behind the eye, and the batches with one still handed back */
 extern int kh1_vu1_nd23_eye;
 extern int kh1_vu1_nd23_lift;      /* 2026-11-14 (natp23lift) */
+extern int kh1_vu1_nd23_xy;        /* 2026-11-15 (natp23xy): natp23eye's fans clipped at x and y too */
+extern u32 kh1_vu1_nd23_xycut[2];
 extern u32 kh1_vu1_nd23_lifted[2];
 extern u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2];
 /* 2026-11-10: P0 / P4 batches against the VU's near plane (config natp0near=, host KH1_HOST_NATP0NEAR; vu1_draw.h): the
@@ -342,7 +344,7 @@ void kh1_vu1_grid_game(int kind, const u32 (*q)[4]);
  * (config natsetup): the map programs' MSCAL 0 set-up run as C (vu1_nat.h nat_map_setup), counted in kh1_vu1_natsetup_n */
 int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes);
 /* (natmap C3) a grid chain's tag 2 (its eight words, as kh1_natmap_setup checked them) through VIF1 without the walk */
-int kh1_vu1_map_tag2(const u32 *w);
+int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void));
 extern u32 kh1_vu1_natentry_n[3];
 extern int kh1_vu1_natsetup;
 extern u32 kh1_vu1_natsetup_n[3];

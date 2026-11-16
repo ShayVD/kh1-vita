@@ -32,3 +32,40 @@ the run's folder, and install the whole app with vitacompanion's promote when it
 
 The PS2 build does not compile `host/` or `third_party/`; it is unaffected. Which kit modules come next and the
 checks each swap needs: the kit's docs/roadmap.md ("kh1-decomp consuming the kit").
+
+## Re-vendored 2026-11-16 (kit `92fbaf62`, was `4c46886`)
+
+The same 14 paths, refreshed with the kit's `tools/vendor.sh`. What arrives:
+
+- **`vita/tools`**: `hw_ftp.py` refuses (exit 3) while another live process holds the run lock, so a hand-run fetch
+  can no longer touch the Vita during another session's run; `hw_check.sh` doesn't probe while the lock is held;
+  `hw_run.sh --put-eboot`, `HW_KEEP_APP=1`, the build's SHA-1s in `hw-run.txt` / `hw-run.env`; new `psp2dmp.py`
+  (crash-dump reader) and `livearea_png.py`. **This project's rule is that the owner installs every VPK**; at
+  this kit commit `hw_run.sh` still uploaded `eboot.bin` on every run (the next re-vendor, below, fixes that).
+- **`vita/runtime/log`**: the kit took this repo's in-place edit (`vpk_log_sink`, `vpk_log_write_now`, kh1-vita
+  `24183b08`) unchanged and added an optional writer thread (`vpk_log_start_thread`, `vpk_log_flush`). This repo's
+  `host/vita/log_async.c` keeps using the sink; moving to the kit's thread is a separate change, measured on the
+  Vita.
+- **`vita/runtime/watchdog`, `discimage`**: additions only (the kit's newer watchdog loop, sector sources and cue
+  sheets); nothing this repo calls changed.
+
+Not vendored: `vita/runtime/vcount` and `pacing`. `host/vita/main.c` already takes 16-bit differences of
+`sceDisplayGetVcount` (`(short)(vc - vcount)`) on the timed path, so the counter's wrap (kit gotcha 13) does not
+freeze it. The vendored `vita/runtime/test/run_host_tests.sh` names those two modules and so does not run here; the
+kit's CI runs it.
+
+Before the next re-vendor: the kit's `tools/vendor.sh --check .` must say "unedited" (a local edit is refused
+unless `--force`).
+
+## Re-vendored 2026-11-16 again (kit `ae8c3140`, was `92fbaf62`)
+
+The same 14 paths; only `vita/tools` changed: **`HW_NO_INSTALL=1`**, which `tools/vita/hw.game` now sets. A run
+installs nothing (no `eboot.bin` upload, no promote, no `--put-eboot`); it fetches the installed
+`ux0:app/KHDC00001/eboot.bin` into the run's folder and goes ahead only when its SHA-1 is the `eboot.bin` inside
+`VPK=` (the `build/VPK/` package the owner installed; default `out/vita/kh1-decomp.vpk`) or `HW_EBOOT_SHA1`, else
+it stops with "NOT RUN". So `tools/vita/hw_run.sh` can be used here again, with the owner's yes for each run as
+before: it still writes the run's `config.txt` (and pad script) to `ux0:data/kh1` and puts the owner's files back.
+
+`vendor.sh --check` before this refresh reported the empty `vita/runtime/*/test/` directories a checkout leaves
+behind as edits; the copy was otherwise the commit `VENDORED` named, so the refresh used `--force`. The kit's
+check skips empty directories from its next commit on.

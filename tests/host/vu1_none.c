@@ -124,4 +124,12 @@ u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3];
 __attribute__((weak)) int kh1_natmapt1;
 __attribute__((weak)) void kh1_pipes_t1_mark(u32 on) { (void)on; }
 u32 kh1_vu1_natentry_n[3]; /* (natmap C3) */
-int kh1_vu1_map_tag2(const u32 *w) { (void)w; none("kh1_vu1_map_tag2"); return 0; }
+int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void)) { (void)w; (void)mark; none("kh1_vu1_map_tag2"); return 0; }
+/* (natgrid's kept lists, natgrid.h kh1_natgrid_memo: off here, as the other natgrid calls) */
+int kh1_natgrid_memo;
+u32 kh1_natgrid_memo_chain(const u32 (*tags)[2], u32 from, u32 ntags, const KH1NatGridOut *o, u32 *cl, u32 *wl, u32 *nb,
+                           u32 *nd) {
+    (void)tags; (void)from; (void)ntags; (void)o; (void)cl; (void)wl; (void)nb; (void)nd;
+    none("kh1_natgrid_memo_chain");
+    return 0;
+}

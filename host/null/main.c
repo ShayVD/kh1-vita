@@ -427,6 +427,11 @@ static void host_clock_report(void) {
         printf("kh1-host: natgridplan=%d: %u plans reused, %u built, %u batch orders reused; materials %u reused, %u interned\n",
                kh1_natgrid_plan, kh1_natgrid_plan_hits, kh1_natgrid_plan_made, kh1_natgrid_plan_batches,
                kh1_natgrid_material_hits, kh1_natgrid_material_made);
+        printf("kh1-host: natgridmemo=%d: %u P0 chains handed on from a kept list (%u cells, %u batches), %u lists kept; "
+               "replayed instead: %u no list for the cells, %u a stale list, %u a cell's words changed, %u P0 not ready; "
+               "check mode: %u compared, %u differed\n", kh1_natgrid_memo, kh1_natgrid_memo_hits, kh1_natgrid_memo_cells,
+               kh1_natgrid_memo_batches, kh1_natgrid_memo_made, kh1_natgrid_memo_miss[0], kh1_natgrid_memo_miss[1],
+               kh1_natgrid_memo_miss[2], kh1_natgrid_memo_miss[3], kh1_natgrid_memo_chk, kh1_natgrid_memo_bad);
         { /* 2026-11-15 (natmap.h): the native map's counters and natmapc2's check at the run's end, as the Vita's
            * watchdog prints them a window */
             extern KH1NatMapStats kh1_natmap_stats;
@@ -478,9 +483,14 @@ static void host_clock_report(void) {
                kh1_vu1_nd23_clipped[1], kh1_vu1_nd23_cliptris[1]);
         { /* 2026-11-14 (vu1_draw.h natp23lift) */
             extern u32 kh1_pipes_nat_fogv[2];
-            printf("kh1-host: natp23lift=%d: near-plane fan triangles marked P2 %u, P3 %u; P2 / P3 ops recorded as overlays "
-                   "(GEQUAL, no Z write: marked vertices raised) %u, others %u\n", kh1_vu1_nd23_lift, kh1_vu1_nd23_lifted[0],
-                   kh1_vu1_nd23_lifted[1], kh1_pipes_nat_fogv[1], kh1_pipes_nat_fogv[0]);
+            printf("kh1-host: natp23lift=%d (1 / %u of the distance%s): near-plane fan triangles marked P2 %u, P3 %u; P2 / P3 "
+                   "ops recorded as overlays (GEQUAL, no Z write) %u, others %u; vertices raised %u; the last matrix's depth %g + %g / w; natp23xy=%d: %u polygons cut at x / y\n",
+                   kh1_vu1_nd23_lift,
+                   kh1_nat_lift_k > 0.0f ? (u32)(1.0f / kh1_nat_lift_k + 0.5f) : 0u,
+                   kh1_nat_lift_top ? ", check mode: at the largest depth" : "", kh1_vu1_nd23_lifted[0],
+                   kh1_vu1_nd23_lifted[1], kh1_pipes_nat_fogv[1], kh1_pipes_nat_fogv[0], kh1_nat_lift_put,
+                   (double)kh1_nat_lift_ab[0], (double)kh1_nat_lift_ab[1], kh1_vu1_nd23_xy,
+                   kh1_vu1_nd23_xycut[0] + kh1_vu1_nd23_xycut[1]);
         }
     }
     { /* 0.0.54: the joins' index lists from the cached copy (natdraw.c vb_mirror), check mode's differences */
@@ -764,6 +774,41 @@ static int ovl_state = -1; /* KH1_HOST_OVL=stub:N (also read off x86, where the 
 static unsigned long ovl_calls;
 
 unsigned long kh1_host_frame(void) { return frames; }
+/* 2026-11-15 (docs/black-after-scenes.md): KH1_HOST_NANTRACE=FRAME, in a build made with KH1_FNPROF=1 (every game
+ * function compiled with -finstrument-functions; a regular build never calls these hooks).  From that frame on,
+ * each function's exit looks at the player's actor (D_002E26A0[0], its first 0x600 bytes as floats) and prints
+ * every word that has become a NaN since the last look, with the function that just returned and its call site
+ * (addr2line / nm on out/armlinux/kh1-arm), the first 48.  The PS2's FPU has no NaN (x / 0 is the largest float,
+ * 0 x that is 0): a NaN in the port is an operation the game relied on the PS2 for. */
+#define NOI __attribute__((no_instrument_function))
+extern u8 *D_002E26A0[];
+static unsigned long nan_from;
+static int nan_left = 48;
+static u8 nan_seen[0x180];
+static u8 *nan_actor;
+static NOI void nan_exit(void *fn, void *site) {
+    const u32 *w;
+    u32 k;
+    if (!nan_from || frames < nan_from || nan_left <= 0) return;
+    w = (const u32 *)D_002E26A0[0];
+    if (!w) return;
+    if ((u8 *)w != nan_actor) {
+        nan_actor = (u8 *)w;
+        memset(nan_seen, 0, sizeof nan_seen);
+        for (k = 0; k < 0x180; k++) nan_seen[k] = (w[k] & 0x7F800000u) == 0x7F800000u && (w[k] & 0x7FFFFFu);
+        return;
+    }
+    for (k = 0; k < 0x180; k++) {
+        u8 n = (w[k] & 0x7F800000u) == 0x7F800000u && (w[k] & 0x7FFFFFu);
+        if (n && !nan_seen[k] && nan_left > 0) {
+            nan_left--;
+            printf("kh1-host: nantrace frame %lu: the player's word +0x%x is %08x at the exit of %p (called from %p)\n",
+                   frames, k * 4, w[k], fn, site);
+            fflush(stdout);
+        }
+        nan_seen[k] = n;
+    }
+}
 /* wm-native (2026-11-11): a KH1_DRAFTCOV=1 build compiles the overlays' near-miss drafts with -finstrument-functions
  * (tools/host/ovlnative.py); each one's first call prints "kh1-host: draft ADDR first call at frame N", and every
  * 3,000 frames the calls so far, which tools/host/draftcov.py log maps to names (gdb cannot run under qemu-user) */
@@ -774,6 +819,7 @@ void __cyg_profile_func_exit(void *fn, void *site) __attribute__((no_instrument_
 void __cyg_profile_func_enter(void *fn, void *site) {
     int i;
     (void)site;
+    if (nan_from) return; /* KH1_HOST_NANTRACE: every game function is instrumented, not the drafts alone */
     for (i = 0; i < draft_n; i++)
         if (draft_seen[i].fn == fn) {
             draft_seen[i].calls++;
@@ -785,7 +831,7 @@ void __cyg_profile_func_enter(void *fn, void *site) {
     }
     printf("kh1-host: draft %p first call at frame %lu\n", fn, frames);
 }
-void __cyg_profile_func_exit(void *fn, void *site) { (void)fn, (void)site; }
+void __cyg_profile_func_exit(void *fn, void *site) { nan_exit(fn, site); }
 static void draft_counts(void) {
     int i;
     for (i = 0; i < draft_n; i++)
@@ -1136,6 +1182,7 @@ int PlatSignalSema(int id);
 void kh1_null_threads_run(int sema);
 static u8 vb_pat[16];
 static u32 vb_pat_n, vb_pat_i, vb_hooks, vb_given;
+static unsigned long vb_pat_from; /* KH1_HOST_VBPAT_FROM (the Vita's vbpatfrom=): the pattern from this frame on */
 static unsigned long poslog;
 static void vblank_one(void);
 void kh1_host_vblank(void) {
@@ -1143,7 +1190,7 @@ void kh1_host_vblank(void) {
     int n = 1, i;
     if (in_vblank) return;
     in_vblank = 1;
-    if (vb_pat_n && D_004D90F4 == 0) {
+    if (vb_pat_n && D_004D90F4 == 0 && frames >= vb_pat_from) { /* (KH1_HOST_VBPAT_FROM=N: in time until frame N) */
         n = vb_pat[vb_pat_i++ % vb_pat_n];
         if (n == 0) n = D_002BBE0C + 1;
     }
@@ -1159,13 +1206,32 @@ void kh1_host_vblank(void) {
 }
 
 static void vblank_one(void) {
+    extern volatile u32 kh1_scene_vblanks; /* host/port/sceneskip.c: the script drivers' clock (host/ovr/scenetime.c) */
     frames++;
+    kh1_scene_vblanks++;
     if (poslog && frames % poslog == 0) {
         const f32 *q = D_002E26A0[0] ? (const f32 *)(D_002E26A0[0] + 0x10) : 0;
         extern volatile s32 D_002BBDF0;
         extern volatile u32 D_002BBDF8;
         printf("kh1-host: poslog %lu: step x%.2f, clocks %d %u, player %s %.1f %.1f %.1f\n", frames, D_002BBDFC, D_002BBDF0,
                D_002BBDF8, q ? "at" : "none", q ? q[0] : 0.0f, q ? q[1] : 0.0f, q ? q[2] : 0.0f);
+        { /* 2026-11-15 (docs/black-after-scenes.md): the view's eye, target, field of view and roll, and the event bits */
+            extern f32 D_002E2780[4], D_002E2790[4], D_002E27A0, D_002E27A4;
+            extern s32 D_0037A378;
+            printf("kh1-host: poslog %lu: eye %.1f %.1f %.1f target %.1f %.1f %.1f fov %.2f roll %.3f event bits %x\n", frames,
+                   D_002E2780[0], D_002E2780[1], D_002E2780[2], D_002E2790[0], D_002E2790[1], D_002E2790[2], D_002E27A0,
+                   D_002E27A4, (unsigned)D_0037A378);
+        }
+        if (D_002E26A0[0] && nan_from) { /* KH1_HOST_NANTRACE: the player's words that are NaNs now */
+            const u32 *w = (const u32 *)D_002E26A0[0];
+            u32 k, n = 0;
+            for (k = 0; k < 0x180; k++)
+                if ((w[k] & 0x7F800000u) == 0x7F800000u && (w[k] & 0x7FFFFFu)) {
+                    if (!n++) printf("kh1-host: poslog %lu: the player's NaN words:", frames);
+                    if (n <= 40) printf(" +0x%x", k * 4);
+                }
+            if (n) printf(" (%u)\n", n);
+        }
     }
     if (fork_frame && frames == fork_frame) fork_runs();
     if (shot_from && frames == shot_from && shot_setup()) exit(2);
@@ -1211,6 +1277,13 @@ static void vblank_one(void) {
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
     if (frames >= max_frames) {
         if (vb_pat_n) printf("kh1-host: KH1_HOST_VBPAT: %u vblanks given to the game in %u hooks\n", vb_given, vb_hooks);
+        {
+            extern int kh1_scene_time;
+            extern u32 kh1_scene_stat[6];
+            const u32 *s = kh1_scene_stat;
+            printf("kh1-host: scenetime=%d: %u script passes in %u steps of events (the most %u a step, %u vblanks); over the "
+                   "cap: %u vblanks made up, %u left out (a load)\n", kh1_scene_time, s[1], s[0], s[5], s[4], s[2], s[3]);
+        }
         kh1_gsq_sync();
         kh1_recq_drain(); /* session 142: the last frame's GPU work done (item B: its recording first, so this thread is
                            * never a second waiter beside the recording thread) */
@@ -1288,6 +1361,13 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
     fprintf(stderr, "kh1-host: pc %p, sp %p, address %p\n", (void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_EIP],
             (void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_ESP], si->si_addr);
 #endif
+#if defined(__arm__) && defined(__linux__)
+    /* 2026-11-15: the same on the ARM Linux runner (qemu-user has no gdb; addr2line -e out/armlinux/kh1-arm PC).
+     * The kernel's ucontext, read as words (this build's ucontext.h is the kit's own): flags, link, the stack's
+     * three, then the sigcontext: three words, r0-r10, fp, ip, sp, lr, pc */
+    fprintf(stderr, "kh1-host: pc %p, lr %p, sp %p, address %p\n", (void *)((const u32 *)uc)[23],
+            (void *)((const u32 *)uc)[22], (void *)((const u32 *)uc)[21], si->si_addr);
+#endif
     /* executing the memory map: a call into loaded code, an overlay entry such as D_00F20000
      * (docs/vita-port-plan.md 5.2: the overlays need a native build) */
     if ((sig == SIGSEGV || sig == SIGILL) && a < KH1_MEM_END - KH1_MEM_BASE) {
@@ -1314,6 +1394,8 @@ int main(int argc, char **argv) {
     const char *nf = getenv("KH1_HOST_FRAMES");
     if (getenv("KH1_HOST_SHOT_FROM")) shot_from = strtoul(getenv("KH1_HOST_SHOT_FROM"), 0, 0);
     if (getenv("KH1_HOST_POSLOG")) poslog = strtoul(getenv("KH1_HOST_POSLOG"), 0, 0);
+    if (getenv("KH1_HOST_VBPAT_FROM")) vb_pat_from = strtoul(getenv("KH1_HOST_VBPAT_FROM"), 0, 0);
+    if (getenv("KH1_HOST_NANTRACE")) nan_from = strtoul(getenv("KH1_HOST_NANTRACE"), 0, 0);
     if (getenv("KH1_HOST_VBPAT")) {
         char *q = getenv("KH1_HOST_VBPAT");
         while (*q && vb_pat_n < sizeof vb_pat) {
@@ -1384,6 +1466,11 @@ int main(int argc, char **argv) {
             extern int kh1_skip_scenes;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
         }
+        { /* config.txt's scenetime= and scenelog= (host/ovr/scenetime.c: event scenes in time when pictures are late) */
+            extern int kh1_scene_time, kh1_scene_log;
+            if (getenv("KH1_HOST_SCENETIME")) kh1_scene_time = atoi(getenv("KH1_HOST_SCENETIME")) != 0;
+            if (getenv("KH1_HOST_SCENELOG")) kh1_scene_log = atoi(getenv("KH1_HOST_SCENELOG")) != 0;
+        }
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
         if (getenv("KH1_HOST_IMGTRUST")) { /* 0.0.64: gsmem.c imgtrust */
@@ -1451,6 +1538,11 @@ int main(int argc, char **argv) {
                 extern int kh1_gxm_bgkeep;
                 if (getenv("KH1_HOST_BGKEEP")) kh1_gxm_bgkeep = atoi(getenv("KH1_HOST_BGKEEP"));
                 { extern int kh1_gxm_fragcut; if (getenv("KH1_HOST_FRAGCUT")) kh1_gxm_fragcut = atoi(getenv("KH1_HOST_FRAGCUT")); }
+                { /* 2026-11-15 (sampler.h): region windows from mapped copies (gxm.c's stand-in for vitagl.c's tile textures) */
+                    extern int kh1_sampler_remap, kh1_sampler_tile;
+                    if (getenv("KH1_HOST_REGMAP")) kh1_sampler_remap = atoi(getenv("KH1_HOST_REGMAP"));
+                    if (getenv("KH1_HOST_REGTILE")) kh1_sampler_tile = atoi(getenv("KH1_HOST_REGTILE"));
+                }
             }
         }
         if (getenv("KH1_HOST_NATBJOIN")) { /* 2026-11-09: config natbjoin= (pipes.c r_nat_chain) */
@@ -1579,13 +1671,18 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP23CLIP")) kh1_vu1_nd23_zclip = atoi(getenv("KH1_HOST_NATP23CLIP")); /* 0.0.39 */
         if (getenv("KH1_HOST_NATP23FAR")) kh1_vu1_nd23_far = atoi(getenv("KH1_HOST_NATP23FAR")); /* 2026-11-12 */
         if (getenv("KH1_HOST_NATP23EYE")) kh1_vu1_nd23_eye = atoi(getenv("KH1_HOST_NATP23EYE")) ? 1 : 0; /* 2026-11-13 */
-        if (getenv("KH1_HOST_NATP23LIFT")) kh1_vu1_nd23_lift = atoi(getenv("KH1_HOST_NATP23LIFT")) ? 1 : 0; /* 2026-11-14 */
+        if (getenv("KH1_HOST_NATP23XY")) kh1_vu1_nd23_xy = atoi(getenv("KH1_HOST_NATP23XY")) ? 1 : 0; /* 2026-11-15 */
+        if (getenv("KH1_HOST_NATP23LIFT")) { /* 2026-11-14; 2026-11-15: the size (natdraw.h KH1_NAT_FLIFT) */
+            kh1_vu1_nd23_lift = atoi(getenv("KH1_HOST_NATP23LIFT")) != 0;
+            kh1_nat_lift_set(atoi(getenv("KH1_HOST_NATP23LIFT")));
+        }
         if (getenv("KH1_HOST_NATVB13B5")) kh1_vu1_natvb13b5 = atoi(getenv("KH1_HOST_NATVB13B5")); /* 2026-11-12 */
         if (getenv("KH1_HOST_NATP0NEAR")) kh1_vu1_nd0_near = atoi(getenv("KH1_HOST_NATP0NEAR")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATP4")) kh1_vu1_draw_p4 = atoi(getenv("KH1_HOST_NATP4")); /* 2026-11-10 */
         if (getenv("KH1_HOST_NATGRID")) { extern int kh1_natgrid; kh1_natgrid = atoi(getenv("KH1_HOST_NATGRID")); } /* 0.0.30 */
         if (getenv("KH1_HOST_NATGRIDSORT")) kh1_natgrid_sort = atoi(getenv("KH1_HOST_NATGRIDSORT")); /* 0.0.44 */
         if (getenv("KH1_HOST_NATGRIDPLAN")) kh1_natgrid_plan = atoi(getenv("KH1_HOST_NATGRIDPLAN")) != 0;
+        if (getenv("KH1_HOST_NATGRIDMEMO")) kh1_natgrid_memo = atoi(getenv("KH1_HOST_NATGRIDMEMO")); /* 2026-11-15 */
         if (getenv("KH1_HOST_NATJCPLAN")) kh1_cmd_jcplan = atoi(getenv("KH1_HOST_NATJCPLAN")) != 0;
         if (getenv("KH1_HOST_NATGRIDPIN")) kh1_natgrid_pin = atoi(getenv("KH1_HOST_NATGRIDPIN")); /* 0.0.51 */
         if (getenv("KH1_HOST_NATGRIDMERGE")) kh1_natgrid_merge = atoi(getenv("KH1_HOST_NATGRIDMERGE")); /* 0.0.59 */

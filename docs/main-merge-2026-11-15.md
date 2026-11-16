@@ -46,7 +46,7 @@ entry each frame. Skipping that needs the op to carry who its records are (natma
 holds), but the map payload's header words are all in use (F / ADC / cull), so such a key would travel through the GS
 worker's ops into the recording, the code road-to-30.md's step 7 changes. Before that, the lookup is measured alone:
 `cmdbuf.c kh1_cmd_native_jc`, from the op's records to the entry found (the hash, the plan hint, the records compared),
-by kind, one op in 8 timed. Log: `natjc lookups (1 in 8 timed): P0 N ops, N records read, ms; the map form ...`.
+by kind, one op in 8 timed (since 2026-11-16 only with `jclook=1` in config.txt). Log: `natjc lookups (1 in 8 timed): P0 N ops, N records read, ms; the map form ...`.
 That is step 10's ceiling at the horizon.
 
 **0.0.146 on the Vita (a walk on the island):** natjc's lookups cost **P0 15–30 ms and the map form 7–11 ms a
