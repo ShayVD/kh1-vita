@@ -24,6 +24,7 @@
 #include "vgl_ui.h"
 #include "vita.h"
 #include "gsqueue.h" /* waitprof */
+#include "gsstore.h"
 
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
@@ -3614,26 +3615,9 @@ static u32 store_box(const Target *t, u32 ty, f32 a, f32 b) {
     for (g = 0, k = 0; k < 4; k++) g |= (u32)(acc[k] / wsum + 0.5f) << k * 8;
     return g;
 }
-int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
-    Target *t;
-    u32 i, j, n = psm == KH1_PSMCT24 ? 3 : 4;
-    f32 sc, ox = 0.0f, kx = 0.0f;
-    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
-        return 0;
-    kh1_vgl_lock();
-    t = &tgt[ti];
-    if (!t->mem || !t->drawn) {
-        kh1_vgl_unlock();
-        return 0;
-    }
-    if (t->pend)
-        pend_flush(t);
-    finish_at(2);
-    sc = t->sc > 0.0f ? t->sc : 1.0f;
-    if (gw && vw > (f32)gw) {
-        if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
-        else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
-    }
+/* the old loop (config gsstore=0, and gsstorechk=1's reference): every texel read from the target in CDRAM */
+static void store_slow(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
+    u32 i, j;
     for (j = 0; j < h; j++) {
         u32 ty = (u32)((y + j) * sc);
         for (i = 0; i < w; i++) {
@@ -3647,6 +3631,74 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 
             for (k = 0; k < n; k++)
                 *dst++ = (u8)(v >> k * 8);
         }
+    }
+}
+/* 2026-11-16 (config gsstore=, default 1; docs/gs-store-readback.md): 1, the store from a cached copy of the rows it
+ * reads with the columns' weights planned once (gsstore.h), the same bytes; 0, the old loop.  gsstorechk=1 (off by
+ * default) also runs the old loop into a second buffer and counts the stores whose bytes differ.  The last store's
+ * times: [0] the wait for the GPU (finish_at), [1] the read, [2] gsstorechk's old loop */
+int kh1_vita_gsstore = 1, kh1_vita_gsstorechk;
+volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
+static KH1GsstPlan *gsst_plan;
+static u32 *gsst_buf, gsst_cap;
+static int store_fast(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
+    u32 need;
+    if (!gsst_plan && !(gsst_plan = malloc(sizeof *gsst_plan)))
+        return 0;
+    if (!kh1_gsst_plan(gsst_plan, t->w, x, w, sc, ox, kx, kh1_blend_load_alpha))
+        return 0;
+    need = gsst_plan->hi - gsst_plan->lo + 16;
+    if (need > gsst_cap) {
+        u32 *b = malloc(need * 4);
+        if (!b)
+            return 0;
+        free(gsst_buf);
+        gsst_buf = b;
+        gsst_cap = need;
+    }
+    kh1_gsst_store(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf);
+    return 1;
+}
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
+    Target *t;
+    u32 n = psm == KH1_PSMCT24 ? 3 : 4, t0, t1;
+    f32 sc, ox = 0.0f, kx = 0.0f;
+    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
+        return 0;
+    kh1_vgl_lock();
+    t = &tgt[ti];
+    if (!t->mem || !t->drawn) {
+        kh1_vgl_unlock();
+        return 0;
+    }
+    t0 = (u32)sceKernelGetProcessTimeWide();
+    if (t->pend)
+        pend_flush(t);
+    finish_at(2);
+    t1 = (u32)sceKernelGetProcessTimeWide();
+    kh1_vita_store_us[0] = t1 - t0;
+    sc = t->sc > 0.0f ? t->sc : 1.0f;
+    if (gw && vw > (f32)gw) {
+        if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
+        else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
+    }
+    if (kh1_vita_gsstore && store_fast(t, n, x, y, w, h, sc, ox, kx, dst))
+        kh1_vita_store_fast++;
+    else
+        store_slow(t, n, x, y, w, h, sc, ox, kx, dst);
+    t0 = (u32)sceKernelGetProcessTimeWide();
+    kh1_vita_store_us[1] = t0 - t1;
+    kh1_vita_store_us[2] = 0;
+    if (kh1_vita_gsstorechk) {
+        u8 *ref = malloc(w * h * n);
+        if (ref) {
+            store_slow(t, n, x, y, w, h, sc, ox, kx, ref);
+            kh1_vita_store_chk++;
+            if (memcmp(ref, dst, w * h * n))
+                kh1_vita_store_bad++;
+            free(ref);
+        }
+        kh1_vita_store_us[2] = (u32)sceKernelGetProcessTimeWide() - t0;
     }
     kh1_vgl_unlock();
     return 1;

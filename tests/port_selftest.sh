@@ -289,6 +289,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         tail -n 1 "$W/vu0r_ops_arm.log"
       elif qemu-arm "$W/vu0r_ops_arm" > /dev/null; then echo "vu0r_ops_test (ARM): no flush-to-zero not caught"; exit 1; fi
     done
+    # 2026-11-16: the GS store's fast form (host/vita/gsstore.h, config gsstore=1) with NEON against the old loop
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+        -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsstore_arm" \
+        "$ROOT/tests/host/gsstore_test.c"
+    qemu-arm "$W/gsstore_arm" > "$W/gsstore_arm.log" || { cat "$W/gsstore_arm.log"; exit 1; }
+    tail -n 1 "$W/gsstore_arm.log"
     # session 147: the large uploads' NEON compare (host/null/bytesame.h) against memcmp
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST \
         -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_arm" "$ROOT/tests/host/bytesame_test.c"
@@ -613,6 +619,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
   "$W/zstore_test" > "$W/zstore.log" || { cat "$W/zstore.log"; exit 1; }
   tail -n 1 "$W/zstore.log"
+  # 2026-11-16: the GS store's fast form's scalar rows (host/vita/gsstore.h) against the old loop (SSE floats: no x87
+  # excess precision, as the Vita's single-precision VFP)
+  gcc -m32 -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/gsstore_test" "$ROOT/tests/host/gsstore_test.c"
+  "$W/gsstore_test" > "$W/gsstore.log" || { cat "$W/gsstore.log"; exit 1; }
+  tail -n 1 "$W/gsstore.log"
   # 2026-11-14: the kept loads' whole compare backed off (gsimage.c ldback, config ldback=)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldback_test" \
       "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \

@@ -188,7 +188,13 @@
  *                             (as before); 0, the default: the frame before may still be drawing; the vertex ring is two
  *                             buffers taken in turn, and a palette, texture or target written by the CPU waits only for
  *                             the scenes that read it (vitagl.c kh1_vita_framewait; docs/first-district-gpu.md)
- *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
+ *       gsstore=0             2026-11-16: a GS store from a GPU target (the fade's and room change's 512 x 384 held
+ *                             frame, the menu's capture) read texel by texel from the target in CDRAM (as before,
+ *                             316-361 ms on 0.8.0); 1, the default: from a cached copy of the rows it needs, its
+ *                             columns' weights planned once, the same bytes (vitagl.c, gsstore.h;
+ *                             docs/gs-store-readback.md).  gsstorechk=1 (off by default) also runs the old loop and
+ *                             counts the stores that differ (the GS store line's "differ")
+ *       dls=0                2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
@@ -1017,9 +1023,16 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
     }
     if (!store_ok) return;
     store_us = vita_us() - t0;
-    if (store_n++ < 32)
-        vlog("kh1-vita: GS store %u x %u at (%u, %u) of bp %04x psm %u read from GPU target %u: %u us\n", w, h, sx, sy,
-             sbp, psm, i, store_us);
+    if (store_n++ < 32) {
+        /* 2026-11-16 (vitagl.c gsstore=): the GPU's finish and the read inside the whole; gsstorechk=1's stores
+         * checked against the old loop and those that differed */
+        extern volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
+        extern int kh1_vita_gsstore;
+        vlog("kh1-vita: GS store %u x %u at (%u, %u) of bp %04x psm %u read from GPU target %u: %u us (GPU finish %u, "
+             "read %u, gsstore=%d, %u fast; checked %u, %u differ, %u us)\n", w, h, sx, sy, sbp, psm, i, store_us,
+             kh1_vita_store_us[0], kh1_vita_store_us[1], kh1_vita_gsstore, kh1_vita_store_fast, kh1_vita_store_chk,
+             kh1_vita_store_bad, kh1_vita_store_us[2]);
+    }
 }
 static void j_frame(const u32 *a, const u32 *d, u32 n) {
     (void)a;
@@ -4296,6 +4309,13 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pendmemo") == 0) { /* 2026-11-14: vitagl.c, an upload's block list kept */
         extern int kh1_vita_pendmemo;
         kh1_vita_pendmemo = atoi(v);
+    }
+    else if (strcmp(line, "gsstore") == 0) { /* 2026-11-16: vitagl.c, 0 = the GS store's old texel-by-texel loop */
+        extern int kh1_vita_gsstore;
+        kh1_vita_gsstore = atoi(v);
+    } else if (strcmp(line, "gsstorechk") == 0) { /* 2026-11-16: vitagl.c, 1 = each GS store checked by the old loop */
+        extern int kh1_vita_gsstorechk;
+        kh1_vita_gsstorechk = atoi(v);
     }
     else if (strcmp(line, "framewait") == 0) { /* 2026-11-15: vitagl.c, 1 = each frame's start waits for the GPU */
         extern int kh1_vita_framewait;
