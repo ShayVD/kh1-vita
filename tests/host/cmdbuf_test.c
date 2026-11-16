@@ -153,8 +153,8 @@ static void replay(const KH1CmdRec *r) {
         const KH1Cmd *c = &r->cmd[i];
         const KH1GpuVert *v = kh1_cmd_verts(r, c);
         for (j = 0; j + 2 < c->nv; j += 3)
-            tri(&v[j], &v[j + 1], &v[j + 2], c->k.sx0, c->k.sy0, c->k.sx1, c->k.sy1, c->d.pipe[0].shader.tex != 0,
-                &c->d.blend, 0, 0);
+            tri(&v[j], &v[j + 1], &v[j + 2], c->k->sx0, c->k->sy0, c->k->sx1, c->k->sy1, c->d->pipe[0].shader.tex != 0,
+                &c->d->blend, 0, 0);
     }
 }
 
@@ -173,8 +173,8 @@ static void hook(const KH1CmdRec *r) {
             if (first < 0) first = (s32)i;
             last = (s32)i;
         }
-    snap_sx0 = first >= 0 ? (u32)r->cmd[first].k.sx0 : 0;
-    snap_sx1 = last >= 0 ? (u32)r->cmd[last].k.sx1 : 0;
+    snap_sx0 = first >= 0 ? (u32)r->cmd[first].k->sx0 : 0;
+    snap_sx1 = last >= 0 ? (u32)r->cmd[last].k->sx1 : 0;
     snap_hdr.frame = r->frame;
     if (do_replay) replay(r);
 }
@@ -280,7 +280,7 @@ static void held(void) {
         kh1_target_of(g.frame_lo, 0, g.zbuf_lo, g.zbuf_hi, 0, 32 * k | (32 * k + 31) << 16, 383u << 16, 0x7000, 0x7000,
                       &c43, 1.0f, &p);
         kh1_cmd_prim(&r, &d, &p, v, 6, 0x111);
-        if (kh1_cmd_ready(&r) != 0 || r.ncmd != 1 || r.cmd[0].k.sx1 != 32 * (s32)(k + 1)) ok = 0;
+        if (kh1_cmd_ready(&r) != 0 || r.ncmd != 1 || r.cmd[0].k->sx1 != 32 * (s32)(k + 1)) ok = 0;
     }
     CHECK("held: each column widens the held command", ok);
     kh1_cmd_break(&r);
@@ -540,7 +540,7 @@ static void passes(void) {
             kh1_cmd_frame(&pr);
             printf("cmdbuf_test: strips%s: %u passes %u commands, cmd 1 scissor %d..%d, %s\n",
                    miss == 2 ? " (off the cells)" : miss ? " (one missing)" : "",
-                   pr.npass, pr.ncmd, pr.cmd[0].k.sx0, pr.cmd[0].k.sx1, kh1_cmd_pass_str(&pr.pass[0]));
+                   pr.npass, pr.ncmd, pr.cmd[0].k->sx0, pr.cmd[0].k->sx1, kh1_cmd_pass_str(&pr.pass[0]));
             if (!miss)
                 CHECK("passes: 16 strips under column scissors clear the 3D target (one command)", pr.npass == 1 &&
                       pr.ncmd == 2 && pr.pass[0].cleared && pr.pass[0].load == KH1_LOAD_DONT_CARE);
@@ -663,19 +663,19 @@ static void replay_x(const KH1CmdRec *r) {
         }
         if (c->kind != KH1_CMD_DRAW) continue;
         /* the target's image */
-        if (c->k.rt == KH1_RT_OFFSCREEN) { rt_img = &offimg[0][0]; rt_w = rt_h = 64; }
-        else if (c->k.rt == KH1_RT_CLUT) { rt_img = &clutimg[0][0]; rt_w = rt_h = 16; }
+        if (c->k->rt == KH1_RT_OFFSCREEN) { rt_img = &offimg[0][0]; rt_w = rt_h = 64; }
+        else if (c->k->rt == KH1_RT_CLUT) { rt_img = &clutimg[0][0]; rt_w = rt_h = 16; }
         else { rt_img = &img[0][0]; rt_w = IW; rt_h = IH; }
-        x_tw = 1u << (c->d.tex0_lo >> 26 & 15);
-        x_th = 1u << ((c->d.tex0_lo >> 30 | c->d.tex0_hi << 2) & 15);
-        x_psm = c->d.tex0_lo >> 20 & 63;
+        x_tw = 1u << (c->d->tex0_lo >> 26 & 15);
+        x_th = 1u << ((c->d->tex0_lo >> 30 | c->d->tex0_hi << 2) & 15);
+        x_psm = c->d->tex0_lo >> 20 & 63;
         x_img = c->samples ? offimg : 0;
         x_tex = !c->samples && c->tslot >= 0 ? tc->slot[c->tslot].tex : 0;
         if (!x_img && !x_tex) continue;
         fetch = fetch_tex;
         v = kh1_cmd_verts(r, c);
         for (j = 0; j + 2 < c->nv; j += 3)
-            tri(&v[j], &v[j + 1], &v[j + 2], c->k.sx0, c->k.sy0, c->k.sx1, c->k.sy1, 1, &c->d.blend, 0, 0);
+            tri(&v[j], &v[j + 1], &v[j + 2], c->k->sx0, c->k->sy0, c->k->sx1, c->k->sy1, 1, &c->d->blend, 0, 0);
     }
     fetch = texel;
     rt_img = &img[0][0];
@@ -1100,11 +1100,11 @@ static void transfers(void) {
         if (c->kind == KH1_CMD_CLUT) clut = (s32)i;
         if (c->kind != KH1_CMD_DRAW) continue;
         ndraw++;
-        if (c->k.rt == KH1_RT_MAIN && d1 < 0) d1 = (s32)i;
-        else if (c->k.rt == KH1_RT_MAIN && d2 < 0) d2 = (s32)i;
-        if (c->k.rt == KH1_RT_MAIN) d8 = (s32)i;
-        if (c->k.rt == KH1_RT_OFFSCREEN) off_pass = (s32)c->pass;
-        if (c->k.rt == KH1_RT_CLUT) clut_pass = (s32)c->pass;
+        if (c->k->rt == KH1_RT_MAIN && d1 < 0) d1 = (s32)i;
+        else if (c->k->rt == KH1_RT_MAIN && d2 < 0) d2 = (s32)i;
+        if (c->k->rt == KH1_RT_MAIN) d8 = (s32)i;
+        if (c->k->rt == KH1_RT_OFFSCREEN) off_pass = (s32)c->pass;
+        if (c->k->rt == KH1_RT_CLUT) clut_pass = (s32)c->pass;
     }
     for (i = 0; i < nxp; i++) printf("cmdbuf_test: transfers: pass %u: %s\n", i + 1, kh1_cmd_pass_str(&xp[i]));
     CHECK("transfers: 7 draws, 5 uploads, one CLUT load", ndraw == 7 && ups == 5 && clut >= 0);
@@ -1173,7 +1173,7 @@ static void upload_join(void) {
         if (xp[i].rt == KH1_RT_MAIN) main_passes++;
     }
     for (i = 0; i < nxc; i++)
-        if (xc[i].kind == KH1_CMD_DRAW && xc[i].k.rt == KH1_RT_MAIN) ndraw++;
+        if (xc[i].kind == KH1_CMD_DRAW && xc[i].k->rt == KH1_RT_MAIN) ndraw++;
     CHECK("upload join: 3 draws on the 3D target in one pass, the last reading the uploaded texels from GS memory",
           ndraw == 3 && main_passes == 1 && nxp == 2 && xp[1].ndraw == 3 && !xc[nxc - 1].samples);
     CHECK("upload join: counted (two uploads inside the scene, no split)", snap_hdr.frame.xfer_joins == 2 &&
@@ -1215,6 +1215,57 @@ static void nrun(const KH1DrawState *d, const KH1RenderPass *p, u32 nv, u32 nmat
     }
     for (i = 0; i < nmat * 16; i++) m[i] = (f32)(seed * 100 + i);
     kh1_cmd_native(&pr, d, p, v, nv, m, nmat, cull);
+}
+
+/* ---- 2026-11-16 (cmdptr, docs/cmd-state-ptr.md): draw commands of one state point at one kept record and one uniform
+ * slot (cmdptr=1), or each at its own (0); the same bytes either way, and a copy for the submit (kh1_cmd_copy_cmds)
+ * points at its own records ---- */
+static KH1CmdRec cp_rec;
+static void cmdptr(void) {
+    KH1DrawState d;
+    KH1RenderPass p;
+    u32 save = kh1_cmd_natjoin, mode, i, same, ok = 1;
+    int sc = kh1_cmd_cmdptr;
+    const u8 *ub;
+    nstate(&d, &p);
+    for (mode = 0; mode < 2; mode++) {
+        kh1_cmd_natjoin = 0; /* (each run a draw of its own) */
+        kh1_cmd_cmdptr = (int)mode;
+        kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+        nrun(&d, &p, 3, 1, 1, KH1_NAT_CULL_CCW);
+        nrun(&d, &p, 3, 1, 2, KH1_NAT_CULL_CCW);
+        nrun(&d, &p, 3, 2, 3, KH1_NAT_CULL_CCW);
+        ub = pr.uring.base + pr.uring.cur * pr.uring.slot;
+        same = pr.ncmd == 3;
+        for (i = 1; same && i < 3; i++)
+            same = !memcmp(pr.cmd[i].k, pr.cmd[0].k, sizeof *pr.cmd[0].k) &&
+                   !memcmp(pr.cmd[i].d, pr.cmd[0].d, sizeof *pr.cmd[0].d) &&
+                   !memcmp(ub + pr.cmd[i].uoff, ub + pr.cmd[0].uoff, 64) && !pr.cmd[i].lost;
+        CHECK(mode ? "cmdptr=1: three draws of one state, the same key, state and uniform bytes"
+                   : "cmdptr=0: three draws of one state, the same key, state and uniform bytes", same);
+        if (mode)
+            CHECK("cmdptr=1: the three point at one record and one uniform slot", pr.nst == 1 &&
+                  pr.cmd[1].k == pr.cmd[0].k && pr.cmd[2].d == pr.cmd[0].d && pr.cmd[1].uoff == pr.cmd[0].uoff &&
+                  pr.cmd[2].uoff == pr.cmd[0].uoff && pr.cmd[0].moff != pr.cmd[1].moff);
+        else
+            CHECK("cmdptr=0: each its own record and uniform slot", pr.nst == 3 && pr.cmd[1].k != pr.cmd[0].k &&
+                  pr.cmd[1].uoff != pr.cmd[0].uoff && pr.cmd[2].uoff != pr.cmd[1].uoff);
+    }
+    kh1_cmd_upload(&pr, 0, 0, 0x2000 | 1 << 16, 0, 0, 8, 8); /* (a transfer: its key and state read as zeros) */
+    CHECK("cmdptr: a transfer's key and state are zeros", pr.ncmd == 4 && pr.cmd[3].k == &kh1_cmd_nostate.k &&
+          !pr.cmd[3].d->n && !pr.cmd[3].k->rt);
+    kh1_cmd_copy_cmds(&cp_rec, &pr);
+    for (i = 0; i < 3; i++)
+        if ((const u8 *)cp_rec.cmd[i].k < (const u8 *)cp_rec.st || (const u8 *)cp_rec.cmd[i].k >= (const u8 *)(cp_rec.st + cp_rec.nst) ||
+            cp_rec.cmd[i].d != &((const KH1CmdState *)(const void *)cp_rec.cmd[i].k)->d ||
+            memcmp(cp_rec.cmd[i].k, pr.cmd[i].k, sizeof *pr.cmd[i].k))
+            ok = 0;
+    CHECK("cmdptr: the copy's commands point at its own records, the same bytes", ok && cp_rec.nst == pr.nst &&
+          cp_rec.cmd[3].k == &kh1_cmd_nostate.k);
+    printf("cmdbuf_test: cmdptr: %u records made, %u kept, %u uniform slots kept, %u widened copies\n", kh1_cmd_cmdptr_new,
+           kh1_cmd_cmdptr_kept, kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
+    kh1_cmd_natjoin = save;
+    kh1_cmd_cmdptr = sc;
 }
 
 static void natjoin(void) {
@@ -1650,7 +1701,7 @@ static void mapplan(void) {
             if (!mode) expected = pr.cmd[0];
             else CHECK("mapplan: enabled command equals reference", !memcmp(&expected, &pr.cmd[0], sizeof expected));
             CHECK("mapplan: indices and current camera matrix preserved",
-                  pr.cmd[0].xi32 == 2 && pr.xseq == q[1][7] && pr.cmd[0].d.u.fogcol == d.u.fogcol &&
+                  pr.cmd[0].xi32 == 2 && pr.xseq == q[1][7] && pr.cmd[0].d->u.fogcol == d.u.fogcol &&
                   !memcmp(indices + pr.cmd[0].xoff, want, sizeof want) &&
                   !memcmp(pr.uring.base + pr.uring.cur * pr.uring.slot + pr.cmd[0].moff, mat, sizeof mat));
             if (mode == 2) CHECK("mapplan: warm descriptor avoids record hashing", kh1_cmd_jcplan_hits == hits + 1);
@@ -1685,6 +1736,7 @@ int main(void) {
     date();
     bgkeep();
     natjoin();
+    cmdptr();
     natvbjoin();
     natvbfar();
     natvbmap();

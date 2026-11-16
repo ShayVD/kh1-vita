@@ -1901,6 +1901,10 @@ typedef struct {
     u8 um_ok[KH1_NAT_MATS + 1];
     f32 uv[7][4];
     u32 uok;
+    /* 2026-11-16 (cmdptr, docs/cmd-state-ptr.md): the uniform slot (in the frame ufr's copy of the uniform ring) u[0 .. 3]
+     * were last set from by the draw path; any other uni4 of those four forgets it */
+    const f32 *ulast;
+    u32 ufr;
     /* 0.0.26 (matdedup): the native matrices this program holds (u_m by slot), mvalid the slots set */
     f32 (*mlast)[16];
     u32 mvalid;
@@ -1909,7 +1913,7 @@ typedef struct {
     u32 sdraws, smap, sverts; /* 2026-11-12 (shaderstat=1): this window's draws, of them P2 / P3 map draws, vertices */
 } Program;
 int kh1_vita_unidedup = 1;
-volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
+volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept, kh1_vita_uni_slotkept;
 /* 0.0.26 (matdedup=1, the default): a native draw's matrices left out when the program already holds the same ones in
  * those u_m slots (GL keeps a program's uniforms).  vitaGL copies a program's whole default uniform buffer (~2.2 KiB with
  * u_m[128]) into GPU memory at each draw after any glUniform, so a draw that sets nothing copies nothing: the 0.0.25 log's
@@ -1936,6 +1940,7 @@ static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
         return;
     }
     uni_dirty = 1;
+    if (slot >= 3) p->ulast = 0; /* (cmdptr) */
     glUniform4fv(loc, 1, v);
     memcpy(p->uv[slot], v, 16);
     p->uok |= 1u << slot;
@@ -2983,7 +2988,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             case KH1_GXM_SET_TEXTURE: {
                 u32 w = 1u << (c->tex0_lo >> 26 & 15),
                     h = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
-                const KH1Sampler *sm = k ? &k->d.sampler : 0;
+                const KH1Sampler *sm = k ? &k->d->sampler : 0;
                 part = 3;
                 PC(PC_TEXOP);
                 bound_texture = 0;
@@ -3320,8 +3325,18 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 uni4(prog, 0, prog->view, texview);
                 uni4(prog, 1, prog->xf, xf);
                 uni4(prog, 2, prog->fxf, xf);
-                for (q = 0; q < 4; q++)
-                    uni4(prog, 3 + q, prog->u[q], u + q * 4);
+                /* (cmdptr: commands of one kept record share their uniform slot, so a draw whose slot is the one the
+                 * program's u[0 .. 3] were last set from in this frame holds those values: nothing to compare) */
+                if (kh1_cmd_cmdptr && kh1_vita_unidedup && prog->ulast == u && prog->ufr == gxm_frame_no &&
+                    (prog->uok >> 3 & 15) == 15) {
+                    kh1_vita_uni_kept += 4;
+                    kh1_vita_uni_slotkept++;
+                } else {
+                    for (q = 0; q < 4; q++)
+                        uni4(prog, 3 + q, prog->u[q], u + q * 4);
+                    prog->ulast = u;
+                    prog->ufr = gxm_frame_no;
+                }
                 if (dsm) ds_t[2] = sceKernelGetProcessTimeWide();
                 st(ST_DRAW_UNI);
                 if (c->nmat) {

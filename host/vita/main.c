@@ -140,6 +140,10 @@
  *       keymemo=0             2026-11-14: every primitive op, native draw and join test builds its batch key (as
  *                             before); 1, the default: once a state (cmdbuf.c key_of); 2 as 1 and each kept key
  *                             compared with one built fresh
+ *       cmdptr=0              2026-11-16 (road-to-30 step 7, docs/cmd-state-ptr.md): every draw command keeps a copy of
+ *                             its key, state and uniforms of its own (as before); 1, the default: a draw command points at
+ *                             the frame's kept record of them, shared with the command before when the bytes are the same
+ *                             (cmdbuf.c st_take), its uniform slot too, and the submit compares nothing for a slot it set
  *       primfirst=0           2026-11-14: a GS path op's first primitive goes to the recorder on its own before the
  *                             rest join in bulk (as before); 1, the default: the whole op in bulk when the recorder
  *                             is already steady in its state (pipes.c prim_first)
@@ -3116,6 +3120,19 @@ static int watchdog(SceSize args, void *argp) {
                             km0 = kh1_cmd_keymemo_made;
                             fn0 = kh1_nat_fold_n;
                         }
+                        { /* 2026-11-16 (cmdptr, docs/cmd-state-ptr.md): draw commands pointing at a kept record */
+                            extern u32 kh1_vita_uni_slotkept;
+                            static u32 cn0, ck0, cu0, cc0, cs0;
+                            vlog("kh1-vita: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one "
+                                 "before, %u its uniform slot too, %u widened copies; %u draws' uniforms kept by slot\n",
+                                 kh1_cmd_cmdptr, kh1_cmd_cmdptr_new - cn0, kh1_cmd_cmdptr_kept - ck0,
+                                 kh1_cmd_cmdptr_ukept - cu0, kh1_cmd_cmdptr_cow - cc0, kh1_vita_uni_slotkept - cs0);
+                            cn0 = kh1_cmd_cmdptr_new;
+                            ck0 = kh1_cmd_cmdptr_kept;
+                            cu0 = kh1_cmd_cmdptr_ukept;
+                            cc0 = kh1_cmd_cmdptr_cow;
+                            cs0 = kh1_vita_uni_slotkept;
+                        }
                         static u32 pb0, pp0;
                         vlog("kh1-vita: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
                              kh1_cmd_primbulk_prims - pb0, kh1_cmd_primbulk_puts - pp0);
@@ -4408,6 +4425,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "statememo") == 0) { extern int kh1_pipes_statememo; kh1_pipes_statememo = atoi(v); } /* 2026-11-14 (pipes.c r_state) */
     else if (strcmp(line, "primfirst") == 0) { extern int kh1_pipes_primfirst; kh1_pipes_primfirst = atoi(v); } /* 2026-11-14 (pipes.c prim_first) */
+    else if (strcmp(line, "cmdptr") == 0) kh1_cmd_cmdptr = atoi(v); /* 2026-11-16 (cmdbuf.c st_take, docs/cmd-state-ptr.md) */
     else if (strcmp(line, "keymemo") == 0) { extern int kh1_cmd_keymemo; kh1_cmd_keymemo = atoi(v); } /* 2026-11-14 (cmdbuf.c key_of) */
     else if (strcmp(line, "natrecskip") == 0) kh1_cmd_natrecskip = atoi(v); /* 2026-11-14 (cmdbuf.c on_event) */
     else if (strcmp(line, "natfold") == 0) { extern int kh1_nat_foldfast; kh1_nat_foldfast = atoi(v); } /* 2026-11-14 (natdraw.c kh1_nat_fold) */
