@@ -95,8 +95,8 @@ out by `pendsame` + `pendunder`).
 | Vita3K 0.7.71, Traverse Town, `upstamp=2 pendunder=2`, 7,000 frames | 1,225,885 | **0** | 0 | 2,024,484 | **0** |
 | Vita3K 0.7.71, Destiny Islands (`goto=1,3,10`: the pier at sunset, then the island), 7,000 frames | 1,058,360 | **0** | 0 | 1,261,940 | **0** |
 | Vita3K 0.7.70, Traverse Town, `upstamp=2`, 7,000 frames | 1,212,863 | **0** | 0 | 2,010,584 | **0** |
-| host, Traverse Town (`tt2_en.txt`, `KH1_HOST_GOTO=3,0,0`), `KH1_HOST_UPSTAMP=2`, to frame 3,500 (interim) | 218,278 | **0** | 0 | 419,772 | **0** |
-| host, Destiny Islands (`shop_en.txt`, `KH1_HOST_GOTO=1,3,10`), `KH1_HOST_UPSTAMP=2`, to frame 4,000 (interim) | 451,104 | **0** | 0 | 573,964 | **0** |
+| host, Traverse Town (`tt2_en.txt`, `KH1_HOST_GOTO=3,0,0`), `KH1_HOST_UPSTAMP=2`, to frame 4,500 | 478,148 | **0** | 0 | 818,268 | **0** |
+| host, Destiny Islands (`shop_en.txt`, `KH1_HOST_GOTO=1,3,10`), `KH1_HOST_UPSTAMP=2`, to frame 4,500 | 630,600 | **0** | 0 | 752,060 | **0** |
 
 All these blocks carried a content hash. The pixel checks in the same Vita3K runs (544,801 + 681,084 and
 353,720 + 704,640 blocks' pixels against their words, 0 differed) say only that the CPU's own writes are
@@ -144,23 +144,22 @@ hashed).
   and in Vita3K the quads are drawn. `gxm.c` now lets the CPU write on unrasterised frames
   (`kh1_gxm_mock_raster`); PR #93's host runs carried the same hazard and reported identical hashes; why they did not meet it was not looked into.
   With that, the same point (frame 3,009 of the new runs) hashes the same on, off and in check mode in both rooms.
-- *Pictures on and off* (`KH1_HOST_UPSTAMP=0` / `1` / `2`): **every display and 3D target hash so far is identical in the three
-  modes: Traverse Town 3 pictures (frames 3,009, 3,310, 3,611; 278 and more draws in the two real ones), Destiny
-  Islands 2 (3,009, 3,310; 185 draws)**. INTERIM: the runs go to frame 4,600 (six pictures each) and were still
-  rendering when this was written; the PR carries the final count.
+- *Pictures on and off* (`KH1_HOST_UPSTAMP=0` / `1` / `2`): **every display and 3D target hash is identical in the three
+  modes: Traverse Town 6 pictures (frames 3,009, 3,310, 3,611, 3,912, 4,213, 4,514), Destiny Islands 6 (the same
+  frames)**; every other one is a real frame of the 30 fps room (278 and 185 draws at 3,310), the rest its repeat
+  frames. All six runs: `RUN-DONE rc=0`.
 - *The check on the host* (`KH1_HOST_UPSTAMP=2`: kept words, the target's pixels, every block at each frame copy):
-  to frame 3,500 of Traverse Town 218,278 blocks left out and compared with their kept words, 0 differed; 0 written
-  whose words were the kept ones; 218,278 blocks' pixels compared with their words (in the bits held), 0 differed;
-  419,772 blocks compared at frame copies, 0 with the same id and other bytes. To frame 4,000 of Destiny Islands:
-  451,104 / 0 / 0 / 451,104 / 0 / 573,964 / 0. (INTERIM, as above. The first Destiny Islands check run failed to
-  load its save, the known fault of this route in a loaded VM: no `world 8 room 7` at frame 2,530; it was run
-  again.)
+  to frame 4,500 of Traverse Town 478,148 blocks left out and compared with their kept words, 0 differed; 0 written
+  whose words were the kept ones; 478,148 blocks' pixels compared with their words (in the bits held), 0 differed;
+  818,268 blocks compared at frame copies, 0 with the same id and other bytes. Destiny Islands: 630,600 / 0 / 0 /
+  630,600 / 0 / 752,060 / 0. No check line printed in any run. (The first Destiny Islands check run failed to load
+  its save, the known fault of this route in a loaded VM: no `world 8 room 7` at frame 2,530; it was run again.)
 - *Time of the flushes on the host* (the GPU thread's CPU time inside `pend_flush_sel`: tests, waits and writes;
-  x86 under qemu, so only the ratio means anything): to frame 3,500, Traverse Town 8,966 flushes: 1,405 ms with
-  `upstamp=0` (354,240 blocks written) against 1,083 ms with the defaults (135,962 written, 218,278 left out), -23 %;
-  Destiny Islands 8,473 flushes: 1,945 ms (326,676 written) against 972 ms (55,068 written, 271,608 left out),
-  -50 %. The check mode is slower than either (1,881 / 2,862 ms: it reads and keeps every block). On this emulated
-  x86 a block left out still costs about half of a written one's time (the loop over the pending list, the test,
+  x86 under qemu, so only the ratio means anything): to frame 4,500, Traverse Town 17,966 flushes: 4,482 ms with
+  `upstamp=0` (859,484 blocks written) against 3,249 ms with the defaults (381,336 written, 478,148 left out), -28 %;
+  Destiny Islands 16,473 flushes: 3,975 ms (746,676 written) against 1,983 ms (116,076 written, 630,600 left out),
+  -50 %. The check mode is slower than either (5,712 / 6,301 ms: it reads and keeps every block). On this emulated
+  x86 a block left out still costs a good part of a written one's time (the loop over the pending list, the test,
   the counters), where the Vita's written block pays for 256 bytes into uncached GPU memory; the ratio on the Vita is
   the batch's to measure.
 
@@ -174,7 +173,8 @@ store number in 3,000 host frames), not by a target. Fights with particle textur
 worlds, the Dive's put path.
 
 **The Vita batch** (prepared: `build/tu/vita_batch.sh 0.7.71` in the worktree, logs to `build/hw/stamps-*` of the
-main checkout; ~75 min; `hw_run.sh --restore` and the 147-byte config check at its end):
+main checkout; trimmed at the coordinating session's request to runs 1 (one pair) and 3, ~25 min; `FULL=1` runs
+all of it, ~75 min; `hw_run.sh --restore` and the 147-byte config check at its end):
 1. Traverse Town, `tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`: defaults against `upstamp=0`, twice,
    alternating. Read pictures/s, the GPU thread's ms and the submit's ms in the First District (4,450-5,700) and
    the busier view (6,560-6,950) with `hwagg.py`; the new `upstamp` line's "flushes of pending blocks took N ms in
