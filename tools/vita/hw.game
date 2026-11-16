@@ -13,10 +13,10 @@ HW_TIMEOUT=1800
 HW_QUIET_S=360
 HW_POLL_S=30
 HW_PAD_NAME=hw-pad.txt
-# The owner installs every VPK (AGENTS.md): a run installs nothing and goes ahead only when the installed
-# eboot.bin is VPK='s (pass the build/VPK/ package the owner installed) or HW_EBOOT_SHA1's. Each run still needs the
-# owner's yes; it writes the run's config.txt and puts the owner's files back afterwards.
-HW_NO_INSTALL=1
+# Agents may install builds on the Vita (2026-11-16): a run uploads the VPK's eboot.bin, and --put-eboot installs
+# one and checks the read-back. HW_NO_INSTALL=1 in the environment restores the old check-only mode, where a run
+# goes ahead only when the installed eboot.bin is VPK='s. A run writes its config.txt and puts the owner's files back.
+HW_NO_INSTALL=0
 
 # The run's first config.txt lines: the owner's (but pad=), then, for a pad script, the mod-menu settings a route
 # depends on, so a route plays the same whatever the owner last chose in the menu.  Of the menu's keys only
