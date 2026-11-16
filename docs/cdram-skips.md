@@ -70,7 +70,7 @@ Agrabah (world 8) → world map → Traverse Town (world 3) → First District s
 | 5,302 | 17,586 |
 | 7,888 | 16,436 (entering Traverse Town) |
 | 9,084 | 10,682 |
-| 10,682 | 8,761 (lowest) |
+| 10,682 | 8,761 |
 | 11,468 | 11,552 |
 | 13,052 | 15,116 |
 | 13,997 | 12,558 |
@@ -82,6 +82,21 @@ At the end of the run, the port held:
 - tile copies: 2,624 KiB (41), with 113 copies (7,232 KiB) given back by `tileage` over the run;
 - targets: 3,934 KiB.
 
-There were 0 failed creations and 17 skipped draws, all for TH over 10.
+There were 0 failed creations and 17 skipped draws, all for TH over 10. The lowest free CDRAM was 6,105 KiB.
 
-The 0.8.141 results (the clamp) are in the PR description. The hardware result is pending; see the PR.
+## Vita3K runs, 0.8.141 (the clamp), same route
+
+| build and switches | draws | skipped | lowest free CDRAM | free at the end | tile copies held at the end |
+|---|--:|--:|--:|--:|--:|
+| 0.8.140 (defaults) | 1,435,123 | 17 | 6,105 KiB | 12,558 KiB | 2,624 KiB (41) |
+| 0.8.141 (defaults: `texclamp=1`, `tileage=150`) | 1,435,425 | **0** | 8,085 KiB | 12,195 KiB | 2,624 KiB (41; 111 given back) |
+| 0.8.141, `tileage=0` | 1,438,801 | 0 | 8,372 KiB | 9,571 KiB | 5,248 KiB (82) |
+
+- No creation failed in any run.
+- With `tileage`, 2.6 MiB more CDRAM is free at the end of the route.
+- Pictures:
+  - Host picture hashes are unchanged, because the host builds without `vitagl.c`.
+  - On the Vita, only draws that were skipped before change, because only TEX0 with TW/TH over 10 is affected.
+  - Vita3K screenshots were not compared.
+
+The hardware result (the 0.8.0 route, 84 skips in Traverse Town room 11 and the synthesis menu) is pending.
