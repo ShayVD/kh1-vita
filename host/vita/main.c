@@ -1619,6 +1619,8 @@ static int watchdog(SceSize args, void *argp) {
                      rd, sec, sec * 2, us / 1000, kh1_cd_io_calls - cd0[3], kh1_cd_bulk,
                      us ? (u32)((unsigned long long)sec * 2000000 / us) : 0, kh1_cd_bulk_failed, kh1_cd_checked,
                      kh1_cd_check_bad);
+                static u32 ca0[3];
+            }
             cd0[0] = kh1_host_cd_reads;
             cd0[1] = kh1_host_cd_sectors;
             cd0[2] = kh1_cd_us;
@@ -3128,6 +3130,23 @@ static int watchdog(SceSize args, void *argp) {
                             xh0 = kh1_cmd_xjoin_hits;
                             xn0 = kh1_cmd_xjoin_no;
                         }
+                        { /* 2026-11-16 (cmdbuf.h shcopy): captures copied, frames copied in, and why the others were not */
+                            static u32 sc0, sf0, sw0[KH1_SHCOPY_WHYS];
+                            u32 w, n = 0;
+                            char wl[160];
+                            wl[0] = 0;
+                            for (w = 1; w < KH1_SHCOPY_WHYS; w++) {
+                                if (kh1_cmd_shcopy_whyn[w] != sw0[w] && n < 6) {
+                                    snprintf(wl + strlen(wl), sizeof wl - strlen(wl), " %u x%u", w, kh1_cmd_shcopy_whyn[w] - sw0[w]);
+                                    n++;
+                                }
+                                sw0[w] = kh1_cmd_shcopy_whyn[w];
+                            }
+                            vlog("kh1-vita: shcopy=%d: %u captures copied in %u frames; frames left alone by check:%s\n", kh1_cmd_shcopy,
+                                 kh1_cmd_shcopy_n - sc0, kh1_cmd_shcopy_frames - sf0, n ? wl : " none");
+                            sc0 = kh1_cmd_shcopy_n;
+                            sf0 = kh1_cmd_shcopy_frames;
+                        }
                         {
                             extern int kh1_vita_texpcache;
                             extern u32 kh1_vita_texp_set, kh1_vita_texp_kept;
@@ -4247,6 +4266,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
+    else if (strcmp(line, "shcopy") == 0) kh1_cmd_shcopy = atoi(v); /* 2026-11-16: cmdbuf.h shcopy */
     else if (strcmp(line, "natjoin") == 0) kh1_cmd_natjoin = atoi(v);
     else if (strcmp(line, "natvb") == 0) kh1_natvb = atoi(v);
     else if (strcmp(line, "natvb12") == 0) kh1_natvb12 = atoi(v); /* 0.0.42 */

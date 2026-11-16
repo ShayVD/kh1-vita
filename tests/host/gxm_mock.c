@@ -1119,17 +1119,18 @@ static void hook(const KH1CmdRec *r) {
 #undef gr
     }
     if (n == (u32)every - 1 && hash_only) { /* session 142: the GPU's pictures alone (the model may run ahead) */
-        static const u32 rts[2] = { KH1_RT_DISPLAY, KH1_RT_MAIN };
+        static const u32 rts[3] = { KH1_RT_DISPLAY, KH1_RT_MAIN, KH1_RT_SLOT }; /* (2026-11-16: the slot too, for shcopy) */
+        static const char *nm[3] = { "display", "3d", "slot" };
         u32 k, w, h, stride, y, x, hh;
-        for (k = 0; k < 2; k++) {
+        for (k = 0; k < 3; k++) {
             const u32 *gpu = (const u32 *)kh1_vita_gxm_target(rts[k], &w, &h, &stride);
             hh = 2166136261u;
             for (y = 0; gpu && y < h; y++)
                 for (x = 0; x < w; x++) hh = (hh ^ gpu[y * stride + x]) * 16777619u;
             printf("kh1-gxm-mock: frame %u: %s target %08x (%u x %u), %u draws, %u triangles, %u pixels drawn\n", frame,
-                   k ? "3d" : "display", gpu ? hh : 0, gpu ? w : 0, gpu ? h : 0, g.draws, g.tris, g.pixels);
+                   nm[k], gpu ? hh : 0, gpu ? w : 0, gpu ? h : 0, g.draws, g.tris, g.pixels);
             /* 2026-11-07: with KH1_HOST_GXM_PPM too, the GPU's picture itself (to count the pixels two runs differ by) */
-            if (ppm && gpu) write_ppm(k ? "gpu3d" : "gpudisplay", gpu, w, h, stride);
+            if (ppm && gpu && k < 2) write_ppm(k ? "gpu3d" : "gpudisplay", gpu, w, h, stride);
         }
     } else if (n == (u32)every - 1) {
         checks++;

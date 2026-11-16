@@ -99,6 +99,7 @@ static void begin_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 pass) {
         c->dload = p->depth != KH1_DS_NONE ? p->dload : KH1_LOAD_DONT_CARE;
         c->cleared = p->cleared;
         c->uoff = p->uoff;
+        c->alias = p->copy != 0; /* (cmdbuf.h shcopy: a copy of the slot, not the slot a lookup by kind wants) */
         if (p->load == KH1_LOAD_LOAD) g->frame.loads++;
     }
     g->frame.scenes++;

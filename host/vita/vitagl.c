@@ -57,6 +57,7 @@ static u32 gs_tex_stamp(u32 lo, u32 hi) {
 }
 static KH1GxmRec rec;
 static u32 frames, draws, skipped, scenes, scene_no, finish_seen, gxm_frame_no;
+static const char *tex_why = "none set"; /* 2026-11-16: why the last SET_TEXTURE bound nothing (the texture skip's line) */
 static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
@@ -2717,6 +2718,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                                    kh1_vita_fastfs > 0 ? (u32)kh1_vita_fastfs : 0u) != 0;
                     }
                 }
+                if (c->alias) /* 2026-11-16 (cmdbuf.h shcopy): a copy of the slot, not the slot a lookup by kind finds */
+                    cur->rt = KH1_RT_COUNT;
                 cur->sc = c->rt == KH1_RT_MAIN || c->rt == KH1_RT_DISPLAY ||
                                   c->rt == KH1_RT_ZCOLOR
                               ? kh1_render_scale
@@ -2987,6 +2990,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 part = 3;
                 PC(PC_TEXOP);
                 bound_texture = 0;
+                tex_why = "a texture set and its bind not reached";
                 view[0] = view[1] = 1;
                 sampled = 0;
                 using_pal_rb = 0;
@@ -2997,8 +3001,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
                     if (sm && (sm->u.tile || sm->v.tile))
                         kh1_vita_tile_target++; /* (regtile: a target has no tile texture; sampled whole) */
-                    if (!s || !s->mem)
+                    if (!s || !s->mem) {
+                        tex_why = "a target with no memory";
                         break;
+                    }
                     pend_site = 3;
                     pend_flush(s);
                     st(ST_TEX_PEND);
@@ -3045,16 +3051,21 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     if (!(c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS))
                         TB_ADD(0, tb);
                     if (!m || !m->id || m->lo != c->tex0_lo || m->w != w ||
-                        m->h != h)
+                        m->h != h) {
+                        tex_why = !m ? "no cache entry or loose texture" : !m->id ? "an entry with no GL texture"
+                                  : m->lo != c->tex0_lo ? "the entry holds another TEX0" : "the entry's size differs";
                         break;
+                    }
                     if (sm && (sm->u.tile || sm->v.tile)) {
                         tb = TB_T();
                         bound_texture = tile_texture(m, sm);
                         TB_ADD(4, tb);
                     } else
                         bound_texture = m->id;
-                    if (!bound_texture)
+                    if (!bound_texture) {
+                        tex_why = "no tile texture";
                         break;
+                    }
                     tb = TB_T();
                     glBindTexture(GL_TEXTURE_2D, bound_texture);
                     TB_ADD(6, tb);
@@ -3067,6 +3078,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                 : 0;
                         if (!p) {
                             bound_texture = 0;
+                            tex_why = "no palette";
                             break;
                         }
                         using_pal_rb = p == pal_rb;
@@ -3168,6 +3180,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     texview[0] = texview[1] = 1;
                 }
                 if (pk->shader.tex && !texture) {
+                    if (skipped < 16) /* 2026-11-16: why the bind failed (docs/shadow-copies.md) */
+                        kh1_vita_log("kh1-vgl: texture skip: %s (call %u)\n", tex_why, i);
                     skip("texture");
                     break;
                 }
