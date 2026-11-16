@@ -158,6 +158,8 @@ static u32 pal_buf[256];
 static s16 a_pslot = -1; /* the recorder's bound palette slot (cmdbuf.c's clut_cmd sets rec->pslot), kept here */
 static KH1DrawRegs rec_r; /* the registers of the last state op (the recorder's side) */
 static void nt_mark(int part); /* 2026-11-03: the native ops' parts (below) */
+extern int kh1_pipes_gsconv; /* 2026-11-16 (gsconv, below) */
+static int gc_on;
 static KH1DrawState last_d;
 static KH1RenderPass last_p;
 
@@ -460,6 +462,7 @@ static KH1CmdRec *recorder(void) {
          * (the Vita's heap after lang.c freed the disc's ELF) had it free that memory's old words */
         rec = (KH1CmdRec *)calloc(1, sizeof *rec);
         kh1_cmd_mark = nt_mark;
+        gc_on = kh1_pipes_gsconv != 0; /* 2026-11-16 (gsconv, below): fixed for the run */
         kh1_cmd_init(rec, malloc(KH1_RING_FRAMES * KH1_RING_VERTEX_BYTES), KH1_RING_VERTEX_BYTES,
                      malloc(KH1_RING_FRAMES * KH1_RING_UNIFORM_BYTES), KH1_RING_UNIFORM_BYTES);
         pal = (KH1PalCache *)calloc(1, sizeof *pal);
@@ -571,25 +574,33 @@ static void state_of(const u32 *d, KH1DrawState *od, KH1RenderPass *op) {
     c43.vx0 = -view_side16;
     c43.vw = 8192 + 2 * view_side16;
     memcpy(&r, d, sizeof r);
-    if (w[4] && kh1_sampler_remap) { /* 2026-11-15: a full-screen packet's u stretch scales the draw's s and the shader's
-                                      * region with it (cmdbuf.c sk_region): its state keeps the shader's step */
-        int rm = kh1_sampler_remap;
-        kh1_sampler_remap = 0;
-        kh1_drawstate_of(&r, od);
-        kh1_sampler_remap = rm;
-    } else
-    kh1_drawstate_of(&r, od);
+    /* 2026-11-15: a full-screen packet's u stretch scales the draw's s and the shader's region with it (cmdbuf.c
+     * sk_region): its state keeps the shader's step.  2026-11-16: remap passed, not written (gsconv runs this on the
+     * GS worker while the GPU thread reads kh1_sampler_remap) */
+    kh1_drawstate_of_rm(&r, od, w[4] ? 0 : kh1_sampler_remap);
     kh1_target_of(r.frame_lo, r.frame_hi, r.zbuf_lo, r.zbuf_hi, r.test_lo, w[0], w[1], w[2], w[3], &c43, kh1_render_scale, op);
 }
-static void r_state(const u32 *a, const u32 *d, u32 nqw) {
-    const u32 *w;
-    (void)a;
-    if (nqw < STATE_QW) return;
-    d += (nqw - STATE_QW) * 4;
-    w = d + sizeof rec_r / 4;
-    memcpy(&rec_r, d, sizeof rec_r);
-    kh1_cmd_ustretch(rec, (s32)w[4]); /* 2026-11-11: a full-screen packet's u stretch (cmdbuf.c KH1Cmd.sk) */
-    kh1_cmd_state(rec, &last_d, &last_p); /* 2026-11-14 (cmdbuf.c keymemo): the state every draw up to the next op is in */
+
+/* 2026-11-16 (road-to-30.md step 8; docs/gs-conv-worker.md): the GS path's recording ops by part, as nt_mark does for
+ * the native ops: only in the recording ops gsqueue.c times (1 in 8, kh1_recq_timed), x8; each mark gives the time
+ * since the op's last mark to its part.  0 a state op's draw state and pass (derived, or kept by statememo), 1 the rest
+ * of a state op (the recorder's state, the u stretch; with gsconv the copy of the worker's state), 2 a primitive op's
+ * vertices (primasm, vertex.h's form and lift, the signature), 3 its recorder (the batcher's tests, the joins, a new
+ * command), 4 / 5 the same for a strip op.  With gsconv, 2 and 4 are only the copies into the bulk buffer: the
+ * conversion is the worker's (kh1_pipes_gc_us) */
+volatile u32 kh1_pipes_gs_us[6];
+static u32 gm_t, gm_op;
+static void gs_mark(int part) {
+    u32 t;
+    if (!kh1_recq_timed || !kh1_vu1_clock) return;
+    t = kh1_vu1_clock();
+    if (part >= 0 && gm_op == kh1_recq_timed) kh1_pipes_gs_us[part] += (t - gm_t) * 8;
+    gm_op = kh1_recq_timed;
+    gm_t = t;
+}
+
+/* statememo's table, or a fresh derivation: the draw state and pass of a state op's words (d: STATE_QW qwords) */
+static void state_derive(const u32 *d, KH1DrawState *od, KH1RenderPass *op) {
     kh1_pipes_sm_ops++;
     if (kh1_pipes_statememo && (sm_tab || (sm_tab = (SmEnt *)calloc(SM_SLOTS, sizeof *sm_tab)))) {
         u32 h = 2166136261u, i;
@@ -602,24 +613,78 @@ static void r_state(const u32 *a, const u32 *d, u32 nqw) {
         if (e->used && e->side == view_side16 && e->scale == kh1_render_scale && !memcmp(e->w, d, sizeof e->w)) {
             kh1_pipes_sm_hits++;
             if (kh1_pipes_statememo == 2) {
-                state_of(d, &last_d, &last_p);
-                if (memcmp(&last_d, &e->d, sizeof last_d) || memcmp(&last_p, &e->p, sizeof last_p)) kh1_pipes_sm_bad++;
+                state_of(d, od, op);
+                if (memcmp(od, &e->d, sizeof *od) || memcmp(op, &e->p, sizeof *op)) kh1_pipes_sm_bad++;
                 return;
             }
-            last_d = e->d;
-            last_p = e->p;
+            *od = e->d;
+            *op = e->p;
             return;
         }
-        state_of(d, &last_d, &last_p);
+        state_of(d, od, op);
         memcpy(e->w, d, sizeof e->w);
         e->side = view_side16;
         e->scale = kh1_render_scale;
-        e->d = last_d;
-        e->p = last_p;
+        e->d = *od;
+        e->p = *op;
         e->used = 1;
         return;
     }
-    state_of(d, &last_d, &last_p);
+    state_of(d, od, op);
+}
+static void r_state(const u32 *a, const u32 *d, u32 nqw) {
+    const u32 *w;
+    (void)a;
+    if (nqw < STATE_QW) return;
+    gs_mark(-1);
+    d += (nqw - STATE_QW) * 4;
+    w = d + sizeof rec_r / 4;
+    memcpy(&rec_r, d, sizeof rec_r);
+    kh1_cmd_ustretch(rec, (s32)w[4]); /* 2026-11-11: a full-screen packet's u stretch (cmdbuf.c KH1Cmd.sk) */
+    kh1_cmd_state(rec, &last_d, &last_p); /* 2026-11-14 (cmdbuf.c keymemo): the state every draw up to the next op is in */
+    gs_mark(1);
+    state_derive(d, &last_d, &last_p);
+    gs_mark(0);
+}
+
+/* 2026-11-16 (gsconv; config.txt gsconv=, host KH1_HOST_GSCONV; road-to-30.md step 8, docs/gs-conv-worker.md).  The
+ * GS path's ops carried the GS's vertices, and the GPU thread turned each primitive into GPU vertices (primasm, vertex.h's
+ * form and lift, the batcher's signature) before the recorder joined it; a state op's draw state and pass were derived
+ * there too.  None of that reads the recorder: it is a function of the op's words, the view's margin and the scale, so
+ * the GS worker (which has the room: ~1,000 ms a 2 s window waiting for the GPU thread) does it as it puts the op, and
+ * the GPU thread is left the recorder's work.  The ops' forms:
+ *   r_state_c  the state op's STATE_QW qwords, then the worker's KH1DrawState and KH1RenderPass (GC_DP_QW qwords)
+ *   r_prim_c   arguments PRIM and n as r_prim's; a primitive a chunk: a qword (its signature, the vertex count the
+ *              assembler gave), then nper GPU vertices (6 for a sprite, else n)
+ *   r_strip_c  arguments PRIM and n as r_strip's; a strip a chunk: a qword (its triangle count t), the t signatures
+ *              (t / 4 qwords, rounded up), then the t triangles' 3 GPU vertices each (IIP 0's colour and the lift
+ *              applied, as r_strip gives them)
+ * The worker keeps the state its ops were converted with (gc_d / gc_p, as the GPU thread's last_d / last_p after
+ * the same state op), and the GPU thread's r_state_c keeps rec_r, last_d and last_p as r_state does, so the native ops
+ * and the GS ops still sent the old way (a primitive with no room in an op, gsconv 0) read the same state.  0: the
+ * ops as before.  Read when the recorder is made */
+int kh1_pipes_gsconv = 1;
+static KH1DrawState gc_d;
+static KH1RenderPass gc_p;
+u32 kh1_pipes_gc_prims, kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short;
+volatile u32 kh1_pipes_gc_us; /* the worker's conversions, 1 put in 8 timed, x8 */
+static u32 gc_seq;
+#define GC_DP_QW ((sizeof(KH1DrawState) + sizeof(KH1RenderPass) + 15) / 16)
+#define GC_STRIP_QW (1 + (KH1_GS_STRIP_MAX + 3) / 4 + (KH1_GS_STRIP_MAX - 2) * 3 * (sizeof(KH1GpuVert) / 16))
+static u32 gc_buf[GC_STRIP_QW * 4];
+static void r_state_c(const u32 *a, const u32 *d, u32 nqw) {
+    const u32 *w;
+    (void)a;
+    if (nqw < STATE_QW + GC_DP_QW) return;
+    gs_mark(-1);
+    d += (nqw - STATE_QW - GC_DP_QW) * 4;
+    w = d + sizeof rec_r / 4;
+    memcpy(&rec_r, d, sizeof rec_r);
+    kh1_cmd_ustretch(rec, (s32)w[4]);
+    kh1_cmd_state(rec, &last_d, &last_p);
+    memcpy(&last_d, d + STATE_QW * 4, sizeof last_d);
+    memcpy(&last_p, (const u8 *)(d + STATE_QW * 4) + sizeof last_d, sizeof last_p);
+    gs_mark(1);
 }
 
 /* 0.0.96 (cmdbuf.c primbulk): an op's primitives once the recorder only joins them (kh1_cmd_prims_ok), their GPU
@@ -674,12 +739,16 @@ static void r_prim_in(const u32 *a, const u32 *d, u32 nqw) {
     KH1BatchKey key;
     int prepared=kh1_pipes_primprep;
     u32 count=0;
+    gs_mark(-1);
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
     kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo);
+    gs_mark(2);
     if(prepared)kh1_batch_key(&last_d,&last_p,&key);
     steady = prim_first();
+    gs_mark(3);
     do {
         const KH1GsVert *v = (const KH1GsVert *)(d + q * 4);
+        u32 sig;
         /* session 126: the primitive's GPU vertices: a fresh list of its type (a strip's or fan's kick is one triangle
          * of the vertices the hook gives) through primasm.h and vertex.h */
         if(prepared)nv=kh1_primprep_vertices(prim,(const KH1PaVert *)v,n,out);
@@ -696,16 +765,21 @@ static void r_prim_in(const u32 *a, const u32 *d, u32 nqw) {
             KH1GpuVert *slot = bulk_slot(nper);
             kh1_vertex_of(&vc, out, nv, slot);
             if (vc.lift) kh1_vertex_lift(&vc, slot, nv);
+            gs_mark(2);
             continue;
         }
         bulk_flush();
         kh1_vertex_of(&vc, out, nv, gv);
         if (vc.lift) kh1_vertex_lift(&vc, gv, nv);
-        if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,gv,nper,prim_sig(prim,v,n),&key);
-        else kh1_cmd_prim(rec, &last_d, &last_p, gv, nper, prim_sig(prim, v, n));
+        sig = prim_sig(prim, v, n);
+        gs_mark(2);
+        if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,gv,nper,sig,&key);
+        else kh1_cmd_prim(rec, &last_d, &last_p, gv, nper, sig);
         if (!steady && step && q + step < nqw) steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
+        gs_mark(3);
     } while (step && (q += step) < nqw);
     bulk_flush();
+    gs_mark(3);
     kh1_pipes_prep_stats[KH1_PREP_OPS]++;
     kh1_pipes_prep_stats[KH1_PREP_PRIMS]+=count;
     if(prepared) {
@@ -734,16 +808,22 @@ static void r_strip_in(const u32 *a, const u32 *d, u32 nqw) {
     KH1BatchKey key;
     int prepared=kh1_pipes_primprep;
     u32 count=0;
+    gs_mark(-1);
     if(prepared)kh1_batch_key(&last_d,&last_p,&key);
+    gs_mark(5);
     kh1_vertex_ctx(&vc, &last_p, rec_r.zbuf_lo, prim, rec_r.tex0_lo, rec_r.tex0_hi);
     kh1_vertex_lift_ctx(&vc, rec_r.zbuf_hi, rec_r.test_lo); /* 2026-11-12: vertex.h "kh1_vertex_lift" */
+    gs_mark(4);
     steady = prim_first();
+    gs_mark(5);
     do {
         const u32 *m = d + q * 4;
         const KH1GsVert *v = (const KH1GsVert *)(m + KH1_GS_STRIP_MASK);
         kh1_vertex_of(&vc, (const KH1PaVert *)v, n, gv);
+        gs_mark(4);
         for (j = 2; j < n; j++) {
             KH1GpuVert *o;
+            u32 sig;
             if (!(m[j >> 5] >> (j & 31) & 1)) continue;
             o = steady ? bulk_slot(3) : tri;
             o[0] = gv[j - 2];
@@ -756,12 +836,17 @@ static void r_strip_in(const u32 *a, const u32 *d, u32 nqw) {
             count++;
             if (vc.lift) kh1_vertex_lift(&vc, o, 3); /* (each triangle its own plane: the strip's vertices are copies) */
             if (steady) continue;
-            if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,tri,3,prim_sig(prim,v+j-2,3),&key);
-            else kh1_cmd_prim(rec, &last_d, &last_p, tri, 3, prim_sig(prim, v + j - 2, 3));
+            sig = prim_sig(prim, v + j - 2, 3);
+            gs_mark(4);
+            if(prepared)kh1_cmd_prim_key(rec,&last_d,&last_p,tri,3,sig,&key);
+            else kh1_cmd_prim(rec, &last_d, &last_p, tri, 3, sig);
             steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
+            gs_mark(5);
         }
+        gs_mark(4);
     } while ((q += step) < nqw);
     bulk_flush();
+    gs_mark(5);
     kh1_pipes_prep_stats[KH1_PREP_OPS]++;
     kh1_pipes_prep_stats[KH1_PREP_STRIP_TRIS]+=count;
     if(prepared && count>1 && last_d.n)kh1_pipes_prep_stats[KH1_PREP_KEYS_SAVED]+=count-1;
@@ -770,6 +855,169 @@ static void r_strip(const u32 *a,const u32 *d,u32 nqw) {
     Kh1ProfileFlow flow=kh1_profile_flow_begin(1);
     r_strip_in(a,d,nqw);
     kh1_profile_flow_end(1,flow);
+}
+
+/* gsconv's primitive op on the GPU thread: r_prim_in with the vertices the worker made */
+static void r_prim_c(const u32 *a, const u32 *d, u32 nqw) {
+    u32 prim = a[0], n = a[1], t = prim & 7, nper = t == 6 ? 6 : n, step = 1 + nper * (u32)(sizeof(KH1GpuVert) / 16), q = 0;
+    int steady;
+    KH1BatchKey key;
+    int prepared = kh1_pipes_primprep;
+    u32 count = 0;
+    Kh1ProfileFlow flow = kh1_profile_flow_begin(0);
+    gs_mark(-1);
+    if (prepared) kh1_batch_key(&last_d, &last_p, &key);
+    steady = prim_first();
+    gs_mark(3);
+    do {
+        const u32 *h = d + q * 4;
+        const KH1GpuVert *gv = (const KH1GpuVert *)(h + 4);
+        count++;
+        if (steady && h[1] == nper) {
+            memcpy(bulk_slot(nper), gv, nper * sizeof *gv);
+            gs_mark(2);
+            continue;
+        }
+        bulk_flush();
+        if (prepared) kh1_cmd_prim_key(rec, &last_d, &last_p, gv, nper, h[0], &key);
+        else kh1_cmd_prim(rec, &last_d, &last_p, gv, nper, h[0]);
+        if (!steady && q + step < nqw) steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
+        gs_mark(3);
+    } while ((q += step) < nqw);
+    bulk_flush();
+    gs_mark(3);
+    kh1_pipes_prep_stats[KH1_PREP_OPS]++;
+    kh1_pipes_prep_stats[KH1_PREP_PRIMS] += count;
+    if (prepared) {
+        if (kh1_primprep_list(prim, n)) kh1_pipes_prep_stats[KH1_PREP_LISTS] += count;
+        if (count > 1) {
+            kh1_pipes_prep_stats[KH1_PREP_CTX_SAVED] += count - 1;
+            if (last_d.n) kh1_pipes_prep_stats[KH1_PREP_KEYS_SAVED] += count - 1;
+        }
+    }
+    kh1_profile_flow_end(0, flow);
+}
+
+/* gsconv's strip op on the GPU thread: r_strip_in with the triangles the worker made */
+static void r_strip_c(const u32 *a, const u32 *d, u32 nqw) {
+    u32 q = 0, k, count = 0;
+    int steady;
+    KH1BatchKey key;
+    int prepared = kh1_pipes_primprep;
+    Kh1ProfileFlow flow = kh1_profile_flow_begin(1);
+    (void)a;
+    gs_mark(-1);
+    if (prepared) kh1_batch_key(&last_d, &last_p, &key);
+    steady = prim_first();
+    gs_mark(5);
+    do {
+        const u32 *h = d + q * 4, nt = h[0], sq = (nt + 3) / 4;
+        const KH1GpuVert *tv = (const KH1GpuVert *)(h + 4 + sq * 4);
+        for (k = 0; k < nt; k++, tv += 3) {
+            count++;
+            if (steady) {
+                memcpy(bulk_slot(3), tv, 3 * sizeof *tv);
+                continue;
+            }
+            gs_mark(4);
+            if (prepared) kh1_cmd_prim_key(rec, &last_d, &last_p, tv, 3, h[4 + k], &key);
+            else kh1_cmd_prim(rec, &last_d, &last_p, tv, 3, h[4 + k]);
+            steady = kh1_cmd_prims_ok(rec, &last_d, &last_p);
+            gs_mark(5);
+        }
+        gs_mark(4);
+        q += 1 + sq + nt * 3 * (u32)(sizeof(KH1GpuVert) / 16);
+    } while (q < nqw);
+    bulk_flush();
+    gs_mark(5);
+    kh1_pipes_prep_stats[KH1_PREP_OPS]++;
+    kh1_pipes_prep_stats[KH1_PREP_STRIP_TRIS] += count;
+    if (prepared && count > 1 && last_d.n) kh1_pipes_prep_stats[KH1_PREP_KEYS_SAVED] += count - 1;
+    kh1_profile_flow_end(1, flow);
+}
+
+/* the worker's side of gsconv: a state op's state (gc_d / gc_p), a primitive's and a strip's chunks */
+static void gc_state(const u32 *w) {
+    u32 b[(STATE_QW + GC_DP_QW) * 4];
+    memset(b, 0, sizeof b);
+    memcpy(b, w, STATE_QW * 16);
+    state_derive(w, &gc_d, &gc_p);
+    memcpy(b + STATE_QW * 4, &gc_d, sizeof gc_d);
+    memcpy((u8 *)(b + STATE_QW * 4) + sizeof gc_d, &gc_p, sizeof gc_p);
+    kh1_recq_put(r_state_c, 0, 0, b, STATE_QW + GC_DP_QW);
+}
+static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
+    u32 t = prim & 7, nper = t == 6 ? 6 : n, nv, i, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7);
+    KH1PaVert out[6];
+    KH1VertCtx vc;
+    KH1GpuVert *gv = (KH1GpuVert *)(gc_buf + 4);
+    if (!n || nper > 6) return 0;
+    if (timed) t0 = kh1_vu1_clock();
+    kh1_vertex_ctx(&vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
+    kh1_vertex_lift_ctx(&vc, last_r.zbuf_hi, last_r.test_lo);
+    if (kh1_pipes_primprep) nv = kh1_primprep_vertices(prim, (const KH1PaVert *)v, n, out);
+    else {
+        KH1PrimAsm pa;
+        nv = 0;
+        memset(&pa, 0, sizeof pa);
+        kh1_pa_prim(&pa, (prim & ~7u) | (t == 2 ? 1 : t == 4 || t == 5 ? 3 : t));
+        for (i = 0; i < n; i++) nv = kh1_pa_vertex(&pa, (const KH1PaVert *)&v[i], 1, out);
+    }
+    if (nv > nper) nv = nper;
+    if (nv < nper) { /* (r_prim recorded the slots past nv as the stack left them; here they are zeros) */
+        memset(gv + nv, 0, (nper - nv) * sizeof *gv);
+        kh1_pipes_gc_short++;
+    }
+    kh1_vertex_of(&vc, out, nv, gv);
+    if (vc.lift) kh1_vertex_lift(&vc, gv, nv);
+    gc_buf[0] = prim_sig(prim, v, n);
+    gc_buf[1] = nv;
+    gc_buf[2] = gc_buf[3] = 0;
+    kh1_pipes_gc_prims++;
+    if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    a[0] = prim;
+    a[1] = n;
+    kh1_recq_put(r_prim_c, a, 2, gc_buf, 1 + nper * (u32)(sizeof(KH1GpuVert) / 16));
+    return 1;
+}
+static int gc_strip(u32 prim, const u32 *d, u32 n) {
+    const u32 *m = d;
+    const KH1GsVert *v = (const KH1GsVert *)(d + KH1_GS_STRIP_MASK);
+    u32 j, nt = 0, sq, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7);
+    KH1GpuVert gv[KH1_GS_STRIP_MAX], *o;
+    KH1VertCtx vc;
+    if (n > KH1_GS_STRIP_MAX) return 0;
+    if (timed) t0 = kh1_vu1_clock();
+    for (j = 2; j < n; j++) nt += m[j >> 5] >> (j & 31) & 1;
+    sq = (nt + 3) / 4;
+    kh1_vertex_ctx(&vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
+    kh1_vertex_lift_ctx(&vc, last_r.zbuf_hi, last_r.test_lo);
+    kh1_vertex_of(&vc, (const KH1PaVert *)v, n, gv);
+    o = (KH1GpuVert *)(gc_buf + 4 + sq * 4);
+    gc_buf[0] = nt;
+    gc_buf[1] = gc_buf[2] = gc_buf[3] = 0;
+    for (j = 2, nt = 0; j < n; j++) {
+        if (!(m[j >> 5] >> (j & 31) & 1)) continue;
+        o[0] = gv[j - 2];
+        o[1] = gv[j - 1];
+        o[2] = gv[j];
+        if (!(prim >> 3 & 1)) { /* IIP 0: the colour of the vertex that drew (primasm.c) */
+            memcpy(o[0].rgba, gv[j].rgba, sizeof o[0].rgba);
+            memcpy(o[1].rgba, gv[j].rgba, sizeof o[1].rgba);
+        }
+        if (vc.lift) kh1_vertex_lift(&vc, o, 3);
+        gc_buf[4 + nt] = prim_sig(prim, v + j - 2, 3);
+        o += 3;
+        nt++;
+    }
+    for (j = nt; j < sq * 4; j++) gc_buf[4 + j] = 0;
+    kh1_pipes_gc_strips++;
+    kh1_pipes_gc_tris += nt;
+    if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    a[0] = prim;
+    a[1] = n;
+    kh1_recq_put(r_strip_c, a, 2, gc_buf, 1 + sq + nt * 3 * (u32)(sizeof(KH1GpuVert) / 16));
+    return 1;
 }
 
 /* 2026-11-14 (objtex, docs/native-plan.md "Object textures from the model's file"; gsmem.h kh1_gsmem_ot, dmawalk.c
@@ -973,7 +1221,8 @@ static void prim_state(u32 prim) {
         last_ustr = kh1_gs_ustretch_of();
         w[sizeof r / 4 + 4] = (u32)last_ustr; /* (2026-11-11, wide screen: 0 without a full-screen u stretch) */
         nat_flush(); /* a joined native op first (2026-10-31) */
-        kh1_recq_put(r_state, 0, 0, w, STATE_QW);
+        if (gc_on) gc_state(w); /* 2026-11-16 (gsconv): with the worker's draw state and pass */
+        else kh1_recq_put(r_state, 0, 0, w, STATE_QW);
         last_r = r;
         last_scissor[0] = c->scissor.lo;
         last_scissor[1] = c->scissor.hi;
@@ -1018,9 +1267,10 @@ void kh1_pipes_prim(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     u32 a[2];
     (void)state;
     prim_state(prim);
+    nat_flush(); /* a joined native op first (2026-10-31) */
+    if (gc_on && gc_prim(prim, v, n)) return; /* 2026-11-16 (gsconv): the GPU vertices made here */
     a[0] = prim;
     a[1] = n;
-    nat_flush(); /* a joined native op first (2026-10-31) */
     kh1_recq_put(r_prim, a, 2, (const u32 *)v, n * (u32)(sizeof *v / 16));
 }
 
@@ -1029,9 +1279,10 @@ void kh1_pipes_strip(u32 prim, const u32 *d, u32 n, u32 nq) {
     u32 a[2];
     (void)nq;
     prim_state(prim);
+    nat_flush(); /* a joined native op first (2026-10-31) */
+    if (gc_on && gc_strip(prim, d, n)) return; /* 2026-11-16 (gsconv): the triangles' GPU vertices made here */
     a[0] = prim;
     a[1] = n;
-    nat_flush(); /* a joined native op first (2026-10-31) */
     kh1_recq_put(r_strip, a, 2, d, KH1_GS_STRIP_MASK / 4 + n * (u32)(sizeof(KH1GsVert) / 16));
 }
 

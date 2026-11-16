@@ -371,6 +371,17 @@ static void host_clock_report(void) {
             printf("kh1-host: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one before, %u its "
                    "uniform slot too, %u widened copies\n", kh1_cmd_cmdptr, kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept,
                    kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
+            { /* 2026-11-16 (pipes.c kh1_pipes_gs_us, gsconv; road-to-30.md step 8) */
+                extern volatile u32 kh1_pipes_gs_us[6], kh1_pipes_gc_us;
+                extern u32 kh1_pipes_gc_prims, kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short;
+                extern int kh1_pipes_gsconv;
+                printf("kh1-host: recording's GS ops: state %u ms derived + %u the rest; primitives %u ms vertices + %u the "
+                       "recorder; strips %u ms vertices + %u the recorder; gsconv=%d: the worker made %u ms of them (%u "
+                       "primitives, %u strips, %u triangles, %u short)\n", kh1_pipes_gs_us[0] / 1000, kh1_pipes_gs_us[1] / 1000,
+                       kh1_pipes_gs_us[2] / 1000, kh1_pipes_gs_us[3] / 1000, kh1_pipes_gs_us[4] / 1000,
+                       kh1_pipes_gs_us[5] / 1000, kh1_pipes_gsconv, kh1_pipes_gc_us / 1000, kh1_pipes_gc_prims,
+                       kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short);
+            }
             printf("kh1-host: xjoin=%d: %u GS path primitives went on in the open draw across transfers, %u asked and not\n",
                    kh1_cmd_xjoin, kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no);
             printf("kh1-host: renderer B's VIF1 sends (VIF1 %u ms, %u sends): header %u (%u ms, %u in VU1), program %u (%u ms, "
@@ -1533,6 +1544,10 @@ int main(int argc, char **argv) {
             extern int kh1_pipes_statememo, kh1_pipes_primfirst, kh1_cmd_keymemo, kh1_nat_foldfast, kh1_cmd_fillstat;
             if (getenv("KH1_HOST_STATEMEMO")) kh1_pipes_statememo = atoi(getenv("KH1_HOST_STATEMEMO"));
             if (getenv("KH1_HOST_PRIMFIRST")) kh1_pipes_primfirst = atoi(getenv("KH1_HOST_PRIMFIRST"));
+            {
+                extern int kh1_pipes_gsconv; /* 2026-11-16 (pipes.c gsconv) */
+                if (getenv("KH1_HOST_GSCONV")) kh1_pipes_gsconv = atoi(getenv("KH1_HOST_GSCONV"));
+            }
             if (getenv("KH1_HOST_KEYMEMO")) kh1_cmd_keymemo = atoi(getenv("KH1_HOST_KEYMEMO"));
             if (getenv("KH1_HOST_CMDPTR")) kh1_cmd_cmdptr = atoi(getenv("KH1_HOST_CMDPTR")); /* 2026-11-16 (cmdbuf.c st_take) */
             if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
