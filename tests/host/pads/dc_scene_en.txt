@@ -1,0 +1,22 @@
+# The Disney Castle scenes for the scene-timing check (docs/game-time.md "Event scenes"), English-patched disc:
+#   KH1_HOST_PAD=tests/host/pads/dc_scene_en.txt KH1_HOST_GOTO=2,0,2 KH1_HOST_SCENELOG=1 KH1_HOST_FRAMES=12000
+#   (the Vita: pad=dc_scene_en.txt goto=2,0,2 scenelog=1 gametime=2 frames=12000)
+# dive_en.txt's start: START at the title, CIRCLE through New Game; the goto then leaves the Dive for world 2 room 0
+# at the first frames Sora stands (3,371 in a run in time), whose script plays Donald's walk to the throne room and
+# changes to room 3 (the library) by itself.  Nothing is pressed after 3,202, so the scenes run with no input.
+1300 START
+1302 -
+2000 CIRCLE
+2002 -
+2200 CIRCLE
+2202 -
+2400 CIRCLE
+2402 -
+2600 CIRCLE
+2602 -
+2800 CIRCLE
+2802 -
+3000 CIRCLE
+3002 -
+3200 CIRCLE
+3202 -

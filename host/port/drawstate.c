@@ -70,6 +70,8 @@ void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out) {
     if (tme) {
         kh1_sampler_of(r->clamp_lo, r->clamp_hi, r->tex1_lo, r->tex1_hi, tw > 10 ? 10 : tw, th > 10 ? 10 : th,
                        &out->sampler);
+        /* 2026-11-15 (sampler.h kh1_sampler_remap): an indexed texture's region axes through a mapped copy */
+        if ((r->tex0_lo >> 20 & 63) == 0x13 || (r->tex0_lo >> 20 & 63) == 0x14) kh1_sampler_remap_of(&out->sampler);
         out->tex0_lo = r->tex0_lo;
         out->tex0_hi = r->tex0_hi & 0x1F; /* TH's top bits, TCC, TFX: the CLUT is the palette cache's */
     }

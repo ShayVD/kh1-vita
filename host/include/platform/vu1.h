@@ -223,6 +223,8 @@ extern u32 kh1_vu1_nd23_farb[2], kh1_vu1_nd23_topv[2];
  * batches drawn, their vertices behind the eye, and the batches with one still handed back */
 extern int kh1_vu1_nd23_eye;
 extern int kh1_vu1_nd23_lift;      /* 2026-11-14 (natp23lift) */
+extern int kh1_vu1_nd23_xy;        /* 2026-11-15 (natp23xy): natp23eye's fans clipped at x and y too */
+extern u32 kh1_vu1_nd23_xycut[2];
 extern u32 kh1_vu1_nd23_lifted[2];
 extern u32 kh1_vu1_nd23_eyeb[2], kh1_vu1_nd23_eyev[2], kh1_vu1_nd23_eyeback[2];
 /* 2026-11-10: P0 / P4 batches against the VU's near plane (config natp0near=, host KH1_HOST_NATP0NEAR; vu1_draw.h): the
