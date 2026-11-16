@@ -69,12 +69,29 @@ thread's queues before it.
   rounding's halfway points, and 400 random shapes. 496 stores, 31.8 million pixels, **0 bytes differ** (scalar, x86
   SSE; NEON, macOS arm64 and qemu-arm Cortex-A9). With the exact fallback turned off the test reports 3 stores that
   differ, so it does reach the halfway cases.
-- Vita3K: see "Vita3K runs" below.
+- Vita3K (below): `gsstorechk=1`, 6 stores, 0 differ; the 512 x 384 store's read 113 -> 45 ms, its whole 151 -> 80 ms.
 - The Vita: owed (below).
 
 ## Vita3K runs
 
-RESULTS_V3K
+0.8.150 in Vita3K, `frames=4500 renderer=native fps=1`, a pad script that loads the card's slot 07 (Traverse Town's
+accessory shop: the room change's 512 x 384 store) and opens the field menu at frame 3,600 (the menu's 256 x 192 store
+and menubg's two 16 x 1 stores). Each store's whole / GPU finish / read, in ms:
+
+| store | `gsstore=0` (the old loop) | `gsstore=1` (default) | `gsstore=1 gsstorechk=1` |
+| --- | --- | --- | --- |
+| 512 x 384, room change | 150.9 / 31.0 / 113.4 | 79.8 / 31.7 / 45.3 | read 49.8, **0 differ** |
+| 256 x 192, menu | 49.8 / 1.5 / 32.8 | 25.7 / 1.5 / 11.4 | read 10.0, **0 differ** |
+| 16 x 1, menu colours (first) | 49.2 / 30.4 / 0.6 | 51.1 / 29.2 / 2.5 | 0 differ |
+| 16 x 1, the others | 0.2-5.7 | 0.2-1.2 | 0 differ |
+
+All six stores of the check run gave the old loop's bytes on the game's own pixels. Vita3K does not model CDRAM's
+uncached reads (its old-loop read is 113 ms where the 0.8.0 console's whole was 316-361 ms) and runs NEON through its
+JIT, so the console's split will differ: the old loop's cost there is mostly the uncached loads, which the change
+cuts from ~500,000 single loads to ~24,000 64-byte row loads. The GPU finish (~31 ms at the room change, the frame
+before still drawing) is unchanged; a store that answers without it would need the store to be lazy (the bytes
+filled when first read), which the menu colours' CPU read makes unsafe. That is left for after the console's
+numbers.
 
 ## The hardware run owed
 
