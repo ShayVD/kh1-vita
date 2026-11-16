@@ -113,6 +113,25 @@ fi
 # test builds with gcc -m32, or the plain gcc when that fails)
 python3 -I "$ROOT/tests/host/ps2mc_test.py" > "$W/ps2mc.log" || { cat "$W/ps2mc.log"; exit 1; }
 tail -n 1 "$W/ps2mc.log"
+# 2026-11-16 (triage ticket 2): an undefined return value in the game's C (tools/vita/returncheck.py, which
+# tools/vita/build.py runs on every game file it compiles). The allow-list's rows name real functions; gcc's two
+# diagnostics are read (a canned output, any host compiler) and an unlisted hit fails, a listed one passes.
+python3 -I "$ROOT/tools/vita/returncheck.py" --lint
+cat > "$W/ret.err" <<'EOF'
+src/game/x.c: In function 'func_00000001':
+src/game/x.c:4:9: warning: 'return' with no value, in function returning non-void [-Wreturn-mismatch]
+src/game/x.c: In function 'func_00000002':
+src/game/x.c:9:1: warning: control reaches end of non-void function [-Wreturn-type]
+EOF
+printf '# none\n' > "$W/ret_none.tsv"
+if python3 -I "$ROOT/tools/vita/returncheck.py" --stderr "$W/ret.err" --allow "$W/ret_none.tsv" > "$W/ret.log" ||
+   ! grep -q 'x.c:4: func_00000001: a bare' "$W/ret.log" || ! grep -q 'x.c:9: func_00000002: falls off' "$W/ret.log"; then
+  echo "selftest: returncheck missed an undefined return value" >&2; cat "$W/ret.log" >&2; exit 1
+fi
+printf 'src/game/x.c\tfunc_00000001\tno-value\twhy\nsrc/game/x.c\tfunc_00000002\tfalls-off\twhy\n' > "$W/ret_all.tsv"
+python3 -I "$ROOT/tools/vita/returncheck.py" --stderr "$W/ret.err" --allow "$W/ret_all.tsv" > "$W/ret.log" ||
+  { echo "selftest: returncheck failed listed hits" >&2; cat "$W/ret.log" >&2; exit 1; }
+tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
