@@ -331,6 +331,8 @@ extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_na
  * list is looked up or made (the ops draw as with natjc off; kh1_cmd_natjc_waits counts them).  Resets done */
 extern int kh1_cmd_natjcworld;
 extern u32 kh1_cmd_natjc_resets, kh1_cmd_natjc_waits;
+/* natjc's frame count, the world it last saw (-1 none), the room-change count it read and whether a reset waits */
+void kh1_cmd_jcworld_state(u32 *frame, s32 *world, u32 *seen, int *pending);
 /* 0.0.63 (cmdbuf.c natjcb; config natjcb=, host KH1_HOST_NATJCB): renderer B's joined draws kept the same way: a draw
  * of cached runs that are a kept list's runs draws from the list with no index written; 2 checks each list used against
  * the runs' indices.  Draws from kept lists (their runs), lists kept, follows that diverged or stopped short, check

@@ -1194,8 +1194,22 @@ static void natjc_line(void) {
     static u32 o0, h0, m0, s0, n0, w0, bh0, bm0;
     if (every < 0) every = getenv("KH1_HOST_NATJCLINE") ? atoi(getenv("KH1_HOST_NATJCLINE")) : 0;
     static unsigned long last;
-    if (every <= 0 || frames % (unsigned long)every || frames == last) return;
+    u32 jf, seen;
+    s32 jw;
+    int pend;
+    if (every <= 0 || frames - last < (unsigned long)every) return;
     last = frames;
+    kh1_cmd_jcworld_state(&jf, &jw, &seen, &pend);
+    printf("kh1-host: natjcwin at frame %lu: natjc frame %u, world %d, %u room changes read%s\n", frames, jf, jw, seen,
+           pend ? ", a reset waiting" : "");
+    if (kh1_cmd_jcdiag) {
+        Kh1JcDiag d;
+        kh1_cmd_jcdiag_read(&d);
+        printf("kh1-host: natjcwin at frame %lu: jcdiag failed %u / %u / %u, blocked by kind 0/1/2 (map ops) %u / %u / %u, "
+               "last failure: oldest entry %u frames old, kind %u; resident %u / %u / %u bytes\n", frames, d.failed[0],
+               d.failed[1], d.failed[2], d.blocked_kind[0][0], d.blocked_kind[0][1], d.blocked_kind[0][2], d.last_age,
+               d.last_kind, d.gpu_bytes[0], d.gpu_bytes[1], d.gpu_bytes[2]);
+    }
     printf("kh1-host: natjcwin at frame %lu: %u map ops, %u from kept lists, %u lists made, %u dropped, %u no room; "
            "%u KiB in use, %u entries; natjcworld=%d: %u resets, %u waited; natjcb %u from kept lists, %u kept; "
            "check mode %u / %u differing\n", frames, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
@@ -1785,6 +1799,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_DRAWSTAT")) kh1_cmd_drawstat = atoi(getenv("KH1_HOST_DRAWSTAT")); /* 2026-11-12: drawstat.c */
         if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
         if (getenv("KH1_HOST_NATJCWORLD")) kh1_cmd_natjcworld = atoi(getenv("KH1_HOST_NATJCWORLD")); /* 2026-11-16 */
+        if (getenv("KH1_HOST_JCDIAG")) kh1_cmd_jcdiag = atoi(getenv("KH1_HOST_JCDIAG")) != 0; /* (the Vita's jcdiag=) */
         if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
             /* (2026-11-16: KH1_HOST_NATJCMB=8 the Vita's size, natjcmb=) */
             kh1_natjc_bytes = (getenv("KH1_HOST_NATJCMB") ? (u32)atoi(getenv("KH1_HOST_NATJCMB")) : 4u) << 20;

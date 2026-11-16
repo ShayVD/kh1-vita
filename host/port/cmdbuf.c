@@ -1422,6 +1422,12 @@ static u32 jc_ring_at(JcRing *g, u32 len) {
     if (g->size - g->head >= len) return g->head;
     return g->tail >= len && g->size - g->head <= g->size - g->used - len ? 0 : ~0u;
 }
+void kh1_cmd_jcworld_state(u32 *frame, s32 *world, u32 *seen, int *pending) {
+    *frame = jc_frame;
+    *world = jcw_world;
+    *seen = jcw_seen;
+    *pending = jcw_pending;
+}
 static int jc_free_oldest(JcPool *pool) {
     JcEnt *e = &jce[pool->base + pool->head];
     jc_unmap(e);
