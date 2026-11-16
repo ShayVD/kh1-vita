@@ -67,7 +67,45 @@ from the frame copy, not from the kept words. `pendunder` is on by default again
 `upstamp=3` leaves the draws' forgetting out, so check 3 must report differences (the checks' own test).
 
 
-**Results so far (no Vita run yet: the batch is prepared, below).**
+**Measured on the Vita (2026-11-16, VPK 0.7.71, `build/hw/stamps-tt-*` in the main checkout; three runs through
+`tools/vita/hw_run.sh`, the owner's config plus `frames=7000 renderer=native fps=1 wide=1`, Traverse Town
+`tt_vita.txt`; one pair, not two: the hardware batch was trimmed to 25 minutes). The cut is exact on the hardware
+and a small gain: +0.5 pictures/s in the First District.**
+
+Means of the watchdog's 2 s windows lying wholly inside a stretch (`hwagg.py`, as PR #93's table); ms and blocks
+are of a 2 s window:
+
+| Traverse Town | save's room | First District (4,450-5,700) | pause menu | busier view (6,560-6,950) | 3,000-7,000 |
+| --- | --- | --- | --- | --- | --- |
+| pictures/s, defaults (`upstamp=1`) | 29.6 | **26.4** | 42.4 | **19.0** | **27.1** |
+| pictures/s, `upstamp=0` | 29.4 | 25.9 | 42.6 | 18.8 | 26.6 |
+| GPU thread ms, on / off | 1,498 / 1,546 | 1,508 / 1,525 | 1,157 / 1,165 | 1,694 / 1,714 | 1,410 / 1,440 |
+| submit ms, on / off | 860 / 956 | 1,108 / 1,151 | 381 / 386 | 978 / 1,006 | 876 / 927 |
+| flushes of pending blocks, ms in all, on / off | | **213 / 294** | 0 / 0 | **199 / 261** | |
+| CPU's target-upload ms (the writes), on / off | 140 / 225 | 157 / 265 | 0 / 0 | 162 / 237 | 123 / 200 |
+| blocks written (capture + off-screen), on | 3,919 + 3,967 | 9,153 + 3,963 | 0 | 7,448 + 7,378 | 5,880 + 3,723 |
+| blocks written, off | 45,312 + 7,192 | 53,432 + 7,597 | 0 | 38,807 + 13,426 | 39,373 + 6,783 |
+| blocks left out by their id, on | | 49,008 | 0 | 36,980 | |
+
+- **On is 0.5 pictures/s faster in the First District and over frames 3,000-7,000, 0.2 in the busier view and the
+  save's room; the pause menu is the same within noise (it flushes nothing).** One pair only: PR #93's pairs on
+  this route repeated to 0.1, so 0.5 is a real difference and 0.2 is at the edge of one. PR #93's compare lost 0.7
+  on the same stretch; the stamp turns the same cut into a gain.
+- **The flushes fall by 81 ms a window in the First District (294 -> 213) and 62 ms in the busier view**, about
+  half of the 150-180 ms expected below: 78 % of the blocks are left out, but the 13,100 still written and the
+  three flushes a picture keep 213 ms (their waits for the GPU and the GPU's copy scenes are in that figure and
+  were not split from the writes). The GPU thread gets 17-48 ms of it back; the submit 28-96 ms.
+- **Check mode, `upstamp=2 pendunder=2`** (slow by design: 12.2 pictures/s): **1,671,559 blocks left out and
+  compared with their kept words, 0 differed; 0 written whose words were the kept ones; 2,245,740 blocks compared
+  at frame copies, 0 with the same id and other bytes; 796,806 kept blocks' pixels compared with the target, 0
+  differed; 874,752 blocks' held bits compared, 0 differed; 874,752 marked blocks read after their scene, 0 with a
+  marker pixel left.** On the Vita the target's memory is the GPU's surface, so these are the real pixel checks.
+  Every block left out carried a content hash.
+- Every run: `7000 frames: stop`; the owner's files restored after the batch (config.txt 147 bytes).
+- **Not run on the hardware:** Destiny Islands and the second pair (the trimmed batch). `FULL=1
+  build/tu/vita_batch.sh 0.7.71` is the whole of it.
+
+**Before the Vita runs (Vita3K and the host).**
 
 *Blocks left out, Vita3K 0.7.71, Traverse Town (`tt_vita.txt`, `goto=3,0,0`), a picture* (runs tt-on1 and tt-off5,
 whose pictures are identical; First District frames 4,450-5,700 / busier view 6,560-6,950):
@@ -164,7 +202,7 @@ hashed).
   the batch's to measure.
 
 
-**What is not covered.** Time on the Vita (the reason for the change): not measured. The source-key kind (2) and
+**What is not covered.** Destiny Islands on the Vita; a second Vita pair. The source-key kind (2) and
 the store-number kind (3) left no block out in these routes (every pended block had a hash by its frame copy; the
 ids are taken at every frame copy whether the switch is on or not: ~800-1,300 a picture in the First District,
 the blocks of the 25-40 pages a copy takes);
@@ -172,7 +210,7 @@ they are exercised by the unit test and by `idchk` (the frame copies took ~6,100
 store number in 3,000 host frames), not by a target. Fights with particle textures through the slot, the other
 worlds, the Dive's put path.
 
-**The Vita batch** (prepared: `build/tu/vita_batch.sh 0.7.71` in the worktree, logs to `build/hw/stamps-*` of the
+**The Vita batch as planned** (runs 1 (one pair) and 3 were made, above: `build/tu/vita_batch.sh 0.7.71` in the worktree, logs to `build/hw/stamps-*` of the
 main checkout; trimmed at the coordinating session's request to runs 1 (one pair) and 3, ~25 min; `FULL=1` runs
 all of it, ~75 min; `hw_run.sh --restore` and the 147-byte config check at its end):
 1. Traverse Town, `tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`: defaults against `upstamp=0`, twice,
