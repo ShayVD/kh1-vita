@@ -37,7 +37,7 @@ typedef struct {
     u32 v0, nv;          /* its vertices in the output's vertex array */
     u32 t0[2], nt[2];    /* its triangles (3 indices each, relative to v0) by kind, in the output's index array */
     u32 w0, w1;          /* (C4) its own words in the stream: from after the previous MSCNT or DIRECT to after its MSCNT */
-    u32 clwl;            /* (C4) STCYCL as its MSCNT finds it: cl | wl << 8 */
+    u32 clwl;            /* (C4) STCYCL as its first word (w0) finds it: cl | wl << 8 */
 } KH1NatMapBatch;
 
 typedef struct {

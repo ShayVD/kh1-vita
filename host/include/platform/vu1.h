@@ -344,7 +344,7 @@ void kh1_vu1_grid_game(int kind, const u32 (*q)[4]);
  * (config natsetup): the map programs' MSCAL 0 set-up run as C (vu1_nat.h nat_map_setup), counted in kh1_vu1_natsetup_n */
 int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes);
 /* (natmap C3) a grid chain's tag 2 (its eight words, as kh1_natmap_setup checked them) through VIF1 without the walk */
-int kh1_vu1_map_tag2(const u32 *w);
+int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void));
 extern u32 kh1_vu1_natentry_n[3];
 extern int kh1_vu1_natsetup;
 extern u32 kh1_vu1_natsetup_n[3];

@@ -167,8 +167,8 @@ static int nm_mscnt(int mesh_b, KH1NatMapCell *o) {
 
 int kh1_natmap_cell(const u32 *data, u32 qwc, int mesh_b, KH1NatMapCell *o) {
     const u8 *p = (const u8 *)data, *end = p + qwc * 16, *bs = p; /* (bs: where the next batch's own words start, C4) */
-    u32 cl = 1, wl = 1;
-    int r;
+    u32 cl = 1, wl = 1, bclwl = 1 | 1 << 8; /* (bclwl: the STCYCL in force at bs) */
+    int r, mid = 0; /* (mid: a DIRECT came after one of the batch's unpacks: its words are not all in bs..MSCNT) */
     o->nv = o->ni = o->nb = o->directs = o->tex0s = o->sphere = 0;
     nm_dq = 0;
     nm_dn = 0;
@@ -185,16 +185,22 @@ int kh1_natmap_cell(const u32 *data, u32 qwc, int mesh_b, KH1NatMapCell *o) {
             wl = imm >> 8 & 0xFF;
         } else if (cmd == 0x17) {
             if ((r = nm_mscnt(mesh_b, o)) != KH1_NATMAP_OK) return r;
-            o->batch[o->nb - 1].w0 = (u32)(bs - (const u8 *)data) / 4;
+            o->batch[o->nb - 1].w0 = (u32)((mid ? p : bs) - (const u8 *)data) / 4; /* (w0 == w1: not walked on its own) */
             o->batch[o->nb - 1].w1 = (u32)(p - (const u8 *)data) / 4;
-            o->batch[o->nb - 1].clwl = cl | wl << 8;
+            /* 2026-11-16: the cycle its first word finds, not the one its MSCNT does: a batch of the shape UNPACK,
+             * STCYCL, UNPACK, MSCNT has its first unpack under the cycle it inherits */
+            o->batch[o->nb - 1].clwl = bclwl;
             bs = p;
+            bclwl = cl | wl << 8;
+            mid = 0;
         } else if (cmd == 0x50) {
             u32 n = imm ? imm : 0x10000; /* (its data follows the code, as amesh_survey.py reads it) */
             if (p + n * 16 > end) return KH1_NATMAP_END;
             if ((r = nm_direct(p, p + n * 16, o)) != KH1_NATMAP_OK) return r;
             p += n * 16;
+            if (nm_nun) mid = 1; /* (2026-11-16: the unpacks before it would be left out of bs..MSCNT) */
             bs = p; /* (a batch's words do not hold its DIRECT: natmap sends the group's own) */
+            bclwl = cl | wl << 8;
         } else if (cmd >= 0x60) {
             if ((r = nm_unpack(p, end, cmd, imm, num ? num : 256, cl, wl, mesh_b, &p)) != KH1_NATMAP_OK) return r;
         } else
@@ -961,7 +967,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     kh1_vif1_code(0x01000000u | (u32)sh_tab[h].wl << 8 | sh_tab[h].cl); /* STCYCL as the cell's words leave it */
     *cl = sh_tab[h].cl;
     *wl = sh_tab[h].wl;
-    *nb = sh_tab[h].nstub;
+    *nb = sh_tab[h].nstub - ncut; /* (2026-11-16: a cut batch's MSCNT is counted by the walk of its words) */
     *nd = ndir;
     st->n23[kind - 1]++;
     st->room_v = sh_room.nv;

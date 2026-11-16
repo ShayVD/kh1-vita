@@ -1289,6 +1289,7 @@ u32 kh1_cmd_jcplan_hits, kh1_cmd_jcplan_misses, kh1_cmd_jcplan_records;
  * op in 8 and scaled; the records it read */
 extern u32 (*kh1_vu1_clock)(void);
 u32 kh1_cmd_jclook_us[2], kh1_cmd_jclook_ops[2], kh1_cmd_jclook_recs[2];
+int kh1_cmd_jclook; /* 2026-11-16: opt-in (config jclook=1): the clock read and the watchdog's line */
 static u32 jclook_smp;
 #define JCP_SLOTS 256u
 typedef struct { u32 ent, gen; } JcPlanHint;
@@ -1489,7 +1490,7 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
     s32 x;
     JcEnt *e = 0;
     int plan_hit = 0;
-    u32 lk = skin ? 1 : 0, lt0 = kh1_vu1_clock && !(++jclook_smp & 7) ? kh1_vu1_clock() : 0;
+    u32 lk = skin ? 1 : 0, lt0 = kh1_cmd_jclook && kh1_vu1_clock && !(++jclook_smp & 7) ? kh1_vu1_clock() : 0;
     if (!kh1_cmd_natjc || !kh1_natjc_mem || !kh1_natjc_bytes || !kh1_cmd_natvbjoin || !kh1_cmd_natvbrel || !mem) return 0;
     if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
     for (s = 0; s < nsg; s++) {
@@ -1527,8 +1528,10 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
         h = e->hash;
         plan_hit = 1;
     }
-    kh1_cmd_jclook_ops[lk]++;
-    kh1_cmd_jclook_recs[lk] += n;
+    if (kh1_cmd_jclook) {
+        kh1_cmd_jclook_ops[lk]++;
+        kh1_cmd_jclook_recs[lk] += n;
+    }
     if (lt0) kh1_cmd_jclook_us[lk] += (kh1_vu1_clock() - lt0) * 8;
     if (e && jc_psum(e->pages) != e->psum) { /* an entry its records name was freed since: its memory may be another's */
         jc_unmap(e);

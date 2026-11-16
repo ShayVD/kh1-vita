@@ -1934,11 +1934,12 @@ int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes) {
 /* 2026-11-14 (natmap C3): a grid chain's tag 2 as VIF1 takes it without the walk's decode: its eight words (STCYCL 1,1;
  * UNPACK V4-32 1 +TOPS, the GIF tag; MSCNT, the program's entry as C with natsetup=1; NOP) through the same VIF1 calls
  * the walk makes, word for word.  0 when a code is still taking words */
-int kh1_vu1_map_tag2(const u32 *w) {
+int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void)) {
     if (need) return 0;
     kh1_vif1_code(w[0]);
     kh1_vif1_code(w[1]);
     kh1_vif1_data_n(w + 2, 4);
+    if (mark) mark(); /* (the MSCNT's PATH1 mark, where the walk puts it: after the unpack, before the program) */
     kh1_vif1_code(w[6]);
     kh1_vif1_code(w[7]);
     return 1;

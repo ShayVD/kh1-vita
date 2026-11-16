@@ -158,6 +158,34 @@ static void synthetic(void) {
     r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
     CHECK(r == KH1_NATMAP_OK && bat[0].mat.tex0_lo == 0x11112222 && bat[0].mat.tex0_hi == 0x3333 && cell.tex0s == 2,
           "synthetic: TEX0_2 %08x (%d)", bat[0].mat.tex0_lo, r);
+    /* (the DIRECT sits between the batch's unpacks and its MSCNT: its words are not one run, so C4 must not walk it) */
+    CHECK(bat[0].w0 == bat[0].w1, "synthetic: a batch with a DIRECT after its unpacks has no words of its own (%u..%u)",
+          bat[0].w0, bat[0].w1);
+    { /* C4: a second batch of the shape UNPACK, STCYCL, UNPACK, MSCNT: its STCYCL is the one in force at its first word
+       * (cl 3 wl 1, inherited), not the one its MSCNT finds (cl 4 wl 1) */
+        u32 sn0 = sn, w0 = sn;
+        vif(0x6C, 1, 0);
+        w32(n | 0x8000); w32(prim << 15 | 3u << 28); w32(0x412); w32(0);
+        vif(0x6C, n, 1); /* positions under the inherited cycle: 1, 4, 7 .. */
+        for (i = 0; i < n; i++) { w32(0x41000000 + i); w32(0x41100000 + i); w32(0x41200000 + i); w32(flags[i]); }
+        vif(0x6E, n, 2 | 1 << 14);
+        for (i = 0; i < n; i++) w32(0x80402010u + i);
+        vif(0x65, n, 3);
+        for (i = 0; i < n; i++) w32((u32)(u16)(s16)(-100 - (s32)i) << 16 | (u16)(s16)(200 + i));
+        vif(0x01, 0, 0x0104); /* STCYCL cl 4 wl 1 */
+        vif(0x6C, 1, 0);      /* (one more unpack after it: the GIF tag again) */
+        w32(n | 0x8000); w32(prim << 15 | 3u << 28); w32(0x412); w32(0);
+        vif(0x17, 0, 0);
+        r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
+        CHECK(r == KH1_NATMAP_OK && cell.nb == 2, "C4 cycle: result %d, %u batches", r, cell.nb);
+        CHECK(bat[1].w0 == w0 && bat[1].w1 == sn && sw[bat[1].w0] >> 24 == 0x6C && sw[bat[1].w1 - 1] >> 24 == 0x17,
+              "C4 cycle: the batch's words %u..%u (wanted %u..%u)", bat[1].w0, bat[1].w1, w0, sn);
+        CHECK(bat[1].clwl == (3 | 1 << 8), "C4 cycle: the batch's STCYCL %04x at its first word, wanted 0103", bat[1].clwl);
+        CHECK(cell.cl == 4 && cell.wl == 1, "C4 cycle: the cell leaves cl %u wl %u", cell.cl, cell.wl);
+        CHECK(vert[n].x == 0x41000000 && vert[n + 1].x == 0x41000001, "C4 cycle: the positions read under the inherited cycle");
+        sn = sn0;
+        r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
+    }
     /* errors */
     sw[0] = 0x31u << 24; /* an unexpected code first */
     CHECK(kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell) == KH1_NATMAP_CODE, "synthetic: an unknown code taken");

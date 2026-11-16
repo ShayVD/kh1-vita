@@ -2396,6 +2396,7 @@ static int rq_frame(void) {
         }
         pf_mark(3);
         if (snap_marked()) {
+            if (two) snap_c ^= 1; /* (2026-11-16: the copy the last frame op reads stays the current one) */
             printf("kh1-host: pipes: the frame's copy failed (no memory): the GPU frame on the GS worker from now\n");
             kh1_pipes_snap = 0;
             kh1_gsmem_lz_off(); /* 2026-11-07: the GPU frame reads GS memory itself now: every block's bytes there */
