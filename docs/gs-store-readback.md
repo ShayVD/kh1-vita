@@ -93,7 +93,30 @@ before still drawing) is unchanged; a store that answers without it would need t
 filled when first read), which the menu colours' CPU read makes unsafe. That is left for after the console's
 numbers.
 
-## The hardware run owed
+## The console run (2026-11-16)
+
+0.8.150 (eboot SHA-1 `ebbca10c`) on the Vita, `tools/vita/hw_run.sh` with `tests/host/pads/tt_vita.txt`,
+`frames=7000 renderer=native fps=1 goto=3,0,0 gsstorechk=1`. The goto's room changes gave four 512 x 384 stores; the
+route's START fell in the arrival event (skipped), so no menu store was taken.
+
+| store | whole | GPU finish | read (`gsstore=1`) | the old loop on the same pixels (gsstorechk) | differ |
+| --- | --- | --- | --- | --- | --- |
+| 512 x 384 (4 stores) | 436-465 ms | 7-20 ms | **114.5-115.3 ms** | 310.6-316.6 ms | **0** |
+| 16 x 1 (2 stores) | 0.05-4 ms | 0-2.8 ms | 0.01-0.02 ms | 0.01 ms | 0 |
+
+The wholes include the check's old loop. Without it a 512 x 384 store would take about 130 ms (GPU finish, read, the
+queues), against 316-361 ms on 0.8.0. That is 2.7 times faster, with identical bytes on the console's own pixels, but
+still about four frames. The ticket's goal of under one frame is **not met**.
+
+The 115 ms is now the row copy out of CDRAM, the averaging, or both; this run does not separate them. Next steps,
+measured first:
+
+1. Time the copy and the averaging apart (an opt-in log split).
+2. If the copy dominates (uncached CDRAM reads, even 16 bytes at a time), let the GPU or the DMA controller move the
+   rows into cached main memory (`sceDmacMemcpy`, or a GPU blit into a RAM-resident texture) and average from there.
+3. If the averaging dominates, split the rows between the GPU thread and the waiting game thread.
+
+## Further console runs
 
 VPK `build/VPK/KH-Vita-0.8.150.vpk`. In Traverse Town (`goto=3,0,0`), open the pause menu and walk through a door,
 once with the default and once with `gsstore=0`. Report the `GS store` lines (their GPU finish and read parts) and
