@@ -34,6 +34,9 @@ HW_ELF=
 # Default 0: a batch of runs leaves its build installed; end the batch with hw_run.sh --put-eboot instead.
 # The environment's HW_KEEP_APP wins over this line.
 HW_KEEP_APP=0
+# HW_NO_INSTALL=1: the owner installs every VPK; a run installs nothing and runs only when the installed eboot.bin
+# is the VPK's (or HW_EBOOT_SHA1's). For projects whose instructions forbid remote installs. The environment wins.
+HW_NO_INSTALL=0
 
 # Optional hooks (bash functions):
 #   hw_config_base OWNER_CFG  print the run's first config.txt lines (OWNER_CFG: a copy of the owner's
