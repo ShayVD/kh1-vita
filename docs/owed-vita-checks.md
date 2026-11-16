@@ -32,7 +32,7 @@ What the console has shown of the First District with these defaults is pr99-rev
 
 ## What is settled without the console
 
-**From the owner's 0.8.0 play run** (`build/hw/run-2026-11-16/kh1.log`: about 17 minutes of play from End of the
+**From the owner's 0.8.0 play run** (`build/hw/run-2026-11-16/kh1.log`: about 8.5 minutes of play (512 s of watchdog time, 29,367 frames) from End of the
 World to Traverse Town, all three defaults on):
 
 - Step 1: `sound: core 3 refused (0x80028025), the sound on core 1 (the default; ...)`. Over the log's 254 sound

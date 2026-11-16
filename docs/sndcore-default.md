@@ -70,7 +70,7 @@ asked for a fight and a Destiny Islands run before the default changed; those ar
 No A/B of the default against `sndcore=-1` has run on the console yet. **2026-11-16** (ticket 8 of the 0.8.0 run's
 triage; [owed-vita-checks.md](owed-vita-checks.md)):
 
-- **Done, from the owner's 0.8.0 play run** (`build/hw/run-2026-11-16/kh1.log`, about 17 minutes from End of the
+- **Done, from the owner's 0.8.0 play run** (`build/hw/run-2026-11-16/kh1.log`, about 8.5 minutes from End of the
   World to Traverse Town, no pad): the log reads `the sound on core 1 (the default; ...)`; 253 of its 254 sound lines
   report 0 short buffers and one reports 3, in the window of a room change into the First District (a load). So the
   default keeps the sound up in real play. It does not say what `sndcore=-1` would have done there. Vita3K, VPK
