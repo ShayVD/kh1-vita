@@ -161,6 +161,9 @@ extern u32 kh1_gsmem_sb_why[16];
 /* stage 4 finish (config pendsrc=): a CT32 block the frame copy only noted, read from its source (gsmem.c) */
 extern int kh1_gsmem_pendsrc;
 const u32 *kh1_gsmem_snap_src32(u32 b, u32 *stride_words);
+/* 2026-11-15 (vitagl.c pendid): the frame copy's block b's identity while its bytes wait in a source (the same key, the
+ * same words; else the copied block's content version, blk_ver); 0 when neither is known */
+u32 kh1_gsmem_snap_src_key(u32 b);
 /* stage 4 finish (gsimage.c ldtrust): imgtrust's tests for a caller on another thread.  The sample of [src, src +
  * bytes), whether a GS store into main memory wrote any of it since store number seq0 (kh1_gsmem_store_seq), and
  * whether no room change or disc read came in the 60 frames before `frame` (the caller's state in was / since) */

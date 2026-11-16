@@ -3478,6 +3478,23 @@ u32 kh1_gsmem_snap_pages; /* pages copied so far (the Vita watchdog's) */
 static const u8 *snp_src[16384];
 static u16 snp_st[16384];
 static u8 snp_psm[16384];
+/* 2026-11-15 (vitagl.c pendid): each note's identity, the source's address, row and format with its binding's sample
+ * and tag (a model loaded again at the same address is bound again with another sample): kh1_gsmem_snap_src_key */
+static u32 snp_key[16384];
+/* and (pendid's second step) each copied block's content version (blk_ver when its page was copied): the same version,
+ * the same bytes, since a take moves ver_now on and only a store that changes bytes takes a new one (STORED,
+ * st32_was); 0 not known.  kh1_gsmem_snap_src_key's answer for a block whose words are the copy's own */
+static u32 snap_bv[16384];
+/* (pendid's third step) each copied block's content hash (blk_h0 / blk_h1 while blk_hok) as a key, 0 not known: the
+ * slot's blocks pass several textures each frame, so their versions move though the frame ends on the same bytes; the
+ * hash says so */
+static u32 snap_bh[16384];
+static void snap_keep_ids(u32 p) {
+    u32 b;
+    memcpy(snap_bv + p * 32, blk_ver + p * 32, 32 * sizeof snap_bv[0]);
+    for (b = p * 32; b < p * 32 + 32; b++)
+        snap_bh[b] = blk_hok[b] ? fmix(blk_h0[b] ^ fmix(blk_h1[b] ^ 0x3C6EF372u)) | 1u : 0;
+}
 static u16 snp_pc[512];  /* notes in each page */
 static u32 snp_n;        /* notes in all */
 static u32 lz_mark[16384];
@@ -3640,9 +3657,12 @@ int kh1_gsmem_snap_take_into(int k) {
     }
     snap_takes++;
     kh1_gsmem_snp_takes++;
+    ver_now++; /* (pendid: a store after this take leaves a newer version than the copy's, snap_bv) */
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) {
             memcpy(snap_vmb[k] + p * 8192, vm + p * 8192, 8192);
+            memset(snp_key + p * 32, 0, 32 * sizeof snp_key[0]); /* (pendid: the page's words are memory's now) */
+            snap_keep_ids(p);
             dirty_pg[p] = 0;
             snap_verb[k][p] = snap_takes;
             snap_pend[k][p] = 0;
@@ -3661,6 +3681,8 @@ int kh1_gsmem_snap_take_into(int k) {
             }
         } else if (snap_pend[k][p]) {
             memcpy(snap_vmb[k] + p * 8192, vm + p * 8192, 8192);
+            memset(snp_key + p * 32, 0, 32 * sizeof snp_key[0]);
+            snap_keep_ids(p);
             snap_verb[k][p] = snap_pver[k][p] ? snap_pver[k][p] : snap_takes;
             snap_pend[k][p] = 0;
             n++;
@@ -3679,6 +3701,8 @@ int kh1_gsmem_snap_take_into(int k) {
         snp_src[b] = at;
         snp_st[b] = (u16)st;
         snp_psm[b] = (u8)sbd[sb_of[b] - 1].psm;
+        snp_key[b] = fmix((u32)(unsigned long)at ^ st * 0x9E3779B1u ^ snp_psm[b] * 0x85EBCA77u ^
+                          fmix(sbd[sb_of[b] - 1].ts ^ sbd[sb_of[b] - 1].tag * 0xC2B2AE35u)) | 1u;
     }
     kh1_gsmem_snp_left += snp_n;
     memcpy(snap_seqb[k], page_seq, sizeof snap_seqb[k]);
@@ -3738,6 +3762,14 @@ int kh1_gsmem_snap_same(void) {
  * With pendsrc the take notes the large uploads' blocks (ldsrc) instead of storing them (lz_keep_src).  2: check mode,
  * the reader compares what it wrote from the source with the block decoded into the copy */
 int kh1_gsmem_pendsrc = 1;
+u32 kh1_gsmem_snap_src_key(u32 b) { /* (kept when a reader has decoded the note: the copy's words are the source's) */
+    u32 v;
+    b &= 16383;
+    if (snp_key[b]) return snp_key[b];
+    if (snap_bh[b]) return snap_bh[b]; /* (else the copied block's content hash) */
+    v = snap_bv[b]; /* (else its content version) */
+    return v ? fmix(v * 0x9E3779B1u ^ 0x7F4A7C15u) | 1u : 0;
+}
 const u32 *kh1_gsmem_snap_src32(u32 b, u32 *stride_words) {
     b &= 16383;
     if (!snp_n || !snp_src[b] || snp_psm[b] != KH1_PSMCT32) return 0;
