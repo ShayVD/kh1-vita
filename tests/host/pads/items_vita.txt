@@ -1,0 +1,71 @@
+# items_vita.txt (2026-11-16, ticket 1 of docs/vita-run-2026-11-16.md): the item-name menus on the Vita's own card.
+# Loads save 07 (Traverse Town's Accessory Shop; six DOWNs on the load list, past 01 and the empty 02 / 03),
+# then opens the field menu (START) and shows, each for several seconds:
+#   4000-4900  Items -> Sora: his item slots (menu/items.c, menu/items.n32.c's row: func_001ee698's names)
+#   5500-6600  Equipment -> Sora: weapon and accessory names (menu/equip.c / equip.n32.c)
+#   7600-8300  Status, then RIGHT twice: page 3 "Equipped", the item names (menu/status.c:205)
+# and holds there. On 0.8.0 the names are blank in Vita3K (address 0 reads as zeros) and the Vita crashes (a data
+# abort reading 0x0 in func_001f94f0) at the first name drawn. The menu remembers its last entry (Equipment), so the
+# Status step is three DOWNs from there. ○ confirms, × backs out (the Japanese layout).
+#   config.txt: pad=ux0:data/kh1/items_vita.txt frames=12000 renderer=native fps=1
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 DOWN
+2502 -
+2540 CIRCLE
+2542 -
+2840 CIRCLE
+2842 -
+3140 CIRCLE
+3142 -
+3240 - waitplayer
+3600 START
+3606 -
+4000 CIRCLE
+4006 -
+4400 CIRCLE
+4406 -
+4900 CROSS
+4906 -
+5200 CROSS
+5206 -
+5500 DOWN
+5506 -
+5700 CIRCLE
+5706 -
+6100 CIRCLE
+6106 -
+6600 CROSS
+6606 -
+6900 CROSS
+6906 -
+7100 DOWN
+7106 -
+7200 DOWN
+7206 -
+7300 DOWN
+7306 -
+7600 CIRCLE
+7606 -
+8000 RIGHT
+8006 -
+8300 RIGHT
+8306 -
+9000 -
