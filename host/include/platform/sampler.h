@@ -83,6 +83,7 @@ extern int kh1_sampler_tile;
  * seam where the GS (and the copy) wrap each tap (shadergen.c), so those pictures differ at the seams */
 extern int kh1_sampler_remap;
 void kh1_sampler_remap_of(KH1Sampler *s);
+void kh1_sampler_remap_rm(KH1Sampler *s, int remap); /* the same, remap passed in place of kh1_sampler_remap */
 void kh1_sampler_axis_map(const KH1SamplerAxis *a, u32 n, u16 *map);
 
 /* a texel (x, y) of the texture, RGBA8 */
