@@ -10,6 +10,7 @@ and the tools evaluated for this port.
 | The graphics thread after the native map (0.0.140): where its time goes, what can take it off the limit | [gpu thread 0.0.140](gpu-thread-0.0.140.md) |
 | Cutting the CPU cost of each draw with GXM precomputed draws: path today, API, references, plan (research) | [vita gpu draw submission](vita-gpu-draw-submission.md) |
 | origin/main #80–#95 merged (2026-11-15): what came, the conflicts, what it means for the next steps | [main merge 2026-11-15](main-merge-2026-11-15.md) |
+| PR 99's review fixes (2026-11-16): main #96–#104 merged, C4's cut batches, drawrep off by default, host and Vita results | [PR 99 review fixes](pr99-review-fixes.md) |
 | Native objects renderer (renderer B): costs per chain, milestones | [objects](native-objects-renderer.md) |
 | origin/main merged (#67–#75) and the plan reviewed: map or renderer B | [main merge 2026-11-13](main-merge-2026-11-13.md) |
 | Live view A/B on hardware: waterfall, sky, ground, horizon; loose 256×256 texture, GS-worker sync, behind-eye P3 | [0.0.107 live views](destiny-islands-live-views-0.0.107.md) |
