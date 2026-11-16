@@ -73,6 +73,7 @@ void PlatRoomChange(s32 kind, s32 world, s32 room, s32 area, s32 entrance) {
 
 static s32 goto_w = -1, goto_r, goto_e;
 static u32 goto_stood;
+static unsigned long goto_from; /* 2026-11-16: W,R,E@F, not before frame F (a route that plays one world first) */
 int kh1_room_goto_done;
 void kh1_room_goto_arm(s32 world, s32 room, s32 entrance) {
     goto_w = world;
@@ -83,7 +84,7 @@ void kh1_room_goto_arm(s32 world, s32 room, s32 entrance) {
 static void goto_poll(void) {
     s32 area;
     if (goto_w < 0 || kh1_room_goto_done) return;
-    if (!D_002E26A0[0]) {
+    if (!D_002E26A0[0] || kh1_host_frame() < goto_from) {
         goto_stood = 0;
         return;
     }
@@ -141,7 +142,10 @@ void kh1_room_warp_poll(void) {
             if (p && strchr(p, ',')) { /* 2026-11-12 (busy-profile): W,R,E is stage6-p13's form (kh1_room_goto_arm); both
                                         * merged under the one key, so the comma tells them apart */
                 int gw, gr, ge;
+                const char *at = strchr(p, '@');
                 if (sscanf(p, "%d,%d,%d", &gw, &gr, &ge) == 3) kh1_room_goto_arm(gw, gr, ge);
+                if (at)
+                    for (at++; *at >= '0' && *at <= '9'; at++) goto_from = goto_from * 10 + (unsigned long)(*at - '0');
                 p = 0;
             }
             if (p && *p) {

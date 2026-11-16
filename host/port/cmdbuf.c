@@ -1370,6 +1370,49 @@ static void jc_unmap(JcEnt *e) {
         }
     e->inmap = 0;
 }
+/* 2026-11-16 (cmdbuf.h kh1_cmd_natjcworld): the arenas emptied at a world (or room) change.  The FIFO rings take back
+ * an old world's lists only as their heads come round, so a long session keeps them (the 0.8.0 run: End of the World's
+ * lists still held when Traverse Town filled the arena).  Read on the recording thread at each frame's end, from
+ * host/null/room.c's counters (weak: the self-tests have no room.c) */
+int kh1_cmd_natjcworld = 1;
+u32 kh1_cmd_natjc_resets, kh1_cmd_natjc_waits;
+extern u32 kh1_room_changes __attribute__((weak));
+extern s32 kh1_room_last[5] __attribute__((weak));
+static u32 jcw_seen, jcw_newest;
+static s32 jcw_world = -1, jcw_room = -1;
+static int jcw_pending;
+static void jc_place_mark(void) {
+    u32 i, age = JC_KEEP;
+    for (i = 0; i < JC_BUCKETS; i++) jc_bucket[i] = -1;
+    for (i = 0; i < JC_ENTRIES; i++) {
+        jce[i].inmap = 0;
+        if (jce[i].live && jc_frame - jce[i].last < age) age = jc_frame - jce[i].last;
+    }
+    memset(jc_plan, 0, sizeof(jc_plan));
+    jcw_newest = jc_frame - age; /* (the newest read of any entry, or JC_KEEP frames ago) */
+    jcw_pending = 1;
+}
+static void jc_place_poll(void) {
+    u32 ch;
+    s32 w, rm;
+    int moved;
+    if (jcw_pending && jc_frame - jcw_newest >= JC_KEEP) {
+        jcw_pending = 0;
+        jc_reset();
+        kh1_cmd_natjc_resets++;
+    }
+    if (!&kh1_room_changes || !&kh1_room_last) return;
+    ch = __atomic_load_n(&kh1_room_changes, __ATOMIC_ACQUIRE);
+    if (ch == jcw_seen) return;
+    jcw_seen = ch;
+    if (kh1_room_last[0] != 3) return; /* (a goto's ask: the change itself, kind 3, follows) */
+    w = kh1_room_last[1];
+    rm = kh1_room_last[2];
+    moved = jcw_world >= 0 && (w != jcw_world || (kh1_cmd_natjcworld == 2 && rm != jcw_room));
+    jcw_world = w;
+    jcw_room = rm;
+    if (moved && kh1_cmd_natjcworld && jc_started && !jcw_pending) jc_place_mark();
+}
 static u32 jc_ring_at(JcRing *g, u32 len) {
     /* Wrapped padding is charged to its following allocation until retirement.
      * A physical gap alone is not proof that the charged byte budget fits. */
@@ -1493,6 +1536,10 @@ int kh1_cmd_native_jc(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
     u32 lk = skin ? 1 : 0, lt0 = kh1_cmd_jclook && kh1_vu1_clock && !(++jclook_smp & 7) ? kh1_vu1_clock() : 0;
     if (!kh1_cmd_natjc || !kh1_natjc_mem || !kh1_natjc_bytes || !kh1_cmd_natvbjoin || !kh1_cmd_natvbrel || !mem) return 0;
     if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
+    if (jcw_pending) { /* (the arenas are being emptied: drawn as with natjc off) */
+        kh1_cmd_natjc_waits++;
+        return 0;
+    }
     for (s = 0; s < nsg; s++) {
         const u32 *q = sp[s];
         for (i = 0; i < sn[s]; i++, q += 8) {
@@ -1728,6 +1775,7 @@ static void jb_open(KH1CmdRec *r, const KH1Cmd *c, u32 home, u32 skin) {
     jb.cmd = -1;
     if (!kh1_cmd_natjcb || !kh1_natjc_mem || !kh1_natjc_bytes || !kh1_cmd_natvbrel || !kh1_natvb_mem) return;
     if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
+    if (jcw_pending) return; /* (2026-11-16: kh1_cmd_natjcworld) */
     jb.r = r;
     jb.cmd = (s32)(c - r->cmd);
     jb.nr = 1;
@@ -1920,6 +1968,7 @@ int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
     JcEnt *e;
     if (!kh1_cmd_natbjk || !kh1_natjc_mem || !kh1_natjc_bytes || !n) return 0;
     if (jc_mem_was != kh1_natjc_mem || jc_bytes_was != kh1_natjc_bytes) jc_reset();
+    if (jcw_pending) return 0; /* (2026-11-16: kh1_cmd_natjcworld; the chain's indices go through the ring) */
     if (!(e = jc_alloc((n * 4 + 15) & ~15u, 1, 2))) {
         kh1_cmd_natbjk_noroom++;
         return 0;
@@ -1941,7 +1990,7 @@ int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
 }
 int kh1_cmd_jc_live(u32 ent, u32 gen) {
     JcEnt *e;
-    if (!kh1_cmd_natbjk || ent >= jc_capacity || jc_mem_was != kh1_natjc_mem) return 0;
+    if (!kh1_cmd_natbjk || ent >= jc_capacity || jc_mem_was != kh1_natjc_mem || jcw_pending) return 0;
     e = &jce[ent];
     if (!e->live || e->gen != gen || e->kind != 2) {
         kh1_cmd_natbjk_gone++;
@@ -2463,6 +2512,7 @@ void kh1_cmd_reset_frame(KH1CmdRec *r) {
     r->open_pending = 0;
     r->xseq = 0;
     if (!++jc_frame) jc_frame = 1; /* (0.0.55: natjc's frames) */
+    jc_place_poll();               /* (2026-11-16: kh1_cmd_natjcworld) */
     memset(&r->frame, 0, sizeof r->frame);
     kh1_ring_frame(&r->vring);
     kh1_ring_frame(&r->uring);
