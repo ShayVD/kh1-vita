@@ -153,15 +153,20 @@
  *       pendmemo=0            2026-11-14: an upload into a target works its block list out each time (as before); 1,
  *                             the default: taken from the list kept for the same upload; 2 as 1, each kept list
  *                             compared with the one worked out
- *       pendsame=0            2026-11-14: every pending block of an upload into a target is written (as before, and
- *                             the default since the Vita runs of 0.6.76: 0.6 pictures/s slower when on); 1: not
- *                             when the target still holds the same words (vitagl.c kh1_vita_pendsame); 2
+ *       pendsame=1            2026-11-14: a pending block of an upload into a target is not written when the target
+ *                             still holds the same words (vitagl.c kh1_vita_pendsame; the default again since
+ *                             2026-11-16, with pendid=1); 0: every pending block written (0.6.76-0.0.155's default:
+ *                             without pendid the compare cost what the write did); 2
  *                             as 1, every block kept compared with the target's pixels (the pendsame line's counts);
  *                             3 the check with the draws' forgetting left out (it must report stale blocks)
- *       pendunder=0           2026-11-14: a held block a draw goes over is forgotten and written again (the default,
- *                             as pendsame's); 1: a block under a draw that keeps FBMSK's bits of the target (the shadow's
+ *       pendunder=1           2026-11-14: (the default since 2026-11-16, as pendsame's) 0: a held block a draw goes
+ *                             over is forgotten and written again; 1: a block under a draw that keeps FBMSK's bits of the target (the shadow's
  *                             sprite) stays held in those bits and is not written before the next such covering draw
  *                             (vitagl.c kh1_vita_pendunder); 2 as 1, with its check (the pendunder line's counts)
+ *       pendid=1              2026-11-15: with pendsame, a block written from a source (gsmem.c's frame-copy notes)
+ *                             is held by the source's identity alone, with no read or compare of its words; 0 the
+ *                             words as before; 2 the check (the words kept and compared, identities that disagree
+ *                             counted in the pendid line)
  *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
@@ -496,7 +501,8 @@
  *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
  *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
- *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
+ *                             natmapc4=0 (the default since 2026-11-15: 1 breaks the GS state on the Vita, the indexed
+ *                             textures drawn as noise) walks a cell a plane cuts whole; 1 draws it batch by batch
  *       skipmap=1             2026-11-12, diagnostic (0 the default; the picture is wrong): the map grid's chains not
  *                             walked (dmawalk.c); skipobj=1 renderer B's sends; skipppp=1 the effect draw (ppp.c)
  *       skipblend=1 / 2       2026-11-12, diagnostic (0 the default; the picture is wrong with it): translucent draws
@@ -1786,6 +1792,22 @@ static int watchdog(SceSize args, void *argp) {
                         sn0[k] = kh1_vita_st_n[k];
                     }
                     vlog("%s\n", line);
+                    { /* (0.0.149) texture: bind and palette, by part (vitagl.c kh1_vita_tb_us) */
+                        extern volatile u32 kh1_vita_tb_us[7], kh1_vita_tb_n[7];
+                        static const char *const tbn[7] = {"loose_texture whole", "its GS memory reads",
+                                                           "its compares with the kept texels", "its stores",
+                                                           "tile_texture", "the palette pointer", "the bind"};
+                        static u32 tu0[7], tn0[7];
+                        char tl[700];
+                        int tlen = snprintf(tl, sizeof tl, "kh1-vita: texture bind by part (us, count):");
+                        for (k = 0; k < 7; k++) {
+                            tlen += snprintf(tl + tlen, sizeof tl - tlen, " %s %u (%u);", tbn[k], kh1_vita_tb_us[k] - tu0[k],
+                                             kh1_vita_tb_n[k] - tn0[k]);
+                            tu0[k] = kh1_vita_tb_us[k];
+                            tn0[k] = kh1_vita_tb_n[k];
+                        }
+                        vlog("%s\n", tl);
+                    }
                     { /* 2026-11-14: the same by pass, and each pass's GL work in counts (vitagl.c kh1_vita_pc) */
                         extern const u32 kh1_vita_pc_count;
                         extern const char *const kh1_vita_pc_name[];
@@ -1892,6 +1914,22 @@ static int watchdog(SceSize args, void *argp) {
                 k0 = k;
                 n0 = n;
                 f0 = f;
+            }
+            { /* 2026-11-15 (vitagl.c pendid) */
+                extern int kh1_vita_pendid, kh1_vita_pendsame;
+                extern volatile u32 kh1_vita_pendid_new, kh1_vita_pendid_hold, kh1_vita_pendid_miss, kh1_vita_pendid_checked,
+                    kh1_vita_pendid_bad, kh1_vita_pendid_nokey;
+                static u32 n0, h0, m0, k0;
+                u32 n = kh1_vita_pendid_new, h = kh1_vita_pendid_hold, m = kh1_vita_pendid_miss, k = kh1_vita_pendid_nokey;
+                if (kh1_vita_pendsame)
+                    vlog("kh1-vita: pendid=%d: %u blocks written kept by their source's identity alone, %u held by it (no read), "
+                         "%u whose identity moved (written); check mode (pendid=2): %u identities that matched compared with "
+                         "the words so far, %u differed; %u the same words with no identity\n", kh1_vita_pendid, n - n0, h - h0,
+                         m - m0, kh1_vita_pendid_checked, kh1_vita_pendid_bad, k - k0);
+                n0 = n;
+                h0 = h;
+                m0 = m;
+                k0 = k;
             }
             { /* 2026-11-14 (vitagl.c pendunder) */
                 extern int kh1_vita_pendunder;
@@ -2792,6 +2830,39 @@ static int watchdog(SceSize args, void *argp) {
                                          "moved); the fork's counts %u / %u\n", kh1_vita_drawrep, kh1_vita_rep_n - r0,
                                          kh1_vita_rep_tex - rt0, rs ? ru / rs : 0, rs ? ru * 100 / rs % 100 : 0,
                                          kh1_vita_rep_no - rn0, vgl_kh1_same_n, vgl_kh1_tex_n);
+                                { /* (step 3's measure: the short path's draws split, sampled; each clock read ~0.68 us) */
+                                    extern volatile u32 kh1_vita_rep_split[2][3], kh1_vita_rep_split_n[2];
+                                    extern u32 vgl_kh1_rep_us[3], vgl_kh1_rep_n, vgl_kh1_rep_same_n;
+                                    static u32 sp0[2][3], sn0[2], fu0[3], fn0, fs0;
+                                    u32 sp[2][3], sn[2], fu[3], fn = vgl_kh1_rep_n - fn0, fs = vgl_kh1_rep_same_n - fs0;
+                                    int i2, j2;
+                                    for (i2 = 0; i2 < 2; i2++) {
+                                        sn[i2] = kh1_vita_rep_split_n[i2] - sn0[i2];
+                                        sn0[i2] = kh1_vita_rep_split_n[i2];
+                                        for (j2 = 0; j2 < 3; j2++) {
+                                            u32 v = kh1_vita_rep_split[i2][j2] - sp0[i2][j2];
+                                            sp0[i2][j2] = kh1_vita_rep_split[i2][j2];
+                                            sp[i2][j2] = sn[i2] ? v * 100 / sn[i2] : 0;
+                                        }
+                                    }
+                                    for (j2 = 0; j2 < 3; j2++) {
+                                        u32 v = vgl_kh1_rep_us[j2] - fu0[j2], d = j2 < 2 ? fn : fs;
+                                        fu0[j2] = vgl_kh1_rep_us[j2];
+                                        fu[j2] = d ? v * 100 / d : 0;
+                                    }
+                                    fn0 = vgl_kh1_rep_n;
+                                    fs0 = vgl_kh1_rep_same_n;
+                                    if (kh1_vita_drawrep && kh1_vita_drawsplit)
+                                        vlog("kh1-vita: drawrep split (us each, sampled): same texture %u draws: bookkeeping "
+                                             "%u.%02u, compare %u.%02u, fork call %u.%02u (in it the stream + draw %u.%02u, %u "
+                                             "samples); texture rebound %u draws: %u.%02u, %u.%02u, %u.%02u (in it the textures "
+                                             "%u.%02u, the stream + draw %u.%02u, %u samples)\n",
+                                             sn[0], sp[0][0] / 100, sp[0][0] % 100, sp[0][1] / 100, sp[0][1] % 100,
+                                             sp[0][2] / 100, sp[0][2] % 100, fu[2] / 100, fu[2] % 100, fs,
+                                             sn[1], sp[1][0] / 100, sp[1][0] % 100, sp[1][1] / 100, sp[1][1] % 100,
+                                             sp[1][2] / 100, sp[1][2] % 100, fu[0] / 100, fu[0] % 100, fu[1] / 100,
+                                             fu[1] % 100, fn);
+                                }
                                 rt0 = kh1_vita_rep_tex;
                                 r0 = kh1_vita_rep_n;
                                 rn0 = kh1_vita_rep_no;
@@ -4017,6 +4088,7 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_vita_pendskip;
         kh1_vita_pendskip = atoi(v);
     }
+    else if (strcmp(line, "pendid") == 0) { extern int kh1_vita_pendid; kh1_vita_pendid = atoi(v); } /* 2026-11-15, vitagl.c: pendsame by the source's identity */
     else if (strcmp(line, "pendsame") == 0) { /* 2026-11-14: vitagl.c, a block its target still holds is not written */
         extern int kh1_vita_pendsame;
         kh1_vita_pendsame = atoi(v);
