@@ -2,13 +2,13 @@
 
 Ticket 7 of [vita-run-2026-11-16.md](vita-run-2026-11-16.md) (on `feat/run-triage`): road-to-30 steps 4 and 9 are
 measurements first. This note gives what existing logs and the host can give, and prepares the Vita batch that fills
-the rest. Branch `feat/game-thread-tables`, VPKs 0.8.170 (regular) and 0.8.171 (`KH1_FNPROF=1`). Nothing was
-installed or run on the Vita for it.
+the rest. Branch `feat/game-thread-tables`, VPKs 0.8.170 (regular) and 0.8.171 (`KH1_FNPROF=1`).
 
-**State.** The walk by kind is in for every stretch the ticket names, from Vita logs that already existed (below). The
-game's own code is ranked on the host stand-in (the ARM build under qemu-arm) and, from an older on-console profile,
-for the island; the on-console ranking of the current build and the builders' ms (`vu0rtime=1`) are the Vita batch's
-job. No cut is built: no row over 2 ms a picture has a cheap cut (see "Rows over 2 ms a picture").
+**State.** The walk by kind is in for every stretch the ticket names, from existing Vita logs and from the batch
+below (run on the Vita on 2026-11-16). The game's own code is ranked on the Vita (0.8.171, `fnprof`) and the builders
+timed (0.8.170, `vu0rtime=1`): at the island the model builder `b3870` is 3.2-5.1 ms a picture and the skeleton
+~6; in the First District renderer B's meshes (5.6-7.7) and the skeleton (~4) lead. No cut is built: no row over 2 ms
+a picture has a cheap cut (see "Rows over 2 ms a picture").
 
 ## Which place each log is
 
@@ -119,8 +119,56 @@ What the two agree on: **the game's own code is a flat list**. Its largest singl
 `func_001636d0`, `func_00164768`, `func_001627d0`: ~10 % together both on the host and on the 0.5.52 Vita), and their products are
 already NEON overrides (stage 9) and the builders native forms (vu0r); stage 9 found no NEON conversion left. At the island's busier view (1,884 ms of game-thread CPU
 for 41 pictures a window), 6.4 % would be ~120 ms a window, ~2.9 ms a picture (arith., 0.5.52's share on 0.7.112's
-thread time): the model builder is the one game-code row that may pass 2 ms a picture, and `vu0rtime=1` in the batch
-gives its real ms.
+thread time). The Vita batch below replaced these estimates: the model builder is 3.2-5.1 ms a picture at the
+island, and the skeleton taken as a whole (not any one function) is the largest row of the game's own code.
+
+## The Vita batch's results (0.8.170 / 0.8.171, 2026-11-16)
+
+Run at the owner's request: each build's `eboot.bin` put on the Vita with `hw_run.sh --put-eboot` (read back
+identical), then `tools/vita/gt_batch.sh PART=time` and `PART=prof`; `config.txt` restored (147 bytes). Logs in
+`build/hw/gt-*/kh1.log` (out of git). Room changes as expected: world 3 room 0 at 2,838 with `goto=3,0,0`, world 1
+room 0 at 4,280 without.
+
+**The walk by kind and the builders** (0.8.170, `vu0rtime=1`; ms a window, ms a picture):
+
+| | First District 3,200-4,450 | First District 5,400-5,700 | island walk 4,450-5,700 | island busier view 6,560-7,000 |
+| --- | --- | --- | --- | --- |
+| windows; pictures/s | 11; 26.4 | 4; 25.0 | 11; 29.1 | 5; 21.6 |
+| game thread (CPU) | 1,522 (28.8) | 1,696 (33.9) | 1,846 (31.7) | 1,904 (44.1) |
+| GPU thread (CPU) | 1,602 (30.3) | 1,660 (33.2) | 1,666 (28.6) | 1,886 (43.7) |
+| split: DMA walks / the rest | 634 / 983 | 688 / 1,081 | 524 / 1,451 | 680 / 1,307 |
+| walk: B mesh (VU1 in it) | **294 (224), 5.6** | **386 (274), 7.7** | **133 (102), 2.3** | **204 (151), 4.7** |
+| walk: grid P0 | 70, 1.3 | 26, 0.5 | 72, 1.2 | 86, 2.0 |
+| walk: grid P3 (VU1 in it) | 58 (8), 1.1 | 42 (5), 0.8 | **149 (100), 2.6** | **174 (104), 4.0** |
+| walk: other VIF1 / GIF | 80 / 67 | 78 / 74 | 76 / 50 | 88 / 66 |
+| **builder b3870** (the model builder, in "the rest") | 33, 0.6 | 44, 0.9 | **187, 3.2** | **221, 5.1** |
+| builder b8198 (the sprites) | 50, 1.0 | 58, 1.2 | 81, 1.4 | 80, 1.8 |
+| the builders' GIF sends (in theirs) | 15 | 15 | 44 | 53 |
+
+The walk table repeats the existing logs within run-to-run noise. The builders were never timed on the Vita
+before: **the model builder `b3870` is 3.2-5.1 ms a picture at the island** (a sixth to a quarter of "the rest")
+and under 1 in the First District.
+
+**The game's own code on the Vita** (0.8.171, `fnprof`; share of the game thread's running samples; "ms/pic" is the
+share times the game thread's ms a picture of the 0.8.170 run, arith., and the instrumented build weighs small
+functions more, so read it as an estimate):
+
+| row | First District (3,200-~5,700, 53,272 samples) | island walk (31,392) | island busier view (14,533) |
+| --- | --- | --- | --- |
+| the skeleton (motion: `func_001636d0` IK, `func_00164768`, the products `func_00162c5c` / `00162cd0` / `00162848`, `func_001627d0`, `func_00267e90`, `func_001655e0`) | ~14 %, **~4.2** | ~18 %, **~5.7** | ~14 %, **~6.1** |
+| `func_0015fd20` (mdlgs: a model's bone matrices into its packets) | 7.4 %, **~2.1** | 3.6 %, ~1.1 | 6.7 %, **~3.0** |
+| `func_001b3870` (the model builder; `vu0rtime` above gives its real ms) | 1.4 %, ~0.4 | 6.7 %, **~2.1** | 6.2 %, **~2.7** |
+| `clip8` (from `func_00107ab8`, three points' clip test) | 5.9 %, ~1.7 | 4.3 %, ~1.4 | 3.3 %, ~1.4 |
+| `func_001b8198` (the sprite builder) | 2.1 %, ~0.6 | 2.3 %, ~0.7 | 1.6 %, ~0.7 |
+| the particles (`func_00180ab8`, `func_00180b40`, `func_00182ec0`, `vu0_apply`) | ~5 %, ~1.5 | ~2.5 %, ~0.8 | ~2.9 %, ~1.3 |
+
+The rest of each table is the port's own walk and renderer (`nd_out`, `bd_draw`, `dma_walk`, `vif1_feed`,
+`kh1_natmap23_cell`), which the walk-by-kind table already measures.
+
+**A stop in the First District on 0.8.170 / 0.8.171.** In both `goto=3,0,0` runs the pictures stop at the 4,140th
+(frame ~5,700): from there the frame count runs on at 60 a second with the vblank wait at ~1,990 ms a window, no
+sends and no picture, to the run's end. 0.7.112's `pr99-ttg3-on` drew on to 6,961 on the same route. The tables
+above stop there (the "5,400-6,950" stretch has 4 windows). It is outside this ticket; it is recorded as a follow-up.
 
 ## Rows over 2 ms a picture, and their steps
 
@@ -130,15 +178,18 @@ Over 2 ms a picture in at least one stretch of the table above, and what they be
 | --- | --- | --- | --- | --- |
 | walk: renderer B mesh | TT 5.3-8.4, island 2.2-4.9 | 70-80 % of it is the VU1 programs' native forms inside natone's hand-over (the vertices transformed and listed per mesh). The objects renderer (native-objects-renderer.md, O4 / O5, `natobj=2`) draws B's parts from a kept plan instead of a stream; it is written, off by default, and has never run on the Vita | no: a track of its own; its first Vita run is in the batch (`PART=natobj`) | 13 |
 | walk: grid P3 (the map's translucent layer) | island 3.3-4.7 (0.7.21: 6.9); TT 0.6-1.3 | a kept list for P3, per run between two walked cells, each batch still tested against the picture's planes (dma-walks-2.md "Not done": its checks and hand-offs, 176 ms a window, are what it cuts) | no: a new list form, not `natgridmemo`'s | 14 |
-| the game's own code: the model builder `func_001b3870` | island ~2.9 (arith., 0.5.52's 6.4 %); TT not known | its native form exists (`vu0rn`); what is left in it is not ranked inside the function | not known until `vu0rtime=1` gives its ms | 15 |
+| the game's own code: the model builder `func_001b3870` | **island 3.2-5.1 (`vu0rtime`, 0.8.170)**; First District 0.6-0.9 | its native form exists (`vu0rn`); its GIF sends are 44-53 ms of it; what is left inside it is not ranked | no: needs a profile inside the native form | 15 |
+| the game's own code: the skeleton (motion) | ~4.2 First District, ~5.7-6.1 island (fnprof, 0.8.171, est.) | the products are NEON overrides already; the IK pass `func_001636d0` and `func_00164768` are C | no | 16 |
+| the game's own code: `func_0015fd20` (bone matrices into a model's packets) | ~2.1 First District, ~3.0 island busier (est.) | its packets are what renderer B's walk then reads; the objects renderer (step 13) plans the same matrices | no; with step 13 | 13 |
 | walk: grid P0 / other VIF1 | island walk 2.1 / island busier 2.1 | P0 is already a kept list (`natgridmemo`); other VIF1 is renderer A and the shadows | borderline; no step | - |
 
-**No cut is built here.** None of the rows has a cut that is both obvious and cheap: the two largest are tracks with
-their own documents, and the game's own code is a flat list whose top rows are already NEON or native forms. The
+**No cut is built here.** None of the rows has a cut that is both obvious and cheap: the two largest walk rows are tracks with
+their own documents, and the game's own code's large rows (the skeleton, the model builder) are spread over many
+functions whose inner products are already NEON or native forms. The
 ticket's numbers say why the order matters: in the First District the walks are 11-16 ms a picture and B's meshes are
 half of them; at the island the game's own code is 21-30 ms a picture and the walks 10-17.
 
-## The Vita batch (for the owner)
+## The Vita batch (how it was run, and how to repeat it)
 
 Two builds from this branch (`make vpk`, decomp `bf2bf0cd`, vitaGL `2b5f7389`), the same code; only 0.8.171 is
 instrumented:
