@@ -28,7 +28,7 @@ static u32 fnv(u32 h, const void *p, u32 n) {
 static u32 frame_hash, frame_cmds, frame_nv, frame_prims;
 static void hook(const KH1CmdRec *r) {
     u32 i, h = 2166136261u;
-    const u8 *vb = r->vring.base + r->vring.cur * r->vring.slot;
+    const u8 *vb = r->vring.base + r->vring.cur * r->vring.slot, *ub = r->uring.base + r->uring.cur * r->uring.slot;
     frame_cmds = frame_nv = frame_prims = 0;
     for (i = 0; i < r->ncmd; i++) {
         const KH1Cmd *c = &r->cmd[i];
@@ -37,7 +37,10 @@ static void hook(const KH1CmdRec *r) {
         frame_cmds++;
         frame_nv += c->nv;
         frame_prims += c->prims;
-        h = fnv(h, &c->k, sizeof c->k);
+        h = fnv(h, c->k, sizeof *c->k);
+        h = fnv(h, c->d, sizeof *c->d); /* (2026-11-16, cmdptr: the record pointed at, and its uniforms' bytes, not their
+                                         * place in the ring: commands of one record share a slot with cmdptr=1) */
+        if (!c->lost) h = fnv(h, ub + c->uoff, 64);
         h = fnv(h, &c->pass, 4);
         h = fnv(h, &c->v0, 4);
         h = fnv(h, &c->nv, 4);
@@ -130,7 +133,7 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         int c = atoi(argv[1]);
         kh1_pipes_statememo = kh1_cmd_keymemo = c;
-        kh1_pipes_primfirst = kh1_cmd_natrecskip = c != 0;
+        kh1_pipes_primfirst = kh1_cmd_natrecskip = kh1_cmd_cmdptr = c != 0;
     }
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -203,6 +206,9 @@ int main(int argc, char **argv) {
     if (kh1_pipes_statememo) CHECK("states were kept", kh1_pipes_sm_hits > 10);
     if (kh1_cmd_keymemo == 1) CHECK("keys were kept", kh1_cmd_keymemo_made < kh1_cmd_keymemo_asked);
     if (kh1_cmd_primbulk && kh1_pipes_primfirst) CHECK("ops were steady from their first primitive", kh1_pipes_pf_steady > 30);
+    printf("primbulk_test: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one before (%u its "
+           "uniform slot too)\n", kh1_cmd_cmdptr, kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept, kh1_cmd_cmdptr_ukept);
+    if (!kh1_cmd_cmdptr) CHECK("cmdptr=0: every draw command a record of its own", !kh1_cmd_cmdptr_kept && !kh1_cmd_cmdptr_ukept);
     printf("primbulk_test: %s (%d checks)\n", fails ? "FAIL" : "PASS", checks);
     return fails != 0;
 }

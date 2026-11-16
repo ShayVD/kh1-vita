@@ -2317,7 +2317,7 @@ static void frame_begin(void) {
                 }
                 printf("kh1-host:   %u: %s", i, kh1_cmd_str(rec, c));
                 if (c->kind == KH1_CMD_DRAW)
-                    printf(" tex0 %08x | %s", c->d.tex0_lo, c->d.n ? kh1_pipekey_str(&c->d.pipe[0]) : "nothing");
+                    printf(" tex0 %08x | %s", c->d->tex0_lo, c->d->n ? kh1_pipekey_str(&c->d->pipe[0]) : "nothing");
                 printf("\n");
             }
         }
@@ -2379,7 +2379,7 @@ static int snap_frame(void) {
     snap->ncmd = rec->ncmd;
     snap->npass = rec->npass;
     snap->ntgt = rec->ntgt;
-    memcpy(snap->cmd, rec->cmd, rec->ncmd * sizeof rec->cmd[0]);
+    kh1_cmd_copy_cmds(snap, rec); /* (the commands and their records, cmdptr) */
     memcpy(snap->pass, rec->pass, rec->npass * sizeof rec->pass[0]);
     memcpy(snap->tgt, rec->tgt, sizeof rec->tgt);
     memset(snap_hastex, 0, sizeof snap_hastex);
@@ -2527,7 +2527,7 @@ static int sub_take(u32 i) {
     sub->xseq = rec->xseq;
     sub->b.frames = rec->b.frames;
     sub->frame = rec->frame;
-    memcpy(sub->cmd, rec->cmd, rec->ncmd * sizeof rec->cmd[0]);
+    kh1_cmd_copy_cmds(sub, rec); /* (the commands and their records, cmdptr) */
     memcpy(sub->pass, rec->pass, rec->npass * sizeof rec->pass[0]);
     memcpy(sub->tgt, rec->tgt, sizeof rec->tgt);
     memcpy(sub->tdrawn, rec->tdrawn, sizeof rec->tdrawn);
