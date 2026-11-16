@@ -1,0 +1,141 @@
+# di_day2_vita.txt (2026-11-15, feat/black-after-scenes; docs/black-after-scenes.md): Destiny Islands, the end of
+# the first day played through to the second day's field, with no scene skipped: the regression route for the
+# black picture after those scenes (the player's position a NaN from the second day's first event on).
+# Needs the user's card with save 01 in the Seaside Shack (world 1 room 1) and the raft's items all collected
+# (the card of 2026-11-15); the card's newest save is loaded as load_en.txt does, config.txt goto=1,0,0 (host
+# KH1_HOST_GOTO) asks for the beach as the shack's door does, and from 3,500:
+#   3500-5390   the beach to Kairi by the shack's pier (tools/host/collmap.py path), CROSS hops up the steps
+#   5390-5750   CIRCLE (Talk) at Kairi (script VM 4): the day's end, the default answer
+#   5444        the event starts; room changes: world 1 room 3 (5,724), world 2 room 0 (~13,800), world 2 room 3
+#               (~18,100), world 1 room 0 (~22,000); the event ends at ~22,550 (host) / ~22,650 (Vita3K)
+#   23600-24400 the left stick, so the second day's field is walked in
+# Host:   KH1_HOST_MC=mc0 KH1_HOST_GOTO=1,0,0 KH1_HOST_POSLOG=30 KH1_HOST_FRAMES=25000 (the player's position after
+#         the event must be numbers: "player at nan" is the bug)
+# Vita:   VITA_IP=... PAD=$PWD/tests/host/pads/di_day2_vita.txt tools/vita/hw_run.sh OUT 1800 frames=25000 renderer=native fps=1 skipscenes=1 goto=1,0,0
+#         (skipscenes=1 prints the events' start / end lines and skips nothing without a START; after the last "kh1-skip: ... event ends" natp23's line must draw P2 / P3 batches, not hand every one back)
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3190 - waitplayer
+3420 - waitplayer
+3500 - goto 1297 725 30
+3502 - goto 1297 725 30
+3560 - goto 1297 725 30
+3562 - goto 1297 725 30
+3620 - goto 1297 725 30
+3622 - goto 1297 725 30
+3680 - goto 1297 725 30
+3682 - goto 1297 725 30
+3693 - goto 1535 878 30
+3695 - goto 1535 878 30
+3753 - goto 1535 878 30
+3755 - goto 1535 878 30
+3813 - goto 1535 878 30
+3815 - goto 1535 878 30
+3846 - goto 1941 948 30
+3848 - goto 1941 948 30
+3906 - goto 1941 948 30
+3908 - goto 1941 948 30
+3966 - goto 1941 948 30
+3968 - goto 1941 948 30
+4026 - goto 1941 948 30
+4028 - goto 1941 948 30
+4058 - goto 2149 1037 30
+4060 - goto 2149 1037 30
+4118 - goto 2149 1037 30
+4120 - goto 2149 1037 30
+4178 - goto 2149 1037 30
+4180 - goto 2149 1037 30
+4185 - goto 2260 1166 30
+4187 - goto 2260 1166 30
+4245 - goto 2260 1166 30
+4247 - goto 2260 1166 30
+4287 - goto 2334 1296 30
+4289 - goto 2334 1296 30
+4347 - goto 2334 1296 30
+4349 - goto 2334 1296 30
+4379 - goto 2399 1479 30
+4381 - goto 2399 1479 30
+4439 - goto 2399 1479 30
+4441 - goto 2399 1479 30
+4492 - goto 2408 1559 30
+4494 - goto 2408 1559 30
+4553 - goto 2379 1750 30
+4555 - goto 2379 1750 30
+4613 - goto 2379 1750 30
+4615 - goto 2379 1750 30
+4665 - goto 2324 1923 30
+4667 - goto 2324 1923 30
+4725 - goto 2324 1923 30
+4727 - goto 2324 1923 30
+4772 CROSS goto 2216 2062 30
+4774 - goto 2216 2062 30
+4796 CROSS goto 2216 2062 30
+4798 - goto 2216 2062 30
+4820 CROSS goto 2216 2062 30
+4822 - goto 2216 2062 30
+4844 CROSS goto 2216 2062 30
+4846 - goto 2216 2062 30
+4868 CROSS goto 2216 2062 30
+4870 - goto 2216 2062 30
+4877 CROSS goto 2151 2202 30
+4879 - goto 2151 2202 30
+4901 CROSS goto 2151 2202 30
+4903 - goto 2151 2202 30
+4925 CROSS goto 2151 2202 30
+4927 - goto 2151 2202 30
+4949 CROSS goto 2151 2202 30
+4951 - goto 2151 2202 30
+4972 - goto 2075 2306 30
+4974 - goto 2075 2306 30
+5032 - goto 2075 2306 30
+5034 - goto 2075 2306 30
+5055 - goto 2010 2378 30
+5057 - goto 2010 2378 30
+5115 - goto 2010 2378 30
+5117 - goto 2010 2378 30
+5124 - goto 1970 2621 30
+5126 - goto 1970 2621 30
+5184 - goto 1970 2621 30
+5186 - goto 1970 2621 30
+5244 - goto 1970 2621 30
+5246 - goto 1970 2621 30
+5260 - goto 1930 2850 30
+5262 - goto 1930 2850 30
+5320 - goto 1930 2850 30
+5322 - goto 1930 2850 30
+5380 - goto 1930 2850 30
+5382 - goto 1930 2850 30
+5390 CIRCLE goto vm 4 100
+5392 - goto vm 4 100
+5440 CIRCLE goto vm 4 100
+5442 - goto vm 4 100
+5490 CIRCLE goto vm 4 100
+5492 - goto vm 4 100
+5540 CIRCLE goto vm 4 100
+5542 - goto vm 4 100
+5590 CIRCLE goto vm 4 100
+5592 - goto vm 4 100
+5640 CIRCLE goto vm 4 100
+5642 - goto vm 4 100
+5690 CIRCLE goto vm 4 100
+5692 - goto vm 4 100
+5740 CIRCLE goto vm 4 100
+5742 - goto vm 4 100
+23600 - 128 128 128 0
+23800 - 128 128 128 0
+24000 - 128 128 128 0
+24200 - 128 128 128 0
+24400 -
