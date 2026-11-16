@@ -110,14 +110,24 @@ build of kh1-decomp.
   the position log had named the step was quicker.
 - `tests/host/eesqrt_test.c` (in `tests/port_selftest.sh`): the root's rule and the jump's arithmetic.
 
-## Still owed
+## On the Vita
 
-**The real Vita.** Nothing was run there: 0.7.80 is not installed and no upload was made. Prepared: one run,
-about 10 minutes, `build/bs/hw_batch.sh begin`, `day2 NAME`, `end` in this branch's worktree (scratch, out of Git):
-`tests/host/pads/di_day2_vita.txt` with `renderer=native fps=1 wide=1 skipscenes=1 goto=1,0,0 frames=25000` on the
-card's save 01. To read: after the last `kh1-skip: ... event ends` line, `natp23=1`'s lines must draw P2 / P3
-batches (0.7.0: 0 drawn, every one handed back) and the picture rate must be the beach's, not ~10. Or by hand: the
-same save, talk to Kairi, end the day, with or without START.
+2026-11-16, VPK 0.7.80 through `tools/vita/hw_run.sh` (the owner's go-ahead for the upload; log in the main checkout,
+`build/hw/0.7.80-day2-1`): one run of `tests/host/pads/di_day2_vita.txt`, `renderer=native fps=1 wide=1
+skipscenes=1 goto=1,0,0 frames=25000`, the card's save 01, no scene skipped.
 
-Also open: why the grid's P3 walk costs ~1,000 ms a window in the scene's last part before the event's end (frames
-12,984-13,311 of the Vita log: 10 pictures/s with every batch drawn natively); it was not looked at here.
+- The rooms changed at 5,727 / 13,443 / 17,673 / 21,637 and the event ended at frame 22,187.
+- From there to the run's end (26 windows): **P3 205,559 batches drawn, 0 handed back; P2 0 handed back**
+  (0.7.0: 0 drawn, ~12,600 P3 and ~1,260 P2 handed back a window).
+- **26.2 pictures/s** on average after the event (24-28 by window; 0.7.0: about 10), 0 bad DMA sends.
+- The owner's files were put back (config.txt 147 bytes, the same sha1 as before). The console's eboot is 0.7.80
+  now.
+
+No picture was fetched from the console (no `shot=` in the run): that the beach is on the screen is read from the
+draws and the rate, and from Vita3K's window above. The owner's own look is the last word.
+
+## Still open
+
+Why the grid's P3 walk costs ~1,000 ms a window in the scene's last part before the event's end (frames
+12,984-13,311 of the 0.7.0 log: 10 pictures/s with every batch drawn natively); it was not looked at here. A run
+with START skips on the hardware was not made (Vita3K's is whole).
