@@ -58,18 +58,25 @@ esac
 export VITA_IP=${2:-${VITA_IP:-192.168.1.4}}
 export VPK=$root/build/VPK/KH-Vita-$V.vpk
 [ -f "$VPK" ] || { echo "no $VPK"; exit 1; }
+free() { # wait (to 60 min) while another game's run holds the Vita: hw_ftp refuses then, and hw_run waits itself
+  local i
+  for i in $(seq 120); do ftp ls ux0:data/kh1 >/dev/null 2>&1 && return 0; [ $i = 1 ] && echo "== the Vita is busy: waiting"; sleep 30; done
+  echo "== the Vita stayed busy for 60 min"; return 1
+}
 cfg=$hw/$V-owner-config
-ftp get ux0:data/kh1/config.txt "$cfg-before.txt" || { echo "no answer from the Vita at $VITA_IP"; exit 1; }
+free && ftp get ux0:data/kh1/config.txt "$cfg-before.txt" || { echo "no answer from the Vita at $VITA_IP"; exit 1; }
 shasum "$cfg-before.txt"; wc -c < "$cfg-before.txt"
 ftp ls ux0:data/kh1 | grep -E "hw-backup" && { echo "a run's .hw-backup files are on the Vita: another run is going or was killed; stop"; exit 1; }
 shots() {
   local n
+  free || return 1
   for n in $(ftp ls ux0:data/kh1 | awk '$3 ~ /^vgl-shot-.*\.ppm$/ { print $3 }'); do
     ftp get ux0:data/kh1/$n "$1/$n" && ftp rm ux0:data/kh1/$n
   done
 }
 finish() {
   echo "== restore"
+  free
   "$tv/hw_run.sh" --restore
   ftp get ux0:data/kh1/config.txt "$cfg-after.txt" && shasum "$cfg-after.txt"
   cmp "$cfg-before.txt" "$cfg-after.txt" && echo "owner's config.txt: the same as before the batch" || echo "OWNER'S config.txt DIFFERS: look"
