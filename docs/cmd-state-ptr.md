@@ -78,5 +78,34 @@ The `rec/submit` line (ms a window, averages over the stretch; Vita3K's clock):
 | on3 | 286 / 344 | 405 / 489 |
 
 Vita3K's times spread more than any effect here (the three `cmdptr=0` runs alone: 541-977 ms of GPU thread a window
-in the First District); **the gain is not measured**: it is the hardware pair's to show (the `rec/submit` line's
-recording and submit in the First District and the busier view, `cmdptr=0` against the default).
+in the First District).
+
+### The Vita pair (2026-11-16)
+
+0.8.160 installed by `tools/vita/hw_run.sh` (the owner's go-ahead in this session), Vita at 192.168.1.4, the same config
+as above (+ hw.game's `skipscenes=1`), four runs alternated: default, `cmdptr=0`, default, `cmdptr=0`; the room load at
+frame 2,837-2,838 in all, 131 windows and `7000 frames: stop` in all. Logs: `build/st7/hw/{on1,off1,on2,off2}`;
+`build/st7/agg.py LOG LO HI` makes the rows (pictures/s from the watchdog's shown count; ms a 2 s window).
+
+| stretch | run | pictures/s | recording | submit | GPU thread | game thread |
+| --- | --- | --- | --- | --- | --- | --- |
+| First District (4,450-5,700, 13 windows) | default | 22.87 / 22.91 | 581 / 582 | 1,275 / 1,273 | 1,458 / 1,460 | 1,418 / 1,416 |
+| | `cmdptr=0` | 22.83 / 22.80 | 581 / 579 | 1,290 / 1,292 | 1,499 / 1,495 | 1,421 / 1,415 |
+| busier view (6,560-6,950, 4 windows) | default | 29.43 / 29.44 | 470 / 470 | 574 / 573 | 1,205 / 1,201 | 1,201 / 1,204 |
+| | `cmdptr=0` | 29.18 / 29.43 | 464 / 463 | 595 / 601 | 1,216 / 1,221 | 1,197 / 1,204 |
+
+Sharing on the Vita (on2): First District 9,118 of 14,282 draw commands a window point at the one before (64 %), busier
+view 5,658 of 10,305 (55 %); 0 widened copies.
+
+What it shows:
+- **The GPU thread: -38 ms a window in the First District** (1,459 against 1,497; the pairs do not overlap) and -16 in the
+  busier view. It is the submit: -17 / -25 ms a window (the `uni4` compares and the `SET_UNIFORMS` left out).
+- **The recording does not change** (581 against 580; +7 in the busier view, inside the runs' spread). The record's
+  memcmp of the key and state (436 bytes) costs about what the copies it replaces did; the 544-byte clear and the
+  uniform setup it leaves out are not visible at this resolution.
+- **Pictures/s: +0.07 in the First District, +0.13 in the busier view**: within the noise. The ~255 ms a window
+  (arith., NP:5087-5091) this step was ranked by is not there: the per-command cost was not mostly the copies.
+- The First District's GPU thread is at 1,459 of 2,000 ms on 0.8.160 (the 0.8.0 figure of 1,873 is from before main's
+  later cuts); the game thread, at 1,417, is level with it.
+
+On by default (it is exact and costs nothing measurable); `cmdptr=0` stays as the off switch.
