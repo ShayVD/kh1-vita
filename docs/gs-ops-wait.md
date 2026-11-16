@@ -89,6 +89,23 @@ the copy has no notes. With `srcsig=0`, nothing is stored, and the copy holds no
 give the same signature and the same copied bytes, equal to memory's. The existing `gsfast_test` runs (`up`,
 `lz`, `id`, the `src_test` texsrc 0/1/2 equivalence) pass with the default on.
 
+**Checked on Vita3K (counters only; Vita3K's timing is not the Vita's).** The same 0.8.210 VPK, route
+`tt_vita.txt` with `goto=3,0,0` (Traverse Town from frame 2,838), `frames=5600`, defaults against `srcsig=0`,
+frames 2,900-5,600, 23 / 21 windows:
+
+| | defaults | `srcsig=0` |
+| --- | --- | --- |
+| frame-copy notes | 127 | 197 |
+| notes decoded by readers | 0.2 | 0.2 |
+| waiting blocks stored for a signature (srcsig) | 880 | 0 |
+
+In Traverse Town on Vita3K the copy's notes are almost never read by the GPU thread, even with `srcsig=0`, so
+`srcsig=1` stores ~880 blocks a window on the worker there without taking any decode off the GPU thread. An
+earlier Vita3K run without `goto` (Destiny Islands' island at 4,450-5,600, `fps` left at its default) showed
+377 notes decoded by readers with `srcsig=0`. The decodes depend on the place and on the timing between the
+threads. The Vita's 0.6.0 measurement (2,413 a window) was on the island. Whether Traverse Town on the Vita has
+them is for the batch to show; the reading below covers both outcomes.
+
 ## 3. The Vita batch (owner's turn)
 
 One VPK, `build/VPK/KH-Vita-0.8.210.vpk`, with only config.txt changing between runs. Each run uses the route
@@ -142,3 +159,8 @@ from the log.
 - If `srcsig=0` reads the same pictures/s as the defaults while the notes move as expected, the decodes were not
   what cost the 0.3. `srcsig` then stays on by judgement (it moves work off the limiting thread), and runs 7-11
   are the lead.
+- **If `srcsig=0` shows ~0 "notes decoded by readers" in Traverse Town** (as on Vita3K), `srcsig` has nothing
+  to save there and only adds worker stores. Keep it on if the defaults read within 0.1 pictures/s of
+  `srcsig=0` (the island's gain stands from the 0.6.0 logs). If the defaults read >= 0.3 lower in both runs,
+  turn the default to `srcsig=0`. Either way, runs 5-11 still name whatever else the five-off runs gain in
+  Traverse Town.
