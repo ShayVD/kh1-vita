@@ -394,6 +394,91 @@ static int up_m(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, const u8 *b
     return 0;
 }
 static u32 lg2(u32 v) { u32 n = 0; while (1u << n < v) n++; return n; }
+
+/* 2026-11-15 (docs/target-uploads.md "Stamps"; gsmem.c blk_id): the frame copy's block ids against the copy's bytes.
+ * Random uploads of a few buffers' bytes (whole blocks and not; plain, through kh1_gsmem_image_same, and bound to
+ * their source with texsrc), local copies (whole blocks and not), pixel writes and resets, a frame copy every few
+ * ops; after each copy every block is read from it, and a block with the id it had at the copy before must hold the
+ * bytes it had then.  Both must happen often: ids that stay (of each kind) and ids that move.  srchash 0: the
+ * bound blocks have no source key (a binding too large for the memo is the same): their id is the binding's store
+ * number */
+static void id_test(int srchash) {
+    static const u32 ps[] = { KH1_PSMCT32, KH1_PSMT8, KH1_PSMT4, KH1_PSMCT24, KH1_PSMCT16 };
+    static u32 was_id[16384][3], now[64];
+    static u8 was[16384][256];
+    u32 op, b, takes = 0, stay[4] = { 0, 0, 0, 0 }, moved = 0, bad = 0, r, sm = kh1_gsmem_texsrc, bs0, sh = kh1_gsmem_srchash;
+    rs = 20261115;
+    kh1_gsmem_srchash = srchash;
+    kh1_gsmem_reset();
+    kh1_gsmem_src_reset();
+    kh1_gsmem_fast(1);
+    kh1_gsmem_idchk = 1;
+    bs0 = kh1_gsmem_idchk_bad;
+    for (r = 0; r < 24; r++)
+        for (b = 0; b < sizeof sp_pool[0]; b++) sp_pool[r][b] = (u8)R();
+    memset(was_id, 0, sizeof was_id);
+    for (op = 0; op < 6000; op++) {
+        u32 c = R() % 16, j = R() % 5, psm = ps[j], bw = j == 2 ? 32 : j == 1 || j == 4 ? 16 : 8, bh = j == 1 || j == 2 ? 16 : 8;
+        u32 whole = R() % 4 != 0, w = whole ? bw * (1 + R() % (128 / bw)) : 1 + R() % 128, h = whole ? bh * (1 + R() % (64 / bh)) : 1 + R() % 64;
+        u32 x = whole ? bw * (R() % 4) : R() % 64, y = whole ? bh * (R() % 4) : R() % 32, bp = (R() % 6) * 0x40, tbw = 4;
+        u32 n = psm == KH1_PSMT4 ? (w * h + 1) / 2 : w * h * (psm == KH1_PSMCT32 ? 4 : psm == KH1_PSMCT24 ? 3 : psm == KH1_PSMCT16 ? 2 : 1);
+        const u8 *src = sp_pool[R() % 24];
+        if (psm == KH1_PSMT4 && (w & 1)) w++, n = (w * h + 1) / 2;
+        if (c < 4) up(1, psm, bp, tbw, x, y, w, h, src, n);
+        else if (c < 6) up(0, psm, bp, tbw, x, y, w, h, src, n);
+        else if (c < 10) {
+            kh1_gsmem_texsrc = 1;
+            up_m(psm, bp, tbw, x, y, w, h, src, n);
+            kh1_gsmem_texsrc = sm;
+        } else if (c < 12) /* a local copy between two of the buffers (the same one: overlapping) */
+            kh1_gsmem_trxdir(2, (R() % 6) * 0x40 | tbw << 16 | psm << 24, bp | tbw << 16 | psm << 24,
+                             (whole ? bw * (R() % 4) : R() % 64) | (whole ? bh * (R() % 4) : R() % 32) << 16, x | y << 16, w, h);
+        else if (c < 14) {
+            u32 k, cnt = 1 + R() % 8;
+            for (k = 0; k < cnt; k++) {
+                u32 px = R() % 256, py = R() % 96, v = kh1_gsmem_read_pixel(psm, bp, tbw, px, py);
+                kh1_gsmem_write_pixel(psm, bp, tbw, px, py, R() & 1 ? v : R());
+            }
+        } else if (c == 14 && R() % 64 == 0) kh1_gsmem_reset();
+        else if (c == 14) /* a source's bytes change under the same address: its sample moves (texsrc's trust) */
+            ;
+        if (R() % 3) continue;
+        CHECK("the copy is taken", kh1_gsmem_snap_take() >= 0);
+        takes++;
+        for (b = 0; b < 16384; b++) {
+            const u32 *id = kh1_gsmem_snap_id[b];
+            int same_id = was_id[b][2] && id[0] == was_id[b][0] && id[1] == was_id[b][1] && id[2] == was_id[b][2];
+            if (!id[2]) {
+                bad++;
+                continue;
+            }
+            if (same_id && b >= 0x200) { /* (never written: one read in eight) */
+                if ((b ^ takes) & 7) continue;
+            }
+            kh1_gsmem_snap_read_block(b, now);
+            if (same_id) {
+                stay[id[2] & 3] += b < 0x200;
+                if (memcmp(now, was[b], 256)) {
+                    if (bad++ < 8) printf("gsfast_test: block %04x keeps its id (kind %u) with other bytes after op %u\n", b, id[2], op);
+                }
+            } else {
+                moved++;
+                memcpy(was[b], now, 256);
+                was_id[b][0] = id[0]; was_id[b][1] = id[1]; was_id[b][2] = id[2];
+            }
+        }
+    }
+    fails += bad != 0;
+    CHECK("frame copies are taken", takes > 1000);
+    CHECK("ids of each kind stay over a copy", stay[1] > 10000 && (srchash ? stay[2] > 300 : !stay[2]) && stay[3] > 10000);
+    CHECK("ids move", moved > 20000);
+    CHECK("the take's own check finds nothing", kh1_gsmem_idchk_bad == bs0 && kh1_gsmem_idchk_n > 10000);
+    printf("gsfast_test: ids (srchash=%d): %u copies, ids kept by a written block: hash %u, source key %u, store number %u; moved %u; %u bad; "
+           "the take's check: %u blocks, %u bad\n", srchash, takes, stay[1], stay[2], stay[3], moved, bad, kh1_gsmem_idchk_n,
+           kh1_gsmem_idchk_bad - bs0);
+    kh1_gsmem_idchk = 0;
+    kh1_gsmem_srchash = (int)sh;
+}
 /* stage 4 part 2: run under each snapsrc (the frame copy's notes, read back by snap_read_block / _rect) */
 static void src_test_one(void);
 static void src_test(void) {
@@ -662,6 +747,12 @@ int main(int argc, char **argv) {
     if (argc > 1 && argv[1][0] == 'm') { /* stage 4 finish: the texture over two bindings only */
         multi_test();
         printf("gsfast_test: %s (multi: a texture over two bindings)\n", fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
+    if (argc > 1 && argv[1][0] == 'i' && argv[1][1] == 'd') { /* 2026-11-15: the frame copy's block ids */
+        id_test(1);
+        id_test(0);
+        printf("gsfast_test: %s (id: the frame copy's block ids against its bytes)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }
     if (argc > 1 && argv[1][0] == 'l' && argv[1][1] == 'z') { /* 2026-11-07: kblazy only, with a small kept pool */

@@ -1160,6 +1160,15 @@ static void pend_write(Target *t, u32 b, u64 m, int ct24) {
  * out): a pending whole block is not written when the target still holds the same words (the frame copy's, kept per
  * target and block when written); a draw forgets the blocks its region clip touches, a blit all of its target's */
 int kh1_vita_pendsame = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
+/* 2026-11-15 (vitagl.c's upstamp, here for the host's picture checks; KH1_HOST_UPSTAMP, default 1; 0 off; 2 with its
+ * checks; 3 the checks with the draws' forgetting left out): pendsame's test by the block's id in the frame copy
+ * (gsmem.c kh1_gsmem_snap_id) against the id it was last written with, no word read */
+int kh1_vita_upstamp = 1;
+volatile u32 kh1_vita_upstamp_hit[4], kh1_vita_upstamp_miss[4], kh1_vita_upstamp_checked, kh1_vita_upstamp_bad,
+    kh1_vita_upstamp_missed;
+volatile u32 kh1_vita_pend_all_us, kh1_vita_pend_all_n; /* the flushes with something pending: their whole time (tests, waits, writes) */
+#define PS_ON (kh1_vita_upstamp || kh1_vita_pendsame)
+static u32 (*ps_ip[KH1_CMD_TARGETS][512])[4];
 volatile u32 kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendsame_checked,
     kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px;
 static u32 *ps_pg[KH1_CMD_TARGETS][512];
@@ -1197,7 +1206,7 @@ static void ps_sync(u32 ti, const Target *t) {
 /* 2026-11-14 (vitagl.c's pendunder; KH1_HOST_PENDUNDER, default 1): a held block under a draw that keeps FBMSK's bits of
  * the target stays held in those bits, and is not written before a scene whose first draw covers it and keeps no other
  * bit (the conditions and the reasoning are at vitagl.c's kh1_vita_pendunder) */
-int kh1_vita_pendunder = 0; /* off since the Vita runs of 0.6.76: the compare costs what the write did (docs/target-uploads.md) */
+int kh1_vita_pendunder = 1; /* (2026-11-15: on again with upstamp; nothing with upstamp=0 pendsame=0) */
 volatile u32 kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid;
 int kh1_vita_pendlazy;
 static u32 ps_um[KH1_CMD_TARGETS], ps_nu[KH1_CMD_TARGETS];
@@ -1260,13 +1269,14 @@ static void ps_forget_block(u32 ti, const Target *t, u32 b) {
 }
 static void wait_scene(u32 n, int at);
 static int ps_test(u32 ti, Target *t, u32 b, int ct24) {
-    u32 rel, pg, w[64], f, keep = ~0u, a, bx, by;
-    if (!kh1_vita_pendsame || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw) return 0;
+    u32 rel, pg, w[64], f, keep = ~0u, a, bx, by, kind = 0;
+    int st = kh1_vita_upstamp, words = !st || st >= 2, eq = 1, same = 1;
+    if (!PS_ON || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw) return 0;
     ps_sync(ti, t);
     if (!blk_ok) return 0;
     rel = (b - t->fbp * 32) & 0x3FFF;
     pg = rel >> 5;
-    if (!(f = ps_ok[ti][rel]) || (f & 7) != (ct24 ? 5 : 1) || !ps_pg[ti][pg]) return 0;
+    if (!(f = ps_ok[ti][rel]) || (words && !ps_pg[ti][pg]) || (st && !ps_ip[ti][pg])) return 0;
     a = (rel & 31) * 64;
     bx = pg % t->fbw * 64 + inv_x[a];
     by = pg / t->fbw * 32 + inv_y[a];
@@ -1276,8 +1286,36 @@ static int ps_test(u32 ti, Target *t, u32 b, int ct24) {
             return 0;
         keep = ps_um[ti];
     }
-    gs_read_block(b, w);
-    if (memcmp(ps_pg[ti][pg] + (rel & 31) * 64, w, 256)) return 0;
+    if (st) { /* upstamp: the id, no word read */
+        const u32 *id = kh1_gsmem_snap_id[b & 0x3FFF], *hid = ps_ip[ti][pg][rel & 31];
+        kind = id[2] & 3;
+        eq = (f & 7) == (ct24 ? 5u : 1u) && kind && id[0] == hid[0] && id[1] == hid[1] && id[2] == hid[2];
+        if (!eq && !words) {
+            kh1_vita_upstamp_miss[kind]++;
+            return 0;
+        }
+    }
+    if (words || (kh1_vita_pendunder == 2 && (f & 8))) gs_read_block(b, w);
+    if (words) {
+        same = (f & 7) == (ct24 ? 5u : 1u) && !memcmp(ps_pg[ti][pg] + (rel & 31) * 64, w, 256);
+        if (st) {
+            if (eq) {
+                kh1_vita_upstamp_checked++;
+                if (!same) {
+                    if (kh1_vita_upstamp_bad++ < 16)
+                        printf("kh1-gxm: upstamp check: block %04x (target rt %u, fbp %03x) has the id it was written with "
+                               "(kind %u, %08x %08x) and other words\n", b & 0x3FFF, t->rt, t->fbp, kind,
+                               kh1_gsmem_snap_id[b & 0x3FFF][0], kh1_gsmem_snap_id[b & 0x3FFF][1]);
+                    return 0;
+                }
+            } else {
+                kh1_vita_upstamp_miss[kind]++;
+                kh1_vita_upstamp_missed += (u32)same;
+                return 0;
+            }
+        } else if (!same) return 0;
+    }
+    if (st) kh1_vita_upstamp_hit[kind]++;
     if (f & 8) {
         kh1_vita_pendunder_kept++;
         ps_owed[ps_owed_n++] = (u16)((b & 0x3FFF) | (ct24 ? 0x8000 : 0));
@@ -1295,7 +1333,7 @@ static int ps_test(u32 ti, Target *t, u32 b, int ct24) {
         }
     } else kh1_vita_pendsame_kept++;
     if ((f & 8) && kh1_vita_pendunder == 2 && kh1_gxm_mock_raster) return 1; /* (marked: the held bits are the words') */
-    if (kh1_vita_pendsame >= 2) {
+    if (kh1_vita_pendsame >= 2 || st >= 2) {
         u32 y, c, d = 0;
         wait_scene(t->used, 1);
         for (y = 0; y < 8; y++)
@@ -1313,18 +1351,22 @@ static int ps_test(u32 ti, Target *t, u32 b, int ct24) {
 }
 static void ps_store(u32 ti, Target *t, u32 b, int ct24) {
     u32 rel, pg, a;
-    if (!kh1_vita_pendsame || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw) return;
+    int st = kh1_vita_upstamp, words = !st || st >= 2;
+    if (!PS_ON || !kh1_pipes_snap || !kh1_vita_pendfast || !t->mem || !t->fbw) return;
     ps_sync(ti, t);
     if (!blk_ok) return;
     rel = (b - t->fbp * 32) & 0x3FFF;
     pg = rel >> 5;
     a = (rel & 31) * 64;
     if (pg % t->fbw * 64 + inv_x[a] + 8 > t->w || pg / t->fbw * 32 + inv_y[a] + 8 > t->h ||
-        (!ps_pg[ti][pg] && !(ps_pg[ti][pg] = malloc(32 * 256)))) {
+        (words && !ps_pg[ti][pg] && !(ps_pg[ti][pg] = malloc(32 * 256))) ||
+        (st && !ps_ip[ti][pg] && !(ps_ip[ti][pg] = malloc(32 * sizeof **ps_ip[0]))) ||
+        (st && !kh1_gsmem_snap_id[b & 0x3FFF][2])) {
         ps_forget_block(ti, t, b);
         return;
     }
-    gs_read_block(b, ps_pg[ti][pg] + (rel & 31) * 64);
+    if (st) memcpy(ps_ip[ti][pg][rel & 31], kh1_gsmem_snap_id[b & 0x3FFF], 12);
+    if (words) gs_read_block(b, ps_pg[ti][pg] + (rel & 31) * 64);
     if (!ps_ok[ti][rel]) ps_nok[ti]++;
     else if (ps_ok[ti][rel] & 8) ps_nu[ti]--;
     ps_ok[ti][rel] = ct24 ? 5 : 1;
@@ -1359,13 +1401,24 @@ static void ps_pay(void) {
     ps_owed_n = 0;
 }
 
+/* 2026-11-15: the flush's clock: on the host the thread's CPU time (the stand-in's sceKernelGetProcessTimeWide is 0) */
+#ifdef KH1_HOST
+extern int kh1_host_cgt(int, void *) __asm__("clock_gettime"); /* (the C library's own: the headers here are the Vita SDK's) */
+static SceUInt64 pend_clock(void) {
+    long ts[2] = { 0, 0 };
+    kh1_host_cgt(3 /* Linux CLOCK_THREAD_CPUTIME_ID */, ts);
+    return (SceUInt64)ts[0] * 1000000u + (SceUInt64)(ts[1] / 1000);
+}
+#else
+#define pend_clock sceKernelGetProcessTimeWide
+#endif
 /* the pending uploads written for the targets in `sel` (bit i: tgt[i]), the others left pending.  Session 150: a
  * wait for the GPU (one for them all) only when a scene not yet finished drew or sampled one of those targets (the
  * Dive's mid-frame flush is for two targets no scene of the frame had used yet, ~5 ms a frame of waiting) */
 static void pend_flush_sel(u32 sel, int at) {
     u32 i, k = 0, wait = 0, why = 0;
     int any = 0;
-    SceUInt64 t1 = 0;
+    SceUInt64 t1 = 0, ta = pend_clock();
     for (i = 0; i < KH1_CMD_TARGETS; i++)
         if (sel >> i & 1 && tgt[i].pend && tgt[i].used > wait) {
             wait = tgt[i].used;
@@ -1388,7 +1441,7 @@ static void pend_flush_sel(u32 sel, int at) {
                     kh1_vita_pend_wait_us[tgt[why].rt < KH1_RT_COUNT ? tgt[why].rt : KH1_RT_OTHER] +=
                         (u32)(sceKernelGetProcessTimeWide() - t0);
                 } else kh1_vita_pend_nowait++;
-                t1 = sceKernelGetProcessTimeWide(); /* 2026-11-04: the writes timed once a flush, not each block's */
+                t1 = pend_clock(); /* 2026-11-04: the writes timed once a flush, not each block's */
             }
             any = 1;
             for (j = 0; j < KH1_CMD_TARGETS; j++)
@@ -1403,10 +1456,12 @@ static void pend_flush_sel(u32 sel, int at) {
         }
         if (pend_own[b]) pend_list[k++] = (u16)b;
     }
-    if (any) kh1_vita_pend_us += (u32)(sceKernelGetProcessTimeWide() - t1);
+    if (any) kh1_vita_pend_us += (u32)(pend_clock() - t1);
     pend_n = k;
     for (i = 0; i < KH1_CMD_TARGETS; i++)
         if (sel >> i & 1) tgt[i].pend = 0;
+    kh1_vita_pend_all_us += (u32)(pend_clock() - ta);
+    kh1_vita_pend_all_n++;
 }
 static void pend_flush(Target *only) { pend_flush_sel(only ? 1u << (u32)(only - tgt) : ~0u, 1); }
 
@@ -1745,6 +1800,18 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                    kh1_vita_pendsame_kept, kh1_vita_pendsame_new, kh1_vita_pendsame_forgot, kh1_vita_pendunder,
                    kh1_vita_pendunder_kept, kh1_vita_pendunder_put, kh1_vita_pendunder_paid, kh1_vita_pendunder_marked,
                    kh1_vita_pendunder_left, kh1_vita_pendsame_checked, kh1_vita_pendsame_bad, kh1_vita_pendsame_bad_px);
+        if (nf % 500 == 0)
+            printf("kh1-gxm: upstamp=%d: frame %u: blocks left out by their id: hash %u, source key %u, store number %u; written "
+                   "with another id: hash %u, source key %u, store number %u, none %u; check: %u left out compared with the kept "
+                   "words, %u differed; %u written whose words were the kept ones; frame copies: %u blocks checked, %u with the "
+                   "same id and other bytes (last %05x); ids taken: hash %u, source key %u, store number %u; %u flushes took %u us in all, "
+                   "%u us of it writing %u blocks\n",
+                   kh1_vita_upstamp, nf, kh1_vita_upstamp_hit[1], kh1_vita_upstamp_hit[2], kh1_vita_upstamp_hit[3],
+                   kh1_vita_upstamp_miss[1], kh1_vita_upstamp_miss[2], kh1_vita_upstamp_miss[3], kh1_vita_upstamp_miss[0],
+                   kh1_vita_upstamp_checked, kh1_vita_upstamp_bad, kh1_vita_upstamp_missed, kh1_gsmem_idchk_n,
+                   kh1_gsmem_idchk_bad, kh1_gsmem_idchk_bad_b, kh1_gsmem_id_kind[1], kh1_gsmem_id_kind[2], kh1_gsmem_id_kind[3],
+                   kh1_vita_pend_all_n, kh1_vita_pend_all_us, kh1_vita_pend_us, kh1_vita_pend_full);
+        if (nf % 500 == 0) fflush(0); /* (every stream: stdout is the Vita SDK header's here) */
     }
 #endif
     if (!ready) return;
@@ -1849,8 +1916,12 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
                 pend_scene_tgt = c->tgt;
                 put.nv = 0;
                 ps_owed_n = 0;
-                if (need >> c->tgt & 1 && kh1_vita_pendsame && kh1_vita_pendunder && ps_nu[c->tgt]) ps_look(r, i, cur);
-                if (need >> c->tgt & 1 && kh1_vita_pendgpu && !scene_done(cur->used) && put_fill(cur))
+                if (need >> c->tgt & 1 && PS_ON && kh1_vita_pendunder && ps_nu[c->tgt]) ps_look(r, i, cur);
+                /* (2026-11-15: not on a frame the host's stand-in does not rasterise: put_draw's quads would never reach the
+                 * target's memory there while the blocks stop being pending and, with upstamp or pendsame, count as held:
+                 * the CPU writes them then, as it does when the target's scene is done.  The frame-3019 3D hash of the
+                 * first upstamp runs differed on / off by exactly that) */
+                if (need >> c->tgt & 1 && kh1_vita_pendgpu && kh1_gxm_mock_raster && !scene_done(cur->used) && put_fill(cur))
                     need &= ~(1u << c->tgt); /* 2026-11-01: the GPU writes them, first in the scene (put_draw) */
                 if (need) { /* (with pendlazy only the scene's targets, as vitagl.c: the others' blocks stay pending) */
                     if (kh1_vita_pendlazy) pend_flush_sel(need, 1);
@@ -2047,7 +2118,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             u64 vat = (u64)c->v0 * 32;
             void *vb, *fb;
             ps_skipped0 = skipped;
-            if (cur && kh1_vita_pendsame != 3 && ps_nok[cur - tgt]) { /* pendsame, pendunder */
+            if (cur && kh1_vita_pendsame != 3 && kh1_vita_upstamp != 3 && ps_nok[cur - tgt]) { /* pendsame, upstamp, pendunder */
                 u32 keep = pk && !pk->blend && pk->shader.fetch == 2 && !pk->shader.setup && !c->stencil && !pk->stencil
                                ? (u32)pk->shader.fbm[0] | (u32)pk->shader.fbm[1] << 8 | (u32)pk->shader.fbm[2] << 16 |
                                      (u32)pk->shader.fbm[3] << 24 : 0;
@@ -2410,6 +2481,8 @@ int kh1_vita_gxm_init(void) {
     if (getenv("KH1_HOST_PENDLAZY")) kh1_vita_pendlazy = atoi(getenv("KH1_HOST_PENDLAZY")); /* config.txt's pendlazy= */
     if (getenv("KH1_HOST_PENDUNDER")) kh1_vita_pendunder = atoi(getenv("KH1_HOST_PENDUNDER")); /* config.txt's pendunder= */
     if (getenv("KH1_HOST_PENDSAME")) kh1_vita_pendsame = atoi(getenv("KH1_HOST_PENDSAME")); /* config.txt's pendsame= */
+    if (getenv("KH1_HOST_UPSTAMP")) kh1_vita_upstamp = atoi(getenv("KH1_HOST_UPSTAMP")); /* config.txt's upstamp= */
+    kh1_gsmem_idchk = kh1_vita_upstamp >= 2;
     if (getenv("KH1_HOST_PENDSRC")) kh1_gsmem_pendsrc = atoi(getenv("KH1_HOST_PENDSRC")); /* stage 4 finish: pendsrc= */
 #endif
     sceIoMkdir(SHADER_DIR, 0777);

@@ -57,7 +57,13 @@ static u32 blk_ver[16384];
 static u32 blk_h0[16384], blk_h1[16384];
 static u8 blk_hok[16384];
 #define TOUCHED(pg) (dirty_pg[(pg) & 511] = 1, wr_pg[(pg) & 511] = seq)
-#define STORED(b) (TOUCHED((b) >> 5), page_ver[(b) >> 5 & 511] = blk_ver[(b) & 16383] = ver_now, blk_hok[(b) & 16383] = 0)
+/* 2026-11-15 (docs/target-uploads.md "Stamps"): a number no store has had before, given to a block by every store that
+ * changes one of its bytes (the three places that clear blk_hok: STORED, st32_was, a binding to a source in sb_bind;
+ * every writer of vm goes through one of them or sets the block's hash, bh_keep).  With the hash and the binding's
+ * key it names the block's bytes for the frame copy's readers (blk_id, kh1_gsmem_snap_id) */
+static u32 blk_wst[16384], wst_now;
+#define STORED(b) (TOUCHED((b) >> 5), page_ver[(b) >> 5 & 511] = blk_ver[(b) & 16383] = ver_now, blk_hok[(b) & 16383] = 0, \
+                   blk_wst[(b) & 16383] = ++wst_now)
 /* 2026-11-07 (docs/native-plan.md "Kept blocks copied when read"): blocks whose bytes are a kept block's not yet copied
  * in (kb_apply with kh1_gsmem_kblazy): lz_s[b] is 1 + the kb_pool slot, 0 when vm holds the block's bytes.  Every
  * other piece of state (stamps, versions, drawn bits, content hashes) is already as the copy leaves it; whatever
@@ -178,6 +184,8 @@ void kh1_gsmem_reset(void) {
     for (i = 0; i < 512; i++) page_ver[i] = ver_now; /* every page's bytes are new */
     for (i = 0; i < 16384; i++) blk_ver[i] = ver_now;
     memset(blk_hok, 0, sizeof blk_hok);
+    wst_now++; /* (never started again: a stamp from before the reset is not given twice) */
+    for (i = 0; i < 16384; i++) blk_wst[i] = wst_now;
     memset(lz_s, 0, sizeof lz_s); /* 2026-11-07: no kept block waits to be copied into the cleared memory */
     lz_n = 0;
     kh1_gsmem_src_reset(); /* 2026-11-10: nor a source-bound one */
@@ -277,6 +285,7 @@ static void st32_was(u32 w, u32 o, u32 v) {
     if (o == v) return;
     page_ver[w >> 11 & 511] = blk_ver[w >> 6 & 16383] = ver_now;
     blk_hok[w >> 6 & 16383] = 0;
+    blk_wst[w >> 6 & 16383] = ++wst_now;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     __builtin_memcpy(vm + w * 4, &v, 4);
 #else
@@ -2124,6 +2133,7 @@ static void sb_bind(const void *src, u32 bytes, int chk) {
             wr_pg[pg] = seq;
             page_ver[pg] = blk_ver[b] = ver_now;
             blk_hok[b] = 0;
+            blk_wst[b] = ++wst_now;
             if (hp) { /* 2026-11-13 (gs-ops): its hash, when a store under the same key found it */
                 if (hp[j][0] | hp[j][1]) {
                     blk_h0[b] = hp[j][0];
@@ -3472,6 +3482,64 @@ static u32 lz_mark[16384];
 static void *snp_free[SNP_FREE];
 static u32 snp_nfree;
 
+/* ---- 2026-11-15 (docs/target-uploads.md "Stamps"; vitagl.c / gxm.c upstamp) ----
+ * What names block b's bytes without reading them, three words: {h0, h1, 1} its content hash while that is known
+ * (blk_hok: the block uploads, the kept blocks and a source's remembered hashes set it; equal hashes are taken as equal
+ * bytes, as the texture cache's signatures take them); {the binding's memo id, the block's place in its rectangle, 2}
+ * for a block waiting in a source whose hash is not known (srchash's key: the same source address, size, sample,
+ * generation, PSM and row length are the same bytes, texsrc's own trust; ids are not given twice); else {blk_wst, 0, 3},
+ * the number of the last store that changed a byte of it.  The same three words for the same block at two frame copies:
+ * the same 256 bytes.  Not the converse (a block stored with other bytes and back has a new number until something
+ * hashes it).  kh1_gsmem_snap_id is the frame copy's: set at a take for every block of a page the take copies and for
+ * every block it notes in a source, which are all the blocks whose bytes can have changed since the take before
+ * (a store that changes a byte dirties its page; a binding puts its blocks on lz_list); {0, 0, 0} before the first take.
+ * kh1_gsmem_idchk (the check mode, with upstamp=2): the bytes each such block has at the take (a noted one decoded
+ * from its source) are kept, and a block with the id it had at the take before and other bytes is counted */
+u32 kh1_gsmem_snap_id[16384][4];
+int kh1_gsmem_idchk;
+u32 kh1_gsmem_idchk_n, kh1_gsmem_idchk_bad, kh1_gsmem_idchk_bad_b, kh1_gsmem_id_kind[4];
+static u8 *idc_vm;
+static u32 (*idc_id)[4];
+static void blk_id(u32 b, u32 *o) {
+    o[3] = 0;
+    if (blk_hok[b]) {
+        o[0] = blk_h0[b];
+        o[1] = blk_h1[b];
+        o[2] = 1;
+        return;
+    }
+    if (sb_of[b]) {
+        u32 i = sb_of[b] - 1u;
+        if (!sbd[i].chk && kh1_gsmem_srchash && sbd[i].hid && sbm[sbd[i].hm].id == sbd[i].hid) {
+            o[0] = sbd[i].hid;
+            o[1] = (sb_xy[b] >> 16) / blk_h(sbd[i].psm) * (sbd[i].w / blk_w(sbd[i].psm)) + (sb_xy[b] & 0xFFFF) / blk_w(sbd[i].psm);
+            o[2] = 2;
+            return;
+        }
+    }
+    o[0] = blk_wst[b];
+    o[1] = 0;
+    o[2] = 3;
+}
+static void idc_block(u32 b, const u8 *bytes) {
+    if (!idc_vm) {
+        idc_vm = (u8 *)malloc(VM_BYTES);
+        idc_id = (u32 (*)[4])malloc(sizeof kh1_gsmem_snap_id);
+        if (!idc_vm || !idc_id) {
+            kh1_gsmem_idchk = 0;
+            return;
+        }
+        memset(idc_id, 0, sizeof kh1_gsmem_snap_id);
+    }
+    kh1_gsmem_idchk_n++;
+    if (idc_id[b][2] && !memcmp(idc_id[b], kh1_gsmem_snap_id[b], 12) && memcmp(idc_vm + b * 256, bytes, 256)) {
+        kh1_gsmem_idchk_bad++;
+        kh1_gsmem_idchk_bad_b = b | kh1_gsmem_snap_id[b][2] << 16;
+    }
+    memcpy(idc_vm + b * 256, bytes, 256);
+    memcpy(idc_id[b], kh1_gsmem_snap_id[b], 12);
+}
+
 /* a block (256 bytes at d) from its source's pixels (s its top left pixel's byte, stride bytes a row), as band_*
  * store it; reads only band_init's layout tables, so any thread may call it */
 static void snp_decode(u8 *d, u32 psm, const u8 *s, u32 stride) {
@@ -3632,6 +3700,11 @@ int kh1_gsmem_snap_take(void) {
             dirty_pg[p] = 0;
             snap_ver[p] = snap_takes;
             n++;
+            for (b = p * 32; b < p * 32 + 32; b++) { /* 2026-11-15: the blocks' ids (a waiting one's again below) */
+                blk_id(b, kh1_gsmem_snap_id[b]);
+                kh1_gsmem_id_kind[kh1_gsmem_snap_id[b][2]]++;
+                if (kh1_gsmem_idchk && !sb_of[b]) idc_block(b, vm + b * 256);
+            }
             if (snp_pc[p]) { /* (the page's bytes are memory's now: its notes go) */
                 for (b = p * 32; b < p * 32 + 32; b++)
                     if (snp_src[b]) {
@@ -3655,6 +3728,13 @@ int kh1_gsmem_snap_take(void) {
         snp_src[b] = at;
         snp_st[b] = (u16)st;
         snp_psm[b] = (u8)sbd[sb_of[b] - 1].psm;
+        blk_id(b, kh1_gsmem_snap_id[b]); /* 2026-11-15 */
+        kh1_gsmem_id_kind[kh1_gsmem_snap_id[b][2]]++;
+        if (kh1_gsmem_idchk) {
+            u8 t[256] __attribute__((aligned(16)));
+            snp_decode(t, snp_psm[b], at, st);
+            idc_block(b, t);
+        }
     }
     kh1_gsmem_snp_left += snp_n;
     memcpy(snap_seq, page_seq, sizeof snap_seq);

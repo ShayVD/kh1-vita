@@ -411,6 +411,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/gsfast_lz" "$ROOT/tests/host/gsfast_test.c" "$ROOT/host/null/gsmem.c"
   "$W/gsfast_lz" lz > "$W/gsfast_lz.log" || { cat "$W/gsfast_lz.log"; exit 1; }
   tail -n 1 "$W/gsfast_lz.log"
+  # 2026-11-15: the frame copy's block ids (gsmem.c blk_id, docs/target-uploads.md "Stamps") against its bytes
+  "$W/gsfast_test" id > "$W/gsfast_id.log" || { cat "$W/gsfast_id.log"; exit 1; }
+  tail -n 1 "$W/gsfast_id.log"
   # the 2D canvas map and the full-screen rules (host/port/canvas.c, session 93)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/canvas_test" \
       "$ROOT/tests/host/canvas_test.c" "$ROOT/host/port/canvas.c" "$ROOT/host/port/view.c"

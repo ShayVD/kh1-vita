@@ -1,4 +1,234 @@
-# The GPU thread's uploads into targets (`pendsame=`, `pendunder=`)
+# The GPU thread's uploads into targets (`upstamp=`, `pendsame=`, `pendunder=`)
+
+## Stamps: the cut without reading the block (`upstamp=`, 2026-11-15, `feat/upload-stamps`, VPK 0.7.70-0.7.71)
+
+config.txt `upstamp=` (default 1; 0 off; 2 with its checks; 3 the checks' own test); host `KH1_HOST_UPSTAMP`. The
+sections below this one are PR #93's `pendsame` / `pendunder` as written; this one is the approach their Vita
+runs named as left: know from the GS side that a block did not change, and never read it.
+
+**What is compared.** The frame copy of GS memory now carries three words a block that name its 256 bytes without
+reading them (`host/null/gsmem.c` `blk_id`, `kh1_gsmem_snap_id`), set at each frame copy for every block of a page
+the copy takes and every block it notes in a source:
+
+| kind | the three words | when | equal words mean |
+| --- | --- | --- | --- |
+| 1, content hash | `blk_h0`, `blk_h1`, 1 | the block's hash is known (`blk_hok`): the whole-block uploads set it as they store (`band_*`), the kept blocks and a source's remembered hashes bring it, a texture signature computes it | the same bytes, by the 64-bit hash the texture cache's signatures already rest on |
+| 2, source key | the binding's memo id, the block's place in its rectangle, 2 | the block waits in a source (texsrc) and no store has hashed it yet | the same source address, size, sample, generation, PSM and row length: texsrc's own trust (the texture cache's key for the same texture) |
+| 3, store number | `blk_wst`, 0, 3 | else | no store changed a byte of the block since (a counter never given twice) |
+
+The same three words for the same block at two frame copies are the same bytes. The converse does not hold (a
+block stored with other bytes and back gets a new store number until something hashes it): that only costs a write.
+
+**Every writer of GS memory, and what it does to the id.** `vm` is static in `gsmem.c`; every store into it goes
+through one of three places that clear the block's hash, and each of them now gives the block a new store number,
+or it sets the hash of what it stored:
+
+| writer | path | id after |
+| --- | --- | --- |
+| host-to-local uploads, whole blocks (CT32 / Z32, T8, T4) | `trx_bulk` -> `band_c32` / `band_t8` / `band_t4` -> `band_mark` | hash of the stored bytes (`bh_keep`), changed or not |
+| host-to-local uploads, rows, runs and single pixels (all PSMs, CT24's `trx_bulk24`, `trx_pixel`) | `st32` / `st32_was`, `put_at`, `STORED` | new store number when a byte changed; untouched when the bytes were the same |
+| the same upload again (`kh1_gsmem_image_same`), its kept blocks (`kb_apply`, lazy or not) | `STORED` when the block changes, then the kept hash | the kept block's hash |
+| an upload bound to its source (`sb_bind`) | hash cleared, or taken from the source's memo | new store number, then kind 2 (or the remembered hash) while it waits |
+| a waiting block stored when read (`sb_put`, `lz_block`) | `band_*` + `bh_keep`; a kept block's bytes copied in | the hash (the id it was given when bound or applied still names those bytes) |
+| a waiting block overwritten whole (`sb_unwait`) | `STORED` | new store number |
+| local-to-local copies: whole blocks (`cp_blocks`) | `STORED` when the bytes differ, then the source block's hash if known | the source's hash, or a new store number |
+| local-to-local copies: by address tables or pixel by pixel (`cp_fast`, the loop) | `wr32` / `put_at` | new store number when a byte changed |
+| the software ops left in the GS worker: sprites into the model's pixels, flat sprites for the present, pixel writes (`kh1_gsmem_sprite`, `kh1_gsmem_flat_sprite`, `kh1_gsmem_write_pixel`) | `wr32` / `put_at` | new store number when a byte changed |
+| `kh1_gsmem_reset` | all blocks | one new store number for all |
+| the frame copy itself: the take's page copies; a noted block decoded by its reader (`snp_put`) | not GS memory; the copy's bytes become what the id already names | unchanged |
+
+A draw the model does not rasterise (`kh1_gsmem_draw`) writes no byte of `vm` (it marks pages as a render's output);
+what it does to a target's pixels is the backend's business (the forgetting below). The CLUT buffer is not GS
+memory.
+
+**Which ids a frame copy refreshes.** A store that changes a byte dirties its page (`TOUCHED`), and the take
+copies dirty pages; a binding does not dirty its page but puts its blocks on `lz_list`, which the take walks to
+note them. Those two sets are every block whose bytes can differ from the copy before, so ids are set there and
+nowhere else (a hash computed later for unchanged bytes leaves an older, still true id in the copy).
+
+**The backend** (`host/vita/vitagl.c`, and `host/vita/gxm.c` for the host's picture checks). `pendsame`'s machine
+is kept whole: per target and block, whether the target's pixels still are what was last written (forgotten under
+a draw's scissor rectangle, a blit, a partial write, a target made again), and `pendunder`'s blocks held under a
+covering draw that keeps FBMSK's bits. Only the test changes: the three words the block was last written with are
+kept (512 bytes a page of the target) and compared with the copy's three words. No word of the block is read: not
+from the frame copy, not from the kept words. `pendunder` is on by default again (it does nothing with
+`upstamp=0 pendsame=0`, which is the code path of 0.6.77).
+
+**The checks** (`upstamp=2`; slow, it waits for the GPU at every block left out):
+1. *By contents.* The 64 words are kept as `pendsame` keeps them; every block the stamp leaves out is compared
+   with them (a difference is counted, logged with the block and its id, and the block written).
+2. *What the stamp misses.* A block written though its words equal the kept ones is counted.
+3. *The pixels.* `pendsame=2`'s check: the target's pixels of each block left out against its words (real on the
+   Vita and in the host's rasteriser; blind to draws in Vita3K, see below).
+4. *Every block of GS memory, not only the pended ones* (`kh1_gsmem_idchk`): at each frame copy the bytes of
+   every block the copy takes or notes are kept, and a block with the same id as at the copy before and other
+   bytes is counted. This is the check that would catch a writer of GS memory that moves no stamp, wherever it
+   writes.
+`upstamp=3` leaves the draws' forgetting out, so check 3 must report differences (the checks' own test).
+
+
+**Measured on the Vita (2026-11-16, VPK 0.7.71, `build/hw/stamps-tt-*` in the main checkout; three runs through
+`tools/vita/hw_run.sh`, the owner's config plus `frames=7000 renderer=native fps=1 wide=1`, Traverse Town
+`tt_vita.txt`; one pair, not two: the hardware batch was trimmed to 25 minutes). The cut is exact on the hardware
+and a small gain: +0.5 pictures/s in the First District.**
+
+Means of the watchdog's 2 s windows lying wholly inside a stretch (`hwagg.py`, as PR #93's table); ms and blocks
+are of a 2 s window:
+
+| Traverse Town | save's room | First District (4,450-5,700) | pause menu | busier view (6,560-6,950) | 3,000-7,000 |
+| --- | --- | --- | --- | --- | --- |
+| pictures/s, defaults (`upstamp=1`) | 29.6 | **26.4** | 42.4 | **19.0** | **27.1** |
+| pictures/s, `upstamp=0` | 29.4 | 25.9 | 42.6 | 18.8 | 26.6 |
+| GPU thread ms, on / off | 1,498 / 1,546 | 1,508 / 1,525 | 1,157 / 1,165 | 1,694 / 1,714 | 1,410 / 1,440 |
+| submit ms, on / off | 860 / 956 | 1,108 / 1,151 | 381 / 386 | 978 / 1,006 | 876 / 927 |
+| flushes of pending blocks, ms in all, on / off | | **213 / 294** | 0 / 0 | **199 / 261** | |
+| CPU's target-upload ms (the writes), on / off | 140 / 225 | 157 / 265 | 0 / 0 | 162 / 237 | 123 / 200 |
+| blocks written (capture + off-screen), on | 3,919 + 3,967 | 9,153 + 3,963 | 0 | 7,448 + 7,378 | 5,880 + 3,723 |
+| blocks written, off | 45,312 + 7,192 | 53,432 + 7,597 | 0 | 38,807 + 13,426 | 39,373 + 6,783 |
+| blocks left out by their id, on | | 49,008 | 0 | 36,980 | |
+
+- **On is 0.5 pictures/s faster in the First District and over frames 3,000-7,000, 0.2 in the busier view and the
+  save's room; the pause menu is the same within noise (it flushes nothing).** One pair only: PR #93's pairs on
+  this route repeated to 0.1, so 0.5 is a real difference and 0.2 is at the edge of one. PR #93's compare lost 0.7
+  on the same stretch; the stamp turns the same cut into a gain.
+- **The flushes fall by 81 ms a window in the First District (294 -> 213) and 62 ms in the busier view**, about
+  half of the 150-180 ms expected below: 78 % of the blocks are left out, but the 13,100 still written and the
+  three flushes a picture keep 213 ms (their waits for the GPU and the GPU's copy scenes are in that figure and
+  were not split from the writes). The GPU thread gets 17-48 ms of it back; the submit 28-96 ms.
+- **Check mode, `upstamp=2 pendunder=2`** (slow by design: 12.2 pictures/s): **1,671,559 blocks left out and
+  compared with their kept words, 0 differed; 0 written whose words were the kept ones; 2,245,740 blocks compared
+  at frame copies, 0 with the same id and other bytes; 796,806 kept blocks' pixels compared with the target, 0
+  differed; 874,752 blocks' held bits compared, 0 differed; 874,752 marked blocks read after their scene, 0 with a
+  marker pixel left.** On the Vita the target's memory is the GPU's surface, so these are the real pixel checks.
+  Every block left out carried a content hash.
+- Every run: `7000 frames: stop`; the owner's files restored after the batch (config.txt 147 bytes).
+- **Not run on the hardware:** Destiny Islands and the second pair (the trimmed batch). `FULL=1
+  build/tu/vita_batch.sh 0.7.71` is the whole of it.
+
+**Before the Vita runs (Vita3K and the host).**
+
+*Blocks left out, Vita3K 0.7.71, Traverse Town (`tt_vita.txt`, `goto=3,0,0`), a picture* (runs tt-on1 and tt-off5,
+whose pictures are identical; First District frames 4,450-5,700 / busier view 6,560-6,950):
+
+| a picture | First District, `upstamp=0` | `upstamp=1` | busier view, `upstamp=0` | `upstamp=1` |
+| --- | --- | --- | --- | --- |
+| uploads into targets (slot capture + off-screen) | 35 + 36 | 35 + 36 | 38 + 39 | 38 + 39 |
+| blocks pended | 3,293 | 3,330 | 4,202 | 4,202 |
+| blocks written | 897 (768 + 129) | **240** (176 + 65) | 896 (768 + 128) | **130** (66 + 64) |
+| blocks left out by their id | 0 | **659** (-73 %) | 0 | **766** (-85 %) |
+| of them: the target still holds them / under a covering draw | | 287 / 371 | | 286 / 480 |
+| by kind of id: content hash / source key / store number | | 659 / 0 / 0 | | 766 / 0 / 0 |
+
+These are `pendsame` + `pendunder`'s counts of PR #93 (225 / 130 written a picture): the stamp finds every block
+the compare of contents found. The check mode counts it: **0 blocks were written whose words equalled the kept
+ones** in every check run below. In the pause menu nothing is written either way (2,452 blocks pended a picture,
+none flushed). A Vita window of 2 s holds ~52 pictures in the First District, so about 34,000 blocks a window
+would be left out there (PR #93's Vita runs wrote 60,400 blocks a window with the cuts off and counted 47,800 left
+out by `pendsame` + `pendunder`).
+
+*The checks.*
+
+| run | blocks left out, compared with their kept words | differed | written though the words were the kept ones | blocks compared at frame copies (`idchk`) | same id, other bytes |
+| --- | --- | --- | --- | --- | --- |
+| Vita3K 0.7.71, Traverse Town, `upstamp=2 pendunder=2`, 7,000 frames | 1,225,885 | **0** | 0 | 2,024,484 | **0** |
+| Vita3K 0.7.71, Destiny Islands (`goto=1,3,10`: the pier at sunset, then the island), 7,000 frames | 1,058,360 | **0** | 0 | 1,261,940 | **0** |
+| Vita3K 0.7.70, Traverse Town, `upstamp=2`, 7,000 frames | 1,212,863 | **0** | 0 | 2,010,584 | **0** |
+| host, Traverse Town (`tt2_en.txt`, `KH1_HOST_GOTO=3,0,0`), `KH1_HOST_UPSTAMP=2`, to frame 4,500 | 478,148 | **0** | 0 | 818,268 | **0** |
+| host, Destiny Islands (`shop_en.txt`, `KH1_HOST_GOTO=1,3,10`), `KH1_HOST_UPSTAMP=2`, to frame 4,500 | 630,600 | **0** | 0 | 752,060 | **0** |
+
+All these blocks carried a content hash. The pixel checks in the same Vita3K runs (544,801 + 681,084 and
+353,720 + 704,640 blocks' pixels against their words, 0 differed) say only that the CPU's own writes are
+consistent: Vita3K does not bring a draw back into a target's memory (the marker of `pendunder=2` is still there
+after every scene, as PR #93 found). On the host's rasteriser they are real (below); on the Vita they are run 9 of
+the batch.
+
+*The unit test* (`tests/host/gsfast_test.c id`, run by `tests/port_selftest.sh`): 6,000 random ops (uploads of 24
+buffers' bytes in five PSMs, whole blocks and not, plain, through `kh1_gsmem_image_same` and bound to their source;
+local copies; pixel writes of the same and of other bits; resets), a frame copy after a third of them, every
+block read from each copy: over 2,008 copies a written block kept its id 187,442 times by hash, 2,873 by source key
+and 732,233 by store number, 202,876 ids moved, and **no block kept its id with other bytes**; a second pass with
+`srchash=0` (bound blocks named by their binding's store number) the same. Taking the stamp out of any one of the
+three sites (`STORED`, `st32_was`, `sb_bind`) fails it (369,721 / 199,412 / 8,270 blocks with the same id and other
+bytes; the take's own check counts 33,095 / 20,519 / 5,104 of them).
+
+*Pictures, Vita3K 0.7.71* (window captures inside `hold=4600,5200,5760,6400,6900`, compared pixel by pixel, the
+fps counter left out; eight runs with the defaults and eight with `upstamp=0`). The room jump lands on frame 2,837
+to 2,841 from run to run, so only runs with the same jump frame are compared: 33 pairs. Runs with the same jump
+frame fall into classes of mutually identical pictures, and the classes do not follow the switch:
+- jump 2,840 (eight runs): {on1, on8, off5, off6, off7, off8} are identical at all five holds, {on7, off2} are
+  identical to each other, and the two classes differ at two holds (2,112 pixels, none by more than 8 of 255; 408
+  pixels in a 28 x 22 box: Donald's face in another frame of its blink);
+- jump 2,837: on6 and off4 are identical at all five; on2 differs from both by the same 6,516 and 604 pixels;
+- jump 2,839: on3 and off1 are identical at all five; jump 2,838: on4 and on5 differ at two holds (748, 732).
+**Of 18 on / off pairs 11 are identical at all five holds, and every difference between an on and an off run is
+also the difference between two runs of the same setting** (off2 / off5, on1 / on7, on2 / on6): run-to-run
+variation of the emulator's timing, not the switch. Every run: `7000 frames:
+stop`, 0 skipped draws. Destiny Islands by `goto=1,3,10` is a cutscene whose animation phase differs from run to run
+(the one same-jump pair differs in Sora's blink and the sea), so its captures decide nothing; `distart=1` in
+Vita3K (0.7.70, three holds, 0 pixels) reaches no frame copy and no upload into a target in 9,000 frames, so it
+decides nothing either. The host's hashes below are the picture check for that room.
+
+*The host's software rasteriser* (`tests/host/gxm_mock.c` under `host/vita/gxm.c`, which carries the same change:
+`KH1_HOST_UPSTAMP`; x86 under qemu-i386 in the `kh1fast` VM; `KH1_HOST_PENDLAZY=1 KH1_HOST_VITALIKE=1`, Traverse
+Town's First District by `tt2_en.txt` + `KH1_HOST_GOTO=3,0,0` and Destiny Islands by `shop_en.txt` +
+`KH1_HOST_GOTO=1,3,10`, 4,600 frames, a picture every 301st frame from 3,000: the display and the 3D target
+hashed).
+- *A fault of the stand-in found on the way, fixed in `gxm.c` (host only).* The first runs (a picture every 151st
+  frame) gave the 3D target another hash at frame 3,019 with the cut on (`8fb676cd`, the check mode the same)
+  than off (`03c0f6f7`), the display's the same. Cause: on a frame the stand-in does not rasterise, the GPU's copy
+  of pending blocks (`put_fill` / `put_draw`: quads, drawn when the target's scene is still in flight) never
+  reaches the target's memory, yet the blocks stop being pending and, with any of these cuts, count as held; a
+  later upload of the same words is then left out where the run without the cut writes it by the CPU. On the Vita
+  and in Vita3K the quads are drawn. `gxm.c` now lets the CPU write on unrasterised frames
+  (`kh1_gxm_mock_raster`); PR #93's host runs carried the same hazard and reported identical hashes; why they did not meet it was not looked into.
+  With that, the same point (frame 3,009 of the new runs) hashes the same on, off and in check mode in both rooms.
+- *Pictures on and off* (`KH1_HOST_UPSTAMP=0` / `1` / `2`): **every display and 3D target hash is identical in the three
+  modes: Traverse Town 6 pictures (frames 3,009, 3,310, 3,611, 3,912, 4,213, 4,514), Destiny Islands 6 (the same
+  frames)**; every other one is a real frame of the 30 fps room (278 and 185 draws at 3,310), the rest its repeat
+  frames. All six runs: `RUN-DONE rc=0`.
+- *The check on the host* (`KH1_HOST_UPSTAMP=2`: kept words, the target's pixels, every block at each frame copy):
+  to frame 4,500 of Traverse Town 478,148 blocks left out and compared with their kept words, 0 differed; 0 written
+  whose words were the kept ones; 478,148 blocks' pixels compared with their words (in the bits held), 0 differed;
+  818,268 blocks compared at frame copies, 0 with the same id and other bytes. Destiny Islands: 630,600 / 0 / 0 /
+  630,600 / 0 / 752,060 / 0. No check line printed in any run. (The first Destiny Islands check run failed to load
+  its save, the known fault of this route in a loaded VM: no `world 8 room 7` at frame 2,530; it was run again.)
+- *Time of the flushes on the host* (the GPU thread's CPU time inside `pend_flush_sel`: tests, waits and writes;
+  x86 under qemu, so only the ratio means anything): to frame 4,500, Traverse Town 17,966 flushes: 4,482 ms with
+  `upstamp=0` (859,484 blocks written) against 3,249 ms with the defaults (381,336 written, 478,148 left out), -28 %;
+  Destiny Islands 16,473 flushes: 3,975 ms (746,676 written) against 1,983 ms (116,076 written, 630,600 left out),
+  -50 %. The check mode is slower than either (5,712 / 6,301 ms: it reads and keeps every block). On this emulated
+  x86 a block left out still costs a good part of a written one's time (the loop over the pending list, the test,
+  the counters), where the Vita's written block pays for 256 bytes into uncached GPU memory; the ratio on the Vita is
+  the batch's to measure.
+
+
+**What is not covered.** Destiny Islands on the Vita; a second Vita pair. The source-key kind (2) and
+the store-number kind (3) left no block out in these routes (every pended block had a hash by its frame copy; the
+ids are taken at every frame copy whether the switch is on or not: ~800-1,300 a picture in the First District,
+the blocks of the 25-40 pages a copy takes);
+they are exercised by the unit test and by `idchk` (the frame copies took ~6,100 ids by source key and ~34,700 by
+store number in 3,000 host frames), not by a target. Fights with particle textures through the slot, the other
+worlds, the Dive's put path.
+
+**The Vita batch as planned** (runs 1 (one pair) and 3 were made, above: `build/tu/vita_batch.sh 0.7.71` in the worktree, logs to `build/hw/stamps-*` of the
+main checkout; trimmed at the coordinating session's request to runs 1 (one pair) and 3, ~25 min; `FULL=1` runs
+all of it, ~75 min; `hw_run.sh --restore` and the 147-byte config check at its end):
+1. Traverse Town, `tt_vita.txt`, `frames=7000 renderer=native fps=1 wide=1`: defaults against `upstamp=0`, twice,
+   alternating. Read pictures/s, the GPU thread's ms and the submit's ms in the First District (4,450-5,700) and
+   the busier view (6,560-6,950) with `hwagg.py`; the new `upstamp` line's "flushes of pending blocks took N ms in
+   all" (tests, waits and writes together) and its blocks left out; "uploads into targets written by the CPU".
+2. Destiny Islands, `distart=1 frames=12000 renderer=native fps=1 wide=1`: the same two pairs (frames 4,500-5,000
+   are the stretch below the cap).
+3. `upstamp=2 pendunder=2` once on the Traverse Town route: "left out compared with their kept words ... differed",
+   "with the same id and other bytes", the `pendsame` line's "compared with the target ... differed" and the
+   `pendunder` line's "held bits ... differed" and "marker pixel left" must all be 0 (slow by design).
+Expectation, not a measurement (PR #93's estimate for the compare was wrong, so this is stated with its basis
+only): its Vita runs priced a block at 4.1-4.2 us whether written or compared, 62,300 blocks a First District
+window in 259 ms. With ~73 % of them now two 16-byte reads, the flushes there should fall by roughly 150-180 ms
+a window of a GPU thread at ~1,500 ms.
+
+
+## `pendsame` and `pendunder` by contents (PR #93)
 
 Kept out of `docs/native-plan.md`, which is at the repository's 512 KiB limit for one file
 (`tools/check_no_assets.sh`). 2026-11-15, `feat/target-uploads`, VPK 0.6.70-0.6.77; config.txt `pendsame=`,
@@ -56,7 +286,7 @@ Means of the watchdog's 2 s windows lying wholly inside a stretch (the method gi
 - **What it leaves.** The uploads are still 257 ms a window of the GPU thread in the First District. A cut has to
   avoid reading the block at all: know from the GS side that a block's words did not change since the target last
   got them (a stamp per block set by the GS ops that write it), which `pendstamp` tried at the wrong place (below).
-  Not done here.
+  Not done here: done as `upstamp=`, the section above.
 
 The rest of this file is the work as written before the Vita runs; its estimate and its "default 1" are superseded
 by the above.
