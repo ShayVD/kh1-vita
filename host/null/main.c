@@ -1177,6 +1177,7 @@ int PlatSignalSema(int id);
 void kh1_null_threads_run(int sema);
 static u8 vb_pat[16];
 static u32 vb_pat_n, vb_pat_i, vb_hooks, vb_given;
+static unsigned long vb_pat_from; /* KH1_HOST_VBPAT_FROM (the Vita's vbpatfrom=): the pattern from this frame on */
 static unsigned long poslog;
 static void vblank_one(void);
 void kh1_host_vblank(void) {
@@ -1184,7 +1185,7 @@ void kh1_host_vblank(void) {
     int n = 1, i;
     if (in_vblank) return;
     in_vblank = 1;
-    if (vb_pat_n && D_004D90F4 == 0) {
+    if (vb_pat_n && D_004D90F4 == 0 && frames >= vb_pat_from) { /* (KH1_HOST_VBPAT_FROM=N: in time until frame N) */
         n = vb_pat[vb_pat_i++ % vb_pat_n];
         if (n == 0) n = D_002BBE0C + 1;
     }
@@ -1200,7 +1201,9 @@ void kh1_host_vblank(void) {
 }
 
 static void vblank_one(void) {
+    extern volatile u32 kh1_scene_vblanks; /* host/port/sceneskip.c: the script drivers' clock (host/ovr/scenetime.c) */
     frames++;
+    kh1_scene_vblanks++;
     if (poslog && frames % poslog == 0) {
         const f32 *q = D_002E26A0[0] ? (const f32 *)(D_002E26A0[0] + 0x10) : 0;
         extern volatile s32 D_002BBDF0;
@@ -1269,6 +1272,13 @@ static void vblank_one(void) {
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
     if (frames >= max_frames) {
         if (vb_pat_n) printf("kh1-host: KH1_HOST_VBPAT: %u vblanks given to the game in %u hooks\n", vb_given, vb_hooks);
+        {
+            extern int kh1_scene_time;
+            extern u32 kh1_scene_stat[6];
+            const u32 *s = kh1_scene_stat;
+            printf("kh1-host: scenetime=%d: %u script passes in %u steps of events (the most %u a step, %u vblanks); over the "
+                   "cap: %u vblanks made up, %u left out (a load)\n", kh1_scene_time, s[1], s[0], s[5], s[4], s[2], s[3]);
+        }
         kh1_gsq_sync();
         kh1_recq_drain(); /* session 142: the last frame's GPU work done (item B: its recording first, so this thread is
                            * never a second waiter beside the recording thread) */
@@ -1379,6 +1389,7 @@ int main(int argc, char **argv) {
     const char *nf = getenv("KH1_HOST_FRAMES");
     if (getenv("KH1_HOST_SHOT_FROM")) shot_from = strtoul(getenv("KH1_HOST_SHOT_FROM"), 0, 0);
     if (getenv("KH1_HOST_POSLOG")) poslog = strtoul(getenv("KH1_HOST_POSLOG"), 0, 0);
+    if (getenv("KH1_HOST_VBPAT_FROM")) vb_pat_from = strtoul(getenv("KH1_HOST_VBPAT_FROM"), 0, 0);
     if (getenv("KH1_HOST_NANTRACE")) nan_from = strtoul(getenv("KH1_HOST_NANTRACE"), 0, 0);
     if (getenv("KH1_HOST_VBPAT")) {
         char *q = getenv("KH1_HOST_VBPAT");
@@ -1449,6 +1460,11 @@ int main(int argc, char **argv) {
         { /* config.txt's skipscenes= (host/port/sceneskip.c): START skips a cutscene */
             extern int kh1_skip_scenes;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
+        }
+        { /* config.txt's scenetime= and scenelog= (host/ovr/scenetime.c: event scenes in time when pictures are late) */
+            extern int kh1_scene_time, kh1_scene_log;
+            if (getenv("KH1_HOST_SCENETIME")) kh1_scene_time = atoi(getenv("KH1_HOST_SCENETIME")) != 0;
+            if (getenv("KH1_HOST_SCENELOG")) kh1_scene_log = atoi(getenv("KH1_HOST_SCENELOG")) != 0;
         }
         if (getenv("KH1_HOST_T4BAND")) kh1_gsmem_t4band = atoi(getenv("KH1_HOST_T4BAND")); /* 2026-11-04: config t4band= */
         if (getenv("KH1_HOST_TEXBLK")) kh1_gsmem_texblk = atoi(getenv("KH1_HOST_TEXBLK")); /* 2026-11-04: config texblk= */
