@@ -1,0 +1,24 @@
+# tools/vita/returncheck.py's allow-list: game functions that leave their return value undefined on ARM (a bare
+# `return;` in a non-void function: no-value; a fall off its end: falls-off) where no caller reads that value.
+# Each row: PATH, FUNCTION, KIND, and why the value is never read.  A function a caller does read must be fixed in
+# the decomp instead (return the value the EE's v0 holds there), keeping the PS2 objects matching.
+# Checked 2026-11-16 against decomp bf2bf0cd (triage ticket 2, docs/vita-run-2026-11-16.md).
+#
+# Ticket 1 (session item-name-null): the five gamedata.c lookups below ARE read (an item's name, the crash of 0.8.0).
+# They are listed only until the decomp pin with ticket 1's fix lands; then the build prints them as stale: delete them.
+src/game/gamedata.c	func_001ee698	no-value	TICKET 1, NOT SAFE: the item name; fixed by the item-name-null decomp PR, delete this row with its pin
+src/game/gamedata.c	func_001eeb88	no-value	TICKET 1, NOT SAFE: equip/status name lookup; fixed by the item-name-null decomp PR, delete this row with its pin
+src/game/gamedata.c	func_001eebb0	no-value	TICKET 1, NOT SAFE: equip/status name lookup; fixed by the item-name-null decomp PR, delete this row with its pin
+src/game/gamedata.c	func_001eebd8	no-value	TICKET 1, NOT SAFE: equip name lookup; fixed by the item-name-null decomp PR, delete this row with its pin
+src/game/gamedata.c	func_001eec00	no-value	TICKET 1, NOT SAFE: equip name lookup; fixed by the item-name-null decomp PR, delete this row with its pin
+# The fall-offs: every caller ignores the value.
+src/game/trinity.nostrict.c	func_00158b88	falls-off	the only caller (obj/plctl.nostrict.c:591) declares it void
+src/obj/roomobj.nostrict.c	func_001323a0	falls-off	the only caller (obj/actor.nostrict.c:554) declares it void
+src/obj/class1b.nostrict.c	func_00152140	falls-off	an object task (obj/objtask.nostrict.c:253, t->f14) like its void siblings; the one returned call, func_00151fa0, is void itself
+src/memcard/mcstep.c	func_00235228	falls-off	called only through the step table D_00425BD0, typed void (*)(void) (mcstep.c:716)
+src/memcard/mcstep.c	func_002353a8	falls-off	called only through the step table D_00425BD0, typed void (*)(void) (mcstep.c:716)
+src/memcard/mcstep.c	func_002357f0	falls-off	called only through the step table D_00425BD0, typed void (*)(void) (mcstep.c:717)
+src/memcard/mcstep.c	func_00235950	falls-off	called only through the step table D_00425BD0, typed void (*)(void) (mcstep.c:717)
+src/memcard/mcstep.c	func_00235d70	falls-off	called only through the step table D_00425BD0, typed void (*)(void) (mcstep.c:718)
+src/memcard/mcstep.c	func_00236450	falls-off	called only through the step table D_00425BD0, typed void (*)(void) (mcstep.c:719)
+src/gummi/ship.c	func_001be110	falls-off	only the k >= 10 path falls off; its one caller (func_001be010, the Gummi editor's save) passes a slot of the ten (0-9)
