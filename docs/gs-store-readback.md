@@ -1,0 +1,84 @@
+# The GS store's readback (triage ticket 5, 2026-11-16)
+
+The owner's 0.8.0 run (`docs/vita-run-2026-11-16.md` on `feat/run-triage`, "Other findings" 4) logged ten
+`GS store 512 x 384 at (0, 0) of bp 1a00 psm 1 read from GPU target 0: 316221..360571 us` lines, one at each room
+change and each menu opened over the scene. Smaller stores took 46 and 126 ms. The game stood still for a third of
+a second each time.
+
+## Who reads the store, and why it waits
+
+A GS store (`sceGsExecStoreImage`, `PlatGsExecStoreImage`) copies GS memory into main memory. It is synchronous on
+the PS2: the bytes are in main memory when the call returns. On the Vita the GS's pictures exist only in the GPU's
+render targets, so `host/vita/main.c gs_store` (0.0.72) ends the frame's recording, waits for the GS worker, the
+recorder and the GPU thread, and reads the target's pixels back (`host/vita/vitagl.c kh1_vita_gxm_store`) after a
+`glFinish`.
+
+The stores and their readers (`decomp/src/screen/capture.c`, `menubg.c`):
+
+| store | GS | stored by | read by |
+| --- | --- | --- | --- |
+| 512 x 384 CT24 | 0x1A00, the displayed frame | `func_0010a058` (task from `func_0010a0d8`, `game/gamestate.c`: the room change) and `func_00109d98` (`vm_lib.c`'s capture) | `func_00109f88` / `func_00109cd0`: loaded back into GS 0x0E00 / 0x1400 every frame of the fade (`func_0010a120` / `func_00109e20`), drawn as the held frame |
+| 256 x 192 CT24 | 0x3600, the menu's shrunk field | `func_0010a3e8` (`game/pause.c`: a menu opened over the scene) | `func_0010a470` (`gfx/sceneeff.c`): loaded back every menu frame as the menu's background |
+| 16 x 1 CT32 | 0x0000, two rows | `menubg.c func_0020a8f0` | the game's CPU: the menu gradient's two colours |
+
+The two large stores go straight back to the GS as textures; the game's CPU never looks at their bytes. The small
+one is read by the CPU. So every store needs the target's pixels as they are after the frame's draws, before the
+game goes on.
+
+## Where the 316 ms went
+
+Not in the wait. The old loop read each texel straight from the target with one 32-bit load. vitaGL's textures and
+targets are in CDRAM (`SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW`), which the CPU sees uncached: every load is a bus
+round trip. The wide screen made it worse: a store of the whole GS width gets the whole view squeezed into its
+columns (`store_box`, 2026-11-11), so each of the 196,608 pixels read two or three texels (544 / 384 scale, view
+677.6 GS pixels wide: 1.875 texels a column), worked out its box weights in float again, divided four channels, and
+called `kh1_blend_load_alpha`'s integer divide (`__aeabi_uidiv`, no divide instruction on the A9). The 0.8.0 line
+did not separate the wait from the read; the item-name-null session's Vita3K runs of 0.8.0 show the same shape
+(512 x 384: 331 ms and 502 ms; 256 x 192: 211 ms and 372 ms; the 16 x 1 store after it 0.1-6 ms).
+
+## The change (config `gsstore=`, default 1)
+
+`host/vita/gsstore.h`, called from `kh1_vita_gxm_store`:
+
+- **A plan made once a store**: each column's first texel, its texels' weights (the same float expressions in the
+  same order as `store_box`), their sum and the sum's reciprocal; or, for an unsqueezed store, each column's texel.
+  The alpha's 256 values as a table.
+- **Each target row the store needs is copied once** to a cached buffer with 64-byte NEON loads, only the span of
+  columns the plan reads (384 of the target's 544 rows for the 512 x 384 store). The columns are averaged from the
+  copy.
+- **The same bytes**: the sum is the same float sum (each product rounded, then added, as `-ffp-contract=off` builds
+  `store_box`: VMUL then VADD, never a fused multiply-add; NEON's flush-to-zero cannot matter, the values are 0 or
+  >= 2^-24 · 1). The divide by the weights' sum becomes a multiply by its reciprocal only when that cannot change the
+  byte: for acc / wsum <= 255.x, acc · (1 / wsum) is within ~3e-5 of it, so when the fraction of q + 0.5 is more than
+  1e-3 from 0 and 1 the truncation is the same integer. A pixel with any channel nearer the edge is divided exactly as
+  before.
+- A store the plan cannot take (a column of more than 8 texels, a store wider than 2048) uses the old loop.
+
+`gsstore=0` keeps the old loop. `gsstorechk=1` (off by default) runs the old loop as well into a second buffer and
+counts the stores whose bytes differ.
+
+The `GS store` log line now splits its time: `(GPU finish F, read R, gsstore=G, N fast; checked C, D differ, U us)`.
+F is `finish_at(2)`'s wait for the GPU inside the store; the rest of the whole is the GS worker, recorder and GPU
+thread's queues before it.
+
+## Evidence
+
+- `tests/host/gsstore_test.c` (in `tests/port_selftest.sh`, x86 SSE floats and ARM Cortex-A9 NEON under
+  `qemu-arm`): the old loop, copied, against the new form on made-up targets: the Vita's 960 x 544 targets at 544 / 384
+  with the wide view's squeeze, the 512 x 384 and 256 x 192 stores, 1:1 and 2x scales, colours made to land on the
+  rounding's halfway points, and 400 random shapes. 496 stores, 31.8 million pixels, **0 bytes differ** (scalar, x86
+  SSE; NEON, macOS arm64 and qemu-arm Cortex-A9). With the exact fallback turned off the test reports 3 stores that
+  differ, so it does reach the halfway cases.
+- Vita3K: see "Vita3K runs" below.
+- The Vita: owed (below).
+
+## Vita3K runs
+
+RESULTS_V3K
+
+## The hardware run owed
+
+VPK `build/VPK/KH-Vita-0.8.150.vpk`. In Traverse Town (`goto=3,0,0`), open the pause menu and walk through a door,
+once with the default and once with `gsstore=0`. Report the `GS store` lines (their GPU finish and read parts) and
+the watchdog's pictures a second around them. `gsstorechk=1` on one run checks every store against the old loop on
+the console's own pixels (it adds the old loop's time to that store).
