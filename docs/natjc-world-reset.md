@@ -147,7 +147,7 @@ memory drops to 0 at the change and stays at most 5,314 KiB. As on the host, "no
 
 ## Hardware request
 
-VPK `build/VPK/KH-Vita-0.8.131.vpk` (main checkout; this branch merged with main). Two runs, each from a cold start.
+VPK `build/VPK/KH-Vita-0.8.132.vpk` (main checkout; this branch merged with main at 35cb2bb9). Two runs, each from a cold start.
 
 The route is `tests/host/pads/natjc_di_tt_vita.txt`, copied to `ux0:data/kh1/`:
 1. `tt_vita.txt`'s load of the card's newest save (the Destiny Islands) and its island walk, to frame 5,600.
