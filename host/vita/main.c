@@ -518,10 +518,16 @@
  *                             `natmap=` line counts it (docs/native-map-renderer.md M3a); 2: P0's chain drawn from the
  *                             room (M3b); 3, the default since 2026-11-15: also P2's and P3's cells, a REF at a time in
  *                             the game's order (M4: the `natmap=3 M4` line); 0: every grid chain walked as before
- *       drawrep=2             2026-11-15 the default (vitagl.c, docs/gpu-thread-0.0.140.md): a draw from GPU memory
+ *       drawrep=2             (off by default since 2026-11-16, docs/pr99-review-fixes.md: no gain measured on
+ *                             0.7.110; vitagl.c, docs/gpu-thread-0.0.140.md): a draw from GPU memory
  *                             equal to the packed draw before but for its vertices (1) or also its texture (2) goes to
  *                             the vitaGL fork's vglDrawElementsPackedSameKH1 / vglDrawElementsPackedTexKH1 (the stream
- *                             and the draw only; the fork says no when its own state moved); 0 every draw the full way
+ *                             and the draw only; the fork says no when its own state moved); 0, the default: every
+ *                             draw the full way
+ *       jclook=1              2026-11-16, profiling (off by default): natjc's lookups timed (one in 8, cmdbuf.c) and the
+ *                             watchdog's `natjc lookups` line
+ *       picgaps=1             2026-11-16, profiling (off by default): the time between two pictures shown measured
+ *                             (display.c) and the watchdog's `picture gaps` line
  *       natmapc2=5            2026-11-15 the default (C2 / C3): the chain's state from the game's set-up data and its
  *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map

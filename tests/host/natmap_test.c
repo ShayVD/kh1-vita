@@ -110,7 +110,7 @@ static void w32(u32 v) { sw[sn++] = v; }
 static void vif(u32 cmd, u32 num, u32 imm) { w32(cmd << 24 | num << 16 | imm); }
 static void synthetic(void) {
     static const u32 flags[8] = { 0, 0, 0x3f800020, 0xbf800020, 0x00000000, 0x3f800002, 0xbf800002, 0x3f800020 };
-    u32 n = 8, i, r, prim = 0x1E | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 9 << 0; /* (any 11 bits: checked as written) */
+    u32 n = 8, i, r, dw, prim = 0x1E | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 9 << 0; /* (any 11 bits: checked as written) */
     u8 *b;
     sn = 0;
     vif(0x01, 0, 0x0103); /* STCYCL cl 3 wl 1 */
@@ -125,11 +125,19 @@ static void synthetic(void) {
     for (i = 0; i < n; i++) w32(0x80402010u + i);
     vif(0x65, n, 3);      /* ST V2-16 */
     for (i = 0; i < n; i++) w32((u32)(u16)(s16)(-100 - (s32)i) << 16 | (u16)(s16)(200 + i));
+    dw = sn;
     vif(0x50, 0, 2);      /* DIRECT, 2 qwords: a PACKED A+D tag and TEX0_2 */
     w32(1 | 1u << 15); w32(1u << 28); w32(0xE); w32(0);
     w32(0x12345678); w32(0x9ABC); w32(7); w32(0);
     vif(0x17, 0, 0);      /* MSCNT */
     r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
+    /* C4: the batch's own words are its unpacks (to the DIRECT) and its MSCNT (after it), each under the STCYCL its
+     * first word finds: 1,1 at the cell's start, cl 3 wl 1 after the DIRECT */
+    CHECK(bat[0].w0 == 0 && bat[0].w1 == dw && bat[0].w2 == dw + 9 && bat[0].w3 == sn && sw[bat[0].w3 - 1] >> 24 == 0x17,
+          "synthetic: the batch's words %u..%u and %u..%u (wanted 0..%u and %u..%u)", bat[0].w0, bat[0].w1, bat[0].w2,
+          bat[0].w3, dw, dw + 9, sn);
+    CHECK(bat[0].clwl == (1 | 1 << 8) && bat[0].clwl2 == (3 | 1 << 8), "synthetic: the batch's STCYCLs %04x %04x",
+          bat[0].clwl, bat[0].clwl2);
     CHECK(r == KH1_NATMAP_OK, "synthetic: result %d", r);
     CHECK(cell.nb == 1 && cell.nv == n && cell.directs == 1 && cell.tex0s == 1, "synthetic: %u batches %u vertices %u directs",
           cell.nb, cell.nv, cell.directs);
@@ -158,9 +166,9 @@ static void synthetic(void) {
     r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
     CHECK(r == KH1_NATMAP_OK && bat[0].mat.tex0_lo == 0x11112222 && bat[0].mat.tex0_hi == 0x3333 && cell.tex0s == 2,
           "synthetic: TEX0_2 %08x (%d)", bat[0].mat.tex0_lo, r);
-    /* (the DIRECT sits between the batch's unpacks and its MSCNT: its words are not one run, so C4 must not walk it) */
-    CHECK(bat[0].w0 == bat[0].w1, "synthetic: a batch with a DIRECT after its unpacks has no words of its own (%u..%u)",
-          bat[0].w0, bat[0].w1);
+    /* (two DIRECTs back to back are one run left out of the middle) */
+    CHECK(bat[0].w0 == 0 && bat[0].w1 == dw && bat[0].w2 == dw + 18 && bat[0].w3 == sn,
+          "synthetic: two DIRECTs: the batch's words %u..%u and %u..%u", bat[0].w0, bat[0].w1, bat[0].w2, bat[0].w3);
     { /* C4: a second batch of the shape UNPACK, STCYCL, UNPACK, MSCNT: its STCYCL is the one in force at its first word
        * (cl 3 wl 1, inherited), not the one its MSCNT finds (cl 4 wl 1) */
         u32 sn0 = sn, w0 = sn;
@@ -178,11 +186,26 @@ static void synthetic(void) {
         vif(0x17, 0, 0);
         r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
         CHECK(r == KH1_NATMAP_OK && cell.nb == 2, "C4 cycle: result %d, %u batches", r, cell.nb);
-        CHECK(bat[1].w0 == w0 && bat[1].w1 == sn && sw[bat[1].w0] >> 24 == 0x6C && sw[bat[1].w1 - 1] >> 24 == 0x17,
-              "C4 cycle: the batch's words %u..%u (wanted %u..%u)", bat[1].w0, bat[1].w1, w0, sn);
+        CHECK(bat[1].w0 == w0 && bat[1].w1 == sn && sw[bat[1].w0] >> 24 == 0x6C && sw[bat[1].w1 - 1] >> 24 == 0x17 &&
+              bat[1].w2 == bat[1].w3, "C4 cycle: the batch's words %u..%u (wanted %u..%u)", bat[1].w0, bat[1].w1, w0, sn);
         CHECK(bat[1].clwl == (3 | 1 << 8), "C4 cycle: the batch's STCYCL %04x at its first word, wanted 0103", bat[1].clwl);
         CHECK(cell.cl == 4 && cell.wl == 1, "C4 cycle: the cell leaves cl %u wl %u", cell.cl, cell.wl);
         CHECK(vert[n].x == 0x41000000 && vert[n + 1].x == 0x41000001, "C4 cycle: the positions read under the inherited cycle");
+        /* a DIRECT, an unpack and another DIRECT inside one batch: no words of its own (its cell is walked whole) */
+        sn -= 1;
+        vif(0x50, 0, 2);
+        w32(1 | 1u << 15); w32(1u << 28); w32(0xE); w32(0);
+        w32(0x11112222); w32(0x3333); w32(7); w32(0);
+        vif(0x6C, 1, 0);
+        w32(n | 0x8000); w32(prim << 15 | 3u << 28); w32(0x412); w32(0);
+        vif(0x50, 0, 2);
+        w32(1 | 1u << 15); w32(1u << 28); w32(0xE); w32(0);
+        w32(0x11112222); w32(0x3333); w32(7); w32(0);
+        vif(0x17, 0, 0);
+        r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
+        CHECK(r == KH1_NATMAP_OK && cell.nb == 2 && bat[1].w0 == bat[1].w1 && bat[1].w2 == bat[1].w3,
+              "C4: a batch with two separate DIRECTs has words %u..%u, %u..%u (%d)", bat[1].w0, bat[1].w1, bat[1].w2,
+              bat[1].w3, r);
         sn = sn0;
         r = kh1_natmap_cell(sw, (sn + 3) / 4, 0, &cell);
     }
@@ -196,7 +219,7 @@ static void synthetic(void) {
 
 /* ---- the map files */
 static void shadow_check(const u8 *d, u32 len);
-static u64 ref[2], nbat[2], nver[2], ntri[2][2], ntex[2], bad, err[8];
+static u64 ref[2], nbat[2], nver[2], ntri[2][2], ntex[2], bad, err[8], nown[2], ncyc[2], ndir[2];
 static u32 rd(const u8 *d, u32 o) { return (u32)d[o] | (u32)d[o + 1] << 8 | (u32)d[o + 2] << 16 | (u32)d[o + 3] << 24; }
 static void map_file(const char *path) {
     FILE *f = fopen(path, "rb");
@@ -233,6 +256,9 @@ static void map_file(const char *path) {
             for (j = 0; j < cell.nb; j++) {
                 ntri[m][0] += bat[j].nt[0];
                 ntri[m][1] += bat[j].nt[1];
+                if (bat[j].w1 == bat[j].w0) nown[m]++; /* (C4: a batch with no words of its own) */
+                if (bat[j].w3 > bat[j].w2) ndir[m]++;  /* (a DIRECT between its unpacks and its MSCNT) */
+                if (bat[j].clwl != (cell.cl | cell.wl << 8)) ncyc[m]++; /* (its STCYCL not the one the cell leaves) */
             }
         }
     }
@@ -429,7 +455,8 @@ static void shadow_check(const u8 *d, u32 len) {
                        "batches' bounds\n", got_d, got_b);
                 { /* C4 (natmapc4=1): every non-sphere cell drawn; in a cell with a batch wider than the planes take, that
                    * batch's own words walked in its place (after the stubs before it), the others handed over as stubs */
-                    u32 cells4 = 0, cut_want = 0, bad_range = 0, bad_order = 0, left = 0, stubs_want = 0, s_before = m23_nseen;
+                    u32 cells4 = 0, cut_want = 0, calls_want = 0, bad_range = 0, bad_order = 0, left = 0, stubs_want = 0, s_before = m23_nseen;
+                    u32 c4w0 = kh1_natmap_c4_walked;
                     kh1_natmap_c4 = 1;
                     kh1_natmap_walk_words = c4_walk;
                     c4_count = 0;
@@ -469,25 +496,38 @@ static void shadow_check(const u8 *d, u32 len) {
                             (void)kh1_natmap_cell(data, lo & 0xFFFF, 1, &cell); /* (bat[] again: the call reads cells) */
                             cut_want += ncut;
                             stubs_want += nbat - ncut;
-                            for (b = 0, v = 0; b < nbat; b++) { /* v: the cut batches seen so far in this cell */
-                                if (!cut[b]) continue;
-                                if (k0 + v >= c4_count || k0 + v >= 8192) { bad_range++; break; }
-                                if (c4_w[k0 + v] != data + bat[b].w0 || c4_n[k0 + v] != bat[b].w1 - bat[b].w0 ||
-                                    c4_clwl[k0 + v] != bat[b].clwl || bat[b].w1 <= bat[b].w0 ||
-                                    data[bat[b].w1 - 1] >> 24 != 0x17)
-                                    bad_range++;
-                                if (c4_seen[k0 + v] - seen0 != b - v) bad_order++; /* (the b - v stubs before it handed over) */
-                                v++;
+                            { /* (each cut batch: its words before its DIRECT, then the ones after it, when it has one) */
+                                u32 k = k0, t;
+                                for (b = 0, v = 0; b < nbat; b++) { /* v: the cut batches seen so far in this cell */
+                                    if (!cut[b]) continue;
+                                    for (t = 0; t < 2; t++) {
+                                        u32 a0 = t ? bat[b].w2 : bat[b].w0, a1 = t ? bat[b].w3 : bat[b].w1;
+                                        if (t && a1 == a0) break;
+                                        if (k >= c4_count || k >= 8192) { bad_range++; break; }
+                                        if (c4_w[k] != data + a0 || c4_n[k] != a1 - a0 || a1 <= a0 ||
+                                            c4_clwl[k] != (t ? bat[b].clwl2 : bat[b].clwl))
+                                            bad_range++;
+                                        if (c4_seen[k] - seen0 != b - v) bad_order++; /* (the b - v stubs before it handed over) */
+                                        k++;
+                                    }
+                                    if (data[bat[b].w3 - 1] >> 24 != 0x17) bad_range++;
+                                    if (bat[b].w3 > bat[b].w2 && data[bat[b].w1] >> 24 != 0x50) bad_range++; /* (the DIRECT left out) */
+                                    v++;
+                                }
+                                if (k != c4_count) bad_range++;
+                                calls_want += k - k0;
                             }
-                            if (c4_count - k0 != ncut) bad_range++;
                         }
                     }
                     kh1_natmap23_flush();
-                    CHECK(!left && c4_count == cut_want && !bad_range && !bad_order && m23_nseen - s_before == stubs_want,
-                          "C4: %u cells, %u left, %u batches walked of %u cut, %u bad ranges, %u out of order, %u stubs of %u",
-                          cells4, left, c4_count, cut_want, bad_range, bad_order, m23_nseen - s_before, stubs_want);
-                    printf("natmap_test: C4: %u cells drawn batch by batch where cut, %u cut batches walked on their own, %u "
-                           "stubs handed over\n", cells4, c4_count, m23_nseen - s_before);
+                    CHECK(!left && kh1_natmap_c4_walked - c4w0 == cut_want && c4_count == calls_want && !bad_range && !bad_order &&
+                          m23_nseen - s_before == stubs_want,
+                          "C4: %u cells, %u left, %u batches walked of %u cut (%u runs of words, %u wanted), %u bad ranges, %u "
+                          "out of order, %u stubs of %u", cells4, left, kh1_natmap_c4_walked - c4w0, cut_want, c4_count,
+                          calls_want, bad_range, bad_order, m23_nseen - s_before, stubs_want);
+                    printf("natmap_test: C4: %u cells drawn batch by batch where cut, %u cut batches walked on their own (%u "
+                           "runs of words: a batch's DIRECT is left out of the middle), %u stubs handed over\n", cells4,
+                           cut_want, c4_count, m23_nseen - s_before);
                     kh1_natmap_c4 = 0;
                     kh1_natmap_walk_words = 0;
                 }
@@ -549,6 +589,10 @@ int main(int argc, char **argv) {
                (unsigned long long)ntri[0][1], (unsigned long long)ntex[0], (unsigned long long)ref[1],
                (unsigned long long)nbat[1], (unsigned long long)nver[1], (unsigned long long)ntri[1][0],
                (unsigned long long)ntri[1][1], (unsigned long long)ntex[1], e, (unsigned long long)bad);
+        printf("natmap_test: C4's batch words: mesh A %llu batches with a DIRECT between their unpacks and their MSCNT, %llu "
+               "with no words of their own, %llu starting under another STCYCL than the cell leaves; mesh B %llu, %llu, %llu\n",
+               (unsigned long long)ndir[0], (unsigned long long)nown[0], (unsigned long long)ncyc[0],
+               (unsigned long long)ndir[1], (unsigned long long)nown[1], (unsigned long long)ncyc[1]);
         CHECK(e == 0 && bad == 0, "map cells refused");
         if (argc - 1 == 180) { /* the user's disc, as amesh_survey.py counts it */
             CHECK(ref[0] == 103700 && ref[1] == 35196, "refs");

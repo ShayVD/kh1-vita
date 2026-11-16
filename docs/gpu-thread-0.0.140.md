@@ -84,7 +84,8 @@ of a few tens of ms at a time, which is what a stutter feels like. The four core
 worker 1.55, submit 1.1, recording 1.1, sound 0.6), and with the recording split off no placement leaves the submit's
 core free.
 
-0.0.142 adds `picture gaps: N over 50 ms, over 83, over 133, over 250; the longest` to every watchdog window
+0.0.142 adds `picture gaps: N over 50 ms, over 83, over 133, over 250; the longest` to every watchdog window (since
+2026-11-16 only with `picgaps=1` in config.txt)
 (display.c, at each picture shown), so a stutter is counted, not guessed. The config goes back to 0.0.140's
 (`recthread=0 sndcore=3 snap2=0`) to measure the stutters the user saw before the split.
 
@@ -201,4 +202,6 @@ just below 100 % now and the game thread (~1.8 s) close behind it.
 
 The image with `drawrep=2` is the same (the user, at the horizon view, 0.0.147).
 
-`drawrep=2` is the code default from 2026-11-15 (`vitagl.c`; `drawrep=0` / `1` in config.txt to turn it off / back to step 1).
+`drawrep=2` was the code default from 2026-11-15 (`vitagl.c`). **Since 2026-11-16 it is off by default** (`drawrep=2` / `1` in
+config.txt turn it on): on 0.7.110 (main #96-#104 merged in) `drawrep=2` against `0` moved neither the pictures a second nor
+the graphics thread beyond the spread of two runs of one setting (`docs/pr99-review-fixes.md`).

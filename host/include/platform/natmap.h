@@ -36,8 +36,11 @@ typedef struct {
     u32 ndirect;
     u32 v0, nv;          /* its vertices in the output's vertex array */
     u32 t0[2], nt[2];    /* its triangles (3 indices each, relative to v0) by kind, in the output's index array */
-    u32 w0, w1;          /* (C4) its own words in the stream: from after the previous MSCNT or DIRECT to after its MSCNT */
-    u32 clwl;            /* (C4) STCYCL as its first word (w0) finds it: cl | wl << 8 */
+    u32 w0, w1;          /* (C4) its own words in the stream: from after the previous MSCNT (or a DIRECT before its
+                          * first unpack) to its MSCNT, or to the DIRECT after its unpacks; w0 == w1: none (not
+                          * walked on its own) */
+    u32 w2, w3;          /* (C4) and from after that DIRECT to after its MSCNT (w2 == w3: no DIRECT inside) */
+    u32 clwl, clwl2;     /* (C4) STCYCL as the first word of each run (w0, w2) finds it: cl | wl << 8 */
 } KH1NatMapBatch;
 
 typedef struct {

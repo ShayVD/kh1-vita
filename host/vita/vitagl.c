@@ -1951,7 +1951,10 @@ u32 kh1_vita_dk_n[3], kh1_vita_dk_smp[3], kh1_vita_dk_port[3], kh1_vita_dk_call[
  * before's, with only SET_UNIFORMS / SET_PROGRAMS / a SET_TEXTURE that kept its parameters between them, is handed to
  * the fork's vglDrawElementsPackedSameKH1: its vertex stream and indices only (the fork checks vitaGL's own state and
  * says no when any of it moved: then the full path).  rep_* the last packed draw's state, copied */
-int kh1_vita_drawrep = 2; /* (2026-11-15: 2 the default, validated on the Vita (0.0.145 / 0.0.147); 1 the same state only, 0 off) */
+int kh1_vita_drawrep = 0; /* (2026-11-16: off by default: on 0.7.110, main merged in, drawrep=2 against 0 moved neither the
+                           * pictures a second nor the graphics thread beyond two equal runs' spread, the picture the
+                           * same (docs/pr99-review-fixes.md); 2 was the default on 2026-11-15 after 0.0.145 / 0.0.147; 1
+                           * the same state only, 2 also the texture rebound) */
 volatile u32 kh1_vita_rep_n, kh1_vita_rep_no, kh1_vita_rep_smp, kh1_vita_rep_us, kh1_vita_rep_tex;
 static int rep_ok;
 static const KH1PipeKey *rep_pk;
