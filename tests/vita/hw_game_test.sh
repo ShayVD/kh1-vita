@@ -4,7 +4,7 @@
 # the owner's mod menu holds (2026-11-16: the card's skipscenes=0 turned tt_vita.txt's START at frame 5,700, in
 # Traverse Town's arrival event, into the game's event pause and the picture stood still; docs/tt-route-skipscenes.md).
 # The run's own arguments still win, HW_OWNER_MENU=1 keeps the owner's setting, and a run with no pad script is
-# the owner's config as it was.  Needs python3 and shasum.
+# the owner's config as it was.  Needs python3 (hw_run.sh: shasum).
 #   tests/vita/hw_game_test.sh
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -36,7 +36,10 @@ data=$w/vita/${HW_DATA/://}
 app=$w/vita/ux0/app/$HW_TITLE_ID
 mkdir -p "$data" "$app"
 echo 'owner build' > "$app/eboot.bin"
-export HW_EBOOT_SHA1=$(shasum < "$app/eboot.bin" | cut -c1-40) # HW_NO_INSTALL=1 (hw.game): this build is the one
+# the check-only mode (HW_NO_INSTALL=1, hw_run.sh's environment switch): nothing installed, the run goes ahead
+# because the installed eboot.bin is HW_EBOOT_SHA1's, so the test needs no VPK whatever hw.game installs
+export HW_NO_INSTALL=1
+export HW_EBOOT_SHA1=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha1(open(sys.argv[1], "rb").read()).hexdigest())' "$app/eboot.bin")
 owner=$'wide=1\nskipscenes=0\npad=ux0:data/kh1/old.txt\n'
 printf '%s' "$owner" > "$data/config.txt"
 echo '1 - CROSS' > "$w/pad.txt"
