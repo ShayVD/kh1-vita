@@ -69,3 +69,9 @@ before: it still writes the run's `config.txt` (and pad script) to `ux0:data/kh1
 `vendor.sh --check` before this refresh reported the empty `vita/runtime/*/test/` directories a checkout leaves
 behind as edits; the copy was otherwise the commit `VENDORED` named, so the refresh used `--force`. The kit's
 check skips empty directories from its next commit on.
+
+## Agents install builds (2026-11-16)
+
+The owner lifted the AGENTS.md rule that only the owner installs VPKs. `tools/vita/hw.game` now sets
+`HW_NO_INSTALL=0`, so a run uploads the VPK's `eboot.bin` again and `hw_run.sh --put-eboot` installs one and checks
+the read-back. `HW_NO_INSTALL=1` in the environment still gives the check-only run described above.
