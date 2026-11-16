@@ -1758,6 +1758,30 @@ still translated, and a native form of it is the next NEON step of that kind (bi
 are not where the time goes in the Dive. The GS worker and the recorder are being reworked elsewhere (the GS
 worker's speed, and a native renderer that would draw from the game's draw lists without them).
 
+## Undefined return values fail the build (2026-11-16)
+
+0.8.0 crashed in the Moogle's synthesis menu (docs/vita-run-2026-11-16.md): gamedata.c's item-name lookup, made
+`u8 *` by decomp `6e7c76df` with its bare `return;` kept, returned the EE's v0 on the PS2 and 0 on ARM (GCC 15 wrote
+`movs r0, #0`). The game's flags carry `-w` and `-Wno-error=return-mismatch` for the decomp's gcc 2.96 C, so gcc's
+warning was never seen.
+
+Since then `tools/vita/build.py` compiles the game files without `-w`, with `-Wreturn-type` (and `-Wreturn-mismatch`
+on gcc 14 and later), reads both diagnostics from the compiler's output (`tools/vita/returncheck.py`) and **fails the
+build** on any non-void function with a bare `return;` (`no-value`) or a fall off its end (`falls-off`) that
+`tools/vita/return_allow.tsv` does not list. Each row there names why no caller reads the value; a function a
+caller reads is fixed in the decomp instead (return what the EE's v0 holds), with its PS2 objects still matching.
+A row nothing hits any more is printed as stale; delete it. The build's other output is unchanged (the
+remaining warnings stay in the captured compiler output, unprinted).
+
+`python3 -I tools/vita/returncheck.py` runs the same check without a build (every game file to /dev/null with
+the Vita's gcc, ~6 min on a busy Mac), and `--lint` checks that each row's file defines its function (in `make test`).
+
+On decomp `bf2bf0cd` it finds 15: the five gamedata.c lookups of triage ticket 1 (listed, marked NOT SAFE, until
+the decomp pin with ticket 1's fix lands; then they print as stale) and ten fall-offs whose callers never read
+the value (two called as `void`, six memory-card steps called through a `void` table, an object task, and the
+Gummi editor's save, which falls off only for a slot past the ten). The `src/sdk` hit the triage named
+(`func_002640f0`) is not compiled for the Vita (the port replaces src/sdk).
+
 ## The flashing floor: one-byte enums (2026-10-28)
 
 The Dive's stained-glass floor (and other grid-effect ground) was missing on every other drawn frame on a
