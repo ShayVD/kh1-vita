@@ -40,10 +40,8 @@ The same 14 paths, refreshed with the kit's `tools/vendor.sh`. What arrives:
 - **`vita/tools`**: `hw_ftp.py` refuses (exit 3) while another live process holds the run lock, so a hand-run fetch
   can no longer touch the Vita during another session's run; `hw_check.sh` doesn't probe while the lock is held;
   `hw_run.sh --put-eboot`, `HW_KEEP_APP=1`, the build's SHA-1s in `hw-run.txt` / `hw-run.env`; new `psp2dmp.py`
-  (crash-dump reader) and `livearea_png.py`. **This project's rule is that the owner installs every VPK**, and
-  `hw_run.sh` still uploads `eboot.bin` on every run: don't use it here. The kit's `HW_NO_INSTALL=1` (run only when
-  the installed eboot.bin is the expected VPK's, install nothing) comes with the next re-vendor, after its kit PR
-  merges.
+  (crash-dump reader) and `livearea_png.py`. **This project's rule is that the owner installs every VPK**; at
+  this kit commit `hw_run.sh` still uploaded `eboot.bin` on every run (the next re-vendor, below, fixes that).
 - **`vita/runtime/log`**: the kit took this repo's in-place edit (`vpk_log_sink`, `vpk_log_write_now`, kh1-vita
   `24183b08`) unchanged and added an optional writer thread (`vpk_log_start_thread`, `vpk_log_flush`). This repo's
   `host/vita/log_async.c` keeps using the sink; moving to the kit's thread is a separate change, measured on the
@@ -58,3 +56,16 @@ kit's CI runs it.
 
 Before the next re-vendor: the kit's `tools/vendor.sh --check .` must say "unedited" (a local edit is refused
 unless `--force`).
+
+## Re-vendored 2026-11-16 again (kit `ae8c3140`, was `92fbaf62`)
+
+The same 14 paths; only `vita/tools` changed: **`HW_NO_INSTALL=1`**, which `tools/vita/hw.game` now sets. A run
+installs nothing (no `eboot.bin` upload, no promote, no `--put-eboot`); it fetches the installed
+`ux0:app/KHDC00001/eboot.bin` into the run's folder and goes ahead only when its SHA-1 is the `eboot.bin` inside
+`VPK=` (the `build/VPK/` package the owner installed; default `out/vita/kh1-decomp.vpk`) or `HW_EBOOT_SHA1`, else
+it stops with "NOT RUN". So `tools/vita/hw_run.sh` can be used here again, with the owner's yes for each run as
+before: it still writes the run's `config.txt` (and pad script) to `ux0:data/kh1` and puts the owner's files back.
+
+`vendor.sh --check` before this refresh reported the empty `vita/runtime/*/test/` directories a checkout leaves
+behind as edits; the copy was otherwise the commit `VENDORED` named, so the refresh used `--force`. The kit's
+check skips empty directories from its next commit on.

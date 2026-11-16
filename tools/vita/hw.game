@@ -13,6 +13,10 @@ HW_TIMEOUT=1800
 HW_QUIET_S=360
 HW_POLL_S=30
 HW_PAD_NAME=hw-pad.txt
+# The owner installs every VPK (AGENTS.md): a run installs nothing and goes ahead only when the installed
+# eboot.bin is VPK='s (pass the build/VPK/ package the owner installed) or HW_EBOOT_SHA1's. Each run still needs the
+# owner's yes; it writes the run's config.txt and puts the owner's files back afterwards.
+HW_NO_INSTALL=1
 
 hw_check_game() {
   local d
