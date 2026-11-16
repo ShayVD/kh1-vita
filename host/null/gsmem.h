@@ -253,6 +253,12 @@ int kh1_gsmem_tex_raw_same(u32 tex0_lo, u32 tex0_hi, const u32 *raw, u32 n);
  * the copy's 4 MiB cannot be had), then read from the copy as kh1_gsmem_read_block / _read_rect /
  * _tex_stamp read the live memory, by another thread too (the GPU frame's, gsqueue.h's kh1_gpuq) */
 int kh1_gsmem_snap_take(void);
+/* 2026-11-14 (item B finished, config snap2=): two copies.  kh1_gsmem_snap_take_into: the take into copy k (0 / 1);
+ * kh1_gsmem_snap_select: the copy the snap readers read (the GPU frame's thread, before a frame's submit).  With snap2
+ * a take stores every block still waiting in its source (no notes).  kh1_gsmem_snap_take is the take into copy 0 */
+extern int kh1_gsmem_snap2;
+int kh1_gsmem_snap_take_into(int k);
+void kh1_gsmem_snap_select(int k);
 /* session 145: 1 when a take now would change nothing in the copy */
 int kh1_gsmem_snap_same(void);
 extern u32 kh1_gsmem_snap_pages;

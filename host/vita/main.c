@@ -520,11 +520,26 @@
  *                             columns (as before: a 1024-wide texture of the 512-wide 3D target, the Destiny Islands'
  *                             room 3 events, went to GS memory's bytes, 4 MiB converted a frame); 1, the default: over
  *                             the target's row length only (cmdbuf.c sampled)
- *       natmap=1              2026-11-13 (0 the default): the native map renderer's shadow mode (natmap.c): each grid
- *                             chain's cells found in / built into the room and gathered as its draws would be; drawn as
- *                             before; the `natmap=` line counts it (docs/native-map-renderer.md M3a); 2: P0's chain
- *                             drawn from the room (M3b); 3 also P2's and P3's cells, a REF at a time in the game's order
- *                             (M4: the `natmap=3 M4` line)
+ *       natmap=1              2026-11-13: the native map renderer's shadow mode (natmap.c): each grid chain's cells
+ *                             found in / built into the room and gathered as its draws would be; drawn as before; the
+ *                             `natmap=` line counts it (docs/native-map-renderer.md M3a); 2: P0's chain drawn from the
+ *                             room (M3b); 3, the default since 2026-11-15: also P2's and P3's cells, a REF at a time in
+ *                             the game's order (M4: the `natmap=3 M4` line); 0: every grid chain walked as before
+ *       drawrep=2             (off by default since 2026-11-16, docs/pr99-review-fixes.md: no gain measured on
+ *                             0.7.110; vitagl.c, docs/gpu-thread-0.0.140.md): a draw from GPU memory
+ *                             equal to the packed draw before but for its vertices (1) or also its texture (2) goes to
+ *                             the vitaGL fork's vglDrawElementsPackedSameKH1 / vglDrawElementsPackedTexKH1 (the stream
+ *                             and the draw only; the fork says no when its own state moved); 0, the default: every
+ *                             draw the full way
+ *       jclook=1              2026-11-16, profiling (off by default): natjc's lookups timed (one in 8, cmdbuf.c) and the
+ *                             watchdog's `natjc lookups` line
+ *       picgaps=1             2026-11-16, profiling (off by default): the time between two pictures shown measured
+ *                             (display.c) and the watchdog's `picture gaps` line
+ *       natmapc2=5            2026-11-15 the default (C2 / C3): the chain's state from the game's set-up data and its
+ *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
+ *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
+ *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
+ *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
  *       skipmap=1             2026-11-12, diagnostic (0 the default; the picture is wrong): the map grid's chains not
  *                             walked (dmawalk.c); skipobj=1 renderer B's sends; skipppp=1 the effect draw (ppp.c)
  *       skipblend=1 / 2       2026-11-12, diagnostic (0 the default; the picture is wrong with it): translucent draws
@@ -835,6 +850,8 @@ extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vit
     kh1_vita_gxm_sk5_ok;
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
 extern u32 kh1_vita_natjc_mb; /* 0.0.55: vitagl.c (cmdbuf.c natjc) */
+extern int kh1_cmd_jclook;    /* 2026-11-16: cmdbuf.c, natjc's lookups timed (jclook=1) */
+extern int kh1_vita_picgaps;  /* 2026-11-16: display.c, the gaps between pictures counted (picgaps=1) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
 extern int kh1_pipes_nat_span; /* pipes.c: config.txt natspan= (2026-11-01) */
 extern int kh1_dma_natref, kh1_dma_natbulk; /* dmawalk.c: config.txt natref=, natbulk= (2026-11-01) */
@@ -1497,6 +1514,24 @@ static int watchdog(SceSize args, void *argp) {
              (unsigned long long)(sceKernelGetProcessTimeWide() / 1000), frames, kh1_host_cd_reads,
              kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
              (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
+        if (kh1_cmd_jclook) { /* 2026-11-15 (road-to-30 step 10): natjc's lookups by kind (cmdbuf.c); 2026-11-16: jclook=1 */
+            extern u32 kh1_cmd_jclook_us[2], kh1_cmd_jclook_ops[2], kh1_cmd_jclook_recs[2];
+            static u32 u0[2], o0[2], r0[2];
+            vlog("kh1-vita: natjc lookups (1 in 8 timed): P0 %u ops, %u records read, %u ms; the map form %u ops, %u records, "
+                 "%u ms\n", kh1_cmd_jclook_ops[0] - o0[0], kh1_cmd_jclook_recs[0] - r0[0], (kh1_cmd_jclook_us[0] - u0[0]) / 1000,
+                 kh1_cmd_jclook_ops[1] - o0[1], kh1_cmd_jclook_recs[1] - r0[1], (kh1_cmd_jclook_us[1] - u0[1]) / 1000);
+            memcpy(u0, kh1_cmd_jclook_us, sizeof u0);
+            memcpy(o0, kh1_cmd_jclook_ops, sizeof o0);
+            memcpy(r0, kh1_cmd_jclook_recs, sizeof r0);
+        }
+        if (kh1_vita_picgaps) { /* 2026-11-14 (the user's stutters): the gaps between pictures since the last line
+                                 * (display.c); 2026-11-16: picgaps=1 */
+            extern volatile u32 kh1_vita_gap_n[4], kh1_vita_gap_max_us;
+            vlog("kh1-vita: picture gaps: %u over 50 ms, %u over 83, %u over 133, %u over 250; the longest %u ms\n",
+                 kh1_vita_gap_n[0], kh1_vita_gap_n[1], kh1_vita_gap_n[2], kh1_vita_gap_n[3], kh1_vita_gap_max_us / 1000);
+            kh1_vita_gap_n[0] = kh1_vita_gap_n[1] = kh1_vita_gap_n[2] = kh1_vita_gap_n[3] = 0;
+            kh1_vita_gap_max_us = 0;
+        }
         jc_diagnostic_report();
         if (kh1_snd_active()) { /* the sound threads (host/vita/audio.c): the mixer's share of the 2 s, the driver's work */
             static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0, snd_interp0;
@@ -1722,6 +1757,56 @@ static int watchdog(SceSize args, void *argp) {
                                              kh1_natmap_c2_shape[2] - s0[2]);
                                         c0 = *c;
                                         memcpy(s0, kh1_natmap_c2_shape, sizeof s0);
+                                        if (kh1_vu1_c2 >= 3) { /* (step 2: tags 0 / 1 without the walk) */
+                                            extern u32 kh1_natmap_c2_skip[3], kh1_natmap_c2_fail[3], kh1_natmap_c2_checked[3],
+                                                kh1_natmap_c2_differ[3];
+                                            extern const char *kh1_natmap_c2_what;
+                                            extern u32 kh1_natmap_c3_tag2[3];
+                                            static u32 k0[3], f0[3], h0[3], d0c[3], n0[3], q0[3], t20[3], ne0[3], nb0[3];
+                                            vlog("kh1-vita: natmapc2=%d step 2: P0 / P2 / P3 set-ups taken natively %u / %u / %u (refused "
+                                                 "%u / %u / %u); checked against the walk %u / %u / %u, differing %u / %u / %u (first: %s); "
+                                                 "natsetup=%d: set-up programs run as C %u / %u / %u, compared with the translation "
+                                                 "%u / %u / %u, differing %u / %u / %u; C3 (natmapc2=5): tag 2 taken natively %u / %u / %u, "
+                                                 "MSCNT entries run as C %u / %u / %u\n", kh1_vu1_c2,
+                                                 kh1_natmap_c2_skip[0] - k0[0], kh1_natmap_c2_skip[1] - k0[1],
+                                                 kh1_natmap_c2_skip[2] - k0[2], kh1_natmap_c2_fail[0] - f0[0],
+                                                 kh1_natmap_c2_fail[1] - f0[1], kh1_natmap_c2_fail[2] - f0[2],
+                                                 kh1_natmap_c2_checked[0] - h0[0], kh1_natmap_c2_checked[1] - h0[1],
+                                                 kh1_natmap_c2_checked[2] - h0[2], kh1_natmap_c2_differ[0] - d0c[0],
+                                                 kh1_natmap_c2_differ[1] - d0c[1], kh1_natmap_c2_differ[2] - d0c[2],
+                                                 kh1_natmap_c2_what ? kh1_natmap_c2_what : "none", kh1_vu1_natsetup,
+                                                 kh1_vu1_natsetup_n[0] - n0[0], kh1_vu1_natsetup_n[1] - n0[1],
+                                                 kh1_vu1_natsetup_n[2] - n0[2], kh1_vu1_natsetup_chk[0] - q0[0],
+                                                 kh1_vu1_natsetup_chk[1] - q0[1], kh1_vu1_natsetup_chk[2] - q0[2],
+                                                 kh1_vu1_natsetup_bad[0] - nb0[0], kh1_vu1_natsetup_bad[1] - nb0[1], kh1_vu1_natsetup_bad[2] - nb0[2],
+                                                 kh1_natmap_c3_tag2[0] - t20[0], kh1_natmap_c3_tag2[1] - t20[1],
+                                                 kh1_natmap_c3_tag2[2] - t20[2], kh1_vu1_natentry_n[0] - ne0[0],
+                                                 kh1_vu1_natentry_n[1] - ne0[1], kh1_vu1_natentry_n[2] - ne0[2]);
+                                            { /* (2026-11-14) the cells natmap left, their cost on the game thread */
+                                                extern u32 kh1_natmap_left_n[2], kh1_natmap_left_us[2];
+                                                static u32 ln0[2], lu0[2];
+                                                static u32 c4c0, c4w0;
+                                                vlog("kh1-vita: natmap cells left: replayed by natgrid %u (%u ms), walked %u (%u ms; "
+                                                     "nd_23 clips them natively); natmapc4=%d: cells drawn batch by batch %u, "
+                                                     "cut batches walked in them %u\n", kh1_natmap_left_n[0] - ln0[0],
+                                                     (kh1_natmap_left_us[0] - lu0[0]) / 1000, kh1_natmap_left_n[1] - ln0[1],
+                                                     (kh1_natmap_left_us[1] - lu0[1]) / 1000, kh1_natmap_c4,
+                                                     kh1_natmap_c4_cells - c4c0, kh1_natmap_c4_walked - c4w0);
+                                                c4c0 = kh1_natmap_c4_cells;
+                                                c4w0 = kh1_natmap_c4_walked;
+                                                memcpy(ln0, kh1_natmap_left_n, sizeof ln0);
+                                                memcpy(lu0, kh1_natmap_left_us, sizeof lu0);
+                                            }
+                                            memcpy(t20, kh1_natmap_c3_tag2, sizeof t20);
+                                            memcpy(nb0, kh1_vu1_natsetup_bad, sizeof nb0);
+                                            memcpy(ne0, kh1_vu1_natentry_n, sizeof ne0);
+                                            memcpy(q0, kh1_vu1_natsetup_chk, sizeof q0);
+                                            memcpy(k0, kh1_natmap_c2_skip, sizeof k0);
+                                            memcpy(f0, kh1_natmap_c2_fail, sizeof f0);
+                                            memcpy(h0, kh1_natmap_c2_checked, sizeof h0);
+                                            memcpy(d0c, kh1_natmap_c2_differ, sizeof d0c);
+                                            memcpy(n0, kh1_vu1_natsetup_n, sizeof n0);
+                                        }
                                     }
                                     d0 = n;
                                 }
@@ -2880,6 +2965,54 @@ static int watchdog(SceSize args, void *argp) {
                                  vn ? vu[1] * 100 / vn % 100 : 0, vn ? vu[2] / vn : 0, vn ? vu[2] * 100 / vn % 100 : 0,
                                  vn ? vu[3] / vn : 0, vn ? vu[3] * 100 / vn % 100 : 0, vn ? vu[4] / vn : 0,
                                  vn ? vu[4] * 100 / vn % 100 : 0);
+                        { /* 2026-11-14 (the precomputed draws' proof of concept): by kind, the sampled draws' port and call,
+                           * and the draws that set nothing (only their vertices and indices differ from the draw before) */
+                            extern u32 kh1_vita_dk_n[3], kh1_vita_dk_smp[3], kh1_vita_dk_port[3], kh1_vita_dk_call[3],
+                                kh1_vita_dk_rep[3], kh1_vita_dk_texonly[3];
+                            static u32 a0[3], b0[3], c0k[3], d0[3], e0[3], f0k[3];
+                            u32 kk, nn[3], ss[3], pp[3], cc[3], rr[3], tt[3];
+                            for (kk = 0; kk < 3; kk++) {
+                                tt[kk] = kh1_vita_dk_texonly[kk] - f0k[kk];
+                                nn[kk] = kh1_vita_dk_n[kk] - a0[kk];
+                                ss[kk] = kh1_vita_dk_smp[kk] - b0[kk];
+                                pp[kk] = kh1_vita_dk_port[kk] - c0k[kk];
+                                cc[kk] = kh1_vita_dk_call[kk] - d0[kk];
+                                rr[kk] = kh1_vita_dk_rep[kk] - e0[kk];
+                            }
+                            { /* (drawrep: the draws handed over with the state before kept) */
+                                extern int kh1_vita_drawrep;
+                                extern volatile u32 kh1_vita_rep_n, kh1_vita_rep_no, kh1_vita_rep_smp, kh1_vita_rep_us,
+                                    kh1_vita_rep_tex;
+                                extern u32 vgl_kh1_same_n, vgl_kh1_tex_n;
+                                static u32 r0, rn0, rs0, ru0, rt0;
+                                u32 rs = kh1_vita_rep_smp - rs0, ru = kh1_vita_rep_us - ru0;
+                                if (kh1_vita_drawrep)
+                                    vlog("kh1-vita: drawrep=%d: %u draws with the state before kept, %u of them with only the "
+                                         "texture bound again (%u.%02u us each, sampled), %u the fork refused (its state had "
+                                         "moved); the fork's counts %u / %u\n", kh1_vita_drawrep, kh1_vita_rep_n - r0,
+                                         kh1_vita_rep_tex - rt0, rs ? ru / rs : 0, rs ? ru * 100 / rs % 100 : 0,
+                                         kh1_vita_rep_no - rn0, vgl_kh1_same_n, vgl_kh1_tex_n);
+                                rt0 = kh1_vita_rep_tex;
+                                r0 = kh1_vita_rep_n;
+                                rn0 = kh1_vita_rep_no;
+                                rs0 = kh1_vita_rep_smp;
+                                ru0 = kh1_vita_rep_us;
+                            }
+                            if (kh1_vita_drawsplit)
+                                vlog("kh1-vita: drawsplit by kind: map %u draws (%u set nothing, %u only the texture), port "
+                                     "%u.%02u + call %u.%02u us; other native %u (%u, %u), %u.%02u + %u.%02u us; ring %u (%u)\n",
+                                     nn[0], rr[0], tt[0],
+                                     ss[0] ? pp[0] / ss[0] : 0, ss[0] ? pp[0] * 100 / ss[0] % 100 : 0, ss[0] ? cc[0] / ss[0] : 0,
+                                     ss[0] ? cc[0] * 100 / ss[0] % 100 : 0, nn[1], rr[1], tt[1], ss[1] ? pp[1] / ss[1] : 0,
+                                     ss[1] ? pp[1] * 100 / ss[1] % 100 : 0, ss[1] ? cc[1] / ss[1] : 0,
+                                     ss[1] ? cc[1] * 100 / ss[1] % 100 : 0, nn[2], rr[2]);
+                            memcpy(a0, kh1_vita_dk_n, sizeof a0);
+                            memcpy(b0, kh1_vita_dk_smp, sizeof b0);
+                            memcpy(c0k, kh1_vita_dk_port, sizeof c0k);
+                            memcpy(d0, kh1_vita_dk_call, sizeof d0);
+                            memcpy(e0, kh1_vita_dk_rep, sizeof e0);
+                            memcpy(f0k, kh1_vita_dk_texonly, sizeof f0k);
+                        }
                         { /* the port's part split, and the state changes */
                             extern u32 kh1_vita_ds_part[5], kh1_vita_ds_set[4];
                             static u32 pp0[5], ss0[4];
@@ -3260,6 +3393,31 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_pipes_texskip, kh1_pipes_tex_n - tn0, kh1_pipes_tex_same - ts0, kh1_pipes_tex_dec - td0,
                          (kh1_pipes_tex_us - tu0) / 1000);
                     ts0 = kh1_pipes_tex_same;
+                    if (kh1_natmapt1) { /* 2026-11-13 (natmap T1): the map's share, and the room's map textures */
+                        const KH1PipesT1 *t = &kh1_pipes_t1;
+                        static u32 a0, b0, c0, d0, e0, f0;
+                        u32 i, bound = 0, again = 0, near = 0, nt = t->ntex < KH1_PIPES_T1_TEX ? t->ntex : KH1_PIPES_T1_TEX;
+                        for (i = 0; i < nt; i++) {
+                            bound += t->tex[i].src != 0;
+                            again += t->tex[i].decodes != 0;
+                            near += t->tex[i].src && t->tex[i].src + 0x400000u > kh1_natmap_cells_lo &&
+                                    t->tex[i].src < kh1_natmap_cells_hi + 0x400000u;
+                        }
+                        vlog("kh1-vita: natmapt1=1: the map's CLUT loads %u (%u repeats left out), %u ms; its texture lookups %u "
+                             "(%u decoded), %u ms; the room's map textures %u: %u exactly one texsrc binding (%u of those within "
+                             "4 MiB of the cells %08x-%08x), %u decoded again while shown\n",
+                             t->clut_n - a0, t->clut_skipped - b0, (t->clut_us - c0) / 1000, t->tex_n - d0, t->tex_dec - e0,
+                             (t->tex_us - f0) / 1000, nt, bound, near, kh1_natmap_cells_lo, kh1_natmap_cells_hi, again);
+                        for (i = 0; i < nt && i < 6; i++)
+                            vlog("kh1-vita: natmapt1 tex %u: TEX0 %08x %08x, %u lookups, %u decoded, source %08x (%u bytes)\n", i,
+                                 t->tex[i].hi, t->tex[i].lo, t->tex[i].lookups, t->tex[i].decodes, t->tex[i].src, t->tex[i].bytes);
+                        a0 = t->clut_n;
+                        b0 = t->clut_skipped;
+                        c0 = t->clut_us;
+                        d0 = t->tex_n;
+                        e0 = t->tex_dec;
+                        f0 = t->tex_us;
+                    }
                     { /* 0.0.37: the lookups' parts (pipes.c tex_lookup) and the page / block lists made (gsmem.c) */
                         extern u32 kh1_pipes_tex_part_us[2], kh1_gsmem_tp_built, kh1_gsmem_tb_built;
                         static u32 p0[2], tp0, tb0;
@@ -3922,7 +4080,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "tgtclamp") == 0) kh1_cmd_tgtclamp = atoi(v); /* 2026-11-12 (cmdbuf.c sampled) */
     else if (strcmp(line, "natmap") == 0) { extern int kh1_natmap; kh1_natmap = atoi(v); } /* 2026-11-13, natmap.h */
     else if (strcmp(line, "natmapc1") == 0) { extern int kh1_natmap_c1; kh1_natmap_c1 = atoi(v); } /* 2026-11-13, C1 diagnostic */
-    else if (strcmp(line, "natmapc2") == 0) { extern int kh1_vu1_c2; kh1_vu1_c2 = atoi(v); } /* 2026-11-13, C2: 1 check, 2 use */
+    else if (strcmp(line, "natmapc2") == 0) { extern int kh1_vu1_c2; kh1_vu1_c2 = atoi(v); } /* 2026-11-13, C2: 1 check, 2 use, 3 / 4 step 2 */
+    else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
+    else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
+    else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
+    else if (strcmp(line, "jclook") == 0) kh1_cmd_jclook = atoi(v) != 0;   /* 2026-11-16: opt-in profiling */
+    else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
+    else if (strcmp(line, "drawrep") == 0) { extern int kh1_vita_drawrep; kh1_vita_drawrep = atoi(v); } /* 2026-11-14 */
+    else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "skipmap") == 0) { extern int kh1_dma_skipmap; kh1_dma_skipmap = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipobj") == 0) { extern int kh1_dma_skipobj; kh1_dma_skipobj = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
     else if (strcmp(line, "skipppp") == 0) { extern int kh1_ppp_skip; kh1_ppp_skip = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */

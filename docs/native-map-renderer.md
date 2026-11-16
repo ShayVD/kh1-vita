@@ -747,3 +747,235 @@ What this step adds:
 
 Expected on the Vita with `natmapc2=2`: differing 0 on every kind, and the
 same image. The gain comes in the next step, when the set-up and REF walk go.
+
+### C2 step 1 on the Vita (0.0.133, `natmap=3 natmapc2=2`, a walk)
+
+Over the whole log (~4 minutes, merged with main #76–#78):
+
+| | P0 | P2 | P3 |
+| --- | --- | --- | --- |
+| chains checked | 4,712 | 0 (none on this walk) | 104,685 |
+| differing from the VU | **0** | — | **0** |
+| state taken from the game's data | 4,712 | — | 104,685 |
+| set-up not in C1's shape | 0 | — | 0 |
+
+Every value natmap draws with (P, W, P0's F, the colour scale, the fog's A / B, P3's scroll rows) equals, bit for bit, what the set-up tags leave in the VU, on every chain. Drawn with the game's state the image is the same (the user's walk). M4 as before: P3 cells drawn from the room ~92–95 %. Still open: P2 (no P2 chain on this route) and a room with `m` not the identity.
+
+So the set-up tags are not needed for the native draw. Step 2 can stop sending them through VIF / VU1 for a chain natmap draws whole.
+
+### C2 step 2: the set-up without the walk or the VU program (0.0.134, `natmapc2=3` / `4`, `natsetup`)
+
+**What the set-up program does** (read from the translation of the user's own programs; the same in P0, P2 and P3 but
+for the registers they keep): `MSCAL 0` loads W (qw 8–11) into vf25–28, the game's `m` (qw 0–3) into vf17–20 and P
+(qw 12–15) into vf01–04, and **folds W × m into vf13–16** with a MUL / MADD chain (the ACC and the last MAC flag left as
+it leaves them). Then P0 loads the colour scale (qw 6) into vf31 and I = 255. P2 sets I = 255, A (qw 4) into vf12, B
+(qw 5) into vf31 and the colour scale into vf27. P3 does the same but puts A into vf30, and leaves I alone. vi14 = 0x400,
+vi01 the subroutine's return, and the PC the chain's tag 2 MSCNT continues from (7 for P0, 8 for P2 / P3: it copies
+the GIF tag at TOPS into vf29 and qw 48). 33 / 34 pairs, no stalls.
+
+So C1's "W = qw 8–11" held only because `m` was the identity on every dump: C2's state now folds W with `m` the way the
+program does (`vu1.c c2_w`), and its check compares vf13–16 with that.
+
+**This step:**
+- `vu1_nat.h nat_map_setup` (`natsetup=1`): P0 / P2 / P3's `MSCAL 0` run as C, the same arithmetic as the translation
+  (`vu_opbl` / `vu_opbel`, the scalar form where NEON answers 0); `nat_run` takes P2 and P3 now (their set-up only).
+- `vu1.c kh1_vu1_map_setup`: a chain's tags 0 / 1 as VIF1 takes them without the walk's decode: STCYCL 1,1, the 48
+  qwords copied into VU memory, then tag 1's six codes (MSCAL 0, BASE, OFFSET, NOPs), read and checked by
+  `kh1_natmap_setup` (any code that would take data words: refused).
+- `natmapc2=3` (check): on a copy of the VIF1 / VU1 state (`kh1_vif1_keep`), then tags 0 / 1 walked as before with the
+  translated set-up, and the two whole states compared before tag 2 (VU memory, VF / VI, ACC, the held unpacks, MAC,
+  TPC, TOPS / DBF, STCYCL, BASE / OFFSET...). `natmapc2=4`: tags 0 / 1 not walked; the walk starts at tag 2.
+- Log: `natmapc2=N step 2: set-ups taken natively (refused); checked against the walk, differing (first: what);
+  natsetup: set-up programs run as C`.
+
+Not part of this step: tag 2 (the GIF tag and the MSCNT) is still walked, as are the REFs natmap does not draw.
+
+**0.0.134 on the Vita (`natmapc2=3 natsetup=1`, a walk):** every grid chain's set-up done natively on a copy and
+compared with the walk's (the translated program): P0 44–57 and P3 44–57 chains a window, **differing 0** in every
+window (VU memory, registers, ACC, MAC, PC, TOPS, VIF registers). The game-data state, now with W folded with `m`:
+differing 0. Image the same.
+
+Found there: program 2's set-up (P2) runs ~150–185 times a window outside the grid chains (other VIF1 chains use the
+same program), so `natsetup=1` already runs those as C, where the walk's check does not see them. `natsetup=2` (0.0.135)
+compares every map program's set-up with the translation wherever it is sent (`vu1.c start_run`, `nat_check`, the
+translation's result kept); the step 2 log line counts them.
+
+### The order after C2 (agreed 2026-11-13)
+
+1. **Finish C2:** 0.0.135 (`natmapc2=4 natsetup=2`): tags 0 / 1 not walked, every map program's set-up compared with
+   the translation.
+2. **The map's textures natively:** natmap still sends each draw group's DIRECT texture packet through the GS path
+   (the GS worker uploads it into its GS memory model, decodes it, and validates it at each lookup). The textures are
+   in the same map files the room is built from (about 13 texture pages a map): decode them once when the room is
+   built, keep them on the GPU, and draw the room's groups with them. This is the map's part of native-plan.md stage 7's
+   open item 1 ("keying textures by their source"). Object textures and renderer B's CLUTs stay with main's sessions.
+3. **C3:** the visible cells' indices in place of the REF words.
+
+### C2 step 2 on the Vita (0.0.135, `natmapc2=4 natsetup=2`, a walk)
+
+Every grid chain's tags 0 / 1 taken natively (P0 20–60, P3 20–61 a window; refused 0): the walk starts at tag 2.
+Every map program's set-up run as C and compared with the translation from the same state: **differing 0** (P0 and
+P3; no P2 set-up on this walk). The game-data state: differing 0. M4 as before (P3 ~96 % of cells from the room).
+So a grid chain's set-up no longer goes through VIF1's decode or the VU program. Left of the chain in the emulation:
+tag 2 (the GIF tag into TOPS and the MSCNT that copies it to qw 48) and the REFs natmap does not draw.
+The config goes back to `natsetup=1` (the compare runs the translation too).
+
+## The map's textures natively (design, 2026-11-13)
+
+**What happens now** (the code and 0.0.135's log):
+- A map batch group's texture is only GS state: its DIRECT holds `TEX0_2` + `CLAMP_2` (dh00_03: 45 distinct TEX0_2, CLD 1:
+  each write loads the CLUT from CBP 0x3E00–0x3F00). The images themselves reach GS memory elsewhere (the room's upload,
+  the far meshes' inline IMAGEs): the atlases are PSMT4 / PSMT8 / PSMT8H / CT32, 512×256 or 256×256.
+- natmap hands each group's DIRECT to the walk's `ng_direct`, so per group the GS worker writes the registers, loads the
+  CLUT from its GS memory model, and at the draw looks the texture up in the texture cache, which validates it against
+  GS memory (stamps, versions, signatures) before the GPU thread binds it.
+- 0.0.135, one 2 s window on the island: the worker's texture lookups 2,899 (89 ms) and CLUT loads 3,681 (25 ms); natmap's
+  DIRECT groups are ~1,500–2,000 (P0) plus P3's texture changes (~1,500–3,600), so most of those are the map's.
+
+**The steps:**
+1. **T1, diagnostic:** on the worker, the lookups and CLUT loads that come from natmap's DIRECTs counted apart (count
+   and ms), and for each of the room's texture states: is the texture one texsrc binding (and is its source inside the
+   map file's buffer, i.e. the room's upload by reference), and did its pages or its CLUT's change while the room was
+   shown (animated textures, palette cycling). That decides T2's source and how often a texture must be taken again.
+2. **T2, the room's textures:** each texture state natmap builds (TEX0 / CLAMP / the CLUT) gets an entry made once,
+   from the map file's bytes where T1 shows they come from there (else from GS memory once), held on the GPU for the
+   room's life and taken again only when its pages change.
+3. **T3, drawn with them:** natmap's groups bind their entry directly; their DIRECT is not sent to the worker, and only
+   the GS state the walk would leave (the last TEX0_2 / CLAMP_2, the CLUT) is written at the chain's end, as nm_tail
+   does for the GIF state now. With a check mode: the entry's texels against the texture cache's for the same state.
+
+### T1: the map's texture traffic on the worker (0.0.136, `natmapt1=1`, diagnostic)
+
+- `dmawalk.c nm_direct_cb`: natmap's DIRECTs (P0's groups, M4's texture changes, the chain's tail state) go through
+  the walk's `ng_direct` between two mark ops on the GS queue (`pipes.c kh1_pipes_t1_mark`).
+- `pipes.c`: a CLUT load between the marks is the map's (count, repeats left out, time); at the closing mark the
+  context 2 TEX0 is the map's, and a texture lookup of that TEX0 is the map's (count, how many decoded, time).
+- The room's map textures (one entry a TEX0, reset when natgrid's generation moves): its lookups, how many decoded
+  (its pages changed since the cache's entry), and the texsrc binding that is exactly that texture, if any (its source
+  address and bytes), against the cells' address range (`natmap.c kh1_natmap_cells_lo / hi`).
+- Log: `natmapt1=1: the map's CLUT loads, texture lookups (decoded), ms; the room's map textures N: bound to one
+  source B (near the cells I), decoded again while shown E` and the first six textures (TEX0, lookups, decodes, source).
+- Host `KH1_HOST_NATMAPT1`.
+
+**T1 on the Vita (0.0.136, `natmapt1=1`, a walk on the island, per 2 s window):**
+
+| | the map's | the worker's, all |
+| --- | --- | --- |
+| CLUT loads | 3,058–4,478 (29–42 ms) | 10,597–13,273 (110–126 ms) |
+| texture lookups | 3,176–4,582 (34–48 ms), **0 decoded** | 9,380–10,360 (146–159 ms) |
+
+- The map is about a third of the worker's texture traffic: ~70–90 ms a window, every one a cache hit (no decode
+  while walking), every CLUT load but a few a real load (CLD 1 on each TEX0_2 write).
+- **52 map textures** in the room (TEX0 with CBP 0x3E00-0x3F00, CLD 1); their decodes are their first sightings only:
+  the pages and palettes do not change while the room is shown.
+- **None is one texsrc binding**: the room's images were not uploaded by reference from a game buffer that still holds
+  them (or their blocks were stored since), so the texture cache cannot name a source in the map file for them.
+
+So T2 can take each map texture **once, from GS memory, at its first sighting in the room** (it is static there), and
+keep it for the room's life; reading it from the map file instead needs the room's upload found first (where in the
+file each TBP's image comes from). T3's gain on the worker is ~70–90 ms a window (the map's CLUT loads and lookups),
+plus the DIRECTs' register writes.
+
+**T2 against the code (2026-11-14, before writing it).** The texture cache already does what T2 described: a map
+texture is decoded once (its first sighting) and after that every lookup is a stamp hit on the hinted slot, which reads
+no texel (texcache.c `kh1_texcache_get`'s first branch). T1's "0 decoded" is that. So a second, map-only cache would
+save nothing. What the ~70–90 ms a window is made of: per texture change, the A+D writes, the CLUT load (`pipes.c on_clut`:
+the palette read out of the GS memory model and converted, `pal_get`, an `r_clut` op), the lookup's stamp and ops, and
+`pal_of` reading the CLUT entries again for the draw. Taking those out (T3) means not loading the CLUT into the GS
+model's CLUT buffer for map draws; but that buffer is state other draws can read (a later `CLD 0` TEX0 reuses whatever
+was loaded last), so the loads it skips must be replayed lazily for whatever reads it next, inside the GS worker's
+texture and palette code (main's area).
+
+## C3: the chain's tag 2 natively (0.0.137, `natmapc2=5`)
+
+**C3 as first planned** (a list of visible cell indices from the game's cull in place of the REF words) is put aside:
+the indices exist only inside `grideff.c func_00107548` (an override of game code to emit them), and with
+`D_002BC0A8.flags_3.b2` the lists are z-sorted (`func_001072c0` / `func_001073f0`), so a REF list is not in index order
+anyway; natmap's lookup by the REF's address is a small part of its per-cell time. What still went through the
+emulation in a chain natmap draws whole was **tag 2**: `STCYCL 1,1; UNPACK V4-32 1 +TOPS` (the chain's GIF tag) and
+`MSCNT`, which runs the program's entry (P0 from 007, P2 / P3 from 008: vi01 = TOP, vf29 = the GIF tag at TOP, qw 48 =
+vf29, then the draw entry 00c / 00d; 5 pairs, 8 cycles).
+
+- `vu1_nat.h nat_map_setup` (natsetup=1) runs that entry as C too; `natsetup=2` compares it with the translation as it
+  does the set-up.
+- `natmap.c kh1_natmap_setup` also reads tag 2's eight words (only that shape; else 0).
+- `vu1.c kh1_vu1_map_tag2`: the eight words through the same VIF1 calls the walk makes (the unpack, the natchain
+  hold or flush, the MSCNT's start), without the walk's decode. `natmapc2=5`: after tags 0 / 1, tag 2 too; the walk
+  starts at the first cell. A chain whose cells natmap all draws then goes through no VIF decode and no translated VU code.
+- Log: the step 2 line's `C3: tag 2 taken natively, MSCNT entries run as C`.
+
+### C3 on the Vita (0.0.137, `natmapc2=5 natsetup=2`, a walk)
+
+Every grid chain's tag 2 taken natively (P0 39–60, P3 39–60 a window; set-ups the same, refused 0): a chain natmap
+draws whole goes through no VIF decode and no translated VU code. The MSCNT entries run as C (P0 / P3 the map's, P2
+69–172 a window from other chains), each compared with the translation: **one difference in ~3,000** (P3 from 008, at
+frame ~2,950), and it was the pair count (`nat_check` stops at the first thing that differs, so whether the registers
+differed too is not known). The game-data state: differing 0. P3 cells from the room ~95 %.
+0.0.138 prints such a difference in full (both pair and cycle counts, TOP, the translation's TPC, `tr_lost`, and
+whether the registers and memory differ too), and the log's natsetup differences are per window now (0.0.137 printed
+the running total).
+
+### C3 on the Vita again (0.0.138): the one difference explained
+
+The one difference came back once (P3 from 008), now printed in full: `pairs native 4294851976 translation 5, cycles
+native 4294847334 translation 8 ... registers / memory the same`. The native side's counts went *down* by ~115,000
+during the run: the watchdog's `kh1_vu1_stats` zeroed the VU's counters (`st`) on its own thread while `nat_check`
+had them saved, so the native run's delta wrapped. A race of the counters the check compares, not of the run: the
+registers and memory were the same, and every other compare in both runs (~5,000) matched. So the set-up and the MSCNT
+entry as C are taken as checked, and the config goes back to `natsetup=1` with `natmapc2=5`: a map chain natmap draws
+whole is now out of the VIF / VU emulation.
+
+## The cells natmap leaves (2026-11-14)
+
+What 0.0.138's log says about the ~5–8 % of P3 cells natmap does not draw (a batch whose vertices cross a z plane):
+they are already drawn by native C, not by the VU program. The walk feeds their batches to `nd_23`, and main's
+clipper draws them (`natp23eye=1: P3 992 batches drawn with a vertex behind the eye`, `natvb3=1: ... 601 found but
+drawn by the CPU (a vertex outside the z planes)`, **0 handed back**, `natp23diag` 0 given back). What is still the
+emulation for them is the way there: the walk's word-by-word decode of each cell's VIF stream (its codes, unpacks and
+DIRECTs) into the VIF1 calls that hold the unpacks for `nd_23`.
+
+0.0.139 times them on the game thread (`natmap cells left: replayed by natgrid N (ms), walked N (ms)`), with
+`natsetup=1` (no doubled compare), to see whether taking that decode out is worth it: natmap would hand each batch's
+unpacks (it read them when it built the room) straight to the same VIF1 calls, as C2 / C3 did for the set-up.
+
+**0.0.139 on the Vita (`natsetup=1`, a walk, per 2 s window):** the cells natmap left were all walked (natgrid replayed
+0): **200–500 cells, 27–111 ms** on the game thread, ~0.15–0.25 ms a cell. That is most of what P3's grid chains cost
+now (their whole time 19–535 ms a window, swinging with the view). A walked cell is not only its decode: every batch of
+it goes through `nd_23` (natvb3's lookup, then the CPU build with main's clipping for the ones a plane cuts), and a cell
+is walked whole when *one* of its batches crosses a plane. Threads: game 1.55–1.70 s, gs worker 1.08–1.19 s, **gpu
+1.88–1.93 s** (still the limit); ~26–28 pictures a second on this walk.
+
+**Next (C4, design):** per batch instead of per cell. natmap draws a crossing cell's inside batches from the room, and
+hands only the batches a plane cuts to `nd_23`, fed straight from the unpacks it read when it built the room (each
+batch's `STCYCL`, unpacks and `MSCNT` through the VIF1 calls, as C2 / C3 do for the set-up), in the cell's order (the
+room's run flushed before each one, the texture state of the batch's DIRECT kept). The walk then decodes no map cell.
+
+### C4: cut cells drawn batch by batch (0.0.140, `natmapc4=1`)
+
+- `natmap.c kh1_natmap_cell` keeps each batch's own words in its cell's stream (`w0`, from after the previous MSCNT or
+  DIRECT, to `w1`, after its MSCNT) and the STCYCL its MSCNT finds (`clwl`); `gpu_cell` keeps them per stub.
+- `kh1_natmap23_cell`: a cell whose bounds cross a plane is tested batch by batch as before; with `natmapc4=1`, instead
+  of leaving the whole cell to the walk when a batch is cut, it draws the inside batches from the room and, at each cut
+  batch (in the cell's order: the room's run handed over first, the group's DIRECT already sent), calls
+  `kh1_natmap_walk_words`: `dmawalk.c nm_walk_words` walks that batch's STCYCL and own words alone (unpacks handed on in
+  one run, so natchain holds them), and its MSCNT runs `nd_23` with main's clipping as before. Cells are still left
+  whole for a sphere-map cell, a cell not laid out, or a cut batch past the first 1,024.
+- Log: `natmap cells left: ...; natmapc4=1: cells drawn batch by batch N, cut batches walked in them N`.
+- Host: `natmap_test`'s C4 section (planes taking boxes up to 600 wide): every non-sphere cell drawn, each cut batch's
+  walked words exactly its own (offset, count, STCYCL, ending on its MSCNT), the stubs before it handed over first.
+  al00_01: 222 cells, 221 batches walked, 4 stubs; di00_03: 652 / 603 / 133; dh00_03 (Destiny Islands): 535 / 510 / 124.
+
+**C4 on the Vita (0.0.140, `natmapc4=1`, a walk, per 2 s window):** cells left whole to the walk **0** (0.0.139:
+200–500, 27–111 ms); 122–293 cells drawn batch by batch, 177–482 cut batches walked in them (nd_23's clipping). M4's
+line: P3 cells drawn from the room **100 %** (e.g. 7,654 of 7,654). P3's grid chains 35–132 ms a window. Threads:
+game 1.50–1.57 s (0.0.139: 1.55–1.70), gs worker 1.21–1.28 s, **gpu 1.96–1.99 s: 100 %, the limit**. The map's
+cells no longer go through the walk's decode; what the walk still does in a map chain is the cut batches' own words.
+
+## Closed (2026-11-15): the native map on by default
+
+C2 (the chain's state from the game's data, the set-up natively), C3 (tag 2 natively) and C4 (cut cells batch by
+batch) are validated on the Vita (0.0.133–0.0.140) and on by default in code with M4: `natmap=3 natmapc2=5 natsetup=1
+natmapc4=1`. The map's textures (T1 measured, T2 found redundant with the texture cache, T3 not done: it needs the GS
+model's CLUT buffer replayed for later readers, main's GS worker code) and the original C3 (cell indices from the
+game's cull instead of REF words) are not part of it. Open: P2 never met on the routes tested (its set-up as C is
+written, not checked on the Vita); sphere-map cells still walked.

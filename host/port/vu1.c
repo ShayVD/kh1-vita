@@ -1393,6 +1393,18 @@ static int nat_check(int prog, u32 pc) {
     tr_save(&tr_a);
     if (got.insns != st.insns) what = "pairs";
     else if (got.cycles != st.cycles) what = "cycles";
+    if (what && tr_bad < 20) { /* 2026-11-14 (natmap C3): what a pairs / cycles difference came with: the counts, TOP, TPC */
+        u32 sd = 0;
+        for (i = 0; i < 11; i++) sd |= tr_a.r[i] != tr_b.r[i];
+        for (i = 0; i < 16; i++) sd |= tr_a.vi[i] != tr_b.vi[i];
+        sd |= memcmp(tr_a.vf, tr_b.vf, sizeof tr_a.vf) != 0;
+        sd |= memcmp(tr_a.acc, tr_b.acc, sizeof tr_a.acc) != 0;
+        sd |= memcmp(tr_a.mem, tr_b.mem, sizeof tr_a.mem) != 0;
+        printf("kh1-vu1: native P%d from %03x: pairs native %u translation %u, cycles native %u translation %u, top %03x, "
+               "the translation's tpc %03x, tr_lost %d; registers / memory %s\n", tr_progs[prog].num, pc,
+               got.insns - keep.insns, st.insns - keep.insns, got.cycles - keep.cycles, st.cycles - keep.cycles, top, tpc,
+               tr_lost, sd ? "differ too" : "the same");
+    }
     for (i = 0; !what && i < 11; i++) if (tr_a.r[i] != tr_b.r[i]) what = names[i];
     for (i = 0; !what && i < 16; i++) if (tr_a.vi[i] != tr_b.vi[i]) { sprintf(buf, "vi%02u", i); what = buf; }
     for (i = 0; !what && i < 32; i++)
@@ -1549,6 +1561,18 @@ static void start_run(u32 pc) {
             kh1_vu1_draw = sv;
         }
         if (!ran && kh1_vu1_natcheck && tr_progs[prog].num == 103) ran = nd_gum3_check(prog, pc); /* KH1_HOST_NATCHECK, C3 */
+        if (!ran && kh1_vu1_natsetup == 2 && kh1_vu1_native == 1 &&
+            (tr_progs[prog].num == 0 || tr_progs[prog].num == 2 || tr_progs[prog].num == 3) &&
+            (!pc || pc == (tr_progs[prog].num ? 8u : 7u))) { /* (and C3's MSCNT entry) */
+            /* 2026-11-13 (natsetup=2, natmap C2 step 2): each map program's set-up run as C, then compared with the
+             * translation from the same state (nat_check; the translation's result kept), whoever sends it */
+            u32 d0 = st.tr_differ, k = tr_progs[prog].num ? (u32)tr_progs[prog].num - 1 : 0;
+            ran = nat_check(prog, pc);
+            if (ran) {
+                kh1_vu1_natsetup_chk[k]++;
+                if (st.tr_differ != d0) kh1_vu1_natsetup_bad[k]++;
+            }
+        }
         if (!ran && kh1_vu1_native == 2) ran = nat_check(prog, pc);
         if (!ran) ran = tr_go(prog, pc);
         if (run_timed) {
@@ -1599,27 +1623,37 @@ int kh1_vu1_grid_once = 1;
 static int grid_rdy = -1; /* the kind it was worked out for, -1 none */
 static f32 grid_cm[4][4], grid_sw[4];
 /* 2026-11-13 (natmap C2, docs/native-map-renderer.md "C2"): the chain's state from the game's own set-up data (C1's
- * map: VU qw 0-47 as tags 0 / 1 unpack them).  P qw 12-15, W qw 8-11, the colour scale qw 6, the fog's A / B qw 4.w /
+ * map: VU qw 0-47 as tags 0 / 1 unpack them).  P qw 12-15, W qw 8-11 folded with m (qw 0-3) as the set-up program
+ * folds them (c2_w; m was the identity on every C1 dump), the colour scale qw 6, the fog's A / B qw 4.w /
  * 5.w, P3's scroll rows qw 16-31, P0's F the set-up program's loi 255.  kh1_vu1_c2 1: grid_ready checks each of them
  * against the VU's registers / memory (what natmap reads today); 2: also, grid_ready and the map's ready / vertex test
  * take them from here instead of the VU */
-int kh1_vu1_c2;
+int kh1_vu1_c2 = 5; /* (2026-11-15: C2 / C3 on by default: the state from the game, tags 0-2 natively) */
 KH1Vu1C2Stats kh1_vu1_c2_stats;
 static u32 c2_q[48][4];
 static int c2_kind = -1;
 #define C2_I 0x437F0000u /* 255.0 */
+static u32 c2_w[4][4]; /* W as the set-up leaves it in vf13-16: qw 8-11 folded with the game's m (qw 0-3) */
 void kh1_vu1_grid_game(int kind, const u32 (*q)[4]) {
+    u32 a[4], k;
     c2_kind = kind;
-    if (kind >= 0) memcpy(c2_q, q, sizeof c2_q);
+    if (kind < 0) return;
+    memcpy(c2_q, q, sizeof c2_q);
+    for (k = 0; k < 4; k++) { /* (the set-up's MUL / MADD chain, vu1_nat.h nat_map_setup, on a local ACC) */
+        vu_opbl(a, K_MUL, c2_q[8], c2_q[k], 0, a, 1, 1, 1);
+        vu_opbl(a, K_MADD, c2_q[9], c2_q[k], 1, a, 1, 1, 0);
+        vu_opbl(a, K_MADD, c2_q[10], c2_q[k], 2, a, 1, 1, 0);
+        vu_opbl(c2_w[k], K_MADD, c2_q[11], c2_q[k], 3, a, 1, 1, 0);
+    }
 }
-static int c2_use(int kind) { return kh1_vu1_c2 == 2 && kind >= 0 && c2_kind == kind; }
+static int c2_use(int kind) { return kh1_vu1_c2 >= 2 && kind >= 0 && c2_kind == kind; }
 /* the check: bit 0 P, 1 W, 2 I (P0), 3 the colour scale, 4 A, 5 B, 6 the scroll rows (P3) */
 static void c2_check(int kind) {
     KH1Vu1C2Stats *s = &kh1_vu1_c2_stats;
     u32 d = 0, k;
     if (c2_kind != kind) { s->nogame[kind]++; return; }
     if (memcmp(vf + 1, c2_q + 12, 64)) d |= 1;
-    if (memcmp(vf + 13, c2_q + 8, 64)) d |= 2;
+    if (memcmp(vf + 13, c2_w, 64)) d |= 2;
     if (!kind) {
         if (i_reg != C2_I) d |= 4;
         if (memcmp(vf[31], c2_q[6], 16)) d |= 8;
@@ -1655,9 +1689,9 @@ int kh1_vu1_grid_ready(void) {
     if (c2_use(kind)) { /* (natmap C2: from the game's set-up data) */
         u32 a = c2_q[4][3], b = c2_q[5][3];
         kh1_vu1_c2_stats.used[kind]++;
-        nd0_mat_of(grid_m, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])(c2_q + 8));
+        nd0_mat_of(grid_m, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
         grid_rdy = kind;
-        nd3_box_mat_of(grid_cm, grid_sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])(c2_q + 8));
+        nd3_box_mat_of(grid_cm, grid_sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
         if (!kind) {
             grid_f = (u32)(s32)fin(C2_I) & 0xFF;
             fs_note(1, (f32)grid_f);
@@ -1885,6 +1919,31 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
 }
 u32 kh1_vu1_map_max(void) { return (ND_QW - 6) / 2; }
 
+/* 2026-11-13 (natmap C2 step 2, docs/native-map-renderer.md): a grid chain's tags 0 / 1 taken as VIF1 takes them,
+ * without the walk's decode: STCYCL 1,1, the 48 qwords into VU memory (the two UNPACK V4-32 at 0 and 8), then the codes
+ * after them (MSCAL 0, the program's set-up: nat_map_setup with natsetup=1; BASE; OFFSET; the NOPs).  0, nothing done,
+ * when an UNPACK there would not be a plain copy (STMOD set) or a code is still taking words */
+int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes) {
+    u32 i;
+    if (mode || need) return 0;
+    kh1_vif1_code(0x01000101u);
+    memcpy(mem, q, 48 * 16); /* (the codes after it set cur / need / got as the walk's would) */
+    for (i = 0; i < ncodes; i++) kh1_vif1_code(codes[i]);
+    return 1;
+}
+/* 2026-11-14 (natmap C3): a grid chain's tag 2 as VIF1 takes it without the walk's decode: its eight words (STCYCL 1,1;
+ * UNPACK V4-32 1 +TOPS, the GIF tag; MSCNT, the program's entry as C with natsetup=1; NOP) through the same VIF1 calls
+ * the walk makes, word for word.  0 when a code is still taking words */
+int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void)) {
+    if (need) return 0;
+    kh1_vif1_code(w[0]);
+    kh1_vif1_code(w[1]);
+    kh1_vif1_data_n(w + 2, 4);
+    if (mark) mark(); /* (the MSCNT's PATH1 mark, where the walk puts it: after the unpack, before the program) */
+    kh1_vif1_code(w[6]);
+    kh1_vif1_code(w[7]);
+    return 1;
+}
 /* 2026-11-13 (natmap C1, diagnostic): the registers and VU memory the native map reads after a grid chain's set-up tags */
 void kh1_vu1_c1_regs(u32 (*vfo)[4], u16 *vio, u32 *io, u32 (*memo)[4], u32 mem0, u32 nmem) {
     u32 k;
@@ -1914,7 +1973,7 @@ int kh1_vu1_map23_pts_in(const void *verts, u32 n) {
     const KH1GpuVert *v = (const KH1GpuVert *)verts;
     f32 cm[4][4], sw[4];
     u32 j;
-    if (c2_use(grid_rdy)) nd3_box_mat_of(cm, sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])(c2_q + 8)); /* (C2) */
+    if (c2_use(grid_rdy)) nd3_box_mat_of(cm, sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w); /* (C2) */
     else nd3_box_mat(cm, sw);
     for (j = 0; j < n; j++) {
         f32 x = v[j].x, y = v[j].y, z = v[j].z, cx, cy, cz, cw, ws;

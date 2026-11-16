@@ -851,6 +851,47 @@ int main(int argc, char **argv) {
             CHECK("other bits move the version", kh1_gsmem_tex_ver(lo, hi) != t0);
         }
         CHECK("200 copy rectangles", n == 200);
+        /* 2026-11-14 (snap2): two copies taken by turns, each read back as GS memory was at its own take, and a page's
+         * version moving with its bytes only, whichever copy is read */
+        {
+            static u32 at[2][256 * 256], got[256 * 256];
+            u32 r, k, va, vb, bad2 = 0;
+            kh1_gsmem_snap2 = 1;
+            for (r = 0; r < 6; r++) {
+                k = r & 1;
+                for (i = 0; i < 300; i++) kh1_gsmem_write_pixel(KH1_PSMCT32, 0x0E00 + (R() % 4) * 0x800, 8, R() % 512, R() % 256, R());
+                kh1_gsmem_snap_take_into((int)k);
+                kh1_gsmem_read_rect(KH1_PSMCT32, 0x0E00, 8, 0, 0, 256, 256, at[k], 256);
+                kh1_gsmem_snap_select((int)(k ^ 1));
+                if (r) { /* (the other copy still answers as at its own take) */
+                    kh1_gsmem_snap_read_rect(KH1_PSMCT32, 0x0E00, 8, 0, 0, 256, 256, got, 256);
+                    bad2 += memcmp(got, at[k ^ 1], sizeof got) != 0;
+                }
+                kh1_gsmem_snap_select((int)k);
+                kh1_gsmem_snap_read_rect(KH1_PSMCT32, 0x0E00, 8, 0, 0, 256, 256, got, 256);
+                bad2 += memcmp(got, at[k], sizeof got) != 0;
+            }
+            CHECK("snap2: each copy as GS memory was at its take", !bad2);
+            /* no store between two takes: both copies hold the same bytes, at the same version */
+            kh1_gsmem_snap_take_into(0);
+            kh1_gsmem_snap_take_into(1);
+            kh1_gsmem_snap_select(0);
+            va = kh1_gsmem_snap_tex_ver(lo, hi);
+            kh1_gsmem_snap_select(1);
+            vb = kh1_gsmem_snap_tex_ver(lo, hi);
+            CHECK("snap2: the same bytes, the same version in both copies", va == vb && va);
+            kh1_gsmem_write_pixel(KH1_PSMCT24, 0x0E00, 8, 3, 3, R());
+            kh1_gsmem_snap_take_into(0);
+            kh1_gsmem_snap_select(0);
+            CHECK("snap2: a store moves the copy's version", kh1_gsmem_snap_tex_ver(lo, hi) != va);
+            kh1_gsmem_snap_take_into(1);
+            kh1_gsmem_snap_select(1);
+            vb = kh1_gsmem_snap_tex_ver(lo, hi);
+            kh1_gsmem_snap_select(0);
+            CHECK("snap2: the other copy takes it with that version", vb == kh1_gsmem_snap_tex_ver(lo, hi));
+            kh1_gsmem_snap2 = 0;
+            kh1_gsmem_snap_select(0);
+        }
     }
     /* session 146: uploads of the bytes a rectangle already holds, over pages draws marked, skipped
      * (kh1_gsmem_image_same) or sent whole: the same pixels, marks, stamps and targets after every op */

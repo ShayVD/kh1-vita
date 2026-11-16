@@ -3455,10 +3455,23 @@ u32 kh1_gsmem_sig_lazy(void) { return sig_lazy; }
  * kh1_gsmem_snap_take copies the pages stored to since the last one (and every page's stamp); the
  * kh1_gsmem_snap_* readers give what the live readers gave at that moment, from the copy only, and share
  * no state with the model, so another thread may call them while the model goes on (never during a take) */
-static u8 *snap_vm;
-static u32 snap_seq[512];
+/* 2026-11-14 (docs/gpu-thread-0.0.140.md, item B finished; config snap2=, host KH1_HOST_SNAP2): two copies, so the GS
+ * worker writes one (kh1_gsmem_snap_take_into) while the GPU frame's thread reads the other (kh1_gsmem_snap_select).
+ * A take into copy k copies the pages stored to since the last take (into either copy) and the pages the other copy
+ * took since k's last take (snap_pend), the latter with the version they got there (snap_pver), so a page's version
+ * moves only with its bytes whichever copy is read.  With snap2 a take stores every block still waiting in its source
+ * (no notes: a note could be read a frame later than the source is kept for).  snap2=0: one copy as before */
+int kh1_gsmem_snap2;
+static u8 *snap_vmb[2];
+static u32 snap_seqb[2][512];
 /* session 146: the take that last copied each page (its bytes in the copy unchanged since), and the takes */
-static u32 snap_ver[512], snap_takes;
+static u32 snap_verb[2][512], snap_takes;
+static u8 snap_pend[2][512];
+static u32 snap_pver[2][512];
+static int snap_w, snap_r; /* the copy the last take wrote; the one the readers read */
+#define snap_vm snap_vmb[snap_r]
+#define snap_seq snap_seqb[snap_r]
+#define snap_ver snap_verb[snap_r]
 u32 kh1_gsmem_snap_pages; /* pages copied so far (the Vita watchdog's) */
 
 /* ---- stage 4 part 2 (docs/native-plan.md; config snapsrc=, host KH1_HOST_SNAPSRC) ----
@@ -3676,16 +3689,17 @@ static void snp_check_after(void) {
     }
 }
 
-int kh1_gsmem_snap_take(void) {
+int kh1_gsmem_snap_take_into(int k) {
     u32 p, n = 0, i, b, st;
+    k &= 1;
     sb_why = SBW_TAKE;
-    if (!snap_vm) {
-        if (!(snap_vm = (u8 *)malloc(VM_BYTES))) return -1;
-        memset(dirty_pg, 1, sizeof dirty_pg);
+    if (!snap_vmb[k]) {
+        if (!(snap_vmb[k] = (u8 *)malloc(VM_BYTES))) return -1;
+        memset(snap_pend[k], 1, sizeof snap_pend[k]); /* (every page, the first time) */
     }
     in_tables(); /* the copy's read_rect uses them on the GPU thread */
     if (lz_n) { /* 2026-11-07: the copy holds every block's bytes; stage 4 part 2: or notes where they are */
-        if (SNAPSRC_ON && kh1_gsmem_texsrc == 1) lz_keep_src();
+        if (SNAPSRC_ON && kh1_gsmem_texsrc == 1 && !kh1_gsmem_snap2) lz_keep_src();
         else {
             if (kh1_gsmem_snapsrc == 2) snp_check_before();
             lz_all();
@@ -3696,9 +3710,14 @@ int kh1_gsmem_snap_take(void) {
     kh1_gsmem_snp_takes++;
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) {
-            memcpy(snap_vm + p * 8192, vm + p * 8192, 8192);
+            memcpy(snap_vmb[k] + p * 8192, vm + p * 8192, 8192);
             dirty_pg[p] = 0;
-            snap_ver[p] = snap_takes;
+            snap_verb[k][p] = snap_takes;
+            snap_pend[k][p] = 0;
+            if (kh1_gsmem_snap2) { /* (the other copy takes these bytes, with this version, at its next take) */
+                snap_pend[k ^ 1][p] = 1;
+                snap_pver[k ^ 1][p] = snap_takes;
+            }
             n++;
             for (b = p * 32; b < p * 32 + 32; b++) { /* 2026-11-15: the blocks' ids (a waiting one's again below) */
                 blk_id(b, kh1_gsmem_snap_id[b]);
@@ -3713,6 +3732,11 @@ int kh1_gsmem_snap_take(void) {
                     }
                 snp_pc[p] = 0;
             }
+        } else if (snap_pend[k][p]) {
+            memcpy(snap_vmb[k] + p * 8192, vm + p * 8192, 8192);
+            snap_verb[k][p] = snap_pver[k][p] ? snap_pver[k][p] : snap_takes;
+            snap_pend[k][p] = 0;
+            n++;
         }
     for (i = 0; i < lz_n; i++) { /* (snapsrc=1: only waiting source blocks are left in the list) */
         const u8 *at;
@@ -3720,7 +3744,7 @@ int kh1_gsmem_snap_take(void) {
         if (!sb_of[b]) continue;
         at = sb_at(b, &st);
         p = b >> 5;
-        if (snp_src[b] != at || snap_seq[p] != page_seq[p]) snap_ver[p] = snap_takes;
+        if (snp_src[b] != at || snap_seqb[k][p] != page_seq[p]) snap_verb[k][p] = snap_takes;
         if (!snp_src[b]) {
             snp_pc[p]++;
             snp_n++;
@@ -3737,7 +3761,8 @@ int kh1_gsmem_snap_take(void) {
         }
     }
     kh1_gsmem_snp_left += snp_n;
-    memcpy(snap_seq, page_seq, sizeof snap_seq);
+    memcpy(snap_seqb[k], page_seq, sizeof snap_seqb[k]);
+    snap_w = k;
     kh1_gsmem_snap_pages += n;
     while (snp_nfree) { /* (given up before this take: no note points into them now) */
         free(snp_free[--snp_nfree]);
@@ -3745,6 +3770,9 @@ int kh1_gsmem_snap_take(void) {
     }
     return (int)n;
 }
+int kh1_gsmem_snap_take(void) { return kh1_gsmem_snap_take_into(0); }
+/* (snap2) the copy the readers below read: the GPU frame's thread, before a frame's submit */
+void kh1_gsmem_snap_select(int k) { snap_r = k & 1; }
 
 /* gsmem.h: the bindings whose source lies in [src, src + bytes) given up: their waiting blocks stored from it, the
  * bindings no longer found; with free_it the buffer is freed once no copy's note can point into it */
@@ -3777,10 +3805,10 @@ void kh1_gsmem_src_forget(const void *src, u32 bytes, int free_it) {
 /* session 145: 1 when a take now would copy nothing new (no page stored to, no stamp moved since the last) */
 int kh1_gsmem_snap_same(void) {
     u32 p;
-    if (!snap_vm) return 0;
+    if (!snap_vmb[snap_w]) return 0;
     for (p = 0; p < 512; p++)
         if (dirty_pg[p]) return 0;
-    return memcmp(snap_seq, page_seq, sizeof snap_seq) == 0;
+    return memcmp(snap_seqb[snap_w], page_seq, sizeof snap_seqb[snap_w]) == 0; /* (the copy the last take wrote) */
 }
 
 /* stage 4 finish (config pendsrc=, host KH1_HOST_PENDSRC; 1 the default): a reader of the copy that takes a CT32 block's

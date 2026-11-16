@@ -15,6 +15,7 @@ void *malloc(__SIZE_TYPE__);
 #define NM_VU_QW 1024u
 
 static u32 nm_mem[NM_VU_QW][4];
+static void nm_range(const u32 *data, u32 qwc);
 static u8 nm_wr[NM_VU_QW];     /* the qword's words written since the last MSCNT (bit per word) */
 static u16 nm_un_base[8], nm_un_num[8];
 static u8 nm_un_fmt[8], nm_nun;
@@ -165,9 +166,10 @@ static int nm_mscnt(int mesh_b, KH1NatMapCell *o) {
 }
 
 int kh1_natmap_cell(const u32 *data, u32 qwc, int mesh_b, KH1NatMapCell *o) {
-    const u8 *p = (const u8 *)data, *end = p + qwc * 16;
-    u32 cl = 1, wl = 1;
-    int r;
+    const u8 *p = (const u8 *)data, *end = p + qwc * 16, *bs = p; /* (bs: where the next batch's own words start, C4) */
+    const u8 *d0 = 0, *d1 = 0; /* (the DIRECT inside the batch, after its unpacks: its code word, the word after its data) */
+    u32 cl = 1, wl = 1, bclwl = 1 | 1 << 8, dclwl = 0; /* (the STCYCL in force at bs / at d1) */
+    int r, mid = 0; /* (mid: more DIRECTs inside the batch than one run: it has no words of its own) */
     o->nv = o->ni = o->nb = o->directs = o->tex0s = o->sphere = 0;
     nm_dq = 0;
     nm_dn = 0;
@@ -184,11 +186,41 @@ int kh1_natmap_cell(const u32 *data, u32 qwc, int mesh_b, KH1NatMapCell *o) {
             wl = imm >> 8 & 0xFF;
         } else if (cmd == 0x17) {
             if ((r = nm_mscnt(mesh_b, o)) != KH1_NATMAP_OK) return r;
+            {
+                /* 2026-11-16: the batch's own words are the ones on both sides of its DIRECT (the maps' shape is
+                 * UNPACK, STCYCL, UNPACKs, DIRECT, MSCNT: the words after the DIRECT alone are its MSCNT, with none
+                 * of its vertices), each run under the cycle its first word finds, not the one the MSCNT does */
+                KH1NatMapBatch *bt = &o->batch[o->nb - 1];
+                u32 e = (u32)(p - (const u8 *)data) / 4;
+                bt->w0 = mid ? e : (u32)(bs - (const u8 *)data) / 4; /* (w0 == w1: not walked on its own) */
+                bt->w1 = mid ? e : d0 ? (u32)(d0 - (const u8 *)data) / 4 : e;
+                bt->w2 = mid || !d0 ? e : (u32)(d1 - (const u8 *)data) / 4;
+                bt->w3 = e;
+                bt->clwl = bclwl;
+                bt->clwl2 = dclwl;
+            }
+            bs = p;
+            bclwl = cl | wl << 8;
+            mid = 0;
+            d0 = d1 = 0;
         } else if (cmd == 0x50) {
             u32 n = imm ? imm : 0x10000; /* (its data follows the code, as amesh_survey.py reads it) */
             if (p + n * 16 > end) return KH1_NATMAP_END;
             if ((r = nm_direct(p, p + n * 16, o)) != KH1_NATMAP_OK) return r;
             p += n * 16;
+            /* (a batch's words do not hold its DIRECT: natmap sends the group's own) */
+            if (!nm_nun && !d0) { /* before the batch's first unpack: its words start after it */
+                bs = p;
+                bclwl = cl | wl << 8;
+            } else if (!d0) { /* after its unpacks: left out of the middle */
+                d0 = p - n * 16 - 4;
+                d1 = p;
+                dclwl = cl | wl << 8;
+            } else if (p - n * 16 - 4 == d1) { /* the next one right behind it: one run */
+                d1 = p;
+                dclwl = cl | wl << 8;
+            } else
+                mid = 1;
         } else if (cmd >= 0x60) {
             if ((r = nm_unpack(p, end, cmd, imm, num ? num : 256, cl, wl, mesh_b, &p)) != KH1_NATMAP_OK) return r;
         } else
@@ -283,7 +315,7 @@ int kh1_natmap_room_cell(KH1NatMapRoom *r, const KH1NatMapCell *c, int mesh_b, c
 }
 
 /* ---- M3a: the shadow mode (natmap.h) */
-int kh1_natmap;
+int kh1_natmap = 3; /* (2026-11-15: the native map on by default; config natmap=0 the walk as before) */
 KH1NatMapStats kh1_natmap_stats;
 #define SH_VERTS 131072u
 #define SH_IDX (3u * 262144u)
@@ -332,6 +364,8 @@ static u16 *sh_sgroup;
 static u32 *sh_stw;
 static f32 (*sh_sbox)[6]; /* (M4) each stub's batch bounds: min x y z, max x y z */
 static u32 *sh_svert, *sh_snv; /* (M4) each stub's vertices in the room's CPU copy (~0u none), their count */
+static u32 *sh_sw0, *sh_sw1, *sh_sclwl; /* (C4) each stub's batch words in its cell's stream, and its STCYCL */
+static u32 *sh_sw2, *sh_sw3, *sh_sclwl2; /* (the words after the batch's DIRECT) */
 static u32 nm_gc_vbase = ~0u; /* (gpu_cell's caller: where the cell's vertices start in the room) */
 static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u32 *nstub, int p23) {
     static KH1GpuVert tv[16384];
@@ -386,6 +420,12 @@ static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u3
         }
         sh_svert[sh_nstub] = nm_gc_vbase == ~0u ? ~0u : nm_gc_vbase + bt->v0;
         sh_snv[sh_nstub] = bt->nv;
+        sh_sw0[sh_nstub] = bt->w0;
+        sh_sw1[sh_nstub] = bt->w1;
+        sh_sclwl[sh_nstub] = bt->clwl;
+        sh_sw2[sh_nstub] = bt->w2;
+        sh_sw3[sh_nstub] = bt->w3;
+        sh_sclwl2[sh_nstub] = bt->clwl2;
         sh_sgroup[sh_nstub] = (u16)dir_of(bt->direct, bt->ndirect);
         sh_stw[sh_nstub] = bt->tag[3];
         sh_nstub++;
@@ -418,9 +458,16 @@ static int sh_init(void) {
     sh_sbox = (f32(*)[6])malloc(SH_STUBS * sizeof *sh_sbox);
     sh_svert = (u32 *)malloc(SH_STUBS * sizeof *sh_svert);
     sh_snv = (u32 *)malloc(SH_STUBS * sizeof *sh_snv);
+    sh_sw0 = (u32 *)malloc(SH_STUBS * sizeof *sh_sw0);
+    sh_sw1 = (u32 *)malloc(SH_STUBS * sizeof *sh_sw1);
+    sh_sclwl = (u32 *)malloc(SH_STUBS * sizeof *sh_sclwl);
+    sh_sw2 = (u32 *)malloc(SH_STUBS * sizeof *sh_sw2);
+    sh_sw3 = (u32 *)malloc(SH_STUBS * sizeof *sh_sw3);
+    sh_sclwl2 = (u32 *)malloc(SH_STUBS * sizeof *sh_sclwl2);
     sh_dbuf = (u32(*)[4])malloc(DIR_QW * sizeof *sh_dbuf);
     sh_ready = sh_room.vert && sh_room.idx && sh_room.mat && sh_room.run && sh_cell.vert && sh_cell.idx && sh_cell.batch &&
-               sh_stub && sh_sgroup && sh_stw && sh_sbox && sh_svert && sh_snv && sh_dbuf;
+               sh_stub && sh_sgroup && sh_stw && sh_sbox && sh_svert && sh_snv && sh_dbuf && sh_sw0 && sh_sw1 && sh_sclwl && sh_sw2 && sh_sw3 &&
+               sh_sclwl2;
     return sh_ready;
 }
 static int sh_key_set;
@@ -526,6 +573,7 @@ void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen) {
             sh_tab[h].qwc = qwc;
             sh_tab[h].kind = (u8)kind;
             sh_ncell++;
+            nm_range(data, qwc);
             sh_tab[h].hash = nm_hash(data, qwc);
             if (kh1_natmap_cell(data, qwc, mesh_b, &sh_cell) != KH1_NATMAP_OK) {
                 sh_tab[h].state = 2;
@@ -665,6 +713,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
             sh_tab[h].qwc = qwc;
             sh_tab[h].kind = 0;
             sh_ncell++;
+            nm_range(data, qwc);
             sh_tab[h].hash = nm_hash(data, qwc);
             if (kh1_natmap_cell(data, qwc, 0, &sh_cell) != KH1_NATMAP_OK) {
                 sh_tab[h].state = 2;
@@ -771,6 +820,10 @@ static f32 m23_key[3][4];
 static u8 m23_key_set[3];
 static u32 m23_run[256], m23_tw[256], m23_n, m23_dir = ~0u, m23_kind;
 static int m23_ng; /* a cell went to natgrid since the last one drawn here: its held run and GS state come first */
+int kh1_natmap_c4 = 1; /* (config natmapc4; 2026-11-15: on by default, 0 a cut cell walked whole) */
+u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
+void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
+static u8 m23_cut[1024]; /* (C4) the cell's batches a plane cuts */
 static void *m23_ctx;
 static void (*m23_path1)(void *ctx, u32 n);
 void kh1_natmap23_flush(void) {
@@ -824,6 +877,7 @@ static u32 m23_cell_get(const u32 *data, u32 qwc, int kind, const f32 *sc) {
         sh_tab[h].qwc = qwc;
         sh_tab[h].kind = (u8)kind;
         sh_ncell++;
+        nm_range(data, qwc);
         sh_tab[h].hash = nm_hash(data, qwc);
         if (kh1_natmap_cell(data, qwc, mesh_b, &sh_cell) != KH1_NATMAP_OK) {
             sh_tab[h].state = 2;
@@ -868,7 +922,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
                       u32 *nb, u32 *nd) {
     KH1NatMapStats *st = &kh1_natmap_stats;
     f32 sc[4];
-    u32 h, t0, b, max = kh1_vu1_map23_max(), ndir = 0;
+    u32 h, t0, b, max = kh1_vu1_map23_max(), ndir = 0, ncut = 0;
     if (kh1_natmap < 3 || kind < 1 || kind > 2 || !sh_init()) return 0;
     t0 = sh_clock();
     if (first) { /* (the chain's first cell: the GS state before it is not this run's) */
@@ -896,15 +950,19 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     st->c23[kind - 1]++;
     h = m23_cell_get(data, qwc, kind, sc);
     if (h == ~0u || sh_tab[h].state != 1 || !sh_tab[h].nstub) goto walk;
+    ncut = 0;
     if (!kh1_vu1_map23_box_in(sh_tab[h].box)) { /* the cell's bounds cross a plane: each batch's own (natgrid tests by batch) */
         for (b = 0; b < sh_tab[h].nstub; b++) { /* (natgrid's test: the batch's bounds, else its own vertices) */
             u32 s = sh_tab[h].stub0 + b;
+            m23_cut[b] = 0;
             if (kh1_vu1_map23_box_in(sh_sbox[s])) continue;
             if (sh_svert[s] != ~0u && kh1_vu1_map23_pts_in(&sh_room.vert[sh_svert[s]], sh_snv[s])) continue;
-            break;
+            if (!kh1_natmap_c4 || !kh1_natmap_walk_words || b >= sizeof m23_cut || sh_sw1[s] <= sh_sw0[s]) break;
+            m23_cut[b] = 1; /* (C4: this batch walked in its place, the others drawn from the room) */
+            ncut++;
         }
         if (b < sh_tab[h].nstub) goto walk;
-        st->bybatch23++;
+        if (!ncut) st->bybatch23++;
     }
     if (m23_ng) { /* (natgrid's held run and what it left of the GS state go first) */
         if (kh1_natgrid_flush) kh1_natgrid_flush();
@@ -923,14 +981,23 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
             m23_dir = g;
             ndir++;
         }
+        if (ncut && m23_cut[b]) { /* (C4) the run so far, then this batch's own words walked: nd_23 clips it */
+            kh1_natmap23_flush();
+            kh1_natmap_walk_words(ctx, data + sh_sw0[s], sh_sw1[s] - sh_sw0[s], sh_sclwl[s]);
+            if (sh_sw3[s] > sh_sw2[s]) /* (past its DIRECT: the group's own was sent above) */
+                kh1_natmap_walk_words(ctx, data + sh_sw2[s], sh_sw3[s] - sh_sw2[s], sh_sclwl2[s]);
+            kh1_natmap_c4_walked++;
+            continue;
+        }
         if (m23_n == max) kh1_natmap23_flush();
         m23_run[m23_n] = s;
         m23_tw[m23_n++] = sh_stw[s];
     }
+    if (ncut) kh1_natmap_c4_cells++;
     kh1_vif1_code(0x01000000u | (u32)sh_tab[h].wl << 8 | sh_tab[h].cl); /* STCYCL as the cell's words leave it */
     *cl = sh_tab[h].cl;
     *wl = sh_tab[h].wl;
-    *nb = sh_tab[h].nstub;
+    *nb = sh_tab[h].nstub - ncut; /* (2026-11-16: a cut batch's MSCNT is counted by the walk of its words) */
     *nd = ndir;
     st->n23[kind - 1]++;
     st->room_v = sh_room.nv;
@@ -949,8 +1016,9 @@ walk: /* (natgrid or the walk takes it, in its place: the run so far first, and 
 }
 
 /* ---- C2 (natmap.h kh1_natmap_setup): a grid chain's set-up tags read as C1 found them */
-int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4]) {
+int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4], u32 *codes) {
     const u32 *t0, *t1, *d0, *d1;
+    u32 i;
     if (ntags < 4 || tags[0][1] != 3 || tags[1][1] != 3 || tags[2][1] != 3) return 0;
     t0 = (const u32 *)(unsigned long)tags[0][0];
     t1 = (const u32 *)(unsigned long)tags[1][0];
@@ -959,7 +1027,29 @@ int kh1_natmap_setup(const u32 (*tags)[2], u32 ntags, u32 (*q)[4]) {
     d1 = (const u32 *)(unsigned long)t1[1];
     if (!d0 || !d1 || d0[0] != 0x01000101u || d0[1] != 0x6C080000u || d1[0] != 0x01000101u || d1[1] != 0x6C280008u)
         return 0;
+    if (codes) { /* (step 2: tag 0's last two words NOPs, tag 1's last six codes that take no data: MSCAL, BASE, OFFSET, NOP) */
+        const u32 *t2 = (const u32 *)(unsigned long)tags[2][0], *d2;
+        if (d0[34] || d0[35]) return 0;
+        for (i = 0; i < 6; i++) {
+            u32 c = d1[162 + i] >> 24 & 0x7F;
+            if (c != 0x00 && c != 0x02 && c != 0x03 && c != 0x14) return 0;
+            codes[i] = d1[162 + i];
+        }
+        /* (C3: tag 2, codes[6..13], 0 when it is not STCYCL 1,1; UNPACK V4-32 1 +TOPS at 0; 4 words; MSCNT; NOP) */
+        codes[6] = 0;
+        d2 = (t2[0] & 0xFFFF) == 2 ? (const u32 *)(unsigned long)t2[1] : 0;
+        if (d2 && d2[0] == 0x01000101u && d2[1] == 0x6C018000u && d2[6] == 0x17000000u && !d2[7])
+            for (i = 0; i < 8; i++) codes[6 + i] = d2[i];
+    }
     memcpy(q, d0 + 2, 8 * 16);
     memcpy(q + 8, d1 + 2, 40 * 16);
     return 1;
+}
+
+/* (T1) the cell data's range in the game's memory, for the log's texture sources */
+u32 kh1_natmap_cells_lo = ~0u, kh1_natmap_cells_hi;
+static void nm_range(const u32 *data, u32 qwc) {
+    u32 a = (u32)(unsigned long)data;
+    if (a < kh1_natmap_cells_lo) kh1_natmap_cells_lo = a;
+    if (a + qwc * 16 > kh1_natmap_cells_hi) kh1_natmap_cells_hi = a + qwc * 16;
 }

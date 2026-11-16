@@ -339,6 +339,16 @@ typedef struct {
 } KH1Vu1C2Stats;
 extern KH1Vu1C2Stats kh1_vu1_c2_stats;
 void kh1_vu1_grid_game(int kind, const u32 (*q)[4]);
+/* (natmap C2 step 2) a grid chain's tags 0 / 1 as VIF1 takes them: STCYCL 1,1, q (48 qwords) into VU memory, then the
+ * ncodes VIF codes after the data (MSCAL 0, BASE, OFFSET, NOPs).  0 when it cannot (nothing done).  kh1_vu1_natsetup
+ * (config natsetup): the map programs' MSCAL 0 set-up run as C (vu1_nat.h nat_map_setup), counted in kh1_vu1_natsetup_n */
+int kh1_vu1_map_setup(const u32 (*q)[4], const u32 *codes, u32 ncodes);
+/* (natmap C3) a grid chain's tag 2 (its eight words, as kh1_natmap_setup checked them) through VIF1 without the walk */
+int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void));
+extern u32 kh1_vu1_natentry_n[3];
+extern int kh1_vu1_natsetup;
+extern u32 kh1_vu1_natsetup_n[3];
+extern u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3]; /* natsetup=2: set-ups compared with the translation, differing */
 /* each of n vertices (the room's CPU copy, vertex.h's KH1GpuVert: x y z the position) inside the chain's z planes with
  * w > 0 and the screen w > 0: nd_23's own per-vertex test (nd3_verts_in), for a batch whose bounds cross a plane */
 struct KH1GpuVert;
