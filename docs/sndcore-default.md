@@ -67,6 +67,23 @@ asked for a fight and a Destiny Islands run before the default changed; those ar
 
 ## Vita runs: owed
 
+No A/B of the default against `sndcore=-1` has run on the console yet. **2026-11-16** (ticket 8 of the 0.8.0 run's
+triage; [owed-vita-checks.md](owed-vita-checks.md)):
+
+- **Done, from the owner's 0.8.0 play run** (`build/hw/run-2026-11-16/kh1.log`, about 17 minutes from End of the
+  World to Traverse Town, no pad): the log reads `the sound on core 1 (the default; ...)`; 253 of its 254 sound lines
+  report 0 short buffers and one reports 3, in the window of a room change into the First District (a load). So the
+  default keeps the sound up in real play. It does not say what `sndcore=-1` would have done there.
+- **Left**: the batch below, now part of the one batch of owed-vita-checks.md on VPK 0.8.180 (current main):
+  `tools/vita/owed_checks.sh speed` runs Traverse Town with `goto=3,0,0` and `sndcore=-1` twice (the defaults' two
+  runs are the `pictures` part's),
+  Destiny Islands (`distart=1 frames=12000`) and the Second District's fight (`tt2_vita.txt frames=6800
+  goto=3,1,0`), default and `sndcore=-1` once each; `report` prints pictures/s, the threads' ms, the sound's tick and
+  mix ms and short buffers per stretch. **Note**: the plan below wrote `tt_vita.txt` without `goto=3,0,0`; on the
+  console's card that pad plays Destiny Islands (pr99-review-fixes.md "The route"), so the batch adds it.
+
+The plan as first written (0.7.10, superseded by the batch above):
+
 No Vita run of 0.7.10 has been made (the console is shared between sessions and this batch has not had its turn).
 `build/VPK/KH-Vita-0.7.10.vpk` is built. The batch, about 60 minutes, default against `sndcore=-1`:
 
