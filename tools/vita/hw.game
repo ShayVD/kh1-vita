@@ -18,6 +18,27 @@ HW_PAD_NAME=hw-pad.txt
 # owner's yes; it writes the run's config.txt and puts the owner's files back afterwards.
 HW_NO_INSTALL=1
 
+# The run's first config.txt lines: the owner's (but pad=), then, for a pad script, the mod-menu settings a route
+# depends on, so a route plays the same whatever the owner last chose in the menu.  Of the menu's keys only
+# skipscenes= reaches a pad script (swapox / rcam are left out of a script's reads, distart only acts with no pad=,
+# movies are off under a script): with skipscenes=1 a START in an event scene is the port's skip, with 0 the game's
+# event pause, which only another START closes (2026-11-16: tt_vita.txt with goto=3,0,0 pressed START at frame 5,700
+# in Traverse Town's arrival event; with the card's skipscenes=0 the picture stood still to the run's end;
+# docs/tt-route-skipscenes.md).  The goto routes (di_decal_vita.txt, di_day2_vita.txt, tt_vita.txt's goto=3,0,0 on
+# 0.7.110 / 0.7.112) were recorded with skipscenes=1; a route that presses no START in an event plays the same
+# either way.  The run's own arguments come after these lines and win (skipscenes=0 on the command line, as the
+# island comparisons in docs/first-district-gpu.md pass it); HW_OWNER_MENU=1 keeps the owner's.
+hw_config_base() {
+  if [ -n "$1" ]; then
+    grep -vE '^[[:space:]]*pad=' "$1" || true
+    echo
+  fi
+  if [ -n "${PAD:-}" ] && [ "${HW_OWNER_MENU:-0}" != 1 ]; then
+    echo "# hw_run (tools/vita/hw.game): the pad routes' mod-menu settings"
+    echo "skipscenes=1"
+  fi
+}
+
 hw_check_game() {
   local d
   d=$(v ls "$HW_DATA" 2>/dev/null)

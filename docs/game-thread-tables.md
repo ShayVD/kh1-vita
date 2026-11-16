@@ -168,7 +168,9 @@ The rest of each table is the port's own walk and renderer (`nd_out`, `bd_draw`,
 **A stop in the First District on 0.8.170 / 0.8.171.** In both `goto=3,0,0` runs the pictures stop at the 4,140th
 (frame ~5,700): from there the frame count runs on at 60 a second with the vblank wait at ~1,990 ms a window, no
 sends and no picture, to the run's end. 0.7.112's `pr99-ttg3-on` drew on to 6,961 on the same route. The tables
-above stop there (the "5,400-6,950" stretch has 4 windows). It is outside this ticket; it is recorded as a follow-up.
+above stop there (the "5,400-6,950" stretch has 4 windows). Cause (docs/tt-route-skipscenes.md): the route, not
+the port. The card's config held `skipscenes=0` for this batch (1 for 0.7.112's), so the pad's START at 5,700, in the
+arrival event, opened the game's event pause instead of the port's skip; hw_run.sh now pins `skipscenes=1` for pad runs.
 
 ## Rows over 2 ms a picture, and their steps
 
