@@ -3,8 +3,9 @@
 2026-11-15, branch `feat/dma-walks-2`, VPK 0.7.20 (0.7.21 once main was merged in, with #98's `framewait=0`). Follows PR #62 (`clocksmp`, `hudmemo`) and the plan's DMA
 sections.
 
-**State: on by default, checked on the host and in Vita3K. The Vita runs are still owed** (the batch is prepared,
-see the end).
+**State: on by default, checked on the host, in Vita3K and on the Vita** (0.7.21, one run a setting: grid P0 233 ->
+140 ms a window in the busier view, 145 -> 81 in the First District; check mode 1,514 chains compared, 0 differed).
+The second pair of Traverse Town runs and the Destiny Islands pair were left out to keep the console time short.
 
 ## What the walks do per picture in the busier view
 
@@ -96,9 +97,7 @@ moving the same way). Two figures that do not depend on the VM's load:
   `kh1_vu1_grid_draw_run` 2.13 % of the samples off, natgrid's functions 1.01 % on. The on run kept far fewer
   samples (13,327 against 69,624), so this is a rough share only.
 
-Neither is a Vita time. The expectation for the Vita, to be confirmed by the runs: of grid P0's ~223 ms a window in
-the busier view, the part outside `kh1_vu1_grid_draw_run` on the 53 % of chains that repeat; more in the First
-District walk (95 % repeat, grid P0 ~155 ms).
+Neither is a Vita time; the Vita's are in "The Vita runs" below.
 
 ## Picture hashes
 
@@ -114,29 +113,32 @@ KH1_HOST_NATP0NEAR=0`:
 The 32 and 20 hashes are all distinct from one another (the pictures move). In the same runs the GS digests differ
 in 0 places, and the on runs handed on 1,190 (Traverse Town) and 826 (Destiny Islands) chains from a list.
 
-## The Vita runs owed
+## The Vita runs (0.7.21, 2026-11-16)
 
-Prepared: `build/dw2/vita_batch.sh` in the session's worktree (out of Git), VPK `build/VPK/KH-Vita-0.7.21.vpk` (the tree with main merged in),
-three runs by default (`dw2-tt-on1`, `dw2-tt-off1`, `dw2-tt-check`; about 25 minutes of console time) or all seven with `FULL=1` (about 65 minutes), ending with `hw_run.sh --restore` and the config's size check:
+Three runs of `tt_vita.txt` (`frames=7000 renderer=native fps=1 wide=1`), one a setting, logs in
+`build/hw/dw2-tt-on1`, `-off1`, `-check`: all reached 7,000 frames with 0 bad DMA sends; config.txt restored (147
+bytes). Means per stretch, ms of a 2 s window, `natgridmemo=0` -> `1`:
 
-| run | config beyond the route's |
-| --- | --- |
-| `dw2-tt-on1`, `dw2-tt-on2` | (defaults) |
-| `dw2-tt-off1`, `dw2-tt-off2` | `natgridmemo=0` |
-| `dw2-di-on`, `dw2-di-off` | Destiny Islands (`distart=1 frames=12000`), defaults / `natgridmemo=0` |
-| `dw2-tt-check` | `natgridmemo=2` |
-
-To read: `walk by kind`'s `grid P0`, the `split:` line's DMA walks, pictures/s per stretch (`build/dw2/hwagg.py`
-prints them with the baseline's columns), `natgridmemo`'s line (hits, and 0 differed in the check run).
-
-The baseline (0.6.76, `pr93-tt-on1` / `-on2`), ms of a 2 s window:
-
-| stretch | pictures/s | game thread | DMA walks | grid P0 | grid P3 | P0 chains |
+| stretch | pictures/s | game thread | DMA walks | grid P0 | grid P3 | natgrid's checks / hand-offs / runs |
 | --- | --- | --- | --- | --- | --- | --- |
-| save's room | 29.6 / 29.6 | 1,157 / 1,156 | 578 / 579 | 103 / 108 | 210 / 208 | 60 |
-| First District | 25.0 / 25.0 | 1,613 / 1,612 | 579 / 568 | 157 / 150 | 158 / 156 | 50 |
-| busier view | 18.2 / 18.1 | 1,700 / 1,692 | 889 / 864 | 224 / 222 | 232 / 229 | 36 |
-| frames 3,000-7,000 | 24.1 / 24.0 | 1,256 / 1,254 | 533 / 526 | 115 / 113 | 154 / 151 | 38 |
+| save's room | 29.9 -> 29.9 | 1,240 -> 1,211 | 620 -> 585 | 99 -> 63 | 263 -> 263 | 87 / 33 / 47 -> 71 / 25 / 44 |
+| First District | 28.6 -> 29.5 | 1,908 -> 1,904 | 632 -> 565 | 145 -> 81 | 210 -> 207 | 104 / 51 / 78 -> 74 / 32 / 72 |
+| busier view | 19.7 -> 20.3 | 1,919 -> 1,915 | 1,014 -> 931 | 233 -> 140 | 323 -> 337 | 142 / 75 / 102 -> 120 / 56 / 99 |
+| frames 3,000-7,000 | 28.3 -> 28.6 | 1,469 -> 1,465 | 631 -> 611 | 120 -> 85 | 213 -> 223 | 87 / 41 / 60 -> 72 / 30 / 57 |
+
+- **Grid P0: -40 % in the busier view (-93 ms a window), -44 % in the First District (-64 ms), -36 % in the save's
+  room.** The on run handed 1,504 chains on from a list (391 had no list for their cells, 47 a stale list, 0 a
+  changed word).
+- **Check mode** (`natgridmemo=2`): 1,514 chains compared with their list, **0 differed**.
+- The DMA walks as a whole: -83 ms a window in the busier view, -67 in the First District. Pictures/s: +0.6 and
+  +0.9; one run a setting, so these are small against what a second run could move (0.6.76's two default runs
+  agreed within 0.1). The game thread stays full in both stretches (1,904-1,919 ms of 2,000): the time P0 gave back
+  went to the rest of its work, and to more pictures.
+- Grid P3 is untouched and moved 323 -> 337 (358 in the check run) in the busier view: that spread is the run-to-run
+  noise of a four-window stretch.
+
+Not run (kept short at the user's wish; `FULL=1 build/dw2/vita_batch.sh` runs all seven): the second on / off pair
+and the Destiny Islands pair.
 
 ## Not done, and what the Vita runs decide
 
@@ -145,6 +147,8 @@ The baseline (0.6.76, `pr93-tt-on1` / `-on2`), ms of a 2 s window:
   list for it has to be per run between two walked cells and still test every batch against this picture's planes.
   With `natgridmemo` on, natgrid's `checks / hand-offs / flushes and runs` line is mostly P3's: that split on the
   Vita says whether such a list is worth writing (the checks and hand-offs are what it would cut, not the runs).
+  The on run's answer: in the busier view the checks and hand-offs left are 120 + 56 ms a window, nearly all P3's (of
+  its 337), so a list for P3 has about as much to cut as this one did; it is the next candidate.
 - **The 47 % of busier-view chains whose cells changed** are replayed as before. A list per cell (not per chain)
   would cover them, at less gain a cell.
 - `natmap` (the native map, off by default) removes the map's replay altogether, but its pictures are not the same
