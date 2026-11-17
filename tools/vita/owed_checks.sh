@@ -58,10 +58,10 @@ esac
 export VITA_IP=${2:-${VITA_IP:-192.168.1.4}}
 export VPK=$root/build/VPK/KH-Vita-$V.vpk
 [ -f "$VPK" ] || { echo "no $VPK"; exit 1; }
-free() { # wait (to 60 min) while another game's run holds the Vita: hw_ftp refuses then, and hw_run waits itself
-  local i
-  for i in $(seq 120); do ftp ls ux0:data/kh1 >/dev/null 2>&1 && return 0; [ $i = 1 ] && echo "== the Vita is busy: waiting"; sleep 30; done
-  echo "== the Vita stayed busy for 60 min"; return 1
+free() { # wait (HW_LOCK_WAIT s, as hw_run does; default 1800) while another run holds the Vita: hw_ftp refuses then
+  local i n=$(( ${HW_LOCK_WAIT:-1800} / 30 ))
+  for i in $(seq $n); do ftp ls ux0:data/kh1 >/dev/null 2>&1 && return 0; [ $i = 1 ] && echo "== the Vita is busy: waiting"; sleep 30; done
+  echo "== the Vita stayed busy for ${HW_LOCK_WAIT:-1800} s"; return 1
 }
 cfg=$hw/$V-owner-config
 free && ftp get ux0:data/kh1/config.txt "$cfg-before.txt" || { echo "no answer from the Vita at $VITA_IP"; exit 1; }
