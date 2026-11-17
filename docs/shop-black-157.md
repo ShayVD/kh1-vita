@@ -1,6 +1,6 @@
 # The Accessory Shop's black walls (issue #157)
 
-Date: 2026-11-17. Build seen: 0.0.169 (main 8131f447, vitaGL 0ea872a). Fix: 0.0.1574.
+Date: 2026-11-17. Build seen: 0.0.169 (main 8131f447, vitaGL 0ea872a). Fix: 0.0.1574 (checked on the Vita).
 
 ## What the owner saw
 
@@ -66,7 +66,8 @@ its bytes, and `natvbixm=0` makes none.
   `natmap=0` picture of 0.0.169.
 - `tests/port_selftest.sh` in the kh1fast VM passes, apart from `ps2mc_test`, which fails there on main too. It was run
   with a `shasum` shim for `hw_game_test` and with the `ps2mc_test` line made non-fatal.
-- The Vita: owed (the owner's run).
+- The Vita, 0.0.1574, the same route (frame 4,202): the shop draws with its textures, with natmap on. The P0 chains
+  were drawn from the room (7,050 cells native, 0 walked in the last window).
 
 | | |
 | --- | --- |
@@ -74,6 +75,7 @@ its bytes, and `natvbixm=0` makes none.
 | 0.0.169, the Vita, `natmap=0` (reference) | ![](img/shop-black-0.0.169-vita-natmap0.jpg) |
 | 0.0.169, Vita3K | ![](img/shop-black-0.0.169-vita3k.jpg) |
 | 0.0.1574, Vita3K (the fix) | ![](img/shop-black-0.0.1574-vita3k.jpg) |
+| 0.0.1574, the Vita (the fix, frame 4,202) | ![](img/shop-black-0.0.1574-vita.jpg) |
 
 Issue #149 (the Second District's floor) is not this:
 - Its report shows the same fault with `natmap=0`.
