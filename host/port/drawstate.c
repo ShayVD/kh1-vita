@@ -58,7 +58,9 @@ static void pipe_of(const KH1DrawState *d, const KH1ShaderKey *sk, u32 cls, cons
     p->shader.atst = a->discard ? d->atest.atst : 0;
 }
 
-void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out) {
+void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out) { kh1_drawstate_of_rm(r, out, kh1_sampler_remap); }
+/* 2026-11-16 (pipes.c gsconv): the same with sampler.h's remap passed, so the GS worker never writes the global */
+void kh1_drawstate_of_rm(const KH1DrawRegs *r, KH1DrawState *out, int remap) {
     u32 tme = r->prim >> 4 & 1, abe = r->prim >> 6 & 1, frame_psm = r->frame_lo >> 24 & 63, i, cls;
     u32 tw = r->tex0_lo >> 26 & 15, th = (r->tex0_lo >> 30 | r->tex0_hi << 2) & 15;
     KH1ShaderKey sk;
@@ -71,7 +73,7 @@ void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out) {
         kh1_sampler_of(r->clamp_lo, r->clamp_hi, r->tex1_lo, r->tex1_hi, tw > 10 ? 10 : tw, th > 10 ? 10 : th,
                        &out->sampler);
         /* 2026-11-15 (sampler.h kh1_sampler_remap): an indexed texture's region axes through a mapped copy */
-        if ((r->tex0_lo >> 20 & 63) == 0x13 || (r->tex0_lo >> 20 & 63) == 0x14) kh1_sampler_remap_of(&out->sampler);
+        if ((r->tex0_lo >> 20 & 63) == 0x13 || (r->tex0_lo >> 20 & 63) == 0x14) kh1_sampler_remap_rm(&out->sampler, remap);
         out->tex0_lo = r->tex0_lo;
         out->tex0_hi = r->tex0_hi & 0x1F; /* TH's top bits, TCC, TFX: the CLUT is the palette cache's */
     }

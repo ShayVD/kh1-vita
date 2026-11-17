@@ -140,6 +140,10 @@
  *       keymemo=0             2026-11-14: every primitive op, native draw and join test builds its batch key (as
  *                             before); 1, the default: once a state (cmdbuf.c key_of); 2 as 1 and each kept key
  *                             compared with one built fresh
+ *       cmdptr=0              2026-11-16 (road-to-30 step 7, docs/cmd-state-ptr.md): every draw command keeps a copy of
+ *                             its key, state and uniforms of its own (as before); 1, the default: a draw command points at
+ *                             the frame's kept record of them, shared with the command before when the bytes are the same
+ *                             (cmdbuf.c st_take), its uniform slot too, and the submit compares nothing for a slot it set
  *       primfirst=0           2026-11-14: a GS path op's first primitive goes to the recorder on its own before the
  *                             rest join in bulk (as before); 1, the default: the whole op in bulk when the recorder
  *                             is already steady in its state (pipes.c prim_first)
@@ -188,7 +192,13 @@
  *                             (as before); 0, the default: the frame before may still be drawing; the vertex ring is two
  *                             buffers taken in turn, and a palette, texture or target written by the CPU waits only for
  *                             the scenes that read it (vitagl.c kh1_vita_framewait; docs/first-district-gpu.md)
- *       dls=0                 2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
+ *       gsstore=0             2026-11-16: a GS store from a GPU target (the fade's and room change's 512 x 384 held
+ *                             frame, the menu's capture) read texel by texel from the target in CDRAM (as before,
+ *                             316-361 ms on 0.8.0); 1, the default: from a cached copy of the rows it needs, its
+ *                             columns' weights planned once, the same bytes (vitagl.c, gsstore.h;
+ *                             docs/gs-store-readback.md).  gsstorechk=1 (off by default) also runs the old loop and
+ *                             counts the stores that differ (the GS store line's "differ")
+ *       dls=0                2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
@@ -502,6 +512,10 @@
  *                             content hash is wanted (as before); 1, the default: the hash kept by the source's key,
  *                             so an upload from kept blocks over it, a signature and a CLUT load do not decode it
  *                             (gsmem.c sbm); 2: check mode
+ *       srcsig=0              2026-11-16 (road step 11): with srchash, a texture's signature that takes a waiting block's
+ *                             hash from the memo leaves the block waiting, a note in the frame copy that the GPU thread
+ *                             decodes (as 0.5.32-0.8.0); 1, the default: the GS worker stores it there, as srchash=0
+ *                             did (gsmem.c kh1_gsmem_tex_sig, docs/gs-ops-wait.md)
  *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
  *                             stored to since goes through every kept block of its rectangle (as before); 1, the
  *                             default: only the blocks in those pages (gsmem.c kb_apply)
@@ -1021,9 +1035,16 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
     }
     if (!store_ok) return;
     store_us = vita_us() - t0;
-    if (store_n++ < 32)
-        vlog("kh1-vita: GS store %u x %u at (%u, %u) of bp %04x psm %u read from GPU target %u: %u us\n", w, h, sx, sy,
-             sbp, psm, i, store_us);
+    if (store_n++ < 32) {
+        /* 2026-11-16 (vitagl.c gsstore=): the GPU's finish and the read inside the whole; gsstorechk=1's stores
+         * checked against the old loop and those that differed */
+        extern volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
+        extern int kh1_vita_gsstore;
+        vlog("kh1-vita: GS store %u x %u at (%u, %u) of bp %04x psm %u read from GPU target %u: %u us (GPU finish %u, "
+             "read %u, gsstore=%d, %u fast; checked %u, %u differ, %u us)\n", w, h, sx, sy, sbp, psm, i, store_us,
+             kh1_vita_store_us[0], kh1_vita_store_us[1], kh1_vita_gsstore, kh1_vita_store_fast, kh1_vita_store_chk,
+             kh1_vita_store_bad, kh1_vita_store_us[2]);
+    }
 }
 static void j_frame(const u32 *a, const u32 *d, u32 n) {
     (void)a;
@@ -3133,6 +3154,19 @@ static int watchdog(SceSize args, void *argp) {
                             km0 = kh1_cmd_keymemo_made;
                             fn0 = kh1_nat_fold_n;
                         }
+                        { /* 2026-11-16 (cmdptr, docs/cmd-state-ptr.md): draw commands pointing at a kept record */
+                            extern u32 kh1_vita_uni_slotkept;
+                            static u32 cn0, ck0, cu0, cc0, cs0;
+                            vlog("kh1-vita: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one "
+                                 "before, %u its uniform slot too, %u widened copies; %u draws' uniforms kept by slot\n",
+                                 kh1_cmd_cmdptr, kh1_cmd_cmdptr_new - cn0, kh1_cmd_cmdptr_kept - ck0,
+                                 kh1_cmd_cmdptr_ukept - cu0, kh1_cmd_cmdptr_cow - cc0, kh1_vita_uni_slotkept - cs0);
+                            cn0 = kh1_cmd_cmdptr_new;
+                            ck0 = kh1_cmd_cmdptr_kept;
+                            cu0 = kh1_cmd_cmdptr_ukept;
+                            cc0 = kh1_cmd_cmdptr_cow;
+                            cs0 = kh1_vita_uni_slotkept;
+                        }
                         static u32 pb0, pp0;
                         vlog("kh1-vita: primbulk=%d: %u GS path primitives joined in bulk, in %u puts\n", kh1_cmd_primbulk,
                              kh1_cmd_primbulk_prims - pb0, kh1_cmd_primbulk_puts - pp0);
@@ -3395,13 +3429,14 @@ static int watchdog(SceSize args, void *argp) {
                                     k0 = kh1_gsmem_kbpages_left;
                                 }
                                 {
-                                    static u32 s0, s1, s2, s3, s4;
+                                    static u32 s0, s1, s2, s3, s4, s5;
                                     vlog("kh1-vita: srchash=%d: %u bound blocks took their hash from the memo, %u had none; "
                                          "%u not stored under an upload from kept blocks; check: %u differ; the memo "
-                                         "started again %u times\n",
+                                         "started again %u times; srcsig=%d: %u waiting blocks stored for a signature\n",
                                          kh1_gsmem_srchash, kh1_gsmem_srchash_hits - s0, kh1_gsmem_srchash_miss - s1,
                                          kh1_gsmem_srchash_skip - s2, kh1_gsmem_srchash_bad - s3,
-                                         kh1_gsmem_srchash_resets - s4);
+                                         kh1_gsmem_srchash_resets - s4, kh1_gsmem_srcsig, kh1_gsmem_srcsig_n - s5);
+                                    s5 = kh1_gsmem_srcsig_n;
                                     s4 = kh1_gsmem_srchash_resets;
                                     s0 = kh1_gsmem_srchash_hits;
                                     s1 = kh1_gsmem_srchash_miss;
@@ -3614,6 +3649,31 @@ static int watchdog(SceSize args, void *argp) {
                          "records' assembly; the draws' recording: %u the joins, %u the batcher and new commands, %u the "
                          "matrices, %u the rest\n", d[0] / 1000, d[1] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000,
                          d[6] / 1000, d[2] / 1000);
+                }
+                { /* 2026-11-16 (pipes.c kh1_pipes_gs_us, gsconv; road-to-30.md step 8): the GS path's ops by part */
+                    extern volatile u32 kh1_pipes_gs_us[6], kh1_pipes_gc_us;
+                    extern u32 kh1_pipes_gc_prims, kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short;
+                    extern int kh1_pipes_gsconv;
+                    static u32 gu0[6], gc0[5];
+                    u32 d[6], j, c[5];
+                    for (j = 0; j < 6; j++) {
+                        d[j] = kh1_pipes_gs_us[j] - gu0[j];
+                        gu0[j] += d[j];
+                    }
+                    c[0] = kh1_pipes_gc_us - gc0[0];
+                    c[1] = kh1_pipes_gc_prims - gc0[1];
+                    c[2] = kh1_pipes_gc_strips - gc0[2];
+                    c[3] = kh1_pipes_gc_tris - gc0[3];
+                    c[4] = kh1_pipes_gc_short - gc0[4];
+                    gc0[0] += c[0];
+                    gc0[1] += c[1];
+                    gc0[2] += c[2];
+                    gc0[3] += c[3];
+                    gc0[4] += c[4];
+                    vlog("kh1-vita: recording's GS ops: state %u ms derived + %u the rest; primitives %u ms vertices + %u the "
+                         "recorder; strips %u ms vertices + %u the recorder; gsconv=%d: the worker made %u ms of them (%u "
+                         "primitives, %u strips, %u triangles, %u short)\n", d[0] / 1000, d[1] / 1000, d[2] / 1000, d[3] / 1000,
+                         d[4] / 1000, d[5] / 1000, kh1_pipes_gsconv, c[0] / 1000, c[1], c[2], c[3], c[4]);
                 }
                 { /* 2026-11-09 (tt-perf, pipes.c kh1_pipes_op_*): the native ops by program kind */
                     extern u32 kh1_pipes_op_n[4], kh1_pipes_op_us[4];
@@ -4139,6 +4199,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
     else if (strcmp(line, "srchash") == 0) kh1_gsmem_srchash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
+    else if (strcmp(line, "srcsig") == 0) kh1_gsmem_srcsig = atoi(v); /* 2026-11-16 (road step 11, gsmem.c tex_sig) */
     else if (strcmp(line, "kbpages") == 0) kh1_gsmem_kbpages = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c kb_apply) */
     else if (strcmp(line, "clutlazy") == 0) kh1_gsmem_clutlazy = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
     else if (strcmp(line, "cluthash") == 0) kh1_gsmem_cluthash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
@@ -4314,6 +4375,13 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_vita_pendmemo;
         kh1_vita_pendmemo = atoi(v);
     }
+    else if (strcmp(line, "gsstore") == 0) { /* 2026-11-16: vitagl.c, 0 = the GS store's old texel-by-texel loop */
+        extern int kh1_vita_gsstore;
+        kh1_vita_gsstore = atoi(v);
+    } else if (strcmp(line, "gsstorechk") == 0) { /* 2026-11-16: vitagl.c, 1 = each GS store checked by the old loop */
+        extern int kh1_vita_gsstorechk;
+        kh1_vita_gsstorechk = atoi(v);
+    }
     else if (strcmp(line, "framewait") == 0) { /* 2026-11-15: vitagl.c, 1 = each frame's start waits for the GPU */
         extern int kh1_vita_framewait;
         kh1_vita_framewait = atoi(v);
@@ -4425,6 +4493,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "fillstat") == 0) { extern int kh1_cmd_fillstat; kh1_cmd_fillstat = atoi(v); } /* 0.0.68 */
     else if (strcmp(line, "statememo") == 0) { extern int kh1_pipes_statememo; kh1_pipes_statememo = atoi(v); } /* 2026-11-14 (pipes.c r_state) */
     else if (strcmp(line, "primfirst") == 0) { extern int kh1_pipes_primfirst; kh1_pipes_primfirst = atoi(v); } /* 2026-11-14 (pipes.c prim_first) */
+    else if (strcmp(line, "cmdptr") == 0) kh1_cmd_cmdptr = atoi(v); /* 2026-11-16 (cmdbuf.c st_take, docs/cmd-state-ptr.md) */
+    else if (strcmp(line, "gsconv") == 0) { extern int kh1_pipes_gsconv; kh1_pipes_gsconv = atoi(v); } /* 2026-11-16 (pipes.c gsconv) */
     else if (strcmp(line, "keymemo") == 0) { extern int kh1_cmd_keymemo; kh1_cmd_keymemo = atoi(v); } /* 2026-11-14 (cmdbuf.c key_of) */
     else if (strcmp(line, "natrecskip") == 0) kh1_cmd_natrecskip = atoi(v); /* 2026-11-14 (cmdbuf.c on_event) */
     else if (strcmp(line, "natfold") == 0) { extern int kh1_nat_foldfast; kh1_nat_foldfast = atoi(v); } /* 2026-11-14 (natdraw.c kh1_nat_fold) */
@@ -4671,6 +4741,8 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: cluthash=%d (CLUT loads kept by their blocks' hashes, default 1)\n", kh1_gsmem_cluthash);
     { extern int kh1_dma_objtex; vlog("kh1-vita: objtex=%d (renderer B's textures bound from the model's file, default 1; 2 checks)\n", kh1_dma_objtex); }
     vlog("kh1-vita: srchash=%d (source-bound blocks' hashes kept by their source key, default 1)\n", kh1_gsmem_srchash);
+    vlog("kh1-vita: srcsig=%d (a texture's signature stores a waiting block whose hash the memo gave, on the GS worker, default 1)\n",
+         kh1_gsmem_srcsig);
     vlog("kh1-vita: kbpages=%d (an unchanged upload's kept blocks only in the pages stored to since, default 1)\n", kh1_gsmem_kbpages);
     vlog("kh1-vita: clutlazy=%d (an 8-bit CLUT load's buffer copy waits for a reader, default 1)\n", kh1_gsmem_clutlazy);
     vlog("kh1-vita: cpblk=%d (local copies of whole blocks a block at a time, default 1)\n", kh1_gsmem_cpblk);
