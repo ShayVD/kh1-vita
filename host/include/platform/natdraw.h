@@ -178,6 +178,7 @@ extern int kh1_natvb_home;
  * wrap and P12's lit entries (natdraw.c); the shaders keep u_m's KH1_NAT_MATS x 4 rows either way.  32 behaves as the
  * builds before 0.0.163 */
 extern u32 kh1_nat_mats;
+void kh1_nat_mats_set(int n); /* (config / host switch: n held to 4 .. KH1_NAT_MATS) */
 /* 1 when the stream's words other than the matrices hash as when the entry was made (else the entry is dropped) */
 int kh1_natvb_same(KH1NatVb *e, const u32 *src);
 /* a hit's payload into ob: header, the stub records, the matrices (from the stream, or mats_reg[slot] for those the run

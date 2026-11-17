@@ -4507,10 +4507,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "fnprofstart") == 0) { extern u32 kh1_fnprof_start; kh1_fnprof_start = (u32)strtoul(v, 0, 0); }
     else if (strcmp(line, "fnprofend") == 0) { extern u32 kh1_fnprof_end; kh1_fnprof_end = (u32)strtoul(v, 0, 0); }
     else if (strcmp(line, "natvbcheck") == 0) { extern int kh1_cmd_natvbcheck; kh1_cmd_natvbcheck = atoi(v); }
-    else if (strcmp(line, "natmats") == 0) { /* 2026-11-16: natdraw.h kh1_nat_mats */
-        u32 n = (u32)atoi(v);
-        kh1_nat_mats = n < 4 ? 4 : n > KH1_NAT_MATS ? KH1_NAT_MATS : n;
-    }
+    else if (strcmp(line, "natmats") == 0) kh1_nat_mats_set(atoi(v)); /* 2026-11-16: natdraw.h kh1_nat_mats */
     else if (strcmp(line, "natvbhome") == 0) kh1_natvb_home = atoi(v);
     else if (strcmp(line, "recfast") == 0) kh1_cmd_fastrot = kh1_nat_once = atoi(v);
     else if (strcmp(line, "jcdiag") == 0) kh1_cmd_jcdiag = atoi(v) != 0;

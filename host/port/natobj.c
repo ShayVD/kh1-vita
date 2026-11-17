@@ -234,8 +234,12 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
         for (r = 0; r < nrec; r++) {
             u32 n = d[2], par = d[3], bad = 0, v0 = m->nv;
             const u32 *w = d + 4;
-            if (!i && !r) m->tag[0] = d[0], m->tag[1] = d[1];
-            else if (d[1] >> 14 & 1 && (!(m->tag[1] >> 14 & 1) || (d[1] >> 15 & 0x7FF) != (m->tag[1] >> 15 & 0x7FF)))
+            /* (the stub draws in its tag's PRIM: a first record without PRE would leave the PRIM of the draw before,
+             * the colour flicker again, so such a part stays on its chain; none on Destiny Islands' models) */
+            if (!i && !r) {
+                m->tag[0] = d[0], m->tag[1] = d[1];
+                if (!(d[1] >> 14 & 1)) return KH1_NATOBJ_MESH_PRIM;
+            } else if (d[1] >> 14 & 1 && (d[1] >> 15 & 0x7FF) != (m->tag[1] >> 15 & 0x7FF))
                 return KH1_NATOBJ_MESH_PRIM;
             if (m->nv + n > m->vcap || m->nv + n > 0xFFFF || m->ni + 3 * n > m->icap) return KH1_NATOBJ_MESH_ROOM;
             for (j = 0; j < n; j++) {
@@ -392,15 +396,25 @@ int kh1_natobj_flip_line(char *b, int n) {
                 break;
             }
     }
-    len = snprintf(b, (__SIZE_TYPE__)n, "kh1-vita: [O4] flips: %u parts went from native to the chain or back %u times; most:", parts, flips);
+    /* (FL_ADD: snprintf answers the length it wanted, not what it wrote: len is held below n, so b + len stays in the
+     * buffer and n - len stays positive however long a part's text runs) */
+#define FL_ADD(...)                                                                                                    \
+    do {                                                                                                               \
+        if (len < n - 1) len += snprintf(b + len, (__SIZE_TYPE__)(n - len), __VA_ARGS__);                              \
+        if (len > n - 1) len = n - 1;                                                                                  \
+    } while (0)
+    if (n <= 0) return 0;
+    len = 0;
+    FL_ADD("kh1-vita: [O4] flips: %u parts went from native to the chain or back %u times; most:", parts, flips);
     for (k = 0; k < 6 && top[k] != ~0u && len < n - 160; k++) {
         u32 t = top[k], j;
-        len += snprintf(b + len, (__SIZE_TYPE__)(n - len), " %08x prog %u: %u flips, native %u, chain %u (", no_tab[t].chain,
-                        no_tab[t].prog, fl_flips[t], fl_nat[t], fl_fb[t]);
+        FL_ADD(" %08x prog %u: %u flips, native %u, chain %u (", no_tab[t].chain, no_tab[t].prog, fl_flips[t], fl_nat[t],
+               fl_fb[t]);
         for (j = 0; j < 8; j++)
-            if (fl_fbw[t][j]) len += snprintf(b + len, (__SIZE_TYPE__)(n - len), "%u:%u ", j, fl_fbw[t][j]);
-        len += snprintf(b + len, (__SIZE_TYPE__)(n - len), "), colour/F changed %u, last %08x/%08x;", fl_col[t], fl_rgba[t], fl_f[t]);
+            if (fl_fbw[t][j]) FL_ADD("%u:%u ", j, fl_fbw[t][j]);
+        FL_ADD("), colour/F changed %u, last %08x/%08x;", fl_col[t], fl_rgba[t], fl_f[t]);
     }
+#undef FL_ADD
     memset(fl_flips, 0, sizeof fl_flips);
     memset(fl_nat, 0, sizeof fl_nat);
     memset(fl_fb, 0, sizeof fl_fb);

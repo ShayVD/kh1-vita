@@ -2539,7 +2539,6 @@ static u32 shc_c0[KH1_CMD_PASSES]; /* a moved pass's new cmd0 (~0u: not seen) */
 static void shcopy(KH1CmdRec *r) {
     u32 cap[KH1_CMD_PASSES], ncap = 0, i, j, k, x, T, m = ~0u, tn = ~0u, r0, r1, nk = 0, ns = 0, ncopy = 0, np, q;
     u32 last[SHCOPY_MAX], ce[SHCOPY_MAX], ct[SHCOPY_MAX], cv[SHCOPY_MAX], cu[SHCOPY_MAX], wt = 0, wtex[8], wpal[8];
-    u8 mk[SHCOPY_MAX];
     KH1DrawState cd[SHCOPY_MAX];
     KH1CmdState *cs[SHCOPY_MAX];
     static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
@@ -2566,7 +2565,6 @@ static void shcopy(KH1CmdRec *r) {
     /* the copies: each capture but the last whose sprites come before anything writes the slot again */
     for (k = 0; k + 1 < ncap; k++) {
         u32 e = r->pass[cap[k]].cmd0 + r->pass[cap[k]].ncmd, nx = r->pass[cap[k + 1]].cmd0;
-        mk[k] = 0;
         last[k] = ~0u;
         for (j = e; j < nx; j++) {
             const KH1Cmd *c = &r->cmd[j];
@@ -2575,7 +2573,6 @@ static void shcopy(KH1CmdRec *r) {
         }
         if (last[k] == ~0u) { kh1_cmd_shcopy_why = 8; return; } /* (its sprites would read the slot past later captures: the draws could not move) */
         ce[k] = e;
-        mk[k] = 1;
     }
     /* the stretch: what may move */
     memset(wtex, 0, sizeof wtex);

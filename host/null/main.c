@@ -1867,10 +1867,7 @@ int main(int argc, char **argv) {
             extern int kh1_natobj;
             kh1_natobj = atoi(getenv("KH1_HOST_NATOBJ"));
         }
-        if (getenv("KH1_HOST_NATMATS")) { /* 2026-11-16: natdraw.h kh1_nat_mats */
-            u32 n = (u32)atoi(getenv("KH1_HOST_NATMATS"));
-            kh1_nat_mats = n < 4 ? 4 : n > KH1_NAT_MATS ? KH1_NAT_MATS : n;
-        }
+        if (getenv("KH1_HOST_NATMATS")) kh1_nat_mats_set(atoi(getenv("KH1_HOST_NATMATS"))); /* 2026-11-16: natdraw.h */
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
         if (getenv("KH1_HOST_SHCOPY")) kh1_cmd_shcopy = atoi(getenv("KH1_HOST_SHCOPY")); /* 2026-11-16: cmdbuf.c shcopy */
         if (getenv("KH1_HOST_RECFAST")) { /* 2026-11-01: 0 the GPU thread's recording as before (natdraw.c, cmdbuf.c) */

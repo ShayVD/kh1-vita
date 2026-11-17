@@ -89,8 +89,9 @@ typedef struct {
     u32 nv, ni;   /* filled */
     u32 nb;       /* the part's bones */
     s16 bone[32]; /* each the bone (the plan's) its matrix index means */
-    u32 tag[2];   /* 2026-11-17: the first record's GIF tag words (its PRE and PRIM; MESH_PRIM when another record's
-                   * PRE writes another PRIM): the stub carries them, so the draw is in the part's PRIM, not the last */
+    u32 tag[2];   /* 2026-11-17: the first record's GIF tag words (its PRE and PRIM; MESH_PRIM when it has no PRE or
+                   * another record's PRE writes another PRIM): the stub carries them, so the draw is in the part's
+                   * PRIM, not the last */
 } KH1NatObjMesh;
 int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m);
 u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]);

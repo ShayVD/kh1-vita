@@ -243,6 +243,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p12vb_test" "$ROOT/tests/host/vu1p12vb_test.c" -lm
   "$W/vu1p12vb_test" > "$W/vu1p12vb.log" || { cat "$W/vu1p12vb.log"; exit 1; }
   tail -n 1 "$W/vu1p12vb.log"
+  # (natmats=32 too: the too-big path, which the default 64 never reaches)
+  "$W/vu1p12vb_test" 32 > "$W/vu1p12vb32.log" || { cat "$W/vu1p12vb32.log"; exit 1; }
+  tail -n 1 "$W/vu1p12vb32.log"
   # 2026-11-07: natcall's owed unpacks (vu1.c nc_owe / nc_flush) against writing every unpack at once
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1owe_test" "$ROOT/tests/host/vu1owe_test.c" -lm

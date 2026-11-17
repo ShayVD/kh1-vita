@@ -487,6 +487,7 @@ static u32 vb_key(const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags)
 
 int kh1_natvb_home = 1;
 u32 kh1_nat_mats = KH1_NAT_MATS; /* (natdraw.h: the A/B limit, 2026-11-16) */
+void kh1_nat_mats_set(int n) { kh1_nat_mats = n < 4 ? 4u : n > KH1_NAT_MATS ? KH1_NAT_MATS : (u32)n; }
 static u32 vb_home_next; /* the next entry's home: right after the last entry's matrices */
 
 /* 0.0.54 (docs/native-plan.md "Step 4, first: the joins' indices from a cached copy"; config natvbixm=): the GPU thread's

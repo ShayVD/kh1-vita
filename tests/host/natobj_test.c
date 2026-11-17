@@ -38,7 +38,7 @@ static s16 pl_bone[8192];
 static u16 pl_nmat[4096];
 static u64 pl_ok, pl_mats, pl_prior, pl_other, pl_reg, pl_distinct, pl_over32;
 static u32 pl_maxd;
-static u64 me_ok, me_bones, me_tris, me_draws, me_pre;
+static u64 me_ok, me_bones, me_tris, me_draws, me_pre, me_prim;
 static void plan_part(u8 *d, u32 chain) {
     static const int base[3] = { 5, 12, 19 };
     KH1NatObjPlan pl;
@@ -97,6 +97,7 @@ static void plan_part(u8 *d, u32 chain) {
         mm.icap = 3 * 65536;
         r = kh1_natobj_mesh(&part, &pl, 0x80808080u, 0x40, &mm);
         if (r == KH1_NATOBJ_MESH_BONES) me_bones++;
+        else if (r == KH1_NATOBJ_MESH_PRIM) me_prim++; /* (kept on its chain: no PRE first, or another PRIM later) */
         else if (r != KH1_NATOBJ_MESH_OK) CHECK(0, "chain %#x: mesh stopped (%u)", chain, r);
         else {
             u32 at2 = 0;
@@ -298,8 +299,8 @@ int main(int argc, char **argv) {
            (unsigned long long)d_no[1], (unsigned long long)d_no[2], (unsigned long long)d_no[3], (unsigned long long)d_no[4],
            (unsigned long long)d_no[5], (unsigned long long)d_no[6], (unsigned long long)d_no[7]);
     printf("natobj_test: O4 meshes: %llu parts in one draw each (%llu triangles, equal to their packets'), %llu over 32 "
-           "bones; %llu with the PRIM in their tag (PRE)\n", (unsigned long long)me_ok, (unsigned long long)me_tris,
-           (unsigned long long)me_bones, (unsigned long long)me_pre);
+           "bones; %llu with the PRIM in their tag (PRE), %llu kept on their chain for their PRIM\n", (unsigned long long)me_ok,
+           (unsigned long long)me_tris, (unsigned long long)me_bones, (unsigned long long)me_pre, (unsigned long long)me_prim);
     printf("natobj_test: O4 plans' bones: %llu payload matrices are %llu distinct bones a part (at most %u in one part, %llu "
            "parts over 32)\n", (unsigned long long)pl_mats, (unsigned long long)pl_distinct, pl_maxd,
            (unsigned long long)pl_over32);
