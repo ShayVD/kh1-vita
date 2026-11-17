@@ -110,7 +110,7 @@ The default 4 cuts "no room" by 92 %. It rebuilds ~3,500 more lists, each one a 
 fallback draws saved.
 
 **Pictures.** The GXM stand-in's picture hashes (`KH1_HOST_GXM_HASH=1`, frames 4,501-5,600, through the failing
-windows) are identical with 0 and 4: 12 of 12 frames. A failed op draws the same picture through the fallback, and
+windows) are identical with 0 and 4: 22 of 22 frames. A failed op draws the same picture through the fallback, and
 so does a rebuilt list.
 
 ### Vita3K (0.8.230, `goto=3,0,0@5800 frames=11000 skipscenes=1`, the #141 pad)
