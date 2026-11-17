@@ -72,10 +72,12 @@ int kh1_vu1_map23_pts_in(const void *verts, u32 n) { /* (the same made-up planes
     }
     return b - a <= m23_wmax;
 }
-u32 kh1_vu1_map23_max(void) { return 100; }
+static u32 m23_mock_max = 100, m23_too_long; /* (the P2 sort section uses the Vita's 2,035: vu1.c's (ND_QW - 2 - 24) / 2) */
+u32 kh1_vu1_map23_max(void) { return m23_mock_max; }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     u32 i;
     (void)tw;
+    m23_too_long += n > m23_mock_max;
     for (i = 0; i < n && m23_nseen < (1u << 16); i++) {
         m23_seen_dir[m23_nseen] = cb_last_direct; /* (the DIRECT handed over last before it) */
         m23_seen[m23_nseen++] = stub[i];
@@ -298,6 +300,8 @@ static void p2sort_run(const u8 *d, u32 len, u32 s1, u32 n, u32 et, u32 gen, f32
     KH1NatMapStats s0;
     kh1_natvb_done = kh1_natvb_seq; /* (the GPU past the last room's draws: the room starts again for gen) */
     m23_wmax = wmax;
+    m23_mock_max = 2035; /* (the Vita's: a grouped run longer than 256 stubs, 0.1.1560's overflow in Vita3K) */
+    m23_too_long = 0;
     kh1_natmap_c4 = 1;
     kh1_natmap_walk_words = c4_walk;
     c4_count = 0;
@@ -358,6 +362,8 @@ static void p2sort_run(const u8 *d, u32 len, u32 s1, u32 n, u32 et, u32 gen, f32
     CHECK(last != ~0u && !memcmp(cb_last_direct, p2_want_dir[last], p2_want_dn[last] * 16) &&
           (cut_want || m23_seen[m23_nseen - 1] == p2_want[last]),
           "P2 sort: the chain's last batch or its DIRECT not handed over last");
+    CHECK(!m23_too_long, "P2 sort: %u payloads longer than the limit", m23_too_long);
+    m23_mock_max = 100;
     printf("natmap_test: P2 sort (planes %s): %u cells, %u batches in %u DIRECTs (one per distinct), %u payloads, %u cut "
            "batches walked in their group\n", wmax < 1e29f ? "600 wide" : "none", cells, nw, cb_directs - dirs0,
            kh1_natmap_stats.ops23 - s0.ops23, cut_want);

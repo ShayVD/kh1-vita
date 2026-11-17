@@ -818,7 +818,10 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
 void kh1_natgrid_flush(void);
 static f32 m23_key[3][4];
 static u8 m23_key_set[3];
-static u32 m23_run[256], m23_tw[256], m23_n, m23_dir = ~0u, m23_kind;
+#define M23_RUN 2048u /* (a held run's stubs: kh1_vu1_map23_max is 2,035 on the Vita; 2026-11-17, #156: 256 before, which a
+                        * P2 group of one texture state passed, its stubs written over the statics after the arrays) */
+static u32 m23_run[M23_RUN], m23_tw[M23_RUN], m23_n, m23_dir = ~0u, m23_kind;
+static u32 m23_max(void) { u32 m = kh1_vu1_map23_max(); return m < M23_RUN ? m : M23_RUN; }
 static int m23_ng; /* a cell went to natgrid since the last one drawn here: its held run and GS state come first */
 int kh1_natmap_c4 = 1; /* (config natmapc4; 2026-11-15: on by default, 0 a cut cell walked whole) */
 u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
@@ -838,7 +841,7 @@ static int p2_busy;
 extern u32 kh1_grid_tex[3] __attribute__((weak)); /* (dmawalk.c's; none in natmap_test) */
 static void p2_flush(void) {
     KH1NatMapStats *st = &kh1_natmap_stats;
-    u32 i, g, tail_g, max = kh1_vu1_map23_max(), cut = 0, k = (u32)kh1_vu1_grid_kind;
+    u32 i, g, tail_g, max = m23_max(), cut = 0, k = (u32)kh1_vu1_grid_kind;
     const u32 *last_w = 0;
     if (!p2_n || p2_busy) return;
     p2_busy = 1;
@@ -899,7 +902,7 @@ void kh1_natmap23_flush(void) {
     p2_flush();
 }
 static void m23_run_flush(void) {
-    static const u32 (*sp[256])[4];
+    static const u32 (*sp[M23_RUN])[4];
     u32 j, k = kh1_vu1_grid_kind;
     if (!m23_n) return;
     for (j = 0; j < m23_n; j++) sp[j] = (const u32(*)[4])sh_stub[m23_run[j]];
@@ -994,7 +997,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
                       u32 *nb, u32 *nd) {
     KH1NatMapStats *st = &kh1_natmap_stats;
     f32 sc[4];
-    u32 h, t0, b, max = kh1_vu1_map23_max(), ndir = 0, ncut = 0;
+    u32 h, t0, b, max = m23_max(), ndir = 0, ncut = 0;
     if (kh1_natmap < 3 || kind < 1 || kind > 2 || !sh_init()) return 0;
     t0 = sh_clock();
     if (first) { /* (the chain's first cell: the GS state before it is not this run's) */
