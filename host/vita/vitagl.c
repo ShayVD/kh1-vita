@@ -402,7 +402,8 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
                            t->texture, 0);
     if (!t->mem ||
         glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        kh1_vita_log("kh1-vgl: target allocation failed (%u x %u)\n", w, h);
+        kh1_vita_log("kh1-vgl: target allocation failed (%u x %u, kind %u); vitaGL free %u KiB of CDRAM, %u KiB of main\n", w,
+                     h, kind, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10), (u32)(vglMemFree(VGL_MEM_RAM) >> 10));
         t->mem = 0;
         return 0;
     }
@@ -414,6 +415,36 @@ static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
 static void skip(const char *reason) {
     if (skipped++ < 16)
         kh1_vita_log("kh1-vgl: skipped draw: %s\n", reason);
+}
+/* 2026-11-16 (docs/cdram-skips.md): why a textured draw found no texture (skip("texture")), set by SET_TEXTURE when it
+ * leaves nothing bound; counted by reason, each reason's first TEXMISS_LOG cases logged with the texture's TEX0 */
+enum {
+    TM_NONE, TM_TARGET, TM_SNAPSHOT, TM_SLOT_EMPTY, TM_SLOT_OTHER, TM_LOOSE_BIG, TM_LOOSE_CHANGED, TM_LOOSE_BUSY,
+    TM_LOOSE_READ, TM_LOOSE_STORE, TM_TILE, TM_PALETTE, TM_N
+};
+static const char *const tm_name[TM_N] = {
+    "none bound since the scene began", "source target has no memory", "snapshot of the target failed", "cache slot empty (never stored, or its store failed)",
+    "cache slot holds another texture", "loose texture over 1024 texels", "loose texture changed in the frame", "every loose entry used this frame",
+    "loose texture's GS read failed", "loose texture's store failed", "tile copy failed", "palette missing"};
+#define TEXMISS_LOG 4
+u32 kh1_vita_texmiss[TM_N];
+static u32 tm_why, tm_lo, tm_hi, tm_slot;
+static void texmiss_skip(void) {
+    u32 w = tm_why < TM_N ? tm_why : TM_NONE;
+    skip("texture");
+    if (kh1_vita_texmiss[w]++ < TEXMISS_LOG)
+        kh1_vita_log("kh1-vgl: draw with no texture (%s): slot %d, %u x %u psm %02x tbp %04x, frame %u\n", tm_name[w],
+                     (int)(s32)tm_slot, 1u << (tm_lo >> 26 & 15), 1u << ((tm_lo >> 30 | tm_hi << 2) & 15),
+                     tm_lo >> 20 & 63, tm_lo & 0x3fff, gxm_frame_no);
+}
+/* a GPU allocation the port asked for and did not get: the kind, size and vitaGL's free memory then (first 32 logged) */
+u32 kh1_vita_gpufail, kh1_vita_gpufail_kib;
+static void gpu_fail(const char *kind, u32 w, u32 h, u32 psm, u32 bytes) {
+    kh1_vita_gpufail_kib += (bytes + 1023) >> 10;
+    if (kh1_vita_gpufail++ < 32)
+        kh1_vita_log("kh1-vgl: texture creation failed: %s %u x %u psm %02x, %u bytes; vitaGL free %u KiB of CDRAM, %u KiB of "
+                     "main, frame %u\n", kind, w, h, psm, bytes, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10),
+                     (u32)(vglMemFree(VGL_MEM_RAM) >> 10), gxm_frame_no);
 }
 /* Texture data stays in its compact native format. vitaGL owns each allocation.
  */
@@ -474,8 +505,10 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
             glDeleteTextures(1, &m->id);
         memset(m, 0, sizeof *m);
         m->mem = vglForceAllocAligned(16, bytes, GL_TRUE);
-        if (!m->mem)
+        if (!m->mem) {
+            gpu_fail(m >= loose && m < loose + 32 ? "loose texture" : "cache texture", w, h, psm, bytes);
             return 0;
+        }
         glGenTextures(1, &m->id);
         texp_forget(m->id);
         glBindTexture(GL_TEXTURE_2D, m->id);
@@ -555,6 +588,66 @@ void kh1_vita_gxm_memfree(u32 *vram, u32 *ram) {
     *vram = (u32)(vglMemFree(VGL_MEM_VRAM) >> 10);
     *ram = (u32)(vglMemFree(VGL_MEM_RAM) >> 10);
 }
+/* 2026-11-16 (docs/cdram-skips.md, config tileage=, default 150; 0 = kept until their room is wanted, as before): a
+ * tile copy no draw has bound for tileage frames is given back to vitaGL.  The 0.8.0 run's copies filled regmap's
+ * 8 MiB in Traverse Town and kept it in every room after (the First District's map windows held in room 11), while the
+ * texture cache's slots grew there too.  A copy is the source's texels in another order: one given back is made again
+ * at its next bind, the same texels.  Run every 16 frames; vitaGL keeps a texture a draw of its last frames used until
+ * those frames are done (gpu_free_texture_data), and a copy this old was last drawn far earlier */
+u32 kh1_vita_tileage = 150;
+u32 kh1_vita_tile_aged, kh1_vita_tile_aged_kib;
+static void tile_age(void) {
+    u32 i;
+    if (!kh1_vita_tileage || (gxm_frame_no & 15))
+        return;
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && gxm_frame_no - tile[i].frame > kh1_vita_tileage) {
+            texp_forget(tile[i].id);
+            glDeleteTextures(1, &tile[i].id);
+            kh1_vita_tile_bytes -= tile[i].bytes;
+            kh1_vita_tile_aged++;
+            kh1_vita_tile_aged_kib += tile[i].bytes >> 10;
+            memset(&tile[i], 0, sizeof tile[i]);
+        }
+    while (tile_n && !tile[tile_n - 1].id)
+        tile_n--;
+}
+/* 2026-11-16 (docs/cdram-skips.md): the port's own GPU memory by kind, next to vitaGL's free line: the texture cache's
+ * slots, the loose textures, the tile copies (regtile / regmap) and the targets' colour buffers (vitaGL's depth buffers
+ * and render targets for them not counted); then the draws skipped for no texture, by reason, and the failed creations */
+void kh1_vita_gxm_meminfo(void) {
+    u32 i, ts = 0, tn = 0, ls = 0, ln = 0, gs = 0, gn = 0, n = 0;
+    char b[512];
+    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
+        if (tex[i].id) {
+            ts += kh1_texfmt_stride(tex[i].psm, tex[i].w) * tex[i].h;
+            tn++;
+        }
+    for (i = 0; i < 32; i++)
+        if (loose[i].id) {
+            ls += kh1_texfmt_stride(loose[i].psm, loose[i].w) * loose[i].h;
+            ln++;
+        }
+    for (i = 0; i < KH1_CMD_TARGETS; i++)
+        if (tgt[i].mem) {
+            gs += tgt[i].stride * 4 * tgt[i].h;
+            gn++;
+        }
+    if (snapshot.mem)
+        gs += snapshot.stride * 4 * snapshot.h;
+    kh1_vita_log("kh1-vita: port's GPU memory: cache textures %u KiB (%u slots), loose %u KiB (%u), tile copies %u KiB (%u; "
+                 "tileage=%u: %u given back so far, %u KiB), targets %u KiB (%u and the snapshot); %u creations failed "
+                 "(%u KiB)\n",
+                 ts >> 10, tn, ls >> 10, ln, kh1_vita_tile_bytes >> 10, tile_n, kh1_vita_tileage, kh1_vita_tile_aged,
+                 kh1_vita_tile_aged_kib, gs >> 10, gn, kh1_vita_gpufail, kh1_vita_gpufail_kib);
+    b[0] = 0;
+    for (i = 0; i < TM_N; i++)
+        if (kh1_vita_texmiss[i])
+            n += (u32)snprintf(b + n, n < sizeof b ? sizeof b - n : 0, "%s %s %u", n ? "," : "", tm_name[i],
+                               kh1_vita_texmiss[i]);
+    if (b[0])
+        kh1_vita_log("kh1-vita: draws skipped for no texture, by reason:%s\n", b);
+}
 static u32 tile_key(const KH1SamplerAxis *a) { return a->tile ? (u32)a->tile << 20 | (u32)a->lo << 10 | (u32)a->hi : 0; }
 static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
     u32 ku = tile_key(&sm->u), kv = tile_key(&sm->v), i, k = TILE_N, bytes = kh1_texfmt_stride(m->psm, m->w) * m->h,
@@ -592,8 +685,10 @@ static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
     t0 = sceKernelGetProcessTimeWide();
     if (k == tile_n || tile[k].bytes != bytes || tile[k].src != m) { /* (a new GPU block: the size or source changed) */
         void *mem = vglForceAllocAligned(16, bytes, GL_TRUE);
-        if (!mem)
+        if (!mem) {
+            gpu_fail("tile copy", m->w, m->h, m->psm, bytes);
             goto noroom;
+        }
         if (k < tile_n && tile[k].id) {
             texp_forget(tile[k].id);
             glDeleteTextures(1, &tile[k].id);
@@ -677,34 +772,55 @@ static void loose_keep_put(u32 i, const u32 *px, u32 n) {
 volatile u32 kh1_vita_tb_us[7], kh1_vita_tb_n[7];
 #define TB_T() (kh1_vita_subtime ? sceKernelGetProcessTimeWide() : 0)
 #define TB_ADD(i, t0) ((void)(kh1_vita_subtime ? (kh1_vita_tb_us[i] += (u32)(sceKernelGetProcessTimeWide() - (t0)), kh1_vita_tb_n[i]++) : 0))
+/* 2026-11-16 (docs/cdram-skips.md): a TEX0 whose TW or TH is over 10 (the GS's limit; KH1 sends TH=13, 2 x 8192,
+ * in the field and its menus) is read as 1024 texels on that axis, as the sampler and the vertex scale already take
+ * it (drawstate.c, vertex.c).  The loose path refused it, and those draws were skipped.  texclamp=0: refused, as before */
+int kh1_vita_texclamp = 1;
+static void tex0_clamp(u32 *lo, u32 *hi) {
+    u32 tw = *lo >> 26 & 15, th = (*lo >> 30 | *hi << 2) & 15;
+    if (!kh1_vita_texclamp || (tw <= 10 && th <= 10))
+        return;
+    tw = tw > 10 ? 10 : tw;
+    th = th > 10 ? 10 : th;
+    *lo = (*lo & 0x03ffffffu) | tw << 26 | (th & 3) << 30;
+    *hi = (*hi & ~3u) | th >> 2;
+}
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
     u32 i, stamp = gs_tex_stamp(lo, hi), w = 1u << (lo >> 26 & 15),
            h = 1u << ((lo >> 30 | hi << 2) & 15);
     Texture *m = 0;
-    if (w > 1024 || h > 1024)
+    if (w > 1024 || h > 1024) {
+        tm_why = TM_LOOSE_BIG;
         return 0;
+    }
     for (i = 0; i < 32; i++)
         if (loose[i].id && loose[i].lo == lo && loose[i].hi == hi) {
             m = &loose[i];
             break;
         }
-    if (m && m->stamp != stamp && m->frame == loose_frame)
+    if (m && m->stamp != stamp && m->frame == loose_frame) {
+        tm_why = TM_LOOSE_CHANGED;
         return 0;
+    }
     if (!m)
         for (i = 0; i < 32; i++)
             if (loose[i].frame != loose_frame &&
                 (!m || loose[i].frame < m->frame))
                 m = &loose[i];
-    if (!m)
+    if (!m) {
+        tm_why = TM_LOOSE_BUSY;
         return 0;
+    }
     if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp) {
         u32 k = (u32)(m - loose), n = w * h;
         SceUInt64 tb = TB_T();
         int rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
         TB_ADD(1, tb);
-        if (rr)
+        if (rr) {
+            tm_why = TM_LOOSE_READ;
             return 0;
+        }
         rr = 0;
         if (kh1_vita_loosesame && m->id && m->lo == lo && m->hi == hi && m->w == w && m->h == h &&
             loose_keep_n[k] == n) {
@@ -721,8 +837,10 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         }
         loose_keep_n[k] = 0; /* (the GPU copy is rewritten: the kept texels no longer match it) */
         tb = TB_T();
-        if (!texture_store(m, lo, hi, pixels))
+        if (!texture_store(m, lo, hi, pixels)) {
+            tm_why = TM_LOOSE_STORE;
             return 0;
+        }
         TB_ADD(3, tb);
         if (kh1_vita_loosesame)
             loose_keep_put(k, pixels, n);
@@ -2652,6 +2770,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     st(ST_PEND0);
     loose_frame++;
     gxm_frame_no++;
+    tile_age();
     if (fdump_on())
         fdump_frame(r);
     if (r->vring.head > KH1_RING_VERTEX_BYTES) {
@@ -2813,6 +2932,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pk = 0;
                 prog = 0;
                 bound_texture = 0;
+                tm_why = TM_NONE;
                 sampled = 0;
                 using_pal_rb = 0;
                 bound_pal = -1;
@@ -2987,9 +3107,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 st(ST_PROGRAMS);
                 break;
             case KH1_GXM_SET_TEXTURE: {
-                u32 w = 1u << (c->tex0_lo >> 26 & 15),
-                    h = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
+                u32 tlo = c->tex0_lo, thi = c->tex0_hi, w, h;
                 const KH1Sampler *sm = k ? &k->d->sampler : 0;
+                tex0_clamp(&tlo, &thi);
+                w = 1u << (tlo >> 26 & 15);
+                h = 1u << ((tlo >> 30 | thi << 2) & 15);
                 part = 3;
                 PC(PC_TEXOP);
                 bound_texture = 0;
@@ -2998,13 +3120,19 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 using_pal_rb = 0;
                 bound_pal = -1;
                 bound_palp = 0;
+                tm_why = TM_NONE; /* (texmiss: set below on each way out with nothing bound) */
+                tm_lo = c->tex0_lo;
+                tm_hi = c->tex0_hi;
+                tm_slot = (u32)c->slot;
                 if (c->src) {
                     Target *s =
                         c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
                     if (sm && (sm->u.tile || sm->v.tile))
                         kh1_vita_tile_target++; /* (regtile: a target has no tile texture; sampled whole) */
-                    if (!s || !s->mem)
+                    if (!s || !s->mem) {
+                        tm_why = TM_TARGET;
                         break;
+                    }
                     pend_site = 3;
                     pend_flush(s);
                     st(ST_TEX_PEND);
@@ -3018,8 +3146,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         fence_scenes();
                         cur->used = ++scene_no; /* (the copy's scene ended cur's; the draws after it are a new one) */
                         cur->wused = cur->used;
-                        if (!ok)
+                        if (!ok) {
+                            tm_why = TM_SNAPSHOT;
                             break;
+                        }
                         s = &snapshot;
                     } else if (s == cur && kh1_vita_snapgpu) {
                         scene_break();
@@ -3031,8 +3161,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     } else if (s == cur) {
                         int ok = snapshot_of(s);
                         glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
-                        if (!ok)
+                        if (!ok) {
+                            tm_why = TM_SNAPSHOT;
                             break;
+                        }
                         s = &snapshot;
                     }
                     st(ST_TEX_SNAP);
@@ -3047,20 +3179,25 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     SceUInt64 tb = TB_T();
                     Texture *m = c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS
                                      ? &tex[c->slot]
-                                     : loose_texture(c->tex0_lo, c->tex0_hi);
+                                     : loose_texture(tlo, thi);
                     if (!(c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS))
                         TB_ADD(0, tb);
-                    if (!m || !m->id || m->lo != c->tex0_lo || m->w != w ||
-                        m->h != h)
+                    if (!m || !m->id || m->lo != tlo || m->w != w ||
+                        m->h != h) {
+                        if (m && c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS)
+                            tm_why = !m->id ? TM_SLOT_EMPTY : TM_SLOT_OTHER;
                         break;
+                    }
                     if (sm && (sm->u.tile || sm->v.tile)) {
                         tb = TB_T();
                         bound_texture = tile_texture(m, sm);
                         TB_ADD(4, tb);
                     } else
                         bound_texture = m->id;
-                    if (!bound_texture)
+                    if (!bound_texture) {
+                        tm_why = TM_TILE;
                         break;
+                    }
                     tb = TB_T();
                     glBindTexture(GL_TEXTURE_2D, bound_texture);
                     TB_ADD(6, tb);
@@ -3073,6 +3210,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                 : 0;
                         if (!p) {
                             bound_texture = 0;
+                            tm_why = TM_PALETTE;
                             break;
                         }
                         using_pal_rb = p == pal_rb;
@@ -3174,7 +3312,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     texview[0] = texview[1] = 1;
                 }
                 if (pk->shader.tex && !texture) {
-                    skip("texture");
+                    texmiss_skip();
                     break;
                 }
                 if (c->keep) { /* bgkeep's copy: its six vertices go past the frame's own in the ring's copy */
