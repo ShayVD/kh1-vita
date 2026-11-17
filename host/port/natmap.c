@@ -533,6 +533,45 @@ static void sh_reset(u32 gen) {
     gpu_reset();
 }
 static u32 sh_clock(void) { return kh1_vu1_clock ? kh1_vu1_clock() : 0; }
+/* (#153, natmapkey=1) a chain's key against the room's (set: the room has one) and the previous chain's of its kind */
+int kh1_natmap_keydiag;
+KH1NatMapKeyDiag kh1_natmap_keyd;
+static void nm_keydiag(int kind, int set, const f32 *room_sc, u32 room_f, const f32 *sc, u32 f) {
+    static u32 prev[3][5], had[3], was_off[3];
+    KH1NatMapKeyDiag *d = &kh1_natmap_keyd;
+    u32 now[5], room[5], k, what = 0;
+    memcpy(now, sc, 16);
+    now[4] = f;
+    d->chains[kind]++;
+    if (had[kind] && memcmp(prev[kind], now, sizeof now)) d->step[kind]++;
+    memcpy(prev[kind], now, sizeof now);
+    had[kind] = 1;
+    if (!set) {
+        was_off[kind] = 0;
+        return;
+    }
+    memcpy(room, room_sc, 16);
+    room[4] = room_f;
+    for (k = 0; k < 5; k++)
+        if (room[k] != now[k]) {
+            d->part[kind][k]++;
+            what |= 1u << k;
+        }
+    if (!what) {
+        if (was_off[kind]) d->back[kind]++;
+        was_off[kind] = 0;
+        return;
+    }
+    was_off[kind] = 1;
+    d->differ[kind]++;
+    if (d->nsamp < KH1_NATMAP_KEY_SAMP) {
+        d->samp[d->nsamp].kind = (u32)kind;
+        d->samp[d->nsamp].frame = kh1_host_frame ? (u32)kh1_host_frame() : 0;
+        memcpy(d->samp[d->nsamp].room, room, sizeof room);
+        memcpy(d->samp[d->nsamp].now, now, sizeof now);
+        d->nsamp++;
+    }
+}
 void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen) {
     static const f32 one[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
     KH1NatMapStats *st = &kh1_natmap_stats;
@@ -674,6 +713,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
         st->notready++;
         return 0;
     }
+    if (kh1_natmap_keydiag) nm_keydiag(0, sh_key_set, sh_key_sc, sh_key_f, sc, f);
     if (sh_key_set && (memcmp(sc, sh_key_sc, sizeof sc) || f != sh_key_f)) { /* vf31 / F changed: the room again */
         if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) {
             st->keymiss++;
@@ -937,6 +977,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         memset(m23_key_set, 0, sizeof m23_key_set);
     }
     if (!kh1_vu1_map23_ready(kind, sc)) { st->notready++; goto walk; }
+    if (kh1_natmap_keydiag && first) nm_keydiag(kind, m23_key_set[kind], m23_key[kind], 0, sc, 0);
     if (m23_key_set[kind] && memcmp(sc, m23_key[kind], sizeof sc)) { /* vf27 changed: the room again */
         if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->keymiss++; goto walk; }
         kh1_natmap23_flush();

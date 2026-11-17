@@ -561,6 +561,8 @@
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
  *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
  *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
+ *       natmapkey=1           #153, diagnostic (off by default): each window, by P0 / P2 / P3, the chains whose room key
+ *                             (the colour scale vf31 / vf27, P0's F) was not the room's, by part, and a few samples
  *       skipmap=1             2026-11-12, diagnostic (0 the default; the picture is wrong): the map grid's chains not
  *                             walked (dmawalk.c); skipobj=1 renderer B's sends; skipppp=1 the effect draw (ppp.c)
  *       skipblend=1 / 2       2026-11-12, diagnostic (0 the default; the picture is wrong with it): translucent draws
@@ -1809,6 +1811,28 @@ static int watchdog(SceSize args, void *argp) {
                                          "waiting for the GPU %u\n", kh1_natmap, n.drawn - d0.drawn, n.ncells - d0.ncells,
                                          n.wcells - d0.wcells, n.groups - d0.groups, n.ops - d0.ops, n.notready - d0.notready,
                                          n.keymiss - d0.keymiss, n.pending - d0.pending);
+                                    if (kh1_natmap_keydiag) { /* #153 (natmap.h): what changes in the room's key */
+                                        static KH1NatMapKeyDiag k0;
+                                        KH1NatMapKeyDiag *kd = &kh1_natmap_keyd;
+                                        u32 j;
+                                        for (j = 0; j < 3; j++)
+                                            vlog("kh1-vita: natmapkey=1 %s: %u chains, %u with a key not the room's, %u not the "
+                                                 "last chain's, %u back to the room's; differing in scale x %u y %u z %u w %u, "
+                                                 "F %u\n", j == 0 ? "P0" : j == 1 ? "P2" : "P3", kd->chains[j] - k0.chains[j],
+                                                 kd->differ[j] - k0.differ[j], kd->step[j] - k0.step[j], kd->back[j] - k0.back[j],
+                                                 kd->part[j][0] - k0.part[j][0], kd->part[j][1] - k0.part[j][1],
+                                                 kd->part[j][2] - k0.part[j][2], kd->part[j][3] - k0.part[j][3],
+                                                 kd->part[j][4] - k0.part[j][4]);
+                                        for (j = 0; j < kd->nsamp; j++)
+                                            vlog("kh1-vita: natmapkey=1 sample: P%u frame %u room %08x %08x %08x %08x F %x, "
+                                                 "chain %08x %08x %08x %08x F %x\n", kd->samp[j].kind ? kd->samp[j].kind + 1 : 0,
+                                                 kd->samp[j].frame, kd->samp[j].room[0], kd->samp[j].room[1],
+                                                 kd->samp[j].room[2], kd->samp[j].room[3], kd->samp[j].room[4],
+                                                 kd->samp[j].now[0], kd->samp[j].now[1], kd->samp[j].now[2],
+                                                 kd->samp[j].now[3], kd->samp[j].now[4]);
+                                        kd->nsamp = 0;
+                                        k0 = *kd;
+                                    }
                                     if (kh1_natmap >= 3) /* 2026-11-13 (natmap.h M4): P2 / P3 from the room */
                                         vlog("kh1-vita: natmap=%d M4: P2 cells %u offered, %u drawn from the room, %u left to "
                                              "natgrid / the walk; P3 %u, %u, %u; %u payloads; %u cells drawn by their batches' bounds\n", kh1_natmap,
@@ -4286,6 +4310,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
+    else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
     else if (strcmp(line, "jclook") == 0) kh1_cmd_jclook = atoi(v) != 0;   /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "drawrep") == 0) { extern int kh1_vita_drawrep; kh1_vita_drawrep = atoi(v); } /* 2026-11-14 */
