@@ -1980,6 +1980,15 @@ void kh1_gsmem_sbwhy_report(void) {
  * address, size and sample holds the same bytes.  2: check mode, every hash taken from the memo compared with the
  * block decoded from its source (kh1_gsmem_srchash_bad).  0: as before */
 int kh1_gsmem_srchash = 1;
+/* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; config srcsig=, host KH1_HOST_SRCSIG; 1 the default): a
+ * texture's signature that takes a waiting block's hash from the memo (above) stores the block all the same, on the GS
+ * worker, as srchash=0 did.  Left waiting, the block became a note in the frame copy (snapsrc) and its reader decoded
+ * it there: the GPU thread, the thread the First District waits for (0.6.0 on the Vita: ~2,400 notes a window decoded
+ * by readers with srchash on, 0 with it off; the GPU thread's target uploads ~24 ms and its off-screen pass ~23 ms a
+ * window dearer; 0.3 pictures/s).  The memo still spares the CLUT loads and the uploads from kept blocks.  0: left
+ * waiting, as 0.5.32-0.8.0 */
+int kh1_gsmem_srcsig = 1;
+u32 kh1_gsmem_srcsig_n;
 u32 kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad, kh1_gsmem_srchash_resets;
 /* The memo is by binding: an entry a key (found once a bind, up to four tries from the key's hash) with the hash pair
  * of each of the rectangle's blocks in the rectangle's order (0, 0: not known), from a pool that starts again when
@@ -3406,6 +3415,8 @@ static void sig_src_note(u32 lo, u32 hi, u32 k) {
            1u << (lo >> 26 & 15), 1u << ((lo >> 30 | hi << 2) & 15), k, sbd[i].psm, sbd[i].bp, sbd[i].bw, sbd[i].x0,
            sbd[i].y0, sbd[i].w, sbd[i].h, sbd[i].own, sbd[i].n, sbd[i].tag);
 }
+/* srcsig (above, by srchash): a waiting block whose hash the memo gave, stored for the frame copy's sake */
+#define SIG_SRC_PUT(k) do { if (sb_of[k] && kh1_gsmem_srcsig) { kh1_gsmem_srcsig_n++; LZ_BLOCK(k); } } while (0)
 int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
     u32 n, i, k, a = 0x6A09E667u, c = 0xBB67AE85u, h[4];
     const u16 *b = tex_blocks(lo, hi, &n);
@@ -3425,7 +3436,8 @@ int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
                         bh_words(vm + k * 256, h);
                         bh_keep(k, h);
                         sig_lazy++;
-                    }
+                    } else
+                        SIG_SRC_PUT(k);
                     a = fmix(a ^ blk_h0[k]);
                     c = fmix(c ^ blk_h1[k] ^ a);
                 }
@@ -3441,7 +3453,8 @@ int kh1_gsmem_tex_sig(u32 lo, u32 hi, u32 *sig) {
             bh_words(vm + k * 256, h);
             bh_keep(k, h);
             sig_lazy++;
-        }
+        } else
+            SIG_SRC_PUT(k);
         a = fmix(a ^ blk_h0[k]);
         c = fmix(c ^ blk_h1[k] ^ a);
     }

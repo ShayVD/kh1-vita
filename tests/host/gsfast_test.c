@@ -740,6 +740,61 @@ static void multi_test(void) {
 #undef HALVES
 }
 
+/* 2026-11-16 (docs/road-to-30.md step 11, docs/gs-ops-wait.md; gsmem.c srcsig): a texture bound to its source again
+ * under the same key takes its blocks' hashes from srchash's memo; its signature then leaves the blocks waiting
+ * (srcsig 0: notes in the frame copy, decoded by the copy's reader) or stores them on the worker (srcsig 1: no notes).
+ * Either way the signature and the copy's bytes are the same */
+static void srcsig_test(void) {
+    static u32 sgs[2][2], cp[2][64][64];
+    u32 sv, bp = 0x100, nb = 64 * 32, lo = 0x100 | 4u << 14 | (u32)KH1_PSMT8 << 20 | 6u << 26 | 1u << 30, hi = 1, i;
+    int ss = kh1_gsmem_srcsig, sh = kh1_gsmem_srchash, sm = kh1_gsmem_texsrc, sn = kh1_gsmem_snapsrc;
+    for (i = 0; i < nb; i++) sp_pool[0][i] = (u8)(i * 7 + 3), sp_pool[1][i] = (u8)(i * 13 + 5);
+    for (sv = 0; sv < 2; sv++) {
+        u32 h0, n0, l0, put0, b, bad = 0, sg[2];
+        kh1_gsmem_srcsig = (int)sv;
+        kh1_gsmem_srchash = 1;
+        kh1_gsmem_texsrc = 1;
+        kh1_gsmem_snapsrc = 1;
+        kh1_gsmem_reset();
+        kh1_gsmem_src_reset();
+        kh1_gsmem_fast(1);
+        CHECK("srcsig: the first upload is bound to its source", up_m(KH1_PSMT8, bp, 4, 0, 0, 64, 32, sp_pool[0], nb) == 2);
+        CHECK("srcsig: the first signature", kh1_gsmem_tex_sig(lo, hi, sg));
+        kh1_gsmem_snap_take();
+        up_m(KH1_PSMT8, bp, 4, 0, 0, 64, 32, sp_pool[1], nb);
+        kh1_gsmem_snap_take();
+        h0 = kh1_gsmem_srchash_hits;
+        n0 = kh1_gsmem_srcsig_n;
+        CHECK("srcsig: bound again", up_m(KH1_PSMT8, bp, 4, 0, 0, 64, 32, sp_pool[0], nb) == 2);
+        CHECK("srcsig: the signature", kh1_gsmem_tex_sig(lo, hi, sgs[sv]));
+        CHECK("srcsig: the hashes came from the memo", kh1_gsmem_srchash_hits > h0);
+        l0 = kh1_gsmem_snp_left;
+        put0 = kh1_gsmem_snp_put;
+        kh1_gsmem_snap_take();
+        for (b = 0; b < 64; b++) { /* (T8 64 x 32 at bw 4: blocks bp..bp+63 hold it and more) */
+            u32 live[64];
+            kh1_gsmem_snap_read_block(bp + b, cp[sv][b]);
+            kh1_gsmem_read_block(bp + b, live);
+            bad += memcmp(live, cp[sv][b], 256) != 0;
+        }
+        CHECK("srcsig: the copy holds what memory holds", bad == 0);
+        if (sv) {
+            CHECK("srcsig 1: the signature stored the waiting blocks", kh1_gsmem_srcsig_n - n0 >= 8);
+            CHECK("srcsig 1: no notes in the copy", kh1_gsmem_snp_left == l0 && kh1_gsmem_snp_put == put0);
+        } else {
+            CHECK("srcsig 0: none stored", kh1_gsmem_srcsig_n == n0);
+            CHECK("srcsig 0: notes in the copy, decoded by its reader", kh1_gsmem_snp_left - l0 >= 8 && kh1_gsmem_snp_put - put0 >= 8);
+        }
+        printf("gsfast_test: srcsig %u: %u memo hits, %u blocks stored for the signature, %u notes, %u decoded by the reader\n", sv,
+               kh1_gsmem_srchash_hits - h0, kh1_gsmem_srcsig_n - n0, kh1_gsmem_snp_left - l0, kh1_gsmem_snp_put - put0);
+    }
+    CHECK("srcsig: the same signature either way", sgs[0][0] == sgs[1][0] && sgs[0][1] == sgs[1][1]);
+    CHECK("srcsig: the same copy either way", !memcmp(cp[0], cp[1], sizeof cp[0]));
+    kh1_gsmem_srcsig = ss;
+    kh1_gsmem_srchash = sh;
+    kh1_gsmem_texsrc = sm;
+    kh1_gsmem_snapsrc = sn;
+}
 int main(int argc, char **argv) {
     u32 it, h0, h1, drawn = 0, x, y, hits = 0;
     KH1GsMemStats s0, s1;
@@ -747,6 +802,11 @@ int main(int argc, char **argv) {
     if (argc > 1 && argv[1][0] == 'm') { /* stage 4 finish: the texture over two bindings only */
         multi_test();
         printf("gsfast_test: %s (multi: a texture over two bindings)\n", fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "sig")) { /* 2026-11-16: srcsig */
+        srcsig_test();
+        printf("gsfast_test: %s (sig: a memo-hashed signature's waiting blocks and the frame copy)\n", fails ? "FAIL" : "PASS");
         return fails != 0;
     }
     if (argc > 1 && argv[1][0] == 'i' && argv[1][1] == 'd') { /* 2026-11-15: the frame copy's block ids */

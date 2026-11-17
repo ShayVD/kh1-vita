@@ -512,6 +512,10 @@
  *                             content hash is wanted (as before); 1, the default: the hash kept by the source's key,
  *                             so an upload from kept blocks over it, a signature and a CLUT load do not decode it
  *                             (gsmem.c sbm); 2: check mode
+ *       srcsig=0              2026-11-16 (road step 11): with srchash, a texture's signature that takes a waiting block's
+ *                             hash from the memo leaves the block waiting, a note in the frame copy that the GPU thread
+ *                             decodes (as 0.5.32-0.8.0); 1, the default: the GS worker stores it there, as srchash=0
+ *                             did (gsmem.c kh1_gsmem_tex_sig, docs/gs-ops-wait.md)
  *       kbpages=0             2026-11-13 (gs-ops): an unchanged upload matched by its generation whose pages were
  *                             stored to since goes through every kept block of its rectangle (as before); 1, the
  *                             default: only the blocks in those pages (gsmem.c kb_apply)
@@ -3408,13 +3412,14 @@ static int watchdog(SceSize args, void *argp) {
                                     k0 = kh1_gsmem_kbpages_left;
                                 }
                                 {
-                                    static u32 s0, s1, s2, s3, s4;
+                                    static u32 s0, s1, s2, s3, s4, s5;
                                     vlog("kh1-vita: srchash=%d: %u bound blocks took their hash from the memo, %u had none; "
                                          "%u not stored under an upload from kept blocks; check: %u differ; the memo "
-                                         "started again %u times\n",
+                                         "started again %u times; srcsig=%d: %u waiting blocks stored for a signature\n",
                                          kh1_gsmem_srchash, kh1_gsmem_srchash_hits - s0, kh1_gsmem_srchash_miss - s1,
                                          kh1_gsmem_srchash_skip - s2, kh1_gsmem_srchash_bad - s3,
-                                         kh1_gsmem_srchash_resets - s4);
+                                         kh1_gsmem_srchash_resets - s4, kh1_gsmem_srcsig, kh1_gsmem_srcsig_n - s5);
+                                    s5 = kh1_gsmem_srcsig_n;
                                     s4 = kh1_gsmem_srchash_resets;
                                     s0 = kh1_gsmem_srchash_hits;
                                     s1 = kh1_gsmem_srchash_miss;
@@ -4177,6 +4182,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "texindex") == 0) kh1_texcache_indexed = atoi(v) != 0;
     else if (strcmp(line, "texkey") == 0) kh1_texcache_srckey = atoi(v) != 0; /* 2026-11-12 (stage 7, texcache.c) */
     else if (strcmp(line, "srchash") == 0) kh1_gsmem_srchash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
+    else if (strcmp(line, "srcsig") == 0) kh1_gsmem_srcsig = atoi(v); /* 2026-11-16 (road step 11, gsmem.c tex_sig) */
     else if (strcmp(line, "kbpages") == 0) kh1_gsmem_kbpages = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c kb_apply) */
     else if (strcmp(line, "clutlazy") == 0) kh1_gsmem_clutlazy = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
     else if (strcmp(line, "cluthash") == 0) kh1_gsmem_cluthash = atoi(v); /* 2026-11-13 (gs-ops, gsmem.c) */
@@ -4718,6 +4724,8 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: cluthash=%d (CLUT loads kept by their blocks' hashes, default 1)\n", kh1_gsmem_cluthash);
     { extern int kh1_dma_objtex; vlog("kh1-vita: objtex=%d (renderer B's textures bound from the model's file, default 1; 2 checks)\n", kh1_dma_objtex); }
     vlog("kh1-vita: srchash=%d (source-bound blocks' hashes kept by their source key, default 1)\n", kh1_gsmem_srchash);
+    vlog("kh1-vita: srcsig=%d (a texture's signature stores a waiting block whose hash the memo gave, on the GS worker, default 1)\n",
+         kh1_gsmem_srcsig);
     vlog("kh1-vita: kbpages=%d (an unchanged upload's kept blocks only in the pages stored to since, default 1)\n", kh1_gsmem_kbpages);
     vlog("kh1-vita: clutlazy=%d (an 8-bit CLUT load's buffer copy waits for a reader, default 1)\n", kh1_gsmem_clutlazy);
     vlog("kh1-vita: cpblk=%d (local copies of whole blocks a block at a time, default 1)\n", kh1_gsmem_cpblk);
