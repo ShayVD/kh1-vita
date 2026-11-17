@@ -80,7 +80,7 @@ for a texture's signature"). The worker waits ~1,000 ms a window for the GPU thr
 wait. Expected on the Vita: the copy's notes decoded by readers fall to about the 0.6.0 "five off" level (0). The
 GPU thread's target uploads and off-screen pass fall by ~24 ms each in the First District. The pictures should
 gain about what all five off gained (+0.3 / +0.35), and the worker should stay well under the 1,177 ms it ran with
-all five off. Not measured yet; the batch below measures it.
+all five off. Measured in section 4: the decodes go, the pictures do not move.
 
 **Checked on the host:** `tests/host/gsfast_test.c sig` (new, in `make test`) binds a T8 texture to its source,
 signs it (the memo learns its hashes), binds another source over it and the first again. A second signature
@@ -164,3 +164,66 @@ from the log.
   `srcsig=0` (the island's gain stands from the 0.6.0 logs). If the defaults read >= 0.3 lower in both runs,
   turn the default to `srcsig=0`. Either way, runs 5-11 still name whatever else the five-off runs gain in
   Traverse Town.
+
+## 4. The Vita batch's results (0.8.210, 2026-11-16, Traverse Town)
+
+The twelve runs of section 3 ran on the Vita (`build/hw/0.8.210-*`, eboot SHA-1 54f4579b, all twelve to
+`frames=7000`). Traverse Town from frame 2,839 (world 3 room 0). The same twelve on Vita3K
+(counters only) agree on every counter below.
+
+Frames 3,000-4,950, 19 windows each, ms per 2 s window:
+
+| | def 1 / 2 / 3 | `srcsig=0` 1 / 2 | five off 1 / 2 | `srchash=0` | `cluthash=0` | `clutlazy=0` | `cpblk=0` | `kbpages=0` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pictures/s | 25.4 / 25.4 / 25.4 | 25.4 / 25.4 | 25.2 / 25.2 | 25.4 | 25.3 | 25.4 | 25.4 | 25.4 |
+| GPU thread run clock | 1,602 / 1,604 / 1,603 | 1,599 / 1,599 | 1,601 / 1,602 | 1,601 | 1,602 | 1,603 | 1,601 | 1,599 |
+| GS worker run clock | 864 / 870 / 868 | 858 / 858 | 1,005 / 1,010 | 911 | 934 | 894 | 865 | 868 |
+| the worker's wait for the GPU thread | 443 / 442 / 441 | 447 / 444 | 366 / 367 | 417 | 404 | 425 | 441 | 442 |
+| notes decoded by readers | 0.2 | 0.4 | 0.2 | 0.2 | 0.2 | 0.2 | 0.2 | 0.2 |
+| waiting blocks stored for a signature | 932 (srcsig) | 0 | 945 (srchash=0) | 946 (srchash=0) | 932 | 932 | 932 | 932 |
+| worker CLUT loads, ms | 96 / 98 / 96 | 96 / 96 | 151 / 154 | 98 | 146 | 96 | 100 | 98 |
+
+What it says:
+
+- **In Traverse Town none of the five cuts, and not `srcsig`, moves the pictures.** The GPU thread limits
+  (~1,600 ms of a window) and its parts read the same in every setting. The copy's notes are almost never read
+  there: `srcsig=0` decodes 0.4 notes a window. So the island's 0.6.0 cost (2,413 notes decoded a window) has
+  no counterpart in Traverse Town, and `srcsig` has nothing to save there.
+- **`srcsig`'s cost is small.** It stores ~932 blocks a window on the GS worker, +6 ms of its run clock
+  (864 against 858). The worker waits ~440 ms a window for the GPU thread, so the stores fit in that wait.
+- **All five off costs 0.2 pictures/s** (25.2 in both runs against 25.4 in all five default-like runs), with
+  +140 ms on the worker: `cluthash=0` alone adds 70 ms (CLUT loads by their bytes, 146 ms against 96),
+  `srchash=0` 47 ms, `clutlazy=0` 30 ms. That is the cuts' own saving, on a thread that is not the limit here.
+- Frames 4,950-7,000 (the route's second half, ~10 pictures/s) read alike in every setting; the windows vary
+  by up to 1.2 pictures/s between runs of the same setting, so that stretch decides nothing.
+
+### The island (0.8.210, 2026-11-17)
+
+Four more runs on the Vita without `goto` (plain `tt_vita.txt`, `frames=6000`): the island of 0.6.0's table, world
+1 room 0 from frame 4,281. Frames 4,450-5,700, 10 windows each, set beside 0.6.0's runs:
+
+| | 0.8.210 def 1 / 2 | 0.8.210 `srcsig=0` 1 / 2 | 0.6.0 defaults | 0.6.0 five off |
+| --- | --- | --- | --- | --- |
+| pictures/s | 29.4 / 29.3 | 29.4 / 29.4 | 25.1 | 25.4 |
+| GPU thread run clock | 1,742 / 1,706 | 1,722 / 1,731 | 1,432 | 1,431 |
+| GS worker run clock | 1,039 / 1,032 | 1,020 / 1,021 | 872 | 1,177 |
+| the worker's wait for the GPU thread | 36 / 56 | 44 / 49 | 1,048 | 695 |
+| notes decoded by readers | 0 / 0 | 528 / 527 | 2,418 | 0 |
+| waiting blocks stored for a signature | 2,822 / 2,808 (srcsig) | 0 | 0 | 2,444 (srchash=0) |
+| uploads into targets | 146 / 144 | 154 / 151 | 215 | 191 |
+| off-screen pass | 141 / 141 | 148 / 146 | 134 | 111 |
+| copy read, ns a block | 1,055 / 1,092 | 1,569 / 1,399 | 1,559 | 1,061 |
+
+- **`srcsig` does what it was made for:** with it on, the GPU thread decodes no notes; with it off, ~528 a
+  window. The target uploads and the off-screen pass are ~7 and ~6 ms a window cheaper with it on, and the
+  copy's read of a block ~400 ns cheaper. The worker pays ~15 ms (1,035 against 1,020).
+- **But the cost it removes has shrunk since 0.6.0**, from 2,418 decodes a window to ~528, and the ~13 ms a
+  window it saves on the GPU thread is under the noise of pictures/s: 29.4 / 29.3 against 29.4 / 29.4. The
+  chain has changed too: the worker now waits ~45 ms a window for the GPU thread (0.6.0: 1,048), so the
+  game's wait for the worker is no longer that chain.
+
+**Decision:** the five cuts and `srcsig=1` stay on by default. In Traverse Town nothing waits on any of them.
+On the island, `srcsig` takes the remaining decodes off the GPU thread, the limiting thread, for ~15 ms of
+worker time, with no measurable change in pictures/s either way. Kept on by judgement, as section 3's reading
+foresaw. `srcsig=0` stays for comparisons. Step 11 is closed: the 0.3 pictures/s of 0.6.0 is not there to win
+on 0.8.210.
