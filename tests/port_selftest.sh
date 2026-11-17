@@ -442,6 +442,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # 2026-11-15: the frame copy's block ids (gsmem.c blk_id, docs/target-uploads.md "Stamps") against its bytes
   "$W/gsfast_test" id > "$W/gsfast_id.log" || { cat "$W/gsfast_id.log"; exit 1; }
   tail -n 1 "$W/gsfast_id.log"
+  # 2026-11-16 (road step 11, gsmem.c srcsig): a memo-hashed signature's waiting blocks stored, not left as frame-copy notes
+  "$W/gsfast_test" sig > "$W/gsfast_sig.log" || { cat "$W/gsfast_sig.log"; exit 1; }
+  tail -n 1 "$W/gsfast_sig.log"
   # the 2D canvas map and the full-screen rules (host/port/canvas.c, session 93)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/canvas_test" \
       "$ROOT/tests/host/canvas_test.c" "$ROOT/host/port/canvas.c" "$ROOT/host/port/view.c"
