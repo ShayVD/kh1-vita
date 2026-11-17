@@ -104,8 +104,12 @@ typedef struct {
 } KH1CmdXfer;
 
 typedef struct {
-    KH1BatchKey k;
-    KH1DrawState d;
+    /* 2026-11-16 (cmdptr, road-to-30 step 7): the command's batch key and draw state are pointers into the frame's kept
+     * records (KH1CmdRec.st, KH1CmdState below), not copies of its own: a draw command's point at the record it was made
+     * with, a transfer's at kh1_cmd_nostate (all zero, as a transfer's copies were).  Read them as before, through the
+     * pointer; only cmdbuf.c writes a record (a column group's widened scissor, copy on write) */
+    const KH1BatchKey *k;
+    const KH1DrawState *d;
     u32 pass;          /* its pass */
     u32 v0, nv;        /* first vertex in the frame's vertex slot, count */
     u32 prims;
@@ -185,10 +189,32 @@ typedef struct {
     u32 n;
 } KH1CmdGrpPrim;
 
+/* 2026-11-16 (cmdptr; config.txt cmdptr=, host KH1_HOST_CMDPTR; docs/road-to-30.md step 7, docs/cmd-state-ptr.md): a draw
+ * command's key and state, kept once a frame.  cmdptr=1 (the default): a new draw command whose key and state are the
+ * same bytes as the last record made points at that record, and takes its uniform slot too when its u stretch (sk) is
+ * the same (the uniforms are worked out from the state and sk only), so the 432 bytes are neither copied nor the
+ * uniforms worked out again.  cmdptr=0: every draw command has a record of its own and a uniform slot of its own, as
+ * the copies were.  refs counts the commands pointing at a record (2: shared), so a widened scissor (on_event's WIDEN)
+ * writes a record of its own when it is shared */
+typedef struct {
+    KH1BatchKey k;
+    KH1DrawState d;
+    u32 uoff;          /* its uniforms' slot (uok), for the stretch usk */
+    f32 usk;
+    u8 uok;
+    u8 refs;
+} KH1CmdState;
+#define KH1_CMD_STATES (KH1_CMD_MAX + KH1_CMD_MAX / 4) /* (a widened shared record takes a second one) */
+extern const KH1CmdState kh1_cmd_nostate;
+extern int kh1_cmd_cmdptr;
+extern u32 kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept, kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow;
+
 typedef struct {
     KH1Batcher b;
     KH1Ring vring, uring;
     KH1Cmd cmd[KH1_CMD_MAX];
+    KH1CmdState st[KH1_CMD_STATES]; /* (cmdptr) the frame's records, nst of them; st_last the last one made */
+    u32 nst, st_last;
     KH1CmdPass pass[KH1_CMD_PASSES];
     u32 ncmd, npass, dropped;   /* dropped: commands or passes past the tables this frame */
     int open_pending;           /* a batch opened: the next primitive starts its command */
@@ -231,6 +257,9 @@ typedef struct {
                                  * canvas sixteenths, fullscreen.h KH1_FS_U), 0 none (kh1_cmd_ustretch) */
 } KH1CmdRec;
 
+/* (cmdptr) the frame's commands and their records copied into dst for another thread's submit (pipes.c), the
+ * commands' pointers moved to dst's records */
+void kh1_cmd_copy_cmds(KH1CmdRec *dst, const KH1CmdRec *src);
 /* a recorder over two rings' memory (KH1_RING_FRAMES x vslot / uslot bytes, 32-byte aligned) */
 /* 2026-10-31: 1 (the default): passes that split a scene on one target are drawn ahead of it when they do not touch
  * it, and its two parts joined (cmdbuf.c hoist); config.txt hoist=0 / KH1_HOST_HOIST=0 keeps the game's order */

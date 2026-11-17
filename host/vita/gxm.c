@@ -2043,7 +2043,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             break;
         case KH1_GXM_SET_TEXTURE: {
             u32 w = 1u << (c->tex0_lo >> 26 & 15), h = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
-            const KH1Sampler *sm = k ? &k->d.sampler : 0;
+            const KH1Sampler *sm = k ? &k->d->sampler : 0;
             have_tex = 0;
             if (c->src) { /* a target's own pixels, read in place */
                 Target *s = c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;

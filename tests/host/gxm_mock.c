@@ -1089,10 +1089,10 @@ static void hook(const KH1CmdRec *r) {
             const KH1Cmd *k = q->cmd < r->ncmd ? &r->cmd[q->cmd] : 0;
             printf("kh1-gxm-mock:   %s", kh1_gxm_call_str(q));
             if (q->op == KH1_GXM_SET_TEXTURE && k) { /* (2026-11-15: and each axis's rule, for the region windows' count) */
-                const KH1Sampler *sm = &k->d.sampler;
+                const KH1Sampler *sm = &k->d->sampler;
                 printf(" %s; u wm %u sh %u %u..%u of %u tile %u; v wm %u sh %u %u..%u of %u tile %u; psm %02x", sm->linear ? "linear" : "point",
                        sm->u.wm, sm->u.shader, sm->u.lo, sm->u.hi, sm->u.n, sm->u.tile, sm->v.wm, sm->v.shader, sm->v.lo, sm->v.hi, sm->v.n,
-                       sm->v.tile, k->d.tex0_lo >> 20 & 63);
+                       sm->v.tile, k->d->tex0_lo >> 20 & 63);
             }
             /* 2026-11-14: a GS path draw's box, alpha range and first colour (its vertices are in the ring) */
             if (q->op == KH1_GXM_DRAW && !q->nmat && k && !k->xv && (u64)q->v0 * 32 + (u64)q->nv * 32 <= r->vring.head) {

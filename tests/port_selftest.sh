@@ -28,6 +28,9 @@ gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
 "$W/log_batch_test"
 # 0.0.46: the menu's Destiny Islands start: its C string (host/vita/di_start.h) is tests/host/pads/di_start.txt
 python3 -I "$ROOT/tools/vita/embed_pad.py" --check
+# 2026-11-16: hw_run.sh pins the pad routes' mod-menu settings (tools/vita/hw.game's hw_config_base: skipscenes=1)
+# against vita-port-kit's pretend Vita (~1 minute; docs/tt-route-skipscenes.md)
+"$ROOT/tests/vita/hw_game_test.sh" > "$W/hw_game.log" 2>&1 || { cat "$W/hw_game.log"; exit 1; }
 # 0.0.45: the log's ring (host/vita/log_async.c): lines in order, written by the drain only, a full ring's drops counted.
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_async_test.c" "$ROOT/host/vita/log_async.c" -o "$W/log_async_test"
@@ -110,6 +113,25 @@ fi
 # test builds with gcc -m32, or the plain gcc when that fails)
 python3 -I "$ROOT/tests/host/ps2mc_test.py" > "$W/ps2mc.log" || { cat "$W/ps2mc.log"; exit 1; }
 tail -n 1 "$W/ps2mc.log"
+# 2026-11-16 (triage ticket 2): an undefined return value in the game's C (tools/vita/returncheck.py, which
+# tools/vita/build.py runs on every game file it compiles). The allow-list's rows name real functions; gcc's two
+# diagnostics are read (a canned output, any host compiler) and an unlisted hit fails, a listed one passes.
+python3 -I "$ROOT/tools/vita/returncheck.py" --lint
+cat > "$W/ret.err" <<'EOF'
+src/game/x.c: In function 'func_00000001':
+src/game/x.c:4:9: warning: 'return' with no value, in function returning non-void [-Wreturn-mismatch]
+src/game/x.c: In function 'func_00000002':
+src/game/x.c:9:1: warning: control reaches end of non-void function [-Wreturn-type]
+EOF
+printf '# none\n' > "$W/ret_none.tsv"
+if python3 -I "$ROOT/tools/vita/returncheck.py" --stderr "$W/ret.err" --allow "$W/ret_none.tsv" > "$W/ret.log" ||
+   ! grep -q 'x.c:4: func_00000001: a bare' "$W/ret.log" || ! grep -q 'x.c:9: func_00000002: falls off' "$W/ret.log"; then
+  echo "selftest: returncheck missed an undefined return value" >&2; cat "$W/ret.log" >&2; exit 1
+fi
+printf 'src/game/x.c\tfunc_00000001\tno-value\twhy\nsrc/game/x.c\tfunc_00000002\tfalls-off\twhy\n' > "$W/ret_all.tsv"
+python3 -I "$ROOT/tools/vita/returncheck.py" --stderr "$W/ret.err" --allow "$W/ret_all.tsv" > "$W/ret.log" ||
+  { echo "selftest: returncheck failed listed hits" >&2; cat "$W/ret.log" >&2; exit 1; }
+tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
@@ -286,6 +308,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
         tail -n 1 "$W/vu0r_ops_arm.log"
       elif qemu-arm "$W/vu0r_ops_arm" > /dev/null; then echo "vu0r_ops_test (ARM): no flush-to-zero not caught"; exit 1; fi
     done
+    # 2026-11-16: the GS store's fast form (host/vita/gsstore.h, config gsstore=1) with NEON against the old loop
+    arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon \
+        -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsstore_arm" \
+        "$ROOT/tests/host/gsstore_test.c"
+    qemu-arm "$W/gsstore_arm" > "$W/gsstore_arm.log" || { cat "$W/gsstore_arm.log"; exit 1; }
+    tail -n 1 "$W/gsstore_arm.log"
     # session 147: the large uploads' NEON compare (host/null/bytesame.h) against memcmp
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -w -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST \
         -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/bytesame_arm" "$ROOT/tests/host/bytesame_test.c"
@@ -610,6 +638,12 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" -lpthread
   "$W/zstore_test" > "$W/zstore.log" || { cat "$W/zstore.log"; exit 1; }
   tail -n 1 "$W/zstore.log"
+  # 2026-11-16: the GS store's fast form's scalar rows (host/vita/gsstore.h) against the old loop (SSE floats: no x87
+  # excess precision, as the Vita's single-precision VFP)
+  gcc -m32 -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+      -o "$W/gsstore_test" "$ROOT/tests/host/gsstore_test.c"
+  "$W/gsstore_test" > "$W/gsstore.log" || { cat "$W/gsstore.log"; exit 1; }
+  tail -n 1 "$W/gsstore.log"
   # 2026-11-14: the kept loads' whole compare backed off (gsimage.c ldback, config ldback=)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldback_test" \
       "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \

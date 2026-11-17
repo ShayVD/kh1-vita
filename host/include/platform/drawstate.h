@@ -110,6 +110,8 @@ typedef struct {
 
 /* the whole state for a draw's registers */
 void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out);
+/* the same with sampler.h's kh1_sampler_remap passed in (pipes.c gsconv: the GS worker's states) */
+void kh1_drawstate_of_rm(const KH1DrawRegs *r, KH1DrawState *out, int remap);
 /* a key as text (for traces): "tri blend add/1/1-sa mask f z ge/w | tex p8 mod tcc ..." */
 const char *kh1_pipekey_str(const KH1PipeKey *k);
 /* DATE's clear before the set-up (session 129, renderer-spec 4.13 "Session 129"): stencil 0 over the same

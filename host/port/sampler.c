@@ -63,14 +63,16 @@ void kh1_sampler_of(u32 clamp_lo, u32 clamp_hi, u32 tex1_lo, u32 tex1_hi, u32 tw
 }
 
 int kh1_sampler_remap;
-void kh1_sampler_remap_of(KH1Sampler *s) {
+void kh1_sampler_remap_of(KH1Sampler *s) { kh1_sampler_remap_rm(s, kh1_sampler_remap); }
+/* 2026-11-16 (pipes.c gsconv): the same with the switch passed, so a thread can ask for remap 0 without writing it */
+void kh1_sampler_remap_rm(KH1Sampler *s, int remap) {
     KH1SamplerAxis *a[2];
     u32 i;
-    if (!kh1_sampler_remap) return;
+    if (!remap) return;
     a[0] = &s->u;
     a[1] = &s->v;
     for (i = 0; i < 2; i++) {
-        if (a[i]->shader == KH1_SHADER_TAPS && kh1_sampler_remap != 2) {
+        if (a[i]->shader == KH1_SHADER_TAPS && remap != 2) {
             a[i]->shader = KH1_SHADER_NONE;
             a[i]->addr = KH1_ADDR_REPEAT;
             a[i]->tile = 2;
