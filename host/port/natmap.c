@@ -536,6 +536,17 @@ static void sh_reset(u32 gen) {
 static u32 sh_clock(void) { return kh1_vu1_clock ? kh1_vu1_clock() : 0; }
 /* (#153, natmapsc=1, natmap.h) the room's colours with scale 1, the chain's scale handed over with each draw */
 int kh1_natmap_sc = 1;
+/* (#153, config natmapsctest, a test: 0 the default) the colour scale natmap reads, changed before it is used: 1 times
+ * (0.75, 0.875, 1.25, 1), a constant tint (the same picture with natmapsc=1 and 0); 2 the red, green and blue lanes
+ * times 0.5 + a ramp over 64 frames (a scale that moves every frame, as a fight's coloured lights move it) */
+int kh1_natmap_sctest;
+static void nm_sctest(f32 *sc) {
+    static const f32 tint[4] = { 0.75f, 0.875f, 1.25f, 1.0f };
+    u32 k, fr = kh1_host_frame ? (u32)kh1_host_frame() : 0;
+    for (k = 0; k < 4; k++)
+        if (kh1_natmap_sctest == 1) sc[k] *= tint[k];
+        else if (kh1_natmap_sctest == 2 && k < 3) sc[k] *= 0.5f + (f32)(fr & 63) / 64.0f;
+}
 static const f32 nm_one[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 /* 1 when the map shader applies sc (a lane not 1), 0 when it is 1 (the colours as the room has them), -1 when the shader
  * would not give nd0_vert_c's bytes: a lane negative (FTOI0 truncates toward 0, the shader floors), not finite, or so
@@ -740,6 +751,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
         st->notready++;
         return 0;
     }
+    if (kh1_natmap_sctest) nm_sctest(sc);
     if (kh1_natmap_keydiag) nm_keydiag(0, sh_key_set, sh_key_sc, sh_key_f, sc, f);
     if (kh1_natmap_sc) { /* (#153) the scale and F go with the draws: the room stays */
         if ((sck = nm_sc_k(sc)) < 0) {
@@ -1025,6 +1037,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         memset(m23_key_set, 0, sizeof m23_key_set);
     }
     if (!kh1_vu1_map23_ready(kind, sc)) { st->notready++; goto walk; }
+    if (kh1_natmap_sctest) nm_sctest(sc);
     if (kh1_natmap_keydiag && first) nm_keydiag(kind, m23_key_set[kind], m23_key[kind], 0, sc, 0);
     if (kh1_natmap_sc) { /* (#153) the scale goes with the draws: the room stays */
         if ((sck = nm_sc_k(sc)) < 0) { st->scbad++; goto walk; }
@@ -1060,6 +1073,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         if (kh1_natgrid_flush) kh1_natgrid_flush();
         m23_ng = 0;
         if (!kh1_vu1_map23_ready(kind, sc)) { st->notready++; goto walk; }
+        if (kh1_natmap_sctest) nm_sctest(sc);
     }
     if (m23_n && (m23_kind != (u32)kind || m23_sck != sck || memcmp(m23_sc, sc, sizeof sc))) kh1_natmap23_flush();
     memcpy(m23_sc, sc, sizeof sc);

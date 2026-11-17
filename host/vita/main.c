@@ -564,6 +564,8 @@
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
+ *       natmapsctest=1 / 2    #153, a test (0 the default; the picture is tinted): the colour scale natmap reads times
+ *                             (0.75, 0.875, 1.25, 1) (1), or its RGB pulsed over 64 frames (2)
  *       natmapkey=1           #153, diagnostic (off by default): each window, by P0 / P2 / P3, the chains whose room key
  *                             (the colour scale vf31 / vf27, P0's F) was not the room's, by part, and a few samples
  *       skipmap=1             2026-11-12, diagnostic (0 the default; the picture is wrong): the map grid's chains not
@@ -4318,6 +4320,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
+    else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
     else if (strcmp(line, "jclook") == 0) kh1_cmd_jclook = atoi(v) != 0;   /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */

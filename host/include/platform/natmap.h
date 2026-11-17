@@ -138,6 +138,7 @@ extern KH1NatMapKeyDiag kh1_natmap_keyd;
  * the room built with colour scale 1; the chain's scale (P0's vf31, P2 / P3's vf27) and P0's F handed over with each
  * draw (vu1.h kh1_vu1_map_sc), the map shader applying them (shadergen.c, natdraw.h KH1_NAT_MAP_SC) */
 extern int kh1_natmap_sc;
+extern int kh1_natmap_sctest; /* (#153, config natmapsctest, a test) the scale natmap reads tinted (1) or pulsed (2) */
 void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen);
 /* ---- C2 (docs/native-map-renderer.md): a grid chain's set-up as the game wrote it.  Its tags 0 / 1 (REFs into
  * grideff.c func_00107ec0's buffer: STCYCL 1,1 then UNPACK V4-32 8 to qw 0, and 40 to qw 8) read in place: q gets the 48
