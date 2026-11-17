@@ -99,4 +99,31 @@ There were 0 failed creations and 17 skipped draws, all for TH over 10. The lowe
   - On the Vita, only draws that were skipped before change, because only TEX0 with TW/TH over 10 is affected.
   - Vita3K screenshots were not compared.
 
-The hardware result (the 0.8.0 route, 84 skips in Traverse Town room 11 and the synthesis menu) is pending.
+## Hardware, 0.8.142 (2026-11-17, Vita at 192.168.1.4)
+
+Route: `tests/host/pads/synth_vita.txt`. It is new, built from `items_vita.txt` and `itemnames_en.txt`:
+
+- it loads save 07 from the console's card;
+- `goto=3,11,52` takes it to Traverse Town room 11, the synthesis shop;
+- it opens the field menu's Items, Equipment and Status pages;
+- then `goto vm 4`, the synthesis Moogle, and the synthesis list, where it picks a recipe.
+
+The run is `tools/vita/hw_run.sh OUT 1800 goto=3,11,52 frames=11600 renderer=native fps=1`, with
+`PAD=tests/host/pads/synth_vita.txt` and `HW_KEEP_APP=1`. The owner's eboot.bin and files went back after each run.
+The read-back SHA-1 was identical.
+
+| switches | draws | skipped | lowest free CDRAM | free at the end | loose textures at the end | tile copies at the end |
+|---|--:|--:|--:|--:|--:|--:|
+| defaults (`texclamp=1`, `tileage=150`) | 861,996 | **0** | 6,274 KiB | 6,878 KiB | 8,044 KiB (29) | 3,520 KiB (88; 103 given back) |
+| `texclamp=0 tileage=0` | 875,411 | 1,192 | 3,508 KiB | 11,236 KiB | 2,326 KiB (18) | 4,928 KiB (77) |
+
+**Where the off-switch run skipped:** all 1,192 skips were "loose texture over 1024 texels". They fell between GPU
+frames 8,662 and 10,788, which is the synthesis Moogle's talk and the synthesis list. The textures named are
+32768 x 1 (psm 32) and 1 x 8192 (psm 3a), on top of Vita3K's 2 x 8192 and 2 x 2048. No texture creation failed in
+either run.
+
+**What the clamp costs:** those textures now take CDRAM as loose textures, 8 MiB at the end of the default run. The
+lowest free CDRAM was still higher with the defaults than with the switches off, because `tileage` gives copies
+back. Neither run crashed, and both reached `frames=11600`.
+
+**Not checked:** no screenshots of the synthesis menu were taken, so the clamped draws have not been checked by eye.
