@@ -87,6 +87,56 @@ move. As di-decal-lift.md found, Vita3K draws natp23eye's fans right; only the c
 Also learned: `frames=` stops the game (`N frames: stop`) but Vita3K stays open, so a runner that waits for the
 emulator to exit holds the shared Vita3K lock until its timeout (the side-session note `vita3k-runs-idle-after-stop.md`).
 
+## On the Vita (2026-11-16/17, VPK 0.8.180)
+
+The batch ran on the console from the Mac (`owed_checks.sh`, logs in the main checkout's `build/hw/0.8.180-*`). Each
+run installed and checked 0.8.180's eboot.bin (SHA-1 `fe30a568…`) itself. Every run reached its `frames=` stop with
+0 bad DMA sends, and every Traverse Town run logged `kh1-skip: frame 5700: event skipped` (the route played to its
+end; docs/tt-route-skipscenes.md). The owner's `config.txt` was put back after each run.
+
+**Step 6, decals (`dd-def`)**: the 20 pictures of the ledge by the Seaside Shack's upper door, the bridge and the wet
+sand are whole. There is no white triangle and no pale wedge, at 4,658, 5,708 and 5,858 (the frames where 0.7.50's
+`natp23eye=1` drew them) or anywhere else. The planned pixel count against 0.7.50's pictures does not apply: the
+route now plays a few frames apart from 0.7.50's (Sora's pose, the camera and the sea differ in every picture), and
+`report` finds 54,000-297,000 pixels different against **both** of 0.7.50's runs, nearly the same against each. So the
+check was made by eye, picture by picture: **step 6 is closed**.
+
+**Step 3, pictures (`tt-def-1`, `tt-regmap0`, `tt-def-2`)**: `regmap=0` against the defaults is **identical**, pixel
+for pixel, in all four pictures (the pause menu at 5,901 and the First District at 6,960, the display and the 3D
+target). The two default runs are identical at the pause menu; at the First District they landed a frame apart (6,960
+and 6,961) and differ in 72,271 pixels, only 30 of them by more than 32 levels (things that move). So `regmap=1` draws
+exactly what `regmap=0` draws.
+
+**Pictures/s, Traverse Town (`tt_vita.txt goto=3,0,0`)**, means over 2 s windows; the shots' windows are left out:
+
+| stretch | defaults (2 runs) | `framewait=1 regmap=0` (2 runs) | `regmap=0` (1 run) | `sndcore=-1` (2 runs) |
+| --- | --- | --- | --- | --- |
+| First District 3,200-4,450 | 28.8 / 28.9 | 28.3 / 28.3 | 28.4 | 28.2 / 28.2 |
+| First District 4,450-5,700 | 22.6 / 22.7 | 20.2 / 20.1 | 22.8 | 22.6 / 22.6 |
+| the busier view 6,560-6,950 | 28.4 / 28.4 | 28.2 / 28.2 | 28.2 | 27.7 / 27.7 |
+
+The repeat runs agree to 0.1. In the First District's heavier stretch (4,450-5,700) step 3 is worth **+2.5
+pictures/s (20.15 → 22.65, +12 %)**, all of it from `framewait=0`: `regmap=0` alone stays at 22.8. With both off,
+the GPU thread waits 555 ms in every 2 s window at the frame's start; with the defaults, 2-3 ms. In the lighter
+stretch the pair is worth +0.55, most of it from `regmap` (`regmap=0` alone: 28.4). The pause menu gets 0-3 windows a
+run, too few to count, so it is left out.
+
+**Step 1, sound**: in every run, of either setting, every window played 376 buffers with **0 short**. `sndcore=1`
+against `sndcore=-1`: +0.65 in the First District's lighter stretch, the same in the heavier one, +0.7 in the busier
+view. With the sound floating, the GS worker waits 391-408 ms a window for the GPU thread, against 48-54 ms with the
+defaults. The default stays.
+
+**Destiny Islands (`distart=1 frames=12000`, no pad), one run each**:
+
+| stretch | defaults | `framewait=1 regmap=0` | `sndcore=-1` |
+| --- | --- | --- | --- |
+| 4,500-5,000 (5 windows, loads) | 21.4 | 22.1 | 24.8 |
+| 4,000-12,000 | 28.9 | 29.3 | 29.4 |
+| 6,000-12,000 | 29.9 | 29.9 | 29.9 |
+
+On the island the frame is already held at 30 pictures/s, and none of the settings changes that. The short 4,500-5,000
+stretch (loads) has one run each and swings by 3; it decides nothing. 0 short buffers in every window.
+
 ## The batch (the owner's turn)
 
 **The VPK**: `build/VPK/KH-Vita-0.8.180.vpk` in the main checkout, built from main at `363cdf24` (#108), decomp
