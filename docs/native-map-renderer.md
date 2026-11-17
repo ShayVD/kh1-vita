@@ -1057,3 +1057,48 @@ buffers, drawstat.
   - No uniform-ring outage in either run. Texture skips 16 against 4, the #112 pattern; the routes' load differs.
   - **Decision: `natmats=64` stays the default.** It takes draws and some graphics-thread time off with the same picture;
     it is not a picture-rate gain by itself in this stretch.
+
+## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
+
+**What happened.** The owner's 0.0.169 run showed natmap giving up on its room in the Second District (world 3, room
+1) and room 24: about 900 chains a window walked whole as "room key changed", grid P0's walk at 268 ms a window
+against 164 in the First District, and the P0 program on VU1 for 136-320 ms a window. The room's key was the chain's
+colour scale (P0's vf31, P2 / P3's vf27) and P0's F, because `kh1_natmap_vert` multiplied every vertex colour by the
+scale when the cell was built. A new key reset the room, or, while the GPU still read the last room's draws (nearly
+always), the whole chain was walked (`keymiss`). That run's windows show it: five resets but hundreds of walked chains
+a window.
+
+**Why the key moves.** The colour scale is the game's `D_002BC190`, set by `display.c func_00110e68` each frame
+from a base vector times `D_002BCB40[i] + (1 - D_002BCB40[i]) cos(phase_i)`, with phases that advance every frame
+when `D_002BCB40[3]` (the speed) is not 1. Something in the fights turns that pulse on, so the scale changes every
+frame for as long as it runs. Holding several rooms would not help: the scale ramps instead of switching between a few
+values.
+
+**The diagnostic (`natmapkey=1`, off by default; host `KH1_HOST_NATMAPKEY`).** Each window, for P0 / P2 / P3: chains
+whose key was read; of those, the chains whose key was not the room's, the chains whose key was not the last chain's,
+and the chains that flipped back to the room's key; the chains that differed by lane (scale x, y, z, w, and F); and up
+to six samples (the room's key and the chain's, as bits).
+
+**The fix (`natmapsc=1`, on by default; `natmapsc=0` as before; host `KH1_HOST_NATMAPSC`).** The room keeps every
+vertex colour with scale 1, which is the colour byte as the cell holds it. Each draw hands over the chain's scale, and
+the map shader applies it:
+
+- P0's chains are drawn as the map program (`KH1_NAT_MAP_PROG`), like P2 / P3's. Their vertices are in the map form
+  (no F in the vertex). `u_m[4]` is (F, 0, 0, 0), so the shader's A + B / w is P0's constant F. P0 cells that reach
+  the near plane are already left to the walk (`map_box_side`), so w > 0 on every vertex drawn here.
+- `u_m[22]` holds the colour scale and `u_m[23].x` is 1 when the scale is applied (natdraw.h `KH1_NAT_MAP_SC`). The
+  shader computes the low byte of floor(byte x scale), which is `nd0_vert_c`'s FTOI0 of an unsigned colour. When
+  `u_m[23].x` is 0, the shader passes the input colour through unchanged (a lerp by 0), so a chain whose scale is
+  (1, 1, 1, 1) draws the same bits as before on any GPU. natvb3's entries leave both rows at 0, so they are unchanged.
+- The shader matches the CPU only for an unsigned byte, a non-negative scale, and a product within 2^24. A cell with
+  a signed colour byte of 0x80 or more is walked by itself when the scale is not 1 (`scsign`). A chain whose scale
+  has a negative, non-finite or too-large lane is walked whole (`scbad`). Traverse Town's Second District map
+  (tw00_01) has no such cells.
+- With no key to compare, the key check (and its reset or walk) is gone in this mode. The `natmapsc=` watchdog line
+  counts chains drawn with a scale, cells walked for a signed colour, and chains walked for a scale the shader cannot
+  apply.
+
+**Checks.** `natmap_test` with tw00_01: a new scale while the GPU is behind keeps the room (no reset, nothing walked
+whole), hands the scale over and draws all 861 cells. A negative lane walks the chain. `natmapsc=0` walks the chain
+as before. `shadergen_test` `mapsc`: 2,400 cases of the map variants against `nd0_vert_c`'s arithmetic (wrapping
+products included), and with `u_m[23].x` 0 the colour is exact whatever `u_m[22]` holds.

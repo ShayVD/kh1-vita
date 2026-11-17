@@ -208,6 +208,10 @@ int kh1_vu1_map_box_side(const f32 *box);
 void kh1_vu1_map_set_tw(u32 tw);
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f);
 u32 kh1_vu1_map_max(void); /* the most stubs one map_draw takes */
+/* (#153, natmap.h kh1_natmap_sc) on: the next map_draw / map23_draw payloads carry the colour scale sc (applied when k,
+ * natdraw.h KH1_NAT_MAP_SC), and map_draw's is the map program's (F as the fog's A, B 0; map23_max stubs at most);
+ * off: as before */
+void kh1_vu1_map_sc(const f32 *sc, int k, int on);
 extern u32 kh1_vu1_nd23_runs[2], kh1_vu1_nd23_back[2][2];
 /* 0.0.39: P2 / P3 batches past the near plane clipped natively (config natp23clip=, host KH1_HOST_NATP23CLIP): the
  * switch, and by program the batches clipped and the triangles they gave */

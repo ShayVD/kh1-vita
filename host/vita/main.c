@@ -561,6 +561,9 @@
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
  *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
  *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
+ *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
+ *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
+ *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
  *       natmapkey=1           #153, diagnostic (off by default): each window, by P0 / P2 / P3, the chains whose room key
  *                             (the colour scale vf31 / vf27, P0's F) was not the room's, by part, and a few samples
  *       skipmap=1             2026-11-12, diagnostic (0 the default; the picture is wrong): the map grid's chains not
@@ -1811,6 +1814,10 @@ static int watchdog(SceSize args, void *argp) {
                                          "waiting for the GPU %u\n", kh1_natmap, n.drawn - d0.drawn, n.ncells - d0.ncells,
                                          n.wcells - d0.wcells, n.groups - d0.groups, n.ops - d0.ops, n.notready - d0.notready,
                                          n.keymiss - d0.keymiss, n.pending - d0.pending);
+                                    vlog("kh1-vita: natmapsc=%d: P0 chains / P2 / P3 cells drawn with a colour scale not 1 "
+                                         "%u; cells walked for a signed colour under it %u; chains walked for a scale "
+                                         "the shader cannot apply %u\n", kh1_natmap_sc, n.scdraw - d0.scdraw,
+                                         n.scsign - d0.scsign, n.scbad - d0.scbad);
                                     if (kh1_natmap_keydiag) { /* #153 (natmap.h): what changes in the room's key */
                                         static KH1NatMapKeyDiag k0;
                                         KH1NatMapKeyDiag *kd = &kh1_natmap_keyd;
@@ -4311,6 +4318,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
+    else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
     else if (strcmp(line, "jclook") == 0) kh1_cmd_jclook = atoi(v) != 0;   /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "drawrep") == 0) { extern int kh1_vita_drawrep; kh1_vita_drawrep = atoi(v); } /* 2026-11-14 */
@@ -5033,6 +5041,7 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_lit_ok) kh1_natvbgum = 0; /* 2026-11-12: nor the Gummi batches' */
         if (!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) kh1_vu1_natvb13b5 = 0; /* 2026-11-12: nor five-bone entries */
         if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0;  /* 0.0.45: without the map shaders, P2 / P3's fog and scroll on the CPU */
+        if (!kh1_vita_gxm_map_ok) kh1_natmap_sc = 0; /* #153: nor natmap's colour scale (the map program) */
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,
                  kh1_vu1_natchain ? "read from the chain, payloads written into the pool" : "read VU memory, as before");

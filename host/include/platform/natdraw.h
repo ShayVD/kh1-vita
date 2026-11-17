@@ -316,6 +316,10 @@ void kh1_nat_fold_lit(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u
  * this frame (nd_23's own clipping and hand-back), and a batch with a flag past KH1_NAT_MAP_SCROLLS is never kept.  Key:
  * the four unpacks' addresses, the vertex count, the program (2 / 3), vf27 and the unpacks' formats */
 #define KH1_NAT_MAP_PROG 3
+/* (#153) a map payload's u_m[4 mi + 22]: a colour scale, applied when u_m[4 mi + 23].x is 1 (0: the vertex's colour as
+ * it is): RGBA = the low byte of floor(byte x scale), nd0_vert_c's FTOI0 of an unsigned colour.  natmap's room keeps
+ * its colours with scale 1 and hands the chain's here (natmap.h kh1_natmap_sc); natvb3's entries leave both rows 0 */
+#define KH1_NAT_MAP_SC 22
 #define KH1_NAT_MAP_MATS 6
 #define KH1_NAT_MAP_SCROLLS 16
 extern int kh1_natvb3;
