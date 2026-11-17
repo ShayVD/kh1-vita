@@ -570,6 +570,10 @@
  *                             drawn from a copy whose texels are mapped by the GS's rule, read direct with the GPU's
  *                             clamp or repeat (vitagl.c kh1_vita_regmap, sampler.h kh1_sampler_remap;
  *                             docs/first-district-gpu.md); tilemb=N: the copies' room in MiB (8)
+ *       tileage=N             2026-11-16: a regtile / regmap copy no draw bound for N frames is given back to vitaGL
+ *                             (default 150; 0 keeps every copy until its room is wanted, as before; docs/cdram-skips.md)
+ *       texclamp=0            2026-11-16: a texture whose TEX0 TW or TH is over 10 is refused and its draws skipped, as
+ *                             before; 1, the default: read as 1024 texels on that axis (docs/cdram-skips.md)
  *       regtile=0             2026-11-12: REGION_REPEAT draws through the shader's taps (as before); 1, the default: a
  *                             tile at the origin (fix 0, mask 2^k - 1) drawn from a repeated tile texture with the
  *                             GPU's repeat and a direct texel read (sampler.c, vitagl.c; the shack's waterfall)
@@ -835,6 +839,10 @@ static u8 vb_pat[16];
 static unsigned long vb_pat_from; /* config.txt's vbpatfrom=: the pattern from this frame on */
 static u32 vb_pat_n, vb_pat_i;
 static volatile u32 gt_hooks, gt_given, gt_dropped, gt_most;
+/* 2026-11-16 (docs/game-time.md "The First District's 0.7 with the count on"): of gt_dropped, the vblanks dropped
+ * within 120 game frames of a disc read, before or after it (a load's stalls, which the clock drops by design), so the
+ * watchdog's line tells a load from slowdown in play */
+static volatile u32 gt_dropped_load;
 extern volatile s32 D_004D90F4; /* display.c: the vblanks the handler counted since the last step's end */
 extern s32 D_002BBE0C;          /* the vblanks a step waits for, less one (1 in a 30 pictures/s room) */
 extern s32 D_00495260;          /* util/thread.c: the worker thread's semaphore */
@@ -1236,9 +1244,28 @@ void kh1_host_vblank(void) {
     static int in_vblank;
     static SceUInt64 woke; /* the end of the last vblank wait */
     static int vcount;     /* the Vita's vblank the frames have used up to */
-    int n = 1, timed = !vb_pat_n && game_time_on(), i;
+    static u32 reads;              /* 2026-11-16: the disc reads at the last hook */
+    static unsigned long read_at;  /* the frame (plus one) of the last hook that saw a new disc read */
+    static struct { unsigned long at; u32 n; } before[16]; /* 2026-11-17: drops outside a load, in case a read follows */
+    static u32 before_i;
+    int n = 1, timed = !vb_pat_n && game_time_on(), i, load;
     if (in_vblank) return;
     in_vblank = 1;
+    /* a load: a disc read in the 120 game frames before or after.  A load's stalls are mostly the steps after its reads
+     * (the data set up, first use), not the steps the reads are in: a Vita3K load into Traverse Town dropped 27 vblanks
+     * with no read in the same step.  And some come before the reads: on the Vita a 21-vblank stall 10 frames before a
+     * group of reads in the First District, 18 before the load into it.  Those are counted when the read comes, so a
+     * watchdog window's "in a load" can hold drops from the window before (at most 120 frames back) */
+    if (kh1_host_cd_reads != reads) {
+        reads = kh1_host_cd_reads;
+        read_at = frames + 1;
+        for (i = 0; i < 16; i++)
+            if (before[i].n && frames - before[i].at <= 120) {
+                gt_dropped_load += before[i].n;
+                before[i].n = 0;
+            }
+    }
+    load = read_at && frames + 1 - read_at <= 120;
     kh1_pad_step_lines = vb_pat_n || (timed && kh1_vita_pad_script);
     if (vb_pat_n && frames < vb_pat_from) /* vbpatfrom=N: in time (a hook is a vblank, waited for) until frame N */
         ;
@@ -1254,6 +1281,12 @@ void kh1_host_vblank(void) {
         if (d >= 1) {
             n = d > game_time_cap ? game_time_cap : d;
             gt_dropped += (u32)(d - n);
+            if (load)
+                gt_dropped_load += (u32)(d - n);
+            else if (d > n) {
+                before[before_i % 16].at = frames;
+                before[before_i++ % 16].n = (u32)(d - n);
+            }
             kh1_scene_lost += (u32)(d - n); /* (scenetime=1 gives them to an event's script while a voice plays) */
             vcount += d;
         } else
@@ -1494,14 +1527,17 @@ static int watchdog(SceSize args, void *argp) {
             ps=kh1_gs_pppstrip_v;pk=kh1_gs_pppkick_v;pg=kh1_dma_gifbulk_v;
             { /* 2026-11-14 (kh1_host_vblank): the game's time against the clock's.  A window is 120 vblanks of the
                * clock: the vblanks given / 120 is the game's speed, the hooks the game's steps and waits */
-                static u32 g0[3];
-                u32 h = gt_hooks - g0[0], g = gt_given - g0[1], d = gt_dropped - g0[2], m = gt_most;
+                static u32 g0[4];
+                u32 h = gt_hooks - g0[0], g = gt_given - g0[1], d = gt_dropped - g0[2], l = gt_dropped_load - g0[3];
+                u32 m = gt_most;
                 gt_most = 0;
-                g0[0] += h; g0[1] += g; g0[2] += d;
+                g0[0] += h; g0[1] += g; g0[2] += d; g0[3] += l;
+                /* 2026-11-16/17: "(N of them in a load)": dropped within 120 game frames of a disc read, before or after
+                 * it; the rest is play's */
                 vlog("kh1-vita: gametime=%d%s: %u vblanks given to the game in %u hooks (%u.%02u a hook, the most %u), %u "
-                     "over the cap of %d dropped\n", game_time,
+                     "over the cap of %d dropped (%u of them in a load)\n", game_time,
                      vb_pat_n ? " (vbpat: a pattern, not the clock)" : game_time == 1 && kh1_vita_pad_script ? " (off: a pad script plays)" : "",
-                     g, h, h ? g / h : 0, h ? g * 100 / h % 100 : 0, m, d, game_time_cap);
+                     g, h, h ? g / h : 0, h ? g * 100 / h % 100 : 0, m, d, game_time_cap, l);
             }
             { /* 2026-11-15 (host/ovr/scenetime.c): an event's script against the clock */
                 static u32 s0[5];
@@ -2008,6 +2044,10 @@ static int watchdog(SceSize args, void *argp) {
                     u32 mv, mr;
                     kh1_vita_gxm_memfree(&mv, &mr);
                     vlog("kh1-vita: vitaGL memory free: %u KiB of the GPU's (CDRAM), %u KiB of main\n", mv, mr);
+                    {
+                        void kh1_vita_gxm_meminfo(void);
+                        kh1_vita_gxm_meminfo();
+                    }
                 }
                 fw_i0 = fi;
                 fw_f0 = ff;
@@ -4212,6 +4252,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "regtile") == 0) { extern int kh1_vita_regtile; kh1_vita_regtile = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
     else if (strcmp(line, "regmap") == 0) { extern int kh1_vita_regmap; kh1_vita_regmap = atoi(v) ? 1 : 0; } /* 2026-11-15, vitagl.c */
     else if (strcmp(line, "tilemb") == 0) { extern u32 kh1_vita_tile_mb; kh1_vita_tile_mb = (u32)atoi(v); } /* 2026-11-15 */
+    else if (strcmp(line, "tileage") == 0) { extern u32 kh1_vita_tileage; kh1_vita_tileage = (u32)atoi(v); } /* 2026-11-16, vitagl.c */
+    else if (strcmp(line, "texclamp") == 0) { extern int kh1_vita_texclamp; kh1_vita_texclamp = atoi(v); } /* 2026-11-16, vitagl.c */
     else if (strcmp(line, "texswz") == 0) { extern int kh1_vita_texswz; kh1_vita_texswz = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c */
     else if (strcmp(line, "loosesame") == 0) { extern int kh1_vita_loosesame; kh1_vita_loosesame = atoi(v) ? 1 : 0; } /* 2026-11-12, vitagl.c loose_texture */
     else if (strcmp(line, "goto") == 0) { /* 2026-11-12: ENTRANCE@FRAME or W,R,E, host/null/room.c's room jump
