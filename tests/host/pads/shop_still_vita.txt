@@ -1,0 +1,33 @@
+# shop_still_vita.txt (2026-11-17, issue #157): Traverse Town's Accessory Shop (world 3, room 10, tw00_01) standing
+# still on the Vita's own card. items_vita.txt's load of save 07 (six DOWNs on the load list, past 01 and the empty
+# 02 / 03), then nothing: Sora stands where the save puts him, facing the counter and the back walls. Take pictures
+# with shot= after ~3,600 (the player is in by ~3,300). One key an arg:
+#   PAD=tests/host/pads/shop_still_vita.txt tools/vita/hw_run.sh OUT 900 frames=4300 renderer=native fps=1 shot=4001,100,2
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 DOWN
+2502 -
+2540 CIRCLE
+2542 -
+2840 CIRCLE
+2842 -
+3140 CIRCLE
+3142 -
+3240 - waitplayer

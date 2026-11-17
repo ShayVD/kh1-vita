@@ -498,6 +498,19 @@ static u32 vb_home_next; /* the next entry's home: right after the last entry's 
 int kh1_natvb_mirror = 1;
 u8 *kh1_natvb_ixm;
 static u32 ixm_bytes;
+/* 2026-11-17 (issue #157): the copy made before the first index is written into the arena.  It was made by the first
+ * kh1_natvb_reset alone, and natmap's room (natmap.c gpu_cell) and natobj's meshes (natobj.c), which write their own
+ * indices at the arena's top, wrote none into it while it did not exist: in the first room after a load (the Accessory
+ * Shop from a save made there) natmap laid out every P0 cell before the reset that made the copy, so the joins widened
+ * those cells' indices from bytes no one wrote and the room's P0 map drew nothing (black).  Every writer asks for it
+ * here first; it is made once (the arena's size does not change) */
+void kh1_natvb_mirror_ready(void) {
+    if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
+        free(kh1_natvb_ixm);
+        kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
+        ixm_bytes = kh1_natvb_ixm ? kh1_natvb_bytes : 0;
+    }
+}
 static void vb_mirror(const KH1NatVb *e) {
     if (!kh1_natvb_ixm || !e->ni || (u32)((const u8 *)e->ix - kh1_natvb_mem) + e->ni * 2 > ixm_bytes) return;
     memcpy(kh1_natvb_ixm + ((const u8 *)e->ix - kh1_natvb_mem), e->ix, e->ni * 2);
@@ -517,11 +530,7 @@ void kh1_natvb_reset(void) {
     u32 i;
     for (i = 0; i < KH1_NATVB_PAGES; i++) kh1_natvb_page_epoch[i]++; /* (0.0.55: every page's memory is free again) */
     kh1_natvb_map_drops++; /* (0.0.63) */
-    if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
-        free(kh1_natvb_ixm);
-        kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
-        ixm_bytes = kh1_natvb_ixm ? kh1_natvb_bytes : 0;
-    }
+    kh1_natvb_mirror_ready();
     vb_home_next = 0;
     for (i = 0; i < VB_BUCKETS; i++) vb_bucket[i] = -1;
     for (i = 0; i < VB_ENTRIES; i++) vbe[i].live = vbe[i].inmap = 0;

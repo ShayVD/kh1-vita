@@ -339,6 +339,7 @@ static struct {
 static u32 sh_gen, sh_ncell, sh_frame_mat[SH_MATS], sh_stamp;
 /* M3b step 1: the room in GPU memory (natmap.h) */
 #include "platform/natdraw.h"
+#pragma weak kh1_natvb_mirror_ready /* (natdraw.c's; the tests link natmap.c without it) */
 u32 kh1_natmap_reserve_mb = 4;
 KH1NatMapGpu kh1_natmap_gpu;
 #define SH_STUBS 32768u
@@ -397,6 +398,7 @@ static int gpu_cell(const KH1NatMapCell *c, const f32 *sc, u32 f, u32 *stub0, u3
         for (j = 0; j < nc; j++) ix[j] = c->idx[bt->t0[0] + j];
         for (j = 0; j < nd; j++) ix[nc + j] = c->idx[bt->t0[1] + j];
         memcpy(kh1_natvb_mem + off + bt->nv * 32, ix, (nc + nd) * 2);
+        if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (issue #157: made before the first room's cells) */
         if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + off + bt->nv * 32, ix, (nc + nd) * 2);
         st[0][0] = bt->tag[0];
         st[0][1] = bt->tag[1];
