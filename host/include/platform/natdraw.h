@@ -413,6 +413,11 @@ u32 kh1_natvb_ring_bytes(void);
  * taken out of the lookup ahead, and freed ahead */
 extern int kh1_natvb_ahead;
 extern u32 kh1_natvb_ahead_out, kh1_natvb_ahead_freed;
+/* (config natvbhot=P, host KH1_HOST_NATVBHOT, default 50): no margin is taken while the ring's findable entries in flight
+ * are more than P % of its bytes (the ring full of runs drawn every frame: a margin would thrash); held counts the
+ * allocations that waited on the head alone for it; 100 no guard */
+extern int kh1_natvb_ahead_hot;
+extern u32 kh1_natvb_ahead_held;
 /* 2026-11-17 (issue #154; config natvbdiag=1, host KH1_HOST_NATVBDIAG=1; opt-in): failed allocations' sums: failures, the
  * bytes asked, the GPU ring's largest free run (and its largest); one failure in 8 walked: the bytes in flight (seq past
  * kh1_natvb_done) and their entries, those of them already out of the lookup, the in-flight run from the head */
