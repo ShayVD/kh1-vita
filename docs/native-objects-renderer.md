@@ -490,6 +490,32 @@ each equal to its packets' triangles and, in the lit form, to the plain mesh (po
 with LIN, normal 0), 6,881 checks. Traverse Town's and the enemies' 18 models (`xa_tw_*`, `xa_ex_*`, `xa_po_*`): 143
 parts planned, 114 meshes, 12,199 checks, 0 failed.
 
+### The Second District fight on the Vita (0.1.1550, 2026-11-17, one run each)
+
+`tt2_vita.txt` with `goto=3,1,0` and `frames=10000`, the same VPK, only `natobj` changed (the card's own config
+otherwise). The fight's windows (frames 4,000-9,650, before the shots' stalls), per 2 s window:
+
+| natobj | windows | drawn parts native | pictures/s | game thread | GS worker | GPU thread | its submit |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | 47 | **61%** (34,921 of 57,293) | 30.0 | 1,049 | 1,116 | 1,555 | 589 |
+| 0 | 47 | - | 30.0 | 1,036 | 1,092 | 1,494 | 565 |
+
+- **Coverage:** mostly 60-69% of the drawn parts a window go native in the fight (0.0.169: mostly under 15%). The
+  fallbacks a window: "another F / program" ~540 (about 18 parts every frame, never alternating), "over 31 bones" ~120,
+  "not a part" ~60 (natone's chains at no part's address). The reserve held 266 of 2,048 KiB, no reset, no build
+  failure.
+- **Cost:** both runs are at the 30 pictures/s cap. With `natobj=2` the threads are slightly heavier (game +13 ms,
+  GS worker +24, GPU thread +61 a window). The lit vertex shader does more per vertex, and each bone uploads two
+  matrices. Making the native draws cheaper on the GPU thread is the plan's step 2 (one draw per model and material).
+- **Pictures:** the `natobj=0` run's shots (frames 9,701-9,901) show the street with the camera turned away from the
+  characters, and the `natobj=2` run's were gone from the shared folder before they were fetched. So the picture check is
+  left to Vita3K and the next Vita run, with shots in the middle of the fight.
+
+**0.1.1551:** the parts that always fell back for "another F / program" had a mesh built for the program the shadow
+noted first, and the part runs the other z rule since (natone notes the new program only when the part falls back, but
+the old mesh stayed). natobj.c now builds such a mesh again, at most 4 times a part (`NO_REBUILDS`), so an alternating
+part can't fill the reserve.
+
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
 Where it stands: O4 (`natobj=2`) runs with no stop since 0.0.161 (`kh1_dma_send_skipped`). 52% of the drawn parts go

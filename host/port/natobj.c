@@ -315,6 +315,7 @@ typedef struct {
     u8 why, nb, lin;   /* (lin: KH1_NAT_LIN in its vertices, P11 / P15's; 0 P18's) */
     u16 npk;
     s16 last[3];
+    u8 rebuilt; /* (2026-11-17: rebuilds for another F / program, at most NO_REBUILDS) */
     u32 voff, ioff, ni, rgba, f, lastw;
     u32 tag[2]; /* (the part's GIF tag: kh1_natobj_mesh's) */
     s16 bone[32];
@@ -324,7 +325,11 @@ static u32 no_res_base, no_res_size, no_res_used, no_res_seq, no_res_full;
 static s16 no_pl_bone[8192];
 static u16 no_pl_nmat[4096];
 static u32 no_pay[2 + 2 + KH1_NAT_MATS * 4][4];
-static void no_mesh_drop(const NoEnt *e) { no_mesh[e - no_tab].state = 0; }
+static void no_mesh_drop(const NoEnt *e) {
+    no_mesh[e - no_tab].state = 0;
+    no_mesh[e - no_tab].rebuilt = 0;
+}
+#define NO_REBUILDS 4
 static int no_res_ready(void) {
     u32 r;
     if (no_res_size) return 1;
@@ -502,6 +507,13 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         no_res_used = 0;
         no_res_full = 0;
         s->resets++;
+    }
+    /* 2026-11-17 (0.1.1550's fight: ~18 parts a frame always on their chain for "another F / program"): a mesh built
+     * for the program the shadow noted first, the part since run by the other z rule (P18 / P11) or with another F,
+     * is built again, a few times a part (an alternating part would otherwise fill the reserve) */
+    if (m->state == 1 && (m->f != f || m->lin != lin) && m->rebuilt < NO_REBUILDS) {
+        m->state = 0;
+        m->rebuilt++;
     }
     if (m->state == 0 && !no_mesh_build(e, m, rgba, f, lin)) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
     if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
