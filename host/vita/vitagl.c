@@ -2842,6 +2842,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                                    kh1_vita_fastfs > 0 ? (u32)kh1_vita_fastfs : 0u) != 0;
                     }
                 }
+                if (c->alias) /* 2026-11-16 (cmdbuf.h shcopy): a copy of the slot, not the slot a lookup by kind finds */
+                    cur->rt = KH1_RT_COUNT;
                 cur->sc = c->rt == KH1_RT_MAIN || c->rt == KH1_RT_DISPLAY ||
                                   c->rt == KH1_RT_ZCOLOR
                               ? kh1_render_scale

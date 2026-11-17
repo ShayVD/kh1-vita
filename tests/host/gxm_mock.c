@@ -42,6 +42,7 @@
 #include "platform/gxmrec.h"
 #include "platform/shadergen.h"
 #include "platform/target.h"
+#include "platform/natdraw.h" /* (KH1_NAT_MATS: u_m's size) */
 
 int kh1_vita_gxm_init(void);
 void kh1_vita_gxm_frame(const KH1CmdRec *r);
@@ -290,7 +291,7 @@ static struct {
     SceGxmStencilFunc sfunc;
     SceGxmStencilOp sfail, zfail, zpass;
     u32 smask, swmask, sref;
-    f32 vub[64 + 512], fub[64]; /* the vertex buffer has room for a native shader's u_m (natdraw.h) */
+    f32 vub[64 + KH1_NAT_MATS * 16], fub[64]; /* the vertex buffer has room for a native shader's u_m (natdraw.h) */
     SceGxmCullMode cull;
     u32 draws, tris, pixels, lost;
     u32 n_in, n_disc, n_zfail; /* KH1_HOST_GXM_CALLS: a draw's covered, discarded and depth-failed pixels */
@@ -638,7 +639,7 @@ static void vertex(u32 idx, Vary *o) {
     for (i = 0; i < g.vp->p->nparam; i++) /* a native shader's matrices (natdraw.h) */
         if (g.vp->p->param[i].kind == P_UNIFORM && !strcmp(g.vp->p->param[i].name, "u_m")) {
             r.um = g.vub + g.vp->p->param[i].index * 4;
-            r.um_rows = 128;
+            r.um_rows = KH1_NAT_MATS * 4;
         }
     kh1_shader_run(g.vp->p->text, &r);
     if (r.bad) g.lost++;
@@ -1119,17 +1120,18 @@ static void hook(const KH1CmdRec *r) {
 #undef gr
     }
     if (n == (u32)every - 1 && hash_only) { /* session 142: the GPU's pictures alone (the model may run ahead) */
-        static const u32 rts[2] = { KH1_RT_DISPLAY, KH1_RT_MAIN };
+        static const u32 rts[3] = { KH1_RT_DISPLAY, KH1_RT_MAIN, KH1_RT_SLOT }; /* (2026-11-16: the slot too, for shcopy) */
+        static const char *nm[3] = { "display", "3d", "slot" };
         u32 k, w, h, stride, y, x, hh;
-        for (k = 0; k < 2; k++) {
+        for (k = 0; k < 3; k++) {
             const u32 *gpu = (const u32 *)kh1_vita_gxm_target(rts[k], &w, &h, &stride);
             hh = 2166136261u;
             for (y = 0; gpu && y < h; y++)
                 for (x = 0; x < w; x++) hh = (hh ^ gpu[y * stride + x]) * 16777619u;
             printf("kh1-gxm-mock: frame %u: %s target %08x (%u x %u), %u draws, %u triangles, %u pixels drawn\n", frame,
-                   k ? "3d" : "display", gpu ? hh : 0, gpu ? w : 0, gpu ? h : 0, g.draws, g.tris, g.pixels);
+                   nm[k], gpu ? hh : 0, gpu ? w : 0, gpu ? h : 0, g.draws, g.tris, g.pixels);
             /* 2026-11-07: with KH1_HOST_GXM_PPM too, the GPU's picture itself (to count the pixels two runs differ by) */
-            if (ppm && gpu) write_ppm(k ? "gpu3d" : "gpudisplay", gpu, w, h, stride);
+            if (ppm && gpu && k < 2) write_ppm(k ? "gpu3d" : "gpudisplay", gpu, w, h, stride);
         }
     } else if (n == (u32)every - 1) {
         checks++;

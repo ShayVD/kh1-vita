@@ -305,7 +305,8 @@ VPK 0.8.180 with steps 1 and 6):
   the sprites of that shadow bound to it, and then every shadow pair goes ahead of the 3D scene as the first already
   does (`hoist`). It is the recorder's and gxmrec's ground (cmdbuf.c `hoist_ok`'s rule that the 3D pass samples no
   target the group draws; the uploads between the pairs go with their group as now). `gputime=1 hoist=0` on the
-  Vita prices one split before it is built.
+  Vita prices one split before it is built. **Built (2026-11-16): `shcopy=1`, [shadow-copies.md](shadow-copies.md);
+  the Vita runs are owed.**
 - **The shadows' sprites**: a scissor from the projected clamp window (77,000-259,000 pixels a picture, 98 %
   discarded).
 - **The sky drawn opaque** where its alpha is 0x80 throughout (it is, in both pictures): the clear under it is then

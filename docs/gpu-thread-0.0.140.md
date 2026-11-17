@@ -344,3 +344,41 @@ above: a cut batch's words started after its DIRECT, so it was walked as its MSC
 walks both runs now and is on by default again (main's). Main's upstamp (PR 101) is the same cut as this branch's
 `pendid` (a held target block known by a frame-copy id with no read), with host tests and Vita checks: it is kept and
 `pendid` dropped in the merge. drawrep is off by default (main's 0.7.110 runs); its palette fix stays.
+
+## The submit by step in Destiny Islands' heavy view (0.0.162, `subtime=1`, 2026-11-16)
+
+41 windows with 4-5 shadows a picture, the owner's route (the beach seen whole, fights, a walk); `subtime=1` reads the
+clock at each step's end, so the totals run a little high. First run with main.c reading the per-pass steps at
+vitagl.c's row length: it had read `[9][40]` against `[9][ST_N]` (31), so every pass after the first printed the wrong
+steps (road-to-30.md "Housekeeping").
+
+| step | ms a window | count a window | each |
+| --- | --- | --- | --- |
+| **begin: target uploads** | **155** | 664 scenes | 234 us |
+| draw: native GL draw | 92 | 10,029 | 9.2 us |
+| the call list (gxmrec) | 72 | 44 frames | 1.6 ms |
+| draw: matrices | 71 | 12,171 | 5.9 us |
+| end: flush (`glFlush` a scene) | 71 | 664 | 107 us |
+| texture: bind and palette | 59 | 8,304 | 7.1 us |
+| draw: a scene's first GL draw (vitaGL's scene start) | 43 | 664 | 65 us |
+| draw: checks | 41 | 12,171 | 3.3 us |
+| vertex copy | 32 | 44 | 720 us |
+
+By pass, the begins' target uploads are the shadows': slot capture 87 ms a window (201 scenes) and off-screen 65 ms (201
+scenes), against 10 for the 3D target's 219 and 1 for the display's 44.
+
+What the uploads are, from the same windows' lines (one window):
+
+- The characters' textures and CLUTs streamed through the slot's and the off-screen buffer's pages. These blocks are
+  written into the GPU targets at each shadow scene's begin.
+- **7,805 blocks written** (CPU), against **38,687 left out by their id**. Every one left out had its id taken by
+  **content hash**: `ids taken at frame copies: hash 39,640, source key 0, store number 0`.
+- 20,928 more were left out under a covering draw (`pendunder`). The 111 flushes took 138 ms in all.
+
+So most of the step is the test that finds a block unchanged: a 256-byte read and hash per block, ~39 K a window, not
+the writes. The source-key and store-number ids (`pendid`, `upstamp`), which need no read, never applied here. Why is
+not known. It is road step 2's ground (target uploads by stamp / identity).
+
+**The next GPU-thread lever, by measure: make those blocks' ids come without a read.** Its ceiling is the step's 155 ms a
+window (~4 ms a picture at 19 pictures/s), the largest single item on the thread. After it come the matrices' and the
+draws' per-draw costs (#114's ground) and the scenes' own 107 + 65 us.

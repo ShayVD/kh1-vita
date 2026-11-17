@@ -4,6 +4,8 @@
 #include "platform/natobj.h"
 
 #define NO_END 0x8000u
+int snprintf(char *, __SIZE_TYPE__, const char *, ...); /* (the flips' line) */
+void *memset(void *, int, __SIZE_TYPE__);
 
 static u32 no_rd(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
 
@@ -212,6 +214,7 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
     u32 i, j, r, at = 0;
     s16 loc[1024];
     m->nv = m->ni = m->nb = 0;
+    m->tag[0] = m->tag[1] = 0;
     for (i = 0; i < 1024; i++) loc[i] = -1;
     for (i = 0; i < pl->n; i++) { /* the part's bones in order of first appearance */
         u32 b = (u32)pl->bone[i] & 1023;
@@ -231,6 +234,13 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
         for (r = 0; r < nrec; r++) {
             u32 n = d[2], par = d[3], bad = 0, v0 = m->nv;
             const u32 *w = d + 4;
+            /* (the stub draws in its tag's PRIM: a first record without PRE would leave the PRIM of the draw before,
+             * the colour flicker again, so such a part stays on its chain; none on Destiny Islands' models) */
+            if (!i && !r) {
+                m->tag[0] = d[0], m->tag[1] = d[1];
+                if (!(d[1] >> 14 & 1)) return KH1_NATOBJ_MESH_PRIM;
+            } else if (d[1] >> 14 & 1 && (d[1] >> 15 & 0x7FF) != (m->tag[1] >> 15 & 0x7FF))
+                return KH1_NATOBJ_MESH_PRIM;
             if (m->nv + n > m->vcap || m->nv + n > 0xFFFF || m->ni + 3 * n > m->icap) return KH1_NATOBJ_MESH_ROOM;
             for (j = 0; j < n; j++) {
                 KH1GpuVert t;
@@ -277,6 +287,7 @@ typedef struct {
     u16 npk;
     s16 last[3];
     u32 voff, ioff, ni, rgba, f, lastw;
+    u32 tag[2]; /* (the part's GIF tag: kh1_natobj_mesh's) */
     s16 bone[32];
 } NoMesh;
 static NoMesh no_mesh[NO_TAB];
@@ -317,12 +328,15 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f) {
     me.icap = pt.nv * 3;
     r = kh1_natobj_mesh(&pt, &pl, rgba, f, &me);
     if (r == KH1_NATOBJ_MESH_BONES) { m->why = 2; return 0; }
+    if (r == KH1_NATOBJ_MESH_PRIM) { m->why = 1; return 0; } /* (its plan: records in more than one PRIM) */
     if (r != KH1_NATOBJ_MESH_OK) { m->why = 7; return 0; }
     if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + no_res_base + no_res_used + vb, me.ix, me.ni * 2);
     m->voff = no_res_base + no_res_used;
     m->ioff = no_res_base + no_res_used + vb;
     no_res_used += vb + ib;
     m->ni = me.ni;
+    m->tag[0] = me.tag[0];
+    m->tag[1] = me.tag[1];
     m->nb = (u8)me.nb;
     for (k = 0; k < me.nb; k++) m->bone[k] = me.bone[k];
     for (k = 0; k < 3; k++) m->last[k] = pl.last[k];
@@ -336,19 +350,94 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f) {
     kh1_natobj_drawn.mesh_us += no_clock() - t0;
     return 1;
 }
+/* 2026-11-16 (docs/native-objects-renderer.md "The plan", step 1): which parts alternate between the native draw and
+ * the chain from one sighting to the next, and why.  Per table entry: its last outcome (0 none, 1 native, 2 + the
+ * fallback's index), the flips since the window's start, its native and fallback counts, the header colour / F changes
+ * seen.  kh1_natobj_flip_line prints the window's and starts the next */
+static u8 fl_last[NO_TAB];
+static u16 fl_flips[NO_TAB], fl_nat[NO_TAB], fl_fb[NO_TAB], fl_col[NO_TAB], fl_fbw[NO_TAB][8];
+static u32 fl_rgba[NO_TAB], fl_f[NO_TAB];
+static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, int *why, u32 *rgba_o, u32 *f_o);
 int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
+    NoEnt *e = 0;
+    int why = -1, r;
+    u32 rgba = 0, f = 0, i, out;
+    r = no_draw(chain, bones, f1, f2, base, &e, &why, &rgba, &f);
+    if (e) {
+        i = (u32)(e - no_tab);
+        out = r ? 1u : 2u + (u32)(why >= 0 && why < 8 ? why : 7);
+        if (fl_last[i] && fl_last[i] != out && (fl_last[i] == 1 || out == 1) && fl_flips[i] < 0xFFFF) fl_flips[i]++;
+        fl_last[i] = (u8)out;
+        if (r) { if (fl_nat[i] < 0xFFFF) fl_nat[i]++; }
+        else {
+            if (fl_fb[i] < 0xFFFF) fl_fb[i]++;
+            if (fl_fbw[i][out - 2] < 0xFFFF) fl_fbw[i][out - 2]++;
+        }
+        if (rgba || f) {
+            if ((fl_rgba[i] || fl_f[i]) && (fl_rgba[i] != rgba || fl_f[i] != f) && fl_col[i] < 0xFFFF) fl_col[i]++;
+            fl_rgba[i] = rgba;
+            fl_f[i] = f;
+        }
+    }
+    return r;
+}
+int kh1_natobj_flip_line(char *b, int n) {
+    u32 i, k, parts = 0, flips = 0, top[6] = { ~0u, ~0u, ~0u, ~0u, ~0u, ~0u };
+    int len;
+    for (i = 0; i < NO_TAB; i++) {
+        if (!fl_flips[i]) continue;
+        parts++;
+        flips += fl_flips[i];
+        for (k = 0; k < 6; k++)
+            if (top[k] == ~0u || fl_flips[i] > fl_flips[top[k]]) {
+                u32 j;
+                for (j = 5; j > k; j--) top[j] = top[j - 1];
+                top[k] = i;
+                break;
+            }
+    }
+    /* (FL_ADD: snprintf answers the length it wanted, not what it wrote: len is held below n, so b + len stays in the
+     * buffer and n - len stays positive however long a part's text runs) */
+#define FL_ADD(...)                                                                                                    \
+    do {                                                                                                               \
+        if (len < n - 1) len += snprintf(b + len, (__SIZE_TYPE__)(n - len), __VA_ARGS__);                              \
+        if (len > n - 1) len = n - 1;                                                                                  \
+    } while (0)
+    if (n <= 0) return 0;
+    len = 0;
+    FL_ADD("kh1-vita: [O4] flips: %u parts went from native to the chain or back %u times; most:", parts, flips);
+    for (k = 0; k < 6 && top[k] != ~0u && len < n - 160; k++) {
+        u32 t = top[k], j;
+        FL_ADD(" %08x prog %u: %u flips, native %u, chain %u (", no_tab[t].chain, no_tab[t].prog, fl_flips[t], fl_nat[t],
+               fl_fb[t]);
+        for (j = 0; j < 8; j++)
+            if (fl_fbw[t][j]) FL_ADD("%u:%u ", j, fl_fbw[t][j]);
+        FL_ADD("), colour/F changed %u, last %08x/%08x;", fl_col[t], fl_rgba[t], fl_f[t]);
+    }
+#undef FL_ADD
+    memset(fl_flips, 0, sizeof fl_flips);
+    memset(fl_nat, 0, sizeof fl_nat);
+    memset(fl_fb, 0, sizeof fl_fb);
+    memset(fl_col, 0, sizeof fl_col);
+    memset(fl_fbw, 0, sizeof fl_fbw);
+    return len;
+}
+static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, int *why, u32 *rgba_o, u32 *f_o) {
     KH1NatObjDraw *s = &kh1_natobj_drawn;
     NoEnt *e;
     NoMesh *m;
     u32 rgba, f, fl, k, stride, nq;
     const u32 *slotm[3];
     if (kh1_natobj < 2 || !chain || !bones) return 0;
-    if (&kh1_walkq_on && kh1_walkq_on) { s->no[6]++; return 0; }
+    if (&kh1_walkq_on && kh1_walkq_on) { s->no[6]++; *why = (int)(6); return 0; }
     e = no_find(chain, 0);
-    if (!e || e->chain != chain || !e->ok || e->prog != 18 || (e->g & 3) || (f2 & 2)) { s->no[0]++; return 0; }
-    if (!no_res_ready()) { s->no[3]++; return 0; }
+    if (e && e->chain == chain) *eo = e;
+    if (!e || e->chain != chain || !e->ok || e->prog != 18 || (e->g & 3) || (f2 & 2)) { s->no[0]++; *why = (int)(0); return 0; }
+    if (!no_res_ready()) { s->no[3]++; *why = (int)(3); return 0; }
     m = &no_mesh[e - no_tab];
     kh1_vu1_obj_key(&rgba, &f, &fl);
+    *rgba_o = rgba;
+    *f_o = f;
     if (m->state == 0 && no_res_full && (s32)(kh1_natvb_done - no_res_seq) >= 0) {
         u32 i; /* (full, and the GPU past every stub drawn from it: laid out again) */
         for (i = 0; i < NO_TAB; i++) no_mesh[i].state = 0;
@@ -361,9 +450,9 @@ int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
         no_res_full = 0;
         s->resets++;
     }
-    if (m->state == 0 && !no_mesh_build(e, m, rgba, f)) { s->no[m->why < 8 ? m->why : 7]++; return 0; }
-    if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; return 0; }
-    if (m->rgba != rgba || m->f != f) { s->no[4]++; return 0; }
+    if (m->state == 0 && !no_mesh_build(e, m, rgba, f)) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
+    if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
+    if (m->rgba != rgba || m->f != f) { s->no[4]++; *why = (int)(4); return 0; }
     stride = f1 & 1 ? 128 : 64;
     /* the payload: P18's header, one stub (the mesh in natvb's arena: the r_native_op branch of cached stubs), the bones */
     no_pay[0][0] = KH1_NAT_MAGIC | 18;
@@ -374,7 +463,11 @@ int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
     no_pay[1][1] = f;
     no_pay[1][2] = fl & 1;
     no_pay[1][3] = fl >> 1 & 1;
-    no_pay[2][0] = no_pay[2][1] = 0;
+    /* 2026-11-17 (the colour flicker, docs/native-objects-renderer.md): the stub's first qword is the part's first
+     * record's GIF tag, as natvb's stubs have theirs.  Zeros (no PRE) drew the part in whatever PRIM the GS had from the
+     * draw before (another context, no texture, another blend): the wrong colours, objtex's waits ended by a later draw */
+    no_pay[2][0] = m->tag[0];
+    no_pay[2][1] = m->tag[1];
     no_pay[2][2] = 0;
     no_pay[2][3] = KH1_NAT_VB;
     no_pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
@@ -385,7 +478,13 @@ int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
     nq = 4 + m->nb * 4;
     for (k = 0; k < 3; k++)
         slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
-    if (!kh1_vu1_obj_draw(no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; return 0; }
+    { /* 2026-11-16: what the chain's PlatDmaSend did besides the draw (host/null/plat_null.c kh1_dma_send_skipped):
+       * the GS state flushed before, the VIF1 channel's handlers after; weak, so the unit tests link without it */
+        extern void kh1_dma_send_skipped(int ch, int phase) __attribute__((weak));
+        if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
+        if (!kh1_vu1_obj_draw(no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
+        if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
+    }
     no_res_seq = kh1_natvb_seq;
     s->drawn++;
     s->packets += m->npk;

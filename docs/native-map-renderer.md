@@ -989,3 +989,71 @@ natmapc4=1` (C4 broken on the Vita and fixed on main since: above). The map's te
 model's CLUT buffer replayed for later readers, main's GS worker code) and the original C3 (cell indices from the
 game's cull instead of REF words) are not part of it. Open: P2 never met on the routes tested (its set-up as C is
 written, not checked on the Vita); sphere-map cells still walked.
+
+### Step 3 checked again on the Vita (0.0.162, `drawstat=1`, Destiny Islands' heavy view, 2026-11-16)
+
+25 windows with 4-5 shadows a picture. In one, 17,244 draws over 40 frames (431 a frame, 16,124 of them native):
+
+- **The map is already at one op per texture state.** `natjc`: 7,303 map ops, all 7,303 from kept lists (48,780 runs
+  with no join), 0 no room. `natmap`: 40 P0 chains, 6,560 cells native, 1,720 payloads (one per texture state).
+- **Why neighbouring draws stay apart**, the first difference: texture 7,000, matrices 6,402, kind 2,720, pipeline
+  380, palette 120, a kept list 82. **Sorting by material between barriers** would give 16,844 draws (421 a frame)
+  against 17,244: -2.3%. No draw-count gain left on the map side, and none from reordering.
+- **The matrices' 6,402 are the native objects' draws that differ only in their matrices**: `together at most 64 /
+  96 / 128 / more: 6,402 / 0 / 0 / 0`. Each such pair would fit in one draw if a native draw read 64 matrices instead
+  of 32 (natdraw.h `KH1_NAT_MATS`, u_m's 128 rows). That is the one large draw-count lever left on the graphics
+  thread, about a third of the frame's draws. It is renderer B's draws, through cmdbuf.c's joins.
+
+### 64 matrices a native draw (`KH1_NAT_MATS` 32 -> 64, 2026-11-16, VPK 0.0.163)
+
+Built on the result above. A native draw now reads up to 64 matrices: natdraw.h's `KH1_NAT_MATS`, the native vertex
+shaders' `u_m[256]` (shadergen.c), the stand-in's uniform buffer. Every other use sizes itself from the constant:
+cmdbuf.c's joins, natvb's homes (which wrap at it), vitagl.c's per-program locations and matrix copies, pipes.c's
+buffers, drawstat.
+
+- **64 is the ceiling.** A vertex's matrix index is a byte whose bit 7 (z left to the GPU's clip) and bit 6
+  (`KH1_NAT_MI_TOP`) are flags, so it can name 0-63. `home + nmat <= KH1_NAT_MATS` already keeps every index there.
+- **vitaGL fork: the uniform ring 2 -> 4 MiB** (`UNIFORM_CIRCULAR_POOL_SIZE`, source/utils/gxm_utils.c, now `#ifndef`
+  guarded). The ring is not fenced, and every draw that uploads reserves its program's whole default buffer: 4 KiB for
+  a native program now, 2.2 KiB before. At the heavy view's ~10,300 uploads a window that is ~1.2 MiB a picture in
+  flight before the joins, past 2 MiB with two pictures in flight. 4 MiB keeps it inside. The change is in the
+  submodule's working tree, to commit on a fork branch (AGENTS.md); `make deps` rebuilds the library.
+- **P12's cached lit runs**: a run of one 256-qword unpack can no longer pass the limit (at most 1 + 2 x 31 matrices),
+  so the natvb12 "too big" path is unreachable. All such runs cache now, where ~16% did not fit 32 (0.0.42's log).
+- **Tests:** cmdbuf_test's natjoin case and vu1p12vb_test's too-big requirement were written for 32; both now read the
+  constant. The whole port selftest passes.
+- **The host stand-in's pictures** (Destiny Islands from the title by `di_jump`, PT-BR build, a picture every 100 frames
+  from 5,200 to 6,800): the display's, the 3D target's and the slot's 48 hashes are **identical** to the 32-matrix
+  build's. The joins change how many draws carry the same triangles, not a pixel.
+- **0.0.163 on the Vita (one run, no fight):** clean (no skipped draw, no uniform-ring outage, nothing seen wrong), but
+  the joins fell. In the five-shadow stretch, per window against 0.0.162: cached runs joined 8,180 -> 2,135, refused
+  for room 380 -> 2,900, draws 15,738 -> 18,784, 19.4 -> 19.3 pictures/s. The room was the recorder's own uniform ring
+  (ring.h `KH1_RING_UNIFORM_BYTES`, 512 KiB a frame): a joined draw's matrices, the homes' gaps zero-filled, now take
+  up to 4 KiB in it. **0.0.164: 2 MiB a frame** (main memory, three frames; nothing more is copied: a draw copies its
+  own rows). ring_test asks for at least the 8,192 slots now; the suite passes. Its Vita run is owed.
+- **0.0.164 on the Vita (one run, with a fight):** the joins work again. In the five-shadow stretch (10 windows)
+  cached runs joined 15,988 a window against 7,853 at 32 (0.0.162), with 20.7 against 19.4 pictures/s. But the GPU
+  thread read the same (1,754 against 1,747 ms) and the draws did not fall (16,226 against 15,738). In the four-shadow
+  stretch it read 22.4 against 24.4. The routes differ, so none of it is a measure. ~3,600 joins a window are still
+  refused for room, by a check not yet named.
+- **The A/B switch** (0.0.165): `natmats=N` (config; host `KH1_HOST_NATMATS`; 4 to `KH1_NAT_MATS`, default 64) bounds
+  the matrices a native draw may gather: the joins in cmdbuf.c, natvb's homes' wrap and P12's lit entries in natdraw.c.
+  The shaders keep `u_m[256]`. `natmats=32` behaves as the builds before 0.0.163 did. The `natvbjoin` watchdog line
+  names the value. The pair `natmats=64` / `natmats=32` on one build and one route is what decides the default.
+- **The pair on the Vita (0.0.165, one run each, the same route with a fight; ms of a 2 s window):**
+
+  | shadows | windows (64 / 32) | pictures/s | GPU thread | its recording | draws a window | draw ms | runs joined |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 1 | 4 / 3 | 27.4 / 24.9 | 1,104 / 1,408 | 322 / 466 | 5,944 / 8,358 | 127 / 163 | 584 / 435 |
+  | 2 | 12 / 8 | 26.5 / 27.9 | 1,354 / 1,220 | 486 / 465 | 10,038 / 10,017 | 210 / 209 | 7,206 / 4,656 |
+  | 3 | 9 / 6 | 27.5 / 25.3 | 1,487 / 1,579 | 630 / 690 | 13,178 / 15,231 | 276 / 302 | 4,398 / 11,239 |
+  | 4 | 15 / 14 | 23.7 / 24.2 | 1,605 / 1,611 | 711 / 687 | 13,263 / 14,052 | 290 / 292 | 17,029 / 8,153 |
+  | 5 | 16 / 14 | 21.3 / 21.2 | 1,661 / 1,700 | 742 / 738 | 13,940 / 15,018 | 303 / 315 | 18,783 / 8,586 |
+
+  - Fewer draws in every busy stretch: -7% with five shadows, -6% with four, -13% with three.
+  - The GPU thread is lighter in the heaviest one, by 39 ms a window.
+  - Pictures/s within a run's spread in the busy stretches. The one-shadow stretch, with 3-4 windows, is too small to
+    read.
+  - No uniform-ring outage in either run. Texture skips 16 against 4, the #112 pattern; the routes' load differs.
+  - **Decision: `natmats=64` stays the default.** It takes draws and some graphics-thread time off with the same picture;
+    it is not a picture-rate gain by itself in this stretch.

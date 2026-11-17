@@ -1881,6 +1881,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             u32 j, dstore = 0;
             kh1_gxm_in_keep = c->keep;
             cur = c->tgt < KH1_CMD_TARGETS ? target(c->tgt, c->rt, c->w, c->h) : 0;
+            if (cur && c->alias) cur->rt = KH1_RT_COUNT; /* 2026-11-16 (cmdbuf.h shcopy): a copy of the slot, not found by its kind */
             if (cur && c->keep) { /* 2026-11-14 (gxmrec.h bgkeep): the kept background's own target, not found by its kind */
                 cur->rt = KH1_RT_COUNT;
                 rec.keep.made = 1;

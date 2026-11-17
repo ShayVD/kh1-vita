@@ -161,6 +161,7 @@ typedef struct {
     u8 ztest, zwrite;  /* a command tests / writes Z */
     u8 feedback;       /* a command samples this pass's own target */
     u8 zseen, dwhy;    /* a draw used Z already; a later pass needs the depth written here */
+    u8 copy;           /* 2026-11-16 (shcopy, below): 1 + the target this pass copies whole (its one draw); 0 a game pass */
 } KH1CmdPass;
 
 typedef struct {
@@ -177,6 +178,7 @@ typedef struct {
     u32 splits;                            /* scenes split by a transfer touching their own target */
     u32 xfer_joins;                        /* uploads into another target that no longer end the scene (below) */
     u32 hoists;                            /* 2026-10-31: passes moved ahead of a scene they interrupted (cmdbuf.c hoist) */
+    u32 shcopies;                          /* 2026-11-16: slot captures copied to a target of their own (cmdbuf.c shcopy) */
     u32 max_passes, max_cmds;
 } KH1CmdCount;
 
@@ -262,6 +264,20 @@ void kh1_cmd_copy_cmds(KH1CmdRec *dst, const KH1CmdRec *src);
 /* 2026-10-31: 1 (the default): passes that split a scene on one target are drawn ahead of it when they do not touch
  * it, and its two parts joined (cmdbuf.c hoist); config.txt hoist=0 / KH1_HOST_HOIST=0 keeps the game's order */
 extern int kh1_cmd_hoist;
+/* 2026-11-16 (docs/first-district-gpu.md "Left", the 3D scene's splits; config.txt shcopy=, host KH1_HOST_SHCOPY): the
+ * shadows share the slot capture (FBP 0x1B0): each one's off-screen pass, its capture into the slot, then its sprites on
+ * the 3D target sampling the slot, so only the first shadow's passes can go ahead of the 3D scene (hoist: the 3D pass
+ * samples what the next group draws).  With shcopy 1 (off by default since the Vita's 0.0.158 pair: docs/shadow-copies.md) every capture but the frame's last is followed by a
+ * copy of the slot, whole, into a target of its own (the recorder's index for (slot, k): a pass with one draw, the
+ * KH1_TFX_COPY shader at one texel a pixel, every channel as stored), and that shadow's sprites sample the copy; the
+ * slot itself is drawn as before, so what it holds at any point is unchanged.  Then hoist moves every shadow's passes
+ * ahead and the 3D target is one scene.  A capture is copied only when nothing between it and its last sprite writes
+ * the slot (an upload or copy into it) and the tables have room; 0 keeps the game's passes as they are */
+extern int kh1_cmd_shcopy;
+extern u32 kh1_cmd_shcopy_why; /* the last frame's: 0 copied (or nothing to do), else which check stopped it (cmdbuf.c) */
+#define KH1_SHCOPY_WHYS 24
+extern u32 kh1_cmd_shcopy_whyn[KH1_SHCOPY_WHYS]; /* frames stopped by each check (2: fewer than two captures, the usual) */
+extern u32 kh1_cmd_shcopy_n, kh1_cmd_shcopy_frames; /* captures copied, frames with a copy */
 /* 0.0.23: 1 a CLUT load from another target than the open pass's (the Dive's CLUTs at the display's pages, read back
  * ~14 times a picture) neither splits the pass (cmdbuf.c clut_cmd) nor ends its scene (gxmrec.c): the readback reads
  * a target none of the pass's draws write, and the next textured draw binds its palette again.  0 (the default, the

@@ -191,9 +191,12 @@ static u32 compare(const u32 (*ref)[4]) {
     return 0;
 }
 
-int main(void) {
+int atoi(const char *);
+/* vu1p12vb_test [N]: N the natmats limit (natdraw.h kh1_nat_mats; port_selftest.sh runs the default and 32) */
+int main(int argc, char **argv) {
     static u32 m0[DATA_QW][4], vfs[32][4], vis[16], ref[ND_QW + 64][4], st1[32][4], si1[16], cols[2][5][4];
     u32 bad = 0, runs = 0, cacheable = 0, hit = 0, it, mode, lim, tpc1, mut = 0, negs = 0, many = 0;
+    if (argc > 1) kh1_nat_mats = (u32)atoi(argv[1]);
     kh1_vu1_draw = draw;
     kh1_vu1_natchain = 1;
     kh1_natvb_bytes = 4u << 20;
@@ -221,8 +224,8 @@ int main(void) {
         tpc1 = tpc;
         runs++;
         negs += neg;
-        if (!neg && 1 + ref[0][2] * 2 <= KH1_NAT_MATS) cacheable++;
-        if (ref[0][2] > 10 && 1 + ref[0][2] * 2 <= KH1_NAT_MATS) many++;
+        if (!neg && 1 + ref[0][2] * 2 <= kh1_nat_mats) cacheable++;
+        if (ref[0][2] > 10 && 1 + ref[0][2] * 2 <= kh1_nat_mats) many++;
         for (mode = 2; mode <= 3; mode++) { /* natvb 2, then 3 (check mode) */
             u32 pass, got = 0, e0 = kh1_natvb_bad;
             kh1_natvb_reset();
@@ -250,7 +253,7 @@ int main(void) {
                     printf("run %u (%u qwords, %u matrices, neg %u) natvb %u pass %u: differs %x\n", it, lim, ref[0][2], neg,
                            mode, pass, n);
             }
-            if (got != (!neg && 1 + ref[0][2] * 2 <= KH1_NAT_MATS)) {
+            if (got != (!neg && 1 + ref[0][2] * 2 <= kh1_nat_mats)) {
                 if (bad++ < 12) printf("run %u (neg %u, %u matrices) natvb %u: hit %u\n", it, neg, ref[0][2], mode, got);
             }
             if (mode == 2) hit += got;
@@ -276,7 +279,9 @@ int main(void) {
         }
     }
     printf("vu1p12vb: %u runs, %u cacheable (%u of 11-15 loads), %u hits, %u too big, %u with a negative light colour, %u "
-           "mutations, %u vertex colours one level off, %u differ\n", runs, cacheable, many, hit, kh1_natvb12_big, negs, mut,
-           off1, bad);
-    return bad != 0 || !hit || hit != cacheable || !many || !kh1_natvb12_big;
+           "mutations, %u vertex colours one level off, %u differ (natmats %u)\n", runs, cacheable, many, hit, kh1_natvb12_big, negs, mut,
+           off1, bad, kh1_nat_mats);
+    /* (the too-big path is reachable only while the generator's longest run, 17 loads, 1 + 2 x 17 matrices, passes the
+     * limit: at the default 64 it never does, so port_selftest.sh runs this again at 32) */
+    return bad != 0 || !hit || hit != cacheable || !many || (1 + 17 * 2 > kh1_nat_mats && !kh1_natvb12_big);
 }

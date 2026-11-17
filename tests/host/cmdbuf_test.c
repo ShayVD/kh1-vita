@@ -588,6 +588,49 @@ static void passes(void) {
         CHECK("passes: a small pass that samples the 3D target is not moved", pr.npass == 3 && pr.frame.hoists == 0);
         kh1_cmd_reset_frame(&pr);
     }
+    {
+        /* frame 7 (2026-11-16, shcopy): two shadows, each its off-screen pass, its capture into the slot (blended over
+         * it, sampling the off-screen buffer) and its sprite on the 3D target sampling the slot.  With shcopy the first
+         * capture is copied into a target of its own, its sprite reads the copy, and hoist moves both shadows ahead:
+         * the 3D target is one cleared pass.  Without it the second shadow still splits the 3D target */
+        int on, s;
+        for (on = 1; on >= 0; on--) {
+            u32 i, mains = 0, smp[2] = { 0, 0 }, ns = 0, slot = ~0u, copies = 0;
+            kh1_cmd_shcopy = on;
+            psprite(F_MAIN, Z_ALWAYS_W, 0, 0x6, 0, S_MAIN, 0, 0, 512, 384);
+            psprite(F_MAIN, Z_GEQUAL, 0, 0x46, 0, S_MAIN, 10, 10, 100, 100);
+            for (s = 0; s < 2; s++) {
+                psprite(0x1D0 | 4 << 16, 0, 1, 0x6, 0, 255u << 16, 255u << 16, 0, 0, 64, 64);
+                psprite(F_SLOT, 0, 1, 0x156, 0x3A00 | 4 << 14 | 8u << 26, S_SLOT, 0, 0, 64, 64);
+                psprite(F_MAIN, Z_GEQUAL, 0, 0x156, T_SLOT, S_MAIN, 20 + s * 50, 20, 60 + s * 50, 60);
+            }
+            kh1_cmd_frame(&pr);
+            for (i = 0; i < pr.npass; i++) {
+                if (pr.pass[i].rt == KH1_RT_MAIN) mains++;
+                if (pr.pass[i].rt == KH1_RT_SLOT && !pr.pass[i].copy) slot = pr.pass[i].tgt;
+                if (pr.pass[i].copy) copies++;
+            }
+            for (i = 0; i < pr.ncmd; i++)
+                if (pr.cmd[i].kind == KH1_CMD_DRAW && pr.pass[pr.cmd[i].pass].rt == KH1_RT_MAIN && pr.cmd[i].samples && ns < 2)
+                    smp[ns++] = pr.cmd[i].samples - 1u;
+            printf("cmdbuf_test: shcopy %d (why %u): %u passes, %u of the 3D target, %u copies, %u hoisted; sprites sample %u, %u (slot %u)\n",
+                   on, kh1_cmd_shcopy_why, pr.npass, mains, copies, pr.frame.hoists, smp[0], smp[1], slot);
+            if (on)
+                CHECK("passes: shcopy: the first capture copied, both shadows ahead in one rotation, the 3D target one cleared pass",
+                      mains == 1 && copies == 1 && pr.frame.shcopies == 1 && pr.frame.hoists == 1 && pr.npass == 6 &&
+                      pr.pass[5].rt == KH1_RT_MAIN && pr.pass[5].cleared && pr.pass[5].load == KH1_LOAD_DONT_CARE &&
+                      pr.pass[2].copy && pr.pass[2].cleared && pr.pass[2].store == KH1_STORE_STORE &&
+                      pr.pass[1].store == KH1_STORE_STORE && ns == 2 && smp[0] == pr.pass[2].tgt && smp[1] == slot &&
+                      smp[0] != slot);
+            else
+                CHECK("passes: without shcopy the second shadow splits the 3D target", mains == 2 && copies == 0 &&
+                      pr.frame.hoists == 1 && ns == 2 && smp[0] == slot && smp[1] == slot);
+            kh1_gxm_frame(&gxp, &pr);
+            CHECK("passes: shcopy: and its GXM calls match its passes", gxm_scenes_match(&pr, &gxp));
+            kh1_cmd_reset_frame(&pr);
+        }
+        kh1_cmd_shcopy = 0; /* (the default) */
+    }
     kh1_cmd_finish(&pr);
     printf("cmdbuf_test: passes: %u passes, %u load, %u don't care, %u store, %u discard, %u open; depth %u load, %u "
            "store, %u discard\n", pr.total.passes, pr.total.loads, pr.total.dont_care, pr.total.stores,
@@ -1292,8 +1335,10 @@ static void natjoin(void) {
     kh1_cmd_upload(&pr, 0, 0, 0x3A00 | 4 << 16, 0, 0, 8, 8);
     nrun(&d, &p, 3, 1, 4, KH1_NAT_CULL_NONE); /* after a transfer: its own */
     CHECK("natjoin: not across a transfer", pr.ncmd == 4 && pr.cmd[3].nv == 3);
-    for (i = 0; i < 8; i++) nrun(&d, &p, 3, 4, 5 + i, KH1_NAT_CULL_NONE); /* 1 + 28 matrices, then 4 more: past 32 */
-    CHECK("natjoin: at most KH1_NAT_MATS matrices a draw", pr.ncmd == 5 && pr.cmd[3].nmat == 29 && pr.cmd[4].nmat == 4);
+    /* 1 + 4 k matrices while they fit KH1_NAT_MATS, then 4 more: past it (32: 1 + 28; 64: 1 + 60) */
+    for (i = 0; i < (KH1_NAT_MATS - 1) / 4 + 1; i++) nrun(&d, &p, 3, 4, 5 + i, KH1_NAT_CULL_NONE);
+    CHECK("natjoin: at most KH1_NAT_MATS matrices a draw", pr.ncmd == 5 && pr.cmd[3].nmat == 1 + (KH1_NAT_MATS - 1) / 4 * 4 &&
+          pr.cmd[4].nmat == 4);
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_natjoin = 0;

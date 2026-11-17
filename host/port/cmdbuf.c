@@ -9,6 +9,10 @@
 #include "platform/natdraw.h"
 #include "platform/shadergen.h"
 #include "platform/texfmt.h"
+#include "platform/texfunc.h" /* (shcopy's KH1_TFX_DECAL) */
+#include "platform/target.h"  /* (shcopy's KH1_RT_SLOT) */
+#include "platform/depth.h"
+#include "platform/primasm.h"
 /* 0.0.63 (natjcb, below): a joined draw's runs followed against a kept list */
 static int jb_next(const KH1CmdRec *r, const KH1Cmd *c, const KH1GpuVert *xv, const u16 *xi, u32 n, u32 home, u32 skin);
 static int jb_virtual(const KH1CmdRec *r, const KH1Cmd *c);
@@ -870,7 +874,7 @@ static int nat_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p,
         kh1_cmd_nat_nojoin[1]++;
         return 0;
     }
-    if (c->nmat + nmat > KH1_NAT_MATS) {
+    if (c->nmat + nmat > kh1_nat_mats) {
         kh1_cmd_nat_nojoin[3]++;
         return 0;
     }
@@ -1138,7 +1142,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         mend = r->uring.head;
         gap = 0;
         nmat = 0;
-    } else if (home + nmat > KH1_NAT_MATS) {
+    } else if (home + nmat > kh1_nat_mats) {
         kh1_cmd_natvb_nojoin[2]++;
         return 0;
     } else {
@@ -2528,6 +2532,256 @@ static void hoist(KH1CmdRec *r) {
     }
 }
 
+/* 2026-11-16 (cmdbuf.h kh1_cmd_shcopy): each slot capture but the last copied into a target of its own, its sprites
+ * bound to the copy, so hoist can move every shadow's passes ahead of the 3D scene */
+int kh1_cmd_shcopy = 0; /* (0.0.158 on the Vita: no gain where the GPU thread is the limit; docs/shadow-copies.md) */
+#define SHCOPY_MAX 4 /* copies a frame (the game has three shadow windows; a fourth capture would be unusual) */
+static int shcopy_state(const KH1CmdPass *p, KH1DrawState *d) { /* the copy's draw: a sprite, the slot as CT32 */
+    KH1DrawRegs rg;
+    const KH1PipeKey *q;
+    memset(&rg, 0, sizeof rg);
+    rg.prim = 6 | 1u << 4 | 1u << 8;                     /* a sprite, TME, FST */
+    rg.frame_lo = p->fbp | (u32)p->fbw << 16;            /* CT32, FBMSK 0 */
+    rg.zbuf_hi = 1;                                      /* ZMSK */
+    rg.test_lo = 1u << 16 | 1u << 17;                    /* ZTE, ZTST ALWAYS; no alpha test, no DATE */
+    rg.tex0_lo = (u32)p->fbp * 32 | (u32)p->fbw << 14 | 8u << 26; /* the slot's own pages, CT32, TW 8 */
+    rg.tex0_hi = 8u >> 2 | 1u << 2 | 1u << 3;            /* TH 8, TCC 1, TFX DECAL */
+    rg.clamp_lo = 1 | 1 << 2;                            /* CLAMP on both axes */
+    kh1_drawstate_of(&rg, d);
+    q = &d->pipe[0];
+    if (!(d->n == 1 && !d->setup && q->cls == KH1_PA_TRIANGLES && !q->blend && q->mask == 0xF && q->ztest == KH1_ZTST_ALWAYS &&
+          !q->stencil && q->shader.tex == KH1_TEXFMT_RGBA8 && !q->shader.texa && q->shader.tfx == KH1_TFX_DECAL && q->shader.tcc &&
+          q->shader.fst && !q->shader.fog && !q->shader.fetch && !q->shader.discard && !q->shader.su && !q->shader.sv &&
+          !q->shader.setup))
+        return 0;
+    d->pipe[0].shader.tfx = KH1_TFX_COPY; /* the texel as it is: a target's alpha is not a texture's (shadergen.h) */
+    d->pipe[0].zwrite = 0;
+    return 1;
+}
+/* 2026-11-16, second form (docs/shadow-copies.md "On the Vita"): the first form inserted each copy where it goes (a
+ * memmove of every command after it) and left hoist one rotation of the 3D pass a shadow; with KH1Cmd's 540 bytes that
+ * was over 1 MB a frame on the GPU thread with five shadows (the recording 965 against 751 ms a window).  Now the plan
+ * is made first and the stretch from the 3D pass M before the first capture to the 3D pass after the last one is
+ * rebuilt once: its other commands (the shadows' passes, the copies after their captures, every transfer) in their
+ * order, then all its 3D draws in theirs as one pass.  hoist then moves the shadows ahead of M in one rotation, the one
+ * it made before for the first shadow alone.  The 3D draws only move later, past commands that write nothing they
+ * read (checked: their sampled target, texture entry, palette slot), and nothing else in the stretch touches the 3D
+ * target or its depth buffer; otherwise nothing is done */
+static KH1CmdPass shc_pass[KH1_CMD_PASSES];
+u32 kh1_cmd_shcopy_why; /* the last frame shcopy left alone: which check (cmdbuf.h) */
+u32 kh1_cmd_shcopy_whyn[KH1_SHCOPY_WHYS], kh1_cmd_shcopy_n, kh1_cmd_shcopy_frames;
+static u32 shc_c0[KH1_CMD_PASSES]; /* a moved pass's new cmd0 (~0u: not seen) */
+static void shcopy(KH1CmdRec *r) {
+    u32 cap[KH1_CMD_PASSES], ncap = 0, i, j, k, x, T, m = ~0u, tn = ~0u, r0, r1, nk = 0, ns = 0, ncopy = 0, np, q;
+    u32 last[SHCOPY_MAX], ce[SHCOPY_MAX], ct[SHCOPY_MAX], cv[SHCOPY_MAX], cu[SHCOPY_MAX], wt = 0, wtex[8], wpal[8];
+    KH1DrawState cd[SHCOPY_MAX];
+    KH1CmdState *cs[SHCOPY_MAX];
+    static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
+    kh1_cmd_shcopy_why = 0;
+    if (r->dropped || r->ntgt == 0) { kh1_cmd_shcopy_why = 1; return; }
+    for (i = 0; i < r->npass; i++)
+        if (r->pass[i].rt == KH1_RT_SLOT && r->pass[i].tgt < KH1_CMD_TARGETS && !r->pass[i].copy) cap[ncap++] = i;
+    if (ncap < 2 || ncap > SHCOPY_MAX + 1) { kh1_cmd_shcopy_why = 2; return; }
+    x = r->pass[cap[0]].tgt;
+    for (i = 1; i < ncap; i++) if (r->pass[cap[i]].tgt != x) { kh1_cmd_shcopy_why = 3; return; }
+    for (i = 0; i + 1 < r->npass; i++) /* the passes in command order, none overlapping */
+        if (r->pass[i].cmd0 + r->pass[i].ncmd > r->pass[i + 1].cmd0) { kh1_cmd_shcopy_why = 4; return; }
+    /* the 3D target: the pass of the first draw sampling the slot after the first capture */
+    T = ~0u;
+    for (j = r->pass[cap[0]].cmd0 + r->pass[cap[0]].ncmd; j < r->ncmd && T == ~0u; j++)
+        if (r->cmd[j].kind == KH1_CMD_DRAW && r->cmd[j].samples == x + 1 && r->cmd[j].pass < r->npass) T = r->pass[r->cmd[j].pass].tgt;
+    if (T >= KH1_CMD_TARGETS || T == x) { kh1_cmd_shcopy_why = 5; return; }
+    for (i = 0; i < cap[0]; i++) if (r->pass[i].tgt == T) m = i;          /* M: T's last pass before the first capture */
+    for (i = cap[ncap - 1] + 1; i < r->npass && tn == ~0u; i++) if (r->pass[i].tgt == T) tn = i; /* the tail */
+    if (m == ~0u || tn == ~0u) { kh1_cmd_shcopy_why = 6; return; }
+    r0 = r->pass[m].cmd0 + r->pass[m].ncmd;
+    r1 = r->pass[tn].cmd0; /* (the tail stays where it is: the moved 3D draws end just before it, and join it) */
+    if (r1 + r->pass[tn].ncmd > r->ncmd) { kh1_cmd_shcopy_why = 7; return; }
+    /* the copies: each capture but the last whose sprites come before anything writes the slot again */
+    for (k = 0; k + 1 < ncap; k++) {
+        u32 e = r->pass[cap[k]].cmd0 + r->pass[cap[k]].ncmd, nx = r->pass[cap[k + 1]].cmd0;
+        last[k] = ~0u;
+        for (j = e; j < nx; j++) {
+            const KH1Cmd *c = &r->cmd[j];
+            if (c->kind == KH1_CMD_DRAW && c->samples == x + 1) last[k] = j;
+            else if (c->kind != KH1_CMD_DRAW && c->x.dst == x + 1) break;
+        }
+        if (last[k] == ~0u) { kh1_cmd_shcopy_why = 8; return; } /* (its sprites would read the slot past later captures: the draws could not move) */
+        ce[k] = e;
+    }
+    /* the stretch: what may move */
+    memset(wtex, 0, sizeof wtex);
+    memset(wpal, 0, sizeof wpal);
+    for (j = r1; j-- > r0;) {
+        const KH1Cmd *c = &r->cmd[j];
+        int isT = c->kind == KH1_CMD_DRAW && c->pass < r->npass && r->pass[c->pass].tgt == T;
+        if (isT) {
+            u32 s = c->samples;
+            for (k = 0; k + 1 < ncap; k++) /* a copied shadow's sprite reads its copy, which nothing later writes */
+                if (s == x + 1 && j >= ce[k] && j <= last[k]) s = 0;
+            if (s && (wt >> (s - 1) & 1)) { kh1_cmd_shcopy_why = 9; return; }
+            if (c->tslot >= 0 && c->tslot < 256 && (wtex[c->tslot >> 5] >> (c->tslot & 31) & 1)) { kh1_cmd_shcopy_why = 10; return; }
+            if (c->pslot >= 0 && c->pslot < 256 && (wpal[c->pslot >> 5] >> (c->pslot & 31) & 1)) { kh1_cmd_shcopy_why = 11; return; }
+            ns++;
+            continue;
+        }
+        nk++;
+        if (c->kind == KH1_CMD_DRAW) {
+            const KH1CmdPass *p = c->pass < r->npass ? &r->pass[c->pass] : 0;
+            if (!p || c->samples == T + 1 || (p->depth != KH1_DS_NONE && p->depth == r->pass[m].depth)) { kh1_cmd_shcopy_why = 12; return; }
+            if (p->tgt < KH1_CMD_TARGETS) wt |= 1u << p->tgt;
+        } else {
+            if (c->x.src == T + 1 || c->x.dst == T + 1) { kh1_cmd_shcopy_why = 13; return; }
+            if (c->x.dst) wt |= 1u << (c->x.dst - 1u);
+            if (c->kind == KH1_CMD_TEXTURE && c->x.slot >= 0 && c->x.slot < 256) wtex[c->x.slot >> 5] |= 1u << (c->x.slot & 31);
+            if (c->kind == KH1_CMD_CLUT && c->x.slot >= 0 && c->x.slot < 256) wpal[c->x.slot >> 5] |= 1u << (c->x.slot & 31);
+        }
+    }
+    if (!ns) { kh1_cmd_shcopy_why = 14; return; }
+    /* the copies' targets, vertices and uniforms */
+    for (k = 0; k + 1 < ncap; k++) {
+        const KH1CmdPass *p = &r->pass[cap[k]];
+        KH1GpuVert *v;
+        u8 *u;
+        if (!p->w || !p->h || p->w > 1024 || p->h > 1024) { kh1_cmd_shcopy_why = 15; return; }
+        ct[k] = tgt_find(r, tgt_key(p->rt, p->fbp, p->fbw) | 1u << 30 | k << 26, 1); /* (bits 26-30: no game target's) */
+        if (ct[k] == ~0u || !shcopy_state(p, &cd[k])) { kh1_cmd_shcopy_why = 16; return; }
+        v = (KH1GpuVert *)kh1_ring_alloc(&r->vring, 6u * (u32)sizeof(KH1GpuVert), (u32)sizeof(KH1GpuVert));
+        u = v ? (u8 *)kh1_ring_alloc(&r->uring, KH1_RING_UNIFORM_SLOT, KH1_RING_UNIFORM_SLOT) : 0;
+        if (!u) { kh1_cmd_shcopy_why = 17; return; } /* (what was taken stays unused in the rings) */
+        memset(u, 0, KH1_RING_UNIFORM_SLOT);
+        for (j = 0; j < 6; j++) { /* past the target's edges all round; s and t over the whole target (wtex 2) */
+            f32 mg = 8.0f;
+            memset(&v[j], 0, sizeof v[j]);
+            v[j].x = cx[j] ? (f32)p->w + mg : -mg;
+            v[j].y = cy[j] ? (f32)p->h + mg : -mg;
+            v[j].s = v[j].x / (f32)p->w;
+            v[j].t = v[j].y / (f32)p->h;
+            v[j].q = 1.0f;
+            v[j].rgba[0] = v[j].rgba[1] = v[j].rgba[2] = v[j].rgba[3] = 0x80;
+        }
+        { /* (cmdptr, 2026-11-16 merge: a command's key and state are a frame record's) */
+            KH1BatchKey kk;
+            memset(&kk, 0, sizeof kk);
+            kk.pipe[0] = cd[k].pipe[0];
+            kk.sampler = cd[k].sampler;
+            kk.rt = p->rt;
+            kk.psm = p->psm;
+            kk.depth = KH1_DS_NONE;
+            kk.fbp = p->fbp;
+            kk.fbw = p->fbw;
+            kk.sx1 = (s32)p->w;
+            kk.sy1 = (s32)p->h;
+            cs[k] = st_take(r, &kk, &cd[k]);
+            if (!cs[k]) { kh1_cmd_shcopy_why = 21; return; }
+        }
+        cv[k] = (u32)((u8 *)v - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
+        cu[k] = (u32)(u - (r->uring.base + r->uring.cur * r->uring.slot));
+        ncopy++;
+    }
+    if (r->ncmd + ncopy > KH1_CMD_MAX || r->npass + ncopy > KH1_CMD_PASSES) { kh1_cmd_shcopy_why = 18; return; }
+    /* the stretch rebuilt in rot_tmp: the other commands (a copy after each copied capture), then the 3D draws */
+    {
+        u32 ok = 0, os = nk + ncopy, kc = 0;
+        np = 0;
+        for (i = m + 1; i <= tn; i++) shc_c0[i] = ~0u;
+        for (j = r0; j < r1; j++) {
+            KH1Cmd *c = &r->cmd[j];
+            int isT = c->kind == KH1_CMD_DRAW && c->pass < r->npass && r->pass[c->pass].tgt == T;
+            for (k = kc; k + 1 < ncap; k++)
+                if (j == ce[k]) { /* the copy, just after its capture */
+                    KH1Cmd *o = &rot_tmp[ok++];
+                    const KH1CmdPass *p = &r->pass[cap[k]];
+                    memset(o, 0, sizeof *o);
+                    o->kind = KH1_CMD_DRAW;
+                    o->k = &cs[k]->k; /* (cmdptr: the record made for it above) */
+                    o->d = &cs[k]->d;
+                    o->v0 = cv[k];
+                    o->nv = 6;
+                    o->prims = 2;
+                    o->hasv = 1;
+                    o->uoff = cu[k];
+                    o->samples = (u8)(x + 1);
+                    o->wtex = 2; /* the whole target, s and t over its own size (gxmrec.h) */
+                    o->tslot = o->pslot = -1;
+                    kc = k + 1;
+                }
+            if (isT) {
+                KH1Cmd *o = &rot_tmp[os++];
+                *o = *c;
+                for (k = 0; k + 1 < ncap; k++)
+                    if (o->samples == x + 1 && j >= ce[k] && j <= last[k]) o->samples = (u8)(ct[k] + 1);
+            } else {
+                if (c->kind == KH1_CMD_DRAW && c->pass < r->npass && shc_c0[c->pass] == ~0u) shc_c0[c->pass] = r0 + ok;
+                rot_tmp[ok++] = *c;
+            }
+        }
+        if (ok != nk + ncopy || os != nk + ncopy + ns) { kh1_cmd_shcopy_why = 19; return; } /* (cannot happen: the counts above) */
+        /* the passes: before M's stretch as they are; the moved ones; the copies after their captures; T's one pass */
+        for (i = 0; i <= m; i++) shc_pass[np++] = r->pass[i];
+        {
+            KH1CmdPass t;
+            int tset = 0;
+            memset(&t, 0, sizeof t);
+            for (i = m + 1; i <= tn; i++) {
+                KH1CmdPass p = r->pass[i];
+                if (p.tgt == T) {
+                    if (!tset) t = p, t.ndraw = 0, tset = 1;
+                    t.ndraw += p.ndraw;
+                    if (t.depth == KH1_DS_NONE) t.depth = p.depth;
+                    t.ztest |= p.ztest;
+                    t.zwrite |= p.zwrite;
+                    t.zseen |= p.zseen;
+                    t.feedback |= p.feedback;
+                    continue;
+                }
+                if (shc_c0[i] == ~0u) { kh1_cmd_shcopy_why = 20; return; } /* (a pass with no draw: not expected; nothing moved yet) */
+                p.cmd0 = shc_c0[i];
+                shc_pass[np++] = p;
+                for (k = 0; k + 1 < ncap; k++)
+                    if (i == cap[k]) { /* its copy's pass */
+                        KH1CmdPass c;
+                        memset(&c, 0, sizeof c);
+                        c.rt = p.rt;
+                        c.psm = p.psm;
+                        c.depth = KH1_DS_NONE;
+                        c.fbp = p.fbp;
+                        c.fbw = p.fbw;
+                        c.w = p.w;
+                        c.h = p.h;
+                        c.cmd0 = p.cmd0 + p.ncmd;
+                        c.ncmd = 1;
+                        c.ndraw = 1;
+                        c.uoff = p.uoff; /* (the same size: the same pixel-to-clip uniform) */
+                        c.tgt = (u8)ct[k];
+                        c.copy = (u8)(x + 1);
+                        shc_pass[np++] = c;
+                        r->tsw[ct[k]] = r->tsw[x];
+                    }
+            }
+            t.cmd0 = r0 + nk + ncopy;
+            t.ncmd = ns + r->pass[tn].ncmd; /* the moved draws, then the tail's own commands */
+            shc_pass[np++] = t;
+        }
+        for (i = tn + 1; i < r->npass; i++) {
+            shc_pass[np] = r->pass[i];
+            shc_pass[np++].cmd0 += ncopy;
+        }
+        /* the commands: the tail after the stretch moved by the copies (once), the stretch written back */
+        if (ncopy) memmove(&r->cmd[r1 + ncopy], &r->cmd[r1], (r->ncmd - r1) * sizeof *r->cmd);
+        memcpy(&r->cmd[r0], rot_tmp, (nk + ncopy + ns) * sizeof *r->cmd);
+        r->ncmd += ncopy;
+        memcpy(r->pass, shc_pass, np * sizeof *r->pass);
+        r->npass = np;
+        r->frame.shcopies += ncopy;
+        kh1_cmd_shcopy_n += ncopy;
+        if (ncopy) kh1_cmd_shcopy_frames++;
+    }
+    for (i = 0; i < r->npass; i++)
+        for (q = r->pass[i].cmd0; q < r->pass[i].cmd0 + r->pass[i].ncmd && q < r->ncmd; q++)
+            if (r->cmd[q].kind == KH1_CMD_DRAW) r->cmd[q].pass = i;
+}
+
 void kh1_cmd_frame(KH1CmdRec *r) {
     s32 w[KH1_CMD_TARGETS], dw[3];
     u32 i, j, *f, *t, next = 0;
@@ -2536,6 +2790,10 @@ void kh1_cmd_frame(KH1CmdRec *r) {
     jb_close(r); /* (0.0.63, natjcb: the frame's last draw) */
     kh1_batch_frame(&r->b); /* a repeat cut short is replayed first */
     r->held = -1;
+    if (kh1_cmd_hoist && kh1_cmd_shcopy) {
+        shcopy(r);
+        if (kh1_cmd_shcopy_why < KH1_SHCOPY_WHYS) kh1_cmd_shcopy_whyn[kh1_cmd_shcopy_why]++;
+    }
     if (kh1_cmd_hoist) hoist(r);
     kh1_cmd_drawstats(r); /* (2026-11-12: drawstat.c, opt-in) */
     for (i = 0; i < KH1_CMD_TARGETS; i++) w[i] = -1;
@@ -2548,7 +2806,8 @@ void kh1_cmd_frame(KH1CmdRec *r) {
         /* the transfers before the pass, then those between its draws (none touches its target: that splits) */
         for (; next < p->cmd0 + p->ncmd && next < r->ncmd; next++) xfer_walk(r, &r->cmd[next], w, xw);
         clears(r, p);
-        earlier = r->assume_drawn || (tg < KH1_CMD_TARGETS && (w[tg] >= 0 || r->tdrawn[tg] || xw[tg]));
+        if (p->copy) p->cleared = 1; /* (shcopy: one sprite past every edge, every channel written) */
+        earlier =r->assume_drawn || (tg < KH1_CMD_TARGETS && (w[tg] >= 0 || r->tdrawn[tg] || xw[tg]));
         p->load = earlier && !p->cleared ? KH1_LOAD_LOAD : KH1_LOAD_DONT_CARE;
         if (p->load == KH1_LOAD_LOAD) need(r, w, tg, KH1_WHY_REDRAWN);
         for (j = p->cmd0; j < p->cmd0 + p->ncmd && j < r->ncmd; j++) {

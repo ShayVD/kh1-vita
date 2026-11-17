@@ -329,3 +329,136 @@ thread's, goes down. So step 2 is split:
 **Risk:** this is the first step that changes what is drawn. If the objects
 look wrong or the game crashes, `natobj=1` (shadow) or `0` restores today's
 path; the `[O4]` line says how many parts took the native path.
+
+### O4 on the Vita, first run (0.0.160, 2026-11-16): exit 3 at the first models, and the fix (0.0.161)
+
+`natobj=2` with the owner's config, from the title through the save's load. The game ended at Destiny Islands'
+load (frame 1,380, `xw_di_5000.wpn` just read), with no crash dump. The log's last line is the port's own stop,
+`kh1-host: the draw list is still pending at the frame-end wait, no DMAC handler due` (host/null/plat_null.c
+`PlatGsListWait`, `exit(3)`). The windows before it read `[O4] 0 parts drawn natively`: no model had been drawn yet.
+
+**Why.** On the port `PlatDmaSend` does more than hand the chain to the walk: it flushes the pending GS state before,
+and after it sets the channel's interrupt status and runs the handlers the game added (`null_dmac_done`). The O4 hook
+(mdlgs.nostrict.c `func_0015ff78` state 4) skips the VIF1 send of a part drawn natively, so the game's VIF1 handler
+never ran for it. The frame-end wait then found the draw list pending with no handler due. The host's `natobj_test`
+never reached this: every part stops at natone's gate there (no VU1 program on the host), so the hand-over was first
+exercised on the Vita, as this section said.
+
+**Fix** (0.0.161): `kh1_dma_send_skipped(ch, phase)` in plat_null.c does PlatDmaSend's two side effects without the
+walk. natobj.c calls it around `kh1_vu1_obj_draw`: phase 0 (the GS flush) before, phase 1 (the channel done, its
+handlers) after a successful hand-over. Not yet run on the Vita; the pair `natobj=2` / `natobj=0` is still owed.
+
+### O4/O5 on the Vita: the pair (0.0.161, 2026-11-16, one run each)
+
+The same build, the owner's config with only `natobj` changed, the save loaded to Destiny Islands, the beach watched,
+a walk. With `natobj=2` the game ran the whole session (to frame 22,740) with no stop. Over the session 52% of the
+drawn parts went native (62-65% in the still windows). The fallbacks: another colour / F 101 K, not a P18 part 65 K,
+over 32 bones 38 K, the rest near 0. There were no build failures and the reserve was never full (920 of 2,048 KiB).
+
+**The picture is wrong with `natobj=2`**: the owner saw the characters' colours flicker (Tidus' and Wakka's hair and
+faces) and the palm tree's colour flicker. With `natobj=0` everything is normal. Not traced. The parts' TEX0 / CLUT
+go on the GIF channel in states 1-2, which O4 does not skip, so the candidates are `objtex` (an object texture's
+upload left waiting until a later op, which the skipped chain may have been) and the order between that state and the
+native payload on the GS worker. A `natobj=2 objtex=0` run would tell the first from the second.
+
+Per stretch (shadows a picture, as the slot captures count them; ms of a 2 s window; `natobj=2` / `natobj=0`):
+
+| shadows | windows | pictures/s | game thread | GS worker | GPU thread | its recording | its submit | DMA walks |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 4 / 5 | 26.7 / 27.9 | 1,163 / 1,256 | 760 / 793 | 1,344 / 1,303 | 416 / 435 | 768 / 590 | 447 / 540 |
+| 2 | 16 / 30 | 29.3 / 29.5 | 1,559 / 1,530 | 823 / 822 | 1,559 / 1,307 | 514 / 508 | 974 / 661 | 718 / 755 |
+| 5 | 59 / 12 | **18.7 / 18.7** | 1,775 / 1,789 | 1,150 / 1,017 | **1,963 / 1,764** | 826 / 786 | **1,098 / 850** | **816 / 953** |
+
+- **No picture-rate gain.** In the five-shadow stretch both read 18.7 pictures/s.
+- **The cost moves from the game thread to the GPU thread.** The DMA walks fall by 137 ms a window (the chains not
+  walked), but the game thread's total is the same. The GPU thread's submit rises by ~250 ms a window, and the GS
+  worker by ~130. The native parts are drawn one draw a part with their bones as uniforms, where natbjoin had joined
+  a chain's packets into ~2 draws from kept lists. The GPU thread, already the limit there, pays more than the game
+  thread saves.
+
+**Decision: `natobj=0` stays the default.** O4 needs two things before it can pay:
+1. The flicker traced and fixed (the `objtex=0` run first).
+2. Its draws as cheap on the GPU thread as natbjoin's: parts of a model joined into one draw, or GXM precomputed
+   state per part (the "precomputed draws for native object draws" issue).
+Then the pair again.
+
+### The flicker: the native draw had no PRIM of its own (traced 2026-11-17, fixed for 0.0.167)
+
+Run 1 (0.0.166, `natobj=2`) and run 2 (`natobj=2 objtex=0`) on the Vita, with the flip diagnostic
+(`[O4] flips`) on the watchdog:
+
+- **Not memory.** CDRAM never went below ~9 MiB free in either run; the reserve topped at 920 of 2,048 KiB, never
+  full; no mesh build failed. The 16 `texture skip: no cache entry` lines at the fight's event start are in every
+  `natobj=0` log too.
+- **Few flips.** Parts stay native or stay on the chain; the wrong ones are native ones. One part (`840c6520`) is
+  drawn with two header colours (`807d7d7d` / `31000000`) and goes native on one and to the chain on the other, as
+  designed.
+- **objtex's counter named it.** With `natobj=2` objtex's waits "ended by a draw with another texture" 174-360 times
+  per window; with `natobj=0` always 0. A held texture is bound only when a draw reads context 1's TEX0 with TME on
+  (pipes.c `prim_state`), so the native draws were reaching the worker in some other PRIM.
+
+The cause: O4's stub record had zeros for its first qword (`no_pay[2][0..1]`). natvb's stubs copy the record's own
+GIF tag there, and the walker's summary (dmawalk.c `nat_sum`) writes the PRIM from it when PRE is set. With zeros,
+no PRE, so the part was drawn in whatever PRIM the GS had from the draw before. That could be another context, no
+texture, or another blend: the wrong colours, objtex's held texture left for a later draw, and, with `objtex=0`, a
+character with parts missing in the fight.
+
+The fix: `kh1_natobj_mesh` keeps the first record's GIF tag (`KH1NatObjMesh.tag`), and the stub carries it. A part
+whose records write more than one PRIM is refused (`KH1_NATOBJ_MESH_PRIM`, counted as "its plan"). `natobj_test`: all
+45 P18 parts of Destiny Islands' models have PRE in their first record, and each mesh's tag is that record's.
+
+### Run 3 on the Vita (0.0.167, `natobj=2`, objtex on): the picture right, O4 on by default
+
+The owner saw no flicker and no missing parts. objtex's waits ended by a draw with another texture: 0 in all 177
+windows, against 174-360 a window in 0.0.166. Its binds equal its textures left in the file, as with `natobj=0`. No
+mesh build failed, the reserve topped at 913 of 2,048 KiB, CDRAM never below ~8.6 MiB free, and 51% of the drawn
+parts went native.
+
+Windows grouped by scenes per frame (more shadows, more scenes), against the `natobj=0` logs of 0.0.164 / 0.0.165.
+These are not one route played twice, so the numbers are a trend, not a pair (ms of a 2 s window):
+
+| scenes / frame | windows (167 / 164) | pictures/s 167 / 164 / 165 | GPU thread 167 / 164 / 165 | game thread 167 / 164 |
+| --- | --- | --- | --- | --- |
+| 10 | 12 / 12 | 26.2 / 25.6 / 25.4 | 1,437 / 1,592 / 1,537 | 1,694 / 1,711 |
+| 13 | 23 / 24 | 26.0 / 23.9 / 23.6 | 1,450 / 1,575 / 1,574 | 1,708 / 1,707 |
+| 16 | 10 / 13 | 24.1 / 21.7 / 23.1 | 1,535 / 1,677 / 1,559 | 1,682 / 1,672 |
+| 19-20 | 44 / 7 | 20.0 / 18.9 / 19.7 | ~1,570 / ~1,810 / ~1,700 | ~1,770 / ~1,760 |
+
+In the heavy windows, `natobj=2` costs the GPU thread ~100-200 ms less a window and gives +1 to +2 pictures/s. That
+is the opposite of 0.0.161's +250 ms, which was measured while the parts were drawn in the wrong PRIM. **Decision:
+`natobj=2` is the Vita's default from 0.0.167** (host/vita/main.c `config`; `natobj=0` turns it off; the host stays at
+0). The plan's step 1 is done. Steps 2 and 3 (one draw a model and material, the fallbacks) remain.
+
+### Review fixes and the 0.0.168 check (2026-11-17)
+
+PR 150's review changed four things. A part whose first record has no PRE now stays on its chain
+(`KH1_NATOBJ_MESH_PRIM`), because its stub would otherwise draw in the PRIM of the draw before. None of Destiny
+Islands' 56 P18 meshes is affected (`natobj_test`: 56 with PRE). The `[O4] flips` line's appends are clamped to its
+buffer. `PlatCdRead` claims the drive with a compare-and-swap before `kh1_walk_sync`, so two game threads can't both
+start a read. `vu1p12vb_test` runs again at `natmats` 32, because the default 64 never reaches the too-big path.
+
+0.0.168 on the Vita (`beach_vita.txt`, `frames=4420`, defaults) reached its stop at 60 pictures a 2 s window on the
+beach, with 540 of 1,320 drawn parts native (40%). It had 0 build failures and 0 parts refused for their PRIM.
+`cdasync=1` made its read thread, and 0 reads were asked while one was busy.
+
+## The plan to make O4 / O5 pay (agreed 2026-11-16)
+
+Where it stands: O4 (`natobj=2`) runs with no stop since 0.0.161 (`kh1_dma_send_skipped`). 52% of the drawn parts go
+native. Three problems keep it off:
+
+1. The characters' and the palm tree's colours flicker.
+2. The GPU thread pays more (~+250 ms a window of submit) than the game thread saves (~137 ms of walks).
+3. 48% of the parts fall back: another colour / F, not a P18 part, over 32 bones.
+
+Why it can pay now: road-to-30 steps 4 and 9 (game-thread-tables.md) rank renderer B's meshes and the skeleton at the
+top of the game thread, which is level with the GPU thread at the limit. O4 is the one change aimed at that side.
+Each step below is measured before the next.
+
+| step | what | done when |
+| --- | --- | --- |
+| 1 | **The flicker.** Try the host runner with the VU1 programs translated (`KH1_HOST_VU1TR`) so natone's gate passes and the hand-over runs on the host; then the stand-in's pictures, `natobj=2` against `natobj=0`, frame by frame, find the draw whose colour moves. If the host cannot reach the hand-over, a Vita run with `natobj=2 objtex=0` tells objtex's deferred uploads from the payload's order on the GS worker. | the cause named and fixed; host pictures identical, or a Vita run with no flicker |
+| 2 | **The GPU thread's cost.** First where the +250 ms goes (`drawsplit=1`, `subtime=1` on a `natobj=2` run). Likely fix: a model's parts share one bone buffer, so its parts with one texture state become one draw per model and material, up to 64 bones together (`KH1_NAT_MATS` since 0.0.163). | the GPU thread no heavier with `natobj=2` than with 0 |
+| 3 | **Coverage**, by the fallbacks' size: "another colour" (more than one mesh a part, or the colour as a uniform instead of in the mesh), "over 32 bones" (most fit 64 now; the rest split by bone group), then P10 parts if they still weigh. | native share well past 52% |
+| 4 | **O5.** The pair `natobj=2` / `natobj=0`, one build, one route (heavy beach, a fight, a walk). | default on if the picture is the same and pictures/s rise or both threads fall; else off with the reason recorded |
+
+Renderer B is the collaborator's area: tell him before changing natobj.c, the hook or natbjoin.

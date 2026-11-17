@@ -38,7 +38,10 @@
  * the shader clamps z to 0 .. w (the GS clamps Z, a GPU would clip).  Not part of the PS2 build. */
 #ifndef KH1_PS2
 #define KH1_NAT_MAGIC 0x4E415400u /* "NAT" + the program's number */
-#define KH1_NAT_MATS 32            /* matrices a native draw command reads (u_m's 128 rows) */
+#define KH1_NAT_MATS 64            /* matrices a native draw command reads (u_m's 256 rows).  2026-11-16: 64, was 32;
+                                    * Destiny Islands' heavy view kept 6,402 draws a window apart only for their
+                                    * matrices, all within 64 together (drawstat).  64 is the most a vertex's matrix
+                                    * index can name: its byte's bit 7 and bit 6 are flags (KH1_NAT_MI_TOP) */
 #define KH1_NAT_VERTS 16384        /* GPU vertices a native run lists at most (3 a triangle) */
 enum { KH1_NAT_CULL_NONE, KH1_NAT_CULL_CCW, KH1_NAT_CULL_CW };
 /* 2026-10-31: or'd into kh1_cmd_native's cull: the vertices carry mi's bit 7 (P0's): colour and fog straight across
@@ -170,6 +173,12 @@ KH1NatVb *kh1_natvb_find(const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32
 /* 2026-11-02: 1 (the default) each new entry gets a home after the last one's matrices (wrapping at KH1_NAT_MATS), so
  * the GPU thread can join cached runs into one draw; 0 every home 0 (host KH1_HOST_NATVBHOME, config natvbhome) */
 extern int kh1_natvb_home;
+/* 2026-11-16 (config natmats=, host KH1_HOST_NATMATS; 4 to KH1_NAT_MATS, the default KH1_NAT_MATS): the matrices a native
+ * draw is let gather, for an A/B of the 64-matrix joins in one build.  It bounds the joins (cmdbuf.c), natvb's homes'
+ * wrap and P12's lit entries (natdraw.c); the shaders keep u_m's KH1_NAT_MATS x 4 rows either way.  32 behaves as the
+ * builds before 0.0.163 */
+extern u32 kh1_nat_mats;
+void kh1_nat_mats_set(int n); /* (config / host switch: n held to 4 .. KH1_NAT_MATS) */
 /* 1 when the stream's words other than the matrices hash as when the entry was made (else the entry is dropped) */
 int kh1_natvb_same(KH1NatVb *e, const u32 *src);
 /* a hit's payload into ob: header, the stub records, the matrices (from the stream, or mats_reg[slot] for those the run

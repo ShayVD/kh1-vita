@@ -109,6 +109,7 @@
 #include "platform/vu1.h"
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
+#include "platform/natobj.h" /* (2026-11-16: the [O4] line) */
 #include "platform/natgrid.h"
 #include "platform/natmap.h"
 #include "platform/texcache.h"
@@ -281,6 +282,16 @@ static void host_clock_report(void) {
                    "of them never written (%u K qwords); check mode: %u chains compared, %u differed, %u too big\n",
                    kh1_vu1_natcall, kh1_dma_nc_chains, kh1_dma_nc_packets, kh1_vu1_nc_owed, kh1_vu1_nc_saved,
                    kh1_vu1_nc_saved_qw / 1000, kh1_dma_nc_checked, kh1_dma_nc_bad, kh1_dma_nc_big);
+            { /* 2026-11-16 (O4 on the host: natobj.c kh1_natobj_draw) */
+                extern int kh1_natobj;
+                extern KH1NatObjDraw kh1_natobj_drawn;
+                const KH1NatObjDraw *w = &kh1_natobj_drawn;
+                if (kh1_natobj >= 2)
+                    printf("kh1-host: [O4] natobj=%d: %u parts drawn natively (%u packets not sent), %u meshes built; sent as "
+                           "before: not a P18 part %u, its plan %u, over the bones %u, reserve full %u, another colour %u, VU not "
+                           "at P18's entry %u, walker async %u, build failed %u\n", kh1_natobj, w->drawn, w->packets, w->built,
+                           w->no[0], w->no[1], w->no[2], w->no[3], w->no[4], w->no[5], w->no[6], w->no[7]);
+            }
             { /* 2026-11-08 (natone, vu1.c kh1_vu1_bdraw) */
                 extern u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big;
                 printf("kh1-host: natone=%d: %u mesh chains (%u packets) handed over as one, %u kept; sent per packet: %u none "
@@ -1855,7 +1866,13 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATVBREL")) kh1_cmd_natvbrel = atoi(getenv("KH1_HOST_NATVBREL")); /* 2026-11-08: vb_join's base */
         if (getenv("KH1_HOST_NATVBBULK")) kh1_cmd_natvbbulk = atoi(getenv("KH1_HOST_NATVBBULK")); /* 2026-11-03 */
         if (getenv("KH1_HOST_NATVBHOME")) kh1_natvb_home = atoi(getenv("KH1_HOST_NATVBHOME")); /* 2026-11-02: natdraw.c */
+        if (getenv("KH1_HOST_NATOBJ")) { /* 2026-11-16 (docs/native-objects-renderer.md "The plan", step 1) */
+            extern int kh1_natobj;
+            kh1_natobj = atoi(getenv("KH1_HOST_NATOBJ"));
+        }
+        if (getenv("KH1_HOST_NATMATS")) kh1_nat_mats_set(atoi(getenv("KH1_HOST_NATMATS"))); /* 2026-11-16: natdraw.h */
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
+        if (getenv("KH1_HOST_SHCOPY")) kh1_cmd_shcopy = atoi(getenv("KH1_HOST_SHCOPY")); /* 2026-11-16: cmdbuf.c shcopy */
         if (getenv("KH1_HOST_RECFAST")) { /* 2026-11-01: 0 the GPU thread's recording as before (natdraw.c, cmdbuf.c) */
             extern int kh1_nat_once;
             kh1_cmd_fastrot = kh1_nat_once = atoi(getenv("KH1_HOST_RECFAST"));
