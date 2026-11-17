@@ -329,3 +329,55 @@ thread's, goes down. So step 2 is split:
 **Risk:** this is the first step that changes what is drawn. If the objects
 look wrong or the game crashes, `natobj=1` (shadow) or `0` restores today's
 path; the `[O4]` line says how many parts took the native path.
+
+### O4 on the Vita, first run (0.0.160, 2026-11-16): exit 3 at the first models, and the fix (0.0.161)
+
+`natobj=2` with the owner's config, from the title through the save's load. The game ended at Destiny Islands'
+load (frame 1,380, `xw_di_5000.wpn` just read), with no crash dump. The log's last line is the port's own stop,
+`kh1-host: the draw list is still pending at the frame-end wait, no DMAC handler due` (host/null/plat_null.c
+`PlatGsListWait`, `exit(3)`). The windows before it read `[O4] 0 parts drawn natively`: no model had been drawn yet.
+
+**Why.** On the port `PlatDmaSend` does more than hand the chain to the walk: it flushes the pending GS state before,
+and after it sets the channel's interrupt status and runs the handlers the game added (`null_dmac_done`). The O4 hook
+(mdlgs.nostrict.c `func_0015ff78` state 4) skips the VIF1 send of a part drawn natively, so the game's VIF1 handler
+never ran for it. The frame-end wait then found the draw list pending with no handler due. The host's `natobj_test`
+never reached this: every part stops at natone's gate there (no VU1 program on the host), so the hand-over was first
+exercised on the Vita, as this section said.
+
+**Fix** (0.0.161): `kh1_dma_send_skipped(ch, phase)` in plat_null.c does PlatDmaSend's two side effects without the
+walk. natobj.c calls it around `kh1_vu1_obj_draw`: phase 0 (the GS flush) before, phase 1 (the channel done, its
+handlers) after a successful hand-over. Not yet run on the Vita; the pair `natobj=2` / `natobj=0` is still owed.
+
+### O4/O5 on the Vita: the pair (0.0.161, 2026-11-16, one run each)
+
+The same build, the owner's config with only `natobj` changed, the save loaded to Destiny Islands, the beach watched,
+a walk. With `natobj=2` the game ran the whole session (to frame 22,740) with no stop. Over the session 52% of the
+drawn parts went native (62-65% in the still windows). The fallbacks: another colour / F 101 K, not a P18 part 65 K,
+over 32 bones 38 K, the rest near 0. There were no build failures and the reserve was never full (920 of 2,048 KiB).
+
+**The picture is wrong with `natobj=2`**: the owner saw the characters' colours flicker (Tidus' and Wakka's hair and
+faces) and the palm tree's colour flicker. With `natobj=0` everything is normal. Not traced. The parts' TEX0 / CLUT
+go on the GIF channel in states 1-2, which O4 does not skip, so the candidates are `objtex` (an object texture's
+upload left waiting until a later op, which the skipped chain may have been) and the order between that state and the
+native payload on the GS worker. A `natobj=2 objtex=0` run would tell the first from the second.
+
+Per stretch (shadows a picture, as the slot captures count them; ms of a 2 s window; `natobj=2` / `natobj=0`):
+
+| shadows | windows | pictures/s | game thread | GS worker | GPU thread | its recording | its submit | DMA walks |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 4 / 5 | 26.7 / 27.9 | 1,163 / 1,256 | 760 / 793 | 1,344 / 1,303 | 416 / 435 | 768 / 590 | 447 / 540 |
+| 2 | 16 / 30 | 29.3 / 29.5 | 1,559 / 1,530 | 823 / 822 | 1,559 / 1,307 | 514 / 508 | 974 / 661 | 718 / 755 |
+| 5 | 59 / 12 | **18.7 / 18.7** | 1,775 / 1,789 | 1,150 / 1,017 | **1,963 / 1,764** | 826 / 786 | **1,098 / 850** | **816 / 953** |
+
+- **No picture-rate gain.** In the five-shadow stretch both read 18.7 pictures/s.
+- **The cost moves from the game thread to the GPU thread.** The DMA walks fall by 137 ms a window (the chains not
+  walked), but the game thread's total is the same. The GPU thread's submit rises by ~250 ms a window, and the GS
+  worker by ~130. The native parts are drawn one draw a part with their bones as uniforms, where natbjoin had joined
+  a chain's packets into ~2 draws from kept lists. The GPU thread, already the limit there, pays more than the game
+  thread saves.
+
+**Decision: `natobj=0` stays the default.** O4 needs two things before it can pay:
+1. The flicker traced and fixed (the `objtex=0` run first).
+2. Its draws as cheap on the GPU thread as natbjoin's: parts of a model joined into one draw, or GXM precomputed
+   state per part (the "precomputed draws for native object draws" issue).
+Then the pair again.

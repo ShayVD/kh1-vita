@@ -385,7 +385,13 @@ int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base) {
     nq = 4 + m->nb * 4;
     for (k = 0; k < 3; k++)
         slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
-    if (!kh1_vu1_obj_draw(no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; return 0; }
+    { /* 2026-11-16: what the chain's PlatDmaSend did besides the draw (host/null/plat_null.c kh1_dma_send_skipped):
+       * the GS state flushed before, the VIF1 channel's handlers after; weak, so the unit tests link without it */
+        extern void kh1_dma_send_skipped(int ch, int phase) __attribute__((weak));
+        if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
+        if (!kh1_vu1_obj_draw(no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; return 0; }
+        if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
+    }
     no_res_seq = kh1_natvb_seq;
     s->drawn++;
     s->packets += m->npk;

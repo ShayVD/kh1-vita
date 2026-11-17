@@ -203,6 +203,15 @@ void PlatDmaSend(PlatDmaChan *ch, void *tag) {
     if (kh1_host_trace >= 2) null_dma_walk(n, ch->words[0], (u32)(unsigned long)tag);
     null_dmac_done(n);
 }
+/* 2026-11-16 (natobj=2, docs/native-objects-renderer.md O4): a send the port draws another way (a model part from
+ * its native mesh, host/port/natobj.c) still owes what PlatDmaSend does around the walk.  phase 0, before the draw:
+ * the GS state pending flushed, as the send would; phase 1, after it: the channel's interrupt status set and its
+ * handlers run.  Without phase 1 the game's VIF1 handler never ran for a part drawn natively and the frame-end wait
+ * found the draw list pending for ever (0.0.160 on the Vita: exit 3 at Destiny Islands' first models) */
+void kh1_dma_send_skipped(int ch, int phase) {
+    if (!phase) null_gs_send(ch == 1 ? "PlatDmaSend ch 1" : ch == 2 ? "PlatDmaSend ch 2" : 0, 1);
+    else null_dmac_done(ch);
+}
 /* 0.0.19: the waits for the walker (kh1_walkq_sync) by reason, for the Vita's watchdog: a PlatGsSyncPath(0), a
  * chain in the scratchpad or on a stack (walked here), the frame's pacing at the vblank, the GS side's own work on
  * the game thread (image loads and stores, the view, the menu), a disc read, an overlay's sceDmaSync */
