@@ -67,6 +67,12 @@ asked for a fight and a Destiny Islands run before the default changed; those ar
 
 ## Vita runs: owed
 
+**Run on the console, 2026-11-17** (VPK 0.8.180; [owed-vita-checks.md](owed-vita-checks.md) "On the Vita"): Traverse
+Town with `goto=3,0,0` twice each way and Destiny Islands once each way. Every window of every run played 376
+buffers with 0 short. In the First District `sndcore=1` is +0.65 pictures/s (28.85 against 28.2), the same in the
+heavier stretch (22.65 / 22.6), and +0.7 in the busier view; on the island both hold 29.9. **The default stays.** The
+fight's pair is in owed-vita-checks.md. What follows is the earlier state, kept for its record.
+
 No A/B of the default against `sndcore=-1` has run on the console yet. **2026-11-16** (ticket 8 of the 0.8.0 run's
 triage; [owed-vita-checks.md](owed-vita-checks.md)):
 
