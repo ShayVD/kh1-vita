@@ -91,16 +91,24 @@ from 19,500 to ~300 a window. With the guard (0.1.1541), every allocation in tha
 out ahead). It does as well as natvbahead=0 or slightly better (hits +1–2 %, misses −22 %). No ring size helps there:
 the hot set does not fit.
 
-### Not checked yet: the Vita
+### The Vita (VPK 0.1.1541, 2026-11-17)
 
-The owner's case is a full 10 MiB ring whose head is hot. It needs the console. Requested on VPK 0.1.1541:
+`tt2_vita.txt`, `goto=3,1,0`, `frames=10000`, `natvbdiag=1`, one run each:
 
-    VITA_IP=192.168.1.4 HW_NO_INSTALL=0 VPK=build/VPK/KH-Vita-0.1.1541.vpk PAD=tests/host/pads/tt2_vita.txt \
-      tools/vita/hw_run.sh OUT 1800 frames=10000 renderer=native fps=1 goto=3,1,0 natvbahead=0 natvbdiag=1
-    (then the same with natvbahead=4)
+| setting | windows past frame 2,800 | "found no room" | natvb misses | entries made | ring's most in use | pictures/s, fight 4,200-6,600 |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| natvbahead=0 | 63 | 0 | 514 | 249 | 732 KiB of 10,240 | 29.9 |
+| natvbahead=4 | 63 | 0 | 514 | 249 | 732 KiB of 10,240 | 29.9 |
 
-Read each window's natvb, natvbahead and natvbdiag lines:
-- **The margin acts** (allocations held small, entries taken out ahead > 0): "found no room" should fall toward 0, and
-  natvb misses toward the First District's level.
+The scripted fight starts from the card's save and jumps straight to the Second District, so the ring never gets past
+~0.7 of its 10 MiB. Neither the margin nor the guard is reached (0 taken out ahead, 0 held), and the two runs match
+(run clocks 939 / 939 / 1,343 against 939 / 938 / 1,345 ms). So the change costs nothing on the console. The owner's
+failures came from a ring filled over a long play session (the 0.0.169 run had visited several rooms before its
+Second District fights), and no scripted route here reaches that.
+
+**Still owed:** the owner's own play on 0.1.1541 or later, with `natvbdiag=1` in config.txt. Then compare
+the Second District windows' natvb, natvbahead and natvbdiag lines with 0.0.169's:
+- **The margin acts** (entries taken out ahead > 0, few allocations held): "found no room" should be near 0 and natvb
+  misses at the First District's level.
 - **The guard holds** (natvbdiag: in flight more than half the ring): the hot set does not fit the ring. The next step
   is more room, either a larger `natvbmb` from CDRAM (13+ MiB free in those windows) or smaller reserves.
