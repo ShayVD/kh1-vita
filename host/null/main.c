@@ -1795,6 +1795,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAPC2")) kh1_vu1_c2 = atoi(getenv("KH1_HOST_NATMAPC2"));
                 if (getenv("KH1_HOST_SNAP2")) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(getenv("KH1_HOST_SNAP2")); }
                 if (getenv("KH1_HOST_NATMAPC4")) { extern int kh1_natmap_c4; kh1_natmap_c4 = atoi(getenv("KH1_HOST_NATMAPC4")); }
+                if (getenv("KH1_HOST_NATP2SORT")) { extern int kh1_natmap_p2sort; kh1_natmap_p2sort = atoi(getenv("KH1_HOST_NATP2SORT")); }
                 if (getenv("KH1_HOST_NATMAPT1")) { extern int kh1_natmapt1; kh1_natmapt1 = atoi(getenv("KH1_HOST_NATMAPT1")); }
                 if (getenv("KH1_HOST_NATSETUP")) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(getenv("KH1_HOST_NATSETUP")); }
             }

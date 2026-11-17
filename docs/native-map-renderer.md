@@ -1057,3 +1057,45 @@ buffers, drawstat.
   - No uniform-ring outage in either run. Texture skips 16 against 4, the #112 pattern; the routes' load differs.
   - **Decision: `natmats=64` stays the default.** It takes draws and some graphics-thread time off with the same picture;
     it is not a picture-rate gain by itself in this stretch.
+
+## P2 grouped by texture state (`natp2sort=1`, #156, 2026-11-17)
+
+**What 0.0.169 showed.** In the 100 Acre Wood (world 6, room 7, `po00_*`) the GPU thread was busy 1,990–1,997 ms of
+every 2 s window, at 13–15 pictures/s. The 3D pass had ~950 draws a picture, almost all the map's P2 (fogged mesh A):
+`grid chains: P2 25,152 batches, 20,608 textures` a window, `natvb boundary: CLUT 25,575`, `natjoin=1: 0 joined`.
+P2 is the one chain the routes measured before never met (Destiny Islands and Traverse Town send none).
+
+**Why the batches did not join.** M4 (`kh1_natmap23_cell`) hands P2 over as it hands P3: in the game's order, a DIRECT
+(TEX0_2 / CLAMP_2, CLD 1, so a CLUT load) at each change and a new run after it. That order is the translucent layer's
+rule (P3, PRIM with ABE). In P2's maps the batches of a cell take turns between a few atlases and REGION_CLAMP windows,
+so the texture state changes at almost every batch (po00_07: 853 mesh A batches, 683 DIRECTs, 19 distinct contents).
+Every batch is then its own DIRECT, CLUT load, texture lookup, map op and draw; the recorder cannot join draws whose
+texture or palette differ.
+
+**P2 is opaque.** `amesh_survey.py` on the map files: mesh A's batch PRIM is `TRISTRIP|IIP|TME|FGE|CTXT2` on every
+batch (no ABE; the shadow mode already gathered P2 by material for that reason). Its order does not change the picture,
+as P0's does not (`kh1_natmap_draw` groups P0 by DIRECT since M3b).
+
+**The change.** With `natp2sort=1` (config, the default; host `KH1_HOST_NATP2SORT`), a P2 cell `kh1_natmap23_cell`
+takes is held (its batches' stub numbers, in the game's order; a cut batch, C4, held with its cell's words), and
+`kh1_natmap23_flush` (natgrid's flush: the chain's end, or before natgrid or the walk takes anything in it) hands the
+held batches over grouped by DIRECT, a stable counting sort: each distinct DIRECT once, its batches as runs of up to
+`kh1_vu1_map23_max` stubs, a cut batch walked in its group (the run before it first, nd_23 clips it as before). The
+group of the last batch held goes last, so the last DIRECT and the last batch are the ones the walk would leave; STCYCL
+is set again as the last cell left it. `natp2sort=0` is the game's order as before. The watchdog's `natmap=3 M4` line
+adds `natp2sort=N: P2 flushes, DIRECT groups, batches from the room, cut ones walked in their group`; the `grid chains`
+line's P2 textures are the DIRECTs the flushes sent.
+
+**Host (`natmap_test`, the user's maps, never committed).** Each map's mesh A cells as one P2 chain, in a room of its
+own: every batch handed over once, each after a DIRECT with its own batch's content, one DIRECT per distinct content,
+the chain's last batch and its DIRECT last; with planes taking boxes up to 600 wide, every cut batch walked after its
+own group's DIRECT. All checks pass on po00_01–09, dh00_03, di00_03, al00_01, tw00_01. DIRECTs a chain (one chain of
+the whole map, no planes):
+
+| map | game's order | grouped | payloads grouped |
+| --- | --- | --- | --- |
+| po00_07 | 524 | 19 | 23 |
+| po00_06 | 1,887 | 23 | 42 |
+| po00_02 | 1,118 | 109 | 116 |
+| po00_04 | 1,283 | 22 | 32 |
+| dh00_03 | 604 | 45 | 52 |

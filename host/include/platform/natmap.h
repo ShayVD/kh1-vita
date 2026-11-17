@@ -116,6 +116,9 @@ typedef struct {
     /* M4 (natmap=3): P2 / P3 cells offered (by kind - 1), drawn here, left to natgrid / the walk, payloads handed over */
     u32 c23[2], n23[2], w23[2], ops23;
     u32 bybatch23; /* of the cells drawn, those whose whole bounds crossed a plane but every batch's did not */
+    /* natp2sort (#156): P2's batches held and handed over grouped by DIRECT; flushes, the DIRECT groups they sent, the
+     * batches drawn from the room and the cut ones (C4) walked in their group */
+    u32 p2flush, p2groups, p2batches, p2cut;
 } KH1NatMapStats;
 extern KH1NatMapStats kh1_natmap_stats;
 void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen);
@@ -197,6 +200,15 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
                       void (*direct)(void *ctx, const u32 *q, u32 n), void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl,
                       u32 *nb, u32 *nd);
 void kh1_natmap23_flush(void);
+/* ---- natp2sort (#156, config natp2sort=1 the default; host KH1_HOST_NATP2SORT): P2 is mesh A with fog, opaque (its
+ * PRIM has no ABE on every map of the disc), so its order does not matter to the picture, as P0's does not.  With it on,
+ * kh1_natmap23_cell holds a P2 cell's batches instead of handing them over in the game's order, and kh1_natmap23_flush
+ * (the chain's end, or before anything natgrid or the walk does in it) hands them over grouped by their DIRECT: each
+ * distinct DIRECT once, then all its batches as runs, the group of the last batch held last and that batch last, so the
+ * GS state left is the walk's.  A batch a plane cuts (C4) is walked in its group, in its place there.  The 100 Acre
+ * Wood's P2 changes texture at almost every batch (~800 a picture); grouped, a chain has one DIRECT per texture state.
+ * 0: in the game's order, a DIRECT at each change, as before */
+extern int kh1_natmap_p2sort;
 
 #endif
 #endif

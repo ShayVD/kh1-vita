@@ -826,7 +826,79 @@ void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
 static u8 m23_cut[1024]; /* (C4) the cell's batches a plane cuts */
 static void *m23_ctx;
 static void (*m23_path1)(void *ctx, u32 n);
+static void (*m23_direct)(void *ctx, const u32 *q, u32 n);
+static void m23_run_flush(void);
+/* natp2sort (natmap.h, #156): P2's batches held in the game's order, handed over grouped by DIRECT at the flush */
+int kh1_natmap_p2sort = 1;
+#define P2_HOLD 8192u
+static u32 p2_s[P2_HOLD], p2_order[P2_HOLD], p2_n, p2_clwl;
+static const u32 *p2_data[P2_HOLD]; /* (a cut batch's cell words: walked in its group; 0 a batch drawn from the room) */
+static u32 p2_cnt[DIR_MAX + 1], p2_at[DIR_MAX];
+static int p2_busy;
+extern u32 kh1_grid_tex[3] __attribute__((weak)); /* (dmawalk.c's; none in natmap_test) */
+static void p2_flush(void) {
+    KH1NatMapStats *st = &kh1_natmap_stats;
+    u32 i, g, tail_g, max = kh1_vu1_map23_max(), cut = 0, k = (u32)kh1_vu1_grid_kind;
+    const u32 *last_w = 0;
+    if (!p2_n || p2_busy) return;
+    p2_busy = 1;
+    tail_g = sh_sgroup[p2_s[p2_n - 1]];
+    /* a stable counting sort by DIRECT group, the last batch's group last (its last batch then the last handed over) */
+    for (i = 0; i < p2_n; i++) p2_cnt[sh_sgroup[p2_s[i]]]++;
+    {
+        u32 at = 0;
+        for (g = 0; g < sh_ndir; g++) {
+            if (g == tail_g || !p2_cnt[g]) continue;
+            p2_at[g] = at;
+            at += p2_cnt[g];
+        }
+        p2_at[tail_g] = at;
+    }
+    for (i = 0; i < p2_n; i++) p2_order[p2_at[sh_sgroup[p2_s[i]]]++] = i;
+    for (i = 0; i < p2_n; i++) p2_cnt[sh_sgroup[p2_s[i]]] = 0;
+    kh1_vu1_grid_kind = 1;
+    m23_kind = 1;
+    for (i = 0; i < p2_n;) {
+        u32 e = i, s = p2_s[p2_order[i]];
+        g = sh_sgroup[s];
+        while (e < p2_n && sh_sgroup[p2_s[p2_order[e]]] == g) e++;
+        m23_direct(m23_ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
+        st->p2groups++;
+        if (kh1_grid_tex) kh1_grid_tex[1]++; /* (the walk's "grid chains" textures: the DIRECTs P2 sent) */
+        for (; i < e; i++) {
+            u32 h = p2_order[i];
+            s = p2_s[h];
+            if (p2_data[h]) { /* (C4) the run so far, then the cut batch's own words: nd_23 clips it */
+                m23_run_flush();
+                kh1_natmap_walk_words(m23_ctx, p2_data[h] + sh_sw0[s], sh_sw1[s] - sh_sw0[s], sh_sclwl[s]);
+                if (sh_sw3[s] > sh_sw2[s])
+                    kh1_natmap_walk_words(m23_ctx, p2_data[h] + sh_sw2[s], sh_sw3[s] - sh_sw2[s], sh_sclwl2[s]);
+                last_w = p2_data[h] + sh_sw0[s];
+                cut++;
+                continue;
+            }
+            if (m23_n == max) m23_run_flush();
+            m23_run[m23_n] = s;
+            m23_tw[m23_n++] = sh_stw[s];
+        }
+        m23_run_flush();
+    }
+    if (cut) /* (STCYCL as the last cell left it: a walked batch set its own) */
+        kh1_natmap_walk_words(m23_ctx, last_w, 0, p2_clwl);
+    kh1_vif1_code(0x01000000u | p2_clwl);
+    st->p2flush++;
+    st->p2batches += p2_n - cut;
+    st->p2cut += cut;
+    kh1_vu1_grid_kind = (int)k;
+    m23_dir = tail_g;
+    p2_n = 0;
+    p2_busy = 0;
+}
 void kh1_natmap23_flush(void) {
+    m23_run_flush();
+    p2_flush();
+}
+static void m23_run_flush(void) {
     static const u32 (*sp[256])[4];
     u32 j, k = kh1_vu1_grid_kind;
     if (!m23_n) return;
@@ -969,10 +1041,35 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         m23_ng = 0;
         if (!kh1_vu1_map23_ready(kind, sc)) { st->notready++; goto walk; }
     }
-    if (m23_n && m23_kind != (u32)kind) kh1_natmap23_flush();
+    if ((m23_n && m23_kind != (u32)kind) || (p2_n && kind != 1)) kh1_natmap23_flush();
+    if (kind == 1 && kh1_natmap_p2sort && p2_n + sh_tab[h].nstub > P2_HOLD) kh1_natmap23_flush();
     m23_kind = (u32)kind;
     m23_ctx = ctx;
     m23_path1 = path1;
+    m23_direct = direct;
+    if (kind == 1 && kh1_natmap_p2sort && sh_tab[h].nstub <= P2_HOLD) { /* (natp2sort: held, grouped at the flush) */
+        if (m23_n) m23_run_flush();
+        for (b = 0; b < sh_tab[h].nstub; b++) {
+            int c = ncut && b < sizeof m23_cut && m23_cut[b];
+            p2_s[p2_n] = sh_tab[h].stub0 + b;
+            p2_data[p2_n++] = c ? data : 0;
+            if (c) kh1_natmap_c4_walked++;
+        }
+        p2_clwl = (u32)sh_tab[h].wl << 8 | sh_tab[h].cl;
+        if (ncut) kh1_natmap_c4_cells++;
+        kh1_vif1_code(0x01000000u | p2_clwl); /* (STCYCL as the cell's words leave it, as below) */
+        *cl = sh_tab[h].cl;
+        *wl = sh_tab[h].wl;
+        *nb = sh_tab[h].nstub - ncut;
+        *nd = 0; /* (the flush's DIRECTs: natmap's p2groups) */
+        st->n23[0]++;
+        st->room_v = sh_room.nv;
+        st->room_i = sh_room.ni;
+        st->room_m = sh_room.nm;
+        st->room_cells = sh_ncell;
+        st->us += sh_clock() - t0;
+        return 1;
+    }
     for (b = 0; b < sh_tab[h].nstub; b++) {
         u32 s = sh_tab[h].stub0 + b, g = sh_sgroup[s];
         if (g != m23_dir) { /* another texture state: the run so far, then its DIRECT */
