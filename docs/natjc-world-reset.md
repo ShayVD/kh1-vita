@@ -145,9 +145,11 @@ The goto is asked for at frame 6,438, and the First District is entered at 6,440
 Without the reset, the arena reaches 8,191 of 8,192 KiB in Traverse Town, as in the 0.8.0 hardware run. With it,
 memory drops to 0 at the change and stays at most 5,314 KiB. As on the host, "no room" and the kept share don't move.
 
-## Hardware request
+## Hardware runs (2026-11-17)
 
-VPK `build/VPK/KH-Vita-0.8.132.vpk` (main checkout; this branch merged with main at 35cb2bb9). Two runs, each from a cold start.
+VPK `build/VPK/KH-Vita-0.8.132.vpk` (main checkout; this branch merged with main at 35cb2bb9). Two runs, each from a cold start, installed and run by
+`tools/vita/hw_run.sh` (`HW_KEEP_APP=1`; the owner's eboot.bin and config.txt went back after each run, read back
+identical). Logs: `build/hw/natjc-a` and `natjc-b` in this worktree; `build/hw/natjc_sum.py` sums them.
 
 The route is `tests/host/pads/natjc_di_tt_vita.txt`, copied to `ux0:data/kh1/`:
 1. `tt_vita.txt`'s load of the card's newest save (the Destiny Islands) and its island walk, to frame 5,600.
@@ -185,3 +187,34 @@ Expected, from the host and Vita3K:
 - natjc KiB near 8,192 in A, well below it in B.
 
 A measurable difference in fps would be news.
+
+### Results
+
+Both runs reached `frames=11000`. The route played as intended:
+- the goto is asked for at frame 6,039 and the First District entered at 6,041;
+- the arrival event starts at 6,071, START skips it at 6,500, and it ends at 6,698;
+- in run B, one reset at the change, 2 ops waited.
+
+First District, frames 7,000-11,000 (34 windows of 2 s each):
+
+| run | map ops | kept | worst window | lists made | no room | worst window | jcdiag fails kind 0 / 1 / 2 | natjc KiB | pictures/s mean / median / min |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| A, `natjcworld=0` | 200,928 | 79.6 % | 38 % | 8,305 | 85,903 | 10,200 | 32,762 / 53,141 / 0 | 4,967-5,284 | 28.85 / 29.93 / 23.94 |
+| B, `natjcworld=1` | 200,785 | 80.3 % | 29 % | 8,367 | 81,480 | 10,464 | 31,121 / 50,359 / 0 | 4,717-5,070 | 28.85 / 29.93 / 23.95 |
+
+From the arrival on (frames 6,040-11,000), A had 89,153 no room and B 84,750, with the same 27.34 pictures/s mean.
+
+What the runs show:
+- **Memory.** At the change, B's natjc memory drops from 4,411 KiB to 0 and refills to ~4.6 MiB by frame 6,740. A keeps
+  the island's ~4.3 MiB and stays 200-300 KiB higher in Traverse Town. Neither run nears 8,192 KiB. The Destiny
+  Islands leave far fewer chain lists than Agrabah (host) or the End of the World (0.8.0) do, so the "near 8,192 in A"
+  expectation came from a heavier first world. The reset's effect is measured, but small on this route.
+- **No room.** It is much higher on the Vita than in Vita3K or on the host (85,903 in 34 windows, up to 10,464 a
+  window, kept share ~80 %), and the same in both runs (within 5 %). Every failure is pool 0's (kinds 0 and 1);
+  pool 1 never fails.
+- **Pictures/s.** The same in both runs: 28.85 mean, a 29.93 median, ~24 at worst.
+
+So the hardware confirms the host and Vita3K:
+- the world reset is safe and empties natjc at a change;
+- it does not touch the First District's "no room", which is pool 0's churn and the follow-up's to fix;
+- it neither costs nor gains pictures/s.
