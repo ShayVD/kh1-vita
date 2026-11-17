@@ -205,6 +205,23 @@ texture on the wrong model, a flash of the previous room, a character in last fr
 triangles, wedges or smeared streaks on the ground on Destiny Islands. If a frame looks wrong, `framewait=1` is the
 switch to try; for the ground, `natp23eye=1` brings 0.7.50's faults back for comparison.
 
+**By eye, scripted (2026-11-17, 0.8.240, #146):** a Vita run on main e16fb238 took `shot=` pictures at every
+place above. The results are in the #146 comment. The pictures are kept out of Git, in the checking worktree's
+`build/hw/0.8.240-146/`.
+
+| Place | Route (config after the pad) | Result |
+|---|---|---|
+| First District | `tt_vita.txt goto=3,0,0`, frames 2,851-4,651 and 5,603-6,903 | OK |
+| Second District, a fight | `tt2_vita.txt goto=3,1,0`, 3,001-6,001 | **#149**: the plaza floor is a navy void, Sora has no shadow, and no Heartless are seen. The same on 0.8.210 and with `natmap=0` |
+| A door (the Seaside Shack to the island) | `beach_vita.txt`, 2,901-3,125 and 3,384-3,456 | OK: a clean fade to black |
+| Field menu (Items, Equipment, Status) | `synth_vita.txt goto=3,11,52` | OK |
+| DI ledge, bridge, wet sand | `di_decal_vita.txt goto=1,0,1 shot=3007,150,20` | OK: matches 0.8.180-dd-def picture for picture, with no pale triangles |
+| #142 clamped textures (room 11, the synthesis menu) | `synth_vita.txt`, 3,601-10,601 | OK |
+| #128 synthesis list names | `synth_vita.txt`, 10,101 | OK |
+
+Still open: a fight on visible ground, which depends on #149. `tt_vita.txt`'s START at 5,700 skips the arrival event
+(skipscenes=1), so it never opens the menu; take the menu from `synth_vita.txt`.
+
 **Then** `tools/vita/owed_checks.sh report` prints every table and comparison; the logs are in `build/hw/0.8.180-*`.
 
 ### What each result decides
