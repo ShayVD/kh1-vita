@@ -1,10 +1,3 @@
-**Checked.** `tests/host/stretch_test.py`, 6 / 6. In Vita3K (VPK 0.8.201, `tt2_en.txt`, `goto=3,0,0`,
-`gametime=2`, 5,600 frames, no crash, 0 bad DMA sends), the two loads' drops are counted as a load: 19 of 19 at the
-start and 10 of 10 at the load into Traverse Town. The First District's drops in Vita3K (frames 4,038-4,922, 1,000
-frames after the last read; Vita3K's own first-use stalls) are counted as play, which is correct. 5 dropped just
-before the load's first read are play too. Vita3K's pictures/s are not the Vita's and are not compared here. Not
-checked on the Vita: the pair below.
-
 # Game speed when pictures are late (`gametime=`)
 
 Moved out of `docs/native-plan.md`, which had reached the repository's 512 KiB limit for one file
@@ -250,10 +243,33 @@ read (shader programs, texture decodes, the readbacks) still count as play.
 `tools/vita/stretch.py LOG [--anchor-room W,R | --anchor-reads LO-HI] LO-HI[:name] ...` reads stretches as above;
 `tests/host/stretch_test.py` checks it.
 
-**Checked.** `tests/host/stretch_test.py`, 6 / 6. VPK 0.8.200 builds; in Vita3K (`gametime=2`, Traverse Town) the
-line prints the new count. Not checked on the Vita: the pair below.
+**Checked.** `tests/host/stretch_test.py`, 6 / 6. In Vita3K (VPK 0.8.201, `tt2_en.txt`, `goto=3,0,0`,
+`gametime=2`, 5,600 frames, no crash, 0 bad DMA sends) the two loads' drops count as a load: 19 of 19 at the start,
+10 of 10 into Traverse Town. Vita3K's own First District drops, 1,000 frames after the last read, count as play.
 
-**Still owed on the Vita** (the owner's turn): the same route with the count on and off, read from the load's end.
+**On the Vita** (2026-11-17, VPK 0.8.201, `tests/host/pads/tt_vita.txt`, `renderer=native fps=1 wide=1
+frames=7000 goto=3,0,0`, one key a line; runs alternated; `stretch.py --anchor-room 3,0`, frames from the load's
+last disc read):
+
+| run | `gametime` | load's last read | walk-b +700 to +1,450 (steady walk, no reads) | +300 to +1,100 | all, +300 to +2,600 | the game's speed, all | dropped in all (in a load) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | off (a script) | 2,957 | 29.68 | 28.63 | 25.03 | 84 % | 0 |
+| 2 | `gametime=2` | 3,078 | 29.59 | 28.33 | 25.43 | 94 % | 147 (59) |
+| 3 | off (a script) | 2,955 | 29.61 | 28.59 | 25.17 | 84 % | 0 |
+| 4 | `gametime=2` | 3,076 | 29.59 | 28.44 | 25.36 | 93 % | 168 (59) |
+| 5 | `gametime=2 gametimecap=2` | 3,001 | 29.15 | 28.42 | 25.10 | 84 % | 460 |
+
+In the steady walk the count reads within 0.1 of the default (29.59 / 29.59 against 29.68 / 29.61) and drops no
+vblanks; over the whole route after the load it reads 0.2-0.4 more, at 94 % of the game's speed against 84 %. The
++300 to +1,100 stretch still reads 0.15-0.30 lower: a stall of 21 vblanks just before a group of disc reads (frame
+~3,630 with the count on; the same reads are at 3,535-3,551 off) falls inside it with the count on and before it
+with the count off, the route drift above. The drops with the count on are all in three places: the loads (59 in
+a load), that stall and one like it before the load into the district (18-21 each; they come before the reads, so
+the 120-frame window after a read misses them), and the route's heavy stretch at +1,500 to +2,100, where the
+default runs at 19.5 pictures/s and 65 % of the game's speed (67-88 dropped in two windows, no read in 500 frames).
+That stretch is slow with the count off too; with steps of up to 5 vblanks the count keeps the game at 80-86 %
+there. `gametimecap=2` drops far more (460), as it must: its steps are the default's, so every late step over 2
+is dropped.
 
 
 ## Event scenes (`scenetime=`)
