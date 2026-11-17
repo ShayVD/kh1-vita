@@ -801,7 +801,7 @@ static int nat_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p,
         kh1_cmd_nat_nojoin[1]++;
         return 0;
     }
-    if (c->nmat + nmat > KH1_NAT_MATS) {
+    if (c->nmat + nmat > kh1_nat_mats) {
         kh1_cmd_nat_nojoin[3]++;
         return 0;
     }
@@ -1069,7 +1069,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         mend = r->uring.head;
         gap = 0;
         nmat = 0;
-    } else if (home + nmat > KH1_NAT_MATS) {
+    } else if (home + nmat > kh1_nat_mats) {
         kh1_cmd_natvb_nojoin[2]++;
         return 0;
     } else {

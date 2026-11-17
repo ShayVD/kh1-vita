@@ -1284,8 +1284,10 @@ static void natjoin(void) {
     kh1_cmd_upload(&pr, 0, 0, 0x3A00 | 4 << 16, 0, 0, 8, 8);
     nrun(&d, &p, 3, 1, 4, KH1_NAT_CULL_NONE); /* after a transfer: its own */
     CHECK("natjoin: not across a transfer", pr.ncmd == 4 && pr.cmd[3].nv == 3);
-    for (i = 0; i < 8; i++) nrun(&d, &p, 3, 4, 5 + i, KH1_NAT_CULL_NONE); /* 1 + 28 matrices, then 4 more: past 32 */
-    CHECK("natjoin: at most KH1_NAT_MATS matrices a draw", pr.ncmd == 5 && pr.cmd[3].nmat == 29 && pr.cmd[4].nmat == 4);
+    /* 1 + 4 k matrices while they fit KH1_NAT_MATS, then 4 more: past it (32: 1 + 28; 64: 1 + 60) */
+    for (i = 0; i < (KH1_NAT_MATS - 1) / 4 + 1; i++) nrun(&d, &p, 3, 4, 5 + i, KH1_NAT_CULL_NONE);
+    CHECK("natjoin: at most KH1_NAT_MATS matrices a draw", pr.ncmd == 5 && pr.cmd[3].nmat == 1 + (KH1_NAT_MATS - 1) / 4 * 4 &&
+          pr.cmd[4].nmat == 4);
     kh1_cmd_frame(&pr);
     kh1_cmd_reset_frame(&pr);
     kh1_cmd_natjoin = 0;

@@ -1793,6 +1793,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATVBREL")) kh1_cmd_natvbrel = atoi(getenv("KH1_HOST_NATVBREL")); /* 2026-11-08: vb_join's base */
         if (getenv("KH1_HOST_NATVBBULK")) kh1_cmd_natvbbulk = atoi(getenv("KH1_HOST_NATVBBULK")); /* 2026-11-03 */
         if (getenv("KH1_HOST_NATVBHOME")) kh1_natvb_home = atoi(getenv("KH1_HOST_NATVBHOME")); /* 2026-11-02: natdraw.c */
+        if (getenv("KH1_HOST_NATMATS")) { /* 2026-11-16: natdraw.h kh1_nat_mats */
+            u32 n = (u32)atoi(getenv("KH1_HOST_NATMATS"));
+            kh1_nat_mats = n < 4 ? 4 : n > KH1_NAT_MATS ? KH1_NAT_MATS : n;
+        }
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
         if (getenv("KH1_HOST_SHCOPY")) kh1_cmd_shcopy = atoi(getenv("KH1_HOST_SHCOPY")); /* 2026-11-16: cmdbuf.c shcopy */
         if (getenv("KH1_HOST_RECFAST")) { /* 2026-11-01: 0 the GPU thread's recording as before (natdraw.c, cmdbuf.c) */

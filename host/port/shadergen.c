@@ -619,7 +619,7 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
                 "    float4 pos5 : TEXCOORD3,\n");
     else if (skin4)
         put(&g, "    float mi3 : TEXCOORD6,\n    float4 pos3 : TEXCOORD7,\n    float mi4 : TEXCOORD8,\n    float4 pos4 : TEXCOORD9,\n");
-    if (nat) put(&g, "    uniform float4 u_m[128],\n    out float4 opos : POSITION");
+    if (nat) put(&g, "    uniform float4 u_m[256],\n    out float4 opos : POSITION"); /* (KH1_NAT_MATS x 4 rows) */
     else put(&g, "    uniform float4 u_xf,\n    out float4 opos : POSITION");
     /* 2026-10-31: a native textured variant's colour is col x w (with mi's bit 7), and its fragment shader is always
      * lin (cmdbuf.c kh1_cmd_native): a TEXCOORD, never clamped; the lin fragment shader's col matches it */

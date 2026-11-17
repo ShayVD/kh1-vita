@@ -42,6 +42,7 @@
 #include "platform/gxmrec.h"
 #include "platform/shadergen.h"
 #include "platform/target.h"
+#include "platform/natdraw.h" /* (KH1_NAT_MATS: u_m's size) */
 
 int kh1_vita_gxm_init(void);
 void kh1_vita_gxm_frame(const KH1CmdRec *r);
@@ -290,7 +291,7 @@ static struct {
     SceGxmStencilFunc sfunc;
     SceGxmStencilOp sfail, zfail, zpass;
     u32 smask, swmask, sref;
-    f32 vub[64 + 512], fub[64]; /* the vertex buffer has room for a native shader's u_m (natdraw.h) */
+    f32 vub[64 + KH1_NAT_MATS * 16], fub[64]; /* the vertex buffer has room for a native shader's u_m (natdraw.h) */
     SceGxmCullMode cull;
     u32 draws, tris, pixels, lost;
     u32 n_in, n_disc, n_zfail; /* KH1_HOST_GXM_CALLS: a draw's covered, discarded and depth-failed pixels */
@@ -638,7 +639,7 @@ static void vertex(u32 idx, Vary *o) {
     for (i = 0; i < g.vp->p->nparam; i++) /* a native shader's matrices (natdraw.h) */
         if (g.vp->p->param[i].kind == P_UNIFORM && !strcmp(g.vp->p->param[i].name, "u_m")) {
             r.um = g.vub + g.vp->p->param[i].index * 4;
-            r.um_rows = 128;
+            r.um_rows = KH1_NAT_MATS * 4;
         }
     kh1_shader_run(g.vp->p->text, &r);
     if (r.bad) g.lost++;

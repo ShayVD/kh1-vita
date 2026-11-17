@@ -278,5 +278,7 @@ int main(void) {
     printf("vu1p12vb: %u runs, %u cacheable (%u of 11-15 loads), %u hits, %u too big, %u with a negative light colour, %u "
            "mutations, %u vertex colours one level off, %u differ\n", runs, cacheable, many, hit, kh1_natvb12_big, negs, mut,
            off1, bad);
-    return bad != 0 || !hit || hit != cacheable || !many || !kh1_natvb12_big;
+    /* (2026-11-16: the too-big path is only reachable while the generator's longest run, 17 loads, 1 + 2 x 17 matrices,
+     * can pass KH1_NAT_MATS; at 64 no run of one 256-qword unpack can) */
+    return bad != 0 || !hit || hit != cacheable || !many || (1 + 17 * 2 > KH1_NAT_MATS && !kh1_natvb12_big);
 }
