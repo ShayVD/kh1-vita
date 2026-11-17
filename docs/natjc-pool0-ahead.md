@@ -88,3 +88,68 @@ only the 60 oldest stay in view.
 
 Where the departing ops are the oldest (the FIFO's own case), every value gives 0 "no room" and the same lists. Half
 the pool (8) thrashes, so the range stops there and the default is 4.
+
+## 4. Results
+
+### Host (ARM build under qemu, GXM recorder, fresh start in the First District)
+
+`natjc_tt_en.txt`, `goto=3,0,0`, 8,000 frames: 17 Traverse Town windows of 300 frames. The failures are at frames
+4,500-5,400.
+
+| `natjcahead` | 0 (off) | 2 | 4 (default) | 8 |
+| --- | ---: | ---: | ---: | ---: |
+| no room | 22,982 | 3,682 | **1,872** | 3,267 |
+| worst window | 9,871 | 2,056 | 779 | 1,405 |
+| kept (map ops drawn from kept lists) | 88.1 % | 92.9 % | 93.0 % | 92.3 % |
+| worst window kept | 55 % | 79 % | 79 % | 78 % |
+| lists made | 2,465 | 5,527 | 5,993 | 5,920 |
+| KiB in use at the end | 4,931 | 4,868 | 4,684 | 3,172 |
+| taken out ahead / freed ahead | - | 4,878 / 4,720 | 5,395 / 5,280 | 5,624 / 5,541 |
+
+The default 4 cuts "no room" by 92 %. It rebuilds ~3,500 more lists, each one a single op's work, against ~21,000
+fallback draws saved.
+
+**Pictures.** The GXM stand-in's picture hashes (`KH1_HOST_GXM_HASH=1`, frames 4,501-5,600, through the failing
+windows) are identical with 0 and 4: 12 of 12 frames. A failed op draws the same picture through the fallback, and
+so does a rebuilt list.
+
+### Vita3K (0.8.230, `goto=3,0,0@5800 frames=11000 skipscenes=1`, the #141 pad)
+
+Both runs reach frame 11,000 with no crash, and the natjc / natjcb check counters show nothing differing. The pad
+replay drifts with Vita3K's timing: run 4 went back to room 29 before the goto, and after frame 9,400 it stands where
+no map is drawn. So only frames 7,000-9,300 compare, and even there the views differ (run 4 drew 74 % more map ops):
+
+| frames 7,000-9,300 | `natjcahead=0` | `natjcahead=4` |
+| --- | ---: | ---: |
+| map ops | 50,878 | 88,298 |
+| no room | 5,739 | 1,299 |
+| no room per 1,000 map ops | 113 | 15 |
+| kept | 90.4 % | 92.4 % |
+| lists made | 2,897 | 6,086 |
+
+Vita3K's picture rate is not the console's, and with different views it is not compared here.
+
+### Console (PS Vita, 0.8.230, same pad and route as #141, frames 7,000-11,000, 34 windows of 2 s each run)
+
+Both runs follow the same route (goto at frame 6,038/6,039, map ops within 1.5 %), stop at frame 11,000, and show
+nothing differing in check counters.
+
+| | `natjcahead=0` | `natjcahead=4` | |
+| --- | ---: | ---: | ---: |
+| map ops | 200,093 | 203,108 | +1.5 % |
+| no room | 87,940 | **5,895** | -93 % |
+| worst window | 9,811 | 1,165 | |
+| kept | 78.5 % | 88.8 % | |
+| lists made | 8,624 | 20,498 | |
+| recording, ms a window | 729 | 694 | -35 |
+| the joins, ms a window | 178 | 134 | -44 |
+| the batcher, ms a window | 151 | 149 | |
+| vertex copy, KiB a window | 5,824 | 3,682 | -37 % |
+| GPU thread busy, ms a window | 1,801 | 1,787 | |
+| pictures/s (mean) | 28.74 | **29.12** | +0.38 |
+| worst window, pictures/s | 23.9 | 25.4 | |
+
+Most of the joins' and the vertex copy's fallback work is gone. The 12,000 extra lists cost less than the fallback
+draws they replace: recording is 35 ms a window lower. Pictures/s rise by 0.4, in line with section 1's estimate
+(-0.51 a second per 1,000 "no room" a window: 2,586 → 173 predicts about +1.2 at most, part of which the rebuilds take
+back). The First District stays GPU-thread bound, so the remaining frame time is elsewhere.
