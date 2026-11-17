@@ -511,10 +511,12 @@ otherwise). The fight's windows (frames 4,000-9,650, before the shots' stalls), 
   characters, and the `natobj=2` run's were gone from the shared folder before they were fetched. So the picture check is
   left to Vita3K and the next Vita run, with shots in the middle of the fight.
 
-**0.1.1551:** the parts that always fell back for "another F / program" had a mesh built for the program the shadow
-noted first, and the part runs the other z rule since (natone notes the new program only when the part falls back, but
-the old mesh stayed). natobj.c now builds such a mesh again, at most 4 times a part (`NO_REBUILDS`), so an alternating
-part can't fill the reserve.
+**0.1.1551 / 0.1.1552:** the parts that always fell back for "another F / program" run both z rules. 0.1.1551 rebuilt
+a mismatched mesh (at most 4 times a part). In Vita3K that showed the parts alternate between P18 and P11 within a
+frame, and the rebuilds filled the 2 MiB reserve (2,045 KiB, "reserve full" 720 a window). It also showed the reserve
+was never laid out again: every native draw moved the sequence number the reset waits for, so the GPU never passed it.
+0.1.1552 keeps two meshes a part, one per z rule (`no_mesh[part][lin]`), with no rebuild. A full reserve now draws
+nothing more from itself until the GPU has passed its last stub, then it is laid out again.
 
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
