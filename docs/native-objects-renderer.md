@@ -429,6 +429,18 @@ is the opposite of 0.0.161's +250 ms, which was measured while the parts were dr
 `natobj=2` is the Vita's default from 0.0.167** (host/vita/main.c `config`; `natobj=0` turns it off; the host stays at
 0). The plan's step 1 is done. Steps 2 and 3 (one draw a model and material, the fallbacks) remain.
 
+### Review fixes and the 0.0.168 check (2026-11-17)
+
+PR 150's review changed four things. A part whose first record has no PRE now stays on its chain
+(`KH1_NATOBJ_MESH_PRIM`), because its stub would otherwise draw in the PRIM of the draw before. None of Destiny
+Islands' 56 P18 meshes is affected (`natobj_test`: 56 with PRE). The `[O4] flips` line's appends are clamped to its
+buffer. `PlatCdRead` claims the drive with a compare-and-swap before `kh1_walk_sync`, so two game threads can't both
+start a read. `vu1p12vb_test` runs again at `natmats` 32, because the default 64 never reaches the too-big path.
+
+0.0.168 on the Vita (`beach_vita.txt`, `frames=4420`, defaults) reached its stop at 60 pictures a 2 s window on the
+beach, with 540 of 1,320 drawn parts native (40%). It had 0 build failures and 0 parts refused for their PRIM.
+`cdasync=1` made its read thread, and 0 reads were asked while one was busy.
+
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
 Where it stands: O4 (`natobj=2`) runs with no stop since 0.0.161 (`kh1_dma_send_skipped`). 52% of the drawn parts go
