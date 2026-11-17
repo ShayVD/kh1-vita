@@ -535,6 +535,30 @@ were "another F / program"). The reserve topped at 1,453 of 2,048 KiB with no re
 For comparison, main's 0.0.169 with `natobj=2` in Vita3K on the same route shows stretched dark wedges across the map
 too (not in this branch's captures, and not reported from the Vita). That is left as a Vita3K observation.
 
+**The Vita, 0.1.1553 on / off** (2026-11-17; `tt2_vita.txt`, `goto=3,1,0`, `frames=10000`, `shot=9700,100,3` with
+`natobj=2` and `shot=9701,100,3` with `natobj=0`; a shot file is named by the GPU thread's frame, so the `natobj=2` ones
+are `vgl-shot-9702/9802/9902`). Fight windows 4000-9650, 47 each:
+
+| | `natobj=2` | `natobj=0` |
+|---|---|---|
+| pictures / s | 30.0 | 30.0 |
+| game thread, ms a window | 1,023 | 995 |
+| GS worker | 1,112 | 1,001 |
+| GPU thread | 1,555 | 1,396 |
+| of it submitting | 587 | 459 |
+
+The O4 line counts 59,666 parts drawn natively and 8,893 fallbacks (**87%**): "not a P18 / P11 / P15 part" 3,038,
+"over 31 bones" 5,855, every other reason 0; the reserve topped at 424 KiB with no reset. (The O5 line's own percentage
+reads over 100% now: its denominator, the shadow's drawn parts, does not count every part O4 now takes.)
+
+**The pictures do not match.** With `natobj=0` the shots show Sora in the alley against its stone walls. With
+`natobj=2` all three show Sora standing in a starry sky, the district drawn whole but small and far off to the right:
+the map's parts are drawn with another transform than Sora's. The game state looks the same in both logs (the same
+disc reads, the same frame pace), and no other run asked for shots at those frames. A Vita3K run of 0.1.1553 with
+`hold=9300,9702,9902` is broken at 9702 as well (a purple screen with black shards), though that run had diverged from
+the Vita's (Donald and Goofy on screen). The earlier Vita3K holds (5001-8001) matched. So 0.1.1553's `natobj=2` is not
+safe to turn on; the cause (most likely a map / MENV part's matrices: its bones, base or stride) is not found yet.
+
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
 Where it stands: O4 (`natobj=2`) runs with no stop since 0.0.161 (`kh1_dma_send_skipped`). 52% of the drawn parts go
