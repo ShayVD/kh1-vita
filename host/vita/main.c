@@ -833,8 +833,8 @@ static unsigned long vb_pat_from; /* config.txt's vbpatfrom=: the pattern from t
 static u32 vb_pat_n, vb_pat_i;
 static volatile u32 gt_hooks, gt_given, gt_dropped, gt_most;
 /* 2026-11-16 (docs/game-time.md "The First District's 0.7 with the count on"): of gt_dropped, the vblanks dropped
- * within 120 game frames of a disc read (a load's stalls, which the clock drops by design), so the watchdog's line
- * tells a load from slowdown in play */
+ * within 120 game frames of a disc read, before or after it (a load's stalls, which the clock drops by design), so the
+ * watchdog's line tells a load from slowdown in play */
 static volatile u32 gt_dropped_load;
 extern volatile s32 D_004D90F4; /* display.c: the vblanks the handler counted since the last step's end */
 extern s32 D_002BBE0C;          /* the vblanks a step waits for, less one (1 in a 30 pictures/s room) */
@@ -1239,15 +1239,24 @@ void kh1_host_vblank(void) {
     static int vcount;     /* the Vita's vblank the frames have used up to */
     static u32 reads;              /* 2026-11-16: the disc reads at the last hook */
     static unsigned long read_at;  /* the frame (plus one) of the last hook that saw a new disc read */
+    static struct { unsigned long at; u32 n; } before[16]; /* 2026-11-17: drops outside a load, in case a read follows */
+    static u32 before_i;
     int n = 1, timed = !vb_pat_n && game_time_on(), i, load;
     if (in_vblank) return;
     in_vblank = 1;
-    /* a load: a disc read in the last 120 game frames.  A load's stalls are mostly the steps after its reads (the data
-     * set up, first use), not the steps the reads are in: a Vita3K load into Traverse Town dropped 27 vblanks with no
-     * read in the same step */
+    /* a load: a disc read in the 120 game frames before or after.  A load's stalls are mostly the steps after its reads
+     * (the data set up, first use), not the steps the reads are in: a Vita3K load into Traverse Town dropped 27 vblanks
+     * with no read in the same step.  And some come before the reads: on the Vita a 21-vblank stall 10 frames before a
+     * group of reads in the First District, 18 before the load into it.  Those are counted when the read comes, so a
+     * watchdog window's "in a load" can hold drops from the window before (at most 120 frames back) */
     if (kh1_host_cd_reads != reads) {
         reads = kh1_host_cd_reads;
         read_at = frames + 1;
+        for (i = 0; i < 16; i++)
+            if (before[i].n && frames - before[i].at <= 120) {
+                gt_dropped_load += before[i].n;
+                before[i].n = 0;
+            }
     }
     load = read_at && frames + 1 - read_at <= 120;
     kh1_pad_step_lines = vb_pat_n || (timed && kh1_vita_pad_script);
@@ -1265,7 +1274,12 @@ void kh1_host_vblank(void) {
         if (d >= 1) {
             n = d > game_time_cap ? game_time_cap : d;
             gt_dropped += (u32)(d - n);
-            if (load) gt_dropped_load += (u32)(d - n);
+            if (load)
+                gt_dropped_load += (u32)(d - n);
+            else if (d > n) {
+                before[before_i % 16].at = frames;
+                before[before_i++ % 16].n = (u32)(d - n);
+            }
             kh1_scene_lost += (u32)(d - n); /* (scenetime=1 gives them to an event's script while a voice plays) */
             vcount += d;
         } else
@@ -1511,7 +1525,8 @@ static int watchdog(SceSize args, void *argp) {
                 u32 m = gt_most;
                 gt_most = 0;
                 g0[0] += h; g0[1] += g; g0[2] += d; g0[3] += l;
-                /* 2026-11-16: "(N of them in a load)": dropped within 120 game frames of a disc read; the rest is play's */
+                /* 2026-11-16/17: "(N of them in a load)": dropped within 120 game frames of a disc read, before or after
+                 * it; the rest is play's */
                 vlog("kh1-vita: gametime=%d%s: %u vblanks given to the game in %u hooks (%u.%02u a hook, the most %u), %u "
                      "over the cap of %d dropped (%u of them in a load)\n", game_time,
                      vb_pat_n ? " (vbpat: a pattern, not the clock)" : game_time == 1 && kh1_vita_pad_script ? " (off: a pad script plays)" : "",

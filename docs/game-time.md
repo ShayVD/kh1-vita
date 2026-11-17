@@ -240,6 +240,14 @@ slowdown in play without reading the disc reads beside it. The window is wide on
 the steps after its reads, not the steps the reads are in. A first count of only the steps with a read in them gave 0
 of the 27 vblanks Vita3K dropped in the load into Traverse Town. First-use stalls more than 120 frames after the last
 read (shader programs, texture decodes, the readbacks) still count as play.
+Since 2026-11-17 (VPK 0.8.202) the window runs both ways: a drop with no read in the 120 frames before it is held,
+and counted as a load's if a read comes within 120 frames after it. On the Vita pair below, two stalls of 18-21
+vblanks came 10-30 frames *before* a group of reads, and the first count missed them. Such a drop is counted when
+the read comes, so one watchdog window's "in a load" can include drops from the window before. Checked: Vita3K
+(0.8.202, the route above, no crash, 0 bad DMA sends) and one `gametime=2` run on the Vita (0.8.202, the pair's
+route): 268 vblanks dropped, 227 counted as a load's, both stalls before reads among them. 41 count as play: 40 in
+one window of the route's heavy stretch (no read within 500 frames) and 1 more. The steady walk read 29.81 pictures/s
+with none dropped.
 `tools/vita/stretch.py LOG [--anchor-room W,R | --anchor-reads LO-HI] LO-HI[:name] ...` reads stretches as above;
 `tests/host/stretch_test.py` checks it.
 
@@ -264,8 +272,8 @@ vblanks; over the whole route after the load it reads 0.2-0.4 more, at 94 % of t
 +300 to +1,100 stretch still reads 0.15-0.30 lower: a stall of 21 vblanks just before a group of disc reads (frame
 ~3,630 with the count on; the same reads are at 3,535-3,551 off) falls inside it with the count on and before it
 with the count off, the route drift above. The drops with the count on are all in three places: the loads (59 in
-a load), that stall and one like it before the load into the district (18-21 each; they come before the reads, so
-the 120-frame window after a read misses them), and the route's heavy stretch at +1,500 to +2,100, where the
+a load), that stall and one like it before the load into the district (18-21 each; they come before the reads, which
+0.8.201's count missed: 0.8.202 counts them), and the route's heavy stretch at +1,500 to +2,100, where the
 default runs at 19.5 pictures/s and 65 % of the game's speed (67-88 dropped in two windows, no read in 500 frames).
 That stretch is slow with the count off too; with steps of up to 5 vblanks the count keeps the game at 80-86 %
 there. `gametimecap=2` drops far more (460), as it must: its steps are the default's, so every late step over 2
