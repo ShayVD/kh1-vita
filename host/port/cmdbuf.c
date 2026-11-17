@@ -2486,6 +2486,7 @@ static void shcopy(KH1CmdRec *r) {
     u32 last[SHCOPY_MAX], ce[SHCOPY_MAX], ct[SHCOPY_MAX], cv[SHCOPY_MAX], cu[SHCOPY_MAX], wt = 0, wtex[8], wpal[8];
     u8 mk[SHCOPY_MAX];
     KH1DrawState cd[SHCOPY_MAX];
+    KH1CmdState *cs[SHCOPY_MAX];
     static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
     kh1_cmd_shcopy_why = 0;
     if (r->dropped || r->ntgt == 0) { kh1_cmd_shcopy_why = 1; return; }
@@ -2572,6 +2573,21 @@ static void shcopy(KH1CmdRec *r) {
             v[j].q = 1.0f;
             v[j].rgba[0] = v[j].rgba[1] = v[j].rgba[2] = v[j].rgba[3] = 0x80;
         }
+        { /* (cmdptr, 2026-11-16 merge: a command's key and state are a frame record's) */
+            KH1BatchKey kk;
+            memset(&kk, 0, sizeof kk);
+            kk.pipe[0] = cd[k].pipe[0];
+            kk.sampler = cd[k].sampler;
+            kk.rt = p->rt;
+            kk.psm = p->psm;
+            kk.depth = KH1_DS_NONE;
+            kk.fbp = p->fbp;
+            kk.fbw = p->fbw;
+            kk.sx1 = (s32)p->w;
+            kk.sy1 = (s32)p->h;
+            cs[k] = st_take(r, &kk, &cd[k]);
+            if (!cs[k]) { kh1_cmd_shcopy_why = 21; return; }
+        }
         cv[k] = (u32)((u8 *)v - (r->vring.base + r->vring.cur * r->vring.slot)) / (u32)sizeof(KH1GpuVert);
         cu[k] = (u32)(u - (r->uring.base + r->uring.cur * r->uring.slot));
         ncopy++;
@@ -2591,16 +2607,8 @@ static void shcopy(KH1CmdRec *r) {
                     const KH1CmdPass *p = &r->pass[cap[k]];
                     memset(o, 0, sizeof *o);
                     o->kind = KH1_CMD_DRAW;
-                    o->d = cd[k];
-                    o->k.pipe[0] = cd[k].pipe[0];
-                    o->k.sampler = cd[k].sampler;
-                    o->k.rt = p->rt;
-                    o->k.psm = p->psm;
-                    o->k.depth = KH1_DS_NONE;
-                    o->k.fbp = p->fbp;
-                    o->k.fbw = p->fbw;
-                    o->k.sx1 = (s32)p->w;
-                    o->k.sy1 = (s32)p->h;
+                    o->k = &cs[k]->k; /* (cmdptr: the record made for it above) */
+                    o->d = &cs[k]->d;
                     o->v0 = cv[k];
                     o->nv = 6;
                     o->prims = 2;

@@ -119,10 +119,10 @@
  *       vgldirect=0           0.0.66: the native draws through glDrawElements, their attributes set a draw (as before);
  *                             1, the default: through the vitaGL fork's vglDrawElementsPackedKH1 (one stream, the
  *                             attributes set once, the entry's place passed with the draw)
- *       natobj=1              2026-11-13 (docs/native-objects-renderer.md O3, off by default): the objects' shadow
- *                             mode: each drawn model part found or read by its chain, natone's chains matched to them;
- *                             2 (O4) also draws the P18 parts (up to 32 bones) from native meshes in place of their
- *                             chains (needs dmaasync=0; [O4] / [O5] lines)
+ *       natobj=2              2026-11-13 (docs/native-objects-renderer.md): 1 (O3) the objects' shadow mode: each
+ *                             drawn model part found or read by its chain, natone's chains matched to them; 2 (O4,
+ *                             the Vita's default since 0.0.167) also draws the P18 parts (up to 32 bones) from native
+ *                             meshes in place of their chains (needs dmaasync=0; [O4] / [O5] lines); 0 off
  *       objstat=1             2026-11-13 (diagnostic, docs/native-objects-renderer.md O1): every model draw
  *                             (mdldraw func_001606d0) counted: models, distinct ones, unmoved ones, bones, parts
  *       drawsplit=1           2026-11-13 (diagnostic, off by default): one packed draw in ~8 timed by phase (the port's
@@ -2976,6 +2976,12 @@ static int watchdog(SceSize args, void *argp) {
                             vlog("kh1-vita: [O5] natobj=2: %u pictures this window; %u of %u drawn parts native (%u%%)\n",
                                  kh1_vita_pictures - pic0, w->drawn, s->drawn, s->drawn ? w->drawn * 100 / s->drawn : 0);
                             pic0 = kh1_vita_pictures;
+                            { /* 2026-11-16: the parts that alternate between the native draw and the chain (natobj.c) */
+                                int kh1_natobj_flip_line(char *b, int n);
+                                static char fb[1024];
+                                kh1_natobj_flip_line(fb, sizeof fb);
+                                vlog("%s\n", fb);
+                            }
                             { u32 ru = w->reserve_used, rb = w->reserve_bytes, rs = w->resets;
                               memset(w, 0, sizeof *w);
                               w->reserve_used = ru; w->reserve_bytes = rb; w->resets = rs; }
@@ -4671,6 +4677,11 @@ static void config(char *iso, int n) {
     {
         extern int kh1_shader_half;
         kh1_shader_half = 1; /* 2026-11-12: the Vita's default (shadergen.c's, the host's, is 0); fasthalf=0 turns it off */
+    }
+    {
+        extern int kh1_natobj;
+        kh1_natobj = 2; /* 2026-11-17 (docs/native-objects-renderer.md, 0.0.167): O4 on by default on the Vita (natobj.c's,
+                         * the host's, is 0); natobj=0 turns it off */
     }
     vpk_config_read(path, config_key, &o);
 }

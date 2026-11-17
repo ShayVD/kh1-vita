@@ -81,7 +81,7 @@ int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o);
  * order, at most KH1_NAT_MATS), and its triangles by natvb's strip rule (vb_learn: the winding by the record's parity
  * and the vertex, none ending at or within two of an ADC vertex) as 16-bit indices from the part's first vertex */
 #include "platform/vertex.h"
-enum { KH1_NATOBJ_MESH_OK, KH1_NATOBJ_MESH_BONES, KH1_NATOBJ_MESH_ROOM, KH1_NATOBJ_MESH_BUILD };
+enum { KH1_NATOBJ_MESH_OK, KH1_NATOBJ_MESH_BONES, KH1_NATOBJ_MESH_ROOM, KH1_NATOBJ_MESH_BUILD, KH1_NATOBJ_MESH_PRIM };
 typedef struct {
     KH1GpuVert *v; /* the caller's arrays and capacities */
     u16 *ix;
@@ -89,6 +89,8 @@ typedef struct {
     u32 nv, ni;   /* filled */
     u32 nb;       /* the part's bones */
     s16 bone[32]; /* each the bone (the plan's) its matrix index means */
+    u32 tag[2];   /* 2026-11-17: the first record's GIF tag words (its PRE and PRIM; MESH_PRIM when another record's
+                   * PRE writes another PRIM): the stub carries them, so the draw is in the part's PRIM, not the last */
 } KH1NatObjMesh;
 int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m);
 u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]);
@@ -104,6 +106,8 @@ void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f);
 extern u32 kh1_natobj_reserve_mb;
 u32 kh1_natobj_reserve(u32 arena_bytes);
 int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base);
+/* 2026-11-16: the window's parts that alternated between the native draw and the chain, as a log line (counts reset) */
+int kh1_natobj_flip_line(char *b, int n);
 typedef struct {
     u32 drawn, packets, built, mesh_us;    /* parts drawn natively, the packets they stood for, meshes built */
     u32 no[8];                             /* fallbacks: 0 not a P18 part in the table, 1 its plan, 2 over 32 bones,

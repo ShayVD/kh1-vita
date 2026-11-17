@@ -38,7 +38,7 @@ static s16 pl_bone[8192];
 static u16 pl_nmat[4096];
 static u64 pl_ok, pl_mats, pl_prior, pl_other, pl_reg, pl_distinct, pl_over32;
 static u32 pl_maxd;
-static u64 me_ok, me_bones, me_tris, me_draws;
+static u64 me_ok, me_bones, me_tris, me_draws, me_pre;
 static void plan_part(u8 *d, u32 chain) {
     static const int base[3] = { 5, 12, 19 };
     KH1NatObjPlan pl;
@@ -104,6 +104,11 @@ static void plan_part(u8 *d, u32 chain) {
                 u32 nrec = 0;
                 s32 lst[3] = { -1, -1, -1 };
                 if (!nd_18_build(18, pay, (const u32 (*)[4])(const void *)part.pk[i].rec, part.pk[i].nq, &nrec, lst)) break;
+                if (!i) { /* 2026-11-17 (the colour flicker): the stub's GIF tag is the first record's, its PRE and PRIM */
+                    CHECK(mm.tag[0] == pay[2][0] && mm.tag[1] == pay[2][1], "chain %#x: mesh tag %08x %08x, record's %08x %08x",
+                          chain, mm.tag[0], mm.tag[1], pay[2][0], pay[2][1]);
+                    if (mm.tag[1] >> 14 & 1) me_pre++;
+                }
                 nt = kh1_nat_tris(pay[2], pay[0][1], pay[0][2], 0x80808080u, 0x40, tri, 3 * 65536, &lost);
                 for (j = 0; j < nt; j++, t++) {
                     KH1GpuVert a = mv[mix[t]], b = tri[j];
@@ -293,7 +298,8 @@ int main(int argc, char **argv) {
            (unsigned long long)d_no[1], (unsigned long long)d_no[2], (unsigned long long)d_no[3], (unsigned long long)d_no[4],
            (unsigned long long)d_no[5], (unsigned long long)d_no[6], (unsigned long long)d_no[7]);
     printf("natobj_test: O4 meshes: %llu parts in one draw each (%llu triangles, equal to their packets'), %llu over 32 "
-           "bones\n", (unsigned long long)me_ok, (unsigned long long)me_tris, (unsigned long long)me_bones);
+           "bones; %llu with the PRIM in their tag (PRE)\n", (unsigned long long)me_ok, (unsigned long long)me_tris,
+           (unsigned long long)me_bones, (unsigned long long)me_pre);
     printf("natobj_test: O4 plans' bones: %llu payload matrices are %llu distinct bones a part (at most %u in one part, %llu "
            "parts over 32)\n", (unsigned long long)pl_mats, (unsigned long long)pl_distinct, pl_maxd,
            (unsigned long long)pl_over32);
