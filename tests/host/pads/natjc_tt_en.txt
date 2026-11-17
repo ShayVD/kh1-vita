@@ -1,0 +1,46 @@
+# natjc_tt_en.txt (2026-11-16, docs/natjc-world-reset.md): natjc_al_tt_en.txt's Traverse Town part from a fresh start.
+# Save 06's load, then KH1_HOST_GOTO=3,0,0 (no @: 120 frames after the player stands in Agrabah) to the First
+# District, where from 4,000 the camera turns round with a walk forward and back every 600 frames.
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_GOTO=3,0,0 KH1_HOST_VITALIKE=1 KH1_HOST_NATJCMB=8 \
+#   KH1_HOST_NATJCLINE=300 KH1_HOST_PAD=tests/host/pads/natjc_tt_en.txt KH1_HOST_FRAMES=8000 ... kh1-arm
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+4000 - 255 128 128 128
+4300 - 255 128 128 0
+4450 - 0 128 128 255
+4600 - 255 128 128 128
+4900 - 255 128 128 0
+5050 - 0 128 128 255
+5200 - 255 128 128 128
+5500 - 255 128 128 0
+5650 - 0 128 128 255
+5800 - 255 128 128 128
+6100 - 255 128 128 0
+6250 - 0 128 128 255
+6400 - 255 128 128 128
+6700 - 255 128 128 0
+6850 - 0 128 128 255
+7000 - 255 128 128 128
+7300 - 255 128 128 0
+7450 - 0 128 128 255
+7600 - 255 128 128 128
+7900 - 255 128 128 0
+8000 -
