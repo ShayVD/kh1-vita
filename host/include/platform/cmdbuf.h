@@ -353,6 +353,15 @@ u32 kh1_cmd_jc_metadata_bytes(void);
 #include "jcdiag.h"
 extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
     kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
+/* 2026-11-16 (docs/natjc-world-reset.md; config natjcworld=, host KH1_HOST_NATJCWORLD): natjc's memory (its map lists,
+ * natjcb's and natbjk's) emptied when the game changes world (1, the default) or room (2); 0 keeps every list as before.
+ * At the change every entry leaves the lookup and natbjk's entries stop being live; the arenas are emptied once
+ * JC_KEEP frames have passed since a draw last read any of them (no frame in flight reads them then).  Until then no
+ * list is looked up or made (the ops draw as with natjc off; kh1_cmd_natjc_waits counts them).  Resets done */
+extern int kh1_cmd_natjcworld;
+extern u32 kh1_cmd_natjc_resets, kh1_cmd_natjc_waits;
+/* natjc's frame count, the world it last saw (-1 none), the room-change count it read and whether a reset waits */
+void kh1_cmd_jcworld_state(u32 *frame, s32 *world, u32 *seen, int *pending);
 /* 0.0.63 (cmdbuf.c natjcb; config natjcb=, host KH1_HOST_NATJCB): renderer B's joined draws kept the same way: a draw
  * of cached runs that are a kept list's runs draws from the list with no index written; 2 checks each list used against
  * the runs' indices.  Draws from kept lists (their runs), lists kept, follows that diverged or stopped short, check
