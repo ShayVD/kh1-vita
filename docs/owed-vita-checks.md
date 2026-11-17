@@ -137,6 +137,32 @@ defaults. The default stays.
 On the island the frame is already held at 30 pictures/s, and none of the settings changes that. The short 4,500-5,000
 stretch (loads) has one run each and swings by 3; it decides nothing. 0 short buffers in every window.
 
+**The Second District's fight (`tt2_vita.txt goto=3,1,0`, frames 4,200-6,600, 20 windows a run)**: the defaults 29.5
+pictures/s, `sndcore=-1` 28.6, so **+0.9 for `sndcore=1`**, with 0 short buffers either way. With the sound floating,
+the GS worker waits 484 ms a window for the GPU thread, against 200 ms with the defaults.
+
+**`gputime=1` (Traverse Town, one run each; the timing costs ~0.3-0.8 pictures/s against the runs above)**. Means of the
+GPU's busy ms a 2 s window, by target kind:
+
+| stretch | run | pictures/s | display | 3D target | slot capture | off-screen | ? |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3,200-4,450 | defaults | 28.6 | 94 | 1,025 | 74 | 98 | 220 |
+| | both off | 27.9 | 94 | 1,045 | 78 | 99 | 205 |
+| | both off, `hoist=0` | 28.3 | 92 | 1,094 | 53 | 84 | 222 |
+| 4,450-5,700 | defaults | 21.8 | 71 | 1,181 | 80 | 80 | 313 |
+| | both off | 20.3 | 68 | 1,169 | 86 | 80 | 227 |
+| | both off, `hoist=0` | 20.4 | 67 | 1,238 | 66 | 66 | 263 |
+
+The 3D target is 70-75 % of the GPU's busy time in the First District, and step 3 does not change it (1,181 against
+1,169 ms in the heavier stretch): its gain is the GPU thread no longer waiting at the frame's start, not less GPU work.
+`hoist=0` (one more split of the 3D scene) adds about 50-70 ms of 3D target a window, takes 20 ms off the slot
+captures, and leaves pictures/s where it was (20.4 against 20.3). So the split costs the GPU little, and nothing on the
+screen.
+
+**All 16 runs**: each installed and checked 0.8.180's eboot.bin, reached its `frames=` stop with 0 bad DMA sends,
+and left the owner's `config.txt` as it was (both of the batch's closing compares). Other sessions' runs took the
+Vita between some of these runs (the kit's lock is per run); that cost time, not results.
+
 ## The batch (the owner's turn)
 
 **The VPK**: `build/VPK/KH-Vita-0.8.180.vpk` in the main checkout, built from main at `363cdf24` (#108), decomp

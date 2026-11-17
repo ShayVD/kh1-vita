@@ -280,7 +280,9 @@ District (`goto=3,0,0`, two runs each, agreeing to 0.1): the defaults 28.85 / 22
 28.3 / 20.15 in the stretches 3,200-4,450 and 4,450-5,700, so **+0.55 and +2.5 (+12 %)**. The heavier stretch's gain
 is all `framewait=0`'s (`regmap=0` alone: 22.8), and most of the lighter stretch's is `regmap`'s (`regmap=0` alone:
 28.4). With both off, the GPU thread waits 555 ms a 2 s window at the frame's start; with the defaults, 2-3 ms. The
-island holds 29.9 either way. The by-eye play is still the owner's. The list below is the earlier state.
+island holds 29.9 either way. `gputime=1`: the 3D target is 70-75 % of the GPU's busy time and step 3 leaves it as
+it was (1,181 against 1,169 ms a window): the gain is the wait it removes. `hoist=0` adds 50-70 ms of 3D target a
+window and no change in pictures/s. The by-eye play is still the owner's. The list below is the earlier state.
 
 Updated 2026-11-16 (ticket 8 of the 0.8.0 run's triage; [owed-vita-checks.md](owed-vita-checks.md), one batch on
 VPK 0.8.180 with steps 1 and 6):
