@@ -516,8 +516,9 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     /* 2026-11-17 (issue 155): the colour is the draw's (the colour block below), so only F and the program's z rule are
      * the mesh's: another one falls back */
     if (m->f != f || m->lin != lin) { s->no[4]++; *why = (int)(4); return 0; }
-    if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
-    stride = f1 & 1 ? 128 : 64;
+    /* (func_0015fd20: 128-byte bone entries when f1 & 1, but 64-byte ones for the xyz-only layout (f2 & 2) whatever f1;
+     * 2026-11-17: P10's parts took 128 and drew other bones' matrices, Vita3K's 0.1.1552 fight) */
+    stride = f2 & 2 ? 64 : f1 & 1 ? 128 : 64;
     /* the payload, natvb12's lit form (natdraw.h "P12's lit entries", pipes.c's cached-stub branch, kh1_nat_fold_lit):
      * the header, one stub (the mesh in natvb's arena), the colour block, each bone's matrix and its light rows.  The
      * light colours and rows are 0 and the vertices' normals 0, so the shader's colour is the block's ambient row, the
@@ -560,6 +561,8 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     { /* 2026-11-16: what the chain's PlatDmaSend did besides the draw (host/null/plat_null.c kh1_dma_send_skipped):
        * the GS state flushed before, the VIF1 channel's handlers after; weak, so the unit tests link without it */
         extern void kh1_dma_send_skipped(int ch, int phase) __attribute__((weak));
+        /* (the payload is built first even when the VU is at no program's entry, so natobj_test checks its bones) */
+        if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
         if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
         if (!kh1_vu1_obj_draw((u32)num, no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
         if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);

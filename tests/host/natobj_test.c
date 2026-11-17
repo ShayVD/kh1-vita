@@ -60,8 +60,10 @@ static void plan_part(u8 *d, u32 chain) {
         u8 *p = (u8 *)part.pk[i].rec, *end = p + part.pk[i].nq * 16;
         while (p < end) {
             u32 op = rd(p, 0) & 0xFFFF;
-            if (op == 0) { /* (7 qwords, or 4 in the xyz-only layout) */
-                memcpy(p + 16, bones[rd(p, 4) & 1023], xyz ? 64 : 112);
+            if (op == 0) { /* (7 qwords from bone arg's 128-byte entry, or in the xyz-only layout 4 from its 64-byte one,
+                            * whatever f1: func_0015fd20's f2 & 2 branch) */
+                memcpy(p + 16, xyz ? (const u8 *)bones + (rd(p, 4) & 1023) * 64 : (const u8 *)bones[rd(p, 4) & 1023],
+                       xyz ? 64 : 112);
                 p += xyz ? 80 : 128;
             } else if (op == 1)
                 p += rd(p, 4);
@@ -81,7 +83,8 @@ static void plan_part(u8 *d, u32 chain) {
         for (j = 0; j < nm && j < pl.nmat[i]; j++) {
             const u32 *m = pay[2 + pay[0][3] + j * 4];
             s16 b = pl.bone[at + j];
-            CHECK(b >= 0 && !memcmp(m, bones[b & 1023], 64), "chain %#x packet %u matrix %u: not bone %d", chain, i, j, b);
+            CHECK(b >= 0 && !memcmp(m, xyz ? (const u8 *)bones + (b & 1023) * 64 : (const u8 *)bones[b & 1023], 64),
+                  "chain %#x packet %u matrix %u: not bone %d", chain, i, j, b);
             pl_mats++;
         }
         for (k = 0; k < 3; k++) /* (nb_slots: the slots the payload loaded, as the registers keep them) */
@@ -214,7 +217,7 @@ static void one_part(const u8 *d, u32 chain, u32 g) {
  * shadow mode twice (read, then found), each part's chain then as natone would report it (its packet count, P18) and
  * once with another count */
 static u8 sh_tab[0x10 + 16 * 256] __attribute__((aligned(16)));
-static u64 d_tried, d_built, d_gate, d_bones, d_no[8];
+static u64 d_tried, d_built, d_gate, d_bones, d_no[8], d_pay;
 static u64 sh_parts, sh_ok;
 static void shadow_table(const u8 *d, u32 t, u32 np) {
     KH1NatObjStats a = kh1_natobj_stats, b;
@@ -264,8 +267,25 @@ static void shadow_table(const u8 *d, u32 t, u32 np) {
             u32 c;
             memcpy(&c, sh_tab + 0x10 + 16 * i + 12, 4);
             if (sh_tab[0x10 + 16 * i + 2] & 1) continue; /* (2026-11-17: the xyz-only parts too, f2's bit 1 theirs) */
+            u32 w5 = kh1_natobj_drawn.no[5];
             CHECK(!kh1_natobj_draw(c, (u32)(unsigned long)bones, 1, sh_tab[0x10 + 16 * i + 2] & 2, 0),
                   "natobj=2: drawn with no VU program");
+            if (kh1_natobj_drawn.no[5] != w5) { /* 2026-11-17: the payload built, the lit form's: each bone's matrix from
+                                                * func_0015fd20's entry (64 bytes in the xyz-only layout, else 128 with
+                                                * f1 & 1), its light rows 0, the colour block's ambient the header's */
+                NoEnt *e = no_find(c, 0);
+                const NoMesh *m = &no_mesh[e - no_tab][e->prog == 11 || e->prog == 15 ? 1 : 0];
+                u32 k, xy = sh_tab[0x10 + 16 * i + 2] & 2, bad = 0;
+                static const u32 z[16];
+                bad |= no_pay[0][0] != (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) || no_pay[0][2] != 1 + 2u * m->nb;
+                for (k = 0; k < m->nb; k++) {
+                    const u8 *want = xy ? (const u8 *)bones + (u32)m->bone[k] * 64 : (const u8 *)bones[m->bone[k]];
+                    bad |= memcmp(no_pay[8 + k * 8], want, 64) != 0;
+                    bad |= memcmp(no_pay[12 + k * 8], z, 64) != 0;
+                }
+                CHECK(!bad, "natobj=2: chain %#x: payload's bones or light rows wrong", c);
+                d_pay += !bad;
+            }
             d_tried++;
         }
         w1 = kh1_natobj_drawn;
@@ -338,6 +358,7 @@ int main(int argc, char **argv) {
     printf("natobj_test: O4 draw (natobj=2, no VU1 program): %llu P18-layout parts tried, %llu meshes built in the reserve, "
            "%llu stopped at natone's gate, %llu over 32 bones\n", (unsigned long long)d_tried, (unsigned long long)d_built,
            (unsigned long long)d_gate, (unsigned long long)d_bones);
+    printf("natobj_test: O4 payloads built (the lit form, each bone's matrix checked): %llu\n", (unsigned long long)d_pay);
     printf("natobj_test: O4 draw fallbacks by reason: %llu %llu %llu %llu %llu %llu %llu %llu\n", (unsigned long long)d_no[0],
            (unsigned long long)d_no[1], (unsigned long long)d_no[2], (unsigned long long)d_no[3], (unsigned long long)d_no[4],
            (unsigned long long)d_no[5], (unsigned long long)d_no[6], (unsigned long long)d_no[7]);

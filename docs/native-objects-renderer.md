@@ -518,6 +518,23 @@ was never laid out again: every native draw moved the sequence number the reset 
 0.1.1552 keeps two meshes a part, one per z rule (`no_mesh[part][lin]`), with no rebuild. A full reserve now draws
 nothing more from itself until the GPU has passed its last stub, then it is laid out again.
 
+**0.1.1553: P10's bones.** In Vita3K, 0.1.1552's `natobj=2` pictures had large dark, untextured polygons across the
+screen, and the party was hidden behind them. `func_0015fd20` reads 64-byte bone entries for the xyz-only layout
+(`f2 & 2`) whatever `f1` says, but natobj.c used 128-byte ones whenever `f1 & 1`. So P10 (shadow) parts took other
+bones' matrices. natobj_test had modelled the same wrong copy. It now follows the decomp, and builds each part's
+payload even with no VU program, so every payload matrix is checked against its bone entry: 62 payloads on Destiny
+Islands' models and 113 on Traverse Town's, 0 wrong.
+
+**Vita3K, 0.1.1553 against `natobj=0`** (`tt2_vita.txt`, `goto=3,1,0`, `frames=9000`, window captures at `hold=5001,
+6501,8001`): the pictures match at all three frames (the street, Sora, Donald and Goofy whole, the same colours). No
+Heartless are in view at those frames, so the enemies' models are left to the Vita run. In the fight, the O4 line counts
+77,329 parts drawn natively and 42,254 fallbacks (**65%**): "not a P18 / P11 / P15 part" 36,180 and "over 31 bones"
+6,074. "Another F / program" is now 0. The same count over the 0.1.1550 Vita run gives 49% (31,169 of its fallbacks
+were "another F / program"). The reserve topped at 1,453 of 2,048 KiB with no reset.
+
+For comparison, main's 0.0.169 with `natobj=2` in Vita3K on the same route shows stretched dark wedges across the map
+too (not in this branch's captures, and not reported from the Vita). That is left as a Vita3K observation.
+
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
 Where it stands: O4 (`natobj=2`) runs with no stop since 0.0.161 (`kh1_dma_send_skipped`). 52% of the drawn parts go
