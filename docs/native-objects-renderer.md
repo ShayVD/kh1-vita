@@ -441,6 +441,55 @@ start a read. `vu1p12vb_test` runs again at `natmats` 32, because the default 64
 beach, with 540 of 1,320 drawn parts native (40%). It had 0 build failures and 0 parts refused for their PRIM.
 `cdasync=1` made its read thread, and 0 reads were asked while one was busy.
 
+### Coverage: the colour as a uniform, P11 / P15 / P10 parts (issue 155, 2026-11-17)
+
+The owner's 0.0.169 run drew 73-78% of the parts natively in the First District, but mostly under 15% in the Second
+District's fights and 0% in the 100 Acre Wood. Two fallbacks made most of the gap: "not a P18 part" (the enemies',
+Pooh's and the shop's parts run P11 / P15 / P10) and "another colour". The `[O4] flips` lines show what the second one
+is. A part's header colour drifts with where the character stands, for example `805c5f5f`, `805a6464` and `805a6363` for
+one part in one fight. These are not a few hit-flash colours. A mesh with the colour in its vertices could never keep
+up, so the colour had to become a uniform of the draw.
+
+**The colour.** The native renderer already has a draw whose colour comes from uniforms: natvb12's lit form for P12
+(natdraw.h "P12's lit entries"). Its vertex is `KH1GpuVertLit` (44 bytes: the position, ST, Q, F, the matrix index,
+the colour block's index and a normal). Its payload is program 12 (`KH1_NAT_LIT_PROG`): a colour block in `u_m[0..3]`
+(the light colours and the ambient, transposed), then two matrices for each bone (the folded matrix, then the bone's
+light rows). The vertex shader computes `c = C x (max(L x n, 0), 1)`, clamped to 0-255 and floored. An O4 mesh is now
+built in that form, with every normal 0 and every light colour and light row 0. That leaves `c` equal to the colour
+block's ambient row. natobj.c puts the header's colour there (byte k of vf01 as a float, the alpha in row 3), so each
+draw gets the colour P18 / P11 would have put in each vertex. The result is the same UNORM8 the vertex carried. The
+mesh is keyed only on F and on the program's z rule. No shader, pipeline or GPU-thread code changed: pipes.c's
+cached-stub branch already draws program 12 (`kh1_nat_fold_lit` folds the odd matrices and copies the colour block and
+light rows as they are).
+
+**P11 / P15.** These run P18's stream: the same records, the same payload. The difference is z: their payload is not
+clamped, and the GPU clips (pipes.c sets `KH1_NAT_LIN` for program 11). P15 is P11 with the back-face cull forced
+(`vi13 = 0x8000`). So their meshes are P18's with `KH1_NAT_LIN` in each vertex's matrix index. Which program a part
+runs comes from the VU at the draw (`kh1_vu1_obj_prog`, natone's `bd_prog`). The mesh is built for the program the
+shadow noted, and a part seen under the other z rule falls back ("another F / program"). `kh1_vu1_obj_draw` hands
+over for 18, 11, 15 and 10, and leaves `vi13` as P15 does.
+
+**P10.** The shadows' untextured strips, in the xyz-only layout (g & 2: 5-qword matrix records, 1-qword vertices).
+`kh1_natobj_plan` reads that layout too, and `kh1_vu1_p10_build` (vu1_draw.h `nd_10_build`) builds its packets. The
+colour is `nd_10_setup`'s and F is 0. Most P10 parts have more bones than fit (up to 115 on Traverse Town's models), so
+P10 adds little until parts can be split by bone groups.
+
+**Costs.** Two matrices a bone in `u_m`'s 64, so a part now takes at most 31 bones (32 before). The vertices are 44
+bytes (32 before). natvb's ring is already full at 10 MiB (issue 154), so the reserve stays at 2 MiB. `natobjmb=N`
+sets it for a measurement, and a full reserve is laid out again as before.
+
+**The table's identity.** natobj_test on Traverse Town's and the enemies' models (extracted into
+`build/natobj-models-tt/`, kept apart so the Destiny Islands numbers above stay as they are) found a stale entry. A
+model loaded at a freed model's address, whose first packet has the same tag word, kept the old part's entry, and so
+its packet count and mesh. In fights, where enemies come and go, O4 would have drawn the old model's mesh. Each entry
+now also keeps a hash of every packet's tag and UNPACK words (`no_sig`: one read a packet, words the game never
+rewrites). The test now also counts a chain that a table names twice only once.
+
+**Host** (`natobj_test`): Destiny Islands' 9 models: 79 parts planned (66 before: the 13 xyz-only parts), 62 meshes,
+each equal to its packets' triangles and, in the lit form, to the plain mesh (positions, ST, Q, F, index `1 + 2 b`
+with LIN, normal 0), 6,881 checks. Traverse Town's and the enemies' 18 models (`xa_tw_*`, `xa_ex_*`, `xa_po_*`): 143
+parts planned, 114 meshes, 12,199 checks, 0 failed.
+
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
 Where it stands: O4 (`natobj=2`) runs with no stop since 0.0.161 (`kh1_dma_send_skipped`). 52% of the drawn parts go

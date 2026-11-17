@@ -2202,6 +2202,12 @@ u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
     s32 last[3] = { -1, -1, -1 };
     return nd_18_build(18, ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
 }
+/* 2026-11-17 (issue 155): a P10 packet's (the xyz-only layout: vu1_draw.h nd_10_build, its colour nd_10_setup's) */
+u32 kh1_vu1_p10_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
+    u32 nrec = 0;
+    s32 last[3] = { -1, -1, -1 };
+    return nd_10_build(ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
+}
 /* 2026-11-13 (natonetpl, vu1.h; docs/native-plan.md "Renderer B's mesh hand-over").  A kept chain handed over as one
  * still read, a packet, its entry (the key, the counts, the stubs' and the plan's addresses, each on its own cache
  * line), the stubs and the matrix plan in natvb's CPU ring, and before that the walk read each packet's last words for
@@ -2612,19 +2618,23 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
  * each of npk packets (STCYCL 1,1; the MSCNT's PATH1 mark and TOPS swap), the three slots from slotm (the bones the part
  * leaves in them; 0 a slot it does not load), one payload handed over (its stubs' sequence numbers set here), tpc at the
  * program's end and the code registers as the chain's last word leaves them.  1 when handed over, 0 to send the chain */
-void kh1_vu1_obj_key(u32 *rgba, u32 *f, u32 *fl) {
-    *rgba = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24;
-    *f = vi[12] >> 4 & 0xFF;
-    *fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
+/* 2026-11-17 (issue 155): obj_prog, the program in micro memory when it is at its entry and natone replays it (18, 11,
+ * 15, ...; -1 none), so a part's mesh is drawn as the program would (P11 / P15: z not clamped); obj_key takes it (P15's
+ * cull bit as natone's: vi13 0x8000); obj_draw hands over only for that program, and leaves vi13 as P15 does */
+int kh1_vu1_obj_prog(void) {
+    u32 num, ep, epc;
+    return bd_prog(&num, &ep, &epc) < 0 ? -1 : (int)num;
 }
-int kh1_vu1_obj_draw(u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
+void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { bd_key(num, rgba, f, fl); }
+int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
     static const int sbase[3] = { 5, 12, 19 };
     u32 num, ep, epc, i, k, seq;
     u32 (*ob)[4];
     int prog;
     if (!bd_gate(npk) || nqw > ND_QW) return 0;
-    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != 18) return 0;
+    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want || (num != 18 && num != 11 && num != 15 && num != 10)) return 0;
     settle();
+    if (num == 15) vi[13] = 0x8000;
     cl = wl = 1;
     for (i = 0; i < npk; i++) {
         if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
