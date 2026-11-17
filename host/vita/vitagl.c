@@ -24,6 +24,7 @@
 #include "vgl_ui.h"
 #include "vita.h"
 #include "gsqueue.h" /* waitprof */
+#include "gsstore.h"
 
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
@@ -1901,6 +1902,10 @@ typedef struct {
     u8 um_ok[KH1_NAT_MATS + 1];
     f32 uv[7][4];
     u32 uok;
+    /* 2026-11-16 (cmdptr, docs/cmd-state-ptr.md): the uniform slot (in the frame ufr's copy of the uniform ring) u[0 .. 3]
+     * were last set from by the draw path; any other uni4 of those four forgets it */
+    const f32 *ulast;
+    u32 ufr;
     /* 0.0.26 (matdedup): the native matrices this program holds (u_m by slot), mvalid the slots set */
     f32 (*mlast)[16];
     u32 mvalid;
@@ -1909,7 +1914,7 @@ typedef struct {
     u32 sdraws, smap, sverts; /* 2026-11-12 (shaderstat=1): this window's draws, of them P2 / P3 map draws, vertices */
 } Program;
 int kh1_vita_unidedup = 1;
-volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
+volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept, kh1_vita_uni_slotkept;
 /* 0.0.26 (matdedup=1, the default): a native draw's matrices left out when the program already holds the same ones in
  * those u_m slots (GL keeps a program's uniforms).  vitaGL copies a program's whole default uniform buffer (~2.2 KiB with
  * u_m[128]) into GPU memory at each draw after any glUniform, so a draw that sets nothing copies nothing: the 0.0.25 log's
@@ -1936,6 +1941,7 @@ static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
         return;
     }
     uni_dirty = 1;
+    if (slot >= 3) p->ulast = 0; /* (cmdptr) */
     glUniform4fv(loc, 1, v);
     memcpy(p->uv[slot], v, 16);
     p->uok |= 1u << slot;
@@ -2983,7 +2989,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             case KH1_GXM_SET_TEXTURE: {
                 u32 w = 1u << (c->tex0_lo >> 26 & 15),
                     h = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
-                const KH1Sampler *sm = k ? &k->d.sampler : 0;
+                const KH1Sampler *sm = k ? &k->d->sampler : 0;
                 part = 3;
                 PC(PC_TEXOP);
                 bound_texture = 0;
@@ -3320,8 +3326,18 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 uni4(prog, 0, prog->view, texview);
                 uni4(prog, 1, prog->xf, xf);
                 uni4(prog, 2, prog->fxf, xf);
-                for (q = 0; q < 4; q++)
-                    uni4(prog, 3 + q, prog->u[q], u + q * 4);
+                /* (cmdptr: commands of one kept record share their uniform slot, so a draw whose slot is the one the
+                 * program's u[0 .. 3] were last set from in this frame holds those values: nothing to compare) */
+                if (kh1_cmd_cmdptr && kh1_vita_unidedup && prog->ulast == u && prog->ufr == gxm_frame_no &&
+                    (prog->uok >> 3 & 15) == 15) {
+                    kh1_vita_uni_kept += 4;
+                    kh1_vita_uni_slotkept++;
+                } else {
+                    for (q = 0; q < 4; q++)
+                        uni4(prog, 3 + q, prog->u[q], u + q * 4);
+                    prog->ulast = u;
+                    prog->ufr = gxm_frame_no;
+                }
                 if (dsm) ds_t[2] = sceKernelGetProcessTimeWide();
                 st(ST_DRAW_UNI);
                 if (c->nmat) {
@@ -3614,26 +3630,9 @@ static u32 store_box(const Target *t, u32 ty, f32 a, f32 b) {
     for (g = 0, k = 0; k < 4; k++) g |= (u32)(acc[k] / wsum + 0.5f) << k * 8;
     return g;
 }
-int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
-    Target *t;
-    u32 i, j, n = psm == KH1_PSMCT24 ? 3 : 4;
-    f32 sc, ox = 0.0f, kx = 0.0f;
-    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
-        return 0;
-    kh1_vgl_lock();
-    t = &tgt[ti];
-    if (!t->mem || !t->drawn) {
-        kh1_vgl_unlock();
-        return 0;
-    }
-    if (t->pend)
-        pend_flush(t);
-    finish_at(2);
-    sc = t->sc > 0.0f ? t->sc : 1.0f;
-    if (gw && vw > (f32)gw) {
-        if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
-        else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
-    }
+/* the old loop (config gsstore=0, and gsstorechk=1's reference): every texel read from the target in CDRAM */
+static void store_slow(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
+    u32 i, j;
     for (j = 0; j < h; j++) {
         u32 ty = (u32)((y + j) * sc);
         for (i = 0; i < w; i++) {
@@ -3647,6 +3646,74 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 
             for (k = 0; k < n; k++)
                 *dst++ = (u8)(v >> k * 8);
         }
+    }
+}
+/* 2026-11-16 (config gsstore=, default 1; docs/gs-store-readback.md): 1, the store from a cached copy of the rows it
+ * reads with the columns' weights planned once (gsstore.h), the same bytes; 0, the old loop.  gsstorechk=1 (off by
+ * default) also runs the old loop into a second buffer and counts the stores whose bytes differ.  The last store's
+ * times: [0] the wait for the GPU (finish_at), [1] the read, [2] gsstorechk's old loop */
+int kh1_vita_gsstore = 1, kh1_vita_gsstorechk;
+volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
+static KH1GsstPlan *gsst_plan;
+static u32 *gsst_buf, gsst_cap;
+static int store_fast(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
+    u32 need;
+    if (!gsst_plan && !(gsst_plan = malloc(sizeof *gsst_plan)))
+        return 0;
+    if (!kh1_gsst_plan(gsst_plan, t->w, x, w, sc, ox, kx, kh1_blend_load_alpha))
+        return 0;
+    need = gsst_plan->hi - gsst_plan->lo + 16;
+    if (need > gsst_cap) {
+        u32 *b = malloc(need * 4);
+        if (!b)
+            return 0;
+        free(gsst_buf);
+        gsst_buf = b;
+        gsst_cap = need;
+    }
+    kh1_gsst_store(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf);
+    return 1;
+}
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
+    Target *t;
+    u32 n = psm == KH1_PSMCT24 ? 3 : 4, t0, t1;
+    f32 sc, ox = 0.0f, kx = 0.0f;
+    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
+        return 0;
+    kh1_vgl_lock();
+    t = &tgt[ti];
+    if (!t->mem || !t->drawn) {
+        kh1_vgl_unlock();
+        return 0;
+    }
+    t0 = (u32)sceKernelGetProcessTimeWide();
+    if (t->pend)
+        pend_flush(t);
+    finish_at(2);
+    t1 = (u32)sceKernelGetProcessTimeWide();
+    kh1_vita_store_us[0] = t1 - t0;
+    sc = t->sc > 0.0f ? t->sc : 1.0f;
+    if (gw && vw > (f32)gw) {
+        if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
+        else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
+    }
+    if (kh1_vita_gsstore && store_fast(t, n, x, y, w, h, sc, ox, kx, dst))
+        kh1_vita_store_fast++;
+    else
+        store_slow(t, n, x, y, w, h, sc, ox, kx, dst);
+    t0 = (u32)sceKernelGetProcessTimeWide();
+    kh1_vita_store_us[1] = t0 - t1;
+    kh1_vita_store_us[2] = 0;
+    if (kh1_vita_gsstorechk) {
+        u8 *ref = malloc(w * h * n);
+        if (ref) {
+            store_slow(t, n, x, y, w, h, sc, ox, kx, ref);
+            kh1_vita_store_chk++;
+            if (memcmp(ref, dst, w * h * n))
+                kh1_vita_store_bad++;
+            free(ref);
+        }
+        kh1_vita_store_us[2] = (u32)sceKernelGetProcessTimeWide() - t0;
     }
     kh1_vgl_unlock();
     return 1;

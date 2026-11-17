@@ -47,21 +47,21 @@ static u32 fnv(u32 h, const void *p, u32 n) {
 }
 static int kind_of(const KH1Cmd *c) { return (c->nmat ? 1 : 0) | c->skin << 1 | c->cull << 4; }
 static int same_mat(const KH1Cmd *a, const KH1Cmd *b) {
-    return kind_of(a) == kind_of(b) && a->tslot == b->tslot && a->pslot == b->pslot && !memcmp(&a->k, &b->k, sizeof a->k);
+    return kind_of(a) == kind_of(b) && a->tslot == b->tslot && a->pslot == b->pslot && !memcmp(a->k, b->k, sizeof *a->k);
 }
 static u32 mat_hash(const KH1Cmd *c) {
     s32 t[3];
     t[0] = kind_of(c);
     t[1] = c->tslot;
     t[2] = c->pslot;
-    return fnv(fnv(2166136261u, t, sizeof t), &c->k, sizeof c->k);
+    return fnv(fnv(2166136261u, t, sizeof t), c->k, sizeof *c->k);
 }
 /* a draw that keeps its place: blended, or not writing and testing depth */
 static int barrier_draw(const KH1Cmd *c) {
     u32 i;
-    if (c->k.setup || !c->k.n) return 1;
-    for (i = 0; i < c->k.n; i++) {
-        const KH1PipeKey *q = &c->k.pipe[i];
+    if (c->k->setup || !c->k->n) return 1;
+    for (i = 0; i < c->k->n; i++) {
+        const KH1PipeKey *q = &c->k->pipe[i];
         if (q->blend || !q->zwrite || q->ztest == KH1_ZTST_ALWAYS || q->stencil || q->shader.fetch) return 1;
     }
     return 0;
@@ -122,16 +122,16 @@ static void sub_of(const KH1CmdRec *r, s32 ia, s32 ib, u32 why) {
 static u32 why_of(const KH1Cmd *a, const KH1Cmd *b) {
     u32 i;
     if (kind_of(a) != kind_of(b)) return KH1_DS_KIND;
-    if (a->k.n != b->k.n || a->k.setup != b->k.setup || memcmp(&a->k.setup_pipe, &b->k.setup_pipe, sizeof a->k.setup_pipe))
+    if (a->k->n != b->k->n || a->k->setup != b->k->setup || memcmp(&a->k->setup_pipe, &b->k->setup_pipe, sizeof a->k->setup_pipe))
         return KH1_DS_PIPE;
-    for (i = 0; i < a->k.n; i++)
-        if (memcmp(&a->k.pipe[i], &b->k.pipe[i], sizeof a->k.pipe[i])) return KH1_DS_PIPE;
-    if (a->k.tex0_lo != b->k.tex0_lo || a->k.tex0_hi != b->k.tex0_hi || a->tslot != b->tslot) return KH1_DS_TEX;
+    for (i = 0; i < a->k->n; i++)
+        if (memcmp(&a->k->pipe[i], &b->k->pipe[i], sizeof a->k->pipe[i])) return KH1_DS_PIPE;
+    if (a->k->tex0_lo != b->k->tex0_lo || a->k->tex0_hi != b->k->tex0_hi || a->tslot != b->tslot) return KH1_DS_TEX;
     if (a->pslot != b->pslot) return KH1_DS_PAL;
-    if (memcmp(&a->k.sampler, &b->k.sampler, sizeof a->k.sampler)) return KH1_DS_SAMPLER;
-    if (memcmp(&a->k.u, &b->k.u, sizeof a->k.u)) return KH1_DS_UNI;
-    if (a->k.sx0 != b->k.sx0 || a->k.sy0 != b->k.sy0 || a->k.sx1 != b->k.sx1 || a->k.sy1 != b->k.sy1) return KH1_DS_SCISSOR;
-    if (memcmp(&a->k, &b->k, sizeof a->k)) return KH1_DS_PIPE; /* (the target fields: never within a pass) */
+    if (memcmp(&a->k->sampler, &b->k->sampler, sizeof a->k->sampler)) return KH1_DS_SAMPLER;
+    if (memcmp(&a->k->u, &b->k->u, sizeof a->k->u)) return KH1_DS_UNI;
+    if (a->k->sx0 != b->k->sx0 || a->k->sy0 != b->k->sy0 || a->k->sx1 != b->k->sx1 || a->k->sy1 != b->k->sy1) return KH1_DS_SCISSOR;
+    if (memcmp(a->k, b->k, sizeof *a->k)) return KH1_DS_PIPE; /* (the target fields: never within a pass) */
     if (b->nmat && b->mlo < a->nmat) return KH1_DS_MATS;
     if (a->xi32 == 2 || b->xi32 == 2) return KH1_DS_KEPT;
     return KH1_DS_OTHER;
