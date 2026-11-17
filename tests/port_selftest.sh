@@ -590,6 +590,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcworld_test.c" -o "$W/jcworld_test"
   "$W/jcworld_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcahead_test.c" -o "$W/jcahead_test"
+  "$W/jcahead_test"
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcplan_test.c" -o "$W/jcplan_test"
   "$W/jcplan_test"
   # 0.0.96 (cmdbuf.c primbulk): the GS path's ops of many primitives, recorded one at a time and in bulk: the same frames

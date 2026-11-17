@@ -376,6 +376,13 @@ extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_na
  * list is looked up or made (the ops draw as with natjc off; kh1_cmd_natjc_waits counts them).  Resets done */
 extern int kh1_cmd_natjcworld;
 extern u32 kh1_cmd_natjc_resets, kh1_cmd_natjc_waits;
+/* 2026-11-17 (docs/natjc-pool0-ahead.md; config natjcahead=, host KH1_HOST_NATJCAHEAD): when an allocation in pool 0
+ * (map ops' and natjcb's lists) does not fit, the entries next in line leave the lookup together, a margin of N / 16 of
+ * the pool's GPU bytes ahead of the head (default 4, 1-8), and are freed once JC_KEEP frames old; a hot one is made
+ * again by its op.  0 off: only the head leaves the lookup, when an allocation needs it (as before).  Counts: entries taken
+ * out of the lookup ahead, and freed ahead */
+extern int kh1_cmd_natjcahead;
+extern u32 kh1_cmd_natjc_ahead, kh1_cmd_natjc_aheadfreed;
 /* natjc's frame count, the world it last saw (-1 none), the room-change count it read and whether a reset waits */
 void kh1_cmd_jcworld_state(u32 *frame, s32 *world, u32 *seen, int *pending);
 /* 0.0.63 (cmdbuf.c natjcb; config natjcb=, host KH1_HOST_NATJCB): renderer B's joined draws kept the same way: a draw

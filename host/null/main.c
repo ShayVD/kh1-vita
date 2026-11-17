@@ -525,10 +525,10 @@ static void host_clock_report(void) {
     }
     printf("kh1-host: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u dropped (an entry "
            "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing; natjcworld=%d: %u resets, "
-           "%u ops waited for one\n", kh1_cmd_natjc,
+           "%u ops waited for one; natjcahead=%d: %u taken out of the lookup ahead, %u freed ahead\n", kh1_cmd_natjc,
            kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
            kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad, kh1_cmd_natjcworld,
-           kh1_cmd_natjc_resets, kh1_cmd_natjc_waits);
+           kh1_cmd_natjc_resets, kh1_cmd_natjc_waits, kh1_cmd_natjcahead, kh1_cmd_natjc_ahead, kh1_cmd_natjc_aheadfreed);
     if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c (since the last line) */
         char t[2048];
         kh1_cmd_drawstat_line(t);
@@ -1217,7 +1217,7 @@ static void vblank_one(void);
  * (the Vita's watchdog line, for a route's windows on the host) */
 static void natjc_line(void) {
     static int every = -1;
-    static u32 o0, h0, m0, s0, n0, w0, bh0, bm0;
+    static u32 o0, h0, m0, s0, n0, w0, bh0, bm0, ah0, af0;
     if (every < 0) every = getenv("KH1_HOST_NATJCLINE") ? atoi(getenv("KH1_HOST_NATJCLINE")) : 0;
     static unsigned long last;
     u32 jf, seen;
@@ -1238,10 +1238,12 @@ static void natjc_line(void) {
     }
     printf("kh1-host: natjcwin at frame %lu: %u map ops, %u from kept lists, %u lists made, %u dropped, %u no room; "
            "%u KiB in use, %u entries; natjcworld=%d: %u resets, %u waited; natjcb %u from kept lists, %u kept; "
-           "check mode %u / %u differing\n", frames, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
+           "check mode %u / %u differing; natjcahead=%d: %u out of the lookup ahead, %u freed ahead\n", frames, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
            kh1_cmd_natjc_made - m0, kh1_cmd_natjc_stale - s0, kh1_cmd_natjc_noroom - n0, kh1_cmd_natjc_used >> 10,
            kh1_cmd_natjc_entries, kh1_cmd_natjcworld, kh1_cmd_natjc_resets, kh1_cmd_natjc_waits - w0,
-           kh1_cmd_natjcb_hits - bh0, kh1_cmd_natjcb_made - bm0, kh1_cmd_natjc_bad, kh1_cmd_natjcb_bad);
+           kh1_cmd_natjcb_hits - bh0, kh1_cmd_natjcb_made - bm0, kh1_cmd_natjc_bad, kh1_cmd_natjcb_bad, kh1_cmd_natjcahead,
+           kh1_cmd_natjc_ahead - ah0, kh1_cmd_natjc_aheadfreed - af0);
+    ah0 = kh1_cmd_natjc_ahead; af0 = kh1_cmd_natjc_aheadfreed;
     o0 = kh1_cmd_natjc_ops; h0 = kh1_cmd_natjc_hits; m0 = kh1_cmd_natjc_made; s0 = kh1_cmd_natjc_stale;
     n0 = kh1_cmd_natjc_noroom; w0 = kh1_cmd_natjc_waits; bh0 = kh1_cmd_natjcb_hits; bm0 = kh1_cmd_natjcb_made;
 }
@@ -1831,6 +1833,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_DRAWSTAT")) kh1_cmd_drawstat = atoi(getenv("KH1_HOST_DRAWSTAT")); /* 2026-11-12: drawstat.c */
         if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
         if (getenv("KH1_HOST_NATJCWORLD")) kh1_cmd_natjcworld = atoi(getenv("KH1_HOST_NATJCWORLD")); /* 2026-11-16 */
+        if (getenv("KH1_HOST_NATJCAHEAD")) kh1_cmd_natjcahead = atoi(getenv("KH1_HOST_NATJCAHEAD")); /* 2026-11-17 */
         if (getenv("KH1_HOST_JCDIAG")) kh1_cmd_jcdiag = atoi(getenv("KH1_HOST_JCDIAG")) != 0; /* (the Vita's jcdiag=) */
         if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
             /* (2026-11-16: KH1_HOST_NATJCMB=8 the Vita's size, natjcmb=) */

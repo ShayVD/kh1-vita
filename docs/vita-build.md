@@ -2283,6 +2283,16 @@ done with them; fetch them with tools/vita/hw_ftp.py. In the Dive every other pi
 first picture at or after the one due. Vita3K does not write GPU pixels back where the CPU reads them (all black
 there): capture its window instead.
 
+On the Vita build's renderer (2026-11-17, #146), `shot=` is `host/vita/vitagl.c`'s `shot`, not gxm.c's:
+- **N is the game frame**, not the count of pictures shown. In a field room at 30 pictures/s these differ by
+  about half.
+- The files are `ux0:data/kh1/vgl-shot-N-K.ppm`. K is 0 for the display and 3 for the 3D target.
+- `tools/vita/hw_run.sh` does not fetch them and does not delete them.
+- To fetch them, hold the kit's lock: `mkdir ~/.cache/vita-port-kit/hw.lock`, write your PID to its `pid` file and
+  export `HW_LOCK_HELD`. Then use `tools/vita/hw_ftp.py ls` / `get` with `HW_GAME=tools/vita/hw.game`.
+- Every run and session writes into the same folder, and older runs' files stay there. Give each run its own shot
+  numbers (for example a different offset), or a later run overwrites an earlier one's pictures under the same name.
+
 ## Bad DMA sends on some runs only: `end` is not moved with the data segment (2026-11-03)
 
 A hardware run of main f8afa7e1 logged ~14,650 bad DMA sends by frame 23,000, every one `tag at 852e9ff0 outside`

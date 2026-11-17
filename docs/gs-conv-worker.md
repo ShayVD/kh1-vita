@@ -133,18 +133,58 @@ The host's split over the whole Traverse Town run (qemu, seconds of the run's GP
 | **GS ops on the GPU thread** | **69.4** | **47.6** |
 | the worker's conversions | 0 | 33.4 |
 
-## The Vita pair (owed)
+## The Vita pair (2026-11-17, issue #144)
 
-VPK `build/VPK/KH-Vita-0.8.191.vpk`: this branch merged with main (so with the item names' fix of #128); 0.8.190
-is the same GS code on the older decomp pin, the build the Vita3K pair above ran. Both are also in the main checkout's
-`build/VPK/`. Two runs a side, alternated (on, off, on, off), Traverse Town by the usual route (`skipscenes=1`, as
-tt-route-skipscenes.md says the route needs):
+VPK `build/VPK/KH-Vita-0.8.220.vpk` (main at e16fb238, vitaGL 2b5f7389), on the PS Vita at 192.168.1.4 through
+`tools/vita/hw_run.sh` (`HW_KEEP_APP=1`: the owner's eboot.bin and config.txt went back after each run, read back
+identical). A Vita3K smoke run first (`gsconv=1`): Traverse Town from frame 2,841, to `6400 frames: stop`. Then four
+console runs, alternated (on, off, on, off), Traverse Town by the usual route:
 
 ```
-renderer=native fps=1 wide=1 frames=6400 skipscenes=1 pad=ux0:data/kh1/tt_vita.txt goto=3,0,0 gsconv=1
-renderer=native fps=1 wide=1 frames=6400 skipscenes=1 pad=ux0:data/kh1/tt_vita.txt goto=3,0,0 gsconv=0
+renderer=native fps=1 wide=1 frames=6400 skipscenes=1 goto=3,0,0 gsconv=1   (PAD=tests/host/pads/tt_vita.txt)
+renderer=native fps=1 wide=1 frames=6400 skipscenes=1 goto=3,0,0 gsconv=0
 ```
 
-Read per window in the First District: the `rec/submit` line's recording, the `recording's GS ops` line, the `gs
-worker` busy line and the waits for the GPU thread, pictures/s. Done when the recording is lower with `gsconv=1` in both
-runs, the worker's busy clock rises by less than its wait, and nothing on the screen differs.
+All four reached `frames=` (390 s each) and entered Traverse Town's First District (world 3 room 0) at frame 2,838
++/- 1. The table is the mean of the 32 watchdog windows (2.005 s each) from frame ~3,040 to the run's end, ms a
+window (the logs and the script that reads them, `fdwin.py`, are in the main checkout's `build/hw/0.8.220-gsconv/`):
+
+| part | on (run 1) | on (run 3) | off (run 2) | off (run 4) |
+| --- | --- | --- | --- | --- |
+| state ops: draw state and pass derived | 0 | 0 | 31.6 | 31.8 |
+| state ops: the rest | 19.8 | 20.4 | 10.3 | 10.4 |
+| primitive ops: vertices | 4.6 | 4.7 | 41.0 | 39.9 |
+| primitive ops: the recorder | 60.7 | 58.2 | 55.6 | 55.0 |
+| strip ops: vertices | 3.4 | 3.6 | 8.7 | 8.7 |
+| strip ops: the recorder | 13.2 | 13.9 | 13.2 | 13.6 |
+| **the GS ops on the GPU thread** | **101.7** | **100.8** | **160.4** | **159.4** |
+| the worker's conversions (`the worker made`) | 50.6 | 54.0 | 0 | 0 |
+| **recording** (`rec/submit` line) | **571.0** | **568.7** | **620.8** | **615.9** |
+| submit (`rec/submit` line) | 1,045.1 | 1,045.8 | 1,023.3 | 1,024.7 |
+| of the submit, waits for the GPU (`gpu:` line) | 203.8 | 202.7 | 187.3 | 187.9 |
+| the GPU thread in all (`recording:` line) | 1,616.6 | 1,615.0 | 1,644.7 | 1,641.1 |
+| GS worker busy | 1,455.6 | 1,443.5 | 1,387.0 | 1,386.1 |
+| the GS worker's waits for the GPU thread | 357.8 | 353.0 | 386.7 | 392.5 |
+| the game's waits for the GS worker | 237.2 | 227.3 | 230.6 | 234.0 |
+| pictures/s | 25.9 | 26.0 | 26.0 | 26.0 |
+
+**The done criteria hold, so `gsconv=1` stays the default:**
+
+- **The recording is lower with `gsconv=1` in both runs**: 571 and 569 against 621 and 616, **-49 ms a window
+  (-8 %)**. The GS ops on the GPU thread fall from ~160 to ~101 ms (**-59, -37 %**), the ~55 the 0.8.0 table forecast.
+  The derived state and the vertices go (31.7 + 40.5 + 8.7 -> 0 + 4.7 + 3.5); the state ops' rest rises by ~10 (the copy
+  of the worker's draw state and pass) and the primitive ops' recorder by ~4.
+- **The worker's busy clock rises by less than its wait**: +63 ms a window (1,450 against 1,387, +4.5 %; its own clock
+  for the conversions says ~52), while it still waits ~355 ms a window for the GPU thread (~34 less than with
+  `gsconv=0`). The game's waits for the worker do not move (232 against 232 ms).
+- **Nothing on the screen differs**: three more runs with `frames=7000 ... shot=5900,1060,2` (on, off, on). The
+  off run and the second on run each wrote the 3D target at GPU frame 5,604 (Traverse Town's arrival event, Goofy and a
+  subtitle line, so GS-path text over the 3D), and the two are **identical pixel for pixel** (`tools/vita/ppmcmp.py`).
+  The runs wrote no display picture and no second picture, and the first on run wrote none of its own (why was not
+  looked into); the host's 36 / 36 and 22 / 22 identical hash lines above stand for the rest.
+
+**What it does not change: pictures/s.** It stays at 26.0 on and off. Of the ~49 ms the recording saves, ~22 come
+back in the submit, of which ~16 are more waits for the GPU: the GPU thread reaches the GPU sooner and waits for it.
+In this route's First District the GPU thread in all is ~1,615 of 2,005 ms and the GS worker ~1,450, so neither CPU
+thread is what holds the pictures; the step frees ~27 ms a window on the GPU thread for the steps after it (step 7's
+recorder, which is now ~60 % of the GS ops' ~101 ms, and the native draws' recording).
