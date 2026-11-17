@@ -1099,3 +1099,29 @@ the whole map, no planes):
 | po00_02 | 1,118 | 109 | 116 |
 | po00_04 | 1,283 | 22 | 32 |
 | dh00_03 | 604 | 45 | 52 |
+
+**Found in Vita3K (0.1.1560), fixed in 0.1.1561.** The first Vita3K run crashed in `p2_flush` a few frames after
+arriving in room 7: M4's held run (`m23_run` / `m23_tw` and the flush's pointer array) was 256 stubs long, while
+`kh1_vu1_map23_max()` is 2,035 on the Vita. In the game's order a texture change ended every P2 run long before 256;
+grouped, a run of one texture state passes it and wrote over the statics after the arrays. The arrays are 2,048 now and
+the limit is clamped to them (`m23_max`). natmap_test's P2 section now runs with the Vita's limit: on the old code it
+fails (po00_06: 440 stubs wrong), on the new one all 13 maps pass.
+
+**Vita3K (0.1.1561, `tt_vita.txt goto=6,7,0 frames=5600 hold=4000,4600,5300 drawstat=1`, Vita3K's card, the jump at
+frame 2,867).** Per picture over the windows in room 7 (one P2 chain a picture):
+
+| run | pictures | P2 batches | P2 DIRECTs | 3D draws |
+| --- | --- | --- | --- | --- |
+| `natp2sort=0` | 1,286 | 720 | 601 | 862 |
+| `natp2sort=1` | 1,250 | 733 | 17.2 | 334 |
+| `natp2sort=1` again | 1,265 | 728 | 17.1 | 330 |
+
+- Draws a picture **-61%** (862 -> ~332). In the stretches where the view stays put: ~540 -> ~180-190.
+- What is left (drawstat in a heavy window, 286 draws a frame): split by texture 17,855 (most are P3, mesh B, translucent
+  and kept in the game's order: 14,579 texture changes a window, ~240 a picture) and by matrices 9,295 (renderer B's
+  objects). P2 is no longer among them.
+- Window captures at the holds (`pngcmp.py`, title bar and FPS counter masked): frames 4,600 and 5,300 **identical**
+  between `natp2sort=1` and `0`; at 4,000 only a ~140 x 220 box differs (Tigger moving), and the two `natp2sort=1` runs
+  differ there as much as on / off do.
+- Every run reached `5600 frames: stop`; no guest memory fault in Vita3K's output.
+- Vita3K's timing is not the console's: the GPU thread's slack is for the Vita pair to show.
