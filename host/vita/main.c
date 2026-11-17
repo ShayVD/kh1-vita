@@ -220,6 +220,9 @@
  *       natjcmb=N             0.0.55: that memory in MiB (default 8 since 0.0.61; 4 before)
  *       natjcworld=0|1|2      2026-11-16 (docs/natjc-world-reset.md): natjc's memory emptied at a world change (1, the
  *                             default), at every room change (2), or never (0, as before); the natjc line counts the resets
+ *       natjcahead=N          2026-11-17 (docs/natjc-pool0-ahead.md): an allocation in pool 0 that does not fit takes a
+ *                             margin of N / 16 of its GPU bytes ahead of the FIFO head out of the lookup together, freed
+ *                             once JC_KEEP frames old (default 4, 1-8); 0 off, only the head leaves the lookup (as before)
  *       drawstat=1            2026-11-12 (host/port/drawstat.c): why draws stay apart and what sorting could give, a line
  *                             a window (opt-in; host KH1_HOST_DRAWSTAT=1, or N for a line every N frames)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
@@ -2906,7 +2909,7 @@ static int watchdog(SceSize args, void *argp) {
                         x0 = kh1_cmd_natvb_ixm;
                     }
                     { /* 0.0.55 (cmdbuf.c natjc): the map ops drawn from their kept joined lists */
-                        static u32 o0, h0, m0, s0, n0, r0, b0;
+                        static u32 o0, h0, m0, s0, n0, r0, b0, ah0, af0;
                         {
                             static u32 h, m, r;
                             u32 a = kh1_cmd_jcplan_hits, b = kh1_cmd_jcplan_misses, c = kh1_cmd_jcplan_records;
@@ -2921,12 +2924,16 @@ static int watchdog(SceSize args, void *argp) {
                         }
                         vlog("kh1-vita: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u "
                              "dropped (an entry they name freed), %u no room; %u KiB of %u in use, %u entries; check mode "
-                             "%u differing; natjcworld=%d: %u resets, %u ops waited for one\n", kh1_cmd_natjc,
+                             "%u differing; natjcworld=%d: %u resets, %u ops waited for one; natjcahead=%d: %u taken out "
+                             "of the lookup ahead, %u freed ahead\n", kh1_cmd_natjc,
                              kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
                              kh1_cmd_natjc_runs - r0, kh1_cmd_natjc_made - m0, kh1_cmd_natjc_stale - s0,
                              kh1_cmd_natjc_noroom - n0, kh1_cmd_natjc_used >> 10, kh1_natjc_bytes >> 10,
                              kh1_cmd_natjc_entries, kh1_cmd_natjc_bad - b0, kh1_cmd_natjcworld, kh1_cmd_natjc_resets,
-                             kh1_cmd_natjc_waits);
+                             kh1_cmd_natjc_waits, kh1_cmd_natjcahead, kh1_cmd_natjc_ahead - ah0,
+                             kh1_cmd_natjc_aheadfreed - af0);
+                        ah0 = kh1_cmd_natjc_ahead;
+                        af0 = kh1_cmd_natjc_aheadfreed;
                         o0 = kh1_cmd_natjc_ops;
                         { /* 0.0.63 (cmdbuf.c natjcb) */
                             static u32 bh0, br0, bm0, bd0, bs0, bb0, bn0;
@@ -4447,6 +4454,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "natjcmb") == 0) kh1_vita_natjc_mb = (u32)atoi(v);
     else if (strcmp(line, "natjcworld") == 0) kh1_cmd_natjcworld = atoi(v); /* 2026-11-16: cmdbuf.c */
+    else if (strcmp(line, "natjcahead") == 0) kh1_cmd_natjcahead = atoi(v); /* 2026-11-17: cmdbuf.c jc_ahead */
     else if (strcmp(line, "drawstat") == 0) kh1_cmd_drawstat = atoi(v); /* 2026-11-12: drawstat.c (opt-in) */
     else if (strcmp(line, "zstore") == 0) { extern int kh1_gs_zstore; kh1_gs_zstore = atoi(v); } /* 2026-11-13 (gsimage.c) */
     else if (strcmp(line, "waitprof") == 0) kh1_wp_on = atoi(v) != 0; /* 2026-11-13: the threads' waits (opt-in) */
@@ -4762,6 +4770,8 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: natjcsplit=%u (1: independent equal map/replay and chain entry/byte arenas; total budgets unchanged)\n", kh1_cmd_jc_split());
     vlog("kh1-vita: natjcworld=%d (natjc's memory emptied: 1 at a world change, 2 at a room change, 0 never)\n",
          kh1_cmd_natjcworld);
+    vlog("kh1-vita: natjcahead=%d (an allocation in pool 0 that does not fit: %d / 16 of its GPU bytes ahead of the head "
+         "leave the lookup together; 0 the head alone)\n", kh1_cmd_natjcahead, kh1_cmd_natjcahead);
     awake_start(); /* 2026-11-14: before the shader cache and the first loads */
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
