@@ -230,6 +230,12 @@ at 4,800 / 5,300 / 5,790 / 6,300; build/ff/v3k/ in the worktree):
 
 ## On the Vita (2026-11-15, VPK 0.7.33, four runs)
 
+**Correction (2026-11-16): these four runs are Destiny Islands, not Traverse Town.** `tt_vita.txt` without
+`goto=3,0,0` loads the card's newest save, the Seaside Shack; the logs read `world 1 room 1` at frame 2,535 and
+`world 1 room 0` at 4,285, and no world 3. Read "First District", "the save's room", "the pause menu" and "the
+busier view" below as the island's walk, the shack, the pause menu on the island and the island's horizon. The
+Traverse Town A/B is in [owed-vita-checks.md](owed-vita-checks.md)'s batch (with `goto=3,0,0`).
+
 `build/ff/vita_batch.sh` through `tools/vita/hw_run.sh`, 21:36-22:05, logs in `build/hw/0.7.33-tt-*` of the main
 checkout; the owner's config plus `renderer=native fps=1 wide=1 skipscenes=0`, `tt_vita.txt frames=7000`. One run a
 setting (earlier runs of one setting repeat to 0.1-0.2 pictures/s). Means of the watchdog's 2 s windows inside a
@@ -268,14 +274,29 @@ busier view 18.7 / 18.8 / 19.1 / 19.2.
 
 ## Vita runs still owed
 
-1. The pictures: `shot=5000,1,1` with the defaults and with `regmap=0` (compared with `build/ff/ppmcmp.py`), and
-   play by eye with the defaults (Traverse Town, Destiny Islands, a room change, the pause menu, a fight): no host
-   check can show a race of `framewait=0`; a texture, palette or model from the wrong frame would show as one wrong
-   picture. `framewait=1` is the switch if anything does. **Not done: nobody has looked at the screen yet.**
-2. A second run of each setting, and Destiny Islands (`distart=1 frames=12000`) with the defaults and both off.
-3. `gputime=1` with the defaults, with both off and with `hoist=0`: the GPU's ms by target kind, and what one split
-   of the 3D scene costs (the basis for "Left").
-   `SHORT=0 build/ff/vita_batch.sh` runs all of these (12 runs, ~85 min).
+**Run on the console, 2026-11-17** (VPK 0.8.180; [owed-vita-checks.md](owed-vita-checks.md) "On the Vita"). The
+pictures: `regmap=0` is pixel-identical to the defaults at the pause menu and in the First District. Real First
+District (`goto=3,0,0`, two runs each, agreeing to 0.1): the defaults 28.85 / 22.65 pictures/s against both off
+28.3 / 20.15 in the stretches 3,200-4,450 and 4,450-5,700, so **+0.55 and +2.5 (+12 %)**. The heavier stretch's gain
+is all `framewait=0`'s (`regmap=0` alone: 22.8), and most of the lighter stretch's is `regmap`'s (`regmap=0` alone:
+28.4). With both off, the GPU thread waits 555 ms a 2 s window at the frame's start; with the defaults, 2-3 ms. The
+island holds 29.9 either way. `gputime=1`: the 3D target is 70-75 % of the GPU's busy time and step 3 leaves it as
+it was (1,181 against 1,169 ms a window): the gain is the wait it removes. `hoist=0` adds 50-70 ms of 3D target a
+window and no change in pictures/s. The by-eye play is still the owner's. The list below is the earlier state.
+
+Updated 2026-11-16 (ticket 8 of the 0.8.0 run's triage; [owed-vita-checks.md](owed-vita-checks.md), one batch on
+VPK 0.8.180 with steps 1 and 6):
+
+1. The pictures. **Done since**: pr99-review-fixes.md's console pictures of the First District with these defaults
+   (0.7.110 / 0.7.112, `goto=3,0,0`, frame 6,961) are whole; the owner's 0.8.0 play run (defaults, End of the World
+   to Traverse Town) reported nothing broken, though nobody was looking for these faults; Vita3K's pairs on 0.8.180 are
+   in owed-vita-checks.md. **Left**: `tools/vita/owed_checks.sh pictures` (`shot=5900,1060,2` with the defaults twice
+   and with `regmap=0`, compared by `tools/vita/ppmcmp.py` against the defaults' own run-to-run floor), and the owner's
+   look by eye (its list is in owed-vita-checks.md).
+2. The A/B in Traverse Town itself (the 0.7.33 runs were the island, above): `owed_checks.sh speed` runs both off
+   twice in the First District (`goto=3,0,0`) against the `pictures` part's two default runs, and Destiny Islands
+   (`distart=1 frames=12000`) with the defaults and both off. `framewait=1` alone is dropped from the list.
+3. `gputime=1` with the defaults, with both off and with `hoist=0`: `owed_checks.sh gputime` (optional, 3 runs).
 
 ## Left
 

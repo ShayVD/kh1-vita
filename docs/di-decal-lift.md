@@ -204,3 +204,18 @@ Q, the GS's integers) through the GS path, so the way back to drawing them nativ
 setting, which is not this fault's and not looked into here. The host runs meant to show the ledge with float depth
 did not reach it (all four pictures are the shack's inside, where the save loads; the placing this session gave the
 stand-in did not take), so nothing new was learned on the host.
+
+**Closed, 2026-11-17** (VPK 0.8.180, `natp23eye=0` the default; [owed-vita-checks.md](owed-vita-checks.md) "On
+the Vita"). The route ran on the console (`dd-def`). All 20 pictures of the ledge, the bridge and the wet sand are
+whole, with no white triangle and no pale wedge at 4,658, 5,708 or 5,858 or elsewhere. The route now plays a few
+frames apart from 0.7.50's, so the planned pixel counts against 0.7.50's pictures differ by the same amount from both
+of its runs, and the check was made by eye.
+
+**Owed, 2026-11-16** (ticket 8 of the 0.8.0 run's triage; [owed-vita-checks.md](owed-vita-checks.md)). Still no
+console run of a build with `natp23eye=0` as the default. The owner's 0.8.0 play run (default on) went from End of
+the World to Traverse Town, not Destiny Islands, so it says nothing about these places. Vita3K cannot clear it (it
+drew natp23eye's fans right where the console did not); its 0.8.180 pictures are in owed-vita-checks.md. **Left**:
+`tools/vita/owed_checks.sh pictures` starts with this route on VPK 0.8.180 (`dd-def`: `di_decal_vita.txt
+frames=9300 goto=1,0,1 shot=3007,150,20`, the defaults) and `report` compares its 20 pictures with 0.7.50's
+`natp23eye=0` run (`build/hw/0.7.50-dd-eye0`, whole) and `natp23eye=1` run (`0.7.50-dd-def`, the faults) by pixels
+over 32 levels. Closed when they match the first and the triangle's and the wedge's places are clean.

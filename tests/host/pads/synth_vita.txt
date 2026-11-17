@@ -1,0 +1,87 @@
+# synth_vita.txt (2026-11-17, triage ticket 4, docs/cdram-skips.md): Traverse Town's synthesis shop (room 11) and its
+# synthesis list on the Vita's own card. items_vita.txt's load of save 07 (six DOWNs on the load list), with config
+# goto=3,11,52 to the synthesis shop; there the field menu's Items, Equipment and Status pages (items_vita.txt's
+# steps), then itemnames_en.txt's synthesis steps 1,000 frames later: `goto vm 4` (the synthesis Moogle), talk, the
+# first answer opens the synthesis list, CIRCLE picks the first recipe, DOWN, then CROSS out. The 0.8.0 run skipped
+# 84 draws in this room, 44 of them in the synthesis menu. NEEDS decomp f35722c3 (item names; else the Vita crashes).
+#   tools/vita/hw_run.sh OUT 1800 goto=3,11,52 frames=11600 renderer=native fps=1   (PAD=this file; one key an arg)
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 DOWN
+2502 -
+2540 CIRCLE
+2542 -
+2840 CIRCLE
+2842 -
+3140 CIRCLE
+3142 -
+3240 - waitplayer
+3600 START
+3606 -
+4000 CIRCLE
+4006 -
+4400 CIRCLE
+4406 -
+4900 CROSS
+4906 -
+5200 CROSS
+5206 -
+5500 DOWN
+5506 -
+5700 CIRCLE
+5706 -
+6100 CIRCLE
+6106 -
+6600 CROSS
+6606 -
+6900 CROSS
+6906 -
+7100 DOWN
+7106 -
+7200 DOWN
+7206 -
+7300 DOWN
+7306 -
+7600 CIRCLE
+7606 -
+8000 RIGHT
+8006 -
+8300 RIGHT
+8306 -
+8600 CROSS
+8606 -
+8800 CROSS
+8806 -
+9000 - goto vm 4
+9400 CIRCLE
+9404 -
+9700 CIRCLE
+9704 -
+10100 CIRCLE
+10104 -
+10400 DOWN
+10404 -
+10700 CROSS
+10704 -
+10900 CROSS
+10904 -
+11100 CROSS
+11104 -
+11500 end

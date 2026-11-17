@@ -1,0 +1,60 @@
+# natjc_di_tt_vita.txt (2026-11-16, docs/natjc-world-reset.md): the hardware form of natjc_al_tt_en.txt.  tt_vita.txt's
+# load of the card's newest save (on the Vita's card the Destiny Islands) and its walk there to 5,600, no menu; then
+# config goto=3,0,0@5800 takes Sora to Traverse Town's First District.  START at 6,500 skips the arrival event
+# (skipscenes=1, hw_run.sh's default for pad runs; docs/tt-route-skipscenes.md); if no event is running it opens the
+# field menu, which DOWN, CROSS close as in tt_vita.txt.  From 7,000 the camera turns round (the right stick) with a walk
+# forward and back every 600 frames, to 11,000.
+#   config.txt: pad=ux0:data/kh1/natjc_di_tt_vita.txt goto=3,0,0@5800 frames=11000 skipscenes=1 jcdiag=1 natjcworld=0|1
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - 128 128 128 0
+3700 - 128 128 255 128
+3900 - 128 128 128 255
+4200 - 128 128 0 128
+4400 -
+4500 - 255 128 128 128
+4700 -
+4800 - 128 128 128 0
+5300 - 128 128 255 0
+5600 -
+6500 START
+6504 -
+6700 DOWN
+6704 -
+6900 CROSS
+6904 -
+7000 - 255 128 128 128
+7300 - 255 128 128 0
+7450 - 0 128 128 255
+7600 - 255 128 128 128
+7900 - 255 128 128 0
+8050 - 0 128 128 255
+8200 - 255 128 128 128
+8500 - 255 128 128 0
+8650 - 0 128 128 255
+8800 - 255 128 128 128
+9100 - 255 128 128 0
+9250 - 0 128 128 255
+9400 - 255 128 128 128
+9700 - 255 128 128 0
+9850 - 0 128 128 255
+10000 - 255 128 128 128
+10300 - 255 128 128 0
+10450 - 0 128 128 255
+10600 - 255 128 128 128
+10900 - 255 128 128 0
+11000 -

@@ -151,7 +151,8 @@ captures) is the usual one: the frame has no work to do.
 
 The 16 texture skips of the first pair now say why: `kh1-vgl: texture skip: <reason> (call N)`, one of a target with
 no memory, no cache entry or loose texture, an entry with no GL texture, an entry holding another TEX0, a size that
-differs, no tile texture, or no palette.
+differs, no tile texture, or no palette. (2026-11-17: since main's texmiss the line is
+`kh1-vgl: draw with no texture (<reason>): slot, size, psm, tbp, frame`, which replaces this one.)
 
 Checked: cmdbuf_test (frame 7 now expects one rotation; 135 checks pass); `-fsyntax-only` with the Vita's flags on
 main.c, vitagl.c, cmdbuf.c and gxmrec.c. Not yet run on the host stand-in with several shadows: the host's Destiny

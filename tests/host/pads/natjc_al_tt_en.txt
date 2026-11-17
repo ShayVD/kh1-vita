@@ -1,0 +1,109 @@
+# natjc_al_tt_en.txt (2026-11-16, docs/natjc-world-reset.md): two worlds in one session.  Save 06 (Agrabah Storage,
+# al_en.txt's load and its walk to Main Street with the attacks there, to 5,704), then standing; the room jump
+# KH1_HOST_GOTO=3,0,0@6200 takes Sora to Traverse Town's First District, where from 7,000 the camera turns round
+# (the right stick) with a walk forward and back every 600 frames, to show the district's whole map.
+#   KH1_HOST_MC=mc0 KH1_HOST_CD=go KH1_HOST_ISO=en.iso KH1_HOST_GOTO=3,0,0@6200 KH1_HOST_VITALIKE=1 KH1_HOST_NATJCMB=8 \
+#   KH1_HOST_NATJCLINE=300 KH1_HOST_PAD=tests/host/pads/natjc_al_tt_en.txt KH1_HOST_FRAMES=11000 ... kh1-arm
+# The fresh start for comparison: natjc_tt_en.txt (the same Traverse Town part, straight after the load).
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer
+3400 - goto 0 150
+3900 - goto 0 -3300
+4400 - goto 0 -3300
+4500 CIRCLE goto 0 -3300
+4504 - goto 0 -3300
+4540 CIRCLE goto 0 -3300
+4544 - goto 0 -3300
+4580 CIRCLE goto 0 -3300
+4584 - goto 0 -3300
+4620 CIRCLE goto 0 -3300
+4624 - goto 0 -3300
+4660 CIRCLE goto 0 -3300
+4664 - goto 0 -3300
+4700 CIRCLE goto 0 -3300
+4704 - goto 0 -3300
+4740 CIRCLE goto 0 -3300
+4744 - goto 0 -3300
+4780 CIRCLE goto 0 -3300
+4784 - goto 0 -3300
+4820 CIRCLE goto 0 -3300
+4824 - goto 0 -3300
+4860 CIRCLE goto 0 -3300
+4864 - goto 0 -3300
+4900 CIRCLE goto 0 -3300
+4904 - goto 0 -3300
+4940 CIRCLE goto 0 -3300
+4944 - goto 0 -3300
+4980 CIRCLE goto 0 -3300
+4984 - goto 0 -3300
+5020 CIRCLE goto 0 -3300
+5024 - goto 0 -3300
+5060 CIRCLE goto 0 -3300
+5064 - goto 0 -3300
+5100 CIRCLE goto 0 -3300
+5104 - goto 0 -3300
+5140 CIRCLE goto 0 -3300
+5144 - goto 0 -3300
+5180 CIRCLE goto 0 -3300
+5184 - goto 0 -3300
+5220 CIRCLE goto 0 -3300
+5224 - goto 0 -3300
+5260 CIRCLE goto 0 -3300
+5264 - goto 0 -3300
+5300 CIRCLE goto 0 -3300
+5304 - goto 0 -3300
+5340 CIRCLE goto 0 -3300
+5344 - goto 0 -3300
+5380 CIRCLE goto 0 -3300
+5384 - goto 0 -3300
+5420 CIRCLE goto 0 -3300
+5424 - goto 0 -3300
+5460 CIRCLE goto 0 -3300
+5464 - goto 0 -3300
+5500 CIRCLE goto 0 -3300
+5504 - goto 0 -3300
+5540 CIRCLE goto 0 -3300
+5544 - goto 0 -3300
+5580 CIRCLE goto 0 -3300
+5584 - goto 0 -3300
+5700 - goto 0 -2300
+5800 -
+7000 - 255 128 128 128
+7300 - 255 128 128 0
+7450 - 0 128 128 255
+7600 - 255 128 128 128
+7900 - 255 128 128 0
+8050 - 0 128 128 255
+8200 - 255 128 128 128
+8500 - 255 128 128 0
+8650 - 0 128 128 255
+8800 - 255 128 128 128
+9100 - 255 128 128 0
+9250 - 0 128 128 255
+9400 - 255 128 128 128
+9700 - 255 128 128 0
+9850 - 0 128 128 255
+10000 - 255 128 128 128
+10300 - 255 128 128 0
+10450 - 0 128 128 255
+10600 - 255 128 128 128
+10900 - 255 128 128 0
+11000 -
