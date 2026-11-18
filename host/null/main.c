@@ -1866,6 +1866,10 @@ int main(int argc, char **argv) {
             extern int kh1_pipes_rq_frame;
             kh1_pipes_rq_frame = atoi(getenv("KH1_HOST_RECFRAME"));
         }
+        if (getenv("KH1_HOST_SNAPCHUNK")) { /* #182: pipes.c's texel copy in chunks (the Vita's snapchunk=; 2 checks) */
+            extern int kh1_pipes_snapchunk;
+            kh1_pipes_snapchunk = atoi(getenv("KH1_HOST_SNAPCHUNK"));
+        }
         if (getenv("KH1_HOST_NATSPAN")) { /* 2026-11-01: 0 each native record its own recording op (pipes.c) */
             extern int kh1_pipes_nat_span;
             kh1_pipes_nat_span = atoi(getenv("KH1_HOST_NATSPAN"));
