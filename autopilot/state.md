@@ -1,0 +1,71 @@
+# Autopilot state: Kingdom Hearts Final Mix (kh1-vita)
+
+Written by the port-autopilot coordinator (vita-port-kit `playbooks/port-autopilot`) at the end of every tick and
+committed on the `autopilot` branch. The JSON block is what the tools read
+(`autopilot.py check autopilot/state.md`); the notes under it are for people.
+
+```json
+{
+  "version": 1,
+  "game": "kh1",
+  "phase": 8,
+  "workers": [],
+  "last_good": "",
+  "baselines": {
+    "run_dir": "",
+    "commit": ""
+  },
+  "hardware_runs": [],
+  "perf_candidates": [],
+  "owner_decisions": [],
+  "attempts": {},
+  "blocked": [],
+  "issues_filed": {
+    "date": "",
+    "phase": 8,
+    "count": 0
+  },
+  "round": {
+    "n": 0,
+    "base_run_dir": "",
+    "base_commit": "",
+    "started_at": "",
+    "filed": 0,
+    "investigated": false
+  },
+  "rounds_without_gain": 0,
+  "hardware_pending": null,
+  "job": null,
+  "batch": null,
+  "external": [
+    164
+  ]
+}
+```
+
+Fields: `workers[]` = {issue, branch, worktree, pids, started_at, last_commit_at, files, agent, reported} (`agent` is
+the coordinator's Agent id for the worker; `reported` is true once it has reported and waits for its gate);
+`baselines` = the Vita3K run folder (an absolute path) and commit the gate compares against; `hardware_runs[]` =
+{date, commit, vpk, sha1, fps: {scene: n}}; `perf_candidates[]` = {title, expected, issue}; `owner_decisions[]` =
+{issue, question, default_taken, switch}; `attempts` = {"issue number": tries}; `blocked` = the issue numbers the
+coordinator labelled `blocked` (a number whose label is gone was unblocked by the owner); `round` = {n, base_run_dir,
+base_commit, started_at, filed, investigated}: the current round in phases 8-9, measured against `base_run_dir`;
+`hardware_pending` = {since, commit, step} while a hardware checkpoint pauses dispatch, else null; `job` = {kind,
+issue, step, pid, out, started_at} while a coordinator job runs in the background, else null; `batch` = {n, branch,
+base, issues, merges, step} while `build_mode` is `batched` and gated branches wait for one shared build, else null. Times (`started_at`,
+`last_commit_at`) are ISO 8601; with no offset they are UTC.
+
+`issues_filed` = {date, phase, count}: how many issues were filed on that **UTC** date (YYYY-MM-DD) in that
+phase. The limit (`max_issues_per_day`, 20) applies per phase per day; a stale date or another phase leaves the
+full limit.
+
+Tool exit codes (`autopilot.py`): 0 ok, 1 check errors, 2 usage, 3 unreadable input; for `stop-check`, 10 =
+continue.
+
+## Notes
+
+(The coordinator's short log: one line per tick that changed something.)
+
+- `external[]` (kh1-vita addition): open issues another session works on; the coordinator drops them from `$I` before `pick` and never dispatches them. #164 (2026-11-18, the owner).
+- Vita3K: `shot=` pictures are black and kh1 has no window-capture hold protocol, so gate step 4 (pictures) is off (`shots.enabled: false`) until it does. kh1 logs no `vpk-perfcount` lines yet, so gate step 5 skips (BASE has none) until a phase-8 issue adds them.
+- Disc: `out/en.iso` (out -> build/work, ignored), not runtime/; AGENTS.md allows runtime/ and build/.
