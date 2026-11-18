@@ -48,15 +48,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "ac55e3cdaab5bc5d0"
     },
     {
-      "issue": 176,
-      "branch": "auto/176-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-176",
+      "issue": 178,
+      "branch": "auto/178-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-178",
       "pids": [],
-      "started_at": "2026-11-18T13:02:00Z",
+      "started_at": "2026-11-18T13:15:00Z",
       "files": [
-        "host/vita/main.c"
+        "tools/vita/hw.game"
       ],
-      "agent": "a078261b35fbf3527"
+      "agent": "a301f83a3d87a0d51"
     }
   ],
   "last_good": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
@@ -72,14 +72,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 9
+    "count": 10
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 8,
+    "filed": 9,
     "investigated": false
   },
   "rounds_without_gain": 0,
@@ -92,12 +92,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "issues": [
       140,
       172,
-      174
+      174,
+      176
     ],
     "merges": [
       "3281f28c",
       "e3900842",
-      "ded2c1fa"
+      "ded2c1fa",
+      "fc335368"
     ],
     "step": "open"
   },
@@ -149,3 +151,4 @@ continue.
 - 2026-11-18T12:30Z phase 8: #140 gated into batch 2 (open); filed #175 (host container recipe); workers on #174 #170 #172 #173 #175. Vita3K: 0 failures.
 - 2026-11-18 phase 8: #172 gated into batch 2. Kit follow-up (vendor.sh per-path commits) belongs in vita-port-kit, not filed here.
 - 2026-11-18T13:00Z phase 8: #174 gated into batch 2 (routes di/tt/tt2, scenes in Traverse Town; Vita3K needs ux0:data/kh1/mc-autopilot, a copy of runtime/vita-mc0); filed #176 (di_start truncation), #177 (tt2 freeze). Baseline must be rebuilt on the new routes after batch 2.
+- 2026-11-18 phase 8: #176 gated into batch 2 (now #140 #172 #174 #176; its Vita3K check is in reports/176-1.md); filed #178 (hw.game sets di_start.txt aside).
