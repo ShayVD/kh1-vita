@@ -44,6 +44,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    },
    "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
    "note": "owner's free play in Traverse Town; pulled read-only"
+  },
+  {
+   "at": "2026-11-18T15:53Z",
+   "kind": "install only (put-eboot)",
+   "vpk": "runtime/autopilot/vpk/batch-4-abb0e7a7.vpk",
+   "version": "0.8.215",
+   "eboot_sha1": "378cf6e25a88ace587e264caea259771e3f55498",
+   "issues": [
+    180,
+    173
+   ],
+   "note": "owner asked; installed before batch 4 route tests finished"
   }
  ],
  "perf_candidates": [],
