@@ -11,37 +11,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 170,
-      "branch": "auto/170-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-170",
+      "issue": 179,
+      "branch": "auto/179-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-179",
       "pids": [],
-      "started_at": "2026-11-18T12:30:00Z",
+      "started_at": "2026-11-18T14:45:00Z",
       "files": [
-        "tests/port_selftest.sh"
+        "host/null/pipes.c",
+        "host/null/main.c",
+        "host/vita/main.c",
+        "docs/di-texture-lookup-stall.md"
       ],
-      "agent": "a90d1baba04480f57",
-      "last_commit_at": "2026-11-18T12:20:44+00:00",
-      "reported": true,
-      "gated": true
+      "agent": "a00e9ef752056dfa5"
     },
     {
-      "issue": 178,
-      "branch": "auto/178-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-178",
+      "issue": 180,
+      "branch": "auto/180-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-180",
       "pids": [],
-      "started_at": "2026-11-18T13:15:00Z",
+      "started_at": "2026-11-18T14:45:00Z",
       "files": [
-        "tools/vita/hw.game"
+        "docs/di-room3-game-stall.md",
+        "tests/host/pads/"
       ],
-      "agent": "a301f83a3d87a0d51",
-      "reported": true,
-      "gated": true
+      "agent": "ac4e2630ccc6450c4"
     }
   ],
-  "last_good": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
+  "last_good": "c04fe5db5b367d403414810cce0b668b046c749d",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
-    "commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
+    "commit": "c04fe5db5b367d403414810cce0b668b046c749d"
   },
   "hardware_runs": [
     {
@@ -85,8 +84,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": {
     "n": 1,
-    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
-    "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
+    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
+    "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
     "started_at": "2026-11-18T12:10:00Z",
     "filed": 14,
     "investigated": false
@@ -97,27 +96,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "kind": "batch",
     "issue": null,
     "step": 3,
-    "pid": 50478,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
-    "started_at": "2026-11-18T14:10:00Z"
+    "pid": 77610,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-3",
+    "started_at": "2026-11-18T15:20:00Z"
   },
   "batch": {
-    "n": 2,
-    "branch": "autopilot-batch-2",
-    "base": "1715a94caccb53cebff9e34dbbfc64a6c081077f",
+    "n": 3,
+    "branch": "autopilot-batch-3",
+    "base": "c04fe5db5b367d403414810cce0b668b046c749d",
     "issues": [
-      140,
-      172,
-      174,
-      176,
-      175
+      170,
+      178
     ],
     "merges": [
-      "3281f28c",
-      "e3900842",
-      "ded2c1fa",
-      "fc335368",
-      "71df85f3"
+      "7d748d07",
+      "22b23d7f"
     ],
     "step": "testing"
   },
@@ -179,3 +172,6 @@ continue.
 - 2026-11-18 phase 8: #170 gated (make test on macOS exit 0, 1m40); waits for batch 3 with #178; filed #181 (crossfade guard).
 - 2026-11-18T14:10Z phase 8: batch 2 built (71df85f3); routes di/tt/tt2 + #176 stale-script check running (runtime/autopilot/batch2-test.sh).
 - 2026-11-18T14:25Z phase 8: owner's second Vita play (Traverse Town, 0.0.170) pulled read-only; filed #182 (GS worker frame op 8132ab4d, 30-45 ms a frame) and #183 (room 10 DMA walks, ~880 draws a picture).
+- 2026-11-18T14:40Z phase 8: batch 2 passed (di/tt/tt2 + #176 check, Vita3K 0 failures); merged c04fe5db, pushed, closed #140 #172 #174 #175 #176. Baseline = runs/batch-2 (counters in Traverse Town); round 1's base moved to it (the batch-1 base was the title). Batch 3 (#170 #178) opened and testing.
+- 2026-11-18T14:45Z phase 8: batch 3 build running; workers on #179 #180.
+- 2026-11-18T15:20Z phase 8: batch 3 built (22b23d7f); routes + step 5 running (runtime/autopilot/batch-test.sh).
