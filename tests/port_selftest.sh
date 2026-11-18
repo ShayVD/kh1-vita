@@ -213,6 +213,24 @@ tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
+# #194 (#182, host/null/pipes.c snap_texels, config snapchunk=): the GPU thread's texel copy in reused chunks
+# against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
+# Vita when gcc -m32 links, else natively (macOS: pipes.c's weak references left to run time).
+SNAPCC=(); echo 'int main(void) { return 0; }' > "$W/snapm32.c"
+gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && SNAPCC=(-m32 -malign-double)
+[[ "$(uname -s)" == Darwin ]] && SNAPCC+=(-Wl,-undefined,dynamic_lookup)
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/snapchunk_test" \
+    "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+    "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+    "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+    "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+    "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+    "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" \
+    "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+    "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
+"$W/snapchunk_test" > "$W/snapchunk.log" || { cat "$W/snapchunk.log"; exit 1; }
+tail -n 1 "$W/snapchunk.log"
 if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/dmawalk_test" \
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
