@@ -1057,3 +1057,99 @@ buffers, drawstat.
   - No uniform-ring outage in either run. Texture skips 16 against 4, the #112 pattern; the routes' load differs.
   - **Decision: `natmats=64` stays the default.** It takes draws and some graphics-thread time off with the same picture;
     it is not a picture-rate gain by itself in this stretch.
+
+## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
+
+**What happened.** The owner's 0.0.169 run showed natmap giving up on its room in the Second District (world 3, room
+1) and room 24: about 900 chains a window walked whole as "room key changed", grid P0's walk at 268 ms a window
+against 164 in the First District, and the P0 program on VU1 for 136-320 ms a window. The room's key was the chain's
+colour scale (P0's vf31, P2 / P3's vf27) and P0's F, because `kh1_natmap_vert` multiplied every vertex colour by the
+scale when the cell was built. A new key reset the room, or, while the GPU still read the last room's draws (nearly
+always), the whole chain was walked (`keymiss`). That run's windows show it: five resets but hundreds of walked chains
+a window.
+
+**Why the key moves.** P0's colour scale is the game's `D_002BC190`. `light.c func_00122ab0` builds it each frame as
+the product of the colours of the active colour-light entities (kind 1 in the pool at `D_002C5C80`). Then
+`display.c func_00110e68` multiplies each lane by `D_002BCB40[i] + (1 - D_002BCB40[i]) cos(phase_i)`, a pulse that
+`roomload.c` turns on only for rooms flagged `D_002BC734`. A fight's effects that add or fade coloured lights move
+the scale every frame while they last, so the key ramps instead of switching between a few values. Holding several
+rooms would not help. The scripted fight of `tt2_vita.txt`, which only attacks, never moved it: 86 windows of
+0.1.531 on the Vita with `natmapkey=1`, 0 chains with a key that was not the room's.
+
+**The diagnostic (`natmapkey=1`, off by default; host `KH1_HOST_NATMAPKEY`).** Each window, for P0 / P2 / P3: chains
+whose key was read; of those, the chains whose key was not the room's, the chains whose key was not the last chain's,
+and the chains that flipped back to the room's key; the chains that differed by lane (scale x, y, z, w, and F); and up
+to six samples (the room's key and the chain's, as bits).
+
+**The fix (`natmapsc=1`, on by default; `natmapsc=0` as before; host `KH1_HOST_NATMAPSC`).** The room keeps every
+vertex colour with scale 1, which is the colour byte as the cell holds it. Each draw hands over the chain's scale, and
+the map shader applies it:
+
+- P0's chains are drawn as the map program (`KH1_NAT_MAP_PROG`), like P2 / P3's. Their vertices are in the map form
+  (no F in the vertex). `u_m[4]` is (F, 0, 0, 0), so the shader's A + B / w is P0's constant F. P0 cells that reach
+  the near plane are already left to the walk (`map_box_side`), so w > 0 on every vertex drawn here.
+- `u_m[22]` holds the colour scale and `u_m[23].x` is 1 when the scale is applied (natdraw.h `KH1_NAT_MAP_SC`). The
+  shader computes the low byte of floor(byte x scale), which is `nd0_vert_c`'s FTOI0 of an unsigned colour. When
+  `u_m[23].x` is 0, the shader passes the input colour through unchanged (a lerp by 0), so a chain whose scale is
+  (1, 1, 1, 1) draws the same bits as before on any GPU. natvb3's entries leave both rows at 0, so they are unchanged.
+- The shader matches the CPU only for an unsigned byte, a non-negative scale, and a product within 2^24. A cell with
+  a signed colour byte of 0x80 or more is walked by itself when the scale is not 1 (`scsign`). A chain whose scale
+  has a negative, non-finite or too-large lane is walked whole (`scbad`). Traverse Town's Second District map
+  (tw00_01) has no such cells.
+- With no key to compare, the key check (and its reset or walk) is gone in this mode. The `natmapsc=` watchdog line
+  counts chains drawn with a scale, cells walked for a signed colour, and chains walked for a scale the shader cannot
+  apply.
+
+**A test knob (`natmapsctest`, off by default; host `KH1_HOST_NATMAPSCTEST`).** 1 multiplies the scale natmap reads
+by (0.75, 0.875, 1.25, 1), a constant tint. With `natmapsc=1` the shader applies it; with 0 it is built into the
+room, so the two pictures should match. 2 ramps the RGB lanes over 64 frames, which reproduces the moving key on any
+route.
+
+**Checks.** `natmap_test` with tw00_01: a new scale while the GPU is behind keeps the room (no reset, nothing walked
+whole), hands the scale over and draws all 861 cells. A negative lane walks the chain. `natmapsc=0` walks the chain
+as before. `shadergen_test` `mapsc`: 2,400 cases of the map variants against `nd0_vert_c`'s arithmetic (wrapping
+products included), and with `u_m[23].x` 0 the colour is exact whatever `u_m[22]` holds.
+
+**Vita3K (VPK 0.1.533, `tt2_vita.txt`, 2026-11-17).** `goto=3,1,0` puts the party outside the Second District's map,
+falling with no map drawn, on any build: that route's pictures cannot test the map. The picture checks use
+`goto=3,0,0` (First District) with `hold=` window pictures before the pad starts moving.
+
+| run (First District) | "room key changed" | grid P0 walk ms a window | VU1 ms in it |
+| --- | --- | --- | --- |
+| `natmapsc=0` | 0 | 8.3 | 0.2 |
+| `natmapsc=1` | 0 | 11.4 | 0.2 |
+| `natmapsc=0 natmapsctest=2` (pulsed) | 27,504 | 177.5 | 3.5 |
+| `natmapsc=1 natmapsctest=2` (pulsed) | 0 | 11.4 | 0.1 |
+
+In the Second District with the pulse: off, 66,723 key changes and 738 ms a window of grid P0 walk; on, 0 and 32 ms.
+
+- Pictures: the on/off pairs differ within Vita3K's run-to-run noise. Two `natmapsc=0` runs differ in 1.24 M pixels of
+  the 1920 x 1144 window at frame 3,300; two `natmapsc=1` runs in 55 K; one on/off pair in 23 K (3,300) and 1.1 K
+  (3,700). Nearly all differences are 1-3 levels.
+- Tinted (`natmapsctest=1`): on and off give the same mean colour (41.5, 34.6, 39.5) against (51.0, 37.8, 34.4)
+  untinted. The shader's scale gives what the room's baked scale gave.
+- Owed: the Vita on/off pair (Second District with `natmapsctest=2`, and a real fight with magic) and a look at the
+  First District's picture on the console.
+
+**Vita (VPK 0.1.533, `tt2_vita.txt`, `natmapkey=1`, 10,000 frames each, 2026-11-18).** Averages over the windows in
+which natmap drew P0. "natmap ms" is the shadow line's time, nearly all of it spent building cells. On the Vita the
+cost of a moving key is the room rebuilt (resets, cells built), not VU1: the old room's walk takes few VU1 ms here.
+
+| run | "room key changed" | resets | cells built | natmap ms | grid P0 walk ms (VU1) | game thread ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| First District, `natmapsc=0` | 0 | 1.9 | 18 | 118 | 86 (2.7) | 1,617 |
+| First District, `natmapsc=1` | 0 | 1.9 | 18 | 117 | 78 (3.2) | 1,603 |
+| First District pulsed, `natmapsc=0` | 2,242 | 551 | 3,615 | 674 | 661 (4.0) | 1,815 |
+| First District pulsed, `natmapsc=1` | 0 | 1.9 | 18 | 117 | 80 (3.2) | 1,593 |
+| Second District pulsed, `natmapsc=0` | 2,671 | 504 | 3,668 | 1,060 | 1,023 (6.5) | 1,669 |
+| Second District pulsed, `natmapsc=1` | 0 | 1.9 | 15 | 138 | 107 (3.4) | 929 |
+
+(The Second District runs use `goto=3,1,0`, outside the map; the map still draws there.) With the fix and a pulsed
+scale the windows look like the unpulsed ones: about 3,900 chains a window drawn with a scale, none walked for a
+signed colour. Without a pulse, on and off are the same.
+
+- The scripted fight still never moves the key on its own (0 changes on both 0.1.531 and 0.1.533), so the pulse knob
+  stands in for the coloured lights. A real Second District fight with magic, played by hand with `natmapkey=1`, is
+  still owed.
+- No pictures were taken on the console (`shot=` stalls about 5 s each); a look at the First District's picture with
+  `natmapsc=1` is still owed.

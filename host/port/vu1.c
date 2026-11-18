@@ -1881,9 +1881,21 @@ int kh1_vu1_map_box_side(const f32 *box) {
     return kh1_vu1_nd0_near & 1 ? nd0_box_side(box, (const f32(*)[4])grid_cm) : 1;
 }
 void kh1_vu1_map_set_tw(u32 tw) { mem[48][1] = tw; }
+static u32 map_sc_on, map_sc_k, map_sc[4];
+void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
+    map_sc_on = on != 0;
+    map_sc_k = k != 0;
+    memcpy(map_sc, sc, 16);
+}
+/* (#153) u_m[4 + r] from a map payload's rows r: the colour scale and its switch (natdraw.h KH1_NAT_MAP_SC) */
+static void map_sc_rows(u32 (*r)[4]) {
+    memcpy(r[KH1_NAT_MAP_SC - 4], map_sc, 16);
+    memset(r[KH1_NAT_MAP_SC - 3], 0, 16);
+    r[KH1_NAT_MAP_SC - 3][0] = fo(map_sc_k ? 1.0f : 0.0f);
+}
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
-    u32 (*ob)[4], i, seq = 0;
-    if (!n || 2 + 2 * n + 4 > ND_QW) return 0;
+    u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1;
+    if (!n || 2 + 2 * n + 4 * nm > ND_QW) return 0;
     for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
         top = tops;
         itop = itops;
@@ -1892,11 +1904,11 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     }
     settle();
     ob = nd_out();
-    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][0] = KH1_NAT_MAGIC | (map_sc_on ? KH1_NAT_MAP_PROG : 0); /* (#153: the map program, F and the scale its rows') */
     ob[0][1] = n;
-    ob[0][2] = 1;
+    ob[0][2] = nm;
     ob[0][3] = 2 * n;
-    ob[1][0] = f;
+    ob[1][0] = map_sc_on ? 0 : f;
     ob[1][1] = ob[1][2] = ob[1][3] = 0;
     for (i = 0; i < n; i++) {
         seq = ++kh1_natvb_seq;
@@ -1905,9 +1917,14 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
         ob[3 + 2 * i][3] = seq;
     }
     memcpy(ob[2 + 2 * n], grid_m, 64);
+    if (map_sc_on) { /* u_m[4] (F, 0, 0, 0): the map shader's A + B / w is P0's constant F; no scroll */
+        memset(ob[2 + 2 * n + 4], 0, (KH1_NAT_MAP_MATS * 4 - 4) * 16);
+        ob[2 + 2 * n + 4][0] = fo((f32)f);
+        map_sc_rows(ob + 2 + 2 * n + 4);
+    }
     nd0_built = 1;
     nd0_p4 = 0;
-    nd_give(ob, 2 + 2 * n + 4);
+    nd_give(ob, 2 + 2 * n + 4 * nm);
     mem[48][1] = tw[n - 1];
     kh1_vu1_drawn += n;
     tpc = 0x4e & (MICRO_N - 1);
@@ -2010,6 +2027,7 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     }
     memcpy(ob[2 + 2 * n], grid_m, 64);
     memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
+    if (map_sc_on) map_sc_rows(ob + 2 + 2 * n + 4); /* (#153) */
     nd23_built = 1;
     nd_give(ob, 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
     if (!p3) mem[48][1] = tw[n - 1];

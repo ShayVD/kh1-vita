@@ -262,6 +262,7 @@ static void shadow_table(const u8 *d, u32 t, u32 np) {
         kh1_natobj = 2;
         kh1_natvb_mem = arena;
         kh1_natvb_ixm = mirror;
+        ixm_bytes = sizeof mirror; /* (main's #157 kh1_natvb_mirror_ready: a static mirror of the arena's size, not freed) */
         kh1_natvb_bytes = sizeof arena;
         for (i = 0; i < np; i++) {
             u32 c;

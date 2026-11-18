@@ -724,6 +724,34 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r6.zw", F_ADD, "tc.xy", "r6.zw", 0);
             tcv = "r6.zw";
         }
+        if (map && index) {
+            /* #153 (natdraw.h KH1_NAT_MAP_SC): the colour scale u_m[4 mi + 22] when u_m[4 mi + 23].x is 1, as nd0_vert_c
+             * scales an unsigned colour: the low byte of floor(byte x scale); else (0) the input as it is (lerp by 0) */
+            st(&g, "r5.x", F_MOV, "1.0", 0, 0);
+            st(&g, "r5.y", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.z", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.w", F_MOV, "0.0", 0, 0);
+            st(&g, "r4.x", F_ADD, "r1.x", "23.0", 0);
+            st(&g, "r4.w", F_DOTM, "r4.x", "r5", 0);
+            st(&g, "r4.x", F_ADD, "r1.x", "22.0", 0);
+            st(&g, "r7.x", F_DOTM, "r4.x", "r5", 0);
+            st(&g, "r5.x", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.y", F_MOV, "1.0", 0, 0);
+            st(&g, "r7.y", F_DOTM, "r4.x", "r5", 0);
+            st(&g, "r5.y", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.z", F_MOV, "1.0", 0, 0);
+            st(&g, "r7.z", F_DOTM, "r4.x", "r5", 0);
+            st(&g, "r5.z", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.w", F_MOV, "1.0", 0, 0);
+            st(&g, "r7.w", F_DOTM, "r4.x", "r5", 0);
+            st(&g, "r5", F_ROUND, "col", "255.0", "0.5");
+            st(&g, "r7", F_FLOORMUL, "r5", "r7", 0);
+            st(&g, "r5", F_FLOORMUL, "r7", "0.00390625", 0);
+            st(&g, "r7", F_MAD, "r5", "-256.0", "r7");
+            st(&g, "r7", F_DIV, "r7", "255.0", 0);
+            st(&g, "r7", F_LERP, "col", "r7", "r4.w");
+            col = "r7";
+        }
         st(&g, "opos.xy", F_MOV, "r2.xy", 0, 0);
         st(&g, "r3.x", F_CLAMP, "r2.z", "0.0", "r2.w");
         st(&g, "r3.z", F_SUB, "r2.z", "r3.x", 0);

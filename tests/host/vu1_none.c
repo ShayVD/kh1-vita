@@ -95,6 +95,12 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     return 0;
 }
 u32 kh1_vu1_map_max(void) { return 1; }
+void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
+    (void)sc;
+    (void)k;
+    (void)on;
+    none("kh1_vu1_map_sc");
+}
 int kh1_vu1_map23_ready(int kind, f32 *sc) { (void)kind; (void)sc; none("kh1_vu1_map23_ready"); return 0; }
 int kh1_vu1_map23_box_in(const f32 *box) { (void)box; none("kh1_vu1_map23_box_in"); return 0; }
 int kh1_vu1_map23_pts_in(const void *v, u32 n) { (void)v; (void)n; none("kh1_vu1_map23_pts_in"); return 0; }

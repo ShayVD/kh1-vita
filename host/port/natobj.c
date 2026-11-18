@@ -302,6 +302,7 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
 /* ---- O4 step 2b: the draw (natobj.h) */
 #include "platform/natdraw.h"
 #pragma weak kh1_natmap_reserve
+#pragma weak kh1_natvb_mirror_ready
 u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
 /* 2026-11-18 (issue 155): the programs whose parts natobj=2 draws natively, a bit each (config natobjprog=) */
@@ -373,6 +374,7 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     }
     if (r == KH1_NATOBJ_MESH_PRIM) { m->why = 1; return 0; } /* (its plan: records in more than one PRIM) */
     if (r != KH1_NATOBJ_MESH_OK) { m->why = 7; return 0; }
+    if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready(); /* (issue #157: as natmap.c's room) */
     if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, me.ix, me.ni * 2);
     m->voff = voff;
     m->ioff = ioff;
