@@ -23,20 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/di-texture-lookup-stall.md"
       ],
       "agent": "a00e9ef752056dfa5"
-    },
-    {
-      "issue": 173,
-      "branch": "auto/173-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-173",
-      "pids": [],
-      "started_at": "2026-11-18T15:30:00Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/vita/perfcount.c",
-        "docs/perfcount.md",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "a2ef5260155fb3661"
     }
   ],
   "last_good": "266c42dbb4fc9617d41a9cd98dcab3f755a4c2e0",
@@ -107,10 +93,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "autopilot-batch-4",
     "base": "4fdee352436a4b94cd74388a0f4362c9e2431a26",
     "issues": [
-      180
+      180,
+      173
     ],
     "merges": [
-      "507f4a6d"
+      "507f4a6d",
+      "62d59776"
     ],
     "step": "open"
   },
@@ -178,3 +166,4 @@ continue.
 - 2026-11-18T15:25Z phase 8: batch 3 passed (di/tt/tt2; step 5 all same except tex.kib +6% in the event scene: noise, no game code changed); merged 266c42db, pushed, closed #170 #178. Baseline = runs/batch-3. Vita3K: 0 failures.
 - 2026-11-18T15:30Z phase 8: #182 #183 given Files: blocks (no-Files p1 issues held the pool to drain); #173 restarted on auto/173-2 from attempt 1's commit + patch (no attempt counted).
 - 2026-11-18 phase 8: #180 done (room 3 stall = effects stepped 64x per step in a cutscene skip run; host profile 80% PPP); gated into batch 4 (open); filed #186 (fix) and #187 (PPP counters).
+- 2026-11-18 phase 8: #173 gated (make test macOS 0) into batch 4 (#180 #173).
