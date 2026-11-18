@@ -304,6 +304,8 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
 #pragma weak kh1_natmap_reserve
 u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
+/* 2026-11-18 (issue 155): the programs whose parts natobj=2 draws natively, a bit each (config natobjprog=) */
+u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10;
 u32 kh1_natobj_reserve_mb = 2; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before) */
 KH1NatObjDraw kh1_natobj_drawn;
 u32 kh1_natobj_reserve(u32 arena_bytes) {
@@ -478,7 +480,8 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     /* (2026-11-17, issue 155: P11 and P15 parts too, P18's stream with z not clamped: the program the VU is at now) */
     /* (and P10's, the shadows' untextured strips in the xyz-only layout: its colour nd_10_setup's, F and flags 0) */
     if (!e || e->chain != chain || !e->ok || (e->g & 1) || (e->g & 2) != ((u32)f2 & 2) ||
-        (e->g & 2 ? e->prog != 10 : e->prog != 18 && e->prog != 11 && e->prog != 15)) {
+        (e->g & 2 ? e->prog != 10 : e->prog != 18 && e->prog != 11 && e->prog != 15) ||
+        !(kh1_natobj_progs >> e->prog & 1)) {
         s->no[0]++;
         *why = (int)(0);
         return 0;
@@ -487,6 +490,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
      * the hand-over stops at natone's gate) */
     if ((num = kh1_vu1_obj_prog()) != (int)e->prog && (e->prog == 10 || (num != 18 && num != 11 && num != 15)))
         num = -(int)e->prog;
+    if (num > 0 && !(kh1_natobj_progs >> num & 1)) { s->no[0]++; *why = (int)(0); return 0; }
     lin = (num < 0 ? -num : num) == 11 || (num < 0 ? -num : num) == 15 ? KH1_NAT_LIN : 0; /* (pipes.c: P11's z rule) */
     if (!no_res_ready()) { s->no[3]++; *why = (int)(3); return 0; }
     /* (2026-11-17: a part run by both z rules, P18 and P11 in one frame in the Second District's fight, has a mesh for

@@ -392,6 +392,8 @@
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
  *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 2; at most a
  *                             quarter of it; a full reserve is laid out again)
+ *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
+ *                             P11, 15 P15, 10 P10; default all four, 0x48c00); a part noted or run as another falls back
  *       natvb12=0             0.0.42: P12's runs parsed every frame, each vertex's colour lit on the CPU (as before); 1, the
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
@@ -4427,6 +4429,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natobjmb") == 0) { /* 2026-11-17 (issue 155): O4's mesh reserve in natvb's arena, MiB */
         extern u32 kh1_natobj_reserve_mb;
         kh1_natobj_reserve_mb = (u32)atoi(v);
+    }
+    else if (strcmp(line, "natobjprog") == 0) { /* 2026-11-18 (issue 155): the programs O4 draws natively */
+        extern u32 kh1_natobj_progs;
+        kh1_natobj_progs = (u32)strtoul(v, 0, 0);
     }
     else if (strcmp(line, "objstat") == 0) { /* 2026-11-13: host/ovr/mdl.c, the model draws counted */
         extern int kh1_objstat;
