@@ -32,7 +32,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "tests/port_selftest.sh"
       ],
-      "agent": "a90d1baba04480f57"
+      "agent": "a90d1baba04480f57",
+      "last_commit_at": "2026-11-18T12:20:44+00:00"
     },
     {
       "issue": 173,
