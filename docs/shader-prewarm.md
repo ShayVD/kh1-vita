@@ -112,11 +112,66 @@ are not the Vita's, so this checks the behaviour):
 | cold | 1 | new (v2) | 36 programs in 18,212 ms | 0 | 24 |
 | off | 0 | v1 | no prewarm line; the list's file left as it was | 34 | 34 |
 
+## A key's first draw ever: progasync=1 (#164)
+
+progwarm builds the programs of earlier runs, but a key this console has never built (the first time the owner reaches a
+room or meets an enemy, or after a change to the fragment generator) still compiled its fragment shader on the GPU
+thread at its first draw: ~300 ms on the Vita (warm-on's 374 ms window above).
+
+### The change
+
+- **vitaGL fork** (branch `kh1-async-shader` of ggdrn/vitaGL-KH1): `vglCompileShaderCacheKH1(type, source, length,
+  &binary, &len)` compiles a Cg source into the same cache file `glCompileShader` would read for it (the XXH3 name,
+  `serialize_shader`'s layout; written under a temporary name and renamed), touching no GL object, so it can run on
+  any thread. With `binary` set it also hands back the file's bytes for `glShaderBinary`. vitaShaRK keeps its last
+  compile in globals, so every compile in vitaGL now holds one lightweight mutex (`vgl_shark_lock`). The heap is
+  already thread-safe (`HAVE_CUSTOM_HEAP` without `HAVE_SINGLE_THREADED_GC`).
+- **Port** (`host/vita/vitagl.c`): after the start, `program_key` hands a fragment shader it has not built to a
+  low-priority thread (`kh1_progasync`, any of cores 0-2, 1 MiB stack) and returns no program, so the draws that need
+  it are skipped. When the worker is done, the GPU thread loads the bytes with `glShaderBinary` (no compile and no
+  file read there) and links the program. The start (vertex shaders, progwarm's list) still builds in place.
+- `progasync=0` (config.txt) compiles on the GPU thread at the first draw, as before. Each window that waited logs
+  `kh1-vita: progasync=1: N fragment shaders compiled off the GPU thread ...`; `tools/vita/progwin.py` shows them.
+- `progfresh=F` (a test switch, off by default): at frame F the programs built so far are left behind and every
+  fragment source gets a comment naming F, so its cache hash is new. Every program drawn after F is then a key never
+  built: the mid-fight case on demand.
+- Without the fork's `VGL_KH1_SHADER_CACHE_COMPILE` (2) the port builds with `progasync` off; the submodule pointer
+  moves once the fork PR is merged.
+
+The cost: while a new shader compiles, what uses it (an enemy, an effect) is not drawn: 0.3-1 s on the Vita.
+
+### Results on the Vita (0.9.1640, 0.9.1641)
+
+The route of the runs above (`tt2_vita.txt`, `goto=3,1,0`, `frames=9000 renderer=native fps=1 shaderlog=1`), all with
+`progwarm=0`, on 192.168.1.4; logs in `build/hw/164x-*`. The fight runs from frame ~3,470 to 9,000.
+
+| run | build | cache | progasync | `programs` max ms | windows over 30 ms | slowest frame in the fight |
+| --- | --- | --- | --- | --- | --- | --- |
+| sync-cold | 0.9.1640 | cold | 0 | 1,806 (2,661, the island's load) | 10 | 27 ms |
+| async-cold | 0.9.1640 | cold | 1 | 89 (1,150, title) | 2 (title, room jump) | 21 ms |
+| async-warm | 0.9.1640 | warm | 1 | 158 (2,741, island's load: 15 cache reads) | 3 | 29 ms |
+| fresh-sync | 0.9.1641 | warm, progfresh=6001 | 0 | 1,821 (6,034, mid-fight) | 8 | 5,313 ms |
+| fresh-async | 0.9.1641 | warm, progfresh=6000 | 1 | 84 (6,591, mid-fight) | 12 | 30 ms |
+
+- **Mid-fight new keys** (progfresh): compiled on the GPU thread, 17 new shaders froze the fight for 5.3 s
+  (`programs` 1.75-1.82 s in three windows). With progasync the fight's slowest frame stayed at 24-30 ms, 60 pictures
+  each window.
+- 0.9.1641 still had `programs` windows of 36-84 ms in that stretch (the fight's own steady cost is ~24 ms). Two causes:
+  the worker sat on the GPU thread's core (affinity 0), so a compile took 0.5-1.2 s instead of ~0.3 s; and each cache
+  read on the GPU thread took 2-50 ms while the worker compiled. 0.9.1642 runs the worker on any user core and hands
+  the compiled bytes over (`glShaderBinary`); its runs are below.
+- In the cold-cache pair, new keys arrive in loads (title, island, room jump), not in this route's fight, so the
+  fight itself is quiet in both. async-cold's two windows over 30 ms are loads.
+
+Vita3K (0.9.1640, `tt2_en.txt`, `frames=5000`, cold caches): `programs` max 13 ms with progasync=1 (34 shaders off the
+GPU thread, 37-468 ms each), 1,208 ms with progasync=0.
+
+### 0.9.1642 (worker on any core, bytes handed over)
+
+Pending: the Vita runs fresh-async, fresh-sync and async-cold of 0.9.1642.
+
 ## Left for later
 
-- **A key's first-ever draw** still costs a compile (~300 ms on the Vita). That is what the owner meets in a room no
-  run of this build has reached. Ways to close it: build fragment shaders on another thread (vitaGL would need a
-  thread-safe compile entry in the fork, or the port would compile with the shader compiler directly and write
-  vitaGL's cache file), or ship a seed list in the VPK from a full play-through.
-- A cold cache now costs start-up time instead (10.5 s for this route's 35 programs). It happens once after a change
-  to the fragment shader generator.
+- A cold cache still costs start-up time with progwarm's list (10.5 s for this route's 35 programs). progasync could
+  take those too (skip the draws of the first frames instead), but the start is a load screen already.
+- A skipped draw is visible for the time a compile takes (0.3-1 s): an enemy or effect appears late the first time.
