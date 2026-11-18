@@ -9,7 +9,52 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [],
+ "workers": [
+  {
+   "issue": 182,
+   "branch": "auto/182-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-182",
+   "pids": [],
+   "started_at": "2026-11-18T18:05:00Z",
+   "files": [
+    "host/null/",
+    "host/vita/",
+    "docs/gs-frame-op.md"
+   ]
+  },
+  {
+   "issue": 177,
+   "branch": "auto/177-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-177",
+   "pids": [],
+   "started_at": "2026-11-18T18:05:00Z",
+   "files": [
+    "docs/autopilot-routes.md",
+    "tests/host/pads/tt2_vita.txt"
+   ]
+  },
+  {
+   "issue": 189,
+   "branch": "auto/189-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-189",
+   "pids": [],
+   "started_at": "2026-11-18T18:05:00Z",
+   "files": [
+    "tests/port_selftest.sh",
+    "tests/host/vu0r_ops_fast.c"
+   ]
+  },
+  {
+   "issue": 191,
+   "branch": "auto/191-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-191",
+   "pids": [],
+   "started_at": "2026-11-18T18:05:00Z",
+   "files": [
+    "host/port/mc_dir.c"
+   ]
+  }
+ ],
  "last_good": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
