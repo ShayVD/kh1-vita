@@ -67,11 +67,26 @@ columns are named in `host/vita/vgl_pc.h`.
 | `cd.sectors` | a 2 KiB sector of those reads | `main.c` the same place, `kh1_host_cd_sectors` |
 | `vu1.kicks` | a VU1 XGKICK (GIF packets handed on from VU1 memory; any program: interpreted, translated or native) | `host/port/vu1.c` `kick()`, `kh1_vu1_kicks_total` |
 | `vu1.interp` | a VU1 run on the interpreter (no translated program, an entry with no C, or the rest of a run that lost its way) | `host/port/vu1.c` `interp()`, `kh1_vu1_interp_total` |
+| `ppp.steps` | an effect (PPP) step: one run of an effect's programs (`func_00183840`), once for every 2 vblanks of game time | `host/ovr/pppstep.c` `func_00183840`, `kh1_ppp_steps_total` |
+| `ppp.effects` | a live effect stepped, once a pass of the stepper (`func_00181738`) however many steps it took | `host/ovr/pppstep.c` the same place, `kh1_ppp_effects_total` |
+| `ppp.parts` | a particle in a stepped effect's slots after the step (the particles `func_00182ec0` ran its frame functions over) | `host/ovr/pppstep.c` the same place, `kh1_ppp_parts_total` |
 
 Issue 173 added `vu1.kicks` and `vu1.interp`. The watchdog's VU1 line reads `vu1.c`'s stats struct, which
 `kh1_vu1_stats` resets on each read; the two counters read separate running totals (`kh1_vu1_kicks_total`,
 `kh1_vu1_interp_total`) incremented next to that struct's `kicks` and `in_runs`, so the watchdog's numbers do not
 change. A run the interpreter finishes after a translated program lost its way is in both `vu1.runs` and `vu1.interp`.
+
+Issue 187 added the three `ppp.*` counters, for stalls in the effect system: #180's Destiny Islands room 3 skip run
+stepped every live effect 64 times a game step (a skip-run step is 128 vblanks of game time,
+`docs/di-room3-game-stall.md`), which shows here as `ppp.steps` about 64 times `ppp.effects` a frame where a normal
+room has about one step per effect. The PPP code is the game's C (`src/ppp/`, the `decomp` submodule), so the counts
+come from two entries of the port override table (`host/ovr/overrides.tsv`, no `neon=` bit: always on in the Vita and
+ARM Linux builds): `func_00181738` (the stepper's pass over the 256 effect slots, once a game step) and
+`func_00183840` (one effect's step). Each runs the game's own C (`kh1c_<name>`) and adds to running totals in
+`host/port/ppp.c` with plain increments; an effect counts once a pass (the step override compares it with the
+previous effect stepped, which the pass override clears). `ppp.parts` sums the effect's slots' particle counts (a
+loop over its slots, a few per effect) and includes particles `func_00182ec0` skips (their `+0x9c` byte set). The x86
+host build has no override table: its totals stay 0, and only the Vita writes the lines.
 
 ## Tests
 
