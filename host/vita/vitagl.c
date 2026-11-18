@@ -2276,6 +2276,121 @@ static void pk_save_tick(void) {
     pk_saving = 1;
     sceKernelSignalSema(pk_sema, 1);
 }
+/* #164 (config progasync=, docs/shader-prewarm.md): 1, the default, a fragment shader the GPU thread meets after the
+ * start (a key progkeys.bin did not have) is compiled on a low-priority thread (kh1_progasync) into vitaGL's shader
+ * cache (vglCompileShaderCacheKH1, the fork's), and the draws that need it are skipped until it is there; the GPU thread
+ * then reads it back from the cache (2-9 ms) and links it, instead of a ~300 ms compile in the middle of a fight.  0
+ * compiles on the GPU thread at the first draw, as before.  Needs the fork's VGL_KH1_SHADER_CACHE_COMPILE (without it,
+ * 0). */
+#ifdef VGL_KH1_SHADER_CACHE_COMPILE
+int kh1_vita_progasync = 1;
+#else
+int kh1_vita_progasync = 0;
+#endif
+u32 kh1_vita_progasync_done, kh1_vita_progasync_fail, kh1_vita_progasync_ms, kh1_vita_progasync_max, kh1_vita_progasync_wait;
+#define PA_SLOTS 16
+enum { PA_FREE, PA_QUEUED, PA_BUSY, PA_DONE, PA_FAILED };
+static struct {
+    KH1ShaderKey key;
+    volatile u32 state;
+    u32 frame;
+    char text[KH1_SHADER_TEXT + 512];
+} pa_slot[PA_SLOTS];
+static SceUID pa_sema = -1;
+#ifdef VGL_KH1_SHADER_CACHE_COMPILE
+static int pa_worker(SceSize args, void *argp) {
+    (void)args;
+    (void)argp;
+    for (;;) {
+        u32 i;
+        if (sceKernelWaitSema(pa_sema, 1, 0) < 0)
+            return 0;
+        for (i = 0; i < PA_SLOTS; i++)
+            if (pa_slot[i].state == PA_QUEUED) {
+                SceUInt64 t0 = sceKernelGetProcessTimeWide();
+                int r;
+                u32 ms;
+                pa_slot[i].state = PA_BUSY;
+                __sync_synchronize();
+                r = vglCompileShaderCacheKH1(GL_CG_FRAGMENT_SHADER_EXT, pa_slot[i].text, -1);
+                ms = (u32)((sceKernelGetProcessTimeWide() - t0) / 1000);
+                kh1_vita_progasync_ms += ms;
+                if (ms > kh1_vita_progasync_max)
+                    kh1_vita_progasync_max = ms;
+                if (r == 1)
+                    kh1_vita_progasync_done++;
+                else
+                    kh1_vita_progasync_fail++;
+                if (kh1_vita_shaderlog)
+                    kh1_vita_log("kh1-vgl: progasync: a fragment shader %s in %u ms off the GPU thread (asked at frame %u)\n",
+                                 r == 1 ? "into the cache" : "failed", ms, pa_slot[i].frame);
+                __sync_synchronize();
+                pa_slot[i].state = r == 1 ? PA_DONE : PA_FAILED;
+            }
+    }
+}
+#endif
+static void pa_start(void) {
+#ifdef VGL_KH1_SHADER_CACHE_COMPILE
+    SceUID th;
+    if (!kh1_vita_progasync)
+        return;
+    pa_sema = sceKernelCreateSema("kh1_progasync", 0, 0, PA_SLOTS, 0);
+    if (pa_sema < 0) {
+        kh1_vita_progasync = 0;
+        return;
+    }
+    /* below the game, GPU and sound threads, on any core: the compile uses their idle time (a big stack: the compiler's
+     * own frames run on it: 1 MiB, half the GPU thread's, which compiled them before) */
+    th = sceKernelCreateThread("kh1_progasync", pa_worker, 0x10000100 + 20, 0x100000, 0, 0, 0);
+    if (th < 0 || sceKernelStartThread(th, 0, 0) < 0) {
+        sceKernelDeleteSema(pa_sema);
+        pa_sema = -1;
+        kh1_vita_progasync = 0;
+    }
+#endif
+    kh1_vita_log("kh1-vgl: progasync=%d: fragment shaders new after the start compiled %s\n", kh1_vita_progasync,
+                 kh1_vita_progasync ? "on a thread of their own (their draws skipped until ready)"
+                                    : "on the GPU thread at their first draw");
+}
+/* on the GPU thread, a fragment shader this run has not built: 1 when the GPU thread may build it now (no worker, or
+ * the worker put it in the cache, or failed: then built here as before), 0 when its draws wait (handed to the worker
+ * or still being compiled) */
+static int pa_ready(const KH1ShaderKey *sk) {
+    u32 i, free = PA_SLOTS;
+    if (!kh1_vita_progasync || pa_sema < 0 || !ready)
+        return 1;
+    for (i = 0; i < PA_SLOTS; i++) {
+        if (pa_slot[i].state == PA_FREE) {
+            if (free == PA_SLOTS)
+                free = i;
+            continue;
+        }
+        if (memcmp(&pa_slot[i].key, sk, sizeof *sk))
+            continue;
+        if (pa_slot[i].state == PA_DONE || pa_slot[i].state == PA_FAILED) {
+            __sync_synchronize();
+            pa_slot[i].state = PA_FREE;
+            return 1;
+        }
+        kh1_vita_progasync_wait++;
+        return 0;
+    }
+    if (free == PA_SLOTS) { /* every slot busy: wait for one */
+        kh1_vita_progasync_wait++;
+        return 0;
+    }
+    if (!kh1_shader_frag_cg(sk, shader_text, sizeof shader_text) ||
+        !kh1_vgl_fragment_source(shader_text, pa_slot[free].text, sizeof pa_slot[free].text))
+        return 1; /* (built here, where the failure is logged) */
+    pa_slot[free].key = *sk;
+    pa_slot[free].frame = frames;
+    __sync_synchronize();
+    pa_slot[free].state = PA_QUEUED;
+    sceKernelSignalSema(pa_sema, 1);
+    kh1_vita_progasync_wait++;
+    return 0;
+}
 static Program *program_key(const KH1ShaderKey *key, u32 vi);
 static Program *program_of(const KH1PipeKey *key, u32 vi, u32 fast) {
     KH1ShaderKey sk = key->shader;
@@ -2299,6 +2414,11 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
             return programs[i].id ? &programs[i] : 0;
     if (program_count == PROGRAMS)
         return 0;
+    for (i = 0; i < fragment_count; i++)
+        if (!memcmp(&fragment_shader[i].key, &sk, sizeof sk))
+            break;
+    if (i == fragment_count && !pa_ready(&sk))
+        return 0; /* #164: compiled on the worker; this draw skipped (no program slot taken) */
     p = &programs[program_count++];
     memset(p, 0, sizeof *p);
     p->key = sk;
@@ -4077,6 +4197,7 @@ int kh1_vita_gxm_init(void) {
                      ? "drawn by the GPU from a staging copy (pendgpu=1)"
                      : "written by the CPU after a wait (pendgpu=0)");
     pk_warm();
+    pa_start();
     kh1_gxm_clear(&rec);
     rec.keep.on = 1; /* 2026-11-14 (gxmrec.h bgkeep): this backend draws the keep scene and its copy */
     ready = 1;
