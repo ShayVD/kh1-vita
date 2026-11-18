@@ -231,6 +231,14 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
 "$W/snapchunk_test" > "$W/snapchunk.log" || { cat "$W/snapchunk.log"; exit 1; }
 tail -n 1 "$W/snapchunk.log"
+# #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
+# host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
+# answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
+# batch_test / cmdbuf_test section below needs gcc -m32, this one runs on macOS too.
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/texrefuse_test" "$ROOT/tests/host/texrefuse_test.c" "$ROOT/host/port/texcache.c"
+"$W/texrefuse_test" > "$W/texrefuse.log" || { cat "$W/texrefuse.log"; exit 1; }
+tail -n 1 "$W/texrefuse.log"
 if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/dmawalk_test" \
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
