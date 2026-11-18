@@ -87,7 +87,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 1,
+    "pid": 3458,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-4",
+    "started_at": "2026-11-18T15:50:00Z"
+  },
   "batch": {
     "n": 4,
     "branch": "autopilot-batch-4",
@@ -100,7 +107,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "507f4a6d",
       "62d59776"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -167,3 +174,4 @@ continue.
 - 2026-11-18T15:30Z phase 8: #182 #183 given Files: blocks (no-Files p1 issues held the pool to drain); #173 restarted on auto/173-2 from attempt 1's commit + patch (no attempt counted).
 - 2026-11-18 phase 8: #180 done (room 3 stall = effects stepped 64x per step in a cutscene skip run; host profile 80% PPP); gated into batch 4 (open); filed #186 (fix) and #187 (PPP counters).
 - 2026-11-18 phase 8: #173 gated (make test macOS 0) into batch 4 (#180 #173).
+- 2026-11-18T15:50Z phase 8: batch 4 (#180 #173) testing early: every other issue waits on its files or #179's; build + routes + step 5 in one background job.
