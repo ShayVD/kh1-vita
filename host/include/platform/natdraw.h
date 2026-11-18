@@ -391,6 +391,9 @@ int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nre
  * off or not had), which the GPU thread's joins read instead of natvb's uncached memory */
 extern int kh1_natvb_mirror;
 extern u8 *kh1_natvb_ixm;
+/* 2026-11-17 (issue #157): the copy made now if it is on and not made yet; natmap / natobj call it before they write
+ * indices into the arena (natdraw.c) */
+void kh1_natvb_mirror_ready(void);
 /* 0.0.55 (cmdbuf.c natjc): the arena in 64 pages, each with a count of the frees of memory in it (natdraw.c) */
 #define KH1_NATVB_PAGES 64
 extern volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
