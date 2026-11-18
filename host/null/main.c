@@ -764,6 +764,15 @@ static void host_clock_report(void) {
                    kh1_pipes_texver, c->draws, c->stamp_hits, c->ver_hits, c->sig_hits, c->ver_bad, c->raw_hits,
                    c->hash_hits - c->ver_hits - c->sig_hits - c->raw_hits - c->src_hits, c->decodes, c->targets,
                    kh1_gsmem_sig_lazy());
+        if (c && c->draws) { /* 2026-11-18 (#179, pipes.c texrefuse) */
+            extern int kh1_pipes_texrefuse;
+            extern u32 kh1_pipes_tr_skips, kh1_pipes_tr_why[3], kh1_pipes_tr_retry[2];
+            printf("kh1-host: texrefuse=%d: %u lookups refused by the cache, %u kept (%u the budget, %u every slot, %u no "
+                   "memory); %u lookups answered from a kept refusal; %u asked again after a drop, %u after the period\n",
+                   kh1_pipes_texrefuse, c->full, kh1_pipes_tr_why[0] + kh1_pipes_tr_why[1] + kh1_pipes_tr_why[2],
+                   kh1_pipes_tr_why[0], kh1_pipes_tr_why[1], kh1_pipes_tr_why[2], kh1_pipes_tr_skips,
+                   kh1_pipes_tr_retry[0], kh1_pipes_tr_retry[1]);
+        }
         if (c && c->draws)
             printf("kh1-host: texsrc: %u cache lookups answered by a source's entry, %u decoded from a source; texkey=%d: "
                    "%u lookups of one binding by its source key, %u answered\n",
@@ -1962,6 +1971,10 @@ int main(int argc, char **argv) {
             { /* 2026-11-02: KH1_HOST_TEXSKIP=0 looks every texture up again (pipes.c tex_lookup; the Vita's texskip=) */
                 extern int kh1_pipes_texskip;
                 if (getenv("KH1_HOST_TEXSKIP")) kh1_pipes_texskip = atoi(getenv("KH1_HOST_TEXSKIP"));
+            }
+            { /* 2026-11-18 (#179): KH1_HOST_TEXREFUSE=0 asks the cache again for a texture it refused (pipes.c; texrefuse=) */
+                extern int kh1_pipes_texrefuse;
+                if (getenv("KH1_HOST_TEXREFUSE")) kh1_pipes_texrefuse = atoi(getenv("KH1_HOST_TEXREFUSE"));
             }
             if (kh1_dma_natref && kh1_pool_start(getenv("KH1_HOST_NATPOOL") ? (u32)atoi(getenv("KH1_HOST_NATPOOL")) : 4u << 20))
                 printf("kh1-host: KH1_HOST_NATREF: no pool\n");

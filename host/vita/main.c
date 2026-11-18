@@ -241,6 +241,10 @@
  *                             a window (opt-in; host KH1_HOST_DRAWSTAT=1, or N for a line every N frames)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
+ *       texrefuse=0           2026-11-18 (#179, docs/di-texture-lookup-stall.md): every texture lookup asks the cache, a
+ *                             texture it refused (at its budget) read and hashed again each time (as before); 1, the
+ *                             default: a refusal is kept by TEX0 and page stamp and not asked again until the stamp
+ *                             moves, the cache drops an entry or 600 frames pass (N > 1: N frames)
  *       natgrid3=0            0.0.52: only P0's map cells replayed (as before); 1, the default: P2's and P3's too (the
  *                             fogged map and the translucent layer, natvb3's entries; a cell with a batch outside the z
  *                             planes this frame walked)
@@ -3725,6 +3729,28 @@ static int watchdog(SceSize args, void *argp) {
                         dc0 = dc;
                         dt0 = dt;
                     }
+                    { /* 2026-11-18 (#179, pipes.c texrefuse): the cache's refusals (texcache.c full) and the lookups
+                       * answered from a kept one without asking the cache */
+                        extern int kh1_pipes_texrefuse;
+                        extern u32 kh1_pipes_tr_skips, kh1_pipes_tr_why[3], kh1_pipes_tr_retry[2];
+                        const KH1TexCache *tc = kh1_pipes_texcache_if();
+                        static u32 f0, k0, w0[3], r0[2];
+                        u32 f = tc ? tc->full : 0;
+                        vlog("kh1-vita: texrefuse=%d: %u lookups refused by the cache (not kept: the loose texture), %u of "
+                             "them kept (%u the budget held by entries drawn this frame, %u every slot, %u no memory for "
+                             "the texels); %u lookups answered from a kept refusal (not asked); kept ones asked again: %u "
+                             "after the cache dropped an entry, %u after the period\n", kh1_pipes_texrefuse, f - f0,
+                             kh1_pipes_tr_why[0] + kh1_pipes_tr_why[1] + kh1_pipes_tr_why[2] - w0[0] - w0[1] - w0[2],
+                             kh1_pipes_tr_why[0] - w0[0], kh1_pipes_tr_why[1] - w0[1], kh1_pipes_tr_why[2] - w0[2],
+                             kh1_pipes_tr_skips - k0, kh1_pipes_tr_retry[0] - r0[0], kh1_pipes_tr_retry[1] - r0[1]);
+                        f0 = f;
+                        k0 = kh1_pipes_tr_skips;
+                        w0[0] = kh1_pipes_tr_why[0];
+                        w0[1] = kh1_pipes_tr_why[1];
+                        w0[2] = kh1_pipes_tr_why[2];
+                        r0[0] = kh1_pipes_tr_retry[0];
+                        r0[1] = kh1_pipes_tr_retry[1];
+                    }
                     { /* 0.0.53: the cache's evictions and what its decodes were (texcache.c), and newlib's heap in use */
                         const KH1TexCache *tc = kh1_pipes_texcache_if();
                         static u32 eb0, es0, rd0, ch0, dc0, ix0, iv0, ic0;
@@ -4520,6 +4546,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natdirect") == 0) kh1_dma_natdirect = atoi(v);
     else if (strcmp(line, "clutskip") == 0) { extern int kh1_pipes_clutskip; kh1_pipes_clutskip = atoi(v); }
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
+    else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);
     else if (strcmp(line, "cdasync") == 0) { extern int kh1_cd_async; kh1_cd_async = atoi(v); } /* 2026-11-16: plat_null.c PlatCdRead */
