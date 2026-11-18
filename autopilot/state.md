@@ -23,19 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": "2026-11-18T12:20:44+00:00"
     },
     {
-      "issue": 173,
-      "branch": "auto/173-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-173",
-      "pids": [],
-      "started_at": "2026-11-18T12:30:00Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/vita/perfcount.c",
-        "docs/perfcount.md"
-      ],
-      "agent": "ac0030187e92570ba"
-    },
-    {
       "issue": 178,
       "branch": "auto/178-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-178",
@@ -169,3 +156,4 @@ continue.
 - 2026-11-18T13:25Z phase 8: #175 gated into batch 2; batch 2 full (#140 #172 #174 #176 #175), testing: build running. Test = routes di/tt/tt2 + #176's stale-script check.
 - 2026-11-18 phase 8: #178 reported and gated (steps 0, 1, 6); waits for batch 3 while batch 2 tests.
 - 2026-11-18T13:50Z phase 8: owner's Vita play (build 0.0.170) pulled read-only: rooms under 30 pictures/s; filed #179 (room 2 texture-lookup stall, ~60 s at ~5/s) and #180 (room 3 game-code stall, ~12 s at 0-10/s).
+- 2026-11-18 phase 8: #173 incomplete only because tests/port_selftest.sh was missing from its Files (coordinator's scoping): Files widened, no attempt counted; branch auto/173-1 kept with reports/173-1-selftest.patch; it is picked again once #170 frees the file.
