@@ -54,7 +54,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94"
   },
-  "hardware_runs": [],
+  "hardware_runs": [
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "di-room10": 29.7,
+        "di-room0": 26.4,
+        "di-room2": 21.9,
+        "di-room3": 21.1
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
+      "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
+    }
+  ],
   "perf_candidates": [],
   "owner_decisions": [],
   "attempts": {},
@@ -62,14 +77,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 10
+    "count": 12
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 9,
+    "filed": 11,
     "investigated": false
   },
   "rounds_without_gain": 0,
@@ -153,3 +168,4 @@ continue.
 - 2026-11-18 phase 8: #176 gated into batch 2 (now #140 #172 #174 #176; its Vita3K check is in reports/176-1.md); filed #178 (hw.game sets di_start.txt aside).
 - 2026-11-18T13:25Z phase 8: #175 gated into batch 2; batch 2 full (#140 #172 #174 #176 #175), testing: build running. Test = routes di/tt/tt2 + #176's stale-script check.
 - 2026-11-18 phase 8: #178 reported and gated (steps 0, 1, 6); waits for batch 3 while batch 2 tests.
+- 2026-11-18T13:50Z phase 8: owner's Vita play (build 0.0.170) pulled read-only: rooms under 30 pictures/s; filed #179 (room 2 texture-lookup stall, ~60 s at ~5/s) and #180 (room 3 game-code stall, ~12 s at 0-10/s).
