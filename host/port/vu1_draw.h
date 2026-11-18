@@ -1707,6 +1707,22 @@ u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum_fail; /* runs handed over, runs given back to
  * rewritten by the next batch's unpacks before anything reads them) */
 int kh1_vu1_draw_gum3 = 1;
 u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* drawn; given back: routines, counts / primitive, room, entry */
+/* #183 (docs/tt-room10-walks.md; config gumparts=1, host KH1_HOST_GUMPARTS=1; profiling, 0 the default): nd_gum's time by
+ * part, 1 batch run in 8 timed (x8; every run with natchain=0), counts exact.  Parts: [0] the command list's check
+ * (routines, fan sizes), [1] natgummivb's hash and lookup, [2] a hit's matrices and hand-over, [3] a parse (lighting,
+ * records, hand-over; the entry learnt on a second sighting), [4] a run given back.  kh1_vu1_gum_n: the runs of each
+ * end ([1] the lookups, [2] hits, [3] parses, [4] given back); kh1_vu1_gum_hqw: qwords hashed.  The time is inside
+ * the `vu1:` line's (the walk's VU1 share) and leaves out the held unpacks written before the run (nc_flush) */
+int kh1_vu1_gumparts;
+u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
+static u32 ndg_psmp, ndg_pt;
+static void ndg_part(int timed, int k) {
+    u32 now;
+    if (!timed) return;
+    now = kh1_vu1_clock();
+    kh1_vu1_gum_us[k] += (now - ndg_pt) * KH1_TIME_EVERY;
+    ndg_pt = now;
+}
 static u32 ndg_kq[2][4];
 /* 2026-11-04 (docs/native-renderer.md "The Gummi parse, lighter"): a vertex's colour, the lit normal (w the colour
  * matrix's vf12.w) times the multiplier, MINI 255, FTOI0, the low bytes; C1's multiplier is the group's, so its
@@ -1922,6 +1938,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     NdgV lit[64]; /* the normals lit, w the colour's (vf12.w) */
     u32 tab[64];  /* C1: a group's colours, a normal each */
     u32 e7 = 0, scroll = 0, hv[2], lim = 0, gblk = 0;
+    int pt; /* #183 (gumparts=1): this run timed by part */
     const u32 *gw = gk_w;
     gk_w = 0; /* (natgummivb: the masked unpack's words are this batch's only) */
     ndg_lrn = 0;
@@ -1930,6 +1947,8 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
         if (c3 && pc) kh1_vu1_nd_gum3_back[3]++; /* (000 is the set-up run, no batch) */
         return 0;
     }
+    pt = kh1_vu1_gumparts && kh1_vu1_clock && KH1_TIME_THIS(ndg_psmp);
+    if (pt) ndg_pt = kh1_vu1_clock();
     h = mem[base];
     npos = h[1] & 0xFFFF;
     nnorm = h[2] & 0xFFFF;
@@ -1969,6 +1988,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
         }
         e7 = p7;
     }
+    ndg_part(pt, 0);
     if (kh1_natvbgum && kh1_natvb && kh1_vu1_draw && !gw && !kh1_vu1_natcheck) {
         kh1_natvbgum_not++;
         kh1_natvbgum_notw[1]++;
@@ -1983,6 +2003,11 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
             lim = lead + gk_num;
             ndg_hash(base, lead, gk_addr, gk_num, i7, e7, hv);
             e = kh1_natvbgum_find(gw, gk_num, (u32)kind, hv);
+            if (kh1_vu1_gumparts) {
+                kh1_vu1_gum_n[1]++;
+                kh1_vu1_gum_hqw += lead + gk_num + (e7 - i7);
+            }
+            ndg_part(pt, 1);
             if (e) {
                 const u32 *blk, *it, (*kq)[4];
                 u32 ncb = kh1_natvbgum_shape(e, &blk, &it, &kq) & 0xFFFF, nm = ndg_mats(base, c1, blk, ncb);
@@ -1994,6 +2019,8 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
                     if (c3) kh1_vu1_nd_gum3++;
                     else kh1_vu1_nd_gum++;
                     tpc = (c3 ? 0xa0 : c1 ? 0xc1 : 0xc6) & (MICRO_N - 1);
+                    if (kh1_vu1_gumparts) kh1_vu1_gum_n[2]++;
+                    ndg_part(pt, 2);
                     return 1;
                 } else { /* (host) check mode: parsed and drawn, each payload compared with the entry's */
                     ndg_ce = e;
@@ -2240,8 +2267,12 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     if (c3) kh1_vu1_nd_gum3++;
     else kh1_vu1_nd_gum++;
     tpc = (c3 ? 0xa0 : c1 ? 0xc1 : 0xc6) & (MICRO_N - 1);
+    if (kh1_vu1_gumparts) kh1_vu1_gum_n[3]++;
+    ndg_part(pt, 3);
     return 1;
 fail:
+    if (kh1_vu1_gumparts) kh1_vu1_gum_n[4]++;
+    ndg_part(pt, 4);
     ndg_lrn = 0;
     ndg_ce = 0;
     if (c3) kh1_vu1_nd_gum3_back[why - 1]++;
