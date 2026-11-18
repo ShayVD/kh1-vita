@@ -27,6 +27,9 @@ extern int kh1_pppnative;
 extern u32 kh1_ppp_sends, kh1_ppp_batches, kh1_ppp_qwords, kh1_ppp_fallbacks;
 /* issue 187: the effect stepper's running totals (ppp.c; host/ovr/pppstep.c counts them) */
 extern u32 kh1_ppp_steps_total, kh1_ppp_effects_total, kh1_ppp_parts_total;
+/* issue 186 (host/ovr/pppstep.c): config pppffwd=, the skip runs' effects fast-forwarded and steps left out */
+extern int kh1_ppp_ffwd;
+extern u32 kh1_ppp_ffwd_total, kh1_ppp_ffwd_steps;
 int kh1_ppp_capture(int ch, u32 chcr, u32 tadr, KH1PppWhere where);
 void kh1_ppp_barrier(void);
 /* dmawalk.c: ordinary HUD/fullscreen sends and tracing keep the old path. */
