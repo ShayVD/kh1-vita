@@ -20,32 +20,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh"
       ],
       "agent": "a90d1baba04480f57",
-      "last_commit_at": "2026-11-18T12:20:44+00:00"
-    },
-    {
-      "issue": 173,
-      "branch": "auto/173-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-173",
-      "pids": [],
-      "started_at": "2026-11-18T12:30:00Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/vita/perfcount.c",
-        "docs/perfcount.md"
-      ],
-      "agent": "ac0030187e92570ba"
-    },
-    {
-      "issue": 175,
-      "branch": "auto/175-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-175",
-      "pids": [],
-      "started_at": "2026-11-18T12:30:00Z",
-      "files": [
-        "tools/host/docker/",
-        "docs/host-container.md"
-      ],
-      "agent": "ac55e3cdaab5bc5d0"
+      "last_commit_at": "2026-11-18T12:20:44+00:00",
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 178,
@@ -56,7 +33,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "tools/vita/hw.game"
       ],
-      "agent": "a301f83a3d87a0d51"
+      "agent": "a301f83a3d87a0d51",
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
@@ -64,7 +43,37 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94"
   },
-  "hardware_runs": [],
+  "hardware_runs": [
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "di-room10": 29.7,
+        "di-room0": 26.4,
+        "di-room2": 21.9,
+        "di-room3": 21.1
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
+      "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
+    },
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "tt-room10": 19.6,
+        "tt-room0": 18.8,
+        "tt-room24": 24.1,
+        "tt-room1": 24.6,
+        "tt-room25": 25.7
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
+      "note": "owner's free play in Traverse Town; pulled read-only"
+    }
+  ],
   "perf_candidates": [],
   "owner_decisions": [],
   "attempts": {},
@@ -72,19 +81,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 10
+    "count": 15
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 9,
+    "filed": 14,
     "investigated": false
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 3,
+    "pid": 50478,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
+    "started_at": "2026-11-18T14:10:00Z"
+  },
   "batch": {
     "n": 2,
     "branch": "autopilot-batch-2",
@@ -93,20 +109,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       140,
       172,
       174,
-      176
+      176,
+      175
     ],
     "merges": [
       "3281f28c",
       "e3900842",
       "ded2c1fa",
-      "fc335368"
+      "fc335368",
+      "71df85f3"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
   ],
-  "owner_login": "ShayVD"
+  "owner_login": "ShayVD",
+  "push_autopilot": true
 }
 ```
 
@@ -134,6 +153,7 @@ continue.
 (The coordinator's short log: one line per tick that changed something.)
 
 - Others' issues (the owner, 2026-11-18): an open issue authored by anyone but `owner_login`, or assigned to anyone but `owner_login`, is never labelled, commented on or dispatched unless the owner says so in chat. The coordinator drops them (and `external[]`) from `$I` before `pick` and `stop-check`. No `needs-owner` labels for them.
+- Push (the owner, 2026-11-18: "yes push autopilot after merges"): after each merge into `autopilot` (a batch or a revert), `git push origin autopilot`. Nothing else is pushed; no PRs.
 - `external[]` (kh1-vita addition): open issues another session works on; the coordinator drops them from `$I` before `pick` and never dispatches them. #164 (2026-11-18, the owner).
 - Vita3K: `shot=` pictures are black and kh1 has no window-capture hold protocol, so gate step 4 (pictures) is off (`shots.enabled: false`) until it does. kh1 logs no `vpk-perfcount` lines yet, so gate step 5 skips (BASE has none) until a phase-8 issue adds them.
 - Disc: `out/en.iso` (out -> build/work, ignored), not runtime/; AGENTS.md allows runtime/ and build/.
@@ -152,3 +172,10 @@ continue.
 - 2026-11-18 phase 8: #172 gated into batch 2. Kit follow-up (vendor.sh per-path commits) belongs in vita-port-kit, not filed here.
 - 2026-11-18T13:00Z phase 8: #174 gated into batch 2 (routes di/tt/tt2, scenes in Traverse Town; Vita3K needs ux0:data/kh1/mc-autopilot, a copy of runtime/vita-mc0); filed #176 (di_start truncation), #177 (tt2 freeze). Baseline must be rebuilt on the new routes after batch 2.
 - 2026-11-18 phase 8: #176 gated into batch 2 (now #140 #172 #174 #176; its Vita3K check is in reports/176-1.md); filed #178 (hw.game sets di_start.txt aside).
+- 2026-11-18T13:25Z phase 8: #175 gated into batch 2; batch 2 full (#140 #172 #174 #176 #175), testing: build running. Test = routes di/tt/tt2 + #176's stale-script check.
+- 2026-11-18 phase 8: #178 reported and gated (steps 0, 1, 6); waits for batch 3 while batch 2 tests.
+- 2026-11-18T13:50Z phase 8: owner's Vita play (build 0.0.170) pulled read-only: rooms under 30 pictures/s; filed #179 (room 2 texture-lookup stall, ~60 s at ~5/s) and #180 (room 3 game-code stall, ~12 s at 0-10/s).
+- 2026-11-18 phase 8: #173 incomplete only because tests/port_selftest.sh was missing from its Files (coordinator's scoping): Files widened, no attempt counted; branch auto/173-1 kept with reports/173-1-selftest.patch; it is picked again once #170 frees the file.
+- 2026-11-18 phase 8: #170 gated (make test on macOS exit 0, 1m40); waits for batch 3 with #178; filed #181 (crossfade guard).
+- 2026-11-18T14:10Z phase 8: batch 2 built (71df85f3); routes di/tt/tt2 + #176 stale-script check running (runtime/autopilot/batch2-test.sh).
+- 2026-11-18T14:25Z phase 8: owner's second Vita play (Traverse Town, 0.0.170) pulled read-only; filed #182 (GS worker frame op 8132ab4d, 30-45 ms a frame) and #183 (room 10 DMA walks, ~880 draws a picture).
