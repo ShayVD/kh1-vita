@@ -62,6 +62,7 @@ void kh1_vif1_code(u32 w) { (void)w; }
 static const u32 (*m23_seen[1 << 16])[4];
 static const u32 (*m23_want[1 << 16])[4];
 static u32 m23_nseen, m23_calls;
+static const u32 *cb_last_direct, *m23_seen_dir[1 << 16];
 int kh1_vu1_map23_ready(int kind, f32 *sc) {
     u32 k;
     (void)kind;
@@ -80,29 +81,36 @@ int kh1_vu1_map23_pts_in(const void *verts, u32 n) { /* (the same made-up planes
     }
     return b - a <= m23_wmax;
 }
-u32 kh1_vu1_map23_max(void) { return 100; }
+static u32 m23_mock_max = 100, m23_too_long; /* (the P2 sort section uses the Vita's 2,035: vu1.c's (ND_QW - 2 - 24) / 2) */
+u32 kh1_vu1_map23_max(void) { return m23_mock_max; }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     u32 i;
     (void)tw;
-    for (i = 0; i < n && m23_nseen < (1u << 16); i++) m23_seen[m23_nseen++] = stub[i];
+    m23_too_long += n > m23_mock_max;
+    for (i = 0; i < n && m23_nseen < (1u << 16); i++) {
+        m23_seen_dir[m23_nseen] = cb_last_direct; /* (the DIRECT handed over last before it) */
+        m23_seen[m23_nseen++] = stub[i];
+    }
     m23_calls++;
     return ++kh1_natvb_seq;
 }
 /* (C4: each cut batch walked, recorded: its words' offset and count, its STCYCL, and the stubs handed over before it) */
 static const u32 *c4_w[8192];
 static u32 c4_n[8192], c4_clwl[8192], c4_seen[8192], c4_count;
+static const u32 *c4_dir[8192];
 static void c4_walk(void *ctx, const u32 *w, u32 n, u32 clwl) {
     (void)ctx;
+    if (!n) return; /* (natp2sort's STCYCL left as the last cell left it: no words) */
     if (c4_count < 8192) {
         c4_w[c4_count] = w;
         c4_n[c4_count] = n;
         c4_clwl[c4_count] = clwl;
         c4_seen[c4_count] = m23_nseen;
+        c4_dir[c4_count] = cb_last_direct;
     }
     c4_count++;
 }
 static u32 cb_directs, cb_path1;
-static const u32 *cb_last_direct;
 static void cb_direct(void *ctx, const u32 *q, u32 n) { (void)ctx; (void)n; cb_directs++; cb_last_direct = q; }
 static void cb_p1(void *ctx, u32 n) { (void)ctx; cb_path1 += n; }
 static u32 checks, fails;
@@ -228,6 +236,7 @@ static void synthetic(void) {
 
 /* ---- the map files */
 static void shadow_check(const u8 *d, u32 len);
+static void p2sort_check(const u8 *d, u32 len, u32 s1, u32 n, u32 et);
 static u64 ref[2], nbat[2], nver[2], ntri[2][2], ntex[2], bad, err[8], nown[2], ncyc[2], ndir[2];
 static u32 rd(const u8 *d, u32 o) { return (u32)d[o] | (u32)d[o + 1] << 8 | (u32)d[o + 2] << 16 | (u32)d[o + 3] << 24; }
 static void map_file(const char *path) {
@@ -273,6 +282,125 @@ static void map_file(const char *path) {
     }
     shadow_check(d, (u32)len);
     free(d);
+}
+
+/* ---- natp2sort (#156): the file's mesh A cells as one P2 chain, a REF at a time, in a room of their own.  Every batch
+ * handed over once (a stub, or with C4's planes its words walked), each after a DIRECT with its own batch's content, one
+ * DIRECT per distinct content, the chain's last batch and its DIRECT last; with planes, every cut batch walked */
+static u32 p2_want_dn[1 << 16];
+static const u32 *p2_want_dir[1 << 16];
+static const u32 (*p2_want[1 << 16])[4];
+static u8 p2_got[1 << 16];
+static int p2_find(const u32 (*sp)[4], u32 nw) { /* (the stubs are one array: binary search on the address) */
+    u32 lo = 0, hi = nw;
+    while (lo < hi) {
+        u32 mid = (lo + hi) / 2;
+        if (p2_want[mid] == sp) return (int)mid;
+        if ((const u8 *)p2_want[mid] < (const u8 *)sp) lo = mid + 1;
+        else hi = mid;
+    }
+    return -1;
+}
+static void p2sort_run(const u8 *d, u32 len, u32 s1, u32 n, u32 et, u32 gen, f32 wmax) {
+    u32 j, nw = 0, ndist = 0, cells = 0, left = 0, dirs0, seen0, c4w0 = kh1_natmap_c4_walked, cut_want = 0, bad_dir = 0,
+        twice = 0, missing = 0, unknown = 0, last = ~0u, k, cutbad = 0, sorted = 1;
+    static const u32 *dist[4096];
+    static u32 distn[4096];
+    KH1NatMapStats s0;
+    kh1_natvb_done = kh1_natvb_seq; /* (the GPU past the last room's draws: the room starts again for gen) */
+    m23_wmax = wmax;
+    m23_mock_max = 2035; /* (the Vita's: a grouped run longer than 256 stubs, 0.1.1560's overflow in Vita3K) */
+    m23_too_long = 0;
+    kh1_natmap_c4 = 1;
+    kh1_natmap_walk_words = c4_walk;
+    c4_count = 0;
+    dirs0 = cb_directs;
+    seen0 = m23_nseen;
+    s0 = kh1_natmap_stats;
+    for (j = 0; j < n; j++) {
+        u32 e = s1 + et + 16 * (j + 1), lo = rd(d, e), ad = rd(d, e + 4), cl, wl, nb, nd, b, ns;
+        const u32 *data = (const u32 *)(void *)(d + s1 + ad);
+        const u32(*sb)[4];
+        if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+        if (!kh1_natmap23_cell(data, lo & 0xFFFF, 1, gen, cells + left == 0, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd)) {
+            left++;
+            continue;
+        }
+        cells++;
+        sb = kh1_natmap_cell_stubs(data, lo & 0xFFFF, 1, &ns);
+        (void)kh1_natmap_cell(data, lo & 0xFFFF, 0, &cell);
+        cut_want += ns - nb;
+        for (b = 0; b < ns && b < cell.nb && nw < (1u << 16); b++, nw++) {
+            p2_want[nw] = sb + 2 * b;
+            p2_want_dir[nw] = bat[b].direct;
+            p2_want_dn[nw] = bat[b].ndirect;
+            p2_got[nw] = 0;
+            for (k = 0; k < ndist; k++)
+                if (distn[k] == bat[b].ndirect && !memcmp(dist[k], bat[b].direct, bat[b].ndirect * 16)) break;
+            if (k == ndist && ndist < 4096) {
+                dist[ndist] = bat[b].direct;
+                distn[ndist++] = bat[b].ndirect;
+            }
+            last = nw;
+        }
+    }
+    kh1_natmap23_flush();
+    for (j = 1; j < nw; j++) sorted &= (const u8 *)p2_want[j - 1] < (const u8 *)p2_want[j];
+    CHECK(sorted, "P2 sort: the room's stubs not in address order");
+    for (j = seen0; j < m23_nseen; j++) {
+        int w = p2_find(m23_seen[j], nw);
+        if (w < 0) { unknown++; continue; }
+        if (p2_got[w]++) twice++;
+        if (!m23_seen_dir[j] || memcmp(m23_seen_dir[j], p2_want_dir[w], p2_want_dn[w] * 16)) bad_dir++;
+    }
+    for (j = 0; j < c4_count && j < 8192; j++) { /* (a cut batch: its first run of words is its own batch's) */
+        for (k = 0; k < nw; k++) {
+            if (c4_dir[j] && !memcmp(c4_dir[j], p2_want_dir[k], p2_want_dn[k] * 16) && !p2_got[k]) break;
+        }
+        if (k == nw) cutbad++;
+    }
+    for (j = 0; j < nw; j++) missing += !p2_got[j];
+    CHECK(!left && !unknown && !twice && !bad_dir && missing == cut_want && kh1_natmap_c4_walked - c4w0 == cut_want &&
+          !cutbad,
+          "P2 sort (planes %g): %u cells, %u left, %u stubs seen not the room's, %u twice, %u after another DIRECT, %u not "
+          "handed over for %u cut, %u walked, %u cut walks after a DIRECT not theirs", (double)wmax, cells, left, unknown,
+          twice, bad_dir, missing, cut_want, kh1_natmap_c4_walked - c4w0, cutbad);
+    CHECK(cb_directs - dirs0 == ndist && kh1_natmap_stats.p2groups - s0.p2groups == ndist,
+          "P2 sort: %u DIRECTs (%u groups) for %u distinct", cb_directs - dirs0, kh1_natmap_stats.p2groups - s0.p2groups,
+          ndist);
+    CHECK(last != ~0u && !memcmp(cb_last_direct, p2_want_dir[last], p2_want_dn[last] * 16) &&
+          (cut_want || m23_seen[m23_nseen - 1] == p2_want[last]),
+          "P2 sort: the chain's last batch or its DIRECT not handed over last");
+    CHECK(!m23_too_long, "P2 sort: %u payloads longer than the limit", m23_too_long);
+    m23_mock_max = 100;
+    printf("natmap_test: P2 sort (planes %s): %u cells, %u batches in %u DIRECTs (one per distinct), %u payloads, %u cut "
+           "batches walked in their group\n", wmax < 1e29f ? "600 wide" : "none", cells, nw, cb_directs - dirs0,
+           kh1_natmap_stats.ops23 - s0.ops23, cut_want);
+    kh1_natmap_c4 = 0;
+    kh1_natmap_walk_words = 0;
+    m23_wmax = 1e30f;
+}
+static void p2sort_check(const u8 *d, u32 len, u32 s1, u32 n, u32 et) {
+    u32 dirs0 = cb_directs, ops0;
+    kh1_natmap_p2sort = 0; /* (the game's order first: what the sort saves) */
+    kh1_natvb_done = kh1_natvb_seq;
+    ops0 = kh1_natmap_stats.ops23;
+    {
+        u32 j, cl, wl, nb, nd, first = 1;
+        for (j = 0; j < n; j++) {
+            u32 e = s1 + et + 16 * (j + 1), lo = rd(d, e), ad = rd(d, e + 4);
+            if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+            (void)kh1_natmap23_cell((const u32 *)(void *)(d + s1 + ad), lo & 0xFFFF, 1, 20, first, 0, cb_direct, cb_p1, &cl,
+                                    &wl, &nb, &nd);
+            first = 0;
+        }
+        kh1_natmap23_flush();
+    }
+    printf("natmap_test: P2 in the game's order (natp2sort=0): %u DIRECTs, %u payloads\n", cb_directs - dirs0,
+           kh1_natmap_stats.ops23 - ops0);
+    kh1_natmap_p2sort = 1;
+    p2sort_run(d, len, s1, n, et, 21, 1e30f);
+    p2sort_run(d, len, s1, n, et, 22, 600.0f);
 }
 
 /* ---- M3a: the shadow mode on a made-up grid chain of a map file's mesh A cells (its three set-up tags, then a REF each) */
@@ -575,6 +703,7 @@ static void shadow_check(const u8 *d, u32 len) {
                 m23_wmax = 1e30f;
             }
         }
+        p2sort_check(d, len, s1, n, et);
         kh1_natmap = 0;
     }
 }

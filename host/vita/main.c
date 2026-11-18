@@ -569,6 +569,9 @@
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
  *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
  *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
+ *       natp2sort=1           2026-11-17 the default (#156): P2's map batches (opaque mesh A with fog) handed over
+ *                             grouped by texture state for the chain, as P0's (0: the game's order, a DIRECT at each
+ *                             change; natmap.h)
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
@@ -1857,10 +1860,14 @@ static int watchdog(SceSize args, void *argp) {
                                     }
                                     if (kh1_natmap >= 3) /* 2026-11-13 (natmap.h M4): P2 / P3 from the room */
                                         vlog("kh1-vita: natmap=%d M4: P2 cells %u offered, %u drawn from the room, %u left to "
-                                             "natgrid / the walk; P3 %u, %u, %u; %u payloads; %u cells drawn by their batches' bounds\n", kh1_natmap,
+                                             "natgrid / the walk; P3 %u, %u, %u; %u payloads; %u cells drawn by their batches' bounds; "
+                                             "natp2sort=%d: P2 %u flushes, %u DIRECT groups, %u batches from the room, %u cut "
+                                             "ones walked in their group\n", kh1_natmap,
                                              n.c23[0] - d0.c23[0], n.n23[0] - d0.n23[0], n.w23[0] - d0.w23[0],
                                              n.c23[1] - d0.c23[1], n.n23[1] - d0.n23[1], n.w23[1] - d0.w23[1],
-                                             n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23);
+                                             n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23, kh1_natmap_p2sort,
+                                             n.p2flush - d0.p2flush, n.p2groups - d0.p2groups, n.p2batches - d0.p2batches,
+                                             n.p2cut - d0.p2cut);
                                     if (kh1_vu1_c2) { /* 2026-11-13 (natmap C2): the chain's state from the game's data */
                                         extern u32 kh1_natmap_c2_shape[3];
                                         static KH1Vu1C2Stats c0;
@@ -4368,6 +4375,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
+    else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
     else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
