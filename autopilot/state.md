@@ -32,18 +32,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "tests/port_selftest.sh"
       ],
-      "agent": "a90d1baba04480f57"
-    },
-    {
-      "issue": 172,
-      "branch": "auto/172-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-172",
-      "pids": [],
-      "started_at": "2026-11-18T12:30:00Z",
-      "files": [
-        "third_party/vita-port-kit/"
-      ],
-      "agent": "a9e7743ed7ca2deda"
+      "agent": "a90d1baba04480f57",
+      "last_commit_at": "2026-11-18T12:20:44+00:00"
     },
     {
       "issue": 173,
@@ -102,10 +92,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "autopilot-batch-2",
     "base": "1715a94caccb53cebff9e34dbbfc64a6c081077f",
     "issues": [
-      140
+      140,
+      172
     ],
     "merges": [
-      "3281f28c"
+      "3281f28c",
+      "e3900842"
     ],
     "step": "open"
   },
@@ -155,3 +147,4 @@ continue.
 - 2026-11-18T12:10Z phase 8: batch 1 passed (di stop at 6000 in 112 s, 20 perfcount lines); merged #168, closed it; batch-1 run is the baseline and round 1's base. Next question: only 14 draws/frame in frames 4800-6000 of the di route looks like a still or loading screen, not the islanders' room. Vita3K: 0 failures.
 - 2026-11-18T12:15Z phase 8: the di route stays on the title in Vita3K (one room change, world 0; natmap counters 0): filed #174 (p0) for gameplay routes; it runs after #140 (which runs alone).
 - 2026-11-18T12:30Z phase 8: #140 gated into batch 2 (open); filed #175 (host container recipe); workers on #174 #170 #172 #173 #175. Vita3K: 0 failures.
+- 2026-11-18 phase 8: #172 gated into batch 2. Kit follow-up (vendor.sh per-path commits) belongs in vita-port-kit, not filed here.
