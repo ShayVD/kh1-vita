@@ -57,6 +57,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       },
       "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
       "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
+    },
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "tt-room10": 19.6,
+        "tt-room0": 18.8,
+        "tt-room24": 24.1,
+        "tt-room1": 24.6,
+        "tt-room25": 25.7
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
+      "note": "owner's free play in Traverse Town; pulled read-only"
     }
   ],
   "perf_candidates": [],
@@ -66,14 +81,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 13
+    "count": 15
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 12,
+    "filed": 14,
     "investigated": false
   },
   "rounds_without_gain": 0,
@@ -161,3 +176,4 @@ continue.
 - 2026-11-18 phase 8: #173 incomplete only because tests/port_selftest.sh was missing from its Files (coordinator's scoping): Files widened, no attempt counted; branch auto/173-1 kept with reports/173-1-selftest.patch; it is picked again once #170 frees the file.
 - 2026-11-18 phase 8: #170 gated (make test on macOS exit 0, 1m40); waits for batch 3 with #178; filed #181 (crossfade guard).
 - 2026-11-18T14:10Z phase 8: batch 2 built (71df85f3); routes di/tt/tt2 + #176 stale-script check running (runtime/autopilot/batch2-test.sh).
+- 2026-11-18T14:25Z phase 8: owner's second Vita play (Traverse Town, 0.0.170) pulled read-only; filed #182 (GS worker frame op 8132ab4d, 30-45 ms a frame) and #183 (room 10 DMA walks, ~880 draws a picture).
