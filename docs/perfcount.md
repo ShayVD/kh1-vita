@@ -65,10 +65,13 @@ columns are named in `host/vita/vgl_pc.h`.
 | `vu1.native` | a VU1 run the native renderer drew instead of running (most are in `vu1.runs` too) | `host/port/vu1.c` `kh1_vu1_drawn` |
 | `cd.reads` | a disc read | `main.c` the disc reader, `kh1_host_cd_reads` |
 | `cd.sectors` | a 2 KiB sector of those reads | `main.c` the same place, `kh1_host_cd_sectors` |
+| `vu1.kicks` | a VU1 XGKICK (GIF packets handed on from VU1 memory; any program: interpreted, translated or native) | `host/port/vu1.c` `kick()`, `kh1_vu1_kicks_total` |
+| `vu1.interp` | a VU1 run on the interpreter (no translated program, an entry with no C, or the rest of a run that lost its way) | `host/port/vu1.c` `interp()`, `kh1_vu1_interp_total` |
 
-Not counted yet: the VU1 interpreter's XGKICKs (`vu1.c` keeps them in a struct that `kh1_vu1_stats` resets on each
-read, so the watchdog's line owns it; a running total there would be a `host/port` change), and the runs the
-interpreter still runs (`vu1.runs` counts the translated and native programs' runs only).
+Issue 173 added `vu1.kicks` and `vu1.interp`. The watchdog's VU1 line reads `vu1.c`'s stats struct, which
+`kh1_vu1_stats` resets on each read; the two counters read separate running totals (`kh1_vu1_kicks_total`,
+`kh1_vu1_interp_total`) incremented next to that struct's `kicks` and `in_runs`, so the watchdog's numbers do not
+change. A run the interpreter finishes after a translated program lost its way is in both `vu1.runs` and `vu1.interp`.
 
 ## Tests
 
