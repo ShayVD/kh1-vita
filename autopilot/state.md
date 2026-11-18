@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "game": "kh1",
  "phase": 8,
  "workers": [],
- "last_good": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff",
+ "last_good": "8850f4a4bc3436cf7e04b83c1669637a637981fb",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
-  "commit": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-7",
+  "commit": "8850f4a4bc3436cf7e04b83c1669637a637981fb"
  },
  "hardware_runs": [
   {
@@ -89,32 +89,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "rounds_without_gain": 0,
  "hardware_pending": null,
  "job": {
-  "kind": "batch",
+  "kind": "baseline",
   "issue": null,
   "step": 1,
   "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-7",
-  "started_at": "2026-11-18T20:00:00Z"
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-7b",
+  "started_at": "2026-11-18T20:20:00Z",
+  "note": "baseline retake with #193 route config on the batch-7 VPK; baselines.run_dir moves to batch-7b when it ends"
  },
- "batch": {
-  "n": 7,
-  "branch": "autopilot-batch-7",
-  "base": "cd41bf630bfee509f7e5553a9920152012004c21",
-  "issues": [
-   182
-  ],
-  "merges": [
-   "229790b6"
-  ],
-  "step": "building"
- },
+ "batch": null,
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [],
- "baseline_retake": "after batch 7 merges: rerun tt and tt2 (and dj) with the merged config on the batch-7 VPK, set baselines.run_dir to that"
+ "gating": []
 }
 ```
 
