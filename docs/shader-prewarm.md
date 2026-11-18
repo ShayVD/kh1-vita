@@ -159,7 +159,7 @@ The route of the runs above (`tt2_vita.txt`, `goto=3,1,0`, `frames=9000 renderer
 - 0.9.1641 still had `programs` windows of 36-84 ms in that stretch (the fight's own steady cost is ~24 ms). Two causes:
   the worker sat on the GPU thread's core (affinity 0), so a compile took 0.5-1.2 s instead of ~0.3 s; and each cache
   read on the GPU thread took 2-50 ms while the worker compiled. 0.9.1642 runs the worker on any user core and hands
-  the compiled bytes over (`glShaderBinary`); its runs are below.
+  the compiled bytes over (`glShaderBinary`): below.
 - In the cold-cache pair, new keys arrive in loads (title, island, room jump), not in this route's fight, so the
   fight itself is quiet in both. async-cold's two windows over 30 ms are loads.
 
@@ -168,7 +168,23 @@ GPU thread, 37-468 ms each), 1,208 ms with progasync=0.
 
 ### 0.9.1642 (worker on any core, bytes handed over)
 
-Pending: the Vita runs fresh-async, fresh-sync and async-cold of 0.9.1642.
+The same route and settings; progfresh 6,002 (async) and 6,003 (sync). Logs in `build/hw/1642-*`.
+
+| run | cache | progasync | `programs` max ms | windows over 30 ms | after F: `programs` max / slowest frame | compiles on the worker |
+| --- | --- | --- | --- | --- | --- | --- |
+| fresh-async | warm, progfresh=6002 | 1 | 19 | 0 | 17 ms / 21.8 ms | 23, median 461 ms (max 633) |
+| fresh-sync | warm, progfresh=6003 | 0 | 2,297 (6,010, mid-fight) | 9 | 2,297 ms / 5,734 ms | none |
+| async-cold | cold | 1 | 33 (3,106, the room jump's load) | 1 | (fight 24 ms / 27.3 ms) | 33, median 357 ms (262-1,622) |
+
+- **Done for #164:** with new keys mid-fight, the run has no `programs` window over 19 ms and the fight's slowest frame
+  stays at 21.8 ms (22.9 ms before F). Compiled on the GPU thread, the same keys cost 1.5-2.3 s windows and a 5.7 s
+  frame.
+- Loading the worker's bytes (`glShaderBinary`) takes under 1 ms on the GPU thread (0.9.1641's cache reads: 2-50 ms).
+  A compile on the worker takes ~0.35-0.46 s (median), against 0.5-1.2 s on 0.9.1641.
+- progfresh makes all ~16 of the fight's fragment shaders new at once, so the last waited until frame ~6,600 (the
+  draws that needed them skipped meanwhile, at 60 pictures a window). An enemy or effect in play brings 1-3: 0.3-1 s late
+  the first time.
+- async-cold's one window over 30 ms (33 ms) is the room jump's load (slowest frame 861 ms).
 
 ## Left for later
 
