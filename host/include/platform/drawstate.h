@@ -109,6 +109,10 @@ typedef struct {
 } KH1DrawState;
 
 /* the whole state for a draw's registers */
+/* 2026-11-17 (config fxnodiscard=, off by default; drawstate.c): the blended draws whose alpha test fails only at alpha
+ * 0 under a blend that keeps the colour there drawn with no discard; the states made so */
+extern int kh1_drawstate_nodiscard;
+extern u32 kh1_drawstate_nodiscard_n;
 void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out);
 /* the same with sampler.h's kh1_sampler_remap passed in (pipes.c gsconv: the GS worker's states) */
 void kh1_drawstate_of_rm(const KH1DrawRegs *r, KH1DrawState *out, int remap);

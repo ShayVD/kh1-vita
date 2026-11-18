@@ -100,7 +100,11 @@ extern u32 kh1_vertex_lifted; /* triangles lifted (the log's zlift= line) */
  * KH1_VERT_SKIN5 + the index: the four-bone variant's inputs from KH1GpuVertSk5 with mi4 and mi5 as one float2 (mi45)
  * and the fifth bone's pre-weighted position (pos5), clip = the five bones' u_m[mi_k] x pos_k summed */
 #define KH1_VERT_SKIN5 42
-#define KH1_VERT_VARIANTS 49
+/* 2026-11-17 (docs/native-b3870.md G3b): the PPP flag-4 models' variant (b3870's), one: KH1GpuVertPpp's inputs, the
+ * quad's four corners projected by u_m's rows, the builder's tests on them, colour and ST from the row's constants
+ * (shadergen.c kh1_shader_vert_cg) */
+#define KH1_VERT_PPP 49
+#define KH1_VERT_VARIANTS 50
 #define KH1_VTX_ATTRS 12
 /* the vertex shader a pipeline's draws use */
 void kh1_vertkey_of(const KH1PipeKey *p, KH1VertKey *out);
@@ -175,6 +179,16 @@ typedef struct {
     u8 f, pad[3];
     f32 nx, ny, nz;
 } KH1GpuVertLit;
+/* 2026-11-17 (docs/native-b3870.md G3b): the PPP variant's vertex (KH1_VERT_PPP), 64 bytes: its quad's four corners
+ * (the model's s16 positions as floats), the record's ST words (S, T as floats, before the command's scroll), its
+ * colour bytes, and which corner it is */
+#define KH1_VTX_PPP_STRIDE 64
+typedef struct {
+    f32 q0[3], q1[3], q2[3], q3[3];
+    f32 s, t;
+    u8 rgba[4];
+    u8 corner, pad[3];
+} KH1GpuVertPpp;
 /* 2026-11-07: a variant's vertex stride in bytes (KH1_VTX_STRIDE, KH1_VTX_SKIN_STRIDE, KH1_VTX_SKIN4_STRIDE; 0.0.42:
  * KH1_VTX_LIT_STRIDE; 2026-11-12: KH1_VTX_SKIN5_STRIDE) */
 u32 kh1_vertex_stride(u32 index);

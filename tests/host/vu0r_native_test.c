@@ -20,6 +20,7 @@
 #include <string.h>
 #include "common.h"
 #include "platform/vu.h"
+#include "platform/b3870mesh.h"
 
 typedef unsigned long kh1_uptr;
 
@@ -104,11 +105,25 @@ u32 kh1_vu0r_hw_rd(u32 a) {
     hw_note(0, a, v);
     return v;
 }
+/* 2026-11-17 (docs/native-b3870.md G2): while cap_on, each channel-2 start's chain (one end tag in the scratchpad) is
+ * kept: the header's TEX0 apart, the batches' qwords in order (their GIF tag first) */
+static int cap_on;
+static u32 cap_qw[16384][4], cap_n, cap_tex0[64][2], cap_ntex0;
 void kh1_vu0r_hw_wr(u32 a, u32 v) {
     hw_note(1, a, v);
-    if (a == 0x1000A000u)
+    if (a == 0x1000A000u) {
         gif_chcr = v;
-    else if (a == 0x1000A030u)
+        if (cap_on && (v & 0x100) && (gif_tadr & 0x80000000u) && gif_tadr != 0xffffffffu) {
+            const u32 *t = (const u32 *)(kh1_uptr)(gif_tadr & 0x7fffffffu);
+            u32 qwc = t[0] & 0xffff, i;
+            if (t[4 + 2] == 0x12412412u) { /* a batch: its GIF tag's REGS */
+                for (i = 0; i < qwc && cap_n < 16384; i++, cap_n++) memcpy(cap_qw[cap_n], t + 4 + 4 * i, 16);
+            } else if (qwc >= 2 && cap_ntex0 < 64) { /* the header: TEX0 in its second qword */
+                cap_tex0[cap_ntex0][0] = t[8], cap_tex0[cap_ntex0][1] = t[9];
+                cap_ntex0++;
+            }
+        }
+    } else if (a == 0x1000A030u)
         gif_tadr = v;
 }
 
@@ -264,6 +279,7 @@ static void gen_b8198(int wild, u32 *a0, u32 *a1, u32 *a2) {
 /* func_001b3870's inputs: the model at 0 (its vertices at 0x200, normals at 0x500, commands at 0x800), prm at 0x1c00,
  * the matrices at 0x1d00.., the projected table in the scratchpad block's own region at 0x8000 + */
 static u32 b38_types[9];
+static int b38_only6; /* (G2: the waterfall's form only: s16 vertices, no light vectors or lit normals, type 6) */
 static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     u32 m = AR(0), prm = AR(0x1c00), mats = AR(0x1d00), i, nv, nn, flags, c, k, nc;
     memset(arena, 0, ARENA);
@@ -282,6 +298,10 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
         flags |= 0x40;
     if (rnd() % 4 == 0)
         flags |= 0x20;
+    if (b38_only6) {
+        flags &= ~0x440u;
+        if (rnd() % 2) flags |= 0x20; else nn = 0;
+    }
     /* the model */
     put32(m, rnd());
     put32(m + 4, 0x800);
@@ -306,7 +326,8 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     c = AR(0x800);
     nc = 1 + rnd() % 4;
     for (k = 0; k < nc; k++) {
-        u32 r = rnd() % 10, ty = r < 8 ? r : r == 8 ? 32 : r, n = rnd() % 14, quad, lit, tex, stride, idx, nrm, sto, j;
+        u32 r = rnd() % 10, ty = b38_only6 ? 6 : r < 8 ? r : r == 8 ? 32 : r, n = rnd() % 14, quad, lit, tex, stride, idx,
+            nrm, sto, j;
         static const u8 strides[9] = {20, 28, 32, 40, 24, 32, 40, 48, 32};
         u32 t = ty == 32 ? 8 : ty;
         if (ty == 9)
@@ -507,6 +528,104 @@ int main(int argc, char **argv) {
                 trf.s.m[NMEM - 1][blk + 1008 + k] = nat.s.m[NMEM - 1][blk + 1008 + k] = tr.s.m[NMEM - 1][blk + 1008 + k];
         if (!same(&tr, &trf, "b3870: the translation's NEON form", c) || !same(&tr, &nat, "b3870: native", c))
             bad++;
+    }
+    { /* 2026-11-17 (docs/native-b3870.md G2): the waterfall's form, the native builder against the mesh's reference */
+        static s16 pos[3 * 64];
+        static KH1B3870Cmd cmds[8];
+        static KH1B3870Quad quads[64];
+        static u32 rq[16384][4];
+        KH1B3870Mesh me;
+        KH1B3870Out ro;
+        u32 c6, bad0 = bad, built = 0, qd = 0, qc = 0, qg = 0;
+        b38_only6 = 1;
+        for (c6 = 0; c6 < cases && bad < 5; c6++) {
+            int r;
+            gen_b3870(c6 & 1, &a0, &a1);
+            gif_tadr = 0; /* (a TADR the builder writes: the chains are where it says) */
+            save(&in);
+            cap_on = 1, cap_n = cap_ntex0 = 0;
+            run(0, kh1_vu0rn_func_001b3870, &in, a0, a1, 0, &nat);
+            cap_on = 0;
+            load(&in);
+            me.pos = pos, me.cmd = cmds, me.quad = quads, me.vcap = 64, me.ccap = 8, me.qcap = 64;
+            r = kh1_b3870_mesh(a0, a1, &me);
+            if (r != KH1_B3870_MESH_OK) {
+                printf("case %u: b3870 G2: the mesh refused the waterfall's form (%d)\n", c6, r);
+                bad++;
+                continue;
+            }
+            built++;
+            ro.qw = rq, ro.qwcap = 16384;
+            kh1_b3870_ref(&me, a1, &ro);
+            qd += ro.drawn, qc += ro.culled, qg += ro.guard + ro.z;
+            if (ro.nqw != cap_n || ro.ntex0 != cap_ntex0 || memcmp(rq, cap_qw, cap_n * 16) ||
+                memcmp(ro.tex0, cap_tex0, cap_ntex0 * 8)) {
+                u32 k = 0;
+                while (k < cap_n && k < ro.nqw && !memcmp(rq[k], cap_qw[k], 16)) k++;
+                printf("case %u: b3870 G2: the reference wrote %u qwords and %u TEX0, the builder %u and %u; first "
+                       "difference at qword %u (%08x %08x %08x %08x, the builder %08x %08x %08x %08x)\n", c6, ro.nqw,
+                       ro.ntex0, cap_n, cap_ntex0, k, rq[k][0], rq[k][1], rq[k][2], rq[k][3], cap_qw[k][0],
+                       cap_qw[k][1], cap_qw[k][2], cap_qw[k][3]);
+                bad++;
+            }
+        }
+        b38_only6 = 0;
+        printf("vu0r_native_test: b3870 G2 (the mesh's reference against the native builder, the waterfall's form): %u "
+               "cases, %u meshes, %u quads drawn, %u culled, %u out of the guard band or z; %u differ\n", c6, built, qd,
+               qc, qg, bad - bad0);
+    }
+    { /* 2026-11-17 (docs/native-b3870.md G3a): the vertex shader's float form against the exact reference, on the
+       * game-shaped calls (the even cases; the odd ones' any floats are the builder's VU semantics, not the GPU's):
+       * the same quads drawn, each vertex's 12.4 X / Y within 1, RGBA the same, S / T x 1/w within 1e-5 relative */
+        static s16 pos[3 * 64];
+        static KH1B3870Cmd cmds[8];
+        static KH1B3870Quad quads[64];
+        static u32 rq[16384][4];
+        static KH1B3870GpuQuad gq[64];
+        KH1B3870Mesh me;
+        KH1B3870Out ro;
+        u32 c6, bad0 = bad, nq = 0, dec = 0, val = 0, cmpq = 0;
+        b38_only6 = 1;
+        for (c6 = 0; c6 < cases && bad < 5; c6 += 2) {
+            u32 i, k, e = 0;
+            gen_b3870(0, &a0, &a1);
+            me.pos = pos, me.cmd = cmds, me.quad = quads, me.vcap = 64, me.ccap = 8, me.qcap = 64;
+            if (kh1_b3870_mesh(a0, a1, &me) != KH1_B3870_MESH_OK) continue;
+            ro.qw = rq, ro.qwcap = 16384;
+            kh1_b3870_ref(&me, a1, &ro);
+            kh1_b3870_gpu_ref(&me, a1, gq);
+            for (i = 0; i < me.nq; i++) {
+                nq++;
+                if (!gq[i].drawn) continue;
+                /* the next exact quad: skip batch tags (their REGS word) */
+                while (e < ro.nqw && rq[e][2] == 0x12412412u) e++;
+                if (e + 12 > ro.nqw) { dec++; break; }
+                cmpq++;
+                for (k = 0; k < 4; k++) {
+                    const u32 *stq = rq[e + 3 * k], *rgba = rq[e + 3 * k + 1], *xyz = rq[e + 3 * k + 2];
+                    s32 X = (s32)(gq[i].x[k] * 16.0f), Y = (s32)(gq[i].y[k] * 16.0f), dx = X - (s32)xyz[0], dy = Y - (s32)xyz[1];
+                    f32 S, T, s2 = gq[i].s[k] * gq[i].w[k], t2 = gq[i].t[k] * gq[i].w[k];
+                    memcpy(&S, &stq[0], 4), memcpy(&T, &stq[1], 4);
+                    if (dx < -1 || dx > 1 || dy < -1 || dy > 1 || rgba[0] != gq[i].rgba[k][0] || rgba[1] != gq[i].rgba[k][1] ||
+                        rgba[2] != gq[i].rgba[k][2] || rgba[3] != gq[i].rgba[k][3] ||
+                        (S - s2) * (S - s2) > 1e-10f * (S * S + 1e-12f) || (T - t2) * (T - t2) > 1e-10f * (T * T + 1e-12f)) {
+                        if (val++ < 3)
+                            printf("case %u: b3870 G3a: quad %u vertex %u: X %d / %d, Y %d / %d, RGBA %u %u %u %u / %u %u %u "
+                                   "%u, S %g / %g, T %g / %g\n", c6, i, k, X, (s32)xyz[0], Y, (s32)xyz[1], gq[i].rgba[k][0],
+                                   gq[i].rgba[k][1], gq[i].rgba[k][2], gq[i].rgba[k][3], rgba[0], rgba[1], rgba[2], rgba[3],
+                                   s2, S, t2, T);
+                    }
+                }
+                e += 12;
+            }
+            while (e < ro.nqw && rq[e][2] == 0x12412412u) e++;
+            if (e != ro.nqw) dec++;
+        }
+        b38_only6 = 0;
+        if (dec || val) bad++;
+        printf("vu0r_native_test: b3870 G3a (the shader's float form against the exact reference): %u quads, %u drawn "
+               "compared; %u cases with another set drawn, %u vertices out of bounds\n", nq, cmpq, dec, val);
+        (void)bad0;
     }
     {
         /* func_001b6910 (opdma.c: flags 4 with any of 0x300) on b3870's inputs */
