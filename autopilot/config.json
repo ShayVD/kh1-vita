@@ -1,5 +1,5 @@
 {
-  "limits": {"workers": 5, "stall_hours": 2, "max_attempts": 2, "max_issues_per_day": 20, "stop_rounds": 3,
+  "limits": {"workers": 5, "stall_hours": 2, "max_attempts": 2, "max_issues_per_day": 100000, "stop_rounds": 3,
              "noise": 0.02, "target_fps": 30},
   "hw_game": "tools/vita/hw.game",
   "build_mode": "batched",
