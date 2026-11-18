@@ -22,18 +22,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ]
   },
   {
-   "issue": 187,
-   "branch": "auto/187-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-187",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "host/vita/perfcount.c",
-    "host/port/",
-    "docs/perfcount.md"
-   ]
-  },
-  {
    "issue": 181,
    "branch": "auto/181-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-181",
@@ -147,7 +135,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 187,
+   "branch": "auto/187-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-187",
+   "pids": [],
+   "started_at": "2026-11-18T16:22:00Z",
+   "files": [
+    "host/vita/perfcount.c",
+    "host/port/",
+    "docs/perfcount.md",
+    "host/ovr/pppstep.c",
+    "host/ovr/overrides.tsv",
+    "tests/port_selftest.sh"
+   ],
+   "step": "gating: make test",
+   "note": "coordinator applied the out-of-scope patch (Files widened on the issue, as #173)"
+  }
+ ]
 }
 ```
 
