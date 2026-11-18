@@ -25,18 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a00e9ef752056dfa5"
     },
     {
-      "issue": 180,
-      "branch": "auto/180-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-180",
-      "pids": [],
-      "started_at": "2026-11-18T14:45:00Z",
-      "files": [
-        "docs/di-room3-game-stall.md",
-        "tests/host/pads/"
-      ],
-      "agent": "ac4e2630ccc6450c4"
-    },
-    {
       "issue": 173,
       "branch": "auto/173-2",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-173",
@@ -101,20 +89,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 15
+    "count": 17
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
     "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 14,
+    "filed": 16,
     "investigated": false
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 4,
+    "branch": "autopilot-batch-4",
+    "base": "4fdee352436a4b94cd74388a0f4362c9e2431a26",
+    "issues": [
+      180
+    ],
+    "merges": [
+      "507f4a6d"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -178,3 +177,4 @@ continue.
 - 2026-11-18T15:20Z phase 8: batch 3 built (22b23d7f); routes + step 5 running (runtime/autopilot/batch-test.sh).
 - 2026-11-18T15:25Z phase 8: batch 3 passed (di/tt/tt2; step 5 all same except tex.kib +6% in the event scene: noise, no game code changed); merged 266c42db, pushed, closed #170 #178. Baseline = runs/batch-3. Vita3K: 0 failures.
 - 2026-11-18T15:30Z phase 8: #182 #183 given Files: blocks (no-Files p1 issues held the pool to drain); #173 restarted on auto/173-2 from attempt 1's commit + patch (no attempt counted).
+- 2026-11-18 phase 8: #180 done (room 3 stall = effects stepped 64x per step in a cutscene skip run; host profile 80% PPP); gated into batch 4 (open); filed #186 (fix) and #187 (PPP counters).
