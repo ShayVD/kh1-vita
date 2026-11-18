@@ -6,114 +6,118 @@ committed on the `autopilot` branch. The JSON block is what the tools read
 
 ```json
 {
-  "version": 1,
-  "game": "kh1",
+ "version": 1,
+ "game": "kh1",
+ "phase": 8,
+ "workers": [],
+ "last_good": "266c42dbb4fc9617d41a9cd98dcab3f755a4c2e0",
+ "baselines": {
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-3",
+  "commit": "266c42dbb4fc9617d41a9cd98dcab3f755a4c2e0"
+ },
+ "hardware_runs": [
+  {
+   "date": "2026-11-18",
+   "commit": "",
+   "vpk": "0.0.170 (owner's build, not autopilot's)",
+   "sha1": "",
+   "fps": {
+    "di-room10": 29.7,
+    "di-room0": 26.4,
+    "di-room2": 21.9,
+    "di-room3": 21.1
+   },
+   "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
+   "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
+  },
+  {
+   "date": "2026-11-18",
+   "commit": "",
+   "vpk": "0.0.170 (owner's build, not autopilot's)",
+   "sha1": "",
+   "fps": {
+    "tt-room10": 19.6,
+    "tt-room0": 18.8,
+    "tt-room24": 24.1,
+    "tt-room1": 24.6,
+    "tt-room25": 25.7
+   },
+   "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
+   "note": "owner's free play in Traverse Town; pulled read-only"
+  }
+ ],
+ "perf_candidates": [],
+ "owner_decisions": [
+  {
+   "issue": null,
+   "question": "Gate step 5 fails on tiny counters (tex.kib at ~0.3 KiB/frame moves 6-29% between runs of the same game code). Keep noise 0.02 for all counters?",
+   "default_taken": "A counter 'worse' by less than 0.05 units a frame, in a batch whose diff changes no file that goes into the VPK, or that a rerun of the base does not reproduce, is noise and does not fail the batch; noted in the closing comment.",
+   "switch": "coordinator judgement; limits.noise unchanged"
+  },
+  {
+   "at": "2026-11-18T15:45Z",
+   "what": "install batch 4 VPK on the Vita when built (hw_run.sh --put-eboot, install only)"
+  }
+ ],
+ "attempts": {},
+ "blocked": [],
+ "issues_filed": {
+  "date": "2026-11-18",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 179,
-      "branch": "auto/179-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-179",
-      "pids": [],
-      "started_at": "2026-11-18T14:45:00Z",
-      "files": [
-        "host/null/pipes.c",
-        "host/null/main.c",
-        "host/vita/main.c",
-        "docs/di-texture-lookup-stall.md"
-      ],
-      "agent": "a00e9ef752056dfa5"
-    }
+  "count": 17
+ },
+ "round": {
+  "n": 1,
+  "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
+  "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
+  "started_at": "2026-11-18T12:10:00Z",
+  "filed": 16,
+  "investigated": false
+ },
+ "rounds_without_gain": 0,
+ "hardware_pending": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": 3458,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-4",
+  "started_at": "2026-11-18T15:50:00Z"
+ },
+ "batch": {
+  "n": 4,
+  "branch": "autopilot-batch-4",
+  "base": "4fdee352436a4b94cd74388a0f4362c9e2431a26",
+  "issues": [
+   180,
+   173
   ],
-  "last_good": "266c42dbb4fc9617d41a9cd98dcab3f755a4c2e0",
-  "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-3",
-    "commit": "266c42dbb4fc9617d41a9cd98dcab3f755a4c2e0"
-  },
-  "hardware_runs": [
-    {
-      "date": "2026-11-18",
-      "commit": "",
-      "vpk": "0.0.170 (owner's build, not autopilot's)",
-      "sha1": "",
-      "fps": {
-        "di-room10": 29.7,
-        "di-room0": 26.4,
-        "di-room2": 21.9,
-        "di-room3": 21.1
-      },
-      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
-      "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
-    },
-    {
-      "date": "2026-11-18",
-      "commit": "",
-      "vpk": "0.0.170 (owner's build, not autopilot's)",
-      "sha1": "",
-      "fps": {
-        "tt-room10": 19.6,
-        "tt-room0": 18.8,
-        "tt-room24": 24.1,
-        "tt-room1": 24.6,
-        "tt-room25": 25.7
-      },
-      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
-      "note": "owner's free play in Traverse Town; pulled read-only"
-    }
+  "merges": [
+   "507f4a6d",
+   "62d59776"
   ],
-  "perf_candidates": [],
-  "owner_decisions": [
-    {
-      "issue": null,
-      "question": "Gate step 5 fails on tiny counters (tex.kib at ~0.3 KiB/frame moves 6-29% between runs of the same game code). Keep noise 0.02 for all counters?",
-      "default_taken": "A counter 'worse' by less than 0.05 units a frame, in a batch whose diff changes no file that goes into the VPK, or that a rerun of the base does not reproduce, is noise and does not fail the batch; noted in the closing comment.",
-      "switch": "coordinator judgement; limits.noise unchanged"
-    }
-  ],
-  "attempts": {},
-  "blocked": [],
-  "issues_filed": {
-    "date": "2026-11-18",
-    "phase": 8,
-    "count": 17
-  },
-  "round": {
-    "n": 1,
-    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
-    "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
-    "started_at": "2026-11-18T12:10:00Z",
-    "filed": 16,
-    "investigated": false
-  },
-  "rounds_without_gain": 0,
-  "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": null,
-    "step": 1,
-    "pid": 3458,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-4",
-    "started_at": "2026-11-18T15:50:00Z"
-  },
-  "batch": {
-    "n": 4,
-    "branch": "autopilot-batch-4",
-    "base": "4fdee352436a4b94cd74388a0f4362c9e2431a26",
-    "issues": [
-      180,
-      173
-    ],
-    "merges": [
-      "507f4a6d",
-      "62d59776"
-    ],
-    "step": "testing"
-  },
-  "external": [
-    164
-  ],
-  "owner_login": "ShayVD",
-  "push_autopilot": true
+  "step": "testing"
+ },
+ "external": [
+  164
+ ],
+ "owner_login": "ShayVD",
+ "push_autopilot": true,
+ "gating": [
+  {
+   "issue": 179,
+   "branch": "auto/179-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-179",
+   "files": [
+    "host/null/pipes.c",
+    "host/null/main.c",
+    "host/vita/main.c",
+    "docs/di-texture-lookup-stall.md"
+   ],
+   "step": "make test",
+   "next": "batch 5"
+  }
+ ]
 }
 ```
 
