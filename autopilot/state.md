@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "game": "kh1",
  "phase": 8,
  "workers": [],
- "last_good": "35a7b9386b0c6dcc30aeb64b635c4c3a680deb05",
+ "last_good": "7d61c17cbe893e6173ecf83155128674dc510cee",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-8",
-  "commit": "35a7b9386b0c6dcc30aeb64b635c4c3a680deb05"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-9",
+  "commit": "7d61c17cbe893e6173ecf83155128674dc510cee"
  },
  "hardware_runs": [
   {
@@ -92,27 +92,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-9",
-  "started_at": "2026-11-18T22:30:00Z"
- },
- "batch": {
-  "n": 9,
-  "branch": "autopilot-batch-9",
-  "base": "b3eec0d20f207b4b79f3510d04b723bacf09dc1e",
-  "issues": [
-   186
-  ],
-  "merges": [
-   "85fce1bf"
-  ],
-  "step": "building",
-  "note": "also carries origin/main (vitaGL aebf01bb); di3skip x3"
- },
+ "job": null,
+ "batch": null,
  "external": [
   164
  ],
