@@ -33,14 +33,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 5
+    "count": 6
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 4,
+    "filed": 5,
     "investigated": false
   },
   "rounds_without_gain": 0,
@@ -91,3 +91,4 @@ continue.
 - 2026-11-18T12:15Z phase 8: #140 re-dispatched on auto/140-2 from the current base.
 - 2026-11-18 phase 8: batch 1 built (ec175b14, 0.8.212); di route running.
 - 2026-11-18T12:10Z phase 8: batch 1 passed (di stop at 6000 in 112 s, 20 perfcount lines); merged #168, closed it; batch-1 run is the baseline and round 1's base. Next question: only 14 draws/frame in frames 4800-6000 of the di route looks like a still or loading screen, not the islanders' room. Vita3K: 0 failures.
+- 2026-11-18T12:15Z phase 8: the di route stays on the title in Vita3K (one room change, world 0; natmap counters 0): filed #174 (p0) for gameplay routes; it runs after #140 (which runs alone).
