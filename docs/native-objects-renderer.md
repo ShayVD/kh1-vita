@@ -441,6 +441,124 @@ start a read. `vu1p12vb_test` runs again at `natmats` 32, because the default 64
 beach, with 540 of 1,320 drawn parts native (40%). It had 0 build failures and 0 parts refused for their PRIM.
 `cdasync=1` made its read thread, and 0 reads were asked while one was busy.
 
+### Coverage: the colour as a uniform, P11 / P15 / P10 parts (issue 155, 2026-11-17)
+
+The owner's 0.0.169 run drew 73-78% of the parts natively in the First District, but mostly under 15% in the Second
+District's fights and 0% in the 100 Acre Wood. Two fallbacks made most of the gap: "not a P18 part" (the enemies',
+Pooh's and the shop's parts run P11 / P15 / P10) and "another colour". The `[O4] flips` lines show what the second one
+is. A part's header colour drifts with where the character stands, for example `805c5f5f`, `805a6464` and `805a6363` for
+one part in one fight. These are not a few hit-flash colours. A mesh with the colour in its vertices could never keep
+up, so the colour had to become a uniform of the draw.
+
+**The colour.** The native renderer already has a draw whose colour comes from uniforms: natvb12's lit form for P12
+(natdraw.h "P12's lit entries"). Its vertex is `KH1GpuVertLit` (44 bytes: the position, ST, Q, F, the matrix index,
+the colour block's index and a normal). Its payload is program 12 (`KH1_NAT_LIT_PROG`): a colour block in `u_m[0..3]`
+(the light colours and the ambient, transposed), then two matrices for each bone (the folded matrix, then the bone's
+light rows). The vertex shader computes `c = C x (max(L x n, 0), 1)`, clamped to 0-255 and floored. An O4 mesh is now
+built in that form, with every normal 0 and every light colour and light row 0. That leaves `c` equal to the colour
+block's ambient row. natobj.c puts the header's colour there (byte k of vf01 as a float, the alpha in row 3), so each
+draw gets the colour P18 / P11 would have put in each vertex. The result is the same UNORM8 the vertex carried. The
+mesh is keyed only on F and on the program's z rule. No shader, pipeline or GPU-thread code changed: pipes.c's
+cached-stub branch already draws program 12 (`kh1_nat_fold_lit` folds the odd matrices and copies the colour block and
+light rows as they are).
+
+**P11 / P15.** These run P18's stream: the same records, the same payload. The difference is z: their payload is not
+clamped, and the GPU clips (pipes.c sets `KH1_NAT_LIN` for program 11). P15 is P11 with the back-face cull forced
+(`vi13 = 0x8000`). So their meshes are P18's with `KH1_NAT_LIN` in each vertex's matrix index. Which program a part
+runs comes from the VU at the draw (`kh1_vu1_obj_prog`, natone's `bd_prog`). The mesh is built for the program the
+shadow noted, and a part seen under the other z rule falls back ("another F / program"). `kh1_vu1_obj_draw` hands
+over for 18, 11, 15 and 10, and leaves `vi13` as P15 does.
+
+**P10.** The shadows' untextured strips, in the xyz-only layout (g & 2: 5-qword matrix records, 1-qword vertices).
+`kh1_natobj_plan` reads that layout too, and `kh1_vu1_p10_build` (vu1_draw.h `nd_10_build`) builds its packets. The
+colour is `nd_10_setup`'s and F is 0. Most P10 parts have more bones than fit (up to 115 on Traverse Town's models), so
+P10 adds little until parts can be split by bone groups.
+
+**Costs.** Two matrices a bone in `u_m`'s 64, so a part now takes at most 31 bones (32 before). The vertices are 44
+bytes (32 before). natvb's ring is already full at 10 MiB (issue 154), so the reserve stays at 2 MiB. `natobjmb=N`
+sets it for a measurement, and a full reserve is laid out again as before.
+
+**The table's identity.** natobj_test on Traverse Town's and the enemies' models (extracted into
+`build/natobj-models-tt/`, kept apart so the Destiny Islands numbers above stay as they are) found a stale entry. A
+model loaded at a freed model's address, whose first packet has the same tag word, kept the old part's entry, and so
+its packet count and mesh. In fights, where enemies come and go, O4 would have drawn the old model's mesh. Each entry
+now also keeps a hash of every packet's tag and UNPACK words (`no_sig`: one read a packet, words the game never
+rewrites). The test now also counts a chain that a table names twice only once.
+
+**Host** (`natobj_test`): Destiny Islands' 9 models: 79 parts planned (66 before: the 13 xyz-only parts), 62 meshes,
+each equal to its packets' triangles and, in the lit form, to the plain mesh (positions, ST, Q, F, index `1 + 2 b`
+with LIN, normal 0), 6,881 checks. Traverse Town's and the enemies' 18 models (`xa_tw_*`, `xa_ex_*`, `xa_po_*`): 143
+parts planned, 114 meshes, 12,199 checks, 0 failed.
+
+### The Second District fight on the Vita (0.1.1550, 2026-11-17, one run each)
+
+`tt2_vita.txt` with `goto=3,1,0` and `frames=10000`, the same VPK, only `natobj` changed (the card's own config
+otherwise). The fight's windows (frames 4,000-9,650, before the shots' stalls), per 2 s window:
+
+| natobj | windows | drawn parts native | pictures/s | game thread | GS worker | GPU thread | its submit |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | 47 | **61%** (34,921 of 57,293) | 30.0 | 1,049 | 1,116 | 1,555 | 589 |
+| 0 | 47 | - | 30.0 | 1,036 | 1,092 | 1,494 | 565 |
+
+- **Coverage:** mostly 60-69% of the drawn parts a window go native in the fight (0.0.169: mostly under 15%). The
+  fallbacks a window: "another F / program" ~540 (about 18 parts every frame, never alternating), "over 31 bones" ~120,
+  "not a part" ~60 (natone's chains at no part's address). The reserve held 266 of 2,048 KiB, no reset, no build
+  failure.
+- **Cost:** both runs are at the 30 pictures/s cap. With `natobj=2` the threads are slightly heavier (game +13 ms,
+  GS worker +24, GPU thread +61 a window). The lit vertex shader does more per vertex, and each bone uploads two
+  matrices. Making the native draws cheaper on the GPU thread is the plan's step 2 (one draw per model and material).
+- **Pictures:** the `natobj=0` run's shots (frames 9,701-9,901) show the street with the camera turned away from the
+  characters, and the `natobj=2` run's were gone from the shared folder before they were fetched. So the picture check is
+  left to Vita3K and the next Vita run, with shots in the middle of the fight.
+
+**0.1.1551 / 0.1.1552:** the parts that always fell back for "another F / program" run both z rules. 0.1.1551 rebuilt
+a mismatched mesh (at most 4 times a part). In Vita3K that showed the parts alternate between P18 and P11 within a
+frame, and the rebuilds filled the 2 MiB reserve (2,045 KiB, "reserve full" 720 a window). It also showed the reserve
+was never laid out again: every native draw moved the sequence number the reset waits for, so the GPU never passed it.
+0.1.1552 keeps two meshes a part, one per z rule (`no_mesh[part][lin]`), with no rebuild. A full reserve now draws
+nothing more from itself until the GPU has passed its last stub, then it is laid out again.
+
+**0.1.1553: P10's bones.** In Vita3K, 0.1.1552's `natobj=2` pictures had large dark, untextured polygons across the
+screen, and the party was hidden behind them. `func_0015fd20` reads 64-byte bone entries for the xyz-only layout
+(`f2 & 2`) whatever `f1` says, but natobj.c used 128-byte ones whenever `f1 & 1`. So P10 (shadow) parts took other
+bones' matrices. natobj_test had modelled the same wrong copy. It now follows the decomp, and builds each part's
+payload even with no VU program, so every payload matrix is checked against its bone entry: 62 payloads on Destiny
+Islands' models and 113 on Traverse Town's, 0 wrong.
+
+**Vita3K, 0.1.1553 against `natobj=0`** (`tt2_vita.txt`, `goto=3,1,0`, `frames=9000`, window captures at `hold=5001,
+6501,8001`): the pictures match at all three frames (the street, Sora, Donald and Goofy whole, the same colours). No
+Heartless are in view at those frames, so the enemies' models are left to the Vita run. In the fight, the O4 line counts
+77,329 parts drawn natively and 42,254 fallbacks (**65%**): "not a P18 / P11 / P15 part" 36,180 and "over 31 bones"
+6,074. "Another F / program" is now 0. The same count over the 0.1.1550 Vita run gives 49% (31,169 of its fallbacks
+were "another F / program"). The reserve topped at 1,453 of 2,048 KiB with no reset.
+
+For comparison, main's 0.0.169 with `natobj=2` in Vita3K on the same route shows stretched dark wedges across the map
+too (not in this branch's captures, and not reported from the Vita). That is left as a Vita3K observation.
+
+**The Vita, 0.1.1553 on / off** (2026-11-17; `tt2_vita.txt`, `goto=3,1,0`, `frames=10000`, `shot=9700,100,3` with
+`natobj=2` and `shot=9701,100,3` with `natobj=0`; a shot file is named by the GPU thread's frame, so the `natobj=2` ones
+are `vgl-shot-9702/9802/9902`). Fight windows 4000-9650, 47 each:
+
+| | `natobj=2` | `natobj=0` |
+|---|---|---|
+| pictures / s | 30.0 | 30.0 |
+| game thread, ms a window | 1,023 | 995 |
+| GS worker | 1,112 | 1,001 |
+| GPU thread | 1,555 | 1,396 |
+| of it submitting | 587 | 459 |
+
+The O4 line counts 59,666 parts drawn natively and 8,893 fallbacks (**87%**): "not a P18 / P11 / P15 part" 3,038,
+"over 31 bones" 5,855, every other reason 0; the reserve topped at 424 KiB with no reset. (The O5 line's own percentage
+reads over 100% now: its denominator, the shadow's drawn parts, does not count every part O4 now takes.)
+
+**The pictures do not match.** With `natobj=0` the shots show Sora in the alley against its stone walls. With
+`natobj=2` all three show Sora standing in a starry sky, the district drawn whole but small and far off to the right:
+the map's parts are drawn with another transform than Sora's. The game state looks the same in both logs (the same
+disc reads, the same frame pace), and no other run asked for shots at those frames. A Vita3K run of 0.1.1553 with
+`hold=9300,9702,9902` is broken at 9702 as well (a purple screen with black shards), though that run had diverged from
+the Vita's (Donald and Goofy on screen). The earlier Vita3K holds (5001-8001) matched. So 0.1.1553's `natobj=2` is not
+safe to turn on; the cause (most likely a map / MENV part's matrices: its bones, base or stride) is not found yet.
+
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
 Where it stands: O4 (`natobj=2`) runs with no stop since 0.0.161 (`kh1_dma_send_skipped`). 52% of the drawn parts go

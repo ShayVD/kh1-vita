@@ -130,7 +130,8 @@
  *       natobj=2              2026-11-13 (docs/native-objects-renderer.md): 1 (O3) the objects' shadow mode: each
  *                             drawn model part found or read by its chain, natone's chains matched to them; 2 (O4,
  *                             the Vita's default since 0.0.167) also draws the P18 parts (up to 32 bones) from native
- *                             meshes in place of their chains (needs dmaasync=0; [O4] / [O5] lines); 0 off
+ *                             meshes in place of their chains (needs dmaasync=0; [O4] / [O5] lines); 0 off.  2026-11-17
+ *                             (issue 155): P11 / P15 / P10 parts too, up to 31 bones, the colour a uniform of the draw
  *       objstat=1             2026-11-13 (diagnostic, docs/native-objects-renderer.md O1): every model draw
  *                             (mdldraw func_001606d0) counted: models, distinct ones, unmoved ones, bones, parts
  *       drawsplit=1           2026-11-13 (diagnostic, off by default): one packed draw in ~8 timed by phase (the port's
@@ -397,6 +398,10 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
+ *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 2; at most a
+ *                             quarter of it; a full reserve is laid out again)
+ *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
+ *                             P11, 15 P15, 10 P10; default all four, 0x48c00); a part noted or run as another falls back
  *       natvb12=0             0.0.42: P12's runs parsed every frame, each vertex's colour lit on the CPU (as before); 1, the
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
@@ -3102,8 +3107,9 @@ static int watchdog(SceSize args, void *argp) {
                             static unsigned pic0;
                             KH1NatObjDraw *w = &kh1_natobj_drawn;
                             vlog("kh1-vita: [O4] natobj=2: %u parts drawn natively (%u packets not sent), %u meshes built (%u "
-                                 "ms); sent as before: not a P18 part %u, its plan %u, over 32 bones %u, reserve full %u, another "
-                                 "colour %u, VU not at P18's entry %u, walker async %u, build failed %u; reserve %u of %u KiB, "
+                                 "ms); sent as before: not a P18 / P11 / P15 part %u, its plan %u, over 31 bones %u, reserve full %u, "
+                                 "another F / program %u, VU not at the program's entry %u, walker async %u, build failed %u; "
+                                 "reserve %u of %u KiB, "
                                  "%u resets\n", w->drawn, w->packets, w->built, w->mesh_us / 1000, w->no[0], w->no[1], w->no[2],
                                  w->no[3], w->no[4], w->no[5], w->no[6], w->no[7], w->reserve_used >> 10, w->reserve_bytes >> 10,
                                  w->resets);
@@ -4515,6 +4521,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
         extern int kh1_natobj;
         kh1_natobj = atoi(v);
+    }
+    else if (strcmp(line, "natobjmb") == 0) { /* 2026-11-17 (issue 155): O4's mesh reserve in natvb's arena, MiB */
+        extern u32 kh1_natobj_reserve_mb;
+        kh1_natobj_reserve_mb = (u32)atoi(v);
+    }
+    else if (strcmp(line, "natobjprog") == 0) { /* 2026-11-18 (issue 155): the programs O4 draws natively */
+        extern u32 kh1_natobj_progs;
+        kh1_natobj_progs = (u32)strtoul(v, 0, 0);
     }
     else if (strcmp(line, "objstat") == 0) { /* 2026-11-13: host/ovr/mdl.c, the model draws counted */
         extern int kh1_objstat;
