@@ -44,7 +44,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "tools/vita/hw.game"
       ],
-      "agent": "a301f83a3d87a0d51"
+      "agent": "a301f83a3d87a0d51",
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
@@ -150,3 +152,4 @@ continue.
 - 2026-11-18T13:00Z phase 8: #174 gated into batch 2 (routes di/tt/tt2, scenes in Traverse Town; Vita3K needs ux0:data/kh1/mc-autopilot, a copy of runtime/vita-mc0); filed #176 (di_start truncation), #177 (tt2 freeze). Baseline must be rebuilt on the new routes after batch 2.
 - 2026-11-18 phase 8: #176 gated into batch 2 (now #140 #172 #174 #176; its Vita3K check is in reports/176-1.md); filed #178 (hw.game sets di_start.txt aside).
 - 2026-11-18T13:25Z phase 8: #175 gated into batch 2; batch 2 full (#140 #172 #174 #176 #175), testing: build running. Test = routes di/tt/tt2 + #176's stale-script check.
+- 2026-11-18 phase 8: #178 reported and gated (steps 0, 1, 6); waits for batch 3 while batch 2 tests.
