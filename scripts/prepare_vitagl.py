@@ -24,7 +24,8 @@ def main():
     sdk = Path(os.environ.get("VITASDK", Path.home() / "vitasdk"))
     header = library / "source/vitaGL.h"
     required = ("vglBindSharedDepthBuffer", "vglTexturePalettePointer", "vglGetBufferDataPointer", "vglGetTextureStride",
-                "vglSetLogCallback", "vglGetSceneFence", "vglVertexUniformRowsKH1")
+                "vglSetLogCallback", "vglGetSceneFence", "vglVertexUniformRowsKH1",
+                "vglCompileShaderCacheKH1")
     if not header.exists() or not all(name in header.read_text() for name in required):
         raise SystemExit("%s lacks the KH1 extensions (https://github.com/%s): run "
                          "git submodule update --init third_party/vitaGL" % (library, FORK))

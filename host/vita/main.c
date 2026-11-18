@@ -673,6 +673,12 @@
  *       progwarm=N            #152 (vitagl.c, docs/shader-prewarm.md): 1, the default, the GPU programs built are kept in
  *                             ux0:data/kh1/progkeys.bin and the next start builds them before the first frame (no
  *                             compile when a new kind of enemy first appears); 0 built on their first draw, as before
+ *       progasync=N           #164 (vitagl.c, docs/shader-prewarm.md): 1, the default, a fragment shader first met after
+ *                             the start (not in progkeys.bin) compiles on a low-priority thread into vitaGL's cache and
+ *                             its draws are skipped until then (no ~300 ms compile on the GPU thread mid-fight); 0
+ *                             compiled on the GPU thread at its first draw, as before
+ *       progfresh=F           #164 (vitagl.c, a test switch): at frame F every program is built again from a fragment
+ *                             source the cache has never seen (new keys mid-fight on demand); 0, the default, off
  *       shadercache=DIR       #152 (vgl_ui.c, a test switch): vitaGL's shader cache folder (ux0:data/kh1/shaders-vitagl
  *                             by default; a new folder is a cold cache)
  *       hold=F1,F2,...        0.0.972: the game thread stops 8 s at each of these frames (up to 8, in order), the
@@ -3911,6 +3917,23 @@ static int watchdog(SceSize args, void *argp) {
                                              "(%u since the start)\n", kh1_vita_progwarm, pm - pm0, pm);
                                     pm0 = pm;
                                 }
+                                { /* #164 (vitagl.c progasync): fragment shaders compiled off the GPU thread this window */
+                                    extern int kh1_vita_progasync;
+                                    extern u32 kh1_vita_progasync_done, kh1_vita_progasync_fail, kh1_vita_progasync_ms,
+                                        kh1_vita_progasync_max, kh1_vita_progasync_wait;
+                                    static u32 ad0, af0, am0, aw0;
+                                    u32 ad = kh1_vita_progasync_done, af = kh1_vita_progasync_fail,
+                                        am = kh1_vita_progasync_ms, aw = kh1_vita_progasync_wait;
+                                    if (ad != ad0 || af != af0 || aw != aw0)
+                                        vlog("kh1-vita: progasync=%d: %u fragment shaders compiled off the GPU thread "
+                                             "this window in %u ms (%u failed, slowest %u ms since the start), %u program "
+                                             "lookups waited for one (their draws skipped)\n", kh1_vita_progasync, ad - ad0, am - am0,
+                                             af - af0, kh1_vita_progasync_max, aw - aw0);
+                                    ad0 = ad;
+                                    af0 = af;
+                                    am0 = am;
+                                    aw0 = aw;
+                                }
                             }
                             fk0 = kh1_cmd_fill_kpx;
                             fb0 = kh1_cmd_fill_bkpx;
@@ -4692,6 +4715,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natfold") == 0) { extern int kh1_nat_foldfast; kh1_nat_foldfast = atoi(v); } /* 2026-11-14 (natdraw.c kh1_nat_fold) */
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "progwarm") == 0) { extern int kh1_vita_progwarm; kh1_vita_progwarm = atoi(v); } /* #152 (vitagl.c) */
+    else if (strcmp(line, "progasync") == 0) { extern int kh1_vita_progasync; kh1_vita_progasync = atoi(v); } /* #164 (vitagl.c) */
+    else if (strcmp(line, "progfresh") == 0) { extern int kh1_vita_progfresh; kh1_vita_progfresh = atoi(v); } /* #164 (vitagl.c, a test) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);
