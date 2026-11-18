@@ -150,8 +150,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/ovr/overrides.tsv",
     "tests/port_selftest.sh"
    ],
-   "step": "gating: make test",
-   "note": "coordinator applied the out-of-scope patch (Files widened on the issue, as #173)"
+   "step": "passed (make test 0, runs/auto-187-1/gate-make-test.log)",
+   "note": "coordinator applied the out-of-scope patch (Files widened on the issue, as #173)",
+   "next": "batch 6"
   }
  ]
 }
