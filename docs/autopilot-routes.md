@@ -52,8 +52,8 @@ folders under `runtime/autopilot/runs/auto-174-1/`.
 | route | pad | config | timeout | what it reaches |
 | --- | --- | --- | --- | --- |
 | `di` | `di_start.txt` | `frames=17000` | 1200 s | the Dive to the Heart: first station (world 0 room 1) at ~11,400 |
-| `tt` | `tt_vita.txt` | `goto=3,0,0 mc=... skipscenes=1 frames=7000` | 900 s | First District (world 3 room 0) at ~2,850 |
-| `tt2` | `tt2_vita.txt` | `goto=3,1,0 mc=... skipscenes=1 frames=5000` | 900 s | Second District (world 3 room 1) at ~2,850 |
+| `tt` | `tt_vita.txt` | `goto=3,0,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=7000` (the two switches since #193) | 900 s | First District (world 3 room 0) at ~2,850 (2,838 with the switches) |
+| `tt2` | `tt2_vita.txt` | `goto=3,1,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=5000` (the two switches since #193) | 900 s | Second District (world 3 room 1) at ~2,850 (2,838 with the switches) |
 | `dj` (#192) | `dj_fight_vita.txt` | `goto=5,2,6 mc=... skipscenes=1 cdasync=0 snd=0 frames=4500` | 900 s | Deep Jungle's Bamboo Thicket (world 5 room 2) at ~2,840, a fight (see "The dj route" below) |
 
 Three passes in a row of each final config (all exit 0, the stop line `kh1-vita: N frames: stop`):
@@ -184,3 +184,29 @@ VU1 runs and 4.2 particle effects a frame. That is the heaviest of the benchmark
 On the Vita the route needs the same card (save 06 five DOWNs from 01). `hw_run.sh` with this pad, `goto=5,2,6` and
 `frames=4500` should reach the same fight, but it has not been run there. The Vita's loads are slower, and the
 `waitplayer` at 2,890 needs the goto's room change to come before it (it does at ~2,840 in Vita3K).
+
+## The tt and tt2 routes with cdasync=0 snd=0 (#193)
+
+Batches 5 and 6 had to rerun `tt` / `tt2` and lean on the noise rule: between runs of the same VPK their texture
+counters moved by up to ~0.07 KiB a frame (batch 5 against 5b, `tt2` `tex.kib` 0.124 against 0.089; the First
+District event +20-27 % in 5b and 6). That is the `dj` route's wobble (above): the room's arrival moves by a frame
+with the read thread and the sound's transfers. #193 ran both routes twice with `cdasync=0 snd=0` added, VPK
+`autopilot-23c95a6d.vpk` (batch 6), run folders `runtime/autopilot/runs/auto-193-1/` (`tt-r1`, `tt-r2`, `tt2-r1`,
+`tt2-r2`; all exit 0 with the stop line, `tt` 134 / 130 s, `tt2` 96 / 96 s).
+
+Every run reached the save's room at 2,530 and the town at 2,838 (the batch-6 runs without the switches: 2,544 and
+2,852). `perf_report.py --noise 0.02`, r1 against r2 (`tt-perf.txt`, `tt2-perf.txt`):
+
+| scene | result |
+| --- | --- |
+| `tt-first-district-event` | every counter "same"; draws 123.51 / 123.47, the largest change 0.1 % (`pipe.sets`, `tgt.uploads`, `clut.readbacks`), `tex.kib` 0.227 both |
+| `tt-first-district-walk` | every counter identical |
+| `tt2-second-district-walk` | every counter identical |
+
+So both routes now carry `cdasync=0 snd=0`, as `dj` does. Like `dj`'s, their counters then leave out the disc's
+read thread and the sound server (the null one); the game's defaults (`cdasync=1`, `snd=1`) are unchanged. The
+arrival is 14 frames earlier than without the switches, and the counters differ from batch 6's runs
+(`vs-batch6.txt`: `tex.kib` -20 % in the event and -24 % in the walk, `ppp.parts` -18 % in the walk, `tt2`
+`tex.kib` +40 %), so a baseline taken without the switches does not compare with these routes: the next baseline
+has to be run with them. The scenes keep their frame ranges and windows (2,100, 900 and 900 frames counted).
+

@@ -13,9 +13,9 @@
   "routes": [
     {"name": "di", "timeout": 1200, "config": ["frames=17000"], "pad": "tests/host/pads/di_start.txt"},
     {"name": "tt", "timeout": 900, "pad": "tests/host/pads/tt_vita.txt",
-     "config": ["goto=3,0,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "frames=7000"]},
+     "config": ["goto=3,0,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=7000"]},
     {"name": "tt2", "timeout": 900, "pad": "tests/host/pads/tt2_vita.txt",
-     "config": ["goto=3,1,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "frames=5000"]},
+     "config": ["goto=3,1,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=5000"]},
     {"name": "dj", "timeout": 900, "pad": "tests/host/pads/dj_fight_vita.txt",
      "config": ["goto=5,2,6", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "cdasync=0", "snd=0", "frames=4500"]}
   ],
