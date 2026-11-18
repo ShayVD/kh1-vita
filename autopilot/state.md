@@ -23,17 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ]
   },
   {
-   "issue": 189,
-   "branch": "auto/189-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-189",
-   "pids": [],
-   "started_at": "2026-11-18T18:05:00Z",
-   "files": [
-    "tests/port_selftest.sh",
-    "tests/host/vu0r_ops_fast.c"
-   ]
-  },
-  {
    "issue": 191,
    "branch": "auto/191-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-191",
@@ -41,6 +30,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    "started_at": "2026-11-18T18:05:00Z",
    "files": [
     "host/port/mc_dir.c"
+   ]
+  },
+  {
+   "issue": 192,
+   "branch": "auto/192-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-192",
+   "pids": [],
+   "started_at": "2026-11-18T18:25:00Z",
+   "files": [
+    "autopilot/config.json",
+    "docs/autopilot-routes.md",
+    "tests/host/pads/"
    ]
   }
  ],
