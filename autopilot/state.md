@@ -88,29 +88,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-9",
+  "started_at": "2026-11-18T22:30:00Z"
+ },
+ "batch": {
+  "n": 9,
+  "branch": "autopilot-batch-9",
+  "base": "b3eec0d20f207b4b79f3510d04b723bacf09dc1e",
+  "issues": [
+   186
+  ],
+  "merges": [
+   "85fce1bf"
+  ],
+  "step": "building",
+  "note": "also carries origin/main (vitaGL aebf01bb); di3skip x3"
+ },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 186,
-   "branch": "auto/186-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-186",
-   "pids": [],
-   "started_at": "2026-11-18T21:50:00Z",
-   "files": [
-    "host/",
-    "docs/di-room3-game-stall.md",
-    "autopilot/config.json"
-   ],
-   "step": "gating: make test",
-   "next": "batch 9 (di3skip must pass 3 times; ppp.steps ~= ppp.effects in 3901-4500)"
-  }
- ]
+ "gating": []
 }
 ```
 
