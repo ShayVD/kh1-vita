@@ -9,18 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [
-  {
-   "issue": 181,
-   "branch": "auto/181-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-181",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "tests/port_selftest.sh"
-   ]
-  }
- ],
+ "workers": [],
  "last_good": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-5",
@@ -126,7 +115,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 181,
+   "branch": "auto/181-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-181",
+   "pids": [],
+   "started_at": "2026-11-18T16:22:00Z",
+   "files": [
+    "tests/port_selftest.sh"
+   ],
+   "step": "gating: make test (ELF present)"
+  }
+ ]
 }
 ```
 
