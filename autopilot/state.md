@@ -31,6 +31,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    "files": [
     "host/port/mc_dir.c"
    ]
+  },
+  {
+   "issue": 193,
+   "branch": "auto/193-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-193",
+   "pids": [],
+   "started_at": "2026-11-18T19:30:00Z",
+   "files": [
+    "autopilot/config.json",
+    "docs/autopilot-routes.md"
+   ]
   }
  ],
  "last_good": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff",
