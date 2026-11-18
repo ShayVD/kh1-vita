@@ -38,11 +38,17 @@ static s16 pl_bone[8192];
 static u16 pl_nmat[4096];
 static u64 pl_ok, pl_mats, pl_prior, pl_other, pl_reg, pl_distinct, pl_over32;
 static u32 pl_maxd;
-static u64 me_ok, me_bones, me_tris, me_draws, me_pre;
+static u64 me_ok, me_bones, me_tris, me_draws, me_pre, me_prim, me_lit;
+/* 2026-11-17 (issue 155): a packet's payload by the part's layout, P18's (nd_18_build) or the xyz-only P10's (nd_10_build) */
+static u32 build_pk(u32 g, const u32 *rec, u32 nq, u32 *nrec, s32 *lst) {
+    return g & 2 ? nd_10_build(pay, (const u32 (*)[4])(const void *)rec, nq, nrec, lst)
+                 : nd_18_build(18, pay, (const u32 (*)[4])(const void *)rec, nq, nrec, lst);
+}
+static u64 pl_xyz, me_xyz;
 static void plan_part(u8 *d, u32 chain) {
     static const int base[3] = { 5, 12, 19 };
     KH1NatObjPlan pl;
-    u32 i, j, k, at = 0, r;
+    u32 i, j, k, at = 0, r, xyz = part.g & 2;
     s32 last[3] = { -1, -1, -1 };
     pl.bone = pl_bone;
     pl.nmat = pl_nmat;
@@ -54,9 +60,11 @@ static void plan_part(u8 *d, u32 chain) {
         u8 *p = (u8 *)part.pk[i].rec, *end = p + part.pk[i].nq * 16;
         while (p < end) {
             u32 op = rd(p, 0) & 0xFFFF;
-            if (op == 0) {
-                memcpy(p + 16, bones[rd(p, 4) & 1023], 112);
-                p += 128;
+            if (op == 0) { /* (7 qwords from bone arg's 128-byte entry, or in the xyz-only layout 4 from its 64-byte one,
+                            * whatever f1: func_0015fd20's f2 & 2 branch) */
+                memcpy(p + 16, xyz ? (const u8 *)bones + (rd(p, 4) & 1023) * 64 : (const u8 *)bones[rd(p, 4) & 1023],
+                       xyz ? 64 : 112);
+                p += xyz ? 80 : 128;
             } else if (op == 1)
                 p += rd(p, 4);
             else
@@ -67,14 +75,16 @@ static void plan_part(u8 *d, u32 chain) {
     for (i = 0; i < part.n; i++) {
         u32 nrec = 0, n, nm, q;
         s32 lst[3] = { -1, -1, -1 };
-        n = nd_18_build(18, pay, (const u32 (*)[4])(const void *)part.pk[i].rec, part.pk[i].nq, &nrec, lst);
+        n = build_pk(part.g, part.pk[i].rec, part.pk[i].nq, &nrec, lst);
+        if (!n && xyz) return; /* (nd_10_build hands back a group of fewer than 3: the part stays on its chain) */
         if (!n) { CHECK(0, "chain %#x packet %u: nd_18_build gave it back", chain, i); return; }
         nm = pay[0][2];
         CHECK(nm == pl.nmat[i], "chain %#x packet %u: payload %u matrices, plan %u", chain, i, nm, pl.nmat[i]);
         for (j = 0; j < nm && j < pl.nmat[i]; j++) {
             const u32 *m = pay[2 + pay[0][3] + j * 4];
             s16 b = pl.bone[at + j];
-            CHECK(b >= 0 && !memcmp(m, bones[b & 1023], 64), "chain %#x packet %u matrix %u: not bone %d", chain, i, j, b);
+            CHECK(b >= 0 && !memcmp(m, xyz ? (const u8 *)bones + (b & 1023) * 64 : (const u8 *)bones[b & 1023], 64),
+                  "chain %#x packet %u matrix %u: not bone %d", chain, i, j, b);
             pl_mats++;
         }
         for (k = 0; k < 3; k++) /* (nb_slots: the slots the payload loaded, as the registers keep them) */
@@ -85,6 +95,7 @@ static void plan_part(u8 *d, u32 chain) {
         at += pl.nmat[i];
     }
     pl_ok++;
+    pl_xyz += xyz != 0;
     { /* O4 step 2a: the part's mesh against each packet's triangles (natdraw.c kh1_nat_tris on its payload), vertex by
        * vertex, the matrix index through the plan's bones */
         static KH1GpuVert mv[65536], tri[3 * 65536];
@@ -95,15 +106,17 @@ static void plan_part(u8 *d, u32 chain) {
         mm.ix = mix;
         mm.vcap = 65536;
         mm.icap = 3 * 65536;
+        mm.form = mm.lin = 0;
         r = kh1_natobj_mesh(&part, &pl, 0x80808080u, 0x40, &mm);
         if (r == KH1_NATOBJ_MESH_BONES) me_bones++;
+        else if (r == KH1_NATOBJ_MESH_PRIM) me_prim++; /* (kept on its chain: no PRE first, or another PRIM later) */
         else if (r != KH1_NATOBJ_MESH_OK) CHECK(0, "chain %#x: mesh stopped (%u)", chain, r);
         else {
             u32 at2 = 0;
             for (i = 0; i < part.n; i++) {
                 u32 nrec = 0;
                 s32 lst[3] = { -1, -1, -1 };
-                if (!nd_18_build(18, pay, (const u32 (*)[4])(const void *)part.pk[i].rec, part.pk[i].nq, &nrec, lst)) break;
+                if (!build_pk(part.g, part.pk[i].rec, part.pk[i].nq, &nrec, lst)) break;
                 if (!i) { /* 2026-11-17 (the colour flicker): the stub's GIF tag is the first record's, its PRE and PRIM */
                     CHECK(mm.tag[0] == pay[2][0] && mm.tag[1] == pay[2][1], "chain %#x: mesh tag %08x %08x, record's %08x %08x",
                           chain, mm.tag[0], mm.tag[1], pay[2][0], pay[2][1]);
@@ -121,7 +134,35 @@ static void plan_part(u8 *d, u32 chain) {
             }
             CHECK(t == mm.ni && ptri == mm.ni, "chain %#x: mesh %u indices, packets %u", chain, mm.ni, ptri);
             CHECK(!badv, "chain %#x: %u triangle vertices differ", chain, badv);
+            { /* 2026-11-17 (issue 155): the lit form natobj=2 draws (natvb12's KH1GpuVertLit): each vertex the plain
+               * one's position, ST, Q and F, its matrix index 1 + 2 x the plain one's with KH1_NAT_LIN or'd in, the
+               * colour block 0, the normal 0; the same indices */
+                static KH1GpuVertLit lv[65536];
+                static u16 lix[3 * 65536];
+                KH1NatObjMesh ml = mm;
+                u32 badl = 0;
+                ml.v = (KH1GpuVert *)(void *)lv;
+                ml.ix = lix;
+                ml.form = 1;
+                ml.lin = KH1_NAT_LIN;
+                r = kh1_natobj_mesh(&part, &pl, 0x80808080u, 0x40, &ml);
+                CHECK(r == KH1_NATOBJ_MESH_OK && ml.nv == mm.nv && ml.ni == mm.ni && ml.nb == mm.nb,
+                      "chain %#x: lit mesh %u (%u vertices, %u indices), plain %u / %u", chain, r, ml.nv, ml.ni, mm.nv, mm.ni);
+                for (j = 0; r == KH1_NATOBJ_MESH_OK && j < ml.nv; j++) {
+                    KH1GpuVert a = mv[j], b;
+                    memcpy(&b, &lv[j], sizeof b);
+                    if (b.pad[0] != (u8)((1 + 2 * (a.pad[0] & 0x3F)) | KH1_NAT_LIN) || b.pad[1] || lv[j].nx != 0.0f ||
+                        lv[j].ny != 0.0f || lv[j].nz != 0.0f)
+                        badl++;
+                    a.pad[0] = b.pad[0] = 0;
+                    if (a.x != b.x || a.y != b.y || a.z != b.z || a.s != b.s || a.t != b.t || a.q != b.q || a.f != b.f) badl++;
+                }
+                CHECK(!memcmp(lix, mix, mm.ni * 2), "chain %#x: lit mesh's indices differ", chain);
+                CHECK(!badl, "chain %#x: %u lit vertices differ", chain, badl);
+                me_lit += !badl;
+            }
             me_ok++;
+            me_xyz += xyz != 0;
             me_tris += mm.ni / 3;
             me_draws += 1;
         }
@@ -152,7 +193,7 @@ static void one_part(const u8 *d, u32 chain, u32 g) {
     nop2 += part.op2;
     nv += part.nv;
     if (g & 1) { nskin++; return; }
-    if (g & 2) { nxyz++; return; }
+    if (g & 2) { nxyz++; plan_part((u8 *)d, chain); return; }
     plan_part((u8 *)d, chain);
     for (i = 0; i < part.n; i++) {
         const KH1NatObjPacket *k = &part.pk[i];
@@ -176,7 +217,7 @@ static void one_part(const u8 *d, u32 chain, u32 g) {
  * shadow mode twice (read, then found), each part's chain then as natone would report it (its packet count, P18) and
  * once with another count */
 static u8 sh_tab[0x10 + 16 * 256] __attribute__((aligned(16)));
-static u64 d_tried, d_built, d_gate, d_bones, d_no[8];
+static u64 d_tried, d_built, d_gate, d_bones, d_no[8], d_pay;
 static u64 sh_parts, sh_ok;
 static void shadow_table(const u8 *d, u32 t, u32 np) {
     KH1NatObjStats a = kh1_natobj_stats, b;
@@ -196,16 +237,21 @@ static void shadow_table(const u8 *d, u32 t, u32 np) {
     CHECK(b.models - a.models == 2 && b.drawn - a.drawn == 2 * np, "shadow: %u parts drawn of %u twice", b.drawn - a.drawn, np);
     CHECK(b.hits - a.hits >= np - (b.full - a.full), "shadow: %u found again of %u", b.hits - a.hits, np);
     for (i = 0; i < np; i++) {
-        u32 c;
+        u32 c, c2, j;
         memcpy(&c, sh_tab + 0x10 + 16 * i + 12, 4);
+        for (j = 0; j < i; j++) { /* (2026-11-17: a table naming one chain twice, xa_ex_* in Traverse Town: counted once) */
+            memcpy(&c2, sh_tab + 0x10 + 16 * j + 12, 4);
+            if (c2 == c) break;
+        }
+        if (j < i) continue;
         if (kh1_natobj_part((const u8 *)(unsigned long)c, sh_tab[0x10 + 16 * i + 2], &part) != KH1_NATOBJ_OK) continue;
         ok++;
-        kh1_natobj_chain(c, part.n, 18);
+        kh1_natobj_chain(c, part.n, part.g & 2 ? 10 : 18);
         kh1_natobj_chain(c, part.n + 1, 18);
     }
     a = b;
     b = kh1_natobj_stats;
-    CHECK(b.matched - a.matched == ok && b.npkdiff - a.npkdiff == ok && b.prog[18] - a.prog[18] == ok,
+    CHECK(b.matched - a.matched == ok && b.npkdiff - a.npkdiff == ok && b.prog[18] - a.prog[18] + b.prog[10] - a.prog[10] == ok,
           "shadow: chains matched %u, other count %u, of %u", b.matched - a.matched, b.npkdiff - a.npkdiff, ok);
     { /* O4 step 2b: natobj=2's draw on the same parts (now P18 by the chains above): with no natvb arena it falls back
        * for its reserve; with one, the meshes are built in its top and the hand-over stops at natone's gate (no VU1
@@ -216,12 +262,31 @@ static void shadow_table(const u8 *d, u32 t, u32 np) {
         kh1_natobj = 2;
         kh1_natvb_mem = arena;
         kh1_natvb_ixm = mirror;
+        ixm_bytes = sizeof mirror; /* (main's #157 kh1_natvb_mirror_ready: a static mirror of the arena's size, not freed) */
         kh1_natvb_bytes = sizeof arena;
         for (i = 0; i < np; i++) {
             u32 c;
             memcpy(&c, sh_tab + 0x10 + 16 * i + 12, 4);
-            if (sh_tab[0x10 + 16 * i + 2] & 3) continue;
-            CHECK(!kh1_natobj_draw(c, (u32)(unsigned long)bones, 1, 0, 0), "natobj=2: drawn with no VU program");
+            if (sh_tab[0x10 + 16 * i + 2] & 1) continue; /* (2026-11-17: the xyz-only parts too, f2's bit 1 theirs) */
+            u32 w5 = kh1_natobj_drawn.no[5];
+            CHECK(!kh1_natobj_draw(c, (u32)(unsigned long)bones, 1, sh_tab[0x10 + 16 * i + 2] & 2, 0),
+                  "natobj=2: drawn with no VU program");
+            if (kh1_natobj_drawn.no[5] != w5) { /* 2026-11-17: the payload built, the lit form's: each bone's matrix from
+                                                * func_0015fd20's entry (64 bytes in the xyz-only layout, else 128 with
+                                                * f1 & 1), its light rows 0, the colour block's ambient the header's */
+                NoEnt *e = no_find(c, 0);
+                const NoMesh *m = &no_mesh[e - no_tab][e->prog == 11 || e->prog == 15 ? 1 : 0];
+                u32 k, xy = sh_tab[0x10 + 16 * i + 2] & 2, bad = 0;
+                static const u32 z[16];
+                bad |= no_pay[0][0] != (KH1_NAT_MAGIC | KH1_NAT_LIT_PROG) || no_pay[0][2] != 1 + 2u * m->nb;
+                for (k = 0; k < m->nb; k++) {
+                    const u8 *want = xy ? (const u8 *)bones + (u32)m->bone[k] * 64 : (const u8 *)bones[m->bone[k]];
+                    bad |= memcmp(no_pay[8 + k * 8], want, 64) != 0;
+                    bad |= memcmp(no_pay[12 + k * 8], z, 64) != 0;
+                }
+                CHECK(!bad, "natobj=2: chain %#x: payload's bones or light rows wrong", c);
+                d_pay += !bad;
+            }
             d_tried++;
         }
         w1 = kh1_natobj_drawn;
@@ -294,12 +359,16 @@ int main(int argc, char **argv) {
     printf("natobj_test: O4 draw (natobj=2, no VU1 program): %llu P18-layout parts tried, %llu meshes built in the reserve, "
            "%llu stopped at natone's gate, %llu over 32 bones\n", (unsigned long long)d_tried, (unsigned long long)d_built,
            (unsigned long long)d_gate, (unsigned long long)d_bones);
+    printf("natobj_test: O4 payloads built (the lit form, each bone's matrix checked): %llu\n", (unsigned long long)d_pay);
     printf("natobj_test: O4 draw fallbacks by reason: %llu %llu %llu %llu %llu %llu %llu %llu\n", (unsigned long long)d_no[0],
            (unsigned long long)d_no[1], (unsigned long long)d_no[2], (unsigned long long)d_no[3], (unsigned long long)d_no[4],
            (unsigned long long)d_no[5], (unsigned long long)d_no[6], (unsigned long long)d_no[7]);
     printf("natobj_test: O4 meshes: %llu parts in one draw each (%llu triangles, equal to their packets'), %llu over 32 "
-           "bones; %llu with the PRIM in their tag (PRE)\n", (unsigned long long)me_ok, (unsigned long long)me_tris,
-           (unsigned long long)me_bones, (unsigned long long)me_pre);
+           "bones; %llu with the PRIM in their tag (PRE), %llu kept on their chain for their PRIM; %llu equal in the lit form\n",
+           (unsigned long long)me_ok, (unsigned long long)me_tris, (unsigned long long)me_bones, (unsigned long long)me_pre,
+           (unsigned long long)me_prim, (unsigned long long)me_lit);
+    printf("natobj_test: O4 xyz-only (P10) parts: %llu planned, %llu meshes equal to their packets'\n",
+           (unsigned long long)pl_xyz, (unsigned long long)me_xyz);
     printf("natobj_test: O4 plans' bones: %llu payload matrices are %llu distinct bones a part (at most %u in one part, %llu "
            "parts over 32)\n", (unsigned long long)pl_mats, (unsigned long long)pl_distinct, pl_maxd,
            (unsigned long long)pl_over32);

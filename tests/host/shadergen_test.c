@@ -159,7 +159,8 @@ static void parse(void) {
     CHECK("parse: a TAPS key is generated (session 137v)", frag(&k) && find_str(text, "u_c.z"));
     CHECK("parse: the TAPS key declares u_c (session 137v: Vita3K's compiler refused it undeclared)", find_str(text, "uniform float4 u_c"));
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
-        static const f32 um[48] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; /* (0.0.42: a lit one reads 12 rows) */
+        /* (0.0.42: a lit one reads 12 rows; #153: a map one with a colour 24, KH1_NAT_MAP_SC's) */
+        static const f32 um[96] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         u32 len = kh1_shader_vert_cg(i, text, sizeof text);
         if (i == KH1_VERT_PPP) { /* (2026-11-17: written whole, not in the forms; b3870mesh.c's gpu_ref is its C) */
             if (!len) ok = 0;
@@ -167,7 +168,7 @@ static void parse(void) {
         }
         memset(&run, 0, sizeof run);
         run.um = um;
-        run.um_rows = 12;
+        run.um_rows = 24;
         exec(text);
         if (!len || run.bad) ok = 0;
     }
@@ -801,6 +802,50 @@ static void map(void) {
     CHECK("vertex: a map shader makes P2 / P3's F from w and u_m (no fog input) and adds the scroll row to ST", !bad && cases);
 }
 
+/* #153 (natdraw.h KH1_NAT_MAP_SC): a map variant with a colour scales it by u_m[22] when u_m[23].x is 1, as nd0_vert_c
+ * scales an unsigned colour (the low byte of the floored product: (f32)c x sc, FTOI0, & 0xFF), and leaves it exactly as
+ * it is when u_m[23].x is 0, whatever u_m[22] holds */
+static void mapsc(void) {
+    static f32 um[24 * 4];
+    u32 i, c, k, bad = 0, cases = 0;
+    for (c = 0; c < 400; c++) {
+        u32 on = c % 3 != 0, b[4];
+        f32 sc[4], want[4];
+        memset(um, 0, sizeof um);
+        for (k = 0; k < 16; k++) um[k] = k % 5 == 0 ? 1.0f : 0.0f; /* matrix 0: the identity */
+        for (k = 0; k < 4; k++) {
+            b[k] = (c * 37u + k * 91u) & 0xFF;
+            sc[k] = c % 7 == 0 ? 1.0f : c % 11 == 0 ? 2.5f + (f32)k : (f32)((c * 13u + k * 7u) % 300) / 128.0f;
+            um[22 * 4 + k] = on ? sc[k] : 7.0f; /* (off: junk the switch must keep out) */
+            {
+                volatile f32 prod = (f32)b[k] * sc[k]; /* (nd0_vert_c's float product, stored: no x87 excess) */
+                want[k] = on ? (f32)((u32)(s32)prod & 0xFF) : (f32)b[k];
+            }
+        }
+        um[23 * 4] = on ? 1.0f : 0.0f;
+        for (i = KH1_VERT_MAP + 1; i < KH1_VERT_SKIN5; i++) {
+            kh1_shader_vert_cg(i, text, sizeof text);
+            memset(&run, 0, sizeof run);
+            set4(run.v[KH1_SV_POS], 3.0f, -2.0f, 0.5f, 0.0f);
+            set4(run.v[KH1_SV_COL], (f32)b[0] / 255.0f, (f32)b[1] / 255.0f, (f32)b[2] / 255.0f, (f32)b[3] / 255.0f);
+            set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
+            run.v[KH1_SV_MI][0] = 0.0f; /* (no lin: the colour not times w) */
+            run.um = um;
+            run.um_rows = 24;
+            exec(text);
+            for (k = 0; k < 4; k++) {
+                volatile f32 got = run.v[KH1_SV_OCOL][k], as_is = (f32)b[k] / 255.0f; /* (stored: no x87 excess) */
+                if (on ? got * 255.0f - want[k] < -1e-3f || got * 255.0f - want[k] > 1e-3f : got != as_is) bad++;
+            }
+            if (run.bad) bad++;
+            cases++;
+        }
+    }
+    printf("shadergen_test: mapsc: %u cases\n", cases);
+    CHECK("vertex: a map shader scales its colour by u_m[22] as nd0_vert_c (low byte) when u_m[23].x is 1, else leaves it",
+          !bad && cases);
+}
+
 /* ---- vertex shaders ---- */
 static void vertex(void) {
     u32 i, bad = 0;
@@ -1039,6 +1084,7 @@ static void vertex(void) {
     }
     lit();
     map();
+    mapsc();
 }
 
 /* ---- the GXM vertex stream (vertex.h kh1_vertex_attrs) ---- */

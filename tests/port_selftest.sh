@@ -16,6 +16,10 @@ gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/vu0r_params_test.c" -o "$
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/vgl_shader_test.c" -o "$W/vgl_shader_test"
 "$W/vgl_shader_test"
+# #152 (host/vita/progkeys.h, config progwarm=): the file of built GPU programs read back, a bad file refused whole
+gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
+    "$ROOT/tests/host/progkeys_test.c" -o "$W/progkeys_test"
+"$W/progkeys_test"
 
 # 2026-11-15: the game's square root off the PS2 is the EE's (the root of a negative number's magnitude, no NaN)
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
@@ -243,6 +247,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       -o "$W/vu1p12vb_test" "$ROOT/tests/host/vu1p12vb_test.c" -lm
   "$W/vu1p12vb_test" > "$W/vu1p12vb.log" || { cat "$W/vu1p12vb.log"; exit 1; }
   tail -n 1 "$W/vu1p12vb.log"
+  # (natmats=32 too: the too-big path, which the default 64 never reaches)
+  "$W/vu1p12vb_test" 32 > "$W/vu1p12vb32.log" || { cat "$W/vu1p12vb32.log"; exit 1; }
+  tail -n 1 "$W/vu1p12vb32.log"
   # 2026-11-07: natcall's owed unpacks (vu1.c nc_owe / nc_flush) against writing every unpack at once
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1owe_test" "$ROOT/tests/host/vu1owe_test.c" -lm
@@ -586,6 +593,14 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcworld_test.c" -o "$W/jcworld_test"
   "$W/jcworld_test"
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcahead_test.c" -o "$W/jcahead_test"
+  "$W/jcahead_test"
+  # 2026-11-17 (#154, natdraw.c natvbahead): natvb's ring full of hot runs, new runs placed within a few frames
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/vbahead_test.c" \
+      "$ROOT/host/port/vertex.c" "$ROOT/host/port/depth.c" -lm -o "$W/vbahead_test"
+  "$W/vbahead_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcplan_test.c" -o "$W/jcplan_test"
   "$W/jcplan_test"

@@ -139,7 +139,10 @@ int PlatCdSync(int mode) { return 0; }
 #endif
 int PlatCdRead(unsigned int lsn, unsigned int sectors, void *buf, void *mode) {
 #ifdef KH1_VITA
-    if (cd_busy) { /* libcdvd's answer while the drive is busy: not started (the loader waits and asks again) */
+    /* libcdvd's answer while the drive is busy: not started (the loader waits and asks again).  The drive is claimed
+     * here, atomically, before anything else: discfile.c and cdqueue.c may ask from two game threads, and a plain
+     * check let both through while one waited in kh1_walk_sync, the second overwriting the first's lsn and buffer */
+    if (!__sync_bool_compare_and_swap(&cd_busy, 0, 1)) {
         kh1_cd_async_refused++;
         return 0;
     }
@@ -155,22 +158,30 @@ int PlatCdRead(unsigned int lsn, unsigned int sectors, void *buf, void *mode) {
         cd_n = sectors;
         cd_buf = buf;
         cd_err = 0;
-        cd_busy = 1;
-        __sync_synchronize();
+        __sync_synchronize(); /* (cd_busy is already 1: the claim above) */
         sceKernelSignalSema(cd_req, 1);
         return 1;
     }
 #endif
     if (kh1_cd_image_is_open()) {
+        int ok;
         if (kh1_host_trace) printf("kh1-host: PlatCdRead lsn %u, %u sectors, frame %lu\n", lsn, sectors, kh1_host_frame());
         kh1_host_cd_reads++;
         kh1_host_cd_sectors += sectors;
-        if (!kh1_cd_image_read(lsn, sectors, buf)) {
+        ok = kh1_cd_image_read(lsn, sectors, buf);
+#ifdef KH1_VITA
+        cd_err = 0;  /* (not an earlier read's on the read thread: PlatCdGetError would ask again for ever) */
+        cd_busy = 0; /* (the claim: read on this thread) */
+#endif
+        if (!ok) {
             printf("kh1-host: PlatCdRead lsn %u, %u sectors: past the end of the image\n", lsn, sectors);
             return 0;
         }
         return 1;
     }
+#ifdef KH1_VITA
+    cd_busy = 0;
+#endif
     if (kh1_host_stop_at_cdread) {
         printf("kh1-host: first PlatCdRead (lsn %u, %u sectors, buf %p): stop\n", lsn, sectors, buf);
         exit(0);

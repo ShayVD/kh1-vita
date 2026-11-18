@@ -178,6 +178,7 @@ extern int kh1_natvb_home;
  * wrap and P12's lit entries (natdraw.c); the shaders keep u_m's KH1_NAT_MATS x 4 rows either way.  32 behaves as the
  * builds before 0.0.163 */
 extern u32 kh1_nat_mats;
+void kh1_nat_mats_set(int n); /* (config / host switch: n held to 4 .. KH1_NAT_MATS) */
 /* 1 when the stream's words other than the matrices hash as when the entry was made (else the entry is dropped) */
 int kh1_natvb_same(KH1NatVb *e, const u32 *src);
 /* a hit's payload into ob: header, the stub records, the matrices (from the stream, or mats_reg[slot] for those the run
@@ -315,6 +316,10 @@ void kh1_nat_fold_lit(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u
  * this frame (nd_23's own clipping and hand-back), and a batch with a flag past KH1_NAT_MAP_SCROLLS is never kept.  Key:
  * the four unpacks' addresses, the vertex count, the program (2 / 3), vf27 and the unpacks' formats */
 #define KH1_NAT_MAP_PROG 3
+/* (#153) a map payload's u_m[4 mi + 22]: a colour scale, applied when u_m[4 mi + 23].x is 1 (0: the vertex's colour as
+ * it is): RGBA = the low byte of floor(byte x scale), nd0_vert_c's FTOI0 of an unsigned colour.  natmap's room keeps
+ * its colours with scale 1 and hands the chain's here (natmap.h kh1_natmap_sc); natvb3's entries leave both rows 0 */
+#define KH1_NAT_MAP_SC 22
 #define KH1_NAT_MAP_MATS 6
 #define KH1_NAT_MAP_SCROLLS 16
 extern int kh1_natvb3;
@@ -395,6 +400,9 @@ int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nre
  * off or not had), which the GPU thread's joins read instead of natvb's uncached memory */
 extern int kh1_natvb_mirror;
 extern u8 *kh1_natvb_ixm;
+/* 2026-11-17 (issue #157): the copy made now if it is on and not made yet; natmap / natobj call it before they write
+ * indices into the arena (natdraw.c) */
+void kh1_natvb_mirror_ready(void);
 /* 0.0.55 (cmdbuf.c natjc): the arena in 64 pages, each with a count of the frees of memory in it (natdraw.c) */
 #define KH1_NATVB_PAGES 64
 extern volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
@@ -409,6 +417,28 @@ u32 kh1_natvb_entries(void);
 u32 kh1_natvb_cpu_cap(void);
 u32 kh1_natvb_entries_cap(void);
 extern u32 kh1_natvb_noroom_why[4];
+/* 2026-11-17 (issue #154): the GPU ring's own size, bytes (the arena less natmap's and natobj's reserves) */
+u32 kh1_natvb_ring_bytes(void);
+/* 2026-11-17 (issue #154, docs/natvb-ahead.md; config natvbahead=, host KH1_HOST_NATVBAHEAD): when an allocation does not
+ * fit, the entries next in line (N / 16 of the ring's GPU bytes from the head, default 4, 1-8) leave the lookup together
+ * and are freed once the GPU is done with them; 0 off, only the head leaves the lookup (as before).  Counts: entries
+ * taken out of the lookup ahead, and freed ahead */
+extern int kh1_natvb_ahead;
+extern u32 kh1_natvb_ahead_out, kh1_natvb_ahead_freed;
+/* (config natvbhot=P, host KH1_HOST_NATVBHOT, default 50): no margin is taken while the ring's findable entries in flight
+ * are more than P % of its bytes (the ring full of runs drawn every frame: a margin would thrash); held counts the
+ * allocations that waited on the head alone for it; 100 no guard */
+extern int kh1_natvb_ahead_hot;
+extern u32 kh1_natvb_ahead_held;
+/* 2026-11-17 (issue #154; config natvbdiag=1, host KH1_HOST_NATVBDIAG=1; opt-in): failed allocations' sums: failures, the
+ * bytes asked, the GPU ring's largest free run (and its largest); one failure in 8 walked: the bytes in flight (seq past
+ * kh1_natvb_done) and their entries, those of them already out of the lookup, the in-flight run from the head */
+typedef struct {
+    u32 fails, walks, flight_n, freerun_max;
+    u64 ask, freerun, flight, flight_out, headrun; /* (bytes, summed) */
+} KH1NatVbDiag;
+extern int kh1_natvb_diag;
+extern KH1NatVbDiag kh1_natvb_dg;
 /* forget every entry (the arena's memory gone or the switch changed): only when no record is in flight */
 void kh1_natvb_reset(void);
 

@@ -1881,9 +1881,21 @@ int kh1_vu1_map_box_side(const f32 *box) {
     return kh1_vu1_nd0_near & 1 ? nd0_box_side(box, (const f32(*)[4])grid_cm) : 1;
 }
 void kh1_vu1_map_set_tw(u32 tw) { mem[48][1] = tw; }
+static u32 map_sc_on, map_sc_k, map_sc[4];
+void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
+    map_sc_on = on != 0;
+    map_sc_k = k != 0;
+    memcpy(map_sc, sc, 16);
+}
+/* (#153) u_m[4 + r] from a map payload's rows r: the colour scale and its switch (natdraw.h KH1_NAT_MAP_SC) */
+static void map_sc_rows(u32 (*r)[4]) {
+    memcpy(r[KH1_NAT_MAP_SC - 4], map_sc, 16);
+    memset(r[KH1_NAT_MAP_SC - 3], 0, 16);
+    r[KH1_NAT_MAP_SC - 3][0] = fo(map_sc_k ? 1.0f : 0.0f);
+}
 u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
-    u32 (*ob)[4], i, seq = 0;
-    if (!n || 2 + 2 * n + 4 > ND_QW) return 0;
+    u32 (*ob)[4], i, seq = 0, nm = map_sc_on ? KH1_NAT_MAP_MATS : 1;
+    if (!n || 2 + 2 * n + 4 * nm > ND_QW) return 0;
     for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
         top = tops;
         itop = itops;
@@ -1892,11 +1904,11 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     }
     settle();
     ob = nd_out();
-    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][0] = KH1_NAT_MAGIC | (map_sc_on ? KH1_NAT_MAP_PROG : 0); /* (#153: the map program, F and the scale its rows') */
     ob[0][1] = n;
-    ob[0][2] = 1;
+    ob[0][2] = nm;
     ob[0][3] = 2 * n;
-    ob[1][0] = f;
+    ob[1][0] = map_sc_on ? 0 : f;
     ob[1][1] = ob[1][2] = ob[1][3] = 0;
     for (i = 0; i < n; i++) {
         seq = ++kh1_natvb_seq;
@@ -1905,9 +1917,14 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
         ob[3 + 2 * i][3] = seq;
     }
     memcpy(ob[2 + 2 * n], grid_m, 64);
+    if (map_sc_on) { /* u_m[4] (F, 0, 0, 0): the map shader's A + B / w is P0's constant F; no scroll */
+        memset(ob[2 + 2 * n + 4], 0, (KH1_NAT_MAP_MATS * 4 - 4) * 16);
+        ob[2 + 2 * n + 4][0] = fo((f32)f);
+        map_sc_rows(ob + 2 + 2 * n + 4);
+    }
     nd0_built = 1;
     nd0_p4 = 0;
-    nd_give(ob, 2 + 2 * n + 4);
+    nd_give(ob, 2 + 2 * n + 4 * nm);
     mem[48][1] = tw[n - 1];
     kh1_vu1_drawn += n;
     tpc = 0x4e & (MICRO_N - 1);
@@ -2010,6 +2027,7 @@ u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     }
     memcpy(ob[2 + 2 * n], grid_m, 64);
     memcpy(ob[2 + 2 * n + 4], grid_rows, sizeof grid_rows);
+    if (map_sc_on) map_sc_rows(ob + 2 + 2 * n + 4); /* (#153) */
     nd23_built = 1;
     nd_give(ob, 2 + 2 * n + KH1_NAT_MAP_MATS * 4);
     if (!p3) mem[48][1] = tw[n - 1];
@@ -2201,6 +2219,12 @@ u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
     u32 nrec = 0;
     s32 last[3] = { -1, -1, -1 };
     return nd_18_build(18, ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
+}
+/* 2026-11-17 (issue 155): a P10 packet's (the xyz-only layout: vu1_draw.h nd_10_build, its colour nd_10_setup's) */
+u32 kh1_vu1_p10_build(const u32 *rec, u32 nq, u32 (*ob)[4]) {
+    u32 nrec = 0;
+    s32 last[3] = { -1, -1, -1 };
+    return nd_10_build(ob, (const u32 (*)[4])(const void *)rec, nq, &nrec, last);
 }
 /* 2026-11-13 (natonetpl, vu1.h; docs/native-plan.md "Renderer B's mesh hand-over").  A kept chain handed over as one
  * still read, a packet, its entry (the key, the counts, the stubs' and the plan's addresses, each on its own cache
@@ -2612,19 +2636,23 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
  * each of npk packets (STCYCL 1,1; the MSCNT's PATH1 mark and TOPS swap), the three slots from slotm (the bones the part
  * leaves in them; 0 a slot it does not load), one payload handed over (its stubs' sequence numbers set here), tpc at the
  * program's end and the code registers as the chain's last word leaves them.  1 when handed over, 0 to send the chain */
-void kh1_vu1_obj_key(u32 *rgba, u32 *f, u32 *fl) {
-    *rgba = (vf[1][0] & 0xFF) | (vf[1][1] & 0xFF) << 8 | (vf[1][2] & 0xFF) << 16 | (vf[1][3] & 0xFF) << 24;
-    *f = vi[12] >> 4 & 0xFF;
-    *fl = (vi[12] >> 15 & 1) | (vi[13] >> 15 & 1) << 1;
+/* 2026-11-17 (issue 155): obj_prog, the program in micro memory when it is at its entry and natone replays it (18, 11,
+ * 15, ...; -1 none), so a part's mesh is drawn as the program would (P11 / P15: z not clamped); obj_key takes it (P15's
+ * cull bit as natone's: vi13 0x8000); obj_draw hands over only for that program, and leaves vi13 as P15 does */
+int kh1_vu1_obj_prog(void) {
+    u32 num, ep, epc;
+    return bd_prog(&num, &ep, &epc) < 0 ? -1 : (int)num;
 }
-int kh1_vu1_obj_draw(u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
+void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { bd_key(num, rgba, f, fl); }
+int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
     static const int sbase[3] = { 5, 12, 19 };
     u32 num, ep, epc, i, k, seq;
     u32 (*ob)[4];
     int prog;
     if (!bd_gate(npk) || nqw > ND_QW) return 0;
-    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != 18) return 0;
+    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want || (num != 18 && num != 11 && num != 15 && num != 10)) return 0;
     settle();
+    if (num == 15) vi[13] = 0x8000;
     cl = wl = 1;
     for (i = 0; i < npk; i++) {
         if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();

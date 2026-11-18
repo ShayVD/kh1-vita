@@ -1377,6 +1377,7 @@ static s32 jc_bucket[JC_BUCKETS];
 typedef struct {
     u32 base, capacity, head, n, gpu_base, cpu_base;
     JcRing gpu, cpu;
+    u32 scout, sg; /* natjcahead: the entries from the head already out of the lookup, and their GPU bytes */
 } JcPool;
 /* Split mode: pool 0 owns map/replay, pool 1 owns chains. Offsets in
  * entries remain absolute; ring positions are local to each arena. No pool
@@ -1542,6 +1543,10 @@ static int jc_free_oldest(JcPool *pool) {
         __atomic_fetch_sub(&jc_diag.entries[e->kind], 1, __ATOMIC_RELAXED);
     }
     e->live = 0;
+    if (pool->scout) { /* (natjcahead: it was out of the lookup ahead of its turn) */
+        pool->scout--;
+        pool->sg -= e->glen;
+    }
     pool->head = (pool->head + 1) & (pool->capacity - 1);
     pool->n--;
     pool->gpu.used -= e->glen;
@@ -1552,15 +1557,45 @@ static int jc_free_oldest(JcPool *pool) {
     }
     return 1;
 }
+/* 2026-11-17 (cmdbuf.h kh1_cmd_natjcahead, docs/natjc-pool0-ahead.md): when an allocation in pool 0 does not fit, the
+ * entries next in line are taken out of the lookup together, a margin of GPU bytes ahead of the head (N / 16 of the
+ * pool), so they age in parallel and are freed once JC_KEEP frames old; a hot one is made
+ * again at the tail by its op (one rebuild) and the old copy is freed JC_KEEP frames later.  Without it the head alone
+ * leaves the lookup when an allocation needs it, every allocation waits JC_KEEP frames for it, and the next head (as
+ * hot) blocks again: with the First District's ~1,100 hot entries the ring moved about one entry every JC_KEEP frames */
+int kh1_cmd_natjcahead = 4;
+u32 kh1_cmd_natjc_ahead, kh1_cmd_natjc_aheadfreed;
+static int jc_ahead_on(const JcPool *pool) {
+    return pool == &jc_pool[0] && kh1_cmd_natjcahead > 0 && kh1_cmd_natjcahead <= 8;
+}
+static void jc_ahead_free(JcPool *pool) { /* the entries out of the lookup ahead that aged: freed */
+    while (pool->scout && jc_frame - jce[pool->base + pool->head].last >= JC_KEEP) {
+        jc_free_oldest(pool);
+        kh1_cmd_natjc_aheadfreed++;
+    }
+}
+static void jc_ahead(JcPool *pool) { /* an allocation does not fit: a margin ahead of the head out of the lookup */
+    u32 m = (pool->gpu.size >> 4) * (u32)kh1_cmd_natjcahead, k;
+    while (pool->sg < m && pool->scout < pool->n) {
+        JcEnt *e = &jce[pool->base + ((pool->head + pool->scout) & (pool->capacity - 1))];
+        k = e->inmap;
+        jc_unmap(e);
+        if (k) kh1_cmd_natjc_ahead++;
+        pool->sg += e->glen;
+        pool->scout++;
+    }
+}
 static JcEnt *jc_alloc(u32 glen, u32 clen, u32 kind) {
     u32 g, c;
     JcPool *pool = &jc_pool[jc_split && kind == 2];
     JcEnt *e;
     if (kh1_cmd_jcdiag) __atomic_fetch_add(&jc_diag.attempts[kind], 1, __ATOMIC_RELAXED);
+    if (jc_ahead_on(pool)) jc_ahead_free(pool);
     for (;;) {
         g = jc_ring_at(&pool->gpu, glen);
         c = jc_ring_at(&pool->cpu, clen);
         if (g != ~0u && c != ~0u && pool->n < pool->capacity) break;
+        if (jc_ahead_on(pool)) jc_ahead(pool); /* (natjcahead: before the head is waited for) */
         if (!pool->n || !jc_free_oldest(pool)) { jc_diag_failed(pool, kind, glen, clen, g, c); return 0; }
     }
     e = &jce[pool->base + ((pool->head + pool->n) & (pool->capacity - 1))];
@@ -2566,7 +2601,6 @@ static u32 shc_c0[KH1_CMD_PASSES]; /* a moved pass's new cmd0 (~0u: not seen) */
 static void shcopy(KH1CmdRec *r) {
     u32 cap[KH1_CMD_PASSES], ncap = 0, i, j, k, x, T, m = ~0u, tn = ~0u, r0, r1, nk = 0, ns = 0, ncopy = 0, np, q;
     u32 last[SHCOPY_MAX], ce[SHCOPY_MAX], ct[SHCOPY_MAX], cv[SHCOPY_MAX], cu[SHCOPY_MAX], wt = 0, wtex[8], wpal[8];
-    u8 mk[SHCOPY_MAX];
     KH1DrawState cd[SHCOPY_MAX];
     KH1CmdState *cs[SHCOPY_MAX];
     static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
@@ -2593,7 +2627,6 @@ static void shcopy(KH1CmdRec *r) {
     /* the copies: each capture but the last whose sprites come before anything writes the slot again */
     for (k = 0; k + 1 < ncap; k++) {
         u32 e = r->pass[cap[k]].cmd0 + r->pass[cap[k]].ncmd, nx = r->pass[cap[k + 1]].cmd0;
-        mk[k] = 0;
         last[k] = ~0u;
         for (j = e; j < nx; j++) {
             const KH1Cmd *c = &r->cmd[j];
@@ -2602,7 +2635,6 @@ static void shcopy(KH1CmdRec *r) {
         }
         if (last[k] == ~0u) { kh1_cmd_shcopy_why = 8; return; } /* (its sprites would read the slot past later captures: the draws could not move) */
         ce[k] = e;
-        mk[k] = 1;
     }
     /* the stretch: what may move */
     memset(wtex, 0, sizeof wtex);
