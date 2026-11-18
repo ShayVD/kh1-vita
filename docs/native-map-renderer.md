@@ -1130,3 +1130,26 @@ In the Second District with the pulse: off, 66,723 key changes and 738 ms a wind
   untinted. The shader's scale gives what the room's baked scale gave.
 - Owed: the Vita on/off pair (Second District with `natmapsctest=2`, and a real fight with magic) and a look at the
   First District's picture on the console.
+
+**Vita (VPK 0.1.533, `tt2_vita.txt`, `natmapkey=1`, 10,000 frames each, 2026-11-18).** Averages over the windows in
+which natmap drew P0. "natmap ms" is the shadow line's time, nearly all of it spent building cells. On the Vita the
+cost of a moving key is the room rebuilt (resets, cells built), not VU1: the old room's walk takes few VU1 ms here.
+
+| run | "room key changed" | resets | cells built | natmap ms | grid P0 walk ms (VU1) | game thread ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| First District, `natmapsc=0` | 0 | 1.9 | 18 | 118 | 86 (2.7) | 1,617 |
+| First District, `natmapsc=1` | 0 | 1.9 | 18 | 117 | 78 (3.2) | 1,603 |
+| First District pulsed, `natmapsc=0` | 2,242 | 551 | 3,615 | 674 | 661 (4.0) | 1,815 |
+| First District pulsed, `natmapsc=1` | 0 | 1.9 | 18 | 117 | 80 (3.2) | 1,593 |
+| Second District pulsed, `natmapsc=0` | 2,671 | 504 | 3,668 | 1,060 | 1,023 (6.5) | 1,669 |
+| Second District pulsed, `natmapsc=1` | 0 | 1.9 | 15 | 138 | 107 (3.4) | 929 |
+
+(The Second District runs use `goto=3,1,0`, outside the map; the map still draws there.) With the fix and a pulsed
+scale the windows look like the unpulsed ones: about 3,900 chains a window drawn with a scale, none walked for a
+signed colour. Without a pulse, on and off are the same.
+
+- The scripted fight still never moves the key on its own (0 changes on both 0.1.531 and 0.1.533), so the pulse knob
+  stands in for the coloured lights. A real Second District fight with magic, played by hand with `natmapkey=1`, is
+  still owed.
+- No pictures were taken on the console (`shot=` stalls about 5 s each); a look at the First District's picture with
+  `natmapsc=1` is still owed.
