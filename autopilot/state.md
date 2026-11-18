@@ -62,7 +62,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "batch": null,
   "external": [
     164
-  ]
+  ],
+  "owner_login": "ShayVD"
 }
 ```
 
@@ -89,7 +90,9 @@ continue.
 
 (The coordinator's short log: one line per tick that changed something.)
 
+- Others' issues (the owner, 2026-11-18): an open issue authored by anyone but `owner_login`, or assigned to anyone but `owner_login`, is never labelled, commented on or dispatched unless the owner says so in chat. The coordinator drops them (and `external[]`) from `$I` before `pick` and `stop-check`. No `needs-owner` labels for them.
 - `external[]` (kh1-vita addition): open issues another session works on; the coordinator drops them from `$I` before `pick` and never dispatches them. #164 (2026-11-18, the owner).
 - Vita3K: `shot=` pictures are black and kh1 has no window-capture hold protocol, so gate step 4 (pictures) is off (`shots.enabled: false`) until it does. kh1 logs no `vpk-perfcount` lines yet, so gate step 5 skips (BASE has none) until a phase-8 issue adds them.
 - Disc: `out/en.iso` (out -> build/work, ignored), not runtime/; AGENTS.md allows runtime/ and build/.
 - 2026-11-18T09:55Z phase 8: started at phase 8; labelled #121 #122 #123 #140 phase-8, #124 #149 #165 phase-9, #126 #127 needs-owner (another account); filed #168 (perfcount); worker on #168; baseline VPK build of e2a8526e running. Vita3K: none yet.
+- 2026-11-18T10:05Z phase 8: owner: others' issues are left alone; removed needs-owner from #126 #127 (comments gone) and the phase labels from #121-#124 (assigned to ggdrn).
