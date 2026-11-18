@@ -11,17 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "phase": 8,
  "workers": [
   {
-   "issue": 171,
-   "branch": "auto/171-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-171",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "tests/host/ps2mc_test.py",
-    "tests/host/"
-   ]
-  },
-  {
    "issue": 181,
    "branch": "auto/181-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-181",
@@ -152,6 +141,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ],
    "step": "passed (make test 0, runs/auto-187-1/gate-make-test.log)",
    "note": "coordinator applied the out-of-scope patch (Files widened on the issue, as #173)",
+   "next": "batch 6"
+  },
+  {
+   "issue": 171,
+   "branch": "auto/171-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-171",
+   "pids": [],
+   "started_at": "2026-11-18T16:22:00Z",
+   "files": [
+    "tests/host/ps2mc_test.py",
+    "tests/host/"
+   ],
+   "step": "passed (worker make test macOS 0 after autopilot merge; container ps2mc 26 checks; runs/auto-171-1)",
    "next": "batch 6"
   }
  ]
