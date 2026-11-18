@@ -655,6 +655,11 @@
  *                             the GS's colour steps on the 0..1 scale without their rounding (a colour within a few
  *                             steps of 255) and the texel read straight from the interpolated coordinate where it can;
  *                             1 the fast form with every texel read as before; 0 the exact GS steps (as before 0.0.97)
+ *       progwarm=N            #152 (vitagl.c, docs/shader-prewarm.md): 1, the default, the GPU programs built are kept in
+ *                             ux0:data/kh1/progkeys.bin and the next start builds them before the first frame (no
+ *                             compile when a new kind of enemy first appears); 0 built on their first draw, as before
+ *       shadercache=DIR       #152 (vgl_ui.c, a test switch): vitaGL's shader cache folder (ux0:data/kh1/shaders-vitagl
+ *                             by default; a new folder is a cold cache)
  *       hold=F1,F2,...        0.0.972: the game thread stops 8 s at each of these frames (up to 8, in order), the
  *                             picture left on the screen: for comparing window captures in Vita3K (docs/gpu-fill.md)
  *       gputime=1             log each 2 s how long the GPU spent on each kind of scene (gxm.c; a polling thread, so
@@ -3849,6 +3854,17 @@ static int watchdog(SceSize args, void *argp) {
                                      kh1_vita_fastfs_scaled - fs0);
                                 memcpy(fd0, kh1_vita_fastfs_draws, sizeof fd0);
                                 fs0 = kh1_vita_fastfs_scaled;
+                                { /* #152 (vitagl.c progwarm): programs built on a draw this window (each a compile from
+                                   * a cold shader cache) */
+                                    extern int kh1_vita_progwarm;
+                                    extern volatile u32 kh1_vita_prog_made;
+                                    static u32 pm0;
+                                    u32 pm = kh1_vita_prog_made;
+                                    if (pm != pm0)
+                                        vlog("kh1-vita: progwarm=%d: %u programs built on their first draw this window "
+                                             "(%u since the start)\n", kh1_vita_progwarm, pm - pm0, pm);
+                                    pm0 = pm;
+                                }
                             }
                             fk0 = kh1_cmd_fill_kpx;
                             fb0 = kh1_cmd_fill_bkpx;
@@ -4617,6 +4633,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natrecskip") == 0) kh1_cmd_natrecskip = atoi(v); /* 2026-11-14 (cmdbuf.c on_event) */
     else if (strcmp(line, "natfold") == 0) { extern int kh1_nat_foldfast; kh1_nat_foldfast = atoi(v); } /* 2026-11-14 (natdraw.c kh1_nat_fold) */
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
+    else if (strcmp(line, "progwarm") == 0) { extern int kh1_vita_progwarm; kh1_vita_progwarm = atoi(v); } /* #152 (vitagl.c) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);

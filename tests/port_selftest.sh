@@ -16,6 +16,10 @@ gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/vu0r_params_test.c" -o "$
 gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
     "$ROOT/tests/host/vgl_shader_test.c" -o "$W/vgl_shader_test"
 "$W/vgl_shader_test"
+# #152 (host/vita/progkeys.h, config progwarm=): the file of built GPU programs read back, a bad file refused whole
+gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
+    "$ROOT/tests/host/progkeys_test.c" -o "$W/progkeys_test"
+"$W/progkeys_test"
 
 # 2026-11-15: the game's square root off the PS2 is the EE's (the root of a negative number's magnitude, no NaN)
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
