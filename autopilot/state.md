@@ -11,25 +11,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "phase": 8,
  "workers": [
   {
-   "issue": 182,
-   "branch": "auto/182-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-182",
+   "issue": 193,
+   "branch": "auto/193-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-193",
    "pids": [],
-   "started_at": "2026-11-18T18:05:00Z",
+   "started_at": "2026-11-18T19:30:00Z",
    "files": [
-    "host/null/",
-    "host/vita/",
-    "docs/gs-frame-op.md"
-   ]
-  },
-  {
-   "issue": 191,
-   "branch": "auto/191-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-191",
-   "pids": [],
-   "started_at": "2026-11-18T18:05:00Z",
-   "files": [
-    "host/port/mc_dir.c"
+    "autopilot/config.json",
+    "docs/autopilot-routes.md"
    ]
   }
  ],
@@ -111,8 +100,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-7",
+  "started_at": "2026-11-18T20:00:00Z"
+ },
+ "batch": {
+  "n": 7,
+  "branch": "autopilot-batch-7",
+  "base": "cd41bf630bfee509f7e5553a9920152012004c21",
+  "issues": [
+   182
+  ],
+  "merges": [
+   "229790b6"
+  ],
+  "step": "building"
+ },
  "external": [
   164
  ],
