@@ -125,7 +125,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    "files": [
     "tests/port_selftest.sh"
    ],
-   "step": "gating: make test (ELF present)"
+   "step": "passed (make test 0 with ELF, runs/auto-181-1/gate-make-test.log)",
+   "next": "join batch 6 after its build (test-only, no VPK file)"
   }
  ]
 }
