@@ -28,6 +28,11 @@ int kh1_pppnative=1;
 int kh1_ppp_skip;
 u32 kh1_ppp_skipped;
 u32 kh1_ppp_sends,kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks;
+/* Issue 187 (docs/perfcount.md ppp.*): the effect stepper's work as running totals for host/vita/perfcount.c, counted
+ * with plain increments by host/ovr/pppstep.c's overrides of the stepper (func_00181738) and of one effect's step
+ * (func_00183840): steps run, effects stepped (each once a pass of the stepper), particles in the stepped effects'
+ * slots.  Builds without the overrides (the x86 host) leave them at 0 */
+u32 kh1_ppp_steps_total,kh1_ppp_effects_total,kh1_ppp_parts_total;
 static KH1PppBatch batch;
 static int depth,flushing;
 static int owner_bound;
