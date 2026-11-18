@@ -124,7 +124,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "external": [
     164
   ],
-  "owner_login": "ShayVD"
+  "owner_login": "ShayVD",
+  "push_autopilot": true
 }
 ```
 
@@ -152,6 +153,7 @@ continue.
 (The coordinator's short log: one line per tick that changed something.)
 
 - Others' issues (the owner, 2026-11-18): an open issue authored by anyone but `owner_login`, or assigned to anyone but `owner_login`, is never labelled, commented on or dispatched unless the owner says so in chat. The coordinator drops them (and `external[]`) from `$I` before `pick` and `stop-check`. No `needs-owner` labels for them.
+- Push (the owner, 2026-11-18: "yes push autopilot after merges"): after each merge into `autopilot` (a batch or a revert), `git push origin autopilot`. Nothing else is pushed; no PRs.
 - `external[]` (kh1-vita addition): open issues another session works on; the coordinator drops them from `$I` before `pick` and never dispatches them. #164 (2026-11-18, the owner).
 - Vita3K: `shot=` pictures are black and kh1 has no window-capture hold protocol, so gate step 4 (pictures) is off (`shots.enabled: false`) until it does. kh1 logs no `vpk-perfcount` lines yet, so gate step 5 skips (BASE has none) until a phase-8 issue adds them.
 - Disc: `out/en.iso` (out -> build/work, ignored), not runtime/; AGENTS.md allows runtime/ and build/.
