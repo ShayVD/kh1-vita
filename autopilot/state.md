@@ -140,7 +140,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "merges": [
    "e44546cc"
   ],
-  "step": "building"
+  "step": "building (rebuild after submodule fix)"
  },
  "external": [
   164
@@ -209,3 +209,5 @@ continue.
 - 2026-11-18 phase 8: #180 done (room 3 stall = effects stepped 64x per step in a cutscene skip run; host profile 80% PPP); gated into batch 4 (open); filed #186 (fix) and #187 (PPP counters).
 - 2026-11-18 phase 8: #173 gated (make test macOS 0) into batch 4 (#180 #173).
 - 2026-11-18T15:50Z phase 8: batch 4 (#180 #173) testing early: every other issue waits on its files or #179's; build + routes + step 5 in one background job.
+
+- 2026-11-18 16:40: a tick commit with `git commit -a` (77b26797) took in the main checkout's stale submodule checkouts (decomp bf2bf0cd, vitaGL 2b5f738); batch 5's first build failed returncheck on that old decomp. Restored in the next commit. Tick commits stage only `autopilot/state.md` (`git add autopilot/state.md`), never `-a`.
