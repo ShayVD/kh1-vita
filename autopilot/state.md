@@ -14,7 +14,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "issue": 168,
       "branch": "auto/168-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-168",
-      "pids": [],
+      "pids": [
+        90410,
+        90573,
+        98575,
+        6970
+      ],
       "started_at": "2026-11-18T09:53:30Z",
       "files": [
         "third_party/vita-port-kit/vita/runtime/perfcount/",
@@ -23,7 +28,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/port_selftest.sh",
         "docs/perfcount.md"
       ],
-      "agent": "ab9cdc566f0d94be7"
+      "agent": "ab9cdc566f0d94be7",
+      "last_commit_at": "2026-11-18T10:18:26+00:00"
     }
   ],
   "last_good": "",
