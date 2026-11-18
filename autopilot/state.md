@@ -21,10 +21,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ]
   }
  ],
- "last_good": "e2c1e311bbb6c8f2eeda12960bc1ec789a707132",
+ "last_good": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-4",
-  "commit": "e2c1e311bbb6c8f2eeda12960bc1ec789a707132"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-5",
+  "commit": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5"
  },
  "hardware_runs": [
   {
@@ -104,59 +104,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issue": null,
   "step": 1,
   "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-5",
-  "started_at": "2026-11-18T16:20:00Z"
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
+  "started_at": "2026-11-18T17:30:00Z"
  },
  "batch": {
-  "n": 5,
-  "branch": "autopilot-batch-5",
-  "base": "e2c1e311bbb6c8f2eeda12960bc1ec789a707132",
+  "n": 6,
+  "branch": "autopilot-batch-6",
+  "base": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5",
   "issues": [
-   179
+   171,
+   187
   ],
   "merges": [
-   "e44546cc"
+   "1039b308",
+   "698856af"
   ],
-  "step": "building (rebuild after submodule fix)"
+  "step": "building"
  },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 187,
-   "branch": "auto/187-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-187",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "host/vita/perfcount.c",
-    "host/port/",
-    "docs/perfcount.md",
-    "host/ovr/pppstep.c",
-    "host/ovr/overrides.tsv",
-    "tests/port_selftest.sh"
-   ],
-   "step": "passed (make test 0, runs/auto-187-1/gate-make-test.log)",
-   "note": "coordinator applied the out-of-scope patch (Files widened on the issue, as #173)",
-   "next": "batch 6"
-  },
-  {
-   "issue": 171,
-   "branch": "auto/171-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-171",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "tests/host/ps2mc_test.py",
-    "tests/host/"
-   ],
-   "step": "passed (worker make test macOS 0 after autopilot merge; container ps2mc 26 checks; runs/auto-171-1)",
-   "next": "batch 6"
-  }
- ]
+ "gating": []
 }
 ```
 
