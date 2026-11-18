@@ -35,6 +35,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/pads/"
       ],
       "agent": "ac4e2630ccc6450c4"
+    },
+    {
+      "issue": 173,
+      "branch": "auto/173-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-173",
+      "pids": [],
+      "started_at": "2026-11-18T15:30:00Z",
+      "files": [
+        "host/port/vu1.c",
+        "host/vita/perfcount.c",
+        "docs/perfcount.md",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "a2ef5260155fb3661"
     }
   ],
   "last_good": "266c42dbb4fc9617d41a9cd98dcab3f755a4c2e0",
@@ -163,3 +177,4 @@ continue.
 - 2026-11-18T14:45Z phase 8: batch 3 build running; workers on #179 #180.
 - 2026-11-18T15:20Z phase 8: batch 3 built (22b23d7f); routes + step 5 running (runtime/autopilot/batch-test.sh).
 - 2026-11-18T15:25Z phase 8: batch 3 passed (di/tt/tt2; step 5 all same except tex.kib +6% in the event scene: noise, no game code changed); merged 266c42db, pushed, closed #170 #178. Baseline = runs/batch-3. Vita3K: 0 failures.
+- 2026-11-18T15:30Z phase 8: #182 #183 given Files: blocks (no-Files p1 issues held the pool to drain); #173 restarted on auto/173-2 from attempt 1's commit + patch (no attempt counted).
