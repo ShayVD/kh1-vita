@@ -1,0 +1,335 @@
+# A native b3870: PPP's flag-4 models projected on the GPU (design, 2026-11-17)
+
+`func_001b3870` (vu0_render_2, "b3870") draws PPP's models with flag 4 straight to the GS. These are effect models:
+at Destiny Islands, the waterfall's water. The Vita runs it as C (`kh1_vu0rn_func_001b3870`, vu0r_native.c). Each
+call:
+
+1. projects every vertex of the model on the CPU;
+2. lights its normals;
+3. walks its command list, culling and guard-band testing each triangle or quad;
+4. writes the survivors eight at a time into the scratchpad, as screen-space GIF packets;
+5. sends each batch on DMA channel 2, so the walk, the GS worker and the GPU thread carry them as GS path primitives.
+
+This note designs the path that keeps each model's geometry on the GPU and projects it there. The measurements are
+in [waterfall-fill.md](waterfall-fill.md).
+
+## Why (what the Vita measured, 0.0.172-0.0.176)
+
+- Facing the waterfall from the horizon, the game thread pays ~19 ms a picture more than facing away (fnprof). The
+  largest single row is b3870: +2.8 ms (0.09 facing away). After it come the walk of what the builders send
+  (+2.9 ms) and more renderer B.
+- b3870 runs only with the waterfall in view: ~21-23 calls a picture, ~1 command a call, ~830 triangles a picture,
+  ~240 channel-2 sends a picture.
+- **Its input repeats.** Each call's model and vertices are the same as the picture before's (100%). What changes per
+  picture, with the camera still, is small:
+  - the matrix (+32 and +68 together, ~81%);
+  - the texture scroll (+16 / +20: `n3_texoff`'s ST offsets, ~83-90%);
+  - the colour scale (+24, ~69%);
+  - +48 (~81%; not used by the native code's paths read so far).
+
+  The output never repeats (it is screen space), so keeping the output is not enough. Keeping the geometry is.
+
+## What b3870 computes (vu0r_native.c, the parts a GPU path must reproduce)
+
+- **Positions:** each vertex (s16 triples, or floats with prm flag 0x400) by the matrix at prm +32 (`M24`), divided
+  by w. Z comes from a second matrix at prm +68 when given (`M20`), else the first. A vertex behind the eye (w bad)
+  is written as (0, 0, 0, 1).
+- **Normals (`LH(model +20)` of them, unless prm flag 0x20):** each by the light matrix `func_001b99b8(prm +40,
+  prm +44)`, clamped at 0, then by prm +36's matrix, clamped at 0. The result is a per-normal colour factor.
+- **Light vectors (prm flag 0x40):** a different projection with four point-light distances (`TOL`). It is rarer
+  and heavier. The first native version leaves it on the CPU path.
+- **Each command** (byte 1: 0-7 or 32) is a list of triangles (0-3, 32) or quads (4-7). The odd types are lit, types
+  2, 3, 6, 7 and 32 are textured, and each record has 3 or 4 vertex indices, normal indices, colour words and ST words:
+  - **cull** (prm flag 0x10): the screen-space cross product's sign; a back face is skipped;
+  - **guard band:** a primitive whose screen bounds leave the guard band (`n8_clip1`, D_003730A0's w terms) or
+    cross z (`n8_clip2`) is **skipped whole**, not clipped;
+  - **colour:** the record's bytes, times the lit normal for lit types, times the colour scale c848 (prm +24's bytes
+    / 128), plus the offset c880 (prm +28's bytes), clamped (v19 / v20), as RGBA bytes;
+  - **ST:** the record's 16-bit words plus the command's offsets (prm +16 / +20 through `n3_texoff`, by TEX0's
+    width), x 1/4096, times q = 1/w (STQ);
+  - **per command:** a GIF tag for its primitive (triangles, or a quad as a 4-vertex strip with the 4th's ADC
+    pattern) and TEX0 (the command's words plus prm +12 / +14), after the call's header (TEST, ALPHA from
+    D_0061E800 / D_0061E8B0, FBA).
+
+## The design
+
+Three things are reused from what is already in the port:
+
+- renderer B's native path (natobj, O4): meshes built once into natvb's reserve, a stub payload handed through
+  `nd_give`, the GS state left to the chain;
+- the map's native path: `KH1_NAT_MAP_PROG` already takes a per-draw scroll;
+- `kh1_nat_fold`'s uniform rows.
+
+### G1. Facts first (opt-in counters, no picture change)
+
+Per call: prm flags 0x400, 0x40, 0x20 and 0x10, lit and textured command types, quads against triangles, the share
+of primitives the guard band skips, and the share with a vertex behind the eye. These decide what the first native
+version covers. The `b3870rep` counters already give the repeat rates.
+
+### G2. The mesh (host first)
+
+A mesh is keyed by model address, vertex list, normal list and the command list's bytes (hashed). It is built once,
+when first seen or changed, into a reserve in natvb's arena (as O4's `no_res`):
+
+- the object-space positions as floats;
+- per primitive vertex, its position index, normal index, colour bytes and raw ST words;
+- per command, its triangle indices (a quad as two triangles in the GS's strip order), its type and its TEX0 words.
+
+`natobj_test`'s model: a host test projects the mesh with the CPU math above and compares it with b3870's own output
+for the DI models (`build/natobj-models`). Every triangle that b3870 writes must appear with the same vertices, colour
+and STQ to the bit. That proves the extraction before any shader exists.
+
+### G3. The draw
+
+Per call:
+
+- **On the CPU**, only what changes:
+  - the projection matrix and the z matrix;
+  - the colour scale and offset;
+  - the two ST offsets per textured command (`n3_texoff`, cheap);
+  - the normals' factors when the call lights, computed for that model's `LH(+20)` normals only (a few dozen; on
+    the CPU at first).
+- **The GS state:** the header and each command's GIF tag with TEX0 are still sent the GS way, so the worker's
+  texture, alpha and test state are the game's. Only the vertex batches are replaced: one native payload a command,
+  program `KH1_NAT_PPP_PROG`, its stub naming the mesh's command range and its uniform rows.
+- **The vertex shader:**
+  - position = `M24 x p`;
+  - z from `M20 x p`;
+  - the colour from the vertex's bytes, times the normal factor (lit), times the scale, plus the offset, clamped;
+  - ST = (raw + offset) / 4096, with the GPU's perspective (q = 1/w is the GS's STQ).
+
+  The fragment side is the GS path's shader for that state (the same `KH1ShaderKey`).
+- **Culling:** prm flag 0x10 maps to the GPU's face culling with the GS's winding (natdraw's cull rule).
+
+### What will differ, and the answer
+
+- **Guard-band and near skips:** b3870 drops a primitive whole when it leaves the guard band or crosses z, and the
+  GPU would clip and draw it. Option A: the vertex shader moves all three vertices of a failing primitive out of the
+  view (each vertex carries its primitive's other two positions, ~24 bytes more a vertex). Option B: accept it,
+  since such primitives are at the screen's far edges or behind the eye. G1's share decides. The default is A if the
+  share is not ~0.
+- **Rounding:** b3870 writes XYZ as 12.4 fixed point and colours through `ftoi`. The GPU is float. The host test
+  bounds the difference (a pixel's sixteenth, a colour step), as natdraw's tests do.
+
+### G4. The pair on the Vita
+
+`b3870gpu=1` (off by default until the pair) against 0, the four phases. Expected on the horizon facing it: game
+thread -2.8 ms (b3870) and most of the +2.9 ms walk of its sends, and the GPU thread's recording of ~240 GS path
+primitive ops a picture replaced by ~22 native draws. Then the default, per AGENTS.md: on, with `b3870gpu=0` as the
+off switch.
+
+## Scope
+
+b3870 is the builder of every PPP flag-4 model, not only the waterfall's. It ran 174 K calls in an early session, and
+measures 0.6-0.9 ms a picture in the First District. The same path serves them all. `func_001b8198` (sprites and
+trails, +0.8 ms at the waterfall, 933 K calls in that session) is a separate builder, a later candidate with the same
+method.
+
+## Order
+
+G1 (counters) → G2 (the mesh and its host test) → G3 (the draw, flag 0x40 left on the CPU) → G4 (the pair). Each
+step is measured before the next, as in the plan of [native-objects-renderer.md](native-objects-renderer.md).
+
+## G1 in (0.0.177)
+
+`kh1_vu0rn_g1` (vu0r_native.c) counts, and the vu0r line's `b3870 G1:` gives a window:
+
+- calls, by prm flag: float vertices 0x400, light vectors 0x40, no lit normals 0x20, culling 0x10, and calls with lit
+  normals;
+- primitives looked at, and of them culled, out of the guard band (`n8_clip1`), failing z (`n8_clip2`);
+- vertices projected, and behind the eye;
+- commands by type.
+
+It needs the native builder (`vu0rnat` with 0x10, the default) and no switch. One run on the horizon facing the
+waterfall decides G3's scope: light vectors on the CPU or not, and guard-band option A or B.
+
+### G1 on the Vita (0.0.177, phases 1 and 3)
+
+| per 2 s window | close, facing it (phase 1) | horizon, facing it (phase 3) |
+| --- | --- | --- |
+| calls | ~890 | ~830 |
+| float vertices / light vectors / lit normals | 0 / 0 / 0 | 0 / 0 / 0 |
+| calls with culling (prm 0x10) | ~150 (17%) | ~152 (18%) |
+| commands by type | **type 6 only** | **type 6 only** |
+| primitives | ~32,500 | ~32,400 |
+| culled | ~2,130 (6.5%) | ~230 (0.7%) |
+| **out of the guard band, dropped whole** | **~13,000 (40%)** | 0 |
+| failing z | 0 | 0 |
+| vertices behind the eye | ~1,550 of ~46,000 (3.4%) | 0 |
+
+**G3's scope is narrow.** Every call at the waterfall uses one form: s16 vertices, no lighting, and commands of
+type 6 only (textured quads, unlit: colour = the record's bytes x c848 + c880, ST through the scroll). The light
+vector, lit-normal and float paths stay on the CPU (a call with any of them falls back to b3870 as it is).
+
+**The guard band is not optional.** Close up, 40% of the quads leave it and b3870 drops them whole. They are the
+large sheets near the eye, invisible on the PS2. The GPU must not draw them: that would change the picture and add
+fill where the GPU is already full. So option A: each of a quad's four vertices carries the quad's four object-space
+positions (or the vertex shader reads them by index from a uniform-free attribute stream). The vertex shader projects
+all four, takes n8_clip1's test on their screen bounds against D_003730A0's w terms, and on failure moves the vertex
+outside the clip volume, so the whole quad is clipped away. A vertex behind the eye makes its quad fail, as b3870's
+(0, 0, 0, 1) does. The culling flag maps to the GPU's face culling on the projected winding.
+
+## G2 done on the host (2026-11-17)
+
+- **`host/port/b3870mesh.c` + `platform/b3870mesh.h`:** `kh1_b3870_mesh` takes a call's model and keeps what never
+  changes: the s16 positions, and each type-6 command's quads (four vertex indices, four colour words, four ST words)
+  with its TEX0 words. It refuses (`KH1_B3870_MESH_FORM`) any call that is not the waterfall's form: float vertices,
+  light vectors, lit normals, or another command type.
+- **`kh1_b3870_ref` draws the mesh with a call's prm and the globals.** It follows `kh1_vu0rn_func_001b3870` step by
+  step with the same `vu0r_v4.h` operations: the projection table, the cull, the guard band and z drops, the colour,
+  the scroll's ST x 1/w, the 12.4 XYZ with the strip's ADC, eight quads a batch behind the GIF tag, and each
+  command's TEX0.
+- **The test (`tests/host/vu0r_native_test.c`, in `port_selftest.sh`):** 4,000 random calls of the waterfall's form
+  (`gen_b3870` with `b38_only6`: s16 vertices, no light vectors or lit normals, type 6 only, any culling flag,
+  half of them with any floats). Each runs the native builder with its channel-2 chains kept, then the mesh and
+  the reference. Batches and TEX0s are compared qword for qword. Result: **0 of 4,000 differ** (18,229 quads drawn,
+  21,805 culled, 24,123 out of the guard band or z).
+
+The mesh holds everything the GPU needs and the reference is the exact math, so G3's vertex shader is that math in
+floats. Each vertex carries its quad's four positions for the guard band and cull tests. The host test then bounds
+the float shader against the reference, as natdraw's tests do. A capture of real waterfall calls on the Vita
+(their models and prm) would add the game's own inputs to the random ones: `b3870cap`, before G4.
+
+## G3a done on the host: the shader's math in floats (2026-11-17)
+
+`kh1_b3870_gpu_ref` (b3870mesh.c) is what the vertex shader will compute, written as plain float C. Each quad is
+worked from its own four corners, which every vertex will carry:
+
+- each corner is projected (M24 x (p, 1); w <= 0 gives the builder's (0, 0, 0, 1); z through M20 when given);
+- the quad's tests: the winding cross of corners 0-2 x 16 truncated >= 0, then the guard band and z against
+  D_003730A0's rows;
+- the colour: bytes x (+24 / 128) + (+28), clamped, truncated;
+- S, T: (ST word + scroll) / 4096. The GPU's perspective does the x 1/w.
+
+`vu0r_native_test` holds it against the exact reference on the game-shaped calls. Result: **the same quads drawn in
+every case**, 12.4 X / Y within 1, RGBA identical, S / T x 1/w within 1e-5 relative. That is 16,620 drawn quads on
+x86 and 17,544 on ARM (qemu, the Vita's FPU flags), 0 failures.
+
+## G3b: the wiring (next)
+
+1. **The vertex:** `KH1GpuVertPpp`. It carries the four corners' s16 positions (24 bytes), this vertex's corner
+   (0-3), its colour word and its ST word. It is a new vertex variant `KH1_VERT_PPP` (vertex.h, vitagl.c's
+   attributes). Each mesh is uploaded once into a reserve in natvb's arena, as O4's meshes are, with indices for
+   two triangles a quad in the strip's order.
+2. **The shader** (shadergen.c `kh1_shader_vert_cg`): G3a's math. Its uniform rows at `u_m` hold:
+   - M24 folded into clip space (`kh1_nat_fold`'s mapping: the pass's scale and offsets, Z x 2^-bits);
+   - M24 itself and M20 for the screen-space tests;
+   - D_003730A0's three rows;
+   - the colour scale and offset;
+   - the command's scroll;
+   - the culling flag.
+
+   A failing quad's vertices go outside the clip volume. The colour goes to the fragment as `lin` (the GS
+   interpolates it in screen space), as natdraw's textured variants do.
+3. **The payload:** program `KH1_NAT_PPP_PROG`. Its header is followed by one stub per command (the mesh's index
+   range, PRE / PRIM from the command's GIF tag: O4's lesson) and the uniform rows. The GS worker (pipes.c) passes it
+   like natdraw's direct payloads. The GPU thread (cmdbuf.c `kh1_cmd_native`) folds the first matrix with the pass
+   (`kh1_nat_fold_ppp`) and draws the range with the variant.
+4. **The hook** (vu0r_native.c): when `b3870gpu=1` and the call's mesh is the waterfall's form, the builder still
+   sends the call's header and each command's header the GS way (the GS state is the game's), and hands over the
+   payload instead of the batches. A call of another form takes the path it takes today.
+5. **Tests:** a host test draws one payload through the recorder (gxm_mock) and checks its uniforms against G3a.
+   Then the Vita pair (G4).
+
+### G3b, part 1 (2026-11-17): the vertex, the shader, the GPU mesh
+
+- **vertex.h:** `KH1GpuVertPpp`, 64 bytes: the quad's four corners as floats, S and T before the scroll, the
+  colour bytes, the corner number. It is variant `KH1_VERT_PPP` (49; `KH1_VERT_VARIANTS` 50). vertex.c gives its
+  name, stride and attributes. The five-bone ranges in vertex.c, shadergen.c, vitagl.c, gxm.c and shadergen_test now
+  stop at `KH1_VERT_PPP`.
+- **shadergen.c:** the variant's Cg, written whole. It is G3a's math (`kh1_b3870_gpu_ref` is its C), with `u_m` rows
+  0-13:
+  - 0-3, the projection rows;
+  - 4-7, z's;
+  - 8, the guard centre and a27;
+  - 9, a28, a29, the cull flag and the depth factor;
+  - 10-11, the colour scale and offset;
+  - 12, the scroll;
+  - 13, the pass's ax, ay, bx, by.
+
+  A dropped quad's vertices all go to (4, 4, 4, 1). The colour is x w (lin), and the texcoord is (S, T, 1, w), so
+  the GPU's perspective gives the GS's STQ. vitagl.c compiles it at start (`kh1_vita_gxm_ppp_ok`; without it
+  `b3870gpu` stays off). The variant is checked by shadergen_test's layout test with `KH1GpuVertPpp`'s offsets; it is
+  left out of the line-form parser, being written whole.
+- **b3870mesh.c `kh1_b3870_gpu_verts`:** the mesh's vertices and indices for the GPU (0 1 2, 1 2 3 a quad).
+
+Left for part 2: the payload `KH1_NAT_PPP_PROG` and its rows filled on the GPU thread (pipes.c / cmdbuf.c), each
+mesh uploaded once into natvb's reserve, the hook in b3870 (`b3870gpu=1`), and the recorder test.
+
+### G3b, part 2 (2026-11-17): the payload, the GPU thread, the hook (`b3870gpu=1`, off by default)
+
+- **The program:** `KH1_NAT_PPP_PROG` (101, natdraw.h). A payload has one natvb stub, form 6 (`KH1_NAT_VB_SKW(6)`:
+  `KH1GpuVertPpp`), and 4 "matrices" that are the shader's rows 0-15. Its stub's first qword is the batches' GIF tag
+  (PRE, PRIM 0x5C), O4's lesson.
+- **The GPU thread** (pipes.c, the cached-stub branch of `r_native_op_in`): `kh1_nat_fold_ppp` (natdraw.c) copies the
+  rows and writes the pass's part: row 9's w = 16 x Z x 2^-bits (b3870's Z is 12.4), and row 13 = (ax, ay, bx, by),
+  `kh1_nat_fold`'s mapping. The draw is lin with no GPU culling (the shader culls).
+- **The recorder:** form 6 is accepted in cmdbuf.c (`sk_stride` 64, `kh1_cmd_native_vbs` up to 6) and never joined
+  (`vb_join` would shift the rows). gxmrec.c maps it to `KH1_VERT_PPP`.
+- **The meshes** (b3870mesh.c `kh1_b3870_gpu_begin`): kept in natobj's reserve, which now also exists with `b3870gpu`
+  on (`kh1_natobj_res_alloc`). The reserve's reset is factored out (`no_res_reset`) and counted (`kh1_natobj_res_gen`),
+  so either user can lay it out again once the GPU is past its draws (`kh1_natobj_res_seq`). A mesh is keyed by
+  model and vertex list and checked by a hash of its words each call, so a changed model is built again.
+- **The hook** (vu0r_native.c): with a mesh, the native builder skips its projection. It sends each command's header
+  as before (TEX0, the GS state), then `kh1_b3870_gpu_cmd`'s payload through `kh1_vu1_draw` instead of the
+  command's batches. Any other call runs as before.
+- **The log:** the vu0r line's `b3870gpu=1: N calls on the GPU (M meshes made), P payloads; as before: ... another
+  form, ... no room, ... no path`.
+
+Not checked yet: the picture on the Vita (the shader compiles at start: `the PPP vertex shader unavailable` in the
+log if not), the depth (row 9's w), and the pair against `b3870gpu=0`. That is G4.
+
+### 0.0.178 on the Vita: two bugs, and the fixes (0.0.179)
+
+The run with `b3870gpu=1`: ~900 calls a window drawn on the GPU, the shader compiled, no draw skipped, the waterfall
+right. But two other flag-4 effects went wrong:
+
+- **The save point in the treehouse** drew as a dark square. Its glyph texture should be added (an additive effect);
+  it drew opaque.
+- **A large black plane at the pool** drew in front of Sora.
+
+**Cause: order.** During a PPP draw, the channel-2 sends are batched (ppp.c `kh1_ppp_capture`) and handed over later,
+so each command's header (TEX0, ALPHA, TEST) sat in PPP's batch while the payload, handed to `kh1_vu1_draw` at once,
+reached the GS worker first. The payload then drew in the state of the effect before. The waterfall happened to share
+its state. **Fix:** `kh1_b3870_gpu_cmd` hands PPP's batch over first (`kh1_ppp_barrier`) and lets the walker publish
+its earlier jobs (`kh1_walk_sync`, as ppp.c's emit), then the payload.
+
+**Also:** some windows read "1102 no room". A full reserve is laid out again only once the GPU is past every draw from
+it, and its meshes kept being drawn, so it never was. Now (`kh1_natobj_res_full`) both users (O4's parts and b3870's
+meshes) draw the old way while it is full, the GPU catches up within a picture or two, and it is laid out again. The
+shader's colour input is rounded to its byte (`floor(col x 255 + 0.5)`) before the scale.
+
+The frame rate in that run (0.0.178, `b3870gpu=1`, `b3870rep=1` still on), horizon facing the waterfall: 41 pictures a
+window (20.5/s) against 37-39 (19) in 0.0.175-0.0.177. The game thread is ~43 ms a picture against ~47, and both
+threads stay near the limit (game ~1,760, GPU thread ~1,600-1,700 ms). In the pool: 40-43 against 36-40. A modest
+gain: b3870's projection is gone, but the walk of the other models in view and the island's game code still fill
+the game thread.
+
+### 0.0.179-0.0.180: the effects drawn over the scene, and the depth runs
+
+0.0.179 fixed the save point. But the waterfall's effects drew over nearer scenery: a walkway, a door, leaves, Sora.
+0.0.180 added a log of the commands' TEST and their Z, and `b3870gpuz=` (a diagnostic of `kh1_nat_fold_ppp`'s depth:
+0 the 12.4 Z, 1 without the x 16, 2 always the farthest).
+
+- Run 1 (`b3870gpuz=0`): the logged "TEST" (D_0061E800 / 8B0 + 48's low word) read ZTE off in every call, and the
+  first quad's Z was always within 0 .. 2^24.
+- Run 2 (`b3870gpuz=2`): the save point's effect and the small waterfall behind the walkway **vanished**. So these
+  draws do test depth: the logged word is not TEST (that guess was wrong). And at `b3870gpuz=0` their depth was too
+  near: drawn over what is in front of them.
+
+Next: run 3 with `b3870gpuz=1` (Z x 2^-bits without the x 16). If the effects then sit behind the scenery as on the
+PS2 path, the fold's 16 goes and the diagnostic switch can be removed.
+
+**Run 3 (`b3870gpuz=1`): the picture is right.** The effects sit behind the scenery as on the PS2 path, and the save
+point is right. The owner measured ~1.5 pictures/s more with the waterfall in view. So `kh1_nat_fold_ppp` now writes
+Z x 2^-bits (kh1_nat_fold's scale for the other native draws), and the diagnostic (`b3870gpuz`, the TEST and Z
+counts) is gone (0.0.181).
+
+Left open:
+- the log's "120 meshes made, 28 no room" in some windows: O4 and b3870 share natobj's 2 MiB reserve, and each
+  reset makes them build again, so the reserve's size or a reserve of its own for b3870 is worth a look;
+- `b3870gpu` stays off by default until a 0.0.181 pair confirms the picture and the ~1.5 pictures/s.
+
+**Default (0.0.181):** `b3870gpu=1` is the Vita's default (host/vita/main.c `config`; `b3870gpu=0` turns it off; the
+host stays at 0), per AGENTS.md: the owner's run 3 showed the picture right and ~1.5 pictures/s more with the
+waterfall in view.

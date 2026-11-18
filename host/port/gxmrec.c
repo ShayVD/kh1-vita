@@ -217,7 +217,7 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
         u32 pi = pipe_index(g, ps[i]), vi;
         KH1VertKey vk;
         kh1_vertkey_of(ps[i], &vk);
-        vi = kh1_vertkey_index(&vk) + (k->nmat ? k->skin == 5 ? KH1_VERT_SKIN5 : k->skin == 4 ? KH1_VERT_MAP : k->skin == 3 ? KH1_VERT_LIT : k->skin == 2 ? KH1_VERT_SKIN4
+        vi = k->nmat && k->skin == 6 ? KH1_VERT_PPP : kh1_vertkey_index(&vk) + (k->nmat ? k->skin == 5 ? KH1_VERT_SKIN5 : k->skin == 4 ? KH1_VERT_MAP : k->skin == 3 ? KH1_VERT_LIT : k->skin == 2 ? KH1_VERT_SKIN4
                                               : k->skin ? KH1_VERT_SKIN : KH1_VERT_NAT : 0);
         /* (2026-11-01: skin; 2026-11-07: skin 2, natvb13's four-bone entries; 0.0.42: 3, natvb12's lit entries;
          * 2026-11-12: 5, natvb13's five-bone ones) */

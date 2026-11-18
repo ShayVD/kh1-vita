@@ -63,6 +63,7 @@ static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
+int kh1_vita_gxm_ppp_ok; /* 2026-11-17: the PPP flag-4 variant (vertex.h KH1_VERT_PPP): b3870gpu is off without it */
 int kh1_vita_gxm_sk5_ok; /* 2026-11-12: the five-bone variants (vertex.h KH1_VERT_SKIN5): natvb13b5 is off without them */
 /* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
  * vitaGL ignores them */
@@ -2250,6 +2251,12 @@ static void pa_free_bin(void *bin) {
  * interpolated coordinate where the draw's texture is at its own size (a target sampled at another scale keeps form 1) */
 int kh1_vita_fastfs = 2;
 u32 kh1_vita_fastfs_draws[3], kh1_vita_fastfs_scaled;
+/* 2026-11-17 (diagnostic, config fxcheap=N, off by default; docs/waterfall-fill.md): the GS path's blended draws (the
+ * effects: PPP particles, mist, the water's shine) get a cheaper fragment shader, the cuts a bit each: 1 no alpha test
+ * (discard), 2 no fog, 4 no TEXA, 8 no region clamp / taps (the texel read straight); 15 all of them (0.0.169's
+ * fxcheap=1).  The picture may be wrong; the frame rate against fxcheap=0 at the same place is what each cut saves */
+int kh1_vita_fxcheap;
+u32 kh1_vita_fxcheap_progs;
 /* #152 (config progwarm=, docs/shader-prewarm.md): 1, the default, the programs built are kept in
  * ux0:data/kh1/progkeys.bin (host/vita/progkeys.h) and the next start builds them all in kh1_vita_gxm_init, before the
  * game's first frame, instead of on their first draw (a fragment shader's compile and the link cost ~150-200 ms each
@@ -2447,6 +2454,13 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi);
 static Program *program_of(const KH1PipeKey *key, u32 vi, u32 fast) {
     KH1ShaderKey sk = key->shader;
     sk.fast = (u8)fast;
+    if (kh1_vita_fxcheap && vi < KH1_VERT_NAT && key->blend && !sk.fetch && !sk.setup) { /* (fxcheap, above) */
+        if (kh1_vita_fxcheap & 1) sk.discard = sk.atst = 0;
+        if (kh1_vita_fxcheap & 2) sk.fog = 0;
+        if (kh1_vita_fxcheap & 4) sk.texa = 0;
+        if (kh1_vita_fxcheap & 8) sk.su = sk.sv = KH1_SHADER_NONE;
+        sk.fast = 2;
+    }
     sk.fast = (u8)kh1_shader_fast(&sk); /* the keys the fast form does not take: the exact program, once */
     return program_key(&sk, vi);
 }
@@ -2478,6 +2492,7 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
     p->key = sk;
     p->variant = vi;
     p->fast = sk.fast;
+    if (kh1_vita_fxcheap && vi < KH1_VERT_NAT) kh1_vita_fxcheap_progs++;
     for (i = frag_floor; i < fragment_count; i++)
         if (!memcmp(&fragment_shader[i].key, &sk,
                     sizeof sk)) {
@@ -2852,7 +2867,7 @@ static void vgl_natvbcheck(const KH1Cmd *k, const KH1GxmCall *c, u32 offset, u32
     static u32 said;
     static const u8 off_nat[1] = { 29 }, off_sk[2] = { 33, 34 }, off_sk4[4] = { 33, 34, 35, 84 }, off_lit[2] = { 29, 30 },
                     off_sk5[5] = { 33, 34, 35, 84, 85 };
-    u32 vs = kh1_vertex_stride(vi), sk5 = vi >= KH1_VERT_SKIN5, map = vi >= KH1_VERT_MAP && !sk5,
+    u32 vs = kh1_vertex_stride(vi), sk5 = vi >= KH1_VERT_SKIN5 && vi < KH1_VERT_PPP, map = vi >= KH1_VERT_MAP && !sk5,
         lit = vi >= KH1_VERT_LIT && vi < KH1_VERT_MAP,
         nb = sk5 ? 5 : map ? 1 : lit ? 2 : vi >= KH1_VERT_SKIN4 ? 4 : vi >= KH1_VERT_SKIN ? 2 : 1; /* (0.0.45: a map vertex is KH1GpuVert) */
     /* (0.0.43: a lit vertex's matrix index and its colour block's, vertex.h KH1GpuVertLit) */
@@ -4186,12 +4201,16 @@ int kh1_vita_gxm_init(void) {
         }
     /* 2026-11-12: the five-bone skinned variants (natvb13b5) the same way */
     kh1_vita_gxm_sk5_ok = 1;
-    for (i = KH1_VERT_SKIN5; i < KH1_VERT_VARIANTS && kh1_vita_gxm_sk5_ok; i++)
+    for (i = KH1_VERT_SKIN5; i < KH1_VERT_PPP && kh1_vita_gxm_sk5_ok; i++)
         if (!kh1_shader_vert_cg(i, shader_text, sizeof shader_text) ||
             !(vertex_shader[i] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text))) {
             kh1_vita_log("kh1-vgl: five-bone vertex shader %u (%s) unavailable: natvb13b5 is off\n", i, kh1_vertkey_str(i));
             kh1_vita_gxm_sk5_ok = 0;
         }
+    /* 2026-11-17 (docs/native-b3870.md G3b): the PPP flag-4 variant (b3870gpu) the same way */
+    kh1_vita_gxm_ppp_ok = kh1_shader_vert_cg(KH1_VERT_PPP, shader_text, sizeof shader_text) &&
+                          (vertex_shader[KH1_VERT_PPP] = compile_shader(GL_CG_VERTEX_SHADER_EXT, shader_text)) != 0;
+    if (!kh1_vita_gxm_ppp_ok) kh1_vita_log("kh1-vgl: the PPP vertex shader unavailable: b3870gpu is off\n");
     glGenBuffers(1, &ring_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, ring_vbo);
     glBufferData(GL_ARRAY_BUFFER, KH1_RING_VERTEX_BYTES, 0, GL_DYNAMIC_DRAW);

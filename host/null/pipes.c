@@ -1461,7 +1461,10 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
         u32 ni = 0, seq = 0, home = 0, sk = 0; /* sk: 2026-11-07, the entry's vertex form (natdraw.h KH1_NAT_VB_SK) */
         if ((h[0] & 0xFF) == 11 || (h[0] & 0xFF) == 13 || (h[0] & 0xFF) == KH1_NAT_LIT_PROG)
             cull |= KH1_NAT_LIN; /* (2026-11-06: P13's cached runs too; 0.0.42: P12's lit ones) */
-        if ((h[0] & 0xFF) == KH1_NAT_LIT_PROG) /* 0.0.42 (natdraw.h "P12's lit entries"): lights and colours as they are */
+        if ((h[0] & 0xFF) == KH1_NAT_PPP_PROG) { /* 2026-11-17 (docs/native-b3870.md G3b): the shader's rows, lin */
+            kh1_nat_fold_ppp(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
+            cull = KH1_NAT_CULL_NONE | KH1_NAT_LIN;
+        } else if ((h[0] & 0xFF) == KH1_NAT_LIT_PROG) /* 0.0.42 (natdraw.h "P12's lit entries"): lights and colours as they are */
             kh1_nat_fold_lit(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);
         else
             kh1_nat_fold(&last_p, rec_r.zbuf_lo, (s32)a[0], mats, nmat, nat_m);

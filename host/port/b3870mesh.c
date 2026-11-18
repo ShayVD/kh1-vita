@@ -1,0 +1,417 @@
+/* docs/native-b3870.md G2 (2026-11-17): a PPP flag-4 model's mesh and the CPU reference of func_001b3870's form the
+ * waterfall uses (platform/b3870mesh.h).  The reference follows kh1_vu0rn_func_001b3870 (vu0r_native.c) step by step
+ * with the same vu0r_v4.h operations, so its output is the builder's to the bit: the projection into a table (the
+ * matrix at prm +32, z through prm +68's), then each type-6 command's quads: culled by the screen winding (prm flag
+ * 0x10), dropped whole out of the guard band (n8_clip1) or z (n8_clip2), coloured (the record's bytes x the colour
+ * scale + the offset, clamped), their ST plus the command's scroll over the texture's size, x 1 / w, and their XYZ
+ * as 12.4, written eight quads a batch behind the command's GIF tag.  Port code. */
+#include "common.h"
+#include "platform/vu.h"
+#include "vu0r_ops.h"
+#include "vu0r_v4.h"
+#include "platform/b3870mesh.h"
+
+extern u8 D_003728C0[];
+extern u8 D_003730A0[];
+
+#define LW(a) vr_lw((u32)(a))
+#define LH(a) (*(s16 *)VR_P(a))
+#define LHU(a) (*(u16 *)VR_P(a))
+#define LQ(a) v4_ld(VR_P((u32)(a) & ~15u))
+#define ADR(sym) ((u32)(kh1_uptr)(sym))
+#define P8(a) ((u8 *)VR_P(a))
+
+int kh1_b3870_mesh(u32 s2, u32 prm, KH1B3870Mesh *m) {
+    u32 flags = LW(prm), vl = LW(prm + 56), t8, i, k;
+    s32 nv = (s32)LHU(s2 + 18);
+    m->nv = m->ncmd = m->nq = 0;
+    if (flags & 0x440) return KH1_B3870_MESH_FORM; /* (float vertices, light vectors) */
+    if (LH(s2 + 20) != 0 && !(flags & 0x20)) return KH1_B3870_MESH_FORM; /* (lit normals) */
+    if (!vl) vl = s2 + LW(s2 + 8);
+    m->model = s2;
+    m->verts = vl;
+    if ((u32)nv > m->vcap) return KH1_B3870_MESH_ROOM;
+    for (i = 0; i < (u32)nv; i++)
+        for (k = 0; k < 3; k++) m->pos[i * 3 + k] = LH(vl + i * 6 + k * 2);
+    m->nv = (u32)nv;
+    for (t8 = s2 + LW(s2 + 4);;) {
+        s32 cmd = (s8)P8(t8)[1], n;
+        KH1B3870Cmd *c;
+        if ((u64)(s64)cmd >= 33 || (cmd >= 8 && cmd != 32)) break; /* (the end, as the builder's table) */
+        if (cmd != 6) return KH1_B3870_MESH_FORM;
+        n = LH(t8 + 2);
+        if (n < 0) return KH1_B3870_MESH_FORM;
+        if (m->ncmd == m->ccap || m->nq + (u32)n > m->qcap) return KH1_B3870_MESH_ROOM;
+        c = &m->cmd[m->ncmd++];
+        c->nq = (u16)n;
+        c->q0 = m->nq;
+        c->tex_lo = LW(t8 + 8);
+        c->tex_hi = LW(t8 + 12);
+        t8 += 16;
+        for (i = 0; i < (u32)n; i++, t8 += 40) {
+            KH1B3870Quad *q = &m->quad[m->nq++];
+            for (k = 0; k < 4; k++) {
+                q->col[k] = LW(t8 + 4 * k);
+                q->idx[k] = LHU(t8 + 16 + 2 * k);
+                q->st[k] = LW(t8 + 24 + 4 * k);
+            }
+        }
+    }
+    return KH1_B3870_MESH_OK;
+}
+
+/* n3_texoff's (vu0r_native.c): the scroll's remainder by the width << 16, / 16, by the width */
+static u32 r_texoff(s32 size, u32 tbl) {
+    u64 lo, hi;
+    s32 w = (s32)LW(tbl);
+    vr_div(&lo, &hi, (u32)size, (u32)w << 16);
+    vr_div(&lo, &hi, (u32)((s32)(u32)hi >> 4), (u32)w);
+    return (u32)lo;
+}
+static V4 r_bytes(u32 c) { return v4_words(c & 0xff, c >> 8 & 0xff, c >> 16 & 0xff, c >> 24); }
+static void r_put(KH1B3870Out *o, V4 v) {
+    if (o->nqw < o->qwcap) v4_st(o->qw[o->nqw], v);
+    o->nqw++;
+}
+
+void kh1_b3870_ref(const KH1B3870Mesh *m, u32 prm, KH1B3870Out *o) {
+    static V4 tab[4096];
+    V4 v0 = v4_ld(PlatVu0.vf[0]), M24[4], M20[4], v27, c848, c880, v19, v20, v28;
+    u32 mx = LW(prm + 32), m2 = LW(prm + 68), pf = LW(prm), i, k, c;
+    f32 a27, a28, a29, q;
+    o->nqw = o->ntex0 = 0;
+    o->drawn = o->culled = o->guard = o->z = 0;
+    for (k = 0; k < 4; k++) M24[k] = LQ(mx + 16 * k);
+    if (m2)
+        for (k = 0; k < 4; k++) M20[k] = LQ(m2 + 16 * k);
+    /* the projection (the builder's s16 path) */
+    v28 = v0;
+    for (i = 0; i < m->nv && i < 4096; i++) {
+        V4 v29 = v4_words((u32)(s32)m->pos[i * 3], (u32)(s32)m->pos[i * 3 + 1], (u32)(s32)m->pos[i * 3 + 2], 0), v31, v30, acc,
+           e;
+        int bad;
+        v28 = v4_mrg(14, v4_itof(v29, 0), v28);
+        acc = v4_mul(M24[0], v4_bc(v28, 0));
+        acc = v4_madd(acc, M24[1], v4_bc(v28, 1));
+        acc = v4_madd(acc, M24[2], v4_bc(v28, 2));
+        v31 = v4_madd(acc, M24[3], v4_bc(v28, 3));
+        q = v4_div(v4_w(v0), v4_w(v31));
+        bad = v4_wbad(v31);
+        e = v0;
+        if (!bad) {
+            e = v4_mrg(14, v4_mul(v31, v4_dup(q)), v29);
+            e = v4_mrg(1, v4_mul(v0, v4_dup(q)), e);
+            if (m2) {
+                acc = v4_mul(M20[0], v4_bc(v28, 0));
+                acc = v4_madd(acc, M20[1], v4_bc(v28, 1));
+                acc = v4_madd(acc, M20[2], v4_bc(v28, 2));
+                v30 = v4_madd(acc, M20[3], v4_bc(v28, 3));
+                q = v4_div(v4_w(v0), v4_w(v30));
+                e = v4_mrg(2, v4_mul(v30, v4_dup(q)), e);
+            }
+        }
+        tab[i] = e;
+    }
+    /* the call's constants */
+    c848 = v4_mul(v4_itof(r_bytes(LW(prm + 24)), 0), v4_words(0x3C000000u, 0x3C000000u, 0x3C000000u, 0x3C000000u));
+    c880 = v4_itof(r_bytes(LW(prm + 28)), 0);
+    v19 = v4_itof(r_bytes(0x01000000u), 0);
+    v20 = v4_itof(r_bytes(0xFFFFFFFFu), 0);
+    v27 = LQ(ADR(D_003730A0) + 48);
+    a27 = v4_w(v27) < 0.0f ? -v4_w(v27) : v4_w(v27);
+    a28 = v4_w(LQ(ADR(D_003730A0) + 64)), a28 = a28 < 0.0f ? -a28 : a28;
+    a29 = v4_w(LQ(ADR(D_003730A0) + 80)), a29 = a29 < 0.0f ? -a29 : a29;
+    for (c = 0; c < m->ncmd; c++) {
+        const KH1B3870Cmd *cm = &m->cmd[c];
+        u32 lo = cm->tex_lo + LHU(prm + 12), hi = cm->tex_hi + ((u32)LHU(prm + 14) << 5), o0, o1, n = cm->nq, j = 0;
+        u64 t = (u64)lo | (u64)hi << 32;
+        if (o->ntex0 < 64) o->tex0[o->ntex0][0] = lo, o->tex0[o->ntex0][1] = hi;
+        o->ntex0++;
+        o0 = r_texoff((s32)LW(prm + 16), ADR(D_003728C0) + (u32)((s64)t >> 24 & 0x3c));
+        o1 = r_texoff((s32)LW(prm + 20), ADR(D_003728C0) + (u32)((s64)t >> 28 & 0x3c));
+        while (j < n) {
+            u32 tag = o->nqw, t6 = 0;
+            r_put(o, v4_words(0x00008001u, 0xC02E4000u, 0x12412412u, 0x00004124u)); /* (the template; NLOOP below) */
+            for (; t6 < 8 && j < n; j++) {
+                const KH1B3870Quad *qd = &m->quad[cm->q0 + j];
+                V4 p[4], d[4], mx5, mn6, col[4], stq[4];
+                u32 xyz[4][4];
+                for (k = 0; k < 4; k++) p[k] = tab[qd->idx[k] < 4096 ? qd->idx[k] : 0];
+                if (pf & 0x10) { /* (CROSS's z, as 12.4) */
+                    V4 v7 = v4_sub(p[0], p[1]), v8 = v4_sub(p[2], p[1]);
+                    f32 a0 = v4_x(v7), a1 = v4_y(v7), b0 = v4_x(v8), b1 = v4_y(v8), c2 = a0 * b1;
+                    V4 z = v4_ftoi(v4_set(0.0f, 0.0f, c2 - b0 * a1, 0.0f), 4);
+                    if ((s32)PlatVu0Bits(v4_z(z)) >= 0) { o->culled++; continue; }
+                }
+                for (k = 0; k < 4; k++) d[k] = v4_sub(p[k], v27);
+                mx5 = v4_max(v4_max(v4_max(d[0], d[1]), d[2]), d[3]);
+                mn6 = v4_min(v4_min(v4_min(d[0], d[1]), d[2]), d[3]);
+                {
+                    f32 x5 = v4_x(mx5), y5 = v4_y(mx5), x6 = v4_x(mn6), y6 = v4_y(mn6);
+                    if (x5 < -a28 || y5 < -a28 || x6 > a28 || y6 > a28 || x5 > a29 || y5 > a29 || x6 < -a29 || y6 < -a29) {
+                        o->guard++;
+                        continue;
+                    }
+                    if (v4_z(mx5) < -a27 || v4_z(mn6) > a27) { o->z++; continue; }
+                }
+                for (k = 0; k < 4; k++) {
+                    V4 ci = v4_itof(r_bytes(qd->col[k]), 0), s;
+                    u32 w = qd->st[k];
+                    col[k] = v4_ftoi(v4_max(v4_min(v4_add(v4_mul(ci, c848), c880), v20), v19), 0);
+                    s = v4_itof(v4_words((w & 0xffff) + o0, (w >> 16) + o1, 4096, 0), 12);
+                    stq[k] = v4_mrg(14, v4_mul(s, v4_bc(p[k], 3)), ci); /* (w: the colour's alpha, as the builder) */
+                    v4_st(xyz[k], v4_mrg(1, v4_words(0, 0, 0, 0), v4_mrg(14, v4_ftoi(p[k], 4), p[k])));
+                }
+                xyz[0][3] = 0x8000, xyz[1][3] = 0x8000; /* (ADC: the strip's first two draw nothing) */
+                for (k = 0; k < 4; k++) {
+                    r_put(o, stq[k]);
+                    r_put(o, col[k]);
+                    r_put(o, v4_ld(xyz[k]));
+                }
+                t6++;
+                o->drawn++;
+            }
+            if (!t6) { o->nqw = tag; continue; } /* (the builder sends no empty batch) */
+            if (tag < o->qwcap) o->qw[tag][0] = (o->qw[tag][0] & ~0xffu) | t6;
+        }
+    }
+}
+
+/* G3a: the vertex shader's float form (b3870mesh.h).  Each corner: P = M24 (columns at prm +32) x (p, 1); w <= 0 (or
+ * -0) the builder's (0, 0, 0, 1); else x / w, y / w, and z through prm +68's matrix (z / w there) or the first.  Then
+ * the quad's tests on its four corners as the builder's: the screen winding of corners 0-2 (cross x 16 truncated >= 0
+ * drops it), the guard band and z against D_003730A0's rows.  A drawn quad's vertices: the colour bytes x the scale
+ * (+24's bytes / 128) + the offset (+28's), clamped to 0 .. 255 (alpha 1 .. 255) and truncated; S, T the ST words
+ * plus the scroll, / 4096 */
+static f32 gf(u32 a) { f32 f; __builtin_memcpy(&f, VR_P(a), 4); return f; }
+void kh1_b3870_gpu_ref(const KH1B3870Mesh *m, u32 prm, KH1B3870GpuQuad *out) {
+    u32 mx = LW(prm + 32), m2 = LW(prm + 68), pf = LW(prm), sc = LW(prm + 24), of = LW(prm + 28), c, j, k, n = 0;
+    f32 M[16], Z[16], g[12], a27, a28, a29;
+    for (k = 0; k < 16; k++) M[k] = gf(mx + 4 * k), Z[k] = m2 ? gf(m2 + 4 * k) : 0.0f;
+    for (k = 0; k < 12; k++) g[k] = gf(ADR(D_003730A0) + 48 + 4 * k);
+    a27 = g[3] < 0.0f ? -g[3] : g[3];
+    a28 = g[7] < 0.0f ? -g[7] : g[7];
+    a29 = g[11] < 0.0f ? -g[11] : g[11];
+    for (c = 0; c < m->ncmd; c++) {
+        const KH1B3870Cmd *cm = &m->cmd[c];
+        u32 lo = cm->tex_lo + LHU(prm + 12), hi = cm->tex_hi + ((u32)LHU(prm + 14) << 5);
+        u64 t = (u64)lo | (u64)hi << 32;
+        s32 o0 = (s32)r_texoff((s32)LW(prm + 16), ADR(D_003728C0) + (u32)((s64)t >> 24 & 0x3c));
+        s32 o1 = (s32)r_texoff((s32)LW(prm + 20), ADR(D_003728C0) + (u32)((s64)t >> 28 & 0x3c));
+        for (j = 0; j < cm->nq; j++, n++) {
+            const KH1B3870Quad *qd = &m->quad[cm->q0 + j];
+            KH1B3870GpuQuad *o = &out[n];
+            f32 sx[4], sy[4], sz[4], iw[4], mxx = 0, mxy = 0, mxz = 0, mnx = 0, mny = 0, mnz = 0;
+            for (k = 0; k < 4; k++) {
+                const s16 *p = &m->pos[3 * (qd->idx[k] < m->nv ? qd->idx[k] : 0)];
+                f32 x = p[0], y = p[1], z = p[2];
+                f32 P0 = M[0] * x + M[4] * y + M[8] * z + M[12], P1 = M[1] * x + M[5] * y + M[9] * z + M[13];
+                f32 P2 = M[2] * x + M[6] * y + M[10] * z + M[14], P3 = M[3] * x + M[7] * y + M[11] * z + M[15];
+                u32 wb;
+                __builtin_memcpy(&wb, &P3, 4);
+                if (P3 == 0.0f || (wb & 0x80000000u)) sx[k] = sy[k] = sz[k] = 0.0f, iw[k] = 1.0f;
+                else {
+                    iw[k] = 1.0f / P3;
+                    sx[k] = P0 * iw[k], sy[k] = P1 * iw[k], sz[k] = P2 * iw[k];
+                    if (m2) {
+                        f32 Q2 = Z[2] * x + Z[6] * y + Z[10] * z + Z[14], Q3 = Z[3] * x + Z[7] * y + Z[11] * z + Z[15];
+                        sz[k] = Q2 * (1.0f / Q3);
+                    }
+                }
+                o->x[k] = sx[k], o->y[k] = sy[k], o->z[k] = sz[k] * 16.0f, o->w[k] = iw[k];
+            }
+            o->drawn = 0;
+            if (pf & 0x10) {
+                f32 cr = (sx[0] - sx[1]) * (sy[2] - sy[1]) - (sx[2] - sx[1]) * (sy[0] - sy[1]);
+                if ((s32)(cr * 16.0f) >= 0) { o->why = 1; continue; }
+            }
+            for (k = 0; k < 4; k++) {
+                f32 dx = sx[k] - g[0], dy = sy[k] - g[1], dz = sz[k] - g[2];
+                if (!k || dx > mxx) mxx = dx;
+                if (!k || dy > mxy) mxy = dy;
+                if (!k || dz > mxz) mxz = dz;
+                if (!k || dx < mnx) mnx = dx;
+                if (!k || dy < mny) mny = dy;
+                if (!k || dz < mnz) mnz = dz;
+            }
+            if (mxx < -a28 || mxy < -a28 || mnx > a28 || mny > a28 || mxx > a29 || mxy > a29 || mnx < -a29 || mny < -a29) {
+                o->why = 2;
+                continue;
+            }
+            if (mxz < -a27 || mnz > a27) { o->why = 3; continue; }
+            o->drawn = 1, o->why = 0;
+            for (k = 0; k < 4; k++) {
+                u32 w = qd->st[k], ch;
+                for (ch = 0; ch < 4; ch++) {
+                    f32 v = (f32)(qd->col[k] >> (8 * ch) & 0xff) * ((f32)(sc >> (8 * ch) & 0xff) * (1.0f / 128.0f)) +
+                            (f32)(of >> (8 * ch) & 0xff);
+                    f32 lo2 = ch == 3 ? 1.0f : 0.0f;
+                    v = v < lo2 ? lo2 : v > 255.0f ? 255.0f : v;
+                    o->rgba[k][ch] = (u8)(s32)v;
+                }
+                o->s[k] = (f32)(s32)((w & 0xffff) + (u32)o0) * (1.0f / 4096.0f);
+                o->t[k] = (f32)(s32)((w >> 16) + (u32)o1) * (1.0f / 4096.0f);
+            }
+        }
+    }
+}
+
+/* G3b: KH1GpuVertPpp's for the mesh (b3870mesh.h) */
+u32 kh1_b3870_gpu_verts(const KH1B3870Mesh *m, KH1GpuVertPpp *v, u32 vcap, u16 *ix, u32 icap) {
+    u32 i, k, c;
+    if (m->nq * 4 > vcap || m->nq * 6 > icap || m->nq * 4 > 0x10000) return 0;
+    for (i = 0; i < m->nq; i++) {
+        const KH1B3870Quad *q = &m->quad[i];
+        f32 corner[4][3];
+        for (k = 0; k < 4; k++)
+            for (c = 0; c < 3; c++) corner[k][c] = (f32)m->pos[3 * (q->idx[k] < m->nv ? q->idx[k] : 0) + c];
+        for (k = 0; k < 4; k++) {
+            KH1GpuVertPpp *o = &v[i * 4 + k];
+            __builtin_memcpy(o->q0, corner[0], 12);
+            __builtin_memcpy(o->q1, corner[1], 12);
+            __builtin_memcpy(o->q2, corner[2], 12);
+            __builtin_memcpy(o->q3, corner[3], 12);
+            o->s = (f32)(q->st[k] & 0xffff);
+            o->t = (f32)(q->st[k] >> 16);
+            for (c = 0; c < 4; c++) o->rgba[c] = (u8)(q->col[k] >> (8 * c));
+            o->corner = (u8)k;
+            o->pad[0] = o->pad[1] = o->pad[2] = 0;
+        }
+        ix[i * 6] = (u16)(i * 4), ix[i * 6 + 1] = (u16)(i * 4 + 1), ix[i * 6 + 2] = (u16)(i * 4 + 2);
+        ix[i * 6 + 3] = (u16)(i * 4 + 1), ix[i * 6 + 4] = (u16)(i * 4 + 2), ix[i * 6 + 5] = (u16)(i * 4 + 3);
+    }
+    return m->nq * 4;
+}
+
+/* ---- G3b: the GPU path (b3870mesh.h, docs/native-b3870.md) ---- */
+#include "platform/natdraw.h"
+/* (weak: the host's builder tests link this file without natobj.c, natdraw.c or the walk) */
+extern int kh1_vita_gxm_ppp_ok __attribute__((weak));
+int kh1_natobj_res_alloc(u32 bytes, u32 *off) __attribute__((weak));
+int kh1_natobj_res_full(void) __attribute__((weak));
+void kh1_natobj_res_seq(void) __attribute__((weak));
+extern u32 kh1_natobj_res_gen __attribute__((weak));
+extern void (*kh1_vu1_draw)(const u32 *q, u32 nqw) __attribute__((weak));
+extern u8 *kh1_natvb_mem __attribute__((weak));
+extern u8 *kh1_natvb_ixm __attribute__((weak));
+extern u32 kh1_natvb_seq __attribute__((weak));
+void kh1_ppp_barrier(void) __attribute__((weak));
+void kh1_walk_sync(int why) __attribute__((weak));
+int kh1_b3870_gpu; /* config b3870gpu= (the host's 0; the Vita's 1 since 0.0.181: host/vita/main.c config) */
+u32 kh1_b3870_gpu_n[6];
+#define GM_CMDS 16
+#define GM_TAB 128
+struct KH1B3870GpuMesh {
+    u32 model, verts, hash, gen, nq, ncmd;
+    u32 voff, ioff;
+    KH1B3870Cmd cmd[GM_CMDS];
+};
+static KH1B3870GpuMesh gm_tab[GM_TAB];
+static s16 gm_pos[3 * 1024];
+static KH1B3870Cmd gm_cmds[GM_CMDS];
+static KH1B3870Quad gm_quads[1024];
+static u32 gm_hash(const KH1B3870Mesh *m) {
+    u32 h = 2166136261u, i;
+    const u8 *b;
+    for (b = (const u8 *)m->pos, i = 0; i < m->nv * 6; i++) h = (h ^ b[i]) * 16777619u;
+    for (b = (const u8 *)m->quad, i = 0; i < m->nq * (u32)sizeof(KH1B3870Quad); i++) h = (h ^ b[i]) * 16777619u;
+    for (b = (const u8 *)m->cmd, i = 0; i < m->ncmd * (u32)sizeof(KH1B3870Cmd); i++) h = (h ^ b[i]) * 16777619u;
+    return h ^ m->nq * 31u ^ m->ncmd;
+}
+const KH1B3870GpuMesh *kh1_b3870_gpu_begin(u32 s2, u32 prm) {
+    KH1B3870Mesh m;
+    KH1B3870GpuMesh *g;
+    u32 h, k, vb, ib, off;
+    if (!kh1_b3870_gpu || !&kh1_vita_gxm_ppp_ok || !kh1_vita_gxm_ppp_ok || !&kh1_vu1_draw || !kh1_vu1_draw ||
+        !&kh1_natobj_res_alloc || !&kh1_natvb_mem || !kh1_natvb_mem) {
+        kh1_b3870_gpu_n[5]++;
+        return 0;
+    }
+    if (&kh1_natobj_res_full && kh1_natobj_res_full()) { /* (full: no draw from it until laid out again) */
+        kh1_b3870_gpu_n[2]++;
+        return 0;
+    }
+    m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
+    if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
+        kh1_b3870_gpu_n[1]++;
+        return 0;
+    }
+    h = gm_hash(&m);
+    k = ((s2 >> 4) ^ (m.verts >> 4) * 2654435761u) & (GM_TAB - 1);
+    g = &gm_tab[k];
+    if (g->model != s2 || g->verts != m.verts || g->hash != h || g->gen != (&kh1_natobj_res_gen ? kh1_natobj_res_gen : 0) || !g->nq) {
+        vb = m.nq * 4 * (u32)sizeof(KH1GpuVertPpp);
+        ib = (m.nq * 6 * 2 + 31) & ~31u;
+        if (!kh1_natobj_res_alloc(vb + ib + 64, &off)) {
+            kh1_b3870_gpu_n[2]++;
+            return 0;
+        }
+        off = (off + 63) & ~63u; /* (the vertices at a multiple of their size: natdraw.h) */
+        if (!kh1_b3870_gpu_verts(&m, (KH1GpuVertPpp *)(void *)(kh1_natvb_mem + off), m.nq * 4,
+                                 (u16 *)(void *)(kh1_natvb_mem + off + vb), m.nq * 6)) {
+            kh1_b3870_gpu_n[2]++;
+            return 0;
+        }
+        if (&kh1_natvb_ixm && kh1_natvb_ixm) __builtin_memcpy(kh1_natvb_ixm + off + vb, kh1_natvb_mem + off + vb, m.nq * 12);
+        g->model = s2, g->verts = m.verts, g->hash = h, g->gen = &kh1_natobj_res_gen ? kh1_natobj_res_gen : 0;
+        g->nq = m.nq, g->ncmd = m.ncmd, g->voff = off, g->ioff = off + vb;
+        __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
+        kh1_b3870_gpu_n[4]++;
+    }
+    kh1_b3870_gpu_n[0]++;
+    return g;
+}
+void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
+    static u32 pay[2 + 2 + 16][4] __attribute__((aligned(16)));
+    const KH1B3870Cmd *cm;
+    u32 mx = LW(prm + 32), m2 = LW(prm + 68), sc = LW(prm + 24), of = LW(prm + 28), i, k, seq;
+    f32 *row = (f32 *)(void *)pay[4], gw;
+    if (!g || c >= g->ncmd) return;
+    cm = &g->cmd[c];
+    if (!cm->nq) return;
+    __builtin_memset(pay, 0, sizeof pay);
+    pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_PPP_PROG;
+    pay[0][1] = 1;
+    pay[0][2] = 4;
+    pay[0][3] = 2;
+    pay[2][0] = 0x00008001u, pay[2][1] = 0xC02E4000u; /* (the batches' GIF tag: PRE and PRIM, O4's lesson) */
+    pay[2][2] = cm->nq * 4;
+    pay[2][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(6);
+    seq = ++kh1_natvb_seq;
+    if (!seq) seq = ++kh1_natvb_seq;
+    pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + g->voff);
+    pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + g->ioff + cm->q0 * 12);
+    pay[3][2] = cm->nq * 6;
+    pay[3][3] = seq;
+    /* the rows (shadergen.c's KH1_VERT_PPP): 0-3 the projection, 4-7 z's, 8 the guard centre and a27, 9 a28, a29, the
+     * cull flag (w: the GPU thread's), 10 the colour scale, 11 the offset, 12 the scroll (13: the GPU thread's) */
+    for (i = 0; i < 4; i++)
+        for (k = 0; k < 4; k++) {
+            row[i * 4 + k] = gf(mx + 16 * k + 4 * i);
+            row[16 + i * 4 + k] = gf((m2 ? m2 : mx) + 16 * k + 4 * i);
+        }
+    for (k = 0; k < 3; k++) row[32 + k] = gf(ADR(D_003730A0) + 48 + 4 * k);
+    gw = gf(ADR(D_003730A0) + 60), row[35] = gw < 0.0f ? -gw : gw;
+    gw = gf(ADR(D_003730A0) + 76), row[36] = gw < 0.0f ? -gw : gw;
+    gw = gf(ADR(D_003730A0) + 92), row[37] = gw < 0.0f ? -gw : gw;
+    row[38] = LW(prm) & 0x10 ? 1.0f : 0.0f;
+    for (k = 0; k < 4; k++) {
+        row[40 + k] = (f32)(sc >> (8 * k) & 0xff) * (1.0f / 128.0f);
+        row[44 + k] = (f32)(of >> (8 * k) & 0xff);
+    }
+    {
+        u32 lo = cm->tex_lo + LHU(prm + 12), hi = cm->tex_hi + ((u32)LHU(prm + 14) << 5);
+        u64 t = (u64)lo | (u64)hi << 32;
+        row[48] = (f32)(s32)r_texoff((s32)LW(prm + 16), ADR(D_003728C0) + (u32)((s64)t >> 24 & 0x3c));
+        row[49] = (f32)(s32)r_texoff((s32)LW(prm + 20), ADR(D_003728C0) + (u32)((s64)t >> 28 & 0x3c));
+    }
+    /* 0.0.178 on the Vita: the command's header (its TEX0, ALPHA, TEST) went to PPP's batch (ppp.c kh1_ppp_capture:
+     * a PPP draw's channel-2 sends are batched and handed over later), so the payload reached the GS worker first and
+     * drew in the effect before's state (an additive save point black and opaque).  The batch so far handed over first,
+     * the walker's earlier jobs published (ppp.c emit's order), then the payload */
+    if (&kh1_ppp_barrier) kh1_ppp_barrier();
+    if (&kh1_walk_sync) kh1_walk_sync(0); /* (gsqueue.h KH1_WALK_SYNC_PATH) */
+    kh1_vu1_draw(pay[0], 20);
+    if (&kh1_natobj_res_seq) kh1_natobj_res_seq();
+    kh1_b3870_gpu_n[3]++;
+}
