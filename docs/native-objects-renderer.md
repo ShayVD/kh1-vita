@@ -551,13 +551,31 @@ The O4 line counts 59,666 parts drawn natively and 8,893 fallbacks (**87%**): "n
 "over 31 bones" 5,855, every other reason 0; the reserve topped at 424 KiB with no reset. (The O5 line's own percentage
 reads over 100% now: its denominator, the shadow's drawn parts, does not count every part O4 now takes.)
 
-**The pictures do not match.** With `natobj=0` the shots show Sora in the alley against its stone walls. With
-`natobj=2` all three show Sora standing in a starry sky, the district drawn whole but small and far off to the right:
-the map's parts are drawn with another transform than Sora's. The game state looks the same in both logs (the same
-disc reads, the same frame pace), and no other run asked for shots at those frames. A Vita3K run of 0.1.1553 with
-`hold=9300,9702,9902` is broken at 9702 as well (a purple screen with black shards), though that run had diverged from
-the Vita's (Donald and Goofy on screen). The earlier Vita3K holds (5001-8001) matched. So 0.1.1553's `natobj=2` is not
-safe to turn on; the cause (most likely a map / MENV part's matrices: its bones, base or stride) is not found yet.
+**At first the pictures did not seem to match, but the route had diverged.** With `natobj=0` the frame-9701 shots show Sora
+in an alley against its stone walls. With `natobj=2` the frame-9702 shots show Sora over a dark street, the district far
+off. The cause is not O4. In Vita3K (0.1.1554, which adds `natobjprog=`: the programs O4 draws natively, a bit each),
+two runs with no part drawn natively (`natobjprog=0`, one with the reserve and one with `natobjmb=0`) show different
+game states at frame 8700. One has the party in the open street. The other has the camera against a wall with nobody in
+view. The same settings gave a purple screen at 9300 in one run and a wall close-up in the next. So late in
+`tt2_vita.txt` the game does not replay the same from run to run (timing reaches the game), and pictures past about
+frame 8000 do not compare. Every Vita3K comparison at 5001-8001 matched.
+
+**The Vita, 0.1.1554 on / off at earlier frames** (2026-11-18; `frames=8100`, `shot=5010,1500,3` with `natobj=2`
+(files 5011 / 6511 / 8011) and `shot=5020,1500,3` with `natobj=0` (5020 / 6520 / 8020)). The pictures match at all
+three: the same street, Sora in the same attack (9 frames apart, so the swing differs). The dark navy street floor is
+in both. No Heartless are in view. Fight windows 4000-8000, 38 each:
+
+| | `natobj=2` | `natobj=0` |
+|---|---|---|
+| pictures / s | 26.4 | 26.6 |
+| game thread, ms a window | 987 | 1,032 |
+| GS worker | 1,098 | 1,110 |
+| GPU thread | 1,540 | 1,543 |
+| of it submitting | 831 | 824 |
+
+The O4 line counts 45,967 parts native and 6,036 fallbacks (**88%**): "not a P18 / P11 / P15 part" 2,015 and "over 31
+bones" 4,021. With these windows the threads are level. The 0.1.1553 pair's heavier `natobj=2` threads (to 9650)
+were partly a different stretch of a diverged fight.
 
 ## The plan to make O4 / O5 pay (agreed 2026-11-16)
 
