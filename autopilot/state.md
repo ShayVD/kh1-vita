@@ -9,7 +9,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 140,
+      "branch": "auto/140-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-140",
+      "pids": [],
+      "started_at": "2026-11-18T11:50:00Z",
+      "files": [],
+      "agent": "acb3aa321f25cc618"
+    }
+  ],
   "last_good": "4cf90f95f9089ae075662045350ada42be53bdab",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e",
@@ -23,14 +33,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 1
+    "count": 5
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e",
     "base_commit": "4cf90f95f9089ae075662045350ada42be53bdab",
     "started_at": "2026-11-18T11:00:00Z",
-    "filed": 0,
+    "filed": 4,
     "investigated": false
   },
   "rounds_without_gain": 0,
@@ -94,3 +104,4 @@ continue.
 - 2026-11-18T10:57Z phase 8: baseline VPK built (e2a8526e, 0.8.211, copy runtime/autopilot/vpk/autopilot-e2a8526e.vpk); di route running in Vita3K.
 - 2026-11-18T11:00Z phase 8: baseline base-e2a8526e (di: stop at frame 6000 in 112 s, no counters yet); last_good set; round 1 started (investigation waits for #168's counters). Vita3K: 0 failures.
 - 2026-11-18 phase 8: #168 gated into batch 1; batch tested now, ahead of a full pool, because round 1 needs its counters. Build in ../kh1-vita-batch (build/ -> MAIN/build; make deps needed there first).
+- 2026-11-18T11:50Z phase 8: filed #170-#173 from #168's report (kit gnu89 note left for vita-port-kit); worker on #140 (runs alone: no Files:); batch 1 build (with make deps) running. Vita3K: 0 failures.
