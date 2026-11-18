@@ -11,18 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "phase": 8,
  "workers": [
   {
-   "issue": 182,
-   "branch": "auto/182-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-182",
-   "pids": [],
-   "started_at": "2026-11-18T18:05:00Z",
-   "files": [
-    "host/null/",
-    "host/vita/",
-    "docs/gs-frame-op.md"
-   ]
-  },
-  {
    "issue": 193,
    "branch": "auto/193-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-193",
@@ -119,7 +107,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 182,
+   "branch": "auto/182-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-182",
+   "pids": [],
+   "started_at": "2026-11-18T18:05:00Z",
+   "files": [
+    "host/null/",
+    "host/vita/",
+    "docs/gs-frame-op.md"
+   ],
+   "step": "gating: make test",
+   "next": "batch 7"
+  }
+ ]
 }
 ```
 
