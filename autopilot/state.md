@@ -9,7 +9,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 140,
+      "branch": "auto/140-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-140",
+      "pids": [],
+      "started_at": "2026-11-18T12:15:00Z",
+      "files": [],
+      "agent": "acb3aa321f25cc618"
+    }
+  ],
   "last_good": "",
   "baselines": {
     "run_dir": "",
@@ -51,7 +61,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       168
     ],
     "merges": [
-      "ec175b149824fee3be66120e64c4fc609fd97f36"
+      "c0056981"
     ],
     "step": "testing"
   },
@@ -96,3 +106,4 @@ continue.
 - 2026-11-18 phase 8: #168 gated into batch 1; batch tested now, ahead of a full pool, because round 1 needs its counters. Build in ../kh1-vita-batch (build/ -> MAIN/build; make deps needed there first).
 - 2026-11-18T11:50Z phase 8: filed #170-#173 from #168's report (kit gnu89 note left for vita-port-kit); worker on #140 (runs alone: no Files:); batch 1 build (with make deps) running. Vita3K: 0 failures.
 - 2026-11-18T12:10Z phase 8: the start used a stale local main (133 behind origin/main; #140's worker found #136's code missing). Merged origin/main b2f19f0a into autopilot; old baseline base-e2a8526e dropped (stale tree); batch 1 re-merged (vitagl.c include conflict resolved) and rebuilding; it becomes the baseline if it passes. #140 worktree removed, no attempt counted (coordinator's setup error).
+- 2026-11-18T12:15Z phase 8: #140 re-dispatched on auto/140-2 from the current base.
