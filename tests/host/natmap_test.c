@@ -29,9 +29,10 @@ u32 kh1_natvb_seq;
 /* (vu1.c's natmap side: the shadow and the GPU room never call these; the draw path is checked with vu1.c linked) */
 /* (vu1.c's natmap side, made up: the VU ready with vf31 1 and F 0; each hand-over counted) */
 static u32 md_calls, md_stubs, md_last_tw, md_bad_seq;
+static f32 md_sc_in[4] = { 1.0f, 1.0f, 1.0f, 1.0f }; /* (#153: the chain's colour scale, vf31) */
 int kh1_vu1_map_ready(f32 *sc, u32 *f) {
     u32 k;
-    for (k = 0; k < 4; k++) sc[k] = 1.0f;
+    for (k = 0; k < 4; k++) sc[k] = md_sc_in[k];
     *f = 0;
     return 1;
 }
@@ -47,6 +48,14 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
     return ++kh1_natvb_seq;
 }
 u32 kh1_vu1_map_max(void) { return 500; }
+static f32 md_sc_seen[4];
+static int md_sck, md_scon;
+void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
+    u32 j;
+    for (j = 0; j < 4; j++) md_sc_seen[j] = sc[j];
+    md_sck = k;
+    md_scon = on;
+}
 /* (M4's, made up: P2 / P3 ready with vf27 1, every box inside; each hand-over's stubs recorded in order) */
 int kh1_vu1_grid_kind;
 void kh1_vif1_code(u32 w) { (void)w; }
@@ -458,6 +467,38 @@ static void shadow_check(const u8 *d, u32 len) {
                   tl.direct == cb_last_direct, tl.tw == md_last_tw, tl.cl, tl.wl);
             printf("natmap_test: draw path: %u cells, %u stubs in %u payloads, %u DIRECT groups\n", hn, md_stubs, md_calls,
                    cb_directs);
+            { /* #153: a colour scale that moves (the game's pulse) while the GPU still reads the room's draws.  natmapsc=1:
+               * the room stays (no reset, nothing walked whole), the scale handed over with the draws, the cells with a
+               * signed colour byte >= 0x80 walked; natmapsc=0: the chain walked whole, as before */
+                u32 r0 = kh1_natmap_stats.resets, km0 = kh1_natmap_stats.keymiss, sg0 = kh1_natmap_stats.scsign, hn2 = 0;
+                u32 done0 = kh1_natvb_done;
+                int d2, d3;
+                kh1_natvb_done = 0; /* (the GPU behind: nothing of the room's draws read yet) */
+                md_sc_in[0] = 0.75f;
+                md_sc_in[3] = 1.5f;
+                d2 = kh1_natmap_draw((const u32(*)[2])chain, nt, 9, hd, 0, cb_direct, cb_p1, &tl);
+                for (j = 3; j < nt; j++) hn2 += hd[j];
+                CHECK(d2 && kh1_natmap_stats.resets == r0 && kh1_natmap_stats.keymiss == km0 && md_scon && md_sck == 1 &&
+                          md_sc_seen[0] == 0.75f && md_sc_seen[3] == 1.5f && hn2 + kh1_natmap_stats.scsign - sg0 == refs,
+                      "natmapsc: a new scale keeps the room (drew %d, resets %u, walked whole %u, %u cells drawn, %u walked "
+                      "for a signed colour)", d2, kh1_natmap_stats.resets - r0, kh1_natmap_stats.keymiss - km0, hn2,
+                      kh1_natmap_stats.scsign - sg0);
+                printf("natmap_test: natmapsc: a new scale, %u cells drawn, %u walked for a signed colour >= 0x80\n", hn2,
+                       kh1_natmap_stats.scsign - sg0);
+                md_sc_in[0] = -0.5f; /* (a negative lane: FTOI0 truncates toward 0, the shader would floor) */
+                d3 = kh1_natmap_draw((const u32(*)[2])chain, nt, 9, hd, 0, cb_direct, cb_p1, &tl);
+                CHECK(!d3 && kh1_natmap_stats.scbad == 1 && kh1_natmap_stats.resets == r0, "natmapsc: a negative scale walks "
+                      "the chain (drew %d, %u)", d3, kh1_natmap_stats.scbad);
+                kh1_natmap_sc = 0;
+                md_sc_in[0] = 0.75f;
+                d3 = kh1_natmap_draw((const u32(*)[2])chain, nt, 9, hd, 0, cb_direct, cb_p1, &tl);
+                CHECK(!d3 && kh1_natmap_stats.keymiss == km0 + 1 && kh1_natmap_stats.resets == r0,
+                      "natmapsc=0: a new scale walks the chain while the GPU reads the room (drew %d, %u)", d3,
+                      kh1_natmap_stats.keymiss - km0);
+                kh1_natmap_sc = 1;
+                md_sc_in[0] = md_sc_in[3] = 1.0f;
+                kh1_natvb_done = done0;
+            }
         }
         CHECK(kh1_natmap_gpu.gpu_bytes >= res - 32 && kh1_natmap_gpu.gpu_full == 0, "gpu room: %u of %u bytes, %u refusals",
               kh1_natmap_gpu.gpu_used, kh1_natmap_gpu.gpu_bytes, kh1_natmap_gpu.gpu_full);

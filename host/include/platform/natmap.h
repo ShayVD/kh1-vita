@@ -119,8 +119,29 @@ typedef struct {
     /* natp2sort (#156): P2's batches held and handed over grouped by DIRECT; flushes, the DIRECT groups they sent, the
      * batches drawn from the room and the cut ones (C4) walked in their group */
     u32 p2flush, p2groups, p2batches, p2cut;
+    /* (#153, natmapsc=1) P0 chains / P2 / P3 cells drawn with a colour scale not 1 (the shader's); cells walked
+     * because a signed colour byte >= 0x80 under such a scale is not the shader's; chains walked because the scale
+     * is not one the shader gives (a lane negative, not finite, 65536 or more) */
+    u32 scdraw, scsign, scbad;
 } KH1NatMapStats;
 extern KH1NatMapStats kh1_natmap_stats;
+/* (#153, config natmapkey=1, diagnostic, off by default): the room's key (P0: vf31 and F; P2 / P3: vf27) watched chain by
+ * chain.  By kind (0 P0, 1 P2, 2 P3): chains whose key was read, of them those whose key was not the room's, not the
+ * previous chain's of the kind, the room's again right after one that was not (a flip back); the differing chains by part
+ * (colour scale x, y, z, w; F); a few samples (the room's key and the chain's: 4 lanes' bits, then F) a window */
+extern int kh1_natmap_keydiag;
+#define KH1_NATMAP_KEY_SAMP 6
+typedef struct {
+    u32 chains[3], differ[3], step[3], back[3], part[3][5];
+    u32 nsamp;
+    struct { u32 kind, frame, room[5], now[5]; } samp[KH1_NATMAP_KEY_SAMP];
+} KH1NatMapKeyDiag;
+extern KH1NatMapKeyDiag kh1_natmap_keyd;
+/* (#153, config natmapsc=1, the default; 0 as before: the scale built into the room, which a new scale starts again)
+ * the room built with colour scale 1; the chain's scale (P0's vf31, P2 / P3's vf27) and P0's F handed over with each
+ * draw (vu1.h kh1_vu1_map_sc), the map shader applying them (shadergen.c, natdraw.h KH1_NAT_MAP_SC) */
+extern int kh1_natmap_sc;
+extern int kh1_natmap_sctest; /* (#153, config natmapsctest, a test) the scale natmap reads tinted (1) or pulsed (2) */
 void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen);
 /* ---- C2 (docs/native-map-renderer.md): a grid chain's set-up as the game wrote it.  Its tags 0 / 1 (REFs into
  * grideff.c func_00107ec0's buffer: STCYCL 1,1 then UNPACK V4-32 8 to qw 0, and 40 to qw 8) read in place: q gets the 48

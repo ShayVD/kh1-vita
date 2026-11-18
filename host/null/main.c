@@ -550,6 +550,10 @@ static void host_clock_report(void) {
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
                kh1_natvb_miss, kh1_natvb_made, kh1_natvb_stale, kh1_natvb_evict, kh1_natvb_noroom, kh1_natvb_big,
                kh1_natvb_bad);
+        printf("kh1-host: natvbahead=%d: %u taken out of the lookup ahead, %u freed ahead; natvbhot=%d: %u held; the ring %u "
+               "KiB; natvbdiag=%d: %u failures, %u walked\n", kh1_natvb_ahead, kh1_natvb_ahead_out, kh1_natvb_ahead_freed,
+               kh1_natvb_ahead_hot, kh1_natvb_ahead_held, kh1_natvb_ring_bytes() >> 10, kh1_natvb_diag, kh1_natvb_dg.fails,
+               kh1_natvb_dg.walks);
         printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (1: one bone a vertex; 2 / 3: at most "
                "4)\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
         printf("kh1-host: P13 not cached: bones %u, an index stream from before %u, stream past the held words %u, a matrix "
@@ -1760,6 +1764,9 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRIDCHAIN")) /* 0.0.63 */
             kh1_natgrid_chain = kh1_vu1_grid_once = atoi(getenv("KH1_HOST_NATGRIDCHAIN"));
         if (getenv("KH1_HOST_NATVBIXM")) kh1_natvb_mirror = atoi(getenv("KH1_HOST_NATVBIXM")); /* 0.0.54 */
+        if (getenv("KH1_HOST_NATVBAHEAD")) kh1_natvb_ahead = atoi(getenv("KH1_HOST_NATVBAHEAD")); /* 2026-11-17 (#154) */
+        if (getenv("KH1_HOST_NATVBHOT")) kh1_natvb_ahead_hot = atoi(getenv("KH1_HOST_NATVBHOT")); /* 2026-11-17 (#154) */
+        if (getenv("KH1_HOST_NATVBDIAG")) kh1_natvb_diag = atoi(getenv("KH1_HOST_NATVBDIAG")); /* 2026-11-17 (#154) */
         if (getenv("KH1_HOST_NATGRID3")) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(getenv("KH1_HOST_NATGRID3")); } /* 0.0.52 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */
@@ -1794,6 +1801,9 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAPC1")) kh1_natmap_c1 = atoi(getenv("KH1_HOST_NATMAPC1"));
                 if (getenv("KH1_HOST_NATMAPC2")) kh1_vu1_c2 = atoi(getenv("KH1_HOST_NATMAPC2"));
                 if (getenv("KH1_HOST_SNAP2")) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(getenv("KH1_HOST_SNAP2")); }
+                if (getenv("KH1_HOST_NATMAPSCTEST")) { extern int kh1_natmap_sctest; kh1_natmap_sctest = atoi(getenv("KH1_HOST_NATMAPSCTEST")); }
+                if (getenv("KH1_HOST_NATMAPSC")) { extern int kh1_natmap_sc; kh1_natmap_sc = atoi(getenv("KH1_HOST_NATMAPSC")); }
+                if (getenv("KH1_HOST_NATMAPKEY")) { extern int kh1_natmap_keydiag; kh1_natmap_keydiag = atoi(getenv("KH1_HOST_NATMAPKEY")); }
                 if (getenv("KH1_HOST_NATMAPC4")) { extern int kh1_natmap_c4; kh1_natmap_c4 = atoi(getenv("KH1_HOST_NATMAPC4")); }
                 if (getenv("KH1_HOST_NATP2SORT")) { extern int kh1_natmap_p2sort; kh1_natmap_p2sort = atoi(getenv("KH1_HOST_NATP2SORT")); }
                 if (getenv("KH1_HOST_NATMAPT1")) { extern int kh1_natmapt1; kh1_natmapt1 = atoi(getenv("KH1_HOST_NATMAPT1")); }

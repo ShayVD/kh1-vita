@@ -65,6 +65,7 @@ and the tools evaluated for this port.
 | Hardware result of kept-list diagnosis | [0.0.100: natjc produces every boundary and 97.3% pass state checks](destiny-islands-heavy-view-0.0.100.md) |
 | natjc kept-list extension | [0.0.101: materialize only fully compatible map lists, then use the unchanged join path](natjc-list-extension-0.0.101.md) |
 | The 3D target one scene with shadows | [shcopy: each slot capture but the last copied to a target of its own, so every shadow goes ahead of the 3D scene](shadow-copies.md) |
+| GPU programs before the first frame | [progwarm (#152): the programs of earlier runs built at start-up, no shader compile when a new kind of enemy appears](shader-prewarm.md) |
 
 New development notes and technical reports are written in English. Historical
 Portuguese documents remain available; this index points to the English
