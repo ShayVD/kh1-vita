@@ -415,6 +415,9 @@
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
  *                             colours.  A draw with a negative light colour is parsed as before
+ *       gumparts=1            #183, profiling (off by default): the watchdog's `gumparts=1:` line, the Gummi batch runs'
+ *                             time (natgummi / natgummi3) by part: the command list's check, natgummivb's hash and lookup,
+ *                             the hits' hand-over, the parses, the runs given back (docs/tt-room10-walks.md)
  *       natgummivb=0          2026-11-12: the Gummi programs' batches (C0 / C1 / C3) parsed every frame and lit on the
  *                             CPU (as before); 1, the default: with natvb on, a batch seen twice is cached in natvb's arena
  *                             with its normals and drawn from GPU memory, lit by the vertex shader (natdraw.h natgummivb):
@@ -2596,6 +2599,23 @@ static int watchdog(SceSize args, void *argp) {
                     l0 = kh1_natvbgum_light;
                     s0 = kh1_natvbgum_stale;
                 }
+                { /* #183 (docs/tt-room10-walks.md; gumparts=1, opt-in): the Gummi batch runs' time by part */
+                    extern int kh1_vu1_gumparts;
+                    extern u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
+                    static u32 gu0[5], gn0[5], gq0;
+                    if (kh1_vu1_gumparts) {
+                        vlog("kh1-vita: gumparts=1: Gummi batch runs (1 in 8 timed): %u ms the command list's check, %u the "
+                             "hash and lookup (%u lookups, %u K qwords hashed), %u the hits' hand-over (%u hits), %u the parses "
+                             "(%u), %u given back (%u)\n",
+                             (kh1_vu1_gum_us[0] - gu0[0]) / 1000, (kh1_vu1_gum_us[1] - gu0[1]) / 1000,
+                             kh1_vu1_gum_n[1] - gn0[1], (kh1_vu1_gum_hqw - gq0) >> 10, (kh1_vu1_gum_us[2] - gu0[2]) / 1000,
+                             kh1_vu1_gum_n[2] - gn0[2], (kh1_vu1_gum_us[3] - gu0[3]) / 1000, kh1_vu1_gum_n[3] - gn0[3],
+                             (kh1_vu1_gum_us[4] - gu0[4]) / 1000, kh1_vu1_gum_n[4] - gn0[4]);
+                        memcpy(gu0, kh1_vu1_gum_us, sizeof gu0);
+                        memcpy(gn0, kh1_vu1_gum_n, sizeof gn0);
+                        gq0 = kh1_vu1_gum_hqw;
+                    }
+                }
                 { /* 2026-11-01: natchain's reads (docs/native-plan.md "Records straight from the chain") */
                     static u32 cr0, cq0, cf0;
                     vlog("kh1-vita: natchain=%d: %u runs read from the chain (%u K qwords not unpacked into VU memory), "
@@ -4517,6 +4537,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natgummi") == 0) kh1_vu1_draw_gum = atoi(v);
     else if (strcmp(line, "natgummi3") == 0) kh1_vu1_draw_gum3 = atoi(v); /* 2026-11-09: C3 as native draws */
     else if (strcmp(line, "natgummivb") == 0) kh1_natvbgum = atoi(v) ? 1 : 0; /* 2026-11-12: the Gummi batches cached */
+    else if (strcmp(line, "gumparts") == 0) { /* #183: opt-in profiling, nd_gum's time by part */
+        extern int kh1_vu1_gumparts;
+        kh1_vu1_gumparts = atoi(v) != 0;
+    }
     else if (strcmp(line, "upkmask") == 0) kh1_vu1_upkmask = atoi(v); /* 2026-11-09: masked 32-bit unpacks fast */
     else if (strcmp(line, "natp11") == 0) kh1_vu1_draw_p11 = atoi(v);
     else if (strcmp(line, "natp15") == 0) kh1_vu1_draw_p15 = atoi(v);
