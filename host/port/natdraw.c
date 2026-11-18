@@ -358,6 +358,21 @@ void kh1_nat_fold(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *
     fold_c(ax, ay, bx, by, kz, mats, nmat, out);
 }
 
+/* 2026-11-17 (docs/native-b3870.md G3b): KH1_NAT_PPP_PROG's rows: the payload's as they are (bits), then the pass's
+ * part as kh1_nat_fold's mapping: row 9's w the depth factor (Z x 2^-bits, as kh1_nat_fold's), row 13 (ax, ay, bx, by) */
+void kh1_nat_fold_ppp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+    f32 ax = p->w ? 2.0f * p->scale / (f32)p->w : 0.0f, ay = p->h ? 2.0f * p->scale / (f32)p->h : 0.0f;
+    f32 bx = ax * (((f32)(8 + xshift16 - p->ofx)) / 16.0f + p->ox) - 1.0f;
+    f32 by = ay * (((f32)(8 - p->ofy)) / 16.0f + p->oy) - 1.0f;
+    f32 kz = kh1_depth_f32(1, 0x30 | (zbuf_lo >> 24 & 15));
+    memcpy(out, mats, nmat * 64);
+    if (nmat < 4) return;
+    /* (0.0.180 on the Vita, b3870gpuz's three runs: x 16 drew the effects over nearer scenery, 0 hid them; Z x 2^-bits,
+     * the other native draws' scale, sits them where the PS2 path does) */
+    out[9 * 4 + 3] = kz;
+    out[13 * 4] = ax, out[13 * 4 + 1] = ay, out[13 * 4 + 2] = bx, out[13 * 4 + 3] = by;
+}
+
 void kh1_nat_ref_xyz(const u32 *m, const f32 *pos, f32 out[3]) {
     f32 c[4];
     u32 k;

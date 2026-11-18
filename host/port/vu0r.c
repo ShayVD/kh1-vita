@@ -88,6 +88,7 @@ int kh1_vu0r_natab;
 u32 kh1_vu0rn_func_001b3870(u32, u32);
 u32 kh1_vu0rn_func_001b8198(u32, u32, u32);
 extern u32 kh1_vu0rn_b8198_drawn, kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
+extern u32 kh1_vu0rn_g1[12];
 /* host check (KH1_HOST_VU0RCHECK=N, host/null/main.c): a running FNV-1a of every builder's packet bytes and the VU0
  * registers it leaves, and of the PPP batches' GIF streams (host/port/ppp.c), printed every N frames, so vu0rfast=0
  * and 1 (or any later change to the builders) can be compared output for output.  The packets' DMA tags hold
@@ -239,7 +240,82 @@ u8 *func_001ab0e0(void *m, void *p) { VU0R_CALL(0, (kh1_vu0r_fast ? kh1_vu0rf_fu
 u8 *func_001ae010(void *m, void *p) { VU0R_CALL(1, (kh1_vu0r_fast ? kh1_vu0rf_func_001ae010 : kh1_vu0r_func_001ae010)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001afac0(void *m, void *p) { VU0R_CALL(2, (kh1_vu0r_fast ? kh1_vu0rf_func_001afac0 : kh1_vu0r_func_001afac0)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
 u8 *func_001b1ab8(void *m, void *p) { VU0R_CALL(3, (kh1_vu0r_fast ? kh1_vu0rf_func_001b1ab8 : kh1_vu0r_func_001b1ab8)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+/* 2026-11-17 (docs/waterfall-fill.md; config b3870rep=1, host none; opt-in): does b3870's input repeat from one
+ * picture to the next?  Each call, in its picture's order, against the same place's call of the picture before: the
+ * same model, the same vertices (the list prm +56 or the model's, LH(model +18) of them, 16 bytes as floats with flag
+ * 0x400 else 6), the same parameters (prm's 80 bytes but its pointers: +4 the table, +32 / +36 / +40 / +44 / +68 the
+ * matrices), the same matrices (the 64 bytes at prm +32 and at +68).  Its output is the projected screen, so it
+ * repeats only where all of them do; the model and vertices alone repeating say a GPU-side projection could keep it */
+int kh1_vu0r_rep;
+u32 kh1_vu0r_rep_n[7]; /* calls, compared (the same model there), vertices same, parameters same, matrices same, all same, vertex KiB */
+extern volatile u32 kh1_vita_game_frame __attribute__((weak));
+#define REP_MAX 512
+static struct { u32 m, hv, hp, hx, h1, h2; u32 w[20]; } rep_prev[REP_MAX], rep_cur[REP_MAX];
+/* (the refinement: how often each of prm's 20 words, and each matrix, differs from the picture before's call there) */
+u32 kh1_vu0r_rep_w[20], kh1_vu0r_rep_mx[2];
+static u32 rep_prev_n, rep_cur_n, rep_frame = ~0u;
+static u32 rep_fnv(u32 h, const u8 *b, u32 n) {
+    u32 i;
+    for (i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+static void b3870_rep(void *m, void *p) {
+    const u8 *pr = (const u8 *)p;
+    u32 f, fl, nv, vl, mx, m2, hv, hp, hx, i, k;
+    u8 tmp[80];
+    if (!&kh1_vita_game_frame || !m || !p) return;
+    f = kh1_vita_game_frame;
+    if (f != rep_frame) {
+        __builtin_memcpy(rep_prev, rep_cur, rep_cur_n * sizeof rep_cur[0]);
+        rep_prev_n = rep_cur_n;
+        rep_cur_n = 0;
+        rep_frame = f;
+    }
+    kh1_vu0r_rep_n[0]++;
+    fl = *(const u32 *)pr;
+    nv = (u32)(s32) * (const s16 *)((const u8 *)m + 18);
+    vl = *(const u32 *)(pr + 56);
+    if (!vl) vl = (u32)(kh1_uptr)m + *(const u32 *)((const u8 *)m + 8); /* (the model's own list, as the builder) */
+    k = nv * (fl & 0x400 ? 16 : 6);
+    if (k > 65536) k = 65536;
+    hv = vl ? rep_fnv(2166136261u, (const u8 *)VR_P(vl), k) : 0;
+    kh1_vu0r_rep_n[6] += k;
+    __builtin_memcpy(tmp, pr, 80);
+    for (i = 0; i < 4; i++) tmp[4 + i] = tmp[32 + i] = tmp[36 + i] = tmp[40 + i] = tmp[44 + i] = tmp[68 + i] = 0;
+    hp = rep_fnv(2166136261u, tmp, 80);
+    mx = *(const u32 *)(pr + 32);
+    m2 = *(const u32 *)(pr + 68);
+    {
+        u32 h1 = mx ? rep_fnv(2166136261u, (const u8 *)VR_P(mx), 64) : 0;
+        u32 h2 = m2 ? rep_fnv(2166136261u, (const u8 *)VR_P(m2), 64) : 0;
+        hx = h1 ^ h2 * 31u;
+        if (rep_cur_n < REP_MAX) {
+            rep_cur[rep_cur_n].h1 = h1;
+            rep_cur[rep_cur_n].h2 = h2;
+            __builtin_memcpy(rep_cur[rep_cur_n].w, pr, 80);
+        }
+    }
+    if (rep_cur_n < REP_MAX) {
+        u32 j = rep_cur_n++;
+        rep_cur[j].m = (u32)(kh1_uptr)m;
+        rep_cur[j].hv = hv;
+        rep_cur[j].hp = hp;
+        rep_cur[j].hx = hx;
+        if (j < rep_prev_n && rep_prev[j].m == rep_cur[j].m) {
+            int sv = rep_prev[j].hv == hv, sp = rep_prev[j].hp == hp, sx = rep_prev[j].hx == hx;
+            kh1_vu0r_rep_n[1]++;
+            kh1_vu0r_rep_n[2] += sv;
+            kh1_vu0r_rep_n[3] += sp;
+            kh1_vu0r_rep_n[4] += sx;
+            kh1_vu0r_rep_n[5] += sv && sp && sx;
+            for (i = 0; i < 20; i++) kh1_vu0r_rep_w[i] += rep_prev[j].w[i] != rep_cur[j].w[i];
+            kh1_vu0r_rep_mx[0] += rep_prev[j].h1 != rep_cur[j].h1;
+            kh1_vu0r_rep_mx[1] += rep_prev[j].h2 != rep_cur[j].h2;
+        }
+    }
+}
 u8 *func_001b3870(void *m, void *p) {
+    if (kh1_vu0r_rep) b3870_rep(m, p);
     VU0R_CALL(4, (kh1_vu0r_nat & 0x10 ? kh1_vu0rn_func_001b3870 : kh1_vu0r_fast ? kh1_vu0rf_func_001b3870
                                                                                 : kh1_vu0r_func_001b3870)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p));
 }
@@ -324,6 +400,25 @@ int kh1_vu0r_line(char *buf, int n) {
         c0[i] = kh1_vu0r_calls[i];
         b0[i] = kh1_vu0r_bytes[i];
     }
+    if (kh1_vu0r_rep && k < n) { /* (b3870rep, above) */
+        static u32 r0[7];
+        k += snprintf(buf + k, n - k, "; b3870rep: %u calls, %u with the same model as the picture before's call there: "
+                      "vertices same %u, parameters same %u, matrices same %u, all same %u (%u KiB of vertices hashed)",
+                      kh1_vu0r_rep_n[0] - r0[0], kh1_vu0r_rep_n[1] - r0[1], kh1_vu0r_rep_n[2] - r0[2],
+                      kh1_vu0r_rep_n[3] - r0[3], kh1_vu0r_rep_n[4] - r0[4], kh1_vu0r_rep_n[5] - r0[5],
+                      (kh1_vu0r_rep_n[6] - r0[6]) >> 10);
+        for (i = 0; i < 7; i++) r0[i] = kh1_vu0r_rep_n[i];
+        { /* (the refinement: prm's words that changed, by offset, and the matrices) */
+            static u32 w0[20], x0[2];
+            if (k < n) k += snprintf(buf + k, n - k, "; changed: matrix +32 %u, matrix +68 %u; prm words",
+                          kh1_vu0r_rep_mx[0] - x0[0], kh1_vu0r_rep_mx[1] - x0[1]);
+            for (i = 0; i < 20 && k < n; i++)
+                if (kh1_vu0r_rep_w[i] != w0[i]) k += snprintf(buf + k, n - k, " +%d %u", i * 4, kh1_vu0r_rep_w[i] - w0[i]);
+            for (i = 0; i < 20; i++) w0[i] = kh1_vu0r_rep_w[i];
+            x0[0] = kh1_vu0r_rep_mx[0];
+            x0[1] = kh1_vu0r_rep_mx[1];
+        }
+    }
     if (k < n)
         k += snprintf(buf + k, n - k, ", %u GIF sends by register, %u copies out of the scratchpad (%u KiB), %u image "
                       "loads (%u images)", kh1_vu0r_gif - g0, kh1_vu0r_fromspr - f0, (kh1_vu0r_fromspr_qw - q0) >> 6,
@@ -351,6 +446,32 @@ int kh1_vu0r_line(char *buf, int n) {
         k += snprintf(buf + k, n - k, "; vu0rnat=0x%x: b8198 %u sprites, b3870 %u commands %u triangles", kh1_vu0r_nat,
                       kh1_vu0rn_b8198_drawn - sd0, cm - cm0, kh1_vu0rn_b3870_tris - tr0);
         sd0 = kh1_vu0rn_b8198_drawn, cm0 = cm, tr0 = kh1_vu0rn_b3870_tris;
+        { /* 2026-11-17 (docs/native-b3870.md G3b) */
+            extern int kh1_b3870_gpu;
+            extern u32 kh1_b3870_gpu_n[6];
+            static u32 gp0[6];
+            u32 q3;
+            if (kh1_b3870_gpu && k < n)
+                k += snprintf(buf + k, n - k, "; b3870gpu=%d: %u calls on the GPU (%u meshes made), %u payloads; as before: "
+                              "%u another form, %u no room, %u no path", kh1_b3870_gpu, kh1_b3870_gpu_n[0] - gp0[0],
+                              kh1_b3870_gpu_n[4] - gp0[4], kh1_b3870_gpu_n[3] - gp0[3], kh1_b3870_gpu_n[1] - gp0[1],
+                              kh1_b3870_gpu_n[2] - gp0[2], kh1_b3870_gpu_n[5] - gp0[5]);
+            for (q3 = 0; q3 < 6; q3++) gp0[q3] = kh1_b3870_gpu_n[q3];
+        }
+        { /* 2026-11-17 (docs/native-b3870.md G1) */
+            static u32 g0[12], c0b[9];
+            u32 d[12], q2;
+            for (q2 = 0; q2 < 12; q2++) d[q2] = kh1_vu0rn_g1[q2] - g0[q2], g0[q2] = kh1_vu0rn_g1[q2];
+            if (k < n) k += snprintf(buf + k, n - k, "; b3870 G1: %u calls (float vertices %u, light vectors %u, no lit normals %u, "
+                          "culling %u, lit normals %u); primitives %u: culled %u, out of the guard band %u, failing z %u; "
+                          "vertices %u, behind the eye %u; commands by type", d[0], d[1], d[2], d[3], d[4], d[11], d[5],
+                          d[6], d[7], d[8], d[9], d[10]);
+            for (q2 = 0; q2 < 9 && k < n; q2++) {
+                if (kh1_vu0rn_b3870_cmds[q2] != c0b[q2])
+                    k += snprintf(buf + k, n - k, " %u:%u", q2 == 8 ? 32 : q2, kh1_vu0rn_b3870_cmds[q2] - c0b[q2]);
+                c0b[q2] = kh1_vu0rn_b3870_cmds[q2];
+            }
+        }
         if (kh1_vu0r_natab) {
             if (!mask_)
                 mask_ = kh1_vu0r_nat ? kh1_vu0r_nat : 0x50;

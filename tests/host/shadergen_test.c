@@ -161,6 +161,10 @@ static void parse(void) {
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
         static const f32 um[48] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; /* (0.0.42: a lit one reads 12 rows) */
         u32 len = kh1_shader_vert_cg(i, text, sizeof text);
+        if (i == KH1_VERT_PPP) { /* (2026-11-17: written whole, not in the forms; b3870mesh.c's gpu_ref is its C) */
+            if (!len) ok = 0;
+            continue;
+        }
         memset(&run, 0, sizeof run);
         run.um = um;
         run.um_rows = 12;
@@ -925,7 +929,7 @@ static void vertex(void) {
                         if (d < -1e-3f || d > 1e-3f) tb++;
                         if (run.bad) tb++;
                     }
-            for (i = KH1_VERT_SKIN; i < KH1_VERT_VARIANTS; i++) { /* (the other variants never read the bit) */
+            for (i = KH1_VERT_SKIN; i < KH1_VERT_PPP; i++) { /* (the other variants never read the bit) */
                 kh1_shader_vert_cg(i, text, sizeof text);
                 if (strstr(text, "0.99999994")) tb++;
             }
@@ -1002,7 +1006,7 @@ static void vertex(void) {
             CHECK("vertex: a four-bone skinned shader sums its four bones' matrices times their positions", !sb);
             /* 2026-11-12: a five-bone one (KH1_VERT_SKIN5): the fifth bone's index from mi45.y, its position pos5 */
             sb = 0;
-            for (i = KH1_VERT_SKIN5; i < KH1_VERT_VARIANTS; i++) {
+            for (i = KH1_VERT_SKIN5; i < KH1_VERT_PPP; i++) {
                 static const f32 p5[4] = { -0.75f, 2.5f, 0.125f, 0.0625f };
                 f32 e[4];
                 kh1_shader_vert_cg(i, text, sizeof text);
@@ -1061,8 +1065,15 @@ static u32 field_off_sk(const char *name) { /* 2026-11-01: the same in KH1GpuVer
 }
 static int lay_skin; /* layout_diff reads KH1GpuVertSk's offsets and stride */
 static u32 lay_stride = KH1_VTX_STRIDE; /* 2026-11-07: the variant's (vertex.c kh1_vertex_stride) */
+static int lay_ppp; /* 2026-11-17: layout_diff reads KH1GpuVertPpp's offsets (vertex.h KH1_VERT_PPP) */
 static u32 field_off(const char *name) { /* where vertex.h's comment puts each input, by offsetof */
     if (lay_skin) return field_off_sk(name);
+    if (lay_ppp) {
+        if (name[0] == 'q') return (u32)(__SIZE_TYPE__)&((KH1GpuVertPpp *)0)->q0 + 12u * (u32)(name[1] - '0');
+        if (!strcmp(name, "st")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertPpp *)0)->s;
+        if (!strcmp(name, "col")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertPpp *)0)->rgba;
+        return (u32)(__SIZE_TYPE__)&((KH1GpuVertPpp *)0)->corner;
+    }
     if (!strcmp(name, "ci")) return (u32)(__SIZE_TYPE__)&((KH1GpuVertLit *)0)->pad[1]; /* 0.0.43: its colour block */
     if (!strcmp(name, "si")) return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->pad[1];    /* 0.0.45: a map one's scroll */
     if (name[0] == 'p') return (u32)(__SIZE_TYPE__)&((KH1GpuVert *)0)->x;
@@ -1097,7 +1108,9 @@ static u32 layout_diff(const char *cg, const KH1VtxAttr *a, u32 na) {
             a[n].offset + comps * size > lay_stride)
             bad++;
         /* the formats vertex.h gives: position and texcoords F32, colour and F U8N */
-        if ((a[n].name[0] == 'p' || a[n].name[0] == 't' || a[n].name[0] == 'n') != (a[n].format == KH1_VFMT_F32)) bad++;
+        if ((a[n].name[0] == 'p' || a[n].name[0] == 't' || a[n].name[0] == 'n' ||
+             (lay_ppp && (a[n].name[0] == 'q' || a[n].name[0] == 's'))) != (a[n].format == KH1_VFMT_F32))
+            bad++;
         n++;
     }
     return bad + (n != na);
@@ -1114,7 +1127,7 @@ static void layout(void) {
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi2 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk *)0)->mi2);
     CHECK("layout: KH1GpuVertSk5 is the five-bone stream's 104-byte stride, KH1GpuVertSk4's fields where they are there, "
           "mi5 after mi4", sizeof(KH1GpuVertSk5) == KH1_VTX_SKIN5_STRIDE && kh1_vertex_stride(KH1_VERT_SKIN5) == 104 &&
-              kh1_vertex_stride(KH1_VERT_VARIANTS - 1) == 104 && kh1_vertex_stride(KH1_VERT_MAP) == 32 &&
+              kh1_vertex_stride(KH1_VERT_PPP - 1) == 104 && kh1_vertex_stride(KH1_VERT_PPP) == 64 && kh1_vertex_stride(KH1_VERT_MAP) == 32 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->x4 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->x4 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->mi3 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi3 &&
               (u32)(__SIZE_TYPE__)&((KH1GpuVertSk5 *)0)->mi4 == (u32)(__SIZE_TYPE__)&((KH1GpuVertSk4 *)0)->mi4 &&
@@ -1125,10 +1138,11 @@ static void layout(void) {
     for (i = 0; i < KH1_VERT_VARIANTS; i++) {
         u32 n = kh1_vertex_attrs(i, a);
         kh1_shader_vert_cg(i, text, sizeof text);
-        lay_skin = (i >= KH1_VERT_SKIN && i < KH1_VERT_LIT) || i >= KH1_VERT_SKIN5;
+        lay_skin = (i >= KH1_VERT_SKIN && i < KH1_VERT_LIT) || (i >= KH1_VERT_SKIN5 && i < KH1_VERT_PPP);
+        lay_ppp = i == KH1_VERT_PPP;
         lay_stride = kh1_vertex_stride(i);
         if (!n || layout_diff(text, a, n)) bad++, printf("shadergen_test: layout: variant %u (%s)\n", i, kh1_vertkey_str(i));
-        lay_skin = 0;
+        lay_skin = lay_ppp = 0;
         lay_stride = KH1_VTX_STRIDE;
     }
     CHECK("layout: each vertex shader's inputs are vertex.h's attributes (names, components, offsets)", !bad);

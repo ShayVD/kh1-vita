@@ -107,7 +107,7 @@ const char *kh1_vertkey_str(u32 index) {
                                    "lit pos col uv fog", "lit pos col stq", "lit pos col stq fog", "map pos", "map pos col",
                                    "map pos col fog", "map pos col uv", "map pos col uv fog", "map pos col stq",
                                    "map pos col stq fog", "skin5 pos", "skin5 pos col", "skin5 pos col fog",
-                                   "skin5 pos col uv", "skin5 pos col uv fog", "skin5 pos col stq", "skin5 pos col stq fog" };
+                                   "skin5 pos col uv", "skin5 pos col uv fog", "skin5 pos col stq", "skin5 pos col stq fog", "ppp quad col stq" };
     return index < KH1_VERT_VARIANTS ? names[index] : "?";
 }
 
@@ -124,7 +124,8 @@ u32 kh1_vertex_variants(const KH1PipeSet *s, u32 *mask) {
 }
 
 u32 kh1_vertex_stride(u32 index) {
-    return index >= KH1_VERT_SKIN5  ? KH1_VTX_SKIN5_STRIDE /* (2026-11-12) */
+    return index == KH1_VERT_PPP    ? KH1_VTX_PPP_STRIDE /* (2026-11-17) */
+           : index >= KH1_VERT_SKIN5  ? KH1_VTX_SKIN5_STRIDE /* (2026-11-12) */
            : index >= KH1_VERT_MAP  ? KH1_VTX_STRIDE /* (0.0.45: KH1GpuVert) */
            : index >= KH1_VERT_LIT  ? KH1_VTX_LIT_STRIDE
            : index >= KH1_VERT_SKIN4 ? KH1_VTX_SKIN4_STRIDE
@@ -133,10 +134,18 @@ u32 kh1_vertex_stride(u32 index) {
 }
 
 u32 kh1_vertex_attrs(u32 index, KH1VtxAttr out[KH1_VTX_ATTRS]) {
-    u32 skin5 = index >= KH1_VERT_SKIN5, map = index >= KH1_VERT_MAP && !skin5, nat = index >= KH1_VERT_NAT,
+    u32 skin5 = index >= KH1_VERT_SKIN5 && index < KH1_VERT_PPP, map = index >= KH1_VERT_MAP && !skin5, nat = index >= KH1_VERT_NAT,
         lit = index >= KH1_VERT_LIT && index < KH1_VERT_MAP, skin = (index >= KH1_VERT_SKIN && index < KH1_VERT_LIT) || skin5,
         skin4 = (index >= KH1_VERT_SKIN4 && index < KH1_VERT_LIT) || skin5, tex, fog, n = 0;
     if (index >= KH1_VERT_VARIANTS) return 0;
+    if (index == KH1_VERT_PPP) { /* 2026-11-17 (G3b): KH1GpuVertPpp, in shadergen.c's input order */
+        static const char *qn[4] = { "q0", "q1", "q2", "q3" };
+        for (; n < 4; n++) out[n].name = qn[n], out[n].offset = (u8)(12 * n), out[n].format = KH1_VFMT_F32, out[n].count = 3;
+        out[n].name = "col", out[n].offset = 56, out[n].format = KH1_VFMT_U8N, out[n++].count = 4;
+        out[n].name = "st", out[n].offset = 48, out[n].format = KH1_VFMT_F32, out[n++].count = 2;
+        out[n].name = "cn", out[n].offset = 60, out[n].format = KH1_VFMT_U8N, out[n++].count = 1;
+        return n;
+    }
     if (skin5) index -= KH1_VERT_SKIN5;
     else if (map) index -= KH1_VERT_MAP;
     else if (lit) index -= KH1_VERT_LIT;

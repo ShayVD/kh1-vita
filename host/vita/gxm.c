@@ -2517,7 +2517,7 @@ int kh1_vita_gxm_init(void) {
         }
     /* 2026-11-12: the five-bone ones (natvb13b5) on their own */
     kh1_vita_gxm_sk5_ok = kh1_vita_gxm_skin_ok;
-    for (i = KH1_VERT_SKIN5; i < KH1_VERT_VARIANTS && kh1_vita_gxm_sk5_ok; i++)
+    for (i = KH1_VERT_SKIN5; i < KH1_VERT_PPP && kh1_vita_gxm_sk5_ok; i++)
         if (vert_load(i)) {
             kh1_vita_log("kh1-gxm: five-bone vertex shader %u (%s) unavailable: natvb13b5 is off\n", i, kh1_vertkey_str(i));
             kh1_vita_gxm_sk5_ok = 0;

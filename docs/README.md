@@ -12,6 +12,8 @@ and the tools evaluated for this port.
 | origin/main #80–#95 merged (2026-11-15): what came, the conflicts, what it means for the next steps | [main merge 2026-11-15](main-merge-2026-11-15.md) |
 | PR 99's review fixes (2026-11-16): main #96–#104 merged, C4's cut batches, drawrep off by default, host and Vita results | [PR 99 review fixes](pr99-review-fixes.md) |
 | Native objects renderer (renderer B): costs per chain, milestones | [objects](native-objects-renderer.md) |
+| The waterfall pool's fill and CPU cost; PPP effects' discard (`fxnodiscard`) | [waterfall](waterfall-fill.md) |
+| A native b3870 (PPP flag-4 models projected on the GPU): design | [b3870](native-b3870.md) |
 | origin/main merged (#67–#75) and the plan reviewed: map or renderer B | [main merge 2026-11-13](main-merge-2026-11-13.md) |
 | Live view A/B on hardware: waterfall, sky, ground, horizon; loose 256×256 texture, GS-worker sync, behind-eye P3 | [0.0.107 live views](destiny-islands-live-views-0.0.107.md) |
 | Vita-native action plan: PS2 subsystem map, far-plane P2/P3, five-bone P13, texture/palette premises corrected | [Vita-native action plan](vita-native-action-plan.md) |

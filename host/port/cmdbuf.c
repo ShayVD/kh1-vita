@@ -22,6 +22,65 @@ static void jb_open(KH1CmdRec *r, const KH1Cmd *c, u32 home, u32 skin);
 static void jb_close(KH1CmdRec *r);
 static void jb_drop(const KH1CmdRec *r);
 extern int kh1_cmd_fillstat;
+extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims,
+    kh1_cmd_fill_a0wkpx;
+u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn, kh1_cmd_fill_adk[3], kh1_cmd_fill_adkpx[3]; /* (fill_box: the discarding groups, the alpha readers) */
+/* 0.0.68 (fillstat): a primitive group's bounding box, in K pixels.  2026-11-17 (docs/waterfall-fill.md, the plan's
+ * step 1): apart, the blended groups every vertex of which has alpha 0 where alpha 0 leaves the colour as it was: a
+ * MODULATE texture function (the source alpha the vertex's times the texel's, or the vertex's), a GS blend whose C is
+ * As and D is Cd ((A - B) x 0 + Cd), the GS formula (no frame read), no depth write; a0w those of them that write
+ * the frame's alpha (the GS writes As there unless FBMSK keeps it: not free to skip without looking further) */
+static void fill_box(const KH1GpuVert *w, u32 n, const KH1DrawState *d) {
+    f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
+    u32 j, a = w[0].rgba[3];
+    for (j = 1; j < n; j++) {
+        if (w[j].x < x0) x0 = w[j].x;
+        if (w[j].x > x1) x1 = w[j].x;
+        if (w[j].y < y0) y0 = w[j].y;
+        if (w[j].y > y1) y1 = w[j].y;
+        a |= w[j].rgba[3];
+    }
+    ar = (x1 - x0) * (y1 - y0);
+    if (ar > 0.0f && ar < 1.0e7f) {
+        u32 k = (u32)(ar * (1.0f / 1024.0f));
+        kh1_cmd_fill_kpx += k;
+        if (d->pipe[0].blend) {
+            /* (C = As, D = Cd, the GS formula: a fragment of alpha 0 leaves the colour as it was) */
+            int keeps = d->blend.csel == 0 && (d->blend.abcd >> 6 & 3) == 1 && d->blend.kind != KH1_BLEND_FETCH &&
+                        !d->pipe[0].shader.fetch;
+            kh1_cmd_fill_bkpx += k;
+            if (!a && keeps && d->pipe[0].shader.tfx == 0 && !d->pipe[0].zwrite && d->n == 1) {
+                kh1_cmd_fill_a0kpx += k;
+                kh1_cmd_fill_a0prims++;
+                if (d->blend.mask >> 3 & 1) kh1_cmd_fill_a0wkpx += k;
+            }
+            /* 2026-11-17 (docs/waterfall-fill.md): the blended groups whose shader discards (the alpha test), by what
+             * replacing the discard with an alpha-0 output would change: [0] nothing (the colour kept, no depth or
+             * alpha write), [1] only the frame's alpha (it writes it), [2] more (a depth write, a second draw, a
+             * blend that does not keep the colour at alpha 0); [3] of [0] + [1] the tests that fail only at alpha 0
+             * (GREATER 0, NOTEQUAL 0, GEQUAL 1: the failing fragments are alpha 0 already) */
+            if (d->pipe[0].shader.discard == KH1_DISCARD_FAIL) {
+                u32 w2 = !keeps || d->pipe[0].zwrite || d->n != 1 ? 2 : (d->pipe[0].mask >> 3 & 1) ? 1 : 0;
+                kh1_cmd_fill_dkpx[w2] += k;
+                kh1_cmd_fill_dn[w2]++;
+                if (w2 < 2 && ((d->atest.atst == KH1_ATST_GREATER && d->atest.aref == 0) ||
+                               (d->atest.atst == KH1_ATST_NOTEQUAL && d->atest.aref == 0) ||
+                               (d->atest.atst == KH1_ATST_GEQUAL && d->atest.aref == 1)))
+                    kh1_cmd_fill_dkpx[3] += k, kh1_cmd_fill_dn[3]++;
+            }
+        }
+        /* (the groups that read the frame's alpha: a blend with C = Ad, a frame read, DATE's set-up) */
+        { /* (by kind: [0] a C = Ad blend, [1] a frame read, [2] DATE's set-up; their pixels) */
+            int rk = d->setup ? 2 : d->pipe[0].shader.fetch ? 1 : d->pipe[0].blend && d->blend.csel == 1 ? 0 : -1;
+            if (rk >= 0) {
+                kh1_cmd_fill_adn++;
+                kh1_cmd_fill_adk[rk]++;
+                if (ar > 0.0f && ar < 1.0e7f) kh1_cmd_fill_adkpx[rk] += (u32)(ar * (1.0f / 1024.0f));
+            }
+        }
+    }
+    kh1_cmd_fill_prims++;
+}
 extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -405,7 +464,8 @@ static void clears(const KH1CmdRec *r, KH1CmdPass *p) {
 
 /* 2026-11-07: a native draw's vertex size by its kind (KH1Cmd.skin): KH1GpuVert, KH1GpuVertSk, KH1GpuVertSk4 */
 static u32 sk_stride(u32 skin) {
-    return skin == 5   ? (u32)sizeof(KH1GpuVertSk5) /* (2026-11-12: natvb13's five-bone entries) */
+    return skin == 6   ? (u32)sizeof(KH1GpuVertPpp) /* (2026-11-17: b3870gpu's PPP quads) */
+           : skin == 5 ? (u32)sizeof(KH1GpuVertSk5) /* (2026-11-12: natvb13's five-bone entries) */
            : skin == 4 ? (u32)sizeof(KH1GpuVert) /* (0.0.45: natvb3's map entries) */
            : skin == 3 ? (u32)sizeof(KH1GpuVertLit) /* (0.0.42: natvb12's lit entries) */
            : skin == 2 ? (u32)sizeof(KH1GpuVertSk4)
@@ -585,24 +645,8 @@ static void prim(KH1CmdRec *r, const KH1BatchKey *k, u32 src) {
         c->lost = 1;
     } else {
         if (v) memcpy(at, v, n * stride);
-        if (v && stride == (u32)sizeof(KH1GpuVert) && kh1_cmd_fillstat) { /* 0.0.68: the screen the GS path's draws cover */
-            const KH1GpuVert *w = (const KH1GpuVert *)v;
-            f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
-            u32 i;
-            for (i = 1; i < n; i++) {
-                if (w[i].x < x0) x0 = w[i].x;
-                if (w[i].x > x1) x1 = w[i].x;
-                if (w[i].y < y0) y0 = w[i].y;
-                if (w[i].y > y1) y1 = w[i].y;
-            }
-            ar = (x1 - x0) * (y1 - y0);
-            if (ar > 0.0f && ar < 1.0e7f) {
-                u32 k = (u32)(ar * (1.0f / 1024.0f));
-                kh1_cmd_fill_kpx += k;
-                if (d->pipe[0].blend) kh1_cmd_fill_bkpx += k;
-            }
-            kh1_cmd_fill_prims++;
-        }
+        if (v && stride == (u32)sizeof(KH1GpuVert) && kh1_cmd_fillstat) /* 0.0.68: the screen the GS path's draws cover */
+            fill_box((const KH1GpuVert *)v, n, d);
         if (v && c->sk != 0.0f && stride == (u32)sizeof(KH1GpuVert)) { /* wide screen: s (over TW's 2^n texels) over the target's whole width, the same texels: a
                              * full-screen pass's u, stretched to the view, runs past 512 (the frame copy's 0 .. 678) */
             u32 i;
@@ -730,24 +774,7 @@ int kh1_cmd_prims_put(KH1CmdRec *r, const KH1DrawState *d, const KH1GpuVert *v, 
     if (c->samples && c->samples - 1 == p->tgt) p->feedback = 1;
     memcpy(o, v, bytes);
     if (kh1_cmd_fillstat) /* 0.0.68, as prim() a primitive */
-        for (i = 0; i < count; i++) {
-            const KH1GpuVert *w = v + i * nper;
-            f32 x0 = w[0].x, x1 = w[0].x, y0 = w[0].y, y1 = w[0].y, ar;
-            u32 j;
-            for (j = 1; j < nper; j++) {
-                if (w[j].x < x0) x0 = w[j].x;
-                if (w[j].x > x1) x1 = w[j].x;
-                if (w[j].y < y0) y0 = w[j].y;
-                if (w[j].y > y1) y1 = w[j].y;
-            }
-            ar = (x1 - x0) * (y1 - y0);
-            if (ar > 0.0f && ar < 1.0e7f) {
-                u32 k = (u32)(ar * (1.0f / 1024.0f));
-                kh1_cmd_fill_kpx += k;
-                if (d->pipe[0].blend) kh1_cmd_fill_bkpx += k;
-            }
-            kh1_cmd_fill_prims++;
-        }
+        for (i = 0; i < count; i++) fill_box(v + i * nper, nper, d);
     if (c->sk != 0.0f) {
         f32 kk = c->sk;
         for (i = 0; i < n; i++) ((KH1GpuVert *)(void *)o)[i].s *= kk;
@@ -1290,7 +1317,7 @@ int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
 int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const void *xv, const u16 *xi, u32 n,
                        const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq, u32 skin) {
     int drawn;
-    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 5) return 0; /* (2026-11-12: 5, the five-bone entries) */
+    if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 6) return 0; /* (2026-11-12: 5, the five-bone entries; 6 PPP's) */
     if (kh1_cmd_natvbcheck && (!skin || skin == 4)) vb_check((const KH1GpuVert *)xv, xi, n, nmat, home, r);
     if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
     r->in_xi = xi;
@@ -2044,7 +2071,7 @@ int kh1_cmd_native_bj(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *
  * primitive groups measured: an estimate of the GPU's fill (the 0.0.67 Dive's effects: the GPU ~1.4 s a window busy) */
 int kh1_cmd_fillstat = 0; /* 2026-11-14: opt-in (a bounding box a GS path primitive on the GPU thread, ~50-65 K a 2 s
                            * window in Traverse Town: profiling); the host's KH1_HOST_FILLSTAT */
-u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
+u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx, kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
 int kh1_cmd_natbjk = 1;
 u32 kh1_cmd_natbjk_put, kh1_cmd_natbjk_hits, kh1_cmd_natbjk_gone, kh1_cmd_natbjk_noroom;
 int kh1_cmd_jc_put(const u32 *ix, u32 n, u32 *ent, u32 *gen, u32 *goff) {
@@ -2110,7 +2137,7 @@ static int native(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, c
      * fragment shader reads.  Without mi's bit 7 its w is 1, so the divide changes nothing */
     if (d->pipe[0].shader.tex) d = lin_of(r, d, &nd); /* (2026-11-14, keymemo: once a state) */
     if (r->in_xj ? 0 /* (natbjoin: a chain's draw is a command of its own) */
-        : r->in_xi ? kh1_cmd_natvbjoin && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
+        : r->in_xi ? kh1_cmd_natvbjoin && skin != 6 && vb_join(r, d, p, v, r->in_xi, n, mats, nmat, r->in_home, cull, skin)
                    : kh1_cmd_natjoin && nat_join(r, d, p, v, n, mats, nmat, cull, skin)) {
         CMD_MARK(4);
         return 1;

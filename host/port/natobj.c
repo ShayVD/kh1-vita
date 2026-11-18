@@ -273,9 +273,10 @@ u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
 u32 kh1_natobj_reserve_mb = 2;
 KH1NatObjDraw kh1_natobj_drawn;
+extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
     u32 r = kh1_natobj_reserve_mb << 20;
-    return kh1_natobj >= 2 && arena_bytes > 4 * r ? r : 0;
+    return (kh1_natobj >= 2 || (&kh1_b3870_gpu && kh1_b3870_gpu)) && arena_bytes > 4 * r ? r : 0;
 }
 typedef struct {
     u8 state;          /* 0 not built, 1 ready, 2 failed (the reason in why) */
@@ -292,6 +293,46 @@ static s16 no_pl_bone[8192];
 static u16 no_pl_nmat[4096];
 static u32 no_pay[2 + 2 + 32 * 4][4];
 static void no_mesh_drop(const NoEnt *e) { no_mesh[e - no_tab].state = 0; }
+/* 2026-11-17 (docs/native-b3870.md G3b): room in the reserve for another user (b3870mesh.c), laid out again with O4's
+ * (kh1_natobj_res_gen counts the layouts: a mesh of an older one is gone); _seq notes a draw from it */
+u32 kh1_natobj_res_gen;
+static int no_res_ready(void);
+static void no_res_reset(void) {
+    u32 i; /* (full, and the GPU past every stub drawn from it: laid out again) */
+    if (!no_res_full || (s32)(kh1_natvb_done - no_res_seq) < 0) return;
+    for (i = 0; i < NO_TAB; i++) no_mesh[i].state = 0;
+    { /* (natjc's kept lists naming these pages are stale now: natmap's rule) */
+        u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
+        for (p = no_res_base / sz; p < (no_res_base + no_res_size + sz - 1) / sz && p < KH1_NATVB_PAGES; p++)
+            kh1_natvb_page_epoch[p]++;
+    }
+    no_res_used = 0;
+    no_res_full = 0;
+    kh1_natobj_res_gen++;
+    kh1_natobj_drawn.resets++;
+}
+/* 0.0.178 on the Vita (b3870gpu: "no room" for good after a room change): a full reserve is laid out again only once
+ * the GPU is past every draw from it, and its meshes kept being drawn, so that never came.  Full, every user draws
+ * as before (the chain, b3870's batches) until the GPU catches up: 1 while it is so */
+int kh1_natobj_res_full(void) {
+    if (!no_res_full) return 0;
+    no_res_reset();
+    return no_res_full;
+}
+int kh1_natobj_res_alloc(u32 bytes, u32 *off) {
+    if (!no_res_ready()) return 0;
+    no_res_reset();
+    bytes = (bytes + 31) & ~31u;
+    if (no_res_used + bytes > no_res_size) {
+        no_res_full = 1;
+        return 0;
+    }
+    *off = no_res_base + no_res_used;
+    no_res_used += bytes;
+    kh1_natobj_drawn.reserve_used = no_res_used;
+    return 1;
+}
+void kh1_natobj_res_seq(void) { no_res_seq = kh1_natvb_seq; }
 static int no_res_ready(void) {
     u32 r;
     if (no_res_size) return 1;
@@ -424,17 +465,9 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     kh1_vu1_obj_key(&rgba, &f, &fl);
     *rgba_o = rgba;
     *f_o = f;
-    if (m->state == 0 && no_res_full && (s32)(kh1_natvb_done - no_res_seq) >= 0) {
-        u32 i; /* (full, and the GPU past every stub drawn from it: laid out again) */
-        for (i = 0; i < NO_TAB; i++) no_mesh[i].state = 0;
-        { /* (natjc's kept lists naming these pages are stale now: natmap's rule) */
-            u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
-            for (p = no_res_base / sz; p < (no_res_base + no_res_size + sz - 1) / sz && p < KH1_NATVB_PAGES; p++)
-                kh1_natvb_page_epoch[p]++;
-        }
-        no_res_used = 0;
-        no_res_full = 0;
-        s->resets++;
+    if (no_res_full) { /* (full: the chain until the GPU is past the reserve's draws, then laid out again) */
+        no_res_reset();
+        if (no_res_full) { s->no[3]++; *why = (int)(3); return 0; }
     }
     if (m->state == 0 && !no_mesh_build(e, m, rgba, f)) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
     if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }

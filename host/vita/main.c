@@ -487,6 +487,11 @@
  *       vu0rnat=0x50          the builders written as native C (host/port/vu0r_native.c) by vu0r='s bits: 0x10
  *                             func_001b3870, 0x40 func_001b8198; 0 for the translation (the same output)
  *       vu0rnatab=1           (opt-in) vu0rnat flipped between 0 and its mask each log window: an A/B in one run
+ *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
+ *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r
+ *                             line's b3870gpu counts)
+ *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
+ *                             vertices, parameters and matrices from the picture before (the vu0r line's b3870rep)
  *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
  *       vu0rflags=0           2026-11-13 (busy-profile): the translated builders' flagged FMACs store the result and
  *                             test each field with a VFP compare (as before); 1, the default: the MAC / status flags
@@ -640,6 +645,12 @@
  *                             auto-suspend off (the screen may go off); 0 none, the system's idle timers as before
  *       wdprio=N              the watchdog's priority against the game's threads (2026-11-01): -20, the default, above
  *                             them; 0 theirs, as before (it then waits for the GPU thread on the third core)
+ *       fxnodiscard=0         2026-11-17 (on by default on the Vita since 0.0.181; docs/waterfall-fill.md): blended draws whose alpha test fails
+ *                             only at alpha 0 under a blend that keeps the colour there are drawn with no discard (the
+ *                             colour the same; the frame's alpha written 0 where the GS leaves it)
+ *       fxcheap=N             2026-11-17 (diagnostic, off by default; docs/waterfall-fill.md): the GS path's blended
+ *                             draws (the effects) with a cheaper fragment shader, a bit a cut: 1 no alpha test, 2 no
+ *                             fog, 4 no TEXA, 8 no region clamp; 15 all (0.0.169's 1): the picture may be wrong
  *       fastfs=N              0.0.97 (vitagl.c, docs/gpu-fill.md): the fragment shaders' fast form: 2, the default,
  *                             the GS's colour steps on the 0..1 scale without their rounding (a colour within a few
  *                             steps of 255) and the texel read straight from the interpolated coordinate where it can;
@@ -3793,11 +3804,50 @@ static int watchdog(SceSize args, void *argp) {
                         }
                         { /* 0.0.68 (cmdbuf.c fillstat) */
                             extern int kh1_cmd_fillstat;
-                            extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims;
-                            static u32 fk0, fb0, fp0;
+                            extern u32 kh1_cmd_fill_kpx, kh1_cmd_fill_bkpx, kh1_cmd_fill_prims, kh1_cmd_fill_a0kpx,
+                                kh1_cmd_fill_a0prims, kh1_cmd_fill_a0wkpx;
+                            static u32 fk0, fb0, fp0, fa0, fan0, faw0;
                             vlog("kh1-vita: fillstat=%d: the GS path's draws cover ~%u M pixels a window (%u M blended) in %u "
-                                 "primitive groups (bounding boxes)\n", kh1_cmd_fillstat, (kh1_cmd_fill_kpx - fk0) >> 10,
-                                 (kh1_cmd_fill_bkpx - fb0) >> 10, kh1_cmd_fill_prims - fp0);
+                                 "primitive groups (bounding boxes); invisible (alpha 0, a blend that keeps the colour): %u M "
+                                 "pixels in %u groups, %u M of them writing the frame's alpha\n", kh1_cmd_fillstat,
+                                 (kh1_cmd_fill_kpx - fk0) >> 10, (kh1_cmd_fill_bkpx - fb0) >> 10, kh1_cmd_fill_prims - fp0,
+                                 (kh1_cmd_fill_a0kpx - fa0) >> 10, kh1_cmd_fill_a0prims - fan0, (kh1_cmd_fill_a0wkpx - faw0) >> 10);
+                            fa0 = kh1_cmd_fill_a0kpx;
+                            fan0 = kh1_cmd_fill_a0prims;
+                            faw0 = kh1_cmd_fill_a0wkpx;
+                            { /* 2026-11-17 (cmdbuf.c fill_box, docs/waterfall-fill.md): the alpha test's discards */
+                                extern u32 kh1_cmd_fill_dkpx[4], kh1_cmd_fill_dn[4], kh1_cmd_fill_adn;
+                                static u32 dk0[4], dn0[4], ad0;
+                                u32 q;
+                                if (kh1_cmd_fillstat)
+                                    vlog("kh1-vita: fillstat discards: blended groups whose shader discards, M pixels "
+                                         "(groups): alpha 0 in its place would change nothing %u (%u), only the frame's "
+                                         "alpha %u (%u), more %u (%u); of the first two, failing only at alpha 0 %u (%u); "
+                                         "groups reading the frame's alpha %u\n",
+                                         (kh1_cmd_fill_dkpx[0] - dk0[0]) >> 10, kh1_cmd_fill_dn[0] - dn0[0],
+                                         (kh1_cmd_fill_dkpx[1] - dk0[1]) >> 10, kh1_cmd_fill_dn[1] - dn0[1],
+                                         (kh1_cmd_fill_dkpx[2] - dk0[2]) >> 10, kh1_cmd_fill_dn[2] - dn0[2],
+                                         (kh1_cmd_fill_dkpx[3] - dk0[3]) >> 10, kh1_cmd_fill_dn[3] - dn0[3],
+                                         kh1_cmd_fill_adn - ad0);
+                                {
+                                    extern u32 kh1_cmd_fill_adk[3], kh1_cmd_fill_adkpx[3];
+                                    extern int kh1_drawstate_nodiscard;
+                                    extern u32 kh1_drawstate_nodiscard_n;
+                                    static u32 ak0[3], akp0[3], nd0;
+                                    if (kh1_cmd_fillstat)
+                                        vlog("kh1-vita: fillstat alpha readers (groups, K pixels): C = Ad blends %u (%u), "
+                                             "frame reads %u (%u), DATE set-ups %u (%u); fxnodiscard=%d: %u draw states "
+                                             "made with no discard\n", kh1_cmd_fill_adk[0] - ak0[0],
+                                             kh1_cmd_fill_adkpx[0] - akp0[0], kh1_cmd_fill_adk[1] - ak0[1],
+                                             kh1_cmd_fill_adkpx[1] - akp0[1], kh1_cmd_fill_adk[2] - ak0[2],
+                                             kh1_cmd_fill_adkpx[2] - akp0[2], kh1_drawstate_nodiscard,
+                                             kh1_drawstate_nodiscard_n - nd0);
+                                    for (q = 0; q < 3; q++) ak0[q] = kh1_cmd_fill_adk[q], akp0[q] = kh1_cmd_fill_adkpx[q];
+                                    nd0 = kh1_drawstate_nodiscard_n;
+                                }
+                                for (q = 0; q < 4; q++) dk0[q] = kh1_cmd_fill_dkpx[q], dn0[q] = kh1_cmd_fill_dn[q];
+                                ad0 = kh1_cmd_fill_adn;
+                            }
                             { /* 0.0.97 (vitagl.c fastfs, docs/gpu-fill.md) */
                                 extern int kh1_vita_fastfs;
                                 extern u32 kh1_vita_fastfs_draws[3], kh1_vita_fastfs_scaled;
@@ -3807,6 +3857,16 @@ static int watchdog(SceSize args, void *argp) {
                                      "view)\n", kh1_vita_fastfs, kh1_vita_fastfs_draws[0] - fd0[0],
                                      kh1_vita_fastfs_draws[1] - fd0[1], kh1_vita_fastfs_draws[2] - fd0[2],
                                      kh1_vita_fastfs_scaled - fs0);
+                                { /* 2026-11-17 (vitagl.c fxcheap, diagnostic) */
+                                    extern int kh1_vita_fxcheap;
+                                    extern u32 kh1_vita_fxcheap_progs;
+                                    if (kh1_vita_fxcheap)
+                                        vlog("kh1-vita: fxcheap=%d (diagnostic, the picture may be wrong): the GS path's "
+                                             "blended draws without%s%s%s%s; %u such programs so far\n", kh1_vita_fxcheap,
+                                             kh1_vita_fxcheap & 1 ? " alpha test" : "", kh1_vita_fxcheap & 2 ? " fog" : "",
+                                             kh1_vita_fxcheap & 4 ? " TEXA" : "", kh1_vita_fxcheap & 8 ? " region clamp" : "",
+                                             kh1_vita_fxcheap_progs);
+                                }
                                 memcpy(fd0, kh1_vita_fastfs_draws, sizeof fd0);
                                 fs0 = kh1_vita_fastfs_scaled;
                             }
@@ -4087,7 +4147,7 @@ static int watchdog(SceSize args, void *argp) {
             }
             { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls and packet KiB (host/port/vu0r.c) */
                 int kh1_vu0r_line(char *buf, int n);
-                char b[1024];
+                char b[2048]; /* (2026-11-17: b3870rep and G1 lengthen it) */
                 kh1_vu0r_line(b, sizeof b);
                 vlog("kh1-vita: %s\n", b);
                 { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
@@ -4561,6 +4621,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rnat") == 0) { extern int kh1_vu0r_nat; kh1_vu0r_nat = (int)strtol(v, 0, 0); } /* vu0-native */
     else if (strcmp(line, "vu0rnatab") == 0) { extern int kh1_vu0r_natab; kh1_vu0r_natab = atoi(v); } /* vu0-native */
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
+    else if (strcmp(line, "b3870rep") == 0) { extern int kh1_vu0r_rep; kh1_vu0r_rep = atoi(v); } /* 2026-11-17 (vu0r.c) */
+    else if (strcmp(line, "b3870gpu") == 0) { extern int kh1_b3870_gpu; kh1_b3870_gpu = atoi(v); } /* 2026-11-17 (b3870mesh.c) */
     else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0rflags") == 0) { extern int kh1_vu0r_nflags; kh1_vu0r_nflags = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0inl") == 0) { extern int kh1_vu0_inl; kh1_vu0_inl = atoi(v) != 0; } /* busy-profile */
@@ -4576,6 +4638,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natrecskip") == 0) kh1_cmd_natrecskip = atoi(v); /* 2026-11-14 (cmdbuf.c on_event) */
     else if (strcmp(line, "natfold") == 0) { extern int kh1_nat_foldfast; kh1_nat_foldfast = atoi(v); } /* 2026-11-14 (natdraw.c kh1_nat_fold) */
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
+    else if (strcmp(line, "fxcheap") == 0) { extern int kh1_vita_fxcheap; kh1_vita_fxcheap = atoi(v); } /* 2026-11-17 (vitagl.c, diagnostic) */
+    else if (strcmp(line, "fxnodiscard") == 0) { extern int kh1_drawstate_nodiscard; kh1_drawstate_nodiscard = atoi(v); } /* 2026-11-17 (drawstate.c) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);
@@ -4736,6 +4800,17 @@ static void config(char *iso, int n) {
         extern int kh1_natobj;
         kh1_natobj = 2; /* 2026-11-17 (docs/native-objects-renderer.md, 0.0.167): O4 on by default on the Vita (natobj.c's,
                          * the host's, is 0); natobj=0 turns it off */
+    }
+    {
+        extern int kh1_b3870_gpu;
+        kh1_b3870_gpu = 1; /* 2026-11-18 (docs/native-b3870.md, 0.0.181): PPP's flag-4 quads on the GPU by default on the
+                            * Vita (b3870mesh.c's, the host's, is 0); b3870gpu=0 turns it off */
+    }
+    {
+        extern int kh1_drawstate_nodiscard;
+        kh1_drawstate_nodiscard = 1; /* 2026-11-18 (docs/waterfall-fill.md, 0.0.172 / 0.0.180): the alpha test's discard
+                                      * left out where it changes nothing on screen, by default on the Vita (drawstate.c's,
+                                      * the host's, is 0); fxnodiscard=0 turns it off */
     }
     vpk_config_read(path, config_key, &o);
 }
