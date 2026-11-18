@@ -88,30 +88,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-8",
+  "started_at": "2026-11-18T21:05:00Z"
+ },
+ "batch": {
+  "n": 8,
+  "branch": "autopilot-batch-8",
+  "base": "a6ffb4ede6a51ec5b848b5bb618fab78ea29b751",
+  "issues": [
+   183
+  ],
+  "merges": [
+   "7cc8dcb5"
+  ],
+  "step": "building"
+ },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 183,
-   "branch": "auto/183-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-183",
-   "pids": [],
-   "started_at": "2026-11-18T20:22:00Z",
-   "files": [
-    "host/null/",
-    "host/vita/",
-    "host/port/",
-    "docs/tt-room10-walks.md"
-   ],
-   "step": "gating: make test",
-   "next": "batch 8"
-  }
- ]
+ "gating": []
 }
 ```
 
