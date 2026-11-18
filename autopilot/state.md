@@ -11,29 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "phase": 8,
  "workers": [
   {
-   "issue": 171,
-   "branch": "auto/171-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-171",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "tests/host/ps2mc_test.py",
-    "tests/host/"
-   ]
-  },
-  {
-   "issue": 187,
-   "branch": "auto/187-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-187",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "host/vita/perfcount.c",
-    "host/port/",
-    "docs/perfcount.md"
-   ]
-  },
-  {
    "issue": 181,
    "branch": "auto/181-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-181",
@@ -44,10 +21,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ]
   }
  ],
- "last_good": "e2c1e311bbb6c8f2eeda12960bc1ec789a707132",
+ "last_good": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-4",
-  "commit": "e2c1e311bbb6c8f2eeda12960bc1ec789a707132"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-5",
+  "commit": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5"
  },
  "hardware_runs": [
   {
@@ -127,18 +104,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issue": null,
   "step": 1,
   "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-5",
-  "started_at": "2026-11-18T16:20:00Z"
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
+  "started_at": "2026-11-18T17:30:00Z"
  },
  "batch": {
-  "n": 5,
-  "branch": "autopilot-batch-5",
-  "base": "e2c1e311bbb6c8f2eeda12960bc1ec789a707132",
+  "n": 6,
+  "branch": "autopilot-batch-6",
+  "base": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5",
   "issues": [
-   179
+   171,
+   187
   ],
   "merges": [
-   "e44546cc"
+   "1039b308",
+   "698856af"
   ],
   "step": "building"
  },
@@ -209,3 +188,5 @@ continue.
 - 2026-11-18 phase 8: #180 done (room 3 stall = effects stepped 64x per step in a cutscene skip run; host profile 80% PPP); gated into batch 4 (open); filed #186 (fix) and #187 (PPP counters).
 - 2026-11-18 phase 8: #173 gated (make test macOS 0) into batch 4 (#180 #173).
 - 2026-11-18T15:50Z phase 8: batch 4 (#180 #173) testing early: every other issue waits on its files or #179's; build + routes + step 5 in one background job.
+
+- 2026-11-18 16:40: a tick commit with `git commit -a` (77b26797) took in the main checkout's stale submodule checkouts (decomp bf2bf0cd, vitaGL 2b5f738); batch 5's first build failed returncheck on that old decomp. Restored in the next commit. Tick commits stage only `autopilot/state.md` (`git add autopilot/state.md`), never `-a`.
