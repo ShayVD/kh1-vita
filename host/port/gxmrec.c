@@ -64,6 +64,8 @@ typedef struct {
     u32 tile, tile2;     /* (regtile, regmap) the bound texture's tile form on u and on v: tile_of() of the command that set it */
     int region;
     s16 sx0, sy0, sx1, sy1;
+    int uni;             /* (cmdptr) SET_UNIFORMS given in the scene, with uoff */
+    u32 uoff;
 } Bound;
 
 static void end_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b) {
@@ -99,6 +101,7 @@ static void begin_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 pass) {
         c->dload = p->depth != KH1_DS_NONE ? p->dload : KH1_LOAD_DONT_CARE;
         c->cleared = p->cleared;
         c->uoff = p->uoff;
+        c->alias = p->copy != 0; /* (cmdbuf.h shcopy: a copy of the slot, not the slot a lookup by kind wants) */
         if (p->load == KH1_LOAD_LOAD) g->frame.loads++;
     }
     g->frame.scenes++;
@@ -112,10 +115,10 @@ int kh1_gxm_fragcut = 1;
 u32 kh1_gxm_fragcut_draws, kh1_gxm_fragcut_exact;
 /* the command's pipeline, or `out` filled with its cheaper equal; *exact: it must run in the exact form */
 static const KH1PipeKey *frag_cut(const KH1CmdRec *r, const KH1Cmd *k, KH1PipeKey *out, u8 *exact) {
-    const KH1PipeKey *q = &k->d.pipe[0];
+    const KH1PipeKey *q = &k->d->pipe[0];
     const KH1ShaderKey *s = &q->shader;
     *exact = 0;
-    if (!kh1_gxm_fragcut || k->d.n != 1 || k->d.setup || k->nmat || k->xv || k->xi32 || !k->hasv || k->lost || !k->nv || k->nv > 384) return q;
+    if (!kh1_gxm_fragcut || k->d->n != 1 || k->d->setup || k->nmat || k->xv || k->xi32 || !k->hasv || k->lost || !k->nv || k->nv > 384) return q;
     if (s->tex != KH1_TEXFMT_RGBA8 || !s->texa || s->setup || s->fetch || s->fog || s->discard || s->lin) return q;
     if (q->blend || (q->mask & 8) || q->stencil || q->cls != KH1_PA_TRIANGLES) return q; /* its alpha goes nowhere */
     if ((s->tfx & 3) != KH1_TFX_MODULATE && (s->tfx & 3) != KH1_TFX_DECAL) return q;
@@ -130,7 +133,7 @@ static const KH1PipeKey *frag_cut(const KH1CmdRec *r, const KH1Cmd *k, KH1PipeKe
     out->shader.texa = 0;
     out->shader.tfx = KH1_TFX_DECAL;
     out->shader.tcc = 1;
-    if (k->d.sampler.linear && kh1_gxm_fragcut != 2) *exact = 1, kh1_gxm_fragcut_exact++;
+    if (k->d->sampler.linear && kh1_gxm_fragcut != 2) *exact = 1, kh1_gxm_fragcut_exact++;
     kh1_gxm_fragcut_draws++;
     return out;
 }
@@ -144,7 +147,7 @@ static u32 tile_of(const KH1SamplerAxis *a) { /* (2026-11-15, regmap: an axis a 
 
 static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     const KH1Cmd *k = &r->cmd[ci];
-    const KH1DrawState *d = &k->d;
+    const KH1DrawState *d = k->d;
     const KH1PipeKey *ps[4];
     KH1PipeKey clear, cut;
     KH1GxmCall *c;
@@ -186,24 +189,30 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
         b->tile2 = tile_of(&d->sampler.v);
         g->frame.textures++;
     }
-    if (!b->region || b->sx0 != k->k.sx0 || b->sy0 != k->k.sy0 || b->sx1 != k->k.sx1 || b->sy1 != k->k.sy1) {
+    if (!b->region || b->sx0 != k->k->sx0 || b->sy0 != k->k->sy0 || b->sx1 != k->k->sx1 || b->sy1 != k->k->sy1) {
         c = emit(g, KH1_GXM_SET_REGION, ci);
         if (c) {
-            c->sx0 = (s16)k->k.sx0;
-            c->sy0 = (s16)k->k.sy0;
-            c->sx1 = (s16)k->k.sx1;
-            c->sy1 = (s16)k->k.sy1;
+            c->sx0 = (s16)k->k->sx0;
+            c->sy0 = (s16)k->k->sy0;
+            c->sx1 = (s16)k->k->sx1;
+            c->sy1 = (s16)k->k->sy1;
         }
         b->region = 1;
-        b->sx0 = (s16)k->k.sx0;
-        b->sy0 = (s16)k->k.sy0;
-        b->sx1 = (s16)k->k.sx1;
-        b->sy1 = (s16)k->k.sy1;
+        b->sx0 = (s16)k->k->sx0;
+        b->sy0 = (s16)k->k->sy0;
+        b->sx1 = (s16)k->k->sx1;
+        b->sy1 = (s16)k->k->sy1;
         g->frame.regions++;
     }
-    c = emit(g, KH1_GXM_SET_UNIFORMS, ci); /* every command has its own slot */
-    if (c) c->uoff = k->uoff;
-    g->frame.uniforms++;
+    /* (every command had its own slot; 2026-11-16, cmdptr: commands of one kept record share it, and the slot already
+     * given in the scene is not given again) */
+    if (!kh1_cmd_cmdptr || !b->uni || b->uoff != k->uoff) {
+        c = emit(g, KH1_GXM_SET_UNIFORMS, ci);
+        if (c) c->uoff = k->uoff;
+        b->uni = 1;
+        b->uoff = k->uoff;
+        g->frame.uniforms++;
+    }
     for (i = 0; i < n; i++) {
         u32 pi = pipe_index(g, ps[i]), vi;
         KH1VertKey vk;
@@ -339,7 +348,7 @@ static void keep_scan(KH1GxmKeep *kp, const KH1CmdRec *r, u32 c0, KeepScan *o) {
     kh_mix(&h1, &h2, &p->h, sizeof p->h);
     for (i = c0; i < r->ncmd && o->n < KH1_GXM_KEEP_MAX; i++) {
         const KH1Cmd *k = &r->cmd[i];
-        const KH1PipeKey *q = &k->d.pipe[0];
+        const KH1PipeKey *q = &k->d->pipe[0];
         const KH1GpuVert *v;
         f32 x0, x1, y0, y1, area;
         u32 j, box;
@@ -348,7 +357,7 @@ static void keep_scan(KH1GxmKeep *kp, const KH1CmdRec *r, u32 c0, KeepScan *o) {
         if (k->kind == KH1_CMD_CLUT) { if (k->x.src) break; continue; } /* a palette read back from a target ends the scene */
         if (k->kind == KH1_CMD_UPLOAD) { if (k->x.src || k->x.dst == p->tgt + 1u) break; continue; }
         if (k->kind != KH1_CMD_DRAW || k->pass != o->pass) break;
-        if (k->nmat || k->xv || k->xi32 || !k->hasv || k->lost || !k->nv || k->samples || k->d.n != 1 || k->d.setup) break;
+        if (k->nmat || k->xv || k->xi32 || !k->hasv || k->lost || !k->nv || k->samples || k->d->n != 1 || k->d->setup) break;
         if ((u64)k->v0 * 32 + (u64)k->nv * 32 > r->vring.head || k->uoff + 64 > r->uring.head) break;
         if (q->cls != KH1_PA_TRIANGLES || q->ztest != KH1_ZTST_ALWAYS || q->stencil || q->shader.fetch || q->shader.setup) break;
         if (q->shader.tex) {
@@ -356,7 +365,7 @@ static void keep_scan(KH1GxmKeep *kp, const KH1CmdRec *r, u32 c0, KeepScan *o) {
             if (q->shader.tex >= KH1_TEXFMT_P8 && (k->pslot < 0 || k->pslot >= 256 || kp->pal_rb[k->pslot] == kp->frame)) break;
         }
         v = (const KH1GpuVert *)(const void *)(vb + k->v0 * 32);
-        cover = k->k.sx0 <= 0 && k->k.sy0 <= 0 && k->k.sx1 >= (s32)p->w && k->k.sy1 >= (s32)p->h &&
+        cover = k->k->sx0 <= 0 && k->k->sy0 <= 0 && k->k->sx1 >= (s32)p->w && k->k->sy1 >= (s32)p->h &&
                 keep_covers(v, k->nv, (f32)p->w, (f32)p->h);
         /* the first one defines every pixel and channel of the target */
         if (!o->n && (!cover || q->blend || q->mask != 0xF || q->shader.discard)) break;
@@ -368,8 +377,8 @@ static void keep_scan(KH1GxmKeep *kp, const KH1CmdRec *r, u32 c0, KeepScan *o) {
             zw = 1;
             z = v[0].z;
         }
-        kh_mix(&h1, &h2, &k->k, sizeof k->k);
-        kh_mix(&h1, &h2, &k->d, sizeof k->d);
+        kh_mix(&h1, &h2, k->k, sizeof *k->k);
+        kh_mix(&h1, &h2, k->d, sizeof *k->d);
         kh_mix(&h1, &h2, ub + k->uoff, 64);
         kh_mix(&h1, &h2, &k->nv, sizeof k->nv);
         kh_mix(&h1, &h2, &k->sk, sizeof k->sk);
@@ -396,10 +405,10 @@ static void keep_scan(KH1GxmKeep *kp, const KH1CmdRec *r, u32 c0, KeepScan *o) {
                 }
                 bw = ax1 - ax0;
                 bh = ay1 - ay0;
-                if (ax0 < (f32)k->k.sx0) ax0 = (f32)k->k.sx0;
-                if (ay0 < (f32)k->k.sy0) ay0 = (f32)k->k.sy0;
-                if (ax1 > (f32)k->k.sx1) ax1 = (f32)k->k.sx1;
-                if (ay1 > (f32)k->k.sy1) ay1 = (f32)k->k.sy1;
+                if (ax0 < (f32)k->k->sx0) ax0 = (f32)k->k->sx0;
+                if (ay0 < (f32)k->k->sy0) ay0 = (f32)k->k->sy0;
+                if (ax1 > (f32)k->k->sx1) ax1 = (f32)k->k->sx1;
+                if (ay1 > (f32)k->k->sy1) ay1 = (f32)k->k->sy1;
                 cw2 = ax1 - ax0;
                 ch2 = ay1 - ay0;
                 if (ar < 0) ar = -ar;
@@ -414,10 +423,10 @@ static void keep_scan(KH1GxmKeep *kp, const KH1CmdRec *r, u32 c0, KeepScan *o) {
                 kh_mix(&h1, &h2, &kp->pal_fill[k->pslot], 4);
             }
         }
-        if (x0 < (f32)k->k.sx0) x0 = (f32)k->k.sx0;
-        if (y0 < (f32)k->k.sy0) y0 = (f32)k->k.sy0;
-        if (x1 > (f32)k->k.sx1) x1 = (f32)k->k.sx1;
-        if (y1 > (f32)k->k.sy1) y1 = (f32)k->k.sy1;
+        if (x0 < (f32)k->k->sx0) x0 = (f32)k->k->sx0;
+        if (y0 < (f32)k->k->sy0) y0 = (f32)k->k->sy0;
+        if (x1 > (f32)k->k->sx1) x1 = (f32)k->k->sx1;
+        if (y1 > (f32)k->k->sy1) y1 = (f32)k->k->sy1;
         box = x1 > x0 && y1 > y0 ? (u32)((x1 - x0) * (y1 - y0)) : 0;
         px += area < 4.0e9f ? (u32)area : 0;
         kpx = px >> 10;
@@ -492,6 +501,7 @@ static void keep_copy(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, const KeepScan
     g->frame.regions++;
     if ((c = emit(g, KH1_GXM_SET_UNIFORMS, ~0u)) != 0) c->uoff = r->cmd[ks->ci[0]].uoff; /* (the shader reads none of them) */
     g->frame.uniforms++;
+    b->uni = 0; /* (cmdptr: the next draw gives its own) */
     pi = pipe_index(g, &kp->pipe);
     kh1_vertkey_of(&kp->pipe, &vk);
     vi = kh1_vertkey_index(&vk);

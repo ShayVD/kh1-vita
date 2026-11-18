@@ -4,6 +4,10 @@
 # (the right stick's x, rcam=1: L2 / R2), so the field, its HUD and the room's 3D are seen moving.
 #   VITA_IP=... PAD=tests/host/pads/tt_vita.txt tools/vita/hw_run.sh OUT 1800 frames=7000 renderer=native fps=1
 # On a card whose newest save is elsewhere it walks that room instead.
+# START at 5,700 (then DOWN, CROSS) opens and closes the field menu.  With goto=3,0,0 it falls in Traverse Town's
+# arrival event on the Vita's card: skipscenes=1 (hw_run.sh's default for pad runs, tools/vita/hw.game) skips the
+# event; skipscenes=0 opens the game's event pause, which only another START closes, and the picture stands still
+# to the run's end (docs/tt-route-skipscenes.md).
 1250 - waittitle
 1600 DOWN
 1602 -

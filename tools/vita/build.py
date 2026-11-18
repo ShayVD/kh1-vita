@@ -32,6 +32,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "host"))
 import census  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "third_party", "vita-port-kit", "vita", "tools"))
 import vpk_pack  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import returncheck  # noqa: E402
 
 # KH1_TITLE / KH1_APP_VER: scripts/build_vpk.py's versioned archives override them.
 TITLE = os.environ.get("KH1_TITLE", "Kingdom Hearts (kh1-decomp)")
@@ -197,6 +199,10 @@ def assemble_data(asm, out):
 
 def compile_game(cc, files, ovl, out):
     calls = {}
+    # 2026-11-16 (triage ticket 2, tools/vita/returncheck.py): the game files without -w and with gcc's two warnings of
+    # an undefined return value on; main() fails the build on a hit tools/vita/return_allow.tsv does not list
+    cflags = returncheck.without_w(census.CFLAGS) + returncheck.warn_flags(gcc_major(cc))
+    found = []
 
     def one(path):
         obj = os.path.join(out, path + ".o")
@@ -209,13 +215,15 @@ def compile_game(cc, files, ovl, out):
             text, calls[path] = ovl_rewrite(p.stdout)
             src = os.path.join(out, path + ".i")
             open(src, "w").write(text)
-        p = subprocess.run([cc] + census.CFLAGS + census.game_flags(path) + FNPROF + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run([cc] + cflags + census.game_flags(path) + FNPROF + UNIT_OPT.get(path, []) + (UNIT_INC.get(path, []) if path not in ovl else []) + ["-c", "-o", obj, src], cwd=ROOT, capture_output=True, text=True,
                            env=dict(os.environ, LC_ALL="C"))
+        found.extend(returncheck.hits(p.stderr))
         errs = census.first_error(p.stderr)
         return path, p.returncode == 0, errs or ([p.stderr.strip()[-300:]] if p.returncode else [])
     with ThreadPoolExecutor(os.cpu_count() or 4) as ex:
         res = list(ex.map(one, files))
     compile_game.calls = calls
+    compile_game.returns = found
     return res
 
 
@@ -427,6 +435,8 @@ def main():
     for path, _ok, errs in bad[:20]:
         print("  %s: %s" % (path, (errs or ["?"])[0]))
     if bad:
+        return 1
+    if returncheck.judge(compile_game.returns, returncheck.load_allow(), who=name):
         return 1
     apply_overrides(b, t["prefix"], results, out)
 

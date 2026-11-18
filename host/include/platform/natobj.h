@@ -81,22 +81,32 @@ int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o);
  * order, at most KH1_NAT_MATS), and its triangles by natvb's strip rule (vb_learn: the winding by the record's parity
  * and the vertex, none ending at or within two of an ADC vertex) as 16-bit indices from the part's first vertex */
 #include "platform/vertex.h"
-enum { KH1_NATOBJ_MESH_OK, KH1_NATOBJ_MESH_BONES, KH1_NATOBJ_MESH_ROOM, KH1_NATOBJ_MESH_BUILD };
+enum { KH1_NATOBJ_MESH_OK, KH1_NATOBJ_MESH_BONES, KH1_NATOBJ_MESH_ROOM, KH1_NATOBJ_MESH_BUILD, KH1_NATOBJ_MESH_PRIM };
 typedef struct {
-    KH1GpuVert *v; /* the caller's arrays and capacities */
+    KH1GpuVert *v; /* the caller's arrays and capacities (form 1: v is KH1GpuVertLit's, vcap of them) */
     u16 *ix;
     u32 vcap, icap;
     u32 nv, ni;   /* filled */
     u32 nb;       /* the part's bones */
     s16 bone[32]; /* each the bone (the plan's) its matrix index means */
+    u32 tag[2];   /* 2026-11-17: the first record's GIF tag words (its PRE and PRIM; MESH_PRIM when it has no PRE or
+                   * another record's PRE writes another PRIM): the stub carries them, so the draw is in the part's
+                   * PRIM, not the last */
+    u32 form;     /* 2026-11-17 (issue 155): 0 KH1GpuVert, the matrix index the part's bone; 1 KH1GpuVertLit, natvb12's lit
+                   * form (natdraw.h "P12's lit entries"), the matrix index 1 + 2 x the bone (the colour block at 0, each
+                   * bone's matrix and its light rows after it), the normal 0, so the vertex shader's colour is the colour
+                   * block's ambient row: the header's colour a uniform of the draw, one mesh for every colour */
+    u32 lin;      /* or'd into each vertex's matrix index (KH1_NAT_LIN for P11 / P15: z not clamped, the GPU clips) */
 } KH1NatObjMesh;
 int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m);
 u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]);
+u32 kh1_vu1_p10_build(const u32 *rec, u32 nq, u32 (*ob)[4]); /* (2026-11-17: g & 2, P10's) */
 void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f);
 
 /* ---- O4 step 2b (natobj=2): the draw.  The meshes go into the top kh1_natobj_reserve_mb MiB of natvb's arena below
  * natmap's reserve (natdraw.c leaves both out of its ring), the indices copied into natvb's CPU mirror; a part's mesh is
- * built at its first draw with the colour / F its header leaves (the key: another one falls back) and dropped when the
+ * built at its first draw with the F its header leaves and its program's z rule (the key: another one falls back; since
+ * 2026-11-17, issue 155, the colour is the draw's, natvb12's lit form: kh1_natobj_mesh form 1) and dropped when the
  * shadow reads its chain again; a full reserve is laid out again once the GPU passed every stub drawn from it.
  * kh1_natobj_draw is the draw task's state 4 (mdlgs.nostrict.c func_0015ff78): 1 when the part was handed over
  * natively (the caller does not send its chain), 0 to send it.  bones / f1 / f2 / base are func_0015fd20's arguments
@@ -104,16 +114,21 @@ void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f);
 extern u32 kh1_natobj_reserve_mb;
 u32 kh1_natobj_reserve(u32 arena_bytes);
 int kh1_natobj_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base);
+/* 2026-11-16: the window's parts that alternated between the native draw and the chain, as a log line (counts reset) */
+int kh1_natobj_flip_line(char *b, int n);
 typedef struct {
     u32 drawn, packets, built, mesh_us;    /* parts drawn natively, the packets they stood for, meshes built */
-    u32 no[8];                             /* fallbacks: 0 not a P18 part in the table, 1 its plan, 2 over 32 bones,
-                                            * 3 reserve full, 4 another colour / F, 5 the VU not at P18's entry (natone's
-                                            * gate), 6 the walker not synchronous, 7 a mesh build failed */
+    u32 no[8];                             /* fallbacks: 0 not a P18 / P11 / P15 part in the table, 1 its plan, 2 over
+                                            * 31 bones (32 before the lit form), 3 reserve full, 4 another F or program
+                                            * (2026-11-17, issue 155: the colour is the draw's now), 5 the VU not at the
+                                            * program's entry (natone's gate), 6 the walker not synchronous, 7 a mesh
+                                            * build failed */
     u32 reserve_used, reserve_bytes, resets;
 } KH1NatObjDraw;
 extern KH1NatObjDraw kh1_natobj_drawn;
-void kh1_vu1_obj_key(u32 *rgba, u32 *f, u32 *fl);
-int kh1_vu1_obj_draw(u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw);
+int kh1_vu1_obj_prog(void);
+void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl);
+int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw);
 void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog);
 
 #endif

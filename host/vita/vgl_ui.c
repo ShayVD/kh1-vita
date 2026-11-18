@@ -91,6 +91,8 @@ static GLuint ui_shader(GLenum type,const char *text){GLuint s=glCreateShader(ty
  * wait for the GPU.  On the Vita (0.0.23, dive_en.txt, 3 runs each) rtscenes=8 took the scene ends' time in the Dive's
  * slow fights from ~480 ms a 2 s window to 40-60 ms: 21.4-23.9 pictures/s against 16.8-20.7 */
 static int gxm_rings = 1, gxm_parambuf = 16, gxm_rtscenes = 8;
+/* #152 (config shadercache=, a test switch): vitaGL's shader cache folder; ux0:data/kh1/shaders-vitagl by default */
+static char shader_cache[128]="ux0:data/kh1/shaders-vitagl";
 static void ring_config(void){
     FILE *f=fopen("ux0:data/kh1/config.txt","r");char line[160];
     if(!f)return;
@@ -98,6 +100,10 @@ static void ring_config(void){
         if(!strncmp(line,"gxmrings=",9))gxm_rings=atoi(line+9);
         else if(!strncmp(line,"parambuf=",9))gxm_parambuf=atoi(line+9);
         else if(!strncmp(line,"rtscenes=",9))gxm_rtscenes=atoi(line+9);
+        else if(!strncmp(line,"shadercache=",12)){ /* #152: vitaGL's shader cache folder (a fresh one: a cold-cache run) */
+            size_t n=strcspn(line+12,"\r\n");
+            if(n>0&&n<sizeof shader_cache){memcpy(shader_cache,line+12,n);shader_cache[n]=0;}
+        }
     }
     fclose(f);
     if(gxm_rings<1)gxm_rings=1;
@@ -113,11 +119,11 @@ int vita2d_init(void){
     GLuint vs,fs;GLint ok;unsigned pixel=0xffffffffu;
     mutex=sceKernelCreateMutex("kh1_vitagl_context",0,0,0);if(mutex<0)return -1;
     vglSetLogCallback(library_log);
-    sceIoMkdir("ux0:data/kh1/shaders-vitagl",0777);
-    vglSetShaderCachePath("ux0:data/kh1/shaders-vitagl");
+    ring_config();
+    sceIoMkdir(shader_cache,0777);
+    vglSetShaderCachePath(shader_cache);
     vglSetCircularPoolSize(2<<20);vglUseCachedMem(GL_FALSE);
     vglSetupRuntimeShaderCompiler(SHARK_OPT_DEFAULT,SHARK_DISABLE,SHARK_DISABLE,SHARK_DISABLE);
-    ring_config();
     if(gxm_rings!=1){
         vglSetVDMBufferSize(SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE*gxm_rings);
         vglSetVertexBufferSize(SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE*gxm_rings);
@@ -136,9 +142,9 @@ int vita2d_init(void){
     glBindAttribLocation(ui_program,0,"pos");glBindAttribLocation(ui_program,1,"tc");glLinkProgram(ui_program);glGetProgramiv(ui_program,GL_LINK_STATUS,&ok);if(!ok)return -1;
     ui_sampler=glGetUniformLocation(ui_program,"tex");ui_tint=glGetUniformLocation(ui_program,"tint");ui_control=glGetUniformLocation(ui_program,"control");
     glGenTextures(1,&white);glBindTexture(GL_TEXTURE_2D,white);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,&pixel);
-    kh1_vita_log("kh1-vgl: vitaGL context 960x544, MSAA off, RAM/CDRAM pools 48/48 MiB, independent shader cache; "
+    kh1_vita_log("kh1-vgl: vitaGL context 960x544, MSAA off, RAM/CDRAM pools 48/48 MiB, shader cache %s (shadercache=); "
                  "GXM rings x%d (gxmrings=), parameter buffer %d MiB (parambuf=), %d scenes a frame for each target's "
-                 "render target (rtscenes=)\n",gxm_rings,gxm_parambuf,gxm_rtscenes);return 0;
+                 "render target (rtscenes=)\n",shader_cache,gxm_rings,gxm_parambuf,gxm_rtscenes);return 0;
 }
 void vita2d_set_vblank_wait(int enabled){vglWaitVblankStart(enabled?GL_TRUE:GL_FALSE);}
 void vita2d_set_clear_color(unsigned color){clear_color=color;}

@@ -50,6 +50,7 @@ u32 kh1_cd_us, kh1_cd_io_calls, kh1_cd_bulk_reads, kh1_cd_bulk_failed, kh1_cd_ch
 #ifdef KH1_VITA
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
 static u32 cd_now(void) { return (u32)sceKernelGetProcessTimeWide(); }
 static int cd_pread(void *to, long long at, u32 bytes) {
     if (sceIoLseek(disc.fd, at, SCE_SEEK_SET) != at) return 0;
@@ -112,8 +113,33 @@ static int cd_check(u32 lsn, u32 n, u8 *buf) {
     return same;
 }
 
+/* 2026-11-16 (cdasync, host/null/plat_null.c): PlatCdRead's reads run on a thread of their own on the Vita, so a read
+ * and a search (the game thread's) may come at the same time; both go through one lock on the image's file handle.
+ * The movie player has its own handle (below) and takes no lock */
+#ifdef KH1_VITA
+static SceUID cd_lock_id = -1;
+static void cd_lock(void) {
+    if (cd_lock_id < 0) cd_lock_id = sceKernelCreateMutex("kh1_cd_image", 0, 0, 0); /* (first use: the game thread, at boot) */
+    if (cd_lock_id >= 0) sceKernelLockMutex(cd_lock_id, 1, 0);
+}
+static void cd_unlock(void) {
+    if (cd_lock_id >= 0) sceKernelUnlockMutex(cd_lock_id, 1);
+}
+#else
+static void cd_lock(void) {}
+static void cd_unlock(void) {}
+#endif
+
+static int cd_image_read(u32 lsn, u32 n, void *buf);
 /* n sectors from lsn into buf; 0 if any is past the end of the image */
 int kh1_cd_image_read(u32 lsn, u32 n, void *buf) {
+    int ok;
+    cd_lock();
+    ok = cd_image_read(lsn, n, buf);
+    cd_unlock();
+    return ok;
+}
+static int cd_image_read(u32 lsn, u32 n, void *buf) {
     u32 t0 = cd_now();
     int ok = -1;
     if (kh1_cd_bulk && n > 1 && vpk_disc_is_open(&disc) && !disc.windows) {
@@ -138,7 +164,13 @@ int kh1_cd_image_read(u32 lsn, u32 n, void *buf) {
 }
 
 /* name as libcdvd takes it: "\DIR\FILE.EXT;1" (a leading '\' or '/', either separator) */
-int kh1_cd_image_search(const char *name, u32 *lsn, u32 *size) { return vpk_disc_find(&disc, name, lsn, size) == 0; }
+int kh1_cd_image_search(const char *name, u32 *lsn, u32 *size) {
+    int ok;
+    cd_lock();
+    ok = vpk_disc_find(&disc, name, lsn, size) == 0;
+    cd_unlock();
+    return ok;
+}
 
 /* A second reader of the same image for another thread (the movie player, host/vita/movie.c, which streams
  * a movie while the game may read): its own file handle, read through vita-port-kit's two 32-sector

@@ -1881,6 +1881,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             u32 j, dstore = 0;
             kh1_gxm_in_keep = c->keep;
             cur = c->tgt < KH1_CMD_TARGETS ? target(c->tgt, c->rt, c->w, c->h) : 0;
+            if (cur && c->alias) cur->rt = KH1_RT_COUNT; /* 2026-11-16 (cmdbuf.h shcopy): a copy of the slot, not found by its kind */
             if (cur && c->keep) { /* 2026-11-14 (gxmrec.h bgkeep): the kept background's own target, not found by its kind */
                 cur->rt = KH1_RT_COUNT;
                 rec.keep.made = 1;
@@ -2042,7 +2043,7 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
             break;
         case KH1_GXM_SET_TEXTURE: {
             u32 w = 1u << (c->tex0_lo >> 26 & 15), h = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
-            const KH1Sampler *sm = k ? &k->d.sampler : 0;
+            const KH1Sampler *sm = k ? &k->d->sampler : 0;
             have_tex = 0;
             if (c->src) { /* a target's own pixels, read in place */
                 Target *s = c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;

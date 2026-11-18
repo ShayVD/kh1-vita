@@ -13,7 +13,10 @@
  *   skin      2026-11-01: kh1_nat_tris_skin on a KH1_NAT_SKIN record (3 qwords a vertex) beside a plain one: the
  *             skinned record's triangles only, in kh1_nat_tris's order and winding, both bones' positions, weights
  *             and indices in the vertex, the lin bit on mi only, a second index past the run dropped; kh1_nat_tris
- *             skips the skinned record and still reads the plain one after it (KH1_NAT_REC_QW). */
+ *             skips the skinned record and still reads the plain one after it (KH1_NAT_REC_QW).
+ *   mirror    2026-11-17 (issue #157): the joins' cached copy of the arena's indices (natvbixm) is made when a writer
+ *             asks for it before natvb's first reset (natmap's room in the first room after a load), and that reset
+ *             keeps it and what was written into it; with natvbixm=0 none is made. */
 #include "common.h"
 #include "platform/natdraw.h"
 #include "platform/vertex.h"
@@ -385,7 +388,30 @@ static void lift(void) {
     CHECK("natp23lift: no perspective leaves the matrix; 0, -1 and 1 set off, the check mode and the default", same == 4);
 }
 
+void *malloc(__SIZE_TYPE__);
+void free(void *);
+static void mirror(void) {
+    static u8 arena[64 * 1024];
+    u8 *was;
+    kh1_natvb_mem = arena;
+    kh1_natvb_bytes = sizeof arena;
+    kh1_natvb_mirror = 0;
+    kh1_natvb_mirror_ready();
+    CHECK("mirror: natvbixm=0 makes no copy", !kh1_natvb_ixm);
+    kh1_natvb_mirror = 1;
+    kh1_natvb_mirror_ready();
+    CHECK("mirror: made when a writer asks, before natvb's first reset", kh1_natvb_ixm != 0);
+    was = kh1_natvb_ixm;
+    if (was) was[sizeof arena - 2] = 0x5A; /* (natmap's room writes at the arena's top) */
+    kh1_natvb_reset();
+    CHECK("mirror: natvb's first reset keeps the copy and what was written into it",
+          kh1_natvb_ixm == was && was && was[sizeof arena - 2] == 0x5A);
+    kh1_natvb_mirror_ready();
+    CHECK("mirror: asked again, the same copy", kh1_natvb_ixm == was);
+}
+
 int main(void) {
+    mirror();
     lift();
     foldfast();
     skin();
