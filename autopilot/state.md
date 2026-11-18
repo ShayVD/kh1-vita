@@ -11,19 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 174,
-      "branch": "auto/174-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-174",
-      "pids": [],
-      "started_at": "2026-11-18T12:30:00Z",
-      "files": [
-        "autopilot/config.json",
-        "tests/host/pads/",
-        "docs/autopilot-routes.md"
-      ],
-      "agent": "aeb2b1d49c672fb88"
-    },
-    {
       "issue": 170,
       "branch": "auto/170-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-170",
@@ -74,14 +61,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 7
+    "count": 9
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 6,
+    "filed": 8,
     "investigated": false
   },
   "rounds_without_gain": 0,
@@ -93,11 +80,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "1715a94caccb53cebff9e34dbbfc64a6c081077f",
     "issues": [
       140,
-      172
+      172,
+      174
     ],
     "merges": [
       "3281f28c",
-      "e3900842"
+      "e3900842",
+      "ded2c1fa"
     ],
     "step": "open"
   },
@@ -148,3 +137,4 @@ continue.
 - 2026-11-18T12:15Z phase 8: the di route stays on the title in Vita3K (one room change, world 0; natmap counters 0): filed #174 (p0) for gameplay routes; it runs after #140 (which runs alone).
 - 2026-11-18T12:30Z phase 8: #140 gated into batch 2 (open); filed #175 (host container recipe); workers on #174 #170 #172 #173 #175. Vita3K: 0 failures.
 - 2026-11-18 phase 8: #172 gated into batch 2. Kit follow-up (vendor.sh per-path commits) belongs in vita-port-kit, not filed here.
+- 2026-11-18T13:00Z phase 8: #174 gated into batch 2 (routes di/tt/tt2, scenes in Traverse Town; Vita3K needs ux0:data/kh1/mc-autopilot, a copy of runtime/vita-mc0); filed #176 (di_start truncation), #177 (tt2 freeze). Baseline must be rebuilt on the new routes after batch 2.
