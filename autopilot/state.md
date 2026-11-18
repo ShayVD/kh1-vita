@@ -23,16 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ]
   },
   {
-   "issue": 191,
-   "branch": "auto/191-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-191",
-   "pids": [],
-   "started_at": "2026-11-18T18:05:00Z",
-   "files": [
-    "host/port/mc_dir.c"
-   ]
-  },
-  {
    "issue": 193,
    "branch": "auto/193-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-193",
