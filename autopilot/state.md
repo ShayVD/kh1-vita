@@ -36,16 +36,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "ac0030187e92570ba"
     },
     {
-      "issue": 175,
-      "branch": "auto/175-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-175",
+      "issue": 178,
+      "branch": "auto/178-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-178",
       "pids": [],
-      "started_at": "2026-11-18T12:30:00Z",
+      "started_at": "2026-11-18T13:15:00Z",
       "files": [
-        "tools/host/docker/",
-        "docs/host-container.md"
+        "tools/vita/hw.game"
       ],
-      "agent": "ac55e3cdaab5bc5d0"
+      "agent": "a301f83a3d87a0d51"
     }
   ],
   "last_good": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
@@ -73,7 +72,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 1,
+    "pid": 3667,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch2-71df85f3.log",
+    "started_at": "2026-11-18T13:25:00Z"
+  },
   "batch": {
     "n": 2,
     "branch": "autopilot-batch-2",
@@ -82,15 +88,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       140,
       172,
       174,
-      176
+      176,
+      175
     ],
     "merges": [
       "3281f28c",
       "e3900842",
       "ded2c1fa",
-      "fc335368"
+      "fc335368",
+      "71df85f3"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -141,3 +149,4 @@ continue.
 - 2026-11-18 phase 8: #172 gated into batch 2. Kit follow-up (vendor.sh per-path commits) belongs in vita-port-kit, not filed here.
 - 2026-11-18T13:00Z phase 8: #174 gated into batch 2 (routes di/tt/tt2, scenes in Traverse Town; Vita3K needs ux0:data/kh1/mc-autopilot, a copy of runtime/vita-mc0); filed #176 (di_start truncation), #177 (tt2 freeze). Baseline must be rebuilt on the new routes after batch 2.
 - 2026-11-18 phase 8: #176 gated into batch 2 (now #140 #172 #174 #176; its Vita3K check is in reports/176-1.md); filed #178 (hw.game sets di_start.txt aside).
+- 2026-11-18T13:25Z phase 8: #175 gated into batch 2; batch 2 full (#140 #172 #174 #176 #175), testing: build running. Test = routes di/tt/tt2 + #176's stale-script check.
