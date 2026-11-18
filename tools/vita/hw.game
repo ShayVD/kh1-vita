@@ -18,6 +18,15 @@ HW_PAD_NAME=hw-pad.txt
 # goes ahead only when the installed eboot.bin is VPK='s. A run writes its config.txt and puts the owner's files back.
 HW_NO_INSTALL=0
 
+# Vita3K runs only (vita-port-kit's v3k_run.sh, which sources this file as hw_run.sh does): distart=1 writes
+# di_start.txt / di_jump.txt into the data folder Vita3K shares with the owner, and a run that found an earlier
+# build's copies there started from them (#174's title-screen route, #178). v3k_run.sh moves its HW_COLLECT names
+# aside to OUT_DIR/.orig/ before the run, copies the run's own to OUT_DIR after it, and puts the owner's back.
+# hw_run.sh and hw_check.sh (the Vita) keep an empty HW_COLLECT: on the Vita they would only fetch the two files.
+if [ "${0##*/}" = v3k_run.sh ]; then
+  HW_COLLECT=(di_start.txt di_jump.txt)
+fi
+
 # The run's first config.txt lines: the owner's (but pad=), then, for a pad script, the mod-menu settings a route
 # depends on, so a route plays the same whatever the owner last chose in the menu.  Of the menu's keys only
 # skipscenes= reaches a pad script (swapox / rcam are left out of a script's reads, distart only acts with no pad=,
