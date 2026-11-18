@@ -352,6 +352,11 @@ void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u
  * batch's positions, normals and ST: the model's prebuilt chain), its length and the program; a hit's batch must hash
  * as the entry's over its header and leading qwords, that unpack and its command list (VU memory) */
 #define KH1_NAT_GUM_PROG 100
+/* 2026-11-17 (docs/native-b3870.md G3b): PPP's flag-4 quads (b3870gpu, b3870mesh.c): one stub, form 6 (vertex.h
+ * KH1GpuVertPpp, KH1_VERT_PPP) from natobj's reserve, then 4 "matrices", the shader's u_m rows 0-15 (shadergen.c); the
+ * GPU thread's kh1_nat_fold_ppp copies them and writes the pass's part (row 9's w, row 13) */
+#define KH1_NAT_PPP_PROG 101
+void kh1_nat_fold_ppp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
 #define KH1_GUM_BLKS 30 /* colour blocks an entry has at most (u_m's 32 matrices) */
 extern int kh1_natvbgum;
 /* hits, entries made, batches not cacheable (a UV scroll slot, an index outside the hashed qwords, a negative

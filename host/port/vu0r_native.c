@@ -19,6 +19,7 @@
 #include "platform/vu.h"
 #include "vu0r_ops.h"
 #include "vu0r_v4.h"
+#include "platform/b3870mesh.h"
 
 extern u8 *D_00616224;
 extern u8 D_00372800[];
@@ -705,6 +706,10 @@ s32 func_001b99b8(s32, s32, s32);
 
 /* the native func_001b3870's commands by type (0-7, 8 type 32) and their triangles written, for the log */
 u32 kh1_vu0rn_b3870_cmds[9], kh1_vu0rn_b3870_tris;
+/* 2026-11-17 (docs/native-b3870.md G1): calls by prm flag (0x400 float vertices, 0x40 light vectors, 0x20 no normals
+ * lit, 0x10 culled, lit normals present), primitives looked at / culled / out of the guard band / failing z, vertices
+ * projected / behind the eye */
+u32 kh1_vu0rn_g1[12];
 
 /* channel 2: wait for it, then a chain from the scratchpad at a (the original's register writes, in order) */
 static void n3_kick(u32 a) {
@@ -755,13 +760,16 @@ static u32 n3_texoff(s32 size, u32 tbl) {
                 v17 = LQ(s1 + ((u32)LHU(t8 + IDX + 4) << 4));                                                          \
                 if (NV == 4)                                                                                           \
                     v18 = LQ(s1 + ((u32)LHU(t8 + IDX + 6) << 4));                                                      \
+                kh1_vu0rn_g1[5]++;                                                                                     \
                 if (pf & 0x10) {                                                                                       \
                     v7 = v4_sub(v15, v16);                                                                             \
                     v8 = v4_sub(v17, v16);                                                                             \
                     CROSS();                                                                                           \
                     v9 = v4_mrg(2, v4_ftoi(v9, 4), v9);                                                                \
-                    if ((s32)PlatVu0Bits(v4_z(v9)) >= (KH1_VU0RN_BREAK == 6))                                         \
+                    if ((s32)PlatVu0Bits(v4_z(v9)) >= (KH1_VU0RN_BREAK == 6)) {                                       \
+                        kh1_vu0rn_g1[6]++;                                                                             \
                         goto skip_##NV##LIT##TEX;                                                                      \
+                    }                                                                                                  \
                 }                                                                                                      \
                 v1 = v4_mrg(14, v4_sub(v15, v27), v1);                                                                 \
                 v2 = v4_mrg(14, v4_sub(v16, v27), v2);                                                                 \
@@ -776,8 +784,14 @@ static u32 n3_texoff(s32 size, u32 tbl) {
                     v6 = v4_mrg(14, v4_min(v6, v4), v6);                                                               \
                 }                                                                                                      \
                 c5 = v5, c6 = v6, clipped = 1;                                                                         \
-                if (n8_clip1(v5, v6, a28, a29) || n8_clip2(v5, v6, a27))                                               \
+                if (n8_clip1(v5, v6, a28, a29)) {                                                                      \
+                    kh1_vu0rn_g1[7]++;                                                                                 \
                     goto skip_##NV##LIT##TEX;                                                                          \
+                }                                                                                                      \
+                if (n8_clip2(v5, v6, a27)) {                                                                           \
+                    kh1_vu0rn_g1[8]++;                                                                                 \
+                    goto skip_##NV##LIT##TEX;                                                                          \
+                }                                                                                                      \
                 if (LIT) {                                                                                             \
                     v22 = LQ(s5 + ((u32)LHU(t8 + NRM) << 4));                                                          \
                     v23 = LQ(s5 + ((u32)LHU(t8 + NRM + 2) << 4));                                                      \
@@ -908,6 +922,8 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
     int flagged = 0, clipped = 0;
     V4Sticky stk;
     u8 lmat[64 + 16] __attribute__((aligned(16))); /* func_001b99b8's light matrix (the original's stack) */
+    const KH1B3870GpuMesh *gpu;
+    u32 gpu_c = 0;
 
 #define LDV(n) v##n = v4_ld(PlatVu0.vf[n])
     LDV(0), LDV(1), LDV(2), LDV(3), LDV(4), LDV(5), LDV(6), LDV(7), LDV(8), LDV(9), LDV(10), LDV(11), LDV(12);
@@ -945,6 +961,15 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
     SW(s6 + 912, LW(s7 + 4) + ((u32)(s32)LH(s2 + 18) << 4));
     SW(s6 + 916, LW(s7 + 4));
     t3 = LW(s7);
+    /* 2026-11-17 (docs/native-b3870.md G3b, b3870gpu): the waterfall's form drawn on the GPU: no projection here, each
+     * command's header sent as before (its GS state), then its payload instead of its batches */
+    gpu = kh1_b3870_gpu ? kh1_b3870_gpu_begin(s2, prm) : 0;
+    kh1_vu0rn_g1[0]++; /* (G1) */
+    if (t3 & 0x400) kh1_vu0rn_g1[1]++;
+    if (t3 & 0x40) kh1_vu0rn_g1[2]++;
+    if (t3 & 0x20) kh1_vu0rn_g1[3]++;
+    if (t3 & 0x10) kh1_vu0rn_g1[4]++;
+    if (LH(s2 + 20) != 0 && !(t3 & 0x20)) kh1_vu0rn_g1[11]++;
 
     if (t3 & 0x40) {
         /* light vectors (0x001B3D88) */
@@ -1069,7 +1094,7 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
         s5 = LW(s6 + 912);
         goto header;
     }
-    {
+    if (!gpu) {
         /* the vertices: floats (0x400) or s16 triples, through vf24-27, z through a second matrix (prm +68) */
         u32 m = LW(s7 + 32), m2 = LW(s7 + 68), r8 = LW(s7 + 56), r7 = LW(s4 + 916), fl = t3 & 0x400;
         s32 n = (s32)LHU(s2 + 18);
@@ -1096,6 +1121,8 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
                 FLAG(v31);
                 qp = v4_div(v4_w(v0), v4_w(v31));
                 bad = v4_wbad(v31);
+                kh1_vu0rn_g1[9]++;
+                kh1_vu0rn_g1[10] += bad != 0;
                 q = qp;
                 SQ(r7, v0);
                 if (m2) {
@@ -1228,6 +1255,10 @@ header:
         c880 = LQ(s4 + 880);
         c848 = LQ(s4 + 848);
         s1 = t9;
+        if (gpu) { /* (b3870gpu: the mesh's quads; type 6's records 40 bytes) */
+            kh1_b3870_gpu_cmd(gpu, prm, gpu_c++);
+            t8 += (u32)s3 * 40;
+        } else
         switch (ty) {
         case 0: N3_LOOP(3, 0, 0, 20, 12, 0, 0, 32); break;
         case 1: N3_LOOP(3, 1, 0, 28, 12, 20, 0, 32); break;

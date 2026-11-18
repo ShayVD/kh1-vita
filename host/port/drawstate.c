@@ -58,6 +58,8 @@ static void pipe_of(const KH1DrawState *d, const KH1ShaderKey *sk, u32 cls, cons
     p->shader.atst = a->discard ? d->atest.atst : 0;
 }
 
+int kh1_drawstate_nodiscard;
+u32 kh1_drawstate_nodiscard_n;
 void kh1_drawstate_of(const KH1DrawRegs *r, KH1DrawState *out) { kh1_drawstate_of_rm(r, out, kh1_sampler_remap); }
 /* 2026-11-16 (pipes.c gsconv): the same with sampler.h's remap passed, so the GS worker never writes the global */
 void kh1_drawstate_of_rm(const KH1DrawRegs *r, KH1DrawState *out, int remap) {
@@ -98,6 +100,23 @@ void kh1_drawstate_of_rm(const KH1DrawRegs *r, KH1DrawState *out, int remap) {
     out->n = out->atest.n;
     for (i = 0; i < out->n; i++) pipe_of(out, &sk, cls, &out->atest.draw[i], &out->pipe[i]);
     if (out->n && out->pipe[0].shader.discard) out->u.aref = out->atest.aref;
+    /* 2026-11-17 (config fxnodiscard=1, off by default; docs/waterfall-fill.md): a blended draw whose alpha test fails
+     * only at alpha 0 (GREATER 0, NOTEQUAL 0, GEQUAL 1), under a GS blend whose C is As and D is Cd ((A - B) x 0 + Cd
+     * keeps the colour), with no depth write, one draw and no DATE, is drawn with no discard: the colour is the same
+     * pixel for pixel; a failing fragment writes alpha 0 into the frame's alpha where the GS leaves it (when the draw
+     * writes the frame's alpha).  The SGX's discard costs every fragment its early-out paths (the waterfall pool's
+     * splash: ~99% of its pixels) */
+    if (kh1_drawstate_nodiscard && out->n == 1 && !out->atest.date && out->pipe[0].blend &&
+        out->pipe[0].shader.discard == KH1_DISCARD_FAIL && !out->pipe[0].zwrite && !out->pipe[0].shader.fetch &&
+        out->blend.csel == 0 && (out->blend.abcd >> 6 & 3) == 1 && out->blend.kind != KH1_BLEND_FETCH &&
+        ((out->atest.atst == KH1_ATST_GREATER && out->atest.aref == 0) ||
+         (out->atest.atst == KH1_ATST_NOTEQUAL && out->atest.aref == 0) ||
+         (out->atest.atst == KH1_ATST_GEQUAL && out->atest.aref == 1))) {
+        out->pipe[0].shader.discard = KH1_DISCARD_NONE;
+        out->pipe[0].shader.atst = 0;
+        out->u.aref = 0;
+        kh1_drawstate_nodiscard_n++;
+    }
     if (out->n && out->atest.date) {
         /* the set-up: the draw's own primitives (session 129: its class, so a line or point draw marks its
          * own pixels), no colour, no depth, stencil written, its own shader */

@@ -1,0 +1,317 @@
+# The waterfall pool: the GPU's fill (2026-11-17)
+
+Destiny Islands' waterfall pool (in the water, by the splash and the shine) runs at 12-16 pictures/s on the Vita
+(0.0.168). The cave next to it, with mist, runs at 30. The CPU cores are at 30-57% there.
+
+## What the logs say (0.0.168, `gputime=1`, `fillstat=1`)
+
+| place | pictures/s | GPU busy (ms of 2 s) | of it the 3D target | GS path's fill, M px a window (blended) | CLUT readback waits |
+| --- | --- | --- | --- | --- | --- |
+| before / the cave | 30-60 | 600-1,200 | 125-690 | 67-172 (5-110) | 0 |
+| the waterfall pool | 12-14 | **~2,000** | **~1,800** | **1,120-1,340 (1,100-1,320)** | 1,300-1,500 ms (one a picture) |
+
+- **The GPU is full.** The 3D scene costs it ~65 ms a picture, with ~170 draws a picture.
+- **The CLUT readback is not the cause.** Each one waits for the scene that drew its target (vitagl.c
+  `KH1_GXM_PAL_READBACK`), so it waits for the GPU's work queued before it. In other places 57 readbacks a window cost
+  3 ms.
+- **The effects' fill is ~11 times the rest of the island's**, almost all of it blended: ~1,200 primitive groups a
+  picture (PPP's spray, the mist, the water's shine). `fillstat` adds up bounding boxes, so the absolute number is an
+  upper bound. The jump is real.
+- `rscale=1` is already the PS2's own size. The GS had the fill for this, and the SGX does not. The shaders are already
+  the fast form (`fastfs=2`: 2,620 of 3,079 draws read their texel direct).
+- PPP's CPU side is lighter at the pool (3,288 sends a window against 15,106 on the beach).
+
+## The two tests
+
+1. **Fewer pixels:** `rscale=0.75` (~56% of the pixels). If the pool goes well above 14, the cost is the fill. The fix
+   is then fewer pixels only where the effects are heavy (a dynamic scale, or the effects drawn at a lower size).
+2. **Cheaper pixels:** `fxcheap=1` (0.0.169, diagnostic, off by default; vitagl.c `program_of`). The GS path's blended
+   draws get the cheapest fragment shader their texture allows: no alpha test (`discard`), no fog, no TEXA, no region
+   clamp, the texel read straight. The picture is wrong. The frame rate against `fxcheap=0` at the same place is the
+   ceiling of any shader saving on those draws.
+
+## Test 1 on the Vita (0.0.168, `rscale=0.75`)
+
+| at the pool | pictures/s | GPU busy (ms of 2 s) | GS path's blended fill, M px a window |
+| --- | --- | --- | --- |
+| `rscale=1` | 12-14 | ~2,000 | 1,100-1,320 |
+| `rscale=0.75` | **21-26** | ~1,950-2,000 | 610-880 |
+
+The fill fell to ~56%, as the scale says, and the pictures nearly doubled. The GPU stays full, so the pool is bound
+by the effects' pixels. 30 would need about 0.6 of the size, or each pixel cheaper too. The owner's pictures: in the
+water by the splash 21, jumping above it 29. The splash's spray and shine are the cost.
+
+## The plan (agreed 2026-11-17)
+
+Next: test 2 (`fxcheap=1`, 0.0.169) tells how much of the cost is the shader. A measurement then splits the effects'
+fill into particles with alpha 0 and the textures' transparent edges. The steps below are taken in order, each
+measured at the pool before the next:
+
+1. **Skip invisible particles.** A draw whose every vertex has alpha 0 under a blend where alpha 0 changes nothing
+   (and no depth or alpha write) is not sent to the GPU. The picture is identical. Measure their share first.
+2. **Particle trimming.** Each effect texture's alpha is read once, and the sprite is drawn as a tight polygon around
+   its visible part instead of the whole quad. Automatic for every effect, the picture exact; usually 30-50% fewer
+   pixels.
+3. **Effects at a lower size.** PPP's batches are drawn into a half-size target (with a reduced depth for their test)
+   and composited over the scene in one pass. Only the effects lose resolution: ~4x fewer of their pixels. Only blends
+   that composite (alpha, additive).
+4. **The effect redrawn.** The worst cases (this splash) replaced by a ready animation on one texture or by little
+   geometry. Manual per effect, changes the original art, and needs finding the effect in PPP's data: the last resort.
+
+If test 2 shows a large share in the shader, a cheaper exact shader for these draws (e.g. no `discard` where it
+changes nothing) is added beside step 1.
+
+## Test 2 on the Vita (0.0.169, `fxcheap=1`, `rscale=1`)
+
+| at the pool | pictures/s | GPU busy (ms of 2 s) | GPU a picture | GS path's blended fill, M px a window |
+| --- | --- | --- | --- | --- |
+| `fxcheap=0` (0.0.168) | 12-14 | ~2,000 | ~75 ms | 1,100-1,320 |
+| `fxcheap=1` | **18-23** | ~2,000 | ~50 ms | 1,000-1,860 (more pictures) |
+| `rscale=0.75` (test 1) | 21-26 | ~2,000 | ~45 ms | 610-880 |
+
+The fragment shader is about a third of the effects' cost: the same pixels cost ~33% less with the cheapest shader
+(10 programs changed). The rest is the blended fill itself. Seen in the owner's pictures, the splash looks close to
+right with `fxcheap=1`. So most of what it drops (alpha test, fog, TEXA, region clamp) changes little there. A cheaper
+**exact** shader for these draws is worth doing, next to the plan's step 1. To know which of the four cuts carries the
+gain, `fxcheap` can take them one at a time.
+
+## Next measurements (0.0.170)
+
+- **`fxcheap` a cut a bit:** 1 no alpha test, 2 no fog, 4 no TEXA, 8 no region clamp; 15 all (0.0.169's `fxcheap=1`).
+  One run at the pool for each of 1, 2, 4 and 8 tells which cut carries the ~33%.
+- **`fillstat` measures the invisible particles** (the plan's step 1). These are blended groups whose every vertex has
+  alpha 0, with MODULATE, a GS blend with C = As and D = Cd, no frame read and no depth write. The colour stays as it
+  was. The line gives their pixels and groups, and how many of them write the frame's alpha. The GS writes As there
+  unless FBMSK keeps it, so those few need a look before they are skipped.
+
+## `fxcheap=1` on the Vita (0.0.170): the alpha test alone
+
+| at the pool | pictures/s | GPU a picture |
+| --- | --- | --- |
+| `fxcheap=0` (0.0.168) | 12-14 | ~75 ms |
+| `fxcheap=1`, no alpha test only | **18-20** | ~53 ms |
+| `fxcheap=15` (0.0.169), all four cuts | 18-23 | ~50 ms |
+
+**The alpha test (`discard`) is almost all of the shader's share.** Fog, TEXA and the region clamp together add
+little, so the runs with 2, 4 and 8 can be skipped. On the SGX, a `discard` costs the fragment its early-out paths
+whatever the pixel. A shader that writes alpha 0 for a failing pixel instead of discarding it leaves the colour as it
+was under a C = As, D = Cd blend. It differs only in the frame's alpha (the GS keeps it, the GL draw would write
+there), unless FBMSK or the frame's format keeps the alpha.
+
+**Invisible particles (the plan's step 1):** 40-230 M pixels a window of the pool's ~1,800 M blended (2-12%), ~1,500
+groups a window (~40 a picture). Every one of them writes the frame's alpha by its pipe. A small step, and only exact
+where their alpha test already rejects them (then they draw nothing on the PS2 either).
+
+Next: what the effects' draws use (the alpha test's compare and reference, AFAIL, FBMSK's alpha, the frame's format,
+whether a later draw reads the frame's alpha). That decides when the `discard` can go with the picture exact.
+
+## The discard measurement (0.0.171, `fillstat=1`)
+
+`kh1-vita: fillstat discards:` splits the GS path's blended groups whose shader discards (the alpha test fails) by
+what an alpha-0 output in place of the `discard` would change:
+
+- **nothing:** the blend keeps the colour at alpha 0 (C = As, D = Cd, no frame read), no depth write, one draw, and
+  the frame's alpha is not written;
+- **only the frame's alpha:** the same, but the draw writes the frame's alpha;
+- **more:** a depth write, a second draw (AFAIL), or a blend that does not keep the colour.
+
+Of the first two, it also counts the tests that fail only at alpha 0 (GREATER 0, NOTEQUAL 0, GEQUAL 1). The line ends
+with the groups that read the frame's alpha (a C = Ad blend, a frame read, DATE's set-up). If none read it at the pool,
+the "only the frame's alpha" share is safe there too.
+
+### What it found at the pool (0.0.171)
+
+| per 2 s window at the pool | M pixels | groups |
+| --- | --- | --- |
+| blended, all | 520-1,180 | ~42,000 |
+| discarding, changing nothing without the discard | 0 | 0 |
+| discarding, changing only the frame's alpha | **517-1,183 (~99%)** | ~42,000 |
+| of those, failing only at alpha 0 | all of them | all of them |
+| discarding, needing more | 0 | ~28 (one a picture) |
+| groups reading the frame's alpha | | ~56 (two a picture) |
+
+Almost every pixel of the splash is drawn by a draw that discards. Its test fails only at alpha 0 (GREATER 0,
+NOTEQUAL 0 or GEQUAL 1), under a blend that keeps the colour at alpha 0. **Without the discard the colour is
+identical.** The only difference is that a failing fragment writes alpha 0 into the frame's alpha, which the PS2 leaves
+as it was. Two groups a picture read the frame's alpha. Whether they read it under the splash decides if that
+difference shows. A switch (`fxnodiscard`) drops the discard for exactly these draws, and a look at the two readers
+tells the rest.
+
+## `fxnodiscard` (0.0.172, off by default)
+
+`fxnodiscard=1` (drawstate.c `kh1_drawstate_of_rm`) draws without the discard every blended draw that meets all of
+these:
+
+- its alpha test fails only at alpha 0 (GREATER 0, NOTEQUAL 0, GEQUAL 1);
+- the GS blend's C is As and D is Cd, with no frame read;
+- no depth write, one draw, no DATE.
+
+The colour is the same pixel for pixel. A failing fragment writes alpha 0 into the frame's alpha where the draw
+writes it and the GS would leave it.
+
+New line: `fillstat alpha readers` gives the groups that read the frame's alpha by kind (C = Ad blends, frame reads,
+DATE set-ups) and their pixels, plus how many draw states `fxnodiscard` made. The run at the pool needs `fxnodiscard=1`
+against 0. It checks the frame rate (expected near `fxcheap=1`'s 18-20) and that the picture is the same, and the
+readers' line tells whether the frame's alpha under the splash is read.
+
+### `fxnodiscard=1` on the Vita (0.0.172)
+
+| where | pictures/s | GPU busy (ms of 2 s) | game / GPU thread (ms) | blended fill, M px a window |
+| --- | --- | --- | --- | --- |
+| the pool, `fxnodiscard=0` (0.0.171) | 13-15 | ~2,000 | ~900 / ~600 | 520-1,180 |
+| the pool, `fxnodiscard=1` | **18-20** | ~2,000 | | 1,700-2,000 (more pictures) |
+| around the waterfall (approach, cave) | 19-26 | 1,300-1,650 | **~1,720-1,780 / 1,460-1,880** | 17-50 |
+
+- It does what `fxcheap=1` did, with the colour exact. The pool went from 13-15 to 18-20, and the "only the frame's
+  alpha" discards are 0 now (the switch takes them all).
+- The frame's alpha readers at the pool are frame reads (fetch shaders): ~150 groups and ~5.5 M pixels a window
+  (~4 groups a picture). Whether they read the alpha under the splash is not known from the counts. The owner's
+  look at the picture decides.
+- **Around the waterfall** the drop is not the effects. The fill is small there, and the game thread and the GPU
+  thread are both near full. That is Destiny Islands' known CPU limit (`game-thread-tables.md`).
+- **In the pool** the GPU is still full: the effects' fill. The plan's steps 2 (trimming) and 3 (the effects at a
+  lower size) are what is left there.
+
+### Correction: looking at the waterfall from afar is the waterfall too (0.0.172)
+
+The owner's report: the frame rate falls whenever the camera faces the waterfall, even from afar. One window at 30
+(frame 4,140, facing away) against one at 19 (frame 4,379, facing it), both outside the pool, a picture each:
+
+| per picture | facing away (60 / 2 s) | facing the waterfall (38 / 2 s) |
+| --- | --- | --- |
+| renderer B model draws | 4 | **34** |
+| renderer B parts | 20 | 97 |
+| native draws (GPU transform) | 367 | **1,860** |
+| triangles | 12 K | **52 K** |
+| map P3 cells | 86 | 285 |
+| GS path strips (gsconv) | 0 | 239 (1,890 triangles) |
+| game thread: DMA walks | 6.8 ms | **24 ms** |
+| GPU thread: recording | 13 ms | **39 ms** |
+| GS path blended fill | 0.35 M px | 0.9 M px |
+
+So from afar the cost is the waterfall's **geometry**: many model draws, ~4x the triangles and 5x the native draws a
+picture. It loads the game thread (walks) and the GPU thread (recording), not the GPU's fill. Up close the fill of
+its splash comes on top. The earlier "it is Destiny Islands' CPU limit" was wrong: the CPU limit is reached because of
+what the waterfall adds. Next: `objstat=1` facing it from afar, to see which models those are, whether they move, and
+whether they repeat.
+
+## `objstat=1` run (0.0.172): the four phases
+
+The owner's run: 20 s close to the waterfall, 20 s with the camera and Sora moved away, then 20 s on the horizon facing
+it and 20 s there facing away (Sora still).
+
+| phase | pictures/s | game / GPU thread (ms of 2 s) | GPU busy | model draws a picture | native draws a picture | triangles a picture |
+| --- | --- | --- | --- | --- | --- | --- |
+| close (the pool) | 18-20 | ~1,150 / ~790 | **~2,000** | 6 | 476 | 15 K |
+| close, moved away | 25-26 | **~1,730** / ~1,040 | ~1,000 | 14 | 810 | 19 K |
+| horizon, facing it | **19** | **~1,780 / ~1,760** | ~1,390 | **34** | **1,900** | **53 K** |
+| horizon, facing away | 27 | **~1,710** / ~1,400 | ~1,270 | 22 | 1,150 | 30 K |
+
+Per picture on the horizon, facing it against facing away:
+
+- game thread 48 ms against 32 (the game's own code 31 against 20, the DMA walks 23 against 17);
+- GPU thread 22 ms of frame commands against 13.
+
+Facing it adds P11 model chains (~7 a picture, none facing away) and the P0 program's VU1 work (41 ms a window
+against 2).
+
+Three different limits:
+
+1. **Close: the GPU's fill** (the splash). `fxnodiscard` took a third of it. Trimming and the effects at a lower size
+   are left.
+2. **In view from afar: the CPU.** The waterfall's models and its game-side logic add ~16 ms of game thread and ~9 ms
+   of GPU thread a picture. Both threads reach the limit (19).
+3. **Elsewhere on the island:** the game thread alone at ~1,700-1,730 (25-27), the known limit.
+
+The largest single share in view is the game's own code (+11 ms a picture). A profile of the game thread facing the
+waterfall would name the functions (the effect's update, the models' animation).
+
+## `fnprof` facing the waterfall and facing away (0.0.173, `KH1_FNPROF=1`)
+
+The same ELF and place on the horizon. Run A (frames 5,400-7,200) faced the waterfall the whole window, 1,926 native
+draws and 53 K triangles a picture. Run B (7,200-9,000) faced away from frame ~7,400 on, ~970 draws and 27 K
+triangles. The save starts facing it. The game thread: 53 ms a picture against 34 (the instrumented build). Per
+function, ms a picture (share of running samples x the game thread's ms a picture):
+
+| function | facing | away | added |
+| --- | --- | --- | --- |
+| `func_001b3870` (VU0 builder b3870, vu0_render_2, GS path) | 2.88 | 0.09 | **+2.79** |
+| `func_0015fd20` (renderer B: a model's bone matrices into its packets) | 5.19 | 3.18 | **+2.01** |
+| `bd_draw` + `nd_out` (renderer B's native hand-over) | 4.64 | 2.85 | +1.78 |
+| the DMA walk (`dma_walk`, `kh1_dma_walk`, `bs_run`, `vif1_feed`, `vif_word`, `chain_walk`, `null_dma_walk`) | 7.15 | 4.25 | +2.90 |
+| `func_001b8198` (VU0 builder b8198, sprites) | 0.87 | 0.03 | +0.83 |
+| `kh1_vu1_map_tag2` (the map's P0 set-up) | 0.74 | 0.36 | +0.38 |
+| `mdldraw_neon` | 1.08 | 0.71 | +0.37 |
+| clipping (`n8_clip1`, `n8_clip2`, `n3_bytes`) | 0.55 | 0.00 | +0.55 |
+| `func_0019d020`, `func_0019c838`, `func_0019d4d8`, `func_00182ec0` | 0.77 | 0.03 | +0.74 |
+| PPP (`pppStepPrograms`, `kh1_dma_ppp_eligible`) | 0.27 | 0.00 | +0.27 |
+
+The waterfall's own code is the two VU0 builders: **b3870 (+2.8 ms) and b8198 (+0.8)**, almost absent facing away.
+b3870 builds GS path geometry (the 239 strips a picture `gsconv` saw facing it) and b8198 sprites. On top of them come
+more renderer B models in view (+3.8 ms with their walk) and the walk of what the builders send. Next: whether
+b3870's output repeats from one picture to the next (the same strips with only the texture scrolling), which would
+let it be kept instead of built and walked each picture.
+
+## `b3870rep` (0.0.174, opt-in)
+
+`b3870rep=1` (vu0r.c `b3870_rep`) compares each b3870 call with the call at the same place in the picture before. It
+checks the same model, then four things:
+
+- the vertices: the list at prm +56 or the model's own, `LH(model +18)` of them, 16 bytes as floats (flag 0x400) or 6;
+- the parameters: prm's 80 bytes without its pointers;
+- the matrices: 64 bytes at prm +32 and at +68;
+- all of these together.
+
+The vu0r line ends with `b3870rep: N calls, C with the same model ...`. b3870 projects on the CPU, so its output
+repeats only where all four do (a still camera and a still model). If the model and the vertices repeat while the
+matrices do not, the geometry could be kept on the GPU and projected there, like renderer B's native path. If the
+vertices change too, the water's shape is animated on the CPU each picture.
+
+### What `b3870rep` found (0.0.175, the four phases)
+
+| phase | b3870 calls a picture | same model at its place | vertices same | parameters same | matrices same | all same |
+| --- | --- | --- | --- | --- | --- | --- |
+| close, facing it | ~23 | ~93% | **100% of those** | ~0.7% | ~15% | 0 |
+| close, facing away | ~1.5 → 0 | | | | | |
+| horizon, facing it | ~21 | ~96% | **100%** | **0%** | ~19% | 0 |
+| horizon, facing away | 0 | | | | | |
+
+b3870 runs only with the waterfall in view: 0 calls facing away, in both places. Each call's model and vertices are
+the same as the picture before's: the geometry is fixed. But with the camera and Sora still, the parameters change
+every picture, and the matrices in ~4 of 5 calls. So it is not scenario 1 (the output never repeats). It is scenario
+2 with something animated per picture, in prm (texture offsets for the flow? the colours?) and in the models'
+matrices. A GPU-side b3870 would keep the vertices and take those per picture. Before that, which of prm's words
+change has to be known (and +52, "the return value", may be an output, not an input).
+
+`b3870rep` refined (0.0.176): the vu0r line also gives, among the calls compared with the picture before's, how many
+changed each matrix (+32, +68) and how many changed each of prm's 20 words, by offset. A word never listed did not
+change. The prm layout (vu0r_native.c): +0 flags, +4 the projected table, +8/+9 a TEX1-ish pair, +12/+14 the texture
+offsets, +16/+20 the texture's size, +24/+28 the colour scale and offset, +32 the matrix, +36/+40/+44 the lighting
+matrices, +52 the return value, +56/+60 the vertex and normal lists, +68 the z matrix.
+
+### What changes each picture (0.0.176, horizon facing it, camera and Sora still)
+
+Of ~800 calls a window compared with the picture before's (out of ~830):
+
+| field | changed | share |
+| --- | --- | --- |
+| the matrix (+32's and +68's 64 bytes; they change together) | ~650 | ~81% |
+| +16, +20 (the texture's "size" pair in the layout, likely the ST scroll) | ~670 / ~730 | ~83% / ~90% |
+| +24 (the colour scale) | ~555 | ~69% |
+| +48 (not named in the layout) | ~650 | ~81% |
+| the pointers +32 / +44 / +68, and +72 | ~150-165 | ~20% |
+| +0 flags, +4, +8, +12, +28, +36, +40, +52, +56, +60, +64, +76 | 0 | 0 |
+
+The vertices never change. The water's pieces move: four in five matrices change with the camera still. Its texture
+scrolls (+16/+20) and its colour scale changes (+24). All of that is a few dozen bytes a call. A GPU-side b3870 is
+viable: each model's vertices (and normals) kept in GPU memory once, and per call only the matrix, the scroll, the
+colour scale and +48 as uniforms. The vertex shader projects, the GPU clips. It has to reproduce b3870's lighting
+(flag 0x40, the light matrices), its texture coordinates, its culling (prm flag 0x10) and its per-command GIF state.
+It is a project of the size of renderer B's O4, aimed at the game thread's ~2.8 ms (b3870) plus the walk of its
+~240 GIF sends a picture, and the GPU thread's recording of its strips.
+
+## Defaults (0.0.181, 2026-11-18)
+
+`fxnodiscard=1` and `b3870gpu=1` are the Vita's defaults (host/vita/main.c `config`; `=0` turns either off; the host
+stays at 0). The owner's runs showed both pictures right (0.0.172 and 0.0.180). The diagnostics stay opt-in:
+`fxcheap`, `fillstat`, `gputime`, `objstat`, `b3870rep`.
