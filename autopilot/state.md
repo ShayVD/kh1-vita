@@ -69,6 +69,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   {
    "at": "2026-11-18T15:45Z",
    "what": "install batch 4 VPK on the Vita when built (hw_run.sh --put-eboot, install only)"
+  },
+  {
+   "at": "2026-11-18T22:50Z",
+   "what": "keep going without stopping until the owner says so; no limits (ignore stop-check round/idle limits)"
   }
  ],
  "attempts": {},
