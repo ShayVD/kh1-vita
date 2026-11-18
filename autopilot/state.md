@@ -32,10 +32,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": "2026-11-18T10:18:26+00:00"
     }
   ],
-  "last_good": "",
+  "last_good": "4cf90f95f9089ae075662045350ada42be53bdab",
   "baselines": {
-    "run_dir": "",
-    "commit": ""
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e",
+    "commit": "4cf90f95f9089ae075662045350ada42be53bdab"
   },
   "hardware_runs": [],
   "perf_candidates": [],
@@ -48,23 +48,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "count": 1
   },
   "round": {
-    "n": 0,
-    "base_run_dir": "",
-    "base_commit": "",
-    "started_at": "",
+    "n": 1,
+    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e",
+    "base_commit": "4cf90f95f9089ae075662045350ada42be53bdab",
+    "started_at": "2026-11-18T11:00:00Z",
     "filed": 0,
     "investigated": false
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "baseline",
-    "issue": null,
-    "step": 2,
-    "pid": 36777,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e/di",
-    "started_at": "2026-11-18T10:57:00Z"
-  },
+  "job": null,
   "batch": null,
   "external": [
     164
@@ -103,3 +96,4 @@ continue.
 - 2026-11-18T09:55Z phase 8: started at phase 8; labelled #121 #122 #123 #140 phase-8, #124 #149 #165 phase-9, #126 #127 needs-owner (another account); filed #168 (perfcount); worker on #168; baseline VPK build of e2a8526e running. Vita3K: none yet.
 - 2026-11-18T10:05Z phase 8: owner: others' issues are left alone; removed needs-owner from #126 #127 (comments gone) and the phase labels from #121-#124 (assigned to ggdrn).
 - 2026-11-18T10:57Z phase 8: baseline VPK built (e2a8526e, 0.8.211, copy runtime/autopilot/vpk/autopilot-e2a8526e.vpk); di route running in Vita3K.
+- 2026-11-18T11:00Z phase 8: baseline base-e2a8526e (di: stop at frame 6000 in 112 s, no counters yet); last_good set; round 1 started (investigation waits for #168's counters). Vita3K: 0 failures.
