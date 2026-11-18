@@ -88,7 +88,10 @@ def main():
                 print("ps2mc_test: extract (spare %d) wrong:\n%s%s" % (spare, p.stdout, p.stderr))
                 fails += 1
         exe = os.path.join(w, "mc_test")
-        cc = ["gcc", "-m32", "-std=gnu89", "-O1", "-w", "-DKH1_HOST", "-I" + os.path.join(ROOT, "include"), "-I" + os.path.join(ROOT, "host", "include"), "-o", exe,
+        # 64-bit file offsets (#171): a 32-bit glibc readdir() without them stops at once with EOVERFLOW on a
+        # filesystem whose directory offsets are 64-bit hashes (ext4, overlayfs: the Linux container's /tmp), so
+        # every GetDir listed nothing; macOS has no 32-bit build and its offsets are always 64-bit
+        cc = ["gcc", "-m32", "-D_FILE_OFFSET_BITS=64", "-std=gnu89", "-O1", "-w", "-DKH1_HOST", "-I" + os.path.join(ROOT, "include"), "-I" + os.path.join(ROOT, "host", "include"), "-o", exe,
               os.path.join(ROOT, "tests", "host", "mc_test.c"), os.path.join(ROOT, "host", "port", "mc_dir.c")]
         if subprocess.run(cc, capture_output=True).returncode:
             cc = [c for c in cc if c != "-m32"]
