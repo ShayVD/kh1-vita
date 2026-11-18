@@ -9,7 +9,41 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [],
+ "workers": [
+  {
+   "issue": 182,
+   "branch": "auto/182-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-182",
+   "pids": [],
+   "started_at": "2026-11-18T18:05:00Z",
+   "files": [
+    "host/null/",
+    "host/vita/",
+    "docs/gs-frame-op.md"
+   ]
+  },
+  {
+   "issue": 191,
+   "branch": "auto/191-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-191",
+   "pids": [],
+   "started_at": "2026-11-18T18:05:00Z",
+   "files": [
+    "host/port/mc_dir.c"
+   ]
+  },
+  {
+   "issue": 193,
+   "branch": "auto/193-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-193",
+   "pids": [],
+   "started_at": "2026-11-18T19:30:00Z",
+   "files": [
+    "autopilot/config.json",
+    "docs/autopilot-routes.md"
+   ]
+  }
+ ],
  "last_good": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
@@ -159,3 +193,5 @@ continue.
 - 2026-11-18T15:50Z phase 8: batch 4 (#180 #173) testing early: every other issue waits on its files or #179's; build + routes + step 5 in one background job.
 
 - 2026-11-18 16:40: a tick commit with `git commit -a` (77b26797) took in the main checkout's stale submodule checkouts (decomp bf2bf0cd, vitaGL 2b5f738); batch 5's first build failed returncheck on that old decomp. Restored in the next commit. Tick commits stage only `autopilot/state.md` (`git add autopilot/state.md`), never `-a`.
+
+- 2026-11-18 18:20: the Bash tool's shell is zsh, which doesn't split an unquoted `$cfg`; an ad-hoc v3k_run.sh call from it passed all config keys as one argument (batch-5 rerun). Run routes only through `bash batch-test.sh` or split keys explicitly. #177: the tt2 scene has no enemies on this save (#192).
