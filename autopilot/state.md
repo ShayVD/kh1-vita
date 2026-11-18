@@ -37,7 +37,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "last_good": "8850f4a4bc3436cf7e04b83c1669637a637981fb",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-7",
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-7b",
   "commit": "8850f4a4bc3436cf7e04b83c1669637a637981fb"
  },
  "hardware_runs": [
@@ -113,15 +113,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "baseline",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-7b",
-  "started_at": "2026-11-18T20:20:00Z",
-  "note": "baseline retake with #193 route config on the batch-7 VPK; baselines.run_dir moves to batch-7b when it ends"
- },
+ "job": null,
  "batch": null,
  "external": [
   164
