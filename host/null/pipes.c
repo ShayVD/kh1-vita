@@ -2428,11 +2428,150 @@ static int snap_c, snap_rc;
 #define snap_haspal snap_haspalb[snap_c]
 #define snap_pal snap_palb[snap_c]
 
+/* #182 (docs/gs-frame-op.md): the texels' copy in chunks.  The copy was one buffer for every texel the frame's uploads
+ * read, grown to 1.5 times the largest frame's need by a free and a new allocation.  Build 0.0.170's Traverse Town
+ * room load decoded ~2.2 M texels in one frame (~9 MiB, so ~13 MiB asked) on a heap with ~25 MiB free in pieces: the
+ * allocation failed, and from then on the frame op ran the GPU frame on the GS worker (kh1_pipes_snap 0: "the frame's
+ * copy failed (no memory)"), 30-45 ms a frame in the frame op's "the rest" and the game waiting for the worker.
+ * snapchunk=1 (the default; config.txt snapchunk=, host KH1_HOST_SNAPCHUNK) copies into 1 MiB chunks kept from frame
+ * to frame, an entry larger than a chunk into a chunk of its own size, so no allocation asks for more than the larger
+ * of a chunk and the largest entry; chunks no copy used for KH1_SNAPCK_IDLE copies are freed.  snapchunk=0: the one
+ * buffer as before.  snapchunk=2 is the check mode: each entry's texels hashed as copied and again after the submit
+ * that read them (kh1_pipes_ck_checked / _bad: a copy changed while a submit could read it) */
+int kh1_pipes_snapchunk = 1;
+#define KH1_SNAPCK_WORDS (256u * 1024) /* 1 MiB */
+#define KH1_SNAPCK_MAX 128
+#define KH1_SNAPCK_IDLE 600
+typedef struct { u32 *p, cap, idle; } SnapChunk;
+static SnapChunk snap_ckb[2][KH1_SNAPCK_MAX];
+static u32 snap_nckb[2];
+static const u32 *snap_texpb[2][KH1_TEXCACHE_SLOTS]; /* each copied entry's texels (either way) */
+static u32 snap_texnb[2][KH1_TEXCACHE_SLOTS], snap_texhb[2][KH1_TEXCACHE_SLOTS]; /* (snapchunk=2) words, hash */
+/* the chunks' bytes held, their allocations and frees; snapchunk=2's entries checked and found changed */
+volatile u32 kh1_pipes_ck_bytes, kh1_pipes_ck_allocs, kh1_pipes_ck_frees, kh1_pipes_ck_checked, kh1_pipes_ck_bad;
+/* the last copy that failed: what (1 the palettes' copy, 2 GS memory's, 3 the texels'), the bytes asked, the worker's
+ * frame (gsmem.c kh1_gsmem_frames) */
+volatile u32 kh1_pipes_snap_fail, kh1_pipes_snap_fail_bytes, kh1_pipes_snap_fail_frame;
+
+static u32 tex_hash(const u32 *p, u32 n) {
+    u32 h = 2166136261u, i;
+    for (i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void ck_free(SnapChunk *c) {
+    if (c->p) {
+        free(c->p);
+        kh1_pipes_ck_bytes -= c->cap * 4;
+        kh1_pipes_ck_frees++;
+    }
+    c->p = 0;
+    c->cap = 0;
+}
+
+/* chunk c of the copy being written, at least `words` long (a chunk's size, or the entry's when larger) */
+static int ck_get(SnapChunk *c, u32 words) {
+    u32 want = words > KH1_SNAPCK_WORDS ? words : KH1_SNAPCK_WORDS;
+    if (c->p && c->cap >= words) return 0;
+    ck_free(c); /* (too small for this entry: its copy is the one written now, no submit reads it) */
+    if (!(c->p = (u32 *)malloc(want * 4)) && want > words) c->p = (u32 *)malloc((want = words) * 4);
+    if (!c->p) {
+        kh1_pipes_snap_fail = 3;
+        kh1_pipes_snap_fail_bytes = words * 4;
+        return -1;
+    }
+    c->cap = want;
+    kh1_pipes_ck_bytes += want * 4;
+    kh1_pipes_ck_allocs++;
+    return 0;
+}
+
+/* the marked entries' (snap_hastex) texels into copy snap_c: their places in snap_texpb; -1 when memory ran out */
+static int snap_texels(void) {
+    u32 i, n;
+    if (kh1_pipes_snapchunk) {
+        SnapChunk *ck = snap_ckb[snap_c];
+        u32 *nck = &snap_nckb[snap_c], c = 0, used = 0, inuse = 0;
+        for (i = 0; i < KH1_TEXCACHE_SLOTS; i++) {
+            if (!snap_hastex[i]) continue;
+            n = tex->slot[i].n;
+            if (inuse && ck[c].cap - used < n) { /* the next chunk */
+                c++;
+                used = 0;
+            }
+            if (c >= KH1_SNAPCK_MAX) {
+                kh1_pipes_snap_fail = 3;
+                kh1_pipes_snap_fail_bytes = n * 4;
+                return -1;
+            }
+            if (c >= *nck) *nck = c + 1;
+            if (ck_get(&ck[c], n)) return -1;
+            inuse = c + 1;
+            snap_texpb[snap_c][i] = ck[c].p + used;
+            memcpy(ck[c].p + used, tex->slot[i].tex, n * 4);
+            used += n;
+        }
+        for (i = 0; i < *nck; i++) ck[i].idle = i < inuse ? 0 : ck[i].idle + 1;
+        while (*nck > inuse && ck[*nck - 1].idle > KH1_SNAPCK_IDLE) ck_free(&ck[--*nck]);
+    } else {
+        u32 need = 0;
+        for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
+            if (snap_hastex[i]) {
+                snap_texoff[i] = need;
+                need += tex->slot[i].n;
+            }
+        if (need > snap_texcap) {
+            free(snap_texbuf);
+            snap_texcap = need + (need >> 1);
+            if (!(snap_texbuf = (u32 *)malloc(snap_texcap * 4))) {
+                kh1_pipes_snap_fail = 3;
+                kh1_pipes_snap_fail_bytes = snap_texcap * 4;
+                snap_texcap = 0;
+                return -1;
+            }
+        }
+        for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
+            if (snap_hastex[i]) {
+                snap_texpb[snap_c][i] = snap_texbuf + snap_texoff[i];
+                memcpy(snap_texbuf + snap_texoff[i], tex->slot[i].tex, tex->slot[i].n * 4);
+            }
+    }
+    if (kh1_pipes_snapchunk == 2)
+        for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
+            if (snap_hastex[i]) {
+                snap_texnb[snap_c][i] = tex->slot[i].n;
+                snap_texhb[snap_c][i] = tex_hash(snap_texpb[snap_c][i], tex->slot[i].n);
+            }
+    return 0;
+}
+
+/* (snapchunk=2) copy k's entries as copied, after the submit that read them (on the thread that ran it) */
+static void ck_check(int k) {
+    u32 i;
+    if (kh1_pipes_snapchunk != 2 || !kh1_pipes_snap) return;
+    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
+        if (snap_hastexb[k][i]) {
+            kh1_pipes_ck_checked++;
+            if (tex_hash(snap_texpb[k][i], snap_texnb[k][i]) != snap_texhb[k][i]) kh1_pipes_ck_bad++;
+        }
+}
+
 static int snap_frame(void) {
-    u32 i, need = 0;
+    u32 i;
     if (!snap && !(snap = (KH1CmdRec *)calloc(1, sizeof *snap))) return -1;
-    if (!snap_pal && !(snap_pal = (u32 (*)[256])malloc(KH1_PALCACHE_SLOTS * 1024))) return -1;
-    if (kh1_gsmem_snap_take() < 0) return -1;
+    if (!snap_pal && !(snap_pal = (u32 (*)[256])malloc(KH1_PALCACHE_SLOTS * 1024))) {
+        kh1_pipes_snap_fail = 1;
+        kh1_pipes_snap_fail_bytes = KH1_PALCACHE_SLOTS * 1024;
+        return -1;
+    }
+    if (kh1_gsmem_snap_take() < 0) {
+        kh1_pipes_snap_fail = 2;
+        kh1_pipes_snap_fail_bytes = 0;
+        return -1;
+    }
     snap->vring = rec->vring;
     snap->uring = rec->uring;
     snap->ncmd = rec->ncmd;
@@ -2446,23 +2585,10 @@ static int snap_frame(void) {
     for (i = 0; i < rec->ncmd; i++) { /* the texels the frame's texture uploads read */
         const KH1Cmd *c = &rec->cmd[i];
         s32 sl = c->x.slot;
-        if (c->kind == KH1_CMD_TEXTURE && tex_ok && sl >= 0 && sl < KH1_TEXCACHE_SLOTS && tex->slot[sl].tex &&
-            !snap_hastex[sl]) {
-            snap_texoff[sl] = need;
+        if (c->kind == KH1_CMD_TEXTURE && tex_ok && sl >= 0 && sl < KH1_TEXCACHE_SLOTS && tex->slot[sl].tex)
             snap_hastex[sl] = 1;
-            need += tex->slot[sl].n;
-        }
     }
-    if (need > snap_texcap) {
-        free(snap_texbuf);
-        snap_texcap = need + (need >> 1);
-        if (!(snap_texbuf = (u32 *)malloc(snap_texcap * 4))) {
-            snap_texcap = 0;
-            return -1;
-        }
-    }
-    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
-        if (snap_hastex[i]) memcpy(snap_texbuf + snap_texoff[i], tex->slot[i].tex, tex->slot[i].n * 4);
+    if (snap_texels()) return -1;
     for (i = 0; i < rec->ncmd; i++) { /* the palettes the frame's palette fills read */
         const KH1Cmd *c = &rec->cmd[i];
         s32 sl = c->x.slot;
@@ -2479,6 +2605,7 @@ static void w_hook(const u32 *a, const u32 *d, u32 n) {
     (void)n;
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(snap);
+    ck_check(snap_rc);
 }
 
 /* Session 145: the game draws every other frame in the Dive, so every other frame op finds nothing recorded,
@@ -2505,7 +2632,7 @@ static void w_hook_empty(const u32 *a, const u32 *d, u32 n) {
 const u32 *kh1_pipes_frame_texels(s32 slot) {
     if (slot < 0 || slot >= KH1_TEXCACHE_SLOTS) return 0;
     if (kh1_pipes_snap)
-        return snap_hastexb[snap_rc][slot] ? snap_texbufb[snap_rc] + snap_texoffb[snap_rc][slot] : 0; /* (snap2's copy) */
+        return snap_hastexb[snap_rc][slot] ? snap_texpb[snap_rc][slot] : 0; /* (snap2's copy; #182: its chunk) */
     return tex_ok ? tex->slot[slot].tex : 0;
 }
 
@@ -2530,6 +2657,40 @@ static void pf_mark(int part) {
     t = kh1_vu1_clock();
     if (part >= 0) kh1_pipes_frame_us[part] += t - pf_t;
     pf_t = t;
+}
+/* #182 (docs/gs-frame-op.md): "the rest" (part 5) by part, each also counted in part 5 (the Vita's frameparts=1 line):
+ * KH1_REST_WORKER the GPU frame (the recorder's hook) run on the GS worker itself (kh1_pipes_rest_frames of them: no
+ * GPU thread, or the copies given up), KH1_REST_POST the posts to the GPU thread (the hook, an empty frame's hook and
+ * the wait for its copy), KH1_REST_END the frame's end (frame_end; the caches' frame ends after a recording-side frame
+ * op), KH1_REST_RECQ the frame op's put on the recording queue and its flush, KH1_REST_CHECK the check whether GS
+ * memory's copy would change (kh1_gsmem_snap_same; part 2 "the passes" before #182); what is left of part 5 is none of
+ * these */
+enum { KH1_REST_WORKER, KH1_REST_POST, KH1_REST_END, KH1_REST_RECQ, KH1_REST_CHECK, KH1_REST_PARTS };
+volatile u32 kh1_pipes_rest_us[KH1_REST_PARTS], kh1_pipes_rest_frames;
+static void pr_mark(int part) {
+    u32 t, d;
+    if (!kh1_vu1_clock) return;
+    t = kh1_vu1_clock();
+    d = t - pf_t;
+    kh1_pipes_frame_us[5] += d;
+    kh1_pipes_rest_us[part] += d;
+    pf_t = t;
+}
+
+/* the frame's copy failed: every frame op from now runs the GPU frame on the GS worker on the live state.  The
+ * recording thread's frame ops and the submits they posted end first, so no submit reads a copy while
+ * kh1_pipes_snap turns 0 (vitagl.c / gxm.c then read GS memory itself) */
+static void snap_give_up(void) {
+    extern volatile u32 kh1_gsmem_frames;
+    static const char *what[] = { "?", "the palettes' copy", "GS memory's copy", "the texels' copy" };
+    kh1_recq_sync();
+    if (kh1_pipes_gpu_wait) kh1_pipes_gpu_wait();
+    kh1_pipes_snap_fail_frame = kh1_gsmem_frames;
+    printf("kh1-host: pipes: the frame's copy failed (no memory: %s, %u KiB asked; snapchunk=%d, %u KiB in chunks) at "
+           "the GS worker's frame %u: the GPU frame on the GS worker from now\n", what[kh1_pipes_snap_fail & 3],
+           kh1_pipes_snap_fail_bytes >> 10, kh1_pipes_snapchunk, kh1_pipes_ck_bytes >> 10, kh1_gsmem_frames);
+    kh1_pipes_snap = 0;
+    kh1_gsmem_lz_off(); /* 2026-11-07: the GPU frame reads GS memory itself now: every block's bytes there */
 }
 
 /* 2026-10-31 (docs/vita-build.md "The frame op on the GPU thread"): with the recording on the GPU frame's thread
@@ -2607,6 +2768,7 @@ static void w_submit(const u32 *a, const u32 *d, u32 n) {
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(s);
     if (!kh1_natvb_fenced && s->xseq) kh1_natvb_publish(s->xseq);
+    ck_check(snap_rc);
     sub_ended(t0);
 }
 
@@ -2645,33 +2807,29 @@ static void r_frame(const u32 *a, const u32 *d, u32 n) {
     kh1_pipes_job_arg = a[0];
     kh1_pipes_frame_hook(rec);
     vb_frame_done();
+    ck_check(snap_rc);
     sub_ended(t0);
     kh1_cmd_reset_frame(rec);
 }
 
 /* the copies of the marked entries (snap_frame's, from the marks) */
 static int snap_marked(void) {
-    u32 i, need = 0;
-    if (!snap_pal && !(snap_pal = (u32 (*)[256])malloc(KH1_PALCACHE_SLOTS * 1024))) return -1;
-    if (kh1_gsmem_snap_take_into(snap_c) < 0) return -1;
+    u32 i;
+    if (!snap_pal && !(snap_pal = (u32 (*)[256])malloc(KH1_PALCACHE_SLOTS * 1024))) {
+        kh1_pipes_snap_fail = 1;
+        kh1_pipes_snap_fail_bytes = KH1_PALCACHE_SLOTS * 1024;
+        return -1;
+    }
+    if (kh1_gsmem_snap_take_into(snap_c) < 0) {
+        kh1_pipes_snap_fail = 2;
+        kh1_pipes_snap_fail_bytes = 0;
+        return -1;
+    }
     memset(snap_hastex, 0, sizeof snap_hastex);
     memset(snap_haspal, 0, sizeof snap_haspal);
     for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
-        if (fr_tex[i] && tex_ok && tex->slot[i].tex) {
-            snap_texoff[i] = need;
-            snap_hastex[i] = 1;
-            need += tex->slot[i].n;
-        }
-    if (need > snap_texcap) {
-        free(snap_texbuf);
-        snap_texcap = need + (need >> 1);
-        if (!(snap_texbuf = (u32 *)malloc(snap_texcap * 4))) {
-            snap_texcap = 0;
-            return -1;
-        }
-    }
-    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
-        if (snap_hastex[i]) memcpy(snap_texbuf + snap_texoff[i], tex->slot[i].tex, tex->slot[i].n * 4);
+        if (fr_tex[i] && tex_ok && tex->slot[i].tex) snap_hastex[i] = 1;
+    if (snap_texels()) return -1;
     for (i = 0; i < KH1_PALCACHE_SLOTS; i++)
         if (fr_pal[i]) {
             memcpy(snap_pal[i], pal->slot[i].col, 1024);
@@ -2684,12 +2842,13 @@ static int snap_marked(void) {
 static s32 snap_use[2] = { -1, -1 }; /* (snap2) the last frame op (rq_n) whose submit reads each copy */
 static int rq_frame(void) {
     u32 a[2];
-    int two = kh1_gsmem_snap2 && kh1_recq_thread;
+    int two = kh1_gsmem_snap2 && kh1_recq_thread, copy;
     a[0] = kh1_pipes_frame_arg;
     /* the copies change only when the frame wrote GS memory or decoded or filled an entry: else the op reads the
      * copies the last one does (the Dive's every other frame: nothing drawn) and nothing waits */
-    if (fr_marks || !kh1_gsmem_snap_same()) {
-        pf_mark(2);
+    copy = fr_marks || !kh1_gsmem_snap_same();
+    pr_mark(KH1_REST_CHECK);
+    if (copy) {
         if (two) { /* 2026-11-14 (snap2): the other copy, once the submit that last read it has ended */
             u32 t0 = clk();
             snap_c ^= 1;
@@ -2707,9 +2866,7 @@ static int rq_frame(void) {
         pf_mark(3);
         if (snap_marked()) {
             if (two) snap_c ^= 1; /* (2026-11-16: the copy the last frame op reads stays the current one) */
-            printf("kh1-host: pipes: the frame's copy failed (no memory): the GPU frame on the GS worker from now\n");
-            kh1_pipes_snap = 0;
-            kh1_gsmem_lz_off(); /* 2026-11-07: the GPU frame reads GS memory itself now: every block's bytes there */
+            snap_give_up();
             return -1;
         }
         pf_mark(4);
@@ -2724,11 +2881,13 @@ static int rq_frame(void) {
     rq_posted = 1;
     rq_n++;
     kh1_recq_flush(); /* to the thread now (and the next frame op never joins this one) */
+    pr_mark(KH1_REST_RECQ);
     /* frame_end's worker side: the caches are the worker's */
     kh1_palcache_frame(pal);
     if (tex_ok) kh1_texcache_frame(tex);
     tex_look = pal_look = 1;
     lt_ok = 0; /* the frame's first lookup marks its entry the frame's (kh1_texcache_get) */
+    pr_mark(KH1_REST_END);
     pf_mark(5);
     return 0;
 }
@@ -2762,30 +2921,39 @@ void kh1_pipes_frame(void) {
             snap_empty->ntgt = rec->ntgt;
             memcpy(snap_empty->tgt, rec->tgt, sizeof rec->tgt);
             kh1_pipes_gpu_put(w_hook_empty, &a, 1);
+            pr_mark(KH1_REST_POST);
             frame_end();
+            pr_mark(KH1_REST_END);
             return;
         }
         if (kh1_pipes_gpu_wait) kh1_pipes_gpu_wait(); /* the last frame's hook is done with the copies */
         pf_mark(3);
         empty_posted = 0;
         if (snap_frame()) {
-            printf("kh1-host: pipes: the frame's copy failed (no memory): the GPU frame on this thread from now\n");
-            kh1_pipes_snap = 0;
-            kh1_gsmem_lz_off();
+            snap_give_up();
+            pf_mark(3);
             kh1_pipes_job_arg = a;
             kh1_pipes_frame_hook(rec);
+            kh1_pipes_rest_frames++;
+            pr_mark(KH1_REST_WORKER);
         } else if (kh1_pipes_gpu_put) {
             pf_mark(4);
             kh1_pipes_gpu_put(w_hook, &a, 1);
+            pr_mark(KH1_REST_POST);
         } else {
             pf_mark(4);
             w_hook(&a, 0, 0);
+            kh1_pipes_rest_frames++;
+            pr_mark(KH1_REST_WORKER);
         }
     } else if (kh1_pipes_frame_hook) {
         kh1_pipes_job_arg = kh1_pipes_frame_arg;
         kh1_pipes_frame_hook(rec);
+        kh1_pipes_rest_frames++;
+        pr_mark(KH1_REST_WORKER);
     }
     frame_end();
+    pr_mark(KH1_REST_END);
     pf_mark(5);
 }
 
@@ -2929,6 +3097,11 @@ void kh1_pipes_report(void) {
             kh1_pipes_frame(); /* the last frame's primitives */
             kh1_recq_sync();   /* on the GPU thread with kh1_pipes_rq_frame */
         }
+        if (kh1_pipes_ck_allocs || kh1_pipes_snap_fail) /* #182 */
+            printf("kh1-host: snapchunk=%d: %u KiB in the texels' chunks, %u allocated, %u freed; %u entries checked, %u "
+                   "changed; %u frames' GPU work on the GS worker; the copies %s\n", kh1_pipes_snapchunk,
+                   kh1_pipes_ck_bytes >> 10, kh1_pipes_ck_allocs, kh1_pipes_ck_frees, kh1_pipes_ck_checked,
+                   kh1_pipes_ck_bad, kh1_pipes_rest_frames, kh1_pipes_snap_fail ? "given up" : "kept");
         report_batches();
         if (batcher.frames) report_cmds();
     }
