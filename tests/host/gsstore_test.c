@@ -3,7 +3,10 @@
  * targets: the Vita's shapes (960 x 544 targets at 544 / 384 with the wide view's squeeze, the 1:1 and 2x scales),
  * random ones, and colours made to land on the rounding's halfway points.  Every byte must be the same.  Built with
  * -ffp-contract=off (no fused multiply-add, as the Vita build) and SSE floats on x86 (no x87 excess precision); on
- * ARM with NEON it checks the NEON rows. */
+ * ARM with NEON it checks the NEON rows.  2026-11-18 (#140): each store is also made through kh1_gsst_store_blocks
+ * (gsstoredma=1's rows moved in blocks, here by memcpy standing in for sceDmacMemcpy) with block sizes from one row
+ * to the whole target, and with a block copy that declines every other block (the CPU's copy then), and through the
+ * split's timer; every byte must again be the old loop's. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +60,39 @@ static void ref_store(const Tgt *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 vw, u
 
 static KH1GsstPlan plan;
 static u32 rowbuf[GSST_COLS * GSST_TEX + 64];
+static u32 blkbuf[1088 * 1100 + 64];
+static u32 copies, declines, ticks;
+/* sceDmacMemcpy's stand-in: copies, or declines every third block (kh1_gsst_copy then) when mode is 2 */
+static int blk_mode;
+static int blk_copy(void *dst, const void *src, u32 bytes) {
+    copies++;
+    if (blk_mode == 2 && copies % 3 == 0) {
+        declines++;
+        return 0;
+    }
+    memcpy(dst, src, bytes);
+    return 1;
+}
+static u32 fake_clk(void) { return ++ticks; }
+/* the block form: cap texels of buffer (0: the whole target) */
+static int blk_store(const Tgt *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst, u32 cap, int split) {
+    f32 sc = t->sc > 0.0f ? t->sc : 1.0f, ox = 0.0f, kx = 0.0f;
+    KH1GsstSplit sp;
+    if (gw && vw > (f32)gw) {
+        if (x == 0 && w == gw) kx = vw / (f32)gw * sc;
+        else ox = (vw - (f32)gw) * 0.5f;
+    }
+    if (!kh1_gsst_plan(&plan, t->w, x, w, sc, ox, kx, load_alpha)) return 0;
+    if (cap < plan.hi - plan.lo) cap = plan.hi - plan.lo;
+    if (!cap) cap = 1;
+    if (cap > sizeof blkbuf / 4) return 0;
+    memset(&sp, 0, sizeof sp);
+    sp.clk = split ? fake_clk : 0;
+    kh1_gsst_store_blocks(&plan, t->mem, t->stride, t->h, sc, y, h, n, dst, blkbuf, cap, blk_copy, &sp);
+    if (split && h && !sp.avg_us) return -1; /* the split must time the averaging */
+    if (!split && (sp.copy_us || sp.avg_us)) return -1;
+    return 1;
+}
 /* the new form, as vitagl.c calls it; 0 when it declines (the old loop then) */
 static int new_store(const Tgt *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
     f32 sc = t->sc > 0.0f ? t->sc : 1.0f, ox = 0.0f, kx = 0.0f;
@@ -66,7 +102,7 @@ static int new_store(const Tgt *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 vw, u3
     }
     if (!kh1_gsst_plan(&plan, t->w, x, w, sc, ox, kx, load_alpha)) return 0;
     if (plan.hi - plan.lo > sizeof rowbuf / 4) return 0;
-    kh1_gsst_store(&plan, t->mem, t->stride, t->h, sc, y, h, n, dst, rowbuf);
+    kh1_gsst_store(&plan, t->mem, t->stride, t->h, sc, y, h, n, dst, rowbuf, 0);
     return 1;
 }
 
@@ -77,7 +113,7 @@ static u32 R(void) {
 }
 
 static u8 a_out[2048 * 1100 * 4], b_out[2048 * 1100 * 4];
-static u32 cases, declined, fails, pixels;
+static u32 cases, declined, fails, pixels, bcases;
 static void one(const char *name, Tgt *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw) {
     u32 bytes = w * h * n;
     memset(a_out, 0xA5, bytes + 16);
@@ -96,6 +132,25 @@ static void one(const char *name, Tgt *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32
         if (fails++ < 10)
             printf("gsstore_test: %s: %u x %u at (%u, %u) psm %u vw %g gw %u sc %g: byte %u: %02x, fast %02x\n", name, w,
                    h, x, y, n, vw, gw, t->sc, i, a_out[i], b_out[i]);
+    }
+    /* 2026-11-18 (#140): the block form, blocks of one row, a few rows, 64 KB (gsstoredma's 256 KB scaled to the
+     * test's targets) and the whole target; the CPU's copy for every third block; the split's timer on */
+    {
+        static const u32 caps[5] = { 0, 1, 3000, 16384, 1088 * 1100 };
+        u32 c;
+        for (c = 0; c < 6; c++) {
+            int r;
+            blk_mode = c == 5 ? 2 : 1;
+            memset(b_out, 0xA5, bytes + 16);
+            r = blk_store(t, n, x, y, w, h, vw, gw, b_out, caps[c < 5 ? c : 2], c == 4 || c == 5);
+            if (!r) continue;
+            bcases++;
+            if (r < 0 || memcmp(a_out, b_out, bytes + 16)) {
+                if (fails++ < 10)
+                    printf("gsstore_test: %s (blocks, cap %u%s): %u x %u at (%u, %u) differs\n", name,
+                           caps[c < 5 ? c : 2], c == 5 ? ", CPU copies" : "", w, h, x, y);
+            }
+        }
     }
 }
 
@@ -161,7 +216,9 @@ int main(void) {
         h = 1 + R() % 400;
         one("random", &t, n, x, y, w, h, vw, gw);
     }
-    printf("gsstore_test (%s): %u stores, %u declined (the old loop), %u pixels, %u differ\n",
-           GSST_NEON ? "NEON" : "scalar", cases, declined, pixels, fails);
+    if (!declines) printf("gsstore_test: the block copy never declined\n"), fails++;
+    printf("gsstore_test (%s): %u stores, %u declined (the old loop), %u pixels, %u block stores (%u copies, %u by the "
+           "CPU), %u differ\n",
+           GSST_NEON ? "NEON" : "scalar", cases, declined, pixels, bcases, copies, declines, fails);
     return fails != 0;
 }

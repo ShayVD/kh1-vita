@@ -1,8 +1,10 @@
 /* vitaGL implementation of the existing command stream. KH1Gxm* names are
  * recorder ABI names; this file submits graphics only through vitaGL APIs. */
 #include <psp2/io/fcntl.h>
+#include <psp2/kernel/dmac.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3891,27 +3893,58 @@ static void store_slow(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 s
 /* 2026-11-16 (config gsstore=, default 1; docs/gs-store-readback.md): 1, the store from a cached copy of the rows it
  * reads with the columns' weights planned once (gsstore.h), the same bytes; 0, the old loop.  gsstorechk=1 (off by
  * default) also runs the old loop into a second buffer and counts the stores whose bytes differ.  The last store's
- * times: [0] the wait for the GPU (finish_at), [1] the read, [2] gsstorechk's old loop */
-int kh1_vita_gsstore = 1, kh1_vita_gsstorechk;
+ * times: [0] the wait for the GPU (finish_at), [1] the read, [2] gsstorechk's old loop.
+ * 2026-11-18 (#140): gsstoredma=1 (the default) moves the rows out of the target (CDRAM, uncached for the CPU) into
+ * cached RAM with the DMA controller (sceDmacMemcpy), a block of rows at a time (gsstore.h kh1_gsst_store_blocks);
+ * 0, the CPU's NEON row copy (2026-11-16).  gsstoresplit=1 (off by default) times the copy and the averaging apart:
+ * kh1_vita_store_split, the last store's copy us, average us, blocks copied, blocks the CPU copied */
+int kh1_vita_gsstore = 1, kh1_vita_gsstorechk, kh1_vita_gsstoredma = 1, kh1_vita_gsstoresplit;
 volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
+volatile u32 kh1_vita_store_split[4], kh1_vita_store_dma;
 static KH1GsstPlan *gsst_plan;
 static u32 *gsst_buf, gsst_cap;
+#define GSST_BLOCK_BYTES (256u * 1024u) /* the DMA's block: ~64 rows of a 1024-texel stride, ~9 copies a store */
+static u32 gsst_clock(void) { return (u32)sceKernelGetProcessTimeWide(); }
+/* the DMA controller's copy, as vitaGL's vgl_memcpy takes it (mem_utils.h): blocks of 8 KB and more between user
+ * addresses below 0x81000000; sceDmacMemcpy keeps the CPU's caches of both ranges in step (gsstorechk=1 checks the
+ * bytes on the console) */
+static int gsst_dmac(void *dst, const void *src, u32 bytes) {
+    if (bytes < 0x2000u || (u32)(unsigned long)src >= 0x81000000u || (u32)(unsigned long)dst >= 0x81000000u)
+        return 0;
+    return sceDmacMemcpy(dst, src, bytes) >= 0;
+}
 static int store_fast(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
-    u32 need;
+    KH1GsstSplit sp;
+    u32 need, span;
     if (!gsst_plan && !(gsst_plan = malloc(sizeof *gsst_plan)))
         return 0;
     if (!kh1_gsst_plan(gsst_plan, t->w, x, w, sc, ox, kx, kh1_blend_load_alpha))
         return 0;
-    need = gsst_plan->hi - gsst_plan->lo + 16;
+    span = gsst_plan->hi - gsst_plan->lo;
+    need = span + 16;
+    if (kh1_vita_gsstoredma && need < GSST_BLOCK_BYTES / 4)
+        need = GSST_BLOCK_BYTES / 4;
     if (need > gsst_cap) {
-        u32 *b = malloc(need * 4);
+        u32 *b = memalign(64, need * 4);
         if (!b)
             return 0;
         free(gsst_buf);
         gsst_buf = b;
         gsst_cap = need;
     }
-    kh1_gsst_store(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf);
+    memset(&sp, 0, sizeof sp);
+    sp.clk = kh1_vita_gsstoresplit ? gsst_clock : 0;
+    if (kh1_vita_gsstoredma) {
+        kh1_gsst_store_blocks(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf, gsst_cap,
+                              gsst_dmac, &sp);
+        kh1_vita_store_dma++;
+    } else {
+        kh1_gsst_store(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf, &sp);
+    }
+    kh1_vita_store_split[0] = sp.copy_us;
+    kh1_vita_store_split[1] = sp.avg_us;
+    kh1_vita_store_split[2] = sp.blocks;
+    kh1_vita_store_split[3] = sp.cpu;
     return 1;
 }
 int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
@@ -3937,6 +3970,7 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 
         if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
         else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
     }
+    kh1_vita_store_split[0] = kh1_vita_store_split[1] = kh1_vita_store_split[2] = kh1_vita_store_split[3] = 0;
     if (kh1_vita_gsstore && store_fast(t, n, x, y, w, h, sc, ox, kx, dst))
         kh1_vita_store_fast++;
     else

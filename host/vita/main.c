@@ -207,6 +207,11 @@
  *                             columns' weights planned once, the same bytes (vitagl.c, gsstore.h;
  *                             docs/gs-store-readback.md).  gsstorechk=1 (off by default) also runs the old loop and
  *                             counts the stores that differ (the GS store line's "differ")
+ *       gsstoredma=0          2026-11-18 (#140): the GS store's rows copied out of the target by the CPU's NEON loads
+ *                             (2026-11-16); 1, the default: by the DMA controller (sceDmacMemcpy) in blocks of rows into
+ *                             cached RAM, then averaged from there (gsstore.h kh1_gsst_store_blocks; the same bytes).
+ *                             gsstoresplit=1 (off by default) adds the read's copy and averaging times apart to the
+ *                             GS store line ("copy C, average A")
  *       dls=0                2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
@@ -1084,11 +1089,18 @@ static void gs_store(u32 psm, u32 sbp, u32 sbw, u32 sx, u32 sy, u32 w, u32 h, vo
         /* 2026-11-16 (vitagl.c gsstore=): the GPU's finish and the read inside the whole; gsstorechk=1's stores
          * checked against the old loop and those that differed */
         extern volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
-        extern int kh1_vita_gsstore;
+        extern volatile u32 kh1_vita_store_split[4];
+        extern int kh1_vita_gsstore, kh1_vita_gsstoredma, kh1_vita_gsstoresplit;
+        /* 2026-11-18 (#140, gsstoresplit=1): the read's copy out of the target and its averaging, apart */
+        char split[48] = "";
+        if (kh1_vita_gsstoresplit)
+            snprintf(split, sizeof split, "; copy %u, average %u", (unsigned)kh1_vita_store_split[0],
+                     (unsigned)kh1_vita_store_split[1]);
         vlog("kh1-vita: GS store %u x %u at (%u, %u) of bp %04x psm %u read from GPU target %u: %u us (GPU finish %u, "
-             "read %u, gsstore=%d, %u fast; checked %u, %u differ, %u us)\n", w, h, sx, sy, sbp, psm, i, store_us,
-             kh1_vita_store_us[0], kh1_vita_store_us[1], kh1_vita_gsstore, kh1_vita_store_fast, kh1_vita_store_chk,
-             kh1_vita_store_bad, kh1_vita_store_us[2]);
+             "read %u, gsstore=%d, %u fast; checked %u, %u differ, %u us; gsstoredma=%d, %u blocks, %u by the CPU%s)\n",
+             w, h, sx, sy, sbp, psm, i, store_us, kh1_vita_store_us[0], kh1_vita_store_us[1], kh1_vita_gsstore,
+             kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad, kh1_vita_store_us[2], kh1_vita_gsstoredma,
+             kh1_vita_store_split[2], kh1_vita_store_split[3], split);
     }
 }
 static void j_frame(const u32 *a, const u32 *d, u32 n) {
@@ -4579,6 +4591,12 @@ static void config_key(char *line, char *v, void *user) {
     } else if (strcmp(line, "gsstorechk") == 0) { /* 2026-11-16: vitagl.c, 1 = each GS store checked by the old loop */
         extern int kh1_vita_gsstorechk;
         kh1_vita_gsstorechk = atoi(v);
+    } else if (strcmp(line, "gsstoredma") == 0) { /* 2026-11-18 (#140): vitagl.c, 0 = the rows copied by the CPU */
+        extern int kh1_vita_gsstoredma;
+        kh1_vita_gsstoredma = atoi(v);
+    } else if (strcmp(line, "gsstoresplit") == 0) { /* 2026-11-18 (#140): vitagl.c, 1 = copy / average timed apart */
+        extern int kh1_vita_gsstoresplit;
+        kh1_vita_gsstoresplit = atoi(v);
     }
     else if (strcmp(line, "framewait") == 0) { /* 2026-11-15: vitagl.c, 1 = each frame's start waits for the GPU */
         extern int kh1_vita_framewait;
