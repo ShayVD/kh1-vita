@@ -135,8 +135,8 @@ thread at its first draw: ~300 ms on the Vita (warm-on's 374 ms window above).
 - `progfresh=F` (a test switch, off by default): at frame F the programs built so far are left behind and every
   fragment source gets a comment naming F, so its cache hash is new. Every program drawn after F is then a key never
   built: the mid-fight case on demand.
-- Without the fork's `VGL_KH1_SHADER_CACHE_COMPILE` (2) the port builds with `progasync` off; the submodule pointer
-  moves once the fork PR is merged.
+- `third_party/vitaGL` is at aebf01b (the fork's merge of ggdrn/vitaGL-KH1#6); `make deps` refuses a vitaGL without
+  `vglCompileShaderCacheKH1`.
 
 The cost: while a new shader compiles, what uses it (an enemy, an effect) is not drawn: 0.3-1 s on the Vita.
 
