@@ -674,6 +674,10 @@
  *       pppref=0              2026-11-14: the effects' batched sends copied chain -> scratch -> batch -> the GS worker's
  *                             ring (as before); 1, the default: copied once into the batch, which the worker reads
  *                             where it is; 2: check mode, each batch hashed when put and when read (the pppref line)
+ *       pppffwd=0             issue 186 (host/ovr/pppstep.c, docs/di-room3-game-stall.md): in a cutscene's skip run (128
+ *                             vblanks a step) every live effect stepped 64 times a step, as the game has it; 1, the
+ *                             default: once, its time still run through the 128 vblanks so effects end when they did
+ *                             (the pppffwd line: effects fast-forwarded, steps left out)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -1632,6 +1636,12 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_ppp_ref_checked-r0[3],kh1_ppp_ref_bad-r0[4]);
                 r0[0]=kh1_ppp_ref_batches;r0[1]=kh1_ppp_ref_qwords;r0[2]=kh1_ppp_ref_busy;r0[3]=kh1_ppp_ref_checked;
                 r0[4]=kh1_ppp_ref_bad;
+            }
+            { /* issue 186 (host/ovr/pppstep.c): the skip runs' effects stepped once a step, not 64 times */
+                static u32 f0[2];
+                vlog("kh1-vita: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
+                     "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
+                f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
             }
         }
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
@@ -4453,6 +4463,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pmuprof") == 0) profile_cpu = atoi(v) != 0;
     else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
+    else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
     else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
     else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
     else if (strcmp(line, "gifbulk") == 0) { extern int kh1_dma_gifbulk; kh1_dma_gifbulk = atoi(v); } /* ppp-native (b) */
