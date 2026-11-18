@@ -81,10 +81,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "job": {
     "kind": "batch",
     "issue": null,
-    "step": 1,
-    "pid": 3667,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch2-71df85f3.log",
-    "started_at": "2026-11-18T13:25:00Z"
+    "step": 3,
+    "pid": 50478,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
+    "started_at": "2026-11-18T14:10:00Z"
   },
   "batch": {
     "n": 2,
@@ -160,3 +160,4 @@ continue.
 - 2026-11-18T13:50Z phase 8: owner's Vita play (build 0.0.170) pulled read-only: rooms under 30 pictures/s; filed #179 (room 2 texture-lookup stall, ~60 s at ~5/s) and #180 (room 3 game-code stall, ~12 s at 0-10/s).
 - 2026-11-18 phase 8: #173 incomplete only because tests/port_selftest.sh was missing from its Files (coordinator's scoping): Files widened, no attempt counted; branch auto/173-1 kept with reports/173-1-selftest.patch; it is picked again once #170 frees the file.
 - 2026-11-18 phase 8: #170 gated (make test on macOS exit 0, 1m40); waits for batch 3 with #178; filed #181 (crossfade guard).
+- 2026-11-18T14:10Z phase 8: batch 2 built (71df85f3); routes di/tt/tt2 + #176 stale-script check running (runtime/autopilot/batch2-test.sh).
