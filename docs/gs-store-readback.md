@@ -122,3 +122,75 @@ VPK `build/VPK/KH-Vita-0.8.150.vpk`. In Traverse Town (`goto=3,0,0`), open the p
 once with the default and once with `gsstore=0`. Report the `GS store` lines (their GPU finish and read parts) and
 the watchdog's pictures a second around them. `gsstorechk=1` on one run checks every store against the old loop on
 the console's own pixels (it adds the old loop's time to that store).
+
+## The copy and the averaging apart; the rows moved by the DMA controller (#140, 2026-11-18)
+
+The console's 115 ms read is the row copy out of CDRAM, the averaging, or both. This change measures the two apart
+and takes the copy off the CPU.
+
+### The split (config `gsstoresplit=`, default 0)
+
+`gsstoresplit=1` reads the timer around each row copy and each row's averaging (`gsstore.h KH1GsstSplit`; about 800
+timer reads a 512 x 384 store, so it is opt-in) and ends the `GS store` line with `; copy C, average A` (us). C + A is
+the read R less the plan and the loop. Without it the store reads no timer inside the read.
+
+Every `GS store` line now also says `gsstoredma=D, B blocks, K by the CPU`: the copies made for the store and how many
+of them the CPU made (all of them with `gsstoredma=0`; with `gsstoredma=1`, the blocks the DMA declined).
+
+### The DMA copy (config `gsstoredma=`, default 1)
+
+`gsstoredma=1` (`gsstore.h kh1_gsst_store_blocks`, `vitagl.c gsst_dmac`) moves the target's rows into a 256 KB cached
+buffer with the DMA controller (`sceDmacMemcpy`, `SceKernelDmacMgr_stub`, already linked for vitaGL's `vgl_memcpy`),
+a block of rows at a time: rows `[r0, r0 + k)` from the plan's first texel to the last row's last texel, one
+contiguous span of the target, so one call for ~64 rows of a 1024-texel stride (about 9 calls for the 512 x 384
+store, against 384 row copies of ~60 64-byte CPU loads each). The rows a scaled store skips inside a block are moved
+too; the DMA's bytes are cheap, the CPU's uncached loads were not. The columns are then averaged from the cached copy
+by the same `kh1_gsst_row` as before, so the bytes are those of `gsstoredma=0` and of the old loop.
+
+The DMA is used as vitaGL uses it (`source/utils/mem_utils.h vgl_memcpy`): blocks of 8 KB and more, both addresses
+below 0x81000000. A block outside that (a store of a few rows, a short last block) or a call that fails is copied by
+the CPU's NEON loads as before and counted in `K by the CPU`. `sceDmacMemcpy` is relied on to keep the CPU's caches
+of both ranges in step (the buffer is read by the CPU right after the DMA wrote it); `gsstorechk=1` is the check: a
+cache problem shows as `differ` above 0 with `gsstoredma=1` and 0 with `gsstoredma=0`.
+
+`gsstoredma=0` keeps the 2026-11-16 path (each row copied by the CPU just before its columns are averaged).
+`gsstore=0` still keeps the old texel-by-texel loop, and `gsstorechk=1` still runs that old loop after the fast
+store into a second buffer and counts the stores whose bytes differ, whichever copy the fast store used.
+
+### Evidence so far
+
+- `tests/host/gsstore_test.c` (already in `tests/port_selftest.sh`, x86 SSE and qemu-arm NEON) now makes each of its
+  496 stores through `kh1_gsst_store_blocks` too, with `memcpy` standing in for the DMA: blocks of one row, ~3,000
+  texels, 64 KB and the whole target, one run with the split's timer on and one where the copy declines every third
+  block (the CPU's copy then). 2,934 block stores, **0 bytes differ** (macOS arm64 NEON and scalar). A block bug (a
+  row past the block taken from it) makes 1,652 differ, so the test reaches the block edges.
+- Vita3K and the console: owed. Vita3K's DMA and CDRAM timing say nothing about the console's; the console run below
+  decides.
+
+### The console run to make
+
+VPK built from this branch (the coordinator's batch VPK). Traverse Town, the four 512 x 384 stores of the goto's room
+changes, as the 2026-11-16 run, plus the menu's 256 x 192 store:
+
+1. `goto=3,0,0 gsstorechk=1 gsstoresplit=1` with the default `gsstoredma=1`, the pad script `tt_vita.txt`, then open
+   the pause menu once in the field. Expect `differ` 0, `K by the CPU` 0 or 1 a store, and `copy` a few ms.
+2. The same with `gsstoredma=0`: the CPU copy's `copy` and `average` apart (the issue's step 1 on the old copy).
+3. Without `gsstorechk` (default `gsstoredma=1`, `gsstoresplit=0`): the store's real whole and read.
+
+Report each `GS store` line (its GPU finish, read, `copy` and `average`). Reading them:
+
+- `differ` above 0 only with `gsstoredma=1`: the DMA's cache handling; set `gsstoredma=0` and report.
+- `copy` small with `gsstoredma=1` and `average` still above ~15 ms: the averaging dominates. Next is the issue's
+  step 3 (the rows split between the GPU thread and the waiting game thread) or a cheaper averaging (four columns a
+  NEON pass, no per-pixel NEON-to-ARM lane moves); neither is in this change.
+- `copy` still large with `gsstoredma=1`: the DMA did not take the blocks (`K by the CPU`) or CDRAM is slow for it too;
+  next is a GPU blit of the store's rows into a RAM-resident texture.
+
+### Switches
+
+| key | default | meaning |
+| --- | --- | --- |
+| `gsstore=` | 1 | 0: the old texel-by-texel loop |
+| `gsstoredma=` | 1 | 0: the rows copied by the CPU's NEON loads (2026-11-16) |
+| `gsstoresplit=` | 0 | 1: `; copy C, average A` on the `GS store` line |
+| `gsstorechk=` | 0 | 1: each store checked against the old loop (`differ`) |

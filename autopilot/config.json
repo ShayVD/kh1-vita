@@ -11,10 +11,16 @@
     "phase_gates": {}
   },
   "routes": [
-    {"name": "di", "timeout": 1500, "config": ["distart=1", "frames=6000"], "pad": null}
+    {"name": "di", "timeout": 1200, "config": ["frames=17000"], "pad": "tests/host/pads/di_start.txt"},
+    {"name": "tt", "timeout": 900, "pad": "tests/host/pads/tt_vita.txt",
+     "config": ["goto=3,0,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "frames=7000"]},
+    {"name": "tt2", "timeout": 900, "pad": "tests/host/pads/tt2_vita.txt",
+     "config": ["goto=3,1,0", "mc=ux0:data/kh1/mc-autopilot", "skipscenes=1", "frames=5000"]}
   ],
   "shots": {"max_diff": 0.0, "tol": 0, "edge": 0, "enabled": false},
   "benchmark": [
-    {"name": "di-islanders-room", "route": "di", "min_frame": 4800, "max_frame": 6000}
+    {"name": "tt-first-district-event", "route": "tt", "min_frame": 3600, "max_frame": 5700},
+    {"name": "tt-first-district-walk", "route": "tt", "min_frame": 6000, "max_frame": 6900},
+    {"name": "tt2-second-district-fight", "route": "tt2", "min_frame": 3900, "max_frame": 4800}
   ]
 }

@@ -171,22 +171,85 @@ static void kh1_gsst_copy(u32 *dst, const u32 *src, u32 n) {
 }
 
 
-/* the whole store (vitagl.c kh1_vita_gxm_store's loop): h rows from y of the target mem (stride texels a row, tw x
- * th, scale sc) through the plan made with kh1_gsst_plan; buf at least the plan's hi - lo texels; */
+/* 2026-11-18 (#140, config gsstoresplit=, off by default): the store's time split between the row copy and the
+ * averaging.  clk 0: nothing timed (the default: no timer reads inside the store); else the microseconds spent
+ * copying rows out of the target and averaging them are added to copy_us / avg_us, the copies counted in blocks and
+ * those the block copy declined (taken by kh1_gsst_copy instead) in cpu */
+typedef struct {
+    u32 (*clk)(void);
+    u32 copy_us, avg_us, blocks, cpu;
+} KH1GsstSplit;
+static u32 gsst_clk(const KH1GsstSplit *sp) { return sp && sp->clk ? sp->clk() : 0; }
+static void gsst_add(const KH1GsstSplit *sp, u32 *to, u32 t0) {
+    if (sp && sp->clk) *to += sp->clk() - t0;
+}
+
+/* the whole store (vitagl.c kh1_vita_gxm_store's loop, gsstoredma=0): h rows from y of the target mem (stride
+ * texels a row, tw x th, scale sc) through the plan made with kh1_gsst_plan; buf at least the plan's hi - lo texels;
+ * each row the store needs copied by the CPU (kh1_gsst_copy) just before its columns are averaged; sp 0 or the
+ * split (gsstoresplit=1) */
 static void kh1_gsst_store(const KH1GsstPlan *p, const u32 *mem, u32 stride, u32 th, f32 sc, u32 y, u32 h, u32 nb,
-                           u8 *dst, u32 *buf) {
-    u32 j, last = 0xFFFFFFFFu, n = p->hi - p->lo;
+                           u8 *dst, u32 *buf, KH1GsstSplit *sp) {
+    u32 j, last = 0xFFFFFFFFu, n = p->hi - p->lo, t;
     for (j = 0; j < h; j++) {
         u32 ty = (u32)((y + j) * sc);
         const u32 *row = 0;
         if (ty < th) {
             if (ty != last) {
+                t = gsst_clk(sp);
                 kh1_gsst_copy(buf, mem + ty * stride + p->lo, n);
                 last = ty;
+                if (sp) sp->blocks++, sp->cpu++;
+                gsst_add(sp, sp ? &sp->copy_us : 0, t);
             }
             row = buf - p->lo;
         }
+        t = gsst_clk(sp);
         kh1_gsst_row(p, row, dst, nb);
+        gsst_add(sp, sp ? &sp->avg_us : 0, t);
+        dst += p->w * nb;
+    }
+}
+
+/* 2026-11-18 (#140, config gsstoredma=, default 1; docs/gs-store-readback.md): a block copy, bytes from src (the
+ * target, uncached CDRAM) to dst (cached RAM); 0 when it does not take the block (kh1_gsst_copy then) */
+typedef int (*KH1GsstBlockCopy)(void *dst, const void *src, u32 bytes);
+
+/* the store as kh1_gsst_store, its rows moved in blocks: the target's rows [r0, r0 + k) from the plan's first
+ * texel to the last row's last one, one contiguous span of the target ((k - 1) * stride + hi - lo texels), copied
+ * at once by copy (the DMA controller on the Vita: no CPU loads from CDRAM) into buf, cap texels (at least hi - lo),
+ * and the rows averaged from there; a block ends at the store's last row.  The rows a store skips (sc > 1) inside a
+ * block are copied too: the DMA's bytes are cheap, the CPU's uncached loads were not.  The same bytes as kh1_gsst_store: the same rows, the same
+ * kh1_gsst_row. */
+static void kh1_gsst_store_blocks(const KH1GsstPlan *p, const u32 *mem, u32 stride, u32 th, f32 sc, u32 y, u32 h,
+                                  u32 nb, u8 *dst, u32 *buf, u32 cap, KH1GsstBlockCopy copy, KH1GsstSplit *sp) {
+    u32 j, r0 = 0, rc = 0, n = p->hi - p->lo, per = (cap - n) / stride + 1, t, end;
+    if (!h) return;
+    end = (u32)((y + h - 1) * sc) + 1; /* past the last row the store reads: a block stops there */
+    if (end > th) end = th;
+    for (j = 0; j < h; j++) {
+        u32 ty = (u32)((y + j) * sc);
+        const u32 *row = 0;
+        if (ty < th) {
+            if (ty < r0 || ty >= r0 + rc) {
+                const u32 *src = mem + ty * stride + p->lo;
+                u32 texels;
+                t = gsst_clk(sp);
+                r0 = ty;
+                rc = end - ty < per ? end - ty : per;
+                texels = (rc - 1) * stride + n;
+                if (n && !(copy && copy(buf, src, texels * 4))) {
+                    kh1_gsst_copy(buf, src, texels);
+                    if (sp) sp->cpu++;
+                }
+                if (sp) sp->blocks++;
+                gsst_add(sp, sp ? &sp->copy_us : 0, t);
+            }
+            row = buf + (ty - r0) * stride - p->lo;
+        }
+        t = gsst_clk(sp);
+        kh1_gsst_row(p, row, dst, nb);
+        gsst_add(sp, sp ? &sp->avg_us : 0, t);
         dst += p->w * nb;
     }
 }
