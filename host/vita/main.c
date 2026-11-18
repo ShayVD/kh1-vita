@@ -580,6 +580,13 @@
  *                             watchdog's `natjc lookups` line
  *       picgaps=1             2026-11-16, profiling (off by default): the time between two pictures shown measured
  *                             (display.c) and the watchdog's `picture gaps` line
+ *       frameparts=1          #182, profiling (off by default): the watchdog's `gs worker's frame op's rest` line, the
+ *                             frame op's "the rest" by part (host/null/pipes.c kh1_pipes_rest_us, docs/gs-frame-op.md)
+ *       snapchunk=N           #182: 1 (the default) copies the texels a frame's uploads read for the GPU thread into
+ *                             1 MiB chunks kept from frame to frame (host/null/pipes.c, docs/gs-frame-op.md), so a
+ *                             room load's large copy no longer fails and leaves the GPU frame on the GS worker; 0 one
+ *                             buffer grown to 1.5 times a frame's need, as before; 2 the chunks checked (each entry
+ *                             hashed as copied and after its submit, on the frameparts=1 line)
  *       natmapc2=5            2026-11-15 the default (C2 / C3): the chain's state from the game's set-up data and its
  *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
@@ -919,6 +926,7 @@ extern int kh1_dma_native, kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok, kh1_vit
 extern u32 kh1_vita_natvb_mb, kh1_vita_natvb_draws; /* gxm.c (natdraw.h natvb) */
 extern u32 kh1_vita_natjc_mb; /* 0.0.55: vitagl.c (cmdbuf.c natjc) */
 extern int kh1_cmd_jclook;    /* 2026-11-16: cmdbuf.c, natjc's lookups timed (jclook=1) */
+static int kh1_vita_frameparts; /* #182: the frame op's rest by part (frameparts=1) */
 extern int kh1_vita_picgaps;  /* 2026-11-16: display.c, the gaps between pictures counted (picgaps=1) */
 extern u32 kh1_pipes_nat_cull, kh1_pipes_nat_draws, kh1_pipes_nat_tris;
 extern int kh1_pipes_nat_span; /* pipes.c: config.txt natspan= (2026-11-01) */
@@ -3997,6 +4005,32 @@ static int watchdog(SceSize args, void *argp) {
                          "passes, %u waiting for the GPU thread, %u the copies for it, %u the rest; %u the passes on the "
                          "GPU thread\n", d[0] / 1000, d[1] / 1000, d[2] / 1000, d[3] / 1000, d[4] / 1000, d[5] / 1000,
                          d[6] / 1000);
+                    if (kh1_vita_frameparts) { /* #182 (docs/gs-frame-op.md): "the rest" by part (pipes.c pr_mark) */
+                        extern volatile u32 kh1_pipes_rest_us[5], kh1_pipes_rest_frames, kh1_pipes_ck_bytes,
+                            kh1_pipes_ck_allocs, kh1_pipes_ck_checked, kh1_pipes_ck_bad, kh1_pipes_snap_fail_frame;
+                        extern int kh1_pipes_snapchunk;
+                        static u32 r0[5], rf0, ca0, cc0, cb0;
+                        u32 r[5], named = 0;
+                        char given[48] = "kept";
+                        if (kh1_pipes_snap_fail_frame)
+                            snprintf(given, sizeof given, "given up at the GS worker's frame %u", kh1_pipes_snap_fail_frame);
+                        for (j = 0; j < 5; j++) {
+                            r[j] = kh1_pipes_rest_us[j] - r0[j];
+                            r0[j] += r[j];
+                            named += r[j];
+                        }
+                        vlog("kh1-vita: gs worker's frame op's rest (frameparts=1): %u ms the GPU frame on the GS worker "
+                             "(%u frames), %u the posts to the GPU thread, %u the frame's end, %u the recording queue's "
+                             "put, %u the copy check, %u other; snapchunk=%d: %u KiB in chunks, %u allocated, %u checked "
+                             "(%u changed); the copies %s\n", r[0] / 1000, kh1_pipes_rest_frames - rf0, r[1] / 1000,
+                             r[2] / 1000, r[3] / 1000, r[4] / 1000, d[5] > named ? (d[5] - named) / 1000 : 0,
+                             kh1_pipes_snapchunk, kh1_pipes_ck_bytes >> 10, kh1_pipes_ck_allocs - ca0,
+                             kh1_pipes_ck_checked - cc0, kh1_pipes_ck_bad - cb0, given);
+                        rf0 = kh1_pipes_rest_frames;
+                        ca0 = kh1_pipes_ck_allocs;
+                        cc0 = kh1_pipes_ck_checked;
+                        cb0 = kh1_pipes_ck_bad;
+                    }
                 }
             }
             /* session 147: of the rest, the large LoadImages the game thread stores itself (gsimage.c LOAD_HERE) */
@@ -4433,6 +4467,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
     else if (strcmp(line, "jclook") == 0) kh1_cmd_jclook = atoi(v) != 0;   /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
+    else if (strcmp(line, "frameparts") == 0) kh1_vita_frameparts = atoi(v) != 0; /* #182: opt-in profiling */
+    else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
     else if (strcmp(line, "drawrep") == 0) { extern int kh1_vita_drawrep; kh1_vita_drawrep = atoi(v); } /* 2026-11-14 */
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "skipmap") == 0) { extern int kh1_dma_skipmap; kh1_dma_skipmap = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
