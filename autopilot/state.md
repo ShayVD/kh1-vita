@@ -9,29 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 168,
-      "branch": "auto/168-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-168",
-      "pids": [
-        90410,
-        90573,
-        98575,
-        6970
-      ],
-      "started_at": "2026-11-18T09:53:30Z",
-      "files": [
-        "third_party/vita-port-kit/vita/runtime/perfcount/",
-        "host/vita/",
-        "tools/vita/build.py",
-        "tests/port_selftest.sh",
-        "docs/perfcount.md"
-      ],
-      "agent": "ab9cdc566f0d94be7",
-      "last_commit_at": "2026-11-18T10:18:26+00:00"
-    }
-  ],
+  "workers": [],
   "last_good": "4cf90f95f9089ae075662045350ada42be53bdab",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e",
@@ -57,8 +35,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 1,
+    "pid": 56284,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch1-c0056981.log",
+    "started_at": "2026-11-18T11:45:00Z"
+  },
+  "batch": {
+    "n": 1,
+    "branch": "autopilot-batch-1",
+    "base": "e7c49c4fc70643dbc373d198c4dd73d279756f7b",
+    "issues": [
+      168
+    ],
+    "merges": [
+      "c005698121f495bf57a048da9b00aebb740a22a5"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -97,3 +93,4 @@ continue.
 - 2026-11-18T10:05Z phase 8: owner: others' issues are left alone; removed needs-owner from #126 #127 (comments gone) and the phase labels from #121-#124 (assigned to ggdrn).
 - 2026-11-18T10:57Z phase 8: baseline VPK built (e2a8526e, 0.8.211, copy runtime/autopilot/vpk/autopilot-e2a8526e.vpk); di route running in Vita3K.
 - 2026-11-18T11:00Z phase 8: baseline base-e2a8526e (di: stop at frame 6000 in 112 s, no counters yet); last_good set; round 1 started (investigation waits for #168's counters). Vita3K: 0 failures.
+- 2026-11-18 phase 8: #168 gated into batch 1; batch tested now, ahead of a full pool, because round 1 needs its counters. Build in ../kh1-vita-batch (build/ -> MAIN/build; make deps needed there first).
