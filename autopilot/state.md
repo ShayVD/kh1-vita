@@ -9,7 +9,34 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 179,
+      "branch": "auto/179-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-179",
+      "pids": [],
+      "started_at": "2026-11-18T14:45:00Z",
+      "files": [
+        "host/null/pipes.c",
+        "host/null/main.c",
+        "host/vita/main.c",
+        "docs/di-texture-lookup-stall.md"
+      ],
+      "agent": "a00e9ef752056dfa5"
+    },
+    {
+      "issue": 180,
+      "branch": "auto/180-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-180",
+      "pids": [],
+      "started_at": "2026-11-18T14:45:00Z",
+      "files": [
+        "docs/di-room3-game-stall.md",
+        "tests/host/pads/"
+      ],
+      "agent": "ac4e2630ccc6450c4"
+    }
+  ],
   "last_good": "c04fe5db5b367d403414810cce0b668b046c749d",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
@@ -65,7 +92,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 1,
+    "pid": 55198,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch3.log",
+    "started_at": "2026-11-18T14:42:00Z"
+  },
   "batch": {
     "n": 3,
     "branch": "autopilot-batch-3",
@@ -139,3 +173,4 @@ continue.
 - 2026-11-18T14:10Z phase 8: batch 2 built (71df85f3); routes di/tt/tt2 + #176 stale-script check running (runtime/autopilot/batch2-test.sh).
 - 2026-11-18T14:25Z phase 8: owner's second Vita play (Traverse Town, 0.0.170) pulled read-only; filed #182 (GS worker frame op 8132ab4d, 30-45 ms a frame) and #183 (room 10 DMA walks, ~880 draws a picture).
 - 2026-11-18T14:40Z phase 8: batch 2 passed (di/tt/tt2 + #176 check, Vita3K 0 failures); merged c04fe5db, pushed, closed #140 #172 #174 #175 #176. Baseline = runs/batch-2 (counters in Traverse Town); round 1's base moved to it (the batch-1 base was the title). Batch 3 (#170 #178) opened and testing.
+- 2026-11-18T14:45Z phase 8: batch 3 build running; workers on #179 #180.
