@@ -9,21 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 140,
-      "branch": "auto/140-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-140",
-      "pids": [],
-      "started_at": "2026-11-18T11:50:00Z",
-      "files": [],
-      "agent": "acb3aa321f25cc618"
-    }
-  ],
-  "last_good": "4cf90f95f9089ae075662045350ada42be53bdab",
+  "workers": [],
+  "last_good": "",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e",
-    "commit": "4cf90f95f9089ae075662045350ada42be53bdab"
+    "run_dir": "",
+    "commit": ""
   },
   "hardware_runs": [],
   "perf_candidates": [],
@@ -37,9 +27,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "round": {
     "n": 1,
-    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e",
-    "base_commit": "4cf90f95f9089ae075662045350ada42be53bdab",
-    "started_at": "2026-11-18T11:00:00Z",
+    "base_run_dir": "",
+    "base_commit": "",
+    "started_at": "2026-11-18T12:10:00Z",
     "filed": 4,
     "investigated": false
   },
@@ -49,19 +39,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "kind": "batch",
     "issue": null,
     "step": 1,
-    "pid": 56284,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch1-c0056981.log",
-    "started_at": "2026-11-18T11:45:00Z"
+    "pid": 66541,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch1-ec175b14.log",
+    "started_at": "2026-11-18T12:10:00Z"
   },
   "batch": {
     "n": 1,
     "branch": "autopilot-batch-1",
-    "base": "e7c49c4fc70643dbc373d198c4dd73d279756f7b",
+    "base": "231eaecd1e7922bd95f1dacad092d4d19662e09f",
     "issues": [
       168
     ],
     "merges": [
-      "c005698121f495bf57a048da9b00aebb740a22a5"
+      "ec175b149824fee3be66120e64c4fc609fd97f36"
     ],
     "step": "testing"
   },
@@ -105,3 +95,4 @@ continue.
 - 2026-11-18T11:00Z phase 8: baseline base-e2a8526e (di: stop at frame 6000 in 112 s, no counters yet); last_good set; round 1 started (investigation waits for #168's counters). Vita3K: 0 failures.
 - 2026-11-18 phase 8: #168 gated into batch 1; batch tested now, ahead of a full pool, because round 1 needs its counters. Build in ../kh1-vita-batch (build/ -> MAIN/build; make deps needed there first).
 - 2026-11-18T11:50Z phase 8: filed #170-#173 from #168's report (kit gnu89 note left for vita-port-kit); worker on #140 (runs alone: no Files:); batch 1 build (with make deps) running. Vita3K: 0 failures.
+- 2026-11-18T12:10Z phase 8: the start used a stale local main (133 behind origin/main; #140's worker found #136's code missing). Merged origin/main b2f19f0a into autopilot; old baseline base-e2a8526e dropped (stale tree); batch 1 re-merged (vitagl.c include conflict resolved) and rebuilding; it becomes the baseline if it passes. #140 worktree removed, no attempt counted (coordinator's setup error).
