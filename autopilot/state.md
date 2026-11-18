@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "game": "kh1",
  "phase": 8,
  "workers": [],
- "last_good": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5",
+ "last_good": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-5",
-  "commit": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
+  "commit": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff"
  },
  "hardware_runs": [
   {
@@ -88,47 +88,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
-  "started_at": "2026-11-18T17:30:00Z"
- },
- "batch": {
-  "n": 6,
-  "branch": "autopilot-batch-6",
-  "base": "b4434f30c0b1a1521f4b45b41c53120dbcead8a5",
-  "issues": [
-   171,
-   187
-  ],
-  "merges": [
-   "1039b308",
-   "698856af"
-  ],
-  "step": "building"
- },
+ "job": null,
+ "batch": null,
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 181,
-   "branch": "auto/181-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-181",
-   "pids": [],
-   "started_at": "2026-11-18T16:22:00Z",
-   "files": [
-    "tests/port_selftest.sh"
-   ],
-   "step": "passed (make test 0 with ELF, runs/auto-181-1/gate-make-test.log)",
-   "next": "join batch 6 after its build (test-only, no VPK file)"
-  }
- ]
+ "gating": []
 }
 ```
 
