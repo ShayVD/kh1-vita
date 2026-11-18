@@ -16,6 +16,12 @@
  * the modified time.  Names are the game's: absolute ("/BISLPS-25198-01/system.bin") or relative to
  * the directory the last Chdir set; "?" and "*" in the last part of a GetDir pattern.  Not part of
  * the PS2 build. */
+/* 64-bit file offsets before any include: a 32-bit Linux build (gcc -m32, the host game) otherwise
+ * gets EOVERFLOW from its first readdir() on ext4/overlayfs, whose directory offsets are 64-bit,
+ * and GetDir lists no saves.  64-bit hosts and the Vita's newlib already use 64-bit offsets. */
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
