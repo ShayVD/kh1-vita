@@ -570,6 +570,16 @@ static void host_clock_report(void) {
                "differ, %u colour channels one level off\n", kh1_natvbgum, kh1_natvbgum_hits, kh1_natvbgum_made,
                kh1_natvbgum_not, kh1_natvbgum_notw[0], kh1_natvbgum_notw[1], kh1_natvbgum_notw[2], kh1_natvbgum_notw[3],
                kh1_natvbgum_notw[4], kh1_natvbgum_notw[5], kh1_natvbgum_light, kh1_natvbgum_stale, kh1_natvbgum_chk, kh1_natvbgum_bad, kh1_natvbgum_off1);
+        { /* #183 (docs/tt-room10-walks.md): KH1_HOST_GUMPARTS=1, the Gummi batch runs' time by part */
+            extern int kh1_vu1_gumparts;
+            extern u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
+            if (kh1_vu1_gumparts)
+                printf("kh1-host: gumparts=1: Gummi batch runs: %u ms the command list's check, %u the hash and lookup (%u "
+                       "lookups, %u K qwords hashed), %u the hits' hand-over (%u hits), %u the parses (%u), %u given back (%u)\n",
+                       kh1_vu1_gum_us[0] / 1000, kh1_vu1_gum_us[1] / 1000, kh1_vu1_gum_n[1], kh1_vu1_gum_hqw >> 10,
+                       kh1_vu1_gum_us[2] / 1000, kh1_vu1_gum_n[2], kh1_vu1_gum_us[3] / 1000, kh1_vu1_gum_n[3],
+                       kh1_vu1_gum_us[4] / 1000, kh1_vu1_gum_n[4]);
+        }
         printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
                "big (at most %u loads)\n", kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big,
                kh1_natvb12_bigm);
@@ -1731,6 +1741,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGUMMI")) kh1_vu1_draw_gum = atoi(getenv("KH1_HOST_NATGUMMI")); /* 2026-11-04: 0 C0 / C1 on the VU */
         if (getenv("KH1_HOST_NATGUMMI3")) kh1_vu1_draw_gum3 = atoi(getenv("KH1_HOST_NATGUMMI3")); /* 2026-11-09: 0 C3 on the VU */
         if (getenv("KH1_HOST_NATGUMMIVB")) kh1_natvbgum = atoi(getenv("KH1_HOST_NATGUMMIVB")); /* 2026-11-12: 0 parsed, 2 checked */
+        if (getenv("KH1_HOST_GUMPARTS")) { /* #183: opt-in profiling, nd_gum's time by part */
+            extern int kh1_vu1_gumparts;
+            kh1_vu1_gumparts = atoi(getenv("KH1_HOST_GUMPARTS")) != 0;
+        }
         if (getenv("KH1_HOST_UPKMASK")) kh1_vu1_upkmask = atoi(getenv("KH1_HOST_UPKMASK")); /* 2026-11-09: 0 masked unpacks as before */
         if (getenv("KH1_HOST_NATP11")) kh1_vu1_draw_p11 = atoi(getenv("KH1_HOST_NATP11")); /* 2026-10-31: 0 P11 on the VU */
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
