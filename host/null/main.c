@@ -924,6 +924,8 @@ static void summary(void) {
                 kh1_pppref,kh1_ppp_ref_batches,kh1_ppp_ref_qwords>>6,kh1_ppp_ref_busy,kh1_ppp_ref_checked,
                 kh1_ppp_ref_bad);
     }
+    fprintf(stderr,"kh1-host: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
+            "out\n",kh1_ppp_ffwd,kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
             kh1_host_cd_sectors);
     if (kh1_host_trace >= 5 || kh1_gs_pending_sends || kh1_gs_list_waits)
@@ -1553,6 +1555,8 @@ int main(int argc, char **argv) {
             extern int kh1_skip_scenes;
             if (getenv("KH1_HOST_SKIPSCENES")) kh1_skip_scenes = atoi(getenv("KH1_HOST_SKIPSCENES"));
         }
+        /* config.txt's pppffwd= (issue 186, host/ovr/pppstep.c: a skip run's effects stepped once a step) */
+        if (getenv("KH1_HOST_PPPFFWD")) kh1_ppp_ffwd = atoi(getenv("KH1_HOST_PPPFFWD")) != 0;
         { /* config.txt's scenetime= and scenelog= (host/ovr/scenetime.c: event scenes in time when pictures are late) */
             extern int kh1_scene_time, kh1_scene_log;
             if (getenv("KH1_HOST_SCENETIME")) kh1_scene_time = atoi(getenv("KH1_HOST_SCENETIME")) != 0;

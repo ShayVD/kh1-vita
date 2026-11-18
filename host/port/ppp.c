@@ -33,6 +33,11 @@ u32 kh1_ppp_sends,kh1_ppp_batches,kh1_ppp_qwords,kh1_ppp_fallbacks;
  * (func_00183840): steps run, effects stepped (each once a pass of the stepper), particles in the stepped effects'
  * slots.  Builds without the overrides (the x86 host) leave them at 0 */
 u32 kh1_ppp_steps_total,kh1_ppp_effects_total,kh1_ppp_parts_total;
+/* Issue 186 (host/ovr/pppstep.c, docs/di-room3-game-stall.md; config.txt pppffwd=, host KH1_HOST_PPPFFWD; 1 the
+ * default): in a cutscene's skip run each live effect is stepped once a pass of the stepper, not 64 times.  The
+ * effects fast-forwarded (once a pass each) and the steps left out, as running totals for the watchdog's line */
+int kh1_ppp_ffwd=1;
+u32 kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps;
 static KH1PppBatch batch;
 static int depth,flushing;
 static int owner_bound;
