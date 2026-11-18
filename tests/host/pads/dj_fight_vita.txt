@@ -1,0 +1,98 @@
+# dj_fight_vita.txt (2026-11-18, #192; docs/autopilot-routes.md "The dj-fight route (#192)"): a real fight on the
+# Vita's own card for the autopilot's benchmark: Deep Jungle's Bamboo Thicket (tz03, world 5 room 2), where Heartless
+# come as soon as the party is in. summon_fight_vita.txt's load of save 06 (Agrabah: Storage; five DOWNs on the load
+# list, past 01 and the empty 02 / 03), then config goto=5,2,6 (entrance 6: the camp's north-east trail, the way
+# dj_vita.txt walks in at ~11,700) jumps there at ~2,840-2,880. The waitplayer at 2,890 holds the script until the
+# new room has its player (the old room's is gone by then), so the presses after it count from the party's arrival.
+# Sora stays at the trail's end: R1 at 3,250 locks onto the nearest Heartless, so the camera faces the fight, and
+# CIRCLE every 40 frames from 3,300 (attacks; the lock moves to the next target). One key an arg:
+#   PAD=tests/host/pads/dj_fight_vita.txt tools/vita/hw_run.sh OUT 900 goto=5,2,6 skipscenes=1 frames=4500
+# Vita3K (the autopilot's `dj` route): v3k_run.sh with mc=ux0:data/kh1/mc-autopilot (a copy of the Vita's card) and
+# cdasync=0 snd=0, which make the fight the same from run to run (docs/autopilot-routes.md).
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2300 DOWN
+2302 -
+2340 DOWN
+2342 -
+2380 DOWN
+2382 -
+2420 DOWN
+2422 -
+2460 DOWN
+2462 -
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+2890 - waitplayer
+3250 R1
+3254 -
+3300 CIRCLE
+3304 -
+3340 CIRCLE
+3344 -
+3380 CIRCLE
+3384 -
+3420 CIRCLE
+3424 -
+3460 CIRCLE
+3464 -
+3500 CIRCLE
+3504 -
+3540 CIRCLE
+3544 -
+3580 CIRCLE
+3584 -
+3620 CIRCLE
+3624 -
+3660 CIRCLE
+3664 -
+3700 CIRCLE
+3704 -
+3740 CIRCLE
+3744 -
+3780 CIRCLE
+3784 -
+3820 CIRCLE
+3824 -
+3860 CIRCLE
+3864 -
+3900 CIRCLE
+3904 -
+3940 CIRCLE
+3944 -
+3980 CIRCLE
+3984 -
+4020 CIRCLE
+4024 -
+4060 CIRCLE
+4064 -
+4100 CIRCLE
+4104 -
+4140 CIRCLE
+4144 -
+4180 CIRCLE
+4184 -
+4220 CIRCLE
+4224 -
+4260 CIRCLE
+4264 -
+4300 CIRCLE
+4304 -
+4340 CIRCLE
+4344 -
+4380 CIRCLE
+4384 -
+4420 CIRCLE
+4424 -
+4460 CIRCLE
+4464 -
+4500 -
