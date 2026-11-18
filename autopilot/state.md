@@ -11,13 +11,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 140,
-      "branch": "auto/140-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-140",
+      "issue": 170,
+      "branch": "auto/170-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-170",
       "pids": [],
-      "started_at": "2026-11-18T12:15:00Z",
-      "files": [],
-      "agent": "acb3aa321f25cc618"
+      "started_at": "2026-11-18T12:30:00Z",
+      "files": [
+        "tests/port_selftest.sh"
+      ],
+      "agent": "a90d1baba04480f57",
+      "last_commit_at": "2026-11-18T12:20:44+00:00"
+    },
+    {
+      "issue": 178,
+      "branch": "auto/178-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-178",
+      "pids": [],
+      "started_at": "2026-11-18T13:15:00Z",
+      "files": [
+        "tools/vita/hw.game"
+      ],
+      "agent": "a301f83a3d87a0d51",
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
@@ -25,7 +41,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94"
   },
-  "hardware_runs": [],
+  "hardware_runs": [
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "di-room10": 29.7,
+        "di-room0": 26.4,
+        "di-room2": 21.9,
+        "di-room3": 21.1
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
+      "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
+    }
+  ],
   "perf_candidates": [],
   "owner_decisions": [],
   "attempts": {},
@@ -33,20 +64,46 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 6
+    "count": 12
   },
   "round": {
     "n": 1,
     "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
     "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 5,
+    "filed": 11,
     "investigated": false
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 1,
+    "pid": 3667,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch2-71df85f3.log",
+    "started_at": "2026-11-18T13:25:00Z"
+  },
+  "batch": {
+    "n": 2,
+    "branch": "autopilot-batch-2",
+    "base": "1715a94caccb53cebff9e34dbbfc64a6c081077f",
+    "issues": [
+      140,
+      172,
+      174,
+      176,
+      175
+    ],
+    "merges": [
+      "3281f28c",
+      "e3900842",
+      "ded2c1fa",
+      "fc335368",
+      "71df85f3"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -92,3 +149,11 @@ continue.
 - 2026-11-18 phase 8: batch 1 built (ec175b14, 0.8.212); di route running.
 - 2026-11-18T12:10Z phase 8: batch 1 passed (di stop at 6000 in 112 s, 20 perfcount lines); merged #168, closed it; batch-1 run is the baseline and round 1's base. Next question: only 14 draws/frame in frames 4800-6000 of the di route looks like a still or loading screen, not the islanders' room. Vita3K: 0 failures.
 - 2026-11-18T12:15Z phase 8: the di route stays on the title in Vita3K (one room change, world 0; natmap counters 0): filed #174 (p0) for gameplay routes; it runs after #140 (which runs alone).
+- 2026-11-18T12:30Z phase 8: #140 gated into batch 2 (open); filed #175 (host container recipe); workers on #174 #170 #172 #173 #175. Vita3K: 0 failures.
+- 2026-11-18 phase 8: #172 gated into batch 2. Kit follow-up (vendor.sh per-path commits) belongs in vita-port-kit, not filed here.
+- 2026-11-18T13:00Z phase 8: #174 gated into batch 2 (routes di/tt/tt2, scenes in Traverse Town; Vita3K needs ux0:data/kh1/mc-autopilot, a copy of runtime/vita-mc0); filed #176 (di_start truncation), #177 (tt2 freeze). Baseline must be rebuilt on the new routes after batch 2.
+- 2026-11-18 phase 8: #176 gated into batch 2 (now #140 #172 #174 #176; its Vita3K check is in reports/176-1.md); filed #178 (hw.game sets di_start.txt aside).
+- 2026-11-18T13:25Z phase 8: #175 gated into batch 2; batch 2 full (#140 #172 #174 #176 #175), testing: build running. Test = routes di/tt/tt2 + #176's stale-script check.
+- 2026-11-18 phase 8: #178 reported and gated (steps 0, 1, 6); waits for batch 3 while batch 2 tests.
+- 2026-11-18T13:50Z phase 8: owner's Vita play (build 0.0.170) pulled read-only: rooms under 30 pictures/s; filed #179 (room 2 texture-lookup stall, ~60 s at ~5/s) and #180 (room 3 game-code stall, ~12 s at 0-10/s).
+- 2026-11-18 phase 8: #173 incomplete only because tests/port_selftest.sh was missing from its Files (coordinator's scoping): Files widened, no attempt counted; branch auto/173-1 kept with reports/173-1-selftest.patch; it is picked again once #170 frees the file.
