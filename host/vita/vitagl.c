@@ -21,6 +21,7 @@
 #include "platform/texcache.h"
 #include "platform/texfmt.h"
 #include "progkeys.h"
+#include "vgl_pc.h"
 #include "vgl_shader.h"
 #include "vgl_ui.h"
 #include "vita.h"
@@ -109,17 +110,14 @@ const u32 kh1_vita_st_count = ST_N;
 /* 2026-11-14: the submit by pass.  kh1_vita_pc: each pass kind's GL work in counts (row 8: outside any scene), always
  * counted (an increment each); kh1_vita_stp_us: subtime=1's steps charged to the pass they ran in.  The watchdog prints
  * both with subtime=1 (`pass` lines) */
-enum {
-    PC_SCENES, PC_DRAWS, PC_VERTS, PC_PROG, PC_PIPE, PC_STENCIL, PC_CULL, PC_TEXOP, PC_TEXMODE, PC_UNI_SET, PC_UNI_KEPT,
-    PC_MAT_SET, PC_MAT_KEPT, PC_UNI_UP, PC_ATTR_SET, PC_PEND_BLK, PC_RB, PC_TU, PC_NOLOAD, PC_NOSTORE, PC_FLUSH, PC_N
-};
+/* (the PC_* columns: vgl_pc.h, read by perfcount.c too) */
 const char *const kh1_vita_pc_name[PC_N] = {
     "scenes", "draws", "vertices", "program switches", "pipeline sets", "stencil sets", "cull sets", "texture ops",
     "texture mode sets", "uniforms set", "kept", "matrix sets", "kept", "draws with a uniform upload", "attribute sets",
     "upload blocks written", "CLUT readbacks", "target uploads", "no depth load", "no depth store", "flushes inside"
 };
 const u32 kh1_vita_pc_count = PC_N;
-volatile u32 kh1_vita_pc[9][PC_N], kh1_vita_stp_us[9][ST_N];
+volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_stp_us[9][ST_N];
 static u32 st_pass = 8;
 #define PC(x) (kh1_vita_pc[st_pass][x]++)
 int kh1_vita_subtime;

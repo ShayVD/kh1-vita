@@ -420,6 +420,8 @@
  *       skipmovies=1          0.0.45 (the menu's Debug tab): every movie ends as it opens (movies=0's stub, live)
  *       distart=1             0.0.46 (the menu's Debug tab): the boot plays di_start.txt into the Destiny Islands room
  *                             (sword kept, shield given up), then hands over the controls (pad.c's end line)
+ *       perfcount=0           issue 168: no work counter lines; 1, the default: a `vpk-perfcount: w FIRST LAST FRAMES
+ *                             name=total ...` line every 300 frames (perfcount.c, docs/perfcount.md)
  *       natvb13=0             P13's runs parsed every frame (the host's default; the Vita's until 0.0.28)
  *       natvb13=1             with natvb on, P13's runs whose vertices each have one bone cached as P18's (vu1_draw.h;
  *                             no frame-rate gain in the 2026-11-06 Vita A/B, draws a window ~1.8x)
@@ -936,6 +938,10 @@ static u32 vita_us(void) { return (u32)sceKernelGetProcessTimeWide(); }
 
 extern int kh1_counts_on; /* host/null/counts.c */
 void kh1_counts_sample(void);
+extern int kh1_vita_perfcount; /* issue 168: config.txt perfcount= (perfcount.c) */
+void kh1_vita_perfcount_start(void);
+void kh1_vita_perfcount_frame(unsigned long frame);
+void kh1_vita_perfcount_flush(void);
 void kh1_null_iop_frame(void);
 /* host/null/pipes.c: the command recorder (session 136: the GPU renderer's input) */
 void kh1_pipes_start(void);
@@ -1256,6 +1262,7 @@ static void vblank_tick(void) {
     if (loadprof_lo && frames >= loadprof_lo && frames <= loadprof_hi) loadprof_line();
     if (padlog_lo && frames >= padlog_lo && frames <= padlog_hi && (frames & 15) == 0) padlog();
     kh1_counts_sample();
+    kh1_vita_perfcount_frame(frames); /* issue 168: the frame's work counters (perfcount.c) */
     kh1_null_iop_frame();
     if (kh1_vsync_cb) ((int (*)(int))kh1_vsync_cb)(2);
 }
@@ -1388,6 +1395,7 @@ void kh1_host_vblank(void) {
     }
     if (max_frames && frames >= max_frames) {
         { extern void kh1_fnprof_dump(void); kh1_fnprof_dump(); } /* stage 9: the opt-in function profile */
+        kh1_vita_perfcount_flush(); /* issue 168: the work counters' last window, before the stop line */
         vlog("kh1-vita: %lu frames: stop\n", frames);
         fflush(stdout);
         kh1_vita_quit(0);
@@ -4411,6 +4419,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "profstart") == 0) profile_first_frame = strtoul(v,0,0);
     else if (strcmp(line, "frames") == 0) max_frames = strtoul(v, 0, 0);
+    else if (strcmp(line, "perfcount") == 0) kh1_vita_perfcount = atoi(v) != 0; /* issue 168 (perfcount.c) */
     else if (strcmp(line, "cdbulk") == 0) { extern int kh1_cd_bulk; kh1_cd_bulk = atoi(v); } /* cd_image.c */
     else if (strcmp(line, "loadprof") == 0) {
         loadprof_lo = strtoul(v, &e, 0);
@@ -4980,6 +4989,7 @@ int main(int argc, char **argv) {
     /* Initialize PMU process defaults before creating the worker threads. */
     kh1_profile_init(profile_cpu, profile_gpu, profile_first_frame,profile_manual,profile_scopes,profile_flows);
     kh1_vita_presenttrace_init();
+    kh1_vita_perfcount_start(); /* issue 168: the work counters (perfcount.c), before the worker threads */
     vlog("kh1-vita: jcdiag=%d presenttrace=%d (opt-in allocator diagnosis and bounded CPU presentation cadence)\n",
          kh1_cmd_jcdiag, kh1_vita_presenttrace);
     di_start(); /* 0.0.46: the menu's Destiny Islands start (distart=1) */
