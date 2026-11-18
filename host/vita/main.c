@@ -4831,6 +4831,7 @@ static void di_start(void) {
     }
     len = (int)strlen(script);
     snprintf(path, sizeof path, "%s/%s", kh1_vita_dir, jump ? "di_jump.txt" : "di_start.txt");
+    sceIoRemove(path); /* #176: Vita3K's SCE_O_TRUNC kept an older, longer file's tail (lines out of frame order) */
     fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
     if (fd < 0 || sceIoWrite(fd, script, len) != len) {
         vlog("kh1-vita: distart=1: cannot write %s (0x%08x): the Vita's controls\n", path, (u32)fd);
