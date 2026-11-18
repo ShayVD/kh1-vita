@@ -2241,8 +2241,9 @@ static u8 pk_recs[PROGRAMS * PK_REC], pk_file[KH1_PROGKEYS_HEADER + PROGRAMS * P
 static u32 pk_n, pk_dirty, pk_frame;
 static volatile u32 pk_saving;
 static SceUID pk_sema = -1;
+static u32 pf_salt, prog_floor, frag_floor; /* #164 progfresh (below) */
 static void pk_note(const KH1ShaderKey *sk, u32 vi) {
-    if (!kh1_vita_progwarm || pk_n == PROGRAMS)
+    if (!kh1_vita_progwarm || pk_n == PROGRAMS || pf_salt) /* (#164 progfresh: the same keys again) */
         return;
     kh1_progkeys_set(pk_recs, pk_n++, sk, sizeof *sk, vi);
     pk_dirty = 1;
@@ -2287,6 +2288,21 @@ int kh1_vita_progasync = 1;
 #else
 int kh1_vita_progasync = 0;
 #endif
+/* #164 (config progfresh=F, a test switch, docs/shader-prewarm.md): at frame F the programs and fragment shaders built
+ * so far are left behind (not deleted: their GL objects stay, so pointers kept elsewhere stay valid) and every fragment
+ * source gets a comment naming F, so its cache hash is new: each program the game draws after F is a key never built
+ * (a compile from the cache's view), as when the owner first reaches a room mid-fight.  0, the default, off. */
+int kh1_vita_progfresh;
+/* a fragment shader's source as vitaGL compiles it (Cg, adapted); 0 on overflow */
+static int frag_text(const KH1ShaderKey *sk, char *out, u32 cap) {
+    u32 n;
+    if (!kh1_shader_frag_cg(sk, shader_text, sizeof shader_text) || !kh1_vgl_fragment_source(shader_text, out, cap))
+        return 0;
+    if (!pf_salt)
+        return 1;
+    n = (u32)strlen(out);
+    return snprintf(out + n, cap - n, "\n// progfresh %u\n", pf_salt) < (int)(cap - n);
+}
 u32 kh1_vita_progasync_done, kh1_vita_progasync_fail, kh1_vita_progasync_ms, kh1_vita_progasync_max, kh1_vita_progasync_wait;
 #define PA_SLOTS 16
 enum { PA_FREE, PA_QUEUED, PA_BUSY, PA_DONE, PA_FAILED };
@@ -2380,8 +2396,7 @@ static int pa_ready(const KH1ShaderKey *sk) {
         kh1_vita_progasync_wait++;
         return 0;
     }
-    if (!kh1_shader_frag_cg(sk, shader_text, sizeof shader_text) ||
-        !kh1_vgl_fragment_source(shader_text, pa_slot[free].text, sizeof pa_slot[free].text))
+    if (!frag_text(sk, pa_slot[free].text, sizeof pa_slot[free].text))
         return 1; /* (built here, where the failure is logged) */
     pa_slot[free].key = *sk;
     pa_slot[free].frame = frames;
@@ -2408,13 +2423,13 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
     KH1ShaderKey sk = *key;
     if (vi >= KH1_VERT_VARIANTS || !vertex_shader[vi])
         return 0;
-    for (i = 0; i < program_count; i++)
+    for (i = prog_floor; i < program_count; i++)
         if (programs[i].variant == vi &&
             !memcmp(&programs[i].key, &sk, sizeof sk))
             return programs[i].id ? &programs[i] : 0;
     if (program_count == PROGRAMS)
         return 0;
-    for (i = 0; i < fragment_count; i++)
+    for (i = frag_floor; i < fragment_count; i++)
         if (!memcmp(&fragment_shader[i].key, &sk, sizeof sk))
             break;
     if (i == fragment_count && !pa_ready(&sk))
@@ -2424,18 +2439,16 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
     p->key = sk;
     p->variant = vi;
     p->fast = sk.fast;
-    for (i = 0; i < fragment_count; i++)
+    for (i = frag_floor; i < fragment_count; i++)
         if (!memcmp(&fragment_shader[i].key, &sk,
                     sizeof sk)) {
             fs = fragment_shader[i].shader;
             break;
         }
     if (i == fragment_count) {
-        if (fragment_count == 256 ||
-            !kh1_shader_frag_cg(&sk, shader_text, sizeof shader_text))
+        if (fragment_count == 256)
             return 0;
-        if (!kh1_vgl_fragment_source(shader_text, adapted_text,
-                                     sizeof adapted_text)) {
+        if (!frag_text(&sk, adapted_text, sizeof adapted_text)) {
             kh1_vita_log("kh1-vgl: fragment adapter overflow\n");
             return 0;
         }
@@ -3901,6 +3914,14 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     st(ST_TAIL);
     frames++;
     pk_save_tick();
+    if (kh1_vita_progfresh > 0 && !pf_salt && frames >= (u32)kh1_vita_progfresh) {
+        pf_salt = (u32)kh1_vita_progfresh;
+        prog_floor = program_count;
+        frag_floor = fragment_count;
+        kh1_vita_log("kh1-vgl: progfresh=%d: frame %u: %u programs and %u fragment shaders left behind; every program "
+                     "drawn from here is built again from a new source\n", kh1_vita_progfresh, frames, prog_floor,
+                     frag_floor);
+    }
     kh1_vita_us_gpu += (u32)(sceKernelGetProcessTimeWide() - started);
     kh1_vgl_unlock();
 }

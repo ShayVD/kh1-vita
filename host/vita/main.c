@@ -654,6 +654,8 @@
  *                             the start (not in progkeys.bin) compiles on a low-priority thread into vitaGL's cache and
  *                             its draws are skipped until then (no ~300 ms compile on the GPU thread mid-fight); 0
  *                             compiled on the GPU thread at its first draw, as before
+ *       progfresh=F           #164 (vitagl.c, a test switch): at frame F every program is built again from a fragment
+ *                             source the cache has never seen (new keys mid-fight on demand); 0, the default, off
  *       shadercache=DIR       #152 (vgl_ui.c, a test switch): vitaGL's shader cache folder (ux0:data/kh1/shaders-vitagl
  *                             by default; a new folder is a cold cache)
  *       hold=F1,F2,...        0.0.972: the game thread stops 8 s at each of these frames (up to 8, in order), the
@@ -4620,6 +4622,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "fastfs") == 0) { extern int kh1_vita_fastfs; kh1_vita_fastfs = atoi(v); } /* 0.0.97 (vitagl.c) */
     else if (strcmp(line, "progwarm") == 0) { extern int kh1_vita_progwarm; kh1_vita_progwarm = atoi(v); } /* #152 (vitagl.c) */
     else if (strcmp(line, "progasync") == 0) { extern int kh1_vita_progasync; kh1_vita_progasync = atoi(v); } /* #164 (vitagl.c) */
+    else if (strcmp(line, "progfresh") == 0) { extern int kh1_vita_progfresh; kh1_vita_progfresh = atoi(v); } /* #164 (vitagl.c, a test) */
     else if (strcmp(line, "natbjoin") == 0) { /* 2026-11-09 (pipes.c r_nat_chain) */
         extern int kh1_pipes_natbjoin;
         kh1_pipes_natbjoin = atoi(v);
