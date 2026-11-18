@@ -42,6 +42,9 @@ int kh1_vu1_verbose; /* 1: a line per program run (KH1_HOST_VU1=2) */
 u32 kh1_vu1_snap_run; /* with kh1_vu1_verbose: the run (counted from 1) whose start state vu1_snap.bin keeps */
 static u32 st_runs_all;
 u32 kh1_vu1_snap_kicks; /* and at least this many XGKICKs */
+/* issue 173: running totals for host/vita/perfcount.c (vu1.kicks, vu1.interp), never reset: the XGKICKs (st.kicks's) and
+ * the interpreter's runs (st.in_runs's); st itself stays the watchdog's, reset by each kh1_vu1_stats */
+u32 kh1_vu1_kicks_total, kh1_vu1_interp_total;
 unsigned long kh1_vu1_dump_frame; /* with kh1_vu1_verbose >= 3: only this frame's kicks */
 unsigned long kh1_host_frame(void);
 int printf(const char *, ...);
@@ -858,6 +861,7 @@ static void kick(u32 a) {
         q = kbuf[0];
     }
     st.kicks++;
+    kh1_vu1_kicks_total++;
     st.kick_qw += n;
     if (kh1_vu1_verbose >= 3 && kh1_vu1_dump_frame && kh1_host_frame() != kh1_vu1_dump_frame) {
         if (kh1_vu1_kick) kh1_vu1_kick(q, n);
@@ -1469,6 +1473,7 @@ static void interp(u32 pc, int why) {
     if (why == 2) st.runs--, st_runs_all--; /* (the translated part counted this run already) */
     run(pc);
     st.in_runs++;
+    kh1_vu1_interp_total++;
     st.in_pairs += st.insns - n0;
     if (why == 0) st.in_noprog++;
     else if (why == 1) st.in_noentry++;

@@ -6,8 +6,8 @@
  *
  * No counter is added to on a hot path here: each one is a running total the port already keeps (an increment where
  * the work happens: vitagl.c's PC(x) and kh1_vita_op_n on the GPU thread, dmawalk.c's image pieces, vu1.c's program
- * runs, the disc reads), and once a game frame (main.c vblank_tick, the game thread) the change since the last frame
- * goes to vpk_pc_add.  The totals are u32s the other threads write: a read sees a whole value, and a count made while
+ * runs, XGKICKs and interpreter runs, the disc reads), and once a game frame (main.c vblank_tick, the game thread) the
+ * change since the last frame goes to vpk_pc_add.  The totals are u32s the other threads write: a read sees a whole value, and a count made while
  * the sample runs lands in the next frame's.  config.txt perfcount=0 turns the lines off (1, the default). */
 #include "common.h"
 #include "platform/gxmrec.h"
@@ -22,18 +22,19 @@ extern volatile u32 kh1_vita_op_n[KH1_GXM_OPS];                       /* vitagl.
 extern volatile u32 kh1_vita_vcopy_kib, kh1_vita_tex_kib;             /* vitagl.c: vertex ring copy, textures */
 extern u32 kh1_dma_img_n, kh1_dma_img_qw;                             /* host/null/dmawalk.c: GS image stores */
 extern unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;           /* main.c: the disc */
+extern u32 kh1_vu1_kicks_total, kh1_vu1_interp_total;                /* host/port/vu1.c: XGKICKs, interpreter runs */
 void kh1_vita_log(const char *fmt, ...);                              /* main.c */
 
 /* the counters, in the order of the line; the names stay the same across builds so runs compare (docs/perfcount.md) */
 enum {
     C_DRAWS, C_VERTS, C_SCENES, C_VTX_KIB, C_ATTR_SETS, C_UNI_UPLOADS, C_TEX_UPLOADS, C_TEX_KIB, C_PROG_BINDS,
     C_PIPE_SETS, C_TGT_UPLOADS, C_CLUT_READBACKS, C_GS_STORES, C_GS_STORE_QW, C_VU1_RUNS, C_VU1_NATIVE, C_CD_READS,
-    C_CD_SECTORS, C_N
+    C_CD_SECTORS, C_VU1_KICKS, C_VU1_INTERP, C_N
 };
 static const char *const names[C_N] = {
     "draws", "verts", "scenes", "vtx.kib", "attr.sets", "uni.uploads", "tex.uploads", "tex.kib", "prog.binds",
     "pipe.sets", "tgt.uploads", "clut.readbacks", "gs.stores", "gs.store.qw", "vu1.runs", "vu1.native", "cd.reads",
-    "cd.sectors"
+    "cd.sectors", "vu1.kicks", "vu1.interp"
 };
 
 static u32 pc_sum(int k) {
@@ -71,6 +72,8 @@ static u32 total(int c) {
         case C_VU1_NATIVE: return kh1_vu1_drawn;
         case C_CD_READS: return kh1_host_cd_reads;
         case C_CD_SECTORS: return kh1_host_cd_sectors;
+        case C_VU1_KICKS: return kh1_vu1_kicks_total;
+        case C_VU1_INTERP: return kh1_vu1_interp_total;
     }
     return 0;
 }
