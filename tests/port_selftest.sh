@@ -877,11 +877,14 @@ sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$E
     cat "$W/fs_neg7.log" >&2; exit 1
   fi
   sed 's/func_0011fb38(0x4e, 1ULL << 32, p);/func_0011fb38(0x4e, 0, p);/' "$ROOT/src/obj/objdraw.nostrict.c" > "$W/objdraw_z0.c"
-  if python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import fscheck as f
+  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import fscheck as f
 f.RT_SOURCES = tuple(sys.argv[3] if s.endswith("objdraw.nostrict.c") else s for s in f.RT_SOURCES)
-sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$ELF" "$W/objdraw_z0.c" > "$W/fs_neg9.log" ||
-     { grep -q 'run-time builds' "$W/fs_neg9.log" &&
-       ! grep -q 'func_00135ed0\[64x64\] .*its ZBUF at 0x0000 is in display' "$W/fs_neg9.log"; }; then
+sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$ELF" "$W/objdraw_z0.c" > "$W/fs_neg9.log" &&
+     fs9=0 || fs9=$?
+  # the crossfade is a run-time build: without gcc -m32 fscheck skips those (and exits 0), so key on its note
+  if grep -q 'the run-time builders were not checked' "$W/fs_neg9.log"; then
+    echo "selftest: no gcc -m32, fscheck's crossfade Z mutant skipped"
+  elif [ "$fs9" = 0 ] || ! grep -q 'func_00135ed0\[64x64\] .*its ZBUF at 0x0000 is in display' "$W/fs_neg9.log"; then
     echo "selftest: fscheck missed the crossfade's Z in the display" >&2; cat "$W/fs_neg9.log" >&2; exit 1
   fi
   # session 112: the CLUT loads. Renderer B's step-2 TEX0 with CLD 0 (no load) leaves the eye overlay's first
@@ -907,8 +910,11 @@ sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$E
   # 0x3FD8 into the off-screen buffer (0x3D00): the shadow windows' and the crossfade's targets now draw there
   mkdir -p "$W/fsneg11" && cp -r "$ROOT/src/." "$W/fsneg11/"
   sedi 's/PlatGsSetDefLoadImage(&li, 0x3FD8,/PlatGsSetDefLoadImage(\&li, 0x3D00,/' "$W/fsneg11/hud/hud.c"
+  # (the shadow window is a run-time build: without gcc -m32 only the eye overlay's target, from the C, is checked)
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --src "$W/fsneg11" > "$W/fs_neg11.log" ||
-     ! grep -q 'D_004F7820\[2\] (run time): its FRAME draws blocks 0x3D00 .. 0x3D03 over the boot CLUT 0x3D00 (func_00239368)' "$W/fs_neg11.log"; then
+     ! grep -q 'D_0035C4A0+D_0035C550 .*its FRAME draws blocks 0x3D00 .. 0x3D03 over the boot CLUT 0x3D00 (func_00239368)' "$W/fs_neg11.log" ||
+     { ! grep -q 'the run-time builders were not checked' "$W/fs_neg11.log" &&
+       ! grep -q 'D_004F7820\[2\] (run time): its FRAME draws blocks 0x3D00 .. 0x3D03 over the boot CLUT 0x3D00 (func_00239368)' "$W/fs_neg11.log"; }; then
     echo "selftest: fscheck missed a render target over a boot CLUT" >&2; cat "$W/fs_neg11.log" >&2; exit 1
   fi
 else
