@@ -23,17 +23,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ]
   },
   {
-   "issue": 177,
-   "branch": "auto/177-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-177",
-   "pids": [],
-   "started_at": "2026-11-18T18:05:00Z",
-   "files": [
-    "docs/autopilot-routes.md",
-    "tests/host/pads/tt2_vita.txt"
-   ]
-  },
-  {
    "issue": 189,
    "branch": "auto/189-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-189",
@@ -204,3 +193,5 @@ continue.
 - 2026-11-18T15:50Z phase 8: batch 4 (#180 #173) testing early: every other issue waits on its files or #179's; build + routes + step 5 in one background job.
 
 - 2026-11-18 16:40: a tick commit with `git commit -a` (77b26797) took in the main checkout's stale submodule checkouts (decomp bf2bf0cd, vitaGL 2b5f738); batch 5's first build failed returncheck on that old decomp. Restored in the next commit. Tick commits stage only `autopilot/state.md` (`git add autopilot/state.md`), never `-a`.
+
+- 2026-11-18 18:20: the Bash tool's shell is zsh, which doesn't split an unquoted `$cfg`; an ad-hoc v3k_run.sh call from it passed all config keys as one argument (batch-5 rerun). Run routes only through `bash batch-test.sh` or split keys explicitly. #177: the tt2 scene has no enemies on this save (#192).
