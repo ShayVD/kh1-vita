@@ -9,11 +9,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "",
+  "workers": [
+    {
+      "issue": 140,
+      "branch": "auto/140-2",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-140",
+      "pids": [],
+      "started_at": "2026-11-18T12:15:00Z",
+      "files": [],
+      "agent": "acb3aa321f25cc618"
+    }
+  ],
+  "last_good": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
   "baselines": {
-    "run_dir": "",
-    "commit": ""
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
+    "commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94"
   },
   "hardware_runs": [],
   "perf_candidates": [],
@@ -23,38 +33,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-18",
     "phase": 8,
-    "count": 5
+    "count": 6
   },
   "round": {
     "n": 1,
-    "base_run_dir": "",
-    "base_commit": "",
+    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1",
+    "base_commit": "0e9ef03f90c5007c477d1a07735bf1b04313bb94",
     "started_at": "2026-11-18T12:10:00Z",
-    "filed": 4,
+    "filed": 5,
     "investigated": false
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": null,
-    "step": 1,
-    "pid": 66541,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch1-ec175b14.log",
-    "started_at": "2026-11-18T12:10:00Z"
-  },
-  "batch": {
-    "n": 1,
-    "branch": "autopilot-batch-1",
-    "base": "231eaecd1e7922bd95f1dacad092d4d19662e09f",
-    "issues": [
-      168
-    ],
-    "merges": [
-      "ec175b149824fee3be66120e64c4fc609fd97f36"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -96,3 +88,7 @@ continue.
 - 2026-11-18 phase 8: #168 gated into batch 1; batch tested now, ahead of a full pool, because round 1 needs its counters. Build in ../kh1-vita-batch (build/ -> MAIN/build; make deps needed there first).
 - 2026-11-18T11:50Z phase 8: filed #170-#173 from #168's report (kit gnu89 note left for vita-port-kit); worker on #140 (runs alone: no Files:); batch 1 build (with make deps) running. Vita3K: 0 failures.
 - 2026-11-18T12:10Z phase 8: the start used a stale local main (133 behind origin/main; #140's worker found #136's code missing). Merged origin/main b2f19f0a into autopilot; old baseline base-e2a8526e dropped (stale tree); batch 1 re-merged (vitagl.c include conflict resolved) and rebuilding; it becomes the baseline if it passes. #140 worktree removed, no attempt counted (coordinator's setup error).
+- 2026-11-18T12:15Z phase 8: #140 re-dispatched on auto/140-2 from the current base.
+- 2026-11-18 phase 8: batch 1 built (ec175b14, 0.8.212); di route running.
+- 2026-11-18T12:10Z phase 8: batch 1 passed (di stop at 6000 in 112 s, 20 perfcount lines); merged #168, closed it; batch-1 run is the baseline and round 1's base. Next question: only 14 draws/frame in frames 4800-6000 of the di route looks like a still or loading screen, not the islanders' room. Vita3K: 0 failures.
+- 2026-11-18T12:15Z phase 8: the di route stays on the title in Vita3K (one room change, world 0; natmap counters 0): filed #174 (p0) for gameplay routes; it runs after #140 (which runs alone).

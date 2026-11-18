@@ -39,6 +39,76 @@ python3 -I "$ROOT/tools/vita/embed_pad.py" --check
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_async_test.c" "$ROOT/host/vita/log_async.c" -o "$W/log_async_test"
 "$W/log_async_test"
+# Issue 168: the frame's work counters (host/vita/perfcount.c on the kit's vpk_perfcount, docs/perfcount.md).  The
+# kit's own test, its mutant (totals kept after a line) failing, then perfcount.c on stand-ins for the port's totals:
+# a line every 300 frames of each total's change, the flush's short window, and perfcount=0's silence.
+PCK="$ROOT/third_party/vita-port-kit/vita/runtime/perfcount"
+gcc -std=gnu99 -Wall -Wextra -Werror -I"$PCK" "$PCK/vpk_perfcount.c" "$PCK/test/perfcount_test.c" -o "$W/perfcount_test"
+"$W/perfcount_test"
+gcc -std=gnu99 -w -DVPK_PERFCOUNT_MUTANT=1 -I"$PCK" "$PCK/vpk_perfcount.c" "$PCK/test/perfcount_test.c" -o "$W/perfcount_mutant"
+if "$W/perfcount_mutant" > /dev/null; then echo "selftest: perfcount's mutant passed" >&2; exit 1; fi
+cat > "$W/perfcount_host.c" << 'PCEOF'
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "common.h"
+#include "platform/gxmrec.h"
+#include "platform/vu1.h"
+#include "vgl_pc.h"
+volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_op_n[KH1_GXM_OPS], kh1_vita_vcopy_kib, kh1_vita_tex_kib;
+u32 kh1_dma_img_n, kh1_dma_img_qw, kh1_vu1_drawn;
+unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;
+static u32 runs[2];
+int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *r, u32 *pairs) {
+    if (i < 0 || i >= 2) return 0;
+    *num = i, *us = 0, *pairs = 0, *r = runs[i];
+    return 1;
+}
+static char out[8192];
+void kh1_vita_log(const char *fmt, ...) {
+    va_list ap;
+    size_t n = strlen(out);
+    va_start(ap, fmt);
+    vsnprintf(out + n, sizeof out - n, fmt, ap);
+    va_end(ap);
+}
+extern int kh1_vita_perfcount;
+void kh1_vita_perfcount_start(void);
+void kh1_vita_perfcount_frame(unsigned long frame);
+void kh1_vita_perfcount_flush(void);
+int main(int argc, char **argv) {
+    unsigned long f;
+    (void)argv;
+    kh1_vita_pc[8][PC_DRAWS] = 1000, kh1_host_cd_reads = 7; /* totals before the start are not counted */
+    kh1_vita_perfcount = argc > 1;
+    kh1_vita_perfcount_start();
+    for (f = 1; f <= 650; f++) {
+        kh1_vita_pc[f % KH1_PC_PASSES][PC_DRAWS] += 3; /* every pass's row counts */
+        kh1_vita_pc[3][PC_VERTS] += 30, kh1_vita_pc[3][PC_PROG] += 1, kh1_vita_pc[2][PC_RB] += f % 2;
+        kh1_vita_op_n[KH1_GXM_TEX_UPLOAD] += 2, kh1_vita_op_n[KH1_GXM_DRAW] += 100; /* (the draw op: not a counter) */
+        kh1_dma_img_n += 1, kh1_dma_img_qw += 64, runs[0] += 1, runs[1] += 4, kh1_vu1_drawn += 5;
+        kh1_host_cd_reads += f == 400;
+        kh1_vita_perfcount_frame(f);
+    }
+    kh1_vita_perfcount_flush();
+    fputs(out, stdout);
+    return 0;
+}
+PCEOF
+gcc -std=gnu99 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/vita" \
+    "$W/perfcount_host.c" "$ROOT/host/vita/perfcount.c" "$PCK/vpk_perfcount.c" -o "$W/perfcount_host"
+"$W/perfcount_host" on > "$W/perfcount.log"
+pc_want() {
+  grep -qxF "$1" "$W/perfcount.log" || { echo "selftest: perfcount: no line '$1'" >&2; cat "$W/perfcount.log" >&2; exit 1; }
+}
+PCZ="scenes=0 vtx.kib=0 attr.sets=0 uni.uploads=0"
+pc_want "vpk-perfcount: w 1 300 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=0 cd.sectors=0"
+pc_want "vpk-perfcount: w 301 600 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=1 cd.sectors=0"
+pc_want "vpk-perfcount: w 601 650 50 draws=150 verts=1500 $PCZ tex.uploads=100 tex.kib=0 prog.binds=50 pipe.sets=0 tgt.uploads=0 clut.readbacks=25 gs.stores=50 gs.store.qw=3200 vu1.runs=250 vu1.native=250 cd.reads=0 cd.sectors=0"
+[ "$(grep -c '^vpk-perfcount: ' "$W/perfcount.log")" = 3 ] || { echo "selftest: perfcount: not 3 lines" >&2; cat "$W/perfcount.log" >&2; exit 1; }
+"$W/perfcount_host" > "$W/perfcount_off.log"
+[ ! -s "$W/perfcount_off.log" ] || { echo "selftest: perfcount=0 still logged" >&2; cat "$W/perfcount_off.log" >&2; exit 1; }
+echo "perfcount: PASS (the kit's test and mutant, 3 windows of 18 counters, perfcount=0 silent)"
 
 # The HUD's anchor table against the C (tools/host/hudcheck.py, session 93): every environment src/hud
 # sends is an anchor or a marker, and a table missing one fails.
