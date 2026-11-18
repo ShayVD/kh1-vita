@@ -9,19 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [
-  {
-   "issue": 193,
-   "branch": "auto/193-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-193",
-   "pids": [],
-   "started_at": "2026-11-18T19:30:00Z",
-   "files": [
-    "autopilot/config.json",
-    "docs/autopilot-routes.md"
-   ]
-  }
- ],
+ "workers": [],
  "last_good": "23c95a6d547a1d619d0ec86e9151c8a39e6e33ff",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-6",
@@ -125,7 +113,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [],
+ "baseline_retake": "after batch 7 merges: rerun tt and tt2 (and dj) with the merged config on the batch-7 VPK, set baselines.run_dir to that"
 }
 ```
 
