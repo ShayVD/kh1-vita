@@ -9,20 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [
-  {
-   "issue": 186,
-   "branch": "auto/186-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-186",
-   "pids": [],
-   "started_at": "2026-11-18T21:50:00Z",
-   "files": [
-    "host/",
-    "docs/di-room3-game-stall.md",
-    "autopilot/config.json"
-   ]
-  }
- ],
+ "workers": [],
  "last_good": "35a7b9386b0c6dcc30aeb64b635c4c3a680deb05",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-8",
@@ -108,7 +95,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 186,
+   "branch": "auto/186-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-186",
+   "pids": [],
+   "started_at": "2026-11-18T21:50:00Z",
+   "files": [
+    "host/",
+    "docs/di-room3-game-stall.md",
+    "autopilot/config.json"
+   ],
+   "step": "gating: make test",
+   "next": "batch 9 (di3skip must pass 3 times; ppp.steps ~= ppp.effects in 3901-4500)"
+  }
+ ]
 }
 ```
 
