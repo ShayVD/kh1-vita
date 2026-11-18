@@ -95,10 +95,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "job": {
     "kind": "batch",
     "issue": null,
-    "step": 1,
-    "pid": 55198,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch3.log",
-    "started_at": "2026-11-18T14:42:00Z"
+    "step": 3,
+    "pid": 77610,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-3",
+    "started_at": "2026-11-18T15:20:00Z"
   },
   "batch": {
     "n": 3,
@@ -174,3 +174,4 @@ continue.
 - 2026-11-18T14:25Z phase 8: owner's second Vita play (Traverse Town, 0.0.170) pulled read-only; filed #182 (GS worker frame op 8132ab4d, 30-45 ms a frame) and #183 (room 10 DMA walks, ~880 draws a picture).
 - 2026-11-18T14:40Z phase 8: batch 2 passed (di/tt/tt2 + #176 check, Vita3K 0 failures); merged c04fe5db, pushed, closed #140 #172 #174 #175 #176. Baseline = runs/batch-2 (counters in Traverse Town); round 1's base moved to it (the batch-1 base was the title). Batch 3 (#170 #178) opened and testing.
 - 2026-11-18T14:45Z phase 8: batch 3 build running; workers on #179 #180.
+- 2026-11-18T15:20Z phase 8: batch 3 built (22b23d7f); routes + step 5 running (runtime/autopilot/batch-test.sh).
