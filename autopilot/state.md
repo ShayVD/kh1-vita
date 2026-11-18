@@ -60,10 +60,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "job": {
     "kind": "baseline",
     "issue": null,
-    "step": 1,
-    "pid": 61749,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-e2a8526e.log",
-    "started_at": "2026-11-18T09:50:00Z"
+    "step": 2,
+    "pid": 36777,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/base-e2a8526e/di",
+    "started_at": "2026-11-18T10:57:00Z"
   },
   "batch": null,
   "external": [
@@ -102,3 +102,4 @@ continue.
 - Disc: `out/en.iso` (out -> build/work, ignored), not runtime/; AGENTS.md allows runtime/ and build/.
 - 2026-11-18T09:55Z phase 8: started at phase 8; labelled #121 #122 #123 #140 phase-8, #124 #149 #165 phase-9, #126 #127 needs-owner (another account); filed #168 (perfcount); worker on #168; baseline VPK build of e2a8526e running. Vita3K: none yet.
 - 2026-11-18T10:05Z phase 8: owner: others' issues are left alone; removed needs-owner from #126 #127 (comments gone) and the phase labels from #121-#124 (assigned to ggdrn).
+- 2026-11-18T10:57Z phase 8: baseline VPK built (e2a8526e, 0.8.211, copy runtime/autopilot/vpk/autopilot-e2a8526e.vpk); di route running in Vita3K.
