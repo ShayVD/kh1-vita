@@ -48,10 +48,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "job": {
     "kind": "batch",
     "issue": null,
-    "step": 1,
-    "pid": 66541,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/build-batch1-ec175b14.log",
-    "started_at": "2026-11-18T12:10:00Z"
+    "step": 3,
+    "pid": 23118,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-1/di",
+    "started_at": "2026-11-18T12:05:00Z"
   },
   "batch": {
     "n": 1,
@@ -107,3 +107,4 @@ continue.
 - 2026-11-18T11:50Z phase 8: filed #170-#173 from #168's report (kit gnu89 note left for vita-port-kit); worker on #140 (runs alone: no Files:); batch 1 build (with make deps) running. Vita3K: 0 failures.
 - 2026-11-18T12:10Z phase 8: the start used a stale local main (133 behind origin/main; #140's worker found #136's code missing). Merged origin/main b2f19f0a into autopilot; old baseline base-e2a8526e dropped (stale tree); batch 1 re-merged (vitagl.c include conflict resolved) and rebuilding; it becomes the baseline if it passes. #140 worktree removed, no attempt counted (coordinator's setup error).
 - 2026-11-18T12:15Z phase 8: #140 re-dispatched on auto/140-2 from the current base.
+- 2026-11-18 phase 8: batch 1 built (ec175b14, 0.8.212); di route running.
