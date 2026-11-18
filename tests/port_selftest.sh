@@ -596,6 +596,11 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcahead_test.c" -o "$W/jcahead_test"
   "$W/jcahead_test"
+  # 2026-11-17 (#154, natdraw.c natvbahead): natvb's ring full of hot runs, new runs placed within a few frames
+  gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
+      -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/vbahead_test.c" \
+      "$ROOT/host/port/vertex.c" "$ROOT/host/port/depth.c" -lm -o "$W/vbahead_test"
+  "$W/vbahead_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -ffunction-sections -fdata-sections \
       -I"$ROOT/include" -I"$ROOT/host/include" -Wl,--gc-sections "$ROOT/tests/host/jcplan_test.c" -o "$W/jcplan_test"
   "$W/jcplan_test"

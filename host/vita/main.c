@@ -109,6 +109,14 @@
  *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
  *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
+ *       natvbahead=N          2026-11-17 (#154, docs/natvb-ahead.md): an allocation in natvb's ring that does not fit
+ *                             takes a margin of N / 16 of the ring's GPU bytes ahead of the FIFO head out of the lookup
+ *                             together, freed once the GPU is done with them (default 4, 1-8); 0 off, only the head
+ *                             leaves the lookup (as before)
+ *       natvbhot=P            2026-11-17 (#154): natvbahead's guard: no margin while the ring's findable entries in flight
+ *                             are more than P % of its bytes (it would thrash); the head alone then (default 50; 100 off)
+ *       natvbdiag=1           2026-11-17 (#154): opt-in, a natvbdiag line a window: the failed allocations' largest free
+ *                             run, the bytes in flight (and out of the lookup) and the head's in-flight run
  *       natvbixm=0            0.0.54: the GPU thread's joins read each run's indices from natvb's (uncached) memory; 1, the
  *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror, ~16 MiB of heap)
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
@@ -122,7 +130,8 @@
  *       natobj=2              2026-11-13 (docs/native-objects-renderer.md): 1 (O3) the objects' shadow mode: each
  *                             drawn model part found or read by its chain, natone's chains matched to them; 2 (O4,
  *                             the Vita's default since 0.0.167) also draws the P18 parts (up to 32 bones) from native
- *                             meshes in place of their chains (needs dmaasync=0; [O4] / [O5] lines); 0 off
+ *                             meshes in place of their chains (needs dmaasync=0; [O4] / [O5] lines); 0 off.  2026-11-17
+ *                             (issue 155): P11 / P15 / P10 parts too, up to 31 bones, the colour a uniform of the draw
  *       objstat=1             2026-11-13 (diagnostic, docs/native-objects-renderer.md O1): every model draw
  *                             (mdldraw func_001606d0) counted: models, distinct ones, unmoved ones, bones, parts
  *       drawsplit=1           2026-11-13 (diagnostic, off by default): one packed draw in ~8 timed by phase (the port's
@@ -389,6 +398,10 @@
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
+ *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 2; at most a
+ *                             quarter of it; a full reserve is laid out again)
+ *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
+ *                             P11, 15 P15, 10 P10; default all four, 0x48c00); a part noted or run as another falls back
  *       natvb12=0             0.0.42: P12's runs parsed every frame, each vertex's colour lit on the CPU (as before); 1, the
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
@@ -561,6 +574,16 @@
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
  *                             programs' set-up and MSCNT entry as C (2 each run compared with the translation);
  *                             natmapc4=1 (the default) a cell a plane cuts drawn batch by batch (0: walked whole)
+ *       natp2sort=1           2026-11-17 the default (#156): P2's map batches (opaque mesh A with fog) handed over
+ *                             grouped by texture state for the chain, as P0's (0: the game's order, a DIRECT at each
+ *                             change; natmap.h)
+ *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
+ *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
+ *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
+ *       natmapsctest=1 / 2    #153, a test (0 the default; the picture is tinted): the colour scale natmap reads times
+ *                             (0.75, 0.875, 1.25, 1) (1), or its RGB pulsed over 64 frames (2)
+ *       natmapkey=1           #153, diagnostic (off by default): each window, by P0 / P2 / P3, the chains whose room key
+ *                             (the colour scale vf31 / vf27, P0's F) was not the room's, by part, and a few samples
  *       skipmap=1             2026-11-12, diagnostic (0 the default; the picture is wrong): the map grid's chains not
  *                             walked (dmawalk.c); skipobj=1 renderer B's sends; skipppp=1 the effect draw (ppp.c)
  *       skipblend=1 / 2       2026-11-12, diagnostic (0 the default; the picture is wrong with it): translucent draws
@@ -1820,12 +1843,42 @@ static int watchdog(SceSize args, void *argp) {
                                          "waiting for the GPU %u\n", kh1_natmap, n.drawn - d0.drawn, n.ncells - d0.ncells,
                                          n.wcells - d0.wcells, n.groups - d0.groups, n.ops - d0.ops, n.notready - d0.notready,
                                          n.keymiss - d0.keymiss, n.pending - d0.pending);
+                                    vlog("kh1-vita: natmapsc=%d: P0 chains / P2 / P3 cells drawn with a colour scale not 1 "
+                                         "%u; cells walked for a signed colour under it %u; chains walked for a scale "
+                                         "the shader cannot apply %u\n", kh1_natmap_sc, n.scdraw - d0.scdraw,
+                                         n.scsign - d0.scsign, n.scbad - d0.scbad);
+                                    if (kh1_natmap_keydiag) { /* #153 (natmap.h): what changes in the room's key */
+                                        static KH1NatMapKeyDiag k0;
+                                        KH1NatMapKeyDiag *kd = &kh1_natmap_keyd;
+                                        u32 j;
+                                        for (j = 0; j < 3; j++)
+                                            vlog("kh1-vita: natmapkey=1 %s: %u chains, %u with a key not the room's, %u not the "
+                                                 "last chain's, %u back to the room's; differing in scale x %u y %u z %u w %u, "
+                                                 "F %u\n", j == 0 ? "P0" : j == 1 ? "P2" : "P3", kd->chains[j] - k0.chains[j],
+                                                 kd->differ[j] - k0.differ[j], kd->step[j] - k0.step[j], kd->back[j] - k0.back[j],
+                                                 kd->part[j][0] - k0.part[j][0], kd->part[j][1] - k0.part[j][1],
+                                                 kd->part[j][2] - k0.part[j][2], kd->part[j][3] - k0.part[j][3],
+                                                 kd->part[j][4] - k0.part[j][4]);
+                                        for (j = 0; j < kd->nsamp; j++)
+                                            vlog("kh1-vita: natmapkey=1 sample: P%u frame %u room %08x %08x %08x %08x F %x, "
+                                                 "chain %08x %08x %08x %08x F %x\n", kd->samp[j].kind ? kd->samp[j].kind + 1 : 0,
+                                                 kd->samp[j].frame, kd->samp[j].room[0], kd->samp[j].room[1],
+                                                 kd->samp[j].room[2], kd->samp[j].room[3], kd->samp[j].room[4],
+                                                 kd->samp[j].now[0], kd->samp[j].now[1], kd->samp[j].now[2],
+                                                 kd->samp[j].now[3], kd->samp[j].now[4]);
+                                        kd->nsamp = 0;
+                                        k0 = *kd;
+                                    }
                                     if (kh1_natmap >= 3) /* 2026-11-13 (natmap.h M4): P2 / P3 from the room */
                                         vlog("kh1-vita: natmap=%d M4: P2 cells %u offered, %u drawn from the room, %u left to "
-                                             "natgrid / the walk; P3 %u, %u, %u; %u payloads; %u cells drawn by their batches' bounds\n", kh1_natmap,
+                                             "natgrid / the walk; P3 %u, %u, %u; %u payloads; %u cells drawn by their batches' bounds; "
+                                             "natp2sort=%d: P2 %u flushes, %u DIRECT groups, %u batches from the room, %u cut "
+                                             "ones walked in their group\n", kh1_natmap,
                                              n.c23[0] - d0.c23[0], n.n23[0] - d0.n23[0], n.w23[0] - d0.w23[0],
                                              n.c23[1] - d0.c23[1], n.n23[1] - d0.n23[1], n.w23[1] - d0.w23[1],
-                                             n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23);
+                                             n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23, kh1_natmap_p2sort,
+                                             n.p2flush - d0.p2flush, n.p2groups - d0.p2groups, n.p2batches - d0.p2batches,
+                                             n.p2cut - d0.p2cut);
                                     if (kh1_vu1_c2) { /* 2026-11-13 (natmap C2): the chain's state from the game's data */
                                         extern u32 kh1_natmap_c2_shape[3];
                                         static KH1Vu1C2Stats c0;
@@ -2659,6 +2712,31 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_natvb_cpu_used() >> 10, kh1_natvb_cpu_cap() >> 10, kh1_natvb_entries(),
                          kh1_natvb_entries_cap());
                     memcpy(nw0, kh1_natvb_noroom_why, sizeof nw0);
+                    { /* 2026-11-17 (#154): natvbahead, the ring's own size, and natvbdiag's failures */
+                        static u32 ao0, af0, ah0;
+                        static KH1NatVbDiag dg0;
+                        KH1NatVbDiag d = kh1_natvb_dg;
+                        vlog("kh1-vita: natvbahead=%d: %u taken out of the lookup ahead, %u freed ahead; natvbhot=%d: %u "
+                             "allocations held (the ring too much in flight); the ring %u KiB (the arena %u KiB less natmap's "
+                             "and natobj's reserves)\n", kh1_natvb_ahead, kh1_natvb_ahead_out - ao0,
+                             kh1_natvb_ahead_freed - af0, kh1_natvb_ahead_hot, kh1_natvb_ahead_held - ah0,
+                             kh1_natvb_ring_bytes() >> 10, kh1_natvb_bytes >> 10);
+                        ah0 = kh1_natvb_ahead_held;
+                        ao0 = kh1_natvb_ahead_out;
+                        af0 = kh1_natvb_ahead_freed;
+                        if (kh1_natvb_diag) {
+                            u32 nf = d.fails - dg0.fails, nw = d.walks - dg0.walks;
+                            vlog("kh1-vita: natvbdiag: %u failures: asked %u B, the largest free run %u KiB (mean; the most "
+                                 "ever %u KiB); %u walked: in flight %u KiB in %u entries (%u KiB of it out of the lookup), "
+                                 "the head's in-flight run %u KiB (means)\n", nf,
+                                 nf ? (u32)((d.ask - dg0.ask) / nf) : 0, nf ? (u32)((d.freerun - dg0.freerun) / nf >> 10) : 0,
+                                 d.freerun_max >> 10, nw, nw ? (u32)((d.flight - dg0.flight) / nw >> 10) : 0,
+                                 nw ? (d.flight_n - dg0.flight_n) / nw : 0,
+                                 nw ? (u32)((d.flight_out - dg0.flight_out) / nw >> 10) : 0,
+                                 nw ? (u32)((d.headrun - dg0.headrun) / nw >> 10) : 0);
+                        }
+                        dg0 = d;
+                    }
                     { /* 2026-11-06: P13's cached runs (vu1_draw.h natvb13) */
                         static u32 h13, c13, hs[6];
                         vlog("kh1-vita: natvb13=%d natvb13b5=%d: %u P13 runs from an entry (by form %u / %u / %u / five "
@@ -3035,8 +3113,9 @@ static int watchdog(SceSize args, void *argp) {
                             static unsigned pic0;
                             KH1NatObjDraw *w = &kh1_natobj_drawn;
                             vlog("kh1-vita: [O4] natobj=2: %u parts drawn natively (%u packets not sent), %u meshes built (%u "
-                                 "ms); sent as before: not a P18 part %u, its plan %u, over 32 bones %u, reserve full %u, another "
-                                 "colour %u, VU not at P18's entry %u, walker async %u, build failed %u; reserve %u of %u KiB, "
+                                 "ms); sent as before: not a P18 / P11 / P15 part %u, its plan %u, over 31 bones %u, reserve full %u, "
+                                 "another F / program %u, VU not at the program's entry %u, walker async %u, build failed %u; "
+                                 "reserve %u of %u KiB, "
                                  "%u resets\n", w->drawn, w->packets, w->built, w->mesh_us / 1000, w->no[0], w->no[1], w->no[2],
                                  w->no[3], w->no[4], w->no[5], w->no[6], w->no[7], w->reserve_used >> 10, w->reserve_bytes >> 10,
                                  w->resets);
@@ -4325,6 +4404,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
+    else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
+    else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
+    else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
+    else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
     else if (strcmp(line, "jclook") == 0) kh1_cmd_jclook = atoi(v) != 0;   /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "drawrep") == 0) { extern int kh1_vita_drawrep; kh1_vita_drawrep = atoi(v); } /* 2026-11-14 */
@@ -4449,6 +4532,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvb3") == 0) kh1_natvb3 = atoi(v);   /* 0.0.45: natdraw.h "P2 / P3 entries" */
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
+    else if (strcmp(line, "natvbahead") == 0) kh1_natvb_ahead = atoi(v); /* 2026-11-17 (#154): natdraw.c vb_ahead */
+    else if (strcmp(line, "natvbhot") == 0) kh1_natvb_ahead_hot = atoi(v); /* 2026-11-17 (#154): vb_ahead's guard */
+    else if (strcmp(line, "natvbdiag") == 0) kh1_natvb_diag = atoi(v);   /* 2026-11-17 (#154): natdraw.c vb_diag_fail */
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvboverlap") == 0) kh1_cmd_natvboverlap = atoi(v); /* 0.0.97 */
     else if (strcmp(line, "natjcext") == 0) kh1_cmd_natjcext = atoi(v);           /* 0.0.101 */
@@ -4458,6 +4544,14 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natobj") == 0) { /* 2026-11-13: host/port/natobj.c, the objects' shadow mode (O3) */
         extern int kh1_natobj;
         kh1_natobj = atoi(v);
+    }
+    else if (strcmp(line, "natobjmb") == 0) { /* 2026-11-17 (issue 155): O4's mesh reserve in natvb's arena, MiB */
+        extern u32 kh1_natobj_reserve_mb;
+        kh1_natobj_reserve_mb = (u32)atoi(v);
+    }
+    else if (strcmp(line, "natobjprog") == 0) { /* 2026-11-18 (issue 155): the programs O4 draws natively */
+        extern u32 kh1_natobj_progs;
+        kh1_natobj_progs = (u32)strtoul(v, 0, 0);
     }
     else if (strcmp(line, "objstat") == 0) { /* 2026-11-13: host/ovr/mdl.c, the model draws counted */
         extern int kh1_objstat;
@@ -4860,6 +4954,9 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: natjcsplit=%u (1: independent equal map/replay and chain entry/byte arenas; total budgets unchanged)\n", kh1_cmd_jc_split());
     vlog("kh1-vita: natjcworld=%d (natjc's memory emptied: 1 at a world change, 2 at a room change, 0 never)\n",
          kh1_cmd_natjcworld);
+    vlog("kh1-vita: natvbahead=%d natvbhot=%d natvbdiag=%d (an allocation in natvb's ring that does not fit: %d / 16 of its "
+         "GPU bytes ahead of the head leave the lookup together, unless more than %d %% of the ring is in flight; 0 the head "
+         "alone)\n", kh1_natvb_ahead, kh1_natvb_ahead_hot, kh1_natvb_diag, kh1_natvb_ahead, kh1_natvb_ahead_hot);
     vlog("kh1-vita: natjcahead=%d (an allocation in pool 0 that does not fit: %d / 16 of its GPU bytes ahead of the head "
          "leave the lookup together; 0 the head alone)\n", kh1_cmd_natjcahead, kh1_cmd_natjcahead);
     awake_start(); /* 2026-11-14: before the shader cache and the first loads */
@@ -5050,6 +5147,7 @@ int main(int argc, char **argv) {
         if (!kh1_vita_gxm_lit_ok) kh1_natvbgum = 0; /* 2026-11-12: nor the Gummi batches' */
         if (!kh1_vita_gxm_sk5_ok || !kh1_vita_gxm_skin_ok) kh1_vu1_natvb13b5 = 0; /* 2026-11-12: nor five-bone entries */
         if (!kh1_vita_gxm_map_ok) kh1_natvb3 = 0;  /* 0.0.45: without the map shaders, P2 / P3's fog and scroll on the CPU */
+        if (!kh1_vita_gxm_map_ok) kh1_natmap_sc = 0; /* #153: nor natmap's colour scale (the map program) */
         if (kh1_dma_native) {
             vlog("kh1-vita: natchain=%d (native parses %s)\n", kh1_vu1_natchain,
                  kh1_vu1_natchain ? "read from the chain, payloads written into the pool" : "read VU memory, as before");

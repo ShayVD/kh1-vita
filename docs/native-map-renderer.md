@@ -1057,3 +1057,187 @@ buffers, drawstat.
   - No uniform-ring outage in either run. Texture skips 16 against 4, the #112 pattern; the routes' load differs.
   - **Decision: `natmats=64` stays the default.** It takes draws and some graphics-thread time off with the same picture;
     it is not a picture-rate gain by itself in this stretch.
+
+## P2 grouped by texture state (`natp2sort=1`, #156, 2026-11-17)
+
+**What 0.0.169 showed.** In the 100 Acre Wood (world 6, room 7, `po00_*`) the GPU thread was busy 1,990–1,997 ms of
+every 2 s window, at 13–15 pictures/s. The 3D pass had ~950 draws a picture, almost all the map's P2 (fogged mesh A):
+`grid chains: P2 25,152 batches, 20,608 textures` a window, `natvb boundary: CLUT 25,575`, `natjoin=1: 0 joined`.
+P2 is the one chain the routes measured before never met (Destiny Islands and Traverse Town send none).
+
+**Why the batches did not join.** M4 (`kh1_natmap23_cell`) hands P2 over as it hands P3: in the game's order, a DIRECT
+(TEX0_2 / CLAMP_2, CLD 1, so a CLUT load) at each change and a new run after it. That order is the translucent layer's
+rule (P3, PRIM with ABE). In P2's maps the batches of a cell take turns between a few atlases and REGION_CLAMP windows,
+so the texture state changes at almost every batch (po00_07: 853 mesh A batches, 683 DIRECTs, 19 distinct contents).
+Every batch is then its own DIRECT, CLUT load, texture lookup, map op and draw; the recorder cannot join draws whose
+texture or palette differ.
+
+**P2 is opaque.** `amesh_survey.py` on the map files: mesh A's batch PRIM is `TRISTRIP|IIP|TME|FGE|CTXT2` on every
+batch (no ABE; the shadow mode already gathered P2 by material for that reason). Its order does not change the picture,
+as P0's does not (`kh1_natmap_draw` groups P0 by DIRECT since M3b).
+
+**The change.** With `natp2sort=1` (config, the default; host `KH1_HOST_NATP2SORT`), a P2 cell `kh1_natmap23_cell`
+takes is held (its batches' stub numbers, in the game's order; a cut batch, C4, held with its cell's words), and
+`kh1_natmap23_flush` (natgrid's flush: the chain's end, or before natgrid or the walk takes anything in it) hands the
+held batches over grouped by DIRECT, a stable counting sort: each distinct DIRECT once, its batches as runs of up to
+`kh1_vu1_map23_max` stubs, a cut batch walked in its group (the run before it first, nd_23 clips it as before). The
+group of the last batch held goes last, so the last DIRECT and the last batch are the ones the walk would leave; STCYCL
+is set again as the last cell left it. `natp2sort=0` is the game's order as before. The watchdog's `natmap=3 M4` line
+adds `natp2sort=N: P2 flushes, DIRECT groups, batches from the room, cut ones walked in their group`; the `grid chains`
+line's P2 textures are the DIRECTs the flushes sent.
+
+**Host (`natmap_test`, the user's maps, never committed).** Each map's mesh A cells as one P2 chain, in a room of its
+own: every batch handed over once, each after a DIRECT with its own batch's content, one DIRECT per distinct content,
+the chain's last batch and its DIRECT last; with planes taking boxes up to 600 wide, every cut batch walked after its
+own group's DIRECT. All checks pass on po00_01–09, dh00_03, di00_03, al00_01, tw00_01. DIRECTs a chain (one chain of
+the whole map, no planes):
+
+| map | game's order | grouped | payloads grouped |
+| --- | --- | --- | --- |
+| po00_07 | 524 | 19 | 23 |
+| po00_06 | 1,887 | 23 | 42 |
+| po00_02 | 1,118 | 109 | 116 |
+| po00_04 | 1,283 | 22 | 32 |
+| dh00_03 | 604 | 45 | 52 |
+
+**Found in Vita3K (0.1.1560), fixed in 0.1.1561.** The first Vita3K run crashed in `p2_flush` a few frames after
+arriving in room 7: M4's held run (`m23_run` / `m23_tw` and the flush's pointer array) was 256 stubs long, while
+`kh1_vu1_map23_max()` is 2,035 on the Vita. In the game's order a texture change ended every P2 run long before 256;
+grouped, a run of one texture state passes it and wrote over the statics after the arrays. The arrays are 2,048 now and
+the limit is clamped to them (`m23_max`). natmap_test's P2 section now runs with the Vita's limit: on the old code it
+fails (po00_06: 440 stubs wrong), on the new one all 13 maps pass.
+
+**Vita3K (0.1.1561, `tt_vita.txt goto=6,7,0 frames=5600 hold=4000,4600,5300 drawstat=1`, Vita3K's card, the jump at
+frame 2,867).** Per picture over the windows in room 7 (one P2 chain a picture):
+
+| run | pictures | P2 batches | P2 DIRECTs | 3D draws |
+| --- | --- | --- | --- | --- |
+| `natp2sort=0` | 1,286 | 720 | 601 | 862 |
+| `natp2sort=1` | 1,250 | 733 | 17.2 | 334 |
+| `natp2sort=1` again | 1,265 | 728 | 17.1 | 330 |
+
+- Draws a picture **-61%** (862 -> ~332). In the stretches where the view stays put: ~540 -> ~180-190.
+- What is left (drawstat in a heavy window, 286 draws a frame): split by texture 17,855 (most are P3, mesh B, translucent
+  and kept in the game's order: 14,579 texture changes a window, ~240 a picture) and by matrices 9,295 (renderer B's
+  objects). P2 is no longer among them.
+- Window captures at the holds (`pngcmp.py`, title bar and FPS counter masked): frames 4,600 and 5,300 **identical**
+  between `natp2sort=1` and `0`; at 4,000 only a ~140 x 220 box differs (Tigger moving), and the two `natp2sort=1` runs
+  differ there as much as on / off do.
+- Every run reached `5600 frames: stop`; no guest memory fault in Vita3K's output.
+- Vita3K's timing is not the console's: the GPU thread's slack is for the Vita pair to show.
+
+**Vita (0.1.1561, 2026-11-18, `hw_run.sh 2400 frames=7600 renderer=native goto=6,7,0 drawstat=1`, `tt_vita.txt`).**
+The pad script reaches room 7 at frame 2,895 and leaves for room 10 at 4,175; it gives the game one frame a picture, so
+both runs walk the same route by game frame. Over the 2 s windows from frame 3,165 to 4,100 (the heaviest stretch from
+~3,750):
+
+| run | stretch | time | pictures/s | draws a picture | GPU thread, ms of 2,000 | game thread, ms of 2,000 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `natp2sort=0` | route | 38 s | 13.5 | 952 | 1,950 | 968 |
+| `natp2sort=1` | route | 20 s | **23.6** | **401** | 1,728 | 1,466 |
+| `natp2sort=0` | heaviest | 22 s | 8.5 | 1,574 | 1,957 | 810 |
+| `natp2sort=1` | heaviest | 10 s | **18.5** | **642** | 1,899 | 1,452 |
+
+- The off run's 952 draws a picture is the issue's ~950: the console sees what Vita3K showed.
+- The route takes half the time; the picture rate is **+75%** over it and **+118%** in its heaviest stretch.
+- P2's DIRECTs: ~23 a picture (40-855 groups a window), from one per batch.
+- The GPU thread still fills its windows in the heaviest views (vblank wait 0), so it is still the limit there; the
+  game thread now gets nearly twice the time. What is left is P3's texture changes and renderer B's matrices (above).
+- No `shot=` pictures: the shot frames (7,401 / 7,441) come after the script leaves room 7. The picture check is
+  Vita3K's above.
+
+## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
+
+**What happened.** The owner's 0.0.169 run showed natmap giving up on its room in the Second District (world 3, room
+1) and room 24: about 900 chains a window walked whole as "room key changed", grid P0's walk at 268 ms a window
+against 164 in the First District, and the P0 program on VU1 for 136-320 ms a window. The room's key was the chain's
+colour scale (P0's vf31, P2 / P3's vf27) and P0's F, because `kh1_natmap_vert` multiplied every vertex colour by the
+scale when the cell was built. A new key reset the room, or, while the GPU still read the last room's draws (nearly
+always), the whole chain was walked (`keymiss`). That run's windows show it: five resets but hundreds of walked chains
+a window.
+
+**Why the key moves.** P0's colour scale is the game's `D_002BC190`. `light.c func_00122ab0` builds it each frame as
+the product of the colours of the active colour-light entities (kind 1 in the pool at `D_002C5C80`). Then
+`display.c func_00110e68` multiplies each lane by `D_002BCB40[i] + (1 - D_002BCB40[i]) cos(phase_i)`, a pulse that
+`roomload.c` turns on only for rooms flagged `D_002BC734`. A fight's effects that add or fade coloured lights move
+the scale every frame while they last, so the key ramps instead of switching between a few values. Holding several
+rooms would not help. The scripted fight of `tt2_vita.txt`, which only attacks, never moved it: 86 windows of
+0.1.531 on the Vita with `natmapkey=1`, 0 chains with a key that was not the room's.
+
+**The diagnostic (`natmapkey=1`, off by default; host `KH1_HOST_NATMAPKEY`).** Each window, for P0 / P2 / P3: chains
+whose key was read; of those, the chains whose key was not the room's, the chains whose key was not the last chain's,
+and the chains that flipped back to the room's key; the chains that differed by lane (scale x, y, z, w, and F); and up
+to six samples (the room's key and the chain's, as bits).
+
+**The fix (`natmapsc=1`, on by default; `natmapsc=0` as before; host `KH1_HOST_NATMAPSC`).** The room keeps every
+vertex colour with scale 1, which is the colour byte as the cell holds it. Each draw hands over the chain's scale, and
+the map shader applies it:
+
+- P0's chains are drawn as the map program (`KH1_NAT_MAP_PROG`), like P2 / P3's. Their vertices are in the map form
+  (no F in the vertex). `u_m[4]` is (F, 0, 0, 0), so the shader's A + B / w is P0's constant F. P0 cells that reach
+  the near plane are already left to the walk (`map_box_side`), so w > 0 on every vertex drawn here.
+- `u_m[22]` holds the colour scale and `u_m[23].x` is 1 when the scale is applied (natdraw.h `KH1_NAT_MAP_SC`). The
+  shader computes the low byte of floor(byte x scale), which is `nd0_vert_c`'s FTOI0 of an unsigned colour. When
+  `u_m[23].x` is 0, the shader passes the input colour through unchanged (a lerp by 0), so a chain whose scale is
+  (1, 1, 1, 1) draws the same bits as before on any GPU. natvb3's entries leave both rows at 0, so they are unchanged.
+- The shader matches the CPU only for an unsigned byte, a non-negative scale, and a product within 2^24. A cell with
+  a signed colour byte of 0x80 or more is walked by itself when the scale is not 1 (`scsign`). A chain whose scale
+  has a negative, non-finite or too-large lane is walked whole (`scbad`). Traverse Town's Second District map
+  (tw00_01) has no such cells.
+- With no key to compare, the key check (and its reset or walk) is gone in this mode. The `natmapsc=` watchdog line
+  counts chains drawn with a scale, cells walked for a signed colour, and chains walked for a scale the shader cannot
+  apply.
+
+**A test knob (`natmapsctest`, off by default; host `KH1_HOST_NATMAPSCTEST`).** 1 multiplies the scale natmap reads
+by (0.75, 0.875, 1.25, 1), a constant tint. With `natmapsc=1` the shader applies it; with 0 it is built into the
+room, so the two pictures should match. 2 ramps the RGB lanes over 64 frames, which reproduces the moving key on any
+route.
+
+**Checks.** `natmap_test` with tw00_01: a new scale while the GPU is behind keeps the room (no reset, nothing walked
+whole), hands the scale over and draws all 861 cells. A negative lane walks the chain. `natmapsc=0` walks the chain
+as before. `shadergen_test` `mapsc`: 2,400 cases of the map variants against `nd0_vert_c`'s arithmetic (wrapping
+products included), and with `u_m[23].x` 0 the colour is exact whatever `u_m[22]` holds.
+
+**Vita3K (VPK 0.1.533, `tt2_vita.txt`, 2026-11-17).** `goto=3,1,0` puts the party outside the Second District's map,
+falling with no map drawn, on any build: that route's pictures cannot test the map. The picture checks use
+`goto=3,0,0` (First District) with `hold=` window pictures before the pad starts moving.
+
+| run (First District) | "room key changed" | grid P0 walk ms a window | VU1 ms in it |
+| --- | --- | --- | --- |
+| `natmapsc=0` | 0 | 8.3 | 0.2 |
+| `natmapsc=1` | 0 | 11.4 | 0.2 |
+| `natmapsc=0 natmapsctest=2` (pulsed) | 27,504 | 177.5 | 3.5 |
+| `natmapsc=1 natmapsctest=2` (pulsed) | 0 | 11.4 | 0.1 |
+
+In the Second District with the pulse: off, 66,723 key changes and 738 ms a window of grid P0 walk; on, 0 and 32 ms.
+
+- Pictures: the on/off pairs differ within Vita3K's run-to-run noise. Two `natmapsc=0` runs differ in 1.24 M pixels of
+  the 1920 x 1144 window at frame 3,300; two `natmapsc=1` runs in 55 K; one on/off pair in 23 K (3,300) and 1.1 K
+  (3,700). Nearly all differences are 1-3 levels.
+- Tinted (`natmapsctest=1`): on and off give the same mean colour (41.5, 34.6, 39.5) against (51.0, 37.8, 34.4)
+  untinted. The shader's scale gives what the room's baked scale gave.
+- Owed: the Vita on/off pair (Second District with `natmapsctest=2`, and a real fight with magic) and a look at the
+  First District's picture on the console.
+
+**Vita (VPK 0.1.533, `tt2_vita.txt`, `natmapkey=1`, 10,000 frames each, 2026-11-18).** Averages over the windows in
+which natmap drew P0. "natmap ms" is the shadow line's time, nearly all of it spent building cells. On the Vita the
+cost of a moving key is the room rebuilt (resets, cells built), not VU1: the old room's walk takes few VU1 ms here.
+
+| run | "room key changed" | resets | cells built | natmap ms | grid P0 walk ms (VU1) | game thread ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| First District, `natmapsc=0` | 0 | 1.9 | 18 | 118 | 86 (2.7) | 1,617 |
+| First District, `natmapsc=1` | 0 | 1.9 | 18 | 117 | 78 (3.2) | 1,603 |
+| First District pulsed, `natmapsc=0` | 2,242 | 551 | 3,615 | 674 | 661 (4.0) | 1,815 |
+| First District pulsed, `natmapsc=1` | 0 | 1.9 | 18 | 117 | 80 (3.2) | 1,593 |
+| Second District pulsed, `natmapsc=0` | 2,671 | 504 | 3,668 | 1,060 | 1,023 (6.5) | 1,669 |
+| Second District pulsed, `natmapsc=1` | 0 | 1.9 | 15 | 138 | 107 (3.4) | 929 |
+
+(The Second District runs use `goto=3,1,0`, outside the map; the map still draws there.) With the fix and a pulsed
+scale the windows look like the unpulsed ones: about 3,900 chains a window drawn with a scale, none walked for a
+signed colour. Without a pulse, on and off are the same.
+
+- The scripted fight still never moves the key on its own (0 changes on both 0.1.531 and 0.1.533), so the pulse knob
+  stands in for the coloured lights. A real Second District fight with magic, played by hand with `natmapkey=1`, is
+  still owed.
+- No pictures were taken on the console (`shot=` stalls about 5 s each); a look at the First District's picture with
+  `natmapsc=1` is still owed.

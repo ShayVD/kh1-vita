@@ -466,6 +466,9 @@ static u32 vb_cpu[VB_CPU_QW][4];
 typedef struct { u32 size, head, tail, used; } VbRing;
 static VbRing vr_gpu, vr_cpu;
 static int vb_ready;
+static u32 vb_scout, vb_sg; /* natvbahead: the entries from the head already out of the lookup, and their GPU bytes */
+static u32 vb_hold_done; /* natvbhot: the GPU's done count at the guard's last answer, */
+static int vb_hold;      /* and the answer: 0 none yet, 1 hold, 2 take the margin */
 static u8 *vb_mem_was;
 
 u32 kh1_natvb_used(void) { return vr_gpu.used; }
@@ -473,6 +476,7 @@ u32 kh1_natvb_cpu_used(void) { return vr_cpu.used * 16; }
 u32 kh1_natvb_entries(void) { return vb_n; }
 u32 kh1_natvb_cpu_cap(void) { return VB_CPU_QW * 16; }
 u32 kh1_natvb_entries_cap(void) { return VB_ENTRIES; }
+u32 kh1_natvb_ring_bytes(void) { return vr_gpu.size; }
 /* 0.0.36: what each failed allocation lacked (several may count): GPU room, CPU room, an entry; and the oldest entry
  * still in flight (it blocks the rings: they free in order) */
 u32 kh1_natvb_noroom_why[4];
@@ -498,6 +502,19 @@ static u32 vb_home_next; /* the next entry's home: right after the last entry's 
 int kh1_natvb_mirror = 1;
 u8 *kh1_natvb_ixm;
 static u32 ixm_bytes;
+/* 2026-11-17 (issue #157): the copy made before the first index is written into the arena.  It was made by the first
+ * kh1_natvb_reset alone, and natmap's room (natmap.c gpu_cell) and natobj's meshes (natobj.c), which write their own
+ * indices at the arena's top, wrote none into it while it did not exist: in the first room after a load (the Accessory
+ * Shop from a save made there) natmap laid out every P0 cell before the reset that made the copy, so the joins widened
+ * those cells' indices from bytes no one wrote and the room's P0 map drew nothing (black).  Every writer asks for it
+ * here first; it is made once (the arena's size does not change) */
+void kh1_natvb_mirror_ready(void) {
+    if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
+        free(kh1_natvb_ixm);
+        kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
+        ixm_bytes = kh1_natvb_ixm ? kh1_natvb_bytes : 0;
+    }
+}
 static void vb_mirror(const KH1NatVb *e) {
     if (!kh1_natvb_ixm || !e->ni || (u32)((const u8 *)e->ix - kh1_natvb_mem) + e->ni * 2 > ixm_bytes) return;
     memcpy(kh1_natvb_ixm + ((const u8 *)e->ix - kh1_natvb_mem), e->ix, e->ni * 2);
@@ -517,11 +534,7 @@ void kh1_natvb_reset(void) {
     u32 i;
     for (i = 0; i < KH1_NATVB_PAGES; i++) kh1_natvb_page_epoch[i]++; /* (0.0.55: every page's memory is free again) */
     kh1_natvb_map_drops++; /* (0.0.63) */
-    if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
-        free(kh1_natvb_ixm);
-        kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
-        ixm_bytes = kh1_natvb_ixm ? kh1_natvb_bytes : 0;
-    }
+    kh1_natvb_mirror_ready();
     vb_home_next = 0;
     for (i = 0; i < VB_BUCKETS; i++) vb_bucket[i] = -1;
     for (i = 0; i < VB_ENTRIES; i++) vbe[i].live = vbe[i].inmap = 0;
@@ -537,6 +550,8 @@ void kh1_natvb_reset(void) {
     vr_cpu.head = vr_cpu.tail = vr_cpu.used = 0;
     vb_mem_was = kh1_natvb_mem;
     vb_ready = kh1_natvb_mem && vr_gpu.size;
+    vb_scout = vb_sg = 0;
+    vb_hold = 0;
 }
 
 /* 0.0.63 (natgrid.c natgridchain): every map entry (P0 / P4, P2 / P3: VB0_PROG in prog) taken out of the lookup, so a
@@ -576,6 +591,10 @@ static int vb_free_oldest(void) {
     }
     vb_unmap(e);
     e->live = 0;
+    if (vb_scout) { /* (natvbahead: it was out of the lookup ahead of its turn) */
+        vb_scout--;
+        vb_sg -= e->gpu_len;
+    }
     vb_pages_freed(e->gpu_off, e->gpu_len);
     vb_head_e = (vb_head_e + 1) % VB_ENTRIES;
     vb_n--;
@@ -589,19 +608,111 @@ static int vb_free_oldest(void) {
     return 1;
 }
 
+/* 2026-11-17 (issue #154, docs/natvb-ahead.md; config natvbahead=, host KH1_HOST_NATVBAHEAD): when an allocation does
+ * not fit, the entries next in line leave the lookup together, a margin of N / 16 of the ring's GPU bytes from the head
+ * on (default 4, 1-8).  Their seq stops growing, so the GPU is done with all of them a frame or two later and they are
+ * freed at the next allocation; a hot one is made again at the tail by its run (seen twice: two frames on VU1).  Without
+ * it (0) only the head leaves the lookup when an allocation needs it: with the ring full of runs drawn every frame (a
+ * Second District fight: the 10 MiB ring full, every failure's head in flight) the next head is just as hot, the ring
+ * moves about one entry a frame, and every new run goes back to VU1 meanwhile (up to 4,060 failures a 2 s window).
+ * Nothing is freed while the GPU may still read it: an entry is freed only once its seq <= kh1_natvb_done, as before.
+ * The guard (natvbhot=P, default 50): no margin is taken while the ring's findable entries in flight (the runs drawn in
+ * the last frame or two, by GPU bytes) are more than P % of the ring.  When the runs drawn every frame fill the ring, each
+ * margin puts hot runs back on VU1, their rebuilds push out more hot runs, and the ring thrashes (Vita3K, natvbmb=2: ~69 %
+ * in flight when it started, then ~21,500 entries out of the lookup a window and cached runs 19,500 -> 300); natvbahead=0
+ * then does better, so the allocation does as it does.  Answered again each time the GPU's done count moves; 100 no guard */
+int kh1_natvb_ahead = 4, kh1_natvb_ahead_hot = 50;
+u32 kh1_natvb_ahead_out, kh1_natvb_ahead_freed, kh1_natvb_ahead_held;
+static int vb_ahead_on(void) { return kh1_natvb_ahead > 0 && kh1_natvb_ahead <= 8; }
+static int vb_head_done(void) {
+    const KH1NatVb *e = &vbe[vb_head_e];
+    u32 done = kh1_natvb_done;
+    __sync_synchronize();
+    return !e->seq || (s32)(e->seq - done) <= 0;
+}
+static void vb_ahead_free(void) { /* the entries out of the lookup ahead that the GPU is done with: freed */
+    while (vb_scout && vb_head_done()) {
+        vb_free_oldest();
+        kh1_natvb_ahead_freed++;
+    }
+}
+static void vb_ahead(void) { /* an allocation does not fit: a margin ahead of the head out of the lookup */
+    u32 m = (vr_gpu.size >> 4) * (u32)kh1_natvb_ahead, k, fl = 0, done;
+    if (vb_sg >= m) return;
+    if (kh1_natvb_ahead_hot < 100) { /* the guard: one answer while the GPU's done count stands still */
+        done = kh1_natvb_done;
+        __sync_synchronize();
+        if (vb_hold <= 0 || done != vb_hold_done) {
+            for (k = 0; k < vb_n; k++) { /* the ring's findable bytes in flight */
+                const KH1NatVb *e = &vbe[(vb_head_e + k) % VB_ENTRIES];
+                if (e->inmap && e->seq && (s32)(e->seq - done) > 0) fl += e->gpu_len;
+            }
+            vb_hold = (u64)fl * 100 > (u64)vr_gpu.size * (u32)kh1_natvb_ahead_hot ? 1 : 2;
+            vb_hold_done = done;
+        }
+        if (vb_hold == 1) {
+            kh1_natvb_ahead_held++;
+            return;
+        }
+    }
+    while (vb_sg < m && vb_scout < vb_n) {
+        KH1NatVb *e = &vbe[(vb_head_e + vb_scout) % VB_ENTRIES];
+        if (e->inmap) kh1_natvb_ahead_out++;
+        vb_unmap(e);
+        vb_sg += e->gpu_len;
+        vb_scout++;
+    }
+}
+
+/* 2026-11-17 (issue #154; config natvbdiag=1, host KH1_HOST_NATVBDIAG=1; opt-in): what a failed allocation saw.  Every
+ * failure: the bytes asked for and the GPU ring's largest free run; one failure in 8 also walks the live entries for the
+ * bytes the GPU may still read (seq > done), how many of those are out of the lookup already, and the in-flight run from
+ * the head (what blocks the ring: it frees in order) */
+int kh1_natvb_diag;
+KH1NatVbDiag kh1_natvb_dg;
+static void vb_diag_fail(u32 gpu_len) {
+    u32 fr, k, done, run = 1;
+    KH1NatVbDiag *d = &kh1_natvb_dg;
+    if (!vr_gpu.used) fr = vr_gpu.size;
+    else if (vr_gpu.head <= vr_gpu.tail) fr = vr_gpu.tail - vr_gpu.head;
+    else fr = vr_gpu.size - vr_gpu.head > vr_gpu.tail ? vr_gpu.size - vr_gpu.head : vr_gpu.tail;
+    d->fails++;
+    d->ask += gpu_len;
+    d->freerun += fr;
+    if (fr > d->freerun_max) d->freerun_max = fr;
+    if (d->fails & 7) return;
+    done = kh1_natvb_done;
+    __sync_synchronize();
+    d->walks++;
+    for (k = 0; k < vb_n; k++) {
+        const KH1NatVb *e = &vbe[(vb_head_e + k) % VB_ENTRIES];
+        int fl = e->seq && (s32)(e->seq - done) > 0;
+        if (fl) {
+            d->flight += e->gpu_len;
+            d->flight_n++;
+            if (!e->inmap) d->flight_out += e->gpu_len;
+        }
+        if (run && fl) d->headrun += e->gpu_len;
+        else run = 0;
+    }
+}
+
 static KH1NatVb *vb_alloc(u32 gpu_len, u32 cpu_len) {
     u32 g, c, slot;
     KH1NatVb *e;
+    if (vb_ahead_on()) vb_ahead_free();
     for (;;) {
         g = ring_at(&vr_gpu, gpu_len);
         c = ring_at(&vr_cpu, cpu_len);
         if (g != ~0u && c != ~0u && vb_n < VB_ENTRIES) break;
+        if (vb_n && vb_ahead_on() && !vb_head_done()) vb_ahead(); /* (natvbahead: before the head is waited for) */
         if (!vb_n || !vb_free_oldest()) {
             kh1_natvb_noroom_why[0] += g == ~0u;
             kh1_natvb_noroom_why[1] += c == ~0u;
             kh1_natvb_noroom_why[2] += vb_n >= VB_ENTRIES;
             kh1_natvb_noroom_why[3] += vb_n != 0;
             kh1_natvb_noroom++;
+            if (kh1_natvb_diag) vb_diag_fail(gpu_len);
             return 0;
         }
     }
