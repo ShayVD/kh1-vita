@@ -4,6 +4,9 @@
 #include "common.h"
 #include "platform/vu.h"
 #include "vu0r_ops.h"
+/* host/port/vu0r.c's switch (config vu0rflags=), which this test does not link: 1 as there, so the NEON form's
+ * flags (vn_flags) are the ones compared on ARM */
+int kh1_vu0r_nflags = 1;
 #define OPS(p)                                                                                                     \
     void p##fmac(int op, int d, int mask, int s, int t, int bc, int flags) { vu_fmac(op, d, mask, s, t, bc, flags); } \
     void p##opmula(int s, int t, int flags) { vu_opmula(s, t, flags); }                                                \
