@@ -2221,6 +2221,30 @@ static GLuint compile_shader(GLenum type, const char *source) {
             type, (unsigned long long)(sceKernelGetProcessTimeWide() - start));
     return id;
 }
+/* #164: a shader from the bytes of vitaGL's cache file (the progasync worker's compile; the bytes are freed) */
+static GLuint binary_shader(GLenum type, void *bin, GLsizei len) {
+    GLuint id = glCreateShader(type);
+    GLint ok = 0;
+    SceUInt64 start = sceKernelGetProcessTimeWide();
+    if (id) {
+        glShaderBinary(1, &id, 0, bin, len);
+        glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            kh1_vita_log("kh1-vgl: progasync: the worker's shader did not load\n");
+            glDeleteShader(id);
+            id = 0;
+        }
+    }
+    vglFree(bin);
+    if (id && kh1_vita_shaderlog)
+        kh1_vita_log("kh1-vgl: shader ready type %x in %llu us (progasync's binary)\n", type,
+                     (unsigned long long)(sceKernelGetProcessTimeWide() - start));
+    return id;
+}
+static void pa_free_bin(void *bin) {
+    if (bin)
+        vglFree(bin);
+}
 /* 0.0.97 (plan item 6, docs/gpu-fill.md; config.txt fastfs=): the fragment shaders' fast form (shadergen.c): 0 the
  * exact GS steps everywhere (as before); 1 the fast form; 2, the default, also its texel read straight from the
  * interpolated coordinate where the draw's texture is at its own size (a target sampled at another scale keeps form 1) */
@@ -2283,6 +2307,9 @@ static void pk_save_tick(void) {
  * then reads it back from the cache (2-9 ms) and links it, instead of a ~300 ms compile in the middle of a fight.  0
  * compiles on the GPU thread at the first draw, as before.  Needs the fork's VGL_KH1_SHADER_CACHE_COMPILE (without it,
  * 0). */
+#if defined(VGL_KH1_SHADER_CACHE_COMPILE) && VGL_KH1_SHADER_CACHE_COMPILE < 2
+#undef VGL_KH1_SHADER_CACHE_COMPILE /* (the fork's first form, without the binary out: not used) */
+#endif
 #ifdef VGL_KH1_SHADER_CACHE_COMPILE
 int kh1_vita_progasync = 1;
 #else
@@ -2310,6 +2337,8 @@ static struct {
     KH1ShaderKey key;
     volatile u32 state;
     u32 frame;
+    void *bin; /* the shader in the cache file's layout, for glShaderBinary (vglFree'd by the GPU thread) */
+    GLsizei bin_len;
     char text[KH1_SHADER_TEXT + 512];
 } pa_slot[PA_SLOTS];
 static SceUID pa_sema = -1;
@@ -2328,7 +2357,8 @@ static int pa_worker(SceSize args, void *argp) {
                 u32 ms;
                 pa_slot[i].state = PA_BUSY;
                 __sync_synchronize();
-                r = vglCompileShaderCacheKH1(GL_CG_FRAGMENT_SHADER_EXT, pa_slot[i].text, -1);
+                r = vglCompileShaderCacheKH1(GL_CG_FRAGMENT_SHADER_EXT, pa_slot[i].text, -1, &pa_slot[i].bin,
+                                             &pa_slot[i].bin_len);
                 ms = (u32)((sceKernelGetProcessTimeWide() - t0) / 1000);
                 kh1_vita_progasync_ms += ms;
                 if (ms > kh1_vita_progasync_max)
@@ -2356,9 +2386,11 @@ static void pa_start(void) {
         kh1_vita_progasync = 0;
         return;
     }
-    /* below the game, GPU and sound threads, on any core: the compile uses their idle time (a big stack: the compiler's
-     * own frames run on it: 1 MiB, half the GPU thread's, which compiled them before) */
-    th = sceKernelCreateThread("kh1_progasync", pa_worker, 0x10000100 + 20, 0x100000, 0, 0, 0);
+    /* below the game, GPU and sound threads, on any of the three user cores (0.9.1641: left on the creating GPU
+     * thread's core, a compile took 0.5-1.2 s mid-fight; the game's core is ~40% idle there): the compile uses their
+     * idle time.  A big stack: the compiler's own frames run on it (1 MiB, half the GPU thread's, which compiled them
+     * before) */
+    th = sceKernelCreateThread("kh1_progasync", pa_worker, 0x10000100 + 20, 0x100000, 0, SCE_KERNEL_CPU_MASK_USER_ALL, 0);
     if (th < 0 || sceKernelStartThread(th, 0, 0) < 0) {
         sceKernelDeleteSema(pa_sema);
         pa_sema = -1;
@@ -2372,8 +2404,10 @@ static void pa_start(void) {
 /* on the GPU thread, a fragment shader this run has not built: 1 when the GPU thread may build it now (no worker, or
  * the worker put it in the cache, or failed: then built here as before), 0 when its draws wait (handed to the worker
  * or still being compiled) */
-static int pa_ready(const KH1ShaderKey *sk) {
+static int pa_ready(const KH1ShaderKey *sk, void **bin, GLsizei *bin_len) {
     u32 i, free = PA_SLOTS;
+    *bin = 0;
+    *bin_len = 0;
     if (!kh1_vita_progasync || pa_sema < 0 || !ready)
         return 1;
     for (i = 0; i < PA_SLOTS; i++) {
@@ -2386,6 +2420,9 @@ static int pa_ready(const KH1ShaderKey *sk) {
             continue;
         if (pa_slot[i].state == PA_DONE || pa_slot[i].state == PA_FAILED) {
             __sync_synchronize();
+            *bin = pa_slot[i].bin;
+            *bin_len = pa_slot[i].bin_len;
+            pa_slot[i].bin = 0;
             pa_slot[i].state = PA_FREE;
             return 1;
         }
@@ -2420,6 +2457,8 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
     Program *p;
     KH1VtxAttr attrs[KH1_VTX_ATTRS];
     GLint ok;
+    void *bin = 0; /* #164: the worker's compile, when it made one */
+    GLsizei bin_len = 0;
     KH1ShaderKey sk = *key;
     if (vi >= KH1_VERT_VARIANTS || !vertex_shader[vi])
         return 0;
@@ -2432,7 +2471,7 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
     for (i = frag_floor; i < fragment_count; i++)
         if (!memcmp(&fragment_shader[i].key, &sk, sizeof sk))
             break;
-    if (i == fragment_count && !pa_ready(&sk))
+    if (i == fragment_count && !pa_ready(&sk, &bin, &bin_len))
         return 0; /* #164: compiled on the worker; this draw skipped (no program slot taken) */
     p = &programs[program_count++];
     memset(p, 0, sizeof *p);
@@ -2446,13 +2485,17 @@ static Program *program_key(const KH1ShaderKey *key, u32 vi) {
             break;
         }
     if (i == fragment_count) {
-        if (fragment_count == 256)
-            return 0;
-        if (!frag_text(&sk, adapted_text, sizeof adapted_text)) {
-            kh1_vita_log("kh1-vgl: fragment adapter overflow\n");
+        if (fragment_count == 256) {
+            pa_free_bin(bin);
             return 0;
         }
-        fs = compile_shader(GL_CG_FRAGMENT_SHADER_EXT, adapted_text);
+        if (bin) /* #164: compiled by the worker: no compile, no file read here */
+            fs = binary_shader(GL_CG_FRAGMENT_SHADER_EXT, bin, bin_len);
+        else if (!frag_text(&sk, adapted_text, sizeof adapted_text)) {
+            kh1_vita_log("kh1-vgl: fragment adapter overflow\n");
+            return 0;
+        } else
+            fs = compile_shader(GL_CG_FRAGMENT_SHADER_EXT, adapted_text);
         fragment_shader[i].key = sk;
         fragment_shader[i].shader = fs;
         fragment_count++;
