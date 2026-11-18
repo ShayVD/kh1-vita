@@ -1126,6 +1126,26 @@ frame 2,867).** Per picture over the windows in room 7 (one P2 chain a picture):
 - Every run reached `5600 frames: stop`; no guest memory fault in Vita3K's output.
 - Vita3K's timing is not the console's: the GPU thread's slack is for the Vita pair to show.
 
+**Vita (0.1.1561, 2026-11-18, `hw_run.sh 2400 frames=7600 renderer=native goto=6,7,0 drawstat=1`, `tt_vita.txt`).**
+The pad script reaches room 7 at frame 2,895 and leaves for room 10 at 4,175; it gives the game one frame a picture, so
+both runs walk the same route by game frame. Over the 2 s windows from frame 3,165 to 4,100 (the heaviest stretch from
+~3,750):
+
+| run | stretch | time | pictures/s | draws a picture | GPU thread, ms of 2,000 | game thread, ms of 2,000 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `natp2sort=0` | route | 38 s | 13.5 | 952 | 1,950 | 968 |
+| `natp2sort=1` | route | 20 s | **23.6** | **401** | 1,728 | 1,466 |
+| `natp2sort=0` | heaviest | 22 s | 8.5 | 1,574 | 1,957 | 810 |
+| `natp2sort=1` | heaviest | 10 s | **18.5** | **642** | 1,899 | 1,452 |
+
+- The off run's 952 draws a picture is the issue's ~950: the console sees what Vita3K showed.
+- The route takes half the time; the picture rate is **+75%** over it and **+118%** in its heaviest stretch.
+- P2's DIRECTs: ~23 a picture (40-855 groups a window), from one per batch.
+- The GPU thread still fills its windows in the heaviest views (vblank wait 0), so it is still the limit there; the
+  game thread now gets nearly twice the time. What is left is P3's texture changes and renderer B's matrices (above).
+- No `shot=` pictures: the shot frames (7,401 / 7,441) come after the script leaves room 7. The picture check is
+  Vita3K's above.
+
 ## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
 
 **What happened.** The owner's 0.0.169 run showed natmap giving up on its room in the Second District (world 3, room
