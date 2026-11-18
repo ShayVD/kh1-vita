@@ -408,6 +408,28 @@ u32 kh1_natvb_entries(void);
 u32 kh1_natvb_cpu_cap(void);
 u32 kh1_natvb_entries_cap(void);
 extern u32 kh1_natvb_noroom_why[4];
+/* 2026-11-17 (issue #154): the GPU ring's own size, bytes (the arena less natmap's and natobj's reserves) */
+u32 kh1_natvb_ring_bytes(void);
+/* 2026-11-17 (issue #154, docs/natvb-ahead.md; config natvbahead=, host KH1_HOST_NATVBAHEAD): when an allocation does not
+ * fit, the entries next in line (N / 16 of the ring's GPU bytes from the head, default 4, 1-8) leave the lookup together
+ * and are freed once the GPU is done with them; 0 off, only the head leaves the lookup (as before).  Counts: entries
+ * taken out of the lookup ahead, and freed ahead */
+extern int kh1_natvb_ahead;
+extern u32 kh1_natvb_ahead_out, kh1_natvb_ahead_freed;
+/* (config natvbhot=P, host KH1_HOST_NATVBHOT, default 50): no margin is taken while the ring's findable entries in flight
+ * are more than P % of its bytes (the ring full of runs drawn every frame: a margin would thrash); held counts the
+ * allocations that waited on the head alone for it; 100 no guard */
+extern int kh1_natvb_ahead_hot;
+extern u32 kh1_natvb_ahead_held;
+/* 2026-11-17 (issue #154; config natvbdiag=1, host KH1_HOST_NATVBDIAG=1; opt-in): failed allocations' sums: failures, the
+ * bytes asked, the GPU ring's largest free run (and its largest); one failure in 8 walked: the bytes in flight (seq past
+ * kh1_natvb_done) and their entries, those of them already out of the lookup, the in-flight run from the head */
+typedef struct {
+    u32 fails, walks, flight_n, freerun_max;
+    u64 ask, freerun, flight, flight_out, headrun; /* (bytes, summed) */
+} KH1NatVbDiag;
+extern int kh1_natvb_diag;
+extern KH1NatVbDiag kh1_natvb_dg;
 /* forget every entry (the arena's memory gone or the switch changed): only when no record is in flight */
 void kh1_natvb_reset(void);
 

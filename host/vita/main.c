@@ -109,6 +109,14 @@
  *       natgridref=0          0.0.37: a replayed map cell's texture packets copied into the GS worker's ring as the
  *                             walk's; 1 (the default) hands them over where natgrid keeps them, the worker knowing
  *                             their uploads as the same bytes by that (dmawalk.c ng_direct)
+ *       natvbahead=N          2026-11-17 (#154, docs/natvb-ahead.md): an allocation in natvb's ring that does not fit
+ *                             takes a margin of N / 16 of the ring's GPU bytes ahead of the FIFO head out of the lookup
+ *                             together, freed once the GPU is done with them (default 4, 1-8); 0 off, only the head
+ *                             leaves the lookup (as before)
+ *       natvbhot=P            2026-11-17 (#154): natvbahead's guard: no margin while the ring's findable entries in flight
+ *                             are more than P % of its bytes (it would thrash); the head alone then (default 50; 100 off)
+ *       natvbdiag=1           2026-11-17 (#154): opt-in, a natvbdiag line a window: the failed allocations' largest free
+ *                             run, the bytes in flight (and out of the lookup) and the head's in-flight run
  *       natvbixm=0            0.0.54: the GPU thread's joins read each run's indices from natvb's (uncached) memory; 1, the
  *                             default: from a cached copy made as each entry is made (natdraw.c vb_mirror, ~16 MiB of heap)
  *       natjc=0               0.0.55: the map ops' joined index lists made again every frame (as before); 1, the default:
@@ -2648,6 +2656,31 @@ static int watchdog(SceSize args, void *argp) {
                          kh1_natvb_cpu_used() >> 10, kh1_natvb_cpu_cap() >> 10, kh1_natvb_entries(),
                          kh1_natvb_entries_cap());
                     memcpy(nw0, kh1_natvb_noroom_why, sizeof nw0);
+                    { /* 2026-11-17 (#154): natvbahead, the ring's own size, and natvbdiag's failures */
+                        static u32 ao0, af0, ah0;
+                        static KH1NatVbDiag dg0;
+                        KH1NatVbDiag d = kh1_natvb_dg;
+                        vlog("kh1-vita: natvbahead=%d: %u taken out of the lookup ahead, %u freed ahead; natvbhot=%d: %u "
+                             "allocations held (the ring too much in flight); the ring %u KiB (the arena %u KiB less natmap's "
+                             "and natobj's reserves)\n", kh1_natvb_ahead, kh1_natvb_ahead_out - ao0,
+                             kh1_natvb_ahead_freed - af0, kh1_natvb_ahead_hot, kh1_natvb_ahead_held - ah0,
+                             kh1_natvb_ring_bytes() >> 10, kh1_natvb_bytes >> 10);
+                        ah0 = kh1_natvb_ahead_held;
+                        ao0 = kh1_natvb_ahead_out;
+                        af0 = kh1_natvb_ahead_freed;
+                        if (kh1_natvb_diag) {
+                            u32 nf = d.fails - dg0.fails, nw = d.walks - dg0.walks;
+                            vlog("kh1-vita: natvbdiag: %u failures: asked %u B, the largest free run %u KiB (mean; the most "
+                                 "ever %u KiB); %u walked: in flight %u KiB in %u entries (%u KiB of it out of the lookup), "
+                                 "the head's in-flight run %u KiB (means)\n", nf,
+                                 nf ? (u32)((d.ask - dg0.ask) / nf) : 0, nf ? (u32)((d.freerun - dg0.freerun) / nf >> 10) : 0,
+                                 d.freerun_max >> 10, nw, nw ? (u32)((d.flight - dg0.flight) / nw >> 10) : 0,
+                                 nw ? (d.flight_n - dg0.flight_n) / nw : 0,
+                                 nw ? (u32)((d.flight_out - dg0.flight_out) / nw >> 10) : 0,
+                                 nw ? (u32)((d.headrun - dg0.headrun) / nw >> 10) : 0);
+                        }
+                        dg0 = d;
+                    }
                     { /* 2026-11-06: P13's cached runs (vu1_draw.h natvb13) */
                         static u32 h13, c13, hs[6];
                         vlog("kh1-vita: natvb13=%d natvb13b5=%d: %u P13 runs from an entry (by form %u / %u / %u / five "
@@ -4410,6 +4443,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natvb3") == 0) kh1_natvb3 = atoi(v);   /* 0.0.45: natdraw.h "P2 / P3 entries" */
     else if (strcmp(line, "natvbmap") == 0) kh1_natvb_map = atoi(v);
     else if (strcmp(line, "natvbmb") == 0) kh1_vita_natvb_mb = (u32)atoi(v);
+    else if (strcmp(line, "natvbahead") == 0) kh1_natvb_ahead = atoi(v); /* 2026-11-17 (#154): natdraw.c vb_ahead */
+    else if (strcmp(line, "natvbhot") == 0) kh1_natvb_ahead_hot = atoi(v); /* 2026-11-17 (#154): vb_ahead's guard */
+    else if (strcmp(line, "natvbdiag") == 0) kh1_natvb_diag = atoi(v);   /* 2026-11-17 (#154): natdraw.c vb_diag_fail */
     else if (strcmp(line, "natvbjoin") == 0) kh1_cmd_natvbjoin = atoi(v);
     else if (strcmp(line, "natvboverlap") == 0) kh1_cmd_natvboverlap = atoi(v); /* 0.0.97 */
     else if (strcmp(line, "natjcext") == 0) kh1_cmd_natjcext = atoi(v);           /* 0.0.101 */
@@ -4818,6 +4854,9 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: natjcsplit=%u (1: independent equal map/replay and chain entry/byte arenas; total budgets unchanged)\n", kh1_cmd_jc_split());
     vlog("kh1-vita: natjcworld=%d (natjc's memory emptied: 1 at a world change, 2 at a room change, 0 never)\n",
          kh1_cmd_natjcworld);
+    vlog("kh1-vita: natvbahead=%d natvbhot=%d natvbdiag=%d (an allocation in natvb's ring that does not fit: %d / 16 of its "
+         "GPU bytes ahead of the head leave the lookup together, unless more than %d %% of the ring is in flight; 0 the head "
+         "alone)\n", kh1_natvb_ahead, kh1_natvb_ahead_hot, kh1_natvb_diag, kh1_natvb_ahead, kh1_natvb_ahead_hot);
     vlog("kh1-vita: natjcahead=%d (an allocation in pool 0 that does not fit: %d / 16 of its GPU bytes ahead of the head "
          "leave the lookup together; 0 the head alone)\n", kh1_cmd_natjcahead, kh1_cmd_natjcahead);
     awake_start(); /* 2026-11-14: before the shader cache and the first loads */
