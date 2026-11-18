@@ -20,10 +20,12 @@
 #include "platform/shadergen.h"
 #include "platform/texcache.h"
 #include "platform/texfmt.h"
+#include "progkeys.h"
 #include "vgl_shader.h"
 #include "vgl_ui.h"
 #include "vita.h"
 #include "gsqueue.h" /* waitprof */
+#include "gsstore.h"
 
 const u32 *kh1_pipes_frame_texels(s32 slot);
 const u32 *kh1_pipes_frame_pal(s32 slot);
@@ -401,7 +403,8 @@ static Target *target_make(Target *t, u32 kind, u32 w, u32 h) {
                            t->texture, 0);
     if (!t->mem ||
         glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        kh1_vita_log("kh1-vgl: target allocation failed (%u x %u)\n", w, h);
+        kh1_vita_log("kh1-vgl: target allocation failed (%u x %u, kind %u); vitaGL free %u KiB of CDRAM, %u KiB of main\n", w,
+                     h, kind, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10), (u32)(vglMemFree(VGL_MEM_RAM) >> 10));
         t->mem = 0;
         return 0;
     }
@@ -413,6 +416,36 @@ static Target *target(u32 slot, u32 rt, u32 w, u32 h) {
 static void skip(const char *reason) {
     if (skipped++ < 16)
         kh1_vita_log("kh1-vgl: skipped draw: %s\n", reason);
+}
+/* 2026-11-16 (docs/cdram-skips.md): why a textured draw found no texture (skip("texture")), set by SET_TEXTURE when it
+ * leaves nothing bound; counted by reason, each reason's first TEXMISS_LOG cases logged with the texture's TEX0 */
+enum {
+    TM_NONE, TM_TARGET, TM_SNAPSHOT, TM_SLOT_EMPTY, TM_SLOT_OTHER, TM_LOOSE_BIG, TM_LOOSE_CHANGED, TM_LOOSE_BUSY,
+    TM_LOOSE_READ, TM_LOOSE_STORE, TM_TILE, TM_PALETTE, TM_N
+};
+static const char *const tm_name[TM_N] = {
+    "none bound since the scene began", "source target has no memory", "snapshot of the target failed", "cache slot empty (never stored, or its store failed)",
+    "cache slot holds another texture", "loose texture over 1024 texels", "loose texture changed in the frame", "every loose entry used this frame",
+    "loose texture's GS read failed", "loose texture's store failed", "tile copy failed", "palette missing"};
+#define TEXMISS_LOG 4
+u32 kh1_vita_texmiss[TM_N];
+static u32 tm_why, tm_lo, tm_hi, tm_slot;
+static void texmiss_skip(void) {
+    u32 w = tm_why < TM_N ? tm_why : TM_NONE;
+    skip("texture");
+    if (kh1_vita_texmiss[w]++ < TEXMISS_LOG)
+        kh1_vita_log("kh1-vgl: draw with no texture (%s): slot %d, %u x %u psm %02x tbp %04x, frame %u\n", tm_name[w],
+                     (int)(s32)tm_slot, 1u << (tm_lo >> 26 & 15), 1u << ((tm_lo >> 30 | tm_hi << 2) & 15),
+                     tm_lo >> 20 & 63, tm_lo & 0x3fff, gxm_frame_no);
+}
+/* a GPU allocation the port asked for and did not get: the kind, size and vitaGL's free memory then (first 32 logged) */
+u32 kh1_vita_gpufail, kh1_vita_gpufail_kib;
+static void gpu_fail(const char *kind, u32 w, u32 h, u32 psm, u32 bytes) {
+    kh1_vita_gpufail_kib += (bytes + 1023) >> 10;
+    if (kh1_vita_gpufail++ < 32)
+        kh1_vita_log("kh1-vgl: texture creation failed: %s %u x %u psm %02x, %u bytes; vitaGL free %u KiB of CDRAM, %u KiB of "
+                     "main, frame %u\n", kind, w, h, psm, bytes, (u32)(vglMemFree(VGL_MEM_VRAM) >> 10),
+                     (u32)(vglMemFree(VGL_MEM_RAM) >> 10), gxm_frame_no);
 }
 /* Texture data stays in its compact native format. vitaGL owns each allocation.
  */
@@ -473,8 +506,10 @@ static int texture_store(Texture *m, u32 lo, u32 hi, const u32 *pixels) {
             glDeleteTextures(1, &m->id);
         memset(m, 0, sizeof *m);
         m->mem = vglForceAllocAligned(16, bytes, GL_TRUE);
-        if (!m->mem)
+        if (!m->mem) {
+            gpu_fail(m >= loose && m < loose + 32 ? "loose texture" : "cache texture", w, h, psm, bytes);
             return 0;
+        }
         glGenTextures(1, &m->id);
         texp_forget(m->id);
         glBindTexture(GL_TEXTURE_2D, m->id);
@@ -554,6 +589,66 @@ void kh1_vita_gxm_memfree(u32 *vram, u32 *ram) {
     *vram = (u32)(vglMemFree(VGL_MEM_VRAM) >> 10);
     *ram = (u32)(vglMemFree(VGL_MEM_RAM) >> 10);
 }
+/* 2026-11-16 (docs/cdram-skips.md, config tileage=, default 150; 0 = kept until their room is wanted, as before): a
+ * tile copy no draw has bound for tileage frames is given back to vitaGL.  The 0.8.0 run's copies filled regmap's
+ * 8 MiB in Traverse Town and kept it in every room after (the First District's map windows held in room 11), while the
+ * texture cache's slots grew there too.  A copy is the source's texels in another order: one given back is made again
+ * at its next bind, the same texels.  Run every 16 frames; vitaGL keeps a texture a draw of its last frames used until
+ * those frames are done (gpu_free_texture_data), and a copy this old was last drawn far earlier */
+u32 kh1_vita_tileage = 150;
+u32 kh1_vita_tile_aged, kh1_vita_tile_aged_kib;
+static void tile_age(void) {
+    u32 i;
+    if (!kh1_vita_tileage || (gxm_frame_no & 15))
+        return;
+    for (i = 0; i < tile_n; i++)
+        if (tile[i].id && gxm_frame_no - tile[i].frame > kh1_vita_tileage) {
+            texp_forget(tile[i].id);
+            glDeleteTextures(1, &tile[i].id);
+            kh1_vita_tile_bytes -= tile[i].bytes;
+            kh1_vita_tile_aged++;
+            kh1_vita_tile_aged_kib += tile[i].bytes >> 10;
+            memset(&tile[i], 0, sizeof tile[i]);
+        }
+    while (tile_n && !tile[tile_n - 1].id)
+        tile_n--;
+}
+/* 2026-11-16 (docs/cdram-skips.md): the port's own GPU memory by kind, next to vitaGL's free line: the texture cache's
+ * slots, the loose textures, the tile copies (regtile / regmap) and the targets' colour buffers (vitaGL's depth buffers
+ * and render targets for them not counted); then the draws skipped for no texture, by reason, and the failed creations */
+void kh1_vita_gxm_meminfo(void) {
+    u32 i, ts = 0, tn = 0, ls = 0, ln = 0, gs = 0, gn = 0, n = 0;
+    char b[512];
+    for (i = 0; i < KH1_TEXCACHE_SLOTS; i++)
+        if (tex[i].id) {
+            ts += kh1_texfmt_stride(tex[i].psm, tex[i].w) * tex[i].h;
+            tn++;
+        }
+    for (i = 0; i < 32; i++)
+        if (loose[i].id) {
+            ls += kh1_texfmt_stride(loose[i].psm, loose[i].w) * loose[i].h;
+            ln++;
+        }
+    for (i = 0; i < KH1_CMD_TARGETS; i++)
+        if (tgt[i].mem) {
+            gs += tgt[i].stride * 4 * tgt[i].h;
+            gn++;
+        }
+    if (snapshot.mem)
+        gs += snapshot.stride * 4 * snapshot.h;
+    kh1_vita_log("kh1-vita: port's GPU memory: cache textures %u KiB (%u slots), loose %u KiB (%u), tile copies %u KiB (%u; "
+                 "tileage=%u: %u given back so far, %u KiB), targets %u KiB (%u and the snapshot); %u creations failed "
+                 "(%u KiB)\n",
+                 ts >> 10, tn, ls >> 10, ln, kh1_vita_tile_bytes >> 10, tile_n, kh1_vita_tileage, kh1_vita_tile_aged,
+                 kh1_vita_tile_aged_kib, gs >> 10, gn, kh1_vita_gpufail, kh1_vita_gpufail_kib);
+    b[0] = 0;
+    for (i = 0; i < TM_N; i++)
+        if (kh1_vita_texmiss[i])
+            n += (u32)snprintf(b + n, n < sizeof b ? sizeof b - n : 0, "%s %s %u", n ? "," : "", tm_name[i],
+                               kh1_vita_texmiss[i]);
+    if (b[0])
+        kh1_vita_log("kh1-vita: draws skipped for no texture, by reason:%s\n", b);
+}
 static u32 tile_key(const KH1SamplerAxis *a) { return a->tile ? (u32)a->tile << 20 | (u32)a->lo << 10 | (u32)a->hi : 0; }
 static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
     u32 ku = tile_key(&sm->u), kv = tile_key(&sm->v), i, k = TILE_N, bytes = kh1_texfmt_stride(m->psm, m->w) * m->h,
@@ -591,8 +686,10 @@ static GLuint tile_texture(const Texture *m, const KH1Sampler *sm) {
     t0 = sceKernelGetProcessTimeWide();
     if (k == tile_n || tile[k].bytes != bytes || tile[k].src != m) { /* (a new GPU block: the size or source changed) */
         void *mem = vglForceAllocAligned(16, bytes, GL_TRUE);
-        if (!mem)
+        if (!mem) {
+            gpu_fail("tile copy", m->w, m->h, m->psm, bytes);
             goto noroom;
+        }
         if (k < tile_n && tile[k].id) {
             texp_forget(tile[k].id);
             glDeleteTextures(1, &tile[k].id);
@@ -676,34 +773,55 @@ static void loose_keep_put(u32 i, const u32 *px, u32 n) {
 volatile u32 kh1_vita_tb_us[7], kh1_vita_tb_n[7];
 #define TB_T() (kh1_vita_subtime ? sceKernelGetProcessTimeWide() : 0)
 #define TB_ADD(i, t0) ((void)(kh1_vita_subtime ? (kh1_vita_tb_us[i] += (u32)(sceKernelGetProcessTimeWide() - (t0)), kh1_vita_tb_n[i]++) : 0))
+/* 2026-11-16 (docs/cdram-skips.md): a TEX0 whose TW or TH is over 10 (the GS's limit; KH1 sends TH=13, 2 x 8192,
+ * in the field and its menus) is read as 1024 texels on that axis, as the sampler and the vertex scale already take
+ * it (drawstate.c, vertex.c).  The loose path refused it, and those draws were skipped.  texclamp=0: refused, as before */
+int kh1_vita_texclamp = 1;
+static void tex0_clamp(u32 *lo, u32 *hi) {
+    u32 tw = *lo >> 26 & 15, th = (*lo >> 30 | *hi << 2) & 15;
+    if (!kh1_vita_texclamp || (tw <= 10 && th <= 10))
+        return;
+    tw = tw > 10 ? 10 : tw;
+    th = th > 10 ? 10 : th;
+    *lo = (*lo & 0x03ffffffu) | tw << 26 | (th & 3) << 30;
+    *hi = (*hi & ~3u) | th >> 2;
+}
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
     u32 i, stamp = gs_tex_stamp(lo, hi), w = 1u << (lo >> 26 & 15),
            h = 1u << ((lo >> 30 | hi << 2) & 15);
     Texture *m = 0;
-    if (w > 1024 || h > 1024)
+    if (w > 1024 || h > 1024) {
+        tm_why = TM_LOOSE_BIG;
         return 0;
+    }
     for (i = 0; i < 32; i++)
         if (loose[i].id && loose[i].lo == lo && loose[i].hi == hi) {
             m = &loose[i];
             break;
         }
-    if (m && m->stamp != stamp && m->frame == loose_frame)
+    if (m && m->stamp != stamp && m->frame == loose_frame) {
+        tm_why = TM_LOOSE_CHANGED;
         return 0;
+    }
     if (!m)
         for (i = 0; i < 32; i++)
             if (loose[i].frame != loose_frame &&
                 (!m || loose[i].frame < m->frame))
                 m = &loose[i];
-    if (!m)
+    if (!m) {
+        tm_why = TM_LOOSE_BUSY;
         return 0;
+    }
     if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp) {
         u32 k = (u32)(m - loose), n = w * h;
         SceUInt64 tb = TB_T();
         int rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
         TB_ADD(1, tb);
-        if (rr)
+        if (rr) {
+            tm_why = TM_LOOSE_READ;
             return 0;
+        }
         rr = 0;
         if (kh1_vita_loosesame && m->id && m->lo == lo && m->hi == hi && m->w == w && m->h == h &&
             loose_keep_n[k] == n) {
@@ -720,8 +838,10 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         }
         loose_keep_n[k] = 0; /* (the GPU copy is rewritten: the kept texels no longer match it) */
         tb = TB_T();
-        if (!texture_store(m, lo, hi, pixels))
+        if (!texture_store(m, lo, hi, pixels)) {
+            tm_why = TM_LOOSE_STORE;
             return 0;
+        }
         TB_ADD(3, tb);
         if (kh1_vita_loosesame)
             loose_keep_put(k, pixels, n);
@@ -1901,6 +2021,10 @@ typedef struct {
     u8 um_ok[KH1_NAT_MATS + 1];
     f32 uv[7][4];
     u32 uok;
+    /* 2026-11-16 (cmdptr, docs/cmd-state-ptr.md): the uniform slot (in the frame ufr's copy of the uniform ring) u[0 .. 3]
+     * were last set from by the draw path; any other uni4 of those four forgets it */
+    const f32 *ulast;
+    u32 ufr;
     /* 0.0.26 (matdedup): the native matrices this program holds (u_m by slot), mvalid the slots set */
     f32 (*mlast)[16];
     u32 mvalid;
@@ -1909,7 +2033,7 @@ typedef struct {
     u32 sdraws, smap, sverts; /* 2026-11-12 (shaderstat=1): this window's draws, of them P2 / P3 map draws, vertices */
 } Program;
 int kh1_vita_unidedup = 1;
-volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept;
+volatile u32 kh1_vita_uni_set, kh1_vita_uni_kept, kh1_vita_uni_slotkept;
 /* 0.0.26 (matdedup=1, the default): a native draw's matrices left out when the program already holds the same ones in
  * those u_m slots (GL keeps a program's uniforms).  vitaGL copies a program's whole default uniform buffer (~2.2 KiB with
  * u_m[128]) into GPU memory at each draw after any glUniform, so a draw that sets nothing copies nothing: the 0.0.25 log's
@@ -1936,6 +2060,7 @@ static void uni4(Program *p, u32 slot, GLint loc, const f32 *v) {
         return;
     }
     uni_dirty = 1;
+    if (slot >= 3) p->ulast = 0; /* (cmdptr) */
     glUniform4fv(loc, 1, v);
     memcpy(p->uv[slot], v, 16);
     p->uok |= 1u << slot;
@@ -2101,17 +2226,73 @@ static GLuint compile_shader(GLenum type, const char *source) {
  * interpolated coordinate where the draw's texture is at its own size (a target sampled at another scale keeps form 1) */
 int kh1_vita_fastfs = 2;
 u32 kh1_vita_fastfs_draws[3], kh1_vita_fastfs_scaled;
+/* #152 (config progwarm=, docs/shader-prewarm.md): 1, the default, the programs built are kept in
+ * ux0:data/kh1/progkeys.bin (host/vita/progkeys.h) and the next start builds them all in kh1_vita_gxm_init, before the
+ * game's first frame, instead of on their first draw (a fragment shader's compile and the link cost ~150-200 ms each
+ * with a cold vitaGL shader cache, a few ms from a warm one: 0.0.169's 290-466 ms of `programs` in the 2 s windows
+ * where a new kind of enemy first appeared); 0 neither reads nor writes the file (programs built on first draw, as
+ * before) */
+int kh1_vita_progwarm = 1;
+u32 kh1_vita_progwarm_n, kh1_vita_progwarm_ms, kh1_vita_progwarm_fail, kh1_vita_progwarm_saves;
+volatile u32 kh1_vita_prog_made; /* programs built after the start (on a first draw): the keys the file did not have */
+#define PK_PATH "ux0:data/kh1/progkeys.bin"
+#define PK_REC ((sizeof(KH1ShaderKey) + 1 + 3) & ~3u)
+static u8 pk_recs[PROGRAMS * PK_REC], pk_file[KH1_PROGKEYS_HEADER + PROGRAMS * PK_REC];
+static u32 pk_n, pk_dirty, pk_frame;
+static volatile u32 pk_saving;
+static SceUID pk_sema = -1;
+static void pk_note(const KH1ShaderKey *sk, u32 vi) {
+    if (!kh1_vita_progwarm || pk_n == PROGRAMS)
+        return;
+    kh1_progkeys_set(pk_recs, pk_n++, sk, sizeof *sk, vi);
+    pk_dirty = 1;
+}
+static int pk_saver(SceSize args, void *argp) {
+    (void)args;
+    (void)argp;
+    for (;;) {
+        u32 len;
+        SceUID f;
+        if (sceKernelWaitSema(pk_sema, 1, 0) < 0)
+            return 0;
+        len = kh1_progkeys_bytes(kh1_progkeys_get16(pk_file + 10), sizeof(KH1ShaderKey));
+        f = sceIoOpen(PK_PATH, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+        if (f >= 0) {
+            sceIoWrite(f, pk_file, len);
+            sceIoClose(f);
+            kh1_vita_progwarm_saves++;
+        }
+        pk_saving = 0;
+    }
+}
+/* on the GPU thread after a frame: the list handed to the saver thread when it grew, at most once a second */
+static void pk_save_tick(void) {
+    if (!pk_dirty || pk_saving || pk_sema < 0 || frames - pk_frame < 60)
+        return;
+    if (!kh1_progkeys_write(pk_file, sizeof pk_file, pk_recs, pk_n, sizeof(KH1ShaderKey), KH1_VERT_VARIANTS))
+        return;
+    pk_dirty = 0;
+    pk_frame = frames;
+    pk_saving = 1;
+    sceKernelSignalSema(pk_sema, 1);
+}
+static Program *program_key(const KH1ShaderKey *key, u32 vi);
 static Program *program_of(const KH1PipeKey *key, u32 vi, u32 fast) {
+    KH1ShaderKey sk = key->shader;
+    sk.fast = (u8)fast;
+    sk.fast = (u8)kh1_shader_fast(&sk); /* the keys the fast form does not take: the exact program, once */
+    return program_key(&sk, vi);
+}
+/* the program of a fragment shader's key (its fast form chosen) and a vertex variant: found, or built and noted */
+static Program *program_key(const KH1ShaderKey *key, u32 vi) {
     u32 i, j;
     GLuint fs = 0;
     Program *p;
     KH1VtxAttr attrs[KH1_VTX_ATTRS];
     GLint ok;
-    KH1ShaderKey sk = key->shader;
+    KH1ShaderKey sk = *key;
     if (vi >= KH1_VERT_VARIANTS || !vertex_shader[vi])
         return 0;
-    sk.fast = (u8)fast;
-    sk.fast = (u8)kh1_shader_fast(&sk); /* the keys the fast form does not take: the exact program, once */
     for (i = 0; i < program_count; i++)
         if (programs[i].variant == vi &&
             !memcmp(&programs[i].key, &sk, sizeof sk))
@@ -2170,7 +2351,51 @@ static Program *program_of(const KH1PipeKey *key, u32 vi, u32 fast) {
     p->fxf = glGetUniformLocation(p->id, "u_fxf");
     p->view = glGetUniformLocation(p->id, "u_gltex");
     p->sampler = glGetUniformLocation(p->id, "tex");
+    pk_note(&sk, vi);
+    if (ready)
+        kh1_vita_prog_made++;
     return p;
+}
+/* #152: the programs of the last runs (progkeys.bin) built before the game's first frame; a key that no longer builds
+ * is left out of the list written next */
+static void pk_warm(void) {
+    static u8 buf[KH1_PROGKEYS_HEADER + PROGRAMS * PK_REC];
+    SceUInt64 t0 = sceKernelGetProcessTimeWide();
+    SceUID f;
+    int n = -1, len, i;
+    u32 had = fragment_count;
+    if (!kh1_vita_progwarm)
+        return;
+    f = sceIoOpen(PK_PATH, SCE_O_RDONLY, 0);
+    if (f >= 0) {
+        len = sceIoRead(f, buf, sizeof buf);
+        sceIoClose(f);
+        if (len > 0)
+            n = kh1_progkeys_read(buf, (u32)len, sizeof(KH1ShaderKey), KH1_VERT_VARIANTS, buf, PROGRAMS);
+    }
+    for (i = 0; i < n; i++) {
+        KH1ShaderKey sk;
+        const u8 *r = kh1_progkeys_at(buf, (u32)i, sizeof sk);
+        memcpy(&sk, r, sizeof sk);
+        if (program_key(&sk, r[sizeof sk]))
+            kh1_vita_progwarm_n++;
+        else
+            kh1_vita_progwarm_fail++;
+    }
+    kh1_vita_progwarm_ms = (u32)((sceKernelGetProcessTimeWide() - t0) / 1000);
+    kh1_vita_log("kh1-vgl: progwarm=1: %s; %u programs built before the first frame (%u fragment shaders) in %u ms, "
+                 "%u that did not build left out\n",
+                 f < 0 ? "no " PK_PATH " yet" : n < 0 ? PK_PATH " not this build's (ignored)" : "read " PK_PATH,
+                 kh1_vita_progwarm_n, fragment_count - had, kh1_vita_progwarm_ms, kh1_vita_progwarm_fail);
+    pk_dirty = kh1_vita_progwarm_fail > 0 || n < 0;
+    pk_sema = sceKernelCreateSema("kh1_progkeys", 0, 0, 1, 0);
+    if (pk_sema >= 0) {
+        SceUID th = sceKernelCreateThread("kh1_progkeys", pk_saver, 0x10000100 + 16, 0x4000, 0, 0, 0);
+        if (th < 0 || sceKernelStartThread(th, 0, 0) < 0) {
+            sceKernelDeleteSema(pk_sema);
+            pk_sema = -1;
+        }
+    }
 }
 static GLenum factor(u32 f) {
     const GLenum values[] = { GL_ZERO,      GL_ONE,
@@ -2646,6 +2871,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     st(ST_PEND0);
     loose_frame++;
     gxm_frame_no++;
+    tile_age();
     if (fdump_on())
         fdump_frame(r);
     if (r->vring.head > KH1_RING_VERTEX_BYTES) {
@@ -2717,6 +2943,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                                    kh1_vita_fastfs > 0 ? (u32)kh1_vita_fastfs : 0u) != 0;
                     }
                 }
+                if (c->alias) /* 2026-11-16 (cmdbuf.h shcopy): a copy of the slot, not the slot a lookup by kind finds */
+                    cur->rt = KH1_RT_COUNT;
                 cur->sc = c->rt == KH1_RT_MAIN || c->rt == KH1_RT_DISPLAY ||
                                   c->rt == KH1_RT_ZCOLOR
                               ? kh1_render_scale
@@ -2807,6 +3035,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pk = 0;
                 prog = 0;
                 bound_texture = 0;
+                tm_why = TM_NONE;
                 sampled = 0;
                 using_pal_rb = 0;
                 bound_pal = -1;
@@ -2981,9 +3210,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 st(ST_PROGRAMS);
                 break;
             case KH1_GXM_SET_TEXTURE: {
-                u32 w = 1u << (c->tex0_lo >> 26 & 15),
-                    h = 1u << ((c->tex0_lo >> 30 | c->tex0_hi << 2) & 15);
-                const KH1Sampler *sm = k ? &k->d.sampler : 0;
+                u32 tlo = c->tex0_lo, thi = c->tex0_hi, w, h;
+                const KH1Sampler *sm = k ? &k->d->sampler : 0;
+                tex0_clamp(&tlo, &thi);
+                w = 1u << (tlo >> 26 & 15);
+                h = 1u << ((tlo >> 30 | thi << 2) & 15);
                 part = 3;
                 PC(PC_TEXOP);
                 bound_texture = 0;
@@ -2992,13 +3223,19 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 using_pal_rb = 0;
                 bound_pal = -1;
                 bound_palp = 0;
+                tm_why = TM_NONE; /* (texmiss: set below on each way out with nothing bound) */
+                tm_lo = c->tex0_lo;
+                tm_hi = c->tex0_hi;
+                tm_slot = (u32)c->slot;
                 if (c->src) {
                     Target *s =
                         c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
                     if (sm && (sm->u.tile || sm->v.tile))
                         kh1_vita_tile_target++; /* (regtile: a target has no tile texture; sampled whole) */
-                    if (!s || !s->mem)
+                    if (!s || !s->mem) {
+                        tm_why = TM_TARGET;
                         break;
+                    }
                     pend_site = 3;
                     pend_flush(s);
                     st(ST_TEX_PEND);
@@ -3012,8 +3249,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         fence_scenes();
                         cur->used = ++scene_no; /* (the copy's scene ended cur's; the draws after it are a new one) */
                         cur->wused = cur->used;
-                        if (!ok)
+                        if (!ok) {
+                            tm_why = TM_SNAPSHOT;
                             break;
+                        }
                         s = &snapshot;
                     } else if (s == cur && kh1_vita_snapgpu) {
                         scene_break();
@@ -3025,8 +3264,10 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     } else if (s == cur) {
                         int ok = snapshot_of(s);
                         glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
-                        if (!ok)
+                        if (!ok) {
+                            tm_why = TM_SNAPSHOT;
                             break;
+                        }
                         s = &snapshot;
                     }
                     st(ST_TEX_SNAP);
@@ -3041,20 +3282,25 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     SceUInt64 tb = TB_T();
                     Texture *m = c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS
                                      ? &tex[c->slot]
-                                     : loose_texture(c->tex0_lo, c->tex0_hi);
+                                     : loose_texture(tlo, thi);
                     if (!(c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS))
                         TB_ADD(0, tb);
-                    if (!m || !m->id || m->lo != c->tex0_lo || m->w != w ||
-                        m->h != h)
+                    if (!m || !m->id || m->lo != tlo || m->w != w ||
+                        m->h != h) {
+                        if (m && c->slot >= 0 && c->slot < KH1_TEXCACHE_SLOTS)
+                            tm_why = !m->id ? TM_SLOT_EMPTY : TM_SLOT_OTHER;
                         break;
+                    }
                     if (sm && (sm->u.tile || sm->v.tile)) {
                         tb = TB_T();
                         bound_texture = tile_texture(m, sm);
                         TB_ADD(4, tb);
                     } else
                         bound_texture = m->id;
-                    if (!bound_texture)
+                    if (!bound_texture) {
+                        tm_why = TM_TILE;
                         break;
+                    }
                     tb = TB_T();
                     glBindTexture(GL_TEXTURE_2D, bound_texture);
                     TB_ADD(6, tb);
@@ -3067,6 +3313,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                 : 0;
                         if (!p) {
                             bound_texture = 0;
+                            tm_why = TM_PALETTE;
                             break;
                         }
                         using_pal_rb = p == pal_rb;
@@ -3168,7 +3415,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     texview[0] = texview[1] = 1;
                 }
                 if (pk->shader.tex && !texture) {
-                    skip("texture");
+                    texmiss_skip();
                     break;
                 }
                 if (c->keep) { /* bgkeep's copy: its six vertices go past the frame's own in the ring's copy */
@@ -3320,8 +3567,18 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 uni4(prog, 0, prog->view, texview);
                 uni4(prog, 1, prog->xf, xf);
                 uni4(prog, 2, prog->fxf, xf);
-                for (q = 0; q < 4; q++)
-                    uni4(prog, 3 + q, prog->u[q], u + q * 4);
+                /* (cmdptr: commands of one kept record share their uniform slot, so a draw whose slot is the one the
+                 * program's u[0 .. 3] were last set from in this frame holds those values: nothing to compare) */
+                if (kh1_cmd_cmdptr && kh1_vita_unidedup && prog->ulast == u && prog->ufr == gxm_frame_no &&
+                    (prog->uok >> 3 & 15) == 15) {
+                    kh1_vita_uni_kept += 4;
+                    kh1_vita_uni_slotkept++;
+                } else {
+                    for (q = 0; q < 4; q++)
+                        uni4(prog, 3 + q, prog->u[q], u + q * 4);
+                    prog->ulast = u;
+                    prog->ufr = gxm_frame_no;
+                }
                 if (dsm) ds_t[2] = sceKernelGetProcessTimeWide();
                 st(ST_DRAW_UNI);
                 if (c->nmat) {
@@ -3523,6 +3780,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     frame_seq[0] = r->xseq;
     st(ST_TAIL);
     frames++;
+    pk_save_tick();
     kh1_vita_us_gpu += (u32)(sceKernelGetProcessTimeWide() - started);
     kh1_vgl_unlock();
 }
@@ -3614,26 +3872,9 @@ static u32 store_box(const Target *t, u32 ty, f32 a, f32 b) {
     for (g = 0, k = 0; k < 4; k++) g |= (u32)(acc[k] / wsum + 0.5f) << k * 8;
     return g;
 }
-int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
-    Target *t;
-    u32 i, j, n = psm == KH1_PSMCT24 ? 3 : 4;
-    f32 sc, ox = 0.0f, kx = 0.0f;
-    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
-        return 0;
-    kh1_vgl_lock();
-    t = &tgt[ti];
-    if (!t->mem || !t->drawn) {
-        kh1_vgl_unlock();
-        return 0;
-    }
-    if (t->pend)
-        pend_flush(t);
-    finish_at(2);
-    sc = t->sc > 0.0f ? t->sc : 1.0f;
-    if (gw && vw > (f32)gw) {
-        if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
-        else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
-    }
+/* the old loop (config gsstore=0, and gsstorechk=1's reference): every texel read from the target in CDRAM */
+static void store_slow(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
+    u32 i, j;
     for (j = 0; j < h; j++) {
         u32 ty = (u32)((y + j) * sc);
         for (i = 0; i < w; i++) {
@@ -3647,6 +3888,74 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 
             for (k = 0; k < n; k++)
                 *dst++ = (u8)(v >> k * 8);
         }
+    }
+}
+/* 2026-11-16 (config gsstore=, default 1; docs/gs-store-readback.md): 1, the store from a cached copy of the rows it
+ * reads with the columns' weights planned once (gsstore.h), the same bytes; 0, the old loop.  gsstorechk=1 (off by
+ * default) also runs the old loop into a second buffer and counts the stores whose bytes differ.  The last store's
+ * times: [0] the wait for the GPU (finish_at), [1] the read, [2] gsstorechk's old loop */
+int kh1_vita_gsstore = 1, kh1_vita_gsstorechk;
+volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
+static KH1GsstPlan *gsst_plan;
+static u32 *gsst_buf, gsst_cap;
+static int store_fast(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
+    u32 need;
+    if (!gsst_plan && !(gsst_plan = malloc(sizeof *gsst_plan)))
+        return 0;
+    if (!kh1_gsst_plan(gsst_plan, t->w, x, w, sc, ox, kx, kh1_blend_load_alpha))
+        return 0;
+    need = gsst_plan->hi - gsst_plan->lo + 16;
+    if (need > gsst_cap) {
+        u32 *b = malloc(need * 4);
+        if (!b)
+            return 0;
+        free(gsst_buf);
+        gsst_buf = b;
+        gsst_cap = need;
+    }
+    kh1_gsst_store(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf);
+    return 1;
+}
+int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
+    Target *t;
+    u32 n = psm == KH1_PSMCT24 ? 3 : 4, t0, t1;
+    f32 sc, ox = 0.0f, kx = 0.0f;
+    if (ti >= KH1_CMD_TARGETS || (psm != KH1_PSMCT32 && psm != KH1_PSMCT24))
+        return 0;
+    kh1_vgl_lock();
+    t = &tgt[ti];
+    if (!t->mem || !t->drawn) {
+        kh1_vgl_unlock();
+        return 0;
+    }
+    t0 = (u32)sceKernelGetProcessTimeWide();
+    if (t->pend)
+        pend_flush(t);
+    finish_at(2);
+    t1 = (u32)sceKernelGetProcessTimeWide();
+    kh1_vita_store_us[0] = t1 - t0;
+    sc = t->sc > 0.0f ? t->sc : 1.0f;
+    if (gw && vw > (f32)gw) {
+        if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
+        else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
+    }
+    if (kh1_vita_gsstore && store_fast(t, n, x, y, w, h, sc, ox, kx, dst))
+        kh1_vita_store_fast++;
+    else
+        store_slow(t, n, x, y, w, h, sc, ox, kx, dst);
+    t0 = (u32)sceKernelGetProcessTimeWide();
+    kh1_vita_store_us[1] = t0 - t1;
+    kh1_vita_store_us[2] = 0;
+    if (kh1_vita_gsstorechk) {
+        u8 *ref = malloc(w * h * n);
+        if (ref) {
+            store_slow(t, n, x, y, w, h, sc, ox, kx, ref);
+            kh1_vita_store_chk++;
+            if (memcmp(ref, dst, w * h * n))
+                kh1_vita_store_bad++;
+            free(ref);
+        }
+        kh1_vita_store_us[2] = (u32)sceKernelGetProcessTimeWide() - t0;
     }
     kh1_vgl_unlock();
     return 1;
@@ -3767,6 +4076,7 @@ int kh1_vita_gxm_init(void) {
                  kh1_vita_pendgpu
                      ? "drawn by the GPU from a staging copy (pendgpu=1)"
                      : "written by the CPU after a wait (pendgpu=0)");
+    pk_warm();
     kh1_gxm_clear(&rec);
     rec.keep.on = 1; /* 2026-11-14 (gxmrec.h bgkeep): this backend draws the keep scene and its copy */
     ready = 1;

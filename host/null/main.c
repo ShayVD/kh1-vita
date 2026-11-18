@@ -109,6 +109,7 @@
 #include "platform/vu1.h"
 #include "platform/cmdbuf.h"
 #include "platform/natdraw.h"
+#include "platform/natobj.h" /* (2026-11-16: the [O4] line) */
 #include "platform/natgrid.h"
 #include "platform/natmap.h"
 #include "platform/texcache.h"
@@ -214,8 +215,8 @@ static void host_sub_hook(const KH1CmdRec *r) {
             sh_mix(c->moff);
             sh_mix(c->xv ? (u32)((const u8 *)c->xv - kh1_natvb_mem) : ~0u);
             sh_mix(c->xi ? (u32)((const u8 *)c->xi - kh1_natvb_mem) : ~0u);
-            sh_mix(c->d.tex0_lo);
-            sh_mix(c->d.n);
+            sh_mix(c->d->tex0_lo);
+            sh_mix(c->d->n);
         } else {
             const KH1CmdXfer *x = &c->x;
             sh_mix(x->bb_lo);
@@ -281,6 +282,16 @@ static void host_clock_report(void) {
                    "of them never written (%u K qwords); check mode: %u chains compared, %u differed, %u too big\n",
                    kh1_vu1_natcall, kh1_dma_nc_chains, kh1_dma_nc_packets, kh1_vu1_nc_owed, kh1_vu1_nc_saved,
                    kh1_vu1_nc_saved_qw / 1000, kh1_dma_nc_checked, kh1_dma_nc_bad, kh1_dma_nc_big);
+            { /* 2026-11-16 (O4 on the host: natobj.c kh1_natobj_draw) */
+                extern int kh1_natobj;
+                extern KH1NatObjDraw kh1_natobj_drawn;
+                const KH1NatObjDraw *w = &kh1_natobj_drawn;
+                if (kh1_natobj >= 2)
+                    printf("kh1-host: [O4] natobj=%d: %u parts drawn natively (%u packets not sent), %u meshes built; sent as "
+                           "before: not a P18 part %u, its plan %u, over the bones %u, reserve full %u, another colour %u, VU not "
+                           "at P18's entry %u, walker async %u, build failed %u\n", kh1_natobj, w->drawn, w->packets, w->built,
+                           w->no[0], w->no[1], w->no[2], w->no[3], w->no[4], w->no[5], w->no[6], w->no[7]);
+            }
             { /* 2026-11-08 (natone, vu1.c kh1_vu1_bdraw) */
                 extern u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big;
                 printf("kh1-host: natone=%d: %u mesh chains (%u packets) handed over as one, %u kept; sent per packet: %u none "
@@ -367,6 +378,20 @@ static void host_clock_report(void) {
                        kh1_pipes_sm_ops, kh1_pipes_sm_hits, kh1_pipes_sm_bad, kh1_cmd_keymemo, kh1_cmd_keymemo_asked,
                        kh1_cmd_keymemo_made, kh1_cmd_keymemo_bad, kh1_pipes_primfirst, kh1_pipes_pf_ops, kh1_pipes_pf_steady,
                        kh1_nat_foldfast, kh1_nat_fold_n, kh1_nat_fold_bad, kh1_cmd_natrecskip, kh1_cmd_natrecskip_n);
+            }
+            printf("kh1-host: cmdptr=%d: %u draw commands with a record of their own, %u pointing at the one before, %u its "
+                   "uniform slot too, %u widened copies\n", kh1_cmd_cmdptr, kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept,
+                   kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow);
+            { /* 2026-11-16 (pipes.c kh1_pipes_gs_us, gsconv; road-to-30.md step 8) */
+                extern volatile u32 kh1_pipes_gs_us[6], kh1_pipes_gc_us;
+                extern u32 kh1_pipes_gc_prims, kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short;
+                extern int kh1_pipes_gsconv;
+                printf("kh1-host: recording's GS ops: state %u ms derived + %u the rest; primitives %u ms vertices + %u the "
+                       "recorder; strips %u ms vertices + %u the recorder; gsconv=%d: the worker made %u ms of them (%u "
+                       "primitives, %u strips, %u triangles, %u short)\n", kh1_pipes_gs_us[0] / 1000, kh1_pipes_gs_us[1] / 1000,
+                       kh1_pipes_gs_us[2] / 1000, kh1_pipes_gs_us[3] / 1000, kh1_pipes_gs_us[4] / 1000,
+                       kh1_pipes_gs_us[5] / 1000, kh1_pipes_gsconv, kh1_pipes_gc_us / 1000, kh1_pipes_gc_prims,
+                       kh1_pipes_gc_strips, kh1_pipes_gc_tris, kh1_pipes_gc_short);
             }
             printf("kh1-host: xjoin=%d: %u GS path primitives went on in the open draw across transfers, %u asked and not\n",
                    kh1_cmd_xjoin, kh1_cmd_xjoin_hits, kh1_cmd_xjoin_no);
@@ -499,9 +524,11 @@ static void host_clock_report(void) {
                kh1_cmd_natvb_ixm, kh1_cmd_natvb_ixm_bad);
     }
     printf("kh1-host: natjc=%d: %u map ops, %u from kept lists (%u runs with no join), %u lists made, %u dropped (an entry "
-           "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing\n", kh1_cmd_natjc,
+           "they name freed), %u no room; %u KiB in use, %u entries; check mode %u differing; natjcworld=%d: %u resets, "
+           "%u ops waited for one; natjcahead=%d: %u taken out of the lookup ahead, %u freed ahead\n", kh1_cmd_natjc,
            kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_runs, kh1_cmd_natjc_made, kh1_cmd_natjc_stale,
-           kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad);
+           kh1_cmd_natjc_noroom, kh1_cmd_natjc_used >> 10, kh1_cmd_natjc_entries, kh1_cmd_natjc_bad, kh1_cmd_natjcworld,
+           kh1_cmd_natjc_resets, kh1_cmd_natjc_waits, kh1_cmd_natjcahead, kh1_cmd_natjc_ahead, kh1_cmd_natjc_aheadfreed);
     if (kh1_cmd_drawstat) { /* 2026-11-12: drawstat.c (since the last line) */
         char t[2048];
         kh1_cmd_drawstat_line(t);
@@ -523,6 +550,10 @@ static void host_clock_report(void) {
                "%u found no room, %u runs too big, %u hits differed from their parse\n", kh1_natvb, kh1_natvb_hits,
                kh1_natvb_miss, kh1_natvb_made, kh1_natvb_stale, kh1_natvb_evict, kh1_natvb_noroom, kh1_natvb_big,
                kh1_natvb_bad);
+        printf("kh1-host: natvbahead=%d: %u taken out of the lookup ahead, %u freed ahead; natvbhot=%d: %u held; the ring %u "
+               "KiB; natvbdiag=%d: %u failures, %u walked\n", kh1_natvb_ahead, kh1_natvb_ahead_out, kh1_natvb_ahead_freed,
+               kh1_natvb_ahead_hot, kh1_natvb_ahead_held, kh1_natvb_ring_bytes() >> 10, kh1_natvb_diag, kh1_natvb_dg.fails,
+               kh1_natvb_dg.walks);
         printf("kh1-host: natvb13=%d: %u P13 runs from an entry, %u P13 runs cacheable (1: one bone a vertex; 2 / 3: at most "
                "4)\n", kh1_vu1_natvb13, kh1_vu1_nd13_hits, kh1_vu1_nd13_cacheable);
         printf("kh1-host: P13 not cached: bones %u, an index stream from before %u, stream past the held words %u, a matrix "
@@ -653,9 +684,10 @@ static void host_clock_report(void) {
                    "stored); check: %u blocks differ\n", kh1_gsmem_clutsrc, kh1_gsmem_clutsrc_n, kh1_gsmem_clutsrc_same,
                    kh1_gsmem_clutsrc_bad);
             printf("kh1-host: srchash=%d: %u bound blocks took their hash from the memo, %u had none; %u not stored under "
-                   "an upload from kept blocks; check: %u differ; the memo started again %u times\n", kh1_gsmem_srchash,
+                   "an upload from kept blocks; check: %u differ; the memo started again %u times; srcsig=%d: %u waiting "
+                   "blocks stored for a signature\n", kh1_gsmem_srchash,
                    kh1_gsmem_srchash_hits, kh1_gsmem_srchash_miss, kh1_gsmem_srchash_skip, kh1_gsmem_srchash_bad,
-                   kh1_gsmem_srchash_resets);
+                   kh1_gsmem_srchash_resets, kh1_gsmem_srcsig, kh1_gsmem_srcsig_n);
             printf("kh1-host: clutlazy=%d: %u 8-bit loads left their buffer copy waiting, %u copies made for a reader; "
                    "check: %u differ\n", kh1_gsmem_clutlazy, kh1_gsmem_clutlazy_n, kh1_gsmem_clutlazy_done,
                    kh1_gsmem_clutlazy_bad);
@@ -1185,11 +1217,46 @@ static u32 vb_pat_n, vb_pat_i, vb_hooks, vb_given;
 static unsigned long vb_pat_from; /* KH1_HOST_VBPAT_FROM (the Vita's vbpatfrom=): the pattern from this frame on */
 static unsigned long poslog;
 static void vblank_one(void);
+/* 2026-11-16 (docs/natjc-world-reset.md; KH1_HOST_NATJCLINE=N): natjc's counters since the last line, every N frames
+ * (the Vita's watchdog line, for a route's windows on the host) */
+static void natjc_line(void) {
+    static int every = -1;
+    static u32 o0, h0, m0, s0, n0, w0, bh0, bm0, ah0, af0;
+    if (every < 0) every = getenv("KH1_HOST_NATJCLINE") ? atoi(getenv("KH1_HOST_NATJCLINE")) : 0;
+    static unsigned long last;
+    u32 jf, seen;
+    s32 jw;
+    int pend;
+    if (every <= 0 || frames - last < (unsigned long)every) return;
+    last = frames;
+    kh1_cmd_jcworld_state(&jf, &jw, &seen, &pend);
+    printf("kh1-host: natjcwin at frame %lu: natjc frame %u, world %d, %u room changes read%s\n", frames, jf, jw, seen,
+           pend ? ", a reset waiting" : "");
+    if (kh1_cmd_jcdiag) {
+        Kh1JcDiag d;
+        kh1_cmd_jcdiag_read(&d);
+        printf("kh1-host: natjcwin at frame %lu: jcdiag failed %u / %u / %u, blocked by kind 0/1/2 (map ops) %u / %u / %u, "
+               "last failure: oldest entry %u frames old, kind %u; resident %u / %u / %u bytes\n", frames, d.failed[0],
+               d.failed[1], d.failed[2], d.blocked_kind[0][0], d.blocked_kind[0][1], d.blocked_kind[0][2], d.last_age,
+               d.last_kind, d.gpu_bytes[0], d.gpu_bytes[1], d.gpu_bytes[2]);
+    }
+    printf("kh1-host: natjcwin at frame %lu: %u map ops, %u from kept lists, %u lists made, %u dropped, %u no room; "
+           "%u KiB in use, %u entries; natjcworld=%d: %u resets, %u waited; natjcb %u from kept lists, %u kept; "
+           "check mode %u / %u differing; natjcahead=%d: %u out of the lookup ahead, %u freed ahead\n", frames, kh1_cmd_natjc_ops - o0, kh1_cmd_natjc_hits - h0,
+           kh1_cmd_natjc_made - m0, kh1_cmd_natjc_stale - s0, kh1_cmd_natjc_noroom - n0, kh1_cmd_natjc_used >> 10,
+           kh1_cmd_natjc_entries, kh1_cmd_natjcworld, kh1_cmd_natjc_resets, kh1_cmd_natjc_waits - w0,
+           kh1_cmd_natjcb_hits - bh0, kh1_cmd_natjcb_made - bm0, kh1_cmd_natjc_bad, kh1_cmd_natjcb_bad, kh1_cmd_natjcahead,
+           kh1_cmd_natjc_ahead - ah0, kh1_cmd_natjc_aheadfreed - af0);
+    ah0 = kh1_cmd_natjc_ahead; af0 = kh1_cmd_natjc_aheadfreed;
+    o0 = kh1_cmd_natjc_ops; h0 = kh1_cmd_natjc_hits; m0 = kh1_cmd_natjc_made; s0 = kh1_cmd_natjc_stale;
+    n0 = kh1_cmd_natjc_noroom; w0 = kh1_cmd_natjc_waits; bh0 = kh1_cmd_natjcb_hits; bm0 = kh1_cmd_natjcb_made;
+}
 void kh1_host_vblank(void) {
     static int in_vblank;
     int n = 1, i;
     if (in_vblank) return;
     in_vblank = 1;
+    natjc_line();
     if (vb_pat_n && D_004D90F4 == 0 && frames >= vb_pat_from) { /* (KH1_HOST_VBPAT_FROM=N: in time until frame N) */
         n = vb_pat[vb_pat_i++ % vb_pat_n];
         if (n == 0) n = D_002BBE0C + 1;
@@ -1449,6 +1516,7 @@ int main(int argc, char **argv) {
         }
         if(getenv("KH1_HOST_TEXINDEX"))kh1_texcache_indexed=atoi(getenv("KH1_HOST_TEXINDEX"))!=0;
         if (getenv("KH1_HOST_SRCHASH")) kh1_gsmem_srchash = atoi(getenv("KH1_HOST_SRCHASH")); /* 2026-11-13 (gs-ops) */
+        if (getenv("KH1_HOST_SRCSIG")) kh1_gsmem_srcsig = atoi(getenv("KH1_HOST_SRCSIG")); /* 2026-11-16 (road step 11) */
         if (getenv("KH1_HOST_KBPAGES")) kh1_gsmem_kbpages = atoi(getenv("KH1_HOST_KBPAGES")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_CLUTLAZY")) kh1_gsmem_clutlazy = atoi(getenv("KH1_HOST_CLUTLAZY")); /* 2026-11-13 (gs-ops) */
         if (getenv("KH1_HOST_OBJTEX")) { extern int kh1_dma_objtex; kh1_dma_objtex = atoi(getenv("KH1_HOST_OBJTEX")); } /* 2026-11-14 */
@@ -1530,7 +1598,12 @@ int main(int argc, char **argv) {
             extern int kh1_pipes_statememo, kh1_pipes_primfirst, kh1_cmd_keymemo, kh1_nat_foldfast, kh1_cmd_fillstat;
             if (getenv("KH1_HOST_STATEMEMO")) kh1_pipes_statememo = atoi(getenv("KH1_HOST_STATEMEMO"));
             if (getenv("KH1_HOST_PRIMFIRST")) kh1_pipes_primfirst = atoi(getenv("KH1_HOST_PRIMFIRST"));
+            {
+                extern int kh1_pipes_gsconv; /* 2026-11-16 (pipes.c gsconv) */
+                if (getenv("KH1_HOST_GSCONV")) kh1_pipes_gsconv = atoi(getenv("KH1_HOST_GSCONV"));
+            }
             if (getenv("KH1_HOST_KEYMEMO")) kh1_cmd_keymemo = atoi(getenv("KH1_HOST_KEYMEMO"));
+            if (getenv("KH1_HOST_CMDPTR")) kh1_cmd_cmdptr = atoi(getenv("KH1_HOST_CMDPTR")); /* 2026-11-16 (cmdbuf.c st_take) */
             if (getenv("KH1_HOST_NATFOLD")) kh1_nat_foldfast = atoi(getenv("KH1_HOST_NATFOLD"));
             if (getenv("KH1_HOST_NATRECSKIP")) kh1_cmd_natrecskip = atoi(getenv("KH1_HOST_NATRECSKIP"));
             if (getenv("KH1_HOST_FILLSTAT")) kh1_cmd_fillstat = atoi(getenv("KH1_HOST_FILLSTAT"));
@@ -1691,6 +1764,9 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATGRIDCHAIN")) /* 0.0.63 */
             kh1_natgrid_chain = kh1_vu1_grid_once = atoi(getenv("KH1_HOST_NATGRIDCHAIN"));
         if (getenv("KH1_HOST_NATVBIXM")) kh1_natvb_mirror = atoi(getenv("KH1_HOST_NATVBIXM")); /* 0.0.54 */
+        if (getenv("KH1_HOST_NATVBAHEAD")) kh1_natvb_ahead = atoi(getenv("KH1_HOST_NATVBAHEAD")); /* 2026-11-17 (#154) */
+        if (getenv("KH1_HOST_NATVBHOT")) kh1_natvb_ahead_hot = atoi(getenv("KH1_HOST_NATVBHOT")); /* 2026-11-17 (#154) */
+        if (getenv("KH1_HOST_NATVBDIAG")) kh1_natvb_diag = atoi(getenv("KH1_HOST_NATVBDIAG")); /* 2026-11-17 (#154) */
         if (getenv("KH1_HOST_NATGRID3")) { extern int kh1_dma_natgrid3; kh1_dma_natgrid3 = atoi(getenv("KH1_HOST_NATGRID3")); } /* 0.0.52 */
         if (getenv("KH1_HOST_NATGRIDREF")) { extern int kh1_dma_natgridref; kh1_dma_natgridref = atoi(getenv("KH1_HOST_NATGRIDREF")); } /* 0.0.37 */
         if (getenv("KH1_HOST_NATP13")) kh1_vu1_draw_p13 = atoi(getenv("KH1_HOST_NATP13")); /* 2026-10-31: 0 P13 on the VU */
@@ -1725,7 +1801,11 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAPC1")) kh1_natmap_c1 = atoi(getenv("KH1_HOST_NATMAPC1"));
                 if (getenv("KH1_HOST_NATMAPC2")) kh1_vu1_c2 = atoi(getenv("KH1_HOST_NATMAPC2"));
                 if (getenv("KH1_HOST_SNAP2")) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(getenv("KH1_HOST_SNAP2")); }
+                if (getenv("KH1_HOST_NATMAPSCTEST")) { extern int kh1_natmap_sctest; kh1_natmap_sctest = atoi(getenv("KH1_HOST_NATMAPSCTEST")); }
+                if (getenv("KH1_HOST_NATMAPSC")) { extern int kh1_natmap_sc; kh1_natmap_sc = atoi(getenv("KH1_HOST_NATMAPSC")); }
+                if (getenv("KH1_HOST_NATMAPKEY")) { extern int kh1_natmap_keydiag; kh1_natmap_keydiag = atoi(getenv("KH1_HOST_NATMAPKEY")); }
                 if (getenv("KH1_HOST_NATMAPC4")) { extern int kh1_natmap_c4; kh1_natmap_c4 = atoi(getenv("KH1_HOST_NATMAPC4")); }
+                if (getenv("KH1_HOST_NATP2SORT")) { extern int kh1_natmap_p2sort; kh1_natmap_p2sort = atoi(getenv("KH1_HOST_NATP2SORT")); }
                 if (getenv("KH1_HOST_NATMAPT1")) { extern int kh1_natmapt1; kh1_natmapt1 = atoi(getenv("KH1_HOST_NATMAPT1")); }
                 if (getenv("KH1_HOST_NATSETUP")) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(getenv("KH1_HOST_NATSETUP")); }
             }
@@ -1763,8 +1843,12 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATJC")) kh1_cmd_natjc = atoi(getenv("KH1_HOST_NATJC")); /* 0.0.55: cmdbuf.c natjc */
         if (getenv("KH1_HOST_DRAWSTAT")) kh1_cmd_drawstat = atoi(getenv("KH1_HOST_DRAWSTAT")); /* 2026-11-12: drawstat.c */
         if (getenv("KH1_HOST_NATJCB")) kh1_cmd_natjcb = atoi(getenv("KH1_HOST_NATJCB")); /* 0.0.63: cmdbuf.c natjcb */
+        if (getenv("KH1_HOST_NATJCWORLD")) kh1_cmd_natjcworld = atoi(getenv("KH1_HOST_NATJCWORLD")); /* 2026-11-16 */
+        if (getenv("KH1_HOST_NATJCAHEAD")) kh1_cmd_natjcahead = atoi(getenv("KH1_HOST_NATJCAHEAD")); /* 2026-11-17 */
+        if (getenv("KH1_HOST_JCDIAG")) kh1_cmd_jcdiag = atoi(getenv("KH1_HOST_JCDIAG")) != 0; /* (the Vita's jcdiag=) */
         if (kh1_natvb_mem && kh1_cmd_natjc && !kh1_natjc_mem) { /* the host's stand-in for vitagl.c's join_vbo */
-            kh1_natjc_bytes = 4u << 20;
+            /* (2026-11-16: KH1_HOST_NATJCMB=8 the Vita's size, natjcmb=) */
+            kh1_natjc_bytes = (getenv("KH1_HOST_NATJCMB") ? (u32)atoi(getenv("KH1_HOST_NATJCMB")) : 4u) << 20;
             kh1_natjc_mem = (u8 *)malloc(kh1_natjc_bytes);
             if (!kh1_natjc_mem) kh1_natjc_bytes = 0;
         }
@@ -1793,7 +1877,13 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATVBREL")) kh1_cmd_natvbrel = atoi(getenv("KH1_HOST_NATVBREL")); /* 2026-11-08: vb_join's base */
         if (getenv("KH1_HOST_NATVBBULK")) kh1_cmd_natvbbulk = atoi(getenv("KH1_HOST_NATVBBULK")); /* 2026-11-03 */
         if (getenv("KH1_HOST_NATVBHOME")) kh1_natvb_home = atoi(getenv("KH1_HOST_NATVBHOME")); /* 2026-11-02: natdraw.c */
+        if (getenv("KH1_HOST_NATOBJ")) { /* 2026-11-16 (docs/native-objects-renderer.md "The plan", step 1) */
+            extern int kh1_natobj;
+            kh1_natobj = atoi(getenv("KH1_HOST_NATOBJ"));
+        }
+        if (getenv("KH1_HOST_NATMATS")) kh1_nat_mats_set(atoi(getenv("KH1_HOST_NATMATS"))); /* 2026-11-16: natdraw.h */
         if (getenv("KH1_HOST_HOIST")) kh1_cmd_hoist = atoi(getenv("KH1_HOST_HOIST")); /* 2026-10-31: cmdbuf.c hoist */
+        if (getenv("KH1_HOST_SHCOPY")) kh1_cmd_shcopy = atoi(getenv("KH1_HOST_SHCOPY")); /* 2026-11-16: cmdbuf.c shcopy */
         if (getenv("KH1_HOST_RECFAST")) { /* 2026-11-01: 0 the GPU thread's recording as before (natdraw.c, cmdbuf.c) */
             extern int kh1_nat_once;
             kh1_cmd_fastrot = kh1_nat_once = atoi(getenv("KH1_HOST_RECFAST"));

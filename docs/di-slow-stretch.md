@@ -193,6 +193,38 @@ refused. Read: A-to-C pictures shown (96-105 before), the `disc:` lines' ms and 
 - **What the player sees.** Whether the screen is black through the reads was not checked.
 - One run each way: the 0.64 s is not a mean.
 
+## Reads on a thread of their own (`cdasync=`, 2026-11-16, VPK 0.0.159)
+
+Item 1 below, built. The 0.0.158 run shows why it matters outside the debug jump too. Through the Destiny Islands room
+change (frames ~1,000-1,860 from the title) the game reached only 72-110 of a window's 120 frames. Those windows read
+0.15-0.54 s from the disc, and their slowest frames were 160-493 ms.
+
+- **host/null/plat_null.c** (Vita only; the host reads at once, so its runs stay the same frame for frame):
+  - `PlatCdRead` hands the read to a thread `kh1_cd_read` (core 3, which it shares with the sound and the log; it
+    sleeps in the file system) and answers 1. It answers 0 while a read is still going, as libcdvd refuses a read
+    while busy; the loader then waits and asks again.
+  - `PlatCdSync(1)` answers busy until the read is done, and `PlatCdSync(0)` waits for it.
+  - `PlatCdDiskReady` answers SCECdNotReady while a read is going.
+  - `PlatCdGetError` answers 1 when a read went past the image's end.
+  - The game's loaders already poll (`while (PlatCdSync(1)) wait;` in src/io/discfile.c and src/io/cdqueue.c), so the
+    game threads go on while the sectors arrive, as on the PS2, where the drive read by DMA.
+- **host/port/cd_image.c**: one lock (a kernel mutex) around the image's reads and searches. A search on the game thread
+  can now meet a read on the read thread. The movie player keeps its own handle and takes no lock.
+- **Log**: after the `disc:` line, `cdasync=1: N reads on the read thread (the game thread went on), N polls while one
+  was going, N reads asked while busy`. The `disc:` line's ms are now the read thread's, not the game thread's.
+- **Config** `cdasync=0` reads on the calling thread, as before.
+
+**0.0.159 on the Vita: the read thread was never made.** Every `cdasync=1` line read `0 reads on the read thread`.
+The thread's priority was given as `0x10000100 + 0x40`, but the 0x10000100 base is the default user priority (160) and
+the number added is relative to it (the sound's is -4: priority 0x9c). So it asked for 224, outside the user range of
+64-191, and the reads stayed on the game thread as before: the fallback, no harm. 0.0.160 asks for -8 (152), falls
+back to any core if core 3 is refused, and the line now ends `read thread ok` or `read thread NOT made (code)`.
+
+Expected: pictures keep coming through a read. The load is not shorter: each read ends at the loader's next turn, a
+frame later at the most. On the Vita, read the room change's windows (frames reached of 120, pictures shown, slowest
+frame) with `cdasync=1` against `cdasync=0`, and watch for anything drawn from a file before it arrived (none
+expected: the buffer is the game's only once `PlatCdSync` says done, as on the PS2).
+
 ## What could follow (not done)
 
 1. **Reads on a thread of their own** (0.49 s of the game thread is still blocked in them): the game's loader

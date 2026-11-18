@@ -71,6 +71,8 @@ typedef struct {
     u8 keep;          /* 2026-11-14 (bgkeep, below): BEGIN / END_SCENE: the kept background's scene (target KH1_GXM_KEEP_TGT,
                        * made like the 3D target but not one of the game's); DRAW: its 6 vertices are KH1GxmRec.keep.v,
                        * which the backend puts at v0 of its copy of the vertex ring */
+    u8 alias;         /* 2026-11-16 (cmdbuf.h shcopy): BEGIN_SCENE: the target is a copy of a game target (its kind's, but
+                       * not the one a lookup by kind finds: kh1_vita_gxm_target, the shots) */
     s16 slot, pslot;  /* TEX_UPLOAD / PAL_*: the slot; SET_TEXTURE: the texture entry (-1 none) and palette slot */
     s16 sx0, sy0, sx1, sy1; /* SET_REGION */
     u16 fbp, fbw;     /* BEGIN_SCENE */

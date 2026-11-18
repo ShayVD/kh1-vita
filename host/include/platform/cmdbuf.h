@@ -104,8 +104,12 @@ typedef struct {
 } KH1CmdXfer;
 
 typedef struct {
-    KH1BatchKey k;
-    KH1DrawState d;
+    /* 2026-11-16 (cmdptr, road-to-30 step 7): the command's batch key and draw state are pointers into the frame's kept
+     * records (KH1CmdRec.st, KH1CmdState below), not copies of its own: a draw command's point at the record it was made
+     * with, a transfer's at kh1_cmd_nostate (all zero, as a transfer's copies were).  Read them as before, through the
+     * pointer; only cmdbuf.c writes a record (a column group's widened scissor, copy on write) */
+    const KH1BatchKey *k;
+    const KH1DrawState *d;
     u32 pass;          /* its pass */
     u32 v0, nv;        /* first vertex in the frame's vertex slot, count */
     u32 prims;
@@ -157,6 +161,7 @@ typedef struct {
     u8 ztest, zwrite;  /* a command tests / writes Z */
     u8 feedback;       /* a command samples this pass's own target */
     u8 zseen, dwhy;    /* a draw used Z already; a later pass needs the depth written here */
+    u8 copy;           /* 2026-11-16 (shcopy, below): 1 + the target this pass copies whole (its one draw); 0 a game pass */
 } KH1CmdPass;
 
 typedef struct {
@@ -173,6 +178,7 @@ typedef struct {
     u32 splits;                            /* scenes split by a transfer touching their own target */
     u32 xfer_joins;                        /* uploads into another target that no longer end the scene (below) */
     u32 hoists;                            /* 2026-10-31: passes moved ahead of a scene they interrupted (cmdbuf.c hoist) */
+    u32 shcopies;                          /* 2026-11-16: slot captures copied to a target of their own (cmdbuf.c shcopy) */
     u32 max_passes, max_cmds;
 } KH1CmdCount;
 
@@ -183,10 +189,32 @@ typedef struct {
     u32 n;
 } KH1CmdGrpPrim;
 
+/* 2026-11-16 (cmdptr; config.txt cmdptr=, host KH1_HOST_CMDPTR; docs/road-to-30.md step 7, docs/cmd-state-ptr.md): a draw
+ * command's key and state, kept once a frame.  cmdptr=1 (the default): a new draw command whose key and state are the
+ * same bytes as the last record made points at that record, and takes its uniform slot too when its u stretch (sk) is
+ * the same (the uniforms are worked out from the state and sk only), so the 432 bytes are neither copied nor the
+ * uniforms worked out again.  cmdptr=0: every draw command has a record of its own and a uniform slot of its own, as
+ * the copies were.  refs counts the commands pointing at a record (2: shared), so a widened scissor (on_event's WIDEN)
+ * writes a record of its own when it is shared */
+typedef struct {
+    KH1BatchKey k;
+    KH1DrawState d;
+    u32 uoff;          /* its uniforms' slot (uok), for the stretch usk */
+    f32 usk;
+    u8 uok;
+    u8 refs;
+} KH1CmdState;
+#define KH1_CMD_STATES (KH1_CMD_MAX + KH1_CMD_MAX / 4) /* (a widened shared record takes a second one) */
+extern const KH1CmdState kh1_cmd_nostate;
+extern int kh1_cmd_cmdptr;
+extern u32 kh1_cmd_cmdptr_new, kh1_cmd_cmdptr_kept, kh1_cmd_cmdptr_ukept, kh1_cmd_cmdptr_cow;
+
 typedef struct {
     KH1Batcher b;
     KH1Ring vring, uring;
     KH1Cmd cmd[KH1_CMD_MAX];
+    KH1CmdState st[KH1_CMD_STATES]; /* (cmdptr) the frame's records, nst of them; st_last the last one made */
+    u32 nst, st_last;
     KH1CmdPass pass[KH1_CMD_PASSES];
     u32 ncmd, npass, dropped;   /* dropped: commands or passes past the tables this frame */
     int open_pending;           /* a batch opened: the next primitive starts its command */
@@ -229,10 +257,27 @@ typedef struct {
                                  * canvas sixteenths, fullscreen.h KH1_FS_U), 0 none (kh1_cmd_ustretch) */
 } KH1CmdRec;
 
+/* (cmdptr) the frame's commands and their records copied into dst for another thread's submit (pipes.c), the
+ * commands' pointers moved to dst's records */
+void kh1_cmd_copy_cmds(KH1CmdRec *dst, const KH1CmdRec *src);
 /* a recorder over two rings' memory (KH1_RING_FRAMES x vslot / uslot bytes, 32-byte aligned) */
 /* 2026-10-31: 1 (the default): passes that split a scene on one target are drawn ahead of it when they do not touch
  * it, and its two parts joined (cmdbuf.c hoist); config.txt hoist=0 / KH1_HOST_HOIST=0 keeps the game's order */
 extern int kh1_cmd_hoist;
+/* 2026-11-16 (docs/first-district-gpu.md "Left", the 3D scene's splits; config.txt shcopy=, host KH1_HOST_SHCOPY): the
+ * shadows share the slot capture (FBP 0x1B0): each one's off-screen pass, its capture into the slot, then its sprites on
+ * the 3D target sampling the slot, so only the first shadow's passes can go ahead of the 3D scene (hoist: the 3D pass
+ * samples what the next group draws).  With shcopy 1 (off by default since the Vita's 0.0.158 pair: docs/shadow-copies.md) every capture but the frame's last is followed by a
+ * copy of the slot, whole, into a target of its own (the recorder's index for (slot, k): a pass with one draw, the
+ * KH1_TFX_COPY shader at one texel a pixel, every channel as stored), and that shadow's sprites sample the copy; the
+ * slot itself is drawn as before, so what it holds at any point is unchanged.  Then hoist moves every shadow's passes
+ * ahead and the 3D target is one scene.  A capture is copied only when nothing between it and its last sprite writes
+ * the slot (an upload or copy into it) and the tables have room; 0 keeps the game's passes as they are */
+extern int kh1_cmd_shcopy;
+extern u32 kh1_cmd_shcopy_why; /* the last frame's: 0 copied (or nothing to do), else which check stopped it (cmdbuf.c) */
+#define KH1_SHCOPY_WHYS 24
+extern u32 kh1_cmd_shcopy_whyn[KH1_SHCOPY_WHYS]; /* frames stopped by each check (2: fewer than two captures, the usual) */
+extern u32 kh1_cmd_shcopy_n, kh1_cmd_shcopy_frames; /* captures copied, frames with a copy */
 /* 0.0.23: 1 a CLUT load from another target than the open pass's (the Dive's CLUTs at the display's pages, read back
  * ~14 times a picture) neither splits the pass (cmdbuf.c clut_cmd) nor ends its scene (gxmrec.c): the readback reads
  * a target none of the pass's draws write, and the next textured draw binds its palette again.  0 (the default, the
@@ -324,6 +369,22 @@ u32 kh1_cmd_jc_metadata_bytes(void);
 #include "jcdiag.h"
 extern u32 kh1_cmd_natjc_ops, kh1_cmd_natjc_hits, kh1_cmd_natjc_made, kh1_cmd_natjc_stale, kh1_cmd_natjc_noroom,
     kh1_cmd_natjc_runs, kh1_cmd_natjc_bad, kh1_cmd_natjc_used, kh1_cmd_natjc_entries;
+/* 2026-11-16 (docs/natjc-world-reset.md; config natjcworld=, host KH1_HOST_NATJCWORLD): natjc's memory (its map lists,
+ * natjcb's and natbjk's) emptied when the game changes world (1, the default) or room (2); 0 keeps every list as before.
+ * At the change every entry leaves the lookup and natbjk's entries stop being live; the arenas are emptied once
+ * JC_KEEP frames have passed since a draw last read any of them (no frame in flight reads them then).  Until then no
+ * list is looked up or made (the ops draw as with natjc off; kh1_cmd_natjc_waits counts them).  Resets done */
+extern int kh1_cmd_natjcworld;
+extern u32 kh1_cmd_natjc_resets, kh1_cmd_natjc_waits;
+/* 2026-11-17 (docs/natjc-pool0-ahead.md; config natjcahead=, host KH1_HOST_NATJCAHEAD): when an allocation in pool 0
+ * (map ops' and natjcb's lists) does not fit, the entries next in line leave the lookup together, a margin of N / 16 of
+ * the pool's GPU bytes ahead of the head (default 4, 1-8), and are freed once JC_KEEP frames old; a hot one is made
+ * again by its op.  0 off: only the head leaves the lookup, when an allocation needs it (as before).  Counts: entries taken
+ * out of the lookup ahead, and freed ahead */
+extern int kh1_cmd_natjcahead;
+extern u32 kh1_cmd_natjc_ahead, kh1_cmd_natjc_aheadfreed;
+/* natjc's frame count, the world it last saw (-1 none), the room-change count it read and whether a reset waits */
+void kh1_cmd_jcworld_state(u32 *frame, s32 *world, u32 *seen, int *pending);
 /* 0.0.63 (cmdbuf.c natjcb; config natjcb=, host KH1_HOST_NATJCB): renderer B's joined draws kept the same way: a draw
  * of cached runs that are a kept list's runs draws from the list with no index written; 2 checks each list used against
  * the runs' indices.  Draws from kept lists (their runs), lists kept, follows that diverged or stopped short, check

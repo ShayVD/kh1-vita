@@ -26,7 +26,10 @@
 #ifndef KH1_PS2
 #define KH1_RING_FRAMES 3 /* 2026-11-13 (item B again): three frames in flight, so a pipelined recording waits for submit N - 2 */
 #define KH1_RING_VERTEX_BYTES (4u << 20)   /* a frame's vertices */
-#define KH1_RING_UNIFORM_BYTES (512u << 10) /* a frame's uniforms (session 141: a slot for each of 4,096 commands and 256 passes) */
+#define KH1_RING_UNIFORM_BYTES (2u << 20)  /* a frame's uniforms (session 141: a slot for each of 4,096 commands and 256 passes;
+                                            * 2026-11-16: 2 MiB, was 512 KiB: with 64 matrices a native draw (natdraw.h) a joined
+                                            * draw's block is up to 4 KiB, and 0.0.163's heavy view refused ~2,900 joins a
+                                            * window for ring room, against ~380 at 32) */
 #define KH1_RING_UNIFORM_SLOT 64u           /* a batch's or a pass's uniform block */
 
 /* the ring itself is vita-port-kit's (third_party/vita-port-kit/vita/runtime/ring, vendored: docs/vita-port-kit.md),
