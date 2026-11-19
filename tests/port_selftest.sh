@@ -970,6 +970,8 @@ fi
 # user's disc (the driver, its waves), so none is in the repo: KH1_SNDREC=FILE[:FILE...] (the Vita's config.txt
 # sndrec=1, or tools/host/sndplay.c's SNDPLAY_REC=) replays each through the driver and the mix with every switch and
 # fails if any output differs from the plain C's; ARM NEON too when the cross gcc and qemu-arm are there.
+# 2026-11-19 (#219): #216's exact bits 7 (128, silent voices skipped) and 8 (256, single-sum voices in 2 arrays) are
+# checked alone, and 511:1 is the Vita's default (every bit, iopmem=1).
 if [ -n "${KH1_SNDREC:-}" ] && [ -f "$ROOT/out/gen/iop_rec.c" ]; then
   SNDCC=(-std=gnu89 -O2 -w -fno-strict-aliasing -DKH1_HOST -DKH1_IOP_REC -I"$ROOT/include" -I"$ROOT/host/include"
          -I"$ROOT/host/port" -I"$ROOT/out/gen")
@@ -977,13 +979,13 @@ if [ -n "${KH1_SNDREC:-}" ] && [ -f "$ROOT/out/gen/iop_rec.c" ]; then
   gcc "${SNDCC[@]}" -o "$W/snd_test" "${SNDSRC[@]}"
   IFS=: read -r -a SNDRECS <<< "$KH1_SNDREC"
   for r in "${SNDRECS[@]}"; do
-    "$W/snd_test" "$r" 0:0 7:0 127:0 127:1 > "$W/snd.log" || { cat "$W/snd.log"; exit 1; }
+    "$W/snd_test" "$r" 0:0 7:0 127:0 127:1 128:0 256:0 511:1 > "$W/snd.log" || { cat "$W/snd.log"; exit 1; }
     tail -n 1 "$W/snd.log"
   done
   if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
     arm-linux-gnueabihf-gcc "${SNDCC[@]}" -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -o "$W/snd_test_arm" "${SNDSRC[@]}"
     for r in "${SNDRECS[@]}"; do
-      qemu-arm "$W/snd_test_arm" "$r" 0:0 7:0 127:0 127:1 > "$W/snd_arm.log" || { cat "$W/snd_arm.log"; exit 1; }
+      qemu-arm "$W/snd_test_arm" "$r" 0:0 7:0 127:0 127:1 128:0 256:0 511:1 > "$W/snd_arm.log" || { cat "$W/snd_arm.log"; exit 1; }
       tail -n 1 "$W/snd_arm.log"
     done
   fi
