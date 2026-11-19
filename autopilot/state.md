@@ -42,6 +42,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/"
       ],
       "note": "owner priority: cutscene efficiency/native"
+    },
+    {
+      "issue": 212,
+      "branch": "auto/212-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
+      "pids": [],
+      "started_at": "2026-11-19T16:20:00Z",
+      "files": [
+        "host/vita/main.c",
+        "tools/vita/hw_run.sh",
+        "docs/"
+      ]
+    },
+    {
+      "issue": 221,
+      "branch": "auto/221-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-221",
+      "pids": [],
+      "started_at": "2026-11-19T16:20:00Z",
+      "files": [
+        "tests/host/snapback_test.c",
+        "tests/port_selftest.sh"
+      ]
     }
   ],
   "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
