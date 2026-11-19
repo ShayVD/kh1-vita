@@ -22,12 +22,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/null/main.c",
     "docs/tt-room10-walks.md"
    ]
+  },
+  {
+   "issue": 195,
+   "branch": "auto/195-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-195",
+   "pids": [],
+   "started_at": "2026-11-19T01:15:00Z",
+   "files": [
+    "host/null/pipes.c",
+    "host/vita/vitagl.c",
+    "docs/gs-frame-op.md"
+   ]
+  },
+  {
+   "issue": 199,
+   "branch": "auto/199-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-199",
+   "pids": [],
+   "started_at": "2026-11-19T01:15:00Z",
+   "files": [
+    "host/vita/perfcount.c",
+    "tests/port_selftest.sh",
+    "docs/perfcount.md"
+   ]
   }
  ],
- "last_good": "7d61c17cbe893e6173ecf83155128674dc510cee",
+ "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-9",
-  "commit": "7d61c17cbe893e6173ecf83155128674dc510cee"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
+  "commit": "3192103de212c91abeb53b0e68e667a532ae7aa2"
  },
  "hardware_runs": [
   {
@@ -106,26 +130,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
-  "started_at": "2026-11-19T01:05:00Z"
- },
- "batch": {
-  "n": 10,
-  "branch": "autopilot-batch-10",
-  "base": "115664b7372d6f9c00668d744991a2b9e16c6069",
-  "issues": [
-   200
-  ],
-  "merges": [
-   "1b7bccf7"
-  ],
-  "step": "building"
- },
+ "job": null,
+ "batch": null,
  "external": [
   164
  ],
