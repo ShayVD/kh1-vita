@@ -3,6 +3,9 @@
 # (past the empty 02 / 03) reach 06; edit them if the card's newest save changes. Everything else as in gummi_en.txt;
 # on the Vita:
 #   VITA_IP=... PAD=tests/host/pads/gummi_vita.txt tools/vita/hw_run.sh OUT 1800 frames=N renderer=native fps=1
+# Vita3K (the autopilot's `gummi` route, #205): v3k_run.sh with mc=ux0:data/kh1/mc-autopilot cdasync=0 snd=0
+# frames=9000, one key an arg; the flight is on screen from ~7,200 (a white flash from ~8,390 to ~8,700), see
+# docs/autopilot-routes.md "The gummi route". Presses past 9,000 are for longer runs.
 1250 - waittitle
 1600 DOWN
 1602 -

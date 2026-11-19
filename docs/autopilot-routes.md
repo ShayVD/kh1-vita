@@ -55,6 +55,7 @@ folders under `runtime/autopilot/runs/auto-174-1/`.
 | `tt` | `tt_vita.txt` | `goto=3,0,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=7000` (the two switches since #193) | 900 s | First District (world 3 room 0) at ~2,850 (2,838 with the switches) |
 | `tt2` | `tt2_vita.txt` | `goto=3,1,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=5000` (the two switches since #193) | 900 s | Second District (world 3 room 1) at ~2,850 (2,838 with the switches) |
 | `dj` (#192) | `dj_fight_vita.txt` | `goto=5,2,6 mc=... skipscenes=1 cdasync=0 snd=0 frames=4500` | 900 s | Deep Jungle's Bamboo Thicket (world 5 room 2) at ~2,840, a fight (see "The dj route" below) |
+| `gummi` (#205) | `gummi_vita.txt` | `mc=... cdasync=0 snd=0 frames=9000` | 900 s | the Agrabah save's room (world 8 room 7) at 2,530, then the Gummi Ship to the Warp Hole: in flight from ~7,200 (see "The gummi route" below) |
 
 Three passes in a row of each final config (all exit 0, the stop line `kh1-vita: N frames: stop`):
 
@@ -64,7 +65,7 @@ Three passes in a row of each final config (all exit 0, the stop line `kh1-vita:
 | `tt` | `tt` 134, `tt-r2` 130, `tt-r3` 130 | ~23: 0 0; ~2,545: 1 1 (the save's room); ~2,853: 3 0 |
 | `tt2` | `tt2` 98, `tt2-r2` 100, `tt2-r3` 96 | ~22: 0 0; ~2,544: 1 1; ~2,852: 3 1 |
 
-The whole set (`di`, `tt`, `tt2`) takes ~9 minutes of Vita3K time a gate, plus the lock waits; `dj` (#192) adds ~90 s.
+The whole set (`di`, `tt`, `tt2`) takes ~9 minutes of Vita3K time a gate, plus the lock waits; `dj` (#192) adds ~90 s and `gummi` (#205) ~160 s.
 
 `di` stays a route (the Dive's gameplay, the boot with no save) but has no benchmark scene: its draws are 20-70 a
 frame, and the Vita3K title and opening make its room changes vary by thousands of frames (the Dive's first room
@@ -83,6 +84,7 @@ and Vita3K draws the Second District as folded triangles in every build, so only
 | `tt-first-district-walk` | `tt` | 6,000-6,900 | 3 | First District, Sora walking (the pad's stick) after the skip run ends (~6,084) | 100-106 | as above |
 | `tt2-second-district-walk` | `tt2` | 3,900-4,800 | 3 | Second District, Sora swinging at nothing from 4,000 (no enemies: "The tt2 route after 5,000" below) | 99-157 (varies run to run) | P0 chains up to 61; natvb up to ~3,250 |
 | `dj-bamboo-thicket-fight` | `dj` | 3,300-3,900 | 2 | Bamboo Thicket, the party locked onto Heartless and fighting them (#192) | 104 (all runs, the same to the draw) | 32,400 vertices, 474 VU1 runs a frame |
+| `gummi-warp-hole-flight` | `gummi` | 7,200-8,100 | 3 | the Gummi Ship flying the Warp Hole, its HUD (score, radar, gauges) on (#205) | 296 (all runs, the same to the draw) | 41,600 vertices, 595 VU1 runs (447 native) a frame |
 
 The baseline's old scene (`di-islanders-room`, title only, ~14 draws a frame) is gone: the `di` route no longer
 reaches that frame range on the title, and no scene of it is benchmarked. `tt2-second-district-walk` was
@@ -184,6 +186,44 @@ VU1 runs and 4.2 particle effects a frame. That is the heaviest of the benchmark
 On the Vita the route needs the same card (save 06 five DOWNs from 01). `hw_run.sh` with this pad, `goto=5,2,6` and
 `frames=4500` should reach the same fight, but it has not been run there. The Vita's loads are slower, and the
 `waitplayer` at 2,890 needs the goto's room change to come before it (it does at ~2,840 in Vita3K).
+
+## The gummi route: a Gummi flight (#205)
+
+No route reached a Gummi flight, so a change to the Gummi code (#196's `gumskip=1`) had nothing in the gate to
+show a wrong ship, a crash in the flight or a change in its counters. Run folders:
+`runtime/autopilot/runs/auto-205-1/`, VPK `autopilot-3192103d.vpk`; captures are the Vita3K window at each `hold=`
+frame (`run.sh` there, with its own `watch.sh`: see "Captures with another Vita3K open" below).
+
+**The pad** is `tests/host/pads/gummi_vita.txt` as it was (2026-11-08): `gummi_en.txt` for the Vita's card, so it
+loads save 06 (Agrabah, five DOWNs on the load list, as `dj_fight_vita.txt` does) from the `mc-autopilot` folder
+(above), walks to the save point, picks the Save Menu's Gummi Ship, turns Select World to the Warp Hole and
+departs. No `goto=` and no `skipscenes=1`: the route never leaves the save's world by a jump, and the Gummi
+Ship's own screens are what the CIRCLEs answer. Every run reached the save's room (world 8 room 7) at 2,530 and
+loaded wm.x (the flight's code) before the flight.
+
+**What the captures show** (`g-cap2`; `g-try1`, 11,000 frames, agrees): at 7,200 the flight has started (score
+0000, radar, the ship in the middle of the screen); at 7,400, 7,650, 7,900 and 8,150 the ship flies through the
+Warp Hole's crystals and blocks, with targets and the score rising. By 8,390 a white flash covers the screen and at
+8,600 it is all white; at 8,900 (and 9,000 in `g-try1`) the flight goes on (an enemy ship ahead, score 0041). On
+the host the flight's radar is up from ~7,400 to ~10,100 (`gummi_en.txt`'s header); in Vita3K `g-try1` shows it
+to ~9,900.
+
+**The scene** `gummi-warp-hole-flight`, frames 7,200-8,100 (three windows: 7,201-7,500, 7,501-7,800,
+7,801-8,100), ends before the flash. Counters (`g-r1`): 296 draws, 41,600 vertices, 595 VU1 runs (447 native),
+24 GS stores (9,176 quadwords) and 3.1 particle effects a frame: the heaviest scene in draws and VU1 runs.
+
+**Stable.** `perf_report.py --noise 0.02`, `g-r1` against `g-r2` (the route's config, `gummi-perf.txt`): every
+counter "same", +0.0 %. The scene's three `vpk-perfcount` lines are byte for byte the same in `g-r1`, `g-r2` and
+the capture run `g-cap2` (`hold=` does not move them), and `g-try1` differs by 6 draws in one window (every counter
+"same"). All runs exit 0 with `kh1-vita: 9000 frames: stop`; the route takes ~160 s (`g-r1` / `g-r2` 160 s each,
+the capture runs ~230 s). `cdasync=0 snd=0` are passed as on the other routes (see "The dj route").
+
+**Captures with another Vita3K open.** #177's `watch.sh` grabs the window of the first Vita3K that `pgrep`
+finds. When another project's Vita3K is running at the same time (it does not take this game's lock), that is
+the wrong window: `g-cap`'s pictures are another game's loading screen. `runs/auto-205-1/watch.sh` picks the
+Vita3K started with this run's `vita3k-config.yml` (`pgrep -f "Vita3K.*-c $out/vita3k-config.yml"`).
+
+On the Vita the route needs the same card (save 06 five DOWNs from 01) and has not been run there.
 
 ## The tt and tt2 routes with cdasync=0 snd=0 (#193)
 
