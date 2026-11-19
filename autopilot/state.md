@@ -157,7 +157,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/null/main.c",
     "docs/tt-room10-walks.md"
    ],
-   "step": "gating: make test",
+   "step": "passed (make test 0, runs/auto-196-1/gate-make-test.log)",
    "next": "batch after #205 lands (needs the Gummi route to gate the flight)"
   }
  ]
