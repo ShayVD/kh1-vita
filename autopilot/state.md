@@ -9,21 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [
-  {
-   "issue": 196,
-   "branch": "auto/196-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-196",
-   "pids": [],
-   "started_at": "2026-11-18T23:45:00Z",
-   "files": [
-    "host/port/",
-    "host/vita/main.c",
-    "host/null/main.c",
-    "docs/tt-room10-walks.md"
-   ]
-  }
- ],
+ "workers": [],
  "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
@@ -145,6 +131,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ],
    "step": "passed (make test 0, runs/auto-195-1/gate-make-test.log)",
    "next": "batch 12"
+  },
+  {
+   "issue": 196,
+   "branch": "auto/196-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-196",
+   "pids": [],
+   "started_at": "2026-11-18T23:45:00Z",
+   "files": [
+    "host/port/",
+    "host/vita/main.c",
+    "host/null/main.c",
+    "docs/tt-room10-walks.md"
+   ],
+   "step": "gating: make test",
+   "next": "batch 12 with #195"
   }
  ]
 }
