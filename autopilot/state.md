@@ -9,10 +9,54 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
+  "workers": [
+    {
+      "issue": 219,
+      "branch": "auto/219-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-219",
+      "pids": [],
+      "started_at": "2026-11-19T14:05:00Z",
+      "files": [
+        "tests/port_selftest.sh"
+      ]
+    },
+    {
+      "issue": 215,
+      "branch": "auto/215-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
+      "pids": [],
+      "started_at": "2026-11-19T14:05:00Z",
+      "files": [
+        "host/ovr/",
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/port/",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/ppp-native.md"
+      ]
+    },
+    {
+      "issue": 217,
+      "branch": "auto/217-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
+      "pids": [],
+      "started_at": "2026-11-19T15:00:00Z",
+      "files": [
+        "host/ovr/",
+        "host/port/",
+        "host/null/",
+        "host/vita/main.c",
+        "autopilot/config.json",
+        "tests/host/pads/",
+        "docs/"
+      ],
+      "note": "owner priority: cutscene efficiency/native"
+    }
+  ],
+  "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-19",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-21",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -94,6 +138,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "cutscene ~23/s, game thread full (own code 1.28 s/window); sound on core 0 in 74/77 windows; filed #217, #218",
       "dir": "runtime/hw-manual-20261119-di"
+    },
+    {
+      "what": "owner hand-played DI room 3 cutscene with sndcore=1 (A/B vs sndcore=-1), then world 2 rooms 0/3",
+      "at": "2026-11-19",
+      "result": "cutscene 47.9 vs 46.7 shown/2s (core 1 slightly better); fight favoured floating; posted on #218; filed #222 (world 2 GPU-bound dips)",
+      "dir": "runtime/hw-manual-20261119-di2"
     }
   ],
   "perf_candidates": [],
@@ -127,6 +177,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19",
       "what": "sndcore default: float over cores 0-2 (was core 1 since 0.7.10); sndcore=1 off switch"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "keep floating sound default despite cutscene A/B; cutscene slowdown is not the sound: make it more efficient/native (#217)"
     }
   ],
   "attempts": {
@@ -136,7 +190,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 11
+    "count": 12
   },
   "round": {
     "n": 1,
@@ -168,39 +222,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": {
-    "n": 20,
-    "branch": "autopilot-batch-20",
-    "base": "6166db90",
-    "issues": [
-      213
-    ],
-    "merges": [
-      "910bb88e"
-    ],
-    "step": "building",
-    "note": "sndcore default floats (owner decision)"
-  },
+  "batch": null,
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 216,
-      "branch": "auto/216-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
-      "step": "passed; waits for batch 21",
-      "note": "sndneon default 127->511 (exact bits 7,8), sndprof=1 opt-in; mix -4.5% instr in dj fight"
-    },
-    {
-      "issue": 204,
-      "branch": "auto/204-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-204",
-      "step": "passed; waits for batch 21"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
