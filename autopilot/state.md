@@ -54,9 +54,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "owner priority: cutscene efficiency/native"
     }
   ],
-  "last_good": "95189ff78138020b3a5981b4637a06d73fafcb42",
+  "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-20",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-21",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -222,21 +222,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": {
-    "n": 21,
-    "branch": "autopilot-batch-21",
-    "base": "500550f2",
-    "issues": [
-      204,
-      216
-    ],
-    "merges": [
-      "46f608c9",
-      "a40b5aee"
-    ],
-    "step": "building",
-    "note": "built without batch 20 (held)"
-  },
+  "batch": null,
   "external": [
     164
   ],
