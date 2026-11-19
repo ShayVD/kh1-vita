@@ -42,6 +42,9 @@ int kh1_vu1_verbose; /* 1: a line per program run (KH1_HOST_VU1=2) */
 u32 kh1_vu1_snap_run; /* with kh1_vu1_verbose: the run (counted from 1) whose start state vu1_snap.bin keeps */
 static u32 st_runs_all;
 u32 kh1_vu1_snap_kicks; /* and at least this many XGKICKs */
+/* issue 173: running totals for host/vita/perfcount.c (vu1.kicks, vu1.interp), never reset: the XGKICKs (st.kicks's) and
+ * the interpreter's runs (st.in_runs's); st itself stays the watchdog's, reset by each kh1_vu1_stats */
+u32 kh1_vu1_kicks_total, kh1_vu1_interp_total;
 unsigned long kh1_vu1_dump_frame; /* with kh1_vu1_verbose >= 3: only this frame's kicks */
 unsigned long kh1_host_frame(void);
 int printf(const char *, ...);
@@ -96,7 +99,8 @@ static const u32 *ds = dbuf;
  * that cannot read them, and the send's end (kh1_vif1_end).  0 (the A/B switch) writes every unpack at once;
  * 3 (host) parses both ways and compares the payloads */
 int kh1_vu1_natchain = 1;
-typedef struct { const u32 *w; u32 cmd, imm, num, words, cl, wl, addr; } NcUp;
+/* (#196, gumskip: a masked unpack held for a Gummi batch keeps MASK, ROW and COL as they were at its code) */
+typedef struct { const u32 *w; u32 cmd, imm, num, words, cl, wl, addr, mask, row[4], col[4]; } NcUp;
 #define NC_MAX 8
 static NcUp nc_q[NC_MAX];
 static u32 nc_n;
@@ -108,6 +112,24 @@ u32 kh1_vu1_nc_runs, kh1_vu1_nc_flushed, kh1_vu1_nc_qw, kh1_vu1_nc_bad; /* the l
                                                                          * written late, qwords never written, check
                                                                          * mode's payloads that differed */
 static void unpack(void);
+/* #196 (docs/tt-room10-walks.md "F1"; config.txt gumskip=, host KH1_HOST_GUMSKIP): while a Gummi program (C0 / C1 / C3,
+ * P100 / P101 / P103) is in micro memory, a batch's TOPS-relative unpacks whose words came in one piece are all held
+ * (natchain's queue, the masked V3-32 one too, with its MASK / ROW / COL).  At the batch's run, vu1_draw.h nd_gum looks
+ * the batch up from the held words alone (ndg_skip: its header and command list decoded from them, its key the masked
+ * unpack's EE words, its hash the held unpacks' words and settings).  A natgummivb hit is drawn from its GPU entry and
+ * the held unpacks are dropped unwritten: the batch's buffer of VU memory keeps what it had.  Anything else writes them
+ * first, in order, as before.  1 (the default) skips them; 0 writes every batch (the A/B switch); 2 is the check mode:
+ * a hit writes them anyway and each word whose value the skip would have left otherwise is followed (gs_*): every later
+ * run is made twice from the same state, dry (the interpreter, kicks hashed), once with VU memory as the skip leaves
+ * it and once as written: their kicks and end PC compared, the words and registers they leave differing followed on */
+int kh1_vu1_gumskip = 1;
+u32 kh1_vu1_gs_hits, kh1_vu1_gs_qw;   /* batch runs drawn without their fills; the qwords never written */
+u32 kh1_vu1_gs_nocover, kh1_vu1_gs_held; /* misses: the held unpacks did not cover the batch; runs that found held words */
+/* check mode: runs compared, runs that differed, hits whose decoded qwords were not VU memory's after the write, hits
+ * that read a word the skip left, runs not compared (other held unpacks), words that differ now */
+u32 kh1_vu1_gs_chk, kh1_vu1_gs_bad, kh1_vu1_gs_vqbad, kh1_vu1_gs_hitstale, kh1_vu1_gs_unchk, kh1_vu1_gs_stale;
+static int gs_marking; /* check mode: a hit's held unpacks being written (their words followed, not cleared) */
+static void gs_unpacked(u32 cmd, u32 num, u32 addr);
 /* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host KH1_HOST_NATCALL):
  * 1 (the default) lets a P13 run that finds its natvb13 entry leave its held unpack unwritten for now: the hit reads only
  * the chain's words and the registers, so the unpack is owed (nc_lz) instead, and written in order before anything that
@@ -129,6 +151,11 @@ static void nc_write(const NcUp *e) {
     cl = e->cl;
     wl = e->wl;
     mode = 0;
+    if (e->cmd & 0x10) { /* (gumskip: a masked one, with the MASK / ROW / COL of its code) */
+        mask = e->mask;
+        memcpy(row, e->row, 16);
+        memcpy(col, e->col, 16);
+    }
     ds = e->w;
     got = e->words;
     unpack();
@@ -141,8 +168,10 @@ u32 kh1_vu1_feed_kus[16][4];
 int kh1_dma_cur_kind = 8; /* set by dmawalk.c's kh1_dma_walk (8: VIF0's, none) */
 static void nc_flush(void) {
     u32 i, n = nc_n, nl = nc_lzn, s_cur = cur, s_imm = cur_imm, s_num = cur_num, s_cl = cl, s_wl = wl, s_got = got,
-           s_mode = mode, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(nc_fl_smp);
+           s_mode = mode, t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(nc_fl_smp), s_mask = mask, s_row[4], s_col[4];
     const u32 *s_ds = ds;
+    memcpy(s_row, row, 16);
+    memcpy(s_col, col, 16);
     if (timed) t0 = kh1_vu1_clock();
     for (i = 0; i < nl; i++) kh1_vu1_upk_fl_words += nc_lz[i].words;
     for (i = 0; i < n; i++) kh1_vu1_upk_fl_words += nc_q[i].words;
@@ -159,6 +188,9 @@ static void nc_flush(void) {
     got = s_got;
     mode = s_mode;
     ds = s_ds;
+    mask = s_mask;
+    memcpy(row, s_row, 16);
+    memcpy(col, s_col, 16);
     if (timed) {
         u32 d = (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
         kh1_vu1_upk_fl_us += d;
@@ -832,6 +864,17 @@ static int lower(u32 lo, u32 hi, u32 pc, u32 *target) {
 /* ------------------------------------------------------------------ XGKICK */
 
 static u32 kbuf[DATA_QW][4];
+/* #196 (host KH1_HOST_HANDDIG=1, a check tool; 0 the default): a digest of everything VU1's side hands to the GS side, the
+ * kicks and the native payloads (vu1_draw.h nd_hand / nd_give, nd_gum's texture kicks); host/null/main.c prints it a
+ * frame, so two runs (KH1_HOST_FORK_GUMSKIP=0,1) can be compared frame by frame */
+int kh1_vu1_handdig;
+u32 kh1_vu1_hand_dig = 2166136261u, kh1_vu1_hand_n;
+static void vu_dig(const u32 *q, u32 nqw) {
+    u32 i, h = kh1_vu1_hand_dig;
+    for (i = 0; i < nqw * 4; i++) h = (h ^ q[i]) * 16777619u;
+    kh1_vu1_hand_dig = h ^ nqw;
+    kh1_vu1_hand_n++;
+}
 
 static void kick(u32 a) {
     u32 n = 0, a0;
@@ -858,7 +901,9 @@ static void kick(u32 a) {
         q = kbuf[0];
     }
     st.kicks++;
+    kh1_vu1_kicks_total++;
     st.kick_qw += n;
+    if (kh1_vu1_handdig && kh1_vu1_kick) vu_dig(q, n);
     if (kh1_vu1_verbose >= 3 && kh1_vu1_dump_frame && kh1_host_frame() != kh1_vu1_dump_frame) {
         if (kh1_vu1_kick) kh1_vu1_kick(q, n);
         return;
@@ -1255,6 +1300,196 @@ typedef struct {
 static const TrProg tr_progs[1] = { { 0, 0, 0, 0 } };
 #define TR_PROGS 0
 #endif
+
+/* ------------------------------------------------------------------ #196 gumskip (kh1_vu1_gumskip above) */
+static int tr_find(void);
+void kh1_vif1_keep(int slot);
+void kh1_vif1_back(int slot);
+extern int kh1_vu1_draw_gum, kh1_vu1_draw_gum3; /* (vu1_draw.h) */
+extern int kh1_natvb;                            /* (natdraw.c) */
+/* the programs whose batches nd_gum draws (start_run's dispatch) */
+static int gs_gum(int num) { return ((num == 100 || num == 101) && kh1_vu1_draw_gum) || (num == 103 && kh1_vu1_draw_gum3); }
+/* 1 when the program in micro memory is a Gummi one whose batches nd_gum draws: their unpacks may all be held */
+static int gs_live(void) {
+    int p;
+    if (!kh1_vu1_gumskip || kh1_vu1_natchain != 1 || !kh1_natvb) return 0; /* (natgummivb's switch: ndg_skip) */
+    p = tr_find();
+    if (p < 0) return 0;
+    return gs_gum(tr_progs[p].num);
+}
+/* check mode: each word of VU memory (qword * 4 + field) that differs from what the skip would have left there (gs_st),
+ * that value (gs_sv); the same for the registers a run may have loaded from such a word (VF, VI, ACC: gs_rst, gs_rsv:
+ * GS_REGS words).  A run's state before it (gs_r0), after it made dry from the state as written (gs_rb) and as skipped
+ * (gs_ra): once the run itself is made, each word it wrote differs from then on when the two dry runs wrote it
+ * differently (gs_after) */
+#define GS_REGS (32 * 4 + 8 + 4) /* vf, vi, acc */
+static u8 gs_st[DATA_QW * 4], gs_rst[GS_REGS];
+static u32 gs_sv[DATA_QW * 4], gs_rsv[GS_REGS], gs_r0[DATA_QW * 4], gs_rb[DATA_QW * 4], gs_ra[DATA_QW * 4], gs_h;
+static u32 gs_g0[GS_REGS], gs_ga[GS_REGS], gs_gb[GS_REGS], gs_rn; /* (gs_rn: registers that differ) */
+static int gs_pending, gs_done, gs_prog = -1; /* (gs_prog: the run's program, for nd_gum) */
+#define GS_W(w) (&mem[0][0])[w]
+static void gs_regs(u32 *r) { /* VF, VI (two to a word), ACC as GS_REGS words */
+    u32 i;
+    memcpy(r, vf, sizeof vf);
+    for (i = 0; i < 8; i++) r[128 + i] = vi[2 * i] | (u32)vi[2 * i + 1] << 16;
+    memcpy(r + 136, acc, sizeof acc);
+}
+static void gs_regs_put(const u32 *r) {
+    u32 i;
+    memcpy(vf, r, sizeof vf);
+    for (i = 0; i < 8; i++) {
+        vi[2 * i] = (u16)r[128 + i];
+        vi[2 * i + 1] = (u16)(r[128 + i] >> 16);
+    }
+    memcpy(acc, r + 136, sizeof acc);
+}
+static void gs_clear(u32 w) {
+    if (gs_st[w]) {
+        gs_st[w] = 0;
+        kh1_vu1_gs_stale--;
+    }
+}
+static void gs_after(void) {
+    u32 w, r[GS_REGS];
+    if (!gs_pending) return;
+    gs_pending = 0;
+    for (w = 0; w < DATA_QW * 4; w++)
+        if (GS_W(w) != gs_r0[w]) { /* written by the run: as the two dry runs wrote it */
+            if (gs_ra[w] == gs_rb[w]) gs_clear(w);
+            else {
+                if (!gs_st[w]) kh1_vu1_gs_stale++;
+                gs_st[w] = 1;
+                gs_sv[w] = gs_ra[w];
+            }
+        }
+    gs_regs(r);
+    for (w = 0; w < GS_REGS; w++)
+        if (r[w] != gs_g0[w]) {
+            gs_rn -= gs_rst[w];
+            gs_rst[w] = gs_ga[w] != gs_gb[w];
+            gs_rsv[w] = gs_ga[w];
+            gs_rn += gs_rst[w];
+        }
+}
+/* an unpack written (unpack, nc_write): its words are the same both ways now, but where a masked field is left */
+static void gs_unpacked(u32 cmd, u32 num, u32 addr) {
+    u32 i, f, cycle = 0, m = cmd & 0x10;
+    if (gs_marking || !kh1_vu1_gs_stale || !wl) return;
+    gs_after();
+    for (i = 0; i < num; i++) {
+        u32 r = cycle < 3 ? cycle : 3, a = addr & (DATA_QW - 1);
+        for (f = 0; f < 4; f++)
+            if (!m || (mask >> (r * 8 + f * 2) & 3) != 3) gs_clear(a * 4 + f);
+        addr++;
+        cycle++;
+        if (cl >= wl) {
+            if (cycle == wl) {
+                addr += cl - wl;
+                cycle = 0;
+            }
+        } else if (cycle == wl) cycle = 0;
+    }
+}
+/* a held unpack's element i: its VU address; the fields it writes (a bit each) */
+static __inline__ u32 gs_el_addr(const NcUp *e, u32 i) { return (e->addr + i / e->wl * e->cl + i % e->wl) & (DATA_QW - 1); }
+static __inline__ u32 gs_el_fields(const NcUp *e, u32 i) {
+    u32 r = i % e->wl, f, b = 0;
+    if (!(e->cmd & 0x10)) return 15;
+    if (r > 3) r = 3;
+    for (f = 0; f < 4; f++)
+        if ((e->mask >> (r * 8 + f * 2) & 3) != 3) b |= 1u << f;
+    return b;
+}
+/* a hit's held unpacks, before they are written anyway: what the skip leaves in each word they write (once: a word
+ * already followed keeps its value); after (unmark), the words whose value is the same either way are let go */
+static void gs_mark(const NcUp *e, int unmark) {
+    u32 i, f;
+    for (i = 0; i < e->num; i++) {
+        u32 a = gs_el_addr(e, i), b = gs_el_fields(e, i);
+        for (f = 0; f < 4; f++) {
+            u32 w = a * 4 + f;
+            if (!(b >> f & 1)) continue;
+            if (unmark) {
+                if (gs_st[w] && GS_W(w) == gs_sv[w]) gs_clear(w);
+            } else if (!gs_st[w]) {
+                gs_st[w] = 1;
+                gs_sv[w] = GS_W(w);
+                kh1_vu1_gs_stale++;
+            }
+        }
+    }
+}
+static void gs_kick(const u32 *q, u32 nqw) {
+    u32 i;
+    for (i = 0; i < nqw * 4; i++) gs_h = (gs_h ^ q[i]) * 16777619u;
+    gs_h ^= nqw;
+}
+/* (on the interpreter: as the program's C, but with its runaway bound, MAX_PAIRS, for a run that reads what the skip
+ * left and loops on it) */
+static void gs_exec(int prog, u32 pc) {
+    (void)prog;
+    run(pc);
+}
+/* the run about to start, made twice dry from this state (on the interpreter, its kicks hashed):
+ * VU memory and the registers as written (B), then as the skip leaves them (A).  Its kicks or its end PC differing is
+ * a skipped fill seen outside VU1 (kh1_vu1_gs_bad); words and registers it leaves differing are followed on (gs_after).
+ * The state is put back after; the run itself then goes as it would */
+static void gs_dry(int prog, u32 pc) {
+    void (*k)(const u32 *, u32) = kh1_vu1_kick;
+    KH1Vu1Stats s = st;
+    u32 ra = st_runs_all, kt = kh1_vu1_kicks_total, it = kh1_vu1_interp_total, w, hb, tb, r[GS_REGS];
+    const char *what = 0;
+    gs_after();
+    gs_done = 1;
+    if (!kh1_vu1_gs_stale && !gs_rn) return;
+    if (NC_ANY) { /* (another program's held unpacks: VU memory is not yet what the run reads) */
+        kh1_vu1_gs_unchk++;
+        return;
+    }
+    kh1_vif1_keep(2);
+    memcpy(gs_r0, mem, sizeof mem);
+    gs_regs(gs_g0);
+    kh1_vu1_kick = gs_kick;
+    gs_h = 2166136261u;
+    gs_exec(prog, pc);
+    hb = gs_h;
+    tb = tpc;
+    memcpy(gs_rb, mem, sizeof mem);
+    gs_regs(gs_gb);
+    kh1_vif1_back(2);
+    for (w = 0; w < DATA_QW * 4; w++)
+        if (gs_st[w]) GS_W(w) = gs_sv[w];
+    memcpy(r, gs_g0, sizeof r);
+    for (w = 0; w < GS_REGS; w++)
+        if (gs_rst[w]) r[w] = gs_rsv[w];
+    gs_regs_put(r);
+    gs_h = 2166136261u;
+    gs_exec(prog, pc);
+    memcpy(gs_ra, mem, sizeof mem);
+    gs_regs(gs_ga);
+    if (tb != tpc) what = "the PC it ends at";
+    else if (hb != gs_h) what = "its kicks";
+    kh1_vif1_back(2);
+    kh1_vu1_kick = k;
+    st = s;
+    st_runs_all = ra;
+    kh1_vu1_kicks_total = kt;
+    kh1_vu1_interp_total = it;
+    kh1_vu1_gs_chk++;
+    if (what && kh1_vu1_gs_bad++ < 8) {
+        printf("kh1-vu1: gumskip=2: P%d from %03x: %s differ%s after a skipped batch's fills (%u words and %u register words "
+               "differ before it:", prog >= 0 ? tr_progs[prog].num : -1, pc, what, what[4] == 'k' ? "" : "s",
+               kh1_vu1_gs_stale, gs_rn);
+        for (w = 0; w < GS_REGS; w++) /* (vf as vfNN.x-w, then vi pairs, then ACC) */
+            if (gs_rst[w]) {
+                if (w < 128) printf(" vf%02u.%c", w >> 2, "xyzw"[w & 3]);
+                else if (w < 136) printf(" vi%02u/%02u", (w - 128) * 2, (w - 128) * 2 + 1);
+                else printf(" acc.%c", "xyzw"[w - 136]);
+            }
+        printf(")\n");
+    }
+    gs_pending = 1; /* (after the run: the words it wrote, as the dry runs wrote them) */
+}
 #include "vu1_nat.h"
 #include "vu1_draw.h"
 /* the program's C: the hand-written one (vu1_nat.h) where there is one for this entry and case, else the translation */
@@ -1469,6 +1704,7 @@ static void interp(u32 pc, int why) {
     if (why == 2) st.runs--, st_runs_all--; /* (the translated part counted this run already) */
     run(pc);
     st.in_runs++;
+    kh1_vu1_interp_total++;
     st.in_pairs += st.insns - n0;
     if (why == 0) st.in_noprog++;
     else if (why == 1) st.in_noentry++;
@@ -1490,6 +1726,10 @@ static void start_run(u32 pc) {
     prog = kh1_vu1_tr && !kh1_vu1_verbose ? tr_find() : -1;
     p13t = run_timed && kh1_vu1_clock && prog >= 0 && tr_progs[prog].num == 13 ? kh1_vu1_clock() : 0;
     if (NC_ANY && !(prog >= 0 && kh1_vu1_draw && nc_reader(tr_progs[prog].num))) nc_flush(); /* natchain: VU memory as before */
+    gs_done = 0;
+    gs_prog = prog;
+    if (kh1_vu1_gumskip == 2 && (kh1_vu1_gs_stale || gs_rn) && !(prog >= 0 && kh1_vu1_draw && gs_gum(tr_progs[prog].num)))
+        gs_dry(prog, pc); /* #196 (gumskip=2): the Gummi programs' runs are checked in nd_gum, the rest here */
     if (p13t) { /* 0.0.10: P13 is no natchain reader: the held unpacks are written into VU memory first */
         u32 now = kh1_vu1_clock();
         kh1_vu1_p13_flush_us += (now - p13t) * KH1_TIME_EVERY;
@@ -1530,6 +1770,7 @@ static void start_run(u32 pc) {
         }
         if (ran ? nc_n : NC_ANY) nc_flush(); /* natchain: a parse that did not take them (or did not look): written before the
                                               * run (natcall: what a hit left owed stays owed) */
+        if (kh1_vu1_gumskip == 2 && !ran && !gs_done) gs_dry(prog, pc); /* (#196: a Gummi run given to its program) */
         if (!ran && kh1_vu1_z23diag && kh1_vu1_draw && kh1_vu1_draw_p23 && (tr_progs[prog].num == 2 || tr_progs[prog].num == 3))
             z23_diag(tr_progs[prog].num == 3, pc); /* (natp23diag: VU memory holds the batch now) */
         if (tr_progs[prog].num == 10 && pc == 0) nd_10_setup(); /* the RGBAQ its kick sets, for nd_10's payload */
@@ -2888,10 +3129,12 @@ static int unpack_mfast(u32 vn, u32 vl, u32 num, u32 addr) {
     return 1;
 }
 static void unpack_slow(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 addr);
+static void unpack_do(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 addr);
 static void unpack(void) {
     u32 cmd = cur, vn = cmd >> 2 & 3, vl = cmd & 3, m = cmd & 0x10;
     u32 num = cur_num ? cur_num : 256, usn = cur_imm >> 14 & 1;
     u32 addr = (cur_imm & 0x3FF) + (cur_imm & 0x8000 ? tops : 0);
+    if (kh1_vu1_gumskip == 2) gs_after(); /* (gumskip's check mode: the last run's writes before this one's) */
     if (NC_ANY) nc_flush(); /* what is held first, in order (natchain) */
     st.unpacks++;
     if ((cmd & 0x7F) == 0x78) { /* natgummivb: the key of the Gummi batch this unpack belongs to */
@@ -2899,6 +3142,10 @@ static void unpack(void) {
         gk_addr = addr & (DATA_QW - 1);
         gk_num = num;
     }
+    unpack_do(cmd, vn, vl, m, num, usn, addr);
+    if (kh1_vu1_gumskip == 2) gs_unpacked(cmd, num, addr); /* (gumskip's check mode: the words it wrote) */
+}
+static void unpack_do(u32 cmd, u32 vn, u32 vl, u32 m, u32 num, u32 usn, u32 addr) {
     if (!m && unpack_fast(vn, vl, num, usn, addr)) return;
     if (m && kh1_vu1_upkmask == 2 && !(++kh1_vu1_upkmask_m % 20000))
         printf("kh1-vu1: upkmask check: %u masked unpacks, %u compared, %u differ\n", kh1_vu1_upkmask_m, kh1_vu1_upkmask_n,
@@ -2999,10 +3246,14 @@ void kh1_vif1_code(u32 w) {
 
 /* natchain: the current UNPACK (all its words here) may be held back: TOPS-relative, a format the parses read in
  * place, and none of the modes that look at VU memory run by run (the checks, the dump, the interpreter) */
+static int gs_live(void);
 static int nc_can_hold(void) {
     u32 c = cur & 0x7F;
     if (!kh1_vu1_natchain || !kh1_vu1_draw || nc_n >= NC_MAX || !(cur_imm & 0x8000) || mode || !wl || cl < wl) return 0;
-    if (c != 0x6C && c != 0x6D && c != 0x6E && c != 0x65) return 0; /* V4-32, V4-16, V4-8, V2-16; not masked (0x10) */
+    if (c != 0x6C && c != 0x6D && c != 0x6E && c != 0x65) { /* V4-32, V4-16, V4-8, V2-16; not masked (0x10) */
+        /* #196 (gumskip): for a Gummi batch, any other format but V4-5, and the masked 32-bit ones (its 0x78) */
+        if ((c & 3) == 3 || ((c & 0x10) && (c & 3)) || !gs_live()) return 0;
+    }
     return kh1_vu1_tr == 1 && !kh1_vu1_verbose && !kh1_vu1_natcheck && kh1_vu1_native != 2 && !kh1_vu1_dump_dir;
 }
 
@@ -3068,6 +3319,16 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
             e->cl = cl;
             e->wl = wl;
             e->addr = ((cur_imm & 0x3FF) + tops) & (DATA_QW - 1);
+            if (cur & 0x10) { /* (gumskip) */
+                e->mask = mask;
+                memcpy(e->row, row, 16);
+                memcpy(e->col, col, 16);
+            }
+            if ((cur & 0x7F) == 0x78) { /* (gumskip) natgummivb's key, as unpack() takes it */
+                gk_w = w;
+                gk_addr = e->addr;
+                gk_num = e->num;
+            }
             got = n;
             need = 0;
             return;
@@ -3135,7 +3396,7 @@ typedef struct {
     u32 micro[MICRO_N][2];
     struct { const u32 *w; u32 at, n, h; } mpg[MPG_SLOTS];
 } VuKeep;
-static VuKeep vk[2];
+static VuKeep vk[3]; /* (slot 2: gumskip's check mode, gs_dry) */
 #define VK_REGS(X) X(q_reg) X(q_next) X(q_ready) X(q_busy) X(p_reg) X(p_next) X(p_ready) X(p_busy) X(i_reg) X(r_reg) \
     X(mac_now) X(clip_now) X(clip_last) X(stat_now) X(stat_sticky) X(cyc) X(fq_head) X(fq_n) X(mask) X(mode) X(cl) X(wl) \
     X(base) X(ofst) X(tops) X(top) X(itops) X(itop) X(dbf) X(tpc) X(cur) X(cur_imm) X(cur_num) X(need) X(got) \
@@ -3146,7 +3407,7 @@ static const char *const vk_names[] = {
 #undef VK_NAME
 };
 void kh1_vif1_keep(int slot) {
-    VuKeep *k = &vk[slot & 1];
+    VuKeep *k = &vk[(unsigned)slot < 3 ? slot : 0];
     u32 i = 0;
     memcpy(k->mem, mem, sizeof mem);
     memcpy(k->vf, vf, sizeof vf);
@@ -3172,7 +3433,7 @@ void kh1_vif1_keep(int slot) {
 #undef VK_PUT
 }
 void kh1_vif1_back(int slot) {
-    const VuKeep *k = &vk[slot & 1];
+    const VuKeep *k = &vk[(unsigned)slot < 3 ? slot : 0];
     u32 i = 0;
     memcpy(mem, k->mem, sizeof mem);
     memcpy(vf, k->vf, sizeof vf);
@@ -3199,7 +3460,7 @@ void kh1_vif1_back(int slot) {
 }
 /* 0 when the state now is the one kept in slot, else the first part that differs */
 const char *kh1_vif1_differs(int slot) {
-    const VuKeep *k = &vk[slot & 1];
+    const VuKeep *k = &vk[(unsigned)slot < 3 ? slot : 0];
     u32 i = 0, r[40];
     if (memcmp(k->mem, mem, sizeof mem)) return "VU memory";
     if (memcmp(k->vf, vf, sizeof vf)) return "VF registers";

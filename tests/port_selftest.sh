@@ -4,6 +4,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+# In-place sed that works with GNU and BSD sed (BSD rejects a bare -i): the file is the last argument.
+sedi() { sed -i.sedi-bak "$@" && rm -f "${!#}.sedi-bak"; }
 cd "$W"
 
 gcc -std=gnu99 -Wall -Wextra -Werror "$ROOT/tests/host/profile_gate_test.c" -o "$W/profile_gate_test"
@@ -39,6 +41,79 @@ python3 -I "$ROOT/tools/vita/embed_pad.py" --check
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_async_test.c" "$ROOT/host/vita/log_async.c" -o "$W/log_async_test"
 "$W/log_async_test"
+# Issue 168: the frame's work counters (host/vita/perfcount.c on the kit's vpk_perfcount, docs/perfcount.md).  The
+# kit's own test, its mutant (totals kept after a line) failing, then perfcount.c on stand-ins for the port's totals:
+# a line every 300 frames of each total's change, the flush's short window, and perfcount=0's silence.
+PCK="$ROOT/third_party/vita-port-kit/vita/runtime/perfcount"
+gcc -std=gnu99 -Wall -Wextra -Werror -I"$PCK" "$PCK/vpk_perfcount.c" "$PCK/test/perfcount_test.c" -o "$W/perfcount_test"
+"$W/perfcount_test"
+gcc -std=gnu99 -w -DVPK_PERFCOUNT_MUTANT=1 -I"$PCK" "$PCK/vpk_perfcount.c" "$PCK/test/perfcount_test.c" -o "$W/perfcount_mutant"
+if "$W/perfcount_mutant" > /dev/null; then echo "selftest: perfcount's mutant passed" >&2; exit 1; fi
+cat > "$W/perfcount_host.c" << 'PCEOF'
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "common.h"
+#include "platform/gxmrec.h"
+#include "platform/vu1.h"
+#include "vgl_pc.h"
+volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_op_n[KH1_GXM_OPS], kh1_vita_vcopy_kib, kh1_vita_tex_kib;
+u32 kh1_dma_img_n, kh1_dma_img_qw, kh1_vu1_drawn, kh1_vu1_kicks_total, kh1_vu1_interp_total;
+u32 kh1_ppp_steps_total, kh1_ppp_effects_total, kh1_ppp_parts_total, kh1_ppp_ffwd_total, kh1_ppp_ffwd_steps;
+unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;
+static u32 runs[2];
+int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *r, u32 *pairs) {
+    if (i < 0 || i >= 2) return 0;
+    *num = i, *us = 0, *pairs = 0, *r = runs[i];
+    return 1;
+}
+static char out[8192];
+void kh1_vita_log(const char *fmt, ...) {
+    va_list ap;
+    size_t n = strlen(out);
+    va_start(ap, fmt);
+    vsnprintf(out + n, sizeof out - n, fmt, ap);
+    va_end(ap);
+}
+extern int kh1_vita_perfcount;
+void kh1_vita_perfcount_start(void);
+void kh1_vita_perfcount_frame(unsigned long frame);
+void kh1_vita_perfcount_flush(void);
+int main(int argc, char **argv) {
+    unsigned long f;
+    (void)argv;
+    kh1_vita_pc[8][PC_DRAWS] = 1000, kh1_host_cd_reads = 7, kh1_vu1_kicks_total = 50, kh1_ppp_steps_total = 9, kh1_ppp_ffwd_steps = 5; /* totals before the start are not counted */
+    kh1_vita_perfcount = argc > 1;
+    kh1_vita_perfcount_start();
+    for (f = 1; f <= 650; f++) {
+        kh1_vita_pc[f % KH1_PC_PASSES][PC_DRAWS] += 3; /* every pass's row counts */
+        kh1_vita_pc[3][PC_VERTS] += 30, kh1_vita_pc[3][PC_PROG] += 1, kh1_vita_pc[2][PC_RB] += f % 2;
+        kh1_vita_op_n[KH1_GXM_TEX_UPLOAD] += 2, kh1_vita_op_n[KH1_GXM_DRAW] += 100; /* (the draw op: not a counter) */
+        kh1_dma_img_n += 1, kh1_dma_img_qw += 64, runs[0] += 1, runs[1] += 4, kh1_vu1_drawn += 5;
+        kh1_host_cd_reads += f == 400, kh1_vu1_kicks_total += 7, kh1_vu1_interp_total += f % 3 == 0;
+        kh1_ppp_steps_total += 64, kh1_ppp_effects_total += 2, kh1_ppp_parts_total += 40;
+        kh1_ppp_ffwd_total += f % 2, kh1_ppp_ffwd_steps += 63 * (f % 2); /* skip-run frames: odd ones */
+        kh1_vita_perfcount_frame(f);
+    }
+    kh1_vita_perfcount_flush();
+    fputs(out, stdout);
+    return 0;
+}
+PCEOF
+gcc -std=gnu99 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -I"$ROOT/host/vita" \
+    "$W/perfcount_host.c" "$ROOT/host/vita/perfcount.c" "$PCK/vpk_perfcount.c" -o "$W/perfcount_host"
+"$W/perfcount_host" on > "$W/perfcount.log"
+pc_want() {
+  grep -qxF "$1" "$W/perfcount.log" || { echo "selftest: perfcount: no line '$1'" >&2; cat "$W/perfcount.log" >&2; exit 1; }
+}
+PCZ="scenes=0 vtx.kib=0 attr.sets=0 uni.uploads=0"
+pc_want "vpk-perfcount: w 1 300 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=0 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450"
+pc_want "vpk-perfcount: w 301 600 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=1 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450"
+pc_want "vpk-perfcount: w 601 650 50 draws=150 verts=1500 $PCZ tex.uploads=100 tex.kib=0 prog.binds=50 pipe.sets=0 tgt.uploads=0 clut.readbacks=25 gs.stores=50 gs.store.qw=3200 vu1.runs=250 vu1.native=250 cd.reads=0 cd.sectors=0 vu1.kicks=350 vu1.interp=16 ppp.steps=3200 ppp.effects=100 ppp.parts=2000 ppp.ffwd=25 ppp.ffwd.steps=1575"
+[ "$(grep -c '^vpk-perfcount: ' "$W/perfcount.log")" = 3 ] || { echo "selftest: perfcount: not 3 lines" >&2; cat "$W/perfcount.log" >&2; exit 1; }
+"$W/perfcount_host" > "$W/perfcount_off.log"
+[ ! -s "$W/perfcount_off.log" ] || { echo "selftest: perfcount=0 still logged" >&2; cat "$W/perfcount_off.log" >&2; exit 1; }
+echo "perfcount: PASS (the kit's test and mutant, 3 windows of 25 counters, perfcount=0 silent)"
 
 # The HUD's anchor table against the C (tools/host/hudcheck.py, session 93): every environment src/hud
 # sends is an anchor or a marker, and a table missing one fails.
@@ -50,7 +125,7 @@ if python3 -I "$ROOT/tools/host/hudcheck.py" --table "$W/hudanchor_missing.c" > 
 fi
 # session 94: a staging send under no environment fails (the minigame timer's send taken out)
 mkdir -p "$W/hudneg/src" && cp -r "$ROOT/src/hud" "$W/hudneg/src/"
-sed -i '/func_00237018(&D_00669070, 0x16, 1);/d' "$W/hudneg/src/hud/timer.c"
+sedi '/func_00237018(&D_00669070, 0x16, 1);/d' "$W/hudneg/src/hud/timer.c"
 if python3 -I "$ROOT/tools/host/hudcheck.py" --src "$W/hudneg/src" > "$W/hud_neg.log" ||
    ! grep -q 'D_006691D4 .*follows no environment send' "$W/hud_neg.log"; then
   echo "selftest: hudcheck missed a staging send under no environment" >&2; cat "$W/hud_neg.log" >&2; exit 1
@@ -83,7 +158,7 @@ fi
 python3 -I "$ROOT/tools/host/clutcheck.py" > "$W/clut.log" || { cat "$W/clut.log"; exit 1; }
 tail -n 1 "$W/clut.log"
 mkdir -p "$W/clutneg/src" && cp -r "$ROOT/src/text" "$W/clutneg/src/"
-sed -i 's/p\[6\] = 0x4007bf8001300000;/p[6] = 0x0007bf8001300000;/' "$W/clutneg/src/text/winpart.nostrict.c"
+sedi 's/p\[6\] = 0x4007bf8001300000;/p[6] = 0x0007bf8001300000;/' "$W/clutneg/src/text/winpart.nostrict.c"
 if python3 -I "$ROOT/tools/host/clutcheck.py" --src "$W/clutneg/src" > "$W/clut_neg.log" ||
    ! grep -q 'func_00202300 .*reads the CLUT 0x3DFC (CSA 4)' "$W/clut_neg.log"; then
   echo "selftest: clutcheck missed a window part's CLUT load taken away" >&2; cat "$W/clut_neg.log" >&2; exit 1
@@ -91,9 +166,9 @@ fi
 # session 114: the HUD's TEX0 pair whose first word no longer loads (CLD 0), and a timer TEX0 stored into a word
 # DESCRIPTORS does not list, and a field-text glyph TEX0 whose CLD 1 is taken away, fail
 mkdir -p "$W/clutneg2/src" && cp -r "$ROOT/src/hud" "$ROOT/src/text" "$W/clutneg2/src/"
-sed -i 's/case 0: \*p = (u64)tbp << 37 | 0x2000000665423600;/case 0: *p = (u64)tbp << 37 | 0x0000000665423600;/' "$W/clutneg2/src/text/fldtext.c"
-sed -i 's/t->f61 = 1;/t->f61 = 0;/' "$W/clutneg2/src/hud/ui.c"
-sed -i 's/D_00669338 = 0x0607400621413600;/D_00669340 = 0x0607400621413600;/' "$W/clutneg2/src/hud/timer.nostrict.c"
+sedi 's/case 0: \*p = (u64)tbp << 37 | 0x2000000665423600;/case 0: *p = (u64)tbp << 37 | 0x0000000665423600;/' "$W/clutneg2/src/text/fldtext.c"
+sedi 's/t->f61 = 1;/t->f61 = 0;/' "$W/clutneg2/src/hud/ui.c"
+sedi 's/D_00669338 = 0x0607400621413600;/D_00669340 = 0x0607400621413600;/' "$W/clutneg2/src/hud/timer.nostrict.c"
 if python3 -I "$ROOT/tools/host/clutcheck.py" --src "$W/clutneg2/src" > "$W/clut_neg2.log" ||
    ! grep -q 'func_0024aa48 .*no longer matches' "$W/clut_neg2.log" ||
    ! grep -q 'stored into D_00669340 with no register' "$W/clut_neg2.log" ||
@@ -106,8 +181,8 @@ fi
 python3 -I "$ROOT/tools/host/clutupload.py" > "$W/clutup.log" || { cat "$W/clutup.log"; exit 1; }
 tail -n 1 "$W/clutup.log"
 mkdir -p "$W/clutupneg/src" && cp -r "$ROOT/src/hud" "$W/clutupneg/src/"
-sed -i 's/^void func_002393d8(void) {/void func_002393d0(void) {/' "$W/clutupneg/src/hud/hud.c"
-sed -i 's/PlatGsSetDefLoadImage(&li, 0x3FD8, 1, 0, 0, 0, 16, 16);/PlatGsSetDefLoadImage(\&li, 0x3FD8, 1, 0, 0, 0, 64, 16);/' "$W/clutupneg/src/hud/hud.c"
+sedi 's/^void func_002393d8(void) {/void func_002393d0(void) {/' "$W/clutupneg/src/hud/hud.c"
+sedi 's/PlatGsSetDefLoadImage(&li, 0x3FD8, 1, 0, 0, 0, 16, 16);/PlatGsSetDefLoadImage(\&li, 0x3FD8, 1, 0, 0, 0, 64, 16);/' "$W/clutupneg/src/hud/hud.c"
 if python3 -I "$ROOT/tools/host/clutupload.py" --src "$W/clutupneg/src" > "$W/clutup_neg.log" ||
    ! grep -q 'func_002393d0 (hud/hud.c): uploads a CLUT but is not in REVIEWED' "$W/clutup_neg.log" ||
    ! grep -q 'func_00239368: in REVIEWED but no CLUT upload found' "$W/clutup_neg.log"; then
@@ -139,6 +214,49 @@ tail -n 1 "$W/ret.log"
 # elf-drafts: the EE interpreter tools/host/draftcheck.py checks the main ELF's drafts in (hand-made words, no game data)
 python3 -I "$ROOT/tests/host/eeinterp_test.py" || exit 1
 # The host's DMA chain walk (host/null/dmawalk.c) on made-up chains, when gcc -m32 works.
+# #194 (#182, host/null/pipes.c snap_texels, config snapchunk=): the GPU thread's texel copy in reused chunks
+# against the one buffer, on a ~48 MiB cache with room loads and a 3 MiB allocation cap. Built 32-bit like the
+# Vita when gcc -m32 links, else natively (macOS: pipes.c's weak references left to run time).
+SNAPCC=(); echo 'int main(void) { return 0; }' > "$W/snapm32.c"
+gcc -m32 -o "$W/snapm32" "$W/snapm32.c" 2> /dev/null && SNAPCC=(-m32 -malign-double)
+[[ "$(uname -s)" == Darwin ]] && SNAPCC+=(-Wl,-undefined,dynamic_lookup)
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/snapchunk_test" \
+    "$ROOT/tests/host/snapchunk_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+    "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+    "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+    "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+    "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+    "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" \
+    "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+    "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
+"$W/snapchunk_test" > "$W/snapchunk.log" || { cat "$W/snapchunk.log"; exit 1; }
+tail -n 1 "$W/snapchunk.log"
+# #195 / #202 (host/null/pipes.c snap_give_up / snap_try / snap_tried, config snapchunk=): the return to the GPU
+# thread's copies after a failed copy (one forced failure back KH1_SNAP_RETRY frames later with lz_off's switches
+# restored, the retry gap doubling while tries fail, snapchunk=11 never trying, a real failure under a 3 MiB heap
+# cap, and the frames' texels hashed as KH1_HOST_SUBHASH does, the same with and without failures).  Built as
+# snapchunk_test is, with the same sources.
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/snapback_test" \
+    "$ROOT/tests/host/snapback_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+    "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+    "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+    "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+    "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+    "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" \
+    "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+    "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
+"$W/snapback_test" > "$W/snapback.log" || { cat "$W/snapback.log"; exit 1; }
+tail -n 1 "$W/snapback.log"
+# #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
+# host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
+# answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
+# batch_test / cmdbuf_test section below needs gcc -m32, this one runs on macOS too.
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/texrefuse_test" "$ROOT/tests/host/texrefuse_test.c" "$ROOT/host/port/texcache.c"
+"$W/texrefuse_test" > "$W/texrefuse.log" || { cat "$W/texrefuse.log"; exit 1; }
+tail -n 1 "$W/texrefuse.log"
 if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/dmawalk_test" \
      "$ROOT/tests/host/dmawalk_test.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" 2> "$W/dmawalk_cc.log"; then
   "$W/dmawalk_test" > "$W/dmawalk.log" || { grep -v '^kh1-host:   ' "$W/dmawalk.log"; exit 1; }
@@ -733,7 +851,7 @@ if [[ -f "$ELF" ]]; then
     echo "selftest: fscheck missed a full-screen send left out of the table" >&2; cat "$W/fs_missing.log" >&2; exit 1
   fi
   mkdir -p "$W/fsneg/screen" && cp -r "$ROOT/src/." "$W/fsneg/"
-  sed -i 's/D_002A6970\[11\] = 0x18C000000 | PLAT_VIEW_GX1;/D_002A6970[11] = 0x18C009000;/' "$W/fsneg/screen/brightfade.c"
+  sedi 's/D_002A6970\[11\] = 0x18C000000 | PLAT_VIEW_GX1;/D_002A6970[11] = 0x18C009000;/' "$W/fsneg/screen/brightfade.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --src "$W/fsneg" > "$W/fs_neg.log" ||
      ! grep -q 'writes D_002A6970\[11\] = 0x18C009000: a 4:3 edge' "$W/fs_neg.log"; then
     echo "selftest: fscheck missed a full-screen pass written with a 4:3 edge" >&2; cat "$W/fs_neg.log" >&2; exit 1
@@ -746,7 +864,7 @@ if [[ -f "$ELF" ]]; then
   fi
   # session 100: a full-screen rectangle built in C with both 4:3 edges (the menu background's gradient put back)
   mkdir -p "$W/fsneg2" && cp -r "$ROOT/src/." "$W/fsneg2/"
-  sed -i 's/PLAT_VIEW_GX0;/0x7000;/; s/PLAT_VIEW_GX1;/0x9000;/' "$W/fsneg2/menu/menubg.nostrict.c"
+  sedi 's/PLAT_VIEW_GX0;/0x7000;/; s/PLAT_VIEW_GX1;/0x9000;/' "$W/fsneg2/menu/menubg.nostrict.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --src "$W/fsneg2" > "$W/fs_neg2.log" ||
      ! grep -q 'func_0020a9b0 writes both 4:3 edges' "$W/fs_neg2.log"; then
     echo "selftest: fscheck missed a full-screen rectangle built in C with the 4:3 edges" >&2; cat "$W/fs_neg2.log" >&2; exit 1
@@ -754,7 +872,7 @@ if [[ -f "$ELF" ]]; then
   # session 107: a send drawn past its frame's width under the wide view (the depth blur's capture made the
   # view's full width into its 512-wide buffer)
   mkdir -p "$W/fsneg3" && cp -r "$ROOT/src/." "$W/fsneg3/"
-  sed -i 's|XYZ(0x7000 + PLAT_VIEW_W16 / 2, 0x8000|XYZ(0x7000 + PLAT_VIEW_W16, 0x8000|' "$W/fsneg3/gfx/sceneeff.nostrict.c"
+  sedi 's|XYZ(0x7000 + PLAT_VIEW_W16 / 2, 0x8000|XYZ(0x7000 + PLAT_VIEW_W16, 0x8000|' "$W/fsneg3/gfx/sceneeff.nostrict.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --src "$W/fsneg3" > "$W/fs_neg3.log" ||
      ! grep -q 'D_002A5A90 .*drawn past its frame.s width .*x 0.0 .. 677.6, FBW x 64 = 512' "$W/fs_neg3.log"; then
     echo "selftest: fscheck missed a send drawn past its frame's width" >&2; cat "$W/fs_neg3.log" >&2; exit 1
@@ -784,7 +902,7 @@ sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$E
     echo "selftest: fscheck missed a render-to-texture send over the window font" >&2; cat "$W/fs_neg5.log" >&2; exit 1
   fi
   mkdir -p "$W/fsneg6" && cp -r "$ROOT/src/." "$W/fsneg6/"
-  sed -i '/D_0035C550\.x3 = 112;/d' "$W/fsneg6/gfx/texspot.nostrict.c"
+  sedi '/D_0035C550\.x3 = 112;/d' "$W/fsneg6/gfx/texspot.nostrict.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --src "$W/fsneg6" > "$W/fs_neg6.log" ||
      ! grep -q "D_0035C550's tag stores .* not found" "$W/fs_neg6.log"; then
     echo "selftest: fscheck missed the eye overlay's tag stores gone" >&2; cat "$W/fs_neg6.log" >&2; exit 1
@@ -805,17 +923,20 @@ sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$E
     cat "$W/fs_neg7.log" >&2; exit 1
   fi
   sed 's/func_0011fb38(0x4e, 1ULL << 32, p);/func_0011fb38(0x4e, 0, p);/' "$ROOT/src/obj/objdraw.nostrict.c" > "$W/objdraw_z0.c"
-  if python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import fscheck as f
+  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import fscheck as f
 f.RT_SOURCES = tuple(sys.argv[3] if s.endswith("objdraw.nostrict.c") else s for s in f.RT_SOURCES)
-sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$ELF" "$W/objdraw_z0.c" > "$W/fs_neg9.log" ||
-     { grep -q 'run-time builds' "$W/fs_neg9.log" &&
-       ! grep -q 'func_00135ed0\[64x64\] .*its ZBUF at 0x0000 is in display' "$W/fs_neg9.log"; }; then
+sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$ELF" "$W/objdraw_z0.c" > "$W/fs_neg9.log" &&
+     fs9=0 || fs9=$?
+  # the crossfade is a run-time build: without gcc -m32 fscheck skips those (and exits 0), so key on its note
+  if grep -q 'the run-time builders were not checked' "$W/fs_neg9.log"; then
+    echo "selftest: no gcc -m32, fscheck's crossfade Z mutant skipped"
+  elif [ "$fs9" = 0 ] || ! grep -q 'func_00135ed0\[64x64\] .*its ZBUF at 0x0000 is in display' "$W/fs_neg9.log"; then
     echo "selftest: fscheck missed the crossfade's Z in the display" >&2; cat "$W/fs_neg9.log" >&2; exit 1
   fi
   # session 112: the CLUT loads. Renderer B's step-2 TEX0 with CLD 0 (no load) leaves the eye overlay's first
   # sprite reading a CLUT nothing in its picture loads
   mkdir -p "$W/fsneg10" && cp -r "$ROOT/src/." "$W/fsneg10/"
-  sed -i 's/| 0x2006E00401313600ULL;/| 0x0006E00401313600ULL;/' "$W/fsneg10/model/mdlgs.nostrict.c"
+  sedi 's/| 0x2006E00401313600ULL;/| 0x0006E00401313600ULL;/' "$W/fsneg10/model/mdlgs.nostrict.c"
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --src "$W/fsneg10" > "$W/fs_neg10.log" ||
      ! grep -q 'D_0035C4A0+D_0035C550 .*reads the CLUT 0x3700 (CSA 0) that no TEX0 / TEX2 in its picture loads' "$W/fs_neg10.log"; then
     echo "selftest: fscheck missed a CLUT read nothing loaded" >&2; cat "$W/fs_neg10.log" >&2; exit 1
@@ -834,9 +955,12 @@ sys.argv = [sys.argv[0], "--elf", sys.argv[2]]; f.main()' "$ROOT/tools/host" "$E
   # session 116: render targets over a boot or load CLUT (clutupload's list). The HUD's boot rows moved from
   # 0x3FD8 into the off-screen buffer (0x3D00): the shadow windows' and the crossfade's targets now draw there
   mkdir -p "$W/fsneg11" && cp -r "$ROOT/src/." "$W/fsneg11/"
-  sed -i 's/PlatGsSetDefLoadImage(&li, 0x3FD8,/PlatGsSetDefLoadImage(\&li, 0x3D00,/' "$W/fsneg11/hud/hud.c"
+  sedi 's/PlatGsSetDefLoadImage(&li, 0x3FD8,/PlatGsSetDefLoadImage(\&li, 0x3D00,/' "$W/fsneg11/hud/hud.c"
+  # (the shadow window is a run-time build: without gcc -m32 only the eye overlay's target, from the C, is checked)
   if python3 -I "$ROOT/tools/host/fscheck.py" --elf "$ELF" --src "$W/fsneg11" > "$W/fs_neg11.log" ||
-     ! grep -q 'D_004F7820\[2\] (run time): its FRAME draws blocks 0x3D00 .. 0x3D03 over the boot CLUT 0x3D00 (func_00239368)' "$W/fs_neg11.log"; then
+     ! grep -q 'D_0035C4A0+D_0035C550 .*its FRAME draws blocks 0x3D00 .. 0x3D03 over the boot CLUT 0x3D00 (func_00239368)' "$W/fs_neg11.log" ||
+     { ! grep -q 'the run-time builders were not checked' "$W/fs_neg11.log" &&
+       ! grep -q 'D_004F7820\[2\] (run time): its FRAME draws blocks 0x3D00 .. 0x3D03 over the boot CLUT 0x3D00 (func_00239368)' "$W/fs_neg11.log"; }; then
     echo "selftest: fscheck missed a render target over a boot CLUT" >&2; cat "$W/fs_neg11.log" >&2; exit 1
   fi
 else

@@ -1,0 +1,252 @@
+# Autopilot routes and benchmark scenes
+
+Issue: #174. The autopilot (`autopilot/config.json`) runs every route in Vita3K on each gate and batch, and phase 8
+reads the per-frame work counters (`vpk-perfcount` lines, `perf_report.py`) over the `benchmark[]` scenes. Before
+#174 the only route, `di` (`distart=1`, `frames=6000`), stayed on the title screen in Vita3K, so the round-1 baseline
+measured the title (~14 draws and ~270 vertices a frame) and no phase-8 change could show a gain.
+
+## Why `distart=1` stayed on the title in Vita3K
+
+`distart=1` with no `pad=` makes the game write its embedded copy of `tests/host/pads/di_start.txt`
+(`host/vita/di_start.h`, 5,876 bytes) to `ux0:data/kh1/di_start.txt` with `sceIoOpen(..., SCE_O_WRONLY |
+SCE_O_CREAT | SCE_O_TRUNC)` and then play it (host/vita/main.c `di_start`). In the Vita3K data folder that file was
+left over from an older, longer script (6,917 bytes), and in Vita3K the write did not shorten it: the new script was
+followed by the old file's tail. The batch-1 log says so in one line:
+
+    kh1-host: ux0:data/kh1/di_start.txt:532: lines out of frame order: 14880
+
+Line 532 is the leftover tail (`14880 40`, the end of an old `goto -8670 -14880 40` line) after the new script's
+last line (`28950 end`). A script that fails to load leaves the Vita's own controls in charge (host/null/pad.c), and
+nobody presses anything, so the title stays up to the run's end. It is not `waittitle`: with a clean script the
+title wait ends ~20 frames after it starts (`pad wait over at frame 1266` in the `tt` runs).
+
+The routes therefore pass their pad script with `pad` (v3k_run.sh copies it on the host, as `hw-pad.txt`, so no stale
+tail can follow it). With `pad=` given, `distart=1` does nothing (`distart=1: pad=... given, played instead`), so
+the `di` route drops it. The game-side fix (remove the file before writing it, or write it under a new name) is a
+code change and is left to its own issue.
+
+## The save folder the TT routes need
+
+`tt_vita.txt` and `tt2_vita.txt` load the newest save on the memory card and then jump with `goto=3,0,0` /
+`goto=3,1,0` (world 3 Traverse Town, room 0 First District / room 1 Second District). Vita3K's own card
+(`ux0:data/kh1/mc0`) has saves 04-06 only, so the routes use a copy of the Vita's card:
+
+    cp -R $MAIN/runtime/vita-mc0 "$HOME/Library/Application Support/Vita3K/Vita3K/fs/ux0/data/kh1/mc-autopilot"
+
+and pass `mc=ux0:data/kh1/mc-autopilot`. The folder is game data: it stays in Vita3K's fs, never in the repo.
+v3k_run.sh's `SAVE=` cannot provide it: it fills `HW_SAVE_DIR`, which `tools/vita/hw.game` leaves empty, and the
+autopilot's route runner passes only `PAD=`. If the folder is missing, the game uses an empty card, the load screen
+finds no save and the route never reaches the field (the run then ends at `frames=` with only title rooms in the log:
+check for `room change 3 at frame ~2850: world 3` when a TT route looks wrong).
+
+`skipscenes=1` is passed as on the hardware routes (`tools/vita/hw.game`): on the Vita's card `goto=3,0,0` lands
+in Traverse Town's arrival event, and `tt_vita.txt`'s START at 5,700 must be the port's scene skip, not the game's
+event pause (docs/tt-route-skipscenes.md). Without it the `tt` run stands still from ~5,750 to its end at ~1 draw
+a frame (run `tt-try1` below).
+
+## The routes
+
+All runs: Vita3K, `realtime=0`, `autopilot`'s VPK copy `runtime/autopilot/vpk/autopilot-0e9ef03f.vpk`, run
+folders under `runtime/autopilot/runs/auto-174-1/`.
+
+| route | pad | config | timeout | what it reaches |
+| --- | --- | --- | --- | --- |
+| `di` | `di_start.txt` | `frames=17000` | 1200 s | the Dive to the Heart: first station (world 0 room 1) at ~11,400 |
+| `tt` | `tt_vita.txt` | `goto=3,0,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=7000` (the two switches since #193) | 900 s | First District (world 3 room 0) at ~2,850 (2,838 with the switches) |
+| `tt2` | `tt2_vita.txt` | `goto=3,1,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=5000` (the two switches since #193) | 900 s | Second District (world 3 room 1) at ~2,850 (2,838 with the switches) |
+| `dj` (#192) | `dj_fight_vita.txt` | `goto=5,2,6 mc=... skipscenes=1 cdasync=0 snd=0 frames=4500` | 900 s | Deep Jungle's Bamboo Thicket (world 5 room 2) at ~2,840, a fight (see "The dj route" below) |
+| `gummi` (#205) | `gummi_vita.txt` | `mc=... cdasync=0 snd=0 frames=9000` | 900 s | the Agrabah save's room (world 8 room 7) at 2,530, then the Gummi Ship to the Warp Hole: in flight from ~7,200 (see "The gummi route" below) |
+
+Three passes in a row of each final config (all exit 0, the stop line `kh1-vita: N frames: stop`):
+
+| route | runs (folder: seconds) | room changes (frame: world room) |
+| --- | --- | --- |
+| `di` | `di` 294, `di-r2` 294, `di-r3` 292 | ~23: 0 0 (title); 11,413: 0 1 (all three) |
+| `tt` | `tt` 134, `tt-r2` 130, `tt-r3` 130 | ~23: 0 0; ~2,545: 1 1 (the save's room); ~2,853: 3 0 |
+| `tt2` | `tt2` 98, `tt2-r2` 100, `tt2-r3` 96 | ~22: 0 0; ~2,544: 1 1; ~2,852: 3 1 |
+
+The whole set (`di`, `tt`, `tt2`) takes ~9 minutes of Vita3K time a gate, plus the lock waits; `dj` (#192) adds ~90 s and `gummi` (#205) ~160 s.
+
+`di` stays a route (the Dive's gameplay, the boot with no save) but has no benchmark scene: its draws are 20-70 a
+frame, and the Vita3K title and opening make its room changes vary by thousands of frames (the Dive's first room
+at ~11,400 here, ~4,700 on the host). It stops before the Destiny Islands room (~35,000 frames in Vita3K, ~15 min a
+run). `tt2` stops at 5,000: from ~5,400 Sora has left the town's view and every window repeats the same
+counters (21 draws a frame to the run's end, in both 10,000-frame tries; see "The tt2 route after 5,000" below),
+and Vita3K draws the Second District as folded triangles in every build, so only its counters are of use.
+
+## Benchmark scenes
+
+`perf_report.py` counts the 300-frame `vpk-perfcount` windows that lie wholly inside `[min_frame, max_frame]`.
+
+| scene | route | frames | windows | what is on screen | draws / frame | natmap / natvb |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tt-first-district-event` | `tt` | 3,600-5,700 | 7 | First District, the arrival event (skipped at 5,714) | 124 (all three runs) | P0 chains up to 61; natvb up to ~15,300 cached runs a window |
+| `tt-first-district-walk` | `tt` | 6,000-6,900 | 3 | First District, Sora walking (the pad's stick) after the skip run ends (~6,084) | 100-106 | as above |
+| `tt2-second-district-walk` | `tt2` | 3,900-4,800 | 3 | Second District, Sora swinging at nothing from 4,000 (no enemies: "The tt2 route after 5,000" below) | 99-157 (varies run to run) | P0 chains up to 61; natvb up to ~3,250 |
+| `dj-bamboo-thicket-fight` | `dj` | 3,300-3,900 | 2 | Bamboo Thicket, the party locked onto Heartless and fighting them (#192) | 104 (all runs, the same to the draw) | 32,400 vertices, 474 VU1 runs a frame |
+| `gummi-warp-hole-flight` | `gummi` | 7,200-8,100 | 3 | the Gummi Ship flying the Warp Hole, its HUD (score, radar, gauges) on (#205) | 296 (all runs, the same to the draw) | 41,600 vertices, 595 VU1 runs (447 native) a frame |
+
+The baseline's old scene (`di-islanders-room`, title only, ~14 draws a frame) is gone: the `di` route no longer
+reaches that frame range on the title, and no scene of it is benchmarked. `tt2-second-district-walk` was
+`tt2-second-district-fight` until #192: it has no enemies in it, so it now says what it is. The `tt2` scene varies more between runs
+than the noise limit (`limits.noise` 0.02) on draws; compare its counters with care, or read it with the `tt`
+scenes, which agree to within a few draws a frame.
+
+The tries before the final configs (kept for reference): `tt-try1` (no `skipscenes`: stood still from 5,750),
+`tt2-try1` / `tt2-try2` (10,000 frames: still from ~5,400), `di-try1` (30,000 frames, 514 s: the Dive's third room
+at 28,171, no Destiny Islands room).
+
+## The tt2 route after 5,000 (#177)
+
+The `tt2` route's "still picture" from ~5,400 is not a freeze, a game over or a menu. Run `tt2-cap1`
+(`runtime/autopilot/runs/auto-177-1/`, VPK `autopilot-23c95a6d.vpk`, the route's config with `frames=7000` and
+`hold=3000,4400,5000,5300,5500,5800,6400,6900`, the Vita3K window grabbed at each hold) shows what happens:
+
+- **No fight.** No Heartless appear in the Second District on this save. The save is a Destiny Islands one (world 1
+  room 1), and `goto=3,1,0` jumps past the story. After the room change at ~2,852 the log loads only the room, its
+  music and voice, `xa_ex_1031` and Sora's weapon and limit files, and no capture from 3,000 to 6,900 shows an
+  enemy. The "fight" (`fight_en.txt`'s cycle from 4,000) is Sora swinging at the air.
+- **Sora walks off the view.** The cycle's stick round and the combos' lunges carry him away from the arrival
+  spot. At 4,400 the town is behind him. At 5,300 only a corner of a building is in view. From ~5,800 the camera
+  faces only the night sky. Draws fall from ~100 a frame (4,501-4,800) to 64, 50, 28, 23 and then 21 (6,301 on).
+- **Why the counters repeat.** The HP gauge is full and the command menu shows Attack in every capture. The
+  room never changes, and no disc read follows the last one at 2,934 (`xl_limit.x`). Once Sora stands against the room's edge,
+  the pad's cycle (60 frames) brings him back to the same place each time. A 300-frame window holds five cycles, so
+  each window draws exactly the same thing (6,264 draws, 1,544,526 vertices) up to 10,000. The game is still
+  running: the pad's presses and Sora's swings go on in every capture.
+
+The pad is not changed. A try with the stick at rest from 4,800 on (run `tt2-neutral1`, frames up to 4,800
+unchanged, 10,000 frames) did not keep the town in view either. The combos carried Sora into a wall, and from
+~5,500 to 9,500 the camera was inside the room's geometry (Vita3K's folded triangles, ~190 draws a frame). That is
+a worse scene than the sky, not a fight. A pad cannot fix the missing fight, because the save has no enemies there.
+It also cannot be tuned against Vita3K's picture of this room, since Vita3K draws the room wrong in every build.
+So `tt2` keeps `frames=5000`. Its benchmark scene (`tt2-second-district-fight`, 3,900-4,800; renamed
+`tt2-second-district-walk` in #192) is Sora swinging in view of the town. The Vita runs that use `tt2_vita.txt` (`frames=10000` in its header) show the same drift
+after ~5,000. Read them up to ~5,000 only. A real Second District fight needs a save at that point of the story,
+and that is new work (#192: the `dj` route below has the fight instead).
+
+**The `tt2` timeout in batch 5's rerun.** `runs/batch-5-rerun/tt2` ran to the 900 s timeout (55,000+ frames)
+because of its config, not because of any state left by earlier routes. Its `config.txt` holds
+`goto=3,1,0 mc=ux0:data/kh1/mc-autopilot skipscenes=1 frames=5000` on one line: the four keys were passed as a
+single argument. So `mc=`, `skipscenes=` and `frames=` were never read. The game used Vita3K's own card, loaded
+another save (room change to world 16 room 29 at 2,530) and had no frame limit. v3k_run.sh writes each config
+argument as its own line, so each key must be its own argument (as `batch-test.sh` passes them, unquoted). Run alone
+with its keys split, `tt2` stops at 5,000 like the batch runs (`tt2-cap1` and `tt2-neutral1` here ran with no
+route before them).
+
+## The dj route: a fight (#192)
+
+The `tt2` scene has no enemies (above), so #192 looked for a fight the autopilot's card (`mc-autopilot`, the
+Vita's saves 01 and 04-07) reaches with a pad. Run folders: `runtime/autopilot/runs/auto-192-1/`, VPK
+`autopilot-23c95a6d.vpk`; captures are the Vita3K window at each `hold=` frame (`run.sh` there, with #177's
+`watch.sh` and `v3k_window`, started once the run holds the Vita3K lock).
+
+**What was tried.** `goto=` jumps from a save's field to any room, so the tries load a late save and jump:
+
+| run | save, goto | what the captures show |
+| --- | --- | --- |
+| `fight-try1` | 07 (Traverse Town, Accessory Shop), `goto=3,1,0` | Second District; the room loads three enemy model sets (`xa_ex_2230`, `2280`, `2320`) but no Heartless come and the command menu stays blue (no battle). From ~5,700 the counters repeat as in `tt2` |
+| `al-try1` | 06 (Agrabah, Storage), `goto=8,5,0` | the Bandits' street (room 5), no enemies |
+| `dj-try1` | 06, `goto=5,2,0` | Bamboo Thicket at entrance 0: Sora on the room's edge, the ground not drawn, no enemies |
+| `djfull-try1` | 06, `dj_vita.txt` (the Gummi Ship to Deep Jungle, the walk from the camp), 15,800 frames, 346 s | Bamboo Thicket at 11,686 by **entrance 6** (the camp's trail); the command menu turns red (battle) and munny drops, but the walk ends facing a rock and no Heartless is in view |
+| `djs-try1` | 06, `goto=5,2,6`, `dj_vita.txt`'s last walk, then attacks | battle, no Heartless in view (the walk faces the rock again) |
+| `djs-try2` | 06, `goto=5,2,6`, R1 at 3,250, CIRCLE every 40 frames | **Heartless on screen**, "LOCK ON!" and the enemy's HP bar from ~3,400 |
+
+So the fight is Deep Jungle's Bamboo Thicket entered by its trail entrance (6), with Sora standing where he
+arrives. Entrance 0 puts him outside the room, where nothing comes. The lock-on (R1) turns the camera to the
+Heartless; without it the camera faces the rock behind the arrival spot.
+
+**The pad** (`tests/host/pads/dj_fight_vita.txt`): `summon_fight_vita.txt`'s load of save 06 (five DOWNs), then
+`waitplayer` at 2,890, R1 at 3,250 and CIRCLE every 40 frames from 3,300 to the end (4,500). The `waitplayer` holds the
+script's clock while the Bamboo Thicket loads (the Storage's player is gone from the room change at ~2,840; the new
+one is there at ~3,006), so the presses count from the party's arrival.
+
+**Why `cdasync=0 snd=0`.** With the default config the fight came out differently from run to run, by 20 % on
+draws (`dj-r1` against `dj-r2`, 3,300-5,700). The game is deterministic for a given arrival frame: `dj-r2` and `dj-r3`
+both reached the room at frame 2,879 and gave the same counters to the draw, while `dj-r1` came at 2,880 and differed.
+The arrival moves by a frame because the loads finish on other threads (the disc's read thread and the sound's
+transfers) at a time the game's frame count does not decide. Syncing the pad to the arrival (`djw-r1` / `djw-r2`) did
+not help: the absolute frame still differed by one (2,880 / 2,879) and so did the fight. `cdasync=0` alone (reads on the game thread) still let the arrival
+move by one frame (`djc-r1` 2,839, `djc-r2` 2,840). With both `cdasync=0` and `snd=0` (the null sound server) every
+run reached the room at 2,838 and the player at 3,006: `djcs-r1`, `djcs-r2`, the capture runs `djcs-cap` and
+`djcs-cap2` (with `hold=`) and the final config's `dj-final1` / `dj-final2` all show the same counters (`perf_report
+--noise 0.02`: every counter "same"; `dj-final-perf.txt`). The two switches only fix the timing of the route. They
+leave what is drawn alone, but the route's counters leave out the sound and the read thread. The defaults
+(`cdasync=1`, `snd=1`) stay as they are for the game and the other routes.
+
+**The scene** `dj-bamboo-thicket-fight`, frames 3,300-3,900 (two windows, 3,301-3,600 and 3,601-3,900). Captures
+(`djcs-cap2`): at 3,100 and 3,250 the party stands at the trail's end, no enemies yet; at 3,500 a Heartless is locked
+on in mid-screen; at 3,600 and 3,800 the camera is next to the locked one, with its HP bar and spell bursts; at 3,900
+another Heartless is locked on in the open; at 4,050 and 4,200 the group is beaten (munny, Sora swinging at nothing).
+`djcs-cap` shows three Heartless on screen at 3,400. After ~4,000 the room stays in battle (red command menu) but the
+enemies left are out of view, so the scene stops at 3,900. Counters (`dj-final1`): 104 draws, 32,400 vertices, 474
+VU1 runs and 4.2 particle effects a frame. That is the heaviest of the benchmark scenes. The route takes ~88 s
+(`dj-final1` 88 s, `dj-final2` 86 s) and stops at `kh1-vita: 4500 frames: stop`.
+
+On the Vita the route needs the same card (save 06 five DOWNs from 01). `hw_run.sh` with this pad, `goto=5,2,6` and
+`frames=4500` should reach the same fight, but it has not been run there. The Vita's loads are slower, and the
+`waitplayer` at 2,890 needs the goto's room change to come before it (it does at ~2,840 in Vita3K).
+
+## The gummi route: a Gummi flight (#205)
+
+No route reached a Gummi flight, so a change to the Gummi code (#196's `gumskip=1`) had nothing in the gate to
+show a wrong ship, a crash in the flight or a change in its counters. Run folders:
+`runtime/autopilot/runs/auto-205-1/`, VPK `autopilot-3192103d.vpk`; captures are the Vita3K window at each `hold=`
+frame (`run.sh` there, with its own `watch.sh`: see "Captures with another Vita3K open" below).
+
+**The pad** is `tests/host/pads/gummi_vita.txt` as it was (2026-11-08): `gummi_en.txt` for the Vita's card, so it
+loads save 06 (Agrabah, five DOWNs on the load list, as `dj_fight_vita.txt` does) from the `mc-autopilot` folder
+(above), walks to the save point, picks the Save Menu's Gummi Ship, turns Select World to the Warp Hole and
+departs. No `goto=` and no `skipscenes=1`: the route never leaves the save's world by a jump, and the Gummi
+Ship's own screens are what the CIRCLEs answer. Every run reached the save's room (world 8 room 7) at 2,530 and
+loaded wm.x (the flight's code) before the flight.
+
+**What the captures show** (`g-cap2`; `g-try1`, 11,000 frames, agrees): at 7,200 the flight has started (score
+0000, radar, the ship in the middle of the screen); at 7,400, 7,650, 7,900 and 8,150 the ship flies through the
+Warp Hole's crystals and blocks, with targets and the score rising. By 8,390 a white flash covers the screen and at
+8,600 it is all white; at 8,900 (and 9,000 in `g-try1`) the flight goes on (an enemy ship ahead, score 0041). On
+the host the flight's radar is up from ~7,400 to ~10,100 (`gummi_en.txt`'s header); in Vita3K `g-try1` shows it
+to ~9,900.
+
+**The scene** `gummi-warp-hole-flight`, frames 7,200-8,100 (three windows: 7,201-7,500, 7,501-7,800,
+7,801-8,100), ends before the flash. Counters (`g-r1`): 296 draws, 41,600 vertices, 595 VU1 runs (447 native),
+24 GS stores (9,176 quadwords) and 3.1 particle effects a frame: the heaviest scene in draws and VU1 runs.
+
+**Stable.** `perf_report.py --noise 0.02`, `g-r1` against `g-r2` (the route's config, `gummi-perf.txt`): every
+counter "same", +0.0 %. The scene's three `vpk-perfcount` lines are byte for byte the same in `g-r1`, `g-r2` and
+the capture run `g-cap2` (`hold=` does not move them), and `g-try1` differs by 6 draws in one window (every counter
+"same"). All runs exit 0 with `kh1-vita: 9000 frames: stop`; the route takes ~160 s (`g-r1` / `g-r2` 160 s each,
+the capture runs ~230 s). `cdasync=0 snd=0` are passed as on the other routes (see "The dj route").
+
+**Captures with another Vita3K open.** #177's `watch.sh` grabs the window of the first Vita3K that `pgrep`
+finds. When another project's Vita3K is running at the same time (it does not take this game's lock), that is
+the wrong window: `g-cap`'s pictures are another game's loading screen. `runs/auto-205-1/watch.sh` picks the
+Vita3K started with this run's `vita3k-config.yml` (`pgrep -f "Vita3K.*-c $out/vita3k-config.yml"`).
+
+On the Vita the route needs the same card (save 06 five DOWNs from 01) and has not been run there.
+
+## The tt and tt2 routes with cdasync=0 snd=0 (#193)
+
+Batches 5 and 6 had to rerun `tt` / `tt2` and lean on the noise rule: between runs of the same VPK their texture
+counters moved by up to ~0.07 KiB a frame (batch 5 against 5b, `tt2` `tex.kib` 0.124 against 0.089; the First
+District event +20-27 % in 5b and 6). That is the `dj` route's wobble (above): the room's arrival moves by a frame
+with the read thread and the sound's transfers. #193 ran both routes twice with `cdasync=0 snd=0` added, VPK
+`autopilot-23c95a6d.vpk` (batch 6), run folders `runtime/autopilot/runs/auto-193-1/` (`tt-r1`, `tt-r2`, `tt2-r1`,
+`tt2-r2`; all exit 0 with the stop line, `tt` 134 / 130 s, `tt2` 96 / 96 s).
+
+Every run reached the save's room at 2,530 and the town at 2,838 (the batch-6 runs without the switches: 2,544 and
+2,852). `perf_report.py --noise 0.02`, r1 against r2 (`tt-perf.txt`, `tt2-perf.txt`):
+
+| scene | result |
+| --- | --- |
+| `tt-first-district-event` | every counter "same"; draws 123.51 / 123.47, the largest change 0.1 % (`pipe.sets`, `tgt.uploads`, `clut.readbacks`), `tex.kib` 0.227 both |
+| `tt-first-district-walk` | every counter identical |
+| `tt2-second-district-walk` | every counter identical |
+
+So both routes now carry `cdasync=0 snd=0`, as `dj` does. Like `dj`'s, their counters then leave out the disc's
+read thread and the sound server (the null one); the game's defaults (`cdasync=1`, `snd=1`) are unchanged. The
+arrival is 14 frames earlier than without the switches, and the counters differ from batch 6's runs
+(`vs-batch6.txt`: `tex.kib` -20 % in the event and -24 % in the walk, `ppp.parts` -18 % in the walk, `tt2`
+`tex.kib` +40 %), so a baseline taken without the switches does not compare with these routes: the next baseline
+has to be run with them. The scenes keep their frame ranges and windows (2,100, 900 and 900 frames counted).
+

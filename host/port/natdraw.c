@@ -2106,6 +2106,128 @@ u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*m
     return 2 + n * 2 + nmat * 4;
 }
 
+/* #197 (docs/tt-room10-walks.md "F3 made"; config gumhome=, host KH1_HOST_GUMHOME): kh1_natvbgum_at gives the entry a hit
+ * hands over, at a home (natdraw.h KH1_NAT_VB_HOME) the GPU thread's draw can join.  A Gummi entry's vertices read u_m[0
+ * ..] (matrix 0, colour blocks 2 + b), so two runs joined only when all their matrices were the same.  Each hit now picks
+ * a home h = k x nmat (k < gumhome, h + nmat <= natmats) at or after the end of the one before it (the same home when its
+ * matrices are the one before's, so the hit's payloads and the ops pipes.c merges by equal matrices share it), and an
+ * entry at h is a copy of e with h added to every vertex's matrix and colour block index (made on first use, in the same
+ * ring, stale with e).  gumhome 0 or 1: every hit at home 0, as before.  kh1_natgumhome_n: hits at home 0, hits from a
+ * copy at a home past 0, copies made, copies not made (no room: drawn at home 0).  Game thread only; declared where
+ * it is used (vu1_draw.h, host/vita/main.c, host/null/main.c) */
+int kh1_natgumhome = 8;
+u32 kh1_natgumhome_n[4];
+static u32 gh_end, gh_nm, gh_h, gh_valid;
+static u32 gh_m[(KH1_GUM_BLKS + 2) * 16];
+/* e's copy at home h: found, or made from e (its vertices read back once, the indices from their cached copy) */
+static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
+    u32 pg = e->prog | h << 12, vs = (u32)sizeof(KH1GpuVertLit), gl, cl, voff, j, r, gen = e->gen, seq0 = e->seq, c;
+    const u8 *sv, *si;
+    u8 *dv;
+    u16 *dx;
+    KH1NatVb *v;
+    s32 i;
+    static u8 tmp[64 * sizeof(KH1GpuVertLit)];
+    for (i = vb_bucket[vb_key(e->src, e->lim, pg, 0, 0, 0) & (VB_BUCKETS - 1)]; i >= 0; i = vbe[i].next) {
+        v = &vbe[i];
+        if (v->src == e->src && v->lim == e->lim && v->prog == pg && !v->rgba && !v->f && !v->flags) {
+            if (v->gh[0] == e->gh[0] && v->gh[1] == e->gh[1] && v->nv == e->nv && v->ni == e->ni) return v;
+            vb_unmap(v);
+            break;
+        }
+    }
+    gl = (vs + e->nv * vs + e->ni * 2 + 31) & ~31u;
+    cl = e->nrec * 2;
+    /* e in flight while the ring makes room, so it is not freed under the copy (at worst it leaves the lookup) */
+    e->seq = kh1_natvb_seq + 1 ? kh1_natvb_seq + 1 : 1;
+    v = vb_alloc(gl, cl);
+    e->seq = seq0;
+    if (!v) return 0;
+    if (!e->live || e->gen != gen) return 0; /* (cannot happen: e was in flight) */
+    v->src = e->src;
+    v->lim = e->lim;
+    v->prog = pg;
+    v->rgba = v->f = v->flags = 0;
+    v->nrec = e->nrec;
+    v->nmat = e->nmat;
+    v->mbody = 0;
+    v->home = h;
+    v->sk = 3;
+    v->last[0] = v->last[1] = v->last[2] = -1;
+    v->hf[0] = v->hf[1] = v->hs[0] = v->hs[1] = 0;
+    v->gh[0] = e->gh[0];
+    v->gh[1] = e->gh[1];
+    v->msrc = v->skip = 0;
+    v->nskip = 0;
+    for (j = 0; j < KH1_NATVB_X13; j++) v->x13[j] = -1;
+    v->gitem = v->gblk = 0;
+    v->gkq = 0;
+    v->gnitem = v->gncb = 0;
+    voff = (v->gpu_off + vs - 1) / vs * vs;
+    dv = kh1_natvb_mem + voff;
+    dx = (u16 *)(void *)(dv + e->nv * vs);
+    v->v = (KH1GpuVert *)(void *)dv;
+    v->ix = dx;
+    v->nv = e->nv;
+    v->ni = e->ni;
+    v->stub = &vb_cpu[v->cpu_off];
+    sv = (const u8 *)e->v;
+    for (j = 0; j < e->nv; j += c) { /* (a block at a time through cached memory: one read pass, one write pass) */
+        u32 k;
+        c = e->nv - j < 64 ? e->nv - j : 64;
+        memcpy(tmp, sv + j * vs, c * vs);
+        for (k = 0; k < c; k++) {
+            KH1GpuVertLit *t = (KH1GpuVertLit *)(void *)(tmp + k * vs);
+            t->pad[0] = (u8)((t->pad[0] & 0x80) | ((t->pad[0] & 0x7F) + h));
+            t->pad[1] = (u8)(t->pad[1] + h);
+        }
+        memcpy(dv + j * vs, tmp, c * vs);
+    }
+    si = (const u8 *)e->ix;
+    if (kh1_natvb_ixm && (u32)(si - kh1_natvb_mem) + e->ni * 2 <= ixm_bytes) si = kh1_natvb_ixm + (si - kh1_natvb_mem);
+    memcpy(dx, si, e->ni * 2);
+    for (r = 0; r < e->nrec; r++) {
+        memcpy(v->stub[r * 2], e->stub[r * 2], 32);
+        v->stub[r * 2 + 1][0] = (u32)(unsigned long)dv;
+        v->stub[r * 2 + 1][1] = (u32)(unsigned long)(dx + ((const u16 *)(unsigned long)e->stub[r * 2 + 1][1] - e->ix));
+        v->stub[r * 2 + 1][2] = KH1_NAT_VB_COUNT(e->stub[r * 2 + 1][2]) | h << 24;
+    }
+    j = vb_key(v->src, v->lim, v->prog, 0, 0, 0) & (VB_BUCKETS - 1);
+    v->next = vb_bucket[j];
+    vb_bucket[j] = (s32)(v - vbe);
+    vb_mirror(v);
+    v->inmap = 1;
+    kh1_natgumhome_n[2]++;
+    return v;
+}
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
+    u32 h, k;
+    KH1NatVb *v;
+    if (kh1_natgumhome < 2 || kh1_natvb_dry || !nmat || nmat > KH1_GUM_BLKS + 2 || nmat * 2 > kh1_nat_mats) {
+        kh1_natgumhome_n[0]++;
+        return e;
+    }
+    if (gh_valid && nmat == gh_nm && !memcmp(mats, gh_m, nmat * 64)) h = gh_h; /* (the one before's matrices: its home) */
+    else {
+        k = (gh_end + nmat - 1) / nmat;
+        if (k >= (u32)kh1_natgumhome || (k + 1) * nmat > kh1_nat_mats) k = 0;
+        h = k * nmat;
+        memcpy(gh_m, mats, nmat * 64);
+        gh_nm = nmat;
+        gh_valid = 1;
+    }
+    v = h ? gum_copy(e, h) : e;
+    if (!v) {
+        kh1_natgumhome_n[3]++;
+        h = 0;
+        v = e;
+    }
+    gh_h = h;
+    gh_end = h + nmat;
+    kh1_natgumhome_n[h ? 1 : 0]++;
+    return v;
+}
+
 /* the vertex shader's colour (shadergen.c KH1_VERT_LIT) of a lit vertex with the hit's matrices, a channel at a time */
 static u32 gum_rgba(const KH1GpuVertLit *t, const u32 (*mats)[4]) {
     f32 a[4], c, nn[3];

@@ -14,3 +14,8 @@ path vita/runtime/audioout
 path vita/runtime/discimage
 path vita/runtime/touch
 path vita/runtime/modmenu
+# Vendored by hand from a later kit commit (#168, #172); tools/vendor.sh reads only one commit, so it skips these
+# "#+" lines. vita/tools/perf_report.py is not vendored (vita/tools stays at the commit above). To check them, strip
+# the "#+ " prefix into a VENDORED of its own and run tools/vendor.sh --check on that copy.
+#+ commit 31295be7828554c037653a883c63aba4c2bd9265
+#+ path vita/runtime/perfcount

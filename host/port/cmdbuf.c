@@ -964,6 +964,33 @@ void kh1_cmd_native_skin(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPas
 int kh1_cmd_natvbjoin = 1;
 u32 kh1_cmd_natvb_joins;
 u32 kh1_cmd_natvb_nojoin[4];
+/* #197: kh1_cmd_natvb_nojoin[1] by its first failing test: the cull mode, the vertex form, the texture or palette slot,
+ * the batch key; and the same four, joins and nojoin's four kinds for the Gummi's cached runs alone (host/null/pipes.c
+ * sets kh1_cmd_in_gum around them).  Declared where they are read (host/vita/main.c, host/null/main.c) */
+u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4];
+u32 kh1_cmd_natvb_gjoins, kh1_cmd_natvb_gnojoin[4];
+int kh1_cmd_in_gum;
+/* #197: a refusal of kind k (nojoin's index), the Gummi's counted apart too */
+#define VB_NOJOIN(k) (kh1_cmd_natvb_nojoin[k]++, kh1_cmd_in_gum ? (void)kh1_cmd_natvb_gnojoin[k]++ : (void)0)
+/* #197: a Gummi run's key refusals by the key's part that differs (each counted): the pipelines (blend, depth, shader),
+ * the uniforms, the sampler, TEX0 (the texture or its palette), the rest (target, scissor) */
+u32 kh1_cmd_natvb_gkeyw[5];
+static void vb_keyw(const KH1BatchKey *a, const KH1BatchKey *b) {
+    if (a->n != b->n || a->setup != b->setup || memcmp(a->pipe, b->pipe, sizeof a->pipe) ||
+        memcmp(&a->setup_pipe, &b->setup_pipe, sizeof a->setup_pipe))
+        kh1_cmd_natvb_gkeyw[0]++;
+    if (memcmp(&a->u, &b->u, sizeof a->u)) kh1_cmd_natvb_gkeyw[1]++;
+    if (memcmp(&a->sampler, &b->sampler, sizeof a->sampler)) kh1_cmd_natvb_gkeyw[2]++;
+    if (a->tex0_lo != b->tex0_lo || a->tex0_hi != b->tex0_hi) kh1_cmd_natvb_gkeyw[3]++;
+    if (a->rt != b->rt || a->psm != b->psm || a->depth != b->depth || a->fbp != b->fbp || a->fbw != b->fbw ||
+        a->sx0 != b->sx0 || a->sy0 != b->sy0 || a->sx1 != b->sx1 || a->sy1 != b->sy1)
+        kh1_cmd_natvb_gkeyw[4]++;
+}
+static void vb_state(u32 why) {
+    kh1_cmd_natvb_state[why]++;
+    if (kh1_cmd_in_gum) kh1_cmd_natvb_gstate[why]++;
+    VB_NOJOIN(1);
+}
 u32 kh1_cmd_natvb_boundary[KH1_NATVB_BOUND_COUNT];
 u32 kh1_cmd_natvb_clut[KH1_NATVB_CLUT_COUNT];
 u32 kh1_cmd_natvb_keep[KH1_NATVB_KEEP_COUNT];
@@ -1013,7 +1040,7 @@ static void vb_boundary_before(KH1CmdRec *r) {
     else
         why = KH1_NATVB_BOUND_HELD; /* the only remaining first-gate condition */
     kh1_cmd_natvb_boundary[why]++;
-    kh1_cmd_natvb_nojoin[0]++;
+    VB_NOJOIN(0);
 }
 
 /* 0.0.99: a CLUT command can be a GPU no-op (a palette binding already in
@@ -1062,7 +1089,7 @@ static void vb_boundary_draw(const KH1Cmd *c) {
     else
         why = KH1_NATVB_BOUND_INELIGIBLE; /* lost, wide target, pass mismatch, or no arena */
     kh1_cmd_natvb_boundary[why]++;
-    kh1_cmd_natvb_nojoin[0]++;
+    VB_NOJOIN(0);
 }
 
 /* 0.0.100: identify which cache produced a kept 32-bit index list and
@@ -1152,25 +1179,36 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         vb_boundary_draw(c);
         return 0;
     }
-    if (c->cull != (cull & ~KH1_NAT_LIN) || c->skin != skin ||
-        (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot))) { /* (2026-11-07: or its vertex size) */
-        kh1_cmd_natvb_nojoin[1]++;
+    if (c->cull != (cull & ~KH1_NAT_LIN)) { /* (#197: each test counted apart) */
+        vb_state(0);
         return 0;
     }
-    if (memcmp(key_of(r, d, p, &k), c->k, sizeof k)) {
-        kh1_cmd_natvb_nojoin[1]++;
+    if (c->skin != skin) { /* (2026-11-07: or its vertex size) */
+        vb_state(1);
         return 0;
+    }
+    if (d->pipe[0].shader.tex && (c->tslot != r->tslot || c->pslot != r->pslot)) {
+        vb_state(2);
+        return 0;
+    }
+    {
+        const KH1BatchKey *nk = key_of(r, d, p, &k);
+        if (memcmp(nk, c->k, sizeof k)) {
+            if (kh1_cmd_in_gum) vb_keyw(nk, c->k);
+            vb_state(3);
+            return 0;
+        }
     }
     if (r->in_same) { /* (natvbmap) the draw's own matrices, already in the ring */
         if (home + nmat != c->nmat) {
-            kh1_cmd_natvb_nojoin[2]++;
+            VB_NOJOIN(2);
             return 0;
         }
         mend = r->uring.head;
         gap = 0;
         nmat = 0;
     } else if (home + nmat > kh1_nat_mats) {
-        kh1_cmd_natvb_nojoin[2]++;
+        VB_NOJOIN(2);
         return 0;
     } else {
         mend = c->moff + (c->nmat - c->mlo) * 64u;
@@ -1178,14 +1216,14 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
             const u8 *held;
             u32 same;
             if (!kh1_cmd_natvboverlap || home < c->mlo) {
-                kh1_cmd_natvb_nojoin[2]++;
+                VB_NOJOIN(2);
                 return 0;
             }
             same = nmat < c->nmat - home ? nmat : c->nmat - home;
             held = r->uring.base + r->uring.cur * r->uring.slot + c->moff + (home - c->mlo) * 64u;
             if (memcmp(held, mats, same * 64u)) {
                 kh1_cmd_natvboverlap_diff++;
-                kh1_cmd_natvb_nojoin[2]++;
+                VB_NOJOIN(2);
                 return 0;
             }
             overlapped = same;
@@ -1197,7 +1235,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
             gap = (home - c->nmat) * 64u;
     }
     if (r->uring.head != mend || gap + nmat * 64u > r->uring.slot - mend || c->nv + n > VB_JOIN_MAX_I) {
-        kh1_cmd_natvb_nojoin[3]++;
+        VB_NOJOIN(3);
         return 0;
     }
     /* 2026-11-08 (natvbrel=1, the default): the indices count from the draw's first run's entry (xv stays it), not
@@ -1207,7 +1245,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         b = (u32)((const u8 *)xv - (const u8 *)c->xv) / vs; /* (in vertices of its size: natdraw.c puts a skinned
                                                               * entry's vertices at a multiple of it, so the gap is too) */
         if ((const u8 *)xv < (const u8 *)c->xv || b >= VB_JOIN_SPAN) {
-            kh1_cmd_natvb_nojoin[3]++;
+            VB_NOJOIN(3);
             kh1_cmd_natvb_far++;
             return 0;
         }
@@ -1221,14 +1259,14 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         if (c->xoff > kh1_natjc_bytes || bytes > kh1_natjc_bytes - c->xoff ||
             (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head) {
             kh1_cmd_natjcext_noroom++;
-            kh1_cmd_natvb_nojoin[3]++;
+            VB_NOJOIN(3);
             return 0;
         }
         jb_close(r); /* a natjc map list cannot be a natjcb follow */
         o = (u32 *)kh1_ring_alloc(&r->vring, bytes, (u32)sizeof(KH1GpuVert));
         if (!o) {
             kh1_cmd_natjcext_noroom++;
-            kh1_cmd_natvb_nojoin[3]++;
+            VB_NOJOIN(3);
             return 0;
         }
         memcpy(o, kh1_natjc_mem + c->xoff, bytes);
@@ -1251,13 +1289,14 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         c->nv += n;
         c->prims++;
         kh1_cmd_natvb_joins++;
+    if (kh1_cmd_in_gum) kh1_cmd_natvb_gjoins++;
         if (overlapped) kh1_cmd_natvboverlap_hits++;
         return 1;
     }
     if (jb_virtual(r, c)) jb_materialize(r, c);
     if (c->lost || (c->xi32 ? r->vring.head != c->v0 * 32u + c->nv * 4u || n * 4u > r->vring.slot - r->vring.head
                             : (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head)) {
-        kh1_cmd_natvb_nojoin[3]++;
+        VB_NOJOIN(3);
         return 0;
     }
     if (!c->xi32) { /* the draw's own indices, now 32-bit ones in the ring, at a vertex boundary of it */
@@ -1279,6 +1318,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     c->nv += n;
     c->prims++;
     kh1_cmd_natvb_joins++;
+    if (kh1_cmd_in_gum) kh1_cmd_natvb_gjoins++;
     if (keptjc) kh1_cmd_natjcext_joins++;
     if (overlapped) kh1_cmd_natvboverlap_hits++;
     jb_note(r, c, xv, xi, n, home0, skin);
@@ -1310,6 +1350,45 @@ static void vb_check(const KH1GpuVert *xv, const u16 *xi, u32 n, u32 nmat, u32 h
                    c ? c->nmat : 0);
     }
 }
+/* #197 (gumhome): the lit form's vertices (vertex.h KH1GpuVertLit: natvb12's and the Gummi's), whose colour block index
+ * (pad[1]) must be in the run's matrices too; and after the draw, the run's matrices where the command keeps them (its
+ * home in the draw's matrices), so a joined run reads its own */
+u32 kh1_cmd_natvb_mchecked, kh1_cmd_natvb_mbad;
+static void vb_check_lit(const u8 *xv, const u16 *xi, u32 n, u32 nmat, u32 home, const KH1CmdRec *r) {
+    u32 i, bad = 0;
+    for (i = 0; i < n; i++) {
+        const KH1GpuVertLit *t = (const KH1GpuVertLit *)(const void *)(xv + xi[i] * KH1_VTX_LIT_STRIDE);
+        u32 mi = t->pad[0] & 0x7F, ci = t->pad[1];
+        if (mi < home || mi + 1 >= home + nmat || ci < home || ci >= home + nmat) bad++;
+    }
+    kh1_cmd_natvb_checked += n;
+    if (!bad) return;
+    kh1_cmd_natvb_bad += bad;
+    {
+        static u32 said;
+        const KH1Cmd *c = r->cur >= 0 ? &r->cmd[r->cur] : 0;
+        if (said++ < 12)
+            printf("kh1-natvbcheck: %u of %u lit indices outside home %u + %u matrices; the list's last command: mlo %u, "
+                   "nmat %u\n", bad, n, home, nmat, c ? c->mlo : 0, c ? c->nmat : 0);
+    }
+}
+static void vb_check_mats(const KH1CmdRec *r, const f32 *mats, u32 nmat, u32 home) {
+    const KH1Cmd *c = r->cur >= 0 ? &r->cmd[r->cur] : 0;
+    const u8 *u;
+    kh1_cmd_natvb_mchecked++;
+    if (!c || c->lost || home < c->mlo || home + nmat > c->nmat) {
+        kh1_cmd_natvb_mbad++;
+        return;
+    }
+    u = r->uring.base + r->uring.cur * r->uring.slot + c->moff + (home - c->mlo) * 64u;
+    if (memcmp(u, mats, nmat * 64u)) {
+        static u32 said;
+        kh1_cmd_natvb_mbad++;
+        if (said++ < 12)
+            printf("kh1-natvbcheck: a cached run's %u matrices at home %u differ in its draw (mlo %u, nmat %u)\n", nmat,
+                   home, c->mlo, c->nmat);
+    }
+}
 int kh1_cmd_native_vb(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, const KH1GpuVert *xv, const u16 *xi,
                       u32 n, const f32 *mats, u32 nmat, u32 home, u32 cull, u32 seq) {
     return kh1_cmd_native_vbs(r, d, p, xv, xi, n, mats, nmat, home, cull, seq, 0);
@@ -1319,10 +1398,12 @@ int kh1_cmd_native_vbs(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass 
     int drawn;
     if (!n || !xi || home + nmat > KH1_NAT_MATS || skin > 6) return 0; /* (2026-11-12: 5, the five-bone entries; 6 PPP's) */
     if (kh1_cmd_natvbcheck && (!skin || skin == 4)) vb_check((const KH1GpuVert *)xv, xi, n, nmat, home, r);
+    if (kh1_cmd_natvbcheck && skin == 3) vb_check_lit((const u8 *)xv, xi, n, nmat, home, r);
     if ((s32)(seq - r->xseq) > 0) r->xseq = seq;
     r->in_xi = xi;
     r->in_home = home;
     drawn = native(r, d, p, (const KH1GpuVert *)xv, n, mats, nmat, cull, skin);
+    if (drawn && kh1_cmd_natvbcheck && skin == 3) vb_check_mats(r, mats, nmat, home);
     r->in_xi = 0;
     r->in_home = 0;
     return drawn;

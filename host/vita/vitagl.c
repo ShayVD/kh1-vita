@@ -1,8 +1,10 @@
 /* vitaGL implementation of the existing command stream. KH1Gxm* names are
  * recorder ABI names; this file submits graphics only through vitaGL APIs. */
 #include <psp2/io/fcntl.h>
+#include <psp2/kernel/dmac.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +23,7 @@
 #include "platform/texcache.h"
 #include "platform/texfmt.h"
 #include "progkeys.h"
+#include "vgl_pc.h"
 #include "vgl_shader.h"
 #include "vgl_ui.h"
 #include "vita.h"
@@ -56,6 +59,13 @@ static u32 gs_tex_stamp(u32 lo, u32 hi) {
     return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi)
            : kh1_gsq_gq   ? kh1_gsmem_tex_ver(lo, hi)
                           : kh1_gsmem_tex_stamp(lo, hi);
+}
+/* #195 (docs/gs-frame-op.md "Back to the copies"): which count gs_tex_stamp's number is from (1 the copy's takes, 2
+ * the live pages' content versions, 3 their write stamps).  The three are unrelated counts, so a loose texture stamped
+ * from one is never taken as current by a number from another: pipes.c gives the copies up (kh1_pipes_snap 0) when one
+ * cannot be had and, since #195, takes them up again later */
+static u32 gs_tex_src(void) {
+    return kh1_pipes_snap ? 1 : kh1_gsq_gq ? 2 : 3;
 }
 static KH1GxmRec rec;
 static u32 frames, draws, skipped, scenes, scene_no, finish_seen, gxm_frame_no;
@@ -110,17 +120,14 @@ const u32 kh1_vita_st_count = ST_N;
 /* 2026-11-14: the submit by pass.  kh1_vita_pc: each pass kind's GL work in counts (row 8: outside any scene), always
  * counted (an increment each); kh1_vita_stp_us: subtime=1's steps charged to the pass they ran in.  The watchdog prints
  * both with subtime=1 (`pass` lines) */
-enum {
-    PC_SCENES, PC_DRAWS, PC_VERTS, PC_PROG, PC_PIPE, PC_STENCIL, PC_CULL, PC_TEXOP, PC_TEXMODE, PC_UNI_SET, PC_UNI_KEPT,
-    PC_MAT_SET, PC_MAT_KEPT, PC_UNI_UP, PC_ATTR_SET, PC_PEND_BLK, PC_RB, PC_TU, PC_NOLOAD, PC_NOSTORE, PC_FLUSH, PC_N
-};
+/* (the PC_* columns: vgl_pc.h, read by perfcount.c too) */
 const char *const kh1_vita_pc_name[PC_N] = {
     "scenes", "draws", "vertices", "program switches", "pipeline sets", "stencil sets", "cull sets", "texture ops",
     "texture mode sets", "uniforms set", "kept", "matrix sets", "kept", "draws with a uniform upload", "attribute sets",
     "upload blocks written", "CLUT readbacks", "target uploads", "no depth load", "no depth store", "flushes inside"
 };
 const u32 kh1_vita_pc_count = PC_N;
-volatile u32 kh1_vita_pc[9][PC_N], kh1_vita_stp_us[9][ST_N];
+volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_stp_us[9][ST_N];
 static u32 st_pass = 8;
 #define PC(x) (kh1_vita_pc[st_pass][x]++)
 int kh1_vita_subtime;
@@ -455,6 +462,7 @@ typedef struct {
     u32 w, h, psm, lo, hi, stamp, frame;
     u32 swz; /* 2026-11-12 (texswz): stored SCE_GXM_TEXTURE_SWIZZLED */
     u32 ver; /* 2026-11-12 (regtile): bumped by every store, so a tile texture made from it is made again */
+    u32 src; /* #195 (loose): gs_tex_src of its stamp */
     void *mem;
 } Texture;
 static Texture tex[KH1_TEXCACHE_SLOTS], loose[32];
@@ -789,7 +797,7 @@ static void tex0_clamp(u32 *lo, u32 *hi) {
 }
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
-    u32 i, stamp = gs_tex_stamp(lo, hi), w = 1u << (lo >> 26 & 15),
+    u32 i, stamp = gs_tex_stamp(lo, hi), src = gs_tex_src(), w = 1u << (lo >> 26 & 15),
            h = 1u << ((lo >> 30 | hi << 2) & 15);
     Texture *m = 0;
     if (w > 1024 || h > 1024) {
@@ -801,7 +809,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             m = &loose[i];
             break;
         }
-    if (m && m->stamp != stamp && m->frame == loose_frame) {
+    if (m && (m->stamp != stamp || m->src != src) && m->frame == loose_frame) {
         tm_why = TM_LOOSE_CHANGED;
         return 0;
     }
@@ -814,7 +822,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         tm_why = TM_LOOSE_BUSY;
         return 0;
     }
-    if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp) {
+    if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp || m->src != src) {
         u32 k = (u32)(m - loose), n = w * h;
         SceUInt64 tb = TB_T();
         int rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
@@ -834,6 +842,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             kh1_loose_same_n++;
             kh1_loose_same_kib += n >> 8;
             m->stamp = stamp;
+            m->src = src;
             m->frame = loose_frame;
             return m;
         }
@@ -848,6 +857,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             loose_keep_put(k, pixels, n);
         kh1_loose_note(lo, hi, w * h, m->stamp, stamp, loose_frame);
         m->stamp = stamp;
+        m->src = src;
     }
     m->frame = loose_frame;
     return m;
@@ -3019,6 +3029,17 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     if (!ready)
         return;
     kh1_vgl_lock();
+    { /* #195: the readers switched between GS memory's frame copy and the live model (pipes.c gave the copies up or
+       * took them up again).  upstamp's held blocks were not followed while the live model was read (ps_store and
+       * ps_test need the copy's block ids), so the targets may no longer hold what they name: none held now */
+        static int ps_snap = -1;
+        if (kh1_pipes_snap != ps_snap) {
+            if (ps_snap >= 0)
+                for (i = 0; i < KH1_CMD_TARGETS; i++)
+                    ps_reset(i);
+            ps_snap = kh1_pipes_snap;
+        }
+    }
     expand_flow=kh1_profile_flow_begin(4);
     started = sceKernelGetProcessTimeWide();
     st_mark();
@@ -4092,27 +4113,58 @@ static void store_slow(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 s
 /* 2026-11-16 (config gsstore=, default 1; docs/gs-store-readback.md): 1, the store from a cached copy of the rows it
  * reads with the columns' weights planned once (gsstore.h), the same bytes; 0, the old loop.  gsstorechk=1 (off by
  * default) also runs the old loop into a second buffer and counts the stores whose bytes differ.  The last store's
- * times: [0] the wait for the GPU (finish_at), [1] the read, [2] gsstorechk's old loop */
-int kh1_vita_gsstore = 1, kh1_vita_gsstorechk;
+ * times: [0] the wait for the GPU (finish_at), [1] the read, [2] gsstorechk's old loop.
+ * 2026-11-18 (#140): gsstoredma=1 (the default) moves the rows out of the target (CDRAM, uncached for the CPU) into
+ * cached RAM with the DMA controller (sceDmacMemcpy), a block of rows at a time (gsstore.h kh1_gsst_store_blocks);
+ * 0, the CPU's NEON row copy (2026-11-16).  gsstoresplit=1 (off by default) times the copy and the averaging apart:
+ * kh1_vita_store_split, the last store's copy us, average us, blocks copied, blocks the CPU copied */
+int kh1_vita_gsstore = 1, kh1_vita_gsstorechk, kh1_vita_gsstoredma = 1, kh1_vita_gsstoresplit;
 volatile u32 kh1_vita_store_us[3], kh1_vita_store_fast, kh1_vita_store_chk, kh1_vita_store_bad;
+volatile u32 kh1_vita_store_split[4], kh1_vita_store_dma;
 static KH1GsstPlan *gsst_plan;
 static u32 *gsst_buf, gsst_cap;
+#define GSST_BLOCK_BYTES (256u * 1024u) /* the DMA's block: ~64 rows of a 1024-texel stride, ~9 copies a store */
+static u32 gsst_clock(void) { return (u32)sceKernelGetProcessTimeWide(); }
+/* the DMA controller's copy, as vitaGL's vgl_memcpy takes it (mem_utils.h): blocks of 8 KB and more between user
+ * addresses below 0x81000000; sceDmacMemcpy keeps the CPU's caches of both ranges in step (gsstorechk=1 checks the
+ * bytes on the console) */
+static int gsst_dmac(void *dst, const void *src, u32 bytes) {
+    if (bytes < 0x2000u || (u32)(unsigned long)src >= 0x81000000u || (u32)(unsigned long)dst >= 0x81000000u)
+        return 0;
+    return sceDmacMemcpy(dst, src, bytes) >= 0;
+}
 static int store_fast(const Target *t, u32 n, u32 x, u32 y, u32 w, u32 h, f32 sc, f32 ox, f32 kx, u8 *dst) {
-    u32 need;
+    KH1GsstSplit sp;
+    u32 need, span;
     if (!gsst_plan && !(gsst_plan = malloc(sizeof *gsst_plan)))
         return 0;
     if (!kh1_gsst_plan(gsst_plan, t->w, x, w, sc, ox, kx, kh1_blend_load_alpha))
         return 0;
-    need = gsst_plan->hi - gsst_plan->lo + 16;
+    span = gsst_plan->hi - gsst_plan->lo;
+    need = span + 16;
+    if (kh1_vita_gsstoredma && need < GSST_BLOCK_BYTES / 4)
+        need = GSST_BLOCK_BYTES / 4;
     if (need > gsst_cap) {
-        u32 *b = malloc(need * 4);
+        u32 *b = memalign(64, need * 4);
         if (!b)
             return 0;
         free(gsst_buf);
         gsst_buf = b;
         gsst_cap = need;
     }
-    kh1_gsst_store(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf);
+    memset(&sp, 0, sizeof sp);
+    sp.clk = kh1_vita_gsstoresplit ? gsst_clock : 0;
+    if (kh1_vita_gsstoredma) {
+        kh1_gsst_store_blocks(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf, gsst_cap,
+                              gsst_dmac, &sp);
+        kh1_vita_store_dma++;
+    } else {
+        kh1_gsst_store(gsst_plan, (const u32 *)t->mem, t->stride, t->h, sc, y, h, n, dst, gsst_buf, &sp);
+    }
+    kh1_vita_store_split[0] = sp.copy_us;
+    kh1_vita_store_split[1] = sp.avg_us;
+    kh1_vita_store_split[2] = sp.blocks;
+    kh1_vita_store_split[3] = sp.cpu;
     return 1;
 }
 int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 gw, u8 *dst) {
@@ -4138,6 +4190,7 @@ int kh1_vita_gxm_store(u32 ti, u32 psm, u32 x, u32 y, u32 w, u32 h, f32 vw, u32 
         if (x == 0 && w == gw) kx = vw / (f32)gw * sc; /* the view squeezed: target texels a column */
         else ox = (vw - (f32)gw) * 0.5f;              /* the canvas's pixels */
     }
+    kh1_vita_store_split[0] = kh1_vita_store_split[1] = kh1_vita_store_split[2] = kh1_vita_store_split[3] = 0;
     if (kh1_vita_gsstore && store_fast(t, n, x, y, w, h, sc, ox, kx, dst))
         kh1_vita_store_fast++;
     else

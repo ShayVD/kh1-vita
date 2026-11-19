@@ -23,3 +23,9 @@ func_00116368	9	host/ovr/coll.c	mapcoll's tree walk: each node's box against the
 func_001c1f80	-	host/ovr/scenetime.c	script_vm: the room script's driver, in passes of the room's own step while an event runs
 func_001c3408	-	host/ovr/scenetime.c	script_vm: the second script set's driver, the same
 func_001e0338	-	host/ovr/scenetime.c	voice: the script's play of a voice clip, logged with scenelog=1
+# Work counters (issue 187, docs/perfcount.md ppp.*; not the neon= mask): the effect stepper and one effect's step
+func_00181738	-	host/ovr/pppstep.c	ppp: the effect stepper's pass over the effect slots (resets the effects count)
+func_00183840	-	host/ovr/pppstep.c	ppp: one effect's step (ppp.steps, ppp.effects, ppp.parts)
+# Cutscene skip runs (issue 186, docs/di-room3-game-stall.md; config pppffwd=, not the neon= mask): with the two above,
+# each live effect stepped once a skip run's pass, its time still run through the 128 vblanks
+func_00183878	-	host/ovr/pppstep.c	ppp: an effect's end-of-step check (in a skip run, after its first: the time and the end test only)
