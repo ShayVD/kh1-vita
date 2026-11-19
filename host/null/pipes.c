@@ -1339,6 +1339,197 @@ typedef struct {
 
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg);
 extern int kh1_cmd_in_gum; /* #197 (cmdbuf.c): the Gummi's cached runs counted apart */
+
+/* #208 (config gumtex=1, host KH1_HOST_GUMTEX=1; profiling, off by default; docs/tt-room10-walks.md "F3b"): the
+ * Gummi's native ops by their draw state, a frame at a time.  natvbjoin refuses a Gummi run for "another state" when
+ * the op before it drew with another texture or palette, so this counts what the game's order asks for: the ops, the
+ * state changes between one Gummi op and the next, the distinct states (and textures) a frame, and what an exact
+ * reorder could save: the ops that may be drawn in any order (one GPU draw, no blend, depth tested and written, no
+ * stencil, no frame read) in runs of such ops with no other draw and no new pass between them (a segment), whose state
+ * changes would fall to the segment's distinct states less one.  kh1_pipes_gt[]:
+ *   0 frames with a Gummi op, 1 Gummi ops, 2 their runs (stubs drawn), 3 state changes between Gummi ops, 4 of them
+ *   with the same TEX0 (palette slot or the rest of the state), 5 changes with another draw or pass between, 6 the
+ *   frames' distinct states summed, 7 the most in a frame, 8 the frames' distinct TEX0 summed, 9 the most in a frame,
+ *   10 ops that may be reordered, 11 blended, 12 alpha-tested (they discard), 13 no Z write, 14 segments of two ops or
+ *   more, 15 the changes inside those segments, 16 the same after the ideal order (distinct less one), 17 the most
+ *   changes in a frame; 18-20 as 14-16 for the ops that would be reordered if their blend and alpha test were left out
+ *   (one GPU draw, depth tested and written, no stencil or frame read): the bound on what a reorder could save were the
+ *   ops' alpha known to be 1.0 (the Gummi's ops all blend and test alpha).  An untextured op's state leaves the texture
+ *   and palette slots out (cmdbuf.c does not compare them for it) */
+int kh1_pipes_gumtex;
+u32 kh1_pipes_gt[21];
+#define GT_STATES 256
+#define GT_FRAME 64
+typedef struct {
+    KH1DrawState d;
+    s16 tslot, pslot;
+    u32 h, ops, runs, frames, lastf, clamp;
+} GtState;
+static GtState *gt_st;
+static u32 gt_nst, gt_full, gt_frame_n;
+static s32 gt_last = -1;   /* the frame's last Gummi op's state, -1 none */
+static u32 gt_end, gt_pass; /* rec->ncmd and rec->npass after it */
+static u16 gt_fs[GT_FRAME], gt_nfs, gt_ft[GT_FRAME], gt_nft, gt_fch;
+typedef struct { /* a segment of ops that may be reordered (0 strictly, 1 with the blend and alpha test left out) */
+    u16 st[GT_FRAME], n, ops;
+    u8 ok;
+} GtSeg;
+static GtSeg gt_sg[2];
+static void gt_seg_end(u32 k) {
+    GtSeg *g = &gt_sg[k];
+    if (g->ok && g->ops >= 2) {
+        kh1_pipes_gt[14 + k * 4]++;
+        kh1_pipes_gt[16 + k * 4] += g->n - 1u;
+    }
+    g->n = g->ops = 0;
+    g->ok = 0;
+}
+/* the frame's end (frame_begin) */
+static void gt_frame(void) {
+    if (gt_last >= 0 || gt_nfs) {
+        gt_seg_end(0);
+        gt_seg_end(1);
+        kh1_pipes_gt[0]++;
+        kh1_pipes_gt[6] += gt_nfs;
+        kh1_pipes_gt[8] += gt_nft;
+        if (gt_nfs > kh1_pipes_gt[7]) kh1_pipes_gt[7] = gt_nfs;
+        if (gt_nft > kh1_pipes_gt[9]) kh1_pipes_gt[9] = gt_nft;
+        if (gt_fch > kh1_pipes_gt[17]) kh1_pipes_gt[17] = gt_fch;
+    }
+    gt_frame_n++;
+    gt_last = -1;
+    gt_nfs = gt_nft = gt_fch = 0;
+    gt_end = gt_pass = 0;
+}
+static void gt_add(u16 *set, u16 *n, u16 v) {
+    u32 i;
+    for (i = 0; i < *n && set[i] != v; i++) ;
+    if (i == *n && *n < GT_FRAME) set[(*n)++] = v;
+}
+/* a Gummi op about to draw with last_d, rec's tslot / pslot and rec_r's CLAMP */
+static void gt_op(void) {
+    const KH1PipeKey *p = &last_d.pipe[0];
+    const u8 *b = (const u8 *)&last_d;
+    u32 h = 2166136261u, i, s, ok, ok2, between = 0, k;
+    s16 ts = p->shader.tex ? rec->tslot : -1, ps = p->shader.tex ? rec->pslot : -1;
+    if (!gt_st && !(gt_st = (GtState *)calloc(GT_STATES, sizeof *gt_st))) return;
+    for (i = 0; i < sizeof last_d; i++) h = (h ^ b[i]) * 16777619u;
+    h = (h ^ (u16)ts ^ (u32)(u16)ps << 16) * 16777619u;
+    for (s = 0; s < gt_nst; s++)
+        if (gt_st[s].h == h && gt_st[s].tslot == ts && gt_st[s].pslot == ps &&
+            !memcmp(&gt_st[s].d, &last_d, sizeof last_d))
+            break;
+    if (s == gt_nst) {
+        if (gt_nst == GT_STATES) {
+            gt_full++;
+            gt_last = -1;
+            return;
+        }
+        gt_st[s].d = last_d;
+        gt_st[s].tslot = ts;
+        gt_st[s].pslot = ps;
+        gt_st[s].h = h;
+        gt_nst++;
+    }
+    gt_st[s].ops++;
+    gt_st[s].clamp |= 1u << (rec_r.clamp_lo & 3) | 16u << (rec_r.clamp_lo >> 2 & 3);
+    if (gt_st[s].lastf != gt_frame_n + 1) {
+        gt_st[s].lastf = gt_frame_n + 1;
+        gt_st[s].frames++;
+    }
+    kh1_pipes_gt[1]++;
+    ok2 = last_d.n == 1 && p->ztest != KH1_ZTST_ALWAYS && p->zwrite && !p->stencil && !p->shader.fetch && !last_d.setup;
+    ok = ok2 && !p->blend;
+    if (ok) kh1_pipes_gt[10]++;
+    if (p->blend) kh1_pipes_gt[11]++;
+    if (p->shader.discard) kh1_pipes_gt[12]++;
+    if (!p->zwrite) kh1_pipes_gt[13]++;
+    if (gt_last >= 0) {
+        if (rec->npass != gt_pass || rec->ncmd < gt_end)
+            between = 1;
+        else
+            for (i = gt_end; i < rec->ncmd && !between; i++) between = rec->cmd[i].kind == KH1_CMD_DRAW;
+    }
+    if (gt_last >= 0 && (u32)gt_last != s) {
+        kh1_pipes_gt[3]++;
+        gt_fch++;
+        if (gt_st[gt_last].d.tex0_lo == last_d.tex0_lo && gt_st[gt_last].d.tex0_hi == last_d.tex0_hi)
+            kh1_pipes_gt[4]++;
+        if (between) kh1_pipes_gt[5]++;
+        else {
+            if (ok && gt_sg[0].ok) kh1_pipes_gt[15]++;
+            if (ok2 && gt_sg[1].ok) kh1_pipes_gt[19]++;
+        }
+    }
+    for (k = 0; k < 2; k++) {
+        GtSeg *g = &gt_sg[k];
+        u32 o = k ? ok2 : ok;
+        if (!o || between || !g->ok) gt_seg_end(k);
+        if (o) {
+            g->ok = 1;
+            g->ops++;
+            gt_add(g->st, &g->n, (u16)s);
+        }
+    }
+    gt_add(gt_fs, &gt_nfs, (u16)s);
+    for (i = 0; i < gt_nft; i++) {
+        const GtState *t = &gt_st[gt_ft[i]];
+        if (t->d.tex0_lo == last_d.tex0_lo && t->d.tex0_hi == last_d.tex0_hi) break;
+    }
+    if (i == gt_nft && gt_nft < GT_FRAME) gt_ft[gt_nft++] = (u16)s;
+    gt_last = (s32)s;
+}
+/* after the op: its runs, and where the next op starts looking for another draw */
+static void gt_op_end(u32 runs) {
+    if (gt_last >= 0) gt_st[gt_last].runs += runs;
+    kh1_pipes_gt[2] += runs;
+    gt_end = rec->ncmd;
+    gt_pass = rec->npass;
+}
+/* the states seen, most ops first (the host's end of run, KH1_HOST_GUMTEX=1; host/null/main.c has no line of its own:
+ * an atexit hook, below) */
+int printf(const char *, ...);
+int atexit(void (*)(void));
+static void gt_print(void) {
+    u32 i, j, n = gt_nst < 48 ? gt_nst : 48;
+    static u8 done[GT_STATES];
+    printf("kh1-host: gumtex=1: %u frames with a Gummi op: %u ops (%u runs), %u state changes between them (%u with the "
+           "same TEX0, %u with another draw or pass between); distinct states a frame %.1f (at most %u), TEX0s %.1f (at "
+           "most %u); ops that may be reordered %u, blended %u, alpha-tested %u, no Z write %u; segments %u, changes in "
+           "them %u, after the ideal order %u; with the blend and alpha test left out: segments %u, changes in them %u, after "
+           "the ideal order %u; most changes in a frame %u; %u states in all%s\n",
+           kh1_pipes_gt[0], kh1_pipes_gt[1], kh1_pipes_gt[2], kh1_pipes_gt[3], kh1_pipes_gt[4], kh1_pipes_gt[5],
+           kh1_pipes_gt[0] ? (double)kh1_pipes_gt[6] / kh1_pipes_gt[0] : 0.0, kh1_pipes_gt[7],
+           kh1_pipes_gt[0] ? (double)kh1_pipes_gt[8] / kh1_pipes_gt[0] : 0.0, kh1_pipes_gt[9], kh1_pipes_gt[10],
+           kh1_pipes_gt[11], kh1_pipes_gt[12], kh1_pipes_gt[13], kh1_pipes_gt[14], kh1_pipes_gt[15], kh1_pipes_gt[16],
+           kh1_pipes_gt[18], kh1_pipes_gt[19], kh1_pipes_gt[20], kh1_pipes_gt[17], gt_nst, gt_full ? " (table full)" : "");
+    for (j = 0; j < n; j++) {
+        const GtState *t;
+        u32 best = GT_STATES, lo, hi;
+        for (i = 0; i < gt_nst; i++)
+            if (!done[i] && (best == GT_STATES || gt_st[i].ops > gt_st[best].ops)) best = i;
+        if (best == GT_STATES) break;
+        done[best] = 1;
+        t = &gt_st[best];
+        lo = t->d.tex0_lo;
+        hi = t->d.tex0_hi;
+        printf("kh1-host: gumtex state %u: %u ops, %u runs, %u frames; TBP %04x TBW %u PSM %02x %ux%u TCC %u TFX %u "
+               "tslot %d pslot %d; CLAMP wms/wmt seen %02x; %s\n",
+               best, t->ops, t->runs, t->frames, lo & 0x3FFF, lo >> 14 & 63, lo >> 20 & 63, 1u << (lo >> 26 & 15),
+               1u << ((lo >> 30 | hi << 2) & 15), hi >> 2 & 1, hi >> 3 & 3, t->tslot, t->pslot, t->clamp,
+               t->d.n ? kh1_pipekey_str(&t->d.pipe[0]) : "nothing");
+    }
+}
+static void gt_on(void) {
+    static int once;
+    if (once) return;
+    once = 1;
+    if (getenv("KH1_HOST_GUMTEX")) {
+        kh1_pipes_gumtex = (int)strtoul(getenv("KH1_HOST_GUMTEX"), 0, 0);
+        if (kh1_pipes_gumtex) atexit(gt_print);
+    }
+}
+
 /* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"): the native ops drawn on the GPU thread by program kind
  * (0 P0 / P4, the map; 1 renderer B's P10 / P11 / P15 / P18; 2 P13; 3 the rest), counted, and their time in the timed
  * recording ops (1 in 8, x8) */
@@ -1367,7 +1558,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
          * batches (natdraw.h "P2 / P3 entries"), the map form's, with their fog and scroll rows after the matrix;
          * 2026-11-12: the Gummi's cached batches (natdraw.h natgummivb), lit vertices (form 3), their light rows and
          * colour blocks after the matrix */
-        u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG, gum = (h[0] & 0xFF) == KH1_NAT_GUM_PROG;
+        u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG, gum = (h[0] & 0xFF) == KH1_NAT_GUM_PROG, gd0 = 0;
         /* 2026-11-14 (natdraw.h KH1_NAT_FLIFT, natp23lift): the near-plane fans of an overlay (ZTE, ZTST GEQUAL, no Z
          * write: vertex.h's zlift rule) are raised; a draw that writes Z leaves its depth as it is.  2026-11-15: by a
          * second matrix, the op's own with its depth nearer (kh1_nat_lift_mat), after the op's nmat: the fans' vertices
@@ -1402,6 +1593,10 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
             }
         }
         kh1_cmd_in_gum = (int)gum;
+        if (gum && kh1_pipes_gumtex) { /* (#208: the op's draw state) */
+            gt_op();
+            gd0 = kh1_pipes_nat_draws;
+        }
         for (pass = 0; pass < 2; pass++) {
             u32 cull = (!pass ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN, i, after = 0;
             /* 2026-11-06 (natdraw.h natvbmap): a cached batch's stub draws its list from GPU memory; the op's batches
@@ -1448,6 +1643,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
             kh1_pipes_nat_tris += n / 3;
         }
         kh1_cmd_in_gum = 0;
+        if (gum && kh1_pipes_gumtex) gt_op_end(kh1_pipes_nat_draws - gd0);
 #undef NAT_LIFT_NMAT
     } else if (!h[6] && (h[0] & 0xFF) == 13 && nrec && w3 & KH1_NAT_SKIN) {
         /* 2026-11-01: P13's skinned records (natdraw.h KH1_NAT_SKIN): the bigger vertex, its own shaders */
@@ -2286,8 +2482,12 @@ static u32 seq_sig[32], nseq, seq_frames[32];
 int kh1_pipes_gxm_count = 1;
 
 /* the frame's commands ended (kh1_cmd_frame), its pass list logged and counted */
+static void gt_on(void);
+static void gt_frame(void);
 static void frame_begin(void) {
     u32 i, h = 2166136261u;
+    gt_on(); /* (#208, gumtex=1: the frame's Gummi ops) */
+    if (kh1_pipes_gumtex) gt_frame();
     recorder();
     kh1_cmd_frame(rec);
     for (i = 0; i < rec->npass; i++) {

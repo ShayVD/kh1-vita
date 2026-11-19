@@ -423,6 +423,10 @@
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
  *                             home, so runs with other matrices join (natdraw.h kh1_natvbgum_at; docs/tt-room10-walks.md
  *                             "F3 made"); 2-32 the homes an entry may have
+ *       gumtex=1              #208, profiling (off by default): the watchdog's `gumtex=1:` line, the Gummi's native ops by
+ *                             draw state a window: state changes between them, distinct states and textures a frame,
+ *                             and what an exact reorder of the opaque ones could save (pipes.c gt_op;
+ *                             docs/tt-room10-walks.md "F3b")
  *       gumskip=0             #196: every Gummi batch's unpacks written into VU memory (as before); 1, the default: with
  *                             natgummivb on, a batch's unpacks are held and a natgummivb hit is found from them alone and
  *                             drawn without writing them (vu1.c kh1_vu1_gumskip; docs/tt-room10-walks.md "F1"); 2 the
@@ -3176,6 +3180,25 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_cmd_natvb_checked, kh1_cmd_natvb_bad, kh1_cmd_natvb_gxmbad, kh1_cmd_natvb_mchecked,
                                  kh1_cmd_natvb_mbad);
                     }
+                    { /* #208 (gumtex=1, opt-in; docs/tt-room10-walks.md "F3b"): the Gummi ops' draw states */
+                        extern int kh1_pipes_gumtex;
+                        extern u32 kh1_pipes_gt[21];
+                        static u32 g0[21];
+                        u32 f = kh1_pipes_gt[0] - g0[0];
+                        if (kh1_pipes_gumtex && kh1_pipes_gt[1] != g0[1])
+                            vlog("kh1-vita: gumtex=1: %u frames with a Gummi op: %u ops (%u runs), %u state changes (%u "
+                                 "with the same TEX0, %u with another draw or pass between); distinct states %u, TEX0s %u "
+                                 "summed over the frames (at most %u / %u in one so far); ops that may be reordered %u, "
+                                 "blended %u, alpha-tested %u, no Z write %u; segments %u, changes in them %u, after the "
+                                 "ideal order %u (blend and alpha test left out: %u, %u, %u)\n", f, kh1_pipes_gt[1] - g0[1], kh1_pipes_gt[2] - g0[2],
+                                 kh1_pipes_gt[3] - g0[3], kh1_pipes_gt[4] - g0[4], kh1_pipes_gt[5] - g0[5],
+                                 kh1_pipes_gt[6] - g0[6], kh1_pipes_gt[8] - g0[8], kh1_pipes_gt[7], kh1_pipes_gt[9],
+                                 kh1_pipes_gt[10] - g0[10], kh1_pipes_gt[11] - g0[11], kh1_pipes_gt[12] - g0[12],
+                                 kh1_pipes_gt[13] - g0[13], kh1_pipes_gt[14] - g0[14], kh1_pipes_gt[15] - g0[15],
+                                 kh1_pipes_gt[16] - g0[16], kh1_pipes_gt[18] - g0[18],
+                                 kh1_pipes_gt[19] - g0[19], kh1_pipes_gt[20] - g0[20]);
+                        memcpy(g0, kh1_pipes_gt, sizeof g0);
+                    }
                     { /* #197 (docs/tt-room10-walks.md "F3 made"): natvbjoin's "another state" by test, the Gummi's runs */
                         static u32 st0[4], gs0[4], gn0[4], gj0, gh0[4], gk0[5];
                         extern u32 kh1_cmd_natvb_gkeyw[5];
@@ -4698,6 +4721,10 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vu1_gumparts = atoi(v) != 0;
     }
     else if (strcmp(line, "gumhome") == 0) kh1_natgumhome = atoi(v); /* #197: natdraw.h */
+    else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
+        extern int kh1_pipes_gumtex;
+        kh1_pipes_gumtex = atoi(v) != 0;
+    }
     else if (strcmp(line, "gumskip") == 0) { /* #196: a natgummivb hit's VU memory fills skipped (0 off, 2 check) */
         extern int kh1_vu1_gumskip;
         kh1_vu1_gumskip = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
