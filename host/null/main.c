@@ -72,6 +72,7 @@
  *                       (KH1_HOST_GSQ, KH1_HOST_GPUQ, KH1_HOST_SND=iop are not forked).  2026-11-04:
  *                       KH1_HOST_FORK_NATGUMMI=A,B,... gives each child its natgummi (KH1_HOST_NATGUMMI), so
  *                       one run to the map serves both sides of a C0 / C1 A / B
+ *                       #196: KH1_HOST_FORK_GUMSKIP=A,B,... each child's gumskip (KH1_HOST_GUMSKIP)
  *   KH1_HOST_SHOT_FROM=N  (session 145) KH1_HOST_SHOT set up at frame N instead of the start: the chain walk
  *                       and the GS memory model (most of a shot run's time) stay off until then, so what
  *                       was uploaded before N (fonts, textures) is missing from the shots
@@ -122,9 +123,10 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 #include <time.h>
 extern u32 (*kh1_vu1_clock)(void);
 extern volatile u32 kh1_pipes_frame_us[7];
+static clockid_t host_clk = CLOCK_MONOTONIC; /* #196: KH1_HOST_CLOCK=2, each thread's CPU time (a loaded machine's A / B) */
 static u32 host_us(void) {
     struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(host_clk, &t);
     return (u32)(t.tv_sec * 1000000u + t.tv_nsec / 1000);
 }
 /* KH1_HOST_VU1CENSUS=N (2026-11-09, natp-rest; renderer-spec 2.3's census): every N frames one line with each VU1
@@ -580,6 +582,26 @@ static void host_clock_report(void) {
                        kh1_vu1_gum_us[2] / 1000, kh1_vu1_gum_n[2], kh1_vu1_gum_us[3] / 1000, kh1_vu1_gum_n[3],
                        kh1_vu1_gum_us[4] / 1000, kh1_vu1_gum_n[4]);
         }
+        { /* #196 (docs/tt-room10-walks.md "F1"): KH1_HOST_GUMSKIP, a hit's VU memory fills skipped */
+            extern int kh1_vu1_gumskip;
+            extern u32 kh1_vu1_gs_hits, kh1_vu1_gs_qw, kh1_vu1_gs_nocover, kh1_vu1_gs_held, kh1_vu1_gs_chk, kh1_vu1_gs_bad,
+                kh1_vu1_gs_vqbad, kh1_vu1_gs_hitstale, kh1_vu1_gs_unchk, kh1_vu1_gs_stale;
+            printf("kh1-host: gumskip=%d: %u Gummi batch runs found their unpacks held, %u drawn without their VU memory "
+                   "fills (%u K qwords not written), %u not covered by them; check mode: %u later runs made both ways, %u "
+                   "differ, %u not compared; %u hits read a word the skip left, %u hits' decoded qwords differ; %u words "
+                   "differ now\n", kh1_vu1_gumskip, kh1_vu1_gs_held, kh1_vu1_gs_hits, kh1_vu1_gs_qw >> 10,
+                   kh1_vu1_gs_nocover, kh1_vu1_gs_chk, kh1_vu1_gs_bad, kh1_vu1_gs_unchk, kh1_vu1_gs_hitstale,
+                   kh1_vu1_gs_vqbad, kh1_vu1_gs_stale);
+            { /* (with KH1_HOST_CLOCK: the walk's VIF1 time and its fills, for an A / B) */
+                extern u32 kh1_dma_ch_us[3], kh1_dma_feed_us, kh1_vu1_upk_fl_us, kh1_vu1_us, kh1_vu1_nd_gum, kh1_vu1_nd_gum3;
+                struct timespec pt;
+                clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &pt); /* (a KH1_HOST_FORK child's: since its fork) */
+                printf("kh1-host: gumskip=%d: VIF1 walks %u ms, feeds %u ms, held unpacks written late %u ms, VU1 programs %u "
+                       "ms, Gummi runs %u; the process's CPU time %lu ms\n", kh1_vu1_gumskip, kh1_dma_ch_us[1] / 1000,
+                       kh1_dma_feed_us / 1000, kh1_vu1_upk_fl_us / 1000, kh1_vu1_us / 1000, kh1_vu1_nd_gum + kh1_vu1_nd_gum3,
+                       (unsigned long)pt.tv_sec * 1000ul + (unsigned long)pt.tv_nsec / 1000000ul);
+            }
+        }
         printf("kh1-host: natvb12=%d: %u P12 runs from a lit entry, %u entries made, %u with a negative light colour, %u too "
                "big (at most %u loads)\n", kh1_natvb12, kh1_natvb12_hits, kh1_natvb12_made, kh1_natvb12_neg, kh1_natvb12_big,
                kh1_natvb12_bigm);
@@ -967,12 +989,13 @@ static void vu1_line(void) {
         static u32 g0, gf0, g30, g3b0[4];
         u32 i, b = 0;
         for (i = 0; i < 4; i++) b += kh1_vu1_nd_gum3_back[i] - g3b0[i];
-        static u32 vh0, vm0, vc0;
+        static u32 vh0, vm0, vc0, gs0;
+        extern u32 kh1_vu1_gs_hits; /* #196 (gumskip) */
         if (kh1_vu1_nd_gum != g0 || kh1_vu1_nd_gum_fail != gf0 || kh1_vu1_nd_gum3 != g30 || b)
-            printf(", gummi native: C0 / C1 %u (%u back), C3 %u (%u back); natgummivb %u hits, %u made, %u compared", kh1_vu1_nd_gum - g0,
-                   kh1_vu1_nd_gum_fail - gf0, kh1_vu1_nd_gum3 - g30, b, kh1_natvbgum_hits - vh0, kh1_natvbgum_made - vm0,
-                   kh1_natvbgum_chk - vc0);
-        vh0 = kh1_natvbgum_hits, vm0 = kh1_natvbgum_made, vc0 = kh1_natvbgum_chk;
+            printf(", gummi native: C0 / C1 %u (%u back), C3 %u (%u back); natgummivb %u hits (%u without fills), %u made, %u "
+                   "compared", kh1_vu1_nd_gum - g0, kh1_vu1_nd_gum_fail - gf0, kh1_vu1_nd_gum3 - g30, b,
+                   kh1_natvbgum_hits - vh0, kh1_vu1_gs_hits - gs0, kh1_natvbgum_made - vm0, kh1_natvbgum_chk - vc0);
+        vh0 = kh1_natvbgum_hits, vm0 = kh1_natvbgum_made, vc0 = kh1_natvbgum_chk, gs0 = kh1_vu1_gs_hits;
         g0 = kh1_vu1_nd_gum, gf0 = kh1_vu1_nd_gum_fail, g30 = kh1_vu1_nd_gum3;
         for (i = 0; i < 4; i++) g3b0[i] = kh1_vu1_nd_gum3_back[i];
     }
@@ -1173,7 +1196,7 @@ static void dump_frame(void) {
 static void fork_runs(void) {
     static char dir[512], log[512];
     char *p = fork_pads, *e;
-    const char *ng = getenv("KH1_HOST_FORK_NATGUMMI");
+    const char *ng = getenv("KH1_HOST_FORK_NATGUMMI"), *gsk = getenv("KH1_HOST_FORK_GUMSKIP");
     int running = 0, st, idx = 0;
     fflush(stdout);
     fflush(stderr);
@@ -1199,6 +1222,23 @@ static void fork_runs(void) {
                 int k;
                 for (k = 0; k < idx && v; k++) v = strchr(v, ',') ? strchr(v, ',') + 1 : 0;
                 if (v) kh1_vu1_draw_gum = atoi(v);
+            }
+            if (gsk) { /* #196: KH1_HOST_FORK_GUMSKIP=A,B,...: child i's gumskip (KH1_HOST_GUMSKIP) */
+                extern int kh1_vu1_gumskip;
+                const char *v = gsk;
+                int k;
+                for (k = 0; k < idx && v; k++) v = strchr(v, ',') ? strchr(v, ',') + 1 : 0;
+                if (v) kh1_vu1_gumskip = atoi(v);
+                printf("kh1-host: KH1_HOST_FORK: gumskip %d\n", kh1_vu1_gumskip);
+                { /* (the timers at the fork, for the child's own share: the totals at its end less these) */
+                    extern u32 kh1_dma_ch_us[3], kh1_dma_feed_us, kh1_vu1_us, kh1_vu1_gum_us[5], kh1_vu1_upk_fl_us;
+                    extern u32 kh1_vu1_nd_gum, kh1_vu1_nd_gum3;
+                    printf("kh1-host: KH1_HOST_FORK: at the fork: VIF1 walks %u ms, feeds %u ms, held unpacks written late %u "
+                           "ms, VU1 programs %u ms, Gummi parts %u %u %u %u %u ms, Gummi runs %u\n", kh1_dma_ch_us[1] / 1000,
+                           kh1_dma_feed_us / 1000, kh1_vu1_upk_fl_us / 1000, kh1_vu1_us / 1000, kh1_vu1_gum_us[0] / 1000,
+                           kh1_vu1_gum_us[1] / 1000, kh1_vu1_gum_us[2] / 1000, kh1_vu1_gum_us[3] / 1000,
+                           kh1_vu1_gum_us[4] / 1000, kh1_vu1_nd_gum + kh1_vu1_nd_gum3);
+                }
             }
             if (kh1_null_pad_reload(p) < 0) _exit(2);
             printf("kh1-host: KH1_HOST_FORK: frame %lu, pad %s, natgummi %d\n", frames, p, kh1_vu1_draw_gum);
@@ -1329,6 +1369,15 @@ static void vblank_one(void) {
     if (kh1_host_trace >= 5) printf("kh1-host: vblank %lu\n", frames); /* gsstate.py --nodes' frames */
     if (draft_n && frames % 3000 == 0) draft_counts();
     if (kh1_dma_vu1 && frames % 300 == 0) vu1_line();
+    { /* #196: KH1_HOST_HANDDIG=1, the frame's digest of what VU1's side handed over (vu1.c vu_dig) */
+        extern int kh1_vu1_handdig;
+        extern u32 kh1_vu1_hand_dig, kh1_vu1_hand_n;
+        if (kh1_vu1_handdig) {
+            printf("kh1-host: handdig frame %lu: %08x (%u hand-overs)\n", frames, kh1_vu1_hand_dig, kh1_vu1_hand_n);
+            kh1_vu1_hand_dig = 2166136261u;
+            kh1_vu1_hand_n = 0;
+        }
+    }
     if (frames % 300 == 0) { /* 2026-11-09 (vu0-effects): the VU0 packet builders' calls (host/port/vu0r.c) */
         int kh1_vu0r_line(char *buf, int n);
         char b[1024];
@@ -1749,6 +1798,14 @@ int main(int argc, char **argv) {
             extern int kh1_vu1_gumparts;
             kh1_vu1_gumparts = atoi(getenv("KH1_HOST_GUMPARTS")) != 0;
         }
+        if (getenv("KH1_HOST_GUMSKIP")) { /* #196: 0 every Gummi batch's unpacks written, 2 the check mode */
+            extern int kh1_vu1_gumskip;
+            kh1_vu1_gumskip = atoi(getenv("KH1_HOST_GUMSKIP"));
+        }
+        if (getenv("KH1_HOST_HANDDIG")) { /* #196: a digest a frame of VU1's hand-overs (a check tool) */
+            extern int kh1_vu1_handdig;
+            kh1_vu1_handdig = atoi(getenv("KH1_HOST_HANDDIG"));
+        }
         if (getenv("KH1_HOST_UPKMASK")) kh1_vu1_upkmask = atoi(getenv("KH1_HOST_UPKMASK")); /* 2026-11-09: 0 masked unpacks as before */
         if (getenv("KH1_HOST_NATP11")) kh1_vu1_draw_p11 = atoi(getenv("KH1_HOST_NATP11")); /* 2026-10-31: 0 P11 on the VU */
         if (getenv("KH1_HOST_NATP15")) kh1_vu1_draw_p15 = atoi(getenv("KH1_HOST_NATP15")); /* 0.0.24: 0 P15 on the VU */
@@ -1926,6 +1983,7 @@ int main(int argc, char **argv) {
         }
         if (getenv("KH1_HOST_CLOCK")) { /* 2026-10-31: kh1_vu1_clock on the host (the frame op's parts at the end) */
             kh1_vu1_clock = host_us;
+            if (atoi(getenv("KH1_HOST_CLOCK")) == 2) host_clk = CLOCK_THREAD_CPUTIME_ID;
             atexit(host_clock_report);
         }
         if (getenv("KH1_HOST_GSQ_CHECK") && kh1_host_trace >= 2 && kh1_host_trace < 5) {
