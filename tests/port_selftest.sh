@@ -59,7 +59,7 @@ cat > "$W/perfcount_host.c" << 'PCEOF'
 #include "vgl_pc.h"
 volatile u32 kh1_vita_pc[KH1_PC_PASSES][PC_N], kh1_vita_op_n[KH1_GXM_OPS], kh1_vita_vcopy_kib, kh1_vita_tex_kib;
 u32 kh1_dma_img_n, kh1_dma_img_qw, kh1_vu1_drawn, kh1_vu1_kicks_total, kh1_vu1_interp_total;
-u32 kh1_ppp_steps_total, kh1_ppp_effects_total, kh1_ppp_parts_total;
+u32 kh1_ppp_steps_total, kh1_ppp_effects_total, kh1_ppp_parts_total, kh1_ppp_ffwd_total, kh1_ppp_ffwd_steps;
 unsigned int kh1_host_cd_reads, kh1_host_cd_sectors;
 static u32 runs[2];
 int kh1_vu1_prog_stats(int i, int *num, u32 *us, u32 *r, u32 *pairs) {
@@ -82,7 +82,7 @@ void kh1_vita_perfcount_flush(void);
 int main(int argc, char **argv) {
     unsigned long f;
     (void)argv;
-    kh1_vita_pc[8][PC_DRAWS] = 1000, kh1_host_cd_reads = 7, kh1_vu1_kicks_total = 50, kh1_ppp_steps_total = 9; /* totals before the start are not counted */
+    kh1_vita_pc[8][PC_DRAWS] = 1000, kh1_host_cd_reads = 7, kh1_vu1_kicks_total = 50, kh1_ppp_steps_total = 9, kh1_ppp_ffwd_steps = 5; /* totals before the start are not counted */
     kh1_vita_perfcount = argc > 1;
     kh1_vita_perfcount_start();
     for (f = 1; f <= 650; f++) {
@@ -92,6 +92,7 @@ int main(int argc, char **argv) {
         kh1_dma_img_n += 1, kh1_dma_img_qw += 64, runs[0] += 1, runs[1] += 4, kh1_vu1_drawn += 5;
         kh1_host_cd_reads += f == 400, kh1_vu1_kicks_total += 7, kh1_vu1_interp_total += f % 3 == 0;
         kh1_ppp_steps_total += 64, kh1_ppp_effects_total += 2, kh1_ppp_parts_total += 40;
+        kh1_ppp_ffwd_total += f % 2, kh1_ppp_ffwd_steps += 63 * (f % 2); /* skip-run frames: odd ones */
         kh1_vita_perfcount_frame(f);
     }
     kh1_vita_perfcount_flush();
@@ -106,13 +107,13 @@ pc_want() {
   grep -qxF "$1" "$W/perfcount.log" || { echo "selftest: perfcount: no line '$1'" >&2; cat "$W/perfcount.log" >&2; exit 1; }
 }
 PCZ="scenes=0 vtx.kib=0 attr.sets=0 uni.uploads=0"
-pc_want "vpk-perfcount: w 1 300 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=0 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000"
-pc_want "vpk-perfcount: w 301 600 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=1 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000"
-pc_want "vpk-perfcount: w 601 650 50 draws=150 verts=1500 $PCZ tex.uploads=100 tex.kib=0 prog.binds=50 pipe.sets=0 tgt.uploads=0 clut.readbacks=25 gs.stores=50 gs.store.qw=3200 vu1.runs=250 vu1.native=250 cd.reads=0 cd.sectors=0 vu1.kicks=350 vu1.interp=16 ppp.steps=3200 ppp.effects=100 ppp.parts=2000"
+pc_want "vpk-perfcount: w 1 300 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=0 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450"
+pc_want "vpk-perfcount: w 301 600 300 draws=900 verts=9000 $PCZ tex.uploads=600 tex.kib=0 prog.binds=300 pipe.sets=0 tgt.uploads=0 clut.readbacks=150 gs.stores=300 gs.store.qw=19200 vu1.runs=1500 vu1.native=1500 cd.reads=1 cd.sectors=0 vu1.kicks=2100 vu1.interp=100 ppp.steps=19200 ppp.effects=600 ppp.parts=12000 ppp.ffwd=150 ppp.ffwd.steps=9450"
+pc_want "vpk-perfcount: w 601 650 50 draws=150 verts=1500 $PCZ tex.uploads=100 tex.kib=0 prog.binds=50 pipe.sets=0 tgt.uploads=0 clut.readbacks=25 gs.stores=50 gs.store.qw=3200 vu1.runs=250 vu1.native=250 cd.reads=0 cd.sectors=0 vu1.kicks=350 vu1.interp=16 ppp.steps=3200 ppp.effects=100 ppp.parts=2000 ppp.ffwd=25 ppp.ffwd.steps=1575"
 [ "$(grep -c '^vpk-perfcount: ' "$W/perfcount.log")" = 3 ] || { echo "selftest: perfcount: not 3 lines" >&2; cat "$W/perfcount.log" >&2; exit 1; }
 "$W/perfcount_host" > "$W/perfcount_off.log"
 [ ! -s "$W/perfcount_off.log" ] || { echo "selftest: perfcount=0 still logged" >&2; cat "$W/perfcount_off.log" >&2; exit 1; }
-echo "perfcount: PASS (the kit's test and mutant, 3 windows of 23 counters, perfcount=0 silent)"
+echo "perfcount: PASS (the kit's test and mutant, 3 windows of 25 counters, perfcount=0 silent)"
 
 # The HUD's anchor table against the C (tools/host/hudcheck.py, session 93): every environment src/hud
 # sends is an anchor or a marker, and a table missing one fails.
