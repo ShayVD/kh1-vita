@@ -698,6 +698,10 @@
  *                             vblanks a step) every live effect stepped 64 times a step, as the game has it; 1, the
  *                             default: once, its time still run through the 128 vblanks so effects end when they did
  *                             (the pppffwd line: effects fast-forwarded, steps left out)
+ *       pppgpu=0              issue 215 (docs/ppp-native.md "Native draws"): the effects' primitives each their own
+ *                             recording op and prim_state on the GS worker (as before); 1, the default: a run in one
+ *                             state as GPU vertex arrays in one op with one vertex context; 2: check mode, each joining
+ *                             primitive's state and vertices also made the old way and compared (the pppgpu line)
  *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
  *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
  *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed
@@ -1691,6 +1695,15 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
                      "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
                 f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
+            }
+            { /* issue 215 (pipes.c pppgpu) */
+                static u32 g0[5];
+                vlog("kh1-vita: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
+                     "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n",
+                     kh1_pipes_pppgpu, kh1_pipes_pg_runs - g0[0], kh1_pipes_pg_prims - g0[1], kh1_pipes_pg_chk_n - g0[2],
+                     kh1_pipes_pg_chk_state - g0[3], kh1_pipes_pg_chk_bytes - g0[4]);
+                g0[0] = kh1_pipes_pg_runs; g0[1] = kh1_pipes_pg_prims; g0[2] = kh1_pipes_pg_chk_n;
+                g0[3] = kh1_pipes_pg_chk_state; g0[4] = kh1_pipes_pg_chk_bytes;
             }
             if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp): its parts on the GS worker */
                 static u32 u0[KH1_PPPPROF_N], c0[5];
@@ -4680,6 +4693,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
+    else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
     else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
         kh1_dma_pppprof = atoi(v) != 0;
         kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
@@ -5308,6 +5322,10 @@ int main(int argc, char **argv) {
          "leave the lookup together; 0 the head alone)\n", kh1_cmd_natjcahead, kh1_cmd_natjcahead);
     awake_start(); /* 2026-11-14: before the shader cache and the first loads */
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
+    kh1_dma_pppgpu_begin = kh1_pipes_ppp_begin; /* issue 215: pppgpu (pipes.c decides) */
+    kh1_dma_pppgpu_end = kh1_pipes_ppp_end;
+    vlog("kh1-vita: pppgpu=%d (the effects' primitives a run as one op, GPU vertex arrays, default 1; 2 check mode)\n",
+         kh1_pipes_pppgpu);
     vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0)\n",kh1_dma_pppprof); /* issue 215 */
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);

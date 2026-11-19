@@ -59,4 +59,13 @@ extern u32 kh1_dma_pppprof_us[KH1_PPPPROF_N], kh1_dma_pppprof_n[5];
  * CONV */
 extern void (*kh1_dma_pppprof_pipes)(int in, u32 *out);
 void kh1_pipes_pppprof(int in, u32 *out);
+/* issue 215 (config pppgpu=, host KH1_HOST_PPPGPU; pipes.c kh1_pipes_pppgpu): the effects' primitives as GPU vertex
+ * arrays a run (pipes.c's pg_*).  dmawalk.c's w_ppp calls begin (1: the run hooks are in) and, when it was 1, end;
+ * main.c points them at pipes.c's kh1_pipes_ppp_begin / _end */
+extern int (*kh1_dma_pppgpu_begin)(void);
+extern void (*kh1_dma_pppgpu_end)(void);
+int kh1_pipes_ppp_begin(void);
+void kh1_pipes_ppp_end(void);
+extern int kh1_pipes_pppgpu;
+extern u32 kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes;
 #endif

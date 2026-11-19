@@ -994,6 +994,9 @@ static void summary(void) {
                 u[KH1_PPPPROF_STATE] / 1000, u[KH1_PPPPROF_EMIT] / 1000, u[KH1_PPPPROF_TEX] / 1000,
                 u[KH1_PPPPROF_CLUT] / 1000, u[KH1_PPPPROF_CONV] / 1000);
     }
+    fprintf(stderr, "kh1-host: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
+            "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n", kh1_pipes_pppgpu,
+            kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes);
     fprintf(stderr,"kh1-host: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
             "out\n",kh1_ppp_ffwd,kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
@@ -1692,6 +1695,9 @@ int main(int argc, char **argv) {
             extern int kh1_dma_gifbulk;
             kh1_dma_gifbulk = atoi(getenv("KH1_HOST_GIFBULK"));
         }
+        kh1_dma_pppgpu_begin = kh1_pipes_ppp_begin; /* issue 215: pppgpu (pipes.c decides; off with no recorder) */
+        kh1_dma_pppgpu_end = kh1_pipes_ppp_end;
+        if (getenv("KH1_HOST_PPPGPU")) kh1_pipes_pppgpu = atoi(getenv("KH1_HOST_PPPGPU")); /* issue 215: config pppgpu= */
         if (getenv("KH1_HOST_PPPPROF")) { /* issue 215: config pppprof= (dmawalk.c w_ppp's parts; needs KH1_HOST_CLOCK) */
             kh1_dma_pppprof = atoi(getenv("KH1_HOST_PPPPROF")) != 0;
             kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;

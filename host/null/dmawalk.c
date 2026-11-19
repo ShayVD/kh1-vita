@@ -1683,9 +1683,12 @@ char *strchr(const char *, int);
 static int pp_dump=-1; /* KH1_HOST_PPPDUMP=N[:FRAME]: the first N records' qwords from FRAME on (host's stdout) */
 static unsigned long pp_dump_from;
 int atoi(const char *);
+int (*kh1_dma_pppgpu_begin)(void); /* issue 215 (pppgpu, ppp_batch.h) */
+void (*kh1_dma_pppgpu_end)(void);
 static void w_ppp(const u32 *a,const u32 *d,u32 n) {
     u32 t0=0,p0[5],p1[5],i;
     static u32 last_hash;
+    int pg=kh1_dma_pppgpu_begin&&kh1_dma_pppgpu_begin();
     (void)a;
     ppp_bulk=1;
     if(kh1_dma_pppprof&&kh1_vu1_clock) { /* issue 215 (pppprof): the parts below, and pipes.c's in them */
@@ -1723,6 +1726,7 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
         d+=(count+1)*4;n-=count+1;
     }
     cs=&snd_none;ppp_bulk=0;
+    if(pg)kh1_dma_pppgpu_end(); /* (the last run put: inside w_ppp's time) */
     if(pp_on) {
         pp_to(KH1_PPPPROF_REC);
         kh1_dma_pppprof_us[KH1_PPPPROF_ALL]+=pp_t-t0;
