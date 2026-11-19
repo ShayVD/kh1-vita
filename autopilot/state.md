@@ -134,7 +134,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 3
+    "count": 6
   },
   "round": {
     "n": 1,
