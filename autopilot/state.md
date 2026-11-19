@@ -192,28 +192,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 24,
+    "branch": "autopilot-batch-24",
+    "issues": [
+      223,
+      227
+    ],
+    "step": "building"
+  },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 223,
-      "branch": "auto/223-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
-      "step": "passed; waits for batch 24 (with #227 if it reports soon)",
-      "note": "pppsprite+pppskip, w_ppp -16..24% host"
-    },
-    {
-      "issue": 227,
-      "branch": "auto/227-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-227",
-      "step": "make test",
-      "note": "natp13hit=7, P13 hit path -15% host"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
