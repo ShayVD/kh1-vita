@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "game": "kh1",
  "phase": 8,
  "workers": [],
- "last_good": "c3e6650d25c070698fc152904d99952a7a713700",
+ "last_good": "17f0f171518e916b49a38f3113b526561f621cc6",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-14",
-  "commit": "c3e6650d25c070698fc152904d99952a7a713700"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-15",
+  "commit": "17f0f171518e916b49a38f3113b526561f621cc6"
  },
  "hardware_runs": [
   {
@@ -98,27 +98,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-15",
-  "started_at": "2026-11-19T08:30:00Z"
- },
- "batch": {
-  "n": 15,
-  "branch": "autopilot-batch-15",
-  "base": "f0878a079ef7242a3fe879cfaa58206aaff41373",
-  "issues": [
-   208
-  ],
-  "merges": [
-   "5d8d9ba2"
-  ],
-  "step": "building",
-  "note": "then the PR into main"
- },
+ "job": null,
+ "batch": null,
  "external": [
   164
  ],
