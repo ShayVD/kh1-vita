@@ -2067,6 +2067,25 @@ static u32 ndg3_run(u32 type, u32 fv, u32 fl) {
     }
     return 0;
 }
+/* #206: a natgummivb hit drawn with its fills written (gumskip on): counted by why its masked unpack was not held to the
+ * run (vu1.c kh1_vu1_gs_why); with gumparts=1 the totals so far every 16,384 of them and every 262,144 Gummi batch runs */
+static u32 ndg_wruns;
+static void ndg_why_line(void) {
+    const u32 *w = kh1_vu1_gs_why;
+    u32 n = 0, i;
+    for (i = 0; i < 9; i++) n += w[i];
+    printf("kh1-vu1: gumskip: %u hits without their fills, %u with them: masked unpack held but not taken %u; not held: "
+           "in pieces %u, queue full %u, other %u; written before the run: a later unpack and the queue full %u, a later "
+           "unpack not held %u, the send's end %u, natcall's owed %u, other %u; %u masked unpacks in pieces; at most %u "
+           "unpacks held\n",
+           kh1_vu1_gs_hits, n, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[8], w[7], kh1_vu1_gs_pieces, kh1_vu1_nc_most);
+}
+static void ndg_why(void) {
+    u32 n = 0, i;
+    kh1_vu1_gs_why[gs_w78 < 9 ? gs_w78 : 7]++;
+    for (i = 0; i < 9; i++) n += kh1_vu1_gs_why[i];
+    if (kh1_vu1_gumparts && !(n & 16383)) ndg_why_line();
+}
 /* #196 (gumskip, vu1.c kh1_vu1_gumskip): the batch run looked up from its held unpacks alone, before anything is written
  * into VU memory.  Its header and command list are read through ndg_vq and checked as nd_gum checks them; the held
  * unpacks must cover the header and leading qwords, the masked unpack and the command list (ndg_cover); the key is
@@ -2213,6 +2232,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     int pt; /* #183 (gumparts=1): this run timed by part */
     const u32 *gw = gk_w;
     gk_w = 0; /* (natgummivb: the masked unpack's words are this batch's only) */
+    if (kh1_vu1_gumparts && kh1_vu1_gumskip && !(++ndg_wruns & 0x3FFFF)) ndg_why_line(); /* (#206) */
     ndg_lrn = 0;
     ndg_ce = 0;
     if (pc != 0x2c && pc != (c3 ? 0xa0u : c1 ? 0xc1u : 0xc6u)) {
@@ -2224,7 +2244,10 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     if (NC_ANY) { /* #196 (gumskip): this batch's unpacks held (nc_reader): a hit without them, else written now */
         ndg_skchk = 0;
         if (kh1_vu1_gumskip && ndg_skip(pc, kind, pt, gw, &rk, rh)) return 1;
-        if (NC_ANY) nc_flush();
+        if (NC_ANY) {
+            gs_fc = nc_lzn ? 8 : 0; /* (#206: held at the run, not taken; or natcall's owed unpacks before it) */
+            nc_flush();
+        }
         if (gk_w) gw = gk_w;
         gk_w = 0;
     }
@@ -2303,6 +2326,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
                 u32 ncb = kh1_natvbgum_shape(e, &blk, &it, &kq) & 0xFFFF, nm = ndg_mats(base, c1, blk, ncb, 0);
                 if (!nm) kh1_natvbgum_light++;
                 else if (kh1_natvbgum != 2) {
+                    if (kh1_vu1_gumskip) ndg_why();
                     ndg_hit(e, nm);
                     kh1_natvbgum_hits++;
                     kh1_vu1_drawn++;
