@@ -234,11 +234,17 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
 tail -n 1 "$W/snapchunk.log"
 # #195 / #202 (host/null/pipes.c snap_give_up / snap_try / snap_tried, config snapchunk=): the return to the GPU
 # thread's copies after a failed copy (one forced failure back KH1_SNAP_RETRY frames later with lz_off's switches
-# restored, the retry gap doubling while tries fail, snapchunk=11 never trying, a real failure under a 3 MiB heap
+# restored, the retry gap doubling while tries fail, snapback=0 never trying, a real failure under a 3 MiB heap
 # cap, and the frames' texels hashed as KH1_HOST_SUBHASH does, the same with and without failures).  Built as
-# snapchunk_test is, with the same sources.
+# snapchunk_test is, with the same sources.  #221: host/null/main.c's KH1_HOST_SNAPBACK block, cut from main.c here
+# (its `if` line to the first `}` at the same indent), runs in the test's (6): unset / =1 back once, =0 never tries.
+awk '/if \(getenv\("KH1_HOST_SNAPBACK"\)\)/ { on = 1; ind = $0; sub(/[^ ].*/, "", ind) }
+     on { print } on && $0 == ind "}" { exit }' "$ROOT/host/null/main.c" > "$W/snapback_env.h"
+if ! grep -q 'kh1_pipes_snapback = ' "$W/snapback_env.h" || [[ "$(tail -n 1 "$W/snapback_env.h")" != *"}" ]]; then
+  echo "selftest: no KH1_HOST_SNAPBACK block found in host/null/main.c" >&2; cat "$W/snapback_env.h" >&2; exit 1
+fi
 gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
-    -I"$ROOT/host/null" -o "$W/snapback_test" \
+    -I"$ROOT/host/null" -DKH1_SNAPBACK_ENV="\"$W/snapback_env.h\"" -o "$W/snapback_test" \
     "$ROOT/tests/host/snapback_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
     "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
     "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
@@ -248,6 +254,9 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
     "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
 "$W/snapback_test" > "$W/snapback.log" || { cat "$W/snapback.log"; exit 1; }
+[[ "$(grep -c '^6: KH1_HOST_SNAPBACK=' "$W/snapback.log")" == 3 ]] ||
+  { echo "selftest: snapback_test ran no KH1_HOST_SNAPBACK cases" >&2; cat "$W/snapback.log" >&2; exit 1; }
+grep '^6: ' "$W/snapback.log"
 tail -n 1 "$W/snapback.log"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
