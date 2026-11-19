@@ -11,17 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "phase": 8,
  "workers": [
   {
-   "issue": 202,
-   "branch": "auto/202-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-202",
-   "pids": [],
-   "started_at": "2026-11-19T03:45:00Z",
-   "files": [
-    "tests/host/snapback_test.c",
-    "tests/port_selftest.sh"
-   ]
-  },
-  {
    "issue": 197,
    "branch": "auto/197-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-197",
