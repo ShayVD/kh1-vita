@@ -16,6 +16,9 @@ func_001606d0	6	host/ovr/mdl.c	mdldraw: a model's bone matrices through the came
 func_0010a4d8	7	host/ovr/draw.c	objwin's quads: four vertices through a matrix, divided by w, to 12.4 (2.1 / - %)
 func_0015fd20	8	host/ovr/draw.c	mdlgs: a model's bone matrices copied into its GS packet, in qwords (3.6 / 2.7 %)
 func_00116368	9	host/ovr/coll.c	mapcoll's tree walk: each node's box against the query box (0.7 / 0.9 %)
+# #217 (docs/di-room3-cutscene.md; the qemu-arm profile of di3_scene_vita.txt 3,300-7,200, the day's-end cutscene: the
+# skeleton's pass with its products ~32 %, func_00162c5c's calls from it alone 13 %):
+func_001636d0	10	host/ovr/ik.c	the skeleton's pass: a plain bone's parent scale, position, angles, product and scaled rows in one piece
 # Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
 #   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
 #   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)

@@ -56,6 +56,7 @@ folders under `runtime/autopilot/runs/auto-174-1/`.
 | `tt2` | `tt2_vita.txt` | `goto=3,1,0 mc=... skipscenes=1 cdasync=0 snd=0 frames=5000` (the two switches since #193) | 900 s | Second District (world 3 room 1) at ~2,850 (2,838 with the switches) |
 | `dj` (#192) | `dj_fight_vita.txt` | `goto=5,2,6 mc=... skipscenes=1 cdasync=0 snd=0 frames=4500` | 900 s | Deep Jungle's Bamboo Thicket (world 5 room 2) at ~2,840, a fight (see "The dj route" below) |
 | `gummi` (#205) | `gummi_vita.txt` | `mc=... cdasync=0 snd=0 frames=9000` | 900 s | the Agrabah save's room (world 8 room 7) at 2,530, then the Gummi Ship to the Warp Hole: in flight from ~7,200 (see "The gummi route" below) |
+| `di3scene` (#217) | `di3_scene_vita.txt` | `goto=1,3,10 mc=... skipscenes=1 cdasync=0 snd=0 frames=7500` | 900 s | Destiny Islands room 3 at ~2,838, the day's-end event playing from 2,850 to the run's end (docs/di-room3-cutscene.md) |
 
 Three passes in a row of each final config (all exit 0, the stop line `kh1-vita: N frames: stop`):
 
@@ -85,6 +86,7 @@ and Vita3K draws the Second District as folded triangles in every build, so only
 | `tt2-second-district-walk` | `tt2` | 3,900-4,800 | 3 | Second District, Sora swinging at nothing from 4,000 (no enemies: "The tt2 route after 5,000" below) | 99-157 (varies run to run) | P0 chains up to 61; natvb up to ~3,250 |
 | `dj-bamboo-thicket-fight` | `dj` | 3,300-3,900 | 2 | Bamboo Thicket, the party locked onto Heartless and fighting them (#192) | 104 (all runs, the same to the draw) | 32,400 vertices, 474 VU1 runs a frame |
 | `gummi-warp-hole-flight` | `gummi` | 7,200-8,100 | 3 | the Gummi Ship flying the Warp Hole, its HUD (score, radar, gauges) on (#205) | 296 (all runs, the same to the draw) | 41,600 vertices, 595 VU1 runs (447 native) a frame |
+| `di3-day-end-cutscene` (#217) | `di3scene` | 3,300-7,200 | 13 | the day's-end event on the islet, three characters talking | 116 (28,114-54,847 a window as the shots change) | 548 VU1 runs (513 native) a frame |
 
 The baseline's old scene (`di-islanders-room`, title only, ~14 draws a frame) is gone: the `di` route no longer
 reaches that frame range on the title, and no scene of it is benchmarked. `tt2-second-district-walk` was

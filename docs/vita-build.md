@@ -60,6 +60,11 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
      second from its own thread): no screen dimming, screen-off or auto-suspend, with or without button presses.
      `awake=2` only stops the auto-suspend (the screen may go off); `awake=0` leaves the system's idle timers alone.
      docs/native-plan.md "The Vita kept awake".
+   - `logkeep=N` (default 3, #212): the earlier launches' logs are kept. At start, before the log opens, `kh1.log`
+     becomes `kh1.log.1`, `kh1.log.1` becomes `kh1.log.2` and so on up to `kh1.log.N`; the oldest is dropped. After
+     three launches `kh1.log` is the last, `kh1.log.1` the one before, `kh1.log.2` the one before that. `logkeep=0`
+     overwrites `kh1.log` as before and leaves any numbered copies alone; values above 9 count as 9. main.c reads this
+     key on its own before the log opens (`logkeep_read`), so it takes effect on the launch whose config.txt has it.
    - `rcam=1` (the default): the right stick's left / right turns the camera. The game itself, Final Mix
      included, turns the camera with L2 / R2 only and gives the right stick the d-pad's command-menu
      cursor, so host/vita/pad.c sends the stick's x past half way as R2 (right) or L2 (left), held while
@@ -84,7 +89,8 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
 4. `ux0:data/kh1/kh1.log` gets what the host runner prints, a line every 60 frames and, from a
    watchdog thread, a line every 2 s of wall time (frame, disc reads, DMA sends, frames shown). It is
    written through sceIoWrite (a funopen FILE): newlib's own fopen'd / freopen'd log stayed empty in
-   Vita3K. Send it back after a run.
+   Vita3K. Send it back after a run, with `kh1.log.1` .. `kh1.log.3` for a session over several launches
+   (`logkeep=` above; the log's `logkeep=` line says how many are kept).
 
 On screen: the GS model's picture in the middle, and in the left bar a square that changes colour
 every 30 frames (the frame loop is alive), a green bar that grows per 256 disc reads and a blue one
@@ -2343,7 +2349,9 @@ copies of the spyro-vita project's runner (its decision D77): vitacompanion (dev
 FTP on 1337, commands on 1338 (1.05's `kill` or 1.06+'s `quit`, `launch KHDC00001`). The Vita's address goes in
 `VITA_IP` or tools/vita/hw.env (gitignored). The app must be installed once with VitaShell; each run uploads only the
 VPK's eboot.bin (`VPK=`). The owner's config.txt and kh1.log are renamed to `*.hw-backup` for the run and put back at
-the end (`--restore` for a run that was killed). `PAD=FILE` uploads a host pad script and adds `pad=`. Example:
+the end (`--restore` for a run that was killed). The repo's wrapper starts the run's lines with `logkeep=0` (#212), so
+a run's launch neither rotates nor touches the owner's `kh1.log.1` .. `kh1.log.N` (the kit sets aside only `kh1.log`);
+a `logkeep=` among the run's own lines wins. `PAD=FILE` uploads a host pad script and adds `pad=`. Example:
 
     VITA_IP=192.168.1.4 VPK=out/vita/kh1-decomp.vpk PAD=tests/host/pads/dive_en.txt \
       tools/vita/hw_run.sh out/hw/j1 1800 frames=11600 renderer=native natvbjoin=1

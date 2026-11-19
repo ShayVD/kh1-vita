@@ -1,8 +1,10 @@
 /* #195: pipes.c's return to the GPU thread's copies after a failed copy (snap_give_up / snap_try / snap_tried), on the
  * texel copy of tests/host/snapchunk_test.c: a forced failure (KH1_HOST_SNAPFAIL's window) and a real one (the heap
  * capped as on 0.0.170) are given up, tried again after KH1_SNAP_RETRY frame ops, the gap doubled while the tries fail,
- * and the copies taken up again with the cache's bytes; lz_off's switches restored; snapchunk=11 never tries.
- * Includes pipes.c directly; built as snapchunk_test is (tests/port_selftest.sh). */
+ * and the copies taken up again with the cache's bytes; lz_off's switches restored; snapback=0 never tries.
+ * #221: with KH1_SNAPBACK_ENV naming a header that holds host/null/main.c's KH1_HOST_SNAPBACK block (cut from main.c
+ * at build time by tests/port_selftest.sh), (6) runs that block: unset and =1 come back once, =0 never tries and
+ * leaves snapchunk alone.  Includes pipes.c directly; built as snapchunk_test is (tests/port_selftest.sh). */
 #include <stddef.h>
 #include <stdlib.h>
 static size_t t_max = (size_t)-1;
@@ -100,6 +102,33 @@ static u32 pic_run(u32 from, u32 to) {
     return pic_h;
 }
 
+static void reset(void);
+#ifdef KH1_SNAPBACK_ENV
+/* (6) host/null/main.c's KH1_HOST_SNAPBACK block as it is, then one forced failure at frame 50 */
+static void snapback_env(void) {
+#include KH1_SNAPBACK_ENV
+}
+static void env_run(const char *v, u32 want_back, u32 want_tries, int want_snapback) {
+    int f;
+    if (v) setenv("KH1_HOST_SNAPBACK", v, 1); else unsetenv("KH1_HOST_SNAPBACK");
+    kh1_pipes_snapback = 1;
+    kh1_pipes_snapchunk = 1;
+    snapback_env();
+    CHECK(kh1_pipes_snapback == want_snapback, "6: KH1_HOST_SNAPBACK=%s: snapback %d", v ? v : "(unset)",
+          kh1_pipes_snapback);
+    reset();
+    kh1_gsmem_frames = 0;
+    snap_fail_from = 50;
+    snap_fail_to = 51;
+    for (f = 0; f < 600; f++) frame(0);
+    CHECK(kh1_pipes_snap_back == want_back && ntries == want_tries && kh1_pipes_snapchunk == 1,
+          "6: KH1_HOST_SNAPBACK=%s: back %u, tries %u, snapchunk %d", v ? v : "(unset)", kh1_pipes_snap_back, ntries,
+          kh1_pipes_snapchunk);
+    printf("6: KH1_HOST_SNAPBACK=%s: snapback %d, back %u, tries %u, snapchunk %d, %u frames on the worker\n",
+           v ? v : "(unset)", kh1_pipes_snapback, kh1_pipes_snap_back, ntries, kh1_pipes_snapchunk, worker_frames);
+}
+#endif
+
 static void reset(void) {
     kh1_pipes_snap = 1;
     snap_lost = snap_trying = 0;
@@ -143,7 +172,7 @@ int main(void) {
     printf("2: failing 300-999: tries at %u %u %u %u, back at the last\n", tries_seen[0], tries_seen[1], tries_seen[2],
            tries_seen[3]);
 
-    /* 3. snapchunk=11 (snapback 0): given up for good */
+    /* 3. snapback=0: given up for good */
     reset();
     kh1_pipes_snapback = 0;
     kh1_gsmem_frames = 0;
@@ -186,6 +215,16 @@ int main(void) {
         printf("5: 600 frames' texels as read: %08x with no failure, %08x failing 100-129, %08x failing at 300\n", h0,
                h1, h2);
     }
+#ifdef KH1_SNAPBACK_ENV
+    /* 6. host/null/main.c's KH1_HOST_SNAPBACK: unset and =1 back once, =0 never tries; snapchunk left alone */
+    env_run(0, 1, 1, 1);
+    env_run("1", 1, 1, 1);
+    env_run("0", 0, 0, 0);
+    unsetenv("KH1_HOST_SNAPBACK");
+    kh1_pipes_snapback = 1;
+#else
+    printf("6: skipped (no KH1_SNAPBACK_ENV)\n");
+#endif
     printf("snapback test: %s\n", fails ? "FAIL" : "PASS");
     return fails != 0;
 }

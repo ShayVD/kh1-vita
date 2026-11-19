@@ -11,65 +11,53 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 215,
-      "branch": "auto/215-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
+      "issue": 223,
+      "branch": "auto/223-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
       "pids": [],
-      "started_at": "2026-11-19T14:05:00Z",
+      "started_at": "2026-11-19T18:35:00Z",
       "files": [
-        "host/ovr/",
+        "host/null/gsregs.c",
+        "host/null/gsmem.c",
         "host/null/dmawalk.c",
         "host/null/pipes.c",
-        "host/port/",
         "host/vita/main.c",
         "host/null/main.c",
         "docs/ppp-native.md"
-      ]
+      ],
+      "note": "based on auto/215-1"
     },
     {
-      "issue": 217,
-      "branch": "auto/217-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
+      "issue": 225,
+      "branch": "auto/225-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
       "pids": [],
-      "started_at": "2026-11-19T15:00:00Z",
+      "started_at": "2026-11-19T19:45:00Z",
       "files": [
         "host/ovr/",
-        "host/port/",
-        "host/null/",
         "host/vita/main.c",
-        "autopilot/config.json",
-        "tests/host/pads/",
-        "docs/"
+        "docs/di-room3-cutscene.md"
       ],
-      "note": "owner priority: cutscene efficiency/native"
+      "note": "based on auto/217-1"
     },
     {
-      "issue": 212,
-      "branch": "auto/212-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
+      "issue": 227,
+      "branch": "auto/227-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-227",
       "pids": [],
-      "started_at": "2026-11-19T16:20:00Z",
+      "started_at": "2026-11-19T19:45:00Z",
       "files": [
+        "host/null/",
+        "host/port/",
         "host/vita/main.c",
-        "tools/vita/hw_run.sh",
-        "docs/"
-      ]
-    },
-    {
-      "issue": 221,
-      "branch": "auto/221-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-221",
-      "pids": [],
-      "started_at": "2026-11-19T16:20:00Z",
-      "files": [
-        "tests/host/snapback_test.c",
-        "tests/port_selftest.sh"
-      ]
+        "docs/di-room3-cutscene.md"
+      ],
+      "note": "based on auto/217-1"
     }
   ],
-  "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
+  "last_good": "fc7b21d742ceb1c87452af7c99b6c802c1b538cf",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-21",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-23",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -203,7 +191,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 12
+    "count": 17
   },
   "round": {
     "n": 1,
@@ -254,7 +242,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "notes_kit": [
-    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
+    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
+    "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op"
   ]
 }
 ```
