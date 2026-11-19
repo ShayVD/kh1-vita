@@ -9,21 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 204,
-      "branch": "auto/204-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-204",
-      "pids": [],
-      "started_at": "2026-11-19T11:05:00Z",
-      "files": [
-        "host/vita/main.c",
-        "host/null/main.c",
-        "host/null/pipes.c",
-        "docs/gs-frame-op.md"
-      ]
-    }
-  ],
+  "workers": [],
   "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-19",
@@ -150,7 +136,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 10
+    "count": 11
   },
   "round": {
     "n": 1,
@@ -207,6 +193,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
       "step": "passed; waits for batch 21",
       "note": "sndneon default 127->511 (exact bits 7,8), sndprof=1 opt-in; mix -4.5% instr in dj fight"
+    },
+    {
+      "issue": 204,
+      "branch": "auto/204-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-204",
+      "step": "make test"
     }
   ],
   "prs": [
