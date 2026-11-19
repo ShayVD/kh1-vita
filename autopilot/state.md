@@ -36,6 +36,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/di-room3-cutscene.md"
       ],
       "note": "based on auto/227-1"
+    },
+    {
+      "issue": 214,
+      "branch": "auto/214-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-214",
+      "pids": [],
+      "started_at": "2026-11-20T00:05:00Z",
+      "files": [
+        "host/null/pipes.c",
+        "host/port/",
+        "host/vita/main.c",
+        "autopilot/config.json",
+        "tests/host/pads/",
+        "docs/native-map-renderer.md"
+      ]
     }
   ],
   "last_good": "55ac2d9ba217a200f9c106742374a7dce7a1a7c4",
