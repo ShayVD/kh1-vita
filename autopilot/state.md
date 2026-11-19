@@ -22,11 +22,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/pipes.c",
         "docs/gs-frame-op.md"
       ]
+    },
+    {
+      "issue": 216,
+      "branch": "auto/216-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
+      "pids": [],
+      "started_at": "2026-11-19T11:34:00Z",
+      "files": [
+        "host/port/spu2.c",
+        "host/port/iop.c",
+        "host/vita/audio.c",
+        "host/vita/main.c",
+        "tests/host/snd_test.c",
+        "docs/"
+      ]
     }
   ],
-  "last_good": "4f5d1c28ff4e844379e5d62f8f7bfac2ebbe7480",
+  "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-19",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -96,6 +111,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "room 24 fight ~20/s: core 1 full (GS worker w_ppp_ref up to 850 ms + sound 650-800 ms); filed #213",
       "dir": "runtime/hw-manual-20261119-tt"
+    },
+    {
+      "what": "owner hand-played TT room 24 fight with sndcore=-1 (config.txt edited at owner's request)",
+      "at": "2026-11-19",
+      "result": "room 24 24.8/s vs 22.9, worst 14.0 vs 8.5, GS-worker wait halved; posted on #213; owner felt it ran better",
+      "dir": "runtime/hw-manual-20261119-sndcore"
+    },
+    {
+      "what": "owner hand-played Destiny Islands incl. room 3 cutscene, sndcore=-1",
+      "at": "2026-11-19",
+      "result": "cutscene ~23/s, game thread full (own code 1.28 s/window); sound on core 0 in 74/77 windows; filed #217, #218",
+      "dir": "runtime/hw-manual-20261119-di"
     }
   ],
   "perf_candidates": [],
@@ -125,6 +152,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19",
       "what": "Stop autopilot hardware runs; owner tests on the Vita by hand and asks for log checks (read-only hw_ftp pulls)"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "sndcore default: float over cores 0-2 (was core 1 since 0.7.10); sndcore=1 off switch"
     }
   ],
   "attempts": {
@@ -134,7 +165,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 6
+    "count": 8
   },
   "round": {
     "n": 1,
@@ -167,16 +198,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "started_at": "2026-11-19T10:40:00Z"
   },
   "batch": {
-    "n": 19,
-    "branch": "autopilot-batch-19",
-    "base": "a05a8162",
+    "n": 20,
+    "branch": "autopilot-batch-20",
+    "base": "6166db90",
     "issues": [
-      206
+      213
     ],
     "merges": [
-      "fa1aeb82"
+      "910bb88e"
     ],
-    "step": "building"
+    "step": "building",
+    "note": "sndcore default floats (owner decision)"
   },
   "external": [
     164
