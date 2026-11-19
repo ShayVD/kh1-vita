@@ -9,7 +9,34 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 219,
+      "branch": "auto/219-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-219",
+      "pids": [],
+      "started_at": "2026-11-19T14:05:00Z",
+      "files": [
+        "tests/port_selftest.sh"
+      ]
+    },
+    {
+      "issue": 215,
+      "branch": "auto/215-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
+      "pids": [],
+      "started_at": "2026-11-19T14:05:00Z",
+      "files": [
+        "host/ovr/",
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/port/",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/ppp-native.md"
+      ]
+    }
+  ],
   "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-19",
