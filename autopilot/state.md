@@ -11,23 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 217,
-      "branch": "auto/217-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
-      "pids": [],
-      "started_at": "2026-11-19T15:00:00Z",
-      "files": [
-        "host/ovr/",
-        "host/port/",
-        "host/null/",
-        "host/vita/main.c",
-        "autopilot/config.json",
-        "tests/host/pads/",
-        "docs/"
-      ],
-      "note": "owner priority: cutscene efficiency/native"
-    },
-    {
       "issue": 223,
       "branch": "auto/223-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
@@ -43,6 +26,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/ppp-native.md"
       ],
       "note": "based on auto/215-1"
+    },
+    {
+      "issue": 225,
+      "branch": "auto/225-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
+      "pids": [],
+      "started_at": "2026-11-19T19:45:00Z",
+      "files": [
+        "host/ovr/",
+        "host/vita/main.c",
+        "docs/di-room3-cutscene.md"
+      ],
+      "note": "based on auto/217-1"
+    },
+    {
+      "issue": 227,
+      "branch": "auto/227-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-227",
+      "pids": [],
+      "started_at": "2026-11-19T19:45:00Z",
+      "files": [
+        "host/null/",
+        "host/port/",
+        "host/vita/main.c",
+        "docs/di-room3-cutscene.md"
+      ],
+      "note": "based on auto/217-1"
     }
   ],
   "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
@@ -181,7 +191,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 14
+    "count": 17
   },
   "round": {
     "n": 1,
@@ -235,6 +245,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "auto/212-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
       "step": "passed; waits for batch 23"
+    },
+    {
+      "issue": 217,
+      "branch": "auto/217-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
+      "step": "make test",
+      "note": "ik override neon bit 10, -7.6% game thread on host; route di3scene"
     }
   ],
   "prs": [
