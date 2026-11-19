@@ -87,6 +87,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   {
    "at": "2026-11-18T22:50Z",
    "what": "keep going without stopping until the owner says so; no limits (ignore stop-check round/idle limits)"
+  },
+  {
+   "at": "2026-11-19T07:55Z",
+   "what": "open a PR from autopilot into main when the next batch ends (batch 15)"
   }
  ],
  "attempts": {
@@ -115,7 +119,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [],
+ "pr_after_batch": 15
 }
 ```
 
