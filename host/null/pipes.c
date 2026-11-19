@@ -27,6 +27,7 @@
 #include "platform/vertex.h"
 #include "platform/canvas.h"
 #include "platform/ring.h"
+#include "../port/ppp_batch.h"
 #include "platform/natmap.h" /* (natmap T1: KH1PipesT1) */
 #include "platform/cmdbuf.h"
 #include "platform/gxmrec.h"
@@ -1268,28 +1269,60 @@ same:
     }
 }
 
+/* issue 215 (pppprof, ppp_batch.h): while the GS worker's w_ppp runs (pp_in), the hooks below time their draw state
+ * (prim_state, the texture lookup in it) and the rest (the conversion and the op's put) */
+static int pp_in;
+static u32 pp_us[2], pp_t0;
+void kh1_pipes_pppprof(int in, u32 *out) {
+    pp_in = in && kh1_vu1_clock;
+    out[0] = pp_us[0];
+    out[1] = pp_us[1];
+    out[2] = kh1_pipes_tex_us;
+    out[3] = kh1_pipes_clut_us;
+    out[4] = kh1_pipes_gc_us;
+}
+static void pp_mark(int part) {
+    u32 t = kh1_vu1_clock();
+    if (part >= 0) pp_us[part] += t - pp_t0;
+    pp_t0 = t;
+}
+
 /* then the primitive op */
 void kh1_pipes_prim(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     u32 a[2];
+    int pp = pp_in;
     (void)state;
+    if (pp) pp_mark(-1);
     prim_state(prim);
+    if (pp) pp_mark(0);
     nat_flush(); /* a joined native op first (2026-10-31) */
-    if (gc_on && gc_prim(prim, v, n)) return; /* 2026-11-16 (gsconv): the GPU vertices made here */
+    if (gc_on && gc_prim(prim, v, n)) { /* 2026-11-16 (gsconv): the GPU vertices made here */
+        if (pp) pp_mark(1);
+        return;
+    }
     a[0] = prim;
     a[1] = n;
     kh1_recq_put(r_prim, a, 2, (const u32 *)v, n * (u32)(sizeof *v / 16));
+    if (pp) pp_mark(1);
 }
 
 /* session 151: or a strip's (gsregs.h's kh1_gs_strip_hook) */
 void kh1_pipes_strip(u32 prim, const u32 *d, u32 n, u32 nq) {
     u32 a[2];
+    int pp = pp_in;
     (void)nq;
+    if (pp) pp_mark(-1);
     prim_state(prim);
+    if (pp) pp_mark(0);
     nat_flush(); /* a joined native op first (2026-10-31) */
-    if (gc_on && gc_strip(prim, d, n)) return; /* 2026-11-16 (gsconv): the triangles' GPU vertices made here */
+    if (gc_on && gc_strip(prim, d, n)) { /* 2026-11-16 (gsconv): the triangles' GPU vertices made here */
+        if (pp) pp_mark(1);
+        return;
+    }
     a[0] = prim;
     a[1] = n;
     kh1_recq_put(r_strip, a, 2, d, KH1_GS_STRIP_MASK / 4 + n * (u32)(sizeof(KH1GsVert) / 16));
+    if (pp) pp_mark(1);
 }
 
 /* The native renderer (include/platform/natdraw.h, docs/native-renderer.md): a VU1 run's payload (host/port/vu1_draw.h)
