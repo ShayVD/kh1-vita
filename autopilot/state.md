@@ -69,6 +69,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     173
    ],
    "note": "owner asked; installed before batch 4 route tests finished"
+  },
+  {
+   "at": "2026-11-19T10:00Z",
+   "kind": "install only (put-eboot), owner plays smoke run",
+   "vpk": "runtime/autopilot/vpk/autopilot-17f0f171.vpk",
+   "what": "PR #210 build (batch 15)",
+   "eboot_sha1": "b78aa8e9110d3de7b982423f85615c4f166de134",
+   "vita_config": "renderer=native skipscenes=1, no autopilot switches overridden"
   }
  ],
  "perf_candidates": [],
