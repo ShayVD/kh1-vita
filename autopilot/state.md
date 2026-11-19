@@ -223,27 +223,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 23,
+    "branch": "autopilot-batch-23",
+    "issues": [
+      212,
+      217
+    ],
+    "step": "building",
+    "note": "adds route di3scene; first run has no baseline for it"
+  },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 212,
-      "branch": "auto/212-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
-      "step": "passed; waits for batch 23"
-    },
-    {
-      "issue": 217,
-      "branch": "auto/217-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
-      "step": "passed; waits for batch 23",
-      "note": "ik override neon bit 10, -7.6% game thread on host; route di3scene"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
