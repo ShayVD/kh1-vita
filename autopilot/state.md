@@ -22,18 +22,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/null/main.c",
     "docs/tt-room10-walks.md"
    ]
-  },
-  {
-   "issue": 195,
-   "branch": "auto/195-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-195",
-   "pids": [],
-   "started_at": "2026-11-19T01:15:00Z",
-   "files": [
-    "host/null/pipes.c",
-    "host/vita/vitagl.c",
-    "docs/gs-frame-op.md"
-   ]
   }
  ],
  "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
@@ -143,7 +131,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 195,
+   "branch": "auto/195-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-195",
+   "pids": [],
+   "started_at": "2026-11-19T01:15:00Z",
+   "files": [
+    "host/null/pipes.c",
+    "host/vita/vitagl.c",
+    "docs/gs-frame-op.md"
+   ],
+   "step": "gating: make test",
+   "next": "batch 12"
+  }
+ ]
 }
 ```
 
