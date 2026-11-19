@@ -389,6 +389,47 @@ def platform_flags(d, f):
     return ["-DKH1_VU1_TR", "-I" + os.path.join(ROOT, "out", "gen")]
 
 
+def apply_overrides(results):
+    """2026-11-19 (--ovr): host/ovr's override table as tools/vita/build.py applies it, so the host takes the Vita's
+    overrides (the model draw's natobj hook among them): each listed game function made weak in its object, the same
+    code given the global name kh1c_<name>, host/ovr's strong definition taking every call"""
+    names = []
+    for l in open(os.path.join(ROOT, "host", "ovr", "overrides.tsv")):
+        if l.strip() and not l.startswith("#"):
+            names.append(l.rstrip("\n").split("\t")[0])
+    objs = [os.path.join(OUT, p + ".o") for p, ok, _ in results if ok]
+    found = {}
+    for chunk in range(0, len(objs), 200):
+        out = subprocess.run(["readelf", "-sW"] + objs[chunk:chunk + 200], cwd=ROOT, capture_output=True, text=True).stdout
+        cur = None
+        for l in out.splitlines():
+            if l.startswith("File: "):
+                cur = l[6:].strip()
+                continue
+            f = l.split()
+            if len(f) == 8 and f[3] == "FUNC" and f[4] == "GLOBAL" and f[6].isdigit() and f[7] in names:
+                found.setdefault(f[7], []).append((cur, int(f[1], 16), int(f[6])))
+    by_obj = {}
+    for n in names:
+        if len(found.get(n, [])) != 1:
+            sys.exit("census: override %s: defined in %d game objects (host/ovr/overrides.tsv)" % (n, len(found.get(n, []))))
+        obj, value, ndx = found[n][0]
+        by_obj.setdefault(obj, []).append((n, value, ndx))
+    for obj, rows in by_obj.items():
+        secs = {}
+        for l in subprocess.run(["readelf", "-SW", obj], cwd=ROOT, capture_output=True, text=True).stdout.splitlines():
+            m = re.match(r"\s*\[\s*(\d+)\]\s+(\S+)", l)
+            if m:
+                secs[int(m.group(1))] = m.group(2)
+        args = []
+        for n, value, ndx in rows:
+            args += ["--weaken-symbol=" + n, "--add-symbol", "kh1c_%s=%s:0x%x,global,function" % (n, secs[ndx], value)]
+        p = subprocess.run(["objcopy"] + args + [obj], cwd=ROOT, capture_output=True, text=True)
+        if p.returncode:
+            sys.exit("census: objcopy %s failed: %s" % (obj, p.stderr))
+    print("overrides: %d game functions weakened for host/ovr" % len(names))
+
+
 def link_census(results, cc):
     ok_objs = [os.path.join(OUT, p + ".o") for p, ok, _ in results if ok]
     data_objs = assemble_data()
@@ -524,6 +565,8 @@ def main():
                     help="-ftrivial-auto-var-init=KIND on the game files, into out/host-init-KIND/ (see above)")
     ap.add_argument("--init-files", metavar="FILE", help="with --init: only the game paths listed in FILE")
     ap.add_argument("--cflags", default="", help="extra host compiler flags")
+    ap.add_argument("--ovr", action="store_true", help="also host/ovr with the override table, as the Vita build "
+                    "(2026-11-19: the model draw's natobj hook, so renderer B's native path runs on the host)")
     ap.add_argument("--x87", action="store_true", help="x87 float maths (the default before session 139) instead "
                     "of SSE's single precision (FLOAT_CFLAGS)")
     ap.add_argument("--out", help="output directory (default out/host, out/host-asan or out/host-init-KIND)")
@@ -580,6 +623,9 @@ def main():
           % (a.cc, nok, len(results), len(results) - nok, nd))
     for cause, paths in sorted(by_cause.items(), key=lambda kv: -len(kv[1])):
         print("  %5d  %s" % (len(paths), cause))
+    if a.ovr:
+        apply_overrides(results)
+        PLATFORM_DIRS.append(("ovr", ()))
     if a.link or a.exe:
         link_census(results, a.cc)
     if a.exe:

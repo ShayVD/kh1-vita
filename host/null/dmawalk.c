@@ -870,7 +870,33 @@ static void gif_regs(const GifStream *g, char *out) {
 
 /* session 137v: an XGKICK's GIF packets (host/port/vu1.c), read as PATH1 like the GIF channel's; session
  * 141: copied for the worker (q is only valid during the call) */
+static u32 b_hdr;
+static int bs_in_mscal; /* (2026-11-19, step 3) a renderer B header / program send's MSCAL running */
+u32 kh1_dma_bs_kick_by[32], kh1_dma_bs_kick_pk[8][9], kh1_dma_bs_kick_np, kh1_dma_bs_a[8][9], kh1_dma_bs_a_n; /* the kicks by program; the distinct ones */
+u32 kh1_dma_bs_mscal_n, kh1_dma_bs_mscal_kicks, kh1_dma_bs_mscal_kqw; /* its runs, the kicks they made, their qwords */
 static void path1_kick(const u32 *q, u32 nqw) {
+    if (bs_in_mscal) {
+        int pn = kh1_vu1_prog_num();
+        u32 k, j;
+        kh1_dma_bs_mscal_kicks++;
+        kh1_dma_bs_mscal_kqw += nqw;
+        pn = pn < 0 ? 31 : pn > 30 ? 30 : pn;
+        kh1_dma_bs_kick_by[pn]++;
+        for (k = 0; k < kh1_dma_bs_kick_np; k++) /* (the distinct packets, their first 8 words, up to 8) */
+            if (kh1_dma_bs_kick_pk[k][8] == (u32)pn && !memcmp(kh1_dma_bs_kick_pk[k], q, (nqw < 2 ? nqw : 2) * 16)) break;
+        if (pn == 10 && kh1_dma_bs_a_n < 8 && b_hdr && nqw >= 2) { /* (A against the header's colour and fog words) */
+            const u32 *h = (const u32 *)(unsigned long)b_hdr;
+            u32 *o = kh1_dma_bs_a[kh1_dma_bs_a_n++];
+            o[0] = q[7];
+            for (j = 0; j < 4; j++) o[1 + j] = h[0xA4 / 4 + j];  /* D_00272D94: the colour x20..x2C */
+            for (j = 0; j < 4; j++) o[5 + j] = h[0xF4 / 4 + j];  /* D_00272DE4: [3] the fog word x3C */
+        }
+        if (k == kh1_dma_bs_kick_np && k < 8) {
+            for (j = 0; j < 8; j++) kh1_dma_bs_kick_pk[k][j] = j < nqw * 4 ? q[j] : 0;
+            kh1_dma_bs_kick_pk[k][8] = (u32)pn;
+            kh1_dma_bs_kick_np++;
+        }
+    }
     kh1_gsq_put(w_kick, 0, 0, q, nqw);
 }
 /* the native renderer: a run's payload in place of its kicks (kh1_dma_native: config.txt renderer=native,
@@ -1281,6 +1307,7 @@ static int chain_log(u32 tadr, u32 chcr, KH1DmaWhere where) {
     f = kh1_host_frame();
     return (long)f >= cl_f0 && (long)f <= cl_f1 && grid_of(tadr) < 0 && b_kind(chcr, tadr, where) < 0;
 } /* tt-perf: the last walk's qwords, and the DIRECT qwords in it (kh1_dma_walk's profile) */
+static int ra_nomark; /* (raset) an owed set-up replayed: its PATH1 marks were put when it was taken */
 static void vif_word(VifStream *v, u32 w, u32 addr) {
     u32 cmd = w >> 24 & 0x7F, imm = w & 0xFFFF, num = w >> 16 & 0xFF;
     v->pos = (v->pos + 1) & 3;
@@ -1311,7 +1338,7 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_bd_hand = bd_hand;
             kh1_vu1_bd_mark = bd_mark;
         }
-        if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) kh1_gsq_put(w_path1, 0, 0, 0, 0);
         if (ng_rec) {
             kh1_natgrid_rec_code(cmd);
             if (cmd == 0x50 || cmd == 0x51) kh1_natgrid_rec_direct_src((const u32 *)(unsigned long)(addr + 4), (imm ? imm : 0x10000) * 4);
@@ -1782,7 +1809,7 @@ u32 kh1_dma_nc_checked, kh1_dma_nc_bad, kh1_dma_nc_big; /* natcall=2: chains com
 /* the profile (kh1_dma_walk): renderer B's VIF1 sends by kind (0 the header, 1 the program, 2 the mesh chain), their
  * count, walk time and the VU1 programs' time inside it (kh1_vu1_us; with natchain 1 run in 8 timed) */
 u32 kh1_dma_b_n[3], kh1_dma_b_us[3], kh1_dma_b_vu[3];
-static u32 b_hdr, b_prog[32], b_nprog;
+static u32 b_prog[32], b_nprog;
 void kh1_dma_b_sends(u32 header, const u32 *progs, u32 nprog) {
     u32 i;
     b_hdr = header;
@@ -2059,7 +2086,12 @@ static void bs_run(const u32 *w, u32 n, int dry) {
     while (i < n) {
         u32 c = w[i++], cmd = c >> 24 & 0x7F, num = c >> 16 & 0xFF, k;
         if (cmd == 0x14 && !dry) kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCAL: a VU1 program that may XGKICK) */
+        if (cmd == 0x14) {
+            bs_in_mscal = 1;
+            kh1_dma_bs_mscal_n++;
+        }
         kh1_vif1_code(c);
+        bs_in_mscal = 0;
         if (cmd != 0x4A && cmd != 0x6C) continue;
         k = (num ? num : 256) * (cmd == 0x4A ? 2 : 4);
         vif1_feed(w + i, k);
@@ -2117,6 +2149,149 @@ static int bs_send(int kind, u32 tadr, KH1DmaWhere where) {
     return 1;
 }
 
+/* 2026-11-19 (docs/dma-vif-native.md step 3; config bowe=, host KH1_HOST_BOWE): renderer B's header and program sends
+ * owed.  natbsend already runs the two without the walk; bowe=1 runs neither on VIF1 / VU1 when it can: the header's
+ * send only noted, the program's by its chain's address (b_prog[i]; its program number learnt the first time it runs,
+ * kh1_vu1_obj_prog after its MSCAL 0), with what its MSCAL puts on the GS worker put there in its place: the PATH1 mark,
+ * and for P10 its one kick (a fixed GIF tag, NLOOP 1 EOP one PACKED RGBAQ, then the header's colour qword at
+ * D_00272D94, as P10's set-up sends it; the step 3 dump).  vu1.c kh1_vu1_b_owe tells natobj the program; its parts
+ * drawn then keep their VU effects in vu1.c.  Any other VIF1 send pays first (bo_pay): the last header and program run
+ * through VIF1 / VU1 with their marks and kicks left out (already put), then the parts' VU effects put back
+ * (kh1_vu1_b_paid).  1, the default: host A/B on the island route (natobj=2 both sides): GS digests 0 of 140 differ
+ * from bowe=0; 43,598 of 51,177 program sends owed, 7,387 replayed by a pay; B header + program walk 492 -> 196 ms.
+ * 0: off, as before */
+/* 2 (2026-11-19, the default): a send other than renderer B's (renderer A's far meshes, set-ups, program uploads)
+ * pays without the replay, only the parts' VU effects put back; the replay only before a B mesh chain that is walked
+ * (natone).  Host A/B: 0 of 140 against bowe=0, replays 7,387 -> 153 (pays by sender: far mesh 1,621, program alone
+ * 1,016, set-up 4,597, B mesh 153): no other sender reads the VU state B's set-up leaves, as 1b found for the map */
+int kh1_dma_bowe = 2;
+u32 kh1_dma_bo_n[8]; /* headers owed, programs owed, P10 packets put, pays, of them programs replayed, programs run (not
+                      * learnt / not owable), learnt indices, indices that changed program */
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl);
+void kh1_vu1_b_paid(void);
+int kh1_vu1_obj_prog(void);
+void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl);
+/* (the key natobj looks its mesh up by, as the program's MSCAL 0 leaves it on the VU; the step 3 check over the island,
+ * 43,490 parts, by program chain: the colour from the header's colour qword x20..x2C, or, for the lit form's chains
+ * (index bit 0: x48 bit 0, the game wrote the light block instead), the light block's first qword; F and flag 0 from
+ * the fog word x3C (>> 4 & 0xFF, bit 15); flag 1 (vi13 bit 15) constant by chain, learnt from its first run (chains 0,
+ * 1 and 16 set, 4 (P10) not); P10: the colour, F and the flags 0) */
+static u32 bo_fl1[32];
+static u32 bo_q(const u32 *c) { return (c[0] & 0xFF) | (c[1] & 0xFF) << 8 | (c[2] & 0xFF) << 16 | (c[3] & 0xFF) << 24; }
+static u32 bo_hdr, bo_prog, bo_num[32];
+u32 kh1_dma_b_last = 99; /* the last program chain sent (its b_prog index; natobj's header check) */ /* the owed chains; a program chain's number + 1 (0 not learnt, 0xFF never) */
+static void bo_kick_none(const u32 *q, u32 nqw) {
+    (void)q;
+    (void)nqw;
+}
+static int ov_shape(u32 tadr, KH1DmaWhere where);
+u32 kh1_dma_bo_by[8]; /* (the pays by the send that asked: grid, B mesh, B other, far mesh, program alone, set-up, END
+                       * block, other; bowe=2 replays only for B's) */
+u32 kh1_dma_bo_light;  /* bowe=2: pays with no replay */
+static void bo_pay(void) {
+    void (*k)(const u32 *, u32);
+    if (!bo_hdr && !bo_prog) return;
+    k = kh1_vu1_kick;
+    kh1_vu1_kick = bo_kick_none;
+    if (bo_hdr) bs_go(bo_hdr, 1); /* (dry: no PATH1 mark, already put) */
+    if (bo_prog) bs_go(bo_prog, 1);
+    kh1_vif1_end();
+    kh1_vu1_kick = k;
+    kh1_vu1_b_paid();
+    kh1_dma_bo_n[3]++;
+    if (bo_prog) kh1_dma_bo_n[4]++;
+    bo_hdr = bo_prog = 0;
+}
+/* 1 when the send at tadr was owed (nothing more to do); else 0, anything owed paid */
+static int bo_send(u32 tadr, KH1DmaWhere where) {
+    u32 i, num;
+    if (tadr == b_hdr && bs_ok(tadr, where)) {
+        hud_send(tadr);
+        bo_hdr = tadr;
+        kh1_dma_bo_n[0]++;
+        if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+        return 1;
+    }
+    for (i = 0; i < b_nprog && tadr != b_prog[i]; i++)
+        ;
+    if (i < b_nprog) kh1_dma_b_last = i;
+    if (i == b_nprog) return 0; /* (not B's: dma_walk pays, by its sender) */
+    if (i >= 32 || !bs_ok(tadr, where)) {
+        bo_pay();
+        return 0;
+    }
+    if (bo_num[i] && bo_num[i] != 0xFF) {
+        num = bo_num[i] - 1;
+        hud_send(tadr);
+        kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCAL's mark) */
+        if (num == 10) {
+            const u32 *c = (const u32 *)(unsigned long)(b_hdr + 0xA4); /* D_00272D94, the colour x20..x2C */
+            u32 pk[8];
+            pk[0] = 0x00008001u;
+            pk[1] = 0x10000000u;
+            pk[2] = 1;
+            pk[3] = 0;
+            pk[4] = c[0];
+            pk[5] = c[1];
+            pk[6] = c[2];
+            pk[7] = c[3];
+            path1_kick(pk, 2);
+            kh1_dma_bo_n[2]++;
+        }
+        bo_prog = tadr;
+        {
+            const u32 *h = (const u32 *)(unsigned long)b_hdr, fog = h[0xF4 / 4 + 3];
+            u32 rgba = bo_q(h + (i & 1 && num != 10 ? 0xB4 / 4 : 0xA4 / 4)); /* (D_00272DA4 the light block, D_00272D94) */
+            if (num == 10) kh1_vu1_b_owe(num, rgba, 0, 0);
+            else kh1_vu1_b_owe(num, rgba, fog >> 4 & 0xFF, (fog >> 15 & 1) | bo_fl1[i] << 1);
+        }
+        kh1_dma_bo_n[1]++;
+        if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+        return 1;
+    }
+    /* not learnt (or never owed): what was owed paid, this one run, its number learnt */
+    bo_pay();
+    hud_send(tadr);
+    bs_go(tadr, 0);
+    kh1_vif1_end();
+    kh1_dma_bs_n[1]++;
+    kh1_dma_bo_n[5]++;
+    if (bo_num[i] != 0xFF) {
+        int pn = kh1_vu1_obj_prog();
+        if (pn == 18 || pn == 11 || pn == 15 || pn == 10) {
+            u32 r, f, fl;
+            kh1_vu1_obj_key((u32)pn, &r, &f, &fl);
+            bo_fl1[i] = fl >> 1 & 1;
+            bo_num[i] = (u32)pn + 1;
+            kh1_dma_bo_n[6]++;
+        } else if (pn >= 0) {
+            bo_num[i] = 0xFF;
+            kh1_dma_bo_n[7]++;
+        }
+    }
+    if (kh1_dma_after_send) kh1_dma_after_send(tadr);
+    return 1;
+}
+
+/* 2026-11-19 (docs/dma-vif-native.md step 3, "at the call"; config bcall=, host KH1_HOST_BCALL): renderer B's header
+ * and program sends taken at the game's call (mdlgs.nostrict.c func_0015f798 / func_0015fc00 -> plat_null.c
+ * kh1_dma_b_call), not through kh1_dma_walk: what bo_send does at the send, with the same gates, without the walk's
+ * classification, clocks and hooks.  1 when taken (bo_send's), 0 to send it as before */
+int kh1_dma_bcall = 1;
+extern u32 kh1_dma_ch_sends[3];
+extern int kh1_dma_skipobj;
+u32 kh1_dma_bc_n[2]; /* headers / programs taken at the call */
+int kh1_dma_b_take(u32 chcr, u32 tadr, KH1DmaWhere where) {
+    if (!kh1_dma_bcall || !kh1_dma_bowe || kh1_dma_natbsend != 1 || !kh1_dma_vu1 || !kh1_vu1_draw || !(chcr & 0x40) ||
+        !b_hdr || !kh1_dma_quiet || kh1_host_trace != 2 || kh1_host_texdump || kh1_natmap_c1 ||
+        (kh1_dma_after_send && kh1_dma_after_send_reads) || kh1_dma_skipobj)
+        return 0;
+    if (!bo_send(tadr, where)) return 0;
+    kh1_dma_ch_sends[1]++;
+    kh1_dma_bc_n[tadr == b_hdr ? 0 : 1]++;
+    return 1;
+}
+
 /* 2026-11-09 (tt-perf): one send in 8 timed by phase (x8): 0 the set-up ops and the tag list, 1 the data (the natcall /
  * natone hand-overs and the VU1 programs in it), 2 VIF1's end, 3 the GS queue's publish, 4 the send's line and hook */
 u32 kh1_dma_ph_us[5];
@@ -2134,6 +2309,405 @@ static void ph_mark(int k) {
     kh1_dma_phk_us[ph_kind][k] += (t - ph_t) * 8;
     ph_t = t;
 }
+/* 2026-11-18 (docs/dma-vif-native.md step 1, 1a / 1b; config natmapcall=, host KH1_HOST_NATMAPCALL): a grid chain taken
+ * at its send.  The chain is read in place (its three set-up REFs, a REF a visible cell, the END) and handed to the
+ * native map (natmap.c) with no tag list for the walk, no VIF code reader, no hud / chain-log / after-send steps.  What
+ * the walk's grid path does, done here directly:
+ *   - the chain's state from the game's set-up data (C2: kh1_natmap_setup, kh1_vu1_grid_game);
+ *   - P0: kh1_natmap_draw over the cells; P2 / P3: kh1_natmap23_cell a cell (C4 / C5 inside it);
+ *   - a cell natmap leaves, and a C4 batch's own words, walked through this send's VIF stream (vif_block,
+ *     nm_walk_words) as the walk would;
+ *   - the END tag's data (if any), natgrid's flush, natmap's tail (the last DIRECT, P2's qw48.y, STCYCL), VIF1's end and
+ *     the PATH2 stream published (gs_send_done).
+ * natmapcall=1: 1a, the set-up tags run through VIF1 / VU1 first, as the walk runs them (C2 / C3).  Host A/B on Destiny
+ * Islands (2,921 chains taken): GS digests 140 of 140 identical to natmapcall=0.
+ * natmapcall=2, the default: 1b, the set-up (VU qw 0-47, the set-up program's run, BASE / OFFSET, tag 2's GIF tag and
+ * MSCNT entry) run only when something in the chain is walked, just before it (nmc_need), grid_ready taking the state
+ * from the game's data (vu1.c kh1_vu1_map_lazy); the two PATH1 marks the set-up's MSCAL and tag 2's MSCNT put on the GS
+ * worker are put at the chain's start all the same.  Without the marks 78 of 140 digests differed; with them and no VU
+ * work at all, 0 of 140 (the hunt, 2026-11-18): no later sender reads the VU state a map chain's set-up leaves, only
+ * the marks' place in the GS worker's order mattered.  0: the walk's grid path, as before.  -1 from nmc_send: not taken (another shape, a switch or a trace that needs the walk);
+ * the walk then does it all, nothing having been done */
+int kh1_dma_natmapcall = 2;
+u32 kh1_dma_nmc_n[5]; /* chains taken, of them set-ups left out, cells walked in them, set-ups run late; not taken */
+static int nmc_lazy; /* the set-up still owed (natmapcall=1) */
+static const u32 (*nmc_tags)[2]; /* (the chain's tags, for a set-up VIF1 refuses: then its tags are walked) */
+static void nmc_walk_tag(VifStream *v, u32 t) {
+    const u32 *g = (const u32 *)(unsigned long)nmc_tags[t][0];
+    u32 qwc = g[0] & 0xFFFF;
+    v->pos = 0;
+    v->ref = 0;
+    v->cls = KH1_P2_REF_OUT;
+    if (qwc) vif_block(v, (u32 *)(unsigned long)g[1], qwc, g[1]);
+}
+static int nmc_marked; /* (1b) the set-up's two PATH1 marks already put at the chain's start */
+static void ra_pay(void);
+static void nmc_need(VifStream *v) { /* something is about to be walked: the set-up first, as tags 0-2 would have run */
+    if (!nmc_lazy) return;
+    ra_pay(); /* (raset: a renderer A set-up owed goes first, as it came before this chain) */
+    nmc_lazy = 0;
+    kh1_vu1_map_lazy = 0;
+    kh1_dma_nmc_n[3]++;
+    if (kh1_vu1_map_setup((const u32(*)[4])nm_c2_q, nm_c2_codes, 6)) { /* (as the walk's C2 / C3) */
+        if (!nmc_marked) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        v->cl = v->wl = 1;
+        if (kh1_vu1_map_tag2(nm_c2_codes + 6, nmc_marked ? 0 : bd_mark)) {
+            if (!nmc_marked) kh1_grid_batches[grid_kind]++;
+        } else nmc_walk_tag(v, 2);
+    } else {
+        nmc_walk_tag(v, 0);
+        nmc_walk_tag(v, 1);
+        nmc_walk_tag(v, 2);
+    }
+    kh1_vu1_grid_unready(); /* (grid_ready again, now from the VU as well) */
+}
+/* (natfar) a far mesh's DIRECT from its block in the map file: as vif_block hands a REF's DIRECT on (p2ref's pixels by
+ * reference, the rest copied), counted as the walk counts it */
+static void nf_direct_cb(void *ctx, const u32 *q, u32 n) {
+    VifStream *v = (VifStream *)ctx;
+    v->direct++;
+    walk_dqw += n;
+    v->cls = KH1_P2_REF_IMG;
+    if (kh1_dma_p2ref && kh1_gsq_on && !ng_rec) direct_run(v, q, n);
+    else
+        while (n) {
+            u32 c = n < 1024 ? n : 1024;
+            direct_qwords(v, q, c);
+            q += c * 4;
+            n -= c;
+        }
+}
+static void nmc_walk_words(void *ctx, const u32 *w, u32 n, u32 clwl) {
+    nmc_need((VifStream *)ctx);
+    nm_walk_words(ctx, w, n, clwl);
+}
+static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
+    static u32 tags[4096][2];
+    VifStream v = { 0 };
+    u32 tag = tadr, ntags = 0, i;
+    /* the chain in place: three set-up REFs, the cells' REFs, one END */
+    for (;;) {
+        u32 w0, qwc, id;
+        if (ntags == 4096 || !where(tag, 16)) return -1;
+        w0 = ((u32 *)(unsigned long)tag)[0];
+        qwc = w0 & 0xFFFF;
+        id = w0 >> 28 & 7;
+        tags[ntags][0] = tag;
+        tags[ntags++][1] = id;
+        if (id == 7) {
+            if (qwc && !where(tag + 16, qwc * 16)) return -1;
+            break;
+        }
+        if (id != 3 || (qwc && !where(((u32 *)(unsigned long)tag)[1], qwc * 16))) return -1;
+        tag += 16;
+    }
+    if (!kh1_natmap_setup((const u32(*)[2])tags, ntags, nm_c2_q, nm_c2_codes) || !nm_c2_codes[6]) return -1;
+    nmc_tags = (const u32(*)[2])tags;
+    kh1_gsq_put(w_send, 0, 0, 0, 0);
+    grid_kind = kind;
+    kh1_vu1_grid_game(kind, (const u32(*)[4])nm_c2_q);
+    kh1_dma_nmc_n[0]++;
+    kh1_grid_sends[kind]++;
+    for (i = 3; i + 1 < ntags; i++) {
+        kh1_grid_cells[kind]++;
+        kh1_grid_qw[kind] += ((u32 *)(unsigned long)tags[i][0])[0] & 0xFFFF;
+    }
+    walk_qw = 0;
+    nmc_lazy = kh1_dma_natmapcall >= 2;
+    kh1_vu1_map_lazy = nmc_lazy;
+    nmc_marked = nmc_lazy;
+    if (nmc_lazy) { /* (1b: the PATH1 marks the set-up's MSCAL and tag 2's MSCNT put, where they come, without the VU work) */
+        kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        kh1_grid_batches[kind]++; /* (vif_word counts tag 2's MSCNT) */
+    }
+    if (!nmc_lazy) { /* (natmapcall=1: the set-up first, as the walk runs it) */
+        nmc_lazy = 1;
+        nmc_need(&v);
+        kh1_dma_nmc_n[3]--;
+    }
+    kh1_natmap_walk_words = nmc_walk_words;
+    nm_drew = nm_walked = 0;
+    if (kind == 0) {
+        kh1_natgrid_flush();
+        nm_drew = kh1_natmap_draw((const u32(*)[2])tags, ntags, kh1_natgrid_gen, nm_h, &v, nm_direct_cb, ng_path1, &nm_tail);
+    }
+    for (i = 3; i < ntags; i++) {
+        const u32 *t = (const u32 *)(unsigned long)tags[i][0];
+        u32 qwc = t[0] & 0xFFFF, data = tags[i][1] == 3 ? t[1] : tags[i][0] + 16;
+        if (!qwc) continue;
+        if (tags[i][1] == 3) {
+            if (kind == 0 && nm_drew && nm_h[i]) continue;
+            if (kind > 0) {
+                u32 cl, wl, nb, nd;
+                kh1_vu1_grid_kind = kind;
+                if (kh1_natmap23_cell((const u32 *)(unsigned long)data, qwc, kind, kh1_natgrid_gen, i == 3, &v, nm_direct_cb,
+                                      ng_path1, &cl, &wl, &nb, &nd)) {
+                    v.cl = cl;
+                    v.wl = wl;
+                    kh1_grid_batches[kind] += nb;
+                    kh1_grid_tex[kind] += nd;
+                    continue;
+                }
+            }
+            if (nm_drew) nm_walked++;
+            kh1_dma_nmc_n[2]++;
+        }
+        kh1_natgrid_flush(); /* (the held runs before any walked word) */
+        nmc_need(&v);
+        v.pos = 0;
+        v.ref = 0;
+        v.cls = KH1_P2_REF_OUT;
+        vif_block(&v, (u32 *)(unsigned long)data, qwc, data);
+    }
+    kh1_natgrid_flush();
+    if (nm_drew && nm_tail.last_native) { /* (as the walk leaves a chain whose last cell was drawn from the room) */
+        if (nm_walked) nm_direct_cb(&v, nm_tail.direct, nm_tail.ndirect);
+        kh1_vu1_map_set_tw(nm_tail.tw);
+        kh1_vif1_code(0x01000000u | nm_tail.wl << 8 | nm_tail.cl);
+    }
+    nm_drew = 0;
+    if (nmc_lazy) kh1_dma_nmc_n[1]++;
+    nmc_lazy = 0;
+    nmc_marked = 0;
+    kh1_vu1_map_lazy = 0;
+    kh1_natmap_walk_words = nm_walk_words;
+    kh1_vif1_end();
+    kh1_vu1_grid_game(-1, 0);
+    grid_kind = -1;
+    gs_send_done(&v.gif);
+    walk_qw = 0;
+    return 0;
+}
+
+/* 2026-11-18 (docs/dma-vif-native.md step 4 second; config raset= / natp1call=, host KH1_HOST_RASET / KH1_HOST_NATP1CALL):
+ * renderer A's set-up chains owed, not run, and the shadows' END blocks drawn from their words.
+ *
+ * raset: a VIF1 chain of REF program (an MPG), REF 9 qw and REF 42 qw (the grid's C2 shape: VU qw 0-47, MSCAL 0, BASE,
+ * OFFSET), REF 2 qw (the header: the GIF tag at TOPS and an MSCNT, C3's shape), then END (the shadows' set-up) or a REF
+ * block of 512 qw or more and END (the far meshes, the P2 objects), whose program is known (P1, P2, P4: learned the
+ * first time the chain is walked, by its MPG's address).  Its tags 0-3 are owed: their PATH1 marks (the MSCAL's, the
+ * header's MSCNT) are put where they come, the state the native draws need is taken from the game's data
+ * (kh1_vu1_ra_set; P2's through C2's slot), and the block goes to natfar.  The owed set-up is replayed through the walk
+ * (its marks left out) before anything that would run a VU program on it: a send that does not start with its own MPG
+ * and is not one of these, the map chains' lazy set-up (nmc_need), a block natfar refuses, an END block natp1call
+ * refuses.  A send that starts with its own MPG (another program, renderer B's program send) drops it, as the PS2's
+ * upload would have overwritten it; renderer B's header send (an unpack, no run) and the map's chains keep it.
+ * natp1call: an END block with data while a P1 set-up is owed (the shadows' func_00127500): its words (FLUSHA, NOPs,
+ * UNPACK V4-32 +TOPS of the GIF tag and 3 qw a vertex, MSCNT) read in place and each batch drawn as nd_1 draws it
+ * (kh1_vu1_p1_block), its MSCNT's mark put; any other word, or a batch nd_1 would give back, pays and walks it all */
+int kh1_dma_raset = 0, kh1_dma_natp1call = 1; /* (off by default until its host A/B is 0 of 140; 1 pays an owed set-up
+                                               * before any other send, 3 the drop rule, which diverged: docs/dma-vif-native.md) */
+u32 kh1_dma_ra_n[8]; /* taken, owed set-ups dropped, paid, blocks by natfar, blocks walked, END blocks native, END blocks
+                      * walked, chains of the shape with an unknown program */
+static struct { u32 mpg; s8 num; } ra_pc[16];
+static u32 ra_npc;
+static int ra_owed;
+static u32 ra_tag[4]; /* the owed chain's tags 0-3 */
+static u32 ra_q[48][4], ra_codes[14];
+static u32 ra_learn; /* (a chain of the shape walked: its MPG's address, the program learned after the walk) */
+static int ra_mpg_of(const u32 *d, u32 qwc) { /* 1 when the data's first word that is not a NOP is an MPG */
+    u32 k;
+    for (k = 0; k < 4 && k < qwc * 4; k++) {
+        u32 c = d[k] >> 24 & 0x7F;
+        if (c == 0x4A) return 1;
+        if (d[k]) return 0;
+    }
+    return 0;
+}
+static int ra_first_mpg(u32 tadr, KH1DmaWhere where) { /* the chain's first data starts with an MPG */
+    const u32 *t;
+    u32 id, qwc;
+    if (!where(tadr, 16)) return 0;
+    t = (const u32 *)(unsigned long)tadr;
+    id = t[0] >> 28 & 7;
+    qwc = t[0] & 0xFFFF;
+    if (!qwc) return 0;
+    if (id == 3 || id == 4 || id == 0) return where(t[1], 16) && ra_mpg_of((const u32 *)(unsigned long)t[1], qwc);
+    return id == 1 || id == 7 ? ra_mpg_of(t + 4, qwc) : 0;
+}
+static void ra_pay(void) { /* the owed set-up through the walk, as its tags would have gone, without their marks */
+    VifStream v = { 0 };
+    u32 i;
+    if (!ra_owed) return;
+    ra_owed = 0;
+    kh1_vu1_ra_off();
+    kh1_dma_ra_n[2]++;
+    ra_nomark = 1;
+    for (i = 0; i < 4; i++) {
+        const u32 *t = (const u32 *)(unsigned long)ra_tag[i];
+        u32 qwc = t[0] & 0xFFFF;
+        v.pos = 0;
+        v.ref = 0;
+        v.cls = KH1_P2_REF_OUT;
+        if (qwc) vif_block(&v, (u32 *)(unsigned long)t[1], qwc, t[1]);
+    }
+    ra_nomark = 0;
+    kh1_vu1_grid_unready();
+}
+static void ra_drop(void) {
+    if (!ra_owed) return;
+    ra_owed = 0;
+    kh1_vu1_ra_off();
+    kh1_dma_ra_n[1]++;
+}
+/* the chain at tadr read as raset's shape: its tags (5 or 6) in t, 1; the program known in *num (-1 unknown) */
+static int ra_shape(u32 tadr, KH1DmaWhere where, u32 (*t)[2], u32 *nt, int *num) {
+    u32 i, a = tadr, k;
+    for (i = 0; i < 6; i++, a += 16) {
+        const u32 *g;
+        u32 id, qwc;
+        if (!where(a, 16)) return 0;
+        g = (const u32 *)(unsigned long)a;
+        id = g[0] >> 28 & 7;
+        qwc = g[0] & 0xFFFF;
+        t[i][0] = a;
+        t[i][1] = id;
+        if (g[2] || g[3]) return 0; /* (sent with TTE: the tags' upper words must be NOPs) */
+        if (id == 7) {
+            if (qwc || (i != 4 && i != 5)) return 0;
+            *nt = i + 1;
+            break;
+        }
+        if (id != 3 || !qwc || !where(g[1], qwc * 16)) return 0;
+        if (i == 4 && qwc < 512) return 0;
+    }
+    if (i == 6) return 0;
+    {
+        const u32 *g0 = (const u32 *)(unsigned long)t[0][0];
+        if (!ra_mpg_of((const u32 *)(unsigned long)g0[1], g0[0] & 0xFFFF)) return 0;
+        if (!kh1_natmap_setup((const u32(*)[2])(t + 1), *nt - 1, ra_q, ra_codes) || !ra_codes[6]) return 0;
+        *num = -100; /* (not learned yet; a learned -1: no program known there) */
+        for (k = 0; k < ra_npc; k++)
+            if (ra_pc[k].mpg == g0[1]) *num = ra_pc[k].num;
+    }
+    return 1;
+}
+static int ra_send(u32 tadr, KH1DmaWhere where) { /* 0 taken; -1 the walk's (nothing done) */
+    static u32 t[6][2];
+    u32 nt = 0, i;
+    int num;
+    VifStream v = { 0 };
+    if (!ra_shape(tadr, where, t, &nt, &num)) return -1;
+    if (num == -100) { /* (walked once: the program it leaves in micro memory learned after) */
+        ra_learn = ((const u32 *)(unsigned long)t[0][0])[1];
+        kh1_dma_ra_n[7]++;
+        return -1;
+    }
+    if (num != 1 && num != 2 && num != 4) return -1;
+    if (kh1_dma_raset == 3) ra_drop(); /* (3: its own MPG and set-up taken as overwriting the one owed: diverges) */
+    else ra_pay();  /* (the one owed before goes first, as it came first) */
+    kh1_gsq_put(w_send, 0, 0, 0, 0);
+    for (i = 0; i < 6; i++) { /* the set-up's MSCAL marks (tag 2's codes), then the header's MSCNT */
+        u32 c = ra_codes[i] >> 24 & 0x7F;
+        if (c == 0x14 || c == 0x15) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    }
+    kh1_gsq_put(w_path1, 0, 0, 0, 0);
+    for (i = 0; i < 4; i++) ra_tag[i] = t[i][0];
+    ra_owed = 1;
+    kh1_vu1_ra_set(num, (const u32(*)[4])ra_q);
+    kh1_dma_ra_n[0]++;
+    if (kh1_dma_raset == 2) { /* (the check: the set-up run now, the VU compared with raset's state; then drawn from the VU) */
+        ra_pay();
+        kh1_vu1_ra_check(num, (const u32(*)[4])ra_q);
+    }
+    if (nt == 6) { /* the block */
+        const u32 *g = (const u32 *)(unsigned long)t[4][0];
+        u32 qwc = g[0] & 0xFFFF, cl, wl, ok;
+        if (num == 2) {
+            kh1_vu1_grid_game(1, (const u32(*)[4])ra_q);
+            kh1_vu1_map_lazy = 1;
+        }
+        ok = (num == 2 || num == 4) && kh1_natfar_block((const u32 *)(unsigned long)g[1], qwc, kh1_natgrid_gen, &v,
+                                                         nf_direct_cb, ng_path1, &cl, &wl);
+        if (num == 2) {
+            kh1_vu1_map_lazy = 0;
+            kh1_vu1_grid_game(-1, 0);
+            kh1_vu1_grid_unready();
+        }
+        if (ok) {
+            v.cl = cl;
+            v.wl = wl;
+            kh1_vif1_code(0x01000000u | wl << 8 | cl);
+            kh1_dma_ra_n[3]++;
+        } else {
+            ra_pay();
+            v.pos = 0;
+            v.ref = 1;
+            v.cls = KH1_P2_REF_IMG;
+            vif_block(&v, (u32 *)(unsigned long)g[1], qwc, g[1]);
+            kh1_dma_ra_n[4]++;
+        }
+    }
+    if (kh1_dma_vu1) kh1_vif1_end();
+    gs_send_done(&v.gif);
+    return 0;
+}
+/* natp1call: the END block at tadr (one END tag with data) while a P1 set-up is owed; 0 drawn, -1 the walk's */
+#define P1_IMG 1024u
+static int p1_send(u32 tadr, KH1DmaWhere where) {
+    static u32 img[P1_IMG][4];
+    static u32 bat_at[64], bat_n[64];
+    const u32 *g, *w;
+    u32 qwc, n, i = 0, nb = 0, used = 0, cl = 1, wl = 1, b, j;
+    int open = 0;
+    VifStream v = { 0 };
+    if (!kh1_vu1_draw_p1 || !where(tadr, 16)) return -1;
+    if (!(ra_owed && kh1_vu1_ra_prog == 1) && (ra_owed || !kh1_vu1_p1_ready())) return -1; /* (raset's P1, or the VU's) */
+    g = (const u32 *)(unsigned long)tadr;
+    if ((g[0] >> 28 & 7) != 7 || !(qwc = g[0] & 0xFFFF) || !where(tadr + 16, qwc * 16)) return -1;
+    w = g + 4;
+    n = qwc * 4;
+    while (i < n) { /* (read first, drawn after: a refused word leaves nothing done) */
+        u32 c = w[i] >> 24 & 0x7F, num = w[i] >> 16 & 0xFF, imm = w[i] & 0xFFFF;
+        if (c == 0x00 || c == 0x10 || c == 0x11 || c == 0x13) {
+            i++;
+            continue;
+        }
+        if (c == 0x01) {
+            cl = imm & 0xFF;
+            wl = imm >> 8 & 0xFF;
+            i++;
+            continue;
+        }
+        if (c == 0x6C) { /* UNPACK V4-32 at TOPS + 0: the batch */
+            if (open || !num || cl != wl || (imm & 0x3FF) || !(imm & 0x8000) || nb == 64 || used + num > P1_IMG ||
+                i + 1 + num * 4 > n)
+                return -1;
+            memcpy(img[used], w + i + 1, num * 16);
+            bat_at[nb] = used;
+            bat_n[nb] = num;
+            used += num;
+            open = 1;
+            i += 1 + num * 4;
+            continue;
+        }
+        if (c == 0x17 && open) { /* its MSCNT */
+            open = 0;
+            nb++;
+            i++;
+            continue;
+        }
+        return -1;
+    }
+    if (open || !nb) return -1;
+    for (b = 0; b < nb; b++) { /* each batch as nd_1 takes it: a strip of nv <= 50, every position's w 1 */
+        const u32 (*q)[4] = (const u32(*)[4])img[bat_at[b]];
+        u32 nv = q[0][0] & 0x7FFF, pk = q[0][1] >> 14 & 1 ? q[0][1] >> 15 & 7 : 8;
+        if (pk != 4 || !nv || nv > 50 || 1 + 3 * nv > bat_n[b]) return -1;
+        for (j = 0; j < nv; j++)
+            if (q[1 + 3 * j][3] != 0x3F800000u) return -1;
+    }
+    kh1_gsq_put(w_send, 0, 0, 0, 0);
+    for (b = 0; b < nb; b++) {
+        kh1_gsq_put(w_path1, 0, 0, 0, 0); /* (the MSCNT's mark) */
+        if (!kh1_vu1_p1_block((const u32(*)[4])img[bat_at[b]], bat_n[b])) kh1_dma_ra_n[6]++; /* (never, by the test above) */
+    }
+    kh1_vif1_code(0x01000000u | wl << 8 | cl);
+    kh1_dma_ra_n[5]++;
+    gs_send_done(&v.gif);
+    return 0;
+}
 static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     static const char *const ids[8] = { "refe", "cnt", "next", "ref", "refs", "call", "ret", "end" };
     static u32 tags[4096][2];
@@ -2145,12 +2719,47 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     char extra[160], regs[400];
     u32 rb0 = kh1_rbtime && kh1_vu1_clock && ch == 1 ? kh1_vu1_clock() : 0, rb1 = 0, rb3 = 0; /* 2026-11-13 (rbtime, vu1.h) */
     extra[0] = 0;
+    if (ch == 1 && kh1_dma_bowe && kh1_dma_natbsend == 1 && kh1_dma_vu1 && (chcr & 0x40) && b_hdr && kh1_dma_quiet &&
+        kh1_host_trace < 3 && !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads) &&
+        bo_send(tadr, where)) /* 2026-11-19 (step 3): renderer B's header / program owed */
+        return 0;
+    if (ch == 1 && (bo_hdr || bo_prog)) { /* (any other VIF1 send: what was owed paid first) */
+        int by = grid_of(tadr) >= 0 ? 0 : b_kind(chcr, tadr, where) >= 0 ? (b_kind(chcr, tadr, where) == 2 ? 1 : 2)
+                                                                           : 3 + ov_shape(tadr, where);
+        kh1_dma_bo_by[by]++;
+        if (kh1_dma_bowe == 2 && by != 1 && by != 2) { /* (2: no replay; only the parts' VU effects put back) */
+            kh1_vu1_b_paid();
+            bo_hdr = bo_prog = 0;
+            kh1_dma_bo_light++;
+        } else
+            bo_pay();
+    }
+    if (ch == 1 && kh1_dma_vu1 && kh1_vu1_draw && kh1_dma_quiet && kh1_host_trace < 3 && !kh1_host_texdump &&
+        !kh1_natmap_c1 && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* 2026-11-18: raset / natp1call */
+        int g = grid_of(tadr);
+        if (kh1_dma_raset && g < 0 && tadr != b_hdr && !ra_send(tadr, where)) return 0;
+        if (kh1_dma_natp1call && g < 0 && tadr != b_hdr && !p1_send(tadr, where)) return 0; /* (2026-11-19: raset or not) */
+        if (ra_owed && g < 0 && tadr != b_hdr) { /* (the map's chains and renderer B's header keep it owed) */
+            if (kh1_dma_raset == 3 && ra_first_mpg(tadr, where)) ra_drop(); /* (3: the drop rule, which diverges) */
+            else ra_pay();
+        }
+    } else if (ra_owed && ch == 1)
+        ra_pay();
     if (ch == 1 && kh1_dma_natbsend && kh1_dma_vu1 && (chcr & 0x40) && b_hdr && kh1_dma_quiet && kh1_host_trace < 3 &&
         !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* stage 6: natbsend */
         int k = tadr == b_hdr ? 0 : -1;
         for (i = 0; k < 0 && i < (int)b_nprog; i++)
-            if (tadr == b_prog[i]) k = 1;
+            if (tadr == b_prog[i]) k = 1, kh1_dma_b_last = (u32)i;
         if (k >= 0 && bs_send(k, tadr, where)) return 0;
+    }
+    if (ch == 1 && kh1_dma_natmapcall && kh1_natmap >= 3 && kh1_vu1_c2 >= 5 && kh1_dma_vu1 && kh1_vu1_draw && !(chcr & 0x40) &&
+        kh1_dma_quiet && kh1_host_trace < 3 && !kh1_host_texdump && !kh1_natmap_c1 &&
+        (!kh1_dma_after_send || !kh1_dma_after_send_reads)) { /* 2026-11-18: the map's chains at their send (nmc_send) */
+        int g = grid_of(tadr);
+        if (g >= 0) {
+            if (!nmc_send(g, tadr, where)) return 0;
+            kh1_dma_nmc_n[4]++;
+        }
     }
     ph_on = kh1_vu1_clock && wk_timed && (kh1_clocksmp || !(++ph_smp & 7)); /* (the timed sends: 1 in 8 either way) */
     if (ph_on) ph_t = kh1_vu1_clock();
@@ -2210,6 +2819,13 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
             u32 id = tags[i][1], q = t[0] & 0xFFFF, da = (id == 0 || id == 3 || id == 4) ? t[1] : tags[i][0] + 16;
             const char *wh = q ? where(da, q * 16) : 0;
             printf("kh1-host:  tag %u %s qwc %u at %08x (%s) up %08x %08x\n", i, ids[id], q, da, wh ? wh : "-", t[2], t[3]);
+            if (q && wh && getenv("KH1_HOST_CHAINWORDS")) { /* (2026-11-18: the first words of each tag's data) */
+                const u32 *w = (const u32 *)(unsigned long)da;
+                u32 k, nw = q * 4 < 24 ? q * 4 : 24;
+                printf("kh1-host:   words");
+                for (k = 0; k < nw; k++) printf(" %08x", w[k]);
+                printf("\n");
+            }
         }
     }
     ph_mark(0);
@@ -2356,6 +2972,22 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
                 const char *wh = id == 0 || id == 3 || id == 4 ? where(data, qwc * 16) : 0;
                 gs_block_ref(&g, (u32 *)(unsigned long)data, qwc, wh && wh[0] == 'i');
             } else {
+                /* 2026-11-18 (natfar, natmap.h, docs/dma-vif-native.md 4a): a far mesh's block (tag 4 of REF program,
+                 * matrix, projection, header, block, END) drawn from natmap's room once the set-up tags before it ran; the
+                 * chain is sent with TTE, so the tag's upper words must be NOPs (they would be walked first) */
+                if (i == 4 && grid_kind < 0 && ntags == 6 && kh1_natfar && (!tte || (!t[2] && !t[3])) && kh1_dma_vu1 &&
+                    kh1_vu1_draw && id == 3 &&
+                    qwc >= 512 && tags[0][1] == 3 && tags[1][1] == 3 && tags[2][1] == 3 && tags[3][1] == 3 &&
+                    tags[5][1] == 7 && !v.need && !v.pad && !v.nq && !v.in_direct) {
+                    u32 cl, wl;
+                    if (kh1_natfar_block((const u32 *)(unsigned long)data, qwc, kh1_natgrid_gen, &v, nf_direct_cb, ng_path1,
+                                         &cl, &wl)) {
+                        v.cl = cl;
+                        v.wl = wl;
+                        kh1_vif1_code(0x01000000u | wl << 8 | cl); /* (STCYCL as the block's words leave it) */
+                        continue;
+                    }
+                }
                 /* 2026-11-13 (natmapc1=N, docs/native-map-renderer.md C1, diagnostic): at a grid chain's first REF, once
                  * every N chains of its kind, its three set-up tags (their words and data as the game wrote them) and the
                  * VU registers the native map reads, into the log, to tie each value to the game's data */
@@ -2529,6 +3161,13 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     if (show && bad & KH1_DMA_TAG_OUTSIDE) printf("kh1-host:   tag at %08x outside\n", tag);
     if (show && bad & KH1_DMA_VIF_BAD) printf("kh1-host:   %u words no VIF code, the first %08x at %08x\n", v.bad,
                                      v.bad_word, v.bad_addr);
+    if (ra_learn) { /* (raset: the program this chain left in micro memory) */
+        if (ra_npc < 16) {
+            ra_pc[ra_npc].mpg = ra_learn;
+            ra_pc[ra_npc++].num = (s8)kh1_vu1_prog_num();
+        }
+        ra_learn = 0;
+    }
     if (kh1_dma_after_send) kh1_dma_after_send(tadr);
     ph_mark(4);
     if (rb3) {
@@ -2617,6 +3256,30 @@ static u32 wk_smp;
  * is what disappears.  Counted in kh1_dma_skip_n (map, objects) */
 int kh1_dma_skipmap, kh1_dma_skipobj;
 u32 kh1_dma_skip_n[2];
+/* 2026-11-18 (docs/dma-vif-native.md step 4a): the other VIF1 sends by the chain's shape, read from its first tags: 0 a
+ * far mesh (REF program, matrix, projection, header, a REF of 512 qwords or more into the map file, END: P4, the map's
+ * two far meshes), 1 a program alone (one REF, then END: the grid programs' uploads), 2 a set-up chain with no model
+ * (REFs then END, no REF of 512 or more: the shadows' set-up), 3 one END block with its data (the shadows' batches),
+ * 4 anything else; sends, walk microseconds (as kh1_dma_wk's), the VU1 programs' in them, qwords */
+u32 kh1_dma_ovs[5][4];
+static int ov_shape(u32 tadr, KH1DmaWhere where) {
+    u32 t = tadr, i, big = 0;
+    for (i = 0; i < 8; i++, t += 16) {
+        u32 w0, id, qwc;
+        if (!where(t, 16)) return 4;
+        w0 = ((u32 *)(unsigned long)t)[0];
+        id = w0 >> 28 & 7;
+        qwc = w0 & 0xFFFF;
+        if (id == 7) {
+            if (i == 0) return qwc ? 3 : 4;
+            if (big) return i == 5 ? 0 : 4;
+            return i == 1 ? 1 : 2;
+        }
+        if (id != 3) return 4;
+        if (qwc >= 512) big = 1;
+    }
+    return 4;
+}
 int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     u32 t0 = 0, d = 0, w0, x;
     int r, kind, g, timed;
@@ -2662,6 +3325,13 @@ int kh1_dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
         c->vu += kh1_vu1_us - vu0;
         c->qw += walk_qw;
         c->dqw += walk_dqw;
+        if (k == 6) { /* (step 4a: the other VIF1 sends by shape) */
+            u32 *o = kh1_dma_ovs[ov_shape(tadr, where)];
+            o[0]++;
+            o[1] += d;
+            o[2] += kh1_vu1_us - vu0;
+            o[3] += walk_qw;
+        }
         if (k >= 6) {
             KH1WalkKind *s = wk_slot(kh1_dma_sender, k);
             s->n++;

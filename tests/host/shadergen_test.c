@@ -766,7 +766,9 @@ static void map(void) {
         um[16] = A, um[17] = B, um[18] = sg_rf(), um[19] = sg_rf(); /* (A, B, junk the shader must not read) */
         for (k = 1; k <= 16; k++) um[20 + k * 4] = sg_rf(), um[20 + k * 4 + 1] = sg_rf(), um[20 + k * 4 + 2] = 9.0f;
         for (k = 0; k < 4; k++) e[k] = um[k * 4] * 3.0f + um[k * 4 + 1] * -2.0f + um[k * 4 + 2] * 0.5f + um[k * 4 + 3];
-        F = A + B * (1.0f / e[3]);
+        /* (2026-11-18, natmapc5: w taken into 10^-6 .. 10^8 first; these made-up w can be negative, which C5's batches
+         * behind the eye now are too) */
+        F = A + B * (1.0f / (e[3] < 0.000001f ? 0.000001f : e[3] > 100000000.0f ? 100000000.0f : e[3]));
         F = F < 0.0f ? 0.0f : F > 255.0f ? 255.0f : F;
         F = (f32)(s32)F;
         want_s = 0.25f + um[20 + si * 4];

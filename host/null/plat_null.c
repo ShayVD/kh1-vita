@@ -214,6 +214,27 @@ void PlatDmaSend(PlatDmaChan *ch, void *tag) {
     if (kh1_host_trace >= 2) null_dma_walk(n, ch->words[0], (u32)(unsigned long)tag);
     null_dmac_done(n);
 }
+/* 2026-11-19 (docs/dma-vif-native.md step 3, "at the call"; dmawalk.c kh1_dma_b_take): renderer B's header or program
+ * send from the game's call (mdlgs.nostrict.c func_0015f798 / func_0015fc00).  What PlatDmaSend does around the walk
+ * kept (the sender, the GS state pending flushed, ppp's barrier, the B chains noted, the channel's handlers), the walk
+ * left out when dmawalk.c takes it; the walker thread (walkq) on, or not taken: 0, sent as before */
+int kh1_dma_b_take(u32 chcr, u32 tadr, KH1DmaWhere where);
+static void null_b_sends(void);
+static const char *null_dma_where(u32 a, u32 n);
+int kh1_dma_b_call(void *chan, void *tag) {
+    PlatDmaChan *ch = (PlatDmaChan *)chan;
+    u32 tadr = (u32)(unsigned long)tag;
+    if ((struct PlatDmaChan *)ch - null_chan != 1 || kh1_host_trace != 2 || kh1_walkq_on) return 0;
+    kh1_dma_sender = (u32)(unsigned long)__builtin_return_address(0);
+    kh1_counts_sample();
+    null_gs_send("PlatDmaSend ch 1", 1);
+    if (!(kh1_pppnative && kh1_ppp_capture(1, ch->words[0], tadr, null_dma_where))) { /* (as null_dma_walk) */
+        null_b_sends();
+        if (!kh1_dma_b_take(ch->words[0], tadr, null_dma_where)) kh1_dma_walk(1, ch->words[0], tadr, null_dma_where);
+    }
+    null_dmac_done(1);
+    return 1;
+}
 /* 2026-11-16 (natobj=2, docs/native-objects-renderer.md O4): a send the port draws another way (a model part from
  * its native mesh, host/port/natobj.c) still owes what PlatDmaSend does around the walk.  phase 0, before the draw:
  * the GS state pending flushed, as the send would; phase 1, after it: the channel's interrupt status set and its

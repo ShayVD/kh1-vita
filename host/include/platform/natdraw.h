@@ -356,6 +356,12 @@ void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u
  * KH1GpuVertPpp, KH1_VERT_PPP) from natobj's reserve, then 4 "matrices", the shader's u_m rows 0-15 (shadergen.c); the
  * GPU thread's kh1_nat_fold_ppp copies them and writes the pass's part (row 9's w, row 13) */
 #define KH1_NAT_PPP_PROG 101
+/* 2026-11-19 (natobjpack, natobj.c no_draw_groups): the lit form with one matrix a bone (the colour block at 0, then the
+ * bones back to back, a zero matrix after the last): every matrix past the colour block folded (kh1_nat_fold_litp),
+ * where KH1_NAT_LIT_PROG folds only the odd ones (the even ones its light rows).  0.0.193 sent the packed layout as
+ * KH1_NAT_LIT_PROG: half the bones went to the shader unfolded, the characters' triangles across the screen */
+#define KH1_NAT_LITP_PROG 102
+void kh1_nat_fold_litp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
 void kh1_nat_fold_ppp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
 #define KH1_GUM_BLKS 30 /* colour blocks an entry has at most (u_m's 32 matrices) */
 extern int kh1_natvbgum;

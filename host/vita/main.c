@@ -381,6 +381,13 @@
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
  *                             sends natively"); 2: the check mode, each run natively as a dry pass, then walked, the
  *                             kicks and the VU1 state compared (the log's natbsend= line counts the sends that differ)
+ *       bowe=2                the default: renderer B's header and program sends owed (docs/dma-vif-native.md step
+ *                             3): not run on VIF1 / VU1, their PATH1 mark (and P10's one kick) put in place, natobj's
+ *                             key taken from the header's data; replayed only before a B mesh chain that is walked,
+ *                             other VIF1 sends get only the parts' VU effects back (host GS digests 0 of 140 against
+ *                             bowe=0); 1: replayed before any other VIF1 send; 0: run as natbsend runs them
+ *       bcall=1               the default: with bowe, renderer B's header and program sends taken at the game's call
+ *                             (func_0015f798 / func_0015fc00), not through the DMA walk; 0: at the send
  *       natp23diag=1          a diagnostic (0 the default): each P2 / P3 batch the native path gives back re-tested
  *                             outside nd_23 (vu1.c z23diag.h), the log's natp23diag line counting the z-plane rules it
  *                             hits and the room (docs/native-plan.md "P2 / P3 handed back in the Destiny Islands' beach")
@@ -406,8 +413,8 @@
  *       natvbmap=0            with natvb on, renderer A's map batches (P0, P4) parsed and converted every frame (as
  *                             before 2026-11-06); 1, the default: cached by their four unpacks' addresses as natvb's,
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
- *       natvbmb=N             natvb's GPU memory in MiB (default 16; the oldest entries make room)
- *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 2; at most a
+ *       natvbmb=N             natvb's GPU memory in MiB (default 24 since 2026-11-19, was 16; the oldest entries make room)
+ *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 5 since 2026-11-19, was 2; at most a
  *                             quarter of it; a full reserve is laid out again)
  *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
  *                             P11, 15 P15, 10 P10; default all four, 0x48c00); a part noted or run as another falls back
@@ -1998,15 +2005,32 @@ static int watchdog(SceSize args, void *argp) {
                                             { /* (2026-11-14) the cells natmap left, their cost on the game thread */
                                                 extern u32 kh1_natmap_left_n[2], kh1_natmap_left_us[2];
                                                 static u32 ln0[2], lu0[2];
-                                                static u32 c4c0, c4w0;
+                                                static u32 c4c0, c4w0, c5c0, c5b0;
                                                 vlog("kh1-vita: natmap cells left: replayed by natgrid %u (%u ms), walked %u (%u ms; "
                                                      "nd_23 clips them natively); natmapc4=%d: cells drawn batch by batch %u, "
-                                                     "cut batches walked in them %u\n", kh1_natmap_left_n[0] - ln0[0],
+                                                     "cut batches walked in them %u; natmapc5=%d: cells across a plane drawn whole %u, "
+                                                     "batches across the near plane drawn whole %u (the GPU clips them)\n",
+                                                     kh1_natmap_left_n[0] - ln0[0],
                                                      (kh1_natmap_left_us[0] - lu0[0]) / 1000, kh1_natmap_left_n[1] - ln0[1],
                                                      (kh1_natmap_left_us[1] - lu0[1]) / 1000, kh1_natmap_c4,
-                                                     kh1_natmap_c4_cells - c4c0, kh1_natmap_c4_walked - c4w0);
+                                                     kh1_natmap_c4_cells - c4c0, kh1_natmap_c4_walked - c4w0, kh1_natmap_c5,
+                                                     kh1_natmap_c5_cells - c5c0, kh1_natmap_c5_batches - c5b0);
                                                 c4c0 = kh1_natmap_c4_cells;
                                                 c4w0 = kh1_natmap_c4_walked;
+                                                c5c0 = kh1_natmap_c5_cells;
+                                                c5b0 = kh1_natmap_c5_batches;
+                                                { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b) */
+                                                    extern int kh1_dma_natmapcall;
+                                                    extern u32 kh1_dma_nmc_n[5];
+                                                    static u32 m0[5];
+                                                    vlog("kh1-vita: natmapcall=%d: map chains taken at their send %u, of them with the "
+                                                         "set-up left out %u; cells walked in them %u, set-ups run late %u; chains "
+                                                         "not taken (to the walk) %u\n", kh1_dma_natmapcall,
+                                                         kh1_dma_nmc_n[0] - m0[0], kh1_dma_nmc_n[1] - m0[1],
+                                                         kh1_dma_nmc_n[2] - m0[2], kh1_dma_nmc_n[3] - m0[3],
+                                                         kh1_dma_nmc_n[4] - m0[4]);
+                                                    memcpy(m0, kh1_dma_nmc_n, sizeof m0);
+                                                }
                                                 memcpy(ln0, kh1_natmap_left_n, sizeof ln0);
                                                 memcpy(lu0, kh1_natmap_left_us, sizeof lu0);
                                             }
@@ -2764,6 +2788,37 @@ static int watchdog(SceSize args, void *argp) {
                                  "walked; check mode: %u compared, %u differed, %u too big\n", kh1_dma_natbsend,
                                  kh1_dma_bs_n[0] - h0, kh1_dma_bs_n[1] - g0, kh1_dma_bs_walked - w0,
                                  kh1_dma_bs_checked - c0b, kh1_dma_bs_bad - b0b, kh1_dma_bs_big - z0b);
+                            {
+                                extern int kh1_dma_bowe;
+                                extern u32 kh1_dma_bo_n[8];
+                                static u32 o0[8];
+                                u32 q;
+                                extern int kh1_dma_bcall;
+                                extern u32 kh1_dma_bc_n[2];
+                                static u32 bc0[2];
+                                {
+                                    extern u32 kh1_dma_bo_by[8], kh1_dma_bo_light;
+                                    static u32 by0[8], l0;
+                                    u32 j;
+                                    vlog("kh1-vita: bowe pays by sender: grid %u, B mesh %u, B other %u, far mesh %u, program "
+                                         "alone %u, set-up %u, END block %u, other %u; without replay %u\n",
+                                         kh1_dma_bo_by[0] - by0[0], kh1_dma_bo_by[1] - by0[1], kh1_dma_bo_by[2] - by0[2],
+                                         kh1_dma_bo_by[3] - by0[3], kh1_dma_bo_by[4] - by0[4], kh1_dma_bo_by[5] - by0[5],
+                                         kh1_dma_bo_by[6] - by0[6], kh1_dma_bo_by[7] - by0[7], kh1_dma_bo_light - l0);
+                                    for (j = 0; j < 8; j++) by0[j] = kh1_dma_bo_by[j];
+                                    l0 = kh1_dma_bo_light;
+                                }
+                                vlog("kh1-vita: bcall=%d: %u headers and %u programs taken at the game's call\n", kh1_dma_bcall,
+                                     kh1_dma_bc_n[0] - bc0[0], kh1_dma_bc_n[1] - bc0[1]);
+                                bc0[0] = kh1_dma_bc_n[0];
+                                bc0[1] = kh1_dma_bc_n[1];
+                                vlog("kh1-vita: bowe=%d: owed %u headers, %u programs (%u P10 packets put); %u paid (%u "
+                                     "programs replayed); %u programs run, %u chains learnt, %u never owed\n", kh1_dma_bowe,
+                                     kh1_dma_bo_n[0] - o0[0], kh1_dma_bo_n[1] - o0[1], kh1_dma_bo_n[2] - o0[2],
+                                     kh1_dma_bo_n[3] - o0[3], kh1_dma_bo_n[4] - o0[4], kh1_dma_bo_n[5] - o0[5],
+                                     kh1_dma_bo_n[6], kh1_dma_bo_n[7]);
+                                for (q = 0; q < 8; q++) o0[q] = kh1_dma_bo_n[q];
+                            }
                             h0 = kh1_dma_bs_n[0];
                             g0 = kh1_dma_bs_n[1];
                             w0 = kh1_dma_bs_walked;
@@ -3267,6 +3322,7 @@ static int watchdog(SceSize args, void *argp) {
                         z.entries = s->entries;
                         if (kh1_natobj >= 2) { /* O4 / O5: the native draws (natobj.c kh1_natobj_draw) */
                             extern KH1NatObjDraw kh1_natobj_drawn;
+                            extern int kh1_natobj_pack;
                             extern volatile u32 kh1_vita_pictures;
                             static unsigned pic0;
                             KH1NatObjDraw *w = &kh1_natobj_drawn;
@@ -3274,9 +3330,10 @@ static int watchdog(SceSize args, void *argp) {
                                  "ms); sent as before: not a P18 / P11 / P15 part %u, its plan %u, over 31 bones %u, reserve full %u, "
                                  "another F / program %u, VU not at the program's entry %u, walker async %u, build failed %u; "
                                  "reserve %u of %u KiB, "
-                                 "%u resets\n", w->drawn, w->packets, w->built, w->mesh_us / 1000, w->no[0], w->no[1], w->no[2],
+                                 "%u resets; natobjpack=%d: %u more draws for parts in bone groups\n", w->drawn, w->packets,
+                                 w->built, w->mesh_us / 1000, w->no[0], w->no[1], w->no[2],
                                  w->no[3], w->no[4], w->no[5], w->no[6], w->no[7], w->reserve_used >> 10, w->reserve_bytes >> 10,
-                                 w->resets);
+                                 w->resets, kh1_natobj_pack, w->groups);
                             vlog("kh1-vita: [O5] natobj=2: %u pictures this window; %u of %u drawn parts native (%u%%)\n",
                                  kh1_vita_pictures - pic0, w->drawn, s->drawn, s->drawn ? w->drawn * 100 / s->drawn : 0);
                             pic0 = kh1_vita_pictures;
@@ -4520,6 +4577,42 @@ static int watchdog(SceSize args, void *argp) {
                      d[2], d[3], d[4], d[5]);
                 a0 = kh1_dma_p2px_qw;
             }
+            { /* 2026-11-18 (docs/dma-vif-native.md step 4a): the other VIF1 sends by the chain's shape (dmawalk.c ov_shape) */
+                extern u32 kh1_dma_ovs[5][4];
+                static u32 o0[5][4];
+                static const char *const on[5] = { "far mesh", "program alone", "set-up only", "END block", "other" };
+                char line[600];
+                int len = snprintf(line, sizeof line, "kh1-vita: other VIF1 by shape (ms, VU1 ms, sends, KiB):"), i;
+                for (i = 0; i < 5; i++) {
+                    len += snprintf(line + len, sizeof line - len, " %s %u / %u / %u / %u;", on[i],
+                                    (kh1_dma_ovs[i][1] - o0[i][1]) / 1000, (kh1_dma_ovs[i][2] - o0[i][2]) / 1000,
+                                    kh1_dma_ovs[i][0] - o0[i][0], (kh1_dma_ovs[i][3] - o0[i][3]) >> 6);
+                    if (len >= (int)sizeof line) len = (int)sizeof line - 1;
+                }
+                memcpy(o0, kh1_dma_ovs, sizeof o0);
+                vlog("%s\n", line);
+                { /* 2026-11-18 (natfar, natmap.h) */
+                    static KH1NatFarStats f0;
+                    KH1NatFarStats f = kh1_natfar_stats;
+                    vlog("kh1-vita: natfar=%d: renderer A blocks drawn from the room %u (of them P2 objects %u; %u batches in %u "
+                         "payloads, %u DIRECTs), planned %u; walked: not ready %u, refused %u, key changed %u, room pending %u, "
+                         "P2 across a plane %u\n", kh1_natfar, f.drawn - f0.drawn, f.p2 - f0.p2, f.batches - f0.batches,
+                         f.runs - f0.runs, f.directs - f0.directs, f.built - f0.built, f.notready - f0.notready,
+                         f.refused - f0.refused, f.key - f0.key, f.stale - f0.stale, f.planes - f0.planes);
+                    f0 = f;
+                }
+                { /* 2026-11-18 (raset / natp1call, dmawalk.c) */
+                    extern int kh1_dma_raset, kh1_dma_natp1call;
+                    extern u32 kh1_dma_ra_n[8];
+                    static u32 r0[8];
+                    u32 d[8], q;
+                    for (q = 0; q < 8; q++) d[q] = kh1_dma_ra_n[q] - r0[q];
+                    memcpy(r0, kh1_dma_ra_n, sizeof r0);
+                    vlog("kh1-vita: raset=%d: renderer A set-ups owed %u (dropped %u, paid %u; blocks by natfar %u, walked %u; "
+                         "program unknown %u); natp1call=%d: shadow END blocks native %u, refused after the test %u\n",
+                         kh1_dma_raset, d[0], d[1], d[2], d[3], d[4], d[7], kh1_dma_natp1call, d[5], d[6]);
+                }
+            }
             { /* 2026-11-09 (tt-perf, dmawalk.h KH1_WK_*): the walk by kind, then the other VIF1 and GIF sends by sender */
                 static const char *const wn[KH1_WK_KINDS] = { "B header", "B program", "B mesh", "grid P0", "grid P2",
                                                               "grid P3", "other VIF1", "GIF", "VIF0" };
@@ -4660,6 +4753,12 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natsetup") == 0) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(v); } /* 2026-11-13, C2 step 2 */
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
+    else if (strcmp(line, "natmapc5") == 0) kh1_natmap_c5 = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches drawn whole, the GPU clipping */
+    else if (strcmp(line, "natfar") == 0) kh1_natfar = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 4a): the far meshes from natmap's room */
+    else if (strcmp(line, "natobjpack") == 0) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(v); } /* 2026-11-19: one matrix a bone, 62 bones a part */
+    else if (strcmp(line, "raset") == 0) { extern int kh1_dma_raset; kh1_dma_raset = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md step 4 second) */
+    else if (strcmp(line, "natp1call") == 0) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(v); } /* 2026-11-18: the shadows' END blocks */
+    else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */
     else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
     else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
@@ -4779,6 +4878,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "zlift") == 0) { extern int kh1_vertex_zlift; kh1_vertex_zlift = atoi(v) ? 1 : 0; } /* 2026-11-12 */
     else if (strcmp(line, "hudmemo") == 0) { extern int kh1_dma_hudmemo; kh1_dma_hudmemo = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
+    else if (strcmp(line, "bcall") == 0) { extern int kh1_dma_bcall; kh1_dma_bcall = atoi(v) ? 1 : 0; } /* 2026-11-19, step 3 */
+    else if (strcmp(line, "bowe") == 0) { extern int kh1_dma_bowe; kh1_dma_bowe = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-19, step 3 */
     else if (strcmp(line, "natbsend") == 0) { extern int kh1_dma_natbsend; kh1_dma_natbsend = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; } /* 2026-11-11, stage 6 */
     else if (strcmp(line, "natonehash") == 0) kh1_vu1_bd_hashn = atoi(v) > 0 ? atoi(v) : 1;           /* 2026-11-11 */
     else if (strcmp(line, "natp13") == 0) kh1_vu1_draw_p13 = atoi(v);

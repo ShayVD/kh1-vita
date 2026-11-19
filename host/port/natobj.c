@@ -89,6 +89,12 @@ int kh1_natobj_part(const u8 *chain, u32 g, KH1NatObjPart *o) {
 /* ---- O3: the shadow mode */
 #include "platform/vu1.h"
 int kh1_natobj;
+/* 2026-11-19 (docs/dma-vif-native.md step 2; config natobjpack=, host KH1_HOST_NATOBJPACK; 1 the default): one matrix a
+ * bone in the lit form's u_m (the vertex's index 1 + i), so a part takes up to 62 bones, not 31 (two a bone: the second
+ * the light rows, all 0); the light rows the shader reads are then the next bone's or a zero matrix, times a normal
+ * that is 0 in every natobj vertex.  0: two a bone, as before.  Fixed at start: the meshes keep the indices they were
+ * built with */
+int kh1_natobj_pack = 1;
 KH1NatObjStats kh1_natobj_stats;
 #define NO_TAB 4096u /* (a power of two) */
 typedef struct {
@@ -231,18 +237,27 @@ int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o) {
 
 /* ---- O4 step 2a: the part mesh (natobj.h) */
 static u32 nm_pay[4096][4]; /* (vu1_draw.h ND_QW: 2026-11-17, P10's 1-qword vertices take 2 here, so past 1,024) */
+extern u32 kh1_nat_mats; /* (natdraw.c: the matrices a native draw reads) */
 int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m) {
-    u32 i, j, r, at = 0;
+    u32 i, j, r, at = 0, g = 0, cap = kh1_nat_mats > 2 ? kh1_nat_mats - 2 : 1;
     s16 loc[1024];
+    static u16 stamp[1024], gen;
     m->nv = m->ni = m->nb = 0;
     m->tag[0] = m->tag[1] = 0;
+    m->ng = 1;
+    m->g_b0[0] = m->g_v0[0] = m->g_i0[0] = 0;
     for (i = 0; i < 1024; i++) loc[i] = -1;
-    for (i = 0; i < pl->n; i++) { /* the part's bones in order of first appearance */
-        u32 b = (u32)pl->bone[i] & 1023;
-        if (loc[b] >= 0) continue;
-        if (m->nb == 32) return KH1_NATOBJ_MESH_BONES;
-        loc[b] = (s16)m->nb;
-        m->bone[m->nb++] = (s16)b;
+    if (!kh1_natobj_pack)
+        for (i = 0; i < pl->n; i++) { /* the part's bones in order of first appearance */
+            u32 b = (u32)pl->bone[i] & 1023;
+            if (loc[b] >= 0) continue;
+            if (m->nb == 32u) return KH1_NATOBJ_MESH_BONES;
+            loc[b] = (s16)m->nb;
+            m->bone[m->nb++] = (s16)b;
+        }
+    else if (!++gen) { /* (natobjpack: the groups' bones placed as records come; stamp[b] == gen: b in this group) */
+        memset(stamp, 0, sizeof stamp);
+        gen = 1;
     }
     for (i = 0; i < pt->n; i++) {
         const u32 *d;
@@ -256,6 +271,44 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
         for (r = 0; r < nrec; r++) {
             u32 n = d[2], par = d[3], bad = 0, v0 = m->nv;
             const u32 *w = d + 4;
+            if (kh1_natobj_pack) { /* (the record's bones into the group, or a new group when they do not fit) */
+                u32 nw = 0, k2;
+                static u16 rs[1024], rgen;
+                if (!++rgen) {
+                    memset(rs, 0, sizeof rs);
+                    rgen = 1;
+                }
+                for (j = 0; j < n; j++) {
+                    u32 mi = w[j * 8 + 3], b;
+                    if (mi >= nmat) continue;
+                    b = (u32)pl->bone[at + mi] & 1023;
+                    if (stamp[b] != gen && rs[b] != rgen) { rs[b] = rgen; nw++; }
+                }
+                if (nw > cap) return KH1_NATOBJ_MESH_BONES;
+                if (m->nb - m->g_b0[g] + nw > cap) { /* a new group from this record */
+                    m->g_ni[g] = m->ni - m->g_i0[g];
+                    if (++g == KH1_NATOBJ_GROUPS) return KH1_NATOBJ_MESH_BONES;
+                    m->g_b0[g] = m->nb;
+                    m->g_v0[g] = m->nv;
+                    m->g_i0[g] = m->ni;
+                    m->ng = g + 1;
+                    if (!++gen) {
+                        memset(stamp, 0, sizeof stamp);
+                        gen = 1;
+                    }
+                }
+                for (j = 0; j < n; j++) {
+                    u32 mi = w[j * 8 + 3], b;
+                    if (mi >= nmat) continue;
+                    b = (u32)pl->bone[at + mi] & 1023;
+                    if (stamp[b] == gen) continue;
+                    if (m->nb == 256) return KH1_NATOBJ_MESH_BONES;
+                    stamp[b] = gen;
+                    loc[b] = (s16)(m->nb - m->g_b0[g]); /* (its place in the group) */
+                    m->bone[m->nb++] = (s16)b;
+                }
+                (void)k2;
+            }
             /* (the stub draws in its tag's PRIM: a first record without PRE would leave the PRIM of the draw before,
              * the colour flicker again, so such a part stays on its chain; none on Destiny Islands' models) */
             if (!i && !r) {
@@ -269,8 +322,9 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
                 u32 mi = w[j * 8 + 3];
                 kh1_nat_put((KH1GpuVert *)(void *)&t, w + j * 8, rgba, f);
                 if (mi < nmat) t.pad[0] = (u8)loc[(u32)pl->bone[at + mi] & 1023];
-                if (m->form) { /* (natvb12's put_lit: 1 + 2 i, the colour block 0, the normal 0) */
-                    if (mi < nmat) t.pad[0] = (u8)(1 + 2 * t.pad[0]);
+                if (!m->form && kh1_natobj_pack && mi < nmat) t.pad[0] = (u8)(m->g_b0[g] + t.pad[0]); /* (its place in bone[]) */
+                if (m->form) { /* (natvb12's put_lit: 1 + 2 i, the colour block 0, the normal 0; natobjpack 1 + i) */
+                    if (mi < nmat) t.pad[0] = (u8)(kh1_natobj_pack ? 1 + t.pad[0] : 1 + 2 * t.pad[0]);
                     t.pad[1] = 0;
                     t.nx = t.ny = t.nz = 0.0f;
                 }
@@ -296,6 +350,8 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
         }
         at += nmat;
     }
+    m->g_ni[g] = m->ni - m->g_i0[g];
+    m->g_b0[g + 1] = m->nb;
     return KH1_NATOBJ_MESH_OK;
 }
 
@@ -307,7 +363,9 @@ u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
 /* 2026-11-18 (issue 155): the programs whose parts natobj=2 draws natively, a bit each (config natobjprog=) */
 u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10;
-u32 kh1_natobj_reserve_mb = 2; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before) */
+u32 kh1_natobj_reserve_mb = 5; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before;
+                                 * 2026-11-19: 5, was 2: with every part native (bone groups) 2 MiB filled ~2,100
+                                 * times a window at the island's horizon, ~700 meshes rebuilt, ~500 ms of the game thread) */
 KH1NatObjDraw kh1_natobj_drawn;
 extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
@@ -321,7 +379,9 @@ typedef struct {
     s16 last[3];
     u32 voff, ioff, ni, rgba, f, lastw;
     u32 tag[2]; /* (the part's GIF tag: kh1_natobj_mesh's) */
-    s16 bone[32];
+    s16 bone[256];
+    u8 ng;      /* (natobjpack) its bone groups, as kh1_natobj_mesh's */
+    u32 g_b0[5], g_i0[4], g_ni[4];
 } NoMesh;
 static NoMesh no_mesh[NO_TAB][2]; /* (2026-11-17: [1] the mesh for P11 / P15's z rule, KH1_NAT_LIN; [0] P18's, P10's) */
 static u32 no_res_base, no_res_size, no_res_used, no_res_seq, no_res_full;
@@ -409,8 +469,8 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     me.form = 1;
     me.lin = lin;
     r = kh1_natobj_mesh(&pt, &pl, rgba, f, &me);
-    if (r == KH1_NATOBJ_MESH_BONES || (r == KH1_NATOBJ_MESH_OK && 1 + me.nb * 2 > kh1_nat_mats)) {
-        m->why = 2; /* (the colour block and two matrices a bone: at most 31 bones in u_m's 64) */
+    if (r == KH1_NATOBJ_MESH_BONES || (r == KH1_NATOBJ_MESH_OK && !kh1_natobj_pack && 1 + me.nb * 2 > kh1_nat_mats)) {
+        m->why = 2; /* (the colour block and two matrices a bone: at most 31 bones in u_m's 64; natobjpack 62) */
         return 0;
     }
     if (r == KH1_NATOBJ_MESH_PRIM) { m->why = 1; return 0; } /* (its plan: records in more than one PRIM) */
@@ -423,8 +483,15 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     m->ni = me.ni;
     m->tag[0] = me.tag[0];
     m->tag[1] = me.tag[1];
-    m->nb = (u8)me.nb;
-    for (k = 0; k < me.nb; k++) m->bone[k] = me.bone[k];
+    m->nb = (u8)(me.nb > 255 ? 255 : me.nb);
+    for (k = 0; k < me.nb && k < 256; k++) m->bone[k] = me.bone[k];
+    m->ng = (u8)me.ng;
+    for (k = 0; k < 4; k++) {
+        m->g_b0[k] = me.g_b0[k];
+        m->g_i0[k] = me.g_i0[k];
+        m->g_ni[k] = me.g_ni[k];
+    }
+    m->g_b0[me.ng] = me.nb;
     for (k = 0; k < 3; k++) m->last[k] = pl.last[k];
     m->npk = (u16)pt.n;
     m->lastw = pt.lastw;
@@ -509,6 +576,109 @@ int kh1_natobj_flip_line(char *b, int n) {
     memset(fl_fbw, 0, sizeof fl_fbw);
     return len;
 }
+/* 2026-11-19 (natobjpack, docs/dma-vif-native.md step 2): the part's draw a bone group at a time, each group's payload
+ * natvb12's lit form with one matrix a bone (back to back, a zero matrix after the last: the light rows the shader
+ * reads for a bone are the next one's, times the normal, 0 in every natobj vertex), the stub the mesh's vertices and
+ * the group's indices.  The first group's hand-over is kh1_vu1_obj_draw's (the chain's VU state as natone leaves it);
+ * the others' only their payloads (kh1_vu1_obj_more).  Built before the VU's test, so natobj_test checks group 0 */
+static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones, s32 base, u32 stride, KH1NatObjDraw *s,
+                          int *why) {
+    const u32 *slotm[3];
+    u32 g, k, nq, cb[4][4];
+    extern void kh1_dma_send_skipped(int ch, int phase) __attribute__((weak));
+    memset(cb, 0, sizeof cb);
+    for (k = 0; k < 4; k++) {
+        union { f32 f; u32 u; } c;
+        c.f = (f32)(rgba >> (k * 8) & 0xFF);
+        if (k < 3) cb[k][3] = c.u;
+        else cb[3][3] = c.u;
+    }
+    for (k = 0; k < 3; k++)
+        slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
+    for (g = 0; g < m->ng; g++) {
+        u32 b0 = m->g_b0[g], nb = m->g_b0[g + 1] - b0;
+        no_pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_LITP_PROG; /* (the packed lit form: every bone folded, pipes.c) */
+        no_pay[0][1] = 1;
+        no_pay[0][2] = 2 + nb;
+        no_pay[0][3] = 2;
+        no_pay[1][0] = 0x80808080u;
+        no_pay[1][1] = f;
+        no_pay[1][2] = fl & 1;
+        no_pay[1][3] = fl >> 1 & 1;
+        no_pay[2][0] = m->tag[0];
+        no_pay[2][1] = m->tag[1];
+        no_pay[2][2] = 0;
+        no_pay[2][3] = KH1_NAT_VB | 3u << KH1_NAT_VB_SK_SHIFT;
+        no_pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
+        no_pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + m->ioff + m->g_i0[g] * 2);
+        no_pay[3][2] = m->g_ni[g];
+        no_pay[3][3] = 0;
+        memcpy(no_pay[4], cb, 64);
+        for (k = 0; k < nb; k++)
+            memcpy(no_pay[8 + k * 4], (const u8 *)(unsigned long)(bones + (u32)(m->bone[b0 + k] + base) * stride), 64);
+        memset(no_pay[8 + nb * 4], 0, 64);
+        nq = 4 + (2 + nb) * 4;
+        if (!g) {
+            if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
+            if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
+            if (!kh1_vu1_obj_draw((u32)num, no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
+        } else
+            kh1_vu1_obj_more(no_pay, nq, 1);
+    }
+    if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
+    no_res_seq = kh1_natvb_seq;
+    s->drawn++;
+    s->packets += m->npk;
+    s->groups += m->ng - 1;
+    return 1;
+}
+/* 2026-11-19 (docs/dma-vif-native.md step 3, task 2; config natobjhdr=, host KH1_HOST_NATOBJHDR; 1 the check): natobj's
+ * key (the colour, F, the flags bd_key reads from the VU after the part's header and program ran) against the same from
+ * the header chain's own words, as func_0015f798 wrote them: the colour qword at D_00272D94 (byte 0 of each word), the
+ * fog word D_00272DE4[3] (F its bits 4-11, flag 0 its bit 15).  P10's key is its kick's colour (the same qword).
+ * Counted: compared, each field differing, the first differing values kept */
+int kh1_natobj_hdrkey;
+u32 kh1_natobj_hdr_n[5], kh1_natobj_hdr_first[6], kh1_natobj_hdr_lq[7]; /* compared, colour differs, F differs, flag 0 differs, P10 colour */
+extern u32 D_00272D94[], D_00272DE4[], D_00272DA4[];
+u32 kh1_natobj_hdr_ix[32][5]; /* by program chain: keys, colour = header colour, = light qword 0, flag 1, programs */
+static void no_hdr_check(u32 num, u32 rgba, u32 f, u32 fl) {
+    const u32 *c = D_00272D94, fog = D_00272DE4[3];
+    u32 hr = (c[0] & 0xFF) | (c[1] & 0xFF) << 8 | (c[2] & 0xFF) << 16 | (c[3] & 0xFF) << 24, hf = fog >> 4 & 0xFF,
+        hl = fog >> 15 & 1, d = 0;
+    kh1_natobj_hdr_n[0]++;
+    {
+        extern u32 kh1_dma_b_last;
+        const u32 *l = D_00272DA4;
+        u32 x = kh1_dma_b_last < 32 ? kh1_dma_b_last : 31,
+            lr = (l[0] & 0xFF) | (l[1] & 0xFF) << 8 | (l[2] & 0xFF) << 16 | (l[3] & 0xFF) << 24;
+        kh1_natobj_hdr_ix[x][0]++;
+        if (rgba == hr) kh1_natobj_hdr_ix[x][1]++;
+        if (rgba == lr) kh1_natobj_hdr_ix[x][2]++;
+        if (fl & 2) kh1_natobj_hdr_ix[x][3]++;
+        kh1_natobj_hdr_ix[x][4] |= 1u << (num & 31);
+    }
+    if (num == 11) kh1_natobj_hdr_lq[5]++;
+    if (fl & 2) kh1_natobj_hdr_lq[6]++;
+    if (hr != rgba) {
+        u32 q;
+        d |= 1, kh1_natobj_hdr_n[num == 10 ? 4 : 1]++;
+        for (q = 0; q < 4; q++) {
+            const u32 *l = D_00272DA4 + 4 * q;
+            if (((l[0] & 0xFF) | (l[1] & 0xFF) << 8 | (l[2] & 0xFF) << 16 | (l[3] & 0xFF) << 24) == rgba) kh1_natobj_hdr_lq[q]++;
+        }
+        if (fl & 2) kh1_natobj_hdr_lq[4]++;
+    }
+    if (num != 10 && hf != f) d |= 2, kh1_natobj_hdr_n[2]++;
+    if (num != 10 && hl != (fl & 1)) d |= 4, kh1_natobj_hdr_n[3]++;
+    if (d && !kh1_natobj_hdr_first[0]) {
+        kh1_natobj_hdr_first[0] = num | d << 8;
+        kh1_natobj_hdr_first[1] = rgba;
+        kh1_natobj_hdr_first[2] = hr;
+        kh1_natobj_hdr_first[3] = f;
+        kh1_natobj_hdr_first[4] = hf;
+        kh1_natobj_hdr_first[5] = fl;
+    }
+}
 static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, int *why, u32 *rgba_o, u32 *f_o) {
     KH1NatObjDraw *s = &kh1_natobj_drawn;
     NoEnt *e;
@@ -540,6 +710,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
      * each: one rebuilt for the other filled the reserve in Vita3K) */
     m = &no_mesh[e - no_tab][lin ? 1 : 0];
     kh1_vu1_obj_key((u32)(num < 0 ? -num : num), &rgba, &f, &fl);
+    if (kh1_natobj_hdrkey) no_hdr_check((u32)(num < 0 ? -num : num), rgba, f, fl);
     *rgba_o = rgba;
     *f_o = f;
     /* a full reserve: nothing more drawn from it until the GPU is past every stub drawn from it, then laid out again
@@ -561,6 +732,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
      * light colours and rows are 0 and the vertices' normals 0, so the shader's colour is the block's ambient row, the
      * header's colour as P18 / P11 put it in every vertex (byte k of vf01; c = min(max(c, 0), 255) / 255, the UNORM8
      * the vertex carried) */
+    if (kh1_natobj_pack) return no_draw_groups(m, num, rgba, f, fl, bones, base, stride, s, why);
     no_pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_LIT_PROG;
     no_pay[0][1] = 1;
     no_pay[0][2] = 1 + m->nb * 2u;

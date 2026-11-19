@@ -314,7 +314,7 @@ int kh1_vita_gxm_lit_ok; /* 0.0.42: and its lit variants (KH1_VERT_LIT) */
 int kh1_vita_gxm_map_ok; /* 0.0.45: and its map variants (KH1_VERT_MAP): not loaded here, natvb3 off */
 int kh1_vita_gxm_sk5_ok; /* 2026-11-12: and its five-bone skinned variants (KH1_VERT_SKIN5) */
 /* 2026-11-02 (natdraw.h natvb): the MiB of GPU memory natvb's entries get (config.txt natvbmb=), and its draws so far */
-u32 kh1_vita_natvb_mb = 16, kh1_vita_natvb_draws;
+u32 kh1_vita_natvb_mb = 24, kh1_vita_natvb_draws; /* (2026-11-19: 24, was 16: natobj's 5 MiB reserve fits under its quarter) */
 
 static s32 reg_of(void *prog, const char *name) {
     const SceGxmProgramParameter *p = sceGxmProgramFindParameterByName((const SceGxmProgram *)prog, name);

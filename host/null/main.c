@@ -481,6 +481,115 @@ static void host_clock_report(void) {
                    kh1_natmap_stats.n23[1], kh1_natmap_stats.w23[1], kh1_natmap_stats.ops23, kh1_natmap_stats.bybatch23,
                    kh1_natmap_stats.room_cells, kh1_natmap_stats.room_v, kh1_natmap_gpu.gpu_used >> 10,
                    kh1_natmap_gpu.gpu_bytes >> 10, kh1_natmap_gpu.stubs, kh1_natmap_gpu.gpu_full);
+            { /* 2026-11-18 (natmapc5, docs/dma-vif-native.md 1c) */
+                extern int kh1_natmap_c4, kh1_natmap_c5;
+                extern u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5_cells, kh1_natmap_c5_batches;
+                printf("kh1-host: natmapc4=%d: cells %u, cut batches walked %u; natmapc5=%d: cells drawn whole %u, batches drawn "
+                       "whole %u\n", kh1_natmap_c4, kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5,
+                       kh1_natmap_c5_cells, kh1_natmap_c5_batches);
+            }
+            {
+                extern u32 kh1_vu1_far_np[32], kh1_vu1_far_why[3], kh1_vu1_far_tpc;
+                int q;
+                printf("kh1-host: natfar not ready: switches %u, unpacks held %u, PC %u (the last %03x)\n", kh1_vu1_far_why[0],
+                       kh1_vu1_far_why[1], kh1_vu1_far_why[2], kh1_vu1_far_tpc);
+                printf("kh1-host: natfar not ready by program:");
+                for (q = 0; q < 32; q++)
+                    if (kh1_vu1_far_np[q]) printf(" %s%d %u", q ? "P" : "none", q ? q - 1 : 0, kh1_vu1_far_np[q]);
+                printf("\n");
+            }
+            printf("kh1-host: natfar=%d: drawn %u (P2 %u; %u batches, %u payloads, %u DIRECTs), planned %u; walked: not ready "
+                   "%u, refused %u, key %u, pending %u, P2 across a plane %u\n", kh1_natfar, kh1_natfar_stats.drawn,
+                   kh1_natfar_stats.p2, kh1_natfar_stats.batches, kh1_natfar_stats.runs, kh1_natfar_stats.directs,
+                   kh1_natfar_stats.built, kh1_natfar_stats.notready, kh1_natfar_stats.refused, kh1_natfar_stats.key,
+                   kh1_natfar_stats.stale, kh1_natfar_stats.planes);
+            {
+                extern int kh1_dma_raset, kh1_dma_natp1call;
+                extern u32 kh1_dma_ra_n[8];
+                {
+                    int q;
+                    printf("kh1-host: raset check:");
+                    for (q = 0; q < 8; q++)
+                        if (kh1_vu1_ra_chk[q]) printf(" P%d %u checked %u differ (what %x)", q, kh1_vu1_ra_chk[q], kh1_vu1_ra_bad[q], kh1_vu1_ra_what[q]);
+                    printf("\n");
+                    for (q = 0; q < 4; q++)
+                        printf("kh1-host:   vu  %g %g %g %g | raset %g %g %g %g\n", kh1_vu1_ra_m1[q][0], kh1_vu1_ra_m1[q][1],
+                               kh1_vu1_ra_m1[q][2], kh1_vu1_ra_m1[q][3], kh1_vu1_ra_m2[q][0], kh1_vu1_ra_m2[q][1],
+                               kh1_vu1_ra_m2[q][2], kh1_vu1_ra_m2[q][3]);
+                }
+                printf("kh1-host: raset=%d natp1call=%d: owed %u, dropped %u, paid %u, blocks by natfar %u, walked %u, END blocks "
+                       "native %u (refused after the test %u), program unknown %u\n", kh1_dma_raset, kh1_dma_natp1call,
+                       kh1_dma_ra_n[0], kh1_dma_ra_n[1], kh1_dma_ra_n[2], kh1_dma_ra_n[3], kh1_dma_ra_n[4], kh1_dma_ra_n[5],
+                       kh1_dma_ra_n[6], kh1_dma_ra_n[7]);
+            }
+            {
+                extern u32 kh1_natobj_hdr_n[5], kh1_natobj_hdr_first[6];
+                printf("kh1-host: natobjhdr: %u keys compared; colour differs %u, F %u, flag 0 %u, P10's colour %u; first "
+                       "(prog | what << 8) %x: vu %08x hdr %08x, F %x / %x, flags %x\n", kh1_natobj_hdr_n[0],
+                       kh1_natobj_hdr_n[1], kh1_natobj_hdr_n[2], kh1_natobj_hdr_n[3], kh1_natobj_hdr_n[4],
+                       kh1_natobj_hdr_first[0], kh1_natobj_hdr_first[1], kh1_natobj_hdr_first[2], kh1_natobj_hdr_first[3],
+                       kh1_natobj_hdr_first[4], kh1_natobj_hdr_first[5]);
+                {
+                    extern u32 kh1_natobj_hdr_ix[32][5];
+                    u32 x;
+                    for (x = 0; x < 32; x++)
+                        if (kh1_natobj_hdr_ix[x][0])
+                            printf("kh1-host: natobjhdr: chain %2u: %6u keys, colour %6u, light q0 %6u, flag 1 %6u, progs %x\n", x,
+                                   kh1_natobj_hdr_ix[x][0], kh1_natobj_hdr_ix[x][1], kh1_natobj_hdr_ix[x][2],
+                                   kh1_natobj_hdr_ix[x][3], kh1_natobj_hdr_ix[x][4]);
+                    extern u32 kh1_natobj_hdr_lq[7];
+                    printf("kh1-host: natobjhdr: colour misses matching light qword 0/1/2/3: %u %u %u %u; misses with flag 1 %u; "
+                           "P11 keys %u, keys with flag 1 %u\n", kh1_natobj_hdr_lq[0], kh1_natobj_hdr_lq[1], kh1_natobj_hdr_lq[2],
+                           kh1_natobj_hdr_lq[3], kh1_natobj_hdr_lq[4], kh1_natobj_hdr_lq[5], kh1_natobj_hdr_lq[6]);
+                }
+                {
+                    extern int kh1_dma_bowe;
+                    extern u32 kh1_dma_bo_n[8];
+                    extern u32 kh1_dma_bo_by[8], kh1_dma_bo_light;
+                    printf("kh1-host: bowe pays by sender: grid %u, B mesh %u, B other %u, far mesh %u, program alone %u, "
+                           "set-up %u, END block %u, other %u; without replay %u\n", kh1_dma_bo_by[0], kh1_dma_bo_by[1],
+                           kh1_dma_bo_by[2], kh1_dma_bo_by[3], kh1_dma_bo_by[4], kh1_dma_bo_by[5], kh1_dma_bo_by[6],
+                           kh1_dma_bo_by[7], kh1_dma_bo_light);
+                    extern int kh1_dma_bcall;
+                    extern u32 kh1_dma_bc_n[2];
+                    printf("kh1-host: bcall=%d: %u headers and %u programs taken at the game's call\n", kh1_dma_bcall,
+                           kh1_dma_bc_n[0], kh1_dma_bc_n[1]);
+                    printf("kh1-host: bowe=%d: owed %u headers, %u programs (%u P10 packets put); %u paid (%u programs "
+                           "replayed); %u programs run, %u chains learnt\n", kh1_dma_bowe, kh1_dma_bo_n[0], kh1_dma_bo_n[1],
+                           kh1_dma_bo_n[2], kh1_dma_bo_n[3], kh1_dma_bo_n[4], kh1_dma_bo_n[5], kh1_dma_bo_n[6]);
+                }
+                extern u32 kh1_dma_bs_mscal_n, kh1_dma_bs_mscal_kicks, kh1_dma_bs_mscal_kqw;
+                printf("kh1-host: renderer B program sends' MSCAL: %u runs, %u kicks to the GS (%u qwords)\n", kh1_dma_bs_mscal_n,
+                       kh1_dma_bs_mscal_kicks, kh1_dma_bs_mscal_kqw);
+                {
+                    extern u32 kh1_dma_bs_kick_by[32], kh1_dma_bs_kick_pk[8][9], kh1_dma_bs_kick_np;
+                    u32 q, j;
+                    printf("kh1-host:   kicks by program:");
+                    for (q = 0; q < 32; q++)
+                        if (kh1_dma_bs_kick_by[q]) printf(" P%u %u", q, kh1_dma_bs_kick_by[q]);
+                    printf("\n");
+                    {
+                        extern u32 kh1_dma_bs_a[8][9], kh1_dma_bs_a_n;
+                        for (q = 0; q < kh1_dma_bs_a_n; q++)
+                            printf("kh1-host:   P10 A %08x | colour %08x %08x %08x %08x | fog %08x %08x %08x %08x\n",
+                                   kh1_dma_bs_a[q][0], kh1_dma_bs_a[q][1], kh1_dma_bs_a[q][2], kh1_dma_bs_a[q][3],
+                                   kh1_dma_bs_a[q][4], kh1_dma_bs_a[q][5], kh1_dma_bs_a[q][6], kh1_dma_bs_a[q][7],
+                                   kh1_dma_bs_a[q][8]);
+                    }
+                    for (q = 0; q < kh1_dma_bs_kick_np; q++) {
+                        printf("kh1-host:   P%u packet:", kh1_dma_bs_kick_pk[q][8]);
+                        for (j = 0; j < 8; j++) printf(" %08x", kh1_dma_bs_kick_pk[q][j]);
+                        printf("\n");
+                    }
+                }
+            }
+            { /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b) */
+                extern int kh1_dma_natmapcall;
+                extern u32 kh1_dma_nmc_n[5];
+                printf("kh1-host: natmapcall=%d: chains taken %u, set-up left out %u, cells walked %u, set-ups late %u, not "
+                       "taken %u\n", kh1_dma_natmapcall, kh1_dma_nmc_n[0], kh1_dma_nmc_n[1], kh1_dma_nmc_n[2], kh1_dma_nmc_n[3],
+                       kh1_dma_nmc_n[4]);
+            }
             printf("kh1-host: natmapc2=%d: checked %u/%u/%u differ %u/%u/%u what %x/%x/%x nogame %u/%u/%u used %u/%u/%u "
                    "shape %u/%u/%u\n", kh1_vu1_c2, kh1_vu1_c2_stats.checked[0], kh1_vu1_c2_stats.checked[1],
                    kh1_vu1_c2_stats.checked[2], kh1_vu1_c2_stats.differ[0], kh1_vu1_c2_stats.differ[1],
@@ -1947,6 +2056,13 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAPSC")) { extern int kh1_natmap_sc; kh1_natmap_sc = atoi(getenv("KH1_HOST_NATMAPSC")); }
                 if (getenv("KH1_HOST_NATMAPKEY")) { extern int kh1_natmap_keydiag; kh1_natmap_keydiag = atoi(getenv("KH1_HOST_NATMAPKEY")); }
                 if (getenv("KH1_HOST_NATMAPC4")) { extern int kh1_natmap_c4; kh1_natmap_c4 = atoi(getenv("KH1_HOST_NATMAPC4")); }
+                if (getenv("KH1_HOST_NATMAPC5")) { extern int kh1_natmap_c5; kh1_natmap_c5 = atoi(getenv("KH1_HOST_NATMAPC5")); }
+                if (getenv("KH1_HOST_NATMAPCALL")) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(getenv("KH1_HOST_NATMAPCALL")); }
+                if (getenv("KH1_HOST_NATFAR")) kh1_natfar = atoi(getenv("KH1_HOST_NATFAR"));
+                if (getenv("KH1_HOST_NATOBJPACK")) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(getenv("KH1_HOST_NATOBJPACK")); }
+                if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }
+                if (getenv("KH1_HOST_RASET")) { extern int kh1_dma_raset; kh1_dma_raset = atoi(getenv("KH1_HOST_RASET")); }
+                if (getenv("KH1_HOST_NATP1CALL")) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(getenv("KH1_HOST_NATP1CALL")); }
                 if (getenv("KH1_HOST_NATP2SORT")) { extern int kh1_natmap_p2sort; kh1_natmap_p2sort = atoi(getenv("KH1_HOST_NATP2SORT")); }
                 if (getenv("KH1_HOST_NATMAPT1")) { extern int kh1_natmapt1; kh1_natmapt1 = atoi(getenv("KH1_HOST_NATMAPT1")); }
                 if (getenv("KH1_HOST_NATSETUP")) { extern int kh1_vu1_natsetup; kh1_vu1_natsetup = atoi(getenv("KH1_HOST_NATSETUP")); }
@@ -1962,6 +2078,14 @@ int main(int argc, char **argv) {
             extern int kh1_dma_hudmemo;
             kh1_dma_hudmemo = atoi(getenv("KH1_HOST_HUDMEMO"));
         }
+        if (getenv("KH1_HOST_BCALL")) { /* 2026-11-19 (step 3, at the call) */
+            extern int kh1_dma_bcall;
+            kh1_dma_bcall = atoi(getenv("KH1_HOST_BCALL"));
+        }
+        if (getenv("KH1_HOST_BOWE")) { /* 2026-11-19 (docs/dma-vif-native.md step 3) */
+            extern int kh1_dma_bowe;
+            kh1_dma_bowe = atoi(getenv("KH1_HOST_BOWE"));
+        }
         if (getenv("KH1_HOST_NATBSEND")) { /* 2026-11-11 (stage 6): 0 walked, 2 check */
             extern int kh1_dma_natbsend;
             kh1_dma_natbsend = atoi(getenv("KH1_HOST_NATBSEND"));
@@ -1970,7 +2094,7 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATVB")) kh1_natvb = atoi(getenv("KH1_HOST_NATVB")); /* 2026-11-02: natdraw.h natvb */
         if (getenv("KH1_HOST_NATVBMAP")) kh1_natvb_map = atoi(getenv("KH1_HOST_NATVBMAP")); /* 2026-11-06: P0 / P4 too */
         if (kh1_natvb && !kh1_natvb_mem) { /* the host's stand-in for GPU memory (gxm.c gives its own) */
-            u32 mb = getenv("KH1_HOST_NATVBMB") ? (u32)atoi(getenv("KH1_HOST_NATVBMB")) : 16;
+            u32 mb = getenv("KH1_HOST_NATVBMB") ? (u32)atoi(getenv("KH1_HOST_NATVBMB")) : 24; /* (2026-11-19: 24, as the Vita, natobj's 5 MiB reserve under its quarter) */
             kh1_natvb_bytes = mb << 20;
             kh1_natvb_mem = (u8 *)malloc(kh1_natvb_bytes);
             if (!kh1_natvb_mem) kh1_natvb = 0;

@@ -746,8 +746,14 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
         if (map && fog) {
             /* 0.0.45 (natdraw.h "P2 / P3 entries"): P2 / P3's F as nd_23_build makes it, A + B / w clamped to 0 .. 255
              * and its integer part (FTOI4, the GS's 8 bits), from u_m[4 mi + 4] = (A, B, 0, 0): (A, B) . (1, 1 / w) */
+            /* 2026-11-18 (natmapc5, docs/dma-vif-native.md 1c): w taken into 10^-6 .. 10^8 first.  A vertex of a batch the
+             * GPU clips whole may lie behind the eye (w <= 0), where A + B / w would flip to the other clamp and the clip
+             * would blend that into the near side; with the floor it takes the near side's limit.  Every vertex drawn
+             * before C5 had w > 0 (nd3_box_in / nd3_verts_in): inside the range 1 / w is unchanged to the bit, and past
+             * 10^8 B / w is far under one step of F */
             st(&g, "r5.x", F_MOV, "1.0", 0, 0);
-            st(&g, "r5.y", F_DIV, "1.0", "r2.w", 0);
+            st(&g, "r5.y", F_CLAMP, "r2.w", "0.000001", "100000000.0");
+            st(&g, "r5.y", F_DIV, "1.0", "r5.y", 0);
             st(&g, "r4.x", F_ADD, "r1.x", "4.0", 0);
             st(&g, "r6.x", F_DOTM, "r4.x", "r5", 0);
             st(&g, "r6.x", F_CLAMP, "r6.x", "0.0", "255.0");
