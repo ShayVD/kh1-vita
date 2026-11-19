@@ -130,9 +130,9 @@ modules' end of step (`func_001823d8`). So:
   flag `0x10`;
 - its particles are one step on instead of 64 (not seen: the skip run's screen is black). Instances due inside the
   128 vblanks are made at the next pass's step (`func_001837a8` compares their time with the effect's);
-- the exception is an effect that has no end time and ends with its last instance (`+0x84` and `+0x85` set): its
-  instances die by their own steps, so it ends later than it did, at the pass its instances die in, or when the room
-  goes. Paused effects (`D_0061621C`, the `+0xB0` flags) do not move on, as in the game.
+- an effect that has no end time and ends with its last instance (`+0x84` and `+0x85` set) gets every step and check
+  as the game has it (#200, below): stepped once a pass, its instances died one step a pass and it ended passes later.
+  Paused effects (`D_0061621C`, the `+0xB0` flags) do not move on, as in the game.
 
 The counts: `kh1-vita: pppffwd=N: E effects fast-forwarded in skip runs (stepped once a step), S steps left out`
 on each watchdog window (the host prints the run's totals at its end). `ppp.steps` (docs/perfcount.md) drops with
@@ -197,6 +197,58 @@ windows between 4,000 and 4,388 show the `pppffwd` line counting, the game threa
 the ~10 s black screen ~3 s). In ordinary play: skip the first day's end on Destiny Islands (START with Skip
 cutscenes on) and time the black screen before Disney Castle.
 
+### Effects left after a skip run (#200)
+
+2026-11-19, branch `auto/200-1`. #186 left one known difference: an effect that ends with its last instance
+(`+0x84` and `+0x85` set) ends when its instance list (`+0x74`) is empty, and its instances only die by their own
+steps, which the skip run's later steps left out. Such an effect could live on, drawn and with its sound, past the
+skip run when the skip ends in the same room.
+
+**The census.** With `scenelog=1` (host `KH1_HOST_SCENELOG=1`; off by default) `host/ovr/pppstep.c` prints the effect
+slots and sound slots when a skip run starts, when it is over, and 30 and 150 frames later:
+
+```
+kh1-ppp: frame F: skip run over: pppffwd=N: L effects live (E ended, S with sound, I ending with their last instance,
+  J of them with instances), K sound slots in use (X following an effect), hash H
+kh1-ppp: frame F: skip run over: effects: slot:key:flags:time:has-instances[*]   (up to 24 effects)
+kh1-ppp: frame F: skip run over: sound slots: sound:number:kind[e]
+```
+
+`hash` is FNV-1a over each live effect's slot, data key, flags (`+0x86`), time (`+0x58`) and instance list, and each
+sound slot's sound and number, so two runs compare exactly (the particles are not in it: they differ by design).
+
+**Found.** The Dive's first room (`di_start.txt` with START at 5,000, the event of 4,873; it ends in the same room):
+an effect of data `0314f080` without an end time (`+0x84` 1, `+0x85` 0) was stopped by its owner at the skip run's
+start (frame 5,003: `+0x85` set, flags `0x12`). With `pppffwd=0` it ended at 5,007; with `pppffwd=1` its instances
+died one step a pass and it ended at 5,041, 17 passes later. It ended inside the skip run, so the effects after it
+were the same ones with the same clocks, but in other slots (the next effects of the room took the free slots in
+another order: hash `f44cd163` against `2d94d163`). A longer instance life, or a stop nearer the skip run's end, would
+have left it drawn after the black.
+
+**The fix.** `ending()` in `host/ovr/pppstep.c`: an effect with `+0x84` and `+0x85` set is stepped and checked in full
+in a skip run too, so its instances die and it ends (its sound stopped by `func_0011d3c8`) in the same pass as with
+`pppffwd=0`. Stopped effects are few and short-lived; the Dive's skip run leaves out 7,812 steps instead of 8,883.
+`pppffwd=0` is unchanged and stays the off switch.
+
+**Measured** (ARM Linux build, kh1-armx, qemu-arm-static; `KH1_HOST_ISO=out/en.iso KH1_HOST_SCENELOG=1
+KH1_HOST_VITALIKE=1 KH1_HOST_SKIPSCENES=1`, the card `mc-autopilot` copied for the goto routes; logs under the
+worktree's `build/r200/`, not kept in Git). Every `kh1-ppp` line is the same with `pppffwd=0` and `=1`:
+
+| route | skip | room after | at the skip run's end | 30 / 150 frames after | `pppffwd=1` |
+| --- | --- | --- | --- | --- | --- |
+| `tt` (`goto=3,0,0`, 7,000) | Traverse Town's arrival, START 5,700, over 6,066 | the same room | 17 effects, 5 sound slots, 0 with sound, hash `344a6bd2` | 17 / 17 effects, 5 / 2 sound slots | 693 effects, 43,659 steps left out |
+| `di3skip` (`goto=1,3,10`, 5,000) | Destiny Islands' first day's end, START 4,000, over 4,412 | Disney Castle (4,388) | 1 effect, 1 sound slot, hash `9e259c70` | 1 / 1, 1 / 1 | 423, 26,649 |
+| Dive (`di_start.txt` + START 5,000) | the Dive's first room, over 5,077 | the same room | 4 effects, 1 sound slot, hash `2d94d163` | 4 / 4, 1 / 1 | 126, 7,812 |
+| `tt2` (`goto=3,1,0`, 5,000) | none (no START; one event, 2,864-2,912) | | | | 0 |
+| `di` (`di_start.txt`, 17,000) | none (the route has no `skipscenes=1` and no START) | | | | 0 |
+
+Before the fix the Dive's line at 5,077 had the same counts and a different hash (above); `tt` and `di3skip` were
+already identical (no effect was stopped inside their skip runs). No effect ending with its last instance and no
+sound following an effect was alive at any skip run's end. Two first-day tries through `di_day2_vita.txt`
+(not kept) did not give a usable skip on this card: with START at 5,900 in the Kairi event (5,444) the skip run had
+not ended by frame 9,000 (no room change after it; the same in both runs), and with the CIRCLEs to 6,500 the events
+ended before START at 6,600. The day's end itself is `di3skip`'s skip.
+
 ## Follow-ups
 
 - **Done in #186 (above).** Step the effects once a game step in a skip run. In `func_00181738`'s catch-up loop (or by giving PPP a frame
@@ -209,6 +261,8 @@ cutscenes on) and time the black screen before Disney Castle.
   names itself in the next hardware log without a profile.
 - The skip run is ordinary for every skipped event: the same catch-up runs wherever a room has many live effects;
   other skips (Traverse Town's arrival, the tt route's ~6,084) may show it to a smaller degree.
+- **Done in #200 (above).** Effects that end with their last instance are stepped in full in a skip run; the routes'
+  skips leave the same effects and sound slots with `pppffwd=0` and `=1`.
 
 ## Files
 
