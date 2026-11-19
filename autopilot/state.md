@@ -247,7 +247,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "issue": 215,
       "branch": "auto/215-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
-      "step": "make test",
+      "step": "passed; waits for batch 22",
       "note": "incomplete by its own account: pppgpu exact but w_ppp only -3.4%; follow-up #223"
     }
   ],
