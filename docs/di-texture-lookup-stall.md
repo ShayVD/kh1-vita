@@ -92,9 +92,10 @@ the GPU thread); only the owner's hardware run says.
 
 ### Host test
 
-Pending: the test needs `tests/host/texrefuse_test.c` and a line in `tests/port_selftest.sh`, outside this issue's files.
-Its draft (run against this pipes.c and texcache.c) fills a 16-texture budget with entries drawn every frame, then looks up 4 more textures twice a frame for
-50 frames): the refused textures are read 400 times with `texrefuse=0` and 4 times with `texrefuse=1`, the answers are the
+`tests/host/texrefuse_test.c` (#188), run by `tests/port_selftest.sh` on macOS and Linux (32-bit where `gcc -m32`
+links), includes the memo itself, `host/null/texrefuse.h` (the header pipes.c includes before `tex_lookup`), and looks
+textures up as `tex_lookup` does against `host/port/texcache.c`. It fills a 16-texture budget with entries drawn every
+frame, then looks up 4 more textures twice a frame for 50 frames: the refused textures are read 400 times with `texrefuse=0` and 4 times with `texrefuse=1`, the answers are the
 same (0) either way, a new stamp is asked again, an eviction lets a kept refusal be asked again and kept, and the period
 retry fires.
 

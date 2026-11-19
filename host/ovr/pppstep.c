@@ -17,10 +17,14 @@
  * only move its time on and test its end (time_only: func_00183878's own tail, also overridden here).  So an effect's
  * clock runs the whole 128 vblanks, and one whose life ends inside them ends at the same sub-step with the game's
  * handlers; its particles are one step on instead of 64 (not seen under the skip run's black).  An effect that ends
- * with its last instance (+0x84 and +0x85 set) ends later than it did: at the pass its instances die in, or when the
- * room goes.  pppffwd=0: every step as the game has it.  Not part of the PS2 build. */
+ * with its last instance (+0x84 and +0x85 set) is stepped in full (issue 200, ending() below): stepped once a pass its
+ * instances died one step a pass, so it ended passes later.  pppffwd=0: every step as the game has it.  Not part of
+ * the PS2 build. */
+#include <stdio.h>
 #include "common.h"
 #include "../port/ppp_batch.h"
+#include "data/pieces/D_00364130.h"
+#include "data/types/text_00110000_h3.h"
 
 /* the parts of an effect func_00182ec0 (pppsys.nostrict.c) steps: slots of particles, cnt each */
 typedef struct {
@@ -44,7 +48,7 @@ typedef struct {
     s32 time;  /* +0x58 */
     s32 prev;  /* +0x5C */
     u8 pad60[0x14];
-    s32 unk74; /* +0x74: the instances alive (func_00182788 frees them) */
+    s32 unk74; /* +0x74: the instances alive, a list (func_00182788 frees them); 0 when none */
     u8 pad78[0xC];
     u8 unk84;  /* +0x84: no end time */
     u8 unk85;  /* +0x85: then it ends with its last instance */
@@ -59,15 +63,116 @@ extern s32 D_002BC740; /* display.c func_001104e0: 1 in a cutscene's skip run (a
 extern s32 D_00615E60; /* the effect being stepped (pppsys.c) */
 extern s32 D_0061621C; /* the effects paused (pppsys.c) */
 
+extern SndSlot *D_004E3450; /* sndctl.c: the sound slots func_0011cfa8 starts (x4: the effect a 3D sound follows) */
+extern s32 D_004E344C;      /* their count */
+extern int kh1_scene_log;   /* host/port/sceneskip.c: config.txt scenelog=, KH1_HOST_SCENELOG */
+unsigned long kh1_host_frame(void);
+
 static const void *prev; /* the effect stepped last in this pass of the stepper */
 static u32 nstep, nchk;  /* its steps and checks in this pass */
 static int ffwd;         /* this pass is a skip run's, with pppffwd on */
 
+/* Issue 200 (docs/di-room3-game-stall.md "Effects left after a skip run"; opt-in with scenelog=1, host
+ * KH1_HOST_SCENELOG=1): the effects and effect sounds alive when a skip run starts, when it is over, and 30 and 150 frames later, to
+ * compare pppffwd=0 with =1.  live: slots in use (+0x86 bit 0); ended: of those, ended in the stepper and not yet
+ * freed (bit 4); snd: of those, with a sound bank (their owner's +0xFC); inst: of those, without an end time that
+ * end with their last instance (+0x84 and +0x85), and of those the ones with instances alive (+0x74, their list);
+ * then the sound slots in use, and of them those that follow an effect; hash: FNV-1a over each live effect's slot,
+ * data key, flags, time and instance count and each sound slot's sound, so two runs' effects compare exactly. */
+static void census(const char *when) {
+    U00364130 *t = &D_00364130;
+    u32 live = 0, ended = 0, snd = 0, inst = 0, ninst = 0, slots = 0, fx = 0, h = 2166136261u;
+    s32 i;
+    for (i = 0; i < 256; i++) {
+        PObj_364130 *e = &t->pObj[i];
+        const PppTimeSys *s = (const PppTimeSys *)e;
+        if (!(e->flags & 1)) continue;
+        live++;
+        /* which slots, their data, flags, clocks and instances: the same in both runs when the effects are */
+        h = (h ^ (u32)i) * 16777619u;
+        h = (h ^ (u32)e->key) * 16777619u;
+        h = (h ^ (u32)e->flags) * 16777619u;
+        h = (h ^ (u32)s->time) * 16777619u;
+        h = (h ^ (u32)s->unk74) * 16777619u;
+        if (e->flags & 0x10) ended++;
+        if (e->own && e->own->xfc) snd++;
+        if (s->unk84 && s->unk85) {
+            inst++;
+            ninst += s->unk74 != 0;
+        }
+    }
+    if (D_004E3450)
+        for (i = 0; i < D_004E344C; i++) {
+            const SndSlot *o = &D_004E3450[i];
+            u32 a = (u32)o->x4, lo = (u32)(unsigned long)t, hi = lo + sizeof(*t);
+            if (!o->active) continue;
+            slots++;
+            if (a >= lo && a < hi) fx++;
+            h = (h ^ (u32)o->id) * 16777619u;
+            h = (h ^ (u32)o->x10) * 16777619u;
+        }
+    printf("kh1-ppp: frame %lu: %s: pppffwd=%d: %u effects live (%u ended, %u with sound, %u ending with their last "
+           "instance, %u of them with instances), %u sound slots in use (%u following an effect), hash %08x\n", kh1_host_frame(),
+           when, kh1_ppp_ffwd, live, ended, snd, inst, ninst, slots, fx, (unsigned)h);
+    if (live && live <= 24) { /* each: slot, data key, flags (+0x86), time (+0x58), 1 if it has instances (+0x74), * if it ends
+                                 * with its last instance */
+        printf("kh1-ppp: frame %lu: %s: effects:", kh1_host_frame(), when);
+        for (i = 0; i < 256; i++) {
+            const PObj_364130 *e = &t->pObj[i];
+            const PppTimeSys *s = (const PppTimeSys *)e;
+            if (!(e->flags & 1)) continue;
+            printf(" %d:%08x:%x:%x:%d%s", (int)i, (unsigned)e->key, (unsigned)e->flags, (unsigned)s->time,
+                   s->unk74 != 0, s->unk84 && s->unk85 ? "*" : "");
+        }
+        printf("\n");
+    }
+    if (slots && D_004E3450) { /* each sound slot in use: sound, its number (x10), kind, e if it follows an effect */
+        printf("kh1-ppp: frame %lu: %s: sound slots:", kh1_host_frame(), when);
+        for (i = 0; i < D_004E344C; i++) {
+            const SndSlot *o = &D_004E3450[i];
+            u32 a = (u32)o->x4, lo = (u32)(unsigned long)t;
+            if (o->active)
+                printf(" %d:%d:%d%s", (int)o->id, (int)o->x10, (int)o->kind, a >= lo && a < lo + sizeof(*t) ? "e" : "");
+        }
+        printf("\n");
+    }
+}
+
+static int skipping;          /* the last pass was a skip run's */
+static unsigned long skipend; /* the frame the last skip run was over at */
+static int later;             /* the later censuses still due: 2, 1, 0 */
+
 void func_00181738(void) {
+    int skip = D_002BC740 == 1;
+    if (kh1_scene_log) {
+        unsigned long f = kh1_host_frame();
+        if (!skipping && skip) census("skip run starts");
+        if (skipping && !skip) {
+            skipend = f;
+            later = 2;
+            census("skip run over");
+        } else if (later == 2 && f >= skipend + 30) {
+            later = 1;
+            census("30 frames after");
+        } else if (later == 1 && f >= skipend + 150) {
+            later = 0;
+            census("150 frames after");
+        }
+    }
+    skipping = skip;
     prev = 0;
     ffwd = kh1_ppp_ffwd && D_002BC740 == 1;
     kh1c_func_00181738();
     ffwd = 0;
+}
+
+/* Issue 200: an effect that ends with its last instance (+0x84 and +0x85 set: its owner has stopped it, or it was
+ * made so) gets every step and check as the game has it, also in a skip run, so its instances die and it ends (its
+ * sound stopped by func_0011d3c8) in the same pass as with pppffwd=0, not one instance step a pass later (the Dive's
+ * first room: an effect stopped at the skip run's start lived on 17 passes, docs/di-room3-game-stall.md). */
+static int ending(const void *e) {
+    const PppTimeSys *s = e;
+    return s->unk84 && s->unk85;
 }
 
 void func_00183840(void *e) {
@@ -79,7 +184,7 @@ void func_00183840(void *e) {
         nstep = nchk = 0;
         kh1_ppp_effects_total++;
     }
-    if (ffwd && nstep++) { /* a skip run: a later step of this effect, left out */
+    if (ffwd && nstep++ && !ending(e)) { /* a skip run: a later step of this effect, left out */
         if (nstep == 2) kh1_ppp_ffwd_total++;
         kh1_ppp_ffwd_steps++;
         return;
@@ -111,6 +216,6 @@ static s32 time_only(PppTimeSys *s) {
 }
 
 s32 func_00183878(void *e, s32 draw) {
-    if (ffwd && e == prev && nchk++) return time_only(e);
+    if (ffwd && e == prev && nchk++ && !ending(e)) return time_only(e);
     return kh1c_func_00183878(e, draw);
 }

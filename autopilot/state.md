@@ -9,11 +9,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [],
- "last_good": "7d61c17cbe893e6173ecf83155128674dc510cee",
+ "workers": [
+  {
+   "issue": 196,
+   "branch": "auto/196-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-196",
+   "pids": [],
+   "started_at": "2026-11-18T23:45:00Z",
+   "files": [
+    "host/port/",
+    "host/vita/main.c",
+    "host/null/main.c",
+    "docs/tt-room10-walks.md"
+   ]
+  }
+ ],
+ "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-9",
-  "commit": "7d61c17cbe893e6173ecf83155128674dc510cee"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
+  "commit": "3192103de212c91abeb53b0e68e667a532ae7aa2"
  },
  "hardware_runs": [
   {
@@ -92,14 +106,47 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-11",
+  "started_at": "2026-11-19T02:25:00Z"
+ },
+ "batch": {
+  "n": 11,
+  "branch": "autopilot-batch-11",
+  "base": "59a61cf07b51f80f7e56f37f072d273599847b63",
+  "issues": [
+   199
+  ],
+  "merges": [
+   "63977b82"
+  ],
+  "step": "building"
+ },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 195,
+   "branch": "auto/195-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-195",
+   "pids": [],
+   "started_at": "2026-11-19T01:15:00Z",
+   "files": [
+    "host/null/pipes.c",
+    "host/vita/vitagl.c",
+    "docs/gs-frame-op.md"
+   ],
+   "step": "passed (make test 0, runs/auto-195-1/gate-make-test.log)",
+   "next": "batch 12"
+  }
+ ]
 }
 ```
 
