@@ -11,23 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 223,
-      "branch": "auto/223-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
-      "pids": [],
-      "started_at": "2026-11-19T18:35:00Z",
-      "files": [
-        "host/null/gsregs.c",
-        "host/null/gsmem.c",
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/vita/main.c",
-        "host/null/main.c",
-        "docs/ppp-native.md"
-      ],
-      "note": "based on auto/215-1"
-    },
-    {
       "issue": 225,
       "branch": "auto/225-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
@@ -191,7 +174,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 17
+    "count": 18
   },
   "round": {
     "n": 1,
@@ -229,7 +212,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 223,
+      "branch": "auto/223-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
+      "step": "make test",
+      "note": "pppsprite+pppskip, w_ppp -16..24% host"
+    }
+  ],
   "prs": [
     {
       "n": 210,
