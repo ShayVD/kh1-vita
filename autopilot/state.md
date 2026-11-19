@@ -235,12 +235,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "branch": "auto/212-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
       "step": "make test"
-    },
-    {
-      "issue": 221,
-      "branch": "auto/221-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-221",
-      "step": "make test (test-only, direct merge)"
     }
   ],
   "prs": [
