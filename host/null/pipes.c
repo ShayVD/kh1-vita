@@ -2438,9 +2438,15 @@ static int ck_get(SnapChunk *c, u32 words) {
     return 0;
 }
 
+static int snap_forced(void); /* #195 (below) */
 /* the marked entries' (snap_hastex) texels into copy snap_c: their places in snap_texpb; -1 when memory ran out */
 static int snap_texels(void) {
     u32 i, n;
+    if (snap_forced()) { /* #195's test hook */
+        kh1_pipes_snap_fail = 3;
+        kh1_pipes_snap_fail_bytes = 0;
+        return -1;
+    }
     if (kh1_pipes_snapchunk) {
         SnapChunk *ck = snap_ckb[snap_c];
         u32 *nck = &snap_nckb[snap_c], c = 0, used = 0, inuse = 0;
@@ -2628,18 +2634,78 @@ static void pr_mark(int part) {
 
 /* the frame's copy failed: every frame op from now runs the GPU frame on the GS worker on the live state.  The
  * recording thread's frame ops and the submits they posted end first, so no submit reads a copy while
- * kh1_pipes_snap turns 0 (vitagl.c / gxm.c then read GS memory itself) */
+ * kh1_pipes_snap turns 0 (vitagl.c / gxm.c then read GS memory itself).
+ * #195 (docs/gs-frame-op.md "Back to the copies"): the copies are tried again later (snap_try): first after
+ * KH1_SNAP_RETRY frame ops, the gap doubled after each try that fails too, up to KH1_SNAP_RETRY_MAX.  Before #195 the
+ * GPU frame stayed on the GS worker for the rest of the run (0.0.170: 30-45 ms a frame).  snapchunk= plus 10 (config.txt
+ * snapchunk=11, host KH1_HOST_SNAPCHUNK=11) gives up for good as before.  Test hook (host): KH1_HOST_SNAPFAIL=N[:M]
+ * makes the texels' copy fail at the GS worker's frames N to N + M - 1 (M 1 when not given) */
+#define KH1_SNAP_RETRY 60
+#define KH1_SNAP_RETRY_MAX 3840
+extern volatile u32 kh1_gsmem_frames;
+int kh1_pipes_snapback = 1;
+/* the copies given up, and taken up again (the host's end line; kh1_pipes_snap_fail_frame is 0 again once back) */
+volatile u32 kh1_pipes_snap_lost, kh1_pipes_snap_back;
+static int snap_lost, snap_trying, snap_kblazy, snap_texsrc, snap_forced_now;
+static u32 snap_retry_at, snap_retry_gap, snap_fail_from, snap_fail_to;
+
+/* (KH1_HOST_SNAPFAIL) the texels' copy made to fail at this frame */
+static int snap_forced(void) {
+    return snap_forced_now = snap_fail_to && kh1_gsmem_frames >= snap_fail_from && kh1_gsmem_frames < snap_fail_to;
+}
+
 static void snap_give_up(void) {
-    extern volatile u32 kh1_gsmem_frames;
     static const char *what[] = { "?", "the palettes' copy", "GS memory's copy", "the texels' copy" };
     kh1_recq_sync();
     if (kh1_pipes_gpu_wait) kh1_pipes_gpu_wait();
-    kh1_pipes_snap_fail_frame = kh1_gsmem_frames;
-    printf("kh1-host: pipes: the frame's copy failed (no memory: %s, %u KiB asked; snapchunk=%d, %u KiB in chunks) at "
-           "the GS worker's frame %u: the GPU frame on the GS worker from now\n", what[kh1_pipes_snap_fail & 3],
+    if (!snap_trying) kh1_pipes_snap_fail_frame = kh1_gsmem_frames; /* (the frame they were lost at, while lost) */
+    snap_retry_gap = snap_trying && snap_retry_gap ? snap_retry_gap * 2 : KH1_SNAP_RETRY;
+    if (snap_retry_gap > KH1_SNAP_RETRY_MAX) snap_retry_gap = KH1_SNAP_RETRY_MAX;
+    snap_retry_at = kh1_gsmem_frames + snap_retry_gap;
+    printf("kh1-host: pipes: the frame's copy failed (%s: %s, %u KiB asked; snapchunk=%d, %u KiB in chunks) at "
+           "the GS worker's frame %u: the GPU frame on the GS worker ", snap_forced_now ? "forced, KH1_HOST_SNAPFAIL" :
+           "no memory", what[kh1_pipes_snap_fail & 3],
            kh1_pipes_snap_fail_bytes >> 10, kh1_pipes_snapchunk, kh1_pipes_ck_bytes >> 10, kh1_gsmem_frames);
+    if (kh1_pipes_snapback)
+        printf("until the copies can be had (the next try at frame %u)%s\n", snap_retry_at, snap_trying ? "; a try failed" : "");
+    else
+        printf("from now (snapchunk=%d: no tries)\n", kh1_pipes_snapchunk + 10);
     kh1_pipes_snap = 0;
+    kh1_pipes_snap_lost++;
+    snap_lost = 1;
+    snap_trying = 0;
+    snap_kblazy = kh1_gsmem_kblazy; /* (what lz_off turns off, turned on again by a try) */
+    snap_texsrc = kh1_gsmem_texsrc;
+    snap_forced_now = 0;
     kh1_gsmem_lz_off(); /* 2026-11-07: the GPU frame reads GS memory itself now: every block's bytes there */
+}
+
+/* #195: at a frame op's start, the copies tried again once the gap since they were lost has passed.  Nothing runs on
+ * the recording or the GPU thread now (each frame op since ran the GPU frame here, after both had ended), so the
+ * readers switch to the copies at this frame: GS memory's copy is taken whole of the pages stored since (gsmem.c keeps
+ * them marked while no take runs), the texels and palettes are this frame's marks (made either way).  The waiting
+ * blocks and the source bindings lz_off turned off come back on.  vitagl.c drops what it keyed on the live model (its
+ * loose textures' stamps, upstamp's blocks held) when the readers switch */
+static void snap_try(void) {
+    if (!snap_lost || !kh1_pipes_snapback || (s32)(kh1_gsmem_frames - snap_retry_at) < 0) return;
+    kh1_recq_sync();
+    if (kh1_pipes_gpu_wait) kh1_pipes_gpu_wait();
+    kh1_gsmem_kblazy = snap_kblazy;
+    kh1_gsmem_texsrc = snap_texsrc;
+    snap_lost = 0;
+    snap_trying = 1;
+    kh1_pipes_snap = 1;
+}
+
+/* the frame op's end: a try that held (no give-up since snap_try) */
+static void snap_tried(void) {
+    if (!snap_trying) return;
+    snap_trying = 0;
+    kh1_pipes_snap_back++;
+    printf("kh1-host: pipes: the frame's copies again at the GS worker's frame %u (lost at %u, %u times so far): the GPU "
+           "frame on the GPU thread\n", kh1_gsmem_frames, kh1_pipes_snap_fail_frame, kh1_pipes_snap_lost);
+    kh1_pipes_snap_fail_frame = 0;
+    snap_retry_gap = 0;
 }
 
 /* 2026-10-31 (docs/vita-build.md "The frame op on the GPU thread"): with the recording on the GPU frame's thread
@@ -2795,7 +2861,8 @@ static int rq_frame(void) {
     a[0] = kh1_pipes_frame_arg;
     /* the copies change only when the frame wrote GS memory or decoded or filled an entry: else the op reads the
      * copies the last one does (the Dive's every other frame: nothing drawn) and nothing waits */
-    copy = fr_marks || !kh1_gsmem_snap_same();
+    copy = fr_marks || !kh1_gsmem_snap_same() || snap_trying; /* (#195: a try's frame takes the copies whatever: the
+                                                                * copy the last op read predates the live frames) */
     pr_mark(KH1_REST_CHECK);
     if (copy) {
         if (two) { /* 2026-11-14 (snap2): the other copy, once the submit that last read it has ended */
@@ -2841,15 +2908,33 @@ static int rq_frame(void) {
     return 0;
 }
 
+static void frame_op(void);
 void kh1_pipes_frame(void) {
-    { /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
-        extern volatile u32 kh1_gsmem_frames;
-        kh1_gsmem_frames++;
+    static int once;
+    kh1_gsmem_frames++; /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
+    if (!once) { /* #195: the switch (snapchunk= plus 10) and the host's test hook */
+        const char *e = getenv("KH1_HOST_SNAPFAIL");
+        once = 1;
+        if (kh1_pipes_snapchunk >= 10) {
+            kh1_pipes_snapback = 0;
+            kh1_pipes_snapchunk %= 10;
+        }
+        if (e) {
+            char *t;
+            snap_fail_from = (u32)strtoul(e, &t, 0);
+            snap_fail_to = snap_fail_from + (*t == ':' ? (u32)strtoul(t + 1, 0, 0) : 1);
+        }
     }
     oc_ok = 0; /* the next frame's first CLUT load is sent (on_clut) */
     pf_mark(-1);
     nat_flush();
     pf_mark(0);
+    snap_try();
+    frame_op();
+    snap_tried();
+}
+
+static void frame_op(void) {
     if (kh1_pipes_rq_frame && kh1_pipes_snap && kh1_recq_on && kh1_pipes_frame_hook && rec && !rq_frame()) return;
     memset(fr_tex, 0, sizeof fr_tex);
     memset(fr_pal, 0, sizeof fr_pal);
@@ -2861,7 +2946,7 @@ void kh1_pipes_frame(void) {
     pf_mark(2);
     if (kh1_pipes_frame_hook && kh1_pipes_snap) {
         u32 a = kh1_pipes_frame_arg;
-        if (kh1_pipes_gpu_put && empty_frame() && (snap_empty || (snap_empty = (KH1CmdRec *)calloc(1, sizeof *snap_empty)))) {
+        if (kh1_pipes_gpu_put && !snap_trying && empty_frame() && (snap_empty || (snap_empty = (KH1CmdRec *)calloc(1, sizeof *snap_empty)))) {
             if (empty_posted && kh1_pipes_gpu_wait) kh1_pipes_gpu_wait(); /* its copy is about to change */
             empty_posted = 1;
             snap_empty->vring = rec->vring;
@@ -3050,7 +3135,10 @@ void kh1_pipes_report(void) {
             printf("kh1-host: snapchunk=%d: %u KiB in the texels' chunks, %u allocated, %u freed; %u entries checked, %u "
                    "changed; %u frames' GPU work on the GS worker; the copies %s\n", kh1_pipes_snapchunk,
                    kh1_pipes_ck_bytes >> 10, kh1_pipes_ck_allocs, kh1_pipes_ck_frees, kh1_pipes_ck_checked,
-                   kh1_pipes_ck_bad, kh1_pipes_rest_frames, kh1_pipes_snap_fail ? "given up" : "kept");
+                   kh1_pipes_ck_bad, kh1_pipes_rest_frames, !kh1_pipes_snap_lost ? "kept" : kh1_pipes_snap_fail_frame ? "given up" : "back");
+        if (kh1_pipes_snap_lost) /* #195 */
+            printf("kh1-host: the frame's copies given up %u times, taken up again %u times (snapback %d)\n",
+                   kh1_pipes_snap_lost, kh1_pipes_snap_back, kh1_pipes_snapback);
         report_batches();
         if (batcher.frames) report_cmds();
     }
