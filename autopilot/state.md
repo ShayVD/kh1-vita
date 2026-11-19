@@ -9,7 +9,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [],
+ "workers": [
+  {
+   "issue": 205,
+   "branch": "auto/205-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-205",
+   "pids": [],
+   "started_at": "2026-11-19T02:55:00Z",
+   "files": [
+    "autopilot/config.json",
+    "docs/autopilot-routes.md",
+    "tests/host/pads/"
+   ]
+  }
+ ],
  "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
@@ -145,7 +158,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "docs/tt-room10-walks.md"
    ],
    "step": "gating: make test",
-   "next": "batch 12 with #195"
+   "next": "batch after #205 lands (needs the Gummi route to gate the flight)"
   }
  ]
 }
