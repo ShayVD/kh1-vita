@@ -35,6 +35,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c",
         "docs/ppp-native.md"
       ]
+    },
+    {
+      "issue": 217,
+      "branch": "auto/217-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
+      "pids": [],
+      "started_at": "2026-11-19T15:00:00Z",
+      "files": [
+        "host/ovr/",
+        "host/port/",
+        "host/null/",
+        "host/vita/main.c",
+        "autopilot/config.json",
+        "tests/host/pads/",
+        "docs/"
+      ],
+      "note": "owner priority: cutscene efficiency/native"
     }
   ],
   "last_good": "95189ff78138020b3a5981b4637a06d73fafcb42",
