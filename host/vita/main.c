@@ -746,8 +746,8 @@
  *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
  *                             threads on the fourth core (shared with the system).  Refused (no CapUnlocker): with
- *                             no sndcore= line the tick thread and the mixer go to core 1, the GS worker's (0.7.10);
- *                             with sndcore=3 written out, back to any of cores 0-2.  sndcore=-1 is the off switch
+ *                             no sndcore= line the tick thread and the mixer run on any of cores 0-2 (#213; 0.7.10
+ *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch)
  *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
