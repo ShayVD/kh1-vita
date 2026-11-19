@@ -205,7 +205,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "issue": 216,
       "branch": "auto/216-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
-      "step": "make test",
+      "step": "passed; waits for batch 21",
       "note": "sndneon default 127->511 (exact bits 7,8), sndprof=1 opt-in; mix -4.5% instr in dj fight"
     }
   ],
