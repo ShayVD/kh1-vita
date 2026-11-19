@@ -11,22 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 215,
-      "branch": "auto/215-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
-      "pids": [],
-      "started_at": "2026-11-19T14:05:00Z",
-      "files": [
-        "host/ovr/",
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/port/",
-        "host/vita/main.c",
-        "host/null/main.c",
-        "docs/ppp-native.md"
-      ]
-    },
-    {
       "issue": 217,
       "branch": "auto/217-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
@@ -65,6 +49,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/snapback_test.c",
         "tests/port_selftest.sh"
       ]
+    },
+    {
+      "issue": 223,
+      "branch": "auto/223-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
+      "pids": [],
+      "started_at": "2026-11-19T18:35:00Z",
+      "files": [
+        "host/null/gsregs.c",
+        "host/null/gsmem.c",
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/ppp-native.md"
+      ],
+      "note": "based on auto/215-1"
     }
   ],
   "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
@@ -203,7 +204,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 12
+    "count": 13
   },
   "round": {
     "n": 1,
@@ -241,7 +242,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 215,
+      "branch": "auto/215-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
+      "step": "make test",
+      "note": "incomplete by its own account: pppgpu exact but w_ppp only -3.4%; follow-up #223"
+    }
+  ],
   "prs": [
     {
       "n": 210,
