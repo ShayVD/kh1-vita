@@ -138,7 +138,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/ovr/pppstep.c",
     "docs/di-room3-game-stall.md"
    ],
-   "step": "gating: make test",
+   "step": "passed (make test 0, runs/auto-200-1/gate-make-test.log)",
    "next": "batch 10"
   }
  ]
