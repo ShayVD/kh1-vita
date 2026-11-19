@@ -11,35 +11,43 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 219,
-      "branch": "auto/219-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-219",
+      "issue": 217,
+      "branch": "auto/217-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
       "pids": [],
-      "started_at": "2026-11-19T14:05:00Z",
-      "files": [
-        "tests/port_selftest.sh"
-      ]
-    },
-    {
-      "issue": 215,
-      "branch": "auto/215-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
-      "pids": [],
-      "started_at": "2026-11-19T14:05:00Z",
+      "started_at": "2026-11-19T15:00:00Z",
       "files": [
         "host/ovr/",
+        "host/port/",
+        "host/null/",
+        "host/vita/main.c",
+        "autopilot/config.json",
+        "tests/host/pads/",
+        "docs/"
+      ],
+      "note": "owner priority: cutscene efficiency/native"
+    },
+    {
+      "issue": 223,
+      "branch": "auto/223-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
+      "pids": [],
+      "started_at": "2026-11-19T18:35:00Z",
+      "files": [
+        "host/null/gsregs.c",
+        "host/null/gsmem.c",
         "host/null/dmawalk.c",
         "host/null/pipes.c",
-        "host/port/",
         "host/vita/main.c",
         "host/null/main.c",
         "docs/ppp-native.md"
-      ]
+      ],
+      "note": "based on auto/215-1"
     }
   ],
-  "last_good": "95189ff78138020b3a5981b4637a06d73fafcb42",
+  "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-20",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-21",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -173,7 +181,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 12
+    "count": 14
   },
   "round": {
     "n": 1,
@@ -206,26 +214,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "started_at": "2026-11-19T10:40:00Z"
   },
   "batch": {
-    "n": 21,
-    "branch": "autopilot-batch-21",
-    "base": "500550f2",
+    "n": 22,
+    "branch": "autopilot-batch-22",
     "issues": [
-      204,
-      216
+      215
     ],
     "merges": [
-      "46f608c9",
-      "a40b5aee"
+      "5f5febe7"
     ],
-    "step": "building",
-    "note": "built without batch 20 (held)"
+    "step": "building"
   },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 212,
+      "branch": "auto/212-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
+      "step": "passed; waits for batch 23"
+    }
+  ],
   "prs": [
     {
       "n": 210,
@@ -238,7 +249,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "notes_kit": [
-    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
+    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
+    "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op"
   ]
 }
 ```
