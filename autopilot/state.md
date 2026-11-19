@@ -143,7 +143,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/vita/vitagl.c",
     "docs/gs-frame-op.md"
    ],
-   "step": "gating: make test",
+   "step": "passed (make test 0, runs/auto-195-1/gate-make-test.log)",
    "next": "batch 12"
   }
  ]
