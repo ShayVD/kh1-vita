@@ -9,24 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [
-  {
-   "issue": 205,
-   "branch": "auto/205-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-205",
-   "pids": [],
-   "started_at": "2026-11-19T02:55:00Z",
-   "files": [
-    "autopilot/config.json",
-    "docs/autopilot-routes.md",
-    "tests/host/pads/"
-   ]
-  }
- ],
- "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
+ "workers": [],
+ "last_good": "71284ca027d245184f35314664ad62712f13a4df",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
-  "commit": "3192103de212c91abeb53b0e68e667a532ae7aa2"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-11",
+  "commit": "71284ca027d245184f35314664ad62712f13a4df"
  },
  "hardware_runs": [
   {
@@ -110,18 +97,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issue": null,
   "step": 1,
   "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-11",
-  "started_at": "2026-11-19T02:25:00Z"
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-12",
+  "started_at": "2026-11-19T03:05:00Z"
  },
  "batch": {
-  "n": 11,
-  "branch": "autopilot-batch-11",
-  "base": "59a61cf07b51f80f7e56f37f072d273599847b63",
+  "n": 12,
+  "branch": "autopilot-batch-12",
+  "base": "71284ca027d245184f35314664ad62712f13a4df",
   "issues": [
-   199
+   195
   ],
   "merges": [
-   "63977b82"
+   "3058bd28"
   ],
   "step": "building"
  },
@@ -131,20 +118,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "owner_login": "ShayVD",
  "push_autopilot": true,
  "gating": [
-  {
-   "issue": 195,
-   "branch": "auto/195-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-195",
-   "pids": [],
-   "started_at": "2026-11-19T01:15:00Z",
-   "files": [
-    "host/null/pipes.c",
-    "host/vita/vitagl.c",
-    "docs/gs-frame-op.md"
-   ],
-   "step": "passed (make test 0, runs/auto-195-1/gate-make-test.log)",
-   "next": "batch 12"
-  },
   {
    "issue": 196,
    "branch": "auto/196-1",
@@ -158,7 +131,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "docs/tt-room10-walks.md"
    ],
    "step": "passed (make test 0, runs/auto-196-1/gate-make-test.log)",
-   "next": "batch after #205 lands (needs the Gummi route to gate the flight)"
+   "next": "batch 13 (with the gummi route)"
   }
  ]
 }
