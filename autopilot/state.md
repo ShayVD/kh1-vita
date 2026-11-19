@@ -34,18 +34,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/vita/vitagl.c",
     "docs/gs-frame-op.md"
    ]
-  },
-  {
-   "issue": 199,
-   "branch": "auto/199-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-199",
-   "pids": [],
-   "started_at": "2026-11-19T01:15:00Z",
-   "files": [
-    "host/vita/perfcount.c",
-    "tests/port_selftest.sh",
-    "docs/perfcount.md"
-   ]
   }
  ],
  "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
@@ -137,7 +125,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 199,
+   "branch": "auto/199-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-199",
+   "pids": [],
+   "started_at": "2026-11-19T01:15:00Z",
+   "files": [
+    "host/vita/perfcount.c",
+    "tests/port_selftest.sh",
+    "docs/perfcount.md"
+   ],
+   "step": "gating: make test",
+   "next": "batch 11"
+  }
+ ]
 }
 ```
 
