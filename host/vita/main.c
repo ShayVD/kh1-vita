@@ -418,6 +418,15 @@
  *       gumparts=1            #183, profiling (off by default): the watchdog's `gumparts=1:` line, the Gummi batch runs'
  *                             time (natgummi / natgummi3) by part: the command list's check, natgummivb's hash and lookup,
  *                             the hits' hand-over, the parses, the runs given back (docs/tt-room10-walks.md)
+ *       gumhome=0             #197: every natgummivb hit's draw reads its matrices from u_m[0] (as before), so two Gummi
+ *                             runs join on the GPU thread only with the same matrices; 8, the default: a hit is drawn at
+ *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
+ *                             home, so runs with other matrices join (natdraw.h kh1_natvbgum_at; docs/tt-room10-walks.md
+ *                             "F3 made"); 2-32 the homes an entry may have
+ *       gumcull=0             #197: a Gummi op's double-sided triangles drawn with no culling, after its culled ones (as
+ *                             before: two cull modes an op, no join between them); 1, the default: from a doubled list
+ *                             (each as it is and reversed) with the culled ones' cull mode, so the two and the next op
+ *                             join (natdraw.h kh1_natgumcull; with natcull=0 as 0)
  *       gumskip=0             #196: every Gummi batch's unpacks written into VU memory (as before); 1, the default: with
  *                             natgummivb on, a batch's unpacks are held and a natgummivb hit is found from them alone and
  *                             drawn without writing them (vu1.c kh1_vu1_gumskip; docs/tt-room10-walks.md "F1"); 2 the
@@ -856,6 +865,9 @@ const KH1TexCache *kh1_pipes_texcache_if(void);
 extern int kh1_nat_once; /* natdraw.c: config.txt recfast= (2026-11-01) */
 #include "platform/vu1.h"
 #include "platform/natdraw.h"
+extern int kh1_natgumhome, kh1_natgumcull; /* #197 (host/port/natdraw.c) */
+extern u32 kh1_natgumhome_n[4];
+extern u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4], kh1_cmd_natvb_gjoins, kh1_cmd_natvb_gnojoin[4]; /* (cmdbuf.c) */
 #include "platform/natgrid.h"
 #include "platform/costack.h"
 #include "platform/view.h"
@@ -3160,10 +3172,35 @@ static int watchdog(SceSize args, void *argp) {
                     }
                     {
                         extern int kh1_cmd_natvbcheck;
-                        extern u32 kh1_cmd_natvb_bad, kh1_cmd_natvb_checked, kh1_cmd_natvb_gxmbad;
+                        extern u32 kh1_cmd_natvb_bad, kh1_cmd_natvb_checked, kh1_cmd_natvb_gxmbad, kh1_cmd_natvb_mchecked,
+                            kh1_cmd_natvb_mbad;
                         if (kh1_cmd_natvbcheck)
                             vlog("kh1-vita: natvbcheck=1: %u indices checked so far, %u outside their run's matrices; %u bad "
-                                 "in joined draws as drawn\n", kh1_cmd_natvb_checked, kh1_cmd_natvb_bad, kh1_cmd_natvb_gxmbad);
+                                 "in joined draws as drawn; %u lit runs' matrices checked in their draws, %u differ\n",
+                                 kh1_cmd_natvb_checked, kh1_cmd_natvb_bad, kh1_cmd_natvb_gxmbad, kh1_cmd_natvb_mchecked,
+                                 kh1_cmd_natvb_mbad);
+                    }
+                    { /* #197 (docs/tt-room10-walks.md "F3 made"): natvbjoin's "another state" by test, the Gummi's runs */
+                        static u32 st0[4], gs0[4], gn0[4], gj0, gh0[4];
+                        if (kh1_cmd_natvb_gjoins != gj0 || kh1_natgumhome_n[0] + kh1_natgumhome_n[1] != gh0[0] + gh0[1])
+                            vlog("kh1-vita: natvbjoin another state by test: cull %u, vertex form %u, texture or palette slot "
+                                 "%u, key %u; of the Gummi's runs: %u joined, not joined %u after another command, %u another "
+                                 "state (cull %u, vertex form %u, slot %u, key %u), %u a home before the draw's matrices' "
+                                 "end, %u no room; gumhome=%d gumcull=%d: hits at home 0 %u, at a home past 0 %u, copies "
+                                 "made %u, not made (no room) %u\n",
+                                 kh1_cmd_natvb_state[0] - st0[0], kh1_cmd_natvb_state[1] - st0[1],
+                                 kh1_cmd_natvb_state[2] - st0[2], kh1_cmd_natvb_state[3] - st0[3], kh1_cmd_natvb_gjoins - gj0,
+                                 kh1_cmd_natvb_gnojoin[0] - gn0[0], kh1_cmd_natvb_gnojoin[1] - gn0[1],
+                                 kh1_cmd_natvb_gstate[0] - gs0[0], kh1_cmd_natvb_gstate[1] - gs0[1],
+                                 kh1_cmd_natvb_gstate[2] - gs0[2], kh1_cmd_natvb_gstate[3] - gs0[3],
+                                 kh1_cmd_natvb_gnojoin[2] - gn0[2], kh1_cmd_natvb_gnojoin[3] - gn0[3], kh1_natgumhome,
+                                 kh1_natgumcull, kh1_natgumhome_n[0] - gh0[0], kh1_natgumhome_n[1] - gh0[1],
+                                 kh1_natgumhome_n[2] - gh0[2], kh1_natgumhome_n[3] - gh0[3]);
+                        memcpy(st0, kh1_cmd_natvb_state, sizeof st0);
+                        memcpy(gs0, kh1_cmd_natvb_gstate, sizeof gs0);
+                        memcpy(gn0, kh1_cmd_natvb_gnojoin, sizeof gn0);
+                        memcpy(gh0, kh1_natgumhome_n, sizeof gh0);
+                        gj0 = kh1_cmd_natvb_gjoins;
                     }
                     memcpy(vn0, kh1_cmd_natvb_nojoin, sizeof vn0);
                     a0 = kh1_natvb_hits;
@@ -4657,6 +4694,8 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_vu1_gumparts;
         kh1_vu1_gumparts = atoi(v) != 0;
     }
+    else if (strcmp(line, "gumhome") == 0) kh1_natgumhome = atoi(v); /* #197: natdraw.h */
+    else if (strcmp(line, "gumcull") == 0) kh1_natgumcull = atoi(v) != 0; /* #197: natdraw.h */
     else if (strcmp(line, "gumskip") == 0) { /* #196: a natgummivb hit's VU memory fills skipped (0 off, 2 check) */
         extern int kh1_vu1_gumskip;
         kh1_vu1_gumskip = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
