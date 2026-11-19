@@ -1972,10 +1972,12 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncb, int vq) {
     }
     return 2 + ncb;
 }
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat); /* (#197, natdraw.c: gumhome) */
 /* the entry's payloads and kicks in the batch's order */
 static void ndg_hit(KH1NatVb *e, u32 nmat) {
     const u32 *blk, *it, (*kq)[4];
     u32 sh = kh1_natvbgum_shape(e, &blk, &it, &kq), ni = sh >> 16, i, r0 = 0;
+    KH1NatVb *pe = kh1_natvbgum_at(e, (const u32 (*)[4])ndg_mt[0], nmat); /* (#197, gumhome: the payloads' entry) */
     for (i = 0; i < ni; i++) {
         if (it[i] >> 31) {
             memcpy(ndg_kq, kq[(it[i] & 0xFFFF) * 2], 32);
@@ -1985,7 +1987,7 @@ static void ndg_hit(KH1NatVb *e, u32 nmat) {
             }
         } else {
             u32 (*ob)[4] = nd_out();
-            nd_give(ob, kh1_natvbgum_payload(e, r0, it[i], ob, (const u32 (*)[4])ndg_mt[0], nmat));
+            nd_give(ob, kh1_natvbgum_payload(pe, r0, it[i], ob, (const u32 (*)[4])ndg_mt[0], nmat));
             r0 += it[i];
         }
     }
