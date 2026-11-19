@@ -120,28 +120,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
+  "started_at": "2026-11-19T01:05:00Z"
+ },
+ "batch": {
+  "n": 10,
+  "branch": "autopilot-batch-10",
+  "base": "115664b7372d6f9c00668d744991a2b9e16c6069",
+  "issues": [
+   200
+  ],
+  "merges": [
+   "1b7bccf7"
+  ],
+  "step": "building"
+ },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 200,
-   "branch": "auto/200-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-200",
-   "pids": [],
-   "started_at": "2026-11-18T23:45:00Z",
-   "files": [
-    "host/ovr/pppstep.c",
-    "docs/di-room3-game-stall.md"
-   ],
-   "step": "passed (make test 0, runs/auto-200-1/gate-make-test.log)",
-   "next": "batch 10"
-  }
- ]
+ "gating": []
 }
 ```
 
