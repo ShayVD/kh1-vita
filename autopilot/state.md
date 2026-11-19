@@ -38,9 +38,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "based on auto/227-1"
     }
   ],
-  "last_good": "fc7b21d742ceb1c87452af7c99b6c802c1b538cf",
+  "last_good": "55ac2d9ba217a200f9c106742374a7dce7a1a7c4",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-23",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-24",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -206,15 +206,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": {
-    "n": 24,
-    "branch": "autopilot-batch-24",
-    "issues": [
-      223,
-      227
-    ],
-    "step": "building"
-  },
+  "batch": null,
   "external": [
     164
   ],
