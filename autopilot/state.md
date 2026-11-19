@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "game": "kh1",
  "phase": 8,
  "workers": [],
- "last_good": "71284ca027d245184f35314664ad62712f13a4df",
+ "last_good": "d313bca10cd0f0625892472e9977c7d17ab4df86",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-11",
-  "commit": "71284ca027d245184f35314664ad62712f13a4df"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-12",
+  "commit": "d313bca10cd0f0625892472e9977c7d17ab4df86"
  },
  "hardware_runs": [
   {
@@ -97,18 +97,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issue": null,
   "step": 1,
   "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-12",
-  "started_at": "2026-11-19T03:05:00Z"
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-13",
+  "started_at": "2026-11-19T03:40:00Z"
  },
  "batch": {
-  "n": 12,
-  "branch": "autopilot-batch-12",
-  "base": "71284ca027d245184f35314664ad62712f13a4df",
+  "n": 13,
+  "branch": "autopilot-batch-13",
+  "base": "d313bca10cd0f0625892472e9977c7d17ab4df86",
   "issues": [
-   195
+   196
   ],
   "merges": [
-   "3058bd28"
+   "0c3bbc5e"
   ],
   "step": "building"
  },
@@ -117,23 +117,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 196,
-   "branch": "auto/196-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-196",
-   "pids": [],
-   "started_at": "2026-11-18T23:45:00Z",
-   "files": [
-    "host/port/",
-    "host/vita/main.c",
-    "host/null/main.c",
-    "docs/tt-room10-walks.md"
-   ],
-   "step": "passed (make test 0, runs/auto-196-1/gate-make-test.log)",
-   "next": "batch 13 (with the gummi route)"
-  }
- ]
+ "gating": []
 }
 ```
 
