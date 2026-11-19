@@ -6,174 +6,182 @@ committed on the `autopilot` branch. The JSON block is what the tools read
 
 ```json
 {
- "version": 1,
- "game": "kh1",
- "phase": 8,
- "workers": [
-  {
-   "issue": 206,
-   "branch": "auto/206-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-206",
-   "pids": [],
-   "started_at": "2026-11-19T09:40:00Z",
-   "files": [
-    "host/port/vu1.c",
-    "host/port/vu1_draw.h",
-    "docs/tt-room10-walks.md"
-   ]
-  }
- ],
- "last_good": "9afdca282d60707a5b1c3961a84102eed79b0b4c",
- "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-17",
-  "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
- },
- "hardware_runs": [
-  {
-   "date": "2026-11-18",
-   "commit": "",
-   "vpk": "0.0.170 (owner's build, not autopilot's)",
-   "sha1": "",
-   "fps": {
-    "di-room10": 29.7,
-    "di-room0": 26.4,
-    "di-room2": 21.9,
-    "di-room3": 21.1
-   },
-   "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
-   "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
-  },
-  {
-   "date": "2026-11-18",
-   "commit": "",
-   "vpk": "0.0.170 (owner's build, not autopilot's)",
-   "sha1": "",
-   "fps": {
-    "tt-room10": 19.6,
-    "tt-room0": 18.8,
-    "tt-room24": 24.1,
-    "tt-room1": 24.6,
-    "tt-room25": 25.7
-   },
-   "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
-   "note": "owner's free play in Traverse Town; pulled read-only"
-  },
-  {
-   "at": "2026-11-18T15:53Z",
-   "kind": "install only (put-eboot)",
-   "vpk": "runtime/autopilot/vpk/batch-4-abb0e7a7.vpk",
-   "version": "0.8.215",
-   "eboot_sha1": "378cf6e25a88ace587e264caea259771e3f55498",
-   "issues": [
-    180,
-    173
-   ],
-   "note": "owner asked; installed before batch 4 route tests finished"
-  },
-  {
-   "at": "2026-11-19T10:00Z",
-   "kind": "install only (put-eboot), owner plays smoke run",
-   "vpk": "runtime/autopilot/vpk/autopilot-17f0f171.vpk",
-   "what": "PR #210 build (batch 15)",
-   "eboot_sha1": "b78aa8e9110d3de7b982423f85615c4f166de134",
-   "vita_config": "renderer=native skipscenes=1, no autopilot switches overridden"
-  }
- ],
- "perf_candidates": [],
- "owner_decisions": [
-  {
-   "issue": null,
-   "question": "Gate step 5 fails on tiny counters (tex.kib at ~0.3 KiB/frame moves 6-29% between runs of the same game code). Keep noise 0.02 for all counters?",
-   "default_taken": "A counter 'worse' by less than 0.05 units a frame, in a batch whose diff changes no file that goes into the VPK, or that a rerun of the base does not reproduce, is noise and does not fail the batch; noted in the closing comment.",
-   "switch": "coordinator judgement; limits.noise unchanged"
-  },
-  {
-   "at": "2026-11-18T15:45Z",
-   "what": "install batch 4 VPK on the Vita when built (hw_run.sh --put-eboot, install only)"
-  },
-  {
-   "at": "2026-11-18T22:50Z",
-   "what": "keep going without stopping until the owner says so; no limits (ignore stop-check round/idle limits)"
-  },
-  {
-   "at": "2026-11-19T07:55Z",
-   "what": "open a PR from autopilot into main when the next batch ends (batch 15)"
-  },
-  {
-   "at": "2026-11-19T10:10Z",
-   "what": "run the PR #210 smoke routes on the Vita myself; leave the PR build installed; restore the owner config afterwards"
-  }
- ],
- "attempts": {
-  "197": 1
- },
- "blocked": [],
- "issues_filed": {
-  "date": "2026-11-18",
+  "version": 1,
+  "game": "kh1",
   "phase": 8,
-  "count": 17
- },
- "round": {
-  "n": 1,
-  "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
-  "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
-  "started_at": "2026-11-18T12:10:00Z",
-  "filed": 16,
-  "investigated": false
- },
- "rounds_without_gain": 0,
- "hardware_pending": {
-  "kind": "pr210 smoke",
-  "out": "runtime/hw-pr210",
-  "routes": [
-   "di",
-   "di3skip",
-   "tt",
-   "gummi",
-   "gummi-off"
+  "workers": [
+    {
+      "issue": 206,
+      "branch": "auto/206-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-206",
+      "pids": [],
+      "started_at": "2026-11-19T09:40:00Z",
+      "files": [
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "docs/tt-room10-walks.md"
+      ]
+    }
   ],
-  "card": "owner mc0 (no mc=)",
-  "started_at": "2026-11-19T10:10Z"
- },
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
-  "started_at": "2026-11-19T10:40:00Z"
- },
- "batch": {
-  "n": 18,
-  "branch": "autopilot-batch-18",
-  "base": "cd9856fb242e6038206d0215029ec8565af24b57",
-  "issues": [
-   201
+  "last_good": "9afdca282d60707a5b1c3961a84102eed79b0b4c",
+  "baselines": {
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-17",
+    "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
+  },
+  "hardware_runs": [
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "di-room10": 29.7,
+        "di-room0": 26.4,
+        "di-room2": 21.9,
+        "di-room3": 21.1
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1342/kh1.log",
+      "note": "owner's free play on Destiny Islands; pulled read-only; pictures/s per room over the whole stay"
+    },
+    {
+      "date": "2026-11-18",
+      "commit": "",
+      "vpk": "0.0.170 (owner's build, not autopilot's)",
+      "sha1": "",
+      "fps": {
+        "tt-room10": 19.6,
+        "tt-room0": 18.8,
+        "tt-room24": 24.1,
+        "tt-room1": 24.6,
+        "tt-room25": 25.7
+      },
+      "log": "/Users/shayvandam/Projects/kh1-vita/runtime/hw-pull-20261118T1415/kh1.log",
+      "note": "owner's free play in Traverse Town; pulled read-only"
+    },
+    {
+      "at": "2026-11-18T15:53Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "runtime/autopilot/vpk/batch-4-abb0e7a7.vpk",
+      "version": "0.8.215",
+      "eboot_sha1": "378cf6e25a88ace587e264caea259771e3f55498",
+      "issues": [
+        180,
+        173
+      ],
+      "note": "owner asked; installed before batch 4 route tests finished"
+    },
+    {
+      "at": "2026-11-19T10:00Z",
+      "kind": "install only (put-eboot), owner plays smoke run",
+      "vpk": "runtime/autopilot/vpk/autopilot-17f0f171.vpk",
+      "what": "PR #210 build (batch 15)",
+      "eboot_sha1": "b78aa8e9110d3de7b982423f85615c4f166de134",
+      "vita_config": "renderer=native skipscenes=1, no autopilot switches overridden"
+    },
+    {
+      "what": "PR #210 smoke (autopilot-17f0f171) on Vita",
+      "at": "2026-11-19",
+      "result": "di3skip room3 worst 14.0/s (was 0.0), tt w3r0 26.8/s (was 18.8), 0 copy-failed, no crashes; Gummi flight slow with defaults in non-deterministic runs, deterministic A/B (runtime/hw-pr210/run3.sh) pending",
+      "dir": "runtime/hw-pr210"
+    }
   ],
-  "merges": [
-   "268c0597"
+  "perf_candidates": [],
+  "owner_decisions": [
+    {
+      "issue": null,
+      "question": "Gate step 5 fails on tiny counters (tex.kib at ~0.3 KiB/frame moves 6-29% between runs of the same game code). Keep noise 0.02 for all counters?",
+      "default_taken": "A counter 'worse' by less than 0.05 units a frame, in a batch whose diff changes no file that goes into the VPK, or that a rerun of the base does not reproduce, is noise and does not fail the batch; noted in the closing comment.",
+      "switch": "coordinator judgement; limits.noise unchanged"
+    },
+    {
+      "at": "2026-11-18T15:45Z",
+      "what": "install batch 4 VPK on the Vita when built (hw_run.sh --put-eboot, install only)"
+    },
+    {
+      "at": "2026-11-18T22:50Z",
+      "what": "keep going without stopping until the owner says so; no limits (ignore stop-check round/idle limits)"
+    },
+    {
+      "at": "2026-11-19T07:55Z",
+      "what": "open a PR from autopilot into main when the next batch ends (batch 15)"
+    },
+    {
+      "at": "2026-11-19T10:10Z",
+      "what": "run the PR #210 smoke routes on the Vita myself; leave the PR build installed; restore the owner config afterwards"
+    }
   ],
-  "step": "building",
-  "note": "plus one-off di3skip scenelog=1"
- },
- "external": [
-  164
- ],
- "owner_login": "ShayVD",
- "push_autopilot": true,
- "gating": [],
- "prs": [
-  {
-   "n": 210,
-   "url": "https://github.com/ShayVD/kh1-vita/pull/210",
-   "branch": "feat/autopilot-phase8",
-   "from": "autopilot after batch 15 (17f0f171), state.md left out",
-   "at": "2026-11-19T08:50Z"
-  }
- ],
- "notes_kit": [
-  "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
- ]
+  "attempts": {
+    "197": 1
+  },
+  "blocked": [],
+  "issues_filed": {
+    "date": "2026-11-18",
+    "phase": 8,
+    "count": 17
+  },
+  "round": {
+    "n": 1,
+    "base_run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-2",
+    "base_commit": "c04fe5db5b367d403414810cce0b668b046c749d",
+    "started_at": "2026-11-18T12:10:00Z",
+    "filed": 16,
+    "investigated": false
+  },
+  "rounds_without_gain": 0,
+  "hardware_pending": {
+    "kind": "pr210 smoke",
+    "out": "runtime/hw-pr210",
+    "routes": [
+      "di",
+      "di3skip",
+      "tt",
+      "gummi",
+      "gummi-off"
+    ],
+    "card": "owner mc0 (no mc=)",
+    "started_at": "2026-11-19T10:10Z"
+  },
+  "job": {
+    "kind": "batch",
+    "issue": null,
+    "step": 1,
+    "pid": null,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
+    "started_at": "2026-11-19T10:40:00Z"
+  },
+  "batch": {
+    "n": 18,
+    "branch": "autopilot-batch-18",
+    "base": "cd9856fb242e6038206d0215029ec8565af24b57",
+    "issues": [
+      201
+    ],
+    "merges": [
+      "268c0597"
+    ],
+    "step": "building",
+    "note": "plus one-off di3skip scenelog=1"
+  },
+  "external": [
+    164
+  ],
+  "owner_login": "ShayVD",
+  "push_autopilot": true,
+  "gating": [],
+  "prs": [
+    {
+      "n": 210,
+      "url": "https://github.com/ShayVD/kh1-vita/pull/210",
+      "branch": "feat/autopilot-phase8",
+      "from": "autopilot after batch 15 (17f0f171), state.md left out",
+      "at": "2026-11-19T08:50Z",
+      "merged": "2026-11-19T10:47Z",
+      "merge_commit": "b0e390fd"
+    }
+  ],
+  "notes_kit": [
+    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
+  ]
 }
 ```
 
