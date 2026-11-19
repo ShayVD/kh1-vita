@@ -28,29 +28,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "owner priority: cutscene efficiency/native"
     },
     {
-      "issue": 212,
-      "branch": "auto/212-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
-      "pids": [],
-      "started_at": "2026-11-19T16:20:00Z",
-      "files": [
-        "host/vita/main.c",
-        "tools/vita/hw_run.sh",
-        "docs/"
-      ]
-    },
-    {
-      "issue": 221,
-      "branch": "auto/221-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-221",
-      "pids": [],
-      "started_at": "2026-11-19T16:20:00Z",
-      "files": [
-        "tests/host/snapback_test.c",
-        "tests/port_selftest.sh"
-      ]
-    },
-    {
       "issue": 223,
       "branch": "auto/223-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
@@ -204,7 +181,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 13
+    "count": 14
   },
   "round": {
     "n": 1,
@@ -252,7 +229,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 212,
+      "branch": "auto/212-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
+      "step": "make test"
+    },
+    {
+      "issue": 221,
+      "branch": "auto/221-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-221",
+      "step": "make test (test-only, direct merge)"
+    }
+  ],
   "prs": [
     {
       "n": 210,
@@ -265,7 +255,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     }
   ],
   "notes_kit": [
-    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
+    "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
+    "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op"
   ]
 }
 ```
