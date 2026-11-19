@@ -43,6 +43,7 @@ int fprintf(void *, const char *, ...);
 int fclose(void *);
 void *memset(void *, int, __SIZE_TYPE__);
 void *memcpy(void *, const void *, __SIZE_TYPE__);
+int memcmp(const void *, const void *, __SIZE_TYPE__);
 
 const char *kh1_host_texdump; /* KH1_HOST_TEXDUMP: a directory for the decoded textures (main.c) */
 void (*kh1_dma_after_send)(u32 tadr); /* session 94: KH1_HOST_SHOT's present (host/null/present.c) */
@@ -65,6 +66,7 @@ typedef struct {
     u32 flg, nreg, k;
     u32 tri;     /* 2026-11-10 (gifbulk): a PACKED tag whose registers end in [ST, RGBAQ, XYZF2] (4) or XYZ2 (5) triples */
     u32 t0;      /* (gifbulk) the first triple's place in the loop: the registers before it (A+D, TEX0) one by one */
+    u32 spr;     /* issue 223 (pppsprite): a PACKED tag of [TEX0_1 / TEX0_2, A+D, ST, RGBAQ, XYZF2, ST, XYZF2] loops: 6 / 7 */
     u32 nloop;   /* an IMAGE packet's qwords in all */
     u32 regs[16];
     u32 packets, eop, image, blocks, mid;
@@ -200,6 +202,8 @@ static void gif_qword(GifStream *g, const u32 *q) {
     for (h = 0; h < g->nreg; h++) g->regs[h] = q[2 + h / 8] >> (h % 8 * 4) & 15;
     g->k = 0;
     g->tri = 0;
+    g->spr = (q[1] >> 26 & 3) == 0 && g->nreg == 7 && (g->regs[0] == 6 || g->regs[0] == 7) && g->regs[1] == 0xE &&
+             g->regs[2] == 2 && g->regs[3] == 1 && g->regs[4] == 4 && g->regs[5] == 2 && g->regs[6] == 4 ? g->regs[0] : 0;
     if ((q[1] >> 26 & 3) == 0 && g->nreg >= 3 && (g->regs[g->nreg - 1] == 4 || g->regs[g->nreg - 1] == 5)) { /* (gifbulk) */
         u32 x = g->regs[g->nreg - 1];
         for (h = g->nreg; h >= 3 && g->regs[h - 3] == 2 && g->regs[h - 2] == 1 && g->regs[h - 1] == x; h -= 3)
@@ -304,6 +308,65 @@ static void pp_to(int part) {
 }
 #define PP_TO(part) do { if (pp_on && pp_part != (part)) pp_to(part); } while (0)
 
+/* issue 223 (docs/ppp-native.md "The sprite loop"; config pppsprite=, host KH1_HOST_PPPSPRITE; 1 the default): in
+ * PPP's batches, a sprite tag's whole loops in the block (g->spr) through gsregs.c's kh1_gs_packed_sprite, with what
+ * gif_qword counts for their qwords (the registers written, the sender's packed and A+D writes, pppprof's state hash);
+ * 0 the off switch (qword by qword); 2 the check mode: a loop at a time, also run through gif_qword from the state
+ * before (gsregs.c kh1_gs_sprite_check compares the GS model's state and the calls out of it, the hooks' primitives
+ * among them; this compares the stream's and the sender's counts and the hash).  The loops taken */
+int kh1_dma_pppsprite = 1;
+u32 kh1_dma_spr_loops;
+u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0);
+void kh1_gs_sprite_check(int step, int bad);
+static void spr_count(GifStream *g, const u32 *q, u32 m) {
+    u32 j;
+    for (j = 0; j < m; j++, q += 28) {
+        gif_set(g, g->spr);
+        gif_set(g, q[6] & 0x7F);
+        if (pp_on) { PP_MIX(q[6] & 0x7F); PP_MIX(q[4]); PP_MIX(q[5]); }
+    }
+    if (m) {
+        gif_set(g, 2);
+        gif_set(g, 1);
+        gif_set(g, 4);
+    }
+    cs->ad += m;
+    cs->pk += m * 6;
+    g->left -= m * 7;
+}
+static u32 spr_loops(GifStream *g, const u32 *q, u32 v) {
+    u32 m, j;
+    if (kh1_dma_pppsprite != 2) {
+        m = kh1_gs_packed_sprite(q, v, g->spr);
+        spr_count(g, q, m);
+    } else { /* (the check mode) */
+        GifStream g0 = *g, g1;
+        KH1DmaSender c0 = *cs, c1;
+        u32 h0 = pp_hash, h1;
+        kh1_gs_sprite_check(1, 0);
+        m = kh1_gs_packed_sprite(q, 1, g->spr);
+        if (!m) {
+            kh1_gs_sprite_check(0, 0);
+            return 0;
+        }
+        spr_count(g, q, m);
+        kh1_gs_sprite_check(2, 0);
+        g1 = *g;
+        c1 = *cs;
+        h1 = pp_hash;
+        *g = g0;
+        *cs = c0;
+        pp_hash = h0;
+        for (j = 0; j < 7; j++) gif_qword(g, q + j * 4);
+        kh1_gs_sprite_check(3, memcmp(g, &g1, sizeof g1) || memcmp(cs, &c1, sizeof c1) || pp_hash != h1);
+        *g = g1;
+        *cs = c1;
+        pp_hash = h1;
+    }
+    kh1_dma_spr_loops += m;
+    return m;
+}
+
 static void gif_block(GifStream *g, const u32 *q, u32 n) {
     u32 i;
     if (!n) return;
@@ -319,6 +382,17 @@ static void gif_block(GifStream *g, const u32 *q, u32 n) {
             i += k - 1;
             q += (k - 1) * 4;
             continue;
+        }
+        if (g->spr && !g->k && g->left >= 7 && ppp_bulk && kh1_dma_pppsprite && !gs_keep && n - i >= 7) {
+            u32 v = (n - i) / 7, m;
+            if (v > g->left / 7) v = g->left / 7;
+            PP_TO(KH1_PPPPROF_REGS); /* (issue 223: the loops' time stays the registers', no clock read more a record) */
+            m = spr_loops(g, q, v);
+            if (m) {
+                i += m * 7 - 1;
+                q += (m * 7 - 1) * 4;
+                continue;
+            }
         }
         /* session 147: a PACKED [ST, RGBAQ, XYZF2] packet's whole vertices in this block at once (the VU1
          * programs' kicks: the GS worker's largest share on a Vita); a quiet walk keeps no values to list */
@@ -1685,12 +1759,18 @@ static unsigned long pp_dump_from;
 int atoi(const char *);
 int (*kh1_dma_pppgpu_begin)(void); /* issue 215 (pppgpu, ppp_batch.h) */
 void (*kh1_dma_pppgpu_end)(void);
+/* issue 223 (docs/ppp-native.md "Repeated state"; config pppskip=, host KH1_HOST_PPPSKIP; 1 the default, 0 the off
+ * switch, 2 the check mode): while w_ppp runs, gsmem.c's kh1_gsmem_tex0 and pipes.c's on_clut answer a CLUT load that
+ * repeats the one before with nothing in GS memory or the palette cache changed since without looking it up again */
+int kh1_dma_pppskip = 1;
+extern int kh1_gsmem_pppskip;
 static void w_ppp(const u32 *a,const u32 *d,u32 n) {
     u32 t0=0,p0[5],p1[5],i;
     static u32 last_hash;
     int pg=kh1_dma_pppgpu_begin&&kh1_dma_pppgpu_begin();
     (void)a;
     ppp_bulk=1;
+    kh1_gsmem_pppskip=kh1_dma_pppskip;
     if(kh1_dma_pppprof&&kh1_vu1_clock) { /* issue 215 (pppprof): the parts below, and pipes.c's in them */
         pp_on=1;
         for(i=0;i<5;i++)p0[i]=0;
@@ -1725,7 +1805,7 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
         if(pp_on){kh1_dma_pppprof_n[4]+=pp_hash==last_hash;last_hash=pp_hash;}
         d+=(count+1)*4;n-=count+1;
     }
-    cs=&snd_none;ppp_bulk=0;
+    cs=&snd_none;ppp_bulk=0;kh1_gsmem_pppskip=0;
     if(pg)kh1_dma_pppgpu_end(); /* (the last run put: inside w_ppp's time) */
     if(pp_on) {
         pp_to(KH1_PPPPROF_REC);

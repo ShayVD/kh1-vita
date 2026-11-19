@@ -312,11 +312,46 @@ void kh1_pipes_t1_mark(u32 on) {
     t1_in = (int)on;
 }
 static u32 oc_lo, oc_hi, oc_ta, oc_tb, oc_id;
+/* issue 223 (docs/ppp-native.md "Repeated state"; gsmem.c kh1_gsmem_pppskip, set while dmawalk.c's w_ppp runs): a load
+ * left out here (clutskip, below) is kept (rp_*) with what that answer read: the TEX0 and TEXA, the bound slot, the
+ * palette cache's use count and frame (any get, hit or use moves the count) and gsmem.c's stamps (its blocks' stores
+ * and waiting copies, the CLUT buffer's version, its converted answers, the pages' draw marks: kh1_gsmem_rep_key).  The
+ * same load again with all of them unchanged would find the same conversion in the same slot (a hit on the slot already
+ * the newest: the cache's order stays) and be left out again: it is counted as left out, with no lookup.  The check
+ * mode (2) does the load in full and counts one that is not left out (kh1_pipes_rep_bad) */
+void kh1_gsmem_rep_key(u32 *k);
+extern int kh1_gsmem_pppskip;
+u32 kh1_pipes_rep_n, kh1_pipes_rep_chk, kh1_pipes_rep_bad;
+static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
+static s16 rp_slot;
+static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
+    u32 k[6];
+    if (!rp_ok || t1_in || lo != rp_lo || hi != rp_hi || s->texa.lo != rp_ta || s->texa.hi != rp_tb || !oc_ok ||
+        a_pslot != rp_slot || pal->use != rp_use || pal->frame != rp_frame)
+        return 0;
+    kh1_gsmem_rep_key(k);
+    return !memcmp(k, rp_key, sizeof k);
+}
 static void on_clut(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    u32 n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf), a[4], id = kh1_gsmem_clut_id();
-    int fill = 0, slot = n ? pal_get(pal_buf, n, &fill) : -1;
+    u32 t0, n, a[4], id;
+    int fill = 0, slot, chk = 0;
+    if (kh1_gsmem_pppskip && rp_same(lo, hi, s)) {
+        if (kh1_gsmem_pppskip == 1) {
+            kh1_pipes_clut_n++;
+            kh1_pipes_cls_n[0][rp_cls]++;
+            kh1_pipes_clut_skipped++;
+            kh1_pipes_rep_n++;
+            return; /* (not timed: two clock reads were most of it) */
+        }
+        chk = 1;
+        kh1_pipes_rep_chk++;
+    }
+    rp_ok = 0;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf);
+    id = kh1_gsmem_clut_id();
+    slot = n ? pal_get(pal_buf, n, &fill) : -1;
     kh1_pipes_clut_n++;
     if (t1_in) kh1_pipes_t1.clut_n++; /* (natmap T1: inside a natmap DIRECT; its time below) */
     kh1_pipes_cls_n[0][cls_clut(lo, hi)]++;
@@ -326,6 +361,18 @@ static void on_clut(u32 lo, u32 hi) {
         if (cpsm == 1) cpsm = 0; /* CT24 read as CT32 (gsmem.c cpsm_of) */
         if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
             kh1_pipes_clut_skipped++;
+            if (!t1_in && pal->slot[slot].use == pal->use) { /* issue 223: kept (rp_same) */
+                rp_ok = 1;
+                rp_lo = lo;
+                rp_hi = hi;
+                rp_ta = s->texa.lo;
+                rp_tb = s->texa.hi;
+                rp_slot = a_pslot;
+                rp_use = pal->use;
+                rp_frame = pal->frame;
+                rp_cls = (u32)cls_clut(lo, hi);
+                kh1_gsmem_rep_key(rp_key);
+            }
             if (kh1_vu1_clock) {
                 u32 dt = kh1_vu1_clock() - t0;
                 kh1_pipes_clut_us += dt;
@@ -338,6 +385,7 @@ static void on_clut(u32 lo, u32 hi) {
             return;
         }
     }
+    kh1_pipes_rep_bad += chk; /* (issue 223's check: a repeat taken that was not left out) */
     oc_ok = slot >= 0;
     oc_lo = lo;
     oc_hi = hi;
