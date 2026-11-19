@@ -84,6 +84,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "di3skip room3 worst 14.0/s (was 0.0), tt w3r0 26.8/s (was 18.8), 0 copy-failed, no crashes; Gummi flight slow with defaults in non-deterministic runs, deterministic A/B stopped after dg-on at owner request; owner tests Gummi by hand, read their kh1.log when they say",
       "dir": "runtime/hw-pr210"
+    },
+    {
+      "what": "owner hand-played run (build 0.8.226): title + Gummi flight",
+      "at": "2026-11-19",
+      "result": "flight ~12 pictures/s; game thread saturated by VIF1 walk (VU1 as C 1.1 s/window); filed #211; TT enemies and Pooh logs lost to overwrite, filed #212",
+      "dir": "runtime/hw-manual-20261119"
     }
   ],
   "perf_candidates": [],
@@ -120,9 +126,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "blocked": [],
   "issues_filed": {
-    "date": "2026-11-18",
+    "date": "2026-11-19",
     "phase": 8,
-    "count": 17
+    "count": 2
   },
   "round": {
     "n": 1,
@@ -154,20 +160,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 19,
+    "branch": "autopilot-batch-19",
+    "base": "a05a8162",
+    "issues": [
+      206
+    ],
+    "merges": [
+      "fa1aeb82"
+    ],
+    "step": "building"
+  },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 206,
-      "branch": "auto/206-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-206",
-      "step": "make test"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
