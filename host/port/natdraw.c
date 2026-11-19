@@ -1602,6 +1602,7 @@ u32 kh1_natvb0_payload(KH1NatVb *e, u32 (*ob)[4], const u32 *mat) {
  * another or is out of the map */
 u32 kh1_natvb0_gen(const KH1NatVb *e) { return e->gen; }
 int kh1_natvb0_pinned(const KH1NatVb *e, u32 gen) { return e->gen == gen && e->live && e->inmap; }
+u32 kh1_natvb_gen(const KH1NatVb *e) { return e->gen; } /* #227 (vu1.c bd_s13) */
 /* 0.0.61 (natgrid.c natgridpld): the lines a pinned check reads (its number, live / inmap) and P3's bounds, on their way */
 void kh1_natvb0_prefetch(const KH1NatVb *e) {
     __builtin_prefetch(&e->live);
