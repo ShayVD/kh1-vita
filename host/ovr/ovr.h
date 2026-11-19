@@ -22,6 +22,7 @@ enum {
     OVR_OBJWIN,    /* func_0010a4d8: objwin's quads, four vertices through a matrix and divided by w (round 3) */
     OVR_MDLGS,     /* func_0015fd20: a model's bone matrices copied into its GS packet (mdlgs) */
     OVR_NODES,     /* func_00116368: mapcoll's tree walk, each node's box against the query box */
+    OVR_IK,        /* func_001636d0: the skeleton's pass, its plain bones in one piece (#217, host/ovr/ik.c) */
     OVR_COUNT
 };
 
