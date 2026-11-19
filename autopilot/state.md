@@ -22,12 +22,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/null/main.c",
     "docs/tt-room10-walks.md"
    ]
+  },
+  {
+   "issue": 195,
+   "branch": "auto/195-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-195",
+   "pids": [],
+   "started_at": "2026-11-19T01:15:00Z",
+   "files": [
+    "host/null/pipes.c",
+    "host/vita/vitagl.c",
+    "docs/gs-frame-op.md"
+   ]
   }
  ],
- "last_good": "7d61c17cbe893e6173ecf83155128674dc510cee",
+ "last_good": "3192103de212c91abeb53b0e68e667a532ae7aa2",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-9",
-  "commit": "7d61c17cbe893e6173ecf83155128674dc510cee"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
+  "commit": "3192103de212c91abeb53b0e68e667a532ae7aa2"
  },
  "hardware_runs": [
   {
@@ -111,18 +123,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issue": null,
   "step": 1,
   "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-10",
-  "started_at": "2026-11-19T01:05:00Z"
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-11",
+  "started_at": "2026-11-19T02:25:00Z"
  },
  "batch": {
-  "n": 10,
-  "branch": "autopilot-batch-10",
-  "base": "115664b7372d6f9c00668d744991a2b9e16c6069",
+  "n": 11,
+  "branch": "autopilot-batch-11",
+  "base": "59a61cf07b51f80f7e56f37f072d273599847b63",
   "issues": [
-   200
+   199
   ],
   "merges": [
-   "1b7bccf7"
+   "63977b82"
   ],
   "step": "building"
  },
