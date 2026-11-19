@@ -81,7 +81,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "what": "PR #210 smoke (autopilot-17f0f171) on Vita",
       "at": "2026-11-19",
-      "result": "di3skip room3 worst 14.0/s (was 0.0), tt w3r0 26.8/s (was 18.8), 0 copy-failed, no crashes; Gummi flight slow with defaults in non-deterministic runs, deterministic A/B (runtime/hw-pr210/run3.sh) pending",
+      "result": "di3skip room3 worst 14.0/s (was 0.0), tt w3r0 26.8/s (was 18.8), 0 copy-failed, no crashes; Gummi flight slow with defaults in non-deterministic runs, deterministic A/B stopped after dg-on at owner request; owner tests Gummi by hand, read their kh1.log when they say",
       "dir": "runtime/hw-pr210"
     }
   ],
@@ -108,6 +108,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19T10:10Z",
       "what": "run the PR #210 smoke routes on the Vita myself; leave the PR build installed; restore the owner config afterwards"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "Stop autopilot hardware runs; owner tests on the Vita by hand and asks for log checks (read-only hw_ftp pulls)"
     }
   ],
   "attempts": {
