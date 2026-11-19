@@ -135,29 +135,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "card": "owner mc0 (no mc=)",
   "started_at": "2026-11-19T10:10Z"
  },
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
+  "started_at": "2026-11-19T10:40:00Z"
+ },
+ "batch": {
+  "n": 18,
+  "branch": "autopilot-batch-18",
+  "base": "cd9856fb242e6038206d0215029ec8565af24b57",
+  "issues": [
+   201
+  ],
+  "merges": [
+   "268c0597"
+  ],
+  "step": "building",
+  "note": "plus one-off di3skip scenelog=1"
+ },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 201,
-   "branch": "auto/201-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-201",
-   "pids": [],
-   "started_at": "2026-11-19T10:15:00Z",
-   "files": [
-    "host/ovr/pppstep.c",
-    "host/vita/main.c",
-    "docs/di-room3-game-stall.md"
-   ],
-   "step": "gating: make test",
-   "next": "batch 18 + one-off di3skip scenelog=1 (12 kh1-ppp lines, none joined)"
-  }
- ],
+ "gating": [],
  "prs": [
   {
    "n": 210,
