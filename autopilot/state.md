@@ -98,6 +98,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   {
    "at": "2026-11-19T07:55Z",
    "what": "open a PR from autopilot into main when the next batch ends (batch 15)"
+  },
+  {
+   "at": "2026-11-19T10:10Z",
+   "what": "run the PR #210 smoke routes on the Vita myself; leave the PR build installed; restore the owner config afterwards"
   }
  ],
  "attempts": {
@@ -118,7 +122,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "investigated": false
  },
  "rounds_without_gain": 0,
- "hardware_pending": null,
+ "hardware_pending": {
+  "kind": "pr210 smoke",
+  "out": "runtime/hw-pr210",
+  "routes": [
+   "di",
+   "di3skip",
+   "tt",
+   "gummi",
+   "gummi-off"
+  ],
+  "card": "owner mc0 (no mc=)",
+  "started_at": "2026-11-19T10:10Z"
+ },
  "job": {
   "kind": "batch",
   "issue": null,
