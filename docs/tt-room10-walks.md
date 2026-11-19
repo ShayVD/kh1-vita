@@ -291,10 +291,72 @@ compares the draws with the parse of the fully written batch.
 ### New work found
 
 - About 13 % of the hits still take the old path because their masked unpack was not held (its words gathered in
-  pieces, or more than `NC_MAX` unpacks before the run). A count of why, then holding those, would cover them.
+  pieces, or more than `NC_MAX` unpacks before the run). A count of why, then holding those, would cover them. Done
+  in #206 (below): it was the queue's size every time.
 - The Gummi programs' set-up run (from 000) loads vf30 from qword 00c of its TOPS buffer, a qword its own data does not
   write: it reads whatever batch was last there. Harmless for nd_gum's draws (vf01-12 only); worth knowing for any
   later native form of C0's clipper.
+
+### #206: the hits whose masked unpack was not held
+
+2026-11-19. Files: host/port/vu1.c (the counts `kh1_vu1_gs_why`, `NC_MAX` / `NC_MAX0`), host/port/vu1_draw.h
+(`ndg_why`, the line). No new switch: `gumskip=0` is still the A/B switch and `gumskip=2` the check mode.
+
+**The count.** Each batch's masked unpack (0x78) now records why it did not reach its run held (`gs_w78`, set where it
+is held, where it is written at once, and by the cause of the flush that writes it early). A natgummivb hit that takes
+the old path counts that reason. With `gumparts=1` (host `KH1_HOST_GUMPARTS=1`) vu1_draw.h prints the totals so far
+every 16,384 such hits and every 262,144 Gummi batch runs:
+
+    kh1-vu1: gumskip: H hits without their fills, N with them: masked unpack held but not taken A; not held: in pieces B,
+    queue full C, other D; written before the run: a later unpack and the queue full E, a later unpack not held F, the
+    send's end G, natcall's owed I, other J; P masked unpacks in pieces; at most M unpacks held
+
+It is printed from vu1.c's side on purpose. host/vita/main.c's watchdog and host/null/main.c's end-of-run lines are not
+in this change's files, so the line is opt-in profiling with `gumparts=1` on both platforms.
+
+On the host (ARM build under qemu-arm, gummi_en.txt to frame 10,000, the setup of "Host evidence" above, plus
+`KH1_HOST_GUMPARTS=1`), before the change, the last line: **every one of the 131,072 hits counted had its 0x78 held and
+then written early because a later unpack of the same batch found the queue full** (8 entries). No batch had its words
+in pieces (0 masked unpacks gathered), none was cut by the send's end, natcall's owed unpacks or another run, and no
+held 0x78 was refused at the run. The run's totals: 1,117,110 natgummivb hits, 970,813 without their fills, so
+146,297 (13.1 %) by the old path.
+
+**The change.** The queue holds up to 32 unpacks (`NC_MAX`) while a Gummi program is in micro memory (`gs_live`). The
+other natchain readers (P18, P11, P10, P0 / P4, P13...) keep the old 8 (`NC_MAX0`), and so does natcall's owed list
+(`nc_owe`), so their batches are handled exactly as before. The largest Gummi batch in the flight held 15 unpacks.
+
+| gummi_en.txt to frame 10,000, gumskip=1 | before (8) | after (32) |
+| --- | --- | --- |
+| Gummi batch runs that found their unpacks held | 1,159,199 | **1,305,906 (all)** |
+| natgummivb hits / drawn without their fills | 1,117,110 / 970,813 (86.9 %) | 1,117,110 / **1,117,110 (100 %)** |
+| hits by the old path (fills written) | 146,297, all "a later unpack and the queue full" | **0** |
+| qwords never written | 121,410 K | 141,765 K |
+| VIF1 walks / feeds / held unpacks written late (ms) | 54,806 / 10,683 / 2,551 | 44,004 / 7,724 / 1,393 |
+| process CPU time (ms) | 179,446 | 142,350 |
+
+The draws are the same (the same 1,117,110 hits, 1,337 entries made, 186,076 not cacheable). The times are from
+two separate runs on a shared VM under qemu. They show the direction (the late writes fall by 45 %), not the Vita's
+gain.
+
+**Check mode** (`KH1_HOST_GUMSKIP=2`, the same build, gummi_en.txt to frame 9,000 from the start, so every hit writes
+its unpacks too and VU memory is always as written):
+
+| gummi_en.txt to frame 9,000, gumskip=2 | before (8) | after (32) |
+| --- | --- | --- |
+| batch runs that found their unpacks held / hits found from them alone | 673,785 / 556,798 | 753,034 / **635,807** |
+| hits by the old path (fills written, natgummivb's own lookup) | 79,009 | **0** |
+| hits' decoded qwords against VU memory after the write | 0 differ | **0 differ** |
+| hits' draws against the parse of the written batch (natgummivb=2's compare) | 612,741 payloads, 0 differ | 744,757 payloads, **0 differ** (106 colour channels one level off in both) |
+| hits that read a word or a vf01-12 the skip left | 0 | **0** |
+| later runs made both ways / differ | 360,283 / 18 | 282,535 / 18 |
+
+There are 18 differing later runs in both builds. Each one printed (the first 8 of each run) is F1's known case:
+P100 (C0) from its idle entry 0c6, its kicks or end PC differing with only **vf30** differing before it (the set-up
+run's read of qword 00c, "The two" above). On the console nd_gum draws those runs. The first run's window was
+8,500-9,000, so it saw 2 of them; this run checks from the start of the run.
+
+The console or Vita3K run of "The console run that should confirm it" now expects the `gumskip=1:` line's "drawn
+without their fills" at about all of the hits (not ~87 %), and `VIF1 data by code` 0x78 and the late writes lower again.
 
 ## F3 made: `gumhome` (#197)
 

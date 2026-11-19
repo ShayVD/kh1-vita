@@ -9,10 +9,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "4f5d1c28ff4e844379e5d62f8f7bfac2ebbe7480",
+  "workers": [
+    {
+      "issue": 204,
+      "branch": "auto/204-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-204",
+      "pids": [],
+      "started_at": "2026-11-19T11:05:00Z",
+      "files": [
+        "host/vita/main.c",
+        "host/null/main.c",
+        "host/null/pipes.c",
+        "docs/gs-frame-op.md"
+      ]
+    }
+  ],
+  "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-19",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -70,6 +84,30 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "di3skip room3 worst 14.0/s (was 0.0), tt w3r0 26.8/s (was 18.8), 0 copy-failed, no crashes; Gummi flight slow with defaults in non-deterministic runs, deterministic A/B stopped after dg-on at owner request; owner tests Gummi by hand, read their kh1.log when they say",
       "dir": "runtime/hw-pr210"
+    },
+    {
+      "what": "owner hand-played run (build 0.8.226): title + Gummi flight",
+      "at": "2026-11-19",
+      "result": "flight ~12 pictures/s; game thread saturated by VIF1 walk (VU1 as C 1.1 s/window); filed #211; TT enemies and Pooh logs lost to overwrite, filed #212",
+      "dir": "runtime/hw-manual-20261119"
+    },
+    {
+      "what": "owner hand-played run: Traverse Town with enemies",
+      "at": "2026-11-19",
+      "result": "room 24 fight ~20/s: core 1 full (GS worker w_ppp_ref up to 850 ms + sound 650-800 ms); filed #213",
+      "dir": "runtime/hw-manual-20261119-tt"
+    },
+    {
+      "what": "owner hand-played TT room 24 fight with sndcore=-1 (config.txt edited at owner's request)",
+      "at": "2026-11-19",
+      "result": "room 24 24.8/s vs 22.9, worst 14.0 vs 8.5, GS-worker wait halved; posted on #213; owner felt it ran better",
+      "dir": "runtime/hw-manual-20261119-sndcore"
+    },
+    {
+      "what": "owner hand-played Destiny Islands incl. room 3 cutscene, sndcore=-1",
+      "at": "2026-11-19",
+      "result": "cutscene ~23/s, game thread full (own code 1.28 s/window); sound on core 0 in 74/77 windows; filed #217, #218",
+      "dir": "runtime/hw-manual-20261119-di"
     }
   ],
   "perf_candidates": [],
@@ -99,6 +137,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19",
       "what": "Stop autopilot hardware runs; owner tests on the Vita by hand and asks for log checks (read-only hw_ftp pulls)"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "sndcore default: float over cores 0-2 (was core 1 since 0.7.10); sndcore=1 off switch"
     }
   ],
   "attempts": {
@@ -106,9 +148,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "blocked": [],
   "issues_filed": {
-    "date": "2026-11-18",
+    "date": "2026-11-19",
     "phase": 8,
-    "count": 17
+    "count": 10
   },
   "round": {
     "n": 1,
@@ -140,7 +182,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 20,
+    "branch": "autopilot-batch-20",
+    "base": "6166db90",
+    "issues": [
+      213
+    ],
+    "merges": [
+      "910bb88e"
+    ],
+    "step": "building",
+    "note": "sndcore default floats (owner decision)"
+  },
   "external": [
     164
   ],
@@ -148,10 +202,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "push_autopilot": true,
   "gating": [
     {
-      "issue": 206,
-      "branch": "auto/206-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-206",
-      "step": "make test"
+      "issue": 216,
+      "branch": "auto/216-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
+      "step": "passed; waits for batch 21",
+      "note": "sndneon default 127->511 (exact bits 7,8), sndprof=1 opt-in; mix -4.5% instr in dj fight"
     }
   ],
   "prs": [
