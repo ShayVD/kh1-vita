@@ -1338,6 +1338,7 @@ typedef struct {
 } NatSeg;
 
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg);
+extern int kh1_cmd_in_gum; /* #197 (cmdbuf.c): the Gummi's cached runs counted apart */
 /* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"): the native ops drawn on the GPU thread by program kind
  * (0 P0 / P4, the map; 1 renderer B's P10 / P11 / P15 / P18; 2 P13; 3 the rest), counted, and their time in the timed
  * recording ops (1 in 8, x8) */
@@ -1400,6 +1401,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                 return;
             }
         }
+        kh1_cmd_in_gum = (int)gum;
         for (pass = 0; pass < 2; pass++) {
             u32 cull = (!pass ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN, i, after = 0;
             /* 2026-11-06 (natdraw.h natvbmap): a cached batch's stub draws its list from GPU memory; the op's batches
@@ -1426,9 +1428,11 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                     }
                     if (!cnt) continue;
                     rec->in_same = (u8)(after && rec->ncmd == after);
+                    /* (#197: a Gummi stub's home, gumhome's, from its count word) */
                     after = kh1_cmd_native_vbs(rec, &last_d, &last_p, (const KH1GpuVert *)(unsigned long)q[4],
                                                (const u16 *)(unsigned long)q[5] + (pass ? KH1_NAT_VB0_NC(w6) : 0), cnt,
-                                               nat_m, map || gum ? nmat : 1, 0, cull, q[7], map ? 4 : gum ? 3 : 0) ? rec->ncmd : 0;
+                                               nat_m, map || gum ? nmat : 1, gum ? KH1_NAT_VB_HOME(w6) : 0, cull, q[7],
+                                               map ? 4 : gum ? 3 : 0) ? rec->ncmd : 0;
                     rec->in_same = 0;
                     nt_mark(2);
                     kh1_pipes_nat_draws++;
@@ -1443,6 +1447,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
             kh1_pipes_nat_draws++;
             kh1_pipes_nat_tris += n / 3;
         }
+        kh1_cmd_in_gum = 0;
 #undef NAT_LIFT_NMAT
     } else if (!h[6] && (h[0] & 0xFF) == 13 && nrec && w3 & KH1_NAT_SKIN) {
         /* 2026-11-01: P13's skinned records (natdraw.h KH1_NAT_SKIN): the bigger vertex, its own shaders */

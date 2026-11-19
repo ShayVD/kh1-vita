@@ -295,3 +295,113 @@ compares the draws with the parse of the fully written batch.
 - The Gummi programs' set-up run (from 000) loads vf30 from qword 00c of its TOPS buffer, a qword its own data does not
   write: it reads whatever batch was last there. Harmless for nd_gum's draws (vf01-12 only); worth knowing for any
   later native form of C0's clipper.
+
+## F3 made: `gumhome` (#197)
+
+2026-11-19. natvbjoin can now join Gummi runs whose matrices differ. config.txt `gumhome=` (host `KH1_HOST_GUMHOME`):
+**8 is the default** (the number of homes an entry can have, 2-32), and `0` (or 1) draws every hit at home 0 as before (the A/B
+switch). Files: host/port/natdraw.c (`kh1_natvbgum_at`, `gum_copy`), host/port/vu1_draw.h (`ndg_hit`), host/null/pipes.c
+(the Gummi op passes its stub's home), host/port/cmdbuf.c (the split counts and the natvbcheck additions), host/vita/main.c
+and host/null/main.c (the switch and the lines).
+
+### Why they were refused
+
+Every natgummivb entry was made with home 0. Its vertices read the matrix from `u_m[0]` and the light rows from `u_m[1]`,
+and colour block b from `u_m[2 + b]`. So two Gummi runs could share one draw only when all of their 2 + ncb matrices were
+the same bytes (vb_join's overlap path). A run with another object's matrix, or other lights or colour blocks, was
+refused as "a home before the draw's matrices' end". On the `gummi` route's baseline (Vita3K, attempt 1), every one of
+these refusals was "overlaps differed".
+
+### How it works
+
+- A hit picks a home h = k × nmat (k < `gumhome`, h + nmat ≤ `natmats`) at or after the end of the hit before it. If its
+  matrices are the same as that hit's, it takes the same home instead. Then a hit's own payloads, and the ops that
+  pipes.c merges because their matrices are equal (`nat_copen`), share one home, which keeps vb_join's `in_same` path
+  valid. When h + nmat would pass `natmats`, k goes back to 0, so a new draw starts.
+- The entry at home h is a copy of the hit's entry. Every vertex's matrix index (`pad[0]`, bit 7 kept) and colour block
+  index (`pad[1]`) has h added, and the stubs carry h in their count word's bits 24-31 (`KH1_NAT_VB_HOME`). The copy is
+  made on first use in natvb's ring. Its vertices are read back once from the entry and its indices come from the cached
+  copy (`natvbixm`). It is found under the key `GUM_PROG | kind | h << 12` and goes stale with its entry (the same
+  `gh`). While the ring makes room for a copy, the entry it copies from is held in flight, so it is not freed under it.
+  If a copy cannot be made, the hit is drawn at home 0 ("not made", counted).
+- pipes.c hands `KH1_NAT_VB_HOME(w6)` to `kh1_cmd_native_vbs` for a Gummi op, where it had always passed 0. The rest was
+  already there for natvb12's lit homes: the fold of the op's first matrix, `native()`'s `mlo = home`, vb_join's gap path
+  (the slots between runs zeroed and never read), and vitagl's `mlo`.
+
+### "Another state": not the cull mode
+
+Attempt 1 guessed that the Gummi op's two passes (culled, then double-sided with no culling) caused the "another state"
+refusals. vb_join's state test is now counted by the first part that differs: cull mode, vertex form, texture or palette
+slot, and batch key, with the Gummi runs counted apart. For the Gummi's key refusals, the part of the key that differs
+is counted too. On the host flight below, the Gummi runs' "another state" refusals were:
+
+| test | refusals |
+| --- | --- |
+| cull mode | **0** |
+| vertex form | 0 |
+| texture or palette slot | 57,252 |
+| batch key | 103,357 (each with the pipelines, sampler and TEX0 all different: another texture; uniforms 0, target 0) |
+
+So these refusals are texture changes between Gummi parts in the game's own draw order. Joining them would need draws
+reordered or the textures joined (an atlas), and this change does neither. The double-sided-list idea (`gumcull`) was
+built and measured: it changed no count, and was taken out again.
+
+### Host evidence
+
+ARM build under qemu-arm, tests/host/pads/gummi_en.txt to frame 9,000 (the world map from ~6,330, the Warp Hole flight
+from ~8,400). Environment: `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_GSQ=1
+KH1_HOST_GSQ_CHECK=1000 KH1_HOST_CLOCK=1 KH1_HOST_NATVBCHECK=1`. Without `KH1_HOST_GSQ=1`, every Gummi run is refused
+at the first gate ("after another command"), so the joins show only with the GS worker, as on the Vita. The build needs
+wm.x / gb.x in out/overlays for the Gummi programs' translations. Without them, C0-C4 run on the interpreter and
+natgummivb draws nothing. Two runs with `KH1_HOST_GUMHOME=0` and `8`. The whole run's natvbjoin counts:
+
+| | gumhome=0 | gumhome=8 |
+| --- | --- | --- |
+| cached runs joined | 562,126 | **726,918** (+29 %) |
+| not joined: a home before the draw's matrices' end | 222,622 | **46,636** (-79 %) |
+| not joined: another state | 160,611 | 160,611 |
+| not joined: after another command | 91,840 | 91,840 |
+| not joined: no room | 8,073 | 19,267 |
+| all refusals | 483,146 | **318,354** (-34 %) |
+| Gummi hits at home 0 / at a home past 0 / copies made | 635,807 / 0 / 0 | 137,993 / 497,814 / 1,774 |
+| commands in frame 9,000 (`gsq digest`) | 1,094 | 867 |
+
+"No room" grew: a copy lies elsewhere in the ring than the run before it, and a run whose vertices come before the
+draw's first entry, or more than `VB_JOIN_SPAN` after it, does not join (`natvbrel`). It is still far fewer than the
+refusals the change removes.
+
+**Correctness.** `natvbcheck=1` (host `KH1_HOST_NATVBCHECK=1`) now also checks the lit form's vertices, so that each
+matrix and colour block index is inside its run's home .. home + nmat. After each lit run's draw, it also checks that
+the run's matrices are where the draw keeps them (`mlo`, `moff`). In both runs: **58,324,728 indices, 0 outside;
+1,015,874 runs' matrices, 0 differ**. The GS-side digests (`state`, `memory`, `registers`) match at every 1,000th
+frame. Only the command count differs.
+
+**Pictures.** The GPU stand-in (`--gxm`, `KH1_HOST_GXM=51 KH1_HOST_GXM_START=8701`, the same two settings): the 16
+pictures of frames 8,720 / 8,771 / 8,822 / 8,873 (the display, the 3D target and the GS model's) are byte for byte the
+same. The stand-in has no pipeline for the lit variants, so it does not draw the Gummi entries themselves. The pictures
+show the rest is untouched. They do not show the ship. The draw is the same by construction: the same matrices in other
+`u_m` slots, read through indices shifted by the same h, in the same order. Look at it in Vita3K window captures or on
+the console.
+
+### What the coordinator's batch (Vita3K, `gummi` route) should show
+
+The watchdog has two new lines in the flight's windows:
+
+    kh1-vita: natvbjoin the Gummi's key refusals by part: pipelines P, uniforms U, sampler S, TEX0 T, target or scissor R
+    kh1-vita: natvbjoin another state by test: cull C, vertex form F, texture or palette slot SL, key K; of the Gummi's
+    runs: J joined, not joined ... , H a home before the draw's matrices' end, N no room; gumhome=8: hits at home 0 A,
+    at a home past 0 B, copies made M, not made (no room) X
+
+Against the attempt-1 baseline (frames 7,200-8,100, per window: home 9,593-18,592, another state 10,205-12,518,
+joined 21,609-56,859), expect "a home before the draw's matrices' end" down by about three quarters, joins up, and
+"another state" unchanged with `cull` ≈ 0. Pictures: window captures of the flight with `gumhome=0` against the
+default.
+
+### New work found
+
+- The Gummi's "another state" refusals are texture changes (TEX0, sampler and pipelines all differ) in the game's order.
+  Fewer of them would need draws reordered within a pass where that is exact (opaque parts with depth test and write),
+  or the Gummi textures in one atlas or array.
+- "No room" for copies (`natvbrel`'s span and order rule): a copy could be placed next to its entry's other copies, or a
+  join could let a run come before the draw's first entry (signed offsets).
+- Host runs: `KH1_HOST_NATVBCHECK` was documented in cmdbuf.c but not read by host/null/main.c. It is now.
