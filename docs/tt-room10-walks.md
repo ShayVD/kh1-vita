@@ -405,3 +405,120 @@ default.
 - "No room" for copies (`natvbrel`'s span and order rule): a copy could be placed next to its entry's other copies, or a
   join could let a run come before the draw's first entry (signed offsets).
 - Host runs: `KH1_HOST_NATVBCHECK` was documented in cmdbuf.c but not read by host/null/main.c. It is now.
+
+## F3b: the Gummi's texture changes, measured (#208)
+
+2026-11-19. Follow-up to F3's "another state" refusals. The issue asked for a measurement first. It asked for one of
+two changes, reordering the opaque parts or an atlas, only if one pays. **Neither does, for the reasons below.** The
+only code change is the measurement: config.txt `gumtex=1` (host `KH1_HOST_GUMTEX=1`). It is profiling, so it is
+off by default. Off, it costs one flag test per Gummi op. Files: host/null/pipes.c (`gt_op`, `gt_op_end`, `gt_frame`,
+the host's end-of-run lines) and host/vita/main.c (the switch and the watchdog's `gumtex=1:` line).
+
+### What it counts
+
+On the GPU thread, before each Gummi native op (`r_native_op_in`, program `KH1_NAT_GUM_PROG`), it reads the op's draw
+state: `last_d`, plus the texture and palette slot for a textured op (cmdbuf.c compares slots only for those). Inside
+one op, every stub shares that state. So texture changes happen only between ops, and each one is what natvbjoin
+refuses as "another state". A frame's counts:
+
+- ops and runs;
+- state changes between consecutive Gummi ops, and the changes with another draw or a new pass between;
+- distinct states and distinct TEX0s in the frame;
+- the ops that could be drawn in any order, and what the best order would leave. An op qualifies when it makes one
+  GPU draw with no blend, tests and writes depth, and uses no stencil or frame read. A segment is a run of such ops
+  with no other draw or pass between them. Sorted, a segment needs only its distinct states less one changes. The
+  same is counted with the blend and alpha test left out. That is an upper bound, not an exact reorder (below).
+
+On the host, the end of the run prints the totals and each state with its op count, TEX0 (TBP, PSM, size, TCC / TFX),
+slots, CLAMP modes and pipeline.
+
+### Host evidence
+
+The same setup as F3: ARM build under qemu-arm, tests/host/pads/gummi_en.txt to frame 9,000 (Select World from
+~6,330, the Warp Hole flight from ~8,400), `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_TRACE=2 KH1_HOST_VU1=1
+KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=1000 KH1_HOST_CLOCK=1`, plus `KH1_HOST_GUMTEX=1`. The card must hold only saves
+04-06, as runtime/vita-mc0 does not: its extra saves move the pad's slot, and the run loads world 16 instead of
+Agrabah. natvbjoin's counts are the same as F3's `gumhome=8` run (160,609 Gummi "another state": slot 57,252, key
+103,357), so the measurement does not change what is drawn.
+
+| over the 866 frames with a Gummi op | |
+| --- | --- |
+| Gummi ops / runs | 536,067 / 1,015,874 (619 ops and 1,173 runs a frame) |
+| state changes between consecutive Gummi ops | **225,385 (260 a frame, at most 362)**; 428 of them with the same TEX0, 1,102 with another draw or pass between |
+| distinct states a frame | 32.2 (at most 39); 47 over the run |
+| distinct TEX0s a frame | 16.4 (at most 19), "no texture" included |
+| the textures | all **128 x 128, PSM 0x13 (P8) or 0x14 (P4)**, TCC 1, MODULATE, each with its own palette slot. CLAMP REPEAT on some states, CLAMP on others |
+| the untextured state (one, flat colour) | **314,234 ops (59 %)** |
+| ops with a blend | **all 536,067** (`add/1/1-sa`: Cs·As + Cd·(1 − As)) |
+| ops with an alpha test (discard where A ≤ AREF) | all 536,067 |
+| ops that may be reordered (no blend, depth tested and written) | **0** |
+| the same with the blend and alpha test left out | 2,863 segments; changes in them 224,283, after the best order **32,463 (−86 %)** |
+
+So the order is untextured part, textured part, untextured part, and so on: nearly every Gummi op changes state. The
+key refusals (pipelines, sampler and TEX0 all different) are the untextured ↔ textured steps, because the flat and the
+P4 / P8 shaders are different pipelines. The slot refusals are steps from one textured part to another. In Vita3K
+(batch 14's `gummi` run, windows at frames 7,211-8,053, ~60 pictures each), "another state" was 10,155-12,286 a
+window, ~190 a picture, split as on the host: slot ~35 %, key ~65 %. That was 3D draws 18,350-26,964 a window, about
+380 a picture.
+
+### What a cut would be worth
+
+The only console timing is 0.0.170's log at frame 16,424. It is from before F1 and F3, but its per-draw costs still
+apply:
+
+- **Submit:** `gpu ops: draw` 390 ms for 18,546 draws, 21 µs each; `programs` 49 ms for 8,576 binds, 5.7 µs each;
+  `texture` 15 ms for 4,017 binds, 3.7 µs each.
+- **Recording:** "the batcher and new commands" 152 ms, against "the joins" 148 ms for 31,807 joins (4.7 µs each).
+
+A refused join therefore costs the GPU thread about 30 µs more than a join. At ~190 refusals a picture, that is
+**~5.7 ms a picture**. Removing the reorder bound's 86 % would save ~4.9 ms. In 0.0.170's flight the GPU thread spent
+~42 ms a picture (843 ms over 20 pictures), so this is at most ~12 % of it. It pays only while the GPU thread is the
+flight's limit. In 0.0.170 the limit was the game thread's walks (1,957 ms against the GPU thread's 843), and no
+console run since F1 / F3 has shown which thread limits now.
+
+### Why not reorder
+
+- **It would not be exact.** Every Gummi op blends and alpha-tests, so drawing order matters unless every fragment
+  that passes the test has As = 128 exactly. Only then is (Cs − Cd)·As/128 + Cd equal to Cs. The lit vertex's alpha
+  is its colour block's ambient A.w, one value per block (shadergen.c, the lit variant's row 3). The texel's alpha
+  comes from the P4 / P8 palette (TCC 1). Neither is checked anywhere today. Depth is GEQUAL, so between coplanar faces
+  (the ship's adjoining blocks) the later draw wins. Changing the order changes that winner even with As = 128.
+- **It would cost.** The Gummi ops would have to be held on the GPU thread, with copies of their header, matrices and
+  records, because the recorder queue's memory is reused. They would be replayed by state at every other draw, pass,
+  transfer or frame end. The texture and palette slots each one binds would have to stay valid until then. That is a
+  new path through `r_native_op_in`, `kh1_cmd_native_vbs` and vb_join, on the thread it is meant to relieve.
+- **Pictures could not show it.** The host's GPU stand-in draws no lit natgummivb entry ("no pipeline", as in F1 and
+  F3), so a reorder could be checked only in Vita3K window captures or on the console.
+
+### Why not an atlas
+
+- A shared texture would not join the 65 % "key" refusals. Those are untextured ↔ textured steps, so they differ in
+  pipeline. Joining them would also need the flat parts drawn through the atlas with a 128-grey texel. MODULATE then
+  gives Cf·128 >> 7 = Cf exactly, but that is a second change to the flat shader path.
+- The ~15 textures a frame are each 128 x 128 P4 / P8 with its own palette. As one RGBA8 atlas they would fill a 512
+  x 512 page: a new decode path in texcache, kept in step with palette changes. Several states use CLAMP REPEAT, so
+  wrapping inside a tile needs a region per run in the vertex data (KH1GpuVertLit has no free field), or one per draw
+  in the shader. The shader's REGION_REPEAT is per draw, and a joined draw spans many tiles.
+- The UVs (STQ) of each natgummivb entry would have to be remapped per tile in the vertex shader, from a per-run row
+  in the matrix homes.
+
+That is three subsystems (texcache, shader generator, natgummivb's entries) for at most the ~12 % above.
+
+### The console run that would decide it
+
+`renderer=native skipscenes=1 gumtex=1` on the Gummi flight of "The console run that should confirm it" above:
+
+- `threads:` gpu against game. If the game thread is still the limit after F1, these refusals are not worth working
+  on.
+- `gumtex=1:` changes a frame and "blend and alpha test left out" after the best order. This gives the console's
+  bound.
+- `gpu ops: draw` and `programs` per draw, which price a refusal again.
+
+### New work found
+
+- **An alpha check before any reorder.** For each Gummi op, count whether its colour block's A.w is 128 and whether
+  every palette entry its texture uses is 0 (discarded by the test) or 128. If nearly every op passes, the blend is
+  exact as "off": the ops could be drawn without blending (a GPU saving of its own), and the reorder above becomes
+  exact except for depth ties.
+- **A Vita3K `gumtex=1` run** on the `gummi` route once a batch VPK has this change, for the Vita3K counts beside the
+  host's.
