@@ -9,23 +9,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 206,
-      "branch": "auto/206-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-206",
-      "pids": [],
-      "started_at": "2026-11-19T09:40:00Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "docs/tt-room10-walks.md"
-      ]
-    }
-  ],
-  "last_good": "9afdca282d60707a5b1c3961a84102eed79b0b4c",
+  "workers": [],
+  "last_good": "4f5d1c28ff4e844379e5d62f8f7bfac2ebbe7480",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-17",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -153,25 +140,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": {
-    "n": 18,
-    "branch": "autopilot-batch-18",
-    "base": "cd9856fb242e6038206d0215029ec8565af24b57",
-    "issues": [
-      201
-    ],
-    "merges": [
-      "268c0597"
-    ],
-    "step": "building",
-    "note": "plus one-off di3skip scenelog=1"
-  },
+  "batch": null,
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 206,
+      "branch": "auto/206-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-206",
+      "step": "make test"
+    }
+  ],
   "prs": [
     {
       "n": 210,
