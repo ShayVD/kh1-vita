@@ -196,38 +196,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "started_at": "2026-11-19T10:40:00Z"
   },
   "batch": {
-    "n": 20,
-    "branch": "autopilot-batch-20",
-    "base": "6166db90",
+    "n": 21,
+    "branch": "autopilot-batch-21",
+    "base": "500550f2",
     "issues": [
-      213
+      204,
+      216
     ],
     "merges": [
-      "910bb88e"
+      "46f608c9",
+      "a40b5aee"
     ],
     "step": "building",
-    "note": "sndcore default floats (owner decision)"
+    "note": "built without batch 20 (held)"
   },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 216,
-      "branch": "auto/216-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
-      "step": "passed; waits for batch 21",
-      "note": "sndneon default 127->511 (exact bits 7,8), sndprof=1 opt-in; mix -4.5% instr in dj fight"
-    },
-    {
-      "issue": 204,
-      "branch": "auto/204-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-204",
-      "step": "passed; waits for batch 21"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
@@ -241,7 +229,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "notes_kit": [
     "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
-  ]
+  ],
+  "held_batch": {
+    "n": 20,
+    "branch": "autopilot-batch-20",
+    "base": "6166db90",
+    "issues": [
+      213
+    ],
+    "merges": [
+      "910bb88e"
+    ],
+    "step": "tested; held for owner sndcore=1 cutscene A/B (#218)",
+    "note": "sndcore default floats (owner decision); dj vtx.kib +2.9% was noise (batch-19 VPK rerun 70.99 vs recorded 69.57)"
+  }
 }
 ```
 
