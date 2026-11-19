@@ -22,21 +22,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/pipes.c",
         "docs/gs-frame-op.md"
       ]
-    },
-    {
-      "issue": 216,
-      "branch": "auto/216-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
-      "pids": [],
-      "started_at": "2026-11-19T11:34:00Z",
-      "files": [
-        "host/port/spu2.c",
-        "host/port/iop.c",
-        "host/vita/audio.c",
-        "host/vita/main.c",
-        "tests/host/snd_test.c",
-        "docs/"
-      ]
     }
   ],
   "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
@@ -165,7 +150,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 8
+    "count": 10
   },
   "round": {
     "n": 1,
@@ -215,7 +200,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 216,
+      "branch": "auto/216-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
+      "step": "make test",
+      "note": "sndneon default 127->511 (exact bits 7,8), sndprof=1 opt-in; mix -4.5% instr in dj fight"
+    }
+  ],
   "prs": [
     {
       "n": 210,
