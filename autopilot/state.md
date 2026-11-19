@@ -22,10 +22,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    ]
   }
  ],
- "last_good": "d313bca10cd0f0625892472e9977c7d17ab4df86",
+ "last_good": "01f7fb102de69748c7cb69bd008ada7605952df9",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-12",
-  "commit": "d313bca10cd0f0625892472e9977c7d17ab4df86"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-13",
+  "commit": "01f7fb102de69748c7cb69bd008ada7605952df9"
  },
  "hardware_runs": [
   {
@@ -104,26 +104,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-13",
-  "started_at": "2026-11-19T03:40:00Z"
- },
- "batch": {
-  "n": 13,
-  "branch": "autopilot-batch-13",
-  "base": "d313bca10cd0f0625892472e9977c7d17ab4df86",
-  "issues": [
-   196
-  ],
-  "merges": [
-   "0c3bbc5e"
-  ],
-  "step": "building"
- },
+ "job": null,
+ "batch": null,
  "external": [
   164
  ],
