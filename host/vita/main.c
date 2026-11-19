@@ -375,7 +375,13 @@
  *                             the hash out; 2: the check mode (the old key test and the shape tested anyway, the log's
  *                             natonetpl= line counting the differences; run it with natone=2 to compare the payloads)
  *       rbtime=1              (off by default) every renderer B mesh send timed by part and the chains sent packet by
- *                             packet counted by why: the log's two rbtime lines
+ *                             packet counted by why: the log's two rbtime lines; rbtime=2 also splits the template's
+ *                             writes and (#227) natone's P13 packets: owe, header and stubs, matrices, registers
+ *       natp13hit=0           2026-11-19 (#227): renderer B's P13 hits as before; 7, the default, three bits: 1
+ *                             natcall's owed unpacks cut to what a later one leaves of them and the owed list not
+ *                             copied each time, 2 natone's P13 slots kept as pointers until the chain's end, 4 a kept
+ *                             P13 chain's payload summaries kept for the hand-off (vu1.c kh1_vu1_p13hit;
+ *                             docs/di-room3-cutscene.md "Stage 5")
  *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
  *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
@@ -707,6 +713,14 @@
  *                             recording op and prim_state on the GS worker (as before); 1, the default: a run in one
  *                             state as GPU vertex arrays in one op with one vertex context; 2: check mode, each joining
  *                             primitive's state and vertices also made the old way and compared (the pppgpu line)
+ *       pppsprite=0           issue 223 (docs/ppp-native.md "The sprite loop"): the effects' sprite loops ([TEX0, A+D, ST,
+ *                             RGBAQ, XYZF2, ST, XYZF2]) read register by register; 1, the default: a loop at a time in
+ *                             bulk; 2: check mode, each loop also read register by register and compared (the pppsprite
+ *                             line)
+ *       pppskip=0             issue 223 (docs/ppp-native.md "Repeated state"): every CLUT load in the effects' records
+ *                             looked up; 1, the default: a load that repeats the one before, with nothing in GS memory
+ *                             or the palette cache changed since, answered as before with no lookup; 2: check mode, such
+ *                             a load also done in full and compared (the pppsprite line)
  *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
  *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
  *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed
@@ -1724,6 +1738,22 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_pipes_pg_chk_state - g0[3], kh1_pipes_pg_chk_bytes - g0[4]);
                 g0[0] = kh1_pipes_pg_runs; g0[1] = kh1_pipes_pg_prims; g0[2] = kh1_pipes_pg_chk_n;
                 g0[3] = kh1_pipes_pg_chk_state; g0[4] = kh1_pipes_pg_chk_bytes;
+            }
+            { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
+                extern int kh1_dma_pppsprite, kh1_dma_pppskip;
+                extern u32 kh1_dma_spr_loops, kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad;
+                extern u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_n, kh1_pipes_rep_chk,
+                    kh1_pipes_rep_bad;
+                static u32 s0[10];
+                u32 s1[10], i;
+                s1[0] = kh1_dma_spr_loops; s1[1] = kh1_gs_spr_slow; s1[2] = kh1_gs_spr_chk_n; s1[3] = kh1_gs_spr_chk_bad;
+                s1[4] = kh1_gsmem_rep_n; s1[5] = kh1_pipes_rep_n; s1[6] = kh1_gsmem_rep_chk; s1[7] = kh1_pipes_rep_chk;
+                s1[8] = kh1_gsmem_rep_bad; s1[9] = kh1_pipes_rep_bad;
+                vlog("kh1-vita: pppsprite=%d: %u sprite loops in bulk (%u vertices one by one), check %u / %u bad; "
+                     "pppskip=%d: %u CLUT loads and %u palette answers repeated, check %u / %u done in full, %u / %u bad\n",
+                     kh1_dma_pppsprite, s1[0] - s0[0], s1[1] - s0[1], s1[2] - s0[2], s1[3] - s0[3], kh1_dma_pppskip,
+                     s1[4] - s0[4], s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], s1[8] - s0[8], s1[9] - s0[9]);
+                for (i = 0; i < 10; i++) s0[i] = s1[i];
             }
             if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp): its parts on the GS worker */
                 static u32 u0[KH1_PPPPROF_N], c0[5];
@@ -2822,6 +2852,19 @@ static int watchdog(SceSize args, void *argp) {
                                  n[KH1_RB_KEYW + 5], n[KH1_RB_KEYW + 6], n[KH1_RB_KEYW + 7], n[KH1_RB_KEYW + 8], n[KH1_RB_KEYW + 9],
                                  n[KH1_RB_ST], n[KH1_RB_ST + 1], n[KH1_RB_REC], n[KH1_RB_REC + 1], n[KH1_RB_REC + 2],
                                  n[KH1_RB_REC + 3], n[KH1_RB_REC + 4], n[KH1_RB_REC + 5]);
+                            if (kh1_rbtime == 2) { /* #227 (natp13hit): natone's P13 packets by part */
+                                extern u32 kh1_rb13_us[4], kh1_rb13_n;
+                                static u32 p0[4], pn0;
+                                extern u32 kh1_vu1_s13_n[2];
+                                static u32 s0[2];
+                                vlog("kh1-vita: rbtime P13 packets (natp13hit bit 2 only): %u, owe %u us, header and stubs %u, "
+                                     "matrices %u, registers %u; P13 chains' summaries %u kept, %u made\n", kh1_rb13_n - pn0,
+                                     kh1_rb13_us[0] - p0[0], kh1_rb13_us[1] - p0[1], kh1_rb13_us[2] - p0[2],
+                                     kh1_rb13_us[3] - p0[3], kh1_vu1_s13_n[0] - s0[0], kh1_vu1_s13_n[1] - s0[1]);
+                                memcpy(s0, kh1_vu1_s13_n, sizeof s0);
+                                memcpy(p0, kh1_rb13_us, sizeof p0);
+                                pn0 = kh1_rb13_n;
+                            }
                         }
                         { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
                             extern int kh1_dma_natbsend;
@@ -4719,6 +4762,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
     else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
+    else if (strcmp(line, "pppsprite") == 0) { extern int kh1_dma_pppsprite; kh1_dma_pppsprite = atoi(v); } /* issue 223 */
+    else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
         kh1_dma_pppprof = atoi(v) != 0;
         kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
@@ -4865,7 +4910,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natonetpl") == 0) kh1_vu1_bd_tpl = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
     else if (strcmp(line, "natonekey") == 0) kh1_vu1_bd_keyed = atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
-    else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
+    else if (strcmp(line, "natp13hit") == 0) { /* 2026-11-19 (#227, vu1.c) */
+        extern int kh1_vu1_p13hit;
+        kh1_vu1_p13hit = atoi(v) & 7;
+    } else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -5396,6 +5444,11 @@ int main(int argc, char **argv) {
     vlog("kh1-vita: pppgpu=%d (the effects' primitives a run as one op, GPU vertex arrays, default 1; 2 check mode)\n",
          kh1_pipes_pppgpu);
     vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0)\n",kh1_dma_pppprof); /* issue 215 */
+    { /* issue 223 */
+        extern int kh1_dma_pppsprite, kh1_dma_pppskip;
+        vlog("kh1-vita: pppsprite=%d pppskip=%d (the effects' sprite loops in bulk, repeated CLUT loads not looked up; "
+             "defaults 1, 2 check mode)\n", kh1_dma_pppsprite, kh1_dma_pppskip);
+    }
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     vlog("kh1-vita: primprep=%d (reuse primitive preparation, default 1)\n",kh1_pipes_primprep);
@@ -5600,6 +5653,12 @@ int main(int argc, char **argv) {
                  kh1_vu1_bd_keyed, kh1_vu1_bd_keyed ? "by address, length, program and key, four a set" : "one an address, as before",
                  kh1_vu1_bd_tpl, kh1_vu1_bd_tpl == 2 ? "from the chain's template, checked against the old tests (check mode)"
                  : kh1_vu1_bd_tpl ? "from the chain's template" : "from their entries, as before", kh1_rbtime);
+            {
+                extern int kh1_vu1_p13hit;
+                vlog("kh1-vita: natp13hit=%d (renderer B's P13 hits: owed unpacks %s, natone's slots %s, chain summaries %s)\n",
+                     kh1_vu1_p13hit, kh1_vu1_p13hit & 1 ? "cut" : "as before", kh1_vu1_p13hit & 2 ? "as pointers" : "copied a packet",
+                     kh1_vu1_p13hit & 4 ? "kept" : "made each time");
+            }
             {
                 extern int kh1_clocksmp;
                 vlog("kh1-vita: clocksmp=%d (the walks', natone's and the GS worker's blocks' clock reads %s)\n", kh1_clocksmp,

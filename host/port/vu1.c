@@ -156,6 +156,26 @@ static NcUp nc_lz[NC_MAX];
 static u32 nc_lzn;
 u32 kh1_vu1_nc_owed, kh1_vu1_nc_saved, kh1_vu1_nc_saved_qw; /* the log's: unpacks owed, of them never written (qwords) */
 #define NC_ANY (nc_n || nc_lzn)
+/* 2026-11-19 (#227, docs/di-room3-cutscene.md "Stage 5"; config.txt natp13hit=, host KH1_HOST_NATP13HIT): renderer B's
+ * P13 hits made cheaper, with the same VU memory, registers and payloads.  nc_owe: an owed unpack that the new one
+ * covers in part (V4-32, CL == WL both) keeps only the qwords the new one does not write over (its head or its tail cut
+ * off; one wholly inside it goes unwritten, as before for the same start), and the owed list is no longer copied entry
+ * by entry each time: a chain's list stays at about one unpack a buffer, and fewer qwords are written at the send's
+ * end.  natone's P13 packets (bd_draw) keep the three slot matrices a hit leaves as pointers into the chain's words,
+ * written into VF once at the chain's end, as natonetpl does for P18.  And a kept P13 chain keeps the walk's summaries
+ * of its payloads (dmawalk.c nat_sum: from the header and the stubs only, never the matrices or the sequence numbers)
+ * while each packet's entry is the same allocation (bd_s13), as natonetpl's templates do for P18.  0: as before */
+int kh1_vu1_p13hit = 7; /* (bits: 1 the owed unpacks cut, 2 the slots as pointers, 4 the summaries kept; 8 and 16 the
+                         * host diagnostics below) */
+/* (rbtime=2: natone's P13 packets by part, microseconds: the owed unpack, the header and stubs, the matrices, the
+ * registers; and the packets timed) */
+u32 kh1_rb13_us[4], kh1_rb13_n;
+extern int kh1_natvb_dry; /* (natdraw.c: a dry pass, which leaves the cache as it found it) */
+/* (#227, natp13hit's diagnostic bits, host: 8 the owed list also kept as the old nc_owe keeps it, flushed when that one
+ * would be full; 16 (with 1) as 8, and each flush of owed unpacks made from that list too, the VU memory compared) */
+static NcUp nc_sh[NC_MAX + 1];
+static u32 nc_shn;
+u32 kh1_vu1_p13chk[2]; /* (bit 16: flushes compared, that differed) */
 static void nc_write(const NcUp *e) {
     cur = e->cmd;
     cur_imm = (e->imm & 0x4000) | (e->addr & 0x3FF); /* the address as it was, TOPS added then */
@@ -190,6 +210,18 @@ static void nc_flush(void) {
     nc_n = 0;
     nc_lzn = 0;
     nc_writing = 1;
+    if ((kh1_vu1_p13hit & 17) == 17 && (nl || nc_shn)) { /* (natp13hit bit 16: the old list's VU memory against this one's) */
+        static u32 a[DATA_QW][4], b[DATA_QW][4];
+        memcpy(a, mem, sizeof mem);
+        for (i = 0; i < nc_shn; i++) nc_write(&nc_sh[i]);
+        memcpy(b, mem, sizeof mem);
+        memcpy(mem, a, sizeof mem);
+        for (i = 0; i < nl; i++) nc_write(&nc_lz[i]);
+        kh1_vu1_p13chk[0]++;
+        if (memcmp(b, mem, sizeof mem)) kh1_vu1_p13chk[1]++;
+        memcpy(mem, a, sizeof mem);
+    }
+    nc_shn = 0;
     for (i = 0; i < nl; i++) nc_write(&nc_lz[i]); /* natcall: the owed ones first, they came before */
     for (i = 0; i < n; i++) {
         nc_write(&nc_q[i]);
@@ -215,10 +247,95 @@ static void nc_flush(void) {
         kh1_vu1_feed_kus[kh1_dma_cur_kind & 15][3] += d;
     }
 }
+/* 1 when x writes every qword in one run of addresses (CL == WL, no mask) */
+static __inline__ int nc_run(const NcUp *x) { return x->cl == x->wl && !(x->cmd & 0x10); }
+/* owed unpack l against x, which comes after it (both nc_run): 0 l unchanged, 1 l wholly written over (never written),
+ * 2 l cut to what x leaves of it (a V4-32 one only: a qword is its four words); *cut the qwords taken off */
+static u32 nc_cover(NcUp *l, const NcUp *x, u32 *cut) {
+    const u32 m = DATA_QW - 1, s = (l->addr - x->addr) & m, t = (x->addr - l->addr) & m;
+    *cut = 0;
+    if (!nc_run(l) || l->num + x->num > DATA_QW) return 0;
+    if (s < x->num) { /* l starts inside x */
+        u32 d = x->num - s;
+        if (l->num <= d) return 1;
+        if ((l->cmd & 0x7F) != 0x6C) return 0;
+        l->w += d * 4;
+        l->addr = (l->addr + d) & m;
+        l->num -= d;
+        l->words = l->num * 4;
+        *cut = d;
+        return 2;
+    }
+    if (t < l->num && t + x->num >= l->num && (l->cmd & 0x7F) == 0x6C) { /* x starts inside l and runs past its end */
+        *cut = l->num - t;
+        l->num = t;
+        l->words = t * 4;
+        return 2;
+    }
+    return 0;
+}
+static void nc_owe_cut(void) {
+    u32 i, j, k, c, full = (kh1_vu1_p13hit & 24) ? nc_shn + nc_n > NC_MAX0 : nc_lzn + nc_n > NC_MAX0;
+    if (full) { /* (as nc_owe's) */
+        const NcUp keep = nc_q[0];
+        u32 n = nc_n;
+        nc_n = 0;
+        nc_flush();
+        nc_q[0] = keep;
+        nc_n = n;
+    }
+    for (i = 0; i < nc_n; i++) {
+        const NcUp *x = &nc_q[i];
+        NcUp *o;
+        if (kh1_vu1_p13hit & 24) { /* (the old nc_owe's rule) */
+            for (j = k = 0; j < nc_shn; j++) {
+                const NcUp *l = &nc_sh[j];
+                if (l->addr == x->addr && l->cl == l->wl && x->cl == x->wl && l->num <= x->num) continue;
+                nc_sh[k++] = *l;
+            }
+            nc_sh[k++] = *x;
+            nc_shn = k;
+        }
+        k = nc_lzn;
+        if (nc_run(x))
+            for (j = k = 0; j < nc_lzn; j++) {
+                NcUp *l = &nc_lz[j];
+                if (nc_cover(l, x, &c) == 1) {
+                    kh1_vu1_nc_saved++;
+                    kh1_vu1_nc_saved_qw += l->num;
+                    continue;
+                }
+                kh1_vu1_nc_saved_qw += c;
+                if (k != j) nc_lz[k] = *l;
+                k++;
+            }
+        nc_lzn = k;
+        o = &nc_lz[nc_lzn++];
+        o->w = x->w; /* (what nc_write reads; MASK / ROW / COL only for a masked one) */
+        o->cmd = x->cmd;
+        o->imm = x->imm;
+        o->num = x->num;
+        o->words = x->words;
+        o->cl = x->cl;
+        o->wl = x->wl;
+        o->addr = x->addr;
+        if (x->cmd & 0x10) {
+            o->mask = x->mask;
+            memcpy(o->row, x->row, 16);
+            memcpy(o->col, x->col, 16);
+        }
+        kh1_vu1_nc_owed++;
+    }
+    nc_n = 0;
+}
 /* natcall: the held unpacks owed (a P13 hit read them from the chain): an owed one that the new one covers (the same
  * start, CL == WL both, at least as long) goes unwritten.  Full: the owed ones are written first */
 static void nc_owe(void) {
     u32 i, j, k;
+    if (kh1_vu1_p13hit & 1) {
+        nc_owe_cut();
+        return;
+    }
     if (nc_lzn + nc_n > NC_MAX0) { /* (#206: natcall's owed ones as before) */
         const NcUp keep = nc_q[0];
         u32 n = nc_n;
@@ -333,6 +450,7 @@ void kh1_vif1_reset(void) {
     cur = need = got = 0;
     nc_n = 0;
     nc_lzn = 0;
+    nc_shn = 0;
 }
 
 /* ------------------------------------------------------------------ floats */
@@ -2325,6 +2443,8 @@ typedef struct {
     u32 use;         /* natonekey: bd_use when it was last handed over or kept (the set's oldest is replaced) */
     u32 tpl, tep;    /* 2026-11-13 (natonetpl): its template in bd_ar (the word after it; 0 none) and the arena's epoch */
     u32 sum, sumok;  /* natonetpl: with the template, room for the walk's summaries of its payloads; filled */
+    u32 s13, s13ep, s13ok; /* #227 (natp13hit bit 4): a P13 chain's entries' allocation numbers and its summaries in bd_ar
+                            * (the word after them; 0 none), the arena's epoch, filled */
     KH1NatVb *e[BD_MAX];
 } BdChain;
 static BdChain bd_tab[BD_SLOTS];
@@ -2440,6 +2560,7 @@ void kh1_vu1_bdraw_rec_end(void) {
     if (c->addr != bd_raddr) c->vol = 0; /* (natonepin: another chain in the slot; the same one keeps its mark) */
     if (vol) c->vol = 1;
     c->hok = 0;
+    c->s13 = 0; /* (#227: other entries) */
     c->addr = bd_raddr;
     c->n = bd_rpk;
     c->num = bd_rnum;
@@ -2557,6 +2678,34 @@ static void bd_tpl_make(BdChain *c, u32 (*tags)[2], u32 n) {
     c->tep = bd_ar_epoch;
     bd_ar_head = at;
     kh1_vu1_bd_tpl_n[2]++;
+}
+/* #227 (natp13hit bit 4): a kept P13 chain's room for the walk's summaries of its n payloads (dmawalk.c bd_hand fills it
+ * when *ok is 0, else takes it): they stand while each packet's entry is the allocation it was when they were made (an
+ * entry's header and stubs, all nat_sum reads, never change while it is live) */
+u32 kh1_natvb_gen(const KH1NatVb *e); /* (natdraw.c) */
+u32 kh1_vu1_s13_n[2]; /* (summaries taken, made) */
+static u32 *bd_s13(BdChain *c, u32 n, int *ok) {
+    u32 i, *g;
+    if (!c->s13 || c->s13ep != bd_ar_epoch) {
+        u32 words = (n * 5 + 3) & ~3u;
+        if (bd_ar_head + words > BD_AR_WORDS) { /* (as bd_tpl_make: every template made again) */
+            bd_ar_epoch++;
+            bd_ar_head = 0;
+            kh1_vu1_bd_tpl_n[4]++;
+        }
+        c->s13 = bd_ar_head + 1;
+        c->s13ep = bd_ar_epoch;
+        c->s13ok = 0;
+        bd_ar_head += words;
+    }
+    g = &bd_ar[c->s13 - 1];
+    *ok = (int)c->s13ok;
+    for (i = 0; *ok && i < n; i++)
+        if (!kh1_natvb0_pinned(c->e[i], g[i])) *ok = 0;
+    if (!*ok)
+        for (i = 0; i < n; i++) g[i] = kh1_natvb_gen(c->e[i]);
+    kh1_vu1_s13_n[!*ok]++;
+    return g + n;
 }
 static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped);
 /* 1 when the chain would be handed over before the shape test: a standing template whose tags and entries are as when
@@ -2799,6 +2948,12 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
         kh1_vu1_bd_tpl_n[0]++; /* (natone=2's dry passes too: what its comparison covered) */
         kh1_vu1_bd_tpl_n[1] += !shaped;
     }
+    /* (#227, natp13hit: each slot's matrix now, the register or the last load's qword in the chain) */
+    const int p13 = !tp && num == 13 && (kh1_vu1_p13hit & 2), rb13 = p13 && rb && kh1_rbtime == 2;
+    const u32 *r13[3];
+    r13[0] = vf[5];
+    r13[1] = vf[12];
+    r13[2] = vf[19];
     for (i = 0; !tp && i < n; i++) {
         const u32 *t = (const u32 *)(unsigned long)tags[i][0], *d = t + 4;
         u32 k = t[3] >> 16 & 0xFF, qwc = t[0] & 0xFFFF, q;
@@ -2822,7 +2977,47 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
         itop = itops;
         if (dbf) { dbf = 0; tops = base; }
         else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
-        if (num == 13) { /* nd_13's hit */
+        if (num == 13 && p13) { /* nd_13's hit, the slots as pointers (#227, natp13hit) */
+            const s32 *x = kh1_natvb_x13(e);
+            s32 lst[3];
+            u32 nm, s, ra = rb13 ? kh1_vu1_clock() : 0, rw = 0, ri = 0, rm = 0;
+            nc_owe();
+            if (rb13) rw = kh1_vu1_clock();
+            if (!rb13) q = kh1_natvb_payload(e, d, r13, ob, ob == nd_buf ? nd_mat : 0, &nm, lst);
+            else { /* (rbtime=2: kh1_natvb_payload in its two parts, from the entry's image and plan) */
+                static s16 pl[KH1_NAT_MATS];
+                u32 gen, m, r, seq, img = kh1_natvb_tpl_img(e, ob);
+                seq = ++kh1_natvb_seq;
+                if (!seq) seq = ++kh1_natvb_seq;
+                for (r = 3; r < img; r += 2) ob[r][3] = seq;
+                ri = kh1_vu1_clock();
+                nm = kh1_natvb_tpl_plan(e, pl, lst, &gen);
+                for (m = 0; m < nm; m++) memcpy(ob[img + m * 4], pl[m] >= 0 ? d + pl[m] * 4 : r13[-1 - pl[m]], 64);
+                if (ob == nd_buf) memcpy(nd_mat, ob[img], nm * 64);
+                if (!kh1_natvb_dry) kh1_natvb_tpl_seq(e, seq);
+                q = img + nm * 4;
+                rm = kh1_vu1_clock();
+            }
+            for (s = 0; s < 3; s++)
+                if (x[s] >= 0) r13[s] = d + (u32)x[s] * 4;
+            if (x[3] >= 0) vi[6] = (u16)(top + (u32)x[3]);
+            vi[8] = (u16)(top + (u32)x[4]);
+            vi[9] = (u16)x[5];
+            i_reg = 0x44ffc000u;
+            if (!dry) {
+                kh1_vu1_nd13_hits++;
+                kh1_vu1_nd13_hits_sk[kh1_natvb_sk(e)]++;
+                kh1_vu1_nd13_fail++; /* (as start_run counts a hit: nd13_built is a parse's) */
+            }
+            if (rb13) {
+                u32 rz = kh1_vu1_clock();
+                kh1_rb13_us[0] += rw - ra;
+                kh1_rb13_us[1] += ri - rw;
+                kh1_rb13_us[2] += rm - ri;
+                kh1_rb13_us[3] += rz - rm;
+                kh1_rb13_n++;
+            }
+        } else if (num == 13) { /* nd_13's hit */
             nc_owe();
             nd13_hit(e, (const u32 (*)[4])d, &q, ob);
             i_reg = 0x44ffc000u;
@@ -2857,12 +3052,19 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
         }
         if (i + 1 == n) last = t[4 + qwc * 4 - 1]; /* the packet's last word: the MSCNT, or a NOP after it */
     }
+    if (p13) { /* (natp13hit: the slots as the last packet that loaded each left them) */
+        if (r13[0] != vf[5]) memcpy(vf[5], r13[0], 64);
+        if (r13[1] != vf[12]) memcpy(vf[12], r13[1], 64);
+        if (r13[2] != vf[19]) memcpy(vf[19], r13[2], 64);
+    }
     if (t0) t2 = kh1_vu1_clock();
     if (room) { /* (natonetpl: the walk's summaries of a template's payloads are kept with it) */
         kh1_vu1_bd_sum = tp && c->sum ? &bd_ar[c->sum - 1] : 0;
         kh1_vu1_bd_sum_ok = tp && c->sumok;
+        if (p13 && (kh1_vu1_p13hit & 4)) kh1_vu1_bd_sum = bd_s13(c, n, &kh1_vu1_bd_sum_ok); /* (#227) */
         kh1_vu1_bd_hand(nqw, n, (u32)(c - bd_tab), c->id);
-        if (kh1_vu1_bd_sum) c->sumok = kh1_vu1_bd_sum_ok;
+        if (kh1_vu1_bd_sum && p13 && (kh1_vu1_p13hit & 4)) c->s13ok = kh1_vu1_bd_sum_ok;
+        else if (kh1_vu1_bd_sum) c->sumok = kh1_vu1_bd_sum_ok;
         kh1_vu1_bd_sum = 0;
     }
     if (!tp && kh1_vu1_bd_tpl && num != 13) bd_tpl_make(c, tags, n); /* natonetpl: for the next time it comes */

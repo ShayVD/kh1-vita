@@ -254,7 +254,84 @@ per cent, not by its quarter. The Vita3K and hardware figures come from the next
 
 ### What is left
 
-The largest part, the registers (three quarters of `w_ppp`), is in the GS model (host/null/gsregs.c, gsmem.c),
-outside this change's files: a bulk decoder for the sprite loop above (as `kh1_gs_packed_stq_xyzf` is for triangle
-strips), and leaving out a record's state writes and CLUT load when they repeat the record before's (35 % of the
-records), with the GS memory the CLUT is read from unchanged. Both are the next step.
+The largest part, the registers (three quarters of `w_ppp`), is in the GS model (host/null/gsregs.c, gsmem.c). Issue
+223 (below) takes the sprite loop in bulk and leaves out the repeated CLUT loads.
+
+## The sprite loop and repeated state (issue 223)
+
+### The sprite loop (`pppsprite`)
+
+`pppsprite=1` (config.txt; host `KH1_HOST_PPPSPRITE`; **the default**) reads a PACKED tag of
+`[TEX0_1 or TEX0_2, A+D, ST, RGBAQ, XYZF2, ST, XYZF2]` loops in PPP's batches a loop at a time
+(dmawalk.c `spr_loops`, gsregs.c `kh1_gs_packed_sprite`): the TEX0 and A+D writes go through `kh1_gs_write` as they
+are, then the two vertices are built with the draw state found once (the second kick's lookup finds the state the
+first left) and the sprite is drawn as `gs_kick` draws one (the primitive hook, `gs_sprite`, `kh1_gsmem_draw`). The
+stream's and the sender's counts and pppprof's state hash move as `gif_qword` moves them. A loop whose A+D writes a
+register `kh1_gs_write` does more than keep (TRXDIR, PRIM, TEX0 by A+D, ...) or whose XYZF has ADC is read qword by
+qword; when the PRIM in force is no SPRITE or a vertex is queued, the loop's vertices go through `kh1_gs_packed`.
+`pppsprite=0` is the off switch.
+
+`pppsprite=2` is the check mode: each loop is decoded in bulk with every call out of the GS model logged (CLUT loads,
+texture target lookups, sprite and draw calls into GS memory, the recorder's primitive hook with its vertices), then
+the GS model's state is put back and the same seven qwords are read through `gif_qword` with those calls compared with
+the log and answered from it (not made again). The model's whole state (registers, vertex queue, draw records and
+their hash table), the GIF stream, the sender's counts and the hash must come out the same.
+
+### Repeated CLUT loads (`pppskip`)
+
+`pppskip=1` (config.txt; host `KH1_HOST_PPPSKIP`; **the default**; only while `w_ppp` runs):
+
+- gsmem.c `kh1_gsmem_tex0`: a load that found its entries already in the buffer (the kept entries the last load
+  stored, loaded the same way) is remembered. The same TEX0 again, with no block of GS memory stored or bound since
+  (`wst_now`, moved by every store that changes a byte and every binding), no waiting block copied in (`lz_n`) and no
+  other load since (the buffer's version; any other load clears the memo), would find the same entries in the same
+  slot and store nothing: it is counted (`clut_loads`, the digest's) and its hooks called, with no lookup.
+- pipes.c `on_clut`: a load the recorder left out (clutskip) is remembered with what that answer read: TEX0, TEXA,
+  the bound palette slot, the palette cache's use count and frame (every get, hit or use moves the count), and
+  gsmem.c's stamps (stores, waiting blocks, the CLUT buffer's version, `kh1_gsmem_clut`'s converted answers, the
+  pages' draw marks: `kh1_gsmem_rep_key`). The same load with all of them unchanged is left out again with no
+  conversion or palette lookup (the slot is already the cache's newest, so its order stays). These are not timed.
+
+`pppskip=0` is the off switch; `pppskip=2` the check mode: each such load is done in full anyway and must go the
+same way (gsmem: nothing stored; pipes: left out). The counts that only describe the lookups' own caches
+(`cluthash`, `clutsrc`, palette hits) count fewer lookups with it on.
+
+Also: each record's start (`w_send`) cleared the GS model's 512-slot draw hash table; it now empties only the slots
+its draw records took (the same table).
+
+The watchdog's and the host's `pppsprite=` / `pppskip=` lines give the loops, the repeats and the check counts.
+
+### Checked (host, the `tt` route to frame 5,800)
+
+| run | result |
+| --- | --- |
+| `pppsprite=2 pppskip=2` | **144,557 sprite loops compared, 0 with differences**; **158,667 CLUT loads and 155,829 palette answers repeated, all done in full: 0 not the same** |
+| the same with `pppgpu=2` too (an earlier build of this change, before the draw hash table change and the profiling attribution) | the same counts, 0 differences, and 173,004 pppgpu joins checked, 0 differences |
+| GS digests every 250 frames, defaults, each switch alone off, and both check modes, against the old build | **23 / 23 identical** in every run |
+| picture hashes every 301 frames from 3,611 to 5,718 (`kh1-arm-gxm`), old build against new | **all 24 hash lines (display, 3D and slot targets of 8 frames) identical** (and the same as issue 215's); the runs' 23 GS digests identical |
+
+The counts: 144,557 of the route's sprite loops are taken in bulk (none with their vertices one by one); 158,667 of
+its CLUT loads in `w_ppp` repeat the one before with nothing changed, 155,829 of them left out by the recorder too.
+
+### Measured (host, thread CPU time, the whole run, `pppgpu=1`)
+
+ARM build under qemu, as above (`KH1_HOST_CLOCK=2`, `KH1_HOST_PPPPROF=1`). The old and new builds ran side by side
+in the shared VM, twice; the absolute times move with the VM's load (other sessions' tests), so each pair is
+compared with itself.
+
+| part | pair 1 old | pair 1 new | pair 2 old | pair 2 new |
+| --- | --- | --- | --- | --- |
+| `w_ppp` | 5,415 | **4,095 (-24 %)** | 7,411 | **6,208 (-16 %)** |
+| registers | 4,120 (76.1 %) | **2,957 (72.2 %)** | 5,525 (74.6 %) | **4,582 (73.8 %)** |
+| records | 668 | 493 | 915 | 658 |
+| bulk vertices | 626 | 644 | 970 | 967 |
+| CLUT loads (pipes' own) | 666 | 222 | 908 | 333 |
+
+The sprite loops' time stays in "registers" (no clock read more a record), so the registers fall by 17-28 % in
+milliseconds and their share only by one to four points: the records and CLUT loads shrink with them. With one
+switch at a time (four runs side by side, noisier): `pppskip` alone 5,434 ms against the old 5,943; `pppsprite`
+alone 6,098, no gain measured. A sampling profile of the whole process under qemu (no clock reads) shows the
+decoder's own functions small and no difference in the total past the noise: under qemu the sprite path's cost is
+mostly in the hooks and GS memory's calls it still makes, which the decoder does not remove. qemu's times are not
+the Vita's; the Vita3K and hardware figures come from the next batch build (`pppprof=1` on the `tt` route, with
+`pppsprite=0 pppskip=0` against the defaults).

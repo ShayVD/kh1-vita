@@ -321,6 +321,16 @@ static void host_clock_report(void) {
                     printf("; counts");
                     for (i = 0; i < KH1_RB_N; i++) printf(" %u", kh1_rb_n[i]);
                     printf("\n");
+                    { /* #227 (natp13hit): natone's P13 packets by part with rbtime=2 */
+                        extern int kh1_vu1_p13hit;
+                        extern u32 kh1_rb13_us[4], kh1_rb13_n;
+                        extern u32 kh1_vu1_p13chk[2], kh1_vu1_s13_n[2];
+                        printf("kh1-host: natp13hit=%d: P13 chains' summaries %u kept, %u made; rbtime=2 P13 packets %u: owe %u "
+                               "us, header and stubs %u, matrices %u, registers %u; check mode (bits 1 and 16): %u flushes of "
+                               "owed unpacks compared, %u differed\n", kh1_vu1_p13hit, kh1_vu1_s13_n[0], kh1_vu1_s13_n[1],
+                               kh1_rb13_n, kh1_rb13_us[0], kh1_rb13_us[1], kh1_rb13_us[2], kh1_rb13_us[3], kh1_vu1_p13chk[0],
+                               kh1_vu1_p13chk[1]);
+                    }
                 }
             }
             { /* 2026-11-12 (dma-walk: natp23diag, vu1.c z23diag.h; summed over the run) */
@@ -997,6 +1007,17 @@ static void summary(void) {
     fprintf(stderr, "kh1-host: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
             "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n", kh1_pipes_pppgpu,
             kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes);
+    { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
+        extern int kh1_dma_pppsprite, kh1_dma_pppskip;
+        extern u32 kh1_dma_spr_loops, kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad;
+        extern u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_n, kh1_pipes_rep_chk, kh1_pipes_rep_bad;
+        fprintf(stderr, "kh1-host: pppsprite=%d: %u sprite loops decoded in bulk (%u with their vertices one by one); "
+                "check mode: %u loops compared, %u with differences\n", kh1_dma_pppsprite, kh1_dma_spr_loops,
+                kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad);
+        fprintf(stderr, "kh1-host: pppskip=%d: %u CLUT loads repeated with no lookup, %u palette answers repeated; check "
+                "mode: %u / %u repeats done in full, %u / %u of them not the same\n", kh1_dma_pppskip, kh1_gsmem_rep_n,
+                kh1_pipes_rep_n, kh1_gsmem_rep_chk, kh1_pipes_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_bad);
+    }
     fprintf(stderr,"kh1-host: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
             "out\n",kh1_ppp_ffwd,kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
@@ -1702,6 +1723,14 @@ int main(int argc, char **argv) {
             kh1_dma_pppprof = atoi(getenv("KH1_HOST_PPPPROF")) != 0;
             kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
         }
+        if (getenv("KH1_HOST_PPPSPRITE")) { /* issue 223: config pppsprite= (dmawalk.c, gsregs.c) */
+            extern int kh1_dma_pppsprite;
+            kh1_dma_pppsprite = atoi(getenv("KH1_HOST_PPPSPRITE"));
+        }
+        if (getenv("KH1_HOST_PPPSKIP")) { /* issue 223: config pppskip= (dmawalk.c, gsmem.c, pipes.c) */
+            extern int kh1_dma_pppskip;
+            kh1_dma_pppskip = atoi(getenv("KH1_HOST_PPPSKIP"));
+        }
         if (getenv("KH1_HOST_PPPSTRIP")) { /* 2026-11-10: config pppstrip= (gsregs.c) */
             extern int kh1_gs_pppstrip;
             kh1_gs_pppstrip = atoi(getenv("KH1_HOST_PPPSTRIP"));
@@ -1943,6 +1972,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATONETPL")) kh1_vu1_bd_tpl = atoi(getenv("KH1_HOST_NATONETPL")); /* 2026-11-13: 0 as before, 2 check */
         if (getenv("KH1_HOST_NATONEKEY")) kh1_vu1_bd_keyed = atoi(getenv("KH1_HOST_NATONEKEY")); /* 2026-11-13: 0 as before */
         if (getenv("KH1_HOST_RBTIME")) kh1_rbtime = atoi(getenv("KH1_HOST_RBTIME")); /* 2026-11-13: the mesh sends timed */
+        if (getenv("KH1_HOST_NATP13HIT")) { /* #227: 0 natcall's owed unpacks and natone's P13 slots as before */
+            extern int kh1_vu1_p13hit;
+            kh1_vu1_p13hit = atoi(getenv("KH1_HOST_NATP13HIT"));
+        }
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
         if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */
             extern int kh1_vu1_z23diag;
