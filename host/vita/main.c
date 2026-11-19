@@ -773,8 +773,10 @@
  *                             interpolation, bit 1 the reverb (both cores in four lanes), bit 2 the master volumes;
  *                             2026-11-11: bit 3 the ADPCM decode in two parts, bit 4 the envelope pass (a shift for
  *                             its division, its runs four at a time), bit 5 the reverb's memory in blocks, bit 6 the
- *                             noise generator's quiet stretches at once; 127 (the default) all, 7 0.0.47's, 0 the
- *                             plain C.  The same samples either way
+ *                             noise generator's quiet stretches at once; 2026-11-19 (#216): bit 7 skips a silent
+ *                             voice's interpolation and sums, bit 8 sums a dry-only or wet-only voice into two sums,
+ *                             not four; 511 (the default) all, 127 the mix before #216, 7 0.0.47's, 0 the plain C.
+ *                             The same samples either way
  *       iopcb=N               2026-11-09: 1 (the default) the sound driver's callbacks (the ones it calls through
  *                             tables in its data) run as the build's C; 0 leaves them to the IOP interpreter
  *       iopcbab=1             2026-11-09: iopcb 1 and 0 by turns, a watchdog window each (an A/B in one run)
@@ -787,6 +789,8 @@
  *       iopmemab=1            2026-11-11: iopmem 1 and 0 by turns, a watchdog window each
  *       sndrec=1              2026-11-11: records everything the sound driver takes from the game into
  *                             ux0:data/kh1/sndrec.bin (tests/host/snd_test.c replays it); off by default
+ *       sndprof=1             2026-11-19 (#216): a "sound by pass" line each window, the mix's time split by pass
+ *                             and its voices counted (spu2.c); off by default (it reads the clock per pass and block)
  *       wide=N                how the picture fills the 960 x 544 screen (docs/vita-build.md "Wide screen"): 1 (the
  *                             default) a 16:9 view, hor+ (the 3D sees more at the sides, host/port/view.c), the HUD's
  *                             gauges and command menu at the screen's edges, menus and text in the centred 4:3
@@ -1728,6 +1732,11 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_vita_snd_queued, kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_iop_interp - snd_interp0,
                  kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full, kh1_spu2_neon, (kh1_snd_lock_us - snd_lock0) / 1000,
                  (kh1_snd_drain_us - snd_drain0) / 1000, kh1_snd_drain_insns - snd_dins0, kh1_iop_cb, kh1_iop_mem_fast);
+            { /* 2026-11-19 (#216): config.txt sndprof=1, the mix by pass (audio.c) */
+                extern int kh1_spu2_prof;
+                void kh1_vita_snd_prof_report(void);
+                if (kh1_spu2_prof) kh1_vita_snd_prof_report();
+            }
             snd_interp0 = kh1_iop_interp;
             snd_lock0 = kh1_snd_lock_us;
             snd_drain0 = kh1_snd_drain_us;
@@ -5119,6 +5128,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "iopmem") == 0) kh1_iop_mem_fast = atoi(v); /* 2026-11-11: iop.c's fast translated driver */
     else if (strcmp(line, "iopmemab") == 0) iop_mem_ab = atoi(v);
     else if (strcmp(line, "sndrec") == 0) kh1_vita_snd_rec = atoi(v); /* 2026-11-11: audio.c's sound recording */
+    else if (strcmp(line, "sndprof") == 0) { extern int kh1_spu2_prof; kh1_spu2_prof = atoi(v); } /* #216: the mix by pass */
     else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);

@@ -74,6 +74,15 @@ static void snd_lock(void) { sceKernelLockLwMutex(&snd_mutex, 1, 0); }
 static u32 snd_clock(void) { return (u32)sceKernelGetProcessTimeWide(); }
 extern u32 (*kh1_snd_clock_us)(void);
 static void snd_unlock(void) { sceKernelUnlockLwMutex(&snd_mutex, 1); }
+/* spu2.c's sndprof=1 (2026-11-19, #216): its passes' clock, the process clock's microseconds in nanoseconds */
+enum { KH1_SP_NOISE, KH1_SP_ENV, KH1_SP_WAVE, KH1_SP_DECODE, KH1_SP_SUMS, KH1_SP_REVERB, KH1_SP_MASTER, KH1_SP_T };
+enum { KH1_SP_STRETCHES, KH1_SP_VOICES, KH1_SP_ENV0, KH1_SP_VOL0, KH1_SP_ENDED, KH1_SP_BLOCKS, KH1_SP_SAMPLES, KH1_SP_CLOCKS,
+       KH1_SP_N };
+extern int kh1_spu2_prof, kh1_spu2_neon;
+extern u64 (*kh1_spu2_clock_ns)(void);
+extern u64 kh1_spu2_prof_ns[KH1_SP_T];
+extern u32 kh1_spu2_prof_n[KH1_SP_N];
+static u64 snd_clock_ns(void) { return (u64)sceKernelGetProcessTimeWide() * 1000u; }
 
 static int tick_thread(SceSize args, void *argp) {
     (void)args;
@@ -256,6 +265,28 @@ void kh1_vita_audio_init(void) {
     sceKernelCreateLwMutex(&snd_mutex, "kh1_snd", 0, 0, 0);
     kh1_snd_set_lock(snd_lock, snd_unlock);
     kh1_snd_clock_us = snd_clock;
+    if (kh1_spu2_prof) kh1_spu2_clock_ns = snd_clock_ns;
     kh1_snd_started = start_output;
     kh1_snd_wanted = 1;
+}
+
+/* 2026-11-19 (#216): config.txt sndprof=1, the mix by pass (spu2.c), a line each watchdog window after the sound line.
+ * Off by default: it reads the process clock twice a pass a voice and twice an ADPCM block (the line counts the reads;
+ * each costs the mixer about a syscall's time, so take them out before comparing with a sndprof=0 run). */
+void kh1_vita_snd_prof_report(void) {
+    static u64 ns0[KH1_SP_T];
+    static u32 n0[KH1_SP_N];
+    u64 ns[KH1_SP_T];
+    u32 n[KH1_SP_N];
+    int i;
+    for (i = 0; i < KH1_SP_T; i++) ns[i] = kh1_spu2_prof_ns[i] - ns0[i], ns0[i] += ns[i];
+    for (i = 0; i < KH1_SP_N; i++) n[i] = kh1_spu2_prof_n[i] - n0[i], n0[i] += n[i];
+    vlog("kh1-vita: sound by pass: %u ms clears+noise, %u envelope, %u interpolation, %u ADPCM decode, %u volumes+sums, "
+         "%u reverb, %u master; %u stretches, %u voice-stretches (%u silent by envelope, %u by volume, %u ended), "
+         "%u blocks, %u clock reads, sndneon=%d\n",
+         (u32)(ns[KH1_SP_NOISE] / 1000000), (u32)(ns[KH1_SP_ENV] / 1000000),
+         (u32)((ns[KH1_SP_WAVE] - ns[KH1_SP_DECODE]) / 1000000), (u32)(ns[KH1_SP_DECODE] / 1000000),
+         (u32)(ns[KH1_SP_SUMS] / 1000000), (u32)(ns[KH1_SP_REVERB] / 1000000), (u32)(ns[KH1_SP_MASTER] / 1000000),
+         n[KH1_SP_STRETCHES], n[KH1_SP_VOICES], n[KH1_SP_ENV0], n[KH1_SP_VOL0], n[KH1_SP_ENDED], n[KH1_SP_BLOCKS],
+         n[KH1_SP_CLOCKS], kh1_spu2_neon);
 }
