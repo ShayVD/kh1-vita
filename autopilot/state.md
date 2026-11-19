@@ -106,7 +106,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "owner_login": "ShayVD",
  "push_autopilot": true,
  "gating": [],
- "pr_after_batch": 15
+ "prs": [
+  {
+   "n": 210,
+   "url": "https://github.com/ShayVD/kh1-vita/pull/210",
+   "branch": "feat/autopilot-phase8",
+   "from": "autopilot after batch 15 (17f0f171), state.md left out",
+   "at": "2026-11-19T08:50Z"
+  }
+ ]
 }
 ```
 
