@@ -250,7 +250,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "issue": 217,
       "branch": "auto/217-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
-      "step": "make test",
+      "step": "passed; waits for batch 23",
       "note": "ik override neon bit 10, -7.6% game thread on host; route di3scene"
     }
   ],
