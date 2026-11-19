@@ -22,6 +22,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/pipes.c",
         "docs/gs-frame-op.md"
       ]
+    },
+    {
+      "issue": 216,
+      "branch": "auto/216-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-216",
+      "pids": [],
+      "started_at": "2026-11-19T11:34:00Z",
+      "files": [
+        "host/port/spu2.c",
+        "host/port/iop.c",
+        "host/vita/audio.c",
+        "host/vita/main.c",
+        "tests/host/snd_test.c",
+        "docs/"
+      ]
     }
   ],
   "last_good": "4f5d1c28ff4e844379e5d62f8f7bfac2ebbe7480",
