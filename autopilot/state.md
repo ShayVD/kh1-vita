@@ -121,6 +121,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "cutscene ~23/s, game thread full (own code 1.28 s/window); sound on core 0 in 74/77 windows; filed #217, #218",
       "dir": "runtime/hw-manual-20261119-di"
+    },
+    {
+      "what": "owner hand-played DI room 3 cutscene with sndcore=1 (A/B vs sndcore=-1), then world 2 rooms 0/3",
+      "at": "2026-11-19",
+      "result": "cutscene 47.9 vs 46.7 shown/2s (core 1 slightly better); fight favoured floating; posted on #218; filed #222 (world 2 GPU-bound dips)",
+      "dir": "runtime/hw-manual-20261119-di2"
     }
   ],
   "perf_candidates": [],
@@ -163,7 +169,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 11
+    "count": 12
   },
   "round": {
     "n": 1,
