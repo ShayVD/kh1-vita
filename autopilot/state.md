@@ -111,6 +111,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "room 24 fight ~20/s: core 1 full (GS worker w_ppp_ref up to 850 ms + sound 650-800 ms); filed #213",
       "dir": "runtime/hw-manual-20261119-tt"
+    },
+    {
+      "what": "owner hand-played TT room 24 fight with sndcore=-1 (config.txt edited at owner's request)",
+      "at": "2026-11-19",
+      "result": "room 24 24.8/s vs 22.9, worst 14.0 vs 8.5, GS-worker wait halved; posted on #213; owner felt it ran better",
+      "dir": "runtime/hw-manual-20261119-sndcore"
     }
   ],
   "perf_candidates": [],
