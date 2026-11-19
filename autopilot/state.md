@@ -11,17 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "phase": 8,
  "workers": [
   {
-   "issue": 190,
-   "branch": "auto/190-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-190",
-   "pids": [],
-   "started_at": "2026-11-19T09:40:00Z",
-   "files": [
-    "host/port/texcache.c",
-    "host/vita/main.c"
-   ]
-  },
-  {
    "issue": 206,
    "branch": "auto/206-1",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-206",
@@ -129,7 +118,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [],
+ "gating": [
+  {
+   "issue": 190,
+   "branch": "auto/190-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-190",
+   "pids": [],
+   "started_at": "2026-11-19T09:40:00Z",
+   "files": [
+    "host/port/texcache.c",
+    "host/vita/main.c",
+    "docs/di-texture-lookup-stall.md"
+   ],
+   "step": "gating: make test",
+   "next": "batch 17"
+  }
+ ],
  "prs": [
   {
    "n": 210,
