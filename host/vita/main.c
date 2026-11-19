@@ -610,6 +610,10 @@
  *                             room load's large copy no longer fails and leaves the GPU frame on the GS worker; 0 one
  *                             buffer grown to 1.5 times a frame's need, as before; 2 the chunks checked (each entry
  *                             hashed as copied and after its submit, on the frameparts=1 line)
+ *       snapback=0            #204 (#195): 1, the default: after the frame's copy fails (the GPU frame on the GS
+ *                             worker), the copies are tried again later, the gap doubling while tries fail; 0 given up
+ *                             for good, as before #195 (docs/gs-frame-op.md "Back to the copies"; the old form,
+ *                             snapchunk= plus 10, still works)
  *       natmapc2=5            2026-11-15 the default (C2 / C3): the chain's state from the game's set-up data and its
  *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
@@ -753,8 +757,8 @@
  *       sndcore=N             pins the sound's tick thread and mixer to core N (0, 1 or 2); -1 lets them run on any
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
  *                             threads on the fourth core (shared with the system).  Refused (no CapUnlocker): with
- *                             no sndcore= line the tick thread and the mixer go to core 1, the GS worker's (0.7.10);
- *                             with sndcore=3 written out, back to any of cores 0-2.  sndcore=-1 is the off switch
+ *                             no sndcore= line the tick thread and the mixer run on any of cores 0-2 (#213; 0.7.10
+ *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch)
  *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
@@ -780,8 +784,10 @@
  *                             interpolation, bit 1 the reverb (both cores in four lanes), bit 2 the master volumes;
  *                             2026-11-11: bit 3 the ADPCM decode in two parts, bit 4 the envelope pass (a shift for
  *                             its division, its runs four at a time), bit 5 the reverb's memory in blocks, bit 6 the
- *                             noise generator's quiet stretches at once; 127 (the default) all, 7 0.0.47's, 0 the
- *                             plain C.  The same samples either way
+ *                             noise generator's quiet stretches at once; 2026-11-19 (#216): bit 7 skips a silent
+ *                             voice's interpolation and sums, bit 8 sums a dry-only or wet-only voice into two sums,
+ *                             not four; 511 (the default) all, 127 the mix before #216, 7 0.0.47's, 0 the plain C.
+ *                             The same samples either way
  *       iopcb=N               2026-11-09: 1 (the default) the sound driver's callbacks (the ones it calls through
  *                             tables in its data) run as the build's C; 0 leaves them to the IOP interpreter
  *       iopcbab=1             2026-11-09: iopcb 1 and 0 by turns, a watchdog window each (an A/B in one run)
@@ -794,6 +800,8 @@
  *       iopmemab=1            2026-11-11: iopmem 1 and 0 by turns, a watchdog window each
  *       sndrec=1              2026-11-11: records everything the sound driver takes from the game into
  *                             ux0:data/kh1/sndrec.bin (tests/host/snd_test.c replays it); off by default
+ *       sndprof=1             2026-11-19 (#216): a "sound by pass" line each window, the mix's time split by pass
+ *                             and its voices counted (spu2.c); off by default (it reads the clock per pass and block)
  *       wide=N                how the picture fills the 960 x 544 screen (docs/vita-build.md "Wide screen"): 1 (the
  *                             default) a 16:9 view, hor+ (the 3D sees more at the sides, host/port/view.c), the HUD's
  *                             gauges and command menu at the screen's edges, menus and text in the centred 4:3
@@ -1757,6 +1765,11 @@ static int watchdog(SceSize args, void *argp) {
                  kh1_vita_snd_queued, kh1_snd_ticks - snd_ticks0, kh1_iop_insns - snd_insns0, kh1_iop_interp - snd_interp0,
                  kh1_spu2_voices_on(), kh1_snd_rpcs, kh1_snd_fifo_full, kh1_spu2_neon, (kh1_snd_lock_us - snd_lock0) / 1000,
                  (kh1_snd_drain_us - snd_drain0) / 1000, kh1_snd_drain_insns - snd_dins0, kh1_iop_cb, kh1_iop_mem_fast);
+            { /* 2026-11-19 (#216): config.txt sndprof=1, the mix by pass (audio.c) */
+                extern int kh1_spu2_prof;
+                void kh1_vita_snd_prof_report(void);
+                if (kh1_spu2_prof) kh1_vita_snd_prof_report();
+            }
             snd_interp0 = kh1_iop_interp;
             snd_lock0 = kh1_snd_lock_us;
             snd_drain0 = kh1_snd_drain_us;
@@ -4734,6 +4747,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "frameparts") == 0) kh1_vita_frameparts = atoi(v) != 0; /* #182: opt-in profiling */
     else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
+    else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
     else if (strcmp(line, "drawrep") == 0) { extern int kh1_vita_drawrep; kh1_vita_drawrep = atoi(v); } /* 2026-11-14 */
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "skipmap") == 0) { extern int kh1_dma_skipmap; kh1_dma_skipmap = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
@@ -5153,6 +5167,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "iopmem") == 0) kh1_iop_mem_fast = atoi(v); /* 2026-11-11: iop.c's fast translated driver */
     else if (strcmp(line, "iopmemab") == 0) iop_mem_ab = atoi(v);
     else if (strcmp(line, "sndrec") == 0) kh1_vita_snd_rec = atoi(v); /* 2026-11-11: audio.c's sound recording */
+    else if (strcmp(line, "sndprof") == 0) { extern int kh1_spu2_prof; kh1_spu2_prof = atoi(v); } /* #216: the mix by pass */
     else if (strcmp(line, "iopcb") == 0) kh1_iop_cb = atoi(v); /* 2026-11-09: iop.c, before the driver loads */
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);

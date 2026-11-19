@@ -11,6 +11,7 @@
  *   snd_test REC --from T0 --to T1 ...         # compare (and time) only ticks T0..T1 (the replay still runs them all)
  *   snd_test REC --wav OUT.wav                 # also write the first setting's output
  *   snd_test REC --stop T --nofork 7:1         # the first T ticks only, in this process (for a profiler)
+ *   snd_test REC --prof 127:1 255:1            # also the mix by pass (spu2.c's sndprof, 2026-11-19 #216) per setting
  *
  * It runs on any host: the recording holds every byte the driver took from the EE, so no EE address is read (the
  * replay's hooks in iop.c).  The ARM builds (-mfpu=neon under qemu-arm, or aarch64) run the NEON forms; elsewhere
@@ -35,6 +36,11 @@ extern u32 (*kh1_spu2_replay_env)(u32 param);
 extern int kh1_spu2_neon;
 extern int kh1_iop_mem_fast;
 extern u32 kh1_spu2_calls[8];
+extern int kh1_spu2_prof;
+extern u64 (*kh1_spu2_clock_ns)(void);
+extern u64 kh1_spu2_prof_ns[7];
+extern u32 kh1_spu2_prof_n[8];
+static int prof; /* --prof: spu2.c's per-pass times and voice counts */
 
 static u8 *rec;
 static u32 stop_at = 0xFFFFFFFFu; /* --stop T: the replay ends after T ticks (a profile's short run) */
@@ -85,7 +91,15 @@ typedef struct {
     double tick_s, mix_s;
     u32 ticks, insns, bad;
     u32 calls[8];
+    u64 prof_ns[7];
+    u32 prof_n[8];
 } Stats;
+
+static u64 clock_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (u64)t.tv_sec * 1000000000u + (u64)t.tv_nsec;
+}
 
 /* one replay: every tick's 200 stereo samples into out; the time of ticks t0..t1 */
 static void replay(int neon, int mem, s16 *out, u32 t0, u32 t1, Stats *st) {
@@ -98,6 +112,8 @@ static void replay(int neon, int mem, s16 *out, u32 t0, u32 t1, Stats *st) {
     kh1_spu2_reset();
     kh1_spu2_neon = neon;
     kh1_iop_mem_fast = mem;
+    kh1_spu2_prof = prof;
+    kh1_spu2_clock_ns = clock_ns;
     kh1_iop_replay_other = other;
     kh1_iop_replay_no_ee = 1;
     kh1_spu2_replay_env = env;
@@ -142,6 +158,8 @@ static void replay(int neon, int mem, s16 *out, u32 t0, u32 t1, Stats *st) {
     st->insns = kh1_iop_insns;
     st->bad = n_bad;
     memcpy(st->calls, kh1_spu2_calls, sizeof st->calls);
+    memcpy(st->prof_ns, kh1_spu2_prof_ns, sizeof st->prof_ns);
+    memcpy(st->prof_n, kh1_spu2_prof_n, sizeof st->prof_n);
 }
 
 int main(int argc, char **argv) {
@@ -164,6 +182,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
         else if (!strcmp(argv[i], "--stop") && i + 1 < argc) stop_at = (u32)strtoul(argv[++i], 0, 0);
         else if (!strcmp(argv[i], "--nofork")) no_fork = 1;
+        else if (!strcmp(argv[i], "--prof")) prof = 1;
         else if (nset < 32) sets[nset++] = argv[i];
     }
     if (!nset)
@@ -230,9 +249,21 @@ int main(int argc, char **argv) {
             fail = 1;
         } else
             printf("same\n");
-        printf("snd_test:   forms run: reverb C %u, run4 %u, run4b %u; decode %u, split %u; wave %u, lin %u\n",
+        printf("snd_test:   forms run: reverb C %u, run4 %u, run4b %u; decode %u, split %u; wave %u, lin %u; quiet skipped %u\n",
                stats[i].calls[0], stats[i].calls[1], stats[i].calls[2], stats[i].calls[3], stats[i].calls[4],
-               stats[i].calls[5], stats[i].calls[6]);
+               stats[i].calls[5], stats[i].calls[6], stats[i].calls[7]);
+        if (prof) { /* the whole replay's passes, per 2 s of sound (480 ticks); the clock reads' own time included */
+            const u64 *p = stats[i].prof_ns;
+            const u32 *q = stats[i].prof_n;
+            double k = q[0] ? 1e-6 * 480.0 / (q[0] / 1.0) : 0; /* stretches: one a tick here (200 frames) */
+            printf("snd_test:   by pass, ms per 2 s: noise+clear %.2f, envelope %.2f, interpolation %.2f, decode %.2f, "
+                   "sums %.2f, reverb %.2f, master %.2f\n",
+                   p[0] * k, p[1] * k, (p[2] - p[3]) * k, p[3] * k, p[4] * k, p[5] * k, p[6] * k);
+            printf("snd_test:   per 2 s: %.1f voice-stretches (%.1f silent by envelope, %.1f by volume, %.1f ended), "
+                   "%.0f blocks, %.0f voice samples, %.0f clock reads\n",
+                   q[1] * 480.0 / q[0], q[2] * 480.0 / q[0], q[3] * 480.0 / q[0], q[4] * 480.0 / q[0], q[5] * 480.0 / q[0],
+                   q[6] * 480.0 / q[0], q[7] * 480.0 / q[0]);
+        }
         if (stats[i].bad) fail = 1;
         if (i && stats[i].insns != stats[0].insns) {
             printf("snd_test:   the IOP instruction count differs from the first's (%u)\n", stats[0].insns);
