@@ -59,7 +59,9 @@ Answers to the issue's questions:
   (texels held stayed 12,156 K and nothing was dropped, consistent with a full budget of entries all drawn this frame, and
   also with an allocation failure while newlib's arena stayed at its 163,376 KiB maximum); the new `texrefuse` line
   counts them by reason.
-- **The 123-long candidate chain:** `index_max_chain` is a maximum since boot, never reset per window. It reached 123 at
+- **The 123-long candidate chain:** in this 0.0.170 log `index_max_chain` is a maximum since boot, never reset per
+  window (since #190 the watchdog resets it after each texture layouts line, so newer logs show each window's own
+  maximum). It reached 123 at
   log line 14,150, long before the stall, and stays there. In the stall windows a search visits ~13 bucket entries
   (2,209 visits / 170 searches) and the stamp scan costs 0 ms: the chain is not the cost.
 
