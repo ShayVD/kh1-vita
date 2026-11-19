@@ -232,6 +232,23 @@ gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -
     "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
 "$W/snapchunk_test" > "$W/snapchunk.log" || { cat "$W/snapchunk.log"; exit 1; }
 tail -n 1 "$W/snapchunk.log"
+# #195 / #202 (host/null/pipes.c snap_give_up / snap_try / snap_tried, config snapchunk=): the return to the GPU
+# thread's copies after a failed copy (one forced failure back KH1_SNAP_RETRY frames later with lz_off's switches
+# restored, the retry gap doubling while tries fail, snapchunk=11 never trying, a real failure under a 3 MiB heap
+# cap, and the frames' texels hashed as KH1_HOST_SUBHASH does, the same with and without failures).  Built as
+# snapchunk_test is, with the same sources.
+gcc ${SNAPCC[@]+"${SNAPCC[@]}"} -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
+    -I"$ROOT/host/null" -o "$W/snapback_test" \
+    "$ROOT/tests/host/snapback_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" \
+    "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
+    "$ROOT/host/port/canvas.c" "$ROOT/host/port/batch.c" "$ROOT/host/port/vertex.c" "$ROOT/host/port/target.c" \
+    "$ROOT/host/port/drawstate.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/depth.c" \
+    "$ROOT/host/port/sampler.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texfunc.c" "$ROOT/host/port/primasm.c" \
+    "$ROOT/host/port/ring.c" "$ROOT/third_party/vita-port-kit/vita/runtime/ring/vpk_ring.c" "$ROOT/host/port/cmdbuf.c" \
+    "$ROOT/host/port/drawstat.c" "$ROOT/host/port/palcache.c" "$ROOT/host/port/texcache.c" \
+    "$ROOT/host/port/shadergen.c" "$ROOT/host/port/gxmrec.c" "$ROOT/host/port/natdraw.c"
+"$W/snapback_test" > "$W/snapback.log" || { cat "$W/snapback.log"; exit 1; }
+tail -n 1 "$W/snapback.log"
 # #188 (#179, host/null/texrefuse.h, config texrefuse=): tex_lookup's memo of the texture cache's refusals against
 # host/port/texcache.c at its budget (refused textures read 400 times with texrefuse=0, 4 with texrefuse=1; the same
 # answers either way, a new stamp, an eviction and the period asked again).  Built as snapchunk_test is: the
