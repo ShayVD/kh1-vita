@@ -34,6 +34,7 @@
 #include "platform/primprep.h"
 #include "platform/palcache.h"
 #include "platform/texcache.h"
+#include "platform/texfunc.h" /* (#209: KH1_TFX_*) */
 #include "platform/shadergen.h"
 #include "platform/natdraw.h"
 #include "platform/deep_profile.h"
@@ -1357,7 +1358,7 @@ extern int kh1_cmd_in_gum; /* #197 (cmdbuf.c): the Gummi's cached runs counted a
  *   ops' alpha known to be 1.0 (the Gummi's ops all blend and test alpha).  An untextured op's state leaves the texture
  *   and palette slots out (cmdbuf.c does not compare them for it) */
 int kh1_pipes_gumtex;
-u32 kh1_pipes_gt[21];
+u32 kh1_pipes_gt[25]; /* (22-24: as 14-16 for the ops ga_op finds exactly opaque, gumtex=2) */
 #define GT_STATES 256
 #define GT_FRAME 64
 typedef struct {
@@ -1374,7 +1375,7 @@ typedef struct { /* a segment of ops that may be reordered (0 strictly, 1 with t
     u16 st[GT_FRAME], n, ops;
     u8 ok;
 } GtSeg;
-static GtSeg gt_sg[2];
+static GtSeg gt_sg[3]; /* (2: the ops ga_op finds exactly opaque, gumtex=2) */
 static void gt_seg_end(u32 k) {
     GtSeg *g = &gt_sg[k];
     if (g->ok && g->ops >= 2) {
@@ -1384,11 +1385,14 @@ static void gt_seg_end(u32 k) {
     g->n = g->ops = 0;
     g->ok = 0;
 }
+static void ga_frame(void); /* (#209, below) */
 /* the frame's end (frame_begin) */
 static void gt_frame(void) {
     if (gt_last >= 0 || gt_nfs) {
         gt_seg_end(0);
         gt_seg_end(1);
+        gt_seg_end(2);
+        ga_frame();
         kh1_pipes_gt[0]++;
         kh1_pipes_gt[6] += gt_nfs;
         kh1_pipes_gt[8] += gt_nft;
@@ -1401,16 +1405,127 @@ static void gt_frame(void) {
     gt_nfs = gt_nft = gt_fch = 0;
     gt_end = gt_pass = 0;
 }
+/* #209 (config gumtex=2, host KH1_HOST_GUMTEX=2; profiling, off by default; docs/tt-room10-walks.md "F3c"): whether
+ * each Gummi op's blend is exactly "off".  The op blends Cs x As + Cd x (1 - As) (ALPHA 0x44) and tests alpha; where
+ * every fragment it keeps has As = 128, the blend gives Cs, so the op could draw opaque, and in any order but for GEQUAL
+ * depth ties.  As is the lit vertex's alpha, its colour block's A.w (shadergen.c: floor(clamp(A.w, 0, 255))) times, for
+ * a TCC 1 MODULATE texture, the texel's palette alpha / 128.  An op passes when: every colour block it hands over
+ * (mats[2 + b], natdraw.h natgummivb's order) has A.w in [128, 129); its texture's entries in use (the indices the
+ * cached texels hold, texcache.h) have alpha 0 or 128; the alpha test keeps 128 and, when an entry of alpha 0 is in
+ * use, discards 0; a texture with an alpha 0 entry is not filtered bilinear (a filtered edge mixes 0 and 128); and
+ * nothing else makes As (TFX MODULATE or DECAL with TCC 1, or TCC 0; no TEXA; every record cached).  kh1_pipes_ga[]:
+ *   0 ops checked, 1 that pass, 2 failing a colour block, 3 passing ops with a block's A.w not exactly 128.0 (only
+ *   its floor is), 4 failing a palette alpha, 5 failing the alpha test, 6 failing the filter, 7 failing for another
+ *   reason (8-bit blend form, TFX, TEXA, an uncached record, texels or palette not readable), 8 textured ops, 9 of them
+ *   with an alpha 0 entry in use, 10 colour blocks checked, 11 failing, 12 frames counted, 13 the most failing ops in a
+ *   frame, 14 frames where every op passed.  kh1_pipes_ga_hist[0][a]: failing blocks whose floor(A.w) is a (255: 255
+ *   or more); [1][a]: ops using a palette entry of alpha a.  The slots are read on the GPU thread while the worker
+ *   may refill one; a slot a draw of this frame uses is not refilled (palcache.h, texcache.h), so at most a stale
+ *   frame's op is miscounted */
+u32 kh1_pipes_ga[15], kh1_pipes_ga_hist[2][256];
+static u32 ga_ffail, ga_fops;
+typedef struct { /* a texture slot's indices in use, kept while the slot holds the same texels */
+    const u32 *tex;
+    u32 lo, hi, hash, n, used[8];
+} GaTex;
+static GaTex *ga_tx;
+static void ga_frame(void) {
+    if (!ga_fops) return;
+    kh1_pipes_ga[12]++;
+    if (!ga_ffail) kh1_pipes_ga[14]++;
+    if (ga_ffail > kh1_pipes_ga[13]) kh1_pipes_ga[13] = ga_ffail;
+    ga_ffail = ga_fops = 0;
+}
+static int ga_keeps(u32 a) {
+    const KH1AtestState *t = &last_d.atest;
+    u32 dk = last_d.pipe[0].shader.discard;
+    return dk == KH1_DISCARD_NONE ? 1 : dk == KH1_DISCARD_FAIL ? kh1_atest(t->atst, a, t->aref) != 0
+                                                                 : kh1_atest(t->atst, a, t->aref) == 0;
+}
+/* the op about to draw (r_native_op_in's mats, nmat, sg): 1 when its blend is exactly "off" */
+static int ga_op(const u32 *mats, u32 nmat, const NatSeg *sg, u32 nsg) {
+    const KH1ShaderKey *k = &last_d.pipe[0].shader;
+    u32 b, i, s, cb = 0, inexact = 0, other = 0, tst = 0, flt = 0, pf = 0, has0 = 0, alph[8] = { 0 };
+    kh1_pipes_ga[0]++;
+    ga_fops++;
+    for (b = 2; b < nmat; b++) { /* the colour blocks: row 3's w */
+        f32 a;
+        memcpy(&a, &mats[b * 16 + 15], 4);
+        kh1_pipes_ga[10]++;
+        if (a >= 128.0f && a < 129.0f) {
+            if (a != 128.0f) inexact = 1;
+            continue;
+        }
+        cb = 1;
+        kh1_pipes_ga[11]++;
+        kh1_pipes_ga_hist[0][!(a > 0.0f) ? 0 : a >= 255.0f ? 255 : (u32)a]++;
+    }
+    for (s = 0; s < nsg && !other; s++) {
+        const u32 *q = sg[s].p;
+        for (i = 0; i < sg[s].nrec; i++, q += KH1_NAT_REC_QW(q) * 4)
+            if (!(q[3] & KH1_NAT_VB)) other = 1;
+    }
+    if (last_d.pipe[0].blend && last_d.blend.abcd != 0x44) other = 1;
+    if (k->tex && k->tcc) {
+        s16 ts = rec->tslot, ps = rec->pslot;
+        const KH1TexSlot *t = tex && ts >= 0 && ts < KH1_TEXCACHE_SLOTS ? &tex->slot[ts] : 0;
+        const KH1PalSlot *p = pal && ps >= 0 && ps < KH1_PALCACHE_SLOTS ? &pal->slot[ps] : 0;
+        kh1_pipes_ga[8]++;
+        if (k->texa || (k->tfx != KH1_TFX_MODULATE && k->tfx != KH1_TFX_DECAL) || !t || !t->tex || !t->n || !p || !p->n)
+            other = 1;
+        else {
+            GaTex *g;
+            if (!ga_tx && !(ga_tx = (GaTex *)calloc(KH1_TEXCACHE_SLOTS, sizeof *ga_tx))) return 0;
+            g = &ga_tx[ts];
+            if (g->tex != t->tex || g->lo != t->lo || g->hi != t->hi || g->hash != t->hash || g->n != t->n) {
+                g->tex = t->tex;
+                g->lo = t->lo;
+                g->hi = t->hi;
+                g->hash = t->hash;
+                g->n = t->n;
+                memset(g->used, 0, sizeof g->used);
+                for (i = 0; i < t->n; i++) g->used[t->tex[i] >> 5 & 7] |= 1u << (t->tex[i] & 31);
+            }
+            for (i = 0; i < 256; i++)
+                if (g->used[i >> 5] >> (i & 31) & 1) {
+                    u32 a = i < p->n ? p->col[i] >> 24 : 256;
+                    if (a == 256) other = 1;
+                    else alph[a >> 5] |= 1u << (a & 31);
+                }
+            for (i = 0; i < 256; i++)
+                if (alph[i >> 5] >> (i & 31) & 1) {
+                    kh1_pipes_ga_hist[1][i]++;
+                    if (i == 0) has0 = 1;
+                    else if (i != 128) pf = 1;
+                }
+            if (has0) kh1_pipes_ga[9]++;
+            if (has0 && last_d.sampler.linear) flt = 1;
+        }
+    }
+    if (!ga_keeps(128) || (has0 && ga_keeps(0))) tst = 1;
+    if (cb) kh1_pipes_ga[2]++;
+    if (pf) kh1_pipes_ga[4]++;
+    if (tst) kh1_pipes_ga[5]++;
+    if (flt) kh1_pipes_ga[6]++;
+    if (other) kh1_pipes_ga[7]++;
+    if (cb || pf || tst || flt || other) {
+        ga_ffail++;
+        return 0;
+    }
+    kh1_pipes_ga[1]++;
+    if (inexact) kh1_pipes_ga[3]++;
+    return 1;
+}
 static void gt_add(u16 *set, u16 *n, u16 v) {
     u32 i;
     for (i = 0; i < *n && set[i] != v; i++) ;
     if (i == *n && *n < GT_FRAME) set[(*n)++] = v;
 }
 /* a Gummi op about to draw with last_d, rec's tslot / pslot and rec_r's CLAMP */
-static void gt_op(void) {
+static void gt_op(const u32 *mats, u32 nmat, const NatSeg *sg, u32 nsg) {
     const KH1PipeKey *p = &last_d.pipe[0];
     const u8 *b = (const u8 *)&last_d;
-    u32 h = 2166136261u, i, s, ok, ok2, between = 0, k;
+    u32 h = 2166136261u, i, s, ok, ok2, ok3 = 0, between = 0, k, nk = kh1_pipes_gumtex & 2 ? 3 : 2;
     s16 ts = p->shader.tex ? rec->tslot : -1, ps = p->shader.tex ? rec->pslot : -1;
     if (!gt_st && !(gt_st = (GtState *)calloc(GT_STATES, sizeof *gt_st))) return;
     for (i = 0; i < sizeof last_d; i++) h = (h ^ b[i]) * 16777619u;
@@ -1440,6 +1555,7 @@ static void gt_op(void) {
     kh1_pipes_gt[1]++;
     ok2 = last_d.n == 1 && p->ztest != KH1_ZTST_ALWAYS && p->zwrite && !p->stencil && !p->shader.fetch && !last_d.setup;
     ok = ok2 && !p->blend;
+    if (nk == 3) ok3 = ga_op(mats, nmat, sg, nsg) && ok2;
     if (ok) kh1_pipes_gt[10]++;
     if (p->blend) kh1_pipes_gt[11]++;
     if (p->shader.discard) kh1_pipes_gt[12]++;
@@ -1459,11 +1575,12 @@ static void gt_op(void) {
         else {
             if (ok && gt_sg[0].ok) kh1_pipes_gt[15]++;
             if (ok2 && gt_sg[1].ok) kh1_pipes_gt[19]++;
+            if (ok3 && gt_sg[2].ok) kh1_pipes_gt[23]++;
         }
     }
-    for (k = 0; k < 2; k++) {
+    for (k = 0; k < nk; k++) {
         GtSeg *g = &gt_sg[k];
-        u32 o = k ? ok2 : ok;
+        u32 o = k == 2 ? ok3 : k ? ok2 : ok;
         if (!o || between || !g->ok) gt_seg_end(k);
         if (o) {
             g->ok = 1;
@@ -1503,6 +1620,21 @@ static void gt_print(void) {
            kh1_pipes_gt[0] ? (double)kh1_pipes_gt[8] / kh1_pipes_gt[0] : 0.0, kh1_pipes_gt[9], kh1_pipes_gt[10],
            kh1_pipes_gt[11], kh1_pipes_gt[12], kh1_pipes_gt[13], kh1_pipes_gt[14], kh1_pipes_gt[15], kh1_pipes_gt[16],
            kh1_pipes_gt[18], kh1_pipes_gt[19], kh1_pipes_gt[20], kh1_pipes_gt[17], gt_nst, gt_full ? " (table full)" : "");
+    if (kh1_pipes_gumtex & 2) {
+        printf("kh1-host: gumtex=2: %u frames counted, %u with every op exact; %u ops checked, %u exactly opaque (%u with a "
+               "block's A.w not exactly 128.0), failing: colour block %u, palette alpha %u, alpha test %u, bilinear on an "
+               "alpha 0 entry %u, other %u; textured %u (%u with an alpha 0 entry in use); colour blocks %u, %u failing; most "
+               "failing ops in a frame %u; exact segments %u, changes in them %u, after the ideal order %u\n",
+               kh1_pipes_ga[12], kh1_pipes_ga[14], kh1_pipes_ga[0], kh1_pipes_ga[1], kh1_pipes_ga[3], kh1_pipes_ga[2],
+               kh1_pipes_ga[4], kh1_pipes_ga[5], kh1_pipes_ga[6], kh1_pipes_ga[7], kh1_pipes_ga[8], kh1_pipes_ga[9],
+               kh1_pipes_ga[10], kh1_pipes_ga[11], kh1_pipes_ga[13], kh1_pipes_gt[22], kh1_pipes_gt[23], kh1_pipes_gt[24]);
+        for (j = 0; j < 2; j++) {
+            printf("kh1-host: gumtex=2 %s:", j ? "ops by palette alpha in use" : "failing colour blocks by floor(A.w)");
+            for (i = 0; i < 256; i++)
+                if (kh1_pipes_ga_hist[j][i]) printf(" %u:%u", i, kh1_pipes_ga_hist[j][i]);
+            printf("\n");
+        }
+    }
     for (j = 0; j < n; j++) {
         const GtState *t;
         u32 best = GT_STATES, lo, hi;
@@ -1594,7 +1726,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
         }
         kh1_cmd_in_gum = (int)gum;
         if (gum && kh1_pipes_gumtex) { /* (#208: the op's draw state) */
-            gt_op();
+            gt_op(mats, nmat, sg, nsg);
             gd0 = kh1_pipes_nat_draws;
         }
         for (pass = 0; pass < 2; pass++) {

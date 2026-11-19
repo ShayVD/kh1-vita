@@ -522,3 +522,99 @@ That is three subsystems (texcache, shader generator, natgummivb's entries) for 
   exact except for depth ties.
 - **A Vita3K `gumtex=1` run** on the `gummi` route once a batch VPK has this change, for the Vita3K counts beside the
   host's.
+
+## F3c: the Gummi's alpha, checked for an exact blend-off (#209)
+
+2026-11-19. Follow-up to F3b's first "new work found". The question: does every fragment a Gummi op keeps have
+As = 128? Where it does, the op's `add/1/1-sa` blend gives Cs exactly. The op could then draw opaque (no read of the
+target), and F3b's reorder would be exact except for GEQUAL depth ties. **It does not hold for nearly every op: 66 %
+pass, and no frame passes whole. So no blend-off issue is proposed.** The only code change is the measurement:
+config.txt `gumtex=2` (host `KH1_HOST_GUMTEX=2`). It is profiling and off by default. It also turns on everything
+`gumtex=1` counts. Files: host/null/pipes.c (`ga_op`, `ga_frame`, the host's end-of-run lines) and host/vita/main.c
+(the switch, now `atoi(v) & 3`, and the watchdog's `gumtex=2:` line).
+
+### What it checks
+
+For each Gummi native op, at the same point as F3b's `gt_op`, on the GPU thread:
+
+- **Colour blocks.** Every block the op hands over (`mats[2 + b]`, natgummivb's order) must give the vertex alpha
+  128. The shader's alpha is floor(clamp(A.w, 0, 255)) from row 3 (shadergen.c), so A.w must be in [128, 129). The
+  count also notes blocks that pass without being exactly 128.0.
+- **Palette.** For a TCC 1 texture, the palette entries the texture uses must have alpha 0 or 128. "Uses" means the
+  indices the texture cache holds for the bound slot, scanned once per slot content. The alphas come from the bound
+  palette slot (raw GS alpha, 0x80 = 1.0). With MODULATE and Af = 128, As = At.
+- **Alpha test.** It must keep As = 128. When an entry of alpha 0 is in use, it must also discard As = 0
+  (`kh1_atest` with the state's ATST / AREF).
+- **Filter.** A texture with an alpha 0 entry in use must not be filtered bilinear. A filtered edge mixes 0 and 128
+  into alphas between them, and the test (GREATER 0) keeps those.
+- **Anything else** that could make As otherwise: a blend that is not ALPHA 0x44, TFX other than MODULATE / DECAL,
+  TEXA, an uncached record, or a slot that cannot be read.
+
+An op that passes all of these is "exactly opaque". A third segment kind counts F3b's reorder with only such ops
+(`kh1_pipes_gt[22..24]`). The slots are read on the GPU thread while the GS worker may refill one. A slot used by a
+draw of the current frame is not refilled, so at most a stale frame's op could be miscounted.
+
+### Host evidence
+
+F3b's setup (ARM build under qemu-arm, gummi_en.txt to frame 9,000, the same environment, a card holding saves
+04-06 only) with `KH1_HOST_GUMTEX=2`. The `gumtex=1` line and natvbjoin's counts match F3b's exactly (536,067 ops,
+225,385 state changes; 160,611 "another state"), so the check changes nothing drawn. Log:
+runtime/autopilot/runs/auto-209-1/gumtex2.log.
+
+| over the 866 frames with a Gummi op | |
+| --- | --- |
+| ops checked | 536,067 |
+| **exactly opaque** | **355,504 (66.3 %)**; every passing block's A.w was exactly 128.0 |
+| frames where every op passes | **0**; at most 327 failing ops in one frame |
+| failing: a colour block's A.w not 128 | 31,571 ops; 50,084 of 1,618,967 blocks |
+| failing: a palette alpha in use other than 0 / 128 | 106,020 ops |
+| failing: bilinear on a texture with an alpha 0 entry | 150,736 ops |
+| failing: the alpha test, or anything else | 0, 0 |
+| textured ops | 221,833; **all 150,736 that use an alpha 0 entry are filtered bilinear** |
+| F3b's reorder with only the exact ops | 63,098 segments, 13,361 changes in them, **7,631 after the best order** |
+
+An op can fail for more than one reason, so the failure rows overlap.
+
+**Why ops fail:**
+
+- **Translucent blocks.** The failing blocks' floor(A.w) is 96 (35,205 blocks), 64 (7,459), 32 (6,993), and 24, 48
+  and 72 (~150 each). These are parts drawn at 75 %, 50 % or 25 % alpha by the game's own colours
+  (which parts was not traced). Their blend is real, and they must stay ordered after what is behind them.
+- **Graded palettes.** Of the textured ops, 210,619 use an entry of alpha 128 and 150,736 use alpha 0. Nearly every
+  value from 1 to 127 is also in use, in 754 to 40,400 ops each. The P4 / P8 textures have soft (anti-aliased or
+  glowing) edges in their palettes.
+- **Filtered cut-outs.** Every textured op that uses an alpha 0 entry samples bilinear. Even a pure 0 / 128 palette
+  would give in-between alphas at its edges, which the GREATER 0 test keeps and the blend mixes.
+
+So the ops that pass are mostly the untextured flat parts (314,234 ops, 59 %, one state) less the translucent ones,
+plus at least 41,000 textured ops whose textures use only alpha 128.
+
+### What it means for F3b's two ideas
+
+- **An exact blend-off for every Gummi op: no.** A third of the ops need the blend. A per-op blend-off is still
+  exact for the 66 % that pass. It would need the colour block test on the game thread when the entry is handed over
+  (the A.w values are in `ndg_mats`) and a second pipeline per state. That second pipeline adds the very "another
+  state" breaks F3b counts whenever a translucent and an opaque block meet. Its GPU saving (no target read for
+  two-thirds of the Gummi's fragments) can only be priced on the console. It is not proposed as an issue here; see
+  "New work found".
+- **An exact reorder: worth almost nothing.** Restricted to the exact ops, the reorder's segments hold 13,361 state
+  changes. The best order would leave 7,631, saving 5,730 changes of the run's 225,385 (2.5 %, ~6.6 a frame). The
+  exact ops are mostly the flat state, already in long runs. The changes F3b counted come from textured ↔ flat steps,
+  and the textured side is where the failures are.
+
+### Vita3K
+
+The counts need a VPK with this change, which is the coordinator's batch. For context, batch 15's `gummi` run with
+`gumtex=1` (runtime/autopilot/runs/batch-15/gummi-gumtex/kh1.log, 15 windows) shows the same shape as the host: all
+ops blended and alpha-tested, 0 reorderable, and "blend and alpha test left out" bounds of about 10,400-18,200
+changes a window falling to 1,350-2,800. A `gumtex=2` run on the `gummi` route should show the same ~66 % pass rate
+and the same three failure kinds, if the game draws the same parts.
+
+### New work found
+
+- **A Vita3K `gumtex=2` run** on the `gummi` route once a batch VPK has this change, for the console-side counts
+  beside the host's.
+- **Optional, only if a console run shows the GPU fill limits the flight:** a per-op blend-off for the exactly-opaque
+  Gummi ops (the 66 %). Decide it on the game thread from the hit's colour blocks and the texture's palette alphas.
+  Price it first with a console `gumtex=2` run and the GPU time F3b's console run gives. Without a fill-bound
+  console run, it is not worth filing.
