@@ -37,9 +37,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ]
     }
   ],
-  "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
+  "last_good": "95189ff78138020b3a5981b4637a06d73fafcb42",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-19",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-20",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -160,6 +160,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19",
       "what": "sndcore default: float over cores 0-2 (was core 1 since 0.7.10); sndcore=1 off switch"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "keep floating sound default despite cutscene A/B; cutscene slowdown is not the sound: make it more efficient/native (#217)"
     }
   ],
   "attempts": {
@@ -235,20 +239,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "notes_kit": [
     "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
-  ],
-  "held_batch": {
-    "n": 20,
-    "branch": "autopilot-batch-20",
-    "base": "6166db90",
-    "issues": [
-      213
-    ],
-    "merges": [
-      "910bb88e"
-    ],
-    "step": "tested; held for owner sndcore=1 cutscene A/B (#218)",
-    "note": "sndcore default floats (owner decision); dj vtx.kib +2.9% was noise (batch-19 VPK rerun 70.99 vs recorded 69.57)"
-  }
+  ]
 }
 ```
 
