@@ -86,3 +86,86 @@ The one call site that stands out is `func_001636d0`'s plain bone: the inner swi
 bone's angles to its local matrix, the product with its parent's, the three scaled rows and the position), which
 alone takes the 5,008 samples of `func_00162c5c` at one return address (0xf35f8 in this build) and the 1,049 of
 `func_00162848` at another.
+
+## Stage 3: the skeleton's plain bones in one piece (`neon=` bit 10, "ik")
+
+`host/ovr/ik.c` overrides `func_001636d0` (`host/ovr/overrides.tsv`, bit 10 of the `neon=` mask, on by default; the
+game's code runs with `neon=0x3ff` on the Vita, `KH1_HOST_NEON=0x3ff` on the host). The function is the draft the
+build already links (`nonmatchings/session23-match/s23m3__001636d0_394w_b2.c`, shift/drafts.tsv) with one change: a
+**plain bone** (the outer switch's default, the inner switch's case 0, flags `0x01E00003` and the bone-number field
+clear; most of a character's bones) is done in one inline piece instead of eight calls:
+
+- its scale, the parent's times its own (`func_001627d0`, xyz);
+- its position, the parent's world matrix applied to its translation (`func_00162848`);
+- its local matrix from its angles (`func_00162cd0`, unless flag `0x02000000` keeps last frame's);
+- the local matrix by its parent's (`func_00162c5c`), rows 0-2 only: the product's row 3 is written over by the
+  draft's `vf0` store after the switch and never read, so it is not computed;
+- the world matrix's rows 0-2, those rows scaled by the scale (three `sceVu0ScaleVectorXYZ`), and its row 3 the
+  position (`sceVu0CopyVector`).
+
+Every step is the form the call reaches today (forms.h's `ovr_apply1` / `ovr_p21` / `ovr_mtxmul` operations when their
+`neon=` bits are set, the matching C when they are not), in the draft's order, so the results are the same bits; the
+three scalings are NEON multiplies (a denormal operand or result becomes a zero of its sign: forms.h's tolerance).
+Every other bone (the IK pairs, the aim bones, the ones with a parent pose or a ground ray) runs the draft's code
+unchanged.
+
+**Coverage.** The host prints `kh1-host: ik (neon bit 10): P of B bones done as plain bones` at the end of a run; on
+the Vita, `neonprof=1`'s `neon=` watchdog line has the pass's calls (`ik N calls`) and `ik plain P of B bones` a
+window.
+
+**Check mode** (host, `KH1_HOST_IKCHECK=1`): each pass runs the game's code first, keeps everything the pass writes
+(the bones' scales, world and local matrices, `D_00351E10`'s rows, the animation flags and the object's `xC`), puts
+the inputs back, runs the override and compares the bytes.
+
+### Measured on the host
+
+ARM Linux build of this branch (kh1-armx, qemu-arm-static), the `di3scene` route to frame 7,500 (logs under the
+worktree's `build/r217/`, not kept in Git):
+
+| check | result |
+| --- | --- |
+| `KH1_HOST_IKCHECK=1` | **42,724 passes compared, 0 differ** |
+| the submission hash (`KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=250 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_CLOCK=1 KH1_HOST_SUBHASH=1`, with `KH1_HOST_VITALIKE=1`) | base binary (91ebff70), this branch, and this branch with `KH1_HOST_NEON=0x3ff`: all three **7,500 frames (5,043 drawn), 516,971 draws, 2,684,189 KiB of vertices, hash `b92228ef`**, and the same 30 GS digests (state, memory, registers every 250 frames) |
+| room changes and `kh1-skip` lines | the same in every run (room 3 at 2,838, the event at 2,850) |
+
+**The game thread's time** (`KH1_HOST_PCPROF=3300:3900`, samples = ms of the game thread's CPU under qemu over frames
+3,300-7,200; the two `on` and two `off` runs side by side in one VM, so all four are slower than stage 2's lone run):
+
+| run | samples | the skeleton's pass (with its calls) |
+| --- | --- | --- |
+| ik on, run 1 / run 2 | 55,388 / 56,007 | ~12,900 / ~13,300 |
+| ik off (`KH1_HOST_NEON=0x3ff`), run 1 / run 2 | 60,218 / 60,345 | ~16,800 / ~16,800 |
+| **change** | **-7.6 %** (60,282 to 55,698 on average) | **-22 %** |
+
+In a 2 s window (120 frames) that is ~1,855 qemu-ms of game-thread CPU off and ~1,714 on (arith.).
+
+**On the Vita: not measured.** qemu runs each NEON and VFP instruction through a helper, so the calls and moves this
+removes are a smaller share of the A9's time than of qemu's; the skeleton was ~14-18 % of the Vita's game-thread
+samples at the island on 0.8.171 (docs/game-thread-tables.md). The owner's run should show the game thread's "the
+rest" lower in the `di3scene` stretch with the default build than with `neon=0x3ff`, the pictures the same.
+
+## Stage 4: defaults
+
+The override is on by default (`neon=` defaults to every bit), as AGENTS.md asks of new speed-ups once their check
+shows no difference: check mode 0 of 42,724 passes, the submission hash and the GS digests the same with it on and
+off. `neon=0x3ff` (host `KH1_HOST_NEON=0x3ff`) is its off switch; `neon=0` still turns every override off.
+
+## What is left
+
+Not done here, each worth its own issue:
+
+1. **Renderer B's P13 hand-over on the Vita.** `nd_13` is 201-212 ms a window in the owner's cutscene logs (natone's
+   runs 130-141, its staleness tests 38-40), nearly all of it cache hits (`22720 P13 runs not parsed`), ~9 us a hit.
+   The host profile above does not see it (no `KH1_HOST_NATIVE`), so it needs a split on the Vita or a host profile
+   with the native renderer on (`KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_NATIVE=1 ...` as the hash runs) before a
+   cut is chosen. Drawing P13 natively is #127's.
+2. **The motion pass** (`func_001655e0`, `func_00164768`, `func_001626f0` with its product): ~4-5 % of the host's
+   samples here; the key curve's binary search could start from the last key, and the pose's matrix and product could
+   be one piece as stage 3 did.
+3. **A Vita measurement of stage 3**: `di3scene` (or the owner's own play of the event) with the default build and
+   with `neon=0x3ff`, `neonprof=1` for the coverage line; and a `KH1_FNPROF=1` VPK's `fnprof` of frames 3,300-7,200
+   for the Vita's own ranking of this cutscene.
+4. **The host profile's model builder**: the host runs `b3870gpu=0`, the Vita 1, so `kh1_vu0rn_func_001b3870`'s 15 %
+   here overstates it; a host switch for `b3870gpu` would make the host's ranking match.
+5. The effects (`func_00183be0`, `func_00182ec0`, the `ppp*Frame` functions and their `sceVu0MulMatrix` /
+   `ApplyMatrix` calls, ~10 % here) are #215's.
