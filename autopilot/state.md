@@ -36,17 +36,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "tests/port_selftest.sh",
     "docs/di-texture-lookup-stall.md"
    ]
-  },
-  {
-   "issue": 200,
-   "branch": "auto/200-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-200",
-   "pids": [],
-   "started_at": "2026-11-18T23:45:00Z",
-   "files": [
-    "host/ovr/pppstep.c",
-    "docs/di-room3-game-stall.md"
-   ]
   }
  ],
  "last_good": "7d61c17cbe893e6173ecf83155128674dc510cee",
@@ -138,7 +127,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": []
+ "gating": [
+  {
+   "issue": 200,
+   "branch": "auto/200-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-200",
+   "pids": [],
+   "started_at": "2026-11-18T23:45:00Z",
+   "files": [
+    "host/ovr/pppstep.c",
+    "docs/di-room3-game-stall.md"
+   ],
+   "step": "gating: make test",
+   "next": "batch 10"
+  }
+ ]
 }
 ```
 
