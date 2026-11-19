@@ -40,4 +40,32 @@ void kh1_dma_ppp_submit(const u32 *records, u32 nqw);
 void kh1_dma_ppp_submit_ref(const u32 *records, u32 nqw, int hash);
 extern int kh1_pppref;
 extern u32 kh1_ppp_ref_batches, kh1_ppp_ref_qwords, kh1_ppp_ref_busy, kh1_ppp_ref_checked, kh1_ppp_ref_bad;
+/* issue 215 (config pppprof=, host KH1_HOST_PPPPROF; default 0, opt-in: it reads the clock at every change of part):
+ * the GS worker's w_ppp (dmawalk.c) by part, in microseconds of kh1_vu1_clock.  Measured: ALL the whole of w_ppp,
+ * REC each record's start (w_send, the sender's slot), REGS the GIF stream read qword by qword (tags, A+D and other
+ * register writes, CLUT loads, a vertex at a time where the bulk decoders do not apply), VERTS the bulk vertex
+ * decoders (primitive assembly and the recorder's hooks they call), IMAGE the uploads.  Of those, in the recorder's
+ * hooks (pipes.c): STATE the draw state's check / op and the texture lookup (prim_state), EMIT the GPU vertices'
+ * conversion and the recording op's put; and the totals pipes.c already keeps, taken over w_ppp: TEX the texture
+ * lookups, CLUT the CLUT loads, CONV gsconv's conversions (1 in 8 timed, x8).  Counts: calls, records, qwords,
+ * vertices through the bulk decoders, records whose state (their tags' form and PRE PRIM, their A+D writes) is the
+ * record before's */
+enum { KH1_PPPPROF_ALL, KH1_PPPPROF_REC, KH1_PPPPROF_REGS, KH1_PPPPROF_VERTS, KH1_PPPPROF_IMAGE, KH1_PPPPROF_STATE,
+       KH1_PPPPROF_EMIT, KH1_PPPPROF_TEX, KH1_PPPPROF_CLUT, KH1_PPPPROF_CONV, KH1_PPPPROF_N };
+extern int kh1_dma_pppprof;
+extern u32 kh1_dma_pppprof_us[KH1_PPPPROF_N], kh1_dma_pppprof_n[5];
+/* the recorder's side (pipes.c kh1_pipes_pppprof, set by main.c with pppprof on: dmawalk.c is linked without pipes.c
+ * in the tests): in 1 when w_ppp starts, 0 when it ends; out its running totals, in the order STATE, EMIT, TEX, CLUT,
+ * CONV */
+extern void (*kh1_dma_pppprof_pipes)(int in, u32 *out);
+void kh1_pipes_pppprof(int in, u32 *out);
+/* issue 215 (config pppgpu=, host KH1_HOST_PPPGPU; pipes.c kh1_pipes_pppgpu): the effects' primitives as GPU vertex
+ * arrays a run (pipes.c's pg_*).  dmawalk.c's w_ppp calls begin (1: the run hooks are in) and, when it was 1, end;
+ * main.c points them at pipes.c's kh1_pipes_ppp_begin / _end */
+extern int (*kh1_dma_pppgpu_begin)(void);
+extern void (*kh1_dma_pppgpu_end)(void);
+int kh1_pipes_ppp_begin(void);
+void kh1_pipes_ppp_end(void);
+extern int kh1_pipes_pppgpu;
+extern u32 kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes;
 #endif

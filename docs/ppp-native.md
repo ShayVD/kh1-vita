@@ -160,3 +160,101 @@ For hardware validation the user should exercise overlapping transparent
 particles, trails, menus and transitions with matching camera/effect density.
 Keep the executable, settings and logs from each run. Do not start an automatic
 Vita gameplay route without the user's guidance.
+
+## Where w_ppp's time goes (issue 215, `pppprof`)
+
+In the owner's Traverse Town fight (`runtime/hw-manual-20261119-tt/kh1.log`, world 3 room 24) the GS worker's
+`w_ppp_ref` took 400-850 ms of each 2 s window (about 1 ms a call), its largest op, with core 1 full. `w_ppp_ref`
+is `w_ppp` (host/null/dmawalk.c) on the records `pppref` hands over: each record's GIF stream is read register by
+register into the GS model (host/null/gsregs.c), whose primitive and strip hooks hand the primitives to the recorder
+(host/null/pipes.c), which converts them on the worker (`gsconv`) and puts them for the GPU thread.
+
+`pppprof=1` (config.txt; host `KH1_HOST_PPPPROF=1` with `KH1_HOST_CLOCK=1`; default 0, opt-in) times `w_ppp` by
+part, reading the clock only where the part changes:
+
+| part | what it holds |
+| --- | --- |
+| records | each record's start (`w_send`, the sender's slot) and the loop |
+| registers | the GIF stream read qword by qword: tags, A+D writes (TEX0's CLUT loads among them), PRE PRIM |
+| bulk vertices | the bulk decoders (`kh1_gs_packed_stq_*`): the GS model's primitive assembly and the recorder's hooks |
+| uploads | IMAGE pieces |
+| draw state (in the hooks) | `prim_state`: the state op and the texture lookup |
+| conversion and put (in the hooks) | gsconv's GPU vertices and the recording op's put |
+| texture lookups, CLUT loads, gsconv | pipes.c's own totals taken over `w_ppp` |
+
+It also counts the records whose state writes (tags' form and PRE PRIM, A+D values) are the record before's. The
+watchdog prints a `pppprof=1:` line a window; the host prints it once at the end. `KH1_HOST_PPPDUMP=N[:FRAME]`
+prints the first N records' qwords from FRAME on (host only).
+
+### What the `tt` route's arrival event spends it on (host)
+
+ARM build under qemu (`kh1-armx`, `KH1_HOST_VITALIKE=1`, the `tt` route: `tt_vita.txt`, `KH1_HOST_GOTO=3,0,0`, the
+`mc-autopilot` card, `KH1_HOST_SKIPSCENES=1`, to frame 5,800; GS worker, recording and GPU queues on;
+`KH1_HOST_CLOCK=2`, each thread's own CPU time). The whole run, `pppgpu=0`:
+
+| part | ms | share |
+| --- | --- | --- |
+| `w_ppp` in all (4,811 calls, 257,921 records, 575,532 bulk vertices) | 8,321 | 100 % |
+| registers (the GIF stream qword by qword) | 6,268 | 75 % |
+| bulk vertices | 1,193 | 14 % |
+| records | 860 | 10 % |
+| in the hooks: draw state / conversion and put | 1,154 / 1,522 | 14 % / 18 % |
+| of all: CLUT loads / texture lookups / gsconv | 991 / 500 / 1,222 | |
+
+`KH1_HOST_PPPDUMP` shows why the registers dominate: the scene's effects are mostly **sprites** (PRIM 0x56,
+SPRITE with TME and ABE), each a loop of `[TEX0_1, A+D (ALPHA_1), ST, RGBAQ, XYZF2, ST, XYZF2]` after a CLAMP_1 and a
+ZBUF_1 write, one to three sprites a record. The bulk decoders take only loops that end in `[ST, RGBAQ, XYZF2]`
+triples, so every sprite goes register by register through the GS model (`kh1_gs_write`, a CLUT load for its
+TEX0's CLD 2, `gs_kick`, `gs_sprite`) and then the primitive hook. 91,311 of the 257,921 records (35 %) write the
+same state as the record before.
+
+## Native draws (issue 215, `pppgpu`)
+
+`pppgpu=1` (config.txt; host `KH1_HOST_PPPGPU`; **the default**) puts the effects' primitives as GPU vertex arrays a
+run: while `w_ppp` runs, the GS model's primitive and strip hooks are pipes.c's `pg_prim_hook` / `pg_strip_hook`.
+A primitive whose PRIM, GS state generation (`kh1_gs_gen`), texture need and object texture are the open run's,
+and for which `prim_state` therefore would do nothing, joins the run without `prim_state`, its GPU vertices made by
+gsconv's own chunk builders (`gc_prim_chunk` / `gc_strip_chunk`) with the run's one vertex context. Anything else
+puts the run first: one `r_prim_c` / `r_strip_c` op holding the chunks exactly as the per-primitive ops joined in
+the ring would have, then the next run opens with `prim_state` as before. `nat_flush` (which every other op of
+pipes.c follows) puts an open run first, and `w_ppp`'s end puts the last, so the recorder sees the same ops in the
+same order. Blending and draw order are the GS model's and nothing is sorted. Primitives a chunk cannot hold
+(more than six vertices, a strip past `KH1_GS_STRIP_MAX`), a profiling wrapper or trace hook in place of pipes.c's
+own hooks, or gsconv off keep the old path. dmawalk.c reaches pipes.c through `kh1_dma_pppgpu_begin` / `_end`,
+which main.c sets.
+
+`pppgpu=0` is the off switch (the old per-primitive ops). `pppgpu=2` is the check mode: each primitive that joins
+a run also goes through `prim_state` (which must put nothing and look nothing up) and has its chunk made again
+with a vertex context of its own (which must be the same bytes). The watchdog's and the host's `pppgpu=` line
+gives the runs, their primitives and the check counts.
+
+### Checked (host, the `tt` route)
+
+| run | result |
+| --- | --- |
+| `pppgpu=2`, to frame 5,800 | 35,928 runs, 208,932 primitives; **173,004 joins checked, 0 with a state op or lookup, 0 chunks not the same bytes** |
+| `pppgpu=0` against `=1`, picture hashes every 301 frames from 3,611 to 5,718 (`kh1-arm-gxm`, `KH1_HOST_GXM=301 KH1_HOST_GXM_START=3601 KH1_HOST_GXM_HASH=1`) | **all 24 hash lines (display, 3D and slot targets of 8 frames) identical** |
+| the same runs' GS digests every 250 frames (`KH1_HOST_GSQ_CHECK=250`) | **23 / 23 identical**; batches, draw calls, primitives, GPU vertices and commands identical |
+
+The pictures span the `tt-first-district-event` scene (frames 3,600-5,700), whose effects are the sprites above.
+
+### Measured (host, thread CPU time, the whole run)
+
+| | `pppgpu=0` | `pppgpu=1` |
+| --- | --- | --- |
+| `w_ppp` | 8,321 ms | **8,035 ms (-3.4 %)** |
+| hooks: draw state + conversion and put | 1,154 + 1,522 | 936 + 1,057 (-683 ms, -25 %) |
+| bulk vertices (the hooks of the strips in them) | 1,193 | 926 |
+| registers | 6,268 | 6,205 |
+
+qemu's times are not the Vita's; the proportions are what this measures. The run hooks remove most of the
+recorder's per-primitive work, but the register-by-register sprite path stays, so `w_ppp` falls by a few
+per cent, not by its quarter. The Vita3K and hardware figures come from the next batch build (`pppprof=1` on the
+`tt` route, against `pppgpu=0`).
+
+### What is left
+
+The largest part, the registers (three quarters of `w_ppp`), is in the GS model (host/null/gsregs.c, gsmem.c),
+outside this change's files: a bulk decoder for the sprite loop above (as `kh1_gs_packed_stq_xyzf` is for triangle
+strips), and leaving out a record's state writes and CLUT load when they repeat the record before's (35 % of the
+records), with the GS memory the CLUT is read from unchanged. Both are the next step.
