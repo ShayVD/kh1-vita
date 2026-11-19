@@ -12,13 +12,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "workers": [
   {
    "issue": 197,
-   "branch": "auto/197-1",
+   "branch": "auto/197-2",
    "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-197",
    "pids": [],
-   "started_at": "2026-11-19T04:20:00Z",
+   "started_at": "2026-11-19T04:55:00Z",
    "files": [
     "host/port/",
     "host/vita/",
+    "host/null/pipes.c",
+    "host/null/main.c",
     "docs/tt-room10-walks.md"
    ]
   }
@@ -88,7 +90,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    "what": "keep going without stopping until the owner says so; no limits (ignore stop-check round/idle limits)"
   }
  ],
- "attempts": {},
+ "attempts": {
+  "197": 1
+ },
  "blocked": [],
  "issues_filed": {
   "date": "2026-11-18",
