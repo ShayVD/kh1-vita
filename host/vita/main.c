@@ -610,6 +610,10 @@
  *                             room load's large copy no longer fails and leaves the GPU frame on the GS worker; 0 one
  *                             buffer grown to 1.5 times a frame's need, as before; 2 the chunks checked (each entry
  *                             hashed as copied and after its submit, on the frameparts=1 line)
+ *       snapback=0            #204 (#195): 1, the default: after the frame's copy fails (the GPU frame on the GS
+ *                             worker), the copies are tried again later, the gap doubling while tries fail; 0 given up
+ *                             for good, as before #195 (docs/gs-frame-op.md "Back to the copies"; the old form,
+ *                             snapchunk= plus 10, still works)
  *       natmapc2=5            2026-11-15 the default (C2 / C3): the chain's state from the game's set-up data and its
  *                             tags 0-2 taken without the walk (1 / 2 the check / use of the state only, 3 the set-up's
  *                             check against the walk, 4 tags 0 / 1 only, 0 off); natsetup=1 (the default) the map
@@ -4700,6 +4704,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "picgaps") == 0) kh1_vita_picgaps = atoi(v) != 0; /* 2026-11-16: opt-in profiling */
     else if (strcmp(line, "frameparts") == 0) kh1_vita_frameparts = atoi(v) != 0; /* #182: opt-in profiling */
     else if (strcmp(line, "snapchunk") == 0) { extern int kh1_pipes_snapchunk; kh1_pipes_snapchunk = atoi(v); } /* #182 */
+    else if (strcmp(line, "snapback") == 0) { extern int kh1_pipes_snapback; kh1_pipes_snapback = atoi(v) != 0; } /* #204 */
     else if (strcmp(line, "drawrep") == 0) { extern int kh1_vita_drawrep; kh1_vita_drawrep = atoi(v); } /* 2026-11-14 */
     else if (strcmp(line, "snap2") == 0) { extern int kh1_gsmem_snap2; kh1_gsmem_snap2 = atoi(v); } /* 2026-11-14, item B: two frame copies */
     else if (strcmp(line, "skipmap") == 0) { extern int kh1_dma_skipmap; kh1_dma_skipmap = atoi(v) ? 1 : 0; } /* 2026-11-12, diagnostic */
