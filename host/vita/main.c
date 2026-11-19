@@ -382,6 +382,11 @@
  *                             copied each time, 2 natone's P13 slots kept as pointers until the chain's end, 4 a kept
  *                             P13 chain's payload summaries kept for the hand-off (vu1.c kh1_vu1_p13hit;
  *                             docs/di-room3-cutscene.md "Stage 5")
+ *       natp13tpl=0           2026-11-19 (#230): natone's kept P13 chains tested a packet against the entry's key, as
+ *                             before; 1, the default: from a template kept with the chain (each packet's tag, entry
+ *                             allocation, image, matrix plan, slot qwords and vi06 / vi08 / vi09), one tag and pinned
+ *                             test a packet; 2: the check mode, the key test and the template's parts made again from
+ *                             the entries and compared (the log's natp13tpl= line; docs/di-room3-cutscene.md "Stage 6")
  *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
  *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
@@ -2801,6 +2806,16 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_vu1_bd_tpl_n[4] - t0[4], kh1_vu1_bd_tpl_n[5] - t0[5]);
                             memcpy(t0, kh1_vu1_bd_tpl_n, sizeof t0);
                         }
+                        { /* #230 (natp13tpl; vu1.c bd_tpl13_make) */
+                            extern int kh1_vu1_bd_tpl13;
+                            extern u32 kh1_vu1_bd_tpl13_n[6];
+                            static u32 q0[6];
+                            vlog("kh1-vita: natp13tpl=%d: %u P13 chains (%u packets) from their template, %u templates "
+                                 "made, %u dropped, %u not made; check mode: %u differed\n", kh1_vu1_bd_tpl13,
+                                 kh1_vu1_bd_tpl13_n[0] - q0[0], kh1_vu1_bd_tpl13_n[1] - q0[1], kh1_vu1_bd_tpl13_n[2] - q0[2],
+                                 kh1_vu1_bd_tpl13_n[3] - q0[3], kh1_vu1_bd_tpl13_n[4] - q0[4], kh1_vu1_bd_tpl13_n[5] - q0[5]);
+                            memcpy(q0, kh1_vu1_bd_tpl13_n, sizeof q0);
+                        }
                         if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */
                             static u32 u0[KH1_RB_T], n0[KH1_RB_N];
                             u32 u[KH1_RB_T], n[KH1_RB_N], i;
@@ -2833,7 +2848,7 @@ static int watchdog(SceSize args, void *argp) {
                                 static u32 p0[4], pn0;
                                 extern u32 kh1_vu1_s13_n[2];
                                 static u32 s0[2];
-                                vlog("kh1-vita: rbtime P13 packets (natp13hit bit 2 only): %u, owe %u us, header and stubs %u, "
+                                vlog("kh1-vita: rbtime P13 packets (natp13hit bit 2 or natp13tpl): %u, owe %u us, header and stubs %u, "
                                      "matrices %u, registers %u; P13 chains' summaries %u kept, %u made\n", kh1_rb13_n - pn0,
                                      kh1_rb13_us[0] - p0[0], kh1_rb13_us[1] - p0[1], kh1_rb13_us[2] - p0[2],
                                      kh1_rb13_us[3] - p0[3], kh1_vu1_s13_n[0] - s0[0], kh1_vu1_s13_n[1] - s0[1]);
@@ -4887,6 +4902,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natp13hit") == 0) { /* 2026-11-19 (#227, vu1.c) */
         extern int kh1_vu1_p13hit;
         kh1_vu1_p13hit = atoi(v) & 7;
+    } else if (strcmp(line, "natp13tpl") == 0) { /* #230 (vu1.c bd_tpl13_make) */
+        extern int kh1_vu1_bd_tpl13;
+        kh1_vu1_bd_tpl13 = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
     } else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -5627,6 +5645,12 @@ int main(int argc, char **argv) {
                 vlog("kh1-vita: natp13hit=%d (renderer B's P13 hits: owed unpacks %s, natone's slots %s, chain summaries %s)\n",
                      kh1_vu1_p13hit, kh1_vu1_p13hit & 1 ? "cut" : "as before", kh1_vu1_p13hit & 2 ? "as pointers" : "copied a packet",
                      kh1_vu1_p13hit & 4 ? "kept" : "made each time");
+            }
+            {
+                extern int kh1_vu1_bd_tpl13;
+                vlog("kh1-vita: natp13tpl=%d (natone's kept P13 chains %s)\n", kh1_vu1_bd_tpl13,
+                     kh1_vu1_bd_tpl13 == 2 ? "from the chain's template, checked against the key test (check mode)"
+                     : kh1_vu1_bd_tpl13 ? "from the chain's template" : "with the key test a packet, as before");
             }
             {
                 extern int kh1_clocksmp;

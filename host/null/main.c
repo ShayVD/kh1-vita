@@ -331,6 +331,14 @@ static void host_clock_report(void) {
                                kh1_rb13_n, kh1_rb13_us[0], kh1_rb13_us[1], kh1_rb13_us[2], kh1_rb13_us[3], kh1_vu1_p13chk[0],
                                kh1_vu1_p13chk[1]);
                     }
+                    { /* #230 (natp13tpl): natone's P13 chains from their template */
+                        extern int kh1_vu1_bd_tpl13;
+                        extern u32 kh1_vu1_bd_tpl13_n[6];
+                        printf("kh1-host: natp13tpl=%d: %u P13 chains (%u packets) from their template, %u templates made, %u "
+                               "dropped, %u not made; check mode: %u differed\n", kh1_vu1_bd_tpl13, kh1_vu1_bd_tpl13_n[0],
+                               kh1_vu1_bd_tpl13_n[1], kh1_vu1_bd_tpl13_n[2], kh1_vu1_bd_tpl13_n[3], kh1_vu1_bd_tpl13_n[4],
+                               kh1_vu1_bd_tpl13_n[5]);
+                    }
                 }
             }
             { /* 2026-11-12 (dma-walk: natp23diag, vu1.c z23diag.h; summed over the run) */
@@ -1956,6 +1964,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP13HIT")) { /* #227: 0 natcall's owed unpacks and natone's P13 slots as before */
             extern int kh1_vu1_p13hit;
             kh1_vu1_p13hit = atoi(getenv("KH1_HOST_NATP13HIT"));
+        }
+        if (getenv("KH1_HOST_NATP13TPL")) { /* #230: 0 natone's P13 key test a packet as before, 2 check mode */
+            extern int kh1_vu1_bd_tpl13;
+            kh1_vu1_bd_tpl13 = atoi(getenv("KH1_HOST_NATP13TPL"));
         }
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
         if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */
