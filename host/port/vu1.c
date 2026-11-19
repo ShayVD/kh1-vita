@@ -101,7 +101,10 @@ static const u32 *ds = dbuf;
 int kh1_vu1_natchain = 1;
 /* (#196, gumskip: a masked unpack held for a Gummi batch keeps MASK, ROW and COL as they were at its code) */
 typedef struct { const u32 *w; u32 cmd, imm, num, words, cl, wl, addr, mask, row[4], col[4]; } NcUp;
-#define NC_MAX 8
+/* #206: a Gummi batch may hold up to NC_MAX unpacks (its run's held words: a batch of many parts has more than 8); the
+ * other natchain readers' batches NC_MAX0 as before */
+#define NC_MAX 32
+#define NC_MAX0 8
 static NcUp nc_q[NC_MAX];
 static u32 nc_n;
 /* 2026-11-12 (natgummivb, vu1_draw.h nd_gum): the last masked V3-32 unpack (a Gummi batch's positions, normals and ST),
@@ -128,6 +131,15 @@ u32 kh1_vu1_gs_nocover, kh1_vu1_gs_held; /* misses: the held unpacks did not cov
 /* check mode: runs compared, runs that differed, hits whose decoded qwords were not VU memory's after the write, hits
  * that read a word the skip left, runs not compared (other held unpacks), words that differ now */
 u32 kh1_vu1_gs_chk, kh1_vu1_gs_bad, kh1_vu1_gs_vqbad, kh1_vu1_gs_hitstale, kh1_vu1_gs_unchk, kh1_vu1_gs_stale;
+/* #206: why a natgummivb hit took the old path (its fills written) with gumskip on: the batch's masked unpack (0x78)...
+ * [0] held at the run, not taken there (ndg_skip: a scroll slot, other words, its entry under the old key...); not held
+ * at its code: [1] its words gathered in pieces (no hit can follow: kh1_vu1_gs_pieces), [2] the queue full, [3] not a
+ * Gummi program in micro memory or another mode; held, written before the run: [4] a later unpack found the queue
+ * full, [5] a later unpack of a format not held, [6] the send's end (kh1_vif1_end), [7] anything else (another
+ * program's run...), [8] natcall's owed unpacks at the run.  gs_w78 is the current batch's, gs_fc the next flush's
+ * cause.  Printed by vu1_draw.h's nd_gum with gumparts=1 */
+u32 kh1_vu1_gs_why[9], kh1_vu1_gs_pieces, kh1_vu1_nc_most; /* (nc_most: the most unpacks held at once) */
+static u32 gs_w78, gs_fc = 7, nc_writing;
 static int gs_marking; /* check mode: a hit's held unpacks being written (their words followed, not cleared) */
 static void gs_unpacked(u32 cmd, u32 num, u32 addr);
 /* 2026-11-07 (docs/native-plan.md "Stage 5: renderer B's draws as native calls"; config.txt natcall=, host KH1_HOST_NATCALL):
@@ -177,8 +189,14 @@ static void nc_flush(void) {
     for (i = 0; i < n; i++) kh1_vu1_upk_fl_words += nc_q[i].words;
     nc_n = 0;
     nc_lzn = 0;
+    nc_writing = 1;
     for (i = 0; i < nl; i++) nc_write(&nc_lz[i]); /* natcall: the owed ones first, they came before */
-    for (i = 0; i < n; i++) nc_write(&nc_q[i]);
+    for (i = 0; i < n; i++) {
+        nc_write(&nc_q[i]);
+        if ((nc_q[i].cmd & 0x7F) == 0x78 && nc_q[i].w == gk_w) gs_w78 = gs_fc; /* (#206: why it was written) */
+    }
+    nc_writing = 0;
+    gs_fc = 7;
     kh1_vu1_nc_flushed += n + nl;
     cur = s_cur;
     cur_imm = s_imm;
@@ -201,7 +219,7 @@ static void nc_flush(void) {
  * start, CL == WL both, at least as long) goes unwritten.  Full: the owed ones are written first */
 static void nc_owe(void) {
     u32 i, j, k;
-    if (nc_lzn + nc_n > NC_MAX) {
+    if (nc_lzn + nc_n > NC_MAX0) { /* (#206: natcall's owed ones as before) */
         const NcUp keep = nc_q[0];
         u32 n = nc_n;
         nc_n = 0;
@@ -272,7 +290,10 @@ static void mpg_keep(const u32 *w, u32 at, u32 n) {
 
 /* the send ends: its words may change after it (host/null/dmawalk.c) */
 void kh1_vif1_end(void) {
-    if (NC_ANY) nc_flush();
+    if (NC_ANY) {
+        gs_fc = 6;
+        nc_flush();
+    }
 }
 
 void kh1_vu1_stats(KH1Vu1Stats *out) {
@@ -3134,13 +3155,21 @@ static void unpack(void) {
     u32 cmd = cur, vn = cmd >> 2 & 3, vl = cmd & 3, m = cmd & 0x10;
     u32 num = cur_num ? cur_num : 256, usn = cur_imm >> 14 & 1;
     u32 addr = (cur_imm & 0x3FF) + (cur_imm & 0x8000 ? tops : 0);
+    u32 full = nc_n >= NC_MAX || (nc_n >= NC_MAX0 && !gs_live());
     if (kh1_vu1_gumskip == 2) gs_after(); /* (gumskip's check mode: the last run's writes before this one's) */
-    if (NC_ANY) nc_flush(); /* what is held first, in order (natchain) */
+    if (NC_ANY) {
+        gs_fc = full ? 4 : 5; /* (#206: a held 0x78 written early, and why) */
+        nc_flush(); /* what is held first, in order (natchain) */
+    }
     st.unpacks++;
     if ((cmd & 0x7F) == 0x78) { /* natgummivb: the key of the Gummi batch this unpack belongs to */
         gk_w = ds != dbuf ? ds : 0;
         gk_addr = addr & (DATA_QW - 1);
         gk_num = num;
+        if (!nc_writing) { /* (#206: not held at its code: why) */
+            gs_w78 = !gk_w ? 1 : full ? 2 : 3;
+            if (!gk_w && kh1_vu1_gumskip && gs_live()) kh1_vu1_gs_pieces++;
+        }
     }
     unpack_do(cmd, vn, vl, m, num, usn, addr);
     if (kh1_vu1_gumskip == 2) gs_unpacked(cmd, num, addr); /* (gumskip's check mode: the words it wrote) */
@@ -3250,6 +3279,7 @@ static int gs_live(void);
 static int nc_can_hold(void) {
     u32 c = cur & 0x7F;
     if (!kh1_vu1_natchain || !kh1_vu1_draw || nc_n >= NC_MAX || !(cur_imm & 0x8000) || mode || !wl || cl < wl) return 0;
+    if (nc_n >= NC_MAX0 && !gs_live()) return 0; /* (#206: more than NC_MAX0 for a Gummi batch only) */
     if (c != 0x6C && c != 0x6D && c != 0x6E && c != 0x65) { /* V4-32, V4-16, V4-8, V2-16; not masked (0x10) */
         /* #196 (gumskip): for a Gummi batch, any other format but V4-5, and the masked 32-bit ones (its 0x78) */
         if ((c & 3) == 3 || ((c & 0x10) && (c & 3)) || !gs_live()) return 0;
@@ -3311,6 +3341,7 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
         if (nc_can_hold()) { /* natchain: or held there for a native parse */
             NcUp *e = &nc_q[nc_n++];
             kh1_vu1_upk_words[cur & 0x7F][0] += n;
+            if (nc_n > kh1_vu1_nc_most) kh1_vu1_nc_most = nc_n; /* (#206) */
             e->w = w;
             e->cmd = cur;
             e->imm = cur_imm;
@@ -3328,6 +3359,7 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
                 gk_w = w;
                 gk_addr = e->addr;
                 gk_num = e->num;
+                gs_w78 = 0; /* (#206: held) */
             }
             got = n;
             need = 0;
