@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "game": "kh1",
  "phase": 8,
  "workers": [],
- "last_good": "17f0f171518e916b49a38f3113b526561f621cc6",
+ "last_good": "e1ecfcc1e7515e5cd77f5a542fbd02a57bd7ee63",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-15",
-  "commit": "17f0f171518e916b49a38f3113b526561f621cc6"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-16",
+  "commit": "e1ecfcc1e7515e5cd77f5a542fbd02a57bd7ee63"
  },
  "hardware_runs": [
   {
@@ -98,27 +98,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-16",
-  "started_at": "2026-11-19T09:20:00Z"
- },
- "batch": {
-  "n": 16,
-  "branch": "autopilot-batch-16",
-  "base": "2f36a7d7c3225b8dc06396f81cdb0f549c978648",
-  "issues": [
-   209
-  ],
-  "merges": [
-   "a3836832"
-  ],
-  "step": "building",
-  "note": "plus a gummi gumtex=2 run"
- },
+ "job": null,
+ "batch": null,
  "external": [
   164
  ],
