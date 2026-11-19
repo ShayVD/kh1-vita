@@ -9,22 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [
-  {
-   "issue": 197,
-   "branch": "auto/197-2",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-197",
-   "pids": [],
-   "started_at": "2026-11-19T04:55:00Z",
-   "files": [
-    "host/port/",
-    "host/vita/",
-    "host/null/pipes.c",
-    "host/null/main.c",
-    "docs/tt-room10-walks.md"
-   ]
-  }
- ],
+ "workers": [],
  "last_good": "01f7fb102de69748c7cb69bd008ada7605952df9",
  "baselines": {
   "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-13",
@@ -109,8 +94,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-14",
+  "started_at": "2026-11-19T07:10:00Z"
+ },
+ "batch": {
+  "n": 14,
+  "branch": "autopilot-batch-14",
+  "base": "54abd9e054f650a6fa839897d501b79aea7bb942",
+  "issues": [
+   197
+  ],
+  "merges": [
+   "a35ad5b5"
+  ],
+  "step": "building",
+  "note": "plus gummi captures gumhome=8 vs 0"
+ },
  "external": [
   164
  ],
