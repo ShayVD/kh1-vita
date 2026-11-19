@@ -3916,6 +3916,12 @@ static int watchdog(SceSize args, void *argp) {
                                  tc->capacity,kh1_texcache_indexed,tc->entries,tc->peak_entries,
                                  tc->index_searches-ix0,tc->index_visits-iv0,tc->index_candidates-ic0,tc->index_max_chain);
                             ix0=tc->index_searches;iv0=tc->index_visits;ic0=tc->index_candidates;
+                            /* #190: the max chain is a maximum (texcache.c layout_find), not a count, so it cannot
+                             * be differenced like the others; reset it so each line gives this window's longest
+                             * bucket walk rather than the longest since boot. The cache itself is not const (the
+                             * accessor only hands out a read-only view); a lookup racing this store loses at most
+                             * one window's maximum. */
+                            ((KH1TexCache *)tc)->index_max_chain=0;
                             { /* 2026-11-12 (texkey): lookups by the source key; all of the source path's answers */
                                 static u32 st0, sh0, sa0;
                                 vlog("kh1-vita: texkey=%d: %u lookups of one binding by its source key, %u answered; %u "
