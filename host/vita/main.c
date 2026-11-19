@@ -808,7 +808,11 @@
  *                             0 (the default) off
  *       strip=1               keeps the status strip (the alive square, the read / frame bars) over a full-screen
  *                             picture; by default it shows there only while no picture is
- *   ux0:data/kh1/kh1.log      stdout and stderr
+ *       logkeep=N             #212: the earlier launches' logs kept: at start, before the log opens, kh1.log becomes
+ *                             kh1.log.1, kh1.log.1 kh1.log.2, and so on up to kh1.log.N, the oldest dropped (3, the
+ *                             default; 0 overwrites kh1.log as before, the numbered copies left alone; at most 9).
+ *                             Read on its own before the log opens (logkeep_read); tools/vita/hw_run.sh passes 0
+ *   ux0:data/kh1/kh1.log      stdout and stderr (kh1.log.1 .. kh1.log.N the launches before, logkeep= above)
  *
  * Not part of the PS2 build. */
 #include <psp2/ctrl.h>
@@ -5138,6 +5142,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
+    else if (strcmp(line, "logkeep") == 0) { } /* #212: read before the log opens (logkeep_read) */
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
 }
 
@@ -5194,6 +5199,41 @@ static void di_start(void) {
         vlog("kh1-vita: distart=1: no di_start.sav: playing %s, the whole route to the Destiny Islands room (sword kept, "
              "shield given up), then your controls\n", path);
 }
+/* #212: config.txt's logkeep= (default 3): kh1.log of the launches before kept as kh1.log.1 (the last) to kh1.log.N.  The
+ * log opens before config() reads config.txt, so this key alone is read first.  The last logkeep= line wins, as in
+ * config(); outside 0-9 it is clamped. */
+static int log_keep = 3;
+static void logkeep_key(char *line, char *v, void *user) {
+    (void)user;
+    if (strcmp(line, "logkeep") == 0) log_keep = atoi(v);
+}
+static void logkeep_read(void) {
+    char path[128];
+    snprintf(path, sizeof path, "%s/config.txt", kh1_vita_dir);
+    vpk_config_read(path, logkeep_key, 0);
+    if (log_keep < 0) log_keep = 0;
+    if (log_keep > 9) log_keep = 9;
+}
+/* LOG (kh1.log) to LOG.1, LOG.1 to LOG.2 ... up to LOG.KEEP, the old LOG.KEEP removed; nothing when KEEP is 0 or there is
+ * no LOG (hw_run and Vita3K runs move the owner's kh1.log aside first, so their runs shift nothing).  The destination is
+ * removed before each rename (the Vita's rename does not replace a file).  Returns the renames that failed. */
+static int log_rotate(const char *log, int keep) {
+    char from[160], to[160];
+    SceIoStat st;
+    int i, bad = 0;
+    if (keep <= 0 || sceIoGetstat(log, &st) < 0) return 0;
+    snprintf(to, sizeof to, "%s.%d", log, keep);
+    sceIoRemove(to);
+    for (i = keep - 1; i >= 0; i--) {
+        if (i) snprintf(from, sizeof from, "%s.%d", log, i);
+        else snprintf(from, sizeof from, "%s", log);
+        snprintf(to, sizeof to, "%s.%d", log, i + 1);
+        if (sceIoGetstat(from, &st) < 0) continue; /* a gap in the copies */
+        sceIoRemove(to);
+        if (sceIoRename(from, to) < 0) bad++;
+    }
+    return bad;
+}
 static void config(char *iso, int n) {
     char path[128];
     struct config_out o;
@@ -5249,7 +5289,13 @@ int main(int argc, char **argv) {
     costack_bytes = vpk_main_stack_to_costack(MAIN_OWN);
     sceIoMkdir(kh1_vita_dir, 0777);
     snprintf(log, sizeof log, "%s/kh1.log", kh1_vita_dir);
-    vpk_log_open(log, "kh1-vita: log open\n");
+    logkeep_read(); /* #212: before the log opens; config() reads the rest of config.txt below */
+    {
+        int bad = log_rotate(log, log_keep);
+        vpk_log_open(log, "kh1-vita: log open\n");
+        vlog("kh1-vita: logkeep=%d (the launches before kept as kh1.log.1 to kh1.log.%d, default 3; 0 overwrites)%s\n",
+             log_keep, log_keep, bad ? ": a rename failed, an older copy may be gone" : "");
+    }
     vlog("kh1-vita: build %s, backend vitaGL (local library)\n", KH1_BUILD_VERSION);
     vlog("kh1-vita: %u KiB of the main thread's stack for the game's threads and tasks\n", costack_bytes >> 10);
     { /* 2026-11-03: the image's segments where the loader put them (plat_null.c's kh1_null_image: `end` is not
