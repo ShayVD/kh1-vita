@@ -992,6 +992,17 @@ void kh1_vita_log(const char *fmt, ...) {
     va_end(ap);
 }
 
+/* Issue 201: gcc turns printf("\n") and a one-character printf ("-", "\n") into putchar, which the kit's
+ * vpk_log_stdio.c does not replace, and newlib's never reached the log: the lines host/null and host/ovr end that
+ * way (the pad trace's "kh1-host: pad F BUTTONS", host/null's sound and pipes lists) ran into the next line.  This
+ * one writes the character to the log as printf does. */
+#undef putchar
+int putchar(int c) {
+    char ch = (char)c;
+    vpk_log_write(&ch, 1);
+    return (unsigned char)c;
+}
+
 unsigned long kh1_host_frame(void) { return frames; }
 static u32 vita_us(void) { return (u32)sceKernelGetProcessTimeWide(); }
 

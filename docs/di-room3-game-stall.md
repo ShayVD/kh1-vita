@@ -249,6 +249,47 @@ sound following an effect was alive at any skip run's end. Two first-day tries t
 not ended by frame 9,000 (no room change after it; the same in both runs), and with the CIRCLEs to 6,500 the events
 ended before START at 6,600. The day's end itself is `di3skip`'s skip.
 
+### The census in the Vita log (#201)
+
+2026-11-19, branch `auto/201-1`. A Vita3K run of `di3skip` with `scenelog=1` added (the route's config otherwise
+unchanged, VPK `autopilot-9afdca28` with #200; `$RUNS/auto-201-1/di3skip/kh1.log`, stopped at 5,000 after 96 s) has
+the census in `kh1.log`: printf goes to the log through the kit's `vpk_log_stdio.c`, as the `kh1-skip` lines do.
+The skip and the room change are the batch's (START 4,000, Disney Castle 4,388, over 4,414), and the counts are the
+host's:
+
+| when | frame | effects live | sound slots | hash (Vita) |
+| --- | --- | --- | --- | --- |
+| skip run starts | 4,000 | 3 | 1 | `1459c699` |
+| skip run over | 4,412 | 1 | 1 | `6e0fa4b0` |
+| 30 frames after | 4,442 | 1 | 1 | `35c53d28` |
+| 150 frames after | 4,562 | 1 | 1 | `2ea47d28` |
+
+The hashes are not the host's (`9e259c70` at 4,412): an effect's data key is its data's address, which differs
+between builds. Compare hashes only between runs of one VPK (`pppffwd=0` against `=1`).
+
+**Found: the lists had no line ends.** The effects and sound-slot lines ran into the next line, for example
+`... effects: 0:815774c0:9:0:0kh1-ppp: frame 4412: skip run over: sound slots: 21020:0:2kh1-host: loaded ...`.
+They ended with `printf("\n")`. gcc turns that into `putchar('\n')` (and a one-character `printf("-")` too), which
+`vpk_log_stdio.c` does not replace, so newlib's `putchar` wrote to a stdout that never reached the log. The same
+thing joined other lines in every Vita log: the pad trace's `kh1-host: pad 4000 START` runs into the next line, and
+host/null's lists that end with `printf("\n")` (`sound.c`, `pipes.c`, `main.c`, `pad.c`) do too.
+
+**The fix.** `host/vita/main.c` defines `putchar`, which writes the character to the log as printf does. The
+object `host/null/pad.o` calls `putchar`, and main.o now defines it. `census()` in `host/ovr/pppstep.c` builds each
+list in a buffer and prints it with its `\n` in one printf. One write a line keeps another thread's log line from
+splitting it. A list longer than the buffer (about 1,000 bytes) is cut and ends in `...`. The host output is the
+same as before.
+
+**What the coordinator's batch should check** (a VPK with this change, `di3skip` with `scenelog=1`; the route in
+`autopilot/config.json` has no `scenelog=1`, so add it to a run or to the route):
+
+- `grep -c '^kh1-ppp: ' kh1.log` is 12: a count line, an effects line and a sound-slots line at each of 4,000,
+  4,412, 4,442 and 4,562 (this run had 8, with the lists joined to their neighbours).
+- `grep 'kh1-ppp: .*kh1-' kh1.log` prints nothing (no census line has another line joined to it).
+- `kh1-host: pad 4000 START` is a line of its own, and the next line starts with `kh1-skip: frame 4000: event skipped`.
+- The counts are the ones above (3/1, 1/1, 1/1, 1/1). The room change (4,388) and the `kh1-skip` frames are
+  unchanged.
+
 ## Follow-ups
 
 - **Done in #186 (above).** Step the effects once a game step in a skip run. In `func_00181738`'s catch-up loop (or by giving PPP a frame
