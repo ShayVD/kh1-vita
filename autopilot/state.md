@@ -22,20 +22,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/null/main.c",
     "docs/tt-room10-walks.md"
    ]
-  },
-  {
-   "issue": 188,
-   "branch": "auto/188-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-188",
-   "pids": [],
-   "started_at": "2026-11-18T23:45:00Z",
-   "files": [
-    "host/null/pipes.c",
-    "host/null/texrefuse.h",
-    "tests/host/texrefuse_test.c",
-    "tests/port_selftest.sh",
-    "docs/di-texture-lookup-stall.md"
-   ]
   }
  ],
  "last_good": "7d61c17cbe893e6173ecf83155128674dc510cee",
