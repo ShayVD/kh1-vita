@@ -709,6 +709,13 @@
  *                             vblanks a step) every live effect stepped 64 times a step, as the game has it; 1, the
  *                             default: once, its time still run through the 128 vblanks so effects end when they did
  *                             (the pppffwd line: effects fast-forwarded, steps left out)
+ *       pppgpu=0              issue 215 (docs/ppp-native.md "Native draws"): the effects' primitives each their own
+ *                             recording op and prim_state on the GS worker (as before); 1, the default: a run in one
+ *                             state as GPU vertex arrays in one op with one vertex context; 2: check mode, each joining
+ *                             primitive's state and vertices also made the old way and compared (the pppgpu line)
+ *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
+ *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
+ *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -815,7 +822,11 @@
  *                             0 (the default) off
  *       strip=1               keeps the status strip (the alive square, the read / frame bars) over a full-screen
  *                             picture; by default it shows there only while no picture is
- *   ux0:data/kh1/kh1.log      stdout and stderr
+ *       logkeep=N             #212: the earlier launches' logs kept: at start, before the log opens, kh1.log becomes
+ *                             kh1.log.1, kh1.log.1 kh1.log.2, and so on up to kh1.log.N, the oldest dropped (3, the
+ *                             default; 0 overwrites kh1.log as before, the numbered copies left alone; at most 9).
+ *                             Read on its own before the log opens (logkeep_read); tools/vita/hw_run.sh passes 0
+ *   ux0:data/kh1/kh1.log      stdout and stderr (kh1.log.1 .. kh1.log.N the launches before, logkeep= above)
  *
  * Not part of the PS2 build. */
 #include <psp2/ctrl.h>
@@ -1710,6 +1721,28 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
                      "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
                 f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
+            }
+            { /* issue 215 (pipes.c pppgpu) */
+                static u32 g0[5];
+                vlog("kh1-vita: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
+                     "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n",
+                     kh1_pipes_pppgpu, kh1_pipes_pg_runs - g0[0], kh1_pipes_pg_prims - g0[1], kh1_pipes_pg_chk_n - g0[2],
+                     kh1_pipes_pg_chk_state - g0[3], kh1_pipes_pg_chk_bytes - g0[4]);
+                g0[0] = kh1_pipes_pg_runs; g0[1] = kh1_pipes_pg_prims; g0[2] = kh1_pipes_pg_chk_n;
+                g0[3] = kh1_pipes_pg_chk_state; g0[4] = kh1_pipes_pg_chk_bytes;
+            }
+            if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp): its parts on the GS worker */
+                static u32 u0[KH1_PPPPROF_N], c0[5];
+                u32 u[KH1_PPPPROF_N], c[5], i;
+                for (i = 0; i < KH1_PPPPROF_N; i++) { u[i] = (kh1_dma_pppprof_us[i] - u0[i]) / 1000; u0[i] = kh1_dma_pppprof_us[i]; }
+                for (i = 0; i < 5; i++) { c[i] = kh1_dma_pppprof_n[i] - c0[i]; c0[i] = kh1_dma_pppprof_n[i]; }
+                vlog("kh1-vita: pppprof=1: w_ppp %u ms (%u calls, %u records, %u of them in the state of the one before, "
+                     "%u KiB): records %u, registers %u, bulk vertices %u (%u vertices), uploads %u; in the recorder's hooks: "
+                     "draw state %u, conversion and put %u; of all: texture lookups %u, CLUT loads %u, gsconv %u\n",
+                     u[KH1_PPPPROF_ALL], c[0], c[1], c[4], c[2] / 64,
+                     u[KH1_PPPPROF_REC], u[KH1_PPPPROF_REGS], u[KH1_PPPPROF_VERTS], c[3], u[KH1_PPPPROF_IMAGE],
+                     u[KH1_PPPPROF_STATE], u[KH1_PPPPROF_EMIT], u[KH1_PPPPROF_TEX], u[KH1_PPPPROF_CLUT],
+                     u[KH1_PPPPROF_CONV]);
             }
         }
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
@@ -4704,6 +4737,11 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
+    else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
+    else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
+        kh1_dma_pppprof = atoi(v) != 0;
+        kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
+    }
     else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
     else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
     else if (strcmp(line, "gifbulk") == 0) { extern int kh1_dma_gifbulk; kh1_dma_gifbulk = atoi(v); } /* ppp-native (b) */
@@ -5168,6 +5206,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
+    else if (strcmp(line, "logkeep") == 0) { } /* #212: read before the log opens (logkeep_read) */
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
 }
 
@@ -5224,6 +5263,41 @@ static void di_start(void) {
         vlog("kh1-vita: distart=1: no di_start.sav: playing %s, the whole route to the Destiny Islands room (sword kept, "
              "shield given up), then your controls\n", path);
 }
+/* #212: config.txt's logkeep= (default 3): kh1.log of the launches before kept as kh1.log.1 (the last) to kh1.log.N.  The
+ * log opens before config() reads config.txt, so this key alone is read first.  The last logkeep= line wins, as in
+ * config(); outside 0-9 it is clamped. */
+static int log_keep = 3;
+static void logkeep_key(char *line, char *v, void *user) {
+    (void)user;
+    if (strcmp(line, "logkeep") == 0) log_keep = atoi(v);
+}
+static void logkeep_read(void) {
+    char path[128];
+    snprintf(path, sizeof path, "%s/config.txt", kh1_vita_dir);
+    vpk_config_read(path, logkeep_key, 0);
+    if (log_keep < 0) log_keep = 0;
+    if (log_keep > 9) log_keep = 9;
+}
+/* LOG (kh1.log) to LOG.1, LOG.1 to LOG.2 ... up to LOG.KEEP, the old LOG.KEEP removed; nothing when KEEP is 0 or there is
+ * no LOG (hw_run and Vita3K runs move the owner's kh1.log aside first, so their runs shift nothing).  The destination is
+ * removed before each rename (the Vita's rename does not replace a file).  Returns the renames that failed. */
+static int log_rotate(const char *log, int keep) {
+    char from[160], to[160];
+    SceIoStat st;
+    int i, bad = 0;
+    if (keep <= 0 || sceIoGetstat(log, &st) < 0) return 0;
+    snprintf(to, sizeof to, "%s.%d", log, keep);
+    sceIoRemove(to);
+    for (i = keep - 1; i >= 0; i--) {
+        if (i) snprintf(from, sizeof from, "%s.%d", log, i);
+        else snprintf(from, sizeof from, "%s", log);
+        snprintf(to, sizeof to, "%s.%d", log, i + 1);
+        if (sceIoGetstat(from, &st) < 0) continue; /* a gap in the copies */
+        sceIoRemove(to);
+        if (sceIoRename(from, to) < 0) bad++;
+    }
+    return bad;
+}
 static void config(char *iso, int n) {
     char path[128];
     struct config_out o;
@@ -5279,7 +5353,13 @@ int main(int argc, char **argv) {
     costack_bytes = vpk_main_stack_to_costack(MAIN_OWN);
     sceIoMkdir(kh1_vita_dir, 0777);
     snprintf(log, sizeof log, "%s/kh1.log", kh1_vita_dir);
-    vpk_log_open(log, "kh1-vita: log open\n");
+    logkeep_read(); /* #212: before the log opens; config() reads the rest of config.txt below */
+    {
+        int bad = log_rotate(log, log_keep);
+        vpk_log_open(log, "kh1-vita: log open\n");
+        vlog("kh1-vita: logkeep=%d (the launches before kept as kh1.log.1 to kh1.log.%d, default 3; 0 overwrites)%s\n",
+             log_keep, log_keep, bad ? ": a rename failed, an older copy may be gone" : "");
+    }
     vlog("kh1-vita: build %s, backend vitaGL (local library)\n", KH1_BUILD_VERSION);
     vlog("kh1-vita: %u KiB of the main thread's stack for the game's threads and tasks\n", costack_bytes >> 10);
     { /* 2026-11-03: the image's segments where the loader put them (plat_null.c's kh1_null_image: `end` is not
@@ -5333,6 +5413,11 @@ int main(int argc, char **argv) {
          "leave the lookup together; 0 the head alone)\n", kh1_cmd_natjcahead, kh1_cmd_natjcahead);
     awake_start(); /* 2026-11-14: before the shader cache and the first loads */
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
+    kh1_dma_pppgpu_begin = kh1_pipes_ppp_begin; /* issue 215: pppgpu (pipes.c decides) */
+    kh1_dma_pppgpu_end = kh1_pipes_ppp_end;
+    vlog("kh1-vita: pppgpu=%d (the effects' primitives a run as one op, GPU vertex arrays, default 1; 2 check mode)\n",
+         kh1_pipes_pppgpu);
+    vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0)\n",kh1_dma_pppprof); /* issue 215 */
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     vlog("kh1-vita: primprep=%d (reuse primitive preparation, default 1)\n",kh1_pipes_primprep);

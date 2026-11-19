@@ -27,6 +27,7 @@
 #include "platform/vertex.h"
 #include "platform/canvas.h"
 #include "platform/ring.h"
+#include "../port/ppp_batch.h"
 #include "platform/natmap.h" /* (natmap T1: KH1PipesT1) */
 #include "platform/cmdbuf.h"
 #include "platform/gxmrec.h"
@@ -73,6 +74,7 @@ unsigned long strtoul(const char *, char **, int);
 char *strchr(const char *, int);
 
 static void nat_flush(void); /* the native renderer's open op (below) */
+static void pg_flush(void); /* issue 215 (pppgpu, below): the effects' open run */
 static void ot_new(void); /* 2026-11-14 (objtex, below) */
 /* 2026-10-31 (the frame op on the GPU thread, kh1_pipes_frame below): the texture cache entries this frame decoded
  * and the palette slots it filled, marked on the GS worker as it hands them to the recorder: the copies the frame's
@@ -952,15 +954,18 @@ static void gc_state(const u32 *w) {
     memcpy((u8 *)(b + STATE_QW * 4) + sizeof gc_d, &gc_p, sizeof gc_p);
     kh1_recq_put(r_state_c, 0, 0, b, STATE_QW + GC_DP_QW);
 }
-static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
-    u32 t = prim & 7, nper = t == 6 ? 6 : n, nv, i, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7);
+/* (issue 215: the chunks are made by gc_prim_chunk / gc_strip_chunk, which pppgpu's runs below share with a vertex
+ * context made once a run) */
+#define GC_GQ ((u32)(sizeof(KH1GpuVert) / 16))
+static void gc_ctx(KH1VertCtx *vc, u32 prim) {
+    kh1_vertex_ctx(vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
+    kh1_vertex_lift_ctx(vc, last_r.zbuf_hi, last_r.test_lo);
+}
+/* a primitive's chunk at o (1 + nper * GC_GQ qwords, returned) */
+static u32 gc_prim_chunk(const KH1VertCtx *vc, u32 prim, const KH1GsVert *v, u32 n, u32 *o) {
+    u32 t = prim & 7, nper = t == 6 ? 6 : n, nv, i;
     KH1PaVert out[6];
-    KH1VertCtx vc;
-    KH1GpuVert *gv = (KH1GpuVert *)(gc_buf + 4);
-    if (!n || nper > 6) return 0;
-    if (timed) t0 = kh1_vu1_clock();
-    kh1_vertex_ctx(&vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
-    kh1_vertex_lift_ctx(&vc, last_r.zbuf_hi, last_r.test_lo);
+    KH1GpuVert *gv = (KH1GpuVert *)(o + 4);
     if (kh1_pipes_primprep) nv = kh1_primprep_vertices(prim, (const KH1PaVert *)v, n, out);
     else {
         KH1PrimAsm pa;
@@ -974,55 +979,69 @@ static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
         memset(gv + nv, 0, (nper - nv) * sizeof *gv);
         kh1_pipes_gc_short++;
     }
-    kh1_vertex_of(&vc, out, nv, gv);
-    if (vc.lift) kh1_vertex_lift(&vc, gv, nv);
-    gc_buf[0] = prim_sig(prim, v, n);
-    gc_buf[1] = nv;
-    gc_buf[2] = gc_buf[3] = 0;
+    kh1_vertex_of(vc, out, nv, gv);
+    if (vc->lift) kh1_vertex_lift(vc, gv, nv);
+    o[0] = prim_sig(prim, v, n);
+    o[1] = nv;
+    o[2] = o[3] = 0;
     kh1_pipes_gc_prims++;
+    return 1 + nper * GC_GQ;
+}
+/* a strip's chunk at o (returned: its qwords) */
+static u32 gc_strip_chunk(const KH1VertCtx *vc, u32 prim, const u32 *d, u32 n, u32 *o) {
+    const u32 *m = d;
+    const KH1GsVert *v = (const KH1GsVert *)(d + KH1_GS_STRIP_MASK);
+    u32 j, nt = 0, sq;
+    KH1GpuVert gv[KH1_GS_STRIP_MAX], *w;
+    for (j = 2; j < n; j++) nt += m[j >> 5] >> (j & 31) & 1;
+    sq = (nt + 3) / 4;
+    kh1_vertex_of(vc, (const KH1PaVert *)v, n, gv);
+    w = (KH1GpuVert *)(o + 4 + sq * 4);
+    o[0] = nt;
+    o[1] = o[2] = o[3] = 0;
+    for (j = 2, nt = 0; j < n; j++) {
+        if (!(m[j >> 5] >> (j & 31) & 1)) continue;
+        w[0] = gv[j - 2];
+        w[1] = gv[j - 1];
+        w[2] = gv[j];
+        if (!(prim >> 3 & 1)) { /* IIP 0: the colour of the vertex that drew (primasm.c) */
+            memcpy(w[0].rgba, gv[j].rgba, sizeof w[0].rgba);
+            memcpy(w[1].rgba, gv[j].rgba, sizeof w[1].rgba);
+        }
+        if (vc->lift) kh1_vertex_lift(vc, w, 3);
+        o[4 + nt] = prim_sig(prim, v + j - 2, 3);
+        w += 3;
+        nt++;
+    }
+    for (j = nt; j < sq * 4; j++) o[4 + j] = 0;
+    kh1_pipes_gc_strips++;
+    kh1_pipes_gc_tris += nt;
+    return 1 + sq + nt * 3 * GC_GQ;
+}
+static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
+    u32 nper = (prim & 7) == 6 ? 6 : n, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7), nq;
+    KH1VertCtx vc;
+    if (!n || nper > 6) return 0;
+    if (timed) t0 = kh1_vu1_clock();
+    gc_ctx(&vc, prim);
+    nq = gc_prim_chunk(&vc, prim, v, n, gc_buf);
     if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
     a[0] = prim;
     a[1] = n;
-    kh1_recq_put(r_prim_c, a, 2, gc_buf, 1 + nper * (u32)(sizeof(KH1GpuVert) / 16));
+    kh1_recq_put(r_prim_c, a, 2, gc_buf, nq);
     return 1;
 }
 static int gc_strip(u32 prim, const u32 *d, u32 n) {
-    const u32 *m = d;
-    const KH1GsVert *v = (const KH1GsVert *)(d + KH1_GS_STRIP_MASK);
-    u32 j, nt = 0, sq, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7);
-    KH1GpuVert gv[KH1_GS_STRIP_MAX], *o;
+    u32 a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7), nq;
     KH1VertCtx vc;
     if (n > KH1_GS_STRIP_MAX) return 0;
     if (timed) t0 = kh1_vu1_clock();
-    for (j = 2; j < n; j++) nt += m[j >> 5] >> (j & 31) & 1;
-    sq = (nt + 3) / 4;
-    kh1_vertex_ctx(&vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
-    kh1_vertex_lift_ctx(&vc, last_r.zbuf_hi, last_r.test_lo);
-    kh1_vertex_of(&vc, (const KH1PaVert *)v, n, gv);
-    o = (KH1GpuVert *)(gc_buf + 4 + sq * 4);
-    gc_buf[0] = nt;
-    gc_buf[1] = gc_buf[2] = gc_buf[3] = 0;
-    for (j = 2, nt = 0; j < n; j++) {
-        if (!(m[j >> 5] >> (j & 31) & 1)) continue;
-        o[0] = gv[j - 2];
-        o[1] = gv[j - 1];
-        o[2] = gv[j];
-        if (!(prim >> 3 & 1)) { /* IIP 0: the colour of the vertex that drew (primasm.c) */
-            memcpy(o[0].rgba, gv[j].rgba, sizeof o[0].rgba);
-            memcpy(o[1].rgba, gv[j].rgba, sizeof o[1].rgba);
-        }
-        if (vc.lift) kh1_vertex_lift(&vc, o, 3);
-        gc_buf[4 + nt] = prim_sig(prim, v + j - 2, 3);
-        o += 3;
-        nt++;
-    }
-    for (j = nt; j < sq * 4; j++) gc_buf[4 + j] = 0;
-    kh1_pipes_gc_strips++;
-    kh1_pipes_gc_tris += nt;
+    gc_ctx(&vc, prim);
+    nq = gc_strip_chunk(&vc, prim, d, n, gc_buf);
     if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
     a[0] = prim;
     a[1] = n;
-    kh1_recq_put(r_strip_c, a, 2, gc_buf, 1 + sq + nt * 3 * (u32)(sizeof(KH1GpuVert) / 16));
+    kh1_recq_put(r_strip_c, a, 2, gc_buf, nq);
     return 1;
 }
 
@@ -1268,28 +1287,190 @@ same:
     }
 }
 
+/* issue 215 (pppprof, ppp_batch.h): while the GS worker's w_ppp runs (pp_in), the hooks below time their draw state
+ * (prim_state, the texture lookup in it) and the rest (the conversion and the op's put) */
+static int pp_in;
+static u32 pp_us[2], pp_t0;
+void kh1_pipes_pppprof(int in, u32 *out) {
+    pp_in = in && kh1_vu1_clock;
+    out[0] = pp_us[0];
+    out[1] = pp_us[1];
+    out[2] = kh1_pipes_tex_us;
+    out[3] = kh1_pipes_clut_us;
+    out[4] = kh1_pipes_gc_us;
+}
+static void pp_mark(int part) {
+    u32 t = kh1_vu1_clock();
+    if (part >= 0) pp_us[part] += t - pp_t0;
+    pp_t0 = t;
+}
+
 /* then the primitive op */
 void kh1_pipes_prim(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     u32 a[2];
+    int pp = pp_in;
     (void)state;
+    if (pp) pp_mark(-1);
     prim_state(prim);
+    if (pp) pp_mark(0);
     nat_flush(); /* a joined native op first (2026-10-31) */
-    if (gc_on && gc_prim(prim, v, n)) return; /* 2026-11-16 (gsconv): the GPU vertices made here */
+    if (gc_on && gc_prim(prim, v, n)) { /* 2026-11-16 (gsconv): the GPU vertices made here */
+        if (pp) pp_mark(1);
+        return;
+    }
     a[0] = prim;
     a[1] = n;
     kh1_recq_put(r_prim, a, 2, (const u32 *)v, n * (u32)(sizeof *v / 16));
+    if (pp) pp_mark(1);
 }
 
 /* session 151: or a strip's (gsregs.h's kh1_gs_strip_hook) */
 void kh1_pipes_strip(u32 prim, const u32 *d, u32 n, u32 nq) {
     u32 a[2];
+    int pp = pp_in;
     (void)nq;
+    if (pp) pp_mark(-1);
     prim_state(prim);
+    if (pp) pp_mark(0);
     nat_flush(); /* a joined native op first (2026-10-31) */
-    if (gc_on && gc_strip(prim, d, n)) return; /* 2026-11-16 (gsconv): the triangles' GPU vertices made here */
+    if (gc_on && gc_strip(prim, d, n)) { /* 2026-11-16 (gsconv): the triangles' GPU vertices made here */
+        if (pp) pp_mark(1);
+        return;
+    }
     a[0] = prim;
     a[1] = n;
     kh1_recq_put(r_strip, a, 2, d, KH1_GS_STRIP_MASK / 4 + n * (u32)(sizeof(KH1GsVert) / 16));
+    if (pp) pp_mark(1);
+}
+
+/* issue 215 (config.txt pppgpu=, host KH1_HOST_PPPGPU; docs/ppp-native.md "Native draws"): the effects' primitives
+ * (dmawalk.c w_ppp) as GPU vertex arrays, one recording op and one vertex context a run.  gsconv made each primitive's
+ * GPU vertices on the worker and put them as an op of its own (joined in the ring with the one before), after a
+ * prim_state that, between two primitives in the same state, does nothing.  While w_ppp runs (kh1_pipes_ppp_begin /
+ * _end) the GS model's hooks are pg_prim_hook / pg_strip_hook: a primitive whose PRIM, n (a primitive op's), GS state
+ * generation, texture need and object texture are the run's joins it with no prim_state, its chunk made by
+ * gc_prim_chunk / gc_strip_chunk with the run's vertex context; anything else first puts the run (one r_prim_c or
+ * r_strip_c op, the chunks as the joined ops would carry them) and opens the next with prim_state as before.  Every
+ * other op this file puts goes after the run (nat_flush puts it first), so the recorder sees the same ops in the same
+ * order: the effects' blending and draw order are the GS model's, nothing is sorted.  Primitives a chunk cannot hold
+ * (more than 6 vertices, a strip past KH1_GS_STRIP_MAX) take the old hooks.  0 the old path (the off switch); 2 the
+ * check mode: each primitive that joins a run is also run through prim_state (which must put nothing and look up
+ * nothing) and its chunk made again with a vertex context of its own (which must be the same bytes); the counts are
+ * the pppgpu line's */
+int kh1_pipes_pppgpu = 1;
+u32 kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes;
+#define PG_QW 4096
+static u32 pg_buf[PG_QW * 4], pg_chk[GC_STRIP_QW * 4];
+static int pg_kind, pg_strips; /* the open run: 0 none, 1 primitives (r_prim_c), 2 strips (r_strip_c) */
+static u32 pg_prim, pg_n, pg_gen, pg_qw, pg_cnt;
+static KH1VertCtx pg_vc;
+static void pg_flush(void) {
+    u32 a[2];
+    if (!pg_kind) return;
+    a[0] = pg_prim;
+    a[1] = pg_n;
+    kh1_recq_put(pg_kind == 1 ? r_prim_c : r_strip_c, a, 2, pg_buf, pg_qw);
+    pg_kind = 0;
+    kh1_pipes_pg_runs++;
+    kh1_pipes_pg_prims += pg_cnt;
+    pg_qw = pg_cnt = 0;
+}
+/* the run goes on: prim_state would do nothing (pipes' last state is this one, no lookup waits) and the chunk fits */
+static int pg_joins(int kind, u32 prim, u32 n, u32 need) {
+    return pg_kind == kind && prim == pg_prim && (kind == 2 || n == pg_n) && kh1_gs_gen == pg_gen &&
+           !(tex_look && prim >> 4 & 1) && !kh1_gsmem_ot && pg_qw + need <= PG_QW;
+}
+static void pg_open(int kind, u32 prim, u32 n) {
+    int pp = pp_in;
+    pg_flush();
+    if (pp) pp_mark(-1);
+    prim_state(prim);
+    if (pp) pp_mark(0);
+    nat_flush();
+    pg_kind = kind;
+    pg_prim = prim;
+    pg_n = n;
+    pg_gen = kh1_gs_gen;
+    gc_ctx(&pg_vc, prim);
+}
+/* the check mode's look at a joining primitive: prim_state puts nothing and looks up nothing */
+static void pg_check_state(u32 prim) {
+    u32 pos = kh1_recq_pos(), tn = kh1_pipes_tex_n;
+    prim_state(prim);
+    kh1_pipes_pg_chk_n++;
+    if (kh1_recq_pos() != pos || kh1_pipes_tex_n != tn) kh1_pipes_pg_chk_state++;
+}
+static void pg_prim_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
+    u32 nper = (prim & 7) == 6 ? 6 : n, need = 1 + nper * GC_GQ, nq, t0 = 0, timed;
+    int pp = pp_in;
+    if (!n || nper > 6) {
+        pg_flush();
+        kh1_pipes_prim(prim, v, n, state);
+        return;
+    }
+    if (kh1_pipes_pppgpu == 2 && pg_joins(1, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
+    if (!pg_joins(1, prim, n, need)) pg_open(1, prim, n);
+    if (pp) pp_mark(-1);
+    timed = kh1_vu1_clock && !(++gc_seq & 7);
+    if (timed) t0 = kh1_vu1_clock();
+    nq = gc_prim_chunk(&pg_vc, prim, v, n, pg_buf + pg_qw * 4);
+    if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    if (kh1_pipes_pppgpu == 2) { /* (check mode: the chunk again, with a context of its own) */
+        KH1VertCtx vc;
+        u32 p0 = kh1_pipes_gc_prims, s0 = kh1_pipes_gc_short;
+        gc_ctx(&vc, prim);
+        if (gc_prim_chunk(&vc, prim, v, n, pg_chk) != nq || memcmp(pg_chk, pg_buf + pg_qw * 4, nq * 16))
+            kh1_pipes_pg_chk_bytes++;
+        kh1_pipes_gc_prims = p0;
+        kh1_pipes_gc_short = s0;
+    }
+    pg_qw += nq;
+    pg_cnt++;
+    if (pp) pp_mark(1);
+}
+static void pg_strip_hook(u32 prim, const u32 *d, u32 n, u32 nq) {
+    u32 need = 1 + (n + 3) / 4 + (n > 2 ? n - 2 : 0) * 3 * GC_GQ, k, t0 = 0, timed;
+    int pp = pp_in;
+    if (n > KH1_GS_STRIP_MAX) {
+        pg_flush();
+        kh1_pipes_strip(prim, d, n, nq);
+        return;
+    }
+    if (kh1_pipes_pppgpu == 2 && pg_joins(2, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
+    if (!pg_joins(2, prim, n, need)) pg_open(2, prim, n);
+    if (pp) pp_mark(-1);
+    timed = kh1_vu1_clock && !(++gc_seq & 7);
+    if (timed) t0 = kh1_vu1_clock();
+    k = gc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4);
+    if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    if (kh1_pipes_pppgpu == 2) {
+        KH1VertCtx vc;
+        u32 s0 = kh1_pipes_gc_strips, t1 = kh1_pipes_gc_tris;
+        gc_ctx(&vc, prim);
+        if (gc_strip_chunk(&vc, prim, d, n, pg_chk) != k || memcmp(pg_chk, pg_buf + pg_qw * 4, k * 16))
+            kh1_pipes_pg_chk_bytes++;
+        kh1_pipes_gc_strips = s0;
+        kh1_pipes_gc_tris = t1;
+    }
+    pg_qw += k;
+    pg_cnt++;
+    if (pp) pp_mark(1);
+}
+/* w_ppp's start and end (dmawalk.c, through kh1_dma_pppgpu_begin / _end): 1 when the hooks are pg's for it, only when
+ * they were this file's own with gsconv on (a profiling wrapper or a trace keeps the old ones) */
+int kh1_pipes_ppp_begin(void) {
+    if (!kh1_pipes_pppgpu || !rec || !gc_on || kh1_gs_prim_hook != kh1_pipes_prim ||
+        (kh1_gs_strip_hook && kh1_gs_strip_hook != kh1_pipes_strip))
+        return 0;
+    pg_strips = kh1_gs_strip_hook != 0;
+    kh1_gs_prim_hook = pg_prim_hook;
+    if (pg_strips) kh1_gs_strip_hook = pg_strip_hook;
+    return 1;
+}
+void kh1_pipes_ppp_end(void) {
+    pg_flush();
+    kh1_gs_prim_hook = kh1_pipes_prim;
+    if (pg_strips) kh1_gs_strip_hook = kh1_pipes_strip;
 }
 
 /* The native renderer (include/platform/natdraw.h, docs/native-renderer.md): a VU1 run's payload (host/port/vu1_draw.h)
@@ -2514,6 +2695,7 @@ static int nat_chain(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 s
 
 static void nat_flush(void) {
     u32 a;
+    pg_flush(); /* issue 215 (pppgpu): an open run of the effects' primitives first */
     span_flush();
     if (dir_open) {
         dir_open = 0;

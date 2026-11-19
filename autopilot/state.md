@@ -11,43 +11,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 217,
-      "branch": "auto/217-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-217",
+      "issue": 225,
+      "branch": "auto/225-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
       "pids": [],
-      "started_at": "2026-11-19T15:00:00Z",
+      "started_at": "2026-11-19T19:45:00Z",
       "files": [
         "host/ovr/",
-        "host/port/",
-        "host/null/",
         "host/vita/main.c",
-        "autopilot/config.json",
-        "tests/host/pads/",
-        "docs/"
+        "docs/di-room3-cutscene.md"
       ],
-      "note": "owner priority: cutscene efficiency/native"
+      "note": "based on auto/217-1"
     },
     {
-      "issue": 223,
-      "branch": "auto/223-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
+      "issue": 227,
+      "branch": "auto/227-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-227",
       "pids": [],
-      "started_at": "2026-11-19T18:35:00Z",
+      "started_at": "2026-11-19T19:45:00Z",
       "files": [
-        "host/null/gsregs.c",
-        "host/null/gsmem.c",
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
+        "host/null/",
+        "host/port/",
         "host/vita/main.c",
-        "host/null/main.c",
-        "docs/ppp-native.md"
+        "docs/di-room3-cutscene.md"
       ],
-      "note": "based on auto/215-1"
+      "note": "based on auto/217-1"
     }
   ],
-  "last_good": "404d12715216ab32c9ed38251e7282e9d8a975b3",
+  "last_good": "fc7b21d742ceb1c87452af7c99b6c802c1b538cf",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-21",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-23",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -181,7 +174,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 14
+    "count": 18
   },
   "round": {
     "n": 1,
@@ -213,17 +206,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": {
-    "n": 22,
-    "branch": "autopilot-batch-22",
-    "issues": [
-      215
-    ],
-    "merges": [
-      "5f5febe7"
-    ],
-    "step": "building"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -231,10 +214,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "push_autopilot": true,
   "gating": [
     {
-      "issue": 212,
-      "branch": "auto/212-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-212",
-      "step": "passed; waits for batch 23"
+      "issue": 223,
+      "branch": "auto/223-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
+      "step": "passed; waits for batch 24 (with #227 if it reports soon)",
+      "note": "pppsprite+pppskip, w_ppp -16..24% host"
     }
   ],
   "prs": [
