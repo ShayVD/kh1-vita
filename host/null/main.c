@@ -321,6 +321,16 @@ static void host_clock_report(void) {
                     printf("; counts");
                     for (i = 0; i < KH1_RB_N; i++) printf(" %u", kh1_rb_n[i]);
                     printf("\n");
+                    { /* #227 (natp13hit): natone's P13 packets by part with rbtime=2 */
+                        extern int kh1_vu1_p13hit;
+                        extern u32 kh1_rb13_us[4], kh1_rb13_n;
+                        extern u32 kh1_vu1_p13chk[2], kh1_vu1_s13_n[2];
+                        printf("kh1-host: natp13hit=%d: P13 chains' summaries %u kept, %u made; rbtime=2 P13 packets %u: owe %u "
+                               "us, header and stubs %u, matrices %u, registers %u; check mode (bits 1 and 16): %u flushes of "
+                               "owed unpacks compared, %u differed\n", kh1_vu1_p13hit, kh1_vu1_s13_n[0], kh1_vu1_s13_n[1],
+                               kh1_rb13_n, kh1_rb13_us[0], kh1_rb13_us[1], kh1_rb13_us[2], kh1_rb13_us[3], kh1_vu1_p13chk[0],
+                               kh1_vu1_p13chk[1]);
+                    }
                 }
             }
             { /* 2026-11-12 (dma-walk: natp23diag, vu1.c z23diag.h; summed over the run) */
@@ -1922,6 +1932,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATONETPL")) kh1_vu1_bd_tpl = atoi(getenv("KH1_HOST_NATONETPL")); /* 2026-11-13: 0 as before, 2 check */
         if (getenv("KH1_HOST_NATONEKEY")) kh1_vu1_bd_keyed = atoi(getenv("KH1_HOST_NATONEKEY")); /* 2026-11-13: 0 as before */
         if (getenv("KH1_HOST_RBTIME")) kh1_rbtime = atoi(getenv("KH1_HOST_RBTIME")); /* 2026-11-13: the mesh sends timed */
+        if (getenv("KH1_HOST_NATP13HIT")) { /* #227: 0 natcall's owed unpacks and natone's P13 slots as before */
+            extern int kh1_vu1_p13hit;
+            kh1_vu1_p13hit = atoi(getenv("KH1_HOST_NATP13HIT"));
+        }
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
         if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */
             extern int kh1_vu1_z23diag;
