@@ -39,9 +39,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ]
     }
   ],
-  "last_good": "4f5d1c28ff4e844379e5d62f8f7bfac2ebbe7480",
+  "last_good": "6166db9071ecaca038e644884b89240f3c6878fb",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-19",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -192,31 +192,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "started_at": "2026-11-19T10:40:00Z"
   },
   "batch": {
-    "n": 19,
-    "branch": "autopilot-batch-19",
-    "base": "a05a8162",
+    "n": 20,
+    "branch": "autopilot-batch-20",
+    "base": "6166db90",
     "issues": [
-      206
+      213
     ],
     "merges": [
-      "fa1aeb82"
+      "910bb88e"
     ],
-    "step": "building"
+    "step": "building",
+    "note": "sndcore default floats (owner decision)"
   },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 213,
-      "branch": "auto/sndfloat-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-sndfloat",
-      "step": "passed; waits for batch 20",
-      "note": "owner decision: sndcore default floats over cores 0-2; sndcore=1 is the off switch; goes into batch 20"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
