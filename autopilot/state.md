@@ -111,29 +111,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-17",
+  "started_at": "2026-11-19T10:05:00Z"
+ },
+ "batch": {
+  "n": 17,
+  "branch": "autopilot-batch-17",
+  "base": "4ca3635faa8773e4600cd11b5d4b0a6846ee02a6",
+  "issues": [
+   190
+  ],
+  "merges": [
+   "edcd2c97"
+  ],
+  "step": "building"
+ },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 190,
-   "branch": "auto/190-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-190",
-   "pids": [],
-   "started_at": "2026-11-19T09:40:00Z",
-   "files": [
-    "host/port/texcache.c",
-    "host/vita/main.c",
-    "docs/di-texture-lookup-stall.md"
-   ],
-   "step": "gating: make test",
-   "next": "batch 17"
-  }
- ],
+ "gating": [],
  "prs": [
   {
    "n": 210,
