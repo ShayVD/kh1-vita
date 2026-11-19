@@ -146,6 +146,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19",
       "what": "Stop autopilot hardware runs; owner tests on the Vita by hand and asks for log checks (read-only hw_ftp pulls)"
+    },
+    {
+      "at": "2026-11-19",
+      "what": "sndcore default: float over cores 0-2 (was core 1 since 0.7.10); sndcore=1 off switch"
     }
   ],
   "attempts": {
@@ -204,7 +208,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 213,
+      "branch": "auto/sndfloat-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-sndfloat",
+      "step": "make test",
+      "note": "owner decision: sndcore default floats over cores 0-2; sndcore=1 is the off switch; goes into batch 20"
+    }
+  ],
   "prs": [
     {
       "n": 210,
