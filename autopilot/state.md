@@ -21,6 +21,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/port/vu1_draw.h",
     "docs/tt-room10-walks.md"
    ]
+  },
+  {
+   "issue": 201,
+   "branch": "auto/201-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-201",
+   "pids": [],
+   "started_at": "2026-11-19T10:15:00Z",
+   "files": [
+    "host/ovr/pppstep.c",
+    "host/vita/main.c",
+    "docs/di-room3-game-stall.md"
+   ]
   }
  ],
  "last_good": "9afdca282d60707a5b1c3961a84102eed79b0b4c",
