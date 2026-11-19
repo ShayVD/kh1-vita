@@ -46,6 +46,7 @@ static void nd_time(u32 t0, u32 num) {
 static void nd_hand(const u32 *q, u32 nqw) {
     u32 t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(nd_hand_smp);
     if (timed) t0 = kh1_vu1_clock();
+    if (kh1_vu1_handdig) vu_dig(q, nqw); /* (#196, host) */
     kh1_vu1_draw(q, nqw);
     if (timed) nd_time(t0, q[0] & 0xFF);
 }
@@ -78,6 +79,7 @@ static void nd_give(u32 (*ob)[4], u32 nqw) {
     }
     timed = kh1_vu1_clock && KH1_TIME_THIS(nd_hand_smp);
     if (timed) t0 = kh1_vu1_clock();
+    if (kh1_vu1_handdig) vu_dig(ob[0], nqw); /* (#196, host) */
     kh1_vu1_draw_take(nqw);
     if (timed) nd_time(t0, ob[0][0] & 0xFF);
 }
@@ -85,7 +87,8 @@ static void nd_give(u32 (*ob)[4], u32 nqw) {
 /* natchain (vu1.c nc_*): the programs whose parse reads held unpacks, and the views they read them by */
 static int nc_reader(int num) {
     return num == 18 || num == 11 || num == 10 || num == 0 || num == 4 || num == 13 || (num == 15 && kh1_vu1_draw_p15) ||
-           ((num == 2 || num == 3) && kh1_vu1_draw_p23) || (num == 12 && kh1_vu1_draw_p12);
+           ((num == 2 || num == 3) && kh1_vu1_draw_p23) || (num == 12 && kh1_vu1_draw_p12) ||
+           (kh1_vu1_gumskip && gs_gum(num)); /* (#196: nd_gum, its batch's held unpacks: ndg_skip) */
 }
 /* renderer B's packets (renderer-spec 2.3: STCYCL 1,1; UNPACK V4-32 n -> 0 +TOPS; MSCNT): the one held unpack, at
  * top, V4-32 with CL == WL, so VU address top + o is its qword o for o < *lim */
@@ -1800,9 +1803,137 @@ static void ndg_hash(u32 base, u32 lead, u32 ua, u32 un, u32 i7, u32 e7, u32 *ou
     out[0] = h0 ^ (h2 << 7 | h2 >> 25);
     out[1] = h1 ^ (h3 << 13 | h3 >> 19);
 }
+/* #196 (gumskip, vu1.c kh1_vu1_gumskip): VU address a's qword as the held unpacks (nc_q, in order) will leave it, VU
+ * memory's where none of them writes it; each held element decoded as unpack() writes it (MODE 0: the unmasked formats
+ * as unpack_fast, the masked 32-bit ones as unpack_mfast with the MASK / ROW / COL kept with them).  The result is one of
+ * four buffers, good until the fourth call after */
+static u32 ndg_vqb[4][4], ndg_vqi, ndg_vqstale;
+static __inline__ u32 ndg_el(const NcUp *e, u32 vl, u32 usn, u32 x) {
+    u32 h;
+    if (vl == 0) return x < e->words ? e->w[x] : 0;
+    if (vl == 1) {
+        h = (x >> 1) < e->words ? e->w[x >> 1] >> (x & 1) * 16 & 0xFFFF : 0;
+        return !usn && h & 0x8000 ? h | 0xFFFF0000u : h;
+    }
+    h = (x >> 2) < e->words ? e->w[x >> 2] >> (x & 3) * 8 & 0xFF : 0;
+    return !usn && h & 0x80 ? h | 0xFFFFFF00u : h;
+}
+static u32 ndg_vqsimple, ndg_vql; /* (the held unpacks write whole qwords, none over another: the one that covers it) */
+static __inline__ void ndg_vqel(const NcUp *e, u32 k, u32 c, u32 *v);
+static const u32 *ndg_vq(u32 a) {
+    u32 i, *v = 0;
+    a &= DATA_QW - 1;
+    if (ndg_vqsimple) {
+        u32 j;
+        for (j = 0; j < nc_n; j++) {
+            const NcUp *e;
+            u32 k;
+            i = ndg_vql + j;
+            if (i >= nc_n) i -= nc_n;
+            e = &nc_q[i];
+            if ((k = (a - e->addr) & (DATA_QW - 1)) >= e->num) continue;
+            ndg_vql = i;
+            v = ndg_vqb[ndg_vqi++ & 3];
+            ndg_vqel(e, k, e->wl == 1 ? 0 : k % e->wl, v);
+            return v;
+        }
+        i = nc_n; /* (none: VU memory's) */
+    }
+    for (i = 0; i < nc_n; i++) {
+        const NcUp *e = &nc_q[i];
+        u32 d = (a - e->addr) & (DATA_QW - 1), c, k;
+        if (e->cl == e->wl) { /* (no gaps: element d, its cycle row only for a mask; no division for WL 1) */
+            if ((k = d) >= e->num) continue;
+            c = e->wl == 1 ? 0 : k % e->wl;
+        } else {
+            c = d % e->cl;
+            if (c >= e->wl || (k = d / e->cl * e->wl + c) >= e->num) continue;
+        }
+        if (!v) {
+            v = ndg_vqb[ndg_vqi++ & 3];
+            memcpy(v, mem[a], 16);
+        }
+        ndg_vqel(e, k, c, v);
+    }
+    if (v) return v;
+    if (kh1_vu1_gumskip == 2 && (gs_st[a * 4] | gs_st[a * 4 + 1] | gs_st[a * 4 + 2] | gs_st[a * 4 + 3])) ndg_vqstale++;
+    return mem[a];
+}
+/* held unpack e's element k (c its place in the cycle) into v, as unpack() writes it */
+static __inline__ void ndg_vqel(const NcUp *e, u32 k, u32 c, u32 *v) {
+    u32 cm = e->cmd & 0x7F, vn = cm >> 2 & 3, vl = cm & 3, usn = e->imm >> 14 & 1, e0, x[4], f;
+    {
+        e0 = k * (vn + 1);
+        x[0] = ndg_el(e, vl, usn, e0);
+        if (vn == 0) x[1] = x[2] = x[3] = x[0];
+        else if (vn == 1) {
+            x[1] = x[3] = ndg_el(e, vl, usn, e0 + 1);
+            x[2] = x[0];
+        } else {
+            x[1] = ndg_el(e, vl, usn, e0 + 1);
+            x[2] = ndg_el(e, vl, usn, e0 + 2);
+            x[3] = ndg_el(e, vl, usn, e0 + 3); /* (V3: w is the next element in the stream) */
+        }
+        if (!(cm & 0x10)) memcpy(v, x, 16);
+        else {
+            u32 r = c < 3 ? c : 3;
+            for (f = 0; f < 4; f++) {
+                u32 sel = e->mask >> (r * 8 + f * 2) & 3;
+                if (sel == 0) v[f] = x[f];
+                else if (sel == 1) v[f] = e->row[f];
+                else if (sel == 2) v[f] = e->col[r];
+            }
+        }
+    }
+}
+/* the held unpacks cover the batch's qwords o0 .. o1 - 1 (offsets from base): each written whole (no masked field left,
+ * CL == WL: no gaps) */
+static int ndg_cover(u32 base, u32 o0, u32 o1) {
+    u32 i, pos = o0, more = 1;
+    while (pos < o1 && more)
+        for (i = more = 0; i < nc_n; i++) {
+            const NcUp *e = &nc_q[i];
+            u32 s = (e->addr - base) & (DATA_QW - 1), r;
+            if (e->cl != e->wl || s > pos || s + e->num <= pos) continue;
+            if (e->cmd & 0x10)
+                for (r = 0; r < 4 && r < e->wl; r++)
+                    if (gs_el_fields(e, r) != 15) break;
+            if ((e->cmd & 0x10) && r < 4 && r < e->wl) continue;
+            pos = s + e->num;
+            more = 1;
+        }
+    return pos >= o1;
+}
+/* the batch's hash from its held unpacks alone: each one's code, length, address from base, CL / WL, sign, MASK / ROW /
+ * COL when masked, and its words.  Its VU memory follows from these where they cover it (ndg_cover) */
+static void ndg_rawhash(u32 base, u32 *out) {
+    u32 h0 = 0x811C9DC5u, h1 = 0x01000193u, h2 = 0x6A09E667u, h3 = 0xBB67AE85u, i, j;
+#define NDG_MIX(a, b, c, d)                                                                                              \
+    do {                                                                                                                \
+        h0 = (h0 ^ (a)) * 0x01000193u;                                                                                  \
+        h1 = (h1 ^ (b)) * 0x9E3779B1u;                                                                                  \
+        h2 = (h2 ^ (c)) * 0x85EBCA6Bu;                                                                                  \
+        h3 = (h3 ^ (d)) * 0xC2B2AE35u;                                                                                  \
+    } while (0)
+    for (i = 0; i < nc_n; i++) {
+        const NcUp *e = &nc_q[i];
+        const u32 *w = e->w;
+        NDG_MIX(e->cmd | e->num << 8 | ((e->addr - base) & (DATA_QW - 1)) << 20, e->cl | e->wl << 8 | (e->imm & 0x4000) << 2,
+                e->words, e->cmd & 0x10 ? e->mask : 0);
+        if (e->cmd & 0x10) {
+            NDG_MIX(e->row[0], e->row[1], e->row[2], e->row[3]);
+            NDG_MIX(e->col[0], e->col[1], e->col[2], e->col[3]);
+        }
+        for (j = 0; j + 4 <= e->words; j += 4) NDG_MIX(w[j], w[j + 1], w[j + 2], w[j + 3]);
+        for (; j < e->words; j++) NDG_MIX(w[j], j, 0, 0);
+    }
+#undef NDG_MIX
+    out[0] = h0 ^ (h2 << 7 | h2 >> 25);
+    out[1] = h1 ^ (h3 << 13 | h3 >> 19);
+}
 /* a hit's matrices into ndg_mt (natdraw.h natgummivb's order): 2 + ncb, or 0 when this frame's lights or colours are
- * not the shader's (the batch is parsed) */
-static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncb) {
+ * not the shader's (the batch is parsed).  vq: the multipliers read through ndg_vq (#196) */
+static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncb, int vq) {
     f32 a3, m9[4][4], w12;
     u32 k, j, b;
     for (k = 0; k < 3; k++)
@@ -1824,7 +1955,7 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncb) {
     }
     memset(ndg_mt[1][3], 0, 16);
     for (b = 0; b < ncb; b++) {
-        const u32 *mw = mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
+        const u32 *mw = vq ? ndg_vq((c1 ? 992 : base) + blk[b]) : mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
         f32 m[4], al;
         for (k = 0; k < 4; k++) {
             m[k] = fin(mw[k]);
@@ -1848,7 +1979,10 @@ static void ndg_hit(KH1NatVb *e, u32 nmat) {
     for (i = 0; i < ni; i++) {
         if (it[i] >> 31) {
             memcpy(ndg_kq, kq[(it[i] & 0xFFFF) * 2], 32);
-            if (kh1_vu1_kick) kh1_vu1_kick(ndg_kq[0], 2);
+            if (kh1_vu1_kick) {
+                if (kh1_vu1_handdig) vu_dig(ndg_kq[0], 2); /* (#196, host) */
+                kh1_vu1_kick(ndg_kq[0], 2);
+            }
         } else {
             u32 (*ob)[4] = nd_out();
             nd_give(ob, kh1_natvbgum_payload(e, r0, it[i], ob, (const u32 (*)[4])ndg_mt[0], nmat));
@@ -1931,13 +2065,149 @@ static u32 ndg3_run(u32 type, u32 fv, u32 fl) {
     }
     return 0;
 }
+/* #196 (gumskip, vu1.c kh1_vu1_gumskip): the batch run looked up from its held unpacks alone, before anything is written
+ * into VU memory.  Its header and command list are read through ndg_vq and checked as nd_gum checks them; the held
+ * unpacks must cover the header and leading qwords, the masked unpack and the command list (ndg_cover); the key is
+ * natgummivb's (the masked unpack's EE words, its length), with 4 or'd into the program (these entries are hashed by
+ * ndg_rawhash, not ndg_hash).  1 when drawn from the entry: the held unpacks are dropped (check mode: written, and the
+ * words that differ from what the skip leaves followed, gs_mark).  0 for nd_gum's own path, with *rk 1 and rh the raw
+ * hash when the batch could have been a hit (its entry is then made under that key) */
+static u32 ndg_vqs[DATA_QW][4]; /* (check mode: the batch's qwords as ndg_vq decoded them) */
+static KH1NatVb *ndg_skchk; /* check mode: a hit's entry, which nd_gum's parse is then compared with (as natgummivb=2) */
+static u32 ndg_sknm;
+static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
+    u32 base = top & (DATA_QW - 1), c1 = kind == 1, c3 = kind == 3, i, held = 0, npos, nnorm, i7, lead, lim, p7, need = 2;
+    u32 scroll = 0, ncb, nm, wq = 0, o7;
+    const u32 *h, *blk, *it, (*kq)[4];
+    KH1NatVb *e;
+    (void)pc;
+    *rk = 0;
+    if (kh1_natvbgum != 1 || !kh1_natvb || !kh1_vu1_draw || kh1_vu1_natcheck || !gw || nc_lzn) return 0;
+    for (i = 0; i < nc_n; i++) held |= nc_q[i].w == gw && (nc_q[i].cmd & 0x7F) == 0x78;
+    if (!held) return 0;
+    kh1_vu1_gs_held++;
+    if (kh1_vu1_gumskip == 2) gs_after();
+    ndg_vqsimple = 1; /* (ndg_vq's short way: each held unpack whole qwords, none over another) */
+    for (i = 0; i < nc_n && ndg_vqsimple; i++) {
+        const NcUp *x = &nc_q[i];
+        u32 j, r, s0 = (x->addr - base) & (DATA_QW - 1);
+        if (x->cl != x->wl || s0 + x->num > DATA_QW) ndg_vqsimple = 0;
+        for (r = 0; r < 4 && r < x->wl && ndg_vqsimple; r++)
+            if (gs_el_fields(x, r) != 15) ndg_vqsimple = 0;
+        for (j = 0; j < i && ndg_vqsimple; j++) {
+            u32 s1 = (nc_q[j].addr - base) & (DATA_QW - 1);
+            if (s0 < s1 + nc_q[j].num && s1 < s0 + x->num) ndg_vqsimple = 0;
+        }
+    }
+    ndg_vql = 0;
+    ndg_vqstale = 0;
+    h = ndg_vq(base);
+    npos = h[1] & 0xFFFF;
+    nnorm = h[2] & 0xFFFF;
+    i7 = (h[3] + base) & 0xFFFF;
+    lead = 1 + (h[0] & 0xFFFF);
+    if (!npos || !nnorm || nnorm > 64 || gk_addr != ((base + lead) & (DATA_QW - 1)) || gk_num < npos + nnorm) return 0;
+    for (p7 = i7;;) { /* nd_gum's walk of the command list, through ndg_vq */
+        const u32 *g = ndg_vq(p7), *t;
+        u32 nr = g[0] & 0xFFFF, mm = g[1] & 0xFFFF, vr, sr;
+        p7++;
+        if (!nr) break;
+        if (p7 - i7 > DATA_QW) return 0;
+        t = ndg_vq(1021 + mm);
+        vr = t[0] & 0xFFFF & (MICRO_N - 1);
+        sr = t[1] & 0xFFFF & (MICRO_N - 1);
+        if (c3) {
+            if (!((vr == 0xa2 && sr == 0x105) || (vr == 0xb8 && sr == 0x10d))) return 0;
+        } else if (vr != (c1 ? 0xc3u : 0xc8u) && vr != (c1 ? 0xd7u : 0xdfu)) return 0;
+        if (!c1 && (ndg_vq(p7)[0] & 0xFFFF)) scroll = 1;
+        p7 += 1 + (mm ? 2 : 0);
+        if (mm) need = 2;
+        for (; nr; nr--) {
+            const u32 *r = ndg_vq(p7);
+            u32 fv = r[0] & 0xFFFF, ns = r[1] & 0xFFFF, nout = fv;
+            if (c3) {
+                const u32 *tg = ndg_vq(p7 + 1);
+                nout = (tg[1] >> 14 & 1) ? ndg3_run(tg[1] >> 15 & 7, fv, 0) : 0;
+                if (!nout || !ns || ns > 256) return 0;
+            } else if ((fv != 3 && fv != 4) || !ns || ns > 256) return 0;
+            need += 1 + ns * nout * 2;
+            if (need + 4 > ND_QW) return 0;
+            p7 += 2 + ns * fv;
+        }
+    }
+    ndg_part(pt, 0);
+    if (scroll) return 0;
+    lim = lead + gk_num;
+    o7 = (i7 - base) & (DATA_QW - 1);
+    if (p7 < i7 || o7 + (p7 - i7) > DATA_QW || lim > DATA_QW || !ndg_cover(base, 0, lim) || !ndg_cover(base, o7, o7 + (p7 - i7))) {
+        kh1_vu1_gs_nocover++;
+        return 0;
+    }
+    ndg_rawhash(base, rh);
+    *rk = 1;
+    e = kh1_natvbgum_find(gw, gk_num, (u32)kind | 4u, rh);
+    if (kh1_vu1_gumparts) {
+        kh1_vu1_gum_n[1]++;
+        for (i = 0; i < nc_n; i++) wq += nc_q[i].words;
+        kh1_vu1_gum_hqw += wq >> 2;
+    }
+    ndg_part(pt, 1);
+    if (!e) return 0;
+    ncb = kh1_natvbgum_shape(e, &blk, &it, &kq) & 0xFFFF;
+    nm = ndg_mats(base, c1, blk, ncb, 1);
+    if (!nm) return 0; /* (nd_gum's path counts it, parsed for this frame's lights) */
+    if (kh1_vu1_gumskip == 2) { /* check mode: written anyway, the decoded qwords against VU memory's then */
+        NcUp q[NC_MAX];
+        u32 n = nc_n, k, bad = ~0u;
+        for (k = 0; k < lim; k++) memcpy(ndg_vqs[k], ndg_vq(base + k), 16);
+        for (k = 0; k < p7 - i7; k++) memcpy(ndg_vqs[o7 + k], ndg_vq(i7 + k), 16);
+        for (k = 4; k < 52; k++) ndg_vqstale += gs_rst[k]; /* (vf01-12: the hit's matrices, lights and colours) */
+        kh1_vu1_gs_hitstale += ndg_vqstale != 0;
+        memcpy(q, nc_q, n * sizeof *q);
+        for (k = 0; k < n; k++) gs_mark(&q[k], 0);
+        gs_marking = 1;
+        nc_flush();
+        gs_marking = 0;
+        for (k = 0; k < n; k++) gs_mark(&q[k], 1);
+        for (k = 0; k < lim && bad == ~0u; k++)
+            if (memcmp(ndg_vqs[k], mem[(base + k) & (DATA_QW - 1)], 16)) bad = k;
+        for (k = 0; k < p7 - i7 && bad == ~0u; k++)
+            if (memcmp(ndg_vqs[o7 + k], mem[(i7 + k) & (DATA_QW - 1)], 16)) bad = o7 + k;
+        if (bad != ~0u && !kh1_vu1_gs_vqbad++)
+            printf("kh1-vu1: gumskip=2: a Gummi batch's qword %03x read from its held unpacks differs from VU memory's\n",
+                   (base + bad) & (DATA_QW - 1));
+        /* the batch now parsed from VU memory as written and each payload compared with the entry the hit drew from
+         * (kh1_natvbgum_check, natgummivb=2's); the skip's own run is not made both ways (it reads only held words) */
+        kh1_vu1_gs_hits++;
+        ndg_skchk = e;
+        ndg_sknm = nm;
+        gs_done = 1;
+        return 0;
+    } else {
+        for (i = 0; i < nc_n; i++) {
+            kh1_vu1_gs_qw += nc_q[i].num;
+            st.unpacks++;
+        }
+        nc_n = 0;
+    }
+    kh1_vu1_gs_hits++;
+    ndg_hit(e, nm);
+    kh1_natvbgum_hits++;
+    kh1_vu1_drawn++;
+    if (c3) kh1_vu1_nd_gum3++;
+    else kh1_vu1_nd_gum++;
+    tpc = (c3 ? 0xa0 : c1 ? 0xc1 : 0xc6) & (MICRO_N - 1);
+    if (kh1_vu1_gumparts) kh1_vu1_gum_n[2]++;
+    ndg_part(pt, 2);
+    return 1;
+}
 static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     const u32 *h;
     u32 (*ob)[4] = nd_buf, rq = 2, nrec = 0, k, base = top & (DATA_QW - 1);
     u32 npos, nnorm, i7, nv0, c1 = kind == 1, c3 = kind == 3, why = 2;
     NdgV lit[64]; /* the normals lit, w the colour's (vf12.w) */
     u32 tab[64];  /* C1: a group's colours, a normal each */
-    u32 e7 = 0, scroll = 0, hv[2], lim = 0, gblk = 0;
+    u32 e7 = 0, scroll = 0, hv[2], lim = 0, gblk = 0, rk = 0, rh[2];
     int pt; /* #183 (gumparts=1): this run timed by part */
     const u32 *gw = gk_w;
     gk_w = 0; /* (natgummivb: the masked unpack's words are this batch's only) */
@@ -1949,6 +2219,14 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     }
     pt = kh1_vu1_gumparts && kh1_vu1_clock && KH1_TIME_THIS(ndg_psmp);
     if (pt) ndg_pt = kh1_vu1_clock();
+    if (NC_ANY) { /* #196 (gumskip): this batch's unpacks held (nc_reader): a hit without them, else written now */
+        ndg_skchk = 0;
+        if (kh1_vu1_gumskip && ndg_skip(pc, kind, pt, gw, &rk, rh)) return 1;
+        if (NC_ANY) nc_flush();
+        if (gk_w) gw = gk_w;
+        gk_w = 0;
+    }
+    if (kh1_vu1_gumskip == 2 && !gs_done) gs_dry(gs_prog, pc); /* (check mode: this run made both ways first) */
     h = mem[base];
     npos = h[1] & 0xFFFF;
     nnorm = h[2] & 0xFFFF;
@@ -2001,16 +2279,26 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
         } else {
             KH1NatVb *e;
             lim = lead + gk_num;
-            ndg_hash(base, lead, gk_addr, gk_num, i7, e7, hv);
-            e = kh1_natvbgum_find(gw, gk_num, (u32)kind, hv);
-            if (kh1_vu1_gumparts) {
+            if (ndg_skchk) { /* (#196, gumskip=2: a hit found by ndg_skip, its parse compared with its entry) */
+                ndg_ce = ndg_skchk;
+                ndg_ce_it = ndg_ce_r0 = 0;
+                ndg_ce_nmat = ndg_sknm;
+                ndg_skchk = 0;
+                goto parse;
+            }
+            if (rk) { /* (#196: looked up by ndg_skip, keyed by the held unpacks' hash) */
+                hv[0] = rh[0];
+                hv[1] = rh[1];
+            } else ndg_hash(base, lead, gk_addr, gk_num, i7, e7, hv);
+            e = kh1_natvbgum_find(gw, gk_num, (u32)kind | (rk ? 4u : 0u), hv);
+            if (kh1_vu1_gumparts && !rk) {
                 kh1_vu1_gum_n[1]++;
                 kh1_vu1_gum_hqw += lead + gk_num + (e7 - i7);
             }
             ndg_part(pt, 1);
             if (e) {
                 const u32 *blk, *it, (*kq)[4];
-                u32 ncb = kh1_natvbgum_shape(e, &blk, &it, &kq) & 0xFFFF, nm = ndg_mats(base, c1, blk, ncb);
+                u32 ncb = kh1_natvbgum_shape(e, &blk, &it, &kq) & 0xFFFF, nm = ndg_mats(base, c1, blk, ncb, 0);
                 if (!nm) kh1_natvbgum_light++;
                 else if (kh1_natvbgum != 2) {
                     ndg_hit(e, nm);
@@ -2033,6 +2321,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
             }
         }
     }
+parse:
     { /* the normals lit: vf09-12 x max(vf05-08 x (n, 1), 0), in the scalar form's order of sums */
 #ifdef NDG_NEON
         float32x4_t m5[4], m9[4], z = vdupq_n_f32(0);
@@ -2134,7 +2423,10 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
                     kh1_natvbgum_notw[4]++;
                 }
             }
-            if (kh1_vu1_kick) kh1_vu1_kick(ndg_kq[0], 2);
+            if (kh1_vu1_kick) {
+                if (kh1_vu1_handdig) vu_dig(ndg_kq[0], 2); /* (#196, host) */
+                kh1_vu1_kick(ndg_kq[0], 2);
+            }
             i7 += 2;
         }
         for (; nr; nr--) { /* the runs */
@@ -2247,7 +2539,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     if (nrec) ndg_flush(ob, nrec, rq);
     if (ndg_lrn) { /* natgummivb: the entry, at its second sighting */
         KH1GumLearn l;
-        l.kind = (u32)kind;
+        l.kind = (u32)kind | (rk ? 4u : 0u);
         l.nv = ndg_ln;
         l.nrec = ndg_lnr;
         l.nitem = ndg_lni;

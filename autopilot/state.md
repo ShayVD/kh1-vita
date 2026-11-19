@@ -9,11 +9,35 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  "version": 1,
  "game": "kh1",
  "phase": 8,
- "workers": [],
- "last_good": "d313bca10cd0f0625892472e9977c7d17ab4df86",
+ "workers": [
+  {
+   "issue": 202,
+   "branch": "auto/202-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-202",
+   "pids": [],
+   "started_at": "2026-11-19T03:45:00Z",
+   "files": [
+    "tests/host/snapback_test.c",
+    "tests/port_selftest.sh"
+   ]
+  },
+  {
+   "issue": 197,
+   "branch": "auto/197-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-197",
+   "pids": [],
+   "started_at": "2026-11-19T04:20:00Z",
+   "files": [
+    "host/port/",
+    "host/vita/",
+    "docs/tt-room10-walks.md"
+   ]
+  }
+ ],
+ "last_good": "01f7fb102de69748c7cb69bd008ada7605952df9",
  "baselines": {
-  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-12",
-  "commit": "d313bca10cd0f0625892472e9977c7d17ab4df86"
+  "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-13",
+  "commit": "01f7fb102de69748c7cb69bd008ada7605952df9"
  },
  "hardware_runs": [
   {
@@ -92,26 +116,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": {
-  "kind": "batch",
-  "issue": null,
-  "step": 1,
-  "pid": null,
-  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-13",
-  "started_at": "2026-11-19T03:40:00Z"
- },
- "batch": {
-  "n": 13,
-  "branch": "autopilot-batch-13",
-  "base": "d313bca10cd0f0625892472e9977c7d17ab4df86",
-  "issues": [
-   196
-  ],
-  "merges": [
-   "0c3bbc5e"
-  ],
-  "step": "building"
- },
+ "job": null,
+ "batch": null,
  "external": [
   164
  ],

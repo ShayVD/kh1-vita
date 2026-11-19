@@ -164,3 +164,134 @@ In the log, from the `wm.x entry` line on, use the windows where `natgummi3=1:` 
 4. Pictures: `[O5] ... N pictures this window`, 17-49 a window (median 25) in 0.0.170's flight.
 
 For an A/B of F1 when it lands: the same route, its switch `0` against the default, with `gumparts=1` in both.
+
+## F1 made: `gumskip` (#196)
+
+2026-11-19. A natgummivb hit no longer writes its batch into VU memory. config.txt `gumskip=` (host
+`KH1_HOST_GUMSKIP`): **1 the default**, `0` writes every batch as before (the A/B switch), `2` the check mode below.
+Files: host/port/vu1.c (`kh1_vu1_gumskip`, the held unpacks, the check mode `gs_*`), host/port/vu1_draw.h (`ndg_skip`,
+`ndg_vq`, `ndg_cover`, `ndg_rawhash`), host/vita/main.c (the switch, the watchdog's `gumskip=` line), host/null/main.c
+(the switch, the end-of-run lines, `KH1_HOST_FORK_GUMSKIP`, `KH1_HOST_HANDDIG`, `KH1_HOST_CLOCK=2`).
+
+### How it works
+
+dmawalk.c is not touched: the walk still reads the batch's tags and VIF codes and hands vu1.c their words. What
+changes is vu1.c's side, where the fills are (the unpacks and the held unpacks written late, ~900 ms of the ~1,955).
+
+- **Held, not written.** While a Gummi program (C0 / C1 / C3: P100 / P101 / P103) is in micro memory and natgummivb
+  is on, every TOPS-relative unpack of the batch whose words came in one piece is held in natchain's queue (`nc_q`):
+  the header and leading qwords (V4-32), the masked V3-32 positions / normals / ST (0x78, with the MASK, ROW and COL
+  of its code), the command list (V4-8). Before, only the unmasked ones were held, and the 0x78 one wrote them all.
+  The Gummi programs are natchain readers now (`nc_reader`), so the held unpacks reach the batch's run unwritten.
+- **The hit from the held words alone** (`ndg_skip`). `ndg_vq` decodes a qword of VU memory as the held unpacks will
+  leave it (unpack()'s rules: the unmasked formats as `unpack_fast`, the masked 32-bit ones as `unpack_mfast`; a
+  short way when the held unpacks write whole qwords and none overlaps another). Through it the run reads the header
+  and walks the command list exactly as `nd_gum` does (routines, fan sizes, room, the UV scroll slot). The held
+  unpacks must cover the header and leading qwords, the masked unpack and the command list, whole (`ndg_cover`:
+  CL == WL, no masked field left as it was), so that this part of VU memory follows from them alone. The key is
+  natgummivb's (the 0x78 unpack's EE words: the model's prebuilt chain), with 4 or'd into the program; the hash is
+  of the held unpacks themselves (`ndg_rawhash`: each one's code, length, address from the batch's base, CL / WL,
+  sign, MASK / ROW / COL, words). These entries are learned under that key on a miss, as before (seen twice).
+- **A hit** reads the multipliers through `ndg_vq` and the matrices, lights and colour rows from the registers as
+  before (`ndg_mats`), hands over the entry's payloads (`ndg_hit`, unchanged) and drops the held unpacks. VU memory
+  keeps what it had in that buffer. **Anything else** (a miss, a scroll slot, a light check that fails, a batch
+  not covered, more than `NC_MAX` unpacks, words gathered in pieces) writes the held unpacks in order first and goes
+  on as before.
+- The hash: `gumparts=1` on the host puts the old hash and lookup at ~7 % of the hits' native side (3.7 s of hash
+  and lookup against 33 s of hand-over in the run below), so F2 (a sampled hash) was not done. `ndg_rawhash` hashes
+  the held words (3 a qword for 0x78, 1 for V4-8) instead of VU memory's 4: 87.8 M qwords against 127.4 M for the
+  same lookups.
+
+### The check mode, `gumskip=2` (host; on the Vita it works but is far too slow to play)
+
+A hit is found as with `1`, but its held unpacks are written anyway, and:
+
+1. **The decode.** Every qword of the batch that `ndg_vq` decoded is compared with VU memory after the write (the
+   watchdog's "hits' decoded qwords differ").
+2. **The draw.** The batch is then parsed from VU memory as written and each payload compared with the entry the hit
+   would have drawn (natgummivb=2's `kh1_natvbgum_check`: the same records, triangles, positions, S / T / Q, colours
+   within one level).
+3. **What later runs read.** Each word the skipped write would have left different is followed (`gs_st`, with the
+   value the skip leaves). Every later run while any word differs is made twice dry from the same state (the
+   interpreter, with its runaway bound; its kicks hashed): once with VU memory and the registers as written, once as
+   the skip leaves them. The words and registers it writes differently are followed on; **its kicks or its end PC
+   differing count as a difference**. The hits themselves are not made both ways (they read the held words only);
+   a hit that reads a followed word through `ndg_vq` (the routine table, C1's material colour) or a followed vf01-12
+   counts as "hits read a word the skip left".
+
+### Host evidence
+
+ARM build (`tools/vita/build.py --linux-arm`) under qemu-arm, `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1
+KH1_HOST_TRACE=2 KH1_HOST_VU1=1`, tests/host/pads/gummi_en.txt (save 04 in Agrabah, the world map, Warp Hole, the
+flight from ~8,400). The host does not reach the Traverse Town flight of the Vita log, but this flight is the same
+engine and programs (C0 / C1 / C3), and wm.x's Select World runs its C0 batches the same way.
+
+**Coverage** (one fork child, frames 8,600-10,000 of the flight, 758,563 Gummi batch runs): 669,150 found their
+unpacks held, **572,794 drawn without their fills (76 % of the runs)**, 0 not covered. Of the 185,869 hits in the last
+300 frames, 160,981 skipped their fills; the rest are hits whose 0x78 words were not held (not this batch's own
+key), which take the old path.
+
+**Walk time**, `KH1_HOST_FORK=8600` with four children of one run, gumskip 0 / 1 / 1 / 0 in that order (one after
+another; other sessions shared the VM), each to frame 10,000 (758,563 batch runs); ms after the fork:
+
+| child | gumskip | VIF1 walks | feeds | held unpacks written late | process CPU time |
+| --- | --- | --- | --- | --- | --- |
+| a0 | 0 | 36,081 | 7,544 | 2,685 | 52,956 |
+| a1 | 1 | 35,063 | 5,124 | 1,308 | 51,594 |
+| b1 | 1 | 43,953 | 6,777 | 1,878 | 63,396 |
+| b0 | 0 | 48,448 | 8,798 | 3,182 | 65,603 |
+
+Both pairs: the walk's time a batch run drops (a: 47.6 to 46.2 µs, -3 %; b: 63.9 to 57.9 µs, -9 %), the fills
+(feeds and late writes) by 30-37 %, the process's CPU time by 3 %. qemu's costs are not the Vita's: on the host the
+fills were ~14 µs of a ~48 µs run, on the Vita ~29 of ~62, and the clock reads that time them are system calls
+under qemu. The Vita's gain is for its own run to show (below).
+
+**Correctness**, the check mode in the flight: one run with `KH1_HOST_GUMSKIP=0` to frame 8,500 (VU memory as the
+fills leave it), forked there into a `gumskip=2` child to frame 9,000 (`KH1_HOST_FORK_GUMSKIP=2`):
+
+| | |
+| --- | --- |
+| batch runs that found their unpacks held / hits found from them alone | 188,136 / 158,251 (0 not covered) |
+| hits' decoded qwords against VU memory after the write | **0 differ** |
+| hits' draws against the parse of the written batch (natgummivb=2's compare) | 172,392 payloads, **0 differ** (106 colour channels one level off: natgummivb's known rounding) |
+| hits that read a word or a vf01-12 the skip left | **0** |
+| later runs made both ways (VU memory and registers as written / as skipped) | 78,244, **2 differ** |
+
+The two: P100 (C0) runs from its idle entry 0c6, made on the interpreter, whose PC and kicks differ, and in both the
+only thing that differs before them is **vf30**. A first diagnostic run found where it comes from: the Gummi programs'
+set-up run (from 000) loads vf30 from qword 00c of its TOPS buffer, which its own data does not write, so it reads what
+the last batch in that buffer left there (with `gumskip=0` a leftover too, of another batch). On the console those
+C0 runs are not made: nd_gum draws them (0 given back in this run), and nd_gum reads vf01-12 only (the matrix, the
+light rows, the colour matrix). vf30 would matter only to a C0 batch given back to its program (a routine or fan size
+nd_gum does not take: 0 in the flight), and there it is leftover data either way. So, where later batches read it,
+VU memory is the same: 0 differing reads that reach a draw.
+
+Pictures: the host's GPU stand-in (gxmcheck) draws none of natgummivb's lit entries ("no pipeline", native-renderer.md),
+so host picture hashes cannot show the ship either way. The draws were compared instead (the table's second and third
+rows): a skipped hit hands over the entry the fully written batch parses to. Vita3K or the console should still be
+looked at.
+
+### The console run that should confirm it
+
+The route of "The console run that should confirm it" above, `renderer=native skipscenes=1 gumparts=1`, once with
+`gumskip=0` and once with the default. In the flight's windows (`natgummi3=1:` above 10,000 C3 runs):
+
+- the new `gumskip=1:` line: batch runs that found their unpacks held, those drawn without their fills (expect ~75-85
+  % of the Gummi runs), "not covered" ~0;
+- `VIF1 data by code` 0x78 (402 ms in 0.0.170) and `VIF1 feeds by kind`'s late writes (276 ms) should fall by about
+  the share skipped; `split:` the DMA walks and `threads: game` with them; pictures a window (`[O5]`) up while the
+  game thread is the limit, until the GPU thread is (~16 pictures/s, F1's estimate);
+- `gumparts=1:` the command list's check now includes the walk through the held words (`ndg_vq`): it grew on the host
+  (from ~1 to ~4 s over the 758,563 runs under qemu); if it is large on the Vita too, the next step is to decode the
+  command list once into a scratch copy instead of a qword at a time.
+
+Pictures: a hit draws from the same entry as before (natgummivb's), so the pictures are natgummivb's; the check mode
+compares the draws with the parse of the fully written batch.
+
+### New work found
+
+- About 13 % of the hits still take the old path because their masked unpack was not held (its words gathered in
+  pieces, or more than `NC_MAX` unpacks before the run). A count of why, then holding those, would cover them.
+- The Gummi programs' set-up run (from 000) loads vf30 from qword 00c of its TOPS buffer, a qword its own data does not
+  write: it reads whatever batch was last there. Harmless for nd_gum's draws (vf01-12 only); worth knowing for any
+  later native form of C0's clipper.
