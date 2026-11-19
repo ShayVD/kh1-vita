@@ -118,29 +118,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  },
  "rounds_without_gain": 0,
  "hardware_pending": null,
- "job": null,
- "batch": null,
+ "job": {
+  "kind": "batch",
+  "issue": null,
+  "step": 1,
+  "pid": null,
+  "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-11",
+  "started_at": "2026-11-19T02:25:00Z"
+ },
+ "batch": {
+  "n": 11,
+  "branch": "autopilot-batch-11",
+  "base": "59a61cf07b51f80f7e56f37f072d273599847b63",
+  "issues": [
+   199
+  ],
+  "merges": [
+   "63977b82"
+  ],
+  "step": "building"
+ },
  "external": [
   164
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [
-  {
-   "issue": 199,
-   "branch": "auto/199-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-199",
-   "pids": [],
-   "started_at": "2026-11-19T01:15:00Z",
-   "files": [
-    "host/vita/perfcount.c",
-    "tests/port_selftest.sh",
-    "docs/perfcount.md"
-   ],
-   "step": "gating: make test",
-   "next": "batch 11"
-  }
- ]
+ "gating": []
 }
 ```
 
