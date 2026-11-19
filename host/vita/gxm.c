@@ -83,6 +83,13 @@ extern int kh1_gsq_gq;
 static u32 gs_tex_stamp(u32 lo, u32 hi) {
     return kh1_pipes_snap ? kh1_gsmem_snap_tex_ver(lo, hi) : kh1_gsq_gq ? kh1_gsmem_tex_ver(lo, hi) : kh1_gsmem_tex_stamp(lo, hi);
 }
+/* #203 (as vitagl.c's #195, docs/gs-frame-op.md "Back to the copies"): which count gs_tex_stamp's number is from (1 the
+ * copy's takes, 2 the live pages' content versions, 3 their write stamps).  The three are unrelated counts, so a loose
+ * texture stamped from one is never taken as current by a number from another: pipes.c gives the copies up
+ * (kh1_pipes_snap 0) when one cannot be had and takes them up again later */
+static u32 gs_tex_src(void) {
+    return kh1_pipes_snap ? 1 : kh1_gsq_gq ? 2 : 3;
+}
 void kh1_vita_log(const char *fmt, ...);     /* main.c */
 extern int kh1_cmd_natvbcheck; /* cmdbuf.c, 2026-11-03 */
 extern u32 kh1_cmd_natvb_gxmbad;
@@ -769,6 +776,7 @@ static void tex_upload(s32 slot, u32 lo, u32 hi) {
 #define LOOSE 32 /* session 137v: 8 ran out in Dive to the Heart on the English disc */
 typedef struct {
     u32 lo, hi, stamp, frame, bytes;
+    u32 src; /* #203: gs_tex_src of its stamp */
     void *mem;
 } Loose;
 static Loose loose[LOOSE];
@@ -779,21 +787,22 @@ static const char *loose_why; /* why tex_loose gave none */
 static const TexMem *tex_loose(u32 lo, u32 hi) {
     static TexMem m;
     static u32 buf[1024 * 1024];
-    u32 w = 1u << (lo >> 26 & 15), h = 1u << ((lo >> 30 | hi << 2) & 15), psm = lo >> 20 & 63, stamp, i, n;
+    u32 w = 1u << (lo >> 26 & 15), h = 1u << ((lo >> 30 | hi << 2) & 15), psm = lo >> 20 & 63, stamp, src, i, n;
     Loose *e = 0;
     loose_why = "too big or no format";
     if (w > 1024 || h > 1024 || !(n = kh1_texfmt_stride(psm, w) * h)) return 0;
     stamp = gs_tex_stamp(lo, hi);
+    src = gs_tex_src();
     for (i = 0; i < LOOSE; i++)
         if (loose[i].mem && loose[i].lo == lo && loose[i].hi == hi) { e = &loose[i]; break; }
     loose_why = "drawn this frame with other bytes";
-    if (e && e->stamp != stamp && e->frame == loose_frame) return 0; /* drawn this frame with other bytes */
+    if (e && (e->stamp != stamp || e->src != src) && e->frame == loose_frame) return 0; /* drawn this frame with other bytes */
     if (!e)
         for (i = 0; i < LOOSE; i++)
             if (loose[i].frame != loose_frame && (!e || loose[i].frame < e->frame)) e = &loose[i];
     loose_why = "every loose entry drawn this frame";
     if (!e) return 0;
-    if (!e->mem || e->lo != lo || e->hi != hi || e->stamp != stamp) {
+    if (!e->mem || e->lo != lo || e->hi != hi || e->stamp != stamp || e->src != src) {
         if (e->bytes < n) {
             heap_free(&tram, e->mem, e->bytes);
             e->mem = heap_alloc(&tram, n);
@@ -808,6 +817,7 @@ static const TexMem *tex_loose(u32 lo, u32 hi) {
         e->hi = hi;
         kh1_loose_note(lo, hi, w * h, e->stamp, stamp, loose_frame);
         e->stamp = stamp;
+        e->src = src;
         loose_reads++;
     }
     e->frame = loose_frame;
@@ -1815,6 +1825,17 @@ void kh1_vita_gxm_frame(const KH1CmdRec *r) {
     }
 #endif
     if (!ready) return;
+    { /* #203 (as vitagl.c's #195): the readers switched between GS memory's frame copy and the live model (pipes.c gave
+       * the copies up or took them up again).  upstamp's held blocks were not followed while the live model was read
+       * (ps_store and ps_test need the copy's block ids), so the targets may no longer hold what they name: none held */
+        static int ps_snap = -1;
+        if (kh1_pipes_snap != ps_snap) {
+            if (ps_snap >= 0)
+                for (i = 0; i < KH1_CMD_TARGETS; i++)
+                    ps_reset(i);
+            ps_snap = kh1_pipes_snap;
+        }
+    }
     t0 = sceKernelGetProcessTimeWide();
     kh1_gxm_frame(&rec, r);
     kh1_vita_us_part[0] += (u32)(sceKernelGetProcessTimeWide() - t0);
