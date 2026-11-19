@@ -213,7 +213,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "issue": 213,
       "branch": "auto/sndfloat-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-sndfloat",
-      "step": "make test",
+      "step": "passed; waits for batch 20",
       "note": "owner decision: sndcore default floats over cores 0-2; sndcore=1 is the off switch; goes into batch 20"
     }
   ],
