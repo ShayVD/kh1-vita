@@ -90,6 +90,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "flight ~12 pictures/s; game thread saturated by VIF1 walk (VU1 as C 1.1 s/window); filed #211; TT enemies and Pooh logs lost to overwrite, filed #212",
       "dir": "runtime/hw-manual-20261119"
+    },
+    {
+      "what": "owner hand-played run: Traverse Town with enemies",
+      "at": "2026-11-19",
+      "result": "room 24 fight ~20/s: core 1 full (GS worker w_ppp_ref up to 850 ms + sound 650-800 ms); filed #213",
+      "dir": "runtime/hw-manual-20261119-tt"
     }
   ],
   "perf_candidates": [],
@@ -128,7 +134,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 2
+    "count": 3
   },
   "round": {
     "n": 1,
