@@ -997,6 +997,17 @@ static void summary(void) {
     fprintf(stderr, "kh1-host: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
             "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n", kh1_pipes_pppgpu,
             kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes);
+    { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
+        extern int kh1_dma_pppsprite, kh1_dma_pppskip;
+        extern u32 kh1_dma_spr_loops, kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad;
+        extern u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_n, kh1_pipes_rep_chk, kh1_pipes_rep_bad;
+        fprintf(stderr, "kh1-host: pppsprite=%d: %u sprite loops decoded in bulk (%u with their vertices one by one); "
+                "check mode: %u loops compared, %u with differences\n", kh1_dma_pppsprite, kh1_dma_spr_loops,
+                kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad);
+        fprintf(stderr, "kh1-host: pppskip=%d: %u CLUT loads repeated with no lookup, %u palette answers repeated; check "
+                "mode: %u / %u repeats done in full, %u / %u of them not the same\n", kh1_dma_pppskip, kh1_gsmem_rep_n,
+                kh1_pipes_rep_n, kh1_gsmem_rep_chk, kh1_pipes_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_bad);
+    }
     fprintf(stderr,"kh1-host: pppffwd=%d: %u effects fast-forwarded in skip runs (stepped once a step), %u steps left "
             "out\n",kh1_ppp_ffwd,kh1_ppp_ffwd_total,kh1_ppp_ffwd_steps);
     fprintf(stderr, "kh1-host: %lu frames, %u disc reads (%u sectors)\n", frames, kh1_host_cd_reads,
@@ -1701,6 +1712,14 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_PPPPROF")) { /* issue 215: config pppprof= (dmawalk.c w_ppp's parts; needs KH1_HOST_CLOCK) */
             kh1_dma_pppprof = atoi(getenv("KH1_HOST_PPPPROF")) != 0;
             kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
+        }
+        if (getenv("KH1_HOST_PPPSPRITE")) { /* issue 223: config pppsprite= (dmawalk.c, gsregs.c) */
+            extern int kh1_dma_pppsprite;
+            kh1_dma_pppsprite = atoi(getenv("KH1_HOST_PPPSPRITE"));
+        }
+        if (getenv("KH1_HOST_PPPSKIP")) { /* issue 223: config pppskip= (dmawalk.c, gsmem.c, pipes.c) */
+            extern int kh1_dma_pppskip;
+            kh1_dma_pppskip = atoi(getenv("KH1_HOST_PPPSKIP"));
         }
         if (getenv("KH1_HOST_PPPSTRIP")) { /* 2026-11-10: config pppstrip= (gsregs.c) */
             extern int kh1_gs_pppstrip;
