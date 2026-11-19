@@ -20,6 +20,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "tests/host/snapback_test.c",
     "tests/port_selftest.sh"
    ]
+  },
+  {
+   "issue": 197,
+   "branch": "auto/197-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-197",
+   "pids": [],
+   "started_at": "2026-11-19T04:20:00Z",
+   "files": [
+    "host/port/",
+    "host/vita/",
+    "docs/tt-room10-walks.md"
+   ]
   }
  ],
  "last_good": "01f7fb102de69748c7cb69bd008ada7605952df9",
