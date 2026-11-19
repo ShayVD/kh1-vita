@@ -21,18 +21,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "host/port/vu1_draw.h",
     "docs/tt-room10-walks.md"
    ]
-  },
-  {
-   "issue": 201,
-   "branch": "auto/201-1",
-   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-201",
-   "pids": [],
-   "started_at": "2026-11-19T10:15:00Z",
-   "files": [
-    "host/ovr/pppstep.c",
-    "host/vita/main.c",
-    "docs/di-room3-game-stall.md"
-   ]
   }
  ],
  "last_good": "9afdca282d60707a5b1c3961a84102eed79b0b4c",
@@ -154,7 +142,22 @@ committed on the `autopilot` branch. The JSON block is what the tools read
  ],
  "owner_login": "ShayVD",
  "push_autopilot": true,
- "gating": [],
+ "gating": [
+  {
+   "issue": 201,
+   "branch": "auto/201-1",
+   "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-201",
+   "pids": [],
+   "started_at": "2026-11-19T10:15:00Z",
+   "files": [
+    "host/ovr/pppstep.c",
+    "host/vita/main.c",
+    "docs/di-room3-game-stall.md"
+   ],
+   "step": "gating: make test",
+   "next": "batch 18 + one-off di3skip scenelog=1 (12 kh1-ppp lines, none joined)"
+  }
+ ],
  "prs": [
   {
    "n": 210,
@@ -163,6 +166,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
    "from": "autopilot after batch 15 (17f0f171), state.md left out",
    "at": "2026-11-19T08:50Z"
   }
+ ],
+ "notes_kit": [
+  "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner"
  ]
 }
 ```
