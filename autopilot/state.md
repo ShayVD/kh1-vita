@@ -236,21 +236,23 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 22,
+    "branch": "autopilot-batch-22",
+    "issues": [
+      215
+    ],
+    "merges": [
+      "5f5febe7"
+    ],
+    "step": "building"
+  },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 215,
-      "branch": "auto/215-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-215",
-      "step": "passed; waits for batch 22",
-      "note": "incomplete by its own account: pppgpu exact but w_ppp only -3.4%; follow-up #223"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
