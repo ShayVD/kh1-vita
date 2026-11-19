@@ -2974,8 +2974,9 @@ static void pr_mark(int part) {
  * kh1_pipes_snap turns 0 (vitagl.c / gxm.c then read GS memory itself).
  * #195 (docs/gs-frame-op.md "Back to the copies"): the copies are tried again later (snap_try): first after
  * KH1_SNAP_RETRY frame ops, the gap doubled after each try that fails too, up to KH1_SNAP_RETRY_MAX.  Before #195 the
- * GPU frame stayed on the GS worker for the rest of the run (0.0.170: 30-45 ms a frame).  snapchunk= plus 10 (config.txt
- * snapchunk=11, host KH1_HOST_SNAPCHUNK=11) gives up for good as before.  Test hook (host): KH1_HOST_SNAPFAIL=N[:M]
+ * GPU frame stayed on the GS worker for the rest of the run (0.0.170: 30-45 ms a frame).  kh1_pipes_snapback 0
+ * (#204: config.txt snapback=0, host KH1_HOST_SNAPBACK=0) gives up for good as before; the old form, snapchunk= plus 10
+ * (snapchunk=11, KH1_HOST_SNAPCHUNK=11), still does the same.  Test hook (host): KH1_HOST_SNAPFAIL=N[:M]
  * makes the texels' copy fail at the GS worker's frames N to N + M - 1 (M 1 when not given) */
 #define KH1_SNAP_RETRY 60
 #define KH1_SNAP_RETRY_MAX 3840
@@ -3006,7 +3007,7 @@ static void snap_give_up(void) {
     if (kh1_pipes_snapback)
         printf("until the copies can be had (the next try at frame %u)%s\n", snap_retry_at, snap_trying ? "; a try failed" : "");
     else
-        printf("from now (snapchunk=%d: no tries)\n", kh1_pipes_snapchunk + 10);
+        printf("from now (snapback=0: no tries)\n");
     kh1_pipes_snap = 0;
     kh1_pipes_snap_lost++;
     snap_lost = 1;
@@ -3249,7 +3250,7 @@ static void frame_op(void);
 void kh1_pipes_frame(void) {
     static int once;
     kh1_gsmem_frames++; /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
-    if (!once) { /* #195: the switch (snapchunk= plus 10) and the host's test hook */
+    if (!once) { /* #195: the old form of snapback=0 (snapchunk= plus 10, #204) and the host's test hook */
         const char *e = getenv("KH1_HOST_SNAPFAIL");
         once = 1;
         if (kh1_pipes_snapchunk >= 10) {

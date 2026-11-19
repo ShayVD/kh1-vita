@@ -2003,6 +2003,10 @@ int main(int argc, char **argv) {
             extern int kh1_pipes_snapchunk;
             kh1_pipes_snapchunk = atoi(getenv("KH1_HOST_SNAPCHUNK"));
         }
+        if (getenv("KH1_HOST_SNAPBACK")) { /* #204: 0 the copies given up for good after a failure (the Vita's snapback=) */
+            extern int kh1_pipes_snapback;
+            kh1_pipes_snapback = atoi(getenv("KH1_HOST_SNAPBACK")) != 0;
+        }
         if (getenv("KH1_HOST_NATSPAN")) { /* 2026-11-01: 0 each native record its own recording op (pipes.c) */
             extern int kh1_pipes_nat_span;
             kh1_pipes_nat_span = atoi(getenv("KH1_HOST_NATSPAN"));

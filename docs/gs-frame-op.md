@@ -126,10 +126,12 @@ and `kh1_vita_gxm_frame` calls `ps_reset` on every target when `kh1_pipes_snap` 
 
 Switches:
 
-- `snapchunk=` plus 10 (config.txt `snapchunk=11`, or `10` / `12`; host `KH1_HOST_SNAPCHUNK=11`): the copies are
-  given up for good, as before #195. The give-up message then ends "from now (snapchunk=11: no tries)". The ones digit
-  is the copy mode as before. The switch shares `snapchunk=` because the config keys are parsed in
-  `host/vita/main.c`, which is outside #195's files.
+- `snapback=0` (config.txt; host `KH1_HOST_SNAPBACK=0`; #204): the copies are given up for good, as before #195.
+  The give-up message then ends "from now (snapback=0: no tries)". `snapback=1` is the default. `snapchunk=` keeps
+  only the copy mode (0, 1, 2).
+- The old form from #195, `snapchunk=` plus 10 (config.txt `snapchunk=11`, or `10` / `12`; host
+  `KH1_HOST_SNAPCHUNK=11`), is still accepted: it sets `snapback=0` and the ones digit is the copy mode. It was used
+  because #195 could not edit the config parser in `host/vita/main.c`. Prefer `snapback=0`.
 - Test hook (host only): `KH1_HOST_SNAPFAIL=N[:M]` makes the texels' copy fail at the GS worker's frames N to N + M - 1
   (M is 1 when left out). Its give-up message says "forced, KH1_HOST_SNAPFAIL" instead of "no memory".
 
@@ -179,7 +181,7 @@ checked and changed, and frames whose GPU work ran on the worker.
   - one forced failure: the copies are back 60 frame ops later, and `kh1_gsmem_kblazy` and `kh1_gsmem_texsrc` are
     restored;
   - failures over 700 frames: tries at +60, +180, +420 and +900, with the last one holding;
-  - `snapchunk=11`: no tries;
+  - `snapback=0` (formerly `snapchunk=11`): no tries;
   - a real failure (one buffer under a 3 MiB heap cap at a room load): back once the heap gives again;
   - 600 frames' texels, read through `kh1_pipes_frame_texels` and hashed as `KH1_HOST_SUBHASH` hashes them: the
     same hash with no failure, with failures at frames 100-129, and with one at frame 300.

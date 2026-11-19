@@ -93,11 +93,48 @@ static Core core[2];
  * ADPCM decode in two parts (decode_block_split), bit 4 the envelope pass's division by a shift and its runs stored
  * four at a time (env_pass), bit 5 (with bit 1) the reverb's memory moved in blocks (reverb_run4b), bit 6 the noise
  * generator's stretches without a step at once (noise_run).  127 by default; 7 is 0.0.47's mix.  Each gives the same
- * samples as the plain C (sndneon=0, tests/host/snd_test.c).  On a build without NEON (the x86 host) the bits still pick the passes' C forms. */
-int kh1_spu2_neon = 127;
+ * samples as the plain C (sndneon=0, tests/host/snd_test.c).  On a build without NEON (the x86 host) the bits still pick the passes' C forms.
+ * 2026-11-19 (#216): bit 7 skips the interpolation and the sums of a silent voice (its envelope 0 over the whole
+ * stretch, or its volumes 0 on every side it is routed to, with no sweep): its wave still steps and decodes (the
+ * pitch counter, the blocks' flags, ENDX, the ADPCM history), so its state and every output sample are the same.
+ * Bit 8 sums a voice routed to at most one sum a side (dry only or wet only) into those two alone, not four with two
+ * into a sink.  511 by default (bits 7 and 8 are not NEON: they live here so the sndneonab / sndneonb A/B and
+ * snd_test's settings take them; 127 is the mix before them). */
+int kh1_spu2_neon = 511;
 /* how often each form ran (tests/host/snd_test.c prints them, so a setting's comparison says what it covered):
- * 0 the reverb in the C, 1 reverb_run4, 2 reverb_run4b, 3 decode_block, 4 decode_block_split, 5 wave_pass, 6 wave_pass_lin */
+ * 0 the reverb in the C, 1 reverb_run4, 2 reverb_run4b, 3 decode_block, 4 decode_block_split, 5 wave_pass, 6 wave_pass_lin,
+ * 7 the silent voice-stretches bit 7 skipped */
 u32 kh1_spu2_calls[8];
+
+/* 2026-11-19 (#216): the mix by pass, opt-in (config.txt sndprof=1, host KH1_HOST_SNDPROF=1): each pass timed with
+ * kh1_spu2_clock_ns (the Vita's process clock in microseconds, so a pass of a few microseconds is timed by chance:
+ * summed over a window the rounding averages out), and the voices counted.  It adds two clock reads a pass a voice
+ * and two a decoded block (counted in KH1_SP_CLOCKS, so their cost can be taken out).  Off, each pass pays one test.
+ * The times (kh1_spu2_prof_ns):                    the counts (kh1_spu2_prof_n): */
+enum { KH1_SP_NOISE, KH1_SP_ENV, KH1_SP_WAVE, KH1_SP_DECODE, KH1_SP_SUMS, KH1_SP_REVERB, KH1_SP_MASTER, KH1_SP_T };
+/*   the clears and the noise generator, the envelope pass, the wave pass (the decode inside it), the decode alone,
+ *   the volumes and sums, the reverb, the master volumes */
+enum { KH1_SP_STRETCHES, KH1_SP_VOICES, KH1_SP_ENV0, KH1_SP_VOL0, KH1_SP_ENDED, KH1_SP_BLOCKS, KH1_SP_SAMPLES, KH1_SP_CLOCKS,
+       KH1_SP_N };
+/*   stretches mixed, voice-stretches rendered, of them silent by the envelope (0 throughout), silent by the volumes,
+ *   ended inside the stretch (release or a block end), ADPCM blocks decoded, voice samples rendered, clock reads */
+int kh1_spu2_prof;
+u64 (*kh1_spu2_clock_ns)(void);
+u64 kh1_spu2_prof_ns[KH1_SP_T];
+u32 kh1_spu2_prof_n[KH1_SP_N];
+static __inline__ __attribute__((always_inline)) u64 prof_now(void) {
+    kh1_spu2_prof_n[KH1_SP_CLOCKS]++;
+    return kh1_spu2_clock_ns ? kh1_spu2_clock_ns() : 0;
+}
+#define PROF_BEGIN(t) u64 t = kh1_spu2_prof ? prof_now() : 0
+#define PROF_END(t, k)                                                    \
+    do {                                                                  \
+        if (kh1_spu2_prof) {                                              \
+            u64 e_ = prof_now();                                          \
+            kh1_spu2_prof_ns[k] += e_ - (t);                              \
+            (t) = e_;                                                     \
+        }                                                                 \
+    } while (0)
 
 /* ---- envelopes ---- */
 
@@ -189,7 +226,18 @@ static const s32 adpcm_f0[5] = { 0, 60, 115, 98, 122 };
 static const s32 adpcm_f1[5] = { 0, 0, -52, -55, -60 };
 
 static void decode_block_split(Voice *v);
+static void decode_block_form(Voice *v, int c, int n);
 static void decode_block(Voice *v, int c, int n) {
+    if (kh1_spu2_prof) { /* sndprof=1: the decode's own time and count */
+        u64 t = prof_now();
+        decode_block_form(v, c, n);
+        kh1_spu2_prof_ns[KH1_SP_DECODE] += prof_now() - t;
+        kh1_spu2_prof_n[KH1_SP_BLOCKS]++;
+        return;
+    }
+    decode_block_form(v, c, n);
+}
+static void decode_block_form(Voice *v, int c, int n) {
     if (kh1_spu2_neon & 8) {
         kh1_spu2_calls[4]++;
         decode_block_split(v);
@@ -539,12 +587,14 @@ static __inline__ __attribute__((always_inline)) u32 env_inc(const Env *e, s32 l
 }
 
 /* pass 1: how many samples the voice plays (frames, or fewer if the envelope ends) */
-static int env_pass(Voice *__restrict__ v, int frames, s32 *__restrict__ env_at) {
+static int env_pass(Voice *__restrict__ v, int frames, s32 *__restrict__ env_at, s32 *__restrict__ any) {
     int i = 0;
+    s32 seen = 0; /* the levels written, or'd: 0 when the voice is silent throughout (2026-11-19, #216) */
     while (i < frames) {
         int ph = v->phase, m;
         u32 inc;
         if (ph == PH_OFF) break;
+        seen |= v->env;
         env_at[i++] = v->env;
         adsr_tick(v);
         if (v->phase != ph || v->phase == PH_OFF) continue;
@@ -559,6 +609,7 @@ static int env_pass(Voice *__restrict__ v, int frames, s32 *__restrict__ env_at)
         if (m > 0) {
             s32 e = v->env;
             int j = 0;
+            seen |= e;
             v->adsr.counter += (s32)(inc * (u32)m);
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
             if (kh1_spu2_neon & 16) { /* 2026-11-11 (bit 4): the run of one level four at a time */
@@ -570,6 +621,7 @@ static int env_pass(Voice *__restrict__ v, int frames, s32 *__restrict__ env_at)
             i += m;
         }
     }
+    *any = seen;
     return i;
 }
 
@@ -579,7 +631,8 @@ static int wave_pass(Voice *__restrict__ v, int c, int n, int cnt, const s16 *__
     s16 s0 = v->s[0], s1 = v->s[1], s2 = v->s[2], s3 = v->s[3];
     int idx = v->idx, i, off = 0;
     for (i = 0; i < cnt; i++) {
-        if (nz) raw[i] = nz[i];
+        if (!raw) ;
+        else if (nz) raw[i] = nz[i];
         else {
             const s32 *w = interp_w[(counter & 0xFFF) >> 4];
             s32 r = (s0 * w[0] + s1 * w[1] + s2 * w[2] + s3 * w[3]) >> 15;
@@ -659,7 +712,9 @@ static int wave_pass_lin(Voice *__restrict__ v, int c, int n, int cnt, const s16
         took = need;
         counter = (counter + step * (u32)cnt) & 0xFFF;
     }
-    if (nz) {
+    if (!raw) {
+        /* a silent voice (sndneon= bit 7): the samples it stepped through, nothing interpolated */
+    } else if (nz) {
         for (i = 0; i < cnt; i++) raw[i] = nz[i];
     } else {
         u32 at = v->counter;
@@ -693,6 +748,10 @@ static int wave_pass_lin(Voice *__restrict__ v, int c, int n, int cnt, const s16
     return cnt;
 }
 
+static __inline__ __attribute__((always_inline)) void voice_sums(Voice *__restrict__ v, int cnt, int sweep_l, int sweep_r,
+                                                                  int ml, int mr, int mel, int mer, const s32 *__restrict__ raw,
+                                                                  const s32 *__restrict__ env_at, s32 (*__restrict__ dry)[MIX_MAX],
+                                                                  s32 (*__restrict__ wet)[MIX_MAX]);
 static void voice_render(Voice *__restrict__ v, int c, int n, int frames, s32 (*__restrict__ dry)[MIX_MAX], s32 (*__restrict__ wet)[MIX_MAX]) {
     static s32 env_at[MIX_MAX] __attribute__((aligned(16))), raw[MIX_MAX] __attribute__((aligned(16)));
     const Core *k = &core[c];
@@ -700,8 +759,23 @@ static void voice_render(Voice *__restrict__ v, int c, int n, int frames, s32 (*
     int ml = (k->vmixl & bit) != 0, mr = (k->vmixr & bit) != 0, mel = (k->vmixel & bit) != 0, mer = (k->vmixer & bit) != 0;
     int sweep_l = v->voll & 0x8000, sweep_r = v->volr & 0x8000, i, cnt, ph = v->phase;
     const s16 *nz = (k->non & bit) ? mix_noise[c] : 0;
-    cnt = env_pass(v, frames, env_at);
+    s32 seen;
+    int env0, vol0, quiet;
+    PROF_BEGIN(t);
+    cnt = env_pass(v, frames, env_at, &seen);
+    PROF_END(t, KH1_SP_ENV);
     if (!cnt) return;
+    /* 2026-11-19 (#216): silent throughout the stretch, by its envelope (every level 0) or its volumes (0 on each side
+     * it is routed to, no sweep): every sum it would add is (x * 0) >> 15 = 0 */
+    env0 = seen == 0;
+    vol0 = !sweep_l && !sweep_r && (!v->vol[0] || !(ml | mel)) && (!v->vol[1] || !(mr | mer));
+    quiet = (kh1_spu2_neon & 128) && (env0 || vol0);
+    if (kh1_spu2_prof) {
+        kh1_spu2_prof_n[KH1_SP_VOICES]++;
+        kh1_spu2_prof_n[KH1_SP_SAMPLES] += (u32)cnt;
+        if (env0) kh1_spu2_prof_n[KH1_SP_ENV0]++;
+        else if (vol0) kh1_spu2_prof_n[KH1_SP_VOL0]++;
+    }
     /* pass 2 reads the phase only for a block end's stop: give it the phase the voice had */
     {
         int ph_env = v->phase;
@@ -709,7 +783,9 @@ static void voice_render(Voice *__restrict__ v, int c, int n, int frames, s32 (*
         int got;
         v->phase = (u8)ph;
         kh1_spu2_calls[5 + (kh1_spu2_neon & 1)]++;
-        got = (kh1_spu2_neon & 1) ? wave_pass_lin(v, c, n, cnt, nz, raw) : wave_pass(v, c, n, cnt, nz, raw);
+        /* a quiet voice's wave still steps (its blocks, flags, ENDX and history), with nothing interpolated */
+        got = (kh1_spu2_neon & 1) ? wave_pass_lin(v, c, n, cnt, nz, quiet ? 0 : raw)
+                                  : wave_pass(v, c, n, cnt, nz, quiet ? 0 : raw);
         if (got < cnt || v->phase == PH_OFF) {
             cnt = got;          /* stopped by a block end: env 0, off (block_end) */
             v->env = 0;
@@ -719,6 +795,28 @@ static void voice_render(Voice *__restrict__ v, int c, int n, int frames, s32 (*
             v->env = e_env;
         }
     }
+    PROF_END(t, KH1_SP_WAVE);
+    if (kh1_spu2_prof && v->phase == PH_OFF) kh1_spu2_prof_n[KH1_SP_ENDED]++;
+    if (quiet) {
+        kh1_spu2_calls[7]++;
+        /* the sweeps still move, a tick a sample (an envelope-silent voice can have them) */
+        for (i = 0; i < cnt; i++) {
+            if (sweep_l) vol_tick(v, 0, v->voll);
+            if (sweep_r) vol_tick(v, 1, v->volr);
+        }
+        PROF_END(t, KH1_SP_SUMS);
+        return;
+    }
+    voice_sums(v, cnt, sweep_l, sweep_r, ml, mr, mel, mer, raw, env_at, dry, wet);
+    PROF_END(t, KH1_SP_SUMS);
+}
+
+/* pass 3: the volumes and the sums */
+static __inline__ __attribute__((always_inline)) void voice_sums(Voice *__restrict__ v, int cnt, int sweep_l, int sweep_r,
+                                                                  int ml, int mr, int mel, int mer, const s32 *__restrict__ raw,
+                                                                  const s32 *__restrict__ env_at, s32 (*__restrict__ dry)[MIX_MAX],
+                                                                  s32 (*__restrict__ wet)[MIX_MAX]) {
+    int i;
     if (sweep_l || sweep_r) {
         for (i = 0; i < cnt; i++) {
             s32 s = (raw[i] * env_at[i]) >> 15, l, r;
@@ -730,6 +828,30 @@ static void voice_render(Voice *__restrict__ v, int c, int n, int frames, s32 (*
             if (mr) dry[1][i] += r;
             if (mel) wet[0][i] += l;
             if (mer) wet[1][i] += r;
+        }
+        return;
+    }
+    if ((kh1_spu2_neon & 256) && !(ml && mel) && !(mr && mer)) {
+        /* 2026-11-19 (#216, sndneon= bit 8): at most one sum a side (dry only, a quarter of the dj fight's voices, or
+         * wet only): two stores a sample, not four with two into the sink.  The same additions in the same order */
+        static s32 sink2[MIX_MAX] __attribute__((aligned(16)));
+        s32 vl = v->vol[0], vr = v->vol[1];
+        s32 *a0 = ml ? dry[0] : mel ? wet[0] : sink2, *a1 = mr ? dry[1] : mer ? wet[1] : sink2;
+        i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+        {
+            int32x4_t qvl = vdupq_n_s32(vl), qvr = vdupq_n_s32(vr);
+            for (; i + 4 <= cnt; i += 4) {
+                int32x4_t s = vshrq_n_s32(vmulq_s32(vld1q_s32(raw + i), vld1q_s32(env_at + i)), 15);
+                vst1q_s32(a0 + i, vaddq_s32(vld1q_s32(a0 + i), vshrq_n_s32(vmulq_s32(s, qvl), 15)));
+                vst1q_s32(a1 + i, vaddq_s32(vld1q_s32(a1 + i), vshrq_n_s32(vmulq_s32(s, qvr), 15)));
+            }
+        }
+#endif
+        for (; i < cnt; i++) {
+            s32 s = (raw[i] * env_at[i]) >> 15;
+            a0[i] += (s * vl) >> 15;
+            a1[i] += (s * vr) >> 15;
         }
         return;
     }
@@ -1136,6 +1258,7 @@ static void reverb_run4b(int frames) {
 
 static void mix_tail(s16 *out, int frames) {
     int f, c;
+    PROF_BEGIN(t);
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
     if ((kh1_spu2_neon & 2) && rv_active(0) && rv_active(1) && rv[0].phase == rv[1].phase &&
         !rv4_hazard(rv_preset[core[0].fx_mode]) && !rv4_hazard(rv_preset[core[1].fx_mode])) {
@@ -1157,6 +1280,7 @@ static void mix_tail(s16 *out, int frames) {
                 mix_dry[c][1][f] = lr[1];
             }
         }
+    PROF_END(t, KH1_SP_REVERB);
     {
         s32 m0l = mvol(core[0].mvoll), m0r = mvol(core[0].mvolr), al = (s16)core[1].avoll, ar = (s16)core[1].avolr;
         s32 m1l = mvol(core[1].mvoll), m1r = mvol(core[1].mvolr);
@@ -1188,14 +1312,18 @@ static void mix_tail(s16 *out, int frames) {
             out[2 * f + 1] = (s16)clamp16((clamp16(r) * m1r) >> 15);
         }
     }
+    PROF_END(t, KH1_SP_MASTER);
 }
 
 static void mix_part(s16 *out, int frames) {
     int f, c, n;
+    if (kh1_spu2_prof) kh1_spu2_prof_n[KH1_SP_STRETCHES]++;
     for (c = 0; c < 2; c++) {
+        PROF_BEGIN(t);
         memset(mix_dry[c], 0, sizeof mix_dry[c]);
         memset(mix_wet[c], 0, sizeof mix_wet[c]);
         noise_run(&core[c], mix_noise[c], frames, core[c].non != 0);
+        PROF_END(t, KH1_SP_NOISE);
         for (n = 0; n < 24; n++)
             if (core[c].v[n].phase != PH_OFF) voice_render(&core[c].v[n], c, n, frames, mix_dry[c], mix_wet[c]);
     }
@@ -1203,6 +1331,8 @@ static void mix_part(s16 *out, int frames) {
         mix_tail(out, frames);
         return;
     }
+    {
+    PROF_BEGIN(t); /* the plain C's sample loop: the reverb and the master volumes together, counted as the reverb */
     kh1_spu2_calls[0] += rv_active(0) + rv_active(1);
     for (f = 0; f < frames; f++) {
         s32 lr[2][2];
@@ -1225,6 +1355,8 @@ static void mix_part(s16 *out, int frames) {
             out[2 * f + 1] = (s16)clamp16((clamp16(r) * mvol(core[1].mvolr)) >> 15);
         }
     }
+    PROF_END(t, KH1_SP_REVERB);
+    }
 }
 
 void kh1_spu2_mix(s16 *out, int frames) {
@@ -1242,6 +1374,8 @@ long strtol(const char *, char **, int);
 void kh1_spu2_reset(void) {
     const char *e = getenv("KH1_HOST_SNDNEON");
     if (e && *e) kh1_spu2_neon = (int)strtol(e, 0, 0);
+    e = getenv("KH1_HOST_SNDPROF");
+    if (e && *e) kh1_spu2_prof = (int)strtol(e, 0, 0);
     interp_init();
     memset(core, 0, sizeof core);
     memset(rv, 0, sizeof rv);
