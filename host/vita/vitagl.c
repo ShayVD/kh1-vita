@@ -60,6 +60,13 @@ static u32 gs_tex_stamp(u32 lo, u32 hi) {
            : kh1_gsq_gq   ? kh1_gsmem_tex_ver(lo, hi)
                           : kh1_gsmem_tex_stamp(lo, hi);
 }
+/* #195 (docs/gs-frame-op.md "Back to the copies"): which count gs_tex_stamp's number is from (1 the copy's takes, 2
+ * the live pages' content versions, 3 their write stamps).  The three are unrelated counts, so a loose texture stamped
+ * from one is never taken as current by a number from another: pipes.c gives the copies up (kh1_pipes_snap 0) when one
+ * cannot be had and, since #195, takes them up again later */
+static u32 gs_tex_src(void) {
+    return kh1_pipes_snap ? 1 : kh1_gsq_gq ? 2 : 3;
+}
 static KH1GxmRec rec;
 static u32 frames, draws, skipped, scenes, scene_no, finish_seen, gxm_frame_no;
 static int ready, display = -1, fresh;
@@ -455,6 +462,7 @@ typedef struct {
     u32 w, h, psm, lo, hi, stamp, frame;
     u32 swz; /* 2026-11-12 (texswz): stored SCE_GXM_TEXTURE_SWIZZLED */
     u32 ver; /* 2026-11-12 (regtile): bumped by every store, so a tile texture made from it is made again */
+    u32 src; /* #195 (loose): gs_tex_src of its stamp */
     void *mem;
 } Texture;
 static Texture tex[KH1_TEXCACHE_SLOTS], loose[32];
@@ -789,7 +797,7 @@ static void tex0_clamp(u32 *lo, u32 *hi) {
 }
 static Texture *loose_texture(u32 lo, u32 hi) {
     static u32 pixels[1024 * 1024];
-    u32 i, stamp = gs_tex_stamp(lo, hi), w = 1u << (lo >> 26 & 15),
+    u32 i, stamp = gs_tex_stamp(lo, hi), src = gs_tex_src(), w = 1u << (lo >> 26 & 15),
            h = 1u << ((lo >> 30 | hi << 2) & 15);
     Texture *m = 0;
     if (w > 1024 || h > 1024) {
@@ -801,7 +809,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             m = &loose[i];
             break;
         }
-    if (m && m->stamp != stamp && m->frame == loose_frame) {
+    if (m && (m->stamp != stamp || m->src != src) && m->frame == loose_frame) {
         tm_why = TM_LOOSE_CHANGED;
         return 0;
     }
@@ -814,7 +822,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
         tm_why = TM_LOOSE_BUSY;
         return 0;
     }
-    if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp) {
+    if (!m->id || m->lo != lo || m->hi != hi || m->stamp != stamp || m->src != src) {
         u32 k = (u32)(m - loose), n = w * h;
         SceUInt64 tb = TB_T();
         int rr = gs_read_rect(lo >> 20 & 63, lo & 0x3fff, lo >> 14 & 63, 0, 0, w, h, pixels, w);
@@ -834,6 +842,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             kh1_loose_same_n++;
             kh1_loose_same_kib += n >> 8;
             m->stamp = stamp;
+            m->src = src;
             m->frame = loose_frame;
             return m;
         }
@@ -848,6 +857,7 @@ static Texture *loose_texture(u32 lo, u32 hi) {
             loose_keep_put(k, pixels, n);
         kh1_loose_note(lo, hi, w * h, m->stamp, stamp, loose_frame);
         m->stamp = stamp;
+        m->src = src;
     }
     m->frame = loose_frame;
     return m;
@@ -3019,6 +3029,17 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     if (!ready)
         return;
     kh1_vgl_lock();
+    { /* #195: the readers switched between GS memory's frame copy and the live model (pipes.c gave the copies up or
+       * took them up again).  upstamp's held blocks were not followed while the live model was read (ps_store and
+       * ps_test need the copy's block ids), so the targets may no longer hold what they name: none held now */
+        static int ps_snap = -1;
+        if (kh1_pipes_snap != ps_snap) {
+            if (ps_snap >= 0)
+                for (i = 0; i < KH1_CMD_TARGETS; i++)
+                    ps_reset(i);
+            ps_snap = kh1_pipes_snap;
+        }
+    }
     expand_flow=kh1_profile_flow_begin(4);
     started = sceKernelGetProcessTimeWide();
     st_mark();

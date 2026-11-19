@@ -76,6 +76,60 @@ The give-up path is also safer now:
 - Its message now says what failed (the palettes', GS memory's or the texels' copy), how many KiB were asked, and at
   which GS worker frame.
 
+## Back to the copies (#195, on by default)
+
+Chunks make a failed copy much less likely, but before #195 one failure still put the GPU frame on the GS worker for
+the rest of the run. Now the port tries the copies again:
+
+- After a failure, `snap_give_up` (`host/null/pipes.c`) sets the next try for 60 frame ops later. Each failed try
+  doubles the gap, up to 3,840 frame ops (about a minute at 60 frame ops/s). A try that succeeds resets the gap.
+- `snap_try` runs at the start of a frame op once the gap has passed. Nothing runs on the recording thread or the GPU
+  thread at that point, because each frame op since the failure ran the GPU frame on the worker after both threads had
+  finished. So the readers can switch to the copies at that frame. `snap_try` turns back on the waiting blocks and the
+  source bindings (`kh1_gsmem_kblazy`, `kh1_gsmem_texsrc`) that `kh1_gsmem_lz_off` turned off at the failure, and sets
+  `kh1_pipes_snap` to 1.
+- The frame op then copies as usual. A try's frame always takes the copies (`rq_frame`'s `copy`) and never takes the
+  empty-frame path. The copy the last frame op read is from before the live frames, so `kh1_gsmem_snap_same` alone
+  could otherwise send the frame to stale copies. GS memory's take copies every page stored since the failure
+  (`gsmem.c` keeps them marked while no take runs). The texels and palettes are this frame's marks, which are made
+  either way.
+- If the copy fails again, the give-up runs as before and the next try is set. If it holds, `snap_tried` prints:
+
+      kh1-host: pipes: the frame's copies again at the GS worker's frame N (lost at L, K times so far): the GPU frame on
+      the GPU thread
+
+  and clears `kh1_pipes_snap_fail_frame`. The Vita's `frameparts=1` line then says "the copies kept" again. While the
+  copies are lost it says "given up at the GS worker's frame L".
+
+`host/vita/vitagl.c` keyed two things on whichever GS memory the readers used. Neither was safe across a switch:
+
+- **Loose textures** (`gs_tex_stamp`). With the copies, a loose texture's stamp counts the copy's takes
+  (`kh1_gsmem_snap_tex_ver`). Without them, it counts the live pages' content versions (`kh1_gsmem_tex_ver`) or
+  their write stamps (`kh1_gsmem_tex_stamp`). These are unrelated counts, so a stamp kept from before a switch could
+  equal one after it for different texels. Each loose texture now also keeps where its stamp came from
+  (`gs_tex_src`, `Texture.src`), and a texture from another source is read again. With `loosesame` (the default),
+  unchanged texels are compared, not stored again.
+- **upstamp's held blocks** (`ps_ok`). `ps_store` and `ps_test` work only with the copies, so while the live model is
+  read, the target uploads are not followed. A block held from before the failure could have been overwritten in its
+  target. If the copy's id is still the same after the return, upstamp would then skip writing it. When
+  `kh1_pipes_snap` changes, the frame (`kh1_vita_gxm_frame_in`) now drops every target's held blocks (`ps_reset`), so
+  the first frame back writes its pending blocks whole.
+
+`host/vita/gxm.c` has the same `gs_tex_stamp`. It is outside #195's files and is not changed.
+
+Switches:
+
+- `snapchunk=` plus 10 (config.txt `snapchunk=11`, or `10` / `12`; host `KH1_HOST_SNAPCHUNK=11`): the copies are
+  given up for good, as before #195. The give-up message then ends "from now (snapchunk=11: no tries)". The ones digit
+  is the copy mode as before. The switch shares `snapchunk=` because the config keys are parsed in
+  `host/vita/main.c`, which is outside #195's files.
+- Test hook (host only): `KH1_HOST_SNAPFAIL=N[:M]` makes the texels' copy fail at the GS worker's frames N to N + M - 1
+  (M is 1 when left out). Its give-up message says "forced, KH1_HOST_SNAPFAIL" instead of "no memory".
+
+At the end of a host run, `kh1-host: the frame's copies given up N times, taken up again M times` follows the
+`snapchunk=` line. A failed try counts as one more give-up. The `snapchunk=` line ends "the copies kept", "given up"
+(still lost at the end) or "back".
+
 ## "The rest" split into parts (`frameparts=1`, opt-in)
 
 The frame op line keeps its meaning. One change: the `kh1_gsmem_snap_same` check of a recording-side frame op used to
@@ -112,6 +166,18 @@ checked and changed, and frames whose GPU work ran on the worker.
     0.0.170), and idle chunks are freed afterwards.
 
   It passed in the `kh1-host-tc` container. The source is kept in the autopilot run directory for #182.
+- #195: a host test of the return path, `snapback_test.c`, built like `tests/host/snapchunk_test.c`. It is kept in
+  the autopilot run directory for #195, to be filed under `tests/host`. It runs `snap_give_up`, `snap_try` and
+  `snap_tried` around the texel copy. It checks five cases:
+  - one forced failure: the copies are back 60 frame ops later, and `kh1_gsmem_kblazy` and `kh1_gsmem_texsrc` are
+    restored;
+  - failures over 700 frames: tries at +60, +180, +420 and +900, with the last one holding;
+  - `snapchunk=11`: no tries;
+  - a real failure (one buffer under a 3 MiB heap cap at a room load): back once the heap gives again;
+  - 600 frames' texels, read through `kh1_pipes_frame_texels` and hashed as `KH1_HOST_SUBHASH` hashes them: the
+    same hash with no failure, with failures at frames 100-129, and with one at frame 300.
+
+  `host/null/pipes.c` and `host/vita/vitagl.c` compile with `tools/vita/build.py`'s Vita flags.
 
 ## The console run that should confirm it
 
@@ -122,7 +188,8 @@ default, 1). Play Traverse Town as on 2026-11-18: the First District's second vi
 In the log:
 
 1. `kh1-host: pipes: the frame's copy failed` does not appear. If it does, it now names what failed and how much was
-   asked.
+   asked. Since #195, a `kh1-host: pipes: the frame's copies again` line should follow 60 frame ops later, or later
+   if tries fail. The frame op's numbers return to the before-failure values from that frame on.
 2. `gs worker's frame op:`: "the rest" drops from 650-1,370 ms a window to a few ms. "The copies for it" (~100-140 ms)
    and "the passes on the GPU thread" are back, and "waiting for the recording" is ~0 again.
 3. `gs worker ops:`: `w_gpu_frame` (`8132ab4d` in 0.0.170; the address moves with each build) drops from 575-920 ms
