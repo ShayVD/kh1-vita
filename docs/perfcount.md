@@ -70,6 +70,8 @@ columns are named in `host/vita/vgl_pc.h`.
 | `ppp.steps` | an effect (PPP) step: one run of an effect's programs (`func_00183840`), once for every 2 vblanks of game time | `host/ovr/pppstep.c` `func_00183840`, `kh1_ppp_steps_total` |
 | `ppp.effects` | a live effect stepped, once a pass of the stepper (`func_00181738`) however many steps it took | `host/ovr/pppstep.c` the same place, `kh1_ppp_effects_total` |
 | `ppp.parts` | a particle in a stepped effect's slots after the step (the particles `func_00182ec0` ran its frame functions over) | `host/ovr/pppstep.c` the same place, `kh1_ppp_parts_total` |
+| `ppp.ffwd` | an effect fast-forwarded in a cutscene's skip run (`pppffwd=1`): stepped once in a pass of the stepper, its later steps left out; once a pass | `host/ovr/pppstep.c` `func_00183840`, `kh1_ppp_ffwd_total` |
+| `ppp.ffwd.steps` | an effect step left out by that fast-forward (about 63 for each `ppp.ffwd`) | `host/ovr/pppstep.c` the same place, `kh1_ppp_ffwd_steps` |
 
 Issue 173 added `vu1.kicks` and `vu1.interp`. The watchdog's VU1 line reads `vu1.c`'s stats struct, which
 `kh1_vu1_stats` resets on each read; the two counters read separate running totals (`kh1_vu1_kicks_total`,
@@ -87,6 +89,13 @@ ARM Linux builds): `func_00181738` (the stepper's pass over the 256 effect slots
 previous effect stepped, which the pass override clears). `ppp.parts` sums the effect's slots' particle counts (a
 loop over its slots, a few per effect) and includes particles `func_00182ec0` skips (their `+0x9c` byte set). The x86
 host build has no override table: its totals stay 0, and only the Vita writes the lines.
+
+Issue 199 added `ppp.ffwd` and `ppp.ffwd.steps`, #186's skip-run fast-forward (`config.txt pppffwd=`, 1 the default;
+`docs/di-room3-game-stall.md`): in a skip run's pass of the stepper each live effect is stepped once and its later
+steps are left out. The two totals in `host/port/ppp.c` were on the watchdog's line and the host summary only; here
+they show on the `di3skip` route as `ppp.ffwd` near `ppp.effects` and `ppp.steps` about one per effect in the skip
+run's frames, where `pppffwd=0` has both new counters at 0 and `ppp.steps` about 64 times `ppp.effects`. Outside skip
+runs both stay 0. Like the other `ppp.*` counters they come from the override table, so the x86 host's stay 0.
 
 ## Tests
 
