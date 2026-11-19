@@ -115,7 +115,14 @@ the rest of the run. Now the port tries the copies again:
   `kh1_pipes_snap` changes, the frame (`kh1_vita_gxm_frame_in`) now drops every target's held blocks (`ps_reset`), so
   the first frame back writes its pending blocks whole.
 
-`host/vita/gxm.c` has the same `gs_tex_stamp`. It is outside #195's files and is not changed.
+`host/vita/gxm.c` (the sceGxm renderer) had the same `gs_tex_stamp` and the same `ps_test`/`ps_store` gating on
+`kh1_pipes_snap`. It is not in the VPK: `tools/vita/build.py`'s Vita target leaves it out (`("vita", ("gxm.c",))`),
+and `vitagl.c` defines the same entry points (`kh1_vita_gxm_frame` and the rest). It is built only for the host's
+stand-ins: `tools/vita/gxmcheck.sh` (x86, on `tests/host/gxm_mock.c`) and `build.py --linux-arm --gxm` (ARM). Both
+link `host/null/pipes.c` with the host runner, so with `KH1_HOST_GPUQ=1` the gxm renderer reads the copies, and
+`KH1_HOST_SNAPFAIL=N[:M]` (or a real allocation failure) takes it through the loss and the return. #203 gave it the
+same fix: its loose entries (`Loose.src`, from `gs_tex_src`) are read again when their stamp is from another source,
+and `kh1_vita_gxm_frame` calls `ps_reset` on every target when `kh1_pipes_snap` changes.
 
 Switches:
 
