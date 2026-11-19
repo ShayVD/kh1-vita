@@ -1974,7 +1974,7 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
             kh1_natvbgum_notw[5]++;
             return;
         }
-        ni += (nc + nd) * 3 + nd * 6; /* (#197: and the double-sided ones' doubled list) */
+        ni += (nc + nd) * 3;
     }
     for (j = 0; j < l->nitem; j++) nkick += l->item[j] >> 31;
     if (l->nv > GUM_MAX_V || ni > 0xFFFF * 3) {
@@ -2063,22 +2063,13 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
             ix[ni + 2] = (u16)(v0 + j);
             ni += 3;
         }
-        /* #197 (gumcull, natdraw.h): after them the double-sided ones doubled, each as it is and then reversed, for a
-         * draw with the culled list's cull mode (KH1_NAT_GUM_DBL) */
-        for (j = 2; j < cnt; j++) {
-            if (vb0_kind(l->v[v0 + j][3]) != 2) continue;
-            ix[ni] = ix[ni + 3] = (u16)(v0 + j - 2);
-            ix[ni + 1] = ix[ni + 5] = (u16)(v0 + j - 1);
-            ix[ni + 2] = ix[ni + 4] = (u16)(v0 + j);
-            ni += 6;
-        }
         e->stub[r * 2][0] = l->rec[r][0];
         e->stub[r * 2][1] = l->rec[r][1];
         e->stub[r * 2][2] = cnt;
         e->stub[r * 2][3] = KH1_NAT_VB | 3u << KH1_NAT_VB_SK_SHIFT;
         e->stub[r * 2 + 1][0] = (u32)(unsigned long)v; /* (the entry's vertices: its indices count from them) */
         e->stub[r * 2 + 1][1] = (u32)(unsigned long)(ix + i0);
-        e->stub[r * 2 + 1][2] = nc | (ni - i0 - nc) / 3 << 12; /* (the double-sided count: a third of the two lists) */
+        e->stub[r * 2 + 1][2] = nc | (ni - i0 - nc) << 12;
         e->stub[r * 2 + 1][3] = 0;
     }
     e->nv = l->nv;
@@ -2122,15 +2113,9 @@ u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*m
  * matrices are the one before's, so the hit's payloads and the ops pipes.c merges by equal matrices share it), and an
  * entry at h is a copy of e with h added to every vertex's matrix and colour block index (made on first use, in the same
  * ring, stale with e).  gumhome 0 or 1: every hit at home 0, as before.  kh1_natgumhome_n: hits at home 0, hits from a
- * copy at a home past 0, copies made, copies not made (no room: drawn at home 0).  Game thread only.
- * #197 (gumcull; config gumcull=, host KH1_HOST_GUMCULL): a Gummi entry's record keeps after its culled and its
- * double-sided triangles (KH1_NAT_VB0_NC / ND of its stub's word 2) the double-sided ones doubled (2 x ND triangles: each
- * as it is, then reversed), so pipes.c draws them with the culled list's cull mode (exactly one of each pair faces the
- * camera; a triangle edge-on draws nothing either way) and the op's two passes, and the ops after it, join.  0: the
- * double-sided list with no culling, as before (also when natcull=0).  The two are declared where they are used
- * (pipes.c, vu1_draw.h, host/vita/main.c, host/null/main.c) */
+ * copy at a home past 0, copies made, copies not made (no room: drawn at home 0).  Game thread only; declared where
+ * it is used (vu1_draw.h, host/vita/main.c, host/null/main.c) */
 int kh1_natgumhome = 8;
-int kh1_natgumcull = 1;
 u32 kh1_natgumhome_n[4];
 static u32 gh_end, gh_nm, gh_h, gh_valid;
 static u32 gh_m[(KH1_GUM_BLKS + 2) * 16];

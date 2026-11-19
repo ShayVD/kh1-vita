@@ -972,6 +972,20 @@ u32 kh1_cmd_natvb_gjoins, kh1_cmd_natvb_gnojoin[4];
 int kh1_cmd_in_gum;
 /* #197: a refusal of kind k (nojoin's index), the Gummi's counted apart too */
 #define VB_NOJOIN(k) (kh1_cmd_natvb_nojoin[k]++, kh1_cmd_in_gum ? (void)kh1_cmd_natvb_gnojoin[k]++ : (void)0)
+/* #197: a Gummi run's key refusals by the key's part that differs (each counted): the pipelines (blend, depth, shader),
+ * the uniforms, the sampler, TEX0 (the texture or its palette), the rest (target, scissor) */
+u32 kh1_cmd_natvb_gkeyw[5];
+static void vb_keyw(const KH1BatchKey *a, const KH1BatchKey *b) {
+    if (a->n != b->n || a->setup != b->setup || memcmp(a->pipe, b->pipe, sizeof a->pipe) ||
+        memcmp(&a->setup_pipe, &b->setup_pipe, sizeof a->setup_pipe))
+        kh1_cmd_natvb_gkeyw[0]++;
+    if (memcmp(&a->u, &b->u, sizeof a->u)) kh1_cmd_natvb_gkeyw[1]++;
+    if (memcmp(&a->sampler, &b->sampler, sizeof a->sampler)) kh1_cmd_natvb_gkeyw[2]++;
+    if (a->tex0_lo != b->tex0_lo || a->tex0_hi != b->tex0_hi) kh1_cmd_natvb_gkeyw[3]++;
+    if (a->rt != b->rt || a->psm != b->psm || a->depth != b->depth || a->fbp != b->fbp || a->fbw != b->fbw ||
+        a->sx0 != b->sx0 || a->sy0 != b->sy0 || a->sx1 != b->sx1 || a->sy1 != b->sy1)
+        kh1_cmd_natvb_gkeyw[4]++;
+}
 static void vb_state(u32 why) {
     kh1_cmd_natvb_state[why]++;
     if (kh1_cmd_in_gum) kh1_cmd_natvb_gstate[why]++;
@@ -1177,9 +1191,13 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         vb_state(2);
         return 0;
     }
-    if (memcmp(key_of(r, d, p, &k), c->k, sizeof k)) {
-        vb_state(3);
-        return 0;
+    {
+        const KH1BatchKey *nk = key_of(r, d, p, &k);
+        if (memcmp(nk, c->k, sizeof k)) {
+            if (kh1_cmd_in_gum) vb_keyw(nk, c->k);
+            vb_state(3);
+            return 0;
+        }
     }
     if (r->in_same) { /* (natvbmap) the draw's own matrices, already in the ring */
         if (home + nmat != c->nmat) {

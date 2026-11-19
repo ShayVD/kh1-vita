@@ -1338,9 +1338,7 @@ typedef struct {
 } NatSeg;
 
 static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const NatSeg *sg, u32 nsg);
-/* #197 (natdraw.c "gumcull", cmdbuf.c kh1_cmd_in_gum): a Gummi stub's doubled double-sided list starts after its two */
-extern int kh1_natgumcull, kh1_cmd_in_gum;
-#define KH1_NAT_GUM_DBL(w6) (KH1_NAT_VB0_NC(w6) + KH1_NAT_VB0_ND(w6))
+extern int kh1_cmd_in_gum; /* #197 (cmdbuf.c): the Gummi's cached runs counted apart */
 /* 2026-11-09 (tt-perf, docs/native-plan.md "Traverse Town"): the native ops drawn on the GPU thread by program kind
  * (0 P0 / P4, the map; 1 renderer B's P10 / P11 / P15 / P18; 2 P13; 3 the rest), counted, and their time in the timed
  * recording ops (1 in 8, x8) */
@@ -1369,7 +1367,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
          * batches (natdraw.h "P2 / P3 entries"), the map form's, with their fog and scroll rows after the matrix;
          * 2026-11-12: the Gummi's cached batches (natdraw.h natgummivb), lit vertices (form 3), their light rows and
          * colour blocks after the matrix */
-        u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG, gum = (h[0] & 0xFF) == KH1_NAT_GUM_PROG, dbl, after;
+        u32 pass, map = (h[0] & 0xFF) == KH1_NAT_MAP_PROG, gum = (h[0] & 0xFF) == KH1_NAT_GUM_PROG;
         /* 2026-11-14 (natdraw.h KH1_NAT_FLIFT, natp23lift): the near-plane fans of an overlay (ZTE, ZTST GEQUAL, no Z
          * write: vertex.h's zlift rule) are raised; a draw that writes Z leaves its depth as it is.  2026-11-15: by a
          * second matrix, the op's own with its depth nearer (kh1_nat_lift_mat), after the op's nmat: the fans' vertices
@@ -1403,14 +1401,9 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                 return;
             }
         }
-        /* #197 (natdraw.h kh1_natgumcull): a Gummi op's double-sided triangles from their doubled list, with the
-         * culled ones' cull mode: the two passes, and the next op, one draw.  after carries over from pass 0 then */
-        dbl = gum && kh1_natgumcull && kh1_pipes_nat_cull != KH1_NAT_CULL_NONE;
-        after = 0;
         kh1_cmd_in_gum = (int)gum;
         for (pass = 0; pass < 2; pass++) {
-            u32 cull = (!pass || dbl ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN, i;
-            if (!dbl) after = 0;
+            u32 cull = (!pass ? kh1_pipes_nat_cull : KH1_NAT_CULL_NONE) | KH1_NAT_LIN, i, after = 0;
             /* 2026-11-06 (natdraw.h natvbmap): a cached batch's stub draws its list from GPU memory; the op's batches
              * share its matrix, so a stub joins the draw the one before it made or joined (cmdbuf.c vb_join's same) */
             for (n = s = 0; s < nsg; s++) {
@@ -1422,7 +1415,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                         continue;
                     }
                     w6 = q[6];
-                    cnt = pass ? KH1_NAT_VB0_ND(w6) * (dbl ? 2 : 1) : KH1_NAT_VB0_NC(w6);
+                    cnt = pass ? KH1_NAT_VB0_ND(w6) : KH1_NAT_VB0_NC(w6);
                     if (n) { /* the uncached batches before it */
                         nt_mark(1);
                         kh1_cmd_native(rec, &last_d, &last_p, nat_v, n, nat_m, NAT_LIFT_NMAT, cull);
@@ -1437,8 +1430,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
                     rec->in_same = (u8)(after && rec->ncmd == after);
                     /* (#197: a Gummi stub's home, gumhome's, from its count word) */
                     after = kh1_cmd_native_vbs(rec, &last_d, &last_p, (const KH1GpuVert *)(unsigned long)q[4],
-                                               (const u16 *)(unsigned long)q[5] +
-                                                   (!pass ? 0 : dbl ? KH1_NAT_GUM_DBL(w6) : KH1_NAT_VB0_NC(w6)), cnt,
+                                               (const u16 *)(unsigned long)q[5] + (pass ? KH1_NAT_VB0_NC(w6) : 0), cnt,
                                                nat_m, map || gum ? nmat : 1, gum ? KH1_NAT_VB_HOME(w6) : 0, cull, q[7],
                                                map ? 4 : gum ? 3 : 0) ? rec->ncmd : 0;
                     rec->in_same = 0;
