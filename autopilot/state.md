@@ -23,7 +23,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/cmdbuf_test.c",
         "docs/native-map-renderer.md"
       ],
-      "note": "based on auto/214-1"
+      "note": "gate passed 2026-11-20 08:20 (make test rc=0, clean with 225/211; doc conflict with 235-1 to resolve by hand); queued for batch 29"
     },
     {
       "issue": 211,
@@ -243,6 +243,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19T08:50Z",
       "merged": "2026-11-19T10:47Z",
       "merge_commit": "b0e390fd"
+    },
+    {
+      "n": 237,
+      "title": "Phase 8 performance: autopilot batches 16-27",
+      "head": "feat/autopilot-phase8-batches16-27",
+      "state": "open",
+      "note": "CI 'tools' not started: GitHub Actions billing"
     }
   ],
   "notes_kit": [
