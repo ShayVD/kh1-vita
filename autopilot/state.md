@@ -51,18 +51,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "agent": "a08afa7575cb4be13"
     },
     {
-      "issue": 246,
-      "branch": "auto/246-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-246",
+      "issue": 236,
+      "branch": "auto/236-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-236",
       "pids": [],
-      "started_at": "2026-11-20T18:00:14Z",
+      "started_at": "2026-11-20T18:24:19Z",
       "files": [
-        "tests/host/pads/",
-        "autopilot/config.json",
-        "host/port/sceneskip.c",
-        "docs/skip-run-windows.md"
+        "host/ovr/ik.c",
+        "docs/di-room3-cutscene.md"
       ],
-      "agent": "ab9eb153cf9af093b"
+      "agent": "af102bdc4f4b7c43a"
     }
   ],
   "last_good": "5a39bdad7fd0bd7d42e2dfe494253c1cd679d5f1",
@@ -230,7 +228,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 32,
+    "lane": 8,
+    "branch": "autopilot-batch-32",
+    "base": "0a9a1db0f795f58ef604d89c837cd6273aa7575d",
+    "issues": [
+      246
+    ],
+    "merges": [
+      "42ff297decd9042daa4bdcb993a021c3d44369f4"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -330,3 +340,4 @@ continue.
 - 2026-11-20 15:52 phase 8: loop restarted after PR #237 merged into main (recorded with -s ours, state kept); stale job/hardware_pending cleared; started #243 (p1, skip hang) and #224; pick holds the rest (host/port/ overlap with #243). Vita3K: none.
 - 2026-11-20 17:04 phase 8: #243 gated (PASS) into autopilot-batch-31; batch 31 testing now with #243 alone (every other issue waits on its host/port/ and docs/ scope); #224 joins the next batch. env.sh: testlock added (was missing). Vita3K: none.
 - 2026-11-20 18:00 phase 8: batch 31 (#243) PASS and merged (5a39bdad): 10 routes exit 0 incl. new dc2skip, all benchmark scenes same; baseline now batch-31. Closed #243, #213 (superseded by #244). Filed #246. Started #218, #238, #246; #224 still testing. Vita3K: none. (A duplicate batch-31 rerun was started by mistake and stopped before it touched the runs.)
+- 2026-11-20 18:24 phase 8: #246 gated (PASS) into autopilot-batch-32 (pad + doc only: the Kairi skip ends with batch 31's fix); started #236. Vita3K: none.
