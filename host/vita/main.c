@@ -1964,6 +1964,17 @@ static int watchdog(SceSize args, void *argp) {
                                              n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23, kh1_natmap_p2sort,
                                              n.p2flush - d0.p2flush, n.p2groups - d0.p2groups, n.p2batches - d0.p2batches,
                                              n.p2cut - d0.p2cut);
+                                    { /* 2026-11-20 (natmap.c kh1_natmap_ph): the map chains' phases this window */
+                                        extern u32 kh1_natmap_ph[13];
+                                        static u32 ph0[13];
+                                        u32 *q = kh1_natmap_ph, d[13], j;
+                                        for (j = 0; j < 13; j++) d[j] = q[j] - ph0[j], ph0[j] = q[j];
+                                        vlog("kh1-vita: natmap phases (ms): P0 cells' lookups and tests %u, grouping %u, hand-over "
+                                             "%u (DIRECTs ~%u, payloads ~%u); P2 / P3 cells (1 in 4 timed, %u cells, %u by batch): "
+                                             "state and key %u, lookup and check %u, bounds %u, hand-over %u (DIRECTs ~%u, payloads "
+                                             "~%u)\n", d[0] / 1000, d[1] / 1000, d[2] / 1000, d[9] / 1000, d[10] / 1000, d[7], d[8],
+                                             d[3] / 1000, d[4] / 1000, d[5] / 1000, d[6] / 1000, d[11] / 1000, d[12] / 1000);
+                                    }
                                     if (kh1_vu1_c2) { /* 2026-11-13 (natmap C2): the chain's state from the game's data */
                                         extern u32 kh1_natmap_c2_shape[3];
                                         static KH1Vu1C2Stats c0;

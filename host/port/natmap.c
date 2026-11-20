@@ -746,6 +746,22 @@ static u32 dir_of(const u32 *q, u32 n) {
     sh_dnq += n;
     return sh_ndir++;
 }
+/* 2026-11-20 (docs/dma-vif-native.md step 4, sixth; diagnostics): where the map chains' time goes, us.  P0 (every chain):
+ * [0] the cells' lookups and tests, [1] the grouping by DIRECT, [2] the hand-over (DIRECTs, PATH1 marks, payloads).  P2 /
+ * P3 cells (1 in 4 timed, x4): [3] the VU's state read and the key, [4] the cell's lookup and its words' check, [5] its
+ * bounds' tests, [6] the hand-over and the rest; [7] the cells timed (x4), [8] of them tested batch by batch */
+u32 kh1_natmap_ph[13]; /* ([9] / [10] P0's DIRECTs / payloads, [11] / [12] P2 / P3's: 1 call in 8 timed, x8) */
+static u32 ph_smp;
+static void ph_direct(int k, void (*direct)(void *ctx, const u32 *q, u32 n), void *ctx, const u32 *q, u32 n) {
+    u32 t0;
+    if (!kh1_vu1_clock || (++ph_smp & 7)) {
+        direct(ctx, q, n);
+        return;
+    }
+    t0 = sh_clock();
+    direct(ctx, q, n);
+    kh1_natmap_ph[k] += (sh_clock() - t0) * 8;
+}
 static u32 *dr_list, *dr_order, dr_cnt[DIR_MAX + 1];
 static const u32 (**dr_sp)[4];
 static u32 *dr_tw;
@@ -755,8 +771,8 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
     f32 sc[4];
     const f32 *bsc;
     int sck = 0;
-    u32 f, i, n = 0, last_ref = 0, k, g, t0, max = kh1_natmap_sc ? kh1_vu1_map23_max() : kh1_vu1_map_max(), tail_g = ~0u,
-        tail_stub = ~0u, last_h = 0;
+    u32 f, i, n = 0, last_ref = 0, k, g, t0, t0p = 0, max = kh1_natmap_sc ? kh1_vu1_map23_max() : kh1_vu1_map_max(),
+        tail_g = ~0u, tail_stub = ~0u, last_h = 0;
     tail->last_native = 0;
     if (!sh_init()) return 0;
     if (!dr_list) {
@@ -875,6 +891,11 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
         last_h = h;
         st->ncells++;
     }
+    {
+        u32 t1 = sh_clock();
+        kh1_natmap_ph[0] += t1 - t0;
+        t0p = t1;
+    }
     if (!n) {
         st->us += sh_clock() - t0;
         return 0;
@@ -899,11 +920,16 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
         if (tail_g != ~0u) start[tail_g] = at;
         for (k = 0; k < n; k++) dr_order[start[sh_sgroup[dr_list[k]]]++] = dr_list[k];
     }
+    {
+        u32 t1 = sh_clock();
+        kh1_natmap_ph[1] += t1 - t0p;
+        t0p = t1;
+    }
     for (k = 0; k < n;) {
         u32 e = k, m;
         g = sh_sgroup[dr_order[k]];
         while (e < n && sh_sgroup[dr_order[e]] == g) e++;
-        direct(ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
+        ph_direct(9, direct, ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
         st->groups++;
         for (; k < e; k += m) {
             u32 j;
@@ -912,8 +938,13 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
                 dr_sp[j] = (const u32(*)[4])sh_stub[dr_order[k + j]];
                 dr_tw[j] = sh_stw[dr_order[k + j]];
             }
-            path1(ctx, m);
-            sh_last_seq = kh1_vu1_map_draw(dr_sp, dr_tw, m, f);
+            {
+                const int tm = kh1_vu1_clock && !(++ph_smp & 7);
+                u32 t1 = tm ? sh_clock() : 0;
+                path1(ctx, m);
+                sh_last_seq = kh1_vu1_map_draw(dr_sp, dr_tw, m, f);
+                if (tm) kh1_natmap_ph[10] += (sh_clock() - t1) * 8;
+            }
             st->ops++;
         }
     }
@@ -930,7 +961,11 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
     st->room_i = sh_room.ni;
     st->room_m = sh_room.nm;
     st->room_cells = sh_ncell;
-    st->us += sh_clock() - t0;
+    {
+        u32 t1 = sh_clock();
+        kh1_natmap_ph[2] += t1 - t0p;
+        st->us += t1 - t0;
+    }
     return 1;
 }
 
@@ -990,7 +1025,7 @@ static void p2_flush(void) {
         u32 e = i, s = p2_s[p2_order[i]];
         g = sh_sgroup[s];
         while (e < p2_n && sh_sgroup[p2_s[p2_order[e]]] == g) e++;
-        m23_direct(m23_ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
+        ph_direct(11, m23_direct, m23_ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
         st->p2groups++;
         if (kh1_grid_tex) kh1_grid_tex[1]++; /* (the walk's "grid chains" textures: the DIRECTs P2 sent) */
         for (; i < e; i++) {
@@ -1030,11 +1065,14 @@ static void m23_run_flush(void) {
     static const u32 (*sp[M23_RUN])[4];
     u32 j, k = kh1_vu1_grid_kind;
     if (!m23_n) return;
+    const int tm = kh1_vu1_clock && !(++ph_smp & 7);
+    u32 t1 = tm ? sh_clock() : 0;
     for (j = 0; j < m23_n; j++) sp[j] = (const u32(*)[4])sh_stub[m23_run[j]];
     kh1_vu1_grid_kind = (int)m23_kind;
     m23_path1(m23_ctx, m23_n);
     kh1_vu1_map_sc(m23_sc, m23_sck, kh1_natmap_sc);
     sh_last_seq = kh1_vu1_map23_draw(sp, m23_tw, m23_n);
+    if (tm) kh1_natmap_ph[12] += (sh_clock() - t1) * 8;
     kh1_vu1_grid_kind = (int)k;
     kh1_natmap_stats.ops23++;
     m23_n = 0;
@@ -1126,9 +1164,12 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     KH1NatMapStats *st = &kh1_natmap_stats;
     f32 sc[4];
     int sck = 0;
-    u32 h, t0, b, max = m23_max(), ndir = 0, ncut = 0;
+    u32 h, t0, b, max = m23_max(), ndir = 0, ncut = 0, tp = 0;
+    static u32 smp;
+    const int tm = kh1_vu1_clock && !(++smp & 3); /* (the phases, 1 cell in 4: kh1_natmap_ph) */
     if (kh1_natmap < 3 || kind < 1 || kind > 2 || !sh_init()) return 0;
     t0 = sh_clock();
+    tp = t0;
     if (first) { /* (the chain's first cell: the GS state before it is not this run's) */
         kh1_natmap23_flush();
         m23_dir = ~0u;
@@ -1156,7 +1197,17 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         m23_key_set[kind] = 1;
     }
     st->c23[kind - 1]++;
+    if (tm) {
+        u32 t1 = sh_clock();
+        kh1_natmap_ph[3] += (t1 - tp) * 4;
+        tp = t1;
+    }
     h = m23_cell_get(data, qwc, kind, kh1_natmap_sc ? nm_one : sc);
+    if (tm) {
+        u32 t1 = sh_clock();
+        kh1_natmap_ph[4] += (t1 - tp) * 4;
+        tp = t1;
+    }
     if (h == ~0u || sh_tab[h].state != 1 || !sh_tab[h].nstub) goto walk;
     if (sck && sh_tab[h].sgn) { st->scsign++; goto walk; } /* (#153: its colours under this scale not the shader's) */
     ncut = 0;
@@ -1180,6 +1231,12 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         }
         if (b < sh_tab[h].nstub) goto walk;
         if (!ncut) st->bybatch23++;
+        if (tm) kh1_natmap_ph[8] += 4;
+    }
+    if (tm) {
+        u32 t1 = sh_clock();
+        kh1_natmap_ph[5] += (t1 - tp) * 4;
+        tp = t1;
     }
     if (m23_ng) { /* (natgrid's held run and what it left of the GS state go first) */
         if (kh1_natgrid_flush) kh1_natgrid_flush();
@@ -1220,13 +1277,17 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         st->room_m = sh_room.nm;
         st->room_cells = sh_ncell;
         st->us += sh_clock() - t0;
+        if (tm) {
+            kh1_natmap_ph[6] += (sh_clock() - tp) * 4;
+            kh1_natmap_ph[7] += 4;
+        }
         return 1;
     }
     for (b = 0; b < sh_tab[h].nstub; b++) {
         u32 s = sh_tab[h].stub0 + b, g = sh_sgroup[s];
         if (g != m23_dir) { /* another texture state: the run so far, then its DIRECT */
             kh1_natmap23_flush();
-            direct(ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
+            ph_direct(11, direct, ctx, sh_dbuf[sh_doff[g]], sh_dn[g]);
             m23_dir = g;
             ndir++;
         }
@@ -1254,6 +1315,10 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     st->room_m = sh_room.nm;
     st->room_cells = sh_ncell;
     st->us += sh_clock() - t0;
+    if (tm) {
+        kh1_natmap_ph[6] += (sh_clock() - tp) * 4;
+        kh1_natmap_ph[7] += 4;
+    }
     return 1;
 walk: /* (natgrid or the walk takes it, in its place: the run so far first, and the GS state is theirs after) */
     kh1_natmap23_flush();
