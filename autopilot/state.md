@@ -11,19 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 225,
-      "branch": "auto/225-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
-      "pids": [],
-      "started_at": "2026-11-19T19:45:00Z",
-      "files": [
-        "host/ovr/",
-        "host/vita/main.c",
-        "docs/di-room3-cutscene.md"
-      ],
-      "note": "based on auto/217-1"
-    },
-    {
       "issue": 233,
       "branch": "auto/233-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-233",
@@ -50,6 +37,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c",
         "docs/tt-room10-walks.md"
       ]
+    },
+    {
+      "issue": 235,
+      "branch": "auto/235-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-235",
+      "pids": [],
+      "started_at": "2026-11-20T07:20:00Z",
+      "files": [
+        "host/port/libvu0.c",
+        "host/ovr/",
+        "docs/"
+      ],
+      "note": "based on auto/225-1"
     }
   ],
   "last_good": "d23d9533867f513c3ff120a2e2cc1af94822f36f",
@@ -188,7 +188,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 23
+    "count": 25
   },
   "round": {
     "n": 1,
@@ -233,7 +233,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 225,
+      "branch": "auto/225-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
+      "step": "make test",
+      "note": "motion override neon bit 11, -0.27% game thread host"
+    }
+  ],
   "prs": [
     {
       "n": 210,
