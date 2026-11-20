@@ -25,6 +25,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "aece7098585b3b238",
       "last_commit_at": "2026-11-20T22:40:54Z"
+    },
+    {
+      "issue": 198,
+      "branch": "auto/198-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-198",
+      "pids": [],
+      "started_at": "2026-11-20T23:18:01Z",
+      "files": [
+        "host/port/",
+        "docs/tt-room10-walks.md"
+      ],
+      "agent": "ab678c0a4d344dfcd"
     }
   ],
   "last_good": "fc937ac6fa3f48b8f52575da3169f356978c6b2c",
@@ -306,3 +318,4 @@ continue.
 - 2026-11-20 21:49 phase 8: #248 gated (PASS) into autopilot-batch-33 with #236; counts noted on #249. #244, #247 running. Vita3K: none.
 - 2026-11-20 22:09 phase 8: #247 gated (PASS) into batch 33; filed #250 (natjc epoch race); closed #231 (deterministic after #238/#247). Batch 33 (#236 #248 #247) testing; #244 running, joins batch 34. Vita3K: none.
 - 2026-11-20 23:17 phase 8: batch 33 (#236 #248 #247) PASS and merged (fc937ac6): 10 routes exit 0; tt walk vu1.kicks +0.006/frame was timing (batch 33 rerun 0.040 = batch 32 x2); baseline batch-33. Closed #236, #248, #247. #244 running. Vita3K: none.
+- 2026-11-20 23:18 phase 8: started #198 (Gummi CPU-parsed batches; asked to check #241 too).
