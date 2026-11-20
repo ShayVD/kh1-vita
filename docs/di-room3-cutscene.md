@@ -150,7 +150,226 @@ The override is on by default (`neon=` defaults to every bit), as AGENTS.md asks
 shows no difference: check mode 0 of 42,724 passes, the submission hash and the GS digests the same with it on and
 off. `neon=0x3ff` (host `KH1_HOST_NEON=0x3ff`) is its off switch; `neon=0` still turns every override off.
 
-## Stage 5: the motion pass (`neon=` bit 11, "motion", #225)
+## Stage 5: renderer B's P13 hand-over (#227)
+
+2026-11-19, branch `auto/227-1`. Drawing P13 natively in `natobj=2` is #127's and is not touched here. This stage
+makes the existing hand-over cheaper.
+
+**What `nd_13` is on the Vita.** The log's `P13 split: ... ms nd_13` line is `kh1_vu1_p13_parse_us`. In this
+cutscene that is almost all natone's P13 chains (`host/port/vu1.c` `bd_draw`), timed whole: the first owner log's
+window at frame 5,466 has 251 ms `nd_13` and `natone's time: 48 ms the staleness tests, 182 ms the runs, 25 ms the
+hand-off`. It covers 1,772 chains as one, 22,257 packets and 21,044 P13 hits. So a hit costs ~8.6 us in the runs and
+~11 us in all. A P13 hit in natone's loop has these parts:
+
+- **lookup**: each packet's entry tested against its key (`kh1_natvb_still_key`), and the chain's words hashed on the
+  frames natonepin does not leave it out (`vb_hash`);
+- **owe**: the packet's held unpack moved to natcall's owed list (`nc_owe`). The unpack is not written into VU memory
+  until something reads it, and then it is written at the send's end. Before this change, an owed unpack was dropped
+  only when a later one had the same start and at least its length. Every kept entry was copied (a 68-byte struct)
+  each time a packet arrived. When the list passed 8 entries it was written out in the middle of the chain;
+- **header and stubs**: the payload's header and stub records copied from the entry, and each stub's sequence number
+  set;
+- **matrices**: the packet's matrices copied from the chain's words (or a slot);
+- **registers**: the three slot matrices the run leaves (64 bytes each), vi06 / vi08 / vi09, I and the counters;
+- **hand-over**: the pool room, and per packet the reference plus `nat_sum`'s summary (dmawalk.c `bd_hand`). For P18,
+  natonetpl's templates keep that summary; P13's chains have no template, so it was made again every time;
+- **owed writes**: the owed unpacks written into VU memory at the send's end (`nc_flush`). This is counted in the
+  walk, not in `nd_13`, but it is the same thread's time.
+
+**The split, host.** Profile: ARM Linux build, qemu-arm, the `di3scene` route to frame 7,500, with the native
+renderer and the Vita's P13 cache (the hash runs' set plus `KH1_HOST_NATVB13=2`, the Vita's default; the host's is 0)
+and `KH1_HOST_PCPROF=3300:3900`. The game thread's samples in natone's hit path are grouped by function and source
+line (`build/r227/p13split2.py` in the worktree, not kept in Git). The base binary (`auto/217-1`), frames
+3,300-7,200, 71,718 samples:
+
+| part | samples | share of the hit path |
+| --- | --- | --- |
+| owed and held unpacks written (`nc_flush`, `unpack`; natchain's held ones too) | 594 | (outside `nd_13`) |
+| hand-over (`bd_hand`, `nat_sum`) | 480 | 16 % |
+| lookup (key tests, hash) | 448 | 15 % |
+| owe (`nc_owe` and its struct copies) | 440 | 15 % |
+| header and stubs | 430 | 14 % |
+| the packet loop's own lines | 355 | 12 % |
+| matrices | 338 | 11 % |
+| registers | 220 | 7 % |
+| chain gate and keys | 207 | 7 % |
+| hit path, all but the writes | 2,997 | 4.2 % of the game thread |
+
+Under qemu each part is close to the others. The owe step and its writes together are the largest piece (~1,030),
+so they were cut first, then the summaries and the slot copies. On the Vita, `rbtime=2` now splits natone's P13
+packets the same way (below); the owner's run gives the A9's own shares.
+
+**The cuts** (`natp13hit=`, host `KH1_HOST_NATP13HIT`, three bits, default 7; 0 is the old code):
+
+- **bit 1, the owed list cut** (`nc_owe_cut`): a new owed unpack that covers part of an older one cuts the older one
+  to what it leaves. If the older one starts inside the new one, its head goes. If the new one starts inside it and
+  runs past its end, its tail goes. If it lies wholly inside, it is dropped, as before for the same start. Only V4-32
+  unpacks with CL == WL are cut, because there a qword is four words. The list is compacted in place, with no copy
+  of an entry that stays where it is. A new entry takes only the fields `nc_write` reads. A chain's list now stays at
+  about one unpack per TOPS buffer, so the in-chain "full" write-outs mostly go, and fewer qwords are written at the
+  send's end. In the run: 125,240 K qwords never written before, 174,470 K after, out of 955,385 owed unpacks;
+- **bit 2, the slots as pointers**: natone's P13 loop keeps each slot as a pointer, either to the register or to the
+  last load's qword in the chain's words. It writes the slots into VF once, at the chain's end, as natonetpl's loop
+  does for P18;
+- **bit 4, the P13 chain's summaries kept** (`bd_s13`): a kept P13 chain keeps room in natonetpl's arena for its
+  entries' allocation numbers and its payloads' `nat_sum` summaries. `nat_sum` reads only the header and the stubs,
+  never the matrices or the sequence numbers, and an entry's header and stubs do not change while it is the same
+  live allocation (natonetpl's pinned test). So when every packet's entry is the allocation it was, `bd_hand` takes
+  the kept summaries. Otherwise it makes them again and keeps them.
+
+**Checks** (host, logs under the worktree's `build/r227/`):
+
+| check | result |
+| --- | --- |
+| the owed list, old against new (`KH1_HOST_NATP13HIT=23`, host diagnostics: bit 8 keeps the old list beside the new one and writes both out when the old one would have been full; bit 16, which implies 8, builds each write-out of owed unpacks from both lists and compares VU memory) | **83,730 write-outs compared, 0 differ** (`di3scene` to 7,500, `NATVB13=2`; the same with the build before bit 4) |
+| natone against the packet-by-packet path (`KH1_HOST_NATONE=2`, bits 1 and 2: payloads and the VIF1 / VU1 state, VF included, after every chain) | **111,281 chains compared, 0 differ** |
+| the kept summaries (`KH1_HOST_NATONETPL=2` with `NATP13HIT=23`: every summary made again and compared) | **0 differ**; 76,410 chains from kept summaries, 44 made |
+| a fuzz of the owed list (random V4-32 / V3-32 unpacks, CL != WL now and then, both buffers and random addresses; 20,000 sends, old list against new, VU memory after the write-out) | 0 differ |
+| `vu1one_test` (natone against packet by packet, P18 / P11 / P10) | ok |
+| the submission hash (#217's set, `KH1_HOST_NATVB13` at the host's 0) | final binary with `NATP13HIT=0` and the base binary: `b92228ef`, as in stage 3. With 7, two runs gave `3491766e` and `cef56286`. At `NATVB13=0` the cuts never run (0 P13 hits, 0 owed unpacks, 0 summaries), so this is run-to-run variation (below) |
+| GS digests, every run of this stage (18 runs: on, off, base, `NATVB13` 0 and 2, check modes) | GS memory and registers **identical at all 30 points in every run** |
+
+**The subhash was not stable from run to run in this VM.** While this stage ran, the VM carried 4-6 runs at once.
+The same binary with the same switches then gave different subhashes and GS `state` digests. The `state` digest also
+hashes gsmem's counters (`target_draws` and the like), so it moves when draws are batched differently; GS memory and
+the register file never differed. The variation shows with the cuts off as often as on:
+
+- `NATVB13=2`, full runs: `bfd54dbb` for the base binary, `natp13hit=0` (runs 1 and 3), on (run 3) and the rbtime
+  run; `75dba920` for `natp13hit=0` (runs 2, 4, 5), on (runs 1, 2, 4, 5) and both check runs;
+- frame 3,300 runs of one binary: `78c3b938` for `natp13hit=0` and for 1; `b79d799e` for another run of 1.
+
+The batching follows timing on the GS side (natvbjoin's "no room" and "a home before the draw's matrices' end" depend
+on what the ring still has in flight, and the per-window primitive counts differ between runs from frame 600, before
+any P13), not the P13 hand-over. So the check modes above are the exact comparison for this change.
+
+**Measured on the host** (the same binary, `KH1_HOST_NATP13HIT=7` against 0, `NATVB13=2`, pcprof as above; the
+pairs run side by side in a VM shared with other sessions, so only the on/off differences within a pair count):
+
+| | pair 4 off / on | pair 5 off / on |
+| --- | --- | --- |
+| game thread, frames 3,300-7,200 | 54,294 / 53,894 | 55,833 / 55,609 |
+| owe | 374 / 243 | 379 / 223 |
+| hand-over | 369 / 146 | 374 / 183 |
+| header and stubs | 351 / 253 | 301 / 274 |
+| matrices | 245 / 267 | 258 / 253 |
+| registers | 192 / 214 | 188 / 211 |
+| lookup | 398 / 375 | 410 / 444 |
+| packet loop, chain gate, other | 464 / 514 | 508 / 523 |
+| **hit path** | **2,393 / 2,012 (-16 %)** | **2,418 / 2,111 (-13 %)** |
+| owed and held unpacks written | 436 / 360 (-17 %) | 476 / 350 (-26 %) |
+| **hit path and writes** | **2,829 / 2,372 (-16 %)** | **2,894 / 2,461 (-15 %)** |
+
+The P13 hits are the same in both runs of a pair (955,385 in each whole run), so the cost per hit falls by the same
+share: **~15 % of the hit path with its owed writes**. The owe step falls ~40 % and the
+hand-over ~55 %. On qemu the slot pointers show no gain (registers within the noise): they save three 64-byte copies
+a packet, which costs qemu little. Two earlier pairs with bits 1 and 2 only gave -4.5 % and -6.5 % for the hit path;
+the summaries are most of the rest. The whole game thread falls 0.4-0.7 %, because the hit path is ~4-5 % of it
+under qemu, against ~10 % on the Vita (`nd_13` ~200-250 ms of ~1,900 ms a window).
+
+`rbtime=2` on the host (`KH1_HOST_RBTIME=2`, final binary): 954,777 P13 packets timed, owe 3.50 s, header and stubs
+2.98 s, matrices 4.06 s, registers 2.30 s of qemu time. Five clock reads a packet weigh heavily there, so read these
+only against each other.
+
+**On the Vita: not measured.** qemu weighs each part differently from the A9. The owe step is mostly loads, stores
+and 68-byte copies, the summaries are a walk over every record, and the owed writes are VU memory copies, so all
+three should cost the A9 at least what they cost qemu. `rbtime=2` (opt-in) now prints `rbtime P13 packets: N, owe,
+header and stubs, matrices, registers` per window (only with bit 2), plus the summaries kept and made. The owner's
+`di3scene` run (or the event played) with `rbtime=2`, and the default build against `natp13hit=0`, should show
+`nd_13` and the `B mesh` walk lower, with the pictures the same.
+
+## Stage 6: a template for renderer B's kept P13 chains (#230)
+
+2026-11-19, branch `auto/230-1` (on #227's `auto/227-1`). After stage 5's cuts the lookup (key tests and hash, 448
+samples) was the largest part left of renderer B's P13 hit path.
+
+**What the lookup did.** For each packet of a kept P13 chain, natone tested its entry against the key the hit would
+look it up by (`kh1_natvb_still_key`: the cache not reset, the entry live and findable, the words' address, the
+count, the program, the colour, F and flags): a call and the entry's key lines a packet. Then, on the frames
+natonepin does not leave it out, the chain's words were hashed. P18 / P11 / P10 chains have had natonetpl's template
+since 2026-11-13; P13's kept the key test.
+
+**The change** (`natp13tpl=`, host `KH1_HOST_NATP13TPL`, default 1; 0 is the old path, 2 the check mode). A kept P13
+chain keeps a template in natonetpl's arena (`host/port/vu1.c` `bd_tpl13_make`): a head a packet (its tag's address and
+three words, its entry's allocation number, the image's qwords, the matrix count, the GPU-skin form, and the six
+values `kh1_natvb_x13` gives: the three slots' qwords in the packet, vi06's, vi08's and vi09), then each packet's
+matrix plan and its payload's image (header and stubs but for the sequence number), and room for the walk's summaries
+of its payloads. It is made after a chain passes the old tests. The next time the chain comes, it stands while the
+chain's key is the same, the cache was not reset (`kh1_natvb_valid`, once a chain), and each packet's tag address and
+words are as they were and its entry is the same live, findable allocation (`kh1_natvb0_pinned`). An entry's fields
+never change while it is the same allocation, so that is all the key test said. Then each packet is: its STCYCL and
+held UNPACK, the TOPS swap, `nc_owe` as before, the image copied and its sequence number set, the matrices copied by
+the plan (from the packet's words, or a slot), the slots kept as pointers to their last load and vi06 / vi08 / vi09
+set from the template. The summaries come from the template (as natonetpl's for P18), not from `bd_s13`. The words'
+hash (natonepin) is unchanged, and the matrices are prefetched by the template's plan only on the frames the hash is
+left out (as the old path's `kh1_natvb_pld_pay2`).
+
+**No entry read while none left the lookup.** natdraw.c now counts the entries that leave the lookup
+(`kh1_natvb_unpins`: each `vb_unmap` and each reset). An entry is freed, or its slot reused with a new allocation
+number, only after it has left the lookup, so while the count stands, every entry that was live and findable still
+is. A template keeps the count from when its entries were last found pinned; when it is the same, the pinned test
+(and the entries' cache lines) are skipped and only the tags are compared, words the run reads anyway. When it has
+moved, each entry is tested as above and the count kept again. In the run below every P13 chain from a template took
+the short test (76,410 of 76,410). A template that fails is dropped and the chain takes the old path, which makes it
+again. A chain kept again with other entries drops its template (for P18 too: such a template already failed its
+pinned test).
+
+**Check mode** (`KH1_HOST_NATP13TPL=2`): a standing template also runs the old key test, and its image, plan,
+allocation number, GPU-skin form and the six `x13` values are made again from the entries and compared. A difference
+is counted (`natp13tpl=` line, "check mode: N differed") and drops the template.
+
+**Checks** (host, ARM build under qemu, `di3scene` to frame 7,500, #217's set plus `KH1_HOST_NATVB13=2`; logs under
+the worktree's `build/r230/`, not kept in Git):
+
+| check | result |
+| --- | --- |
+| `KH1_HOST_NATP13TPL=2` (the check mode, every chain from a template tested the old way and its parts made again) | **76,410 chains (954,180 packets) compared, 0 differ**; 44 templates made, 0 dropped |
+| `KH1_HOST_NATP13TPL=2` with `KH1_HOST_NATONE=2` (natone against the packet-by-packet path after every chain: payloads and the VIF1 / VU1 state, VF included; its dry passes take the template) | **111,281 chains compared, 0 differ**; the template check 0 differ |
+| GS digests (memory and registers at 30 points), 9 runs: on, off, both check runs, both binaries | **identical in every run** |
+| the submission hash | not used (#231: not reproducible on the loaded VM). For the record, pair 2's off and on both gave `75dba920`, as did pair 3's off |
+| `make test` | passes on macOS and in the `kh1-host-test:1` container (`vu1one_test`, natone against packet by packet for P18 / P11 / P10, ok; `dmawalk_test` PASS) |
+
+**Measured on the host** (one binary, `KH1_HOST_NATP13TPL=1` against 0, `KH1_HOST_PCPROF=3300:3900`, game thread
+samples over frames 3,300-7,200, by part as in stage 5; the matrix lines of `kh1_natvb_payload` counted as matrices.
+Each pair ran side by side with its check run in a VM shared with another session, so only the differences within a
+pair count. "lookup" is now split: "key tests" is the per-packet key test, or the template's tag compare and pinned
+test; "hash" is natonepin's words hash; "prefetch" the lookup's prefetches, the entries' and the matrices'):
+
+| | pair 2 off / on | pair 3 off / on |
+| --- | --- | --- |
+| game thread | 71,555 / 71,527 | 64,812 / 64,884 |
+| **key tests** | **226 / 106 (-53 %)** | **207 / 107 (-48 %)** |
+| hash | 234 / 274 | 209 / 253 |
+| **lookup (key tests and hash)** | **460 / 380 (-17 %)** | **416 / 360 (-13 %)** |
+| prefetch | 335 / 387 | 285 / 328 |
+| header and stubs | 455 / 398 | 448 / 363 |
+| matrices | 360 / 446 | 349 / 402 |
+| registers | 274 / 84 | 214 / 93 |
+| owe | 295 / 320 | 277 / 301 |
+| hand-over | 285 / 268 | 260 / 214 |
+| packet loop, chain gate, other | 767 / 755 | 694 / 662 |
+| **hit path** | **3,231 / 3,038 (-6.0 %)** | **2,943 / 2,723 (-7.5 %)** |
+| owed and held unpacks written | 531 / 510 | 480 / 504 |
+
+The P13 hits are the same in every run (954,180 packets from templates, 76,410 chains). The key tests fall by half:
+the call and the entry's lines a packet go, the tag words are compared. The registers fall to a third (the six `x13`
+values from the template, not a call a packet). Header and stubs fall ~15 % (one image copy from the arena). The hash
+is the same work in both (it moves with qemu's attribution). The matrices and the prefetch rise under qemu: the same
+copies and the same prefetch loop as the old path's, now on bd_draw's lines (the old path's were in
+`kh1_natvb_payload` and `kh1_natvb_pld_pay2`); they are not more work. The hit path falls 6-7.5 %, ~0.3 % of the
+game thread, which is within the run-to-run noise of the whole thread under qemu.
+
+A first binary without the unpins count (each entry's pinned test a packet, and the plan prefetch on every frame)
+gave no gain on qemu: the pinned test is a call a packet as the key test was, and the prefetch loop cost more than it
+saved there. Both were changed before the pairs above.
+
+**On the Vita: not measured.** On the A9 the key test's cost is mostly the entry's cache lines (the key, live, the
+counts: each its own line), which the short test no longer reads; qemu prices those reads at almost nothing, so the
+Vita should gain at least the share seen here. `rbtime=2` counts the template's P13 packets in the same `rbtime P13
+packets` line (owe, header and stubs, matrices, registers), and the per-window `natp13tpl=` line gives the chains from
+templates and those with no entry read. The owner's `di3scene` run (or the event played) with the default build
+against `natp13tpl=0` should show `nd_13` lower with the pictures the same.
+
+## The motion pass (`neon=` bit 11, "motion", #225)
 
 2026-11-20, branch `auto/225-1` (on `auto/217-1`). `host/ovr/motion.c` overrides `func_001655e0`, the motion's pose
 builder (`host/ovr/overrides.tsv`, bit 11 of the `neon=` mask, on by default; `neon=0x7ff`, host `KH1_HOST_NEON=0x7ff`,
@@ -231,11 +450,10 @@ there, not more. **Not measured on the Vita.**
 
 Not done here, each worth its own issue:
 
-1. **Renderer B's P13 hand-over on the Vita.** `nd_13` is 201-212 ms a window in the owner's cutscene logs (natone's
-   runs 130-141, its staleness tests 38-40), nearly all of it cache hits (`22720 P13 runs not parsed`), ~9 us a hit.
-   The host profile above does not see it (no `KH1_HOST_NATIVE`), so it needs a split on the Vita or a host profile
-   with the native renderer on (`KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_NATIVE=1 ...` as the hash runs) before a
-   cut is chosen. Drawing P13 natively is #127's.
+1. **Renderer B's P13 hand-over on the Vita.** Stage 5 cut the owe step, the summaries and the slot copies; stage 6
+   replaced the key test with the template's tag and pinned tests. What is left per hit is the header and stubs, the
+   matrices and the words' hash on the frames natonepin does not leave it out. P13 chains are still not handed over
+   before the walk's shape test (`kh1_vu1_bdraw_trusted` takes P18 / P11 / P10 only). Drawing P13 natively is #127's.
 2. **The motion pass**: done in stage 5 as far as it stays exact (the curves inline, -7 % of the pass on the host). Left:
    the joints in one piece, which needs libvu0.c's cos / sin memo (`host/port/libvu0.c` `vu0_cs`) looked at first: why a
    run that skips `sceVu0RotMatrix*` for ~26 joints a frame draws a different cutscene each run though every pass's results
