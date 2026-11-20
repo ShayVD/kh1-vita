@@ -335,3 +335,101 @@ decoder's own functions small and no difference in the total past the noise: und
 mostly in the hooks and GS memory's calls it still makes, which the decoder does not remove. qemu's times are not
 the Vita's; the Vita3K and hardware figures come from the next batch build (`pppprof=1` on the `tt` route, with
 `pppsprite=0 pppskip=0` against the defaults).
+
+## The effects' quads in the Destiny Islands bursts (issue 244, `pppconv`)
+
+### What sends the bursts
+
+In the owner's manual Destiny Islands run on 0.8.241 (`runtime/hw-manual-20261120-di/kh1.log`) the three bursts
+(frames 57,230-57,808, 58,423-58,786 and 60,462-60,933) all come after the room change to **world 1 room 3,
+entrance 10** (the islet at sunset, the first day's end event `di04_n041.evm`; the room change is at 56,862). The
+autopilot routes `di3skip` and `di3scene` (`goto=1,3,10`) reach the same burst at the event's start: in Vita3K
+23 MB of PPP records a window at frames 2,850-3,100 of `di3skip` (batch 32's run), on the host 61.8 MB of records
+from frame 2,850 to 3,300 against a few hundred KiB a window elsewhere.
+
+`KH1_HOST_PPPDUMP=300:2950` on the host's `di3skip` run (records of three frames, 25,435 qwords) gives the forms:
+
+| first GIF tag of the record | records | qwords | share |
+| --- | --- | --- | --- |
+| PACKED, PRE PRIM 0x5C (TRISTRIP, Gouraud, textured, blended), 12 registers `[ST, RGBAQ, XYZF2]` x 4, NLOOP 8 (97 qwords) | 192 | 18,624 | 73 % |
+| A+D x 5, then sprite and `[ST, RGBAQ, XYZF2]` tags (1,684-1,760 qwords) | 4 | 3,456 | 14 % |
+| A+D x 1 (`e8`), small | 66 | 1,923 | 8 % |
+| PACKED, PRE PRIM 0x5B (TRIANGLE), 9 registers, NLOOP 8 | 15 | 1,095 | 4 % |
+
+The 97-qword records are the PPP models' quads: `vu0r_native.c`'s `func_001b3870` (the effects' model draw, the game
+thread's largest function in the burst) builds them for its type 6 / 7 commands, eight quads a packet, four vertices
+a quad with the first two XYZF3 (ADC), so the GS model sees one 32-vertex strip a record that draws 16 triangles.
+Each quad's first and third vertices repeat the quad before's second and fourth (a ribbon of quads sharing an
+edge). The game thread's samples in the burst name `pppKeShpDttDraw` / `pppKeZCrctShpFrame` (`src/ppp/keshpdtt*.c`)
+among the effect programs that draw them; no record carries its effect's id, so the dump cannot name a single
+effect file. No record repeats an earlier one's bytes (280 of 300 dumped records are distinct, the rest small), so
+keeping a decoded run for a repeated packet would not apply here.
+
+### Where w_ppp's time goes in the burst
+
+`pppprof=1` (host, `di3skip` to frame 3,300, `KH1_HOST_CLOCK=2`): w_ppp 2,326 ms (3,393 calls, 54,665 records,
+61,793 KiB): records 255, registers 519, **bulk vertices 1,552** (1,242,288 vertices); in the hooks draw state 155,
+conversion and put 613 (gsconv 533). In Vita3K (batch 32's VPK, the same route, `pppprof=1`) the burst's windows
+read w_ppp 252 / 191 / 118 ms with bulk vertices 203 / 141 / 78 and conversion and put 70 / 60 / 36: in both, three
+quarters of the time is in the bulk decoder and the hooks it calls, the strips above.
+
+pppprof=1 reads the clock several times a record; on qemu (a system call) and in Vita3K (an HLE call) those reads
+cost more than much of what they time: the same host run with only w_ppp's whole time (`pppprof=2`, below) reads
+1,170-1,335 ms where the parts' run read 1,759-2,326. A sampling profile of the GS worker in the burst (host, no
+clock reads in w_ppp) puts gsconv's strip maker (`gc_strip_chunk`, `kh1_vertex_of`, `kh1_depth_f32`) first among
+w_ppp's functions, then `gs_strip`, `gif_qword` and the draw state lookups.
+
+`pppprof=2` (new; config.txt, host `KH1_HOST_PPPPROF=2`; opt-in like `pppprof=1`) times w_ppp whole, two clock
+reads a call, and keeps the counts: the line's parts read 0. Use it for an A / B of w_ppp's ms per KiB.
+
+### The change: pppgpu's strips made with less work a vertex (`pppconv`)
+
+`pppconv=1` (config.txt; host `KH1_HOST_PPPCONV`; **the default**) makes the chunk of each strip that joins a pppgpu
+run (pipes.c `pc_strip_chunk`, in `pg_strip_hook`) with the same bytes as gsconv's `gc_strip_chunk`, with less work:
+
+- the pass's offsets and scale, Z's clamp and scale (`kh1_depth_f32`'s) and the lift's constants are taken once a
+  strip, and each vertex is converted inline (no `kh1_vertex_of` / `kh1_depth_f32` calls);
+- a vertex whose eight words are those of the vertex three before it takes that vertex's GPU vertex without
+  being converted again (the quads' shared edge: 401,186 of the route's 1,190,064 strip vertices);
+- a lifted draw's triangles (`kh1_vertex_lift`, GEQUAL without Z write) are lifted inline with the same arithmetic.
+
+`pppconv=0` is the off switch (gc_strip_chunk). `pppconv=2` is the check mode: each strip is also made by
+`gc_strip_chunk`, the two chunks must be the same bytes, and both makers are timed on the same strips. The
+watchdog's and the host's `pppconv=` line gives the strips, the vertices converted and reused, and the check counts.
+The rest of the path (the GS model's `gs_strip`, the triangles' signatures and copies, the run's put) is unchanged.
+
+### Checked (host, `di3skip` to frame 3,300)
+
+| run | result |
+| --- | --- |
+| `pppconv=2 pppgpu=2` | **45,046 strips compared, 0 not the same bytes**; 78,591 pppgpu joins checked, 0 with a state op or lookup, 0 chunks not the same bytes |
+| GS digests every 50 frames (`KH1_HOST_GSQ_CHECK=50`): the old build, `pppconv=0`, `=1`, `=2` | **66 / 66 identical** in every run |
+| picture hashes every 101 frames from 2,851 (`kh1-arm-gxm`, `KH1_HOST_GXM=101 KH1_HOST_GXM_START=2851 KH1_HOST_GXM_HASH=1`), `pppconv=0` against `=1` | **all 12 hash lines (display, 3D and slot targets of frames 2,928-3,231) identical** |
+
+### Measured (host)
+
+The check mode times both makers on the same 45,046 strips in one run (thread CPU time, qemu): **379 ms here
+against 495 ms in gc_strip_chunk (-23 %, -116 ms)**, which is 1.9 us of w_ppp's 19-31 us per KiB on this route
+(-7 to -9 % of w_ppp's whole time). w_ppp's whole time (`pppprof=2`) in three `pppconv=0` / `=1` pairs run side by
+side in the shared VM: 1,335 / 1,318, 1,170 / 1,252 and 1,686 / 1,914 ms: the VM's load moves a run by more than
+the change, so the same-strip timing above is the measurement; qemu's times are not the Vita's.
+
+### Vita3K
+
+VITA3K_RESULTS
+
+### The console run that would confirm it
+
+The owner's Destiny Islands burst: from a save before the islet at sunset (or `goto=1,3,10`, `di3skip`'s start),
+two launches of this VPK, one with `pppconv=0` and one with the default, `pppprof=2` in both, each held through the
+event's first ~1,000 frames. Compare per burst window (`pppnative=1: ... KiB owned` above ~20,000) `w_ppp_ref`'s ms
+per KiB in the `gs worker ops` line (or the `pppprof=1: w_ppp` line), the GS worker's busy ms and the pictures a
+window; the `pppconv=` line must show reused vertices in those windows. Expected (not measured): w_ppp_ref a few
+per cent lower; the game thread (about 90 % busy in these windows) stays the limit, so the picture rate may not move.
+
+### What is left
+
+The rest of the strips' cost is the GS model's `gs_strip`, each triangle's 24-word signature (`prim_sig`) and its
+three GPU vertices' copies, and the run's put into the recording ring; the records' per-send start (`w_send`, the
+draw record found again each record) and the 14 % of A+D-led records with sprites. A form-specific path for the quad
+packets (the GS model's counts and the GPU vertices made in one pass from the packed qwords) is the next candidate.

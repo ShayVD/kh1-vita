@@ -1066,6 +1066,100 @@ static u32 gc_strip_chunk(const KH1VertCtx *vc, u32 prim, const u32 *d, u32 n, u
     kh1_pipes_gc_tris += nt;
     return 1 + sq + nt * 3 * GC_GQ;
 }
+/* issue 244 (config pppconv=, host KH1_HOST_PPPCONV; docs/ppp-native.md "The effects' quads"; 1 the default): a
+ * strip's chunk for pppgpu's runs (pg_strip_hook) made as gc_strip_chunk makes it, the same bytes, with less work a
+ * vertex: the run's constants (the pass's offsets and scale, Z's clamp and scale: kh1_depth_f32's) taken once, each
+ * vertex converted here with no call, and a vertex whose eight words are those of the vertex three before it given
+ * that vertex's GPU vertex without converting it again: the PPP models' quads (vu0r_native.c func_001b3870's type 6
+ * / 7 commands, four [ST, RGBAQ, XYZF] a loop, eight loops a packet, one strip with XYZF3 at each quad's first two
+ * vertices) repeat the quad before's second and fourth vertex as their first and third; a lifted draw's triangles
+ * (kh1_vertex_lift) lifted here with its constants taken once.  0 the off switch
+ * (gc_strip_chunk); 2 the check mode: gc_strip_chunk makes the chunk again, which must be the same bytes */
+int kh1_pipes_pppconv = 1;
+u32 kh1_pipes_pc_strips, kh1_pipes_pc_verts, kh1_pipes_pc_reused, kh1_pipes_pc_chk_n, kh1_pipes_pc_chk_bad;
+u32 kh1_pipes_pc_chk_us[2]; /* (the check mode's: microseconds in this maker, in gc_strip_chunk on the same strips) */
+static u32 pc_strip_chunk(const KH1VertCtx *vc, u32 prim, const u32 *d, u32 n, u32 *o) {
+    const KH1RenderPass *p = vc->pass;
+    const u32 *m = d;
+    const KH1GsVert *v = (const KH1GsVert *)(d + KH1_GS_STRIP_MASK);
+    const s32 ofx = p->ofx, ofy = p->ofy;
+    const f32 ox = p->ox, oy = p->oy, scale = p->scale, su = vc->su, sv = vc->sv;
+    const u32 zmax = kh1_depth_clamp(~0u, vc->zpsm), fst = vc->fst;
+    const f32 zs = kh1_depth_f32(1, vc->zpsm); /* (kh1_depth_f32: the clamped Z times 2^-bits) */
+    const f32 ztop = kh1_depth_f32(0xFFFFFFFFu, vc->zpsm), px = scale / 16.0f; /* (kh1_vertex_lift's) */
+    u32 j, nt = 0, sq, reused = 0;
+    KH1GpuVert gv[KH1_GS_STRIP_MAX], *w;
+    for (j = 2; j < n; j++) nt += m[j >> 5] >> (j & 31) & 1;
+    sq = (nt + 3) / 4;
+    for (j = 0; j < n; j++) { /* kh1_vertex_of's steps */
+        const KH1GsVert *a = &v[j];
+        KH1GpuVert *g = &gv[j];
+        u32 z;
+        if (j >= 3) {
+            const u32 *x = (const u32 *)a, *y = (const u32 *)(a - 3);
+            if (x[0] == y[0] && x[1] == y[1] && x[2] == y[2] && x[3] == y[3] && x[4] == y[4] && x[5] == y[5] &&
+                x[6] == y[6] && x[7] == y[7]) {
+                *g = gv[j - 3];
+                reused++;
+                continue;
+            }
+        }
+        g->x = (((s32)(a->xy & 0xFFFF) - ofx + 8) / 16.0f + ox) * scale;
+        g->y = (((s32)(a->xy >> 16) - ofy + 8) / 16.0f + oy) * scale;
+        z = a->z > zmax ? zmax : a->z;
+        g->z = (f32)z * zs;
+        if (fst) {
+            g->s = (f32)(a->uv & 0x3FFF) * su;
+            g->t = (f32)(a->uv >> 16 & 0x3FFF) * sv;
+            g->q = 1.0f;
+        } else {
+            memcpy(&g->s, &a->s, 4);
+            memcpy(&g->t, &a->t, 4);
+            memcpy(&g->q, &a->q, 4);
+        }
+        g->rgba[0] = (u8)a->rgba;
+        g->rgba[1] = (u8)(a->rgba >> 8);
+        g->rgba[2] = (u8)(a->rgba >> 16);
+        g->rgba[3] = (u8)(a->rgba >> 24);
+        g->f = (u8)a->f;
+        g->pad[0] = g->pad[1] = g->pad[2] = 0;
+    }
+    w = (KH1GpuVert *)(o + 4 + sq * 4);
+    o[0] = nt;
+    o[1] = o[2] = o[3] = 0;
+    for (j = 2, nt = 0; j < n; j++) { /* (gc_strip_chunk's) */
+        if (!(m[j >> 5] >> (j & 31) & 1)) continue;
+        w[0] = gv[j - 2];
+        w[1] = gv[j - 1];
+        w[2] = gv[j];
+        if (!(prim >> 3 & 1)) {
+            memcpy(w[0].rgba, gv[j].rgba, sizeof w[0].rgba);
+            memcpy(w[1].rgba, gv[j].rgba, sizeof w[1].rgba);
+        }
+        if (vc->lift) { /* kh1_vertex_lift's steps for one triangle, its constants taken once */
+            f32 x1 = w[1].x - w[0].x, y1 = w[1].y - w[0].y, z1 = w[1].z - w[0].z;
+            f32 x2 = w[2].x - w[0].x, y2 = w[2].y - w[0].y, z2 = w[2].z - w[0].z;
+            f32 det = x1 * y2 - x2 * y1, lift = 3.0f * zs;
+            u32 i;
+            if ((det < 0.0f ? -det : det) > 1e-6f) {
+                f32 la = (z1 * y2 - z2 * y1) / det, lb = (x1 * z2 - x2 * z1) / det;
+                lift += ((la < 0.0f ? -la : la) + (lb < 0.0f ? -lb : lb)) * px;
+            }
+            for (i = 0; i < 3; i++) w[i].z = w[i].z + lift > ztop ? ztop : w[i].z + lift;
+            kh1_vertex_lifted++;
+        }
+        o[4 + nt] = prim_sig(prim, v + j - 2, 3);
+        w += 3;
+        nt++;
+    }
+    for (j = nt; j < sq * 4; j++) o[4 + j] = 0;
+    kh1_pipes_gc_strips++;
+    kh1_pipes_gc_tris += nt;
+    kh1_pipes_pc_strips++;
+    kh1_pipes_pc_verts += n - reused;
+    kh1_pipes_pc_reused += reused;
+    return 1 + sq + nt * 3 * GC_GQ;
+}
 static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
     u32 nper = (prim & 7) == 6 ? 6 : n, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7), nq;
     KH1VertCtx vc;
@@ -1489,8 +1583,23 @@ static void pg_strip_hook(u32 prim, const u32 *d, u32 n, u32 nq) {
     if (pp) pp_mark(-1);
     timed = kh1_vu1_clock && !(++gc_seq & 7);
     if (timed) t0 = kh1_vu1_clock();
-    k = gc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4);
-    if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    if (kh1_pipes_pppconv == 2 && kh1_vu1_clock) t0 = kh1_vu1_clock(), timed = 2;
+    k = kh1_pipes_pppconv ? pc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4)
+                          : gc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4);
+    if (timed == 1) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    if (kh1_pipes_pppconv == 2) { /* (issue 244's check mode: gc_strip_chunk's bytes; both makers timed) */
+        u32 s0 = kh1_pipes_gc_strips, t1 = kh1_pipes_gc_tris, t2 = 0, kk;
+        kh1_pipes_pc_chk_n++;
+        if (timed == 2) {
+            t2 = kh1_vu1_clock();
+            kh1_pipes_pc_chk_us[0] += t2 - t0;
+        }
+        kk = gc_strip_chunk(&pg_vc, prim, d, n, pg_chk);
+        if (timed == 2) kh1_pipes_pc_chk_us[1] += kh1_vu1_clock() - t2;
+        if (kk != k || memcmp(pg_chk, pg_buf + pg_qw * 4, k * 16)) kh1_pipes_pc_chk_bad++;
+        kh1_pipes_gc_strips = s0;
+        kh1_pipes_gc_tris = t1;
+    }
     if (kh1_pipes_pppgpu == 2) {
         KH1VertCtx vc;
         u32 s0 = kh1_pipes_gc_strips, t1 = kh1_pipes_gc_tris;
@@ -1506,7 +1615,27 @@ static void pg_strip_hook(u32 prim, const u32 *d, u32 n, u32 nq) {
 }
 /* w_ppp's start and end (dmawalk.c, through kh1_dma_pppgpu_begin / _end): 1 when the hooks are pg's for it, only when
  * they were this file's own with gsconv on (a profiling wrapper or a trace keeps the old ones) */
+#ifndef __vita__
+char *getenv(const char *);
+int atoi(const char *);
+int atexit(void (*)(void));
+static void pc_report(void) {
+    printf("kh1-host: pppconv=%d: %u strips of pppgpu's runs made here, %u vertices converted, %u given the "
+            "vertex three before's; check mode: %u strips compared, %u not the same bytes (%u us here, %u us in "
+            "gc_strip_chunk)\n", kh1_pipes_pppconv, kh1_pipes_pc_strips, kh1_pipes_pc_verts, kh1_pipes_pc_reused,
+            kh1_pipes_pc_chk_n, kh1_pipes_pc_chk_bad, kh1_pipes_pc_chk_us[0], kh1_pipes_pc_chk_us[1]);
+}
+#endif
 int kh1_pipes_ppp_begin(void) {
+#ifndef __vita__
+    static int env;
+    if (!env) { /* issue 244: the host's KH1_HOST_PPPCONV (host/null/main.c sets the other switches) */
+        const char *e = getenv("KH1_HOST_PPPCONV");
+        env = 1;
+        if (e) kh1_pipes_pppconv = atoi(e);
+        atexit(pc_report);
+    }
+#endif
     if (!kh1_pipes_pppgpu || !rec || !gc_on || kh1_gs_prim_hook != kh1_pipes_prim ||
         (kh1_gs_strip_hook && kh1_gs_strip_hook != kh1_pipes_strip))
         return 0;

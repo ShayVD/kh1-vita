@@ -782,7 +782,13 @@
  *                             a load also done in full and compared (the pppsprite line)
  *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
  *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
- *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed
+ *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed;
+ *                             2 (issue 244): w_ppp's whole time and counts only, two clock reads a call (the parts' own
+ *                             reads cost more than what they time where the clock is slow)
+ *       pppconv=0             issue 244 (docs/ppp-native.md "The effects' quads"): pppgpu's strips converted by gsconv's
+ *                             gc_strip_chunk (as before); 1, the default: the same bytes made with the run's constants
+ *                             once and a vertex that repeats the one three before not converted again; 2: check mode,
+ *                             each strip also made by gc_strip_chunk and compared (the pppconv line)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -1811,6 +1817,21 @@ static int watchdog(SceSize args, void *argp) {
                      kh1_pipes_pg_chk_state - g0[3], kh1_pipes_pg_chk_bytes - g0[4]);
                 g0[0] = kh1_pipes_pg_runs; g0[1] = kh1_pipes_pg_prims; g0[2] = kh1_pipes_pg_chk_n;
                 g0[3] = kh1_pipes_pg_chk_state; g0[4] = kh1_pipes_pg_chk_bytes;
+            }
+            { /* issue 244 (pipes.c pc_strip_chunk) */
+                extern int kh1_pipes_pppconv;
+                extern u32 kh1_pipes_pc_strips, kh1_pipes_pc_verts, kh1_pipes_pc_reused, kh1_pipes_pc_chk_n,
+                    kh1_pipes_pc_chk_bad, kh1_pipes_pc_chk_us[2];
+                static u32 c0[7];
+                vlog("kh1-vita: pppconv=%d: %u strips of pppgpu's runs, %u vertices converted, %u given the vertex three "
+                     "before's; check mode: %u strips compared, %u not the same bytes (%u us here, %u us in "
+                     "gc_strip_chunk)\n", kh1_pipes_pppconv,
+                     kh1_pipes_pc_strips - c0[0], kh1_pipes_pc_verts - c0[1], kh1_pipes_pc_reused - c0[2],
+                     kh1_pipes_pc_chk_n - c0[3], kh1_pipes_pc_chk_bad - c0[4], kh1_pipes_pc_chk_us[0] - c0[5],
+                     kh1_pipes_pc_chk_us[1] - c0[6]);
+                c0[0] = kh1_pipes_pc_strips; c0[1] = kh1_pipes_pc_verts; c0[2] = kh1_pipes_pc_reused;
+                c0[3] = kh1_pipes_pc_chk_n; c0[4] = kh1_pipes_pc_chk_bad; c0[5] = kh1_pipes_pc_chk_us[0];
+                c0[6] = kh1_pipes_pc_chk_us[1];
             }
             { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
                 extern int kh1_dma_pppsprite, kh1_dma_pppskip;
@@ -5046,11 +5067,12 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
     else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
+    else if (strcmp(line, "pppconv") == 0) { extern int kh1_pipes_pppconv; kh1_pipes_pppconv = atoi(v); } /* issue 244 */
     else if (strcmp(line, "pppsprite") == 0) { extern int kh1_dma_pppsprite; kh1_dma_pppsprite = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
-        kh1_dma_pppprof = atoi(v) != 0;
-        kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
+        kh1_dma_pppprof = atoi(v) == 2 ? 2 : atoi(v) != 0; /* (issue 244: 2 the whole time only) */
+        kh1_dma_pppprof_pipes = kh1_dma_pppprof == 1 ? kh1_pipes_pppprof : 0;
     }
     else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
     else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
@@ -5758,7 +5780,13 @@ int main(int argc, char **argv) {
     kh1_dma_pppgpu_end = kh1_pipes_ppp_end;
     vlog("kh1-vita: pppgpu=%d (the effects' primitives a run as one op, GPU vertex arrays, default 1; 2 check mode)\n",
          kh1_pipes_pppgpu);
-    vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0)\n",kh1_dma_pppprof); /* issue 215 */
+    vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0; 2 the whole time only)\n",
+         kh1_dma_pppprof); /* issue 215, 244 */
+    { /* issue 244 */
+        extern int kh1_pipes_pppconv;
+        vlog("kh1-vita: pppconv=%d (pppgpu's strips made with the run's constants and repeated vertices kept, default 1; "
+             "2 check mode)\n", kh1_pipes_pppconv);
+    }
     { /* issue 223 */
         extern int kh1_dma_pppsprite, kh1_dma_pppskip;
         vlog("kh1-vita: pppsprite=%d pppskip=%d (the effects' sprite loops in bulk, repeated CLUT loads not looked up; "
