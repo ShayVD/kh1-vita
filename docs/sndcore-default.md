@@ -86,10 +86,14 @@ short buffers outside loads. If `12` wins or ties in TT and wins in DI, it becom
 
 ### Checked here
 
-- **Vita build**: `make vpk` on this branch (see the autopilot report for the log).
-- **Vita3K** (clocks and core placement there are not the Vita's; nothing about speed is read from it): one route with
-  `sndcore=12` to its last frame, exit 0, the start lines above present and the `threads:` lines showing
-  `mask 60000` for `sound ticks` and `sound mix`.
+- **Vita build**: `make vpk` on this branch, no warning in audio.c or main.c. `make test`: PASS.
+- **Vita3K** (clocks and core placement there are not the Vita's; nothing about speed is read from it): the
+  `di3scene` route (`goto=1,3,10`, `tests/host/pads/di3_scene_vita.txt`, `skipscenes=1 cdasync=0 frames=7500`) with
+  `snd=1 sndcore=12`. It reached `7500 frames: stop` after 152 s, exit 0, and both start lines above are there. All 70
+  `threads:` lines show `mask 60000` for `sound ticks` and `sound mix` (the output `70000`). The 70 sound lines
+  played 26,260 buffers, 0 short. Vita3K reports every thread on core 0 with 0 ms, even the GS worker pinned to
+  core 1, so the core placement and `sndcore=-2`'s moves can only be read on the console. `sndcore=-2` was not run
+  in Vita3K.
 
 ---
 
