@@ -24,21 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "based on auto/217-1"
     },
     {
-      "issue": 214,
-      "branch": "auto/214-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-214",
-      "pids": [],
-      "started_at": "2026-11-20T00:05:00Z",
-      "files": [
-        "host/null/pipes.c",
-        "host/port/",
-        "host/vita/main.c",
-        "autopilot/config.json",
-        "tests/host/pads/",
-        "docs/native-map-renderer.md"
-      ]
-    },
-    {
       "issue": 232,
       "branch": "auto/232-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-232",
@@ -189,7 +174,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 21
+    "count": 22
   },
   "round": {
     "n": 1,
@@ -227,7 +212,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [],
+  "gating": [
+    {
+      "issue": 214,
+      "branch": "auto/214-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-214",
+      "step": "make test",
+      "note": "route po7 + natvbreb (Vita default on, host off)"
+    }
+  ],
   "prs": [
     {
       "n": 210,
