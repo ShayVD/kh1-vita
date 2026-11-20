@@ -11,46 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 224,
-      "branch": "auto/224-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-224",
-      "pids": [],
-      "started_at": "2026-11-20T15:52:47Z",
-      "files": [
-        "tests/vita/",
-        "tests/port_selftest.sh"
-      ],
-      "agent": "aaf08c66f4ca1fe97",
-      "last_commit_at": "2026-11-20T16:02:09Z"
-    },
-    {
-      "issue": 218,
-      "branch": "auto/218-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-218",
-      "pids": [],
-      "started_at": "2026-11-20T18:00:14Z",
-      "files": [
-        "host/vita/audio.c",
-        "host/vita/main.c",
-        "docs/sndcore-default.md"
-      ],
-      "agent": "a30b67f87c0491388"
-    },
-    {
-      "issue": 238,
-      "branch": "auto/238-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-238",
-      "pids": [],
-      "started_at": "2026-11-20T18:00:14Z",
-      "files": [
-        "host/port/natmap.c",
-        "host/null/",
-        "tools/",
-        "docs/native-map-renderer.md"
-      ],
-      "agent": "a08afa7575cb4be13"
-    },
-    {
       "issue": 236,
       "branch": "auto/236-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-236",
@@ -234,12 +194,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "autopilot-batch-32",
     "base": "0a9a1db0f795f58ef604d89c837cd6273aa7575d",
     "issues": [
-      246
+      246,
+      224,
+      238,
+      218
     ],
     "merges": [
-      "42ff297decd9042daa4bdcb993a021c3d44369f4"
+      "42ff297decd9042daa4bdcb993a021c3d44369f4",
+      "a0cd7c2ee7c574a27ec5badd726f362b17ab6408",
+      "a6a29eeafcae10e23ef595fb63059300d67bd155",
+      "def4f38ce305bdc9173dc2838a5e0bf842f7b2a2"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -268,7 +234,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "notes_kit": [
     "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
-    "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op"
+    "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
+    "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)"
   ]
 }
 ```
@@ -341,3 +308,4 @@ continue.
 - 2026-11-20 17:04 phase 8: #243 gated (PASS) into autopilot-batch-31; batch 31 testing now with #243 alone (every other issue waits on its host/port/ and docs/ scope); #224 joins the next batch. env.sh: testlock added (was missing). Vita3K: none.
 - 2026-11-20 18:00 phase 8: batch 31 (#243) PASS and merged (5a39bdad): 10 routes exit 0 incl. new dc2skip, all benchmark scenes same; baseline now batch-31. Closed #243, #213 (superseded by #244). Filed #246. Started #218, #238, #246; #224 still testing. Vita3K: none. (A duplicate batch-31 rerun was started by mistake and stopped before it touched the runs.)
 - 2026-11-20 18:24 phase 8: #246 gated (PASS) into autopilot-batch-32 (pad + doc only: the Kairi skip ends with batch 31's fix); started #236. Vita3K: none.
+- 2026-11-20 19:56 phase 8: #224, #238, #218 gated (PASS) into autopilot-batch-32 with #246; batch 32 testing now (#236 still running, joins the next batch). Vita3K: none.
