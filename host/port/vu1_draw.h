@@ -1722,6 +1722,9 @@ u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* drawn; given back: routines, co
  * the `vu1:` line's (the walk's VU1 share) and leaves out the held unpacks written before the run (nc_flush) */
 int kh1_vu1_gumparts;
 u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
+extern int kh1_natvbgum_more; /* #198 (natdraw.c; NDG_MORE below) */
+extern u32 kh1_natvbgum_more_n[6];
+void kh1_natvbgum_more_env(void);
 static u32 ndg_psmp, ndg_pt;
 /* #248 (gumparts=1): the hits' hand-over counted (ndg_hit): [0] hits, [1] items (payloads), [2] texture kicks, [3] the
  * GS queue's ops the hand-over put (gsqueue.c kh1_gsq_puts' change; 0 with the queue off), [4] the timed hits, [5] the
@@ -1819,6 +1822,14 @@ void kh1_vu1_gumvpc_line(char *b, u32 cap) {
               VPC_T(d[3], d[0]) / 10, VPC_T(d[3], d[0]) % 10, VPC_T(d[5], d[4]) / 10, VPC_T(d[5], d[4]) % 10, d[4]);
 #undef VPC_T
     }
+    { /* #198: the batches gummore caches (natgummivb's line still counts what stays parsed) */
+        static u32 m0[4];
+        VPC_P("; gummore=%d: hits with scroll rows %u, with more than 30 colour blocks %u; entries made with scroll rows %u, "
+              "with more than 30 colour blocks %u; the most matrices an entry has %u",
+              kh1_natvbgum_more, kh1_natvbgum_more_n[0] - m0[0], kh1_natvbgum_more_n[1] - m0[1],
+              kh1_natvbgum_more_n[2] - m0[2], kh1_natvbgum_more_n[3] - m0[3], kh1_natvbgum_more_n[4]);
+        memcpy(m0, kh1_natvbgum_more_n, sizeof m0);
+    }
 #undef VPC_P
     if (cap && !o) b[0] = 0;
     memcpy(vpc_us0, vpc_us, sizeof vpc_us);
@@ -1883,9 +1894,25 @@ static __inline__ __attribute__((always_inline)) NdgV ndg_fin(const u32 *w) { /*
 #define NDG_LV 4096
 #define NDG_LR 1024
 #define NDG_LI 256
+/* #198 (docs/tt-room10-walks.md "#198"; host KH1_HOST_GUMMORE, natdraw.c kh1_natvbgum_more): 1 (the default) also caches
+ * the batches with a UV scroll slot (each distinct slot a scroll row, u_m[4 (2 + ncb) + j] = (sx, sy, 0, 0) after the
+ * colour blocks; a textured vertex of such a group keeps its ST before the scroll and the row's index in pad[2], which
+ * the lit shader adds: shadergen.c "ci.y") and the ones with more than 30 colour blocks (up to natmats - 2 matrices of
+ * blocks and scroll rows); 0 as before (scroll slots parsed, 30 blocks at most).  NDG_LS: scroll slots an entry keeps */
+#define NDG_LS 16
+#define NDG_BLKS (KH1_NAT_MATS - 2)
+static int ndg_more_done;
+#define NDG_MORE() (ndg_more_done ? kh1_natvbgum_more : (kh1_natvbgum_more_env(), ndg_more_done = 1, kh1_natvbgum_more))
+/* the matrices of colour blocks and scroll rows an entry may have: natmats - 2 with #198 (30 at least, as before), else
+ * 30 as before */
+static u32 ndg_blim(void) {
+    u32 m = kh1_nat_mats < KH1_NAT_MATS ? kh1_nat_mats : KH1_NAT_MATS;
+    return NDG_MORE() && m > KH1_GUM_BLKS + 2 ? m - 2 : KH1_GUM_BLKS;
+}
 static u32 ndg_lv[NDG_LV][8], ndg_lrec[NDG_LR][4], ndg_litem[NDG_LI], ndg_lkq[NDG_LI][4], ndg_lnrm[64][4],
-    ndg_lblk[KH1_GUM_BLKS];
+    ndg_lblk[NDG_BLKS + NDG_LS], ndg_lsl[NDG_LS];
 static u32 ndg_ln, ndg_lnr, ndg_lni, ndg_lnk, ndg_lncb, ndg_lrn; /* (ndg_lrn: 1 while a parse is captured) */
+static u32 ndg_lns; /* #198: the scroll slots kept (ndg_lsl), a scroll row each */
 static KH1NatVb *ndg_ce; /* check mode: the entry the parse is compared with, its next item and the hit's matrices */
 static u32 ndg_ce_it, ndg_ce_nmat, ndg_ce_r0;
 static u32 ndg_mt[KH1_NAT_MATS][4][4];
@@ -2034,10 +2061,13 @@ static void ndg_rawhash(u32 base, u32 *out) {
     out[1] = h1 ^ (h3 << 13 | h3 >> 19);
 }
 /* a hit's matrices into ndg_mt (natdraw.h natgummivb's order): 2 + ncb, or 0 when this frame's lights or colours are
- * not the shader's (the batch is parsed).  vq: the multipliers read through ndg_vq (#196) */
-static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncb, int vq) {
+ * not the shader's (the batch is parsed).  vq: the multipliers read through ndg_vq (#196).  #198: ncbw is the entry's
+ * shape (kh1_natvbgum_shape's low 16 bits): ncb in its low byte, the scroll slots ns in the next (blk[ncb + j] slot j);
+ * the slots' rows follow the colour blocks, four a matrix (row j: the scroll at qw 991 + slot, x and y, as nd_gum
+ * reads it), so 2 + ncb + (ns + 3) / 4 */
+static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     f32 a3, m9[4][4], w12;
-    u32 k, j, b;
+    u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF;
     for (k = 0; k < 3; k++)
         if (fin(vf[5 + k][3]) != 0.0f || fin(vf[8][k]) != 0.0f) return 0;
     for (j = 0; j < 4; j++)
@@ -2072,7 +2102,17 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncb, int vq) {
         ndg_mt[2 + b][3][0] = ndg_mt[2 + b][3][1] = ndg_mt[2 + b][3][2] = 0;
         ndg_mt[2 + b][3][3] = fo(al);
     }
-    return 2 + ncb;
+    if (ns) { /* #198: the scroll rows */
+        u32 *rw = ndg_mt[2 + ncb][0];
+        memset(rw, 0, (ns + 3) / 4 * 64);
+        for (j = 0; j < ns; j++) {
+            u32 a = 991 + blk[ncb + j];
+            const u32 *sw = vq ? ndg_vq(a) : mem[a & (DATA_QW - 1)];
+            rw[j * 4] = fo(fin(sw[0]));
+            rw[j * 4 + 1] = fo(fin(sw[1]));
+        }
+    }
+    return 2 + ncb + (ns + 3) / 4;
 }
 KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat); /* (#197, natdraw.c: gumhome) */
 /* the entry's payloads and kicks in the batch's order */
@@ -2081,6 +2121,8 @@ static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
     u32 sh = kh1_natvbgum_shape(e, &blk, &it, &kq), ni = sh >> 16, i, r0 = 0;
     KH1NatVb *pe = kh1_natvbgum_at(e, (const u32 (*)[4])ndg_mt[0], nmat); /* (#197, gumhome: the payloads' entry) */
     u32 op0 = kh1_gsq_puts, nk = 0;
+    if (sh >> 8 & 0xFF) kh1_natvbgum_more_n[0]++;             /* (#198: a hit with scroll rows) */
+    if ((sh & 0xFF) > KH1_GUM_BLKS) kh1_natvbgum_more_n[1]++; /* (#198: more than 30 colour blocks) */
     ndg_sub(pt, 7);
     nd_untimed = kh1_vu1_gumparts; /* (#248: the items' hand-over timed by gumparts alone, in the payloads part) */
     for (i = 0; i < ni; i++) {
@@ -2221,9 +2263,10 @@ static u32 ndg_sknm;
  * 0 walks every batch (the A/B switch); 2 the check mode: a kept verdict is found and the batch walked anyway, the two
  * compared (kh1_vu1_gk_n[4] / [5]), the walk's verdict used.  Only with gumskip=1 (gumskip=2 walks every batch).
  * A batch with a UV scroll slot that passes the rest keeps its verdict too (never a hit: nd_gum parses it), so its next
- * run is not walked here and again in nd_gum.  kh1_vu1_gk_n: [0] verdicts found and used, [1] looked up and not
- * found, [2] verdicts kept, [3] not kept (more than GK_MM routine slots), [4] check mode: compared, [5] differed, [6]
- * of [0] a scroll slot's (nd_gum's own path) */
+ * run is not walked here and again in nd_gum.  #198 (gummore=1, the default): a scroll slot's batch may be a hit too,
+ * so its verdict is 1 (scroll 1, kept for the check mode's compare); with gummore=0 it is 2 as above (scroll 2).
+ * kh1_vu1_gk_n: [0] verdicts found and used, [1] looked up and not found, [2] verdicts kept, [3] not kept (more than
+ * GK_MM routine slots), [4] check mode: compared, [5] differed, [6] of [0] a scroll slot's (nd_gum's own path) */
 int kh1_vu1_gumknown = 1;
 u32 kh1_vu1_gk_n[7];
 #define GK_N 1024 /* (512 sets of two) */
@@ -2319,11 +2362,12 @@ static int ndg_verdict(u32 base, int kind, int pt, GkV *v) {
     }
     ndg_part(pt, 0);
     ndg_sub(pt, 1);
-    if (scroll && !kh1_vu1_gumknown) return 0;
+    if (scroll && !NDG_MORE()) scroll = 2; /* (#198 off: a scroll slot's batch is never a hit) */
+    if (scroll == 2 && !kh1_vu1_gumknown) return 0;
     lim = lead + gk_num;
     o7 = (i7 - base) & (DATA_QW - 1);
     if (p7 < i7 || o7 + (p7 - i7) > DATA_QW || lim > DATA_QW || !ndg_cover(base, 0, lim) || !ndg_cover(base, o7, o7 + (p7 - i7))) {
-        if (!scroll) kh1_vu1_gs_nocover++; /* (as before: a scroll slot's batch is not counted) */
+        if (scroll != 2) kh1_vu1_gs_nocover++; /* (as before: a scroll slot's batch, never a hit, is not counted) */
         ndg_sub(pt, 2);
         return 0;
     }
@@ -2333,7 +2377,7 @@ static int ndg_verdict(u32 base, int kind, int pt, GkV *v) {
     v->o7 = o7;
     v->len = p7 - i7;
     v->scroll = scroll;
-    return scroll ? 2 : 1;
+    return scroll == 2 ? 2 : 1;
 }
 static int gk_same(const GkV *a, const GkV *b) {
     return a->scroll == b->scroll && a->simple == b->simple && a->lim == b->lim && a->o7 == b->o7 && a->len == b->len && a->nmm == b->nmm &&
@@ -2372,7 +2416,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
         }
     }
     if (known) {
-        if (s->scroll) { /* (a scroll slot: nd_gum's own path, as the walk would have said) */
+        if (s->scroll == 2) { /* (a scroll slot, #198 off: nd_gum's own path, as the walk would have said) */
             kh1_vu1_gk_n[6]++;
             return 0;
         }
@@ -2551,7 +2595,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     }
     if (kh1_natvbgum && kh1_natvb && kh1_vu1_draw && gw && !kh1_vu1_natcheck) { /* natgummivb */
         u32 lead = 1 + (h[0] & 0xFFFF);
-        if (scroll || gk_addr != ((base + lead) & (DATA_QW - 1)) || gk_num < npos + nnorm) {
+        if ((scroll && !NDG_MORE()) || gk_addr != ((base + lead) & (DATA_QW - 1)) || gk_num < npos + nnorm) {
             kh1_natvbgum_not++;
             kh1_natvbgum_notw[scroll ? 0 : 1]++;
         } else {
@@ -2599,7 +2643,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
                 }
             } else {
                 ndg_lrn = 1;
-                ndg_ln = ndg_lnr = ndg_lni = ndg_lnk = ndg_lncb = 0;
+                ndg_ln = ndg_lnr = ndg_lni = ndg_lnk = ndg_lncb = ndg_lns = 0;
             }
         }
     }
@@ -2656,7 +2700,7 @@ parse:
         }
     for (;;) { /* the groups */
         const u32 *g = mem[i7 & (DATA_QW - 1)];
-        u32 nr = g[0] & 0xFFFF, mm = g[1] & 0xFFFF, dbl = (g[2] & 0xFFFF) != 0, vr, tex, fl;
+        u32 nr = g[0] & 0xFFFF, mm = g[1] & 0xFFFF, dbl = (g[2] & 0xFFFF) != 0, vr, tex, fl, gsi = 0;
         u32 sxy[2] = { 0, 0 };
         i7++;
         if (!nr) break;
@@ -2669,7 +2713,7 @@ parse:
             if (ndg_lrn) { /* natgummivb: the material's colour block */
                 for (gblk = 0; gblk < ndg_lncb && ndg_lblk[gblk] != mm; gblk++) {}
                 if (gblk == ndg_lncb) {
-                    if (ndg_lncb < KH1_GUM_BLKS) ndg_lblk[ndg_lncb++] = mm;
+                    if (ndg_lncb < ndg_blim()) ndg_lblk[ndg_lncb++] = mm;
                     else {
                         ndg_lrn = 0;
                         kh1_natvbgum_not++;
@@ -2683,6 +2727,18 @@ parse:
                 f32 sx = fin(mem[(991 + slot) & (DATA_QW - 1)][0]), sy = fin(mem[(991 + slot) & (DATA_QW - 1)][1]);
                 memcpy(&sxy[0], &sx, 4);
                 memcpy(&sxy[1], &sy, 4);
+                if (ndg_lrn && tex) { /* #198: the group's scroll row (a textured group's ST is kept before it) */
+                    for (gsi = 0; gsi < ndg_lns && ndg_lsl[gsi] != slot; gsi++) {}
+                    if (gsi == ndg_lns) {
+                        if (ndg_lns < NDG_LS) ndg_lsl[ndg_lns++] = slot;
+                        else {
+                            ndg_lrn = 0;
+                            kh1_natvbgum_not++;
+                            kh1_natvbgum_notw[0]++;
+                        }
+                    }
+                    gsi++;
+                }
             }
         }
         i7++; /* the UV slot's qword (C1 skips it too) */
@@ -2782,7 +2838,7 @@ parse:
                                     kh1_natvbgum_not++;
                                     kh1_natvbgum_notw[2]++;
                                 } else if (b == ndg_lncb) {
-                                    if (ndg_lncb < KH1_GUM_BLKS) ndg_lblk[ndg_lncb++] = ix[3];
+                                    if (ndg_lncb < ndg_blim()) ndg_lblk[ndg_lncb++] = ix[3];
                                     else {
                                         ndg_lrn = 0;
                                         kh1_natvbgum_not++;
@@ -2792,7 +2848,12 @@ parse:
                             }
                             memcpy(lv, ob[rq], 16);
                             memcpy(lv + 4, ob[rq + 1], 12);
-                            lv[7] = ni | b << 16;
+                            lv[7] = ni | b << 16 | gsi << 24;
+                            if (gsi) { /* #198: ST before the scroll (the shader adds the scroll row) */
+                                const u32 *sp = mem[(ix[2] + base) & (DATA_QW - 1)];
+                                lv[4] = fo(fin(sp[0]));
+                                lv[5] = fo(fin(sp[1]));
+                            }
                             ndg_ln++;
                         }
                     }
@@ -2819,13 +2880,19 @@ parse:
         }
     }
     if (nrec) ndg_flush(ob, nrec, rq);
+    if (ndg_lrn && ndg_lncb + (ndg_lns + 3) / 4 > ndg_blim()) { /* (#198: the blocks and the scroll rows' matrices) */
+        ndg_lrn = 0;
+        kh1_natvbgum_not++;
+        kh1_natvbgum_notw[3]++;
+    }
     if (ndg_lrn) { /* natgummivb: the entry, at its second sighting */
         KH1GumLearn l;
         l.kind = (u32)kind | (rk ? 4u : 0u);
         l.nv = ndg_ln;
         l.nrec = ndg_lnr;
         l.nitem = ndg_lni;
-        l.ncb = ndg_lncb;
+        l.ncb = ndg_lncb | ndg_lns << 8; /* (#198: the scroll slots in the next byte, blk[ncb + j] slot j) */
+        memcpy(ndg_lblk + ndg_lncb, ndg_lsl, ndg_lns * 4);
         l.nnorm = nnorm;
         l.v = (const u32 (*)[8])ndg_lv;
         l.rec = (const u32 (*)[4])ndg_lrec;

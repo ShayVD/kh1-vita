@@ -1474,15 +1474,16 @@ static void vb_check(const KH1GpuVert *xv, const u16 *xi, u32 n, u32 nmat, u32 h
     }
 }
 /* #197 (gumhome): the lit form's vertices (vertex.h KH1GpuVertLit: natvb12's and the Gummi's), whose colour block index
- * (pad[1]) must be in the run's matrices too; and after the draw, the run's matrices where the command keeps them (its
+ * (pad[1]) must be in the run's matrices too (#198: and a Gummi vertex's scroll row, pad[2] when not 0, u_m's row); and after the draw, the run's matrices where the command keeps them (its
  * home in the draw's matrices), so a joined run reads its own */
 u32 kh1_cmd_natvb_mchecked, kh1_cmd_natvb_mbad;
 static void vb_check_lit(const u8 *xv, const u16 *xi, u32 n, u32 nmat, u32 home, const KH1CmdRec *r) {
     u32 i, bad = 0;
     for (i = 0; i < n; i++) {
         const KH1GpuVertLit *t = (const KH1GpuVertLit *)(const void *)(xv + xi[i] * KH1_VTX_LIT_STRIDE);
-        u32 mi = t->pad[0] & 0x7F, ci = t->pad[1];
+        u32 mi = t->pad[0] & 0x7F, ci = t->pad[1], si = t->pad[2];
         if (mi < home || mi + 1 >= home + nmat || ci < home || ci >= home + nmat) bad++;
+        else if (si && (si / 4 < home + 2 || si / 4 >= home + nmat)) bad++; /* (#198: a Gummi vertex's scroll row) */
     }
     kh1_cmd_natvb_checked += n;
     if (!bad) return;

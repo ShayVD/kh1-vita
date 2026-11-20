@@ -1978,6 +1978,35 @@ u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, 
     kh1_natvbgum_bad, kh1_natvbgum_off1, kh1_natvbgum_notw[6];
 #define GUM_PROG 0x200u /* or'd into an entry's prog: never a renderer B program's number, nor VB0_PROG */
 #define GUM_MAX_V 4096
+/* #198 (docs/tt-room10-walks.md "#198"; vu1_draw.h NDG_MORE): 1 (the default) caches the Gummi batches with a UV scroll
+ * slot (scroll rows after the colour blocks, a vertex's row in pad[2]) and the ones with more than 30 colour blocks; 0
+ * as before.  Host KH1_HOST_GUMMORE (read at the first Gummi batch that asks); the Vita has no config key for it yet
+ * (host/vita/main.c).  kh1_natvbgum_more_n: [0] hits with scroll rows, [1] hits with more than 30 colour blocks, [2]
+ * entries made with scroll rows, [3] entries made with more than 30 colour blocks, [4] the most matrices an entry made
+ * has, [5] check mode: scrolled vertices compared */
+int kh1_natvbgum_more = 1;
+u32 kh1_natvbgum_more_n[6];
+#ifndef KH1_VITA
+char *getenv(const char *);
+int atoi(const char *);
+int atexit(void (*)(void));
+int printf(const char *, ...);
+static void gum_more_report(void) {
+    printf("kh1-host: gummore=%d: %u Gummi hits with scroll rows, %u with more than 30 colour blocks; entries made: %u with "
+           "scroll rows, %u with more than 30 colour blocks, the most matrices an entry has %u; check mode: %u scrolled "
+           "vertices compared\n", kh1_natvbgum_more, kh1_natvbgum_more_n[0], kh1_natvbgum_more_n[1], kh1_natvbgum_more_n[2],
+           kh1_natvbgum_more_n[3], kh1_natvbgum_more_n[4], kh1_natvbgum_more_n[5]);
+}
+#endif
+void kh1_natvbgum_more_env(void) {
+#ifndef KH1_VITA
+    static int done;
+    if (done) return;
+    done = 1;
+    if (getenv("KH1_HOST_GUMMORE")) kh1_natvbgum_more = atoi(getenv("KH1_HOST_GUMMORE")) != 0;
+    atexit(gum_more_report); /* (a host run that met a Gummi batch prints the line at its end) */
+#endif
+}
 
 KH1NatVb *kh1_natvbgum_find(const u32 *src, u32 lim, u32 kind, const u32 *h) {
     s32 i;
@@ -2001,7 +2030,8 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     KH1NatVb *e;
     u16 *ix;
     u8 *v;
-    if (!vb_ready || kh1_natvb_dry || !l->nrec || !l->nv || l->ncb > KH1_GUM_BLKS) return;
+    u32 ncb = l->ncb & 0xFF, ns = l->ncb >> 8 & 0xFF, nsm = (ns + 3) / 4; /* (#198: the scroll slots in ncb's next byte) */
+    if (!vb_ready || kh1_natvb_dry || !l->nrec || !l->nv || ncb + nsm > KH1_NAT_MATS - 2) return;
     key = vb_key(src, lim, GUM_PROG | l->kind, 0, 0, 0);
     if (!vb_seen(key, key ^ h[0] ^ 1)) return; /* seen twice first, as kh1_natvb_learn */
     for (r = 0; r < l->nrec; r++) {
@@ -2025,7 +2055,7 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
         return;
     }
     gl = (vs + l->nv * vs + ni * 2 + 31) & ~31u; /* (room to start the vertices at a multiple of vs) */
-    cl = l->nrec * 2 + nkick * 2 + (l->nitem + 3) / 4 + (l->ncb + 3) / 4;
+    cl = l->nrec * 2 + nkick * 2 + (l->nitem + 3) / 4 + (ncb + ns + 3) / 4;
     e = vb_alloc(gl, cl);
     if (!e) return;
     e->src = src;
@@ -2033,7 +2063,7 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     e->prog = GUM_PROG | l->kind;
     e->rgba = e->f = e->flags = 0;
     e->nrec = l->nrec;
-    e->nmat = 2 + l->ncb;
+    e->nmat = 2 + ncb + nsm;
     e->mbody = 0;
     e->home = 0;
     e->sk = 3;
@@ -2064,9 +2094,9 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     }
     e->gnitem = l->nitem;
     qo += (l->nitem + 3) / 4;
-    memcpy(&vb_cpu[qo][0], l->blk, l->ncb * 4);
+    memcpy(&vb_cpu[qo][0], l->blk, (ncb + ns) * 4);
     e->gblk = &vb_cpu[qo][0];
-    e->gncb = l->ncb;
+    e->gncb = ncb | ns << 8; /* (kh1_natvbgum_shape's low 16 bits) */
     for (j = 0; j < l->nv; j++) {
         KH1GpuVertLit t;
         const u32 *w = l->v[j], *n = l->nrm[w[7] & 0xFFFF];
@@ -2079,8 +2109,8 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
         t.rgba[0] = t.rgba[1] = t.rgba[2] = t.rgba[3] = 0x80;
         t.f = 0;
         t.pad[0] = 0x80; /* (matrix 0, z not clamped: put0's) */
-        t.pad[1] = (u8)(2 + (w[7] >> 16));
-        t.pad[2] = 0;
+        t.pad[1] = (u8)(2 + (w[7] >> 16 & 0xFF));
+        t.pad[2] = (u8)(w[7] >> 24 ? 4 * (2 + ncb) + (w[7] >> 24) - 1 : 0); /* (#198: its scroll row in u_m, 0 none) */
         t.nx = nf(n[0]);
         t.ny = nf(n[1]);
         t.nz = nf(n[2]);
@@ -2123,6 +2153,9 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
     e->inmap = 1;
     kh1_natvb_made++;
     kh1_natvbgum_made++;
+    if (ns) kh1_natvbgum_more_n[2]++;
+    if (ncb > KH1_GUM_BLKS) kh1_natvbgum_more_n[3]++;
+    if (e->nmat > kh1_natvbgum_more_n[4]) kh1_natvbgum_more_n[4] = e->nmat;
 }
 
 u32 kh1_natvbgum_shape(const KH1NatVb *e, const u32 **blk, const u32 **item, const u32 (**kq)[4]) {
@@ -2160,7 +2193,7 @@ u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*m
 int kh1_natgumhome = 8;
 u32 kh1_natgumhome_n[4];
 static u32 gh_end, gh_nm, gh_h, gh_valid;
-static u32 gh_m[(KH1_GUM_BLKS + 2) * 16];
+static u32 gh_m[KH1_NAT_MATS * 16]; /* (#198: up to KH1_NAT_MATS, was KH1_GUM_BLKS + 2) */
 /* e's copy at home h: found, or made from e (its vertices read back once, the indices from their cached copy) */
 static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
     u32 pg = e->prog | h << 12, vs = (u32)sizeof(KH1GpuVertLit), gl, cl, voff, j, r, gen = e->gen, seq0 = e->seq, c;
@@ -2222,6 +2255,7 @@ static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
             KH1GpuVertLit *t = (KH1GpuVertLit *)(void *)(tmp + k * vs);
             t->pad[0] = (u8)((t->pad[0] & 0x80) | ((t->pad[0] & 0x7F) + h));
             t->pad[1] = (u8)(t->pad[1] + h);
+            if (t->pad[2]) t->pad[2] = (u8)(t->pad[2] + 4 * h); /* (#198: the scroll row, u_m's row) */
         }
         memcpy(dv + j * vs, tmp, c * vs);
     }
@@ -2245,7 +2279,7 @@ static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
 KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
     u32 h, k;
     KH1NatVb *v;
-    if (kh1_natgumhome < 2 || kh1_natvb_dry || !nmat || nmat > KH1_GUM_BLKS + 2 || nmat * 2 > kh1_nat_mats) {
+    if (kh1_natgumhome < 2 || kh1_natvb_dry || !nmat || nmat > KH1_NAT_MATS || nmat * 2 > kh1_nat_mats) {
         kh1_natgumhome_n[0]++;
         return e;
     }
@@ -2316,7 +2350,13 @@ int kh1_natvbgum_check(const KH1NatVb *e, u32 r0, u32 n, const u32 *pay, u32 nre
                     const KH1GpuVertLit *t = &v[x[m + k]];
                     const u32 *p = w + o[k] * 8;
                     u32 a = gum_rgba(t, mats), b = p[7], q;
-                    if (memcmp(&t->x, p, 12) || memcmp(&t->s, p + 4, 12)) return 0;
+                    if (t->pad[2]) { /* #198: ST plus its scroll row, as the shader adds it */
+                        f32 st[2];
+                        st[0] = t->s + nf(mats[t->pad[2]][0]);
+                        st[1] = t->t + nf(mats[t->pad[2]][1]);
+                        kh1_natvbgum_more_n[5]++;
+                        if (memcmp(&t->x, p, 12) || memcmp(st, p + 4, 8) || memcmp(&t->q, p + 6, 4)) return 0;
+                    } else if (memcmp(&t->x, p, 12) || memcmp(&t->s, p + 4, 12)) return 0;
                     for (q = 0; q < 4; q++) {
                         s32 dd = (s32)(a >> (q * 8) & 0xFF) - (s32)(b >> (q * 8) & 0xFF);
                         if (dd > 1 || dd < -1) return 0;
