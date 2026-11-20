@@ -9,39 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 211,
-      "branch": "auto/211-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-211",
-      "pids": [],
-      "started_at": "2026-11-20T06:40:00Z",
-      "files": [
-        "host/port/",
-        "host/vita/main.c",
-        "host/null/main.c",
-        "docs/tt-room10-walks.md"
-      ],
-      "note": "reported; merged autopilot clean; gate make test runs in batch 30"
-    },
-    {
-      "issue": 235,
-      "branch": "auto/235-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-235",
-      "pids": [],
-      "started_at": "2026-11-20T07:20:00Z",
-      "files": [
-        "host/port/libvu0.c",
-        "host/ovr/",
-        "docs/"
-      ],
-      "note": "gate passed (make test rc=0, doc conflict resolved, clean with 211); batch 30"
-    }
-  ],
-  "last_good": "897f309e",
+  "workers": [],
+  "last_good": "79d5aaba",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-29",
-    "commit": "897f309e4e684a35c9fd01141fef2e40457a078d"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-30",
+    "commit": "79d5aabae345e5afa6d444b2e594b0ebd80de49b"
   },
   "hardware_runs": [
     {
@@ -173,6 +145,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-20T12:00Z",
       "decision": "File the follow-ups found by workers, but start no new work on them until the Vita test and merge to main."
+    },
+    {
+      "at": "2026-11-20T14:55Z",
+      "decision": "Loop stopped: all in-flight issues done and on PR #237. Restart only when the owner says so, after the Vita test and merge to main. Filed, not started: #238-#242."
     }
   ],
   "attempts": {
@@ -214,16 +190,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": {
-    "n": 30,
-    "branch": "autopilot-batch-30",
-    "issues": [
-      235,
-      211
-    ],
-    "step": "make test + building",
-    "note": "on autopilot-merge-main (origin/main 8955bd47 merged into autopilot at 19be56d0: #228, decomp 9d542cad; natmap.c and main.c conflicts resolved keeping both sides)"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -245,7 +212,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "title": "Phase 8 performance: autopilot batches 16-27",
       "head": "feat/autopilot-phase8-batches16-27",
       "state": "open",
-      "note": "batches 16-29 pushed; CI 'tools' not started: GitHub Actions billing"
+      "note": "batches 16-30 pushed (includes origin/main 8955bd47); awaiting the owner's Vita test and merge. CI 'tools' not started: GitHub Actions billing"
     }
   ],
   "notes_kit": [
