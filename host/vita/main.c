@@ -480,6 +480,8 @@
  *       natvbreb=0            2026-11-20 (#214): a cached run whose entry is before the joined draw's first one is a draw
  *                             of its own (as before); 1, the default: it joins when the draw still spans fewer than
  *                             65536 vertices, the draw's base moved back to its entry (cmdbuf.c vb_join)
+ *       natvbrebmax=N         #233: a move-back that would raise more than N of the draw's indices is refused (the run a
+ *                             draw of its own); 16384 the default, 0 no cap (cmdbuf.c)
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
  *                             memory (as before 2026-11-03); 1, the default: copied out in blocks first (cmdbuf.c)
  *       natinplace=0          with natdirect on, the GPU thread copies each payload's records into its op before
@@ -637,6 +639,9 @@
  *       natp2sort=1           2026-11-17 the default (#156): P2's map batches (opaque mesh A with fog) handed over
  *                             grouped by texture state for the chain, as P0's (0: the game's order, a DIRECT at each
  *                             change; natmap.h)
+ *       natp3sort=1           #233, the default: P3's map batches (translucent mesh B) held for the chain, each joined
+ *                             to the latest earlier run of its texture state when its screen box overlaps nothing it
+ *                             passes (0: the game's order; 2: as 1, every swapped pair checked; natmap.c)
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
@@ -2056,6 +2061,29 @@ static int watchdog(SceSize args, void *argp) {
                                              n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23, kh1_natmap_p2sort,
                                              n.p2flush - d0.p2flush, n.p2groups - d0.p2groups, n.p2batches - d0.p2batches,
                                              n.p2cut - d0.p2cut);
+                                    if (kh1_natmap >= 3) { /* #233 (natp3sort): P3 held, joined where the screen allows it */
+                                        extern int kh1_natmap_p3sort;
+                                        extern u32 kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs,
+                                            kh1_natmap_p3_game, kh1_natmap_p3_moved, kh1_natmap_p3_nobox,
+                                            kh1_natmap_p3_tail, kh1_natmap_p3_checked, kh1_natmap_p3_bad;
+                                        static u32 q0[9];
+                                        u32 q[9];
+                                        q[0] = kh1_natmap_p3_flush;
+                                        q[1] = kh1_natmap_p3_batches;
+                                        q[2] = kh1_natmap_p3_runs;
+                                        q[3] = kh1_natmap_p3_game;
+                                        q[4] = kh1_natmap_p3_moved;
+                                        q[5] = kh1_natmap_p3_nobox;
+                                        q[6] = kh1_natmap_p3_tail;
+                                        q[7] = kh1_natmap_p3_checked;
+                                        q[8] = kh1_natmap_p3_bad;
+                                        vlog("kh1-vita: natp3sort=%d: %u P3 flushes, %u batches in %u runs (the game's "
+                                             "order: %u DIRECTs), %u moved to an earlier run, %u with no bound, %u last "
+                                             "DIRECTs sent again; check: %u pairs, %u overlapping\n", kh1_natmap_p3sort,
+                                             q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3], q[4] - q0[4],
+                                             q[5] - q0[5], q[6] - q0[6], q[7] - q0[7], q[8] - q0[8]);
+                                        memcpy(q0, q, sizeof q0);
+                                    }
                                     if (kh1_vu1_c2) { /* 2026-11-13 (natmap C2): the chain's state from the game's data */
                                         extern u32 kh1_natmap_c2_shape[3];
                                         static KH1Vu1C2Stats c0;
@@ -3189,6 +3217,20 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_cmd_natvb_far_before - fb0, kh1_cmd_natvb_far_why[0] - fw0[0],
                                  kh1_cmd_natvb_far_why[1] - fw0[1], kh1_cmd_natvb_far_why[2] - fw0[2],
                                  kh1_cmd_natvb_far_why[3] - fw0[3], kh1_cmd_natvb_far_after - fa0);
+                            { /* #233: the raises by size, the largest this window, the cap's refusals */
+                                extern u32 kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[5], kh1_cmd_natvb_reb_top,
+                                    kh1_cmd_natvb_reb_cap;
+                                static u32 h0[5], cp0;
+                                vlog("kh1-vita: natvbrebmax=%u: raises by indices <=256 %u, <=1024 %u, <=4096 %u, "
+                                     "<=16384 %u, more %u; the largest %u; %u move-backs refused for the cap\n",
+                                     kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[0] - h0[0],
+                                     kh1_cmd_natvb_reb_hist[1] - h0[1], kh1_cmd_natvb_reb_hist[2] - h0[2],
+                                     kh1_cmd_natvb_reb_hist[3] - h0[3], kh1_cmd_natvb_reb_hist[4] - h0[4],
+                                     kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap - cp0);
+                                memcpy(h0, kh1_cmd_natvb_reb_hist, sizeof h0);
+                                cp0 = kh1_cmd_natvb_reb_cap;
+                                kh1_cmd_natvb_reb_top = 0;
+                            }
                             rb0 = kh1_cmd_natvb_reb;
                             ri0 = kh1_cmd_natvb_reb_idx;
                             fb0 = kh1_cmd_natvb_far_before;
@@ -4831,6 +4873,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
     else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
+    else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
     else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
@@ -5098,6 +5141,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "natvbrebmax") == 0) { extern u32 kh1_cmd_natvbrebmax; kh1_cmd_natvbrebmax = (u32)strtoul(v, 0, 0); } /* #233 */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
     else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }

@@ -2366,6 +2366,27 @@ int kh1_vu1_map23_box_in(const f32 *box) {
     return nd3_box_in(box);
 }
 u32 kh1_vu1_map23_max(void) { return (ND_QW - 2 - KH1_NAT_MAP_MATS * 4) / 2; }
+/* #233 (natmap.c natp3sort): the box's (min x y z, max x y z) screen rectangle under the chain's matrix (grid_m, P x W,
+ * as kh1_vu1_map23_draw hands it to the GPU): r = min x, min y, max x, max y of its corners' x / w, y / w.  With every
+ * corner's w > 0 the box's points all project inside it (a projective map keeps convex sets convex where w > 0).  0 when
+ * the chain's matrix is not worked out or a corner's w is not > 0 (no bound) */
+int kh1_vu1_map23_rect(const f32 *box, f32 *r) {
+    u32 i;
+    if (grid_rdy < 1) return 0;
+    for (i = 0; i < 8; i++) {
+        f32 x = box[i & 1 ? 3 : 0], y = box[i & 2 ? 4 : 1], z = box[i & 4 ? 5 : 2], sx, sy, w;
+        w = ((grid_m[0][3] * x + grid_m[1][3] * y) + grid_m[2][3] * z) + grid_m[3][3];
+        if (!(w > 1e-6f)) return 0;
+        sx = (((grid_m[0][0] * x + grid_m[1][0] * y) + grid_m[2][0] * z) + grid_m[3][0]) / w;
+        sy = (((grid_m[0][1] * x + grid_m[1][1] * y) + grid_m[2][1] * z) + grid_m[3][1]) / w;
+        if (!(sx > -1e30f && sx < 1e30f && sy > -1e30f && sy < 1e30f)) return 0;
+        if (!i || sx < r[0]) r[0] = sx;
+        if (!i || sy < r[1]) r[1] = sy;
+        if (!i || sx > r[2]) r[2] = sx;
+        if (!i || sy > r[3]) r[3] = sy;
+    }
+    return 1;
+}
 int kh1_vu1_map23_pts_in(const void *verts, u32 n) {
     const KH1GpuVert *v = (const KH1GpuVert *)verts;
     f32 cm[4][4], sw[4];
