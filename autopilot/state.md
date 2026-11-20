@@ -21,7 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "host/null/main.c",
         "docs/tt-room10-walks.md"
-      ]
+      ],
+      "note": "reported; merged autopilot clean; gate make test runs in batch 30"
     },
     {
       "issue": 235,
@@ -181,7 +182,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 25
+    "count": 30
   },
   "round": {
     "n": 1,
@@ -217,9 +218,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "n": 30,
     "branch": "autopilot-batch-30",
     "issues": [
-      235
+      235,
+      211
     ],
-    "step": "building"
+    "step": "make test + building",
+    "note": "on autopilot-merge-main (origin/main 8955bd47 merged into autopilot at 19be56d0: #228, decomp 9d542cad; natmap.c and main.c conflicts resolved keeping both sides)"
   },
   "external": [
     164
