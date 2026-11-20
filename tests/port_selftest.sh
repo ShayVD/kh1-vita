@@ -35,7 +35,8 @@ gcc -std=gnu99 -Wall -Wextra -Werror -I"$ROOT/host/vita" \
 # 0.0.46: the menu's Destiny Islands start: its C string (host/vita/di_start.h) is tests/host/pads/di_start.txt
 python3 -I "$ROOT/tools/vita/embed_pad.py" --check
 # 2026-11-16: hw_run.sh pins the pad routes' mod-menu settings (tools/vita/hw.game's hw_config_base: skipscenes=1)
-# against vita-port-kit's pretend Vita (~1 minute; docs/tt-route-skipscenes.md)
+# against vita-port-kit's pretend Vita (~1 minute; docs/tt-route-skipscenes.md), then tools/vita/hw_run.sh's logkeep=0 (#212,
+# #224): the owner's config.txt and kh1.log .. kh1.log.3 as they were after runs and a killed run's --restore
 "$ROOT/tests/vita/hw_game_test.sh" > "$W/hw_game.log" 2>&1 || { cat "$W/hw_game.log"; exit 1; }
 # 0.0.45: the log's ring (host/vita/log_async.c): lines in order, written by the drain only, a full ring's drops counted.
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
