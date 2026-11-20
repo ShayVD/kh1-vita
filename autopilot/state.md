@@ -23,13 +23,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/ppp-native.md"
       ],
-      "agent": "aece7098585b3b238"
+      "agent": "aece7098585b3b238",
+      "last_commit_at": "2026-11-20T22:40:54Z"
     }
   ],
-  "last_good": "ae552df464113ac4a2e2aa27c16606b962bc7159",
+  "last_good": "fc937ac6fa3f48b8f52575da3169f356978c6b2c",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-32",
-    "commit": "ae552df464113ac4a2e2aa27c16606b962bc7159"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-33",
+    "commit": "fc937ac6fa3f48b8f52575da3169f356978c6b2c"
   },
   "hardware_runs": [
     {
@@ -197,23 +198,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 33,
-    "lane": 8,
-    "branch": "autopilot-batch-33",
-    "base": "ae552df464113ac4a2e2aa27c16606b962bc7159",
-    "issues": [
-      236,
-      248,
-      247
-    ],
-    "merges": [
-      "621f554f43303199976d28047df20ac4806cf182",
-      "6e07f4bccdefcb9d6d98e4410661380f3a2c0674",
-      "7e9507a026d92a95582e0dbb5d95f531fd2387ac"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -320,3 +305,4 @@ continue.
 - 2026-11-20 21:01 phase 8: #240 out of scope (needs main.c and dmawalk.c), no attempt counted; split into #248 (per-hit counts, started) and #249 (the change, full scope). Vita3K: none.
 - 2026-11-20 21:49 phase 8: #248 gated (PASS) into autopilot-batch-33 with #236; counts noted on #249. #244, #247 running. Vita3K: none.
 - 2026-11-20 22:09 phase 8: #247 gated (PASS) into batch 33; filed #250 (natjc epoch race); closed #231 (deterministic after #238/#247). Batch 33 (#236 #248 #247) testing; #244 running, joins batch 34. Vita3K: none.
+- 2026-11-20 23:17 phase 8: batch 33 (#236 #248 #247) PASS and merged (fc937ac6): 10 routes exit 0; tt walk vu1.kicks +0.006/frame was timing (batch 33 rerun 0.040 = batch 32 x2); baseline batch-33. Closed #236, #248, #247. #244 running. Vita3K: none.
