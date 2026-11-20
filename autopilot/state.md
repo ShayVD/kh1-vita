@@ -11,22 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 243,
-      "branch": "auto/243-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-243",
-      "pids": [],
-      "started_at": "2026-11-20T15:52:47Z",
-      "files": [
-        "host/ovr/pppstep.c",
-        "host/port/",
-        "host/vita/main.c",
-        "tests/host/pads/",
-        "autopilot/config.json",
-        "docs/"
-      ],
-      "agent": "abb17ed343179a22d"
-    },
-    {
       "issue": 224,
       "branch": "auto/224-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-224",
@@ -36,7 +20,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/vita/",
         "tests/port_selftest.sh"
       ],
-      "agent": "aaf08c66f4ca1fe97"
+      "agent": "aaf08c66f4ca1fe97",
+      "last_commit_at": "2026-11-20T16:02:09Z"
     }
   ],
   "last_good": "79d5aaba",
@@ -204,7 +189,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 31,
+    "lane": 8,
+    "branch": "autopilot-batch-31",
+    "base": "8a837e056e9c16e000dc8d31a327330942914bc4",
+    "issues": [
+      243
+    ],
+    "merges": [
+      "5793e14f4cd2d44019929461e69a61871d50671b"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -302,3 +299,4 @@ continue.
 
 - 2026-11-18 21:55: merged origin/main (12 commits: #164 progasync, #184 waterfall, vitaGL 0ea872a9 -> aebf01bb) into autopilot. The next batch carries those changes too; counter moves against batch-8 that its own issues can't explain may come from main.
 - 2026-11-20 15:52 phase 8: loop restarted after PR #237 merged into main (recorded with -s ours, state kept); stale job/hardware_pending cleared; started #243 (p1, skip hang) and #224; pick holds the rest (host/port/ overlap with #243). Vita3K: none.
+- 2026-11-20 17:04 phase 8: #243 gated (PASS) into autopilot-batch-31; batch 31 testing now with #243 alone (every other issue waits on its host/port/ and docs/ scope); #224 joins the next batch. env.sh: testlock added (was missing). Vita3K: none.
