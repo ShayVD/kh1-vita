@@ -29,9 +29,31 @@ export HW_GAME=$w/game/tools/vita/hw.game HW_STATE=$w/state VITA_IP=127.0.0.1
 unset VPK PAD HW_OWNER_MENU 2> /dev/null || true
 
 port=$((20000 + RANDOM % 20000))
-python3 -I "$tools/hw_mock.py" "$w/vita" $port $((port + 1)) > "$w/mock.log" 2>&1 &
 export VITA_FTP_PORT=$port VITA_CMD_PORT=$((port + 1))
-for _ in $(seq 50); do python3 -c "import socket; socket.create_connection(('127.0.0.1', $port), 1)" 2> /dev/null && break; sleep 0.1; done
+mock=
+mock_up() { # (re)start the pretend Vita unless it runs; its card stays in $w/vita
+  [ -n "$mock" ] && kill -0 "$mock" 2> /dev/null && return
+  python3 -I "$tools/hw_mock.py" "$w/vita" $port $((port + 1)) >> "$w/mock.log" 2>&1 &
+  mock=$!
+  for _ in $(seq 50); do python3 -c "import socket; socket.create_connection(('127.0.0.1', $port), 1)" 2> /dev/null && break; sleep 0.1; done
+}
+mock_up
+# OUT CMD...: CMD's output in OUT, rc its exit code.  In the kh1-host-test:1 container python3 runs emulated and,
+# under load, now and then dies of a segmentation fault (the mock or hw_ftp.py; docs/host-container.md): such a
+# run is run again, twice at most, with a restarted mock if it died, and says so.  The checks then judge the last.
+attempt() {
+  local out=$1 i; shift
+  for i in 1 2 3; do
+    mock_up
+    rc=0; "$@" > "$out" 2>&1 || rc=$?
+    if [ $i -lt 3 ] && { grep -q 'Segmentation fault' "$out" || ! kill -0 "$mock" 2> /dev/null; }; then
+      echo "  (python3 crashed during $(basename "$out") (rc $rc), the emulator's: run again)"
+      mv "$out" "$out.crash$i"; rm -rf "$HW_STATE/hw.lock"
+      continue
+    fi
+    return 0
+  done
+}
 
 data=$w/vita/${HW_DATA/://}
 app=$w/vita/ux0/app/$HW_TITLE_ID
@@ -47,7 +69,7 @@ echo '1 - CROSS' > "$w/pad.txt"
 
 run() { # NAME ARGS...: a run to frames=600 on the pretend Vita
   local n=$1; shift
-  rc=0; "$tools/hw_run.sh" "$w/out-$n" 30 frames=600 "$@" > "$w/run-$n.txt" 2>&1 || rc=$?
+  attempt "$w/run-$n.txt" "$tools/hw_run.sh" "$w/out-$n" 30 frames=600 "$@"
   [ $rc = 0 ] || { echo "  run $n: rc=$rc"; tail -5 "$w/run-$n.txt"; }
 }
 # NAME KEY VALUE: the run's config.txt as the Vita reads it (vpk_config_read: in order, the last line of a key wins)
@@ -87,19 +109,20 @@ owned() { (cd "$data" && for f in config.txt kh1.log kh1.log.1 kh1.log.2 kh1.log
 snap() { owned; ls "$data" | sort; }
 before=$(snap)
 
-rc=0; "$wrap" "$w/out-wa" 30 frames=600 > "$w/run-wa.txt" 2>&1 || rc=$?
+attempt "$w/run-wa.txt" "$wrap" "$w/out-wa" 30 frames=600
 check "a wrapper run ends at frames= (rc $rc)" "[ $rc = 0 ] && grep -q 'frames= reached' '$w/out-wa/hw-run.txt'"
 check "its config.txt: the owner's lines, then logkeep=0, then the arguments" \
   "[ \"\$(tr '\n' ' ' < '$w/out-wa/config.txt')\" = 'wide=1 logkeep=3  logkeep=0 frames=600 ' ]"
 check "the run's log fetched" "grep -q 'frames: stop' '$w/out-wa/kh1.log'"
 check "the owner's config.txt, kh1.log, kh1.log.1..3 as they were, nothing else left" "[ \"\$(snap)\" = \"\$before\" ]"
 
-rc=0; "$wrap" "$w/out-wb" 30 frames=600 logkeep=2 > "$w/run-wb.txt" 2>&1 || rc=$?
+attempt "$w/run-wb.txt" "$wrap" "$w/out-wb" 30 frames=600 logkeep=2
 check "a wrapper run's own logkeep=2 wins (rc $rc)" \
   "[ $rc = 0 ] && [ \"\$(grep '^logkeep=' '$w/out-wb/config.txt' | tail -1)\" = logkeep=2 ]"
 check "and the owner's files as they were" "[ \"\$(snap)\" = \"\$before\" ]"
 
 # a run killed (kill -9) while the owner's files are set aside, then --restore
+mock_up
 "$wrap" "$w/out-wc" 30 frames=100000 > "$w/run-wc.txt" 2>&1 &
 k=$!
 for _ in $(seq 200); do [ -e "$data/kh1.log.hw-backup" ] && [ -e "$data/kh1.log" ] && break; sleep 0.1; done
@@ -107,7 +130,7 @@ sleep 1
 pkill -9 -P $k 2> /dev/null || true; kill -9 $k 2> /dev/null || true; wait $k 2> /dev/null || true
 check "the killed run left kh1.log.hw-backup" "[ -e '$data/kh1.log.hw-backup' ]"
 rm -rf "$HW_STATE/hw.lock" # the killed run's lock (its PID gone)
-rc=0; "$wrap" --restore > "$w/run-wr.txt" 2>&1 || rc=$?
+attempt "$w/run-wr.txt" "$wrap" --restore
 check "--restore (rc $rc): the owner's config.txt, kh1.log, kh1.log.1..3 as they were" \
   "[ $rc = 0 ] && [ \"\$(owned)\" = \"\$(head -5 <<< \"\$before\")\" ]"
 
