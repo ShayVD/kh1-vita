@@ -472,6 +472,9 @@
  *                             join it; 1, the default
  *       natvbrel=0            with natvbjoin on, a joined draw's indices from natvb's memory's start (as before 0.0.36:
  *                             natvb13's joined P13 draws wrecked under Vita3K); 1, the default: from its first run's entry
+ *       natvbreb=0            2026-11-20 (#214): a cached run whose entry is before the joined draw's first one is a draw
+ *                             of its own (as before); 1, the default: it joins when the draw still spans fewer than
+ *                             65536 vertices, the draw's base moved back to its entry (cmdbuf.c vb_join)
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
  *                             memory (as before 2026-11-03); 1, the default: copied out in blocks first (cmdbuf.c)
  *       natinplace=0          with natdirect on, the GPU thread copies each payload's records into its op before
@@ -3161,6 +3164,21 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2],
                              kh1_cmd_natvb_nojoin[3] - vn0[3], kh1_cmd_natvb_far - vf0,
                              kh1_cmd_natvboverlap_diff - vd0);
+                        { /* #214 (natvbreb): the far refusals by side, and the runs joined by moving the base back */
+                            static u32 rb0, ri0, fb0, fa0, fw0[4];
+                            vlog("kh1-vita: natvbreb=%d: %u cached runs joined with the draw's base moved back to their "
+                                 "entry (%u indices raised); far refusals: %u an entry before the draw's (off %u, a kept "
+                                 "list's draw %u, bound not known %u, too far %u), %u too far after it\n",
+                                 kh1_cmd_natvbreb, kh1_cmd_natvb_reb - rb0, kh1_cmd_natvb_reb_idx - ri0,
+                                 kh1_cmd_natvb_far_before - fb0, kh1_cmd_natvb_far_why[0] - fw0[0],
+                                 kh1_cmd_natvb_far_why[1] - fw0[1], kh1_cmd_natvb_far_why[2] - fw0[2],
+                                 kh1_cmd_natvb_far_why[3] - fw0[3], kh1_cmd_natvb_far_after - fa0);
+                            rb0 = kh1_cmd_natvb_reb;
+                            ri0 = kh1_cmd_natvb_reb_idx;
+                            fb0 = kh1_cmd_natvb_far_before;
+                            fa0 = kh1_cmd_natvb_far_after;
+                            memcpy(fw0, kh1_cmd_natvb_far_why, sizeof fw0);
+                        }
                         vo0 = kh1_cmd_natvboverlap_hits;
                         vd0 = kh1_cmd_natvboverlap_diff;
                     }
@@ -5060,6 +5078,7 @@ static void config_key(char *line, char *v, void *user) {
         }
     }
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
+    else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
     else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }
@@ -5344,6 +5363,9 @@ static void config(char *iso, int n) {
         kh1_b3870_gpu = 1; /* 2026-11-18 (docs/native-b3870.md, 0.0.181): PPP's flag-4 quads on the GPU by default on the
                             * Vita (b3870mesh.c's, the host's, is 0); b3870gpu=0 turns it off */
     }
+    kh1_cmd_natvbreb = 1; /* 2026-11-20 (#214, docs/native-map-renderer.md "Joined draws whose base moves back"): a cached
+                           * run whose entry is before the draw's joins it, by default on the Vita (cmdbuf.c's, the
+                           * host's, is 0); natvbreb=0 turns it off */
     {
         extern int kh1_drawstate_nodiscard;
         kh1_drawstate_nodiscard = 1; /* 2026-11-18 (docs/waterfall-fill.md, 0.0.172 / 0.0.180): the alpha test's discard
