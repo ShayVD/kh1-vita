@@ -38,13 +38,17 @@ int kh1_vu1_draw_p10 = 1;
  * the Vita's `vu1 programs:` line is its parse.  2026-11-01 (natchain=1): 1 hand-off in 8 timed (vu1.h KH1_TIME_THIS) */
 u32 kh1_vu1_nd_hand_us, kh1_vu1_nd13_hand_us;
 static u32 nd_hand_smp;
+/* #248 (gumparts=1): set while ndg_hit hands a Gummi hit's items over, so nd_hand / nd_give leave its timing to
+ * gumparts' own sampler (the hit's payloads part) and a hit is not clocked by both; kh1_vu1_nd_hand_us then leaves out
+ * the Gummi hits' hand-over while gumparts=1 is on */
+static int nd_untimed;
 static void nd_time(u32 t0, u32 num) {
     u32 dt = (kh1_vu1_clock() - t0) * KH1_TIME_EVERY;
     kh1_vu1_nd_hand_us += dt;
     if (num == 13) kh1_vu1_nd13_hand_us += dt;
 }
 static void nd_hand(const u32 *q, u32 nqw) {
-    u32 t0 = 0, timed = kh1_vu1_clock && KH1_TIME_THIS(nd_hand_smp);
+    u32 t0 = 0, timed = !nd_untimed && kh1_vu1_clock && KH1_TIME_THIS(nd_hand_smp);
     if (timed) t0 = kh1_vu1_clock();
     if (kh1_vu1_handdig) vu_dig(q, nqw); /* (#196, host) */
     kh1_vu1_draw(q, nqw);
@@ -77,7 +81,7 @@ static void nd_give(u32 (*ob)[4], u32 nqw) {
         nd_hand(ob[0], nqw);
         return;
     }
-    timed = kh1_vu1_clock && KH1_TIME_THIS(nd_hand_smp);
+    timed = !nd_untimed && kh1_vu1_clock && KH1_TIME_THIS(nd_hand_smp);
     if (timed) t0 = kh1_vu1_clock();
     if (kh1_vu1_handdig) vu_dig(ob[0], nqw); /* (#196, host) */
     kh1_vu1_draw_take(nqw);
@@ -1719,12 +1723,23 @@ u32 kh1_vu1_nd_gum3, kh1_vu1_nd_gum3_back[4]; /* drawn; given back: routines, co
 int kh1_vu1_gumparts;
 u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
 static u32 ndg_psmp, ndg_pt;
+/* #248 (gumparts=1): the hits' hand-over counted (ndg_hit): [0] hits, [1] items (payloads), [2] texture kicks, [3] the
+ * GS queue's ops the hand-over put (gsqueue.c kh1_gsq_puts' change; 0 with the queue off), [4] the timed hits, [5] the
+ * clock reads gumparts made in them, from the run's first (ndg_rd: ndg_part's and ndg_sub's reads; each read's own
+ * cost lands in a part's time) */
+static u32 gh_n[6], gh_n0[6], ndg_rd, ndg_rd0;
+u32 kh1_gsq_puts __attribute__((weak)); /* (gsqueue.c's when linked; the self-tests that build vu1.c alone have none) */
 static void ndg_part(int timed, int k) {
     u32 now;
     if (!timed) return;
+    ndg_rd++;
     now = kh1_vu1_clock();
     kh1_vu1_gum_us[k] += (now - ndg_pt) * KH1_TIME_EVERY;
     ndg_pt = now;
+    if (k == 2) { /* (a hit's last part: its reads, the run's first included) */
+        gh_n[4]++;
+        gh_n[5] += ndg_rd - ndg_rd0;
+    }
 }
 /* #211 (docs/tt-room10-walks.md "#211"; gumparts=1 too, opt-in): every translated VU1 run's time by program and entry
  * PC (start_run's, the time the `vu1 programs:` line gives a program: 1 run in 8 timed, x8; counts exact), the Gummi
@@ -1741,6 +1756,7 @@ static int ndg_path = -1;
 static void ndg_sub(int timed, int k) {
     u32 now;
     if (!timed) return;
+    ndg_rd++;
     now = kh1_vu1_clock();
     if (k >= 0) gsub_us[k] += (now - ndg_spt) * KH1_TIME_EVERY;
     ndg_spt = now;
@@ -1793,6 +1809,16 @@ void kh1_vu1_gumvpc_line(char *b, u32 cap) {
     for (i = 0; i < 5; i++) VPC_P("%s%s %u ms (%u)", i ? ", " : "", pn[i], (gp_us[i] - gp_us0[i]) / 1000, gp_n[i] - gp_n0[i]);
     VPC_P("; the hits' parts (ms): ");
     for (i = 0; i < 9; i++) VPC_P("%s%s %u", i ? ", " : "", sn[i], (gsub_us[i] - gsub_us0[i]) / 1000);
+    { /* #248: a hit's hand-over counted, and the clock reads a timed hit made (tenths) */
+        u32 d[6];
+        for (i = 0; i < 6; i++) d[i] = gh_n[i] - gh_n0[i];
+#define VPC_T(x, n) ((n) ? (u32)(((unsigned long long)(x) * 10 + (n) / 2) / (n)) : 0u)
+        VPC_P("; the hits' hand-over: %u hits, a hit %u.%u items, %u.%u kicks, %u.%u GS queue ops; %u.%u clock reads a timed "
+              "hit (%u)",
+              d[0], VPC_T(d[1], d[0]) / 10, VPC_T(d[1], d[0]) % 10, VPC_T(d[2], d[0]) / 10, VPC_T(d[2], d[0]) % 10,
+              VPC_T(d[3], d[0]) / 10, VPC_T(d[3], d[0]) % 10, VPC_T(d[5], d[4]) / 10, VPC_T(d[5], d[4]) % 10, d[4]);
+#undef VPC_T
+    }
 #undef VPC_P
     if (cap && !o) b[0] = 0;
     memcpy(vpc_us0, vpc_us, sizeof vpc_us);
@@ -1800,6 +1826,7 @@ void kh1_vu1_gumvpc_line(char *b, u32 cap) {
     memcpy(gp_us0, gp_us, sizeof gp_us);
     memcpy(gp_n0, gp_n, sizeof gp_n);
     memcpy(gsub_us0, gsub_us, sizeof gsub_us);
+    memcpy(gh_n0, gh_n, sizeof gh_n);
 }
 static u32 ndg_kq[2][4];
 /* 2026-11-04 (docs/native-renderer.md "The Gummi parse, lighter"): a vertex's colour, the lit normal (w the colour
@@ -2053,9 +2080,12 @@ static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
     const u32 *blk, *it, (*kq)[4];
     u32 sh = kh1_natvbgum_shape(e, &blk, &it, &kq), ni = sh >> 16, i, r0 = 0;
     KH1NatVb *pe = kh1_natvbgum_at(e, (const u32 (*)[4])ndg_mt[0], nmat); /* (#197, gumhome: the payloads' entry) */
+    u32 op0 = kh1_gsq_puts, nk = 0;
     ndg_sub(pt, 7);
+    nd_untimed = kh1_vu1_gumparts; /* (#248: the items' hand-over timed by gumparts alone, in the payloads part) */
     for (i = 0; i < ni; i++) {
         if (it[i] >> 31) {
+            nk++;
             memcpy(ndg_kq, kq[(it[i] & 0xFFFF) * 2], 32);
             if (kh1_vu1_kick) {
                 if (kh1_vu1_handdig) vu_dig(ndg_kq[0], 2); /* (#196, host) */
@@ -2067,7 +2097,14 @@ static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
             r0 += it[i];
         }
     }
+    nd_untimed = 0;
     ndg_sub(pt, 8);
+    if (kh1_vu1_gumparts) { /* #248: the hit's items, kicks and the GS queue's ops */
+        gh_n[0]++;
+        gh_n[1] += ni - nk;
+        gh_n[2] += nk;
+        gh_n[3] += kh1_gsq_puts - op0;
+    }
 }
 /* the payload so far (nrec records, rq qwords with the header's two) drawn, with vf01-04 as its matrix */
 static void ndg_flush(u32 (*ob)[4], u32 nrec, u32 rq) {
@@ -2453,7 +2490,10 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
         return 0;
     }
     pt = kh1_vu1_gumparts && kh1_vu1_clock && KH1_TIME_THIS(ndg_psmp);
-    if (pt) ndg_spt = ndg_pt = kh1_vu1_clock();
+    if (pt) {
+        ndg_rd0 = ndg_rd++; /* (#248: this run's reads from here) */
+        ndg_spt = ndg_pt = kh1_vu1_clock();
+    }
     if (NC_ANY) { /* #196 (gumskip): this batch's unpacks held (nc_reader): a hit without them, else written now */
         ndg_skchk = 0;
         if (kh1_vu1_gumskip && ndg_skip(pc, kind, pt, gw, &rk, rh)) return 1;
