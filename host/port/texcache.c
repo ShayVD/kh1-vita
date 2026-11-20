@@ -94,19 +94,33 @@ void kh1_texcache_free(KH1TexCache *c) {
 void kh1_texcache_frame(KH1TexCache *c) { c->frame++; }
 
 u32 kh1_texcache_budget = KH1_TEXCACHE_TEXELS;
-/* 0.0.53: an entry dropped to make room, into the history (its layout and texels' hash) */
-static void gone(KH1TexCache *c, const KH1TexSlot *s, int for_slot) {
+int kh1_texcache_oom = 1;
+u32 kh1_texcache_capkb;
+/* 2026-11-20 (texoom): the entries' own allocations, failed past kh1_texcache_capkb when it is set */
+static void *tc_alloc(KH1TexCache *c, u32 bytes) {
+    void *p;
+    if (kh1_texcache_capkb && (c->bytes + bytes) >> 10 >= kh1_texcache_capkb) p = 0;
+    else p = malloc(bytes);
+    if (p) c->bytes += bytes;
+    else c->alloc_fails++;
+    return p;
+}
+/* 0.0.53: an entry dropped to make room, into the history (its layout and texels' hash); why: 0 the budget, 1 a slot,
+ * 2 (texoom) an allocation that failed */
+static void gone(KH1TexCache *c, const KH1TexSlot *s, int why) {
     u32 *g = c->gone[c->ngone++ % KH1_TEXCACHE_GONE];
     g[0] = s->lo;
     g[1] = s->hi;
     g[2] = s->hash;
-    if (for_slot) c->evict_slots++;
+    if (why == 2) c->evict_mem++;
+    else if (why) c->evict_slots++;
     else c->evict_budget++;
 }
 static void drop(KH1TexCache *c, KH1TexSlot *s) {
     index_remove(c,s);
     c->texels -= s->n;
     c->entries--;
+    c->bytes -= (s->tex ? s->n * 4 : 0) + s->nraw * 4;
     free(s->tex);
     free(s->raw);
     memset(s, 0, sizeof *s);
@@ -141,15 +155,22 @@ static KH1TexSlot *take(KH1TexCache *c, u32 n) {
         gone(c, s, 1);
         drop(c, s);
     } else return 0;
-    s->tex = malloc(n * 4);
+    /* texoom: the heap full (the previous area's entries still held under the budget) drops the oldest entries */
+    while ((s->tex = tc_alloc(c, n * 4)) == 0 && kh1_texcache_oom) {
+        KH1TexSlot *o = lru(c);
+        if (!o) break;
+        gone(c, o, 2);
+        drop(c, o);
+    }
     return s->tex ? s : 0;
 }
 
 /* session 142: the pages' raw words the entry's texels came from (none kept when they cannot be had) */
-static void keep_raw(KH1TexSlot *s, const u32 *raw, u32 n) {
+static void keep_raw(KH1TexCache *c, KH1TexSlot *s, const u32 *raw, u32 n) {
     if (s->nraw != n) {
         free(s->raw);
-        s->raw = n ? malloc(n * 4) : 0;
+        c->bytes -= s->nraw * 4;
+        s->raw = n ? tc_alloc(c, n * 4) : 0;
         s->nraw = s->raw ? n : 0;
     }
     if (s->nraw) memcpy(s->raw, raw, n * 4);
@@ -437,7 +458,7 @@ decoded_here:
             s->frame = c->frame;
             s->use = c->use;
             c->hash_hits++;
-            keep_raw(s, c->rawbuf, nraw);
+            keep_raw(c, s, c->rawbuf, nraw);
             c->last = (s32)(s - c->slot);
             TC_CHARGE(5);
             return s->tex;
@@ -476,7 +497,7 @@ decoded_here:
     s->frame = c->frame;
     s->use = c->use;
     memcpy(s->tex, c->scratch, n * 4);
-    keep_raw(s, c->rawbuf, nraw);
+    keep_raw(c, s, c->rawbuf, nraw);
     c->texels += n;
     c->entries++;
     if(c->entries>c->peak_entries)c->peak_entries=c->entries;
@@ -557,7 +578,7 @@ const u32 *kh1_texcache_get_key(KH1TexCache *c, u32 lo, u32 hi, const u32 *key, 
     s->frame = c->frame;
     s->use = c->use;
     memcpy(s->tex, c->scratch, n * 4);
-    keep_raw(s, 0, 0);
+    keep_raw(c, s, 0, 0);
     c->texels += n;
     c->entries++;
     if (c->entries > c->peak_entries) c->peak_entries = c->entries;

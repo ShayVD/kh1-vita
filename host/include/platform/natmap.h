@@ -172,6 +172,27 @@ extern u32 kh1_natmap_cells_lo, kh1_natmap_cells_hi;
 extern int kh1_natmap_c4;
 extern u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked;
 extern void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
+/* ---- C5 (docs/dma-vif-native.md 1c, natmapc5=1, the default): a P2 / P3 batch a z plane cuts is drawn from the room
+ * whole, the GPU clipping it as it clips P0's, when no point of it is past the far plane (kh1_vu1_map23_far_ok); only
+ * those past the far plane go to C4.  No walk of its words, no nd_23.  Counts: cells across a plane drawn whole by their
+ * box alone, batches drawn whole after their own test */
+/* ---- natfar (docs/dma-vif-native.md step 4a, config natfar=, host KH1_HOST_NATFAR; 1 the default): the map's two far
+ * meshes (P4: renderer A's chain REF program, matrix, projection, header, then a REF of 512 qwords or more into the map
+ * file, END) drawn from natmap's room.  The block (its texture uploads inline: DIRECT with IMAGE packets) is read once into
+ * a plan: its DIRECTs in order, each batch a stub in natmap's GPU reserve with P4's rule (every triangle double-sided),
+ * its F and colour scale (P0's: I and vf31, from the VU the chain's set-up just left) baked in.  Each send after: the
+ * DIRECTs handed on (direct) and the batches between them as one P4 payload each run (vu1.c kh1_vu1_far_draw), the PATH1
+ * marks their MSCNTs put (path1).  0: not taken (the walk does the block); 1 drawn, with the STCYCL it leaves.
+ * natfar=2 (the default): also the chains of that shape whose program is P2 (renderer A's fogged objects): the map
+ * form from the room, P2's state from the VU (kh1_vu1_map23_ready, kind 1), drawn only when every batch is inside the
+ * planes (else walked: nd_23's clipper), the colour scale baked in; p2 counts them, planes the ones walked for it */
+extern int kh1_natfar;
+typedef struct { u32 drawn, built, refused, notready, key, stale, batches, directs, runs, p2, planes; } KH1NatFarStats;
+extern KH1NatFarStats kh1_natfar_stats;
+int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct)(void *ctx, const u32 *q, u32 n),
+                     void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl);
+extern int kh1_natmap_c5;
+extern u32 kh1_natmap_c5_cells, kh1_natmap_c5_batches;
 /* (codes, C2 step 2: when not 0 (14 words), also tag 0's last two words NOPs and tag 1's last six words codes that take
  * no data (MSCAL, BASE, OFFSET, NOP), which it gets in codes[0..5]; C3: tag 2's eight words in codes[6..13] when they are
  * STCYCL 1,1; UNPACK V4-32 1 +TOPS; the GIF tag; MSCNT; NOP, else codes[6] = 0) */
