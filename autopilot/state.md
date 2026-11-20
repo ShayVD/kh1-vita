@@ -220,21 +220,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 28,
+    "branch": "autopilot-batch-28",
+    "issues": [
+      225
+    ],
+    "step": "building"
+  },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 225,
-      "branch": "auto/225-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
-      "step": "passed (make test; doc conflict with autopilot resolved e73edcdb); waits for batch 28 after #232; expect a doc-only conflict with #232 in docs/di-room3-cutscene.md",
-      "note": "motion override neon bit 11, -0.27% game thread host"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
