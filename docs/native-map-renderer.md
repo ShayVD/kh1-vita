@@ -1522,3 +1522,47 @@ cutscene's room reset; after it the GPU has caught up, and the room is rebuilt t
 lost the race (off2) walked that chain (`pending 1`), and so had another hash and `state` digests, with the same GS
 memory and registers. The hashes differ from #235's because the branch's code has changed since then. The single
 wait costs nothing measurable (the runs took 184-289 s, set by the VM's load).
+
+### natvb's allocator and natobj's reserve reset (#247, 2026-11-20)
+
+Two other places test `kh1_natvb_done` on the game thread and had the same race in threaded host runs:
+`natobj.c`'s reserve reset (`no_res_reset`: a full reserve is laid out again only once the GPU is past every stub drawn
+from it) and natvb's allocator in `natdraw.c` (`vb_free_oldest`, `vb_head_done`: the ring's oldest entry is freed only
+once the GPU has read the last record that names it, else it leaves the lookup and the allocation fails).
+
+**The change (host only).** `natdraw.c` gets `kh1_natvb_done_for(seq)`: the done count, and when `seq` is not yet done
+and the host has set `kh1_natvb_gpu_sync`, the hook is called and the count read again. `vb_free_oldest`,
+`vb_head_done` and `no_res_reset` read the count through it. natvbahead's guard (`vb_ahead`) is only reached with the
+head in flight, right after `vb_head_done`'s sync, so its plain read sees the same number. The hook is natdraw's own
+pointer, not natmap's, because natdraw.c's unit tests link without natmap.c. `host/null/main.c` sets both hooks to
+`host_natsync` under the same switch (`KH1_HOST_NATSYNC`, on by default; `0` turns both off). The Vita sets neither,
+so its tests are unchanged. The run's end prints a second natsync line, `... waits for the GPU frame's thread at
+natvb's and natobj's tests, M of them still behind after`. M counts tests whose entry was drawn in the frame not yet
+ended; that answer does not depend on timing either. `tools/host/hashsum.sh`'s natsync column takes the last natsync
+line, which is now this one; read natmap's count in the log.
+
+**Host check** (ARM Linux build, qemu-arm-static in kh1-armx, #238's flags, two runs at a time):
+
+| runs | route, flags | hash | GS digests (all / memory + registers) | natvb waits |
+| --- | --- | --- | --- | --- |
+| di3-on1..5 | `di3scene` | `cef85d30` (5 of 5) | `0b02bacb` / `ced922fa` (30) | 0 |
+| di3-off1, off2 | `di3scene`, `NATSYNC=0` | `5a1ba829` (both) | `61827a83` from frame 3,000 / `ced922fa` | – |
+| v13z-1, 2 | `di3scene`, `NATVB13=0` (#231) | `cef85d30` | `0b02bacb` / `ced922fa` | 0 |
+| v13t-1, 2 | `di3scene`, `NATVB13=2` (#231) | `c6fa5b51` | `0b02bacb` / `ced922fa` | 0 |
+| tt-on1..4 | `tt` (`goto=3,0,0`, 7,000 frames) | `9034b0ba` (4 of 4) | `4907998d` / `30d9e18b` (28) | 0 |
+| tt-off1 | `tt`, `NATSYNC=0` | `9034b0ba` | same | – |
+| mb2-on1..4 | `tt`, `NATVBMB=2` | four hashes | `f588ce27` / `0e49c678` (all six runs) | ~30,530 (30,401 still behind) |
+| mb2-off1, 2 | `tt`, `NATVBMB=2`, `NATSYNC=0` | two more hashes | same | – |
+
+With the default 24 MiB ring, neither route reaches the allocator's in-flight path or natobj's reset (0 waits), so
+their hashes were already fixed by #238. Both routes give one hash and the same GS digests in every run with natsync
+on. The two off runs on `di3scene` lose #238's race, as before.
+
+The 2 MiB ring (`KH1_HOST_NATVBMB=2`) forces the allocator into the in-flight path about 30,500 times. With natsync on,
+natvb's counters are now the same in all four runs (6,814 entries made, 26,393 dropped for room, 13,173 found no
+room). The off runs vary (5,969 and 6,097 made, 34,068 and 25,773 no room). The submission hash still varies with
+natsync on, through natjc's counters (`lists made`, `dropped (an entry they name freed)`, `no room`). natjc runs on
+the recording thread and reads `kh1_natvb_page_epoch`, which the game thread bumps when natvb frees memory
+(`vb_pages_freed`). When a recording sees a bump depends on how far that thread lags, so this is a second
+cross-thread race, not a test of the GPU's progress. Fixing it means handing the epochs over with each frame
+(`cmdbuf.c`), which is left to its own issue. The GS digests stay the same in all six runs.

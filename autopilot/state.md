@@ -38,19 +38,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-map-renderer.md"
       ],
       "agent": "a7d712e151c314539"
-    },
-    {
-      "issue": 248,
-      "branch": "auto/248-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-248",
-      "pids": [],
-      "started_at": "2026-11-20T21:01:39Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "docs/tt-room10-walks.md"
-      ],
-      "agent": "a271d8f26b9f17cb6"
     }
   ],
   "last_good": "ae552df464113ac4a2e2aa27c16606b962bc7159",
@@ -230,10 +217,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "autopilot-batch-33",
     "base": "ae552df464113ac4a2e2aa27c16606b962bc7159",
     "issues": [
-      236
+      236,
+      248
     ],
     "merges": [
-      "621f554f43303199976d28047df20ac4806cf182"
+      "621f554f43303199976d28047df20ac4806cf182",
+      "6e07f4bccdefcb9d6d98e4410661380f3a2c0674"
     ],
     "step": "open"
   },
@@ -341,3 +330,4 @@ continue.
 - 2026-11-20 19:56 phase 8: #224, #238, #218 gated (PASS) into autopilot-batch-32 with #246; batch 32 testing now (#236 still running, joins the next batch). Vita3K: none.
 - 2026-11-20 20:57 phase 8: batch 32 (#246 #224 #238 #218) PASS and merged (ae552df4): 10 routes exit 0, all scenes same; baseline batch-32. Closed #246, #224, #238; #218 needs-owner (console sndcore A/B). #236 gated into batch 33. Filed #247. Started #240, #244, #247. Vita queue README rewritten for 0.8.243. Vita3K: none.
 - 2026-11-20 21:01 phase 8: #240 out of scope (needs main.c and dmawalk.c), no attempt counted; split into #248 (per-hit counts, started) and #249 (the change, full scope). Vita3K: none.
+- 2026-11-20 21:49 phase 8: #248 gated (PASS) into autopilot-batch-33 with #236; counts noted on #249. #244, #247 running. Vita3K: none.
