@@ -9,7 +9,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 243,
+      "branch": "auto/243-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-243",
+      "pids": [],
+      "started_at": "2026-11-20T15:52:47Z",
+      "files": [
+        "host/ovr/pppstep.c",
+        "host/port/",
+        "host/vita/main.c",
+        "tests/host/pads/",
+        "autopilot/config.json",
+        "docs/"
+      ],
+      "agent": "abb17ed343179a22d"
+    },
+    {
+      "issue": 224,
+      "branch": "auto/224-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-224",
+      "pids": [],
+      "started_at": "2026-11-20T15:52:47Z",
+      "files": [
+        "tests/vita/",
+        "tests/port_selftest.sh"
+      ],
+      "agent": "aaf08c66f4ca1fe97"
+    }
+  ],
   "last_good": "79d5aaba",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-30",
@@ -272,3 +301,4 @@ continue.
 - 2026-11-18 18:20: the Bash tool's shell is zsh, which doesn't split an unquoted `$cfg`; an ad-hoc v3k_run.sh call from it passed all config keys as one argument (batch-5 rerun). Run routes only through `bash batch-test.sh` or split keys explicitly. #177: the tt2 scene has no enemies on this save (#192).
 
 - 2026-11-18 21:55: merged origin/main (12 commits: #164 progasync, #184 waterfall, vitaGL 0ea872a9 -> aebf01bb) into autopilot. The next batch carries those changes too; counter moves against batch-8 that its own issues can't explain may come from main.
+- 2026-11-20 15:52 phase 8: loop restarted after PR #237 merged into main (recorded with -s ours, state kept); stale job/hardware_pending cleared; started #243 (p1, skip hang) and #224; pick holds the rest (host/port/ overlap with #243). Vita3K: none.
