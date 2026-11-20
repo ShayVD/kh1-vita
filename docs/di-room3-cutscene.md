@@ -191,7 +191,8 @@ the same operations in the same order, no call per curve (the pass does nothing 
    (which runs the game's calls first), matched the base. So some state outside the pass depends on the game's calls being
    made; libvu0.c's own cos / sin memo (`vu0_cs`, filled by `sceVu0RotMatrix*`, which the fused form no longer calls) is
    the likely one, and a run-to-run difference points at a thread race on it or near it. At ~26 joints a frame (~120
-   samples) it is not worth more here; see "What is left".
+   samples) it is not worth more here; see "What is left". **#235 (stage 6) found the cause elsewhere: no state depends
+   on those calls, the memo is not shared, and the variation is the host pipeline's timing; the form is now on.**
 3. On the first full check run (before the fixes) the check mode hung: the form's results were what the check left in
    place, and the divergence above fed an angle the game's own `inl_wrap` loop never brings back into range (an
    infinite loop in `kh1c_func_001655e0` at frame 2,598). The check now puts the game's results back after each compare,
@@ -227,6 +228,111 @@ A small cut: the call per curve was the part of the pass that could go without c
 stays. On the Vita a call and its return are cheaper relative to the A9's float work than under qemu, so expect less
 there, not more. **Not measured on the Vita.**
 
+## Stage 6: the joints in one piece, and why the hashes varied (`neon=` bit 12, "mofuse", #235)
+
+2026-11-20, branch `auto/235-1` (on `auto/225-1`). The question from stage 5: why do runs that skip the game's
+`sceVu0RotMatrix*` calls for the ~26 joints a frame give a different submission hash and GS digests, and a different
+one from run to run, when every pass's results are the same? The suspect was `host/port/libvu0.c`'s cos / sin memo
+(`vu0_cs`), with `host/ovr/forms.h`'s (`kh1_ovr_cs`): either a race between threads, or later code reading what the
+calls leave behind.
+
+**The answer: neither.** The game never diverges. What varies is which of two equivalent paths the host's native map
+renderer takes for a few frames at the cutscene's room reset, and that choice depends on thread timing. It does so with
+or without the fused form.
+
+### What was looked at
+
+1. **The memos' threads.** `vu0_cs` is reached only through `vu0_cossin`, called only by `sceVu0RotMatrixX / Y / Z`
+   (and `sceVu0RotMatrix`). Those are called only by the game's code: `func_001626f0` and the other model code, the
+   overlays, `host/ovl/xs_dh_break`. `kh1_ovr_cs` is reached only through `ovr_cossin`, which only `ovr_p21` (P21's
+   override in `skel.c`, the skeleton pass in `ik.c`) and the fused joints call. The game's code runs on the game thread.
+   Its tasks (`host/port/tasks.c`) switch on that thread on the host, and hand over by kernel sync on the Vita. The
+   port's other threads never call libvu0 or `host/ovr`. These are the DMA walker (`dmaasync`), the GS worker, the GPU
+   frame and recording threads, the CD read, sound, log, watchdog and GPU-time threads. Both memos are in the game
+   thread alone.
+2. **The memos as state.** A slot answers only for its angle's exact bits (`key == bits`, `ok` set), with what `cosf` /
+   `sinf` gave for those bits. A filled or empty slot changes the time a call takes, never its result. Nothing else
+   reads either table. The host's libvu0 keeps no VU0 register state either: the emulated register file `PlatVu0` is
+   only for `vu2c` translations, and neither `sceVu0Rot*` nor the fused form touches it.
+3. **The fused form itself.** #225's binary (`kh1-arm-mo4`, `KH1_HOST_MOTIONFUSE`) was disassembled. The form does
+   what stage 5 describes: the memo lookup, `sincosf` on a miss, the three rotations as NEON rows, row 3 `(t, 1)`, the
+   product with the parent's matrix. A joint with an angle that is not finite takes the game's calls. It has no
+   out-of-bounds lane and no uninitialised read.
+
+### What the runs show
+
+The route, flags and checks are stage 5's (the `di3scene` route to frame 7,500, `KH1_HOST_VITALIKE=1`, stage 3's hash
+flags, so the GPU frame's work is on its own thread: `KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1`). The ARM Linux builds ran under
+qemu-arm-static in kh1-armx. Logs are in the worktree's `build/r235/`, not kept in Git.
+
+- **#225's binary reproduces it.** Fused ×3 and off ×1, side by side: hashes `55231689`, `cef56286`, `b92228ef`
+  (fused), `b92228ef` (off).
+- **The pictures are the same in every run.** The GS digest lines have three parts. `memory` (all 4 MiB of GS memory)
+  and `registers` match in every run. Only `state` differs from frame 3,000 on, and it also hashes gsmem's counters
+  (uploads, CLUT loads). Room 3 at 2,838 and the event at 2,850 are the same in every run.
+- **The hash follows natmap's `pending` count, one to one.** `pending` is in the end-of-run `natmap=3` line. Across all
+  24 runs (#225's 17 and this stage's first 7):
+
+  | `pending` | hash | runs |
+  | --- | --- | --- |
+  | 1 | `b92228ef` (the base) | all off runs but one, and some fused ones |
+  | 0 (chains 2,417) | `cef56286` | fused, and one off run below |
+  | 101 | `55231689` | fused |
+  | 12 / 9 | `2562adeb` / `0d1f28c6` | fused |
+  | 4 | `5cf2f42c` | #225's own `hash-off` run, **with the form off** |
+
+  `host/port/natmap.c` counts `pending` when the room key or generation changes and `kh1_natvb_done` (the sequence
+  number the GPU frame's thread has read up to) is still behind the room's last one. The chain or cell is walked instead
+  of drawn from the room, by design (`docs/native-map-renderer.md`, step 2). The cutscene's start resets the room. Whether
+  the GPU thread has caught up by then is a race. The walked path draws the same pixels (GS memory is unchanged) through
+  other commands, so the draw and vertex counts, CLUT loads and hash move. The fused form makes the game thread a little
+  faster here, which moves the odds, not the game.
+- **Every motion pass is the same, with the form on and off.** An instrumented build wrote one line per pass:
+  `KH1_HOST_MOTRACE`, not kept. Each line has the frame, `f`, the joint count, and hashes of the position matrix, the
+  joints and poses after the curves, and every joint matrix after the joints. Four threaded runs, fused ×3 and off ×1,
+  gave **identical 52,028-line traces**. Their hashes were `cef56286` for **the off run** and two fused ones, and
+  `b92228ef` for the third fused one. So the game is identical however the hash comes out.
+- **Without the GPU thread there is one answer.** `KH1_HOST_GPUQ=2` does the frame's GPU work in order with no thread.
+  With it, #225's binary gave fused ×2 and off ×1: all `30fa973e`, `pending 1`, and the same 30 GS digests as the
+  threaded base.
+
+So stage 5's "different cutscene" was the `state` digest and the hash, and the variation is the threaded host
+pipeline's. #231's "submission hash unreliable under load" is most likely the same race: `5cf2f42c` above is an off
+run. Stage 5's check-mode hang (item 3) most likely came from that check's own snapshot, which then restored only 64
+joint rows. The pass then ran on `D_00574F10` / `F20` overwritten by joint 64. The fixed check finds 0 differences
+with this form.
+
+### What was changed
+
+- **No lock or per-thread table.** Neither memo is shared, and making them so would only add cost. The single-thread
+  rule is now written at both tables and **checked on the host**. Each memo's first caller's thread owns it, and calls
+  from any other thread are counted: libvu0.c per call, and for forms.h's memo at each override that reaches it (P21,
+  the skeleton pass, the motion pass with bit 12). At the end the host prints `kh1-host: cos / sin memos: libvu0's N
+  calls, F from another thread; the overrides' M calls, G from another thread`; F and G must be 0. The check is not in
+  the Vita build.
+- **The joints in one piece**, `host/ovr/motion.c` `mo_joint_fused`: stage 5's form rebuilt in C. It is bit 12 of the
+  `neon=` mask, **on by default**. It runs inside the motion override (bit 11) and with the product's override on
+  (bit 1), whose NEON arithmetic it repeats. `neon=0xfff` (host `KH1_HOST_NEON=0xfff`) turns it off. Check mode is the
+  existing `KH1_HOST_MOTIONCHECK=1`, which compares the whole pass. The host's end line adds `J joints in one piece
+  (neon bit 12)`. The Vita's `neonprof=1` line lists `mofuse` with the other bits, at 0 calls, since it has no dispatch
+  of its own.
+
+### Measured on the host (this branch's final build)
+
+| run | result |
+| --- | --- |
+| `KH1_HOST_MOTIONCHECK=1` (threaded, bit 12 on) | **52,028 passes compared, 0 differ**, 196,270 joints in one piece; room 3 at 2,838, the event at 2,850 |
+| `KH1_HOST_GPUQ=2`, bit 12 on, two runs, and off (`KH1_HOST_NEON=0xfff`), one run | all three **hash `190aedab`, the same 30 GS digests**, `pending 101`; the same room and event frames |
+| the memos' thread check, every run above | `libvu0's 637,611-938,115 calls, 0 from another thread; the overrides' 84,165-218,060 calls, 0 from another thread` |
+
+This build's `GPUQ=2` hash is not #225 binary's `30fa973e`. That binary is an earlier build of #225, and here natmap's
+`pending` settles at 101, not 1. Within each binary every run agrees, with the form on or off. **Not measured on the
+Vita.** The cut is the ~120 qemu samples of stage 5's `func_001626f0` with its rotations, out of ~32,000, plus the
+product's call: about 26 joints a frame.
+
+**For hash comparisons on the host**, run with `KH1_HOST_GPUQ=2`, or compare the GS `memory` / `registers` digests and
+natmap's `pending`, not the submission hash alone.
+
 ## What is left
 
 Not done here, each worth its own issue:
@@ -236,10 +342,9 @@ Not done here, each worth its own issue:
    The host profile above does not see it (no `KH1_HOST_NATIVE`), so it needs a split on the Vita or a host profile
    with the native renderer on (`KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_NATIVE=1 ...` as the hash runs) before a
    cut is chosen. Drawing P13 natively is #127's.
-2. **The motion pass**: done in stage 5 as far as it stays exact (the curves inline, -7 % of the pass on the host). Left:
-   the joints in one piece, which needs libvu0.c's cos / sin memo (`host/port/libvu0.c` `vu0_cs`) looked at first: why a
-   run that skips `sceVu0RotMatrix*` for ~26 joints a frame draws a different cutscene each run though every pass's results
-   are the same (a thread race on the memo is the likely answer, and would be a bug of its own).
+2. **The motion pass**: done in stages 5 and 6 (the curves inline, the joints in one piece). The host's hash variation
+   that stopped stage 5 is natmap's GPU-progress race (stage 6). Making that deterministic on the host is its own issue:
+   for example, a host switch that waits for `kh1_natvb_done` in place of walking.
 3. **A Vita measurement of stage 3**: `di3scene` (or the owner's own play of the event) with the default build and
    with `neon=0x3ff`, `neonprof=1` for the coverage line; and a `KH1_FNPROF=1` VPK's `fnprof` of frames 3,300-7,200
    for the Vita's own ranking of this cutscene.

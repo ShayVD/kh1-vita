@@ -18,14 +18,34 @@ typedef f32 Mtx[4][4];
 /* 0.0.33: the rotations' cosf / sinf remembered by the angle's bits (the same argument, the same results: libm's own), a
  * direct-mapped table of 4096; the Dive's stained glass takes three angles a shard, 2,500 shards a frame, most of them
  * the same as the frame before until the shard falls.  The game thread is the only caller (the port's other threads do
- * not use libvu0).  KH1_VU0_NOMEMO calls libm every time */
+ * not use libvu0).  KH1_VU0_NOMEMO calls libm every time.
+ *
+ * #235 (docs/di-room3-cutscene.md stage 6): the memo is a cache, not state: a slot answers only for its angle's own
+ * bits, with what cosf / sinf gave for them, so whether a call filled it changes no later result.  It is not locked:
+ * its only callers are the game's code (sceVu0RotMatrix*, from the game thread and its tasks, which share that thread),
+ * never the DMA walker, the GS worker, the GPU or recording threads, the read, sound or log threads.  The host checks
+ * that: the first caller's thread owns the table and calls from any other are counted (kh1_vu0_cs_foreign, printed at
+ * the end by host/ovr/ovr.c; 0 is the only right answer). */
 #ifndef KH1_VU0_NOMEMO
 static struct {
     u32 key, ok;
     f32 c, s;
 } vu0_cs[4096];
 #endif
+#if !defined(KH1_VITA) && !defined(KH1_PS2)
+#include <pthread.h>
+u32 kh1_vu0_cs_calls, kh1_vu0_cs_foreign;
+static pthread_t vu0_cs_owner;
+static void vu0_cs_thread(void) {
+    pthread_t t = pthread_self();
+    if (kh1_vu0_cs_calls++ == 0) vu0_cs_owner = t;
+    else if (!pthread_equal(t, vu0_cs_owner)) kh1_vu0_cs_foreign++;
+}
+#else
+#define vu0_cs_thread() ((void)0)
+#endif
 static void vu0_cossin(f32 a, f32 *c, f32 *s) {
+    vu0_cs_thread();
 #ifndef KH1_VU0_NOMEMO
     union { f32 f; u32 u; } k;
     u32 i;
