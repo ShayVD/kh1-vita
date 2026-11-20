@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 233,
-      "branch": "auto/233-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-233",
-      "pids": [],
-      "started_at": "2026-11-20T05:45:00Z",
-      "files": [
-        "host/port/",
-        "host/null/pipes.c",
-        "host/vita/main.c",
-        "tests/host/cmdbuf_test.c",
-        "docs/native-map-renderer.md"
-      ],
-      "note": "gate passed 2026-11-20 08:20 (make test rc=0, clean with 225/211; doc conflict with 235-1 to resolve by hand); queued for batch 29"
-    },
-    {
       "issue": 211,
       "branch": "auto/211-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-211",
@@ -52,10 +37,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "based on auto/225-1"
     }
   ],
-  "last_good": "bdfe6463",
+  "last_good": "897f309e",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-28",
-    "commit": "bdfe646384761a0eff413cc8c5c82cd4ddf1173a"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-29",
+    "commit": "897f309e4e684a35c9fd01141fef2e40457a078d"
   },
   "hardware_runs": [
     {
@@ -224,14 +209,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": {
-    "n": 29,
-    "branch": "autopilot-batch-29",
-    "issues": [
-      233
-    ],
-    "step": "building"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -253,7 +231,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "title": "Phase 8 performance: autopilot batches 16-27",
       "head": "feat/autopilot-phase8-batches16-27",
       "state": "open",
-      "note": "batches 16-28 pushed (65a93d89); title says 16-29. CI 'tools' not started: GitHub Actions billing"
+      "note": "batches 16-29 pushed; CI 'tools' not started: GitHub Actions billing"
     }
   ],
   "notes_kit": [
