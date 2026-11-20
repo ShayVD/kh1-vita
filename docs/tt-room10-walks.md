@@ -291,10 +291,72 @@ compares the draws with the parse of the fully written batch.
 ### New work found
 
 - About 13 % of the hits still take the old path because their masked unpack was not held (its words gathered in
-  pieces, or more than `NC_MAX` unpacks before the run). A count of why, then holding those, would cover them.
+  pieces, or more than `NC_MAX` unpacks before the run). A count of why, then holding those, would cover them. Done
+  in #206 (below): it was the queue's size every time.
 - The Gummi programs' set-up run (from 000) loads vf30 from qword 00c of its TOPS buffer, a qword its own data does not
   write: it reads whatever batch was last there. Harmless for nd_gum's draws (vf01-12 only); worth knowing for any
   later native form of C0's clipper.
+
+### #206: the hits whose masked unpack was not held
+
+2026-11-19. Files: host/port/vu1.c (the counts `kh1_vu1_gs_why`, `NC_MAX` / `NC_MAX0`), host/port/vu1_draw.h
+(`ndg_why`, the line). No new switch: `gumskip=0` is still the A/B switch and `gumskip=2` the check mode.
+
+**The count.** Each batch's masked unpack (0x78) now records why it did not reach its run held (`gs_w78`, set where it
+is held, where it is written at once, and by the cause of the flush that writes it early). A natgummivb hit that takes
+the old path counts that reason. With `gumparts=1` (host `KH1_HOST_GUMPARTS=1`) vu1_draw.h prints the totals so far
+every 16,384 such hits and every 262,144 Gummi batch runs:
+
+    kh1-vu1: gumskip: H hits without their fills, N with them: masked unpack held but not taken A; not held: in pieces B,
+    queue full C, other D; written before the run: a later unpack and the queue full E, a later unpack not held F, the
+    send's end G, natcall's owed I, other J; P masked unpacks in pieces; at most M unpacks held
+
+It is printed from vu1.c's side on purpose. host/vita/main.c's watchdog and host/null/main.c's end-of-run lines are not
+in this change's files, so the line is opt-in profiling with `gumparts=1` on both platforms.
+
+On the host (ARM build under qemu-arm, gummi_en.txt to frame 10,000, the setup of "Host evidence" above, plus
+`KH1_HOST_GUMPARTS=1`), before the change, the last line: **every one of the 131,072 hits counted had its 0x78 held and
+then written early because a later unpack of the same batch found the queue full** (8 entries). No batch had its words
+in pieces (0 masked unpacks gathered), none was cut by the send's end, natcall's owed unpacks or another run, and no
+held 0x78 was refused at the run. The run's totals: 1,117,110 natgummivb hits, 970,813 without their fills, so
+146,297 (13.1 %) by the old path.
+
+**The change.** The queue holds up to 32 unpacks (`NC_MAX`) while a Gummi program is in micro memory (`gs_live`). The
+other natchain readers (P18, P11, P10, P0 / P4, P13...) keep the old 8 (`NC_MAX0`), and so does natcall's owed list
+(`nc_owe`), so their batches are handled exactly as before. The largest Gummi batch in the flight held 15 unpacks.
+
+| gummi_en.txt to frame 10,000, gumskip=1 | before (8) | after (32) |
+| --- | --- | --- |
+| Gummi batch runs that found their unpacks held | 1,159,199 | **1,305,906 (all)** |
+| natgummivb hits / drawn without their fills | 1,117,110 / 970,813 (86.9 %) | 1,117,110 / **1,117,110 (100 %)** |
+| hits by the old path (fills written) | 146,297, all "a later unpack and the queue full" | **0** |
+| qwords never written | 121,410 K | 141,765 K |
+| VIF1 walks / feeds / held unpacks written late (ms) | 54,806 / 10,683 / 2,551 | 44,004 / 7,724 / 1,393 |
+| process CPU time (ms) | 179,446 | 142,350 |
+
+The draws are the same (the same 1,117,110 hits, 1,337 entries made, 186,076 not cacheable). The times are from
+two separate runs on a shared VM under qemu. They show the direction (the late writes fall by 45 %), not the Vita's
+gain.
+
+**Check mode** (`KH1_HOST_GUMSKIP=2`, the same build, gummi_en.txt to frame 9,000 from the start, so every hit writes
+its unpacks too and VU memory is always as written):
+
+| gummi_en.txt to frame 9,000, gumskip=2 | before (8) | after (32) |
+| --- | --- | --- |
+| batch runs that found their unpacks held / hits found from them alone | 673,785 / 556,798 | 753,034 / **635,807** |
+| hits by the old path (fills written, natgummivb's own lookup) | 79,009 | **0** |
+| hits' decoded qwords against VU memory after the write | 0 differ | **0 differ** |
+| hits' draws against the parse of the written batch (natgummivb=2's compare) | 612,741 payloads, 0 differ | 744,757 payloads, **0 differ** (106 colour channels one level off in both) |
+| hits that read a word or a vf01-12 the skip left | 0 | **0** |
+| later runs made both ways / differ | 360,283 / 18 | 282,535 / 18 |
+
+There are 18 differing later runs in both builds. Each one printed (the first 8 of each run) is F1's known case:
+P100 (C0) from its idle entry 0c6, its kicks or end PC differing with only **vf30** differing before it (the set-up
+run's read of qword 00c, "The two" above). On the console nd_gum draws those runs. The first run's window was
+8,500-9,000, so it saw 2 of them; this run checks from the start of the run.
+
+The console or Vita3K run of "The console run that should confirm it" now expects the `gumskip=1:` line's "drawn
+without their fills" at about all of the hits (not ~87 %), and `VIF1 data by code` 0x78 and the late writes lower again.
 
 ## F3 made: `gumhome` (#197)
 
@@ -522,3 +584,297 @@ That is three subsystems (texcache, shader generator, natgummivb's entries) for 
   exact except for depth ties.
 - **A Vita3K `gumtex=1` run** on the `gummi` route once a batch VPK has this change, for the Vita3K counts beside the
   host's.
+
+## F3c: the Gummi's alpha, checked for an exact blend-off (#209)
+
+2026-11-19. Follow-up to F3b's first "new work found". The question: does every fragment a Gummi op keeps have
+As = 128? Where it does, the op's `add/1/1-sa` blend gives Cs exactly. The op could then draw opaque (no read of the
+target), and F3b's reorder would be exact except for GEQUAL depth ties. **It does not hold for nearly every op: 66 %
+pass, and no frame passes whole. So no blend-off issue is proposed.** The only code change is the measurement:
+config.txt `gumtex=2` (host `KH1_HOST_GUMTEX=2`). It is profiling and off by default. It also turns on everything
+`gumtex=1` counts. Files: host/null/pipes.c (`ga_op`, `ga_frame`, the host's end-of-run lines) and host/vita/main.c
+(the switch, now `atoi(v) & 3`, and the watchdog's `gumtex=2:` line).
+
+### What it checks
+
+For each Gummi native op, at the same point as F3b's `gt_op`, on the GPU thread:
+
+- **Colour blocks.** Every block the op hands over (`mats[2 + b]`, natgummivb's order) must give the vertex alpha
+  128. The shader's alpha is floor(clamp(A.w, 0, 255)) from row 3 (shadergen.c), so A.w must be in [128, 129). The
+  count also notes blocks that pass without being exactly 128.0.
+- **Palette.** For a TCC 1 texture, the palette entries the texture uses must have alpha 0 or 128. "Uses" means the
+  indices the texture cache holds for the bound slot, scanned once per slot content. The alphas come from the bound
+  palette slot (raw GS alpha, 0x80 = 1.0). With MODULATE and Af = 128, As = At.
+- **Alpha test.** It must keep As = 128. When an entry of alpha 0 is in use, it must also discard As = 0
+  (`kh1_atest` with the state's ATST / AREF).
+- **Filter.** A texture with an alpha 0 entry in use must not be filtered bilinear. A filtered edge mixes 0 and 128
+  into alphas between them, and the test (GREATER 0) keeps those.
+- **Anything else** that could make As otherwise: a blend that is not ALPHA 0x44, TFX other than MODULATE / DECAL,
+  TEXA, an uncached record, or a slot that cannot be read.
+
+An op that passes all of these is "exactly opaque". A third segment kind counts F3b's reorder with only such ops
+(`kh1_pipes_gt[22..24]`). The slots are read on the GPU thread while the GS worker may refill one. A slot used by a
+draw of the current frame is not refilled, so at most a stale frame's op could be miscounted.
+
+### Host evidence
+
+F3b's setup (ARM build under qemu-arm, gummi_en.txt to frame 9,000, the same environment, a card holding saves
+04-06 only) with `KH1_HOST_GUMTEX=2`. The `gumtex=1` line and natvbjoin's counts match F3b's exactly (536,067 ops,
+225,385 state changes; 160,611 "another state"), so the check changes nothing drawn. Log:
+runtime/autopilot/runs/auto-209-1/gumtex2.log.
+
+| over the 866 frames with a Gummi op | |
+| --- | --- |
+| ops checked | 536,067 |
+| **exactly opaque** | **355,504 (66.3 %)**; every passing block's A.w was exactly 128.0 |
+| frames where every op passes | **0**; at most 327 failing ops in one frame |
+| failing: a colour block's A.w not 128 | 31,571 ops; 50,084 of 1,618,967 blocks |
+| failing: a palette alpha in use other than 0 / 128 | 106,020 ops |
+| failing: bilinear on a texture with an alpha 0 entry | 150,736 ops |
+| failing: the alpha test, or anything else | 0, 0 |
+| textured ops | 221,833; **all 150,736 that use an alpha 0 entry are filtered bilinear** |
+| F3b's reorder with only the exact ops | 63,098 segments, 13,361 changes in them, **7,631 after the best order** |
+
+An op can fail for more than one reason, so the failure rows overlap.
+
+**Why ops fail:**
+
+- **Translucent blocks.** The failing blocks' floor(A.w) is 96 (35,205 blocks), 64 (7,459), 32 (6,993), and 24, 48
+  and 72 (~150 each). These are parts drawn at 75 %, 50 % or 25 % alpha by the game's own colours
+  (which parts was not traced). Their blend is real, and they must stay ordered after what is behind them.
+- **Graded palettes.** Of the textured ops, 210,619 use an entry of alpha 128 and 150,736 use alpha 0. Nearly every
+  value from 1 to 127 is also in use, in 754 to 40,400 ops each. The P4 / P8 textures have soft (anti-aliased or
+  glowing) edges in their palettes.
+- **Filtered cut-outs.** Every textured op that uses an alpha 0 entry samples bilinear. Even a pure 0 / 128 palette
+  would give in-between alphas at its edges, which the GREATER 0 test keeps and the blend mixes.
+
+So the ops that pass are mostly the untextured flat parts (314,234 ops, 59 %, one state) less the translucent ones,
+plus at least 41,000 textured ops whose textures use only alpha 128.
+
+### What it means for F3b's two ideas
+
+- **An exact blend-off for every Gummi op: no.** A third of the ops need the blend. A per-op blend-off is still
+  exact for the 66 % that pass. It would need the colour block test on the game thread when the entry is handed over
+  (the A.w values are in `ndg_mats`) and a second pipeline per state. That second pipeline adds the very "another
+  state" breaks F3b counts whenever a translucent and an opaque block meet. Its GPU saving (no target read for
+  two-thirds of the Gummi's fragments) can only be priced on the console. It is not proposed as an issue here; see
+  "New work found".
+- **An exact reorder: worth almost nothing.** Restricted to the exact ops, the reorder's segments hold 13,361 state
+  changes. The best order would leave 7,631, saving 5,730 changes of the run's 225,385 (2.5 %, ~6.6 a frame). The
+  exact ops are mostly the flat state, already in long runs. The changes F3b counted come from textured ↔ flat steps,
+  and the textured side is where the failures are.
+
+### Vita3K
+
+The counts need a VPK with this change, which is the coordinator's batch. For context, batch 15's `gummi` run with
+`gumtex=1` (runtime/autopilot/runs/batch-15/gummi-gumtex/kh1.log, 15 windows) shows the same shape as the host: all
+ops blended and alpha-tested, 0 reorderable, and "blend and alpha test left out" bounds of about 10,400-18,200
+changes a window falling to 1,350-2,800. A `gumtex=2` run on the `gummi` route should show the same ~66 % pass rate
+and the same three failure kinds, if the game draws the same parts.
+
+### New work found
+
+- **A Vita3K `gumtex=2` run** on the `gummi` route once a batch VPK has this change, for the console-side counts
+  beside the host's.
+- **Optional, only if a console run shows the GPU fill limits the flight:** a per-op blend-off for the exactly-opaque
+  Gummi ops (the 66 %). Decide it on the game thread from the hit's colour blocks and the texture's palette alphas.
+  Price it first with a console `gumtex=2` run and the GPU time F3b's console run gives. Without a fill-bound
+  console run, it is not worth filing.
+
+## #211: the VU1 runs of the flight, and `gumknown`
+
+2026-11-20. The owner's hand-played flight on 0.8.226 (`runtime/hw-manual-20261119/kh1.log`, default config) shows about
+12 pictures/s. The game thread is busy for the whole window, and its DMA walks are almost all VIF1. Of that, the
+`vu1:` line gives 1,076-1,122 ms to "VU1 programs" in about 37,000-39,000 runs a window, even though ~27,000 of the
+batches are natgummivb hits. Two parts: a per-program and per-path split of that time (opt-in, with `gumparts=1`),
+and a change that cuts the largest part (`gumknown`, on by default). Files: host/port/vu1_draw.h (`vpc_note`,
+`kh1_vu1_gumvpc_line`, `ndg_sub`, `ndg_verdict`, `gk_*`, `ndg_skip`), host/port/vu1.c (two lines in `start_run`),
+host/vita/main.c and host/null/main.c (the switch and the lines).
+
+### What the "VU1 programs" time is
+
+A "VU1 run" in the `vu1:` / `vu1 programs:` lines is one start of a Gummi program (C0 / C1 / C3: P100 / P101 / P103),
+and its time is everything `start_run` does for it. With natgummi on, a batch run never runs the program: `nd_gum`
+takes it. A natgummivb hit *is* such a run: the time is nd_gum's native side (the held unpacks checked, hashed and
+looked up, the matrices read, the entry's payloads handed over). Only the programs' set-up runs (from 000, one per
+buffer or program change, no batch) run the translated C. So the 37,000 runs do not "still run" next to the GPU
+entries; they are the GPU entries' hand-overs, and what costs is the work around each hit.
+
+The console already says how those runs split, in `gumparts=1` (#183), which the PR #210 deterministic runs had on.
+`runtime/hw-pr210/dg-on/kh1.log` (0.8.226's VPK, the `gummi` route on the Vita, `cdasync=0 snd=0 gumparts=1`), medians
+of the 16 windows in the benchmark's frames 7,200-8,100 (27 pictures a window):
+
+| a 2 s window | ms |
+| --- | --- |
+| game thread busy / VIF1 walks | 1,953 / 1,580 |
+| `vu1:` (P103 564 in 19,930 runs, P101 201 in 10,695, P100 186 in 3,122) | 962 (33,613 runs) |
+| `gumparts=1:` the command list's check | **266** (22,458 batch runs found their unpacks held) |
+| the hash and lookup | 235 (23,028 lookups) |
+| the hits' hand-over (the matrices, the home, the payloads) | 249 (21,740 hits) |
+| the parses | 145 (3,692: scroll slots 2,376, blocks 1,373) |
+| the rest of `vu1:` (the set-up runs, start_run's own work) | ~70 |
+
+The owner's window at frame 4,658 has the same programs in the same shares (P103 607 ms in 21,717 runs, P100 311 in
+8,542, P101 159 in 9,154; 34,302 of the 39,414 runs are batches, the other ~5,100 set-up runs).
+
+**The largest part is the check, and it is #196's.** With `gumskip=0` the same check reads VU memory and takes 17-28
+ms for 13,000-20,000 lookups (`runtime/hw-pr210/gummi-off`, frames 7,221-7,463). With `gumskip=1` it walks the header
+and the command list through `ndg_vq`, which decodes each qword from the held unpacks (a search of up to 15 held
+unpacks and an element decode a read), then tests the cover: ~12 µs a batch run against ~1.4 µs. The hash and lookup
+also grew (the cover test is timed in it). #196 still paid: its fills cost more than this. But the check is now the
+largest single part of the hits, and it is the same work every frame for the same batch.
+
+### The split, opt-in: `gumparts=1`'s second line
+
+With `gumparts=1` (host `KH1_HOST_GUMPARTS=1`) the watchdog now also prints, and the host at its end:
+
+    kh1-vita: gumparts=1 by entry: VU1 runs by program and entry (1 in 8 timed): P103 from 0a0 T ms (N), ...,
+    the rest T ms (N); the Gummi programs' runs by path: hits without their fills, hits with their fills, parses,
+    given back, no batch (T ms (N) each); the hits' parts (ms): set-up, walk, cover, hash, lookup, gumknown,
+    matrices, home, payloads
+
+- **By program and entry:** every translated run's whole time in `start_run` (what `vu1 programs:` gives a program),
+  keyed by its program and the PC it starts from, the 12 dearest of the window and the rest summed.
+- **By path:** the Gummi programs' runs by what nd_gum did: a natgummivb hit without its fills (`ndg_skip`), a hit with
+  them written first (the old path), a parse, a run given back to the program, or no batch (the set-up run from 000,
+  another entry).
+- **The hits' parts** (1 run in 8 timed, x8): the time up to gumknown's lookup with the held test (`gumknown`), the
+  raw hash, the decode's set-up and header (`set-up`), the command list's walk, the cover test, natgummivb's lookup,
+  the matrices (`ndg_mats`), the home (`kh1_natvbgum_at`), the payloads handed over. With `gumknown=0` the first part
+  falls into `set-up`.
+
+Off (the default) it costs a flag test a run. On, a timed hit reads the clock up to nine more times (on the Vita a
+system call, ~0.7 µs each, so profile with it and measure without it).
+
+On the host flight (gummi_en.txt, the fork children below, frames 8,600-10,000, gumknown=0):
+
+| program from entry | runs | what it is |
+| --- | --- | --- |
+| P103 from 0a0 | 420,867 | C3 batches (natgummi3's hits) |
+| P103 from 02c, P101 from 02c, P100 from 02c | 82,951 / 99,900 / 6,012 | batches started at the programs' other batch entry |
+| P100 from 0c6, P101 from 0c1 | 79,983 / 68,850 | C0 / C1 batches |
+| P101 / P103 / P100 from 000 | 99,900 / 82,951 / 6,012 | the set-up runs: one before each batch run from 02c, run as C |
+
+| path | runs | ms (k0a / k0b) |
+| --- | --- | --- |
+| hits without their fills | 660,632 | 54,825 / 45,276 |
+| hits with their fills | 0 | 0 |
+| parses (scroll slots, blocks) | 97,931 | 13,328 / 11,099 |
+| given back | 0 | 0 |
+| no batch (set-up runs) | 188,863 | 2,626 / 2,376 |
+
+So on the host every VU1 run of the flight is a Gummi program, and every one that reaches nd_gum with a batch is drawn
+natively; the translated C runs only in the set-up runs, ~5 % of the time. The console's ~5,100 runs a window that
+are not batches are these set-up runs. The hits' parts under qemu (k0a / k0b, ms): set-up 7,065 / 5,364, walk 5,607 /
+4,775, cover 2,064 / 2,413, hash 2,673 / 2,092, lookup 2,195 / 1,920, matrices 7,318 / 6,081, home 2,654 / 2,293,
+payloads 33,915 / 29,166. qemu's payload hand-over (the pool's room and the op on the GS queue, a system call or two
+under qemu) is far dearer than the Vita's, where gumparts gives the hand-over about the same as the check; the parts
+that do not touch the queue (set-up, walk, cover: 14.7 / 12.6 s) are the ones `gumknown` removes.
+
+### The change: `gumknown` (on by default)
+
+config.txt `gumknown=` (host `KH1_HOST_GUMKNOWN`; `KH1_HOST_FORK_GUMKNOWN=A,B,...` for fork children): **1 the
+default**, `0` walks every batch as before (the A/B switch), `2` the check mode. Only with `gumskip=1`.
+
+- The walk of the header and command list through `ndg_vq` and the cover test depend only on the held unpacks (codes,
+  addresses from the batch's base, CL / WL, sign, MASK / ROW / COL, words: what `ndg_rawhash` already hashes for
+  natgummivb's key) and on the routine table's qwords at 1021 + mm, which may be VU memory's.
+- So the held unpacks are now hashed first (natgummivb's lookup needs that hash anyway). The verdict of a walk that
+  passes is kept in a two-way set (512 sets) under the key and the hash: the masked unpack's EE words and length, the
+  kind, the number held, the raw hash. It keeps the decode's short way, the batch's extent (for the check mode of
+  #196) and the routine table's addresses (at most 8; more is not kept, counted).
+- A batch run that finds its verdict reads only those routine slots again, through `ndg_vq` as the walk did, and
+  goes straight to natgummivb's lookup. A batch with a UV scroll slot that passes the rest keeps its verdict too: it
+  is never a hit (natgummivb does not cache it), so nd_gum goes its own way at once instead of walking it twice.
+- Anything else (a new batch, other words, a routine slot that changed, a slot taken by another batch) walks as
+  before and keeps its verdict.
+
+The line, on the Vita a window and on the host at the end:
+
+    kh1-vita: gumknown=1: K Gummi batch runs took a kept verdict (no walk; S of them a scroll slot's), W walked (V
+    verdicts kept, X not: more routine slots); check mode: C compared, D differ
+
+**The check mode** (`gumknown=2`): a kept verdict is found as with 1, and the batch is walked anyway; the two verdicts
+(scroll slot, short way, extent, routine slots) are compared, and the walk's is used. A kept verdict for a batch the
+walk fails counts as a difference too.
+
+### Host evidence
+
+ARM build of this branch (`tools/vita/build.py --linux-arm --gxm`, kh1-armx, qemu-arm-static), tests/host/pads/
+gummi_en.txt with `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_TRACE=2 KH1_HOST_VU1=1` and the card with saves 04-06
+(the setup of "F1 made"). Logs in the worktree's `build/s1/build/r211/`, not kept in Git.
+
+**Check mode**, `KH1_HOST_GUMKNOWN=2 KH1_HOST_GUMPARTS=1`, frames 0-10,000:
+
+| | |
+| --- | --- |
+| Gummi batch runs that found their unpacks held | 1,305,906 |
+| of them found a kept verdict / walked (and kept one) | 1,212,002 (92.8 %) / 93,904 |
+| kept verdicts compared with the walk | 1,212,002, **0 differ** |
+| natgummivb's hits, entries made, not cacheable | 1,116,023, 1,164, 186,076: the same as `gumknown=0` |
+| #196's counts (hits without fills, 0 not covered, 141,681 K qwords not written) | unchanged |
+
+**Draws.** `KH1_HOST_HANDDIG=1` digests everything VU1's side hands to the GS side a frame (the kicks and the native
+payloads). With `KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=500`, two runs to frame 9,000 (`gumknown=0` and `1`): the 9,000
+frames' hand-over digests are the same, and so are the 18 GS digests (state, memory, registers; frames 500-9,000,
+the flight from ~8,400). natvbjoin's counts are the same too (726,918 runs joined).
+
+**Pictures.** The `--gxm` stand-in with the recorder (`KH1_HOST_GSQ_CHECK=1000 KH1_HOST_GXM=51 KH1_HOST_GXM_START=8701
+KH1_HOST_GXM_HASH=1`), to frame 8,880, `gumknown=0` and `1`: the 12 picture hashes of frames 8,720 / 8,771 / 8,822 /
+8,873 (the display, the 3D target and the slot target) are the same, and so are the GS digests. As for #196 and #197,
+the stand-in has no pipeline for natgummivb's lit entries, so the pictures show the rest untouched, not the ship; the
+hand-over digests above are what show the ship's draws are the same. Vita3K window captures or the console should still
+look at the flight.
+
+**Time.** `KH1_HOST_FORK=8600` with four children, gumknown 0 / 1 / 1 / 0 in that order, each to frame 10,000
+(`KH1_HOST_CLOCK=2`: each thread's CPU time; 758,563 Gummi batch runs, of which 698,377 found a kept verdict, 49,389
+of those a scroll slot's). ms after the fork; the hand-over digests of all four are the same in all 1,401 frames:
+
+| child | gumknown | VIF1 walks | VU1 programs | hits (path) | set-up + walk + cover | gumknown's part | process CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| k0a | 0 | 88,727 | 70,780 | 54,825 | 14,736 | | 125,052 |
+| k1a | 1 | 61,750 | 48,880 | 36,090 | 2,099 | 3,143 | 91,100 |
+| k1b | 1 | 57,619 | 45,582 | 32,639 | 1,155 | 2,849 | 85,761 |
+| k0b | 0 | 78,624 | 58,752 | 45,276 | 12,552 | | 108,243 |
+
+The walk, cover and set-up fall from 12.6-14.7 s to 1.2-2.1 s, and the new part (the held test, the set's lookup and
+the routine slots read again) is 2.8-3.1 s: about 9-10 s less of the hits' 45-55 s. The whole VIF1 walk fell more than
+that in these runs (-24 s on average), so part of the rest is the shared VM's noise: the hits' other parts (the
+payloads, the matrices) also read lower in both gumknown=1 children. Treat -10 s (about -12 % of the walk under qemu)
+as the change's own share.
+
+### What the console should show
+
+On the Vita the check is ~12 µs a batch run (`gumparts=1`, above), against ~1.4 µs with VU memory written. With about
+93 % of the runs taking a kept verdict, the check's 266 ms a window and the cover test inside the hash and lookup's
+235 ms should mostly go, less the new part (a set lookup and one or two routine slots decoded). Expected, not
+measured: **VU1 and the VIF1 walks 150-250 ms lower a window** in the flight (of 962 and 1,580), the game thread
+still the limit, and the pictures a window up by about the same share while it is.
+
+- **Vita3K** (the coordinator's batch, the `gummi` route, `gummi-warp-hole-flight` at 7,200-8,100): `walk split`'s
+  VIF1 ms and `vu1:` lower than batch 26's; the new `gumknown=1:` line with "took a kept verdict" at about 90 % of the
+  `gumskip=1:` line's "found their unpacks held", and "0 differ". An A/B: the same route with `gumknown=0`. Adding
+  `gumparts=1` gives the `by entry` line and the parts; take the timing from a run without it.
+- **The console:** the same, and `[O5]` pictures a window. A run with `gumparts=1` shows whether the hand-over (249 ms)
+  is then the largest part.
+
+### New work found
+
+- **The hand-over is next.** After gumknown a hit is the matrices (`ndg_mats`: fin() of the light and colour rows and
+  the multipliers decoded through `ndg_vq`), the home (`kh1_natvbgum_at`: a memcmp of the matrices and a bucket
+  search for the copy) and one pool room plus one GS queue op per payload item (`nd_out` / `nd_give`, `nat_sum`). On
+  the console that was 249 ms a window for 21,740 hits (~11 µs). Handing a hit's items over as one op, or keeping the
+  last hit's matrices when the registers did not change, are the candidates; a console `gumparts=1` run should price
+  them first.
+- **The old path's hits on the console.** `dg-on` shows 2,880 natgummivb hits a window taking the old path (fills
+  written, `natgummivb=1:` 21,740 hits against `gumskip=1:` 18,861 without fills), where the host has none. #206's
+  reason count (`kh1-vu1: gumskip:`, printed with `gumparts=1`) did not reach the Vita log; a Vita3K run with
+  `gumparts=1` would say which reason it is.
+- `vu1 programs:` shows "4194083 K pairs, 0 ns a pair" for a program in some windows: its pair count goes backwards
+  (a run whose `st.insns` is lower after than before, likely the interpreter's `why == 2` path or a run nd_gum
+  takes). Cosmetic, but it hides the ns a pair.
+- Host: the `--gxm` binary with `KH1_HOST_GXM` and the recorder on (`KH1_HOST_GSQ_CHECK`; with `KH1_HOST_GSQ=1` the
+  same, those runs were stopped) prints nothing from gummi_en.txt's frame 4,810 for ~25 minutes on the loaded VM (one thread busy, before any Gummi batch;
+  #232's `kh1-arm-gxm` does the same, so it is not this change), then goes on: a picture run to 8,880 took ~2 hours.
+  Worth a look if host picture runs are to stay practical (what the stand-in does every frame there with no picture
+  asked for until `KH1_HOST_GXM_START`).

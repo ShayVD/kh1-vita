@@ -1,4 +1,36 @@
-# The sound on core 1 by default (0.7.10)
+# The sound's default core
+
+## 2026-11-19 (#213): floating over cores 0-2 again
+
+With no `sndcore=` line, and core 3 refused (no CapUnlocker), the tick thread and the mixer now run on **any of cores
+0-2** again. `sndcore=1` pins them to core 1 as 0.7.10 to 0.8.x did, and is the off switch for this default. The log
+says `kh1-vita: sound: core 3 refused (0x80028025), the sound on cores 0-2 (the default; sndcore=1 pins it to core 1)`.
+
+**Why.** In Traverse Town's fights (world 3 room 24, the owner's hand-played runs on build 0.8.226), core 1 was full:
+- The GS worker's particle draws (`w_ppp_ref`) took 400-850 ms a 2 s window.
+- The sound took 650-800 ms on the same core.
+- The game waited 300-840 ms a window for the GS worker.
+
+With `sndcore=-1` (floating), in the same room with a fight:
+
+| room 24, whole stay | core 1 (0.7.10 default) | floating (`sndcore=-1`) |
+| --- | --- | --- |
+| pictures/s (mean) | 22.9 | 24.8 |
+| worst 2 s window | 8.5/s | 14.0/s |
+| 10th percentile | 16.5/s | 18.5/s |
+| game's wait for the GS worker, busy windows | 300-840 ms | 150-470 ms |
+
+Logs: `runtime/hw-manual-20261119-tt/kh1.log` (core 1) and `runtime/hw-manual-20261119-sndcore/kh1.log` (floating).
+These were two hand-played fights, not frame-identical runs. The 0.6.0 walk measurement below (+0.7 pictures/s for
+core 1 in the First District without a fight) still stands. The fights' gain is the larger one, and the owner chose
+floating.
+
+`gsworker=0` / `gsworker=2` still move an unset `sndcore` to core 1 (no GS worker there), and a DMA walker on core 3
+still moves it to core 0, as below.
+
+---
+
+## 0.7.10: the sound on core 1 by default (superseded by the section above)
 
 Written 2026-11-15. Branch `feat/sndcore-default`.
 

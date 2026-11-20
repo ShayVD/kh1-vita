@@ -27,6 +27,7 @@
 #include "platform/vertex.h"
 #include "platform/canvas.h"
 #include "platform/ring.h"
+#include "../port/ppp_batch.h"
 #include "platform/natmap.h" /* (natmap T1: KH1PipesT1) */
 #include "platform/cmdbuf.h"
 #include "platform/gxmrec.h"
@@ -34,6 +35,7 @@
 #include "platform/primprep.h"
 #include "platform/palcache.h"
 #include "platform/texcache.h"
+#include "platform/texfunc.h" /* (#209: KH1_TFX_*) */
 #include "platform/shadergen.h"
 #include "platform/natdraw.h"
 #include "platform/deep_profile.h"
@@ -72,6 +74,7 @@ unsigned long strtoul(const char *, char **, int);
 char *strchr(const char *, int);
 
 static void nat_flush(void); /* the native renderer's open op (below) */
+static void pg_flush(void); /* issue 215 (pppgpu, below): the effects' open run */
 static void ot_new(void); /* 2026-11-14 (objtex, below) */
 /* 2026-10-31 (the frame op on the GPU thread, kh1_pipes_frame below): the texture cache entries this frame decoded
  * and the palette slots it filled, marked on the GS worker as it hands them to the recorder: the copies the frame's
@@ -309,11 +312,46 @@ void kh1_pipes_t1_mark(u32 on) {
     t1_in = (int)on;
 }
 static u32 oc_lo, oc_hi, oc_ta, oc_tb, oc_id;
+/* issue 223 (docs/ppp-native.md "Repeated state"; gsmem.c kh1_gsmem_pppskip, set while dmawalk.c's w_ppp runs): a load
+ * left out here (clutskip, below) is kept (rp_*) with what that answer read: the TEX0 and TEXA, the bound slot, the
+ * palette cache's use count and frame (any get, hit or use moves the count) and gsmem.c's stamps (its blocks' stores
+ * and waiting copies, the CLUT buffer's version, its converted answers, the pages' draw marks: kh1_gsmem_rep_key).  The
+ * same load again with all of them unchanged would find the same conversion in the same slot (a hit on the slot already
+ * the newest: the cache's order stays) and be left out again: it is counted as left out, with no lookup.  The check
+ * mode (2) does the load in full and counts one that is not left out (kh1_pipes_rep_bad) */
+void kh1_gsmem_rep_key(u32 *k);
+extern int kh1_gsmem_pppskip;
+u32 kh1_pipes_rep_n, kh1_pipes_rep_chk, kh1_pipes_rep_bad;
+static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
+static s16 rp_slot;
+static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
+    u32 k[6];
+    if (!rp_ok || t1_in || lo != rp_lo || hi != rp_hi || s->texa.lo != rp_ta || s->texa.hi != rp_tb || !oc_ok ||
+        a_pslot != rp_slot || pal->use != rp_use || pal->frame != rp_frame)
+        return 0;
+    kh1_gsmem_rep_key(k);
+    return !memcmp(k, rp_key, sizeof k);
+}
 static void on_clut(u32 lo, u32 hi) {
     const KH1GsState *s = kh1_gs_state();
-    u32 t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    u32 n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf), a[4], id = kh1_gsmem_clut_id();
-    int fill = 0, slot = n ? pal_get(pal_buf, n, &fill) : -1;
+    u32 t0, n, a[4], id;
+    int fill = 0, slot, chk = 0;
+    if (kh1_gsmem_pppskip && rp_same(lo, hi, s)) {
+        if (kh1_gsmem_pppskip == 1) {
+            kh1_pipes_clut_n++;
+            kh1_pipes_cls_n[0][rp_cls]++;
+            kh1_pipes_clut_skipped++;
+            kh1_pipes_rep_n++;
+            return; /* (not timed: two clock reads were most of it) */
+        }
+        chk = 1;
+        kh1_pipes_rep_chk++;
+    }
+    rp_ok = 0;
+    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+    n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf);
+    id = kh1_gsmem_clut_id();
+    slot = n ? pal_get(pal_buf, n, &fill) : -1;
     kh1_pipes_clut_n++;
     if (t1_in) kh1_pipes_t1.clut_n++; /* (natmap T1: inside a natmap DIRECT; its time below) */
     kh1_pipes_cls_n[0][cls_clut(lo, hi)]++;
@@ -323,6 +361,18 @@ static void on_clut(u32 lo, u32 hi) {
         if (cpsm == 1) cpsm = 0; /* CT24 read as CT32 (gsmem.c cpsm_of) */
         if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
             kh1_pipes_clut_skipped++;
+            if (!t1_in && pal->slot[slot].use == pal->use) { /* issue 223: kept (rp_same) */
+                rp_ok = 1;
+                rp_lo = lo;
+                rp_hi = hi;
+                rp_ta = s->texa.lo;
+                rp_tb = s->texa.hi;
+                rp_slot = a_pslot;
+                rp_use = pal->use;
+                rp_frame = pal->frame;
+                rp_cls = (u32)cls_clut(lo, hi);
+                kh1_gsmem_rep_key(rp_key);
+            }
             if (kh1_vu1_clock) {
                 u32 dt = kh1_vu1_clock() - t0;
                 kh1_pipes_clut_us += dt;
@@ -335,6 +385,7 @@ static void on_clut(u32 lo, u32 hi) {
             return;
         }
     }
+    kh1_pipes_rep_bad += chk; /* (issue 223's check: a repeat taken that was not left out) */
     oc_ok = slot >= 0;
     oc_lo = lo;
     oc_hi = hi;
@@ -951,15 +1002,18 @@ static void gc_state(const u32 *w) {
     memcpy((u8 *)(b + STATE_QW * 4) + sizeof gc_d, &gc_p, sizeof gc_p);
     kh1_recq_put(r_state_c, 0, 0, b, STATE_QW + GC_DP_QW);
 }
-static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
-    u32 t = prim & 7, nper = t == 6 ? 6 : n, nv, i, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7);
+/* (issue 215: the chunks are made by gc_prim_chunk / gc_strip_chunk, which pppgpu's runs below share with a vertex
+ * context made once a run) */
+#define GC_GQ ((u32)(sizeof(KH1GpuVert) / 16))
+static void gc_ctx(KH1VertCtx *vc, u32 prim) {
+    kh1_vertex_ctx(vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
+    kh1_vertex_lift_ctx(vc, last_r.zbuf_hi, last_r.test_lo);
+}
+/* a primitive's chunk at o (1 + nper * GC_GQ qwords, returned) */
+static u32 gc_prim_chunk(const KH1VertCtx *vc, u32 prim, const KH1GsVert *v, u32 n, u32 *o) {
+    u32 t = prim & 7, nper = t == 6 ? 6 : n, nv, i;
     KH1PaVert out[6];
-    KH1VertCtx vc;
-    KH1GpuVert *gv = (KH1GpuVert *)(gc_buf + 4);
-    if (!n || nper > 6) return 0;
-    if (timed) t0 = kh1_vu1_clock();
-    kh1_vertex_ctx(&vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
-    kh1_vertex_lift_ctx(&vc, last_r.zbuf_hi, last_r.test_lo);
+    KH1GpuVert *gv = (KH1GpuVert *)(o + 4);
     if (kh1_pipes_primprep) nv = kh1_primprep_vertices(prim, (const KH1PaVert *)v, n, out);
     else {
         KH1PrimAsm pa;
@@ -973,55 +1027,69 @@ static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
         memset(gv + nv, 0, (nper - nv) * sizeof *gv);
         kh1_pipes_gc_short++;
     }
-    kh1_vertex_of(&vc, out, nv, gv);
-    if (vc.lift) kh1_vertex_lift(&vc, gv, nv);
-    gc_buf[0] = prim_sig(prim, v, n);
-    gc_buf[1] = nv;
-    gc_buf[2] = gc_buf[3] = 0;
+    kh1_vertex_of(vc, out, nv, gv);
+    if (vc->lift) kh1_vertex_lift(vc, gv, nv);
+    o[0] = prim_sig(prim, v, n);
+    o[1] = nv;
+    o[2] = o[3] = 0;
     kh1_pipes_gc_prims++;
+    return 1 + nper * GC_GQ;
+}
+/* a strip's chunk at o (returned: its qwords) */
+static u32 gc_strip_chunk(const KH1VertCtx *vc, u32 prim, const u32 *d, u32 n, u32 *o) {
+    const u32 *m = d;
+    const KH1GsVert *v = (const KH1GsVert *)(d + KH1_GS_STRIP_MASK);
+    u32 j, nt = 0, sq;
+    KH1GpuVert gv[KH1_GS_STRIP_MAX], *w;
+    for (j = 2; j < n; j++) nt += m[j >> 5] >> (j & 31) & 1;
+    sq = (nt + 3) / 4;
+    kh1_vertex_of(vc, (const KH1PaVert *)v, n, gv);
+    w = (KH1GpuVert *)(o + 4 + sq * 4);
+    o[0] = nt;
+    o[1] = o[2] = o[3] = 0;
+    for (j = 2, nt = 0; j < n; j++) {
+        if (!(m[j >> 5] >> (j & 31) & 1)) continue;
+        w[0] = gv[j - 2];
+        w[1] = gv[j - 1];
+        w[2] = gv[j];
+        if (!(prim >> 3 & 1)) { /* IIP 0: the colour of the vertex that drew (primasm.c) */
+            memcpy(w[0].rgba, gv[j].rgba, sizeof w[0].rgba);
+            memcpy(w[1].rgba, gv[j].rgba, sizeof w[1].rgba);
+        }
+        if (vc->lift) kh1_vertex_lift(vc, w, 3);
+        o[4 + nt] = prim_sig(prim, v + j - 2, 3);
+        w += 3;
+        nt++;
+    }
+    for (j = nt; j < sq * 4; j++) o[4 + j] = 0;
+    kh1_pipes_gc_strips++;
+    kh1_pipes_gc_tris += nt;
+    return 1 + sq + nt * 3 * GC_GQ;
+}
+static int gc_prim(u32 prim, const KH1GsVert *v, u32 n) {
+    u32 nper = (prim & 7) == 6 ? 6 : n, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7), nq;
+    KH1VertCtx vc;
+    if (!n || nper > 6) return 0;
+    if (timed) t0 = kh1_vu1_clock();
+    gc_ctx(&vc, prim);
+    nq = gc_prim_chunk(&vc, prim, v, n, gc_buf);
     if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
     a[0] = prim;
     a[1] = n;
-    kh1_recq_put(r_prim_c, a, 2, gc_buf, 1 + nper * (u32)(sizeof(KH1GpuVert) / 16));
+    kh1_recq_put(r_prim_c, a, 2, gc_buf, nq);
     return 1;
 }
 static int gc_strip(u32 prim, const u32 *d, u32 n) {
-    const u32 *m = d;
-    const KH1GsVert *v = (const KH1GsVert *)(d + KH1_GS_STRIP_MASK);
-    u32 j, nt = 0, sq, a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7);
-    KH1GpuVert gv[KH1_GS_STRIP_MAX], *o;
+    u32 a[2], t0 = 0, timed = kh1_vu1_clock && !(++gc_seq & 7), nq;
     KH1VertCtx vc;
     if (n > KH1_GS_STRIP_MAX) return 0;
     if (timed) t0 = kh1_vu1_clock();
-    for (j = 2; j < n; j++) nt += m[j >> 5] >> (j & 31) & 1;
-    sq = (nt + 3) / 4;
-    kh1_vertex_ctx(&vc, &gc_p, last_r.zbuf_lo, prim, last_r.tex0_lo, last_r.tex0_hi);
-    kh1_vertex_lift_ctx(&vc, last_r.zbuf_hi, last_r.test_lo);
-    kh1_vertex_of(&vc, (const KH1PaVert *)v, n, gv);
-    o = (KH1GpuVert *)(gc_buf + 4 + sq * 4);
-    gc_buf[0] = nt;
-    gc_buf[1] = gc_buf[2] = gc_buf[3] = 0;
-    for (j = 2, nt = 0; j < n; j++) {
-        if (!(m[j >> 5] >> (j & 31) & 1)) continue;
-        o[0] = gv[j - 2];
-        o[1] = gv[j - 1];
-        o[2] = gv[j];
-        if (!(prim >> 3 & 1)) { /* IIP 0: the colour of the vertex that drew (primasm.c) */
-            memcpy(o[0].rgba, gv[j].rgba, sizeof o[0].rgba);
-            memcpy(o[1].rgba, gv[j].rgba, sizeof o[1].rgba);
-        }
-        if (vc.lift) kh1_vertex_lift(&vc, o, 3);
-        gc_buf[4 + nt] = prim_sig(prim, v + j - 2, 3);
-        o += 3;
-        nt++;
-    }
-    for (j = nt; j < sq * 4; j++) gc_buf[4 + j] = 0;
-    kh1_pipes_gc_strips++;
-    kh1_pipes_gc_tris += nt;
+    gc_ctx(&vc, prim);
+    nq = gc_strip_chunk(&vc, prim, d, n, gc_buf);
     if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
     a[0] = prim;
     a[1] = n;
-    kh1_recq_put(r_strip_c, a, 2, gc_buf, 1 + sq + nt * 3 * (u32)(sizeof(KH1GpuVert) / 16));
+    kh1_recq_put(r_strip_c, a, 2, gc_buf, nq);
     return 1;
 }
 
@@ -1267,28 +1335,190 @@ same:
     }
 }
 
+/* issue 215 (pppprof, ppp_batch.h): while the GS worker's w_ppp runs (pp_in), the hooks below time their draw state
+ * (prim_state, the texture lookup in it) and the rest (the conversion and the op's put) */
+static int pp_in;
+static u32 pp_us[2], pp_t0;
+void kh1_pipes_pppprof(int in, u32 *out) {
+    pp_in = in && kh1_vu1_clock;
+    out[0] = pp_us[0];
+    out[1] = pp_us[1];
+    out[2] = kh1_pipes_tex_us;
+    out[3] = kh1_pipes_clut_us;
+    out[4] = kh1_pipes_gc_us;
+}
+static void pp_mark(int part) {
+    u32 t = kh1_vu1_clock();
+    if (part >= 0) pp_us[part] += t - pp_t0;
+    pp_t0 = t;
+}
+
 /* then the primitive op */
 void kh1_pipes_prim(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     u32 a[2];
+    int pp = pp_in;
     (void)state;
+    if (pp) pp_mark(-1);
     prim_state(prim);
+    if (pp) pp_mark(0);
     nat_flush(); /* a joined native op first (2026-10-31) */
-    if (gc_on && gc_prim(prim, v, n)) return; /* 2026-11-16 (gsconv): the GPU vertices made here */
+    if (gc_on && gc_prim(prim, v, n)) { /* 2026-11-16 (gsconv): the GPU vertices made here */
+        if (pp) pp_mark(1);
+        return;
+    }
     a[0] = prim;
     a[1] = n;
     kh1_recq_put(r_prim, a, 2, (const u32 *)v, n * (u32)(sizeof *v / 16));
+    if (pp) pp_mark(1);
 }
 
 /* session 151: or a strip's (gsregs.h's kh1_gs_strip_hook) */
 void kh1_pipes_strip(u32 prim, const u32 *d, u32 n, u32 nq) {
     u32 a[2];
+    int pp = pp_in;
     (void)nq;
+    if (pp) pp_mark(-1);
     prim_state(prim);
+    if (pp) pp_mark(0);
     nat_flush(); /* a joined native op first (2026-10-31) */
-    if (gc_on && gc_strip(prim, d, n)) return; /* 2026-11-16 (gsconv): the triangles' GPU vertices made here */
+    if (gc_on && gc_strip(prim, d, n)) { /* 2026-11-16 (gsconv): the triangles' GPU vertices made here */
+        if (pp) pp_mark(1);
+        return;
+    }
     a[0] = prim;
     a[1] = n;
     kh1_recq_put(r_strip, a, 2, d, KH1_GS_STRIP_MASK / 4 + n * (u32)(sizeof(KH1GsVert) / 16));
+    if (pp) pp_mark(1);
+}
+
+/* issue 215 (config.txt pppgpu=, host KH1_HOST_PPPGPU; docs/ppp-native.md "Native draws"): the effects' primitives
+ * (dmawalk.c w_ppp) as GPU vertex arrays, one recording op and one vertex context a run.  gsconv made each primitive's
+ * GPU vertices on the worker and put them as an op of its own (joined in the ring with the one before), after a
+ * prim_state that, between two primitives in the same state, does nothing.  While w_ppp runs (kh1_pipes_ppp_begin /
+ * _end) the GS model's hooks are pg_prim_hook / pg_strip_hook: a primitive whose PRIM, n (a primitive op's), GS state
+ * generation, texture need and object texture are the run's joins it with no prim_state, its chunk made by
+ * gc_prim_chunk / gc_strip_chunk with the run's vertex context; anything else first puts the run (one r_prim_c or
+ * r_strip_c op, the chunks as the joined ops would carry them) and opens the next with prim_state as before.  Every
+ * other op this file puts goes after the run (nat_flush puts it first), so the recorder sees the same ops in the same
+ * order: the effects' blending and draw order are the GS model's, nothing is sorted.  Primitives a chunk cannot hold
+ * (more than 6 vertices, a strip past KH1_GS_STRIP_MAX) take the old hooks.  0 the old path (the off switch); 2 the
+ * check mode: each primitive that joins a run is also run through prim_state (which must put nothing and look up
+ * nothing) and its chunk made again with a vertex context of its own (which must be the same bytes); the counts are
+ * the pppgpu line's */
+int kh1_pipes_pppgpu = 1;
+u32 kh1_pipes_pg_runs, kh1_pipes_pg_prims, kh1_pipes_pg_chk_n, kh1_pipes_pg_chk_state, kh1_pipes_pg_chk_bytes;
+#define PG_QW 4096
+static u32 pg_buf[PG_QW * 4], pg_chk[GC_STRIP_QW * 4];
+static int pg_kind, pg_strips; /* the open run: 0 none, 1 primitives (r_prim_c), 2 strips (r_strip_c) */
+static u32 pg_prim, pg_n, pg_gen, pg_qw, pg_cnt;
+static KH1VertCtx pg_vc;
+static void pg_flush(void) {
+    u32 a[2];
+    if (!pg_kind) return;
+    a[0] = pg_prim;
+    a[1] = pg_n;
+    kh1_recq_put(pg_kind == 1 ? r_prim_c : r_strip_c, a, 2, pg_buf, pg_qw);
+    pg_kind = 0;
+    kh1_pipes_pg_runs++;
+    kh1_pipes_pg_prims += pg_cnt;
+    pg_qw = pg_cnt = 0;
+}
+/* the run goes on: prim_state would do nothing (pipes' last state is this one, no lookup waits) and the chunk fits */
+static int pg_joins(int kind, u32 prim, u32 n, u32 need) {
+    return pg_kind == kind && prim == pg_prim && (kind == 2 || n == pg_n) && kh1_gs_gen == pg_gen &&
+           !(tex_look && prim >> 4 & 1) && !kh1_gsmem_ot && pg_qw + need <= PG_QW;
+}
+static void pg_open(int kind, u32 prim, u32 n) {
+    int pp = pp_in;
+    pg_flush();
+    if (pp) pp_mark(-1);
+    prim_state(prim);
+    if (pp) pp_mark(0);
+    nat_flush();
+    pg_kind = kind;
+    pg_prim = prim;
+    pg_n = n;
+    pg_gen = kh1_gs_gen;
+    gc_ctx(&pg_vc, prim);
+}
+/* the check mode's look at a joining primitive: prim_state puts nothing and looks up nothing */
+static void pg_check_state(u32 prim) {
+    u32 pos = kh1_recq_pos(), tn = kh1_pipes_tex_n;
+    prim_state(prim);
+    kh1_pipes_pg_chk_n++;
+    if (kh1_recq_pos() != pos || kh1_pipes_tex_n != tn) kh1_pipes_pg_chk_state++;
+}
+static void pg_prim_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
+    u32 nper = (prim & 7) == 6 ? 6 : n, need = 1 + nper * GC_GQ, nq, t0 = 0, timed;
+    int pp = pp_in;
+    if (!n || nper > 6) {
+        pg_flush();
+        kh1_pipes_prim(prim, v, n, state);
+        return;
+    }
+    if (kh1_pipes_pppgpu == 2 && pg_joins(1, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
+    if (!pg_joins(1, prim, n, need)) pg_open(1, prim, n);
+    if (pp) pp_mark(-1);
+    timed = kh1_vu1_clock && !(++gc_seq & 7);
+    if (timed) t0 = kh1_vu1_clock();
+    nq = gc_prim_chunk(&pg_vc, prim, v, n, pg_buf + pg_qw * 4);
+    if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    if (kh1_pipes_pppgpu == 2) { /* (check mode: the chunk again, with a context of its own) */
+        KH1VertCtx vc;
+        u32 p0 = kh1_pipes_gc_prims, s0 = kh1_pipes_gc_short;
+        gc_ctx(&vc, prim);
+        if (gc_prim_chunk(&vc, prim, v, n, pg_chk) != nq || memcmp(pg_chk, pg_buf + pg_qw * 4, nq * 16))
+            kh1_pipes_pg_chk_bytes++;
+        kh1_pipes_gc_prims = p0;
+        kh1_pipes_gc_short = s0;
+    }
+    pg_qw += nq;
+    pg_cnt++;
+    if (pp) pp_mark(1);
+}
+static void pg_strip_hook(u32 prim, const u32 *d, u32 n, u32 nq) {
+    u32 need = 1 + (n + 3) / 4 + (n > 2 ? n - 2 : 0) * 3 * GC_GQ, k, t0 = 0, timed;
+    int pp = pp_in;
+    if (n > KH1_GS_STRIP_MAX) {
+        pg_flush();
+        kh1_pipes_strip(prim, d, n, nq);
+        return;
+    }
+    if (kh1_pipes_pppgpu == 2 && pg_joins(2, prim, n, need)) pg_check_state(prim); /* (a put there closed the run) */
+    if (!pg_joins(2, prim, n, need)) pg_open(2, prim, n);
+    if (pp) pp_mark(-1);
+    timed = kh1_vu1_clock && !(++gc_seq & 7);
+    if (timed) t0 = kh1_vu1_clock();
+    k = gc_strip_chunk(&pg_vc, prim, d, n, pg_buf + pg_qw * 4);
+    if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
+    if (kh1_pipes_pppgpu == 2) {
+        KH1VertCtx vc;
+        u32 s0 = kh1_pipes_gc_strips, t1 = kh1_pipes_gc_tris;
+        gc_ctx(&vc, prim);
+        if (gc_strip_chunk(&vc, prim, d, n, pg_chk) != k || memcmp(pg_chk, pg_buf + pg_qw * 4, k * 16))
+            kh1_pipes_pg_chk_bytes++;
+        kh1_pipes_gc_strips = s0;
+        kh1_pipes_gc_tris = t1;
+    }
+    pg_qw += k;
+    pg_cnt++;
+    if (pp) pp_mark(1);
+}
+/* w_ppp's start and end (dmawalk.c, through kh1_dma_pppgpu_begin / _end): 1 when the hooks are pg's for it, only when
+ * they were this file's own with gsconv on (a profiling wrapper or a trace keeps the old ones) */
+int kh1_pipes_ppp_begin(void) {
+    if (!kh1_pipes_pppgpu || !rec || !gc_on || kh1_gs_prim_hook != kh1_pipes_prim ||
+        (kh1_gs_strip_hook && kh1_gs_strip_hook != kh1_pipes_strip))
+        return 0;
+    pg_strips = kh1_gs_strip_hook != 0;
+    kh1_gs_prim_hook = pg_prim_hook;
+    if (pg_strips) kh1_gs_strip_hook = pg_strip_hook;
+    return 1;
+}
+void kh1_pipes_ppp_end(void) {
+    pg_flush();
+    kh1_gs_prim_hook = kh1_pipes_prim;
+    if (pg_strips) kh1_gs_strip_hook = kh1_pipes_strip;
 }
 
 /* The native renderer (include/platform/natdraw.h, docs/native-renderer.md): a VU1 run's payload (host/port/vu1_draw.h)
@@ -1357,7 +1587,7 @@ extern int kh1_cmd_in_gum; /* #197 (cmdbuf.c): the Gummi's cached runs counted a
  *   ops' alpha known to be 1.0 (the Gummi's ops all blend and test alpha).  An untextured op's state leaves the texture
  *   and palette slots out (cmdbuf.c does not compare them for it) */
 int kh1_pipes_gumtex;
-u32 kh1_pipes_gt[21];
+u32 kh1_pipes_gt[25]; /* (22-24: as 14-16 for the ops ga_op finds exactly opaque, gumtex=2) */
 #define GT_STATES 256
 #define GT_FRAME 64
 typedef struct {
@@ -1374,7 +1604,7 @@ typedef struct { /* a segment of ops that may be reordered (0 strictly, 1 with t
     u16 st[GT_FRAME], n, ops;
     u8 ok;
 } GtSeg;
-static GtSeg gt_sg[2];
+static GtSeg gt_sg[3]; /* (2: the ops ga_op finds exactly opaque, gumtex=2) */
 static void gt_seg_end(u32 k) {
     GtSeg *g = &gt_sg[k];
     if (g->ok && g->ops >= 2) {
@@ -1384,11 +1614,14 @@ static void gt_seg_end(u32 k) {
     g->n = g->ops = 0;
     g->ok = 0;
 }
+static void ga_frame(void); /* (#209, below) */
 /* the frame's end (frame_begin) */
 static void gt_frame(void) {
     if (gt_last >= 0 || gt_nfs) {
         gt_seg_end(0);
         gt_seg_end(1);
+        gt_seg_end(2);
+        ga_frame();
         kh1_pipes_gt[0]++;
         kh1_pipes_gt[6] += gt_nfs;
         kh1_pipes_gt[8] += gt_nft;
@@ -1401,16 +1634,127 @@ static void gt_frame(void) {
     gt_nfs = gt_nft = gt_fch = 0;
     gt_end = gt_pass = 0;
 }
+/* #209 (config gumtex=2, host KH1_HOST_GUMTEX=2; profiling, off by default; docs/tt-room10-walks.md "F3c"): whether
+ * each Gummi op's blend is exactly "off".  The op blends Cs x As + Cd x (1 - As) (ALPHA 0x44) and tests alpha; where
+ * every fragment it keeps has As = 128, the blend gives Cs, so the op could draw opaque, and in any order but for GEQUAL
+ * depth ties.  As is the lit vertex's alpha, its colour block's A.w (shadergen.c: floor(clamp(A.w, 0, 255))) times, for
+ * a TCC 1 MODULATE texture, the texel's palette alpha / 128.  An op passes when: every colour block it hands over
+ * (mats[2 + b], natdraw.h natgummivb's order) has A.w in [128, 129); its texture's entries in use (the indices the
+ * cached texels hold, texcache.h) have alpha 0 or 128; the alpha test keeps 128 and, when an entry of alpha 0 is in
+ * use, discards 0; a texture with an alpha 0 entry is not filtered bilinear (a filtered edge mixes 0 and 128); and
+ * nothing else makes As (TFX MODULATE or DECAL with TCC 1, or TCC 0; no TEXA; every record cached).  kh1_pipes_ga[]:
+ *   0 ops checked, 1 that pass, 2 failing a colour block, 3 passing ops with a block's A.w not exactly 128.0 (only
+ *   its floor is), 4 failing a palette alpha, 5 failing the alpha test, 6 failing the filter, 7 failing for another
+ *   reason (8-bit blend form, TFX, TEXA, an uncached record, texels or palette not readable), 8 textured ops, 9 of them
+ *   with an alpha 0 entry in use, 10 colour blocks checked, 11 failing, 12 frames counted, 13 the most failing ops in a
+ *   frame, 14 frames where every op passed.  kh1_pipes_ga_hist[0][a]: failing blocks whose floor(A.w) is a (255: 255
+ *   or more); [1][a]: ops using a palette entry of alpha a.  The slots are read on the GPU thread while the worker
+ *   may refill one; a slot a draw of this frame uses is not refilled (palcache.h, texcache.h), so at most a stale
+ *   frame's op is miscounted */
+u32 kh1_pipes_ga[15], kh1_pipes_ga_hist[2][256];
+static u32 ga_ffail, ga_fops;
+typedef struct { /* a texture slot's indices in use, kept while the slot holds the same texels */
+    const u32 *tex;
+    u32 lo, hi, hash, n, used[8];
+} GaTex;
+static GaTex *ga_tx;
+static void ga_frame(void) {
+    if (!ga_fops) return;
+    kh1_pipes_ga[12]++;
+    if (!ga_ffail) kh1_pipes_ga[14]++;
+    if (ga_ffail > kh1_pipes_ga[13]) kh1_pipes_ga[13] = ga_ffail;
+    ga_ffail = ga_fops = 0;
+}
+static int ga_keeps(u32 a) {
+    const KH1AtestState *t = &last_d.atest;
+    u32 dk = last_d.pipe[0].shader.discard;
+    return dk == KH1_DISCARD_NONE ? 1 : dk == KH1_DISCARD_FAIL ? kh1_atest(t->atst, a, t->aref) != 0
+                                                                 : kh1_atest(t->atst, a, t->aref) == 0;
+}
+/* the op about to draw (r_native_op_in's mats, nmat, sg): 1 when its blend is exactly "off" */
+static int ga_op(const u32 *mats, u32 nmat, const NatSeg *sg, u32 nsg) {
+    const KH1ShaderKey *k = &last_d.pipe[0].shader;
+    u32 b, i, s, cb = 0, inexact = 0, other = 0, tst = 0, flt = 0, pf = 0, has0 = 0, alph[8] = { 0 };
+    kh1_pipes_ga[0]++;
+    ga_fops++;
+    for (b = 2; b < nmat; b++) { /* the colour blocks: row 3's w */
+        f32 a;
+        memcpy(&a, &mats[b * 16 + 15], 4);
+        kh1_pipes_ga[10]++;
+        if (a >= 128.0f && a < 129.0f) {
+            if (a != 128.0f) inexact = 1;
+            continue;
+        }
+        cb = 1;
+        kh1_pipes_ga[11]++;
+        kh1_pipes_ga_hist[0][!(a > 0.0f) ? 0 : a >= 255.0f ? 255 : (u32)a]++;
+    }
+    for (s = 0; s < nsg && !other; s++) {
+        const u32 *q = sg[s].p;
+        for (i = 0; i < sg[s].nrec; i++, q += KH1_NAT_REC_QW(q) * 4)
+            if (!(q[3] & KH1_NAT_VB)) other = 1;
+    }
+    if (last_d.pipe[0].blend && last_d.blend.abcd != 0x44) other = 1;
+    if (k->tex && k->tcc) {
+        s16 ts = rec->tslot, ps = rec->pslot;
+        const KH1TexSlot *t = tex && ts >= 0 && ts < KH1_TEXCACHE_SLOTS ? &tex->slot[ts] : 0;
+        const KH1PalSlot *p = pal && ps >= 0 && ps < KH1_PALCACHE_SLOTS ? &pal->slot[ps] : 0;
+        kh1_pipes_ga[8]++;
+        if (k->texa || (k->tfx != KH1_TFX_MODULATE && k->tfx != KH1_TFX_DECAL) || !t || !t->tex || !t->n || !p || !p->n)
+            other = 1;
+        else {
+            GaTex *g;
+            if (!ga_tx && !(ga_tx = (GaTex *)calloc(KH1_TEXCACHE_SLOTS, sizeof *ga_tx))) return 0;
+            g = &ga_tx[ts];
+            if (g->tex != t->tex || g->lo != t->lo || g->hi != t->hi || g->hash != t->hash || g->n != t->n) {
+                g->tex = t->tex;
+                g->lo = t->lo;
+                g->hi = t->hi;
+                g->hash = t->hash;
+                g->n = t->n;
+                memset(g->used, 0, sizeof g->used);
+                for (i = 0; i < t->n; i++) g->used[t->tex[i] >> 5 & 7] |= 1u << (t->tex[i] & 31);
+            }
+            for (i = 0; i < 256; i++)
+                if (g->used[i >> 5] >> (i & 31) & 1) {
+                    u32 a = i < p->n ? p->col[i] >> 24 : 256;
+                    if (a == 256) other = 1;
+                    else alph[a >> 5] |= 1u << (a & 31);
+                }
+            for (i = 0; i < 256; i++)
+                if (alph[i >> 5] >> (i & 31) & 1) {
+                    kh1_pipes_ga_hist[1][i]++;
+                    if (i == 0) has0 = 1;
+                    else if (i != 128) pf = 1;
+                }
+            if (has0) kh1_pipes_ga[9]++;
+            if (has0 && last_d.sampler.linear) flt = 1;
+        }
+    }
+    if (!ga_keeps(128) || (has0 && ga_keeps(0))) tst = 1;
+    if (cb) kh1_pipes_ga[2]++;
+    if (pf) kh1_pipes_ga[4]++;
+    if (tst) kh1_pipes_ga[5]++;
+    if (flt) kh1_pipes_ga[6]++;
+    if (other) kh1_pipes_ga[7]++;
+    if (cb || pf || tst || flt || other) {
+        ga_ffail++;
+        return 0;
+    }
+    kh1_pipes_ga[1]++;
+    if (inexact) kh1_pipes_ga[3]++;
+    return 1;
+}
 static void gt_add(u16 *set, u16 *n, u16 v) {
     u32 i;
     for (i = 0; i < *n && set[i] != v; i++) ;
     if (i == *n && *n < GT_FRAME) set[(*n)++] = v;
 }
 /* a Gummi op about to draw with last_d, rec's tslot / pslot and rec_r's CLAMP */
-static void gt_op(void) {
+static void gt_op(const u32 *mats, u32 nmat, const NatSeg *sg, u32 nsg) {
     const KH1PipeKey *p = &last_d.pipe[0];
     const u8 *b = (const u8 *)&last_d;
-    u32 h = 2166136261u, i, s, ok, ok2, between = 0, k;
+    u32 h = 2166136261u, i, s, ok, ok2, ok3 = 0, between = 0, k, nk = kh1_pipes_gumtex & 2 ? 3 : 2;
     s16 ts = p->shader.tex ? rec->tslot : -1, ps = p->shader.tex ? rec->pslot : -1;
     if (!gt_st && !(gt_st = (GtState *)calloc(GT_STATES, sizeof *gt_st))) return;
     for (i = 0; i < sizeof last_d; i++) h = (h ^ b[i]) * 16777619u;
@@ -1440,6 +1784,7 @@ static void gt_op(void) {
     kh1_pipes_gt[1]++;
     ok2 = last_d.n == 1 && p->ztest != KH1_ZTST_ALWAYS && p->zwrite && !p->stencil && !p->shader.fetch && !last_d.setup;
     ok = ok2 && !p->blend;
+    if (nk == 3) ok3 = ga_op(mats, nmat, sg, nsg) && ok2;
     if (ok) kh1_pipes_gt[10]++;
     if (p->blend) kh1_pipes_gt[11]++;
     if (p->shader.discard) kh1_pipes_gt[12]++;
@@ -1459,11 +1804,12 @@ static void gt_op(void) {
         else {
             if (ok && gt_sg[0].ok) kh1_pipes_gt[15]++;
             if (ok2 && gt_sg[1].ok) kh1_pipes_gt[19]++;
+            if (ok3 && gt_sg[2].ok) kh1_pipes_gt[23]++;
         }
     }
-    for (k = 0; k < 2; k++) {
+    for (k = 0; k < nk; k++) {
         GtSeg *g = &gt_sg[k];
-        u32 o = k ? ok2 : ok;
+        u32 o = k == 2 ? ok3 : k ? ok2 : ok;
         if (!o || between || !g->ok) gt_seg_end(k);
         if (o) {
             g->ok = 1;
@@ -1503,6 +1849,21 @@ static void gt_print(void) {
            kh1_pipes_gt[0] ? (double)kh1_pipes_gt[8] / kh1_pipes_gt[0] : 0.0, kh1_pipes_gt[9], kh1_pipes_gt[10],
            kh1_pipes_gt[11], kh1_pipes_gt[12], kh1_pipes_gt[13], kh1_pipes_gt[14], kh1_pipes_gt[15], kh1_pipes_gt[16],
            kh1_pipes_gt[18], kh1_pipes_gt[19], kh1_pipes_gt[20], kh1_pipes_gt[17], gt_nst, gt_full ? " (table full)" : "");
+    if (kh1_pipes_gumtex & 2) {
+        printf("kh1-host: gumtex=2: %u frames counted, %u with every op exact; %u ops checked, %u exactly opaque (%u with a "
+               "block's A.w not exactly 128.0), failing: colour block %u, palette alpha %u, alpha test %u, bilinear on an "
+               "alpha 0 entry %u, other %u; textured %u (%u with an alpha 0 entry in use); colour blocks %u, %u failing; most "
+               "failing ops in a frame %u; exact segments %u, changes in them %u, after the ideal order %u\n",
+               kh1_pipes_ga[12], kh1_pipes_ga[14], kh1_pipes_ga[0], kh1_pipes_ga[1], kh1_pipes_ga[3], kh1_pipes_ga[2],
+               kh1_pipes_ga[4], kh1_pipes_ga[5], kh1_pipes_ga[6], kh1_pipes_ga[7], kh1_pipes_ga[8], kh1_pipes_ga[9],
+               kh1_pipes_ga[10], kh1_pipes_ga[11], kh1_pipes_ga[13], kh1_pipes_gt[22], kh1_pipes_gt[23], kh1_pipes_gt[24]);
+        for (j = 0; j < 2; j++) {
+            printf("kh1-host: gumtex=2 %s:", j ? "ops by palette alpha in use" : "failing colour blocks by floor(A.w)");
+            for (i = 0; i < 256; i++)
+                if (kh1_pipes_ga_hist[j][i]) printf(" %u:%u", i, kh1_pipes_ga_hist[j][i]);
+            printf("\n");
+        }
+    }
     for (j = 0; j < n; j++) {
         const GtState *t;
         u32 best = GT_STATES, lo, hi;
@@ -1594,7 +1955,7 @@ static void r_native_op_in(const u32 *a, const u32 *h, const u32 *mats, const Na
         }
         kh1_cmd_in_gum = (int)gum;
         if (gum && kh1_pipes_gumtex) { /* (#208: the op's draw state) */
-            gt_op();
+            gt_op(mats, nmat, sg, nsg);
             gd0 = kh1_pipes_nat_draws;
         }
         for (pass = 0; pass < 2; pass++) {
@@ -2385,6 +2746,7 @@ static int nat_chain(int what, u32 prim, u32 prog, const u32 *refs, u32 n, u32 s
 
 static void nat_flush(void) {
     u32 a;
+    pg_flush(); /* issue 215 (pppgpu): an open run of the effects' primitives first */
     span_flush();
     if (dir_open) {
         dir_open = 0;
@@ -2845,8 +3207,9 @@ static void pr_mark(int part) {
  * kh1_pipes_snap turns 0 (vitagl.c / gxm.c then read GS memory itself).
  * #195 (docs/gs-frame-op.md "Back to the copies"): the copies are tried again later (snap_try): first after
  * KH1_SNAP_RETRY frame ops, the gap doubled after each try that fails too, up to KH1_SNAP_RETRY_MAX.  Before #195 the
- * GPU frame stayed on the GS worker for the rest of the run (0.0.170: 30-45 ms a frame).  snapchunk= plus 10 (config.txt
- * snapchunk=11, host KH1_HOST_SNAPCHUNK=11) gives up for good as before.  Test hook (host): KH1_HOST_SNAPFAIL=N[:M]
+ * GPU frame stayed on the GS worker for the rest of the run (0.0.170: 30-45 ms a frame).  kh1_pipes_snapback 0
+ * (#204: config.txt snapback=0, host KH1_HOST_SNAPBACK=0) gives up for good as before; the old form, snapchunk= plus 10
+ * (snapchunk=11, KH1_HOST_SNAPCHUNK=11), still does the same.  Test hook (host): KH1_HOST_SNAPFAIL=N[:M]
  * makes the texels' copy fail at the GS worker's frames N to N + M - 1 (M 1 when not given) */
 #define KH1_SNAP_RETRY 60
 #define KH1_SNAP_RETRY_MAX 3840
@@ -2877,7 +3240,7 @@ static void snap_give_up(void) {
     if (kh1_pipes_snapback)
         printf("until the copies can be had (the next try at frame %u)%s\n", snap_retry_at, snap_trying ? "; a try failed" : "");
     else
-        printf("from now (snapchunk=%d: no tries)\n", kh1_pipes_snapchunk + 10);
+        printf("from now (snapback=0: no tries)\n");
     kh1_pipes_snap = 0;
     kh1_pipes_snap_lost++;
     snap_lost = 1;
@@ -3120,7 +3483,7 @@ static void frame_op(void);
 void kh1_pipes_frame(void) {
     static int once;
     kh1_gsmem_frames++; /* 0.0.64 (gsmem.c imgtrust): the GS worker's frames */
-    if (!once) { /* #195: the switch (snapchunk= plus 10) and the host's test hook */
+    if (!once) { /* #195: the old form of snapback=0 (snapchunk= plus 10, #204) and the host's test hook */
         const char *e = getenv("KH1_HOST_SNAPFAIL");
         once = 1;
         if (kh1_pipes_snapchunk >= 10) {

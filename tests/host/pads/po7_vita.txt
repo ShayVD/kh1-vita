@@ -1,0 +1,21 @@
+# po7_vita.txt (2026-11-19, #214): the 100 Acre Wood, world 6 room 7 (po00_06 / po08.ard), the room of the owner's
+# 0.8.226 run that measured ~25-29 pictures/s with the GPU thread full (runtime/hw-manual-20261119-tt/kh1.log,
+# frames 8,336-11,900, entered at entrance 9).  The card's newest save loaded as tt_vita.txt does, then goto=6,7,9
+# asks for the room as its door does once the player has stood in the field; no input after that.
+# Vita3K / Vita: pad=po7_vita.txt goto=6,7,9 mc=ux0:data/kh1/mc-autopilot skipscenes=1 frames=6500 (one key a line)
+1250 - waittitle
+1600 DOWN
+1602 -
+1800 CIRCLE
+1802 -
+1810 - waitcard
+2100 CIRCLE
+2102 -
+2200 - waitslots
+2500 CIRCLE
+2502 -
+2800 CIRCLE
+2802 -
+3100 CIRCLE
+3102 -
+3200 - waitplayer

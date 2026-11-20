@@ -43,13 +43,13 @@ int kh1_vita_snd = 1;       /* config.txt's snd= (0: the null server, no sound) 
  * 0.0.13: all three sound threads on the fourth core, SCE_KERNEL_CPU_MASK_SYSTEM, which apps share with the system).
  * The 0.0.12 logs: the sound took ~700-800 ms of CPU every 2 s above the game's priority on cores 0-2, all three of
  * them the frame's limit by turns.  When the system refuses the mask (no CapUnlocker kernel plugin): with no
- * sndcore= line the tick thread and the mixer are pinned to core 1, the GS worker's, which has room (0.7.10; the
- * 0.6.0 Vita runs, docs/sndcore-default.md: +0.7 pictures/s in the First District, +1.0 in the busier view, against
- * floating over cores 0-2); with an explicit sndcore=3 they float over cores 0-2 as before, and sndcore=-1 asks for
- * that outright (the off switch) */
+ * sndcore= line the tick thread and the mixer float over cores 0-2 (#213, 2026-11-19: 0.7.10 to 0.8.x pinned them
+ * to core 1, the GS worker's, +0.7 pictures/s on a First District walk, but in Traverse Town's fights the worker's
+ * particle draws and the sound's ~750 ms filled core 1; floating: 24.8 against 22.9 pictures/s in the fight's room,
+ * the worst window 14.0 against 8.5, docs/sndcore-default.md); sndcore=1 pins them to core 1 as 0.7.10 did (the off
+ * switch for this default), and sndcore=-1 asks for floating outright */
 int kh1_vita_snd_core = 3;
 int kh1_vita_snd_core_set; /* main.c: config.txt had a sndcore= line */
-extern int kh1_vita_dmaasync, kh1_vita_dmacore; /* main.c: the DMA walker's thread and its core */
 static int snd_on_core3;
 /* 2026-10-31: config.txt's sndprio=, the tick thread's and the mixer's priority against the game's threads
  * (0x10000100): negative above them, positive below.  -4, the default since Shay's Vita run of the Dive with
@@ -74,6 +74,15 @@ static void snd_lock(void) { sceKernelLockLwMutex(&snd_mutex, 1, 0); }
 static u32 snd_clock(void) { return (u32)sceKernelGetProcessTimeWide(); }
 extern u32 (*kh1_snd_clock_us)(void);
 static void snd_unlock(void) { sceKernelUnlockLwMutex(&snd_mutex, 1); }
+/* spu2.c's sndprof=1 (2026-11-19, #216): its passes' clock, the process clock's microseconds in nanoseconds */
+enum { KH1_SP_NOISE, KH1_SP_ENV, KH1_SP_WAVE, KH1_SP_DECODE, KH1_SP_SUMS, KH1_SP_REVERB, KH1_SP_MASTER, KH1_SP_T };
+enum { KH1_SP_STRETCHES, KH1_SP_VOICES, KH1_SP_ENV0, KH1_SP_VOL0, KH1_SP_ENDED, KH1_SP_BLOCKS, KH1_SP_SAMPLES, KH1_SP_CLOCKS,
+       KH1_SP_N };
+extern int kh1_spu2_prof, kh1_spu2_neon;
+extern u64 (*kh1_spu2_clock_ns)(void);
+extern u64 kh1_spu2_prof_ns[KH1_SP_T];
+extern u32 kh1_spu2_prof_n[KH1_SP_N];
+static u64 snd_clock_ns(void) { return (u64)sceKernelGetProcessTimeWide() * 1000u; }
 
 static int tick_thread(SceSize args, void *argp) {
     (void)args;
@@ -160,17 +169,11 @@ static void start_output(void) {
     /* the game's threads run at 0x10000100: the tick thread and the mixer below them, the output above */
     t = sceKernelCreateThread("kh1_snd_iop", tick_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);
     if (t < 0 && mix_mask == SCE_KERNEL_CPU_MASK_SYSTEM) { /* the fourth core refused: cores 0-2 as before */
-        /* 0.7.10: the default lands on core 1 (never the DMA walker's); an explicit sndcore=3 floats as before */
-        if (!kh1_vita_snd_core_set && !(kh1_vita_dmaasync && kh1_vita_dmacore == 1)) {
-            vlog("kh1-vita: sound: core 3 refused (0x%08x), the sound on core 1 (the default; sndcore=-1 for any of "
-                 "cores 0-2)\n", t);
-            kh1_vita_snd_core = 1;
-            mix_mask = SCE_KERNEL_CPU_MASK_USER_1;
-        } else {
-            vlog("kh1-vita: sound: core 3 refused (0x%08x), the sound on cores 0-2\n", t);
-            kh1_vita_snd_core = -1;
-            mix_mask = SCE_KERNEL_CPU_MASK_USER_ALL;
-        }
+        /* #213 (2026-11-19): the default floats over cores 0-2 (0.7.10 to 0.8.x pinned it to core 1; sndcore=1 does) */
+        vlog("kh1-vita: sound: core 3 refused (0x%08x), the sound on cores 0-2 (the default; sndcore=1 pins it to "
+             "core 1)\n", t);
+        kh1_vita_snd_core = -1;
+        mix_mask = SCE_KERNEL_CPU_MASK_USER_ALL;
         t = sceKernelCreateThread("kh1_snd_iop", tick_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);
     }
     snd_on_core3 = mix_mask == SCE_KERNEL_CPU_MASK_SYSTEM;
@@ -256,6 +259,28 @@ void kh1_vita_audio_init(void) {
     sceKernelCreateLwMutex(&snd_mutex, "kh1_snd", 0, 0, 0);
     kh1_snd_set_lock(snd_lock, snd_unlock);
     kh1_snd_clock_us = snd_clock;
+    if (kh1_spu2_prof) kh1_spu2_clock_ns = snd_clock_ns;
     kh1_snd_started = start_output;
     kh1_snd_wanted = 1;
+}
+
+/* 2026-11-19 (#216): config.txt sndprof=1, the mix by pass (spu2.c), a line each watchdog window after the sound line.
+ * Off by default: it reads the process clock twice a pass a voice and twice an ADPCM block (the line counts the reads;
+ * each costs the mixer about a syscall's time, so take them out before comparing with a sndprof=0 run). */
+void kh1_vita_snd_prof_report(void) {
+    static u64 ns0[KH1_SP_T];
+    static u32 n0[KH1_SP_N];
+    u64 ns[KH1_SP_T];
+    u32 n[KH1_SP_N];
+    int i;
+    for (i = 0; i < KH1_SP_T; i++) ns[i] = kh1_spu2_prof_ns[i] - ns0[i], ns0[i] += ns[i];
+    for (i = 0; i < KH1_SP_N; i++) n[i] = kh1_spu2_prof_n[i] - n0[i], n0[i] += n[i];
+    vlog("kh1-vita: sound by pass: %u ms clears+noise, %u envelope, %u interpolation, %u ADPCM decode, %u volumes+sums, "
+         "%u reverb, %u master; %u stretches, %u voice-stretches (%u silent by envelope, %u by volume, %u ended), "
+         "%u blocks, %u clock reads, sndneon=%d\n",
+         (u32)(ns[KH1_SP_NOISE] / 1000000), (u32)(ns[KH1_SP_ENV] / 1000000),
+         (u32)((ns[KH1_SP_WAVE] - ns[KH1_SP_DECODE]) / 1000000), (u32)(ns[KH1_SP_DECODE] / 1000000),
+         (u32)(ns[KH1_SP_SUMS] / 1000000), (u32)(ns[KH1_SP_REVERB] / 1000000), (u32)(ns[KH1_SP_MASTER] / 1000000),
+         n[KH1_SP_STRETCHES], n[KH1_SP_VOICES], n[KH1_SP_ENV0], n[KH1_SP_VOL0], n[KH1_SP_ENDED], n[KH1_SP_BLOCKS],
+         n[KH1_SP_CLOCKS], kh1_spu2_neon);
 }

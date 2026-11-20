@@ -22,6 +22,9 @@ enum {
     OVR_OBJWIN,    /* func_0010a4d8: objwin's quads, four vertices through a matrix and divided by w (round 3) */
     OVR_MDLGS,     /* func_0015fd20: a model's bone matrices copied into its GS packet (mdlgs) */
     OVR_NODES,     /* func_00116368: mapcoll's tree walk, each node's box against the query box */
+    OVR_IK,        /* func_001636d0: the skeleton's pass, its plain bones in one piece (#217, host/ovr/ik.c) */
+    OVR_MOTION,    /* func_001655e0: the motion's pose builder, its key curves inline (#225, host/ovr/motion.c) */
+    OVR_MOFUSE,    /* (within OVR_MOTION) its joints' matrices and products in one piece (#235, host/ovr/motion.c) */
     OVR_COUNT
 };
 
@@ -32,6 +35,10 @@ extern const char *const kh1_ovr_names[OVR_COUNT];
 u32 kh1_ovr_now_us(void);
 /* the host's KH1_HOST_NEON / KH1_HOST_NEONPROF (the Vita reads config.txt instead) */
 void kh1_ovr_env(void);
+#ifndef KH1_VITA
+/* #235 (host/ovr/skel.c): an override about to use forms.h's cos / sin memo checks it is on the memo's thread */
+void kh1_ovr_cs_thread(void);
+#endif
 
 #define OVR_SAMPLE 16
 #define OVR_ON(id) (kh1_ovr_mask >> (id) & 1)

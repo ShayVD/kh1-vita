@@ -13,6 +13,20 @@ void kh1c_func_00162cd0(const f32 *rot, const f32 *t, f32 (*m)[4]);
 
 OvrCosSin kh1_ovr_cs[4096];
 
+/* #235: forms.h's cos / sin memo is the game thread's alone, as libvu0.c's (no lock).  On the host each override that
+ * reaches it (P21 here, the skeleton's pass in ik.c, the motion's joints in motion.c) says so once a call: the first
+ * caller's thread owns it, calls from any other are counted (printed at the end by ovr.c; 0 is the only right answer) */
+#ifndef KH1_VITA
+#include <pthread.h>
+u32 kh1_ovr_cs_calls, kh1_ovr_cs_foreign;
+static pthread_t ovr_cs_owner;
+void kh1_ovr_cs_thread(void) {
+    pthread_t t = pthread_self();
+    if (kh1_ovr_cs_calls++ == 0) ovr_cs_owner = t;
+    else if (!pthread_equal(t, ovr_cs_owner)) kh1_ovr_cs_foreign++;
+}
+#endif
+
 void func_00162c5c(f32 (*d)[4], f32 (*a)[4], f32 (*b)[4]) {
 #ifndef KH1_VITA
     if (kh1_ovr_cap_on(OVR_MTXMUL)) {
@@ -56,6 +70,9 @@ void func_00162cd0(const f32 *rot, const f32 *t, f32 (*m)[4]) {
         kh1_ovr_cap_put(OVR_P21, &r, sizeof r);
         return;
     }
+#endif
+#ifndef KH1_VITA
+    if (OVR_ON(OVR_P21)) kh1_ovr_cs_thread();
 #endif
     OVR_DISPATCH(OVR_P21, ovr_p21(rot, t, m), kh1c_func_00162cd0(rot, t, m));
 }

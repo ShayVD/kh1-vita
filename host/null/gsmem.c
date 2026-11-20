@@ -113,6 +113,10 @@ static void clut_reset_lazy(void);
 static const u32 *clut_done;
 static u32 clut_done_how;
 static u32 clut_ver = 1; /* session 147c: moved by every load that stores into the buffer, and by a reset */
+/* issue 223 (pppskip, kh1_gsmem_tex0): the last load that found its entries already in the buffer (TEX0, and what its
+ * outcome reads: every block's store stamp, the waiting blocks, the buffer's version), and kh1_gsmem_clut's kept
+ * answers' generation (moved when it converts anew) */
+static u32 rep_ok, rep_lo, rep_hi, rep_wst, rep_lz, rep_ver, clut_cgen;
 static u32 cbp0, cbp1;
 static u32 seq, page_seq[512], clut_seq;
 static KH1GsMemStats st;
@@ -200,6 +204,7 @@ void kh1_gsmem_reset(void) {
     same_used = 0;
     cbp0 = cbp1 = clut_seq = nlog = ntgt = useq = 0;
     dl_ok = 0;
+    rep_ok = 0; /* (issue 223) */
     clut_done = 0; /* session 147c: the buffer is cleared */
     clut_ver++;
     /* session 118: seq goes on counting, so a texture cache's stamp from before a reset is never one
@@ -390,7 +395,7 @@ static void put(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 v) { put_at(psm, kh1_
  * swaps by row), the Z formats (the block XOR), a wrap, or under kh1_gsmem_fast(0), which the tests use
  * to compare (tests/host/gsfast_test.c). */
 static int fast_on = 1;
-void kh1_gsmem_fast(int on) { fast_on = on; }
+void kh1_gsmem_fast(int on) { fast_on = on; rep_ok = 0; }
 
 /* slot: which pair of tables (SPLIT_*), each keeping the rectangle it holds: the frame copy's 16 strips
  * read one texture, the present one buffer, every frame */
@@ -2929,9 +2934,32 @@ static const u32 *clut_keep(const u32 *v, u32 n) {
     return clut_k[clut_k_at].v;
 }
 
+/* issue 223 (docs/ppp-native.md "Repeated state"; config pppskip=, host KH1_HOST_PPPSKIP, default 1): the effects'
+ * records load the same CLUT before each sprite.  A load whose entries were already in the buffer (the `same` way below:
+ * the kept entries the last load stored, loaded the same way) is kept (rep_*); the same TEX0 again with no block of GS
+ * memory stored or bound since (wst_now: every store that changes a byte, and every binding, moves it), no waiting block
+ * copied in (lz_n) and no other load since (clut_ver; any load that does not go the same way clears the memo) goes the
+ * same way again: the kept entries would be found by the same keys in the same slot, and nothing but the counts and the
+ * hooks would happen.  It is then counted (st.clut_loads, clut_seq: the digest's) and its hooks called, with no
+ * lookup.  Only while dmawalk.c's w_ppp runs (kh1_gsmem_pppskip, set there).  2, the check mode: the load is done
+ * in full anyway, and must go the same way (kh1_gsmem_rep_bad otherwise).  The CLUT checks' own modes (clutsrc,
+ * cluthash, clutlazy 2) keep every load */
+int kh1_gsmem_pppskip;
+u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad;
+/* the stamps a repeated load's outcome (here and in pipes.c's on_clut) reads, for pipes.c's memo */
+void kh1_gsmem_rep_key(u32 *k) {
+    k[0] = wst_now;
+    k[1] = lz_n;
+    k[2] = clut_ver;
+    k[3] = clut_cgen;
+    k[4] = seq;
+    k[5] = marks;
+}
+
 void kh1_gsmem_tex0(u32 lo, u32 hi) {
     u32 psm = lo >> 20 & 63, cbp = hi >> 5 & 0x3FFF, cpsm = cpsm_of(hi), csm = hi >> 23 & 1;
     u32 csa = hi >> 24 & 31, cld = hi >> 29 & 7, e, p, v, how;
+    int chk = 0;
     sb_why = SBW_CLUT;
     if (kh1_gsmem_tex0_hold) return; /* 2026-11-14 (objtex): the load waits with its texture (kh1_gsmem_ot_sync) */
     if (!indexed(psm)) return;
@@ -2946,13 +2974,24 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         st.unsupported++;
         return;
     }
+    if (kh1_gsmem_pppskip && rep_ok && lo == rep_lo && hi == rep_hi && wst_now == rep_wst && lz_n == rep_lz &&
+        clut_ver == rep_ver) { /* issue 223: the load before's again (above) */
+        if (kh1_gsmem_pppskip == 1) {
+            st.clut_loads++;
+            clut_seq++;
+            kh1_gsmem_rep_n++;
+            goto loaded;
+        }
+        chk = 1;
+    }
+    rep_ok = 0;
     st.clut_loads++;
     clut_seq++;
     how = cpsm | (u32)bits8(psm) << 8 | csa << 16;
     if (bits8(psm)) {
         static u32 c16[256]; /* session 141: the 16 x 16 at once (kh1_gsmem_read_rect's tables), not 256 swizzles */
         const u32 *c = clut_kept(cpsm, cbp, 1);
-        if (c && c == clut_done && how == clut_done_how) goto loaded;
+        if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
             kh1_gsmem_read_rect(cpsm, cbp, 1, 0, 0, 16, 16, c16, 16);
             c = clut_keep(c16, 256);
@@ -2975,7 +3014,7 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     } else {
         const u32 *c = clut_kept(cpsm, cbp, 0);
         u32 c8[16];
-        if (c && c == clut_done && how == clut_done_how) goto loaded;
+        if (c && c == clut_done && how == clut_done_how) goto same;
         if (!c) {
             for (e = 0; e < 16; e++) c8[e] = kh1_gsmem_read_pixel(cpsm, cbp, 1, e & 7, e >> 3);
             c = clut_keep(c8, 16);
@@ -2998,7 +3037,17 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
         if (kh1_gsmem_clutlazy == 2) memcpy(clut_chk, clut, sizeof clut);
     }
     clut_done_how = how;
+    if (chk) kh1_gsmem_rep_bad++; /* (issue 223's check: a repeat taken that stored) */
+    goto loaded;
+same: /* issue 223: nothing stored; kept for the next load of this TEX0 (not under the CLUT checks' own modes) */
+    rep_ok = kh1_gsmem_clutsrc != 2 && kh1_gsmem_cluthash != 2 && kh1_gsmem_clutlazy != 2;
+    rep_lo = lo;
+    rep_hi = hi;
+    rep_wst = wst_now;
+    rep_lz = lz_n;
+    rep_ver = clut_ver;
 loaded:
+    kh1_gsmem_rep_chk += chk;
     if (kh1_gsmem_clut_loaded) kh1_gsmem_clut_loaded(lo, hi);
     if (kh1_gsmem_clut_hook) kh1_gsmem_clut_hook(lo, hi);
 }
@@ -3078,6 +3127,7 @@ int kh1_gsmem_clut(u32 lo, u32 hi, u32 texa_lo, u32 texa_hi, u32 *out) {
         conv_at = (u32)clut_src;
     }
     memcpy(memo, out, n * 4);
+    clut_cgen++; /* (issue 223: the kept answers moved) */
     memo_how = how;
     memo_ver = clut_ver;
     memo_ta = texa_lo;
