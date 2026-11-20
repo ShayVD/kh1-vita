@@ -525,6 +525,13 @@ static void host_clock_report(void) {
                 printf("kh1-host: natsync=%d: %u waits for the GPU frame's thread at natmap's tests, %u of them still "
                        "behind after (the room's last frame not ended)\n", kh1_natmap_gpu_sync != 0, kh1_natmap_syncs,
                        kh1_natmap_sync_behind);
+                { /* #247: natvb's allocator and natobj's reserve reset (natdraw.c kh1_natvb_done_for) */
+                    extern void (*kh1_natvb_gpu_sync)(void);
+                    extern u32 kh1_natvb_syncs, kh1_natvb_sync_behind;
+                    printf("kh1-host: natsync=%d: %u waits for the GPU frame's thread at natvb's and natobj's tests, %u "
+                           "of them still behind after (the entry's last frame not ended)\n", kh1_natvb_gpu_sync != 0,
+                           kh1_natvb_syncs, kh1_natvb_sync_behind);
+                }
             }
             { /* 2026-11-18 (natmapc5, docs/dma-vif-native.md 1c) */
                 extern int kh1_natmap_c4, kh1_natmap_c5;
@@ -1059,7 +1066,8 @@ static void host_clock_report(void) {
 #include "dmawalk.h"
 #include "../port/ppp_batch.h"
 #include <pthread.h>
-/* #238 (KH1_HOST_NATSYNC, on by default; 0 the race as before): natmap.c's kh1_natmap_gpu_sync.  When natmap finds
+/* #238 (KH1_HOST_NATSYNC, on by default; 0 the race as before): natmap.c's kh1_natmap_gpu_sync, and since #247
+ * natdraw.c's kh1_natvb_gpu_sync (natvb's allocator, natobj's reserve reset).  When natmap finds
  * natvb's number behind the room's last, the queues behind the game thread are emptied first (the GS worker's ops, then
  * the recording and every frame submit posted: what the run's end does), so the number is the one a run with no threads
  * has there.  Only from the thread that put natmap's hook in (the game thread, the GS queue's producer; a call from
@@ -2230,10 +2238,11 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAP")) kh1_natmap = atoi(getenv("KH1_HOST_NATMAP"));
             }
             { /* #238: natmap's GPU-progress test made the same in every threaded run (host_natsync) */
-                extern void (*kh1_natmap_gpu_sync)(void);
+                extern void (*kh1_natmap_gpu_sync)(void), (*kh1_natvb_gpu_sync)(void);
                 if (!getenv("KH1_HOST_NATSYNC") || atoi(getenv("KH1_HOST_NATSYNC"))) {
                     natsync_thread = pthread_self();
                     kh1_natmap_gpu_sync = host_natsync;
+                    kh1_natvb_gpu_sync = host_natsync; /* (#247) */
                 }
             }
             { /* 2026-11-13 (natmap C1 / C2, docs/native-map-renderer.md) */

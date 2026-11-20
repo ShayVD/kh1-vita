@@ -656,9 +656,10 @@ static void no_mesh_drop(const NoEnt *e) {
  * (kh1_natobj_res_gen counts the layouts: a mesh of an older one is gone); _seq notes a draw from it */
 u32 kh1_natobj_res_gen;
 static int no_res_ready(void);
+u32 kh1_natvb_done_for(u32 seq); /* (#247, natdraw.c: the host's threaded runs wait for the GPU's thread there) */
 static void no_res_reset(void) {
     u32 i; /* (full, and the GPU past every stub drawn from it: laid out again) */
-    if (!no_res_full || (s32)(kh1_natvb_done - no_res_seq) < 0) return;
+    if (!no_res_full || (s32)(kh1_natvb_done_for(no_res_seq) - no_res_seq) < 0) return;
     for (i = 0; i < NO_TAB; i++) no_mesh[i][0].state = no_mesh[i][1].state = 0;
     { /* (natjc's kept lists naming these pages are stale now: natmap's rule) */
         u32 sz = kh1_natvb_bytes / KH1_NATVB_PAGES, p;
