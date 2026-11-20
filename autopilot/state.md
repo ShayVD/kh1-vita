@@ -11,22 +11,39 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 236,
-      "branch": "auto/236-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-236",
+      "issue": 244,
+      "branch": "auto/244-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-244",
       "pids": [],
-      "started_at": "2026-11-20T18:24:19Z",
+      "started_at": "2026-11-20T20:57:08Z",
       "files": [
-        "host/ovr/ik.c",
-        "docs/di-room3-cutscene.md"
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/null/gsregs.c",
+        "host/vita/main.c",
+        "docs/ppp-native.md"
       ],
-      "agent": "af102bdc4f4b7c43a"
+      "agent": "aece7098585b3b238"
+    },
+    {
+      "issue": 247,
+      "branch": "auto/247-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-247",
+      "pids": [],
+      "started_at": "2026-11-20T20:57:08Z",
+      "files": [
+        "host/port/natobj.c",
+        "host/port/natdraw.c",
+        "host/null/main.c",
+        "docs/native-map-renderer.md"
+      ],
+      "agent": "a7d712e151c314539"
     }
   ],
-  "last_good": "5a39bdad7fd0bd7d42e2dfe494253c1cd679d5f1",
+  "last_good": "ae552df464113ac4a2e2aa27c16606b962bc7159",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-31",
-    "commit": "5a39bdad7fd0bd7d42e2dfe494253c1cd679d5f1"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-32",
+    "commit": "ae552df464113ac4a2e2aa27c16606b962bc7159"
   },
   "hardware_runs": [
     {
@@ -166,6 +183,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-20T16:00Z",
       "decision": "Owner restarted the loop after merging PR #237 into main: resume phase 8 with batch 31; the filed issues #238-#245 may now be worked."
+    },
+    {
+      "issue": 218,
+      "question": "sound thread core default: sndcore=1, -1 (current), 12 or -2",
+      "default_taken": "keep -1 (float over cores 0-2) until the console A/B",
+      "switch": "sndcore="
     }
   ],
   "attempts": {
@@ -189,23 +212,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": null,
   "batch": {
-    "n": 32,
+    "n": 33,
     "lane": 8,
-    "branch": "autopilot-batch-32",
-    "base": "0a9a1db0f795f58ef604d89c837cd6273aa7575d",
+    "branch": "autopilot-batch-33",
+    "base": "ae552df464113ac4a2e2aa27c16606b962bc7159",
     "issues": [
-      246,
-      224,
-      238,
-      218
+      236,
+      248
     ],
     "merges": [
-      "42ff297decd9042daa4bdcb993a021c3d44369f4",
-      "a0cd7c2ee7c574a27ec5badd726f362b17ab6408",
-      "a6a29eeafcae10e23ef595fb63059300d67bd155",
-      "def4f38ce305bdc9173dc2838a5e0bf842f7b2a2"
+      "621f554f43303199976d28047df20ac4806cf182",
+      "6e07f4bccdefcb9d6d98e4410661380f3a2c0674"
     ],
-    "step": "testing"
+    "step": "open"
   },
   "external": [
     164
@@ -309,3 +328,6 @@ continue.
 - 2026-11-20 18:00 phase 8: batch 31 (#243) PASS and merged (5a39bdad): 10 routes exit 0 incl. new dc2skip, all benchmark scenes same; baseline now batch-31. Closed #243, #213 (superseded by #244). Filed #246. Started #218, #238, #246; #224 still testing. Vita3K: none. (A duplicate batch-31 rerun was started by mistake and stopped before it touched the runs.)
 - 2026-11-20 18:24 phase 8: #246 gated (PASS) into autopilot-batch-32 (pad + doc only: the Kairi skip ends with batch 31's fix); started #236. Vita3K: none.
 - 2026-11-20 19:56 phase 8: #224, #238, #218 gated (PASS) into autopilot-batch-32 with #246; batch 32 testing now (#236 still running, joins the next batch). Vita3K: none.
+- 2026-11-20 20:57 phase 8: batch 32 (#246 #224 #238 #218) PASS and merged (ae552df4): 10 routes exit 0, all scenes same; baseline batch-32. Closed #246, #224, #238; #218 needs-owner (console sndcore A/B). #236 gated into batch 33. Filed #247. Started #240, #244, #247. Vita queue README rewritten for 0.8.243. Vita3K: none.
+- 2026-11-20 21:01 phase 8: #240 out of scope (needs main.c and dmawalk.c), no attempt counted; split into #248 (per-hit counts, started) and #249 (the change, full scope). Vita3K: none.
+- 2026-11-20 21:49 phase 8: #248 gated (PASS) into autopilot-batch-33 with #236; counts noted on #249. #244, #247 running. Vita3K: none.
