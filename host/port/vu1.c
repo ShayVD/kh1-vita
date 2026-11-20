@@ -1911,22 +1911,28 @@ static void c2_check(int kind) {
     s->what[kind] |= d;
 }
 void kh1_vu1_grid_unready(void) { grid_rdy = -1; }
+/* 2026-11-18 (natmapcall=1, docs/dma-vif-native.md 1b; dmawalk.c nmc_send): a grid chain whose set-up tags were not run
+ * through VIF1 / VU1 (taken lazily, only if a cell of it has to be walked).  grid_ready then takes the chain's state from
+ * the game's data (C2) and leaves out what only the set-up run makes true: the program's PC at its entry or idle, the map
+ * program found in micro memory, and C2's compare against the VU's registers */
+int kh1_vu1_map_lazy;
 int kh1_vu1_grid_ready(void) {
-    int prog, kind = kh1_vu1_grid_kind;
+    int prog, kind = kh1_vu1_grid_kind, lazy;
     static const u32 idle[3] = { 0x4e, 0x51, 0x83 }, entry[3] = { 0xc, 0xd, 0xd }, num[3] = { 0, 2, 3 };
     u32 k;
     if (kind < 0 || kind > 2) return 0;
+    lazy = kh1_vu1_map_lazy && c2_use(kind);
     if (!kh1_vu1_draw || kh1_vu1_natchain != 1 || kh1_vu1_tr != 1 || kh1_vu1_verbose || kh1_vu1_natcheck ||
         kh1_vu1_native == 2 || kh1_vu1_dump_dir || !kh1_natvb || !kh1_natvb_map || kh1_natvb == 3 || NC_ANY ||
-        (tpc != entry[kind] && tpc != idle[kind]))
+        (!lazy && tpc != entry[kind] && tpc != idle[kind]))
         return 0;
     if (kind == 0 ? !kh1_vu1_draw_p0 : !kh1_vu1_draw_p23 || !kh1_natvb3) return 0;
     if (kh1_vu1_grid_once && grid_rdy == kind) return 1;
     grid_rdy = -1;
     prog = tr_find();
-    if (prog < 0 || (u32)tr_progs[prog].num != num[kind]) return 0;
-    grid_prog = prog;
-    if (kh1_vu1_c2) c2_check(kind); /* (2 too: the set-up is still walked, so the VU can still be compared) */
+    if (!lazy && (prog < 0 || (u32)tr_progs[prog].num != num[kind])) return 0;
+    if (prog >= 0 && (u32)tr_progs[prog].num == num[kind]) grid_prog = prog;
+    if (kh1_vu1_c2 && !lazy) c2_check(kind); /* (2 too: the set-up is still walked, so the VU can still be compared) */
     if (c2_use(kind)) { /* (natmap C2: from the game's set-up data) */
         u32 a = c2_q[4][3], b = c2_q[5][3];
         kh1_vu1_c2_stats.used[kind]++;
@@ -2177,6 +2183,196 @@ u32 kh1_vu1_map_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n, u32 f) {
 }
 u32 kh1_vu1_map_max(void) { return (ND_QW - 6) / 2; }
 
+/* 2026-11-18 (natfar, natmap.h, docs/dma-vif-native.md 4a): the map's far meshes drawn from natmap's room.  far_ready is
+ * nd_0's P4 gate at an MSCNT (P4 in micro memory at its entry or idle, natchain on, nothing held) with what a P4 hit
+ * reads: vf31 and I for the stubs' key, the matrix nd0_mat makes; far_draw hands n stubs over as kh1_vu1_map_draw does
+ * for P0's (P0's payload form, F in its header), with P4's idle PC and its template (qw48) left as it is */
+static f32 far_m[4][4];
+u32 kh1_vu1_far_np[32], kh1_vu1_far_why[3], kh1_vu1_far_tpc; /* (natfar's log) sends refused for the program in micro memory: [0] none known, [n + 1] Pn */
+static int far_prog = -1;
+/* 2026-11-18 (raset, docs/dma-vif-native.md step 4 second; dmawalk.c ra_*): a renderer A set-up chain owed, not run.  Its
+ * state from the game's set-up data q (VU qw 0-47 as its two unpacks leave them, the grid's C2 shape): the matrix
+ * nd0_mat makes from P (qw 12-15) and W folded with m (qw 8-11 x qw 0-3, as nat_map_setup folds them), the colour scale
+ * (qw 6), F (the set-up's I, 255); prog the program (1, 2 or 4).  P4's far_ready and P1's block draw take it while it is
+ * on; P2's objects take C2's slot (kh1_vu1_grid_game) */
+int kh1_vu1_ra_on, kh1_vu1_ra_prog;
+static f32 ra_m[4][4];
+static u32 ra_sc[4];
+void kh1_vu1_ra_set(int prog, const u32 (*q)[4]) {
+    u32 a[4], w[4][4], k;
+    for (k = 0; k < 4; k++) {
+        vu_opbl(a, K_MUL, q[8], q[k], 0, a, 1, 1, 1);
+        vu_opbl(a, K_MADD, q[9], q[k], 1, a, 1, 1, 0);
+        vu_opbl(a, K_MADD, q[10], q[k], 2, a, 1, 1, 0);
+        vu_opbl(w[k], K_MADD, q[11], q[k], 3, a, 1, 1, 0);
+    }
+    nd0_mat_of(ra_m, (const u32(*)[4])(q + 12), (const u32(*)[4])w);
+    memcpy(ra_sc, q[6], 16);
+    kh1_vu1_ra_prog = prog;
+    kh1_vu1_ra_on = 1;
+}
+void kh1_vu1_ra_off(void) { kh1_vu1_ra_on = 0; }
+/* (raset=2, the check) after the owed set-up ran on the VU: raset's state against what the VU holds, by program; bits 1
+ * the matrix (nd0_mat), 2 the colour scale (vf31), 4 F (I, P0 / P4's 255), 8 P2's fog A / B (vf12.w, vf31.w); the
+ * first differing matrix kept for the log */
+u32 kh1_vu1_ra_chk[8], kh1_vu1_ra_bad[8], kh1_vu1_ra_what[8];
+f32 kh1_vu1_ra_m1[4][4], kh1_vu1_ra_m2[4][4];
+void kh1_vu1_ra_check(int prog, const u32 (*q)[4]) {
+    f32 m[4][4];
+    u32 d = 0, p = prog & 7;
+    kh1_vu1_ra_set(prog, q);
+    kh1_vu1_ra_on = 0;
+    nd0_mat(m);
+    if (memcmp(m, ra_m, sizeof m)) d |= 1;
+    if (memcmp(vf[31], ra_sc, 16)) d |= 2;
+    if (prog != 2 && ((u32)(s32)fin(i_reg) & 0xFF) != 255) d |= 4;
+    if (prog == 2 && (vf[12][3] != q[4][3] || vf[31][3] != q[5][3])) d |= 8;
+    kh1_vu1_ra_chk[p]++;
+    if (!d) return;
+    if (!kh1_vu1_ra_bad[p] && (d & 1)) {
+        memcpy(kh1_vu1_ra_m1, m, sizeof m);
+        memcpy(kh1_vu1_ra_m2, ra_m, sizeof m);
+    }
+    kh1_vu1_ra_bad[p]++;
+    kh1_vu1_ra_what[p] |= d;
+}
+int kh1_vu1_prog_num(void) {
+    int p = tr_find();
+    return p < 0 ? -1 : (int)tr_progs[p].num;
+}
+/* (natp1call) P1's batch from an image of its VU memory at TOP (q: the tag, then 3 qwords a vertex), as nd_1 draws it
+ * from VU memory, with raset's matrix; what the run leaves (the TOPS swap of its MSCNT, P1's idle PC).  0 when nd_1
+ * would give it back (not a strip, a position's w not 1) or P1 is off */
+u32 kh1_vu1_p1_drawn;
+/* (2026-11-19, natp1call without raset) 1 when the VU is at P1 as nd_1 takes a run: P1 in micro memory at its entry
+ * (009) or idle (03b, 0f0), nothing held; then p1_block draws with the VU's matrix */
+int kh1_vu1_p1_ready(void) {
+    int p;
+    if (!kh1_vu1_draw || !kh1_vu1_draw_p1 || NC_ANY || (tpc != 0x9 && tpc != 0x3b && tpc != 0xf0)) return 0;
+    p = tr_find();
+    return p >= 0 && tr_progs[p].num == 1;
+}
+int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw) {
+    u32 (*ob)[4], nv = q[0][0] & 0x7FFF, rq = 2, j, k, pk = q[0][1] >> 14 & 1 ? q[0][1] >> 15 & 7 : 8;
+    f32 vm[4][4];
+    int ra = kh1_vu1_ra_on && kh1_vu1_ra_prog == 1;
+    if (!kh1_vu1_draw || !kh1_vu1_draw_p1 || (!ra && !kh1_vu1_p1_ready())) return 0;
+    if (!ra) nd0_mat(vm);
+    if (pk != 4 || !nv || 1 + 3 * nv > nqw || 3 + nv * 2 + 4 > ND_QW) return 0;
+    for (j = 0; j < nv; j++)
+        if (q[1 + 3 * j][3] != 0x3F800000u) return 0;
+    top = tops; /* (the MSCNT's TOPS swap) */
+    itop = itops;
+    if (dbf) { dbf = 0; tops = base; }
+    else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    settle();
+    ob = nd_out();
+    ob[rq][0] = q[0][0];
+    ob[rq][1] = q[0][1];
+    ob[rq][2] = nv;
+    ob[rq][3] = 0;
+    rq++;
+    for (j = 0; j < nv; j++) {
+        const u32 *p = q[1 + 3 * j], *c = q[2 + 3 * j], *t = q[3 + 3 * j];
+        u32 r = 0;
+        for (k = 0; k < 4; k++) {
+            f32 v = fin(c[k]);
+            s32 iv = v >= 2147483647.0f ? 0x7FFFFFFF : v <= -2147483648.0f ? (s32)0x80000000u : (s32)v;
+            r |= ((u32)iv & 0xFF) << (k * 8);
+        }
+        ob[rq][0] = p[0];
+        ob[rq][1] = p[1];
+        ob[rq][2] = p[2];
+        ob[rq][3] = (t[3] & 0xFFFF) ? 1 : 0;
+        ob[rq + 1][0] = fo(fin(t[0]));
+        ob[rq + 1][1] = fo(fin(t[1]));
+        ob[rq + 1][2] = fo(fin(t[2]));
+        ob[rq + 1][3] = r;
+        rq += 2;
+    }
+    ob[0][0] = KH1_NAT_MAGIC | 0;
+    ob[0][1] = 1;
+    ob[0][2] = 1;
+    ob[0][3] = rq - 2;
+    ob[1][0] = 1;
+    ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    for (k = 0; k < 4; k++) memcpy(ob[rq + k], ra ? ra_m[k] : vm[k], 16);
+    nd_give(ob, rq + 4);
+    kh1_vu1_drawn++;
+    kh1_vu1_nd1_runs++;
+    kh1_vu1_p1_drawn++;
+    tpc = 0x3b & (MICRO_N - 1);
+    st.runs++;
+    st_runs_all++;
+    st.tr_runs++;
+    return 1;
+}
+int kh1_vu1_far_ready(f32 *sc, u32 *f) {
+    int prog;
+    u32 k;
+    if (kh1_vu1_ra_on && kh1_vu1_ra_prog == 4 && kh1_vu1_draw && kh1_vu1_draw_p0 && kh1_vu1_draw_p4 && kh1_natvb &&
+        kh1_natvb_map && !(kh1_vu1_nd0_near & 2)) { /* (raset: the owed set-up's state) */
+        for (k = 0; k < 4; k++) sc[k] = fin(ra_sc[k]);
+        *f = 255;
+        memcpy(far_m, ra_m, sizeof far_m);
+        return 1;
+    }
+    if (kh1_vu1_ra_on) return 0; /* (owed but not P4: P2 takes C2's slot, the walk the rest) */
+    if (!kh1_vu1_draw || kh1_vu1_natchain != 1 || kh1_vu1_tr != 1 || kh1_vu1_verbose || kh1_vu1_natcheck ||
+        kh1_vu1_native == 2 || kh1_vu1_dump_dir || !kh1_natvb || !kh1_natvb_map || kh1_natvb == 3 ||
+        !kh1_vu1_draw_p0 || !kh1_vu1_draw_p4 || (kh1_vu1_nd0_near & 2)) {
+        kh1_vu1_far_why[0]++;
+        return 0;
+    }
+    if (NC_ANY) { kh1_vu1_far_why[1]++; return 0; }
+    if (tpc != 0xc && tpc != 0x45) { kh1_vu1_far_why[2]++; kh1_vu1_far_tpc = tpc; return 0; }
+    prog = tr_find();
+    if (prog < 0 || tr_progs[prog].num != 4) {
+        kh1_vu1_far_np[prog < 0 ? 0 : tr_progs[prog].num < 31 ? tr_progs[prog].num + 1 : 31]++;
+        return 0;
+    }
+    far_prog = prog;
+    for (k = 0; k < 4; k++) sc[k] = fin(vf[31][k]);
+    *f = (u32)(s32)fin(i_reg) & 0xFF;
+    nd0_mat(far_m);
+    return 1;
+}
+u32 kh1_vu1_far_draw(const u32 (*const *stub)[4], u32 n, u32 f) {
+    u32 (*ob)[4], i, seq = 0;
+    if (!n || 2 + 2 * n + 4 > ND_QW) return 0;
+    for (i = 0; i < n; i++) { /* each MSCNT's TOPS swap */
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    settle();
+    ob = nd_out();
+    ob[0][0] = KH1_NAT_MAGIC;
+    ob[0][1] = n;
+    ob[0][2] = 1;
+    ob[0][3] = 2 * n;
+    ob[1][0] = f;
+    ob[1][1] = ob[1][2] = ob[1][3] = 0;
+    for (i = 0; i < n; i++) {
+        seq = ++kh1_natvb_seq;
+        if (!seq) seq = ++kh1_natvb_seq;
+        memcpy(ob[2 + 2 * i], stub[i], 32);
+        ob[3 + 2 * i][3] = seq;
+    }
+    memcpy(ob[2 + 2 * n], far_m, 64);
+    nd0_built = 1;
+    nd0_p4 = 1;
+    nd_give(ob, 2 + 2 * n + 4);
+    kh1_vu1_drawn += n;
+    tpc = 0x45 & (MICRO_N - 1);
+    st.runs += n;
+    st_runs_all += n;
+    st.tr_runs += n;
+    if (far_prog >= 0 && far_prog < KH1_VU1_PROGS) tr_runs[far_prog] += n;
+    return seq;
+}
+
 /* 2026-11-13 (natmap C2 step 2, docs/native-map-renderer.md): a grid chain's tags 0 / 1 taken as VIF1 takes them,
  * without the walk's decode: STCYCL 1,1, the 48 qwords into VU memory (the two UNPACK V4-32 at 0 and 8), then the codes
  * after them (MSCAL 0, the program's set-up: nat_map_setup with natsetup=1; BASE; OFFSET; the NOPs).  0, nothing done,
@@ -2242,6 +2438,32 @@ int kh1_vu1_map23_pts_in(const void *verts, u32 n) {
         ws = ((sw[0] * cx + sw[1] * cy) + sw[2] * cz) + sw[3] * cw;
         if (!(cw > 0.0f) || cz > cw || cz < -cw || !(ws > 0.0f)) return 0;
     }
+    return 1;
+}
+/* 2026-11-18 (natmapc5, docs/dma-vif-native.md 1c): 1 when no point of the box (8 corners) or, if the box has one, of
+ * the n vertices is past the chain's far plane in front of the eye (cw > 0, cz > cw less map23_box_in's margin).  Such a
+ * batch may cross the near plane, lie partly behind the eye or have a screen w <= 0: the GPU clips it whole, as it clips
+ * P0's.  Past the far plane the program clamps Z instead of clipping (natp23far), which a room's static vertices cannot
+ * carry, so those batches stay with C4 */
+static int m23_far_pt(const f32 (*cm)[4], f32 x, f32 y, f32 z) {
+    f32 cz = ((cm[0][2] * x + cm[1][2] * y) + cm[2][2] * z) + cm[3][2];
+    f32 cw = ((cm[0][3] * x + cm[1][3] * y) + cm[2][3] * z) + cm[3][3];
+    return cw > 0.0f && !(cz <= cw - cw * (1.0f / 4096.0f));
+}
+int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n) {
+    const KH1GpuVert *v = (const KH1GpuVert *)verts;
+    f32 cm[4][4], sw[4];
+    u32 i;
+    int far = 0;
+    if (kh1_vu1_grid_once && grid_rdy > 0) memcpy(cm, grid_cm, sizeof cm);
+    else if (c2_use(grid_rdy)) nd3_box_mat_of(cm, sw, (const u32(*)[4])(c2_q + 12), (const u32(*)[4])c2_w);
+    else nd3_box_mat(cm, sw);
+    for (i = 0; i < 8 && !far; i++)
+        far = m23_far_pt((const f32(*)[4])cm, box[i & 1 ? 3 : 0], box[i & 2 ? 4 : 1], box[i & 4 ? 5 : 2]);
+    if (!far) return 1;
+    if (!v) return 0;
+    for (i = 0; i < n; i++)
+        if (m23_far_pt((const f32(*)[4])cm, v[i].x, v[i].y, v[i].z)) return 0;
     return 1;
 }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
@@ -2880,18 +3102,125 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
 /* 2026-11-17 (issue 155): obj_prog, the program in micro memory when it is at its entry and natone replays it (18, 11,
  * 15, ...; -1 none), so a part's mesh is drawn as the program would (P11 / P15: z not clamped); obj_key takes it (P15's
  * cull bit as natone's: vi13 0x8000); obj_draw hands over only for that program, and leaves vi13 as P15 does */
+/* 2026-11-19 (docs/dma-vif-native.md step 3, config bowe=, host KH1_HOST_BOWE): renderer B's header and program sends
+ * owed (dmawalk.c bo_*): the program's number from its chain's address, nothing run on the VU.  While owed, natobj's
+ * hand-over (obj_draw) takes that number for the program at its entry and keeps what its runs would leave on the VU (the
+ * double buffer's toggles, the three slot matrices, P15's vi13, the entry pc, the last code) for when the sends are paid:
+ * dmawalk.c runs the last header and program through VIF1 then, and kh1_vu1_b_paid puts those back after them */
+static int ob_owed;
+static u32 ob_num, ob_npk, ob_have, ob_lastw, ob_slot[3][16], ob_key[3];
+static int ob_num_ok(u32 num) {
+    if (num == 11) return kh1_vu1_draw_p11;
+    if (num == 15) return kh1_vu1_draw_p15;
+    if (num == 10) return kh1_vu1_draw_p10;
+    return num == 18;
+}
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) {
+    ob_owed = 1;
+    ob_num = num;
+    ob_key[0] = rgba;
+    ob_key[1] = f;
+    ob_key[2] = fl;
+    ob_npk = ob_have = 0;
+}
+int kh1_vu1_b_owed(void) { return ob_owed; }
+/* (bowe=2) the owed sends dropped, not replayed: only the parts' kept effects put back */
+void kh1_vu1_b_paid(void);
+void kh1_vu1_b_paid(void) {
+    static const int sbase[3] = { 5, 12, 19 };
+    u32 i, k;
+    if (!ob_owed) return;
+    ob_owed = 0;
+    if (!ob_npk) return;
+    settle();
+    if (ob_num == 15) vi[13] = 0x8000;
+    cl = wl = 1;
+    for (i = 0; i < ob_npk; i++) {
+        top = tops;
+        itop = itops;
+        if (dbf) { dbf = 0; tops = base; }
+        else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
+    }
+    for (k = 0; k < 3; k++)
+        if (ob_have >> k & 1) memcpy(vf[sbase[k]], ob_slot[k], 64);
+    tpc = (ob_num == 15 ? 8 : ob_num == 10 ? 6 : 7) & (MICRO_N - 1);
+    cur = ob_lastw == 0x17000000u ? 0x17 : 0;
+    cur_imm = cur_num = need = got = 0;
+}
 int kh1_vu1_obj_prog(void) {
     u32 num, ep, epc;
+    if (ob_owed) return ob_num_ok(ob_num) ? (int)ob_num : -1;
     return bd_prog(&num, &ep, &epc) < 0 ? -1 : (int)num;
 }
-void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { bd_key(num, rgba, f, fl); }
+void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) {
+    if (ob_owed) { /* (the key dmawalk.c took from the header's data) */
+        *rgba = ob_key[0];
+        *f = ob_key[1];
+        *fl = ob_key[2];
+        return;
+    }
+    bd_key(num, rgba, f, fl);
+}
+void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) {
+    u32 (*ob)[4], i, seq;
+    if (nqw > ND_QW) return;
+    ob = nd_out();
+    memcpy(ob, pay, nqw * 16);
+    for (i = 0; i < nstub; i++) {
+        seq = ++kh1_natvb_seq;
+        if (!seq) seq = ++kh1_natvb_seq;
+        ob[3 + 2 * i][3] = seq;
+    }
+    nd_give(ob, nqw);
+}
+/* 2026-11-20 (natobj13): each packet's top in the last hand-over, for kh1_vu1_obj_x13 */
+static u16 ob_tops[BD_MAX];
+static u32 ob_ntops;
+void kh1_vu1_obj_x13(const s32 *x13, int recs) {
+    /* (vu1_draw.h nd13_hit's: vi06 the palette base's qword, vi08 the index stream's, vi09 its lane's routine (0x21 +
+     * 4 x lane), from the packet that set each; an i_reg as nd_13 leaves it after records) */
+    if (x13[0] >= 0 && (u32)x13[0] < ob_ntops) vi[6] = (u16)((ob_tops[x13[0]] + (u32)x13[1]) & (DATA_QW - 1));
+    if (x13[2] >= 0 && (u32)x13[2] < ob_ntops) {
+        vi[8] = (u16)((ob_tops[x13[2]] + (u32)x13[3]) & (DATA_QW - 1));
+        vi[9] = (u16)(0x21 + 4 * (u32)x13[4]);
+    }
+    if (recs) i_reg = 0x44ffc000u;
+}
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
     static const int sbase[3] = { 5, 12, 19 };
     u32 num, ep, epc, i, k, seq;
     u32 (*ob)[4];
     int prog;
     if (!bd_gate(npk) || nqw > ND_QW) return 0;
-    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want || (num != 18 && num != 11 && num != 15 && num != 10)) return 0;
+    if (ob_owed) { /* (the sends owed: the program from its address, the VU's state kept for kh1_vu1_b_paid) */
+        if (want != ob_num || !ob_num_ok(want)) return 0;
+        for (i = 0; i < npk; i++)
+            if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
+        ob_npk += npk;
+        for (k = 0; k < 3; k++)
+            if (slotm[k]) {
+                memcpy(ob_slot[k], slotm[k], 64);
+                ob_have |= 1u << k;
+            }
+        ob_lastw = lastw;
+        ob_ntops = 0; /* (no tops: P13 is never owed) */
+        ob = nd_out();
+        memcpy(ob, pay, nqw * 16);
+        for (i = 0; i < nstub; i++) {
+            seq = ++kh1_natvb_seq;
+            if (!seq) seq = ++kh1_natvb_seq;
+            ob[3 + 2 * i][3] = seq;
+        }
+        nd_give(ob, nqw);
+        kh1_vu1_drawn += npk;
+        st.runs += npk;
+        st_runs_all += npk;
+        st.tr_runs += npk;
+        return 1;
+    }
+    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want ||
+        (num != 18 && num != 11 && num != 15 && num != 10 && num != 13)) /* (2026-11-20: P13, natobj13) */
+        return 0;
     settle();
     if (num == 15) vi[13] = 0x8000;
     cl = wl = 1;
@@ -2899,9 +3228,11 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
         if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
         top = tops;
         itop = itops;
+        ob_tops[i] = (u16)top; /* (npk <= BD_MAX: bd_gate) */
         if (dbf) { dbf = 0; tops = base; }
         else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
     }
+    ob_ntops = npk;
     for (k = 0; k < 3; k++)
         if (slotm[k]) memcpy(vf[sbase[k]], slotm[k], 64);
     ob = nd_out();
@@ -3286,13 +3617,10 @@ static void kh1_vif1_data_n_(const u32 *w, u32 n) {
         if (at + n <= 2 * MICRO_N) {
             if (kh1_vu1_natone && mpg_same(w, at, n)) /* natone: these words were compared there, and nothing wrote it since */
                 kh1_vu1_bd_mpg_skip++;
-            else if (memcmp(flat + at, w, n * 4)) { /* a new program: word by word, micro_gen counting each change */
-                u32 i;
-                for (i = 0; i < n; i++)
-                    if (flat[at + i] != w[i]) {
-                        flat[at + i] = w[i];
-                        micro_gen++;
-                    }
+            else if (memcmp(flat + at, w, n * 4)) { /* a new program: written whole (2026-11-19: one copy, micro_gen moved
+                                                    * once; it is only compared with tr_find's, never counted) */
+                memcpy(flat + at, w, n * 4);
+                micro_gen++;
                 mpg_changed = 1;
                 mpg_wrote(at, n);
                 mpg_keep(w, at, n);

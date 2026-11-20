@@ -1303,6 +1303,12 @@ void kh1_nat_fold_lit(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u
     }
 }
 
+void kh1_nat_fold_litp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out) {
+    if (!nmat) return;
+    memcpy(out, mats, 64); /* (the colour block: as it is) */
+    if (nmat > 1) kh1_nat_fold(p, zbuf_lo, xshift16, mats + 16, nmat - 1, out + 16);
+}
+
 KH1NatVb *kh1_natvb12_find(const u32 *src, u32 lim, u32 f, u32 flags) {
     return kh1_natvb_find(src, lim, KH1_NAT_LIT_PROG, 0, f, flags);
 }

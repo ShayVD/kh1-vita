@@ -357,6 +357,32 @@ extern u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3]; /* natsetup=2: set-
  * w > 0 and the screen w > 0: nd_23's own per-vertex test (nd3_verts_in), for a batch whose bounds cross a plane */
 struct KH1GpuVert;
 int kh1_vu1_map23_pts_in(const void *verts, u32 n);
+/* (natmapc5, docs/dma-vif-native.md 1c) 1 when no corner of box, or else none of the n vertices (0: none given), is past
+ * the chain's far plane in front of the eye: a batch the GPU may clip whole (near plane, behind the eye) */
+int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n);
+/* (natmapcall=1, docs/dma-vif-native.md 1b) 1 while dmawalk.c's map chain path has not run the chain's set-up through
+ * VIF1 / VU1: grid_ready takes the state from the game's data alone (C2) */
+extern int kh1_vu1_map_lazy;
+/* (natfar, natmap.h) far_ready: P4 at its entry or idle in micro memory, nothing held; the colour scale (vf31) and F (I)
+ * as P4's batches would take them, and the matrix (nd0_mat) kept for far_draw: 0 not ready.  far_draw: n natmap stubs
+ * handed over as one P4 payload (P0's form: the matrix, F; the stubs' indices already double-sided), the TOPS swaps of n
+ * MSCNTs, P4's idle PC; the last sequence number */
+int kh1_vu1_far_ready(f32 *sc, u32 *f);
+u32 kh1_vu1_far_draw(const u32 (*const *stub)[4], u32 n, u32 f);
+/* (raset / natp1call, docs/dma-vif-native.md step 4 second) a renderer A set-up owed: its state from the game's data q
+ * (48 qwords) for program prog (1, 2, 4); ra_off when it is paid or dropped; prog_num the program in micro memory (-1
+ * none known); p1_block P1's batch from an image of its VU memory (tag, 3 qwords a vertex), 0 when nd_1 would give it
+ * back */
+extern int kh1_vu1_ra_on, kh1_vu1_ra_prog;
+extern u32 kh1_vu1_p1_drawn;
+void kh1_vu1_ra_set(int prog, const u32 (*q)[4]);
+void kh1_vu1_ra_off(void);
+void kh1_vu1_ra_check(int prog, const u32 (*q)[4]); /* (raset=2) the VU against raset's state */
+extern u32 kh1_vu1_ra_chk[8], kh1_vu1_ra_bad[8], kh1_vu1_ra_what[8];
+extern f32 kh1_vu1_ra_m1[4][4], kh1_vu1_ra_m2[4][4];
+int kh1_vu1_prog_num(void);
+int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw);
+int kh1_vu1_p1_ready(void); /* (natp1call without raset) the VU at P1 as nd_1 takes a run */
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n);
 u32 kh1_vu1_map23_max(void);
 #endif

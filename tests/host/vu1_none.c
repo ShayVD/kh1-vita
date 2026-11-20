@@ -104,6 +104,19 @@ void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
 int kh1_vu1_map23_ready(int kind, f32 *sc) { (void)kind; (void)sc; none("kh1_vu1_map23_ready"); return 0; }
 int kh1_vu1_map23_box_in(const f32 *box) { (void)box; none("kh1_vu1_map23_box_in"); return 0; }
 int kh1_vu1_map23_pts_in(const void *v, u32 n) { (void)v; (void)n; none("kh1_vu1_map23_pts_in"); return 0; }
+int kh1_vu1_map23_far_ok(const f32 *b, const void *v, u32 n) { (void)b; (void)v; (void)n; none("kh1_vu1_map23_far_ok"); return 0; }
+int kh1_vu1_map_lazy; /* (2026-11-18, dmawalk.c nmc_send) */
+void kh1_vu1_grid_unready(void) { }
+int kh1_vu1_ra_on, kh1_vu1_ra_prog, kh1_vu1_draw_p1;
+u32 kh1_vu1_p1_drawn;
+void kh1_vu1_ra_set(int prog, const u32 (*q)[4]) { (void)prog; (void)q; }
+void kh1_vu1_ra_off(void) { }
+void kh1_vu1_ra_check(int prog, const u32 (*q)[4]) { (void)prog; (void)q; }
+int kh1_vu1_prog_num(void) { return -1; }
+int kh1_vu1_p1_block(const u32 (*q)[4], u32 nqw) { (void)q; (void)nqw; return 0; }
+int kh1_vu1_p1_ready(void) { return 0; }
+int kh1_vu1_far_ready(f32 *sc, u32 *f) { (void)sc; (void)f; return 0; }
+u32 kh1_vu1_far_draw(const u32 (*const *s)[4], u32 n, u32 f) { (void)s; (void)n; (void)f; none("kh1_vu1_far_draw"); return 0; }
 u32 kh1_vu1_map23_draw(const u32 (*const *stub)[4], const u32 *tw, u32 n) {
     (void)stub; (void)tw; (void)n;
     none("kh1_vu1_map23_draw");
@@ -139,3 +152,8 @@ u32 kh1_natgrid_memo_chain(const u32 (*tags)[2], u32 from, u32 ntags, const KH1N
     none("kh1_natgrid_memo_chain");
     return 0;
 }
+/* 2026-11-19 (docs/dma-vif-native.md step 3, dmawalk.c bowe): renderer B's header / program owed */
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl) { (void)num; (void)rgba; (void)f; (void)fl; none("kh1_vu1_b_owe"); }
+void kh1_vu1_b_paid(void) {}
+int kh1_vu1_obj_prog(void) { return -1; }
+void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl) { (void)num; *rgba = *f = *fl = 0; }

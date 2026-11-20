@@ -315,3 +315,97 @@ It is a project of the size of renderer B's O4, aimed at the game thread's ~2.8 
 `fxnodiscard=1` and `b3870gpu=1` are the Vita's defaults (host/vita/main.c `config`; `=0` turns either off; the host
 stays at 0). The owner's runs showed both pictures right (0.0.172 and 0.0.180). The diagnostics stay opt-in:
 `fxcheap`, `fillstat`, `gputime`, `objstat`, `b3870rep`.
+
+## Viability tests (0.0.182, 2026-11-18): translucents off, at half size, only near
+
+The owner's question: would drawing the translucent effects less (not at all, at half resolution, or only near
+Sora) pay? These are three diagnostics in one build, each a config line. The picture is wrong with any of them on.
+
+1. **Off:** `skipblend=1` (vitagl.c, from 2026-11-12). Every translucent draw on the main target is not sent. This is
+   the ceiling of any translucent saving.
+2. **Half size:** `fxhalf=1` (vitagl.c). The same draws go into a viewport of half the target's width and height:
+   a quarter of their pixels, squeezed into its corner. That is the fill a half-size effects buffer would cost,
+   without its composite pass.
+3. **Only near:** `fxnear=D` (cmdbuf.c, b3870mesh.c). A blended, perspective-textured GS path group whose vertices all
+   lie farther than D (its Q = 1/w below 1/D), and a b3870gpu payload whose model's nearest vertex is farther than D,
+   is left out. The `fxnear` line's histogram (blended STQ groups by their nearest w) chooses D; any `fxnear > 0`
+   writes it, so `fxnear=1000000` measures without leaving anything out.
+
+Run 1: `skipblend=1 fxnear=1000000`. Run 2: `fxhalf=1`. Run 3: `fxnear=D`, with D from run 1's histogram (the
+game's units; 5 m to be found there). Each run is the four phases.
+
+### Run 1 (0.0.184, `skipblend=1`): every translucent left out
+
+| phase | pictures/s (run 1) | before (0.0.180, translucents on) | game / GPU thread (ms of 2 s) |
+| --- | --- | --- | --- |
+| close, facing the waterfall | **30** | 18-21 | ~1,690 / ~1,320 |
+| close, facing away | 30 | 25-30 | ~1,400 / ~1,000 |
+| horizon, facing it | **22.5-23** | 20-21 | ~1,760 / ~1,590 |
+| horizon, facing away | 30 | 27 | ~1,500 / ~1,000 |
+
+- **Close up, the translucents are the whole drop:** without them it is 30. Fill is the limit there, as measured.
+- **On the horizon, they are not:** without them it is 23, because both threads stay at the limit (the CPU's models,
+  walk and game code).
+- **Distances** (the fxnear histogram, blended STQ groups by their nearest w): close up, almost all are under 250 to
+  500. On the horizon, ~5,100 groups a window under 250 (near the camera) and ~980 over 4,000 (b3870's waterfall
+  payloads). "Only near" with D ~1,000 would cut the horizon's waterfall, where fill is not the limit, and none of the
+  close-up ones, where it is.
+
+### Run 2 (0.0.184, `fxhalf=1`): the translucents at a quarter of their pixels
+
+| phase | run 2 (half size) | run 1 (off) | translucents on |
+| --- | --- | --- | --- |
+| close, facing the waterfall | **23-25.5** (game thread ~1,730) | 30 | 18-21 |
+| close / horizon, facing away | 30 | 30 | 25-30 |
+| horizon, facing it | 20.5-21 (both threads ~1,740-1,780) | 22.5-23 | 20-21 |
+
+Close up, a quarter of the effects' pixels takes back about half the drop (18-21 → 23-25.5). The game thread then
+leads at ~1,730, in a view with more geometry than run 1's (35-38 K triangles a picture against 16 K). On the horizon
+it changes nothing: that view is CPU-bound. A real half-size effects buffer would add its composite pass (one
+full-screen draw a picture) to this.
+
+### Run 3 (0.0.184, `fxnear=1000`): the translucents only near the camera
+
+| phase | run 3 (only near) | translucents on |
+| --- | --- | --- |
+| horizon, facing the waterfall | 20.5-21 (~930 far groups left out a window: the waterfall gone) | 20-21 |
+| close, facing it (in the pool) | 20.5-22 (nothing left out: all near; game ~1,100, GPU thread ~680) | 18-21 |
+| on the way between (some effects far) | 25-27.5 | |
+
+As run 1's distances said: on the horizon the waterfall vanishes and the frame rate does not move (that view is
+CPU-bound). Close up nothing is left out (every effect is near) and the GPU's fill stays the limit, with both threads
+idle half the time.
+
+## What the three runs decide
+
+- **Only near (a draw distance): not worth it.** It removes the effects where they cost nothing and keeps them where
+  they cost everything, and it changes the art.
+- **Half size: worth it, close up.** A quarter of the pixels took the pool from 18-21 to 23-25.5, about half the
+  ceiling (30 with no translucents at all). A real half-size effects buffer (the effects drawn into a quarter-size
+  target with a reduced depth copy, then composited) is the plan's step 3, and the next build.
+- **The horizon is CPU:** 20-23 whatever the translucents do. The next gains there come from the game thread (renderer
+  B's models in view, the walk, b8198) and the GPU thread's recording, not from the effects' pixels.
+
+The diagnostics stay (`skipblend`, `fxhalf`, `fxnear`), off by default.
+
+**Correction (2026-11-18):** run 2's comparison above does not hold. Its 23-25.5 windows were another view: 35-38 K
+triangles a picture, game-thread bound. Only ~4 s of the log looked like the pool (28.5-29). The owner saw no change
+in the game with `fxhalf=1`. Half size is **not shown to pay**, and it is not pursued. Of the three, only run 1 is a
+clean result: close up, the translucents are the drop (30 without them); on the horizon they are not (23).
+
+## `dmaasync=2` on 0.0.184 (2026-11-18): the walk on core 3
+
+The owner's question: move the game thread's port work to another core. `dmaasync=2` (0.0.19, off since 0.0.20) walks
+the DMA sends on a walker thread on core 3, up to a frame behind the game. It also moves the sound to core 0.
+
+- **The first minute, horizon facing the waterfall:** the game thread fell from ~1,760 to ~950-1,250 ms of 2 s, and
+  the walker took ~820-1,100 on core 3. But the frame rate stayed at 18-21, because the GPU thread became the limit
+  (~1,750-1,840).
+- **Then it broke:** from frame ~4,580 on, 7-8 pictures/s with the GPU thread at ~1,998 of 2,000 ms. The owner's
+  pictures show a renderer B model torn apart (parts from the wrong data) and garbage textures over Sora, Riku and the
+  sky.
+- So the walk a frame behind the game is not safe with today's features (natvb's and objtex's caches, the native
+  paths). The owner's overlay reading is right too: the load moved between cores, it did not shrink.
+
+Verdict: off (`dmaasync=0`). Even working, it would only have handed the limit to the GPU thread. The GPU thread's
+recording (fewer, joined draws) is the next target.

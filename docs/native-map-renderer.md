@@ -1241,3 +1241,55 @@ signed colour. Without a pulse, on and off are the same.
   still owed.
 - No pictures were taken on the console (`shot=` stalls about 5 s each); a look at the First District's picture with
   `natmapsc=1` is still owed.
+
+## The new area's collapse (`texoom=1`, 2026-11-20)
+
+**What the Vita showed (0.0.198, a walk into a new area of Destiny Islands, windows 219-242, ~48 s):** 5-7 pictures a
+second while the DMA walk stayed low; the GS worker's map-page lookups ~650 ms a window (~160 us each, ~9 us on the
+island before), the cache's decode path ~600 ms, ~35 loose textures (~17 MB) converted by the GPU thread a window
+(`gpu ops: texture` ~1.1 s), the game ~1.1 s waiting for the GS worker. It ended on its own at window 243.
+
+**Not a texture stream.** The question T1 left (does the area re-upload its pages as the camera moves?) is answered by
+the log's own counters, no new diagnostic needed:
+- `gs worker's texture work by GS address: map pages ... 0 uploads` in every slow window. The area's map pages were
+  uploaded once (60 uploads at window 218, the room's load) and never again while walking.
+- From window 218 to 219 newlib's heap went from 139 to 155 MB in use (of a 163 MB arena) and the cache's texels from
+  9.2 M to 11.1 M (each entry holds its texels at 4 bytes and its pages' raw words). From then on
+  `texrefuse=1: ~33 lookups refused ... 33 no memory for the texels` a window: `texcache.c take`'s `malloc` failed,
+  while the cache was under its own budget (`texcachemb=48`: 11.5 of 12.3 M texels, `0 entries dropped for the
+  budget`).
+- A refused texture is read, decoded and hashed for nothing (~18 ms each: the `get by path ... decodes` figure is
+  ms), and the GPU thread converts it as a loose texture on use: that is the GPU thread's ~1.1 s.
+- `33 a layout held with other bytes (changed)` a window: the cache still held the previous area's textures at the
+  same TEX0s, never drawn again and never dropped, since the cache drops entries only for its budget or a slot.
+- At window 243 something else freed ~6 MB of heap; the allocations succeeded again, refusals went to 0 and the
+  pictures back to 30 a second.
+
+So the map's textures natively (T2 / T3) would not have helped: the cost was the cache's memory, not its lookups.
+
+**The fix, `texoom=` (config; host `KH1_HOST_TEXOOM`):** in `texcache.c take`, when an entry's texels cannot be
+allocated, the least recently drawn entry that no draw of this frame reads (the same rule as the budget's evictions)
+is dropped and the allocation tried again, until it succeeds or no such entry is left. A texture is refused for memory
+only when every entry is drawn this frame. The previous area's entries are what goes first. Counted as
+`evict_mem` / `alloc_fails`; the Vita's line `texoom=N: N entries dropped because an allocation failed, N allocations
+failed; the entries hold N KiB`. `KH1_HOST_TEXCAPKB=N` fails the cache's own allocations past N KiB held, the host's
+stand-in for the Vita's full heap. `tests/host/texcache_test.c` case (6): at a 40 KiB cap, texoom=0 refuses the third
+texture; texoom=1 drops the oldest and keeps it with the read's texels; entries drawn this frame are never dropped.
+
+**Host check (2026-11-20, the PT-BR gxmcheck stand-in, `di_route` to frame 6,800, `KH1_HOST_TRACE=5 VITALIKE=1
+GSQ=1 GSQ_CHECK=50 GXM=100 GXM_START=5200 GXM_HASH=1`), three runs:**
+
+| run | cache's allocations failed | dropped for memory | refused for memory (kept) | decodes |
+| --- | --- | --- | --- | --- |
+| texoom=0, no cap | 0 | 0 | 0 | 775 |
+| texoom=1, `TEXCAPKB=8192` | 31 | 15 | 16 | 778 |
+| texoom=0, `TEXCAPKB=8192` | 4,094 | 0 | 4,094 | 103 |
+
+The 48 GPU target hashes (display, 3D and slot targets at 16 frames) are identical in the three runs: the picture
+does not depend on whether a texture comes from the cache, a re-decode or a loose conversion; what changes is the
+cost. The GS digests do not involve the cache (it lies on the GPU side of the GS model). With the cap, texoom=1 keeps
+the cache working (decodes as without a cap, 15 old entries dropped); texoom=0 refuses nearly every new texture, the
+Vita's 0.0.198 stretch. **`texoom=1` is the default** (0.0.199); `texoom=0` gives the old behaviour for an A/B.
+
+Owed: the Vita run of the same walk (0.0.199): the stretch at or near 30 pictures a second, `texrefuse`'s "no memory"
+near 0, `loose textures` near 0, the `texoom` line's drops counted when the area changes.
