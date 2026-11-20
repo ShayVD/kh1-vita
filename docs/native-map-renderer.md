@@ -1239,6 +1239,95 @@ committed: `tests/host/` is outside #214's files) passed in kh1-host-test: a run
 and its indices count from it (1,000-1,003 then 0-2), a run after it joins from the new base, a second move back
 raises every index so far, a run 64,000 vertices before is a draw of its own, and `natvbreb=0` keeps the old split.
 
+## P3 joined where the screen allows it (`natp3sort=1`), and natvbreb's cost (#233, 2026-11-20)
+
+**What was left.** After #214 the owner's mini-game window (world 6 room 7, frame 11,541) still had 11,176 cached runs a
+window split by a CLUT command that changed the palette slot (`natvb CLUT boundary`), and `grid chains` showed P3 at
+13,659 batches and 9,073 texture states a window (~175 a picture). M4 hands P3 (mesh B) over in the game's order with a
+DIRECT at every change, and P3's batches take turns between a few atlases and REGION_CLAMP windows, as P2's did before
+`natp2sort`. Unlike P2, P3 is translucent (`TRISTRIP|IIP|TME|FGE|ABE|CTXT2` on every mesh B batch of `po00_07`,
+`amesh_survey.py`), so P2's grouping by DIRECT would change the picture wherever two batches cover the same pixels.
+
+**The change.** Two translucent draws whose pixels do not meet give the same picture in either order: blending, the
+depth test and the depth write are all per pixel. With `natp3sort=1` (config, the default; `natp3sort=0` the game's
+order; `natp3sort=2` the same as 1 and every pair handed over out of order checked; host `KH1_HOST_NATP3SORT`) a P3 cell
+`kh1_natmap23_cell` takes is held as a P2 cell is (`host/port/natmap.c`, the same hold and flush), and the flush hands
+the batches over as runs: each batch, in the game's order, joins the latest run of its DIRECT when its screen rectangle
+overlaps no batch of the runs after that one; otherwise it starts a run at the end. The rectangle is the batch's bounds
+(`sh_sbox`, M4's per-batch box) under the chain's matrix (`grid_m`, P x W, the one `kh1_vu1_map23_draw` hands the GPU:
+`kh1_vu1_map23_rect` in `host/port/vu1.c`), its eight corners' x / w and y / w, widened by 2 pixels. With every
+corner's w > 0 every point of the batch projects inside it (a projective map keeps convex sets convex where w > 0); a
+batch with a corner at w <= 0, or a cut batch walked by its words (C4), has no bound: it passes nothing and nothing
+passes it. A batch looks back over at most 64 runs. The GS state left is the walk's: when the last batch's run is not
+the last one, its DIRECT is sent again after the runs. Every run is still one DIRECT and one map op, so a moved batch
+costs nothing more than the batch did.
+
+The watchdog adds a line (the host prints the same at its end, `kh1-host: natp3sort=...`):
+
+```
+kh1-vita: natp3sort=1: F P3 flushes, B batches in R runs (the game's order: D DIRECTs), M moved to an earlier run,
+N with no bound, T last DIRECTs sent again; check: P pairs, O overlapping
+```
+
+**natvbreb's cost.** #214's move-back raises every index a draw has so far each time its base moves back, so a draw
+that moves back again and again costs more each time. The raises are now counted by size (up to 256, 1,024, 4,096,
+16,384 indices, more) with the largest of each window, and `natvbrebmax=N` (config; host `KH1_HOST_NATVBREBMAX`; 0 no
+cap) refuses a move-back that would raise more than N indices (the run is a draw of its own, counted "too far"). The
+default is 16,384: a raise of that many 32-bit indices in the ring's cached memory (a NEON add four at a time) costs
+about as much as the draw it saves on the GPU thread (~17 us a draw in the owner's window). The watchdog's new line:
+
+```
+kh1-vita: natvbrebmax=16384: raises by indices <=256 A, <=1024 B, <=4096 C, <=16384 D, more E; the largest L; K
+move-backs refused for the cap
+```
+
+**Host, the `po7` route** (kh1-arm-gxm under qemu-arm in kh1-armx, #214's route and environment, `KH1_HOST_NATVBREB=1`;
+`KH1_HOST_NATP3SORT=0` against `=1`):
+
+| | `natp3sort=0` | `natp3sort=1` |
+| --- | ---: | ---: |
+| GPU draws to frame 4,200 (title, load, the island, the room, Pooh's event) | 302,515 | **256,462 (-15.2 %)** |
+| GPU draws in the benchmark scene, frames 4,200-6,900 (runs to 4,200 and to 6,900, subtracted) | 667,522 (247.2 a frame) | **525,714 (194.7 a frame, -21.2 %)** |
+| GPU draws to frame 6,900 | 970,037 | **782,176 (-19.4 %)** |
+| P3 DIRECTs (the game's order) / runs handed over, in the scene | 314,550 | **171,450 (-45 %)** |
+| texture sets / program sets to 6,900 | 842,620 / 521,758 | 652,796 / 356,614 |
+| natvb CLUT boundaries to 6,900 | 603,796 | 414,036 |
+| picture hashes (`KH1_HOST_GXM=300 KH1_HOST_GXM_START=4501 KH1_HOST_GXM_HASH=1`: display, 3D and slot targets at 4,799 and 5,099) | | **6 of 6 identical** (and identical to #214's run) |
+| GS digests every 250 frames to 5,200: memory, registers | | **20 of 20 identical** |
+| `natp3sort=2` (every pair handed over out of the game's order) | | 869,273 pairs, **0 overlapping** |
+| `KH1_HOST_NATVBCHECK=1` | | 11.0 M indices, 0 outside |
+
+The digests' `state` field differs from frame 2,750 on: it also hashes gsmem's counts (uploads, CLUT loads), and the
+held P3 sends fewer DIRECTs, so fewer CLUT loads; GS memory and the register file are the same at every digest. Of the
+scene's P3 batches 1.6 % had no bound (12,350 of 624,773 over the run). natbjoin, natjcb and the scenes are unchanged.
+
+natvbreb on the same runs: 59,208 move-backs to 6,900 (33.6 M indices raised, as #214 measured), every one of them at
+most 3,201 indices (<=256: 26,559, <=1,024: 22,587, <=4,096: 10,037, none above): the cost grows with the draw, not
+faster, and the cap never triggers on this route. In the benchmark scene the move-backs raise ~330 indices a frame (13,500 raises, 0.88 M indices).
+
+**Vita3K, natvbreb's cost** (batch 26's VPK `batch-26-6c30690e`, which has #214 but not this change; the `po7` route,
+`natvbreb=1` against `=0`, `$RUNS/auto-233-1/po7-b26-reb1` / `-reb0`; the perfcount windows inside frames 4,200-6,900):
+
+| | `natvbreb=0` | `natvbreb=1` |
+| --- | ---: | ---: |
+| windows / pictures | 24 / 1,353 | 22 / 1,322 |
+| GPU draws a picture | 441.9 | **392.2 (-11.2 %)** |
+| move-backs / indices raised a window | 0 | 3,005 / 686 K (228 indices a move-back, ~11.4 K a picture) |
+
+Vita3K's arena keeps a model's entries far less in order than the host's (the host raised ~330 indices a frame in the
+scene, Vita3K ~11,400 a picture), but the raises stay short: ~228 indices each. 686 K 32-bit adds a 2 s window, four at
+a time in cached memory, is of the order of a millisecond of the GPU thread's 2,000, against ~50 draws a picture saved
+(~17 us each on the console). So the cost is small and the cap stays a guard (16,384, never reached on the host route;
+batch 26 has no size counters, the next batch's watchdog line gives Vita3K's largest). The recording's join time is
+the same within the noise (61-66 ms a window either way).
+
+**Not measured yet:** `natp3sort` in Vita3K and on the console. The workers do not build VPKs; the next batch VPK's `po7`
+run gives Vita3K's draws a picture (the host scene's -21 % is the expectation) and the owner's hardware run the rate.
+
+**Tests.** `tests/host/cmdbuf_test.c` now has #214's `natvbreb` case (146 checks in `make test`). natmap_test and the
+other tests that link `natmap.c` without `vu1.c` have no `kh1_vu1_map23_rect` (a weak symbol): P3 keeps the game's order
+there.
+
 ## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
 
 **What happened.** The owner's 0.0.169 run showed natmap giving up on its room in the Second District (world 3, room

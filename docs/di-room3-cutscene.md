@@ -369,17 +369,197 @@ packets` line (owe, header and stubs, matrices, registers), and the per-window `
 templates and those with no entry read. The owner's `di3scene` run (or the event played) with the default build
 against `natp13tpl=0` should show `nd_13` lower with the pictures the same.
 
+## Stage 7: the template payload written in one pass, P13 before the shape test, P18's pinned test (#232)
+
+2026-11-20, branch `auto/232-1` (on #230's `auto/230-1`). After stage 6, the largest parts of renderer B's P13 hit
+path under qemu were the matrices, the header and stubs, and the packet loop. A per-line profile of #230's binary
+(frames 3,300-7,200) put them on three lines of the template loop: the image `memcpy` (a libc call a packet, ~250
+samples), the sequence numbers set in a second pass over the stubs (~80), and the matrix copies (~450). gcc made each
+64-byte matrix copy a loop of single-word loads and stores, because the `u32` arrays only promise 4-byte alignment.
+Three changes, each with an off switch and a check mode:
+
+**1. `natp13pay=` (host `KH1_HOST_NATP13PAY`, default 1; 0 is #230's loop, 2 the check mode).** A packet from a
+template (P13's, and natonetpl's P18 / P11 / P10, whose image has the same form) is written in one pass of 16-byte
+copies: on ARM, NEON loads and stores through the may-alias, 4-byte-aligned vector type `vu1.c` already uses for the
+VU registers. Each stub's second qword is written with its sequence number in its last lane, so the second pass goes.
+Each matrix is four qword copies. With a pool room, the entries' sequence numbers are noted once per chain
+(`kh1_natvb_tpl_seqs`, in packet order) rather than by one call into `natdraw.c` per packet. Nothing reads an entry's
+number between the packets of one chain: only the allocator reads it, and no allocation happens during the loop.
+Without a room (`nd_hand` per packet), the per-packet call stays. On the frames the hash is skipped, the next P13
+packet's matrices are prefetched by its plan inside the loop, in place of a pass over every packet before the first.
+The payload words are the same. Check mode writes each payload the old way beside it and compares (`memcmp`), and
+compares each entry's noted number with the one the per-packet notes would leave.
+
+*Not a kept payload.* The issue asked for the template's constant image to be written once into a payload kept with
+the chain, with only the sequence numbers and matrices patched. That cannot be done in `host/port/`. The payload goes
+into a room in the GS queue's pool (`dmawalk.c` `bd_room` / `bd_hand`, `gsqueue.c`'s `kh1_pool_*`). The GS worker
+and then the GPU thread read it there by reference and free it in order, so each hand-over must write fresh pool
+memory. A payload kept across frames would need `bd_hand` to take it by reference with an end mark that frees
+nothing, plus a fence (two or three copies per chain, reused only after the pool's tail has passed the last hand-over
+that used each copy). That is `host/null/dmawalk.c` and `gsqueue.c`, and the GPU thread's read is in `pipes.c` (#214's
+area). It is listed below. The one-pass writer takes most of what the copy cost on qemu.
+
+**2. `natp13pre=` (host `KH1_HOST_NATP13PRE`, default 1; 0 as before, 2 the check mode).** On the frames natonepin
+skips the hash, a P13 chain with a standing template (`natp13tpl=1`) is now handed over before the walk's shape test
+(`kh1_vu1_bdraw_trusted`), as P18 / P11 / P10 chains have been since natonetpl. Its tags' words, its entries and its
+key are the template's. As for P18, the packets' last words (NOPs and one MSCNT) are trusted the way the words the
+hash covers are. If the template fails there, it is dropped and `bd_draw` returns 0; the walk then tests the shape and
+the chain takes the old path, which makes the template again. Check mode hands nothing over early. It notes each chain
+that would have gone (`bd_would`, the same tests, changing nothing). If the walk then refuses the chain's shape, so
+the chain never reaches `kh1_vu1_bdraw` after the shape test, it is counted as a difference.
+
+**3. `natp18pin=` (host `KH1_HOST_NATP18PIN`, default 1; 0 as before, 2 the check mode).** natonetpl's P18 / P11 / P10
+templates now keep `kh1_natvb_unpins` from when their entries were last found pinned, as #230's P13 templates do.
+While the count stands, the per-packet `kh1_natvb0_pinned` call and the entries' cache lines are skipped, and only
+the tags are compared. `bd_tpl_make` keeps the count when it makes a template. Check mode runs the pinned test anyway
+and counts a template whose count said "pinned" but whose entry is not.
+
+Each window, the Vita's log prints `natp13pay= natp13pre= natp18pin=` with the packets written in one pass, the P13
+chains handed over before the shape test, the P18 template chains with no entry read, and the three check counts. The
+host's run summary prints the same.
+
+**Checks** (host, ARM build under qemu, `di3scene` to frame 7,500, #217's set plus `KH1_HOST_NATVB13=2`; logs under
+the worktree's `build/r232/`, not kept in Git):
+
+| check | result |
+| --- | --- |
+| `NATP13PAY=2 NATP13PRE=2 NATP18PIN=2`, first binary (one-pass writer for P13 only) | **954,180 payloads compared, 0 differ**; 56,936 P13 chains would have gone before the shape test, **0 differ**; P18 pinned skip **0 differ** (34,760 chains) |
+| the same, final binary (P18 / P11 / P10 templates too) | **1,170,207 payloads compared, 0 differ**; 56,936 P13 chains, **0 differ**; P18 pin **0 differ** |
+| `NATP13PAY=2 NATP18PIN=2 NATONE=2` (natone against the packet-by-packet path after every chain: payloads and the VIF1 / VU1 state, VF included) | **111,281 chains compared, 0 differ**; the payload and pin checks 0 differ |
+| GS digests (memory and registers at 30 points), 9 runs: off, on and check in each of three batches, two binaries | **identical in every run, and equal to #230's** (only the `state` digest moves, as in stages 5 and 6) |
+| the submission hash | not used (#231) |
+| `vu1one_test` (natone against packet by packet for P18 / P11 / P10, which now take the one-pass writer and the pin skip by default) | ok |
+
+In every run the hand-over counts match: 76,410 P13 chains (954,180 packets) from templates, 34,760 P18 / P11 / P10
+template chains, 111,281 chains handed over as one.
+
+**Measured on the host** (one binary per pair, all three switches 1 against all three 0, `KH1_HOST_PCPROF=3300:3900`,
+game-thread samples over frames 3,300-7,200, split as in stage 6 (`build/r232/split.sh`). Each pair ran side by side
+with its check run on a VM shared with other sessions, so only the differences within a pair count. "Hit path" is
+`bd_draw` with its helpers and callees, as in stages 5 and 6, so it includes natonetpl's P18 loop. In the "on" runs,
+the P18 loop's copies move from "packet loop" to the one-pass helpers' lines (header and stubs, matrices). The walk's
+shape test (`bc_shape` / `bc_head` lines of `dma_walk`) is counted separately.)
+
+| | pair 1 off / on (first binary) | pair 2 off / on | pair 3 off / on |
+| --- | --- | --- | --- |
+| game thread | 57,573 / 56,861 | 56,199 / 55,607 | 53,138 / 52,882 |
+| matrices | 421 / 169 | 323 / 231 | 259 / 150 |
+| header and stubs | 263 / 286 | 286 / 324 | 237 / 230 |
+| prefetch | 170 / 57 | 166 / 60 | 171 / 70 |
+| packet loop | 393 / 430 | 385 / 322 | 361 / 276 |
+| lookup (key tests) | 66 / 46 | 55 / 45 | 68 / 34 |
+| hand-over | 228 / 195 | 227 / 251 | 241 / 220 |
+| owe, hash, registers, chain gate, other | 732 / 690 | 658 / 672 | 636 / 579 |
+| **hit path** | **2,273 / 1,873 (-17.6 %)** | **2,100 / 1,905 (-9.3 %)** | **1,973 / 1,559 (-21.0 %)** |
+| **shape test (walk)** | **91 / 33** | **82 / 29** | **110 / 27** |
+| owed and held unpacks written | 383 / 362 | 407 / 379 | 409 / 351 |
+| **hit path and shape test** | **2,364 / 1,906 (-19.4 %)** | **2,182 / 1,934 (-11.4 %)** | **2,083 / 1,586 (-23.9 %)** |
+
+The P13 hits are the same in every run. The matrices fall by about half (four NEON qword copies in place of a 16-word
+loop). The image copy and the stubs' pass become one loop. Header and stubs stay level, because that loop now also
+carries the P18 images and the stubs' numbers. The prefetch pass goes (the P13 prefetch is now inside the loop and
+lands on "prefetch" only for its own line). The shape test falls by two thirds: 56,936 of the 76,410 P13 chains now
+skip it, and the rest come on frames where the hash runs. Across the three pairs, the hit path with the shape test
+falls 11-24 %, about 0.4-0.9 % of the game thread under qemu.
+
+**On the Vita: not measured.** All three changes should gain at least as much on the A9: the libc `memcpy` call and
+the word-by-word matrix loops become NEON qword copies, a call into `natdraw.c` per packet goes, and the shape test
+and the P18 pinned test read cache lines the hand-over no longer needs. The owner's `di3scene` run (or the event
+played), with the default build against `natp13pay=0`, `natp13pre=0` and `natp18pin=0`, should show `nd_13` and the
+`B mesh` walk lower with the same pictures. The per-window `natp13pay=` line shows how many chains took each path.
+
+## The motion pass (`neon=` bit 11, "motion", #225)
+
+2026-11-20, branch `auto/225-1` (on `auto/217-1`). `host/ovr/motion.c` overrides `func_001655e0`, the motion's pose
+builder (`host/ovr/overrides.tsv`, bit 11 of the `neon=` mask, on by default; `neon=0x7ff`, host `KH1_HOST_NEON=0x7ff`,
+runs the game's code).
+
+**The ranking, confirmed.** The `off` runs below (this branch's ARM Linux build with `KH1_HOST_NEON=0x7ff`, the same route
+and window as stage 2, ranked by return address with `racallers.py`), of ~32,100 game-thread samples:
+
+| samples (run 1 / run 2) | what |
+| --- | --- |
+| 955 / 946 | `func_00164768`, the key curve (586 / 587 at its call in `func_001655e0`, the rest its own time there) |
+| 397 / 431 | `func_001655e0` itself (`kh1c_func_001655e0`) |
+| 200 / 232 | `func_00162c5c`, the joints' product |
+| ~120 | `func_001626f0` with its `sceVu0RotMatrixX / Y / Z` |
+
+The pass and its curves are ~1,640 samples, **5.1 %** of the thread, as #217 had it (4-5 %). Two numbers set the cut:
+each pass evaluates **~100 key curves** (5,238,338 in 52,028 passes over the route) but builds only **~26 joints a
+frame** (196,270 over 7,500 frames). So the curves are the pass; the joints' matrices are not.
+
+**What was done.** The game's code with its key curves evaluated by a copy of `func_00164768` inlined into its two loops:
+the same operations in the same order, no call per curve (the pass does nothing else differently).
+
+**What was not, and why.**
+
+1. *The search from the last key.* `func_00164768` does not search linearly: it is a binary search over the curve's keys
+   (log2 of a dozen keys is ~3-4 probes), and its Hermite step is most of its time. A span remembered from the last call
+   gives the same value only if the curve's keys are in time order (then a `t` strictly inside the span cannot end the
+   search anywhere else). That cannot be proved cheaply: a per-curve "keys in order" flag, made when the curve was first
+   seen, goes stale when another motion is loaded at the same address. A fuzz on the Mac (the game's function against the
+   remembered-span form, random curves with out-of-order keys and the table kept across them) left 246 of 6.3 million
+   values different; without out-of-order keys it found none in 6.3 million. The first host build had the span without
+   the flag and its hash changed (516,913 draws in place of 516,971), so it was dropped.
+2. *The joints' matrix and product in one piece.* Built in NEON registers (libvu0.c's rotations, every lane, the row 3
+   rotation left out as its w is always 1 for finite angles, then `ovr_mtxmul`), a fuzz against libvu0's code on the Mac
+   (1 million joints) and check mode on the host (52,028 passes) both found **0 differences**, yet every host run with it
+   on drew a different cutscene from frame ~3,000 (GS digests from the frame-3,000 one on), and not the same one each time
+   (hashes `cef56286` 5 times, `2562adeb`, `0d1f28c6` in 7 runs), while every run without it, and every run in check mode
+   (which runs the game's calls first), matched the base. So some state outside the pass depends on the game's calls being
+   made; libvu0.c's own cos / sin memo (`vu0_cs`, filled by `sceVu0RotMatrix*`, which the fused form no longer calls) is
+   the likely one, and a run-to-run difference points at a thread race on it or near it. At ~26 joints a frame (~120
+   samples) it is not worth more here; see "What is left".
+3. On the first full check run (before the fixes) the check mode hung: the form's results were what the check left in
+   place, and the divergence above fed an angle the game's own `inl_wrap` loop never brings back into range (an
+   infinite loop in `kh1c_func_001655e0` at frame 2,598). The check now puts the game's results back after each compare,
+   prints its first differences to stderr, and keeps all of a model's rows and joints (up to 1,024 bones and 256 joints;
+   past 64 joints the game's own writes go on over `D_00574F10` / `F20`, and the snapshot covers them).
+
+**Check mode** (`KH1_HOST_MOTIONCHECK=1`): every call runs the game's code first, keeps what it writes (the model's
+object, its bones' `x150` / `x154` / `x158` rows, `D_00351E10`, `D_00573F10`, `D_00574F10` / `F20`, the joints, the
+flags), puts the inputs back, runs the override, compares the bytes and puts the game's results back.
+
+**Coverage.** The host prints `kh1-host: motion (neon bit 11): P passes, C key curves evaluated inline` at the end; the
+Vita's `neonprof=1` line has `motion N calls` with the pass's estimated ms and `motion P passes C curves` a window.
+
+### Measured on the host
+
+The final ARM Linux build of this branch (kh1-armx, qemu-arm-static), the `di3scene` route to frame 7,500 (logs under the
+worktree's `build/r225/`, not kept in Git):
+
+| check | result |
+| --- | --- |
+| `KH1_HOST_MOTIONCHECK=1` | **52,028 passes compared, 0 differ**, none too large to keep; room 3 at 2,838, the event at 2,850 as before |
+| the submission hash (stage 3's flags, with `KH1_HOST_VITALIKE=1`) | on (two runs) and off (`KH1_HOST_NEON=0x7ff`): all three **516,971 draws, 2,684,189 KiB of vertices, hash `b92228ef`**, the same 30 GS digests; #217's own binary gives the same in this worktree's setup |
+
+**The game thread's time** (`KH1_HOST_PCPROF=3300:3900`, the four runs side by side in one VM):
+
+| run | samples | the pass with its curves |
+| --- | --- | --- |
+| motion on, run 1 / run 2 | 31,956 / 32,064 | 1,529 / 1,513 |
+| motion off (`KH1_HOST_NEON=0x7ff`), run 1 / run 2 | 32,106 / 32,086 | 1,607 / 1,671 |
+| **change** | **-0.27 %** (32,096 to 32,010 on average) | **-7.2 %** (1,639 to 1,521) |
+
+A small cut: the call per curve was the part of the pass that could go without changing a value; the curves' arithmetic
+stays. On the Vita a call and its return are cheaper relative to the A9's float work than under qemu, so expect less
+there, not more. **Not measured on the Vita.**
+
 ## What is left
 
 Not done here, each worth its own issue:
 
-1. **Renderer B's P13 hand-over on the Vita.** Stage 5 cut the owe step, the summaries and the slot copies; stage 6
-   replaced the key test with the template's tag and pinned tests. What is left per hit is the header and stubs, the
-   matrices and the words' hash on the frames natonepin does not leave it out. P13 chains are still not handed over
-   before the walk's shape test (`kh1_vu1_bdraw_trusted` takes P18 / P11 / P10 only). Drawing P13 natively is #127's.
-2. **The motion pass** (`func_001655e0`, `func_00164768`, `func_001626f0` with its product): ~4-5 % of the host's
-   samples here; the key curve's binary search could start from the last key, and the pose's matrix and product could
-   be one piece as stage 3 did.
+1. **Renderer B's P13 hand-over on the Vita.** Stage 5 cut the owe step, the summaries and the slot copies. Stage 6
+   replaced the key test with the template's tag and pinned tests. Stage 7 writes the payload in one pass and hands P13
+   chains over before the shape test. What is left per hit is the copy into the pool room itself, the owe step and the
+   words' hash on the frames natonepin does not skip it. A payload kept with the chain across frames (written once,
+   only the numbers and matrices patched) needs the hand-over to take it by reference with a fence on the pool's tail:
+   `host/null/dmawalk.c` `bd_hand`, `gsqueue.c`, and the GPU thread's read in `pipes.c` (stage 7, "Not a kept
+   payload"). Drawing P13 natively is #127's.
+2. **The motion pass**: done in stage 5 as far as it stays exact (the curves inline, -7 % of the pass on the host). Left:
+   the joints in one piece, which needs libvu0.c's cos / sin memo (`host/port/libvu0.c` `vu0_cs`) looked at first: why a
+   run that skips `sceVu0RotMatrix*` for ~26 joints a frame draws a different cutscene each run though every pass's results
+   are the same (a thread race on the memo is the likely answer, and would be a bug of its own: #235).
 3. **A Vita measurement of stage 3**: `di3scene` (or the owner's own play of the event) with the default build and
    with `neon=0x3ff`, `neonprof=1` for the coverage line; and a `KH1_FNPROF=1` VPK's `fnprof` of frames 3,300-7,200
    for the Vita's own ranking of this cutscene.

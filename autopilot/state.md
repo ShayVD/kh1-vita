@@ -11,38 +11,36 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 225,
-      "branch": "auto/225-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-225",
+      "issue": 211,
+      "branch": "auto/211-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-211",
       "pids": [],
-      "started_at": "2026-11-19T19:45:00Z",
-      "files": [
-        "host/ovr/",
-        "host/vita/main.c",
-        "docs/di-room3-cutscene.md"
-      ],
-      "note": "based on auto/217-1"
-    },
-    {
-      "issue": 233,
-      "branch": "auto/233-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-233",
-      "pids": [],
-      "started_at": "2026-11-20T05:45:00Z",
+      "started_at": "2026-11-20T06:40:00Z",
       "files": [
         "host/port/",
-        "host/null/pipes.c",
         "host/vita/main.c",
-        "tests/host/cmdbuf_test.c",
-        "docs/native-map-renderer.md"
+        "host/null/main.c",
+        "docs/tt-room10-walks.md"
+      ]
+    },
+    {
+      "issue": 235,
+      "branch": "auto/235-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-235",
+      "pids": [],
+      "started_at": "2026-11-20T07:20:00Z",
+      "files": [
+        "host/port/libvu0.c",
+        "host/ovr/",
+        "docs/"
       ],
-      "note": "based on auto/214-1"
+      "note": "gate passed (make test rc=0, doc conflict resolved, clean with 211); batch 30"
     }
   ],
-  "last_good": "d23d9533867f513c3ff120a2e2cc1af94822f36f",
+  "last_good": "897f309e",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-26",
-    "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-29",
+    "commit": "897f309e4e684a35c9fd01141fef2e40457a078d"
   },
   "hardware_runs": [
     {
@@ -166,6 +164,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19",
       "what": "keep floating sound default despite cutscene A/B; cutscene slowdown is not the sound: make it more efficient/native (#217)"
+    },
+    {
+      "at": "2026-11-20T09:25Z",
+      "decision": "Push batches 28 and 29 to PR #237. Start no new issues: finish the in-flight ones (#233 in batch 29, #211, #235), push them to the PR, then stop the loop. The owner tests on the Vita and merges to main before the loop restarts."
+    },
+    {
+      "at": "2026-11-20T12:00Z",
+      "decision": "File the follow-ups found by workers, but start no new work on them until the Vita test and merge to main."
     }
   ],
   "attempts": {
@@ -175,7 +181,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 23
+    "count": 25
   },
   "round": {
     "n": 1,
@@ -207,21 +213,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 30,
+    "branch": "autopilot-batch-30",
+    "issues": [
+      235
+    ],
+    "step": "building"
+  },
   "external": [
     164
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 232,
-      "branch": "auto/232-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-232",
-      "step": "make test",
-      "note": "natp13pay/pre, natp18pin; hit path -9..21% host"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
@@ -231,6 +236,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19T08:50Z",
       "merged": "2026-11-19T10:47Z",
       "merge_commit": "b0e390fd"
+    },
+    {
+      "n": 237,
+      "title": "Phase 8 performance: autopilot batches 16-27",
+      "head": "feat/autopilot-phase8-batches16-27",
+      "state": "open",
+      "note": "batches 16-29 pushed; CI 'tools' not started: GitHub Actions billing"
     }
   ],
   "notes_kit": [

@@ -341,6 +341,17 @@ static void host_clock_report(void) {
                                kh1_vu1_bd_tpl13_n[0], kh1_vu1_bd_tpl13_n[1], kh1_vu1_bd_tpl13_n[2], kh1_vu1_bd_tpl13_n[3],
                                kh1_vu1_bd_tpl13_n[4], kh1_vu1_bd_tpl13_n[6], kh1_vu1_bd_tpl13_n[5]);
                     }
+                    { /* #232 (natp13pay, natp13pre, natp18pin) */
+                        extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                        extern u32 kh1_vu1_p13pay_n[3], kh1_vu1_p13pre_n[3], kh1_vu1_p18pin_n[2];
+                        printf("kh1-host: natp13pay=%d: %u template packets (P13, P18 / P11 / P10) written in one pass; check mode: %u compared, %u "
+                               "differed\n", kh1_vu1_p13pay, kh1_vu1_p13pay_n[0], kh1_vu1_p13pay_n[1], kh1_vu1_p13pay_n[2]);
+                        printf("kh1-host: natp13pre=%d: %u P13 chains handed over before the shape test; check mode: %u would "
+                               "have been, %u differed\n", kh1_vu1_p13pre, kh1_vu1_p13pre_n[0], kh1_vu1_p13pre_n[1],
+                               kh1_vu1_p13pre_n[2]);
+                        printf("kh1-host: natp18pin=%d: %u P18 / P11 / P10 template chains with no entry read; check mode: %u "
+                               "differed\n", kh1_vu1_p18pin, kh1_vu1_p18pin_n[0], kh1_vu1_p18pin_n[1]);
+                    }
                 }
             }
             { /* 2026-11-12 (dma-walk: natp23diag, vu1.c z23diag.h; summed over the run) */
@@ -2023,6 +2034,12 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_NATP13TPL")) { /* #230: 0 natone's P13 key test a packet as before, 2 check mode */
             extern int kh1_vu1_bd_tpl13;
             kh1_vu1_bd_tpl13 = atoi(getenv("KH1_HOST_NATP13TPL"));
+        }
+        { /* #232: 0 as before, 2 check mode (each) */
+            extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+            if (getenv("KH1_HOST_NATP13PAY")) kh1_vu1_p13pay = atoi(getenv("KH1_HOST_NATP13PAY"));
+            if (getenv("KH1_HOST_NATP13PRE")) kh1_vu1_p13pre = atoi(getenv("KH1_HOST_NATP13PRE"));
+            if (getenv("KH1_HOST_NATP18PIN")) kh1_vu1_p18pin = atoi(getenv("KH1_HOST_NATP18PIN"));
         }
         if (getenv("KH1_HOST_NATONEPIN")) kh1_vu1_bd_pin = atoi(getenv("KH1_HOST_NATONEPIN")); /* 2026-11-11: 0 every time, 2 check */
         if (getenv("KH1_HOST_NATP23DIAG")) { /* 2026-11-12 (dma-walk): vu1.c z23diag.h, a diagnostic */

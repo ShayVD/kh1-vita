@@ -387,6 +387,17 @@
  *                             allocation, image, matrix plan, slot qwords and vi06 / vi08 / vi09), one tag and pinned
  *                             test a packet; 2: the check mode, the key test and the template's parts made again from
  *                             the entries and compared (the log's natp13tpl= line; docs/di-room3-cutscene.md "Stage 6")
+ *       natp13pay=0           2026-11-20 (#232): a P13 packet from its template written as #230 wrote it; 1, the
+ *                             default (P18 / P11 / P10 templates too): the image and matrices in one pass of
+ *                             16-byte copies, the stubs' numbers with them, the entries' numbers noted once a chain;
+ *                             2: the check mode, each payload also written the old way and compared
+ *                             (docs/di-room3-cutscene.md "Stage 7")
+ *       natp13pre=0           2026-11-20 (#232): P13 chains walked for their shape before the hand-over, as before; 1,
+ *                             the default: a P13 chain with a standing template handed over before the shape test on
+ *                             the frames its hash is left out, as P18's; 2: the check mode, none early, those that
+ *                             would have been checked against the shape test
+ *       natp18pin=0           2026-11-20 (#232): P18 / P11 / P10 templates test each entry as pinned a packet; 1, the
+ *                             default: skipped while no entry left the lookup (as natp13tpl's); 2: the check mode
  *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
  *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
@@ -486,6 +497,8 @@
  *       natvbreb=0            2026-11-20 (#214): a cached run whose entry is before the joined draw's first one is a draw
  *                             of its own (as before); 1, the default: it joins when the draw still spans fewer than
  *                             65536 vertices, the draw's base moved back to its entry (cmdbuf.c vb_join)
+ *       natvbrebmax=N         #233: a move-back that would raise more than N of the draw's indices is refused (the run a
+ *                             draw of its own); 16384 the default, 0 no cap (cmdbuf.c)
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
  *                             memory (as before 2026-11-03); 1, the default: copied out in blocks first (cmdbuf.c)
  *       natinplace=0          with natdirect on, the GPU thread copies each payload's records into its op before
@@ -499,6 +512,8 @@
  *       neon=MASK             stage 9's port override table (host/ovr/overrides.tsv): the game functions run as hand-written
  *                             NEON where their bit is set (every bit, the default); 0 runs the game's matching C for all
  *                             (#217: bit 10, 0x400, the skeleton's pass func_001636d0, host/ovr/ik.c; neon=0x3ff turns it off)
+ *                             (#225: bit 11, 0x800, the motion's pose builder func_001655e0, host/ovr/motion.c;
+ *                             neon=0x7ff turns it off)
  *       fnprof=1              (opt-in, a KH1_FNPROF=1 build) the game thread's functions sampled, `kh1-fnprof:` lines at
  *                             the stop (fnprofstart= / fnprofend= the frames; tools/vita/fnprof.py)
  *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
@@ -643,6 +658,9 @@
  *       natp2sort=1           2026-11-17 the default (#156): P2's map batches (opaque mesh A with fog) handed over
  *                             grouped by texture state for the chain, as P0's (0: the game's order, a DIRECT at each
  *                             change; natmap.h)
+ *       natp3sort=1           #233, the default: P3's map batches (translucent mesh B) held for the chain, each joined
+ *                             to the latest earlier run of its texture state when its screen box overlaps nothing it
+ *                             passes (0: the game's order; 2: as 1, every swapped pair checked; natmap.c)
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
@@ -1573,7 +1591,7 @@ void kh1_vita_thread_note(int uid, const char *name) { vpk_thread_note(uid, name
 #include "../ovr/ovr.h"
 static void neon_line(void) {
     static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
-    char b[512];
+    char b[640];
     int i, n = 0;
     if (!kh1_ovr_prof) return;
     for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
@@ -1591,6 +1609,13 @@ static void neon_line(void) {
         n += snprintf(b + n, sizeof b - n, " ik plain %u of %u bones;", kh1_ovr_ik_plain - p0, kh1_ovr_ik_bones - b0);
         p0 = kh1_ovr_ik_plain;
         b0 = kh1_ovr_ik_bones;
+    }
+    { /* #225: host/ovr/motion.c's coverage, the motion's passes and their key curves evaluated inline */
+        extern u32 kh1_ovr_mo_passes, kh1_ovr_mo_curves;
+        static u32 p0m, c0m;
+        n += snprintf(b + n, sizeof b - n, " motion %u passes %u curves;", kh1_ovr_mo_passes - p0m, kh1_ovr_mo_curves - c0m);
+        p0m = kh1_ovr_mo_passes;
+        c0m = kh1_ovr_mo_curves;
     }
     vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
 }
@@ -2062,6 +2087,29 @@ static int watchdog(SceSize args, void *argp) {
                                              n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23, kh1_natmap_p2sort,
                                              n.p2flush - d0.p2flush, n.p2groups - d0.p2groups, n.p2batches - d0.p2batches,
                                              n.p2cut - d0.p2cut);
+                                    if (kh1_natmap >= 3) { /* #233 (natp3sort): P3 held, joined where the screen allows it */
+                                        extern int kh1_natmap_p3sort;
+                                        extern u32 kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs,
+                                            kh1_natmap_p3_game, kh1_natmap_p3_moved, kh1_natmap_p3_nobox,
+                                            kh1_natmap_p3_tail, kh1_natmap_p3_checked, kh1_natmap_p3_bad;
+                                        static u32 q0[9];
+                                        u32 q[9];
+                                        q[0] = kh1_natmap_p3_flush;
+                                        q[1] = kh1_natmap_p3_batches;
+                                        q[2] = kh1_natmap_p3_runs;
+                                        q[3] = kh1_natmap_p3_game;
+                                        q[4] = kh1_natmap_p3_moved;
+                                        q[5] = kh1_natmap_p3_nobox;
+                                        q[6] = kh1_natmap_p3_tail;
+                                        q[7] = kh1_natmap_p3_checked;
+                                        q[8] = kh1_natmap_p3_bad;
+                                        vlog("kh1-vita: natp3sort=%d: %u P3 flushes, %u batches in %u runs (the game's "
+                                             "order: %u DIRECTs), %u moved to an earlier run, %u with no bound, %u last "
+                                             "DIRECTs sent again; check: %u pairs, %u overlapping\n", kh1_natmap_p3sort,
+                                             q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3], q[4] - q0[4],
+                                             q[5] - q0[5], q[6] - q0[6], q[7] - q0[7], q[8] - q0[8]);
+                                        memcpy(q0, q, sizeof q0);
+                                    }
                                     if (kh1_vu1_c2) { /* 2026-11-13 (natmap C2): the chain's state from the game's data */
                                         extern u32 kh1_natmap_c2_shape[3];
                                         static KH1Vu1C2Stats c0;
@@ -2868,6 +2916,20 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_vu1_bd_tpl13_n[6] - q0[6], kh1_vu1_bd_tpl13_n[5] - q0[5]);
                             memcpy(q0, kh1_vu1_bd_tpl13_n, sizeof q0);
                         }
+                        { /* #232 (natp13pay, natp13pre, natp18pin; vu1.c) */
+                            extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                            extern u32 kh1_vu1_p13pay_n[3], kh1_vu1_p13pre_n[3], kh1_vu1_p18pin_n[2];
+                            static u32 a0[3], b0[3], c0[2];
+                            vlog("kh1-vita: natp13pay=%d natp13pre=%d natp18pin=%d: %u template packets in one pass, %u P13 "
+                                 "chains before the shape test, %u P18 template chains with no entry read; check modes: "
+                                 "pay %u of %u, pre %u of %u, pin %u differed\n", kh1_vu1_p13pay, kh1_vu1_p13pre,
+                                 kh1_vu1_p18pin, kh1_vu1_p13pay_n[0] - a0[0], kh1_vu1_p13pre_n[0] - b0[0],
+                                 kh1_vu1_p18pin_n[0] - c0[0], kh1_vu1_p13pay_n[2] - a0[2], kh1_vu1_p13pay_n[1] - a0[1],
+                                 kh1_vu1_p13pre_n[2] - b0[2], kh1_vu1_p13pre_n[1] - b0[1], kh1_vu1_p18pin_n[1] - c0[1]);
+                            memcpy(a0, kh1_vu1_p13pay_n, sizeof a0);
+                            memcpy(b0, kh1_vu1_p13pre_n, sizeof b0);
+                            memcpy(c0, kh1_vu1_p18pin_n, sizeof c0);
+                        }
                         if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */
                             static u32 u0[KH1_RB_T], n0[KH1_RB_N];
                             u32 u[KH1_RB_T], n[KH1_RB_N], i;
@@ -3213,6 +3275,20 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_cmd_natvb_far_before - fb0, kh1_cmd_natvb_far_why[0] - fw0[0],
                                  kh1_cmd_natvb_far_why[1] - fw0[1], kh1_cmd_natvb_far_why[2] - fw0[2],
                                  kh1_cmd_natvb_far_why[3] - fw0[3], kh1_cmd_natvb_far_after - fa0);
+                            { /* #233: the raises by size, the largest this window, the cap's refusals */
+                                extern u32 kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[5], kh1_cmd_natvb_reb_top,
+                                    kh1_cmd_natvb_reb_cap;
+                                static u32 h0[5], cp0;
+                                vlog("kh1-vita: natvbrebmax=%u: raises by indices <=256 %u, <=1024 %u, <=4096 %u, "
+                                     "<=16384 %u, more %u; the largest %u; %u move-backs refused for the cap\n",
+                                     kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[0] - h0[0],
+                                     kh1_cmd_natvb_reb_hist[1] - h0[1], kh1_cmd_natvb_reb_hist[2] - h0[2],
+                                     kh1_cmd_natvb_reb_hist[3] - h0[3], kh1_cmd_natvb_reb_hist[4] - h0[4],
+                                     kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap - cp0);
+                                memcpy(h0, kh1_cmd_natvb_reb_hist, sizeof h0);
+                                cp0 = kh1_cmd_natvb_reb_cap;
+                                kh1_cmd_natvb_reb_top = 0;
+                            }
                             rb0 = kh1_cmd_natvb_reb;
                             ri0 = kh1_cmd_natvb_reb_idx;
                             fb0 = kh1_cmd_natvb_far_before;
@@ -4855,6 +4931,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
     else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
+    else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
     else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
@@ -4978,6 +5055,12 @@ static void config_key(char *line, char *v, void *user) {
     } else if (strcmp(line, "natp13tpl") == 0) { /* #230 (vu1.c bd_tpl13_make) */
         extern int kh1_vu1_bd_tpl13;
         kh1_vu1_bd_tpl13 = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+    } else if (strcmp(line, "natp13pay") == 0 || strcmp(line, "natp13pre") == 0 || strcmp(line, "natp18pin") == 0) { /* #232 */
+        extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+        int x = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+        if (line[5] == '8') kh1_vu1_p18pin = x;
+        else if (line[7] == 'a') kh1_vu1_p13pay = x;
+        else kh1_vu1_p13pre = x;
     } else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -5126,6 +5209,7 @@ static void config_key(char *line, char *v, void *user) {
     }
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
     else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "natvbrebmax") == 0) { extern u32 kh1_cmd_natvbrebmax; kh1_cmd_natvbrebmax = (u32)strtoul(v, 0, 0); } /* #233 */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
     else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }
@@ -5733,6 +5817,11 @@ int main(int argc, char **argv) {
                 vlog("kh1-vita: natp13tpl=%d (natone's kept P13 chains %s)\n", kh1_vu1_bd_tpl13,
                      kh1_vu1_bd_tpl13 == 2 ? "from the chain's template, checked against the key test (check mode)"
                      : kh1_vu1_bd_tpl13 ? "from the chain's template" : "with the key test a packet, as before");
+            }
+            {
+                extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                vlog("kh1-vita: natp13pay=%d natp13pre=%d natp18pin=%d (#232; 0 off, 2 check mode)\n", kh1_vu1_p13pay,
+                     kh1_vu1_p13pre, kh1_vu1_p18pin);
             }
             {
                 extern int kh1_clocksmp;
