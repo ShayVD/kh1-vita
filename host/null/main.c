@@ -545,6 +545,30 @@ static void host_clock_report(void) {
                 {
                     extern int kh1_dma_bowe;
                     extern u32 kh1_dma_bo_n[8];
+                    {
+                        extern int kh1_dma_akprobe;
+                        extern u32 kh1_dma_ak_draws[3][4], kh1_dma_ak_dqw[3][4];
+                        extern u32 kh1_dma_ak_runs[3][4], kh1_dma_ak_kicks[3][4], kh1_dma_ak_qw[3][4], kh1_dma_ak_pk[24][20],
+                            kh1_dma_ak_np;
+                        static const char *const shn[3] = { "far mesh", "program alone", "set-up only" };
+                        u32 a, r, k, j;
+                        if (kh1_dma_akprobe) {
+                            for (a = 0; a < 3; a++)
+                                for (r = 0; r < 4; r++)
+                                    if (kh1_dma_ak_runs[a][r])
+                                        printf("kh1-host: akprobe: %s, run %u%s: %u runs, %u kicks (%u qwords), %u native "
+                                               "payloads (%u qwords)\n", shn[a], r, r == 3 ? "+" : "", kh1_dma_ak_runs[a][r],
+                                               kh1_dma_ak_kicks[a][r], kh1_dma_ak_qw[a][r], kh1_dma_ak_draws[a][r],
+                                               kh1_dma_ak_dqw[a][r]);
+                            for (k = 0; k < kh1_dma_ak_np; k++) {
+                                const u32 *q = kh1_dma_ak_pk[k];
+                                printf("kh1-host: akprobe packet %u: %s run %u code %02x prog %u, %u qw, seen %u, chain %08x:",
+                                       k, shn[q[16] & 15], q[16] >> 4 & 15, q[16] >> 8 & 0xFF, q[16] >> 16, q[17], q[18], q[19]);
+                                for (j = 0; j < 16 && j < q[17] * 4; j++) printf("%s%08x", j % 4 ? " " : " | ", q[j]);
+                                printf("\n");
+                            }
+                        }
+                    }
                     extern u32 kh1_dma_bo_by[8], kh1_dma_bo_light;
                     printf("kh1-host: bowe pays by sender: grid %u, B mesh %u, B other %u, far mesh %u, program alone %u, "
                            "set-up %u, END block %u, other %u; without replay %u\n", kh1_dma_bo_by[0], kh1_dma_bo_by[1],
@@ -951,6 +975,10 @@ static void host_clock_report(void) {
                    kh1_pipes_tr_why[0], kh1_pipes_tr_why[1], kh1_pipes_tr_why[2], kh1_pipes_tr_skips,
                    kh1_pipes_tr_retry[0], kh1_pipes_tr_retry[1]);
         }
+        if (c && c->draws) /* 2026-11-20 (texoom) */
+            printf("kh1-host: texoom=%d texcapkb=%u: %u KiB held, %u allocations failed, %u entries dropped for memory, "
+                   "%u for the budget, %u for a slot\n", kh1_texcache_oom, kh1_texcache_capkb, c->bytes >> 10,
+                   c->alloc_fails, c->evict_mem, c->evict_budget, c->evict_slots);
         if (c && c->draws)
             printf("kh1-host: texsrc: %u cache lookups answered by a source's entry, %u decoded from a source; texkey=%d: "
                    "%u lookups of one binding by its source key, %u answered\n",
@@ -2060,6 +2088,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATMAPCALL")) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(getenv("KH1_HOST_NATMAPCALL")); }
                 if (getenv("KH1_HOST_NATFAR")) kh1_natfar = atoi(getenv("KH1_HOST_NATFAR"));
                 if (getenv("KH1_HOST_NATOBJPACK")) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(getenv("KH1_HOST_NATOBJPACK")); }
+                if (getenv("KH1_HOST_NATOBJF")) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(getenv("KH1_HOST_NATOBJF")); }
                 if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }
                 if (getenv("KH1_HOST_RASET")) { extern int kh1_dma_raset; kh1_dma_raset = atoi(getenv("KH1_HOST_RASET")); }
                 if (getenv("KH1_HOST_NATP1CALL")) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(getenv("KH1_HOST_NATP1CALL")); }
@@ -2077,6 +2106,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_HUDMEMO")) { /* 2026-11-12 (dma-walk): 0 the HUD ops every send */
             extern int kh1_dma_hudmemo;
             kh1_dma_hudmemo = atoi(getenv("KH1_HOST_HUDMEMO"));
+        }
+        if (getenv("KH1_HOST_AKPROBE")) { /* 2026-11-19 (renderer A's set-ups, step 1) */
+            extern int kh1_dma_akprobe;
+            kh1_dma_akprobe = atoi(getenv("KH1_HOST_AKPROBE"));
         }
         if (getenv("KH1_HOST_BCALL")) { /* 2026-11-19 (step 3, at the call) */
             extern int kh1_dma_bcall;
@@ -2238,6 +2271,10 @@ int main(int argc, char **argv) {
                 extern int kh1_pipes_texrefuse;
                 if (getenv("KH1_HOST_TEXREFUSE")) kh1_pipes_texrefuse = atoi(getenv("KH1_HOST_TEXREFUSE"));
             }
+            /* 2026-11-20 (texoom): KH1_HOST_TEXOOM=1 drops old entries when an allocation fails; KH1_HOST_TEXCAPKB=N fails
+             * the cache's allocations past N KiB held (the Vita's full heap) */
+            if (getenv("KH1_HOST_TEXOOM")) kh1_texcache_oom = atoi(getenv("KH1_HOST_TEXOOM"));
+            if (getenv("KH1_HOST_TEXCAPKB")) kh1_texcache_capkb = (u32)atoi(getenv("KH1_HOST_TEXCAPKB"));
             if (kh1_dma_natref && kh1_pool_start(getenv("KH1_HOST_NATPOOL") ? (u32)atoi(getenv("KH1_HOST_NATPOOL")) : 4u << 20))
                 printf("kh1-host: KH1_HOST_NATREF: no pool\n");
         }

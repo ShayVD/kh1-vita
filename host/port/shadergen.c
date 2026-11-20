@@ -742,6 +742,18 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r7", F_FLOORMUL, "r7", "1.0", 0);
             st(&g, "r7", F_DIV, "r7", "255.0", 0);
             col = "r7";
+            if (fog) { /* 2026-11-19 (natobjf, natobj.c no_cb_f): F from the colour block's row 3 x when its y is 1 */
+                st(&g, "r5.x", F_MOV, "1.0", 0, 0);
+                st(&g, "r5.y", F_MOV, "0.0", 0, 0);
+                st(&g, "r5.z", F_MOV, "0.0", 0, 0);
+                st(&g, "r5.w", F_MOV, "0.0", 0, 0);
+                st(&g, "r6.x", F_DOTM, "r4.w", "r5", 0);
+                st(&g, "r5.x", F_MOV, "0.0", 0, 0);
+                st(&g, "r5.y", F_MOV, "1.0", 0, 0);
+                st(&g, "r6.y", F_DOTM, "r4.w", "r5", 0);
+                st(&g, "r6.z", F_LERP, "fog", "r6.x", "r6.y");
+                fogv = "r6.z";
+            }
         }
         if (map && fog) {
             /* 0.0.45 (natdraw.h "P2 / P3 entries"): P2 / P3's F as nd_23_build makes it, A + B / w clamped to 0 .. 255

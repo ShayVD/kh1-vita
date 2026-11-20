@@ -627,3 +627,40 @@ window).** Two more pieces, both on by default, each A/B'd on the host (natobj=2
 0.0.195). Every renderer B header and program was taken at the call (`bcall=` line), and almost every pay was made
 without a replay (`bowe pays by sender`: in a heavy window, 342 without a replay against 0 B mesh replays). No crashes.
 Step 3 is closed. Next on the track: renderer A's set-ups (~80 ms a window counting VU1).
+
+## Step 4, third: renderer A's set-ups owed again (2026-11-19, raset=1 the default)
+
+**Measured first (host `KH1_HOST_AKPROBE=1`, dmawalk.c `ak_*`):** a renderer A set-up chain's runs (its MSCAL 0, its
+header's MSCNT) put nothing to the GS. Far mesh chains 4,734 runs, set-up only chains 4,617 runs (raset=1: 3,705 /
+1,901 program alone / 2,221), all with 0 PATH1 kicks and 0 native payloads, raset off or on. So the old reading above
+("the paid set-up's MSCNT writes after the block's draws") was wrong: the late run has no GS output of its own.
+
+**Where it diverged:** with a digest every frame (`KH1_HOST_GSQ_CHECK=1`, 3,160 frames) raset=1 first differs at frame
+3136: one draw missing (2 prims, 132 vertices, z test without write, alpha test lt), its uploads still there
+(`KH1_HOST_CMDDUMP=3134:3136`). With bowe=0 and bcall=0 it moved to frame 3138, so B's sends were involved: since bowe /
+bcall, renderer B's header and program are taken before dma_walk's raset block and never paid the owed A set-up, so it
+was replayed after B's program, its MPG landing over B's in micro memory. Putting the draws' VU effects back after the
+pay (TOPS swaps, pc, STCYCL; tried as `raput`) changed nothing and was removed.
+
+**The fix:** `bo_send` pays an owed A set-up before taking a B program (the set-up came first, B's MPG after it).
+Host A/B (island route, natobj=2, `KH1_HOST_GSQ_CHECK=50`): **raset=1 0 of 140 against raset=0**; 9,348 set-ups owed,
+all paid, 4,732 blocks drawn by natfar, 4,617 END blocks native. **raset=1 is the default now** (config `raset=0`
+turns it off). Next: the Vita's numbers; then pay less (an owed set-up whose next send does not read what it leaves).
+
+## Step 4, fourth: natobj's F by draw (2026-11-19, `natobjf=1`)
+
+**Why (0.0.198 on the Vita, a walk into a new area):** after the texture stall, windows still swung between 10 and 30
+fps with the DMA walk at 500-1,000 ms, nearly all of it renderer B mesh chains on the VU (P18 up to 512 ms, 12,719 runs
+in a window). natobj=2 sent up to 2,282 parts a window back to their chains for `another F / program` (0 on the island),
+and bowe replayed the header and program before each (`bowe pays by sender: B mesh` equal to that count). natobj baked
+the part's F (the header's fog word, `fog >> 4 & 0xFF`) into every vertex of the mesh it builds once (`kh1_nat_put`), so
+a part seen under another F (the fog moving with the camera there) could not use its mesh.
+
+**The change:** the F goes with the draw. natobj.c `no_cb_f` writes it into the payload's colour block, row 3 (which
+was (0, 0, 0, ambient A)): x = F / 255, y = 1. Row 3's x and y multiply the vertex's lit normal in the lit shader's
+alpha, and natobj's vertices have normal 0, so the colour is unchanged; natvb12's own lit entries (natdraw.c) leave y 0.
+shadergen.c's lit variant with fog takes `lerp(fog, row3.x, row3.y)`: the vertex's F unless y is 1. natobj then no
+longer refuses a part for its F (only for the z rule, `lin`). Config `natobjf=` (default 1), host `KH1_HOST_NATOBJF`.
+
+**Checks:** shadergen_test's lit case runs the generated shader with row 3 set (399 cases): the fog out equals row 3's
+x exactly, the colour as before; natobj_test checks row 3 in every payload (x F / 255, y 1; 0 with natobjf=0).

@@ -874,7 +874,35 @@ static u32 b_hdr;
 static int bs_in_mscal; /* (2026-11-19, step 3) a renderer B header / program send's MSCAL running */
 u32 kh1_dma_bs_kick_by[32], kh1_dma_bs_kick_pk[8][9], kh1_dma_bs_kick_np, kh1_dma_bs_a[8][9], kh1_dma_bs_a_n; /* the kicks by program; the distinct ones */
 u32 kh1_dma_bs_mscal_n, kh1_dma_bs_mscal_kicks, kh1_dma_bs_mscal_kqw; /* its runs, the kicks they made, their qwords */
+/* 2026-11-19 (docs/dma-vif-native.md, renderer A's set-ups, step 1; host KH1_HOST_AKPROBE=1): the kicks to the GS made
+ * by the VU1 runs of renderer A's walked sends (far mesh, program alone, set-up only: ov_shape 0-2), by shape, by the
+ * run's place in the send (0 the first run: the set-up's MSCAL 0; 1 the second: the header's MSCNT; 2 the third; 3 any
+ * later: the batches) and by program; the distinct packets (their first 16 words), up to 24 */
+int kh1_dma_akprobe;
+u32 kh1_dma_ak_runs[3][4], kh1_dma_ak_kicks[3][4], kh1_dma_ak_qw[3][4], kh1_dma_ak_draws[3][4], kh1_dma_ak_dqw[3][4];
+u32 kh1_dma_ak_pk[24][20], kh1_dma_ak_np; /* words 0-15, then shape | ri << 4 | cmd << 8 | prog << 16, nqw, count */
+static int ak_shape = -1, ak_ri, ak_cmd;
+static u32 ak_tadr;
 static void path1_kick(const u32 *q, u32 nqw) {
+    if (ak_cmd && ak_shape >= 0) {
+        int pn = kh1_vu1_prog_num();
+        u32 k, j, key = (u32)ak_shape | (u32)ak_ri << 4 | (u32)ak_cmd << 8 | (u32)(pn < 0 ? 0xFF : pn) << 16;
+        kh1_dma_ak_kicks[ak_shape][ak_ri]++;
+        kh1_dma_ak_qw[ak_shape][ak_ri] += nqw;
+        for (k = 0; k < kh1_dma_ak_np; k++)
+            if (kh1_dma_ak_pk[k][16] == key && kh1_dma_ak_pk[k][17] == nqw &&
+                !memcmp(kh1_dma_ak_pk[k], q, (nqw < 4 ? nqw : 4) * 16))
+                break;
+        if (k < kh1_dma_ak_np) kh1_dma_ak_pk[k][18]++;
+        else if (k < 24) {
+            for (j = 0; j < 16; j++) kh1_dma_ak_pk[k][j] = j < nqw * 4 ? q[j] : 0;
+            kh1_dma_ak_pk[k][16] = key;
+            kh1_dma_ak_pk[k][17] = nqw;
+            kh1_dma_ak_pk[k][18] = 1;
+            kh1_dma_ak_pk[k][19] = ak_tadr;
+            kh1_dma_ak_np++;
+        }
+    }
     if (bs_in_mscal) {
         int pn = kh1_vu1_prog_num();
         u32 k, j;
@@ -1007,6 +1035,10 @@ static void p13_put(u32 *p, u32 outqw, u32 end) {
     kh1_gsq_put(w_p13, 0, 0, r, 1);
 }
 static void nat_put(const u32 *p, u32 nqw, u32 end) {
+    if (ak_cmd && ak_shape >= 0) { /* (akprobe: a run's native payload) */
+        kh1_dma_ak_draws[ak_shape][ak_ri]++;
+        kh1_dma_ak_dqw[ak_shape][ak_ri] += nqw;
+    }
     u32 r[8];
     r[0] = (u32)(unsigned long)p;
     r[1] = nqw;
@@ -1339,11 +1371,19 @@ static void vif_word(VifStream *v, u32 w, u32 addr) {
             kh1_vu1_bd_mark = bd_mark;
         }
         if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && !ra_nomark) kh1_gsq_put(w_path1, 0, 0, 0, 0);
+        if ((cmd == 0x14 || cmd == 0x15 || cmd == 0x17) && ak_shape >= 0) { /* (akprobe: the run's place) */
+            ak_cmd = (int)cmd;
+            kh1_dma_ak_runs[ak_shape][ak_ri]++;
+        }
         if (ng_rec) {
             kh1_natgrid_rec_code(cmd);
             if (cmd == 0x50 || cmd == 0x51) kh1_natgrid_rec_direct_src((const u32 *)(unsigned long)(addr + 4), (imm ? imm : 0x10000) * 4);
         }
         kh1_vif1_code(w);
+        if (ak_cmd) {
+            ak_cmd = 0;
+            if (ak_ri < 3) ak_ri++;
+        }
         if (ng_rec && cmd == 0x17) kh1_natgrid_rec_mscnt();
     }
     if (v->vif0 && (cmd == 0x02 || cmd == 0x03 || cmd == 0x06 || cmd == 0x50 || cmd == 0x51)) cmd = 0x7F;
@@ -2203,6 +2243,8 @@ static void bo_pay(void) {
     bo_hdr = bo_prog = 0;
 }
 /* 1 when the send at tadr was owed (nothing more to do); else 0, anything owed paid */
+static int ra_owed;
+static void ra_pay(void);
 static int bo_send(u32 tadr, KH1DmaWhere where) {
     u32 i, num;
     if (tadr == b_hdr && bs_ok(tadr, where)) {
@@ -2216,6 +2258,7 @@ static int bo_send(u32 tadr, KH1DmaWhere where) {
         ;
     if (i < b_nprog) kh1_dma_b_last = i;
     if (i == b_nprog) return 0; /* (not B's: dma_walk pays, by its sender) */
+    if (ra_owed) ra_pay(); /* (raset: an owed A set-up goes before B's program, whose MPG comes after it) */
     if (i >= 32 || !bs_ok(tadr, where)) {
         bo_pay();
         return 0;
@@ -2496,8 +2539,9 @@ static int nmc_send(int kind, u32 tadr, KH1DmaWhere where) {
  * natp1call: an END block with data while a P1 set-up is owed (the shadows' func_00127500): its words (FLUSHA, NOPs,
  * UNPACK V4-32 +TOPS of the GIF tag and 3 qw a vertex, MSCNT) read in place and each batch drawn as nd_1 draws it
  * (kh1_vu1_p1_block), its MSCNT's mark put; any other word, or a batch nd_1 would give back, pays and walks it all */
-int kh1_dma_raset = 0, kh1_dma_natp1call = 1; /* (off by default until its host A/B is 0 of 140; 1 pays an owed set-up
-                                               * before any other send, 3 the drop rule, which diverged: docs/dma-vif-native.md) */
+int kh1_dma_raset = 1, kh1_dma_natp1call = 1; /* (on since 2026-11-19: host A/B 0 of 140 once an owed set-up is paid
+                                               * before renderer B's program, bo_send; 1 pays an owed set-up before any
+                                               * other send, 3 the drop rule, which diverged: docs/dma-vif-native.md) */
 u32 kh1_dma_ra_n[8]; /* taken, owed set-ups dropped, paid, blocks by natfar, blocks walked, END blocks native, END blocks
                       * walked, chains of the shape with an unknown program */
 static struct { u32 mpg; s8 num; } ra_pc[16];
@@ -2719,6 +2763,15 @@ static int dma_walk(int ch, u32 chcr, u32 tadr, KH1DmaWhere where) {
     char extra[160], regs[400];
     u32 rb0 = kh1_rbtime && kh1_vu1_clock && ch == 1 ? kh1_vu1_clock() : 0, rb1 = 0, rb3 = 0; /* 2026-11-13 (rbtime, vu1.h) */
     extra[0] = 0;
+    ak_shape = -1;
+    if (kh1_dma_akprobe && ch == 1 && grid_of(tadr) < 0 && b_kind(chcr, tadr, where) < 0) {
+        int sh = ov_shape(tadr, where);
+        if (sh <= 2) {
+            ak_shape = sh;
+            ak_ri = 0;
+            ak_tadr = tadr;
+        }
+    }
     if (ch == 1 && kh1_dma_bowe && kh1_dma_natbsend == 1 && kh1_dma_vu1 && (chcr & 0x40) && b_hdr && kh1_dma_quiet &&
         kh1_host_trace < 3 && !kh1_host_texdump && (!kh1_dma_after_send || !kh1_dma_after_send_reads) &&
         bo_send(tadr, where)) /* 2026-11-19 (step 3): renderer B's header / program owed */

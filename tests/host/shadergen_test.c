@@ -693,10 +693,10 @@ static f32 sg_rf(void) {
 }
 static void lit(void) {
     static f32 um[24 * 4];
-    u32 i, c, k, j, bad = 0, cases = 0, off = 0;
+    u32 i, c, k, j, bad = 0, cases = 0, off = 0, fcases = 0;
     for (c = 0; c < 400; c++) {
         f32 L[3][4], C[4][4], n[3], ref[4];
-        u32 lin = c & 1, wantb[4];
+        u32 lin = c & 1, wantb[4], fsel;
         memset(um, 0, sizeof um);
         for (k = 0; k < 16; k++) um[16 + k] = sg_rf() * 2.0f; /* matrix 1 (already folded) */
         um[16 + 15] = 2.0f + sg_rf();                          /* (w > 0) */
@@ -711,6 +711,12 @@ static void lit(void) {
         }
         um[48 + 15] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
         for (k = 0; k < 3; k++) n[k] = sg_rf();
+        fsel = c % 3 == 2; /* (2026-11-19 natobjf: natobj's form, normals 0, F by draw in row 3's x with y 1) */
+        if (fsel) {
+            n[0] = n[1] = n[2] = 0.0f;
+            um[48 + 12] = (f32)(c % 256) / 255.0f;
+            um[48 + 13] = 1.0f;
+        }
         { /* the reference: nd12_colour's arithmetic */
             f32 m[3];
             for (k = 0; k < 3; k++) {
@@ -731,6 +737,7 @@ static void lit(void) {
             set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
             run.v[KH1_SV_MI][0] = (lin ? 129.0f : 1.0f) / 255.0f;
             run.v[KH1_SV_CI][0] = 3.0f / 255.0f; /* (0.0.43: the colour block at u_m[12 ..]) */
+            run.v[KH1_SV_FOG][0] = 0.3f;
             run.um = um;
             run.um_rows = 24;
             exec(text);
@@ -743,10 +750,16 @@ static void lit(void) {
                 else if (d) off++;
             }
             if (run.bad || strstr(text, "float4 col : COLOR0") || !strstr(text, "float3 nrm : TEXCOORD4")) bad++;
+            if (b && !(b & 1)) { /* (a fog variant: the vertex's F, or with row 3's y 1 its x) */
+                f32 want = fsel ? um[48 + 12] : 0.3f, got = run.v[KH1_SV_OFOG][0] / w;
+                if (got - want > 1e-5f || want - got > 1e-5f) bad++;
+                fcases += fsel;
+            }
             cases++;
         }
     }
-    printf("shadergen_test: lit: %u cases, %u channels one level off\n", cases, off);
+    printf("shadergen_test: lit: %u cases (%u with F by draw), %u channels one level off\n", cases, fcases, off);
+    if (!fcases) bad++;
     CHECK("vertex: a lit shader colours its vertex as P12 does (light rows, colours and ambient from u_m), no colour input",
           !bad && cases);
 }

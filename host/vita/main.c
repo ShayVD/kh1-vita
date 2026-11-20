@@ -241,6 +241,9 @@
  *                             a window (opt-in; host KH1_HOST_DRAWSTAT=1, or N for a line every N frames)
  *       texcachemb=N          0.0.53: the decoded-texture cache's budget in MiB, 4 to 96 (default 48 since 0.0.54): the
  *                             Destiny Islands landscape decoded 22-31 textures a window again (texcache.c's counts)
+ *       texoom=0              2026-11-20 (docs/native-map-renderer.md "The new area's collapse"): a texture the cache
+ *                             cannot allocate (the heap full) is refused (a loose texture converted on every use), as
+ *                             before; 1, the default: the oldest entries not drawn this frame are dropped and it is kept
  *       texrefuse=0           2026-11-18 (#179, docs/di-texture-lookup-stall.md): every texture lookup asks the cache, a
  *                             texture it refused (at its budget) read and hashed again each time (as before); 1, the
  *                             default: a refusal is kept by TEX0 and page stamp and not asked again until the stamp
@@ -3973,6 +3976,14 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_texcache_budget >> 18, tc->texels >> 10, kh1_texcache_budget >> 10,
                                  tc->evict_budget - eb0, tc->evict_slots - es0, tc->decodes - dc0, tc->redecodes - rd0,
                                  tc->changed - ch0, (u32)mi.uordblks >> 10, (u32)mi.arena >> 10);
+                            { /* 2026-11-20 (texoom, texcache.c take) */
+                                static u32 em0, af0;
+                                vlog("kh1-vita: texoom=%d: %u entries dropped because an allocation failed, %u allocations "
+                                     "failed; the entries hold %u KiB\n", kh1_texcache_oom, tc->evict_mem - em0,
+                                     tc->alloc_fails - af0, tc->bytes >> 10);
+                                em0 = tc->evict_mem;
+                                af0 = tc->alloc_fails;
+                            }
                             eb0 = tc->evict_budget;
                             es0 = tc->evict_slots;
                             rd0 = tc->redecodes;
@@ -4756,6 +4767,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapc5") == 0) kh1_natmap_c5 = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches drawn whole, the GPU clipping */
     else if (strcmp(line, "natfar") == 0) kh1_natfar = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 4a): the far meshes from natmap's room */
     else if (strcmp(line, "natobjpack") == 0) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(v); } /* 2026-11-19: one matrix a bone, 62 bones a part */
+    else if (strcmp(line, "natobjf") == 0) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(v); } /* 2026-11-19: a part's F by draw (natobj.c no_cb_f) */
     else if (strcmp(line, "raset") == 0) { extern int kh1_dma_raset; kh1_dma_raset = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md step 4 second) */
     else if (strcmp(line, "natp1call") == 0) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(v); } /* 2026-11-18: the shadows' END blocks */
     else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */
@@ -4895,6 +4907,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natdirect") == 0) kh1_dma_natdirect = atoi(v);
     else if (strcmp(line, "clutskip") == 0) { extern int kh1_pipes_clutskip; kh1_pipes_clutskip = atoi(v); }
     else if (strcmp(line, "texskip") == 0) { extern int kh1_pipes_texskip; kh1_pipes_texskip = atoi(v); }
+    else if (strcmp(line, "texoom") == 0) kh1_texcache_oom = atoi(v); /* 2026-11-20 (texcache.c take) */
     else if (strcmp(line, "texrefuse") == 0) { extern int kh1_pipes_texrefuse; kh1_pipes_texrefuse = atoi(v); } /* #179 */
     else if (strcmp(line, "texver") == 0) { extern int kh1_pipes_texver; kh1_pipes_texver = atoi(v); }
     else if (strcmp(line, "hoist") == 0) kh1_cmd_hoist = atoi(v);

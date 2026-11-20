@@ -135,7 +135,16 @@ typedef struct {
     u16 sidx[KH1_TEXCACHE_SIDX];
     u32 srckey_tries, srckey_hits;
     u32 key_gets, key_hits; /* 2026-11-14 (objtex): kh1_texcache_get_key's lookups, and those that found their entry */
+    /* 2026-11-20 (texoom): the bytes the entries hold (texels and raw words), the entries dropped because an
+     * allocation failed (evict_mem), and the allocations that failed (alloc_fails, retried or not) */
+    u32 bytes, evict_mem, alloc_fails;
 } KH1TexCache;
+/* 2026-11-20 (texoom=, docs/native-map-renderer.md "The new area's collapse"): 1, an entry's texels that cannot be
+ * allocated (the heap full) drop the least recently drawn entry no draw of this frame reads and try again, instead of
+ * refusing the texture (a loose texture, converted again on every use); 0 refuses as before.  kh1_texcache_capkb, when
+ * not 0, fails the cache's own allocations past that many KiB held (the host's stand-in for the Vita's heap) */
+extern int kh1_texcache_oom;
+extern u32 kh1_texcache_capkb;
 
 /* reads the texture TEX0 (lo, hi) names: its 1 << TW by 1 << TH stored texels, row by row, into out */
 typedef void (*KH1TexRead)(u32 tex0_lo, u32 tex0_hi, u32 *out, void *ctx);

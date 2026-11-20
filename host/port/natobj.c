@@ -576,6 +576,20 @@ int kh1_natobj_flip_line(char *b, int n) {
     memset(fl_fbw, 0, sizeof fl_fbw);
     return len;
 }
+/* 2026-11-19 (natobjf=, docs/dma-vif-native.md step 4, fourth): the part's F by draw, not by vertex.  The colour block's
+ * row 3 is (0, 0, 0, ambient A); its x and y multiply the vertex's lit normal, 0 in every natobj vertex, so they are
+ * free: x = F / 255, y = 1 tells shadergen.c's lit variant to take its fog from x instead of the vertex (natvb12's own
+ * lit entries leave y 0).  So one mesh draws under any F, where another F sent the part back to its chain (P18 on the
+ * VU, bowe's replays) */
+int kh1_natobj_fdraw = 1;
+static void no_cb_f(u32 (*cb)[4], u32 f) {
+    union { f32 f; u32 u; } c;
+    if (!kh1_natobj_fdraw) return;
+    c.f = (f32)(f & 0xFF) / 255.0f;
+    cb[3][0] = c.u;
+    c.f = 1.0f;
+    cb[3][1] = c.u;
+}
 /* 2026-11-19 (natobjpack, docs/dma-vif-native.md step 2): the part's draw a bone group at a time, each group's payload
  * natvb12's lit form with one matrix a bone (back to back, a zero matrix after the last: the light rows the shader
  * reads for a bone are the next one's, times the normal, 0 in every natobj vertex), the stub the mesh's vertices and
@@ -593,6 +607,7 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         if (k < 3) cb[k][3] = c.u;
         else cb[3][3] = c.u;
     }
+    no_cb_f(cb, f);
     for (k = 0; k < 3; k++)
         slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
     for (g = 0; g < m->ng; g++) {
@@ -723,7 +738,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
     /* 2026-11-17 (issue 155): the colour is the draw's (the colour block below), so only F and the program's z rule are
      * the mesh's: another one falls back */
-    if (m->f != f || m->lin != lin) { s->no[4]++; *why = (int)(4); return 0; }
+    if ((m->f != f && !kh1_natobj_fdraw) || m->lin != lin) { s->no[4]++; *why = (int)(4); return 0; }
     /* (func_0015fd20: 128-byte bone entries when f1 & 1, but 64-byte ones for the xyz-only layout (f2 & 2) whatever f1;
      * 2026-11-17: P10's parts took 128 and drew other bones' matrices, Vita3K's 0.1.1552 fight) */
     stride = f2 & 2 ? 64 : f1 & 1 ? 128 : 64;
@@ -759,6 +774,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         if (k < 3) cb[k][3] = c.u;
         else cb[3][3] = c.u;
     }
+    no_cb_f(cb, f);
     memcpy(no_pay[4], cb, 64);
     for (k = 0; k < m->nb; k++) {
         memcpy(no_pay[8 + k * 8], (const u8 *)(unsigned long)(bones + (u32)(m->bone[k] + base) * stride), 64);
