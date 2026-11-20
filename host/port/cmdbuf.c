@@ -1017,6 +1017,12 @@ u32 kh1_cmd_natvb_far; /* runs not joined for that, or for an entry before the d
 int kh1_cmd_natvbreb;
 u32 kh1_cmd_natvb_reb, kh1_cmd_natvb_reb_idx, kh1_cmd_natvb_far_before, kh1_cmd_natvb_far_after;
 u32 kh1_cmd_natvb_far_why[4];
+/* #233 (natvbreb's cost): a move-back raises every index the draw has so far, so a draw that moves back again and again
+ * costs more each time.  natvbrebmax=N (config; host KH1_HOST_NATVBREBMAX; 0 no cap) refuses a move-back that would raise
+ * more than N indices (counted "too far": the run is a draw of its own).  The raises by size: up to 256, 1,024, 4,096,
+ * 16,384 indices, more; the largest; the refusals for the cap */
+u32 kh1_cmd_natvbrebmax = 16384;
+u32 kh1_cmd_natvb_reb_hist[5], kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap;
 #ifndef KH1_VITA
 char *getenv(const char *);
 int atexit(void (*)(void));
@@ -1028,6 +1034,10 @@ static void vb_reb_report(void) {
            "too far after it\n",
            kh1_cmd_natvbreb, kh1_cmd_natvb_reb, kh1_cmd_natvb_reb_idx, kh1_cmd_natvb_far_before, kh1_cmd_natvb_far_why[0],
            kh1_cmd_natvb_far_why[1], kh1_cmd_natvb_far_why[2], kh1_cmd_natvb_far_why[3], kh1_cmd_natvb_far_after);
+    printf("kh1-host: natvbrebmax=%u: raises by indices <=256 %u, <=1024 %u, <=4096 %u, <=16384 %u, more %u; the largest "
+           "%u; %u move-backs refused for the cap\n", kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[0],
+           kh1_cmd_natvb_reb_hist[1], kh1_cmd_natvb_reb_hist[2], kh1_cmd_natvb_reb_hist[3], kh1_cmd_natvb_reb_hist[4],
+           kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap);
 }
 #endif
 static void vb_reb_env(void) {
@@ -1039,6 +1049,7 @@ static void vb_reb_env(void) {
         kh1_cmd_natvbreb = atoi(getenv("KH1_HOST_NATVBREB"));
         atexit(vb_reb_report);
     }
+    if (getenv("KH1_HOST_NATVBREBMAX")) kh1_cmd_natvbrebmax = (u32)atoi(getenv("KH1_HOST_NATVBREBMAX"));
 #endif
 }
 /* the largest of n 32-bit indices (in the ring: CPU memory) */
@@ -1062,6 +1073,8 @@ static u32 vb_index_max(const u32 *o, u32 n) {
 /* the draw's n 32-bit indices raised by d (the base moved back d vertices) */
 static void vb_index_raise(u32 *o, u32 n, u32 d) {
     u32 i = 0;
+    kh1_cmd_natvb_reb_hist[n <= 256 ? 0 : n <= 1024 ? 1 : n <= 4096 ? 2 : n <= 16384 ? 3 : 4]++;
+    if (n > kh1_cmd_natvb_reb_top) kh1_cmd_natvb_reb_top = n;
 #if defined(__ARM_NEON)
     uint32x4_t dv = vdupq_n_u32(d);
     for (; i + 4 <= n; i += 4) vst1q_u32(o + i, vaddq_u32(vld1q_u32(o + i), dv));
@@ -1313,6 +1326,14 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
                 back > 65536u - KH1_CMD_VB_ENTRY_V || (!keptjc && c->xspan > 65536u - back)) {
                 /* (a natjc kept list's draw, natjcext's: its bound is taken as it is copied into the ring, below) */
                 kh1_cmd_natvb_far_why[!kh1_cmd_natvbreb ? 0 : c->xi32 == 2 && !keptjc ? 1 : !keptjc && !c->xspan ? 2 : 3]++;
+                VB_NOJOIN(3);
+                kh1_cmd_natvb_far++;
+                kh1_cmd_natvb_far_before++;
+                return 0;
+            }
+            if (c->xi32 && kh1_cmd_natvbrebmax && c->nv > kh1_cmd_natvbrebmax) { /* (#233: the raise's cost capped) */
+                kh1_cmd_natvb_reb_cap++;
+                kh1_cmd_natvb_far_why[3]++;
                 VB_NOJOIN(3);
                 kh1_cmd_natvb_far++;
                 kh1_cmd_natvb_far_before++;
