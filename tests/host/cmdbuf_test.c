@@ -1764,6 +1764,68 @@ static void mapplan(void) {
     kh1_natjc_mem = jc_save; kh1_natjc_bytes = jc_size;
 }
 
+/* natvbreb (#214): a run whose entry is before the draw's joins with the base moved back */
+static void natvbreb(void) {
+    static const u16 xa[6] = { 0, 1, 2, 2, 1, 3 }, xb[3] = { 0, 2, 1 };
+    KH1DrawState d;
+    KH1RenderPass p;
+    const KH1Cmd *c;
+    const u32 *ix;
+    u32 i, ok, save = kh1_cmd_natvbjoin, reb0;
+    u8 *mem_save = kh1_natvb_mem;
+    nstate(&d, &p);
+    kh1_natvb_mem = (u8 *)vb_big;
+    kh1_cmd_natvbjoin = 1;
+    kh1_cmd_natvbreb = 1;
+    reb0 = kh1_cmd_natvb_reb;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    /* a draw at 70000, then a run at 69000 (before): joins, base 69000; indices 1000+.. then 0.. */
+    farrun(&d, &p, 70000, xa, 6, 0, 1);
+    farrun(&d, &p, 69000, xb, 3, 1, 2);
+    c = &pr.cmd[0];
+    ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
+    {
+        static const u32 want[9] = { 1000, 1001, 1002, 1002, 1001, 1003, 0, 2, 1 };
+        for (ok = 1, i = 0; i < 9; i++) ok &= ix[i] == want[i];
+    }
+    CHECK("natvbreb: an entry before the draw's joins, the base moved back, the first run's indices raised",
+          pr.ncmd == 1 && c->xi32 == 1 && c->nv == 9 && c->xv == &vb_big[69000] && ok && kh1_cmd_natvb_reb == reb0 + 1);
+    /* a third run after both: joins from the new base */
+    farrun(&d, &p, 69500, xb, 3, 2, 3);
+    c = &pr.cmd[0];
+    ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
+    {
+        static const u32 want[12] = { 1000, 1001, 1002, 1002, 1001, 1003, 0, 2, 1, 500, 502, 501 };
+        for (ok = 1, i = 0; i < 12; i++) ok &= ix[i] == want[i];
+    }
+    CHECK("natvbreb: a later run after it joins from the new base", pr.ncmd == 1 && c->nv == 12 && ok);
+    /* a run before by a second time with xi32 already: raised again */
+    farrun(&d, &p, 68000, xb, 3, 3, 4);
+    c = &pr.cmd[0];
+    ix = (const u32 *)(const void *)kh1_cmd_verts(&pr, c);
+    {
+        static const u32 want[15] = { 2000, 2001, 2002, 2002, 2001, 2003, 1000, 1002, 1001, 1500, 1502, 1501, 0, 2, 1 };
+        for (ok = 1, i = 0; i < 15; i++) ok &= ix[i] == want[i];
+    }
+    CHECK("natvbreb: a second move back raises every index so far", pr.ncmd == 1 && c->nv == 15 && c->xv == &vb_big[68000] && ok &&
+          kh1_cmd_natvb_reb == reb0 + 2);
+    /* far before: 68000 - 64000 = 4000 -> span 68000+4096-4000 > 65536: own draw */
+    farrun(&d, &p, 4000, xb, 3, 4, 5);
+    CHECK("natvbreb: an entry too far before is a draw of its own", pr.ncmd == 2 && pr.cmd[1].xv == &vb_big[4000]);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    /* off: as before */
+    kh1_cmd_natvbreb = 0;
+    kh1_cmd_init(&pr, pvm, sizeof pvm[0], pum, sizeof pum[0]);
+    farrun(&d, &p, 70000, xa, 6, 0, 1);
+    farrun(&d, &p, 69000, xb, 3, 1, 2);
+    CHECK("natvbreb=0: an entry before the draw's is a draw of its own", pr.ncmd == 2);
+    kh1_cmd_frame(&pr);
+    kh1_cmd_reset_frame(&pr);
+    kh1_cmd_natvbjoin = (int)save;
+    kh1_natvb_mem = mem_save;
+}
+
 int main(void) {
     kh1_gs_reset();
     kh1_gsmem_reset();
@@ -1784,6 +1846,7 @@ int main(void) {
     cmdptr();
     natvbjoin();
     natvbfar();
+    natvbreb();
     natvbmap();
     natvbsk();
     mapplan();

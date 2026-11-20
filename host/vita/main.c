@@ -375,7 +375,29 @@
  *                             the hash out; 2: the check mode (the old key test and the shape tested anyway, the log's
  *                             natonetpl= line counting the differences; run it with natone=2 to compare the payloads)
  *       rbtime=1              (off by default) every renderer B mesh send timed by part and the chains sent packet by
- *                             packet counted by why: the log's two rbtime lines
+ *                             packet counted by why: the log's two rbtime lines; rbtime=2 also splits the template's
+ *                             writes and (#227) natone's P13 packets: owe, header and stubs, matrices, registers
+ *       natp13hit=0           2026-11-19 (#227): renderer B's P13 hits as before; 7, the default, three bits: 1
+ *                             natcall's owed unpacks cut to what a later one leaves of them and the owed list not
+ *                             copied each time, 2 natone's P13 slots kept as pointers until the chain's end, 4 a kept
+ *                             P13 chain's payload summaries kept for the hand-off (vu1.c kh1_vu1_p13hit;
+ *                             docs/di-room3-cutscene.md "Stage 5")
+ *       natp13tpl=0           2026-11-19 (#230): natone's kept P13 chains tested a packet against the entry's key, as
+ *                             before; 1, the default: from a template kept with the chain (each packet's tag, entry
+ *                             allocation, image, matrix plan, slot qwords and vi06 / vi08 / vi09), one tag and pinned
+ *                             test a packet; 2: the check mode, the key test and the template's parts made again from
+ *                             the entries and compared (the log's natp13tpl= line; docs/di-room3-cutscene.md "Stage 6")
+ *       natp13pay=0           2026-11-20 (#232): a P13 packet from its template written as #230 wrote it; 1, the
+ *                             default (P18 / P11 / P10 templates too): the image and matrices in one pass of
+ *                             16-byte copies, the stubs' numbers with them, the entries' numbers noted once a chain;
+ *                             2: the check mode, each payload also written the old way and compared
+ *                             (docs/di-room3-cutscene.md "Stage 7")
+ *       natp13pre=0           2026-11-20 (#232): P13 chains walked for their shape before the hand-over, as before; 1,
+ *                             the default: a P13 chain with a standing template handed over before the shape test on
+ *                             the frames its hash is left out, as P18's; 2: the check mode, none early, those that
+ *                             would have been checked against the shape test
+ *       natp18pin=0           2026-11-20 (#232): P18 / P11 / P10 templates test each entry as pinned a packet; 1, the
+ *                             default: skipped while no entry left the lookup (as natp13tpl's); 2: the check mode
  *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
  *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
@@ -466,6 +488,11 @@
  *                             join it; 1, the default
  *       natvbrel=0            with natvbjoin on, a joined draw's indices from natvb's memory's start (as before 0.0.36:
  *                             natvb13's joined P13 draws wrecked under Vita3K); 1, the default: from its first run's entry
+ *       natvbreb=0            2026-11-20 (#214): a cached run whose entry is before the joined draw's first one is a draw
+ *                             of its own (as before); 1, the default: it joins when the draw still spans fewer than
+ *                             65536 vertices, the draw's base moved back to its entry (cmdbuf.c vb_join)
+ *       natvbrebmax=N         #233: a move-back that would raise more than N of the draw's indices is refused (the run a
+ *                             draw of its own); 16384 the default, 0 no cap (cmdbuf.c)
  *       natvbbulk=0           with natvbjoin on, a join reads the cached run's indices one by one from natvb's uncached
  *                             memory (as before 2026-11-03); 1, the default: copied out in blocks first (cmdbuf.c)
  *       natinplace=0          with natdirect on, the GPU thread copies each payload's records into its op before
@@ -625,6 +652,9 @@
  *       natp2sort=1           2026-11-17 the default (#156): P2's map batches (opaque mesh A with fog) handed over
  *                             grouped by texture state for the chain, as P0's (0: the game's order, a DIRECT at each
  *                             change; natmap.h)
+ *       natp3sort=1           #233, the default: P3's map batches (translucent mesh B) held for the chain, each joined
+ *                             to the latest earlier run of its texture state when its screen box overlaps nothing it
+ *                             passes (0: the game's order; 2: as 1, every swapped pair checked; natmap.c)
  *       natmapsc=1            #153, the default: natmap's room keeps its colours with scale 1 and each draw hands the
  *                             chain's colour scale and P0's F to the map shader, so the game's colour pulse no longer
  *                             starts the room again (0: the scale in the room, a new one walks the chain, as before)
@@ -705,6 +735,21 @@
  *                             vblanks a step) every live effect stepped 64 times a step, as the game has it; 1, the
  *                             default: once, its time still run through the 128 vblanks so effects end when they did
  *                             (the pppffwd line: effects fast-forwarded, steps left out)
+ *       pppgpu=0              issue 215 (docs/ppp-native.md "Native draws"): the effects' primitives each their own
+ *                             recording op and prim_state on the GS worker (as before); 1, the default: a run in one
+ *                             state as GPU vertex arrays in one op with one vertex context; 2: check mode, each joining
+ *                             primitive's state and vertices also made the old way and compared (the pppgpu line)
+ *       pppsprite=0           issue 223 (docs/ppp-native.md "The sprite loop"): the effects' sprite loops ([TEX0, A+D, ST,
+ *                             RGBAQ, XYZF2, ST, XYZF2]) read register by register; 1, the default: a loop at a time in
+ *                             bulk; 2: check mode, each loop also read register by register and compared (the pppsprite
+ *                             line)
+ *       pppskip=0             issue 223 (docs/ppp-native.md "Repeated state"): every CLUT load in the effects' records
+ *                             looked up; 1, the default: a load that repeats the one before, with nothing in GS memory
+ *                             or the palette cache changed since, answered as before with no lookup; 2: check mode, such
+ *                             a load also done in full and compared (the pppsprite line)
+ *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
+ *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
+ *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -811,7 +856,11 @@
  *                             0 (the default) off
  *       strip=1               keeps the status strip (the alive square, the read / frame bars) over a full-screen
  *                             picture; by default it shows there only while no picture is
- *   ux0:data/kh1/kh1.log      stdout and stderr
+ *       logkeep=N             #212: the earlier launches' logs kept: at start, before the log opens, kh1.log becomes
+ *                             kh1.log.1, kh1.log.1 kh1.log.2, and so on up to kh1.log.N, the oldest dropped (3, the
+ *                             default; 0 overwrites kh1.log as before, the numbered copies left alone; at most 9).
+ *                             Read on its own before the log opens (logkeep_read); tools/vita/hw_run.sh passes 0
+ *   ux0:data/kh1/kh1.log      stdout and stderr (kh1.log.1 .. kh1.log.N the launches before, logkeep= above)
  *
  * Not part of the PS2 build. */
 #include <psp2/ctrl.h>
@@ -1714,6 +1763,44 @@ static int watchdog(SceSize args, void *argp) {
                      "out\n", kh1_ppp_ffwd, kh1_ppp_ffwd_total - f0[0], kh1_ppp_ffwd_steps - f0[1]);
                 f0[0] = kh1_ppp_ffwd_total; f0[1] = kh1_ppp_ffwd_steps;
             }
+            { /* issue 215 (pipes.c pppgpu) */
+                static u32 g0[5];
+                vlog("kh1-vita: pppgpu=%d: %u runs of the effects' primitives put as one op each (%u primitives); check "
+                     "mode: %u joins looked at, %u of them with a state op or lookup, %u chunks not the same bytes\n",
+                     kh1_pipes_pppgpu, kh1_pipes_pg_runs - g0[0], kh1_pipes_pg_prims - g0[1], kh1_pipes_pg_chk_n - g0[2],
+                     kh1_pipes_pg_chk_state - g0[3], kh1_pipes_pg_chk_bytes - g0[4]);
+                g0[0] = kh1_pipes_pg_runs; g0[1] = kh1_pipes_pg_prims; g0[2] = kh1_pipes_pg_chk_n;
+                g0[3] = kh1_pipes_pg_chk_state; g0[4] = kh1_pipes_pg_chk_bytes;
+            }
+            { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
+                extern int kh1_dma_pppsprite, kh1_dma_pppskip;
+                extern u32 kh1_dma_spr_loops, kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad;
+                extern u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad, kh1_pipes_rep_n, kh1_pipes_rep_chk,
+                    kh1_pipes_rep_bad;
+                static u32 s0[10];
+                u32 s1[10], i;
+                s1[0] = kh1_dma_spr_loops; s1[1] = kh1_gs_spr_slow; s1[2] = kh1_gs_spr_chk_n; s1[3] = kh1_gs_spr_chk_bad;
+                s1[4] = kh1_gsmem_rep_n; s1[5] = kh1_pipes_rep_n; s1[6] = kh1_gsmem_rep_chk; s1[7] = kh1_pipes_rep_chk;
+                s1[8] = kh1_gsmem_rep_bad; s1[9] = kh1_pipes_rep_bad;
+                vlog("kh1-vita: pppsprite=%d: %u sprite loops in bulk (%u vertices one by one), check %u / %u bad; "
+                     "pppskip=%d: %u CLUT loads and %u palette answers repeated, check %u / %u done in full, %u / %u bad\n",
+                     kh1_dma_pppsprite, s1[0] - s0[0], s1[1] - s0[1], s1[2] - s0[2], s1[3] - s0[3], kh1_dma_pppskip,
+                     s1[4] - s0[4], s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], s1[8] - s0[8], s1[9] - s0[9]);
+                for (i = 0; i < 10; i++) s0[i] = s1[i];
+            }
+            if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp): its parts on the GS worker */
+                static u32 u0[KH1_PPPPROF_N], c0[5];
+                u32 u[KH1_PPPPROF_N], c[5], i;
+                for (i = 0; i < KH1_PPPPROF_N; i++) { u[i] = (kh1_dma_pppprof_us[i] - u0[i]) / 1000; u0[i] = kh1_dma_pppprof_us[i]; }
+                for (i = 0; i < 5; i++) { c[i] = kh1_dma_pppprof_n[i] - c0[i]; c0[i] = kh1_dma_pppprof_n[i]; }
+                vlog("kh1-vita: pppprof=1: w_ppp %u ms (%u calls, %u records, %u of them in the state of the one before, "
+                     "%u KiB): records %u, registers %u, bulk vertices %u (%u vertices), uploads %u; in the recorder's hooks: "
+                     "draw state %u, conversion and put %u; of all: texture lookups %u, CLUT loads %u, gsconv %u\n",
+                     u[KH1_PPPPROF_ALL], c[0], c[1], c[4], c[2] / 64,
+                     u[KH1_PPPPROF_REC], u[KH1_PPPPROF_REGS], u[KH1_PPPPROF_VERTS], c[3], u[KH1_PPPPROF_IMAGE],
+                     u[KH1_PPPPROF_STATE], u[KH1_PPPPROF_EMIT], u[KH1_PPPPROF_TEX], u[KH1_PPPPROF_CLUT],
+                     u[KH1_PPPPROF_CONV]);
+            }
         }
         /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
          * rest is the game and the chain walk (the GS model's drawing) */
@@ -1994,6 +2081,29 @@ static int watchdog(SceSize args, void *argp) {
                                              n.ops23 - d0.ops23, n.bybatch23 - d0.bybatch23, kh1_natmap_p2sort,
                                              n.p2flush - d0.p2flush, n.p2groups - d0.p2groups, n.p2batches - d0.p2batches,
                                              n.p2cut - d0.p2cut);
+                                    if (kh1_natmap >= 3) { /* #233 (natp3sort): P3 held, joined where the screen allows it */
+                                        extern int kh1_natmap_p3sort;
+                                        extern u32 kh1_natmap_p3_flush, kh1_natmap_p3_batches, kh1_natmap_p3_runs,
+                                            kh1_natmap_p3_game, kh1_natmap_p3_moved, kh1_natmap_p3_nobox,
+                                            kh1_natmap_p3_tail, kh1_natmap_p3_checked, kh1_natmap_p3_bad;
+                                        static u32 q0[9];
+                                        u32 q[9];
+                                        q[0] = kh1_natmap_p3_flush;
+                                        q[1] = kh1_natmap_p3_batches;
+                                        q[2] = kh1_natmap_p3_runs;
+                                        q[3] = kh1_natmap_p3_game;
+                                        q[4] = kh1_natmap_p3_moved;
+                                        q[5] = kh1_natmap_p3_nobox;
+                                        q[6] = kh1_natmap_p3_tail;
+                                        q[7] = kh1_natmap_p3_checked;
+                                        q[8] = kh1_natmap_p3_bad;
+                                        vlog("kh1-vita: natp3sort=%d: %u P3 flushes, %u batches in %u runs (the game's "
+                                             "order: %u DIRECTs), %u moved to an earlier run, %u with no bound, %u last "
+                                             "DIRECTs sent again; check: %u pairs, %u overlapping\n", kh1_natmap_p3sort,
+                                             q[0] - q0[0], q[1] - q0[1], q[2] - q0[2], q[3] - q0[3], q[4] - q0[4],
+                                             q[5] - q0[5], q[6] - q0[6], q[7] - q0[7], q[8] - q0[8]);
+                                        memcpy(q0, q, sizeof q0);
+                                    }
                                     if (kh1_vu1_c2) { /* 2026-11-13 (natmap C2): the chain's state from the game's data */
                                         extern u32 kh1_natmap_c2_shape[3];
                                         static KH1Vu1C2Stats c0;
@@ -2771,6 +2881,31 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_vu1_bd_tpl_n[4] - t0[4], kh1_vu1_bd_tpl_n[5] - t0[5]);
                             memcpy(t0, kh1_vu1_bd_tpl_n, sizeof t0);
                         }
+                        { /* #230 (natp13tpl; vu1.c bd_tpl13_make) */
+                            extern int kh1_vu1_bd_tpl13;
+                            extern u32 kh1_vu1_bd_tpl13_n[7];
+                            static u32 q0[7];
+                            vlog("kh1-vita: natp13tpl=%d: %u P13 chains (%u packets) from their template, %u templates "
+                                 "made, %u dropped, %u not made; %u with no entry read; check mode: %u differed\n",
+                                 kh1_vu1_bd_tpl13, kh1_vu1_bd_tpl13_n[0] - q0[0], kh1_vu1_bd_tpl13_n[1] - q0[1],
+                                 kh1_vu1_bd_tpl13_n[2] - q0[2], kh1_vu1_bd_tpl13_n[3] - q0[3], kh1_vu1_bd_tpl13_n[4] - q0[4],
+                                 kh1_vu1_bd_tpl13_n[6] - q0[6], kh1_vu1_bd_tpl13_n[5] - q0[5]);
+                            memcpy(q0, kh1_vu1_bd_tpl13_n, sizeof q0);
+                        }
+                        { /* #232 (natp13pay, natp13pre, natp18pin; vu1.c) */
+                            extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                            extern u32 kh1_vu1_p13pay_n[3], kh1_vu1_p13pre_n[3], kh1_vu1_p18pin_n[2];
+                            static u32 a0[3], b0[3], c0[2];
+                            vlog("kh1-vita: natp13pay=%d natp13pre=%d natp18pin=%d: %u template packets in one pass, %u P13 "
+                                 "chains before the shape test, %u P18 template chains with no entry read; check modes: "
+                                 "pay %u of %u, pre %u of %u, pin %u differed\n", kh1_vu1_p13pay, kh1_vu1_p13pre,
+                                 kh1_vu1_p18pin, kh1_vu1_p13pay_n[0] - a0[0], kh1_vu1_p13pre_n[0] - b0[0],
+                                 kh1_vu1_p18pin_n[0] - c0[0], kh1_vu1_p13pay_n[2] - a0[2], kh1_vu1_p13pay_n[1] - a0[1],
+                                 kh1_vu1_p13pre_n[2] - b0[2], kh1_vu1_p13pre_n[1] - b0[1], kh1_vu1_p18pin_n[1] - c0[1]);
+                            memcpy(a0, kh1_vu1_p13pay_n, sizeof a0);
+                            memcpy(b0, kh1_vu1_p13pre_n, sizeof b0);
+                            memcpy(c0, kh1_vu1_p18pin_n, sizeof c0);
+                        }
                         if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */
                             static u32 u0[KH1_RB_T], n0[KH1_RB_N];
                             u32 u[KH1_RB_T], n[KH1_RB_N], i;
@@ -2798,6 +2933,19 @@ static int watchdog(SceSize args, void *argp) {
                                  n[KH1_RB_KEYW + 5], n[KH1_RB_KEYW + 6], n[KH1_RB_KEYW + 7], n[KH1_RB_KEYW + 8], n[KH1_RB_KEYW + 9],
                                  n[KH1_RB_ST], n[KH1_RB_ST + 1], n[KH1_RB_REC], n[KH1_RB_REC + 1], n[KH1_RB_REC + 2],
                                  n[KH1_RB_REC + 3], n[KH1_RB_REC + 4], n[KH1_RB_REC + 5]);
+                            if (kh1_rbtime == 2) { /* #227 (natp13hit): natone's P13 packets by part */
+                                extern u32 kh1_rb13_us[4], kh1_rb13_n;
+                                static u32 p0[4], pn0;
+                                extern u32 kh1_vu1_s13_n[2];
+                                static u32 s0[2];
+                                vlog("kh1-vita: rbtime P13 packets (natp13hit bit 2 or natp13tpl): %u, owe %u us, header and stubs %u, "
+                                     "matrices %u, registers %u; P13 chains' summaries %u kept, %u made\n", kh1_rb13_n - pn0,
+                                     kh1_rb13_us[0] - p0[0], kh1_rb13_us[1] - p0[1], kh1_rb13_us[2] - p0[2],
+                                     kh1_rb13_us[3] - p0[3], kh1_vu1_s13_n[0] - s0[0], kh1_vu1_s13_n[1] - s0[1]);
+                                memcpy(s0, kh1_vu1_s13_n, sizeof s0);
+                                memcpy(p0, kh1_rb13_us, sizeof p0);
+                                pn0 = kh1_rb13_n;
+                            }
                         }
                         { /* 2026-11-11 (stage 6: natbsend, dmawalk.c bs_send) */
                             extern int kh1_dma_natbsend;
@@ -3094,6 +3242,35 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_cmd_natvb_nojoin[1] - vn0[1], kh1_cmd_natvb_nojoin[2] - vn0[2],
                              kh1_cmd_natvb_nojoin[3] - vn0[3], kh1_cmd_natvb_far - vf0,
                              kh1_cmd_natvboverlap_diff - vd0);
+                        { /* #214 (natvbreb): the far refusals by side, and the runs joined by moving the base back */
+                            static u32 rb0, ri0, fb0, fa0, fw0[4];
+                            vlog("kh1-vita: natvbreb=%d: %u cached runs joined with the draw's base moved back to their "
+                                 "entry (%u indices raised); far refusals: %u an entry before the draw's (off %u, a kept "
+                                 "list's draw %u, bound not known %u, too far %u), %u too far after it\n",
+                                 kh1_cmd_natvbreb, kh1_cmd_natvb_reb - rb0, kh1_cmd_natvb_reb_idx - ri0,
+                                 kh1_cmd_natvb_far_before - fb0, kh1_cmd_natvb_far_why[0] - fw0[0],
+                                 kh1_cmd_natvb_far_why[1] - fw0[1], kh1_cmd_natvb_far_why[2] - fw0[2],
+                                 kh1_cmd_natvb_far_why[3] - fw0[3], kh1_cmd_natvb_far_after - fa0);
+                            { /* #233: the raises by size, the largest this window, the cap's refusals */
+                                extern u32 kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[5], kh1_cmd_natvb_reb_top,
+                                    kh1_cmd_natvb_reb_cap;
+                                static u32 h0[5], cp0;
+                                vlog("kh1-vita: natvbrebmax=%u: raises by indices <=256 %u, <=1024 %u, <=4096 %u, "
+                                     "<=16384 %u, more %u; the largest %u; %u move-backs refused for the cap\n",
+                                     kh1_cmd_natvbrebmax, kh1_cmd_natvb_reb_hist[0] - h0[0],
+                                     kh1_cmd_natvb_reb_hist[1] - h0[1], kh1_cmd_natvb_reb_hist[2] - h0[2],
+                                     kh1_cmd_natvb_reb_hist[3] - h0[3], kh1_cmd_natvb_reb_hist[4] - h0[4],
+                                     kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap - cp0);
+                                memcpy(h0, kh1_cmd_natvb_reb_hist, sizeof h0);
+                                cp0 = kh1_cmd_natvb_reb_cap;
+                                kh1_cmd_natvb_reb_top = 0;
+                            }
+                            rb0 = kh1_cmd_natvb_reb;
+                            ri0 = kh1_cmd_natvb_reb_idx;
+                            fb0 = kh1_cmd_natvb_far_before;
+                            fa0 = kh1_cmd_natvb_far_after;
+                            memcpy(fw0, kh1_cmd_natvb_far_why, sizeof fw0);
+                        }
                         vo0 = kh1_cmd_natvboverlap_hits;
                         vd0 = kh1_cmd_natvboverlap_diff;
                     }
@@ -4694,6 +4871,13 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppnative") == 0) kh1_pppnative = atoi(v) != 0;
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
+    else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
+    else if (strcmp(line, "pppsprite") == 0) { extern int kh1_dma_pppsprite; kh1_dma_pppsprite = atoi(v); } /* issue 223 */
+    else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
+    else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
+        kh1_dma_pppprof = atoi(v) != 0;
+        kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
+    }
     else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
     else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
     else if (strcmp(line, "gifbulk") == 0) { extern int kh1_dma_gifbulk; kh1_dma_gifbulk = atoi(v); } /* ppp-native (b) */
@@ -4723,6 +4907,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natmapt1") == 0) kh1_natmapt1 = atoi(v); /* 2026-11-13, the map's textures: T1 diagnostic */
     else if (strcmp(line, "natmapc4") == 0) kh1_natmap_c4 = atoi(v); /* 2026-11-14, cut cells drawn batch by batch */
     else if (strcmp(line, "natp2sort") == 0) kh1_natmap_p2sort = atoi(v); /* 2026-11-17 (#156), P2 grouped by texture */
+    else if (strcmp(line, "natp3sort") == 0) { extern int kh1_natmap_p3sort; kh1_natmap_p3sort = atoi(v); } /* #233 */
     else if (strcmp(line, "natmapkey") == 0) kh1_natmap_keydiag = atoi(v); /* #153, diagnostic: the room key's changes */
     else if (strcmp(line, "natmapsctest") == 0) kh1_natmap_sctest = atoi(v); /* #153, a test: the scale tinted / pulsed */
     else if (strcmp(line, "natmapsc") == 0) kh1_natmap_sc = atoi(v); /* #153: the colour scale per draw (0: in the room) */
@@ -4836,7 +5021,19 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natone") == 0) kh1_vu1_natone = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-08, stage 5 */
     else if (strcmp(line, "natonetpl") == 0) kh1_vu1_bd_tpl = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
     else if (strcmp(line, "natonekey") == 0) kh1_vu1_bd_keyed = atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h) */
-    else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
+    else if (strcmp(line, "natp13hit") == 0) { /* 2026-11-19 (#227, vu1.c) */
+        extern int kh1_vu1_p13hit;
+        kh1_vu1_p13hit = atoi(v) & 7;
+    } else if (strcmp(line, "natp13tpl") == 0) { /* #230 (vu1.c bd_tpl13_make) */
+        extern int kh1_vu1_bd_tpl13;
+        kh1_vu1_bd_tpl13 = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+    } else if (strcmp(line, "natp13pay") == 0 || strcmp(line, "natp13pre") == 0 || strcmp(line, "natp18pin") == 0) { /* #232 */
+        extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+        int x = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+        if (line[5] == '8') kh1_vu1_p18pin = x;
+        else if (line[7] == 'a') kh1_vu1_p13pay = x;
+        else kh1_vu1_p13pre = x;
+    } else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
     else if (strcmp(line, "clocksmp") == 0) { extern int kh1_clocksmp; kh1_clocksmp = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -4983,6 +5180,8 @@ static void config_key(char *line, char *v, void *user) {
         }
     }
     else if (strcmp(line, "natvbrel") == 0) kh1_cmd_natvbrel = atoi(v); /* 2026-11-08, cmdbuf.c vb_join */
+    else if (strcmp(line, "natvbreb") == 0) kh1_cmd_natvbreb = atoi(v); /* 2026-11-20 (#214), cmdbuf.c vb_join */
+    else if (strcmp(line, "natvbrebmax") == 0) { extern u32 kh1_cmd_natvbrebmax; kh1_cmd_natvbrebmax = (u32)strtoul(v, 0, 0); } /* #233 */
     else if (strcmp(line, "natvbbulk") == 0) kh1_cmd_natvbbulk = atoi(v);
     else if (strcmp(line, "neon") == 0) { extern u32 kh1_ovr_mask; kh1_ovr_mask = (u32)strtoul(v, 0, 0); } /* stage 9 */
     else if (strcmp(line, "neonprof") == 0) { extern int kh1_ovr_prof; kh1_ovr_prof = atoi(v); }
@@ -5155,6 +5354,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "iopcbab") == 0) iop_cb_ab = atoi(v);
     else if (strcmp(line, "wide") == 0 || strcmp(line, "widescreen") == 0) wide = atoi(v);
     else if (strcmp(line, "strip") == 0) strip_always = atoi(v);
+    else if (strcmp(line, "logkeep") == 0) { } /* #212: read before the log opens (logkeep_read) */
     else kh1_vita_menu_config(line, v); /* the mod menu's own keys (menu.c) */
 }
 
@@ -5211,6 +5411,41 @@ static void di_start(void) {
         vlog("kh1-vita: distart=1: no di_start.sav: playing %s, the whole route to the Destiny Islands room (sword kept, "
              "shield given up), then your controls\n", path);
 }
+/* #212: config.txt's logkeep= (default 3): kh1.log of the launches before kept as kh1.log.1 (the last) to kh1.log.N.  The
+ * log opens before config() reads config.txt, so this key alone is read first.  The last logkeep= line wins, as in
+ * config(); outside 0-9 it is clamped. */
+static int log_keep = 3;
+static void logkeep_key(char *line, char *v, void *user) {
+    (void)user;
+    if (strcmp(line, "logkeep") == 0) log_keep = atoi(v);
+}
+static void logkeep_read(void) {
+    char path[128];
+    snprintf(path, sizeof path, "%s/config.txt", kh1_vita_dir);
+    vpk_config_read(path, logkeep_key, 0);
+    if (log_keep < 0) log_keep = 0;
+    if (log_keep > 9) log_keep = 9;
+}
+/* LOG (kh1.log) to LOG.1, LOG.1 to LOG.2 ... up to LOG.KEEP, the old LOG.KEEP removed; nothing when KEEP is 0 or there is
+ * no LOG (hw_run and Vita3K runs move the owner's kh1.log aside first, so their runs shift nothing).  The destination is
+ * removed before each rename (the Vita's rename does not replace a file).  Returns the renames that failed. */
+static int log_rotate(const char *log, int keep) {
+    char from[160], to[160];
+    SceIoStat st;
+    int i, bad = 0;
+    if (keep <= 0 || sceIoGetstat(log, &st) < 0) return 0;
+    snprintf(to, sizeof to, "%s.%d", log, keep);
+    sceIoRemove(to);
+    for (i = keep - 1; i >= 0; i--) {
+        if (i) snprintf(from, sizeof from, "%s.%d", log, i);
+        else snprintf(from, sizeof from, "%s", log);
+        snprintf(to, sizeof to, "%s.%d", log, i + 1);
+        if (sceIoGetstat(from, &st) < 0) continue; /* a gap in the copies */
+        sceIoRemove(to);
+        if (sceIoRename(from, to) < 0) bad++;
+    }
+    return bad;
+}
 static void config(char *iso, int n) {
     char path[128];
     struct config_out o;
@@ -5231,6 +5466,9 @@ static void config(char *iso, int n) {
         kh1_b3870_gpu = 1; /* 2026-11-18 (docs/native-b3870.md, 0.0.181): PPP's flag-4 quads on the GPU by default on the
                             * Vita (b3870mesh.c's, the host's, is 0); b3870gpu=0 turns it off */
     }
+    kh1_cmd_natvbreb = 1; /* 2026-11-20 (#214, docs/native-map-renderer.md "Joined draws whose base moves back"): a cached
+                           * run whose entry is before the draw's joins it, by default on the Vita (cmdbuf.c's, the
+                           * host's, is 0); natvbreb=0 turns it off */
     {
         extern int kh1_drawstate_nodiscard;
         kh1_drawstate_nodiscard = 1; /* 2026-11-18 (docs/waterfall-fill.md, 0.0.172 / 0.0.180): the alpha test's discard
@@ -5266,7 +5504,13 @@ int main(int argc, char **argv) {
     costack_bytes = vpk_main_stack_to_costack(MAIN_OWN);
     sceIoMkdir(kh1_vita_dir, 0777);
     snprintf(log, sizeof log, "%s/kh1.log", kh1_vita_dir);
-    vpk_log_open(log, "kh1-vita: log open\n");
+    logkeep_read(); /* #212: before the log opens; config() reads the rest of config.txt below */
+    {
+        int bad = log_rotate(log, log_keep);
+        vpk_log_open(log, "kh1-vita: log open\n");
+        vlog("kh1-vita: logkeep=%d (the launches before kept as kh1.log.1 to kh1.log.%d, default 3; 0 overwrites)%s\n",
+             log_keep, log_keep, bad ? ": a rename failed, an older copy may be gone" : "");
+    }
     vlog("kh1-vita: build %s, backend vitaGL (local library)\n", KH1_BUILD_VERSION);
     vlog("kh1-vita: %u KiB of the main thread's stack for the game's threads and tasks\n", costack_bytes >> 10);
     { /* 2026-11-03: the image's segments where the loader put them (plat_null.c's kh1_null_image: `end` is not
@@ -5320,6 +5564,16 @@ int main(int argc, char **argv) {
          "leave the lookup together; 0 the head alone)\n", kh1_cmd_natjcahead, kh1_cmd_natjcahead);
     awake_start(); /* 2026-11-14: before the shader cache and the first loads */
     vlog("kh1-vita: pppnative=%d (ordered PPP batches, default 1)\n",kh1_pppnative);
+    kh1_dma_pppgpu_begin = kh1_pipes_ppp_begin; /* issue 215: pppgpu (pipes.c decides) */
+    kh1_dma_pppgpu_end = kh1_pipes_ppp_end;
+    vlog("kh1-vita: pppgpu=%d (the effects' primitives a run as one op, GPU vertex arrays, default 1; 2 check mode)\n",
+         kh1_pipes_pppgpu);
+    vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0)\n",kh1_dma_pppprof); /* issue 215 */
+    { /* issue 223 */
+        extern int kh1_dma_pppsprite, kh1_dma_pppskip;
+        vlog("kh1-vita: pppsprite=%d pppskip=%d (the effects' sprite loops in bulk, repeated CLUT loads not looked up; "
+             "defaults 1, 2 check mode)\n", kh1_dma_pppsprite, kh1_dma_pppskip);
+    }
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
     vlog("kh1-vita: primprep=%d (reuse primitive preparation, default 1)\n",kh1_pipes_primprep);
@@ -5524,6 +5778,23 @@ int main(int argc, char **argv) {
                  kh1_vu1_bd_keyed, kh1_vu1_bd_keyed ? "by address, length, program and key, four a set" : "one an address, as before",
                  kh1_vu1_bd_tpl, kh1_vu1_bd_tpl == 2 ? "from the chain's template, checked against the old tests (check mode)"
                  : kh1_vu1_bd_tpl ? "from the chain's template" : "from their entries, as before", kh1_rbtime);
+            {
+                extern int kh1_vu1_p13hit;
+                vlog("kh1-vita: natp13hit=%d (renderer B's P13 hits: owed unpacks %s, natone's slots %s, chain summaries %s)\n",
+                     kh1_vu1_p13hit, kh1_vu1_p13hit & 1 ? "cut" : "as before", kh1_vu1_p13hit & 2 ? "as pointers" : "copied a packet",
+                     kh1_vu1_p13hit & 4 ? "kept" : "made each time");
+            }
+            {
+                extern int kh1_vu1_bd_tpl13;
+                vlog("kh1-vita: natp13tpl=%d (natone's kept P13 chains %s)\n", kh1_vu1_bd_tpl13,
+                     kh1_vu1_bd_tpl13 == 2 ? "from the chain's template, checked against the key test (check mode)"
+                     : kh1_vu1_bd_tpl13 ? "from the chain's template" : "with the key test a packet, as before");
+            }
+            {
+                extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                vlog("kh1-vita: natp13pay=%d natp13pre=%d natp18pin=%d (#232; 0 off, 2 check mode)\n", kh1_vu1_p13pay,
+                     kh1_vu1_p13pre, kh1_vu1_p18pin);
+            }
             {
                 extern int kh1_clocksmp;
                 vlog("kh1-vita: clocksmp=%d (the walks', natone's and the GS worker's blocks' clock reads %s)\n", kh1_clocksmp,
