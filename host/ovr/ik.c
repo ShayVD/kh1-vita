@@ -519,6 +519,7 @@ void func_001636d0(IkObj *o, IkAnim *an) {
         ik_check = e && atoi(e);
         atexit(ik_report);
     }
+    if (OVR_ON(OVR_IK)) kh1_ovr_cs_thread(); /* (#235: its P21 reaches forms.h's memo) */
     if (ik_check && OVR_ON(OVR_IK) && ik_take(&ik_in, o, an)) {
         IkSnap *got = &ik_c;
         kh1c_func_001636d0(o, an);

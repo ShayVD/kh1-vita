@@ -4,7 +4,7 @@
 u32 kh1_ovr_mask = ~0u;
 int kh1_ovr_prof;
 u32 kh1_ovr_calls[OVR_COUNT], kh1_ovr_us[OVR_COUNT], kh1_ovr_timed[OVR_COUNT];
-const char *const kh1_ovr_names[OVR_COUNT] = { "p21", "mtxmul", "apply1", "aabb", "clip8", "cull8", "mdldraw", "objwin", "mdlgs", "nodes", "ik", "motion" };
+const char *const kh1_ovr_names[OVR_COUNT] = { "p21", "mtxmul", "apply1", "aabb", "clip8", "cull8", "mdldraw", "objwin", "mdlgs", "nodes", "ik", "motion", "mofuse" };
 
 char *getenv(const char *);
 unsigned long strtoul(const char *, char **, int);
@@ -24,11 +24,19 @@ u32 kh1_ovr_now_us(void) {
     return (u32)ts.tv_sec * 1000000u + (u32)(ts.tv_nsec / 1000);
 }
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "capture.h"
 static const char *cap_dir;
 static u32 cap_n = 200000, cap_seen[OVR_COUNT], cap_kept[OVR_COUNT];
 static FILE *cap_f[OVR_COUNT];
+/* #235: the cos / sin memos' callers on other threads than their owner's (libvu0.c, skel.c); both must be 0 */
+extern u32 kh1_vu0_cs_calls, kh1_vu0_cs_foreign, kh1_ovr_cs_calls, kh1_ovr_cs_foreign;
+static void cs_report(void) {
+    if (kh1_vu0_cs_calls || kh1_ovr_cs_calls)
+        printf("kh1-host: cos / sin memos: libvu0's %u calls, %u from another thread; the overrides' %u calls, %u from "
+               "another thread\n", kh1_vu0_cs_calls, kh1_vu0_cs_foreign, kh1_ovr_cs_calls, kh1_ovr_cs_foreign);
+}
 void kh1_ovr_env(void) {
     const char *m = getenv("KH1_HOST_NEON"), *p = getenv("KH1_HOST_NEONPROF"), *c = getenv("KH1_HOST_NEONCAP");
     if (m) kh1_ovr_mask = (u32)strtoul(m, 0, 0);
@@ -44,6 +52,7 @@ void kh1_ovr_env(void) {
         }
         cap_dir = dir;
     }
+    atexit(cs_report);
 }
 /* the first cap_n calls, then 1 in 16 until 4 cap_n are kept */
 int kh1_ovr_cap_on(int id) {

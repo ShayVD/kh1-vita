@@ -22,6 +22,8 @@ func_001636d0	10	host/ovr/ik.c	the skeleton's pass: a plain bone's parent scale,
 # #225 (the same profile: the motion pass, func_001655e0 with its key curves func_00164768 and joints func_001626f0 /
 # func_00162c5c, ~4-5 %):
 func_001655e0	11	host/ovr/motion.c	the motion's pose builder: its key curves (func_00164768) evaluated inline, not a call each
+# #235: a bit within func_001655e0's override, no function of its own (with bits 1 and 11 on):
+#   func_001626f0 + func_00162c5c	12	host/ovr/motion.c	the pose builder's joints: matrix and product in one piece
 # Port code, not weakened by the build: host/port/asm_c.c defines kh1c_func_00162c5c, func_00162c5c its weak alias.
 #   func_00162c5c	1	host/ovr/skel.c	a 4x4 product: the bone's local matrix by its parent's (2.43 %)
 #   func_0024edf0	5	host/ovr/clip.c	the eight-corner cull of objvis / ppp / shadows / rooms (1.2 / 0 / 0.3 %)
