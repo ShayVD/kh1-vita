@@ -22,12 +22,51 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "agent": "aaf08c66f4ca1fe97",
       "last_commit_at": "2026-11-20T16:02:09Z"
+    },
+    {
+      "issue": 218,
+      "branch": "auto/218-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-218",
+      "pids": [],
+      "started_at": "2026-11-20T18:00:14Z",
+      "files": [
+        "host/vita/audio.c",
+        "host/vita/main.c",
+        "docs/sndcore-default.md"
+      ],
+      "agent": "a30b67f87c0491388"
+    },
+    {
+      "issue": 238,
+      "branch": "auto/238-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-238",
+      "pids": [],
+      "started_at": "2026-11-20T18:00:14Z",
+      "files": [
+        "host/port/natmap.c",
+        "host/null/",
+        "tools/",
+        "docs/native-map-renderer.md"
+      ],
+      "agent": "a08afa7575cb4be13"
+    },
+    {
+      "issue": 236,
+      "branch": "auto/236-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-236",
+      "pids": [],
+      "started_at": "2026-11-20T18:24:19Z",
+      "files": [
+        "host/ovr/ik.c",
+        "docs/di-room3-cutscene.md"
+      ],
+      "agent": "af102bdc4f4b7c43a"
     }
   ],
-  "last_good": "79d5aaba",
+  "last_good": "5a39bdad7fd0bd7d42e2dfe494253c1cd679d5f1",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-30",
-    "commit": "79d5aabae345e5afa6d444b2e594b0ebd80de49b"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-31",
+    "commit": "5a39bdad7fd0bd7d42e2dfe494253c1cd679d5f1"
   },
   "hardware_runs": [
     {
@@ -190,17 +229,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": null,
   "batch": {
-    "n": 31,
+    "n": 32,
     "lane": 8,
-    "branch": "autopilot-batch-31",
-    "base": "8a837e056e9c16e000dc8d31a327330942914bc4",
+    "branch": "autopilot-batch-32",
+    "base": "0a9a1db0f795f58ef604d89c837cd6273aa7575d",
     "issues": [
-      243
+      246
     ],
     "merges": [
-      "5793e14f4cd2d44019929461e69a61871d50671b"
+      "42ff297decd9042daa4bdcb993a021c3d44369f4"
     ],
-    "step": "testing"
+    "step": "open"
   },
   "external": [
     164
@@ -300,3 +339,5 @@ continue.
 - 2026-11-18 21:55: merged origin/main (12 commits: #164 progasync, #184 waterfall, vitaGL 0ea872a9 -> aebf01bb) into autopilot. The next batch carries those changes too; counter moves against batch-8 that its own issues can't explain may come from main.
 - 2026-11-20 15:52 phase 8: loop restarted after PR #237 merged into main (recorded with -s ours, state kept); stale job/hardware_pending cleared; started #243 (p1, skip hang) and #224; pick holds the rest (host/port/ overlap with #243). Vita3K: none.
 - 2026-11-20 17:04 phase 8: #243 gated (PASS) into autopilot-batch-31; batch 31 testing now with #243 alone (every other issue waits on its host/port/ and docs/ scope); #224 joins the next batch. env.sh: testlock added (was missing). Vita3K: none.
+- 2026-11-20 18:00 phase 8: batch 31 (#243) PASS and merged (5a39bdad): 10 routes exit 0 incl. new dc2skip, all benchmark scenes same; baseline now batch-31. Closed #243, #213 (superseded by #244). Filed #246. Started #218, #238, #246; #224 still testing. Vita3K: none. (A duplicate batch-31 rerun was started by mistake and stopped before it touched the runs.)
+- 2026-11-20 18:24 phase 8: #246 gated (PASS) into autopilot-batch-32 (pad + doc only: the Kairi skip ends with batch 31's fix); started #236. Vita3K: none.
