@@ -491,6 +491,15 @@ static void host_clock_report(void) {
             { /* 2026-11-18 (natmapc5, docs/dma-vif-native.md 1c) */
                 extern int kh1_natmap_c4, kh1_natmap_c5;
                 extern u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5_cells, kh1_natmap_c5_batches;
+                { /* 2026-11-20 (natmap.c kh1_natmap_ph) */
+                    extern u32 kh1_natmap_ph[13];
+                    const u32 *q = kh1_natmap_ph;
+                    printf("kh1-host: natmap phases (ms): P0 cells' lookups and tests %u, grouping %u, hand-over %u (DIRECTs ~%u, "
+                           "payloads ~%u); P2 / P3 cells (1 in 4 timed, %u cells, %u by batch): state and key %u, lookup and "
+                           "check %u, bounds %u, hand-over %u (DIRECTs ~%u, payloads ~%u)\n", q[0] / 1000, q[1] / 1000,
+                           q[2] / 1000, q[9] / 1000, q[10] / 1000, q[7], q[8], q[3] / 1000, q[4] / 1000, q[5] / 1000,
+                           q[6] / 1000, q[11] / 1000, q[12] / 1000);
+                }
                 printf("kh1-host: natmapc4=%d: cells %u, cut batches walked %u; natmapc5=%d: cells drawn whole %u, batches drawn "
                        "whole %u\n", kh1_natmap_c4, kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5,
                        kh1_natmap_c5_cells, kh1_natmap_c5_batches);
