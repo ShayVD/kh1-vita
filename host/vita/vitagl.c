@@ -80,7 +80,9 @@ int kh1_vita_gxm_sk5_ok; /* 2026-11-12: the five-bone variants (vertex.h KH1_VER
 int kh1_vita_shadertest, kh1_vita_shacc_ext = 1, kh1_vita_shacc_restart;
 extern int kh1_vita_shaderlog; /* main.c */
 int kh1_vita_present_direct = 1, kh1_vita_pendgpu = 1;
-u32 kh1_vita_natvb_mb = 16, kh1_vita_natvb_draws;
+u32 kh1_vita_natvb_mb = 24, kh1_vita_natvb_draws; /* (2026-11-20: 24, was 16, as gxm.c: natobj's 5 MiB reserve
+                                                  * (natobjmb) needs an arena over 4 times its size, natobj.c
+                                                  * kh1_natobj_reserve; with 16 natobj=2 had no reserve at all) */
 u32 kh1_vita_shot_first, kh1_vita_shot_step = 250, kh1_vita_shot_count = 1;
 volatile u32 kh1_vita_us_gpu, kh1_vita_us_part[5], kh1_vita_us_finish,
     kh1_vita_finishes;

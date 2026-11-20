@@ -369,8 +369,13 @@ u32 kh1_natobj_reserve_mb = 5; /* (config natobjmb=; 2026-11-17: the lit form's 
 KH1NatObjDraw kh1_natobj_drawn;
 extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
-    u32 r = kh1_natobj_reserve_mb << 20;
-    return (kh1_natobj >= 2 || (&kh1_b3870_gpu && kh1_b3870_gpu)) && arena_bytes > 4 * r ? r : 0;
+    u32 r = (kh1_natobj_reserve_mb < 255 ? kh1_natobj_reserve_mb : 255) << 20; /* (4 r within 32 bits) */
+    if (!(kh1_natobj >= 2 || (&kh1_b3870_gpu && kh1_b3870_gpu))) return 0;
+    /* (2026-11-20: at most under a quarter of the arena.  A reserve that does not fit is cut a MiB at a time, not
+     * refused: natobjmb=5 with a 16 MiB arena (vitagl.c's old default, or natvbmb=16 in a config.txt) gave natobj=2 no
+     * reserve at all, every part back on its chain) */
+    while (r && arena_bytes <= 4 * r) r -= 1u << 20;
+    return r;
 }
 typedef struct {
     u8 state;          /* 0 not built, 1 ready, 2 failed (the reason in why) */
@@ -578,8 +583,8 @@ int kh1_natobj_flip_line(char *b, int n) {
 }
 /* 2026-11-19 (natobjf=, docs/dma-vif-native.md step 4, fourth): the part's F by draw, not by vertex.  The colour block's
  * row 3 is (0, 0, 0, ambient A); its x and y multiply the vertex's lit normal, 0 in every natobj vertex, so they are
- * free: x = F / 255, y = 1 tells shadergen.c's lit variant to take its fog from x instead of the vertex (natvb12's own
- * lit entries leave y 0).  So one mesh draws under any F, where another F sent the part back to its chain (P18 on the
+ * free: x = F / 255, y = KH1_NATOBJ_FMARK (-4096, 1 until 2026-11-20) tells shadergen.c's lit variant to take its fog
+ * from x instead of the vertex (natvb12's own lit entries leave y 0; the Gummi's carry the game's, never the mark).  So one mesh draws under any F, where another F sent the part back to its chain (P18 on the
  * VU, bowe's replays) */
 int kh1_natobj_fdraw = 1;
 static void no_cb_f(u32 (*cb)[4], u32 f) {
@@ -587,7 +592,7 @@ static void no_cb_f(u32 (*cb)[4], u32 f) {
     if (!kh1_natobj_fdraw) return;
     c.f = (f32)(f & 0xFF) / 255.0f;
     cb[3][0] = c.u;
-    c.f = 1.0f;
+    c.f = KH1_NATOBJ_FMARK; /* (2026-11-20: the mark, not 1, shadergen.c's lit variant) */
     cb[3][1] = c.u;
 }
 /* 2026-11-19 (natobjpack, docs/dma-vif-native.md step 2): the part's draw a bone group at a time, each group's payload

@@ -296,10 +296,10 @@ static void shadow_table(const u8 *d, u32 t, u32 np) {
                     bad |= memcmp(no_pay[12 + k * 8], z, 64) != 0;
                 }
                 if (kh1_natobj_pack) bad |= memcmp(no_pay[8 + nb0 * 4], z, 64) != 0;
-                { /* (natobjf: F by draw in the colour block's row 3, x F / 255, y 1) */
+                { /* (natobjf: F by draw in the colour block's row 3, x F / 255, y the mark) */
                     extern int kh1_natobj_fdraw;
                     union { f32 f; u32 u; } one, fx;
-                    one.f = 1.0f;
+                    one.f = KH1_NATOBJ_FMARK;
                     fx.f = (f32)(no_pay[1][1] & 0xFF) / 255.0f;
                     if (kh1_natobj_fdraw) bad |= no_pay[7][0] != fx.u || no_pay[7][1] != one.u || no_pay[7][2] != 0;
                     else bad |= no_pay[7][0] != 0 || no_pay[7][1] != 0;

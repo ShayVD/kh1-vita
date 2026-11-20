@@ -742,7 +742,10 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r7", F_FLOORMUL, "r7", "1.0", 0);
             st(&g, "r7", F_DIV, "r7", "255.0", 0);
             col = "r7";
-            if (fog) { /* 2026-11-19 (natobjf, natobj.c no_cb_f): F from the colour block's row 3 x when its y is 1 */
+            if (fog) { /* 2026-11-19 (natobjf, natobj.c no_cb_f): F from the colour block's row 3 x when its y is the
+                        * mark KH1_NATOBJ_FMARK (-4096).  2026-11-20: the mark, not 1: the Gummi's lit entries (natdraw.c
+                        * natvbgum) carry the game's colour block, whose row 3 x / y (its light colours' alpha) may be
+                        * anything a colour is; a weight of y would have bent their fog */
                 st(&g, "r5.x", F_MOV, "1.0", 0, 0);
                 st(&g, "r5.y", F_MOV, "0.0", 0, 0);
                 st(&g, "r5.z", F_MOV, "0.0", 0, 0);
@@ -751,7 +754,10 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
                 st(&g, "r5.x", F_MOV, "0.0", 0, 0);
                 st(&g, "r5.y", F_MOV, "1.0", 0, 0);
                 st(&g, "r6.y", F_DOTM, "r4.w", "r5", 0);
-                st(&g, "r6.z", F_LERP, "fog", "r6.x", "r6.y");
+                st(&g, "r6.z", F_STEP, "r6.y", "-4096.0", 0); /* (y <= mark) */
+                st(&g, "r6.w", F_STEP, "-4096.0", "r6.y", 0); /* (y >= mark) */
+                st(&g, "r6.z", F_MUL, "r6.z", "r6.w", 0);
+                st(&g, "r6.z", F_LERP, "fog", "r6.x", "r6.z");
                 fogv = "r6.z";
             }
         }

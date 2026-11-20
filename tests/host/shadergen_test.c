@@ -34,6 +34,7 @@
  *             read keep the exact form */
 #include "common.h"
 #include "platform/shadergen.h"
+#include "platform/natobj.h" /* (KH1_NATOBJ_FMARK) */
 #include "platform/texfunc.h"
 #include "platform/fog.h"
 #include "platform/blend.h"
@@ -711,11 +712,15 @@ static void lit(void) {
         }
         um[48 + 15] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
         for (k = 0; k < 3; k++) n[k] = sg_rf();
-        fsel = c % 3 == 2; /* (2026-11-19 natobjf: natobj's form, normals 0, F by draw in row 3's x with y 1) */
+        fsel = c % 3 == 2; /* (2026-11-19 natobjf: natobj's form, normals 0, F by draw in row 3's x with y the mark) */
         if (fsel) {
             n[0] = n[1] = n[2] = 0.0f;
             um[48 + 12] = (f32)(c % 256) / 255.0f;
-            um[48 + 13] = 1.0f;
+            um[48 + 13] = KH1_NATOBJ_FMARK;
+        } else if (c % 3 == 1) { /* (2026-11-20: a Gummi colour block's row 3, its light colours' alpha, 1.0 among them:
+                                  * the alpha takes them, the vertex keeps its F) */
+            um[48 + 12] = (c & 4) ? 1.0f : (sg_rf() + 1.0f) * 40.0f;
+            um[48 + 13] = (c & 8) ? 1.0f : (sg_rf() + 1.0f) * 40.0f;
         }
         { /* the reference: nd12_colour's arithmetic */
             f32 m[3];
@@ -724,7 +729,9 @@ static void lit(void) {
                 m[k] = v > 0.0f ? v : 0.0f;
             }
             for (k = 0; k < 3; k++) ref[k] = ((C[0][k] * m[0] + C[1][k] * m[1]) + C[2][k] * m[2]) + C[3][k];
-            ref[3] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
+            ref[3] = (um[48 + 12] * m[0] + um[48 + 13] * m[1]) + um[48 + 15]; /* (row 3: 0, 0 unless set above) */
+            if (fsel) ref[3] = um[48 + 15];                                   /* (natobj: normals 0) */
+            if (ref[3] < 0.0f) ref[3] = 0.0f;
             for (k = 0; k < 4; k++) wantb[k] = (u32)(s32)(ref[k] < 255.0f ? ref[k] : 255.0f);
         }
         for (i = KH1_VERT_LIT + 1; i < KH1_VERT_MAP; i++) {

@@ -418,7 +418,21 @@
  *                             drawn from GPU memory, an op's batches joined into one draw a list (natdraw.h natvbmap)
  *       natvbmb=N             natvb's GPU memory in MiB (default 24 since 2026-11-19, was 16; the oldest entries make room)
  *       natobjmb=N            2026-11-17 (issue 155): natobj=2's part meshes, MiB of natvb's arena (default 5 since 2026-11-19, was 2; at most a
- *                             quarter of it; a full reserve is laid out again)
+ *                             quarter of it, cut a MiB at a time to fit since 2026-11-20; a full reserve is laid out again)
+ *       natobjpack=0          2026-11-19 (docs/dma-vif-native.md step 2): natobj's parts with two matrices a bone, at
+ *                             most 31 bones (as before); 1, the default: one matrix a bone, up to 4 bone groups a part
+ *       natobjf=0             2026-11-19 (docs/dma-vif-native.md step 4, fourth): a part's fog F baked in its mesh, a
+ *                             part seen under another F back on its chain (as before); 1, the default: F by draw
+ *       natmapcall=0          2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's grid chains through the DMA walk (as
+ *                             before); 1: taken at their send, the set-up run first; 2, the default: the set-up run only
+ *                             when a cell is walked
+ *       natmapc5=0            2026-11-18 (docs/dma-vif-native.md 1c): cut P2 / P3 batches to C4 (as before); 1, the
+ *                             default: a cell or batch across the near plane only drawn whole, the GPU clipping it
+ *       natfar=0              2026-11-18 (docs/dma-vif-native.md 4a): renderer A's far meshes walked (as before); 1: the
+ *                             P4 far meshes drawn from the room's data; 2, the default: P2's room objects too
+ *       raset=0               2026-11-18 (docs/dma-vif-native.md step 4): renderer A's set-ups run on VIF1 / VU1 (as
+ *                             before); 1, the default since 2026-11-19: owed, paid before anything that runs on them
+ *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
  *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
  *                             P11, 15 P15, 10 P10; default all four, 0x48c00); a part noted or run as another falls back
  *       natvb12=0             0.0.42: P12's runs parsed every frame, each vertex's colour lit on the CPU (as before); 1, the
