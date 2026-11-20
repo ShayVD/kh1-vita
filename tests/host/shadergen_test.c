@@ -691,6 +691,65 @@ static f32 sg_rf(void) {
     sg_rs = sg_rs * 1103515245u + 12345u;
     return (f32)((s32)(sg_rs >> 8 & 0xFFFF) - 32768) / 32768.0f;
 }
+
+/* 2026-11-20 (natobj13, natobj.h KH1_NAT_MI_BYDRAW): a skinned variant with mi's bit 6 takes its colour from the colour
+ * block (u_m[0 .. 3]: row k's w channel k, 0 .. 255) and its F from row 3's x; without the bit, the vertex's (natvb13's
+ * entries).  The position as before, the bit taken off the index */
+static void skinbd(void) {
+    static f32 um[12 * 4];
+    u32 i, c, k, bad = 0, cases = 0, bycases = 0;
+    for (c = 0; c < 200; c++) {
+        u32 by = c & 1, vc = 0x10203040u * (c + 1), cbc[4];
+        f32 p1[4] = { 3.0f + c * 0.01f, -2.0f, 0.5f, 1.0f };
+        memset(um, 0, sizeof um);
+        for (k = 0; k < 4; k++) cbc[k] = (c * 37 + k * 61) & 0xFF;
+        for (k = 0; k < 4; k++) um[k * 4 + 3] = (f32)cbc[k];
+        um[12] = (f32)(c % 256) / 255.0f;
+        um[13] = 1.0f;
+        for (k = 0; k < 16; k++) um[16 + k] = sg_rf() * 2.0f; /* matrix 1 */
+        um[16 + 15] = 2.0f + sg_rf();
+        for (i = KH1_VERT_SKIN + 1; i < KH1_VERT_PPP; i++) {
+            u32 b, tex, skin5 = i >= KH1_VERT_SKIN5;
+            f32 w = 1.0f, e[4];
+            if (i >= KH1_VERT_LIT && i < KH1_VERT_SKIN5) continue;
+            if (i == KH1_VERT_SKIN4 || i == KH1_VERT_SKIN5) continue; /* (no colour) */
+            b = skin5 ? i - KH1_VERT_SKIN5 : i >= KH1_VERT_SKIN4 ? i - KH1_VERT_SKIN4 : i - KH1_VERT_SKIN;
+            tex = b >= 3;
+            kh1_shader_vert_cg(i, text, sizeof text);
+            memset(&run, 0, sizeof run);
+            set4(run.v[KH1_SV_POS], p1[0], p1[1], p1[2], p1[3]);
+            unorm4(run.v[KH1_SV_COL], vc);
+            set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
+            run.v[KH1_SV_FOG][0] = 0.3f;
+            run.v[KH1_SV_MI][0] = (f32)(1 | 0x80 | (by ? 0x40 : 0)) / 255.0f;
+            run.v[KH1_SV_MI2][0] = run.v[KH1_SV_MI3][0] = run.v[KH1_SV_MI4][0] = 1.0f / 255.0f;
+            set4(run.v[KH1_SV_MI45], 1.0f / 255.0f, 1.0f / 255.0f, 0.0f, 0.0f);
+            run.um = um;
+            run.um_rows = 12;
+            exec(text);
+            for (k = 0; k < 4; k++)
+                e[k] = um[16 + k * 4] * p1[0] + um[16 + k * 4 + 1] * p1[1] + um[16 + k * 4 + 2] * p1[2] + um[16 + k * 4 + 3] * p1[3];
+            for (k = 0; k < 4; k++)
+                if (run.v[KH1_SV_OPOS][k] - e[k] < -1e-3f || run.v[KH1_SV_OPOS][k] - e[k] > 1e-3f) bad++;
+            if (tex) w = e[3]; /* (mi's bit 7: colour and F times w) */
+            for (k = 0; k < 4; k++) {
+                f32 want = by ? (f32)cbc[k] / 255.0f : (f32)(vc >> (8 * k) & 0xFF) / 255.0f, got = run.v[KH1_SV_OCOL][k] / w;
+                if (got - want > 1e-5f || want - got > 1e-5f) bad++;
+            }
+            if (!(b & 1)) {
+                f32 want = by ? um[12] : 0.3f, got = run.v[KH1_SV_OFOG][0] / w;
+                if (got - want > 1e-5f || want - got > 1e-5f) bad++;
+            }
+            if (run.bad) bad++;
+            cases++;
+            bycases += by;
+        }
+    }
+    printf("shadergen_test: skinned, colour and F by draw: %u cases (%u with mi's bit 6)\n", cases, bycases);
+    CHECK("vertex: a skinned shader with mi's bit 6 takes its colour and F from the colour block, else the vertex's",
+          !bad && bycases);
+}
+
 static void lit(void) {
     static f32 um[24 * 4];
     u32 i, c, k, j, bad = 0, cases = 0, off = 0, fcases = 0;
@@ -1098,6 +1157,7 @@ static void vertex(void) {
         }
     }
     lit();
+    skinbd();
     map();
     mapsc();
 }

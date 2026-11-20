@@ -298,6 +298,13 @@ static void host_clock_report(void) {
                            "before: not a P18 part %u, its plan %u, over the bones %u, reserve full %u, another colour %u, VU not "
                            "at P18's entry %u, walker async %u, build failed %u\n", kh1_natobj, w->drawn, w->packets, w->built,
                            w->no[0], w->no[1], w->no[2], w->no[3], w->no[4], w->no[5], w->no[6], w->no[7]);
+                if (kh1_natobj >= 2) { /* 2026-11-20 (natobj13) */
+                    extern int kh1_natobj_p13;
+                    const u32 *q = w->p13no;
+                    printf("kh1-host: [O4] natobj13=%d: %u skinned parts drawn natively; meshes refused: bones %u, a slot from "
+                           "before the part %u, index stream %u, palette %u, weight %u, room %u, PRIM %u, record %u\n",
+                           kh1_natobj_p13, w->p13, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);
+                }
             }
             { /* 2026-11-08 (natone, vu1.c kh1_vu1_bdraw) */
                 extern u32 kh1_dma_one_checked, kh1_dma_one_bad, kh1_dma_one_big;
@@ -2089,6 +2096,7 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATFAR")) kh1_natfar = atoi(getenv("KH1_HOST_NATFAR"));
                 if (getenv("KH1_HOST_NATOBJPACK")) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(getenv("KH1_HOST_NATOBJPACK")); }
                 if (getenv("KH1_HOST_NATOBJF")) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(getenv("KH1_HOST_NATOBJF")); }
+                if (getenv("KH1_HOST_NATOBJ13")) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(getenv("KH1_HOST_NATOBJ13")); }
                 if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }
                 if (getenv("KH1_HOST_RASET")) { extern int kh1_dma_raset; kh1_dma_raset = atoi(getenv("KH1_HOST_RASET")); }
                 if (getenv("KH1_HOST_NATP1CALL")) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(getenv("KH1_HOST_NATP1CALL")); }
