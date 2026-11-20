@@ -47,10 +47,21 @@ int kh1_vita_snd = 1;       /* config.txt's snd= (0: the null server, no sound) 
  * to core 1, the GS worker's, +0.7 pictures/s on a First District walk, but in Traverse Town's fights the worker's
  * particle draws and the sound's ~750 ms filled core 1; floating: 24.8 against 22.9 pictures/s in the fight's room,
  * the worst window 14.0 against 8.5, docs/sndcore-default.md); sndcore=1 pins them to core 1 as 0.7.10 did (the off
- * switch for this default), and sndcore=-1 asks for floating outright */
+ * switch for this default), and sndcore=-1 asks for floating outright.
+ * #218 (2026-11-20): in game-bound scenes (Destiny Islands' room 3 cutscene, the owner's log of 2026-11-19) floating
+ * left the sound on core 0, the game thread's, in 74 of 77 windows while cores 1 and 2 had room.  Two settings that
+ * never use core 0, for the console's A/B (docs/sndcore-default.md); the default is unchanged until it is measured:
+ *   sndcore=12 (or 1-2)  the tick thread and the mixer on cores 1-2 (SCE_KERNEL_CPU_MASK_USER_1 | _USER_2), the
+ *                        scheduler choosing between the GS worker's core and the GPU thread's;
+ *   sndcore=-2           follows the load: core 1 while the GS worker leaves room for the sound, core 2 otherwise
+ *                        (kh1_vita_snd_follow, once a watchdog window, from the threads' run clocks) */
+#define SND_CORES12 12
+#define SND_FOLLOW (-2)
 int kh1_vita_snd_core = 3;
 int kh1_vita_snd_core_set; /* main.c: config.txt had a sndcore= line */
 static int snd_on_core3;
+static SceUID snd_tick_uid = -1, snd_mix_uid = -1; /* the tick thread and the mixer (sndcore=-2 moves them) */
+static int follow_core = 1;                        /* sndcore=-2: the core they are on now */
 /* 2026-10-31: config.txt's sndprio=, the tick thread's and the mixer's priority against the game's threads
  * (0x10000100): negative above them, positive below.  -4, the default since Shay's Vita run of the Dive with
  * renderer=native: at 16 (below, as before) the three cores were busy and about a third of the buffers came out
@@ -149,7 +160,9 @@ static void start_output(void) {
     SceUID t;
     SceUInt mix_mask = kh1_vita_snd_core >= 0 && kh1_vita_snd_core <= 2 ? masks[kh1_vita_snd_core]
                        : kh1_vita_snd_core == 3                        ? SCE_KERNEL_CPU_MASK_SYSTEM
-                                                                       : SCE_KERNEL_CPU_MASK_USER_ALL;
+                       : kh1_vita_snd_core == SND_CORES12 ? SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2
+                       : kh1_vita_snd_core == SND_FOLLOW  ? SCE_KERNEL_CPU_MASK_USER_1 /* follow from core 1 */
+                                                          : SCE_KERNEL_CPU_MASK_USER_ALL;
     static const VpkAudioRingConfig rc = { RING, 0, 0, 0, 0, 0, 0 };
     /* the output above the game's threads (0x10000100): it only copies and waits */
     VpkAudioOutConfig oc = { SCE_AUDIO_OUT_PORT_TYPE_MAIN, AUDIO_GRAIN, 48000, 0, "kh1_snd_out", 0x10000100 - 16,
@@ -182,12 +195,14 @@ static void start_output(void) {
         return;
     }
     kh1_vita_thread_note(t, "sound ticks");
+    snd_tick_uid = t;
     t = sceKernelCreateThread("kh1_snd_mix", mix_thread, 0x10000100 + kh1_vita_snd_prio, 0x8000, 0, mix_mask, 0);
     if (t < 0 || sceKernelStartThread(t, 0, 0) < 0) {
         vlog("kh1-vita: sound: no mixer thread (0x%08x)\n", t);
         return;
     }
     kh1_vita_thread_note(t, "sound mix");
+    snd_mix_uid = t;
     t = vpk_audio_out_start(&out);
     if (t < 0 && oc.cpu_mask == SCE_KERNEL_CPU_MASK_SYSTEM) { /* only the output refused core 3 */
         vlog("kh1-vita: sound: the output refused core 3 (0x%08x), on cores 0-2\n", t);
@@ -205,10 +220,89 @@ static void start_output(void) {
     else if (kh1_vita_snd_core >= 0 && kh1_vita_snd_core <= 2)
         vlog("kh1-vita: sound: the disc's driver ticking and mixing on core %d, %d ms ahead, 48 kHz\n",
              kh1_vita_snd_core, LEAD * 1000 / 48000);
+    else if (kh1_vita_snd_core == SND_CORES12)
+        vlog("kh1-vita: sound: the disc's driver ticking and mixing on cores 1-2 (never the game thread's core 0; "
+             "sndcore=12), %d ms ahead, 48 kHz\n", LEAD * 1000 / 48000);
+    else if (kh1_vita_snd_core == SND_FOLLOW)
+        vlog("kh1-vita: sound: the disc's driver ticking and mixing on core 1, moved to core 2 when the GS worker "
+             "leaves it no room (sndcore=-2: each move logged), %d ms ahead, 48 kHz\n", LEAD * 1000 / 48000);
     else
         vlog("kh1-vita: sound: the disc's driver ticking and mixing on any cores %s the game's threads (sndprio=%d), "
              "%d ms ahead, 48 kHz\n", kh1_vita_snd_prio > 0 ? "below" : kh1_vita_snd_prio < 0 ? "above" : "level with",
              kh1_vita_snd_prio, LEAD * 1000 / 48000);
+    /* #218: the mask the tick thread and the mixer got, for the console's A/B (the `threads:` line has it per window) */
+    vlog("kh1-vita: sound: sndcore=%d: tick and mix threads' mask 0x%05x (%s), the output's 0x%05x\n", kh1_vita_snd_core,
+         (unsigned)mix_mask,
+         mix_mask == SCE_KERNEL_CPU_MASK_SYSTEM                                  ? "core 3"
+         : mix_mask == SCE_KERNEL_CPU_MASK_USER_ALL                              ? "cores 0-2"
+         : mix_mask == (SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2) ? "cores 1-2"
+         : mix_mask == SCE_KERNEL_CPU_MASK_USER_0                                ? "core 0"
+         : mix_mask == SCE_KERNEL_CPU_MASK_USER_1                                ? "core 1"
+                                                                                 : "core 2",
+         (unsigned)out.cfg.cpu_mask);
+}
+
+/* #218, sndcore=-2: where the tick thread and the mixer go for the next window, from the last one's run clocks (ms
+ * of the thread's own CPU, so time others took from it is not counted).  w: the GS worker (core 1), g: the GPU
+ * frame's thread (core 2), s: the sound's tick thread and mixer together, win: the window's wall time.  Core 1 while
+ * the worker leaves the sound room there (w + s at most 85% of the window); otherwise core 2 when the GPU thread
+ * is the lighter of the two by a margin.  Back to core 1 once w + s fits in 75%, or the worker is the lighter by the
+ * margin, so a window near the line does not move the sound every time.  No worker (gsworker=0 / 2): core 1. */
+#define FOLLOW_MARGIN_PCT 10
+static int follow_pick(int cur, int have_worker, u32 w, u32 g, u32 s, u32 win) {
+    u32 margin = win * FOLLOW_MARGIN_PCT / 100;
+    if (!have_worker || !win) return 1;
+    if (cur == 1) return w + s > win * 85 / 100 && g + margin < w ? 2 : 1;
+    return w + s <= win * 75 / 100 || w + margin < g ? 1 : 2;
+}
+
+static u64 run_us(SceUID uid) {
+    SceKernelThreadInfo ti;
+    if (uid < 0) return 0;
+    memset(&ti, 0, sizeof ti);
+    ti.size = sizeof ti;
+    return sceKernelGetThreadInfo(uid, &ti) < 0 ? 0 : (u64)ti.runClocks;
+}
+
+/* main.c's kh1_vita_thread_note: the GS worker's and the GPU frame's threads, for sndcore=-2 */
+SceUID kh1_vita_snd_gsw_uid = -1, kh1_vita_snd_gpu_uid = -1;
+u32 kh1_vita_snd_follow_moves;
+
+/* once a watchdog window (main.c, before the sound line); nothing unless sndcore=-2 */
+void kh1_vita_snd_follow(void) {
+    static u64 w0, g0, s0, t0;
+    u64 w, g, s, t;
+    u32 wms, gms, sms, win;
+    int want, have = kh1_vita_snd_gsw_uid >= 0;
+    if (kh1_vita_snd_core != SND_FOLLOW || snd_tick_uid < 0 || snd_mix_uid < 0) return;
+    w = run_us(kh1_vita_snd_gsw_uid);
+    g = run_us(kh1_vita_snd_gpu_uid);
+    s = run_us(snd_tick_uid) + run_us(snd_mix_uid);
+    t = (u64)sceKernelGetProcessTimeWide();
+    if (!t0) { /* the first look only sets the marks */
+        w0 = w, g0 = g, s0 = s, t0 = t;
+        return;
+    }
+    wms = (u32)((w - w0) / 1000), gms = (u32)((g - g0) / 1000), sms = (u32)((s - s0) / 1000);
+    win = (u32)((t - t0) / 1000);
+    w0 = w, g0 = g, s0 = s, t0 = t;
+    want = follow_pick(follow_core, have, wms, gms, sms, win);
+    if (want == follow_core) return;
+    {
+        int mask = want == 1 ? SCE_KERNEL_CPU_MASK_USER_1 : SCE_KERNEL_CPU_MASK_USER_2;
+        int r1 = sceKernelChangeThreadCpuAffinityMask(snd_tick_uid, mask);
+        int r2 = sceKernelChangeThreadCpuAffinityMask(snd_mix_uid, mask);
+        vlog("kh1-vita: sound: sndcore=-2: core %d -> %d (GS worker %u ms, GPU thread %u ms, sound %u ms in %u ms)%s\n",
+             follow_core, want, wms, gms, sms, win, r1 < 0 || r2 < 0 ? " refused" : "");
+        if (r1 < 0 || r2 < 0) { /* put both back where they were */
+            int back = follow_core == 1 ? SCE_KERNEL_CPU_MASK_USER_1 : SCE_KERNEL_CPU_MASK_USER_2;
+            sceKernelChangeThreadCpuAffinityMask(snd_tick_uid, back);
+            sceKernelChangeThreadCpuAffinityMask(snd_mix_uid, back);
+            return;
+        }
+        follow_core = want;
+        kh1_vita_snd_follow_moves++;
+    }
 }
 
 /* 2026-11-11: config.txt sndrec=1, a sound recording of the run (host/port/iop.c's kh1_iop_rec: everything the driver
