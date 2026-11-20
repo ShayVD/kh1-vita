@@ -149,6 +149,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-20T14:55Z",
       "decision": "Loop stopped: all in-flight issues done and on PR #237. Restart only when the owner says so, after the Vita test and merge to main. Filed, not started: #238-#242."
+    },
+    {
+      "at": "2026-11-20T16:00Z",
+      "decision": "Owner restarted the loop after merging PR #237 into main: resume phase 8 with batch 31; the filed issues #238-#245 may now be worked."
     }
   ],
   "attempts": {
@@ -169,27 +173,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "investigated": false
   },
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "kind": "pr210 smoke",
-    "out": "runtime/hw-pr210",
-    "routes": [
-      "di",
-      "di3skip",
-      "tt",
-      "gummi",
-      "gummi-off"
-    ],
-    "card": "owner mc0 (no mc=)",
-    "started_at": "2026-11-19T10:10Z"
-  },
-  "job": {
-    "kind": "batch",
-    "issue": null,
-    "step": 1,
-    "pid": null,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
-    "started_at": "2026-11-19T10:40:00Z"
-  },
+  "hardware_pending": null,
+  "job": null,
   "batch": null,
   "external": [
     164
@@ -211,8 +196,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "n": 237,
       "title": "Phase 8 performance: autopilot batches 16-27",
       "head": "feat/autopilot-phase8-batches16-27",
-      "state": "open",
-      "note": "batches 16-30 pushed (includes origin/main 8955bd47); awaiting the owner's Vita test and merge. CI 'tools' not started: GitHub Actions billing"
+      "state": "merged",
+      "note": "batches 16-30 pushed (includes origin/main 8955bd47); awaiting the owner's Vita test and merge. CI 'tools' not started: GitHub Actions billing",
+      "merged": "2026-11-20T15:37:52Z"
     }
   ],
   "notes_kit": [
