@@ -58,6 +58,7 @@ void kh1_vu1_map_sc(const f32 *sc, int k, int on) {
 }
 /* (M4's, made up: P2 / P3 ready with vf27 1, every box inside; each hand-over's stubs recorded in order) */
 int kh1_vu1_grid_kind;
+void kh1_vu1_grid_unready(void) { } /* (natfar's P2 path) */
 void kh1_vif1_code(u32 w) { (void)w; }
 static const u32 (*m23_seen[1 << 16])[4];
 static const u32 (*m23_want[1 << 16])[4];
@@ -80,6 +81,29 @@ int kh1_vu1_map23_pts_in(const void *verts, u32 n) { /* (the same made-up planes
         if (v[j].x > b) b = v[j].x;
     }
     return b - a <= m23_wmax;
+}
+/* (natfar) the far meshes' VU side: ready with a fixed key, each payload's stubs recorded */
+static u32 far_calls, far_stubs;
+int kh1_vu1_far_ready(f32 *sc, u32 *f) {
+    u32 k;
+    for (k = 0; k < 4; k++) sc[k] = 1.0f;
+    *f = 0x80;
+    return 1;
+}
+u32 kh1_vu1_far_draw(const u32 (*const *s)[4], u32 n, u32 f) {
+    (void)s;
+    (void)f;
+    far_calls++;
+    far_stubs += n;
+    return ++kh1_natvb_seq;
+}
+/* (natmapc5: whether a batch the planes cut is free of the far plane; 0, the default here, keeps C4's sections as they were) */
+static int m23_far_mock;
+int kh1_vu1_map23_far_ok(const f32 *box, const void *verts, u32 n) {
+    (void)box;
+    (void)verts;
+    (void)n;
+    return m23_far_mock;
 }
 static u32 m23_mock_max = 100, m23_too_long; /* (the P2 sort section uses the Vita's 2,035: vu1.c's (ND_QW - 2 - 24) / 2) */
 u32 kh1_vu1_map23_max(void) { return m23_mock_max; }
@@ -239,6 +263,40 @@ static void shadow_check(const u8 *d, u32 len);
 static void p2sort_check(const u8 *d, u32 len, u32 s1, u32 n, u32 et);
 static u64 ref[2], nbat[2], nver[2], ntri[2][2], ntex[2], bad, err[8], nown[2], ncyc[2], ndir[2];
 static u32 rd(const u8 *d, u32 o) { return (u32)d[o] | (u32)d[o + 1] << 8 | (u32)d[o + 2] << 16 | (u32)d[o + 3] << 24; }
+/* natfar (docs/dma-vif-native.md 4a): each far mesh block (sections 2 and 3's +0x90 REF, amesh_survey.py's "far +0x90")
+ * planned from the room and drawn: every DIRECT handed on (IMAGE packets inline), every batch a stub in a P4 payload; a
+ * second send the same from the plan, nothing planned again */
+static u32 far_files, far_blocks, far_bad, far_gen = 100;
+static void far_check(const u8 *d, u32 len) {
+    u32 sec;
+    far_files++;
+    for (sec = 2; sec <= 3; sec++) {
+        u32 o = rd(d, 0x10 + 8 * sec), size = rd(d, 0x14 + 8 * sec), lo, ad, cl, wl, c0, s0, d0, b0, k;
+        const u32 *data;
+        if (!size || o + 0xA0 > len) continue;
+        lo = rd(d, o + 0x90);
+        ad = rd(d, o + 0x94);
+        if (!lo || o + ad + (lo & 0xFFFF) * 16 > len) continue;
+        data = (const u32 *)(const void *)(d + o + ad);
+        kh1_natvb_done = kh1_natvb_seq;
+        b0 = kh1_natfar_stats.built;
+        for (k = 0; k < 2; k++) {
+            c0 = far_calls;
+            s0 = far_stubs;
+            d0 = cb_directs;
+            if (!kh1_natfar_block(data, lo & 0xFFFF, far_gen, 0, cb_direct, cb_p1, &cl, &wl) || far_stubs == s0 ||
+                far_calls == c0 || cb_directs == d0) {
+                if (!far_bad++)
+                    printf("natmap_test: natfar: a far mesh not drawn or empty (sec %u, %u qw: %u stubs, %u DIRECTs; refused "
+                           "%u)\n", sec, lo & 0xFFFF, far_stubs - s0, cb_directs - d0, kh1_natfar_stats.refused);
+                break;
+            }
+        }
+        if (kh1_natfar_stats.built != b0 + 1) far_bad++;
+        far_blocks++;
+    }
+    far_gen++;
+}
 static void map_file(const char *path) {
     FILE *f = fopen(path, "rb");
     long len;
@@ -281,6 +339,12 @@ static void map_file(const char *path) {
         }
     }
     shadow_check(d, (u32)len);
+    if (kh1_natvb_mem) { /* (natfar, every file: the arena shadow_check made) */
+        int was = kh1_natmap;
+        kh1_natmap = 2;
+        far_check(d, (u32)len);
+        kh1_natmap = was;
+    }
     free(d);
 }
 
@@ -700,6 +764,39 @@ static void shadow_check(const u8 *d, u32 len) {
                     kh1_natmap_c4 = 0;
                     kh1_natmap_walk_words = 0;
                 }
+                { /* C5 (natmapc5=1, docs/dma-vif-native.md 1c): the same cells with no batch past the far plane: every
+                   * cut batch drawn whole from the room (a stub), none walked, C4 or not */
+                    u32 cells5 = 0, left = 0, stubs_want = 0, s_before = m23_nseen, c4w0 = kh1_natmap_c4_walked;
+                    u32 c5c0 = kh1_natmap_c5_cells, c5b0 = kh1_natmap_c5_batches;
+                    kh1_natmap_c4 = 1;
+                    kh1_natmap_c5 = 1;
+                    m23_far_mock = 1;
+                    kh1_natmap_walk_words = c4_walk;
+                    c4_count = 0;
+                    for (j = 0; j < n; j++) {
+                        u32 e = s1 + et + 16 * (j + 1), lo = rd(d, e + 8), ad = rd(d, e + 12), cl, wl, nb, nd;
+                        const u32 *data = (const u32 *)(void *)(d + s1 + ad);
+                        if (!lo || s1 + ad + (lo & 0xFFFF) * 16 > len) continue;
+                        if (kh1_natmap_cell(data, lo & 0xFFFF, 1, &cell) != KH1_NATMAP_OK || cell.sphere || cell.nb > 1024)
+                            continue;
+                        cells5++;
+                        stubs_want += cell.nb;
+                        kh1_natmap23_flush();
+                        if (!kh1_natmap23_cell(data, lo & 0xFFFF, 2, 9, 0, 0, cb_direct, cb_p1, &cl, &wl, &nb, &nd)) left++;
+                        else if (nb != cell.nb) left++;
+                    }
+                    kh1_natmap23_flush();
+                    CHECK(!left && !c4_count && kh1_natmap_c4_walked == c4w0 && m23_nseen - s_before == stubs_want &&
+                              kh1_natmap_c5_cells - c5c0 > 0,
+                          "C5: %u cells, %u left or short, %u runs of words walked, %u stubs of %u, %u cells whole by their box",
+                          cells5, left, c4_count, m23_nseen - s_before, stubs_want, kh1_natmap_c5_cells - c5c0);
+                    printf("natmap_test: C5: %u cells drawn, every batch from the room (%u stubs), 0 walked; %u cells across "
+                           "a plane whole by their box, %u batches by their own test\n", cells5, m23_nseen - s_before,
+                           kh1_natmap_c5_cells - c5c0, kh1_natmap_c5_batches - c5b0);
+                    m23_far_mock = 0;
+                    kh1_natmap_c4 = 0;
+                    kh1_natmap_walk_words = 0;
+                }
                 m23_wmax = 1e30f;
             }
         }
@@ -772,6 +869,12 @@ int main(int argc, char **argv) {
             CHECK(ntri[1][0] == 227701 && ntri[1][1] == 81258, "mesh B triangles");
             CHECK(ntex[0] == 217532 && ntex[1] == 43219, "TEX0 writes");
         }
+    }
+    if (far_files) {
+        CHECK(!far_bad && far_blocks, "natfar: %u far meshes in %u files, %u not drawn from their plan", far_blocks, far_files,
+              far_bad);
+        printf("natmap_test: natfar: %u far meshes in %u files drawn from their plans (%u batches in %u payloads, %u "
+               "DIRECTs over two sends each)\n", far_blocks, far_files, far_stubs, far_calls, kh1_natfar_stats.directs);
     }
     printf("natmap_test: %u checks, %u failed\n", checks, fails);
     printf(fails ? "natmap_test: FAIL\n" : "natmap_test: PASS\n");

@@ -34,6 +34,7 @@
  *             read keep the exact form */
 #include "common.h"
 #include "platform/shadergen.h"
+#include "platform/natobj.h" /* (KH1_NATOBJ_FMARK) */
 #include "platform/texfunc.h"
 #include "platform/fog.h"
 #include "platform/blend.h"
@@ -691,12 +692,71 @@ static f32 sg_rf(void) {
     sg_rs = sg_rs * 1103515245u + 12345u;
     return (f32)((s32)(sg_rs >> 8 & 0xFFFF) - 32768) / 32768.0f;
 }
+
+/* 2026-11-20 (natobj13, natobj.h KH1_NAT_MI_BYDRAW): a skinned variant with mi's bit 6 takes its colour from the colour
+ * block (u_m[0 .. 3]: row k's w channel k, 0 .. 255) and its F from row 3's x; without the bit, the vertex's (natvb13's
+ * entries).  The position as before, the bit taken off the index */
+static void skinbd(void) {
+    static f32 um[12 * 4];
+    u32 i, c, k, bad = 0, cases = 0, bycases = 0;
+    for (c = 0; c < 200; c++) {
+        u32 by = c & 1, vc = 0x10203040u * (c + 1), cbc[4];
+        f32 p1[4] = { 3.0f + c * 0.01f, -2.0f, 0.5f, 1.0f };
+        memset(um, 0, sizeof um);
+        for (k = 0; k < 4; k++) cbc[k] = (c * 37 + k * 61) & 0xFF;
+        for (k = 0; k < 4; k++) um[k * 4 + 3] = (f32)cbc[k];
+        um[12] = (f32)(c % 256) / 255.0f;
+        um[13] = 1.0f;
+        for (k = 0; k < 16; k++) um[16 + k] = sg_rf() * 2.0f; /* matrix 1 */
+        um[16 + 15] = 2.0f + sg_rf();
+        for (i = KH1_VERT_SKIN + 1; i < KH1_VERT_PPP; i++) {
+            u32 b, tex, skin5 = i >= KH1_VERT_SKIN5;
+            f32 w = 1.0f, e[4];
+            if (i >= KH1_VERT_LIT && i < KH1_VERT_SKIN5) continue;
+            if (i == KH1_VERT_SKIN4 || i == KH1_VERT_SKIN5) continue; /* (no colour) */
+            b = skin5 ? i - KH1_VERT_SKIN5 : i >= KH1_VERT_SKIN4 ? i - KH1_VERT_SKIN4 : i - KH1_VERT_SKIN;
+            tex = b >= 3;
+            kh1_shader_vert_cg(i, text, sizeof text);
+            memset(&run, 0, sizeof run);
+            set4(run.v[KH1_SV_POS], p1[0], p1[1], p1[2], p1[3]);
+            unorm4(run.v[KH1_SV_COL], vc);
+            set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
+            run.v[KH1_SV_FOG][0] = 0.3f;
+            run.v[KH1_SV_MI][0] = (f32)(1 | 0x80 | (by ? 0x40 : 0)) / 255.0f;
+            run.v[KH1_SV_MI2][0] = run.v[KH1_SV_MI3][0] = run.v[KH1_SV_MI4][0] = 1.0f / 255.0f;
+            set4(run.v[KH1_SV_MI45], 1.0f / 255.0f, 1.0f / 255.0f, 0.0f, 0.0f);
+            run.um = um;
+            run.um_rows = 12;
+            exec(text);
+            for (k = 0; k < 4; k++)
+                e[k] = um[16 + k * 4] * p1[0] + um[16 + k * 4 + 1] * p1[1] + um[16 + k * 4 + 2] * p1[2] + um[16 + k * 4 + 3] * p1[3];
+            for (k = 0; k < 4; k++)
+                if (run.v[KH1_SV_OPOS][k] - e[k] < -1e-3f || run.v[KH1_SV_OPOS][k] - e[k] > 1e-3f) bad++;
+            if (tex) w = e[3]; /* (mi's bit 7: colour and F times w) */
+            for (k = 0; k < 4; k++) {
+                f32 want = by ? (f32)cbc[k] / 255.0f : (f32)(vc >> (8 * k) & 0xFF) / 255.0f, got = run.v[KH1_SV_OCOL][k] / w;
+                if (got - want > 1e-5f || want - got > 1e-5f) bad++;
+            }
+            if (!(b & 1)) {
+                f32 want = by ? um[12] : 0.3f, got = run.v[KH1_SV_OFOG][0] / w;
+                if (got - want > 1e-5f || want - got > 1e-5f) bad++;
+            }
+            if (run.bad) bad++;
+            cases++;
+            bycases += by;
+        }
+    }
+    printf("shadergen_test: skinned, colour and F by draw: %u cases (%u with mi's bit 6)\n", cases, bycases);
+    CHECK("vertex: a skinned shader with mi's bit 6 takes its colour and F from the colour block, else the vertex's",
+          !bad && bycases);
+}
+
 static void lit(void) {
     static f32 um[24 * 4];
-    u32 i, c, k, j, bad = 0, cases = 0, off = 0;
+    u32 i, c, k, j, bad = 0, cases = 0, off = 0, fcases = 0;
     for (c = 0; c < 400; c++) {
         f32 L[3][4], C[4][4], n[3], ref[4];
-        u32 lin = c & 1, wantb[4];
+        u32 lin = c & 1, wantb[4], fsel;
         memset(um, 0, sizeof um);
         for (k = 0; k < 16; k++) um[16 + k] = sg_rf() * 2.0f; /* matrix 1 (already folded) */
         um[16 + 15] = 2.0f + sg_rf();                          /* (w > 0) */
@@ -711,6 +771,16 @@ static void lit(void) {
         }
         um[48 + 15] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
         for (k = 0; k < 3; k++) n[k] = sg_rf();
+        fsel = c % 3 == 2; /* (2026-11-19 natobjf: natobj's form, normals 0, F by draw in row 3's x with y the mark) */
+        if (fsel) {
+            n[0] = n[1] = n[2] = 0.0f;
+            um[48 + 12] = (f32)(c % 256) / 255.0f;
+            um[48 + 13] = KH1_NATOBJ_FMARK;
+        } else if (c % 3 == 1) { /* (2026-11-20: a Gummi colour block's row 3, its light colours' alpha, 1.0 among them:
+                                  * the alpha takes them, the vertex keeps its F) */
+            um[48 + 12] = (c & 4) ? 1.0f : (sg_rf() + 1.0f) * 40.0f;
+            um[48 + 13] = (c & 8) ? 1.0f : (sg_rf() + 1.0f) * 40.0f;
+        }
         { /* the reference: nd12_colour's arithmetic */
             f32 m[3];
             for (k = 0; k < 3; k++) {
@@ -718,7 +788,9 @@ static void lit(void) {
                 m[k] = v > 0.0f ? v : 0.0f;
             }
             for (k = 0; k < 3; k++) ref[k] = ((C[0][k] * m[0] + C[1][k] * m[1]) + C[2][k] * m[2]) + C[3][k];
-            ref[3] = C[3][3] > 0.0f ? C[3][3] : 0.0f;
+            ref[3] = (um[48 + 12] * m[0] + um[48 + 13] * m[1]) + um[48 + 15]; /* (row 3: 0, 0 unless set above) */
+            if (fsel) ref[3] = um[48 + 15];                                   /* (natobj: normals 0) */
+            if (ref[3] < 0.0f) ref[3] = 0.0f;
             for (k = 0; k < 4; k++) wantb[k] = (u32)(s32)(ref[k] < 255.0f ? ref[k] : 255.0f);
         }
         for (i = KH1_VERT_LIT + 1; i < KH1_VERT_MAP; i++) {
@@ -731,6 +803,7 @@ static void lit(void) {
             set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
             run.v[KH1_SV_MI][0] = (lin ? 129.0f : 1.0f) / 255.0f;
             run.v[KH1_SV_CI][0] = 3.0f / 255.0f; /* (0.0.43: the colour block at u_m[12 ..]) */
+            run.v[KH1_SV_FOG][0] = 0.3f;
             run.um = um;
             run.um_rows = 24;
             exec(text);
@@ -743,10 +816,16 @@ static void lit(void) {
                 else if (d) off++;
             }
             if (run.bad || strstr(text, "float4 col : COLOR0") || !strstr(text, "float3 nrm : TEXCOORD4")) bad++;
+            if (b && !(b & 1)) { /* (a fog variant: the vertex's F, or with row 3's y 1 its x) */
+                f32 want = fsel ? um[48 + 12] : 0.3f, got = run.v[KH1_SV_OFOG][0] / w;
+                if (got - want > 1e-5f || want - got > 1e-5f) bad++;
+                fcases += fsel;
+            }
             cases++;
         }
     }
-    printf("shadergen_test: lit: %u cases, %u channels one level off\n", cases, off);
+    printf("shadergen_test: lit: %u cases (%u with F by draw), %u channels one level off\n", cases, fcases, off);
+    if (!fcases) bad++;
     CHECK("vertex: a lit shader colours its vertex as P12 does (light rows, colours and ambient from u_m), no colour input",
           !bad && cases);
 }
@@ -766,7 +845,9 @@ static void map(void) {
         um[16] = A, um[17] = B, um[18] = sg_rf(), um[19] = sg_rf(); /* (A, B, junk the shader must not read) */
         for (k = 1; k <= 16; k++) um[20 + k * 4] = sg_rf(), um[20 + k * 4 + 1] = sg_rf(), um[20 + k * 4 + 2] = 9.0f;
         for (k = 0; k < 4; k++) e[k] = um[k * 4] * 3.0f + um[k * 4 + 1] * -2.0f + um[k * 4 + 2] * 0.5f + um[k * 4 + 3];
-        F = A + B * (1.0f / e[3]);
+        /* (2026-11-18, natmapc5: w taken into 10^-6 .. 10^8 first; these made-up w can be negative, which C5's batches
+         * behind the eye now are too) */
+        F = A + B * (1.0f / (e[3] < 0.000001f ? 0.000001f : e[3] > 100000000.0f ? 100000000.0f : e[3]));
         F = F < 0.0f ? 0.0f : F > 255.0f ? 255.0f : F;
         F = (f32)(s32)F;
         want_s = 0.25f + um[20 + si * 4];
@@ -1083,6 +1164,7 @@ static void vertex(void) {
         }
     }
     lit();
+    skinbd();
     map();
     mapsc();
 }

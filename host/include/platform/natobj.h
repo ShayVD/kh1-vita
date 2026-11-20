@@ -81,14 +81,20 @@ int kh1_natobj_plan(const KH1NatObjPart *pt, KH1NatObjPlan *o);
  * order, at most KH1_NAT_MATS), and its triangles by natvb's strip rule (vb_learn: the winding by the record's parity
  * and the vertex, none ending at or within two of an ADC vertex) as 16-bit indices from the part's first vertex */
 #include "platform/vertex.h"
+#define KH1_NATOBJ_GROUPS 4
 enum { KH1_NATOBJ_MESH_OK, KH1_NATOBJ_MESH_BONES, KH1_NATOBJ_MESH_ROOM, KH1_NATOBJ_MESH_BUILD, KH1_NATOBJ_MESH_PRIM };
 typedef struct {
     KH1GpuVert *v; /* the caller's arrays and capacities (form 1: v is KH1GpuVertLit's, vcap of them) */
     u16 *ix;
     u32 vcap, icap;
     u32 nv, ni;   /* filled */
-    u32 nb;       /* the part's bones */
-    s16 bone[32]; /* each the bone (the plan's) its matrix index means */
+    u32 nb;        /* the part's bones (with natobjpack: its groups' in turn, a bone again in each group it is in) */
+    s16 bone[256]; /* each the bone (the plan's) its matrix index means */
+    /* 2026-11-19 (natobjpack, docs/dma-vif-native.md step 2): the part in up to KH1_NATOBJ_GROUPS groups of whole records
+     * in their order, each with at most kh1_nat_mats - 2 bones (bone[g_b0[g] ..]), its vertices from g_v0[g] and its
+     * indices g_i0[g] .. + g_ni[g] (contiguous); the lit form's index is 1 + the bone's place in its group; form 0's its
+     * place in bone[].  Without natobjpack one group of at most 31 */
+    u32 ng, g_b0[5], g_v0[4], g_i0[4], g_ni[4];
     u32 tag[2];   /* 2026-11-17: the first record's GIF tag words (its PRE and PRIM; MESH_PRIM when it has no PRE or
                    * another record's PRE writes another PRIM): the stub carries them, so the draw is in the part's
                    * PRIM, not the last */
@@ -99,6 +105,41 @@ typedef struct {
     u32 lin;      /* or'd into each vertex's matrix index (KH1_NAT_LIN for P11 / P15: z not clamped, the GPU clips) */
 } KH1NatObjMesh;
 int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, u32 f, KH1NatObjMesh *m);
+/* ---- 2026-11-20 (docs/dma-vif-native.md step 4, fifth; config natobj13=): a skinned part's mesh (g & 1, P13's stream),
+ * read from its records as P13 reads them (vu1_draw.h nd13_core): each vertex's bones (k of them, 1-5) from the op 2
+ * index stream, an index 0-2 the slot's last op 0 (w 0) bone, 0x100 + n the op 0 record n qwords after the packet's
+ * palette base (w 1), which also loads slot 2; each bone's pre-weighted position as it is (a lone bone of weight w != 1
+ * divided by it, nd13_core's all-bones form).  The vertices in natvb13's GPU-skinned forms (1: KH1GpuVertSk, at most 2
+ * bones; 2: KH1GpuVertSk4, 4; KH1_NAT_SK5: 5), the matrix indices 1 + the bone's place in its group (the colour block at
+ * 0, as natobjpack's lit form), the first index with KH1_NAT_LIN and KH1_NAT_MI_BYDRAW: the vertex shader then takes the
+ * colour and F from the colour block (shadergen.c), so one mesh draws under any colour and F.  Every triangle of each
+ * strip (P13 has no ADC vertex), natvb13's winding.  Refused (the part keeps its chain): a vertex of more than 5 bones,
+ * a slot used before the part loads it, an index stream or a palette base from an earlier packet, a lone weight not
+ * above 0.  x13: what the part's last run leaves in vi06 (the base's packet and qword in it, -1 none), vi08 (the index
+ * stream's packet and qword) and vi09's lane, for the hand-over (vu1.c kh1_vu1_obj_x13) */
+#define KH1_NAT_MI_BYDRAW 0x40u
+enum {
+    KH1_NATOBJ_SK_OK, KH1_NATOBJ_SK_BONES, KH1_NATOBJ_SK_PRIOR, KH1_NATOBJ_SK_INDEX, KH1_NATOBJ_SK_PALETTE,
+    KH1_NATOBJ_SK_WEIGHT, KH1_NATOBJ_SK_ROOM, KH1_NATOBJ_SK_PRIM, KH1_NATOBJ_SK_RECORD
+};
+typedef struct {
+    u8 *v;        /* the caller's arrays: vcap vertices of the form's size, icap indices */
+    u16 *ix;
+    u32 vcap, icap;
+    u32 nv, ni, nb, fm, vs, maxb; /* filled: the form (1, 2, KH1_NAT_SK5) and its vertex size, the most bones a vertex */
+    s16 bone[256];
+    u32 ng, g_b0[5], g_v0[4], g_i0[4], g_ni[4]; /* (as KH1NatObjMesh's, at most kh1_nat_mats - 2 bones a group) */
+    u32 tag[2];
+    s16 last[3];  /* each slot's bone as the part leaves it (-1 not loaded) */
+    s32 x13[5];   /* vi06's packet (-1 none) and qword, vi08's packet (-1 none) and qword, vi09's lane */
+    u32 recs;     /* vertex groups */
+} KH1NatObjSkMesh;
+/* fm 0: the smallest form for the part's most bones; else that form (natobj_test).  OK or the reason */
+int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatObjSkMesh *m);
+u32 kh1_natobj_skbones(const KH1NatObjPart *pt); /* the most bones a vertex of the part has */
+extern int kh1_natobj_p13; /* (config natobj13=, host KH1_HOST_NATOBJ13; 1 the default) */
+/* the registers a P13 part's last run leaves, after kh1_vu1_obj_draw handed it over (x13 as KH1NatObjSkMesh's) */
+void kh1_vu1_obj_x13(const s32 *x13, int recs);
 u32 kh1_vu1_p18_build(const u32 *rec, u32 nq, u32 (*ob)[4]);
 u32 kh1_vu1_p10_build(const u32 *rec, u32 nq, u32 (*ob)[4]); /* (2026-11-17: g & 2, P10's) */
 void kh1_nat_put(KH1GpuVert *o, const u32 *v, u32 rgba, u32 f);
@@ -124,11 +165,22 @@ typedef struct {
                                             * program's entry (natone's gate), 6 the walker not synchronous, 7 a mesh
                                             * build failed */
     u32 reserve_used, reserve_bytes, resets;
+    u32 groups; /* (2026-11-19, natobjpack) the bone groups past each drawn part's first: draws more than parts */
+    u32 p13, p13no[9]; /* (2026-11-20, natobj13) skinned parts drawn natively; their meshes refused by reason (KH1_NATOBJ_SK_*) */
 } KH1NatObjDraw;
 extern KH1NatObjDraw kh1_natobj_drawn;
 int kh1_vu1_obj_prog(void);
 void kh1_vu1_obj_key(u32 num, u32 *rgba, u32 *f, u32 *fl);
+/* 2026-11-19 (docs/dma-vif-native.md step 3): renderer B's header / program owed (dmawalk.c bo_*); vu1.c */
+void kh1_vu1_b_owe(u32 num, u32 rgba, u32 f, u32 fl);
+int kh1_vu1_b_owed(void);
+void kh1_vu1_b_paid(void);
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw);
+/* (2026-11-19, natobjpack) a part's next bone group: its payload handed over as obj_draw's is, the VU state left alone */
+void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub);
+/* 2026-11-20 (natobjf, natobj.c no_cb_f): the colour block's row 3 y that makes shadergen.c's lit variant take its F
+ * from row 3 x: no colour block of the game's holds it (a colour is a byte's scale; a negative light colour is small) */
+#define KH1_NATOBJ_FMARK (-4096.0f)
 void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog);
 
 #endif

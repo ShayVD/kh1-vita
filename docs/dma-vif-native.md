@@ -1,0 +1,729 @@
+# DMA + VIF1 natively: the senders, what is left, the order (plan, 2026-11-18)
+
+The first component of [emulation-map.md](emulation-map.md) to take out. A plan only: nothing here is built. The
+costs are copied from the docs named in each row, from builds before `natobj=2` became the Vita's default
+(2026-11-17), so **no figure here is for today's defaults** (step 0).
+
+## What "native" means for this component
+
+The walk (`host/null/dmawalk.c`, `kh1_dma_walk`, called from `host/null/plat_null.c`'s DMA sends) exists because the
+game's draw code still builds PS2 DMA chains and VIF1 packets and sends them. Every native path so far (natcall,
+natone, natbsend, natgrid, natmap, natobj) recognises a chain **after** the game built and sent it, and still keeps
+VIF1's and VU1's state (STCYCL, TOPS / double buffer, the VF slots, VI registers, the program counter) as the PS2
+would leave it, because other chains are still walked and read that state. `vu1.c kh1_vu1_obj_draw` is the clearest
+case: natobj draws a part from its GPU mesh, then replays natone's per-packet TOPS swaps and slot loads by hand.
+
+So the component is native when, for each sender:
+
+1. the game's draw call produces the draw without building or sending the packet (the sender taken **at the call**,
+   not at the walk);
+2. nothing walked later reads the VIF1 / VU1 state that sender would have left.
+
+When every VIF1 sender meets both, the VIF1 reader, the VU1 memory and register model and the walk's channel-1 path go.
+The GIF channel (channel 2: 2D, HUD, text, PPP, texture uploads) is the GS component's, the next track.
+
+## The senders on VIF1 (channel 1)
+
+`dmawalk.h KH1_WK_*` sorts the walk's time by kind; the `walk senders` line splits "other VIF1" by the code that sent
+it. Costs are ms of a 2 s window on the Vita (the island busier view / Traverse Town's First District unless said).
+
+| sender (game code) | what it sends | native today | what the walk still does | last cost |
+| --- | --- | --- | --- | --- |
+| renderer B header `func_0015f798`, program `func_0015fc00` (mdlgs) | the colour / light / fog block; the program's MPGs and MSCAL | `natbsend=1`: handed to VIF1 / VU1 directly, no tag reader (native-plan.md "natbsend") | the send's op, VU state, the MSCAL's set-up run | 41-73 (game-thread-tables.md) |
+| renderer B mesh (mdlgs `func_0015fd20` builds the records, the part is sent) | a part's packets: records, bone matrices, MSCNT | natcall / natone hand the chain over as one op; **`natobj=2`** (Vita default since 0.0.167) draws the part from its GPU mesh: 87-88 % of parts in a Second District fight, 40-51 % on the beach | the game still builds the packets; the send reaches `kh1_dma_walk`, `b_kind`, natone's gate, and the VU state is replayed per packet | 129-389 with `natobj=0` (70-80 % of it the VU1 programs' native forms in the hand-over); **with `natobj=2`: not measured** |
+| map grid, six chains (grideff.c: P0 x2, P2 x2, P3 x2) | per visible cell a REF to its mesh batches and texture DIRECTs | `natmap=3` with C2 / C3 / C4: cells drawn from the room built at load (native-map-renderer.md "Closed") | reads the chain's tags; P3's cut batches walked word by word into `nd_23`'s clipper; sphere-map cells walked whole | P0 26-86, P3 42-174 of which "VU1" 5-104 (game-thread-tables.md, 0.8.170) |
+| renderer A objects: the draw list's node send `func_00106b98` (dmapool.c) | per object: program REF, matrix, projection, the model file's block with inline textures | `p2ref` passes the textures by reference | the whole chain | 20-50, 13-27 outside VU1; judged "not worth a native path" (native-plan.md "Renderer A's object chains") |
+| shadows `func_00127500`, `func_001274c8` (shadow.c) | P1 receivers, P5 silhouettes, P10 | native draws (`nd_*`) | the whole chain | 17-29 (Traverse Town), ~11 (Dive) |
+| HUD VIF1 sends (gauge.c, dmgnum.c) | small | - | the whole chain | a few ms |
+| Gummi C0 / C1 / C3 (wm.x / gb.x) | batch chains with masked unpacks | `natgummi`, `natgummi3`: native draws | every unpack; the parse lights each normal on the CPU | ~600 in the flight on 0.0.49; not measured since |
+| event effects P6 / P7 / P8 (VM-driven) | rare | native draws | the whole chain | rare |
+| VIF0: P21 at boot | VU0 micro upload | P21 is C (`PlatVu0RotRows`) | the send | ~0 |
+
+What the table says:
+
+- **Renderer B and the map are nearly all of it.** The rest (renderer A objects, shadows, HUD, Gummi outside the
+  flight, effects) is ~40-110 ms a window together.
+- **Most of "VU1 in it" is not microcode**: it is the native forms building payloads from VU memory inside the walk.
+  Taking a sender at the call removes both the walk and that parse only if the draw comes from data kept on the GPU
+  (natobj's meshes, natmap's room), not from a payload rebuilt per frame.
+
+## The order
+
+Each step lands behind a switch with today's path as the fallback, checked by host picture hashes and a Vita pair,
+as every stage before.
+
+| # | step | why this order | done when |
+| --- | --- | --- | --- |
+| 0 | **Measure today's defaults.** Vita runs with `natobj=2 natmap=3` (the defaults) on the island (`tt_vita.txt`: the walk 4,450-5,700, the busier view 6,560-7,000; two runs) and in a fight (`tt2_vita.txt goto=3,1,0`, 4,000-8,000), all with `vu0rtime=1`: `tools/vita/dma0_batch.sh` on VPK 0.0.184, read with `tools/vita/walkkind.py`. Existing log lines; no code. (The First District is left out for now: the island and the fight first, at the owner's choice.) | every figure above predates `natobj=2`; the order of steps 1 and 2 depends on what is left of B's mesh | the table above has a row for today's build |
+| 1 | **The map at the call** (design below): the six grid chains drawn by natmap at the game's send, from the room and the game's own cell lists, with no walk; the cut P2 / P3 batches drawn whole by the GPU | the largest sender after natobj (P0 + P3 ~295 of the island's 616 ms); the map is ours, and natmap already holds every cell on the GPU | the grid rows of `walk by kind` at ~0 (the map's draw time moves to a `natmap call` line); host hashes identical but for the near slice (1c); Vita pair |
+| 2 | **Renderer B at the call.** For a part natobj draws, the game's part send is not built or sent: the draw is handed to natobj from mdlgs, with the VU state a later walked chain reads written once (what `kh1_vu1_obj_draw` replays per packet now). A part natobj refuses keeps its chain | B's mesh is 64-124 on the island since natobj; the fight's figure decides how much is left | B mesh's walk row falls by the native parts' share; host hashes identical; Vita pair |
+| 3 | **Renderer B's header and program** skipped when every part of the model went native: natobj reads the colour, F and flags from the game's data instead of the VU registers | 76 on the island, 2,034 sends a window for 317 mesh sends; depends on 2 | B header / program rows ~0 where natobj covers the model |
+| 4 | **The rest of VIF1**: renderer A objects (77 on the island), shadows, HUD, Gummi, effects, each as a native draw at its sender or kept on a small VIF1 reader | small senders; worth it only as the last step before 5 | `walk by kind`'s "other VIF1" near 0 on the measured routes |
+| 5 | **Retire the VIF1 / VU1 state model**: a counter of channel-1 sends still walked a window; where it is 0 the state bookkeeping is dropped, and the model stays only for what still sends | the end of this component | the walk's channel-1 path off on the measured routes with identical hashes |
+
+## Step 0's results
+
+**Island, run 1** (2026-11-18, VPK 0.0.184, defaults with `vu0rtime=1`; `tt_vita.txt` with an UP to the card's slot 1,
+whose save is the Seaside Shack; the island from frame 5,532, not ~4,284 as in the older runs, so the stretch read is
+5,600-7,000; 12 windows, **30.0 pictures/s, at the cap**: this route's island view is not the 18-21 pictures/s busier
+view of game-thread-tables.md). Senders named with `addr2line` at the log's code base 0x8105e000.
+
+| row (ms a window) | today | game-thread-tables.md, island, `natobj=0` (0.8.170) |
+| --- | --- | --- |
+| DMA walks, all | 616 | 524-680 |
+| B header + program | 24 + 52 (2,034 sends each) | 41-60 |
+| B mesh (VU1 in it) | **64 (60), 317 sends** | 133-204 |
+| grid P0 | 92 | 72-86 |
+| grid P3 (VU1 in it) | **203 (116)** | 149-174 |
+| other VIF1 | 93: `func_00106b98` (dmapool, renderer A's objects) 77, `func_001274c8` (shadow.c) 11 | 76-88 |
+| GIF | 90: `func_0015ff78` (mdlgs' texture uploads) 39, `func_00237018` 23 | 50-66 |
+| game thread / GS worker / GPU thread | 1,415 / 783 / 1,133 | |
+
+natobj in the run: 1,684 parts native (8,857 packets not sent), 480 sent for "over 31 bones". natmap: 4,140 cells
+native, 0 walked, 0 chains walked whole.
+
+What it says so far:
+- **`natobj=2` took most of B's mesh out of the walk** (64 against 133-204). B's mesh is no longer the first row.
+- **The map's translucent chain (grid P3) is now the largest sender**: 203 ms, 116 of it the clipper's work in
+  `nd_23` for the cut batches. The map (P0 + P3) is half of the walks.
+- **B's header and program are sent 2,034 times a window for 317 mesh sends**: for the parts natobj draws the mesh is
+  not sent, but the header and program still are (76 ms). That is step 3's cut (renumbered 2026-11-18). It touches renderer B all the same:
+  natobj reads the colour, F and flags the header leaves in the VU registers (`kh1_vu1_obj_key`) and checks the program
+  is at its entry (`bd_prog`), so skipping them means natobj reading those from the game's data.
+- Renderer A's objects (`func_00106b98`) are 77, more than the 13-27 outside VU1 that native-plan.md judged not worth it.
+
+Island run 2 and the fight: owed (the owner runs them).
+
+## Step 1: the map at the call (design, 2026-11-18)
+
+**Where the map leaves the game** (decomp, src/gfx/grideff.c, grideff.nostrict.c, dmapool.c):
+- `func_00107548(mtx, src)`, each frame: every cell of the grid through the camera (`func_00107ab8`: 0 inside, 1 needs
+  clipping, else culled; the cell's state in `D_00494BA8[i]`). An inside cell's mesh A REF (`tbl[i * 4]`, the cell's
+  batches in the map file) goes to list 0, which is P0's chain; a clipped cell's to list 1, P2's chain. Each list is
+  the chain's own REF tags, right after its three set-up tags (`D_004761D0` = `D_004761A0` + 3 tags), double-buffered
+  by `D_00351BD0`.
+- `func_00107c48`: every visible cell's mesh B REF to P3's list (`D_0047E250` / `D_00482290`).
+- `func_00107d30(task, kind)`: a draw task whose payload is the chain's head; `func_00106db0` sends it (VIF1 TADR the
+  head, CHCR 0x105). The port's `PlatDmaPutVif1Chcr` -> `kh1_dma_walk` starts there.
+
+**What the walk still does for a map chain today** (dmawalk.c's grid path, natmap.c): it gathers every tag of the
+chain, runs the three set-up tags through VIF1 / VU1 (or C2 / C3's copies of them), finds each cell in natmap's table
+by hashing its REF's words, tests it against the planes, hands each run to the native draw through the VU's state
+(`kh1_vu1_map_draw` / `_map23_draw`: TOPS swaps, the payload, `tpc`), walks the cut batches' words (C4), and leaves the
+VIF1, VU and GS state as walking the chain would (`nm_tail`).
+
+**The change, in three parts, each behind its switch (`natmapcall=`):**
+
+- **1a, the chain taken at the send.** In the port's VIF1 send, a TADR that is one of the six grid heads goes to
+  natmap (`kh1_natmap_chain(kind, head)`), not to the walk. natmap reads the set-up from the chain's data as C2 does,
+  reads the REF list in place (16 bytes a cell, no tag gathering), and draws every cell from the room, in the list's
+  order, texture state by texture state as today. The cells' lookup is by the REF's address in a table natmap fills
+  when it builds the room (no hash of the cell's words; natmap's `natgridhash`-style sampled check keeps a changed
+  file honest). A chain with a cell natmap does not hold, a room not ready, or a sphere-map cell goes to the walk
+  whole, as today (counted).
+- **1b, the state left behind.** Every later VIF1 sender starts with its own set-up (renderer B's program send has
+  BASE / OFFSET; renderer A's and the shadows' chains REF their program; the next map chain has its own set-up tags),
+  so the VU state a map chain leaves should be read by no one. A check mode (`natmapcall=2`) runs the chain both ways
+  and compares the VU / VIF1 state and the GS digests at the next send; where nothing differs, 1a stops writing the
+  VU state (TOPS swaps, `tpc`, the set-up's run) and leaves only the GS state the chain's last DIRECT sets (`nm_tail`).
+- **1c, the cut batches on the GPU** (below): what keeps P3 in the walk today.
+
+**Finding before coding 1a (island run 1, windows 5,600-7,000, means of 12).** The walk's own phases for the map are
+almost nothing: the tag gathering is 0.5 ms a window for P0's chains and 2.0 for P3's (`walk phases by kind`, `g0` /
+`g3` tags). The rest of the grid rows is "data", and natmap's own timer over the same windows (the `natmap=3
+(shadow)` line's ms) is **253 ms of the ~290**. So the map's "walk" rows are mostly natmap's native work booked under
+the walk: its per-cell lookups, plane tests and runs' hand-off (~140, arith.), and the cut batches it walks again
+through VIF1 into `nd_23` (the ~110 of "VU1"). The DMA / VIF1 emulation left in the map is those cut batches and the
+VU state natmap still writes (1b).
+
+Consequence for the order inside step 1: **1c first** (it is the VIF1 work the map still does, and the larger cut);
+**1a and 1b after it, as structure, not speed**: they move the map out of dmawalk.c so step 5 can retire the walk, for a
+gain of a few ms a window. natmap's own ~140 is native code; cutting it (a cell list kept from the frame before, as
+`natgridmemo` did for natgrid) is a speed item for later, not part of this component.
+
+**1a / 1b built (2026-11-18, uncommitted).** dmawalk.c `nmc_send`, called at the top of `dma_walk` for a VIF1 send at
+one of the six grid heads (quiet walk, trace < 3, natmap 3, C2 / C3 on): the chain read in place (three set-up REFs, a
+REF a cell, the END), the cells handed to natmap (P0 `kh1_natmap_draw`, P2 / P3 `kh1_natmap23_cell`), a cell natmap
+leaves and C4's batches walked through the send's own VIF stream, natgrid's flush, natmap's tail, VIF1's end, the PATH2
+stream published. Any other shape returns to the walk with nothing done. Config `natmapcall=` (host
+`KH1_HOST_NATMAPCALL`); the Vita's log line `natmapcall=N: map chains taken at their send ...`.
+
+Host A/B (the PT-BR host, `KH1_HOST_QUIET=1 VITALIKE=1 NATIVE=1 VU1=1 VU1TR=1 NATP0NEAR=0`, di_jump to the Destiny
+Islands room with the stick turning the camera to frame 7,000, `GSQ_CHECK=50`):
+- **1a (`natmapcall=1`, the default):** 2,921 map chains taken at their send, 0 refused; GS digests 140 of 140 identical
+  to `natmapcall=0`.
+- **1b (`natmapcall=2`, the set-up left out while nothing is walked):** 2,921 taken, every one without its set-up, and
+  **78 of 140 digests differ** from frame 3,150 on: the frame's commands' state (GS memory, command counts and
+  registers the same). So a VIF1 sender after the map chain reads what the map's set-up leaves in the VU, against this
+  plan's premise. 1b stays off.
+- **`natmapcall=3`** (VU qw 0-47 written, no set-up run, no BASE / OFFSET, no tag 2): the same 78 of 140 differ.
+- **The hunt (2026-11-18, the set-up's pieces one at a time, the same A/B):** only the two PATH1 marks the set-up's
+  MSCAL and tag 2's MSCNT put on the GS worker, with no VU work at all: **0 of 140 differ**; all the VU work without the
+  marks: 78 differ. So no later sender reads the VU state a map chain's set-up leaves: only the marks' place in the GS
+  worker's order mattered. **1b fixed**: the marks put at the chain's start, the set-up left out; `natmapcall=2` is the
+  default (1 is 1a alone). Host A/B: 2,921 chains, all with the set-up left out, 0 of 140 differ. This also removes
+  step 5's obstacle for the map: its VU state is read by nobody.
+- Rebuilt host, same route, `natmapcall=1` again: 0 of 140 differ (2,921 taken, 0 refused). **1a done on the host.**
+
+**The Vita, 0.0.187** (2026-11-18, the owner's config and play on the island, frames 3,931-17,094, 111 windows, 27.4
+pictures/s; the same config and kind of play as 0.0.185's run): `natmapcall=1` takes **every** map chain at its send
+(102-121 a window), 0 not taken, 0 cells walked, 0 set-ups late; 0 bad DMA sends, no error line. The rows against
+0.0.185: grid P0 69 (70), grid P3 106 (105), walks 557 (581): 1a moves the map out of the walk's code, not its time, as
+measured before coding it. With 1c and 1a the map's chains no longer go through the DMA walk or the VIF1 reader at
+all; what is left of them is natmap's own native work and the set-up still run through VU1 (1b, off).
+
+Not in this step: replacing the REF lists by cell indices (overriding `func_00107548` / `func_00107c48`, the game's
+code); with 1a the lists are only read by natmap, and building them is cheap game code.
+
+**What it removes**, island run 1: the grid rows (P0 92, P3 203). Part of it stays as natmap's own draw time (the runs'
+payloads and stubs), so a `natmap call` line times it apart; that remainder is the ceiling's discount, not measured yet.
+
+### 1c: the cut P2 / P3 batches drawn whole by the GPU
+
+Grid P3 is the largest walk row on the island (203 ms a window, 116 of it "VU1"). That "VU1" is not microcode: it is
+the batches a plane cuts, which natmap cannot draw from the room.
+
+**What happens to a cut batch today** (natmap.c `kh1_natmap23_cell`, vu1.c `kh1_vu1_map23_box_in` / `_pts_in`):
+- per cell, its box against the planes; for a cell that crosses, each batch's box, then each batch's vertices (the
+  room's CPU copy) through the clip matrix: out when `cw <= 0`, `cz > cw`, `cz < -cw` or the screen w `<= 0`;
+- a batch that fails (C4, `natmapc4=1`): the room's run flushed, the batch's own VIF words walked again
+  (`kh1_natmap_walk_words` -> `dmawalk.c nm_walk_words`: STCYCL, UNPACKs into VU memory, MSCNT), and its MSCNT runs
+  `nd_23`: natvb3's lookup, the strip built on the CPU, its triangles clipped;
+- on the Vita the clip is `natp23eye=0`'s (the log's `natp23eye=0` line): Sutherland-Hodgman in plain float, not the
+  program's rounding; a batch with a vertex behind the eye goes back to the VU program and the GS path (0 in island
+  run 1).
+
+Island run 1: 9,000 P3 cells offered a window, all drawn from the room, 360 of them batch by batch, **1,020 cut
+batches walked** (~0.11 ms each, arith. from the 116 ms).
+
+**What the GPU already does for the ground.** P0 on the Vita is drawn whole: `natp0near=0` (vu1_draw.h
+`kh1_vu1_nd0_near`), and the GPU's own clip takes its triangles at the near plane. The decal bug of di-decal-lift.md
+came from the mismatch: a P3 decal clipped on the CPU into fans is a different triangle from the P0 ground under it,
+and on the Vita's float depth their depths do not tie (`natp23lift` lifts the fans' depth to hide it).
+
+**The change: `natmapc5=1`.** A P3 (and P2) batch that crosses a plane is drawn from the room like every other batch:
+whole, in the cell's run, the GPU clipping it as it clips P0. No per-batch plane test, no walk of its words, no
+`nd_23`, no CPU clip.
+- **Same rule as the ground**: a decal batch and the ground under it are both whole triangles through the GPU's clip,
+  so their depths come from the same triangles, which is what a decal needs. `natp23lift` is not needed for them.
+- **What differs from the PS2**: the program's -z pass cuts at w = 1 (the game's clip matrix has z = w - 2,
+  native-plan.md "P2 / P3 behind the eye"); the GPU cuts at its own near plane. The slice between the eye and w = 1,
+  one unit in front of the camera, may then show a layer the PS2 cut. P0 already draws that slice on the Vita and no
+  report has come from it. The x / y passes are the GPU's already.
+- **The far side**: the program has no +z pass, so a triangle past the far plane is drawn by the PS2 with its z
+  clamped (renderer-spec; native-plan.md "P2 / P3 past the far plane drawn natively", `natp23far`'s 0x100 flag). A
+  batch whose box crosses the far plane keeps that: the room's draw for it carries the far flag (depth clamped in the
+  shader, as natp23far's fans), or, if a draw cannot carry it per batch, such batches stay on C4 (counted).
+- **If the near slice matters** (a layer seen where the PS2 shows none): the fallback is a user clip plane at the
+  program's own plane, `out float oclip : CLP0` = cz + cw in the native map shader. The Vita's shader compiler takes
+  it (vitaGL's own fixed-function shader uses `CLP0` for `glClipPlane`, third_party/vitaGL/source/shaders/ffp_v.h).
+  P0 would get the same plane, so ground and decal stay one rule. Not the first choice: it costs a varying on every
+  map vertex and must be checked on the hardware for whether the cut is geometric or per pixel.
+
+**What it removes**, island run 1: the 1,020 cut batches' walk and `nd_23` (the ~116 ms "VU1" of grid P3), and the
+per-batch box and vertex tests on the 360 cells that cross (inside the other ~87 ms; not split by the log). A ceiling,
+not a forecast: ~2 ms a picture at this run's 30 pictures/s; the heavy view had P3 at 4.0-4.7 ms a picture.
+
+**Code** (all ours: natmap and the map's native draw):
+- natmap.c `kh1_natmap23_cell`: with `natmapc5=1`, the cell's box test only decides whether any batch is past the
+  far plane; no `m23_cut`, no `kh1_natmap_walk_words`; the far-flagged batches as above.
+- the room's draw for P2 / P3 (`kh1_vu1_map23_draw`, natdraw.c's map form): the far flag per draw if needed.
+- config `natmapc5=` (Vita and host `KH1_HOST_NATMAPC5`); `0` keeps C4; the log's C4 line gains the batches drawn
+  whole across a plane.
+
+**Built (2026-11-18, uncommitted; on by default, `natmapc5=0` off):**
+- vu1.c `kh1_vu1_map23_far_ok`: the box's corners, then the batch's own vertices, against the far plane only (cw > 0,
+  cz > cw less `map23_box_in`'s cw / 4096 margin), with the matrix `map23_box_in` / `map23_pts_in` use (grid_cm, C2's
+  or the VU's).
+- natmap.c `kh1_natmap23_cell`: a cell across a plane whose box is free of the far plane is drawn whole without a
+  per-batch test (`kh1_natmap_c5_cells`); in a cell that does reach it, each cut batch free of it is drawn whole
+  (`kh1_natmap_c5_batches`) and only the others go to C4.
+- shadergen.c, the map variant's fog: `1 / clamp(w, 2^-20, 1e30)` instead of `1 / w`, so a vertex behind the eye takes
+  the near side's F (unchanged to the bit for every vertex drawn before, all with w > 2^-20). The shader's source
+  changes, so the Vita compiles it once more into its cache.
+- Logs: the Vita's `natmap cells left` line ends with `natmapc5=N: cells across a plane drawn whole, batches across the
+  near plane drawn whole`; the host's summary has a `natmapc4= ... natmapc5=` line. Config `natmapc5=`, host
+  `KH1_HOST_NATMAPC5`.
+- `natmap_test`: a stub `kh1_vu1_map23_far_ok` (0 by default, so the C4 sections stay as they were) and a C5 section:
+  with the island's map (dh00_03) every one of the 535 cells is drawn, all 634 stubs from the room, 0 walked (C4: 510
+  batches walked); 488 cells whole by their box. 345 checks, 0 failed (dh00_03, al00_01, di00_03).
+
+**First Vita run (0.0.185, 2026-11-18, the owner's own config and play on the island, frames 2,254-14,452, 103
+windows, 27.3 pictures/s; `natmapc4=0` in that config, `fps=0`).** Not a pair with island run 1 (another route, another
+config, uncapped), so read the rows, not the rate:
+
+| row (ms a window) | island run 1 (0.0.184, C4) | 0.0.185 (C5) |
+| --- | --- | --- |
+| grid P3 (VU1 in it) | 203 (116) | **105 (4)** |
+| grid P0 | 92 | 70 |
+| natmap's own timer | 253 | 89-105 |
+| walks, all | 616 | 581 |
+
+C5's line: 352-453 cells across a plane drawn whole a window, every one by its box alone (0 batches needed their own
+test, 0 left to C4); `natmap cells left` 0 walked; 0 bad DMA sends; no error line. The cut batches' VIF1 walk and
+`nd_23` are gone from the map. The B mesh row (124) and other VIF1 (117) are higher than run 1's because this play
+had more characters on screen; they are not C5's. The owner looked at the island on 0.0.185: the decals and the near
+slice are right. **1c done; `natmapc5=1` stays the default.**
+
+**Checks**:
+- host `natmap_test`: every cut batch drawn from the room, none walked (done, above); host GS digests unchanged outside the map;
+- host stand-in pictures (`kh1-gxmcheck`, `KH1_HOST_GXM_DF32=1`, the Vita's P0 rule): on against off at the ledge by
+  the shack's door (`di_decal_vita.txt`) and the beach. They will differ by design: the diff must lie only in the
+  slice in front of the camera, and the decals must be whole;
+- Vita: island run with `natmapc5=1` against `0` (two a side), the walk's grid P3 row and the C4 line; and the
+  ledge view by eye for the decals.
+
+## Step 4, first: what "renderer A's objects" are on the island (2026-11-18)
+
+The walk's "other VIF1" row is led by the sender `func_00106b98` (dmapool.c, the draw list's node send): 40-83 ms a
+window on 0.0.187, 9-22 of it "VU1", 220-300 sends, 5-8 MB a window of which 4-6 MB DIRECT (the walk senders line).
+The chains it sent at the island (host, `KH1_HOST_CHAINLOG=6000:6001`, frame 6,001), named by their programs' sizes
+(an MPG of n instructions is a REF of n / 2 + 1 qwords; renderer-spec 2.1's table):
+
+| chain | tags | program | what it is |
+| --- | --- | --- | --- |
+| 2 a frame | REF 188 qw (the program), REF 9 (the matrix), REF 42 (projection, MSCAL), REF 2 (header), **REF 2,231-2,502 qw into the map file**, END | P4 (373) | **the map's two far meshes** (renderer-spec: "the two map meshes of the `.bin`", natmap's survey: "far meshes (P4): 2 sections in every map, own inline texture IMAGE uploads; fans"), which natmap left on the walk |
+| 2 a frame | REF 201 / 235 qw, END | P0 (400) / P3 (468) | the grid programs' uploads before the map chains |
+| `func_001274c8` + `func_00127500` | set-up REFs (program 185 qw), then an END block of 36-120 qw | P1 (368) | the projected shadows' receivers |
+
+So on the island the row is not props: it is the far meshes, and most of their bytes are their textures, uploaded
+inline every frame (DIRECT TRXPOS / TRXREG / TRXDIR, an IMAGE of 1-4 K qw, a CLUT), then their batches.
+
+**The design (4a, `natfar=`): the far meshes at their send, as natmap does for the grid.**
+- At the send (the same hook as `nmc_send`), a chain of that shape: tags 0-3 (program, matrix, projection, header:
+  ~240 qw) run through VIF1 / VU1 as today, since 1b showed later senders read the VU state a set-up leaves.
+- Tag 4, the far mesh's block in the map file: read **once** when first seen (keyed by its address and length, with
+  natmap's sampled hash and the room's generation) into a plan, in the block's order: each texture upload as the GS
+  worker ops p2ref makes (GIF tags copied, pixel runs by reference, so texsrc binds them to their source as now), each
+  GS state DIRECT as its words, each batch as a natvb entry (P4's form, natvb0's cache: its vertices kept on the GPU).
+- Each frame after: the plan handed on in order, the batches drawn with the matrix the set-up just left (nd_0's P4
+  payload, as `kh1_vu1_grid_draw_run` hands natgrid's), with no VIF code reader, no unpack, no skim of the texture data.
+  natvb's own checks decide whether an entry still holds; a changed block (a room load) builds the plan again.
+- Fallbacks: another shape, a batch natvb refuses, a texture packet that does not parse: the chain walked as today.
+- The P0 / P3 program uploads (~200 qw each, no data) and the shadows (P1) stay on the walk for now: small.
+
+**What it removes**: the walk of the far meshes' blocks (most of `func_00106b98`'s 40-83 ms a window on the island; the
+split between the far meshes and the program uploads is the first thing the build's log line gives). The GS worker's
+side of the textures is unchanged (stage 7's). Coordination: none (map data, natmap's area).
+
+**First piece built (2026-11-18): the split.** The P4 batches are already natvbmap hits found by their unpacks'
+addresses (nd_0's P4 form) and the pixels go by reference, so how much of `func_00106b98`'s row is the far meshes is
+not known; 1a's lesson was to measure before building. dmawalk.c `ov_shape` sorts each "other VIF1" send by its chain's
+first tags (far mesh: five REFs, one of 512 qw or more, then END; a program alone: one REF then END; a set-up with no
+model; an END block with data; other), and the Vita's watchdog prints `other VIF1 by shape (ms, VU1 ms, sends, KiB)`.
+The plan below is built only if the far meshes hold most of the row.
+
+**The split on the Vita (0.0.188, 2026-11-18, the island, 112 windows; ms a window):** far mesh 79.8 (VU1 43.0, 278
+sends, 10.5 MB), the shadows' set-up 24.5 (7.7) and END blocks 12.3 (6.9), the program uploads 8.6, other 0. The far
+meshes are ~64 % of the row, so the plan was built.
+
+**natfar built (2026-11-18, uncommitted; on by default, `natfar=0` off):**
+- natmap.c: `kh1_natmap_cell` in far mode (`nm_far`): IMAGE packets accepted in a DIRECT (skipped, handed on with
+  it), every triangle double-sided (P4: nd_0_build clears the 0x20 flag), the DIRECTs and batches recorded in order;
+  `nf_gpu` lays the batches out in natmap's reserve as gpu_cell does (put0's form, F and vf31's scale baked in); 8 plans
+  a room, reset with the room; `kh1_natfar_block` hands a plan on: each DIRECT through `direct`, the batches between
+  them as one payload (PATH1 marks first), the block's STCYCL returned. A changed key (F, the scale) or a changed
+  block (sampled hash) goes to the walk.
+- vu1.c `kh1_vu1_far_ready` (nd_0's P4 gate: P4 at its entry or idle, nothing held; vf31, I, nd0_mat) and
+  `kh1_vu1_far_draw` (P0's payload form with P4's idle PC, qw48 left as it is).
+- dmawalk.c: at tag 4 of a far mesh chain (five REFs and END, the block 512 qw or more; the chain is sent with TTE, so
+  the tag's upper words must be NOPs), the block from the plan; `nf_direct_cb` hands a DIRECT on as vif_block does (p2ref
+  pixels by reference).
+- Logs: Vita `natfar=N: far mesh blocks drawn from the room ...`; host summary `natfar=`; config `natfar=`, host
+  `KH1_HOST_NATFAR`.
+
+Checks done:
+- `natmap_test` on the 180 map files: **all 360 far meshes** (sections 2 and 3's +0x90 REF) planned and drawn twice from
+  their plans, 2,776 batches in 898 payloads, 4,490 DIRECTs; 346 checks, 0 failed.
+- Host A/B (the island route as 1a's): **0 of 140 GS digests differ** with `natfar=1` against `0`; 3,800 far mesh
+  sends drawn from the room (19,453 batches in 4,679 payloads, 23,395 DIRECTs), 6 plans, 934 sends walked with P4 not
+  ready.
+- The same route, 1b fixed (`natmapcall=2`, the set-up left out, its PATH1 marks put): 2,921 chains, all with the set-up
+  left out, 0 of 140 differ; together with natfar, 0 of 140.
+
+**The Vita, 0.0.189** (2026-11-18, the owner's config and play on the island, 81 windows, 28.3 pictures/s; ms a
+window against 0.0.188's run of the same kind):
+
+| | 0.0.188 | 0.0.189 |
+| --- | --- | --- |
+| far mesh shape (VU1) | 79.8 (43.0), 278 sends | **65.0 (29.9)**, 262 sends |
+| natfar: drawn from the room / walked "not ready" | - | **112 / 151** a window |
+| natmapcall: chains taken / set-up left out | - | 112 / 112, 0 walked |
+| shadows' set-up + END blocks | 24.5 + 12.3 | 23.1 + 9.5 |
+
+0 bad DMA sends, no error line. natfar draws the map's two far meshes every frame (112 a window, ~2 a picture); the
+"not ready" ones are more chains of the same shape (five REFs and END with a block of 512 qw or more) whose program is
+not P4: renderer A objects of another program, still walked.
+
+**The "not ready" ones are P2 objects (2026-11-18).** Host, the reasons counted: all 932 refused at the VU's PC 0x00d,
+P2's entry (P0 0x0c, P4 0x0c / 0x45), none for the program in micro memory, the switches or held unpacks. So they are
+renderer A's fogged objects (P2, "P0 + per-vertex fog": the area props `func_001148c8` loads) in the same chain shape.
+
+**natfar=2 (the default; 1 P4 alone):** when the VU is at P2 (`kh1_vu1_map23_ready(1, ...)` from the object's own
+set-up, the grid's cached state dropped before and after: `kh1_vu1_grid_unready`), the block is planned in far mode
+with P0's cull rule (not P4's double-sided one) in the map form (F from w in the shader, the colour scale baked in,
+each batch's bounds kept), and drawn with `kh1_vu1_map23_draw` (P2's qw48 template set, its idle PC) only when every
+batch is inside the planes this frame (`map23_box_in`, nd_23's no-clip case); a batch across one sends the block to the
+walk (nd_23's clipper), counted. Host A/B on the island route: **0 of 140 digests differ**; 4,734 renderer A blocks
+drawn from the room (934 of them P2 objects), 23,193 batches in 5,613 payloads, 28,065 DIRECTs, 11 plans; 0 not
+ready, 0 refused, 0 across a plane. `natmap_test` and `dmawalk_test` pass.
+
+**The Vita, 0.0.190** (2026-11-18, the owner's config and play on the island, 86 windows, 27.6 pictures/s; ms a window):
+
+| | 0.0.188 | 0.0.189 (P4) | 0.0.190 (P4 + P2) |
+| --- | --- | --- | --- |
+| far-mesh-shaped chains (VU1 in it) | 79.8 (43.0) | 65.0 (29.9) | **43.8 (9.3)** |
+| natfar: blocks drawn from the room / walked | - | 112 / 151 | **~258 / 0** (~148 of them P2 objects) |
+| other VIF1, all | 107-117 | 108 | **86** |
+
+0 bad DMA sends, no error line, the picture right by the owner's eye (0.0.189's horizon checked; 0.0.190 played). Every
+renderer A chain of that shape now comes from the room: 0 not ready, 0 refused, 0 across a plane. What is left in the
+row (~44 ms) is those chains' set-up tags (the program's MPG of ~188-201 qw, the matrix, the projection and its MSCAL:
+the 9 ms of VU1 left) and the DIRECTs' hand-on (~1,290 a window, the pixels by reference): taking the set-up from the
+game's data, as C2 did for the grid, is what would cut it further.
+
+**Checks (the plan's)**: a `natfar_test` on the user's extracted map files (every far mesh's block planned, the plan's ops equal to
+what the walk hands on); host GS digests identical `natfar=1` against `0` on the island route (the same A/B as 1a);
+the Vita's `walk senders` row for `func_00106b98` and a look at the horizon.
+
+## Step 4, second: the shadows, and renderer A's set-ups (design, 2026-11-18)
+
+**What the shadows are** (decomp src/gfx/shadow.c, shadow.nostrict.c; renderer-spec 3.4). The projected shadows'
+receivers: `func_00127568` builds, every frame, the triangles of the collision geometry under each shadow
+(`func_00114f50`, mapcoll) with their projected texture coordinates, as P1 batches (the tag, then a position, a float
+colour and a float STQ a vertex). Each receiver is two VIF1 sends from the draw list: `func_001274c8` the set-up chain
+(REF P1's MPG 185 qw, REF 9, REF 42 with MSCAL 0, REF header 2 qw, END) and `func_00127500` the END block with the
+batch's words. P1's runs are already native (`nd_1`: P0's payload from VU memory; 204 runs a window on 0.0.190, 0
+given back). The data is new every frame, so unlike the map nothing can be kept: native here means not unpacking it
+into VU memory and not running the set-up on the VU.
+
+**Where their time goes** (0.0.190, island, ms a window): set-up chains 21.5 (VU1 8.2: the MSCAL 0 set-up run), END
+blocks 10.8 (VU1 6.4: nd_1). The `VIF1 feeds by kind` line puts **16 ms of the other VIF1 row in MPG uploads**: every
+renderer A chain (far meshes, P2 objects, shadows, the grid programs) sends its program each time, ~190-200 qw.
+
+**The design: renderer A's set-ups owed, not run (`raset=`), then the shadows' END blocks native (`natp1call=`).**
+1. **raset.** A renderer A set-up (REF MPG, REF 9 qw, REF 42 qw with MSCAL 0, BASE / OFFSET: the grid's C2 shape after
+   the MPG) is read from the game's data as C2 reads the grid's: the matrix (P x W folded), I, the colour scale and the
+   fog's A / B, P1 / P2 / P4 alike (the same MSCAL 0 set-up as P0's, vu1_nat.h nat_map_setup). The MPG, the unpacks
+   and the set-up run are owed, not done: the PATH1 mark of the MSCAL is put (1b's lesson), and anything that would
+   run a VU program or read VU memory before the next set-up (a walked batch, a fallback) pays the owed set-up first,
+   as nmc_need does for the map. natfar (P4, P2) draws from the owed state instead of the VU's.
+2. **natp1call.** At the END block's send, its words (STCYCL, UNPACK of the tag and 3 qw a vertex, MSCNT) read in
+   place and P1's payload built from them as nd_1_build builds it from VU memory, with raset's matrix: no unpack, no VU
+   run. Any other shape, or a vertex nd_1 would give back, pays the owed set-up and walks.
+- **What it removes, ceiling:** the MPG uploads (16), the set-up runs and the unpacks of every renderer A chain
+  (part of far / P2's 44 and the shadows' 32): roughly 40-55 ms a window on the island; not measured until built.
+- **Checks:** host GS digests on the island route (as natfar's), each switch alone and together; the shadows under
+  Sora by eye on the Vita.
+
+## Hard parts
+
+- **Shared VU state.** As long as one VIF1 sender is walked, every native sender before it in the frame must leave
+  VIF1 / VU1 as the PS2 would (natobj does it by hand now). Steps 1-3 move that write ahead of the walk; only step 5
+  removes it.
+- **Draw order.** A draw taken at the call must be recorded where the chain would have been in the frame's order (the
+  draw list's key order is the painter's order, renderer-spec 4.2).
+- **Coverage.** natobj's fallbacks ("not a P18 / P11 / P15 part", "over 31 bones") and natmap's sphere-map cells keep
+  their chains. The VIF1 path can only go when they have native forms too.
+- **Ownership (2026-11-18).** The whole DMA + VIF1 track is the owner's, renderer B (natobj.c, the hook, natbjoin)
+  included: the collaborator knows. Steps 2 and 3 need no coordination.
+
+### raset / natp1call: built, off by default (2026-11-18, uncommitted)
+
+Built as designed above (dmawalk.c `ra_*`, `p1_send`; vu1.c `kh1_vu1_ra_*`, `kh1_vu1_p1_block`; config `raset=` /
+`natp1call=`, host `KH1_HOST_RASET` / `KH1_HOST_NATP1CALL`). Host A/B on the island route: with `raset=1` (and with
+natp1call too) **78 of 140 digests differ** from frame 3,150 (9,348 set-ups owed, 4,283 dropped, 5,065 paid; 4,732
+blocks by natfar, 4,616 shadow END blocks native, 0 refused). Located:
+- `raset=2` (each owed set-up run on the VU and compared): the matrix equals the VU's in all 9,348 (P1, P2, P4); P4
+  equal in every field. The "differ" bits are fields those draws do not read (P1's colour scale and I; P2's vf31,
+  whose colour scale is vf27 = qw6, which C2's slot takes). Digests identical.
+- `raset=1 natfar=0` (owed, never dropped on that route, all paid, blocks walked): digests identical.
+- So the state is right; **the drop rule is what diverges**: a send that starts with its own MPG does not overwrite
+  everything the owed set-up would have left. Next: pay instead of drop (keeps the MPG / set-up savings only where no
+  VU run follows), or find what the dropped set-up leaves that a later send reads.
+Off by default until the A/B is 0 of 140.
+
+## Step 2: renderer B, first pieces (2026-11-19)
+
+**What is left of B's mesh in the walk** (0.0.191, island, a window): natobj draws 85 % of the drawn parts (952 of
+1,120); natone hands over the other **280 chains** (112 P10 shadow casters, 168 P18 parts), every one refused by
+natobj for the same reason, `over 31 bones`. B's rows: mesh 137 ms (VU1 107), program 48, header 35.
+
+**natobjpack (built, on by default, `natobjpack=0` off; host `KH1_HOST_NATOBJPACK`).** natobj's lit form took two
+matrices a bone in u_m (the matrix and its light rows, all 0), so 31 bones at most in u_m's 64. Every natobj vertex has
+a zero normal, so the light rows are multiplied by 0 whatever they hold: the bones now go one matrix each, back to
+back (the vertex index 1 + i, not 1 + 2 i), with a zero matrix after the last, up to **62 bones** a part.
+`natobj_test` updated (the payload's layout, the lit form's index, the bone mask 63): 6,758 checks, 0 failed.
+
+**What the models say** (`natobj_test` on the 11 extracted Destiny Islands models): 18 parts over 32 bones, **11 of
+them over 62** (up to 111). So packing covers 7 of the 18; the large parts (the characters' bodies, likely the ones
+the Vita's 280 chains are) need **a part split into bone groups**: its records sorted into sub-meshes of at most 62
+bones each, a draw each, from one VU state replay. That is the next piece.
+
+**Bone groups (built 2026-11-19, with natobjpack).** `kh1_natobj_mesh` places a part's records in order into up to 4
+groups of at most `kh1_nat_mats - 2` bones each (a record that would not fit starts the next group); each group's
+indices are contiguous, its vertices index its own bones (1 + the place in the group). `no_draw_groups` hands the part
+over a group at a time: the first through `kh1_vu1_obj_draw` (the chain's VU state as natone leaves it), the others
+through `kh1_vu1_obj_more` (their payload only). The `[O4]` line gains `natobjpack=N: K more draws for parts in bone
+groups`. `natobj_test` on the 11 models: **all 68 P18 parts built** (58 before, 10 refused for their bones), all 14 P10
+meshes equal to their packets (5 before), 6,827 checks, 0 failed; one part refused for the 2 MiB reserve.
+
+What the host cannot check here: the GS digests change by design (the payloads' matrices are laid out another way), so
+the picture is the check: the natobj_test equalities above (every triangle, vertex and payload matrix) and the Vita by
+eye (the characters, their shadows).
+
+**raset with the pay rule (2026-11-19): still 78 of 140.** Pay instead of drop (`raset=1` now pays an owed set-up
+before any other send; 3 is the old drop rule): 9,348 owed, 0 dropped, all paid, and the same 78 digests differ, with
+natp1call or without. With natfar off (blocks walked after paying) it was 0 of 140, so what differs is the *order*: a
+paid set-up runs later than it came, after the block's native draws, and its header tag's MSCNT (the program's entry
+run, which can kick to the GS) then writes after those draws. Keeping that order means running the set-up where it
+comes, which leaves nothing to owe. **raset and natp1call stay off**; the shadows stay on nd_1's path (drawn natively,
+the right picture on 0.0.191). What would still pay here is not owing the set-up but skipping an MPG already resident.
+
+**The shadows' END blocks natively, without raset (2026-11-19; `natp1call=1`, the default now; raset stays 0).** The
+set-up runs where it comes, so the order is the PS2's; at the END block's send (`p1_send`), when the VU is at P1 as nd_1
+takes a run (`kh1_vu1_p1_ready`: P1 in micro memory at 009 / 03b / 0f0, nothing held), its words are read in place and
+each batch drawn as nd_1 draws it with the VU's matrix (`kh1_vu1_p1_block`): no unpack into VU memory, no VIF code
+reader. Host A/B on the island route: **0 of 140 digests differ**; 4,617 END blocks drawn from their words, 0 refused.
+
+**The MPG uploads.** The skip of a program already resident (vu1.c `mpg_same` / `mpg_keep`) already applies to every
+VIF1 sender (it is gated on natone, on by default). What is left is the common case, programs alternating at the same
+micro memory address (P0, P3, P4, P2, P1, renderer B's): a changed program is now written in one copy with micro_gen
+moved once (it is only compared with tr_find's generation), not word by word. Same micro memory, same lookups.
+
+**0.0.193 on the Vita: renderer B broken, cause found (2026-11-19).** The owner's screenshots show the characters'
+triangles stretched across the screen. The log: natobj drew **1,850 parts a window natively** (952 on 0.0.191), `over
+31 bones` 0 (~280 before), 82 more draws for the bone groups, the reserve 1,322 of 2,048 KiB; the shadows' END blocks 41
+a window native, 0 refused; no error line. The cause: the packed payload went to the GPU thread as `KH1_NAT_LIT_PROG`,
+whose fold (`kh1_nat_fold_lit`) folds only the odd matrices (the even ones being the light rows in the old layout), so
+half the bones reached the shader unfolded. Fixed: the packed layout is its own program number `KH1_NAT_LITP_PROG`
+(102), folded by `kh1_nat_fold_litp` (the colour block as it is, every matrix after it folded); pipes.c treats it as the
+lit form otherwise. The host never takes natobj's native path (0 parts), so the Vita is the check.
+
+**0.0.194: the picture right, the horizon slower (15 against 22 pictures/s), cause found (2026-11-19).** At the
+island's horizon the game thread is full (~1,830 ms a window at ~29 pictures) and its "rest" rose. natobj's `[O4]`
+there, a window: **reserve full ~2,100, ~10 resets, ~700 meshes rebuilt costing ~500 ms**. With every part native (the
+bone groups) the 2 MiB mesh reserve no longer holds the view's parts, so it is emptied and every mesh built again, over
+and over. The walk itself fell (551 -> 438 ms a window; B mesh 137 -> 65). Fix: the reserve 5 MiB (`natobjmb`, was 2)
+in a 24 MiB arena (`natvbmb`, was 16: the reserve may be at most a quarter of it). Tried first on 0.0.194 through
+config.txt, then the defaults.
+
+**Renderer B on the host (2026-11-19).** The host never took natobj's native path: its build (`census.py`) did not link
+host/ovr nor weaken the override table's game functions, so the model draw's hook that fills natobj's part table never
+ran. `census.py --ovr` now does what tools/vita/build.py does (each overrides.tsv function weakened with objcopy, a
+kh1c_ alias, host/ovr linked); the default host build is unchanged. The host's natvb arena default is 24 MiB, as the
+Vita's, so natobj's 5 MiB reserve fits. Island route, `KH1_HOST_NATOBJ=2`: **43,446 parts drawn natively** (447,893
+packets not sent), 60 meshes built, 0 reserve full; 7,687 not a part (natone's chains with no part there), 44 VU not at
+the entry. So renderer B's later steps (its header and program) can have the GS-digest A/B with natobj=2 on both
+sides. (natobjpack itself changes the payloads' layout, so its own check stays the picture: the Vita, or the GXM
+stand-in's hashes.)
+
+## Step 3: renderer B's header and program (done 2026-11-19: bowe=1)
+
+Where it stands on 0.0.194's horizon (ms a window): B header 44 (3,531 sends), B program 50 (3,531 sends, 24 VU1); B
+mesh 7 (closed: natobj draws every part). What is known:
+- **The header** (`mdlgs.nostrict.c func_0015f798`) is one static chain, `D_00272CF0` (END, 18 qw: FLUSHA, NOPs,
+  FLUSHA, STCYCL 4,4, UNPACK V4-32 9 -> VU qw 0). The game writes into the chain's own data first: either the part's
+  16-word light block at `D_00272DA4` (when the entry's x48 bit 0 is set) or its colour x20..x2C at `D_00272D94`, and
+  the fog word x3C at `D_00272DE4`[3]. It runs nothing on the VU; natbsend already copies it in without the walk, so
+  its ~12 us a send is the send's own path (PlatDmaSend, kh1_dma_walk's classification and clocks, hud_send).
+- **The program** (`func_0015fc00`: 1-3 MPGs, MSCAL 0, BASE, OFFSET) runs the part's set-up on the VU, which reads the
+  header's 9 qw; natobj then reads its result: `vu1.c bd_key` takes the colour from vf01's low bytes, F from vi12 >> 4,
+  the flags from vi12 bit 15 and vi13 bit 15 (P15: 0x8000), and `bd_prog` the program at its entry.
+- So the two leave together: for a part natobj draws, the colour / F / flags taken from the header's data (the
+  mapping header word -> vf01 / vi12 / vi13 still to be read, from the program's MSCAL 0 set-up or empirically), the
+  program from the chain's address (`b_prog[]` -> its number), and the header and program sends not run on the VU.
+- raset's lesson applies: a set-up run later than it came can move what it kicks to the GS. First count whether a B
+  program's MSCAL 0 run kicks at all (if not, only its PATH1 mark's place matters, as with 1b).
+
+Next, in order: (1) the kick count of B's MSCAL 0 runs; (2) a check mode in natobj comparing the key from the header's
+data with bd_key's from the VU, over the island route on the host (`census.py --ovr`, `KH1_HOST_NATOBJ=2`); (3) the
+header / program owed for natobj's parts, paid before a mesh chain that is walked, the MSCAL's mark at its place;
+host GS digests natobj=2 against natobj=2 with the change, 0 of 140 to keep.
+
+**Step 3, task 1 done (2026-11-19): renderer B's MSCAL 0 runs do kick.** Host (`census.py --ovr`, `KH1_HOST_NATOBJ=2`,
+the island route, 7,000 frames; dmawalk.c counts kicks made while bs_run's MSCAL runs): **51,177 program sends' MSCAL
+runs, 5,539 kicks to the GS (11,078 qwords: 2 qwords each)**, ~11 % of the runs. So B's set-up is not only VU state: on
+some programs or parts it sends a 2-qword GIF packet, and owing the set-up would move those kicks after the part's
+native draw (raset's failure). Next: which programs / parts kick and what the 2 qwords are (a GIF tag and one A+D
+write, likely; from VU memory the header or the MPG filled). If they come from the header's data, natobj can put the
+same packet at the program send's place (the PATH1 mark's), owing only the VU work; else the program send keeps its
+run and only the header's VU copy can go.
+
+**Step 3, task 1 continued: which kick, and what (2026-11-19).** All 5,539 kicks come from **P10** (the shadow
+casters' program) and are one 2-qword packet: GIF tag `00008001 10000000 00000001 00000000` (NLOOP 1, EOP, one PACKED
+register, register 1 = RGBAQ) and the RGBAQ `(0, 0, 0, A)`, A seen as 0x40 or 0x3F: the shadow's colour that nd_10_setup
+reads back (`nd10_rgba`, natobj's P10 key). P18 / P11 / P15 / P13's set-ups kick nothing. So:
+- for every program but P10, the header and program sends leave only VU state (and the MSCAL's PATH1 mark): they can
+  be owed for natobj's parts as 1b owed the map's set-up;
+- for P10, the same, plus this one packet put at the program send's place: A must be read from where the set-up reads
+  it (the header's data or the MPG's) — the next thing to find, by dumping A against the header's words.
+
+**Where P10's A comes from (2026-11-19): the header's colour qword, as it is.** Host dump (each P10 kick against the
+header chain's words): the RGBAQ qword the kick sends equals the colour words the game wrote at `D_00272D94`
+(x20..x2C), word for word (`00000000 00000000 00000000 00000040` against the packet's `... 00000040`); the fog word
+x3C is 0xFF0. So P10's kick is a fixed GIF tag (`00008001 10000000 00000001 00000000`: NLOOP 1, EOP, one PACKED
+RGBAQ) followed by the header's colour qword: natobj can put it at the program send's place from the game's data.
+Every piece of renderer B's header / program is now known from the game's data (the colour, the fog word, the program
+by the chain's address, P10's one packet); what remains is task 2 (natobj's key from the header against bd_key's) and
+task 3 (owing the two sends for natobj's parts, the MSCAL's mark and P10's packet put at their place), each A/B'd on
+the host with census.py --ovr and KH1_HOST_NATOBJ=2.
+
+**Step 3, task 2 (2026-11-19): natobj's key from the header's data.** Check mode (host `KH1_HOST_NATOBJHDR=1`,
+natobj.c `no_hdr_check`), island route, 7,000 frames: 43,490 keys compared with bd_key's from the VU. F (fog word
+x3C >> 4 & 0xFF) and flag 0 (x3C bit 15) matched every time; the colour matched 43,446 times. The 44 misses are all
+on program chain 1 (`D_00351BE0[1]`: x48 bit 0, the lit form, where the game writes the light block at `D_00272DA4`
+instead of the colour), and each equals the light block's first qword. By chain, everything is constant:
+
+| chain (b_prog index) | program | keys | colour from | flag 1 (vi13 bit 15) |
+|---|---|---|---|---|
+| 0 | P11 | 13,910 | colour x20..x2C | 1 |
+| 1 | P11 (lit form) | 44 | light block qword 0 | 1 |
+| 4 | P10 | 5,515 | colour | 0 |
+| 16 | P18 | 24,021 | colour | 1 |
+
+So the key is: colour from the colour qword, or from the light block's qword 0 on an odd chain (x48 bit 0); F and
+flag 0 from the fog word; flag 1 constant by chain (learnt from its first run); P10: the colour, F and flags 0.
+
+**Step 3, task 3 (2026-11-19): the header and program owed, `bowe=1` (config `bowe=`, host `KH1_HOST_BOWE`), the
+default.** dmawalk.c `bo_send` / `bo_pay`, vu1.c `kh1_vu1_b_owe` / `kh1_vu1_b_paid`:
+- the header's send is only noted (bo_hdr); a program chain's send, once its number is learnt (its first run through
+  VIF1 / VU1, `kh1_vu1_obj_prog` after the MSCAL 0, with its flag 1), is not run either. In its place it puts the MSCAL's
+  PATH1 mark and, for P10, its one kick (the fixed GIF tag plus the header's colour qword). Then it tells vu1.c the
+  program and the key from the header's data, as above;
+- while owed, natobj takes the program and key from there (`kh1_vu1_obj_prog` / `obj_key`), and `kh1_vu1_obj_draw`
+  hands its payload over (and the per-packet PATH1 marks) at once, keeping what the runs would leave on the VU: the
+  double buffer's toggles, the three slot matrices, P15's vi13, the entry pc, the last code;
+- any other VIF1 send (a mesh chain natobj did not take, renderer A, the map, ...) pays first: the last header and
+  program run through VIF1 / VU1 with their marks left out and their kicks swallowed (both already put), then the
+  kept VU effects are put back (`kh1_vu1_b_paid`).
+
+Host A/B (`census.py --ovr`, natobj=2 both sides, island route, `KH1_HOST_GSQ_CHECK=50`): **GS digests 0 of 140 differ
+between bowe=1 and bowe=0.** bowe=1 owed all 51,177 headers and 43,598 of 51,177 program sends (5,538 P10 packets put);
+14,966 pays, 7,387 of them replaying a program; 7,579 programs run (chains not owable: P13 and others natobj does not
+draw), 4 chains learnt (0, 1, 4, 16). The walk's B header went from 218 to 69 ms and B program from 274 to 127 ms (VU1
+145 to 25), and "other VIF1" dropped too (230,276 to 226,852 ms), so the pays cost less than they save.
+
+What is left in renderer B's header / program: the sends themselves (PlatDmaSend, the walk's classification, hud_send;
+~1.3 us each on the host) and the pays (7,387 program replays, from another VIF1 send that follows an owed part). Next
+ideas, not done: pay only before a send that reads the VU state the B set-up leaves (as 1b found for the map), and take
+the header / program at the game's call (func_0015f798 / func_0015fc00) instead of at the send.
+
+**Step 3, closing (2026-11-19, after 0.0.195 on the Vita: +1.5 fps on the horizon, B header + program 94 -> 43 ms a
+window).** Two more pieces, both on by default, each A/B'd on the host (natobj=2, 0 of 140 against bowe=0):
+- **At the call (`bcall=1`, host `KH1_HOST_BCALL`):** `func_0015f798` / `func_0015fc00` call `plat_null.c
+  kh1_dma_b_call` instead of PlatDmaSend. It keeps what PlatDmaSend does around the walk (the sender, the GS state
+  pending flushed, ppp's barrier, the B chains noted, the channel's handlers) and hands the chain to `dmawalk.c
+  kh1_dma_b_take` (bo_send with the walk's gates), never entering kh1_dma_walk (its classification, clocks and hooks).
+  All 51,177 headers and 51,177 programs were taken there. Off with the walker thread (walkq) or a trace other than 2.
+- **Fewer replays (`bowe=2`):** the pays counted by the send that asked: renderer A's set-ups 4,597, far meshes
+  1,621, program uploads 1,016, B mesh chains walked 153, the map 0. With bowe=2 only a B mesh chain that is walked
+  (natone) replays the owed header / program; the others only get the parts' kept VU effects back (`kh1_vu1_b_paid`).
+  Replays 7,387 -> 153, digests unchanged: no sender but B's own mesh reads the VU state B's set-up leaves (as 1b found
+  for the map). bowe=1 keeps the replay on every pay.
+
+
+**0.0.196 on the Vita (2026-11-19):** another +1.5 fps on the island's horizon, which now reaches 25 fps (22 before
+0.0.195). Every renderer B header and program was taken at the call (`bcall=` line), and almost every pay was made
+without a replay (`bowe pays by sender`: in a heavy window, 342 without a replay against 0 B mesh replays). No crashes.
+Step 3 is closed. Next on the track: renderer A's set-ups (~80 ms a window counting VU1).
+
+## Step 4, third: renderer A's set-ups owed again (2026-11-19, raset=1 the default)
+
+**Measured first (host `KH1_HOST_AKPROBE=1`, dmawalk.c `ak_*`):** a renderer A set-up chain's runs (its MSCAL 0, its
+header's MSCNT) put nothing to the GS. Far mesh chains 4,734 runs, set-up only chains 4,617 runs (raset=1: 3,705 /
+1,901 program alone / 2,221), all with 0 PATH1 kicks and 0 native payloads, raset off or on. So the old reading above
+("the paid set-up's MSCNT writes after the block's draws") was wrong: the late run has no GS output of its own.
+
+**Where it diverged:** with a digest every frame (`KH1_HOST_GSQ_CHECK=1`, 3,160 frames) raset=1 first differs at frame
+3136: one draw missing (2 prims, 132 vertices, z test without write, alpha test lt), its uploads still there
+(`KH1_HOST_CMDDUMP=3134:3136`). With bowe=0 and bcall=0 it moved to frame 3138, so B's sends were involved: since bowe /
+bcall, renderer B's header and program are taken before dma_walk's raset block and never paid the owed A set-up, so it
+was replayed after B's program, its MPG landing over B's in micro memory. Putting the draws' VU effects back after the
+pay (TOPS swaps, pc, STCYCL; tried as `raput`) changed nothing and was removed.
+
+**The fix:** `bo_send` pays an owed A set-up before taking a B program (the set-up came first, B's MPG after it).
+Host A/B (island route, natobj=2, `KH1_HOST_GSQ_CHECK=50`): **raset=1 0 of 140 against raset=0**; 9,348 set-ups owed,
+all paid, 4,732 blocks drawn by natfar, 4,617 END blocks native. **raset=1 is the default now** (config `raset=0`
+turns it off). Next: the Vita's numbers; then pay less (an owed set-up whose next send does not read what it leaves).
+
+**Every frame (2026-11-20, review of PR #228).** The divergence above showed only with a digest every frame (frame 3136),
+while the fix was checked one frame in 50. Re-checked every frame: the ARM host (`tools/vita/build.py --linux-arm`,
+kh1-armx under qemu-arm), `di_jump.txt` to frame 7,000 with the EN disc, `KH1_HOST_QUIET=1 VITALIKE=1 NATIVE=1
+TRACE=2 VU1=1 VU1TR=1 NATP0NEAR=0 NATOBJ=2 GSQ=1 GSQ_CHECK=1`, every other switch at the branch's defaults (bowe=2,
+bcall=1, natobjf=1 with the -4096 mark, texoom=1). **raset=1 against raset=0: 7,000 frames compared, 0 differ.** With
+raset=1 (and `KH1_HOST_CLOCK=1` for the counters): 7,661 set-ups owed, 7,661 paid, 0 dropped; 5,894 blocks by natfar;
+1,768 END blocks native; natobj 19,669 parts native, 0 reserve full; bcall 28,753 headers and programs at the call.
+
+## Step 4, fourth: natobj's F by draw (2026-11-19, `natobjf=1`)
+
+**Why (0.0.198 on the Vita, a walk into a new area):** after the texture stall, windows still swung between 10 and 30
+fps with the DMA walk at 500-1,000 ms, nearly all of it renderer B mesh chains on the VU (P18 up to 512 ms, 12,719 runs
+in a window). natobj=2 sent up to 2,282 parts a window back to their chains for `another F / program` (0 on the island),
+and bowe replayed the header and program before each (`bowe pays by sender: B mesh` equal to that count). natobj baked
+the part's F (the header's fog word, `fog >> 4 & 0xFF`) into every vertex of the mesh it builds once (`kh1_nat_put`), so
+a part seen under another F (the fog moving with the camera there) could not use its mesh.
+
+**The change:** the F goes with the draw. natobj.c `no_cb_f` writes it into the payload's colour block, row 3 (which
+was (0, 0, 0, ambient A)): x = F / 255, y = -4096 (`KH1_NATOBJ_FMARK`). Row 3's x and y multiply the vertex's lit normal in the lit shader's
+alpha, and natobj's vertices have normal 0, so the colour is unchanged; natvb12's own lit entries (natdraw.c) leave y 0.
+shadergen.c's lit variant with fog takes row 3's x when its y is the mark, else the vertex's F. natobj then no
+longer refuses a part for its F (only for the z rule, `lin`). Config `natobjf=` (default 1), host `KH1_HOST_NATOBJF`.
+
+**Checks:** shadergen_test's lit case runs the generated shader with row 3 set (399 cases): the fog out equals row 3's
+x exactly, the colour as before; natobj_test checks row 3 in every payload (x F / 255, y the mark; 0 with natobjf=0).
+
+**The mark, not 1 (2026-11-20, review of PR #228).** The first version weighted the fog by row 3's y (`lerp(fog, x, y)`),
+y = 1 for natobj. The Gummi's lit entries (natdraw.c natvbgum, the same lit variant) carry the game's colour block, whose
+row 3 x / y are its light colours' alpha: any value a colour takes, so a fogged Gummi draw would have had its F bent.
+y is now a mark no colour holds (-4096, exact in half precision too) and the shader selects by `step(y, mark) *
+step(mark, y)`. shadergen_test adds Gummi-like cases (row 3 x / y colour values, 1.0 among them, with lit normals): the
+vertex's F kept, the alpha with row 3's terms (natdraw.c gum_rgba's arithmetic).
+
+## Step 4, fifth: P13's skinned parts native (2026-11-20, `natobj13=1`)
+
+**Why (0.0.199 on the Vita):** in Traverse Town's third room (world 1, room 3) the game ran at ~10-15 fps for ~70
+windows. A typical window: game code ~1,300-1,500 ms of the 2,000, DMA walks ~620, of which renderer B's mesh ~440 and
+P13 on the VU ~240 ms (24,729 runs, ~10 us each: natvb13's hit path, run by run). natobj drew only rigid parts (P18,
+P11, P15, P10): 1,834 parts a window there went back to their chains as `not a P18 / P11 / P15 part`, all P13's
+(skinned: up to 5 bones a vertex). Over the whole log natobj drew 87,445 parts and sent 91,825 back.
+
+**The change.** natobj now draws a skinned part (layout `g & 1`, program 13) the way it draws a rigid one: one mesh of
+the whole part, built once in its reserve, drawn with the bones' matrices taken from the game's bone buffer.
+- `natobj.c kh1_natobj_skmesh` reads the part's records as P13 does (`vu1_draw.h nd13_core`). Each vertex's bones come
+  from the op 2 index stream: 0-2 name the slot's last op 0 (w 0) bone; 0x100 + n names the op 0 record n qwords after
+  the packet's palette base (w 1), and also loads slot 2. Each bone's pre-weighted position is kept as it is, and a lone
+  bone of weight w != 1 is divided by w (nd13_core's all-bones form). The vertices go in natvb13's GPU-skinned forms
+  (1: at most 2 bones; 2: 4; KH1_NAT_SK5: 5). Their matrix indices are 1 + the bone's place in its group (natobjpack's
+  groups, at most kh1_nat_mats - 2 bones each). Every triangle of each strip is drawn (P13 has no ADC), with natvb13's
+  winding.
+- **Colour and F by draw.** The first matrix index carries KH1_NAT_MI_BYDRAW (0x40). shadergen.c's skinned variants then
+  take the colour from the colour block (u_m[0 .. 3], row k's w; the lit form's block) and F from row 3's x. Without
+  the bit they take the vertex's values, so natvb13's entries are unchanged. One mesh serves any colour and F.
+- **The payload** is natobjpack's: KH1_NAT_LITP_PROG (the colour block copied, every bone folded) and one stub per
+  group, whose form is the part's (`KH1_NAT_VB_SKW`).
+- **The VU state left:** kh1_vu1_obj_draw takes P13 and swaps TOPS once per packet, recording each packet's top. It
+  loads the slots from the bones the part leaves in them. Then kh1_vu1_obj_x13 sets vi06 (the last palette base: its
+  packet's top + qword), vi08 and vi09 (the index stream's position and lane) and i_reg, as nd13_hit does.
+- **Refused** (the part keeps its chain, counted in the `[O4] natobj13` line): a vertex of more than 5 bones; a slot
+  used before the part loads it; an index stream or palette base from an earlier packet; a lone weight not above 0.
+
+Config `natobj13=` (default 1; 0 sends these parts back to natvb13's runs, as before); host `KH1_HOST_NATOBJ13`.
+`natobjprog`'s default gains bit 13 (0x4ac00).
+
+**Checks:**
+- **natobj_test**, on the 11 extracted models. All 45 skinned parts are accepted. Each one is run through P13's own parse
+  (nd13_core, all-bones form) packet by packet, in VU memory at alternating tops, with the registers carried between
+  packets. Every vertex's ST / Q, every bone's position and matrix (36,164) and every triangle index (15,343 triangles)
+  are equal to natobj's mesh, as are the slots, vi06, vi08 and vi09 that the last run leaves. Forms 1 / 2 / 5: 32 / 10 / 3.
+  The test's arena is now 24 MiB, as the Vita's, so its draw section builds the reserve: 113 payloads checked, 45 of
+  them skinned (stub form, bones, F row).
+- **shadergen_test**, `skinbd`: 3,600 cases over every skinned variant with colour. With mi's bit 6, the colour and F are
+  the block's; without it, the vertex's; the position is unchanged.
+- **Host, island route** (`--ovr`, natobj=2, `KH1_HOST_GSQ_CHECK=50`). With natvb13 off (the host's default) natobj13 0
+  and 1 give 0 of 140 differing digests, and natobj13=0 equals the build before this change. With natvb13=2 (the
+  Vita's), natobj13=1 drew 7,470 skinned parts natively with 0 refused, and P13's cached runs fell from 100,571 to 456.
+  77 of 140 digests differ by design: the payloads' layout and draws are different.
+- **The GXM stand-in** (frames 3,200-3,420) is not a reference for these parts. Its pictures leave different
+  parts of Sora black in each of three runs: the CPU-summed path (natvb13=0), natvb13=2, and natobj13=1. The first two
+  both draw correctly on the Vita. natobj13=1 shows the most complete model. The Vita is the check.

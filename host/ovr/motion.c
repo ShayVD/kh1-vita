@@ -7,12 +7,8 @@
  * from the last call's unless the curve's keys are in time order, which nothing cheap proves (a remembered "in order"
  * goes stale when a motion is loaded where another was: a fuzz of that left 246 of 6.3 million values different).
  *
- * The joints' matrices (func_001626f0 and its product, func_00162c5c) stay the game's calls.  They were built in
- * registers in one piece (the same NEON operations, forms.h's cos / sin memo): check mode found 0 differences in 52,028
- * passes, yet the host's runs with it on drew a different cutscene from frame ~3,000, and not the same one each run (3
- * hashes in 7 runs), where every run without it matched: so some state outside the pass depends on those calls (libvu0.c's
- * own cos / sin memo, which the fused form no longer fills, is the likely one).  At ~26 joints a frame here it was not
- * worth more time (docs/di-room3-cutscene.md stage 5).
+ * The joints' matrices (func_001626f0 and its product, func_00162c5c) are built in one piece by #235's form below
+ * (neon= bit 12, "mofuse"); without it they are the game's calls (docs/di-room3-cutscene.md stages 5 and 6).
  *
  * neon= without bit 11 (0x7ff) runs the game's code (kh1c_func_001655e0); so does a call without a motion.
  *
@@ -183,6 +179,87 @@ static __inline__ f32 mo_wrap(f32 v) {
     return v;
 }
 
+/* #235: the joints' matrices in one piece (neon= bit 12, "mofuse", on by default; neon=0xfff, host KH1_HOST_NEON=0xfff,
+ * keeps the game's calls).  func_001626f0 (the scale rows, then its sceVu0RotMatrixX / Y / Z for each angle that is not
+ * 0, then the translation) as libvu0.c's NEON rows, its cos / sin from forms.h's memo (libm's, as libvu0.c's own memo),
+ * then the product with the parent's matrix as ovr_mtxmul: the same operations in the same order, so the same bits.
+ * Row 3 of the rotated unit matrix is (0, 0, 0, 1) for finite angles; a joint with an angle that is not finite takes the
+ * game's calls.  Only with the product's override on (bit 1), whose NEON form this is.  Check mode
+ * (KH1_HOST_MOTIONCHECK=1) compares the whole pass, these joints included.
+ *
+ * #225 dropped this form because its runs' submission hashes and GS "state" digests varied from run to run.  That was not
+ * this form: GS memory and registers stayed the same in every run, and the hash followed natmap's "pending" count, the
+ * native map renderer's check whether the GPU thread has read the last room's draws (host/port/natmap.c), a timing
+ * dependence of the host's threaded pipeline (with KH1_HOST_GPUQ=2, no GPU thread, every run gives one hash, this form on
+ * or off).  Both cos / sin memos are the game thread's alone (docs/di-room3-cutscene.md stage 6). */
+u32 kh1_ovr_mo_fused;
+#ifdef OVR_NEON
+OVR_INLINE float32x4_t mo_r4(f32 a, f32 b, f32 c, f32 d) {
+    const f32 t[4] = { a, b, c, d };
+    return vld1q_f32(t);
+}
+OVR_INLINE float32x4_t mo_ap(float32x4_t r0, float32x4_t r1, float32x4_t r2, float32x4_t r3, float32x4_t v) {
+    float32x4_t a = vmulq_lane_f32(r0, vget_low_f32(v), 0);
+    a = vmlaq_lane_f32(a, r1, vget_low_f32(v), 1);
+    a = vmlaq_lane_f32(a, r2, vget_high_f32(v), 0);
+    return vmlaq_lane_f32(a, r3, vget_high_f32(v), 1);
+}
+static int mo_joint_fused(MoJnt *jp, MoMtx d, MoMtx par) {
+    const f32 *sc = jp->t, *rot = jp->r, *tr = jp->s; /* func_001626f0(scale, rot, trans): the game's argument order */
+    float32x4_t m0, m1, m2, m3, e3 = { 0.0f, 0.0f, 0.0f, 1.0f };
+    union { f32 f; u32 u; } q;
+    s32 i;
+    for (i = 0; i < 3; i++) {
+        q.f = rot[i];
+        if ((q.u & 0x7F800000u) == 0x7F800000u) return 0; /* not finite: the game's calls */
+    }
+    m0 = mo_r4(sc[0], 0.0f, 0.0f, 0.0f);
+    m1 = mo_r4(0.0f, sc[1], 0.0f, 0.0f);
+    m2 = mo_r4(0.0f, 0.0f, sc[2], 0.0f);
+    if (rot[0] != 0.0f) {
+        f32 c, s;
+        float32x4_t r0 = { 1.0f, 0.0f, 0.0f, 0.0f }, r1, r2;
+        ovr_cossin(rot[0], &c, &s);
+        r1 = mo_r4(0.0f, c, s, 0.0f);
+        r2 = mo_r4(0.0f, -s, c, 0.0f);
+        m0 = mo_ap(r0, r1, r2, e3, m0);
+        m1 = mo_ap(r0, r1, r2, e3, m1);
+        m2 = mo_ap(r0, r1, r2, e3, m2);
+    }
+    if (rot[1] != 0.0f) {
+        f32 c, s;
+        float32x4_t r0, r1 = { 0.0f, 1.0f, 0.0f, 0.0f }, r2;
+        ovr_cossin(rot[1], &c, &s);
+        r0 = mo_r4(c, 0.0f, -s, 0.0f);
+        r2 = mo_r4(s, 0.0f, c, 0.0f);
+        m0 = mo_ap(r0, r1, r2, e3, m0);
+        m1 = mo_ap(r0, r1, r2, e3, m1);
+        m2 = mo_ap(r0, r1, r2, e3, m2);
+    }
+    if (rot[2] != 0.0f) {
+        f32 c, s;
+        float32x4_t r0, r1, r2 = { 0.0f, 0.0f, 1.0f, 0.0f };
+        ovr_cossin(rot[2], &c, &s);
+        r0 = mo_r4(c, s, 0.0f, 0.0f);
+        r1 = mo_r4(-s, c, 0.0f, 0.0f);
+        m0 = mo_ap(r0, r1, r2, e3, m0);
+        m1 = mo_ap(r0, r1, r2, e3, m1);
+        m2 = mo_ap(r0, r1, r2, e3, m2);
+    }
+    m3 = mo_r4(tr[0], tr[1], tr[2], 1.0f); /* row 3 (0, 0, 0, 1) through finite rotations stays so */
+    {
+        float32x4_t a0 = vld1q_f32(par[0]), a1 = vld1q_f32(par[1]), a2 = vld1q_f32(par[2]), a3 = vld1q_f32(par[3]);
+        float32x4_t o0 = mo_ap(a0, a1, a2, a3, m0), o1 = mo_ap(a0, a1, a2, a3, m1), o2 = mo_ap(a0, a1, a2, a3, m2),
+                    o3 = mo_ap(a0, a1, a2, a3, m3);
+        vst1q_f32(d[0], o0);
+        vst1q_f32(d[1], o1);
+        vst1q_f32(d[2], o2);
+        vst1q_f32(d[3], o3);
+    }
+    return 1;
+}
+#endif
+
 /* the game's func_001655e0 (motion.nostrict.c) with the curves and joints above; b is not 0 */
 static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
     MoMtx m __attribute__((aligned(16)));
@@ -255,6 +332,12 @@ static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
     }
     jp = &b->p30[1];
     for (j = 1; j < b->n2C; j++, jp++) {
+#ifdef OVR_NEON
+        if (OVR_ON(OVR_MOFUSE) && OVR_ON(OVR_MTXMUL) && mo_joint_fused(jp, D_00573F10[j], D_00573F10[jp->parent])) {
+            kh1_ovr_mo_fused++;
+            continue;
+        }
+#endif
         func_001626f0(jp->t, jp->r, jp->s, m);
         func_00162c5c(D_00573F10[j], D_00573F10[jp->parent], m);
     }
@@ -291,8 +374,9 @@ static void mo_report(void) {
     if (mo_check)
         fprintf(stderr, "kh1-host: motioncheck: %u passes compared, %u differ (%u too large to keep)\n", mo_checked,
                 mo_differ, mo_skipped);
-    fprintf(stderr, "kh1-host: motion (neon bit 11%s): %u passes, %u key curves evaluated inline\n",
-            OVR_ON(OVR_MOTION) ? "" : ", off", kh1_ovr_mo_passes, kh1_ovr_mo_curves);
+    fprintf(stderr, "kh1-host: motion (neon bit 11%s): %u passes, %u key curves evaluated inline; %u joints in one piece (neon bit 12%s)\n",
+            OVR_ON(OVR_MOTION) ? "" : ", off", kh1_ovr_mo_passes, kh1_ovr_mo_curves, kh1_ovr_mo_fused,
+            OVR_ON(OVR_MOFUSE) && OVR_ON(OVR_MTXMUL) ? "" : ", off");
 }
 static void mo_env(void) {
     if (mo_check < 0) {
@@ -388,6 +472,7 @@ void func_001655e0(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
     }
 #ifndef KH1_VITA
     mo_env();
+    if (OVR_ON(OVR_MOTION) && OVR_ON(OVR_MOFUSE)) kh1_ovr_cs_thread(); /* (#235: its joints reach forms.h's memo) */
     if (mo_check && OVR_ON(OVR_MOTION)) {
         if (!mo_take(&mo_in, o, b)) {
             mo_skipped++;
