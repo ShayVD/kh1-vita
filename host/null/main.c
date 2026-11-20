@@ -73,6 +73,8 @@
  *                       KH1_HOST_FORK_NATGUMMI=A,B,... gives each child its natgummi (KH1_HOST_NATGUMMI), so
  *                       one run to the map serves both sides of a C0 / C1 A / B
  *                       #196: KH1_HOST_FORK_GUMSKIP=A,B,... each child's gumskip (KH1_HOST_GUMSKIP)
+ *                       #211: KH1_HOST_FORK_GUMKNOWN=A,B,... each child's gumknown (KH1_HOST_GUMKNOWN); its gumknown
+ *                       counts and KH1_HOST_GUMPARTS' `by entry` line count from the fork
  *                       #197: KH1_HOST_FORK_GUMHOME=A,B,... each child's gumhome (KH1_HOST_GUMHOME); it also zeroes the
  *                       natvbjoin counts in the child, so its end-of-run natvbjoin lines count from the fork
  *   KH1_HOST_SHOT_FROM=N  (session 145) KH1_HOST_SHOT set up at frame N instead of the start: the chain walk
@@ -764,6 +766,20 @@ static void host_clock_report(void) {
                        kh1_vu1_gum_us[0] / 1000, kh1_vu1_gum_us[1] / 1000, kh1_vu1_gum_n[1], kh1_vu1_gum_hqw >> 10,
                        kh1_vu1_gum_us[2] / 1000, kh1_vu1_gum_n[2], kh1_vu1_gum_us[3] / 1000, kh1_vu1_gum_n[3],
                        kh1_vu1_gum_us[4] / 1000, kh1_vu1_gum_n[4]);
+            if (kh1_vu1_gumparts) { /* #211: by program and entry, the Gummi runs by path, a hit's parts */
+                extern void kh1_vu1_gumvpc_line(char *b, u32 cap);
+                static char vb[2048];
+                kh1_vu1_gumvpc_line(vb, sizeof vb);
+                printf("kh1-host: gumparts=1 by entry: %s\n", vb);
+            }
+        }
+        { /* #211 (docs/tt-room10-walks.md "#211"): KH1_HOST_GUMKNOWN, the Gummi batches' kept verdicts */
+            extern int kh1_vu1_gumknown;
+            extern u32 kh1_vu1_gk_n[7];
+            printf("kh1-host: gumknown=%d: %u Gummi batch runs took a kept verdict (no walk; %u of them a scroll slot's), %u "
+                   "walked (%u verdicts kept, %u not: more routine slots); check mode: %u compared, %u differ\n",
+                   kh1_vu1_gumknown, kh1_vu1_gk_n[0], kh1_vu1_gk_n[6], kh1_vu1_gk_n[1], kh1_vu1_gk_n[2], kh1_vu1_gk_n[3],
+                   kh1_vu1_gk_n[4], kh1_vu1_gk_n[5]);
         }
         { /* #196 (docs/tt-room10-walks.md "F1"): KH1_HOST_GUMSKIP, a hit's VU memory fills skipped */
             extern int kh1_vu1_gumskip;
@@ -1442,6 +1458,7 @@ static void fork_runs(void) {
     char *p = fork_pads, *e;
     const char *ng = getenv("KH1_HOST_FORK_NATGUMMI"), *gsk = getenv("KH1_HOST_FORK_GUMSKIP");
     const char *gho = getenv("KH1_HOST_FORK_GUMHOME"); /* (#197) */
+    const char *gkn = getenv("KH1_HOST_FORK_GUMKNOWN"); /* (#211) */
     int running = 0, st, idx = 0;
     fflush(stdout);
     fflush(stderr);
@@ -1484,6 +1501,21 @@ static void fork_runs(void) {
                            kh1_vu1_gum_us[1] / 1000, kh1_vu1_gum_us[2] / 1000, kh1_vu1_gum_us[3] / 1000,
                            kh1_vu1_gum_us[4] / 1000, kh1_vu1_nd_gum + kh1_vu1_nd_gum3);
                 }
+            }
+            if (gkn) { /* #211: KH1_HOST_FORK_GUMKNOWN=A,B,...: child i's gumknown; its counts and gumparts' line from the fork */
+                extern int kh1_vu1_gumknown;
+                extern u32 kh1_vu1_gk_n[7], kh1_dma_ch_us[3], kh1_dma_feed_us, kh1_vu1_us, kh1_vu1_upk_fl_us;
+                extern void kh1_vu1_gumvpc_line(char *b, u32 cap);
+                static char vb[2048];
+                const char *v;
+                int k;
+                for (v = gkn, k = 0; k < idx && v; k++) v = strchr(v, ',') ? strchr(v, ',') + 1 : 0;
+                if (v) kh1_vu1_gumknown = atoi(v);
+                memset(kh1_vu1_gk_n, 0, sizeof kh1_vu1_gk_n);
+                kh1_vu1_gumvpc_line(vb, sizeof vb);
+                printf("kh1-host: KH1_HOST_FORK: gumknown %d; at the fork: VIF1 walks %u ms, feeds %u ms, held unpacks written "
+                       "late %u ms, VU1 programs %u ms\n", kh1_vu1_gumknown, kh1_dma_ch_us[1] / 1000, kh1_dma_feed_us / 1000,
+                       kh1_vu1_upk_fl_us / 1000, kh1_vu1_us / 1000);
             }
             if (gho) { /* #197: KH1_HOST_FORK_GUMHOME=A,B,...: child i's gumhome */
                 const char *v;
@@ -2081,6 +2113,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_GUMSKIP")) { /* #196: 0 every Gummi batch's unpacks written, 2 the check mode */
             extern int kh1_vu1_gumskip;
             kh1_vu1_gumskip = atoi(getenv("KH1_HOST_GUMSKIP"));
+        }
+        if (getenv("KH1_HOST_GUMKNOWN")) { /* #211: 0 every Gummi batch walked before its lookup, 2 the check mode */
+            extern int kh1_vu1_gumknown;
+            kh1_vu1_gumknown = atoi(getenv("KH1_HOST_GUMKNOWN"));
         }
         if (getenv("KH1_HOST_HANDDIG")) { /* #196: a digest a frame of VU1's hand-overs (a check tool) */
             extern int kh1_vu1_handdig;

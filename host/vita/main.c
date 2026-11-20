@@ -466,7 +466,13 @@
  *                             colours.  A draw with a negative light colour is parsed as before
  *       gumparts=1            #183, profiling (off by default): the watchdog's `gumparts=1:` line, the Gummi batch runs'
  *                             time (natgummi / natgummi3) by part: the command list's check, natgummivb's hash and lookup,
- *                             the hits' hand-over, the parses, the runs given back (docs/tt-room10-walks.md)
+ *                             the hits' hand-over, the parses, the runs given back (docs/tt-room10-walks.md); #211: also
+ *                             the `gumparts=1 by entry:` line, every translated VU1 run's time by program and entry PC,
+ *                             the Gummi runs by path and a hit's finer parts (vu1_draw.h kh1_vu1_gumvpc_line)
+ *       gumknown=0            #211: every Gummi batch's held unpacks walked and checked before natgummivb's lookup (as
+ *                             before); 1, the default: a batch whose held unpacks hash as a batch already checked uses the
+ *                             verdict kept for them (the routine table read again), without the walk; 2 the check mode
+ *                             (walked anyway, the verdicts compared; vu1_draw.h kh1_vu1_gumknown)
  *       gumhome=0             #197: every natgummivb hit's draw reads its matrices from u_m[0] (as before), so two Gummi
  *                             runs join on the GPU thread only with the same matrices; 8, the default: a hit is drawn at
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
@@ -2865,7 +2871,25 @@ static int watchdog(SceSize args, void *argp) {
                         memcpy(gu0, kh1_vu1_gum_us, sizeof gu0);
                         memcpy(gn0, kh1_vu1_gum_n, sizeof gn0);
                         gq0 = kh1_vu1_gum_hqw;
+                        { /* #211: by program and entry, the Gummi runs by path, a hit's parts */
+                            extern void kh1_vu1_gumvpc_line(char *b, u32 cap);
+                            static char vb[2048];
+                            kh1_vu1_gumvpc_line(vb, sizeof vb);
+                            vlog("kh1-vita: gumparts=1 by entry: %s\n", vb);
+                        }
                     }
+                }
+                { /* #211 (docs/tt-room10-walks.md "#211"; gumknown=): the Gummi batches' kept verdicts */
+                    extern int kh1_vu1_gumknown;
+                    extern u32 kh1_vu1_gk_n[7];
+                    static u32 k0[7];
+                    if (kh1_vu1_gk_n[0] + kh1_vu1_gk_n[1] != k0[0] + k0[1])
+                        vlog("kh1-vita: gumknown=%d: %u Gummi batch runs took a kept verdict (no walk; %u of them a scroll "
+                             "slot's), %u walked (%u verdicts kept, %u not: more routine slots); check mode: %u compared, %u "
+                             "differ\n", kh1_vu1_gumknown, kh1_vu1_gk_n[0] - k0[0], kh1_vu1_gk_n[6] - k0[6],
+                             kh1_vu1_gk_n[1] - k0[1], kh1_vu1_gk_n[2] - k0[2], kh1_vu1_gk_n[3] - k0[3],
+                             kh1_vu1_gk_n[4] - k0[4], kh1_vu1_gk_n[5] - k0[5]);
+                    memcpy(k0, kh1_vu1_gk_n, sizeof k0);
                 }
                 { /* #196 (docs/tt-room10-walks.md "F1"; gumskip=): the Gummi batch runs drawn without their VU memory fills */
                     extern int kh1_vu1_gumskip;
@@ -5119,6 +5143,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
         extern int kh1_pipes_gumtex;
         kh1_pipes_gumtex = atoi(v) & 3; /* (#209: 2 / 3 also the exact-alpha count, ga_op) */
+    }
+    else if (strcmp(line, "gumknown") == 0) { /* #211: the Gummi batches' kept verdicts (0 off, 2 check) */
+        extern int kh1_vu1_gumknown;
+        kh1_vu1_gumknown = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
     }
     else if (strcmp(line, "gumskip") == 0) { /* #196: a natgummivb hit's VU memory fills skipped (0 off, 2 check) */
         extern int kh1_vu1_gumskip;

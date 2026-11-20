@@ -1882,6 +1882,7 @@ static void start_run(u32 pc) {
         u32 t0 = run_t0, n0 = st.insns, t1 = 0;
         int ran;
         tr_lost = 0;
+        ndg_path = -1; /* (#211: nd_gum's path, for gumparts' line) */
         /* the native renderer (vu1_draw.h): the run's records handed to the GPU instead */
         ran = kh1_vu1_draw && ((tr_progs[prog].num == 18 && nd_18(pc, 18)) ||
                                 (tr_progs[prog].num == 11 && kh1_vu1_draw_p11 && nd_18(pc, 11)) ||
@@ -1968,6 +1969,7 @@ static void start_run(u32 pc) {
             tr_runs[prog]++;
             tr_pairs[prog] += st.insns - n0;
         }
+        if (kh1_vu1_gumparts) vpc_note(tr_progs[prog].num, pc, gs_gum(tr_progs[prog].num), run_timed, t1 - t0); /* (#211) */
         if (ran) {
             st.runs++;
             st_runs_all++;
