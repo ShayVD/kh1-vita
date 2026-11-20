@@ -24,23 +24,38 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "based on auto/217-1"
     },
     {
-      "issue": 227,
-      "branch": "auto/227-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-227",
+      "issue": 230,
+      "branch": "auto/230-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-230",
       "pids": [],
-      "started_at": "2026-11-19T19:45:00Z",
+      "started_at": "2026-11-19T23:05:00Z",
       "files": [
-        "host/null/",
         "host/port/",
+        "host/null/main.c",
         "host/vita/main.c",
         "docs/di-room3-cutscene.md"
       ],
-      "note": "based on auto/217-1"
+      "note": "based on auto/227-1"
+    },
+    {
+      "issue": 214,
+      "branch": "auto/214-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-214",
+      "pids": [],
+      "started_at": "2026-11-20T00:05:00Z",
+      "files": [
+        "host/null/pipes.c",
+        "host/port/",
+        "host/vita/main.c",
+        "autopilot/config.json",
+        "tests/host/pads/",
+        "docs/native-map-renderer.md"
+      ]
     }
   ],
-  "last_good": "fc7b21d742ceb1c87452af7c99b6c802c1b538cf",
+  "last_good": "55ac2d9ba217a200f9c106742374a7dce7a1a7c4",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-23",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-24",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -174,7 +189,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 18
+    "count": 20
   },
   "round": {
     "n": 1,
@@ -212,15 +227,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   ],
   "owner_login": "ShayVD",
   "push_autopilot": true,
-  "gating": [
-    {
-      "issue": 223,
-      "branch": "auto/223-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-223",
-      "step": "passed; waits for batch 24 (with #227 if it reports soon)",
-      "note": "pppsprite+pppskip, w_ppp -16..24% host"
-    }
-  ],
+  "gating": [],
   "prs": [
     {
       "n": 210,
