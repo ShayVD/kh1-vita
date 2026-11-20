@@ -37,6 +37,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-map-renderer.md"
       ],
       "note": "based on auto/214-1"
+    },
+    {
+      "issue": 211,
+      "branch": "auto/211-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-211",
+      "pids": [],
+      "started_at": "2026-11-20T06:40:00Z",
+      "files": [
+        "host/port/",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/tt-room10-walks.md"
+      ]
     }
   ],
   "last_good": "d23d9533867f513c3ff120a2e2cc1af94822f36f",
