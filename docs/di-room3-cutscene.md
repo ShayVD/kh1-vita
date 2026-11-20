@@ -150,6 +150,83 @@ The override is on by default (`neon=` defaults to every bit), as AGENTS.md asks
 shows no difference: check mode 0 of 42,724 passes, the submission hash and the GS digests the same with it on and
 off. `neon=0x3ff` (host `KH1_HOST_NEON=0x3ff`) is its off switch; `neon=0` still turns every override off.
 
+## Stage 5: the motion pass (`neon=` bit 11, "motion", #225)
+
+2026-11-20, branch `auto/225-1` (on `auto/217-1`). `host/ovr/motion.c` overrides `func_001655e0`, the motion's pose
+builder (`host/ovr/overrides.tsv`, bit 11 of the `neon=` mask, on by default; `neon=0x7ff`, host `KH1_HOST_NEON=0x7ff`,
+runs the game's code).
+
+**The ranking, confirmed.** The `off` runs below (this branch's ARM Linux build with `KH1_HOST_NEON=0x7ff`, the same route
+and window as stage 2, ranked by return address with `racallers.py`), of ~32,100 game-thread samples:
+
+| samples (run 1 / run 2) | what |
+| --- | --- |
+| 955 / 946 | `func_00164768`, the key curve (586 / 587 at its call in `func_001655e0`, the rest its own time there) |
+| 397 / 431 | `func_001655e0` itself (`kh1c_func_001655e0`) |
+| 200 / 232 | `func_00162c5c`, the joints' product |
+| ~120 | `func_001626f0` with its `sceVu0RotMatrixX / Y / Z` |
+
+The pass and its curves are ~1,640 samples, **5.1 %** of the thread, as #217 had it (4-5 %). Two numbers set the cut:
+each pass evaluates **~100 key curves** (5,238,338 in 52,028 passes over the route) but builds only **~26 joints a
+frame** (196,270 over 7,500 frames). So the curves are the pass; the joints' matrices are not.
+
+**What was done.** The game's code with its key curves evaluated by a copy of `func_00164768` inlined into its two loops:
+the same operations in the same order, no call per curve (the pass does nothing else differently).
+
+**What was not, and why.**
+
+1. *The search from the last key.* `func_00164768` does not search linearly: it is a binary search over the curve's keys
+   (log2 of a dozen keys is ~3-4 probes), and its Hermite step is most of its time. A span remembered from the last call
+   gives the same value only if the curve's keys are in time order (then a `t` strictly inside the span cannot end the
+   search anywhere else). That cannot be proved cheaply: a per-curve "keys in order" flag, made when the curve was first
+   seen, goes stale when another motion is loaded at the same address. A fuzz on the Mac (the game's function against the
+   remembered-span form, random curves with out-of-order keys and the table kept across them) left 246 of 6.3 million
+   values different; without out-of-order keys it found none in 6.3 million. The first host build had the span without
+   the flag and its hash changed (516,913 draws in place of 516,971), so it was dropped.
+2. *The joints' matrix and product in one piece.* Built in NEON registers (libvu0.c's rotations, every lane, the row 3
+   rotation left out as its w is always 1 for finite angles, then `ovr_mtxmul`), a fuzz against libvu0's code on the Mac
+   (1 million joints) and check mode on the host (52,028 passes) both found **0 differences**, yet every host run with it
+   on drew a different cutscene from frame ~3,000 (GS digests from the frame-3,000 one on), and not the same one each time
+   (hashes `cef56286` 5 times, `2562adeb`, `0d1f28c6` in 7 runs), while every run without it, and every run in check mode
+   (which runs the game's calls first), matched the base. So some state outside the pass depends on the game's calls being
+   made; libvu0.c's own cos / sin memo (`vu0_cs`, filled by `sceVu0RotMatrix*`, which the fused form no longer calls) is
+   the likely one, and a run-to-run difference points at a thread race on it or near it. At ~26 joints a frame (~120
+   samples) it is not worth more here; see "What is left".
+3. On the first full check run (before the fixes) the check mode hung: the form's results were what the check left in
+   place, and the divergence above fed an angle the game's own `inl_wrap` loop never brings back into range (an
+   infinite loop in `kh1c_func_001655e0` at frame 2,598). The check now puts the game's results back after each compare,
+   prints its first differences to stderr, and keeps all of a model's rows and joints (up to 1,024 bones and 256 joints;
+   past 64 joints the game's own writes go on over `D_00574F10` / `F20`, and the snapshot covers them).
+
+**Check mode** (`KH1_HOST_MOTIONCHECK=1`): every call runs the game's code first, keeps what it writes (the model's
+object, its bones' `x150` / `x154` / `x158` rows, `D_00351E10`, `D_00573F10`, `D_00574F10` / `F20`, the joints, the
+flags), puts the inputs back, runs the override, compares the bytes and puts the game's results back.
+
+**Coverage.** The host prints `kh1-host: motion (neon bit 11): P passes, C key curves evaluated inline` at the end; the
+Vita's `neonprof=1` line has `motion N calls` with the pass's estimated ms and `motion P passes C curves` a window.
+
+### Measured on the host
+
+The final ARM Linux build of this branch (kh1-armx, qemu-arm-static), the `di3scene` route to frame 7,500 (logs under the
+worktree's `build/r225/`, not kept in Git):
+
+| check | result |
+| --- | --- |
+| `KH1_HOST_MOTIONCHECK=1` | **52,028 passes compared, 0 differ**, none too large to keep; room 3 at 2,838, the event at 2,850 as before |
+| the submission hash (stage 3's flags, with `KH1_HOST_VITALIKE=1`) | on (two runs) and off (`KH1_HOST_NEON=0x7ff`): all three **516,971 draws, 2,684,189 KiB of vertices, hash `b92228ef`**, the same 30 GS digests; #217's own binary gives the same in this worktree's setup |
+
+**The game thread's time** (`KH1_HOST_PCPROF=3300:3900`, the four runs side by side in one VM):
+
+| run | samples | the pass with its curves |
+| --- | --- | --- |
+| motion on, run 1 / run 2 | 31,956 / 32,064 | 1,529 / 1,513 |
+| motion off (`KH1_HOST_NEON=0x7ff`), run 1 / run 2 | 32,106 / 32,086 | 1,607 / 1,671 |
+| **change** | **-0.27 %** (32,096 to 32,010 on average) | **-7.2 %** (1,639 to 1,521) |
+
+A small cut: the call per curve was the part of the pass that could go without changing a value; the curves' arithmetic
+stays. On the Vita a call and its return are cheaper relative to the A9's float work than under qemu, so expect less
+there, not more. **Not measured on the Vita.**
+
 ## What is left
 
 Not done here, each worth its own issue:
@@ -159,9 +236,10 @@ Not done here, each worth its own issue:
    The host profile above does not see it (no `KH1_HOST_NATIVE`), so it needs a split on the Vita or a host profile
    with the native renderer on (`KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_NATIVE=1 ...` as the hash runs) before a
    cut is chosen. Drawing P13 natively is #127's.
-2. **The motion pass** (`func_001655e0`, `func_00164768`, `func_001626f0` with its product): ~4-5 % of the host's
-   samples here; the key curve's binary search could start from the last key, and the pose's matrix and product could
-   be one piece as stage 3 did.
+2. **The motion pass**: done in stage 5 as far as it stays exact (the curves inline, -7 % of the pass on the host). Left:
+   the joints in one piece, which needs libvu0.c's cos / sin memo (`host/port/libvu0.c` `vu0_cs`) looked at first: why a
+   run that skips `sceVu0RotMatrix*` for ~26 joints a frame draws a different cutscene each run though every pass's results
+   are the same (a thread race on the memo is the likely answer, and would be a bug of its own).
 3. **A Vita measurement of stage 3**: `di3scene` (or the owner's own play of the event) with the default build and
    with `neon=0x3ff`, `neonprof=1` for the coverage line; and a `KH1_FNPROF=1` VPK's `fnprof` of frames 3,300-7,200
    for the Vita's own ranking of this cutscene.
