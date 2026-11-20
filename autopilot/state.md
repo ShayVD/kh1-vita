@@ -168,6 +168,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-20T09:25Z",
       "decision": "Push batches 28 and 29 to PR #237. Start no new issues: finish the in-flight ones (#233 in batch 29, #211, #235), push them to the PR, then stop the loop. The owner tests on the Vita and merges to main before the loop restarts."
+    },
+    {
+      "at": "2026-11-20T12:00Z",
+      "decision": "File the follow-ups found by workers, but start no new work on them until the Vita test and merge to main."
     }
   ],
   "attempts": {
