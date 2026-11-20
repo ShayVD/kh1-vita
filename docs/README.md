@@ -32,6 +32,8 @@ and the tools evaluated for this port.
 | Shared platform modules and hardware tools | [vita-port-kit](vita-port-kit.md) |
 | Native renderer architecture | [Native renderer](native-renderer.md) |
 | Implemented optimizations and remaining work | [Native plan](native-plan.md) |
+| What runs natively on the Vita and what is still emulated PS2 (CPU, VU0 / VU1, DMA / VIF, GS, IOP / SPU2), by cost | [Emulation map](emulation-map.md) |
+| DMA + VIF1 natively: every VIF1 sender, what each still leaves to the walk, the order to take them at the game's call | [DMA / VIF1 plan](dma-vif-native.md) |
 | Ordered plan to 30 pictures/s in every measured stretch, what is still emulated and its cost, what was tried and did not help | [Road to 30](road-to-30.md) |
 | Native plan archives: closed stage sections moved out unchanged | [Stages 0 to 5](native-plan-stages-0-5.md), [stages 8 and 9](native-plan-stages-8-9.md) |
 | Translated overlays | [Native overlays](native-overlays.md) |

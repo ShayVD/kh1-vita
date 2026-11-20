@@ -32,6 +32,7 @@
 
 int printf(const char *, ...);
 void *memset(void *, int, __SIZE_TYPE__);
+int memcmp(const void *, const void *, __SIZE_TYPE__);
 
 static int fails, checks;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("texcache_test: %s\n", name); fails++; } } while (0)
@@ -390,6 +391,46 @@ int main(void) {
         printf("texcache_test: evictions: %u for the budget, %u for a slot; %u decodes: %u again, %u changed\n",
                ec.evict_budget, ec.evict_slots, ec.decodes, ec.redecodes, ec.changed);
         kh1_texcache_free(&ec);
+    }
+
+    /* (6) 2026-11-20 (texoom): the heap full under the budget.  The cache's allocations fail past 40 KiB (two 64 x 64
+     * textures, 16 KiB each, and room for no third); texoom=0 refuses C every time, texoom=1 drops A (the oldest, not
+     * drawn this frame) and keeps C; an entry drawn this frame is never dropped (C again with B and D in one frame:
+     * D refused).  The texels kept are the read's */
+    {
+        static KH1TexCache oc;
+        u32 save_cap = kh1_texcache_capkb, k, lay[4];
+        int save_oom = kh1_texcache_oom, d;
+        const u32 *t;
+        for (k = 0; k < 4; k++) lay[k] = (0x100u * (k + 1)) | 6u << 26 | 2u << 30;
+        ev_ver = 0;
+        kh1_texcache_capkb = 40;
+        for (k = 0; k < 2; k++) {
+            kh1_texcache_oom = (int)k;
+            kh1_texcache_init(&oc);
+            kh1_texcache_get(&oc, lay[0], 1, 1, 0, ev_read, 0, &d);
+            kh1_texcache_frame(&oc);
+            kh1_texcache_get(&oc, lay[1], 1, 2, 0, ev_read, 0, &d);
+            kh1_texcache_frame(&oc);
+            t = kh1_texcache_get(&oc, lay[2], 1, 3, 0, ev_read, 0, &d);
+            if (!k) CHECK("texoom=0: C refused, nothing dropped", !t && oc.full == 1 && oc.entries == 2 && !oc.evict_mem);
+            else {
+                u32 want[4096];
+                ev_read(lay[2], 1, want, 0);
+                CHECK("texoom=1: A dropped for memory, C kept", t && d && oc.evict_mem == 1 && oc.entries == 2 &&
+                      oc.bytes == 2 * 16384 && !memcmp(t, want, sizeof want));
+                kh1_texcache_frame(&oc);
+                kh1_texcache_get(&oc, lay[1], 1, 2, 0, ev_read, 0, &d); /* B and C drawn this frame */
+                kh1_texcache_get(&oc, lay[2], 1, 3, 0, ev_read, 0, &d);
+                t = kh1_texcache_get(&oc, lay[3], 1, 4, 0, ev_read, 0, &d);
+                CHECK("texoom=1: entries drawn this frame never dropped", !t && oc.evict_mem == 1 && oc.entries == 2);
+            }
+            printf("texcache_test: texoom=%u: %u entries, %u KiB, %u dropped for memory, %u allocations failed\n", k,
+                   oc.entries, oc.bytes >> 10, oc.evict_mem, oc.alloc_fails);
+            kh1_texcache_free(&oc);
+        }
+        kh1_texcache_capkb = save_cap;
+        kh1_texcache_oom = save_oom;
     }
 
     kh1_texcache_free(&port);

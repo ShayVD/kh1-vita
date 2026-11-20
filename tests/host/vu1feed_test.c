@@ -259,7 +259,10 @@ static int compare(const char *what) {
         printf("vu1feed_test: %s: ROW / COL / MASK differ\n", what);
         return 1;
     }
-    if (a->gen != b->gen || a->st.unpacks != b->st.unpacks || a->st.fill != b->st.fill || a->st.mpg != b->st.mpg) {
+    /* (2026-11-19: micro_gen is a generation tr_find compares, moved once a changed program since then, not once a word:
+     * the two must agree on whether micro memory changed; the memory itself is compared above) */
+    if ((a->gen != 0) != (b->gen != 0) || a->st.unpacks != b->st.unpacks || a->st.fill != b->st.fill ||
+        a->st.mpg != b->st.mpg) {
         printf("vu1feed_test: %s: counts differ (unpacks %u / %u, fill %u / %u, mpg %u / %u, gen %u / %u)\n", what,
                a->st.unpacks, b->st.unpacks, a->st.fill, b->st.fill, a->st.mpg, b->st.mpg, a->gen, b->gen);
         return 1;
