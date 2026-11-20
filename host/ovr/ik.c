@@ -14,8 +14,9 @@
  * (0x3ff) calls the game's code (kh1c_func_001636d0) instead.
  *
  * Check mode (host KH1_HOST_IKCHECK=1): each call runs the game's code first, keeps what it wrote (the model's s, world
- * and local matrices, D_00351E10's rows, the flags and xC), puts the inputs back, runs this form and compares; the
- * count of calls that differ is printed at the end (must be 0). */
+ * and local matrices, D_00351E10's rows, D_00573F10's joint rows, D_00574F10 / F20, the flags and xC), puts the inputs
+ * back, runs this form and compares; the counts of calls compared, that differ (must be 0) and too large to keep (#236:
+ * must be 0 too; up to 1,024 bones and 256 joints are kept) are printed at the end. */
 #include "common.h"
 #include "ovr.h"
 #include "forms.h"
@@ -54,7 +55,9 @@ typedef struct {
 } IkObj;
 typedef struct {
     u8 pad[0x14];
-    u32 *fl;
+    u32 *fl;      /* +0x14: the bones' flags */
+    u8 pad18[0x2C - 0x18];
+    s32 nj;       /* +0x2C: the joints (host/ovr/motion.c's MoBits n2C; read by the check mode only) */
 } IkAnim;
 typedef struct {
     f32 p0[4];
@@ -469,44 +472,70 @@ static void ik_form(IkObj *o, IkAnim *an)
 #include <stdlib.h>
 #include <string.h>
 static int ik_check = -1;
-static u32 ik_checked, ik_differ;
+static u32 ik_checked, ik_differ, ik_skipped;
 static void ik_report(void) {
-    if (ik_check) printf("kh1-host: ikcheck: %u passes compared, %u differ\n", ik_checked, ik_differ);
+    if (ik_check)
+        printf("kh1-host: ikcheck: %u passes compared, %u differ, %u skipped (too large to keep)\n", ik_checked, ik_differ,
+               ik_skipped);
     printf("kh1-host: ik (neon bit 10%s): %u of %u bones done as plain bones\n", OVR_ON(OVR_IK) ? "" : ", off",
            kh1_ovr_ik_plain, kh1_ovr_ik_bones);
 }
 /* what a pass writes: the model's bones' s, world and local matrices, D_00351E10's rows, the flags and xC (two more
- * rows than bones: the two-bone case writes i + 2) */
+ * rows than bones: the two-bone case writes i + 2); and, as host/ovr/motion.c's check (#225), the joints' matrices it
+ * reads (D_00573F10: 64 rows before D_00574F10, as many as the joints when there are more, which then run on over
+ * D_00574F10 / F20) and D_00574F10 / F20, so a write to them would show.  #236: 1,024 bones and 256 joints (it was 256
+ * bones, and larger models were passed over without a word). */
+#define IK_ROWS 1026
+#define IK_JOINTS 256
 typedef struct {
-    u32 n;
-    IkXf x150[258];
-    IkMtx x154[258], x158[258], t[258];
-    u32 fl[258];
+    u32 n, jr;
+    IkXf x150[IK_ROWS];
+    IkMtx x154[IK_ROWS], x158[IK_ROWS], t[IK_ROWS];
+    IkMtx jm[IK_JOINTS];
+    f32 f10[4], f20[4];
+    u32 fl[IK_ROWS];
     s32 xC;
 } IkSnap;
 static IkSnap ik_in, ik_c;
 static int ik_take(IkSnap *s, IkObj *o, IkAnim *an) {
-    u32 n = (u32)(*o->mdl)->n + 2;
-    if (n > 258) return 0;
+    u32 n = (u32)(*o->mdl)->n + 2, nj = an->nj > 0 ? (u32)an->nj : 0;
+    if (n > IK_ROWS || nj > IK_JOINTS) return 0;
     s->n = n;
+    s->jr = nj > 64 ? nj : 64;
     memcpy(s->x150, o->x150, n * sizeof(IkXf));
     memcpy(s->x154, o->x154, n * 64);
     memcpy(s->x158, o->x158, n * 64);
     memcpy(s->t, D_00351E10, n * 64);
+    memcpy(s->jm, D_00573F10, s->jr * 64);
+    memcpy(s->f10, D_00574F10, 16);
+    memcpy(s->f20, D_00574F20, 16);
     memcpy(s->fl, an->fl, n * 4);
     s->xC = o->xC;
     return 1;
 }
-static int ik_same(const IkSnap *a, const IkSnap *b) {
+/* the first part that differs, by name, or 0 */
+static const char *ik_diff(const IkSnap *a, const IkSnap *b) {
     u32 n = a->n;
-    return n == b->n && a->xC == b->xC && !memcmp(a->x150, b->x150, n * sizeof(IkXf)) && !memcmp(a->x154, b->x154, n * 64) &&
-           !memcmp(a->x158, b->x158, n * 64) && !memcmp(a->t, b->t, n * 64) && !memcmp(a->fl, b->fl, n * 4);
+    if (n != b->n || a->jr != b->jr) return "count";
+    if (a->xC != b->xC) return "xC";
+    if (memcmp(a->x150, b->x150, n * sizeof(IkXf))) return "x150";
+    if (memcmp(a->x154, b->x154, n * 64)) return "x154";
+    if (memcmp(a->x158, b->x158, n * 64)) return "x158";
+    if (memcmp(a->t, b->t, n * 64)) return "D_00351E10";
+    if (memcmp(a->jm, b->jm, a->jr * 64)) return "D_00573F10";
+    if (memcmp(a->f10, b->f10, 16)) return "D_00574F10";
+    if (memcmp(a->f20, b->f20, 16)) return "D_00574F20";
+    if (memcmp(a->fl, b->fl, n * 4)) return "flags";
+    return 0;
 }
 static void ik_put(const IkSnap *s, IkObj *o, IkAnim *an) {
     memcpy(o->x150, s->x150, s->n * sizeof(IkXf));
     memcpy(o->x154, s->x154, s->n * 64);
     memcpy(o->x158, s->x158, s->n * 64);
     memcpy(D_00351E10, s->t, s->n * 64);
+    memcpy(D_00573F10, s->jm, s->jr * 64);
+    memcpy(D_00574F10, s->f10, 16);
+    memcpy(D_00574F20, s->f20, 16);
     memcpy(an->fl, s->fl, s->n * 4);
     o->xC = s->xC;
 }
@@ -520,17 +549,24 @@ void func_001636d0(IkObj *o, IkAnim *an) {
         atexit(ik_report);
     }
     if (OVR_ON(OVR_IK)) kh1_ovr_cs_thread(); /* (#235: its P21 reaches forms.h's memo) */
-    if (ik_check && OVR_ON(OVR_IK) && ik_take(&ik_in, o, an)) {
+    if (ik_check && OVR_ON(OVR_IK)) {
         IkSnap *got = &ik_c;
+        const char *d;
+        if (!ik_take(&ik_in, o, an)) {
+            if (!ik_skipped++)
+                printf("kh1-host: ikcheck: a pass too large to keep (model of %d bones, %d joints)\n", (*o->mdl)->n, an->nj);
+            ik_form(o, an);
+            return;
+        }
         kh1c_func_001636d0(o, an);
         ik_take(got, o, an);
         ik_put(&ik_in, o, an);
         ik_form(o, an);
         ik_take(&ik_in, o, an); /* (ik_in now holds this form's results) */
         ik_checked++;
-        if (!ik_same(&ik_in, got)) {
-            if (!ik_differ++) printf("kh1-host: ikcheck: a pass differs (model of %d bones)\n", (*o->mdl)->n);
-        }
+        d = ik_diff(&ik_in, got);
+        if (d && ik_differ++ < 4)
+            printf("kh1-host: ikcheck: a pass differs (model of %d bones, %d joints): %s\n", (*o->mdl)->n, an->nj, d);
         return;
     }
 #endif

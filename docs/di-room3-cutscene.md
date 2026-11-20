@@ -115,7 +115,10 @@ window.
 
 **Check mode** (host, `KH1_HOST_IKCHECK=1`): each pass runs the game's code first, keeps everything the pass writes
 (the bones' scales, world and local matrices, `D_00351E10`'s rows, the animation flags and the object's `xC`), puts
-the inputs back, runs the override and compares the bytes.
+the inputs back, runs the override and compares the bytes. Since #236 it also keeps the joints' matrices the pass reads
+(`D_00573F10`: 64 rows, or as many as the joints when there are more) and `D_00574F10` / `F20`, as the motion pass's
+check does, keeps models of up to 1,024 bones and 256 joints (it was 256 bones), and counts the passes too large to keep
+in its end line (`P passes compared, D differ, S skipped`); the first differences name the part (`x154`, `flags`, ...).
 
 ### Measured on the host
 
@@ -124,7 +127,8 @@ worktree's `build/r217/`, not kept in Git):
 
 | check | result |
 | --- | --- |
-| `KH1_HOST_IKCHECK=1` | **42,724 passes compared, 0 differ** (the final build too); coverage `4595399 of 6068920 bones done as plain bones` (76 %, ~142 bones a pass) |
+| `KH1_HOST_IKCHECK=1` | **42,724 passes compared, 0 differ** (the final build too); coverage `4595399 of 6068920 bones done as plain bones` (76 %). That check passed over models of more than 256 bones without a word: #236's rerun below compares all 52,028 passes (~117 bones a pass) |
+| `KH1_HOST_IKCHECK=1`, #236's check (1,024 bones, 256 joints, `D_00573F10` / `D_00574F10` / `F20` kept; `build/r236/check.log`) | **52,028 passes compared, 0 differ, 0 skipped**; the same coverage line, so the same work as #217's run: its check had skipped 9,304 passes (18 %); room 3 at 2,838, the event at 2,850 as before |
 | the submission hash (`KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=250 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_CLOCK=1 KH1_HOST_SUBHASH=1`, with `KH1_HOST_VITALIKE=1`) | base binary (91ebff70), this branch, and this branch with `KH1_HOST_NEON=0x3ff`: all three **7,500 frames (5,043 drawn), 516,971 draws, 2,684,189 KiB of vertices, hash `b92228ef`**, and the same 30 GS digests (state, memory, registers every 250 frames) |
 | room changes and `kh1-skip` lines | the same in every run (room 3 at 2,838, the event at 2,850) |
 
