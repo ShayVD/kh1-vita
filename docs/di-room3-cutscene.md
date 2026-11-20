@@ -277,14 +277,106 @@ header and stubs, matrices, registers` per window (only with bit 2), plus the su
 `di3scene` run (or the event played) with `rbtime=2`, and the default build against `natp13hit=0`, should show
 `nd_13` and the `B mesh` walk lower, with the pictures the same.
 
+## Stage 6: a template for renderer B's kept P13 chains (#230)
+
+2026-11-19, branch `auto/230-1` (on #227's `auto/227-1`). After stage 5's cuts the lookup (key tests and hash, 448
+samples) was the largest part left of renderer B's P13 hit path.
+
+**What the lookup did.** For each packet of a kept P13 chain, natone tested its entry against the key the hit would
+look it up by (`kh1_natvb_still_key`: the cache not reset, the entry live and findable, the words' address, the
+count, the program, the colour, F and flags): a call and the entry's key lines a packet. Then, on the frames
+natonepin does not leave it out, the chain's words were hashed. P18 / P11 / P10 chains have had natonetpl's template
+since 2026-11-13; P13's kept the key test.
+
+**The change** (`natp13tpl=`, host `KH1_HOST_NATP13TPL`, default 1; 0 is the old path, 2 the check mode). A kept P13
+chain keeps a template in natonetpl's arena (`host/port/vu1.c` `bd_tpl13_make`): a head a packet (its tag's address and
+three words, its entry's allocation number, the image's qwords, the matrix count, the GPU-skin form, and the six
+values `kh1_natvb_x13` gives: the three slots' qwords in the packet, vi06's, vi08's and vi09), then each packet's
+matrix plan and its payload's image (header and stubs but for the sequence number), and room for the walk's summaries
+of its payloads. It is made after a chain passes the old tests. The next time the chain comes, it stands while the
+chain's key is the same, the cache was not reset (`kh1_natvb_valid`, once a chain), and each packet's tag address and
+words are as they were and its entry is the same live, findable allocation (`kh1_natvb0_pinned`). An entry's fields
+never change while it is the same allocation, so that is all the key test said. Then each packet is: its STCYCL and
+held UNPACK, the TOPS swap, `nc_owe` as before, the image copied and its sequence number set, the matrices copied by
+the plan (from the packet's words, or a slot), the slots kept as pointers to their last load and vi06 / vi08 / vi09
+set from the template. The summaries come from the template (as natonetpl's for P18), not from `bd_s13`. The words'
+hash (natonepin) is unchanged, and the matrices are prefetched by the template's plan only on the frames the hash is
+left out (as the old path's `kh1_natvb_pld_pay2`).
+
+**No entry read while none left the lookup.** natdraw.c now counts the entries that leave the lookup
+(`kh1_natvb_unpins`: each `vb_unmap` and each reset). An entry is freed, or its slot reused with a new allocation
+number, only after it has left the lookup, so while the count stands, every entry that was live and findable still
+is. A template keeps the count from when its entries were last found pinned; when it is the same, the pinned test
+(and the entries' cache lines) are skipped and only the tags are compared, words the run reads anyway. When it has
+moved, each entry is tested as above and the count kept again. In the run below every P13 chain from a template took
+the short test (76,410 of 76,410). A template that fails is dropped and the chain takes the old path, which makes it
+again. A chain kept again with other entries drops its template (for P18 too: such a template already failed its
+pinned test).
+
+**Check mode** (`KH1_HOST_NATP13TPL=2`): a standing template also runs the old key test, and its image, plan,
+allocation number, GPU-skin form and the six `x13` values are made again from the entries and compared. A difference
+is counted (`natp13tpl=` line, "check mode: N differed") and drops the template.
+
+**Checks** (host, ARM build under qemu, `di3scene` to frame 7,500, #217's set plus `KH1_HOST_NATVB13=2`; logs under
+the worktree's `build/r230/`, not kept in Git):
+
+| check | result |
+| --- | --- |
+| `KH1_HOST_NATP13TPL=2` (the check mode, every chain from a template tested the old way and its parts made again) | **76,410 chains (954,180 packets) compared, 0 differ**; 44 templates made, 0 dropped |
+| `KH1_HOST_NATP13TPL=2` with `KH1_HOST_NATONE=2` (natone against the packet-by-packet path after every chain: payloads and the VIF1 / VU1 state, VF included; its dry passes take the template) | **111,281 chains compared, 0 differ**; the template check 0 differ |
+| GS digests (memory and registers at 30 points), 9 runs: on, off, both check runs, both binaries | **identical in every run** |
+| the submission hash | not used (#231: not reproducible on the loaded VM). For the record, pair 2's off and on both gave `75dba920`, as did pair 3's off |
+| `make test` | passes on macOS and in the `kh1-host-test:1` container (`vu1one_test`, natone against packet by packet for P18 / P11 / P10, ok; `dmawalk_test` PASS) |
+
+**Measured on the host** (one binary, `KH1_HOST_NATP13TPL=1` against 0, `KH1_HOST_PCPROF=3300:3900`, game thread
+samples over frames 3,300-7,200, by part as in stage 5; the matrix lines of `kh1_natvb_payload` counted as matrices.
+Each pair ran side by side with its check run in a VM shared with another session, so only the differences within a
+pair count. "lookup" is now split: "key tests" is the per-packet key test, or the template's tag compare and pinned
+test; "hash" is natonepin's words hash; "prefetch" the lookup's prefetches, the entries' and the matrices'):
+
+| | pair 2 off / on | pair 3 off / on |
+| --- | --- | --- |
+| game thread | 71,555 / 71,527 | 64,812 / 64,884 |
+| **key tests** | **226 / 106 (-53 %)** | **207 / 107 (-48 %)** |
+| hash | 234 / 274 | 209 / 253 |
+| **lookup (key tests and hash)** | **460 / 380 (-17 %)** | **416 / 360 (-13 %)** |
+| prefetch | 335 / 387 | 285 / 328 |
+| header and stubs | 455 / 398 | 448 / 363 |
+| matrices | 360 / 446 | 349 / 402 |
+| registers | 274 / 84 | 214 / 93 |
+| owe | 295 / 320 | 277 / 301 |
+| hand-over | 285 / 268 | 260 / 214 |
+| packet loop, chain gate, other | 767 / 755 | 694 / 662 |
+| **hit path** | **3,231 / 3,038 (-6.0 %)** | **2,943 / 2,723 (-7.5 %)** |
+| owed and held unpacks written | 531 / 510 | 480 / 504 |
+
+The P13 hits are the same in every run (954,180 packets from templates, 76,410 chains). The key tests fall by half:
+the call and the entry's lines a packet go, the tag words are compared. The registers fall to a third (the six `x13`
+values from the template, not a call a packet). Header and stubs fall ~15 % (one image copy from the arena). The hash
+is the same work in both (it moves with qemu's attribution). The matrices and the prefetch rise under qemu: the same
+copies and the same prefetch loop as the old path's, now on bd_draw's lines (the old path's were in
+`kh1_natvb_payload` and `kh1_natvb_pld_pay2`); they are not more work. The hit path falls 6-7.5 %, ~0.3 % of the
+game thread, which is within the run-to-run noise of the whole thread under qemu.
+
+A first binary without the unpins count (each entry's pinned test a packet, and the plan prefetch on every frame)
+gave no gain on qemu: the pinned test is a call a packet as the key test was, and the prefetch loop cost more than it
+saved there. Both were changed before the pairs above.
+
+**On the Vita: not measured.** On the A9 the key test's cost is mostly the entry's cache lines (the key, live, the
+counts: each its own line), which the short test no longer reads; qemu prices those reads at almost nothing, so the
+Vita should gain at least the share seen here. `rbtime=2` counts the template's P13 packets in the same `rbtime P13
+packets` line (owe, header and stubs, matrices, registers), and the per-window `natp13tpl=` line gives the chains from
+templates and those with no entry read. The owner's `di3scene` run (or the event played) with the default build
+against `natp13tpl=0` should show `nd_13` lower with the pictures the same.
+
 ## What is left
 
 Not done here, each worth its own issue:
 
-1. **Renderer B's P13 hand-over on the Vita.** Stage 5 cut the owe step, the summaries and the slot copies. What
-   is left per hit is the lookup, the header and stubs, and the matrices. A P13 template (natonetpl's, with each
-   packet's slot qwords and vi06 / vi08 / vi09) would replace the key test with the tag compare and the pinned test.
-   Drawing P13 natively is #127's.
+1. **Renderer B's P13 hand-over on the Vita.** Stage 5 cut the owe step, the summaries and the slot copies; stage 6
+   replaced the key test with the template's tag and pinned tests. What is left per hit is the header and stubs, the
+   matrices and the words' hash on the frames natonepin does not leave it out. P13 chains are still not handed over
+   before the walk's shape test (`kh1_vu1_bdraw_trusted` takes P18 / P11 / P10 only). Drawing P13 natively is #127's.
 2. **The motion pass** (`func_001655e0`, `func_00164768`, `func_001626f0` with its product): ~4-5 % of the host's
    samples here; the key curve's binary search could start from the last key, and the pose's matrix and product could
    be one piece as stage 3 did.
