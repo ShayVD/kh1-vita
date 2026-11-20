@@ -504,6 +504,8 @@
  *       neon=MASK             stage 9's port override table (host/ovr/overrides.tsv): the game functions run as hand-written
  *                             NEON where their bit is set (every bit, the default); 0 runs the game's matching C for all
  *                             (#217: bit 10, 0x400, the skeleton's pass func_001636d0, host/ovr/ik.c; neon=0x3ff turns it off)
+ *                             (#225: bit 11, 0x800, the motion's pose builder func_001655e0, host/ovr/motion.c;
+ *                             neon=0x7ff turns it off)
  *       fnprof=1              (opt-in, a KH1_FNPROF=1 build) the game thread's functions sampled, `kh1-fnprof:` lines at
  *                             the stop (fnprofstart= / fnprofend= the frames; tools/vita/fnprof.py)
  *       neonprof=1            time 1 call in 16 of each override, either form: a `neon:` watchdog line of est. ms a window
@@ -1578,7 +1580,7 @@ void kh1_vita_thread_note(int uid, const char *name) { vpk_thread_note(uid, name
 #include "../ovr/ovr.h"
 static void neon_line(void) {
     static u32 c0[OVR_COUNT], u0[OVR_COUNT], t0[OVR_COUNT];
-    char b[512];
+    char b[640];
     int i, n = 0;
     if (!kh1_ovr_prof) return;
     for (i = 0; i < OVR_COUNT && n < (int)sizeof b - 64; i++) {
@@ -1596,6 +1598,13 @@ static void neon_line(void) {
         n += snprintf(b + n, sizeof b - n, " ik plain %u of %u bones;", kh1_ovr_ik_plain - p0, kh1_ovr_ik_bones - b0);
         p0 = kh1_ovr_ik_plain;
         b0 = kh1_ovr_ik_bones;
+    }
+    { /* #225: host/ovr/motion.c's coverage, the motion's passes and their key curves evaluated inline */
+        extern u32 kh1_ovr_mo_passes, kh1_ovr_mo_curves;
+        static u32 p0m, c0m;
+        n += snprintf(b + n, sizeof b - n, " motion %u passes %u curves;", kh1_ovr_mo_passes - p0m, kh1_ovr_mo_curves - c0m);
+        p0m = kh1_ovr_mo_passes;
+        c0m = kh1_ovr_mo_curves;
     }
     vlog("kh1-vita: neon=0x%x:%s\n", kh1_ovr_mask, b);
 }

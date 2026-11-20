@@ -4,7 +4,7 @@
 u32 kh1_ovr_mask = ~0u;
 int kh1_ovr_prof;
 u32 kh1_ovr_calls[OVR_COUNT], kh1_ovr_us[OVR_COUNT], kh1_ovr_timed[OVR_COUNT];
-const char *const kh1_ovr_names[OVR_COUNT] = { "p21", "mtxmul", "apply1", "aabb", "clip8", "cull8", "mdldraw", "objwin", "mdlgs", "nodes", "ik" };
+const char *const kh1_ovr_names[OVR_COUNT] = { "p21", "mtxmul", "apply1", "aabb", "clip8", "cull8", "mdldraw", "objwin", "mdlgs", "nodes", "ik", "motion" };
 
 char *getenv(const char *);
 unsigned long strtoul(const char *, char **, int);

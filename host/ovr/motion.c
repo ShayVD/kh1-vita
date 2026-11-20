@@ -1,0 +1,417 @@
+/* #225 (docs/di-room3-cutscene.md stage 5): the override of func_001655e0 (host/ovr/overrides.tsv, bit 11, "motion"),
+ * the motion's pose builder: each frame it evaluates the motion's key curves into the bones' poses and the joints, builds
+ * each joint's matrix and its product with its parent's (D_00573F10), then runs the skeleton's pass (func_001636d0).
+ * It is the game's code (src/model/motion.nostrict.c) with its key curves (func_00164768, a call per curve, ~100 a
+ * pass here) evaluated by a copy of the game's function inlined into the two loops.  The search stays the game's binary
+ * search: the issue's "start from the last key" applies to a linear search, and a binary search's span cannot be taken
+ * from the last call's unless the curve's keys are in time order, which nothing cheap proves (a remembered "in order"
+ * goes stale when a motion is loaded where another was: a fuzz of that left 246 of 6.3 million values different).
+ *
+ * The joints' matrices (func_001626f0 and its product, func_00162c5c) stay the game's calls.  They were built in
+ * registers in one piece (the same NEON operations, forms.h's cos / sin memo): check mode found 0 differences in 52,028
+ * passes, yet the host's runs with it on drew a different cutscene from frame ~3,000, and not the same one each run (3
+ * hashes in 7 runs), where every run without it matched: so some state outside the pass depends on those calls (libvu0.c's
+ * own cos / sin memo, which the fused form no longer fills, is the likely one).  At ~26 joints a frame here it was not
+ * worth more time (docs/di-room3-cutscene.md stage 5).
+ *
+ * neon= without bit 11 (0x7ff) runs the game's code (kh1c_func_001655e0); so does a call without a motion.
+ *
+ * Check mode (host KH1_HOST_MOTIONCHECK=1): every call runs the game's code first, keeps all it writes (the model's
+ * object, its bones' x150 / x154 / x158 rows, D_00351E10, D_00573F10, D_00574F10 / F20, the joints, the flags), puts
+ * the inputs back, runs this form, compares the bytes and puts the game's results back; the first differences and the
+ * counts go to stderr (the differences must be 0). */
+#include "common.h"
+#include "ovr.h"
+#include "forms.h"
+#include "platform/math.h"
+
+/* ---- the game's types (motion.nostrict.c) ---- */
+typedef struct { s32 w; f32 v; f32 in; f32 out; } MoKey;
+typedef struct { u16 h0; u16 r0:4; u16 pre:2; u16 post:2; u16 r1:8; u16 start; } MoCurveX;
+typedef struct { u8 b0; u8 b1; u8 b2; u8 n; u16 start; } MoCurveB;
+typedef union { MoCurveX c; MoCurveB b; } MoCurve;
+
+typedef f32 MoMtx[4][4];
+typedef struct { u8 pad[0x90]; s32 x90[4]; } MoSk8;
+typedef struct { s16 n; s16 pad2; s32 x4; MoSk8 *p8; s32 xC; } MoHdr;
+typedef struct { u16 idx; u8 type; u8 pad3[3]; } MoCh;
+typedef struct { f32 t[3]; s32 parent; f32 r[3]; f32 s[3]; } MoJnt;
+typedef struct { f32 t[4]; f32 x[4]; f32 r[4]; f32 s[4]; } MoPose;
+typedef struct {
+    u8 pad[0x10];
+    s32 n10;      /* 0x10 */
+    u32 *p14;     /* 0x14: the bones' flags */
+    s32 n18;      /* 0x18 */
+    MoCh *p1C;    /* 0x1C */
+    s32 n20;      /* 0x20 */
+    MoCh *p24;    /* 0x24 */
+    void *p28;    /* 0x28 */
+    s32 n2C;      /* 0x2C */
+    MoJnt *p30;   /* 0x30 */
+} MoBits;
+typedef struct {
+    MoHdr **p0;   /* 0x0 */
+    MoBits *p4;   /* 0x4 */
+    f32 f8;       /* 0x8 */
+    u32 wC;       /* 0xC */
+    u8 pad10[0x90 - 0x10];
+    f32 v90[4];   /* 0x90 */
+    f32 vA0[4];   /* 0xA0 */
+    f32 vB0[4];   /* 0xB0 */
+    f32 vC0[4];   /* 0xC0 */
+    MoMtx mD0;    /* 0xD0 */
+    MoMtx m110;   /* 0x110 */
+    MoMtx *p150;  /* 0x150 */
+    MoMtx *p154;  /* 0x154 */
+    MoMtx *p158;  /* 0x158 */
+    u8 tail[0x170 - 0x15C];
+} MoMdl;
+
+extern MoMtx D_00573F10[];
+extern f32 D_00574F10[4];
+extern f32 D_00574F20[4];
+
+void func_001626f0(f32 *, f32 *, f32 *, MoMtx);
+void func_00162c5c(MoMtx, MoMtx, MoMtx);
+void func_00163490(MoMdl *);
+void func_001636d0(MoMdl *, MoBits *);
+void func_00164ba8(MoMdl *, MoBits *);
+void func_00165450(MoMdl *, MoBits *, f32);
+void kh1c_func_001655e0(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b);
+
+/* the coverage (neonprof=1's watchdog line, the host's line at the end): the passes done here and their curves */
+u32 kh1_ovr_mo_passes, kh1_ovr_mo_curves;
+
+/* ---- func_00164768, the game's code as it is (inlined into the pose builder's two curve loops) ---- */
+OVR_INLINE f32 mo_curve(MoKey *k, MoCurve *c, s32 t) {
+    s32 lo, hi, mid, t0, t1, tm;
+    MoKey *a, *b;
+    f32 slope, dt, span;
+    if (c->b.n == 1) return k[c->c.start].v;
+    lo = c->c.start;
+    a = (MoKey *)((u32)(lo << 4) + (u32)k);
+    t0 = a->w >> 8;
+    if (t <= t0) {
+        switch (c->c.pre) {
+        case 0:
+            return a->v;
+        case 1:
+            {
+            MoKey *p, *n1; k = a; p = k; n1 = k + 1;
+            dt = (f32)((n1->w >> 8) - t0);
+            if ((u8)p->w == 1 && dt != 0.0f) slope = (n1->v - p->v) / dt;
+            else slope = p->in;
+            return p->v - (f32)((p->w >> 8) - t) * slope;
+            }
+        case 2:
+            dt = (f32)t0;
+            span = (f32)((k[lo + c->b.n - 1].w >> 8) - t0);
+            while ((f32)t < dt) t = (f32)t + span;
+            break;
+        }
+    }
+    b = &k[lo + c->b.n] - 1;
+    t1 = b->w >> 8;
+    if (t >= t1) {
+        switch (c->c.post) {
+        case 0:
+            return b->v;
+        case 1:
+            {
+            MoKey *p1 = b - 1;
+            dt = (f32)(t1 - (p1->w >> 8));
+            if ((u8)b->w == 1 && dt != 0.0f) slope = (b->v - p1->v) / dt;
+            else slope = b->out;
+            return b->v + (f32)(t - (b->w >> 8)) * slope;
+            }
+        case 2:
+            dt = (f32)t1;
+            span = (f32)(t1 - (k[c->c.start].w >> 8));
+            while (dt < (f32)t) t = (f32)t - span;
+            break;
+        }
+    }
+    hi = lo + c->b.n - 1;
+    while (hi - lo >= 2) {
+        mid = (lo + hi) / 2;
+        tm = k[mid].w >> 8;
+        if (t < tm) hi = mid;
+        else if (tm < t) lo = mid;
+        else return k[mid].v;
+    }
+    k += hi;
+    {
+        f32 va, ta, oa; u8 ty;
+        f32 tb, vb, ib;
+        vb = k->v;
+        tb = (f32)(k->w >> 8);
+        ib = k->in;
+        k--;
+        oa = k->out;
+        ta = (f32)(k->w >> 8);
+        va = k->v;
+        ty = (u8)k->w;
+
+        switch (ty) {
+        case 0:
+            return va;
+        case 1:
+            return va + ((vb - va) * ((f32)t - ta)) / (tb - ta);
+        default: {
+            f32 inv, d2, inv2, d3, r, q, p, s;
+            inv = 1.0f / (tb - ta);
+            dt = (f32)t - ta;
+            d2 = dt * dt;
+            inv2 = inv * inv;
+            d3 = d2 * dt;
+            r = d2 * 3.0f * inv2;
+            q = d2 * inv;
+            p = d3 * inv2;
+            s = p * 2.0f * inv;
+            return va * (s - r + 1.0f) + vb * (r - s) + oa * (p - q * 2.0f + dt) + ib * (p - q);
+        }
+        }
+    }
+}
+
+static __inline__ f32 mo_wrap(f32 v) {
+    for (;;) {
+        if (v > 3.14159251f) { v -= 6.28318501f; continue; }
+        if (v < -3.14159251f) { v += 6.28318501f; continue; }
+        break;
+    }
+    return v;
+}
+
+/* the game's func_001655e0 (motion.nostrict.c) with the curves and joints above; b is not 0 */
+static void mo_form(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
+    MoMtx m __attribute__((aligned(16)));
+    s32 fi;
+    s32 i, k;
+    f32 v;
+    MoJnt *jp;
+    s32 j;
+    MoKey *keys;
+
+    fi = f * 256.0f;
+    D_00574F20[0] = PlatSqrtf(PlatVu0InnerProduct(pos[0], pos[0]));
+    D_00574F20[1] = PlatSqrtf(PlatVu0InnerProduct(pos[1], pos[1]));
+    D_00574F20[2] = PlatSqrtf(PlatVu0InnerProduct(pos[2], pos[2]));
+    if (o->p4 != b) func_00164ba8(o, b);
+    o->p4 = b;
+    o->wC &= 0xFFFF;
+    o->f8 = f;
+    PlatVu0CopyMatrix(D_00573F10[0], pos);
+    D_00573F10[0][1][0] = -D_00573F10[0][1][0];
+    D_00573F10[0][1][1] = -D_00573F10[0][1][1];
+    D_00573F10[0][1][2] = -D_00573F10[0][1][2];
+    D_00573F10[0][2][0] = -D_00573F10[0][2][0];
+    D_00573F10[0][2][1] = -D_00573F10[0][2][1];
+    D_00573F10[0][2][2] = -D_00573F10[0][2][2];
+    PlatVu0CopyMatrix(o->mD0, D_00573F10[0]);
+    PlatVu0DivVector(D_00573F10[0][0], D_00573F10[0][0], D_00574F20[0]);
+    PlatVu0DivVector(D_00573F10[0][1], D_00573F10[0][1], D_00574F20[1]);
+    PlatVu0DivVector(D_00573F10[0][2], D_00573F10[0][2], D_00574F20[2]);
+    D_00574F10[0] = D_00573F10[0][3][0];
+    D_00574F10[1] = D_00573F10[0][3][1];
+    D_00574F10[2] = D_00573F10[0][3][2];
+    o->vA0[2] = D_00573F10[0][3][2] = o->vA0[1] = D_00573F10[0][3][1] = o->vA0[0] = D_00573F10[0][3][0] = 0.0f;
+    keys = (MoKey *)b->p28;
+    kh1_ovr_mo_passes++;
+    kh1_ovr_mo_curves += (u32)(b->n18 > 0 ? b->n18 : 0) + (u32)(b->n20 > 0 ? b->n20 : 0);
+    for (i = 0; i < b->n18; i++) {
+        MoCh *ch = &b->p1C[i];
+        v = mo_curve(keys, (MoCurve *)ch, fi);
+        k = ch->type & 0xF;
+        switch (k) {
+        case 1: case 2: case 3:
+            ((MoPose *)o->p150)[ch->idx].t[k - 1] = v;
+            break;
+        case 4: case 5: case 6:
+            v = mo_wrap(v);
+            ((MoPose *)o->p150)[ch->idx].r[k - 4] = v;
+            break;
+        case 7: case 8: case 9:
+            ((MoPose *)o->p150)[ch->idx].s[k - 7] = v;
+            break;
+        }
+    }
+    for (i = 0; i < b->n20; i++) {
+        MoCh *ch = &b->p24[i];
+        v = mo_curve(keys, (MoCurve *)ch, fi);
+        k = ch->type & 0xF;
+        switch (k) {
+        case 1: case 2: case 3:
+            b->p30[ch->idx].t[k - 1] = v;
+            break;
+        case 4: case 5: case 6:
+            v = mo_wrap(v);
+            b->p30[ch->idx].r[k - 4] = v;
+            break;
+        case 7: case 8: case 9:
+            b->p30[ch->idx].s[k - 7] = v;
+            break;
+        }
+    }
+    jp = &b->p30[1];
+    for (j = 1; j < b->n2C; j++, jp++) {
+        func_001626f0(jp->t, jp->r, jp->s, m);
+        func_00162c5c(D_00573F10[j], D_00573F10[jp->parent], m);
+    }
+    o->vA0[0] = D_00573F10[b->n2C - 1][3][0] * D_00574F20[0];
+    o->vA0[1] = D_00573F10[b->n2C - 1][3][1] * D_00574F20[1];
+    o->vA0[2] = D_00573F10[b->n2C - 1][3][2] * D_00574F20[2];
+    func_001636d0(o, b);
+    func_00165450(o, b, f);
+    if (fabsf(D_00574F20[0] - 1.0f) > 0.005f || fabsf(D_00574F20[1] - 1.0f) > 0.005f
+        || fabsf(D_00574F20[2] - 1.0f) > 0.005f) {
+        PlatVu0UnitMatrix(m);
+        m[0][0] = D_00574F20[0];
+        m[1][1] = D_00574F20[1];
+        m[2][2] = D_00574F20[2];
+        for (i = 0; i < (*o->p0)->n; i++) func_00162c5c(o->p154[i], m, o->p154[i]);
+    }
+    o->v90[0] = o->vA0[0] + D_00574F10[0];
+    o->v90[1] = o->vA0[1] + D_00574F10[1];
+    o->v90[2] = o->vA0[2] + D_00574F10[2];
+    for (i = 0; i < (*o->p0)->n; i++) {
+        o->p154[i][3][0] += D_00574F10[0];
+        o->p154[i][3][1] += D_00574F10[1];
+        o->p154[i][3][2] += D_00574F10[2];
+    }
+}
+
+#ifndef KH1_VITA
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int mo_check = -1;
+static u32 mo_checked, mo_differ, mo_skipped;
+static void mo_report(void) {
+    if (mo_check)
+        fprintf(stderr, "kh1-host: motioncheck: %u passes compared, %u differ (%u too large to keep)\n", mo_checked,
+                mo_differ, mo_skipped);
+    fprintf(stderr, "kh1-host: motion (neon bit 11%s): %u passes, %u key curves evaluated inline\n",
+            OVR_ON(OVR_MOTION) ? "" : ", off", kh1_ovr_mo_passes, kh1_ovr_mo_curves);
+}
+static void mo_env(void) {
+    if (mo_check < 0) {
+        const char *e = getenv("KH1_HOST_MOTIONCHECK");
+        mo_check = e && atoi(e);
+        atexit(mo_report);
+    }
+}
+/* what a pass writes: the object, its bones' rows (two more than its bones, as host/ovr/ik.c's), D_00351E10's rows,
+ * the joints' matrices (D_00573F10: 64 rows before D_00574F10, and as many as the joints when there are more, as the
+ * game then writes over D_00574F10 / F20 and on), D_00574F10 / F20, the joints and the flags */
+#define MO_ROWS 1026
+#define MO_JOINTS 256
+extern MoMtx D_00351E10[];
+typedef struct {
+    u32 n, nj, jr;
+    u8 o[sizeof(MoMdl)];
+    MoMtx x150[MO_ROWS], x154[MO_ROWS], x158[MO_ROWS], t[MO_ROWS];
+    MoMtx jm[MO_JOINTS];
+    f32 f10[4], f20[4];
+    MoJnt jn[MO_JOINTS];
+    u32 fl[MO_ROWS];
+} MoSnap;
+static MoSnap mo_in, mo_c, mo_out;
+static int mo_take(MoSnap *s, MoMdl *o, MoBits *b) {
+    u32 n = (u32)(*o->p0)->n + 2, nj = b->n2C > 0 ? (u32)b->n2C : 0;
+    if (n > MO_ROWS || nj > MO_JOINTS) return 0;
+    s->n = n;
+    s->nj = nj;
+    s->jr = nj > 64 ? nj : 64;
+    memcpy(s->o, o, sizeof(MoMdl));
+    memcpy(s->x150, o->p150, n * 64);
+    memcpy(s->x154, o->p154, n * 64);
+    memcpy(s->x158, o->p158, n * 64);
+    memcpy(s->t, D_00351E10, n * 64);
+    memcpy(s->jm, D_00573F10, s->jr * sizeof(MoMtx));
+    memcpy(s->f10, D_00574F10, 16);
+    memcpy(s->f20, D_00574F20, 16);
+    memcpy(s->jn, b->p30, nj * sizeof(MoJnt));
+    memcpy(s->fl, b->p14, n * 4);
+    return 1;
+}
+static void mo_put(const MoSnap *s, MoMdl *o, MoBits *b) {
+    memcpy(o, s->o, sizeof(MoMdl));
+    memcpy(o->p150, s->x150, s->n * 64);
+    memcpy(o->p154, s->x154, s->n * 64);
+    memcpy(o->p158, s->x158, s->n * 64);
+    memcpy(D_00351E10, s->t, s->n * 64);
+    memcpy(D_00573F10, s->jm, s->jr * sizeof(MoMtx));
+    memcpy(D_00574F10, s->f10, 16);
+    memcpy(D_00574F20, s->f20, 16);
+    memcpy(b->p30, s->jn, s->nj * sizeof(MoJnt));
+    memcpy(b->p14, s->fl, s->n * 4);
+}
+/* the first part that differs, by name and byte offset, or 0 */
+static const char *mo_diff(const MoSnap *a, const MoSnap *c, u32 *at) {
+    static const struct { const char *name; u32 off, n; } part[] = {
+        { "object", __builtin_offsetof(MoSnap, o), sizeof(MoMdl) },
+        { "x150", __builtin_offsetof(MoSnap, x150), 0 },
+        { "x154", __builtin_offsetof(MoSnap, x154), 0 },
+        { "x158", __builtin_offsetof(MoSnap, x158), 0 },
+        { "D_00351E10", __builtin_offsetof(MoSnap, t), 0 },
+        { "D_00573F10", __builtin_offsetof(MoSnap, jm), 3 },
+        { "D_00574F10", __builtin_offsetof(MoSnap, f10), 16 },
+        { "D_00574F20", __builtin_offsetof(MoSnap, f20), 16 },
+        { "joints", __builtin_offsetof(MoSnap, jn), 1 },
+        { "flags", __builtin_offsetof(MoSnap, fl), 2 },
+    };
+    u32 i, b;
+    if (a->n != c->n || a->nj != c->nj) {
+        *at = 0;
+        return "count";
+    }
+    for (i = 0; i < sizeof part / sizeof part[0]; i++) {
+        u32 n = part[i].n == 0 ? a->n * 64 : part[i].n == 1 ? a->nj * (u32)sizeof(MoJnt) : part[i].n == 2 ? a->n * 4
+                : part[i].n == 3 ? a->jr * (u32)sizeof(MoMtx) : part[i].n;
+        const u8 *x = (const u8 *)a + part[i].off, *y = (const u8 *)c + part[i].off;
+        for (b = 0; b < n; b++) {
+            if (x[b] != y[b]) {
+                *at = b;
+                return part[i].name;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
+void func_001655e0(f32 (*pos)[4], MoMdl *o, f32 f, MoBits *b) {
+    if (!b) { /* no motion: the game's code (func_00163490's pose), nothing here to do in one piece */
+        kh1c_func_001655e0(pos, o, f, b);
+        return;
+    }
+#ifndef KH1_VITA
+    mo_env();
+    if (mo_check && OVR_ON(OVR_MOTION)) {
+        if (!mo_take(&mo_in, o, b)) {
+            mo_skipped++;
+            kh1c_func_001655e0(pos, o, f, b);
+            return;
+        }
+        kh1c_func_001655e0(pos, o, f, b);
+        mo_take(&mo_c, o, b);
+        mo_put(&mo_in, o, b);
+        mo_form(pos, o, f, b);
+        mo_take(&mo_out, o, b);
+        mo_checked++;
+        {
+            u32 at;
+            const char *d = mo_diff(&mo_out, &mo_c, &at);
+            if (d && mo_differ++ < 4) {
+                fprintf(stderr, "kh1-host: motioncheck: a pass differs (model of %d bones, %d joints, motion %p): %s at byte %u\n",
+                        (*o->p0)->n, b->n2C, (void *)b, d, at);
+                fflush(stderr);
+            }
+        }
+        mo_put(&mo_c, o, b); /* the game's results go on */
+        return;
+    }
+#endif
+    OVR_DISPATCH(OVR_MOTION, mo_form(pos, o, f, b), kh1c_func_001655e0(pos, o, f, b));
+}
