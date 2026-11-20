@@ -34,7 +34,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/ovr/",
         "docs/"
       ],
-      "note": "based on auto/225-1"
+      "note": "gate passed (make test rc=0, doc conflict resolved, clean with 211); batch 30"
     }
   ],
   "last_good": "897f309e",
@@ -213,7 +213,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-18",
     "started_at": "2026-11-19T10:40:00Z"
   },
-  "batch": null,
+  "batch": {
+    "n": 30,
+    "branch": "autopilot-batch-30",
+    "issues": [
+      235
+    ],
+    "step": "building"
+  },
   "external": [
     164
   ],
