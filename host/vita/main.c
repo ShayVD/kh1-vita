@@ -387,6 +387,17 @@
  *                             allocation, image, matrix plan, slot qwords and vi06 / vi08 / vi09), one tag and pinned
  *                             test a packet; 2: the check mode, the key test and the template's parts made again from
  *                             the entries and compared (the log's natp13tpl= line; docs/di-room3-cutscene.md "Stage 6")
+ *       natp13pay=0           2026-11-20 (#232): a P13 packet from its template written as #230 wrote it; 1, the
+ *                             default (P18 / P11 / P10 templates too): the image and matrices in one pass of
+ *                             16-byte copies, the stubs' numbers with them, the entries' numbers noted once a chain;
+ *                             2: the check mode, each payload also written the old way and compared
+ *                             (docs/di-room3-cutscene.md "Stage 7")
+ *       natp13pre=0           2026-11-20 (#232): P13 chains walked for their shape before the hand-over, as before; 1,
+ *                             the default: a P13 chain with a standing template handed over before the shape test on
+ *                             the frames its hash is left out, as P18's; 2: the check mode, none early, those that
+ *                             would have been checked against the shape test
+ *       natp18pin=0           2026-11-20 (#232): P18 / P11 / P10 templates test each entry as pinned a packet; 1, the
+ *                             default: skipped while no entry left the lookup (as natp13tpl's); 2: the check mode
  *       natbsend=0            renderer B's header and program sends walked as every other VIF1 send (as before
  *                             2026-11-11); 1, the default: handed to VIF1 / VU1 without the walk, no op or publish on
  *                             the GS queue of their own (docs/native-plan.md "Stage 6: renderer B's header and program
@@ -2872,6 +2883,20 @@ static int watchdog(SceSize args, void *argp) {
                                  kh1_vu1_bd_tpl13_n[6] - q0[6], kh1_vu1_bd_tpl13_n[5] - q0[5]);
                             memcpy(q0, kh1_vu1_bd_tpl13_n, sizeof q0);
                         }
+                        { /* #232 (natp13pay, natp13pre, natp18pin; vu1.c) */
+                            extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                            extern u32 kh1_vu1_p13pay_n[3], kh1_vu1_p13pre_n[3], kh1_vu1_p18pin_n[2];
+                            static u32 a0[3], b0[3], c0[2];
+                            vlog("kh1-vita: natp13pay=%d natp13pre=%d natp18pin=%d: %u template packets in one pass, %u P13 "
+                                 "chains before the shape test, %u P18 template chains with no entry read; check modes: "
+                                 "pay %u of %u, pre %u of %u, pin %u differed\n", kh1_vu1_p13pay, kh1_vu1_p13pre,
+                                 kh1_vu1_p18pin, kh1_vu1_p13pay_n[0] - a0[0], kh1_vu1_p13pre_n[0] - b0[0],
+                                 kh1_vu1_p18pin_n[0] - c0[0], kh1_vu1_p13pay_n[2] - a0[2], kh1_vu1_p13pay_n[1] - a0[1],
+                                 kh1_vu1_p13pre_n[2] - b0[2], kh1_vu1_p13pre_n[1] - b0[1], kh1_vu1_p18pin_n[1] - c0[1]);
+                            memcpy(a0, kh1_vu1_p13pay_n, sizeof a0);
+                            memcpy(b0, kh1_vu1_p13pre_n, sizeof b0);
+                            memcpy(c0, kh1_vu1_p18pin_n, sizeof c0);
+                        }
                         if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */
                             static u32 u0[KH1_RB_T], n0[KH1_RB_N];
                             u32 u[KH1_RB_T], n[KH1_RB_N], i;
@@ -4993,6 +5018,12 @@ static void config_key(char *line, char *v, void *user) {
     } else if (strcmp(line, "natp13tpl") == 0) { /* #230 (vu1.c bd_tpl13_make) */
         extern int kh1_vu1_bd_tpl13;
         kh1_vu1_bd_tpl13 = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+    } else if (strcmp(line, "natp13pay") == 0 || strcmp(line, "natp13pre") == 0 || strcmp(line, "natp18pin") == 0) { /* #232 */
+        extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+        int x = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+        if (line[5] == '8') kh1_vu1_p18pin = x;
+        else if (line[7] == 'a') kh1_vu1_p13pay = x;
+        else kh1_vu1_p13pre = x;
     } else if (strcmp(line, "rbtime") == 0) kh1_rbtime = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-13 (rb-handover, vu1.h): opt-in */
     else if (strcmp(line, "natonepin") == 0) kh1_vu1_bd_pin = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0; /* 2026-11-11, vu1.h */
     else if (strcmp(line, "natp23diag") == 0) { extern int kh1_vu1_z23diag; kh1_vu1_z23diag = atoi(v) ? 1 : 0; } /* 2026-11-12, dma-walk */
@@ -5749,6 +5780,11 @@ int main(int argc, char **argv) {
                 vlog("kh1-vita: natp13tpl=%d (natone's kept P13 chains %s)\n", kh1_vu1_bd_tpl13,
                      kh1_vu1_bd_tpl13 == 2 ? "from the chain's template, checked against the key test (check mode)"
                      : kh1_vu1_bd_tpl13 ? "from the chain's template" : "with the key test a packet, as before");
+            }
+            {
+                extern int kh1_vu1_p13pay, kh1_vu1_p13pre, kh1_vu1_p18pin;
+                vlog("kh1-vita: natp13pay=%d natp13pre=%d natp18pin=%d (#232; 0 off, 2 check mode)\n", kh1_vu1_p13pay,
+                     kh1_vu1_p13pre, kh1_vu1_p18pin);
             }
             {
                 extern int kh1_clocksmp;
