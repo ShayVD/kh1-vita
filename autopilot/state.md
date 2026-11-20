@@ -179,6 +179,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-19",
       "what": "keep floating sound default despite cutscene A/B; cutscene slowdown is not the sound: make it more efficient/native (#217)"
+    },
+    {
+      "at": "2026-11-20T09:25Z",
+      "decision": "Push batches 28 and 29 to PR #237. Start no new issues: finish the in-flight ones (#233 in batch 29, #211, #235), push them to the PR, then stop the loop. The owner tests on the Vita and merges to main before the loop restarts."
     }
   ],
   "attempts": {
@@ -249,7 +253,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "title": "Phase 8 performance: autopilot batches 16-27",
       "head": "feat/autopilot-phase8-batches16-27",
       "state": "open",
-      "note": "CI 'tools' not started: GitHub Actions billing"
+      "note": "batches 16-28 pushed (65a93d89); title says 16-29. CI 'tools' not started: GitHub Actions billing"
     }
   ],
   "notes_kit": [
