@@ -1894,20 +1894,22 @@ static __inline__ __attribute__((always_inline)) NdgV ndg_fin(const u32 *w) { /*
 #define NDG_LV 4096
 #define NDG_LR 1024
 #define NDG_LI 256
-/* #198 (docs/tt-room10-walks.md "#198"; host KH1_HOST_GUMMORE, natdraw.c kh1_natvbgum_more): 1 (the default) also caches
+/* #198 (docs/tt-room10-walks.md "#198"; host KH1_HOST_GUMMORE, natdraw.c kh1_natvbgum_more): it also caches
  * the batches with a UV scroll slot (each distinct slot a scroll row, u_m[4 (2 + ncb) + j] = (sx, sy, 0, 0) after the
  * colour blocks; a textured vertex of such a group keeps its ST before the scroll and the row's index in pad[2], which
- * the lit shader adds: shadergen.c "ci.y") and the ones with more than 30 colour blocks (up to natmats - 2 matrices of
- * blocks and scroll rows); 0 as before (scroll slots parsed, 30 blocks at most).  NDG_LS: scroll slots an entry keeps */
+ * the lit shader adds: shadergen.c "ci.y"; bit 0) and the ones with more than 30 colour blocks (up to natmats - 2
+ * matrices of blocks and scroll rows; bit 1); 3 the default, both; 0 as before (scroll slots parsed, 30 blocks at most).  NDG_LS: scroll slots an entry keeps */
 #define NDG_LS 16
 #define NDG_BLKS (KH1_NAT_MATS - 2)
 static int ndg_more_done;
 #define NDG_MORE() (ndg_more_done ? kh1_natvbgum_more : (kh1_natvbgum_more_env(), ndg_more_done = 1, kh1_natvbgum_more))
+#define NDG_MORE_SCROLL() (NDG_MORE() & 1) /* (bit 0: the scroll slots) */
+#define NDG_MORE_BLKS() (NDG_MORE() & 2)   /* (bit 1: more than 30 colour blocks) */
 /* the matrices of colour blocks and scroll rows an entry may have: natmats - 2 with #198 (30 at least, as before), else
  * 30 as before */
 static u32 ndg_blim(void) {
     u32 m = kh1_nat_mats < KH1_NAT_MATS ? kh1_nat_mats : KH1_NAT_MATS;
-    return NDG_MORE() && m > KH1_GUM_BLKS + 2 ? m - 2 : KH1_GUM_BLKS;
+    return NDG_MORE_BLKS() && m > KH1_GUM_BLKS + 2 ? m - 2 : KH1_GUM_BLKS;
 }
 static u32 ndg_lv[NDG_LV][8], ndg_lrec[NDG_LR][4], ndg_litem[NDG_LI], ndg_lkq[NDG_LI][4], ndg_lnrm[64][4],
     ndg_lblk[NDG_BLKS + NDG_LS], ndg_lsl[NDG_LS];
@@ -2362,7 +2364,7 @@ static int ndg_verdict(u32 base, int kind, int pt, GkV *v) {
     }
     ndg_part(pt, 0);
     ndg_sub(pt, 1);
-    if (scroll && !NDG_MORE()) scroll = 2; /* (#198 off: a scroll slot's batch is never a hit) */
+    if (scroll && !NDG_MORE_SCROLL()) scroll = 2; /* (#198 off: a scroll slot's batch is never a hit) */
     if (scroll == 2 && !kh1_vu1_gumknown) return 0;
     lim = lead + gk_num;
     o7 = (i7 - base) & (DATA_QW - 1);
@@ -2595,7 +2597,7 @@ static int nd_gum(u32 pc, int kind) { /* kind 0 C0, 1 C1, 3 C3 */
     }
     if (kh1_natvbgum && kh1_natvb && kh1_vu1_draw && gw && !kh1_vu1_natcheck) { /* natgummivb */
         u32 lead = 1 + (h[0] & 0xFFFF);
-        if ((scroll && !NDG_MORE()) || gk_addr != ((base + lead) & (DATA_QW - 1)) || gk_num < npos + nnorm) {
+        if ((scroll && !NDG_MORE_SCROLL()) || gk_addr != ((base + lead) & (DATA_QW - 1)) || gk_num < npos + nnorm) {
             kh1_natvbgum_not++;
             kh1_natvbgum_notw[scroll ? 0 : 1]++;
         } else {

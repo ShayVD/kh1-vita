@@ -1978,13 +1978,13 @@ u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, 
     kh1_natvbgum_bad, kh1_natvbgum_off1, kh1_natvbgum_notw[6];
 #define GUM_PROG 0x200u /* or'd into an entry's prog: never a renderer B program's number, nor VB0_PROG */
 #define GUM_MAX_V 4096
-/* #198 (docs/tt-room10-walks.md "#198"; vu1_draw.h NDG_MORE): 1 (the default) caches the Gummi batches with a UV scroll
- * slot (scroll rows after the colour blocks, a vertex's row in pad[2]) and the ones with more than 30 colour blocks; 0
- * as before.  Host KH1_HOST_GUMMORE (read at the first Gummi batch that asks); the Vita has no config key for it yet
+/* #198 (docs/tt-room10-walks.md "#198"; vu1_draw.h NDG_MORE): bit 0 caches the Gummi batches with a UV scroll slot
+ * (scroll rows after the colour blocks, a vertex's row in pad[2]), bit 1 the ones with more than 30 colour blocks; 3
+ * (the default) both, 0 as before.  Host KH1_HOST_GUMMORE (read at the first Gummi batch that asks); the Vita has no config key for it yet
  * (host/vita/main.c).  kh1_natvbgum_more_n: [0] hits with scroll rows, [1] hits with more than 30 colour blocks, [2]
  * entries made with scroll rows, [3] entries made with more than 30 colour blocks, [4] the most matrices an entry made
  * has, [5] check mode: scrolled vertices compared */
-int kh1_natvbgum_more = 1;
+int kh1_natvbgum_more = 3;
 u32 kh1_natvbgum_more_n[6];
 #ifndef KH1_VITA
 char *getenv(const char *);
@@ -2003,7 +2003,7 @@ void kh1_natvbgum_more_env(void) {
     static int done;
     if (done) return;
     done = 1;
-    if (getenv("KH1_HOST_GUMMORE")) kh1_natvbgum_more = atoi(getenv("KH1_HOST_GUMMORE")) != 0;
+    if (getenv("KH1_HOST_GUMMORE")) kh1_natvbgum_more = atoi(getenv("KH1_HOST_GUMMORE")) & 3;
     atexit(gum_more_report); /* (a host run that met a Gummi batch prints the line at its end) */
 #endif
 }
