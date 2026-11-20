@@ -685,6 +685,10 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
          * the VU's own clipper would at its near and far planes */
         st(&g, "r3.y", F_STEP, "128.0", "r1.x", 0);
         st(&g, "r1.x", F_MAD, "r3.y", "-128.0", "r1.x");
+        if (skin) { /* 2026-11-20 (natobj13, natobj.h KH1_NAT_MI_BYDRAW): mi's bit 6 (r6.w), the colour and F the draw's */
+            st(&g, "r6.w", F_STEP, "64.0", "r1.x", 0);
+            st(&g, "r1.x", F_MAD, "r6.w", "-64.0", "r1.x");
+        }
         if (ztop) { /* 2026-11-12 (natdraw.h KH1_NAT_MI_TOP, natp23far): mi's bit 6, z at the largest depth (r3.w) */
             st(&g, "r3.w", F_STEP, "64.0", "r1.x", 0);
             st(&g, "r1.x", F_MAD, "r3.w", "-64.0", "r1.x");
@@ -712,6 +716,32 @@ u32 kh1_shader_vert_cg(u32 index, char *buf, u32 cap) {
             st(&g, "r5.z", F_DOTM, "r4.z", ps[b], 0);
             st(&g, "r5.w", F_DOTM, "r4.w", ps[b], 0);
             st(&g, "r2", F_ADD, "r2", "r5", 0);
+        }
+        if (skin && index) {
+            /* 2026-11-20 (natobj13): with mi's bit 6 the colour block's (natobj.c, as the lit form's: u_m[0 .. 3], row k's
+             * w channel k, 0 .. 255) and its row 3's x the F; without it the vertex's (lerp by 0: as it is) */
+            st(&g, "r4.x", F_MOV, "0.0", 0, 0);
+            st(&g, "r4.y", F_MOV, "1.0", 0, 0);
+            st(&g, "r4.z", F_MOV, "2.0", 0, 0);
+            st(&g, "r4.w", F_MOV, "3.0", 0, 0);
+            st(&g, "r5.x", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.y", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.z", F_MOV, "0.0", 0, 0);
+            st(&g, "r5.w", F_MOV, "1.0", 0, 0);
+            st(&g, "r7.x", F_DOTM, "r4.x", "r5", 0);
+            st(&g, "r7.y", F_DOTM, "r4.y", "r5", 0);
+            st(&g, "r7.z", F_DOTM, "r4.z", "r5", 0);
+            st(&g, "r7.w", F_DOTM, "r4.w", "r5", 0);
+            st(&g, "r7", F_DIV, "r7", "255.0", 0);
+            st(&g, "r7", F_LERP, "col", "r7", "r6.w");
+            col = "r7";
+            if (fog) {
+                st(&g, "r5.x", F_MOV, "1.0", 0, 0);
+                st(&g, "r5.w", F_MOV, "0.0", 0, 0);
+                st(&g, "r6.x", F_DOTM, "r4.w", "r5", 0);
+                st(&g, "r6.z", F_LERP, "fog", "r6.x", "r6.w");
+                fogv = "r6.z";
+            }
         }
         if (lit && index) {
             /* 0.0.42 (natdraw.h "P12's lit entries"): P12's colour (vu1_draw.h nd12_colour).  The vertex's slot lights at

@@ -171,9 +171,9 @@ void kh1_natobj_model(const u8 *mdl, u32 mask) {
             else s->refused++;
             s->build_us += no_clock() - t1;
         }
-        if (e->ok && !(e->g & 1) &&
-            (e->g & 2 ? e->prog == 10 : e->prog == 18 || e->prog == 11 || e->prog == 15)) /* (2026-11-17: P15, P10 too) */
-            s->native++;
+        if (e->ok && (e->g & 1 ? e->prog == 13 && kh1_natobj_p13 && !(e->g & 2)
+                               : e->g & 2 ? e->prog == 10 : e->prog == 18 || e->prog == 11 || e->prog == 15))
+            s->native++; /* (2026-11-17: P15, P10 too; 2026-11-20: P13's skinned parts, natobj13) */
     }
     s->us += no_clock() - t0;
 }
@@ -355,14 +355,267 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
     return KH1_NATOBJ_MESH_OK;
 }
 
-/* ---- O4 step 2b: the draw (natobj.h) */
+/* ---- 2026-11-20 (natobj13, natobj.h): a skinned part's mesh, P13's stream read as nd13_core reads it */
 #include "platform/natdraw.h"
+int kh1_natobj_p13 = 1;
+static f32 sk_fin(u32 u) { /* (vu1.c fin / fo: no denormals, no infinities) */
+    union { f32 f; u32 u; } x;
+    u32 e = u & 0x7F800000u;
+    if (e == 0x7F800000u) u = (u & 0x80000000u) | 0x7F7FFFFFu;
+    else if (!e) u &= 0x80000000u;
+    x.u = u;
+    return x.f;
+}
+static u32 sk_fo(f32 v) {
+    union { f32 f; u32 u; } x;
+    u32 e;
+    x.f = v;
+    e = x.u & 0x7F800000u;
+    if (e == 0x7F800000u) x.u = (x.u & 0x80000000u) | 0x7F7FFFFFu;
+    else if (!e) x.u &= 0x80000000u;
+    return x.u;
+}
+/* the most bones a vertex of the skinned part has (its form: natobj.h) */
+u32 kh1_natobj_skbones(const KH1NatObjPart *pt) {
+    u32 i, j, maxb = 0;
+    for (i = 0; i < pt->n; i++) {
+        const u8 *p = (const u8 *)pt->pk[i].rec, *end = p + pt->pk[i].nq * 16;
+        while (p < end) {
+            u32 op = no_rd(p) & 0xFFFF;
+            if (op == 0) { p += 128; continue; }
+            if (op == 2) { p += no_rd(p + 4); continue; }
+            if (op != 1) break;
+            {
+                const u8 *v = p + 32;
+                u32 nv = no_rd(p + 8) & 0xFFFF;
+                for (j = 0; j < nv; j++) {
+                    u32 k = no_rd(v + 12) & 0xFFFF;
+                    if (k > maxb) maxb = k;
+                    v += (k + 2) * 16;
+                }
+            }
+            p += no_rd(p + 4);
+        }
+    }
+    return maxb;
+}
+int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatObjSkMesh *m) {
+    static s16 op0b[256], vbone[256][5];
+    static u16 stamp[1024], gen, rs[1024], rgen;
+    s16 loc[1024];
+    s32 sb[3] = { -1, -1, -1 }, p6 = -1, o6 = 0, p8 = -1, o8 = 0, lane = 0;
+    u32 i, j, b, g = 0, maxb = 0, cap = kh1_nat_mats > 2 ? kh1_nat_mats - 2 : 1;
+    if (!(pt->g & 1) || (pt->g & 2)) return KH1_NATOBJ_SK_RECORD;
+    m->nv = m->ni = m->nb = m->recs = 0;
+    m->ng = 1;
+    m->g_b0[0] = m->g_v0[0] = m->g_i0[0] = 0;
+    m->tag[0] = m->tag[1] = 0;
+    maxb = kh1_natobj_skbones(pt);
+    m->maxb = maxb;
+    if (!maxb || maxb > KH1_NAT_ALLB_BONES) return KH1_NATOBJ_SK_BONES;
+    if (!fm) fm = maxb <= 2 ? 1u : maxb <= 4 ? 2u : KH1_NAT_SK5;
+    if ((fm == 1 && maxb > 2) || (fm == 2 && maxb > 4)) return KH1_NATOBJ_SK_BONES;
+    m->fm = fm;
+    m->vs = fm == KH1_NAT_SK5 ? (u32)sizeof(KH1GpuVertSk5) : fm == 2 ? (u32)sizeof(KH1GpuVertSk4) : (u32)sizeof(KH1GpuVertSk);
+    if (!++gen) {
+        memset(stamp, 0, sizeof stamp);
+        gen = 1;
+    }
+    for (i = 0; i < 1024; i++) loc[i] = -1;
+    for (i = 0; i < pt->n; i++) {
+        const u8 *b0 = (const u8 *)pt->pk[i].rec, *p = b0, *end = b0 + pt->pk[i].nq * 16;
+        u32 nq = pt->pk[i].nq;
+        s32 cur6 = -1, cur8 = -1; /* (this packet's palette base and index stream: none yet) */
+        for (j = 0; j < nq && j < 256; j++) op0b[j] = -1;
+        for (p = b0; p < end;) { /* the op 0 records by their qword (a palette entry is one; func_0015fd20 wrote each) */
+            u32 op = no_rd(p) & 0xFFFF;
+            if (op == 0) {
+                if ((u32)(p - b0) / 16 < 256) op0b[(p - b0) / 16] = (s16)(no_rd(p + 4) & 1023);
+                p += 128;
+            } else if (op == 1 || op == 2)
+                p += no_rd(p + 4);
+            else
+                break;
+        }
+        for (p = b0; p < end;) {
+            u32 op = no_rd(p) & 0xFFFF, q = (u32)(p - b0) / 16;
+            if (op == 0) {
+                u32 w = no_rd(p + 12) & 0xFFFF, z = no_rd(p + 8) & 0xFFFF;
+                if (w == 0) sb[z == 0 ? 0 : z == 1 ? 1 : 2] = (s16)(no_rd(p + 4) & 1023);
+                else if (w == 1) {
+                    cur6 = (s32)q;
+                    p6 = (s32)i;
+                    o6 = (s32)q;
+                }
+                p += 128;
+                continue;
+            }
+            if (op == 2) { /* (nd13_core: the stream from the next qword, the walk on past z qwords) */
+                if (no_rd(p + 4) != 16 * (1 + (no_rd(p + 8) & 0xFFFF))) return KH1_NATOBJ_SK_RECORD;
+                cur8 = (s32)q + 1;
+                p8 = (s32)i;
+                o8 = cur8;
+                lane = 0;
+                p += no_rd(p + 4);
+                continue;
+            }
+            if (op != 1) break;
+            {
+                u32 nv = no_rd(p + 8) & 0xFFFF, par = no_rd(p + 12), nw = 0, v0 = m->nv;
+                const u8 *v = p + 32;
+                if (nv > 256) return KH1_NATOBJ_SK_ROOM;
+                /* the record's vertices' bones, the index stream read as the program reads it */
+                for (j = 0; j < nv; j++) {
+                    u32 k = no_rd(v + 12) & 0xFFFF;
+                    for (b = 0; b < k; b++) {
+                        u32 ix;
+                        s32 bone;
+                        if (cur8 < 0 || o8 >= (s32)nq) return KH1_NATOBJ_SK_INDEX;
+                        ix = no_rd(b0 + o8 * 16 + lane * 4) & 0xFFFF;
+                        if (lane == 3) { o8++; lane = 0; }
+                        else lane++;
+                        if ((s16)(u16)(ix - 0x100) >= 0) {
+                            u32 at = (u32)cur6 + (ix - 0x100);
+                            if (cur6 < 0 || at >= nq || at >= 256 || op0b[at] < 0) return KH1_NATOBJ_SK_PALETTE;
+                            bone = sb[2] = op0b[at];
+                        } else {
+                            bone = sb[ix == 0 ? 0 : ix == 1 ? 1 : 2];
+                            if (bone < 0) return KH1_NATOBJ_SK_PRIOR;
+                        }
+                        vbone[j][b] = (s16)bone;
+                    }
+                    if (k == 1 && no_rd(v + 16 + 12) != 0x3F800000u && !(sk_fin(no_rd(v + 16 + 12)) > 0.0f))
+                        return KH1_NATOBJ_SK_WEIGHT;
+                    v += (k + 2) * 16;
+                }
+                /* its bones into the group, or a new group from it (natobjpack's rule) */
+                if (!++rgen) {
+                    memset(rs, 0, sizeof rs);
+                    rgen = 1;
+                }
+                v = p + 32;
+                for (j = 0; j < nv; j++) {
+                    u32 k = no_rd(v + 12) & 0xFFFF;
+                    for (b = 0; b < k; b++) {
+                        u32 bb = (u32)vbone[j][b] & 1023;
+                        if (stamp[bb] != gen && rs[bb] != rgen) { rs[bb] = rgen; nw++; }
+                    }
+                    v += (k + 2) * 16;
+                }
+                if (nw > cap) return KH1_NATOBJ_SK_BONES;
+                if (m->nb - m->g_b0[g] + nw > cap) {
+                    m->g_ni[g] = m->ni - m->g_i0[g];
+                    if (++g == KH1_NATOBJ_GROUPS) return KH1_NATOBJ_SK_BONES;
+                    m->g_b0[g] = m->nb;
+                    m->g_v0[g] = m->nv;
+                    m->g_i0[g] = m->ni;
+                    m->ng = g + 1;
+                    if (!++gen) {
+                        memset(stamp, 0, sizeof stamp);
+                        gen = 1;
+                    }
+                }
+                v = p + 32;
+                for (j = 0; j < nv; j++) {
+                    u32 k = no_rd(v + 12) & 0xFFFF;
+                    for (b = 0; b < k; b++) {
+                        u32 bb = (u32)vbone[j][b] & 1023;
+                        if (stamp[bb] == gen) continue;
+                        if (m->nb == 256) return KH1_NATOBJ_SK_BONES;
+                        stamp[bb] = gen;
+                        loc[bb] = (s16)(m->nb - m->g_b0[g]);
+                        m->bone[m->nb++] = (s16)bb;
+                    }
+                    v += (k + 2) * 16;
+                }
+                /* the stub draws in the first record's PRIM (natobj's rule) */
+                if (!m->recs) {
+                    m->tag[0] = no_rd(p + 16);
+                    m->tag[1] = no_rd(p + 20);
+                    if (!(m->tag[1] >> 14 & 1)) return KH1_NATOBJ_SK_PRIM;
+                } else if (no_rd(p + 20) >> 14 & 1 && (no_rd(p + 20) >> 15 & 0x7FF) != (m->tag[1] >> 15 & 0x7FF))
+                    return KH1_NATOBJ_SK_PRIM;
+                if (m->nv + nv > m->vcap || m->nv + nv > 0xFFFF || m->ni + 3 * nv > m->icap) return KH1_NATOBJ_SK_ROOM;
+                /* the vertices: as natdraw.c put_sk_all puts nd13_core's all-bones form */
+                v = p + 32;
+                for (j = 0; j < nv; j++) {
+                    u32 k = no_rd(v + 12) & 0xFFFF, pos[KH1_NAT_ALLB_BONES][4], mi[KH1_NAT_ALLB_BONES];
+                    const u8 *t = v + 16 * (1 + k);
+                    union { KH1GpuVertSk a; KH1GpuVertSk4 c; KH1GpuVertSk5 e; } o;
+                    memset(pos, 0, sizeof pos);
+                    for (b = 0; b < KH1_NAT_ALLB_BONES; b++) {
+                        u32 bb = b < k ? (u32)vbone[j][b] & 1023 : (u32)vbone[j][0] & 1023;
+                        mi[b] = 1u + (u32)loc[bb];
+                    }
+                    for (b = 0; b < k; b++) {
+                        const u8 *q4 = v + 16 * (1 + b);
+                        u32 c;
+                        for (c = 0; c < 4; c++) pos[b][c] = no_rd(q4 + 4 * c);
+                        if (k == 1 && pos[0][3] != 0x3F800000u) { /* (a lone bone of weight w != 1 divided by it) */
+                            f32 pw = sk_fin(pos[0][3]);
+                            for (c = 0; c < 3; c++) pos[0][c] = sk_fo(sk_fin(pos[0][c]) / pw);
+                            pos[0][3] = 0x3F800000u;
+                        }
+                    }
+                    memset(&o, 0, sizeof o);
+                    memcpy(&o.a.x, pos[0], 16); /* (the three forms share the first 52 bytes and Sk4's next 36) */
+                    memcpy(&o.a.s, t, 12);
+                    o.a.rgba[0] = (u8)rgba;
+                    o.a.rgba[1] = (u8)(rgba >> 8);
+                    o.a.rgba[2] = (u8)(rgba >> 16);
+                    o.a.rgba[3] = (u8)(rgba >> 24);
+                    o.a.f = (u8)f;
+                    o.a.mi = (u8)(mi[0] | KH1_NAT_LIN | KH1_NAT_MI_BYDRAW);
+                    o.a.mi2 = (u8)mi[1];
+                    memcpy(&o.a.x2, pos[1], 16);
+                    if (fm != 1) {
+                        o.c.mi3 = (u8)mi[2];
+                        memcpy(&o.c.x3, pos[2], 16);
+                        memcpy(&o.c.x4, pos[3], 16);
+                        o.c.mi4 = (u8)mi[3];
+                    }
+                    if (fm == KH1_NAT_SK5) {
+                        o.e.mi5 = (u8)mi[4];
+                        memcpy(&o.e.x5, pos[4], 16);
+                    }
+                    memcpy(m->v + (m->nv + j) * m->vs, &o, m->vs);
+                    v += (k + 2) * 16;
+                }
+                for (j = 2; j < nv; j++) { /* (every triangle of the strip, natvb13's winding) */
+                    if ((par + j) & 1) {
+                        m->ix[m->ni] = (u16)(v0 + j - 2);
+                        m->ix[m->ni + 1] = (u16)(v0 + j - 1);
+                    } else {
+                        m->ix[m->ni] = (u16)(v0 + j - 1);
+                        m->ix[m->ni + 1] = (u16)(v0 + j - 2);
+                    }
+                    m->ix[m->ni + 2] = (u16)(v0 + j);
+                    m->ni += 3;
+                }
+                m->nv += nv;
+                m->recs++;
+                p += no_rd(p + 4);
+            }
+        }
+    }
+    m->g_ni[g] = m->ni - m->g_i0[g];
+    m->g_b0[g + 1] = m->nb;
+    for (i = 0; i < 3; i++) m->last[i] = (s16)sb[i];
+    m->x13[0] = p6;
+    m->x13[1] = o6;
+    m->x13[2] = p8;
+    m->x13[3] = o8;
+    m->x13[4] = lane;
+    return KH1_NATOBJ_SK_OK;
+}
+
+/* ---- O4 step 2b: the draw (natobj.h) */
 #pragma weak kh1_natmap_reserve
 #pragma weak kh1_natvb_mirror_ready
 u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
 /* 2026-11-18 (issue 155): the programs whose parts natobj=2 draws natively, a bit each (config natobjprog=) */
-u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10;
+u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10 | 1u << 13; /* (2026-11-20: P13, natobj13) */
 u32 kh1_natobj_reserve_mb = 5; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before;
                                  * 2026-11-19: 5, was 2: with every part native (bone groups) 2 MiB filled ~2,100
                                  * times a window at the island's horizon, ~700 meshes rebuilt, ~500 ms of the game thread) */
@@ -387,6 +640,9 @@ typedef struct {
     s16 bone[256];
     u8 ng;      /* (natobjpack) its bone groups, as kh1_natobj_mesh's */
     u32 g_b0[5], g_i0[4], g_ni[4];
+    u8 fm;      /* (2026-11-20, natobj13) the stub's vertex form: 3 the lit form, else a skinned part's (KH1NatObjSkMesh) */
+    s32 x13[5]; /* (a skinned part's) the registers its last run leaves, kh1_vu1_obj_x13's */
+    u32 recs;
 } NoMesh;
 static NoMesh no_mesh[NO_TAB][2]; /* (2026-11-17: [1] the mesh for P11 / P15's z rule, KH1_NAT_LIN; [0] P18's, P10's) */
 static u32 no_res_base, no_res_size, no_res_used, no_res_seq, no_res_full;
@@ -455,6 +711,65 @@ static int no_mesh_build(NoEnt *e, NoMesh *m, u32 rgba, u32 f, u32 lin) {
     pt.cap = 4096;
     m->state = 2;
     if (kh1_natobj_part((const u8 *)(unsigned long)e->chain, e->g, &pt) != KH1_NATOBJ_OK) { m->why = 1; return 0; }
+    if (e->g & 1) { /* 2026-11-20 (natobj13): a skinned part, P13's */
+        KH1NatObjSkMesh sk;
+        u32 mb = kh1_natobj_skbones(&pt), fm = mb <= 2 ? 1u : mb <= 4 ? 2u : KH1_NAT_SK5,
+            vsz = fm == KH1_NAT_SK5 ? (u32)sizeof(KH1GpuVertSk5) : fm == 2 ? (u32)sizeof(KH1GpuVertSk4) : (u32)sizeof(KH1GpuVertSk);
+        if (!mb || mb > KH1_NAT_ALLB_BONES) {
+            kh1_natobj_drawn.p13no[KH1_NATOBJ_SK_BONES]++;
+            m->why = 2;
+            return 0;
+        }
+        (void)vs;
+        voff = (no_res_base + no_res_used + vsz - 1) / vsz * vsz; /* (a multiple of the form's size from the arena's start) */
+        sk.v = kh1_natvb_mem + voff;
+        sk.vcap = pt.nv;
+        vb = pt.nv * vsz;
+        ioff = (voff + vb + 31) & ~31u;
+        ib = (pt.nv * 3 * 2 + 31) & ~31u;
+        end = ioff + ib;
+        if (end > no_res_base + no_res_size) { m->state = 0; m->why = 3; no_res_full = 1; return 0; }
+        sk.ix = (u16 *)(void *)(kh1_natvb_mem + ioff);
+        sk.icap = pt.nv * 3;
+        r = (u32)kh1_natobj_skmesh(&pt, rgba, f, fm, &sk);
+        if (r != KH1_NATOBJ_SK_OK) {
+            kh1_natobj_drawn.p13no[r < 9 ? r : 8]++;
+            m->why = r == KH1_NATOBJ_SK_BONES ? 2 : r == KH1_NATOBJ_SK_ROOM ? 7 : 1;
+            return 0;
+        }
+        if (kh1_natvb_mirror_ready) kh1_natvb_mirror_ready();
+        if (kh1_natvb_ixm) memcpy(kh1_natvb_ixm + ioff, sk.ix, sk.ni * 2);
+        m->voff = voff;
+        m->ioff = ioff;
+        no_res_used = end - no_res_base;
+        m->ni = sk.ni;
+        m->tag[0] = sk.tag[0];
+        m->tag[1] = sk.tag[1];
+        m->nb = (u8)(sk.nb > 255 ? 255 : sk.nb);
+        for (k = 0; k < sk.nb && k < 256; k++) m->bone[k] = sk.bone[k];
+        m->ng = (u8)sk.ng;
+        for (k = 0; k < 4; k++) {
+            m->g_b0[k] = sk.g_b0[k];
+            m->g_i0[k] = sk.g_i0[k];
+            m->g_ni[k] = sk.g_ni[k];
+        }
+        m->g_b0[sk.ng] = sk.nb;
+        for (k = 0; k < 3; k++) m->last[k] = sk.last[k];
+        for (k = 0; k < 5; k++) m->x13[k] = sk.x13[k];
+        m->recs = sk.recs;
+        m->fm = (u8)sk.fm;
+        m->npk = (u16)pt.n;
+        m->lastw = pt.lastw;
+        m->rgba = rgba;
+        m->f = f;
+        m->lin = (u8)lin;
+        m->state = 1;
+        kh1_natobj_drawn.built++;
+        kh1_natobj_drawn.reserve_used = no_res_used;
+        kh1_natobj_drawn.mesh_us += no_clock() - t0;
+        return 1;
+    }
+    m->fm = 3;
     pl.bone = no_pl_bone;
     pl.nmat = no_pl_nmat;
     pl.cap = 8192;
@@ -613,6 +928,13 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         else cb[3][3] = c.u;
     }
     no_cb_f(cb, f);
+    if (m->fm != 3) { /* (a skinned part: its vertices take the colour and F from the block, KH1_NAT_MI_BYDRAW) */
+        union { f32 f; u32 u; } c;
+        c.f = (f32)(f & 0xFF) / 255.0f;
+        cb[3][0] = c.u;
+        c.f = KH1_NATOBJ_FMARK; /* (as no_cb_f's; the skinned variants select by mi's bit 6, not by this) */
+        cb[3][1] = c.u;
+    }
     for (k = 0; k < 3; k++)
         slotm[k] = m->last[k] >= 0 ? (const u32 *)(unsigned long)(bones + (u32)(m->last[k] + base) * stride) : 0;
     for (g = 0; g < m->ng; g++) {
@@ -628,7 +950,7 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
         no_pay[2][0] = m->tag[0];
         no_pay[2][1] = m->tag[1];
         no_pay[2][2] = 0;
-        no_pay[2][3] = KH1_NAT_VB | 3u << KH1_NAT_VB_SK_SHIFT;
+        no_pay[2][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(m->fm); /* (3 the lit form; a skinned part's its own, natobj13) */
         no_pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + m->voff);
         no_pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + m->ioff + m->g_i0[g] * 2);
         no_pay[3][2] = m->g_ni[g];
@@ -642,11 +964,13 @@ static int no_draw_groups(NoMesh *m, int num, u32 rgba, u32 f, u32 fl, u32 bones
             if (num < 0) { s->no[5]++; *why = (int)(5); return 0; }
             if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 0);
             if (!kh1_vu1_obj_draw((u32)num, no_pay, nq, 1, m->npk, slotm, m->lastw)) { s->no[5]++; *why = (int)(5); return 0; }
+            if (m->fm != 3) kh1_vu1_obj_x13(m->x13, m->recs != 0); /* (P13's vi06 / vi08 / vi09 as its last run leaves them) */
         } else
             kh1_vu1_obj_more(no_pay, nq, 1);
     }
     if (kh1_dma_send_skipped) kh1_dma_send_skipped(1, 1);
     no_res_seq = kh1_natvb_seq;
+    if (m->fm != 3) s->p13++;
     s->drawn++;
     s->packets += m->npk;
     s->groups += m->ng - 1;
@@ -712,8 +1036,10 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     if (e && e->chain == chain) *eo = e;
     /* (2026-11-17, issue 155: P11 and P15 parts too, P18's stream with z not clamped: the program the VU is at now) */
     /* (and P10's, the shadows' untextured strips in the xyz-only layout: its colour nd_10_setup's, F and flags 0) */
-    if (!e || e->chain != chain || !e->ok || (e->g & 1) || (e->g & 2) != ((u32)f2 & 2) ||
-        (e->g & 2 ? e->prog != 10 : e->prog != 18 && e->prog != 11 && e->prog != 15) ||
+    /* (2026-11-20, natobj13: a skinned part, P13's) */
+    if (!e || e->chain != chain || !e->ok || (e->g & 2) != ((u32)f2 & 2) ||
+        (e->g & 1 ? e->prog != 13 || !kh1_natobj_p13
+                  : e->g & 2 ? e->prog != 10 : e->prog != 18 && e->prog != 11 && e->prog != 15) ||
         !(kh1_natobj_progs >> e->prog & 1)) {
         s->no[0]++;
         *why = (int)(0);
@@ -721,10 +1047,11 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     }
     /* (the program the VU is at now; none (the host, a program natone does not replay): the noted one, for the mesh, and
      * the hand-over stops at natone's gate) */
-    if ((num = kh1_vu1_obj_prog()) != (int)e->prog && (e->prog == 10 || (num != 18 && num != 11 && num != 15)))
+    if ((num = kh1_vu1_obj_prog()) != (int)e->prog && (e->prog == 10 || e->prog == 13 || (num != 18 && num != 11 && num != 15)))
         num = -(int)e->prog;
     if (num > 0 && !(kh1_natobj_progs >> num & 1)) { s->no[0]++; *why = (int)(0); return 0; }
-    lin = (num < 0 ? -num : num) == 11 || (num < 0 ? -num : num) == 15 ? KH1_NAT_LIN : 0; /* (pipes.c: P11's z rule) */
+    lin = (num < 0 ? -num : num) == 11 || (num < 0 ? -num : num) == 15 || (num < 0 ? -num : num) == 13 ? KH1_NAT_LIN : 0;
+    /* (pipes.c: P11's z rule; P13's too) */
     if (!no_res_ready()) { s->no[3]++; *why = (int)(3); return 0; }
     /* (2026-11-17: a part run by both z rules, P18 and P11 in one frame in the Second District's fight, has a mesh for
      * each: one rebuilt for the other filled the reserve in Vita3K) */
@@ -743,7 +1070,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     if (m->state != 1) { s->no[m->why < 8 ? m->why : 7]++; *why = (int)(m->why < 8 ? m->why : 7); return 0; }
     /* 2026-11-17 (issue 155): the colour is the draw's (the colour block below), so only F and the program's z rule are
      * the mesh's: another one falls back */
-    if ((m->f != f && !kh1_natobj_fdraw) || m->lin != lin) { s->no[4]++; *why = (int)(4); return 0; }
+    if ((m->fm == 3 && m->f != f && !kh1_natobj_fdraw) || m->lin != lin) { s->no[4]++; *why = (int)(4); return 0; }
     /* (func_0015fd20: 128-byte bone entries when f1 & 1, but 64-byte ones for the xyz-only layout (f2 & 2) whatever f1;
      * 2026-11-17: P10's parts took 128 and drew other bones' matrices, Vita3K's 0.1.1552 fight) */
     stride = f2 & 2 ? 64 : f1 & 1 ? 128 : 64;
@@ -752,7 +1079,7 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
      * light colours and rows are 0 and the vertices' normals 0, so the shader's colour is the block's ambient row, the
      * header's colour as P18 / P11 put it in every vertex (byte k of vf01; c = min(max(c, 0), 255) / 255, the UNORM8
      * the vertex carried) */
-    if (kh1_natobj_pack) return no_draw_groups(m, num, rgba, f, fl, bones, base, stride, s, why);
+    if (kh1_natobj_pack || m->fm != 3) return no_draw_groups(m, num, rgba, f, fl, bones, base, stride, s, why);
     no_pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_LIT_PROG;
     no_pay[0][1] = 1;
     no_pay[0][2] = 1 + m->nb * 2u;

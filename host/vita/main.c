@@ -434,7 +434,10 @@
  *                             before); 1, the default since 2026-11-19: owed, paid before anything that runs on them
  *       natp1call=0           2026-11-18: the shadows' END blocks walked (as before); 1, the default: drawn natively
  *       natobjprog=N          2026-11-18 (issue 155): the programs natobj=2 draws natively, a bit each (bit 18 P18, 11
- *                             P11, 15 P15, 10 P10; default all four, 0x48c00); a part noted or run as another falls back
+ *                             P11, 15 P15, 10 P10, 13 P13; default all five, 0x4ac00); a part noted or run as another falls back
+ *       natobj13=0            2026-11-20 (docs/dma-vif-native.md step 4, fifth): P13's skinned parts back on their chains
+ *                             (natvb13's runs, as before); 1 (the default) natobj=2 draws each from a GPU-skinned mesh
+ *                             of the whole part, its colour and F by draw (natobj.c kh1_natobj_skmesh)
  *       natvb12=0             0.0.42: P12's runs parsed every frame, each vertex's colour lit on the CPU (as before); 1, the
  *                             default: with natvb on, P12's runs cached with their normals and lit by the vertex shader
  *                             (natdraw.h "P12's lit entries"): a hit hands over the stubs, the matrices, the light rows and
@@ -3351,6 +3354,13 @@ static int watchdog(SceSize args, void *argp) {
                                  w->built, w->mesh_us / 1000, w->no[0], w->no[1], w->no[2],
                                  w->no[3], w->no[4], w->no[5], w->no[6], w->no[7], w->reserve_used >> 10, w->reserve_bytes >> 10,
                                  w->resets, kh1_natobj_pack, w->groups);
+                            { /* 2026-11-20 (natobj13): the skinned parts (P13's) */
+                                extern int kh1_natobj_p13;
+                                const u32 *q = w->p13no;
+                                vlog("kh1-vita: [O4] natobj13=%d: %u skinned parts drawn natively; meshes refused: bones %u, a slot "
+                                     "from before the part %u, index stream %u, palette %u, weight %u, room %u, PRIM %u, record %u\n",
+                                     kh1_natobj_p13, w->p13, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);
+                            }
                             vlog("kh1-vita: [O5] natobj=2: %u pictures this window; %u of %u drawn parts native (%u%%)\n",
                                  kh1_vita_pictures - pic0, w->drawn, s->drawn, s->drawn ? w->drawn * 100 / s->drawn : 0);
                             pic0 = kh1_vita_pictures;
@@ -4782,6 +4792,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "natfar") == 0) kh1_natfar = atoi(v); /* 2026-11-18 (docs/dma-vif-native.md 4a): the far meshes from natmap's room */
     else if (strcmp(line, "natobjpack") == 0) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(v); } /* 2026-11-19: one matrix a bone, 62 bones a part */
     else if (strcmp(line, "natobjf") == 0) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(v); } /* 2026-11-19: a part's F by draw (natobj.c no_cb_f) */
+    else if (strcmp(line, "natobj13") == 0) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(v); } /* 2026-11-20: P13's skinned parts native (natobj.c kh1_natobj_skmesh) */
     else if (strcmp(line, "raset") == 0) { extern int kh1_dma_raset; kh1_dma_raset = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md step 4 second) */
     else if (strcmp(line, "natp1call") == 0) { extern int kh1_dma_natp1call; kh1_dma_natp1call = atoi(v); } /* 2026-11-18: the shadows' END blocks */
     else if (strcmp(line, "natmapcall") == 0) { extern int kh1_dma_natmapcall; kh1_dma_natmapcall = atoi(v); } /* 2026-11-18 (docs/dma-vif-native.md 1a / 1b): the map's chains at their send; 2 the default (1a + 1b), 1 1a alone, 0 the walk */

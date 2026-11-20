@@ -679,3 +679,51 @@ row 3 x / y are its light colours' alpha: any value a colour takes, so a fogged 
 y is now a mark no colour holds (-4096, exact in half precision too) and the shader selects by `step(y, mark) *
 step(mark, y)`. shadergen_test adds Gummi-like cases (row 3 x / y colour values, 1.0 among them, with lit normals): the
 vertex's F kept, the alpha with row 3's terms (natdraw.c gum_rgba's arithmetic).
+
+## Step 4, fifth: P13's skinned parts native (2026-11-20, `natobj13=1`)
+
+**Why (0.0.199 on the Vita):** in Traverse Town's third room (world 1, room 3) the game ran at ~10-15 fps for ~70
+windows. A typical window: game code ~1,300-1,500 ms of the 2,000, DMA walks ~620, of which renderer B's mesh ~440 and
+P13 on the VU ~240 ms (24,729 runs, ~10 us each: natvb13's hit path, run by run). natobj drew only rigid parts (P18,
+P11, P15, P10): 1,834 parts a window there went back to their chains as `not a P18 / P11 / P15 part`, all P13's
+(skinned: up to 5 bones a vertex). Over the whole log natobj drew 87,445 parts and sent 91,825 back.
+
+**The change.** natobj now draws a skinned part (layout `g & 1`, program 13) the way it draws a rigid one: one mesh of
+the whole part, built once in its reserve, drawn with the bones' matrices taken from the game's bone buffer.
+- `natobj.c kh1_natobj_skmesh` reads the part's records as P13 does (`vu1_draw.h nd13_core`). Each vertex's bones come
+  from the op 2 index stream: 0-2 name the slot's last op 0 (w 0) bone; 0x100 + n names the op 0 record n qwords after
+  the packet's palette base (w 1), and also loads slot 2. Each bone's pre-weighted position is kept as it is, and a lone
+  bone of weight w != 1 is divided by w (nd13_core's all-bones form). The vertices go in natvb13's GPU-skinned forms
+  (1: at most 2 bones; 2: 4; KH1_NAT_SK5: 5). Their matrix indices are 1 + the bone's place in its group (natobjpack's
+  groups, at most kh1_nat_mats - 2 bones each). Every triangle of each strip is drawn (P13 has no ADC), with natvb13's
+  winding.
+- **Colour and F by draw.** The first matrix index carries KH1_NAT_MI_BYDRAW (0x40). shadergen.c's skinned variants then
+  take the colour from the colour block (u_m[0 .. 3], row k's w; the lit form's block) and F from row 3's x. Without
+  the bit they take the vertex's values, so natvb13's entries are unchanged. One mesh serves any colour and F.
+- **The payload** is natobjpack's: KH1_NAT_LITP_PROG (the colour block copied, every bone folded) and one stub per
+  group, whose form is the part's (`KH1_NAT_VB_SKW`).
+- **The VU state left:** kh1_vu1_obj_draw takes P13 and swaps TOPS once per packet, recording each packet's top. It
+  loads the slots from the bones the part leaves in them. Then kh1_vu1_obj_x13 sets vi06 (the last palette base: its
+  packet's top + qword), vi08 and vi09 (the index stream's position and lane) and i_reg, as nd13_hit does.
+- **Refused** (the part keeps its chain, counted in the `[O4] natobj13` line): a vertex of more than 5 bones; a slot
+  used before the part loads it; an index stream or palette base from an earlier packet; a lone weight not above 0.
+
+Config `natobj13=` (default 1; 0 sends these parts back to natvb13's runs, as before); host `KH1_HOST_NATOBJ13`.
+`natobjprog`'s default gains bit 13 (0x4ac00).
+
+**Checks:**
+- **natobj_test**, on the 11 extracted models. All 45 skinned parts are accepted. Each one is run through P13's own parse
+  (nd13_core, all-bones form) packet by packet, in VU memory at alternating tops, with the registers carried between
+  packets. Every vertex's ST / Q, every bone's position and matrix (36,164) and every triangle index (15,343 triangles)
+  are equal to natobj's mesh, as are the slots, vi06, vi08 and vi09 that the last run leaves. Forms 1 / 2 / 5: 32 / 10 / 3.
+  The test's arena is now 24 MiB, as the Vita's, so its draw section builds the reserve: 113 payloads checked, 45 of
+  them skinned (stub form, bones, F row).
+- **shadergen_test**, `skinbd`: 3,600 cases over every skinned variant with colour. With mi's bit 6, the colour and F are
+  the block's; without it, the vertex's; the position is unchanged.
+- **Host, island route** (`--ovr`, natobj=2, `KH1_HOST_GSQ_CHECK=50`). With natvb13 off (the host's default) natobj13 0
+  and 1 give 0 of 140 differing digests, and natobj13=0 equals the build before this change. With natvb13=2 (the
+  Vita's), natobj13=1 drew 7,470 skinned parts natively with 0 refused, and P13's cached runs fell from 100,571 to 456.
+  77 of 140 digests differ by design: the payloads' layout and draws are different.
+- **The GXM stand-in** (frames 3,200-3,420) is not a reference for these parts. Its pictures leave different
+  parts of Sora black in each of three runs: the CPU-summed path (natvb13=0), natvb13=2, and natobj13=1. The first two
+  both draw correctly on the Vita. natobj13=1 shows the most complete model. The Vita is the check.

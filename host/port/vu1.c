@@ -3173,6 +3173,19 @@ void kh1_vu1_obj_more(u32 (*pay)[4], u32 nqw, u32 nstub) {
     }
     nd_give(ob, nqw);
 }
+/* 2026-11-20 (natobj13): each packet's top in the last hand-over, for kh1_vu1_obj_x13 */
+static u16 ob_tops[BD_MAX];
+static u32 ob_ntops;
+void kh1_vu1_obj_x13(const s32 *x13, int recs) {
+    /* (vu1_draw.h nd13_hit's: vi06 the palette base's qword, vi08 the index stream's, vi09 its lane's routine (0x21 +
+     * 4 x lane), from the packet that set each; an i_reg as nd_13 leaves it after records) */
+    if (x13[0] >= 0 && (u32)x13[0] < ob_ntops) vi[6] = (u16)((ob_tops[x13[0]] + (u32)x13[1]) & (DATA_QW - 1));
+    if (x13[2] >= 0 && (u32)x13[2] < ob_ntops) {
+        vi[8] = (u16)((ob_tops[x13[2]] + (u32)x13[3]) & (DATA_QW - 1));
+        vi[9] = (u16)(0x21 + 4 * (u32)x13[4]);
+    }
+    if (recs) i_reg = 0x44ffc000u;
+}
 int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const u32 *const *slotm, u32 lastw) {
     static const int sbase[3] = { 5, 12, 19 };
     u32 num, ep, epc, i, k, seq;
@@ -3190,6 +3203,7 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
                 ob_have |= 1u << k;
             }
         ob_lastw = lastw;
+        ob_ntops = 0; /* (no tops: P13 is never owed) */
         ob = nd_out();
         memcpy(ob, pay, nqw * 16);
         for (i = 0; i < nstub; i++) {
@@ -3204,7 +3218,9 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
         st.tr_runs += npk;
         return 1;
     }
-    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want || (num != 18 && num != 11 && num != 15 && num != 10)) return 0;
+    if ((prog = bd_prog(&num, &ep, &epc)) < 0 || num != want ||
+        (num != 18 && num != 11 && num != 15 && num != 10 && num != 13)) /* (2026-11-20: P13, natobj13) */
+        return 0;
     settle();
     if (num == 15) vi[13] = 0x8000;
     cl = wl = 1;
@@ -3212,9 +3228,11 @@ int kh1_vu1_obj_draw(u32 want, u32 (*pay)[4], u32 nqw, u32 nstub, u32 npk, const
         if (kh1_vu1_bd_mark) kh1_vu1_bd_mark();
         top = tops;
         itop = itops;
+        ob_tops[i] = (u16)top; /* (npk <= BD_MAX: bd_gate) */
         if (dbf) { dbf = 0; tops = base; }
         else { dbf = 1; tops = (base + ofst) & (DATA_QW - 1); }
     }
+    ob_ntops = npk;
     for (k = 0; k < 3; k++)
         if (slotm[k]) memcpy(vf[sbase[k]], slotm[k], 64);
     ob = nd_out();
