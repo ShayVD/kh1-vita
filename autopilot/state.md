@@ -24,20 +24,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/ppp-native.md"
       ],
       "agent": "aece7098585b3b238"
-    },
-    {
-      "issue": 247,
-      "branch": "auto/247-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-247",
-      "pids": [],
-      "started_at": "2026-11-20T20:57:08Z",
-      "files": [
-        "host/port/natobj.c",
-        "host/port/natdraw.c",
-        "host/null/main.c",
-        "docs/native-map-renderer.md"
-      ],
-      "agent": "a7d712e151c314539"
     }
   ],
   "last_good": "ae552df464113ac4a2e2aa27c16606b962bc7159",
@@ -218,13 +204,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "base": "ae552df464113ac4a2e2aa27c16606b962bc7159",
     "issues": [
       236,
-      248
+      248,
+      247
     ],
     "merges": [
       "621f554f43303199976d28047df20ac4806cf182",
-      "6e07f4bccdefcb9d6d98e4410661380f3a2c0674"
+      "6e07f4bccdefcb9d6d98e4410661380f3a2c0674",
+      "7e9507a026d92a95582e0dbb5d95f531fd2387ac"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -331,3 +319,4 @@ continue.
 - 2026-11-20 20:57 phase 8: batch 32 (#246 #224 #238 #218) PASS and merged (ae552df4): 10 routes exit 0, all scenes same; baseline batch-32. Closed #246, #224, #238; #218 needs-owner (console sndcore A/B). #236 gated into batch 33. Filed #247. Started #240, #244, #247. Vita queue README rewritten for 0.8.243. Vita3K: none.
 - 2026-11-20 21:01 phase 8: #240 out of scope (needs main.c and dmawalk.c), no attempt counted; split into #248 (per-hit counts, started) and #249 (the change, full scope). Vita3K: none.
 - 2026-11-20 21:49 phase 8: #248 gated (PASS) into autopilot-batch-33 with #236; counts noted on #249. #244, #247 running. Vita3K: none.
+- 2026-11-20 22:09 phase 8: #247 gated (PASS) into batch 33; filed #250 (natjc epoch race); closed #231 (deterministic after #238/#247). Batch 33 (#236 #248 #247) testing; #244 running, joins batch 34. Vita3K: none.
