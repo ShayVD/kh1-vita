@@ -2445,6 +2445,7 @@ typedef struct {
     u32 sum, sumok;  /* natonetpl: with the template, room for the walk's summaries of its payloads; filled */
     u32 s13, s13ep, s13ok; /* #227 (natp13hit bit 4): a P13 chain's entries' allocation numbers and its summaries in bd_ar
                             * (the word after them; 0 none), the arena's epoch, filled */
+    u32 tpin; /* #230 (natp13tpl): kh1_natvb_unpins when its entries were last found pinned */
     KH1NatVb *e[BD_MAX];
 } BdChain;
 static BdChain bd_tab[BD_SLOTS];
@@ -2721,9 +2722,11 @@ static u32 *bd_s13(BdChain *c, u32 n, int *ok) {
  * before.  1 on (the default), 0 the key test a packet as before, 2 check mode: each standing template also tested the
  * old way and its image, plan, slots and registers made again from the entries and compared (kh1_vu1_bd_tpl13_n[5]) */
 int kh1_vu1_bd_tpl13 = 1;
-u32 kh1_vu1_bd_tpl13_n[6]; /* chains handed over from a template, their packets; templates made, dropped (a tag or an
-                            * entry changed), not made (too big); check mode: templates that differed */
+u32 kh1_vu1_bd_tpl13_n[7]; /* chains handed over from a template (natone=2's dry passes too), their packets; templates
+                            * made, dropped (a tag or an entry changed), not made (too big); check mode: templates that
+                            * differed; chains whose entries were not read (none out of the lookup since) */
 int kh1_natvb_valid(void); /* (natdraw.c: the cache as the entries were made in it) */
+extern u32 kh1_natvb_unpins; /* (natdraw.c: entries out of the lookup; while it stands, every pinned entry still is) */
 typedef struct {
     u32 a, t0, t2, t3, gen; /* the tag's address and words, the entry's allocation number */
     u32 img, nmat, body, sk; /* the image's qwords, the matrices, the body's word in bd_ar (the plan, then the image) */
@@ -2778,6 +2781,9 @@ static void bd_tpl13_make(BdChain *c, u32 (*tags)[2], u32 n) {
     }
     c->tpl = bd_ar_head + 1;
     c->tep = bd_ar_epoch;
+    c->tpin = kh1_natvb_unpins; /* (its entries all pinned now: the next test need not read them) */
+    for (i = 0; i < n; i++)
+        if (!kh1_natvb0_pinned(c->e[i], tp[i].gen)) c->tpin = kh1_natvb_unpins - 1;
     bd_ar_head = at;
     kh1_vu1_bd_tpl13_n[2]++;
 }
@@ -2893,19 +2899,24 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
         }
     }
     if (kh1_vu1_bd_tpl13 && num == 13 && (tq = bd_tp13_of(c)) != 0) { /* #230 (natp13tpl): the tags and entries as made */
+        /* (pin: an entry has left the lookup since its entries were last found pinned, so each is tested; else all still
+         * are, and none is read) */
+        const int pin = c->tpin != kh1_natvb_unpins;
         int ok = c->rgba == rgba && c->f == f && c->fl == fl && kh1_natvb_valid();
         for (i = 0; i < n; i++) {
-            kh1_natvb0_prefetch(c->e[i]);
+            if (pin) kh1_natvb0_prefetch(c->e[i]);
             __builtin_prefetch((const u32 *)(unsigned long)tags[i][0]);
             __builtin_prefetch(&bd_ar[tq[i].body]);
         }
         for (i = 0; ok && i < n; i++) {
             const u32 *t = (const u32 *)(unsigned long)tags[i][0];
             if (tags[i][0] != tq[i].a || t[0] != tq[i].t0 || t[2] != tq[i].t2 || t[3] != tq[i].t3 ||
-                !kh1_natvb0_pinned(c->e[i], tq[i].gen))
+                (pin && !kh1_natvb0_pinned(c->e[i], tq[i].gen)))
                 ok = 0;
             else total += tq[i].img + tq[i].nmat * 4;
         }
+        if (ok && pin) c->tpin = kh1_natvb_unpins;
+        kh1_vu1_bd_tpl13_n[6] += ok && !pin;
         if (ok && kh1_vu1_bd_tpl13 == 2) { /* check mode: the old key test, and all the hit reads made again, say the same */
             static u32 im[2 + 2 * 256][4];
             static s16 pl[KH1_NAT_MATS];
@@ -2950,7 +2961,8 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
     }
     if (skip && kh1_natvb_pld && !tp && !tq)
         for (i = 0; i < n; i++) kh1_natvb_pld_pay2(c->e[i], (const u32 *)(unsigned long)tags[i][0] + 4);
-    if ((tp || tq) && kh1_natvb_pld) /* (the template's: each packet's matrices, by its plan) */
+    if ((tp || (tq && skip)) && kh1_natvb_pld) /* (the template's: each packet's matrices, by its plan; P13's, as its old
+                                                  * path, when the hash did not bring them in) */
         for (i = 0; i < n; i++) {
             const u32 *d = (const u32 *)(unsigned long)tags[i][0] + 4;
             const s16 *pl = (const s16 *)(const void *)&bd_ar[tp ? tp[i].body : tq[i].body];
@@ -3141,10 +3153,8 @@ static int bd_draw(u32 (*tags)[2], u32 n, int dry, int shaped) {
         }
         for (s = 0; s < 3; s++)
             if (reg[s] != vf[sb13[s]]) memcpy(vf[sb13[s]], reg[s], 64);
-        if (!dry) {
-            kh1_vu1_bd_tpl13_n[0]++;
-            kh1_vu1_bd_tpl13_n[1] += n;
-        }
+        kh1_vu1_bd_tpl13_n[0]++; /* (natone=2's dry passes too: what its comparison covered) */
+        kh1_vu1_bd_tpl13_n[1] += n;
     }
     /* (#227, natp13hit: each slot's matrix now, the register or the last load's qword in the chain) */
     const int p13 = !tp && !tq && num == 13 && (kh1_vu1_p13hit & 2), rb13 = p13 && rb && kh1_rbtime == 2;

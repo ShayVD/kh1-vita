@@ -333,11 +333,11 @@ static void host_clock_report(void) {
                     }
                     { /* #230 (natp13tpl): natone's P13 chains from their template */
                         extern int kh1_vu1_bd_tpl13;
-                        extern u32 kh1_vu1_bd_tpl13_n[6];
+                        extern u32 kh1_vu1_bd_tpl13_n[7];
                         printf("kh1-host: natp13tpl=%d: %u P13 chains (%u packets) from their template, %u templates made, %u "
-                               "dropped, %u not made; check mode: %u differed\n", kh1_vu1_bd_tpl13, kh1_vu1_bd_tpl13_n[0],
-                               kh1_vu1_bd_tpl13_n[1], kh1_vu1_bd_tpl13_n[2], kh1_vu1_bd_tpl13_n[3], kh1_vu1_bd_tpl13_n[4],
-                               kh1_vu1_bd_tpl13_n[5]);
+                               "dropped, %u not made; %u with no entry read; check mode: %u differed\n", kh1_vu1_bd_tpl13,
+                               kh1_vu1_bd_tpl13_n[0], kh1_vu1_bd_tpl13_n[1], kh1_vu1_bd_tpl13_n[2], kh1_vu1_bd_tpl13_n[3],
+                               kh1_vu1_bd_tpl13_n[4], kh1_vu1_bd_tpl13_n[6], kh1_vu1_bd_tpl13_n[5]);
                     }
                 }
             }

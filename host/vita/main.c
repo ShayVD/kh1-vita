@@ -2808,12 +2808,13 @@ static int watchdog(SceSize args, void *argp) {
                         }
                         { /* #230 (natp13tpl; vu1.c bd_tpl13_make) */
                             extern int kh1_vu1_bd_tpl13;
-                            extern u32 kh1_vu1_bd_tpl13_n[6];
-                            static u32 q0[6];
+                            extern u32 kh1_vu1_bd_tpl13_n[7];
+                            static u32 q0[7];
                             vlog("kh1-vita: natp13tpl=%d: %u P13 chains (%u packets) from their template, %u templates "
-                                 "made, %u dropped, %u not made; check mode: %u differed\n", kh1_vu1_bd_tpl13,
-                                 kh1_vu1_bd_tpl13_n[0] - q0[0], kh1_vu1_bd_tpl13_n[1] - q0[1], kh1_vu1_bd_tpl13_n[2] - q0[2],
-                                 kh1_vu1_bd_tpl13_n[3] - q0[3], kh1_vu1_bd_tpl13_n[4] - q0[4], kh1_vu1_bd_tpl13_n[5] - q0[5]);
+                                 "made, %u dropped, %u not made; %u with no entry read; check mode: %u differed\n",
+                                 kh1_vu1_bd_tpl13, kh1_vu1_bd_tpl13_n[0] - q0[0], kh1_vu1_bd_tpl13_n[1] - q0[1],
+                                 kh1_vu1_bd_tpl13_n[2] - q0[2], kh1_vu1_bd_tpl13_n[3] - q0[3], kh1_vu1_bd_tpl13_n[4] - q0[4],
+                                 kh1_vu1_bd_tpl13_n[6] - q0[6], kh1_vu1_bd_tpl13_n[5] - q0[5]);
                             memcpy(q0, kh1_vu1_bd_tpl13_n, sizeof q0);
                         }
                         if (kh1_rbtime) { /* 2026-11-13 (rb-handover, vu1.h): the mesh sends by part, the refusals by why */

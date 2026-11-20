@@ -454,6 +454,10 @@ struct KH1NatVb {
     const u32 (*gkq)[4];
 };
 static u32 vb_gen; /* 0.0.51: the last allocation's number */
+/* #230 (vu1.c natp13tpl): entries that left the lookup (vb_unmap) and resets; while it stands still, every entry that
+ * was live and findable still is, with its allocation number (an entry is freed or its slot reused only after it
+ * leaves the lookup), so kh1_natvb0_pinned would say yes for each */
+u32 kh1_natvb_unpins;
 static KH1NatVb vbe[VB_ENTRIES];
 static s32 vb_bucket[VB_BUCKETS];
 static u32 vb_head_e, vb_n;              /* the ring of entries: the oldest at vb_head_e, vb_n of them */
@@ -553,6 +557,7 @@ void kh1_natvb_reset(void) {
     vb_home_next = 0;
     for (i = 0; i < VB_BUCKETS; i++) vb_bucket[i] = -1;
     for (i = 0; i < VB_ENTRIES; i++) vbe[i].live = vbe[i].inmap = 0;
+    kh1_natvb_unpins++; /* (#230) */
     memset(vb_cand, 0, sizeof vb_cand);
     memset(vb_cnext, 0, sizeof vb_cnext);
     vb_head_e = vb_n = 0;
@@ -576,6 +581,7 @@ static void vb_unmap(KH1NatVb *e) {
     s32 *p;
     u32 b;
     if (!e->inmap) return;
+    kh1_natvb_unpins++;
     if (e->prog & 0x100u) kh1_natvb_map_drops++; /* (VB0_PROG, below) */
     b = vb_key(e->src, e->lim, e->prog, e->rgba, e->f, e->flags) & (VB_BUCKETS - 1);
     for (p = &vb_bucket[b]; *p >= 0; p = &vbe[*p].next)
