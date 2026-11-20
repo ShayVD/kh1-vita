@@ -878,3 +878,64 @@ still the limit, and the pictures a window up by about the same share while it i
   #232's `kh1-arm-gxm` does the same, so it is not this change), then goes on: a picture run to 8,880 took ~2 hours.
   Worth a look if host picture runs are to stay practical (what the stand-in does every frame there with no picture
   asked for until `KH1_HOST_GXM_START`).
+
+## #248: a hit's hand-over counted, and a hit clocked once
+
+2026-11-20. Measurement only, for #240's follow-up (handing a hit's items over as one op): nothing drawn changes, and
+`gumparts=1` stays opt-in (off by default). Files: host/port/vu1_draw.h (`ndg_hit`, `nd_hand` / `nd_give`,
+`ndg_part` / `ndg_sub`, `kh1_vu1_gumvpc_line`).
+
+### What changed
+
+- **The counts.** `gumparts=1 by entry:` (`kh1_vu1_gumvpc_line`, the console's watchdog and the host's end) ends with
+
+      the hits' hand-over: N hits, a hit I items, K kicks, Q GS queue ops; R clock reads a timed hit (T)
+
+  counted in `ndg_hit` for every natgummivb hit (both paths): items are the entry's payloads (`nd_out`,
+  `kh1_natvbgum_payload`, `nd_give`), kicks its texture changes between them (`kh1_vu1_kick`, on the console
+  `path1_kick` -> `kh1_gsq_put(w_kick)`), and queue ops the change of gsqueue.c's `kh1_gsq_puts` over the hit (0 with
+  the GS queue off: a host run without `KH1_HOST_GSQ=1`, or a fork child). `R` is the clock reads `gumparts` made in a
+  timed hit, from the run's first read to its hand-over part (`ndg_part`, `ndg_sub`), over `T` timed hits. Each
+  read's own cost lands in some part's time, so `R` times one read's cost (~0.7 µs on the Vita, a system call) is
+  what `gumparts=1` adds to a timed hit.
+- **A hit clocked once.** `nd_give` (and `nd_hand`) time themselves 1 hand-off in 8 with their own sampler. Inside a
+  hit, with `gumparts=1` on, they no longer do: the items' hand-over is timed only by `gumparts`' payloads part (one
+  read before the items, one after). With `gumparts=1`, `kh1_vu1_nd_hand_us` (the `vu1 programs:` line's hand-off
+  time) so leaves out the Gummi hits' hand-over; it is in the hits' `payloads` part instead. With `gumparts=0` nothing
+  changes.
+
+### Host evidence
+
+`gummi_en.txt` on the ARM host (`kh1-arm` under qemu-arm, `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_TRACE=2
+KH1_HOST_VU1=1 KH1_HOST_CLOCK=1 KH1_HOST_GUMPARTS=1`, frames to 8,100):
+
+| run | hits | items a hit | kicks a hit | GS queue ops a hit | clock reads a timed hit | the hits' payloads part |
+| --- | --- | --- | --- | --- | --- | --- |
+| fork at 7,200 (`KH1_HOST_FORK`, no GS queue), frames 7,200-8,100 | 339,816 | 1.2 | 0.4 | 0.0 | 10.3 | 18,604 ms |
+| whole run with `KH1_HOST_GSQ=1` (the console's path: pool rooms, reference ops) | 355,525 | 1.2 | 0.4 | 1.6 | 10.3 | 3,270 ms |
+
+Almost all the run's hits are in frames 7,200-8,100 (339,816 of 355,525). A hit puts one queue op per item and one per
+kick (1.2 + 0.4 = 1.6), nothing more. So handing a hit's items over as one op would cut about 0.6 ops a hit on this
+route (1.6 to 1.0, or to 1 op holding the kicks too). That is less than the "one op per payload" picture in #211's new
+work suggested: most hits already have a single item. The ten clock reads a timed hit are what `gumparts=1` adds to
+the console's figures: ~7 µs on a timed hit, and since the parts scale timed hits x8, ~7 µs on the average hit spread
+over all its parts. Four of the reads fall inside the hand-over part (`matrices`, `home`, `payloads` and the part's
+end), about 3 µs of the ~11 µs a hit #211's table read for it (249 ms for 21,740 hits). Take the hits' time from a
+run without `gumparts=1`, and the split from a run with it.
+
+### The console run that prices #240's follow-up
+
+`gumparts=1` on the `gummi` route (`cdasync=0 snd=0 gumparts=1`, as `runtime/hw-pr210/dg-on`), the medians of the
+windows in frames 7,200-8,100. From the `gumparts=1 by entry:` line: the hits, items, kicks and GS queue ops a hit
+(expected about 1.2 / 0.4 / 1.6 if the console's batches are the host's), the clock reads a timed hit, and the hits'
+`payloads` part. With the same route's `vu1:` and `walk split` lines from a run without `gumparts=1`, that says what
+one op a hit would save: (queue ops a hit - 1) times the cost of a queue op (`kh1_gsq_put`'s copy and ring step) times
+the hits a window.
+
+### New work found
+
+- Host fork children never have the GS queue (`KH1_HOST_FORK` forks no threads), so their hand-over goes the direct
+  way (`nd_hand` -> the GS decode on the game thread: 18.6 s of payloads against 3.3 s with the queue). Hand-over
+  timings from fork children are not the console's; take them from a whole run with `KH1_HOST_GSQ=1`.
+- The host has no window for the `gumparts=1` lines short of a fork; a `KH1_HOST_GUMPARTS_FROM=N` (host/null/main.c)
+  that resets them at frame N would give the GS-queue run frames 7,200-8,100 alone.

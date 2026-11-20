@@ -406,6 +406,28 @@ void kh1_natvb_publish(u32 seq) {
     }
 }
 
+/* #247: the GPU's done count as the test of seq should see it (the host's threaded runs).  On the Vita it is the GPU's
+ * progress.  On the host with the frame's GPU work on its own thread (KH1_HOST_GPUQ=1) the number is published by that
+ * thread, so a test made by the game thread raced it and the allocator's answers (and natobj's reserve reset) varied
+ * from run to run, as natmap's did (#238, natmap.c nm_behind).  When seq is not yet done and the host has set
+ * kh1_natvb_gpu_sync (host/null/main.c host_natsync, KH1_HOST_NATSYNC, on by default), it is called (the queues behind
+ * the game thread emptied: every frame ended so far has published its number, as with no threads) and the number read
+ * again.  The Vita leaves it 0: the number as before.  (Its own pointer, not natmap's: natdraw.c's tests link without
+ * natmap.c) */
+void (*kh1_natvb_gpu_sync)(void);
+u32 kh1_natvb_syncs, kh1_natvb_sync_behind; /* (the host's waits; those still behind after: seq in a frame not ended) */
+u32 kh1_natvb_done_for(u32 seq) {
+    u32 done = kh1_natvb_done;
+    __sync_synchronize();
+    if ((s32)(seq - done) <= 0 || !kh1_natvb_gpu_sync) return done;
+    kh1_natvb_syncs++;
+    kh1_natvb_gpu_sync();
+    done = kh1_natvb_done;
+    __sync_synchronize();
+    if ((s32)(seq - done) > 0) kh1_natvb_sync_behind++;
+    return done;
+}
+
 #define VB_ENTRIES 12288 /* 2026-11-06: 4096 before natvbmap (the map's batches: ~600 a Dive picture); 0.0.45: 8192 was full in the
                          * 0.0.44 log's Destiny Islands (8192 of 8192, ~160 dropped a window) before natvb3's P2 / P3 entries */
 #define VB_BUCKETS 8192
@@ -604,8 +626,7 @@ static u32 ring_at(VbRing *r, u32 len) {
 /* the oldest entry freed when the GPU is done with it (1), else dropped from the lookup (0) */
 static int vb_free_oldest(void) {
     KH1NatVb *e = &vbe[vb_head_e];
-    u32 done = kh1_natvb_done;
-    __sync_synchronize();
+    u32 done = e->seq ? kh1_natvb_done_for(e->seq) : kh1_natvb_done; /* (#247) */
     if (e->seq && (s32)(e->seq - done) > 0) {
         vb_unmap(e);
         return 0;
@@ -647,9 +668,7 @@ u32 kh1_natvb_ahead_out, kh1_natvb_ahead_freed, kh1_natvb_ahead_held;
 static int vb_ahead_on(void) { return kh1_natvb_ahead > 0 && kh1_natvb_ahead <= 8; }
 static int vb_head_done(void) {
     const KH1NatVb *e = &vbe[vb_head_e];
-    u32 done = kh1_natvb_done;
-    __sync_synchronize();
-    return !e->seq || (s32)(e->seq - done) <= 0;
+    return !e->seq || (s32)(e->seq - kh1_natvb_done_for(e->seq)) <= 0; /* (#247) */
 }
 static void vb_ahead_free(void) { /* the entries out of the lookup ahead that the GPU is done with: freed */
     while (vb_scout && vb_head_done()) {
@@ -661,6 +680,8 @@ static void vb_ahead(void) { /* an allocation does not fit: a margin ahead of th
     u32 m = (vr_gpu.size >> 4) * (u32)kh1_natvb_ahead, k, fl = 0, done;
     if (vb_sg >= m) return;
     if (kh1_natvb_ahead_hot < 100) { /* the guard: one answer while the GPU's done count stands still */
+        /* (#247: only called with the head in flight, after vb_head_done's sync: on the host the number read here is
+         * then the one a run with no threads has) */
         done = kh1_natvb_done;
         __sync_synchronize();
         if (vb_hold <= 0 || done != vb_hold_done) {
