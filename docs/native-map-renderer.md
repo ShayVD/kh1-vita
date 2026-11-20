@@ -1475,3 +1475,50 @@ Vita's 0.0.198 stretch. **`texoom=1` is the default** (0.0.199); `texoom=0` give
 
 Owed: the Vita run of the same walk (0.0.199): the stretch at or near 30 pictures a second, `texrefuse`'s "no memory"
 near 0, `loose textures` near 0, the `texoom` line's drops counted when the area changes.
+
+## Host runs and the GPU's progress (`KH1_HOST_NATSYNC`, #238, 2026-11-20)
+
+When the room's key or generation changes, `natmap.c` rebuilds the room only once the GPU has read the old room's
+draws: `kh1_natvb_done` (the last natvb sequence number the GPU has finished with) must have reached the room's last
+one (`sh_last_seq`). Until then the chain or cell is walked (`pending`, `keymiss`, natfar's `stale`). Both paths draw
+the same pixels (step 2). On the Vita that test follows the GPU's real progress, and that is intended.
+
+On the host with the frame's GPU work on its own thread (`KH1_HOST_GPUQ=1`), the number is published by that thread
+(`pipes.c w_submit`), so the test became a race between the game thread and the GPU frame's thread. #235 found that
+the `di3scene` route's submission hash and the GS digests' `state` part (it includes gsmem's upload and CLUT-load
+counters) followed natmap's `pending` count one to one (`pending` 0 / 1 / 4 / 9 / 12 / 101, six hashes over 24
+runs), while every run's GS memory, registers, room and event frames and motion traces were the same.
+`KH1_HOST_GPUQ=2` (no thread) gave one hash. This is the likely cause of #231's "hash unreliable under load".
+
+**The change (host only).** The six tests go through one helper, `nm_behind`. When the number is behind and the host
+has set `kh1_natmap_gpu_sync`, natmap calls it and tests again. `host/null/main.c` sets it to `host_natsync`:
+`kh1_gsq_sync()` (the GS worker's ops), then `kh1_recq_drain()` (the recording, and every frame submit posted).
+These are the waits the run's end makes. Every frame ended so far has then published its number, as in a run with no
+threads, so the answer depends only on the game's own order. The hook is set from the game thread and does nothing
+when called from another thread. It is **on by default**. `KH1_HOST_NATSYNC=0` gives the race as before. The run's
+end prints `kh1-host: natsync=1: N waits for the GPU frame's thread at natmap's tests, M of them still behind after`;
+M counts tests where the room's last draws are in the frame not yet ended, which still take the walk.
+
+**The Vita is unchanged:** `host/vita` never sets the hook, so `nm_behind` is the old test, and no other code changed.
+
+**Comparing runs:** `tools/host/hashsum.sh REF.log LOG...` prints one line per run: the hash, a digest of all GS
+digest lines (`all`), one of their memory and register parts only (`memreg`), the count, `pending`, the natsync
+waits, and the first digest frame that differs from REF. Runs of one binary and flags should agree in every column.
+
+**Host check (this branch, ARM Linux build under qemu-arm-static in kh1-armx; the `di3scene` route to frame 7,500
+with #235's flags: `KH1_HOST_VITALIKE=1 TRACE=2 GSQ=1 GSQ_CHECK=250 GPUQ=1 RECQ=1 VU1=1 VU1TR=1 NATIVE=1 WIDE=1
+CLOCK=1 SUBHASH=1`), six threaded runs, two at a time:**
+
+| run | natsync | hash | GS digests (all 30) | memory + registers | `pending` | waits (still behind) |
+| --- | --- | --- | --- | --- | --- | --- |
+| on1, on2 (side by side) | 1 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | 1 (0) |
+| on3 (beside off1) | 1 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | 1 (0) |
+| on4 (beside off2) | 1 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | 1 (0) |
+| off1 | 0 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | – |
+| off2 | 0 | `5a1ba829` | `61827a83` (from frame 3,000) | `ced922fa` | 1 | – |
+
+With natsync on, all four runs give one hash and the same 30 GS digests. One wait happens in the whole route, at the
+cutscene's room reset; after it the GPU has caught up, and the room is rebuilt there. The run without the wait that
+lost the race (off2) walked that chain (`pending 1`), and so had another hash and `state` digests, with the same GS
+memory and registers. The hashes differ from #235's because the branch's code has changed since then. The single
+wait costs nothing measurable (the runs took 184-289 s, set by the VM's load).
