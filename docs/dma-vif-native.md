@@ -647,6 +647,14 @@ Host A/B (island route, natobj=2, `KH1_HOST_GSQ_CHECK=50`): **raset=1 0 of 140 a
 all paid, 4,732 blocks drawn by natfar, 4,617 END blocks native. **raset=1 is the default now** (config `raset=0`
 turns it off). Next: the Vita's numbers; then pay less (an owed set-up whose next send does not read what it leaves).
 
+**Every frame (2026-11-20, review of PR #228).** The divergence above showed only with a digest every frame (frame 3136),
+while the fix was checked one frame in 50. Re-checked every frame: the ARM host (`tools/vita/build.py --linux-arm`,
+kh1-armx under qemu-arm), `di_jump.txt` to frame 7,000 with the EN disc, `KH1_HOST_QUIET=1 VITALIKE=1 NATIVE=1
+TRACE=2 VU1=1 VU1TR=1 NATP0NEAR=0 NATOBJ=2 GSQ=1 GSQ_CHECK=1`, every other switch at the branch's defaults (bowe=2,
+bcall=1, natobjf=1 with the -4096 mark, texoom=1). **raset=1 against raset=0: 7,000 frames compared, 0 differ.** With
+raset=1 (and `KH1_HOST_CLOCK=1` for the counters): 7,661 set-ups owed, 7,661 paid, 0 dropped; 5,894 blocks by natfar;
+1,768 END blocks native; natobj 19,669 parts native, 0 reserve full; bcall 28,753 headers and programs at the call.
+
 ## Step 4, fourth: natobj's F by draw (2026-11-19, `natobjf=1`)
 
 **Why (0.0.198 on the Vita, a walk into a new area):** after the texture stall, windows still swung between 10 and 30
