@@ -416,7 +416,18 @@ the change, so the same-strip timing above is the measurement; qemu's times are 
 
 ### Vita3K
 
-VITA3K_RESULTS
+The VPK of this change (`build/VPK/KH-Vita-0.0.68.vpk` in the worktree), `di3skip` to frame 3,400 with `pppprof=2`
+(runs in `runtime/autopilot/runs/auto-244-1/`). Work counters, not times, are the evidence there:
+
+| run | result |
+| --- | --- |
+| `pppconv=2` | **34,626 strips compared, 0 not the same bytes**; the two makers on the same strips 120 / 136 ms (Vita3K's clock) |
+| `pppconv=1` | the burst's windows: 539,200 strip vertices converted, **317,164 given the vertex three before's (37 %)** |
+| `pppconv=1` against `=0`, the burst's windows (over 3,000 KiB) | w_ppp 389 ms for 43,142 KiB (9.0 us per KiB) against 415 ms for 44,761 KiB (9.3) |
+
+The `di` route (frames=17000) ran clean with `pppconv=1` and `=0` (stop line reached, 0 bad DMA sends, 483,556
+strip vertices reused with it on). The Vita3K run before the change (batch 32's VPK, `pppprof=1`) is the split in
+"Where w_ppp's time goes" above.
 
 ### The console run that would confirm it
 
