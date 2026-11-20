@@ -819,11 +819,12 @@ payloads). With `KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=500`, two runs to frame 9,000
 frames' hand-over digests are the same, and so are the 18 GS digests (state, memory, registers; frames 500-9,000,
 the flight from ~8,400). natvbjoin's counts are the same too (726,918 runs joined).
 
-**Pictures.** No host picture hashes of the flight: the `--gxm` stand-in stalls at frame 4,810 with the recorder on,
-with or without this change (see "New work found"). The hand-over digests above cover what the pictures would: every
-payload and kick VU1's side hands over is the same in every frame, and the GS digests are the same. As for #196 and
-#197, the stand-in has no pipeline for natgummivb's lit entries anyway, so it would not show the ship itself. Look at
-the flight in Vita3K window captures or on the console.
+**Pictures.** The `--gxm` stand-in with the recorder (`KH1_HOST_GSQ_CHECK=1000 KH1_HOST_GXM=51 KH1_HOST_GXM_START=8701
+KH1_HOST_GXM_HASH=1`), to frame 8,880, `gumknown=0` and `1`: the 12 picture hashes of frames 8,720 / 8,771 / 8,822 /
+8,873 (the display, the 3D target and the slot target) are the same, and so are the GS digests. As for #196 and #197,
+the stand-in has no pipeline for natgummivb's lit entries, so the pictures show the rest untouched, not the ship; the
+hand-over digests above are what show the ship's draws are the same. Vita3K window captures or the console should still
+look at the flight.
 
 **Time.** `KH1_HOST_FORK=8600` with four children, gumknown 0 / 1 / 1 / 0 in that order, each to frame 10,000
 (`KH1_HOST_CLOCK=2`: each thread's CPU time; 758,563 Gummi batch runs, of which 698,377 found a kept verdict, 49,389
@@ -872,9 +873,8 @@ still the limit, and the pictures a window up by about the same share while it i
 - `vu1 programs:` shows "4194083 K pairs, 0 ns a pair" for a program in some windows: its pair count goes backwards
   (a run whose `st.insns` is lower after than before, likely the interpreter's `why == 2` path or a run nd_gum
   takes). Cosmetic, but it hides the ns a pair.
-- Host: the `--gxm` binary with `KH1_HOST_GXM` and the recorder on (`KH1_HOST_GSQ=1` or `KH1_HOST_GSQ_CHECK`) prints
-  nothing more after gummi_en.txt's frame 4,810 for 15 minutes and more, with one thread busy, before any Gummi
-  batch. The same happens with #232's `kh1-arm-gxm` (built from autopilot without this change), so it is not this
-  change's. Without the recorder the stand-in sees one frame only. #197's picture runs (2026-11-19) got through, so
-  something merged since then (or the pad's timing under load) is the suspect. It blocks host picture hashes of the
-  flight until found.
+- Host: the `--gxm` binary with `KH1_HOST_GXM` and the recorder on (`KH1_HOST_GSQ_CHECK`; with `KH1_HOST_GSQ=1` the
+  same, those runs were stopped) prints nothing from gummi_en.txt's frame 4,810 for ~25 minutes on the loaded VM (one thread busy, before any Gummi batch;
+  #232's `kh1-arm-gxm` does the same, so it is not this change), then goes on: a picture run to 8,880 took ~2 hours.
+  Worth a look if host picture runs are to stay practical (what the stand-in does every frame there with no picture
+  asked for until `KH1_HOST_GXM_START`).
