@@ -11,20 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 240,
-      "branch": "auto/240-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-240",
-      "pids": [],
-      "started_at": "2026-11-20T20:57:08Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "host/null/gsqueue.c",
-        "docs/tt-room10-walks.md"
-      ],
-      "agent": "a21b4426726ba6a69"
-    },
-    {
       "issue": 244,
       "branch": "auto/244-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-244",
@@ -52,6 +38,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/native-map-renderer.md"
       ],
       "agent": "a7d712e151c314539"
+    },
+    {
+      "issue": 248,
+      "branch": "auto/248-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-248",
+      "pids": [],
+      "started_at": "2026-11-20T21:01:39Z",
+      "files": [
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "docs/tt-room10-walks.md"
+      ],
+      "agent": "a271d8f26b9f17cb6"
     }
   ],
   "last_good": "ae552df464113ac4a2e2aa27c16606b962bc7159",
@@ -341,3 +340,4 @@ continue.
 - 2026-11-20 18:24 phase 8: #246 gated (PASS) into autopilot-batch-32 (pad + doc only: the Kairi skip ends with batch 31's fix); started #236. Vita3K: none.
 - 2026-11-20 19:56 phase 8: #224, #238, #218 gated (PASS) into autopilot-batch-32 with #246; batch 32 testing now (#236 still running, joins the next batch). Vita3K: none.
 - 2026-11-20 20:57 phase 8: batch 32 (#246 #224 #238 #218) PASS and merged (ae552df4): 10 routes exit 0, all scenes same; baseline batch-32. Closed #246, #224, #238; #218 needs-owner (console sndcore A/B). #236 gated into batch 33. Filed #247. Started #240, #244, #247. Vita queue README rewritten for 0.8.243. Vita3K: none.
+- 2026-11-20 21:01 phase 8: #240 out of scope (needs main.c and dmawalk.c), no attempt counted; split into #248 (per-hit counts, started) and #249 (the change, full scope). Vita3K: none.
