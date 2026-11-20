@@ -499,6 +499,25 @@ static int sh_init(void) {
 static int sh_key_set;
 static f32 sh_key_sc[4];
 static u32 sh_key_f, sh_last_seq;
+/* #238: whether the GPU has not yet read every draw of the room (natvb's number behind the room's last).  On the Vita
+ * that is the GPU's progress, and the walk in its place draws the same pixels (docs/native-map-renderer.md, step 2).
+ * The host's threaded runs (KH1_HOST_GPUQ=1) made the answer a race between the game thread and the GPU frame's thread,
+ * so the walk's other commands made the submission hash and the GS digests' state vary from run to run.  The host sets
+ * kh1_natmap_gpu_sync (host/null/main.c, KH1_HOST_NATSYNC, on by default) to a wait for the queues behind this thread
+ * to empty: every frame ended so far then has published its number, as with no threads, and the answer is the same in
+ * every run.  The Vita leaves it 0: nothing changes there. */
+void (*kh1_natmap_gpu_sync)(void);
+u32 kh1_natmap_syncs, kh1_natmap_sync_behind; /* (the host's waits; those still behind after: the room's last frame
+                                               * not ended yet) */
+static int nm_behind(void) {
+    if (!sh_last_seq || (s32)(kh1_natvb_done - sh_last_seq) >= 0) return 0;
+    if (!kh1_natmap_gpu_sync) return 1;
+    kh1_natmap_syncs++;
+    kh1_natmap_gpu_sync();
+    if ((s32)(kh1_natvb_done - sh_last_seq) >= 0) return 0;
+    kh1_natmap_sync_behind++;
+    return 1;
+}
 /* 2026-11-15: the room is one game room's.  natgrid's generation only moves when natgrid's own tables fill (with
  * natmap 3 it records next to nothing), so the game's room changes (host/null/room.c) are counted too: without them a
  * session's rooms piled up in the one reserve until nothing fitted, and a cell of the room before answered for another
@@ -641,7 +660,7 @@ void kh1_natmap_shadow(int kind, const u32 (*tags)[2], u32 ntags, u32 gen) {
     t0 = sh_clock();
     if (nm_stale(gen)) {
         /* (natmap 2: P0's draws read the reserve this lays out again; not before the GPU passed them) */
-        if (kh1_natmap >= 2 && sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) return;
+        if (kh1_natmap >= 2 && nm_behind()) return;
         sh_reset(gen);
     }
     st->chains[kind]++;
@@ -784,7 +803,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
     }
     t0 = sh_clock();
     if (nm_stale(gen)) {
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { /* the last room's draws not all read yet */
+        if (nm_behind()) { /* the last room's draws not all read yet */
             st->pending++;
             return 0;
         }
@@ -802,7 +821,7 @@ int kh1_natmap_draw(const u32 (*tags)[2], u32 ntags, u32 gen, u8 *handled, void 
             return 0;
         }
     } else if (sh_key_set && (memcmp(sc, sh_key_sc, sizeof sc) || f != sh_key_f)) { /* vf31 / F changed: the room again */
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) {
+        if (nm_behind()) {
             st->keymiss++;
             return 0;
         }
@@ -1296,7 +1315,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
         m23_ng = 0;
     }
     if (nm_stale(gen)) {
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->pending++; goto walk; }
+        if (nm_behind()) { st->pending++; goto walk; }
         kh1_natmap23_flush();
         sh_reset(gen);
         memset(m23_key_set, 0, sizeof m23_key_set);
@@ -1307,7 +1326,7 @@ int kh1_natmap23_cell(const u32 *data, u32 qwc, int kind, u32 gen, int first, vo
     if (kh1_natmap_sc) { /* (#153) the scale goes with the draws: the room stays */
         if ((sck = nm_sc_k(sc)) < 0) { st->scbad++; goto walk; }
     } else if (m23_key_set[kind] && memcmp(sc, m23_key[kind], sizeof sc)) { /* vf27 changed: the room again */
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->keymiss++; goto walk; }
+        if (nm_behind()) { st->keymiss++; goto walk; }
         kh1_natmap23_flush();
         sh_reset(gen);
         memset(m23_key_set, 0, sizeof m23_key_set);
@@ -1573,7 +1592,7 @@ int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct
     int prog;
     if (!kh1_natfar || kh1_natmap < 2 || !sh_init()) return 0;
     if (nm_stale(gen)) {
-        if (sh_last_seq && (s32)(kh1_natvb_done - sh_last_seq) < 0) { st->stale++; return 0; }
+        if (nm_behind()) { st->stale++; return 0; }
         sh_reset(gen);
     }
     if (kh1_vu1_far_ready(sc, &f)) prog = 4;

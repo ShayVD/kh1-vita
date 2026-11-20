@@ -126,3 +126,46 @@ Before the fix the run stops at 4,500 still in the skip run, with no room change
 The owner's check, on the card the owner played: skip the courtyard cutscene after the second day's end, or any
 cutscene while a message window is on screen. The skip should reach the next scene after a short black screen. The
 log should show the `taken down by the skip run` line and then `the event's skip run is over`.
+
+## The first-day Kairi-event skip (#246)
+
+2026-11-20, branch `auto/246-1`. #200's notes (`docs/di-room3-game-stall.md`) had a first-day skip whose skip run
+never ended: `di_day2_vita.txt`'s walk to Kairi by the Seaside Shack's pier, CIRCLE at her, START at 5,900 in the
+event that starts at 5,444; no room change by 9,000, the same with `pppffwd=0` and `=1`. That try was made before
+the fix above and its pad was not kept. It is now `tests/host/pads/di_kairi_skip_vita.txt`: `di_day2_vita.txt`'s
+frames to 5,742, then START at 5,900.
+
+**It now ends, and the cause was the same.** Re-run on the autopilot head (batch 31, with `free_taken_down()`) with
+`scenelog=1`, on a copy of the `mc-autopilot` card (`goto=1,0,0`, `skipscenes=1`, `frames=9000`):
+
+```
+kh1-skip: frame 5444: event starts
+kh1-skip: frame 5900: event skipped (the script runs to its end in the game's skip run)
+kh1-skip: frame 5902: window 0 (template 0) taken down by the skip run: its slot freed
+kh1-skip: frame 5902: room VM 21: pc 85 instruction 24 argument 107, stack top 0, flags 00000000
+kh1-skip: frame 5908: the event ended in its skip run: skip run off
+kh1-skip: frame 5908: event ends
+```
+
+Room VM 21 waits in library entry 107 for template 0, whose window was up at the START: the courtyard's hang with
+another template. With the slot freed the skip run is over 8 frames after the START. No room change follows, as
+#200 found for this card (there this talk is not the day's end: the event stays in world 1 room 0, skipped or not),
+and the run plays on to 9,000 with no other event.
+
+| run | window freed | skip run over | after it |
+| --- | --- | --- | --- |
+| host (ARM Linux, qemu-arm), `pppffwd=1` | 5,902 (window 0, template 0) | 5,908 | no event to 9,000 |
+| host, `pppffwd=0` | 5,902 | 5,908 | the same |
+| Vita3K, VPK `batch-31-99e91907` (the head's code), `pppffwd=1` | 5,902 | 5,908 | stop at 9,000 after 164 s (exit 0) |
+
+The `kh1-ppp` census (3 effects live, 3 sound slots) is the same with `pppffwd=0` and `=1` at the skip run's start,
+its end and 30 and 150 frames later. Host logs are in the worktree's `build/r246/`, the Vita3K run in
+`runtime/autopilot/runs/auto-246-1/kairiskip-head/` (neither in Git).
+
+No route was added: `di3skip` already covers a first-day skip (the day's end on the islet, a window up at its START),
+and `dc2skip` covers a library-107 wait on a window the skip run took down. The pad stays for a by-hand check:
+
+```
+KH1_HOST_MC=<a copy of the card> KH1_HOST_GOTO=1,0,0 KH1_HOST_SKIPSCENES=1 KH1_HOST_SCENELOG=1 KH1_HOST_VITALIKE=1
+KH1_HOST_PAD=tests/host/pads/di_kairi_skip_vita.txt KH1_HOST_FRAMES=9000
+```

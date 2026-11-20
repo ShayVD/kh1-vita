@@ -832,7 +832,9 @@
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
  *                             threads on the fourth core (shared with the system).  Refused (no CapUnlocker): with
  *                             no sndcore= line the tick thread and the mixer run on any of cores 0-2 (#213; 0.7.10
- *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch)
+ *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch).
+ *                             #218: 12 (or 1-2) puts them on cores 1-2, never the game thread's core 0; -2 follows
+ *                             the load, core 1 while the GS worker leaves room, core 2 otherwise (docs/sndcore-default.md)
  *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
@@ -1613,7 +1615,12 @@ extern volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_rea
 extern volatile u32 kh1_vita_scene_waits; /* host/vita/gxm.c, session 151 */
 /* native-plan.md stage 0: the port's threads, each one's CPU time per window (the kernel's run clock, so time
  * another thread took from it is not counted), the core it last ran on, and how often it was preempted */
-void kh1_vita_thread_note(int uid, const char *name) { vpk_thread_note(uid, name); } /* the kit's watchdog module */
+extern SceUID kh1_vita_snd_gsw_uid, kh1_vita_snd_gpu_uid; /* audio.c: sndcore=-2 reads their run clocks (#218) */
+void kh1_vita_thread_note(int uid, const char *name) { /* the kit's watchdog module */
+    if (uid >= 0 && strcmp(name, "gs worker") == 0) kh1_vita_snd_gsw_uid = uid;
+    if (uid >= 0 && strcmp(name, "gpu") == 0) kh1_vita_snd_gpu_uid = uid;
+    vpk_thread_note(uid, name);
+}
 /* stage 9: the port override table's mask, and with neonprof=1 each override's calls and est. ms (host/ovr/ovr.h) */
 #include "../ovr/ovr.h"
 static void neon_line(void) {
@@ -1861,6 +1868,10 @@ static int watchdog(SceSize args, void *argp) {
             kh1_vita_gap_max_us = 0;
         }
         jc_diagnostic_report();
+        { /* #218: sndcore=-2 moves the sound between cores 1 and 2 by the last window's load (audio.c) */
+            void kh1_vita_snd_follow(void);
+            kh1_vita_snd_follow();
+        }
         if (kh1_snd_active()) { /* the sound threads (host/vita/audio.c): the mixer's share of the 2 s, the driver's work */
             static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0, snd_interp0;
             static u32 snd_lock0, snd_drain0, snd_dins0;
@@ -5508,7 +5519,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
     else if (strcmp(line, "movies") == 0) kh1_vita_movies = atoi(v); /* movie.c: the movies from the disc image, 0 the stub */
-    else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
+    else if (strcmp(line, "sndcore") == 0) /* #218: "1-2" is 12, cores 1-2 (atoi would read core 1) */
+        kh1_vita_snd_core = strcmp(v, "1-2") == 0 ? 12 : atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
     else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
@@ -5919,6 +5931,9 @@ int main(int argc, char **argv) {
                 /* the sound never shares the walker's core (0.0.19's log: sndcore=3 kept from an earlier test put the
                  * mixer above the walker on core 3, the walker ~1.8 s busy a window) */
                 if (w == 0 && (int)c == kh1_vita_snd_core) kh1_vita_snd_core = c ? 0 : -1;
+                /* #218: sndcore=12 / -2 keep off core 0; a walker on core 1 or 2 leaves them the other */
+                else if (w == 0 && (c == 1 || c == 2) && (kh1_vita_snd_core == 12 || kh1_vita_snd_core == -2))
+                    kh1_vita_snd_core = (int)(3 - c);
                 else if (w == 0 && c == 3 && !snd_core_set) kh1_vita_snd_core = 0;
                 if (w == 0 && kh1_recq_thread && kh1_recq_mask && (int)c == rec_core) /* item B */
                     vlog("kh1-vita: dmaasync: the walker shares core %u with the recording thread (reccore=%d)\n", c, rec_core);
