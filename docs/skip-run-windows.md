@@ -95,6 +95,19 @@ Both runs give the same lines:
 
 The `kh1-ppp` census matches between the two at the skip run's start, its end, and 30 and 150 frames later.
 
+## Vita3K
+
+VPK `build/VPK/KH-Vita-0.0.68.vpk` from this branch, with runs in `runtime/autopilot/runs/auto-243-1/` (not in Git):
+
+| route | result | lines |
+| --- | --- | --- |
+| `dc2skip` | stop at 4,500 after 96 s (exit 0) | the host's lines frame for frame: START 3,330, window 0 (template 1) freed 3,332, world 2 room 4 at 3,476, skip run over 3,490 |
+| `di3skip` | stop at 5,000 (exit 0) | START 4,000, window 0 (template 0) freed 4,002, Disney Castle 4,388, skip run over 4,414: the frames #186 / #201 recorded |
+| `di` | stop at 17,000 (exit 0) | no skip and no window freed; room 1 of the Dive at 11,413 |
+
+`di3skip` also had a window up at its START. That skip still ended, because that script never waits for its window's
+template to close, and its frames are unchanged.
+
 ## Regression route
 
 `autopilot/config.json` route `dc2skip`: `tests/host/pads/dc2_skip_vita.txt`, `goto=2,1,1`,
