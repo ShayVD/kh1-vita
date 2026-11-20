@@ -1146,6 +1146,99 @@ both runs walk the same route by game frame. Over the 2 s windows from frame 3,1
 - No `shot=` pictures: the shot frames (7,401 / 7,441) come after the script leaves room 7. The picture check is
   Vita3K's above.
 
+## The 100 Acre Wood's mini game: joined draws whose base moves back (`natvbreb=1`, #214, 2026-11-20)
+
+**What 0.8.226 showed.** The owner's hand-played run (`runtime/hw-manual-20261119-tt/kh1.log`, world 6 room 7 from
+frame 8,336, entrance 9: Pooh's event, then the mini game with the **Hit** command) runs at 25-29 pictures/s with the
+GPU thread the limit: in the window at frame 11,541 it is busy 1,993 ms of 2,004, 992 ms recording and 1,014 ms
+submitting 53 pictures. The submit is the draws: `gpu ops` has 24,182 draws in 419 ms and 572 scene begins in 183 ms,
+~456 draws a picture. The recording's largest part is the native draws (`r_nat_dir`, 671 ms: joins 232, batcher and
+new commands 208, the matrices' fold 94).
+
+**Why the draws stay apart.** The same window's `natvbjoin` line: 9,081 cached runs joined into the draw before, and
+not joined 11,287 after another command (the CLUT boundary: `natvb CLUT boundary` 11,176 with another palette slot and
+none otherwise state-compatible, so another texture state), 244 another state, 281 a home before the draw's matrices'
+end and **8,270 "no room", all of them "an entry before the draw's or too far after it"**. Those are runs with the same
+state and matrices that fit (Vita3K's `drawstat=1` counts them under "matrices: overlap identical"), refused only
+because of where natvb put their entries: since 0.0.36 (`natvbrel=1`) a joined draw's indices count from its first
+run's entry, so a run whose entry is before it, or more than 64,512 vertices after it, starts a draw of its own. In
+this room natvb's ring is full (10,238 of its 10,240 KiB in use, 932 entries made and 413 dropped a window), so a
+model's parts are made again at the ring's head as they are dropped, and the order of its entries in memory no longer
+follows its draw order.
+
+**The change.** With `natvbreb=1` (config, the Vita's default; `natvbreb=0` turns it off; host `KH1_HOST_NATVBREB=1`,
+off by default there so the host tests keep their expectations) `vb_join` (`host/port/cmdbuf.c`) joins a run whose
+entry is before the draw's first one when the whole draw still fits below index 65,536: the draw's base (`xv`) moves
+back to the run's entry, and the indices it has so far are raised by the distance (a NEON add four at a time; when the draw
+is still its first run alone, the raise is folded into the widening of its 16-bit indices, so it costs nothing). Each
+draw keeps an upper bound of its indices (`xspan`: each run's entry start plus 4,096, the most vertices any natvb entry
+holds), and the join is refused as before when the distance plus that bound passes 65,536, so every index of a joined
+draw stays below 65,536 as `natvbrel=1` promised (its stream still starts at an entry, never at the arena's start: the
+Vita3K wreck that `natvbrel` fixed does not come back). Every entry's vertices start at a multiple of their size in
+natvb's memory, so the distance is whole vertices.
+
+- **A natjc map op's list** (natjc's kept index lists, which natjcext copies into the ring when a run joins after
+  one): on the host route below nearly every refusal (52,493 of 52,495 once the plain draws moved back) was a run
+  whose entry is before such a draw's. With `natvbreb=1` natjcext copies the list for a run before it too, takes its
+  bound from the copy (its largest index, a NEON max: the ring is CPU memory), and the run joins when the list raised
+  by the distance stays below 65,536. If it does not, the copy is drawn as it is and the run on its own (counted "too
+  far"). natjcext's lists are short (the owner's window: 155 lists, 35 KiB, ~58 indices a list).
+- **Not moved back:** a draw from natjcb's or natbjk's kept lists (indices in GPU memory, counted from their first
+  entry), and a natbjoin part's draw from the ring (its bound is not kept; none was refused for it on the route). A
+  draw that moved back is followed by natjcb no further (its list would count from the first run's entry), so it is
+  not kept for the next frame. natbjoin's own grouping of a chain (`host/null/pipes.c`) has the same "entry before"
+  split; moving a part's base back there found no packet on this route (0 in 47,205 chains), so it was left out.
+
+The watchdog adds a line:
+
+```
+kh1-vita: natvbreb=1: N cached runs joined with the draw's base moved back to their entry (I indices raised); far
+refusals: B an entry before the draw's (off O, a kept list's draw K, bound not known U, too far F), A too far after it
+```
+
+(the host prints the same at its end, `kh1-host: natvbreb=...`, when `KH1_HOST_NATVBREB` is set).
+
+**The route (`po7`, `autopilot/config.json`).** `tests/host/pads/po7_vita.txt`: the card's newest save loaded as
+`tt_vita.txt` does, then `goto=6,7,9` asks for the room at the owner's entrance once the player has stood in the field;
+no input after that. On `mc-autopilot` in Vita3K (VPK `autopilot-55ac2d9b`, `$RUNS/auto-214-1/po7a`): the jump at frame
+2,836, Pooh's event 2,860-3,788 (`xa_po_1000`-`1050`), then the mini game (`xl_limit.dat`, as in the owner's run;
+window captures at 5,400 and 6,600 show Sora with **Hit** and Tigger bouncing), which waits for input and draws the
+same view to the route's end at 7,000. The benchmark scene `po7-hundred-acre-mini-game` is frames 4,200-6,900 (nine
+perfcount windows, every one within 1.5 % of the others).
+
+**Checked and counted on the host** (ARM Linux build of this branch with the GXM stand-in, `kh1-arm-gxm` under
+qemu-arm in kh1-armx; the route's pad, a copy of `mc-autopilot`, `KH1_HOST_GOTO=6,7,9 KH1_HOST_SKIPSCENES=1
+KH1_HOST_VITALIKE=1` and the recorder on: `KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=250
+KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_CLOCK=1`).
+The host plays the route at Vita3K's frames (the jump at 2,836, the event 2,860-3,788). `KH1_HOST_NATVBREB=0` against
+`=1`:
+
+| | `natvbreb=0` | `natvbreb=1` |
+| --- | ---: | ---: |
+| GPU draws to frame 4,200 (title, load, the island, the room, Pooh's event) | 348,642 | **302,573 (-13.2 %)** |
+| GPU draws in the benchmark scene, frames 4,200-6,900 (runs to 4,200 and to 6,900, subtracted) | 683,664 (253.2 a frame) | **667,464 (247.2 a frame, -2.4 %)** |
+| GPU draws to frame 5,200 | 601,855 | **549,786 (-8.7 %)** |
+| runs joined with the base moved back, to 6,900 | 0 | 62,269 (33.6 M indices raised, 911 K of them in the scene) |
+| refused as far, to 6,900: before / after | 63,974 / 3,193 | 1,705 (all "too far") / 3,193 |
+| picture hashes (`KH1_HOST_GXM=300 KH1_HOST_GXM_START=4501 KH1_HOST_GXM_HASH=1`: display, 3D and slot targets at 4,799 and 5,099) | | **6 of 6 identical** |
+| GS digests every 250 frames to 5,200 | | **20 of 20 identical** |
+| `KH1_HOST_NATVBCHECK=1` (every joined index against the matrices its draw sets) | 10.8 M indices, 0 outside | 12.9 M indices, 0 outside |
+| natbjoin's check mode (`KH1_HOST_NATBJOIN=2`, with `natvbreb=1`) | | 47,205 chains compared, 0 differed |
+
+Program sets, texture sets, scenes and region sets are the same counts: only draws that already shared every state
+are joined. The qemu-arm recording and submit times moved -2.1 % and -2.4 % over the whole run (three runs sharing a
+loaded VM: not the Vita's milliseconds). The scene's gain is small on the host because its natvb arena keeps a model's
+entries mostly in order there (6.5 far refusals a frame against Vita3K's 25: `drawstat=1` on `autopilot-55ac2d9b`,
+"overlap identical 2,350" in 94 frames); the owner's window had 8,270 (~156 a picture), which `natvbreb=1` would join
+at most. The draws and GPU-thread milliseconds on the Vita are **not measured**: the next batch VPK's `po7` run gives
+Vita3K's draws (perfcount `draws`), and the owner's hardware run the rate.
+
+**Tests.** `make test` (the cmdbuf tests keep `natvbreb` at its host default 0, so `natvbfar`'s "an entry before the
+draw's is a draw of its own" stands). A scratch copy of `tests/host/cmdbuf_test.c` with a `natvbreb` case (not
+committed: `tests/host/` is outside #214's files) passed in kh1-host-test: a run 1,000 vertices before the draw joins
+and its indices count from it (1,000-1,003 then 0-2), a run after it joins from the new base, a second move back
+raises every index so far, a run 64,000 vertices before is a draw of its own, and `natvbreb=0` keeps the old split.
+
 ## The room key in Second District fights (#153, `natmapsc=1`, VPK 0.1.532)
 
 **What happened.** The owner's 0.0.169 run showed natmap giving up on its room in the Second District (world 3, room

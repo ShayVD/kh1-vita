@@ -24,38 +24,38 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "based on auto/217-1"
     },
     {
-      "issue": 230,
-      "branch": "auto/230-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-230",
+      "issue": 232,
+      "branch": "auto/232-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-232",
       "pids": [],
-      "started_at": "2026-11-19T23:05:00Z",
+      "started_at": "2026-11-20T03:40:00Z",
       "files": [
         "host/port/",
         "host/null/main.c",
         "host/vita/main.c",
         "docs/di-room3-cutscene.md"
       ],
-      "note": "based on auto/227-1"
+      "note": "based on auto/230-1"
     },
     {
-      "issue": 214,
-      "branch": "auto/214-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-214",
+      "issue": 233,
+      "branch": "auto/233-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-233",
       "pids": [],
-      "started_at": "2026-11-20T00:05:00Z",
+      "started_at": "2026-11-20T05:45:00Z",
       "files": [
-        "host/null/pipes.c",
         "host/port/",
+        "host/null/pipes.c",
         "host/vita/main.c",
-        "autopilot/config.json",
-        "tests/host/pads/",
+        "tests/host/cmdbuf_test.c",
         "docs/native-map-renderer.md"
-      ]
+      ],
+      "note": "based on auto/214-1"
     }
   ],
-  "last_good": "55ac2d9ba217a200f9c106742374a7dce7a1a7c4",
+  "last_good": "d23d9533867f513c3ff120a2e2cc1af94822f36f",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-24",
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-26",
     "commit": "9afdca282d60707a5b1c3961a84102eed79b0b4c"
   },
   "hardware_runs": [
@@ -189,7 +189,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
-    "count": 20
+    "count": 22
   },
   "round": {
     "n": 1,
