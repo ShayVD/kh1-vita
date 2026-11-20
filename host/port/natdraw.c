@@ -878,6 +878,13 @@ void kh1_natvb_tpl_seq(KH1NatVb *e, u32 seq) {
     e->seq = seq;
     kh1_natvb_hits++;
 }
+/* #232 (vu1.c natp13pay): a chain's n hand-overs noted at once, in order (an entry twice keeps its last number) */
+void kh1_natvb_tpl_seqs(KH1NatVb *const *e, const u32 *seq, u32 n) {
+    u32 i;
+    for (i = 0; i < n; i++) e[i]->seq = seq[i];
+    kh1_natvb_hits += n;
+}
+u32 kh1_natvb_seq_of(const KH1NatVb *e) { return e->seq; } /* (natp13pay's check mode) */
 int kh1_natvb_still_why(const KH1NatVb *e, const u32 *src, u32 lim, u32 prog, u32 rgba, u32 f, u32 flags) {
     if (!vb_ready || vb_mem_was != kh1_natvb_mem) return 1;
     if (!e->live) return 2;
