@@ -444,3 +444,121 @@ The rest of the strips' cost is the GS model's `gs_strip`, each triangle's 24-wo
 three GPU vertices' copies, and the run's put into the recording ring; the records' per-send start (`w_send`, the
 draw record found again each record) and the 14 % of A+D-led records with sprites. A form-specific path for the quad
 packets (the GS model's counts and the GPU vertices made in one pass from the packed qwords) is the next candidate.
+
+## The quad packets in one pass (issue 251, `pppquad`)
+
+### What it does
+
+After issue 244 the quad packets' strips (above: 73 % of the burst's records) still took two passes on the GS
+worker. `gs_strip` (gsregs.c) read the packed qwords, wrote each vertex's eight GS model words and its draw bit into
+`strip_buf` and kept the draw record's extent; then pppgpu's strip hook (`pg_strip_hook`, pipes.c) read them back,
+counted the draw bits, converted each vertex (`pc_strip_chunk`) and copied the triangles out. And each record's
+first vertex (XYZF3, right after the tag's PRE PRIM, which empties the draw record found) went alone through
+`gs_kick` to find the draw record, so each record took two trips through the bulk decoder's loop.
+
+`pppquad=1` (config.txt; host `KH1_HOST_PPPQUAD`; **the default**, taken with `pppconv=1`) gives such a strip one
+pass. While pppgpu's run hooks are pipes.c's, `gs_strip` hands a strip that is XYZF2 (not pppstrip's XYZ2), has no
+full-screen X stretch and ends with a drawing vertex (so it draws at least one triangle) to pipes.c's `pq_hook`:
+
+- step 0 opens or joins the pppgpu run as `pg_strip_hook` did (the same `pg_joins` / `pg_open`, and pppgpu=2's look);
+- step 1, `pq_strip`, goes once over the packed qwords: each vertex's GS model words into `strip_buf` (as `gs_strip`
+  makes them), the extent of XY (XYOFFSET taken off once at the end), the draw bit, and the GPU vertex (pc_strip_chunk's
+  arithmetic, now the shared `pc_vert`; a vertex whose words repeat the one three before takes its GPU vertex); then
+  the triangles from the draw bits (`pc_tri` and `prim_sig`, written straight into the run's buffer);
+- `gs_strip1` (gsregs.c) then sets what `gs_strip`'s loop set after it (kicks, the strip's first four for `gs_quad`,
+  ST / RGBAQ / Q, the vertex queue) and draws as before (`gs_strip_draws`: the draw count, `gs_quad`, GS memory's
+  marks).
+
+With it on, the bulk decoder (`kh1_gs_packed_stq_xyzf`) finds the draw record itself (`gs_kick`'s `gs_find`) when a
+strip starts with an empty queue after its PRIM, so the record's 32 vertices go to `gs_strip` in one piece; that
+vertex is XYZF3 and never draws, so the model and the chunk are the same. The chunk's bytes, the GS model's state and
+the order of every call into GS memory and the recorder are the old path's.
+
+`pppquad=0` is the off switch (`gs_strip` and `pg_strip_hook` as before). `pppquad=2` is the check mode: each strip
+taken also goes through `gs_strip`'s loop from the GS model's state before (`ck_save` / `ck_load`, the sprite check's
+snapshot of the whole model) and through `pc_strip_chunk`; the GS model's state, `strip_buf`, the triangle count and
+`gs_quad`'s vertex must be the same, and the chunk must be `pc_strip_chunk`'s and `gc_strip_chunk`'s bytes. Both ways
+are timed on the same strips, taking turns at going first. `pppconv=0` or `=2` keep their own maker (no one pass). The
+watchdog's and the host's `pppquad=` line gives the strips, the vertices converted and reused, the triangles and the
+check counts; with it on the `pppconv=` line counts only the strips left to `pc_strip_chunk`.
+
+What one pass removes, per strip: the second walk over the vertices (eight words read back a vertex), the draw-bit
+count and the queued vertices' copy, and per record the first vertex's separate `gs_kick` and the second trip
+through the decoder's loop with its strip hook call. What stays is the same in both: each vertex's words and
+conversion, each triangle's 24-word signature (`prim_sig`, which the GPU thread's batcher reads until a draw is
+steady) and its three GPU vertices.
+
+### Checked
+
+Host: ARM build under qemu (`kh1-armx`), `di3skip` to frame 3,300 (`KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1
+KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_GSQ=1 KH1_HOST_GPUQ=1 KH1_HOST_QUIET=1`, the `mc-autopilot` card,
+`KH1_HOST_GOTO=1,3,10 KH1_HOST_SKIPSCENES=1`, `di3_skip_vita.txt`):
+
+| run | result |
+| --- | --- |
+| `pppquad=2 pppgpu=2` | **45,046 strips compared, 0 with differences** (GS model state, `strip_buf`, triangles, chunk against `pc_strip_chunk` and `gc_strip_chunk`); 78,590 pppgpu joins checked, 0 with a state op or lookup, 0 chunks not the same bytes |
+| `pppquad=1` | all 45,046 strips of the route's pppgpu runs taken in one pass (788,878 vertices converted, 401,186 reused, 585,984 triangles); the `pppconv=` line counts 0 left to `pc_strip_chunk` |
+| GS digests every 50 frames (`KH1_HOST_GSQ_CHECK=50`), `pppquad=0`, `=1`, `=2` | **66 / 66 identical** in every run, and the same as the first build of this change |
+| picture hashes every 101 frames from 2,851 (`kh1-arm-gxm`, `KH1_HOST_GXM=101 KH1_HOST_GXM_START=2851 KH1_HOST_GXM_HASH=1`), `pppquad=0` against `=1` | **all 12 hash lines (display, 3D and slot targets of frames 2,928-3,231) identical** |
+
+Vita3K (`build/VPK/KH-Vita-0.0.69.vpk` in the worktree, `di3skip` to frame 3,400 with `pppprof=2`, runs in
+`runtime/autopilot/runs/auto-251-1/di3skip-quad{0,1,2}`): all three reached the stop line with 0 bad DMA sends; with
+`pppquad=2`, **34,121 strips compared in the burst's windows, 0 with differences**.
+
+### Measured
+
+The check mode times both ways on the same strips in one run, each going first in turn. Host (thread CPU time
+under qemu, the shared VM; each run alone in the VM unless noted):
+
+| build | one pass | `gs_strip` + `pc_strip_chunk` | |
+| --- | --- | --- | --- |
+| second build, four runs | 277 / 312 / 312 / 296 ms | 303 / 340 / 395 / 337 ms | -8 to -21 % |
+| the same build, five runs side by side in the VM | 585 ms | 453 ms | +29 % (the VM's load) |
+| the final build, three runs (another session's run beside them) | 739 / 481 / 335 ms | 827 / 567 / 355 ms | -6 to -15 % |
+
+Vita3K (its clock, the burst's three windows):
+
+| build | one pass | `gs_strip` + `pc_strip_chunk` |
+| --- | --- | --- |
+| second build (`KH-Vita-0.0.68-pq1.vpk`) | 145 ms | 135 ms (+7 %) |
+| the final build (`KH-Vita-0.0.69.vpk`), after taking the extent out of the vertex loop | 121.2 ms | 121.0 ms (the same) |
+
+The check mode sees only the strip itself. What it leaves out is per record: the first vertex's own `gs_kick`, the
+second trip through the decoder's loop and its strip hook call. w_ppp's whole time a KiB in the burst's windows
+(`pppprof=2`, over 8,000 KiB a window), Vita3K:
+
+| build | `pppquad=1` | `pppquad=0` |
+| --- | --- | --- |
+| second build | 357 ms for 44,766 KiB (7.97 us a KiB) | 364 ms for 44,763 KiB (8.13) |
+| final build | 345 ms for 44,764 KiB (7.71 us a KiB) | 373 ms for 44,758 KiB (8.33) |
+
+Host, final build, the same route (`pppprof=2`, three runs side by side): w_ppp 1,359 ms with it on, 1,254 off. Two
+runs that share the VM differ by more than the change, as in issue 244.
+
+Read together: the one pass is not slower than the two passes it replaces on the same strips, and it is up to a few
+tens of per cent faster under qemu. In Vita3K w_ppp a KiB is 2 to 8 % lower with it on, but the same-strip timing
+there shows no gain. Neither qemu nor Vita3K is an A9. On the console the change saves loads, the draw-bit count
+and a call a record and adds no work. Expected (not measured): w_ppp_ref a few per cent lower in the burst. The
+game thread stays the limit there, so the picture rate may not move.
+
+The last version moved the extent out of the vertex loop. In the first combined loop the A9 build kept the extent,
+UV and the X shift on the stack, and their loads and stores ate up the loads saved: Vita3K timed that version 7 %
+slower. Vita compiler output (`arm-vita-eabi-objdump` of `pq_strip`) is how to check a new version of the loop.
+
+### The console run that would confirm it
+
+As for issue 244, with `pppquad=0` against the default: from `goto=1,3,10` (or a save before the islet at sunset),
+`pppprof=2` in both, each held through the event's first ~1,000 frames. Compare `w_ppp_ref`'s ms a KiB in the burst
+windows (`pppnative=1: ... KiB owned` over ~20,000), the GS worker's busy ms and the pictures a window. In those
+windows the `pppquad=` line must show strips made in one pass. `pppquad=2` once gives the same-strip timing on the
+A9.
+
+### What is left
+
+The strips' remaining cost is the same in both ways: each triangle's signature (24 words hashed; the GPU thread's
+batcher reads it until a draw is steady, so it cannot be left out without changing what the batcher sees), the
+triangles' GPU vertex copies (96 bytes each), the conversion of the vertices that do not repeat, and per record
+`w_send` (the GS model's draw records cleared) and `gs_find` (the draw record and its texture target found again for
+each record, though the 192 quad records of a frame mostly share a state). Keeping the draw record across records
+that share a state would change what `kh1_gs_draws` returns for a send, so it needs its own check. The 14 % of
+A+D-led records with sprites are untouched.
