@@ -24,7 +24,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/ppp-native.md"
       ],
       "agent": "aece7098585b3b238",
-      "last_commit_at": "2026-11-20T22:40:54Z"
+      "last_commit_at": "2026-11-20T23:44:18+00:00"
     },
     {
       "issue": 198,
@@ -34,9 +34,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "started_at": "2026-11-20T23:18:01Z",
       "files": [
         "host/port/",
-        "docs/tt-room10-walks.md"
+        "docs/tt-room10-walks.md",
+        "host/vita/main.c"
       ],
-      "agent": "ab678c0a4d344dfcd"
+      "agent": "ab678c0a4d344dfcd",
+      "last_commit_at": "2026-11-21T00:14:26+00:00",
+      "reported": true
     }
   ],
   "last_good": "fc937ac6fa3f48b8f52575da3169f356978c6b2c",
@@ -319,3 +322,4 @@ continue.
 - 2026-11-20 22:09 phase 8: #247 gated (PASS) into batch 33; filed #250 (natjc epoch race); closed #231 (deterministic after #238/#247). Batch 33 (#236 #248 #247) testing; #244 running, joins batch 34. Vita3K: none.
 - 2026-11-20 23:17 phase 8: batch 33 (#236 #248 #247) PASS and merged (fc937ac6): 10 routes exit 0; tt walk vu1.kicks +0.006/frame was timing (batch 33 rerun 0.040 = batch 32 x2); baseline batch-33. Closed #236, #248, #247. #244 running. Vita3K: none.
 - 2026-11-20 23:18 phase 8: started #198 (Gummi CPU-parsed batches; asked to check #241 too).
+- 2026-11-21 00:48 phase 8: #198 gated (PASS), held out of batch: needs a Vita gummore= switch in host/vita/main.c (held by #244); worker entry kept, files widened to main.c. Asked owner to stop #224's orphaned kh1-host-test containers (jolly_agnesi, trusting_yonath; docker stop was denied to me). Vita3K: none.
