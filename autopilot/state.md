@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 8,
   "workers": [],
-  "last_good": "fc937ac6fa3f48b8f52575da3169f356978c6b2c",
+  "last_good": "0ca9891f7981812e95e69ca65625a25ff3d00f69",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-33",
-    "commit": "fc937ac6fa3f48b8f52575da3169f356978c6b2c"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-34",
+    "commit": "0ca9891f7981812e95e69ca65625a25ff3d00f69"
   },
   "hardware_runs": [
     {
@@ -159,6 +159,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "question": "sound thread core default: sndcore=1, -1 (current), 12 or -2",
       "default_taken": "keep -1 (float over cores 0-2) until the console A/B",
       "switch": "sndcore="
+    },
+    {
+      "issue": 254,
+      "question": "gummore= default after #198 (draws +34%, uniform uploads +35%, vertex KiB -80%, no CPU parsing)",
+      "default_taken": "gummore=3 (on); batch 34 passed with the gummi counter moves explained as #198's trade",
+      "switch": "gummore="
     }
   ],
   "attempts": {
@@ -181,21 +187,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 34,
-    "lane": 8,
-    "branch": "autopilot-batch-34",
-    "base": "e5205b3f94a7c4504664f0a0727444423c862cec",
-    "issues": [
-      244,
-      198
-    ],
-    "merges": [
-      "49b1215228d49286fa52077c09c6f812973c017b",
-      "7f3ed7482a7089efd90aed9407f2906107dcdb66"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -307,3 +299,4 @@ continue.
 - 2026-11-21 00:48 phase 8: #198 gated (PASS), held out of batch: needs a Vita gummore= switch in host/vita/main.c (held by #244); worker entry kept, files widened to main.c. Asked owner to stop #224's orphaned kh1-host-test containers (jolly_agnesi, trusting_yonath; docker stop was denied to me). Vita3K: none.
 - 2026-11-21 01:11 phase 8: #244 gated (PASS) into autopilot-batch-34; filed the quad-packet follow-up and the window-lag issue. #198 adding its gummore= Vita key. Vita3K: none.
 - 2026-11-21 01:50 phase 8: #198 regated with gummore= (PASS) into batch 34 with #244; batch 34 testing. Filed the wide-entry homes follow-up. Vita3K: none.
+- 2026-11-21 02:42 phase 8: batch 34 (#244 #198) PASS and merged (0ca9891f): 10 routes exit 0; gummi draws +33.6%/uni.uploads +35.2% vs vtx.kib -79.8% is #198's trade (same in gummore=0/3 runs), default kept on, needs-owner #254. Closed #244, #198. Vita queue: gummore and pppconv A/Bs added. Vita3K: none.
