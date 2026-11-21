@@ -2050,6 +2050,7 @@ static void gum_more_report(void) {
            "vertices compared\n", kh1_natvbgum_more, kh1_natvbgum_more_n[0], kh1_natvbgum_more_n[1], kh1_natvbgum_more_n[2],
            kh1_natvbgum_more_n[3], kh1_natvbgum_more_n[4], kh1_natvbgum_more_n[5]);
 }
+static void gum_home_report(void); /* (#207, by kh1_natvbgum_at) */
 #endif
 void kh1_natvbgum_more_env(void) {
 #ifndef KH1_VITA
@@ -2058,6 +2059,7 @@ void kh1_natvbgum_more_env(void) {
     done = 1;
     if (getenv("KH1_HOST_GUMMORE")) kh1_natvbgum_more = atoi(getenv("KH1_HOST_GUMMORE")) & 3;
     atexit(gum_more_report); /* (a host run that met a Gummi batch prints the line at its end) */
+    atexit(gum_home_report); /* (#207) */
 #endif
 }
 
@@ -2240,11 +2242,23 @@ u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*m
  * a home h = k x nmat (k < gumhome, h + nmat <= natmats) at or after the end of the one before it (the same home when its
  * matrices are the one before's, so the hit's payloads and the ops pipes.c merges by equal matrices share it), and an
  * entry at h is a copy of e with h added to every vertex's matrix and colour block index (made on first use, in the same
- * ring, stale with e).  gumhome 0 or 1: every hit at home 0, as before.  kh1_natgumhome_n: hits at home 0, hits from a
- * copy at a home past 0, copies made, copies not made (no room: drawn at home 0).  Game thread only; declared where
+ * ring, stale with e).  gumhome 0 or 1 (or -1): every hit at home 0, as before; -N: N homes without #207's moves (below).
+ * kh1_natgumhome_n: hits at home 0, hits from a copy at a home past 0, copies made, copies not made (no room: drawn at
+ * home 0).  Game thread only; declared where
  * it is used (vu1_draw.h, host/vita/main.c, host/null/main.c) */
 int kh1_natgumhome = 8;
 u32 kh1_natgumhome_n[4];
+extern u32 kh1_natgumhome_mv[2];
+u32 kh1_natgumhome_rel[6]; /* #207 (host): hits past home 0 of their chain's first entry: in reach, before it, too far after;
+                           * of another entry: the same three */
+#ifndef KH1_VITA
+static void gum_home_report(void) {
+    const u32 *g = kh1_natgumhome_rel;
+    printf("kh1-host: gumhome=%d: hits past home 0 from their chain's first entry: of the same entry %u in reach, %u "
+           "before it, %u too far after; of another entry %u, %u, %u; copies moved into reach %u, left out of it %u\n",
+           kh1_natgumhome, g[0], g[1], g[2], g[3], g[4], g[5], kh1_natgumhome_mv[0], kh1_natgumhome_mv[1]);
+}
+#endif
 static u32 gh_end, gh_nm, gh_h, gh_valid;
 static u32 gh_m[KH1_NAT_MATS * 16]; /* (#198: up to KH1_NAT_MATS, was KH1_GUM_BLKS + 2) */
 /* e's copy at home h: found, or made from e (its vertices read back once, the indices from their cached copy) */
@@ -2329,31 +2343,75 @@ static KH1NatVb *gum_copy(KH1NatVb *e, u32 h) {
     kh1_natgumhome_n[2]++;
     return v;
 }
+/* #207 (docs/tt-room10-walks.md "#207"): the GPU thread joins a run only when its vertices lie at or after the draw's
+ * first run's, within VB_JOIN_SPAN vertices of them (cmdbuf.c vb_join, natvbrel).  A copy is made where the ring's head
+ * was when it was first used, so most hits of a chain (the hits from one at home 0 on, each at a home past the one
+ * before: one GPU draw where the state allows) are of other entries whose copies may lie before the chain's first entry
+ * or too far after it ("no room": 7,914 + 766 of the host flight's 8,680 Gummi refusals).  With gumhome > 0 such a copy
+ * is made again at the ring's head (the old one left out of the lookup, freed once the GPU is done with it) when that
+ * puts it in reach: the head at or after the chain's first entry, near enough.  A copy so moved stays in reach of every
+ * later chain whose first entry is behind the head, so moves stop once the ring stands still.  gumhome = -N: N homes
+ * without the moves (#197's placement, the A/B switch).  kh1_natgumhome_mv: copies moved, copies out of reach left
+ * where they were (the head out of reach too) */
+u32 kh1_natgumhome_mv[2];
+#define GUM_SPAN (65536u - 1024u) /* (cmdbuf.c VB_JOIN_SPAN) */
+static int gum_reach(const u8 *base, const u8 *a, u32 nv) {
+    return a >= base && (u32)(a - base) / sizeof(KH1GpuVertLit) + nv < GUM_SPAN;
+}
 KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
-    u32 h, k;
+    static const u8 *base; /* (#207: the chain's first entry's vertices) */
+    u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome);
     KH1NatVb *v;
-    if (kh1_natgumhome < 2 || kh1_natvb_dry || !nmat || nmat > KH1_NAT_MATS || nmat * 2 > kh1_nat_mats) {
+    if (homes < 2 || kh1_natvb_dry || !nmat || nmat > KH1_NAT_MATS || nmat * 2 > kh1_nat_mats) {
         kh1_natgumhome_n[0]++;
         return e;
     }
     if (gh_valid && nmat == gh_nm && !memcmp(mats, gh_m, nmat * 64)) h = gh_h; /* (the one before's matrices: its home) */
     else {
         k = (gh_end + nmat - 1) / nmat;
-        if (k >= (u32)kh1_natgumhome || (k + 1) * nmat > kh1_nat_mats) k = 0;
+        if (k >= homes || (k + 1) * nmat > kh1_nat_mats) k = 0;
         h = k * nmat;
         memcpy(gh_m, mats, nmat * 64);
         gh_nm = nmat;
         gh_valid = 1;
     }
     v = h ? gum_copy(e, h) : e;
+    if (v && h && base && kh1_natgumhome > 0 && !gum_reach(base, (const u8 *)v->v, v->nv)) {
+        /* #207: out of the chain's reach: made again at the head when the head is in reach (a copy is at most a vertex
+         * past the head's offset, rounded to the vertex size) */
+        if (gum_reach(base, kh1_natvb_mem + vr_gpu.head, e->nv + 1)) {
+            KH1NatVb *w;
+            vb_unmap(v);
+            w = gum_copy(e, h);
+            if (w) {
+                v = w;
+                kh1_natgumhome_mv[0]++;
+            } else
+                v = 0;
+        } else
+            kh1_natgumhome_mv[1]++;
+    }
     if (!v) {
         kh1_natgumhome_n[3]++;
         h = 0;
         v = e;
     }
+    if (!h) base = (const u8 *)v->v;
     gh_h = h;
     gh_end = h + nmat;
     kh1_natgumhome_n[h ? 1 : 0]++;
+#ifndef KH1_VITA
+    { /* #207 (host): where the hit's vertices lie from its chain's first (home 0) entry's, by vb_join's natvbrel rule */
+        static const void *bsrc;
+        if (!h) bsrc = v->src;
+        else if (base) {
+            const u8 *a = (const u8 *)v->v;
+            u32 w = v->src == bsrc ? 0 : 3;
+            w += a < base ? 1 : (u32)(a - base) / sizeof(KH1GpuVertLit) >= GUM_SPAN ? 2 : 0;
+            kh1_natgumhome_rel[w]++;
+        }
+    }
+#endif
     return v;
 }
 
