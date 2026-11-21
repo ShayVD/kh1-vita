@@ -580,7 +580,7 @@ static struct CkState ck_st[3];
 static void ck_save(struct CkState *t);
 static void ck_load(const struct CkState *t);
 static int ck_same(const struct CkState *a, const struct CkState *b);
-static u32 strip_chk[KH1_GS_STRIP_MASK + KH1_GS_STRIP_MAX * 8];
+static u32 strip_chk[KH1_GS_STRIP_MASK + KH1_GS_STRIP_MAX * 8], chk_seq;
 static u32 gs_strip1_pass(const u32 *q, u32 n, u32 p, u32 *quad_out) {
     KH1GsDraw *k = &draws[cur];
     KH1GsContext *c = &gs.ctx[p >> 9 & 1];
@@ -620,25 +620,39 @@ static u32 gs_strip1(const u32 *q, u32 n, u32 p) {
         gs_strip_draws(p, nd, quad);
         return n;
     }
-    /* (the check mode) */
+    /* (the check mode: the two ways from the same state, in turn first, so neither is always timed second) */
     ck_save(&ck_st[0]);
-    t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    nd = gs_strip1_pass(q, n, p, &quad);
-    t1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    ck_save(&ck_st[1]);
-    memcpy(strip_chk, strip_buf, (KH1_GS_STRIP_MASK + (nq + n) * 8) * 4);
-    ck_load(&ck_st[0]);
-    t2 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    nd2 = gs_strip_loop(q, n, p, 0, &quad2);
-    kh1_gs_strip1_hook(2, p, 0, nq + n, nq, strip_buf, 0);
-    t3 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
-    ck_save(&ck_st[2]);
+    if (++chk_seq & 1) {
+        t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd = gs_strip1_pass(q, n, p, &quad);
+        t1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[1]);
+        memcpy(strip_chk, strip_buf, (KH1_GS_STRIP_MASK + (nq + n) * 8) * 4);
+        ck_load(&ck_st[0]);
+        t2 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd2 = gs_strip_loop(q, n, p, 0, &quad2);
+        kh1_gs_strip1_hook(2, p, 0, nq + n, nq, strip_buf, 0);
+        t3 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[2]);
+    } else {
+        t2 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd2 = gs_strip_loop(q, n, p, 0, &quad2);
+        kh1_gs_strip1_hook(2, p, 0, nq + n, nq, strip_buf, 0);
+        t3 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[2]);
+        memcpy(strip_chk, strip_buf, (KH1_GS_STRIP_MASK + (nq + n) * 8) * 4);
+        ck_load(&ck_st[0]);
+        t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        nd = gs_strip1_pass(q, n, p, &quad);
+        t1 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
+        ck_save(&ck_st[1]);
+    }
     bad = nd != nd2 || quad != quad2 || !ck_same(&ck_st[1], &ck_st[2]) ||
           memcmp(strip_chk, strip_buf, (KH1_GS_STRIP_MASK + (nq + n) * 8) * 4);
     s[0] = (s32)(t1 - t0);
     s[1] = (s32)(t3 - t2);
     kh1_gs_strip1_hook(3, p, 0, bad, nq + n, strip_buf, s);
-    gs_strip_draws(p, nd2, quad2); /* (gs_strip's own state and strip_buf: kept) */
+    gs_strip_draws(p, nd2, quad2); /* (the state and strip_buf the second way left: the same when nothing differed) */
     return n;
 }
 

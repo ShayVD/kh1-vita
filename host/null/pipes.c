@@ -1661,32 +1661,22 @@ static u32 pq_strip(u32 prim, const u32 *q, u32 n, u32 nq, u32 *d, s32 *s) {
     u32 *m = d, *o = pg_buf + pg_qw * 4, *sig;
     KH1GsVert *v = (KH1GsVert *)(d + KH1_GS_STRIP_MASK);
     const u32 xs = (u32)s[0], uv = (u32)s[7], nn = nq + n;
-    const s32 ox = s[1], oy = s[2];
-    s32 x0 = s[3], x1 = s[4], y0 = s[5], y1 = s[6];
-    u32 j, t, nt = 0, sq, nv = nq, reused = 0;
+    u32 j, t, nt = 0, sq, reused = 0, xlo = 0xFFFF, xhi = 0, ylo = 0xFFFF, yhi = 0;
     KH1GpuVert gv[KH1_GS_STRIP_MAX], *w;
     PcK k;
     pc_k(&pg_vc, &k);
-    /* the triangles first, from the XYZF3 bits only, so each is put where the chunk keeps it as its vertex draws */
-    for (t = nq, j = 0; j < n; j++, t++) nt += t >= 2 && !(q[j * 12 + 11] >> 15 & 1);
-    sq = (nt + 3) / 4;
-    o[0] = nt;
-    o[1] = o[2] = o[3] = 0;
-    sig = o + 4;
-    w = (KH1GpuVert *)(o + 4 + sq * 4);
     for (j = 0; j < KH1_GS_STRIP_MASK; j++) m[j] = 0;
     for (t = 0; t < nq; t++) pc_vert(&k, &v[t], &gv[t]); /* (nq <= 3: none repeats one three before) */
-    for (t = nq; t < nn; t++, q += 12) {
+    for (t = nq; t < nn; t++, q += 12) { /* each vertex's words, extent, draw bit and GPU vertex */
         KH1GsVert *a = &v[t];
-        u32 xy = (q[8] & 0xFFFF) | (q[9] & 0xFFFF) << 16;
-        s32 x, y;
+        u32 xy = (q[8] & 0xFFFF) | (q[9] & 0xFFFF) << 16, x, y;
         xy = (xy & 0xFFFF0000u) | ((xy + xs) & 0xFFFF); /* (gs_strip's, no stretch) */
-        x = (s32)(xy & 0xFFFF) - ox;
-        y = (s32)(xy >> 16) - oy;
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
+        x = xy & 0xFFFF; /* (the extent of XY itself: XYOFFSET taken off once, below) */
+        y = xy >> 16;
+        if (x < xlo) xlo = x;
+        if (x > xhi) xhi = x;
+        if (y < ylo) ylo = y;
+        if (y > yhi) yhi = y;
         a->xy = xy;
         a->z = q[10] >> 4 & 0xFFFFFF;
         a->f = q[11] >> 4 & 0xFF;
@@ -1701,16 +1691,31 @@ static u32 pq_strip(u32 prim, const u32 *q, u32 n, u32 nq, u32 *d, s32 *s) {
         } else {
             pc_vert(&k, a, &gv[t]);
         }
-        if (nv < 3) nv++;
-        if (nv == 3 && !(q[11] >> 15 & 1)) { /* XYZF2 with a full queue draws: its triangle (pc_strip_chunk's) */
+        /* XYZF2 with a full queue (from the third vertex on) draws; XYZF3 (ADC) only queues */
+        if (t >= 2 && !(q[11] >> 15 & 1)) {
             m[t >> 5] |= 1u << (t & 31);
-            pc_tri(&k, prim, &gv[t - 2], &gv[t - 1], &gv[t], w);
-            *sig++ = prim_sig(prim, a - 2, 3);
-            w += 3;
+            nt++;
         }
     }
+    sq = (nt + 3) / 4;
+    o[0] = nt;
+    o[1] = o[2] = o[3] = 0;
+    sig = o + 4;
+    w = (KH1GpuVert *)(o + 4 + sq * 4);
+    for (t = 2; t < nn; t++) { /* the triangles (pc_strip_chunk's) */
+        if (!(m[t >> 5] >> (t & 31) & 1)) continue;
+        pc_tri(&k, prim, &gv[t - 2], &gv[t - 1], &gv[t], w);
+        *sig++ = prim_sig(prim, v + t - 2, 3);
+        w += 3;
+    }
     for (j = nt; j < sq * 4; j++) o[4 + j] = 0;
-    s[3] = x0, s[4] = x1, s[5] = y0, s[6] = y1;
+    { /* the draw record's extent: XYZ's 12.4 X / Y less XYOFFSET's (gs_strip's) */
+        s32 x = (s32)xlo - s[1], X = (s32)xhi - s[1], y = (s32)ylo - s[2], Y = (s32)yhi - s[2];
+        if (x < s[3]) s[3] = x;
+        if (X > s[4]) s[4] = X;
+        if (y < s[5]) s[5] = y;
+        if (Y > s[6]) s[6] = Y;
+    }
     pq_at = pg_qw;
     pq_k = 1 + sq + nt * 3 * GC_GQ;
     pg_qw += pq_k;
