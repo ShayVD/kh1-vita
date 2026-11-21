@@ -252,3 +252,16 @@ arrival is 14 frames earlier than without the switches, and the counters differ 
 `tex.kib` +40 %), so a baseline taken without the switches does not compare with these routes: the next baseline
 has to be run with them. The scenes keep their frame ranges and windows (2,100, 900 and 900 frames counted).
 
+## The dcscene route (#222)
+
+`dcscene`: `dc_scene_en.txt` (New Game through the Dive's start, then no input), `goto=2,0,2 cdasync=0 snd=0
+scenelog=1 frames=12500`, 900 s. The goto leaves the Dive for Disney Castle's courtyard (world 2 room 0) at 3,373;
+the room's script plays Donald's walk and moves to the library (world 2 room 3) at 7,625 and back to world 1 at
+11,589. No save folder is needed. Four Vita3K runs (`runtime/autopilot/runs/auto-222-1/dc-*`, ~220 s each) hit the
+same frames, and two VPKs' counters were the same in both benchmark scenes:
+
+- `dc-courtyard-still` (3,600-3,900): the 512 x 512 still the GPU thread converts every picture (`tex.kib` ~345 a
+  frame);
+- `dc-library-shadow-chains` (10,800-11,400): up to five shadow chains a picture, 5.2 scenes a frame.
+
+See docs/disney-castle-gpu.md.
