@@ -549,7 +549,9 @@ static u32 ixm_bytes;
  * Shop from a save made there) natmap laid out every P0 cell before the reset that made the copy, so the joins widened
  * those cells' indices from bytes no one wrote and the room's P0 map drew nothing (black).  Every writer asks for it
  * here first; it is made once (the arena's size does not change) */
+void kh1_natvb_epoch_hand(void);
 void kh1_natvb_mirror_ready(void) {
+    kh1_natvb_epoch_hand(); /* (#250: natmap's and natobj's frees handed to the recording before they write) */
     if (kh1_natvb_mirror && kh1_natvb_mem && kh1_natvb_bytes && ixm_bytes != kh1_natvb_bytes) { /* (0.0.54) */
         free(kh1_natvb_ixm);
         kh1_natvb_ixm = (u8 *)malloc(kh1_natvb_bytes);
@@ -564,16 +566,67 @@ static void vb_mirror(const KH1NatVb *e) {
  * (its entries' bytes may then be another entry's).  The GPU thread keeps joined index lists across frames; a list
  * whose runs' memory lies in pages none of whose counts moved since it was made still reads the same entries */
 volatile u32 kh1_natvb_page_epoch[KH1_NATVB_PAGES];
+/* #250: the counts handed to the recording in the game's order (the host's threaded runs).  The game thread bumps the
+ * counts above (here, natmap.c gpu_reset, natobj.c no_res_reset) and the recording thread read them live (cmdbuf.c
+ * jc_psum), so when a recording saw a bump depended on how far that thread lagged: with natvb's ring full
+ * (KH1_HOST_NATVBMB=2) natjc's lists made and dropped, and so the submission hash, varied from run to run.  With the
+ * host's sync on (kh1_natvb_gpu_sync set: KH1_HOST_NATSYNC, on by default) and KH1_HOST_NATEPOCH not 0, the game thread
+ * hands every change of the counts over as an op in the GS queue's order (kh1_natvb_epoch_hand: the GS queue's
+ * consumer puts it on the recording queue, as pipes.c puts its own ops), and the recording thread reads its copy,
+ * kh1_natvb_page_epoch_rec, which then holds the counts as of the records it is recording.  The hand-over runs after
+ * every bump here and before natmap / natobj write into the arena (kh1_natvb_mirror_ready), so a record that can name
+ * memory freed and written again comes after the counts that say so.  The Vita sets no hook: jc_psum reads the live
+ * counts as before and nothing is handed over */
+u32 kh1_natvb_page_epoch_rec[KH1_NATVB_PAGES];
+void kh1_gsq_put_bytes(void (*fn)(const u32 *, const u32 *, u32), const u32 *args, u32 nargs, const void *data, u32 bytes)
+    __attribute__((weak));
+void kh1_recq_put(void (*fn)(const u32 *, const u32 *, u32), const u32 *args, u32 nargs, const u32 *data, u32 nqw)
+    __attribute__((weak));
+#ifndef KH1_VITA
+char *getenv(const char *);
+#endif
+int kh1_natvb_epoch_rec(void) { /* (the hook is set before the threads start; the switch read once) */
+    static int on = -1;
+    if (!kh1_natvb_gpu_sync) return 0;
+    if (on < 0) {
+        const char *s = 0;
+#ifndef KH1_VITA
+        s = getenv("KH1_HOST_NATEPOCH");
+#endif
+        on = !(s && s[0] == '0' && !s[1]);
+    }
+    return on;
+}
+static void vb_epoch_rec(const u32 *a, const u32 *d, u32 nqw) { /* (the recording's side: the last counts put) */
+    (void)a;
+    if (nqw >= KH1_NATVB_PAGES / 4) memcpy(kh1_natvb_page_epoch_rec, d + (nqw - KH1_NATVB_PAGES / 4) * 4, sizeof kh1_natvb_page_epoch_rec);
+}
+static void vb_epoch_gs(const u32 *a, const u32 *d, u32 nqw) { /* (the GS queue's consumer: the recording queue's producer) */
+    if (kh1_recq_put) kh1_recq_put(vb_epoch_rec, a, 0, d, nqw);
+    else vb_epoch_rec(a, d, nqw);
+}
+void kh1_natvb_epoch_hand(void) {
+    static u32 sent[KH1_NATVB_PAGES];
+    u32 i;
+    if (!kh1_natvb_epoch_rec()) return;
+    for (i = 0; i < KH1_NATVB_PAGES && sent[i] == kh1_natvb_page_epoch[i]; i++) ;
+    if (i == KH1_NATVB_PAGES) return;
+    for (i = 0; i < KH1_NATVB_PAGES; i++) sent[i] = kh1_natvb_page_epoch[i];
+    if (kh1_gsq_put_bytes) kh1_gsq_put_bytes(vb_epoch_gs, 0, 0, sent, sizeof sent); /* (never joined: always its data) */
+    else vb_epoch_gs(0, sent, KH1_NATVB_PAGES / 4);
+}
 static void vb_pages_freed(u32 off, u32 len) {
     u32 p, q, sz = kh1_natvb_bytes / KH1_NATVB_PAGES;
     if (!sz || !len) return;
     q = (off + len - 1) / sz;
     for (p = off / sz; p <= q && p < KH1_NATVB_PAGES; p++) kh1_natvb_page_epoch[p]++;
     __sync_synchronize();
+    kh1_natvb_epoch_hand(); /* (#250) */
 }
 void kh1_natvb_reset(void) {
     u32 i;
     for (i = 0; i < KH1_NATVB_PAGES; i++) kh1_natvb_page_epoch[i]++; /* (0.0.55: every page's memory is free again) */
+    kh1_natvb_epoch_hand(); /* (#250) */
     kh1_natvb_map_drops++; /* (0.0.63) */
     kh1_natvb_mirror_ready();
     vb_home_next = 0;
