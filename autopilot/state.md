@@ -11,20 +11,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 253,
-      "branch": "auto/253-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-253",
-      "pids": [
-        52225
-      ],
-      "started_at": "2026-11-21T15:59:19Z",
+      "issue": 261,
+      "branch": "auto/261-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-261",
+      "pids": [],
+      "started_at": "2026-11-21T20:31:21Z",
       "files": [
-        "host/port/",
-        "tests/",
-        "docs/tt-room10-walks.md"
+        "tests/host/vu1feed_test.c",
+        "tests/host/shadergen_test.c",
+        "host/include/platform/natdraw.h",
+        "host/include/platform/vertex.h",
+        "host/port/vu1_draw.h"
       ],
-      "agent": "aee8cfda26ca36ed1",
-      "last_commit_at": "2026-11-21T17:31:52+00:00"
+      "agent": "a47c1adb29d4403c9"
     }
   ],
   "last_good": "5d17ee95197686e043c8f5856adb3cdc7db46e4e",
@@ -222,7 +221,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 259,
+    "step": 3,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-39",
+    "started_at": "2026-11-21T20:35:00Z"
+  },
   "batch": {
     "n": 39,
     "lane": 8,
@@ -234,7 +240,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "merges": [
       "3d312e5b580ecb91c9f581a4bd80412d0966197b"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -376,3 +382,4 @@ continue.
 - 2026-11-21 14:50 phase 8: batch 38 (#220) PASS and merged (5d17ee95, VPK 0.8.250): 9 routes exit 0; Gummi flight differs from batch 37 only by the gummore=0 default (#254), confirmed by autopilot f9718585 matching batch 38; baseline batch-38. Closed #220. Started #222 (world 2 GPU dips; runs alone). Two setup-error runs (zsh did not split route args: ap-f9718585-38/gummi-setup1,2). Vita3K: none.
 - 2026-11-21 15:59 phase 8: #222 worker incomplete (submit-time cut needs vitaGL): closed #222 as wrong scope, filed #256 #257 #258 #260, gated its branch (doc, dcscene route, dlsro) as #259 into batch 39. Started #253 (gummi wide-entry homes; gummore=0 default noted). Vita3K: none.
 - 2026-11-21 17:52 phase 8: #253 committed 2cf69b6a, still checking (make test). Batch 39 holds #259 and waits for it. Vita3K: none.
+- 2026-11-21 20:31 phase 8: #253 incomplete (wide homes gain ~1%, gummore=3 only): closed as wrong scope, branch kept; filed #261 (tests+comments from it) and #262 (Linux selftest >50 min). Batch 39 (#259) testing (build c1af883f + routes). Started #261. Vita3K: none.
