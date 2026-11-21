@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 8,
   "workers": [],
-  "last_good": "a92011f30efe73cc929e5841390539a3bd02720b",
+  "last_good": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-36",
-    "commit": "a92011f30efe73cc929e5841390539a3bd02720b"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-37",
+    "commit": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1"
   },
   "hardware_runs": [
     {
@@ -165,6 +165,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "question": "gummore= default after #198 (draws +34%, uniform uploads +35%, vertex KiB -80%, no CPU parsing)",
       "default_taken": "gummore=3 (on); batch 34 passed with the gummi counter moves explained as #198's trade",
       "switch": "gummore="
+    },
+    {
+      "at": "2026-11-21T09:10Z",
+      "decision": "Owner: finish current work, open a PR from autopilot into main, make a build for a Vita test. Loop stopped after batch 37; restart only when the owner says so, after the Vita test and merge to main. Not started: #249, #253, #220, #222, #226, #229, #234, #241."
     }
   ],
   "attempts": {
@@ -187,21 +191,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 37,
-    "lane": 8,
-    "branch": "autopilot-batch-37",
-    "base": "4af8fc4b6f1136db523a44512b817458d27c54bb",
-    "issues": [
-      252,
-      207
-    ],
-    "merges": [
-      "29595ebf79a532e4600086fd65f33800ce115e95",
-      "14238969dfc9cbcf4b32895145c7495af5aec54f"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -326,3 +316,4 @@ continue.
 - 2026-11-21 07:08 phase 8: started #207 (gumhome no-room; told about #253) and #252 (watchdog window lag).
 - 2026-11-21 07:52 phase 8: #252 gated (PASS) into autopilot-batch-37; #207 running. Note: earlier per-window readings of owner logs (#244) may be one window off at burst edges. Vita3K: none.
 - 2026-11-21 08:41 phase 8: #207 gated (PASS) into batch 37 with #252; batch 37 testing; no workers. Vita3K: none.
+- 2026-11-21 09:10 phase 8: batch 37 (#252 #207) PASS and merged (c9ea5ca0): 10 routes exit 0; gummi vtx.kib -9.7% better, rest same; baseline batch-37. Closed #252, #207. Loop stopped for the owner's PR and Vita test. Vita3K: none.
