@@ -109,6 +109,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "PR #255 build (batch 37, c9ea5ca0)",
       "eboot_sha1": "37513757dc07233c512c186fbe7a87cd1a21458b",
       "note": "owner asked; readback identical; owner config untouched"
+    },
+    {
+      "what": "PR #255 console runs (0.8.248, c9ea5ca0)",
+      "at": "2026-11-21",
+      "dir": "runtime/hw-pr255",
+      "result": "13 runs rc=0, 0 short buffers. Skips: dc_002 and Kairi skips end. sndcore DI 28.2/27.9/28.3 (1/-1/12), DJ fight 26.9/28.8/28.4: keep -1. Gummi flight 19.1 both gummore=3 and 0 (3 costs ~6% GPU thread). Islet burst w_ppp worst 600/660/703 ms (default/quad0/conv0), pictures/s same."
     }
   ],
   "perf_candidates": [],
