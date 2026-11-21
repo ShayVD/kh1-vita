@@ -9,7 +9,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 239,
+      "branch": "auto/239-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-239",
+      "pids": [],
+      "started_at": "2026-11-21T02:43:06Z",
+      "files": [
+        "host/ovr/",
+        "docs/"
+      ],
+      "agent": "a64e28f865db8e2db"
+    },
+    {
+      "issue": 242,
+      "branch": "auto/242-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-242",
+      "pids": [],
+      "started_at": "2026-11-21T02:43:06Z",
+      "files": [
+        "host/port/vu1.c",
+        "host/vita/main.c"
+      ],
+      "agent": "aefc4446036a9d42e"
+    }
+  ],
   "last_good": "0ca9891f7981812e95e69ca65625a25ff3d00f69",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-34",
@@ -300,3 +325,4 @@ continue.
 - 2026-11-21 01:11 phase 8: #244 gated (PASS) into autopilot-batch-34; filed the quad-packet follow-up and the window-lag issue. #198 adding its gummore= Vita key. Vita3K: none.
 - 2026-11-21 01:50 phase 8: #198 regated with gummore= (PASS) into batch 34 with #244; batch 34 testing. Filed the wide-entry homes follow-up. Vita3K: none.
 - 2026-11-21 02:42 phase 8: batch 34 (#244 #198) PASS and merged (0ca9891f): 10 routes exit 0; gummi draws +33.6%/uni.uploads +35.2% vs vtx.kib -79.8% is #198's trade (same in gummore=0/3 runs), default kept on, needs-owner #254. Closed #244, #198. Vita queue: gummore and pppconv A/Bs added. Vita3K: none.
+- 2026-11-21 02:43 phase 8: started #239 (joint matrix layout) and #242 (vu1 pair count).
