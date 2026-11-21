@@ -1830,8 +1830,20 @@ static JcEnt *jc_alloc(u32 glen, u32 clen, u32 kind) {
     }
     return e;
 }
+/* #250 (natdraw.c kh1_natvb_page_epoch_rec): the host's threaded runs with its sync on read the counts the game thread
+ * handed over in the GS queue's order, the counts as of the records being recorded; the Vita (no hook: _rec() 0) and
+ * KH1_HOST_NATEPOCH=0 read the live counts.  Weak: the tests that link cmdbuf.c without natdraw.c read the live ones */
+extern u32 kh1_natvb_page_epoch_rec[KH1_NATVB_PAGES] __attribute__((weak));
+int kh1_natvb_epoch_rec(void) __attribute__((weak));
 static u32 jc_psum(u64 pages) {
     u32 sum = 0;
+    if (kh1_natvb_epoch_rec && kh1_natvb_epoch_rec()) {
+        while (pages) {
+            sum += kh1_natvb_page_epoch_rec[__builtin_ctzll(pages)];
+            pages &= pages - 1;
+        }
+        return sum;
+    }
     while (pages) {
         sum += kh1_natvb_page_epoch[__builtin_ctzll(pages)];
         pages &= pages - 1;

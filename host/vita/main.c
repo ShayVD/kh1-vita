@@ -792,6 +792,12 @@
  *                             gc_strip_chunk (as before); 1, the default: the same bytes made with the run's constants
  *                             once and a vertex that repeats the one three before not converted again; 2: check mode,
  *                             each strip also made by gc_strip_chunk and compared (the pppconv line)
+ *       pppquad=0             issue 251 (docs/ppp-native.md "The quad packets in one pass"): pppgpu's XYZF2 strips (the PPP
+ *                             models' quad packets) through the GS model's gs_strip and then pc_strip_chunk (as before);
+ *                             1, the default (with pppconv=1): the GS model's vertices, counts and draw bits and the
+ *                             chunk's GPU vertices and triangles made in one pass from the packed qwords; 2: check mode,
+ *                             each such strip also made the old way from the same state and compared, both timed (the
+ *                             pppquad line)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -1835,6 +1841,21 @@ static int watchdog(SceSize args, void *argp) {
                 c0[0] = kh1_pipes_pc_strips; c0[1] = kh1_pipes_pc_verts; c0[2] = kh1_pipes_pc_reused;
                 c0[3] = kh1_pipes_pc_chk_n; c0[4] = kh1_pipes_pc_chk_bad; c0[5] = kh1_pipes_pc_chk_us[0];
                 c0[6] = kh1_pipes_pc_chk_us[1];
+            }
+            { /* issue 251 (pipes.c pq_strip, gsregs.c gs_strip1) */
+                extern int kh1_pipes_pppquad;
+                extern u32 kh1_pipes_pq_strips, kh1_pipes_pq_verts, kh1_pipes_pq_reused, kh1_pipes_pq_tris,
+                    kh1_pipes_pq_chk_n, kh1_pipes_pq_chk_bad, kh1_pipes_pq_chk_us[2];
+                static u32 q0[8];
+                vlog("kh1-vita: pppquad=%d: %u strips made in one pass, %u vertices converted, %u given the vertex three "
+                     "before's, %u triangles; check mode: %u strips compared, %u with differences (%u us in one pass, %u "
+                     "us in gs_strip and pc_strip_chunk)\n", kh1_pipes_pppquad,
+                     kh1_pipes_pq_strips - q0[0], kh1_pipes_pq_verts - q0[1], kh1_pipes_pq_reused - q0[2],
+                     kh1_pipes_pq_tris - q0[3], kh1_pipes_pq_chk_n - q0[4], kh1_pipes_pq_chk_bad - q0[5],
+                     kh1_pipes_pq_chk_us[0] - q0[6], kh1_pipes_pq_chk_us[1] - q0[7]);
+                q0[0] = kh1_pipes_pq_strips; q0[1] = kh1_pipes_pq_verts; q0[2] = kh1_pipes_pq_reused;
+                q0[3] = kh1_pipes_pq_tris; q0[4] = kh1_pipes_pq_chk_n; q0[5] = kh1_pipes_pq_chk_bad;
+                q0[6] = kh1_pipes_pq_chk_us[0]; q0[7] = kh1_pipes_pq_chk_us[1];
             }
             { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
                 extern int kh1_dma_pppsprite, kh1_dma_pppskip;
@@ -5082,6 +5103,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
     else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
     else if (strcmp(line, "pppconv") == 0) { extern int kh1_pipes_pppconv; kh1_pipes_pppconv = atoi(v); } /* issue 244 */
+    else if (strcmp(line, "pppquad") == 0) { extern int kh1_pipes_pppquad; kh1_pipes_pppquad = atoi(v); } /* issue 251 */
     else if (strcmp(line, "pppsprite") == 0) { extern int kh1_dma_pppsprite; kh1_dma_pppsprite = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
@@ -5804,6 +5826,11 @@ int main(int argc, char **argv) {
         extern int kh1_pipes_pppconv;
         vlog("kh1-vita: pppconv=%d (pppgpu's strips made with the run's constants and repeated vertices kept, default 1; "
              "2 check mode)\n", kh1_pipes_pppconv);
+    }
+    {
+        extern int kh1_pipes_pppquad;
+        vlog("kh1-vita: pppquad=%d (pppgpu's XYZF2 strips, the PPP models' quad packets, made in one pass with the GS "
+             "model's counts, default 1 with pppconv=1; 2 check mode)\n", kh1_pipes_pppquad);
     }
     { /* issue 223 */
         extern int kh1_dma_pppsprite, kh1_dma_pppskip;
