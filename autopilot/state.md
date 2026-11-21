@@ -9,20 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 239,
-      "branch": "auto/239-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-239",
-      "pids": [],
-      "started_at": "2026-11-21T02:43:06Z",
-      "files": [
-        "host/ovr/",
-        "docs/"
-      ],
-      "agent": "a64e28f865db8e2db"
-    }
-  ],
+  "workers": [],
   "last_good": "0ca9891f7981812e95e69ca65625a25ff3d00f69",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-34",
@@ -206,12 +193,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "autopilot-batch-35",
     "base": "93492f5a7143b67055cc1022d0c1b2960290764b",
     "issues": [
-      242
+      242,
+      239
     ],
     "merges": [
-      "91b0c96194ee34f4e5dfd6bcbf8eb1a1132adde2"
+      "91b0c96194ee34f4e5dfd6bcbf8eb1a1132adde2",
+      "06584a2e7519e9533646d687a08fa162ae648b97"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -241,7 +230,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "notes_kit": [
     "vpk_log_stdio.c in vita-port-kit does not replace putchar; kh1 defines its own in host/vita/main.c since #201 - upstream candidate for the owner",
     "kit v3k_run.sh could pass logkeep=0 (#212); today it removes kh1.log first so rotation is a no-op",
-    "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)"
+    "kit hw_mock.py never rotates kh1.log.N by logkeep=, so kh1-vita hw_game_test.sh only guards #212 through the config.txt check (#224)",
+    "worker brief: perl -e alarm ... testlock <cmd> execs nothing (testlock is a shell function); put the alarm inside: testlock \"perl -e ... make test\" (#239)"
   ]
 }
 ```
@@ -327,3 +317,4 @@ continue.
 - 2026-11-21 02:42 phase 8: batch 34 (#244 #198) PASS and merged (0ca9891f): 10 routes exit 0; gummi draws +33.6%/uni.uploads +35.2% vs vtx.kib -79.8% is #198's trade (same in gummore=0/3 runs), default kept on, needs-owner #254. Closed #244, #198. Vita queue: gummore and pppconv A/Bs added. Vita3K: none.
 - 2026-11-21 02:43 phase 8: started #239 (joint matrix layout) and #242 (vu1 pair count).
 - 2026-11-21 02:54 phase 8: #242 gated (PASS) into autopilot-batch-35; pick empty (docs/ and host/ held by #239 and the batch). Vita3K: none.
+- 2026-11-21 03:00 phase 8: #239 gated (PASS, docs only) into batch 35; batch 35 (#242 #239) testing; no workers. Vita3K: none.
