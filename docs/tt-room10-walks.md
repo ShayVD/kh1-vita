@@ -939,3 +939,145 @@ the hits a window.
   timings from fork children are not the console's; take them from a whole run with `KH1_HOST_GSQ=1`.
 - The host has no window for the `gumparts=1` lines short of a fork; a `KH1_HOST_GUMPARTS_FROM=N` (host/null/main.c)
   that resets them at frame N would give the GS-queue run frames 7,200-8,100 alone.
+
+## #198: the parsed 12 % cached (scroll rows, more colour blocks), `gummore`
+
+2026-11-20. F4 above. In the flight, natgummivb did not cache two kinds of Gummi batch, so nd_gum parsed and lit them on
+the CPU every frame: batches with a UV scroll slot (C0 / C3 groups whose ST moves every frame) and batches with more than
+30 multipliers (colour blocks). The console's `dg-on` run had about 2,376 and 1,373 of them a window (`natgummivb=1:` line,
+"scroll" and "blocks"). This change caches both. Files: host/port/vu1_draw.h (`nd_gum`'s learn, `ndg_mats`,
+`ndg_verdict`, `ndg_skip`, `ndg_hit`, the `gumparts=1 by entry:` line), host/port/natdraw.c (`kh1_natvbgum_learn`,
+`gum_copy`, `kh1_natvbgum_at`, `kh1_natvbgum_check`, the switch), host/port/shadergen.c and host/port/vertex.c (the lit
+shader's scroll), host/port/cmdbuf.c (`natvbcheck`'s scroll-row test).
+
+### How it works
+
+- **Scroll rows.** natvb3 already does this for P3. When nd_gum learns an entry, each distinct scroll slot of its
+  textured C0 / C3 groups becomes a scroll row (at most 16). A vertex of such a group keeps its ST before the scroll, and
+  the u_m row of its scroll goes in the lit vertex's spare byte (`pad[2]`, 0 for none). The rows come after the entry's
+  colour blocks, four to a matrix: row j is u_m[4 (2 + ncb) + j]. On a hit, `ndg_mats` reads each slot's scroll
+  (qw 991 + slot, x and y, read as nd_gum reads it; through `ndg_vq` on #196's path) into those rows. So an entry has
+  2 + ncb + ceil(ns / 4) matrices. gumhome's copies add 4 h to `pad[2]`, as they add h to the matrix and colour-block
+  indices.
+- **The shader.** The lit form's colour-block input `ci` is now two lanes (`pad[1]`, `pad[2]`; vertex.h's layout is
+  unchanged). The textured lit variants add `u_m[ci.y].xy` times `step(1, ci.y)` to ST. That is the CPU's `fin(st) + sx`
+  in the same order, and the q of a C3 entry is untouched. Every other lit vertex (natvb12's, natobj's) has `pad[2]` 0
+  (put() writes it 0), so the row it reads is weighted by 0 and nothing changes. The shader interpreter
+  (`kh1_shader_run`) gives ST plus the row exactly for rows 0 / 13 / 26 / 39 of the textured lit variants. That was a
+  scratch check, not added to tests/ (out of this change's files). `shadergen_test` passes unchanged: its lit cases
+  have `ci.y` 0.
+- **More colour blocks.** An entry's colour blocks and scroll matrices may now use natmats - 2 matrices (62 with the
+  default `natmats=64`; at least 30, as before). It was 30 colour blocks, KH1_GUM_BLKS, which dated from the 32-matrix
+  u_m. The largest entry in the host flight has 40 matrices.
+- **`gumknown`.** A batch with a scroll slot used to keep verdict 2 ("never a hit, nd_gum's own path"). It now keeps
+  verdict 1 and goes on to natgummivb's lookup like any other batch. The check mode still compares the scroll flag.
+
+**Switch:** `gummore` (host `KH1_HOST_GUMMORE`), **3 the default**: bit 0 the scroll rows, bit 1 more than 30 colour
+blocks; `0` is the old behaviour (the A/B switch). `natgummivb=2` (host) also checks the scrolled vertices: ST plus
+the row, against the parse. The host prints one line at its end:
+
+    kh1-host: gummore=3: H Gummi hits with scroll rows, B with more than 30 colour blocks; entries made: S with scroll
+    rows, L with more than 30 colour blocks, the most matrices an entry has M; check mode: V scrolled vertices compared
+
+On the console the same counts end the `gumparts=1 by entry:` watchdog line (opt-in). **The Vita has no config key for
+`gummore` yet:** config.txt keys are parsed in host/vita/main.c, which is outside this change's files. On the Vita it
+is always 3 until one line there sets `kh1_natvbgum_more` (as `gumhome` sets `kh1_natgumhome`). The A/B on the console
+needs that line.
+
+### Host evidence
+
+ARM build (`tools/vita/build.py --linux-arm --gxm`, kh1-armx, qemu-arm-static), tests/host/pads/gummi_en.txt to frame
+8,100 (the flight's hits are at 7,200-8,100), `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_TRACE=2 KH1_HOST_VU1=1
+KH1_HOST_CLOCK=1`, the card with saves 04-06. Logs in the worktree's `build/s1/build/r198/`, not kept in Git.
+
+**Coverage**, whole runs with `KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=500 KH1_HOST_NATVBCHECK=1 KH1_HOST_GUMPARTS=1`:
+
+| frames 0-8,100 | gummore=0 (a0) | gummore=3 (a1) |
+| --- | --- | --- |
+| natgummivb hits | 355,525 | **422,279** |
+| of them in frames 7,200-8,100 | 339,816 | 401,466 |
+| not cacheable: scroll / blocks | 43,560 / 23,430 | **0 / 0** |
+| parses (`gumparts=1`) | 67,890 | 1,136 (first sightings) |
+| hits with scroll rows / with more than 30 colour blocks | 0 / 0 | 43,384 / 61,331 |
+| entries made (with scroll rows, with more than 30 blocks) | 450 | 568 (88, 107) |
+| hits without their fills (#196) | 355,525 | 422,279 (all) |
+| natvbcheck: indices outside their run's matrices (scroll rows included) | 0 of 32.4 M | 0 of 38.2 M |
+| natvbcheck: runs' matrices that differ in their draws | 0 of 562,199 | 0 of 630,511 |
+| GS digests (state, memory, registers), frames 500-8,000 | | **the same in all 16** |
+| GS commands in frame 8,000 | 754 | 858 |
+
+**The two bits apart** (m1, m2: the same setup, frames 0-8,100). Most batches with a scroll slot also have more than 30
+colour blocks, so each part alone covers little:
+
+| | gummore=1 (scroll rows only) | gummore=2 (blocks only) | gummore=3 |
+| --- | --- | --- | --- |
+| natgummivb hits | 357,004 | 378,895 | 422,279 |
+| not cacheable: scroll / blocks | 0 / 65,505 | 43,560 / 0 | 0 / 0 |
+| hits with scroll rows / with more than 30 blocks | 1,479 / 0 | 0 / 23,370 | 43,384 / 61,331 |
+| Gummi "a home before the draw's matrices' end" (all runs) | 23,032 | 48,559 | 90,363 |
+| GS commands in frame 8,000 | 752 | 780 | 858 |
+| GS digests, frames 500-8,000 | the same as gummore=0 | the same | the same |
+
+**Correctness.**
+
+- **The draws.** `KH1_HOST_NATGUMMIVB=2` (c2) parses every hit as well and compares each payload with the entry's,
+  through the shader's arithmetic (colours, and ST plus the scroll row). Result: 482,292 payloads, **0 differ**, 0 colour
+  channels one level off; 3,786,240 scrolled vertices compared.
+- **#196's path.** `KH1_HOST_GUMSKIP=2` (s2): 0 hits' decoded qwords differ, 0 hits read a word the skip left (the
+  scroll rows are read through `ndg_vq` too), and 482,292 payloads 0 differ. Of 141,912 later runs made both ways, 1
+  differs: the known P100-from-0c6 vf30 case ("The two" above).
+
+**Time** (qemu, a shared VM; the direction only). Gummi parses fall from 14,426 to 212 ms. The hits' hand-over rises
+from 14,339 to 19,837 ms, because there are 67,000 more hits and the scroll and wide entries hand over more matrices
+(the `matrices` part: 6,713 to 10,385 ms). `vu1 programs` falls from 47,236 to 34,371 ms and the VIF1 walks from 93,035
+to 87,473 ms. On the console a parse was ~35 µs and a hit ~11 µs (#211), so expect about 2,800 parses a window to
+become hits, about 60-70 ms less of the game thread a window (not measured).
+
+**Pictures.** The GPU stand-in has no pipeline for the lit form (the gxm mock knows neither `nrm` nor `ci`), so it
+draws no natgummivb entry. The batches this change moves from parse to cache leave its pictures, so the stand-in's
+picture hashes cannot judge the change. They would differ by design wherever such a batch is on screen. The GS digests
+above are the same. What decides the ship's pixels is the c2 compare (0 of 482,292 payloads differ, scrolled ST
+included) and a look in Vita3K or on the console.
+
+**A cost to watch: GPU commands.** An entry with more than 32 matrices cannot take gumhome's homes (h + nmat ≤ 64 leaves
+only home 0). Two hits of such an entry with other matrices therefore start a new draw. On the host, the Gummi's "a home
+before the draw's matrices' end" refusals rise from 23,098 to 90,328, and frame 8,000 has 858 GS commands against 754.
+The joins still rise (405,731 to 409,166), because the scroll entries join where their parse did not. The GPU thread
+was not the flight's limit in 0.0.170 or 0.8.226 (the game thread was, at ~98 %). But the console run should check the
+GPU thread's busy time with `gummore=3` against 0. `gummore=1` alone moves almost nothing (1,479 hits), so it is no
+cheaper middle ground.
+
+### What the console should show
+
+The `gummi` route (`gummi-warp-hole-flight`, frames 7,200-8,100), with `gumparts=1` for the counts and without it for
+the time:
+
+- `natgummivb=1:` "not cacheable (scroll S, ..., blocks B, ...)": S and B near 0 (2,376 / 1,373 in `dg-on`). Hits up by
+  about that much.
+- `gumparts=1:` the parses near 0 (3,692 a window in `dg-on`, 145 ms). The `gummore=3:` part of `gumparts=1 by entry:`
+  gives the hits with scroll rows and with more colour blocks.
+- `vu1:` and `walk split`'s VIF1 lower, by roughly the parses' 145 ms less the new hits' hand-over (~30 ms).
+  `threads: gpu` and the draws a window (natvbjoin's refusals) to watch, as above.
+- Pictures: Vita3K window captures of the flight, the ship's scrolling parts (engine glow, the world map's planets'
+  surfaces) against a `gummore=0` build. Without a config key, that comparison needs a build with the default changed.
+
+### #241
+
+#241's ~2,880 hits a window that take the old path (fills written) are **not** these batches. A batch with a scroll slot
+or more than 30 colour blocks never had an entry. It was parsed, and counted in `natgummivb=1:`'s "not cacheable", never
+in its hits. #241's batches are natgummivb hits (21,740 in `dg-on`) that `ndg_skip` did not take (18,861 without fills).
+That happens only when the batch's masked unpack was not held, or its held unpacks failed the walk or the cover. With this
+change the scroll and wide batches become hits on #196's path: on the host all 422,279 hits are without their fills.
+The numbers are close (2,376 + 1,373 parses against 2,880 old-path hits in the same `dg-on` windows), but they are two
+different counts. #241 still needs #206's reason line on the Vita.
+
+### New work found
+
+- **A config key for `gummore` in host/vita/main.c** (one line, like `gumhome`), so the console can make the A/B.
+- **Homes for wide entries:** let gumhome place an entry with more than 32 matrices at a home of its own size (e.g. h
+  = 64 - nmat as well as 0), or split a wide entry's colour blocks by item. Either would win back the joins the 40-matrix
+  entries lose.
+- natdraw.h's comments on KH1_GUM_BLKS ("colour blocks an entry has at most") and on KH1GumLearn's `ncb` / `blk` (now
+  ncb | ns << 8, with the scroll slots after the blocks) and vertex.h's "ci" (now two lanes) are out of date. Those
+  headers were outside this change's files.
+- A shadergen_test case for the lit scroll (ci.y not 0), alongside the scratch check above.
