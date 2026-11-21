@@ -9,7 +9,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 220,
+      "branch": "auto/220-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-220",
+      "pids": [
+        3832,
+        4719
+      ],
+      "started_at": "2026-11-21T12:20:00Z",
+      "files": [
+        "host/port/iop.c",
+        "host/vita/audio.c",
+        "tests/host/snd_test.c",
+        "docs/"
+      ],
+      "agent": "a58f7c3fc3f96cd6b",
+      "last_commit_at": "2026-11-21T12:20:22+00:00"
+    }
+  ],
   "last_good": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-37",
@@ -235,8 +254,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "n": 255,
       "title": "Phase 8 performance: autopilot batches 31-37",
       "head": "feat/autopilot-phase8-batches31-37",
-      "state": "open",
-      "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge"
+      "state": "merged",
+      "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge",
+      "merged": "2026-11-21T12:08:58Z",
+      "merge_commit": "2c0c2dfe"
     }
   ],
   "notes_kit": [
@@ -339,3 +360,5 @@ continue.
 - 2026-11-21 07:52 phase 8: #252 gated (PASS) into autopilot-batch-37; #207 running. Note: earlier per-window readings of owner logs (#244) may be one window off at burst edges. Vita3K: none.
 - 2026-11-21 08:41 phase 8: #207 gated (PASS) into batch 37 with #252; batch 37 testing; no workers. Vita3K: none.
 - 2026-11-21 09:10 phase 8: batch 37 (#252 #207) PASS and merged (c9ea5ca0): 10 routes exit 0; gummi vtx.kib -9.7% better, rest same; baseline batch-37. Closed #252, #207. Loop stopped for the owner's PR and Vita test. Vita3K: none.
+- 2026-11-21 12:20 phase 8: PR #255 merged into main (2c0c2dfe); autopilot fast-forwarded to it. Loop restarted by the owner. Started #220 (sndrec lost transfer); the other p3 issues share docs/ with it and wait. Vita3K: none.
+- 2026-11-21 12:43 phase 8: #220 has one commit, running its own Vita3K/build job; 0.8.249 built (autopilot-f9718585.vpk). Vita3K: none.
