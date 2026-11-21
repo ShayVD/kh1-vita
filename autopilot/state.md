@@ -11,20 +11,20 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 222,
-      "branch": "auto/222-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-222",
-      "pids": [],
-      "started_at": "2026-11-21T14:50:00Z",
-      "files": [
-        "host/null/pipes.c",
-        "host/vita/",
-        "host/port/",
-        "autopilot/config.json",
-        "tests/host/pads/",
-        "docs/"
+      "issue": 253,
+      "branch": "auto/253-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-253",
+      "pids": [
+        52225
       ],
-      "agent": "a247777eaaf348c20"
+      "started_at": "2026-11-21T15:59:19Z",
+      "files": [
+        "host/port/",
+        "tests/",
+        "docs/tt-room10-walks.md"
+      ],
+      "agent": "aee8cfda26ca36ed1",
+      "last_commit_at": "2026-11-21T17:31:52+00:00"
     }
   ],
   "last_good": "5d17ee95197686e043c8f5856adb3cdc7db46e4e",
@@ -223,7 +223,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 39,
+    "lane": 8,
+    "branch": "autopilot-batch-39",
+    "base": "62ebe651941ce788e3716ed891ef98df16123da3",
+    "issues": [
+      259
+    ],
+    "merges": [
+      "3d312e5b580ecb91c9f581a4bd80412d0966197b"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -362,3 +374,5 @@ continue.
 - 2026-11-21 12:43 phase 8: #220 has one commit, running its own Vita3K/build job; 0.8.249 built (autopilot-f9718585.vpk). Vita3K: none.
 - 2026-11-21 13:00 phase 8: #220 gated (PASS) into batch 38 (fix: record the deferred mix's libsd reads as A records; older stream recordings such as auto-216-1/tt-rec need re-recording). Every other open issue shares docs/ with it, so batch 38 tests now (build c21c7ca8 + routes). Vita3K: none.
 - 2026-11-21 14:50 phase 8: batch 38 (#220) PASS and merged (5d17ee95, VPK 0.8.250): 9 routes exit 0; Gummi flight differs from batch 37 only by the gummore=0 default (#254), confirmed by autopilot f9718585 matching batch 38; baseline batch-38. Closed #220. Started #222 (world 2 GPU dips; runs alone). Two setup-error runs (zsh did not split route args: ap-f9718585-38/gummi-setup1,2). Vita3K: none.
+- 2026-11-21 15:59 phase 8: #222 worker incomplete (submit-time cut needs vitaGL): closed #222 as wrong scope, filed #256 #257 #258 #260, gated its branch (doc, dcscene route, dlsro) as #259 into batch 39. Started #253 (gummi wide-entry homes; gummore=0 default noted). Vita3K: none.
+- 2026-11-21 17:52 phase 8: #253 committed 2cf69b6a, still checking (make test). Batch 39 holds #259 and waits for it. Vita3K: none.
