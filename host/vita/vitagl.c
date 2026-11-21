@@ -256,6 +256,15 @@ static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
 const int kh1_vita_dls_have = KH1_DLS_HAVE;
 int kh1_vita_dls = KH1_DLS_HAVE;
 volatile u32 kh1_vita_dls_scenes, kh1_vita_dls_noload, kh1_vita_dls_nostore, kh1_vita_dls_broken;
+/* #222 (config dlsro=, default 1; 0 = as dls alone; docs/disney-castle-gpu.md): a scene that loads its depth and
+ * stencil (the recorder's LOAD) and none of whose draws writes them (no pipeline with its Z write on, no DATE clear or
+ * set-up: stencil modes 2 / 3) stores nothing either, even when a later pass reads that depth: the buffer in memory
+ * still holds what the scene loaded.  Disney Castle's shadow chains end the 3D target's scene up to five times a
+ * picture for one shadow draw each (off-screen -> slot capture -> 1 draw on the 3D target), and each such scene loaded
+ * and stored the 678 x 384 depth buffer.  A scene that ends past the frame's list (OPEN) keeps its store.  dls_ro
+ * counts the scenes whose store this left out */
+int kh1_vita_dlsro = 1;
+volatile u32 kh1_vita_dls_ro;
 static int scene_nostore;
 static void scene_break(void) { /* the open scene (if one) is about to be flushed before its END_SCENE */
     if (scene_nostore)
@@ -2821,8 +2830,13 @@ static void fdump_frame(const KH1CmdRec *r) {
                  kh1_vita_game_frame, gxm_frame_no, rec.n, r->ncmd);
     for (i = 0; i < rec.n; i++) {
         const KH1GxmCall *c = &rec.call[i];
-        if (c->op == KH1_GXM_BEGIN_SCENE) /* 2026-11-14: a capture's or the display's draws in full */
-            small = c->rt == KH1_RT_SLOT || c->rt == KH1_RT_DISPLAY;
+        if (c->op == KH1_GXM_BEGIN_SCENE) { /* 2026-11-14: a capture's or the display's draws in full */
+            u32 j, n = 0;
+            for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
+                n += rec.call[j].op == KH1_GXM_DRAW;
+            /* #222: and a scene of a few draws (the shadow chains' scenes on the 3D target), with their Z write */
+            small = c->rt == KH1_RT_SLOT || c->rt == KH1_RT_DISPLAY || n <= 4;
+        }
         if (c->op == KH1_GXM_SET_PROGRAMS)
             pipe = c->pipe;
         if (small && c->op == KH1_GXM_SET_REGION)
@@ -2862,6 +2876,11 @@ static void fdump_frame(const KH1CmdRec *r) {
                 kh1_vita_log("kh1-vgl:   %s (%u draws, %u native)\n",
                              kh1_gxm_call_str(c), nd, ni);
                 nd = ni = 0;
+                break;
+            case KH1_GXM_PAL_READBACK: /* #222: and the CLUT's CBP, the target's FBP and kind */
+                kh1_vita_log("kh1-vgl:   %s (CBP %04x; the target's FBP %03x, kind %u)\n", kh1_gxm_call_str(c),
+                             c->tex0_hi >> 5 & 0x3fff, c->src && c->src <= KH1_CMD_TARGETS ? r->tgt[c->src - 1] >> 8 & 0xfff : 0,
+                             c->src && c->src <= KH1_CMD_TARGETS ? r->tgt[c->src - 1] & 0xff : 0);
                 break;
             default:
                 kh1_vita_log("kh1-vgl:   %s\n", kh1_gxm_call_str(c));
@@ -3192,7 +3211,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     break;
                 }
                 if (kh1_vita_dls && KH1_DLS_HAVE) {
-                    int load = 0, store = 0, brk = 0;
+                    int load = 0, store = 0, brk = 0, ro;
                     u32 upl = 0; /* the targets uploaded into so far in the scene (their binds flush, and may wait) */
                     for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++) {
                         const KH1GxmCall *q = &rec.call[j];
@@ -3211,8 +3230,31 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         load = store || c->dload == KH1_LOAD_LOAD;
                     }
                     store |= brk;
+                    ro = 0;
+                    if (store && kh1_vita_dlsro && group != KH1_DS_NONE && c->dload == KH1_LOAD_LOAD && j < rec.n) {
+                        /* #222 (dlsro): no draw of the scene writes the depth or stencil it loaded */
+                        u32 pp = ~0u, jj;
+                        for (jj = i; jj-- > 0;)
+                            if (rec.call[jj].op == KH1_GXM_SET_PROGRAMS) {
+                                pp = rec.call[jj].pipe;
+                                break;
+                            }
+                        ro = 1;
+                        for (jj = i + 1; jj < j && ro; jj++) {
+                            const KH1GxmCall *q = &rec.call[jj];
+                            if (q->op == KH1_GXM_SET_PROGRAMS)
+                                pp = q->pipe;
+                            else if (q->op == KH1_GXM_DRAW &&
+                                     (q->stencil == 2 || q->stencil == 3 || pp >= rec.npipe || rec.pipe[pp].zwrite))
+                                ro = 0;
+                        }
+                        if (ro) {
+                            store = 0;
+                            kh1_vita_dls_ro++;
+                        }
+                    }
                     vglSharedDepthLoadStoreKH1(group, load, store);
-                    scene_nostore = !store;
+                    scene_nostore = !store && !ro; /* (a read-only scene flushed early loses nothing) */
                     kh1_vita_dls_scenes++;
                     kh1_vita_dls_noload += !load;
                     kh1_vita_dls_nostore += !store;
