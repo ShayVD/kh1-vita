@@ -9,7 +9,34 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 207,
+      "branch": "auto/207-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-207",
+      "pids": [],
+      "started_at": "2026-11-21T07:08:31Z",
+      "files": [
+        "host/port/",
+        "host/null/pipes.c",
+        "docs/tt-room10-walks.md"
+      ],
+      "agent": "aec57ffeeab4d5e30"
+    },
+    {
+      "issue": 252,
+      "branch": "auto/252-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-252",
+      "pids": [],
+      "started_at": "2026-11-21T07:08:31Z",
+      "files": [
+        "host/vita/main.c",
+        "host/null/dmawalk.c",
+        "docs/ppp-native.md"
+      ],
+      "agent": "ade86b48a3ccd1b76"
+    }
+  ],
   "last_good": "a92011f30efe73cc929e5841390539a3bd02720b",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-36",
@@ -309,3 +336,4 @@ continue.
 - 2026-11-21 06:03 phase 8: #250 gated (PASS) into autopilot-batch-36; #251 running. Vita3K: none.
 - 2026-11-21 06:30 phase 8: #251 gated (PASS) into batch 36 with #250; batch 36 testing; no workers. Vita3K: none.
 - 2026-11-21 07:07 phase 8: batch 36 (#250 #251) PASS and merged (a92011f3): 10 routes exit 0, all scenes same; baseline batch-36. Closed #250, #251. Vita3K: none.
+- 2026-11-21 07:08 phase 8: started #207 (gumhome no-room; told about #253) and #252 (watchdog window lag).
