@@ -215,6 +215,9 @@
  *       dls=0                2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
+ *       dlsro=0              #222: as dls alone; 1, the default: a scene that loads its depth and writes none (no Z
+ *                             write, no DATE stencil) stores none either (vitagl.c kh1_vita_dlsro; Disney Castle's shadow
+ *                             chains, docs/disney-castle-gpu.md)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
  *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
  *                             `submit steps` line
@@ -2608,14 +2611,18 @@ static int watchdog(SceSize args, void *argp) {
                 extern int kh1_vita_dls;
                 extern const int kh1_vita_dls_have;
                 extern volatile u32 kh1_vita_dls_scenes, kh1_vita_dls_noload, kh1_vita_dls_nostore, kh1_vita_dls_broken;
-                static u32 l0, l1, l2;
-                u32 a = kh1_vita_dls_scenes, b = kh1_vita_dls_noload, c = kh1_vita_dls_nostore;
+                extern int kh1_vita_dlsro;
+                extern volatile u32 kh1_vita_dls_ro;
+                static u32 l0, l1, l2, l3;
+                u32 a = kh1_vita_dls_scenes, b = kh1_vita_dls_noload, c = kh1_vita_dls_nostore, d = kh1_vita_dls_ro;
                 vlog("kh1-vita: dls=%d%s: %u scenes, %u with no depth load, %u with no depth store; %u so far flushed before "
-                     "their end with no store asked\n", kh1_vita_dls, kh1_vita_dls_have ? "" : " (not in this vitaGL: every scene "
-                     "loads and stores)", a - l0, b - l1, c - l2, kh1_vita_dls_broken);
+                     "their end with no store asked; dlsro=%d: %u of the no-store scenes load depth and write none\n",
+                     kh1_vita_dls, kh1_vita_dls_have ? "" : " (not in this vitaGL: every scene loads and stores)", a - l0,
+                     b - l1, c - l2, kh1_vita_dls_broken, kh1_vita_dlsro, d - l3);
                 l0 = a;
                 l1 = b;
                 l2 = c;
+                l3 = d;
             }
             { /* 2026-11-13 (vitagl.c pendskip / pendlazy) */
                 extern int kh1_vita_pendlazy, kh1_vita_pendskip;
@@ -5397,6 +5404,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "dls") == 0) { /* 2026-11-14: vitagl.c, a scene's depth load / store from the recorder */
         extern int kh1_vita_dls;
         kh1_vita_dls = atoi(v);
+    }
+    else if (strcmp(line, "dlsro") == 0) { /* #222: vitagl.c, no depth store for a scene that writes no depth */
+        extern int kh1_vita_dlsro;
+        kh1_vita_dlsro = atoi(v) != 0;
     }
     else if (strcmp(line, "pendlazy") == 0) { /* 2026-11-13: vitagl.c, no frame-start flush */
         extern int kh1_vita_pendlazy;

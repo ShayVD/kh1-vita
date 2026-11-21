@@ -12,6 +12,7 @@ and the tools evaluated for this port.
 | origin/main #80–#95 merged (2026-11-15): what came, the conflicts, what it means for the next steps | [main merge 2026-11-15](main-merge-2026-11-15.md) |
 | PR 99's review fixes (2026-11-16): main #96–#104 merged, C4's cut batches, drawrep off by default, host and Vita results | [PR 99 review fixes](pr99-review-fixes.md) |
 | Native objects renderer (renderer B): costs per chain, milestones | [objects](native-objects-renderer.md) |
+| Disney Castle rooms 0 / 3 (#222): the shadow chains' extra 3D scenes, the 512 x 512 still, the CLUT readbacks; `dlsro` | [disney castle gpu](disney-castle-gpu.md) |
 | The waterfall pool's fill and CPU cost; PPP effects' discard (`fxnodiscard`) | [waterfall](waterfall-fill.md) |
 | A native b3870 (PPP flag-4 models projected on the GPU): design | [b3870](native-b3870.md) |
 | origin/main merged (#67–#75) and the plan reviewed: map or renderer B | [main merge 2026-11-13](main-merge-2026-11-13.md) |
