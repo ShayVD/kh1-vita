@@ -1035,8 +1035,19 @@ become hits, about 60-70 ms less of the game thread a window (not measured).
 
 **Pictures.** The GPU stand-in has no pipeline for the lit form (the gxm mock knows neither `nrm` nor `ci`), so it
 draws no natgummivb entry. The batches this change moves from parse to cache leave its pictures, so the stand-in's
-picture hashes cannot judge the change. They would differ by design wherever such a batch is on screen. The GS digests
-above are the same. What decides the ship's pixels is the c2 compare (0 of 482,292 payloads differ, scrolled ST
+picture hashes cannot judge the change. They differ by design wherever such a batch is on screen. The run: `kh1-arm-gxm`,
+`KH1_HOST_GXM=51 KH1_HOST_GXM_START=7701 KH1_HOST_GXM_HASH=1 KH1_HOST_GSQ_CHECK=1000` to frame 7,900, with gummore 0 (p0)
+and 3 (p3):
+
+| frame | gummore=0: draws, triangles | gummore=3: draws, triangles | target hashes |
+| --- | --- | --- | --- |
+| 7,751 | 67, 3,200 | 56, 1,214 | display and slot the same, 3D differs |
+| 7,802 | 0, 0 | 0, 0 | slot the same, display and 3D differ (they hold 7,751's picture) |
+| 7,853 | 54, 2,287 | 45, 480 | slot the same, display and 3D differ |
+
+With gummore=3, the stand-in draws exactly the batches that became lit entries fewer times: 11 and 9 draws, about
+2,000 and 1,800 triangles. The rest of its frame is the same: the slot target's hashes, and the GS digests of both
+runs, frames 1,000-7,000. The GS digests of the whole runs above (frames 500-8,000) are the same too. What decides the ship's pixels is the c2 compare (0 of 482,292 payloads differ, scrolled ST
 included) and a look in Vita3K or on the console.
 
 **A cost to watch: GPU commands.** An entry with more than 32 matrices cannot take gumhome's homes (h + nmat ≤ 64 leaves
