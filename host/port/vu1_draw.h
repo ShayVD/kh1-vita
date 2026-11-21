@@ -2265,7 +2265,7 @@ static u32 ndg_sknm;
  * 0 walks every batch (the A/B switch); 2 the check mode: a kept verdict is found and the batch walked anyway, the two
  * compared (kh1_vu1_gk_n[4] / [5]), the walk's verdict used.  Only with gumskip=1 (gumskip=2 walks every batch).
  * A batch with a UV scroll slot that passes the rest keeps its verdict too (never a hit: nd_gum parses it), so its next
- * run is not walked here and again in nd_gum.  #198 (gummore=1, the default): a scroll slot's batch may be a hit too,
+ * run is not walked here and again in nd_gum.  #198 (gummore bit 0; 0 the default since #254): a scroll slot's batch may be a hit too,
  * so its verdict is 1 (scroll 1, kept for the check mode's compare); with gummore=0 it is 2 as above (scroll 2).
  * kh1_vu1_gk_n: [0] verdicts found and used, [1] looked up and not found, [2] verdicts kept, [3] not kept (more than
  * GK_MM routine slots), [4] check mode: compared, [5] differed, [6] of [0] a scroll slot's (nd_gum's own path) */

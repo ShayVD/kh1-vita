@@ -234,3 +234,21 @@ threads' ms a window, the sound's tick and mix ms, short buffers. What would tur
 buffers than `sndcore=-1` in any stretch (the sound breaking up when the worker is full), or a lower picture rate in
 the fight or on Destiny Islands. `tests/host/pads/summon_fight_vita.txt` does not reach its fight on the Vita
 (native-plan.md "Routes") and `fight_en.txt` needs the English disc's card, so the Second District is the fight.
+
+## 2026-11-21 (#218): the console's A/B, and the default kept at `-1`
+
+0.8.248 (PR #255's head, `c9ea5ca0`) on the Vita, from `runtime/hw-pr255/`: the owner's config.txt with only the
+`sndcore=` line changed, one run each. Scene B is the Deep Jungle fight (`dj_fight_vita.txt`, goto=5,2,6), standing in
+for Traverse Town room 24, which has no pad route.
+
+| scene | `sndcore=1` | `sndcore=-1` | `sndcore=12` |
+| --- | --- | --- | --- |
+| DI w1 r3 cutscene, frames 2,900-7,500: pictures/s | 28.2 | 27.9 | 28.3 |
+| the game's wait for the worker, ms a window | 68 | 55 | 54 |
+| Deep Jungle fight, frames 3,000-4,500: pictures/s | 26.9 | **28.8** | 28.4 |
+| the game's wait for the worker, ms a window | 526 | **251** | 344 |
+| fight windows with the sound on core 0 | 0 | 39 | 0 |
+
+No run had short buffers. `12` ties in the cutscene (within 0.4/s of the others) and does not beat `-1` in the fight, so
+by the rule above **the default stays `-1`** (cores 0-2). `sndcore=12` and `-2` stay as switches. The fight runs are 12-13
+windows each, so a difference under 1/s may be noise.

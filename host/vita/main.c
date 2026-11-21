@@ -478,8 +478,8 @@
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
  *                             home, so runs with other matrices join (natdraw.h kh1_natvbgum_at; docs/tt-room10-walks.md
  *                             "F3 made"); 2-32 the homes an entry may have
- *       gummore=0             #198: Gummi batches with a UV scroll slot or more than 30 colour blocks parsed every frame (as
- *                             before); 3, the default: both cached (1 the scroll rows only, 2 the wide entries only;
+ *       gummore=3             #198: Gummi batches with a UV scroll slot or more than 30 colour blocks cached (0, the default
+ *                             since #254: parsed every frame, as before); 3 both cached (1 the scroll rows only, 2 the wide entries only;
  *                             natdraw.c kh1_natvbgum_more, docs/tt-room10-walks.md "#198")
  *       gumtex=1              #208, profiling (off by default): the watchdog's `gumtex=1:` line, the Gummi's native ops by
  *                             draw state a window: state changes between them, distinct states and textures a frame,
@@ -5215,7 +5215,7 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vu1_gumparts = atoi(v) != 0;
     }
     else if (strcmp(line, "gumhome") == 0) kh1_natgumhome = atoi(v); /* #197: natdraw.h */
-    else if (strcmp(line, "gummore") == 0) { /* #198: bit 0 scroll rows, bit 1 more than 30 colour blocks (3 the default) */
+    else if (strcmp(line, "gummore") == 0) { /* #198: bit 0 scroll rows, bit 1 more than 30 colour blocks (0 the default, #254) */
         extern int kh1_natvbgum_more;
         kh1_natvbgum_more = atoi(v) & 3;
     }
