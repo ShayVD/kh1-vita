@@ -9,11 +9,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1",
+  "workers": [
+    {
+      "issue": 222,
+      "branch": "auto/222-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-222",
+      "pids": [],
+      "started_at": "2026-11-21T14:50:00Z",
+      "files": [
+        "host/null/pipes.c",
+        "host/vita/",
+        "host/port/",
+        "autopilot/config.json",
+        "tests/host/pads/",
+        "docs/"
+      ],
+      "agent": "a247777eaaf348c20"
+    }
+  ],
+  "last_good": "5d17ee95197686e043c8f5856adb3cdc7db46e4e",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-37",
-    "commit": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-38",
+    "commit": "5d17ee95197686e043c8f5856adb3cdc7db46e4e"
   },
   "hardware_runs": [
     {
@@ -205,27 +222,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 220,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-38",
-    "started_at": "2026-11-21T13:00:00Z"
-  },
-  "batch": {
-    "n": 38,
-    "lane": 8,
-    "branch": "autopilot-batch-38",
-    "base": "e02a3676e874c7ede43938c214a51a64e0522fdd",
-    "issues": [
-      220
-    ],
-    "merges": [
-      "0e1ae75874041758438191ea18f2fc4a074a27e6"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -363,3 +361,4 @@ continue.
 - 2026-11-21 12:20 phase 8: PR #255 merged into main (2c0c2dfe); autopilot fast-forwarded to it. Loop restarted by the owner. Started #220 (sndrec lost transfer); the other p3 issues share docs/ with it and wait. Vita3K: none.
 - 2026-11-21 12:43 phase 8: #220 has one commit, running its own Vita3K/build job; 0.8.249 built (autopilot-f9718585.vpk). Vita3K: none.
 - 2026-11-21 13:00 phase 8: #220 gated (PASS) into batch 38 (fix: record the deferred mix's libsd reads as A records; older stream recordings such as auto-216-1/tt-rec need re-recording). Every other open issue shares docs/ with it, so batch 38 tests now (build c21c7ca8 + routes). Vita3K: none.
+- 2026-11-21 14:50 phase 8: batch 38 (#220) PASS and merged (5d17ee95, VPK 0.8.250): 9 routes exit 0; Gummi flight differs from batch 37 only by the gummore=0 default (#254), confirmed by autopilot f9718585 matching batch 38; baseline batch-38. Closed #220. Started #222 (world 2 GPU dips; runs alone). Two setup-error runs (zsh did not split route args: ap-f9718585-38/gummi-setup1,2). Vita3K: none.
