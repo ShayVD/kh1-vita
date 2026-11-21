@@ -23,7 +23,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/include/platform/vertex.h",
         "host/port/vu1_draw.h"
       ],
-      "agent": "a47c1adb29d4403c9"
+      "agent": "a47c1adb29d4403c9",
+      "reported": true
     }
   ],
   "last_good": "5d17ee95197686e043c8f5856adb3cdc7db46e4e",
@@ -383,3 +384,4 @@ continue.
 - 2026-11-21 15:59 phase 8: #222 worker incomplete (submit-time cut needs vitaGL): closed #222 as wrong scope, filed #256 #257 #258 #260, gated its branch (doc, dcscene route, dlsro) as #259 into batch 39. Started #253 (gummi wide-entry homes; gummore=0 default noted). Vita3K: none.
 - 2026-11-21 17:52 phase 8: #253 committed 2cf69b6a, still checking (make test). Batch 39 holds #259 and waits for it. Vita3K: none.
 - 2026-11-21 20:31 phase 8: #253 incomplete (wide homes gain ~1%, gummore=3 only): closed as wrong scope, branch kept; filed #261 (tests+comments from it) and #262 (Linux selftest >50 min). Batch 39 (#259) testing (build c1af883f + routes). Started #261. Vita3K: none.
+- 2026-11-21 20:43 phase 8: #261 gated (PASS), waiting for batch 40 (batch 39 testing). Note: the #261 worker pulled alpine:latest onto colima kh1fast. Vita3K: none.
