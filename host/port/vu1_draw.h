@@ -1898,7 +1898,8 @@ static __inline__ __attribute__((always_inline)) NdgV ndg_fin(const u32 *w) { /*
  * the batches with a UV scroll slot (each distinct slot a scroll row, u_m[4 (2 + ncb) + j] = (sx, sy, 0, 0) after the
  * colour blocks; a textured vertex of such a group keeps its ST before the scroll and the row's index in pad[2], which
  * the lit shader adds: shadergen.c "ci.y"; bit 0) and the ones with more than 30 colour blocks (up to natmats - 2
- * matrices of blocks and scroll rows; bit 1); 3 the default, both; 0 as before (scroll slots parsed, 30 blocks at most).  NDG_LS: scroll slots an entry keeps */
+ * matrices of blocks and scroll rows; bit 1); 3 both; 0 the default since #254, as before (scroll slots parsed, 30
+ * blocks at most).  NDG_LS: scroll slots an entry keeps */
 #define NDG_LS 16
 #define NDG_BLKS (KH1_NAT_MATS - 2)
 static int ndg_more_done;
