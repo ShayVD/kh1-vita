@@ -322,6 +322,12 @@ static u32 oc_lo, oc_hi, oc_ta, oc_tb, oc_id;
 void kh1_gsmem_rep_key(u32 *k);
 extern int kh1_gsmem_pppskip;
 u32 kh1_pipes_rep_n, kh1_pipes_rep_chk, kh1_pipes_rep_bad;
+/* issue 229 (gsmem.c kh1_gsmem_pppskip1, config pppskip1=): a load that was put is kept too when the same load next would
+ * be left out (end of on_clut); rep1: the repeats taken from such a memo (rep1_chk: those pppskip=2 did in full) */
+extern int kh1_gsmem_pppskip1;
+u32 kh1_pipes_rep1_n, kh1_pipes_rep1_chk;
+static u32 rp_first;
+static int pal_known(u32 id, u32 n);
 static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
 static s16 rp_slot;
 static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
@@ -342,12 +348,16 @@ static void on_clut(u32 lo, u32 hi) {
             kh1_pipes_cls_n[0][rp_cls]++;
             kh1_pipes_clut_skipped++;
             kh1_pipes_rep_n++;
+            kh1_pipes_rep1_n += rp_first; /* (issue 229: kept from a load that was put) */
+            rp_first = 0;
             return; /* (not timed: two clock reads were most of it) */
         }
         chk = 1;
         kh1_pipes_rep_chk++;
+        kh1_pipes_rep1_chk += rp_first;
     }
     rp_ok = 0;
+    rp_first = 0;
     t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf);
     id = kh1_gsmem_clut_id();
@@ -363,6 +373,7 @@ static void on_clut(u32 lo, u32 hi) {
             kh1_pipes_clut_skipped++;
             if (!t1_in && pal->slot[slot].use == pal->use) { /* issue 223: kept (rp_same) */
                 rp_ok = 1;
+                rp_first = 0;
                 rp_lo = lo;
                 rp_hi = hi;
                 rp_ta = s->texa.lo;
@@ -401,6 +412,27 @@ static void on_clut(u32 lo, u32 hi) {
     kh1_recq_put(r_clut, a, 4, 0, 0);
     a_pslot = (s16)slot;
     tex_look = pal_look = 1;
+    /* issue 229 (kh1_gsmem_pppskip1): the same load next, with nothing read above changed, would be left out by clutskip:
+     * the same id and TEX0 / TEXA as oc_*, pal_get's answer the slot just bound (pal_known, a hit on the newest slot,
+     * no fill), its source in no drawn page.  Kept here, so a run of identical loads is left out from its second */
+    if (kh1_gsmem_pppskip && kh1_gsmem_pppskip1 && kh1_pipes_clutskip && !t1_in && slot >= 0 && id && n &&
+        pal_known(id, n) == slot && pal->slot[slot].use == pal->use) {
+        u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
+        if (cpsm == 1) cpsm = 0;
+        if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
+            rp_ok = 1;
+            rp_first = 1;
+            rp_lo = lo;
+            rp_hi = hi;
+            rp_ta = s->texa.lo;
+            rp_tb = s->texa.hi;
+            rp_slot = a_pslot;
+            rp_use = pal->use;
+            rp_frame = pal->frame;
+            rp_cls = (u32)cls_clut(lo, hi);
+            kh1_gsmem_rep_key(rp_key);
+        }
+    }
     if (kh1_vu1_clock) {
         u32 dt = kh1_vu1_clock() - t0;
         kh1_pipes_clut_us += dt;

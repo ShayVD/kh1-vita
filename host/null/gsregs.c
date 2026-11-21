@@ -216,7 +216,31 @@ static void g_hook(u32 p, const KH1GsVert *v, u32 n, u32 state) {
 
 /* a SPRITE drawn into the model's pixels when gsmem.c can (kh1_gsmem_sprite), else 0; flat: session
  * 95's fill of an untextured one for the present instead (kh1_gsmem_flat_sprite, after the draw is marked) */
+/* issue 229 (docs/ppp-native.md "The sprite path's hooks"; config pppsprfast=, host KH1_HOST_PPPSPRFAST; 1 the
+ * default): a sprite whose PRIM alone makes both of gsmem.c's sprite models refuse it (kh1_gsmem_sprite needs TME and
+ * FST, kh1_gsmem_flat_sprite FST when textured, neither takes FGE, which gs_sprite gives no fog for) is answered 0 with
+ * the wrappers' own steps (kh1_gsmem_sprite_none), without the sprite's description built and read: the effects'
+ * sprites (PRIM 0x56, TME without FST) went through it twice each.  0 the off switch; 2 the check mode: the
+ * description is built and both models called, which must refuse it (kh1_gs_sprfast_bad otherwise) */
+int kh1_gs_sprfast = 1;
+u32 kh1_gs_sprfast_n, kh1_gs_sprfast_chk, kh1_gs_sprfast_bad;
+void kh1_gsmem_sprite_none(void);
+static int gs_sprite_full(u32 p, const KH1GsContext *c, int flat, int direct);
 static int gs_sprite(u32 p, const KH1GsContext *c, int flat) {
+    if (kh1_gs_sprfast && ((p & 7) != 6 || p >> 5 & 1 || (p & 0x110) == 0x10)) {
+        if (kh1_gs_sprfast == 2 && ck != 2) {
+            kh1_gs_sprfast_chk++;
+            kh1_gs_sprfast_bad += gs_sprite_full(p, c, flat, 1) != 0;
+        }
+        kh1_gs_sprfast_n++;
+        if (ck == 2) return 0; /* (pppsprite=2's second run: answered, not made, as g_spr does) */
+        kh1_gsmem_sprite_none();
+        return 0;
+    }
+    return gs_sprite_full(p, c, flat, 0);
+}
+/* direct: the model called without the pppsprite check's log (pppsprfast=2's look) */
+static int gs_sprite_full(u32 p, const KH1GsContext *c, int flat, int direct) {
     KH1GsSprite s;
     s.prim = p;
     s.frame_lo = c->frame.lo; s.frame_hi = c->frame.hi; s.zbuf_hi = c->zbuf.hi; s.test_lo = c->test.lo;
@@ -237,6 +261,7 @@ static int gs_sprite(u32 p, const KH1GsContext *c, int flat) {
      * trace keep the renderer's u */
     s.uorg = gs_sw && (gs_swhat & (KH1_FS_U | KH1_FS_UOWN)) == KH1_FS_U ? gs_sx0 : 0;
     s.quad = 0;
+    if (direct) return flat ? kh1_gsmem_flat_sprite(&s) : kh1_gsmem_sprite(&s);
     return g_spr(&s, flat);
 }
 
