@@ -215,6 +215,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "state": "merged",
       "note": "batches 16-30 pushed (includes origin/main 8955bd47); awaiting the owner's Vita test and merge. CI 'tools' not started: GitHub Actions billing",
       "merged": "2026-11-20T15:37:52Z"
+    },
+    {
+      "n": 255,
+      "title": "Phase 8 performance: autopilot batches 31-37",
+      "head": "feat/autopilot-phase8-batches31-37",
+      "state": "open",
+      "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge"
     }
   ],
   "notes_kit": [
