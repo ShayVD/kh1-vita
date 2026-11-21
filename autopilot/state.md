@@ -21,18 +21,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/"
       ],
       "agent": "a64e28f865db8e2db"
-    },
-    {
-      "issue": 242,
-      "branch": "auto/242-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-242",
-      "pids": [],
-      "started_at": "2026-11-21T02:43:06Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/vita/main.c"
-      ],
-      "agent": "aefc4446036a9d42e"
     }
   ],
   "last_good": "0ca9891f7981812e95e69ca65625a25ff3d00f69",
@@ -212,7 +200,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 35,
+    "lane": 8,
+    "branch": "autopilot-batch-35",
+    "base": "93492f5a7143b67055cc1022d0c1b2960290764b",
+    "issues": [
+      242
+    ],
+    "merges": [
+      "91b0c96194ee34f4e5dfd6bcbf8eb1a1132adde2"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -326,3 +326,4 @@ continue.
 - 2026-11-21 01:50 phase 8: #198 regated with gummore= (PASS) into batch 34 with #244; batch 34 testing. Filed the wide-entry homes follow-up. Vita3K: none.
 - 2026-11-21 02:42 phase 8: batch 34 (#244 #198) PASS and merged (0ca9891f): 10 routes exit 0; gummi draws +33.6%/uni.uploads +35.2% vs vtx.kib -79.8% is #198's trade (same in gummore=0/3 runs), default kept on, needs-owner #254. Closed #244, #198. Vita queue: gummore and pppconv A/Bs added. Vita3K: none.
 - 2026-11-21 02:43 phase 8: started #239 (joint matrix layout) and #242 (vu1 pair count).
+- 2026-11-21 02:54 phase 8: #242 gated (PASS) into autopilot-batch-35; pick empty (docs/ and host/ held by #239 and the batch). Vita3K: none.
