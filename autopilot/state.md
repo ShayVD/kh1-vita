@@ -11,18 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 257,
-      "branch": "auto/257-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-257",
-      "pids": [],
-      "started_at": "2026-11-21T21:28:14Z",
-      "files": [
-        "host/vita/vitagl.c",
-        "docs/disney-castle-gpu.md"
-      ],
-      "agent": "a0b401f55641e884e"
-    },
-    {
       "issue": 229,
       "branch": "auto/229-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-229",
@@ -36,7 +24,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/ppp-native.md"
       ],
-      "agent": "a75eda106b5eb7539"
+      "agent": "a75eda106b5eb7539",
+      "last_commit_at": "2026-11-21T22:52:54+00:00"
     }
   ],
   "last_good": "0d551c3c90f68d89ad65b331ed8b0b683489b1a5",
@@ -241,10 +230,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "autopilot-batch-40",
     "base": "0d551c3c90f68d89ad65b331ed8b0b683489b1a5",
     "issues": [
-      261
+      261,
+      257
     ],
     "merges": [
-      "06f4145fa7e6880c84fe47312f065c0d6ea98912"
+      "06f4145fa7e6880c84fe47312f065c0d6ea98912",
+      "f86614ae84f0cac132817f49c48d3605ed6a7e8b"
     ],
     "step": "open"
   },
@@ -391,3 +382,4 @@ continue.
 - 2026-11-21 20:31 phase 8: #253 incomplete (wide homes gain ~1%, gummore=3 only): closed as wrong scope, branch kept; filed #261 (tests+comments from it) and #262 (Linux selftest >50 min). Batch 39 (#259) testing (build c1af883f + routes). Started #261. Vita3K: none.
 - 2026-11-21 20:43 phase 8: #261 gated (PASS), waiting for batch 40 (batch 39 testing). Note: the #261 worker pulled alpine:latest onto colima kh1fast. Vita3K: none.
 - 2026-11-21 21:28 phase 8: batch 39 (#259) PASS and merged (0d551c3c, VPK 0.8.251): 10 routes exit 0 incl. new dcscene; existing scenes same; dc scenes new (baseline batch-39). Closed #259. Batch 40 opened with #261. Started #257 (CLUT readback offset, p1) and #229 (ppp sprite hooks). Vita3K: none.
+- 2026-11-21 23:55 phase 8: #257 gated (PASS) into batch 40 with #261 (CLUT readbacks at CBP blocks; no off switch, it was the bug; gxm.c has the same read but is not built). #229 still running. Vita3K: none.
