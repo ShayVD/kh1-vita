@@ -413,6 +413,13 @@ void kh1_vif1_end(void) {
     }
 }
 
+/* the pairs st.insns gained since n0: the watchdog thread's kh1_vu1_stats may reset st in the middle of a run (#242),
+ * and then only the pairs since that reset are counted, never a wrapped st.insns - n0 */
+static u32 pairs_since(u32 n0) {
+    u32 n = st.insns;
+    return n >= n0 ? n - n0 : n;
+}
+
 void kh1_vu1_stats(KH1Vu1Stats *out) {
     *out = st;
     memset(&st, 0, sizeof st);
@@ -1844,7 +1851,7 @@ static void interp(u32 pc, int why) {
     run(pc);
     st.in_runs++;
     kh1_vu1_interp_total++;
-    st.in_pairs += st.insns - n0;
+    st.in_pairs += pairs_since(n0);
     if (why == 0) st.in_noprog++;
     else if (why == 1) st.in_noentry++;
     else st.in_lost++;
@@ -1967,7 +1974,7 @@ static void start_run(u32 pc) {
         if (kh1_vu1_clock && prog < KH1_VU1_PROGS) { /* session 147: each program's own time (the Vita's watchdog) */
             if (run_timed) tr_us[prog] += (t1 - t0) * KH1_TIME_EVERY;
             tr_runs[prog]++;
-            tr_pairs[prog] += st.insns - n0;
+            tr_pairs[prog] += pairs_since(n0);
         }
         if (kh1_vu1_gumparts) vpc_note(tr_progs[prog].num, pc, gs_gum(tr_progs[prog].num), run_timed, t1 - t0); /* (#211) */
         if (ran) {
