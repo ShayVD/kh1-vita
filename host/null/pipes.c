@@ -1667,17 +1667,9 @@ static u32 pq_strip(u32 prim, const u32 *q, u32 n, u32 nq, u32 *d, s32 *s) {
     pc_k(&pg_vc, &k);
     for (j = 0; j < KH1_GS_STRIP_MASK; j++) m[j] = 0;
     for (t = 0; t < nq; t++) pc_vert(&k, &v[t], &gv[t]); /* (nq <= 3: none repeats one three before) */
-    for (t = nq; t < nn; t++, q += 12) { /* each vertex's words, extent, draw bit and GPU vertex */
+    for (t = nq; t < nn; t++, q += 12) { /* each vertex's words, draw bit and GPU vertex */
         KH1GsVert *a = &v[t];
-        u32 xy = (q[8] & 0xFFFF) | (q[9] & 0xFFFF) << 16, x, y;
-        xy = (xy & 0xFFFF0000u) | ((xy + xs) & 0xFFFF); /* (gs_strip's, no stretch) */
-        x = xy & 0xFFFF; /* (the extent of XY itself: XYOFFSET taken off once, below) */
-        y = xy >> 16;
-        if (x < xlo) xlo = x;
-        if (x > xhi) xhi = x;
-        if (y < ylo) ylo = y;
-        if (y > yhi) yhi = y;
-        a->xy = xy;
+        a->xy = ((q[8] + xs) & 0xFFFF) | q[9] << 16; /* (gs_strip's, no stretch) */
         a->z = q[10] >> 4 & 0xFFFFFF;
         a->f = q[11] >> 4 & 0xFF;
         a->uv = uv;
@@ -1696,6 +1688,13 @@ static u32 pq_strip(u32 prim, const u32 *q, u32 n, u32 nq, u32 *d, s32 *s) {
             m[t >> 5] |= 1u << (t & 31);
             nt++;
         }
+    }
+    for (t = nq; t < nn; t++) { /* the extent of XY itself (XYOFFSET taken off once, below), from the words just made */
+        u32 xy = v[t].xy, x = xy & 0xFFFF, y = xy >> 16;
+        if (x < xlo) xlo = x;
+        if (x > xhi) xhi = x;
+        if (y < ylo) ylo = y;
+        if (y > yhi) yhi = y;
     }
     sq = (nt + 3) / 4;
     o[0] = nt;
