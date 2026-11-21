@@ -1056,6 +1056,21 @@ was not the flight's limit in 0.0.170 or 0.8.226 (the game thread was, at ~98 %)
 GPU thread's busy time with `gummore=3` against 0. `gummore=1` alone moves almost nothing (1,479 hits), so it is no
 cheaper middle ground.
 
+### Vita3K
+
+The `gummi` route (`tests/host/pads/gummi_vita.txt`, `mc=ux0:data/kh1/mc-autopilot cdasync=0 snd=0 frames=9000`), this
+branch's VPK (SHA-1 1e3d08de), into `runtime/autopilot/runs/auto-198-1/gummi-more3` and `gummi-more0`. Both runs reach
+the stop line (exit 0; 172 s and 168 s). Every `natgummivb=1 gummore=N:` line shows the value. The windows' sums:
+
+| whole route | gummore=3 | gummore=0 |
+| --- | --- | --- |
+| natgummivb hits | **776,904** | 627,506 |
+| entries made | 1,082 | 753 |
+| not cacheable (parsed): scroll / blocks | **0 / 0** | 110,698 / 32,226 |
+| `gumskip=1:` batch runs held / drawn without their fills | 779,075 / 776,912 | 771,937 / 627,509 |
+
+Vita3K timing is not evidence. These are counts only.
+
 ### What the console should show
 
 The `gummi` route (`gummi-warp-hole-flight`, frames 7,200-8,100), with `gumparts=1` for the counts and without it for
@@ -1078,7 +1093,8 @@ in its hits. #241's batches are natgummivb hits (21,740 in `dg-on`) that `ndg_sk
 That happens only when the batch's masked unpack was not held, or its held unpacks failed the walk or the cover. With this
 change the scroll and wide batches become hits on #196's path: on the host all 422,279 hits are without their fills.
 The numbers are close (2,376 + 1,373 parses against 2,880 old-path hits in the same `dg-on` windows), but they are two
-different counts. #241 still needs #206's reason line on the Vita.
+different counts. #241 still needs #206's reason line on the Vita. On Vita3K's `gummi` route there are no such hits in either setting: every hit is drawn without
+its fills, as on the host. So #241's hits appear on the console only.
 
 ### New work found
 
