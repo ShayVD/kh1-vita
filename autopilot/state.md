@@ -10,10 +10,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "game": "kh1",
   "phase": 8,
   "workers": [],
-  "last_good": "0ca9891f7981812e95e69ca65625a25ff3d00f69",
+  "last_good": "e6da8c36ec11fc514b0fc69ab7586caa35d96b47",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-34",
-    "commit": "0ca9891f7981812e95e69ca65625a25ff3d00f69"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-35",
+    "commit": "e6da8c36ec11fc514b0fc69ab7586caa35d96b47"
   },
   "hardware_runs": [
     {
@@ -187,21 +187,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 35,
-    "lane": 8,
-    "branch": "autopilot-batch-35",
-    "base": "93492f5a7143b67055cc1022d0c1b2960290764b",
-    "issues": [
-      242,
-      239
-    ],
-    "merges": [
-      "91b0c96194ee34f4e5dfd6bcbf8eb1a1132adde2",
-      "06584a2e7519e9533646d687a08fa162ae648b97"
-    ],
-    "step": "testing"
-  },
+  "batch": null,
   "external": [
     164
   ],
@@ -318,3 +304,4 @@ continue.
 - 2026-11-21 02:43 phase 8: started #239 (joint matrix layout) and #242 (vu1 pair count).
 - 2026-11-21 02:54 phase 8: #242 gated (PASS) into autopilot-batch-35; pick empty (docs/ and host/ held by #239 and the batch). Vita3K: none.
 - 2026-11-21 03:00 phase 8: #239 gated (PASS, docs only) into batch 35; batch 35 (#242 #239) testing; no workers. Vita3K: none.
+- 2026-11-21 03:48 phase 8: batch 35 (#242 #239) PASS and merged (e6da8c36): 10 routes exit 0, all scenes same; baseline batch-35. Closed #242, #239. Vita3K: none.
