@@ -100,6 +100,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-19",
       "result": "cutscene 47.9 vs 46.7 shown/2s (core 1 slightly better); fight favoured floating; posted on #218; filed #222 (world 2 GPU-bound dips)",
       "dir": "runtime/hw-manual-20261119-di2"
+    },
+    {
+      "at": "2026-11-21T10:05Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "build/VPK/KH-Vita-0.8.248.vpk",
+      "version": "0.8.248",
+      "what": "PR #255 build (batch 37, c9ea5ca0)",
+      "eboot_sha1": "37513757dc07233c512c186fbe7a87cd1a21458b",
+      "note": "owner asked; readback identical; owner config untouched"
     }
   ],
   "perf_candidates": [],
