@@ -9,26 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 220,
-      "branch": "auto/220-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-220",
-      "pids": [
-        3832,
-        4719
-      ],
-      "started_at": "2026-11-21T12:20:00Z",
-      "files": [
-        "host/port/iop.c",
-        "host/vita/audio.c",
-        "tests/host/snd_test.c",
-        "docs/"
-      ],
-      "agent": "a58f7c3fc3f96cd6b",
-      "last_commit_at": "2026-11-21T12:20:22+00:00"
-    }
-  ],
+  "workers": [],
   "last_good": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-37",
@@ -225,7 +206,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 38,
+    "lane": 8,
+    "branch": "autopilot-batch-38",
+    "base": "e02a3676e874c7ede43938c214a51a64e0522fdd",
+    "issues": [
+      220
+    ],
+    "merges": [
+      "0e1ae75874041758438191ea18f2fc4a074a27e6"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
