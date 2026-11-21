@@ -972,17 +972,15 @@ shader's scroll), host/port/cmdbuf.c (`natvbcheck`'s scroll-row test).
 - **`gumknown`.** A batch with a scroll slot used to keep verdict 2 ("never a hit, nd_gum's own path"). It now keeps
   verdict 1 and goes on to natgummivb's lookup like any other batch. The check mode still compares the scroll flag.
 
-**Switch:** `gummore` (host `KH1_HOST_GUMMORE`), **3 the default**: bit 0 the scroll rows, bit 1 more than 30 colour
+**Switch:** config.txt `gummore=` (host `KH1_HOST_GUMMORE`), **3 the default**: bit 0 the scroll rows, bit 1 more than 30 colour
 blocks; `0` is the old behaviour (the A/B switch). `natgummivb=2` (host) also checks the scrolled vertices: ST plus
 the row, against the parse. The host prints one line at its end:
 
     kh1-host: gummore=3: H Gummi hits with scroll rows, B with more than 30 colour blocks; entries made: S with scroll
     rows, L with more than 30 colour blocks, the most matrices an entry has M; check mode: V scrolled vertices compared
 
-On the console the same counts end the `gumparts=1 by entry:` watchdog line (opt-in). **The Vita has no config key for
-`gummore` yet:** config.txt keys are parsed in host/vita/main.c, which is outside this change's files. On the Vita it
-is always 3 until one line there sets `kh1_natvbgum_more` (as `gumhome` sets `kh1_natgumhome`). The A/B on the console
-needs that line.
+On the console the same counts end the `gumparts=1 by entry:` watchdog line (opt-in). The watchdog's natgummivb line
+now reads `natgummivb=N gummore=M:`, so a log shows the value (host/vita/main.c parses the key next to `gumhome=`).
 
 ### Host evidence
 
@@ -1070,7 +1068,7 @@ the time:
 - `vu1:` and `walk split`'s VIF1 lower, by roughly the parses' 145 ms less the new hits' hand-over (~30 ms).
   `threads: gpu` and the draws a window (natvbjoin's refusals) to watch, as above.
 - Pictures: Vita3K window captures of the flight, the ship's scrolling parts (engine glow, the world map's planets'
-  surfaces) against a `gummore=0` build. Without a config key, that comparison needs a build with the default changed.
+  surfaces), with `gummore=0` against the default.
 
 ### #241
 
@@ -1084,7 +1082,6 @@ different counts. #241 still needs #206's reason line on the Vita.
 
 ### New work found
 
-- **A config key for `gummore` in host/vita/main.c** (one line, like `gumhome`), so the console can make the A/B.
 - **Homes for wide entries:** let gumhome place an entry with more than 32 matrices at a home of its own size (e.g. h
   = 64 - nmat as well as 0), or split a wide entry's colour blocks by item. Either would win back the joins the 40-matrix
   entries lose.
