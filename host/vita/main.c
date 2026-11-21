@@ -1758,6 +1758,19 @@ static int watchdog(SceSize args, void *argp) {
             static u32 n;
             if (++n % 150 == 0) vlog("kh1-vita: awake=%d: %u power ticks, %u refused\n", awake, awake_ticks, awake_errs);
         }
+        /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
+         * rest is the game and the chain walk (the GS model's drawing).  Issue 252: printed before the window's
+         * counter lines (pppnative=, gametime=, ..., pppgpu=, pppprof=), not after them, so that every line the
+         * watchdog takes for a window follows that window's header, as the gs worker ops line always did.  Both
+         * sides were always taken in the same pass of this loop (the same 2 s); only the header sat between them,
+         * which put a window's counters under the header before (a burst's counts a window ahead of its cost to a
+         * reader that groups the lines by header).  The kh1-profile lines above stay before the header
+         * (tools/vita/analyze_deep_profile.py reads them that way). */
+        vlog("kh1-vita: watchdog %llu ms: frame %lu, %u disc reads, %u sends (last 0x%08x), %u shown; "
+             "%u ms vblank wait, %u ms present%s\n",
+             (unsigned long long)(sceKernelGetProcessTimeWide() / 1000), frames, kh1_host_cd_reads,
+             kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
+             (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
         if(kh1_pppnative) {
             static u32 pn,pb,pq,pf,ps,pk;
             extern int kh1_gs_pppstrip;
@@ -1887,13 +1900,6 @@ static int watchdog(SceSize args, void *argp) {
                      u[KH1_PPPPROF_CONV]);
             }
         }
-        /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
-         * rest is the game and the chain walk (the GS model's drawing) */
-        vlog("kh1-vita: watchdog %llu ms: frame %lu, %u disc reads, %u sends (last 0x%08x), %u shown; "
-             "%u ms vblank wait, %u ms present%s\n",
-             (unsigned long long)(sceKernelGetProcessTimeWide() / 1000), frames, kh1_host_cd_reads,
-             kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
-             (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
         if (kh1_cmd_jclook) { /* 2026-11-15 (road-to-30 step 10): natjc's lookups by kind (cmdbuf.c); 2026-11-16: jclook=1 */
             extern u32 kh1_cmd_jclook_us[2], kh1_cmd_jclook_ops[2], kh1_cmd_jclook_recs[2];
             static u32 u0[2], o0[2], r0[2];
