@@ -1597,4 +1597,17 @@ the waits still behind after).
 
 **Host check** (ARM Linux build, qemu-arm-static in kh1-armx, #238's flags, two runs at a time):
 
-RESULTS
+| runs | route, flags | hash | GS digests (all / memory + registers) | natvb waits (still behind) |
+| --- | --- | --- | --- | --- |
+| mb2-on1..4 | `tt`, `NATVBMB=2` | `033a49de` (4 of 4) | `c890796a` / `0e49c678` (28) | 30,401 (30,401) |
+| mb2-ep0-1, 2 | `tt`, `NATVBMB=2`, `NATEPOCH=0` | `b2449655`, `bd7adde4` | same | same |
+| tt-on1, 2 | `tt` (24 MiB ring) | `ab9f488b` (both) | `8cbe025c` / `30d9e18b` (28) | 0 |
+| di3-on1, 2 | `di3scene` | `db99ba18` (both) | `d88e6590` / `ced922fa` (30) | 0 |
+
+With the 2 MiB ring, all four runs now give one hash, and natjc's counters match in every run (28,093 lists made,
+2,704 dropped, 6,240 no room). With the hand-over off (`NATEPOCH=0`), the race comes back: two runs give two more
+hashes, and natjc's counters vary (28,421 / 28,491 made, 4,760 / 5,171 no room). The GS digests are identical in all
+six runs, including the `state` part, so the extra queue op does not change the GS side. With the default ring, both
+routes give one hash each and no waits. The default ring's memory and register digests match #247's. The hashes and
+`state` digests differ from #247's tables because the branch has merged batches 34 and 35 since then. The runs took
+1,000 to 1,200 s, two at a time under qemu. The logs are in the worktree's `build/r250/` and are not kept in Git.
