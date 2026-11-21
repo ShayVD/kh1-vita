@@ -1105,3 +1105,115 @@ its fills, as on the host. So #241's hits appear on the console only.
   ncb | ns << 8, with the scroll slots after the blocks) and vertex.h's "ci" (now two lanes) are out of date. Those
   headers were outside this change's files.
 - A shadergen_test case for the lit scroll (ci.y not 0), alongside the scratch check above.
+
+## #207: gumhome's copies kept in the ring's order (natvbjoin "no room")
+
+2026-11-21. Follow-up to #197. With `gumhome=8`, natvbjoin's "no room" refusals on the host's gummi_en.txt run had
+roughly doubled against `gumhome=0`. This change brings them back to the `gumhome=0` count. Files: host/port/natdraw.c
+(`kh1_natvbgum_at`, `gum_first`, `gum_copy_pg`, the host lines), host/port/cmdbuf.c (the Gummi's "no room" by cause,
+host only).
+
+### Why they were refused
+
+vb_join (natvbrel) joins a cached run only when the run's vertices lie at or after the draw's first run's vertices,
+within `VB_JOIN_SPAN` (64,512) vertices of them (~2.8 MiB of lit vertices in the 24 MiB arena). A new host line splits
+the Gummi's "no room" refusals by cause. On today's code (`gummore=3`, `gumhome=8`), all 8,680 of them were that rule:
+7,914 runs whose entry lay before the draw's first entry and 766 too far after it. Each was a hit at a home past 0,
+so its entry was a gumhome copy.
+
+A second host line places every hit that may join (a hit past home 0) against the hit at home 0 that started its
+chain. About 90 % of these hits are of **another entry** than the chain's first. A Gummi draw is a run of different
+parts, not one part repeated. So placing one entry's copies next to each other, as the issue first suggested, would not
+help. A copy is made wherever natvb's ring head is when that entry is first used at that home. The chain's first entry
+lies wherever it was learned. 28,294 hits of other entries lay before their chain's first entry, and 4,903 too far after.
+`natvbreb` (#214) would join the "before" ones by moving the draw's base back. It is on on the Vita but off on the host,
+and it raises every index the draw has so far.
+
+### How it works
+
+With `gumhome` > 0, the game thread keeps the hits that a draw may join in the ring's order:
+
+- A hit may join the draw before it when it is at a home past 0, or at home 0 with the draw's first matrices (vb_join's
+  overlap path). Such a hit's entry must lie at or after the previous hit's entry and within the span of the draw's
+  first entry. If it does not, its copy is made again at the ring's head, and the old copy leaves the lookup (it is
+  freed once the GPU is done with it). A hit at home 0 gets a copy of its entry at home 0 for this (key `GUM_H0`). The
+  game draws the Gummi in the same order every frame, so after one frame of moves the copies lie in that order and
+  stay there. The entries the Gummi's hits draw from in a frame total 1.25 MiB on average and 2.2 MiB at most on the
+  host, which is under the span.
+- If the head itself is out of the draw's reach (the draw's first entry is too far behind it), that first entry is
+  marked. The next chain it starts draws from a home-0 copy made at the head, and later chains find that copy.
+- Each move copies one entry's vertices and indices. Moves add to gumhome's "copies made" count, which the Vita's
+  watchdog line already shows.
+
+Two earlier tries failed and are recorded here. Moving only the copies left most hits out of reach: the chain's first
+entry was far behind the head, so a copy moved to the head was too far after it. Gummi "no room" went from 8,680 to
+12,392. Moving every chain's first entry whenever the head had gone half the span past it fed itself, because each
+move moves the head. That made 226,353 copies over the run, 39,000 fewer Gummi hits (entries evicted), and 31,000
+fewer joins.
+
+**Switch:** `gumhome=-N` (config.txt and host `KH1_HOST_GUMHOME`, no new key) gives N homes without the moves: #197's
+placement, the A/B switch. `gumhome=8` (the default) has the moves. `0` and `1` draw every hit at home 0, as before.
+The host has `KH1_HOST_GUMRECENT=N`, which leaves a copy in place if it was made within the last N vertices of the
+head. It is a guard against an entry wanted at two places in the order, which would move every frame. The flight
+shows no such entry, so the default is 0. With 4,096 it left 1,070 Gummi refusals; with 1,024, 308; with 256, 284.
+
+### Host evidence
+
+ARM build (`tools/vita/build.py --linux-arm`, kh1-armx, qemu-arm-static), tests/host/pads/gummi_en.txt to frame
+9,000, `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1 KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=1000
+KH1_HOST_NATVBCHECK=1 KH1_HOST_CLOCK=1`, the card with saves 04-06. Logs in the worktree's `build/s1/build/r207/`,
+not kept in Git. The whole run's natvbjoin counts:
+
+| | gumhome=0 | gumhome=-8 (#197, before) | gumhome=8 (this change) |
+| --- | --- | --- | --- |
+| **gummore=3** (the default): no room, all runs | 8,073 | 16,753 | **8,156** |
+| of them the Gummi's | 0 | 8,680 | **83** |
+| cached runs joined | 563,859 | 731,532 | **740,129** |
+| a home before the draw's matrices' end | 339,830 | 163,477 | 163,477 |
+| copies made (moves included) | 0 | 1,818 | 5,140 |
+| GS commands in frame 9,000 | 1,205 | 977 | 959 |
+| **gummore=0**: no room, all runs | 8,073 | 19,267 | **8,161** |
+| of them the Gummi's | 0 | 11,194 | **88** |
+| cached runs joined | 562,126 | 726,919 | **738,025** |
+| copies made | 0 | 1,774 | 5,426 |
+| GS commands in frame 9,000 | 1,094 | 867 | 849 |
+
+The `gumhome=-8` column is the same as before this change in every count: the base build (today's `autopilot` head)
+with `gumhome=8` gave 16,753 / 8,680 / 731,532 (gummore=3) and 19,267 / 11,194 / 726,919 (gummore=0). With `gummore=3`,
+the moves were 3,189 copies moved and 193 home-0 copies made, and 446 hits were left out of order. The host lines
+(at the run's end; the second counts only with the moves on):
+
+    kh1-host: natvbjoin the Gummi's no room by cause: uniform ring's head U, its slot S, indices I; an entry before the
+    draw's first (home 0 A, a home past 0 B), too far after it (home 0 C, past 0 D); index ring R
+    kh1-host: gumhome=8: hits that may join from their draw's first entry: of the same entry ... ; copies moved into
+    reach M, home-0 copies made H, hits left out of order O (... moved recently); entries' bytes drawn from a frame: ...
+
+**The Vita's join rule** (`KH1_HOST_NATVBREB=1`, as host/vita/main.c sets it): with #197's placement the Gummi's "no
+room" was 1,952 (14,801 runs joined by moving the base back, 3,205,182 indices raised). With the moves it is
+**60** (8,096 runs joined by moving back, 544,476 indices raised), and 837,219 runs were joined.
+
+**Correctness.** natvbcheck finds 0 indices outside their run's matrices (68,367,432 checked with gummore=3, 58,334,520
+with gummore=0) and 0 runs' matrices that differ in their draws, in every run. The GS digests (state, memory,
+registers) at frames 1,000-9,000 are the same as the base build's in every run. Only the command counts differ. The
+moved copies are byte copies of the same entry at the same home, so the draws read the same vertices.
+
+### #253
+
+This change does not give wide entries (more than 32 matrices) homes. They still take home 0 only, and the 163,477
+"a home before the draw's matrices' end" refusals with `gummore=3` (against 46,636 with `gummore=0`) are unchanged.
+#253 stays open for that.
+
+### What the console should show
+
+On the `gummi` route, the watchdog's Gummi natvbjoin line ("N no room") should fall to near 0 in the flight's windows.
+With natvbreb on, the Vita had about a fifth of the host's refusals before, so the gain is smaller there. "copies made"
+rises by the moves (a few hundred over the flight, not thousands a window). `gumhome=-8` gives the comparison.
+
+### New work found
+
+- host/vita/main.c's comment on `gumhome=` does not describe the negative values. The Vita has no line for the moves
+  (`kh1_natgumhome_mv`) or for the Gummi's "no room" by cause (`kh1_cmd_natvb_groom`). Both are outside this change's
+  files.
+- The host run's other 8,073 "no room" refusals (not the Gummi's) are runs whose entry lies before the draw's first
+  one. With `KH1_HOST_NATVBREB=1` all but 60 of the run's refusals join. On the host they could be kept in order the
+  same way, but the Vita joins them already.

@@ -2040,6 +2040,7 @@ u32 kh1_natvbgum_hits, kh1_natvbgum_made, kh1_natvbgum_not, kh1_natvbgum_light, 
  * entries made with scroll rows, [3] entries made with more than 30 colour blocks, [4] the most matrices an entry made
  * has, [5] check mode: scrolled vertices compared */
 int kh1_natvbgum_more = 3;
+static u32 gum_recent; /* (#207, kh1_natvbgum_at; host KH1_HOST_GUMRECENT, 0 off) */
 u32 kh1_natvbgum_more_n[6];
 #ifndef KH1_VITA
 char *getenv(const char *);
@@ -2062,6 +2063,7 @@ void kh1_natvbgum_more_env(void) {
     if (getenv("KH1_HOST_GUMMORE")) kh1_natvbgum_more = atoi(getenv("KH1_HOST_GUMMORE")) & 3;
     atexit(gum_more_report); /* (a host run that met a Gummi batch prints the line at its end) */
     atexit(gum_home_report); /* (#207) */
+    if (getenv("KH1_HOST_GUMRECENT")) gum_recent = (u32)atoi(getenv("KH1_HOST_GUMRECENT"));
 #endif
 }
 
@@ -2250,7 +2252,7 @@ u32 kh1_natvbgum_payload(KH1NatVb *e, u32 r0, u32 n, u32 (*ob)[4], const u32 (*m
  * it is used (vu1_draw.h, host/vita/main.c, host/null/main.c) */
 int kh1_natgumhome = 8;
 u32 kh1_natgumhome_n[4];
-extern u32 kh1_natgumhome_mv[3];
+extern u32 kh1_natgumhome_mv[4];
 u32 kh1_natgumhome_ws[3]; /* #207 (host): the Gummi's entries' bytes drawn from in a frame: the most, frames, KiB summed */
 unsigned long kh1_host_frame(void) __attribute__((weak));
 u32 kh1_natgumhome_rel[6]; /* #207 (host): hits past home 0 of their chain's first entry: in reach, before it, too far after;
@@ -2260,9 +2262,9 @@ static void gum_home_report(void) {
     const u32 *g = kh1_natgumhome_rel;
     printf("kh1-host: gumhome=%d: hits that may join from their draw's first entry: of the same entry %u in reach, %u "
            "before it, %u too far after; of another entry %u, %u, %u; copies moved into reach %u, home-0 copies made %u, "
-           "hits left out of order %u; entries' bytes drawn from a frame: at most %u KiB, %u KiB on average over %u "
+           "hits left out of order %u (%u of them moved recently); entries' bytes drawn from a frame: at most %u KiB, %u KiB on average over %u "
            "frames\n", kh1_natgumhome, g[0], g[1], g[2], g[3], g[4], g[5], kh1_natgumhome_mv[0], kh1_natgumhome_mv[1],
-           kh1_natgumhome_mv[2], kh1_natgumhome_ws[0] >> 10,
+           kh1_natgumhome_mv[2], kh1_natgumhome_mv[3], kh1_natgumhome_ws[0] >> 10,
            kh1_natgumhome_ws[1] ? kh1_natgumhome_ws[2] / kh1_natgumhome_ws[1] : 0, kh1_natgumhome_ws[1]);
 }
 #endif
@@ -2366,16 +2368,16 @@ static KH1NatVb *gum_copy_pg(KH1NatVb *e, u32 h, u32 pg) {
  *   again at the ring's head (a copy past home 0; at home 0 a copy of e under GUM_H0), the old one left out of the
  *   lookup and freed once the GPU is done with it.  The game draws the Gummi in the same order every frame, so after a
  *   frame of moves the copies lie in that order and stay (the Gummi's entries drawn from in a frame: ~1.2 MiB on the
- *   host, under the span's ~2.8).  A copy made within the last GUM_RECENT vertices of the head is not moved again (an
- *   entry wanted at two places of the order would move every frame);
+ *   host, under the span's ~2.8).  An entry wanted at two places of the order would move every frame; the host flight
+ *   shows none (3,189 moves in 9,000 frames), and host KH1_HOST_GUMRECENT=N keeps a copy made within the last N vertices
+ *   of the head where it is (default 0: no such guard).  The moves show in kh1_natgumhome_n's copies made;
  * - when the head itself is out of the draw's reach (its first entry too far behind it), the first entry's entry is
  *   marked (gmove) and the next chain it starts draws from a home-0 copy made at the head; later chains find that copy.
  * Each move is one entry's vertices and indices copied.  gumhome = -N: N homes without the moves (#197's placement, the
  * A/B switch).  kh1_natgumhome_mv: copies moved, home-0 copies made, hits left out of order (the head out of reach, or
- * moved recently) */
-u32 kh1_natgumhome_mv[3];
+ * moved recently), of them moved recently */
+u32 kh1_natgumhome_mv[4];
 #define GUM_SPAN (65536u - 1024u) /* (cmdbuf.c VB_JOIN_SPAN) */
-#define GUM_RECENT 4096u
 static int gum_reach(const u8 *base, const u8 *a, u32 nv) {
     return a >= base && (u32)(a - base) / sizeof(KH1GpuVertLit) + nv < GUM_SPAN;
 }
@@ -2426,7 +2428,7 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
          * past the head's offset, rounded to the vertex size) and it was not just made there; else the draw's first
          * entry is marked when the head is out of its reach */
         const u8 *hd = kh1_natvb_mem + vr_gpu.head;
-        int recent = (const u8 *)v->v <= hd && (u32)(hd - (const u8 *)v->v) / sizeof(KH1GpuVertLit) < GUM_RECENT;
+        int recent = (const u8 *)v->v <= hd && (u32)(hd - (const u8 *)v->v) / sizeof(KH1GpuVertLit) < gum_recent;
         if (hd >= prev && gum_reach(base, hd, e->nv + 1) && !recent) {
             KH1NatVb *w;
             if (h) {
@@ -2441,6 +2443,7 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
                 v = 0;
         } else {
             kh1_natgumhome_mv[2]++;
+            if (recent) kh1_natgumhome_mv[3]++;
             if (!gum_reach(base, hd, e->nv + 1) && be && be->live && be->gen == bgen) be->gmove = 1;
         }
     }
