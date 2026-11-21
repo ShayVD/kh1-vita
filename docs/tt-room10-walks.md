@@ -972,8 +972,8 @@ shader's scroll), host/port/cmdbuf.c (`natvbcheck`'s scroll-row test).
 - **`gumknown`.** A batch with a scroll slot used to keep verdict 2 ("never a hit, nd_gum's own path"). It now keeps
   verdict 1 and goes on to natgummivb's lookup like any other batch. The check mode still compares the scroll flag.
 
-**Switch:** config.txt `gummore=` (host `KH1_HOST_GUMMORE`), **3 the default**: bit 0 the scroll rows, bit 1 more than 30 colour
-blocks; `0` is the old behaviour (the A/B switch). `natgummivb=2` (host) also checks the scrolled vertices: ST plus
+**Switch:** config.txt `gummore=` (host `KH1_HOST_GUMMORE`): bit 0 the scroll rows, bit 1 more than 30 colour
+blocks, `3` both; **`0` the default since #254** (the old behaviour; see "#254: the console's A/B" below). `natgummivb=2` (host) also checks the scrolled vertices: ST plus
 the row, against the parse. The host prints one line at its end:
 
     kh1-host: gummore=3: H Gummi hits with scroll rows, B with more than 30 colour blocks; entries made: S with scroll
@@ -1217,3 +1217,20 @@ rises by the moves (a few hundred over the flight, not thousands a window). `gum
 - The host run's other 8,073 "no room" refusals (not the Gummi's) are runs whose entry lies before the draw's first
   one. With `KH1_HOST_NATVBREB=1` all but 60 of the run's refusals join. On the host they could be kept in order the
   same way, but the Vita joins them already.
+
+## #254: the console's A/B, and `gummore=0` the default
+
+2026-11-21, 0.8.248 (PR #255's head, `c9ea5ca0`) on the Vita, from `runtime/hw-pr255/` (`gummi_vita.txt`, the owner's
+config.txt with `gumparts=1` and the `gummore=` line, one run each). Flight frames 6,500-9,000, 31-32 windows of 2 s:
+
+| | `gummore=3` | `gummore=0` |
+| --- | --- | --- |
+| pictures/s | 19.1 | 19.1 |
+| game thread ms a window | 1,608 | 1,571 |
+| GS worker ms | 895 | 876 |
+| GPU thread ms | 1,276 | 1,205 |
+
+The game thread limits the flight. With `3` it did not get faster: the parse #198 removes is small next to the rest of the
+game thread's work in the flight. The extra draws of the entries with more than 32 matrices (above) cost the GPU thread
+about 6%. So **`gummore=0` is the default** (host and Vita; `kh1_natvbgum_more` in natdraw.c), and `gummore=3` stays as
+the switch. #207's ring-order copies (`gumhome`) work with either value.
