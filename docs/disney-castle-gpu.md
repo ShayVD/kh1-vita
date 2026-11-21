@@ -74,13 +74,51 @@ Taking the readbacks away would move the wait, not remove it.
 characters' textures streamed into the slot capture's pages, CLUTs at the CLUT target's origin): 21-23 ms a window
 on the GPU thread, `upstamp` / `pendunder` already leave most blocks unwritten (38,772 by their id in 14,355).
 
-## The CLUT readbacks read the wrong place for one slot
+## The CLUT readbacks read the wrong place for one slot (fixed, #257)
 
-`fdump=` now prints each readback's CBP. The 14 a picture are two CLUTs: CBP `0x0000` (slot 115) and CBP `0x0002`
-(slot 114), both in the display target (FBP 0). The backend (`vitagl.c` `KH1_GXM_PAL_READBACK`) reads the 16 x 16
-entries from the target's origin whatever the CBP, so slot 114 gets the entries at (0, 0) instead of block 2's
-(0, 8), and `rbcache` then takes the two as the same read. That is a picture bug apart from the GPU time, not
-changed here (it would move pictures); see "What is left".
+`fdump=` prints each readback's CBP. The 14 a picture are two CLUTs: CBP `0x0000` (slot 115) and CBP `0x0002`
+(slot 114), both in the display target (FBP 0, FBW 8). Before #257 the backend (`vitagl.c` `KH1_GXM_PAL_READBACK`)
+read the 16 x 16 entries from the target's origin whatever the CBP, so slot 114 got slot 115's entries, and
+`rbcache` then took the two as the same read.
+
+**The GS rule.** A 16 x 16 CT32 CLUT is addressed with its own BW 1 (`host/null/gsmem.c` `kh1_gsmem_addr`, as its
+CLUT loads use it): four 8 x 8 blocks, CBP + 0 (entries' columns 0-7, rows 0-7), + 1 (columns 8-15), + 2 (rows 8-15)
+and + 3. A block number is not a linear offset in the target: block B lies in the target's page (B - FBP x 32) / 32
+(FBW pages a row of 64 x 32 pixels), at block B % 32 of the CT32 page layout, which is where `pend_write` places an
+upload of that block. So:
+
+| CBP | blocks | target pixels of the four blocks |
+| --- | --- | --- |
+| `0x0000` (display) | 0, 1, 2, 3 | (0,0) (8,0) (0,8) (8,8): the old read |
+| `0x0002` (display) | 2, 3, 4, 5 | (0,8) (8,8) (16,0) (24,0): CLUT rows 0-7 from (0..15, 8..15), rows 8-15 from (16..31, 0..7) |
+| `0x3700` (slot capture, FBP `0x1b0`, FBW 4) | 0x3700 .. 0x3703 | (0,64) (8,64) (0,72) (8,72): page 8 |
+
+**The fix** (`host/vita/vitagl.c`, `rb_blocks`): each readback reads its four blocks where the table puts them (a
+block outside the target reads 0), in both the `rbcache=1` row copy (two NEON loads a block row) and the `rbcache=0`
+entry-by-entry read. `rbcache` keys a kept read by the CBP and the target's key as well, and each palette buffer of
+the `rbjoin` ring keeps a tag of what it holds, so the two CLUTs read in turn are each read once and then taken again
+from their buffers (without the tags every one of the 14 was a read). There is no off switch: the old read was the
+bug, and a switch would need a `main.c` config line, outside this change.
+
+With `fdump=` on, each readback that runs now logs its blocks' target pixels, a few entries, a hash of the 256
+entries, the hash the old origin read would have given and how many entries differ (or that it was kept, and in which
+palette buffer).
+
+**Measured** (Vita3K, counters and pictures only; `dcscene` route, `fdump=3500,500,18 hold=4000,6000,8040,9500`;
+runs in `runtime/autopilot/runs/auto-257-1/`: `dc-base` the batch-39 VPK, `dc-new` 0.0.68 (the fix without the ring
+tags), `dc-r2` 0.0.69 (this change); all reach their 12,500 frames, exit 0):
+
+- Slot 115 / 48 / 210 (CBP `0x0000`) read the same entries as before (0 differ). Slot 114 (CBP `0x0002`) now differs
+  from slot 115 in 236 of 256 entries (hash `f3a1d1c5` against `b6a1d1c5`), slot 209 in 245, slot 47 in 2. The
+  entries are alpha ramps with RGB 0 (slot 115 entry 0 `2d000000`, slot 114 entry 0 `35000000`).
+- The slot capture's readbacks at CBP `0x3700` (slots 173, 91, 113, 85; a few a 500-frame sample) moved from the
+  capture's origin to page 8: 189 entries differ, most now 0.
+- CLUT readbacks over the route: `dc-base` 7,778 read / 61,057 kept; `dc-new` 69,683 / 0 (no tags: every readback
+  read); `dc-r2` 12,535 / 56,956 (the second CLUT is a second read a picture where `rbcache` used to keep it).
+- **Pictures: unchanged** at the four holds. The Vita3K window captures of `dc-base` and `dc-r2` at 4,000, 6,000,
+  8,040 and 9,500 are byte-identical, so the corrected palettes do not show in those pictures (whatever draws with
+  slot 114 / 173 does not change what reaches the screen there). A wrong-palette fix may still change other moments
+  of the route or other rooms; none was seen here.
 
 ## What changed
 
@@ -135,8 +173,7 @@ depth, for one small draw. What would cut the heavy windows, none of it in this 
 
 3. **The still's texture from the display target.** If the 512 x 512 at `0x0e00` is meant to be the display's
    pixels, binding the display target's texture there removes the 1 MiB conversion a picture (window 1).
-4. **The readback at CBP `0x0002`** should read from the CBP's block, not the target's origin (a picture fix, with
-   its own host and Vita3K picture checks).
+4. ~~**The readback at CBP `0x0002`**~~: done in #257 (above).
 
 `dlsro`'s gain is not measured and is likely small; a hardware A/B (`dlsro=0` against the default in the shadow
 windows) is only worth it alongside one of the changes above.
