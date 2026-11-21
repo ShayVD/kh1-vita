@@ -1564,5 +1564,37 @@ room). The off runs vary (5,969 and 6,097 made, 34,068 and 25,773 no room). The 
 natsync on, through natjc's counters (`lists made`, `dropped (an entry they name freed)`, `no room`). natjc runs on
 the recording thread and reads `kh1_natvb_page_epoch`, which the game thread bumps when natvb frees memory
 (`vb_pages_freed`). When a recording sees a bump depends on how far that thread lags, so this is a second
-cross-thread race, not a test of the GPU's progress. Fixing it means handing the epochs over with each frame
-(`cmdbuf.c`), which is left to its own issue. The GS digests stay the same in all six runs.
+cross-thread race, not a test of the GPU's progress. #250 fixes it (below). The GS digests stay the same in all six runs.
+
+### natjc's page counts handed over in the game's order (#250, 2026-11-21)
+
+natjc (`cmdbuf.c`) keeps joined index lists across frames. A kept list is valid while the counts in
+`kh1_natvb_page_epoch` for the pages its records point into have not changed (`jc_psum`). The game thread bumps those
+counts when memory is freed: natvb's `vb_pages_freed` and `kh1_natvb_reset`, natmap's `gpu_reset`, and natobj's
+`no_res_reset`. The recording thread read them live, so how many bumps a recording saw depended on how far behind
+the game that thread was.
+
+**The change (host only).** When the host's sync hook is set (`kh1_natvb_gpu_sync`: `KH1_HOST_NATSYNC`, on by
+default), `natdraw.c` hands every change of the counts to the recording thread in the GS queue's order.
+`kh1_natvb_epoch_hand` compares the counts with the last copy it sent. If any count changed, it puts a copy of all 64
+on the GS queue (`kh1_gsq_put_bytes`, never joined with another op). The queue's consumer passes the copy on to the
+recording queue (`kh1_recq_put`), the same way pipes.c passes on its own ops. On the recording thread the copy goes
+into `kh1_natvb_page_epoch_rec`, and `jc_psum` reads that copy instead of the live counts. A recording therefore sees
+the counts as they stood when the game put the records it is now recording, whatever the threads' timing. The
+hand-over runs:
+
+- right after natvb's own bumps;
+- at the start of `kh1_natvb_mirror_ready`, which natmap and natobj call before they write into the arena.
+
+So the counts for freed and rewritten memory always reach the recording before any record that can point at that
+memory. The handover happens at each change, not once a frame: with a per-frame copy, a free and reuse in the middle
+of a frame would only be seen at the next frame. `KH1_HOST_NATEPOCH=0` brings back the live read, to compare against.
+The Vita never sets the hook, so `jc_psum` reads the live counts there and nothing is handed over. Cost on the Vita:
+one pointer test in `kh1_natvb_mirror_ready` and in `jc_psum`.
+
+`tools/host/hashsum.sh` now prints both natsync lines (`natsync=1 natmap W(B) natvb W(B)`: waits, and in brackets
+the waits still behind after).
+
+**Host check** (ARM Linux build, qemu-arm-static in kh1-armx, #238's flags, two runs at a time):
+
+RESULTS
