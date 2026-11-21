@@ -115,7 +115,10 @@ window.
 
 **Check mode** (host, `KH1_HOST_IKCHECK=1`): each pass runs the game's code first, keeps everything the pass writes
 (the bones' scales, world and local matrices, `D_00351E10`'s rows, the animation flags and the object's `xC`), puts
-the inputs back, runs the override and compares the bytes.
+the inputs back, runs the override and compares the bytes. Since #236 it also keeps the joints' matrices the pass reads
+(`D_00573F10`: 64 rows, or as many as the joints when there are more) and `D_00574F10` / `F20`, as the motion pass's
+check does, keeps models of up to 1,024 bones and 256 joints (it was 256 bones), and counts the passes too large to keep
+in its end line (`P passes compared, D differ, S skipped`); the first differences name the part (`x154`, `flags`, ...).
 
 ### Measured on the host
 
@@ -124,7 +127,8 @@ worktree's `build/r217/`, not kept in Git):
 
 | check | result |
 | --- | --- |
-| `KH1_HOST_IKCHECK=1` | **42,724 passes compared, 0 differ** (the final build too); coverage `4595399 of 6068920 bones done as plain bones` (76 %, ~142 bones a pass) |
+| `KH1_HOST_IKCHECK=1` | **42,724 passes compared, 0 differ** (the final build too); coverage `4595399 of 6068920 bones done as plain bones` (76 %). That check passed over models of more than 256 bones without a word: #236's rerun below compares all 52,028 passes (~117 bones a pass) |
+| `KH1_HOST_IKCHECK=1`, #236's check (1,024 bones, 256 joints, `D_00573F10` / `D_00574F10` / `F20` kept; `build/r236/check.log`) | **52,028 passes compared, 0 differ, 0 skipped**; the same coverage line, so the same work as #217's run: its check had skipped 9,304 passes (18 %); room 3 at 2,838, the event at 2,850 as before |
 | the submission hash (`KH1_HOST_TRACE=2 KH1_HOST_QUIET=1 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=250 KH1_HOST_GPUQ=1 KH1_HOST_RECQ=1 KH1_HOST_VU1=1 KH1_HOST_VU1TR=1 KH1_HOST_NATIVE=1 KH1_HOST_WIDE=1 KH1_HOST_CLOCK=1 KH1_HOST_SUBHASH=1`, with `KH1_HOST_VITALIKE=1`) | base binary (91ebff70), this branch, and this branch with `KH1_HOST_NEON=0x3ff`: all three **7,500 frames (5,043 drawn), 516,971 draws, 2,684,189 KiB of vertices, hash `b92228ef`**, and the same 30 GS digests (state, memory, registers every 250 frames) |
 | room changes and `kh1-skip` lines | the same in every run (room 3 at 2,838, the event at 2,850) |
 
@@ -650,6 +654,66 @@ product's call: about 26 joints a frame.
 
 **For hash comparisons on the host**, run with `KH1_HOST_GPUQ=2`, or compare the GS `memory` / `registers` digests and
 natmap's `pending`, not the submission hash alone.
+
+## The joints' matrices and their neighbours (#239)
+
+2026-11-21, branch `auto/239-1`. The question: the host link's symbol table shows `D_00573F10` (the joints' matrices,
+4 KiB) followed by `D_00574F10` / `D_00574F20` and then unrelated data (`D_0055C680`). Could a model with more joints
+than the array holds write over that data on the port, where the PS2 wrote over something else?
+
+**The answer: no. No motion in the game has more than 44 joints, so the array's 64 rows are never passed.**
+
+### The layouts
+
+| address | PS2 (`out/gen/symbols.ld`, `data.tsv`) | host (`nm -n kh1-host`) and Vita (`nm -n kh1.elf`) |
+| --- | --- | --- |
+| +0x0000 | `D_00573F10`, 0x1000 (no C definition; sized to the next name) | `D_00573F10`, 0x1000, in `defs_host.c`'s block `kh1_hostblk_00573f10` (0x1020) |
+| +0x1000 | `D_00574F10`, 0x10 (the root's position) | `D_00574F10`, the same block |
+| +0x1010 | `D_00574F20`, 0x10 (the root's scale) | `D_00574F20`, the same block |
+| +0x1020 | `D_00574F30`, `s16[0x40]` (motion.nostrict.c, `func_00165cf8`'s list of blended bones) | the block ends; the next object is the linker's choice (`D_0055C680` on both builds) |
+
+`tools/host/census.py --link` defines the bss names only `symbols.ld` knows, sized to the next known address, and
+keeps a run of such names in one block. `D_00573F10`, `D_00574F10` and `D_00574F20` have no C definition, so they stay
+together at their PS2 distances on the host and the Vita. `D_00574F30` has its own definition (motion.nostrict.c), so
+the block ends at +0x1020 there and the linker places it elsewhere.
+
+So joint rows 0-63 are the array, rows 64 and 65 would land on `D_00574F10` / `F20` **on all three builds alike**, and
+only a row from 66 on would land on different data: `D_00574F30` on the PS2, unrelated data on the port. (On the PS2,
+rows 64 and 65 would also corrupt the pass's own root position and scale, which it reads after the joints' loop; the
+game was built not to have them.)
+
+### Who indexes it, and with what
+
+- **Writes:** only the motion pass (`func_001655e0`, `host/ovr/motion.c`): rows `1 .. n2C - 1`, `n2C` being the
+  motion's joint count (`+0x2C` of a motion record), and row 0 (also `func_00166570`).
+- **Reads:** the motion pass's `D_00573F10[n2C - 1]`; the skeleton pass (`func_001636d0`'s draft, `host/ovr/ik.c`)
+  `D_00573F10[s0 - 1]` and `[s1 - 1]`, joint numbers from the bones' flags (`((f >> 19) & 0x200) | ((f >> 11) & 0x1FF)`
+  and `((f >> 18) & 0x200) | ((f >> 2) & 0x1FF)`), 10 bits each, so up to 1,023 by their width.
+
+### The census
+
+Every file in KINGDOM.IMG (3,326, decompressed as the game reads them; `decomp/tools/shift/extract_kingdom.py`'s
+reader) was searched for chunk-chain tags (`MMTN`, `MOBJ`, `MENV`). A motion chunk's `+0x30` is the same list of
+motion records `func_00161a08` relocates (rel offsets ending at -1; each record's `+0x14` flags, `+0x1C` / `+0x24`
+channels, `+0x28` keys, `+0x30` joints). Each record's `n10` (bones), `n2C` (joints) and the largest joint number its
+bones' flags name were counted. Only counts were printed; the script is not kept in the repo (it reads the user's disc).
+
+| | result |
+| --- | --- |
+| files / motion chunks / motion records | 3,326 / 3,524 `MMTN` / 18,802 (no record rejected by the bounds checks) |
+| **largest joint count (`n2C`)** | **44** (10 records, in two files); next 35, 31, 28 |
+| **largest joint number in the bones' flags** | **43** (row 42), the same records |
+| records with more than 64 joints | **0** |
+
+The most common counts are 10-13 joints (the `di3scene` route's ~26 joints a frame is a few models together). Rows
+past 43 are never written or read, so the PS2's neighbours (`D_00574F10` / `F20` / `F30`) and the port's
+(`D_0055C680`) are never reached. No link or size change is needed, and the decomp is unchanged.
+
+The checks keep their wider snapshots (#225's motion check and #236's skeleton check keep up to 256 joints and save
+`D_00574F10` / `F20` past 64); they cost nothing on the game's data, and a modded motion past 64 joints would still
+be compared correctly there. A motion of more than 66 joints would write over different data on the port than on the
+PS2; if one is ever needed, `D_00574F30` would have to join the block (a decomp change: drop its C definition or give
+`D_00573F10` a definition of its real size together with its neighbours).
 
 ## What is left
 

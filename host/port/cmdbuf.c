@@ -973,6 +973,12 @@ u32 kh1_cmd_natvb_gjoins, kh1_cmd_natvb_gnojoin[4];
 int kh1_cmd_in_gum;
 /* #197: a refusal of kind k (nojoin's index), the Gummi's counted apart too */
 #define VB_NOJOIN(k) (kh1_cmd_natvb_nojoin[k]++, kh1_cmd_in_gum ? (void)kh1_cmd_natvb_gnojoin[k]++ : (void)0)
+/* #207: the Gummi's "no room" refusals (nojoin[3]) by cause: the uniform ring's head not right after the draw's
+ * matrices, no room for the matrices in its slot, too many indices, an entry before the draw's first one (the run at
+ * home 0, at a home past 0: gumhome's copy), too far after it (home 0, past 0), no room in the index ring (or a lost
+ * draw, natjcext's copy).  The host prints them at its end (KH1_HOST_NATVBCHECK or KH1_HOST_GUMHOME set) */
+u32 kh1_cmd_natvb_groom[8];
+#define VB_GROOM(k) (kh1_cmd_in_gum ? (void)kh1_cmd_natvb_groom[k]++ : (void)0)
 /* #197: a Gummi run's key refusals by the key's part that differs (each counted): the pipelines (blend, depth, shader),
  * the uniforms, the sampler, TEX0 (the texture or its palette), the rest (target, scissor) */
 u32 kh1_cmd_natvb_gkeyw[5];
@@ -1040,6 +1046,14 @@ static void vb_reb_report(void) {
            kh1_cmd_natvb_reb_top, kh1_cmd_natvb_reb_cap);
 }
 #endif
+#ifndef KH1_VITA
+static void vb_groom_report(void) {
+    const u32 *g = kh1_cmd_natvb_groom;
+    printf("kh1-host: natvbjoin the Gummi's no room by cause: uniform ring's head %u, its slot %u, indices %u; an entry "
+           "before the draw's first (home 0 %u, a home past 0 %u), too far after it (home 0 %u, past 0 %u); index ring %u\n",
+           g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7]);
+}
+#endif
 static void vb_reb_env(void) {
     static int done;
     if (done) return;
@@ -1050,6 +1064,7 @@ static void vb_reb_env(void) {
         atexit(vb_reb_report);
     }
     if (getenv("KH1_HOST_NATVBREBMAX")) kh1_cmd_natvbrebmax = (u32)atoi(getenv("KH1_HOST_NATVBREBMAX"));
+    if (getenv("KH1_HOST_NATVBCHECK") || getenv("KH1_HOST_GUMHOME")) atexit(vb_groom_report); /* (#207) */
 #endif
 }
 /* the largest of n 32-bit indices (in the ring: CPU memory) */
@@ -1309,6 +1324,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
             gap = (home - c->nmat) * 64u;
     }
     if (r->uring.head != mend || gap + nmat * 64u > r->uring.slot - mend || c->nv + n > VB_JOIN_MAX_I) {
+        VB_GROOM(r->uring.head != mend ? 0 : c->nv + n > VB_JOIN_MAX_I ? 2 : 1);
         VB_NOJOIN(3);
         return 0;
     }
@@ -1326,6 +1342,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
                 back > 65536u - KH1_CMD_VB_ENTRY_V || (!keptjc && c->xspan > 65536u - back)) {
                 /* (a natjc kept list's draw, natjcext's: its bound is taken as it is copied into the ring, below) */
                 kh1_cmd_natvb_far_why[!kh1_cmd_natvbreb ? 0 : c->xi32 == 2 && !keptjc ? 1 : !keptjc && !c->xspan ? 2 : 3]++;
+                VB_GROOM(home0 ? 4 : 3);
                 VB_NOJOIN(3);
                 kh1_cmd_natvb_far++;
                 kh1_cmd_natvb_far_before++;
@@ -1334,6 +1351,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
             if (c->xi32 && kh1_cmd_natvbrebmax && c->nv > kh1_cmd_natvbrebmax) { /* (#233: the raise's cost capped) */
                 kh1_cmd_natvb_reb_cap++;
                 kh1_cmd_natvb_far_why[3]++;
+                VB_GROOM(home0 ? 4 : 3);
                 VB_NOJOIN(3);
                 kh1_cmd_natvb_far++;
                 kh1_cmd_natvb_far_before++;
@@ -1345,6 +1363,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
                                                                   * entry's vertices at a multiple of it, so the gap is
                                                                   * too) */
             if (b >= VB_JOIN_SPAN) {
+                VB_GROOM(home0 ? 6 : 5);
                 VB_NOJOIN(3);
                 kh1_cmd_natvb_far++;
                 kh1_cmd_natvb_far_after++;
@@ -1361,6 +1380,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         if (c->xoff > kh1_natjc_bytes || bytes > kh1_natjc_bytes - c->xoff ||
             (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head) {
             kh1_cmd_natjcext_noroom++;
+            VB_GROOM(7);
             VB_NOJOIN(3);
             return 0;
         }
@@ -1368,6 +1388,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         o = (u32 *)kh1_ring_alloc(&r->vring, bytes, (u32)sizeof(KH1GpuVert));
         if (!o) {
             kh1_cmd_natjcext_noroom++;
+            VB_GROOM(7);
             VB_NOJOIN(3);
             return 0;
         }
@@ -1383,6 +1404,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
         kh1_cmd_natjcext_bytes += bytes;
         if (back && c->xspan > 65536u - back) {
             kh1_cmd_natvb_far_why[3]++;
+            VB_GROOM(home0 ? 4 : 3);
             VB_NOJOIN(3);
             kh1_cmd_natvb_far++;
             kh1_cmd_natvb_far_before++;
@@ -1409,6 +1431,7 @@ static int vb_join(KH1CmdRec *r, const KH1DrawState *d, const KH1RenderPass *p, 
     if (jb_virtual(r, c)) jb_materialize(r, c);
     if (c->lost || (c->xi32 ? r->vring.head != c->v0 * 32u + c->nv * 4u || n * 4u > r->vring.slot - r->vring.head
                             : (c->nv + n) * 4u + 32u > r->vring.slot - r->vring.head)) {
+        VB_GROOM(7);
         VB_NOJOIN(3);
         return 0;
     }
@@ -1474,15 +1497,16 @@ static void vb_check(const KH1GpuVert *xv, const u16 *xi, u32 n, u32 nmat, u32 h
     }
 }
 /* #197 (gumhome): the lit form's vertices (vertex.h KH1GpuVertLit: natvb12's and the Gummi's), whose colour block index
- * (pad[1]) must be in the run's matrices too; and after the draw, the run's matrices where the command keeps them (its
+ * (pad[1]) must be in the run's matrices too (#198: and a Gummi vertex's scroll row, pad[2] when not 0, u_m's row); and after the draw, the run's matrices where the command keeps them (its
  * home in the draw's matrices), so a joined run reads its own */
 u32 kh1_cmd_natvb_mchecked, kh1_cmd_natvb_mbad;
 static void vb_check_lit(const u8 *xv, const u16 *xi, u32 n, u32 nmat, u32 home, const KH1CmdRec *r) {
     u32 i, bad = 0;
     for (i = 0; i < n; i++) {
         const KH1GpuVertLit *t = (const KH1GpuVertLit *)(const void *)(xv + xi[i] * KH1_VTX_LIT_STRIDE);
-        u32 mi = t->pad[0] & 0x7F, ci = t->pad[1];
+        u32 mi = t->pad[0] & 0x7F, ci = t->pad[1], si = t->pad[2];
         if (mi < home || mi + 1 >= home + nmat || ci < home || ci >= home + nmat) bad++;
+        else if (si && (si / 4 < home + 2 || si / 4 >= home + nmat)) bad++; /* (#198: a Gummi vertex's scroll row) */
     }
     kh1_cmd_natvb_checked += n;
     if (!bad) return;
@@ -1829,8 +1853,20 @@ static JcEnt *jc_alloc(u32 glen, u32 clen, u32 kind) {
     }
     return e;
 }
+/* #250 (natdraw.c kh1_natvb_page_epoch_rec): the host's threaded runs with its sync on read the counts the game thread
+ * handed over in the GS queue's order, the counts as of the records being recorded; the Vita (no hook: _rec() 0) and
+ * KH1_HOST_NATEPOCH=0 read the live counts.  Weak: the tests that link cmdbuf.c without natdraw.c read the live ones */
+extern u32 kh1_natvb_page_epoch_rec[KH1_NATVB_PAGES] __attribute__((weak));
+int kh1_natvb_epoch_rec(void) __attribute__((weak));
 static u32 jc_psum(u64 pages) {
     u32 sum = 0;
+    if (kh1_natvb_epoch_rec && kh1_natvb_epoch_rec()) {
+        while (pages) {
+            sum += kh1_natvb_page_epoch_rec[__builtin_ctzll(pages)];
+            pages &= pages - 1;
+        }
+        return sum;
+    }
     while (pages) {
         sum += kh1_natvb_page_epoch[__builtin_ctzll(pages)];
         pages &= pages - 1;

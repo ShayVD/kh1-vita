@@ -28,6 +28,7 @@
  * Not part of the PS2 build. */
 #include <stdio.h>
 #include "common.h"
+#include "data/types/vm_rec.h"
 
 int kh1_skip_scenes; /* config.txt's skipscenes= (host/vita/menu.c), KH1_HOST_SKIPSCENES (host/null/main.c) */
 
@@ -75,8 +76,75 @@ static void skip_over(void) {
     armed = 0;
 }
 
+/* Issue 243 (docs/skip-run-windows.md): the message windows open when a skip run starts.  In the skip run each window's
+ * task takes its window down at its next step without the close callback (objwin.c's func_0010ba98: Win.state set to
+ * 0 under D_002BC740), so msgwin.c's func_001cae20 never frees the window's slot (wst) and its template (tst, cnt).
+ * A script that waits for that template to close (the script library's 107, func_001cc508: tst 0 or 4) then waits
+ * for ever, and the skip run never ends: Disney Castle's courtyard (dc02_a011, the second day's end), skipped while
+ * its first window was up, stayed in the skip run with one effect fast-forwarded for ~80 s and then black.  Here,
+ * while the skip run lasts, a window slot still held whose window the skip run has taken down (Win.state, +0x18, 0)
+ * is freed as func_001cae20 would have freed it.  No window opens in a skip run (func_001cbbd0 / func_001cbfc0 /
+ * func_001cb120 ... return at once under D_0037A378 bit 0), so a freed slot is not taken again before the skip run's
+ * end, where skip_over resets the rest. */
+#define MSGWIN_SIZE 0xb0  /* include/msgwin/msgwin.h: the 4 windows D_00629E70, 0xb0 bytes each */
+#define WIN_STATE 0x18    /* objwin.c's Win.state */
+extern u8 D_00629E70[];   /* msgwin.h's MsgWin D_00629E70[4] */
+static u32 freed;         /* window slots freed in skip runs */
+
+static void free_taken_down(void) {
+    s32 i;
+    for (i = 0; i < 4; i++) {
+        u8 *wst = D_00389C90 + 0x0, *tst = D_00389C90 + 0x4;
+        s32 *cnt = (s32 *)(D_00389C90 + 0x1010);
+        s8 k = (s8)D_00389C90[0x1030 + i];
+        if (!wst[i] || *(s32 *)(D_00629E70 + i * MSGWIN_SIZE + WIN_STATE) != 0) continue;
+        wst[i] = 0;
+        if (k >= 0 && k < 8) {
+            tst[k] = 0;
+            cnt[k] = 0;
+        }
+        freed++;
+        printf("kh1-skip: frame %lu: window %d (template %d) taken down by the skip run: its slot freed\n",
+               kh1_host_frame(), (int)i, (int)k);
+    }
+}
+
+/* With scenelog=1, every 300 frames while a skip run lasts: the event bits, and each script VM that is not idle
+ * (instruction 9) with its pc, instruction, argument (24: the script library's entry) and the top of its stack, so a
+ * skip run that does not end names what its script waits for (issue 243). */
+extern s32 D_0039A570, D_003A7980, D_003B4D90, D_003C21A0; /* the VM tables' counts */
+extern VmRec D_0038D170[], D_0039A580[], D_003A7990[], D_003B4DA0[];
+static void vm_dump(const char *set, VmRec *v, s32 n) {
+    s32 i;
+    for (i = 0; i < n && i < 64; i++, v++) {
+        const u8 *c;
+        if (!v->code) continue;
+        c = (const u8 *)v->code + v->pc * 4;
+        if (c[3] == 9) continue;
+        printf("kh1-skip: frame %lu: %s VM %d: pc %d instruction %d argument %d, stack top %d, flags %08x\n",
+               kh1_host_frame(), set, (int)i, (int)v->pc, (int)(s8)c[3], (int)(c[0] | (c[1] << 8) | ((s8)c[2] << 16)),
+               v->sp >= 0 && v->sp < 33 ? (int)v->stk[v->sp] : -1, (unsigned)v->fl.i[0]);
+    }
+}
+
+static void skip_log(void) {
+    static unsigned long next;
+    unsigned long f = kh1_host_frame();
+    s32 room, second;
+    if (!kh1_scene_log || !armed || f < next) return;
+    next = f + 300;
+    room = *(s32 *)(D_00389C90 + 0x3034);
+    second = *(s32 *)(D_00389C90 + 0x3038);
+    printf("kh1-skip: frame %lu: in the skip run: event bits %x, windows %d %d %d %d, %u slots freed so far\n", f,
+           (unsigned)D_0037A378, D_00389C90[0], D_00389C90[1], D_00389C90[2], D_00389C90[3], (unsigned)freed);
+    vm_dump("room", room == 0 ? D_0038D170 : D_0039A580, room == 0 ? D_0039A570 : D_003A7980);
+    vm_dump("second", second == 0 ? D_003A7990 : D_003B4DA0, second == 0 ? D_003B4D90 : D_003C21A0);
+}
+
 void kh1_sceneskip_pad(u8 *data) {
     int start;
+    if (armed && (D_0037A378 & 1)) free_taken_down();
+    skip_log();
     if (armed && !(D_0037A378 & 1)) { /* the script (or a room load) ended the skip run */
         printf("kh1-skip: frame %lu: the event's skip run is over\n", kh1_host_frame());
         skip_over();

@@ -1475,3 +1475,141 @@ Vita's 0.0.198 stretch. **`texoom=1` is the default** (0.0.199); `texoom=0` give
 
 Owed: the Vita run of the same walk (0.0.199): the stretch at or near 30 pictures a second, `texrefuse`'s "no memory"
 near 0, `loose textures` near 0, the `texoom` line's drops counted when the area changes.
+
+## Host runs and the GPU's progress (`KH1_HOST_NATSYNC`, #238, 2026-11-20)
+
+When the room's key or generation changes, `natmap.c` rebuilds the room only once the GPU has read the old room's
+draws: `kh1_natvb_done` (the last natvb sequence number the GPU has finished with) must have reached the room's last
+one (`sh_last_seq`). Until then the chain or cell is walked (`pending`, `keymiss`, natfar's `stale`). Both paths draw
+the same pixels (step 2). On the Vita that test follows the GPU's real progress, and that is intended.
+
+On the host with the frame's GPU work on its own thread (`KH1_HOST_GPUQ=1`), the number is published by that thread
+(`pipes.c w_submit`), so the test became a race between the game thread and the GPU frame's thread. #235 found that
+the `di3scene` route's submission hash and the GS digests' `state` part (it includes gsmem's upload and CLUT-load
+counters) followed natmap's `pending` count one to one (`pending` 0 / 1 / 4 / 9 / 12 / 101, six hashes over 24
+runs), while every run's GS memory, registers, room and event frames and motion traces were the same.
+`KH1_HOST_GPUQ=2` (no thread) gave one hash. This is the likely cause of #231's "hash unreliable under load".
+
+**The change (host only).** The six tests go through one helper, `nm_behind`. When the number is behind and the host
+has set `kh1_natmap_gpu_sync`, natmap calls it and tests again. `host/null/main.c` sets it to `host_natsync`:
+`kh1_gsq_sync()` (the GS worker's ops), then `kh1_recq_drain()` (the recording, and every frame submit posted).
+These are the waits the run's end makes. Every frame ended so far has then published its number, as in a run with no
+threads, so the answer depends only on the game's own order. The hook is set from the game thread and does nothing
+when called from another thread. It is **on by default**. `KH1_HOST_NATSYNC=0` gives the race as before. The run's
+end prints `kh1-host: natsync=1: N waits for the GPU frame's thread at natmap's tests, M of them still behind after`;
+M counts tests where the room's last draws are in the frame not yet ended, which still take the walk.
+
+**The Vita is unchanged:** `host/vita` never sets the hook, so `nm_behind` is the old test, and no other code changed.
+
+**Comparing runs:** `tools/host/hashsum.sh REF.log LOG...` prints one line per run: the hash, a digest of all GS
+digest lines (`all`), one of their memory and register parts only (`memreg`), the count, `pending`, the natsync
+waits, and the first digest frame that differs from REF. Runs of one binary and flags should agree in every column.
+
+**Host check (this branch, ARM Linux build under qemu-arm-static in kh1-armx; the `di3scene` route to frame 7,500
+with #235's flags: `KH1_HOST_VITALIKE=1 TRACE=2 GSQ=1 GSQ_CHECK=250 GPUQ=1 RECQ=1 VU1=1 VU1TR=1 NATIVE=1 WIDE=1
+CLOCK=1 SUBHASH=1`), six threaded runs, two at a time:**
+
+| run | natsync | hash | GS digests (all 30) | memory + registers | `pending` | waits (still behind) |
+| --- | --- | --- | --- | --- | --- | --- |
+| on1, on2 (side by side) | 1 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | 1 (0) |
+| on3 (beside off1) | 1 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | 1 (0) |
+| on4 (beside off2) | 1 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | 1 (0) |
+| off1 | 0 | `cef85d30` | `0b02bacb` | `ced922fa` | 0 | – |
+| off2 | 0 | `5a1ba829` | `61827a83` (from frame 3,000) | `ced922fa` | 1 | – |
+
+With natsync on, all four runs give one hash and the same 30 GS digests. One wait happens in the whole route, at the
+cutscene's room reset; after it the GPU has caught up, and the room is rebuilt there. The run without the wait that
+lost the race (off2) walked that chain (`pending 1`), and so had another hash and `state` digests, with the same GS
+memory and registers. The hashes differ from #235's because the branch's code has changed since then. The single
+wait costs nothing measurable (the runs took 184-289 s, set by the VM's load).
+
+### natvb's allocator and natobj's reserve reset (#247, 2026-11-20)
+
+Two other places test `kh1_natvb_done` on the game thread and had the same race in threaded host runs:
+`natobj.c`'s reserve reset (`no_res_reset`: a full reserve is laid out again only once the GPU is past every stub drawn
+from it) and natvb's allocator in `natdraw.c` (`vb_free_oldest`, `vb_head_done`: the ring's oldest entry is freed only
+once the GPU has read the last record that names it, else it leaves the lookup and the allocation fails).
+
+**The change (host only).** `natdraw.c` gets `kh1_natvb_done_for(seq)`: the done count, and when `seq` is not yet done
+and the host has set `kh1_natvb_gpu_sync`, the hook is called and the count read again. `vb_free_oldest`,
+`vb_head_done` and `no_res_reset` read the count through it. natvbahead's guard (`vb_ahead`) is only reached with the
+head in flight, right after `vb_head_done`'s sync, so its plain read sees the same number. The hook is natdraw's own
+pointer, not natmap's, because natdraw.c's unit tests link without natmap.c. `host/null/main.c` sets both hooks to
+`host_natsync` under the same switch (`KH1_HOST_NATSYNC`, on by default; `0` turns both off). The Vita sets neither,
+so its tests are unchanged. The run's end prints a second natsync line, `... waits for the GPU frame's thread at
+natvb's and natobj's tests, M of them still behind after`. M counts tests whose entry was drawn in the frame not yet
+ended; that answer does not depend on timing either. `tools/host/hashsum.sh`'s natsync column takes the last natsync
+line, which is now this one; read natmap's count in the log.
+
+**Host check** (ARM Linux build, qemu-arm-static in kh1-armx, #238's flags, two runs at a time):
+
+| runs | route, flags | hash | GS digests (all / memory + registers) | natvb waits |
+| --- | --- | --- | --- | --- |
+| di3-on1..5 | `di3scene` | `cef85d30` (5 of 5) | `0b02bacb` / `ced922fa` (30) | 0 |
+| di3-off1, off2 | `di3scene`, `NATSYNC=0` | `5a1ba829` (both) | `61827a83` from frame 3,000 / `ced922fa` | – |
+| v13z-1, 2 | `di3scene`, `NATVB13=0` (#231) | `cef85d30` | `0b02bacb` / `ced922fa` | 0 |
+| v13t-1, 2 | `di3scene`, `NATVB13=2` (#231) | `c6fa5b51` | `0b02bacb` / `ced922fa` | 0 |
+| tt-on1..4 | `tt` (`goto=3,0,0`, 7,000 frames) | `9034b0ba` (4 of 4) | `4907998d` / `30d9e18b` (28) | 0 |
+| tt-off1 | `tt`, `NATSYNC=0` | `9034b0ba` | same | – |
+| mb2-on1..4 | `tt`, `NATVBMB=2` | four hashes | `f588ce27` / `0e49c678` (all six runs) | ~30,530 (30,401 still behind) |
+| mb2-off1, 2 | `tt`, `NATVBMB=2`, `NATSYNC=0` | two more hashes | same | – |
+
+With the default 24 MiB ring, neither route reaches the allocator's in-flight path or natobj's reset (0 waits), so
+their hashes were already fixed by #238. Both routes give one hash and the same GS digests in every run with natsync
+on. The two off runs on `di3scene` lose #238's race, as before.
+
+The 2 MiB ring (`KH1_HOST_NATVBMB=2`) forces the allocator into the in-flight path about 30,500 times. With natsync on,
+natvb's counters are now the same in all four runs (6,814 entries made, 26,393 dropped for room, 13,173 found no
+room). The off runs vary (5,969 and 6,097 made, 34,068 and 25,773 no room). The submission hash still varies with
+natsync on, through natjc's counters (`lists made`, `dropped (an entry they name freed)`, `no room`). natjc runs on
+the recording thread and reads `kh1_natvb_page_epoch`, which the game thread bumps when natvb frees memory
+(`vb_pages_freed`). When a recording sees a bump depends on how far that thread lags, so this is a second
+cross-thread race, not a test of the GPU's progress. #250 fixes it (below). The GS digests stay the same in all six runs.
+
+### natjc's page counts handed over in the game's order (#250, 2026-11-21)
+
+natjc (`cmdbuf.c`) keeps joined index lists across frames. A kept list is valid while the counts in
+`kh1_natvb_page_epoch` for the pages its records point into have not changed (`jc_psum`). The game thread bumps those
+counts when memory is freed: natvb's `vb_pages_freed` and `kh1_natvb_reset`, natmap's `gpu_reset`, and natobj's
+`no_res_reset`. The recording thread read them live, so how many bumps a recording saw depended on how far behind
+the game that thread was.
+
+**The change (host only).** When the host's sync hook is set (`kh1_natvb_gpu_sync`: `KH1_HOST_NATSYNC`, on by
+default), `natdraw.c` hands every change of the counts to the recording thread in the GS queue's order.
+`kh1_natvb_epoch_hand` compares the counts with the last copy it sent. If any count changed, it puts a copy of all 64
+on the GS queue (`kh1_gsq_put_bytes`, never joined with another op). The queue's consumer passes the copy on to the
+recording queue (`kh1_recq_put`), the same way pipes.c passes on its own ops. On the recording thread the copy goes
+into `kh1_natvb_page_epoch_rec`, and `jc_psum` reads that copy instead of the live counts. A recording therefore sees
+the counts as they stood when the game put the records it is now recording, whatever the threads' timing. The
+hand-over runs:
+
+- right after natvb's own bumps;
+- at the start of `kh1_natvb_mirror_ready`, which natmap and natobj call before they write into the arena.
+
+So the counts for freed and rewritten memory always reach the recording before any record that can point at that
+memory. The handover happens at each change, not once a frame: with a per-frame copy, a free and reuse in the middle
+of a frame would only be seen at the next frame. `KH1_HOST_NATEPOCH=0` brings back the live read, to compare against.
+The Vita never sets the hook, so `jc_psum` reads the live counts there and nothing is handed over. Cost on the Vita:
+one pointer test in `kh1_natvb_mirror_ready` and in `jc_psum`.
+
+`tools/host/hashsum.sh` now prints both natsync lines (`natsync=1 natmap W(B) natvb W(B)`: waits, and in brackets
+the waits still behind after).
+
+**Host check** (ARM Linux build, qemu-arm-static in kh1-armx, #238's flags, two runs at a time):
+
+| runs | route, flags | hash | GS digests (all / memory + registers) | natvb waits (still behind) |
+| --- | --- | --- | --- | --- |
+| mb2-on1..4 | `tt`, `NATVBMB=2` | `033a49de` (4 of 4) | `c890796a` / `0e49c678` (28) | 30,401 (30,401) |
+| mb2-ep0-1, 2 | `tt`, `NATVBMB=2`, `NATEPOCH=0` | `b2449655`, `bd7adde4` | same | same |
+| tt-on1, 2 | `tt` (24 MiB ring) | `ab9f488b` (both) | `8cbe025c` / `30d9e18b` (28) | 0 |
+| di3-on1, 2 | `di3scene` | `db99ba18` (both) | `d88e6590` / `ced922fa` (30) | 0 |
+| tt-ep0, di3-ep0 | `tt`, `di3scene`, `NATEPOCH=0` | `ab9f488b`, `db99ba18` | same as the on runs | 0 |
+
+With the 2 MiB ring, all four runs now give one hash, and natjc's counters match in every run (28,093 lists made,
+2,704 dropped, 6,240 no room). With the hand-over off (`NATEPOCH=0`), the race comes back: two runs give two more
+hashes, and natjc's counters vary (28,421 / 28,491 made, 4,760 / 5,171 no room). The GS digests are identical in all
+six runs, including the `state` part, so the extra queue op does not change the GS side. With the default ring, both
+routes give one hash each and no waits. The default ring's memory and register digests match #247's. With the default ring the hand-over does
+not change the hash: the `NATEPOCH=0` runs give the same hash and digests. The hashes and `state` digests differ from
+#247's tables, so other code merged since #247 changed them. The runs took
+1,000 to 1,200 s, two at a time under qemu. The logs are in the worktree's `build/r250/` and are not kept in Git.

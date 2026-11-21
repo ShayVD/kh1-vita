@@ -478,6 +478,9 @@
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
  *                             home, so runs with other matrices join (natdraw.h kh1_natvbgum_at; docs/tt-room10-walks.md
  *                             "F3 made"); 2-32 the homes an entry may have
+ *       gummore=3             #198: Gummi batches with a UV scroll slot or more than 30 colour blocks cached (0, the default
+ *                             since #254: parsed every frame, as before); 3 both cached (1 the scroll rows only, 2 the wide entries only;
+ *                             natdraw.c kh1_natvbgum_more, docs/tt-room10-walks.md "#198")
  *       gumtex=1              #208, profiling (off by default): the watchdog's `gumtex=1:` line, the Gummi's native ops by
  *                             draw state a window: state changes between them, distinct states and textures a frame,
  *                             and what an exact reorder of the opaque ones could save (pipes.c gt_op;
@@ -782,7 +785,19 @@
  *                             a load also done in full and compared (the pppsprite line)
  *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
  *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
- *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed
+ *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed;
+ *                             2 (issue 244): w_ppp's whole time and counts only, two clock reads a call (the parts' own
+ *                             reads cost more than what they time where the clock is slow)
+ *       pppconv=0             issue 244 (docs/ppp-native.md "The effects' quads"): pppgpu's strips converted by gsconv's
+ *                             gc_strip_chunk (as before); 1, the default: the same bytes made with the run's constants
+ *                             once and a vertex that repeats the one three before not converted again; 2: check mode,
+ *                             each strip also made by gc_strip_chunk and compared (the pppconv line)
+ *       pppquad=0             issue 251 (docs/ppp-native.md "The quad packets in one pass"): pppgpu's XYZF2 strips (the PPP
+ *                             models' quad packets) through the GS model's gs_strip and then pc_strip_chunk (as before);
+ *                             1, the default (with pppconv=1): the GS model's vertices, counts and draw bits and the
+ *                             chunk's GPU vertices and triangles made in one pass from the packed qwords; 2: check mode,
+ *                             each such strip also made the old way from the same state and compared, both timed (the
+ *                             pppquad line)
  *       ldtrust=0             stage 4 finish: every large upload compared whole with its kept copy on the game thread
  *                             (as before); 1, the default: a source found the same is taken as the same again by
  *                             imgtrust's sample (same address, no GS store into it, no room change or disc read for 60
@@ -832,7 +847,9 @@
  *                             of cores 0-2 (at sndprio's priority); 3, the default since 0.0.13, puts all three sound
  *                             threads on the fourth core (shared with the system).  Refused (no CapUnlocker): with
  *                             no sndcore= line the tick thread and the mixer run on any of cores 0-2 (#213; 0.7.10
- *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch)
+ *                             to 0.8.x pinned them to core 1, the GS worker's: sndcore=1 is that off switch).
+ *                             #218: 12 (or 1-2) puts them on cores 1-2, never the game thread's core 0; -2 follows
+ *                             the load, core 1 while the GS worker leaves room, core 2 otherwise (docs/sndcore-default.md)
  *       dmaasync=N            0.0.19, off by default since 0.0.20: 2 walks the DMA sends (VIF1 and its VU1 programs, the GIF) on a
  *                             walker thread up to a frame behind the game, as the PS2's DMA runs beside the EE; 1 waits
  *                             for each frame's walks at its vblank; 0 walks them on the game thread as before.  The game
@@ -1613,7 +1630,12 @@ extern volatile u32 kh1_vita_vcopy_kib, kh1_vita_pend_smp, kh1_vita_pend_smp_rea
 extern volatile u32 kh1_vita_scene_waits; /* host/vita/gxm.c, session 151 */
 /* native-plan.md stage 0: the port's threads, each one's CPU time per window (the kernel's run clock, so time
  * another thread took from it is not counted), the core it last ran on, and how often it was preempted */
-void kh1_vita_thread_note(int uid, const char *name) { vpk_thread_note(uid, name); } /* the kit's watchdog module */
+extern SceUID kh1_vita_snd_gsw_uid, kh1_vita_snd_gpu_uid; /* audio.c: sndcore=-2 reads their run clocks (#218) */
+void kh1_vita_thread_note(int uid, const char *name) { /* the kit's watchdog module */
+    if (uid >= 0 && strcmp(name, "gs worker") == 0) kh1_vita_snd_gsw_uid = uid;
+    if (uid >= 0 && strcmp(name, "gpu") == 0) kh1_vita_snd_gpu_uid = uid;
+    vpk_thread_note(uid, name);
+}
 /* stage 9: the port override table's mask, and with neonprof=1 each override's calls and est. ms (host/ovr/ovr.h) */
 #include "../ovr/ovr.h"
 static void neon_line(void) {
@@ -1736,6 +1758,19 @@ static int watchdog(SceSize args, void *argp) {
             static u32 n;
             if (++n % 150 == 0) vlog("kh1-vita: awake=%d: %u power ticks, %u refused\n", awake, awake_ticks, awake_errs);
         }
+        /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
+         * rest is the game and the chain walk (the GS model's drawing).  Issue 252: printed before the window's
+         * counter lines (pppnative=, gametime=, ..., pppgpu=, pppprof=), not after them, so that every line the
+         * watchdog takes for a window follows that window's header, as the gs worker ops line always did.  Both
+         * sides were always taken in the same pass of this loop (the same 2 s); only the header sat between them,
+         * which put a window's counters under the header before (a burst's counts a window ahead of its cost to a
+         * reader that groups the lines by header).  The kh1-profile lines above stay before the header
+         * (tools/vita/analyze_deep_profile.py reads them that way). */
+        vlog("kh1-vita: watchdog %llu ms: frame %lu, %u disc reads, %u sends (last 0x%08x), %u shown; "
+             "%u ms vblank wait, %u ms present%s\n",
+             (unsigned long long)(sceKernelGetProcessTimeWide() / 1000), frames, kh1_host_cd_reads,
+             kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
+             (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
         if(kh1_pppnative) {
             static u32 pn,pb,pq,pf,ps,pk;
             extern int kh1_gs_pppstrip;
@@ -1805,6 +1840,36 @@ static int watchdog(SceSize args, void *argp) {
                 g0[0] = kh1_pipes_pg_runs; g0[1] = kh1_pipes_pg_prims; g0[2] = kh1_pipes_pg_chk_n;
                 g0[3] = kh1_pipes_pg_chk_state; g0[4] = kh1_pipes_pg_chk_bytes;
             }
+            { /* issue 244 (pipes.c pc_strip_chunk) */
+                extern int kh1_pipes_pppconv;
+                extern u32 kh1_pipes_pc_strips, kh1_pipes_pc_verts, kh1_pipes_pc_reused, kh1_pipes_pc_chk_n,
+                    kh1_pipes_pc_chk_bad, kh1_pipes_pc_chk_us[2];
+                static u32 c0[7];
+                vlog("kh1-vita: pppconv=%d: %u strips of pppgpu's runs, %u vertices converted, %u given the vertex three "
+                     "before's; check mode: %u strips compared, %u not the same bytes (%u us here, %u us in "
+                     "gc_strip_chunk)\n", kh1_pipes_pppconv,
+                     kh1_pipes_pc_strips - c0[0], kh1_pipes_pc_verts - c0[1], kh1_pipes_pc_reused - c0[2],
+                     kh1_pipes_pc_chk_n - c0[3], kh1_pipes_pc_chk_bad - c0[4], kh1_pipes_pc_chk_us[0] - c0[5],
+                     kh1_pipes_pc_chk_us[1] - c0[6]);
+                c0[0] = kh1_pipes_pc_strips; c0[1] = kh1_pipes_pc_verts; c0[2] = kh1_pipes_pc_reused;
+                c0[3] = kh1_pipes_pc_chk_n; c0[4] = kh1_pipes_pc_chk_bad; c0[5] = kh1_pipes_pc_chk_us[0];
+                c0[6] = kh1_pipes_pc_chk_us[1];
+            }
+            { /* issue 251 (pipes.c pq_strip, gsregs.c gs_strip1) */
+                extern int kh1_pipes_pppquad;
+                extern u32 kh1_pipes_pq_strips, kh1_pipes_pq_verts, kh1_pipes_pq_reused, kh1_pipes_pq_tris,
+                    kh1_pipes_pq_chk_n, kh1_pipes_pq_chk_bad, kh1_pipes_pq_chk_us[2];
+                static u32 q0[8];
+                vlog("kh1-vita: pppquad=%d: %u strips made in one pass, %u vertices converted, %u given the vertex three "
+                     "before's, %u triangles; check mode: %u strips compared, %u with differences (%u us in one pass, %u "
+                     "us in gs_strip and pc_strip_chunk)\n", kh1_pipes_pppquad,
+                     kh1_pipes_pq_strips - q0[0], kh1_pipes_pq_verts - q0[1], kh1_pipes_pq_reused - q0[2],
+                     kh1_pipes_pq_tris - q0[3], kh1_pipes_pq_chk_n - q0[4], kh1_pipes_pq_chk_bad - q0[5],
+                     kh1_pipes_pq_chk_us[0] - q0[6], kh1_pipes_pq_chk_us[1] - q0[7]);
+                q0[0] = kh1_pipes_pq_strips; q0[1] = kh1_pipes_pq_verts; q0[2] = kh1_pipes_pq_reused;
+                q0[3] = kh1_pipes_pq_tris; q0[4] = kh1_pipes_pq_chk_n; q0[5] = kh1_pipes_pq_chk_bad;
+                q0[6] = kh1_pipes_pq_chk_us[0]; q0[7] = kh1_pipes_pq_chk_us[1];
+            }
             { /* issue 223 (dmawalk.c, gsregs.c, gsmem.c, pipes.c) */
                 extern int kh1_dma_pppsprite, kh1_dma_pppskip;
                 extern u32 kh1_dma_spr_loops, kh1_gs_spr_slow, kh1_gs_spr_chk_n, kh1_gs_spr_chk_bad;
@@ -1835,13 +1900,6 @@ static int watchdog(SceSize args, void *argp) {
                      u[KH1_PPPPROF_CONV]);
             }
         }
-        /* session 135: of the 2 s, the ms spent waiting for the Vita's vblank and in the present; the
-         * rest is the game and the chain walk (the GS model's drawing) */
-        vlog("kh1-vita: watchdog %llu ms: frame %lu, %u disc reads, %u sends (last 0x%08x), %u shown; "
-             "%u ms vblank wait, %u ms present%s\n",
-             (unsigned long long)(sceKernelGetProcessTimeWide() / 1000), frames, kh1_host_cd_reads,
-             kh1_vita_sends, kh1_vita_last_send, kh1_vita_shown, (kh1_vita_us_wait - wait0) / 1000,
-             (kh1_vita_us_present - present0) / 1000, frames == last ? " (no vblank since the last)" : "");
         if (kh1_cmd_jclook) { /* 2026-11-15 (road-to-30 step 10): natjc's lookups by kind (cmdbuf.c); 2026-11-16: jclook=1 */
             extern u32 kh1_cmd_jclook_us[2], kh1_cmd_jclook_ops[2], kh1_cmd_jclook_recs[2];
             static u32 u0[2], o0[2], r0[2];
@@ -1861,6 +1919,10 @@ static int watchdog(SceSize args, void *argp) {
             kh1_vita_gap_max_us = 0;
         }
         jc_diagnostic_report();
+        { /* #218: sndcore=-2 moves the sound between cores 1 and 2 by the last window's load (audio.c) */
+            void kh1_vita_snd_follow(void);
+            kh1_vita_snd_follow();
+        }
         if (kh1_snd_active()) { /* the sound threads (host/vita/audio.c): the mixer's share of the 2 s, the driver's work */
             static u32 snd_us0, snd_tick_us0, snd_bufs0, snd_under0, snd_ticks0, snd_insns0, snd_interp0;
             static u32 snd_lock0, snd_drain0, snd_dins0;
@@ -2598,26 +2660,36 @@ static int watchdog(SceSize args, void *argp) {
             vlog("kh1-vita: vu1: %u ms in programs, %u ms of it passing their kicks on\n", (kh1_vu1_us - vu0) / 1000,
                  (kh1_vu1_kick_us - kick0) / 1000);
             { /* session 147: the programs that took the most of it, and their time per instruction pair */
+                /* each program's counts read once, the window's share taken from those same reads and kept as the next
+                 * window's start (#242: the counts only grow now, vu1.c's pairs_since, so a difference is the window's,
+                 * a u32's own wrap included) */
                 static u32 p_us[KH1_VU1_PROGS], p_runs[KH1_VU1_PROGS], p_pairs[KH1_VU1_PROGS];
-                u32 d[KH1_VU1_PROGS], us, runs, pairs, k;
-                int i, num, best;
+                u32 d[KH1_VU1_PROGS], dr[KH1_VU1_PROGS], dp[KH1_VU1_PROGS], us, runs, pairs, k;
+                int nums[KH1_VU1_PROGS], i, num, best;
                 char line[512];
                 int len = snprintf(line, sizeof line, "kh1-vita: vu1 programs:");
-                for (i = 0; i < KH1_VU1_PROGS; i++) d[i] = kh1_vu1_prog_stats(i, &num, &us, &runs, &pairs) ? us - p_us[i] : 0;
+                for (i = 0; i < KH1_VU1_PROGS; i++) {
+                    d[i] = dr[i] = dp[i] = 0;
+                    if (!kh1_vu1_prog_stats(i, &num, &us, &runs, &pairs)) continue;
+                    nums[i] = num;
+                    d[i] = us - p_us[i];
+                    dr[i] = runs - p_runs[i];
+                    dp[i] = pairs - p_pairs[i];
+                    p_us[i] = us;
+                    p_runs[i] = runs;
+                    p_pairs[i] = pairs;
+                }
                 for (k = 0; k < KH1_VU1_PROGS; k++) { /* stage 0: every program over 1 ms */
                     best = -1;
                     for (i = 0; i < KH1_VU1_PROGS; i++)
                         if (d[i] && (best < 0 || d[i] > d[best])) best = i;
                     if (best < 0 || d[best] < 1000) break;
-                    kh1_vu1_prog_stats(best, &num, &us, &runs, &pairs);
                     len += snprintf(line + len, sizeof line - len, "%s P%d %u ms (%u runs, %u K pairs, %u ns a pair)",
-                                    k ? "," : "", num, d[best] / 1000, runs - p_runs[best], (pairs - p_pairs[best]) >> 10,
-                                    pairs - p_pairs[best] ? (u32)((u64)d[best] * 1000 / (pairs - p_pairs[best])) : 0);
+                                    k ? "," : "", nums[best], d[best] / 1000, dr[best], dp[best] >> 10,
+                                    dp[best] ? (u32)((u64)d[best] * 1000 / dp[best]) : 0);
                     d[best] = 0;
                 }
                 vlog("%s\n", line);
-                for (i = 0; i < KH1_VU1_PROGS; i++)
-                    if (kh1_vu1_prog_stats(i, &num, &us, &runs, &pairs)) { p_us[i] = us; p_runs[i] = runs; p_pairs[i] = pairs; }
             }
             { /* 2026-11-11 (vu1-rest): the runs the VU1 interpreter still ran this window, and why */
                 KH1Vu1Stats v;
@@ -2841,11 +2913,12 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 { /* 2026-11-12: the Gummi batches drawn from their GPU entries (natgummivb=) */
                     static u32 h0, m0, n0, l0, s0, w0[6];
+                    extern int kh1_natvbgum_more; /* (#198) */
                     u32 i;
                     if (kh1_natvbgum_hits != h0 || kh1_natvbgum_made != m0 || kh1_natvbgum_not != n0)
-                        vlog("kh1-vita: natgummivb=%d: %u Gummi batches from their GPU entries, %u entries made, %u not "
+                        vlog("kh1-vita: natgummivb=%d gummore=%d: %u Gummi batches from their GPU entries, %u entries made, %u not "
                              "cacheable (scroll %u, key %u, index %u, blocks %u, size %u, lists %u), %u parsed for their lights, %u stale\n",
-                             kh1_natvbgum, kh1_natvbgum_hits - h0, kh1_natvbgum_made - m0, kh1_natvbgum_not - n0,
+                             kh1_natvbgum, kh1_natvbgum_more, kh1_natvbgum_hits - h0, kh1_natvbgum_made - m0, kh1_natvbgum_not - n0,
                              kh1_natvbgum_notw[0] - w0[0], kh1_natvbgum_notw[1] - w0[1], kh1_natvbgum_notw[2] - w0[2],
                              kh1_natvbgum_notw[3] - w0[3], kh1_natvbgum_notw[4] - w0[4], kh1_natvbgum_notw[5] - w0[5],
                              kh1_natvbgum_light - l0, kh1_natvbgum_stale - s0);
@@ -5035,11 +5108,13 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppref") == 0) kh1_pppref = atoi(v); /* 2026-11-14 (ppp.c) */
     else if (strcmp(line, "pppffwd") == 0) kh1_ppp_ffwd = atoi(v) != 0; /* issue 186 (host/ovr/pppstep.c) */
     else if (strcmp(line, "pppgpu") == 0) kh1_pipes_pppgpu = atoi(v); /* issue 215 (pipes.c pg_*) */
+    else if (strcmp(line, "pppconv") == 0) { extern int kh1_pipes_pppconv; kh1_pipes_pppconv = atoi(v); } /* issue 244 */
+    else if (strcmp(line, "pppquad") == 0) { extern int kh1_pipes_pppquad; kh1_pipes_pppquad = atoi(v); } /* issue 251 */
     else if (strcmp(line, "pppsprite") == 0) { extern int kh1_dma_pppsprite; kh1_dma_pppsprite = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
-        kh1_dma_pppprof = atoi(v) != 0;
-        kh1_dma_pppprof_pipes = kh1_dma_pppprof ? kh1_pipes_pppprof : 0;
+        kh1_dma_pppprof = atoi(v) == 2 ? 2 : atoi(v) != 0; /* (issue 244: 2 the whole time only) */
+        kh1_dma_pppprof_pipes = kh1_dma_pppprof == 1 ? kh1_pipes_pppprof : 0;
     }
     else if (strcmp(line, "qwake") == 0) kh1_gsq_qwake = atoi(v); /* 2026-11-14 (gsqueue.c) */
     else if (strcmp(line, "ldback") == 0) { extern int kh1_gs_ldback; kh1_gs_ldback = atoi(v); } /* 2026-11-14 (gsimage.c) */
@@ -5140,6 +5215,10 @@ static void config_key(char *line, char *v, void *user) {
         kh1_vu1_gumparts = atoi(v) != 0;
     }
     else if (strcmp(line, "gumhome") == 0) kh1_natgumhome = atoi(v); /* #197: natdraw.h */
+    else if (strcmp(line, "gummore") == 0) { /* #198: bit 0 scroll rows, bit 1 more than 30 colour blocks (0 the default, #254) */
+        extern int kh1_natvbgum_more;
+        kh1_natvbgum_more = atoi(v) & 3;
+    }
     else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
         extern int kh1_pipes_gumtex;
         kh1_pipes_gumtex = atoi(v) & 3; /* (#209: 2 / 3 also the exact-alpha count, ga_op) */
@@ -5508,7 +5587,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "rcam") == 0) kh1_vita_rcam = atoi(v);
     else if (strcmp(line, "snd") == 0) kh1_vita_snd = atoi(v);
     else if (strcmp(line, "movies") == 0) kh1_vita_movies = atoi(v); /* movie.c: the movies from the disc image, 0 the stub */
-    else if (strcmp(line, "sndcore") == 0) kh1_vita_snd_core = atoi(v), snd_core_set = 1;
+    else if (strcmp(line, "sndcore") == 0) /* #218: "1-2" is 12, cores 1-2 (atoi would read core 1) */
+        kh1_vita_snd_core = strcmp(v, "1-2") == 0 ? 12 : atoi(v), snd_core_set = 1;
     else if (strcmp(line, "dmaasync") == 0) kh1_vita_dmaasync = atoi(v);
     else if (strcmp(line, "unidedup") == 0) kh1_vita_unidedup = atoi(v);
     else if (strcmp(line, "gxmrings") == 0 || strcmp(line, "parambuf") == 0 || strcmp(line, "rtscenes") == 0) {} /* 0.0.23: read by vgl_ui.c before vitaGL starts */
@@ -5746,7 +5826,18 @@ int main(int argc, char **argv) {
     kh1_dma_pppgpu_end = kh1_pipes_ppp_end;
     vlog("kh1-vita: pppgpu=%d (the effects' primitives a run as one op, GPU vertex arrays, default 1; 2 check mode)\n",
          kh1_pipes_pppgpu);
-    vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0)\n",kh1_dma_pppprof); /* issue 215 */
+    vlog("kh1-vita: pppprof=%d (w_ppp's time by part on the GS worker, default 0; 2 the whole time only)\n",
+         kh1_dma_pppprof); /* issue 215, 244 */
+    { /* issue 244 */
+        extern int kh1_pipes_pppconv;
+        vlog("kh1-vita: pppconv=%d (pppgpu's strips made with the run's constants and repeated vertices kept, default 1; "
+             "2 check mode)\n", kh1_pipes_pppconv);
+    }
+    {
+        extern int kh1_pipes_pppquad;
+        vlog("kh1-vita: pppquad=%d (pppgpu's XYZF2 strips, the PPP models' quad packets, made in one pass with the GS "
+             "model's counts, default 1 with pppconv=1; 2 check mode)\n", kh1_pipes_pppquad);
+    }
     { /* issue 223 */
         extern int kh1_dma_pppsprite, kh1_dma_pppskip;
         vlog("kh1-vita: pppsprite=%d pppskip=%d (the effects' sprite loops in bulk, repeated CLUT loads not looked up; "
@@ -5919,6 +6010,9 @@ int main(int argc, char **argv) {
                 /* the sound never shares the walker's core (0.0.19's log: sndcore=3 kept from an earlier test put the
                  * mixer above the walker on core 3, the walker ~1.8 s busy a window) */
                 if (w == 0 && (int)c == kh1_vita_snd_core) kh1_vita_snd_core = c ? 0 : -1;
+                /* #218: sndcore=12 / -2 keep off core 0; a walker on core 1 or 2 leaves them the other */
+                else if (w == 0 && (c == 1 || c == 2) && (kh1_vita_snd_core == 12 || kh1_vita_snd_core == -2))
+                    kh1_vita_snd_core = (int)(3 - c);
                 else if (w == 0 && c == 3 && !snd_core_set) kh1_vita_snd_core = 0;
                 if (w == 0 && kh1_recq_thread && kh1_recq_mask && (int)c == rec_core) /* item B */
                     vlog("kh1-vita: dmaasync: the walker shares core %u with the recording thread (reccore=%d)\n", c, rec_core);
