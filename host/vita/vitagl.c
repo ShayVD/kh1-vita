@@ -2805,8 +2805,14 @@ static void shot(void) {
  * rbcache=0: each entry read on its own, every time */
 int kh1_vita_rbcache = 1;
 volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept;
-static const Target *rb_src;
-static u32 rb_ver, rb_w, rb_h, rb_cbp, rb_key;
+/* #257: what each palette buffer of the ring holds (target, its write version and size, the CLUT's CBP and the
+ * target's key): with rbjoin a readback whose entries a ring buffer still holds takes that buffer again, so the two
+ * CLUTs Disney Castle reads in turn from the display (CBP 0x0000 and 0x0002) are each read once, as the one CLUT was
+ * before #257 told them apart; rbjoin=0 has one buffer and looks at it alone */
+static struct {
+    const Target *src;
+    u32 ver, w, h, cbp, key;
+} rb_tag[RB_RING];
 /* #257 (docs/disney-castle-gpu.md): a CLUT readback reads its entries where the GS reads them, at its CBP, not at the
  * target's origin.  A 16 x 16 CT32 CLUT (TEX0's CBP, the CLUT's own BW 1) is four 8 x 8 blocks, CBP + 0 .. 3 in
  * host/null/gsmem.c's kh1_gsmem_addr (blk32: + 1 to the right, + 2 below), and a block number is not a pixel offset
@@ -3382,12 +3388,24 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 /* 0.0.23 (rbcache=1): pal_rb already holds this target's
                  * entries when nothing wrote it since they were read (#257:
                  * and from the same CBP: two CLUTs in one target are two reads) */
-                if (kh1_vita_rbcache && rb_src == s && rb_ver == s->wver &&
-                    rb_w == s->w && rb_h == s->h && rb_cbp == cbp && rb_key == key) {
-                    kh1_vita_rb_kept++;
-                    if (fdump_live)
-                        kh1_vita_log("kh1-vgl:   readback slot %d (CBP %04x): kept from the read before\n", c->slot, cbp);
-                    break;
+                if (kh1_vita_rbcache) {
+                    u32 j, k = RB_RING;
+                    for (j = 0; j < (kh1_cmd_rbjoin ? RB_RING : 1u); j++) {
+                        u32 q = (rb_idx + RB_RING - j) % RB_RING; /* (the newest first) */
+                        if (rb_tag[q].src == s && rb_tag[q].ver == s->wver && rb_tag[q].w == s->w &&
+                            rb_tag[q].h == s->h && rb_tag[q].cbp == cbp && rb_tag[q].key == key) {
+                            k = q;
+                            break;
+                        }
+                    }
+                    if (k < RB_RING) {
+                        rb_idx = k;
+                        pal_rb = pal_rbs[k];
+                        kh1_vita_rb_kept++;
+                        if (fdump_live)
+                            kh1_vita_log("kh1-vgl:   readback slot %d (CBP %04x): kept in palette buffer %u\n", c->slot, cbp, k);
+                        break;
+                    }
                 }
                 if (kh1_cmd_rbjoin) {
                     /* the next buffer of the ring, once its draws are done;
@@ -3464,12 +3482,12 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                  c->slot, cbp, key >> 8 & 0xFFF, key >> 20 & 63, bx[0], by[0], bx[1], by[1], bx[2], by[2],
                                  bx[3], by[3], bin, pal_rb[0], pal_rb[1], pal_rb[128], pal_rb[255], h, h0, nd);
                 }
-                rb_src = s;
-                rb_ver = s->wver;
-                rb_cbp = cbp;
-                rb_key = key;
-                rb_w = s->w;
-                rb_h = s->h;
+                rb_tag[rb_idx].src = s;
+                rb_tag[rb_idx].ver = s->wver;
+                rb_tag[rb_idx].cbp = cbp;
+                rb_tag[rb_idx].key = key;
+                rb_tag[rb_idx].w = s->w;
+                rb_tag[rb_idx].h = s->h;
                 kh1_vita_rb_read++;
                 st(ST_RB_READ);
                 break;
