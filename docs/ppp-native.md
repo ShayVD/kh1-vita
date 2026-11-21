@@ -562,3 +562,30 @@ triangles' GPU vertex copies (96 bytes each), the conversion of the vertices tha
 each record, though the 192 quad records of a frame mostly share a state). Keeping the draw record across records
 that share a state would change what `kh1_gs_draws` returns for a send, so it needs its own check. The 14 % of
 A+D-led records with sprites are untouched.
+
+## The watchdog's window lines (issue 252)
+
+In the owner's Vita log of 2026-11-20 (`hw-manual-20261120-di`, the Destiny Islands bursts at frames 57,230-57,808,
+58,423-58,786 and 60,462-60,933) the `pppnative=`, `gifbulk=` and `pppgpu=` counts seemed to lead the
+`gs worker ops` timings by one window: a burst's KiB and its `w_ppp_ref` ms fell under different
+`watchdog N ms: frame F` headers, which made a burst's first and last ms-per-KiB figures wrong.
+
+Neither side was late. The watchdog (`host/vita/main.c`) takes both in the same pass of its loop, every 2 s, as deltas
+since the pass before: the counters are read at the top of the pass, the GS worker's op timings a few hundred lines
+further down, microseconds apart. The game thread counts a PPP send when it submits it and the GS worker times it when
+it runs it, but the queue between them holds at most a frame or two, not a 2 s window. What was off was the header:
+the pass printed the counter lines (`pppnative=`, `gametime=`, `scenetime=`, `qwake=`, `pppref=`, `pppffwd=`,
+`pppgpu=`, `pppconv=`, `pppquad=`, `pppsprite=`, `pppprof=`) first, then `watchdog N ms: frame F`, then the rest
+(`gs worker:`, `gs worker ops:` and so on). The repo's log tools (`tools/vita/gsops_ab.py`, `runstat.py`,
+`progwin.py`) take a window's lines as the ones after its header, so a window's counters landed under the header of
+the window before it, next to that window's timings. In the log the burst's first counted window (17,273 sends,
+21,896 KiB, printed before the header at frame 57,230) sits after the frame-57,110 header, whose `gs worker ops`
+show the window before the burst; and the empty window after the burst (the second header at frame 57,808, at
+1,038,258 ms, with no vblank: `0 sends` and `gs worker: 0 ms busy`, both printed in the same pass) is split across
+two headers.
+
+The header now comes first in each pass, before the counter lines, so every line the watchdog prints for a window
+follows that window's header. Only the order of the log lines changed: what each line counts, and what runs, did
+not. The opt-in `kh1-profile:` lines stay before the header, because `tools/vita/analyze_deep_profile.py` reads them
+that way. When reading logs from before this change (0.7.x and the 2026-11-20 run), pair a header's `gs worker ops`
+with the counter lines printed just before the next header.
