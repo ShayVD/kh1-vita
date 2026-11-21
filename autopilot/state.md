@@ -9,23 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 198,
-      "branch": "auto/198-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-198",
-      "pids": [],
-      "started_at": "2026-11-20T23:18:01Z",
-      "files": [
-        "host/port/",
-        "docs/tt-room10-walks.md",
-        "host/vita/main.c"
-      ],
-      "agent": "ab678c0a4d344dfcd",
-      "last_commit_at": "2026-11-21T00:14:26+00:00",
-      "reported": true
-    }
-  ],
+  "workers": [],
   "last_good": "fc937ac6fa3f48b8f52575da3169f356978c6b2c",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-33",
@@ -203,12 +187,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "branch": "autopilot-batch-34",
     "base": "e5205b3f94a7c4504664f0a0727444423c862cec",
     "issues": [
-      244
+      244,
+      198
     ],
     "merges": [
-      "49b1215228d49286fa52077c09c6f812973c017b"
+      "49b1215228d49286fa52077c09c6f812973c017b",
+      "7f3ed7482a7089efd90aed9407f2906107dcdb66"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -320,3 +306,4 @@ continue.
 - 2026-11-20 23:18 phase 8: started #198 (Gummi CPU-parsed batches; asked to check #241 too).
 - 2026-11-21 00:48 phase 8: #198 gated (PASS), held out of batch: needs a Vita gummore= switch in host/vita/main.c (held by #244); worker entry kept, files widened to main.c. Asked owner to stop #224's orphaned kh1-host-test containers (jolly_agnesi, trusting_yonath; docker stop was denied to me). Vita3K: none.
 - 2026-11-21 01:11 phase 8: #244 gated (PASS) into autopilot-batch-34; filed the quad-packet follow-up and the window-lag issue. #198 adding its gummore= Vita key. Vita3K: none.
+- 2026-11-21 01:50 phase 8: #198 regated with gummore= (PASS) into batch 34 with #244; batch 34 testing. Filed the wide-entry homes follow-up. Vita3K: none.
