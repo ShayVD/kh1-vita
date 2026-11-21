@@ -363,7 +363,9 @@ void kh1_nat_fold_map(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u
 #define KH1_NAT_LITP_PROG 102
 void kh1_nat_fold_litp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
 void kh1_nat_fold_ppp(const KH1RenderPass *p, u32 zbuf_lo, s32 xshift16, const u32 *mats, u32 nmat, f32 *out);
-#define KH1_GUM_BLKS 30 /* colour blocks an entry has at most (u_m's 32 matrices) */
+/* colour blocks an entry has at most with gummore bit 1 off (u_m's first 32 matrices); #198: with bit 1, up to natmats - 2
+ * matrices of colour blocks and scroll rows (vu1_draw.h ndg_blim) */
+#define KH1_GUM_BLKS 30
 extern int kh1_natvbgum;
 /* hits, entries made, batches not cacheable (a UV scroll slot, an index outside the hashed qwords, a negative
  * multiplier, too big), parsed for this frame's lights (a light row's w or vf08.xyz not 0, a negative colour), stale
@@ -378,7 +380,8 @@ extern u32 kh1_natvbgum_notw[6];
  * | the colour block's << 16); rec per record (the GIF tag's two words as handed over, the vertex count, its first
  * vertex); item per payload or kick in order (bit 31: kick k, its two qwords kq[2k], kq[2k + 1]; else a payload of
  * that many records, the next ones); nrm the batch's normals as read (fin), blk per colour block (C0 / C3: the
- * multiplier's qword offset in the batch; C1: the material) */
+ * multiplier's qword offset in the batch; C1: the material), then (#198) per scroll slot (blk[ncb + j]: slot j); ncb
+ * the colour blocks in its low byte and (#198) the scroll slots ns in the next, ncb | ns << 8 */
 typedef struct {
     u32 kind, nv, nrec, nitem, ncb, nnorm;
     const u32 (*v)[8];
