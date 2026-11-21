@@ -9,7 +9,37 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 251,
+      "branch": "auto/251-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-251",
+      "pids": [],
+      "started_at": "2026-11-21T03:49:16Z",
+      "files": [
+        "host/null/pipes.c",
+        "host/null/dmawalk.c",
+        "host/null/gsregs.c",
+        "host/vita/main.c",
+        "docs/ppp-native.md"
+      ],
+      "agent": "a2bc5fa06b4f3f996"
+    },
+    {
+      "issue": 250,
+      "branch": "auto/250-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-250",
+      "pids": [],
+      "started_at": "2026-11-21T03:49:16Z",
+      "files": [
+        "host/port/cmdbuf.c",
+        "host/port/natdraw.c",
+        "tools/host/hashsum.sh",
+        "docs/native-map-renderer.md"
+      ],
+      "agent": "adc02bf00519510fb"
+    }
+  ],
   "last_good": "e6da8c36ec11fc514b0fc69ab7586caa35d96b47",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-35",
@@ -305,3 +335,4 @@ continue.
 - 2026-11-21 02:54 phase 8: #242 gated (PASS) into autopilot-batch-35; pick empty (docs/ and host/ held by #239 and the batch). Vita3K: none.
 - 2026-11-21 03:00 phase 8: #239 gated (PASS, docs only) into batch 35; batch 35 (#242 #239) testing; no workers. Vita3K: none.
 - 2026-11-21 03:48 phase 8: batch 35 (#242 #239) PASS and merged (e6da8c36): 10 routes exit 0, all scenes same; baseline batch-35. Closed #242, #239. Vita3K: none.
+- 2026-11-21 03:49 phase 8: started #251 (PPP quad path) and #250 (natjc epoch race).
