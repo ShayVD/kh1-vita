@@ -1831,6 +1831,7 @@ void (*kh1_dma_pppgpu_end)(void);
  * repeats the one before with nothing in GS memory or the palette cache changed since without looking it up again */
 int kh1_dma_pppskip = 1;
 extern int kh1_gsmem_pppskip;
+static int pp_host2=-1,pp_whole;
 static void w_ppp(const u32 *a,const u32 *d,u32 n) {
     u32 t0=0,p0[5],p1[5],i;
     static u32 last_hash;
@@ -1838,7 +1839,17 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
     (void)a;
     ppp_bulk=1;
     kh1_gsmem_pppskip=kh1_dma_pppskip;
-    if(kh1_dma_pppprof&&kh1_vu1_clock) { /* issue 215 (pppprof): the parts below, and pipes.c's in them */
+    if(kh1_dma_pppprof==1&&pp_host2<0) { /* issue 244: the host's KH1_HOST_PPPPROF=2 (host/null/main.c keeps 0 / 1) */
+        const char *e=getenv("KH1_HOST_PPPPROF");
+        pp_host2=e&&atoi(e)==2;
+    }
+    if(kh1_vu1_clock&&(kh1_dma_pppprof==2||(kh1_dma_pppprof&&pp_host2==1))) {
+        /* issue 244 (pppprof=2): w_ppp's whole time and its counts only, two clock reads a call: the parts' reads
+         * (several a record) cost more than the work they time on a slow clock (qemu, Vita3K) */
+        t0=kh1_vu1_clock();
+        kh1_dma_pppprof_n[0]++;kh1_dma_pppprof_n[2]+=n;
+        pp_whole=1;
+    } else if(kh1_dma_pppprof&&kh1_vu1_clock) { /* issue 215 (pppprof): the parts below, and pipes.c's in them */
         pp_on=1;
         for(i=0;i<5;i++)p0[i]=0;
         if(kh1_dma_pppprof_pipes)kh1_dma_pppprof_pipes(1,p0);
@@ -1851,6 +1862,7 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
         if(count>=n)break;
         PP_TO(KH1_PPPPROF_REC);
         if(pp_on){kh1_dma_pppprof_n[1]++;pp_hash=2166136261u;}
+        else if(pp_whole)kh1_dma_pppprof_n[1]++;
         if(pp_dump<0) {
             const char *e=getenv("KH1_HOST_PPPDUMP"),*c;
             pp_dump=e?atoi(e):0;
@@ -1874,6 +1886,7 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
     }
     cs=&snd_none;ppp_bulk=0;kh1_gsmem_pppskip=0;
     if(pg)kh1_dma_pppgpu_end(); /* (the last run put: inside w_ppp's time) */
+    if(pp_whole){kh1_dma_pppprof_us[KH1_PPPPROF_ALL]+=kh1_vu1_clock()-t0;pp_whole=0;}
     if(pp_on) {
         pp_to(KH1_PPPPROF_REC);
         kh1_dma_pppprof_us[KH1_PPPPROF_ALL]+=pp_t-t0;
