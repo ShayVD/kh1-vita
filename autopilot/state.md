@@ -205,7 +205,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 220,
+    "step": 3,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-38",
+    "started_at": "2026-11-21T13:00:00Z"
+  },
   "batch": {
     "n": 38,
     "lane": 8,
@@ -217,7 +224,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "merges": [
       "0e1ae75874041758438191ea18f2fc4a074a27e6"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -355,3 +362,4 @@ continue.
 - 2026-11-21 09:10 phase 8: batch 37 (#252 #207) PASS and merged (c9ea5ca0): 10 routes exit 0; gummi vtx.kib -9.7% better, rest same; baseline batch-37. Closed #252, #207. Loop stopped for the owner's PR and Vita test. Vita3K: none.
 - 2026-11-21 12:20 phase 8: PR #255 merged into main (2c0c2dfe); autopilot fast-forwarded to it. Loop restarted by the owner. Started #220 (sndrec lost transfer); the other p3 issues share docs/ with it and wait. Vita3K: none.
 - 2026-11-21 12:43 phase 8: #220 has one commit, running its own Vita3K/build job; 0.8.249 built (autopilot-f9718585.vpk). Vita3K: none.
+- 2026-11-21 13:00 phase 8: #220 gated (PASS) into batch 38 (fix: record the deferred mix's libsd reads as A records; older stream recordings such as auto-216-1/tt-rec need re-recording). Every other open issue shares docs/ with it, so batch 38 tests now (build c21c7ca8 + routes). Vita3K: none.
