@@ -14,8 +14,11 @@
  *   snd_test REC --prof 127:1 255:1            # also the mix by pass (spu2.c's sndprof, 2026-11-19 #216) per setting
  *
  * It runs on any host: the recording holds every byte the driver took from the EE, so no EE address is read (the
- * replay's hooks in iop.c).  The ARM builds (-mfpu=neon under qemu-arm, or aarch64) run the NEON forms; elsewhere
- * the bits pick the forms' C.  Exit 1 when any setting's output differs from the first's. */
+ * replay's hooks in iop.c), and every answer that depends on the Vita's mix timing (ENVX 'E', libsd's other reads
+ * 'A').  A recording made before 2026-11-21 (#220) holds no 'A': its replay answers those reads itself and can lose
+ * the sync with its own 'O' records ("a sceSifGetOtherData ... the recording does not hold").  The ARM builds
+ * (-mfpu=neon under qemu-arm, or aarch64) run the NEON forms; elsewhere the bits pick the forms' C.  Exit 1 when any
+ * setting's output differs from the first's. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +36,7 @@ void kh1_spu2_set_deferred(int on);
 void kh1_spu2_tick_mark(void);
 int kh1_spu2_apply_tick(void);
 extern u32 (*kh1_spu2_replay_env)(u32 param);
+extern u32 (*kh1_iop_replay_sd)(int fn, u32 param, u32 live);
 extern int kh1_spu2_neon;
 extern int kh1_iop_mem_fast;
 extern u32 kh1_spu2_calls[8];
@@ -52,7 +56,8 @@ static const Hdr *at(size_t off) { return (const Hdr *)(rec + off); }
 static size_t next_off(size_t off) { return off + sizeof(Hdr) + ((at(off)->len + 3) & ~3u); }
 
 /* the side streams the replay's hooks read, each its own cursor over the whole file */
-static size_t o_cur, e_cur;
+static size_t o_cur, e_cur, a_cur;
+static int has_a; /* the recording holds libsd's reads ('A', 2026-11-21 #220); older ones replay their own */
 static u32 n_bad;
 static size_t seek(size_t cur, u32 tag) {
     while (cur < rec_size && at(cur)->tag != tag) cur = next_off(cur);
@@ -78,6 +83,19 @@ static u32 env(u32 param) {
     }
     v = at(e_cur)->b;
     e_cur = next_off(e_cur);
+    return v;
+}
+
+static u32 sd_read(int fn, u32 param, u32 live) {
+    u32 v;
+    if (!has_a) return live;
+    a_cur = seek(a_cur, 'A');
+    if (a_cur >= rec_size || at(a_cur)->a != (u32)fn || at(a_cur)->b != param) {
+        if (n_bad++ < 4) printf("snd_test: a libsd read (%d, 0x%x) the recording does not hold\n", fn, param);
+        return live;
+    }
+    v = at(a_cur)->c;
+    a_cur = next_off(a_cur);
     return v;
 }
 
@@ -117,7 +135,8 @@ static void replay(int neon, int mem, s16 *out, u32 t0, u32 t1, Stats *st) {
     kh1_iop_replay_other = other;
     kh1_iop_replay_no_ee = 1;
     kh1_spu2_replay_env = env;
-    o_cur = e_cur = 0;
+    kh1_iop_replay_sd = sd_read;
+    o_cur = e_cur = a_cur = 0;
     n_bad = 0;
     for (off = 0; off < rec_size; off = next_off(off)) {
         const Hdr *h = at(off);
@@ -197,6 +216,7 @@ int main(int argc, char **argv) {
     fclose(f);
     for (off = 0; off + sizeof(Hdr) <= rec_size; off = next_off(off))
         if (at(off)->tag == 'T') ticks++;
+        else if (at(off)->tag == 'A') has_a = 1;
     if (off != rec_size) {
         rec_size = off; /* a recording cut short (the Vita stopped mid-write): replay its whole records */
         printf("snd_test: the recording ends inside a record: the last one is left out\n");
