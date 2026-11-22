@@ -1604,7 +1604,7 @@ static void fork_runs(void) {
             }
             if (ghd) { /* #249: KH1_HOST_FORK_GUMHAND=A,B,...: child i's gumhand; its counts from the fork */
                 extern int kh1_vu1_gumhand;
-                extern u32 kh1_vu1_gh_n[7], kh1_natgumhand_n[4];
+                extern u32 kh1_vu1_gh_n[8], kh1_natgumhand_n[4];
                 const char *v;
                 int k;
                 for (v = ghd, k = 0; k < idx && v; k++) v = strchr(v, ',') ? strchr(v, ',') + 1 : 0;

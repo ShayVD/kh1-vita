@@ -3025,7 +3025,7 @@ static int watchdog(SceSize args, void *argp) {
                 }
                 { /* #249 (docs/tt-room10-walks.md "#249"; gumhand=): a Gummi hit's matrices kept from the hit before */
                     extern int kh1_vu1_gumhand;
-                    extern u32 kh1_vu1_gh_n[7];
+                    extern u32 kh1_vu1_gh_n[8];
                     extern void kh1_vu1_gumhand_line(char *b, u32 cap, int delta);
                     static u32 g0;
                     static char hb[512];
