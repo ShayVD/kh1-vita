@@ -9,11 +9,25 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "f49b2afe1cd1989f81f09c2cdb61081ee52d345c",
+  "workers": [
+    {
+      "issue": 265,
+      "branch": "auto/265-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-265",
+      "pids": [],
+      "started_at": "2026-11-22T10:20:33Z",
+      "files": [
+        "scripts/build_vpk.py",
+        "Makefile",
+        "docs/"
+      ],
+      "agent": "a4aa00cdc26785ce9"
+    }
+  ],
+  "last_good": "e6ca400ab0988b50a307ab28ebf26a5560a0c980",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-43",
-    "commit": "f49b2afe1cd1989f81f09c2cdb61081ee52d345c"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-44",
+    "commit": "e6ca400ab0988b50a307ab28ebf26a5560a0c980"
   },
   "hardware_runs": [
     {
@@ -205,27 +219,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 262,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-44",
-    "started_at": "2026-11-22T09:37:57Z"
-  },
-  "batch": {
-    "n": 44,
-    "lane": 8,
-    "branch": "autopilot-batch-44",
-    "base": "6f9e1772ec90a050d77aef771ee168a1357680c9",
-    "issues": [
-      262
-    ],
-    "merges": [
-      "22e3ad12751dba2c8b63bd394c3bdf8b133ba4d1"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -381,3 +376,4 @@ continue.
 - 2026-11-22 06:56 phase 8: #263 gated (PASS) into batch 43 (model builders TEX0 slot cleared; digests match across builds). Filed #266 (pppsprite=2 diff field, vu0rnat comments). No workers, pick empty: batch 43 testing. Vita3K: none.
 - 2026-11-22 07:40 phase 8: batch 43 (#263) PASS and merged (f49b2afe, VPK 0.8.255): 10 routes exit 0, all 9 scenes same; baseline batch-43. Closed #263. Started #262 (Linux selftest bounded). Vita3K: none.
 - 2026-11-22 09:37 phase 8: #262 gated (PASS) into batch 44 (Linux quick set 945 s, timeout ends container, dmawalk -m32 link fix). Filed #267 (run.sh DOCKER_HOST). Batch 44 testing. Note: config host_tests is still macOS make test; adding the 16-min Linux quick set to every gate is a coordinator/owner call, not done. Vita3K: none.
+- 2026-11-22 10:20 phase 8: batch 44 (#262) PASS and merged (e6ca400a, VPK 0.8.256): 10 routes exit 0, all 9 scenes same; baseline batch-44. Closed #262. Started #265 (VPK build must fail without disc image). Vita3K: none.
