@@ -1731,6 +1731,30 @@ static u32 ndg_psmp, ndg_pt;
  * clock reads gumparts made in them, from the run's first (ndg_rd: ndg_part's and ndg_sub's reads; each read's own
  * cost lands in a part's time) */
 static u32 gh_n[6], gh_n0[6], ndg_rd, ndg_rd0;
+/* #249 (gumhand=, ndg_mats_keep below): kh1_vu1_gh_n the matrices' counts, natdraw.c kh1_natgumhand_n gumhome's memcmps */
+extern int kh1_vu1_gumhand; /* (natdraw.c) */
+extern u32 kh1_natgumhand_n[4];
+u32 kh1_vu1_gh_n[8];
+int sprintf(char *, const char *, ...);
+/* the gumhand= line's body: since its last call with delta, else the run's */
+void kh1_vu1_gumhand_line(char *b, u32 cap, int delta) {
+    static u32 m0[8], h0[4];
+    u32 m[8], h[4], i;
+    for (i = 0; i < 8; i++) m[i] = kh1_vu1_gh_n[i] - (delta ? m0[i] : 0);
+    for (i = 0; i < 4; i++) h[i] = kh1_natgumhand_n[i] - (delta ? h0[i] : 0);
+    if (cap < 400) {
+        if (cap) b[0] = 0;
+        return;
+    }
+    sprintf(b, "%u Gummi hits' matrices made: %u of them all kept (nothing written), %u read vf01-12 anew; colour "
+               "blocks %u kept (%u of them from another position), %u made; gumhome's memcmps of the matrices %u "
+               "made, %u skipped; check mode: matrices %u compared, %u differ, memcmps %u compared, %u differ",
+            m[0], m[1], m[4], m[2] + m[7], m[7], m[3] - m[7], h[0], h[1], m[5], m[6], h[2], h[3]);
+    if (delta) {
+        memcpy(m0, kh1_vu1_gh_n, sizeof m0);
+        memcpy(h0, kh1_natgumhand_n, sizeof h0);
+    }
+}
 u32 kh1_gsq_puts __attribute__((weak)); /* (gsqueue.c's when linked; the self-tests that build vu1.c alone have none) */
 static void ndg_part(int timed, int k) {
     u32 now;
@@ -1783,7 +1807,6 @@ static void vpc_note(int num, u32 pc, int gum, int timed, u32 us) {
         if (timed) gp_us[p] += us * KH1_TIME_EVERY;
     }
 }
-int sprintf(char *, const char *, ...);
 void kh1_vu1_gumvpc_line(char *b, u32 cap) {
     static const char *pn[5] = { "hits without their fills", "hits with their fills", "parses", "given back", "no batch" };
     static const char *sn[9] = { "set-up", "walk", "cover", "hash", "lookup", "gumknown", "matrices", "home", "payloads" };
@@ -1820,6 +1843,23 @@ void kh1_vu1_gumvpc_line(char *b, u32 cap) {
               "hit (%u)",
               d[0], VPC_T(d[1], d[0]) / 10, VPC_T(d[1], d[0]) % 10, VPC_T(d[2], d[0]) / 10, VPC_T(d[2], d[0]) % 10,
               VPC_T(d[3], d[0]) / 10, VPC_T(d[3], d[0]) % 10, VPC_T(d[5], d[4]) / 10, VPC_T(d[5], d[4]) % 10, d[4]);
+        { /* #249: a hit's matrix work (ndg_mats_keep) and gumhome's memcmps (natdraw.c kh1_natvbgum_at) */
+            static u32 m0[8], h0[2];
+            u32 nm = kh1_vu1_gh_n[0] - m0[0], hv = kh1_vu1_gh_n[7] - m0[7];
+            u32 hk = kh1_vu1_gh_n[2] - m0[2] + hv, hm = kh1_vu1_gh_n[3] - m0[3] - hv;
+            u32 ak = kh1_vu1_gh_n[1] - m0[1], cm = kh1_natgumhand_n[0] - h0[0], cs = kh1_natgumhand_n[1] - h0[1];
+            VPC_P("; gumhand=%d: a hit %u.%u colour blocks made, %u.%u kept, %u.%u memcmps of its matrices made, %u.%u "
+                  "skipped; %u of %u matrices all kept",
+                  kh1_vu1_gumhand, VPC_T(hm, d[0]) / 10, VPC_T(hm, d[0]) % 10, VPC_T(hk, d[0]) / 10, VPC_T(hk, d[0]) % 10,
+                  VPC_T(cm, d[0]) / 10, VPC_T(cm, d[0]) % 10, VPC_T(cs, d[0]) / 10, VPC_T(cs, d[0]) % 10, ak, nm);
+            m0[0] = kh1_vu1_gh_n[0];
+            m0[1] = kh1_vu1_gh_n[1];
+            m0[2] = kh1_vu1_gh_n[2];
+            m0[3] = kh1_vu1_gh_n[3];
+            m0[7] = kh1_vu1_gh_n[7];
+            h0[0] = kh1_natgumhand_n[0];
+            h0[1] = kh1_natgumhand_n[1];
+        }
 #undef VPC_T
     }
     { /* #198: the batches gummore caches (natgummivb's line still counts what stays parsed) */
@@ -2068,7 +2108,7 @@ static void ndg_rawhash(u32 base, u32 *out) {
  * shape (kh1_natvbgum_shape's low 16 bits): ncb in its low byte, the scroll slots ns in the next (blk[ncb + j] slot j);
  * the slots' rows follow the colour blocks, four a matrix (row j: the scroll at qw 991 + slot, x and y, as nd_gum
  * reads it), so 2 + ncb + (ns + 3) / 4 */
-static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
+static u32 ndg_mats_full(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (*mt)[4][4]) {
     f32 a3, m9[4][4], w12;
     u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF;
     for (k = 0; k < 3; k++)
@@ -2081,14 +2121,14 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     w12 = m9[3][3];
     a3 = fin(vf[8][3]);
     if (!(a3 > 0.0f)) a3 = 0.0f;
-    memcpy(ndg_mt[0], vf[1], 64);
+    memcpy(mt[0], vf[1], 64);
     for (k = 0; k < 3; k++) {
-        ndg_mt[1][k][0] = fo(fin(vf[5][k]));
-        ndg_mt[1][k][1] = fo(fin(vf[6][k]));
-        ndg_mt[1][k][2] = fo(fin(vf[7][k]));
-        ndg_mt[1][k][3] = 0;
+        mt[1][k][0] = fo(fin(vf[5][k]));
+        mt[1][k][1] = fo(fin(vf[6][k]));
+        mt[1][k][2] = fo(fin(vf[7][k]));
+        mt[1][k][3] = 0;
     }
-    memset(ndg_mt[1][3], 0, 16);
+    memset(mt[1][3], 0, 16);
     for (b = 0; b < ncb; b++) {
         const u32 *mw = vq ? ndg_vq((c1 ? 992 : base) + blk[b]) : mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
         f32 m[4], al;
@@ -2097,16 +2137,16 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
             if (!(m[k] >= 0.0f)) return 0;
         }
         for (k = 0; k < 3; k++) {
-            for (j = 0; j < 3; j++) ndg_mt[2 + b][k][j] = fo(m[k] * m9[j][k]);
-            ndg_mt[2 + b][k][3] = fo(m[k] * (m9[3][k] * a3));
+            for (j = 0; j < 3; j++) mt[2 + b][k][j] = fo(m[k] * m9[j][k]);
+            mt[2 + b][k][3] = fo(m[k] * (m9[3][k] * a3));
         }
         al = w12 * m[3];
         if (!(al >= 0.0f)) return 0;
-        ndg_mt[2 + b][3][0] = ndg_mt[2 + b][3][1] = ndg_mt[2 + b][3][2] = 0;
-        ndg_mt[2 + b][3][3] = fo(al);
+        mt[2 + b][3][0] = mt[2 + b][3][1] = mt[2 + b][3][2] = 0;
+        mt[2 + b][3][3] = fo(al);
     }
     if (ns) { /* #198: the scroll rows */
-        u32 *rw = ndg_mt[2 + ncb][0];
+        u32 *rw = mt[2 + ncb][0];
         memset(rw, 0, (ns + 3) / 4 * 64);
         for (j = 0; j < ns; j++) {
             u32 a = 991 + blk[ncb + j];
@@ -2117,13 +2157,140 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     }
     return 2 + ncb + (ns + 3) / 4;
 }
-KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat); /* (#197, natdraw.c: gumhome) */
+/* #249 (docs/tt-room10-walks.md "#249"; config gumhand=, host KH1_HOST_GUMHAND): a hit's matrices kept from the hit
+ * before where their inputs did not change.  ndg_mats_full's matrices 0 and 1 and the colour rows m9 / a3 / w12 depend
+ * on vf01-12 alone; colour block b on those and on its multiplier's qword alone (whatever its address).  So vf01-12 are
+ * kept with the matrices they gave (ndg_kvf), and each block position's multiplier qword with the block it gave
+ * (ndg_kb, valid for the vf01-12 generation ndg_kgen); a hit whose vf01-12 are the kept ones leaves matrices 0 and 1 as
+ * they are, and each block whose multiplier is the kept one at its position too.  ndg_ver changes whenever ndg_mt is
+ * written, so ndg_hit knows a hit's matrices are those of the hit before it (gumhome's memcmps, natdraw.c
+ * kh1_natvbgum_at).  The scroll rows (gummore bit 0) are made every time.  kh1_vu1_gumhand: 1 the default, 0 every
+ * hit's matrices made whole (ndg_mats_full, as before), 2 the check mode (made whole as well and compared, the whole
+ * ones used).  kh1_vu1_gh_n: [0] matrices made (every gumhand), [1] of them nothing written (all kept), [2] colour
+ * blocks kept, [3] colour blocks made (with [7]), [4] vf01-12 read anew (matrices 0 and 1 made), [5] check mode:
+ * compared, [6] differ, [7] colour blocks kept by value: a block whose position missed takes the block its
+ * multiplier gave at another position in this vf01-12 generation (ndg_vc, 64 direct-mapped) */
+static u32 ndg_kvf[12][4], ndg_kvok, ndg_kgen = 1, ndg_kb[KH1_NAT_MATS][5], ndg_ver, ndg_atver, ndg_atnm;
+#define NDG_VCB 6 /* (the multipliers' blocks kept by value: 64, direct-mapped) */
+static u32 ndg_vc[1 << NDG_VCB][21];
+static f32 ndg_km9[4][4], ndg_ka3, ndg_kw12;
+static u32 ndg_mtc[KH1_NAT_MATS][4][4]; /* (check mode: the whole matrices) */
+static u32 ndg_mats_keep(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
+    u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, v0 = ndg_ver, nk = 0;
+    if (!ndg_kvok || memcmp(ndg_kvf, vf[1], sizeof ndg_kvf)) {
+        ndg_kvok = 0;
+        ndg_ver++;
+        for (k = 0; k < 3; k++)
+            if (fin(vf[5 + k][3]) != 0.0f || fin(vf[8][k]) != 0.0f) return 0;
+        for (j = 0; j < 4; j++)
+            for (k = 0; k < 4; k++) {
+                ndg_km9[j][k] = fin(vf[9 + j][k]);
+                if (k < 3 && !(ndg_km9[j][k] >= 0.0f)) return 0;
+            }
+        ndg_kw12 = ndg_km9[3][3];
+        ndg_ka3 = fin(vf[8][3]);
+        if (!(ndg_ka3 > 0.0f)) ndg_ka3 = 0.0f;
+        memcpy(ndg_mt[0], vf[1], 64);
+        for (k = 0; k < 3; k++) {
+            ndg_mt[1][k][0] = fo(fin(vf[5][k]));
+            ndg_mt[1][k][1] = fo(fin(vf[6][k]));
+            ndg_mt[1][k][2] = fo(fin(vf[7][k]));
+            ndg_mt[1][k][3] = 0;
+        }
+        memset(ndg_mt[1][3], 0, 16);
+        memcpy(ndg_kvf, vf[1], sizeof ndg_kvf);
+        if (!++ndg_kgen) ndg_kgen = 1; /* (every block's kept multiplier was for the vf01-12 before) */
+        ndg_kvok = 1;
+        kh1_vu1_gh_n[4]++;
+    }
+    for (b = 0; b < ncb; b++) {
+        const u32 *mw = vq ? ndg_vq((c1 ? 992 : base) + blk[b]) : mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
+        u32 *kb = ndg_kb[b];
+        f32 m[4], al;
+        u32 *vc;
+        if (kb[4] == ndg_kgen && kb[0] == mw[0] && kb[1] == mw[1] && kb[2] == mw[2] && kb[3] == mw[3]) {
+            nk++;
+            continue;
+        }
+        kb[4] = 0;
+        ndg_ver++;
+        vc = ndg_vc[((mw[0] ^ mw[1] * 31u ^ mw[2] * 131u ^ mw[3] * 1031u) * 0x9E3779B1u) >> (32 - NDG_VCB)];
+        if (vc[4] == ndg_kgen && vc[0] == mw[0] && vc[1] == mw[1] && vc[2] == mw[2] && vc[3] == mw[3]) {
+            memcpy(ndg_mt[2 + b], vc + 5, 64); /* (the block this multiplier gave at another position) */
+            memcpy(kb, mw, 16);
+            kb[4] = ndg_kgen;
+            kh1_vu1_gh_n[7]++;
+            continue;
+        }
+        for (k = 0; k < 4; k++) {
+            m[k] = fin(mw[k]);
+            if (!(m[k] >= 0.0f)) return 0;
+        }
+        for (k = 0; k < 3; k++) {
+            for (j = 0; j < 3; j++) ndg_mt[2 + b][k][j] = fo(m[k] * ndg_km9[j][k]);
+            ndg_mt[2 + b][k][3] = fo(m[k] * (ndg_km9[3][k] * ndg_ka3));
+        }
+        al = ndg_kw12 * m[3];
+        if (!(al >= 0.0f)) return 0;
+        ndg_mt[2 + b][3][0] = ndg_mt[2 + b][3][1] = ndg_mt[2 + b][3][2] = 0;
+        ndg_mt[2 + b][3][3] = fo(al);
+        memcpy(kb, mw, 16);
+        kb[4] = ndg_kgen;
+        memcpy(vc, mw, 16);
+        vc[4] = ndg_kgen;
+        memcpy(vc + 5, ndg_mt[2 + b], 64);
+    }
+    kh1_vu1_gh_n[2] += nk;
+    kh1_vu1_gh_n[3] += ncb - nk;
+    if (ns) { /* #198: the scroll rows, made every time (their positions' kept blocks dropped) */
+        u32 *rw = ndg_mt[2 + ncb][0];
+        ndg_ver++;
+        for (j = 0; j < (ns + 3) / 4; j++) ndg_kb[ncb + j][4] = 0;
+        memset(rw, 0, (ns + 3) / 4 * 64);
+        for (j = 0; j < ns; j++) {
+            u32 a = 991 + blk[ncb + j];
+            const u32 *sw = vq ? ndg_vq(a) : mem[a & (DATA_QW - 1)];
+            rw[j * 4] = fo(fin(sw[0]));
+            rw[j * 4 + 1] = fo(fin(sw[1]));
+        }
+    }
+    if (ndg_ver == v0) kh1_vu1_gh_n[1]++;
+    return 2 + ncb + (ns + 3) / 4;
+}
+static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
+    u32 n, nc;
+    kh1_vu1_gh_n[0]++;
+    if (!kh1_vu1_gumhand) {
+        ndg_kvok = 0;
+        ndg_ver++;
+        return ndg_mats_full(base, c1, blk, ncbw, vq, ndg_mt);
+    }
+    n = ndg_mats_keep(base, c1, blk, ncbw, vq);
+    if (kh1_vu1_gumhand == 2) { /* check mode: made whole as well, compared, the whole ones used */
+        nc = ndg_mats_full(base, c1, blk, ncbw, vq, ndg_mtc);
+        kh1_vu1_gh_n[5]++;
+        if (n != nc || (n && memcmp(ndg_mt, ndg_mtc, n * 64))) {
+            if (!kh1_vu1_gh_n[6]++) printf("kh1-vu1: gumhand=2: a Gummi hit's kept matrices differ from the ones made whole\n");
+            if (nc) memcpy(ndg_mt, ndg_mtc, nc * 64);
+            ndg_kvok = 0;
+            ndg_ver++;
+            n = nc;
+        }
+    }
+    return n;
+}
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same); /* (#197, natdraw.c: gumhome) */
 /* the entry's payloads and kicks in the batch's order */
 static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
     const u32 *blk, *it, (*kq)[4];
     u32 sh = kh1_natvbgum_shape(e, &blk, &it, &kq), ni = sh >> 16, i, r0 = 0;
-    KH1NatVb *pe = kh1_natvbgum_at(e, (const u32 (*)[4])ndg_mt[0], nmat); /* (#197, gumhome: the payloads' entry) */
+    /* #249: the matrices of the hit before (ndg_mt not written since, as many): gumhome need not compare them */
+    int same = kh1_vu1_gumhand && ndg_ver == ndg_atver && nmat == ndg_atnm;
+    KH1NatVb *pe;
     u32 op0 = kh1_gsq_puts, nk = 0;
+    ndg_atver = ndg_ver;
+    ndg_atnm = nmat;
+    pe = kh1_natvbgum_at(e, (const u32 (*)[4])ndg_mt[0], nmat, same); /* (#197, gumhome: the payloads' entry) */
     if (sh >> 8 & 0xFF) kh1_natvbgum_more_n[0]++;             /* (#198: a hit with scroll rows) */
     if ((sh & 0xFF) > KH1_GUM_BLKS) kh1_natvbgum_more_n[1]++; /* (#198: more than 30 colour blocks) */
     ndg_sub(pt, 7);
