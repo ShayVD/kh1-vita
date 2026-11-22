@@ -25,7 +25,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/ppp-native.md"
       ],
       "agent": "a75eda106b5eb7539",
-      "last_commit_at": "2026-11-21T22:52:54+00:00"
+      "last_commit_at": "2026-11-22T00:21:32+00:00"
     }
   ],
   "last_good": "0d551c3c90f68d89ad65b331ed8b0b683489b1a5",
@@ -223,7 +223,14 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 257,
+    "step": 3,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-40",
+    "started_at": "2026-11-22T00:34:00Z"
+  },
   "batch": {
     "n": 40,
     "lane": 8,
@@ -237,7 +244,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "06f4145fa7e6880c84fe47312f065c0d6ea98912",
       "f86614ae84f0cac132817f49c48d3605ed6a7e8b"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -383,3 +390,4 @@ continue.
 - 2026-11-21 20:43 phase 8: #261 gated (PASS), waiting for batch 40 (batch 39 testing). Note: the #261 worker pulled alpine:latest onto colima kh1fast. Vita3K: none.
 - 2026-11-21 21:28 phase 8: batch 39 (#259) PASS and merged (0d551c3c, VPK 0.8.251): 10 routes exit 0 incl. new dcscene; existing scenes same; dc scenes new (baseline batch-39). Closed #259. Batch 40 opened with #261. Started #257 (CLUT readback offset, p1) and #229 (ppp sprite hooks). Vita3K: none.
 - 2026-11-21 23:55 phase 8: #257 gated (PASS) into batch 40 with #261 (CLUT readbacks at CBP blocks; no off switch, it was the bug; gxm.c has the same read but is not built). #229 still running. Vita3K: none.
+- 2026-11-22 00:34 phase 8: batch 40 (#261 #257) testing (build 7996e47d + routes); #229 still running (2 WIP commits), joins batch 41. Vita3K: none.
