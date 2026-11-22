@@ -4,8 +4,10 @@
 #   tests/host/linux_selftest.sh            the quick set (KH1_SELFTEST_SLOW=0), limit 1200 s
 #   tests/host/linux_selftest.sh --full     every test, the slow emulated ones too (KH1_SELFTEST_SLOW=1), 5400 s
 #   tests/host/linux_selftest.sh [--full] -- command...   another command in the same container and limit
-# LIMIT (seconds), NAME (the container's, default kh1-selftest-<pid>), IMAGE (kh1-host-test:1) and DOCKER_HOST (the
-# kh1fast colima socket) can be set.  Exit status: the command's, 124 when the limit ended it, 128+N on signal N.
+# LIMIT (seconds), NAME (the container's, default kh1-selftest-<pid>), IMAGE (kh1-host-test:1) and KH1_DOCKER_HOST
+# (default: the kh1fast colima socket) can be set.  An ambient DOCKER_HOST is ignored on purpose: on this Mac it is
+# often set to the default colima VM (2 CPUs, other projects' containers), which also has a kh1-host-test:1 image.
+# Exit status: the command's, 124 when the limit ended it, 128+N on signal N.
 #
 # Two guards, so an alarm round this script (or the script being killed) never leaves the container running:
 # - inside the container `timeout -k 30 LIMIT` runs the command, under `docker run --init` (tini as PID 1 passes
@@ -21,7 +23,7 @@ if [ "${1:-}" = -- ]; then shift; fi
 if [ "$slow" = 1 ]; then limit=${LIMIT:-5400}; else limit=${LIMIT:-1200}; fi
 image=${IMAGE:-kh1-host-test:1}
 name=${NAME:-kh1-selftest-$$}
-export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
+export DOCKER_HOST=${KH1_DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
 mounts=(-v "$root:$root")
 common=$(cd "$root" && cd "$(git rev-parse --git-common-dir)" && pwd)
 case "$common/" in "$root"/*) ;; *) mounts+=(-v "$common:$common:ro") ;; esac
@@ -35,7 +37,7 @@ stop() {
 trap 'stop 15' TERM; trap 'stop 2' INT; trap 'stop 1' HUP; trap 'stop 14' ALRM
 
 start=$SECONDS
-echo "linux_selftest: container $name, image $image, KH1_SELFTEST_SLOW=$slow, limit ${limit}s: $*"
+echo "linux_selftest: container $name on $DOCKER_HOST, image $image, KH1_SELFTEST_SLOW=$slow, limit ${limit}s: $*"
 docker run --rm --init --name "$name" --platform linux/amd64 "${mounts[@]}" -w "$root" \
   -e KH1_SELFTEST_SLOW="$slow" -e KH1_SELFTEST_TIME_MIN \
   "$image" timeout -k 30 "$limit" "$@" &
