@@ -20,7 +20,7 @@ help:
 	@echo "make vita-armcheck    the same code for ARM Linux, out/armlinux/kh1-arm, for qemu-arm"
 	@echo "make test             the port's self-tests (no game data needed)"
 	@echo "make test-linux       make test in the kh1-host-test container: the quick set, 20-minute limit"
-	@echo "make test-linux-full  the same with the slow emulated tests (KH1_SELFTEST_SLOW=1), 90-minute limit"
+	@echo "make test-linux-full  every test, the ARM NEON ones under qemu-arm too, 90-minute limit"
 
 # What the port needs from a PS2 build: the data pieces cut from the ELF and the symbol tables. The
 # links here reach the user's files in decomp/, made locally because the names must never be committed.

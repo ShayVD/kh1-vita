@@ -5,6 +5,8 @@
  * touch VU memory: nc_flush when anything is owed) and the send's end (kh1_vif1_end) among them.  At every read and end
  * VU memory must be what writing each unpack at once gives; some owed unpacks must have gone unwritten (covered by a
  * later one of the same start), and the owed list never grows past NC_MAX.  No game data. */
+#include <stdlib.h>
+#include <string.h>
 #include "common.h"
 #include "../../host/port/vu1.c"
 #include "../../host/port/natdraw.c"
@@ -43,9 +45,11 @@ static void hold(void) {
 
 int main(void) {
     u32 seq, step, reads = 0, bad = 0, maxlz = 0, i;
+    /* #262: 5000 sequences in the selftest's quick set (KH1_SELFTEST_QUICK=1, the emulated Linux container) */
+    u32 nseq = getenv("KH1_SELFTEST_QUICK") && !strcmp(getenv("KH1_SELFTEST_QUICK"), "1") ? 5000u : 20000u;
     kh1_vu1_natcall = 1;
     kh1_vu1_natchain = 1;
-    for (seq = 0; seq < 20000; seq++) {
+    for (seq = 0; seq < nseq; seq++) {
         kh1_vif1_reset();
         np = 0;
         for (i = 0; i < DATA_QW; i++) {

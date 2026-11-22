@@ -27,6 +27,21 @@ t_mark() {
 }
 trap 't_mark "$BASH_COMMAND"' DEBUG
 trap 't_line; echo "selftest-time: total $((SECONDS - T_BEGIN))s"; rm -rf "$W"' EXIT
+# #262: KH1_SELFTEST_QUICK=1 (make test-linux, tests/host/linux_selftest.sh) is the quick set for the Linux container,
+# where gcc, the -m32 binaries (qemu-i386) and qemu-arm all run emulated: every test still builds and runs except the
+# ARM NEON ones under qemu-arm, the long runs take fewer cases, the deliberate-break loops try their first and last
+# break, and hw_game_test (as on macOS) runs beside the rest.  Unset (make test, macOS and Linux): everything as before.
+QUICK=${KH1_SELFTEST_QUICK:-0}
+quick() { [ "$QUICK" = 1 ]; }
+# the cases a long run takes: quick_n FULL QUICK
+quick_n() { if quick; then echo "$2"; else echo "$1"; fi; }
+# the deliberate breaks a loop tries: 1..N, or 1 and N in the quick set
+breaks() { if quick; then echo 1 "$1"; else seq 1 "$1"; fi; }
+# the ARM NEON sections: the cross gcc and qemu-arm there, and not the quick set
+arm_ok() {
+  command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null || return 1
+  if quick; then echo "selftest: quick set: $1 (ARM NEON under qemu-arm) skipped, make test-linux-full runs it"; return 1; fi
+}
 # In-place sed that works with GNU and BSD sed (BSD rejects a bare -i): the file is the last argument.
 sedi() { sed -i.sedi-bak "$@" && rm -f "${!#}.sedi-bak"; }
 cd "$W"
@@ -60,7 +75,11 @@ python3 -I "$ROOT/tools/vita/embed_pad.py" --check
 # 2026-11-16: hw_run.sh pins the pad routes' mod-menu settings (tools/vita/hw.game's hw_config_base: skipscenes=1)
 # against vita-port-kit's pretend Vita (~1 minute; docs/tt-route-skipscenes.md), then tools/vita/hw_run.sh's logkeep=0 (#212,
 # #224): the owner's config.txt and kh1.log .. kh1.log.3 as they were after runs and a killed run's --restore
-"$ROOT/tests/vita/hw_game_test.sh" > "$W/hw_game.log" 2>&1 || { cat "$W/hw_game.log"; exit 1; }
+if quick; then  # (beside the rest; waited for at the end)
+  "$ROOT/tests/vita/hw_game_test.sh" > "$W/hw_game.log" 2>&1 & HW_GAME_PID=$!
+else
+  "$ROOT/tests/vita/hw_game_test.sh" > "$W/hw_game.log" 2>&1 || { cat "$W/hw_game.log"; exit 1; }
+fi
 # 0.0.45: the log's ring (host/vita/log_async.c): lines in order, written by the drain only, a full ring's drops counted.
 gcc -std=gnu99 -Wall -Wextra -Werror -DKH1_LOG_ASYNC_TEST -I"$ROOT/host/vita" \
     "$ROOT/tests/host/log_async_test.c" "$ROOT/host/vita/log_async.c" -o "$W/log_async_test"
@@ -327,13 +346,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # stage 9: the port override table's forms (host/ovr/forms.h) against the matching C; the x86 host runs their
   # scalar code, and each deliberately broken form (KH1_OVR_BREAK=1..8) must fail
   gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_test" "$ROOT/tests/host/ovr_test.c" -lm
-  "$W/ovr_test" 200000 > "$W/ovr.log" || { cat "$W/ovr.log"; exit 1; }
+  "$W/ovr_test" "$(quick_n 200000 50000)" > "$W/ovr.log" || { cat "$W/ovr.log"; exit 1; }
   tail -n 1 "$W/ovr.log"
-  for k in 1 2 3 4 5 6 7 8; do
+  for k in $(breaks 8); do
     gcc -m32 -malign-double -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -DKH1_OVR_BREAK=$k -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ovr_break" "$ROOT/tests/host/ovr_test.c" -lm
     if "$W/ovr_break" 50000 > "$W/ovr_break.log"; then echo "ovr_test: KH1_OVR_BREAK=$k not caught"; exit 1; fi
   done
-  echo "ovr_test: the 8 deliberate breaks caught"
+  echo "ovr_test: the deliberate breaks caught ($(breaks 8 | tr '\n' ' ')of 8)"
   # stage 9 round 2: an override that is a copy of the game's C (host/ovr/mdl.c) still has the source's text
   python3 -I "$ROOT/tools/host/ovrcopy.py" "$ROOT/host/ovr/mdl.c" "$ROOT/host/ovr/coll.c" || exit 1
   # session 147: kh1_bytes_same (host/null/bytesame.h) against memcmp, the host's form
@@ -413,7 +432,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   tail -n 1 "$W/vu1one.log"
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
-  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+  if arm_ok "the VU1 NEON tests (vu0r_mat .. vu1p13vb)"; then
     arm-linux-gnueabihf-gcc -std=gnu89 -O2 -fno-tree-vectorize -ffp-contract=off -Wall -Wextra -Werror \
         -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
         "$ROOT/tests/host/vu0r_mat_test.c" -o "$W/vu0r_mat_arm"
@@ -504,9 +523,9 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
   VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
-  "$W/vu0r_native_test" 4000 > "$W/vu0r_native.log" || { cat "$W/vu0r_native.log"; exit 1; }
+  "$W/vu0r_native_test" "$(quick_n 4000 1000)" > "$W/vu0r_native.log" || { cat "$W/vu0r_native.log"; exit 1; }
   tail -n 1 "$W/vu0r_native.log"
-  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+  if arm_ok "vu0r_native_test (ARM)"; then
     arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -o "$W/vu0r_native_arm" $VU0RN_SRC -lm
     qemu-arm "$W/vu0r_native_arm" 4000 > "$W/vu0r_native_arm.log" || { cat "$W/vu0r_native_arm.log"; exit 1; }
     tail -n 1 "$W/vu0r_native_arm.log"
@@ -526,7 +545,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # vn_flags, config vu0rflags=) against the stored-and-compared form, and their runs of vclipw judged at once
   # (vu_clipw2-4, config vu0rclip=) against one after another, on ARM with the Vita's flush-to-zero; five
   # deliberate faults caught.  (vu0r_native_test's ARM run above compares the whole translations with it on.)
-  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+  if arm_ok "vu0r_flags_test (ARM)"; then
     FLAGSCC="-std=gnu89 -O2 -w -fno-strict-aliasing -ffp-contract=off -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static -DKH1_HOST -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port"
     arm-linux-gnueabihf-gcc $FLAGSCC -o "$W/vu0r_flags_arm" "$ROOT/tests/host/vu0r_flags_test.c" -lm
     qemu-arm "$W/vu0r_flags_arm" 400000 > "$W/vu0r_flags.log" || { cat "$W/vu0r_flags.log"; exit 1; }
@@ -548,13 +567,13 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   [ "$(wc -l < "$W/vu0inl_calls.inc")" -ge 200 ] || { echo "vu0inl_test: the ppp files' calls not found"; exit 1; }
   VU0INL="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -I$ROOT/include -I$ROOT/host/include -I$W"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O2 $VU0INL -o "$W/vu0inl_test" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
-  "$W/vu0inl_test" 20000 > "$W/vu0inl.log" || { cat "$W/vu0inl.log"; exit 1; }
+  "$W/vu0inl_test" "$(quick_n 20000 5000)" > "$W/vu0inl.log" || { cat "$W/vu0inl.log"; exit 1; }
   tail -n 1 "$W/vu0inl.log"
-  for k in 1 2 3 4; do
+  for k in $(breaks 4); do
     gcc -m32 -malign-double -msse2 -mfpmath=sse -O2 $VU0INL -DKH1_VU0INL_BREAK=$k -o "$W/vu0inl_b" "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
     if "$W/vu0inl_b" 5000 > /dev/null; then echo "vu0inl_test: break $k not caught"; exit 1; fi
   done
-  if command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null; then
+  if arm_ok "vu0inl_test (ARM)"; then
     arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0INL -o "$W/vu0inl_arm" \
         "$ROOT/tests/host/vu0inl_test.c" "$ROOT/host/port/vu0.c" -lm
     qemu-arm "$W/vu0inl_arm" 20000 > "$W/vu0inl_arm.log" || { cat "$W/vu0inl_arm.log"; exit 1; }
@@ -1022,5 +1041,9 @@ if [ -n "${KH1_SNDREC:-}" ] && [ -f "$ROOT/out/gen/iop_rec.c" ]; then
       tail -n 1 "$W/snd_arm.log"
     done
   fi
+fi
+if [ -n "${HW_GAME_PID:-}" ]; then
+  wait "$HW_GAME_PID" || { cat "$W/hw_game.log"; exit 1; }
+  echo "hw_game_test: PASS (beside the rest)"
 fi
 echo "port selftest: PASS"

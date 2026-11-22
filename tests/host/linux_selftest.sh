@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The Linux selftest (#262): `make test` in the kh1-host-test container (docs/host-container.md) with a time limit
 # that ends the container.
-#   tests/host/linux_selftest.sh            the quick set (KH1_SELFTEST_SLOW=0), limit 1200 s
-#   tests/host/linux_selftest.sh --full     every test, the slow emulated ones too (KH1_SELFTEST_SLOW=1), 5400 s
+#   tests/host/linux_selftest.sh            the quick set (KH1_SELFTEST_QUICK=1: tests/port_selftest.sh), limit 1200 s
+#   tests/host/linux_selftest.sh --full     every test, the ARM NEON ones under qemu-arm too, limit 5400 s
 #   tests/host/linux_selftest.sh [--full] -- command...   another command in the same container and limit
 # LIMIT (seconds), NAME (the container's, default kh1-selftest-<pid>), IMAGE (kh1-host-test:1) and KH1_DOCKER_HOST
 # (default: the kh1fast colima socket) can be set.  An ambient DOCKER_HOST is ignored on purpose: on this Mac it is
@@ -16,11 +16,11 @@
 # The mounts are tools/host/docker/run.sh's: the checkout at its own path and, for a worktree, the main .git.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-slow=0
-if [ "${1:-}" = --full ]; then slow=1; shift; fi
+quick=1
+if [ "${1:-}" = --full ]; then quick=0; shift; fi
 if [ "${1:-}" = -- ]; then shift; fi
 [ $# -gt 0 ] || set -- make test
-if [ "$slow" = 1 ]; then limit=${LIMIT:-5400}; else limit=${LIMIT:-1200}; fi
+if [ "$quick" = 1 ]; then limit=${LIMIT:-1200}; else limit=${LIMIT:-5400}; fi
 image=${IMAGE:-kh1-host-test:1}
 name=${NAME:-kh1-selftest-$$}
 export DOCKER_HOST=${KH1_DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
@@ -37,9 +37,9 @@ stop() {
 trap 'stop 15' TERM; trap 'stop 2' INT; trap 'stop 1' HUP; trap 'stop 14' ALRM
 
 start=$SECONDS
-echo "linux_selftest: container $name on $DOCKER_HOST, image $image, KH1_SELFTEST_SLOW=$slow, limit ${limit}s: $*"
+echo "linux_selftest: container $name on $DOCKER_HOST, image $image, KH1_SELFTEST_QUICK=$quick, limit ${limit}s: $*"
 docker run --rm --init --name "$name" --platform linux/amd64 "${mounts[@]}" -w "$root" \
-  -e KH1_SELFTEST_SLOW="$slow" -e KH1_SELFTEST_TIME_MIN \
+  -e KH1_SELFTEST_QUICK="$quick" -e KH1_SELFTEST_TIME_MIN \
   "$image" timeout -k 30 "$limit" "$@" &
 pid=$!
 rc=0
