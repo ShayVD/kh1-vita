@@ -5,7 +5,8 @@
               decomp/kh1.toml's [target] sha256. English text comes at runtime from the user's
               English-patched disc image (host/port/lang.c). When a disc image is at hand (--iso, $KH1_ISO,
               runtime/ux0/data/kh1/kh1.iso or out/en.iso) only wm.x and gb.x are read from it, for the
-              Gummi engine's VU1 programs as C (P100-P104); nothing from it goes into the VPK.
+              Gummi engine's VU1 programs as C (P100-P104); nothing from it goes into the VPK. Without one
+              the build stops, unless KH1_ALLOW_NO_GUMMI=1 (then those programs run on the interpreter).
   --lang ptbr the PT-BR flow: SLPS_251.98 and LIBSSL.IRX taken from runtime/ux0/data/kh1/kh1.iso,
               which must be the pinned PT-BR ELF; its data pieces and overlays are embedded.
 """
@@ -80,6 +81,22 @@ def gummi_overlays(requested):
         if candidate and Path(candidate).is_file():
             return Path(candidate)
     return None
+
+
+NO_GUMMI = ("no disc image for wm.x / gb.x (--iso, $KH1_ISO, runtime/ux0/data/kh1/kh1.iso, out/en.iso): the Gummi "
+            "engine's VU1 programs would run on the interpreter (the world map, Gummi flights and editor several "
+            "times slower, natgummivb counts nothing)")
+
+
+def allow_no_gummi():
+    """KH1_ALLOW_NO_GUMMI=1: build an en VPK without wm.x / gb.x, the Gummi programs on the interpreter."""
+    return os.environ.get("KH1_ALLOW_NO_GUMMI", "") not in ("", "0")
+
+
+def no_gummi_error(detail):
+    return (f"Error: {detail}. Point the build at your disc image (make vpk KH1_ISO=/path/to/en.iso, or link "
+            "out/en.iso to it; docs/vita-build.md \"Build\"), or set KH1_ALLOW_NO_GUMMI=1 to build without the "
+            "Gummi programs as C")
 
 
 def archive(version, log, lang, title, elf_sha, gummi="interpreter"):
@@ -192,6 +209,9 @@ def main():
             parser.error(f"decomp/SLPS_251.98 is not the retail target: SHA-256 {elf_sha}, "
                          f"decomp/kh1.toml [target] pins {expected}")
         title = "Kingdom Hearts (kh1-decomp)"
+        # Before the build starts: an en VPK without wm.x / gb.x measures the Gummi scenes wrongly (#265).
+        if gummi_overlays(args.iso) is None and not allow_no_gummi():
+            raise SystemExit(no_gummi_error(NO_GUMMI))
     else:
         if not ISO.is_file():
             parser.error(f"The PT-BR build reads the disc image {ISO.relative_to(ROOT)}")
@@ -244,9 +264,12 @@ def main():
                     gummi = f"translated (wm.x / gb.x from {disc.name})"
                     print(f"Gummi VU1 programs: from {disc}'s wm.x / gb.x", flush=True)
             if gummi == "interpreter":
-                print("Warning: no disc image for wm.x / gb.x (--iso, $KH1_ISO, runtime/ux0/data/kh1/kh1.iso, "
-                      "out/en.iso): the Gummi engine's VU1 programs run on the interpreter (the world map, "
-                      "Gummi flights and editor are several times slower)", flush=True)
+                detail = (NO_GUMMI if disc is None else
+                          f"wm.x / gb.x could not be extracted from {disc}: the Gummi engine's VU1 programs "
+                          "would run on the interpreter")
+                if not allow_no_gummi():
+                    raise SystemExit(no_gummi_error(detail))
+                print(f"Warning (KH1_ALLOW_NO_GUMMI): {detail}", flush=True)
         else:
             sys.path.insert(0, str(SOURCE / "tools/shift"))
             from extract_kingdom import Image
