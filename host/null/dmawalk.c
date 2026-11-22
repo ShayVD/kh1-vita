@@ -316,6 +316,10 @@ static void pp_to(int part) {
  * among them; this compares the stream's and the sender's counts and the hash).  The loops taken */
 int kh1_dma_pppsprite = 1;
 u32 kh1_dma_spr_loops;
+/* issue 229 (pppprof=1): the sprite loops' own time (spr_loops, inside the registers' part) and calls */
+u32 kh1_dma_spr_us, kh1_dma_spr_calls;
+extern int kh1_gs_spr_prof; /* (gsregs.c: the loops' own split) */
+extern u32 kh1_gs_spr_us[4];
 u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0);
 void kh1_gs_sprite_check(int step, int bad);
 static void spr_count(GifStream *g, const u32 *q, u32 m) {
@@ -387,7 +391,15 @@ static void gif_block(GifStream *g, const u32 *q, u32 n) {
             u32 v = (n - i) / 7, m;
             if (v > g->left / 7) v = g->left / 7;
             PP_TO(KH1_PPPPROF_REGS); /* (issue 223: the loops' time stays the registers', no clock read more a record) */
-            m = spr_loops(g, q, v);
+            if (pp_on) { /* issue 229: and is also kept apart (two clock reads a block of loops, pppprof=1 only) */
+                u32 t1 = kh1_vu1_clock();
+                kh1_gs_spr_prof = 1;
+                m = spr_loops(g, q, v);
+                kh1_gs_spr_prof = 0;
+                kh1_dma_spr_us += kh1_vu1_clock() - t1;
+                kh1_dma_spr_calls++;
+            } else
+                m = spr_loops(g, q, v);
             if (m) {
                 i += m * 7 - 1;
                 q += (m * 7 - 1) * 4;
@@ -1831,14 +1843,45 @@ void (*kh1_dma_pppgpu_end)(void);
  * repeats the one before with nothing in GS memory or the palette cache changed since without looking it up again */
 int kh1_dma_pppskip = 1;
 extern int kh1_gsmem_pppskip;
-static int pp_host2=-1,pp_whole;
+/* issue 229 (docs/ppp-native.md "The first repeat"; config pppskip1=, host KH1_HOST_PPPSKIP1; 1 the default, 0 the off
+ * switch; checked by pppskip=2): with pppskip on, a CLUT load that stored (gsmem.c) or was put (pipes.c) is kept too,
+ * so a run of identical loads is answered from its second load, not its third */
+int kh1_dma_pppskip1 = 1;
+extern int kh1_gsmem_pppskip1;
+extern int kh1_gs_sprfast; /* issue 229 (gsregs.c gs_sprite; config pppsprfast=, host KH1_HOST_PPPSPRFAST) */
+static int pp_host2=-1,pp_whole,pp_host229;
+#ifndef __vita__
+int atexit(void (*)(void));
+extern u32 kh1_gs_sprfast_n, kh1_gs_sprfast_chk, kh1_gs_sprfast_bad, kh1_gsmem_rep1_n, kh1_gsmem_rep1_chk, kh1_pipes_rep1_n,
+    kh1_pipes_rep1_chk;
+static void pp_report229(void) { /* (issue 229: the host's line at the end, as pipes.c's pc_report) */
+    printf("kh1-host: pppsprfast=%d: %u sprite models refused by PRIM; check mode: %u looked at, %u not refused\n",
+           kh1_gs_sprfast, kh1_gs_sprfast_n, kh1_gs_sprfast_chk, kh1_gs_sprfast_bad);
+    printf("kh1-host: pppskip1=%d: %u CLUT loads and %u palette answers repeated from a first load; check mode: %u / %u "
+           "of them done in full\n", kh1_dma_pppskip1, kh1_gsmem_rep1_n, kh1_pipes_rep1_n, kh1_gsmem_rep1_chk,
+           kh1_pipes_rep1_chk);
+    if (kh1_dma_pppprof == 1)
+        printf("kh1-host: pppprof=1: sprite loops %u ms (%u blocks, inside the registers): writes %u, state and vertices %u, "
+               "primitive hook %u, GS memory %u\n", kh1_dma_spr_us / 1000, kh1_dma_spr_calls, kh1_gs_spr_us[0] / 1000,
+               kh1_gs_spr_us[1] / 1000, kh1_gs_spr_us[2] / 1000, kh1_gs_spr_us[3] / 1000);
+}
+#endif
 static void w_ppp(const u32 *a,const u32 *d,u32 n) {
     u32 t0=0,p0[5],p1[5],i;
     static u32 last_hash;
     int pg=kh1_dma_pppgpu_begin&&kh1_dma_pppgpu_begin();
     (void)a;
     ppp_bulk=1;
+    if(!pp_host229) { /* issue 229: the host's switches (host/null/main.c reads issue 223's; the Vita's are config.txt's) */
+        const char *e=getenv("KH1_HOST_PPPSKIP1");
+        if(e)kh1_dma_pppskip1=atoi(e);
+        pp_host229=1;
+#ifndef __vita__
+        atexit(pp_report229);
+#endif
+    }
     kh1_gsmem_pppskip=kh1_dma_pppskip;
+    kh1_gsmem_pppskip1=kh1_dma_pppskip1;
     if(kh1_dma_pppprof==1&&pp_host2<0) { /* issue 244: the host's KH1_HOST_PPPPROF=2 (host/null/main.c keeps 0 / 1) */
         const char *e=getenv("KH1_HOST_PPPPROF");
         pp_host2=e&&atoi(e)==2;
@@ -1884,7 +1927,7 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
         if(pp_on){kh1_dma_pppprof_n[4]+=pp_hash==last_hash;last_hash=pp_hash;}
         d+=(count+1)*4;n-=count+1;
     }
-    cs=&snd_none;ppp_bulk=0;kh1_gsmem_pppskip=0;
+    cs=&snd_none;ppp_bulk=0;kh1_gsmem_pppskip=0;kh1_gsmem_pppskip1=0;
     if(pg)kh1_dma_pppgpu_end(); /* (the last run put: inside w_ppp's time) */
     if(pp_whole){kh1_dma_pppprof_us[KH1_PPPPROF_ALL]+=kh1_vu1_clock()-t0;pp_whole=0;}
     if(pp_on) {
