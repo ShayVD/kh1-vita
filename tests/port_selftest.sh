@@ -3,7 +3,30 @@
 # code on made-up input, and the port's checks of the game C in decomp/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+W="$(mktemp -d)"
+# #262: a line `selftest-time: NAME Ns` for each test that took KH1_SELFTEST_TIME_MIN (default 1) seconds or more,
+# and the total at the end (or at a failure). A DEBUG trap names the test from the command about to run: the program
+# a gcc line builds (-o "$W/NAME"), a "$W/NAME" or qemu-arm "$W/NAME" run, or a tools/ or tests/ script. Everything
+# from one such command to the next named one counts to the name (so a test's build and run add up).
+T_NAME=setup T_START=$SECONDS T_BEGIN=$SECONDS
+T_RE_O='-o "\$W/([A-Za-z0-9_${}]+)"'
+T_RE_RUN='^(qemu-arm )?"\$W/([A-Za-z0-9_${}]+)"'
+T_RE_SCRIPT='(tools|tests)/[A-Za-z0-9_/]*/([A-Za-z0-9_]+)\.(py|sh)'
+t_line() {
+  local s=$((SECONDS - T_START))
+  if [ "$s" -ge "${KH1_SELFTEST_TIME_MIN:-1}" ]; then echo "selftest-time: $T_NAME ${s}s"; fi
+}
+t_mark() {
+  local n
+  if [[ $1 =~ $T_RE_O ]]; then n=${BASH_REMATCH[1]}
+  elif [[ $1 =~ $T_RE_RUN ]]; then n=${BASH_REMATCH[2]}
+  elif [[ $1 =~ $T_RE_SCRIPT ]]; then n=${BASH_REMATCH[2]}
+  else return 0; fi
+  case $n in *'$'*) eval "n=$n" ;; esac  # "$W/${t}_arm" in a loop: its value (only names, braces and $ get here)
+  if [ "$n" != "$T_NAME" ]; then t_line; T_NAME=$n T_START=$SECONDS; fi
+}
+trap 't_mark "$BASH_COMMAND"' DEBUG
+trap 't_line; echo "selftest-time: total $((SECONDS - T_BEGIN))s"; rm -rf "$W"' EXIT
 # In-place sed that works with GNU and BSD sed (BSD rejects a bare -i): the file is the last argument.
 sedi() { sed -i.sedi-bak "$@" && rm -f "${!#}.sedi-bak"; }
 cd "$W"

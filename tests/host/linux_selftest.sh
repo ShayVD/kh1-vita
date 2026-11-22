@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# The Linux selftest (#262): `make test` in the kh1-host-test container (docs/host-container.md) with a time limit
+# that ends the container.
+#   tests/host/linux_selftest.sh            the quick set (KH1_SELFTEST_SLOW=0), limit 1200 s
+#   tests/host/linux_selftest.sh --full     every test, the slow emulated ones too (KH1_SELFTEST_SLOW=1), 5400 s
+#   tests/host/linux_selftest.sh [--full] -- command...   another command in the same container and limit
+# LIMIT (seconds), NAME (the container's, default kh1-selftest-<pid>), IMAGE (kh1-host-test:1) and DOCKER_HOST (the
+# kh1fast colima socket) can be set.  Exit status: the command's, 124 when the limit ended it, 128+N on signal N.
+#
+# Two guards, so an alarm round this script (or the script being killed) never leaves the container running:
+# - inside the container `timeout -k 30 LIMIT` runs the command, under `docker run --init` (tini as PID 1 passes
+#   signals on; without it the command is PID 1, which ignores SIGTERM, and `docker stop` waits out its grace);
+# - here, SIGTERM / SIGINT / SIGHUP / SIGALRM (perl's alarm) run `docker stop` on the named container.
+# The mounts are tools/host/docker/run.sh's: the checkout at its own path and, for a worktree, the main .git.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+slow=0
+if [ "${1:-}" = --full ]; then slow=1; shift; fi
+if [ "${1:-}" = -- ]; then shift; fi
+[ $# -gt 0 ] || set -- make test
+if [ "$slow" = 1 ]; then limit=${LIMIT:-5400}; else limit=${LIMIT:-1200}; fi
+image=${IMAGE:-kh1-host-test:1}
+name=${NAME:-kh1-selftest-$$}
+export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
+mounts=(-v "$root:$root")
+common=$(cd "$root" && cd "$(git rev-parse --git-common-dir)" && pwd)
+case "$common/" in "$root"/*) ;; *) mounts+=(-v "$common:$common:ro") ;; esac
+
+stopped=0
+stop() {
+  stopped=$1
+  echo "linux_selftest: signal $1, stopping container $name" >&2
+  docker stop -t 10 "$name" > /dev/null 2>&1 || true
+}
+trap 'stop 15' TERM; trap 'stop 2' INT; trap 'stop 1' HUP; trap 'stop 14' ALRM
+
+start=$SECONDS
+echo "linux_selftest: container $name, image $image, KH1_SELFTEST_SLOW=$slow, limit ${limit}s: $*"
+docker run --rm --init --name "$name" --platform linux/amd64 "${mounts[@]}" -w "$root" \
+  -e KH1_SELFTEST_SLOW="$slow" -e KH1_SELFTEST_TIME_MIN \
+  "$image" timeout -k 30 "$limit" "$@" &
+pid=$!
+rc=0
+# wait returns early (>128) when a trapped signal comes in; wait again for docker run to see the container go.
+while :; do
+  wait "$pid" && rc=0 || rc=$?
+  kill -0 "$pid" 2> /dev/null || break
+done
+if [ "$stopped" != 0 ]; then rc=$((128 + stopped)); fi
+case $rc in
+  124) echo "linux_selftest: the ${limit}s limit ended the command" >&2 ;;
+  137) echo "linux_selftest: killed (the limit's -k 30 or docker stop)" >&2 ;;
+esac
+echo "linux_selftest: exit $rc after $((SECONDS - start))s"
+exit "$rc"
