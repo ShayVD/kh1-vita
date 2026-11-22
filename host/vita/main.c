@@ -471,7 +471,9 @@
  *                             time (natgummi / natgummi3) by part: the command list's check, natgummivb's hash and lookup,
  *                             the hits' hand-over, the parses, the runs given back (docs/tt-room10-walks.md); #211: also
  *                             the `gumparts=1 by entry:` line, every translated VU1 run's time by program and entry PC,
- *                             the Gummi runs by path and a hit's finer parts (vu1_draw.h kh1_vu1_gumvpc_line)
+ *                             the Gummi runs by path and a hit's finer parts (vu1_draw.h kh1_vu1_gumvpc_line); #241:
+ *                             also the `gumskip=1 why:` line, why the window's natgummivb hits with their fills were not
+ *                             drawn from their held unpacks (#206's count, vu1.c kh1_vu1_gs_why)
  *       gumknown=0            #211: every Gummi batch's held unpacks walked and checked before natgummivb's lookup (as
  *                             before); 1, the default: a batch whose held unpacks hash as a batch already checked uses the
  *                             verdict kept for them (the routine table read again), without the walk; 2 the check mode
@@ -3029,6 +3031,23 @@ static int watchdog(SceSize args, void *argp) {
                     sl0 = kh1_vu1_gs_held;
                     sc0 = kh1_vu1_gs_chk;
                     sb0 = kh1_vu1_gs_bad;
+                }
+                { /* #241 (docs/tt-room10-walks.md "#241"; gumparts=1, opt-in): #206's reason count for the window, why a
+                   * natgummivb hit took the old path (its fills written) instead of being drawn from its held unpacks */
+                    extern int kh1_vu1_gumparts, kh1_vu1_gumskip;
+                    extern u32 kh1_vu1_gs_why[9], kh1_vu1_gs_pieces, kh1_vu1_nc_most, kh1_vu1_gs_held;
+                    static u32 y0[9], yp0, yl0;
+                    u32 d[9], n = 0, i;
+                    for (i = 0; i < 9; i++) n += d[i] = kh1_vu1_gs_why[i] - y0[i];
+                    if (kh1_vu1_gumparts && kh1_vu1_gumskip && kh1_vu1_gs_held != yl0)
+                        vlog("kh1-vita: gumskip=%d why: %u hits with their fills: masked unpack held but not taken %u; not "
+                             "held: in pieces %u, queue full %u, other %u; written before the run: a later unpack and the "
+                             "queue full %u, a later unpack not held %u, the send's end %u, natcall's owed %u, other %u; %u "
+                             "masked unpacks in pieces; at most %u unpacks held (the run so far)\n", kh1_vu1_gumskip, n, d[0],
+                             d[1], d[2], d[3], d[4], d[5], d[6], d[8], d[7], kh1_vu1_gs_pieces - yp0, kh1_vu1_nc_most);
+                    memcpy(y0, kh1_vu1_gs_why, sizeof y0);
+                    yp0 = kh1_vu1_gs_pieces;
+                    yl0 = kh1_vu1_gs_held;
                 }
                 { /* 2026-11-01: natchain's reads (docs/native-plan.md "Records straight from the chain") */
                     static u32 cr0, cq0, cf0;
