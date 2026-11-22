@@ -9,11 +9,43 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "4bf073f78b7f99f3fec86ee4de393cd1099d6760",
+  "workers": [
+    {
+      "issue": 269,
+      "branch": "auto/269-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-269",
+      "pids": [],
+      "started_at": "2026-11-22T15:25:34Z",
+      "files": [
+        "tests/host/vu0r_native_test.c",
+        "host/port/vu0r.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "a57d6891dcd39331c"
+    },
+    {
+      "issue": 249,
+      "branch": "auto/249-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-249",
+      "pids": [],
+      "started_at": "2026-11-22T15:25:34Z",
+      "files": [
+        "host/port/vu1.c",
+        "host/port/vu1_draw.h",
+        "host/null/gsqueue.c",
+        "host/null/dmawalk.c",
+        "host/port/natdraw.c",
+        "host/vita/main.c",
+        "host/null/main.c",
+        "docs/tt-room10-walks.md"
+      ],
+      "agent": "a2c3a925cd3ed9b05"
+    }
+  ],
+  "last_good": "2ffb44efd2bd1c4d8630a6eb2d41490102cdd1c6",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-46",
-    "commit": "4bf073f78b7f99f3fec86ee4de393cd1099d6760"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-47",
+    "commit": "2ffb44efd2bd1c4d8630a6eb2d41490102cdd1c6"
   },
   "hardware_runs": [
     {
@@ -207,29 +239,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 268,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-47",
-    "started_at": "2026-11-22T14:36:40Z"
-  },
-  "batch": {
-    "n": 47,
-    "lane": 8,
-    "branch": "autopilot-batch-47",
-    "base": "fcbec58c1106130bcead3cf0744752df1cd0f64d",
-    "issues": [
-      267,
-      268
-    ],
-    "merges": [
-      "4ad7822af2d67d49fde5f3f5944136b189b92cfb",
-      "d920577e7a8f43d219bd60496648e0688e55c858"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -392,3 +403,4 @@ continue.
 - 2026-11-22 13:01 phase 8: batch 46 (#226) PASS and merged (4bf073f7, VPK 0.8.258): 10 routes exit 0, all 9 scenes same; baseline batch-46. Closed #226. #260 labelled blocked (waits on shring console A/B). Started #268 (b3870 refusals) and #267 (run.sh DOCKER_HOST). Vita3K: none.
 - 2026-11-22 13:11 phase 8: #267 gated (PASS) into batch 47 (run.sh pins kh1fast, LIMIT ends container). #268 running. No pick (overlaps). Batch 47 waits for #268 to share a build. Vita3K: none.
 - 2026-11-22 14:36 phase 8: #268 gated (PASS) into batch 47 with #267 (b3870 type 2 on GPU path; di3scene 0 refused, b3870 13.3->1.8% host). Filed #269 (type-2 test cases, vu0r line, visible picture). Batch 47 testing. Vita3K: none.
+- 2026-11-22 15:26 phase 8: batch 47 (#267 #268) PASS and merged (2ffb44ef, VPK 0.8.259): 10 routes exit 0; di3scene draws +7.3%/verts +20.7% and gummi draws +2.5% are b3870tri trade (b3870tri=0 matches batch 46 exactly on both); baseline batch-47. Closed #267, #268. Started #269 and #249. Vita3K: none.
