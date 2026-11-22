@@ -9,11 +9,26 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "6d8432d82b42cc2900243633c63cb0413dbdddff",
+  "workers": [
+    {
+      "issue": 268,
+      "branch": "auto/268-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-268",
+      "pids": [],
+      "started_at": "2026-11-22T13:00:40Z",
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/port/vu0r_native.c",
+        "host/vita/main.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "aa5774679da92cffa"
+    }
+  ],
+  "last_good": "4bf073f78b7f99f3fec86ee4de393cd1099d6760",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-45",
-    "commit": "6d8432d82b42cc2900243633c63cb0413dbdddff"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-46",
+    "commit": "4bf073f78b7f99f3fec86ee4de393cd1099d6760"
   },
   "hardware_runs": [
     {
@@ -189,7 +204,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "attempts": {
     "197": 1
   },
-  "blocked": [],
+  "blocked": [
+    260
+  ],
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
@@ -205,26 +222,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 226,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-46",
-    "started_at": "2026-11-22T12:17:18Z"
-  },
+  "job": null,
   "batch": {
-    "n": 46,
+    "n": 47,
     "lane": 8,
-    "branch": "autopilot-batch-46",
-    "base": "2f76be520b84c0f030bf4308a454d916cdc2a944",
+    "branch": "autopilot-batch-47",
+    "base": "fcbec58c1106130bcead3cf0744752df1cd0f64d",
     "issues": [
-      226
+      267
     ],
     "merges": [
-      "9cd033de32f9a207724690b409d748a8a6bcc26d"
+      "4ad7822af2d67d49fde5f3f5944136b189b92cfb"
     ],
-    "step": "testing"
+    "step": "open"
   },
   "external": [
     164
@@ -385,3 +395,5 @@ continue.
 - 2026-11-22 11:11 phase 8: #265 gated (PASS) into batch 45 (VPK build stops without a disc image; KH1_ALLOW_NO_GUMMI=1 opt-out). Batch 45 testing. Vita3K: none.
 - 2026-11-22 11:56 phase 8: batch 45 (#265) PASS and merged (6d8432d8, VPK 0.8.257): 10 routes exit 0, all 9 scenes same; baseline batch-45. Closed #265. Started #226 (host b3870gpu switch). Vita3K: none.
 - 2026-11-22 12:17 phase 8: #226 gated (PASS) into batch 46 (host b3870gpu stand-in: 81% calls, share 16.3->12.0%, hash unchanged). Filed #268 (p2: why b3870 refuses the calls that hold its time). Batch 46 testing. Vita3K: none.
+- 2026-11-22 13:01 phase 8: batch 46 (#226) PASS and merged (4bf073f7, VPK 0.8.258): 10 routes exit 0, all 9 scenes same; baseline batch-46. Closed #226. #260 labelled blocked (waits on shring console A/B). Started #268 (b3870 refusals) and #267 (run.sh DOCKER_HOST). Vita3K: none.
+- 2026-11-22 13:11 phase 8: #267 gated (PASS) into batch 47 (run.sh pins kh1fast, LIMIT ends container). #268 running. No pick (overlaps). Batch 47 waits for #268 to share a build. Vita3K: none.
