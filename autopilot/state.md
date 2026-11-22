@@ -27,13 +27,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/tt-room10-walks.md"
       ],
       "agent": "a2c3a925cd3ed9b05",
-      "last_commit_at": "2026-11-22T15:33:48+00:00"
+      "last_commit_at": "2026-11-22T16:40:25+00:00"
     }
   ],
-  "last_good": "2ffb44efd2bd1c4d8630a6eb2d41490102cdd1c6",
+  "last_good": "bbb60a95361a4f519a4b9122245c85826015c46b",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-47",
-    "commit": "2ffb44efd2bd1c4d8630a6eb2d41490102cdd1c6"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-48",
+    "commit": "bbb60a95361a4f519a4b9122245c85826015c46b"
   },
   "hardware_runs": [
     {
@@ -227,27 +227,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 269,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-48",
-    "started_at": "2026-11-22T16:23:35Z"
-  },
-  "batch": {
-    "n": 48,
-    "lane": 8,
-    "branch": "autopilot-batch-48",
-    "base": "fd8de728b6516ff03accc06417e65847ccbd24d6",
-    "issues": [
-      269
-    ],
-    "merges": [
-      "90758f00c810f7bb265c25a757470aee3d4c9376"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -412,3 +393,4 @@ continue.
 - 2026-11-22 14:36 phase 8: #268 gated (PASS) into batch 47 with #267 (b3870 type 2 on GPU path; di3scene 0 refused, b3870 13.3->1.8% host). Filed #269 (type-2 test cases, vu0r line, visible picture). Batch 47 testing. Vita3K: none.
 - 2026-11-22 15:26 phase 8: batch 47 (#267 #268) PASS and merged (2ffb44ef, VPK 0.8.259): 10 routes exit 0; di3scene draws +7.3%/verts +20.7% and gummi draws +2.5% are b3870tri trade (b3870tri=0 matches batch 46 exactly on both); baseline batch-47. Closed #267, #268. Started #269 and #249. Vita3K: none.
 - 2026-11-22 16:23 phase 8: #269 found b3870tri=1 (batch 47 default) drops visible type-2 effects in the di pedestal room (orb, ribbons, sword glow; 3.6-6.2% px). Coordinator flipped default to b3870tri=0 on #269 branch (1576e21a); gated into batch 48, testing now. Filed #270 (p1) to fix the GPU type-2 draw. #249 running. Vita3K: none.
+- 2026-11-22 17:17 phase 8: batch 48 (#269) PASS and merged (bbb60a95, VPK 0.8.260): 10 routes exit 0; di3scene/gummi back to batch-46 counters (b3870tri off); baseline batch-48. Closed #269. #270 (p1) waits on #249 (natdraw.c, main.c overlap). Vita3K: none.
