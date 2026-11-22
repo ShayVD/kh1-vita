@@ -24,7 +24,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/main.c",
         "docs/native-b3870.md"
       ],
-      "agent": "a3ba6062055754b26"
+      "agent": "a3ba6062055754b26",
+      "last_commit_at": "2026-11-22T20:07:48Z"
     }
   ],
   "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
