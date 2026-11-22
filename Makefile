@@ -12,6 +12,8 @@ all: vita
 
 help:
 	@echo "make vpk RELEASE=0.0.4 build a versioned VPK into build/VPK/ (never overwrites an existing one)"
+	@echo "                      English needs your disc image for wm.x / gb.x: KH1_ISO=/path/en.iso or out/en.iso"
+	@echo "                      (KH1_ALLOW_NO_GUMMI=1 builds without them, the Gummi programs on the interpreter)"
 	@echo "make deps             build the local vitaGL (fork ggdrn/vitaGL-KH1) without installing it into the SDK"
 	@echo "make import           check the decomp submodule pin and the build/work/ output area"
 	@echo "make vita             out/vita/kh1-decomp.vpk, English (needs VITASDK and make deps; docs/vita-build.md)"

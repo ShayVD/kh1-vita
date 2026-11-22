@@ -42,6 +42,17 @@ out/host/kh1-host does. It is build output for your own Vita: never share it, ne
    without them the Gummi programs run on the interpreter ("The world map's Gummi programs as C" below).
    `make vpk` (scripts/build_vpk.py) does this itself since 2026-11-08 when it finds a disc image (`--iso`,
    `$KH1_ISO`, runtime/ux0/data/kh1/kh1.iso or out/en.iso): only wm.x and gb.x are read, into build/overlays-en.
+   Since 2026-11-22 (#265) an English `make vpk` that finds no disc image, or can't extract wm.x / gb.x from it,
+   stops with an error instead of a warning: such a VPK runs the Gummi programs on the interpreter, `natgummivb`
+   counts nothing and Gummi measurements from it are wrong. A fresh worktree has no disc image (out/ is its own
+   build/work), so give it one either way:
+   - `make vpk KH1_ISO=/path/to/en.iso` (or `export KH1_ISO=...`), or
+   - link it once: `ln -s /path/to/en.iso out/en.iso` (with out -> build/work, the link is build/work/en.iso,
+     outside Git).
+
+   `KH1_ALLOW_NO_GUMMI=1 make vpk` builds without them as before (a warning, the Gummi programs on the
+   interpreter), for builds that don't touch the Gummi scenes. The PT-BR build (`LANG=ptbr`) reads its
+   overlays from runtime/ux0/data/kh1/kh1.iso and is not affected.
 
 ## Run (on a Vita with HENkaku / Ensō, or Vita3K)
 
