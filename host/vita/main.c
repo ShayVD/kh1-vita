@@ -478,6 +478,11 @@
  *                             before); 1, the default: a batch whose held unpacks hash as a batch already checked uses the
  *                             verdict kept for them (the routine table read again), without the walk; 2 the check mode
  *                             (walked anyway, the verdicts compared; vu1_draw.h kh1_vu1_gumknown)
+ *       gumhand=0             #249: every natgummivb hit's matrices made whole (as before); 1, the default: a hit's
+ *                             matrices 0 and 1 kept from the hit before when vf01-12 did not change, each colour block
+ *                             when its multiplier's qword did not either, and gumhome's memcmps skipped for a hit whose
+ *                             matrices are the hit before's; 2 the check mode (made whole and compared as well;
+ *                             vu1_draw.h kh1_vu1_gumhand, docs/tt-room10-walks.md "#249")
  *       gumhome=0             #197: every natgummivb hit's draw reads its matrices from u_m[0] (as before), so two Gummi
  *                             runs join on the GPU thread only with the same matrices; 8, the default: a hit is drawn at
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
@@ -3019,6 +3024,18 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vu1_gk_n[4] - k0[4], kh1_vu1_gk_n[5] - k0[5]);
                     memcpy(k0, kh1_vu1_gk_n, sizeof k0);
                 }
+                { /* #249 (docs/tt-room10-walks.md "#249"; gumhand=): a Gummi hit's matrices kept from the hit before */
+                    extern int kh1_vu1_gumhand;
+                    extern u32 kh1_vu1_gh_n[8];
+                    extern void kh1_vu1_gumhand_line(char *b, u32 cap, int delta);
+                    static u32 g0;
+                    static char hb[512];
+                    if (kh1_vu1_gh_n[0] != g0) {
+                        g0 = kh1_vu1_gh_n[0];
+                        kh1_vu1_gumhand_line(hb, sizeof hb, 1);
+                        vlog("kh1-vita: gumhand=%d: %s\n", kh1_vu1_gumhand, hb);
+                    }
+                }
                 { /* #196 (docs/tt-room10-walks.md "F1"; gumskip=): the Gummi batch runs drawn without their VU memory fills */
                     extern int kh1_vu1_gumskip;
                     extern u32 kh1_vu1_gs_hits, kh1_vu1_gs_qw, kh1_vu1_gs_nocover, kh1_vu1_gs_held, kh1_vu1_gs_chk,
@@ -5303,6 +5320,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
         extern int kh1_pipes_gumtex;
         kh1_pipes_gumtex = atoi(v) & 3; /* (#209: 2 / 3 also the exact-alpha count, ga_op) */
+    }
+    else if (strcmp(line, "gumhand") == 0) { /* #249: a Gummi hit's matrices kept from the hit before (0 off, 2 check) */
+        extern int kh1_vu1_gumhand;
+        kh1_vu1_gumhand = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
     }
     else if (strcmp(line, "gumknown") == 0) { /* #211: the Gummi batches' kept verdicts (0 off, 2 check) */
         extern int kh1_vu1_gumknown;
