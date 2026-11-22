@@ -768,7 +768,92 @@ the picture rate moves only where that thread is the limit. `pppsprconv=2` once 
   a fifth of the loop) and the run check and copy in the hook. A run of sprites whose TEX0, A+D and PRIM are all the
   record before's could skip the writes' memo checks as a block, but each record still writes them into the GS
   model, so this needs its own check.
-- The PACKED TEX0 word that follows the stack layout (above): find the sender and the word it leaves uninitialised.
+- The PACKED TEX0 word that followed the build (above): found and fixed in issue 263 (below, "The model builders'
+  TEX0 slot"). It was not the stack: it was a scratchpad slot the model builders read before writing it.
 - `pppsprite=2` together with `pppgpu=2` counts 1-3 loops "with differences" a run in Vita3K (0 on the host, 0 in
   one base VPK run). It is not caused by this change's switches (it shows with them off). Whether it is a word that
-  changes between the check's two reads or a real difference is not known yet.
+  changes between the check's two reads or a real difference is not known yet. Issue 263's fix (below) leaves it
+  unchanged (2 in one run), and it is a different cause: the check never sees the builders' set-up packets.
+
+## The model builders' TEX0 slot (issue 263)
+
+Issue 229 (above) found that the GS digests' `state` part on the host's `tt` route followed the build: `49415d56` for
+one build, `659cc9af` for another that differed only in unrelated code, from frame 3,500 on. Memory and registers
+(`memreg` `b0495463`) were the same. The only count that differed was `clut_loads`, and the cause was one PACKED word.
+
+### The word and its sender
+
+The word is an A+D write of TEX0_1, the first of a 4-register A+D set-up (TEX0_1, ALPHA_1, ZBUF_1, CLAMP_1; tag
+`00000000eeeeeeee_4000000000008001`). It sits in a PPP batch chain at tadr 0x02642870 and is sent 27 times a frame from
+frame 3,240. Its sender is `func_001aaf88` (`opdma.c`, the model draw dispatch). The packet is the per-call GS set-up
+that the VU0 model builders write. On this route that is `func_001b3870`, run as `kh1_vu0rn_func_001b3870` in
+`host/port/vu0r_native.c`.
+
+Host diagnostics, all opt-in, found it: `KH1_HOST_TEX0LOG=FRAME[:N]` (`dmawalk.c`: a line per PACKED TEX0 qword with
+its sender, chain address and tag), `KH1_HOST_B8198LOG=FRAME[:N]` (`vu0r.c`: a line per `func_001b8198` call),
+`KH1_HOST_VU0RPOISON=B` (`vu0r.c`: the builders' TEX0 slot filled with the byte B before each call) and
+`KH1_HOST_STACKPOISON=B` (`ppp.c`: 16 KiB of stack below each draw filled with B).
+
+### The cause
+
+Each builder builds its GS set-up in the scratchpad block it takes (`D_00372EA8[D_00372EA0]`) and sends it for every
+command. TEX0 comes from the block's +288, with A+D register 6 at +296. Only the textured commands (types 2, 3, 6, 7
+and 8) write +288. The original code does the same: in `src/asm/vu0_render_2.s` the `sw $v0,288($s6)` (or `$s5`) is
+only in the jump tables' textured cases, for example at 0x001B4898, 0x001B5960, 0x001B6380, 0x001AC148, 0x001AD4AC,
+0x001AE964 and 0x001AF430. All six builders (`func_001ab0e0`, `ae010`, `afac0`, `b1ab8`, `b3870`, `b6910`) share
+this. So a call whose first commands are untextured sends whatever the block's last user left at +288. This is the
+game's behaviour, not a port bug.
+
+What that leftover is depends on which scratchpad user wrote that offset last, and that changes with the build. In one
+build it is a sprite's XYZF2 from `func_001b8198`, whose CLD is 0. In the other it is two floats whose CLD is 2, so the
+GS model loads a CLUT from a garbage CBP. That changes `clut_loads` and so the `state` part. It is not the stack:
+`KH1_HOST_STACKPOISON` and a build with a shifted stack frame left the digests unchanged.
+
+### The fix and its switch
+
+The `VU0R_CALL` wrapper in `host/port/vu0r.c` zeroes the next scratchpad block's +288 (8 bytes, bounds-checked inside
+`PlatSpr`) before each of the six builders. TEX0 0 has CLD 0, so it leaves the CLUT buffer alone, and the untextured
+primitives read nothing else of it. A textured command writes its own TEX0 as before. This is bit 0x100 of `vu0rnat`
+(`config.txt` `vu0rnat=`, host `KH1_HOST_VU0RNAT`). The default is now 0x150; `vu0rnat=0x50` is the off switch.
+`vu0rnatab=1` keeps bit 0x100 when it flips the builders' bits.
+
+### Checked (host)
+
+ARM build under qemu (`kh1-armx`), the `tt` route to frame 5,800 with issue 229's flags (`KH1_HOST_VITALIKE=1
+KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_RECQ=1 KH1_HOST_GPUQ=1 KH1_HOST_GSQ_CHECK=250 KH1_HOST_PPPPROF=1
+KH1_HOST_CLOCK=2`), compared with `tools/host/hashsum.sh`. Logs are in the worktree's `build/r263/` (not kept in Git).
+
+| build | fix | digests (`all`) | `memreg` |
+| --- | --- | --- | --- |
+| this branch's base (e729c7a7) | off | `49415d56` | `b0495463` |
+| the base with a shifted stack frame | off | `49415d56` | `b0495463` |
+| issue 229's head (115d7ee6) | off | `659cc9af` (differs from frame 3,500) | `b0495463` |
+| the base with the fix, two runs | on | **`659cc9af`, `659cc9af`** | `b0495463` |
+| the base with the fix, `KH1_HOST_VU0RPOISON=0xff` | on | **`659cc9af`** | `b0495463` |
+| issue 229's head with the fix | on | **`659cc9af`** | `b0495463` |
+
+With the fix, both builds and every run give the same digests, and the slot's earlier contents (poisoned with 0xff)
+no longer matter. In all 594 traced TEX0 writes of that packet the word is 0. The fixed value matches issue 229's head
+without the fix because there the leftover already had CLD 0.
+
+### Vita3K
+
+`build/VPK/KH-Vita-0.0.68.vpk` (SHA-1 2dccc17e, this branch with the fix), the `tt` route to frame 7,000
+(`goto=3,0,0 mc=ux0:data/kh1/mc-autopilot skipscenes=1 cdasync=0 snd=0 frames=7000 pppsprite=2 pppgpu=2`), run in
+`runtime/autopilot/runs/auto-263-1/chk/`. The watchdog printed `vu0rnat=0x150`. Over 59 windows `pppsprite=2` compared
+177,121 sprite loops and counted **2 with differences**, one window each near frames 4,634 and 5,598. `pppgpu=2`
+looked at every join with 0 chunks not the same bytes.
+
+That count has a different cause from this issue's word, so the fix was not expected to change it. `pppsprite=2`
+checks only the sprite tags that `dmawalk.c` `spr_loops` takes: PACKED tags of 7 registers, [TEX0, A+D, ST, RGBAQ,
+XYZF2, ST, XYZF2] (`g->spr`), which are `func_001b8198`'s sprites. The builders' set-up is a 4-register A+D tag. It
+never goes through `spr_loops`, so it is never part of the check. The check runs each loop twice from one saved state
+(`kh1_gs_packed_sprite`, then `gif_qword` register by register) and compares the GS model's state, the calls out of
+it and the stream's counts. A difference therefore lies inside one sprite loop, whatever TEX0 the builders send. The
+count matches issue 229's runs before this fix (1, 1 and 3, also with issue 229's switches off) and stays 0 on the
+host. What differs is still not known: `kh1_gs_sprite_check` counts a bad loop but does not say which field differed.
+
+### What is left
+
+- The 1-3 sprite loops a run that `pppsprite=2` counts as different in Vita3K (above). A next step is to have
+  `kh1_gs_sprite_check` log the first bad loop's record qwords and the field of the saved state that differs.
