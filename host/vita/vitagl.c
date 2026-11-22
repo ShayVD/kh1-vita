@@ -73,6 +73,8 @@ static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
+u32 kh1_vita_ppp_n[4];
+char kh1_vita_ppp_s[2][400]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
 int kh1_vita_gxm_ppp_ok; /* 2026-11-17: the PPP flag-4 variant (vertex.h KH1_VERT_PPP): b3870gpu is off without it */
 int kh1_vita_gxm_sk5_ok; /* 2026-11-12: the five-bone variants (vertex.h KH1_VERT_SKIN5): natvb13b5 is off without them */
 /* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
@@ -3734,6 +3736,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 break;
             case KH1_GXM_DRAW: {
                 GLuint texture = bound_texture;
+                if (vi == KH1_VERT_PPP) kh1_vita_ppp_n[0]++; /* (#270 diagnostic) */
                 /* drawsplit: this draw sampled (its port part split at ds_at, kept only if it reaches the packed call) */
                 int dsm = kh1_vita_drawsplit && ((++ds_ctr * 2654435761u) >> 29) == 0;
                 SceUInt64 ds_t[5];
@@ -4009,6 +4012,16 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 if (k && k->xv && kh1_cmd_natvbcheck)
                     vgl_natvbcheck(k, c, offset, vi, ub);
                 st(ST_DRAW_MAT);
+                if (vi == KH1_VERT_PPP) kh1_vita_ppp_n[k && k->xv ? 1 : 2]++, kh1_vita_ppp_n[3] += c->nv; /* (#270 diagnostic) */
+                if (vi == KH1_VERT_PPP && c->nmat >= 4) { /* (#270 diagnostic: the GL state of a type-2 (row 12.z) and a type-6 draw) */
+                    const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
+                    int t2 = mm[12 * 4 + 2] != 0.0f;
+                    char *o = kh1_vita_ppp_s[t2];
+                    snprintf(o, 400, "%s rt %u fbp %u %ux%u sc %d,%d..%d,%d stencil %u tex %u nv %u kz %g m13 %g %g %g %g",
+                             kh1_pipekey_str(pk), cur ? cur->rt : 99u, cur ? cur->fbp : 0u, cur ? cur->w : 0u, cur ? cur->h : 0u,
+                             ps_r[0], ps_r[1], ps_r[2], ps_r[3], (u32)c->stencil, (u32)texture, c->nv, (double)mm[39],
+                             (double)mm[52], (double)mm[53], (double)mm[54], (double)mm[55]);
+                }
                 if (k && k->xv) {
                     GLuint ebo = k->xi32 == 2 ? join_vbo : k->xi32 ? ring_vbo : native_vbo;
                     u32 base = (u32)((const u8 *)k->xv - kh1_natvb_mem),

@@ -28,6 +28,8 @@ u32 kh1_b3870_mesh_why;
 extern int kh1_b3870_dbg; /* (#270 diagnostic, below) */
 extern u32 kh1_b3870_dbg_n[2][6];
 extern f32 kh1_b3870_dbg_b[2][4];
+extern u32 kh1_vita_ppp_n[4] __attribute__((weak));
+extern char kh1_vita_ppp_s[2][400] __attribute__((weak));
 #define B3870_WHY_GPU 0   /* taken: drawn on the GPU (the host: by the stand-in) */
 #define B3870_WHY_FLOAT 1 /* form: float vertices (prm 0x400) */
 #define B3870_WHY_LIGHT 2 /* form: light vectors (prm 0x40) */
@@ -454,6 +456,12 @@ int kh1_b3870_why_line(char *b, int n, int total) {
                       kh1_b3870_dbg_n[1][3], kh1_b3870_dbg_n[1][4], kh1_b3870_dbg_b[1][0], kh1_b3870_dbg_b[1][1],
                       kh1_b3870_dbg_b[1][2], kh1_b3870_dbg_b[1][3]);
         __builtin_memset(kh1_b3870_dbg_n, 0, sizeof kh1_b3870_dbg_n);
+        if (&kh1_vita_ppp_n && o < n) {
+            o += snprintf(b + o, n - o, "; vita PPP draws %u: natvb %u ring %u (%u vertices)", kh1_vita_ppp_n[0],
+                          kh1_vita_ppp_n[1], kh1_vita_ppp_n[2], kh1_vita_ppp_n[3]);
+            __builtin_memset(kh1_vita_ppp_n, 0, sizeof kh1_vita_ppp_n);
+            if (o < n) o += snprintf(b + o, n - o, "; T6 [%s]; T2 [%s]", kh1_vita_ppp_s[0], kh1_vita_ppp_s[1]);
+        }
     }
     if (!total) {
         for (i = 0; i < B3870_WHY_N; i++) {
@@ -683,11 +691,13 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
         f32 *rw = (f32 *)(void *)pay[4];
         u32 k;
         if (kh1_b3870_dbg & 1) pay[2][1] = 0xC02E4000u;
+        if (kh1_b3870_dbg & 64) pay[2][1] &= ~(0x10u << 15); /* (no TME) */
         if (kh1_b3870_dbg & 2) rw[38] = 0.0f, rw[35] = rw[36] = rw[37] = 1e30f;
         if (kh1_b3870_dbg & 4) for (k = 0; k < 4; k++) rw[24 + k] *= 16.0f;
         if (kh1_b3870_dbg & 8) for (k = 0; k < 4; k++) rw[24 + k] = rw[28 + k] * 1e9f;
         if (kh1_b3870_dbg & 16) rw[40] = rw[41] = rw[42] = rw[43] = 2.0f, rw[44] = rw[45] = rw[46] = rw[47] = 255.0f;
     }
+    if (kh1_b3870_dbg & 32 && cm->pad == 2) ((f32 *)(void *)pay[4])[50] = 1.0f; /* (row 12.z: type 2, for vitagl's log) */
     if (kh1_b3870_dbg & 32) dbg_emu(g, cm, (const f32 *)(void *)pay[4]);
     /* 0.0.178 on the Vita: the command's header (its TEX0, ALPHA, TEST) went to PPP's batch (ppp.c kh1_ppp_capture:
      * a PPP draw's channel-2 sends are batched and handed over later), so the payload reached the GS worker first and
