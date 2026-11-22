@@ -9,11 +9,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "452415c1aea8595e7a37d3e921d270c2f9208846",
+  "workers": [
+    {
+      "issue": 263,
+      "branch": "auto/263-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-263",
+      "pids": [],
+      "started_at": "2026-11-22T05:43:07Z",
+      "files": [
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/null/gsregs.c",
+        "host/port/",
+        "docs/ppp-native.md"
+      ],
+      "agent": "a4aa86e5f6dd8c3e6"
+    }
+  ],
+  "last_good": "e729c7a7f0fd0da3b1f4f1338d5a6fae630c14eb",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-41",
-    "commit": "452415c1aea8595e7a37d3e921d270c2f9208846"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-42",
+    "commit": "e729c7a7f0fd0da3b1f4f1338d5a6fae630c14eb"
   },
   "hardware_runs": [
     {
@@ -205,29 +221,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 256,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-42",
-    "started_at": "2026-11-22T04:48:43Z"
-  },
-  "batch": {
-    "n": 42,
-    "lane": 8,
-    "branch": "autopilot-batch-42",
-    "base": "30e3812bd25341f403780dfe090cd13b9521f41a",
-    "issues": [
-      241,
-      256
-    ],
-    "merges": [
-      "1d828e43ca682fad92b8b2d46fd6252a36cbbb95",
-      "cee6d577c6e4d11dccdabc7677b5de9c3a376d5f"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -378,3 +373,4 @@ continue.
 - 2026-11-22 02:39 phase 8: batch 41 (#229) PASS and merged (452415c1, VPK 0.8.253): 10 routes exit 0, all 9 scenes same; baseline batch-41. Closed #229. Started #241 (gummi old-path hits on Vita). #256 running; #263 waits on host/port/ (#256). Vita3K: none.
 - 2026-11-22 04:10 phase 8: #241 gated (PASS) into batch 42 (old-path hits were a pre-#206 build; 0 today; gumparts=1 why line). Filed #265 (VPK build silently drops Gummi programs without a disc image). No pick (docs/ overlap). Batch 42 waits for #256 to share one build. Vita3K: none.
 - 2026-11-22 04:49 phase 8: #256 gated (PASS) into batch 42 with #241 (shring: dcscene 3D scenes/picture 4.33->2.69). Batch 42 testing (build cee6d577 + routes). #260 lowered to p3 (shring removes its target). No pick until batch 42 merges (host/port/, docs overlap). Vita3K: none.
+- 2026-11-22 05:43 phase 8: batch 42 (#241 #256) PASS and merged (e729c7a7, VPK 0.8.254): 10 routes exit 0; attr.sets -4..-13%; po7 uni.uploads +5.2% (base rerun spread 0.1%) is shring trade (shring=0 matches batch 41 exactly; +copies vs -full scenes), passed like #198. Baseline batch-42. Closed #241, #256. Started #263 (p1). Vita3K: none.
