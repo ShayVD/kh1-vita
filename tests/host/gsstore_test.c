@@ -172,6 +172,8 @@ int main(void) {
     static u32 mem[1088 * 1100];
     Tgt t;
     int kind, r;
+    /* #262: 100 random shapes in the selftest's quick set (KH1_SELFTEST_QUICK=1, the emulated Linux container) */
+    int nshapes = getenv("KH1_SELFTEST_QUICK") && !strcmp(getenv("KH1_SELFTEST_QUICK"), "1") ? 100 : 400;
     t.mem = mem;
     for (kind = 0; kind < 4; kind++) {
         /* the Vita's targets: 960 x 544 (stride 960 or 1024) at 544 / 384, the view 960 x 544 over a 512 x 384
@@ -200,7 +202,7 @@ int main(void) {
         one("2x even", &t, 4, 0, 0, 256, 192, 256.0f, 256);          /* kx 2: two texels, equal weights */
     }
     /* random shapes */
-    for (r = 0; r < 400; r++) {
+    for (r = 0; r < nshapes; r++) {
         u32 n = R() & 1 ? 3 : 4, gw = 64 << (R() % 5), w, h, x, y;
         f32 vw;
         t.sc = r & 3 ? 0.5f + (f32)(R() % 2000) / 1000.0f : 1.0f;

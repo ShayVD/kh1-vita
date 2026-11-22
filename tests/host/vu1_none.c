@@ -142,6 +142,8 @@ u32 kh1_vu1_natsetup_chk[3], kh1_vu1_natsetup_bad[3];
 /* (natmap T1: pipes.c's, weak for the tests that link it) */
 __attribute__((weak)) int kh1_natmapt1;
 __attribute__((weak)) void kh1_pipes_t1_mark(u32 on) { (void)on; }
+/* (#229: pipes.c's first-repeat counts, which dmawalk.c's report prints; #262 found the -m32 tests not linking) */
+__attribute__((weak)) u32 kh1_pipes_rep1_n, kh1_pipes_rep1_chk;
 u32 kh1_vu1_natentry_n[3]; /* (natmap C3) */
 int kh1_vu1_map_tag2(const u32 *w, void (*mark)(void)) { (void)w; (void)mark; none("kh1_vu1_map_tag2"); return 0; }
 /* (natgrid's kept lists, natgrid.h kh1_natgrid_memo: off here, as the other natgrid calls) */
