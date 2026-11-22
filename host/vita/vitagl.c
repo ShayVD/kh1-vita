@@ -73,6 +73,7 @@ static int ready, display = -1, fresh;
 int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
+extern int kh1_b3870_dbg; /* (#270 diagnostic: b3870mesh.c, config b3870dbg=; the PPP draws below logged with 32) */
 u32 kh1_vita_ppp_n[4];
 char kh1_vita_ppp_s[2][480]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
 int kh1_vita_gxm_ppp_ok; /* 2026-11-17: the PPP flag-4 variant (vertex.h KH1_VERT_PPP): b3870gpu is off without it */
@@ -3736,7 +3737,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 break;
             case KH1_GXM_DRAW: {
                 GLuint texture = bound_texture;
-                if (vi == KH1_VERT_PPP) kh1_vita_ppp_n[0]++; /* (#270 diagnostic) */
+                if (vi == KH1_VERT_PPP && kh1_b3870_dbg & 32) kh1_vita_ppp_n[0]++; /* (#270 diagnostic) */
                 /* drawsplit: this draw sampled (its port part split at ds_at, kept only if it reaches the packed call) */
                 int dsm = kh1_vita_drawsplit && ((++ds_ctr * 2654435761u) >> 29) == 0;
                 SceUInt64 ds_t[5];
@@ -4012,8 +4013,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 if (k && k->xv && kh1_cmd_natvbcheck)
                     vgl_natvbcheck(k, c, offset, vi, ub);
                 st(ST_DRAW_MAT);
-                if (vi == KH1_VERT_PPP) kh1_vita_ppp_n[k && k->xv ? 1 : 2]++, kh1_vita_ppp_n[3] += c->nv; /* (#270 diagnostic) */
-                if (vi == KH1_VERT_PPP && c->nmat >= 4) { /* (#270 diagnostic: the GL state of a type-2 (row 12.z) and a type-6 draw) */
+                if (vi == KH1_VERT_PPP && kh1_b3870_dbg & 32) kh1_vita_ppp_n[k && k->xv ? 1 : 2]++, kh1_vita_ppp_n[3] += c->nv; /* (#270 diagnostic) */
+                if (vi == KH1_VERT_PPP && c->nmat >= 4 && kh1_b3870_dbg & 32) { /* (#270 diagnostic: the GL state of a type-2 (row 12.z) and a type-6 draw) */
                     const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
                     int t2 = mm[12 * 4 + 2] != 0.0f;
                     char *o = kh1_vita_ppp_s[t2];
