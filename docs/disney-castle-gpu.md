@@ -156,6 +156,69 @@ that could move it (fewer or smaller 3D scenes) is below.
 Host runs: the change is in the Vita backend (`host/vita/vitagl.c`), which the host build does not compile, so the
 host's picture hashes cannot move.
 
+## One 3D scene for the shadows (`shring`, #256)
+
+**What it does** (`host/port/gxmrec.c` `shr_plan` / `shr_copy`, the recorder's walk into GXM calls; config.txt
+`shring=`, 1 the default, 0 off, 2 a check form). After `hoist` a frame with three shadows reads: chain 1's off-screen
+and slot scenes, the 3D target's scene (its main draws and shadow 1's sprite), chain 2's scenes, a 3D scene for shadow
+2's sprite, chain 3's scenes, a 3D scene for shadow 3 (the tail). With `shring` the recorder walks the same commands in
+another order:
+
+- each capture but the last is followed by a copy of the slot, whole, into a target of its own (chain k's slot
+  surface: target `30 - k`, an index the recorder is not using (checked each frame), hidden from the lookups by kind like `shcopy`'s copies): one
+  256 x 192 scene of one opaque draw (the `KH1_TFX_COPY` shader at one texel a pixel, no depth, no load);
+- the 3D target's draws between the first capture and the tail are held back and drawn, in their order, at the start
+  of the tail's scene; each held-back shadow sprite samples its chain's copy, the tail's sprite the slot itself.
+
+So every chain's off-screen and slot scenes come first, then one 3D scene holds every shadow. The captures still draw
+into the slot in the game's order: each blends over what the slot holds (`ALPHA` (Cs - Cd) x As + Cd), so a chain
+cannot start a slot surface of its own without a copy of what the slot held. A frame is left as it was when a
+held-back draw would read something a command it passes writes (its sampled target, texture entry or palette slot; a
+sprite's copy when the slot is written between its capture and it), when a passed command touches the 3D target or its
+depth, or when the 3D passes differ in size, kind or depth. A capture into the slot's pages at another width (the
+339 x 192 capture of the 3D target that ends the room-3 pictures) is not a shadow's and is not counted; `shcopy`
+(cmdbuf.c, off by default) gave up those frames for it (its check 3), and it rebuilt the command list (~3 ms a
+picture of the GPU thread's CPU, docs/shadow-copies.md), where `shring` only changes the order of the walk.
+
+The backend (`host/vita/vitagl.c`) reads `shring=` from config.txt itself (main.c's parser passes the key on to the
+menu's, which ignores it), draws the copies (a DRAW with `keep` 2, its six vertices from `kh1_gxm_shring_v`) and logs a
+line every 600 GPU frames: `shring=1: N frames with the shadow chains' sprites in one 3D scene, C slot copies, S 3D
+scenes left out; frames left alone by check: ...` (check 1 a frame with no passes or a dropped list, 2 fewer than two captures, the usual,
+3 more than five captures; the rest are the conditions above). `shring=2` makes the copies and binds them but leaves every draw where it was (the scenes split as
+with 0): it tells a picture change from the copies apart from one from the join.
+
+**Measured** (Vita3K, counters and pictures only; the `dcscene` route; runs in `runtime/autopilot/runs/auto-256-1/`:
+`v2-on` / `v2-off` VPK 0.0.69 with `shring=1` / `shring=0`, `fdump=10990,100,4`; `b40-base` / `b40-shcopy` the batch-40
+VPK with `shcopy=0` / `1`). All reach their 12,500 frames (exit 0). Per picture over frames 10,900-11,444 (seven
+watchdog windows, 236-239 pictures):
+
+| run | 3D target scenes | slot captures | slot copies (`other`) |
+| --- | --- | --- | --- |
+| `shring=0` | 4.33 | 3.33 | 0 |
+| `shring=1` | 2.69 | 3.36 | 1.67 |
+
+The 2.69 left are the frame's first scene (one full-screen blended draw over the picture before), the one scene
+with every shadow (97 draws at frame 10,990: 92 + 1 + 4), and the scene after the 339 x 192 capture. `fdump` at
+10,990 shows the order: off-screen, slot, copy (target 30), off-screen, slot, copy (29), off-screen, slot, then the 3D
+target's one scene binding targets 30, 29 and 3 (the slot) in turn. Per picture this takes out ~1.6 scenes that each
+loaded and stored the 678 x 384 colour and depth, for ~1.7 copy scenes that write 256 x 192 colour only. The rest of the
+route joins too: frames 4,201-4,322 and 7,696-8,059 (Disney Castle) and 11,683-12,405 (Destiny Islands, where each
+picture had 3.0 3D scenes and now 2.7). `shcopy=1` on the batch-40 VPK copied nothing in 10,900-11,300 (check 3 every
+frame).
+
+**Pictures.** Vita3K window captures at holds (`hold=` and a script that grabs the Vita3K window by its PID at each
+`hold at frame` line) are byte-identical between `shring=1` and `shring=0` at 10,900, 11,000, 11,150 and 11,300 (also
+identical to the batch-40 VPK's) and at 4,300, 7,900 and 11,900. At 12,200-12,400 (Destiny Islands, Sora's shadow at
+the bottom of the screen) the red channel of a few hundred pixels under the shadow differs by 1 or 2 between any two
+runs, `shring=0` against `shring=0` too (1,056 pixels at 12,300 between two `shring=0` runs of nearly the same build;
+`shring=2` and `shring=1` differ from `shring=0` by the same amounts): Vita3K's own run-to-run spread there, not this
+change.
+
+**Not measured:** the GPU time. Vita3K's timing is not evidence; the hardware A/B is `shring=0` against the default in
+the shadow windows of #222 (14,235-14,475, 19,554-19,916). Whether a valid region for the one-draw scenes (item 1
+below) would save more cannot be read from counters either: it keeps the scenes and shrinks them, this takes them out
+and adds smaller ones; with `shring` there are no one-draw shadow scenes left for it to shrink in these windows.
+
 ## What is left (the largest part)
 
 The shadow chains' extra scenes are still there: each still loads and stores the 678 x 384 colour and loads the
@@ -166,10 +229,7 @@ depth, for one small draw. What would cut the heavy windows, none of it in this 
    bounding box would make each extra scene a small fraction of a full one. vitaGL passes `NULL` today
    (`third_party/vitaGL/source/gxm.c` `scene_reset`), so it needs a fork change (an API to give the next scene a
    region) and then the port's bounding box for the scene (the recorder has the draws' vertices).
-2. **One 3D scene for all the chains.** Give each chain its own copy of the slot capture (a ring of slot surfaces) and
-   submit every chain's off-screen and slot scenes before the 3D target's scene; the shadows then draw in the 3D
-   target's one scene. The off-screen buffer loads what the chain before left and the slot capture's pages receive
-   texture uploads between the chains, so this is a recorder change (`host/port/gxmrec.c`) with its own checks.
+2. ~~**One 3D scene for all the chains.**~~ Done in #256 (`shring`, below).
 
 3. **The still's texture from the display target.** If the 512 x 512 at `0x0e00` is meant to be the display's
    pixels, binding the display target's texture there removes the 1 MiB conversion a picture (window 1).

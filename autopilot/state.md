@@ -21,20 +21,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/vita/vitagl.c",
         "docs/disney-castle-gpu.md"
       ],
-      "agent": "a5c22e63d8979b623"
-    },
-    {
-      "issue": 241,
-      "branch": "auto/241-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-241",
-      "pids": [],
-      "started_at": "2026-11-22T02:39:10Z",
-      "files": [
-        "host/port/vu1.c",
-        "host/vita/main.c",
-        "docs/tt-room10-walks.md"
-      ],
-      "agent": "a5be334ecfb840233"
+      "agent": "a5c22e63d8979b623",
+      "last_commit_at": "2026-11-22T02:48:23+00:00"
     }
   ],
   "last_good": "452415c1aea8595e7a37d3e921d270c2f9208846",
@@ -233,7 +221,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 42,
+    "lane": 8,
+    "branch": "autopilot-batch-42",
+    "base": "30e3812bd25341f403780dfe090cd13b9521f41a",
+    "issues": [
+      241
+    ],
+    "merges": [
+      "1d828e43ca682fad92b8b2d46fd6252a36cbbb95"
+    ],
+    "step": "open"
+  },
   "external": [
     164
   ],
@@ -382,3 +382,4 @@ continue.
 - 2026-11-22 01:30 phase 8: #229 gated (PASS), waits for batch 41 (batch 40 testing). Filed #263 (p1, stack-dependent PACKED TEX0 word in GS digests) and #264 (sprite writes cut). No pick: remaining issues share files with #229 or batch 40. Vita3K: none.
 - 2026-11-22 01:51 phase 8: batch 40 (#261 #257) PASS and merged (0ac02364, VPK 0.8.252): 10 routes exit 0, all 9 scenes same; baseline batch-40. Closed #261, #257. Batch 41 (#229) testing. Started #256 (shadow chains in one 3D scene). #263 waits on #229 files. Vita3K: none.
 - 2026-11-22 02:39 phase 8: batch 41 (#229) PASS and merged (452415c1, VPK 0.8.253): 10 routes exit 0, all 9 scenes same; baseline batch-41. Closed #229. Started #241 (gummi old-path hits on Vita). #256 running; #263 waits on host/port/ (#256). Vita3K: none.
+- 2026-11-22 04:10 phase 8: #241 gated (PASS) into batch 42 (old-path hits were a pre-#206 build; 0 today; gumparts=1 why line). Filed #265 (VPK build silently drops Gummi programs without a disc image). No pick (docs/ overlap). Batch 42 waits for #256 to share one build. Vita3K: none.
