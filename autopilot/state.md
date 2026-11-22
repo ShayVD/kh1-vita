@@ -276,6 +276,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge",
       "merged": "2026-11-21T12:08:58Z",
       "merge_commit": "2c0c2dfe"
+    },
+    {
+      "n": 271,
+      "title": "Phase 8 performance: autopilot batches 38-49",
+      "head": "feat/autopilot-phase8-batches38-49",
+      "state": "open",
+      "note": "batches 38-49 (1755a607) + console runs of 0.8.261; awaiting the owner merge"
     }
   ],
   "notes_kit": [
