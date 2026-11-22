@@ -151,6 +151,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       },
       "result": "10 runs rc=0, 0 short buffers; #229/#256/#249/#259 off switches within noise; b3870tri=1 game -5%, worst 15.5->19.0 (stays off, #270)",
       "dir": "runtime/hw-0.8.261"
+    },
+    {
+      "at": "2026-11-22T21:38Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "version": "0.8.261",
+      "what": "main after PR #271 (15a07f4c; code = 1755a607)",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "note": "owner asked; readback identical; owner config untouched"
     }
   ],
   "perf_candidates": [],
