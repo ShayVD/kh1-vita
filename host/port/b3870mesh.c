@@ -25,6 +25,9 @@ extern u8 D_003730A0[];
 
 /* #268: why kh1_b3870_mesh refused its last call (B3870_WHY_*, below; B3870_WHY_GPU when it did not) */
 u32 kh1_b3870_mesh_why;
+extern int kh1_b3870_dbg; /* (#270 diagnostic, below) */
+extern u32 kh1_b3870_dbg_n[2][6];
+extern f32 kh1_b3870_dbg_b[2][4];
 #define B3870_WHY_GPU 0   /* taken: drawn on the GPU (the host: by the stand-in) */
 #define B3870_WHY_FLOAT 1 /* form: float vertices (prm 0x400) */
 #define B3870_WHY_LIGHT 2 /* form: light vectors (prm 0x40) */
@@ -442,6 +445,16 @@ int kh1_b3870_why_line(char *b, int n, int total) {
         o += snprintf(b + o, n - o, "; over the limits: the largest %u vertices %u quads %u commands, would fit at "
                       "2048/32 %u, 4096/64 %u, 16384/64 %u, not %u; %u quads past 1024", g[0], g[1], g[2], g[3], g[4],
                       g[5], g[6], g[7]);
+    if (kh1_b3870_dbg & 32 && o < n) {
+        o += snprintf(b + o, n - o, "; dbg type2 %u cmds %u tris %u dropped %u bad-w %u drawn x %.1f..%.1f y %.1f..%.1f;"
+                      " type6 %u cmds %u tris %u dropped %u bad-w %u drawn x %.1f..%.1f y %.1f..%.1f",
+                      kh1_b3870_dbg_n[0][0], kh1_b3870_dbg_n[0][1], kh1_b3870_dbg_n[0][2], kh1_b3870_dbg_n[0][3],
+                      kh1_b3870_dbg_n[0][4], kh1_b3870_dbg_b[0][0], kh1_b3870_dbg_b[0][1], kh1_b3870_dbg_b[0][2],
+                      kh1_b3870_dbg_b[0][3], kh1_b3870_dbg_n[1][0], kh1_b3870_dbg_n[1][1], kh1_b3870_dbg_n[1][2],
+                      kh1_b3870_dbg_n[1][3], kh1_b3870_dbg_n[1][4], kh1_b3870_dbg_b[1][0], kh1_b3870_dbg_b[1][1],
+                      kh1_b3870_dbg_b[1][2], kh1_b3870_dbg_b[1][3]);
+        __builtin_memset(kh1_b3870_dbg_n, 0, sizeof kh1_b3870_dbg_n);
+    }
     if (!total) {
         for (i = 0; i < B3870_WHY_N; i++) {
             for (k = 0; k < 4; k++) n0[i][k] = kh1_b3870_why_n[i][k];
@@ -466,6 +479,7 @@ extern u8 *kh1_natvb_ixm __attribute__((weak));
 extern u32 kh1_natvb_seq __attribute__((weak));
 void kh1_ppp_barrier(void) __attribute__((weak));
 void kh1_walk_sync(int why) __attribute__((weak));
+int kh1_b3870_dbg; /* (#270 diagnostic: config b3870dbg=) */
 int kh1_b3870_gpu; /* config b3870gpu= (the host's 0; the Vita's 1 since 0.0.181: host/vita/main.c config) */
 u32 kh1_b3870_gpu_n[6];
 #define GM_CMDS 16
@@ -591,6 +605,57 @@ static void gm_rows(const KH1B3870Cmd *cm, u32 prm, f32 *row) {
         row[49] = (f32)(s32)r_texoff((s32)LW(prm + 20), ADR(D_003728C0) + (u32)((s64)t >> 28 & 0x3c));
     }
 }
+/* #270 diagnostic (b3870dbg=32): the vertex shader's tests on the GPU vertices and indices as written, per type (0: 2,
+ * 1: 6): commands, triangles (index triples), dropped, any w <= 0, drawn, and the drawn ones' screen bounds */
+u32 kh1_b3870_dbg_n[2][6];
+f32 kh1_b3870_dbg_b[2][4];
+static void dbg_emu(const KH1B3870GpuMesh *g, const KH1B3870Cmd *cm, const f32 *r) {
+    const KH1GpuVertPpp *v = (const KH1GpuVertPpp *)(const void *)(kh1_natvb_mem + g->voff);
+    const u16 *ix = (const u16 *)(const void *)(kh1_natvb_mem + g->ioff) + cm->q0 * 6;
+    u32 t = cm->pad == 2 ? 0 : 1, i, k, c;
+    kh1_b3870_dbg_n[t][0]++;
+    for (i = 0; i < cm->nq * 6u; i += 3) {
+        int drop = 0, bad = 0;
+        kh1_b3870_dbg_n[t][1]++;
+        for (k = 0; k < 3; k++) {
+            const KH1GpuVertPpp *x = &v[ix[i + k]];
+            const f32 *q[4] = {x->q0, x->q1, x->q2, x->q3};
+            f32 S[4][3], mx[3], mn[3], cr;
+            for (c = 0; c < 4; c++) {
+                f32 P[4], z, zw;
+                u32 j;
+                for (j = 0; j < 4; j++) P[j] = r[j * 4] * q[c][0] + r[j * 4 + 1] * q[c][1] + r[j * 4 + 2] * q[c][2] + r[j * 4 + 3];
+                z = r[24] * q[c][0] + r[25] * q[c][1] + r[26] * q[c][2] + r[27];
+                zw = r[28] * q[c][0] + r[29] * q[c][1] + r[30] * q[c][2] + r[31];
+                if (P[3] > 0.0f) S[c][0] = P[0] / P[3], S[c][1] = P[1] / P[3], S[c][2] = z / zw;
+                else S[c][0] = S[c][1] = S[c][2] = 0.0f, bad = 1;
+            }
+            cr = (S[0][0] - S[1][0]) * (S[2][1] - S[1][1]) - (S[2][0] - S[1][0]) * (S[0][1] - S[1][1]);
+            if (r[38] != 0.0f && cr * 16.0f > -1.0f) drop = 1;
+            for (c = 0; c < 3; c++) {
+                u32 j;
+                mx[c] = mn[c] = S[0][c] - r[32 + c];
+                for (j = 1; j < 4; j++) {
+                    f32 d = S[j][c] - r[32 + c];
+                    mx[c] = d > mx[c] ? d : mx[c], mn[c] = d < mn[c] ? d : mn[c];
+                }
+            }
+            if (mx[0] < -r[36] || mx[1] < -r[36] || mn[0] > r[36] || mn[1] > r[36]) drop = 1;
+            if (mx[0] > r[37] || mx[1] > r[37] || mn[0] < -r[37] || mn[1] < -r[37]) drop = 1;
+            if (mx[2] < -r[35] || mn[2] > r[35]) drop = 1;
+            if (!drop) {
+                f32 sx = S[x->corner < 4 ? x->corner : 3][0], sy = S[x->corner < 4 ? x->corner : 3][1];
+                f32 *b = kh1_b3870_dbg_b[t];
+                if (!kh1_b3870_dbg_n[t][4] && !k) b[0] = b[1] = sx, b[2] = b[3] = sy;
+                b[0] = sx < b[0] ? sx : b[0], b[1] = sx > b[1] ? sx : b[1];
+                b[2] = sy < b[2] ? sy : b[2], b[3] = sy > b[3] ? sy : b[3];
+            }
+        }
+        kh1_b3870_dbg_n[t][2] += drop;
+        kh1_b3870_dbg_n[t][3] += bad;
+        kh1_b3870_dbg_n[t][4] += !drop;
+    }
+}
 void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
     static u32 pay[2 + 2 + 16][4] __attribute__((aligned(16)));
     const KH1B3870Cmd *cm;
@@ -614,6 +679,16 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
     pay[3][2] = cm->nq * 6;
     pay[3][3] = seq;
     gm_rows(cm, prm, (f32 *)(void *)pay[4]);
+    if (cm->pad == 2 && kh1_b3870_dbg) { /* (#270 diagnostic) */
+        f32 *rw = (f32 *)(void *)pay[4];
+        u32 k;
+        if (kh1_b3870_dbg & 1) pay[2][1] = 0xC02E4000u;
+        if (kh1_b3870_dbg & 2) rw[38] = 0.0f, rw[35] = rw[36] = rw[37] = 1e30f;
+        if (kh1_b3870_dbg & 4) for (k = 0; k < 4; k++) rw[24 + k] *= 16.0f;
+        if (kh1_b3870_dbg & 8) for (k = 0; k < 4; k++) rw[24 + k] = rw[28 + k] * 1e9f;
+        if (kh1_b3870_dbg & 16) rw[40] = rw[41] = rw[42] = rw[43] = 2.0f, rw[44] = rw[45] = rw[46] = rw[47] = 255.0f;
+    }
+    if (kh1_b3870_dbg & 32) dbg_emu(g, cm, (const f32 *)(void *)pay[4]);
     /* 0.0.178 on the Vita: the command's header (its TEX0, ALPHA, TEST) went to PPP's batch (ppp.c kh1_ppp_capture:
      * a PPP draw's channel-2 sends are batched and handed over later), so the payload reached the GS worker first and
      * drew in the effect before's state (an additive save point black and opaque).  The batch so far handed over first,
