@@ -9,11 +9,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "bbb60a95361a4f519a4b9122245c85826015c46b",
+  "workers": [
+    {
+      "issue": 270,
+      "branch": "auto/270-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-270",
+      "pids": [],
+      "started_at": "2026-11-22T18:33:35Z",
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/port/natdraw.c",
+        "host/null/pipes.c",
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "a3ba6062055754b26"
+    }
+  ],
+  "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-48",
-    "commit": "bbb60a95361a4f519a4b9122245c85826015c46b"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
+    "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965"
   },
   "hardware_runs": [
     {
@@ -207,27 +224,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 249,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
-    "started_at": "2026-11-22T17:37:53Z"
-  },
-  "batch": {
-    "n": 49,
-    "lane": 8,
-    "branch": "autopilot-batch-49",
-    "base": "a0387051bd999962fbe57e63aaa1254989efa432",
-    "issues": [
-      249
-    ],
-    "merges": [
-      "5300a6d0c5ec8ee1c70fc8fc211efb2821e388bf"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -394,3 +392,4 @@ continue.
 - 2026-11-22 16:23 phase 8: #269 found b3870tri=1 (batch 47 default) drops visible type-2 effects in the di pedestal room (orb, ribbons, sword glow; 3.6-6.2% px). Coordinator flipped default to b3870tri=0 on #269 branch (1576e21a); gated into batch 48, testing now. Filed #270 (p1) to fix the GPU type-2 draw. #249 running. Vita3K: none.
 - 2026-11-22 17:17 phase 8: batch 48 (#269) PASS and merged (bbb60a95, VPK 0.8.260): 10 routes exit 0; di3scene/gummi back to batch-46 counters (b3870tri off); baseline batch-48. Closed #269. #270 (p1) waits on #249 (natdraw.c, main.c overlap). Vita3K: none.
 - 2026-11-22 17:37 phase 8: #249 gated (PASS) into batch 49 (gumhand matrix reuse; per-hit work down, digests same). Batch 49 testing now so #270 (p1) can start after it merges. Vita3K: none.
+- 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.
