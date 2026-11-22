@@ -265,6 +265,44 @@ volatile u32 kh1_vita_dls_scenes, kh1_vita_dls_noload, kh1_vita_dls_nostore, kh1
  * counts the scenes whose store this left out */
 int kh1_vita_dlsro = 1;
 volatile u32 kh1_vita_dls_ro;
+/* #256 (gxmrec.c shring; config.txt shring=, read here: 1 the default, 0 off; docs/disney-castle-gpu.md): the shadow
+ * chains' sprites drawn in one scene of the 3D target, each sampling a copy of its chain's slot capture.  This backend
+ * draws the copies (a DRAW with keep 2: its six vertices are kh1_gxm_shring_v[slot]) */
+#define SHR_MAX 4   /* gxmrec.c KH1_GXM_SHRING_MAX */
+#define SHR_WHYS 20 /* gxmrec.c KH1_GXM_SHRING_WHYS */
+extern int kh1_gxm_shring, kh1_gxm_shring_on;
+extern u32 kh1_gxm_shring_frames, kh1_gxm_shring_copies, kh1_gxm_shring_cut, kh1_gxm_shring_whyn[SHR_WHYS];
+extern KH1GpuVert kh1_gxm_shring_v[SHR_MAX][6];
+static void shring_config(void) { /* (main.c's parser hands the key to the menu's, which ignores it) */
+    FILE *f = fopen("ux0:data/kh1/config.txt", "r");
+    char line[160];
+    if (!f) return;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "shring=", 7)) kh1_gxm_shring = atoi(line + 7);
+    fclose(f);
+}
+/* one line every 600 GPU frames while shring is on: frames joined, copies drawn, 3D scenes left out, and the frames
+ * left alone by each check (gxmrec.c shr_plan: 2 is the usual, fewer than two captures) */
+static void shring_line(void) {
+    static u32 n, f0, c0, s0, w0[SHR_WHYS];
+    char wl[160];
+    u32 w, m = 0;
+    if (!kh1_gxm_shring || ++n % 600) return;
+    wl[0] = 0;
+    for (w = 0; w < SHR_WHYS; w++) {
+        if (kh1_gxm_shring_whyn[w] != w0[w] && m < 8) {
+            snprintf(wl + strlen(wl), sizeof wl - strlen(wl), " %u x%u", w, kh1_gxm_shring_whyn[w] - w0[w]);
+            m++;
+        }
+        w0[w] = kh1_gxm_shring_whyn[w];
+    }
+    kh1_vita_log("kh1-vgl: shring=%d: %u frames with the shadow chains' sprites in one 3D scene, %u slot copies, %u 3D "
+                 "scenes left out (last 600 GPU frames); frames left alone by check:%s\n",
+                 kh1_gxm_shring, kh1_gxm_shring_frames - f0, kh1_gxm_shring_copies - c0, kh1_gxm_shring_cut - s0, m ? wl : " none");
+    f0 = kh1_gxm_shring_frames;
+    c0 = kh1_gxm_shring_copies;
+    s0 = kh1_gxm_shring_cut;
+}
 static int scene_nostore;
 static void scene_break(void) { /* the open scene (if one) is about to be flushed before its END_SCENE */
     if (scene_nostore)
@@ -3096,6 +3134,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     started = sceKernelGetProcessTimeWide();
     st_mark();
     kh1_gxm_frame(&rec, r);
+    shring_line();
     kh1_vita_us_part[0] += (u32)(sceKernelGetProcessTimeWide() - started);
     kh1_profile_flow_end(4,expand_flow);
     st(ST_REC);
@@ -3750,13 +3789,16 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     texmiss_skip();
                     break;
                 }
-                if (c->keep) { /* bgkeep's copy: its six vertices go past the frame's own in the ring's copy */
-                    if (c->nv != 6 || stride != 32 || (u64)offset < r->vring.head ||
+                if (c->keep) { /* bgkeep's copy (keep 1) or a shadow chain's slot copy (keep 2, gxmrec.c shring): its six
+                                * vertices go past the frame's own in the ring's copy */
+                    const void *kv = c->keep == 2 ? (c->slot >= 0 && c->slot < SHR_MAX ? (const void *)kh1_gxm_shring_v[c->slot] : 0)
+                                                  : (const void *)rec.keep.v;
+                    if (!kv || c->nv != 6 || stride != 32 || (u64)offset < r->vring.head ||
                         (u64)offset + sizeof rec.keep.v > KH1_RING_VERTEX_BYTES) {
                         skip("vertex bounds");
                         break;
                     }
-                    memcpy(ring_data + offset, rec.keep.v, sizeof rec.keep.v);
+                    memcpy(ring_data + offset, kv, sizeof rec.keep.v);
                 } else
                 if (!(k && k->xv) &&
                     (u64)offset + (u64)c->nv * stride > r->vring.head) {
@@ -4456,6 +4498,10 @@ int kh1_vita_gxm_init(void) {
     pa_start();
     kh1_gxm_clear(&rec);
     rec.keep.on = 1; /* 2026-11-14 (gxmrec.h bgkeep): this backend draws the keep scene and its copy */
+    shring_config();
+    kh1_gxm_shring_on = 1; /* #256 (gxmrec.c shring): and the shadow chains' slot copies */
+    kh1_vita_log("kh1-vgl: shring=%d: the shadow chains' sprites %s\n", kh1_gxm_shring,
+                 kh1_gxm_shring ? "in one 3D scene, each sampling its chain's slot copy" : "each in a 3D scene of its own (as before)");
     ready = 1;
     return 0;
 }
