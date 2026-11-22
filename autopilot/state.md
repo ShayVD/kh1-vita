@@ -11,26 +11,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 261,
-      "branch": "auto/261-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-261",
+      "issue": 229,
+      "branch": "auto/229-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-229",
       "pids": [],
-      "started_at": "2026-11-21T20:31:21Z",
+      "started_at": "2026-11-21T21:28:14Z",
       "files": [
-        "tests/host/vu1feed_test.c",
-        "tests/host/shadergen_test.c",
-        "host/include/platform/natdraw.h",
-        "host/include/platform/vertex.h",
-        "host/port/vu1_draw.h"
+        "host/null/gsregs.c",
+        "host/null/gsmem.c",
+        "host/null/dmawalk.c",
+        "host/null/pipes.c",
+        "host/vita/main.c",
+        "docs/ppp-native.md"
       ],
-      "agent": "a47c1adb29d4403c9",
-      "reported": true
+      "agent": "a75eda106b5eb7539",
+      "last_commit_at": "2026-11-22T00:21:32+00:00"
     }
   ],
-  "last_good": "5d17ee95197686e043c8f5856adb3cdc7db46e4e",
+  "last_good": "0d551c3c90f68d89ad65b331ed8b0b683489b1a5",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-38",
-    "commit": "5d17ee95197686e043c8f5856adb3cdc7db46e4e"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-39",
+    "commit": "0d551c3c90f68d89ad65b331ed8b0b683489b1a5"
   },
   "hardware_runs": [
     {
@@ -224,22 +225,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "hardware_pending": null,
   "job": {
     "kind": "batch",
-    "issue": 259,
+    "issue": 257,
     "step": 3,
     "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-39",
-    "started_at": "2026-11-21T20:35:00Z"
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-40",
+    "started_at": "2026-11-22T00:34:00Z"
   },
   "batch": {
-    "n": 39,
+    "n": 40,
     "lane": 8,
-    "branch": "autopilot-batch-39",
-    "base": "62ebe651941ce788e3716ed891ef98df16123da3",
+    "branch": "autopilot-batch-40",
+    "base": "0d551c3c90f68d89ad65b331ed8b0b683489b1a5",
     "issues": [
-      259
+      261,
+      257
     ],
     "merges": [
-      "3d312e5b580ecb91c9f581a4bd80412d0966197b"
+      "06f4145fa7e6880c84fe47312f065c0d6ea98912",
+      "f86614ae84f0cac132817f49c48d3605ed6a7e8b"
     ],
     "step": "testing"
   },
@@ -385,3 +388,6 @@ continue.
 - 2026-11-21 17:52 phase 8: #253 committed 2cf69b6a, still checking (make test). Batch 39 holds #259 and waits for it. Vita3K: none.
 - 2026-11-21 20:31 phase 8: #253 incomplete (wide homes gain ~1%, gummore=3 only): closed as wrong scope, branch kept; filed #261 (tests+comments from it) and #262 (Linux selftest >50 min). Batch 39 (#259) testing (build c1af883f + routes). Started #261. Vita3K: none.
 - 2026-11-21 20:43 phase 8: #261 gated (PASS), waiting for batch 40 (batch 39 testing). Note: the #261 worker pulled alpine:latest onto colima kh1fast. Vita3K: none.
+- 2026-11-21 21:28 phase 8: batch 39 (#259) PASS and merged (0d551c3c, VPK 0.8.251): 10 routes exit 0 incl. new dcscene; existing scenes same; dc scenes new (baseline batch-39). Closed #259. Batch 40 opened with #261. Started #257 (CLUT readback offset, p1) and #229 (ppp sprite hooks). Vita3K: none.
+- 2026-11-21 23:55 phase 8: #257 gated (PASS) into batch 40 with #261 (CLUT readbacks at CBP blocks; no off switch, it was the bug; gxm.c has the same read but is not built). #229 still running. Vita3K: none.
+- 2026-11-22 00:34 phase 8: batch 40 (#261 #257) testing (build 7996e47d + routes); #229 still running (2 WIP commits), joins batch 41. Vita3K: none.
