@@ -1272,7 +1272,7 @@ header:
         s1 = t9;
         if (gpu) { /* (b3870gpu: the mesh's quads; type 6's records 40 bytes) */
             kh1_b3870_gpu_cmd(gpu, prm, gpu_c++);
-            t8 += (u32)s3 * 40;
+            t8 += (u32)s3 * (ty == 2 ? 32 : 40); /* (#268: type 2's records 32 bytes) */
         } else {
             if (hgpu) kh1_b3870_host_mark(1); /* (#226: the Vita's GPU does this part) */
             switch (ty) {
