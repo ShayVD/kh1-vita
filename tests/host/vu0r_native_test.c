@@ -279,7 +279,8 @@ static void gen_b8198(int wild, u32 *a0, u32 *a1, u32 *a2) {
 /* func_001b3870's inputs: the model at 0 (its vertices at 0x200, normals at 0x500, commands at 0x800), prm at 0x1c00,
  * the matrices at 0x1d00.., the projected table in the scratchpad block's own region at 0x8000 + */
 static u32 b38_types[9];
-static int b38_only6; /* (G2: the waterfall's form only: s16 vertices, no light vectors or lit normals, type 6) */
+static int b38_only6; /* (G2 / G3a: the GPU path's form only: s16 vertices, no light vectors or lit normals, type 6 or
+                       * (#269) type 2, half each: #268's triangles, b3870tri) */
 static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     u32 m = AR(0), prm = AR(0x1c00), mats = AR(0x1d00), i, nv, nn, flags, c, k, nc;
     memset(arena, 0, ARENA);
@@ -326,8 +327,8 @@ static void gen_b3870(int wild, u32 *a0, u32 *a1) {
     c = AR(0x800);
     nc = 1 + rnd() % 4;
     for (k = 0; k < nc; k++) {
-        u32 r = rnd() % 10, ty = b38_only6 ? 6 : r < 8 ? r : r == 8 ? 32 : r, n = rnd() % 14, quad, lit, tex, stride, idx,
-            nrm, sto, j;
+        u32 r = rnd() % 10, ty = b38_only6 ? (rnd() % 2 ? 6 : 2) : r < 8 ? r : r == 8 ? 32 : r, n = rnd() % 14, quad, lit,
+            tex, stride, idx, nrm, sto, j;
         static const u8 strides[9] = {20, 28, 32, 40, 24, 32, 40, 48, 32};
         u32 t = ty == 32 ? 8 : ty;
         if (ty == 9)
@@ -536,7 +537,9 @@ int main(int argc, char **argv) {
         static u32 rq[16384][4];
         KH1B3870Mesh me;
         KH1B3870Out ro;
-        u32 c6, bad0 = bad, built = 0, qd = 0, qc = 0, qg = 0;
+        u32 c6, bad0 = bad, built = 0, qd = 0, qc = 0, qg = 0, t2 = 0, t2q = 0, cc;
+        extern int kh1_b3870_tri;
+        kh1_b3870_tri = 1; /* (#269: type 2 taken whatever KH1_HOST_B3870TRI says) */
         b38_only6 = 1;
         for (c6 = 0; c6 < cases && bad < 5; c6++) {
             int r;
@@ -555,6 +558,8 @@ int main(int argc, char **argv) {
                 continue;
             }
             built++;
+            for (cc = 0; cc < me.ncmd; cc++)
+                if (me.cmd[cc].pad == 2) t2++, t2q += me.cmd[cc].nq;
             ro.qw = rq, ro.qwcap = 16384;
             kh1_b3870_ref(&me, a1, &ro);
             qd += ro.drawn, qc += ro.culled, qg += ro.guard + ro.z;
@@ -570,9 +575,10 @@ int main(int argc, char **argv) {
             }
         }
         b38_only6 = 0;
-        printf("vu0r_native_test: b3870 G2 (the mesh's reference against the native builder, the waterfall's form): %u "
-               "cases, %u meshes, %u quads drawn, %u culled, %u out of the guard band or z; %u differ\n", c6, built, qd,
-               qc, qg, bad - bad0);
+        printf("vu0r_native_test: b3870 G2 (the mesh's reference against the native builder, the GPU path's form): %u "
+               "cases, %u meshes (%u type-2 commands, %u triangles), %u quads drawn, %u culled, %u out of the guard band "
+               "or z; %u differ\n", c6, built, t2, t2q, qd, qc, qg, bad - bad0);
+        if (built && !t2) printf("vu0r_native_test: b3870 G2: no type-2 command made\n"), bad++;
     }
     { /* 2026-11-17 (docs/native-b3870.md G3a): the vertex shader's float form against the exact reference, on the
        * game-shaped calls (the even cases; the odd ones' any floats are the builder's VU semantics, not the GPU's):
@@ -584,7 +590,7 @@ int main(int argc, char **argv) {
         static KH1B3870GpuQuad gq[64];
         KH1B3870Mesh me;
         KH1B3870Out ro;
-        u32 c6, bad0 = bad, nq = 0, dec = 0, val = 0, cmpq = 0;
+        u32 c6, bad0 = bad, nq = 0, dec = 0, val = 0, cmpq = 0, cmp2 = 0;
         b38_only6 = 1;
         for (c6 = 0; c6 < cases && bad < 5; c6 += 2) {
             u32 i, k, e = 0;
@@ -595,13 +601,16 @@ int main(int argc, char **argv) {
             kh1_b3870_ref(&me, a1, &ro);
             kh1_b3870_gpu_ref(&me, a1, gq);
             for (i = 0; i < me.nq; i++) {
+                u32 nvq = 4, cc;
+                for (cc = 0; cc < me.ncmd; cc++)
+                    if (i >= me.cmd[cc].q0 && i < me.cmd[cc].q0 + me.cmd[cc].nq) nvq = me.cmd[cc].pad == 2 ? 3 : 4;
                 nq++;
                 if (!gq[i].drawn) continue;
                 /* the next exact quad: skip batch tags (their REGS word) */
                 while (e < ro.nqw && rq[e][2] == 0x12412412u) e++;
-                if (e + 12 > ro.nqw) { dec++; break; }
-                cmpq++;
-                for (k = 0; k < 4; k++) {
+                if (e + 3 * nvq > ro.nqw) { dec++; break; }
+                cmpq++, cmp2 += nvq == 3;
+                for (k = 0; k < nvq; k++) {
                     const u32 *stq = rq[e + 3 * k], *rgba = rq[e + 3 * k + 1], *xyz = rq[e + 3 * k + 2];
                     s32 X = (s32)(gq[i].x[k] * 16.0f), Y = (s32)(gq[i].y[k] * 16.0f), dx = X - (s32)xyz[0], dy = Y - (s32)xyz[1];
                     f32 S, T, s2 = gq[i].s[k] * gq[i].w[k], t2 = gq[i].t[k] * gq[i].w[k];
@@ -616,15 +625,17 @@ int main(int argc, char **argv) {
                                    s2, S, t2, T);
                     }
                 }
-                e += 12;
+                e += 3 * nvq;
             }
             while (e < ro.nqw && rq[e][2] == 0x12412412u) e++;
             if (e != ro.nqw) dec++;
         }
         b38_only6 = 0;
         if (dec || val) bad++;
+        if (cmpq && !cmp2) printf("vu0r_native_test: b3870 G3a: no type-2 triangle compared\n"), bad++;
         printf("vu0r_native_test: b3870 G3a (the shader's float form against the exact reference): %u quads, %u drawn "
-               "compared; %u cases with another set drawn, %u vertices out of bounds\n", nq, cmpq, dec, val);
+               "compared (%u type-2 triangles); %u cases with another set drawn, %u vertices out of bounds\n", nq, cmpq,
+               cmp2, dec, val);
         (void)bad0;
     }
     {
