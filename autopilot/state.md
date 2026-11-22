@@ -132,6 +132,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-21",
       "dir": "runtime/hw-pr255",
       "result": "13 runs rc=0, 0 short buffers. Skips: dc_002 and Kairi skips end. sndcore DI 28.2/27.9/28.3 (1/-1/12), DJ fight 26.9/28.8/28.4: keep -1. Gummi flight 19.1 both gummore=3 and 0 (3 costs ~6% GPU thread). Islet burst w_ppp worst 600/660/703 ms (default/quad0/conv0), pictures/s same."
+    },
+    {
+      "what": "0.8.261 console runs (autopilot 1755a607, batches 38-49), owner: \"vita is free for testing, then put up pr\"",
+      "at": "2026-11-22",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "sha1": "d16dc1c872bb4d42b122ec2238b4c9847f1074d0",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 30.0,
+        "dj-bamboo-thicket-fight": 29.0,
+        "di3-day-end-cutscene": 28.4,
+        "gummi-warp-hole-flight": 20.2,
+        "dc2skip-1500-3300": 47.6
+      },
+      "result": "10 runs rc=0, 0 short buffers; #229/#256/#249/#259 off switches within noise; b3870tri=1 game -5%, worst 15.5->19.0 (stays off, #270)",
+      "dir": "runtime/hw-0.8.261"
     }
   ],
   "perf_candidates": [],
@@ -223,13 +241,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "investigated": false
   },
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "since": "2026-11-22T20:09:44Z",
-    "commit": "2bcc38864ca360d9689f16a1dbed6ddb20097597",
-    "step": "run",
-    "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
-    "dir": "runtime/hw-0.8.261"
-  },
+  "hardware_pending": null,
   "job": null,
   "batch": null,
   "external": [
