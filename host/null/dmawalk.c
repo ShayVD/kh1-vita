@@ -318,6 +318,8 @@ int kh1_dma_pppsprite = 1;
 u32 kh1_dma_spr_loops;
 /* issue 229 (pppprof=1): the sprite loops' own time (spr_loops, inside the registers' part) and calls */
 u32 kh1_dma_spr_us, kh1_dma_spr_calls;
+extern int kh1_gs_spr_prof; /* (gsregs.c: the loops' own split) */
+extern u32 kh1_gs_spr_us[4];
 u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0);
 void kh1_gs_sprite_check(int step, int bad);
 static void spr_count(GifStream *g, const u32 *q, u32 m) {
@@ -391,7 +393,9 @@ static void gif_block(GifStream *g, const u32 *q, u32 n) {
             PP_TO(KH1_PPPPROF_REGS); /* (issue 223: the loops' time stays the registers', no clock read more a record) */
             if (pp_on) { /* issue 229: and is also kept apart (two clock reads a block of loops, pppprof=1 only) */
                 u32 t1 = kh1_vu1_clock();
+                kh1_gs_spr_prof = 1;
                 m = spr_loops(g, q, v);
+                kh1_gs_spr_prof = 0;
                 kh1_dma_spr_us += kh1_vu1_clock() - t1;
                 kh1_dma_spr_calls++;
             } else
@@ -1857,8 +1861,9 @@ static void pp_report229(void) { /* (issue 229: the host's line at the end, as p
            "of them done in full\n", kh1_dma_pppskip1, kh1_gsmem_rep1_n, kh1_pipes_rep1_n, kh1_gsmem_rep1_chk,
            kh1_pipes_rep1_chk);
     if (kh1_dma_pppprof == 1)
-        printf("kh1-host: pppprof=1: sprite loops %u ms (%u blocks, inside the registers)\n", kh1_dma_spr_us / 1000,
-               kh1_dma_spr_calls);
+        printf("kh1-host: pppprof=1: sprite loops %u ms (%u blocks, inside the registers): writes %u, state and vertices %u, "
+               "primitive hook %u, GS memory %u\n", kh1_dma_spr_us / 1000, kh1_dma_spr_calls, kh1_gs_spr_us[0] / 1000,
+               kh1_gs_spr_us[1] / 1000, kh1_gs_spr_us[2] / 1000, kh1_gs_spr_us[3] / 1000);
 }
 #endif
 static void w_ppp(const u32 *a,const u32 *d,u32 n) {
@@ -1870,8 +1875,6 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
     if(!pp_host229) { /* issue 229: the host's switches (host/null/main.c reads issue 223's; the Vita's are config.txt's) */
         const char *e=getenv("KH1_HOST_PPPSKIP1");
         if(e)kh1_dma_pppskip1=atoi(e);
-        e=getenv("KH1_HOST_PPPSPRFAST");
-        if(e)kh1_gs_sprfast=atoi(e);
         pp_host229=1;
 #ifndef __vita__
         atexit(pp_report229);

@@ -1067,6 +1067,46 @@ static u32 gc_prim_chunk(const KH1VertCtx *vc, u32 prim, const KH1GsVert *v, u32
     kh1_pipes_gc_prims++;
     return 1 + nper * GC_GQ;
 }
+/* issue 229 (docs/ppp-native.md "The sprite's GPU vertices"; config pppsprconv=, host KH1_HOST_PPPSPRCONV; 1 the
+ * default): a SPRITE's chunk for pppgpu's runs (pg_prim_hook) with the same bytes as gc_prim_chunk's, with less work.
+ * gc_prim_chunk takes it through primasm.c's assembler (a cleared KH1PrimAsm, two kicks: its six corners (x0 y0)
+ * (x1 y0) (x0 y1) (x0 y1) (x1 y0) (x1 y1), each the second vertex with the X, U and S of one vertex and the Y, V and
+ * T of the other) and converts all six (kh1_vertex_of).  A GPU vertex's x and s come from the corner's X and U or S
+ * alone, its y and t from its Y and V or T, the rest from the second vertex: so the two diagonal corners are
+ * converted (one kh1_vertex_of call of two vertices) and the other four are those two's fields put together.  0 the
+ * off switch (gc_prim_chunk); 2 the check mode: gc_prim_chunk makes the chunk again, which must be the same bytes,
+ * and both makers are timed on the same sprites */
+int kh1_pipes_pppsprconv = 1;
+u32 kh1_pipes_ps_n, kh1_pipes_ps_chk_n, kh1_pipes_ps_chk_bad, kh1_pipes_ps_chk_us[2];
+static u32 ps_chunk(const KH1VertCtx *vc, u32 prim, const KH1GsVert *v, u32 *o) {
+    KH1PaVert in[2];
+    KH1GpuVert d[2], *gv = (KH1GpuVert *)(o + 4);
+    const KH1PaVert *v0 = (const KH1PaVert *)&v[0], *v1 = (const KH1PaVert *)&v[1];
+    in[0] = *v1; /* corner (x0 y0): the second vertex with the first's X, Y, U, V, S and T */
+    in[0].xy = v0->xy;
+    in[0].uv = v0->uv;
+    in[0].s = v0->s;
+    in[0].t = v0->t;
+    in[1] = *v1; /* corner (x1 y1) */
+    kh1_vertex_of(vc, in, 2, d);
+    gv[0] = d[0];
+    gv[1] = d[0]; /* (x1 y0) */
+    gv[1].x = d[1].x;
+    gv[1].s = d[1].s;
+    gv[2] = d[0]; /* (x0 y1) */
+    gv[2].y = d[1].y;
+    gv[2].t = d[1].t;
+    gv[3] = gv[2];
+    gv[4] = gv[1];
+    gv[5] = d[1];
+    if (vc->lift) kh1_vertex_lift(vc, gv, 6);
+    o[0] = prim_sig(prim, v, 2);
+    o[1] = 6;
+    o[2] = o[3] = 0;
+    kh1_pipes_gc_prims++;
+    kh1_pipes_ps_n++;
+    return 1 + 6 * GC_GQ;
+}
 /* a strip's chunk at o (returned: its qwords) */
 static u32 gc_strip_chunk(const KH1VertCtx *vc, u32 prim, const u32 *d, u32 n, u32 *o) {
     const u32 *m = d;
@@ -1608,7 +1648,25 @@ static void pg_prim_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     if (pp) pp_mark(-1);
     timed = kh1_vu1_clock && !(++gc_seq & 7);
     if (timed) t0 = kh1_vu1_clock();
-    nq = gc_prim_chunk(&pg_vc, prim, v, n, pg_buf + pg_qw * 4);
+    if (kh1_pipes_pppsprconv && (prim & 7) == 6 && n == 2) { /* issue 229 */
+        nq = ps_chunk(&pg_vc, prim, v, pg_buf + pg_qw * 4);
+        if (kh1_pipes_pppsprconv == 2) { /* (check mode: gc_prim_chunk's bytes, both timed on this sprite) */
+            u32 p0 = kh1_pipes_gc_prims, s0 = kh1_pipes_gc_short, c0 = 0, c1 = 0, c2 = 0;
+            if (kh1_vu1_clock) c0 = kh1_vu1_clock();
+            nq = ps_chunk(&pg_vc, prim, v, pg_chk);
+            if (kh1_vu1_clock) c1 = kh1_vu1_clock();
+            kh1_pipes_ps_chk_bad += gc_prim_chunk(&pg_vc, prim, v, n, pg_chk) != nq ||
+                                    memcmp(pg_chk, pg_buf + pg_qw * 4, nq * 16) != 0;
+            if (kh1_vu1_clock) c2 = kh1_vu1_clock();
+            kh1_pipes_ps_chk_us[0] += c1 - c0;
+            kh1_pipes_ps_chk_us[1] += c2 - c1;
+            kh1_pipes_ps_chk_n++;
+            kh1_pipes_ps_n--;
+            kh1_pipes_gc_prims = p0;
+            kh1_pipes_gc_short = s0;
+        }
+    } else
+        nq = gc_prim_chunk(&pg_vc, prim, v, n, pg_buf + pg_qw * 4);
     if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
     if (kh1_pipes_pppgpu == 2) { /* (check mode: the chunk again, with a context of its own) */
         KH1VertCtx vc;
@@ -1824,6 +1882,9 @@ static void pc_report(void) {
            "gs_strip and pc_strip_chunk)\n", kh1_pipes_pppquad, kh1_pipes_pq_strips, kh1_pipes_pq_verts,
            kh1_pipes_pq_reused, kh1_pipes_pq_tris, kh1_pipes_pq_chk_n, kh1_pipes_pq_chk_bad, kh1_pipes_pq_chk_us[0],
            kh1_pipes_pq_chk_us[1]);
+    printf("kh1-host: pppsprconv=%d: %u sprites of pppgpu's runs made from two converted corners; check mode: %u "
+           "compared, %u not the same bytes (%u us here, %u us in gc_prim_chunk)\n", kh1_pipes_pppsprconv, kh1_pipes_ps_n,
+           kh1_pipes_ps_chk_n, kh1_pipes_ps_chk_bad, kh1_pipes_ps_chk_us[0], kh1_pipes_ps_chk_us[1]);
 }
 #endif
 int kh1_pipes_ppp_begin(void) {
@@ -1835,6 +1896,8 @@ int kh1_pipes_ppp_begin(void) {
         if (e) kh1_pipes_pppconv = atoi(e);
         e = getenv("KH1_HOST_PPPQUAD"); /* issue 251 */
         if (e) kh1_pipes_pppquad = atoi(e);
+        e = getenv("KH1_HOST_PPPSPRCONV"); /* issue 229 */
+        if (e) kh1_pipes_pppsprconv = atoi(e);
         atexit(pc_report);
     }
 #endif

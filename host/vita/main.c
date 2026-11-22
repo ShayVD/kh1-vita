@@ -793,6 +793,10 @@
  *                             for GS memory's two sprite models; 1, the default: a sprite both refuse on its PRIM alone
  *                             (the effects' TME without FST) answered without it; 2: check mode, both models called and
  *                             must refuse (the pppsprite line)
+ *       pppsprconv=0          issue 229 (docs/ppp-native.md "The sprite's GPU vertices"): pppgpu's sprites converted by
+ *                             gsconv's gc_prim_chunk (six corners through the assembler); 1, the default: the same bytes
+ *                             from the two diagonal corners converted; 2: check mode, both made and compared (the
+ *                             pppsprfast line)
  *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
  *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
  *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed;
@@ -1897,18 +1901,23 @@ static int watchdog(SceSize args, void *argp) {
                 for (i = 0; i < 10; i++) s0[i] = s1[i];
             }
             { /* issue 229 (gsregs.c gs_sprite, gsmem.c / pipes.c's first repeat) */
-                extern int kh1_dma_pppskip1, kh1_gs_sprfast;
+                extern int kh1_dma_pppskip1, kh1_gs_sprfast, kh1_pipes_pppsprconv;
                 extern u32 kh1_gs_sprfast_n, kh1_gs_sprfast_chk, kh1_gs_sprfast_bad, kh1_gsmem_rep1_n, kh1_gsmem_rep1_chk,
-                    kh1_pipes_rep1_n, kh1_pipes_rep1_chk;
-                static u32 f0[7];
-                u32 f1[7], i;
+                    kh1_pipes_rep1_n, kh1_pipes_rep1_chk, kh1_pipes_ps_n, kh1_pipes_ps_chk_n, kh1_pipes_ps_chk_bad,
+                    kh1_pipes_ps_chk_us[2];
+                static u32 f0[12];
+                u32 f1[12], i;
                 f1[0] = kh1_gs_sprfast_n; f1[1] = kh1_gs_sprfast_chk; f1[2] = kh1_gs_sprfast_bad;
                 f1[3] = kh1_gsmem_rep1_n; f1[4] = kh1_pipes_rep1_n; f1[5] = kh1_gsmem_rep1_chk; f1[6] = kh1_pipes_rep1_chk;
+                f1[7] = kh1_pipes_ps_n; f1[8] = kh1_pipes_ps_chk_n; f1[9] = kh1_pipes_ps_chk_bad;
+                f1[10] = kh1_pipes_ps_chk_us[0]; f1[11] = kh1_pipes_ps_chk_us[1];
                 vlog("kh1-vita: pppsprfast=%d: %u sprite models refused by PRIM, check %u / %u bad; pppskip1=%d: %u CLUT "
-                     "loads and %u palette answers repeated from a first load, %u / %u checked\n",
+                     "loads and %u palette answers repeated from a first load, %u / %u checked; pppsprconv=%d: %u sprites "
+                     "from two corners, check %u / %u bad (%u us here, %u us in gc_prim_chunk)\n",
                      kh1_gs_sprfast, f1[0] - f0[0], f1[1] - f0[1], f1[2] - f0[2], kh1_dma_pppskip1, f1[3] - f0[3],
-                     f1[4] - f0[4], f1[5] - f0[5], f1[6] - f0[6]);
-                for (i = 0; i < 7; i++) f0[i] = f1[i];
+                     f1[4] - f0[4], f1[5] - f0[5], f1[6] - f0[6], kh1_pipes_pppsprconv, f1[7] - f0[7], f1[8] - f0[8],
+                     f1[9] - f0[9], f1[10] - f0[10], f1[11] - f0[11]);
+                for (i = 0; i < 12; i++) f0[i] = f1[i];
             }
             if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp): its parts on the GS worker */
                 static u32 u0[KH1_PPPPROF_N], c0[5];
@@ -1923,12 +1932,15 @@ static int watchdog(SceSize args, void *argp) {
                      u[KH1_PPPPROF_STATE], u[KH1_PPPPROF_EMIT], u[KH1_PPPPROF_TEX], u[KH1_PPPPROF_CLUT],
                      u[KH1_PPPPROF_CONV]);
                 if (kh1_dma_pppprof == 1) { /* issue 229 (dmawalk.c): the sprite loops' share of the registers */
-                    extern u32 kh1_dma_spr_us, kh1_dma_spr_calls;
-                    static u32 su0, sc0;
-                    vlog("kh1-vita: pppprof=1: sprite loops %u ms (%u blocks, inside the registers)\n",
-                         (kh1_dma_spr_us - su0) / 1000, kh1_dma_spr_calls - sc0);
+                    extern u32 kh1_dma_spr_us, kh1_dma_spr_calls, kh1_gs_spr_us[4];
+                    static u32 su0, sc0, sp0[4];
+                    vlog("kh1-vita: pppprof=1: sprite loops %u ms (%u blocks, inside the registers): writes %u, state and "
+                         "vertices %u, primitive hook %u, GS memory %u\n", (kh1_dma_spr_us - su0) / 1000,
+                         kh1_dma_spr_calls - sc0, (kh1_gs_spr_us[0] - sp0[0]) / 1000, (kh1_gs_spr_us[1] - sp0[1]) / 1000,
+                         (kh1_gs_spr_us[2] - sp0[2]) / 1000, (kh1_gs_spr_us[3] - sp0[3]) / 1000);
                     su0 = kh1_dma_spr_us;
                     sc0 = kh1_dma_spr_calls;
+                    for (i = 0; i < 4; i++) sp0[i] = kh1_gs_spr_us[i];
                 }
             }
         }
@@ -5150,6 +5162,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppskip1") == 0) { extern int kh1_dma_pppskip1; kh1_dma_pppskip1 = atoi(v); } /* issue 229 */
     else if (strcmp(line, "pppsprfast") == 0) { extern int kh1_gs_sprfast; kh1_gs_sprfast = atoi(v); } /* issue 229 */
+    else if (strcmp(line, "pppsprconv") == 0) { extern int kh1_pipes_pppsprconv; kh1_pipes_pppsprconv = atoi(v); } /* issue 229 */
     else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
         kh1_dma_pppprof = atoi(v) == 2 ? 2 : atoi(v) != 0; /* (issue 244: 2 the whole time only) */
         kh1_dma_pppprof_pipes = kh1_dma_pppprof == 1 ? kh1_pipes_pppprof : 0;
@@ -5886,10 +5899,10 @@ int main(int argc, char **argv) {
              "defaults 1, 2 check mode)\n", kh1_dma_pppsprite, kh1_dma_pppskip);
     }
     { /* issue 229 */
-        extern int kh1_dma_pppskip1, kh1_gs_sprfast;
-        vlog("kh1-vita: pppskip1=%d pppsprfast=%d (a run of CLUT loads skipped from its second, sprites both GS memory "
-             "models refuse by PRIM answered at once; defaults 1, pppsprfast=2 check mode)\n", kh1_dma_pppskip1,
-             kh1_gs_sprfast);
+        extern int kh1_dma_pppskip1, kh1_gs_sprfast, kh1_pipes_pppsprconv;
+        vlog("kh1-vita: pppskip1=%d pppsprfast=%d pppsprconv=%d (a run of CLUT loads skipped from its second, sprites both "
+             "GS memory models refuse by PRIM answered at once, pppgpu's sprites from two converted corners; defaults 1, "
+             "2 check mode for the last two)\n", kh1_dma_pppskip1, kh1_gs_sprfast, kh1_pipes_pppsprconv);
     }
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);
