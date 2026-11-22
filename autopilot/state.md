@@ -9,22 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 262,
-      "branch": "auto/262-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-262",
-      "pids": [],
-      "started_at": "2026-11-22T07:40:28Z",
-      "files": [
-        "tests/port_selftest.sh",
-        "tests/host/",
-        "Makefile",
-        "docs/"
-      ],
-      "agent": "a9343ea8aaed7d2d6"
-    }
-  ],
+  "workers": [],
   "last_good": "f49b2afe1cd1989f81f09c2cdb61081ee52d345c",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-43",
@@ -220,8 +205,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 262,
+    "step": 3,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-44",
+    "started_at": "2026-11-22T09:37:57Z"
+  },
+  "batch": {
+    "n": 44,
+    "lane": 8,
+    "branch": "autopilot-batch-44",
+    "base": "6f9e1772ec90a050d77aef771ee168a1357680c9",
+    "issues": [
+      262
+    ],
+    "merges": [
+      "22e3ad12751dba2c8b63bd394c3bdf8b133ba4d1"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -376,3 +380,4 @@ continue.
 - 2026-11-22 06:22 phase 8: #263 cause found (model builders send TEX0 slot only textured commands fill; untextured first commands send scratchpad leftover; game behaviour). Fix ddab9bf2 (vu0rnat bit 0x100 clears it). First worker stopped before write-up/make test/second build; a continuation agent finishes it on the same branch (no attempt counted). Vita3K: none.
 - 2026-11-22 06:56 phase 8: #263 gated (PASS) into batch 43 (model builders TEX0 slot cleared; digests match across builds). Filed #266 (pppsprite=2 diff field, vu0rnat comments). No workers, pick empty: batch 43 testing. Vita3K: none.
 - 2026-11-22 07:40 phase 8: batch 43 (#263) PASS and merged (f49b2afe, VPK 0.8.255): 10 routes exit 0, all 9 scenes same; baseline batch-43. Closed #263. Started #262 (Linux selftest bounded). Vita3K: none.
+- 2026-11-22 09:37 phase 8: #262 gated (PASS) into batch 44 (Linux quick set 945 s, timeout ends container, dmawalk -m32 link fix). Filed #267 (run.sh DOCKER_HOST). Batch 44 testing. Note: config host_tests is still macOS make test; adding the 16-min Linux quick set to every gate is a coordinator/owner call, not done. Vita3K: none.
