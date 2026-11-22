@@ -716,7 +716,8 @@ static void keep_plan(KH1GxmRec *g, const KH1CmdRec *r, KeepScan *ks, u32 *use, 
  * its capture and it), when a command it passes touches the 3D target or its depth buffer, or when the passes differ
  * in size, kind or depth.  The commands are walked in a different order; none is moved in memory (cmdbuf.c's shcopy,
  * the same idea, rebuilt the command list and cost the GPU thread ~3 ms a picture: docs/shadow-copies.md).
- * config.txt shring= (vitagl.c reads it): 1 the default, 0 off.  Only for a backend that sets kh1_gxm_shring_on (it
+ * config.txt shring= (vitagl.c reads it): 1 the default, 0 off, 2 a check form: the copies made and sampled, but each
+ * draw where the game put it (the scenes split as with 0), to tell the copies' effect from the join's.  Only for a backend that sets kh1_gxm_shring_on (it
  * draws a DRAW with keep 2 from kh1_gxm_shring_v[slot]) */
 #define KH1_GXM_SHRING_MAX 4   /* copies a frame (the game has three shadow windows; Disney Castle's rooms show up to three chains) */
 #define KH1_GXM_SHRING_WHYS 20 /* (kept equal in vitagl.c's line) */
@@ -967,7 +968,7 @@ void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
         if (kuse || kbuild) kh1_gxm_shring_whyn[18]++; /* (a kept background this frame: its own walk of the 3D pass) */
         else shr = shr_plan(r, &pl);
     }
-    if (shr) {
+    if (shr && kh1_gxm_shring != 2) {
         shr_live = 1;
         shr_pa = pl.pa;
         shr_ptail = pl.ptail;
@@ -991,6 +992,12 @@ void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
                 u32 kc = pl.n - 1;
                 while (kc > 0 && pl.cend[kc - 1] > i) kc--;
                 held_src[nheld] = k->samples == pl.x + 1 ? (u8)(SHR_TGT(kc - 1) + 1) : 0; /* (shr_plan: kc > 0 here) */
+                if (kh1_gxm_shring == 2) { /* (the check form: the copies sampled where the draws are, no scene joined) */
+                    shr_src = held_src[nheld];
+                    draw(g, r, &b, i);
+                    shr_src = 0;
+                    continue;
+                }
                 held[nheld++] = i;
                 continue;
             }
