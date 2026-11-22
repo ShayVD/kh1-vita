@@ -42,13 +42,15 @@ u32 kh1_b3870_mesh_why;
  * di3scene's refused calls, most of b3870's time there, are a 481-vertex model with a type-2 command of 480 triangles.
  * A triangle is kept as a quad whose fourth corner is its third (the same index, colour and ST): the GPU's strip
  * (0 1 2, 1 2 3) draws 0 1 2 and a triangle of no area, and the shader's cull, guard band and z tests on the four
- * corners are the builder's on the three.  KH1B3870Cmd's pad holds the command's type (2 or 6).  Config b3870tri=0
- * (the host's KH1_HOST_B3870TRI=0) refuses them as before. */
-int kh1_b3870_tri = -1; /* (-1: on; the host reads KH1_HOST_B3870TRI at the first call) */
+ * corners are the builder's on the three.  KH1B3870Cmd's pad holds the command's type (2 or 6).  Off by default since
+ * #269: with it on, visible type-2 effects (the Dive's pedestal orb, ribbons and sword glow) are not drawn.  Config
+ * b3870tri=1 (the host's KH1_HOST_B3870TRI=1) turns it on for testing. */
+int kh1_b3870_tri = -1; /* (-1: off; the host reads KH1_HOST_B3870TRI at the first call) */
 static int tri_on(void) {
 #ifndef KH1_VITA
-    if (kh1_b3870_tri < 0) kh1_b3870_tri = getenv("KH1_HOST_B3870TRI") ? atoi(getenv("KH1_HOST_B3870TRI")) != 0 : 1;
+    if (kh1_b3870_tri < 0) kh1_b3870_tri = getenv("KH1_HOST_B3870TRI") ? atoi(getenv("KH1_HOST_B3870TRI")) != 0 : 0;
 #endif
+    if (kh1_b3870_tri < 0) kh1_b3870_tri = 0;
     return kh1_b3870_tri != 0;
 }
 int kh1_b3870_mesh(u32 s2, u32 prm, KH1B3870Mesh *m) {

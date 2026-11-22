@@ -549,6 +549,33 @@ int kh1_vu0r_line(char *buf, int n) {
                 c0b[q2] = kh1_vu0rn_b3870_cmds[q2];
             }
         }
+        { /* #269 (docs/native-b3870.md "Why calls are refused"): #268's reasons on this line, since its last.  Read
+           * from b3870mesh.c's counters with this line's own snapshot, so the b3870why line (the Vita's watchdog,
+           * the host's own cadence), which keeps its own, is unchanged.  The reasons are b3870mesh.c's B3870_WHY_*. */
+            enum { WHY_N = 11 };
+            static const char *const wn[WHY_N] = {"GPU", "float vertices", "light vectors", "lit normals",
+                                                  "another type", "over 1024 vertices", "over 1024 quads",
+                                                  "over 16 commands", "no quads", "reserve full", "not asked"};
+            extern u32 kh1_b3870_why_n[WHY_N][4];
+            extern unsigned long long kh1_b3870_why_ns[WHY_N];
+            extern int kh1_b3870_why_t;
+            static u32 wn0[WHY_N][4];
+            static unsigned long long wt0[WHY_N];
+            u32 q5, q6, any = 0;
+            for (q5 = 0; q5 < WHY_N; q5++) {
+                u32 dw[4];
+                for (q6 = 0; q6 < 4; q6++)
+                    dw[q6] = kh1_b3870_why_n[q5][q6] - wn0[q5][q6], wn0[q5][q6] = kh1_b3870_why_n[q5][q6];
+                if (dw[0] && k < n) {
+                    k += snprintf(buf + k, n - k, "%s %s %u calls %u vertices %u quads %u commands",
+                                  any ? "," : "; b3870why:", wn[q5], dw[0], dw[1], dw[2], dw[3]);
+                    if (kh1_b3870_why_t > 0 && k < n)
+                        k += snprintf(buf + k, n - k, " %llu us", (kh1_b3870_why_ns[q5] - wt0[q5]) / 1000ull);
+                    any = 1;
+                }
+                wt0[q5] = kh1_b3870_why_ns[q5];
+            }
+        }
         if (kh1_vu0r_natab) {
             if (!mask_) /* (issue 263: bit 0x100, the TEX0 slot, is not a builder: kept as it is) */
                 mask_ = kh1_vu0r_nat & 0xff ? kh1_vu0r_nat & 0xff : 0x50;
