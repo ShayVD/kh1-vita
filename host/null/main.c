@@ -1296,6 +1296,54 @@ static void vu1_line(void) {
 #include <valgrind/callgrind.h>
 #endif
 #endif
+/* #226 (KH1_HOST_B3870GPU, docs/native-b3870.md "Host profiles"): the host's stand-in for the Vita's b3870gpu=1.
+ * b3870mesh.c finds the calls the Vita draws on the GPU and does the game thread's part of them; the builder still
+ * projects and batches them here (the submission stays the host's), between b3870_hide(1) and (0).  That part is the
+ * Vita's GPU work, so it is left out of pcprof's game-thread samples: SIGPROF is blocked while it runs and a sample due
+ * meanwhile is taken off before it is unblocked (sigtimedwait), and its CPU time is counted (kh1_b3870_host_ns: the vu0r
+ * line's "ms of their projection left out of the profile", the run's end line) */
+extern int kh1_b3870_host;
+extern u32 kh1_b3870_host_n[4];
+extern unsigned long long kh1_b3870_host_ns;
+extern void (*kh1_b3870_host_hide)(int on);
+static unsigned long b3870_dropped; /* samples taken off */
+static void b3870_hide(int on) {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    static __thread struct timespec t0;
+    struct timespec t1;
+#endif
+#if defined(__linux__)
+    static int masking = -1;
+    sigset_t ss;
+    if (masking < 0) masking = getenv("KH1_HOST_PCPROF") != 0;
+    if (masking) {
+        sigemptyset(&ss);
+        sigaddset(&ss, SIGPROF);
+        if (on)
+            pthread_sigmask(SIG_BLOCK, &ss, 0);
+        else {
+            struct timespec z = { 0, 0 };
+            while (sigtimedwait(&ss, 0, &z) == SIGPROF) b3870_dropped++;
+            pthread_sigmask(SIG_UNBLOCK, &ss, 0);
+        }
+    }
+#endif
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    if (on)
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t0);
+    else {
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t1);
+        kh1_b3870_host_ns += (unsigned long long)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
+    }
+#endif
+}
+static void b3870_report(void) {
+    printf("kh1-host: b3870 host stand-in (KH1_HOST_B3870GPU=1): %u calls as the Vita's GPU ones (%u meshes made), %u "
+           "payload rows; as before: %u another form; %llu ms of their projection left out of the profile (%lu samples "
+           "taken off)\n", kh1_b3870_host_n[0], kh1_b3870_host_n[3], kh1_b3870_host_n[2], kh1_b3870_host_n[1],
+           kh1_b3870_host_ns / 1000000ull, b3870_dropped);
+}
+
 void kh1_pcprof_frame(unsigned long frame); /* host/null/pcprof.c (stage 9) */
 static void prof_frame(void) {
     kh1_pcprof_frame(frames);
@@ -2113,6 +2161,13 @@ int main(int argc, char **argv) {
          * KH1_HOST_NATIVE, the native renderer, as host/vita/main.c starts them (natbsend wants trace < 3), for profiles of
          * the walk under qemu-arm (pcprof) that match the Vita's paths */
         int vitalike = getenv("KH1_HOST_VITALIKE") && atoi(getenv("KH1_HOST_VITALIKE"));
+        /* #226: KH1_HOST_B3870GPU=1 the Vita's b3870gpu=1 stood in for in profiles (b3870_hide above); on by default
+         * with KH1_HOST_VITALIKE=1 as the Vita's default, KH1_HOST_B3870GPU=0 turns it off */
+        kh1_b3870_host = getenv("KH1_HOST_B3870GPU") ? atoi(getenv("KH1_HOST_B3870GPU")) != 0 : vitalike;
+        if (kh1_b3870_host) {
+            kh1_b3870_host_hide = b3870_hide;
+            atexit(b3870_report);
+        }
         if (kh1_host_trace >= 5) kh1_dma_draw_state = kh1_pipes_draw; /* session 123: the GPU pipelines */
         if (kh1_host_trace >= 5 || vitalike) kh1_gs_prim_hook = kh1_pipes_prim; /* session 124: the batches */
         /* session 151: the VU1 strips handed on whole (KH1_HOST_GSSTRIP=0: a triangle a call, as before) */

@@ -519,6 +519,22 @@ int kh1_vu0r_line(char *buf, int n) {
                               kh1_b3870_gpu_n[2] - gp0[2], kh1_b3870_gpu_n[5] - gp0[5]);
             for (q3 = 0; q3 < 6; q3++) gp0[q3] = kh1_b3870_gpu_n[q3];
         }
+        { /* #226 (KH1_HOST_B3870GPU, b3870mesh.c): the host's stand-in for b3870gpu=1 */
+            extern int kh1_b3870_host;
+            extern u32 kh1_b3870_host_n[4];
+            extern unsigned long long kh1_b3870_host_ns;
+            static u32 hp0[4];
+            static unsigned long long hns0;
+            u32 q4;
+            if (kh1_b3870_host && k < n)
+                k += snprintf(buf + k, n - k, "; b3870 host stand-in (KH1_HOST_B3870GPU=1): %u calls as the Vita's GPU ones (%u "
+                              "meshes made), %u payload rows; as before: %u another form; %llu ms of their projection "
+                              "left out of the profile", kh1_b3870_host_n[0] - hp0[0], kh1_b3870_host_n[3] - hp0[3],
+                              kh1_b3870_host_n[2] - hp0[2], kh1_b3870_host_n[1] - hp0[1],
+                              (kh1_b3870_host_ns - hns0) / 1000000ull);
+            for (q4 = 0; q4 < 4; q4++) hp0[q4] = kh1_b3870_host_n[q4];
+            hns0 = kh1_b3870_host_ns;
+        }
         { /* 2026-11-17 (docs/native-b3870.md G1) */
             static u32 g0[12], c0b[9];
             u32 d[12], q2;
