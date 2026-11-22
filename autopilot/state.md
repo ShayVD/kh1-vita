@@ -9,22 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 256,
-      "branch": "auto/256-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-256",
-      "pids": [],
-      "started_at": "2026-11-22T01:51:08Z",
-      "files": [
-        "host/port/gxmrec.c",
-        "host/vita/vitagl.c",
-        "docs/disney-castle-gpu.md"
-      ],
-      "agent": "a5c22e63d8979b623",
-      "last_commit_at": "2026-11-22T02:48:23+00:00"
-    }
-  ],
+  "workers": [],
   "last_good": "452415c1aea8595e7a37d3e921d270c2f9208846",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-41",
@@ -220,19 +205,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
+  "job": {
+    "kind": "batch",
+    "issue": 256,
+    "step": 3,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-42",
+    "started_at": "2026-11-22T04:48:43Z"
+  },
   "batch": {
     "n": 42,
     "lane": 8,
     "branch": "autopilot-batch-42",
     "base": "30e3812bd25341f403780dfe090cd13b9521f41a",
     "issues": [
-      241
+      241,
+      256
     ],
     "merges": [
-      "1d828e43ca682fad92b8b2d46fd6252a36cbbb95"
+      "1d828e43ca682fad92b8b2d46fd6252a36cbbb95",
+      "cee6d577c6e4d11dccdabc7677b5de9c3a376d5f"
     ],
-    "step": "open"
+    "step": "testing"
   },
   "external": [
     164
@@ -383,3 +377,4 @@ continue.
 - 2026-11-22 01:51 phase 8: batch 40 (#261 #257) PASS and merged (0ac02364, VPK 0.8.252): 10 routes exit 0, all 9 scenes same; baseline batch-40. Closed #261, #257. Batch 41 (#229) testing. Started #256 (shadow chains in one 3D scene). #263 waits on #229 files. Vita3K: none.
 - 2026-11-22 02:39 phase 8: batch 41 (#229) PASS and merged (452415c1, VPK 0.8.253): 10 routes exit 0, all 9 scenes same; baseline batch-41. Closed #229. Started #241 (gummi old-path hits on Vita). #256 running; #263 waits on host/port/ (#256). Vita3K: none.
 - 2026-11-22 04:10 phase 8: #241 gated (PASS) into batch 42 (old-path hits were a pre-#206 build; 0 today; gumparts=1 why line). Filed #265 (VPK build silently drops Gummi programs without a disc image). No pick (docs/ overlap). Batch 42 waits for #256 to share one build. Vita3K: none.
+- 2026-11-22 04:49 phase 8: #256 gated (PASS) into batch 42 with #241 (shring: dcscene 3D scenes/picture 4.33->2.69). Batch 42 testing (build cee6d577 + routes). #260 lowered to p3 (shring removes its target). No pick until batch 42 merges (host/port/, docs overlap). Vita3K: none.
