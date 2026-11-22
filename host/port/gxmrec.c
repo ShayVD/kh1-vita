@@ -845,7 +845,9 @@ static int shr_plan(const KH1CmdRec *r, ShrPlan *pl) {
             if (c->x.src == pl->T + 1 || c->x.dst == pl->T + 1) SHR_NO(13);
             if (c->x.dst && c->x.dst <= KH1_CMD_TARGETS) wt |= 1u << (c->x.dst - 1u);
             if (c->kind == KH1_CMD_TEXTURE && c->x.slot >= 0 && c->x.slot < 256) wtex[c->x.slot >> 5] |= 1u << (c->x.slot & 31);
-            if (c->kind == KH1_CMD_CLUT && c->x.slot >= 0 && c->x.slot < 256) wpal[c->x.slot >> 5] |= 1u << (c->x.slot & 31);
+            if (c->kind == KH1_CMD_CLUT && (c->x.src || c->x.fill) && c->x.slot >= 0 && c->x.slot < 256) /* (a load that finds
+                                                                                                          * its slot filled writes nothing) */
+                wpal[c->x.slot >> 5] |= 1u << (c->x.slot & 31);
         }
     }
     if (!ns || !pl->cut) SHR_NO(14);
