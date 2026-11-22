@@ -23,7 +23,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/",
         "docs/ppp-native.md"
       ],
-      "agent": "a4aa86e5f6dd8c3e6"
+      "agent": "ac92c620ee69191ac",
+      "last_commit_at": "2026-11-22T06:21:05+00:00"
     }
   ],
   "last_good": "e729c7a7f0fd0da3b1f4f1338d5a6fae630c14eb",
@@ -374,3 +375,4 @@ continue.
 - 2026-11-22 04:10 phase 8: #241 gated (PASS) into batch 42 (old-path hits were a pre-#206 build; 0 today; gumparts=1 why line). Filed #265 (VPK build silently drops Gummi programs without a disc image). No pick (docs/ overlap). Batch 42 waits for #256 to share one build. Vita3K: none.
 - 2026-11-22 04:49 phase 8: #256 gated (PASS) into batch 42 with #241 (shring: dcscene 3D scenes/picture 4.33->2.69). Batch 42 testing (build cee6d577 + routes). #260 lowered to p3 (shring removes its target). No pick until batch 42 merges (host/port/, docs overlap). Vita3K: none.
 - 2026-11-22 05:43 phase 8: batch 42 (#241 #256) PASS and merged (e729c7a7, VPK 0.8.254): 10 routes exit 0; attr.sets -4..-13%; po7 uni.uploads +5.2% (base rerun spread 0.1%) is shring trade (shring=0 matches batch 41 exactly; +copies vs -full scenes), passed like #198. Baseline batch-42. Closed #241, #256. Started #263 (p1). Vita3K: none.
+- 2026-11-22 06:22 phase 8: #263 cause found (model builders send TEX0 slot only textured commands fill; untextured first commands send scratchpad leftover; game behaviour). Fix ddab9bf2 (vu0rnat bit 0x100 clears it). First worker stopped before write-up/make test/second build; a continuation agent finishes it on the same branch (no attempt counted). Vita3K: none.
