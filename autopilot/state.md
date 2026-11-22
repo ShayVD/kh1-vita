@@ -25,7 +25,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/ppp-native.md"
       ],
       "agent": "a75eda106b5eb7539",
-      "last_commit_at": "2026-11-22T00:21:32+00:00"
+      "last_commit_at": "2026-11-22T00:21:32+00:00",
+      "reported": true
     }
   ],
   "last_good": "0d551c3c90f68d89ad65b331ed8b0b683489b1a5",
@@ -391,3 +392,4 @@ continue.
 - 2026-11-21 21:28 phase 8: batch 39 (#259) PASS and merged (0d551c3c, VPK 0.8.251): 10 routes exit 0 incl. new dcscene; existing scenes same; dc scenes new (baseline batch-39). Closed #259. Batch 40 opened with #261. Started #257 (CLUT readback offset, p1) and #229 (ppp sprite hooks). Vita3K: none.
 - 2026-11-21 23:55 phase 8: #257 gated (PASS) into batch 40 with #261 (CLUT readbacks at CBP blocks; no off switch, it was the bug; gxm.c has the same read but is not built). #229 still running. Vita3K: none.
 - 2026-11-22 00:34 phase 8: batch 40 (#261 #257) testing (build 7996e47d + routes); #229 still running (2 WIP commits), joins batch 41. Vita3K: none.
+- 2026-11-22 01:30 phase 8: #229 gated (PASS), waits for batch 41 (batch 40 testing). Filed #263 (p1, stack-dependent PACKED TEX0 word in GS digests) and #264 (sprite writes cut). No pick: remaining issues share files with #229 or batch 40. Vita3K: none.
