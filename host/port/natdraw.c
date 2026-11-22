@@ -2401,17 +2401,43 @@ static KH1NatVb *gum_first(KH1NatVb *e, int force) {
     kh1_natgumhome_mv[1]++;
     return c;
 }
-KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
+/* #249 (docs/tt-room10-walks.md "#249"; vu1_draw.h kh1_vu1_gumhand): same, a hit whose matrices are the ones of the
+ * call before (vu1_draw.h ndg_hit knows: its matrices were not written since).  Then gh_m holds them when the call
+ * before went past the early return (gh_last), and the comparison with the draw's first matrices bm is the one the call
+ * before made or set (gh_bmk known, gh_bmv its result), so neither memcmp is made again.  gumhand=2 makes them anyway
+ * and compares.  kh1_natgumhand_n: [0] memcmps made, [1] skipped, [2] check mode: compared, [3] differ */
+u32 kh1_natgumhand_n[4];
+int kh1_vu1_gumhand = 1; /* (the switch: defined here, where the self-tests that link natdraw.c without vu1.c find it) */
+static u32 gh_last, gh_bmk, gh_bmv;
+static int gum_hcmp(int known, int kv, const void *a, const void *b, u32 n) {
+    int r;
+    if (known && kh1_vu1_gumhand != 2) {
+        kh1_natgumhand_n[1]++;
+        return kv;
+    }
+    kh1_natgumhand_n[0]++;
+    r = !memcmp(a, b, n);
+    if (known) {
+        kh1_natgumhand_n[2]++;
+        if (r != kv && !kh1_natgumhand_n[3]++)
+            printf("kh1-natdraw: gumhand=2: a Gummi hit's matrices compared otherwise than the hit before's said\n");
+    }
+    return r;
+}
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same) {
     static const u8 *base, *prev; /* (#207: the draw's first entry's vertices, the hit before's) */
     static KH1NatVb *be;          /* (the entry the draw's first hit was found under, its allocation) */
     static u32 bgen, bnm, bm[KH1_NAT_MATS * 16];
     u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome), mv = kh1_natgumhome > 0, cont;
     KH1NatVb *v;
+    if (!same) gh_bmk = 0;
     if (homes < 2 || kh1_natvb_dry || !nmat || nmat > KH1_NAT_MATS || nmat * 2 > kh1_nat_mats) {
         kh1_natgumhome_n[0]++;
+        gh_last = gh_bmk = 0;
         return e;
     }
-    if (gh_valid && nmat == gh_nm && !memcmp(mats, gh_m, nmat * 64)) h = gh_h; /* (the one before's matrices: its home) */
+    if (gh_valid && nmat == gh_nm && gum_hcmp(same && gh_last, 1, mats, gh_m, nmat * 64))
+        h = gh_h; /* (the one before's matrices: its home) */
     else {
         k = (gh_end + nmat - 1) / nmat;
         if (k >= homes || (k + 1) * nmat > kh1_nat_mats) k = 0;
@@ -2421,7 +2447,11 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
         gh_valid = 1;
     }
     /* (#207: may it join the draw before?  At home 0 only through vb_join's overlap: the draw's first matrices) */
-    cont = mv && base && (h || !memcmp(mats, bm, (nmat < bnm ? nmat : bnm) * 64));
+    if (mv && base && !h) { /* (#249: known from the call before when the matrices are its own) */
+        gh_bmv = (u32)gum_hcmp((int)gh_bmk, (int)gh_bmv, mats, bm, (nmat < bnm ? nmat : bnm) * 64);
+        gh_bmk = 1;
+    }
+    cont = mv && base && (h || gh_bmv);
     v = h ? gum_copy(e, h) : mv ? gum_first(e, 0) : e;
     if (v && cont && ((const u8 *)v->v < prev || !gum_reach(base, (const u8 *)v->v, v->nv))) {
         /* #207: out of the draw's order: made again at the head when that is in order (a copy starts at most a vertex
@@ -2459,11 +2489,13 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat) {
         bgen = e->gen;
         bnm = nmat;
         memcpy(bm, mats, nmat * 64);
+        gh_bmk = gh_bmv = 1;
     } else if (!cont)
         base = 0; /* (a hit past home 0 after a copy that could not be made: nothing to keep in order) */
     prev = (const u8 *)v->v;
     gh_h = h;
     gh_end = h + nmat;
+    gh_last = 1;
     kh1_natgumhome_n[h ? 1 : 0]++;
 #ifndef KH1_VITA
     { /* #207 (host): where the hit's vertices lie from its draw's first entry's, by vb_join's natvbrel rule; and the bytes
