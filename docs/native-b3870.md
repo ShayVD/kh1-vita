@@ -460,7 +460,7 @@ counters show that all 144,000 of a window's primitives are dropped by the guard
 vertices are behind the eye; in others none are. So this model costs most of the builder's time and draws nothing in
 this scene.
 
-### The change: type 2 on the GPU path (`b3870tri`, on by default)
+### The change: type 2 on the GPU path (`b3870tri`, off by default since #269)
 
 Type 2 is type 6's triangle version. The colour is the same (bytes x the scale + the offset, clamped), and so are ST
 x 1/w, the cull (the winding of the first three vertices), the guard band and z. Only two things differ: a 32-byte
@@ -478,7 +478,9 @@ colour and ST.
 - **The reference:** `kh1_b3870_ref` writes type 2's batches as the builder does: the triangle tag, three vertices
   each, no ADC.
 
-`b3870tri=0` on the Vita (`KH1_HOST_B3870TRI=0` on the host) refuses type 2 as before.
+`b3870tri=0` on the Vita (`KH1_HOST_B3870TRI=0` on the host) refuses type 2 as before. **Since #269 that is the
+default**: with `b3870tri=1` the Dive's visible type-2 effects are not drawn (see "The captures" below). `b3870tri=1`
+turns the path on for testing until the GPU draw of type 2 is fixed.
 
 **Checked against the builder.** `vu0r_native_test`'s G2 and G3a generator gives type 2 and type 6 commands, half
 each (#268 ran an uncommitted copy; #269 committed it). The test sets `kh1_b3870_tri` itself, so
@@ -519,7 +521,7 @@ stand-in still projects and batches every call for its digests. The picture chec
 
 Work counters per 2 s window during the event, with `b3870why=1`:
 
-| | `b3870tri=0` | `b3870tri=1` (default) |
+| | `b3870tri=0` | `b3870tri=1` (the default until #269) |
 | --- | --- | --- |
 | calls on the CPU path | 300 a window (`another type`) | **0** |
 | calls on the GPU path | ~1,300 | ~1,600 (all) |
