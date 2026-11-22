@@ -74,7 +74,7 @@ int kh1_vita_gxm_native_ok, kh1_vita_gxm_skin_ok;
 int kh1_vita_gxm_lit_ok; /* 0.0.42: the lit variants (vertex.h KH1_VERT_LIT) compiled: natvb12 is off without them */
 int kh1_vita_gxm_map_ok; /* 0.0.45: the map variants (vertex.h KH1_VERT_MAP): natvb3 is off without them */
 u32 kh1_vita_ppp_n[4];
-char kh1_vita_ppp_s[2][400]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
+char kh1_vita_ppp_s[2][480]; /* #270 diagnostic: PPP draws seen, from natvb, from the ring, their vertices */
 int kh1_vita_gxm_ppp_ok; /* 2026-11-17: the PPP flag-4 variant (vertex.h KH1_VERT_PPP): b3870gpu is off without it */
 int kh1_vita_gxm_sk5_ok; /* 2026-11-12: the five-bone variants (vertex.h KH1_VERT_SKIN5): natvb13b5 is off without them */
 /* config.txt's shadertest / shacc_ext / shacc_restart are gxm.c's (SceShaccCg);
@@ -4017,8 +4017,8 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     const f32 *mm = (const f32 *)(const void *)(ub + c->moff);
                     int t2 = mm[12 * 4 + 2] != 0.0f;
                     char *o = kh1_vita_ppp_s[t2];
-                    snprintf(o, 400, "%s rt %u fbp %u %ux%u sc %d,%d..%d,%d stencil %u tex %u nv %u kz %g m13 %g %g %g %g",
-                             kh1_pipekey_str(pk), cur ? cur->rt : 99u, cur ? cur->fbp : 0u, cur ? cur->w : 0u, cur ? cur->h : 0u,
+                    snprintf(o, 480, "tex0 %08x%08x slot %d pal %p smp %p %s rt %u fbp %u %ux%u sc %d,%d..%d,%d stencil %u tex %u nv %u kz %g m13 %g %g %g %g",
+                             (unsigned)tm_hi, (unsigned)tm_lo, (int)tm_slot, bound_palp, (void *)sampled, kh1_pipekey_str(pk), cur ? cur->rt : 99u, cur ? cur->fbp : 0u, cur ? cur->w : 0u, cur ? cur->h : 0u,
                              ps_r[0], ps_r[1], ps_r[2], ps_r[3], (u32)c->stencil, (u32)texture, c->nv, (double)mm[39],
                              (double)mm[52], (double)mm[53], (double)mm[54], (double)mm[55]);
                 }

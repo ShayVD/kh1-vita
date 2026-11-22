@@ -28,8 +28,9 @@ u32 kh1_b3870_mesh_why;
 extern int kh1_b3870_dbg; /* (#270 diagnostic, below) */
 extern u32 kh1_b3870_dbg_n[2][6];
 extern f32 kh1_b3870_dbg_b[2][4];
+extern f32 kh1_b3870_dbg_z[2][2], kh1_b3870_dbg_st[2][4];
 extern u32 kh1_vita_ppp_n[4] __attribute__((weak));
-extern char kh1_vita_ppp_s[2][400] __attribute__((weak));
+extern char kh1_vita_ppp_s[2][480] __attribute__((weak));
 #define B3870_WHY_GPU 0   /* taken: drawn on the GPU (the host: by the stand-in) */
 #define B3870_WHY_FLOAT 1 /* form: float vertices (prm 0x400) */
 #define B3870_WHY_LIGHT 2 /* form: light vectors (prm 0x40) */
@@ -456,6 +457,11 @@ int kh1_b3870_why_line(char *b, int n, int total) {
                       kh1_b3870_dbg_n[1][3], kh1_b3870_dbg_n[1][4], kh1_b3870_dbg_b[1][0], kh1_b3870_dbg_b[1][1],
                       kh1_b3870_dbg_b[1][2], kh1_b3870_dbg_b[1][3]);
         __builtin_memset(kh1_b3870_dbg_n, 0, sizeof kh1_b3870_dbg_n);
+        if (o < n) o += snprintf(b + o, n - o, "; z type2 %g..%g type6 %g..%g", kh1_b3870_dbg_z[0][0], kh1_b3870_dbg_z[0][1],
+                                 kh1_b3870_dbg_z[1][0], kh1_b3870_dbg_z[1][1]);
+        if (o < n) o += snprintf(b + o, n - o, "; st type2 %g..%g %g..%g type6 %g..%g %g..%g", kh1_b3870_dbg_st[0][0],
+                                 kh1_b3870_dbg_st[0][1], kh1_b3870_dbg_st[0][2], kh1_b3870_dbg_st[0][3], kh1_b3870_dbg_st[1][0],
+                                 kh1_b3870_dbg_st[1][1], kh1_b3870_dbg_st[1][2], kh1_b3870_dbg_st[1][3]);
         if (&kh1_vita_ppp_n && o < n) {
             o += snprintf(b + o, n - o, "; vita PPP draws %u: natvb %u ring %u (%u vertices)", kh1_vita_ppp_n[0],
                           kh1_vita_ppp_n[1], kh1_vita_ppp_n[2], kh1_vita_ppp_n[3]);
@@ -617,6 +623,7 @@ static void gm_rows(const KH1B3870Cmd *cm, u32 prm, f32 *row) {
  * 1: 6): commands, triangles (index triples), dropped, any w <= 0, drawn, and the drawn ones' screen bounds */
 u32 kh1_b3870_dbg_n[2][6];
 f32 kh1_b3870_dbg_b[2][4];
+f32 kh1_b3870_dbg_z[2][2], kh1_b3870_dbg_st[2][4];
 static void dbg_emu(const KH1B3870GpuMesh *g, const KH1B3870Cmd *cm, const f32 *r) {
     const KH1GpuVertPpp *v = (const KH1GpuVertPpp *)(const void *)(kh1_natvb_mem + g->voff);
     const u16 *ix = (const u16 *)(const void *)(kh1_natvb_mem + g->ioff) + cm->q0 * 6;
@@ -653,6 +660,15 @@ static void dbg_emu(const KH1B3870GpuMesh *g, const KH1B3870Cmd *cm, const f32 *
             if (mx[2] < -r[35] || mn[2] > r[35]) drop = 1;
             if (!drop) {
                 f32 sx = S[x->corner < 4 ? x->corner : 3][0], sy = S[x->corner < 4 ? x->corner : 3][1];
+                f32 sz = S[x->corner < 4 ? x->corner : 3][2];
+                f32 ss = (x->s + r[48]) * (1.0f / 4096.0f), tt = (x->t + r[49]) * (1.0f / 4096.0f);
+                f32 *sb = kh1_b3870_dbg_st[t];
+                if (!kh1_b3870_dbg_n[t][4] && !k) sb[0] = sb[1] = ss, sb[2] = sb[3] = tt;
+                sb[0] = ss < sb[0] ? ss : sb[0], sb[1] = ss > sb[1] ? ss : sb[1];
+                sb[2] = tt < sb[2] ? tt : sb[2], sb[3] = tt > sb[3] ? tt : sb[3];
+                f32 *zb = kh1_b3870_dbg_z[t];
+                if (!kh1_b3870_dbg_n[t][4] && !k) zb[0] = zb[1] = sz;
+                zb[0] = sz < zb[0] ? sz : zb[0], zb[1] = sz > zb[1] ? sz : zb[1];
                 f32 *b = kh1_b3870_dbg_b[t];
                 if (!kh1_b3870_dbg_n[t][4] && !k) b[0] = b[1] = sx, b[2] = b[3] = sy;
                 b[0] = sx < b[0] ? sx : b[0], b[1] = sx > b[1] ? sx : b[1];
