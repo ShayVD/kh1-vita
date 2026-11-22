@@ -20,6 +20,8 @@ static int is_owner(void) { return pthread_equal(owner,pthread_self()); }
 void *malloc(__SIZE_TYPE__);
 char *getenv(const char *);
 int atoi(const char *);
+long strtol(const char *,char **,int);
+void *memset(void *,int,__SIZE_TYPE__);
 void kh1c_func_00181b30(void);
 int kh1_pppnative=1;
 /* 2026-11-12 (docs/destiny-islands-live-views-0.0.107.md; Vita config skipppp=, host KH1_HOST_SKIPPPP; a diagnostic, 0
@@ -134,6 +136,14 @@ int kh1_ppp_capture(int ch,u32 chcr,u32 tadr,KH1PppWhere where) {
     }
     return accepted;
 }
+/* issue 263 (the host's look, KH1_HOST_STACKPOISON=B): the stack below the draw filled with the byte B before each
+ * draw, so a word a builder reads from the stack unset shows as B's pattern in what it sends */
+static int stack_poison=-1;
+static __attribute__((noinline)) void poison_stack(int b) {
+    volatile unsigned char buf[16384];
+    memset((void *)buf,b,sizeof buf);
+    __asm__ volatile("" : : "r"(buf) : "memory");
+}
 void func_00181b30(void) {
     static int env_read;
     Kh1ProfileScope timer=kh1_profile_scope_begin();
@@ -145,6 +155,8 @@ void func_00181b30(void) {
         if(s)kh1_pppnative=atoi(s)!=0;
         s=getenv("KH1_HOST_PPPREF");
         if(s)kh1_pppref=atoi(s);
+        s=getenv("KH1_HOST_STACKPOISON");
+        stack_poison=s?(int)strtol(s,0,0):-1;
         env_read=1;
     }
     if(kh1_ppp_skip) {kh1_ppp_skipped++;goto done;} /* 2026-11-12 (skipppp=, a diagnostic): the whole draw left out */
@@ -162,6 +174,7 @@ void func_00181b30(void) {
     }
     if(!depth)kh1_walk_sync(KH1_WALK_SYNC_PATH);
     depth++;
+    if(stack_poison>=0)poison_stack(stack_poison);
     kh1c_func_00181b30();
     kh1_ppp_barrier();
     depth--;

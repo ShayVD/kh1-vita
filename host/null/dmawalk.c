@@ -163,6 +163,29 @@ static int pp_on, pp_part;
 static u32 pp_t, pp_hash;
 #define PP_MIX(w) (pp_hash = (pp_hash ^ (w)) * 16777619u)
 
+/* issue 263 (the host's look, KH1_HOST_TEX0LOG=FRAME[:N]): a line per PACKED TEX0 qword from FRAME on (N lines),
+ * with the send's sender, the PPP record's chain address and the packet's tag */
+static int t0_log = -1, t0_left;
+static unsigned long t0_from;
+static u32 t0_tadr, t0_tag[4];
+unsigned long kh1_host_frame(void);
+char *getenv(const char *);
+int atoi(const char *);
+char *strchr(const char *, int);
+static void t0_line(const u32 *q, u32 d) {
+    if (t0_log < 0) {
+        const char *e = getenv("KH1_HOST_TEX0LOG"), *c;
+        t0_log = e != 0;
+        t0_from = e ? (unsigned long)atoi(e) : 0;
+        c = e ? strchr(e, ':') : 0;
+        t0_left = c ? atoi(c + 1) : 100000;
+    }
+    if (!t0_log || t0_left <= 0 || kh1_host_frame() < t0_from) return;
+    t0_left--;
+    printf("kh1-host: tex0 f%lu reg %u snd %08x ppp %d tadr %08x tag %08x%08x_%08x%08x value %08x_%08x\n",
+           kh1_host_frame(), d, cs->who, ppp_bulk, t0_tadr, t0_tag[3], t0_tag[2], t0_tag[1], t0_tag[0], q[1], q[0]);
+}
+
 /* one qword of the GIF stream: a GIFtag, or the next qword of the current packet */
 static void gif_qword(GifStream *g, const u32 *q) {
     u32 nloop, h;
@@ -171,12 +194,14 @@ static void gif_qword(GifStream *g, const u32 *q) {
             u32 d = g->regs[g->k];
             if (++g->k == g->nreg) g->k = 0; /* session 141: no division a qword (the A9 has no divider) */
             if (d == 0xE) {
+                if (t0_log && ((q[2] & 0x7F) == 6 || (q[2] & 0x7F) == 7)) t0_line(q, 0xE00 | (q[2] & 0x7F));
                 gif_value(g, q[2] & 0x7F, q);
                 cs->ad++;
                 if (pp_on) { PP_MIX(q[2] & 0x7F); PP_MIX(q[0]); PP_MIX(q[1]); }
             }
             else if (d == 0) { u32 prim[2] = { q[0] & 0x7FF, 0 }; gif_value(g, 0, prim); cs->pk++; }
             else { gif_value(g, d, q); cs->pk++; }
+            if ((d == 6 || d == 7) && t0_log) t0_line(q, d);
             kh1_gs_packed(d, q);
             g->left--;
         } else if (g->flg == 1) {
@@ -199,6 +224,7 @@ static void gif_qword(GifStream *g, const u32 *q) {
     g->nreg = q[1] >> 28 & 15;
     if (!g->nreg) g->nreg = 16;
     cs->tags++;
+    if (t0_log) memcpy(t0_tag, q, 16);
     for (h = 0; h < g->nreg; h++) g->regs[h] = q[2 + h / 8] >> (h % 8 * 4) & 15;
     g->k = 0;
     g->tri = 0;
@@ -489,6 +515,7 @@ static void w_block(const u32 *a, const u32 *d, u32 n) { /* a[0]: never joined; 
     cs = snd_slot(a[1]);
     cs->blocks++;
     cs->qw += n;
+    t0_tadr = 0;
     gif_block(&ws[0], d, n);
     if (tm) cs->us += (kh1_vu1_clock() - t0) * w_smp_x;
     cs = &snd_none;
@@ -1920,6 +1947,7 @@ static void w_ppp(const u32 *a,const u32 *d,u32 n) {
             printf("\n");
         }
         w_send(0,0,0);
+        t0_tadr=d[2];
         cs=snd_slot(d[1]);
         cs->blocks++;cs->qw+=count;
         kh1_dma_blk_n++;kh1_dma_blk_qw+=count;
