@@ -81,7 +81,7 @@ int kh1_vu0r_nclip = 1;
 /* 2026-11-11 (vu0-native): host/port/vu0r_native.c's hand-written builders in place of the translation, by vu0r='s
  * bits (0x10 func_001b3870, 0x40 func_001b8198; config vu0rnat=, host KH1_HOST_VU0RNAT; default both, 0 for the
  * translation).  The same packets, register writes and PlatVu0 (tests/host/vu0r_native_test.c) */
-int kh1_vu0r_nat = 0x50;
+int kh1_vu0r_nat = 0x150; /* (bit 0x100: issue 263's TEX0 slot, below the builders' list) */
 /* config vu0rnatab=1 (opt-in): each log window (each kh1_vu0r_line) flips vu0rnat between 0 and the configured mask,
  * so one run alternates the translation and the native builders over the same scenes (the line says which ran) */
 int kh1_vu0r_natab;
@@ -200,6 +200,40 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
         printf("kh1-vu0r: write of 0x%08X to 0x%08X not modelled\n", v, a);
 }
 
+/* issue 263 (docs/ppp-native.md "The model builders' TEX0 slot"; bit 0x100 of vu0rnat=, host KH1_HOST_VU0RNAT; on by
+ * default, vu0rnat=0x50 the off switch): the six model builders (ab0e0 ... b6910) build their GS set-up in the
+ * scratchpad block they take (D_00372EA8[D_00372EA0]) and kick it for every command: TEX0 from the block's +288, with
+ * A+D register 6 at +296.  Only the textured commands write +288 (the original's code: src/asm/vu0_render_*.s, sw
+ * 288(s6) in their jump tables' textured cases), so a call whose first commands are untextured sends whatever the
+ * block's last user left there: a sprite's XYZF2 from func_001b8198 in one build, floats in another (the host's tt
+ * route, #229).  Its CLD then loads the CLUT or not, and the GS digests' state part followed the build.  The slot is
+ * now 0 before each call (TEX0 0: CLD 0 leaves the CLUT buffer alone; the untextured primitives read nothing else of
+ * it); a textured command writes its own as before.  Host KH1_HOST_VU0RPOISON=B (a diagnostic): the slot filled with
+ * the byte B first, so the stale word's effect shows (with the bit on, the clear wins) */
+u32 kh1_vu0r_tex0_set;
+#ifdef KH1_VU0R_TR
+extern u8 D_00372EA0[];
+extern u8 D_00372EA8[];
+static int tex0_poison = -1;
+char *getenv(const char *);
+long strtol(const char *, char **, int);
+static void vu0r_tex0_slot(void) {
+    u32 blk = (u32)((s32 *)(void *)D_00372EA8)[(s8)D_00372EA0[0]], lo = (u32)(kh1_uptr)PlatSpr;
+    u8 *slot;
+    if (blk < lo || blk + 296 > lo + sizeof PlatSpr) return; /* (not a scratchpad block: left as it is) */
+    slot = (u8 *)(kh1_uptr)(blk + 288);
+    if (tex0_poison < 0) {
+        const char *e = getenv("KH1_HOST_VU0RPOISON");
+        tex0_poison = e ? (int)(strtol(e, 0, 0) & 0xff) : 256;
+    }
+    if (tex0_poison < 256) __builtin_memset(slot, tex0_poison, 8);
+    if (kh1_vu0r_nat & 0x100) {
+        __builtin_memset(slot, 0, 8);
+        kh1_vu0r_tex0_set++;
+    }
+}
+#endif
+
 /* One builder: the translation when it is there and switched on, else the stub (the packet pointer unchanged). */
 #ifdef KH1_VU0R_TR
 #define VU0R_CALL(i, call)                                                                                            \
@@ -214,6 +248,8 @@ void kh1_vu0r_hw_wr(u32 a, u32 v) {
         timer_ = kh1_profile_scope_begin();                                                                            \
         if (kh1_vu0r_time && kh1_vu1_clock)                                                                           \
             us_ = kh1_vu1_clock();                                                                                    \
+        if ((i) < 6)                                                                                                  \
+            vu0r_tex0_slot();                                                                                         \
         if((i)<6) p=kh1_vu0r_align_params(p,aligned_params_);                                                           \
         r_ = (u8 *)(kh1_uptr)(call);                                                                                  \
         if (kh1_vu0r_time && kh1_vu1_clock)                                                                           \
@@ -320,7 +356,32 @@ u8 *func_001b3870(void *m, void *p) {
                                                                                 : kh1_vu0r_func_001b3870)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p));
 }
 u8 *func_001b6910(void *m, void *p) { VU0R_CALL(5, (kh1_vu0r_fast ? kh1_vu0rf_func_001b6910 : kh1_vu0r_func_001b6910)((u32)(kh1_uptr)m, (u32)(kh1_uptr)p)); }
+/* issue 263 (the host's look, KH1_HOST_B8198LOG=FRAME[:N]): a line per call from FRAME on (N lines): the caller,
+ * the source and its +16 (the sprites' TEX0 base), the parameters' flags and +8 / +10 (added to it) */
+char *getenv(const char *);
+int atoi(const char *);
+char *strchr(const char *, int);
+static int b8_log = -1, b8_left;
+static unsigned long b8_from;
+unsigned long kh1_host_frame(void);
+static void b8_line(void *src, void *p, void *ra) {
+    const u8 *s = (const u8 *)src, *q = (const u8 *)p;
+    if (b8_log < 0) {
+        const char *e = getenv("KH1_HOST_B8198LOG"), *c;
+        b8_log = e != 0;
+        b8_from = e ? (unsigned long)atoi(e) : 0;
+        c = e ? strchr(e, ':') : 0;
+        b8_left = c ? atoi(c + 1) : 100000;
+    }
+    if (!b8_log || b8_left <= 0 || kh1_host_frame() < b8_from) return;
+    b8_left--;
+    printf("kh1-host: b8198 f%lu ra %08x src %08x prm %08x sf %04x n %u tex0base %08x_%08x pf %04x p8 %04x p10 %04x p12 %04x p28 %08x\n",
+           kh1_host_frame(), (u32)(kh1_uptr)ra, (u32)(kh1_uptr)src, (u32)(kh1_uptr)p, *(const u16 *)s,
+           *(const u16 *)(s + 2), *(const u32 *)(s + 20), *(const u32 *)(s + 16), *(const u16 *)(q + 2),
+           *(const u16 *)(q + 8), *(const u16 *)(q + 10), *(const u16 *)(q + 12), *(const u32 *)(q + 28));
+}
 u8 *func_001b8198(void *src, void *p, s32 n) {
+    if (b8_log) b8_line(src, p, __builtin_return_address(0));
     if (kh1_vu0r_time) {
         u16 sf = *(u16 *)src, pf = *(u16 *)((u8 *)p + 2);
         kh1_vu0r_b8198_kind[(sf & 8 ? 3 : 0) + (pf & 0xc00 ? 0 : *(u32 *)((u8 *)p + 28) ? 1 : 2)]++;
@@ -473,9 +534,9 @@ int kh1_vu0r_line(char *buf, int n) {
             }
         }
         if (kh1_vu0r_natab) {
-            if (!mask_)
-                mask_ = kh1_vu0r_nat ? kh1_vu0r_nat : 0x50;
-            kh1_vu0r_nat = kh1_vu0r_nat ? 0 : mask_;
+            if (!mask_) /* (issue 263: bit 0x100, the TEX0 slot, is not a builder: kept as it is) */
+                mask_ = kh1_vu0r_nat & 0xff ? kh1_vu0r_nat & 0xff : 0x50;
+            kh1_vu0r_nat = (kh1_vu0r_nat & 0x100) | (kh1_vu0r_nat & 0xff ? 0 : mask_);
             if (k < n)
                 k += snprintf(buf + k, n - k, " (vu0rnatab: next window 0x%x)", kh1_vu0r_nat);
         }
