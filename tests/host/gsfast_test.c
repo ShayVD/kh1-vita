@@ -6,6 +6,7 @@
  * from the same starting memory both ways; the whole 4 MB must come out the same, and the sprite's
  * answer and the counters with it.  tests/port_selftest.sh builds it with gcc -m32 when that works. */
 #include <stdlib.h>
+#include <string.h>
 #include "common.h"
 #include "../../host/null/gsmem.h"
 
@@ -1245,6 +1246,6 @@ int main(int argc, char **argv) {
         CHECK("ids come back", id_seen > 3000 && id_again > 1000);
     }
     CHECK("read_rect refuses a PSM the model has not", kh1_gsmem_read_rect(0x3B, 0, 1, 0, 0, 4, 4, rect, 256) == -1);
-    printf("gsfast_test: %s (600 sprites both ways, %u drawn; 150 upload runs; 200 rectangles, 200 from the copy; 400 texture scans, %u on a target)\n", fails ? "FAIL" : "PASS", drawn, hits);
+    printf("gsfast_test: %s (%u sprites both ways, %u drawn; 150 upload runs; 200 rectangles, 200 from the copy; 400 texture scans, %u on a target)\n", fails ? "FAIL" : "PASS", sprites, drawn, hits);
     return fails != 0;
 }

@@ -37,6 +37,26 @@ quick() { [ "$QUICK" = 1 ]; }
 quick_n() { if quick; then echo "$2"; else echo "$1"; fi; }
 # the deliberate breaks a loop tries: 1..N, or 1 and N in the quick set
 breaks() { if quick; then echo 1 "$1"; else seq 1 "$1"; fi; }
+# a test's run beside the rest in the quick set: later LOG CMD... runs CMD > LOG; at once otherwise (failing with
+# the log, else its last line), and in the quick set in the background, at most KH1_SELFTEST_JOBS (3) at a time,
+# waited for at the end (later_wait).  Only for runs whose binary and log nothing after them rebuilds or reads.
+LATER=()
+later() {
+  local log=$1; shift
+  if ! quick; then "$@" > "$log" || { cat "$log"; exit 1; }; tail -n 1 "$log"; return 0; fi
+  while [ "$(jobs -rp | wc -l)" -ge "${KH1_SELFTEST_JOBS:-3}" ]; do sleep 1; done
+  "$@" > "$log" 2>&1 &
+  LATER+=("$!:$log")
+}
+later_wait() {  # (its time, and hw_game_test's wait, is the `selftest-time: later_wait` line)
+  local j
+  [ ${#LATER[@]} -gt 0 ] || [ -n "${HW_GAME_PID:-}" ] || return 0
+  t_line; T_NAME=later_wait T_START=$SECONDS
+  for j in ${LATER[@]+"${LATER[@]}"}; do
+    wait "${j%%:*}" || { echo "selftest: $(basename "${j#*:}") (run beside the rest) failed:"; cat "${j#*:}"; exit 1; }
+    tail -n 1 "${j#*:}"
+  done
+}
 # the ARM NEON sections: the cross gcc and qemu-arm there, and not the quick set
 arm_ok() {
   command -v arm-linux-gnueabihf-gcc > /dev/null && command -v qemu-arm > /dev/null || return 1
@@ -371,8 +391,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # 2026-11-01: natchain's chain reader (host/port/vu1.c nc_*, vu1_draw.h) against VU memory, natchain 0-3
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_VU1_TR -I"$ROOT/tests/host/vu1chain" -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1chain_test" "$ROOT/tests/host/vu1chain_test.c" -lm
-  "$W/vu1chain_test" > "$W/vu1chain.log" || { cat "$W/vu1chain.log"; exit 1; }
-  tail -n 1 "$W/vu1chain.log"
+  later "$W/vu1chain.log" "$W/vu1chain_test"
   # 0.0.17: P13's parse on the GS worker (natp13w) against the game thread's (host/port/vu1_draw.h)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/vu1p13w_test" "$ROOT/tests/host/vu1p13w_test.c" -lm
@@ -428,8 +447,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # 2026-11-08: natone's chains handed over as one (vu1.c kh1_vu1_bdraw) against the same chains packet by packet
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKH1_VU1_TR -I"$ROOT/tests/host/vu1chain" -I"$ROOT/include" \
       -I"$ROOT/host/include" -o "$W/vu1one_test" "$ROOT/tests/host/vu1one_test.c" -lm
-  "$W/vu1one_test" > "$W/vu1one.log" || { cat "$W/vu1one.log"; exit 1; }
-  tail -n 1 "$W/vu1one.log"
+  later "$W/vu1one.log" "$W/vu1one_test"
   # session 141: the VU1 programs' four-lane FMACs with the MAC flag / OPMSUB against their scalar form, on
   # ARM with NEON under qemu-arm when the cross gcc and qemu are there (elsewhere the scalar form runs)
   if arm_ok "the VU1 NEON tests (vu0r_mat .. vu1p13vb)"; then
@@ -523,8 +541,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   VU0RN="-std=gnu89 -w -fno-strict-aliasing -ffp-contract=off -DKH1_HOST -DKH1_VU0R_TR -I$ROOT/include -I$ROOT/host/include -I$ROOT/host/port -I$W"
   VU0RN_SRC="$ROOT/tests/host/vu0r_native_test.c $ROOT/tests/host/vu0r_native_tr.c $ROOT/host/port/vu0r_fast.c $ROOT/host/port/vu0r_native.c $ROOT/host/port/vu0.c $ROOT/host/port/b3870mesh.c"
   gcc -m32 -malign-double -msse2 -mfpmath=sse -O1 $VU0RN -o "$W/vu0r_native_test" $VU0RN_SRC -lm
-  "$W/vu0r_native_test" "$(quick_n 4000 1000)" > "$W/vu0r_native.log" || { cat "$W/vu0r_native.log"; exit 1; }
-  tail -n 1 "$W/vu0r_native.log"
+  later "$W/vu0r_native.log" "$W/vu0r_native_test" "$(quick_n 4000 1000)"
   if arm_ok "vu0r_native_test (ARM)"; then
     arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -static $VU0RN -o "$W/vu0r_native_arm" $VU0RN_SRC -lm
     qemu-arm "$W/vu0r_native_arm" 4000 > "$W/vu0r_native_arm.log" || { cat "$W/vu0r_native_arm.log"; exit 1; }
@@ -609,19 +626,15 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # its fast paths against the model with them off (host/null/gsmem.c, session 135)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/gsfast_test" \
       "$ROOT/tests/host/gsfast_test.c" "$ROOT/host/null/gsmem.c"
-  "$W/gsfast_test" > "$W/gsfast.log" || { cat "$W/gsfast.log"; exit 1; }
-  tail -n 1 "$W/gsfast.log"
+  later "$W/gsfast.log" "$W/gsfast_test"
   # 2026-11-07: kept blocks copied when read (gsmem.c lz_*) with a small kept pool, so it starts again often
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -DKB_BLKS=1024 -DKB_ENTS=128 -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/gsfast_lz" "$ROOT/tests/host/gsfast_test.c" "$ROOT/host/null/gsmem.c"
-  "$W/gsfast_lz" lz > "$W/gsfast_lz.log" || { cat "$W/gsfast_lz.log"; exit 1; }
-  tail -n 1 "$W/gsfast_lz.log"
+  later "$W/gsfast_lz.log" "$W/gsfast_lz" lz
   # 2026-11-15: the frame copy's block ids (gsmem.c blk_id, docs/target-uploads.md "Stamps") against its bytes
-  "$W/gsfast_test" id > "$W/gsfast_id.log" || { cat "$W/gsfast_id.log"; exit 1; }
-  tail -n 1 "$W/gsfast_id.log"
+  later "$W/gsfast_id.log" "$W/gsfast_test" id
   # 2026-11-16 (road step 11, gsmem.c srcsig): a memo-hashed signature's waiting blocks stored, not left as frame-copy notes
-  "$W/gsfast_test" sig > "$W/gsfast_sig.log" || { cat "$W/gsfast_sig.log"; exit 1; }
-  tail -n 1 "$W/gsfast_sig.log"
+  later "$W/gsfast_sig.log" "$W/gsfast_test" sig
   # the 2D canvas map and the full-screen rules (host/port/canvas.c, session 93)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/canvas_test" \
       "$ROOT/tests/host/canvas_test.c" "$ROOT/host/port/canvas.c" "$ROOT/host/port/view.c"
@@ -664,8 +677,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # 2026-11-12 (vitagl.c texswz): the swizzled layout against vitaGL's own swizzle loop
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/texswz_test" \
       "$ROOT/tests/host/texswz_test.c" "$ROOT/host/port/texfmt.c"
-  "$W/texswz_test" > "$W/texswz.log" || { cat "$W/texswz.log"; exit 1; }
-  tail -n 1 "$W/texswz.log"
+  later "$W/texswz.log" "$W/texswz_test"
   # the texture function and the sampler state a port's shader runs (renderer-spec 4.13 "Session 120")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/texfunc_test" \
       "$ROOT/tests/host/texfunc_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/texfmt.c" \
@@ -675,27 +687,22 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/sampler_test" \
       "$ROOT/tests/host/sampler_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/sampler.c" \
       "$ROOT/host/port/texfmt.c" "$ROOT/host/port/texcache.c"
-  "$W/sampler_test" > "$W/sampler.log" || { cat "$W/sampler.log"; exit 1; }
-  tail -n 1 "$W/sampler.log"
+  later "$W/sampler.log" "$W/sampler_test"
   # the blend state, alpha test and destination alpha a port's GPU runs (renderer-spec 4.13 "Session 121")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/blend_test" \
       "$ROOT/tests/host/blend_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/blend.c"
-  "$W/blend_test" > "$W/blend.log" || { cat "$W/blend.log"; exit 1; }
-  tail -n 1 "$W/blend.log"
+  later "$W/blend.log" "$W/blend_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/atest_test" \
       "$ROOT/tests/host/atest_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c"
-  "$W/atest_test" > "$W/atest.log" || { cat "$W/atest.log"; exit 1; }
-  tail -n 1 "$W/atest.log"
+  later "$W/atest.log" "$W/atest_test"
   # the depth state, fog and primitive assembly a port's GPU runs (renderer-spec 4.13 "Session 122")
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/depth_test" \
       "$ROOT/tests/host/depth_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/depth.c" "$ROOT/host/port/atest.c"
-  "$W/depth_test" > "$W/depth.log" || { cat "$W/depth.log"; exit 1; }
-  tail -n 1 "$W/depth.log"
+  later "$W/depth.log" "$W/depth_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/fog_test" \
       "$ROOT/tests/host/fog_test.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/fog.c" "$ROOT/host/port/blend.c" \
       "$ROOT/host/port/texfunc.c"
-  "$W/fog_test" > "$W/fog.log" || { cat "$W/fog.log"; exit 1; }
-  tail -n 1 "$W/fog.log"
+  later "$W/fog.log" "$W/fog_test"
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/primasm_test" \
       "$ROOT/tests/host/primasm_test.c" "$ROOT/host/null/gsregs.c" "$ROOT/host/null/gsmem.c" "$ROOT/host/port/canvas.c" \
       "$ROOT/host/port/primasm.c"
@@ -801,8 +808,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
       "$ROOT/host/port/blend.c" "$ROOT/host/port/atest.c" "$ROOT/host/port/texfmt.c" "$ROOT/host/port/sampler.c" \
       "$ROOT/host/port/vertex.c" "$ROOT/host/port/drawstate.c" "$ROOT/host/port/depth.c" "$ROOT/host/port/primasm.c" \
       "$ROOT/host/port/target.c" "$ROOT/host/port/canvas.c"
-  "$W/shadergen_test" > "$W/shadergen.log" || { cat "$W/shadergen.log"; exit 1; }
-  tail -n 1 "$W/shadergen.log"
+  later "$W/shadergen.log" "$W/shadergen_test"
   # the host "present" (host/null/present.c, KH1_HOST_SHOT, session 94)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/present_test" \
       "$ROOT/tests/host/present_test.c" "$ROOT/host/null/present.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
@@ -833,8 +839,7 @@ if gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$RO
   # excess precision, as the Vita's single-precision VFP)
   gcc -m32 -msse2 -mfpmath=sse -std=gnu89 -O1 -w -ffp-contract=off -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" \
       -o "$W/gsstore_test" "$ROOT/tests/host/gsstore_test.c"
-  "$W/gsstore_test" > "$W/gsstore.log" || { cat "$W/gsstore.log"; exit 1; }
-  tail -n 1 "$W/gsstore.log"
+  later "$W/gsstore.log" "$W/gsstore_test"
   # 2026-11-14: the kept loads' whole compare backed off (gsimage.c ldback, config ldback=)
   gcc -m32 -malign-double -std=gnu89 -O1 -w -DKH1_HOST -I"$ROOT/include" -I"$ROOT/host/include" -o "$W/ldback_test" \
       "$ROOT/tests/host/ldback_test.c" "$ROOT/host/null/gsimage.c" "$ROOT/host/null/dmawalk.c" "$ROOT/host/port/natmap.c" "$ROOT/host/null/gsqueue.c" "$ROOT/tests/host/vu1_none.c" \
@@ -1042,6 +1047,7 @@ if [ -n "${KH1_SNDREC:-}" ] && [ -f "$ROOT/out/gen/iop_rec.c" ]; then
     done
   fi
 fi
+later_wait
 if [ -n "${HW_GAME_PID:-}" ]; then
   wait "$HW_GAME_PID" || { cat "$W/hw_game.log"; exit 1; }
   echo "hw_game_test: PASS (beside the rest)"
