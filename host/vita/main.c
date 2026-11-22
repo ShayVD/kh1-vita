@@ -606,6 +606,8 @@
  *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
  *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r
  *                             line's b3870gpu counts)
+ *       b3870why=1            #268 (opt-in): the b3870why line's time by reason (its calls, vertices and quads by why
+ *                             the GPU path takes or refuses them are always on the line); docs/native-b3870.md
  *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
  *                             vertices, parameters and matrices from the picture before (the vu0r line's b3870rep)
  *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
@@ -4978,6 +4980,12 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: %s\n", b);
                 { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
                   vlog("kh1-vita: %s\n",coverage); }
+                { /* #268 (b3870mesh.c): b3870's calls by why the GPU path takes or refuses them */
+                    int kh1_b3870_why_line(char *b, int n, int total);
+                    char wb[1024];
+                    kh1_b3870_why_line(wb, sizeof wb, 0);
+                    vlog("kh1-vita: %s\n", wb);
+                }
                 { char prep[320];kh1_primprep_line(prep,sizeof prep);
                   vlog("kh1-vita: %s\n",prep); }
             }
@@ -5573,6 +5581,7 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "b3870rep") == 0) { extern int kh1_vu0r_rep; kh1_vu0r_rep = atoi(v); } /* 2026-11-17 (vu0r.c) */
     else if (strcmp(line, "b3870gpu") == 0) { extern int kh1_b3870_gpu; kh1_b3870_gpu = atoi(v); } /* 2026-11-17 (b3870mesh.c) */
+    else if (strcmp(line, "b3870why") == 0) { extern int kh1_b3870_why_t; kh1_b3870_why_t = atoi(v) != 0; } /* #268 (b3870mesh.c) */
     else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0rflags") == 0) { extern int kh1_vu0r_nflags; kh1_vu0r_nflags = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0inl") == 0) { extern int kh1_vu0_inl; kh1_vu0_inl = atoi(v) != 0; } /* busy-profile */
