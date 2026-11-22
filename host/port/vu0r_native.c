@@ -25,6 +25,9 @@ extern int kh1_b3870_host;
 const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm);
 void kh1_b3870_host_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c);
 void kh1_b3870_host_mark(int on);
+/* #268 (b3870mesh.c): why a call is refused the GPU path, by calls, work and time */
+unsigned long long kh1_b3870_why_begin(void);
+void kh1_b3870_why_end(unsigned long long t0, u32 nv, u32 nq, u32 nc);
 
 extern u8 *D_00616224;
 extern u8 D_00372800[];
@@ -928,7 +931,8 @@ u32 kh1_vu0rn_func_001b3870(u32 s2, u32 prm) {
     V4Sticky stk;
     u8 lmat[64 + 16] __attribute__((aligned(16))); /* func_001b99b8's light matrix (the original's stack) */
     const KH1B3870GpuMesh *gpu, *hgpu;
-    u32 gpu_c = 0;
+    u32 gpu_c = 0, why_q = 0, why_c = 0;
+    unsigned long long why_t = kh1_b3870_why_begin(); /* (#268) */
 
 #define LDV(n) v##n = v4_ld(PlatVu0.vf[n])
     LDV(0), LDV(1), LDV(2), LDV(3), LDV(4), LDV(5), LDV(6), LDV(7), LDV(8), LDV(9), LDV(10), LDV(11), LDV(12);
@@ -1250,6 +1254,7 @@ header:
         }
         n3_kick(s4 + 256);
         s3 = LH(t8 + 2);
+        why_q += s3 > 0 ? (u32)s3 : 0, why_c++;
         t8 += ty == 8 ? 32 : 16;
         SQW(s4 + 1008, s0, 0);
         SQW(s4 + 992, s1, 0);
@@ -1267,7 +1272,7 @@ header:
         s1 = t9;
         if (gpu) { /* (b3870gpu: the mesh's quads; type 6's records 40 bytes) */
             kh1_b3870_gpu_cmd(gpu, prm, gpu_c++);
-            t8 += (u32)s3 * 40;
+            t8 += (u32)s3 * (ty == 2 ? 32 : 40); /* (#268: type 2's records 32 bytes) */
         } else {
             if (hgpu) kh1_b3870_host_mark(1); /* (#226: the Vita's GPU does this part) */
             switch (ty) {
@@ -1308,5 +1313,6 @@ header:
         PlatVu0.clip = v4_clipj(c5, v4_w(v29)) << 18 | v4_clipj(c6, v4_w(v29)) << 12 | v4_clipj(c5, v4_w(v27)) << 6 |
                        v4_clipj(c6, v4_w(v27));
     D_00372EA0[0] = (u8)((s8)D_00372EA0[0] - 1);
+    kh1_b3870_why_end(why_t, (u32)LHU(s2 + 18), why_q, why_c);
     return LW(s6 + 820);
 }
