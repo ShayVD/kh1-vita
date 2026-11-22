@@ -223,7 +223,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "investigated": false
   },
   "rounds_without_gain": 0,
-  "hardware_pending": null,
+  "hardware_pending": {
+    "since": "2026-11-22T20:09:44Z",
+    "commit": "2bcc38864ca360d9689f16a1dbed6ddb20097597",
+    "step": "run",
+    "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+    "dir": "runtime/hw-0.8.261"
+  },
   "job": null,
   "batch": null,
   "external": [
