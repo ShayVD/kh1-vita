@@ -1094,7 +1094,8 @@ That happens only when the batch's masked unpack was not held, or its held unpac
 change the scroll and wide batches become hits on #196's path: on the host all 422,279 hits are without their fills.
 The numbers are close (2,376 + 1,373 parses against 2,880 old-path hits in the same `dg-on` windows), but they are two
 different counts. #241 still needs #206's reason line on the Vita. On Vita3K's `gummi` route there are no such hits in either setting: every hit is drawn without
-its fills, as on the host. So #241's hits appear on the console only.
+its fills, as on the host. So #241's hits appear on the console only. (Later: they do not. `dg-on`'s build predates
+#206, and the console has none on 0.8.248 either; see "#241" at the end.)
 
 ### New work found
 
@@ -1234,3 +1235,199 @@ The game thread limits the flight. With `3` it did not get faster: the parse #19
 game thread's work in the flight. The extra draws of the entries with more than 32 matrices (above) cost the GPU thread
 about 6%. So **`gummore=0` is the default** (host and Vita; `kh1_natvbgum_more` in natdraw.c), and `gummore=3` stays as
 the switch. #207's ring-order copies (`gumhome`) work with either value.
+
+## #241: the console's old-path hits, and #206's reason line in the Vita log
+
+2026-11-22. #211 found about 2,880 natgummivb hits a window taking the old path (fills written) on the console
+(`runtime/hw-pr210/dg-on`: `natgummivb=1:` 21,740 hits against `gumskip=1:` 18,861 without their fills), none on the
+host, and #206's reason line (`kh1-vu1: gumskip:`) missing from that log. Files: host/vita/main.c (the watchdog line),
+host/port/vu1.c (a comment).
+
+### The reason: `dg-on`'s build had no #206
+
+`dg-on` ran 0.8.226, `autopilot-17f0f171.vpk` built from `c9229821`. #206 (`fa1aeb82`, the queue of 32 unpacks for
+Gummi batches, and the reason count with its line) is not an ancestor of that commit. So that build still held at most
+8 unpacks a batch, and its old-path hits were #206's case on the host before the change: "a later unpack and the queue
+full" (the largest flight batch holds 15). The reason line was missing for the same reason: the code that prints it was
+not in the build. It does reach the Vita log when it exists: printf goes to kh1.log (host/vita/main.c's `vpk_logv`).
+
+Every later run has no old-path hits. Totals over each run (the two lines' per-window counts differ by a few hits from
+when each counter is read; over a run they match):
+
+| run | build | natgummivb hits | drawn without their fills | old path |
+| --- | --- | --- | --- | --- |
+| `hw-pr210/dg-on` (console, gumparts=1) | 0.8.226, before #206 | 21,740 a window | 18,861 a window | ~2,880 a window |
+| `hw-pr255/gummi-g0` (console, gumparts=1, gummore=0) | 0.8.248 | 580,920 | 580,922 | **0** (`kh1-vu1: gumskip:` 467,108 / 0) |
+| `hw-pr255/gummi-g3` (console, gumparts=1, gummore=3) | 0.8.248 | 735,030 | 735,039 | **0** (589,940 / 0) |
+| `$RUNS/batch-41/gummi` (Vita3K) | batch 41 | 595,580 | 595,583 | 0 |
+| `$RUNS/auto-241-1/gummi` (Vita3K, gumparts=1) | this branch, 0.0.69 | 633,230 | 633,231 | **0** (every window's `why:` line 0) |
+
+There is nothing left to hold: every natgummivb hit on the `gummi` route is already drawn from its held unpacks, on the
+console and in Vita3K. No hold path was added, so there is no new switch and no check-mode run to compare.
+
+### The line: per window, opt-in
+
+#206's own line prints every 16,384 old-path hits and every 262,144 Gummi batch runs, so on the Vita it appears two or
+three times a run and says nothing about a window. With `gumparts=1` (and `gumskip` on) the watchdog now prints, in each
+window with held Gummi batches, the window's count:
+
+    kh1-vita: gumskip=1 why: N hits with their fills: masked unpack held but not taken A; not held: in pieces B, queue
+    full C, other D; written before the run: a later unpack and the queue full E, a later unpack not held F, the send's
+    end G, natcall's owed I, other J; P masked unpacks in pieces; at most M unpacks held (the run so far)
+
+The counts are vu1.c's `kh1_vu1_gs_why` (#206, unchanged), differenced per window; M is the run's peak. Off by default:
+without `gumparts=1` the block costs a few loads a watchdog tick. Read it next to `natgummivb=1:` and `gumskip=1:`: N
+is the window's hits by the old path. On this branch's Vita3K run every flight window reads N 0 with at most 15
+unpacks held.
+
+### Checks
+
+- `make test` (macOS, testlock): exit 0, `$RUNS/auto-241-1/make-test.log`.
+- Vita3K `gummi` route with `gumparts=1`: exit 0 (`result=stop`, frame 9,000), `$RUNS/auto-241-1/gummi/kh1.log`.
+
+### New work found
+
+- A worktree build without an ISO in reach (`--iso`, `$KH1_ISO`, `runtime/ux0/data/kh1/kh1.iso`, `out/en.iso`)
+  silently builds the VPK without wm.x / gb.x, so the Gummi programs run on the interpreter and natgummivb counts
+  nothing. Worth a hard error (or a loud line in `make vpk`'s summary) for benchmark builds.
+
+## #249: a hit's matrices kept from the hit before (`gumhand`)
+
+2026-11-22. #211's new work and #248's counts left two candidates for the hits' hand-over: one GS-queue op a hit for
+its payloads and kicks, or keeping the last hit's matrices when their inputs did not change. Files: host/port/vu1_draw.h
+(`ndg_mats`, `ndg_mats_keep`, `ndg_mats_full`, `ndg_hit`, the `gumparts=1 by entry:` line, `kh1_vu1_gumhand_line`),
+host/port/natdraw.c (`kh1_natvbgum_at`, `gum_hcmp`, the switch), host/vita/main.c and host/null/main.c (the switch and
+the lines).
+
+### Pricing first
+
+The console's `gumparts=1` run on 0.8.248 (`runtime/hw-pr255/gummi-g0`, `gummore=0`, the default since #254), medians of
+the 24 windows with more than 15,000 natgummivb hits:
+
+| a 2 s window | |
+| --- | --- |
+| hits | 23,153 |
+| a hit: items, kicks, GS queue ops | 1.2, 0.4, 1.6 |
+| the hits' parts: matrices (`ndg_mats`) | 140.5 ms (6.1 µs a hit) |
+| home (`kh1_natvbgum_at`: two memcmps of the matrices, the copy's lookup) | 77 ms (3.3 µs) |
+| payloads (pool rooms, the payload copies, `nat_sum`, the queue ops) | 109.5 ms (4.7 µs) |
+| clock reads a timed hit (#248: ~0.7 µs each, about one in each part) | 10.2 |
+
+- **One op a hit** saves at most 0.6 of the 1.6 queue ops (1.0 for the items, the kicks folded in). A queue op is
+  gsqueue.c's `q_put`: a header and a copy of two qwords, or, when the op before was the same function, only the copy
+  (ops already join there; the kicks between items are what start new ones). The payloads part also holds the pool
+  rooms, the stubs' and the matrices' copies into each item and `nat_sum`, which one op would keep. Even if the whole
+  payloads part were queue ops, 0.6 / 1.6 of it is 41 ms a window; the op's own share of it is a few hundred ns, so
+  about 3-10 ms a window (not measured). It also needs a new worker op that unpacks a hit into `nat_one` and `w_kick`
+  calls in order, for that.
+- **The matrices** are the largest of the three parts, and the home's two memcmps compare the same matrices again. So
+  this change does the second candidate and leaves the first (see "New work found").
+
+### How it works
+
+`ndg_mats` builds a hit's matrices: matrix 0 is vf01-04, matrix 1 the light rows from vf05-07, and each colour block
+b is the multiplier qword at its address (`ndg_vq` on #196's path) times the colour rows from vf08-12. So matrices 0 and
+1 and the colour rows depend on vf01-12 alone, and block b on those and on its multiplier qword alone, wherever it is
+read from.
+
+- **vf01-12 kept.** `ndg_mats_keep` keeps the vf01-12 it last built matrices 0 and 1 from. A hit with the same ones
+  leaves `ndg_mt[0..1]` as they are and uses the kept colour rows, and skips the light and colour checks (they passed
+  for those registers).
+- **Blocks kept by position.** Each block position keeps the multiplier qword its block was made from, for the
+  vf01-12 generation it was made in. A hit whose multiplier at that position is the kept one leaves the block as it
+  is.
+- **Blocks kept by value.** A block whose position missed looks its multiplier up in 64 direct-mapped slots of this
+  generation's blocks, and copies the 64 bytes when it is there. The multiplier qwords are still read (through
+  `ndg_vq`): only the arithmetic and the stores are saved. The scroll rows (`gummore` bit 0) are made every time.
+- **gumhome's memcmps.** `ndg_mt` gets a version that changes whenever anything in it is written. A hit whose
+  matrices were not written since the hit before (and as many) tells `kh1_natvbgum_at` so (`same`): its matrices are
+  then the ones in `gh_m` (when the call before went past the early return), and the comparison with the draw's first
+  matrices `bm` is the one the call before made or set. Neither memcmp is made again.
+
+The per-item copy of the matrices into each payload (`kh1_natvbgum_payload`) stays: pipes.c reads every payload's own
+matrices, and a payload that pointed at the one before's would be a change on the GPU thread's side, outside this
+change's files. With 1.2 items a hit it is about one copy a hit either way.
+
+**Switch:** config.txt `gumhand=` (host `KH1_HOST_GUMHAND`; `KH1_HOST_FORK_GUMHAND=A,B,...` for fork children, its
+counts from the fork): **1 the default**, `0` every hit's matrices made whole and both memcmps made (the A/B switch),
+`2` the check mode: the matrices are made whole as well and compared with the kept ones, the memcmps are made and
+compared with what the hit before said, and the whole matrices and the memcmps' results are used.
+
+The line, on the Vita a window (whenever a hit's matrices were made) and on the host at the end:
+
+    kh1-vita: gumhand=1: N Gummi hits' matrices made: A of them all kept (nothing written), V read vf01-12 anew;
+    colour blocks K kept (P of them from another position), M made; gumhome's memcmps of the matrices C made, S
+    skipped; check mode: matrices X compared, D differ, memcmps Y compared, E differ
+
+With `gumparts=1` the `by entry:` line's hand-over part also gives, a hit: the colour blocks made and kept, gumhome's
+memcmps made and skipped, and how many hits kept all their matrices.
+
+### Host evidence
+
+ARM build (`tools/vita/build.py --linux-arm`, kh1-armx, qemu-arm-static), tests/host/pads/gummi_en.txt to frame 8,100
+(the flight's hits are at 7,200-8,100) with the card of saves 04-06 and `KH1_HOST_VITALIKE=1 KH1_HOST_NATIVE=1
+KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_GSQ=1 KH1_HOST_GSQ_CHECK=500 KH1_HOST_HANDDIG=1 KH1_HOST_CLOCK=1
+KH1_HOST_GUMPARTS=1` (whole runs with the GS queue: fork children have none, #248). Logs in the worktree's
+`build/s2/build/r249/` (f0, f1, f2), not kept in Git.
+
+| frames 0-8,100, 355,525 hits | gumhand=0 | gumhand=1 | gumhand=2 |
+| --- | --- | --- | --- |
+| a hit: matrices 0 and 1 made (vf01-12 read anew) | 1.00 | **0.39** | 0.39 |
+| a hit: colour blocks made | 2.39 | **1.71** | 1.71 (+ made whole) |
+| a hit: colour blocks kept (by position / by value) | 0 | 0.47 / 0.21 | the same |
+| hits with nothing written (all kept) | 0 | 126,121 (35 %) | the same |
+| a hit: gumhome's memcmps made / skipped | 0.87 / 0 | **0.42** / 0.45 | 0.87 / 0 |
+| check mode: matrices compared, differ | | | 355,525, **0** |
+| check mode: memcmps compared, differ | | | 161,338, **0** |
+| a hit: items, kicks, GS queue ops | 1.2, 0.4, 1.6 | the same | the same |
+| hand-over digests (`KH1_HOST_HANDDIG`, 8,100 frames) | | the same as gumhand=0 | the same |
+| GS digests (state, memory, registers; 16, frames 500-8,000) | | the same | the same |
+
+The time does not show it on the host: with f0 and f1 run side by side, the hits' `matrices` part reads 1,303 and
+1,316 ms and `home` 653 and 659 ms. Under qemu a hit's matrices are mostly the multiplier reads (`ndg_vq`, kept here)
+and the part's own clock read (a system call under qemu, about one a timed hit, x8), not the float arithmetic that is
+saved. An earlier pair without the value lookup (the first commit, `build/s1/build/r249/` h0 / h1) had the same
+digests.
+
+### Vita3K
+
+The `gummi` route (`gummi_vita.txt`, `mc=ux0:data/kh1/mc-autopilot cdasync=0 snd=0 frames=9000`), this branch's VPK
+(0.0.69, SHA-1 75997011), into `runtime/autopilot/runs/auto-249-1/`. Every run reached the stop line (exit 0). The
+windows' `gumhand=` lines summed over the route; the counts per hit are what count, since Vita3K's timing is not the
+console's:
+
+| whole route | gumhand=0 (`gummi-h0`) | gumhand=1 (`gummi`) | gumhand=2 (`gummi-h2`) |
+| --- | --- | --- | --- |
+| hits' matrices made | 570,343 | 599,172 | 596,828 |
+| a hit: matrices 0 and 1 made | 1.00 | **0.36** | 0.37 |
+| a hit: colour blocks made | 2.46 | **1.70** | 1.70 (+ made whole) |
+| a hit: colour blocks kept (of them by value) | 0 | 0.76 (0.29) | 0.76 (0.29) |
+| hits with nothing written | 0 | 203,050 (34 %) | 202,250 |
+| a hit: gumhome's memcmps made / skipped | 0.84 / 0 | **0.40** / 0.43 | 0.84 / 0 |
+| check mode: matrices compared, differ | | | 596,827, **0** |
+| check mode: memcmps compared, differ | | | 258,639, **0** |
+
+With `gumparts=1` (`gummi-h1p`, `gummi-h0p`) a hit has 1.2 items, 0.4 kicks and 1.6 GS queue ops either way, as on the
+console. The `tt` route (`tt`) also reaches its stop line; it has no Gummi hits.
+
+### What the console should show
+
+On the `gummi` route's flight windows (frames 7,200-8,100): the `gumhand=1:` line with about a third of the hits all
+kept and about 0.4 memcmps a hit; with `gumparts=1`, the hits' `matrices` part and `home` part lower than
+`hw-pr255/gummi-g0`'s 140.5 and 77 ms a window. How much lower is not measured: the multiplier reads stay, and the host
+cannot time the arithmetic. If the float work is most of the 6.1 µs a hit, a third to a half of the matrices part
+goes (some 40-70 ms a window of the game thread, the flight's limit); if the reads are, much less. `gumhand=0` is the
+A/B, one restart each, without `gumparts=1` for the time (`vu1:` and `walk split`'s VIF1).
+
+### New work found
+
+- **One op a hit** (this issue's first candidate), not done: priced above at a few ms a window. If it is still wanted,
+  a worker op beside `w_native_dir` that takes a hit's items and kicks in order (the kicks' qwords inline) would do it.
+- **The payloads' matrix copies.** Each payload carries its own matrices (`kh1_natvbgum_payload`, up to 2 KiB). A hit
+  whose matrices are the hit before's (`same` above: about a third of the hits, by the version) could hand over a
+  payload that reuses the last payload's matrices, if pipes.c (the GPU thread's reader of program 100's payloads)
+  took such a flag. That is a pipes.c change, outside this issue's files.
+- **The multiplier reads.** With the arithmetic kept, the colour blocks' cost left is `ndg_vq`: for C1 batches the
+  multipliers sit at 992 + blk; when that is not in the held unpacks (not counted here), each read searches all of them
+  twice before it falls back to VU memory. A count of where the reads land, then a "not held" bit for 992-1023 per batch
+  run, would say whether those reads can be plain loads.

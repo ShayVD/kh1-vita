@@ -256,6 +256,53 @@ static Target tgt[KH1_CMD_TARGETS], snapshot, shown;
 const int kh1_vita_dls_have = KH1_DLS_HAVE;
 int kh1_vita_dls = KH1_DLS_HAVE;
 volatile u32 kh1_vita_dls_scenes, kh1_vita_dls_noload, kh1_vita_dls_nostore, kh1_vita_dls_broken;
+/* #222 (config dlsro=, default 1; 0 = as dls alone; docs/disney-castle-gpu.md): a scene that loads its depth and
+ * stencil (the recorder's LOAD) and none of whose draws writes them (no pipeline with its Z write on, no DATE clear or
+ * set-up: stencil modes 2 / 3) stores nothing either, even when a later pass reads that depth: the buffer in memory
+ * still holds what the scene loaded.  Disney Castle's shadow chains end the 3D target's scene up to five times a
+ * picture for one shadow draw each (off-screen -> slot capture -> 1 draw on the 3D target), and each such scene loaded
+ * and stored the 678 x 384 depth buffer.  A scene that ends past the frame's list (OPEN) keeps its store.  dls_ro
+ * counts the scenes whose store this left out */
+int kh1_vita_dlsro = 1;
+volatile u32 kh1_vita_dls_ro;
+/* #256 (gxmrec.c shring; config.txt shring=, read here: 1 the default, 0 off; docs/disney-castle-gpu.md): the shadow
+ * chains' sprites drawn in one scene of the 3D target, each sampling a copy of its chain's slot capture.  This backend
+ * draws the copies (a DRAW with keep 2: its six vertices are kh1_gxm_shring_v[slot]) */
+#define SHR_MAX 4   /* gxmrec.c KH1_GXM_SHRING_MAX */
+#define SHR_WHYS 20 /* gxmrec.c KH1_GXM_SHRING_WHYS */
+extern int kh1_gxm_shring, kh1_gxm_shring_on;
+extern u32 kh1_gxm_shring_frames, kh1_gxm_shring_copies, kh1_gxm_shring_cut, kh1_gxm_shring_whyn[SHR_WHYS];
+extern KH1GpuVert kh1_gxm_shring_v[SHR_MAX][6];
+static void shring_config(void) { /* (main.c's parser hands the key to the menu's, which ignores it) */
+    FILE *f = fopen("ux0:data/kh1/config.txt", "r");
+    char line[160];
+    if (!f) return;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "shring=", 7)) kh1_gxm_shring = atoi(line + 7);
+    fclose(f);
+}
+/* one line every 600 GPU frames while shring is on: frames joined, copies drawn, 3D scenes left out, and the frames
+ * left alone by each check (gxmrec.c shr_plan: 2 is the usual, fewer than two captures) */
+static void shring_line(void) {
+    static u32 n, f0, c0, s0, w0[SHR_WHYS];
+    char wl[160];
+    u32 w, m = 0;
+    if (!kh1_gxm_shring || ++n % 600) return;
+    wl[0] = 0;
+    for (w = 0; w < SHR_WHYS; w++) {
+        if (kh1_gxm_shring_whyn[w] != w0[w] && m < 8) {
+            snprintf(wl + strlen(wl), sizeof wl - strlen(wl), " %u x%u", w, kh1_gxm_shring_whyn[w] - w0[w]);
+            m++;
+        }
+        w0[w] = kh1_gxm_shring_whyn[w];
+    }
+    kh1_vita_log("kh1-vgl: shring=%d: %u frames with the shadow chains' sprites in one 3D scene, %u slot copies, %u 3D "
+                 "scenes left out (last 600 GPU frames); frames left alone by check:%s\n",
+                 kh1_gxm_shring, kh1_gxm_shring_frames - f0, kh1_gxm_shring_copies - c0, kh1_gxm_shring_cut - s0, m ? wl : " none");
+    f0 = kh1_gxm_shring_frames;
+    c0 = kh1_gxm_shring_copies;
+    s0 = kh1_gxm_shring_cut;
+}
 static int scene_nostore;
 static void scene_break(void) { /* the open scene (if one) is about to be flushed before its END_SCENE */
     if (scene_nostore)
@@ -2796,8 +2843,39 @@ static void shot(void) {
  * rbcache=0: each entry read on its own, every time */
 int kh1_vita_rbcache = 1;
 volatile u32 kh1_vita_rb_read, kh1_vita_rb_kept;
-static const Target *rb_src;
-static u32 rb_ver, rb_w, rb_h;
+/* #257: what each palette buffer of the ring holds (target, its write version and size, the CLUT's CBP and the
+ * target's key): with rbjoin a readback whose entries a ring buffer still holds takes that buffer again, so the two
+ * CLUTs Disney Castle reads in turn from the display (CBP 0x0000 and 0x0002) are each read once, as the one CLUT was
+ * before #257 told them apart; rbjoin=0 has one buffer and looks at it alone */
+static struct {
+    const Target *src;
+    u32 ver, w, h, cbp, key;
+} rb_tag[RB_RING];
+/* #257 (docs/disney-castle-gpu.md): a CLUT readback reads its entries where the GS reads them, at its CBP, not at the
+ * target's origin.  A 16 x 16 CT32 CLUT (TEX0's CBP, the CLUT's own BW 1) is four 8 x 8 blocks, CBP + 0 .. 3 in
+ * host/null/gsmem.c's kh1_gsmem_addr (blk32: + 1 to the right, + 2 below), and a block number is not a pixel offset
+ * in the target: block CBP + i lies in the target's page (CBP + i - FBP * 32) / 32 (FBW pages a row of 64 x 32
+ * pixels) at that page's block (CBP + i) % 32 (the CT32 page layout, inv_x / inv_y), as pend_write places the same
+ * block's upload.  So Disney Castle's CBP 0x0002 in the display (FBP 0) reads blocks 2 .. 5: CLUT rows 0-7 from
+ * pixels (0..15, 8..15), rows 8-15 from (16..31, 0..7); CBP 0x0000 reads (0..15, 0..15).  ox / oy: each block's
+ * top-left target pixel; returns the blocks (bit i) that lie inside the target */
+static u32 rb_blocks(const Target *s, u32 key, u32 cbp, u32 *ox, u32 *oy) {
+    u32 fbp = key >> 8 & 0xFFF, fbw = key >> 20 & 63, i, in = 0;
+    pend_tables();
+    for (i = 0; i < 4; i++) {
+        u32 rel = (cbp + i - fbp * 32) & 0x3FFF, pg = rel >> 5, a = (rel & 31) * 64;
+        ox[i] = oy[i] = 0;
+        if (!fbw || pg >= 512)
+            continue;
+        ox[i] = pg % fbw * 64 + inv_x[a];
+        oy[i] = pg / fbw * 32 + inv_y[a];
+        if (ox[i] + 8 <= s->w && oy[i] + 8 <= s->h)
+            in |= 1u << i;
+    }
+    return in;
+}
+/* #257: set while fdump= prints this GPU frame: each readback's blocks and entries' hash go into the log as it runs */
+static int fdump_live;
 /* 0.0.23 (config fdump=FIRST[,STEP[,COUNT]]): a GPU frame's structure into the
  * log: each scene's target, size, loads and draws, and the transfers between
  * them (draws, uniforms, textures and regions only counted).  Also the first
@@ -2821,8 +2899,13 @@ static void fdump_frame(const KH1CmdRec *r) {
                  kh1_vita_game_frame, gxm_frame_no, rec.n, r->ncmd);
     for (i = 0; i < rec.n; i++) {
         const KH1GxmCall *c = &rec.call[i];
-        if (c->op == KH1_GXM_BEGIN_SCENE) /* 2026-11-14: a capture's or the display's draws in full */
-            small = c->rt == KH1_RT_SLOT || c->rt == KH1_RT_DISPLAY;
+        if (c->op == KH1_GXM_BEGIN_SCENE) { /* 2026-11-14: a capture's or the display's draws in full */
+            u32 j, n = 0;
+            for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++)
+                n += rec.call[j].op == KH1_GXM_DRAW;
+            /* #222: and a scene of a few draws (the shadow chains' scenes on the 3D target), with their Z write */
+            small = c->rt == KH1_RT_SLOT || c->rt == KH1_RT_DISPLAY || n <= 4;
+        }
         if (c->op == KH1_GXM_SET_PROGRAMS)
             pipe = c->pipe;
         if (small && c->op == KH1_GXM_SET_REGION)
@@ -2862,6 +2945,11 @@ static void fdump_frame(const KH1CmdRec *r) {
                 kh1_vita_log("kh1-vgl:   %s (%u draws, %u native)\n",
                              kh1_gxm_call_str(c), nd, ni);
                 nd = ni = 0;
+                break;
+            case KH1_GXM_PAL_READBACK: /* #222: and the CLUT's CBP, the target's FBP and kind */
+                kh1_vita_log("kh1-vgl:   %s (CBP %04x; the target's FBP %03x, kind %u)\n", kh1_gxm_call_str(c),
+                             c->tex0_hi >> 5 & 0x3fff, c->src && c->src <= KH1_CMD_TARGETS ? r->tgt[c->src - 1] >> 8 & 0xfff : 0,
+                             c->src && c->src <= KH1_CMD_TARGETS ? r->tgt[c->src - 1] & 0xff : 0);
                 break;
             default:
                 kh1_vita_log("kh1-vgl:   %s\n", kh1_gxm_call_str(c));
@@ -3046,6 +3134,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     started = sceKernelGetProcessTimeWide();
     st_mark();
     kh1_gxm_frame(&rec, r);
+    shring_line();
     kh1_vita_us_part[0] += (u32)(sceKernelGetProcessTimeWide() - started);
     kh1_profile_flow_end(4,expand_flow);
     st(ST_REC);
@@ -3086,8 +3175,11 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
     loose_frame++;
     gxm_frame_no++;
     tile_age();
-    if (fdump_on())
+    fdump_live = 0;
+    if (fdump_on()) {
         fdump_frame(r);
+        fdump_live = 1;
+    }
     if (r->vring.head > KH1_RING_VERTEX_BYTES) {
         skip("vertex ring overflow");
         kh1_vgl_unlock();
@@ -3192,7 +3284,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     break;
                 }
                 if (kh1_vita_dls && KH1_DLS_HAVE) {
-                    int load = 0, store = 0, brk = 0;
+                    int load = 0, store = 0, brk = 0, ro;
                     u32 upl = 0; /* the targets uploaded into so far in the scene (their binds flush, and may wait) */
                     for (j = i + 1; j < rec.n && rec.call[j].op != KH1_GXM_END_SCENE; j++) {
                         const KH1GxmCall *q = &rec.call[j];
@@ -3211,8 +3303,31 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                         load = store || c->dload == KH1_LOAD_LOAD;
                     }
                     store |= brk;
+                    ro = 0;
+                    if (store && kh1_vita_dlsro && group != KH1_DS_NONE && c->dload == KH1_LOAD_LOAD && j < rec.n) {
+                        /* #222 (dlsro): no draw of the scene writes the depth or stencil it loaded */
+                        u32 pp = ~0u, jj;
+                        for (jj = i; jj-- > 0;)
+                            if (rec.call[jj].op == KH1_GXM_SET_PROGRAMS) {
+                                pp = rec.call[jj].pipe;
+                                break;
+                            }
+                        ro = 1;
+                        for (jj = i + 1; jj < j && ro; jj++) {
+                            const KH1GxmCall *q = &rec.call[jj];
+                            if (q->op == KH1_GXM_SET_PROGRAMS)
+                                pp = q->pipe;
+                            else if (q->op == KH1_GXM_DRAW &&
+                                     (q->stencil == 2 || q->stencil == 3 || pp >= rec.npipe || rec.pipe[pp].zwrite))
+                                ro = 0;
+                        }
+                        if (ro) {
+                            store = 0;
+                            kh1_vita_dls_ro++;
+                        }
+                    }
                     vglSharedDepthLoadStoreKH1(group, load, store);
-                    scene_nostore = !store;
+                    scene_nostore = !store && !ro; /* (a read-only scene flushed early loses nothing) */
                     kh1_vita_dls_scenes++;
                     kh1_vita_dls_noload += !load;
                     kh1_vita_dls_nostore += !store;
@@ -3299,7 +3414,7 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
             case KH1_GXM_PAL_READBACK: {
                 Target *s =
                     c->src && c->src <= KH1_CMD_TARGETS ? &tgt[c->src - 1] : 0;
-                u32 e;
+                u32 e, cbp, key, bin, bx[4], by[4];
                 if (!s || !s->mem)
                     break;
                 PC(PC_RB);
@@ -3307,12 +3422,29 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 pend_flush(s);
                 st(ST_RB_PEND);
                 pal_rb_slot = c->slot;
+                cbp = c->tex0_hi >> 5 & 0x3FFF;
+                key = r->tgt[c->src - 1];
                 /* 0.0.23 (rbcache=1): pal_rb already holds this target's
-                 * entries when nothing wrote it since they were read */
-                if (kh1_vita_rbcache && rb_src == s && rb_ver == s->wver &&
-                    rb_w == s->w && rb_h == s->h) {
-                    kh1_vita_rb_kept++;
-                    break;
+                 * entries when nothing wrote it since they were read (#257:
+                 * and from the same CBP: two CLUTs in one target are two reads) */
+                if (kh1_vita_rbcache) {
+                    u32 j, k = RB_RING;
+                    for (j = 0; j < (kh1_cmd_rbjoin ? RB_RING : 1u); j++) {
+                        u32 q = (rb_idx + RB_RING - j) % RB_RING; /* (the newest first) */
+                        if (rb_tag[q].src == s && rb_tag[q].ver == s->wver && rb_tag[q].w == s->w &&
+                            rb_tag[q].h == s->h && rb_tag[q].cbp == cbp && rb_tag[q].key == key) {
+                            k = q;
+                            break;
+                        }
+                    }
+                    if (k < RB_RING) {
+                        rb_idx = k;
+                        pal_rb = pal_rbs[k];
+                        kh1_vita_rb_kept++;
+                        if (fdump_live)
+                            kh1_vita_log("kh1-vgl:   readback slot %d (CBP %04x): kept in palette buffer %u\n", c->slot, cbp, k);
+                        break;
+                    }
                 }
                 if (kh1_cmd_rbjoin) {
                     /* the next buffer of the ring, once its draws are done;
@@ -3330,26 +3462,33 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                                2);
                 }
                 st(ST_RB_WAIT);
-                if (kh1_vita_rbcache && s->w >= 16 && s->h >= 16) {
-                    /* the 16 x 16 entries' rows copied out whole first (the
+                bin = rb_blocks(s, key, cbp, bx, by);
+                if (kh1_vita_rbcache) {
+                    /* the four 8 x 8 blocks' rows copied out whole first (the
                      * target is GPU memory, uncached for the CPU: one bus read
-                     * a word in the loop below) */
-                    u32 blk[256] __attribute__((aligned(16))), y;
-                    /* 0.0.25 (from 0.0.24): a row as four 16-byte NEON loads where the target allows them
-                     * (0.0.24 on the Vita: ~0.33 -> ~0.21 ms a readback against 256 single words) */
-                    if (!(s->stride & 3) && !((unsigned long)s->mem & 15))
-                        for (y = 0; y < 16; y++) {
-                            const u32 *rw = (const u32 *)s->mem + y * s->stride;
-                            uint32x4_t a0 = vld1q_u32(rw), a1 = vld1q_u32(rw + 4), a2 = vld1q_u32(rw + 8),
-                                       a3 = vld1q_u32(rw + 12);
-                            vst1q_u32(blk + y * 16, a0);
-                            vst1q_u32(blk + y * 16 + 4, a1);
-                            vst1q_u32(blk + y * 16 + 8, a2);
-                            vst1q_u32(blk + y * 16 + 12, a3);
+                     * a word in the loop below); a block outside the target reads 0 */
+                    u32 blk[256] __attribute__((aligned(16))), y, i;
+                    /* 0.0.25 (from 0.0.24): a row as 16-byte NEON loads where the target allows them
+                     * (0.0.24 on the Vita: ~0.33 -> ~0.21 ms a readback against 256 single words; #257: two a block row,
+                     * every block's x a multiple of 8) */
+                    int vec = !(s->stride & 3) && !((unsigned long)s->mem & 15);
+                    for (i = 0; i < 4; i++) {
+                        u32 *d = blk + (i >> 1) * 128 + (i & 1) * 8;
+                        if (!(bin >> i & 1)) {
+                            for (y = 0; y < 8; y++)
+                                memset(d + y * 16, 0, 32);
+                            continue;
                         }
-                    else
-                        for (y = 0; y < 16; y++)
-                            memcpy(blk + y * 16, (u32 *)s->mem + y * s->stride, 64);
+                        for (y = 0; y < 8; y++) {
+                            const u32 *rw = (const u32 *)s->mem + (by[i] + y) * s->stride + bx[i];
+                            if (vec) {
+                                uint32x4_t a0 = vld1q_u32(rw), a1 = vld1q_u32(rw + 4);
+                                vst1q_u32(d + y * 16, a0);
+                                vst1q_u32(d + y * 16 + 4, a1);
+                            } else
+                                memcpy(d + y * 16, rw, 32);
+                        }
+                    }
                     for (e = 0; e < 256; e++) {
                         u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1,
                             g = blk[p];
@@ -3359,17 +3498,35 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                 } else
                     for (e = 0; e < 256; e++) {
                         u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1,
-                            g = 0;
-                        if ((p >> 4) < s->h && (p & 15) < s->w)
-                            g = ((u32 *)s->mem)[(p >> 4) * s->stride +
-                                                (p & 15)];
+                            i = (p >> 3 & 1) | (p >> 6 & 2), g = 0;
+                        if (bin >> i & 1)
+                            g = ((u32 *)s->mem)[(by[i] + (p >> 4 & 7)) * s->stride + bx[i] + (p & 7)];
                         pal_rb[e] = (g & 0xffffff) |
                                     kh1_blend_load_alpha(g >> 24) << 24;
                     }
-                rb_src = s;
-                rb_ver = s->wver;
-                rb_w = s->w;
-                rb_h = s->h;
+                if (fdump_live) { /* (and the hash of what the read from the target's origin, before #257, gave) */
+                    u32 h = 2166136261u, h0 = 2166136261u, nd = 0;
+                    for (e = 0; e < 256; e++) {
+                        u32 p = (e & 0xe7) | (e & 8) << 1 | (e & 16) >> 1, g = 0, v;
+                        if ((p >> 4) < s->h && (p & 15) < s->w)
+                            g = ((u32 *)s->mem)[(p >> 4) * s->stride + (p & 15)];
+                        v = (g & 0xffffff) | kh1_blend_load_alpha(g >> 24) << 24;
+                        h = (h ^ pal_rb[e]) * 16777619u;
+                        h0 = (h0 ^ v) * 16777619u;
+                        nd += v != pal_rb[e];
+                    }
+                    kh1_vita_log("kh1-vgl:   readback slot %d (CBP %04x, target FBP %03x FBW %u): blocks at (%u,%u) (%u,%u) "
+                                 "(%u,%u) (%u,%u), inside %x; entries 0 %08x 1 %08x 128 %08x 255 %08x, hash %08x; "
+                                 "from the origin hash %08x, %u entries differ\n",
+                                 c->slot, cbp, key >> 8 & 0xFFF, key >> 20 & 63, bx[0], by[0], bx[1], by[1], bx[2], by[2],
+                                 bx[3], by[3], bin, pal_rb[0], pal_rb[1], pal_rb[128], pal_rb[255], h, h0, nd);
+                }
+                rb_tag[rb_idx].src = s;
+                rb_tag[rb_idx].ver = s->wver;
+                rb_tag[rb_idx].cbp = cbp;
+                rb_tag[rb_idx].key = key;
+                rb_tag[rb_idx].w = s->w;
+                rb_tag[rb_idx].h = s->h;
                 kh1_vita_rb_read++;
                 st(ST_RB_READ);
                 break;
@@ -3632,13 +3789,16 @@ static void kh1_vita_gxm_frame_in(const KH1CmdRec *r) {
                     texmiss_skip();
                     break;
                 }
-                if (c->keep) { /* bgkeep's copy: its six vertices go past the frame's own in the ring's copy */
-                    if (c->nv != 6 || stride != 32 || (u64)offset < r->vring.head ||
+                if (c->keep) { /* bgkeep's copy (keep 1) or a shadow chain's slot copy (keep 2, gxmrec.c shring): its six
+                                * vertices go past the frame's own in the ring's copy */
+                    const void *kv = c->keep == 2 ? (c->slot >= 0 && c->slot < SHR_MAX ? (const void *)kh1_gxm_shring_v[c->slot] : 0)
+                                                  : (const void *)rec.keep.v;
+                    if (!kv || c->nv != 6 || stride != 32 || (u64)offset < r->vring.head ||
                         (u64)offset + sizeof rec.keep.v > KH1_RING_VERTEX_BYTES) {
                         skip("vertex bounds");
                         break;
                     }
-                    memcpy(ring_data + offset, rec.keep.v, sizeof rec.keep.v);
+                    memcpy(ring_data + offset, kv, sizeof rec.keep.v);
                 } else
                 if (!(k && k->xv) &&
                     (u64)offset + (u64)c->nv * stride > r->vring.head) {
@@ -4338,6 +4498,10 @@ int kh1_vita_gxm_init(void) {
     pa_start();
     kh1_gxm_clear(&rec);
     rec.keep.on = 1; /* 2026-11-14 (gxmrec.h bgkeep): this backend draws the keep scene and its copy */
+    shring_config();
+    kh1_gxm_shring_on = 1; /* #256 (gxmrec.c shring): and the shadow chains' slot copies */
+    kh1_vita_log("kh1-vgl: shring=%d: the shadow chains' sprites %s\n", kh1_gxm_shring,
+                 kh1_gxm_shring ? "in one 3D scene, each sampling its chain's slot copy" : "each in a 3D scene of its own (as before)");
     ready = 1;
     return 0;
 }

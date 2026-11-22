@@ -3,14 +3,51 @@
 # .git file and its submodules' relative gitdirs resolve) and, for a worktree, the main repository's .git
 # directory read-only beside it.
 #   tools/host/docker/run.sh [command...]      default: make test
-# IMAGE (default kh1-host-test:1) and DOCKER_HOST (default: the kh1fast colima socket) can be set.
+# LIMIT (seconds, default 5400), NAME (the container's, default kh1-run-<pid>), IMAGE (default kh1-host-test:1) and
+# KH1_DOCKER_HOST (default: the kh1fast colima socket) can be set.  An ambient DOCKER_HOST is ignored on purpose
+# (#267): on this Mac it is often set to the default colima VM, which also has a kh1-host-test:1 image.
+# Exit status: the command's, 124 when the limit ended it, 128+N on signal N.
+#
+# The time limit ends the container, as in tests/host/linux_selftest.sh (#262): `timeout -k 30 LIMIT` runs the
+# command inside, under `docker run --init` (tini as PID 1 passes signals on), and SIGTERM / SIGINT / SIGHUP /
+# SIGALRM here run `docker stop` on the named container.  With a terminal on stdin and stdout the container gets
+# -it and runs in the foreground (`timeout --foreground`, so the command can read the terminal; then the limit
+# does not reach the command's own children); without one, docker run goes in the background so the traps run.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 image=${IMAGE:-kh1-host-test:1}
-export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
+limit=${LIMIT:-5400}
+name=${NAME:-kh1-run-$$}
+export DOCKER_HOST=${KH1_DOCKER_HOST:-unix://$HOME/.colima/kh1fast/docker.sock}
 mounts=(-v "$root:$root")
 common=$(cd "$root" && cd "$(git rev-parse --git-common-dir)" && pwd)
 case "$common/" in "$root"/*) ;; *) mounts+=(-v "$common:$common:ro") ;; esac
 [ $# -gt 0 ] || set -- make test
-tty=(); [ -t 0 ] && [ -t 1 ] && tty=(-it)
-exec docker run --rm ${tty[@]+"${tty[@]}"} --platform linux/amd64 "${mounts[@]}" -w "$root" "$image" "$@"
+run=(docker run --rm --init --name "$name" --platform linux/amd64 "${mounts[@]}" -w "$root")
+
+if [ -t 0 ] && [ -t 1 ]; then
+  exec "${run[@]}" -it "$image" timeout --foreground -k 30 "$limit" "$@"
+fi
+
+stopped=0
+stop() {
+  stopped=$1
+  echo "run.sh: signal $1, stopping container $name" >&2
+  docker stop -t 10 "$name" > /dev/null 2>&1 || true
+}
+trap 'stop 15' TERM; trap 'stop 2' INT; trap 'stop 1' HUP; trap 'stop 14' ALRM
+
+"${run[@]}" "$image" timeout -k 30 "$limit" "$@" &
+pid=$!
+rc=0
+# wait returns early (>128) when a trapped signal comes in; wait again for docker run to see the container go.
+while :; do
+  wait "$pid" && rc=0 || rc=$?
+  kill -0 "$pid" 2> /dev/null || break
+done
+if [ "$stopped" != 0 ]; then rc=$((128 + stopped)); fi
+case $rc in
+  124) echo "run.sh: the ${limit}s limit ended the command" >&2 ;;
+  137) echo "run.sh: killed (the limit's -k 30 or docker stop)" >&2 ;;
+esac
+exit "$rc"

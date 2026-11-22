@@ -216,7 +216,39 @@ static void g_hook(u32 p, const KH1GsVert *v, u32 n, u32 state) {
 
 /* a SPRITE drawn into the model's pixels when gsmem.c can (kh1_gsmem_sprite), else 0; flat: session
  * 95's fill of an untextured one for the present instead (kh1_gsmem_flat_sprite, after the draw is marked) */
+/* issue 229 (docs/ppp-native.md "The sprite path's hooks"; config pppsprfast=, host KH1_HOST_PPPSPRFAST; 1 the
+ * default): a sprite whose PRIM alone makes both of gsmem.c's sprite models refuse it (kh1_gsmem_sprite needs TME and
+ * FST, kh1_gsmem_flat_sprite FST when textured, neither takes FGE, which gs_sprite gives no fog for) is answered 0 with
+ * the wrappers' own steps (kh1_gsmem_sprite_none), without the sprite's description built and read: the effects'
+ * sprites (PRIM 0x56, TME without FST) went through it twice each.  0 the off switch; 2 the check mode: the
+ * description is built and both models called, which must refuse it (kh1_gs_sprfast_bad otherwise) */
+int kh1_gs_sprfast = 1;
+u32 kh1_gs_sprfast_n, kh1_gs_sprfast_chk, kh1_gs_sprfast_bad;
+void kh1_gsmem_sprite_none(void);
+static int gs_sprite_full(u32 p, const KH1GsContext *c, int flat, int direct);
+char *getenv(const char *);
+int atoi(const char *);
 static int gs_sprite(u32 p, const KH1GsContext *c, int flat) {
+    static int env;
+    if (!env) { /* the host's KH1_HOST_PPPSPRFAST (the Vita's config.txt pppsprfast=, read before any send) */
+        const char *e = getenv("KH1_HOST_PPPSPRFAST");
+        env = 1;
+        if (e) kh1_gs_sprfast = atoi(e);
+    }
+    if (kh1_gs_sprfast && ((p & 7) != 6 || p >> 5 & 1 || (p & 0x110) == 0x10)) {
+        if (kh1_gs_sprfast == 2 && ck != 2) {
+            kh1_gs_sprfast_chk++;
+            kh1_gs_sprfast_bad += gs_sprite_full(p, c, flat, 1) != 0;
+        }
+        kh1_gs_sprfast_n++;
+        if (ck == 2) return 0; /* (pppsprite=2's second run: answered, not made, as g_spr does) */
+        kh1_gsmem_sprite_none();
+        return 0;
+    }
+    return gs_sprite_full(p, c, flat, 0);
+}
+/* direct: the model called without the pppsprite check's log (pppsprfast=2's look) */
+static int gs_sprite_full(u32 p, const KH1GsContext *c, int flat, int direct) {
     KH1GsSprite s;
     s.prim = p;
     s.frame_lo = c->frame.lo; s.frame_hi = c->frame.hi; s.zbuf_hi = c->zbuf.hi; s.test_lo = c->test.lo;
@@ -237,6 +269,7 @@ static int gs_sprite(u32 p, const KH1GsContext *c, int flat) {
      * trace keep the renderer's u */
     s.uorg = gs_sw && (gs_swhat & (KH1_FS_U | KH1_FS_UOWN)) == KH1_FS_U ? gs_sx0 : 0;
     s.quad = 0;
+    if (direct) return flat ? kh1_gsmem_flat_sprite(&s) : kh1_gsmem_sprite(&s);
     return g_spr(&s, flat);
 }
 
@@ -909,14 +942,24 @@ static void spr_vert(KH1GsDraw *k, const KH1GsContext *c, KH1GsVert *o, const u3
     o->s = gs.st.lo;
     o->t = gs.st.hi;
 }
+/* issue 229 (pppprof=1, set by dmawalk.c while w_ppp's parts are timed): the loops' own split, a clock read between
+ * parts: 0 the TEX0 and A+D writes (the CLUT load and its hooks among them), 1 the draw state found and the vertices,
+ * 2 the recorder's primitive hook, 3 GS memory's sprite models and draw */
+extern u32 (*kh1_vu1_clock)(void);
+int kh1_gs_spr_prof;
+u32 kh1_gs_spr_us[4];
+#define SP_T(part) do { if (sp) { u32 t_ = kh1_vu1_clock(); kh1_gs_spr_us[part] += t_ - sp_t; sp_t = t_; } } while (0)
 u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0) {
-    u32 m, p;
+    u32 m, p, sp_t = 0;
+    int sp = kh1_gs_spr_prof && kh1_vu1_clock;
+    if (sp) sp_t = kh1_vu1_clock();
     for (m = 0; m < nloop; m++, q += 28) {
         KH1GsDraw *k;
         KH1GsContext *c;
         if (!spr_ad_ok(q[6] & 0xFF) || q[19] >> 15 & 1 || q[27] >> 15 & 1) break;
         kh1_gs_write(desc0, q[0], q[1]); /* kh1_gs_packed(6 / 7) */
         kh1_gs_write(q[6] & 0xFF, q[4], q[5]); /* (0xE) */
+        SP_T(0);
         p = gs_prim();
         if ((p & 7) == 6 && !gs.nvert) gs_find(p);
         if ((p & 7) != 6 || gs.nvert || cur >= DRAWS) {
@@ -941,13 +984,16 @@ u32 kh1_gs_packed_sprite(const u32 *q, u32 nloop, u32 desc0) {
         gs.st.hi = q[21];
         spr_vert(k, c, &vq[1], q + 24);
         gs.nvert = 2;
+        SP_T(1);
         g_hook(p, vq, 2, cur);
+        SP_T(2);
         k->draws++;
         if (!gs_sprite(p, c, 0)) {
             g_draw(c);
             gs_sprite(p, c, 1);
         }
         gs.nvert = 0;
+        SP_T(3);
     }
     kh1_gs_spr_loops += m;
     return m;

@@ -322,6 +322,12 @@ static u32 oc_lo, oc_hi, oc_ta, oc_tb, oc_id;
 void kh1_gsmem_rep_key(u32 *k);
 extern int kh1_gsmem_pppskip;
 u32 kh1_pipes_rep_n, kh1_pipes_rep_chk, kh1_pipes_rep_bad;
+/* issue 229 (gsmem.c kh1_gsmem_pppskip1, config pppskip1=): a load that was put is kept too when the same load next would
+ * be left out (end of on_clut); rep1: the repeats taken from such a memo (rep1_chk: those pppskip=2 did in full) */
+extern int kh1_gsmem_pppskip1;
+u32 kh1_pipes_rep1_n, kh1_pipes_rep1_chk;
+static u32 rp_first;
+static int pal_known(u32 id, u32 n);
 static u32 rp_ok, rp_lo, rp_hi, rp_ta, rp_tb, rp_use, rp_frame, rp_cls, rp_key[6];
 static s16 rp_slot;
 static int rp_same(u32 lo, u32 hi, const KH1GsState *s) {
@@ -342,12 +348,16 @@ static void on_clut(u32 lo, u32 hi) {
             kh1_pipes_cls_n[0][rp_cls]++;
             kh1_pipes_clut_skipped++;
             kh1_pipes_rep_n++;
+            kh1_pipes_rep1_n += rp_first; /* (issue 229: kept from a load that was put) */
+            rp_first = 0;
             return; /* (not timed: two clock reads were most of it) */
         }
         chk = 1;
         kh1_pipes_rep_chk++;
+        kh1_pipes_rep1_chk += rp_first;
     }
     rp_ok = 0;
+    rp_first = 0;
     t0 = kh1_vu1_clock ? kh1_vu1_clock() : 0;
     n = (u32)kh1_gsmem_clut(lo, hi, s->texa.lo, s->texa.hi, pal_buf);
     id = kh1_gsmem_clut_id();
@@ -363,6 +373,7 @@ static void on_clut(u32 lo, u32 hi) {
             kh1_pipes_clut_skipped++;
             if (!t1_in && pal->slot[slot].use == pal->use) { /* issue 223: kept (rp_same) */
                 rp_ok = 1;
+                rp_first = 0;
                 rp_lo = lo;
                 rp_hi = hi;
                 rp_ta = s->texa.lo;
@@ -401,6 +412,27 @@ static void on_clut(u32 lo, u32 hi) {
     kh1_recq_put(r_clut, a, 4, 0, 0);
     a_pslot = (s16)slot;
     tex_look = pal_look = 1;
+    /* issue 229 (kh1_gsmem_pppskip1): the same load next, with nothing read above changed, would be left out by clutskip:
+     * the same id and TEX0 / TEXA as oc_*, pal_get's answer the slot just bound (pal_known, a hit on the newest slot,
+     * no fill), its source in no drawn page.  Kept here, so a run of identical loads is left out from its second */
+    if (kh1_gsmem_pppskip && kh1_gsmem_pppskip1 && kh1_pipes_clutskip && !t1_in && slot >= 0 && id && n &&
+        pal_known(id, n) == slot && pal->slot[slot].use == pal->use) {
+        u32 cpsm = hi >> 19 & 15, cbp = hi >> 5 & 0x3FFF, b8 = (lo >> 20 & 7) == 3;
+        if (cpsm == 1) cpsm = 0;
+        if (!kh1_gsmem_drawn(cpsm, cbp, 1, 0, 0) && !kh1_gsmem_drawn(cpsm, cbp, 1, b8 ? 15 : 7, b8 ? 15 : 1)) {
+            rp_ok = 1;
+            rp_first = 1;
+            rp_lo = lo;
+            rp_hi = hi;
+            rp_ta = s->texa.lo;
+            rp_tb = s->texa.hi;
+            rp_slot = a_pslot;
+            rp_use = pal->use;
+            rp_frame = pal->frame;
+            rp_cls = (u32)cls_clut(lo, hi);
+            kh1_gsmem_rep_key(rp_key);
+        }
+    }
     if (kh1_vu1_clock) {
         u32 dt = kh1_vu1_clock() - t0;
         kh1_pipes_clut_us += dt;
@@ -1035,6 +1067,46 @@ static u32 gc_prim_chunk(const KH1VertCtx *vc, u32 prim, const KH1GsVert *v, u32
     kh1_pipes_gc_prims++;
     return 1 + nper * GC_GQ;
 }
+/* issue 229 (docs/ppp-native.md "The sprite's GPU vertices"; config pppsprconv=, host KH1_HOST_PPPSPRCONV; 1 the
+ * default): a SPRITE's chunk for pppgpu's runs (pg_prim_hook) with the same bytes as gc_prim_chunk's, with less work.
+ * gc_prim_chunk takes it through primasm.c's assembler (a cleared KH1PrimAsm, two kicks: its six corners (x0 y0)
+ * (x1 y0) (x0 y1) (x0 y1) (x1 y0) (x1 y1), each the second vertex with the X, U and S of one vertex and the Y, V and
+ * T of the other) and converts all six (kh1_vertex_of).  A GPU vertex's x and s come from the corner's X and U or S
+ * alone, its y and t from its Y and V or T, the rest from the second vertex: so the two diagonal corners are
+ * converted (one kh1_vertex_of call of two vertices) and the other four are those two's fields put together.  0 the
+ * off switch (gc_prim_chunk); 2 the check mode: gc_prim_chunk makes the chunk again, which must be the same bytes,
+ * and both makers are timed on the same sprites */
+int kh1_pipes_pppsprconv = 1;
+u32 kh1_pipes_ps_n, kh1_pipes_ps_chk_n, kh1_pipes_ps_chk_bad, kh1_pipes_ps_chk_us[2];
+static u32 ps_chunk(const KH1VertCtx *vc, u32 prim, const KH1GsVert *v, u32 *o) {
+    KH1PaVert in[2];
+    KH1GpuVert d[2], *gv = (KH1GpuVert *)(o + 4);
+    const KH1PaVert *v0 = (const KH1PaVert *)&v[0], *v1 = (const KH1PaVert *)&v[1];
+    in[0] = *v1; /* corner (x0 y0): the second vertex with the first's X, Y, U, V, S and T */
+    in[0].xy = v0->xy;
+    in[0].uv = v0->uv;
+    in[0].s = v0->s;
+    in[0].t = v0->t;
+    in[1] = *v1; /* corner (x1 y1) */
+    kh1_vertex_of(vc, in, 2, d);
+    gv[0] = d[0];
+    gv[1] = d[0]; /* (x1 y0) */
+    gv[1].x = d[1].x;
+    gv[1].s = d[1].s;
+    gv[2] = d[0]; /* (x0 y1) */
+    gv[2].y = d[1].y;
+    gv[2].t = d[1].t;
+    gv[3] = gv[2];
+    gv[4] = gv[1];
+    gv[5] = d[1];
+    if (vc->lift) kh1_vertex_lift(vc, gv, 6);
+    o[0] = prim_sig(prim, v, 2);
+    o[1] = 6;
+    o[2] = o[3] = 0;
+    kh1_pipes_gc_prims++;
+    kh1_pipes_ps_n++;
+    return 1 + 6 * GC_GQ;
+}
 /* a strip's chunk at o (returned: its qwords) */
 static u32 gc_strip_chunk(const KH1VertCtx *vc, u32 prim, const u32 *d, u32 n, u32 *o) {
     const u32 *m = d;
@@ -1576,7 +1648,25 @@ static void pg_prim_hook(u32 prim, const KH1GsVert *v, u32 n, u32 state) {
     if (pp) pp_mark(-1);
     timed = kh1_vu1_clock && !(++gc_seq & 7);
     if (timed) t0 = kh1_vu1_clock();
-    nq = gc_prim_chunk(&pg_vc, prim, v, n, pg_buf + pg_qw * 4);
+    if (kh1_pipes_pppsprconv && (prim & 7) == 6 && n == 2) { /* issue 229 */
+        nq = ps_chunk(&pg_vc, prim, v, pg_buf + pg_qw * 4);
+        if (kh1_pipes_pppsprconv == 2) { /* (check mode: gc_prim_chunk's bytes, both timed on this sprite) */
+            u32 p0 = kh1_pipes_gc_prims, s0 = kh1_pipes_gc_short, c0 = 0, c1 = 0, c2 = 0;
+            if (kh1_vu1_clock) c0 = kh1_vu1_clock();
+            nq = ps_chunk(&pg_vc, prim, v, pg_chk);
+            if (kh1_vu1_clock) c1 = kh1_vu1_clock();
+            kh1_pipes_ps_chk_bad += gc_prim_chunk(&pg_vc, prim, v, n, pg_chk) != nq ||
+                                    memcmp(pg_chk, pg_buf + pg_qw * 4, nq * 16) != 0;
+            if (kh1_vu1_clock) c2 = kh1_vu1_clock();
+            kh1_pipes_ps_chk_us[0] += c1 - c0;
+            kh1_pipes_ps_chk_us[1] += c2 - c1;
+            kh1_pipes_ps_chk_n++;
+            kh1_pipes_ps_n--;
+            kh1_pipes_gc_prims = p0;
+            kh1_pipes_gc_short = s0;
+        }
+    } else
+        nq = gc_prim_chunk(&pg_vc, prim, v, n, pg_buf + pg_qw * 4);
     if (timed) kh1_pipes_gc_us += (kh1_vu1_clock() - t0) * 8;
     if (kh1_pipes_pppgpu == 2) { /* (check mode: the chunk again, with a context of its own) */
         KH1VertCtx vc;
@@ -1792,6 +1882,9 @@ static void pc_report(void) {
            "gs_strip and pc_strip_chunk)\n", kh1_pipes_pppquad, kh1_pipes_pq_strips, kh1_pipes_pq_verts,
            kh1_pipes_pq_reused, kh1_pipes_pq_tris, kh1_pipes_pq_chk_n, kh1_pipes_pq_chk_bad, kh1_pipes_pq_chk_us[0],
            kh1_pipes_pq_chk_us[1]);
+    printf("kh1-host: pppsprconv=%d: %u sprites of pppgpu's runs made from two converted corners; check mode: %u "
+           "compared, %u not the same bytes (%u us here, %u us in gc_prim_chunk)\n", kh1_pipes_pppsprconv, kh1_pipes_ps_n,
+           kh1_pipes_ps_chk_n, kh1_pipes_ps_chk_bad, kh1_pipes_ps_chk_us[0], kh1_pipes_ps_chk_us[1]);
 }
 #endif
 int kh1_pipes_ppp_begin(void) {
@@ -1803,6 +1896,8 @@ int kh1_pipes_ppp_begin(void) {
         if (e) kh1_pipes_pppconv = atoi(e);
         e = getenv("KH1_HOST_PPPQUAD"); /* issue 251 */
         if (e) kh1_pipes_pppquad = atoi(e);
+        e = getenv("KH1_HOST_PPPSPRCONV"); /* issue 229 */
+        if (e) kh1_pipes_pppsprconv = atoi(e);
         atexit(pc_report);
     }
 #endif

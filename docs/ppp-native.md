@@ -589,3 +589,271 @@ follows that window's header. Only the order of the log lines changed: what each
 not. The opt-in `kh1-profile:` lines stay before the header, because `tools/vita/analyze_deep_profile.py` reads them
 that way. When reading logs from before this change (0.7.x and the 2026-11-20 run), pair a header's `gs worker ops`
 with the counter lines printed just before the next header.
+
+## The sprite path measured in Vita3K, and its hooks cut (issue 229)
+
+Issue 223 (above) took the `tt` event's sprite loops in bulk (`pppsprite`) and left out repeated CLUT loads
+(`pppskip`). On the host its gain was almost all `pppskip`'s, and the host's `pppprof` shares were partly the cost of
+reading the clock under qemu. This section measures the same scene in Vita3K, splits the sprite loop, and cuts its
+largest part.
+
+**Vita3K is not the console.** Its times only rank the parts of `w_ppp` against each other. All milliseconds below
+are Vita3K's, and each time claim has a work count next to it that falls with it. The console run that would confirm
+the change is at the end of the section.
+
+### How it was measured
+
+The `tt` route in Vita3K (`tt_vita.txt`, `goto=3,0,0`, `mc=ux0:data/kh1/mc-autopilot`, `skipscenes=1`, `cdasync=0`,
+`snd=0`), stopped at frame 5,800. The figures add up the watchdog windows whose header frame falls in
+`tt-first-district-event` (frames 3,600-5,700): 17 windows, 18 in some runs. Since issue 252 each window's lines
+follow its header. Runs are in `runtime/autopilot/runs/auto-229-1/`. VPKs: the base is
+`build/VPK/kh1-229-base.vpk` (this branch's starting commit, SHA-1 bfc9d4e0) and the change is
+`build/VPK/kh1-229-new3.vpk` (= `KH-Vita-0.0.71.vpk`, SHA-1 3b39e17f).
+
+### Step 1: issue 223's switches in Vita3K (base VPK, `pppprof=1`)
+
+| run | w_ppp | KiB | us a KiB | registers | CLUT loads (pipes' own) |
+| --- | --- | --- | --- | --- | --- |
+| defaults, run 1 / 2 | 1,132 / 1,217 ms | 35,483 / 35,536 | 31.9 / 34.2 | 936 / 1,004 | 70 / 74 |
+| `pppsprite=0 pppskip=0`, run 1 / 2 | 1,473 / 1,549 ms | 35,558 / 36,372 | 41.4 / 42.6 | 1,275 / 1,332 | 214 / 225 |
+
+In Vita3K issue 223 cuts `w_ppp` by about 20 % a KiB, as it did on the host. The registers part, where the sprite
+loops are timed, is still 83 % of `w_ppp`. The hooks' parts change little (draw state 125-147 ms, conversion and put
+206-230 ms).
+
+### Step 2: the sprite loop split (`pppprof=1`)
+
+`pppprof=1` now also times the sprite loops (`dmawalk.c` `spr_loops`, two clock reads a block of loops) and splits
+each loop in `gsregs.c` `kh1_gs_packed_sprite`. The split reads the clock four times a loop. The watchdog prints a
+second `pppprof=1:` line:
+
+```text
+kh1-vita: pppprof=1: sprite loops M ms (B blocks, inside the registers): writes W, state and vertices S, primitive hook H, GS memory G
+```
+
+| part (a loop) | what it holds | Vita3K, 3 runs |
+| --- | --- | --- |
+| writes | the TEX0 and A+D writes: the CLUT load and its hooks, `kh1_gsmem_tex0`'s repeat memo, `on_clut` | 151-161 ms |
+| state and vertices | `gs_find` (the draw record, the texture target's memo), the two vertices | 132-138 ms |
+| primitive hook | pppgpu's `pg_prim_hook`: the run check and `gc_prim_chunk` (the sprite's six GPU vertices) | 362-383 ms |
+| GS memory | `gs_sprite` twice (both of GS memory's sprite models refuse these sprites) and `kh1_gsmem_draw` | 50-72 ms |
+| sprite loops in all | about 134,000 loops | 778-831 of w_ppp's 1,316-1,396 ms |
+
+Clock reads inflate every part in Vita3K, and the hook more than the others because pipes.c's own `pp_mark` reads
+the clock inside it. Even so, the ranking is clear: the primitive hook is about half of the sprite loop. Issue 223's
+two follow-ups are much smaller. GS memory (the sprite descriptions built for nothing, item 1 of the issue) is under
+a tenth of the loop. The first repeat of a CLUT load (item 2) shows up as about 4,800 loads per scene, against about
+150,000 already left out. Most of the hook's time is `gc_prim_chunk`. For a sprite, that function clears a
+`KH1PrimAsm`, kicks both vertices through `primasm.c`'s assembler to get six corners, then converts all six
+(`kh1_vertex_of`: float position, depth, S/T/Q, colour each).
+
+### The changes
+
+All three are on by default, each with an off switch and a check mode. They apply only where noted.
+
+- **`pppsprconv=1`** (`config.txt`; host `KH1_HOST_PPPSPRCONV`; pipes.c `ps_chunk`, in `pg_prim_hook`). A SPRITE that
+  joins a pppgpu run has its chunk made from its two diagonal corners. A GPU vertex's x and s come only from the
+  corner's X and U or S. Its y and t come only from its Y and V or T. Everything else comes from the second vertex.
+  So one `kh1_vertex_of` call converts two corners, (x0 y0) and (x1 y1), and the other four corners are built from
+  those two's fields in the assembler's order. `kh1_vertex_lift`, the signature (`prim_sig`) and the chunk's header
+  are as before, and the bytes are `gc_prim_chunk`'s. `pppsprconv=0` is the off switch. `pppsprconv=2` is the check
+  mode: `gc_prim_chunk` makes every such chunk again, the two must be the same bytes, and both makers are timed on the
+  same sprites.
+- **`pppsprfast=1`** (`config.txt`; host `KH1_HOST_PPPSPRFAST`, read at the first sprite; gsregs.c `gs_sprite`). Some
+  sprites are refused by both of gsmem.c's models on their PRIM alone: no SPRITE, FGE (`gs_sprite` gives no fog), or
+  TME without FST, which covers the effects' PRIM 0x56. These get the models' wrapper steps
+  (`kh1_gsmem_sprite_none`: `sb_why` and the waiting blocks) without the sprite description being built. Before, it
+  was built twice per sprite. `pppsprfast=0` is the off switch. `pppsprfast=2` is the check mode: the description is
+  built, both models are called, and both must refuse.
+- **`pppskip1=1`** (`config.txt`; host `KH1_HOST_PPPSKIP1`; only with `pppskip` on and only inside `w_ppp`). gsmem.c
+  `kh1_gsmem_tex0` now also memoises a load that stored its entries. The next identical load would find those entries
+  by the same keys (`clut_done`, `clut_done_how`) and go the `same` way. pipes.c `on_clut` also memoises a load that
+  was put, when the identical load next would be left out by clutskip: same id and TEX0 / TEXA, `pal_known`'s answer
+  is the slot just bound and is the newest, and the source is in no drawn page. A run of identical loads is then
+  answered from its second load, not its third. `pppskip1=0` is the off switch. `pppskip=2` checks these repeats along
+  with issue 223's.
+
+The watchdog's new line (the host prints the same at the end):
+
+```text
+kh1-vita: pppsprfast=1: N sprite models refused by PRIM, check C / B bad; pppskip1=1: L CLUT loads and P palette answers repeated from a first load, C1 / C2 checked; pppsprconv=1: S sprites from two corners, check C / B bad (U us here, V us in gc_prim_chunk)
+```
+
+### Checked
+
+Host: ARM build under qemu (`kh1-armx`), the `tt` route to frame 5,800 (`KH1_HOST_VITALIKE=1 KH1_HOST_TRACE=2
+KH1_HOST_GSQ=1 KH1_HOST_RECQ=1 KH1_HOST_GPUQ=1 KH1_HOST_GSQ_CHECK=250 KH1_HOST_PPPPROF=1 KH1_HOST_CLOCK=2`). Logs are
+in the worktree's `build/runs/` (not kept in Git).
+
+| run | result |
+| --- | --- |
+| `PPPSPRCONV=2 PPPSPRFAST=2 PPPSPRITE=2 PPPSKIP=2 PPPGPU=2` (`c10`) | **144,557 sprite chunks compared, 0 not the same bytes**; **289,114 sprite-model calls looked at, 0 not refused**; 144,557 sprite loops compared, 0 with differences; 164,523 / 156,038 repeats done in full (5,856 / 209 of them from a first load), 0 / 0 not the same; 173,004 pppgpu joins, 0 with a state op or lookup, 0 chunks different |
+| picture hashes every 301 frames from 3,611 (`kh1-arm-gxm`, `KH1_HOST_GXM=301 KH1_HOST_GXM_START=3601 KH1_HOST_GXM_HASH=1`), base (`g0`) against this branch (`g1`) | **all 24 hash lines (display, 3D and slot targets of 8 frames) identical** |
+| GS digests every 250 frames (`tools/host/hashsum.sh`), every run of both builds | memory and registers (`memreg` `b0495463`) **identical, 23 / 23** |
+
+The digest's `state` part, which also hashes gsmem's counts, is the same in every run of one build: `49415d56` in
+three base runs and `659cc9af` in nine runs of this branch. The two builds differ from frame 3,500 on. The change
+that causes it is not one of the three switches: it shows with all three off from the first frame (`t70`), and with
+only the restructured `gs_sprite` built in. At that frame only one count differs, `clut_loads` (891 fewer). A trace
+of every `kh1_gsmem_tex0` call from frame 3,250 on (`KH1_HOST_GSQ=0`) shows the same number of TEX0 writes in both
+builds. In one PACKED tag (dmawalk.c `gif_qword`, register 6, 27 times a frame), though, the value differs: the base
+writes `00008078_00007915`, which looks like a 12.4 XY pair, and this branch writes `45050aa0_c3ef8000`, two floats.
+Both builds run the same game code and only the stack layout differs. The most likely cause is a send that carries
+an uninitialised word from the stack, and that word sometimes has a CLD that loads. Pixels and registers are
+unaffected. This is open work, separate from this change (below).
+
+Vita3K (`kh1-229-new3.vpk`), the whole route, every check mode on (`chk`, `chk2`, `chk4`): **147,670-147,678 sprite
+chunks compared, 0 not the same bytes**; 295,340-295,356 sprite-model calls looked at, 0 not refused; 167,604 CLUT
+and 158,806 palette repeats done in full, 0 / 0 not the same. `pppsprite=2` counted 1, 1 and 3 loops "with
+differences" out of about 147,670. With this change's three switches off (`chk3`) it counted 1 as well, so the count
+does not come from these switches. It was 0 in a run of an earlier build without `pppgpu=2` (`new-chk`), 0 in one run
+of the base VPK with `pppsprite=2 pppskip=2 pppgpu=2` (`base-chk`), and 0 on the host with every check on. Identical
+runs give 1, 1 or 3, so these few runs cannot separate the builds. One explanation would fit both this and the stack
+word below: the check reads the same record qwords twice (decoder, then register by register), so a word that changes
+between the two reads shows up as a difference.
+
+### Measured (Vita3K)
+
+`pppprof=2` (w_ppp's whole time, two clock reads a call) on the event's windows. Runs alternated, on then off:
+
+| run | on (defaults) | off (`pppsprconv=0 pppsprfast=0 pppskip1=0`) |
+| --- | --- | --- |
+| 1 | 955 ms for 35,444 KiB, **26.9 us a KiB** | 980 ms for 35,529 KiB, 27.6 |
+| 2 | 853 ms for 36,508 KiB, **23.4** | 945 ms for 35,532 KiB, 26.6 |
+| 3 | 922 ms for 36,172 KiB, **25.5** | 983 ms for 35,606 KiB, 27.6 |
+| mean | **25.3 us a KiB** | 27.3 us a KiB (**-7 %**) |
+
+`pppsprconv=0` alone (the other two on) gave 32.4 and 26.9. Issue 223's switches and these three all off gave 36.0.
+The spread between runs is 2-4 us a KiB, about as large as the change. The three on runs are all lower than the mean
+of the off runs, but one of them (26.9) is above the lowest off run (26.6).
+
+Same sprites, in one run (the check mode times both makers on each sprite): **Vita3K 74-79 ms here against 218-228
+ms in `gc_prim_chunk` for about 147,670 sprites (-66 %, about 0.98 us a sprite)**. On the host under qemu it is 279
+ms against 509 ms for 144,557 sprites (-45 %).
+
+The split, `pppprof=1`, one run each:
+
+| part | on (`p-on`) | off (`p-off`) |
+| --- | --- | --- |
+| w_ppp, us a KiB | 36.8 | 40.0 |
+| sprite loops: primitive hook | 306 ms | 404 ms |
+| sprite loops: GS memory | 58 ms | 82 ms |
+| sprite loops: writes / state and vertices | 163 / 138 ms | 163 / 148 ms |
+| hooks' conversion and put (all of w_ppp) | 134 ms | 223 ms |
+| gsconv (all of w_ppp) | 122 ms | 225 ms |
+
+Work counts per event scene (17 windows): about 134,000 sprite chunks made from two corners, each converting 2
+vertices instead of 6, with no assembler run; about 268,000 sprite-model calls answered by PRIM (two a sprite); about
+4,800 CLUT loads and 1-2 palette answers repeated from a first load.
+
+Read together, the sprite chunk (`pppsprconv`) is what moves `w_ppp`. Its same-sprite saving, about 130 ms per scene
+in Vita3K, is the fall of the hooks' and gsconv's parts, and it is about the size of the fall in w_ppp's whole time
+(about 2 us a KiB of 35,500 KiB, ~70 ms in `pppprof=2`'s runs). `pppsprfast` takes a quarter to a third off the GS
+memory part, about 20 ms per scene. `pppskip1` does not move anything measurable: about 4,800 loads per scene, against
+about 150,000 repeats issue 223 already leaves out. These are Vita3K's times and are not evidence for the console.
+
+### The console run that would confirm it
+
+The owner's Traverse Town event (`goto=3,0,0` or a save before the First District's arrival event): two launches of
+this VPK, one with `pppsprconv=0 pppsprfast=0 pppskip1=0` and one with the defaults, `pppprof=2` in both, each held
+through the event (frames 3,600-5,700 of the `tt` route). Compare `w_ppp_ref`'s ms per KiB in the event's windows
+(`gs worker ops` line, or the `pppprof=1: w_ppp` line), the GS worker's busy ms and the pictures per window. The
+`pppsprfast=` line must show sprites made from two corners in those windows. Expected (not measured): `w_ppp_ref` a
+few per cent lower. In the owner's November 19 Traverse Town fight (issue 215 above) the GS worker's core was full;
+the picture rate moves only where that thread is the limit. `pppsprconv=2` once gives the same-sprite timing on the A9.
+
+### What is left
+
+- The sprite loop's other parts: the writes (TEX0 and A+D per sprite: the CLUT memo and `on_clut`'s stamps, about
+  a fifth of the loop) and the run check and copy in the hook. A run of sprites whose TEX0, A+D and PRIM are all the
+  record before's could skip the writes' memo checks as a block, but each record still writes them into the GS
+  model, so this needs its own check.
+- The PACKED TEX0 word that followed the build (above): found and fixed in issue 263 (below, "The model builders'
+  TEX0 slot"). It was not the stack: it was a scratchpad slot the model builders read before writing it.
+- `pppsprite=2` together with `pppgpu=2` counts 1-3 loops "with differences" a run in Vita3K (0 on the host, 0 in
+  one base VPK run). It is not caused by this change's switches (it shows with them off). Whether it is a word that
+  changes between the check's two reads or a real difference is not known yet. Issue 263's fix (below) leaves it
+  unchanged (2 in one run), and it is a different cause: the check never sees the builders' set-up packets.
+
+## The model builders' TEX0 slot (issue 263)
+
+Issue 229 (above) found that the GS digests' `state` part on the host's `tt` route followed the build: `49415d56` for
+one build, `659cc9af` for another that differed only in unrelated code, from frame 3,500 on. Memory and registers
+(`memreg` `b0495463`) were the same. The only count that differed was `clut_loads`, and the cause was one PACKED word.
+
+### The word and its sender
+
+The word is an A+D write of TEX0_1, the first of a 4-register A+D set-up (TEX0_1, ALPHA_1, ZBUF_1, CLAMP_1; tag
+`00000000eeeeeeee_4000000000008001`). It sits in a PPP batch chain at tadr 0x02642870 and is sent 27 times a frame from
+frame 3,240. Its sender is `func_001aaf88` (`opdma.c`, the model draw dispatch). The packet is the per-call GS set-up
+that the VU0 model builders write. On this route that is `func_001b3870`, run as `kh1_vu0rn_func_001b3870` in
+`host/port/vu0r_native.c`.
+
+Host diagnostics, all opt-in, found it: `KH1_HOST_TEX0LOG=FRAME[:N]` (`dmawalk.c`: a line per PACKED TEX0 qword with
+its sender, chain address and tag), `KH1_HOST_B8198LOG=FRAME[:N]` (`vu0r.c`: a line per `func_001b8198` call),
+`KH1_HOST_VU0RPOISON=B` (`vu0r.c`: the builders' TEX0 slot filled with the byte B before each call) and
+`KH1_HOST_STACKPOISON=B` (`ppp.c`: 16 KiB of stack below each draw filled with B).
+
+### The cause
+
+Each builder builds its GS set-up in the scratchpad block it takes (`D_00372EA8[D_00372EA0]`) and sends it for every
+command. TEX0 comes from the block's +288, with A+D register 6 at +296. Only the textured commands (types 2, 3, 6, 7
+and 8) write +288. The original code does the same: in `src/asm/vu0_render_2.s` the `sw $v0,288($s6)` (or `$s5`) is
+only in the jump tables' textured cases, for example at 0x001B4898, 0x001B5960, 0x001B6380, 0x001AC148, 0x001AD4AC,
+0x001AE964 and 0x001AF430. All six builders (`func_001ab0e0`, `ae010`, `afac0`, `b1ab8`, `b3870`, `b6910`) share
+this. So a call whose first commands are untextured sends whatever the block's last user left at +288. This is the
+game's behaviour, not a port bug.
+
+What that leftover is depends on which scratchpad user wrote that offset last, and that changes with the build. In one
+build it is a sprite's XYZF2 from `func_001b8198`, whose CLD is 0. In the other it is two floats whose CLD is 2, so the
+GS model loads a CLUT from a garbage CBP. That changes `clut_loads` and so the `state` part. It is not the stack:
+`KH1_HOST_STACKPOISON` and a build with a shifted stack frame left the digests unchanged.
+
+### The fix and its switch
+
+The `VU0R_CALL` wrapper in `host/port/vu0r.c` zeroes the next scratchpad block's +288 (8 bytes, bounds-checked inside
+`PlatSpr`) before each of the six builders. TEX0 0 has CLD 0, so it leaves the CLUT buffer alone, and the untextured
+primitives read nothing else of it. A textured command writes its own TEX0 as before. This is bit 0x100 of `vu0rnat`
+(`config.txt` `vu0rnat=`, host `KH1_HOST_VU0RNAT`). The default is now 0x150; `vu0rnat=0x50` is the off switch.
+`vu0rnatab=1` keeps bit 0x100 when it flips the builders' bits.
+
+### Checked (host)
+
+ARM build under qemu (`kh1-armx`), the `tt` route to frame 5,800 with issue 229's flags (`KH1_HOST_VITALIKE=1
+KH1_HOST_TRACE=2 KH1_HOST_GSQ=1 KH1_HOST_RECQ=1 KH1_HOST_GPUQ=1 KH1_HOST_GSQ_CHECK=250 KH1_HOST_PPPPROF=1
+KH1_HOST_CLOCK=2`), compared with `tools/host/hashsum.sh`. Logs are in the worktree's `build/r263/` (not kept in Git).
+
+| build | fix | digests (`all`) | `memreg` |
+| --- | --- | --- | --- |
+| this branch's base (e729c7a7) | off | `49415d56` | `b0495463` |
+| the base with a shifted stack frame | off | `49415d56` | `b0495463` |
+| issue 229's head (115d7ee6) | off | `659cc9af` (differs from frame 3,500) | `b0495463` |
+| the base with the fix, two runs | on | **`659cc9af`, `659cc9af`** | `b0495463` |
+| the base with the fix, `KH1_HOST_VU0RPOISON=0xff` | on | **`659cc9af`** | `b0495463` |
+| issue 229's head with the fix | on | **`659cc9af`** | `b0495463` |
+
+With the fix, both builds and every run give the same digests, and the slot's earlier contents (poisoned with 0xff)
+no longer matter. In all 594 traced TEX0 writes of that packet the word is 0. The fixed value matches issue 229's head
+without the fix because there the leftover already had CLD 0.
+
+### Vita3K
+
+`build/VPK/KH-Vita-0.0.68.vpk` (SHA-1 2dccc17e, this branch with the fix), the `tt` route to frame 7,000
+(`goto=3,0,0 mc=ux0:data/kh1/mc-autopilot skipscenes=1 cdasync=0 snd=0 frames=7000 pppsprite=2 pppgpu=2`), run in
+`runtime/autopilot/runs/auto-263-1/chk/`. The watchdog printed `vu0rnat=0x150`. Over 59 windows `pppsprite=2` compared
+177,121 sprite loops and counted **2 with differences**, one window each near frames 4,634 and 5,598. `pppgpu=2`
+looked at every join with 0 chunks not the same bytes.
+
+That count has a different cause from this issue's word, so the fix was not expected to change it. `pppsprite=2`
+checks only the sprite tags that `dmawalk.c` `spr_loops` takes: PACKED tags of 7 registers, [TEX0, A+D, ST, RGBAQ,
+XYZF2, ST, XYZF2] (`g->spr`), which are `func_001b8198`'s sprites. The builders' set-up is a 4-register A+D tag. It
+never goes through `spr_loops`, so it is never part of the check. The check runs each loop twice from one saved state
+(`kh1_gs_packed_sprite`, then `gif_qword` register by register) and compares the GS model's state, the calls out of
+it and the stream's counts. A difference therefore lies inside one sprite loop, whatever TEX0 the builders send. The
+count matches issue 229's runs before this fix (1, 1 and 3, also with issue 229's switches off) and stays 0 on the
+host. What differs is still not known: `kh1_gs_sprite_check` counts a bad loop but does not say which field differed.
+
+### What is left
+
+- The 1-3 sprite loops a run that `pppsprite=2` counts as different in Vita3K (above). A next step is to have
+  `kh1_gs_sprite_check` log the first bad loop's record qwords and the field of the saved state that differs.

@@ -333,3 +333,275 @@ Left open:
 **Default (0.0.181):** `b3870gpu=1` is the Vita's default (host/vita/main.c `config`; `b3870gpu=0` turns it off; the
 host stays at 0), per AGENTS.md: the owner's run 3 showed the picture right and ~1.5 pictures/s more with the
 waterfall in view.
+
+## Host profiles: `KH1_HOST_B3870GPU` (#226, 2026-11-22)
+
+The host has no PPP shader, so `kh1_b3870_gpu_begin` refuses every call there ("no path") and host profiles ran the
+builder as `b3870gpu=0`. #217's profile of `di3scene` ranked `kh1_vu0rn_func_001b3870` first at 15.3 %, while the
+Vita's default `b3870gpu=1` sends about 80 % of its calls (824 of 1,014 in a window of the cutscene) to the GPU.
+
+**The switch.** `KH1_HOST_B3870GPU=1` puts the host's stand-in for `b3870gpu=1` on (host/null/main.c). It is on by
+default with `KH1_HOST_VITALIKE=1`, as the Vita's default is, and `KH1_HOST_B3870GPU=0` turns it off. Without
+`VITALIKE` it is off unless asked for.
+
+**What it does.** The stand-in matches the Vita in which calls leave the game thread and in what the game thread
+still does for them:
+
+- `kh1_b3870_host_begin` (b3870mesh.c) finds a call the Vita would draw on the GPU the way `kh1_b3870_gpu_begin` does:
+  the same `kh1_b3870_mesh`, the same hash and cache, and the GPU vertices built (`kh1_b3870_gpu_verts`) into a
+  scratch buffer instead of natobj's reserve.
+- For each of the call's commands, the builder still sends its header, and `kh1_b3870_host_cmd` fills the payload's
+  shader rows (`gm_rows`, factored out of `kh1_b3870_gpu_cmd`). The payload is not handed over.
+- The host still has to project and batch such a call, because its submission and GS digests come from the batches.
+  In the native builder, that part (the vertex projection, and each command's `N3_LOOP`) sits between
+  `kh1_b3870_host_mark(1)` and `(0)`. On Linux with `KH1_HOST_PCPROF` set, main.c's `b3870_hide` blocks SIGPROF on the
+  thread for that span. Before unblocking, it takes off any sample that came due (`sigtimedwait` with a zero
+  timeout). So the span is **left out of the game thread's profile, not moved to another thread**. Its CPU time is
+  counted separately (`clock_gettime(CLOCK_THREAD_CPUTIME_ID)`).
+
+**Not modelled:**
+
+- the Vita's "no room" refusals (natobj's reserve full: the host keeps no reserve for these meshes);
+- the payload's hand-over (`kh1_ppp_barrier`, `kh1_walk_sync`, `kh1_vu1_draw`), which would change the host's
+  submission.
+
+**The log:**
+
+- every 300 frames, the vu0r line's `b3870 host stand-in (KH1_HOST_B3870GPU=1): N calls as the Vita's GPU ones (M
+  meshes made), P payload rows; as before: F another form; X ms of their projection left out of the profile`;
+- at the run's end, the same totals with the samples taken off.
+
+A small qemu-arm test (a CPU-time timer at 1 ms, with spans of 400 µs and 2 ms blocked) showed every sample due inside
+a blocked span taken off, and none delivered there.
+
+### Measured (host, ARM build under qemu, `di3scene`)
+
+ARM Linux build of `auto/226-1` (kh1-armx, qemu-arm-static). The `di3scene` route ran to frame 7,500 with
+`KH1_HOST_VITALIKE=1` and `KH1_HOST_PCPROF=3300:3900` (frames 3,300-7,200), ranked with `tools/host/pcprof_ra.py`. In
+this build room 3 loads at 2,530 and the event starts at 2,543, so the window is inside the event. Logs are under the
+worktree's `build/r226/`, not kept in Git.
+
+| | `KH1_HOST_B3870GPU=0` | default (`=1` with `VITALIKE`) |
+| --- | --- | --- |
+| game-thread samples | 35,965 | 34,461 |
+| `kh1_vu0rn_func_001b3870` | **5,856 (16.3 %)**, first after `ik_form` | **4,138 (12.0 %)**, still second |
+| the Vita's game-thread part of the GPU calls | (none) | `gm_hash` 175, `kh1_b3870_mesh` 132, `kh1_b3870_host_begin` 21, `gm_rows` 5 (0.97 % together) |
+| calls a 300-frame window (frame 3,600) | 3,998, all on the CPU | 3,248 taken as the Vita's GPU calls (81 %, as the Vita's 824 of 1,014), 750 as before |
+| whole run | | 20,864 calls taken (266 meshes made), 11,490 refused; 2,949 ms of projection left out of the profile, 1,688 samples taken off in the window |
+
+**The call split matches the Vita's, but the time split does not follow it.** Mapped to source lines, the builder's
+samples in both runs sit in the vertex projection (vu0r_native.c's `v4_wbad` line: 2,021, then 1,669) and type 6's
+`N3_LOOP` (2,521, then 1,473). Samples inside the hidden spans are all taken off, so the projection and loop samples
+left in the default run come from the calls the GPU path refuses. Those are about 19 % of the calls in a window but
+most of the builder's time. They are probably the large meshes over `kh1_b3870_mesh`'s limits (1,024 vertices, 1,024
+quads, 16 commands) or the other forms; neither the host's counters nor the Vita's log separate the two. The Vita
+refuses the same calls, so on the Vita, too, the builder keeps most of its time.
+
+**The submission is unchanged.** #238's set (`TRACE=2 QUIET=1 GSQ=1 GSQ_CHECK=250 GPUQ=1 RECQ=1 VU1=1 VU1TR=1 NATIVE=1
+WIDE=1 CLOCK=1 SUBHASH=1`, with `VITALIKE`) gives the same result with the stand-in off and on: 508,933 draws,
+2,680,210 KiB of vertices, hash **`c9f2fcb6`**, and the same 30 GS digests (`tools/host/hashsum.sh`: `all=0b02bacb
+memreg=ced922fa`, no frame differs). #217 recorded `b92228ef` on an older base. The builder test
+(`vu0r_native_test`, ARM, 4,000 cases) passes with the stand-in on: the native builder still matches the translation
+bit for bit, and 3,957 calls took the stand-in.
+
+## Why calls are refused (#268, 2026-11-22)
+
+#226's di3scene profile left `kh1_vu0rn_func_001b3870` at 12.0 % of the game thread with `b3870gpu=1`, from the
+~19 % of calls the GPU path refused. Neither log said why.
+
+### The counters
+
+`kh1_b3870_gpu_begin` and the host stand-in's `kh1_b3870_host_begin` (b3870mesh.c) now leave a reason for each call,
+and the native builder (vu0r_native.c) adds the call's vertices, primitives and commands to it at its end:
+
+| reason | meaning |
+| --- | --- |
+| `GPU` | taken (on the host: by the stand-in) |
+| `float vertices`, `light vectors`, `lit normals` | form: prm 0x400, prm 0x40, a model with normals and no prm 0x20 |
+| `another type` | form: a command of a type the GPU path does not take |
+| `over 1024 vertices`, `over 1024 quads`, `over 16 commands` | the mesh's limits |
+| `no quads` | nothing to draw, or the GPU vertices not built |
+| `reserve full` | natobj's reserve full (the Vita only) |
+| `not asked` | `b3870gpu=0` and no stand-in, or no PPP shader |
+
+The calls and work are always counted (a few adds a call). The time per reason is opt-in: `b3870why=1` on the Vita
+(the process clock), `KH1_HOST_B3870WHY=1` on the host (the thread's CPU clock). For calls refused over the limits,
+the line also gives the largest mesh seen and whether it would fit at 2,048 / 32, 4,096 / 64 or 16,384 / 64.
+
+- **The Vita:** a `kh1-vita: b3870why: ...` line on the watchdog, after the vu0r line.
+- **The host:** `kh1-host: frame N: b3870why: ...` at the vu0r line's cadence (the first b3870 call past each 300th
+  frame), with the stand-in on or `KH1_HOST_B3870WHY=1`, and the run's totals at exit (`b3870why (the run)`).
+- **The vu0r line (#269):** both the Vita's and the host's vu0r line now end with the same reasons since that line,
+  for example `; b3870why: GPU 646 calls 17030 vertices 11400 quads 646 commands 13791 us, another type 119 calls ...`
+  (the time only with `b3870why=1` / `KH1_HOST_B3870WHY=1`; no part when there were no calls). host/port/vu0r.c reads
+  b3870mesh.c's counters with its own snapshot, so the separate line above is unchanged. That line could now go, but
+  it is printed from host/vita/main.c and b3870mesh.c. The host's vu0r line buffer is 1,024 bytes (host/null/main.c),
+  so on a busy window this part can be cut short there; the Vita's is 2,048.
+
+### Measured on di3scene: one form, not the limits
+
+**Vita3K** (0.0.68, the route's settings plus `b3870why=1`), 2 s windows during the event:
+
+| | calls | vertices | primitives | commands | time |
+| --- | --- | --- | --- | --- | --- |
+| `GPU` | ~1,300 | ~72,000 | ~51,000 | ~1,300 | 18-27 ms |
+| `another type` | **300** | **144,300** | **144,000** | 600 | **58-73 ms (67-83 %)** |
+
+In windows with only the refused model in view, it is 100 % of the builder's time. `reserve full` happened in two
+windows at the room's start (14 and 10 calls). **No call was refused for the limits** and none for any other reason.
+
+**The host** (ARM build under qemu, `KH1_HOST_VITALIKE=1`, to frame 7,500): over the whole run 20,864 calls were taken
+and 11,490 refused, all as `another type`. In CPU time, the refused calls were 63 % of the builder (the taken calls'
+time there includes the projection the host still does for its digests, so on the Vita the refused share is higher).
+
+**What the refused calls are.** Every one is the same shape: a 481-vertex model with two commands, one of them type 2
+(textured triangles, unlit) with 480 triangles. That is a closed fan: a centre and 480 points round it. The G1
+counters show that all 144,000 of a window's primitives are dropped by the guard band. In some windows all the
+vertices are behind the eye; in others none are. So this model costs most of the builder's time and draws nothing in
+this scene.
+
+### The change: type 2 on the GPU path (`b3870tri`, off by default since #269)
+
+Type 2 is type 6's triangle version. The colour is the same (bytes x the scale + the offset, clamped), and so are ST
+x 1/w, the cull (the winding of the first three vertices), the guard band and z. Only two things differ: a 32-byte
+record (three colours, indices at +12, ST words at +20) and a triangle-list GIF tag (`0x902DC000`, PRIM 0x5B, NREG 9)
+with no ADC. So `kh1_b3870_mesh` keeps each triangle as a quad whose fourth corner repeats its third: the same index,
+colour and ST.
+
+- **On the GPU:** the strip's two triangles are 0 1 2 and 1 2 2. The second has no area and draws nothing.
+- **In the shader:** the guard-band and z tests take the min and max over four corners, and a repeated corner does
+  not change them. The cull uses corners 0-2, as before.
+- **The vertex layout, the shader, the payload rows and natvb's upload are unchanged.** The command's type sits in
+  `KH1B3870Cmd`'s `pad`, since the header is outside this change. The payload's stub carries type 2's GIF tag, so the
+  PRIM the GS has afterwards is the one the CPU path leaves.
+- **The builder:** with a mesh, it steps over type 2's records at 32 bytes, not 40.
+- **The reference:** `kh1_b3870_ref` writes type 2's batches as the builder does: the triangle tag, three vertices
+  each, no ADC.
+
+`b3870tri=0` on the Vita (`KH1_HOST_B3870TRI=0` on the host) refuses type 2 as before. **Since #269 that is the
+default**: with `b3870tri=1` the Dive's visible type-2 effects are not drawn (see "The captures" below). `b3870tri=1`
+turns the path on for testing until the GPU draw of type 2 is fixed.
+
+**Checked against the builder.** `vu0r_native_test`'s G2 and G3a generator gives type 2 and type 6 commands, half
+each (#268 ran an uncommitted copy; #269 committed it). The test sets `kh1_b3870_tri` itself, so
+`KH1_HOST_B3870TRI=0` does not turn the type-2 cases off. It fails when G2 makes no type-2 command or G3a compares no
+type-2 triangle. #269, in the Linux container:
+
+- G2: 0 of 4,000 differ (x86: 4,986 type-2 commands, 32,502 triangles), reference against the native builder, qword
+  for qword.
+- G3a: the float form against the exact reference, 0 out of bounds (x86: 16,118 drawn primitives compared, 8,128 of
+  them type-2 triangles; ARM under qemu: 17,185, 8,568).
+
+### The key: no mesh built per call
+
+With type 2 taken, the host profile showed a new cost: `gm_hash` at 3.5 % and `kh1_b3870_mesh` at 1.3 %. Every call
+built its mesh (480 records copied) and hashed it byte by byte, only to find it in the cache. `gm_key` now does the
+form and limit checks from the command headers alone, with the same verdicts. It hashes the model's own words: the
+vertex list's halfwords and the command list from start to end as 32-bit words. The mesh is built only when that key
+is not the cached one.
+
+### Result on the host (di3scene, frames 3,300-7,200, `pcprof_ra.py`)
+
+| game thread | before (`b3870tri` absent) | type 2 taken | type 2 taken + `gm_key` |
+| --- | --- | --- | --- |
+| calls taken / refused (whole run) | 20,864 / 11,490 | 32,354 / 0 | 32,354 / 0 |
+| `kh1_vu0rn_func_001b3870` | **12.66 %** (second after `ik_form`) | 0.47 % | **0.41 %** |
+| `gm_hash` / `gm_key` | 0.29 % | 3.46 % | 1.10 % |
+| `kh1_b3870_mesh` | 0.34 % | 1.31 % | (not called on a hit) |
+| the rest of b3870's helpers | 0.05 % | ~0.3 % | ~0.3 % |
+| **b3870 in all** | **~13.3 %** | ~5.5 % | **~1.8 %** |
+
+The three runs were not taken under the same VM load, so compare shares, not sample counts.
+
+**The submission is unchanged** (#238's set, with `VITALIKE`): `KH1_HOST_B3870TRI=0`, `=1` and the final build all
+give hash `ac386884`, `all=0b02bacb memreg=ced922fa`, 30 digests, no frame differing. This is expected: the host
+stand-in still projects and batches every call for its digests. The picture check is Vita3K's (below).
+
+### Vita3K (0.0.69, `b3870tri=1` against `b3870tri=0`, the same build)
+
+Work counters per 2 s window during the event, with `b3870why=1`:
+
+| | `b3870tri=0` | `b3870tri=1` (the default until #269) |
+| --- | --- | --- |
+| calls on the CPU path | 300 a window (`another type`) | **0** |
+| calls on the GPU path | ~1,300 | ~1,600 (all) |
+| commands handed to the GPU as payloads | ~1,300 | ~1,900 |
+| `PPP vertex shader unavailable` | no | no |
+
+The windows' timings also fell (for example 69-190 ms against 16-29 ms of builder time a window), but Vita3K's ms are
+not a measure.
+
+**The pictures.** Each run had `hold=3600,4500,5400,6600`, and the Vita3K window was grabbed once a second; each 8 s
+hold shows as a run of equal grabs. At 4,500, 5,400 and 6,600 the grabs of the two runs are **byte-identical PNGs**.
+The refused model is in view at all three: it is the only b3870 call at 5,400, and mixed with GPU calls at the other
+two. The hold at 3,600 was not caught: another worker's Vita3K window was grabbed at that time.
+
+Two notes on the capture:
+
+- `v3k_run.sh`'s `CAPTURE=1` waits for a `hold.req` that this game does not write.
+- The game's `kh1-vita: hold at frame` line did not reach kh1.log in these runs, although the holds happened (each
+  run was ~32 s longer). This is worth a look on its own.
+
+In this scene the model draws nothing (every triangle fails the guard band), so these pictures show that taking it
+changes nothing here. They cannot show that type 2 draws right where it is visible. That rests on the builder test
+above: the reference matches the builder qword for qword on random type-2 commands, and the float form matches the
+reference.
+
+### Left open
+
+- `gm_key` still hashes ~23 KiB a call for the 480-triangle model (1.1 % of the host's game thread). A cheaper
+  check of an unchanged model would take the rest. For example: the model's words hashed once a picture, or the
+  vertex list's address and a generation from the loader.
+- On the Vita, natobj's reserve now also holds this model's mesh: 480 quads x 256 bytes ~ 120 KiB. `reserve full`
+  stayed at the room's start: 14 and 10 calls with `b3870tri=1`, 14 and 15 with `b3870tri=0`.
+
+## Type 2 where it is visible: the Dive's pedestal effects (#269, 2026-11-22)
+
+#268's pictures could not show type 2 drawn by the GPU path, because di3scene's type-2 model draws nothing. #269
+looked for a visible one in the batch logs' G1 counters. Before #268 (batch 46, `b3870tri` absent), type-2 calls went
+to the CPU path, so G1 counted their primitives:
+
+| route (batch 46, Vita3K) | frames | type-2 commands a window | G1 primitives | out of the guard band |
+| --- | --- | --- | --- | --- |
+| `di` (Dive to the Heart) | 5,278-5,880 | 46-121 | 7,716-13,128 | 67-2,493 |
+| `di` | 12,383-12,503 | 10-24 | 2,400-5,760 | 0-240 |
+| `dj` | the fight | 30-138 | 2,088-13,320 | 0-1,342 (type 4 refused there too) |
+| `gummi` | the last window | 100 | 2,800 | 0 |
+| `di3skip`, `di3scene` | the event | 250-305 | 0-4,800 | (#268's 481-vertex fan) |
+
+The `di` route at frames 5,400-5,760 is the clearest: the Dive's first room, the three pedestals, where the sword /
+shield / staff is shown. Its effects are b3870 models with type-2 commands, and most of their primitives pass the guard
+band. Some of these models have only a type-2 command (for example 49 calls, 49 commands in one window).
+
+### The captures: `b3870tri=1` drops the type-2 effects
+
+Two Vita3K runs of the same build (0.0.68, `KH-Vita-0.0.68.vpk` from this branch): the `di` route's pad,
+`frames=6000 hold=5400,5520,5640,5760 b3870why=1`, and `b3870tri=1` or `b3870tri=0`. The Vita3K window of each run
+(found by its own `-c` config path, not the first Vita3K window) was grabbed once a second. Each 8 s hold shows as a
+run of 6-7 equal grabs, and one grab from each run is compared. The counters on the vu0r line confirm the paths: with
+`b3870tri=1` every b3870 call in these windows is `GPU` (apart from a few `reserve full`); with `b3870tri=0`, 14-119
+calls a window are `another type`.
+
+| hold | `shots_cmp.py` (tol 8, edge 4) | what differs |
+| --- | --- | --- |
+| 5,400 | within (0 px) | (no effect on screen yet) |
+| 5,520 | 6.2 % of pixels | `b3870tri=0`: the blue orb over the pedestal; `b3870tri=1`: **no orb**, only the sparkles |
+| 5,640 | 3.6 % | `b3870tri=0`: the white ribbons swirling round the pedestal; `b3870tri=1`: **no ribbons** |
+| 5,760 | 5.0 % | `b3870tri=0`: the blue glow round the sword; `b3870tri=1`: **no glow** |
+
+A second `b3870tri=1` run (`di-tri1b`) gave byte-identical grabs to the first at all four holds, so these runs are
+repeatable and the differences come from the setting. So **the GPU path does not draw these type-2 models** (or draws
+them where they are not seen). The sparkles also sit in other places between the two settings. They are b8198's
+sprites, not b3870's; why the setting moves them is not known (it may be the effects' own state). The pictures are in `runtime/autopilot/runs/auto-269-1/cmp/` (`a/` `b3870tri=1`, `b/` `b3870tri=0`), and the
+runs are in `di-tri1/` and `di-tri0/`.
+
+This is not caught by the builder tests: G2 shows the mesh's reference writes what the native builder writes, and G3a
+shows the shader's float form (`kh1_b3870_gpu_ref`) draws the reference's set. What these effects go through and the
+tests do not is the hand-over and the GPU draw: `kh1_b3870_gpu_cmd`'s payload with the triangle-list tag
+(`0x902DC000`, PRIM 0x5B), natobj's reserve, and the GS worker's `KH1_NAT_PPP_PROG` draw (host/null/pipes.c,
+natdraw.c). The cause is not found. Places to look first: how the GS worker uses the payload tag's PRIM (a triangle
+list where a strip was expected), the alpha state (these are additive effects; the 0.0.178 note in
+`kh1_b3870_gpu_cmd`), and whether the type-2 records' vertices reach natobj's reserve.
+
+**Until it is fixed, `b3870tri=0` is the safe setting.** `b3870tri=1` is the default since #268, and on this route it
+loses visible effects.

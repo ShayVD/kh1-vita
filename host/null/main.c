@@ -75,6 +75,8 @@
  *                       #196: KH1_HOST_FORK_GUMSKIP=A,B,... each child's gumskip (KH1_HOST_GUMSKIP)
  *                       #211: KH1_HOST_FORK_GUMKNOWN=A,B,... each child's gumknown (KH1_HOST_GUMKNOWN); its gumknown
  *                       counts and KH1_HOST_GUMPARTS' `by entry` line count from the fork
+ *                       #249: KH1_HOST_FORK_GUMHAND=A,B,... each child's gumhand (KH1_HOST_GUMHAND); its gumhand
+ *                       counts from the fork
  *                       #197: KH1_HOST_FORK_GUMHOME=A,B,... each child's gumhome (KH1_HOST_GUMHOME); it also zeroes the
  *                       natvbjoin counts in the child, so its end-of-run natvbjoin lines count from the fork
  *   KH1_HOST_SHOT_FROM=N  (session 145) KH1_HOST_SHOT set up at frame N instead of the start: the chain walk
@@ -795,6 +797,13 @@ static void host_clock_report(void) {
                    kh1_vu1_gumknown, kh1_vu1_gk_n[0], kh1_vu1_gk_n[6], kh1_vu1_gk_n[1], kh1_vu1_gk_n[2], kh1_vu1_gk_n[3],
                    kh1_vu1_gk_n[4], kh1_vu1_gk_n[5]);
         }
+        { /* #249 (docs/tt-room10-walks.md "#249"): KH1_HOST_GUMHAND, a Gummi hit's matrices kept from the hit before */
+            extern int kh1_vu1_gumhand;
+            extern void kh1_vu1_gumhand_line(char *b, u32 cap, int delta);
+            static char hb[512];
+            kh1_vu1_gumhand_line(hb, sizeof hb, 0);
+            printf("kh1-host: gumhand=%d: %s\n", kh1_vu1_gumhand, hb);
+        }
         { /* #196 (docs/tt-room10-walks.md "F1"): KH1_HOST_GUMSKIP, a hit's VU memory fills skipped */
             extern int kh1_vu1_gumskip;
             extern u32 kh1_vu1_gs_hits, kh1_vu1_gs_qw, kh1_vu1_gs_nocover, kh1_vu1_gs_held, kh1_vu1_gs_chk, kh1_vu1_gs_bad,
@@ -1296,6 +1305,54 @@ static void vu1_line(void) {
 #include <valgrind/callgrind.h>
 #endif
 #endif
+/* #226 (KH1_HOST_B3870GPU, docs/native-b3870.md "Host profiles"): the host's stand-in for the Vita's b3870gpu=1.
+ * b3870mesh.c finds the calls the Vita draws on the GPU and does the game thread's part of them; the builder still
+ * projects and batches them here (the submission stays the host's), between b3870_hide(1) and (0).  That part is the
+ * Vita's GPU work, so it is left out of pcprof's game-thread samples: SIGPROF is blocked while it runs and a sample due
+ * meanwhile is taken off before it is unblocked (sigtimedwait), and its CPU time is counted (kh1_b3870_host_ns: the vu0r
+ * line's "ms of their projection left out of the profile", the run's end line) */
+extern int kh1_b3870_host;
+extern u32 kh1_b3870_host_n[4];
+extern unsigned long long kh1_b3870_host_ns;
+extern void (*kh1_b3870_host_hide)(int on);
+static unsigned long b3870_dropped; /* samples taken off */
+static void b3870_hide(int on) {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    static __thread struct timespec t0;
+    struct timespec t1;
+#endif
+#if defined(__linux__)
+    static int masking = -1;
+    sigset_t ss;
+    if (masking < 0) masking = getenv("KH1_HOST_PCPROF") != 0;
+    if (masking) {
+        sigemptyset(&ss);
+        sigaddset(&ss, SIGPROF);
+        if (on)
+            pthread_sigmask(SIG_BLOCK, &ss, 0);
+        else {
+            struct timespec z = { 0, 0 };
+            while (sigtimedwait(&ss, 0, &z) == SIGPROF) b3870_dropped++;
+            pthread_sigmask(SIG_UNBLOCK, &ss, 0);
+        }
+    }
+#endif
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    if (on)
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t0);
+    else {
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t1);
+        kh1_b3870_host_ns += (unsigned long long)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
+    }
+#endif
+}
+static void b3870_report(void) {
+    printf("kh1-host: b3870 host stand-in (KH1_HOST_B3870GPU=1): %u calls as the Vita's GPU ones (%u meshes made), %u "
+           "payload rows; as before: %u another form; %llu ms of their projection left out of the profile (%lu samples "
+           "taken off)\n", kh1_b3870_host_n[0], kh1_b3870_host_n[3], kh1_b3870_host_n[2], kh1_b3870_host_n[1],
+           kh1_b3870_host_ns / 1000000ull, b3870_dropped);
+}
+
 void kh1_pcprof_frame(unsigned long frame); /* host/null/pcprof.c (stage 9) */
 static void prof_frame(void) {
     kh1_pcprof_frame(frames);
@@ -1486,6 +1543,7 @@ static void fork_runs(void) {
     const char *ng = getenv("KH1_HOST_FORK_NATGUMMI"), *gsk = getenv("KH1_HOST_FORK_GUMSKIP");
     const char *gho = getenv("KH1_HOST_FORK_GUMHOME"); /* (#197) */
     const char *gkn = getenv("KH1_HOST_FORK_GUMKNOWN"); /* (#211) */
+    const char *ghd = getenv("KH1_HOST_FORK_GUMHAND"); /* (#249) */
     int running = 0, st, idx = 0;
     fflush(stdout);
     fflush(stderr);
@@ -1543,6 +1601,17 @@ static void fork_runs(void) {
                 printf("kh1-host: KH1_HOST_FORK: gumknown %d; at the fork: VIF1 walks %u ms, feeds %u ms, held unpacks written "
                        "late %u ms, VU1 programs %u ms\n", kh1_vu1_gumknown, kh1_dma_ch_us[1] / 1000, kh1_dma_feed_us / 1000,
                        kh1_vu1_upk_fl_us / 1000, kh1_vu1_us / 1000);
+            }
+            if (ghd) { /* #249: KH1_HOST_FORK_GUMHAND=A,B,...: child i's gumhand; its counts from the fork */
+                extern int kh1_vu1_gumhand;
+                extern u32 kh1_vu1_gh_n[8], kh1_natgumhand_n[4];
+                const char *v;
+                int k;
+                for (v = ghd, k = 0; k < idx && v; k++) v = strchr(v, ',') ? strchr(v, ',') + 1 : 0;
+                if (v) kh1_vu1_gumhand = atoi(v);
+                memset(kh1_vu1_gh_n, 0, sizeof kh1_vu1_gh_n);
+                memset(kh1_natgumhand_n, 0, sizeof kh1_natgumhand_n);
+                printf("kh1-host: KH1_HOST_FORK: gumhand %d\n", kh1_vu1_gumhand);
             }
             if (gho) { /* #197: KH1_HOST_FORK_GUMHOME=A,B,...: child i's gumhome */
                 const char *v;
@@ -2113,6 +2182,13 @@ int main(int argc, char **argv) {
          * KH1_HOST_NATIVE, the native renderer, as host/vita/main.c starts them (natbsend wants trace < 3), for profiles of
          * the walk under qemu-arm (pcprof) that match the Vita's paths */
         int vitalike = getenv("KH1_HOST_VITALIKE") && atoi(getenv("KH1_HOST_VITALIKE"));
+        /* #226: KH1_HOST_B3870GPU=1 the Vita's b3870gpu=1 stood in for in profiles (b3870_hide above); on by default
+         * with KH1_HOST_VITALIKE=1 as the Vita's default, KH1_HOST_B3870GPU=0 turns it off */
+        kh1_b3870_host = getenv("KH1_HOST_B3870GPU") ? atoi(getenv("KH1_HOST_B3870GPU")) != 0 : vitalike;
+        if (kh1_b3870_host) {
+            kh1_b3870_host_hide = b3870_hide;
+            atexit(b3870_report);
+        }
         if (kh1_host_trace >= 5) kh1_dma_draw_state = kh1_pipes_draw; /* session 123: the GPU pipelines */
         if (kh1_host_trace >= 5 || vitalike) kh1_gs_prim_hook = kh1_pipes_prim; /* session 124: the batches */
         /* session 151: the VU1 strips handed on whole (KH1_HOST_GSSTRIP=0: a triangle a call, as before) */
@@ -2144,6 +2220,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_GUMKNOWN")) { /* #211: 0 every Gummi batch walked before its lookup, 2 the check mode */
             extern int kh1_vu1_gumknown;
             kh1_vu1_gumknown = atoi(getenv("KH1_HOST_GUMKNOWN"));
+        }
+        if (getenv("KH1_HOST_GUMHAND")) { /* #249: 0 every Gummi hit's matrices made whole, 2 the check mode */
+            extern int kh1_vu1_gumhand;
+            kh1_vu1_gumhand = atoi(getenv("KH1_HOST_GUMHAND"));
         }
         if (getenv("KH1_HOST_HANDDIG")) { /* #196: a digest a frame of VU1's hand-overs (a check tool) */
             extern int kh1_vu1_handdig;

@@ -2946,6 +2946,13 @@ static const u32 *clut_keep(const u32 *v, u32 n) {
  * cluthash, clutlazy 2) keep every load */
 int kh1_gsmem_pppskip;
 u32 kh1_gsmem_rep_n, kh1_gsmem_rep_chk, kh1_gsmem_rep_bad;
+/* issue 229 (docs/ppp-native.md "The first repeat"; config pppskip1=, host KH1_HOST_PPPSKIP1, default 1, set by dmawalk.c
+ * with kh1_gsmem_pppskip): a load that stored its entries is kept too (the `same` way's keys are its own: clut_done and
+ * clut_done_how, set just then), so a run of identical loads skips from its second, not its third.  0 keeps only a load
+ * that stored nothing, as before.  pppskip=2 checks these as the others (rep1_chk: those among rep_chk) */
+int kh1_gsmem_pppskip1;
+u32 kh1_gsmem_rep1_n, kh1_gsmem_rep1_chk;
+static u32 rep_first;
 /* the stamps a repeated load's outcome (here and in pipes.c's on_clut) reads, for pipes.c's memo */
 void kh1_gsmem_rep_key(u32 *k) {
     k[0] = wst_now;
@@ -2980,11 +2987,15 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
             st.clut_loads++;
             clut_seq++;
             kh1_gsmem_rep_n++;
+            kh1_gsmem_rep1_n += rep_first; /* (issue 229: the first repeat, kept from a load that stored) */
+            rep_first = 0;
             goto loaded;
         }
         chk = 1;
+        kh1_gsmem_rep1_chk += rep_first;
     }
     rep_ok = 0;
+    rep_first = 0;
     st.clut_loads++;
     clut_seq++;
     how = cpsm | (u32)bits8(psm) << 8 | csa << 16;
@@ -3038,8 +3049,20 @@ void kh1_gsmem_tex0(u32 lo, u32 hi) {
     }
     clut_done_how = how;
     if (chk) kh1_gsmem_rep_bad++; /* (issue 223's check: a repeat taken that stored) */
+    /* issue 229 (kh1_gsmem_pppskip1): the next load of this TEX0 with nothing stored, bound, copied in or loaded
+     * since finds the entries just kept (clut_done, how) by the same keys and goes the `same` way: kept from here */
+    if (kh1_gsmem_pppskip && kh1_gsmem_pppskip1 && clut_done) {
+        rep_ok = kh1_gsmem_clutsrc != 2 && kh1_gsmem_cluthash != 2 && kh1_gsmem_clutlazy != 2;
+        rep_first = 1;
+        rep_lo = lo;
+        rep_hi = hi;
+        rep_wst = wst_now;
+        rep_lz = lz_n;
+        rep_ver = clut_ver;
+    }
     goto loaded;
 same: /* issue 223: nothing stored; kept for the next load of this TEX0 (not under the CLUT checks' own modes) */
+    rep_first = 0;
     rep_ok = kh1_gsmem_clutsrc != 2 && kh1_gsmem_cluthash != 2 && kh1_gsmem_clutlazy != 2;
     rep_lo = lo;
     rep_hi = hi;
@@ -4306,6 +4329,13 @@ int kh1_gsmem_flat_sprite(const KH1GsSprite *s) {
     sb_why = SBW_SPRITE;
     if (lz_n && !spr_lz_on()) lz_all(); /* (stage 4 part 2: else its rectangles' waiting blocks, spr_lz) */
     return flat_sprite_in(s);
+}
+/* issue 229 (gsregs.c gs_sprite, config pppsprfast=): what kh1_gsmem_sprite and kh1_gsmem_flat_sprite do for a sprite
+ * both refuse on its PRIM alone (no SPRITE, FGE with no fog given, or TME without FST): the wrappers' own steps, no
+ * sprite read */
+void kh1_gsmem_sprite_none(void) {
+    sb_why = SBW_SPRITE;
+    if (lz_n && !spr_lz_on()) lz_all();
 }
 static int flat_sprite_in(const KH1GsSprite *s) {
     u32 p = s->prim, fpsm = s->frame_lo >> 24 & 63, fbp = (s->frame_lo & 0x1FF) * 32, fbw = s->frame_lo >> 16 & 63;

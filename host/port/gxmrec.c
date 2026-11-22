@@ -68,11 +68,37 @@ typedef struct {
     u32 uoff;
 } Bound;
 
+/* #256 (shring, below): the 3D target's passes joined into one scene this frame: the first of them (pa), the last (the
+ * tail), the tail's commands' end, the joined passes' Z write, and the command being walked */
+static int shr_live;
+static u32 shr_pa, shr_ptail, shr_T, shr_tend, shr_cur;
+static u8 shr_zw, shr_src;
+/* the pass a draw of pass p is drawn in: a joined pass draws in the first one's scene */
+static u32 shr_map(const KH1CmdRec *r, u32 p) {
+    return shr_live && p > shr_pa && p <= shr_ptail && r->pass[p].tgt == shr_T ? shr_pa : p;
+}
+
 static void end_scene(KH1GxmRec *g, const KH1CmdRec *r, Bound *b) {
     const KH1CmdPass *p;
     KH1GxmCall *c;
     if (!b->open) return;
     p = &r->pass[b->open - 1];
+    if (shr_live && (u32)b->open - 1 == shr_pa) { /* the joined scene: the tail's stores, any joined pass's Z write */
+        const KH1CmdPass *t = &r->pass[shr_ptail];
+        int whole = shr_cur >= shr_tend; /* (ended inside the tail: stored, and the rest of the tail loads it) */
+        c = emit(g, KH1_GXM_END_SCENE, t->cmd0 + t->ncmd);
+        if (c) {
+            c->tgt = p->tgt;
+            c->rt = p->rt;
+            c->depth = p->depth;
+            c->store = whole ? t->store : KH1_STORE_STORE;
+            c->dstore = p->depth != KH1_DS_NONE && shr_zw ? (whole ? t->dstore : KH1_STORE_STORE) : KH1_STORE_DISCARD;
+            if (c->store != KH1_STORE_DISCARD) g->frame.stores++;
+        }
+        shr_live = 0; /* (a later draw of the tail is its own pass again) */
+        b->open = 0;
+        return;
+    }
     c = emit(g, KH1_GXM_END_SCENE, p->cmd0 + p->ncmd);
     if (c) {
         c->tgt = p->tgt;
@@ -152,10 +178,11 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     KH1PipeKey clear, cut;
     KH1GxmCall *c;
     u32 n = 0, i;
-    u8 exact = 0;
-    if (b->open != (int)k->pass + 1) { /* (the keep scene's Bound says its draws' pass is open: bgkeep below) */
+    u8 exact = 0, src = shr_src ? shr_src : k->samples; /* (#256 shring: a moved shadow sprite samples its chain's copy) */
+    u32 pass = shr_map(r, k->pass);
+    if (b->open != (int)pass + 1) { /* (the keep scene's Bound says its draws' pass is open: bgkeep below) */
         end_scene(g, r, b);
-        begin_scene(g, r, b, k->pass);
+        begin_scene(g, r, b, pass);
     }
     if (d->setup) { /* the clear, then the set-up (drawstate.h kh1_date_clear_pipe) */
         kh1_date_clear_pipe(&d->setup_pipe, &clear);
@@ -167,13 +194,13 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
     if (n == 1) ps[0] = frag_cut(r, k, &cut, &exact);
     /* the texture: the cache's entry or a target's own (the same for every GPU draw of the command) */
     if (d->pipe[0].shader.tex &&
-        (!b->tex || b->tslot != k->tslot || b->pslot != k->pslot || b->src != k->samples || b->wtex != k->wtex || b->tex0_lo != d->tex0_lo ||
+        (!b->tex || b->tslot != k->tslot || b->pslot != k->pslot || b->src != src || b->wtex != k->wtex || b->tex0_lo != d->tex0_lo ||
          b->tex0_hi != d->tex0_hi || b->tile != tile_of(&d->sampler.u) || b->tile2 != tile_of(&d->sampler.v))) {
         c = emit(g, KH1_GXM_SET_TEXTURE, ci);
         if (c) {
-            c->slot = k->samples ? -1 : k->tslot;
+            c->slot = src ? -1 : k->tslot;
             c->pslot = d->pipe[0].shader.tex >= KH1_TEXFMT_P8 ? k->pslot : -1; /* an indexed texture's palette */
-            c->src = k->samples;
+            c->src = src;
             c->wtex = k->wtex;
             c->tex0_lo = d->tex0_lo;
             c->tex0_hi = d->tex0_hi;
@@ -181,7 +208,7 @@ static void draw(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, u32 ci) {
         b->tex = 1;
         b->tslot = k->tslot;
         b->pslot = k->pslot;
-        b->src = k->samples;
+        b->src = src;
         b->wtex = k->wtex;
         b->tex0_lo = d->tex0_lo;
         b->tex0_hi = d->tex0_hi;
@@ -672,16 +699,261 @@ static void keep_plan(KH1GxmRec *g, const KH1CmdRec *r, KeepScan *ks, u32 *use, 
     }
 }
 
+/* ---- #256 (shring; docs/disney-castle-gpu.md "One 3D scene for the shadows"): every shadow chain's sprites drawn in
+ * one scene of the 3D target ----
+ * A shadow is a chain of three passes: the off-screen buffer, the slot capture (one sprite that blends the off-screen
+ * buffer over what the slot holds) and the sprites on the 3D target that sample the slot.  The chains share the
+ * off-screen buffer and the slot, so with hoist (cmdbuf.c) the list reads: chain 1's two passes, the 3D target's pass
+ * (its main draws and shadow 1's sprites), chain 2's passes, the 3D target again for shadow 2's sprites, and so on:
+ * one 3D scene a chain, each a full load and store of the 678 x 384 colour and depth for a draw or two.  Here, at the
+ * call level, each capture but the last is followed by a copy of the slot, whole, into a target of its own (the chain's
+ * slot surface: target SHR_TGT(k), not one of the recorder's), and the 3D target's draws between the first and the
+ * last capture are held back and drawn just before the last capture's own 3D pass (the tail), all in one scene, each
+ * moved sprite sampling its chain's copy.  The captures themselves still draw into the slot in the game's order (each
+ * blends over what the one before left, so a chain cannot begin a slot surface of its own without a copy), and the
+ * slot holds what it held before at every point.  Nothing moves when a held-back draw would read something a command
+ * it passes writes (its sampled target, texture entry or palette slot; a sprite's copy when the slot is written between
+ * its capture and it), when a command it passes touches the 3D target or its depth buffer, or when the passes differ
+ * in size, kind or depth.  The commands are walked in a different order; none is moved in memory (cmdbuf.c's shcopy,
+ * the same idea, rebuilt the command list and cost the GPU thread ~3 ms a picture: docs/shadow-copies.md).
+ * config.txt shring= (vitagl.c reads it): 1 the default, 0 off, 2 a check form: the copies made and sampled, but each
+ * draw where the game put it (the scenes split as with 0), to tell the copies' effect from the join's.  Only for a backend that sets kh1_gxm_shring_on (it
+ * draws a DRAW with keep 2 from kh1_gxm_shring_v[slot]) */
+#define KH1_GXM_SHRING_MAX 4   /* copies a frame (the game has three shadow windows; Disney Castle's rooms show up to three chains) */
+#define KH1_GXM_SHRING_WHYS 20 /* (kept equal in vitagl.c's line) */
+int kh1_gxm_shring = 1;
+int kh1_gxm_shring_on;
+u32 kh1_gxm_shring_frames, kh1_gxm_shring_copies, kh1_gxm_shring_cut, kh1_gxm_shring_whyn[KH1_GXM_SHRING_WHYS];
+KH1GpuVert kh1_gxm_shring_v[KH1_GXM_SHRING_MAX][6];
+typedef struct {
+    u32 n;                                /* the captures */
+    u32 cap[KH1_GXM_SHRING_MAX + 1];      /* their passes */
+    u32 cend[KH1_GXM_SHRING_MAX + 1];     /* each one's last command */
+    u32 fx[KH1_GXM_SHRING_MAX + 1];       /* the first command after it that writes the slot */
+    u32 x, T, pa, ptail, a, t0, tend;     /* the slot, the 3D target, its first pass after capture 0, the tail; a: pa's
+                                           * first command, t0 / tend the tail's first command and its end */
+    u32 cut;                              /* the 3D target's scenes this leaves out */
+    u8 zw;
+    KH1PipeKey pipe;                      /* the copy's pipeline */
+    u32 v0;
+} ShrPlan;
+static int shr_pipe(const KH1CmdPass *p, KH1PipeKey *out) { /* the copy's draw: a sprite, the slot as CT32 (cmdbuf.c shcopy_state) */
+    KH1DrawRegs rg;
+    KH1DrawState d;
+    const KH1PipeKey *q;
+    memset(&rg, 0, sizeof rg);
+    rg.prim = 6 | 1u << 4 | 1u << 8;                     /* a sprite, TME, FST */
+    rg.frame_lo = p->fbp | (u32)p->fbw << 16;            /* CT32, FBMSK 0 */
+    rg.zbuf_hi = 1;                                      /* ZMSK */
+    rg.test_lo = 1u << 16 | 1u << 17;                    /* ZTE, ZTST ALWAYS; no alpha test, no DATE */
+    rg.tex0_lo = (u32)p->fbp * 32 | (u32)p->fbw << 14 | 8u << 26; /* the slot's own pages, CT32, TW 8 */
+    rg.tex0_hi = 8u >> 2 | 1u << 2 | 1u << 3;            /* TH 8, TCC 1, TFX DECAL */
+    rg.clamp_lo = 1 | 1 << 2;                            /* CLAMP on both axes */
+    kh1_drawstate_of(&rg, &d);
+    q = &d.pipe[0];
+    if (!(d.n == 1 && !d.setup && q->cls == KH1_PA_TRIANGLES && !q->blend && q->mask == 0xF && q->ztest == KH1_ZTST_ALWAYS &&
+          !q->stencil && q->shader.tex == KH1_TEXFMT_RGBA8 && !q->shader.texa && q->shader.tfx == KH1_TFX_DECAL && q->shader.tcc &&
+          q->shader.fst && !q->shader.fog && !q->shader.fetch && !q->shader.discard && !q->shader.su && !q->shader.sv &&
+          !q->shader.setup))
+        return 0;
+    *out = *q;
+    out->shader.tfx = KH1_TFX_COPY; /* the texel as it is: a target's alpha is not a texture's (shadergen.h) */
+    out->zwrite = 0;
+    return 1;
+}
+#define SHR_TGT(k) (KH1_GXM_KEEP_TGT - 1u - (u32)(k))
+#define SHR_NO(w) do { kh1_gxm_shring_whyn[w]++; return 0; } while (0)
+static int shr_is_T(const KH1CmdRec *r, const KH1Cmd *c, u32 T) {
+    return c->kind == KH1_CMD_DRAW && c->pass < r->npass && r->pass[c->pass].tgt == T;
+}
+static int shr_plan(const KH1CmdRec *r, ShrPlan *pl) {
+    u32 i, j, k, ns = 0, wt = 0, wtex[8], wpal[8];
+    const KH1CmdPass *pa;
+    if (r->dropped || !r->npass) SHR_NO(1);
+    pl->n = 0;
+    pl->x = ~0u;
+    for (i = 0; i < r->npass; i++) {
+        const KH1CmdPass *p = &r->pass[i];
+        if (p->rt != KH1_RT_SLOT || p->copy || p->tgt >= KH1_CMD_TARGETS || !p->ncmd) continue;
+        if (pl->x == ~0u) pl->x = p->tgt;
+        if (p->tgt != pl->x) continue; /* (another capture into the slot's pages at another width: not a shadow's) */
+        if (pl->n == KH1_GXM_SHRING_MAX + 1) SHR_NO(3);
+        pl->cap[pl->n++] = i;
+    }
+    if (pl->n < 2) SHR_NO(2); /* (one shadow or none: nothing to join; the usual) */
+    for (i = 0; i + 1 < r->npass; i++) /* the passes in command order, none overlapping */
+        if (r->pass[i].cmd0 + r->pass[i].ncmd > r->pass[i + 1].cmd0) SHR_NO(4);
+    for (k = 0; k < pl->n; k++) pl->cend[k] = r->pass[pl->cap[k]].cmd0 + r->pass[pl->cap[k]].ncmd - 1;
+    /* the 3D target: the target of the first draw after capture 0 that samples the slot */
+    pl->T = ~0u;
+    for (j = pl->cend[0] + 1; j < r->ncmd && pl->T == ~0u; j++)
+        if (r->cmd[j].kind == KH1_CMD_DRAW && r->cmd[j].samples == pl->x + 1 && r->cmd[j].pass < r->npass) pl->T = r->pass[r->cmd[j].pass].tgt;
+    if (pl->T >= KH1_CMD_TARGETS || pl->T == pl->x) SHR_NO(5);
+    pl->pa = pl->ptail = ~0u;
+    for (i = pl->cap[0] + 1; i < r->npass && pl->pa == ~0u; i++) if (r->pass[i].tgt == pl->T) pl->pa = i;
+    for (i = pl->cap[pl->n - 1] + 1; i < r->npass && pl->ptail == ~0u; i++) if (r->pass[i].tgt == pl->T) pl->ptail = i;
+    if (pl->pa == ~0u || pl->ptail == ~0u || pl->pa > pl->cap[1]) SHR_NO(6);
+    pa = &r->pass[pl->pa];
+    pl->cut = 0;
+    pl->zw = 0;
+    for (i = pl->pa; i <= pl->ptail; i++) { /* the joined passes: one scene's worth (size, kind, depth) */
+        const KH1CmdPass *p = &r->pass[i];
+        if (p->tgt != pl->T) continue;
+        if (p->w != pa->w || p->h != pa->h || p->rt != pa->rt || p->psm != pa->psm || p->depth != pa->depth || p->fbp != pa->fbp ||
+            p->fbw != pa->fbw)
+            SHR_NO(7);
+        pl->zw |= p->zwrite;
+        if (i != pl->pa) pl->cut++;
+    }
+    pl->a = pa->cmd0;
+    pl->t0 = r->pass[pl->ptail].cmd0;
+    pl->tend = pl->t0 + r->pass[pl->ptail].ncmd;
+    if (pl->tend > r->ncmd) SHR_NO(4);
+    for (k = 0; k + 1 < pl->n; k++) { /* where the slot is written next after each capture */
+        pl->fx[k] = r->ncmd;
+        for (j = pl->cend[k] + 1; j < r->ncmd; j++) {
+            const KH1Cmd *c = &r->cmd[j];
+            if (c->kind == KH1_CMD_DRAW ? c->pass < r->npass && r->pass[c->pass].tgt == pl->x : c->x.dst == pl->x + 1) {
+                pl->fx[k] = j;
+                break;
+            }
+        }
+    }
+    /* the stretch [a, t0): the 3D target's draws are held back past everything after them in it */
+    memset(wtex, 0, sizeof wtex);
+    memset(wpal, 0, sizeof wpal);
+    for (j = pl->t0; j-- > pl->a;) {
+        const KH1Cmd *c = &r->cmd[j];
+        if (shr_is_T(r, c, pl->T)) {
+            u32 s = c->samples;
+            if (s == pl->x + 1) { /* a shadow's sprite: it samples the copy of the capture before it */
+                for (k = pl->n - 1; k > 0 && pl->cend[k - 1] > j; k--)
+                    ;
+                if (!k || j >= pl->fx[k - 1]) SHR_NO(8); /* (before capture 0, or the slot written since its capture) */
+                s = 0;
+            }
+            if (s && (wt >> (s - 1) & 1)) SHR_NO(9);
+            if (c->tslot >= 0 && c->tslot < 256 && (wtex[c->tslot >> 5] >> (c->tslot & 31) & 1)) SHR_NO(10);
+            if (c->pslot >= 0 && c->pslot < 256 && (wpal[c->pslot >> 5] >> (c->pslot & 31) & 1)) SHR_NO(11);
+            ns++;
+            continue;
+        }
+        if (c->kind == KH1_CMD_DRAW) {
+            const KH1CmdPass *p = c->pass < r->npass ? &r->pass[c->pass] : 0;
+            if (!p || c->samples == pl->T + 1 || p->tgt == pl->T || (p->depth != KH1_DS_NONE && p->depth == pa->depth)) SHR_NO(12);
+            if (p->tgt < KH1_CMD_TARGETS) wt |= 1u << p->tgt;
+        } else {
+            if (c->x.src == pl->T + 1 || c->x.dst == pl->T + 1) SHR_NO(13);
+            if (c->x.dst && c->x.dst <= KH1_CMD_TARGETS) wt |= 1u << (c->x.dst - 1u);
+            if (c->kind == KH1_CMD_TEXTURE && c->x.slot >= 0 && c->x.slot < 256) wtex[c->x.slot >> 5] |= 1u << (c->x.slot & 31);
+            if (c->kind == KH1_CMD_CLUT && (c->x.src || c->x.fill) && c->x.slot >= 0 && c->x.slot < 256) /* (a load that finds
+                                                                                                          * its slot filled writes nothing) */
+                wpal[c->x.slot >> 5] |= 1u << (c->x.slot & 31);
+        }
+    }
+    if (!ns || !pl->cut) SHR_NO(14);
+    /* the copies' targets (past the recorder's), vertices (past the frame's in the ring) and pipeline */
+    if (r->ntgt > SHR_TGT(pl->n - 2)) SHR_NO(15);
+    pl->v0 = (u32)((r->vring.head + 31) / 32);
+    if ((u64)(pl->v0 + 6u * (pl->n - 1)) * 32 > KH1_RING_VERTEX_BYTES) SHR_NO(16);
+    {
+        const KH1CmdPass *p = &r->pass[pl->cap[0]];
+        if (!p->w || !p->h || p->w > 1024 || p->h > 1024 || !shr_pipe(p, &pl->pipe)) SHR_NO(17);
+        for (k = 1; k < pl->n; k++)
+            if (r->pass[pl->cap[k]].w != p->w || r->pass[pl->cap[k]].h != p->h) SHR_NO(17);
+    }
+    return 1;
+}
+
+/* the copy of the slot after capture k, into chain k's own target: its own scene of one draw */
+static void shr_copy(KH1GxmRec *g, const KH1CmdRec *r, Bound *b, const ShrPlan *pl, u32 k) {
+    static const s8 cx[6] = { 0, 1, 0, 1, 1, 0 }, cy[6] = { 0, 0, 1, 0, 1, 1 };
+    const KH1CmdPass *p = &r->pass[pl->cap[k]];
+    KH1GxmCall *c;
+    KH1VertKey vk;
+    u32 j, uoff = p->uoff;
+    end_scene(g, r, b);
+    for (j = p->cmd0; j < p->cmd0 + p->ncmd; j++) /* (a uniform slot for SET_UNIFORMS: the copy's shader reads none) */
+        if (r->cmd[j].kind == KH1_CMD_DRAW) { uoff = r->cmd[j].uoff; break; }
+    for (j = 0; j < 6; j++) { /* past the target's edges all round; s and t over the whole target (wtex 2) */
+        KH1GpuVert *v = &kh1_gxm_shring_v[k][j];
+        f32 mg = 8.0f;
+        memset(v, 0, sizeof *v);
+        v->x = cx[j] ? (f32)p->w + mg : -mg;
+        v->y = cy[j] ? (f32)p->h + mg : -mg;
+        v->s = v->x / (f32)p->w;
+        v->t = v->y / (f32)p->h;
+        v->q = 1.0f;
+        v->rgba[0] = v->rgba[1] = v->rgba[2] = v->rgba[3] = 0x80;
+    }
+    if ((c = emit(g, KH1_GXM_BEGIN_SCENE, pl->cend[k])) != 0) {
+        c->tgt = (u8)SHR_TGT(k);
+        c->rt = p->rt;
+        c->psm = p->psm;
+        c->depth = KH1_DS_NONE;
+        c->fbp = p->fbp;
+        c->fbw = p->fbw;
+        c->w = (u16)p->w;
+        c->h = (u16)p->h;
+        c->load = KH1_LOAD_DONT_CARE;
+        c->dload = KH1_LOAD_DONT_CARE;
+        c->cleared = 1;
+        c->uoff = p->uoff;
+        c->alias = 1; /* (the slot's kind, but not the slot a lookup by kind finds) */
+    }
+    g->frame.scenes++;
+    if ((c = emit(g, KH1_GXM_SET_TEXTURE, ~0u)) != 0) {
+        c->src = (u8)(pl->x + 1);
+        c->wtex = 2;
+    }
+    g->frame.textures++;
+    if ((c = emit(g, KH1_GXM_SET_REGION, ~0u)) != 0) {
+        c->sx1 = (s16)p->w;
+        c->sy1 = (s16)p->h;
+    }
+    g->frame.regions++;
+    if ((c = emit(g, KH1_GXM_SET_UNIFORMS, ~0u)) != 0) c->uoff = uoff;
+    g->frame.uniforms++;
+    kh1_vertkey_of(&pl->pipe, &vk);
+    if ((c = emit(g, KH1_GXM_SET_PROGRAMS, ~0u)) != 0) {
+        c->pipe = pipe_index(g, &pl->pipe);
+        c->frag = frag_index(g, &pl->pipe.shader);
+        c->vert = kh1_vertkey_index(&vk);
+    }
+    g->frame.programs++;
+    if ((c = emit(g, KH1_GXM_DRAW, ~0u)) != 0) {
+        c->cls = KH1_PA_TRIANGLES;
+        c->v0 = pl->v0 + 6u * k;
+        c->nv = 6;
+        c->keep = 2; /* (its vertices are kh1_gxm_shring_v[slot]) */
+        c->slot = (s16)k;
+    }
+    g->frame.draws++;
+    if ((c = emit(g, KH1_GXM_END_SCENE, pl->cend[k] + 1)) != 0) {
+        c->tgt = (u8)SHR_TGT(k);
+        c->rt = p->rt;
+        c->depth = KH1_DS_NONE;
+        c->store = KH1_STORE_STORE;
+        c->dstore = KH1_STORE_DISCARD;
+    }
+    g->frame.stores++;
+    memset(b, 0, sizeof *b); /* (nothing open, nothing set) */
+}
+
 /* the next draw after command i is in pass p (the recorder did not end the pass at i) */
 static int same_pass_next(const KH1CmdRec *r, u32 i, u32 p) {
     for (i++; i < r->ncmd; i++)
-        if (r->cmd[i].kind == KH1_CMD_DRAW) return r->cmd[i].pass == p;
+        if (r->cmd[i].kind == KH1_CMD_DRAW) return shr_map(r, r->cmd[i].pass) == p;
     return 0;
 }
 
+static u32 held[KH1_CMD_MAX]; /* (shring: the 3D target's held-back draws and what each samples) */
+static u8 held_src[KH1_CMD_MAX];
 void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
     Bound b;
-    u32 i, kuse = 0, kbuild = 0, kat = 0;
+    u32 i, kuse = 0, kbuild = 0, kat = 0, nheld = 0, ncopy = 0;
+    int shr;
+    ShrPlan pl;
     KeepScan ks;
     KH1GxmCall *c;
     ks.n = ks.pass = 0;
@@ -690,9 +962,46 @@ void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
     memset(&b, 0, sizeof b);
     if (g->keep.on && kh1_gxm_bgkeep) keep_plan(g, r, &ks, &kuse, &kbuild);
     else if (g->keep.valid || g->keep.building) g->keep.valid = g->keep.building = 0, g->keep.pn = 0;
+    shr_live = shr_src = 0;
+    shr = 0;
+    if (kh1_gxm_shring && kh1_gxm_shring_on && !kh1_cmd_shcopy) {
+        if (kuse || kbuild) kh1_gxm_shring_whyn[18]++; /* (a kept background this frame: its own walk of the 3D pass) */
+        else shr = shr_plan(r, &pl);
+    }
+    if (shr && kh1_gxm_shring != 2) {
+        shr_live = 1;
+        shr_pa = pl.pa;
+        shr_ptail = pl.ptail;
+        shr_T = pl.T;
+        shr_tend = pl.tend;
+        shr_zw = pl.zw;
+    }
     for (i = 0; i < r->ncmd; i++) {
         const KH1Cmd *k = &r->cmd[i];
         const KH1CmdXfer *x = &k->x;
+        shr_cur = i;
+        if (shr) {
+            if (i == pl.t0) { /* the held-back draws of the 3D target, in their order, then the tail in the same scene */
+                u32 q;
+                for (q = 0; q < nheld; q++) {
+                    shr_src = held_src[q];
+                    draw(g, r, &b, held[q]);
+                }
+                shr_src = 0;
+            } else if (i >= pl.a && i < pl.t0 && shr_is_T(r, k, pl.T)) {
+                u32 kc = pl.n - 1;
+                while (kc > 0 && pl.cend[kc - 1] > i) kc--;
+                held_src[nheld] = k->samples == pl.x + 1 ? (u8)(SHR_TGT(kc - 1) + 1) : 0; /* (shr_plan: kc > 0 here) */
+                if (kh1_gxm_shring == 2) { /* (the check form: the copies sampled where the draws are, no scene joined) */
+                    shr_src = held_src[nheld];
+                    draw(g, r, &b, i);
+                    shr_src = 0;
+                    continue;
+                }
+                held[nheld++] = i;
+                continue;
+            }
+        }
         switch (k->kind) {
         case KH1_CMD_DRAW:
             if (kat < kuse && ks.ci[kat] == i) { /* a kept draw: the first is the copy, the rest are in it */
@@ -750,8 +1059,16 @@ void kh1_gxm_frame(KH1GxmRec *g, const KH1CmdRec *r) {
             else g->frame.blits++;
             break;
         }
+        if (shr && ncopy + 1 < pl.n && i == pl.cend[ncopy]) shr_copy(g, r, &b, &pl, ncopy++); /* (the capture's scene ends) */
     }
+    shr_cur = r->ncmd;
     end_scene(g, r, &b);
+    shr_live = 0;
+    if (shr) {
+        kh1_gxm_shring_frames++;
+        kh1_gxm_shring_copies += ncopy;
+        kh1_gxm_shring_cut += pl.cut;
+    }
     if (kbuild) { /* (kept as the frame's last scene; the next frame's plan asks the backend's `made`) */
         KH1GxmKeep *kp = &g->keep;
         u32 n0 = g->n;
@@ -822,7 +1139,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
         sprintf(p, " pipe %u frag %u vert %u%s", c->pipe, c->frag, c->vert, c->exact ? " (exact form)" : "");
         break;
     case KH1_GXM_SET_TEXTURE:
-        if (c->src) sprintf(p, " target %u%s", c->src - 1u, c->wtex == 2 ? " (the kept background, whole)" : "");
+        if (c->src) sprintf(p, " target %u%s", c->src - 1u, c->wtex != 2 ? "" : c->src - 1u == KH1_GXM_KEEP_TGT ? " (the kept background, whole)" : " (whole)");
         else sprintf(p, " entry %d (%04x)", c->slot, c->tex0_lo & 0x3FFF);
         if (c->pslot >= 0) sprintf(b + strlen(b), " palette %d", c->pslot);
         break;
@@ -836,7 +1153,7 @@ const char *kh1_gxm_call_str(const KH1GxmCall *c) {
         sprintf(p, " %s %u from %u%s", cls[c->cls & 3], c->nv, c->v0, c->stencil == 3 ? " (stencil clear)" : c->stencil == 2 ? " (stencil set-up)" :
                 c->stencil ? " (stencil test)" : "");
         if (c->nmat) sprintf(b + strlen(b), " native %u matrices at %u cull %u", c->nmat, c->moff, c->cull);
-        if (c->keep) sprintf(b + strlen(b), " (the kept background's copy)");
+        if (c->keep) sprintf(b + strlen(b), c->keep == 2 ? " (shadow chain %d's slot copy)" : " (the kept background's copy)", c->slot);
         break;
     }
     return b;

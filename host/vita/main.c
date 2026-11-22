@@ -215,6 +215,9 @@
  *       dls=0                2026-11-14: every scene loads and stores its depth and stencil (as before); 1, the
  *                             default: from the recorder's depth load / store (vitagl.c kh1_vita_dls; needs the
  *                             fork's vglSharedDepthLoadStoreKH1)
+ *       dlsro=0              #222: as dls alone; 1, the default: a scene that loads its depth and writes none (no Z
+ *                             write, no DATE stencil) stores none either (vitagl.c kh1_vita_dlsro; Disney Castle's shadow
+ *                             chains, docs/disney-castle-gpu.md)
  *       subtime=1             2026-11-13: the GPU thread's submit timed by step (vitagl.c st; a timer read at each
  *                             step's end, so the draws' own steps read higher than they cost): the watchdog's
  *                             `submit steps` line
@@ -468,11 +471,18 @@
  *                             time (natgummi / natgummi3) by part: the command list's check, natgummivb's hash and lookup,
  *                             the hits' hand-over, the parses, the runs given back (docs/tt-room10-walks.md); #211: also
  *                             the `gumparts=1 by entry:` line, every translated VU1 run's time by program and entry PC,
- *                             the Gummi runs by path and a hit's finer parts (vu1_draw.h kh1_vu1_gumvpc_line)
+ *                             the Gummi runs by path and a hit's finer parts (vu1_draw.h kh1_vu1_gumvpc_line); #241:
+ *                             also the `gumskip=1 why:` line, why the window's natgummivb hits with their fills were not
+ *                             drawn from their held unpacks (#206's count, vu1.c kh1_vu1_gs_why)
  *       gumknown=0            #211: every Gummi batch's held unpacks walked and checked before natgummivb's lookup (as
  *                             before); 1, the default: a batch whose held unpacks hash as a batch already checked uses the
  *                             verdict kept for them (the routine table read again), without the walk; 2 the check mode
  *                             (walked anyway, the verdicts compared; vu1_draw.h kh1_vu1_gumknown)
+ *       gumhand=0             #249: every natgummivb hit's matrices made whole (as before); 1, the default: a hit's
+ *                             matrices 0 and 1 kept from the hit before when vf01-12 did not change, each colour block
+ *                             when its multiplier's qword did not either, and gumhome's memcmps skipped for a hit whose
+ *                             matrices are the hit before's; 2 the check mode (made whole and compared as well;
+ *                             vu1_draw.h kh1_vu1_gumhand, docs/tt-room10-walks.md "#249")
  *       gumhome=0             #197: every natgummivb hit's draw reads its matrices from u_m[0] (as before), so two Gummi
  *                             runs join on the GPU thread only with the same matrices; 8, the default: a hit is drawn at
  *                             a home k x its matrices (k < 8) after the draw before it, from a copy of its entry at that
@@ -601,6 +611,11 @@
  *       b3870gpu=0            2026-11-17 (on by default on the Vita since 0.0.181; docs/native-b3870.md): PPP's flag-4 quads
  *                             of the waterfall's form drawn on the GPU from meshes kept in natobj's reserve (the vu0r
  *                             line's b3870gpu counts)
+ *       b3870tri=1            #268 (off by default since #269, which found visible type-2 effects missing with it on):
+ *                             b3870gpu takes type 2's commands (textured triangles) too, each kept as a quad with its
+ *                             third corner twice; 0 refuses them (docs/native-b3870.md)
+ *       b3870why=1            #268 (opt-in): the b3870why line's time by reason (its calls, vertices and quads by why
+ *                             the GPU path takes or refuses them are always on the line); docs/native-b3870.md
  *       b3870rep=1            2026-11-17 (opt-in; docs/waterfall-fill.md): whether b3870's calls repeat their model,
  *                             vertices, parameters and matrices from the picture before (the vu0r line's b3870rep)
  *       vu0rtime=1            (opt-in) the builders' milliseconds a window, and their channel-2 sends', in the vu0r line
@@ -783,6 +798,17 @@
  *                             looked up; 1, the default: a load that repeats the one before, with nothing in GS memory
  *                             or the palette cache changed since, answered as before with no lookup; 2: check mode, such
  *                             a load also done in full and compared (the pppsprite line)
+ *       pppskip1=0            issue 229 (docs/ppp-native.md "The first repeat"): with pppskip on, only a load that stored
+ *                             nothing is kept for the next; 1, the default: a load that stored or was put is kept too,
+ *                             so a run of identical loads is answered from its second (pppskip=2 checks these too)
+ *       pppsprfast=0          issue 229 (docs/ppp-native.md "The sprite path's hooks"): every sprite's description built
+ *                             for GS memory's two sprite models; 1, the default: a sprite both refuse on its PRIM alone
+ *                             (the effects' TME without FST) answered without it; 2: check mode, both models called and
+ *                             must refuse (the pppsprite line)
+ *       pppsprconv=0          issue 229 (docs/ppp-native.md "The sprite's GPU vertices"): pppgpu's sprites converted by
+ *                             gsconv's gc_prim_chunk (six corners through the assembler); 1, the default: the same bytes
+ *                             from the two diagonal corners converted; 2: check mode, both made and compared (the
+ *                             pppsprfast line)
  *       pppprof=1             issue 215 (docs/ppp-native.md "Where w_ppp's time goes"): the GS worker's w_ppp timed by
  *                             part (records, register writes, bulk vertices, uploads; the recorder's draw state, texture
  *                             lookups, CLUT loads and conversions in them), the pppprof line; 0, the default: not timed;
@@ -1886,6 +1912,25 @@ static int watchdog(SceSize args, void *argp) {
                      s1[4] - s0[4], s1[5] - s0[5], s1[6] - s0[6], s1[7] - s0[7], s1[8] - s0[8], s1[9] - s0[9]);
                 for (i = 0; i < 10; i++) s0[i] = s1[i];
             }
+            { /* issue 229 (gsregs.c gs_sprite, gsmem.c / pipes.c's first repeat) */
+                extern int kh1_dma_pppskip1, kh1_gs_sprfast, kh1_pipes_pppsprconv;
+                extern u32 kh1_gs_sprfast_n, kh1_gs_sprfast_chk, kh1_gs_sprfast_bad, kh1_gsmem_rep1_n, kh1_gsmem_rep1_chk,
+                    kh1_pipes_rep1_n, kh1_pipes_rep1_chk, kh1_pipes_ps_n, kh1_pipes_ps_chk_n, kh1_pipes_ps_chk_bad,
+                    kh1_pipes_ps_chk_us[2];
+                static u32 f0[12];
+                u32 f1[12], i;
+                f1[0] = kh1_gs_sprfast_n; f1[1] = kh1_gs_sprfast_chk; f1[2] = kh1_gs_sprfast_bad;
+                f1[3] = kh1_gsmem_rep1_n; f1[4] = kh1_pipes_rep1_n; f1[5] = kh1_gsmem_rep1_chk; f1[6] = kh1_pipes_rep1_chk;
+                f1[7] = kh1_pipes_ps_n; f1[8] = kh1_pipes_ps_chk_n; f1[9] = kh1_pipes_ps_chk_bad;
+                f1[10] = kh1_pipes_ps_chk_us[0]; f1[11] = kh1_pipes_ps_chk_us[1];
+                vlog("kh1-vita: pppsprfast=%d: %u sprite models refused by PRIM, check %u / %u bad; pppskip1=%d: %u CLUT "
+                     "loads and %u palette answers repeated from a first load, %u / %u checked; pppsprconv=%d: %u sprites "
+                     "from two corners, check %u / %u bad (%u us here, %u us in gc_prim_chunk)\n",
+                     kh1_gs_sprfast, f1[0] - f0[0], f1[1] - f0[1], f1[2] - f0[2], kh1_dma_pppskip1, f1[3] - f0[3],
+                     f1[4] - f0[4], f1[5] - f0[5], f1[6] - f0[6], kh1_pipes_pppsprconv, f1[7] - f0[7], f1[8] - f0[8],
+                     f1[9] - f0[9], f1[10] - f0[10], f1[11] - f0[11]);
+                for (i = 0; i < 12; i++) f0[i] = f1[i];
+            }
             if (kh1_dma_pppprof) { /* issue 215 (dmawalk.c w_ppp): its parts on the GS worker */
                 static u32 u0[KH1_PPPPROF_N], c0[5];
                 u32 u[KH1_PPPPROF_N], c[5], i;
@@ -1898,6 +1943,17 @@ static int watchdog(SceSize args, void *argp) {
                      u[KH1_PPPPROF_REC], u[KH1_PPPPROF_REGS], u[KH1_PPPPROF_VERTS], c[3], u[KH1_PPPPROF_IMAGE],
                      u[KH1_PPPPROF_STATE], u[KH1_PPPPROF_EMIT], u[KH1_PPPPROF_TEX], u[KH1_PPPPROF_CLUT],
                      u[KH1_PPPPROF_CONV]);
+                if (kh1_dma_pppprof == 1) { /* issue 229 (dmawalk.c): the sprite loops' share of the registers */
+                    extern u32 kh1_dma_spr_us, kh1_dma_spr_calls, kh1_gs_spr_us[4];
+                    static u32 su0, sc0, sp0[4];
+                    vlog("kh1-vita: pppprof=1: sprite loops %u ms (%u blocks, inside the registers): writes %u, state and "
+                         "vertices %u, primitive hook %u, GS memory %u\n", (kh1_dma_spr_us - su0) / 1000,
+                         kh1_dma_spr_calls - sc0, (kh1_gs_spr_us[0] - sp0[0]) / 1000, (kh1_gs_spr_us[1] - sp0[1]) / 1000,
+                         (kh1_gs_spr_us[2] - sp0[2]) / 1000, (kh1_gs_spr_us[3] - sp0[3]) / 1000);
+                    su0 = kh1_dma_spr_us;
+                    sc0 = kh1_dma_spr_calls;
+                    for (i = 0; i < 4; i++) sp0[i] = kh1_gs_spr_us[i];
+                }
             }
         }
         if (kh1_cmd_jclook) { /* 2026-11-15 (road-to-30 step 10): natjc's lookups by kind (cmdbuf.c); 2026-11-16: jclook=1 */
@@ -2608,14 +2664,18 @@ static int watchdog(SceSize args, void *argp) {
                 extern int kh1_vita_dls;
                 extern const int kh1_vita_dls_have;
                 extern volatile u32 kh1_vita_dls_scenes, kh1_vita_dls_noload, kh1_vita_dls_nostore, kh1_vita_dls_broken;
-                static u32 l0, l1, l2;
-                u32 a = kh1_vita_dls_scenes, b = kh1_vita_dls_noload, c = kh1_vita_dls_nostore;
+                extern int kh1_vita_dlsro;
+                extern volatile u32 kh1_vita_dls_ro;
+                static u32 l0, l1, l2, l3;
+                u32 a = kh1_vita_dls_scenes, b = kh1_vita_dls_noload, c = kh1_vita_dls_nostore, d = kh1_vita_dls_ro;
                 vlog("kh1-vita: dls=%d%s: %u scenes, %u with no depth load, %u with no depth store; %u so far flushed before "
-                     "their end with no store asked\n", kh1_vita_dls, kh1_vita_dls_have ? "" : " (not in this vitaGL: every scene "
-                     "loads and stores)", a - l0, b - l1, c - l2, kh1_vita_dls_broken);
+                     "their end with no store asked; dlsro=%d: %u of the no-store scenes load depth and write none\n",
+                     kh1_vita_dls, kh1_vita_dls_have ? "" : " (not in this vitaGL: every scene loads and stores)", a - l0,
+                     b - l1, c - l2, kh1_vita_dls_broken, kh1_vita_dlsro, d - l3);
                 l0 = a;
                 l1 = b;
                 l2 = c;
+                l3 = d;
             }
             { /* 2026-11-13 (vitagl.c pendskip / pendlazy) */
                 extern int kh1_vita_pendlazy, kh1_vita_pendskip;
@@ -2964,6 +3024,18 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vu1_gk_n[4] - k0[4], kh1_vu1_gk_n[5] - k0[5]);
                     memcpy(k0, kh1_vu1_gk_n, sizeof k0);
                 }
+                { /* #249 (docs/tt-room10-walks.md "#249"; gumhand=): a Gummi hit's matrices kept from the hit before */
+                    extern int kh1_vu1_gumhand;
+                    extern u32 kh1_vu1_gh_n[8];
+                    extern void kh1_vu1_gumhand_line(char *b, u32 cap, int delta);
+                    static u32 g0;
+                    static char hb[512];
+                    if (kh1_vu1_gh_n[0] != g0) {
+                        g0 = kh1_vu1_gh_n[0];
+                        kh1_vu1_gumhand_line(hb, sizeof hb, 1);
+                        vlog("kh1-vita: gumhand=%d: %s\n", kh1_vu1_gumhand, hb);
+                    }
+                }
                 { /* #196 (docs/tt-room10-walks.md "F1"; gumskip=): the Gummi batch runs drawn without their VU memory fills */
                     extern int kh1_vu1_gumskip;
                     extern u32 kh1_vu1_gs_hits, kh1_vu1_gs_qw, kh1_vu1_gs_nocover, kh1_vu1_gs_held, kh1_vu1_gs_chk,
@@ -2981,6 +3053,23 @@ static int watchdog(SceSize args, void *argp) {
                     sl0 = kh1_vu1_gs_held;
                     sc0 = kh1_vu1_gs_chk;
                     sb0 = kh1_vu1_gs_bad;
+                }
+                { /* #241 (docs/tt-room10-walks.md "#241"; gumparts=1, opt-in): #206's reason count for the window, why a
+                   * natgummivb hit took the old path (its fills written) instead of being drawn from its held unpacks */
+                    extern int kh1_vu1_gumparts, kh1_vu1_gumskip;
+                    extern u32 kh1_vu1_gs_why[9], kh1_vu1_gs_pieces, kh1_vu1_nc_most, kh1_vu1_gs_held;
+                    static u32 y0[9], yp0, yl0;
+                    u32 d[9], n = 0, i;
+                    for (i = 0; i < 9; i++) n += d[i] = kh1_vu1_gs_why[i] - y0[i];
+                    if (kh1_vu1_gumparts && kh1_vu1_gumskip && kh1_vu1_gs_held != yl0)
+                        vlog("kh1-vita: gumskip=%d why: %u hits with their fills: masked unpack held but not taken %u; not "
+                             "held: in pieces %u, queue full %u, other %u; written before the run: a later unpack and the "
+                             "queue full %u, a later unpack not held %u, the send's end %u, natcall's owed %u, other %u; %u "
+                             "masked unpacks in pieces; at most %u unpacks held (the run so far)\n", kh1_vu1_gumskip, n, d[0],
+                             d[1], d[2], d[3], d[4], d[5], d[6], d[8], d[7], kh1_vu1_gs_pieces - yp0, kh1_vu1_nc_most);
+                    memcpy(y0, kh1_vu1_gs_why, sizeof y0);
+                    yp0 = kh1_vu1_gs_pieces;
+                    yl0 = kh1_vu1_gs_held;
                 }
                 { /* 2026-11-01: natchain's reads (docs/native-plan.md "Records straight from the chain") */
                     static u32 cr0, cq0, cf0;
@@ -4911,6 +5000,12 @@ static int watchdog(SceSize args, void *argp) {
                 vlog("kh1-vita: %s\n", b);
                 { char coverage[768];kh1_vu0r_coverage_line(coverage,sizeof coverage);
                   vlog("kh1-vita: %s\n",coverage); }
+                { /* #268 (b3870mesh.c): b3870's calls by why the GPU path takes or refuses them */
+                    int kh1_b3870_why_line(char *b, int n, int total);
+                    char wb[1024];
+                    kh1_b3870_why_line(wb, sizeof wb, 0);
+                    vlog("kh1-vita: %s\n", wb);
+                }
                 { char prep[320];kh1_primprep_line(prep,sizeof prep);
                   vlog("kh1-vita: %s\n",prep); }
             }
@@ -5112,6 +5207,9 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "pppquad") == 0) { extern int kh1_pipes_pppquad; kh1_pipes_pppquad = atoi(v); } /* issue 251 */
     else if (strcmp(line, "pppsprite") == 0) { extern int kh1_dma_pppsprite; kh1_dma_pppsprite = atoi(v); } /* issue 223 */
     else if (strcmp(line, "pppskip") == 0) { extern int kh1_dma_pppskip; kh1_dma_pppskip = atoi(v); } /* issue 223 */
+    else if (strcmp(line, "pppskip1") == 0) { extern int kh1_dma_pppskip1; kh1_dma_pppskip1 = atoi(v); } /* issue 229 */
+    else if (strcmp(line, "pppsprfast") == 0) { extern int kh1_gs_sprfast; kh1_gs_sprfast = atoi(v); } /* issue 229 */
+    else if (strcmp(line, "pppsprconv") == 0) { extern int kh1_pipes_pppsprconv; kh1_pipes_pppsprconv = atoi(v); } /* issue 229 */
     else if (strcmp(line, "pppprof") == 0) { /* issue 215 (dmawalk.c w_ppp, ppp_batch.h) */
         kh1_dma_pppprof = atoi(v) == 2 ? 2 : atoi(v) != 0; /* (issue 244: 2 the whole time only) */
         kh1_dma_pppprof_pipes = kh1_dma_pppprof == 1 ? kh1_pipes_pppprof : 0;
@@ -5222,6 +5320,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
         extern int kh1_pipes_gumtex;
         kh1_pipes_gumtex = atoi(v) & 3; /* (#209: 2 / 3 also the exact-alpha count, ga_op) */
+    }
+    else if (strcmp(line, "gumhand") == 0) { /* #249: a Gummi hit's matrices kept from the hit before (0 off, 2 check) */
+        extern int kh1_vu1_gumhand;
+        kh1_vu1_gumhand = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
     }
     else if (strcmp(line, "gumknown") == 0) { /* #211: the Gummi batches' kept verdicts (0 off, 2 check) */
         extern int kh1_vu1_gumknown;
@@ -5398,6 +5500,10 @@ static void config_key(char *line, char *v, void *user) {
         extern int kh1_vita_dls;
         kh1_vita_dls = atoi(v);
     }
+    else if (strcmp(line, "dlsro") == 0) { /* #222: vitagl.c, no depth store for a scene that writes no depth */
+        extern int kh1_vita_dlsro;
+        kh1_vita_dlsro = atoi(v) != 0;
+    }
     else if (strcmp(line, "pendlazy") == 0) { /* 2026-11-13: vitagl.c, no frame-start flush */
         extern int kh1_vita_pendlazy;
         kh1_vita_pendlazy = atoi(v);
@@ -5499,6 +5605,8 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "vu0rtime") == 0) { extern int kh1_vu0r_time; kh1_vu0r_time = atoi(v); } /* vu0-native */
     else if (strcmp(line, "b3870rep") == 0) { extern int kh1_vu0r_rep; kh1_vu0r_rep = atoi(v); } /* 2026-11-17 (vu0r.c) */
     else if (strcmp(line, "b3870gpu") == 0) { extern int kh1_b3870_gpu; kh1_b3870_gpu = atoi(v); } /* 2026-11-17 (b3870mesh.c) */
+    else if (strcmp(line, "b3870tri") == 0) { extern int kh1_b3870_tri; kh1_b3870_tri = atoi(v) != 0; } /* #268 (b3870mesh.c) */
+    else if (strcmp(line, "b3870why") == 0) { extern int kh1_b3870_why_t; kh1_b3870_why_t = atoi(v) != 0; } /* #268 (b3870mesh.c) */
     else if (strcmp(line, "vu0rclip") == 0) { extern int kh1_vu0r_nclip; kh1_vu0r_nclip = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0rflags") == 0) { extern int kh1_vu0r_nflags; kh1_vu0r_nflags = atoi(v) != 0; } /* busy-profile */
     else if (strcmp(line, "vu0inl") == 0) { extern int kh1_vu0_inl; kh1_vu0_inl = atoi(v) != 0; } /* busy-profile */
@@ -5842,6 +5950,12 @@ int main(int argc, char **argv) {
         extern int kh1_dma_pppsprite, kh1_dma_pppskip;
         vlog("kh1-vita: pppsprite=%d pppskip=%d (the effects' sprite loops in bulk, repeated CLUT loads not looked up; "
              "defaults 1, 2 check mode)\n", kh1_dma_pppsprite, kh1_dma_pppskip);
+    }
+    { /* issue 229 */
+        extern int kh1_dma_pppskip1, kh1_gs_sprfast, kh1_pipes_pppsprconv;
+        vlog("kh1-vita: pppskip1=%d pppsprfast=%d pppsprconv=%d (a run of CLUT loads skipped from its second, sprites both "
+             "GS memory models refuse by PRIM answered at once, pppgpu's sprites from two converted corners; defaults 1, "
+             "2 check mode for the last two)\n", kh1_dma_pppskip1, kh1_gs_sprfast, kh1_pipes_pppsprconv);
     }
     vlog("kh1-vita: vu0rmat=%d (b3870 native matrix kernels, default 1)\n",kh1_vu0r_mat);
     vlog("kh1-vita: vu0rcover=%d (b3870 path counters, default 1)\n",kh1_vu0r_cover);

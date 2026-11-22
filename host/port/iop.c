@@ -147,8 +147,9 @@ static int iop_log(void) {
  * Everything the driver takes from outside, in the order it takes it, through kh1_iop_rec_write (the platform's
  * writer; 0: nothing recorded): the module ('L'), libsd's presets ('S', spu2.c), each RPC ('R': its send bytes
  * less a trailing run of 0xFF, which the replay puts back), each tick ('T'), the bytes each sceSifGetOtherData
- * pulled from the EE ('O'), the switch to the deferred mode ('D', spu2.c) and the ENVX answers it gave ('E',
- * spu2.c: the Vita's are the mixer's last published, so they depend on its timing).  tests/host/snd_test.c
+ * pulled from the EE ('O'), the switch to the deferred mode ('D', spu2.c), the ENVX answers it gave ('E',
+ * spu2.c: the Vita's are the mixer's last published, so they depend on its timing) and libsd's other reads of the
+ * mix's state ('A', iop_sd_call below: NAX, ENDX, ...; 2026-11-21 #220).  tests/host/snd_test.c
  * replays a recording through the driver and the mix (KH1_IOP_REPLAY's hooks below) and compares the mix's
  * output across its switches.  Six little-endian words a record (tag, a, b, c, d, len), then len bytes padded
  * to 4. */
@@ -575,6 +576,25 @@ out:
     return k;
 }
 
+/* ---- libsd's reads of the mix's state (2026-11-21, #220) ----
+ * sceSdGetAddr (the stream driver polls a voice's NAX to know when to pull the next 2 KiB from the EE), sceSdGetSwitch
+ * and sceSdGetParam other than ENVX (spu2.c records ENVX) answer from the mix's state.  On the Vita the mix runs on its
+ * own thread several ticks behind the driver (spu2.c's deferred mode), so these answers depend on its timing, as ENVX's
+ * do: each goes into the sound recording ('A': fn, param, answer) and the replay gives the recorded one back
+ * (kh1_iop_replay_sd; tests/host/snd_test.c).  Without them the tt route's replay fetched its streams' chunks earlier
+ * than the Vita did, ended both streams early and lost the sync with the recording's 'O' records at tick ~24,800.
+ * Both the interpreter's import answers and the translated driver's direct calls come through here. */
+u32 (*kh1_iop_replay_sd)(int fn, u32 param, u32 live);
+
+static u32 iop_sd_call(int fn, const u32 *a) {
+    u32 v = kh1_sd_call(fn, a);
+    if (fn == 8 || fn == 10 || (fn == 6 && ((a[0] >> 8) & 0xFF) != 0x05)) {
+        if (kh1_iop_replay_sd) v = kh1_iop_replay_sd(fn, a[0], v);
+        kh1_iop_rec('A', (u32)fn, a[0], v, 0, 0, 0);
+    }
+    return v;
+}
+
 /* ---- the driver as C (KH1_IOP_REC: out/gen/iop_rec.c, made from the user's LIBSSL.IRX at build time by
  * tools/host/iop_translate.py; docs/sound-spec.md "The driver as C") ----
  * Each translated function keeps the registers it uses in locals and hands them back through the context
@@ -643,6 +663,7 @@ static void rec_call_ind(IopCtx *c, u32 t) {
  *      the registers it and its callees keep and takes back only those they write (iop_translate.py's "closed").
  * The same instructions, results and count either way (tests/host/snd_test.c). */
 #ifdef KH1_IOP_REC
+#define kh1_sd_call iop_sd_call /* the translated driver's libsd calls: the recorded reads above */
 #define REC_FN(x) rec_##x
 #define REC_SEL(whole, narrow) whole
 #define RD32 rd32
@@ -682,6 +703,7 @@ static void rec_call_ind(IopCtx *c, u32 t) {
 #else
 #define recf_table rec_table /* an older translation: one form */
 #endif
+#undef kh1_sd_call
 #else
 #define REC_N 0
 #define REC_NSTUBS 0
@@ -908,7 +930,7 @@ static __attribute__((noinline)) int hle(IopCtx *c, const IopStub *s) {
         u32 a[6];
         a[0] = A(0); a[1] = A(1); a[2] = A(2); a[3] = A(3);
         a[4] = stack_arg(c, 0); a[5] = stack_arg(c, 1);
-        *v0 = kh1_sd_call(fn, a);
+        *v0 = iop_sd_call(fn, a);
         return RUN_RET;
     }
     if (!strcmp(lib, "thbase")) {

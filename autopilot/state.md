@@ -9,11 +9,28 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1",
+  "workers": [
+    {
+      "issue": 270,
+      "branch": "auto/270-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-270",
+      "pids": [],
+      "started_at": "2026-11-22T18:33:35Z",
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/port/natdraw.c",
+        "host/null/pipes.c",
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "a3ba6062055754b26"
+    }
+  ],
+  "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-37",
-    "commit": "c9ea5ca0dbf359af5a998fed08a2033d7acbd8f1"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
+    "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965"
   },
   "hardware_runs": [
     {
@@ -115,6 +132,24 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-21",
       "dir": "runtime/hw-pr255",
       "result": "13 runs rc=0, 0 short buffers. Skips: dc_002 and Kairi skips end. sndcore DI 28.2/27.9/28.3 (1/-1/12), DJ fight 26.9/28.8/28.4: keep -1. Gummi flight 19.1 both gummore=3 and 0 (3 costs ~6% GPU thread). Islet burst w_ppp worst 600/660/703 ms (default/quad0/conv0), pictures/s same."
+    },
+    {
+      "what": "0.8.261 console runs (autopilot 1755a607, batches 38-49), owner: \"vita is free for testing, then put up pr\"",
+      "at": "2026-11-22",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "sha1": "d16dc1c872bb4d42b122ec2238b4c9847f1074d0",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 30.0,
+        "dj-bamboo-thicket-fight": 29.0,
+        "di3-day-end-cutscene": 28.4,
+        "gummi-warp-hole-flight": 20.2,
+        "dc2skip-1500-3300": 47.6
+      },
+      "result": "10 runs rc=0, 0 short buffers; #229/#256/#249/#259 off switches within noise; b3870tri=1 game -5%, worst 15.5->19.0 (stays off, #270)",
+      "dir": "runtime/hw-0.8.261"
     }
   ],
   "perf_candidates": [],
@@ -189,7 +224,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "attempts": {
     "197": 1
   },
-  "blocked": [],
+  "blocked": [
+    260
+  ],
   "issues_filed": {
     "date": "2026-11-19",
     "phase": 8,
@@ -235,8 +272,10 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "n": 255,
       "title": "Phase 8 performance: autopilot batches 31-37",
       "head": "feat/autopilot-phase8-batches31-37",
-      "state": "open",
-      "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge"
+      "state": "merged",
+      "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge",
+      "merged": "2026-11-21T12:08:58Z",
+      "merge_commit": "2c0c2dfe"
     }
   ],
   "notes_kit": [
@@ -339,3 +378,36 @@ continue.
 - 2026-11-21 07:52 phase 8: #252 gated (PASS) into autopilot-batch-37; #207 running. Note: earlier per-window readings of owner logs (#244) may be one window off at burst edges. Vita3K: none.
 - 2026-11-21 08:41 phase 8: #207 gated (PASS) into batch 37 with #252; batch 37 testing; no workers. Vita3K: none.
 - 2026-11-21 09:10 phase 8: batch 37 (#252 #207) PASS and merged (c9ea5ca0): 10 routes exit 0; gummi vtx.kib -9.7% better, rest same; baseline batch-37. Closed #252, #207. Loop stopped for the owner's PR and Vita test. Vita3K: none.
+- 2026-11-21 12:20 phase 8: PR #255 merged into main (2c0c2dfe); autopilot fast-forwarded to it. Loop restarted by the owner. Started #220 (sndrec lost transfer); the other p3 issues share docs/ with it and wait. Vita3K: none.
+- 2026-11-21 12:43 phase 8: #220 has one commit, running its own Vita3K/build job; 0.8.249 built (autopilot-f9718585.vpk). Vita3K: none.
+- 2026-11-21 13:00 phase 8: #220 gated (PASS) into batch 38 (fix: record the deferred mix's libsd reads as A records; older stream recordings such as auto-216-1/tt-rec need re-recording). Every other open issue shares docs/ with it, so batch 38 tests now (build c21c7ca8 + routes). Vita3K: none.
+- 2026-11-21 14:50 phase 8: batch 38 (#220) PASS and merged (5d17ee95, VPK 0.8.250): 9 routes exit 0; Gummi flight differs from batch 37 only by the gummore=0 default (#254), confirmed by autopilot f9718585 matching batch 38; baseline batch-38. Closed #220. Started #222 (world 2 GPU dips; runs alone). Two setup-error runs (zsh did not split route args: ap-f9718585-38/gummi-setup1,2). Vita3K: none.
+- 2026-11-21 15:59 phase 8: #222 worker incomplete (submit-time cut needs vitaGL): closed #222 as wrong scope, filed #256 #257 #258 #260, gated its branch (doc, dcscene route, dlsro) as #259 into batch 39. Started #253 (gummi wide-entry homes; gummore=0 default noted). Vita3K: none.
+- 2026-11-21 17:52 phase 8: #253 committed 2cf69b6a, still checking (make test). Batch 39 holds #259 and waits for it. Vita3K: none.
+- 2026-11-21 20:31 phase 8: #253 incomplete (wide homes gain ~1%, gummore=3 only): closed as wrong scope, branch kept; filed #261 (tests+comments from it) and #262 (Linux selftest >50 min). Batch 39 (#259) testing (build c1af883f + routes). Started #261. Vita3K: none.
+- 2026-11-21 20:43 phase 8: #261 gated (PASS), waiting for batch 40 (batch 39 testing). Note: the #261 worker pulled alpine:latest onto colima kh1fast. Vita3K: none.
+- 2026-11-21 21:28 phase 8: batch 39 (#259) PASS and merged (0d551c3c, VPK 0.8.251): 10 routes exit 0 incl. new dcscene; existing scenes same; dc scenes new (baseline batch-39). Closed #259. Batch 40 opened with #261. Started #257 (CLUT readback offset, p1) and #229 (ppp sprite hooks). Vita3K: none.
+- 2026-11-21 23:55 phase 8: #257 gated (PASS) into batch 40 with #261 (CLUT readbacks at CBP blocks; no off switch, it was the bug; gxm.c has the same read but is not built). #229 still running. Vita3K: none.
+- 2026-11-22 00:34 phase 8: batch 40 (#261 #257) testing (build 7996e47d + routes); #229 still running (2 WIP commits), joins batch 41. Vita3K: none.
+- 2026-11-22 01:30 phase 8: #229 gated (PASS), waits for batch 41 (batch 40 testing). Filed #263 (p1, stack-dependent PACKED TEX0 word in GS digests) and #264 (sprite writes cut). No pick: remaining issues share files with #229 or batch 40. Vita3K: none.
+- 2026-11-22 01:51 phase 8: batch 40 (#261 #257) PASS and merged (0ac02364, VPK 0.8.252): 10 routes exit 0, all 9 scenes same; baseline batch-40. Closed #261, #257. Batch 41 (#229) testing. Started #256 (shadow chains in one 3D scene). #263 waits on #229 files. Vita3K: none.
+- 2026-11-22 02:39 phase 8: batch 41 (#229) PASS and merged (452415c1, VPK 0.8.253): 10 routes exit 0, all 9 scenes same; baseline batch-41. Closed #229. Started #241 (gummi old-path hits on Vita). #256 running; #263 waits on host/port/ (#256). Vita3K: none.
+- 2026-11-22 04:10 phase 8: #241 gated (PASS) into batch 42 (old-path hits were a pre-#206 build; 0 today; gumparts=1 why line). Filed #265 (VPK build silently drops Gummi programs without a disc image). No pick (docs/ overlap). Batch 42 waits for #256 to share one build. Vita3K: none.
+- 2026-11-22 04:49 phase 8: #256 gated (PASS) into batch 42 with #241 (shring: dcscene 3D scenes/picture 4.33->2.69). Batch 42 testing (build cee6d577 + routes). #260 lowered to p3 (shring removes its target). No pick until batch 42 merges (host/port/, docs overlap). Vita3K: none.
+- 2026-11-22 05:43 phase 8: batch 42 (#241 #256) PASS and merged (e729c7a7, VPK 0.8.254): 10 routes exit 0; attr.sets -4..-13%; po7 uni.uploads +5.2% (base rerun spread 0.1%) is shring trade (shring=0 matches batch 41 exactly; +copies vs -full scenes), passed like #198. Baseline batch-42. Closed #241, #256. Started #263 (p1). Vita3K: none.
+- 2026-11-22 06:22 phase 8: #263 cause found (model builders send TEX0 slot only textured commands fill; untextured first commands send scratchpad leftover; game behaviour). Fix ddab9bf2 (vu0rnat bit 0x100 clears it). First worker stopped before write-up/make test/second build; a continuation agent finishes it on the same branch (no attempt counted). Vita3K: none.
+- 2026-11-22 06:56 phase 8: #263 gated (PASS) into batch 43 (model builders TEX0 slot cleared; digests match across builds). Filed #266 (pppsprite=2 diff field, vu0rnat comments). No workers, pick empty: batch 43 testing. Vita3K: none.
+- 2026-11-22 07:40 phase 8: batch 43 (#263) PASS and merged (f49b2afe, VPK 0.8.255): 10 routes exit 0, all 9 scenes same; baseline batch-43. Closed #263. Started #262 (Linux selftest bounded). Vita3K: none.
+- 2026-11-22 09:37 phase 8: #262 gated (PASS) into batch 44 (Linux quick set 945 s, timeout ends container, dmawalk -m32 link fix). Filed #267 (run.sh DOCKER_HOST). Batch 44 testing. Note: config host_tests is still macOS make test; adding the 16-min Linux quick set to every gate is a coordinator/owner call, not done. Vita3K: none.
+- 2026-11-22 10:20 phase 8: batch 44 (#262) PASS and merged (e6ca400a, VPK 0.8.256): 10 routes exit 0, all 9 scenes same; baseline batch-44. Closed #262. Started #265 (VPK build must fail without disc image). Vita3K: none.
+- 2026-11-22 11:11 phase 8: #265 gated (PASS) into batch 45 (VPK build stops without a disc image; KH1_ALLOW_NO_GUMMI=1 opt-out). Batch 45 testing. Vita3K: none.
+- 2026-11-22 11:56 phase 8: batch 45 (#265) PASS and merged (6d8432d8, VPK 0.8.257): 10 routes exit 0, all 9 scenes same; baseline batch-45. Closed #265. Started #226 (host b3870gpu switch). Vita3K: none.
+- 2026-11-22 12:17 phase 8: #226 gated (PASS) into batch 46 (host b3870gpu stand-in: 81% calls, share 16.3->12.0%, hash unchanged). Filed #268 (p2: why b3870 refuses the calls that hold its time). Batch 46 testing. Vita3K: none.
+- 2026-11-22 13:01 phase 8: batch 46 (#226) PASS and merged (4bf073f7, VPK 0.8.258): 10 routes exit 0, all 9 scenes same; baseline batch-46. Closed #226. #260 labelled blocked (waits on shring console A/B). Started #268 (b3870 refusals) and #267 (run.sh DOCKER_HOST). Vita3K: none.
+- 2026-11-22 13:11 phase 8: #267 gated (PASS) into batch 47 (run.sh pins kh1fast, LIMIT ends container). #268 running. No pick (overlaps). Batch 47 waits for #268 to share a build. Vita3K: none.
+- 2026-11-22 14:36 phase 8: #268 gated (PASS) into batch 47 with #267 (b3870 type 2 on GPU path; di3scene 0 refused, b3870 13.3->1.8% host). Filed #269 (type-2 test cases, vu0r line, visible picture). Batch 47 testing. Vita3K: none.
+- 2026-11-22 15:26 phase 8: batch 47 (#267 #268) PASS and merged (2ffb44ef, VPK 0.8.259): 10 routes exit 0; di3scene draws +7.3%/verts +20.7% and gummi draws +2.5% are b3870tri trade (b3870tri=0 matches batch 46 exactly on both); baseline batch-47. Closed #267, #268. Started #269 and #249. Vita3K: none.
+- 2026-11-22 16:23 phase 8: #269 found b3870tri=1 (batch 47 default) drops visible type-2 effects in the di pedestal room (orb, ribbons, sword glow; 3.6-6.2% px). Coordinator flipped default to b3870tri=0 on #269 branch (1576e21a); gated into batch 48, testing now. Filed #270 (p1) to fix the GPU type-2 draw. #249 running. Vita3K: none.
+- 2026-11-22 17:17 phase 8: batch 48 (#269) PASS and merged (bbb60a95, VPK 0.8.260): 10 routes exit 0; di3scene/gummi back to batch-46 counters (b3870tri off); baseline batch-48. Closed #269. #270 (p1) waits on #249 (natdraw.c, main.c overlap). Vita3K: none.
+- 2026-11-22 17:37 phase 8: #249 gated (PASS) into batch 49 (gumhand matrix reuse; per-hit work down, digests same). Batch 49 testing now so #270 (p1) can start after it merges. Vita3K: none.
+- 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.
