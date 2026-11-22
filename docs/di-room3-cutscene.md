@@ -77,6 +77,10 @@ island (docs/game-thread-tables.md: ~14-18 % of the game thread's running sample
 own code). Then the model builder `b3870` (15 % here, overstated: see the table), the map's `clip8` (7 %) and the
 effects (PPP and its `sceVu0MulMatrix` / `ApplyMatrix` calls, ~10 %, left to #215).
 
+#226 later added `KH1_HOST_B3870GPU` (on by default with `KH1_HOST_VITALIKE=1`): the GPU calls' projection is left
+out of the host's profile, as on the Vita, and b3870 ranks at 12.0 % instead of 16.3 %, still second
+(docs/native-b3870.md, "Host profiles").
+
 qemu emulates each NEON / VFP instruction with a helper, so float-heavy NEON code weighs more here than on the A9:
 the shares rank where the work is, they are not the Vita's milliseconds. The Vita's own split (owner's logs, the
 median of 75 cutscene windows): "the rest" 1,243-1,280 ms, DMA walks 687-689, renderer B's mesh 323-326 of them

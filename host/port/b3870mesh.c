@@ -361,30 +361,12 @@ const KH1B3870GpuMesh *kh1_b3870_gpu_begin(u32 s2, u32 prm) {
     kh1_b3870_gpu_n[0]++;
     return g;
 }
-void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
-    static u32 pay[2 + 2 + 16][4] __attribute__((aligned(16)));
-    const KH1B3870Cmd *cm;
-    u32 mx = LW(prm + 32), m2 = LW(prm + 68), sc = LW(prm + 24), of = LW(prm + 28), i, k, seq;
-    f32 *row = (f32 *)(void *)pay[4], gw;
-    if (!g || c >= g->ncmd) return;
-    cm = &g->cmd[c];
-    if (!cm->nq) return;
-    __builtin_memset(pay, 0, sizeof pay);
-    pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_PPP_PROG;
-    pay[0][1] = 1;
-    pay[0][2] = 4;
-    pay[0][3] = 2;
-    pay[2][0] = 0x00008001u, pay[2][1] = 0xC02E4000u; /* (the batches' GIF tag: PRE and PRIM, O4's lesson) */
-    pay[2][2] = cm->nq * 4;
-    pay[2][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(6);
-    seq = ++kh1_natvb_seq;
-    if (!seq) seq = ++kh1_natvb_seq;
-    pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + g->voff);
-    pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + g->ioff + cm->q0 * 12);
-    pay[3][2] = cm->nq * 6;
-    pay[3][3] = seq;
-    /* the rows (shadergen.c's KH1_VERT_PPP): 0-3 the projection, 4-7 z's, 8 the guard centre and a27, 9 a28, a29, the
-     * cull flag (w: the GPU thread's), 10 the colour scale, 11 the offset, 12 the scroll (13: the GPU thread's) */
+/* the payload's shader rows for command cm (shadergen.c's KH1_VERT_PPP): 0-3 the projection, 4-7 z's, 8 the guard
+ * centre and a27, 9 a28, a29, the cull flag (w: the GPU thread's), 10 the colour scale, 11 the offset, 12 the scroll
+ * (13: the GPU thread's) */
+static void gm_rows(const KH1B3870Cmd *cm, u32 prm, f32 *row) {
+    u32 mx = LW(prm + 32), m2 = LW(prm + 68), sc = LW(prm + 24), of = LW(prm + 28), i, k;
+    f32 gw;
     for (i = 0; i < 4; i++)
         for (k = 0; k < 4; k++) {
             row[i * 4 + k] = gf(mx + 16 * k + 4 * i);
@@ -405,6 +387,29 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
         row[48] = (f32)(s32)r_texoff((s32)LW(prm + 16), ADR(D_003728C0) + (u32)((s64)t >> 24 & 0x3c));
         row[49] = (f32)(s32)r_texoff((s32)LW(prm + 20), ADR(D_003728C0) + (u32)((s64)t >> 28 & 0x3c));
     }
+}
+void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
+    static u32 pay[2 + 2 + 16][4] __attribute__((aligned(16)));
+    const KH1B3870Cmd *cm;
+    u32 seq;
+    if (!g || c >= g->ncmd) return;
+    cm = &g->cmd[c];
+    if (!cm->nq) return;
+    __builtin_memset(pay, 0, sizeof pay);
+    pay[0][0] = KH1_NAT_MAGIC | KH1_NAT_PPP_PROG;
+    pay[0][1] = 1;
+    pay[0][2] = 4;
+    pay[0][3] = 2;
+    pay[2][0] = 0x00008001u, pay[2][1] = 0xC02E4000u; /* (the batches' GIF tag: PRE and PRIM, O4's lesson) */
+    pay[2][2] = cm->nq * 4;
+    pay[2][3] = KH1_NAT_VB | KH1_NAT_VB_SKW(6);
+    seq = ++kh1_natvb_seq;
+    if (!seq) seq = ++kh1_natvb_seq;
+    pay[3][0] = (u32)(unsigned long)(kh1_natvb_mem + g->voff);
+    pay[3][1] = (u32)(unsigned long)(kh1_natvb_mem + g->ioff + cm->q0 * 12);
+    pay[3][2] = cm->nq * 6;
+    pay[3][3] = seq;
+    gm_rows(cm, prm, (f32 *)(void *)pay[4]);
     /* 0.0.178 on the Vita: the command's header (its TEX0, ALPHA, TEST) went to PPP's batch (ppp.c kh1_ppp_capture:
      * a PPP draw's channel-2 sends are batched and handed over later), so the payload reached the GS worker first and
      * drew in the effect before's state (an additive save point black and opaque).  The batch so far handed over first,
@@ -414,4 +419,55 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
     kh1_vu1_draw(pay[0], 20);
     if (&kh1_natobj_res_seq) kh1_natobj_res_seq();
     kh1_b3870_gpu_n[3]++;
+}
+
+/* #226 (KH1_HOST_B3870GPU, host/null/main.c; docs/native-b3870.md "Host profiles"): the host's stand-in for the Vita's
+ * b3870gpu=1 in profiles.  The host has no PPP shader, so its calls never take the GPU path (kh1_b3870_gpu_begin's "no
+ * path").  With kh1_b3870_host set, a call the Vita would hand to the GPU is found the way kh1_b3870_gpu_begin finds it
+ * (the same mesh, hash and cache, the vertices built into a scratch buffer instead of natobj's reserve) and each of its
+ * commands' payload rows are filled, so the game thread does the Vita's work for it.  The builder then still projects
+ * and batches the call as before (the submission and GS digests stay the host's), with that part bracketed by
+ * kh1_b3870_host_hide: main.c keeps the profiler's samples out of it and times it (kh1_b3870_host_ns).  Not modelled:
+ * the Vita's "no room" refusals (natobj's reserve full) and the payload's hand-over (kh1_vu1_draw and its barriers) */
+int kh1_b3870_host;
+u32 kh1_b3870_host_n[4];
+unsigned long long kh1_b3870_host_ns;
+void (*kh1_b3870_host_hide)(int on);
+static KH1B3870GpuMesh hm_tab[GM_TAB];
+static KH1GpuVertPpp hm_v[1024 * 4];
+static u16 hm_ix[1024 * 6];
+static f32 hm_rows[16 * 4] __attribute__((aligned(16)));
+const KH1B3870GpuMesh *kh1_b3870_host_begin(u32 s2, u32 prm) {
+    KH1B3870Mesh m;
+    KH1B3870GpuMesh *g;
+    u32 h, k;
+    if (!kh1_b3870_host) return 0;
+    m.pos = gm_pos, m.cmd = gm_cmds, m.quad = gm_quads, m.vcap = 1024, m.ccap = GM_CMDS, m.qcap = 1024;
+    if (kh1_b3870_mesh(s2, prm, &m) != KH1_B3870_MESH_OK || !m.nq || m.nq * 4 > 0x10000) {
+        kh1_b3870_host_n[1]++;
+        return 0;
+    }
+    h = gm_hash(&m);
+    k = ((s2 >> 4) ^ (m.verts >> 4) * 2654435761u) & (GM_TAB - 1);
+    g = &hm_tab[k];
+    if (g->model != s2 || g->verts != m.verts || g->hash != h || !g->nq) {
+        if (!kh1_b3870_gpu_verts(&m, hm_v, 1024 * 4, hm_ix, 1024 * 6)) {
+            kh1_b3870_host_n[1]++;
+            return 0;
+        }
+        g->model = s2, g->verts = m.verts, g->hash = h, g->gen = 0;
+        g->nq = m.nq, g->ncmd = m.ncmd, g->voff = g->ioff = 0;
+        __builtin_memcpy(g->cmd, m.cmd, m.ncmd * sizeof(KH1B3870Cmd));
+        kh1_b3870_host_n[3]++;
+    }
+    kh1_b3870_host_n[0]++;
+    return g;
+}
+void kh1_b3870_host_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
+    if (!g || c >= g->ncmd || !g->cmd[c].nq) return;
+    gm_rows(&g->cmd[c], prm, hm_rows);
+    kh1_b3870_host_n[2]++;
+}
+void kh1_b3870_host_mark(int on) {
+    if (kh1_b3870_host_hide) kh1_b3870_host_hide(on);
 }

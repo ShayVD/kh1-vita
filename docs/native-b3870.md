@@ -333,3 +333,73 @@ Left open:
 **Default (0.0.181):** `b3870gpu=1` is the Vita's default (host/vita/main.c `config`; `b3870gpu=0` turns it off; the
 host stays at 0), per AGENTS.md: the owner's run 3 showed the picture right and ~1.5 pictures/s more with the
 waterfall in view.
+
+## Host profiles: `KH1_HOST_B3870GPU` (#226, 2026-11-22)
+
+The host has no PPP shader, so `kh1_b3870_gpu_begin` refuses every call there ("no path") and host profiles ran the
+builder as `b3870gpu=0`. #217's profile of `di3scene` ranked `kh1_vu0rn_func_001b3870` first at 15.3 %, while the
+Vita's default `b3870gpu=1` sends about 80 % of its calls (824 of 1,014 in a window of the cutscene) to the GPU.
+
+**The switch.** `KH1_HOST_B3870GPU=1` puts the host's stand-in for `b3870gpu=1` on (host/null/main.c). It is on by
+default with `KH1_HOST_VITALIKE=1`, as the Vita's default is, and `KH1_HOST_B3870GPU=0` turns it off. Without
+`VITALIKE` it is off unless asked for.
+
+**What it does.** The stand-in matches the Vita in which calls leave the game thread and in what the game thread
+still does for them:
+
+- `kh1_b3870_host_begin` (b3870mesh.c) finds a call the Vita would draw on the GPU the way `kh1_b3870_gpu_begin` does:
+  the same `kh1_b3870_mesh`, the same hash and cache, and the GPU vertices built (`kh1_b3870_gpu_verts`) into a
+  scratch buffer instead of natobj's reserve.
+- For each of the call's commands, the builder still sends its header, and `kh1_b3870_host_cmd` fills the payload's
+  shader rows (`gm_rows`, factored out of `kh1_b3870_gpu_cmd`). The payload is not handed over.
+- The host still has to project and batch such a call, because its submission and GS digests come from the batches.
+  In the native builder, that part (the vertex projection, and each command's `N3_LOOP`) sits between
+  `kh1_b3870_host_mark(1)` and `(0)`. On Linux with `KH1_HOST_PCPROF` set, main.c's `b3870_hide` blocks SIGPROF on the
+  thread for that span. Before unblocking, it takes off any sample that came due (`sigtimedwait` with a zero
+  timeout). So the span is **left out of the game thread's profile, not moved to another thread**. Its CPU time is
+  counted separately (`clock_gettime(CLOCK_THREAD_CPUTIME_ID)`).
+
+**Not modelled:**
+
+- the Vita's "no room" refusals (natobj's reserve full: the host keeps no reserve for these meshes);
+- the payload's hand-over (`kh1_ppp_barrier`, `kh1_walk_sync`, `kh1_vu1_draw`), which would change the host's
+  submission.
+
+**The log:**
+
+- every 300 frames, the vu0r line's `b3870 host stand-in (KH1_HOST_B3870GPU=1): N calls as the Vita's GPU ones (M
+  meshes made), P payload rows; as before: F another form; X ms of their projection left out of the profile`;
+- at the run's end, the same totals with the samples taken off.
+
+A small qemu-arm test (a CPU-time timer at 1 ms, with spans of 400 µs and 2 ms blocked) showed every sample due inside
+a blocked span taken off, and none delivered there.
+
+### Measured (host, ARM build under qemu, `di3scene`)
+
+ARM Linux build of `auto/226-1` (kh1-armx, qemu-arm-static). The `di3scene` route ran to frame 7,500 with
+`KH1_HOST_VITALIKE=1` and `KH1_HOST_PCPROF=3300:3900` (frames 3,300-7,200), ranked with `tools/host/pcprof_ra.py`. In
+this build room 3 loads at 2,530 and the event starts at 2,543, so the window is inside the event. Logs are under the
+worktree's `build/r226/`, not kept in Git.
+
+| | `KH1_HOST_B3870GPU=0` | default (`=1` with `VITALIKE`) |
+| --- | --- | --- |
+| game-thread samples | 35,965 | 34,461 |
+| `kh1_vu0rn_func_001b3870` | **5,856 (16.3 %)**, first after `ik_form` | **4,138 (12.0 %)**, still second |
+| the Vita's game-thread part of the GPU calls | (none) | `gm_hash` 175, `kh1_b3870_mesh` 132, `kh1_b3870_host_begin` 21, `gm_rows` 5 (0.97 % together) |
+| calls a 300-frame window (frame 3,600) | 3,998, all on the CPU | 3,248 taken as the Vita's GPU calls (81 %, as the Vita's 824 of 1,014), 750 as before |
+| whole run | | 20,864 calls taken (266 meshes made), 11,490 refused; 2,949 ms of projection left out of the profile, 1,688 samples taken off in the window |
+
+**The call split matches the Vita's, but the time split does not follow it.** Mapped to source lines, the builder's
+samples in both runs sit in the vertex projection (vu0r_native.c's `v4_wbad` line: 2,021, then 1,669) and type 6's
+`N3_LOOP` (2,521, then 1,473). Samples inside the hidden spans are all taken off, so the projection and loop samples
+left in the default run come from the calls the GPU path refuses. Those are about 19 % of the calls in a window but
+most of the builder's time. They are probably the large meshes over `kh1_b3870_mesh`'s limits (1,024 vertices, 1,024
+quads, 16 commands) or the other forms; neither the host's counters nor the Vita's log separate the two. The Vita
+refuses the same calls, so on the Vita, too, the builder keeps most of its time.
+
+**The submission is unchanged.** #238's set (`TRACE=2 QUIET=1 GSQ=1 GSQ_CHECK=250 GPUQ=1 RECQ=1 VU1=1 VU1TR=1 NATIVE=1
+WIDE=1 CLOCK=1 SUBHASH=1`, with `VITALIKE`) gives the same result with the stand-in off and on: 508,933 draws,
+2,680,210 KiB of vertices, hash **`c9f2fcb6`**, and the same 30 GS digests (`tools/host/hashsum.sh`: `all=0b02bacb
+memreg=ced922fa`, no frame differs). #217 recorded `b92228ef` on an older base. The builder test
+(`vu0r_native_test`, ARM, 4,000 cases) passes with the stand-in on: the native builder still matches the translation
+bit for bit, and 3,957 calls took the stand-in.
