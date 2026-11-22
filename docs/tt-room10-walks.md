@@ -1094,7 +1094,8 @@ That happens only when the batch's masked unpack was not held, or its held unpac
 change the scroll and wide batches become hits on #196's path: on the host all 422,279 hits are without their fills.
 The numbers are close (2,376 + 1,373 parses against 2,880 old-path hits in the same `dg-on` windows), but they are two
 different counts. #241 still needs #206's reason line on the Vita. On Vita3K's `gummi` route there are no such hits in either setting: every hit is drawn without
-its fills, as on the host. So #241's hits appear on the console only.
+its fills, as on the host. So #241's hits appear on the console only. (Later: they do not. `dg-on`'s build predates
+#206, and the console has none on 0.8.248 either; see "#241" at the end.)
 
 ### New work found
 
@@ -1234,3 +1235,58 @@ The game thread limits the flight. With `3` it did not get faster: the parse #19
 game thread's work in the flight. The extra draws of the entries with more than 32 matrices (above) cost the GPU thread
 about 6%. So **`gummore=0` is the default** (host and Vita; `kh1_natvbgum_more` in natdraw.c), and `gummore=3` stays as
 the switch. #207's ring-order copies (`gumhome`) work with either value.
+
+## #241: the console's old-path hits, and #206's reason line in the Vita log
+
+2026-11-22. #211 found about 2,880 natgummivb hits a window taking the old path (fills written) on the console
+(`runtime/hw-pr210/dg-on`: `natgummivb=1:` 21,740 hits against `gumskip=1:` 18,861 without their fills), none on the
+host, and #206's reason line (`kh1-vu1: gumskip:`) missing from that log. Files: host/vita/main.c (the watchdog line),
+host/port/vu1.c (a comment).
+
+### The reason: `dg-on`'s build had no #206
+
+`dg-on` ran 0.8.226, `autopilot-17f0f171.vpk` built from `c9229821`. #206 (`fa1aeb82`, the queue of 32 unpacks for
+Gummi batches, and the reason count with its line) is not an ancestor of that commit. So that build still held at most
+8 unpacks a batch, and its old-path hits were #206's case on the host before the change: "a later unpack and the queue
+full" (the largest flight batch holds 15). The reason line was missing for the same reason: the code that prints it was
+not in the build. It does reach the Vita log when it exists: printf goes to kh1.log (host/vita/main.c's `vpk_logv`).
+
+Every later run has no old-path hits. Totals over each run (the two lines' per-window counts differ by a few hits from
+when each counter is read; over a run they match):
+
+| run | build | natgummivb hits | drawn without their fills | old path |
+| --- | --- | --- | --- | --- |
+| `hw-pr210/dg-on` (console, gumparts=1) | 0.8.226, before #206 | 21,740 a window | 18,861 a window | ~2,880 a window |
+| `hw-pr255/gummi-g0` (console, gumparts=1, gummore=0) | 0.8.248 | 580,920 | 580,922 | **0** (`kh1-vu1: gumskip:` 467,108 / 0) |
+| `hw-pr255/gummi-g3` (console, gumparts=1, gummore=3) | 0.8.248 | 735,030 | 735,039 | **0** (589,940 / 0) |
+| `$RUNS/batch-41/gummi` (Vita3K) | batch 41 | 595,580 | 595,583 | 0 |
+| `$RUNS/auto-241-1/gummi` (Vita3K, gumparts=1) | this branch, 0.0.69 | 633,230 | 633,231 | **0** (every window's `why:` line 0) |
+
+There is nothing left to hold: every natgummivb hit on the `gummi` route is already drawn from its held unpacks, on the
+console and in Vita3K. No hold path was added, so there is no new switch and no check-mode run to compare.
+
+### The line: per window, opt-in
+
+#206's own line prints every 16,384 old-path hits and every 262,144 Gummi batch runs, so on the Vita it appears two or
+three times a run and says nothing about a window. With `gumparts=1` (and `gumskip` on) the watchdog now prints, in each
+window with held Gummi batches, the window's count:
+
+    kh1-vita: gumskip=1 why: N hits with their fills: masked unpack held but not taken A; not held: in pieces B, queue
+    full C, other D; written before the run: a later unpack and the queue full E, a later unpack not held F, the send's
+    end G, natcall's owed I, other J; P masked unpacks in pieces; at most M unpacks held (the run so far)
+
+The counts are vu1.c's `kh1_vu1_gs_why` (#206, unchanged), differenced per window; M is the run's peak. Off by default:
+without `gumparts=1` the block costs a few loads a watchdog tick. Read it next to `natgummivb=1:` and `gumskip=1:`: N
+is the window's hits by the old path. On this branch's Vita3K run every flight window reads N 0 with at most 15
+unpacks held.
+
+### Checks
+
+- `make test` (macOS, testlock): exit 0, `$RUNS/auto-241-1/make-test.log`.
+- Vita3K `gummi` route with `gumparts=1`: exit 0 (`result=stop`, frame 9,000), `$RUNS/auto-241-1/gummi/kh1.log`.
+
+### New work found
+
+- A worktree build without an ISO in reach (`--iso`, `$KH1_ISO`, `runtime/ux0/data/kh1/kh1.iso`, `out/en.iso`)
+  silently builds the VPK without wm.x / gb.x, so the Gummi programs run on the interpreter and natgummivb counts
+  nothing. Worth a hard error (or a loud line in `make vpk`'s summary) for benchmark builds.

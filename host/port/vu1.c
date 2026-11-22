@@ -137,7 +137,8 @@ u32 kh1_vu1_gs_chk, kh1_vu1_gs_bad, kh1_vu1_gs_vqbad, kh1_vu1_gs_hitstale, kh1_v
  * Gummi program in micro memory or another mode; held, written before the run: [4] a later unpack found the queue
  * full, [5] a later unpack of a format not held, [6] the send's end (kh1_vif1_end), [7] anything else (another
  * program's run...), [8] natcall's owed unpacks at the run.  gs_w78 is the current batch's, gs_fc the next flush's
- * cause.  Printed by vu1_draw.h's nd_gum with gumparts=1 */
+ * cause.  Printed by vu1_draw.h's nd_gum with gumparts=1, and on the Vita as the watchdog's `gumskip=1 why:` line for
+ * each window (#241) */
 u32 kh1_vu1_gs_why[9], kh1_vu1_gs_pieces, kh1_vu1_nc_most; /* (nc_most: the most unpacks held at once) */
 static u32 gs_w78, gs_fc = 7, nc_writing;
 static int gs_marking; /* check mode: a hit's held unpacks being written (their words followed, not cleared) */
