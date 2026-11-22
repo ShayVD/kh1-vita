@@ -54,6 +54,7 @@ under it.
 tools/host/docker/run.sh                       # make test
 tools/host/docker/run.sh bash -c 'make test 2>&1 | tail -n 40'
 IMAGE=kh1-host-test:2 tools/host/docker/run.sh
+LIMIT=900 NAME=kh1-mine tools/host/docker/run.sh   # another time limit / container name
 ```
 
 `run.sh` mounts the checkout at its own absolute path (not `/w`) and works there. A git worktree's `.git` is a file
@@ -71,10 +72,31 @@ DOCKER_HOST=unix://$HOME/.colima/kh1fast/docker.sock docker run --rm --platform 
 The VM's 4 CPUs are shared with other sessions; check `docker ps` first, and never stop a container you did not
 start. The 32-bit binaries run under qemu-i386 (Rosetta runs no 32-bit code), so the -m32 sections are slow.
 
-`run.sh` takes `DOCKER_HOST` from the environment when it is set. On this Mac it often is, and points at the
-default colima VM (2 CPUs, other projects' containers), which also has a `kh1-host-test:1` image, so a run can land
-there unnoticed. `tests/host/linux_selftest.sh` (below) ignores `DOCKER_HOST` and uses `KH1_DOCKER_HOST`, which
-defaults to the kh1fast socket.
+**The daemon (#267).** `run.sh` ignores an ambient `DOCKER_HOST` and uses `KH1_DOCKER_HOST`, which defaults to the
+kh1fast socket, as `tests/host/linux_selftest.sh` (below) does. On this Mac `DOCKER_HOST` is often set to the
+default colima VM (2 CPUs, other projects' containers), which also has a `kh1-host-test:1` image; before #267 a run
+went there unnoticed. To run elsewhere on purpose, set `KH1_DOCKER_HOST`.
+
+**The time limit (#267).** `run.sh` has the same two guards as the Linux selftest (below): `docker run --init` with
+`timeout -k 30 LIMIT` inside (`LIMIT` defaults to 5400 s, the full run's limit), and `docker stop -t 10` on the
+named container (`kh1-run-<pid>` unless `NAME` is set) when the script gets SIGTERM, SIGINT, SIGHUP or SIGALRM. It
+exits with the command's status, 124 when the limit ended it, or 128+N on signal N. With a terminal on stdin and
+stdout the container runs with `-it` in the foreground and the limit is `timeout --foreground`, so the command can
+read the terminal; that form does not kill the command's own children at the limit, and Ctrl-C reaches the
+container through its terminal rather than the traps. Under an alarm or from a script, stdin is not a terminal and
+the guards above apply.
+
+Checked 2026-11-22 on kh1fast with `DOCKER_HOST` set to the default VM's socket in the environment (stdin from
+`/dev/null`). Afterwards `docker --context colima-kh1fast ps -a --filter name=kh1-267` (and the same on the default
+VM) listed no container in any case:
+
+| Case | Result |
+| --- | --- |
+| `LIMIT=10`, command `bash -c 'sleep 300 & sleep 300'` | exit 124 after 10 s |
+| command `nproc` | 4 (kh1fast; the default VM has 2), exit 0 |
+| `perl -e 'alarm shift; exec @ARGV' 15 env LIMIT=600 tools/host/docker/run.sh sleep 600` | exit 142 after 16 s |
+| `kill -TERM` on the script after 15 s | exit 143 after 15 s |
+| `KH1_DOCKER_HOST` set to the default VM's socket, command `nproc` | 2, exit 0 |
 
 ## The Linux selftest: quick set, full run and time limit (#262)
 
@@ -86,7 +108,7 @@ tests/host/linux_selftest.sh -- bash -c 'make test 2>&1 | tail'  # another comma
 ```
 
 The script runs `make test` in `kh1-host-test:1` on the kh1fast daemon. It mounts the checkout the same way as
-`run.sh` and names the container (`kh1-selftest-<pid>` unless `NAME` is set). It exits with the command's status,
+`run.sh`, sets `KH1_SELFTEST_QUICK`, and names the container (`kh1-selftest-<pid>` unless `NAME` is set). It exits with the command's status,
 124 when the limit ended the command, or 128+N when signal N stopped it.
 
 **The time limit ends the container.** The old way, `perl -e 'alarm shift; exec @ARGV' 3000 docker run ... make
