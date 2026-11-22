@@ -830,6 +830,65 @@ static void lit(void) {
           !bad && cases);
 }
 
+/* #198 / #253 (natdraw.c natvbgum, gummore bit 0; docs/tt-room10-walks.md "#198"): a Gummi vertex with a UV scroll keeps
+ * its ST before the scroll and the scroll row's u_m index in pad[2], the lit form's ci.y: a textured lit variant hands on
+ * ST plus u_m[ci.y].xy (the CPU's fin(st) + sx, the same float adds), ci.y 0 none; the row's z / w are not read, and the
+ * position and colour are those of ci.y 0.  An untextured lit variant ignores ci.y */
+static void litscroll(void) {
+    static f32 um[48 * 4];
+    u32 i, c, k, bad = 0, cases = 0, scrolled = 0;
+    static f32 ref[KH1_VERT_MAP][2][4];
+    for (c = 0; c < 200; c++) {
+        u32 lin = c & 1, row = c % 5 == 0 ? 0 : 16 + (c * 7) % 32; /* (rows 16 .. 47: after the colour block, gumhome's copies' too) */
+        f32 want_s, want_t;
+        memset(um, 0, sizeof um);
+        for (k = 0; k < 16; k++) um[16 + k] = sg_rf() * 2.0f; /* matrix 1 (already folded) */
+        um[16 + 15] = 2.0f + sg_rf();
+        for (k = 0; k < 12; k++) um[32 + k] = sg_rf();               /* the light rows */
+        for (k = 0; k < 16; k++) um[48 + k] = (sg_rf() + 1.0f) * 90.0f; /* the colours and ambient */
+        for (k = 16; k < 48; k++) { /* the scroll rows: (sx, sy, junk, junk) */
+            um[k * 4] = sg_rf() * 0.5f;
+            um[k * 4 + 1] = sg_rf() * 0.5f;
+            um[k * 4 + 2] = 7.0f;
+            um[k * 4 + 3] = -3.0f;
+        }
+        want_s = row ? 0.25f + um[row * 4] : 0.25f;
+        want_t = row ? 0.5f + um[row * 4 + 1] : 0.5f;
+        for (i = KH1_VERT_LIT + 1; i < KH1_VERT_MAP; i++) {
+            u32 b = i - KH1_VERT_LIT, tex = b >= 3, pass;
+            kh1_shader_vert_cg(i, text, sizeof text);
+            for (pass = 0; pass < 2; pass++) { /* (pass 0: ci.y 0, the reference; pass 1: ci.y the row) */
+                memset(&run, 0, sizeof run);
+                set4(run.v[KH1_SV_POS], 3.0f, -2.0f, 0.5f, 0.0f);
+                set4(run.v[KH1_SV_NRM], 0.3f, -0.5f, 0.8f, 0.0f);
+                set4(run.v[KH1_SV_TC], 0.25f, 0.5f, 1.0f, 0.0f);
+                run.v[KH1_SV_MI][0] = (lin ? 129.0f : 1.0f) / 255.0f;
+                run.v[KH1_SV_CI][0] = 3.0f / 255.0f;
+                run.v[KH1_SV_CI][1] = (f32)(pass ? row : 0) / 255.0f;
+                run.v[KH1_SV_FOG][0] = 0.3f;
+                run.um = um;
+                run.um_rows = 48;
+                exec(text);
+                if (run.bad) bad++;
+                if (!pass) {
+                    memcpy(ref[i][0], run.v[KH1_SV_OPOS], sizeof ref[i][0]);
+                    memcpy(ref[i][1], run.v[KH1_SV_OCOL], sizeof ref[i][1]);
+                    continue;
+                }
+                if (memcmp(ref[i][0], run.v[KH1_SV_OPOS], sizeof ref[i][0]) ||
+                    memcmp(ref[i][1], run.v[KH1_SV_OCOL], sizeof ref[i][1]))
+                    bad++;
+                if (tex && (run.v[KH1_SV_OTC][0] != want_s || run.v[KH1_SV_OTC][1] != want_t)) bad++;
+                scrolled += tex && row;
+                cases++;
+            }
+        }
+    }
+    printf("shadergen_test: lit scroll: %u cases (%u textured with a scroll row)\n", cases, scrolled);
+    CHECK("vertex: a textured lit shader adds u_m[ci.y].xy to ST (ci.y 0: none), position and colour unchanged",
+          !bad && scrolled);
+}
+
 /* 0.0.45 (natdraw.h "P2 / P3 entries"): a map variant (KH1_VERT_MAP) transforms as a native one, its F is
  * floor(clamp(A + B / w, 0, 255)) from u_m[4 mi + 4] = (A, B, 0, 0) (no fog input) and its ST is the input's plus
  * u_m[4 mi + 5 + si].xy, handed on as a native variant's (F / 255 and colour times w with mi's bit 7 and a texture) */
@@ -1164,6 +1223,7 @@ static void vertex(void) {
         }
     }
     lit();
+    litscroll();
     skinbd();
     map();
     mapsc();
