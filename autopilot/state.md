@@ -9,24 +9,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 263,
-      "branch": "auto/263-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-263",
-      "pids": [],
-      "started_at": "2026-11-22T05:43:07Z",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/null/pipes.c",
-        "host/null/gsregs.c",
-        "host/port/",
-        "docs/ppp-native.md"
-      ],
-      "agent": "ac92c620ee69191ac",
-      "last_commit_at": "2026-11-22T06:21:05+00:00"
-    }
-  ],
+  "workers": [],
   "last_good": "e729c7a7f0fd0da3b1f4f1338d5a6fae630c14eb",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-42",
@@ -222,8 +205,27 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": null,
-  "batch": null,
+  "job": {
+    "kind": "batch",
+    "issue": 263,
+    "step": 3,
+    "pid": 0,
+    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-43",
+    "started_at": "2026-11-22T06:56:49Z"
+  },
+  "batch": {
+    "n": 43,
+    "lane": 8,
+    "branch": "autopilot-batch-43",
+    "base": "ac0f472f14e1a587fa1414efdd82ba1584885aa9",
+    "issues": [
+      263
+    ],
+    "merges": [
+      "68480a237eaa37b7a5b8ef780c5a36658a3447ee"
+    ],
+    "step": "testing"
+  },
   "external": [
     164
   ],
@@ -376,3 +378,4 @@ continue.
 - 2026-11-22 04:49 phase 8: #256 gated (PASS) into batch 42 with #241 (shring: dcscene 3D scenes/picture 4.33->2.69). Batch 42 testing (build cee6d577 + routes). #260 lowered to p3 (shring removes its target). No pick until batch 42 merges (host/port/, docs overlap). Vita3K: none.
 - 2026-11-22 05:43 phase 8: batch 42 (#241 #256) PASS and merged (e729c7a7, VPK 0.8.254): 10 routes exit 0; attr.sets -4..-13%; po7 uni.uploads +5.2% (base rerun spread 0.1%) is shring trade (shring=0 matches batch 41 exactly; +copies vs -full scenes), passed like #198. Baseline batch-42. Closed #241, #256. Started #263 (p1). Vita3K: none.
 - 2026-11-22 06:22 phase 8: #263 cause found (model builders send TEX0 slot only textured commands fill; untextured first commands send scratchpad leftover; game behaviour). Fix ddab9bf2 (vu0rnat bit 0x100 clears it). First worker stopped before write-up/make test/second build; a continuation agent finishes it on the same branch (no attempt counted). Vita3K: none.
+- 2026-11-22 06:56 phase 8: #263 gated (PASS) into batch 43 (model builders TEX0 slot cleared; digests match across builds). Filed #266 (pppsprite=2 diff field, vu0rnat comments). No workers, pick empty: batch 43 testing. Vita3K: none.
