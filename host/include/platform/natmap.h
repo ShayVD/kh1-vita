@@ -192,13 +192,16 @@ typedef struct {
     u32 r_full, r_read, r_gpu, r_changed; /* #290: refused for the 8-plan table full, a block the reader cannot read,
                                            * natmap's reserve full, a block whose words changed (or failed natfarclip's
                                            * check) */
+    u32 evicted;                          /* #290: plans idle for 512 calls replaced by a new block (the table full) */
 } KH1NatFarStats;
 extern KH1NatFarStats kh1_natfar_stats;
 /* ---- natfarclip (#290; 1 the default): natfar=2's P2 blocks with a batch the z
  * planes cut were all walked (planes above: the final boss's arena, 122-170 a 2 s window, ~1.2-1.3 s of P2 VU1 on the
  * game thread).  Now such a batch is drawn whole from the room, the GPU clipping it at the near plane as natmapc5 draws
  * the map's cut batches, when none of it is past the far plane (kh1_vu1_map23_far_ok on its box, then on its vertices,
- * kept on the CPU for P2 blocks: NF_VERTS); a block with a batch past the far plane is still walked (planes).
+ * kept on the CPU for P2 blocks: NF_VERTS, through vu1.c kh1_vu1_map23_far_ok_xyz); a block with a batch past the far
+ * plane is still walked (planes).  natfar's plan table holds 16 blocks (8 before: the arena's ~10 a frame), a plan idle
+ * for 512 calls giving its place to a new block when it is full (before: refused until the room's reset).
  * kh1_natfar_clip: 0 as before; 1 on; 2 check mode: on, and each block drawn that way is read again from its words
  * (its DIRECTs, batches, positions and bounds the plan's; each cut batch free of the far plane by its own vertices),
  * a difference sending the block to the walk from then on (counted in bad and in refused).  Host KH1_HOST_NATFARCLIP;
