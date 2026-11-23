@@ -11,34 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 273,
-      "branch": "auto/273-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-273",
-      "pids": [],
-      "started_at": "2026-11-23T00:11:17Z",
-      "files": [
-        "tests/port_selftest.sh",
-        "tests/host/vu1feed_test.c"
-      ],
-      "attempt": 1,
-      "last_commit_at": "2026-11-23T00:12:56Z",
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 274,
-      "branch": "auto/274-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-274",
-      "pids": [],
-      "started_at": "2026-11-23T00:11:17Z",
-      "files": [
-        "host/port/cmdbuf.c",
-        "tests/host/cmdbuf_test.c"
-      ],
-      "attempt": 1,
-      "last_commit_at": "2026-11-23T00:23:41Z"
-    },
-    {
       "issue": 275,
       "branch": "auto/275-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-275",
@@ -291,7 +263,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 51,
+    "branch": "autopilot-batch-51",
+    "issues": [
+      273,
+      274
+    ],
+    "sha": "1739ff70",
+    "started_at": "2026-11-23T01:31:17Z"
+  },
   "external": [
     164
   ],
