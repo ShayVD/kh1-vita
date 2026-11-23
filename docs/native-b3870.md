@@ -704,6 +704,8 @@ effects too, so `b3870tri=0` was never a correct reference. Runs: `runtime/autop
   - **`b3870gpu=0` repeats to the byte** across two builds (g0 against t00: 4 of 4 the same).
   - **`b3870gpu=1` does not repeat:** s0 against p0 (the same settings, two builds) differ by 6.6 / 4.2 / 4.8 %.
   - With `b3870gpu=1` the effects depend on timing. #270's "sparkles move between runs" is this.
+  - (#284, below: `b3870gpu=0` does not repeat at this pedestal either, and the missing effects are the GPU path's
+    draws, which Vita3K does not show anywhere.)
 
 ### So
 
@@ -727,3 +729,129 @@ both wrong. The reference has to be `b3870gpu=0`.
   One way: compare the b3870 calls a picture (models, commands, prm) between `b3870gpu=0` and `=1` at the same frame.
   If the calls differ, the game's state diverged, and the draw is not at fault.
 
+
+## `b3870gpu=1` against `b3870gpu=0`: how wide, and why (#284, 2026-11-23)
+
+#284 repeated the fixed-frame picture check at three places, two runs of each setting, and compared the b3870 calls
+per picture between the two paths. **Finding: in Vita3K, no b3870 GPU-path draw is visible anywhere.** Every effect
+the GPU path takes is missing from Vita3K's picture, at the pedestal, in the Deep Jungle fight and at the Destiny
+Islands waterfall. The game's effect state does not diverge. The run-to-run spread is there with `b3870gpu=0` too. So
+Vita3K pictures cannot judge `b3870gpu=1`, and whether the console loses anything needs a console run.
+
+Runs: `runtime/autopilot/runs/auto-284-1/`. `run.sh` grabs the run's own Vita3K window once a second, and `holds.py`
+writes the holds to `h/<run>/h1..h4`. Stage A used `autopilot-5d391d1d.vpk`, and stages B to E used this branch's
+build (`vpk/b1.vpk`, the same code with the new `b3870dbg` bits). All runs use `b3870tri=0`. The comparisons are
+`shots_cmp.py --tol 8 --edge 4`, as the share of pixels that differ.
+
+### How wide (step 1)
+
+| place (route, holds) | `gpu=0` against `gpu=0` (the spread) | `gpu=1` against `gpu=1` (the spread) | `gpu=0` against `gpu=1` |
+| --- | --- | --- | --- |
+| Dive pedestal (`di`, 5,400 / 5,520 / 5,640 / 5,760) | 0 / 12.5 / 3.6 / 5.4 % | 0 / 6.6 / 4.2 / 4.8 % | 0 / **15.1-16.1 / 31.9 / 8.1-8.5** % (3 pairs) |
+| Deep Jungle fight (`dj`, 3,480 / 3,600 / 3,720 / 3,840) | the same bytes | the same bytes | **2.7 / 51.7 / 9.2 / 49.4** % (3 pairs, the same) |
+| Destiny Islands, `di3scene` (3,480 / 3,600 / 4,500 / 6,480) | 0 / 15.6 / 0 / 0 % | 0 / 25.3 / 0 / 0 % | 0.06 / 52-65 / 0 / 0 % |
+
+- **Pedestal:** with `gpu=1` the orb's flare and halo (5,520), the burst of light pillars (5,640) and the sword's
+  glow are missing. The pedestal is not repeatable with `gpu=0` either: two `gpu=0` runs differ by 12.5 % at 5,520,
+  because the b8198 sparkles move. #272's "`gpu=0` repeats to the byte" was two runs that happened to match (a-di-g0
+  is still byte-identical to #272's g0). Each setting falls into a few repeating variants: a-di-g1b matches #272's s0
+  to the pixel count.
+- **Deep Jungle fight:** fully repeatable in both settings. With `gpu=1` the purple glow spheres and halos round the
+  boss and the party are gone, and the dark sphere shows without its glow (about half the picture at 3,600 and 3,840).
+- **Destiny Islands:** `di3scene` is a cutscene, so the waterfall is only in the background of hold 1. Its 1,156 pixels
+  that differ are the waterfall, dimmer with `gpu=1`. Hold 2 is a camera cut, and it changes between runs of either
+  setting. Holds 3 and 4 have no b3870 model in view. The scene runs ~1,300 GPU-path calls a window, mostly out of
+  view.
+
+### What diverges (step 2): not the game's state
+
+New opt-in `b3870dbg` bits (b3870mesh.c; 0 the default, nothing changes without them):
+
+| bit | what it does |
+| --- | --- |
+| 256 | `b3870pic` line a picture: frame, calls, calls on the GPU, `reserve full` refusals, and two order-sensitive hashes: `h` over each call's model, its 80 prm bytes and both matrices, `hm` over the models and prm flags only |
+| 512 | every call refused after it is traced: the CPU path under `b3870gpu=1`, the reference for 256 |
+| 1024 | a GPU-path call also writes the scratchpad's vertex table as the CPU projection would |
+| 2048 | a `b3870call` line a call in frames W .. W+3, W = (b3870dbg >> 16) x 8: model, prm and model flags, vertices, commands, command types, quads, first TEX0, z matrix, colour scale and offset |
+| 4096 | a GPU-path command kicks its header again on channel 2 once per batch the CPU path would send |
+| 8192 | bits 2, 4, 8 and 16 act on type 6's payloads too, not only type 2's |
+| 16384 | calls with a z matrix (prm +68) refused |
+| 32768 | (without 2048) the model whose (address >> 4) & 0x7fff is b3870dbg >> 16 refused |
+
+The runs, pedestal route:
+
+- b-di-ref: `b3870gpu=1 b3870dbg=512+256+2048`. Its pictures fall within `gpu=0`'s spread: 0 / 12.0-12.5 / 3.5-3.9 /
+  5.0-5.5 % against the two `gpu=0` runs.
+- b-di-g1 and b-di-g1b: `b3870gpu=1 b3870dbg=256` (+2048).
+
+Results:
+
+- **The calls are the same.** In 893 of 894 pictures (frames 4,149-5,997), the number of calls and the models and
+  flags in order (`hm`) are the same in all three runs. The one difference, frame 5,069, is at a line boundary. At
+  5,521 / 5,523 every call's model, flags, vertices, commands, types, quads, TEX0, z matrix, colour scale and offset
+  are the same.
+- **`h` differs, but not because of the path.** The full hash differs in ~680 pictures between any two of the three
+  runs, including the two `gpu=1` runs. Some prm words are addresses (packet and scratchpad buffers), and they
+  change from run to run. The effects' own state (models, colour scale and fade, matrices' effect on what is drawn)
+  matches, so nothing reads the skipped builder output to decide what is drawn.
+- **The timing dependence is not `b3870gpu`'s.** It is the b8198 sparkles at the pedestal, with either setting.
+
+### Why: the GPU path's draws are invisible in Vita3K
+
+The payloads' rows were changed for type 6 too (bit 8192) at the same holds:
+
+| run | rows changed | picture against plain `gpu=1` |
+| --- | --- | --- |
+| b-di-w16 | colour white (scale 2, offset 255) | within the `gpu=1` spread (6.2 / 4.0 / 5.0 %); no white anywhere |
+| b-di-w2 | no cull, no guard band or z drop | **byte-identical** to a-di-g1b, all 4 holds |
+| b-di-z8 | z forced past the near end | byte-identical to a-di-g1 at 5,520 |
+| b-di-z16 | z x 16 | byte-identical to a-di-g1, all 4 holds |
+| e-dj-w16 | white, Deep Jungle 3,600 | **byte-identical** to a-dj-g1 |
+| e-wf-w16 | white, `di3scene` 3,480 (the waterfall) | **byte-identical** to a-wf-g1 |
+
+Payloads in view, drawn white, with every drop off, change no pixel. #270 and #272 got the same result for type 2,
+and #272's counters show the draws do reach vitaGL:
+
+- each type-2 / type-6 command's natvb draw is in vitagl.c;
+- the vertices and indices hash the same at the draw as when built;
+- the CPU emulation of the shader's tests on those vertices draws most of them on screen.
+
+So **in Vita3K the `KH1_VERT_PPP` draws output no pixels.** Every `b3870gpu=1` "loss" seen in Vita3K so far is this:
+
+- #269's type 2 (orb, ribbons, glow);
+- #272's type 6 (flare, pillars);
+- the Deep Jungle glows;
+- the dimmer waterfall.
+
+**It is Vita3K-only, as far as the evidence goes.** On the Vita (0.0.178-0.0.181, above):
+
+- the GPU path drew the waterfall;
+- it drew the save point dark (fixed by the barrier);
+- with the wrong depth, it drew effects over nearer scenery, and `b3870gpuz=2` made the effects vanish.
+
+None of that can happen if the draws output nothing. Whether the console draws the pedestal and the Deep Jungle
+glows the same as `b3870gpu=0` has not been checked: no console picture of these places exists with `b3870gpu=1`.
+
+Why Vita3K drops them is not found. The PPP vertex shader is the only one that:
+
+- has four float3 corner inputs (POSITION, TEXCOORD4-6) at a 64-byte stride;
+- picks its corner from a one-byte U8N input (`cn`);
+- writes TEXCOORD0 as a float4 (S, T, 1, w), where the textured fragment shaders read a float3;
+- moves a dropped vertex to (4, 4, 4, 1).
+
+#270's bit 64 already showed that Vita3K is strict about varyings between this vertex shader and the fragment shaders
+(it aborts). A Vita3K-side look (its shader log or a RenderDoc-style capture of one PPP draw) would say which.
+
+### Next
+
+- **The console check (the owner):** the `di` route with `frames=6000 hold=5400,5520,5640,5760 b3870tri=0`, three
+  runs: `b3870gpu=0`, `b3870gpu=1`, and `b3870gpu=1 b3870dbg=8464` (bits 8192 + 16 + 256: type 6 white). The same for
+  `dj` (`goto=5,2,6`, the batch route's settings, `hold=3480,3600,3720,3840`). If `gpu=1` matches `gpu=0`, the
+  default stands and only Vita3K is affected. If it loses the glows, the white run shows whether they are drawn
+  (white quads) or not drawn.
+- **For Vita3K testing:** `b3870gpu=0` is the reference for any picture check that has b3870 effects in view. Pictures
+  with `b3870gpu=1` lack every GPU-path effect there.
+- **Vita3K's side:** find which part of the PPP vertex shader or its vertex format Vita3K mishandles (above). A fix
+  there is in shadergen.c / vertex.c, not in b3870mesh.c.
+
+`b3870gpu` keeps its default (on on the Vita); the owner decides after the console check.
