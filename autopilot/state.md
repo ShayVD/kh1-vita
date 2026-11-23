@@ -49,6 +49,21 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "Makefile"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 272,
+      "branch": "auto/272-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-272",
+      "pids": [],
+      "started_at": "2026-11-23T01:18:21Z",
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/vita/vitagl.c",
+        "host/port/natdraw.c",
+        "host/vita/main.c",
+        "docs/native-b3870.md"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "720e7418d7b146110801aba263800f21ba4529d8",
