@@ -1513,3 +1513,48 @@ The `gumparts=1` time runs (`h0p`, `h8p`, side by side), the whole route:
 Host memory is fast, so qemu shows the hashing arithmetic saved and not the cache misses. What stays in the part is the
 key over the held unpacks' records and the part's own clock read (a system call under qemu).
 
+### Vita3K
+
+The `gummi` route (`gummi_vita.txt`, `mc=ux0:data/kh1/mc-autopilot cdasync=0 snd=0 frames=9000`), this branch's VPK
+(0.0.68), into `runtime/autopilot/runs/auto-278-1/`. Every run reached the stop line (exit 0). The windows' `gumhash=`
+lines, summed over the route:
+
+| whole route | gumhash=8 (`gummi`) | gumhash=2 (`gummi-h2`) | gumhash=0 (`gummi-h0p`) |
+| --- | --- | --- | --- |
+| full hashes | **106,746** (14 %) | 104,618 + every kept one | all |
+| of them first sightings / after a load / changed keys | 38,107 / 22,127 / 0 | 37,202 / 22,127 / 0 | |
+| kept hashes | **632,857** | 0 | 0 |
+| keys seen changed | 0 | 0 | |
+| check mode: kept hashes compared, differ | | 621,095, **0** | |
+
+`gumparts=1` (`gummi-h0p`, `gummi-h8p`), 74 windows, about 585,000 hits each. **This is Vita3K time, not console
+time.** Vita3K runs on the Mac's CPU and memory, so it shows neither the A9's cache misses nor the console's
+milliseconds:
+
+| ms over the route, Vita3K | gumhash=0 | gumhash=8 |
+| --- | --- | --- |
+| the hits' `hash` part | 339 | **275** |
+| the `hash` part's share of the hits' time | 18.9 % | **13.9 %** |
+| hits without their fills (whole) | 1,798 | 1,977 (the other parts read higher in this run: run-to-run noise) |
+
+**Pictures.** Window captures at `hold=7200,7400,7650,7900,8150,8390,8600,8900` (`gummi-cap`, gumhash=8) are
+pixel-identical to the same captures with `gumhash=0` (`gummi-cap0`) and with the base build's VPK
+(`autopilot-5d391d1d.vpk`, `gummi-capbase`). The ship is drawn at 7200, 7900, 8150 and 8900. 8390 is a full-screen
+flash in every build.
+
+### What the console should show
+
+On the `gummi` route's flight windows (frames 7,200-9,000), the `gumhash=8:` line should show about 12-14 % of the
+hash calls taken in full and the rest kept, with `gumhash=2`'s check mode at 0 differ. With `gumparts=1`, the hits'
+`hash` part should be lower than 0.8.248's ~245 ms a window (`runtime/hw-pr255/gummi-g0`). If the hash's cost there is
+the cold words' cache misses, as #277 reads it, up to ~7/8 of it goes, and what is left is the key over the held
+unpacks' records (hot) and the full hashes. That has not been measured on the console. `gumhash=0` is the A/B: one
+restart each, without `gumparts=1` for the frame rate.
+
+### New work found
+
+- **Vita3K's flight at frames 7,400 and 7,650 is broken in the base build too.** The ship is missing, and large
+  stretched triangles and a misplaced HUD half cover the screen (`gummi-capbase/win-7400.png`, `win-7650.png`). #205's
+  captures of the same frames on `autopilot-3192103d.vpk` (`runtime/autopilot/runs/auto-205-1/g-cap2/`) showed the
+  ship and the Warp Hole normally. So something between those two builds changed these frames, at least in Vita3K.
+  This change does not cause it: its captures match the base's pixel for pixel. Not yet checked on the console.
