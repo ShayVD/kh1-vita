@@ -122,6 +122,7 @@ extern u32 kh1_cmd_natvb_state[4], kh1_cmd_natvb_gstate[4], kh1_cmd_natvb_gjoins
 #include "platform/vu0r_native.h"
 #include "platform/primprep.h"
 #include "common.h"
+#include "gsregs.h" /* (2026-11-22: the ndtime / otsmp lines) */
 #include "dmawalk.h" /* 2026-11-09: the walk by kind (host_clock_report) */
 #include "gsmem.h"   /* stage 4 finish: KH1_SBW_NAMES (host_clock_report) */
 const KH1TexCache *kh1_pipes_texcache_if(void);
@@ -298,12 +299,29 @@ static void host_clock_report(void) {
                            "before: not a P18 part %u, its plan %u, over the bones %u, reserve full %u, another colour %u, VU not "
                            "at P18's entry %u, walker async %u, build failed %u\n", kh1_natobj, w->drawn, w->packets, w->built,
                            w->no[0], w->no[1], w->no[2], w->no[3], w->no[4], w->no[5], w->no[6], w->no[7]);
+                if (kh1_natobj >= 2) { /* 2026-11-23 (step 2's leftovers) */
+                    int j;
+                    printf("kh1-host: [O4] not a native part: no table entry %u, plan not ok %u, shadow flag %u, the part's "
+                           "program %u, the VU's program %u; by program:", kh1_natobj_no0[0], kh1_natobj_no0[1],
+                           kh1_natobj_no0[2], kh1_natobj_no0[3], kh1_natobj_no0[4]);
+                    for (j = 0; j < 32; j++)
+                        if (kh1_natobj_no0p[j]) printf(" P%d %u", j, kh1_natobj_no0p[j]);
+                    printf("; natobjvu=%d: %u parts took the VU's program; the VU's program against the chain's later: %u "
+                           "equal, %u differ; %u parts read at the draw\n", kh1_natobj_vuprog, kh1_natobj_vuprog_n,
+                           kh1_natobj_vpchk[0], kh1_natobj_vpchk[1], kh1_natobj_vuadd_n);
+                }
                 if (kh1_natobj >= 2) { /* 2026-11-20 (natobj13) */
                     extern int kh1_natobj_p13;
                     const u32 *q = w->p13no;
                     printf("kh1-host: [O4] natobj13=%d: %u skinned parts drawn natively; meshes refused: bones %u, a slot from "
                            "before the part %u, index stream %u, palette %u, weight %u, room %u, PRIM %u, record %u\n",
                            kh1_natobj_p13, w->p13, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);
+                    {
+                        extern int kh1_natobj_fdlate;
+                        extern u32 kh1_natobj_fdn[2];
+                        printf("kh1-host: [O4] natobjfd=%d: bone matrix copies left out %u, made late %u\n", kh1_natobj_fdlate,
+                               kh1_natobj_fdn[0], kh1_natobj_fdn[1]);
+                    }
                 }
             }
             { /* 2026-11-08 (natone, vu1.c kh1_vu1_bdraw) */
@@ -492,13 +510,31 @@ static void host_clock_report(void) {
                 extern int kh1_natmap_c4, kh1_natmap_c5;
                 extern u32 kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5_cells, kh1_natmap_c5_batches;
                 { /* 2026-11-20 (natmap.c kh1_natmap_ph) */
-                    extern u32 kh1_natmap_ph[13];
+                    extern u32 kh1_natmap_ph[18];
                     const u32 *q = kh1_natmap_ph;
                     printf("kh1-host: natmap phases (ms): P0 cells' lookups and tests %u, grouping %u, hand-over %u (DIRECTs ~%u, "
                            "payloads ~%u); P2 / P3 cells (1 in 4 timed, %u cells, %u by batch): state and key %u, lookup and "
                            "check %u, bounds %u, hand-over %u (DIRECTs ~%u, payloads ~%u)\n", q[0] / 1000, q[1] / 1000,
                            q[2] / 1000, q[9] / 1000, q[10] / 1000, q[7], q[8], q[3] / 1000, q[4] / 1000, q[5] / 1000,
                            q[6] / 1000, q[11] / 1000, q[12] / 1000);
+                    printf("kh1-host: natmap payloads' parts (ms, sampled): PATH1 marks %u, pool room %u, written %u, handed over "
+                           "%u; P0 chains' state read (map_ready) %u\n", q[13] / 1000, q[14] / 1000, q[15] / 1000, q[16] / 1000,
+                           q[17] / 1000);
+                    {
+                        extern int kh1_natmap_memo;
+                        extern u32 kh1_natmap_memo_n[3];
+                        extern u32 kh1_natmap_chk[2];
+                        printf("kh1-host: natmapmemo=%d: %u P0 chains from the frame before's order, %u memos made, %u that "
+                               "differed; cells' words checked %u, %u of them hashed\n", kh1_natmap_memo, kh1_natmap_memo_n[0],
+                               kh1_natmap_memo_n[1], kh1_natmap_memo_n[2], kh1_natmap_chk[0], kh1_natmap_chk[1]);
+                    }
+                    { /* 2026-11-22 (natmapop, dmawalk.c nmo_*) */
+                        extern int kh1_dma_natmapop;
+                        extern u32 kh1_dma_nmo_n[5];
+                        printf("kh1-host: natmapop=%d: %u ops, %u records, %u rows put, %u payloads with the chain's rows, %u "
+                               "rows copied by the worker\n", kh1_dma_natmapop, kh1_dma_nmo_n[0], kh1_dma_nmo_n[1],
+                               kh1_dma_nmo_n[2], kh1_dma_nmo_n[3], kh1_dma_nmo_n[4]);
+                    }
                 }
                 printf("kh1-host: natmapc4=%d: cells %u, cut batches walked %u; natmapc5=%d: cells drawn whole %u, batches drawn "
                        "whole %u\n", kh1_natmap_c4, kh1_natmap_c4_cells, kh1_natmap_c4_walked, kh1_natmap_c5,
@@ -811,6 +847,22 @@ static void host_clock_report(void) {
     { /* 2026-11-02: natdirect's payloads (dmawalk.c) */
         extern u32 kh1_dma_nat_direct_n, kh1_dma_nat_mixed_n, kh1_pipes_nat_dir_ends, kh1_pipes_nat_wholes,
             kh1_pipes_nat_wholebad;
+        if (kh1_ndt[KH1_NDT_PAYLOADS]) /* 2026-11-22 (ndtime): w_native_dir's parts, 1 payload in 4 (x4, ms) */
+            printf("kh1-host: ndtime: all %u; PRIM write %u, draw lookup %u, GS memory's targets %u (found again %u); "
+                   "open op ended %u (%u), state %u (objtex %u (%u), new state ops %u (%u), texture lookups %u (%u)); "
+                   "op put %u; %u payloads\n",
+                   kh1_ndt[KH1_NDT_ALL] * 4 / 1000, kh1_ndt[KH1_NDT_PRIM] * 4 / 1000, kh1_ndt[KH1_NDT_FIND] * 4 / 1000,
+                   kh1_ndt[KH1_NDT_GSMEM] * 4 / 1000, kh1_ndt[KH1_NDT_DMISS] * 4, kh1_ndt[KH1_NDT_FLUSH] * 4 / 1000,
+                   kh1_ndt[KH1_NDT_FLUSHN] * 4, kh1_ndt[KH1_NDT_STATE] * 4 / 1000, kh1_ndt[KH1_NDT_OT] * 4 / 1000,
+                   kh1_ndt[KH1_NDT_OTN] * 4, kh1_ndt[KH1_NDT_SPUT] * 4 / 1000, kh1_ndt[KH1_NDT_SNEW] * 4,
+                   kh1_ndt[KH1_NDT_TEX] * 4 / 1000, kh1_ndt[KH1_NDT_TEXN] * 4, kh1_ndt[KH1_NDT_PUT] * 4 / 1000,
+                   kh1_ndt[KH1_NDT_PAYLOADS] * 4);
+        if (kh1_pipes_otb[KH1_OTB_ASKED]) /* 2026-11-23 (otsmp) */
+            printf("kh1-host: otsmp=%d: objtex's binds (ms): the key %u, the cache's lookup %u, the palette %u, the ops "
+                   "put %u; samples asked %u, hashed %u (%u KiB of them whole); patches keyed %u\n",
+                   kh1_pipes_otsmp, kh1_pipes_otb[KH1_OTB_KEY] / 1000, kh1_pipes_otb[KH1_OTB_GET] / 1000,
+                   kh1_pipes_otb[KH1_OTB_PAL] / 1000, kh1_pipes_otb[KH1_OTB_PUT] / 1000, kh1_pipes_otb[KH1_OTB_ASKED],
+                   kh1_pipes_otb[KH1_OTB_HASHED], kh1_pipes_otb[KH1_OTB_BYTES] / 1024, kh1_pipes_otb[KH1_OTB_PATCHES]);
         if (kh1_dma_nat_direct_n || kh1_dma_nat_mixed_n)
             printf("kh1-host: natdirect: %u payloads straight to the GPU thread, %u read by the GS worker; %u ops ended by "
                    "the worker; %u taken whole (%u with a header length unlike their records', natwhole=2)\n",
@@ -2105,6 +2157,12 @@ int main(int argc, char **argv) {
                 if (getenv("KH1_HOST_NATFAR")) kh1_natfar = atoi(getenv("KH1_HOST_NATFAR"));
                 if (getenv("KH1_HOST_NATOBJPACK")) { extern int kh1_natobj_pack; kh1_natobj_pack = atoi(getenv("KH1_HOST_NATOBJPACK")); }
                 if (getenv("KH1_HOST_NATOBJF")) { extern int kh1_natobj_fdraw; kh1_natobj_fdraw = atoi(getenv("KH1_HOST_NATOBJF")); }
+                if (getenv("KH1_HOST_NATMAPMEMO")) { extern int kh1_natmap_memo; kh1_natmap_memo = atoi(getenv("KH1_HOST_NATMAPMEMO")); }
+                if (getenv("KH1_HOST_NATMAPOP")) { extern int kh1_dma_natmapop; kh1_dma_natmapop = atoi(getenv("KH1_HOST_NATMAPOP")); }
+                if (getenv("KH1_HOST_NATOBJVU")) kh1_natobj_vuprog = atoi(getenv("KH1_HOST_NATOBJVU")); /* 2026-11-23 */
+                if (getenv("KH1_HOST_OTALIAS")) kh1_texcache_kalias_on = atoi(getenv("KH1_HOST_OTALIAS")); /* 2026-11-23 */
+                if (getenv("KH1_HOST_OTSMP")) kh1_pipes_otsmp = atoi(getenv("KH1_HOST_OTSMP")); /* 2026-11-23 */
+                if (getenv("KH1_HOST_NATOBJFD")) { extern int kh1_natobj_fdlate; kh1_natobj_fdlate = atoi(getenv("KH1_HOST_NATOBJFD")); }
                 if (getenv("KH1_HOST_NATOBJ13")) { extern int kh1_natobj_p13; kh1_natobj_p13 = atoi(getenv("KH1_HOST_NATOBJ13")); }
                 if (getenv("KH1_HOST_NATOBJHDR")) { extern int kh1_natobj_hdrkey; kh1_natobj_hdrkey = atoi(getenv("KH1_HOST_NATOBJHDR")); }
                 if (getenv("KH1_HOST_RASET")) { extern int kh1_dma_raset; kh1_dma_raset = atoi(getenv("KH1_HOST_RASET")); }

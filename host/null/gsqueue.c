@@ -619,22 +619,42 @@ static void gsq_cwake(void) { sem_post(0); }
 static void gsq_pwait(void) { sem_wait(1); }
 static void gsq_pwake(void) { sem_post(1); }
 
+/* 2026-11-22 (natmapop, gsqueue.h kh1_gsq_pend): the producer's held ops put before anything else touches the queue */
+void (*kh1_gsq_pend)(void);
+#define GSQ_PEND()                                                                                                     \
+    do {                                                                                                               \
+        if (kh1_gsq_pend) {                                                                                            \
+            void (*f_)(void) = kh1_gsq_pend;                                                                           \
+            kh1_gsq_pend = 0;                                                                                          \
+            f_();                                                                                                      \
+        }                                                                                                              \
+    } while (0)
+
 void kh1_gsq_flush(void) {
+    GSQ_PEND();
     if (kh1_gsq_on) q_publish(&gsq);
 }
 
 void kh1_gsq_sync(void) {
+    GSQ_PEND();
     gsq.site = (u32)(unsigned long)__builtin_return_address(0);
     if (kh1_gsq_on) q_wait_tail(&gsq, gsq.wpos);
 }
 
-u32 kh1_gsq_pos(void) { return gsq.wpos; }
+u32 kh1_gsq_pos(void) {
+    GSQ_PEND();
+    return gsq.wpos;
+}
 
 /* 2026-11-14 (ppp.c pppref): whether the consumer has run every op put before pos, with no wait (the producer's
  * call, as kh1_gsq_wait; ops put and not yet published count as not run) */
-int kh1_gsq_passed(u32 pos) { return !kh1_gsq_on || q_reached(&gsq, pos); }
+int kh1_gsq_passed(u32 pos) {
+    GSQ_PEND();
+    return !kh1_gsq_on || q_reached(&gsq, pos);
+}
 
 void kh1_gsq_wait(u32 pos) {
+    GSQ_PEND();
     gsq.site = (u32)(unsigned long)__builtin_return_address(0);
     if (kh1_gsq_on) q_wait_tail(&gsq, pos);
 }
@@ -644,6 +664,7 @@ int kh1_gsq_guard;
 void (*kh1_gsq_guard_fn)(KH1GsqFn fn, const u32 *args, const u32 *data, u32 nqw);
 u32 kh1_gsq_puts, kh1_gsq_put_bytes_n; /* native-plan.md stage 0: ops and bytes the game thread copied into the ring */
 void kh1_gsq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 nqw) {
+    GSQ_PEND();
     if (!kh1_gsq_on) fn(args, data, nqw);
     else {
         kh1_gsq_puts++;
@@ -653,6 +674,7 @@ void kh1_gsq_put(KH1GsqFn fn, const u32 *args, u32 nargs, const u32 *data, u32 n
 }
 
 void kh1_gsq_put_bytes(KH1GsqFn fn, const u32 *args, u32 nargs, const void *data, u32 bytes) {
+    GSQ_PEND();
     if (!kh1_gsq_on) fn(args, (const u32 *)data, (bytes + 15) / 16);
     else {
         kh1_gsq_puts++;

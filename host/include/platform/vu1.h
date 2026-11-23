@@ -76,6 +76,9 @@ void kh1_vu1_bdraw_rec_end(void);
 #define KH1_VU1_BD_SLOTS 1024
 extern u32 *(*kh1_vu1_bd_room)(u32 maxqw);
 extern void (*kh1_vu1_bd_hand)(const u32 *nqw, u32 n, u32 slot, u32 id);
+/* 2026-11-22 (natmapop, host/null/dmawalk.c nmo_rows_cb): a map payload's rows (nq qwords: its matrix and the chain's
+ * rows) offered before they are written; 1 when they go by reference and the payload leaves its room for them unwritten */
+extern int (*kh1_vu1_map_rowsref)(const u32 (*rows)[4], u32 nq);
 extern void (*kh1_vu1_bd_mark)(void);
 /* 2026-11-13 (rb-handover; docs/native-plan.md "Renderer B's mesh hand-over"; config.txt rbtime=, host KH1_HOST_RBTIME):
  * off by default.  1: every renderer B mesh send timed by part (no sampling; ~8 clock reads a send) and the chains sent

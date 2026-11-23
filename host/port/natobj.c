@@ -99,7 +99,7 @@ KH1NatObjStats kh1_natobj_stats;
 #define NO_TAB 4096u /* (a power of two) */
 typedef struct {
     u32 chain, tag0;    /* the part's chain and its first tag's low word (the key; 0 free) */
-    u8 g, ok, prog, pad;
+    u8 g, ok, prog, vp; /* (vp: 2026-11-23, the VU's program at a refused draw, compared when a chain notes prog) */
     u16 npk, pad2;
     u32 nv;
     u32 sig;            /* 2026-11-17: no_sig's, the chain's shape */
@@ -132,6 +132,38 @@ static NoEnt *no_find(u32 chain, int add) {
     }
     return 0;
 }
+/* the part at chain (g its flags) in the table: found, or read again (a new part, or another model's at an address
+ * reused); 0 when the table is full there */
+static NoEnt *no_add(u32 chain, u32 g) {
+    KH1NatObjStats *s = &kh1_natobj_stats;
+    NoEnt *e = no_find(chain, 1);
+    if (!e) return 0;
+    if (e->chain == chain && e->tag0 == no_rd((const u8 *)(unsigned long)chain) &&
+        e->sig == no_sig((const u8 *)(unsigned long)chain)) {
+        s->hits++;
+    } else {
+        KH1NatObjPart o;
+        u32 t1 = no_clock(), r2;
+        o.pk = no_pk;
+        o.cap = 4096;
+        r2 = kh1_natobj_part((const u8 *)(unsigned long)chain, g, &o);
+        if (!e->chain) s->entries++;
+        e->chain = chain;
+        e->tag0 = no_rd((const u8 *)(unsigned long)chain);
+        e->sig = no_sig((const u8 *)(unsigned long)chain);
+        e->g = (u8)g;
+        e->ok = r2 == KH1_NATOBJ_OK;
+        e->prog = 0;
+        e->vp = 0;
+        no_mesh_drop(e);
+        e->npk = (u16)o.n;
+        e->nv = o.nv;
+        if (e->ok) s->built++;
+        else s->refused++;
+        s->build_us += no_clock() - t1;
+    }
+    return e;
+}
 void kh1_natobj_model(const u8 *mdl, u32 mask) {
     u32 t0 = no_clock(), n, i;
     KH1NatObjStats *s = &kh1_natobj_stats;
@@ -146,31 +178,8 @@ void kh1_natobj_model(const u8 *mdl, u32 mask) {
         s->parts++;
         if (mask & 1u << (r[1] & 31) || !chain) continue;
         s->drawn++;
-        e = no_find(chain, 1);
+        e = no_add(chain, g);
         if (!e) { s->full++; continue; }
-        if (e->chain == chain && e->tag0 == no_rd((const u8 *)(unsigned long)chain) &&
-            e->sig == no_sig((const u8 *)(unsigned long)chain)) {
-            s->hits++;
-        } else { /* (a new part, or another model's at an address reused: read again) */
-            KH1NatObjPart o;
-            u32 t1 = no_clock(), r2;
-            o.pk = no_pk;
-            o.cap = 4096;
-            r2 = kh1_natobj_part((const u8 *)(unsigned long)chain, g, &o);
-            if (!e->chain) s->entries++;
-            e->chain = chain;
-            e->tag0 = no_rd((const u8 *)(unsigned long)chain);
-            e->sig = no_sig((const u8 *)(unsigned long)chain);
-            e->g = (u8)g;
-            e->ok = r2 == KH1_NATOBJ_OK;
-            e->prog = 0;
-            no_mesh_drop(e);
-            e->npk = (u16)o.n;
-            e->nv = o.nv;
-            if (e->ok) s->built++;
-            else s->refused++;
-            s->build_us += no_clock() - t1;
-        }
         if (e->ok && (e->g & 1 ? e->prog == 13 && kh1_natobj_p13 && !(e->g & 2)
                                : e->g & 2 ? e->prog == 10 : e->prog == 18 || e->prog == 11 || e->prog == 15))
             s->native++; /* (2026-11-17: P15, P10 too; 2026-11-20: P13's skinned parts, natobj13) */
@@ -184,6 +193,7 @@ void kh1_natobj_chain(u32 first_tag, u32 n, u32 prog) {
     if (!e || e->chain != first_tag) { s->nomatch++; return; }
     if (e->npk != n) { s->npkdiff++; return; }
     s->matched++;
+    if (!e->prog && e->vp) kh1_natobj_vpchk[e->vp == prog ? 0 : 1]++; /* (natobjvu's rule against the chain's) */
     e->prog = (u8)prog;
     s->prog[prog < 24 ? prog : 23]++;
 }
@@ -358,6 +368,10 @@ int kh1_natobj_mesh(const KH1NatObjPart *pt, const KH1NatObjPlan *pl, u32 rgba, 
 /* ---- 2026-11-20 (natobj13, natobj.h): a skinned part's mesh, P13's stream read as nd13_core reads it */
 #include "platform/natdraw.h"
 int kh1_natobj_p13 = 1;
+/* 2026-11-22 (mdlgs.nostrict.c func_0015ff78, config natobjfd=): the bone matrices' copy into a part's packets only for a
+ * part that goes on its chain; counted: copies left out, copies made late */
+int kh1_natobj_fdlate = 1;
+u32 kh1_natobj_fdn[2];
 static f32 sk_fin(u32 u) { /* (vu1.c fin / fo: no denormals, no infinities) */
     union { f32 f; u32 u; } x;
     u32 e = u & 0x7F800000u;
@@ -615,15 +629,26 @@ int kh1_natobj_skmesh(const KH1NatObjPart *pt, u32 rgba, u32 f, u32 fm, KH1NatOb
 u32 kh1_natmap_reserve(u32 arena_bytes);
 extern int kh1_walkq_on __attribute__((weak));
 /* 2026-11-18 (issue 155): the programs whose parts natobj=2 draws natively, a bit each (config natobjprog=) */
+/* 2026-11-23: no[0] by why: 0 no table entry for the chain, 1 its plan not ok, 2 the shadow flag differs, 3 the
+ * part's program not taken (kh1_natobj_no0p by program), 4 the VU at a program not taken (also by program) */
+u32 kh1_natobj_no0[5], kh1_natobj_no0p[32];
+int kh1_natobj_vuprog = 1;
+u32 kh1_natobj_vuprog_n; /* (the parts that took the VU's program) */
+u32 kh1_natobj_vpchk[2];   /* (natobjvu=0: a refused part's VU program, when its chain then noted one: equal, differing) */
+u32 kh1_natobj_vuadd_n;    /* (natobjvu: parts read at the draw, not listed by the model hook) */
 u32 kh1_natobj_progs = 1u << 18 | 1u << 11 | 1u << 15 | 1u << 10 | 1u << 13; /* (2026-11-20: P13, natobj13) */
-u32 kh1_natobj_reserve_mb = 5; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before;
+u32 kh1_natobj_reserve_mb = 8; /* (config natobjmb=; 2026-11-17: the lit form's vertices are 44 bytes, 32 before;
                                  * 2026-11-19: 5, was 2: with every part native (bone groups) 2 MiB filled ~2,100
-                                 * times a window at the island's horizon, ~700 meshes rebuilt, ~500 ms of the game thread) */
+                                 * times a window at the island's horizon, ~700 meshes rebuilt, ~500 ms of the game thread;
+                                 * 2026-11-23: 8, was 5: the 0.0.210 log's Second District filled 5 MiB 300-530 times a
+                                 * window (those parts sent on their chains), ~100 meshes rebuilt (40-60 ms), while natvb
+                                 * used 6-8 MiB of its 24: the same arena, no more memory) */
 KH1NatObjDraw kh1_natobj_drawn;
 extern int kh1_b3870_gpu __attribute__((weak)); /* 2026-11-17 (b3870mesh.c, config b3870gpu=): its meshes share this reserve */
 u32 kh1_natobj_reserve(u32 arena_bytes) {
     u32 r = kh1_natobj_reserve_mb << 20;
-    return (kh1_natobj >= 2 || (&kh1_b3870_gpu && kh1_b3870_gpu)) && arena_bytes > 4 * r ? r : 0;
+    /* (at most a third of the arena, a quarter before 2026-11-23: 8 MiB of the default 24) */
+    return (kh1_natobj >= 2 || (&kh1_b3870_gpu && kh1_b3870_gpu)) && arena_bytes >= 3 * r ? r : 0;
 }
 typedef struct {
     u8 state;          /* 0 not built, 1 ready, 2 failed (the reason in why) */
@@ -1028,7 +1053,26 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
     if (kh1_natobj < 2 || !chain || !bones) return 0;
     if (&kh1_walkq_on && kh1_walkq_on) { s->no[6]++; *why = (int)(6); return 0; }
     e = no_find(chain, 0);
+    /* 2026-11-23 (natobjvu=1): a part the model hook never listed (the 0.0.209 log: ~100 a window in Traverse Town,
+     * "no table entry") read here, its flags from the call (bit 1, P10's layout) and the VU's program (13: skinned) */
+    if (kh1_natobj_vuprog && (!e || e->chain != chain)) {
+        int n = kh1_vu1_obj_prog();
+        if (n == 18 || n == 11 || n == 15 || n == 10 || n == 13) {
+            u32 g = ((u32)f2 & 2) | (n == 13 ? 1u : 0u);
+            if ((n == 10) == !!(g & 2) && (e = no_add(chain, g)) != 0) kh1_natobj_vuadd_n++;
+        }
+    }
     if (e && e->chain == chain) *eo = e;
+    /* 2026-11-23 (natobjvu=1, docs/dma-vif-native.md "Step 2, the rest"): a part whose program no walked chain has
+     * noted (kh1_natobj_chain: the 0.0.208 log's chains "no part at that address", ~100 a window sent for ever) takes
+     * the program the VU is at now, set up for it by the model's program step (state 1) as for its chain's send */
+    if (kh1_natobj_vuprog && e && e->chain == chain && e->ok && !e->prog && (e->g & 2) == ((u32)f2 & 2)) {
+        int n = kh1_vu1_obj_prog();
+        if (e->g & 1 ? n == 13 : e->g & 2 ? n == 10 : n == 18 || n == 11 || n == 15) {
+            e->prog = (u8)n;
+            kh1_natobj_vuprog_n++;
+        }
+    }
     /* (2026-11-17, issue 155: P11 and P15 parts too, P18's stream with z not clamped: the program the VU is at now) */
     /* (and P10's, the shadows' untextured strips in the xyz-only layout: its colour nd_10_setup's, F and flags 0) */
     /* (2026-11-20, natobj13: a skinned part, P13's) */
@@ -1036,6 +1080,14 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
         (e->g & 1 ? e->prog != 13 || !kh1_natobj_p13
                   : e->g & 2 ? e->prog != 10 : e->prog != 18 && e->prog != 11 && e->prog != 15) ||
         !(kh1_natobj_progs >> e->prog & 1)) {
+        /* 2026-11-23 (step 2's leftovers): why, and the program noted for the part */
+        u32 w = !e || e->chain != chain ? 0 : !e->ok ? 1 : (e->g & 2) != ((u32)f2 & 2) ? 2 : 3;
+        if (w == 3 && !e->prog) {
+            int n = kh1_vu1_obj_prog();
+            e->vp = (u8)(n > 0 ? n : 0);
+        }
+        kh1_natobj_no0[w]++;
+        if (w == 3) kh1_natobj_no0p[e->prog & 31]++;
         s->no[0]++;
         *why = (int)(0);
         return 0;
@@ -1044,7 +1096,13 @@ static int no_draw(u32 chain, u32 bones, s32 f1, s32 f2, s32 base, NoEnt **eo, i
      * the hand-over stops at natone's gate) */
     if ((num = kh1_vu1_obj_prog()) != (int)e->prog && (e->prog == 10 || e->prog == 13 || (num != 18 && num != 11 && num != 15)))
         num = -(int)e->prog;
-    if (num > 0 && !(kh1_natobj_progs >> num & 1)) { s->no[0]++; *why = (int)(0); return 0; }
+    if (num > 0 && !(kh1_natobj_progs >> num & 1)) {
+        kh1_natobj_no0[4]++;
+        kh1_natobj_no0p[num & 31]++;
+        s->no[0]++;
+        *why = (int)(0);
+        return 0;
+    }
     lin = (num < 0 ? -num : num) == 11 || (num < 0 ? -num : num) == 15 || (num < 0 ? -num : num) == 13 ? KH1_NAT_LIN : 0;
     /* (pipes.c: P11's z rule; P13's too) */
     if (!no_res_ready()) { s->no[3]++; *why = (int)(3); return 0; }
