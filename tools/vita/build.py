@@ -359,6 +359,19 @@ def translations_missing():
     return out
 
 
+def gummi_overlays_missing():
+    """Which of wm.x / gb.x census.platform_flags will not find (in $KH1_OVERLAYS or out/overlays): without them the
+    Gummi engine's VU1 programs (P100-P104) are left out of out/gen/vu1_tr.c and run on the interpreter."""
+    d = os.environ.get("KH1_OVERLAYS", os.path.join(ROOT, "out", "overlays"))
+    return d, [n for n in ("wm.x", "gb.x") if not os.path.isfile(os.path.join(d, n))]
+
+
+def allow_no_gummi():
+    """KH1_ALLOW_NO_GUMMI=1 (as scripts/build_vpk.py, #265): build without wm.x / gb.x, the Gummi programs on the
+    interpreter."""
+    return os.environ.get("KH1_ALLOW_NO_GUMMI", "") not in ("", "0")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--linux-arm", action="store_true", help="build out/armlinux/kh1-arm for qemu-arm instead")
@@ -374,6 +387,21 @@ def main():
     global PLATFORM_OPT
     opt_c, PLATFORM_OPT, opt_link = OPTS[a.opt]
     name = "linux-arm" if a.linux_arm else "vita"
+    # 2026-11-23 (#282): an English --linux-arm build without wm.x / gb.x ran the Gummi programs on the interpreter
+    # without a word ("no translated program"), so #277's Gummi profile and digests from it were wrong.  Stop, as
+    # scripts/build_vpk.py does for the VPK (#265), unless KH1_ALLOW_NO_GUMMI=1.  (The Vita build gets its overlays
+    # from build_vpk.py, which checks them itself; the PT-BR flow has them in out/overlays.)
+    if name == "linux-arm" and os.environ.get("KH1_LANG") != "ptbr":
+        ovl_dir, lost = gummi_overlays_missing()
+        if lost:
+            detail = ("%s not in %s ($KH1_OVERLAYS, or out/overlays): the Gummi engine's VU1 programs would run on "
+                      "the interpreter (\"no translated program\"; Gummi profiles and digests from this build are "
+                      "wrong)" % (" / ".join(lost), os.path.relpath(ovl_dir, ROOT)))
+            if not allow_no_gummi():
+                sys.exit("linux-arm: Error: %s. Copy your disc's wm.x and gb.x there (or set KH1_OVERLAYS to a "
+                         "folder with them; docs/vita-build.md \"Build\"), or set KH1_ALLOW_NO_GUMMI=1 to build "
+                         "without the Gummi programs as C" % detail)
+            print("linux-arm: Warning (KH1_ALLOW_NO_GUMMI): " + detail, flush=True)
     t = TARGETS[name]
     b = tool_prefix(name)
     cc = b + t["prefix"] + "gcc"
