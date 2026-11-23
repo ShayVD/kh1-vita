@@ -26,6 +26,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "last_commit_at": "2026-11-23T07:15:03Z",
       "reported": true,
       "gated": true
+    },
+    {
+      "issue": 287,
+      "branch": "auto/287-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-287",
+      "pids": [],
+      "started_at": "2026-11-23T08:43:32Z",
+      "files": [
+        "docs/gummi-flight-profile.md"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
