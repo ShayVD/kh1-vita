@@ -9,11 +9,29 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
-  "last_good": "bbb60a95361a4f519a4b9122245c85826015c46b",
+  "workers": [
+    {
+      "issue": 270,
+      "branch": "auto/270-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-270",
+      "pids": [],
+      "started_at": "2026-11-22T18:33:35Z",
+      "files": [
+        "host/port/b3870mesh.c",
+        "host/port/natdraw.c",
+        "host/null/pipes.c",
+        "host/vita/vitagl.c",
+        "host/vita/main.c",
+        "docs/native-b3870.md"
+      ],
+      "agent": "a3ba6062055754b26",
+      "last_commit_at": "2026-11-22T23:05:14Z"
+    }
+  ],
+  "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-48",
-    "commit": "bbb60a95361a4f519a4b9122245c85826015c46b"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
+    "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965"
   },
   "hardware_runs": [
     {
@@ -115,6 +133,33 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "at": "2026-11-21",
       "dir": "runtime/hw-pr255",
       "result": "13 runs rc=0, 0 short buffers. Skips: dc_002 and Kairi skips end. sndcore DI 28.2/27.9/28.3 (1/-1/12), DJ fight 26.9/28.8/28.4: keep -1. Gummi flight 19.1 both gummore=3 and 0 (3 costs ~6% GPU thread). Islet burst w_ppp worst 600/660/703 ms (default/quad0/conv0), pictures/s same."
+    },
+    {
+      "what": "0.8.261 console runs (autopilot 1755a607, batches 38-49), owner: \"vita is free for testing, then put up pr\"",
+      "at": "2026-11-22",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "sha1": "d16dc1c872bb4d42b122ec2238b4c9847f1074d0",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "commit": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
+      "fps": {
+        "tt-first-district-event": 26.7,
+        "tt-first-district-walk": 30.0,
+        "dj-bamboo-thicket-fight": 29.0,
+        "di3-day-end-cutscene": 28.4,
+        "gummi-warp-hole-flight": 20.2,
+        "dc2skip-1500-3300": 47.6
+      },
+      "result": "10 runs rc=0, 0 short buffers; #229/#256/#249/#259 off switches within noise; b3870tri=1 game -5%, worst 15.5->19.0 (stays off, #270)",
+      "dir": "runtime/hw-0.8.261"
+    },
+    {
+      "at": "2026-11-22T21:38Z",
+      "kind": "install only (put-eboot)",
+      "vpk": "build/VPK/KH-Vita-0.8.261.vpk",
+      "version": "0.8.261",
+      "what": "main after PR #271 (15a07f4c; code = 1755a607)",
+      "eboot_sha1": "ac7a25cdc6b09a64a31af0f408770607b2645946",
+      "note": "owner asked; readback identical; owner config untouched"
     }
   ],
   "perf_candidates": [],
@@ -207,27 +252,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   },
   "rounds_without_gain": 0,
   "hardware_pending": null,
-  "job": {
-    "kind": "batch",
-    "issue": 249,
-    "step": 3,
-    "pid": 0,
-    "out": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
-    "started_at": "2026-11-22T17:37:53Z"
-  },
-  "batch": {
-    "n": 49,
-    "lane": 8,
-    "branch": "autopilot-batch-49",
-    "base": "a0387051bd999962fbe57e63aaa1254989efa432",
-    "issues": [
-      249
-    ],
-    "merges": [
-      "5300a6d0c5ec8ee1c70fc8fc211efb2821e388bf"
-    ],
-    "step": "testing"
-  },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
@@ -260,6 +286,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "note": "batches 31-37 (c9ea5ca0); awaiting the owner Vita test and merge",
       "merged": "2026-11-21T12:08:58Z",
       "merge_commit": "2c0c2dfe"
+    },
+    {
+      "n": 271,
+      "title": "Phase 8 performance: autopilot batches 38-49",
+      "head": "feat/autopilot-phase8-batches38-49",
+      "state": "merged",
+      "note": "batches 38-49 (1755a607) + console runs of 0.8.261; awaiting the owner merge",
+      "merged": "2026-11-22T21:37:21Z",
+      "merge_commit": "15a07f4c"
     }
   ],
   "notes_kit": [
@@ -394,3 +429,4 @@ continue.
 - 2026-11-22 16:23 phase 8: #269 found b3870tri=1 (batch 47 default) drops visible type-2 effects in the di pedestal room (orb, ribbons, sword glow; 3.6-6.2% px). Coordinator flipped default to b3870tri=0 on #269 branch (1576e21a); gated into batch 48, testing now. Filed #270 (p1) to fix the GPU type-2 draw. #249 running. Vita3K: none.
 - 2026-11-22 17:17 phase 8: batch 48 (#269) PASS and merged (bbb60a95, VPK 0.8.260): 10 routes exit 0; di3scene/gummi back to batch-46 counters (b3870tri off); baseline batch-48. Closed #269. #270 (p1) waits on #249 (natdraw.c, main.c overlap). Vita3K: none.
 - 2026-11-22 17:37 phase 8: #249 gated (PASS) into batch 49 (gumhand matrix reuse; per-hit work down, digests same). Batch 49 testing now so #270 (p1) can start after it merges. Vita3K: none.
+- 2026-11-22 18:34 phase 8: batch 49 (#249) PASS and merged (1755a607, VPK 0.8.261): 10 routes exit 0, all 9 scenes same; baseline batch-49. Closed #249. Started #270 (p1, fix GPU type-2 draw). Vita3K: none.
