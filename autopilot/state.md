@@ -9,29 +9,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [
-    {
-      "issue": 279,
-      "branch": "auto/279-2",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-279.pids",
-      "started_at": "2026-11-23T17:19:59Z",
-      "files": [
-        "host/port/vu1_draw.h",
-        "host/port/natdraw.c",
-        "host/port/shadergen.c",
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "attempt": 2,
-      "reported": true,
-      "gated": true
-    }
-  ],
-  "last_good": "177691eb5cc1876a9a3c2798386a079a57f8cf77",
+  "workers": [],
+  "last_good": "2a2928788302058e4ad91dfd74cbd08f287d371a",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-62",
-    "commit": "177691eb5cc1876a9a3c2798386a079a57f8cf77"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-63",
+    "commit": "2a2928788302058e4ad91dfd74cbd08f287d371a"
   },
   "hardware_runs": [
     {
@@ -272,6 +254,11 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "date": "2026-11-23",
       "what": "batch 63 (#279) held: gummi draws +34 %, uniform uploads +35 %, vertex KiB -81 % vs batch 62. Cause: #279 makes gummore=3 the default again (batch 62 had 0); gumcb=0 on the same build gives the same counters. dcscene flag was drift (rerun clean). Asked the owner whether to merge the trade.",
       "state": "asked"
+    },
+    {
+      "date": "2026-11-23",
+      "what": "owner: merge batch 63 (#279) with the gummi draws / uniform uploads trade (gummore=3 default)",
+      "state": "decided"
     }
   ],
   "attempts": {
@@ -296,15 +283,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": {
-    "n": 63,
-    "branch": "autopilot-batch-63",
-    "issues": [
-      279
-    ],
-    "sha": "b42edb6e",
-    "started_at": "2026-11-23T19:48:13Z"
-  },
+  "batch": null,
   "external": [
     164
   ],
