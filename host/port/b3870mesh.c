@@ -501,6 +501,10 @@ extern u8 *kh1_natvb_ixm __attribute__((weak));
 extern u32 kh1_natvb_seq __attribute__((weak));
 void kh1_ppp_barrier(void) __attribute__((weak));
 void kh1_walk_sync(int why) __attribute__((weak));
+u32 kh1_vu0r_hw_rd(u32 a) __attribute__((weak));
+void kh1_vu0r_hw_wr(u32 a, u32 v) __attribute__((weak));
+extern u8 D_00372EA0[] __attribute__((weak));
+extern u8 D_00372EA8[] __attribute__((weak));
 int kh1_b3870_dbg; /* (#270 diagnostic: config b3870dbg=) */
 int kh1_b3870_gpu; /* config b3870gpu= (the host's 0; the Vita's 1 since 0.0.181: host/vita/main.c config) */
 u32 kh1_b3870_gpu_n[6];
@@ -547,7 +551,115 @@ static int gm_key(u32 s2, u32 prm, u32 *verts, u32 *hash) {
     kh1_b3870_mesh_why = B3870_WHY_GPU;
     return 0;
 }
+static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm);
+/* ---- #284 diagnostics (b3870dbg bits, 0 the default; docs/native-b3870.md "b3870gpu=1 against b3870gpu=0") ----
+ * 256: a line per picture with b3870 calls (b3870pic: the frame, the calls, those on the GPU, those refused for a full
+ *      reserve, and two order-sensitive hashes: h over each call's model address, its 80 prm bytes and its two matrices'
+ *      64 bytes each, hm over the model addresses and prm flags only);
+ * 512: every call refused after it is traced (the CPU path with b3870gpu=1: the reference run for 256's hashes);
+ * 1024: a call on the GPU path also writes the scratchpad's vertex table (LW(prm +4)) as the CPU path's projection does;
+ * 2048: a line per call (b3870call) in the frames W .. W+3, W = (b3870dbg >> 16) x 8;
+ * 4096: a command on the GPU path kicks its header again on channel 2 once per batch the CPU path would send
+ *      (ceil(quads / 8)), so the channel's sends and their handlers run as often as the CPU path's (the GS state the
+ *      same, the header resent);
+ * 8192: the type-2 bits 2, 4, 8 and 16 (kh1_b3870_gpu_cmd) act on type 6's payloads too;
+ * 16384: calls with a z matrix (prm +68) refused (the CPU path);
+ * 32768 (without 2048): the model whose (address >> 4) & 0x7fff is b3870dbg >> 16 refused (the CPU path) */
+extern void kh1_vita_log(const char *fmt, ...) __attribute__((weak));
+unsigned long kh1_host_frame(void) __attribute__((weak));
+static unsigned long tr_f = ~0ul;
+static u32 tr_n, tr_g, tr_full, tr_h, tr_hm;
+#ifdef KH1_VITA
+#define TR_SAY(...) do { if (kh1_vita_log) kh1_vita_log(__VA_ARGS__); } while (0)
+#define TR_PRE "kh1-vita: "
+#else
+#define TR_SAY(...) printf(__VA_ARGS__)
+#define TR_PRE "kh1-host: "
+#endif
+static u32 tr_fnv(u32 h, u32 w) { return (h ^ w) * 16777619u; }
+static void tr_call(u32 s2, u32 prm, int gpu, u32 why) {
+    unsigned long f = kh1_host_frame ? kh1_host_frame() : 0, w0 = (unsigned long)((u32)kh1_b3870_dbg >> 16) * 8ul;
+    u32 h = 2166136261u, i, m;
+    if (f != tr_f) {
+        if (tr_n && kh1_b3870_dbg & 256)
+            TR_SAY(TR_PRE "b3870pic f=%lu n=%u gpu=%u full=%u h=%08x hm=%08x\n", tr_f, tr_n, tr_g, tr_full, tr_h, tr_hm);
+        tr_f = f, tr_n = tr_g = tr_full = 0, tr_h = tr_hm = 2166136261u;
+    }
+    h = tr_fnv(h, s2);
+    for (i = 0; i < 80; i += 4) h = tr_fnv(h, LW(prm + i));
+    if ((m = LW(prm + 32)) != 0)
+        for (i = 0; i < 64; i += 4) h = tr_fnv(h, LW(m + i));
+    if ((m = LW(prm + 68)) != 0)
+        for (i = 0; i < 64; i += 4) h = tr_fnv(h, LW(m + i));
+    tr_h = tr_fnv(tr_h, h);
+    tr_hm = tr_fnv(tr_fnv(tr_hm, s2), LW(prm));
+    if (kh1_b3870_dbg & 2048 && f >= w0 && f < w0 + 4) {
+        u32 t8 = s2 + LW(s2 + 4), ty = 0, nq = 0, nc = 0, tex = 0;
+        for (;;) {
+            s32 cmd = (s8)P8(t8)[1], n = LH(t8 + 2);
+            if ((u64)(s64)cmd >= 33 || (cmd >= 8 && cmd != 32) || nc >= 16) break;
+            if (!nc) tex = LW(t8 + 8);
+            ty |= 1u << (cmd & 31), nq += n > 0 ? (u32)n : 0, nc++;
+            t8 += cmd == 32 ? 32 : 16;
+            t8 += (u32)(n > 0 ? n : 0) * (cmd == 0 ? 20 : cmd == 1 ? 28 : cmd == 2 || cmd == 32 ? 32 : cmd == 3 ? 40 :
+                                          cmd == 4 ? 24 : cmd == 5 ? 32 : cmd == 6 ? 40 : 48);
+        }
+        TR_SAY(TR_PRE "b3870call f=%lu i=%u s2=%08x key=%u fl=%08x mfl=%08x nv=%u cmds=%u types=%x quads=%u tex=%08x "
+               "m2=%d sc=%08x of=%08x h=%08x gpu=%d why=%u\n", f, tr_n, s2, s2 >> 4 & 0x7fff, LW(prm), LW(s2),
+               (u32)LHU(s2 + 18), nc, ty, nq, tex, LW(prm + 68) != 0, LW(prm + 24), LW(prm + 28), h, gpu, why);
+    }
+    tr_n++, tr_g += gpu != 0, tr_full += why == B3870_WHY_FULL;
+}
+/* 1024: the CPU path's vertex table (vu0r_native.c's projection, kh1_b3870_ref's): each s16 vertex by M24, x / w, w's
+ * reciprocal in w, z through M20 when given; (0, 0, 0, 1) behind the eye */
+static void tr_table(u32 s2, u32 prm) {
+    V4 v0 = v4_ld(PlatVu0.vf[0]), M24[4], M20[4], v28 = v0;
+    u32 mx = LW(prm + 32), m2 = LW(prm + 68), vl = LW(prm + 56), r7 = LW(prm + 4), i, k, nv = LHU(s2 + 18);
+    f32 q;
+    if (!vl) vl = s2 + LW(s2 + 8);
+    for (k = 0; k < 4; k++) M24[k] = LQ(mx + 16 * k);
+    if (m2)
+        for (k = 0; k < 4; k++) M20[k] = LQ(m2 + 16 * k);
+    for (i = 0; i < nv; i++, r7 += 16) {
+        V4 v29 = v4_words((u32)(s32)LH(vl + i * 6), (u32)(s32)LH(vl + i * 6 + 2), (u32)(s32)LH(vl + i * 6 + 4), 0), v31, v30,
+           acc, e = v0;
+        v28 = v4_mrg(14, v4_itof(v29, 0), v28);
+        acc = v4_mul(M24[0], v4_bc(v28, 0));
+        acc = v4_madd(acc, M24[1], v4_bc(v28, 1));
+        acc = v4_madd(acc, M24[2], v4_bc(v28, 2));
+        v31 = v4_madd(acc, M24[3], v4_bc(v28, 3));
+        q = v4_div(v4_w(v0), v4_w(v31));
+        if (!v4_wbad(v31)) {
+            e = v4_mrg(14, v4_mul(v31, v4_dup(q)), v29);
+            e = v4_mrg(1, v4_mul(v0, v4_dup(q)), e);
+            if (m2) {
+                acc = v4_mul(M20[0], v4_bc(v28, 0));
+                acc = v4_madd(acc, M20[1], v4_bc(v28, 1));
+                acc = v4_madd(acc, M20[2], v4_bc(v28, 2));
+                v30 = v4_madd(acc, M20[3], v4_bc(v28, 3));
+                q = v4_div(v4_w(v0), v4_w(v30));
+                e = v4_mrg(2, v4_mul(v30, v4_dup(q)), e);
+            }
+        }
+        v4_st(VR_P(r7 & ~15u), e);
+    }
+}
 const KH1B3870GpuMesh *kh1_b3870_gpu_begin(u32 s2, u32 prm) {
+    const KH1B3870GpuMesh *g;
+    if (!(kh1_b3870_dbg & (256 | 512 | 1024 | 2048 | 16384 | 32768))) return gpu_begin(s2, prm);
+    if (kh1_b3870_dbg & 512 || (kh1_b3870_dbg & 16384 && LW(prm + 68)) ||
+        (kh1_b3870_dbg & 32768 && !(kh1_b3870_dbg & 2048) && (s2 >> 4 & 0x7fff) == ((u32)kh1_b3870_dbg >> 16 & 0x7fff))) {
+        kh1_b3870_why_last = B3870_WHY_OFF;
+        kh1_b3870_gpu_n[5]++;
+        tr_call(s2, prm, 0, B3870_WHY_OFF);
+        return 0;
+    }
+    g = gpu_begin(s2, prm);
+    if (g && kh1_b3870_dbg & 1024) tr_table(s2, prm);
+    tr_call(s2, prm, g != 0, kh1_b3870_why_last);
+    return g;
+}
+static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm) {
     KH1B3870Mesh m;
     KH1B3870GpuMesh *g;
     u32 h, k, vb, ib, off, vl;
@@ -733,7 +845,7 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
     pay[3][2] = cm->nq * 6;
     pay[3][3] = seq;
     gm_rows(cm, prm, (f32 *)(void *)pay[4]);
-    if (cm->pad == 2 && kh1_b3870_dbg) { /* (#270 diagnostic) */
+    if ((cm->pad == 2 || kh1_b3870_dbg & 8192) && kh1_b3870_dbg) { /* (#270 diagnostic; #284: 8192 type 6 too) */
         f32 *rw = (f32 *)(void *)pay[4];
         u32 k;
         if (kh1_b3870_dbg & 1) pay[2][1] = 0xC02E4000u;
@@ -760,6 +872,17 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
     kh1_vu1_draw(pay[0], 20);
     if (&kh1_natobj_res_seq) kh1_natobj_res_seq();
     kh1_b3870_gpu_n[3]++;
+    if (kh1_b3870_dbg & 4096 && &kh1_vu0r_hw_wr && &kh1_vu0r_hw_rd && D_00372EA0 && D_00372EA8) { /* (#284 diagnostic: the CPU path's channel-2 sends, the header again) */
+        s8 bi = (s8)D_00372EA0[0];
+        u32 s6 = LW(ADR(D_00372EA8) + (u32)(bi - 1) * 4), b;
+        for (b = 0; b < (cm->nq + 7u) / 8u; b++) {
+            while (kh1_vu0r_hw_rd(0x1000A000u) & 0x100)
+                ;
+            if (kh1_vu0r_hw_rd(0x1000A030u) != 0xffffffffu) kh1_vu0r_hw_wr(0x1000A030u, (s6 + 256) | 0x80000000u);
+            kh1_vu0r_hw_wr(0x1000A020u, 0);
+            kh1_vu0r_hw_wr(0x1000A000u, 0x105);
+        }
+    }
 }
 
 /* #226 (KH1_HOST_B3870GPU, host/null/main.c; docs/native-b3870.md "Host profiles"): the host's stand-in for the Vita's
