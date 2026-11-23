@@ -11,39 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 286,
-      "branch": "auto/286-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-286",
-      "pids": [],
-      "started_at": "2026-11-23T09:12:40Z",
-      "files": [
-        "host/port/shadergen.c",
-        "host/port/vertex.c",
-        "docs/native-b3870.md"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 280,
-      "branch": "auto/280-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-280",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-280.pids",
-      "started_at": "2026-11-23T09:58:17Z",
-      "files": [
-        "host/null/dmawalk.c",
-        "host/port/vu1.c",
-        "host/port/vu1_draw.h",
-        "host/include/platform/vu1.h",
-        "host/vita/main.c",
-        "host/null/main.c"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
       "issue": 291,
       "branch": "auto/291-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-291",
@@ -57,25 +24,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "attempt": 1,
       "reported": true,
       "gated": true
-    },
-    {
-      "issue": 288,
-      "branch": "auto/288-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-288",
-      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-288.pids",
-      "started_at": "2026-11-23T12:34:42Z",
-      "files": [
-        "docs/vita-build.md"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
     }
   ],
-  "last_good": "98ba31ad9cc26e2b4f6b9f72afe59272791923e8",
+  "last_good": "7a3fbbe1d60bf87f3d9c230bef5b6d25735486d7",
   "baselines": {
-    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-58",
-    "commit": "98ba31ad9cc26e2b4f6b9f72afe59272791923e8"
+    "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-59",
+    "commit": "7a3fbbe1d60bf87f3d9c230bef5b6d25735486d7"
   },
   "hardware_runs": [
     {
@@ -319,19 +273,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "investigated": false
   },
   "rounds_without_gain": 0,
-  "hardware_pending": null,
-  "job": null,
-  "batch": {
-    "n": 59,
-    "branch": "autopilot-batch-59",
-    "issues": [
-      280,
-      286,
-      288
-    ],
-    "sha": "d4092369",
-    "started_at": "2026-11-23T13:16:39Z"
+  "hardware_pending": {
+    "what": "#293 Gummi console check: default / natvbreb=0 gumhome=-8 / gummore=3, shots 7400,7650",
+    "vpk": "runtime/autopilot/vpk/autopilot-98ba31ad.vpk",
+    "out": "runtime/hw-0.8.270-gummi",
+    "started_at": "2026-11-23T13:35:11Z",
+    "owner_ok": "2026-11-23 owner: Yes, run it"
   },
+  "job": null,
+  "batch": null,
   "external": [
     164
   ],
