@@ -23,7 +23,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/tt-room10-walks.md"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T07:15:03Z"
+      "last_commit_at": "2026-11-23T07:15:03Z",
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
