@@ -37,6 +37,18 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "attempt": 1,
       "last_commit_at": "2026-11-23T00:23:41Z"
+    },
+    {
+      "issue": 275,
+      "branch": "auto/275-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-275",
+      "pids": [],
+      "started_at": "2026-11-23T01:14:35Z",
+      "files": [
+        "tests/host/linux_selftest.sh",
+        "Makefile"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
