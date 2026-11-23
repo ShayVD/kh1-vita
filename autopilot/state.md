@@ -9,7 +9,32 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "version": 1,
   "game": "kh1",
   "phase": 8,
-  "workers": [],
+  "workers": [
+    {
+      "issue": 273,
+      "branch": "auto/273-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-273",
+      "pids": [],
+      "started_at": "2026-11-23T00:11:17Z",
+      "files": [
+        "tests/port_selftest.sh",
+        "tests/host/vu1feed_test.c"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 274,
+      "branch": "auto/274-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-274",
+      "pids": [],
+      "started_at": "2026-11-23T00:11:17Z",
+      "files": [
+        "host/port/cmdbuf.c",
+        "tests/host/cmdbuf_test.c"
+      ],
+      "attempt": 1
+    }
+  ],
   "last_good": "1755a607cf1970e9d8ced7a05c89ddb3cb1fa965",
   "baselines": {
     "run_dir": "/Users/shayvandam/Projects/kh1-vita/runtime/autopilot/runs/batch-49",
