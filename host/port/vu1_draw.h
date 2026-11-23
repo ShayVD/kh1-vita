@@ -1866,9 +1866,9 @@ void kh1_vu1_gumvpc_line(char *b, u32 cap) {
     }
     { /* #198: the batches gummore caches (natgummivb's line still counts what stays parsed) */
         static u32 m0[4];
-        VPC_P("; gummore=%d: hits with scroll rows %u, with more than 30 colour blocks %u; entries made with scroll rows %u, "
+        VPC_P("; gummore=%d gumcb=%d: hits with scroll rows %u, with more than 30 colour blocks %u; entries made with scroll rows %u, "
               "with more than 30 colour blocks %u; the most matrices an entry has %u",
-              kh1_natvbgum_more, kh1_natvbgum_more_n[0] - m0[0], kh1_natvbgum_more_n[1] - m0[1],
+              kh1_natvbgum_more, kh1_natvbgum_cb, kh1_natvbgum_more_n[0] - m0[0], kh1_natvbgum_more_n[1] - m0[1],
               kh1_natvbgum_more_n[2] - m0[2], kh1_natvbgum_more_n[3] - m0[3], kh1_natvbgum_more_n[4]);
         memcpy(m0, kh1_natvbgum_more_n, sizeof m0);
     }
@@ -2180,6 +2180,7 @@ static u32 ndg_vc[1 << NDG_VCB][21];
 static f32 ndg_km9[4][4], ndg_ka3, ndg_kw12;
 static u32 ndg_mtc[KH1_NAT_MATS][4][4]; /* (check mode: the whole matrices) */
 static const u32 ndg_zero48[12];
+static u32 ndg_cbraw[NDG_BLKS][5]; /* (#279, gumhand: each multiplier row's EE words, valid for the vf01-12 generation [4]) */
 static u32 ndg_mats_keep(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     u32 k, j, b, ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF, v0 = ndg_ver, nk = 0;
     if (!ndg_kvok || memcmp(ndg_kvf, vf[1], sizeof ndg_kvf)) {
@@ -2301,6 +2302,7 @@ static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (
         mt[2][3][3] = fo(m9[3][3]);
         if (keep) {
             memcpy(ndg_kvf, vf[1], sizeof ndg_kvf);
+            if (!++ndg_kgen) ndg_kgen = 1; /* (every row's kept multiplier words were for the vf01-12 before) */
             ndg_kw12 = m9[3][3];
             ndg_kvok = 1;
             kh1_vu1_gh_n[4]++;
@@ -2310,13 +2312,22 @@ static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (
         w12 = ndg_kw12;
     for (b = 0; b < ncb; b++) {
         const u32 *mw = vq ? ndg_vq((c1 ? 992 : base) + blk[b]) : mem[((c1 ? 992 : base) + blk[b]) & (DATA_QW - 1)];
+        u32 *kr = ndg_cbraw[b];
         f32 m[4];
+        if (keep && kr[4] == ndg_kgen && kr[0] == mw[0] && kr[1] == mw[1] && kr[2] == mw[2] && kr[3] == mw[3]) {
+            nk++; /* (the row its words gave, tested then) */
+            continue;
+        }
         for (k = 0; k < 4; k++) {
             m[k] = fin(mw[k]);
             if (!(m[k] >= 0.0f)) return 0;
             r[k] = fo(m[k]);
         }
         if (!(w12 * m[3] >= 0.0f)) return 0;
+        if (keep) {
+            memcpy(kr, mw, 16);
+            kr[4] = ndg_kgen;
+        }
         if (!keep) memcpy(rows + 4 * b, r, 16);
         else if (rows[4 * b] == r[0] && rows[4 * b + 1] == r[1] && rows[4 * b + 2] == r[2] && rows[4 * b + 3] == r[3])
             nk++;
@@ -2325,6 +2336,7 @@ static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (
             ndg_ver++;
         }
     }
+    for (b = ncb; b < 4 * (nbm + ns) && b < NDG_BLKS; b++) ndg_cbraw[b][4] = 0; /* (rows a pad or a scroll matrix now) */
     for (b = ncb; b < 4 * nbm; b++) /* (the last multipliers' matrix: its rows past ncb 0) */
         if (!keep || rows[4 * b] | rows[4 * b + 1] | rows[4 * b + 2] | rows[4 * b + 3]) {
             memset(rows + 4 * b, 0, 16);

@@ -2451,6 +2451,12 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same)
     u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome), mv = kh1_natgumhome > 0, cont;
     KH1NatVb *v;
     if (!same) gh_bmk = 0;
+    if (kh1_natvbgum_cb && e->gncb) { /* #279: an entry #198's form kept at home 0 (wider than half the matrices) stays
+                                       * there: at the homes past 0 its copies overran the ring (host flight: 79,089
+                                       * copies made against 5,140, 5,588 entries made against 990) */
+        u32 ncb = e->gncb & 0xFF, ns = e->gncb >> 8 & 0xFF;
+        if ((2 + ncb + (ns + 3) / 4) * 2 > kh1_nat_mats) homes = 1;
+    }
     if (homes < 2 || kh1_natvb_dry || !nmat || nmat > KH1_NAT_MATS || nmat * 2 > kh1_nat_mats) {
         kh1_natgumhome_n[0]++;
         gh_last = gh_bmk = 0;
