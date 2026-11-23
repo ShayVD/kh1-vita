@@ -505,7 +505,11 @@
  *       gumcb=0               #279: a natgummivb hit's colour blocks made as 4 x 4 matrices on the CPU (#198's form, as
  *                             before); 1, the default: a block is its multiplier's row and the lit shader colours a
  *                             vertex (L x (n', 1)) times it, with L and the light rows once a hit (natdraw.c
- *                             kh1_natvbgum_cb, shadergen.c "#279", docs/gummi-flight-profile.md candidate 2)
+ *                             kh1_natvbgum_cb, shadergen.c "#279", docs/gummi-flight-profile.md candidate 2); only an
+ *                             entry the form gives fewer matrices (3 colour blocks or more), the rest #198's form
+ *       gumcbfit=0            #279: a compact hit at gumhome's homes (spaced by #198's form's matrices): 0, the
+ *                             default, its own matrices, the rest of its home a gap; 1 padded with 0 matrices to the
+ *                             home's size; 2 at home 0 always (natdraw.c kh1_natvbgum_cbfit, the Vita3K A/B)
  *       gumtex=1              #208, profiling (off by default): the watchdog's `gumtex=1:` line, the Gummi's native ops by
  *                             draw state a window: state changes between them, distinct states and textures a frame,
  *                             and what an exact reorder of the opaque ones could save (pipes.c gt_op;
@@ -5360,6 +5364,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gumcb") == 0) { /* #279: the compact colour blocks, built in the lit shader (0 off) */
         extern int kh1_natvbgum_cb;
         kh1_natvbgum_cb = atoi(v) != 0;
+    }
+    else if (strcmp(line, "gumcbfit") == 0) { /* #279: a compact hit at gumhome's homes: 1 padded, 2 home 0 (natdraw.c) */
+        extern int kh1_natvbgum_cbfit;
+        kh1_natvbgum_cbfit = atoi(v) & 3;
     }
     else if (strcmp(line, "gumtex") == 0) { /* #208: opt-in profiling, the Gummi ops' draw states (pipes.c) */
         extern int kh1_pipes_gumtex;

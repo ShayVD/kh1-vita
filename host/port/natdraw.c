@@ -2049,9 +2049,21 @@ int kh1_natvbgum_more = 3; /* (#279: 3 the default again, with gumcb's compact m
  * form's ci.y is 0 or a scroll row past its colour block's matrix) and colours the vertex (L x (n', 1)) times the
  * multiplier, nd_gum's own order.  0: a colour block a matrix, made on the CPU (#198's form, as before) */
 int kh1_natvbgum_cb = 1;
-u32 kh1_natvbgum_nmat(u32 ncbw) { /* (an entry's matrices: ncbw its shape's low 16 bits) */
+/* #279 (config gumcbfit=, host KH1_HOST_GUMCBFIT): how a compact hit sits at gumhome's homes, spaced by #198's form's
+ * matrices (hs, kh1_natvbgum_at).  0: it hands over its own matrices, the rest of its home a gap; 1: padded with 0
+ * matrices to hs, so a joined draw's matrices have no gap; 2: at home 0 always (no copies, no joins across homes) */
+int kh1_natvbgum_cbfit = 0;
+/* (an entry of shape ncbw, its low 16 bits, in the compact form: gumcb=1 and fewer matrices than #198's form; so 3
+ * colour blocks at least.  An entry of one or two blocks keeps #198's form: no fewer matrices, and in the compact form
+ * the most hit entries (one block, 3 matrices against 4) took other homes than #198's, so gumhome's copies moved every
+ * frame (the host flight: 18,665 moves against 3,189, natvb's entries made 2,054 against 990)) */
+u32 kh1_natvbgum_cbuse(u32 ncbw) {
     u32 ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF;
-    return kh1_natvbgum_cb ? 3 + (ncb + 3) / 4 + ns : 2 + ncb + (ns + 3) / 4;
+    return kh1_natvbgum_cb && 3 + (ncb + 3) / 4 + ns < 2 + ncb + (ns + 3) / 4;
+}
+u32 kh1_natvbgum_nmat(u32 ncbw) { /* (an entry's matrices) */
+    u32 ncb = ncbw & 0xFF, ns = ncbw >> 8 & 0xFF;
+    return kh1_natvbgum_cbuse(ncbw) ? 3 + (ncb + 3) / 4 + ns : 2 + ncb + (ns + 3) / 4;
 }
 static u32 gum_recent; /* (#207, kh1_natvbgum_at; host KH1_HOST_GUMRECENT, 0 off) */
 u32 kh1_natvbgum_more_n[6];
@@ -2075,6 +2087,7 @@ void kh1_natvbgum_more_env(void) {
     done = 1;
     if (getenv("KH1_HOST_GUMMORE")) kh1_natvbgum_more = atoi(getenv("KH1_HOST_GUMMORE")) & 3;
     if (getenv("KH1_HOST_GUMCB")) kh1_natvbgum_cb = atoi(getenv("KH1_HOST_GUMCB")) != 0; /* (#279) */
+    if (getenv("KH1_HOST_GUMCBFIT")) kh1_natvbgum_cbfit = atoi(getenv("KH1_HOST_GUMCBFIT")) & 3; /* (#279) */
     atexit(gum_more_report); /* (a host run that met a Gummi batch prints the line at its end) */
     atexit(gum_home_report); /* (#207) */
     if (getenv("KH1_HOST_GUMRECENT")) gum_recent = (u32)atoi(getenv("KH1_HOST_GUMRECENT"));
@@ -2182,7 +2195,7 @@ void kh1_natvbgum_learn(const u32 *src, u32 lim, const u32 *h, const KH1GumLearn
         t.rgba[0] = t.rgba[1] = t.rgba[2] = t.rgba[3] = 0x80;
         t.f = 0;
         t.pad[0] = 0x80; /* (matrix 0, z not clamped: put0's) */
-        if (kh1_natvbgum_cb) { /* #279: its multiplier's row, and that row's matrix or its scroll slot's */
+        if (kh1_natvbgum_cbuse(l->ncb)) { /* #279: its multiplier's row, and that row's matrix or its scroll slot's */
             u32 b = w[7] >> 16 & 0xFF, sj = w[7] >> 24;
             t.pad[2] = (u8)(12 + b);
             t.pad[1] = (u8)(sj ? 3 + (ncb + 3) / 4 + sj - 1 : 3 + b / 4);
@@ -2429,14 +2442,28 @@ static KH1NatVb *gum_first(KH1NatVb *e, int force) {
 u32 kh1_natgumhand_n[4];
 int kh1_vu1_gumhand = 1; /* (the switch: defined here, where the self-tests that link natdraw.c without vu1.c find it) */
 static u32 gh_last, gh_bmk, gh_bmv;
-static int gum_hcmp(int known, int kv, const void *a, const void *b, u32 n) {
+/* #279 (gumcb=1): a compact hit's matrices against ref's, n matrices: only the rows its vertices read (matrices 0-2, its
+ * colour blocks' multiplier rows, its scroll slots' matrices), not the rows past its last block in the last multiplier
+ * matrix.  Equal, the hit hands over ref's bytes (mats made ref's: the rows it reads are the same), so vb_join's overlap
+ * (cmdbuf.c: the held matrices' bytes) and gumhome's next compare see the matrices the GPU holds.  Else those rows
+ * are 0 in the hit and a block in ref, and a hit with fewer blocks than its draw's first does not join it where #198's
+ * form does (on the host flight it changed little: the moves were kh1_natvbgum_cbuse's one-block entries) */
+static int gum_cbeq(u32 (*mats)[4], const u32 (*ref)[4], u32 n, u32 ncbw) {
+    u32 ncb = ncbw & 0xFF, r0 = 12 + ncb, r1 = 4 * (3 + (ncb + 3) / 4);
+    if (r0 > 4 * n) r0 = 4 * n;
+    if (r1 > 4 * n) r1 = 4 * n;
+    if (memcmp(mats, ref, r0 * 16) || memcmp(mats + r1, ref + r1, (4 * n - r1) * 16)) return 0;
+    if (r1 > r0) memcpy(mats + r0, ref + r0, (r1 - r0) * 16);
+    return 1;
+}
+static int gum_hcmp(int known, int kv, void *a, const void *b, u32 n, u32 cbw) {
     int r;
     if (known && kh1_vu1_gumhand != 2) {
         kh1_natgumhand_n[1]++;
         return kv;
     }
     kh1_natgumhand_n[0]++;
-    r = !memcmp(a, b, n);
+    r = cbw ? gum_cbeq((u32 (*)[4])a, (const u32 (*)[4])b, n / 64, cbw) : !memcmp(a, b, n);
     if (known) {
         kh1_natgumhand_n[2]++;
         if (r != kv && !kh1_natgumhand_n[3]++)
@@ -2444,14 +2471,15 @@ static int gum_hcmp(int known, int kv, const void *a, const void *b, u32 n) {
     }
     return r;
 }
-KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same) {
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, u32 (*mats)[4], u32 nmat, int same) {
     static const u8 *base, *prev; /* (#207: the draw's first entry's vertices, the hit before's) */
     static KH1NatVb *be;          /* (the entry the draw's first hit was found under, its allocation) */
     static u32 bgen, bnm, bm[KH1_NAT_MATS * 16];
-    u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome), mv = kh1_natgumhome > 0, cont, hs = nmat;
+    u32 h, k, homes = (u32)(kh1_natgumhome < 0 ? -kh1_natgumhome : kh1_natgumhome), mv = kh1_natgumhome > 0, cont, hs = nmat,
+              cbw = kh1_natvbgum_cbuse(e->gncb) ? e->gncb | 0x10000u : 0; /* (#279: gum_cbeq's, 0 a plain memcmp) */
     KH1NatVb *v;
     if (!same) gh_bmk = 0;
-    if (kh1_natvbgum_cb && e->gncb) {
+    if (cbw) {
         /* #279 (gumcb=1): the homes spaced by #198's form's matrices (hs), as before.  Spaced by the compact form's fewer
          * matrices, an entry had more homes and so more copies: on the host flight they overran natvb's ring (72,854
          * copies made against 5,140, 5,023 entries made against 990, 12,364 parses against 1,980) */
@@ -2459,12 +2487,12 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same)
         hs = 2 + ncb + (ns + 3) / 4;
         if (hs < nmat) hs = nmat;
     }
-    if (homes < 2 || kh1_natvb_dry || !nmat || hs > KH1_NAT_MATS || hs * 2 > kh1_nat_mats) {
+    if (homes < 2 || kh1_natvb_dry || !nmat || hs > KH1_NAT_MATS || hs * 2 > kh1_nat_mats || (cbw && kh1_natvbgum_cbfit == 2)) {
         kh1_natgumhome_n[0]++;
         gh_last = gh_bmk = 0;
         return e;
     }
-    if (gh_valid && nmat == gh_nm && gum_hcmp(same && gh_last, 1, mats, gh_m, nmat * 64))
+    if (gh_valid && nmat == gh_nm && gum_hcmp(same && gh_last, 1, mats, gh_m, nmat * 64, cbw))
         h = gh_h; /* (the one before's matrices: its home) */
     else {
         k = (gh_end + hs - 1) / hs;
@@ -2476,8 +2504,9 @@ KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same)
     }
     /* (#207: may it join the draw before?  At home 0 only through vb_join's overlap: the draw's first matrices) */
     if (mv && base && !h) { /* (#249: known from the call before when the matrices are its own) */
-        gh_bmv = (u32)gum_hcmp((int)gh_bmk, (int)gh_bmv, mats, bm, (nmat < bnm ? nmat : bnm) * 64);
+        gh_bmv = (u32)gum_hcmp((int)gh_bmk, (int)gh_bmv, mats, bm, (nmat < bnm ? nmat : bnm) * 64, cbw);
         gh_bmk = 1;
+        if (cbw && gh_bmv) memcpy(gh_m, mats, nmat * 64); /* (#279: what it hands over, bm's rows where it reads none) */
     }
     cont = mv && base && (h || gh_bmv);
     v = h ? gum_copy(e, h) : mv ? gum_first(e, 0) : e;

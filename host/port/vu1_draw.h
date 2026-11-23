@@ -1724,7 +1724,9 @@ int kh1_vu1_gumparts;
 u32 kh1_vu1_gum_us[5], kh1_vu1_gum_n[5], kh1_vu1_gum_hqw;
 extern int kh1_natvbgum_more; /* #198 (natdraw.c; NDG_MORE below) */
 extern int kh1_natvbgum_cb;   /* #279 (natdraw.c: gumcb, the compact colour blocks) */
-u32 kh1_natvbgum_nmat(u32 ncbw);
+extern int kh1_natvbgum_cbfit; /* #279 (natdraw.c: gumcbfit) */
+extern int kh1_natgumhome;
+u32 kh1_natvbgum_nmat(u32 ncbw), kh1_natvbgum_cbuse(u32 ncbw);
 extern u32 kh1_natvbgum_more_n[6];
 void kh1_natvbgum_more_env(void);
 static u32 ndg_psmp, ndg_pt;
@@ -2365,7 +2367,16 @@ static u32 ndg_mats_cb(u32 base, int c1, const u32 *blk, u32 ncbw, int vq, u32 (
 static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     u32 n, nc;
     kh1_vu1_gh_n[0]++;
-    if (kh1_natvbgum_cb) { /* #279: the compact form */
+    { /* #279: ndg_mt's rows held the other form's matrices: none kept (each form's keep reads its own rows) */
+        static u32 form;
+        u32 f = kh1_natvbgum_cbuse(ncbw);
+        if (f != form) {
+            form = f;
+            ndg_kvok = 0;
+            ndg_ver++;
+        }
+    }
+    if (kh1_natvbgum_cbuse(ncbw)) { /* #279: the compact form */
         u32 v0;
         if (!kh1_vu1_gumhand) {
             ndg_kvok = 0;
@@ -2411,7 +2422,7 @@ static u32 ndg_mats(u32 base, int c1, const u32 *blk, u32 ncbw, int vq) {
     }
     return n;
 }
-KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, const u32 (*mats)[4], u32 nmat, int same); /* (#197, natdraw.c: gumhome) */
+KH1NatVb *kh1_natvbgum_at(KH1NatVb *e, u32 (*mats)[4], u32 nmat, int same); /* (#197, natdraw.c: gumhome) */
 /* the entry's payloads and kicks in the batch's order */
 static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
     const u32 *blk, *it, (*kq)[4];
@@ -2420,9 +2431,24 @@ static void ndg_hit(KH1NatVb *e, u32 nmat, int pt) {
     int same = kh1_vu1_gumhand && ndg_ver == ndg_atver && nmat == ndg_atnm;
     KH1NatVb *pe;
     u32 op0 = kh1_gsq_puts, nk = 0;
+    if (kh1_natvbgum_cbfit == 1 && kh1_natgumhome && kh1_natvbgum_cbuse(sh & 0xFFFF)) {
+        /* #279 (gumcbfit=1, natdraw.c kh1_natvbgum_cbfit): a compact hit's matrices padded with 0 matrices to #198's
+         * form's count, the spacing of gumhome's homes, so a draw joined across homes has no gap in its matrices */
+        u32 ncbw = sh & 0xFFFF, hs = 2 + (ncbw & 0xFF) + ((ncbw >> 8 & 0xFF) + 3) / 4, k;
+        if (hs > ndg_mlim()) hs = ndg_mlim();
+        for (k = nmat; k < hs; k++)
+            if (memcmp(ndg_mt[k], ndg_zero48, 48) || ndg_mt[k][3][0] | ndg_mt[k][3][1] | ndg_mt[k][3][2] | ndg_mt[k][3][3]) {
+                memset(ndg_mt[k], 0, 64);
+                ndg_ver++;
+            }
+        for (k = nmat > 3 ? 4 * (nmat - 3) : 0; k < 4 * (hs - 3) && k < NDG_BLKS; k++)
+            ndg_cbraw[k][4] = 0; /* (the multiplier rows these matrices held: written again) */
+        if (hs > nmat) nmat = hs;
+        same = kh1_vu1_gumhand && ndg_ver == ndg_atver && nmat == ndg_atnm;
+    }
     ndg_atver = ndg_ver;
     ndg_atnm = nmat;
-    pe = kh1_natvbgum_at(e, (const u32 (*)[4])ndg_mt[0], nmat, same); /* (#197, gumhome: the payloads' entry) */
+    pe = kh1_natvbgum_at(e, ndg_mt[0], nmat, same); /* (#197, gumhome: the payloads' entry) */
     if (sh >> 8 & 0xFF) kh1_natvbgum_more_n[0]++;             /* (#198: a hit with scroll rows) */
     if ((sh & 0xFF) > KH1_GUM_BLKS) kh1_natvbgum_more_n[1]++; /* (#198: more than 30 colour blocks) */
     ndg_sub(pt, 7);
