@@ -15,6 +15,10 @@ u32 kh1_natvb_seq; /* (2026-11-13: vu1.c kh1_vu1_map_draw numbers its stubs) */
  * #198, so the Linux selftest's link failed) */
 int kh1_natvbgum_more;
 u32 kh1_natvbgum_more_n[6];
+/* #249's gumhand names, which vu1_draw.h's kh1_vu1_gumhand_line prints and natdraw.c holds (#273: missing here since
+ * #249, so the Linux selftest's link failed) */
+int kh1_vu1_gumhand = 1;
+u32 kh1_natgumhand_n[4];
 u32 kh1_natvb0_bad, kh1_natvb0_hits; /* (0.0.52: the P2 / P3 grid replay counts its stubs) */
 /* (0.0.45 / 0.0.52: natvb3's names, nd_23's and the P2 / P3 grid replay's; off here) */
 int kh1_natvb3;
