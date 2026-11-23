@@ -486,9 +486,9 @@
  *       gumcall=0             #280: every Gummi batch's CALLed chain walked code by code (as before; the A/B switch); 1,
  *                             the default: a CALLed chain seen before, while a Gummi program is in micro memory, has its
  *                             tag and code words compared with its record and the recorded calls made into VIF1 directly,
- *                             without the walk's VIF code reader; 2 the check mode (replayed dry first, then walked, the
- *                             hand-overs and the VIF1 / VU1 state compared; dmawalk.c kh1_dma_gumcall,
- *                             docs/tt-room10-walks.md "#280")
+ *                             without the walk's VIF code reader; 2 the check mode (replayed dry first, then walked:
+ *                             the walk's calls into VIF1 compared with the record's, and the VIF1 / VU1 state after
+ *                             each; dmawalk.c kh1_dma_gumcall)
  *       gumhand=0             #249: every natgummivb hit's matrices made whole (as before); 1, the default: a hit's
  *                             matrices 0 and 1 kept from the hit before when vf01-12 did not change, each colour block
  *                             when its multiplier's qword did not either, and gumhome's memcmps skipped for a hit whose
@@ -3035,7 +3035,7 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vu1_gk_n[4] - k0[4], kh1_vu1_gk_n[5] - k0[5]);
                     memcpy(k0, kh1_vu1_gk_n, sizeof k0);
                 }
-                { /* #280 (docs/tt-room10-walks.md "#280"; gumcall=): Gummi batches' CALLed chains replayed */
+                { /* #280 (gumcall=): Gummi batches' CALLed chains replayed */
                     extern int kh1_dma_gumcall;
                     extern u32 kh1_dma_gc_n[10];
                     static u32 c0[8];

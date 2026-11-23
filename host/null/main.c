@@ -797,14 +797,14 @@ static void host_clock_report(void) {
                    kh1_vu1_gumknown, kh1_vu1_gk_n[0], kh1_vu1_gk_n[6], kh1_vu1_gk_n[1], kh1_vu1_gk_n[2], kh1_vu1_gk_n[3],
                    kh1_vu1_gk_n[4], kh1_vu1_gk_n[5]);
         }
-        { /* #280 (docs/tt-room10-walks.md "#280"): KH1_HOST_GUMCALL, a Gummi batch's CALLed chain replayed from its record */
+        { /* #280: KH1_HOST_GUMCALL, a Gummi batch's CALLed chain replayed from its record */
             extern int kh1_dma_gumcall;
             extern u32 kh1_dma_gc_n[10];
             const u32 *g = kh1_dma_gc_n;
             printf("kh1-host: gumcall=%d: %u CALLed chains replayed without the walk (%u codes), %u recorded, %u not "
                    "recordable, %u records found changed; check mode: %u compared, %u walks' calls differ from the record, "
-                   "%u states after them differ (%u dry replays' hand-overs differ)\n", kh1_dma_gumcall, g[0], g[7], g[1],
-                   g[2], g[3], g[4], g[5], g[6], g[8]);
+                   "%u states after them differ (%u dry replays' hand-overs differ); records dropped %u times (pools full)\n",
+                   kh1_dma_gumcall, g[0], g[7], g[1], g[2], g[3], g[4], g[5], g[6], g[8], g[9]);
         }
         { /* #278 (docs/tt-room10-walks.md "#278"): KH1_HOST_GUMHASH, a known Gummi batch's hash kept between full ones */
             extern int kh1_vu1_gumhash;
