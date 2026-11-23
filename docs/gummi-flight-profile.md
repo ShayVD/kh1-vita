@@ -330,3 +330,5 @@ So far: batches 10, 23 (twice), 24, 25 draw both frames right; batch 26 (`d23d95
 bad one at 7,650, and `natvbreb=0` on batch 26's VPK draws it right again. On batch 54, `natvbreb=0` alone does not
 fix 7,650, so a later change breaks it too (being bisected with `natvbreb=0`). 7,400 broke with `gummore=0` (the default
 since `f9718585`, #254); `gummore=3` draws 7,400 right on batches 40 and 54.
+With `natvbreb=0`, 7,650 is still wrong on batches 37, 45 (`gummore=3`) and 54: a second change between batches 27 and
+37 breaks it too; bisecting it with `natvbreb=0`.
