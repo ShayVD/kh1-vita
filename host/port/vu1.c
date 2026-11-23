@@ -1464,6 +1464,8 @@ static int gs_live(void) {
     if (p < 0) return 0;
     return gs_gum(tr_progs[p].num);
 }
+/* #280 (dmawalk.c gumcall): a Gummi program in micro memory whose batches nd_gum draws, for the walk at a CALL */
+int kh1_vu1_gumlive(void) { return kh1_vu1_tr == 1 && kh1_vu1_draw && gs_live(); }
 /* check mode: each word of VU memory (qword * 4 + field) that differs from what the skip would have left there (gs_st),
  * that value (gs_sv); the same for the registers a run may have loaded from such a word (VF, VI, ACC: gs_rst, gs_rsv:
  * GS_REGS words).  A run's state before it (gs_r0), after it made dry from the state as written (gs_rb) and as skipped

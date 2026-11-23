@@ -857,3 +857,71 @@ Why Vita3K drops them is not found. The PPP vertex shader is the only one that:
   there is in shadergen.c / vertex.c, not in b3870mesh.c.
 
 `b3870gpu` keeps its default (on on the Vita); the owner decides after the console check.
+
+## Why Vita3K draws no `KH1_VERT_PPP` draw: three shader suspects ruled out (#286, 2026-11-23; not solved)
+
+The console check on 0.8.268 (`runtime/hw-0.8.268-b3870/RESULTS.md`) settled the first question: on the Vita the
+GPU path's effects are drawn (the Deep Jungle orbs, slash arcs, flare and sphere with `b3870gpu=1` and with
+`b3870tri=1`, and white quads with `b3870dbg=8464` where `b3870gpu=0` draws them). Vita3K is the only one that loses
+them. #286 looked for the cause on the shader's side. **Not found.** Three shader changes, each a full build, left
+Vita3K's picture as it was. shadergen.c is back to its #284 form: no change of ours made the draws show, so none
+is kept.
+
+Runs: `runtime/autopilot/runs/auto-286-1/` (`stage1.sh`, `stage2.sh`, `stage3.sh`, `stage4.sh`; VPKs in `vpk/`).
+`holds2.py` takes the **last** four holds of a run. On a loaded Mac, `holds.py` also counts pauses before the holds.
+The comparisons are `shots_cmp.py --tol 8 --edge 4`, `di` route, holds 5,400 / 5,520 / 5,640 / 5,760, `b3870tri=0`.
+
+### What Vita3K's dumps show
+
+Vita3K writes each GXP shader and its disassembly to `~/Library/Application Support/Vita3K/Vita3K/shaderlog/
+KHDC00001/eboot.bin/` (`.gxp`, `.dsm`). The PPP vertex shader is the one whose `.gxp` names `q0` .. `q3` and `cn`.
+In its dump (`vk15-e4f0daf6....dsm`, 264 instructions):
+
+- **Predicates.** It is the only game shader with predicated writes. Its `?:` tests and `||` chains become
+  `VDP.gtzero` / `VADD.ltzero` / `CMP` tests, then a `SOP2M`, `!p0 OR`, `CMP.ne.u8` idiom that turns a predicate
+  into a byte and back. That idiom appears in one other shader only, vitaGL's own. The quad's drop ends in
+  `p0 VMOV o0.xy` / `p0 VMOV o2.xy`, the only predicated write to a position output in the game's shaders. Every
+  other shader selects with `VMOVC`, which 438 of the dumps use.
+- **TEXCOORD0's z.** The literal 1.0 in `otc` is written as `VMUL o6.x 0 sa42.x`, with an immediate vector source.
+  Other shaders use the same form (for example `VMUL o2.xy 0 c1.yy` for a position's z and w), so it is probably
+  read correctly.
+
+Vita3K's own log has nothing about these draws, even at log level 3 (warn) with its shader cache off
+(`s3-di-g1-l3/vita3k.txt`): no translator warning and no pipeline error. Its 14-18 MoltenVK "primitive restart"
+warnings appear with `b3870gpu=0` too.
+
+### The three builds
+
+| build (VPK) | change in the PPP vertex shader | dump | `gpu=1` against `gpu=0` (a-di-g0) | against #284's `gpu=1` |
+| --- | --- | --- | --- | --- |
+| s1 (0.0.68) | the tests as `1 - step()` (the same edges), no boolean `?:` or `\|\|` | the tests become `VMOVC`; one predicate left (the final drop select) | 0 / 15.5 / 32.0 / 8.3 % (s1-di-g1b) | 0 / 6.2 / 4.0 / 5.0 % |
+| s2 (0.0.69) | the original tests; `otc.z` = e0 + e1 + e2 + e3 (exactly 1, not a literal) | `o6.x` from an add | 0 / 15.1 / 31.9 / 8.1 % (s2-di-g1) | **byte-identical** (4 of 4) |
+| s4 (0.0.70) | s1, and the drop as `opos x (1 - drop) + (4, 4, 4, 1) x drop` | **no predicate, no SOP2M** | 0 / 16.1 / 31.9 / 8.4 % (s4-di-g1) | 0 / 6.3 / 3.9 / 4.4 % |
+
+`b3870gpu=0` on this build against #284's: 0 / 11.6 / 4.0 / 4.7 % (s1-di-g0), within its spread (0 / 12.5 / 3.6 /
+5.4 %). Every `gpu=1` build stays at #284's `gpu=1` picture: the orb's flare and the pillars are missing. With s4
+the dump has no predicate at all and Vita3K still draws nothing. So the shader's tests, its selects and TEXCOORD0's
+z are **ruled out**.
+
+### What is left
+
+The draw's other unique parts are on the vertex-input side, and the draw's state:
+
+- four float3 corner inputs (POSITION, TEXCOORD4-6) at a 64-byte stride;
+- a one-byte U8N `cn`, the corner;
+- the draw's GXM state from vitagl.c: stream, index format, primitive.
+
+`b3870dbg` 2 / 8 / 16 already showed that no test, z or colour change makes a pixel show. So either every vertex
+reaches the rasteriser at one point, or the draw never reaches Vita3K's renderer.
+
+### Next
+
+- **A shader that ignores its inputs.** A diagnostic PPP variant could put each corner (from `cn` only, or from the
+  vertex index) at a fixed large screen quad in a flat colour. If that shows, the corner inputs are what Vita3K
+  fetches wrongly. If it does not, the draw itself is dropped (vitagl.c / GXM state). Choosing that variant at start
+  needs a config bit read where the shader is compiled (vitagl.c `kh1_vita_gxm_ppp_ok`) or in shadergen.c from
+  `kh1_b3870_dbg`. Either way it needs a config parse in host/vita/main.c, outside #286's files.
+- **A frame capture.** A RenderDoc / Xcode Metal capture of Vita3K at the pedestal would show the PPP draw's vertex
+  outputs directly.
+- `b3870gpu` and `b3870tri` keep their defaults. The console draws the effects (0.8.268), so Vita3K pictures
+  still cannot judge them: use `b3870gpu=0` as the reference there.

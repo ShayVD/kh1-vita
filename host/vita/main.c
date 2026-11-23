@@ -483,6 +483,12 @@
  *                             room change or a disc read, and for a batch once found changed); 0 every frame (the A/B
  *                             switch); 2 the check mode (every frame, and the kept hashes the rule would have used
  *                             compared; vu1_draw.h kh1_vu1_gumhash, docs/tt-room10-walks.md "#278")
+ *       gumcall=0             #280: every Gummi batch's CALLed chain walked code by code (as before; the A/B switch); 1,
+ *                             the default: a CALLed chain seen before, while a Gummi program is in micro memory, has its
+ *                             tag and code words compared with its record and the recorded calls made into VIF1 directly,
+ *                             without the walk's VIF code reader; 2 the check mode (replayed dry first, then walked:
+ *                             the walk's calls into VIF1 compared with the record's, and the VIF1 / VU1 state after
+ *                             each; dmawalk.c kh1_dma_gumcall)
  *       gumhand=0             #249: every natgummivb hit's matrices made whole (as before); 1, the default: a hit's
  *                             matrices 0 and 1 kept from the hit before when vf01-12 did not change, each colour block
  *                             when its multiplier's qword did not either, and gumhome's memcmps skipped for a hit whose
@@ -3029,6 +3035,19 @@ static int watchdog(SceSize args, void *argp) {
                              kh1_vu1_gk_n[4] - k0[4], kh1_vu1_gk_n[5] - k0[5]);
                     memcpy(k0, kh1_vu1_gk_n, sizeof k0);
                 }
+                { /* #280 (gumcall=): Gummi batches' CALLed chains replayed */
+                    extern int kh1_dma_gumcall;
+                    extern u32 kh1_dma_gc_n[10];
+                    static u32 c0[8];
+                    u32 cd[8], q;
+                    for (q = 0; q < 8; q++) cd[q] = kh1_dma_gc_n[q] - c0[q];
+                    if (cd[0] + cd[1] + cd[2] + cd[4])
+                        vlog("kh1-vita: gumcall=%d: %u CALLed chains replayed without the walk (%u codes), %u recorded, %u "
+                             "not recordable, %u records found changed; check mode: %u compared, %u walks' calls differ from "
+                             "the record, %u states after them differ\n", kh1_dma_gumcall, cd[0], cd[7], cd[1], cd[2], cd[3], cd[4], cd[5],
+                             cd[6]);
+                    memcpy(c0, kh1_dma_gc_n, sizeof c0);
+                }
                 { /* #278 (docs/tt-room10-walks.md "#278"; gumhash=): a known Gummi batch's hash kept between full ones */
                     extern int kh1_vu1_gumhash;
                     extern u32 kh1_vu1_ghash_n[8];
@@ -5341,6 +5360,10 @@ static void config_key(char *line, char *v, void *user) {
     else if (strcmp(line, "gumhand") == 0) { /* #249: a Gummi hit's matrices kept from the hit before (0 off, 2 check) */
         extern int kh1_vu1_gumhand;
         kh1_vu1_gumhand = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
+    }
+    else if (strcmp(line, "gumcall") == 0) { /* #280: Gummi batches' CALLed chains replayed (0 walked, 2 check) */
+        extern int kh1_dma_gumcall;
+        kh1_dma_gumcall = atoi(v) == 2 ? 2 : atoi(v) ? 1 : 0;
     }
     else if (strcmp(line, "gumhash") == 0) { /* #278: a known Gummi batch's hash 1 frame in N (0 every frame, 2 check) */
         extern int kh1_vu1_gumhash;
