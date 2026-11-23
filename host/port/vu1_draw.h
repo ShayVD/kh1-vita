@@ -2553,6 +2553,113 @@ static int gk_same(const GkV *a, const GkV *b) {
     return a->scroll == b->scroll && a->simple == b->simple && a->lim == b->lim && a->o7 == b->o7 && a->len == b->len && a->nmm == b->nmm &&
            !memcmp(a->mm, b->mm, a->nmm * sizeof a->mm[0]);
 }
+/* #278 (docs/tt-room10-walks.md "#278"; config.txt gumhash=N, host KH1_HOST_GUMHASH): a known batch's raw hash kept
+ * between full hashes.  ndg_rawhash reads every held unpack's words, the batch's cold DMA source words (~1 KiB), which
+ * a hit never reads again; on the console it is 43 % of a hit.  The words are the model's prebuilt chain in EE memory
+ * (wm.x's loaded data).  A batch run is keyed on what gumknown keys it on (the masked unpack's EE words and length,
+ * the kind, the number held) plus each held unpack's EE address, length, code, address from the base, CL / WL, sign
+ * and MASK / ROW / COL: all that ndg_rawhash hashes except the words, read from the held unpacks' own records.  A key
+ * (a two-way set, GH_N) keeps the last full hash, the frame it was taken and how many frames in a row it was the same.
+ * The words are hashed in full: on a key's first sightings (until GH_FIRST frames in a row hashed the same), for 60
+ * frames after a room change or a disc read (natgridhash's rule), every frame from then on for a key whose words were
+ * once found changed under it (`vol`), and one frame in N otherwise (the keys in turn: (frame + slot) % N).  The frames
+ * in between take the kept hash.  A change of the words in place under the same key is so seen within N frames at the
+ * latest; check mode counts how often that happens.  N: 8 the default; 0 or 1 every frame (the A/B switch); 2 the
+ * check mode: hashed every frame and the full hash used, and each time the rule (with N = 8) would have kept the hash,
+ * the kept one compared with it (kh1_vu1_ghash_n[2] / [3]).  kh1_vu1_ghash_n: [0] full hashes, [1] kept (not hashed),
+ * [2] check mode: kept hashes compared, [3] differ, [4] keys found changed (vol set), and of [0]: [5] first sightings,
+ * [6] after a load, [7] a vol key's */
+int kh1_vu1_gumhash = 8;
+u32 kh1_vu1_ghash_n[8];
+#define GH_N 2048 /* (1024 sets of two) */
+#define GH_FIRST 3u
+#define GH_QUIET 60u
+#define GH_CHECKN 8u
+typedef struct {
+    const u32 *gw;
+    u32 k[2], rh[2], fr, ok, vol;
+} GhK;
+static GhK ghk[GH_N];
+static u8 gh_old[GH_N / 2];
+extern u32 kh1_room_changes __attribute__((weak));
+extern unsigned int kh1_host_cd_reads __attribute__((weak));
+unsigned long kh1_host_frame(void);
+static void ndg_hashk(u32 base, const u32 *gw, int kind, u32 *rh) {
+    static u32 stamp_was = ~0u, stamp_fr;
+    u32 h0 = 0x811C9DC5u ^ (u32)kind << 24 ^ gk_num, h1 = 0x6A09E667u ^ nc_n, i, x, j, fr, st, n, skip, hn;
+    GhK *g, *s;
+    int quiet;
+    if (kh1_vu1_gumhash <= 1 || !gw) {
+        ndg_rawhash(base, rh);
+        return;
+    }
+    hn = kh1_vu1_gumhash == 2 ? GH_CHECKN : (u32)kh1_vu1_gumhash;
+    for (i = 0; i < nc_n; i++) { /* the key: the held unpacks' records, not their words */
+        const NcUp *e = &nc_q[i];
+        h0 = (h0 ^ (u32)(unsigned long)e->w) * 0x01000193u;
+        h1 = (h1 ^ (e->cmd | e->num << 8 | ((e->addr - base) & (DATA_QW - 1)) << 20)) * 0x9E3779B1u;
+        h0 = (h0 ^ (e->cl | e->wl << 8 | (e->imm & 0x4000) << 2)) * 0x85EBCA6Bu;
+        h1 = (h1 ^ e->words) * 0xC2B2AE35u;
+        if (e->cmd & 0x10) {
+            h0 = (h0 ^ e->mask) * 0x01000193u;
+            for (j = 0; j < 4; j++) {
+                h1 = (h1 ^ e->row[j]) * 0x9E3779B1u;
+                h0 = (h0 ^ e->col[j]) * 0x85EBCA6Bu;
+            }
+        }
+    }
+    x = (u32)(unsigned long)gw;
+    x = (x >> 4) ^ (x >> 13) ^ h0 ^ h1 * 0x85EBCA6Bu;
+    x = (x ^ x >> 15) & (GH_N / 2 - 1);
+    g = &ghk[x * 2];
+    for (s = 0, j = 0; j < 2 && !s; j++)
+        if (g[j].gw == gw && g[j].k[0] == h0 && g[j].k[1] == h1) s = &g[j];
+    if (s) gh_old[x] = (u8)((s - g) ^ 1);
+    else { /* (a new key: the way not used last) */
+        s = &g[gh_old[x]];
+        gh_old[x] ^= 1;
+        s->gw = gw;
+        s->k[0] = h0;
+        s->k[1] = h1;
+        s->ok = s->vol = 0;
+        s->fr = ~0u;
+    }
+    fr = (u32)kh1_host_frame();
+    st = (&kh1_room_changes ? kh1_room_changes : 0) + (&kh1_host_cd_reads ? kh1_host_cd_reads : 0);
+    if (st != stamp_was) {
+        stamp_was = st;
+        stamp_fr = fr;
+    }
+    quiet = fr - stamp_fr < GH_QUIET;
+    n = (u32)(s - ghk);
+    skip = s->ok >= GH_FIRST && !s->vol && !quiet && (fr + n) % hn != 0;
+    if (skip && kh1_vu1_gumhash != 2) { /* the kept hash: no word read */
+        rh[0] = s->rh[0];
+        rh[1] = s->rh[1];
+        kh1_vu1_ghash_n[1]++;
+        return;
+    }
+    ndg_rawhash(base, rh);
+    if (skip) { /* (check mode: the rule would have kept it; the kept one stays as gumhash=8 would leave it) */
+        kh1_vu1_ghash_n[2]++;
+        if ((rh[0] != s->rh[0] || rh[1] != s->rh[1]) && !kh1_vu1_ghash_n[3]++)
+            printf("kh1-vu1: gumhash=2: a kept Gummi batch hash differs from its words' (frame %u)\n", fr);
+        return;
+    }
+    kh1_vu1_ghash_n[0]++;
+    if (s->vol) kh1_vu1_ghash_n[7]++;
+    else if (quiet) kh1_vu1_ghash_n[6]++;
+    else if (s->ok < GH_FIRST) kh1_vu1_ghash_n[5]++;
+    if (s->fr != ~0u && (rh[0] != s->rh[0] || rh[1] != s->rh[1])) { /* (the words changed under the key) */
+        if (!s->vol) kh1_vu1_ghash_n[4]++;
+        s->vol = 1;
+        s->ok = 0;
+    } else if (s->fr != fr)
+        s->ok++;
+    s->rh[0] = rh[0];
+    s->rh[1] = rh[1];
+    s->fr = fr;
+}
 static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     u32 base = top & (DATA_QW - 1), c1 = kind == 1, c3 = kind == 3, i, held = 0, lim, o7, len, ncb, nm, wq = 0;
     u32 known = 0, hashed = 0, vd;
@@ -2568,7 +2675,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
     if (kh1_vu1_gumskip == 2) gs_after();
     if (kh1_vu1_gumknown && kh1_vu1_gumskip == 1) { /* #211: this batch's verdict kept from an earlier run */
         ndg_sub(pt, 5);
-        ndg_rawhash(base, rh); /* (the key's hash first: the verdict is kept under it) */
+        ndg_hashk(base, gw, kind, rh); /* (the key's hash first: the verdict is kept under it) */
         hashed = 1;
         ndg_sub(pt, 3);
         s = gk_slot(gw, (u32)kind, rh);
@@ -2602,7 +2709,7 @@ static int ndg_skip(u32 pc, int kind, int pt, const u32 *gw, u32 *rk, u32 *rh) {
             }
             return 0;
         }
-        if (!hashed) ndg_rawhash(base, rh);
+        if (!hashed) ndg_hashk(base, gw, kind, rh);
         ndg_sub(pt, 3);
         if (cmp) {
             kh1_vu1_gk_n[4]++;
