@@ -35,7 +35,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "files": [
         "docs/gummi-flight-profile.md"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     }
   ],
   "last_good": "25e28b2d871abf5617dc7178e1c35f103fbd043e",
