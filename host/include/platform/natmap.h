@@ -187,8 +187,31 @@ extern void (*kh1_natmap_walk_words)(void *ctx, const u32 *w, u32 n, u32 clwl);
  * form from the room, P2's state from the VU (kh1_vu1_map23_ready, kind 1), drawn only when every batch is inside the
  * planes (else walked: nd_23's clipper), the colour scale baked in; p2 counts them, planes the ones walked for it */
 extern int kh1_natfar;
-typedef struct { u32 drawn, built, refused, notready, key, stale, batches, directs, runs, p2, planes; } KH1NatFarStats;
+typedef struct {
+    u32 drawn, built, refused, notready, key, stale, batches, directs, runs, p2, planes;
+    u32 r_full, r_read, r_gpu, r_changed; /* #290: refused for the 8-plan table full, a block the reader cannot read,
+                                           * natmap's reserve full, a block whose words changed (or failed natfarclip's
+                                           * check) */
+} KH1NatFarStats;
 extern KH1NatFarStats kh1_natfar_stats;
+/* ---- natfarclip (#290; 1 the default): natfar=2's P2 blocks with a batch the z
+ * planes cut were all walked (planes above: the final boss's arena, 122-170 a 2 s window, ~1.2-1.3 s of P2 VU1 on the
+ * game thread).  Now such a batch is drawn whole from the room, the GPU clipping it at the near plane as natmapc5 draws
+ * the map's cut batches, when none of it is past the far plane (kh1_vu1_map23_far_ok on its box, then on its vertices,
+ * kept on the CPU for P2 blocks: NF_VERTS); a block with a batch past the far plane is still walked (planes).
+ * kh1_natfar_clip: 0 as before; 1 on; 2 check mode: on, and each block drawn that way is read again from its words
+ * (its DIRECTs, batches, positions and bounds the plan's; each cut batch free of the far plane by its own vertices),
+ * a difference sending the block to the walk from then on (counted in bad and in refused).  Host KH1_HOST_NATFARCLIP;
+ * the Vita's config through natfar= (natfar=3: natfar=2 with natfarclip 0; natfar=4: with natfarclip 2), its log's
+ * "P2 across a plane" counting only the blocks walked for the far plane.  The host prints a natfarclip= line at exit */
+extern int kh1_natfar_clip;
+typedef struct {
+    int mode;                    /* the mode last in force */
+    u32 blocks, batches, far;    /* P2 blocks drawn with cut batches, those batches; blocks walked for the far plane */
+    u32 checked, bad, chk_b;     /* (check mode) blocks read again, differing, batches compared */
+    u32 nocopy;                  /* P2 batches without a CPU copy (the pool full: their box alone decides) */
+} KH1NatFarClipStats;
+extern KH1NatFarClipStats kh1_natfar_clip_stats;
 int kh1_natfar_block(const u32 *data, u32 qwc, u32 gen, void *ctx, void (*direct)(void *ctx, const u32 *q, u32 n),
                      void (*path1)(void *ctx, u32 n), u32 *cl, u32 *wl);
 extern int kh1_natmap_c5;
