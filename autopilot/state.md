@@ -20,7 +20,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "tests/host/linux_selftest.sh",
         "Makefile"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T01:16:07Z"
     },
     {
       "issue": 272,
