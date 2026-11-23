@@ -24,6 +24,35 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "attempt": 1,
       "reported": true,
       "gated": true
+    },
+    {
+      "issue": 279,
+      "branch": "auto/279-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-279",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-279.pids",
+      "started_at": "2026-11-23T14:04:28Z",
+      "files": [
+        "host/port/vu1_draw.h",
+        "host/port/natdraw.c",
+        "host/port/shadergen.c",
+        "host/vita/main.c",
+        "host/null/main.c"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 290,
+      "branch": "auto/290-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-290",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-290.pids",
+      "started_at": "2026-11-23T14:04:28Z",
+      "files": [
+        "host/port/natmap.c",
+        "host/include/platform/natmap.h",
+        "host/null/dmawalk.c",
+        "host/port/vu1.c"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "7a3fbbe1d60bf87f3d9c230bef5b6d25735486d7",
@@ -281,7 +310,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "owner_ok": "2026-11-23 owner: Yes, run it"
   },
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 60,
+    "branch": "autopilot-batch-60",
+    "issues": [
+      291
+    ],
+    "sha": "c66413fc",
+    "started_at": "2026-11-23T14:04:04Z"
+  },
   "external": [
     164
   ],
