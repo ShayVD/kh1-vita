@@ -194,6 +194,13 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       "what": "b3870 console check: dj + di3scene x gpu0/gpu1/white/tri1",
       "out": "runtime/hw-0.8.268-b3870",
       "result": "console draws the GPU path's effects (white run confirms); Vita3K loss is Vita3K-only; speed within noise, di3 tri1 game -4%"
+    },
+    {
+      "date": "2026-11-23",
+      "vpk": "autopilot-98ba31ad (0.8.270)",
+      "what": "#293 gummi console check",
+      "out": "runtime/hw-0.8.270-gummi",
+      "result": "not reached: gummi_vita.txt stops on the Load Menu on the console even with mc-autopilot cdasync=0 snd=0; no flight pictures"
     }
   ],
   "perf_candidates": [],
@@ -302,13 +309,7 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     "investigated": false
   },
   "rounds_without_gain": 0,
-  "hardware_pending": {
-    "what": "#293 Gummi console check: default / natvbreb=0 gumhome=-8 / gummore=3, shots 7400,7650",
-    "vpk": "runtime/autopilot/vpk/autopilot-98ba31ad.vpk",
-    "out": "runtime/hw-0.8.270-gummi",
-    "started_at": "2026-11-23T13:35:11Z",
-    "owner_ok": "2026-11-23 owner: Yes, run it"
-  },
+  "hardware_pending": null,
   "job": null,
   "batch": {
     "n": 60,
