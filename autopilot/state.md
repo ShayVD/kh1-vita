@@ -25,32 +25,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
       ],
       "attempt": 1,
       "last_commit_at": "2026-11-23T02:50:47Z"
-    },
-    {
-      "issue": 277,
-      "branch": "auto/277-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-277",
-      "pids": [],
-      "started_at": "2026-11-23T03:40:18Z",
-      "files": [
-        "docs/gummi-flight-profile.md"
-      ],
-      "attempt": 1,
-      "reported": true,
-      "gated": true
-    },
-    {
-      "issue": 282,
-      "branch": "auto/282-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-282",
-      "pids": [],
-      "started_at": "2026-11-23T04:08:18Z",
-      "files": [
-        "tools/vita/build.py",
-        "docs/vita-build.md"
-      ],
-      "attempt": 1,
-      "last_commit_at": "2026-11-23T04:10:28Z"
     }
   ],
   "last_good": "25e28b2d871abf5617dc7178e1c35f103fbd043e",
@@ -278,7 +252,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 53,
+    "branch": "autopilot-batch-53",
+    "issues": [
+      277,
+      282
+    ],
+    "sha": "bb9fb0b8",
+    "started_at": "2026-11-23T05:01:05Z"
+  },
   "external": [
     164
   ],
