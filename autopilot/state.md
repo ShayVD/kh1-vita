@@ -20,6 +20,31 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "docs/gummi-flight-profile.md"
       ],
       "attempt": 1
+    },
+    {
+      "issue": 286,
+      "branch": "auto/286-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-286",
+      "pids": [],
+      "started_at": "2026-11-23T09:12:40Z",
+      "files": [
+        "host/port/shadergen.c",
+        "host/port/vertex.c",
+        "docs/native-b3870.md"
+      ],
+      "attempt": 1
+    },
+    {
+      "issue": 285,
+      "branch": "auto/285-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-285",
+      "pids": [],
+      "started_at": "2026-11-23T09:12:40Z",
+      "files": [
+        "tools/vita/datamap.py",
+        "tools/vita/build.py"
+      ],
+      "attempt": 1
     }
   ],
   "last_good": "3d8786047bedd21dfbe2c36600038e3ccd8691cc",
