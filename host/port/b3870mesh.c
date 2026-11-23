@@ -561,7 +561,10 @@ static const KH1B3870GpuMesh *gpu_begin(u32 s2, u32 prm);
  * 2048: a line per call (b3870call) in the frames W .. W+3, W = (b3870dbg >> 16) x 8;
  * 4096: a command on the GPU path kicks its header again on channel 2 once per batch the CPU path would send
  *      (ceil(quads / 8)), so the channel's sends and their handlers run as often as the CPU path's (the GS state the
- *      same, the header resent) */
+ *      same, the header resent);
+ * 8192: the type-2 bits 2, 4, 8 and 16 (kh1_b3870_gpu_cmd) act on type 6's payloads too;
+ * 16384: calls with a z matrix (prm +68) refused (the CPU path);
+ * 32768 (without 2048): the model whose (address >> 4) & 0x7fff is b3870dbg >> 16 refused (the CPU path) */
 extern void kh1_vita_log(const char *fmt, ...) __attribute__((weak));
 unsigned long kh1_host_frame(void) __attribute__((weak));
 static unsigned long tr_f = ~0ul;
@@ -590,9 +593,21 @@ static void tr_call(u32 s2, u32 prm, int gpu, u32 why) {
         for (i = 0; i < 64; i += 4) h = tr_fnv(h, LW(m + i));
     tr_h = tr_fnv(tr_h, h);
     tr_hm = tr_fnv(tr_fnv(tr_hm, s2), LW(prm));
-    if (kh1_b3870_dbg & 2048 && f >= w0 && f < w0 + 4)
-        TR_SAY(TR_PRE "b3870call f=%lu i=%u s2=%08x fl=%08x nv=%u h=%08x gpu=%d why=%u\n", f, tr_n, s2, LW(prm),
-               (u32)LHU(s2 + 18), h, gpu, why);
+    if (kh1_b3870_dbg & 2048 && f >= w0 && f < w0 + 4) {
+        u32 t8 = s2 + LW(s2 + 4), ty = 0, nq = 0, nc = 0, tex = 0;
+        for (;;) {
+            s32 cmd = (s8)P8(t8)[1], n = LH(t8 + 2);
+            if ((u64)(s64)cmd >= 33 || (cmd >= 8 && cmd != 32) || nc >= 16) break;
+            if (!nc) tex = LW(t8 + 8);
+            ty |= 1u << (cmd & 31), nq += n > 0 ? (u32)n : 0, nc++;
+            t8 += cmd == 32 ? 32 : 16;
+            t8 += (u32)(n > 0 ? n : 0) * (cmd == 0 ? 20 : cmd == 1 ? 28 : cmd == 2 || cmd == 32 ? 32 : cmd == 3 ? 40 :
+                                          cmd == 4 ? 24 : cmd == 5 ? 32 : cmd == 6 ? 40 : 48);
+        }
+        TR_SAY(TR_PRE "b3870call f=%lu i=%u s2=%08x key=%u fl=%08x mfl=%08x nv=%u cmds=%u types=%x quads=%u tex=%08x "
+               "m2=%d sc=%08x of=%08x h=%08x gpu=%d why=%u\n", f, tr_n, s2, s2 >> 4 & 0x7fff, LW(prm), LW(s2),
+               (u32)LHU(s2 + 18), nc, ty, nq, tex, LW(prm + 68) != 0, LW(prm + 24), LW(prm + 28), h, gpu, why);
+    }
     tr_n++, tr_g += gpu != 0, tr_full += why == B3870_WHY_FULL;
 }
 /* 1024: the CPU path's vertex table (vu0r_native.c's projection, kh1_b3870_ref's): each s16 vertex by M24, x / w, w's
@@ -631,8 +646,9 @@ static void tr_table(u32 s2, u32 prm) {
 }
 const KH1B3870GpuMesh *kh1_b3870_gpu_begin(u32 s2, u32 prm) {
     const KH1B3870GpuMesh *g;
-    if (!(kh1_b3870_dbg & (256 | 512 | 1024 | 2048))) return gpu_begin(s2, prm);
-    if (kh1_b3870_dbg & 512) {
+    if (!(kh1_b3870_dbg & (256 | 512 | 1024 | 2048 | 16384 | 32768))) return gpu_begin(s2, prm);
+    if (kh1_b3870_dbg & 512 || (kh1_b3870_dbg & 16384 && LW(prm + 68)) ||
+        (kh1_b3870_dbg & 32768 && !(kh1_b3870_dbg & 2048) && (s2 >> 4 & 0x7fff) == ((u32)kh1_b3870_dbg >> 16 & 0x7fff))) {
         kh1_b3870_why_last = B3870_WHY_OFF;
         kh1_b3870_gpu_n[5]++;
         tr_call(s2, prm, 0, B3870_WHY_OFF);
@@ -829,7 +845,7 @@ void kh1_b3870_gpu_cmd(const KH1B3870GpuMesh *g, u32 prm, u32 c) {
     pay[3][2] = cm->nq * 6;
     pay[3][3] = seq;
     gm_rows(cm, prm, (f32 *)(void *)pay[4]);
-    if (cm->pad == 2 && kh1_b3870_dbg) { /* (#270 diagnostic) */
+    if ((cm->pad == 2 || kh1_b3870_dbg & 8192) && kh1_b3870_dbg) { /* (#270 diagnostic; #284: 8192 type 6 too) */
         f32 *rw = (f32 *)(void *)pay[4];
         u32 k;
         if (kh1_b3870_dbg & 1) pay[2][1] = 0xC02E4000u;
