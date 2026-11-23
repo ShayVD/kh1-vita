@@ -37,6 +37,19 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/dmawalk.c",
         "host/port/vu1.c"
       ],
+      "attempt": 1,
+      "reported": true,
+      "gated": true
+    },
+    {
+      "issue": 297,
+      "branch": "auto/297-1",
+      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-297",
+      "pids": "/Users/shayvandam/Projects/kh1-vita-auto-297.pids",
+      "started_at": "2026-11-23T16:46:59Z",
+      "files": [
+        "tests/host/dmawalk_test.c"
+      ],
       "attempt": 1
     }
   ],
@@ -296,7 +309,15 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 61,
+    "branch": "autopilot-batch-61",
+    "issues": [
+      290
+    ],
+    "sha": "3d72ffcc",
+    "started_at": "2026-11-23T16:46:44Z"
+  },
   "external": [
     164
   ],
