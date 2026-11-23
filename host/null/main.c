@@ -797,6 +797,14 @@ static void host_clock_report(void) {
                    kh1_vu1_gumknown, kh1_vu1_gk_n[0], kh1_vu1_gk_n[6], kh1_vu1_gk_n[1], kh1_vu1_gk_n[2], kh1_vu1_gk_n[3],
                    kh1_vu1_gk_n[4], kh1_vu1_gk_n[5]);
         }
+        { /* #278 (docs/tt-room10-walks.md "#278"): KH1_HOST_GUMHASH, a known Gummi batch's hash kept between full ones */
+            extern int kh1_vu1_gumhash;
+            extern u32 kh1_vu1_ghash_n[8];
+            const u32 *hn = kh1_vu1_ghash_n;
+            printf("kh1-host: gumhash=%d: %u Gummi batch hashes taken (%u first sightings, %u after a load, %u of batches "
+                   "seen changed), %u kept; %u batches seen changed; check mode: %u kept compared, %u differ\n",
+                   kh1_vu1_gumhash, hn[0], hn[5], hn[6], hn[7], hn[1], hn[4], hn[2], hn[3]);
+        }
         { /* #249 (docs/tt-room10-walks.md "#249"): KH1_HOST_GUMHAND, a Gummi hit's matrices kept from the hit before */
             extern int kh1_vu1_gumhand;
             extern void kh1_vu1_gumhand_line(char *b, u32 cap, int delta);
@@ -2220,6 +2228,10 @@ int main(int argc, char **argv) {
         if (getenv("KH1_HOST_GUMKNOWN")) { /* #211: 0 every Gummi batch walked before its lookup, 2 the check mode */
             extern int kh1_vu1_gumknown;
             kh1_vu1_gumknown = atoi(getenv("KH1_HOST_GUMKNOWN"));
+        }
+        if (getenv("KH1_HOST_GUMHASH")) { /* #278: a known Gummi batch's hash 1 frame in N; 0 every frame, 2 the check mode */
+            extern int kh1_vu1_gumhash;
+            kh1_vu1_gumhash = atoi(getenv("KH1_HOST_GUMHASH"));
         }
         if (getenv("KH1_HOST_GUMHAND")) { /* #249: 0 every Gummi hit's matrices made whole, 2 the check mode */
             extern int kh1_vu1_gumhand;
