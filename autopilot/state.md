@@ -11,21 +11,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "phase": 8,
   "workers": [
     {
-      "issue": 275,
-      "branch": "auto/275-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-275",
-      "pids": [],
-      "started_at": "2026-11-23T01:14:35Z",
-      "files": [
-        "tests/host/linux_selftest.sh",
-        "Makefile"
-      ],
-      "attempt": 1,
-      "last_commit_at": "2026-11-23T01:16:07Z",
-      "reported": true,
-      "gated": true
-    },
-    {
       "issue": 272,
       "branch": "auto/272-1",
       "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-272",
@@ -37,18 +22,6 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/natdraw.c",
         "host/vita/main.c",
         "docs/native-b3870.md"
-      ],
-      "attempt": 1
-    },
-    {
-      "issue": 276,
-      "branch": "auto/276-1",
-      "worktree": "/Users/shayvandam/Projects/kh1-vita-auto-276",
-      "pids": [],
-      "started_at": "2026-11-23T02:48:22Z",
-      "files": [
-        "docs/host-container.md",
-        "tests/port_selftest.sh"
       ],
       "attempt": 1
     }
@@ -278,7 +251,16 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 52,
+    "branch": "autopilot-batch-52",
+    "issues": [
+      275,
+      276
+    ],
+    "sha": "b11c1311",
+    "started_at": "2026-11-23T02:50:19Z"
+  },
   "external": [
     164
   ],
