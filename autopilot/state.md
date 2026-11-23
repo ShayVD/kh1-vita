@@ -319,7 +319,17 @@ committed on the `autopilot` branch. The JSON block is what the tools read
   "rounds_without_gain": 0,
   "hardware_pending": null,
   "job": null,
-  "batch": null,
+  "batch": {
+    "n": 59,
+    "branch": "autopilot-batch-59",
+    "issues": [
+      280,
+      286,
+      288
+    ],
+    "sha": "d4092369",
+    "started_at": "2026-11-23T13:16:39Z"
+  },
   "external": [
     164
   ],
