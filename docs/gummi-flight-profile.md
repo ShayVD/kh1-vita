@@ -340,6 +340,9 @@ start. Vita3K reads that data wrong. On the console, the same kind of stream was
    37's other code commit is a watchdog print (#252). `gumhome=-8` (#207's off switch, which keeps #197's
    placement) together with `natvbreb=0` draws both frames right on batch 54.
 
+Each switch alone is not enough on batch 54. `natvbreb=0` leaves both frames wrong, and `gumhome=-8` fixes 7,400
+but leaves 7,650 wrong. Only the pair draws both frames right.
+
 7,400 was right on every default build up to batch 37. It broke at `f9718585` (`gummore` default 0, #254, between
 batches 37 and 38). That is not a third cause. With `gummore=0`, Gummi batches that have a UV scroll slot are parsed
 every frame and drawn through the same joins, so the two changes above reach more draws. `gummore=3` draws 7,400 right
@@ -384,7 +387,7 @@ the scene. Batch 37's default 7,650 has one white wedge; the others are much wor
 | `b54-reb0-gm3` | `5d391d1d` (54) | `natvbreb=0 gummore=3` | good | bad |
 | **`b54-reb0-gh8n`** | **`5d391d1d` (54)** | **`natvbreb=0 gumhome=-8`** | **good** | **good** |
 | `b54-reb0-gh8n-gm3` | `5d391d1d` (54) | `natvbreb=0 gumhome=-8 gummore=3` | good | good |
-| `b54-gh8n` | `5d391d1d` (54) | `gumhome=-8` | pending (waited on the Vita3K lock) | pending |
+| `b54-gh8n` | `5d391d1d` (54) | `gumhome=-8` | good | bad |
 
 **Captures to ignore.** Three runs captured a window that had stopped updating: `b30-reb0`, `b54-join0` (`natvbjoin=0`)
 and `b37-reb0-lockfail.out` (it lost the Vita3K lock and captured nothing). In the first two, `win-7650.png` shows the
