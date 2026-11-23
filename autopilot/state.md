@@ -230,6 +230,12 @@ committed on the `autopilot` branch. The JSON block is what the tools read
     {
       "at": "2026-11-21T09:10Z",
       "decision": "Owner: finish current work, open a PR from autopilot into main, make a build for a Vita test. Loop stopped after batch 37; restart only when the owner says so, after the Vita test and merge to main. Not started: #249, #253, #220, #222, #226, #229, #234, #241."
+    },
+    {
+      "question": "b3870gpu=1 (the Vita default since 0.0.181) loses Dive pedestal effects in Vita3K (16-32% of pixels at frames 5,520/5,640; #272). Turn it off by default?",
+      "default_taken": "kept on until #284 says how wide the loss is and a console check confirms it",
+      "switch": "b3870gpu=0",
+      "at": "2026-11-23"
     }
   ],
   "attempts": {
