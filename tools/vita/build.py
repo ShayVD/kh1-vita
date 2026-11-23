@@ -406,8 +406,10 @@ def main():
     ap.add_argument("--opt", choices=sorted(OPTS), default=os.environ.get("KH1_VITA_OPT", DEFAULT_OPT),
                     help="the optimisation (default %s; KH1_VITA_OPT sets it too)" % DEFAULT_OPT)
     ap.add_argument("--allow-interpreter", action="store_true",
-                    help="build even without LIBSSL.IRX / SLPS_251.98 in the repo root: the sound driver (or the VU1 "
-                         "programs) then run on the interpreter, much slower (KH1_VITA_ALLOW_INTERP=1 sets it too)")
+                    help="build even without LIBSSL.IRX in the repo root, or with an SLPS_251.98 that does not translate: "
+                         "the sound driver (or the VU1 programs) then run on the interpreter, much slower "
+                         "(KH1_VITA_ALLOW_INTERP=1 sets it too). A missing SLPS_251.98 still stops the build: the "
+                         "data map and the link need it")
     a = ap.parse_args()
     global PLATFORM_OPT
     opt_c, PLATFORM_OPT, opt_link = OPTS[a.opt]
@@ -432,6 +434,13 @@ def main():
     if missing:
         for m in missing:
             print("%s: %s" % (name, m))
+        # #285: the opt-out covers a missing LIBSSL.IRX, or an SLPS_251.98 that does not translate, but not a
+        # missing SLPS_251.98: the ARM data map (datamap.py, out/gen/data.tsv) reads its .bss address and checks each
+        # D_ definition against it, and the link (census.host_defs) takes its bytes.  Stop now, not after compiling.
+        if not os.path.isfile(os.path.join(ROOT, "SLPS_251.98")):
+            sys.exit("%s: Error: SLPS_251.98 (from your own disc's root) is not in the repo root. --allow-interpreter "
+                     "does not cover it: the ARM data map (out/gen/data.tsv) and the link read it. Copy it into the "
+                     "repo root (docs/vita-build.md \"Build\")" % name)
         if not (a.allow_interpreter or os.environ.get("KH1_VITA_ALLOW_INTERP") == "1"):
             sys.exit("%s: refusing to build a slow %s; copy the file(s) above into the repo root, or pass "
                      "--allow-interpreter (docs/vita-build.md \"The sound's driver as C\")"
