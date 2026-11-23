@@ -320,3 +320,8 @@ end" 1,200 a window in 0.8.261) are then the next lever (F3 in docs/tt-room10-wa
 - The flight's host profile needs `KH1_HOST_TRACE=2 KH1_HOST_VU1=1 KH1_HOST_NATIVE=1` (and the threads' `GSQ` / `GPUQ`
   / `RECQ`). `KH1_HOST_VITALIKE=1` alone draws no Gummi batch.
 - On a quiet kh1fast VM, the route to frame 8,550 took ~5 minutes for each of the two runs side by side.
+
+## Vita3K: the flight's broken frames 7,400 / 7,650, bisected (#287)
+
+*Work in progress.* Vita3K window captures of the `gummi` route (frames 7,400 and 7,650) over the kept autopilot VPKs,
+`runtime/autopilot/runs/auto-287-1/<run>/win-<frame>.png` (`run.sh NAME SHA [key=val...]`, #205's `watch.sh` grabber).
