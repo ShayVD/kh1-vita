@@ -21,7 +21,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "Makefile"
       ],
       "attempt": 1,
-      "last_commit_at": "2026-11-23T01:16:07Z"
+      "last_commit_at": "2026-11-23T01:16:07Z",
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 272,
