@@ -34,7 +34,9 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/vertex.c",
         "docs/native-b3870.md"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "reported": true,
+      "gated": true
     },
     {
       "issue": 280,
