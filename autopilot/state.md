@@ -35,7 +35,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/null/main.c",
         "docs/tt-room10-walks.md"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T07:15:03Z"
     },
     {
       "issue": 284,
@@ -47,7 +48,8 @@ committed on the `autopilot` branch. The JSON block is what the tools read
         "host/port/b3870mesh.c",
         "docs/native-b3870.md"
       ],
-      "attempt": 1
+      "attempt": 1,
+      "last_commit_at": "2026-11-23T07:09:38Z"
     }
   ],
   "last_good": "5d391d1d37a5922e021d33a47fccbb808d8820e1",
